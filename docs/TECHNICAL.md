@@ -147,7 +147,7 @@ From `NEW_GAMES` where `section` is `learn`.
 | `/cubes` | Block Count | A number made of blocks. Tap each block to count it, then pick 1 to 10. Same star-field look and bloom as Block Add. |
 | `/cube-add` | Block Add | Two groups of blocks. The digit glows above each group (so 3+3 shows the numeral 3 over three blocks). Tapping still counts the blocks one by one, and that counting is unchanged. The total never goes past 10. Same star field as Block Count. |
 | `/simon` | Bee Says | Flowers light in a sequence. The child repeats it. The flower clips loop. The game’s own presses are held a little longer so the color sequence is easier to see. A miss explains instead of only flashing. |
-| `/cups` | Cup Dino | 3D cups on a lit table. The dinosaur is a flat picture standing under the cup, not a second 3D model. Cups shuffle in arcs. The child guesses which cup hides the dinosaur. |
+| `/cups` | Cup Dino | 3D cups on a lit table (`src/components/cup-dino.tsx`). The dinosaur is a flat picture standing under the cup, not a second 3D model, and it is hidden during the shuffle. Cups swap in near and far arcs. The child guesses which cup hides the dinosaur. Picture cups (2D) stand in when WebGL is missing. |
 | `/pairs` | Find Pairs | Flip two cards. Match the pictures. A small burst plays when a pair is found. |
 
 ## 9. Action games

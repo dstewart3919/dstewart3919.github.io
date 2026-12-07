@@ -1,1 +1,0 @@
-import{N as e}from"./site-shell-DlxyGJ5A.js";import{n as t}from"./dino-sprites-Cs8Heait.js";import{o as n}from"./index-QG7DnVA7.js";var r=n();function i({kind:n,className:i,style:a}){return(0,r.jsx)(`span`,{"aria-hidden":!0,className:e(`dino-sprite`,i),style:{...a,backgroundImage:`url(${t[n]})`}})}export{i as t};

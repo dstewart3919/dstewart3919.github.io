@@ -1,1 +1,0 @@
-import{n as e}from"./straight-math-5NUr5FaW.js";import{t}from"./site-shell-DlxyGJ5A.js";import{o as n}from"./index-QG7DnVA7.js";var r=n();function i(){return(0,r.jsx)(t,{children:(0,r.jsx)(e,{})})}export{i as component};
