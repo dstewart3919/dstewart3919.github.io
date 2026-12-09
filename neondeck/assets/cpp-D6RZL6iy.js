@@ -1,0 +1,1 @@
+import{t as e}from"./syllabus-HjfaeGyv.js";import{t}from"./deck-frame-Ce-LgfmJ.js";import{l as n}from"./index-DMprDuQl.js";var r=n();function i(){return(0,r.jsx)(t,{children:(0,r.jsx)(`main`,{className:`glow-panel flex min-h-[70dvh] flex-col p-3`,children:(0,r.jsx)(e,{})})})}export{i as component};

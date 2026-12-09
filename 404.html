@@ -6,6 +6,11 @@
 <script>
   (function () {
     var p = location.pathname;
+    if (p.indexOf("/neondeck/") === 0 || p === "/neondeck") {
+      try { sessionStorage.setItem("neondeck-path", p + location.search + location.hash); } catch (e) {}
+      location.replace("/neondeck/");
+      return;
+    }
     if (p.indexOf("/creators-guild") === 0 || p.indexOf("/busy-bee-for-kids") === 0) return;
     var next = "/busy-bee-for-kids" + (p.charAt(0) === "/" ? p : "/" + p) + location.search + location.hash;
     location.replace(next);
