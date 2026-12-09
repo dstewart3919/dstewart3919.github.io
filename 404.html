@@ -6,7 +6,10 @@
 <script>
   (function () {
     var p = location.pathname;
-    if (p.indexOf("/creators-guild") === 0 || p.indexOf("/busy-bee-for-kids") === 0) return;
+    // GitHub Pages is case-sensitive: send /creators-guild-archives(/...) to /Creators-Guild-Archives/ (keeps ?query and #hash)
+    var m = p.match(/^\/creators-guild-archives(\/.*)?$/i);
+    if (m && p.indexOf("/Creators-Guild-Archives") !== 0) { location.replace("/Creators-Guild-Archives" + (m[1] || "/") + location.search + location.hash); return; }
+    if (p.indexOf("/creators-guild") === 0 || p.indexOf("/Creators-Guild-Archives") === 0 || p.indexOf("/busy-bee-for-kids") === 0) return;
     var next = "/busy-bee-for-kids" + (p.charAt(0) === "/" ? p : "/" + p) + location.search + location.hash;
     location.replace(next);
   })();

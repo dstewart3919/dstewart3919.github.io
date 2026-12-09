@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Creators Guild Archives: tabs and categories (the one shared file)",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": ["kind", "id", "label"],
+    "properties": {
+      "kind": { "enum": ["tab", "category"] },
+      "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+      "label": { "type": "string" },
+      "description": { "type": "string" }
+    }
+  }
+}

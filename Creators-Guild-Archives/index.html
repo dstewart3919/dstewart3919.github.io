@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Creators Guild Archives</title>
+<meta name="description" content="Search what Creators Guild members have built: apps, open-source tools and experiments, all in one place.">
+<meta name="theme-color" content="#070302">
+<meta property="og:title" content="Creators Guild Archives">
+<meta property="og:description" content="Search what Creators Guild members have built.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://dstewart3919.github.io/Creators-Guild-Archives/">
+<meta property="og:image" content="https://dstewart3919.github.io/creators-guild/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../creators-guild/favicon.svg">
+<link href="../creators-guild/assets/fonts.css" rel="stylesheet">
+<link href="archives.css" rel="stylesheet">
+</head>
+<body>
+<header class="top">
+  <div class="wrap head">
+    <img class="logo" src="assets/logo-192.webp" width="72" height="72" alt="">
+    <div>
+      <p class="eyebrow">CREATORS GUILD</p>
+      <h1>The Archives</h1>
+      <p class="lede">Everything the guild has built, in one searchable place. Search by title, tag, creator or category, or tap a tag to find related work across everyone.</p>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <form class="search" role="search" onsubmit="return false">
+    <label class="sr-only" for="q">Search the archives</label>
+    <input id="q" type="search" inputmode="search" enterkeyhint="search" placeholder="Search titles, tags, creators…" autocomplete="off" autocapitalize="none" spellcheck="false">
+  </form>
+
+  <nav id="tabs" class="tabs" role="tablist" aria-label="Tabs"></nav>
+
+  <div class="filters">
+    <label class="sel"><span>Creator</span><select id="creator"><option value="">All creators</option></select></label>
+    <div id="cats" class="chips" aria-label="Categories"></div>
+  </div>
+
+  <div id="activeTags" class="chips active-tags" aria-label="Selected tags"></div>
+  <div id="relTags" class="chips rel-tags" aria-label="Related tags"></div>
+
+  <div class="bar">
+    <p id="count" class="count" aria-live="polite"></p>
+    <div class="bar-actions">
+      <button id="clear" class="link" type="button" hidden>Clear filters</button>
+      <button id="share" class="link" type="button">Share this view</button>
+    </div>
+  </div>
+  <p id="notice" class="notice" role="status" hidden></p>
+
+  <ul id="grid" class="grid"></ul>
+  <p id="empty" class="empty" hidden>Nothing matches. Try fewer words or <button id="clear2" class="link" type="button">clear the filters</button>.</p>
+  <div class="more"><button id="more" class="btn" type="button" hidden>Show more</button></div>
+  <noscript><p class="notice">The archives need JavaScript to load the JSON data files.</p></noscript>
+</main>
+
+<footer class="wrap foot">
+  <p>Want to be listed? Add one file, <code>data/creators/&lt;your-github-handle&gt;.json</code>. <a href="https://github.com/dstewart3919/dstewart3919.github.io/tree/main/Creators-Guild-Archives#readme" rel="noopener">How to add yourself</a> · <a href="../creators-guild/">Creators Guild</a></p>
+</footer>
+<script src="archives.js"></script>
+</body>
+</html>

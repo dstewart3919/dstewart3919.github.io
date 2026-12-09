@@ -1,0 +1,44 @@
+# ACTIVATE: copy this file to .github/workflows/archives.yml (it is stored here because the token used to open
+# the PR could not create workflow files). Moving it can be done in the GitHub web UI or with a token that has `workflow` scope.
+# Creators Guild Archives automation.
+# - On pull requests: validate the JSON (read-only, never writes).
+# - On push to main: regenerate Creators-Guild-Archives/data/index.json (the list of creator files)
+#   and commit ONLY that one file. GitHub Pages keeps deploying from main, folder /.
+name: Creators Guild Archives
+
+on:
+  pull_request:
+    paths: ['Creators-Guild-Archives/**']
+  push:
+    branches: [main]
+    paths: ['Creators-Guild-Archives/data/**']
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node Creators-Guild-Archives/tools/archives.mjs validate
+
+  index:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: archives-index
+    steps:
+      - uses: actions/checkout@v4
+      - run: node Creators-Guild-Archives/tools/archives.mjs build
+      - name: Commit data/index.json if it changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Creators-Guild-Archives/data/index.json
+          if git diff --cached --quiet; then echo "index.json already current"; exit 0; fi
+          git commit -m "Update Creators Guild Archives index"
+          git pull --rebase origin main
+          git push origin HEAD:main

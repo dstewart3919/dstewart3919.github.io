@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Creators Guild Archives: creator file",
+  "description": "data/creators/<github-handle>.json. Editors with this schema get autocomplete.",
+  "type": "object",
+  "required": ["handle", "name", "entries"],
+  "properties": {
+    "handle": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,38}$", "description": "Lowercase GitHub handle; must match the file name." },
+    "name": { "type": "string" },
+    "bio": { "type": "string" },
+    "avatar": { "type": "string", "description": "http(s) URL or path relative to Creators-Guild-Archives/." },
+    "url": { "type": "string", "format": "uri", "description": "Your profile/site (defaults to your GitHub page)." },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["title"],
+        "properties": {
+          "title": { "type": "string" },
+          "description": { "type": "string" },
+          "image": { "type": "string", "description": "http(s) URL or path relative to Creators-Guild-Archives/. 144px+ square works best." },
+          "url": { "type": "string", "format": "uri", "description": "Shows a Launch button." },
+          "code": { "type": "string", "format": "uri", "description": "Shows a Code button." },
+          "tab": { "type": "string", "description": "id of a kind=tab line in data/tabs.json." },
+          "category": { "type": "string", "description": "id of a kind=category line in data/tabs.json." },
+          "tags": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    }
+  }
+}
