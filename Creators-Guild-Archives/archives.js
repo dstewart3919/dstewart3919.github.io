@@ -36,26 +36,22 @@ async function getJSON(path, ms = 10000) {
   } finally { clearTimeout(t); }
 }
 
-/* ---------- the panel (opened from the invitation card) and its hooks into the fire scene ---------- */
+/* ---------- the archive is the page itself; hooks into the fire scene behind it ---------- */
 const arc = $('arc');
 const cg = window.cgArc = {
-  open: false,
-  /* elements that get the scene's burning edge while visible: primary buttons, the active tab, Back */
+  open: true,
+  /* elements that get the scene's burning edge while visible: primary buttons (Launch, Show more) and the active tab */
   buttons() {
     if (!cg.open) return [];
     const out = [], vh = innerHeight;
-    for (const b of arc.querySelectorAll('.btn:not(.ghost):not([hidden]), .tab[aria-selected=true], #arcBack')) {
+    for (const b of arc.querySelectorAll('.btn:not(.ghost):not([hidden]), .tab[aria-selected=true]')) {
       const r = b.getBoundingClientRect(); if (r.width > 4 && r.bottom > 0 && r.top < vh) out.push(b);
       if (out.length >= 10) break;
     }
     return out;
   },
-  show() { cg.open = true; document.body.classList.add('arc-open'); arc.removeAttribute('inert'); arc.setAttribute('aria-hidden', 'false'); if (!location.hash) writeURL(); },
-  hide() { cg.open = false; document.body.classList.remove('arc-open'); arc.setAttribute('inert', ''); arc.setAttribute('aria-hidden', 'true'); if (location.hash === '#archive') { try { history.replaceState(null, '', location.pathname + location.search); } catch {} } },
 };
 const fx = (n, el) => { try { if (window.cgFx) { if (el) window.cgFx.flare(el); if (n) window.cgFx.play(n); } } catch { /* the scene is optional */ } };
-function openArc() { fx('reignite'); cg.show(); arc.scrollTop = 0; $('arcBack').focus({ preventScroll: true }); }
-function closeArc() { cg.hide(); const e = $('enter'); if (e) e.focus({ preventScroll: true }); }
 
 /* ---------- data ---------- */
 const data = { tabs: [], cats: [], creators: new Map(), items: [], problems: [] };
@@ -138,7 +134,7 @@ function writeURL() {
   if (S.q.trim()) p.set('q', S.q.trim()); if (S.tab) p.set('tab', S.tab); if (S.category) p.set('category', S.category);
   if (S.creator) p.set('creator', S.creator); if (S.tags.length) p.set('tag', S.tags.join(','));
   const qs = p.toString();
-  const hash = location.hash || (cg.open ? '#archive' : '');
+  const hash = location.hash; /* #archive from older links is harmless and kept as-is */
   try { history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + hash); } catch { /* sandboxed/file: ignore */ }
 }
 
@@ -237,9 +233,6 @@ const clearAll = () => { update({ q: '', tab: '', category: '', creator: '', tag
 
 function wire() {
   let timer;
-  const en = $('enter'); if (en) en.addEventListener('click', openArc);
-  $('arcBack').addEventListener('click', closeArc);
-  addEventListener('keydown', (e) => { if (e.key === 'Escape' && cg.open && !e.defaultPrevented) closeArc(); });
   /* the scene answers touches on the archive's controls with a flare of sparks around them */
   arc.addEventListener('pointerdown', (e) => { const b = e.target.closest('.btn, .tab'); if (b) fx(null, b); }, { passive: true });
   $('q').addEventListener('input', (e) => { clearTimeout(timer); timer = setTimeout(() => update({ q: e.target.value }), 120); });
@@ -269,7 +262,6 @@ function wire() {
 
 (async () => {
   readURL(); $('q').value = S.q; wire();
-  if (location.hash === '#archive' || ['q', 'tab', 'category', 'creator', 'tag'].some((k) => new URLSearchParams(location.search).has(k))) cg.show();
   $('count').textContent = 'Loading…';
   await load();
   if (S.tab && !data.tabs.some((t) => t.id === S.tab)) S.tab = '';
