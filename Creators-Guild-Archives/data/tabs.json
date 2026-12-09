@@ -1,0 +1,8 @@
+[
+{"kind":"tab","id":"apps","label":"Live Apps","description":"Apps you can open and use right now."},
+{"kind":"tab","id":"open-source","label":"Open Source","description":"Repositories and code you can read, fork and learn from."},
+{"kind":"category","id":"education","label":"Education"},
+{"kind":"category","id":"community","label":"Community & Social"},
+{"kind":"category","id":"graphics","label":"Graphics & VFX"},
+{"kind":"category","id":"civic","label":"Civic & Data"}
+]

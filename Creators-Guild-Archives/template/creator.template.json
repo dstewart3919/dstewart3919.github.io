@@ -1,0 +1,19 @@
+{
+  "handle": "your-github-handle",
+  "name": "Your Name",
+  "bio": "One line about you (optional).",
+  "avatar": "https://github.com/your-github-handle.png?size=96",
+  "url": "https://github.com/your-github-handle",
+  "entries": [
+    {
+      "title": "My Project",
+      "description": "What it is, in a sentence or two. Search looks at this.",
+      "image": "https://example.com/my-project-icon.png",
+      "url": "https://example.com/my-project/",
+      "code": "https://github.com/your-github-handle/my-project",
+      "tab": "apps",
+      "category": "education",
+      "tags": ["add", "a-few", "searchable-tags"]
+    }
+  ]
+}

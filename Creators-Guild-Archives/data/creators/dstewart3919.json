@@ -1,0 +1,76 @@
+{
+  "handle": "dstewart3919",
+  "name": "David Stewart",
+  "bio": "Builder behind the Creators Guild. Apps, open-source tools and experiments.",
+  "avatar": "../assets/david-stewart.webp",
+  "url": "https://dstewart3919.github.io/",
+  "entries": [
+    {
+      "title": "Busy Bee",
+      "description": "Kindergarten and first grade, in your hand: hear it, trace it, and play.",
+      "image": "../assets/apps/busy-bee.webp",
+      "url": "https://dstewart3919.github.io/busy-bee-for-kids/",
+      "code": "https://github.com/dstewart3919/dstewart3919.github.io",
+      "tab": "apps",
+      "category": "education",
+      "tags": ["kids", "learning", "tracing", "games"]
+    },
+    {
+      "title": "Creators Guild",
+      "description": "Burning-sigil invite page for the Creators Guild.",
+      "image": "../assets/apps/creators-guild.webp",
+      "url": "https://dstewart3919.github.io/creators-guild/",
+      "code": "https://github.com/dstewart3919/creators-guild",
+      "tab": "apps",
+      "category": "community",
+      "tags": ["webgl", "invite", "phoenix"]
+    },
+    {
+      "title": "American Sentinel",
+      "description": "Interactive 3D US map showing state party colors and elected officials.",
+      "image": "../assets/apps/american-sentinel.webp",
+      "url": "https://dstewart3919.github.io/american-sentinel/",
+      "code": "https://github.com/dstewart3919/american-sentinel",
+      "tab": "apps",
+      "category": "civic",
+      "tags": ["map", "3d", "politics", "data-viz"]
+    },
+    {
+      "title": "Cybermates",
+      "description": "Friends, gaming and dating on a neon social mesh. Beta testers wanted.",
+      "image": "../assets/apps/cybermates.webp",
+      "url": "https://cybermates.vercel.app/",
+      "code": "https://github.com/StewartFutureTech/cybermates-app",
+      "tab": "apps",
+      "category": "community",
+      "tags": ["social", "gaming", "dating", "beta"]
+    },
+    {
+      "title": "Stackform",
+      "description": "Pixel views to outer voxel models.",
+      "image": "../assets/apps/stackform.svg",
+      "code": "https://github.com/dstewart3919/stackform",
+      "tab": "open-source",
+      "category": "graphics",
+      "tags": ["voxel", "3d", "pixel"]
+    },
+    {
+      "title": "VFX Rack",
+      "description": "One WebGL stage for pulled particle effects, including embers, fire, smoke, and water.",
+      "image": "../assets/apps/vfx-rack.svg",
+      "code": "https://github.com/dstewart3919/vfx-rack",
+      "tab": "open-source",
+      "category": "graphics",
+      "tags": ["webgl", "particles", "vfx", "fire", "smoke", "water"]
+    },
+    {
+      "title": "QuizEtron",
+      "description": "AI-powered quizzes.",
+      "image": "../assets/apps/quizetron.webp",
+      "code": "https://github.com/dstewart3919/QuizEtron",
+      "tab": "open-source",
+      "category": "education",
+      "tags": ["ai", "quiz", "learning"]
+    }
+  ]
+}
