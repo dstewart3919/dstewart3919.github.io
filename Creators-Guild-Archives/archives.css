@@ -1,13 +1,21 @@
-/* Creators Guild Archives: the archive is the page, layered above the landing page's WebGL fire scene (canvas #gl),
-   which keeps burning behind it: the fire trail, smoke, embers and bokeh show through the translucent plates.
+/* Creators Guild Archives: the archive lives inside the landing page's room.
+   Everything here is layered ABOVE the page's WebGL fire scene (canvas #gl), which keeps burning behind it:
+   the fire trail, smoke, embers, bokeh and the phoenix's eyes show through the translucent plates.
    Same palette as the landing page: black, ember orange, molten gold; Cinzel + Cormorant Garamond. */
 :root{--panel:#120804;--line:#5a2c12;--muted:#d9b48a}
 
+/* ---- skip link on the intro ---- */
+#skipIntro{position:fixed;left:calc(12px + env(safe-area-inset-left));bottom:calc(14px + env(safe-area-inset-bottom));z-index:3;min-height:44px;display:inline-flex;align-items:center;padding:0 14px;border-radius:999px;border:1px solid #ff7a1a55;background:#120804b0;color:#ffcf8f;font:600 13px/1 Cinzel,serif;text-decoration:none;opacity:.8;-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+#skipIntro:hover,#skipIntro:focus-visible{opacity:1;box-shadow:0 0 18px #ff5a0066}
+body.past-intro #skipIntro,body.arc-open #skipIntro{display:none}
 
+/* ---- the hint steps aside once the archive is in front of the phoenix (the invitation card was removed) ---- */
+body.arc-open #hint{opacity:0!important;visibility:hidden;pointer-events:none!important}
 
-/* ---- the archive (the page itself), layered above the fixed WebGL fire scene ---- */
-#arc{position:fixed;inset:0;z-index:4;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
-  background:linear-gradient(180deg,#070302c4 0,#0703026e 200px,#07030258 60%,#07030294 100%);color:var(--ink,#ffe6c2);font:18px/1.5 "Cormorant Garamond",Georgia,serif;scrollbar-color:#ff7a1a66 transparent}
+/* ---- the panel ---- */
+#arc{position:fixed;inset:0;z-index:4;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;opacity:0;visibility:hidden;transition:opacity .8s ease,visibility 0s .8s;
+  background:linear-gradient(180deg,#070302a8 0,#07030250 200px,#0703023c 60%,#07030278 100%);color:var(--ink,#ffe6c2);font:18px/1.5 "Cormorant Garamond",Georgia,serif;scrollbar-color:#ff7a1a66 transparent}
+body.arc-open #arc{opacity:1;visibility:visible;transition:opacity .8s ease}
 body.no-gl #arc{background:#070302}
 #arc .wrap{width:min(1120px,100% - 32px - env(safe-area-inset-left) - env(safe-area-inset-right));margin-inline:auto;padding-bottom:calc(30px + env(safe-area-inset-bottom))}
 #arc a{color:var(--gold)}
@@ -94,5 +102,5 @@ body.no-gl #arc{background:#070302}
 
 @media (max-width:560px){#arc{font-size:17px}.arc-logo{width:64px;height:64px}.arc-title{gap:12px;padding-right:48px}.eyebrow{font-size:10px;letter-spacing:.2em}.filters{flex-direction:column;flex-wrap:nowrap;align-items:stretch}.sel{justify-content:space-between}.sel select{flex:1}.lede{font-size:16px}
   #cats,#relTags{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;-webkit-overflow-scrolling:touch;scrollbar-width:none}#cats::-webkit-scrollbar,#relTags::-webkit-scrollbar{display:none}#cats .chip,#relTags .chip,#relTags::before{flex:none;white-space:nowrap}
-.search{top:calc(50px + env(safe-area-inset-top));padding-top:14px}}
+  #skipIntro{font-size:12px}.search{top:calc(50px + env(safe-area-inset-top));padding-top:14px}}
 @media (prefers-reduced-motion:reduce){.arc-logo,#arc h1,.tab[aria-selected=true],#arc .btn,.card::before{animation:none!important}#arc,.card,.tab,.chip{transition:none!important}}

@@ -4,7 +4,7 @@ A searchable archive of what Creators Guild members have built. Live at
 [dstewart3919.github.io/Creators-Guild-Archives](https://dstewart3919.github.io/Creators-Guild-Archives/)
 (`/creators-guild-archives/` in lowercase redirects there).
 
-It opens **straight on the projects archive**, drawn over the Creators Guild landing page's ambient fire scene (a copy of `/creators-guild/`'s background effects). There is no welcome/intro screen. It is a separate page from `/creators-guild/`, which is untouched, and a static page driven entirely by JSON. **You never edit HTML or JS to add a person, a tab, a category or a project.**
+It **is** the Creators Guild landing page (a copy of `/creators-guild/`'s scene): the burning title and burning phoenix logo, tap/hold-to-ignite, the explosion, and then the phoenix face. When the explosion has settled, the projects archive (title, search, tabs, filters, cards) fades in **in front of the living phoenix**, by itself. The invitation parchment that the landing page shows there (QR code, wax seal, "Join the Guild", "Enter the Archives") is not part of this page. It is a static page driven entirely by JSON. **You never edit HTML or JS to add a person, a tab, a category or a project.**
 
 ## The rule that keeps merges painless
 
@@ -54,15 +54,15 @@ Search matches title, description, tags, creator name/handle, category and tab; 
 
 ## The look (shared with the landing page)
 
-`index.html` reuses the ambient scene of `/creators-guild/index.html`: the fire-and-smoke background (bottom flame band, GPU-simulated smoke), embers riding the smoke, lens bokeh, heat haze and bloom, and the pointer fire trail (sparks follow your cursor or finger). The archive's primary buttons and active tab get the scene's burning edge, controls flare with sparks when pressed, cards have an ember edge, and the title and phoenix logo flicker like flame. The synthesised sound is off by default and only the speaker button turns it on.
-The intro/welcome flow (tap/hold-to-ignite blast, phoenix face, burning title, feathers, invitation card with wax seal and QR, "Join the Guild", "Skip to the Archives", "Back to the flame") was removed from this copy so the archive is the page itself; their shaders and images are no longer loaded. Only `../creators-guild/assets/noise.png`, the fonts and the favicon are loaded from `/creators-guild/assets/` (not copied, not modified).
-- Deep links: `?q=`, `?tab=`, `?category=`, `?creator=` and `?tag=` restore the search/filters. An old `#archive` link is harmless and shows the same page.
-- `prefers-reduced-motion`: turns off CSS animation and the card tracer.
-- No WebGL: the page falls back to the static fire backdrop behind the archive.
+`index.html` is a copy of `/creators-guild/index.html` with its WebGL scene and sound: the phoenix intro and burning title, burning phoenix/bird logo and burning feathers, tap/hold-to-ignite, the shockwave explosion with shards and ash, the phoenix face with blinking eyes, gaze and breath, the pointer fire trail (sparks follow your cursor or finger), GPU smoke, embers riding the smoke, lens bokeh, heat haze and bloom, burning button edges, and the synthesised sound (it starts on the first tap or key press, as on the landing page; the speaker button mutes it). Fonts, glyph maps and images are loaded from `../creators-guild/assets/` (not copied, not modified). **Removed from this copy:** the invitation parchment card (QR code, wax seal, Discord link, "Join the Guild" and "Enter the Archives" buttons), the invite forge, and the QR library script.
+The archive sits above that scene, translucent, so the phoenix face, fire, smoke and trail stay visible behind it. The archive's primary buttons and active tab get the scene's burning edge, controls flare with sparks when pressed, cards have an ember edge with a tracer on hover, and the title and logo flicker like flame. There is no "Back to the flame" button, because there is no invitation to go back to.
+- Skip / deep links: the **Skip to the Archives** link on the intro screen, `?skip`, `#archive`, or any filter in the URL (`?q=fire`) skips the intro and shows the archive in front of the phoenix face.
+- `prefers-reduced-motion`: skips the blast (like `?skip`), turns off CSS animation and the tracer; the scene keeps the landing page's own reduced-motion behaviour (no shake, smaller shockwaves).
+- No WebGL: the page falls back to the archive alone.
 
 ## How it works / safety
 
-- The page reads `data/tabs.json`, `data/index.json` (the list of files in `data/creators/`; static hosting can't list a folder), then each creator file.
+- The archive reads `data/tabs.json`, `data/index.json` (the list of files in `data/creators/`; static hosting can't list a folder), then each creator file.
 - A creator file that is missing, invalid JSON or malformed is skipped and mentioned in a small notice. Everyone else still loads. Entries without a title are skipped.
 - Only `http(s)` links and images are used, and all text is inserted as plain text.
 - `.github/workflows/archives.yml` (shipped as `tools/archives-workflow.yml`; copy it to `.github/workflows/archives.yml` once to switch it on): on pull requests it validates the JSON (read-only); on a push to `main` it regenerates `data/index.json` and commits **only that file**. GitHub Pages keeps deploying from `main`, folder `/`.
@@ -81,7 +81,7 @@ JSON Schemas for editor autocomplete are in `schema/`.
 
 ```
 Creators-Guild-Archives/
-  index.html                                ambient landing-page fire scene + archive (no need to touch)
+  index.html                                landing page copy (intro, explosion, phoenix face) + archive in front of the bird (no need to touch)
   archives.css  archives.js                 the archive (no need to touch)
   data/tabs.json                            the one shared file: tabs + categories, one per line
   data/index.json                           generated list of creator files

@@ -36,10 +36,12 @@ async function getJSON(path, ms = 10000) {
   } finally { clearTimeout(t); }
 }
 
-/* ---------- the archive is the page itself; hooks into the fire scene behind it ---------- */
+/* ---------- the archive, shown in front of the phoenix once the explosion has settled; hooks into the fire scene ----------
+   The scene calls cgArc.show() when it reaches the moment where the invitation card used to appear (or at once for a
+   skip / deep link). There is no close: the archive stays in front of the bird. */
 const arc = $('arc');
 const cg = window.cgArc = {
-  open: true,
+  open: false,
   /* elements that get the scene's burning edge while visible: primary buttons (Launch, Show more) and the active tab */
   buttons() {
     if (!cg.open) return [];
@@ -49,6 +51,10 @@ const cg = window.cgArc = {
       if (out.length >= 10) break;
     }
     return out;
+  },
+  show() {
+    if (cg.open) return;
+    cg.open = true; document.body.classList.add('arc-open'); arc.removeAttribute('inert'); arc.setAttribute('aria-hidden', 'false');
   },
 };
 const fx = (n, el) => { try { if (window.cgFx) { if (el) window.cgFx.flare(el); if (n) window.cgFx.play(n); } } catch { /* the scene is optional */ } };
@@ -134,7 +140,7 @@ function writeURL() {
   if (S.q.trim()) p.set('q', S.q.trim()); if (S.tab) p.set('tab', S.tab); if (S.category) p.set('category', S.category);
   if (S.creator) p.set('creator', S.creator); if (S.tags.length) p.set('tag', S.tags.join(','));
   const qs = p.toString();
-  const hash = location.hash; /* #archive from older links is harmless and kept as-is */
+  const hash = location.hash; // ARCHIVES: don't add #archive by itself; an existing one is kept (harmless)
   try { history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + hash); } catch { /* sandboxed/file: ignore */ }
 }
 
@@ -262,6 +268,7 @@ function wire() {
 
 (async () => {
   readURL(); $('q').value = S.q; wire();
+  if (location.hash === '#archive' || ['q', 'tab', 'category', 'creator', 'tag'].some((k) => new URLSearchParams(location.search).has(k))) cg.show();
   $('count').textContent = 'Loading…';
   await load();
   if (S.tab && !data.tabs.some((t) => t.id === S.tab)) S.tab = '';

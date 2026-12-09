@@ -33,13 +33,24 @@
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink)}
 body{font:16px/1.5 "Cormorant Garamond",Georgia,serif;min-height:100vh;-webkit-tap-highlight-color:transparent}
-#gl{position:fixed;inset:0;width:100%;height:100%;display:block;pointer-events:none}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:pointer}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
-<canvas id="gl" aria-hidden="true"></canvas>
+<canvas id="gl" aria-label="Burning phoenix emblem — tap to enter the Creators Guild Archives"></canvas>
 
+<style>
+#load{position:fixed;inset:auto 0 calc(28px + env(safe-area-inset-bottom)) 0;text-align:center;font:500 13px/1 Cinzel,serif;color:#b9774a;transition:opacity .6s}
+#load i{display:block;width:120px;height:2px;margin:10px auto 0;background:#2a140a;overflow:hidden}
+#load b{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff5a00,#ffd27a);transition:width .25s}
+#hint{position:fixed;left:0;right:0;text-align:center;font:italic 500 clamp(18px,2.2vw,22px)/1.2 "Cormorant Garamond",serif;color:#ffcf8f;opacity:0;transition:opacity 1.2s;pointer-events:none;text-shadow:0 0 14px #ff5a00}
+#hint.on{opacity:.9;animation:breathe 2.6s ease-in-out infinite}
+@keyframes breathe{50%{opacity:.45}}
+#hint.blown{opacity:0!important;animation:none;transform:translateY(34px) scale(1.6);filter:blur(10px);transition:opacity .5s,transform .7s cubic-bezier(.2,.7,.2,1),filter .7s}
+</style>
+<div id="load">Kindling<i><b></b></i></div>
+<div id="hint">Touch or hold the flame</div>
 
 <style>
 #snd{position:fixed;top:calc(10px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right));z-index:6;width:44px;height:44px;border-radius:50%;border:1px solid #ff7a1a55;background:#120804b0;color:#ffc14d;display:grid;place-items:center;cursor:pointer;-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
@@ -48,14 +59,24 @@ body{font:16px/1.5 "Cormorant Garamond",Georgia,serif;min-height:100vh;-webkit-t
 </style>
 <button id="snd" type="button" aria-pressed="false" aria-label="Sound off — tap to turn on"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3.5 9.2v5.6h3.8l4.9 4V5.2L7.3 9.2z" fill="currentColor"/><path class="on" d="M15.6 8.6a4.8 4.8 0 0 1 0 6.8M18.2 6a8.6 8.6 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="off" d="M16 9.5l5 5m0-5-5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
 
+<style>
+/* ARCHIVES: the invitation parchment (QR, wax seal, "Join the Guild", "Enter the Archives") was removed. The archive appears in front of the phoenix instead. */
+.btn{min-height:44px;padding:0 20px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;font:700 14px/1 Cinzel,serif;color:#1a0800;background:linear-gradient(180deg,#ffd27a,#ff7a1a);border:0;text-decoration:none;cursor:pointer;box-shadow:0 0 18px #ff5a0066}
+.btn.ghost{background:transparent;color:#ffd9a6;border:1px solid #ff7a1a88;box-shadow:none}
+.btn:not(.ghost){background:linear-gradient(100deg,#ffd27a 0%,#ff9a3c 38%,#ffe9b8 50%,#ff9a3c 62%,#ff7a1a 100%);background-size:250% 100%;animation:sheen 4.5s ease-in-out infinite}
+.btn:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+@keyframes sheen{0%,100%{background-position:100% 0}50%{background-position:0 0}}
+</style>
 
-<main id="arc" aria-labelledby="arcTitle">
+<a id="skipIntro" href="?skip#archive">Skip to the Archives</a>
+
+<section id="arc" aria-labelledby="arcTitle" aria-hidden="true" inert>
   <div class="wrap arc-in">
     <header class="arc-head">
       <div class="arc-title">
         <img class="arc-logo" src="assets/logo-192.webp" width="96" height="96" alt="">
         <div>
-          <p class="eyebrow">CREATORS GUILD</p>
+          <p class="eyebrow">WELCOME TO THE CREATORS GUILD</p>
           <h1 id="arcTitle">The Archives</h1>
         </div>
       </div>
@@ -95,7 +116,7 @@ body{font:16px/1.5 "Cormorant Garamond",Georgia,serif;min-height:100vh;-webkit-t
       <p>Want to be listed? Add one file, <code>data/creators/&lt;your-github-handle&gt;.json</code>. <a href="https://github.com/dstewart3919/dstewart3919.github.io/tree/main/Creators-Guild-Archives#readme" rel="noopener">How to add yourself</a> · <a href="../creators-guild/">The invitation</a></p>
     </footer>
   </div>
-</main>
+</section>
 
 <script src="archives.js"></script>
 <script>
@@ -104,17 +125,58 @@ body{font:16px/1.5 "Cormorant Garamond",Georgia,serif;min-height:100vh;-webkit-t
    Creators Guild — burning sigil landing page.
    Native WebGL2, built on FX Lab ideas: Dissolve & Burn (noise-threshold
    edge), blackbody fire ramp, Shockwave Distortion (GPU Gems 2 ch.19),
-   heat haze + dual bloom post chain.
-   ARCHIVES: the ambient scene of the landing page (fire-and-smoke background, simulated smoke, embers,
-   bokeh, heat haze, pointer fire trail, burning button edges, synthesised sound). The intro, blast,
-   phoenix face and invitation card were removed so this page opens straight on the projects.
+   heat haze + dual bloom post chain. Maps are pre-baked (bake.py):
+   normal/height/spec + heat map for the eyes, flame smear for the logo,
+   SDF lettering cut from the Phoenix Type specimen.
    ====================================================================== */
+const DEFAULT_INVITE = 'u7VwNfCjT';
+const FONT_URL = null; // drop in the real font file (e.g. 'assets/PhoenixType.woff2') to use it for the page text
+
+/* ---------------- invite tokens (#cg… = scrambled "code\nname") ---------------- */
+const ALPH = 'abcdefghijkmnpqrstuvwxyz23456789';
+const ks = i => { let x = (Math.imul(i + 1, 2654435761) ^ 0x9e3779b9) >>> 0; x ^= x >>> 15; x = Math.imul(x, 0x2c1b3c6d) >>> 0; x ^= x >>> 12; return x & 255; };
+const enc = new TextEncoder(), dec = new TextDecoder();
+function encodeInvite(code, name) {
+  const b = [...enc.encode(code + '\n' + (name || ''))];
+  b.push(b.reduce((a, v) => (a * 31 + v) & 255, 7));
+  let bits = 0, n = 0, out = '';
+  for (let i = 0; i < b.length; i++) { n = (n << 8) | (b[i] ^ ks(i)); bits += 8; while (bits >= 5) { out += ALPH[(n >>> (bits - 5)) & 31]; bits -= 5; } }
+  if (bits) out += ALPH[(n << (5 - bits)) & 31];
+  return 'cg' + out;
+}
+function decodeInvite(tok) {
+  if (!/^cg[a-z2-9]{4,}$/.test(tok)) return null;
+  let bits = 0, n = 0; const b = [];
+  for (const ch of tok.slice(2)) { const v = ALPH.indexOf(ch); if (v < 0) return null; n = ((n << 5) | v) & 0xffff; bits += 5; if (bits >= 8) { b.push(((n >>> (bits - 8)) & 255) ^ ks(b.length)); bits -= 8; } }
+  const sum = b.pop(); if (b.reduce((a, v) => (a * 31 + v) & 255, 7) !== sum) return null;
+  const [code, name = ''] = dec.decode(new Uint8Array(b)).split('\n');
+  return cleanCode(code) ? { code: cleanCode(code), name: name.slice(0, 40) } : null;
+}
+function cleanCode(s) {
+  s = String(s || '').trim().replace(/^https?:\/\//, '').replace(/^(www\.)?(discord\.gg\/|discord(app)?\.com\/invite\/)/i, '').split(/[/?#]/)[0];
+  return /^[A-Za-z0-9-]{2,40}$/.test(s) ? s : null;
+}
+function readInvite() {
+  const h = location.hash.slice(1), q = new URLSearchParams(location.search);
+  const fromHash = decodeInvite(h);
+  if (fromHash) return fromHash;
+  return { code: cleanCode(q.get('invite')) || DEFAULT_INVITE, name: (q.get('to') || '').slice(0, 40) };
+}
+let invite = readInvite();
 
 /* ---------------- DOM refs ---------------- */
 const $ = id => document.getElementById(id);
-const cv = $('gl');
+const cv = $('gl'), hint = $('hint'), load = $('load');
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+if (FONT_URL) { try { const ff = new FontFace('Guild', `url(${FONT_URL})`); ff.load().then(f => { document.fonts.add(f); document.body.style.fontFamily = 'Guild,serif'; for (const e of document.querySelectorAll('#who,#url,.btn')) e.style.fontFamily = 'Guild,serif'; }).catch(() => {}); } catch (e) {} }
 
+/* ---------------- invite tokens: only a personal invite's name still matters (it is part of the burning title) ----------------
+   ARCHIVES: the invitation panel, its QR burn-in and the invite forge were removed. */
+let onInviteChange = null;
+function route() {
+  const ni = readInvite(); if (ni.code !== invite.code || ni.name !== invite.name) { invite = ni; if (onInviteChange) onInviteChange(); }
+}
+addEventListener('hashchange', route);
 
 /* ---------------- sound: everything synthesised live with WebAudio (no audio files) ----------------
    Fire bed (brown-noise roar + hiss + Poisson crackles), explosion (sub thump, noise body, crack,
@@ -313,21 +375,44 @@ const AUD = (() => {
 })();
 
 /* ---------------- layout ---------------- */
-/* ARCHIVES: only the rects the ambient smoke and embers are placed against are kept (the landing page's logo and face positions) */
 const layout = {};
-function computeLayout() {
+let head = null; // the heading burnt into the card (built once the glyphs are loaded)
+// the heading's size for a given QR size: big letters ~8% of the code's width, the line at most 80% of it (95% with a name)
+function headBox(q) {
+  const capPx = Math.max(13, Math.min(18, q * .083)), maxW = q * (head.lines > 1 ? .95 : .8);
+  const s = Math.min(capPx / 96, maxW / head.tw), block = (head.base - head.capTop) * s;
+  return { s, block, h: Math.ceil(block + 10) };
+}
+function computeLayout(tmeta) {
   const W = innerWidth, H = innerHeight, portrait = H > W * 1.05;
   layout.W = W; layout.H = H;
-  const tw = Math.min(W * (portrait ? .88 : .62), 760), th = tw * .3;
+  // title
+  const tw = Math.min(W * (portrait ? .88 : .62), 760);
+  const th = tw * tmeta.aspect;
   layout.title = [W / 2 - tw / 2, H * (portrait ? .075 : .06), tw, th];
   const tb = layout.title[1] + th;
   const ls = Math.min(W * .78, (H - tb) * .78, 640);
   layout.logo = [W / 2 - ls / 2, tb + (H - tb - ls) * .5 + ls * .03, ls, ls];
+  // face: both eyes on screen, eye line high, invite below
   const fs = Math.min(W / .76, H * 1.12);
   const eyeY = H * (portrait ? .29 : .32);
-  layout.face = [W / 2 - .5167 * fs, eyeY - .4922 * fs, fs, fs];
+  layout.face = [W / 2 - .5167 * fs, eyeY - .4922 * fs, fs, fs]; // midpoint between the eyes (.2557/.7777) on screen centre
   layout.eyeY = eyeY; layout.eyeR = .08 * fs;
+  // the plate: heading, QR, link, and the wax seal on the parchment's lower edge; then the button. `extra` is what the
+  // burnt-in heading and the seal (now wholly on the paper, so the card runs ~2 seal radii further) add to the old budget
+  const fit = (top, ex) => Math.round(Math.max(132, Math.min(W * .56, H - top - 227 - ex, 250)));
+  const extra = q => { const rad = Math.min(30, Math.max(20, (q + 40) * .11)); return (head ? headBox(q).h - 23 : 0) + (head ? 15 + 2 * rad + .03 * (q + 40) + 6 - 42 - 10 : 0); };
+  let top = eyeY + .125 * fs + 18;
+  const q0 = fit(top, 0);
+  layout.qr = fit(top, extra(q0));
+  // on a short screen the plate rises toward the eyes (no closer than just under them) before the code shrinks
+  if (layout.qr < q0) { top -= Math.min(q0 - layout.qr, .045 * fs + 6); layout.qr = fit(top, extra(q0)); }
+  // lower the plate + button, keeping its size, as far as the screen allows (up to 9% of height)
+  const drop = Math.max(0, Math.min(H * .09, H - (top + layout.qr + 212 + extra(layout.qr))));
+  layout.invTop = top + drop;
+  hint.style.top = Math.min(H - 48, layout.logo[1] + ls + 6) + 'px';
 }
+
 /* ---------------- WebGL ---------------- */
 const gl = cv.getContext('webgl2', { antialias: false, alpha: false, premultipliedAlpha: false, powerPreference: 'high-performance' });
 if (!gl) { fallback(); return; }
@@ -379,6 +464,371 @@ void main(){
   o=vec4(c,1);
 }`;
 
+/* Logo: ignition front climbs from the tail tip to the wing tips.
+   Ahead of it the shape glows faintly with heat; at it a white-hot rim; behind it molten
+   orange → ember crust with glowing cracks → the finished emblem. Flames only rise where
+   the front has passed, strongest right behind it. */
+const FS_LOGO = COMMON + `
+in vec2 vUv; out vec4 o;
+uniform sampler2D uLogo, uFx; uniform vec4 uQ, uL; uniform float uIn, uFire, uShow, uFlash; uniform vec3 uLd;
+vec2 fxuv(vec2 u){ return vec2((u.x+.15)/1.30,(u.y+.40)/1.55); }
+float la(vec2 u){ return texture(uLogo,u).a*inBox(u); }
+// gentle living motion: slow wingbeat around the shoulders, a ripple through the wing tips,
+// a sway in the tail and a slight lift + breath (a uv warp, so the flames and burn follow along)
+vec2 wingWarp(vec2 u){
+  float t=uT, side=u.x<.5?-1.:1.;
+  float w=smoothstep(.07,.42,abs(u.x-.5));
+  float a=(sin(t*1.2)*.06+sin(t*2.7)*.008)*w*side;
+  vec2 piv=vec2(.5+side*.09,.43), d=u-piv;
+  float c=cos(a), sn=sin(a);
+  vec2 r=piv+vec2(c*d.x-sn*d.y,sn*d.x+c*d.y);
+  r.y+=sin(t*3.3+u.x*10.)*.0035*w*w;
+  r.x+=sin(t*1.5-u.y*6.)*.011*smoothstep(.6,1.,u.y);
+  r.y+=sin(t*1.2+1.2)*.009;
+  return (r-vec2(.5,.55))*(1.+.006*sin(t*1.2+.4))+vec2(.5,.55);
+}
+void main(){
+  vec2 px=uQ.xy+vUv*uQ.zw; vec2 lu=wingWarp((px-uL.xy)/uL.zw); float t=uT;
+  vec2 wob=(texture(uNoise,lu*1.3+vec2(0.,t*.22)).rg-.5)*.008*uFire;
+  vec2 su=lu+wob;
+  vec4 lg=texture(uLogo,su)*inBox(su);
+  float k=logoKey(lu), e=uIn-k;
+  float vis=smoothstep(-.004,.012,e);
+  float rim=exp(-pow(e/.016,2.));
+  float pre=smoothstep(-.12,0.,e)*(1.-vis);
+  float cr=texture(uNoise,lu*5.+.11).r, cr2=texture(uNoise,lu*11.+.53).g;
+  float cracks=clamp(pow(1.-abs(cr-.5)*2.,10.)*.8+pow(1.-abs(cr2-.5)*2.,14.)*.6,0.,1.);
+  float fn=texture(uNoise,vec2(lu.x*3.,lu.y*2.+t*.8)).g;
+  vec3 body=lg.rgb*(.84+.16*fn*uFire);
+  // sculpted relief: the blurred silhouette is a height field, lit from above by its own flames (or the pointer)
+  float dd=.009;
+  float ax=textureLod(uLogo,su+vec2(dd,0.),2.2).a-textureLod(uLogo,su-vec2(dd,0.),2.2).a;
+  float ay=textureLod(uLogo,su-vec2(0.,dd),2.2).a-textureLod(uLogo,su+vec2(0.,dd),2.2).a;
+  vec3 nn=normalize(vec3(-ax*2.4,-ay*2.4,.22)), Ld=normalize(uLd);
+  float bev=max(dot(nn,Ld),0.), glint=pow(max(dot(nn,normalize(Ld+vec3(0.,0.,1.))),0.),26.);
+  body=body*(.6+.62*bev)+fire(.9)*glint*.5*uFire;
+  float inner=lg.a*clamp(1.-textureLod(uLogo,su,3.).a,0.,1.);
+  body+=fire(.8)*inner*.32*uFire*(.55+.9*fn);
+  vec3 b=mix(fire(.6)*1.05,mix(vec3(.16,.035,.01),fire(.72)*1.25,cracks),smoothstep(.015,.06,e));
+  b=mix(b,body,smoothstep(.07,.24,e));
+  b+=vec3(5.,3.6,2.4)*uFlash;
+  float a=lg.a*vis*uShow;
+  // flames: noise-eroded upward smear → tongues
+  float n1=texture(uNoise,vec2(lu.x*2.1,lu.y*1.05+t*.55)).r;
+  float n2=texture(uNoise,vec2(lu.x*4.4+.31,lu.y*2.2+t*1.05)).g;
+  float n3=texture(uNoise,vec2(lu.x*8.8+.7,lu.y*4.3+t*1.9)).b;
+  float turb=n1*.55+n2*.3+n3*.15;
+  vec2 fu=lu+vec2((n2-.5)*.06,.03+(n1-.5)*.05);
+  float src=texture(uFx,clamp(fxuv(fu),0.,1.)).r;
+  float lit=smoothstep(0.,.08,uIn-logoKey(clamp(fu+vec2(0.,.06),0.,1.)));
+  float thr=.22+(1.-turb)*.62;
+  float f=smoothstep(thr,thr+.3,src*(1.-la(fu)*.45));
+  f*=uFire*lit*(1.+.8*exp(-max(e,0.)*10.)*step(-.02,e))*(1.+.12*sin(uT*1.2+1.6));
+  vec3 fx3=texture(uFx,clamp(fxuv(lu),0.,1.)).rgb;
+  float qf=smoothstep(0.,.1,vUv.x)*smoothstep(1.,.9,vUv.x)*smoothstep(0.,.08,vUv.y)*smoothstep(1.,.9,vUv.y);
+  vec3 flame=fire(clamp(f,0.,1.)*.9)*min(f,1.3)*.85;
+  float halo=fx3.g*.18*uFire*smoothstep(.2,1.,uIn);
+  vec3 col=b*a+(flame*(1.-a*.92)+vec3(1.,.36,.06)*halo*(1.-a*.85)+fire(.72)*fx3.b*.45*uFire*(.5+fn)*smoothstep(.15,.6,uIn))*qf*uShow;
+  col+=(fire(.92)*rim*1.7+fire(.4)*pre*.35)*lg.a*uShow;
+  o=vec4(col,a);
+}`;
+
+/* Title: a fuse burns left → right; same molten → crust → gold cooling as the emblem. */
+const FS_TITLE = COMMON + `
+in vec2 vUv; out vec4 o;
+uniform sampler2D uSdf; uniform vec4 uQ, uL; uniform float uIn, uFire;
+float sd(vec2 u){ return texture(uSdf,u).r*inBox(u); }
+void main(){
+  vec2 px=uQ.xy+vUv*uQ.zw; vec2 lu=(px-uL.xy)/uL.zw; float t=uT;
+  float d=sd(lu);
+  float w=max(fwidth(d)*.75,.004);
+  float a=smoothstep(.5-w,.5+w,d);
+  float k=titleKeyN(lu), e=uIn-k;
+  float vis=smoothstep(-.004,.01,e), rim=exp(-pow(e/.018,2.));
+  float n1=texture(uNoise,vec2(lu.x*2.6,lu.y*1.1+t*.5)).r, n2=texture(uNoise,vec2(lu.x*6.,lu.y*2.4+t*1.)).g;
+  vec3 gold=mix(vec3(1.,.84,.42),vec3(1.,.42,.07),smoothstep(.25,.85,fract(lu.y*2.)))*(1.+.22*n2*uFire);
+  vec2 gd=vec2(dFdx(d),dFdy(d)); float gl0=length(gd);
+  vec2 nd=gl0>1e-6?-gd/gl0:vec2(0.);
+  float slope=(1.-smoothstep(.5,.66,d))*1.3;
+  vec3 tn=normalize(vec3(nd*slope,1.)), tL=normalize(vec3(-.35,.75,.55));
+  gold=gold*(.78+.42*dot(tn,tL))+fire(.95)*pow(max(dot(tn,normalize(tL+vec3(0.,0.,1.))),0.),20.)*.5*slope;
+  float cr=texture(uNoise,lu*vec2(14.,4.)+.3).r;
+  vec3 crust=mix(vec3(.22,.05,.015),fire(.95)*1.6,pow(1.-abs(cr-.5)*2.,8.));
+  vec3 b=mix(fire(.85)*1.3,crust,smoothstep(.03,.09,e));
+  b=mix(b,gold,smoothstep(.09,.24,e));
+  vec3 col=b*a*vis;
+  col+=vec3(1.,.36,.06)*smoothstep(.22,.5,d)*(1.-a)*.5*vis;
+  float fd=sd(lu+vec2((n1-.5)*.012,.035+(n2-.5)*.03));
+  float fl=clamp(fd*1.6-(1.-n1*n2*2.4)*.9,0.,1.)*uFire*vis*smoothstep(.05,.3,fd)*(1.+2.2*exp(-max(e,0.)*9.)*step(-.01,e));
+  float qf=smoothstep(0.,.06,vUv.x)*smoothstep(1.,.94,vUv.x)*smoothstep(0.,.12,vUv.y)*smoothstep(1.,.9,vUv.y);
+  col+=fire(min(fl,1.)*.9)*min(fl,1.5)*.6*(1.-a)*qf;
+  col+=fire(1.)*rim*smoothstep(.35,.5,d)*2.2;
+  o=vec4(col,a*vis);
+}`;
+
+/* The card heading, burnt into the parchment: a fuse runs left to right, the letters catch white-hot, then smoulder
+   (charred skin, glowing core, small flames licking up), with the paper scorched brown around them. The quad is the
+   heading's distance-field texture; uCap = the cap height in device px. */
+const FS_HEAD = COMMON + `
+in vec2 vUv; out vec4 o;
+uniform sampler2D uSdf; uniform vec4 uQ; uniform float uIn, uFl, uCap, uLod;
+void main(){
+  vec2 lu=vUv, pc=vUv*uQ.zw/uCap; float t=uT;
+  float d=texture(uSdf,lu).r;
+  float w=max(fwidth(d)*.7,.004), a=smoothstep(.5-w,.5+w,d);
+  float k=clamp(lu.x*.86+(texture(uNoise,lu*vec2(2.2,.8)+.45).b-.5)*.18+.05,0.,1.);
+  float e=uIn-k, vis=smoothstep(-.004,.012,e), rim=exp(-pow(e/.022,2.))*step(-.03,e);
+  float n1=texture(uNoise,pc*.30+vec2(.13,t*.22)).r, n2=texture(uNoise,pc*.55+vec2(.71,t*.55)).g;
+  // scorch: the paper browns around the letters (a coarse mip of the distance field spreads it), patchy
+  float hb=textureLod(uSdf,lu,uLod).r, sn=texture(uNoise,pc*.35+.6).a;
+  float sc=smoothstep(.04,.4,hb)*(.7+.6*sn)*smoothstep(0.,.3,e);
+  float ch=smoothstep(.24,.46,d);                                   // char ring hugging each stroke
+  float vein=pow(1.-abs(texture(uNoise,pc*.42+.3).r-.5)*2.,6.);
+  float core=smoothstep(.5,.7,d);
+  vec3 ember=fire(.58+.2*n1+.14*vein)*(.8+.3*n2+.35*uFl);
+  vec3 letter=mix(vec3(.13,.035,.01),ember,core*.88+.12);            // charred skin at the stroke edge, glowing core
+  letter=mix(fire(.97)*1.7,letter,smoothstep(0.,.14,e));             // white-hot as it catches
+  float fd=texture(uSdf,lu+vec2((n1-.5)*.012,.06+(n2-.5)*.05)).r;
+  float fl=clamp(fd*1.7-(1.-n1*n2*2.3)*.95,0.,1.)*(1.-a)*smoothstep(.12,.36,fd)*vis*(.5+.5*uFl);
+  // premultiplied, bottom to top: scorch, char ring, letter, flame
+  vec4 c=vec4(vec3(.24,.09,.03)*.5*sc,.5*sc);
+  float cr=ch*vis; c=vec4(vec3(.09,.025,.008)*cr,cr)+c*(1.-cr);
+  float la=a*vis; c=vec4(letter*la,la)+c*(1.-la);
+  float fa=fl*.4; c=vec4(fire(.5+.45*fl)*fl*1.1+c.rgb*(1.-fa),fa+c.a*(1.-fa));
+  c.rgb+=fire(1.)*rim*smoothstep(.3,.5,d)*2.;
+  o=c;
+}`;
+
+const VS_FACE = `#version 300 es
+precision highp float;
+uniform vec4 uRect; uniform vec2 uRes; uniform sampler2D uNH; uniform vec2 uTilt; uniform float uDepth; uniform int uN;
+out vec2 vUv;
+void main(){
+  int q=gl_VertexID/6, k=gl_VertexID-q*6, qx=q-(q/uN)*uN, qy=q/uN;
+  ivec2 o=k==0?ivec2(0,0):k==1?ivec2(1,0):k==2?ivec2(0,1):k==3?ivec2(1,0):k==4?ivec2(1,1):ivec2(0,1);
+  vec2 uv=vec2(qx+o.x,qy+o.y)/float(uN); vUv=uv;
+  float h=textureLod(uNH,uv,2.).b;
+  vec2 p=uRect.xy+uv*uRect.zw, c=uRect.xy+uRect.zw*vec2(.5167,.4922);
+  vec3 L=vec3(p-c,(h-.5)*uDepth);
+  float cy=cos(uTilt.x),sy=sin(uTilt.x); L=vec3(cy*L.x+sy*L.z,L.y,-sy*L.x+cy*L.z);
+  float cx=cos(uTilt.y),sx=sin(uTilt.y); L=vec3(L.x,cx*L.y-sx*L.z,sx*L.y+cx*L.z);
+  float f=uRect.z*2.4; vec2 sp=c+L.xy*(f/(f-L.z));
+  vec2 n=sp/uRes*2.-1.; gl_Position=vec4(n.x,-n.y,0,1);
+}`;
+
+const FS_FACE = COMMON + `
+in vec2 vUv; out vec4 o;
+uniform sampler2D uAlb, uNH, uHeat;
+uniform float uReveal, uOpen, uDil, uCorner, uLife, uFlare, uPulse;
+uniform vec2 uGaze; uniform vec3 uLight;
+// off-camera fire emitters: xy = position in face uv (outside the frame), z = height, w = intensity; colours flicker
+uniform vec4 uF0, uF1, uF2, uF3; uniform vec3 uC0, uC1, uC2, uC3;
+vec3 fireLight(vec4 F, vec3 C, vec3 n, vec2 uv, vec3 alb, float sp){
+  vec3 d=vec3(F.x-uv.x,-(F.y-uv.y),F.z); float dist=length(d); vec3 Ld=d/dist;
+  float att=F.w/(1.+dist*dist*2.2);
+  float nl=max(dot(n,Ld)*.85+.15,0.);
+  float hl=pow(max(dot(n,normalize(Ld+vec3(0,0,1))),0.),18.)*sp;
+  return C*(alb*nl*1.25+hl*.9)*att;
+}
+const vec2 ER=vec2(.0909,.0795);
+vec2 g_q, g_loc; float g_cover, g_edge, g_shadow, g_seam, g_eye, g_r;
+vec2 eye(vec2 uv, vec2 c){
+  vec2 q=(uv-c)/ER; float s=q.x, v=-q.y; g_loc=vec2(s,v);
+  float w=pow(max(1.-s*s,0.),.62), wo=1.04*w, cl=-.22*w;
+  float top=mix(cl,wo,uOpen), bot=mix(cl,-wo,pow(uOpen,.3));
+  float A=wo+.9, B=wo+.6, vs=v;
+  g_cover=0.; g_edge=0.; g_shadow=0.; g_eye=0.; g_r=2.; g_q=vec2(1.,0.);
+  float shut=1.-uOpen;
+  if(v>top&&v<A){ vs=wo+(v-top)*(A-wo)/max(A-top,1e-4); g_cover=step(v,wo)*step(.001,w); g_edge=exp(-pow((v-top)/.05,2.))*smoothstep(0.,.25,w)*pow(shut,.4); }
+  else if(v<bot&&v>-B){ vs=-wo-(bot-v)*(B-wo)/max(B+bot,1e-4); g_cover=step(-wo,v)*step(.001,w); g_edge=exp(-pow((v-bot)/.05,2.))*smoothstep(0.,.25,w)*pow(shut,.4)*.6; }
+  else if(w>0.&&v<=top&&v>=bot){
+    g_eye=1.;
+    g_shadow=exp(-(top-v)/.22)*shut*.85;
+    vec2 e=vec2(s,vs)-uGaze*.07;
+    float r=length(e); g_r=r; g_q=e;
+    e.x*=1.-uDil*pow(max(1.-r,0.),1.4);
+    float a=.06*sin(uT*.9+r*5.)*(1.-r); e=mat2(cos(a),-sin(a),sin(a),cos(a))*e;
+    s=e.x; vs=e.y;
+  }
+  g_seam=exp(-pow((v-cl)/.06,2.))*w*pow(shut,6.)*step(abs(s),1.);
+  return c+vec2(s,-vs)*ER;
+}
+vec3 flame(vec2 uv, vec2 o0, float dir, float sz, float seed){
+  vec2 p=(uv-o0)/sz; p.y=-p.y; p.x*=dir; p.x-=p.y*.35;
+  float hh=max(p.y,0.);
+  float n1=texture(uNoise,vec2(p.x*.45+seed,p.y*.30-uT*1.1)).r;
+  float n2=texture(uNoise,vec2(p.x*.9+seed*1.7,p.y*.7-uT*2.1)).g;
+  p.x+=(n1-.5)*.9*hh;
+  float wid=.6*exp(-hh*.5)+.03;
+  float f=min(1.-abs(p.x)/wid,1.-hh/2.4)*smoothstep(-.6,0.,p.y);
+  f+=(n2-.5)*.6*hh;
+  f=clamp(f*1.4,0.,1.);
+  return fire(f*.9)*f;
+}
+void main(){
+  vec2 uv0=vUv; float t=uT;
+  vec2 gx=dFdx(uv0), gy=dFdy(uv0);
+  float heat=texture(uHeat,uv0).r;
+  vec2 E0=vec2(.2557,.4922), E1=vec2(.7777,.4922);
+  vec2 c=uv0.x<.5?E0:E1;
+  vec2 dist=(texture(uNoise,uv0*vec2(2.,2.6)+vec2(0.,t*.07)).rg-.5)*.010*heat*uLife;
+  vec2 uvw=eye(uv0,c);
+  float isEye=g_eye, cover=g_cover;
+  uvw+=dist*(1.-isEye)*(1.-cover);
+  vec3 alb=textureGrad(uAlb,uvw,gx,gy).rgb;
+  vec4 nh=textureGrad(uNH,uvw,gx,gy);
+  vec3 n=vec3(nh.rg*2.-1.,0.); n.z=sqrt(max(1.-dot(n.xy,n.xy),0.)); n=normalize(n*vec3(1.,1.,1.4));
+  vec3 L=normalize(vec3((uLight.x-uv0.x),-(uLight.y-uv0.y),uLight.z));
+  float dif=max(dot(n,L),0.);
+  float spc=pow(max(dot(n,normalize(L+vec3(0,0,1))),0.),28.)*nh.a;
+  float fl=.85+.15*texture(uNoise,vec2(t*.13,.5)).r;
+  vec3 col=alb*(.42+.36*dif*fl)+spc*vec3(1.,.66,.36)*.45*fl;
+  col+=(fireLight(uF0,uC0,n,uv0,alb,nh.a)+fireLight(uF1,uC1,n,uv0,alb,nh.a)+fireLight(uF2,uC2,n,uv0,alb,nh.a)+fireLight(uF3,uC3,n,uv0,alb,nh.a))*uLife*(1.-isEye*.75);
+  float hs=textureGrad(uHeat,uvw,gx,gy).r;
+  // living fire: heat breathes through the hot strands in waves that flow upward,
+  // with slow surges in step with the firelight flicker
+  float flow=texture(uNoise,uvw*vec2(2.6,1.7)+vec2(0.,t*.16)).b, flow2=texture(uNoise,uvw*vec2(6.,3.8)+vec2(t*.02,t*.42)).g;
+  float surge=.78+.5*(uPulse-.62)+.14*sin(t*1.7)+.06*sin(t*4.3+1.);
+  float pulse=smoothstep(.25,.85,flow*.65+flow2*.35)*surge*(1.-isEye*.5);
+  col+=(alb*hs*hs*.78+fire(.72)*hs*hs*hs*.4)*pulse*uLife;
+  // small flame tongues licking up off the hottest strands (heat sampled a little below)
+  float fn1=texture(uNoise,vec2(uv0.x*7.,uv0.y*3.5+t*.9)).r, fn2=texture(uNoise,vec2(uv0.x*14.,uv0.y*7.+t*1.7)).g;
+  float hsrc=textureGrad(uHeat,uv0+vec2((fn2-.5)*.012,.02+(fn1-.5)*.012),gx,gy).r;
+  float tongue=smoothstep(.55,.95,hsrc*(.55+.9*fn1*fn2*2.))*(1.-isEye)*(1.-cover);
+  col+=fire(tongue*.85)*tongue*.52*uLife*surge;
+  float iris=isEye*(1.-smoothstep(.7,1.02,g_r));
+  float ip=texture(uNoise,g_q*.45-g_q/max(g_r,1e-3)*t*.06+.5).a;
+  col+=alb*iris*(.06+.28*ip)*uLife*(1.+uFlare*.8);
+  if(isEye>0.){ // wet catchlights that follow the key light (pointer / gaze)
+    vec2 lp=vec2(uLight.x-.5,-(uLight.y-.45))*.5;
+    vec2 c1=vec2(-.17,.24)+lp-uGaze*.05, c2=vec2(.2,-.24)+lp*.6-uGaze*.03;
+    vec2 d1=(g_loc-c1)/vec2(.065,.05), d2=(g_loc-c2)/vec2(.035,.028);
+    float s1=exp(-dot(d1,d1)), s2=exp(-dot(d2,d2));
+    col=mix(col,vec3(1.,.96,.9)*1.6,clamp(s1*.85+s2*.45,0.,1.)*uLife*(.8+.2*fl)*uOpen);
+  }
+  if(cover>0.){ col*=.78; }
+  col*=1.-g_shadow;
+  col+=vec3(1.,.42,.1)*g_edge*1.4*uLife;
+  col+=fire(.9)*g_seam*1.6*uLife;
+  vec3 cf=vec3(0.); float sz=.05;
+  cf+=flame(uv0,E0+vec2(-ER.x*1.02,-ER.y*.10),-1.,sz*1.2,.13);
+  cf+=flame(uv0,E0+vec2( ER.x*.98, ER.y*.18), 1.,sz*.6,.47);
+  cf+=flame(uv0,E1+vec2( ER.x*1.02,-ER.y*.10), 1.,sz*1.2,.71);
+  cf+=flame(uv0,E1+vec2(-ER.x*.98, ER.y*.18),-1.,sz*.6,.29);
+  col+=cf*uCorner*.6;
+  // burn-in along the hot areas, with a molten afterglow behind the front
+  float nr=texture(uNoise,uv0*2.2+.13).b;
+  float k=1.-(heat*.7+nr*.3);
+  float vis=smoothstep(k,k+.04,uReveal);
+  float edge=exp(-pow((uReveal-k)/.022,2.))*step(.001,uReveal)*step(uReveal,1.25);
+  float after=exp(-max(uReveal-k,0.)*9.)*vis*(1.-smoothstep(1.05,1.3,uReveal));
+  col=col*vis+fire(.6+.4*nr)*edge*.9+fire(.75)*after*(.25+heat*.6)*.5;
+  vec2 cq=(uv0-vec2(.5167,.5))*2.; cq.y*=cq.y>0.?1.18:1.04;
+  float sd=pow(pow(abs(cq.x),4.)+pow(abs(cq.y),4.),.25);
+  sd+=(texture(uNoise,uv0*1.6+vec2(0.,-t*.035)).a-.5)*.3+(texture(uNoise,uv0*4.+vec2(t*.01,-t*.06)).g-.5)*.12;
+  float m=1.-smoothstep(.58,.93,sd);
+  float rimM=smoothstep(.5,.72,sd)*(1.-smoothstep(.72,.9,sd)), rn=texture(uNoise,uv0*5.+vec2(0.,-t*.25)).r;
+  col+=fire(.6+.3*rn)*rimM*smoothstep(.45,.75,rn)*.35*uLife*(.3+heat);
+  m*=smoothstep(0.,.03,uv0.x)*smoothstep(1.,.97,uv0.x)*smoothstep(0.,.03,uv0.y)*smoothstep(1.,.97,uv0.y);
+  o=vec4(col*m,m*max(vis,edge));
+}`;
+
+/* Fire wisps: analytic ribbon trails (no particle state). Each wisp rises from underneath,
+   spiralling around the subject; every other wisp turns the opposite way. z = sin(angle):
+   the back half is drawn before the subject, the front half after, so they wrap around it. */
+const WPATH = `
+uniform vec4 uRect; uniform float uDpr, uAmt, uBoom, uMode, uCharge; uniform vec2 uB;
+vec3 path(float w,float u){
+  float r1=h(w+1.3), r2=h(w*2.7+.4), r3=h(w*4.1+.9);
+  float dir=mod(w,2.)<.5?1.:-1.;
+  float turns=uMode<.5?1.25+r1*.7:.8+r1*.5;
+  float th=r2*6.2832+dir*u*turns*6.2832;
+  float y=uMode<.5?mix(1.12,-.32,u):mix(1.05,-.05,u);
+  float R=uMode<.5?(.16+.34*sin(3.1416*clamp(u*1.08,0.,1.)))*(.85+.3*r3):(.34+.16*sin(3.1416*u))*(.9+.2*r3);
+  R*=1.-.42*uCharge*step(uMode,.5);   // held: the wisps pull in tight
+  vec2 nz=TEX(uNoise,vec2(r1*5.3+u*1.2,r2*3.7+u*.8-uT*.02)).rg-.5;
+  return vec3(.5+R*cos(th)+nz.x*.11,y+nz.y*.09,sin(th));
+}
+float wPeriod(float w){ return uMode<.5?4.2+h(w+7.)*2.6:8.+h(w+7.)*4.; }
+vec2 blow(vec2 sp,float w){ if(uBoom<0.) return sp; vec2 d=sp-uB; float l=length(d)+1.; return sp+d/l*uBoom*(380.+300.*h(w+5.))*uDpr; }
+`;
+const SEG = 30;
+const VS_WISP = VCOMMON + WPATH + `
+out vec3 vC; out float vA; out float vZ; out vec2 vS; out float vW;
+const int SEG=${SEG};
+void main(){
+  int vid=gl_VertexID, per=SEG*6, wi=vid/per, r=vid-wi*per, seg=r/6, k=r-seg*6;
+  int i=(k==2||k==4||k==5)?seg+1:seg;
+  float side=(k==1||k==3||k==4)?1.:-1.;
+  float w=float(wi);
+  float u0=fract(uT/wPeriod(w)+h(w+3.3));
+  float trail=(uMode<.5?.17:.12)+.07*h(w+9.1);
+  float fi=float(i)/float(SEG), u=u0-fi*trail;
+  vec3 p=path(w,u), p2=path(w,u+.003);
+  vec2 sp=uRect.xy+p.xy*uRect.zw, sp2=uRect.xy+p2.xy*uRect.zw;
+  vec2 tg=sp2-sp; tg=length(tg)>1e-4?normalize(tg):vec2(0.,-1.);
+  float depth=p.z*.5+.5;
+  float wid=(uMode<.5?6.+7.*h(w+2.2):7.+8.*h(w+2.2))*uDpr*pow(1.-fi,.6)*(.65+.5*depth)*(1.+.35*sin(fi*9.-uT*7.+w));
+  float life=smoothstep(0.,.07,u)*(1.-smoothstep(.8,1.,u))*step(0.,u);
+  if(uBoom>=0.){ sp=blow(sp,w); life*=exp(-uBoom*7.); wid*=1.+uBoom*2.; }
+  sp+=vec2(-tg.y,tg.x)*side*wid;
+  vec2 n=sp/uRes*2.-1.; gl_Position=vec4(n.x,-n.y,0,1);
+  vZ=p.z; vS=vec2(side,fi); vW=h(w+11.);
+  vC=fire(.3+.7*pow(1.-fi,1.3))*(1.+1.1*pow(1.-fi,8.));
+  vA=uAmt*life*(.3+.55*depth);
+}`;
+const FS_WISP = COMMON + `
+in vec3 vC; in float vA; in float vZ; in vec2 vS; in float vW; out vec4 o; uniform float uFront;
+void main(){
+  if(uFront>.5?vZ<0.:vZ>=0.) discard;
+  float ac=max(1.-vS.x*vS.x,0.);   // clamp: interpolation can overshoot ±1 → pow(negative) = NaN
+  float n=texture(uNoise,vec2(vS.y*1.6-uT*1.1+vW*7.,vS.x*.12+vW*3.)).r;
+  float n2=texture(uNoise,vec2(vS.y*3.3-uT*2.2+vW*5.,vS.x*.3+vW)).g;
+  float a=vA*(1.-smoothstep(.7,1.,vS.y))*(.4+1.2*n*n2*2.);
+  o=vec4(vC*(pow(ac,1.7)*.75+pow(ac,7.)*1.)*a,0.);
+}`;
+// sparks shed by the wisp heads
+const VS_WSPARK = VCOMMON + WPATH + `
+out vec3 vC; out float vA;
+void main(){
+  int id=gl_VertexID, wi=id/10, j=id-wi*10;
+  float w=float(wi), fj=float(j);
+  float sl=.9+.5*h(w*3.+fj);
+  float age=fract(uT/sl+h(fj*7.1+w))*sl;
+  float ub=fract((uT-age)/wPeriod(w)+h(w+3.3));
+  vec3 p=path(w,ub);
+  vec2 sp=uRect.xy+p.xy*uRect.zw;
+  sp+=vec2((h(fj+w*1.7)-.5)*60.,-40.-60.*h(fj*2.3+w))*uDpr*age+vec2(sin(age*6.+fj)*6.,0.)*uDpr;
+  float life=smoothstep(0.,.07,ub)*(1.-smoothstep(.8,1.,ub));
+  if(uBoom>=0.){ sp=blow(sp,w); life*=exp(-uBoom*3.); }
+  vA=uAmt*life*(1.-age/sl)*(p.z>0.?1.:.5);
+  vC=fire(.5+.5*(1.-age/sl))*1.6;
+  gl_PointSize=(1.+1.6*h(fj+w*9.))*uDpr*(1.-.5*age/sl);
+  vec2 n=sp/uRes*2.-1.; gl_Position=vec4(n.x,-n.y,0,1);
+}`;
+
+// sparks thrown off the burn front (logo + title), born exactly when the front passes them
+const VS_SPARK = VCOMMON + `
+layout(location=0) in vec4 aP;
+uniform vec4 uRect; uniform float uIn, uRate, uDpr, uFrac, uMode, uSpan;
+out vec3 vC; out float vA;
+void main(){
+  vec2 p=aP.xy; float r1=aP.z, r2=aP.w;
+  float k=uMode<.5?logoKey(p):titleKeyN(p);
+  float age=(uIn-k)*uRate, life=.45+.75*r2;
+  if(r1>=uFrac||age<=0.||age>=life){ gl_Position=vec4(2.,2.,2.,1.); gl_PointSize=0.; vA=0.; vC=vec3(0.); return; }
+  float q=r1/uFrac;
+  vec2 st=uRect.xy+p*uRect.zw;
+  vec2 v=vec2((r2-.5)*.5,-(.35+.65*q))*uSpan;
+  vec2 dr=TEX(uNoise,p*2.+vec2(0.,-uT*.2)).rg-.5;
+  vec2 pos=st+v*(1.-exp(-1.8*age))/1.8+dr*uSpan*.12*age;
+  float temp=1.-age/life;
+  vC=fire(.4+.5*temp)*(.65+.75*temp*temp);
+  vA=smoothstep(0.,.04,age)*(1.-smoothstep(life*.45,life,age));
+  gl_PointSize=(1.1+2.1*r2)*uDpr*(.55+.45*temp);
+  vec2 n=pos/uRes*2.-1.; gl_Position=vec4(n.x,-n.y,0,1);
+}`;
+
 const VS_EMBER = `#version 300 es
 precision highp float; uniform vec2 uRes; uniform float uT, uDpr, uAmt, uLow; out vec3 vC; out float vA;
 float h(float n){ return fract(sin(n*12.9898)*43758.5453); }
@@ -401,6 +851,131 @@ const FS_PT = `#version 300 es
 precision highp float; in vec3 vC; in float vA; in float vO; out vec4 o;
 void main(){ float d=length(gl_PointCoord-.5); float a=smoothstep(.5,.12,d)*vA; o=vec4(vC*a,a*vO); }`;
 const FS_EMBER = FS_PT.replace('in float vO;', '').replace('a*vO', '0.');
+
+const VS_BOOM = `#version 300 es
+precision highp float;
+layout(location=0) in vec4 aP; layout(location=1) in vec4 aC;
+uniform vec4 uRect; uniform vec2 uRes; uniform float uT, uDpr, uPow; uniform vec2 uC; uniform sampler2D uNoise;
+out vec3 vC; out float vA; out float vO;
+vec3 fire(float t){ t=clamp(t,0.,1.); return vec3(1.75*t,1.15*t*t,.75*t*t*t*t)*1.35; }
+void main(){
+  vec2 p=aP.xy; float r1=aP.z, r2=aP.w, t=uT;
+  vec2 d=p-uC; float l=length(d)+1e-3;
+  vec2 dir=normalize(d/l+vec2(cos(r2*6.283),sin(r2*6.283))*.45);
+  float sp=(.45+r1*1.25)*(.7+.6*smoothstep(.7,0.,l))*(.7+.45*uPow);
+  float k=2.6; vec2 disp=dir*sp*(1.-exp(-k*t))/k*1.6;
+  vec2 nz=textureLod(uNoise,p*.8+vec2(0.,-t*.05),0.).rg-.5;
+  disp+=nz*.35*t; disp.y-=.05*t*t*(.4+r2);
+  vec2 px=uRect.xy+(p+disp)*uRect.zw;
+  vec2 n=px/uRes*2.-1.; gl_Position=vec4(n.x,-n.y,0,1);
+  float temp=exp(-t*(.9+r1*1.4)), life=1.1+r2*2.;
+  vA=1.-smoothstep(life*.45,life,t);
+  vO=1.-smoothstep(0.,.35,t);
+  vC=mix(aC.rgb*1.4,fire(.3+.62*temp)*(.75+.85*temp),smoothstep(0.,.18,t))+vec3(2.2)*exp(-t*18.);
+  gl_PointSize=aC.w*uDpr*(1.+.5*exp(-t*5.))*mix(1.,.3,smoothstep(0.,life,t));
+}`;
+
+/* Page shatter: the welcome page (snapshot) is a jittered triangle lattice. Cracks glow as the
+   shockwave arrives, then each shard is kicked outward, spins and tumbles, and burns away from
+   its edges inward (Dissolve & Burn) — revealing the dark room the phoenix wakes in. */
+const VS_SHARD = `#version 300 es
+precision highp float;
+uniform vec2 uRes, uGrid, uB; uniform float uT, uSpeed, uMaxD, uDpr, uPow;
+out vec2 vUv; out vec3 vBary; out float vAge, vH, vPre;
+float h2(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+vec2 lat(vec2 ij){
+  vec2 cell=uRes/uGrid;
+  vec2 j=vec2(h2(ij),h2(ij+17.3))-.5;
+  float inner=step(.5,ij.x)*step(ij.x,uGrid.x-.5)*step(.5,ij.y)*step(ij.y,uGrid.y-.5);
+  return (ij+j*.8*inner)*cell;
+}
+void main(){
+  int tri=gl_VertexID/3, c=gl_VertexID-tri*3, cell=tri/2, hf=tri-cell*2, cols=int(uGrid.x);
+  vec2 ij=vec2(float(cell-(cell/cols)*cols),float(cell/cols));
+  bool fl=h2(ij+5.1)>.5;
+  vec2 a=lat(ij), b=lat(ij+vec2(1.,0.)), cc=lat(ij+vec2(0.,1.)), d=lat(ij+vec2(1.,1.));
+  vec2 v0,v1,v2;
+  if(!fl){ if(hf==0){v0=a;v1=b;v2=d;}else{v0=a;v1=d;v2=cc;} }
+  else   { if(hf==0){v0=a;v1=b;v2=cc;}else{v0=b;v1=d;v2=cc;} }
+  vec2 v=c==0?v0:c==1?v1:v2;
+  vBary=c==0?vec3(1,0,0):c==1?vec3(0,1,0):vec3(0,0,1);
+  vec2 cen=(v0+v1+v2)/3.;
+  float hs=h2(ij*1.7+float(hf)*3.1+.5);
+  vec2 dv=cen-uB; float dist=length(dv)+1.; vec2 dir=dv/dist;
+  float near=1.-clamp(dist/uMaxD,0.,1.);
+  float arrive=dist/uSpeed, tau=max(uT-arrive,0.);
+  vPre=clamp((uT-arrive+.05)/.05,0.,1.);
+  float kick=(500.+900.*near+500.*hs)*uDpr*(.65+.5*uPow);
+  vec2 disp=dir*kick*((1.-exp(-tau*2.4))/2.4+.35*tau)+vec2(0.,(-80.+160.*hs)*tau*tau*uDpr);
+  float ang=(hs-.5)*(7.+10.*near)*tau;
+  vec2 lv=mat2(cos(ang),sin(ang),-sin(ang),cos(ang))*(v-cen);
+  lv.x*=mix(1.,cos(tau*(2.5+hs*5.)),smoothstep(0.,.35,tau));
+  lv*=1.-.4*smoothstep(0.,1.5,tau);
+  vec2 p=cen+disp+lv;
+  vUv=vec2(v.x/uRes.x,1.-v.y/uRes.y); vAge=tau; vH=hs;
+  vec2 n=p/uRes*2.-1.; gl_Position=vec4(n.x,-n.y,0,1);
+}`;
+const FS_SHARD = COMMON + `
+in vec2 vUv; in vec3 vBary; in float vAge, vH, vPre; out vec4 o;
+uniform sampler2D uSnap;
+void main(){
+  vec3 col=texture(uSnap,vUv).rgb;
+  float e=min(vBary.x,min(vBary.y,vBary.z));
+  float n=texture(uNoise,vUv*vec2(uRes.x/uRes.y,1.)*2.6+vH).r;
+  float burn=vAge*(.7+.6*vH)-.06, k=n*.5+e*2.4;
+  float a=smoothstep(burn,burn+.05,k);
+  float rim=exp(-pow((k-burn)/.035,2.))*smoothstep(0.,.06,vAge);
+  col*=mix(.2,1.,smoothstep(burn,burn+.16,k));
+  col+=fire(.55)*.12*smoothstep(0.,.25,vAge);
+  float crack=exp(-e*95.)*vPre*(1.-smoothstep(0.,.12,vAge))*smoothstep(.35,.7,n);
+  o=vec4(col*a+fire(.78)*rim*1.5+fire(.85)*crack*1.5*a,a);
+}`;
+
+// fireball: domain-warped billows, cooling to smoke that darkens what's behind it
+const FS_BLAST = COMMON + `
+in vec2 vUv; out vec4 o; uniform float uK;
+void main(){
+  vec2 p=vUv*2.-1.; float r=length(p), t=uK;
+  vec2 dir=p/max(r,1e-3);
+  float R=.12+.6*(1.-exp(-t*3.));
+  vec2 q=p*1.1;
+  vec2 w=vec2(texture(uNoise,q*.8+vec2(t*.05,.13)).r,texture(uNoise,q*.8+vec2(.61,-t*.05)).g)-.5;
+  float n=texture(uNoise,q*1.6+w*1.4-dir*t*.18).b*.6+texture(uNoise,q*3.4+w*2.).a*.4;
+  float rr=r/max(R,.05);
+  float shell=smoothstep(1.15,.55,rr+(n-.5)*.9);
+  float hollow=mix(1.,smoothstep(0.,.75,rr+(n-.5)*.6),smoothstep(.2,.9,t));
+  float dens=shell*hollow;
+  float temp=dens*exp(-t*1.25)*(.5+n);
+  vec3 c=fire(temp*1.1)*temp*2.6+vec3(1.,.55,.2)*exp(-pow((rr-1.08)/.05,2.))*exp(-t*3.2)*1.2;
+  float smoke=dens*smoothstep(.35,1.1,t)*(1.-smoothstep(1.2,2.3,t))*.35*(.4+n);
+  float edge=1.-smoothstep(.72,.98,r);
+  o=vec4(c*edge,smoke*edge);
+}`;
+
+// streak sparks (motion-blurred quads along velocity), Sparks & Welding style
+const VS_STREAK = VCOMMON + `
+uniform vec2 uB; uniform float uDpr, uScale;
+out vec3 vC; out float vA; out float vS; out float vL;
+void main(){
+  int s=gl_VertexID/6, k=gl_VertexID-s*6; float fs=float(s);
+  float r1=h(fs+.1), r2=h(fs+3.7), r3=h(fs+9.2);
+  float an=r1*6.2832; vec2 dir=vec2(cos(an),sin(an));
+  float v0=uScale*(.55+1.5*r2*r2), kd=2.+2.2*r3, t=uT, life=.4+.9*r3;
+  vec2 g=vec2(0.,uScale*.45);
+  vec2 pos=uB+dir*v0*(1.-exp(-kd*t))/kd+.5*g*t*t;
+  vec2 vel=dir*v0*exp(-kd*t)+g*t;
+  float sp=length(vel)+1e-3; vec2 vd=vel/sp;
+  float len=clamp(sp*.03,2.*uDpr,uScale*.1), wid=(.8+1.1*r1)*uDpr;
+  float along=(k==2||k==4||k==5)?1.:0., side=(k==1||k==3||k==4)?1.:-1.;
+  vec2 p=pos-vd*len*along+vec2(-vd.y,vd.x)*side*wid;
+  float temp=exp(-t*1.6/life);
+  vA=1.-smoothstep(life*.55,life,t); vS=side; vL=along;
+  vC=fire(.45+.55*temp)*(1.3+2.2*temp);
+  vec2 n=p/uRes*2.-1.; gl_Position=vec4(n.x,-n.y,0,1);
+}`;
+const FS_STREAK = `#version 300 es
+precision highp float; in vec3 vC; in float vA; in float vS; in float vL; out vec4 o;
+void main(){ float ac=max(1.-vS*vS,0.); o=vec4(vC*pow(ac,1.5)*vA*(1.-vL*.85),0.); }`;
 
 /* Pointer fire trail: a Catmull-Rom ribbon through the recent pointer history (newest first),
    tapering and cooling with age, flame-noise modulated like the wisps. */
@@ -464,6 +1039,33 @@ void main(){ vec3 c=vec3(0.); float ws=0.;
   for(int i=-14;i<=14;i++){ float fi=float(i), w=exp(-abs(fi)*.16); c+=max(texture(uSrc,vUv+vec2(fi*uPx.x*2.2,0.)).rgb-.08,0.)*w; ws+=w; }
   o=vec4(c/ws*2.2,1); }`;
 
+/* Burning feathers shed from the wing tips: procedural flame-feather (curved spine, chevron barbs,
+   gold → orange) that burns from the tip to the quill with a glowing front. */
+const VS_ROTQ = `#version 300 es
+uniform vec2 uRes, uCen, uSz; uniform float uAng; out vec2 vUv;
+void main(){ vec2 c=vec2(gl_VertexID&1,gl_VertexID>>1); vUv=c; vec2 l=(c-.5)*uSz; float cs=cos(uAng), sn=sin(uAng);
+  vec2 p=uCen+vec2(cs*l.x-sn*l.y,sn*l.x+cs*l.y); vec2 n=p/uRes*2.-1.; gl_Position=vec4(n.x,-n.y,0,1); }`;
+const FS_FEATHER = COMMON + `
+in vec2 vUv; out vec4 o; uniform float uBurn, uSeed;
+void main(){
+  vec2 p=vUv*2.-1.; p.x*=1.18;
+  float x=p.x, yy=p.y-(.2*x*x-.08);
+  float prof=pow(max(sin(1.5708*clamp(x+1.,0.,2.)),0.),.75)*(1.-.32*max(x,0.))*.62;
+  float bn=texture(uNoise,vec2(x*2.+uSeed*7.,abs(yy)*1.5+uSeed)).r;
+  float barb=.5+.5*sin(x*22.-abs(yy)*16.+uSeed*10.);
+  float w=prof*(.85+.15*bn), edge=w*(.78+.22*barb*bn);
+  float inX=step(-1.,x)*step(x,1.);
+  float inside=(1.-smoothstep(edge-.04,edge+.02,abs(yy)))*inX;
+  float shaft=exp(-pow(yy/.03,2.))*smoothstep(-1.05,-.85,x)*smoothstep(1.,.75,x);
+  vec3 col=mix(vec3(1.,.84,.38),vec3(1.,.4,.07),smoothstep(-.7,.95,x))*(.72+.4*barb)+vec3(1.,.92,.65)*shaft*.5;
+  float k=(1.-(x+1.)*.5)*.85+texture(uNoise,p*.9+uSeed*3.).b*.15;
+  float vis=smoothstep(uBurn-.02,uBurn+.03,k), rim=exp(-pow((k-uBurn)/.04,2.))*step(.001,uBurn);
+  col*=mix(.22,1.,smoothstep(uBurn,uBurn+.14,k));
+  float a=inside*vis;
+  float halo=exp(-max(abs(yy)-w,0.)/.09)*(1.-inside)*vis*inX*.35;
+  o=vec4(col*a*1.1+fire(.95)*rim*inside*2.2+fire(.7)*halo,a*.95);
+}`;
+
 /* The fire you can feel on the eyes page, made visible: a band of flames along the bottom edge. */
 const FS_FIRE = COMMON + `
 in vec2 vUv; out vec4 o; uniform float uI, uFlare, uAsp;
@@ -478,6 +1080,37 @@ void main(){
   float f=smoothstep(thr,thr+.26,src);
   vec3 c=fire(f*.88)*min(f,1.)*.85*uI*(1.+uFlare*.5)+vec3(.45,.1,.02)*pow(1.-y,4.)*.22*uI*fuel;
   o=vec4(c,0.);
+}`;
+
+/* The charred invitation card: parchment with a ragged burnt edge, a smouldering ember line that
+   flickers and creeps, firelight from below, and a burn-in that catches from the bottom. */
+const FS_CARD = COMMON + `
+in vec2 vUv; out vec4 o; uniform vec4 uQ, uC, uQr; uniform float uIn, uPulse, uDpr, uGust;
+void main(){
+  vec2 px=uQ.xy+vUv*uQ.zw, cu=(px-uC.xy)/uC.zw, sp=px/uRes.y;
+  float s=min(uC.z,uC.w), rad=12.*uDpr, asp=uC.z/uC.w;
+  vec2 q=abs(px-(uC.xy+uC.zw*.5))-uC.zw*.5+rad;
+  float sdr=length(max(q,0.))+min(max(q.x,q.y),0.)-rad;
+  float ed=sdr+(texture(uNoise,sp*2.6+.2).r-.5)*s*.10+(texture(uNoise,sp*8.+.6).g-.5)*s*.035+s*.03;
+  float aa=uDpr*1.2, inside=1.-smoothstep(-aa,aa,ed);
+  float cb=smoothstep(-s*.075,0.,ed);
+  float m1=texture(uNoise,cu*vec2(asp,1.)*1.1+.4).b, m2=texture(uNoise,cu*vec2(asp,1.)*3.7+.1).a, fib=texture(uNoise,vec2(cu.x*asp*28.,cu.y*1.6)+.3).r;
+  vec3 paper=mix(vec3(.95,.86,.68),vec3(.80,.63,.40),smoothstep(.3,.8,m1))*(.9+.18*m2)*(.97+.06*fib);
+  paper*=1.-.28*pow(length((cu-.5)*vec2(1.,1.2)),2.);
+  // where the QR is printed the paper is cleaner and a touch lighter, for contrast (soft-edged, so no box shows)
+  vec2 qd=abs(px-(uQr.xy+uQr.zw*.5))-uQr.zw*.5;
+  float clean=(1.-smoothstep(-6.*uDpr,10.*uDpr,max(qd.x,qd.y)))*step(1.,uQr.z);
+  paper=mix(paper,vec3(.95,.87,.7)*(.985+.03*m2),clean*.6);
+  vec3 col=mix(paper,vec3(.36,.18,.06),smoothstep(.3,.72,cb));
+  col=mix(col,vec3(.06,.025,.012),smoothstep(.72,.97,cb));
+  float en=texture(uNoise,sp*5.-vec2(uT*.02,uT*.12)).r;
+  float emb=exp(-pow((ed+s*.006)/(s*.012),2.))*smoothstep(.35,.75,en)*(.75+.5*uPulse+.65*uGust);
+  col+=fire(.85)*emb*1.8;
+  col*=1.+vec3(.32,.12,0.)*smoothstep(.35,1.,cu.y)+vec3(.34,.13,.02)*uGust*(1.-cu.y*.5);   // the breath's heat washes over it
+  float k=clamp((1.-cu.y)*.72+texture(uNoise,cu*2.+.9).b*.28,0.,1.);
+  float vis=smoothstep(k-.01,k+.025,uIn), fr=exp(-pow((uIn-k)/.03,2.))*step(uIn,1.2);
+  float a=inside*vis, sh=(1.-smoothstep(0.,s*.09,ed))*(1.-inside)*.55*vis;
+  o=vec4(col*a+fire(.95)*fr*inside*2.2+fire(.8)*emb*(1.-inside)*.3*vis,max(a,sh));
 }`;
 
 /* Burning buttons: the card's smouldering ember line drawn around each pill-shaped button (the DOM button sits on top).
@@ -500,6 +1133,27 @@ void main(){
   float glow=exp(-max(sd,0.)/(7.*uDpr))*out1*(.1+.55*uFl);
   vec3 col=(fire(.78+.18*hot+.1*uFl)*emb*1.6+fire(.7)*glow)*lit+fire(.95)*front*line*2.4;
   o=vec4(col,charA*lit);
+}`;
+
+/* Wax seal pressed on the card's lower edge, embossed with the phoenix (the emblem's alpha as a stamp). */
+const FS_WAX = COMMON + `
+in vec2 vUv; out vec4 o; uniform sampler2D uLogo; uniform float uA, uGlow;
+float stamp(vec2 p){ return textureLod(uLogo,p*.58+.5,1.2).a*smoothstep(.62,.56,length(p)); }
+float Hh(vec2 p){ float r=length(p); return sqrt(max(1.-r*r*1.15,0.))*.35+exp(-pow((r-.66)/.06,2.))*.12-stamp(p)*.16; }
+void main(){
+  vec2 p=vUv*2.-1.; float r=length(p);
+  float n=texture(uNoise,p*.55+.31).r, n2=texture(uNoise,p*1.6+.17).g;
+  float a=1.-smoothstep(-.02,.02,r-(.8+(n-.5)*.16+(n2-.5)*.06));
+  float e=.02;
+  vec3 nn=normalize(vec3(-(Hh(p+vec2(e,0.))-Hh(p-vec2(e,0.)))/(2.*e),(Hh(p+vec2(0.,e))-Hh(p-vec2(0.,e)))/(2.*e),1.));
+  vec3 L1=normalize(vec3(-.35,-.55,.75)), L2=normalize(vec3(.45,.6,.65));
+  float d1=max(dot(nn,L1),0.), d2=max(dot(nn,L2),0.);
+  float s1=pow(max(dot(nn,normalize(L1+vec3(0.,0.,1.))),0.),36.), s2=pow(max(dot(nn,normalize(L2+vec3(0.,0.,1.))),0.),48.);
+  vec3 base=mix(vec3(.42,.03,.03),vec3(.62,.06,.05),n)*(1.-stamp(p)*.25);
+  vec3 col=base*(.3+.85*d1*vec3(1.,.62,.42)+.3*d2)+vec3(1.,.72,.5)*s1*.85+vec3(1.,.9,.8)*s2*.35;
+  col*=1.-.35*smoothstep(.75,.95,r);
+  col+=fire(.8)*uGlow*a*.6;
+  o=vec4(col*a*uA,a*uA);
 }`;
 
 /* ---- smoke: a small GPU fluid solver (stable fluids, GPU Gems ch.38 lineage, as in FX Lab's Fluid Fire & Smoke).
@@ -549,7 +1203,13 @@ uniform vec4 uPuff, uJet, uSp[8], uSv[8];
 void main(){
   vec4 d=texture(uD,vUv-uDt*texture(uV,vUv).xy*uTx); d.r*=uKd; d.g*=uKt;
   vec2 px=vec2(vUv.x,1.-vUv.y)*uCss, A=vec2(uAsp,1.); float t=uT, dens=0., heat=0.;
-  // ARCHIVES: the phoenix-logo smoke source was removed with the intro; the fire below the frame and the fire trail feed the smoke
+  // the phoenix: smoke peels off the tips of its flames once the ignition has passed
+  vec2 lu=(px-uL.xy)/uL.zw, fu=vec2((lu.x+.15)/1.30,(lu.y+.40)/1.55);
+  float s=textureLod(uFx,clamp(fu,0.,1.),0.).r*inBox(fu);
+  float tip=smoothstep(.03,.16,s)*(1.-smoothstep(.3,.62,s));
+  float lit=smoothstep(0.,.1,uIn-logoKey(clamp(lu+vec2(0.,.1),0.,1.)));
+  float e=tip*lit*smoothstep(.3,.75,texture(uNoise,vec2(lu.x*2.4,lu.y*1.3+t*.45)).r)*uLogo;
+  dens+=e*2.; heat+=e*1.9;
   // fire below the frame: on the eyes page it rises off the flames along the bottom; on the welcome page a low haze
   float yb=(uCss.y-px.y)/uBandH;
   float fuel=smoothstep(.32,.72,texture(uNoise,vec2(px.x/uBandH*.42+t*.02,.13)).r);
@@ -590,6 +1250,17 @@ void main(){
   o=vec4(col*al,al);
 }`;
 
+/* ---- the breath's heat: a band of warm, turbulent light rolling down from the face (uY: 0 at the mouth → 1 at the bottom) ---- */
+const FS_GUST = COMMON + `in vec2 vUv; out vec4 o; uniform vec2 uO; uniform float uRad, uI, uW;
+void main(){
+  vec2 p=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y), q=p/uRes.y;
+  vec2 dv=p-uO; float l=length(dv), an=atan(dv.x,dv.y);
+  float n=texture(uNoise,vec2(an*.35,l/uRes.y*.8-uT*.9)).r, n2=texture(uNoise,q*vec2(3.1,1.6)+vec2(.4,-uT*1.7)).g;
+  float d=(l-uRad)/uW+(n-.5)*1.1;
+  float b=exp(-d*d)*(.45+1.*n*n2)*smoothstep(-.15,.25,dv.y/max(uRad,1.));
+  o=vec4(fire(.55+.3*n2)*b*uI,0.);
+}`;
+
 /* ---- cinematic lens: big out-of-focus embers drifting just in front of the camera (and a few the blast
    throws at it, growing as they come) ---- */
 const VQUAD = `const vec2 CR[6]=vec2[6](vec2(-1,-1),vec2(1,-1),vec2(-1,1),vec2(1,-1),vec2(1,1),vec2(-1,1));`;
@@ -622,6 +1293,40 @@ precision highp float; in vec2 vQ; in vec3 vC; in float vA; out vec4 o;
 void main(){ float r=length(vQ), disc=1.-smoothstep(.9,1.,r), rim=smoothstep(.7,.97,r)*disc;
   vec3 c=vC*(.85+.35*rim)+vec3(-.04,0.,.05)*rim;
   o=vec4(max(c,0.)*disc*vA,0.); }`;
+
+/* ---- ash: the shattered welcome page settles as charred flakes with cooling ember edges ---- */
+const VS_ASH = VCOMMON + VQUAD + `
+uniform float uDpr, uTb; uniform vec2 uB;
+out vec2 vQ; out float vS; out float vH; out float vA; out float vL;
+void main(){
+  int s=gl_VertexID/6; vec2 c=CR[gl_VertexID-s*6]; float fs=float(s);
+  float r1=h(fs+.7),r2=h(fs+3.3),r3=h(fs+6.1),r4=h(fs+9.9),r5=h(fs+12.4),r6=h(fs+15.2),r7=h(fs+18.8);
+  float sc=min(uRes.x,uRes.y), ts=.15+1.7*r1, age=uTb-ts, life=5.5+4.*r2;
+  vQ=c; vS=r2*17.; vH=exp(-max(age,0.)/(1.+2.5*r7)); vL=0.; vA=0.;
+  if(age<0.||age>life){ gl_Position=vec4(2.,2.,2.,1.); return; }
+  vec2 p0=vec2(r3,r4*.85)*uRes, dir=normalize(p0-uB+vec2(1e-3));
+  vec2 p=p0+dir*sc*(.08+.25*r5)*(1.-exp(-1.4*age));
+  p.y+=sc*(.03+.045*r6)*age;
+  p.x+=sin(age*(.8+r7)+r1*6.28)*sc*(.015+.02*r2);
+  float ang=r5*6.28+age*(r6-.5)*2.2, tum=.3+.7*abs(cos(age*(1.+1.6*r7)+r3*6.28));
+  float sz=sc*(.011+.017*r4*r4);
+  vec2 q=c*vec2(sz*tum,sz); q=vec2(cos(ang)*q.x-sin(ang)*q.y,sin(ang)*q.x+cos(ang)*q.y);
+  vL=p.y/uRes.y; vA=smoothstep(0.,.25,age)*(1.-smoothstep(life*.75,life,age));
+  vec2 n=(p+q)/uRes*2.-1.; gl_Position=vec4(n.x,-n.y,0,1);
+}`;
+const FS_ASH = COMMON + `in vec2 vQ; in float vS; in float vH; in float vA; in float vL; out vec4 o;
+void main(){
+  float n=texture(uNoise,vQ*.35+vec2(vS,vS*.37)).r, n2=texture(uNoise,vQ*.9+vec2(vS*.61,.2)).g;
+  float r=length(vQ)+(n-.5)*.7+(n2-.5)*.25;
+  float m=1.-smoothstep(.62,.8,r);
+  // charcoal with pale ash patches; only part of the rim is still burning (eating in from one side) plus a hot spot or two
+  float side=smoothstep(.15,.75,dot(normalize(vQ+1e-4),vec2(cos(vS),sin(vS)))*.5+.5+(n2-.5)*.6);
+  float edge=smoothstep(.5,.76,r)*m*side;
+  vec3 ash=mix(vec3(.06,.045,.035),vec3(.27,.235,.2),smoothstep(.4,.85,n2))*(.75+.8*vL)*(1.-.5*smoothstep(.42,.74,r));
+  vec3 glow=fire(.5+.35*vH)*edge*vH*1.5+fire(.66)*smoothstep(.8,.97,n)*m*vH*vH*.9;
+  float a=m*vA;
+  o=vec4(ash*a+glow*vA,a);
+}`;
 
 /* ---- embers that ride the smoke: GPU particles (x, y in uv y-up, age, seed) carried by the solver's velocity,
    plus their own lift, flutter and a little noise; when one burns out or leaves the screen it is reborn at one of
@@ -808,15 +1513,104 @@ function pointsVAO(arr) { // vec4 per point at attribute 0
   return { vao, n: arr.length / 4 };
 }
 
+/* ---- load assets with progress ---- */
+const AS = '../creators-guild/assets/';
+const files = ['noise.png', 'logo.webp', 'logo_fx.png', 'glyphs.png', 'eyes.jpg', 'eyes_nh.webp', 'eyes_heat.png'].map(f => AS + f);
+let loaded = 0;
+const bar = load.querySelector('b');
+const img = src => new Promise((res, rej) => { const i = new Image(); i.decoding = 'async'; i.onload = () => { loaded++; bar.style.width = (loaded / (files.length + 1) * 100) + '%'; res(i); }; i.onerror = rej; i.src = src; });
+let A;
+try {
+  const [meta, ...ims] = await Promise.all([fetch(AS + 'glyphs.json').then(r => r.json()), ...files.map(img)]);
+  A = { meta, noise: ims[0], logo: ims[1], logoFx: ims[2], glyphs: ims[3], eyes: ims[4], nh: ims[5], heat: ims[6] };
+} catch (e) { console.error(e); fallback(); return; }
+load.style.opacity = 0;
+
+/* ---- title SDF texture composed from the specimen glyphs (+ spark positions along the letters) ----
+   A personal invite adds the invitee's name as a third line with its own fuse. Characters the
+   specimen doesn't have fall back to Cinzel, blurred into a rough distance field. */
+function nameText() { return (invite.name || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim().slice(0, 40); }
+function buildTitle() {
+  const m = A.meta, g = m.g, track = 14, space = 46, cap = m.base - m.capTop, nm = nameText();
+  const lines = [['WELCOME TO THE', .5], ['CREATORS GUILD', 1]];
+  const mc = document.createElement('canvas').getContext('2d');
+  const fbFont = k => `700 ${Math.round(cap * k / .7)}px Cinzel, Georgia, serif`;
+  const adv = (ch, k) => { if (ch === ' ') return space * k; if (g[ch]) return (g[ch].r - g[ch].l + track) * k; mc.font = fbFont(k); return mc.measureText(ch).width + track * k; };
+  const lineW = (str, k) => { let x = 0; for (const ch of str) x += adv(ch, k); return x - track * k; };
+  const widths = lines.map(([str, k]) => lineW(str, k));
+  if (nm) { let ns = .62; const w = lineW(nm, ns); if (w > widths[1]) ns *= widths[1] / w; lines.push([nm, ns]); widths.push(lineW(nm, ns)); }
+  const W = Math.ceil(Math.max(...widths) + m.pad * 2), y2 = m.h * .5 * .62;
+  const ns = nm ? lines[2][1] : 0, y3 = nm ? y2 + m.base + cap * .42 - m.capTop * ns : 0;
+  const H = Math.ceil(nm ? y3 + m.h * ns : y2 + m.h);
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const x2 = c.getContext('2d', { willReadFrequently: true });
+  x2.fillStyle = '#000'; x2.fillRect(0, 0, W, H); x2.globalCompositeOperation = 'lighten';
+  lines.forEach(([str, k], li) => {
+    let x = (W - widths[li]) / 2; const y = li === 0 ? 0 : li === 1 ? y2 : y3;
+    for (const ch of str) {
+      if (ch === ' ') { x += space * k; continue; }
+      const q = g[ch];
+      if (q) { x2.drawImage(A.glyphs, q.x, q.y, q.w, m.h, x - q.l * k, y, q.w * k, m.h * k); x += (q.r - q.l + track) * k; continue; }
+      x2.font = fbFont(k); x2.textBaseline = 'alphabetic'; const bl = y + m.base * k;
+      if ('filter' in x2) { x2.filter = `blur(${(m.spread * k * .45).toFixed(1)}px)`; x2.fillStyle = '#fff'; x2.fillText(ch, x, bl); x2.filter = 'none'; }
+      x2.fillStyle = 'rgb(165,165,165)'; x2.fillText(ch, x, bl);
+      x += x2.measureText(ch).width + track * k;
+    }
+  });
+  const nameY = nm ? ((y2 + m.base) + (y3 + m.capTop * ns)) / 2 / H : 2;
+  const d = x2.getImageData(0, 0, W, H).data, pts = [];
+  for (let y = 0; y < H; y += 4) for (let x = 0; x < W; x += 4) if (d[(y * W + x) * 4] > 150) pts.push([x / W, y / H]);
+  for (let i = pts.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [pts[i], pts[j]] = [pts[j], pts[i]]; }
+  const arr = []; for (const [px, py] of pts.slice(0, 1800)) arr.push(px, py, Math.random(), Math.random());
+  return { tex: texFrom(c), aspect: H / W, sparkArr: arr, nameY, hasName: !!nm };
+}
+/* ---- the card heading in the same Phoenix Type, set in small caps: each word's first letter full height, the rest
+   at .74 ("for" all small). One line, "Your Invitation"; a personal invite gets "Kindled for" over the name. ---- */
+function buildHead() {
+  const m = A.meta, g = m.g, track = 14, space = 40, cap = m.base - m.capTop, SC = .74, pad = 44;
+  const mc = document.createElement('canvas').getContext('2d');
+  const fbFont = k => `700 ${Math.round(cap * k / .7)}px Cinzel, Georgia, serif`;
+  const runs = (str, K) => { const out = []; str.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean).forEach((w, wi) => {
+    if (wi) out.push([' ', K * SC]); const small = /^for$/i.test(w); [...w].forEach((c, i) => out.push([c.toUpperCase(), K * (i === 0 && !small ? 1 : SC)])); }); return out; };
+  const adv = ([ch, k]) => { if (ch === ' ') return space * k; if (g[ch]) return (g[ch].r - g[ch].l + track) * k; mc.font = fbFont(k); return mc.measureText(ch).width + track * k; };
+  const lineW = rs => rs.reduce((x, r) => x + adv(r), 0) - track * rs[rs.length - 1][1];
+  const nm = (invite.name || '').trim().slice(0, 40);
+  const L = nm ? [[runs('Kindled for', .66), .66], [runs(nm, 1), 1]] : [[runs('Your Invitation', 1), 1]];
+  const bl = []; L.forEach(([, K], i) => bl.push(i ? bl[i - 1] + cap * (.42 * L[i - 1][1] + K) : m.base * K));
+  const lw = L.map(([rs]) => lineW(rs)), tw = Math.max(...lw), W = Math.ceil(tw + pad * 2), H = Math.ceil(bl[bl.length - 1] + (m.h - m.base) * L[L.length - 1][1]);
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const x2 = c.getContext('2d');
+  x2.fillStyle = '#000'; x2.fillRect(0, 0, W, H); x2.globalCompositeOperation = 'lighten';
+  L.forEach(([rs], li) => {
+    let x = (W - lw[li]) / 2; const y = bl[li];
+    for (const r of rs) {
+      const [ch, k] = r;
+      if (ch === ' ') { x += space * k; continue; }
+      const q = g[ch];
+      if (q) { x2.drawImage(A.glyphs, q.x, q.y, q.w, m.h, x - q.l * k, y - m.base * k, q.w * k, m.h * k); x += adv(r); continue; }
+      x2.font = fbFont(k); x2.textBaseline = 'alphabetic';
+      if ('filter' in x2) { x2.filter = `blur(${(m.spread * k * .45).toFixed(1)}px)`; x2.fillStyle = '#fff'; x2.fillText(ch, x, y); x2.filter = 'none'; }
+      x2.fillStyle = 'rgb(165,165,165)'; x2.fillText(ch, x, y); x += adv(r);
+    }
+  });
+  return { tex: texFrom(c), W, H, tw, pad, capTop: bl[0] - cap * L[0][1], base: bl[bl.length - 1], lines: L.length };
+}
+let title = buildTitle();
+head = buildHead();
+computeLayout(title);
+
+const T = {
+  noise: texFrom(A.noise, { mip: false, wrap: gl.REPEAT }), logo: texFrom(A.logo), logoFx: texFrom(A.logoFx),
+  eyes: texFrom(A.eyes), nh: texFrom(A.nh), heat: texFrom(A.heat)
+};
 let P;
 try {
-  P = { /* ARCHIVES: only the ambient programs are compiled (intro, blast, face, invitation and feathers removed) */
-    bg: prog(VS_QUAD, FS_BG),
-    ember: prog(VS_EMBER, FS_EMBER),
-    trail: prog(VS_TRAIL, FS_TRAIL), spot: prog(VS_QUAD, FS_SPOT), tspark: prog(VS_TSPARK, FS_EMBER), astreak: prog(VS_POST, FS_ASTREAK),
-    fire: prog(VS_QUAD, FS_FIRE), btn: prog(VS_QUAD, FS_BTN),
+  P = {
+    bg: prog(VS_QUAD, FS_BG), logo: prog(VS_QUAD, FS_LOGO), title: prog(VS_QUAD, FS_TITLE), face: prog(VS_FACE, FS_FACE),
+    ember: prog(VS_EMBER, FS_EMBER), boom: prog(VS_BOOM, FS_PT), blast: prog(VS_QUAD, FS_BLAST),
+    wisp: prog(VS_WISP, FS_WISP), wspark: prog(VS_WSPARK, FS_EMBER), spark: prog(VS_SPARK, FS_EMBER),
+    shard: prog(VS_SHARD, FS_SHARD), streak: prog(VS_STREAK, FS_STREAK), trail: prog(VS_TRAIL, FS_TRAIL), spot: prog(VS_QUAD, FS_SPOT), tspark: prog(VS_TSPARK, FS_EMBER), astreak: prog(VS_POST, FS_ASTREAK),
+    feather: prog(VS_ROTQ, FS_FEATHER), fire: prog(VS_QUAD, FS_FIRE), gust: prog(VS_QUAD, FS_GUST), card: prog(VS_QUAD, FS_CARD), head: prog(VS_QUAD, FS_HEAD), wax: prog(VS_QUAD, FS_WAX), btn: prog(VS_QUAD, FS_BTN),
     bright: prog(VS_POST, FS_BRIGHT), down: prog(VS_POST, FS_DOWN), up: prog(VS_POST, FS_UP), rays: prog(VS_POST, FS_RAYS), comp: prog(VS_POST, FS_COMP),
-    bokeh: prog(VS_BOKEH, FS_BOKEH), copy: prog(VS_POST, FS_COPY)
+    bokeh: prog(VS_BOKEH, FS_BOKEH), ash: prog(VS_ASH, FS_ASH), copy: prog(VS_POST, FS_COPY)
   };
 } catch (e) { console.error(e); fallback(); return; }
 // the smoke solver needs float render targets; without them the page simply has no simulated smoke
@@ -825,13 +1619,6 @@ if (HDR) try {
   SP = { curl: prog(VS_POST, FS_SCURL), force: prog(VS_POST, FS_SFORCE), div: prog(VS_POST, FS_SDIV), mul: prog(VS_POST, FS_SMUL), prs: prog(VS_POST, FS_SPRS),
     grad: prog(VS_POST, FS_SGRAD), adv: prog(VS_POST, FS_SADV), dye: prog(VS_POST, FS_SDYE), draw: prog(VS_POST, FS_SMOKE) };
 } catch (e) { console.warn('smoke off', e); SP = null; }
-/* ---- load assets ---- */
-/* ARCHIVES: only the shared noise map is needed now (the logo, eyes and glyph maps belonged to the intro, face and invitation) */
-const A = { noise: await new Promise((res, rej) => { const i = new Image(); i.decoding = 'async'; i.onload = () => res(i); i.onerror = rej; i.src = '../creators-guild/assets/noise.png'; }).catch(() => null) };
-if (!A.noise) { console.warn('Creators Guild Archives: scene texture failed to load'); fallback(); return; }
-
-const T = { noise: texFrom(A.noise, { mip: false, wrap: gl.REPEAT }) };
-const vaoEmpty = gl.createVertexArray();
 function target32(w, h, data) {
   const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, data || null);
@@ -874,15 +1661,35 @@ T.dirt = (() => {
   }
   return texFrom(c, { wrap: gl.REPEAT });
 })();
+const vaoEmpty = gl.createVertexArray();
+let titleSparks = pointsVAO(title.sparkArr);
+onInviteChange = () => { const old = title; title = buildTitle(); gl.deleteTexture(old.tex.tex); titleSparks = pointsVAO(title.sparkArr); const oh = head; head = buildHead(); gl.deleteTexture(oh.tex.tex); resize(); };
+
+/* ---- explosion shards sampled from the logo (also the burn-in spark positions) ---- */
+const boom = (() => {
+  const G = innerWidth * innerHeight > 9e5 ? 150 : 118;
+  const c = document.createElement('canvas'); c.width = c.height = G; const x = c.getContext('2d', { willReadFrequently: true });
+  x.drawImage(A.logo, 0, 0, G, G); const d = x.getImageData(0, 0, G, G).data; const arr = [];
+  for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) { const k = (j * G + i) * 4; if (d[k + 3] > 110) arr.push((i + .5) / G, (j + .5) / G, Math.random(), Math.random(), d[k] / 255, d[k + 1] / 255, d[k + 2] / 255, 0); }
+  const n = arr.length / 8, buf = new Float32Array(arr), vao = gl.createVertexArray(), vb = gl.createBuffer();
+  gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, buf, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 32, 0);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 32, 16);
+  gl.bindVertexArray(null);
+  return { n, G, buf, vb, vao, setSize(px) { for (let i = 0; i < n; i++) buf[i * 8 + 7] = px; gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, buf, gl.STATIC_DRAW); } };
+})();
+
 /* ---- render targets ---- */
 let scale = 1, dpr = 1, RT = null;
 function resize() {
-  computeLayout();
+  computeLayout(title);
   dpr = Math.min(devicePixelRatio || 1, 1.75) * scale;
   const w = Math.max(2, Math.round(innerWidth * dpr)), h = Math.max(2, Math.round(innerHeight * dpr));
   cv.width = w; cv.height = h;
   if (RT) for (const r of [RT.scene, RT.snap, RT.half, RT.rays, RT.as, RT.smk, ...RT.m]) { gl.deleteTexture(r.tex); gl.deleteFramebuffer(r.fb); }
   RT = { scene: target(w, h), snap: target(w, h), half: target(w >> 1, h >> 1), smk: target(Math.max(1, w >> 1), Math.max(1, h >> 1)), rays: target(w >> 2, h >> 2), as: target(Math.max(1, w >> 3), Math.max(1, h >> 3)), m: [2, 3, 4, 5].map(s => target(Math.max(1, w >> s), Math.max(1, h >> s))) };
+  if (S.phase !== 'intro' && performance.now() / 1000 - S.tb < 3) S.snapped = false; // snapshot was lost with the old targets
+  boom.setSize(layout.logo[2] / boom.G * 1.9);
   smokeTargets();
 }
 
@@ -914,7 +1721,7 @@ function simStep(dt, t, f) {
   pass(SP.grad, s.vel.w, { uTx: tx, uP: s.prs.r, uV: s.vel.r }); s.vel.swap();
   pass(SP.adv, s.vel.w, { uTx: tx, uV: s.vel.r, uDt: dt, uK: Math.exp(-dt * .35) }); s.vel.swap();
   gl.viewport(0, 0, s.sw * 2, s.sh * 2);
-  pass(SP.dye, s.dye.w, { uTx: tx, uCss: [innerWidth, innerHeight], uV: s.vel.r, uD: s.dye.r, uFx: T.noise, uNoise: T.noise, uT: t, uDt: dt, uKd: Math.exp(-dt / f.tauD), uKt: Math.exp(-dt / 1.0),
+  pass(SP.dye, s.dye.w, { uTx: tx, uCss: [innerWidth, innerHeight], uV: s.vel.r, uD: s.dye.r, uFx: T.logoFx, uNoise: T.noise, uT: t, uDt: dt, uKd: Math.exp(-dt / f.tauD), uKt: Math.exp(-dt / 1.0),
     uNs: SPL.n, uAsp: asp, uL: layout.logo, uLogo: f.logo, uIn: f.logoIn, uFloor: f.floor, uBand: f.band, uBandH: f.bandH, uPuff: f.puff, uJet: f.jetD, uSp: SPL.p, uSv: SPL.v, uNameY: 2 });
   s.dye.swap();
 }
@@ -923,14 +1730,16 @@ function simStep(dt, t, f) {
 const S = { phase: 'intro', t0: performance.now() / 1000, tb: 0, rings: [], open: 0, nextBlink: 0, blinkAt: -9, corner: 0, gaze: [0, 0], gazeT: [0, 0], lastMove: -9, dilKick: 0, flare: 0, invShown: false, snapped: false, boomC: null, sBlink: -9, sReig: true, sDrone: false, sGrowl: false, charging: false, chargeT0: 0, chargeXY: [0, 0], chargeVis: 0, wT: 0, power: 1, hapT: 0, sealPlayed: false, cardTb: 0, breathAt: -99, breathNext: 0, sBreath: true, preDone: false };
 const ptr = { x: innerWidth / 2, y: innerHeight * .4 };
 const qs = new URLSearchParams(location.search);
-/* ARCHIVES: there is no intro any more. The scene starts in the settled 'face' state of the landing page
-   (fire along the bottom, embers, smoke) with the face, invitation and blast removed, so only the ambience is drawn. */
-S.phase = 'face'; S.tb = S.t0 - 20; S.boomC = [.5, .5]; S.snapped = true; S.open = 1; S.sDrone = S.sGrowl = true;
+/* ARCHIVES: deep links (filters in the URL, #archive) and reduced-motion visitors skip the blast and go straight to the face + invitation */
+const SKIP = qs.has('skip') || reduce || location.hash === '#archive' || ['q', 'tab', 'category', 'creator', 'tag'].some(k => qs.has(k));
+if (SKIP) { S.phase = 'face'; S.tb = S.t0 - 7; S.boomC = [.5, .5]; S.snapped = true; S.sDrone = S.sGrowl = true; hint.classList.add('blown'); }
 resize();
 let rzT; addEventListener('resize', () => { clearTimeout(rzT); rzT = setTimeout(resize, 120); });
 function ring(x, y, amp, delay = 0, spd = 1.15, life = 1.3) { S.rings.push({ x, y, amp, spd, life, t: performance.now() / 1000 + delay }); if (S.rings.length > 3) S.rings.shift(); }
 
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const introAt = t => { const nm = title.hasName, dur = nm ? 2.7 : 1.9, top = nm ? 1.72 : 1.2;
+  return { titleIn: clamp((t - .3) / dur) * top, tRate: dur / top, titleFire: clamp((t - .3) / .8), logoIn: clamp((t - .6) / 2.6) * 1.3, fire: clamp((t - 1) / 1.5) }; };
 
 /* ---- pointer fire trail: mouse always; touch / pen only while the finger is down ---- */
 const TR = { pts: [], down: false, type: 'mouse', speed: 0 };
@@ -964,15 +1773,73 @@ addEventListener('pointermove', e => {
   const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : null;
   for (const ev of (evs && evs.length ? evs : [e])) trailAdd(ev.clientX, ev.clientY, ev.timeStamp || performance.now());
 }, { passive: true });
-/* ---- pointer down / up: touch / pen strokes count only while the finger is down ---- */
-addEventListener('pointerdown', e => {
-  ptr.x = e.clientX; ptr.y = e.clientY; S.lastMove = performance.now() / 1000;
-  TR.type = e.pointerType || 'mouse'; TR.down = true; if (TR.type !== 'mouse') TR.pts = [];
-  trailAdd(e.clientX, e.clientY, e.timeStamp || performance.now());
-}, { passive: true });
-const endTouch = () => { TR.down = false; };
+/* ---- burning feathers shed from the wing tips ---- */
+const FE = { list: [], next: 0 };
+if (qs.has("dbg")) window.__dbg = { S, FE, TR, TS, layout, gl, get SM() { return SM; }, get RT() { return RT; }, get P() { return P; },
+  read(rt) { gl.bindFramebuffer(gl.FRAMEBUFFER, rt.fb); const a = new Float32Array(rt.w * rt.h * 4); gl.readPixels(0, 0, rt.w, rt.h, gl.RGBA, gl.FLOAT, a); const st = [0, 1, 2, 3].map(c => { let mx = -1e9, mn = 1e9, sm = 0, nan = 0; for (let i = c; i < a.length; i += 4) { const v = a[i]; if (!isFinite(v)) { nan++; continue; } mx = Math.max(mx, v); mn = Math.min(mn, v); sm += v; } return { mx, mn, mean: sm / (a.length / 4), nan }; }); return { w: rt.w, h: rt.h, st, err: gl.getError() }; } };
+function emitSpark(x, y, vx, vy, life, size) { const o = TS.i * 8; TS.i = (TS.i + 1) % TS.n; TS.arr[o] = x; TS.arr[o + 1] = y; TS.arr[o + 2] = vx; TS.arr[o + 3] = vy; TS.arr[o + 4] = performance.now() / 1000 - S.t0; TS.arr[o + 5] = life; TS.arr[o + 6] = size; TS.arr[o + 7] = Math.random(); TS.dirty = true; }
+function spawnFeather(now) {
+  const L = layout.logo, side = Math.random() < .5 ? -1 : 1, s = L[2] / 300;
+  const u = .5 + side * (.4 + Math.random() * .07), v = .12 + Math.random() * .28;   // outer edge of a wing
+  FE.list.push({ x: L[0] + u * L[2], y: L[1] + v * L[3], vx: side * (60 + Math.random() * 60) * s, vy: -(10 + Math.random() * 30) * s,
+    ang: side > 0 ? -.75 + Math.random() * .6 : Math.PI + .75 - Math.random() * .6, spin: (Math.random() - .5) * .7, t0: now,
+    life: 2.6 + Math.random() * 1.1, sz: L[2] * (.11 + Math.random() * .045), seed: Math.random(), burn: 0, rot: 0 });
+  AUD.play('fcrack');
+}
+function stepFeathers(now, dt) {
+  const s = layout.logo[2] / 300;
+  for (const fe of FE.list) {
+    const age = now - fe.t0;
+    fe.vx *= Math.exp(-dt * .55); fe.vy += (16 * s - fe.vy) * (1 - Math.exp(-dt * .8));
+    fe.x += (fe.vx + Math.sin(age * 2.3 + fe.seed * 9) * 22 * s) * dt; fe.y += fe.vy * dt;
+    fe.rot = fe.ang + .45 * Math.sin(age * 2.3 + fe.seed * 9 + 1.2) + fe.spin * age;
+    fe.burn = clamp((age - .25) / (fe.life - .4));
+    if (fe.burn > 0 && fe.burn < 1 && Math.random() < dt * 24) {
+      const off = (1 - 2 * fe.burn / .85) * fe.sz * .5;
+      emitSpark(fe.x + Math.cos(fe.rot) * off, fe.y + Math.sin(fe.rot) * off, (Math.random() - .5) * 60, -30 - Math.random() * 50, .5 + Math.random() * .5, 1 + Math.random() * 1.6);
+    }
+  }
+  FE.list = FE.list.filter(fe => now - fe.t0 < fe.life);
+}
+
+/* ---- the blast: shared by tap, hold-and-release, keyboard and the test hook; power 0.55–1 ---- */
+function explode(x, y, power, at = performance.now() / 1000) {
+  if (S.phase !== 'intro') return;
+  S.charging = false; AUD.chargeEnd();
+  S.phase = 'boom'; S.tb = at; S.tap = introAt(at - S.t0); S.snapped = false; S.power = power;
+  hint.classList.remove('on'); hint.classList.add('blown');
+  const L = layout.logo; S.boomC = [clamp((x - L[0]) / L[2], .2, .8), clamp((y - L[1]) / L[3], .2, .8)];
+  const cx = L[0] + S.boomC[0] * L[2], cy = L[1] + S.boomC[1] * L[3], g = .6 + .5 * power;
+  ring(cx, cy, (reduce ? 10 : 46) * g); ring(cx, cy, (reduce ? 5 : 26) * g);
+  S.rings[S.rings.length - 2].t = at; S.rings[S.rings.length - 1].t = at + .14;
+  if (navigator.vibrate) try { navigator.vibrate([Math.round(18 + 20 * power), 30, Math.round(30 + 40 * power)]); } catch (er) {}
+  AUD.play('boom', power); AUD.play('cry', power);
+  for (const fe of FE.list) { const dx = fe.x - cx, dy = fe.y - cy, d = Math.hypot(dx, dy) + 1, v = 500 + 300 * power; fe.vx = dx / d * v; fe.vy = dy / d * v; fe.life = Math.min(fe.life, at - fe.t0 + .9); }
+}
+/* ---- the phoenix breathes: it draws in (eyes narrow, fire dims), then exhales a slow heat ripple and a gust of
+   embers down over the card; the card's ember edge and the flames below flare as the heat passes ---- */
+function breathOrigin() { const f = layout.face; return [f[0] + .5167 * f[2], layout.eyeY + .1 * f[2]]; }
+function breathe() {
+  const [cx, cy] = breathOrigin(), fs = layout.face[2];
+  ring(cx, cy, reduce ? 4 : 12, 0, .4, 1.8); S.rings[S.rings.length - 1].t = S.breathAt + .55;
+  S.flare = Math.max(S.flare, .7);
+  breathSparks(16);
+}
+function breathSparks(n) {
+  const [cx, cy] = breathOrigin(), fs = layout.face[2];
+  for (let i = 0; i < n; i++) {
+    const sd = Math.random() < .5 ? -1 : 1, a = Math.PI / 2 - sd * (.35 + Math.random() * .95), v = 240 + Math.random() * 420; // each side fans outward
+    emitSpark(cx + sd * Math.random() * fs * .14, cy + (Math.random() - .5) * fs * .05, Math.cos(a) * v, Math.sin(a) * v, 1.1 + Math.random() * 1.3, 2.6 + Math.random() * 3.2);
+  }
+}
+if (qs.has('breath')) { S.breathAt = S.t0 + +qs.get('breath'); S.sBreath = false; S.breathNext = 1e12; } // test hook: breathe at that time
+// hold to ignite: press builds the fire, release fires it (a quick tap still works)
+const release = () => { if (!S.charging) return; explode(S.chargeXY[0], S.chargeXY[1], .55 + .45 * clamp((performance.now() / 1000 - S.chargeT0) / 1.4)); };
+const endTouch = () => { TR.down = false; release(); };
 addEventListener('pointerup', endTouch); addEventListener('pointercancel', endTouch);
-/* sound: only the speaker button turns it on (off by default) */
+// audio may only start inside a user gesture (on touch screens that means the release)
+const gesture = e => { if (e.target && e.target.closest && e.target.closest('#snd')) return; AUD.start(); };
+addEventListener('pointerup', gesture); addEventListener('touchend', gesture, { passive: true }); addEventListener('keydown', gesture);
 // burning buttons: a point (and outward normal) at fraction u round a pill-shaped button, clockwise from top-left
 function pillPoint(b, u) {
   const r = b.height / 2, L = Math.max(0, b.width - 2 * r), P = 2 * L + 2 * Math.PI * r, cx = b.left + b.width / 2, cy = b.top + b.height / 2;
@@ -982,10 +1849,10 @@ function pillPoint(b, u) {
   s -= Math.PI * r; if (s < L) return { x: cx + L / 2 - s, y: b.bottom, nx: 0, ny: 1 };
   s -= L; const a = Math.PI / 2 + s / r; return { x: cx - L / 2 + Math.cos(a) * r, y: cy + Math.sin(a) * r, nx: Math.cos(a), ny: Math.sin(a) };
 }
-function emitSpark(x, y, vx, vy, life, size) { const o = TS.i * 8; TS.i = (TS.i + 1) % TS.n; TS.arr[o] = x; TS.arr[o + 1] = y; TS.arr[o + 2] = vx; TS.arr[o + 3] = vy; TS.arr[o + 4] = performance.now() / 1000 - S.t0; TS.arr[o + 5] = life; TS.arr[o + 6] = size; TS.arr[o + 7] = Math.random(); TS.dirty = true; }
-/* ARCHIVES: the archive's own buttons (Launch, Show more, active tab) get the same burning edge */
+/* ARCHIVES: the archive's own buttons (Launch, active tab, Show more, Back) get the same burning edge while the panel is open */
+const arcOpen = () => !!(window.cgArc && window.cgArc.open);
 const ARCB = new WeakMap();
-const arcEntry = el => { let b = ARCB.get(el); if (!b) { b = { el, fl: 0, next: 0, last: 0, born: performance.now() / 1000, seed: Math.random() * 6 }; ARCB.set(el, b); } return b; };
+const arcEntry = el => { let b = ARCB.get(el); if (!b) { b = { el, fl: 0, next: 0, ign: true, last: 0, dyn: true, born: performance.now() / 1000, seed: Math.random() * 6 }; ARCB.set(el, b); } return b; };
 const ARCBTN = () => (window.cgArc && window.cgArc.buttons ? window.cgArc.buttons() : []).map(arcEntry);
 window.cgFx = { flare: el => flareBtn(arcEntry(el)), play: n => AUD.play(n) };
 function flareBtn(b) {
@@ -994,6 +1861,18 @@ function flareBtn(b) {
   for (let i = 0; i < 26; i++) { const q = pillPoint(r, Math.random()), v = 80 + Math.random() * 200; emitSpark(q.x, q.y, q.nx * v + (Math.random() - .5) * 40, q.ny * v - 30 - Math.random() * 40, .5 + Math.random() * .6, 1.2 + Math.random() * 1.8); }
   AUD.play('fcrack');
 }
+addEventListener('pointerdown', e => { // ARCHIVES: on the window, so the fire trail also starts over the archive that sits in front of the scene
+  const now = performance.now() / 1000; ptr.x = e.clientX; ptr.y = e.clientY; S.lastMove = now;
+  TR.type = e.pointerType || 'mouse'; TR.down = true; if (TR.type !== 'mouse') TR.pts = [];
+  trailAdd(e.clientX, e.clientY, e.timeStamp || performance.now());
+  AUD.start();
+  if (S.phase === 'intro' && now - S.t0 > 1.2) { if (!S.charging) { S.charging = true; S.chargeT0 = now; S.chargeXY = [e.clientX, e.clientY]; } }
+  else if (S.phase === 'face' && S.open > .95) {
+    if (now - S.blinkAt > 1.2) { S.blinkAt = now; S.nextBlink = now + 6 + Math.random() * 6; }
+  }
+});
+addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && S.phase === 'intro' && document.activeElement === document.body) { const L = layout.logo; explode(L[0] + L[2] / 2, L[1] + L[3] / 2, .8); } });
+
 // firelight flicker: a few incommensurate sines + a slow surge per emitter
 const flick = (t, s) => Math.max(.15, .62 + .14 * Math.sin(t * 7.3 + s * 2.1) + .09 * Math.sin(t * 13.7 + s * 4.3) + .06 * Math.sin(t * 23.1 + s) + .12 * Math.sin(t * .9 + s * 1.7));
 const fireCol = (t, s) => { const h = .5 + .5 * Math.sin(t * 5.1 + s * 3.7) * Math.sin(t * 1.3 + s); return [1, .38 + .3 * h, .08 + .12 * h * h]; };
@@ -1015,6 +1894,13 @@ function renderSmoke(res, t, amt, lit, L0 = NOL, L1 = NOL, L2 = NOL) {
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); smokeReady = true;
 }
 function drawSmoke() { if (!smokeReady) return; use(P.copy, { uSrc: RT.smk }); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
+function drawTitle(res, R, t, tIn, tFire) {
+  const { TL, TQ } = quadRects();
+  use(P.title, { uRes: res, uRect: R(TQ), uQ: R(TQ), uL: R(TL), uT: t, uNoise: T.noise, uSdf: title.tex, uIn: tIn, uFire: tFire, uNameY: title.nameY });
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
+
+
 /* ---- frame ---- */
 let frames = 0, acc = 0, lastT = performance.now() / 1000, tuned = false, tuned2 = true, lite = qs.has('lite');
 // test hooks: ?t=SECONDS freezes the clock; ?tap=SECONDS auto-taps the logo centre at that time
@@ -1023,6 +1909,7 @@ const PROF = qs.has('prof') ? { n: 0, sum: 0, max: 0, qr: 0 } : null; if (PROF) 
 function frame() {
   const pf0 = PROF ? performance.now() : 0;
   const now = DBG_T != null ? S.t0 + DBG_T : performance.now() / 1000, dt = DBG_T != null ? 1 / 60 : Math.min(.05, now - lastT); lastT = now;
+  if (DBG_TAP != null && S.phase === 'intro' && now - S.t0 >= DBG_TAP) { const L0 = layout.logo; explode(L0[0] + L0[2] / 2, L0[1] + L0[3] / 2, 1, S.t0 + DBG_TAP); }
   // adaptive resolution after warm-up (resize BEFORE reading sizes, so a frame never mixes old and new sizes)
   if (!tuned && now - S.t0 > 2) { acc += dt; frames++; if (frames === 90) { tuned = true; if (acc / frames > .024 && scale > .6) { scale = .72; resize(); frames = acc = 0; tuned2 = false; } } }
   else if (!tuned2 && DBG_T == null) { acc += dt; frames++; if (frames === 90) { tuned2 = true; if (acc / frames > .03) lite = true; } } // still slow: drop smoke + bokeh
@@ -1033,15 +1920,80 @@ function frame() {
   while (TR.pts.length && nowR - TR.pts[TR.pts.length - 1].t > tLife) TR.pts.pop();
   TR.speed *= Math.exp(-dt * (qs.has('trailLife') ? .3 : 5));
   const headI = clamp(TR.speed / 1500) * (TR.pts.length > 1 ? 1 : 0) + (TR.down && TR.type !== 'mouse' ? .35 : 0);
-  // ARCHIVES: settled ambient state (the landing page's post-blast 'face' scene without the face)
-  const chg = 0, fire = 1, logoIn = 1.3, flash = 0, shake = [0, 0], reveal = 1.3, tb = now - S.tb, exh = 0;
-  AUD.level(1);
+  // hold to ignite: the charge builds while the flame is held, and fires itself at full strength
+  if (DBG_CHARGE != null && S.phase === 'intro' && now - S.t0 > 1.3) { const L0 = layout.logo; S.charging = true; S.chargeT0 = now - DBG_CHARGE * 1.4; S.chargeXY = [L0[0] + L0[2] / 2, L0[1] + L0[3] / 2]; }
+  let charge = 0;
+  if (S.charging) { charge = clamp((now - S.chargeT0) / 1.4); if (now - S.chargeT0 > 1.75 && DBG_CHARGE == null) explode(S.chargeXY[0], S.chargeXY[1], 1); }
+  S.chargeVis += (charge - S.chargeVis) * (DBG_CHARGE != null ? 1 : 1 - Math.exp(-dt * 12));
+  const chg = S.phase === 'intro' ? S.chargeVis : 0;
+  S.wT += dt * (1 + 2.4 * chg);
+  if (S.phase !== 'intro' && !S.pastIntro) { S.pastIntro = true; document.body.classList.add('past-intro'); }
+  if (S.charging) { AUD.charge(chg); if (now > S.hapT) { S.hapT = now + .14; try { if (navigator.vibrate) navigator.vibrate(Math.round(8 + 22 * chg)); } catch (er) {} } }
+
+  let { titleIn, titleFire, logoIn, fire, tRate } = introAt(t);
+  let logoShow = 1, flash = 0, boomT = -1, reveal = 0, shake = [0, 0], blast = -1, tb = -1;
+  if (S.phase === 'intro' && t > 3.4 && !hint.classList.contains('on')) hint.classList.add('on');
+  if (!reduce) shake = [(Math.random() - .5) * chg * chg * 4 * k, (Math.random() - .5) * chg * chg * 4 * k];
+  if (S.phase !== 'intro') {
+    tb = now - S.tb; logoIn = 1.3; fire = 1;
+    logoShow = tb < .07 ? 1 : 0; flash = (tb < .07 ? tb / .07 * .26 : Math.max(0, .26 * Math.exp(-(tb - .07) * 11))) * (.7 + .5 * S.power);
+    boomT = tb > .06 && tb < 4 ? tb - .06 : -1; blast = tb < 2.4 ? tb : -1;
+    const sk = reduce ? 0 : Math.max(0, 1 - tb / .6) * 9 * k * (.6 + .6 * S.power); shake = [(Math.random() - .5) * sk, (Math.random() - .5) * sk];
+    reveal = clamp((tb - 1.0) / 3.4) * 1.3;
+    if (S.phase === 'boom' && tb > 4.3) S.phase = 'face';
+    if (tb < 4.6) S.open = 0;
+    else if (tb < 5.3) S.open = .32 * ease(clamp((tb - 4.6) / .7));
+    else if (tb < 5.75) S.open = .32 + .04 * Math.sin((tb - 5.3) * 30) * (1 - (tb - 5.3) / .45);
+    else if (tb < 6.6) S.open = .32 + .68 * ease(clamp((tb - 5.75) / .85));
+    else {
+      if (!S.nextBlink) S.nextBlink = now + 3.5;
+      if (now > S.nextBlink) { S.blinkAt = now; S.nextBlink = now + (Math.random() < .08 ? .9 : 6 + Math.random() * 6); }
+      S.open = qs.has('lid') ? +qs.get('lid') : 1 - blinkCurve(now - S.blinkAt);
+    }
+    // ARCHIVES: where the invitation used to appear, the projects archive now fades in, in front of the living phoenix
+    if (!S.invShown && tb > 6.2) { S.invShown = true; S.cardTb = DBG_T != null ? 6.2 : tb; if (window.cgArc) window.cgArc.show(); }
+  }
+  // corner fire: out during the blink, re-ignites with a flare
+  const sinceBlink = now - S.blinkAt;
+  let cornerTarget = S.open > .9 ? 1 : 0;
+  if (sinceBlink < BLINK) cornerTarget = 0;
+  const reig = sinceBlink > BLINK && sinceBlink < BLINK + .6 ? Math.exp(-(sinceBlink - BLINK) * 5) * .9 : 0;
+  S.corner += (cornerTarget - S.corner) * (cornerTarget < S.corner ? 1 - Math.exp(-dt * 40) : 1 - Math.exp(-dt * 7));
+  const corner = S.corner * (1 + reig) * (1 + S.flare * .8);
+  S.flare *= Math.exp(-dt * 2.5);
+  // gaze: follow the pointer, idle saccades otherwise
+  const f = layout.face, eyeY = layout.eyeY;
+  if (now - S.lastMove < 2.5) S.gazeT = [clamp((ptr.x - innerWidth / 2) / (innerWidth * .45), -1, 1), clamp(-(ptr.y - eyeY) / (innerHeight * .5), -1, 1)];
+  else if (Math.random() < dt * .5) S.gazeT = [(Math.random() - .5) * 1.2, (Math.random() - .5) * .5];
+  const gr = 1 - Math.exp(-dt * 14); S.gaze[0] += (S.gazeT[0] - S.gaze[0]) * gr; S.gaze[1] += (S.gazeT[1] - S.gaze[1]) * gr;
+  S.dilKick += (0 - S.dilKick) * (1 - Math.exp(-dt * 1.4));
+  const dil = .12 * Math.sin(now * .45) + .45 * S.dilKick;
+  // the breath: every 11–18 s once the invitation is out (never during a blink)
+  if (S.phase === 'face' && S.invShown && tb > 9) {
+    if (!S.breathNext) S.breathNext = now + 3 + Math.random() * 3;
+    if (now > S.breathNext && now - S.blinkAt > 1.4) { S.breathAt = now; S.breathNext = now + 11 + Math.random() * 7; S.nextBlink = Math.max(S.nextBlink, now + 2.8); S.sBreath = false; AUD.play('breath'); }
+  }
+  const bt = now - S.breathAt;
+  const inh = bt >= 0 && bt < .6 ? Math.sin(Math.PI * bt / .6) : 0;
+  const exh = bt >= .5 && bt < 3.2 ? clamp((bt - .5) / .12) * Math.exp(-Math.max(0, bt - .62) * 1.9) : 0;
+  if (bt >= .55 && bt < 3 && !S.sBreath) { S.sBreath = true; breathe(); }
+  if (bt >= .55 && bt < 1.05) breathSparks(Math.min(10, Math.floor(dt * 200 * (1 - (bt - .55) / .5) + Math.random())));
+
+  // ---- sound cues ----
+  if (tb >= 0) {
+    if (tb > 1 && !S.sDrone) { S.sDrone = true; AUD.play('drone'); }
+    if (tb > 4.5 && !S.sGrowl) { S.sGrowl = true; AUD.play('growl'); }
+  }
+  if (S.blinkAt !== S.sBlink) { S.sBlink = S.blinkAt; if (S.blinkAt > 0) { AUD.play('blink'); S.sReig = false; } }
+  if (!S.sReig && now - S.blinkAt > BLINK - .08 && now - S.blinkAt < 2) { S.sReig = true; AUD.play('reignite'); }
+  AUD.level(S.phase === 'intro' ? .6 : 1);
   AUD.trail(TR.speed, TR.pts.length > 1, ptr.x / innerWidth);
-  const { L, Q } = quadRects();
-  const B = [L[0] + .5 * L[2], L[1] + .5 * L[3]];
+
+  const { L, Q, TL } = quadRects();
+  const B = S.boomC ? [L[0] + S.boomC[0] * L[2], L[1] + S.boomC[1] * L[3]] : [0, 0];
   gl.bindVertexArray(vaoEmpty);
+
   // ---- smoke: gather this frame's pushes, then step the solver ----
-  const f = layout.face;
   if (SM && !lite) {
     const ux = x => x / innerWidth, uy = y => 1 - y / innerHeight, cell = SM.cell;
     // pointer / finger strokes stir it (mouse always, touch while down); the fire trail leaves smoke behind
@@ -1051,43 +2003,161 @@ function frame() {
       const m = Math.hypot(vx, vy), lim = 140; if (m > lim) { vx *= lim / m; vy *= lim / m; }
       const sp = clamp(m / 60); smokeSplat(p0.x, p0.y, vx, vy, .045, 1.2 * sp, 1.6 * sp);
     }
+    const Lc = [L[0] + L[2] / 2, L[1] + L[3] * .45], bo = breathOrigin();
     const fz = {
-      sw: [0, 0, 0, 0], bl: [0, 0, 0, 0], puff: [0, 0, 0, 0], jet: [0, 0, 0, 0], jetD: [0, 0, 0, 0],
-      logo: 0, logoIn, floor: 0, band: 1, bandH: innerHeight * (mobile ? .24 : .28), tauD: 3.2
+      sw: chg > .01 ? [ux(Lc[0]), uy(Lc[1]), L[2] * .62 / innerHeight, 150 * chg] : [0, 0, 0, 0],                // hold: a vortex draws it in
+      bl: tb >= 0 && tb < .5 ? [ux(B[0]), uy(B[1]), (.04 + 1.1 * tb) * (.7 + .3 * S.power), 2400 * S.power * (1 - tb / .5)] : [0, 0, 0, 0], // the blast wave
+      puff: tb >= .04 && tb < .7 ? [ux(B[0]), uy(B[1]), L[2] * (.22 + .25 * tb) / innerHeight, 7 * S.power * (1 - tb / .7)] : [0, 0, 0, 0],
+      jet: exh > .01 ? [ux(bo[0]), uy(bo[1]), .07, 150 * exh] : [0, 0, 0, 0], jetD: exh > .01 ? [ux(bo[0]), uy(bo[1]), .05, 2.2 * exh] : [0, 0, 0, 0],
+      logo: S.phase === 'intro' ? fire * clamp(logoIn) * (1 + 1.2 * chg) : 0, logoIn,
+      floor: S.phase === 'intro' ? .3 + .5 * fire : 0,
+      band: reveal > .3 ? clamp((reveal - .3) / .8) * (1 + exh) : 0, bandH: innerHeight * (mobile ? .24 : .28),
+      tauD: S.phase === 'intro' ? 5 : 3.2
     };
+    // where reborn embers appear: the phoenix's flames (+ a few from below); the blast's heart; then the fire below + the eye corners
     const rc = (x, y, w, h) => [x / innerWidth, 1 - (y + h) / innerHeight, w / innerWidth, h / innerHeight];
-    const bh = innerHeight * (mobile ? .24 : .28);
-    const e0 = rc(0, innerHeight - bh * .55, innerWidth, bh * .55), e1 = rc(f[0] + .12 * f[2], layout.eyeY - .06 * f[2], .76 * f[2], .12 * f[2]), ew = .85;
+    let e0, e1, ew;
+    if (S.phase === 'intro') { e0 = rc(L[0] + L[2] * .05, L[1] - L[3] * .05, L[2] * .9, L[3] * .75); e1 = rc(0, innerHeight * .88, innerWidth, innerHeight * .12); ew = .72; }
+    else if (tb < .9) { e0 = e1 = rc(B[0] - L[2] * .3, B[1] - L[3] * .3, L[2] * .6, L[3] * .6); ew = 1; }
+    else { const bh = innerHeight * (mobile ? .24 : .28); e0 = rc(0, innerHeight - bh * .55, innerWidth, bh * .55); e1 = rc(f[0] + .12 * f[2], layout.eyeY - .06 * f[2], .76 * f[2], .12 * f[2]); ew = .85; }
+    if (!S.preDone) { S.preDone = true; const n = qs.has('pre') ? +qs.get('pre') : 0; for (let i = 0; i < n; i++) { simStep(1 / 60, t - (n - i) / 60, fz); if (EM) stepEmbers(1 / 60, t - (n - i) / 60, e0, e1, ew); } } // test hook: pre-roll
     if (EM) stepEmbers(dt, t, e0, e1, ew);
     S.simAcc = (S.simAcc || 0) + dt;
     const hz = mobile || scale < 1 ? 1 / 30 : 0;
     if (S.simAcc >= hz) { simStep(Math.min(S.simAcc, .05), t, fz); S.simAcc = 0; SPL.n = 0; }
   } else SPL.n = 0;
   const lu = (x, y, r, i) => [x / innerWidth, 1 - y / innerHeight, r, i], hp0 = TR.pts[0] || ptr;
-  renderSmoke(res, t, 1, 1.8, lu(hp0.x, hp0.y, .07, 1.4 * clamp(headI)));
+  const eyeI = .55 * clamp(reveal - .6) * (.3 + .7 * S.open) * (1 + .5 * exh);
+  const smokeLights = {
+    logo: lu(L[0] + L[2] / 2, L[1] + L[3] * .42, .22, 1.1 * fire * clamp(logoIn) * (1 + .8 * chg)),
+    ptr: lu(hp0.x, hp0.y, .07, 1.4 * clamp(headI)),
+    blast: lu(B[0], B[1], .3, 3.5 * Math.exp(-Math.max(0, tb) * 1.6)),
+    eyeL: lu(f[0] + .2557 * f[2], f[1] + .4922 * f[3], .1, eyeI), eyeR: lu(f[0] + .7777 * f[2], f[1] + .4922 * f[3], .1, eyeI)
+  };
+  if (S.phase === 'intro') renderSmoke(res, t, 1.25, .6 + .4 * fire, smokeLights.logo, smokeLights.ptr);
+  else renderSmoke(res, t, 1, 1.5 * clamp((reveal - .3) / .8) + .3, smokeLights.eyeL, smokeLights.eyeR, tb < 2.5 ? smokeLights.blast : smokeLights.ptr);
+
+  // ---- one-time snapshot of the welcome page; it gets blown away as burning shards ----
+  if (S.phase !== 'intro' && !S.snapped && tb < 3) {
+    S.snapped = true;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, RT.snap.fb); gl.viewport(0, 0, W, H);
+    const a = S.tap || introAt(99);
+    drawBg(res, t, .4 + .6 * a.fire, 0);
+    drawSmoke();
+    drawTitle(res, R, t, a.titleIn, a.titleFire);
+  }
+
   // ---- scene ----
   gl.bindFramebuffer(gl.FRAMEBUFFER, RT.scene.fb); gl.viewport(0, 0, W, H);
-  drawBg(res, t, .62, 1);
-  drawSmoke();
-  { // the fire you can feel, made visible along the bottom edge
+  // background: the blast knocks the room dark, then the glow creeps back
+  drawBg(res, t, tb >= 0 ? .06 + .56 * clamp((tb - .6) / 2.6) : .4 + .6 * fire, tb >= 0 ? 1 : 0);
+  if (S.phase === 'intro') drawSmoke();
+
+  const introW = (S.phase === 'intro' || tb < 1.4), faceW = reveal > .3;
+  const FW = [f[0] + .5167 * f[2] - .62 * f[2], eyeY - .34 * f[2], 1.24 * f[2], innerHeight - (eyeY - .34 * f[2]) + .04 * f[2]];
+  const nW0 = mobile ? 6 : 9, nW1 = mobile ? 5 : 7;
+  const wisp = (front, mode) => {
+    use(P.wisp, { uRes: res, uT: mode ? t : S.wT, uNoise: T.noise, uRect: R(mode ? FW : L), uDpr: k, uAmt: mode ? .55 * clamp((reveal - .3) / .6) : fire * (1 + .5 * chg), uBoom: (!mode && tb >= 0) ? tb : -1, uMode: mode, uB: R(B), uFront: front, uCharge: mode ? 0 : chg });
+    gl.drawArrays(gl.TRIANGLES, 0, (mode ? nW1 : nW0) * SEG * 6);
+  };
+  if (introW) wisp(0, 0);
+  if (faceW) wisp(0, 1);
+  if (reveal > 0) {
+    const N = W * H > 2e6 ? 160 : 110;
+    const tilt = now - S.lastMove < 4 ? [S.gaze[0] * .05, -S.gaze[1] * .035] : [Math.sin(now * .21) * .03, Math.sin(now * .17) * .02];
+    const pfu = [clamp((ptr.x - f[0]) / f[2], -.2, 1.2), clamp((ptr.y - f[1]) / f[3], -.2, 1.2)], pm = clamp(headI) * .8;
+    const lt = [.5 + S.gaze[0] * .35 + (pfu[0] - .5 - S.gaze[0] * .35) * pm, .32 - S.gaze[1] * .2 + (pfu[1] - .32 + S.gaze[1] * .2) * pm, .55];
+    use(P.face, { uRes: res, uRect: R(f), uNH: T.nh, uAlb: T.eyes, uHeat: T.heat, uNoise: T.noise, uT: t, uTilt: tilt, uDepth: f[2] * k * .035, uN: N,
+      uReveal: reveal, uPulse: flick(now, 5) * (1 + .45 * exh) * (1 - .15 * inh), uOpen: S.open * (1 - .08 * inh), uDil: dil, uCorner: corner * clamp(reveal - .9, 0, .3) / .3, uLife: clamp(reveal - .4), uFlare: S.flare, uGaze: S.gaze, uLight: lt,
+      // fire burning around the phoenix, just out of frame: lower-left, lower-right, below
+      uF0: [-.04 + .03 * Math.sin(now * 1.3), 1.0 + .03 * Math.sin(now * 1.7), .22, flick(now, 1) * 3.4], uC0: fireCol(now, 1),
+      uF1: [1.04 + .03 * Math.sin(now * 1.1), .98 + .03 * Math.sin(now * 1.9), .22, flick(now, 2) * 3.4], uC1: fireCol(now, 2),
+      uF2: [.52 + .05 * Math.sin(now * .7), 1.25, .3, flick(now, 3) * 2.6], uC2: fireCol(now, 3),
+      uF3: [pfu[0], pfu[1], .12, headI * 2.4], uC3: fireCol(now, 4) });
+    gl.drawArrays(gl.TRIANGLES, 0, N * N * 6);
+  }
+  if (faceW) wisp(1, 1);
+  if (S.phase !== 'intro') drawSmoke();
+  if (reveal > .3) { // the fire you can feel, made visible along the bottom edge
     const bh = innerHeight * (mobile ? .24 : .28);
-    use(P.fire, { uRes: res, uRect: R([0, innerHeight - bh, innerWidth, bh]), uT: t, uNoise: T.noise, uI: .85 + .35 * (flick(now, 1) - .62), uFlare: 0, uAsp: innerWidth / bh });
+    use(P.fire, { uRes: res, uRect: R([0, innerHeight - bh, innerWidth, bh]), uT: t, uNoise: T.noise, uI: clamp((reveal - .3) / .8) * (.85 + .35 * (flick(now, 1) - .62)), uFlare: reig + S.flare + .8 * exh, uAsp: innerWidth / bh });
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
-  // burning edges on the archive's buttons (catch fire one by one, then smoulder)
-  ARCBTN().forEach(b => {
-    const r = b.el.getBoundingClientRect(); if (r.width < 4 || r.bottom < -20 || r.top > innerHeight + 20) return;
-    const bin = clamp((now - b.born) / .9) * 1.2;
-    b.fl *= Math.exp(-dt * 3.2);
-    if (bin < 1.05 && Math.random() < dt * 22) { const q = pillPoint(r, Math.random()); emitSpark(q.x, q.y, q.nx * 60 + (Math.random() - .5) * 30, q.ny * 60 - 40, .4 + Math.random() * .4, 1 + Math.random() * 1.4); }
-    if (bin >= 1.1 && now > b.next) { b.next = now + .35 + Math.random() * .9; emitSpark(r.left + r.height / 2 + Math.random() * (r.width - r.height), r.top + 1, (Math.random() - .5) * 30, -25 - Math.random() * 35, .7 + Math.random() * .6, 1 + Math.random() * 1.1); }
-    const m = 16, Qb = [r.left - m, r.top - m, r.width + 2 * m, r.height + 2 * m];
-    use(P.btn, { uRes: res, uRect: R(Qb), uQ: R(Qb), uB: R([r.left, r.top, r.width, r.height]), uT: t, uNoise: T.noise, uIn: bin, uFl: b.fl, uDpr: k, uSd: b.seed });
+  if (bt >= .5 && bt < 1.8) { // the breath's heat rolling down past the card
+    const by = breathOrigin()[1], u = (bt - .55) / 1.05;
+    const bo = breathOrigin(), reach = Math.hypot(Math.max(bo[0], innerWidth - bo[0]), innerHeight - bo[1]);
+    use(P.gust, { uRes: res, uRect: R([0, by - innerHeight * .08, innerWidth, innerHeight - by + innerHeight * .08]), uT: t, uNoise: T.noise, uO: R(bo), uRad: u * reach * 1.1 * k, uW: innerHeight * .07 * k, uI: .7 * Math.sin(Math.PI * clamp(u)) });
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-  });
-  // embers: GPU particles riding the smoke (analytic fallback if float targets are unsupported)
-  if (EM && SM && !lite) { use(EM.draw, { uP: EM.a, uT: t, uDpr: k, uAmt: .8, uPw: EM.w }); gl.drawArrays(gl.POINTS, 0, EM.n); }
-  else { use(P.ember, { uRes: res, uT: t, uDpr: k, uAmt: .75, uLow: .45 }); gl.drawArrays(gl.POINTS, 0, (mobile ? 90 : 170) * 1.8 | 0); }
+  }
+  // ARCHIVES: the invitation parchment (card, burnt-in heading, wax seal, QR) is gone. Only the archive's own buttons
+  // get the burning edge, once the archive has appeared in front of the phoenix.
+  if (S.invShown && arcOpen()) {
+    ARCBTN().forEach((b, i) => {
+      const r = b.el.getBoundingClientRect(); if (r.width < 4 || r.bottom < -20 || r.top > innerHeight + 20) return;
+      const bin = clamp((now - b.born) / .9) * 1.2;
+      if (bin <= 0) return;
+      if (!b.ign) { b.ign = true; AUD.play('fcrack'); }
+      b.fl *= Math.exp(-dt * 3.2);
+      if (bin < 1.05 && Math.random() < dt * 22) { const q = pillPoint(r, Math.random()); emitSpark(q.x, q.y, q.nx * 60 + (Math.random() - .5) * 30, q.ny * 60 - 40, .4 + Math.random() * .4, 1 + Math.random() * 1.4); }
+      if (bin >= 1.1 && now > b.next) { b.next = now + .35 + Math.random() * .9; emitSpark(r.left + r.height / 2 + Math.random() * (r.width - r.height), r.top + 1, (Math.random() - .5) * 30, -25 - Math.random() * 35, .7 + Math.random() * .6, 1 + Math.random() * 1.1); }
+      const m = 16, Qb = [r.left - m, r.top - m, r.width + 2 * m, r.height + 2 * m];
+      use(P.btn, { uRes: res, uRect: R(Qb), uQ: R(Qb), uB: R([r.left, r.top, r.width, r.height]), uT: t, uNoise: T.noise, uIn: bin, uFl: b.fl + .35 * exh, uDpr: k, uSd: b.seed });
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    });
+  }
+  if (tb >= 0 && tb < 3.2 && S.snapped) {
+    const cell = clamp(Math.min(innerWidth, innerHeight) / 9, 34, 62), gx = Math.ceil(innerWidth / cell), gy = Math.ceil(innerHeight / cell);
+    use(P.shard, { uRes: res, uT: tb, uNoise: T.noise, uGrid: [gx, gy], uB: R(B), uSpeed: 1.15 * Math.max(innerWidth, innerHeight) * k, uMaxD: Math.hypot(innerWidth, innerHeight) * k, uDpr: k, uSnap: RT.snap, uPow: S.power });
+    gl.drawArrays(gl.TRIANGLES, 0, gx * gy * 6);
+  }
+  if (tb >= 0 && tb < 11) { // the shattered page settles as ash
+    use(P.ash, { uRes: res, uT: t, uNoise: T.noise, uDpr: k, uTb: tb, uB: R(B) });
+    gl.drawArrays(gl.TRIANGLES, 0, (mobile ? 110 : 170) * 6);
+  }
+  if (logoShow) {
+    const lp = [(ptr.x - (L[0] + L[2] / 2)) / L[2], -(ptr.y - (L[1] + L[3] / 2)) / L[3]], lm = clamp(headI) * .7;
+    use(P.logo, { uRes: res, uRect: R(Q), uQ: R(Q), uL: R(L), uT: t, uNoise: T.noise, uLogo: T.logo, uFx: T.logoFx, uIn: logoIn, uFire: fire * (1 + .7 * chg), uShow: 1, uFlash: flash * 3 + .1 * chg * chg,
+      uLd: [-.25 + (lp[0] * 1.6 + .25) * lm, .75 + (lp[1] * 1.6 - .75) * lm, .6] });
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+  // burning feathers shed from the wing tips (and blown away by the blast)
+  if (S.phase === 'intro' && logoIn >= 1.25 && now > FE.next) { if (FE.next) spawnFeather(now); FE.next = now + 1.1 + Math.random() * 1.9; }
+  stepFeathers(now, dt);
+  for (const fe of FE.list) { use(P.feather, { uRes: res, uCen: [fe.x * k, fe.y * k], uSz: [fe.sz * 1.18 * k, fe.sz * .6 * k], uAng: fe.rot, uBurn: fe.burn, uSeed: fe.seed, uT: t, uNoise: T.noise }); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
+  if (introW) wisp(1, 0);
+  if (S.phase === 'intro') {
+    drawTitle(res, R, t, titleIn, titleFire);
+    if (t < 6) { // sparks thrown off both burn fronts
+      gl.bindVertexArray(boom.vao);
+      use(P.spark, { uRes: res, uT: t, uNoise: T.noise, uRect: R(L), uIn: logoIn, uRate: 2, uDpr: k, uFrac: mobile ? .09 : .13, uMode: 0, uSpan: L[2] * k * .5, uNameY: 2 });
+      gl.drawArrays(gl.POINTS, 0, boom.n);
+      gl.bindVertexArray(titleSparks.vao);
+      use(P.spark, { uRes: res, uT: t, uNoise: T.noise, uRect: R(TL), uIn: titleIn, uRate: tRate, uDpr: k, uFrac: mobile ? .45 : .7, uMode: 1, uSpan: TL[3] * k * 1.2, uNameY: title.nameY });
+      gl.drawArrays(gl.POINTS, 0, titleSparks.n);
+      gl.bindVertexArray(vaoEmpty);
+    }
+  }
+  if (blast >= 0) {
+    const s = L[2] * (1.7 + .8 * S.power);
+    use(P.blast, { uRes: res, uRect: R([B[0] - s / 2, B[1] - s / 2, s, s]), uT: t, uNoise: T.noise, uK: blast });
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+  if (boomT >= 0) {
+    gl.bindVertexArray(boom.vao);
+    use(P.boom, { uRes: res, uRect: R(L), uT: boomT, uDpr: k, uC: S.boomC, uNoise: T.noise, uPow: S.power });
+    gl.drawArrays(gl.POINTS, 0, boom.n);
+    gl.bindVertexArray(vaoEmpty);
+  }
+  if (tb >= 0 && tb < 1.8) {
+    use(P.streak, { uRes: res, uT: tb, uNoise: T.noise, uB: R(B), uDpr: k, uScale: Math.min(W, H) * (.75 + .4 * S.power) });
+    gl.drawArrays(gl.TRIANGLES, 0, (mobile ? 220 : 380) * 6);
+  }
+  const wsparks = (mode, n) => { use(P.wspark, { uRes: res, uT: mode ? t : S.wT, uNoise: T.noise, uRect: R(mode ? FW : L), uDpr: k, uAmt: mode ? .6 * clamp((reveal - .3) / .6) : fire, uBoom: (!mode && tb >= 0) ? tb : -1, uMode: mode, uB: R(B), uCharge: mode ? 0 : chg }); gl.drawArrays(gl.POINTS, 0, n * 10); };
+  if (introW) wsparks(0, nW0);
+  if (faceW) wsparks(1, nW1);
+  const qrPage = S.phase !== 'intro';
+  if (EM && SM && !lite) { use(EM.draw, { uP: EM.a, uT: t, uDpr: k, uAmt: qrPage ? .8 : .35 + .65 * fire, uPw: EM.w }); gl.drawArrays(gl.POINTS, 0, EM.n); }
+  else { use(P.ember, { uRes: res, uT: t, uDpr: k, uAmt: qrPage ? .75 : .3 + .7 * fire, uLow: qrPage ? .45 : .15 }); gl.drawArrays(gl.POINTS, 0, (mobile ? 90 : 170) * (qrPage ? 1.8 : 1) | 0); }
   // pointer fire trail, its sparks, and the flame at the cursor / fingertip
   if (TR.pts.length > 1) {
     const n = TR.pts.length;
@@ -1124,8 +2194,15 @@ function frame() {
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
   for (let i = RT.m.length - 1; i > 0; i--) { const a = RT.m[i], b = RT.m[i - 1]; gl.bindFramebuffer(gl.FRAMEBUFFER, b.fb); gl.viewport(0, 0, b.w, b.h); use(P.up, { uSrc: a, uPx: [.5 / a.w, .5 / a.h], uK: .9 }); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
   gl.disable(gl.BLEND);
-  // god rays: none in the ambient scene (they came from the logo, the blast and the eyes)
-  const rA = [0, 0, 0], rB = [0, 0, 0], rC = [0, 0, 0];
+  // god rays (light shafts) from the burning logo, the blast, and each eye
+  const gp = (x, y, w) => [x / innerWidth, 1 - y / innerHeight, Math.max(0, w)];
+  let rA = [0, 0, 0], rB = [0, 0, 0], rC = [0, 0, 0];
+  if (S.phase === 'intro') rA = gp(L[0] + L[2] * .5, L[1] + L[3] * .42, fire * clamp(logoIn) * (smokeReady ? .75 + .5 * chg : .55 * (1 + 1.3 * chg)));
+  else {
+    const fw = .5 * clamp(reveal - .5) * (.25 + .75 * S.open) * (1 + .3 * corner) * (.85 + .45 * (flick(now, 5) - .62)) * (1 + .6 * exh);
+    rA = gp(f[0] + .2557 * f[2], f[1] + .4922 * f[3], fw); rB = gp(f[0] + .7777 * f[2], f[1] + .4922 * f[3], fw);
+    if (tb < 3) rC = gp(B[0], B[1], 1.0 * Math.exp(-tb * 1.8));
+  }
   gl.bindFramebuffer(gl.FRAMEBUFFER, RT.rays.fb); gl.viewport(0, 0, RT.rays.w, RT.rays.h);
   use(P.rays, { uSrc: RT.half, uSmk: RT.smk, uSmkOn: smokeReady ? 1 : 0, uShadow: 18, uBase: .4, uScat: 3.6, uLow: S.phase === 'intro' && smokeReady ? .45 : 0, uT: t, uBeam: S.phase === 'intro' && smokeReady ? 1 : 0, uDecay: S.phase === 'intro' && smokeReady ? .97 : .95, uVol: S.phase === 'intro' ? 1.2 : 1.1, uA: rA, uB: rB, uC: rC, uAsp: innerWidth / innerHeight }); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   // ---- composite: shockwave rings + heat haze + tonemap ----
@@ -1138,7 +2215,8 @@ function frame() {
     rings.push(r.x * k, (innerHeight - r.y) * k, (40 + a * Math.max(innerWidth, innerHeight) * (r.spd || 1.15)) * k, r.amp * k * Math.pow(1 - a / life, 1.5));
   }
   const hazeR = R([Q[0], innerHeight - (Q[1] + Q[3]), Q[2], Q[3]]);
-  const heat = reduce ? 3 : 7;
+  const introHaze = 5 * Math.max(fire, .8 * clamp(logoIn / 1.3)) + 3 * clamp(1.3 - logoIn) * clamp(logoIn * 3) + 6 * chg;
+  const heat = (reduce ? 3 : 7) * clamp((reveal - .3) / .5) + (tb >= 0 && tb < 2.5 ? 6 * (1 - tb / 2.5) : 0) + (S.phase === 'intro' ? 2.2 * fire + 4 * chg : 0) + 4 * exh;
   use(P.comp, { uRes: res, uT: t, uNoise: T.noise, uScene: RT.scene, uBloom: RT.m[0], uBloomW: RT.m[2], uDirt: T.dirt, uDirtK: qs.has('nodirt') ? 0 : 1.5, uDbg: qs.has('raysonly') ? +qs.get('raysonly') || 1 : 0, uRays: RT.rays, uRing: rings, uRingW: 34 * k, uFlash: flash, uHaze: (S.phase === 'intro' ? introHaze : 1.5) * k, uHeat: heat * k, uHazeR: hazeR, uShake: shake, uStreak: RT.as, uExpo: (1 + .05 * (flick(now, 7) - .62)) * (1 + .1 * chg),
     uCardR: [0, 0, 0, 0],
     uRowR: [0, 0, 0, 0] });
@@ -1147,12 +2225,17 @@ function frame() {
   if (PROF) { const d = performance.now() - pf0; PROF.n++; PROF.sum += d; PROF.max = Math.max(PROF.max, d); }
   requestAnimationFrame(frame);
 }
-/* Warm-up: build each ambient program's GPU pipeline during loading so the first frame doesn't hitch. */
+/* Warm-up. Browsers (Safari/Metal especially) build a program's GPU pipeline the first time it draws; the blast, the
+   eyes page, the trail, feathers, the breath and the lite fallback would otherwise each hitch on their first frame.
+   One draw each into a hidden 1×1 target with the scene's format and blending moves that work into loading. */
 (() => {
-  const w = target(1, 1), tex = { uNoise: T.noise, uFx: T.noise, uSnap: RT.snap, uRes: [1, 1], uRect: [0, 0, 1, 1], uQ: [0, 0, 1, 1], uN: 1 };
+  const w = target(1, 1), tex = { uNoise: T.noise, uAlb: T.eyes, uNH: T.nh, uHeat: T.heat, uLogo: T.logo, uFx: T.logoFx, uSnap: RT.snap, uRes: [1, 1], uRect: [0, 0, 1, 1], uQ: [0, 0, 1, 1], uN: 1 };
   gl.bindFramebuffer(gl.FRAMEBUFFER, w.fb); gl.viewport(0, 0, 1, 1); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   gl.bindVertexArray(vaoEmpty);
-  for (const [pr, mode, n] of [[P.trail, gl.TRIANGLES, 6], [P.spot, gl.TRIANGLE_STRIP, 4], [P.fire, gl.TRIANGLE_STRIP, 4], [P.btn, gl.TRIANGLE_STRIP, 4], [P.ember, gl.POINTS, 1]]) { use(pr, tex); gl.drawArrays(mode, 0, n); }
+  for (const [pr, mode, n] of [[P.face, gl.TRIANGLES, 6], [P.blast, gl.TRIANGLE_STRIP, 4], [P.shard, gl.TRIANGLES, 6], [P.streak, gl.TRIANGLES, 6], [P.trail, gl.TRIANGLES, 6],
+    [P.spot, gl.TRIANGLE_STRIP, 4], [P.fire, gl.TRIANGLE_STRIP, 4], [P.card, gl.TRIANGLE_STRIP, 4], [P.head, gl.TRIANGLE_STRIP, 4], [P.wax, gl.TRIANGLE_STRIP, 4], [P.btn, gl.TRIANGLE_STRIP, 4],
+    [P.gust, gl.TRIANGLE_STRIP, 4], [P.ash, gl.TRIANGLES, 6], [P.feather, gl.TRIANGLE_STRIP, 4], [P.ember, gl.POINTS, 1]]) { use(pr, tex); gl.drawArrays(mode, 0, n); }
+  gl.bindVertexArray(boom.vao); use(P.boom, tex); gl.drawArrays(gl.POINTS, 0, 1);
   gl.bindVertexArray(null); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.disable(gl.BLEND);
   gl.deleteTexture(w.tex); gl.deleteFramebuffer(w.fb);
 })();
@@ -1160,10 +2243,14 @@ requestAnimationFrame(frame);
 cv.addEventListener('webglcontextlost', e => { e.preventDefault(); location.reload(); });
 
 /* ---------------- no-WebGL fallback ---------------- */
-/* ARCHIVES: without WebGL the archive is simply the page (CSS fire palette, no scene) */
 function fallback() {
-  document.body.classList.add('no-gl');
-  cv.style.display = 'none';
+  load.style.display = 'none'; document.body.classList.add('no-gl');
+  computeLayout({ aspect: .3 });
+  const box = document.createElement('div');
+  box.style.cssText = 'text-align:center;padding:24px 16px 0';
+  box.innerHTML = '<p style="font:700 clamp(28px,6vw,44px)/1.1 Cinzel,serif;color:#ffc14d;margin:24px 0 12px;text-shadow:0 0 18px #ff4d00"><span style="font-size:.55em;display:block">Welcome to the</span>Creators Guild</p><img src="../creators-guild/assets/logo.webp" alt="Phoenix emblem" style="width:min(60vw,320px)">';
+  document.body.prepend(box); cv.style.display = 'none';
+  document.body.classList.add('past-intro'); if (window.cgArc) window.cgArc.show(); // ARCHIVES: no WebGL → the archive itself is the page
 }
 })();
 </script>
