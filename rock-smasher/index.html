@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Rock smasher</title>
+<meta name="claude:search" content="A 3D tool that generates procedural rocks, shows them with parallax-mapped surface relief and cracks, and lets you tap the rock to hit it until it fractures into pieces that fall apart. You shape the rock with sliders, pick a stone material, smash it, and export the rock, its fragments and texture maps as a zip of GLB and PNG files. Dark quarry look with an orange accent. Also called a rock generator, destruction toy or fracture demo.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* layout: full-screen 3D stage; controls are a bottom sheet on phones and a side panel on wide screens */
+:root{--bg:#16181b;--panel:#1f2226;--raise:#2a2e33;--line:#3a3f46;--ink:#ece7dc;--mute:#a09b90;--accent:#e58a3a;--accent-ink:#1b1206;--good:#93b874;
+  --disp:"Barlow Condensed","Arial Narrow",sans-serif;--body:"Barlow",system-ui,-apple-system,"Segoe UI",sans-serif;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.4 var(--body);overflow:hidden;-webkit-tap-highlight-color:transparent}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head>
+<body>
+<style>
+#app{position:relative;display:flex;height:100%;width:100%}
+#stage{position:relative;flex:1;min-width:0;height:100%;touch-action:none}
+#gl{display:block;width:100%;height:100%;touch-action:none}
+#hud{position:absolute;left:16px;top:12px;right:16px;display:flex;gap:12px;align-items:flex-start;justify-content:space-between;pointer-events:none}
+#hud h1{font:600 22px/1 var(--disp);letter-spacing:.04em;text-transform:uppercase;margin:0 0 4px}
+#stats{color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums}
+#meter{width:min(38vw,190px);text-align:right}
+#meter span{font:500 12px/1 var(--disp);letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+#bar{height:8px;margin-top:6px;background:var(--raise);border:1px solid var(--line);border-radius:2px;overflow:hidden}
+#bar i{display:block;height:100%;width:100%;background:var(--good);transition:width .15s,background .15s}
+#hint{position:absolute;left:0;right:0;bottom:84px;text-align:center;color:var(--ink);font-size:14px;pointer-events:none;text-shadow:0 1px 6px #000;transition:opacity .5s;padding:0 16px}
+#status{position:absolute;left:16px;bottom:84px;color:var(--mute);font-size:12px;pointer-events:none}
+#toast{position:absolute;left:50%;top:64px;transform:translateX(-50%);background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--accent);padding:8px 12px;border-radius:3px;font-size:13px;max-width:86%;opacity:0;transition:opacity .25s;pointer-events:none}
+#toast.on{opacity:1}
+#dock{position:absolute;left:0;right:0;bottom:0;display:flex;gap:8px;padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px));justify-content:center;flex-wrap:wrap}
+.btn{background:var(--panel);border:1px solid var(--line);border-radius:3px;padding:10px 14px;font:600 15px/1 var(--disp);letter-spacing:.06em;text-transform:uppercase;min-height:42px}
+.btn:hover{background:var(--raise)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn[disabled]{opacity:.5;cursor:default}
+</style>
+<div id="app">
+  <div id="stage">
+    <canvas id="gl" aria-label="3D view of the rock. Tap the rock to hit it, drag to orbit."></canvas>
+    <div id="hud">
+      <div><h1>Rock smasher</h1><div id="stats">Loading…</div></div>
+      <div id="meter"><span id="meterLabel">Integrity</span><div id="bar"><i></i></div></div>
+    </div>
+    <div id="hint">Tap the rock to hit it. Drag to look around.</div>
+    <div id="status"></div>
+    <div id="toast" role="status"></div>
+    <div id="dock">
+      <button class="btn primary" id="bNew" type="button">Random rock</button>
+      <button class="btn" id="bReset" type="button">Rebuild</button>
+      <button class="btn" id="bPanel" type="button" aria-expanded="false" aria-controls="panel">Controls</button>
+      <button class="btn" id="bExport" type="button">Export</button>
+    </div>
+  </div>
+
+<style>
+#panel{width:330px;flex:none;height:100%;background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column}
+#tabs{display:flex;border-bottom:1px solid var(--line)}
+#tabs button{flex:1;background:none;border:0;border-bottom:2px solid transparent;padding:13px 4px 11px;font:600 14px/1 var(--disp);letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+#tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent)}
+#close{display:none}
+.pane{display:none;flex:1;overflow-y:auto;padding:14px 16px 24px;flex-direction:column;gap:12px}
+.pane.on{display:flex}
+.row{display:grid;grid-template-columns:1fr auto;gap:2px 8px;align-items:baseline}
+.row label{font-size:13px;color:var(--ink)}
+.row output{font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
+.row input[type=range]{grid-column:1/-1;width:100%;accent-color:var(--accent);height:26px;margin:0}
+.row select,.row input[type=text],.row input[type=number]{grid-column:1/-1;width:100%;background:var(--bg);border:1px solid var(--line);border-radius:3px;padding:8px}
+.check{display:flex;gap:8px;align-items:center;font-size:13px}
+.check input{accent-color:var(--accent);width:18px;height:18px}
+.pane h2{font:600 13px/1 var(--disp);letter-spacing:.1em;text-transform:uppercase;color:var(--mute);margin:8px 0 0;padding-top:12px;border-top:1px solid var(--line)}
+.pane h2:first-child{border-top:0;padding-top:0;margin-top:0}
+.note{font-size:12.5px;color:var(--mute);margin:0}
+.note code{color:var(--ink);font-size:12px}
+.seedrow{display:flex;gap:8px}
+.seedrow input{flex:1;min-width:0;background:var(--bg);border:1px solid var(--line);border-radius:3px;padding:8px}
+@media (max-width:879px){
+  #panel{position:absolute;left:0;right:0;bottom:0;width:auto;height:min(54%,460px);border-left:0;border-top:1px solid var(--line);transform:translateY(105%);transition:transform .22s;box-shadow:0 -8px 24px #0008}
+  #panel.open{transform:none}
+  #app.sheet #stage{height:calc(100% - min(54%,460px))}
+  #app.sheet #hint{display:none}
+  #close{display:block;flex:none!important;width:46px;color:var(--ink)!important;font-size:18px!important}
+}
+@media (min-width:880px){#bPanel{display:none}}
+</style>
+  <aside id="panel" aria-label="Controls">
+    <div id="tabs" role="tablist">
+      <button type="button" role="tab" data-t="shape" aria-selected="true">Shape</button>
+      <button type="button" role="tab" data-t="surface" aria-selected="false">Surface</button>
+      <button type="button" role="tab" data-t="smash" aria-selected="false">Smash</button>
+      <button type="button" role="tab" data-t="export" aria-selected="false">Export</button>
+      <button type="button" id="close" aria-label="Close controls">✕</button>
+    </div>
+    <div class="pane on" id="p-shape"></div>
+    <div class="pane" id="p-surface"></div>
+    <div class="pane" id="p-smash"></div>
+    <div class="pane" id="p-export"></div>
+  </aside>
+</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
