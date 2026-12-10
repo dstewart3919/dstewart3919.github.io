@@ -10,5 +10,6 @@ Every app lives in its own folder and is never touched by a portfolio publish.
 | `/creators-guild/` | Creators Guild |
 | `/parallax-texture-generator/` | Parallax Texture Generator |
 | `/image-to-statue/` | Image to PBR statue |
+| `/dynamic-plants/` | DynamicPlants (procedural plants for games) |
 
 Add the next project as `/project-name/` with relative asset paths and a `.nojekyll` in that folder. Publish portfolio updates by replacing only the root files above. `404.html` still forwards old root-level Busy Bee links to `/busy-bee-for-kids/`.
