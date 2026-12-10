@@ -361330,6 +361330,11 @@ CREDITS[0][1].push(['Game Engine','Terrain editor built from FX Lab parts: Cloud
    PLAYER    The Roll Pit pill. Double-tap the view (or Camera mode) to drop in and out. Stick / WASD to move, drag to look, Jump, Run,
              Shoot (20 shots at most; the oldest goes first). Pinch or wheel all the way in for first person.
    ===================================================================== */
+/* IMPLEMENTATION RULE (dstewart3919, Dec 2026): everything that can be is instanced and batch drawn.
+   - A thing that appears more than once has ONE mesh in memory and an instance buffer; all its copies go out in one draw call per pass.
+   - Variety comes from a small set of generated variants (a few trees per type, not a new tree per tree), each variant instanced.
+   - Static geometry of one kind is merged into one buffer (roads); grids are drawn as runs (terrain and water buckets).
+   - A new feature that draws one call per object does not ship: give it an instance buffer first. */
 const GP_R=.34, GP_HALF=.48, GP_MAX=20, GP_H=1/60;
 const GP_COL=[[.95,.35,.12],[.15,.55,.95],[.95,.8,.15],[.3,.8,.35],[.75,.3,.85],[.92,.92,.95]];
 const GP_GRIP={5:.5,15:.03,16:.7,11:.6};   /* ground grip by texture layer: glacier ice slides, snow and swamp drag a little */
@@ -361349,8 +361354,13 @@ Object.assign(GameEngine,{
     if(this.pf&&this.pf.frustum===false){ out.fill(1); if(slot===0){ K.nVis=256; K.tests=0; } return out; }
     out.fill(0); const n=FXR.bvh.frustum(K.tree,pl,K.ids); for(let q=0;q<n;q++) out[K.ids[q]]=1; if(slot===0){ K.nVis=n; K.tests=K.tree.tests; K.draws=0; } return out; },
   /* draw the grid for the flagged buckets: neighbours in a row go out as one call */
-  gridDraw(stride,vis,wetOnly){ const K=this.bk, per=(16/stride)*(16/stride)*6, wet=K.wet, all=!wetOnly||this.live; let a=-1, n=0;
-    for(let c=0;c<=256;c++){ if(c<256&&vis[c]&&(all||wet[c])){ if(a<0) a=c; n++; } else if(a>=0){ gl.drawArrays(gl.TRIANGLES,a*per,(c-a)*per); a=-1; K.draws++; } }
+  /* runs of visible buckets go out as one call each; a run carries on over a gap of a few hidden buckets (their triangles are clipped away, which costs less than another call) */
+  gridDraw(stride,vis,wetOnly){ const K=this.bk, per=(16/stride)*(16/stride)*6, wet=K.wet, all=!wetOnly||this.live, gap=wetOnly?1:3, F=K.rf||(K.rf=new Int32Array(256)), C=K.rc||(K.rc=new Int32Array(256)); let a=-1, last=-1, n=0, nr=0;
+    for(let c=0;c<256;c++){ if(!(vis[c]&&(all||wet[c]))) continue; n++; if(a>=0&&c-last-1>gap){ F[nr]=a*per; C[nr++]=(last+1-a)*per; a=-1; } if(a<0) a=c; last=c; }
+    if(a>=0){ F[nr]=a*per; C[nr++]=(last+1-a)*per; }
+    /* all the runs in one call where the browser can (WEBGL_multi_draw); otherwise one call per run */
+    const md=this._md===undefined?(this._md=gl.getExtension('WEBGL_multi_draw')||null):this._md;
+    if(md&&nr>1){ md.multiDrawArraysWEBGL(gl.TRIANGLES,F,0,C,0,nr); K.draws++; } else for(let r=0;r<nr;r++){ gl.drawArrays(gl.TRIANGLES,F[r],C[r]); K.draws++; }
     if(wetOnly) K.nWet=n; },
 
   /* ---------- world queries for physics ---------- */
@@ -361389,35 +361399,42 @@ Object.assign(GameEngine,{
       add(0,sp[0]*.35,gy(sp[0]*.35,sp[2]*.35)+46,sp[2]*.35,13,{w:.1,bob:2,bw:.3,col:GP_COL[3],grid:2.5}); add(1,-sp[0]*.3,gy(-sp[0]*.3,60*k)+60,60*k,10,{tilt:.7,w:.15,ph:1,col:GP_COL[4],grid:2.5}); }
     const n=L.length, B=new Float32Array(Math.max(1,n)*6); L.forEach((o,i)=>{ const b=o.br+.5; B.set([o.x-b,o.y0-b-o.bob,o.z-b,o.x+b,o.y0+b+o.bob,o.z+b],i*6); });
     this.ob={list:L,B,tree:FXR.bvh.build(B,n),ids:new Int32Array(n+2)}; this.objUpdate(this.time||0);
-    if(!this.gm){ const mk=g=>{ const vao=gl.createVertexArray(); gl.bindVertexArray(vao); const nv=g.P.length/3, V=new Float32Array(nv*6); for(let i=0;i<nv;i++){ V[i*6]=g.P[i*3]; V[i*6+1]=g.P[i*3+1]; V[i*6+2]=g.P[i*3+2]; V[i*6+3]=g.N[i*3]; V[i*6+4]=g.N[i*3+1]; V[i*6+5]=g.N[i*3+2]; }
+    if(!this.gm){
+      /* One vertex buffer per shape, shared by every copy of it. Each copy is 16 floats in an instance buffer (centre + grid size, rotation as a quaternion, scale + lift, colour + glow),
+         so all the spheres go out in one draw call, all the boxes in one, all the rings in one, all the shots in one. */
+      const mk=(g,cap)=>{ const vao=gl.createVertexArray(); gl.bindVertexArray(vao); const nv=g.P.length/3, V=new Float32Array(nv*6); for(let i=0;i<nv;i++){ V[i*6]=g.P[i*3]; V[i*6+1]=g.P[i*3+1]; V[i*6+2]=g.P[i*3+2]; V[i*6+3]=g.N[i*3]; V[i*6+4]=g.N[i*3+1]; V[i*6+5]=g.N[i*3+2]; }
         const vb=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,vb); gl.bufferData(gl.ARRAY_BUFFER,V,gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,3,gl.FLOAT,false,24,0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1,3,gl.FLOAT,false,24,12);
-        const big=nv>65535, ib=gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,big?new Uint32Array(g.I):new Uint16Array(g.I),gl.STATIC_DRAW); gl.bindVertexArray(quadVAO); return {vao,n:g.I.length,type:big?gl.UNSIGNED_INT:gl.UNSIGNED_SHORT}; };
+        const ia=new Float32Array(cap*16), ib=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,ib); gl.bufferData(gl.ARRAY_BUFFER,ia.byteLength,gl.DYNAMIC_DRAW); for(let q=0;q<4;q++){ gl.enableVertexAttribArray(2+q); gl.vertexAttribPointer(2+q,4,gl.FLOAT,false,64,q*16); gl.vertexAttribDivisor(2+q,1); }
+        const big=nv>65535, eb=gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,eb); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,big?new Uint32Array(g.I):new Uint16Array(g.I),gl.STATIC_DRAW); gl.bindVertexArray(quadVAO); return {vao,ib,ia,cap,n:0,count:g.I.length,type:big?gl.UNSIGNED_INT:gl.UNSIGNED_SHORT}; };
       const cap=(()=>{ const P_=[],N_=[],I=[], nu=24, nv=8; for(let half=0;half<2;half++) for(let j=0;j<=nv;j++) for(let i=0;i<=nu;i++){ const t=(half+j/nv)*Math.PI/2, a=i/nu*Math.PI*2, n=[Math.sin(t)*Math.cos(a),Math.cos(t),Math.sin(t)*Math.sin(a)]; N_.push(...n); P_.push(n[0]*GP_R,n[1]*GP_R+(half?-GP_HALF:GP_HALF),n[2]*GP_R); }
         const rows=2*(nv+1); for(let j=0;j<rows-1;j++) for(let i=0;i<nu;i++){ const a=j*(nu+1)+i, b=a+nu+1; I.push(a,b,a+1,a+1,b,b+1); } return {P:P_,N:N_,I}; })();
-      this.gm={sph:mk(FXR.geo.sph(96,64)),ball:mk(FXR.geo.sph(24,16)),box:mk(FXR.geo.box()),tor:mk(FXR.geo.torus(1,.22,96,28)),cap:mk(cap)};
+      this.gm={sph:mk(FXR.geo.sph(96,64),48),ball:mk(FXR.geo.sph(24,16),GP_MAX),box:mk(FXR.geo.box(),64),tor:mk(FXR.geo.torus(1,.22,96,28),48),cap:mk(cap,2)};
       const VS=`#version 300 es
-        precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; uniform mat4 uVP; uniform mat3 uR; uniform vec3 uC,uSc,uOff; out vec3 vW,vN,vL;
-        void main(){ vec3 l=(aP+uOff)*uSc; vL=l; vW=uC+uR*l; vN=uR*(aN/uSc); gl_Position=uVP*vec4(vW,1.); }`;
+        precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec4 iC; layout(location=3) in vec4 iQ; layout(location=4) in vec4 iS; layout(location=5) in vec4 iK;
+        uniform mat4 uVP; out vec3 vW,vN,vL; out vec4 vK; out float vG; vec3 rot(vec4 q,vec3 v){ return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v); }
+        void main(){ vec3 l=(aP+vec3(0.,iS.w,0.))*iS.xyz; vL=l; vW=iC.xyz+rot(iQ,l); vN=rot(iQ,aN/iS.xyz); vK=iK; vG=iC.w; gl_Position=uVP*vec4(vW,1.); }`;
       /* objects are lit like the land (sun, cascaded shadows, cloud shadows, haze) and carry a measured grid so their size and spin read at any distance */
-      this.p.obj=program(GE_HEAD+`in vec3 vW,vN,vL; layout(location=0) out vec4 o0; uniform vec4 uCol; uniform float uGrid; ${GE_COMMON}
+      this.p.obj=program(GE_HEAD+`in vec3 vW,vN,vL; in vec4 vK; in float vG; layout(location=0) out vec4 o0; ${GE_COMMON}
         void main(){ vec3 n=normalize(vN); float dist=length(vW-uEye); vec3 V=(vW-uEye)/dist; int ci; float sh=geShadow(vW,n,ci), nl=max(dot(n,uSunL),0.);
-          vec3 q=vL/uGrid, fw=fwidth(q), g=abs(fract(q)-.5); float far=clamp(max(fw.x,max(fw.y,fw.z))*2.,0.,1.), line=(1.-smoothstep(.0,1.5*max(fw.x,max(fw.y,fw.z))+.02,.5-max(g.x,max(g.y,g.z))))*(1.-far);
-          float chk=mix(mod(floor(q.x)+floor(q.y)+floor(q.z),2.),.5,far); vec3 alb=uCol.rgb*(.8+.2*chk)*(1.-.4*line);
+          vec3 q=vL/vG, fw=fwidth(q), g=abs(fract(q)-.5); float far=clamp(max(fw.x,max(fw.y,fw.z))*2.,0.,1.), line=(1.-smoothstep(.0,1.5*max(fw.x,max(fw.y,fw.z))+.02,.5-max(g.x,max(g.y,g.z))))*(1.-far);
+          float chk=mix(mod(floor(q.x)+floor(q.y)+floor(q.z),2.),.5,far); vec3 alb=vK.rgb*(.8+.2*chk)*(1.-.4*line);
           float spec=pow(max(dot(n,normalize(uSunL-V)),0.),70.)*.4*nl*sh, rim=pow(1.-max(dot(n,-V),0.),3.)*.22;
-          vec3 c=alb*(uSunC*nl*sh+mix(uAmbG,uAmbS,n.y*.5+.5))+uSunC*spec+uAmbS*rim+alb*uCol.a; o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`,VS);
+          vec3 c=alb*(uSunC*nl*sh+mix(uAmbG,uAmbS,n.y*.5+.5))+uSunC*spec+uAmbS*rim+alb*vK.a; o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`,VS);
       this.p.objD=program(`#version 300 es
-        precision highp float; in vec3 vW,vN,vL; out vec4 o; void main(){ o=vec4(0.); }`,VS); } },
+        precision highp float; out vec4 o; void main(){ o=vec4(0.); }`,VS); } },
   objUpdate(t){ const O=this.ob; if(!O) return; for(const o of O.list){ const a=o.ph+o.w*t, c=Math.cos(a), s=Math.sin(a), ct=Math.cos(o.tilt), st=Math.sin(o.tilt), R=o.R;
-      R[0]=c; R[1]=s*st; R[2]=s*ct; R[3]=0; R[4]=ct; R[5]=-st; R[6]=-s; R[7]=c*st; R[8]=c*ct; o.c[1]=o.y0+o.bob*Math.sin(o.bw*t+o.ph); o.vb=o.bob*o.bw*Math.cos(o.bw*t+o.ph); } },
+      R[0]=c; R[1]=s*st; R[2]=s*ct; R[3]=0; R[4]=ct; R[5]=-st; R[6]=-s; R[7]=c*st; R[8]=c*ct; o.c[1]=o.y0+o.bob*Math.sin(o.bw*t+o.ph); o.vb=o.bob*o.bw*Math.cos(o.bw*t+o.ph);
+      const ch=Math.cos(a*.5), sh=Math.sin(a*.5), cx=Math.cos(o.tilt*.5), sx=Math.sin(o.tilt*.5), Q=o.q||(o.q=[0,0,0,1]); Q[0]=ch*sx; Q[1]=sh*cx; Q[2]=-sh*sx; Q[3]=ch*cx; } },
   objDraw(depth,U,pl){ const O=this.ob, Y=this.ply, G=this.gm; if(!O||!G) return; const balls=this.balls||[], pill=Y&&Y.on&&(depth||!Y.fp), n=FXR.bvh.frustum(O.tree,pl,O.ids); if(!n&&!balls.length&&!pill) return;
-    const pr=depth?this.p.objD:this.p.obj, u=pr.u, M=this._m3||(this._m3=new Float32Array(9)); use(pr,U); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
-    const one=(m,c,R,sx,sy,sz,off,col,grid)=>{ M[0]=R[0]; M[1]=R[3]; M[2]=R[6]; M[3]=R[1]; M[4]=R[4]; M[5]=R[7]; M[6]=R[2]; M[7]=R[5]; M[8]=R[8]; gl.uniformMatrix3fv(u.uR,false,M); gl.uniform3f(u.uC,c[0],c[1],c[2]); gl.uniform3f(u.uSc,sx,sy,sz); gl.uniform3f(u.uOff,0,off,0);
-      if(!depth){ gl.uniform4f(u.uCol,col[0],col[1],col[2],col[3]||0); gl.uniform1f(u.uGrid,grid); } gl.bindVertexArray(m.vao); gl.drawElements(gl.TRIANGLES,m.n,m.type,0); };
-    for(let q=0;q<n;q++){ const o=O.list[O.ids[q]]; if(o.k===0) one(G.sph,o.c,o.R,2*o.s,2*o.s,2*o.s,-.5,o.col,o.grid); else if(o.k===1) one(G.box,o.c,o.R,2*o.h[0],2*o.h[1],2*o.h[2],-.5,o.col,o.grid); else one(G.tor,o.c,o.R,o.s,o.s,o.s,0,o.col,o.grid); }
-    for(const b of balls) one(G.ball,b.p,b.R,2*b.r,2*b.r,2*b.r,-.5,b.col,b.r*.8);
-    if(pill){ const R=Y.R||(Y.R=new Float32Array(9)), c=Math.cos(Y.yaw), s=Math.sin(Y.yaw); R[0]=c; R[1]=0; R[2]=s; R[3]=0; R[4]=1; R[5]=0; R[6]=-s; R[7]=0; R[8]=c; one(G.cap,Y.pos,R,1,1,1,0,[1,.48,.1,.05],.4);
-      if(!depth) one(G.box,[Y.pos[0]-s*(GP_R-.02),Y.pos[1]+.22,Y.pos[2]-c*(GP_R-.02)],R,.4,.16,.1,-.5,[.05,.06,.08,0],9); }   /* a dark visor shows which way the pill faces */
-    gl.bindVertexArray(quadVAO); if(!depth) O.drawn=n; },
+    for(const k in G) G[k].n=0;
+    const add=(m,c,q,sx,sy,sz,off,col,grid)=>{ if(m.n>=m.cap) return; const A=m.ia, o=m.n++*16; A[o]=c[0]; A[o+1]=c[1]; A[o+2]=c[2]; A[o+3]=grid; A[o+4]=q[0]; A[o+5]=q[1]; A[o+6]=q[2]; A[o+7]=q[3]; A[o+8]=sx; A[o+9]=sy; A[o+10]=sz; A[o+11]=off; A[o+12]=col[0]; A[o+13]=col[1]; A[o+14]=col[2]; A[o+15]=col[3]||0; };
+    for(let q=0;q<n;q++){ const o=O.list[O.ids[q]]; if(o.k===0) add(G.sph,o.c,o.q,2*o.s,2*o.s,2*o.s,-.5,o.col,o.grid); else if(o.k===1) add(G.box,o.c,o.q,2*o.h[0],2*o.h[1],2*o.h[2],-.5,o.col,o.grid); else add(G.tor,o.c,o.q,o.s,o.s,o.s,0,o.col,o.grid); }
+    for(const b of balls) add(G.ball,b.p,b.q,2*b.r,2*b.r,2*b.r,-.5,b.col,b.r*.8);
+    if(pill){ const s=Math.sin(Y.yaw), c=Math.cos(Y.yaw), Q=Y.Q||(Y.Q=[0,0,0,1]); Q[1]=Math.sin(Y.yaw*.5); Q[3]=Math.cos(Y.yaw*.5); add(G.cap,Y.pos,Q,1,1,1,0,[1,.48,.1,.05],.4);
+      if(!depth) add(G.box,[Y.pos[0]-s*(GP_R-.02),Y.pos[1]+.22,Y.pos[2]-c*(GP_R-.02)],Q,.4,.16,.1,-.5,[.05,.06,.08,0],9); }   /* a dark visor shows which way the pill faces */
+    use(depth?this.p.objD:this.p.obj,U); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); let calls=0;
+    for(const k in G){ const m=G[k]; if(!m.n) continue; gl.bindBuffer(gl.ARRAY_BUFFER,m.ib); gl.bufferSubData(gl.ARRAY_BUFFER,0,m.ia,0,m.n*16); gl.bindVertexArray(m.vao); gl.drawElementsInstanced(gl.TRIANGLES,m.count,m.type,0,m.n); calls++; }
+    gl.bindVertexArray(quadVAO); if(!depth){ O.drawn=n; O.calls=calls; O.inst=n+balls.length+(pill?2:0); } },
 
   /* ---------- player ---------- */
   playInit(){ if(!this.ply) this.ply={on:false,fp:false,pos:[0,0,0],vel:[0,0,0],yaw:0,pitch:.42,fpPitch:0,camD:5.2,ms:RP.createMotorState(),cfg:{...RP.DEFAULT_MOTOR},inp:{moveX:0,moveZ:0,yaw:0,sprint:false,jump:false},keys:new Set(),stick:[0,0],run:false,jump:false,fire:false,acc:0,shootT:0,shots:0,swim:false}; if(!this.balls) this.balls=[]; return this.ply; },
@@ -361530,7 +361547,7 @@ Object.assign(GameEngine,{
     if(dbl&&(Y.on||GE_TOOLS.indexOf(P.tool)<=1)){ this.draft=null; this.playToggle(P); return; }
     if(Y.on) return; return ptrUp.call(this,e,P); };
   G.hud=function(){ let s=hud.call(this); const K=this.bk, Y=this.ply, P=typeof state!=='undefined'&&state.game_engine?state.game_engine.fx:null; if(!K||!P||!P.playHud) return s;
-    s+=` || buckets ${K.nVis}/256 in view (${K.tests} plane tests, ${K.draws} grid draws), water in ${K.nWet} · ${this.ob?(this.ob.drawn||0)+'/'+this.ob.list.length:0} objects drawn, ${this.balls?this.balls.length:0}/${GP_MAX} shots`;
+    s+=` || buckets ${K.nVis}/256 in view (${K.tests} plane tests, ${K.draws} grid draws), water in ${K.nWet} · ${this.ob?(this.ob.drawn||0)+'/'+this.ob.list.length:0} objects in view (${this.ob?this.ob.inst||0:0} copies in ${this.ob?this.ob.calls||0:0} calls), ${this.balls?this.balls.length:0}/${GP_MAX} shots`;
     if(this.mac&&this.mac.ok) s+=` · ground baked ${this.mac.res}² (${this.macN||0}x), used beyond ${P.macroNear} m`;
     if(this.relInfo) s+=` · ${this.relInfo}`;
     if(Y&&Y.on) s+=` · player ${Y.fp?'first':'third'} person ${Math.hypot(Y.vel[0],Y.vel[2]).toFixed(1)} m/s ${Y.swim?'swimming':Y.ms.grounded?'on ground':'in air'}`; return s; }; }
