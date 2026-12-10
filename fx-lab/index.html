@@ -359428,7 +359428,7 @@ const GE_TOOLS=['Camera · orbit','Camera · pan','Raise','Lower','Smooth','Flat
 /* the terrain's texture layers: [name, settings key, default texture, library groups offered, map colour, roughness]. 0-19 are ground (rules, biomes, paint), 20-23 are the road surfaces */
 const GE_LAYERS=[['Auto (rules)',null,null,null,[20,20,20],.9],['Beach (soft sand)','beachSet','Wet beach',[6,'pebbles'],[230,210,140],.9,1.4,[1.16,1.12,1.02]],['Grass','grassSet','Lawn',[5,'mosscarpet'],[90,170,60],.9],['Forest floor','forestSet','Leaf litter',[10],[30,95,45],.9],
   ['Rock','rockSet','Cliff strata',[13],[135,135,140],.8],['Snow','snowSet','Fresh powder',[7,8],[240,245,250],.5],['Dirt / mud','dirtSet','Rocky soil',[4],[120,85,50],.85],['Seabed and waterline (ripple sand)','seabedSet','Sand ripples',[6,13,'pebbles'],[50,120,150],.8],
-  ['Flower meadow','meadowSet','Lawn',[5],[150,200,80],.9,1.7,[1.1,1.06,.78]],['Dry grassland','dryGrassSet','Dry grassland',[5,4],[190,175,90],.9],['Jungle floor','jungleSet','Moss carpet',[10,5,9],[20,120,40],.9],['Swamp','swampSet','Peat bog',[9,'trampled','mud'],[70,80,45],.6],
+  ['Flower meadow','meadowSet','Lawn',[5],[150,200,80],.9,1.7,[1.1,1.06,.78]],['Dry grassland','dryGrassSet','Dry grassland',[5,4],[190,175,90],.9],['Jungle floor','jungleSet','Moss carpet',[10,5,9],[20,120,40],.9,.6],['Swamp','swampSet','Peat bog',[9,'trampled','mud'],[70,80,45],.6],
   ['Tundra','tundraSet','Melting snow',[7,5,8],[150,150,110],.8],['Taiga floor','taigaSet','Pine needles',[10],[95,70,45],.9],['Desert','desertSet','Desert dunes',[6,4],[225,185,120],.9],['Glacier ice','iceSet','Glacier ice',[8,7],[150,205,235],.25],
   ['Wet sand (paint only)','wetSet','Seaweed shore',[6,'pebbles'],[170,150,110],.45],['Scree / gravel','screeSet','River pebbles',[1,13,4],[160,150,140],.85],['Volcanic','lavaSet','Volcanic scoria',[13],[110,40,30],.85],['Farmland','farmSet','Ploughed field',[4,5],[100,65,40],.9],
   ['Road: asphalt','road0Set','Asphalt road',[0,1],[60,60,65],.7],['Road: dirt track','road1Set','Dirt track',[0,1],[150,110,70],.9],['Road: boardwalk / paved','road2Set','Wood boardwalk',[1,0],[165,125,80],.8],['Road: gravel','road3Set','Gravel road',[0,1],[175,170,160],.9],
@@ -359442,6 +359442,8 @@ const GE_IO=['Height (grey)','Materials (colour ids)','Plants (R conifer · G br
 const GE_PAL=GE_LAYERS.map(l=>l[4]);
 const GE_TX=g=>PTG.META.filter(m=>g.includes(m.g)||g.includes(m.id)).map(m=>m.name);   /* texture choices per terrain type, from the Parallax Texture Generator library */
 const GE_SLOTS=GE_LAYERS.map(l=>l[1]);
+/* library textures that show countable things (stones, pavers, leaves, prints): these are never enlarged with distance */
+const GE_OBJ=['grassrocks','mosscarpet','pebbles','gravel','melting','meadow','seaweed','sandprints','desertpave','scoria','rocky','treeroots','lilypads','duckweed','swamproots','reedbed','peatbog','ploughed','footpath','trampled','mud','ice','fracturedice','frozenleaves','snowprints','skitracks','seafloor','leaflitter','mulch','lava','crystals'];
 const geSS=(a,b,x)=>{ const t=Math.min(1,Math.max(0,(x-a)/(b-a))); return t*t*(3-2*t); };
 const geH=(x,y,s)=>{ let n=Math.imul((x*374761393+y*668265263)^(s*1274126177),1103515245); n=(n^(n>>>15))>>>0; n=Math.imul(n,2246822519)>>>0; return ((n^(n>>>13))>>>0)/4294967296; };
 const geVN=(x,y,s)=>{ const xi=Math.floor(x), yi=Math.floor(y), fx=x-xi, fy=y-yi, u=fx*fx*(3-2*fx), v=fy*fy*(3-2*fy), a=geH(xi,yi,s), b=geH(xi+1,yi,s), c=geH(xi,yi+1,s), d=geH(xi+1,yi+1,s); return a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v; };
@@ -359510,7 +359512,7 @@ const GameEngine={
     'Sky & light':{ sky:{v:GE_SKY[0],options:GE_SKY,label:'Sky',keep:true}, cloudQ:{v:'Low',options:['Low','Medium','High'],label:'Cloud quality',keep:true}, cloudSteps:[.72,.4,1.5,.02,'Cloud detail (march steps)'], hour:[10.5,0,24,.05,'Time of day (h)'], dayRun:{v:false,label:'Let the day run'}, daySpeed:[.25,.01,3,.01,'Day speed (h/s)'],
       coverage:[.42,0,1,.01,'Cloud coverage'], cloudScale:[8,1,16,.5,'Cloud scale (world size vs clouds)'], cloudShadow:[.7,0,1,.01,'Cloud shadows'], cloudRise:{v:true,label:'Let the camera rise through the clouds'}, fog:[.35,0,3,.01,'Haze'], exposure:[1,.2,3,.01,'Terrain exposure'] },
     Shadows:{ cascades:{v:3,min:0,max:4,step:1,label:'Cascades (0 = off)',keep:true}, shadowFar:[520,60,1500,5,'Shadow distance (m)'], pcf:[1.3,.5,3,.05,'Softness'], bias:[.3,0,1.5,.01,'Bias (m)'] },
-    Performance:{ perf:{v:'Auto (director)',options:['Auto (director)','All on','All off'],label:'Performance techniques',keep:true}, perfTarget:{v:45,min:20,max:120,step:5,label:'Target frame rate',keep:true}, perfHud:{v:true,label:'Show what the director is doing',keep:true}, dynRes:{v:true,label:'Dynamic resolution (draw smaller to hold the frame rate)',keep:true} },
+    Performance:{ perf:{v:'Auto (director)',options:['Auto (director)','All on','All off'],label:'Performance techniques',keep:true}, perfTarget:{v:45,min:20,max:120,step:5,label:'Target frame rate',keep:true}, perfHud:{v:true,label:'Show what the director is doing',keep:true}, dynRes:{v:true,label:'Dynamic resolution (draw smaller to hold the frame rate)',keep:true}, treeSprites:{v:true,label:'Far trees as flat sprites',keep:true} },
     Camera:{ camDist:[560,15,4000,1,'Distance'], orbit:[.75,-3.14,3.14,.01,'Orbit'], pitch:[26,4,85,.5,'Pitch°'], tx:[10,-900,900,.5,'Target X'], tz:[10,-900,900,.5,'Target Z'], fov:[50,25,90,1,'Field of view°'], autoOrbit:[.012,0,.3,.002,'Auto orbit'],
       meshRes:{v:'Full (256)',options:['Full (256)','Half (128)'],label:'Terrain mesh',keep:true}, aa:{v:true,label:'Anti-aliasing (FXAA)',keep:true} }
   },
@@ -359588,14 +359590,14 @@ const GameEngine={
               col=mix(col,col*c.a+c.rgb*ex*mix(vec3(1.),vec3(.93,1.,1.09),uWB)*.81,k); } }
           o=vec4(col,1.); }`),
       /* ---- roads: a ribbon on the ground, textured along its length ---- */
-      road:program(GE_HEAD+`in vec3 vP; in vec4 vU; in float vL; layout(location=0) out vec4 o0; ${GE_COMMON} uniform sampler2D uT,uW; uniform sampler2DArray uMat,uMat2; uniform float uNrm;
+      road:program(GE_HEAD+`in vec3 vP; in vec4 vU; in float vL,vF; layout(location=0) out vec4 o0; ${GE_COMMON} uniform sampler2D uT,uW; uniform sampler2DArray uMat,uMat2; uniform float uNrm;
         void main(){ vec2 uc=vP.xz/uS+.5; float wd=texture(uW,uc).r; if(wd>.03&&texture(uT,uc).r+wd>vP.y+.03) discard;
-          vec3 q=vec3(vU.x,vU.y,vL); vec4 t=texture(uMat,q), m=texture(uMat2,q); vec2 nx=(m.xy*2.-1.)*uNrm, tg=normalize(vU.zw); vec3 n=normalize(vec3(0.,1.,0.)+vec3(-tg.y,0.,tg.x)*nx.x+vec3(tg.x,0.,tg.y)*nx.y);
+          vec3 q=vec3(vU.x,vU.y,floor(vL+.5)); vec4 t=texture(uMat,q), m=texture(uMat2,q); vec2 nx=(m.xy*2.-1.)*uNrm, tg=normalize(vU.zw); vec3 n=normalize(vec3(0.,1.,0.)+vec3(-tg.y,0.,tg.x)*nx.x+vec3(tg.x,0.,tg.y)*nx.y);
           float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist; int ci; float sh=geShadow(vP,n,ci), nl=max(dot(n,uSunL),0.), ro=m.b; vec3 alb=pow(t.rgb,vec3(2.2))*mix(1.,m.a,.6);
           float spec=pow(max(dot(n,normalize(uSunL-V)),0.),mix(12.,160.,1.-ro))*(1.-ro)*(1.-ro)*.6*nl*sh;
-          vec3 c=alb*(uSunC*nl*sh+mix(uAmbG,uAmbS,n.y*.5+.5))+uSunC*spec; o0=vec4(geFog(c*uExp,V,dist),smoothstep(0.,.06,vU.x)*smoothstep(1.,.94,vU.x)); }`,`#version 300 es
-        precision highp float; precision highp sampler2D; layout(location=0) in vec4 aP; layout(location=1) in vec4 aU; uniform sampler2D uT; uniform mat4 uVP; uniform float uS; uniform vec3 uEye; out vec3 vP; out vec4 vU; out float vL;
-        void main(){ vec3 p=vec3(aP.x,max(texture(uT,aP.xy/uS+.5).r,aP.z),aP.y); p.y+=.06+length(p-uEye)*.0012; vP=p; vU=aU; vL=aP.w; gl_Position=uVP*vec4(p,1.); }`),
+          vec3 c=alb*(uSunC*nl*sh+mix(uAmbG,uAmbS,n.y*.5+.5))+uSunC*spec; o0=vec4(geFog(c*uExp,V,dist),smoothstep(0.,.06,vU.x)*smoothstep(1.,.94,vU.x)*smoothstep(0.,1.,vF)); }`,`#version 300 es
+        precision highp float; precision highp sampler2D; layout(location=0) in vec4 aP; layout(location=1) in vec4 aU; uniform sampler2D uT; uniform mat4 uVP; uniform float uS; uniform vec3 uEye; out vec3 vP; out vec4 vU; out float vL,vF;
+        void main(){ vec3 p=vec3(aP.x,max(texture(uT,aP.xy/uS+.5).r,aP.z),aP.y); p.y+=.06+length(p-uEye)*.0012; vP=p; vU=aU; vL=floor(aP.w); vF=fract(aP.w)/.49; gl_Position=uVP*vec4(p,1.); }`),
       /* ---- terrain ---- */
       tDepth:program(`#version 300 es
         precision highp float; in vec3 vP; out vec4 o; void main(){ o=vec4(0.); }`,TVS),
@@ -359611,17 +359613,17 @@ const GameEngine={
           vec2 ua=uv*fa+oa, ub=uv*fc+ob, dxa=gDx*sc*fa, dya=gDy*sc*fa, dxb=gDx*sc*fc, dyb=gDy*sc*fc; vec4 a=textureGrad(uMat,vec3(ua,L),dxa,dya), b=textureGrad(uMat,vec3(ub,L),dxb,dyb);
           if(dot(gPo,gPo)>0.){ ua+=gPo*sc*fa*(a.a-.5); ub+=gPo*sc*fc*(b.a-.5); a=textureGrad(uMat,vec3(ua,L),dxa,dya); b=textureGrad(uMat,vec3(ub,L),dxb,dyb); }   /* parallax: slide each copy toward the eye by its own height */
           float w=smoothstep(.2,.8,f-.1*((a.r+a.g+a.b)-(b.r+b.g+b.b)));
-          if(gDist<uLodD){ vec4 na=textureGrad(uMat2,vec3(ua,L),dxa,dya), nb=textureGrad(uMat2,vec3(ub,L),dxb,dyb); na.xy=(na.xy*2.-1.)*fa; nb.xy=(nb.xy*2.-1.)*fc; vec4 nm=mix(na,nb,w); gNx=nm.xy; gRo=nm.b; gAo=nm.a; }   /* the generator's normal map, roughness and occlusion */
+          if(gDist<uLodD){ vec4 na=textureGrad(uMat2,vec3(ua,L),dxa,dya), nb=textureGrad(uMat2,vec3(ub,L),dxb,dyb); na.xy=(na.xy*2.-1.)*fa; nb.xy=(nb.xy*2.-1.)*fc; vec4 nm=mix(na,nb,w); float fl=1.-smoothstep(uLodD*.55,uLodD,gDist); gNx=nm.xy*fl; gRo=mix(gRo,nm.b,fl); gAo=mix(1.,nm.a,fl); }   /* the generator's normal map, roughness and occlusion */
           return mix(a,b,w); }
         /* one tileable material per id (albedo + height in alpha). As the camera pulls back the tile is swapped for a 5x larger copy of itself, so there is always a pattern to see instead of a flat repeat; rock is triplanar */
         /* Tile size does not follow each pixel's distance (that shows as the texture sliding while you zoom). The whole frame uses one size, chosen from how far the camera is;
            when that changes, the new size is faded in over about a second (uTS = size now, size coming in, how far the fade has got) */
         vec4 matS(int id,float L,vec3 p,float ss,float sc){ if(id==4){ vec3 w=pow(abs(gN),vec3(4.)); w/=w.x+w.y+w.z; return matTex(L,p.xz*ss,ss)*w.y+texture(uMat,vec3(p.zy*ss,L))*w.x+texture(uMat,vec3(p.xy*ss,L))*w.z; }
           return matTex(L,p.xz*ss+(sc>.99?0.:.37),ss); }
-        vec3 matCol(int id,vec3 p,out float ro){ float s=uMB[id].a, L=float(id); vec4 t=vec4(0.); gNx=vec2(0.); gRo=uMA[id].a; gAo=1.;
-          gPo=(gDist<32.&&id!=4&&uTS.x>.99&&uTS.z<.01)?gE.xz/max(gE.y,.3)*uMB[id].x*uPar*(1.-gDist/32.):vec2(0.);
-          if(uTS.z<1.) t=matS(id,L,p,s*uTS.x,uTS.x);
-          if(uTS.z>0.){ vec2 n0=gNx; float q0=gRo, a0=gAo; gPo=vec2(0.); vec4 tf=matS(id,L,p,s*uTS.y,uTS.y); if(uTS.z<1.){ t=mix(t,tf,uTS.z); gNx=mix(n0,gNx,uTS.z); gRo=mix(q0,gRo,uTS.z); gAo=mix(a0,gAo,uTS.z); } else t=tf; }
+        vec3 matCol(int id,vec3 p,out float ro){ float s=uMB[id].a, L=float(id), sa=mix(1.,uTS.x,uMB[id].y), sb=mix(1.,uTS.y,uMB[id].y), fz=sa==sb?0.:uTS.z; vec4 t=vec4(0.); gNx=vec2(0.); gRo=uMA[id].a; gAo=1.;
+          gPo=(gDist<32.&&id!=4&&sa>.99&&fz<.01)?gE.xz/max(gE.y,.3)*uMB[id].x*uPar*(1.-gDist/32.):vec2(0.);
+          if(fz<1.) t=matS(id,L,p,s*sa,sa);
+          if(fz>0.){ vec2 n0=gNx; float q0=gRo, a0=gAo; gPo=vec2(0.); vec4 tf=matS(id,L,p,s*sb,sb); if(fz<1.){ t=mix(t,tf,fz); gNx=mix(n0,gNx,fz); gRo=mix(q0,gRo,fz); gAo=mix(a0,gAo,fz); } else t=tf; }
           vec2 pr=mat2(.6,.8,-.8,.6)*p.xz, ps=mat2(.96,-.28,.28,.96)*p.xz; float m1=fbm(vec3(pr*.03,L*3.7),3)/.875, m2=fbm(vec3(ps*.006+3.,L*1.9),3)/.875, m3=noise(vec3(pr.yx*.19+7.,L));   /* large, medium and small colour drift, always on */
           gH=t.a; ro=gRo; vec3 c=pow(t.rgb,vec3(2.2))*mix(1.,gAo,.6)*(.7+.34*m1+.26*m2)*(.92+.16*m3); return mix(c,c*vec3(1.08,1.,.86),m2)*uMA[id].rgb; }
         /* height blend: inside a blend zone the texture that stands higher shows through first (sand fills between pebbles, grass tips over soil) */
@@ -359657,7 +359659,7 @@ const GameEngine={
           col/=max(ws,1e-4); ro/=max(ws,1e-4); hf/=max(ws,1e-4); nf/=max(ws,1e-4);
           if(uSteep==1){ float k2=kR*(1.-wI[0]); col=mix(col,cRock,k2); ro=mix(ro,r1,k2); hf=mix(hf,hRk,k2); nf=mix(nf,nRk,k2); }
           /* relief from the blended height (derivative bump mapping), fading with distance */
-          n=normalize(n+vec3(nf.x,0.,nf.y)*uNrm*(1.-smoothstep(uLodD*.6,uLodD,dist)));   /* the material's normal map, laid on the ground plane */
+          n=normalize(n+vec3(nf.x,0.,nf.y)*uNrm*(1.-smoothstep(uLodD*.6,uLodD+.01,dist)));   /* the material's normal map, laid on the ground plane */
           if(dist<uLodD){ vec3 dpx=dFdx(vP), dpy=dFdy(vP), r1v=cross(dpy,n), r2v=cross(n,dpx); float det=dot(dpx,r1v); if(abs(det)>1e-9) n=normalize(n-(r1v*dFdx(hf)+r2v*dFdy(hf))/det*uBump/(1.+dist*.03)); }
           float wet=clamp(max(smoothstep(.04,.45,sh.r),step(.01,du))*uWetI,0.,1.);
           /* Swash zone: after each wave a sheet of water runs up the beach face (quick), then slides back as backwash (slower). How high it climbs is the wave run-up, set by wave
@@ -359730,6 +359732,16 @@ const GameEngine={
           col=mix(col,(uSunC*(.25+.75*shd)*max(uSunL.y*.8+.2,0.)*.32+uAmbS*.9)*uExp,foam);
           o0=vec4(mix(texture(uScene,suv).rgb,geFog(col,V,dist),smoothstep(0.,.07,dW)),min(dist,4.9e4)); }`,WVS),
       /* ---- plants: DynamicPlants meshes (bark + leaf cards, grass clumps, sea plants), instanced, bending in the wind ---- */
+      pBake:program(`#version 300 es
+        precision highp float; in vec3 vN,vC; in vec2 vUv; out vec4 o; uniform sampler2D uTex; uniform int uMode;
+        void main(){ vec3 alb=vC; if(uMode>0){ vec4 t=texture(uTex,vUv); if(uMode==2&&t.a<.35) discard; alb*=pow(t.rgb,vec3(2.2)); } o=vec4(sqrt(alb*(.5+.5*clamp(normalize(vN).y*.5+.5,0.,1.))),1.); }`,`#version 300 es
+        precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aC; layout(location=3) in vec2 aUV; uniform vec2 uBx; out vec3 vN,vC; out vec2 vUv;
+        void main(){ vN=aN; vC=aC; vUv=aUV; gl_Position=vec4(aP.x/uBx.x,aP.y/uBx.y*2.-1.,-aP.z/uBx.x*.5,1.); }`),
+      pSprite:program(GE_HEAD+`in vec3 vW; in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uTex; ${GE_COMMON}
+        void main(){ vec4 t=texture(uTex,vUv); if(t.a<.45) discard; vec3 alb=t.rgb*t.rgb; float dist=length(vW-uEye); int ci; float sh=geShadow(vW,vec3(0.,1.,0.),ci);
+          vec3 c=alb*(uSunC*(.5+.3*max(uSunL.y,0.))*sh+mix(uAmbG,uAmbS,.75)); o0=vec4(geFog(c*uExp,(vW-uEye)/dist,dist),min(dist,4.9e4)); }`,`#version 300 es
+        precision highp float; layout(location=0) in vec3 aP; layout(location=3) in vec2 aUV; layout(location=5) in vec4 aI0; layout(location=6) in vec4 aI1; uniform mat4 uVP; uniform vec3 uEye; uniform vec2 uSpr; out vec3 vW; out vec2 vUv;
+        void main(){ vec3 d=uEye-aI0.xyz; vec2 r=normalize(vec2(d.z,-d.x)+1e-5); vec3 p=aI0.xyz+vec3(r.x,0.,r.y)*(aP.x*uSpr.x*aI1.x)+vec3(0.,aP.y*uSpr.y*aI1.x,0.); vW=p; vUv=aUV; gl_Position=uVP*vec4(p,1.); }`),
       pDepth:program(GE_HEAD+`in vec2 vUv; uniform sampler2D uTex; uniform int uMode; void main(){ if(uMode==2&&texture(uTex,vUv).a<.4) discard; }`,GE_PVS),
       plant:program(GE_HEAD+`in vec3 vW,vN,vC; in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uTex; uniform int uMode,uClip; uniform float uClipY; ${GE_COMMON}
         void main(){ if(uClip==1&&vW.y<uClipY) discard; vec3 alb=vC; if(uMode>0){ vec4 t=texture(uTex,vUv); if(uMode==2&&t.a<mix(.4,.1,smoothstep(30.,140.,length(vW-uEye)))) discard; alb*=pow(t.rgb,vec3(2.2)); }
@@ -359737,7 +359749,7 @@ const GameEngine={
           if(uMode!=1) nl=nl*.7+.3*max(dot(-n,uSunL),0.)+.08;   /* leaves and blades let some light through */
           vec3 c=alb*(uSunC*nl*sh+mix(uAmbG,uAmbS,n.y*.5+.5)); o0=vec4(geFog(c*uExp,(vW-uEye)/dist,dist),min(dist,4.9e4)); }`,GE_PVS)
     };
-    this.veg={sets:[],queue:[],total:0,sig:'',tex:{},cnt:[0,0,0,0,0,0]}; this.tx={res:0,sig:[],queue:[],tile:[],depth:[]};
+    this.veg={sets:[],queue:[],total:0,sig:'',tex:{},cnt:[0,0,0,0,0,0]}; this.tx={res:0,sig:[],queue:[],tile:[],depth:[],fix:[]};
     this.T=fbo(N,N,{fmt:FULL,filter:gl.LINEAR}); this.W=dfbo(N,N,{fmt:FULL,filter:gl.LINEAR}); this.Fl=dfbo(N,N,{fmt:FULL,filter:gl.NEAREST}); this.Sh=dfbo(N,N,{filter:gl.LINEAR});
     this.A1=fbo(16,16,{fmt:FULL,filter:gl.NEAREST}); this.A2=fbo(1,1,{fmt:FULL,filter:gl.NEAREST});
     this.plT=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,this.plT); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,N,N,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
@@ -359869,10 +359881,12 @@ const GameEngine={
     this.roadNear(r,1.4*wide+fw,(c,dn,k)=>{ if(HW[c]<wet) return; if(dn<1.25*wide){ PL[c*4]=PL[c*4+1]=PL[c*4+2]=0; PL2[c*4]=PL2[c*4+1]=0; if(r.type!==2){ ID[c]=17; BIO[c]=0; } }
       else if(ID[c]!==14&&ID[c]!==5&&ID[c]!==15&&ID[c]!==19){ PL2[c*4+1]=Math.max(PL2[c*4+1],150+Math.floor(105*geH(c%GE_N,(c/GE_N)|0,3))); PL[c*4]*=.35; PL[c*4+1]*=.35; } }); },
   roadMesh(){ if(this.road){ gl.deleteVertexArray(this.road.vao); gl.deleteBuffer(this.road.vb); gl.deleteBuffer(this.road.ib); this.road=null; } const V=[], I=[]; let base=0;
-    for(const r of this.roads){ const p=r.pts, n=r.n, hw=r.w/2; let sl=0;
+    /* where two roads meet or cross, the lesser one (dirt under gravel under boardwalk under asphalt) dissolves into the other, and the better road is drawn on top */
+    const PR=[3,0,2,1], order=this.roads.slice().sort((a,b)=>PR[a.type]-PR[b.type]);
+    for(const r of order){ const p=r.pts, n=r.n, hw=r.w/2, over=this.roads.filter(o=>o!==r&&PR[o.type]>PR[r.type]); let sl=0, LL=0; for(let k=1;k<n;k++) LL+=Math.hypot(p[k*3]-p[k*3-3],p[k*3+1]-p[k*3-2]);
       for(let k=0;k<n;k++){ const a=Math.max(0,k-1), b=Math.min(n-1,k+1); let tx=p[b*3]-p[a*3], tz=p[b*3+1]-p[a*3+1]; if(r.closed&&(k===0||k===n-1)){ tx=p[3]-p[(n-2)*3]; tz=p[4]-p[(n-2)*3+1]; } const L=Math.hypot(tx,tz)||1; tx/=L; tz/=L;
         if(k) sl+=Math.hypot(p[k*3]-p[k*3-3],p[k*3+1]-p[k*3-2]);
-        for(let q=0;q<5;q++){ const o=(q/4-.5)*r.w; V.push(p[k*3]-tz*o,p[k*3+1]+tx*o,p[k*3+2],20+r.type,q/4,sl/r.w,tx,tz); }
+        let fe=r.closed?1:clamp(Math.min(sl,LL-sl)/(r.w*1.6),0,1); for(const o of over){ let bd=1e18; for(let m=0;m<o.n;m+=2){ const dx=p[k*3]-o.pts[m*3], dz=p[k*3+1]-o.pts[m*3+1], d=dx*dx+dz*dz; if(d<bd) bd=d; } fe=Math.min(fe,clamp((Math.sqrt(bd)-o.w*.42)/(r.w*1.1),0,1)); } for(let q=0;q<5;q++){ const o=(q/4-.5)*r.w; V.push(p[k*3]-tz*o,p[k*3+1]+tx*o,p[k*3+2],20+r.type+.49*fe,q/4,sl/r.w,tx,tz); }
         if(k<n-1) for(let q=0;q<4;q++){ const a0=base+k*5+q; I.push(a0,a0+5,a0+1,a0+1,a0+5,a0+6); } }
       base+=n*5; }
     if(!I.length) return; const vao=gl.createVertexArray(), vb=gl.createBuffer(), ib=gl.createBuffer(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER,vb); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(V),gl.STATIC_DRAW);
@@ -359930,9 +359944,9 @@ const GameEngine={
     gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR); if(!repeat) gl.texParameterf(gl.TEXTURE_2D,gl.TEXTURE_MAX_LOD,3);
     const wr=repeat?gl.REPEAT:gl.CLAMP_TO_EDGE; gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,wr); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,wr); return T[key]=t; },
   vegPlan(P){ this.veg.gl=[P.grassLength,P.grassWidth]; const lod={Low:3,Medium:2,High:1}[P.plantDetail]??2, V=Math.round(P.plantVariants), jobs=[];
-    for(const s of this.veg.sets) for(const va of s.vars){ va.ib.forEach(b=>gl.deleteBuffer(b)); for(const d of va.draw) for(const pt of d){ gl.deleteVertexArray(pt.vao); pt.bufs.forEach(b=>gl.deleteBuffer(b)); } }
+    for(const s of this.veg.sets) for(const va of s.vars){ if(va.spr) gl.deleteTexture(va.spr.tex); va.ib.forEach(b=>gl.deleteBuffer(b)); for(const d of va.draw) for(const pt of d){ gl.deleteVertexArray(pt.vao); pt.bufs.forEach(b=>gl.deleteBuffer(b)); } }
     this.veg.sets=[['conifer',P.conifer,'tree',1],['broad',P.broadleaf,'tree',1],['bush',P.bush,'tree',1],['sea',P.seaPlant,'aq',0],['grass',P.grassType,'grass',0],['flower',P.flowerType,'flower',0]].map(([key,name,kind,big],si)=>{ const set={key,kind,shadow:big,refl:big,vars:[]};
-      for(let v=0;v<V;v++){ const va={ib:[gl.createBuffer(),gl.createBuffer(),gl.createBuffer()],draw:[[],[],[]],bk:[{n:0},{n:0},{n:0}],cap:0,h:1}; set.vars.push(va); jobs.push(()=>{ try{ this.vegGrow(va,kind,name,P.plantSeed*37+si*11+v*101,lod,v,V); }catch(e){ console.warn('plant',name,e); } }); } return set; });
+      for(let v=0;v<V;v++){ const va={ib:[gl.createBuffer(),gl.createBuffer(),gl.createBuffer(),gl.createBuffer()],draw:[[],[],[],[]],bk:[{n:0},{n:0},{n:0},{n:0}],cap:0,h:1}; set.vars.push(va); jobs.push(()=>{ try{ this.vegGrow(va,kind,name,P.plantSeed*37+si*11+v*101,lod,v,V); }catch(e){ console.warn('plant',name,e); } }); } return set; });
     this.veg.queue=jobs; this.veg.total=jobs.length; this.veg.cnt=[0,0,0,0,0]; this.veg.ch=null; },
   /* each variant is grown twice: a near mesh and a cheaper far mesh (level of detail); the far mesh also casts the shadows */
   vegGrow(va,kind,name,seed,lod,v,V){ let near, far, mk;
@@ -359942,7 +359956,16 @@ const GameEngine={
     else { const gl2=this.veg.gl||[1,1]; const M={grass:DP.grass,aq:DP.aquatic,flower:DP.flower}[kind], PR=M.GRASS_PRESETS||M.AQUATIC_PRESETS||M.FLOWER_PRESETS, P0={...(PR[name]||Object.values(PR)[0]),seed}, Vs=(M.makeGrassVariants||M.makeAquaticVariants||M.makeVariants)(P0,V), bl=M.buildGrass||M.buildAquatic||M.buildFlower, l0=Math.max(0,lod-1);
       if(kind==='grass'){ for(const k of ['heightMin','heightMax']) if(P0[k]) P0[k]*=gl2[0]; if(P0.width) P0.width*=gl2[1]; if(P0.blades) P0.blades=Math.round(P0.blades*1.5); }   /* longer, wider, fuller blades than the library default */
       near=bl(P0,Vs[v],l0); far=l0>=2?near:bl(P0,Vs[v],l0+1); va.h=near.height||1; mk=(g,inst)=>[{...this.vegMesh(g,inst),mode:0,tex:null}]; }
-    va.draw=[mk(near,va.ib[0]),mk(far,va.ib[1]),mk(far,va.ib[2])]; },
+    va.draw=[mk(near,va.ib[0]),mk(far,va.ib[1]),mk(far,va.ib[2]),[]]; if(kind==='tree') this.vegSprite(va,far); },
+  /* a picture of the far mesh, drawn once from the side: beyond the far distance a tree is this picture on one upright quad turned to the camera (2 triangles, no wind) */
+  vegSprite(va,g){ let r=.1; for(const m of [g.bark,g.leaves]) if(m&&m.position) for(let i=0;i<m.position.length;i+=3) r=Math.max(r,Math.abs(m.position[i]),Math.abs(m.position[i+2])); const h=(va.h||1)*1.03, W=128, HH=256;
+    const tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,tex); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,W,HH,0,gl.RGBA,gl.UNSIGNED_BYTE,null); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR); gl.texParameterf(gl.TEXTURE_2D,gl.TEXTURE_MAX_LOD,3); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    const fb=gl.createFramebuffer(), rb=gl.createRenderbuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,fb); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0); gl.bindRenderbuffer(gl.RENDERBUFFER,rb); gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,W,HH); gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,rb);
+    gl.viewport(0,0,W,HH); gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.clearColor(.07,.13,.04,0); gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    gl.bindBuffer(gl.ARRAY_BUFFER,va.ib[1]); gl.bufferData(gl.ARRAY_BUFFER,32,gl.DYNAMIC_DRAW); const pr=this.p.pBake; use(pr,{uBx:[r,h]});
+    for(const pt of va.draw[1]){ gl.uniform1i(pr.u.uMode,pt.mode); if(pt.tex){ gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D,pt.tex); gl.uniform1i(pr.u.uTex,15); } gl.bindVertexArray(pt.vao); gl.drawElementsInstanced(gl.TRIANGLES,pt.count,gl.UNSIGNED_INT,0,1); }
+    gl.activeTexture(gl.TEXTURE0); gl.bindVertexArray(quadVAO); gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.deleteFramebuffer(fb); gl.deleteRenderbuffer(rb); gl.disable(gl.DEPTH_TEST); gl.clearColor(0,0,0,0); gl.bindTexture(gl.TEXTURE_2D,tex); gl.generateMipmap(gl.TEXTURE_2D);
+    va.spr={tex,r,h}; va.draw[3]=[{...this.vegMesh({position:[-1,0,0,1,0,0,1,1,0,-1,1,0],normal:[0,0,1,0,0,1,0,0,1,0,0,1],uv:[0,0,1,0,1,1,0,1],index:[0,1,2,0,2,3]},va.ib[3]),mode:3,tex}]; },
   /* place the grown variants from the plant maps into a uniform grid of 16 x 16 chunks (the spatial partition: one bucket list serves frustum, distance and occlusion tests) */
   scatter(P){ const sets=this.veg.sets; if(!sets.length||this.veg.queue.length) return; const N=GE_N, S=this.S, cell=S/N, HW=this.HW, WD=this.WD, PL=this.PL, sea=this.sea, K=[1.05,.95,.6,.35], thin=[1,1,1,1], sum=[0,0,0,0], capN=[2200,2200,2600,600], V=sets[0].vars.length, cnt=[0,0,0,0,0,0], GM=new Uint8Array(N*N), FM=new Uint8Array(N*N), CH=Array.from({length:256},()=>[]), cap=sets.map(s=>s.vars.map(()=>0));
     const put=(k,va,i,j,x,y,z,rot,sc,wind,sz)=>{ const hp=sets[k].vars[va].h; CH[(j>>4)*16+(i>>4)].push(x,y,z,rot,sc,wind,hp*sc,sz,k,va); cap[k][va]++; cnt[k]++; };
@@ -359969,15 +359992,15 @@ const GameEngine={
       if(!hit) return false; } return true; },
   /* per frame: walk the chunks, drop what the camera cannot see, and sort the rest into near / far / shadow lists */
   vegCull(P,eye,VP,F){ const V=this.veg, sets=V.sets; if(!V.ch||V.queue.length) return; const pl=FXR.planes(VP), st=F.st={chVis:0,chFr:0,chOcc:0,near:0,far:0,culled:0,sh:0}, b=F.bias, shD=P.shadowFar*.9;
-    const maxD=F.cull?[1e9,1e9,420*b+80,260*b+60,150*b+30,1e9]:[1e9,1e9,1e9,1e9,1e9,1e9], lodD=F.lod?[130*b,130*b,70*b,60*b,50*b,50*b]:[1e9,1e9,1e9,1e9,1e9,1e9];
+    const maxD=F.cull?[1e9,1e9,420*b+80,260*b+60,150*b+30,1e9]:[1e9,1e9,1e9,1e9,1e9,1e9], lodD=F.lod?[130*b,130*b,70*b,60*b,50*b,50*b]:[1e9,1e9,1e9,1e9,1e9,1e9], sprD=F.lod&&P.treeSprites?[240*b+50,240*b+50,130*b+40]:[1e9,1e9,1e9]; st.spr=0;
     for(const s of sets) for(const va of s.vars) for(const k of va.bk) k.n=0;
     for(let c=0;c<256;c++){ const a=V.ch[c]; if(!a.length) continue; const B=V.box[c], cx=Math.max(B[0],Math.min(eye[0],B[3]))-eye[0], cy=Math.max(B[1],Math.min(eye[1],B[4]))-eye[1], cz=Math.max(B[2],Math.min(eye[2],B[5]))-eye[2], cd=Math.hypot(cx,cy,cz);
       let vis=true; if(F.frustum&&!FXR.boxVisible(pl,B,[B[3],B[4],B[5]])){ vis=false; st.chFr++; }
       else if(F.occl){ if((c+this.frameN)%3===0) V.occ[c]=this.vegOcc(eye,B)?1:0; if(V.occ[c]){ vis=false; st.chOcc++; } }
       const shIn=cd<shD; if(vis) st.chVis++; if(!vis&&!shIn){ st.culled+=a.length/10; continue; }
       for(let q=0;q<a.length;q+=10){ const k=a[q+8], va=sets[k].vars[a[q+9]], d=Math.hypot(a[q]-eye[0],a[q+1]-eye[1],a[q+2]-eye[2]);
-        if(vis&&d<maxD[k]){ const fd=maxD[k]>1e8?1:Math.min(1,(maxD[k]-d)/(maxD[k]*.2)), bk=va.bk[d<lodD[k]?0:1], o=bk.n*8, A=bk.arr; A[o]=a[q]; A[o+1]=a[q+1]; A[o+2]=a[q+2]; A[o+3]=a[q+3]; A[o+4]=a[q+4]*fd; A[o+5]=a[q+5]; A[o+6]=a[q+6]*fd; A[o+7]=a[q+7]; bk.n++; if(d<lodD[k]) st.near++; else st.far++; } else st.culled++;
-        if(shIn&&sets[k].shadow&&d<shD&&d<maxD[k]){ const bk=va.bk[2], o=bk.n*8, A=bk.arr; for(let m=0;m<8;m++) A[o+m]=a[q+m]; bk.n++; st.sh++; } } }
+        if(vis&&d<maxD[k]){ const fd=maxD[k]>1e8?1:Math.min(1,(maxD[k]-d)/(maxD[k]*.2)), li=d<lodD[k]?0:(k<3&&va.spr&&d>sprD[k])?3:1, bk=va.bk[li], o=bk.n*8, A=bk.arr; A[o]=a[q]; A[o+1]=a[q+1]; A[o+2]=a[q+2]; A[o+3]=a[q+3]; A[o+4]=a[q+4]*fd; A[o+5]=a[q+5]; A[o+6]=a[q+6]*fd; A[o+7]=a[q+7]; bk.n++; if(li===0) st.near++; else if(li===3) st.spr++; else st.far++; } else st.culled++;
+        if(shIn&&sets[k].shadow&&d<shD&&d<maxD[k]&&d<Math.max(220,(sprD[k]||1e9)*1.4)){ const bk=va.bk[2], o=bk.n*8, A=bk.arr; for(let m=0;m<8;m++) A[o+m]=a[q+m]; bk.n++; st.sh++; } } }
     /* near field: blades of grass and flowers are placed on the fly in a disc round the camera, from the ground-plant map */
     if(V.gm&&sets[5]){ const N=GE_N, S=this.S, cell=S/N, R=F.cull?P.grassRange*(.5+.5*b):P.grassRange;
       if(eye[1]-this.hAt(eye[0],eye[2])<R*1.3){ const ci=Math.floor((eye[0]/S+.5)*N), cj=Math.floor((eye[2]/S+.5)*N), rc=Math.ceil(R/cell), f=this.cam.f, nG=P.grassBlades, Vn=sets[4].vars.length, ka=clamp(cell*cell/2.7,1,6);   /* clumps per cell follow the cell's area, so a bigger world keeps the same meadow */
@@ -359990,18 +360013,19 @@ const GameEngine={
     if(F.auto&&F.occl){ F.occLow=st.chOcc?0:F.occLow+1; if(F.occLow>90){ F.occOff=this.frameN+240; F.occLow=0; } } },
   /* the performance director: looks at the camera and the scene every frame and switches each saving on only where it pays */
   director(P,eye){ const mode=P.perf, auto=mode==='Auto (director)', all=mode==='All on', now=performance.now(), F=this.pf||(this.pf={bias:1,fps:60,last:now,occOff:0,occLow:0}), why=F.why={};
-    F.fps+=(1/Math.max(Math.min(.25,(now-F.last)/1000),1e-3)-F.fps)*.08; F.last=now; F.auto=auto;
+    const dtF=Math.min(.25,(now-F.last)/1000); F.fps+=(1/Math.max(dtF,1e-3)-F.fps)*.08; F.last=now; F.auto=auto;
     const ground=Math.max(this.hAt(eye[0],eye[2]),this.sea>-1e3?0:-1e4), agl=eye[1]-ground, orb=P.orbit+this.ot, moved=F.pe?Math.hypot(eye[0]-F.pe[0],eye[1]-F.pe[1],eye[2]-F.pe[2])+Math.abs(orb-F.po)*50:9; F.pe=eye.slice(); F.po=orb; const moving=moved>.02;
     if(P.hour!==F.ph||P.plants!==F.pp){ F.ph=P.hour; F.pp=P.plants; this.shDirty=true; } const dirty=this.shDirty||this.veg.queue.length>0||this.live;
-    if(auto&&this.frameN%30===0){ if(F.fps<P.perfTarget*.85) F.bias=Math.max(.35,F.bias*.88); else if(F.fps>P.perfTarget*1.15) F.bias=Math.min(1,F.bias*1.06); } if(!auto) F.bias=1;
+    if(auto){ const LV=[.35,.5,.7,1]; let bi=LV.indexOf(F.bias); if(bi<0) bi=3; if(now>(F.bAt||0)){ if(F.fps<P.perfTarget*.85&&bi>0){ bi--; F.bAt=now+2500; } else if(F.fps>P.perfTarget*1.22&&bi<3){ bi++; F.bAt=now+5000; } } F.bias=LV[bi]; } else F.bias=1;   /* four steps, changed seldom: distances that depend on it no longer hunt back and forth */
     /* dynamic resolution: once detail is already cut back and the frame rate is still short, draw the 3D scene smaller and scale it up; give it back when there is room */
-    if(auto&&P.dynRes){ F.rs=F.rs||1; if(now-(F.rsAt||0)>1800){ F.rsAt=now; if(F.fps<P.perfTarget*.8&&F.bias<=.55) F.rs=Math.max(.6,+(F.rs-.1).toFixed(2)); else if(F.fps>P.perfTarget*1.1&&F.rs<1) F.rs=Math.min(1,+(F.rs+.1).toFixed(2)); } } else F.rs=1;
+    if(auto&&P.dynRes){ F.rs=F.rs||1; if(now-(F.rsAt||0)>3500){ F.rsAt=now; if(F.fps<P.perfTarget*.8&&F.bias<=.55) F.rs=Math.max(.6,+(F.rs-.1).toFixed(2)); else if(F.fps>P.perfTarget*1.1&&F.rs<1) F.rs=Math.min(1,+(F.rs+.1).toFixed(2)); } } else F.rs=1;
     if(mode==='All off'){ Object.assign(F,{frustum:false,occl:false,prepass:false,planar:true,stride:1,shInt:[1,1,1,1],cloudEvery:1,lod:false,cull:false,shaderLod:1e6}); return F; }
     F.cull=F.lod=F.frustum=true;
     if(all) F.occl=true; else if(eye[1]>(this.peakY||100)+12){ F.occl=false; why.occl='off, camera is above all terrain'; } else if(this.frameN<F.occOff){ F.occl=false; why.occl='off, it hid nothing here'; } else { F.occl=true; why.occl='on, hills can hide things'; }
     F.prepass=all||(P.pitch<32&&agl<160); why.pre=F.prepass?'on, grazing view':'off, looking down';
-    F.planar=all||P.pitch<55; F.stride=all?1:P.camDist<300?1:P.camDist<750?2:4;
-    F.shInt=all?[1,2,3,4]:dirty?[1,1,1,1]:moving?[1,2,3,4]:[2,8,8,8]; F.cloudEvery=all?1:(moving||P.dayRun?1:2); F.shaderLod=all?160:40+160*F.bias; return F; },
+    F.planar=all||P.pitch<55; { const sd=F.stride||1; F.stride=all?1:sd===1?(P.camDist>330?2:1):sd===2?(P.camDist<280?1:P.camDist>810?4:2):(P.camDist<700?2:4); }   /* with a dead band, so the mesh does not flip at the border */
+    F.shInt=all?[1,2,3,4]:dirty?[1,1,1,1]:moving?[1,2,3,4]:[2,8,8,8]; F.cloudEvery=all?1:(moving||P.dayRun?1:2); /* ground detail is one mode for the whole frame: on near the ground or zoomed in, faded out over a second when far (no ring sweeping across the land) */
+    F.nearK=F.nearK??1; F.nearK+=(((P.camDist<320||agl<70)?1:0)-F.nearK)*Math.min(1,dtF*2.5); F.shaderLod=all?160:150*F.nearK*(F.bias<.5?.75:1); return F; },
   /* texture size level for this frame: three sizes by camera distance with a dead band between them; a change is faded in over time, one change at a time */
   texScale(P){ const now=performance.now(), SC=[1,.38,.15], up=[105,370], dn=[85,300], d=P.camDist; let T=this.tsc; if(!T) T=this.tsc={a:d<95?0:d<335?1:2,f:1,t:now}, T.b=T.a;
     const dt=Math.min(.1,(now-T.t)/1000); T.t=now; let lv=T.b; if(lv<2&&d>up[lv]) lv++; else if(lv>0&&d<dn[lv-1]) lv--;
@@ -360047,7 +360071,7 @@ const GameEngine={
     const fb=gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,fb); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,this.finT.tex,0); gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,this.g.db); gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     this.fin={fb,w,h,tex:this.finT.tex}; this.pl=FXR.refl.planar(Math.max(8,w>>1),Math.max(8,h>>1)); this.ow=w; this.oh=h; },
   dispose(){ this.csR=null; for(const k of ['g','skyF','finT','pl']) if(this[k]){ this[k].dispose(); this[k]=null; } if(this.fin){ gl.deleteFramebuffer(this.fin.fb); this.fin=null; } this.ow=0; },
-  mats(P){ const MA=[], MB=[], ro=GE_LAYERS.map(l=>l[5]); for(let i=0;i<GE_NL;i++){ const tile=Math.max(.2,(this.tx.tile[i]||1.5)*P.texScale*(GE_LAYERS[i][6]||1)); MA.push(...(GE_LAYERS[i][7]||[1,1,1]),ro[i]); MB.push((this.tx.depth[i]||.05)*tile,0,0,1/tile); }   /* MB.x = relief depth in metres (for parallax), MB.a = 1 / tile size */
+  mats(P){ const MA=[], MB=[], ro=GE_LAYERS.map(l=>l[5]); for(let i=0;i<GE_NL;i++){ const tile=Math.max(.2,(this.tx.tile[i]||1.5)*P.texScale*(GE_LAYERS[i][6]||1)); MA.push(...(GE_LAYERS[i][7]||[1,1,1]),ro[i]); MB.push((this.tx.depth[i]||.05)*tile,this.tx.fix[i]?0:1,0,1/tile); }   /* MB.x = relief depth in metres (for parallax), MB.a = 1 / tile size */
     return {uMA:{v4:MA},uMB:{v4:MB},uPal:{v4:GE_PAL.flatMap(p=>[...p.map(v=>Math.pow(v/255,2.2)),1])}}; },
   /* terrain textures: one layer per material id, generated by the Parallax Texture Generator library (tileable albedo + height), one per frame */
   /* Each layer is a full material set from the library: albedo with cavities darkened + height (array 1), normal map + roughness + occlusion (array 2) */
@@ -360062,7 +360086,7 @@ const GameEngine={
       for(let i=0;i<n;i++){ const oc=R.occ[i]*2.2, k=(1-Math.min(.4,oc*.7))*255; b[i*4]=M.alb[i*3]*k; b[i*4+1]=M.alb[i*3+1]*k; b[i*4+2]=M.alb[i*3+2]*k; b[i*4+3]=M.h[i]*255;
         b2[i*4]=R.nrm[i*4]; b2[i*4+1]=255-R.nrm[i*4+1]; b2[i*4+2]=M.r[i]*255; b2[i*4+3]=(1-Math.min(1,oc))*255; }   /* the library's normal map has +y up the image; here +v is world +z */
       const up=(t,d,L)=>{ gl.bindTexture(gl.TEXTURE_2D_ARRAY,t); const u8=new Uint8Array(d.buffer); gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,L,res,res,1,gl.RGBA,gl.UNSIGNED_BYTE,u8); if(L===2) gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,0,res,res,1,gl.RGBA,gl.UNSIGNED_BYTE,u8); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); };
-      up(this.matT,b,job.id); up(this.matT2,b2,job.id); X.tile[job.id]=m.look.tile||1.5; X.depth[job.id]=m.look.depth||.05; if(job.id===2){ X.tile[0]=X.tile[2]; X.depth[0]=X.depth[2]; } }catch(e){ console.warn('texture',job.name,e); }
+      up(this.matT,b,job.id); up(this.matT2,b2,job.id); X.tile[job.id]=m.look.tile||1.5; X.depth[job.id]=m.look.depth||.05; X.fix[job.id]=(m.g<=3||GE_OBJ.includes(m.id))?1:0; if(job.id===2){ X.tile[0]=X.tile[2]; X.depth[0]=X.depth[2]; X.fix[0]=X.fix[2]; } }catch(e){ console.warn('texture',job.name,e); }
     return true; },
   render(out,P,t){ if(!this.H) this.build(P); const N=GE_N, D=Math.PI/180, rsc=(this.pf&&this.pf.rs)||1, w=Math.max(64,Math.round(out.w*rsc)), h=Math.max(64,Math.round(out.h*rsc)), RF=FXR.refl, mix3=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*k); this.sized(w,h);
     /* sun, moon and sky colours from the time of day */
@@ -360073,7 +360097,7 @@ const GameEngine={
     /* camera */
     const a=P.orbit+this.ot, el=P.pitch*D, ta=[P.tx,Math.max(this.hAt(P.tx,P.tz),this.sea>-1e3?0:-1e4)+2,P.tz], eye=[ta[0]+Math.sin(a)*Math.cos(el)*P.camDist,ta[1]+Math.sin(el)*P.camDist,ta[2]+Math.cos(a)*Math.cos(el)*P.camDist];
     const gh=Math.max(this.hAt(eye[0],eye[2]),this.sea>-1e3?0:-1e4)+2.5; if(eye[1]<gh) eye[1]=gh;
-    const fov=P.fov*D, aspect=w/h, V=M4.look(eye,ta,[0,1,0]), Pm=M4.persp(fov,aspect,.5,250000), VP=M4.mul(Pm,V), cam=camBasis(eye,ta), zoom=1/Math.tan(fov/2); this.cam=cam; this.eye=eye; this.zoom=zoom; this.aspect=aspect; this.sunL=L; const F=this.director(P,eye); F.draws=0;
+    const fov=P.fov*D, aspect=w/h, V=M4.look(eye,ta,[0,1,0]), agl0=eye[1]-Math.max(this.hAt(eye[0],eye[2]),this.baseWater?0:-1e4), zn=clamp(Math.min(agl0,P.camDist)*.06,.3,30), zf=(P.sky===GE_SKY[0]&&CloudSurf.ok)?Math.min(250000,5.6/(Math.max(P.fog,.12)*.0012)+4000):250000, Pm=M4.persp(fov,aspect,zn,zf), VP=M4.mul(Pm,V), cam=camBasis(eye,ta), zoom=1/Math.tan(fov/2); this.cam=cam; this.eye=eye; this.zoom=zoom; this.aspect=aspect; this.sunL=L; const F=this.director(P,eye); F.draws=0;
     gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
     /* sky: procedural cubemap (skybox, and reflection fallback); optional volumetric clouds drawn by the Cloud Lab engine */
     const envU={uSunL:L,uSunC:sunC,uSkyT:skyT,uSkyH:skyH,uGnd:gnd,uCloud:cloud,uEnv:{i:sunUp?0:2}}, sig=JSON.stringify(envU);
@@ -360085,9 +360109,12 @@ const GameEngine={
     const NC=Math.round(P.cascades), csm=FXR.cascades({eye,cam,fov,aspect,near:1,far:P.shadowFar,count:NC,sunL:L,res:1024}), stride=Math.max(P.meshRes==='Half (128)'?2:1,F.stride), M=Math.floor((N-1)/stride), nV=M*M*6, view=GE_VIEWS.indexOf(P.view), fin=view===0||view===7;
     const G0=()=>({uT:this.T,uW:this.W.read,uN:{i:N},uS:this.S,uFar:500,uTime:this.time,uWaveH:P.waveH*wk,uWaveL:P.waveL,uWind:P.wind*D,uWindK:wk,uShoreF:P.shoreFoam});
     const plants=(depth,U2,refl)=>{ if(!P.plants) return; const prog=depth?this.p.pDepth:this.p.plant; use(prog,U2); const u=prog.u;
-      for(const s of this.veg.sets){ if((depth&&!s.shadow)||(refl&&!s.refl)) continue; for(const va of s.vars) for(const li of depth?[2]:[0,1]){ const n=va.bk[li].n; if(!n) continue; for(const pt of va.draw[li]){ gl.uniform1i(u.uMode,pt.mode); if(pt.tex){ gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D,pt.tex); gl.uniform1i(u.uTex,15); }
+      for(const s of this.veg.sets){ if((depth&&!s.shadow)||(refl&&!s.refl)) continue; for(const va of s.vars) for(const li of depth?[2]:[0,1]){ const n=va.bk[li].n; if(!n) continue; gl.uniform1f(u.uWindK,li===0?wk:0);   /* only the near mesh sways */ for(const pt of va.draw[li]){ gl.uniform1i(u.uMode,pt.mode); if(pt.tex){ gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D,pt.tex); gl.uniform1i(u.uTex,15); }
             if(pt.mode===1&&!depth&&F.cull){ gl.enable(gl.CULL_FACE); gl.cullFace(refl?gl.FRONT:gl.BACK); } else gl.disable(gl.CULL_FACE);
-            gl.bindVertexArray(pt.vao); gl.drawElementsInstanced(gl.TRIANGLES,pt.count,gl.UNSIGNED_INT,0,n); F.draws++; } } } gl.disable(gl.CULL_FACE); gl.bindVertexArray(quadVAO); gl.activeTexture(gl.TEXTURE0); };
+            gl.bindVertexArray(pt.vao); gl.drawElementsInstanced(gl.TRIANGLES,pt.count,gl.UNSIGNED_INT,0,n); F.draws++; } } }
+      if(!depth){ const sp=this.p.pSprite; let on=false; for(const s of this.veg.sets) for(const va of s.vars){ const n=va.bk[3]?va.bk[3].n:0; if(!n||!va.spr) continue; if(!on){ use(sp,U2); on=true; gl.disable(gl.CULL_FACE); }
+          gl.uniform2f(sp.u.uSpr,va.spr.r,va.spr.h); gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D,va.spr.tex); gl.uniform1i(sp.u.uTex,15); gl.bindVertexArray(va.draw[3][0].vao); gl.drawElementsInstanced(gl.TRIANGLES,6,gl.UNSIGNED_INT,0,n); F.draws++; } }
+      gl.disable(gl.CULL_FACE); gl.bindVertexArray(quadVAO); gl.activeTexture(gl.TEXTURE0); };
     this.vegCull(P,eye,VP,F);
     gl.bindFramebuffer(gl.FRAMEBUFFER,this.atlas.fb); gl.viewport(0,0,2048,2048); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.enable(gl.SCISSOR_TEST); if(!this.shC) this.shC=[]; F.shDrawn=0;
     for(let i=0;i<NC;i++){ const iv=F.shInt[i]; if(this.shC[i]&&iv>1&&(this.frameN+i)%iv!==0) continue;   /* cached cascade: keep the matrix it was drawn with */
@@ -360117,7 +360144,7 @@ const GameEngine={
       pass(this.p.final,{...FXR.camU(eye,cam,zoom,aspect),uScene:this.fin,uCl:{tex:csR?CloudSurf.tHist[CloudSurf.hi]:RF.dummy2D().tex},uM:{tex:csR?csR.meter:RF.dummy2D().tex},uSky:csR?this.skyF:{tex:RF.dummy2D().tex},uFade:csR?Math.max(P.fog,.12)*.0012:0,uPx:[1/w,1/h],uSlab:[1340/ck,9340/ck,csR&&P.cloudRise?1:0,P.aa?1:0],uNight:csR?csR.night:0,uDeep:csR?csR.deep:0,uWB:csR?csR.wb:0},out); }
     else pass(PP.blit,{uSrc:g.T[0]},out);
     const vc=this.veg.cnt; this.stat=`water: ${this.state} \u00b7 ${this.simPasses} sim passes/frame \u00b7 ${this.veg.queue.length?'growing plants '+(this.veg.total-this.veg.queue.length)+'/'+this.veg.total:(vc[0]+vc[1])+' trees, '+vc[2]+' bushes, '+vc[3]+' sea plants, '+vc[4]+' grass clumps'} · ${NC} cascades · ${skyMode===0?'volumetric clouds':'skybox'}`;
-    if(P.perfHud&&F.st){ const t=F.st, w=F.why; this.stat+=` || perf ${P.perf.split(' ')[0]} ${Math.round(F.fps)} fps \u00b7 render ${Math.round((F.rs||1)*100)}%: frustum ${F.frustum?'on':'off'} \u00b7 occlusion ${w.occl||(F.occl?'on':'off')} \u00b7 depth pre-pass ${w.pre||(F.prepass?'on':'off')} \u00b7 sea mirror ${F.planar?'on':'off'} \u00b7 terrain mesh 1/${F.stride} \u00b7 shadows ${F.shDrawn}/${NC} redrawn \u00b7 clouds ${F.csSkip?'reused':'drawn'} \u00b7 detail ${Math.round(F.bias*100)}% | chunks ${t.chVis} seen, ${t.chFr} outside view, ${t.chOcc} hidden | plants ${t.near} near, ${t.far} far, ${t.culled} skipped, ${F.draws} draws`; } },
+    if(P.perfHud&&F.st){ const t=F.st, w=F.why; this.stat+=` || perf ${P.perf.split(' ')[0]} ${Math.round(F.fps)} fps \u00b7 render ${Math.round((F.rs||1)*100)}%: frustum ${F.frustum?'on':'off'} \u00b7 occlusion ${w.occl||(F.occl?'on':'off')} \u00b7 depth pre-pass ${w.pre||(F.prepass?'on':'off')} \u00b7 sea mirror ${F.planar?'on':'off'} \u00b7 terrain mesh 1/${F.stride} \u00b7 shadows ${F.shDrawn}/${NC} redrawn \u00b7 clouds ${F.csSkip?'reused':'drawn'} \u00b7 detail ${Math.round(F.bias*100)}% | chunks ${t.chVis} seen, ${t.chFr} outside view, ${t.chOcc} hidden | plants ${t.near} near, ${t.far} far, ${t.spr||0} sprites, ${t.culled} skipped, ${F.draws} draws`; } },
   light(){ if(!this.cam||!this.sunL) return [.5,.7]; const r=this.cam.ro; return camProject(this.cam,[r[0]+this.sunL[0]*1e5,r[1]+this.sunL[1]*1e5,r[2]+this.sunL[2]*1e5],this.zoom||2); },
   hud(){ return this.stat||''; }
 };
