@@ -23,6 +23,7 @@ LEN = 4.75; Z0 = LEN / 2; S0, S1 = 0.05, 4.58; z_ = lambda s: Z0 - s
 CARBON = lin(0.17, 0.175, 0.19); DARKC = lin(0.065, 0.065, 0.07); UNDER = lin(0.05, 0.05, 0.055); GREY = lin(0.33, 0.34, 0.37); BLUE = lin(0.08, 0.42, 0.95)
 STEEL = lin(0.45, 0.46, 0.48); STEELD = lin(0.16, 0.16, 0.17); GLASS = lin(0.03, 0.035, 0.045); RUBBER = lin(0.07, 0.07, 0.07)
 L_BLUE = np.array([0.05, 0.36, 1.0]); L_WHITE = np.array([0.72, 0.9, 1.0]); L_RED = np.array([0.9, 0.04, 0.02])
+PHOTO = {}                                                   # set by a caller for a picture-projected material (see build_hawk.py)
 GROUPS = {'carbon': [], 'glass': [], 'rubber': []}          # smooth meshes: dict(V, T, C, bone); hard parts go through mech_model.PARTS
 sp = lambda c, p: np.sign(c) * np.abs(c) ** (2.0 / p)
 sstep = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((np.asarray(x, float) - a) / (b - a), 0, 1))
@@ -300,7 +301,8 @@ def export(out_name='hypercar', js_key='HYPERCAR', generator='hypercar-builder',
         for m in GROUPS[key]:
             fn = np.cross(m['V'][m['T'][:, 1]] - m['V'][m['T'][:, 0]], m['V'][m['T'][:, 2]] - m['V'][m['T'][:, 0]]); m['T'] = m['T'][np.linalg.norm(fn, axis=1) > 1e-12]
             V.append(m['V']); N.append(m['N'] if 'N' in m else normals(m['V'], m['T'])); T.append(m['T'] + off); C.append(m['C']); Bn.append(np.full(len(m['V']), IDX[m['bone']])); off += len(m['V'])
-        G[key] = dict(V=np.vstack(V), N=np.vstack(N), T=np.vstack(T), C=np.vstack(C), B=np.concatenate(Bn), D=None)
+        G[key] = dict(V=np.vstack(V), N=np.vstack(N), T=np.vstack(T), C=np.vstack(C), B=np.concatenate(Bn), D=None,
+                      UV=np.vstack([m['UV'] for m in GROUPS[key]]) if all('UV' in m for m in GROUPS[key]) else None)   # UV: picture-projected groups (PHOTO)
     hv = {'hard': []}                                     # painted parts take the woven carbon (or the group named in p['grp']); metal and lights are hardware
     for p in parts: hv.setdefault(p.get('grp') or ('carbon' if (p['D'][:, 3].max() < 0.5 and p['D'][:, 2].max() < 0.01) else 'hard'), []).append(p)
     def pack(ps):
@@ -393,11 +395,18 @@ def export(out_name='hypercar', js_key='HYPERCAR', generator='hypercar-builder',
             'paint': {'name': 'Paint', 'pbrMetallicRoughness': {'metallicFactor': 0.6, 'roughnessFactor': 0.3}},
             'hard': {'name': 'Hardware and lights', 'pbrMetallicRoughness': {'metallicFactor': 0.0, 'roughnessFactor': 0.45}, 'extras': {'procedural': 'mech', 'matScale': 3.0}}}
     MATS.update(mats or {}); prims = []; materials = []
+    if PHOTO:                                           # a picture-projected material: colour, normal and height images (height from the Parallax Texture Generator)
+        b0 = len(images)
+        for nm, blob_ in zip(('photo_colour', 'photo_normal', 'photo_height'), PHOTO['images']): images.append({'bufferView': view(blob_), 'mimeType': 'image/webp', 'name': nm}); textures.append({'extensions': {'EXT_texture_webp': {'source': len(images) - 1}}})
+        MATS['photo'] = {'name': PHOTO.get('name', 'Projected picture'), 'doubleSided': True, 'pbrMetallicRoughness': {'baseColorTexture': {'index': b0}, 'metallicFactor': 0.0, 'roughnessFactor': PHOTO.get('rough', 0.8)},
+                         'normalTexture': {'index': b0 + 1, 'scale': PHOTO.get('normal', 0.4)}, 'extras': {'parallax': {'texture': b0 + 2, 'depth': PHOTO['depth'], 'source': PHOTO.get('source', 'parallax-texture-generator')}}}
+        if 'photo' in G: G['photo']['ao'] = 0.55 + 0.45 * G['photo']['ao']
     for mi, (key, g) in enumerate(G.items()):
         n = len(g['V']); Jv = np.zeros((n, 4), np.uint8); Jv[:, 0] = g['B']; Wv = np.zeros((n, 4), np.uint8); Wv[:, 0] = 255; proc = key == 'hard'
         col = np.concatenate([np.clip(g['C'] * (1 if proc else g['ao'][:, None]), 0, 1), g['ao'][:, None] if proc else np.ones((n, 1))], 1)
         at = {'POSITION': acc(g['V'].astype(np.float32), F32, 'VEC3', target=34962, mm=True), 'NORMAL': acc(g['N'].astype(np.float32), F32, 'VEC3', target=34962),
               'COLOR_0': acc(np.round(col * 255).astype(np.uint8), U8, 'VEC4', True, 34962), 'JOINTS_0': acc(Jv, U8, 'VEC4', target=34962), 'WEIGHTS_0': acc(Wv, U8, 'VEC4', True, 34962)}
+        if g.get('UV') is not None: at['TEXCOORD_0'] = acc(g['UV'].astype(np.float32), F32, 'VEC2', target=34962)
         if proc: at['_DETAIL'] = acc(np.round(np.clip(g['D'], 0, 1) * 255).astype(np.uint8), U8, 'VEC4', True, 34962); at['_FOLD'] = acc(np.zeros(n, np.float32), F32, 'SCALAR', target=34962)
         prims.append({'attributes': at, 'indices': acc(g['T'].astype(np.uint32).ravel(), U32, 'SCALAR', target=34963), 'material': mi}); materials.append(MATS[key])
     nodes = []
