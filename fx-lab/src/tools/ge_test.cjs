@@ -3,7 +3,7 @@
 // Writes <outDir>/ge_test.json and one PNG per shot. Frame time comes from a software renderer when run headless: compare versions with it, do not read it as phone speed.
 const { chromium } = require('playwright'); const fs = require('fs');
 const URL = process.argv[2] || 'http://127.0.0.1:8771/index.html#game_engine', OUT = process.argv[3] || '/tmp/ge_test';
-const BASE = { autoOrbit: 0, dynRes: false, sky: 'Skybox (procedural, fast)', camMode: 'Orbit' };
+const BASE = { autoOrbit: 0, sky: 'Skybox (procedural, fast)', camMode: 'Orbit' };
 // GE_SET='{"shafts":"Off"}' merges extra settings into every shot (to price one feature); GE_ONLY=player,fly runs just those shots
 Object.assign(BASE, JSON.parse(process.env.GE_SET || '{}'));
 const SHOTS = [

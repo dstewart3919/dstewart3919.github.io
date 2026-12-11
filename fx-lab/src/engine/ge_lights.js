@@ -63,7 +63,7 @@ Object.assign(GameEngine,{
     LX.lutT=fbo(128,64); return this.lx=LX; },
 
   /* the spot light the player carries: where it is and where it points, by camera mode */
-  spotU(P){ if(!this._pm){ this._pm=1; try{ if(!localStorage.getItem('ge_perf_v66')){ localStorage.setItem('ge_perf_v66','1'); P.perfTarget=Math.min(P.perfTarget,25); } }catch(e){ } }   /* once: the new frame-rate floor */
+  spotU(P){ if(!this._pm66){ this._pm66=1; try{ if(!localStorage.getItem('ge_perf_v66')){ localStorage.setItem('ge_perf_v66','1'); P.perfTarget=Math.min(P.perfTarget,25); } }catch(e){ } }   /* once: the new frame-rate floor */
     if(this.spotBtn&&this.spotBtn.textContent!==this.spotLabel(P)) this.spotBtn.textContent=this.spotLabel(P);
     const Y=this.ply, m=GE_SPOTS.indexOf(P.spot); if(m<1||!Y||!Y.on||Y.fly) return {uSpP:[0,0,0,0]};
     const fp=Y.fp, el=fp?Y.fpPitch-.04:Math.max(-.6,Math.min(.5,.42-Y.pitch*.75))-.28, ce=Math.cos(el), dir=[-Math.sin(Y.yaw)*ce,Math.sin(el),-Math.cos(Y.yaw)*ce], rt=[Math.cos(Y.yaw),0,-Math.sin(Y.yaw)],

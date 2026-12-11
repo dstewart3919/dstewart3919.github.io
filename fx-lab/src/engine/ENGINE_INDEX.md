@@ -94,12 +94,12 @@ Top-level names: `GPL`
 - `planetDraw(P,U,X,g)` 
 - `atmoDraw(P,X,src,g)` 
 
-## `engine/ge_orbfx.js` — 9 KB
+## `engine/ge_orbfx.js` — 24 KB
 effect sphere: registry of surface effects (GE_ORBFX) and its draw pass
 
 Top-level names: `GE_ORBFX`, `GE_ORBFX_OFF`
 
-- `orbInit()` 
+- `orbShape(k)` 
 - `orbProg(i)` 
 - `orbDraw(P,U)` 
 - `orbNext(P,d)` 
