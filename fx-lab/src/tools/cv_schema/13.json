@@ -1,0 +1,161 @@
+{
+ "Controls": {
+  "shape": {
+   "v": "icosahedron",
+   "options": [
+    "sphere",
+    "torus",
+    "icosahedron",
+    "dodecahedron",
+    "rounded cube",
+    "octahedron",
+    "tetrahedron",
+    "rhombic dodecahedron",
+    "pillow",
+    "pebble",
+    "bicone",
+    "capsule",
+    "saddle ring",
+    "trefoil"
+   ],
+   "label": "Shape"
+  },
+  "tiling": {
+   "v": "polyhedral",
+   "options": [
+    "polyhedral",
+    "triangular",
+    "hexagonal",
+    "octagonal",
+    "masonry",
+    "voronoi"
+   ],
+   "label": "Cells"
+  },
+  "algorithm": {
+   "v": "backtracker",
+   "options": [
+    "backtracker",
+    "kruskal",
+    "braided",
+    "rings"
+   ],
+   "label": "Maze"
+  },
+  "density": {
+   "v": 0.45,
+   "min": 0.15,
+   "max": 0.9,
+   "step": 0.05,
+   "label": "Density"
+  },
+  "walls": {
+   "v": "original",
+   "options": [
+    "original",
+    "three-step",
+    "straightened"
+   ],
+   "label": "Walls",
+   "norand": true
+  },
+  "transition": {
+   "v": "slide",
+   "options": [
+    "grow",
+    "slide"
+   ],
+   "label": "Transition",
+   "norand": true
+  },
+  "fitSize": {
+   "v": false,
+   "label": "Fit size",
+   "norand": true
+  },
+  "finish": {
+   "v": "walnut & brass",
+   "options": [
+    "walnut & brass",
+    "boxwood",
+    "black enamel",
+    "travertine",
+    "verdigris bronze",
+    "porcelain & cobalt",
+    "damascus & gold",
+    "jade & gilt",
+    "terracotta & basalt",
+    "lapis & alabaster",
+    "carbon & titanium",
+    "yakisugi & copper"
+   ],
+   "label": "Finish"
+  },
+  "cameraMode": {
+   "v": "orbit",
+   "options": [
+    "orbit",
+    "follow"
+   ],
+   "label": "Camera",
+   "norand": true
+  },
+  "followHeight": {
+   "v": 0.65,
+   "min": 0.25,
+   "max": 2,
+   "step": 0.05,
+   "label": "Follow height",
+   "norand": true
+  },
+  "gravity": {
+   "v": 1,
+   "min": 0.4,
+   "max": 1.8,
+   "step": 0.05,
+   "label": "Gravity",
+   "norand": true
+  },
+  "music": {
+   "v": 0.7,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Music",
+   "norand": true
+  },
+  "hint": {
+   "v": true,
+   "label": "Hint thread",
+   "norand": true
+  },
+  "autoPlay": {
+   "v": true,
+   "label": "Auto tilt",
+   "norand": true
+  },
+  "solver": {
+   "v": "steady",
+   "options": [
+    "steady",
+    "original",
+    "optimal"
+   ],
+   "label": "Solver",
+   "norand": true
+  },
+  "auto": {
+   "v": true,
+   "label": "Auto change",
+   "norand": true
+  },
+  "autoTime": {
+   "v": 25,
+   "min": 5,
+   "max": 90,
+   "step": 1,
+   "label": "Change every",
+   "norand": true
+  }
+ }
+}

@@ -1,0 +1,277 @@
+{
+ "Card": {
+  "shape": {
+   "v": "card",
+   "options": [
+    "card",
+    "glass"
+   ],
+   "label": "Card"
+  },
+  "scene": {
+   "v": "gears",
+   "options": [
+    "gears",
+    "shatter",
+    "head",
+    "crystals",
+    "gear",
+    "chess",
+    "knot",
+    "atom",
+    "cube",
+    "saturn",
+    "pyramid"
+   ],
+   "label": "Scene"
+  },
+  "machines": {
+   "v": 1,
+   "min": 1,
+   "max": 999,
+   "step": 1,
+   "label": "Seed"
+  },
+  "border": {
+   "v": 0.06,
+   "min": 0.01,
+   "max": 0.2,
+   "step": 0.005,
+   "label": "Border"
+  },
+  "foil": {
+   "v": 1.75,
+   "min": 0,
+   "max": 2,
+   "step": 0.01,
+   "label": "Foil"
+  }
+ },
+ "Hologram": {
+  "colour": {
+   "v": 575,
+   "min": 500,
+   "max": 640,
+   "step": 1,
+   "label": "Colour (nm)"
+  },
+  "bandwidth": {
+   "v": 35,
+   "min": 0,
+   "max": 200,
+   "step": 1,
+   "label": "Bandwidth (nm)"
+  },
+  "swelling": {
+   "v": 1,
+   "min": 0,
+   "max": 2,
+   "step": 0.01,
+   "label": "Swelling"
+  },
+  "zone": {
+   "v": 80,
+   "min": 10,
+   "max": 80,
+   "step": 1,
+   "label": "Viewing zone (°)",
+   "norand": true
+  },
+  "dispersion": {
+   "v": 2,
+   "min": 0,
+   "max": 3,
+   "step": 0.01,
+   "label": "Dispersion"
+  },
+  "look": {
+   "v": "spectrum",
+   "options": [
+    "spectrum",
+    "oil",
+    "infrared"
+   ],
+   "label": "Look"
+  },
+  "depth": {
+   "v": 1,
+   "min": 0.4,
+   "max": 1.6,
+   "step": 0.01,
+   "label": "Depth"
+  },
+  "brightness": {
+   "v": 0.4,
+   "min": 0.1,
+   "max": 1.5,
+   "step": 0.01,
+   "label": "Brightness",
+   "norand": true
+  },
+  "ghost": {
+   "v": 0.25,
+   "min": 0,
+   "max": 0.3,
+   "step": 0.01,
+   "label": "Ghost"
+  },
+  "graze": {
+   "v": 0.8,
+   "min": 0,
+   "max": 2,
+   "step": 0.01,
+   "label": "Grazing distortion"
+  }
+ },
+ "Rings": {
+  "rings": {
+   "v": 0.45,
+   "min": 0,
+   "max": 2,
+   "step": 0.01,
+   "label": "Rings"
+  },
+  "bowl": {
+   "v": 1,
+   "min": 0.3,
+   "max": 2,
+   "step": 0.01,
+   "label": "Bowl depth"
+  },
+  "ringCount": {
+   "v": 9,
+   "min": 4,
+   "max": 20,
+   "step": 1,
+   "label": "Ring count"
+  },
+  "dash": {
+   "v": 0.6,
+   "min": 0.2,
+   "max": 1,
+   "step": 0.01,
+   "label": "Dashes"
+  },
+  "ringTrack": {
+   "v": 0,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Ring track"
+  },
+  "haze": {
+   "v": 0.03,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Haze"
+  }
+ },
+ "Glass": {
+  "wear": {
+   "v": 0.85,
+   "min": 0,
+   "max": 1.5,
+   "step": 0.01,
+   "label": "Wear"
+  },
+  "fingerprints": {
+   "v": 1,
+   "min": 0,
+   "max": 2,
+   "step": 0.01,
+   "label": "Fingerprints"
+  },
+  "reflectLift": {
+   "v": 4,
+   "min": 0,
+   "max": 10,
+   "step": 0.1,
+   "label": "Reflection lift",
+   "norand": true
+  }
+ },
+ "Motion": {
+  "sway": {
+   "v": 1,
+   "min": 0,
+   "max": 2,
+   "step": 0.01,
+   "label": "Sway",
+   "norand": true
+  },
+  "orbit": {
+   "v": 1,
+   "min": 0,
+   "max": 2,
+   "step": 0.01,
+   "label": "Orbit",
+   "norand": true
+  },
+  "roll": {
+   "v": 0.25,
+   "min": -1,
+   "max": 1,
+   "step": 0.01,
+   "label": "Roll",
+   "norand": true
+  }
+ },
+ "Tunnel": {
+  "streaks": {
+   "v": false,
+   "label": "Light streaks",
+   "norand": true
+  },
+  "dots": {
+   "v": false,
+   "label": "Dot spiral",
+   "norand": true
+  },
+  "bend": {
+   "v": 1,
+   "min": 0,
+   "max": 2,
+   "step": 0.01,
+   "label": "Bend",
+   "norand": true
+  },
+  "speed": {
+   "v": 14,
+   "min": 0,
+   "max": 40,
+   "step": 0.1,
+   "label": "Speed (m/s)",
+   "norand": true
+  },
+  "blur": {
+   "v": true,
+   "label": "Motion blur",
+   "norand": true
+  },
+  "auto": {
+   "v": true,
+   "label": "Auto change",
+   "norand": true
+  },
+  "changeBars": {
+   "v": "8",
+   "options": [
+    "4",
+    "8",
+    "16",
+    "32"
+   ],
+   "label": "Change every (bars, with music)",
+   "norand": true
+  },
+  "autoTime": {
+   "v": 10,
+   "min": 5,
+   "max": 60,
+   "step": 1,
+   "label": "Change every (s, no music)",
+   "norand": true
+  }
+ }
+}

@@ -1,0 +1,224 @@
+{
+ "Controls": {
+  "look": {
+   "v": "ruby",
+   "options": [
+    "ruby",
+    "blush",
+    "pebbles",
+    "peach",
+    "mint",
+    "lilac",
+    "tide"
+   ],
+   "label": "Look"
+  },
+  "auto": {
+   "v": true,
+   "label": "Auto change",
+   "norand": true
+  },
+  "autoTime": {
+   "v": 12,
+   "min": 5,
+   "max": 60,
+   "step": 1,
+   "label": "Change every",
+   "norand": true
+  }
+ },
+ "Container": {
+  "shape": {
+   "v": "cube",
+   "options": [
+    "cube",
+    "slab",
+    "tower",
+    "sphere",
+    "capsule",
+    "torus",
+    "tee",
+    "ell",
+    "cross",
+    "peanut"
+   ],
+   "label": "Shape"
+  },
+  "container": {
+   "v": true,
+   "label": "Visible",
+   "norand": true
+  },
+  "walls": {
+   "v": 0.02,
+   "min": 0,
+   "max": 0.2,
+   "step": 0.01,
+   "label": "Walls"
+  },
+  "frost": {
+   "v": 0.1,
+   "min": 0,
+   "max": 0.6,
+   "step": 0.01,
+   "label": "Frost"
+  },
+  "haze": {
+   "v": 0.8,
+   "min": 0,
+   "max": 1.5,
+   "step": 0.01,
+   "label": "Haze"
+  },
+  "tumble": {
+   "v": 0.35,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Tumble",
+   "norand": true
+  },
+  "motionBlur": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Motion blur",
+   "norand": true
+  }
+ },
+ "Bodies": {
+  "count": {
+   "v": 12,
+   "min": 3,
+   "max": 22,
+   "step": 1,
+   "label": "Count"
+  },
+  "variety": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Variety"
+  },
+  "fill": {
+   "v": 0.82,
+   "min": 0.4,
+   "max": 0.95,
+   "step": 0.01,
+   "label": "Fill"
+  },
+  "softness": {
+   "v": 0.6,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Softness"
+  },
+  "spheres": {
+   "v": 1,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Spheres"
+  },
+  "cushions": {
+   "v": 0,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Cushions"
+  },
+  "pills": {
+   "v": 0,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Pills"
+  },
+  "gumdrops": {
+   "v": 0,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Gumdrops"
+  },
+  "floaters": {
+   "v": "core",
+   "options": [
+    "none",
+    "beads",
+    "core",
+    "both"
+   ],
+   "label": "Floaters"
+  },
+  "skin": {
+   "v": 0.12,
+   "min": 0,
+   "max": 0.3,
+   "step": 0.01,
+   "label": "Skin thickness"
+  }
+ },
+ "Jelly": {
+  "density": {
+   "v": 4,
+   "min": 0,
+   "max": 6,
+   "step": 0.01,
+   "label": "Colour"
+  },
+  "milk": {
+   "v": 1.4,
+   "min": 0,
+   "max": 2,
+   "step": 0.01,
+   "label": "Milk"
+  },
+  "scatter": {
+   "v": 0.08,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Scatter"
+  },
+  "refraction": {
+   "v": 0.25,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Refraction"
+  }
+ },
+ "Light": {
+  "light": {
+   "v": "warm",
+   "options": [
+    "neutral",
+    "warm",
+    "golden",
+    "daylight",
+    "rose",
+    "teal",
+    "dusk"
+   ],
+   "label": "Colour"
+  },
+  "brightness": {
+   "v": 1,
+   "min": 0.6,
+   "max": 1.4,
+   "step": 0.01,
+   "label": "Brightness"
+  },
+  "keyLight": {
+   "v": 1,
+   "min": 0.4,
+   "max": 1.6,
+   "step": 0.01,
+   "label": "Key light"
+  }
+ }
+}

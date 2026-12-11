@@ -1,0 +1,269 @@
+{
+ "Controls": {
+  "style": {
+   "v": "Cracked Plates",
+   "options": [
+    "Cracked Plates",
+    "Pillow Lava",
+    "Pahoehoe Coils",
+    "Obsidian",
+    "Flow Bands",
+    "Shard Scales",
+    "Strata Plates",
+    "Charred Grain",
+    "Ropy Strands",
+    "Marbled Glass"
+   ],
+   "label": "Style"
+  },
+  "shape": {
+   "v": "Torus",
+   "options": [
+    "Sphere",
+    "Boulder",
+    "Meteorite",
+    "Rounded Cube",
+    "Crystal",
+    "Dodecahedron",
+    "Icosahedron",
+    "Star",
+    "Torus",
+    "Twisted Ring",
+    "Trefoil Knot",
+    "Suzanne"
+   ],
+   "label": "Shape"
+  },
+  "crust": {
+   "v": 0.84,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Crust"
+  },
+  "fluidFlow": {
+   "v": 0.35,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Fluid flow"
+  },
+  "turbulence": {
+   "v": 0.32,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Turbulence"
+  },
+  "scale": {
+   "v": 1.2,
+   "min": 0.7,
+   "max": 2,
+   "step": 0.01,
+   "label": "Scale"
+  },
+  "relief": {
+   "v": 0.86,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Relief"
+  },
+  "detail": {
+   "v": 1,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Geometry detail",
+   "norand": true
+  },
+  "heat": {
+   "v": 0.78,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Heat"
+  },
+  "glow": {
+   "v": 0.7,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Glow",
+   "norand": true
+  },
+  "glowSpread": {
+   "v": 0.45,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Glow spread",
+   "norand": true
+  },
+  "shimmer": {
+   "v": 1,
+   "min": 0,
+   "max": 2,
+   "step": 0.01,
+   "label": "Heat haze",
+   "norand": true
+  },
+  "gloss": {
+   "v": 0.26,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Gloss"
+  },
+  "flow": {
+   "v": 0.4,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Magma flow",
+   "norand": true
+  },
+  "embers": {
+   "v": 1,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Embers"
+  },
+  "spin": {
+   "v": 0.1,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Spin",
+   "norand": true
+  },
+  "auto": {
+   "v": true,
+   "label": "Auto change",
+   "norand": true
+  },
+  "autoTime": {
+   "v": 14,
+   "min": 5,
+   "max": 60,
+   "step": 1,
+   "label": "Change every",
+   "norand": true
+  }
+ },
+ "Smoke": {
+  "shaft": {
+   "v": 1.4,
+   "min": 0,
+   "max": 2,
+   "step": 0.01,
+   "label": "Light shaft",
+   "norand": true
+  },
+  "smokeRoom": {
+   "v": 1.2,
+   "min": 0,
+   "max": 2,
+   "step": 0.01,
+   "label": "Room smoke",
+   "norand": true
+  },
+  "smokeSize": {
+   "v": 1,
+   "min": 0.5,
+   "max": 2,
+   "step": 0.01,
+   "label": "Room billow size",
+   "norand": true
+  },
+  "smokePlumes": {
+   "v": 1.1,
+   "min": 0,
+   "max": 2,
+   "step": 0.01,
+   "label": "Plumes",
+   "norand": true
+  },
+  "smokeLava": {
+   "v": 1.2,
+   "min": 0,
+   "max": 3,
+   "step": 0.01,
+   "label": "From the lava",
+   "norand": true
+  },
+  "smokeUnder": {
+   "v": 1,
+   "min": 0,
+   "max": 3,
+   "step": 0.01,
+   "label": "From underneath",
+   "norand": true
+  },
+  "smokeRise": {
+   "v": 1.8,
+   "min": 0.2,
+   "max": 3,
+   "step": 0.01,
+   "label": "Rise speed",
+   "norand": true
+  },
+  "smokeDensity": {
+   "v": 1,
+   "min": 0.2,
+   "max": 3,
+   "step": 0.01,
+   "label": "Density",
+   "norand": true
+  },
+  "smokeTurbulence": {
+   "v": 1.5,
+   "min": 0,
+   "max": 3,
+   "step": 0.01,
+   "label": "Turbulence",
+   "norand": true
+  },
+  "smokeLifetime": {
+   "v": 1.8,
+   "min": 0.25,
+   "max": 4,
+   "step": 0.01,
+   "label": "Lifetime",
+   "norand": true
+  },
+  "smokeDraught": {
+   "v": 2.5,
+   "min": 0,
+   "max": 4,
+   "step": 0.01,
+   "label": "Draught",
+   "norand": true
+  },
+  "smokeHeading": {
+   "v": 90,
+   "min": 0,
+   "max": 360,
+   "step": 1,
+   "label": "Draught heading",
+   "norand": true
+  },
+  "smokeLavaLight": {
+   "v": 2,
+   "min": 0,
+   "max": 3,
+   "step": 0.01,
+   "label": "Lava light",
+   "norand": true
+  },
+  "smokeEmberLight": {
+   "v": 2,
+   "min": 0,
+   "max": 3,
+   "step": 0.01,
+   "label": "Ember light",
+   "norand": true
+  }
+ }
+}

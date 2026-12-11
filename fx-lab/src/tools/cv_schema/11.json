@@ -1,0 +1,229 @@
+{
+ "Machine": {
+  "variation": {
+   "v": 1,
+   "min": 1,
+   "max": 9999,
+   "step": 1,
+   "label": "Variation"
+  },
+  "gears": {
+   "v": 12,
+   "min": 6,
+   "max": 30,
+   "step": 1,
+   "label": "Gears",
+   "norand": true
+  },
+  "balance": {
+   "v": 0.75,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Balance wheel",
+   "norand": true
+  }
+ },
+ "Mix": {
+  "mix_spur": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Spur"
+  },
+  "mix_compound": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Compound"
+  },
+  "mix_idler": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Idler"
+  },
+  "mix_bevel": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Bevel"
+  },
+  "mix_worm": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Worm"
+  },
+  "mix_ring": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Ring"
+  },
+  "mix_planetary": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Planetary"
+  },
+  "mix_yoke": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Yoke"
+  },
+  "mix_helical": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Helical"
+  },
+  "mix_herringbone": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Herringbone"
+  },
+  "mix_crossed": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Crossed"
+  },
+  "mix_chain": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Chain"
+  },
+  "mix_differential": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Differential"
+  }
+ },
+ "Finish": {
+  "chamfer": {
+   "v": 1,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Chamfer"
+  },
+  "wear": {
+   "v": 0.3,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Wear"
+  },
+  "rust": {
+   "v": 0.6,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Rust"
+  },
+  "palette": {
+   "v": "auto",
+   "options": [
+    "auto",
+    "mixed",
+    "orange",
+    "red",
+    "ochre",
+    "black",
+    "purple",
+    "green"
+   ],
+   "label": "Rust colour"
+  },
+  "grease": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Grease"
+  },
+  "edgePits": {
+   "v": 0.6,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Edge pitting"
+  },
+  "flaking": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Flaking"
+  },
+  "grime": {
+   "v": 0.75,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Grime"
+  },
+  "period": {
+   "v": 2,
+   "min": 1,
+   "max": 4,
+   "step": 0.01,
+   "label": "Pendulum",
+   "norand": true
+  },
+  "speed": {
+   "v": 1,
+   "min": 0.25,
+   "max": 4,
+   "step": 0.01,
+   "label": "Speed",
+   "norand": true
+  }
+ },
+ "Studio": {
+  "studio": {
+   "v": "bone",
+   "options": [
+    "bone",
+    "blush",
+    "paper",
+    "sage",
+    "sky",
+    "sand",
+    "ash"
+   ],
+   "label": "Studio"
+  },
+  "auto": {
+   "v": true,
+   "label": "Auto change",
+   "norand": true
+  },
+  "autoTime": {
+   "v": 20,
+   "min": 5,
+   "max": 60,
+   "step": 1,
+   "label": "Change every",
+   "norand": true
+  }
+ }
+}

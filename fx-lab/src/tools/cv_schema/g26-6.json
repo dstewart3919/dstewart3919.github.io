@@ -1,0 +1,36 @@
+{
+ "Controls": {
+  "lights": {
+   "v": true,
+   "label": "Lights"
+  },
+  "fingerprints": {
+   "v": 100,
+   "min": 0,
+   "max": 1000,
+   "step": 1,
+   "label": "Fingerprints"
+  },
+  "scale": {
+   "v": 1,
+   "min": 0.1,
+   "max": 2,
+   "step": 0.01,
+   "label": "Scale"
+  },
+  "roughness": {
+   "v": 0.25,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Roughness"
+  },
+  "metalness": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Metalness"
+  }
+ }
+}

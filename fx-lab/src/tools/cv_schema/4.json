@@ -1,0 +1,100 @@
+{
+ "Controls": {
+  "finish": {
+   "v": "holographic",
+   "options": [
+    "holographic",
+    "pearl",
+    "glass"
+   ],
+   "label": "Finish"
+  },
+  "palette": {
+   "v": "purple-cyan",
+   "options": [
+    "purple-cyan",
+    "gold-green",
+    "pink-orange"
+   ],
+   "label": "Palette"
+  },
+  "film": {
+   "v": 1,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Iridescence"
+  },
+  "tubes": {
+   "v": 3,
+   "min": 2,
+   "max": 5,
+   "step": 1,
+   "label": "Bands"
+  },
+  "merge": {
+   "v": 0.12,
+   "min": 0,
+   "max": 0.3,
+   "step": 0.005,
+   "label": "Merge"
+  },
+  "section": {
+   "v": "squircle",
+   "options": [
+    "squircle",
+    "pinched",
+    "fluted",
+    "lens"
+   ],
+   "label": "Section",
+   "norand": true
+  },
+  "sectionAmount": {
+   "v": 0.7,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Section amount",
+   "norand": true
+  },
+  "motion": {
+   "v": 1,
+   "min": 0,
+   "max": 2,
+   "step": 0.01,
+   "label": "Motion",
+   "norand": true
+  },
+  "auto": {
+   "v": true,
+   "label": "Auto change",
+   "norand": true
+  },
+  "autoTime": {
+   "v": 10,
+   "min": 5,
+   "max": 60,
+   "step": 1,
+   "label": "Change every",
+   "norand": true
+  },
+  "reflections": {
+   "v": "studio",
+   "options": [
+    "studio",
+    "hdr"
+   ],
+   "label": "Reflections",
+   "norand": true
+  },
+  "dof": {
+   "v": 0.03,
+   "min": 0,
+   "max": 0.03,
+   "step": 0.001,
+   "label": "Depth of field",
+   "norand": true
+  }
+ }
+}

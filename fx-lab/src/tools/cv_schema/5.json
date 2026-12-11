@@ -1,0 +1,178 @@
+{
+ "Controls": {
+  "shape": {
+   "v": "sphere",
+   "options": [
+    "sphere",
+    "egg",
+    "pebble",
+    "torus",
+    "suzanne",
+    "gyroid",
+    "sheet",
+    "schwarz",
+    "diamond",
+    "neovius",
+    "tanglecube",
+    "goursat"
+   ],
+   "label": "Shape"
+  },
+  "structure": {
+   "v": "lattice",
+   "options": [
+    "lattice",
+    "coral",
+    "sponge",
+    "solid"
+   ],
+   "label": "Structure"
+  },
+  "pattern": {
+   "v": "worms",
+   "options": [
+    "worms",
+    "sponge",
+    "coral",
+    "pores"
+   ],
+   "label": "Pattern"
+  },
+  "scale": {
+   "v": 0.55,
+   "min": 0.3,
+   "max": 0.6,
+   "step": 0.01,
+   "label": "Scale"
+  },
+  "patternSize": {
+   "v": 1,
+   "min": 1,
+   "max": 2.5,
+   "step": 0.05,
+   "label": "Pattern size"
+  },
+  "erosion": {
+   "v": 0.05,
+   "min": 0,
+   "max": 0.15,
+   "step": 0.005,
+   "label": "Erosion"
+  },
+  "variation": {
+   "v": 0.15,
+   "min": 0,
+   "max": 0.4,
+   "step": 0.01,
+   "label": "Variation"
+  },
+  "tumble": {
+   "v": 1,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Tumble"
+  },
+  "stone": {
+   "v": "bone",
+   "options": [
+    "bone",
+    "limestone",
+    "bark",
+    "clay"
+   ],
+   "label": "Stone"
+  },
+  "weathering": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Weathering"
+  },
+  "moss": {
+   "v": "forest",
+   "options": [
+    "forest",
+    "lime",
+    "bluegreen",
+    "autumn"
+   ],
+   "label": "Moss"
+  },
+  "overgrowth": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Overgrowth"
+  },
+  "depth": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Depth"
+  },
+  "shoots": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Shoots"
+  },
+  "growTime": {
+   "v": 14,
+   "min": 0,
+   "max": 40,
+   "step": 0.5,
+   "label": "Grow time",
+   "norand": true
+  },
+  "spin": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Spin",
+   "norand": true
+  },
+  "float": {
+   "v": 0.6,
+   "min": 0,
+   "max": 1.2,
+   "step": 0.01,
+   "label": "Float",
+   "norand": true
+  },
+  "aperture": {
+   "v": 0.7,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Aperture",
+   "norand": true
+  },
+  "focus": {
+   "v": -0.75,
+   "min": -1.5,
+   "max": 1.5,
+   "step": 0.01,
+   "label": "Focus",
+   "norand": true
+  },
+  "auto": {
+   "v": true,
+   "label": "Auto change",
+   "norand": true
+  },
+  "autoTime": {
+   "v": 15,
+   "min": 5,
+   "max": 60,
+   "step": 1,
+   "label": "Change every",
+   "norand": true
+  }
+ }
+}

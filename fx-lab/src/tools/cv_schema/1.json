@@ -1,0 +1,106 @@
+{
+ "Controls": {
+  "solid": {
+   "v": "mixed",
+   "options": [
+    "mixed",
+    "tetrahedron",
+    "cube",
+    "octahedron",
+    "dodecahedron",
+    "icosahedron",
+    "cuboctahedron",
+    "truncatedTetrahedron",
+    "truncatedOctahedron",
+    "truncatedDodecahedron",
+    "truncatedIcosahedron",
+    "rhombicDodecahedron",
+    "triakisTetrahedron",
+    "smallStellatedDodecahedron"
+   ],
+   "label": "Solid"
+  },
+  "variant": {
+   "v": "plain",
+   "options": [
+    "plain",
+    "pyramids",
+    "inverted",
+    "mixed"
+   ],
+   "label": "Faces"
+  },
+  "colors": {
+   "v": "accents",
+   "options": [
+    "white",
+    "accents",
+    "colorful"
+   ],
+   "label": "Colors"
+  },
+  "count": {
+   "v": 7,
+   "min": 3,
+   "max": 12,
+   "step": 1,
+   "label": "Count"
+  },
+  "size": {
+   "v": 0.85,
+   "min": 0.5,
+   "max": 1.2,
+   "step": 0.01,
+   "label": "Size"
+  },
+  "homeStrength": {
+   "v": 2.5,
+   "min": 0.2,
+   "max": 6,
+   "step": 0.01,
+   "label": "Home spring"
+  },
+  "bounce": {
+   "v": 0.35,
+   "min": 0,
+   "max": 0.9,
+   "step": 0.01,
+   "label": "Bounce"
+  },
+  "drift": {
+   "v": 1.5,
+   "min": 0,
+   "max": 4,
+   "step": 0.01,
+   "label": "Drift"
+  },
+  "spin": {
+   "v": 0.3,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Spin",
+   "norand": true
+  },
+  "creaseAmount": {
+   "v": 0.6,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Crease"
+  },
+  "auto": {
+   "v": true,
+   "label": "Auto change",
+   "norand": true
+  },
+  "autoTime": {
+   "v": 15,
+   "min": 5,
+   "max": 60,
+   "step": 1,
+   "label": "Change every",
+   "norand": true
+  }
+ }
+}

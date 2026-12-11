@@ -1,0 +1,315 @@
+{
+ "Shape": {
+  "solid": {
+   "v": "cube",
+   "options": [
+    "icosahedron",
+    "dodecahedron",
+    "octahedron",
+    "cube",
+    "tetrahedron",
+    "cuboctahedron",
+    "icosidodecahedron",
+    "truncatedTetrahedron",
+    "truncatedOctahedron",
+    "truncatedCube",
+    "truncatedIcosahedron",
+    "truncatedDodecahedron",
+    "truncatedCuboctahedron",
+    "truncatedIcosidodecahedron",
+    "rhombicuboctahedron",
+    "rhombicosidodecahedron",
+    "snubCube",
+    "rhombicDodecahedron",
+    "rhombicTriacontahedron",
+    "triakisTetrahedron",
+    "triakisOctahedron",
+    "tetrakisHexahedron",
+    "deltoidalIcositetrahedron",
+    "pentagonalIcositetrahedron",
+    "disdyakisDodecahedron",
+    "triakisIcosahedron",
+    "pentakisDodecahedron",
+    "deltoidalHexecontahedron",
+    "pentagonalHexecontahedron",
+    "triangular prism",
+    "pentagonal prism",
+    "hexagonal prism",
+    "octagonal prism",
+    "square antiprism",
+    "pentagonal antiprism",
+    "hexagonal antiprism",
+    "octagonal antiprism",
+    "triangular bipyramid",
+    "pentagonal bipyramid",
+    "hexagonal bipyramid"
+   ],
+   "label": "Solid"
+  },
+  "rim": {
+   "v": 0.005,
+   "min": 0.005,
+   "max": 0.2,
+   "step": 0.005,
+   "label": "Rim"
+  },
+  "nodes": {
+   "v": true,
+   "label": "Nodes"
+  },
+  "inner": {
+   "v": "tesseract",
+   "options": [
+    "none",
+    "tesseract",
+    "same",
+    "tetrahedron",
+    "cube",
+    "octahedron",
+    "dodecahedron",
+    "icosahedron",
+    "cuboctahedron"
+   ],
+   "label": "Inside"
+  },
+  "innerSize": {
+   "v": 0.5,
+   "min": 0.25,
+   "max": 0.6,
+   "step": 0.01,
+   "label": "Inside size"
+  },
+  "innerSpin": {
+   "v": 0.3,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Inside spin",
+   "norand": true
+  },
+  "spin": {
+   "v": 0.25,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Spin",
+   "norand": true
+  }
+ },
+ "Lighting": {
+  "brightness": {
+   "v": 1,
+   "min": 0.3,
+   "max": 2,
+   "step": 0.01,
+   "label": "Brightness"
+  },
+  "lights": {
+   "v": "white",
+   "options": [
+    "white",
+    "warm white",
+    "cool white",
+    "rgb",
+    "sunset",
+    "ocean",
+    "neon",
+    "aurora",
+    "fire",
+    "white & red"
+   ],
+   "label": "Lights"
+  },
+  "tubes": {
+   "v": "frosted",
+   "options": [
+    "frosted",
+    "LED pixels",
+    "neon",
+    "filament"
+   ],
+   "label": "Tubes"
+  },
+  "pattern": {
+   "v": "solid",
+   "options": [
+    "solid",
+    "per window",
+    "per tube",
+    "segments",
+    "gradient"
+   ],
+   "label": "Pattern"
+  },
+  "segments": {
+   "v": 4,
+   "min": 2,
+   "max": 12,
+   "step": 1,
+   "label": "Segments"
+  },
+  "gap": {
+   "v": 0.1,
+   "min": 0,
+   "max": 0.5,
+   "step": 0.01,
+   "label": "Gaps"
+  },
+  "dark": {
+   "v": 0,
+   "min": 0,
+   "max": 0.8,
+   "step": 0.01,
+   "label": "Dark windows"
+  },
+  "animation": {
+   "v": "none",
+   "options": [
+    "none",
+    "breathe",
+    "wave",
+    "scan",
+    "sequence",
+    "flicker",
+    "chase"
+   ],
+   "label": "Animation"
+  },
+  "speed": {
+   "v": 0.5,
+   "min": 0.05,
+   "max": 2,
+   "step": 0.01,
+   "label": "Speed",
+   "norand": true
+  }
+ },
+ "Surface": {
+  "glass": {
+   "v": "mirror",
+   "options": [
+    "mirror",
+    "dichroic",
+    "smoked",
+    "cracked",
+    "open"
+   ],
+   "label": "Glass"
+  },
+  "amount": {
+   "v": 0.4,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Amount"
+  },
+  "mirror": {
+   "v": 0.82,
+   "min": 0.6,
+   "max": 0.97,
+   "step": 0.01,
+   "label": "Inner mirror"
+  },
+  "window": {
+   "v": 0.25,
+   "min": 0.1,
+   "max": 0.8,
+   "step": 0.01,
+   "label": "See-through"
+  },
+  "warp": {
+   "v": 0.2,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Warp"
+  },
+  "ripple": {
+   "v": 0.1,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Ripple"
+  },
+  "tilt": {
+   "v": 0.15,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Tilt"
+  },
+  "uneven": {
+   "v": 0.25,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Uneven"
+  },
+  "bounces": {
+   "v": 14,
+   "min": 2,
+   "max": 48,
+   "step": 1,
+   "label": "Bounces",
+   "norand": true
+  }
+ },
+ "Room": {
+  "room": {
+   "v": "sphere",
+   "options": [
+    "sphere",
+    "gallery"
+   ],
+   "label": "Room",
+   "norand": true
+  },
+  "haze": {
+   "v": 0.75,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Haze"
+  },
+  "gloss": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Floor gloss"
+  },
+  "spill": {
+   "v": 1,
+   "min": 0,
+   "max": 3,
+   "step": 0.01,
+   "label": "Room light",
+   "norand": true
+  },
+  "shadows": {
+   "v": 0.1,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Shadow sharpness"
+  }
+ },
+ "Camera": {
+  "aperture": {
+   "v": 0,
+   "min": 0,
+   "max": 0.03,
+   "step": 0.001,
+   "label": "Aperture",
+   "norand": true
+  },
+  "focus": {
+   "v": 0,
+   "min": -1.5,
+   "max": 1.5,
+   "step": 0.01,
+   "label": "Focus",
+   "norand": true
+  }
+ }
+}

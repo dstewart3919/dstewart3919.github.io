@@ -1,0 +1,70 @@
+{
+ "Controls": {
+  "shape": {
+   "v": "perlin",
+   "options": [
+    "perlin",
+    "torus"
+   ],
+   "label": "Shape"
+  },
+  "geometry": {
+   "v": "box",
+   "options": [
+    "box",
+    "rounded-box",
+    "sphere"
+   ],
+   "label": "Geometry"
+  },
+  "noiseScale": {
+   "v": 2,
+   "min": 1,
+   "max": 4,
+   "step": 0.01,
+   "label": "Noise Scale"
+  },
+  "torusRadius1": {
+   "v": 0.7,
+   "min": 0.1,
+   "max": 2,
+   "step": 0.01,
+   "label": "Torus Radius 1"
+  },
+  "torusRadius2": {
+   "v": 0.25,
+   "min": 0.05,
+   "max": 2,
+   "step": 0.01,
+   "label": "Torus Radius 2"
+  },
+  "gap": {
+   "v": 0.02,
+   "min": 0,
+   "max": 0.5,
+   "step": 0.01,
+   "label": "Gap"
+  },
+  "speed": {
+   "v": 0.25,
+   "min": 0,
+   "max": 2,
+   "step": 0.01,
+   "label": "Speed"
+  },
+  "roughness": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Roughness"
+  },
+  "metalness": {
+   "v": 0.2,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Metalness"
+  }
+ }
+}
