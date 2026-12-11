@@ -7,7 +7,7 @@ For any renderer that wants to show these models the way the Lab does (first of 
 - One model per file: `<id>.js` sets one global, `window.<KEY>_GLB_DEFLATE_B64`, to `base64(zlib(GLB))`.
 - To load one: base64-decode, inflate with zlib (RFC 1950, `DecompressionStream('deflate')` in browsers), then parse it as a normal binary glTF (GLB).
 - `viewer.js` lists the models in `MODELS`, one entry each: `{ id, name, src, key, env, headZ, lift, view, about }`.
-  - `lift`: metres between the model's lowest point and the ground. Most models stand on the ground (`0`); the Megalodon (1.1) and the hawk (1.0) float.
+  - `lift`: metres between the model's lowest point and the ground. Most models stand on the ground (`0`); the Megalodon (1.1) and the hawk (1.0) float. A boat uses a negative lift: the patrol boat's `-0.30` puts the water surface 0.30 m above its keel, in the `sea` scene.
   - `env`: the scene the model is shown in.
   - `about`: a description for people.
 - `asset.generator` names the builder (`prop-builder`, `hawk-builder`, `tank-builder`, ...). It is for information only.

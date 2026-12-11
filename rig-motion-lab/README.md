@@ -12,7 +12,7 @@ Live: https://dstewart3919.github.io/rig-motion-lab/
 - One `.js` file per model. Each holds a GLB, zlib-compressed and base64-encoded, loaded when the model is first picked.
 
 ## Models
-Dinosaurs (Tyrannosaurus rex, Stegosaurus), Megalodon, hangar mech, starfighter, armoured trooper, walker, hover car, prototype hypercar, silver supercar, battle tank, six hand props (arming sword, winged rune sword, crystal staff, druid staff, energy rifle, energy sword), a hawk and a 30-piece rock set.
+Dinosaurs (Tyrannosaurus rex, Stegosaurus), Megalodon, hangar mech, starfighter, armoured trooper, walker, hover car, prototype hypercar, silver supercar, battle tank, six hand props (arming sword, winged rune sword, crystal staff, druid staff, energy rifle, energy sword), a hawk, an uncrewed patrol boat and a 30-piece rock set.
 
 All models are built by hand in code from reference pictures (for the hawk, two views drawn for it, kept in `src/hawk-reference/`). Image to Statue imprints were used to measure proportions, Rock Smasher supplied the rock shapes (poly-reduced), and Parallax Texture Generator supplied the surface maps (leather, bark, rock, rivets, sci-fi panels and others), applied with parallax.
 
