@@ -437,7 +437,7 @@ const GameEngine={
           vec3 n=normalize(ng+vec3(-wg.x*oc-rg.x,0.,-wg.y*oc-rg.y)*fade);
           vec2 ruv=suv+n.xz*uRefr*min(dW*2.,1.)*fade; vec4 sc=texture(uScene,ruv); if(sc.a<dist) sc=texture(uScene,suv);
           float thick=clamp(sc.a-dist,0.,60.)+400.*t.a*smoothstep(.4,.492,max(abs(uv.x-.5),abs(uv.y-.5))); vec3 T=exp(-thick*uAbs*vec3(1.,.22,.12));   /* toward the edge of the map the sea deepens to open ocean, the colour the planet's sea continues with */
-          int ci; float shd=geShadow(vP,vec3(0.,1.,0.),ci);
+          int ci; float shd=mix(1.,geShadow(vP,vec3(0.,1.,0.),ci),.55);   /* water takes shadows softly: it mostly shows the sky it reflects and the light scattered inside it */
           vec3 body=sc.rgb*T+uWCol*(uSunC*(.25+.75*shd)*max(uSunL.y,0.)*.35+uAmbS*.6)*uExp*(1.-T.g)+uWCol*uSunC*uExp*shd*max(wh,0.)/max(uWaveH*2.5,.05)*.1*oc;
           vec3 R=reflect(V,n); R.y=abs(R.y)+.02; R=normalize(R); vec3 refl=skyRefl(R);
           if(uPlanar>.5){ vec4 pr=textureLod(uPl,suv+n.xz*.04*fade,0.); refl=mix(refl,pr.rgb,smoothstep(.15,.85,pr.a)*t.a*smoothstep(1.5,.4,abs(vP.y-uSea))); }
