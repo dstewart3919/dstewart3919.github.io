@@ -63,7 +63,7 @@ function geUse(P,uni){
     P.p=v.p; P.u=v.u; P.vf=GE_VF; }
   gl.useProgram(P.p); const L=P.u, C=L.__c||(L.__c={}); let unit=0;
   for(const k in uni){ const loc=L[k]; if(loc==null||k==='__c') continue; const v=uni[k];
-    if(v&&v.tex){ gl.activeTexture(gl.TEXTURE0+unit); gl.bindTexture(gl.TEXTURE_2D,v.tex); if(C[k]!==unit){ gl.uniform1i(loc,unit); C[k]=unit; } unit++; continue; }
+    if(v&&v.tex){ gl.activeTexture(gl.TEXTURE0+unit); gl.bindTexture(v.arr?gl.TEXTURE_2D_ARRAY:gl.TEXTURE_2D,v.tex); if(C[k]!==unit){ gl.uniform1i(loc,unit); C[k]=unit; } unit++; continue; }
     if(typeof v==='number'){ if(C[k]!==v||GE_NOCACHE[k]){ gl.uniform1f(loc,v); C[k]=v; } continue; }
     if(v&&v.i!==undefined){ if(C[k]!==v.i||GE_NOCACHE[k]){ gl.uniform1i(loc,v.i); C[k]=v.i; } continue; }
     const a=v&&v.v4?v.v4:v; if(!a||a.length===undefined) continue; let c=C[k], same=!!c&&c.length===a.length&&!GE_NOCACHE[k];
@@ -87,13 +87,36 @@ const GE_GRID=`
   ivec2 geCell(out bool edge){ int CS=16/uStride, M=16*CS, q=gl_VertexID/6, k=gl_VertexID%6, ci=q/(CS*CS), lq=q-ci*CS*CS; ivec2 cc=ivec2(ci%16,ci/16)*CS+ivec2(lq%CS,lq/CS)+ivec2((k==1||k==2||k==4)?1:0,(k==2||k==4||k==5)?1:0);
     edge=cc.x==0||cc.y==0||cc.x==M||cc.y==M; return min(cc*uStride,ivec2(uN-1)); }
   vec2 geXZ(ivec2 c,bool edge){ vec2 p=((vec2(c)+.5)/float(uN)-.5)*uS; return edge?p*uFar:p; }`;
+const GE_SEAS=['Engine sea (analytic waves)','FFT ocean (sea state)'];   /* the sea model (ge_ocean.js has the FFT ocean) */
 const GE_WAVES=`
   uniform float uWaveH,uWaveL,uWind;
+#ifdef GE_FFTSEA
+  /* the FFT ocean (ge_ocean.js): three cascades of displacement (xyz) and foam in uFD, slopes in uFG; uFL = tile sizes and N; uFSV = slope variance per cascade and Hs */
+  uniform highp sampler2DArray uFD,uFG; uniform vec4 uFL,uFSV;
+  vec3 geFD(vec2 x,vec3 lod){ return textureLod(uFD,vec3(x/uFL.x,0.),lod.x).xyz+textureLod(uFD,vec3(x/uFL.y,1.),lod.y).xyz+textureLod(uFD,vec3(x/uFL.z,2.),lod.z).xyz; }
+  /* the sea height above a point: undo the sideways part of the displacement first (three fixed-point steps), as the example's waterHeight does */
+  float geFH(vec2 x){ vec2 u=x; for(int i=0;i<3;i++){ vec3 d=textureLod(uFD,vec3(u/uFL.x,0.),0.).xyz+textureLod(uFD,vec3(u/uFL.y,1.),0.).xyz; u=x-d.xz; } return geFD(u,vec3(0.)).y; }
+  /* p is the undisplaced position; g = the slope of the displaced surface, crest = foam cover (0..1) */
+  float geWave(vec2 p,float t,out vec2 g,out float crest){ vec4 ds=texture(uFG,vec3(p/uFL.x,0.))+texture(uFG,vec3(p/uFL.y,1.))+texture(uFG,vec3(p/uFL.z,2.)); g=ds.xy/max(vec2(1.)+ds.zw,vec2(.2));
+    vec4 a=texture(uFD,vec3(p/uFL.x,0.)), b=texture(uFD,vec3(p/uFL.y,1.)), c=texture(uFD,vec3(p/uFL.z,2.)); crest=clamp(.8*a.w+.5*b.w+.2*c.w,0.,1.); return a.y+b.y+c.y; }
+#else
   /* wind sea: 7 peaked waves spread ±54° round the wind; crest = how close the big waves are to breaking here */
   float geWave(vec2 p,float t,out vec2 g,out float crest){ float h=0., a=uWaveH, L=uWaveL, an=0.; g=vec2(0.); crest=0.;
     for(int i=0;i<7;i++){ float ang=uWind+(fract(float(i)*.618)-.5)*1.9; vec2 d=vec2(cos(ang),sin(ang)); float k=6.2832/L, ph=dot(d,p)*k-sqrt(9.8*k)*t+float(i)*2.4, sn=.5+.5*sin(ph), sp=pow(sn,1.7);
       h+=a*(2.*sp-1.); g+=d*a*k*1.7*pow(sn,.7)*cos(ph); if(i<4){ crest+=a*sp*sp*sp; an+=a; } a*=.72; L*=.63; }
-    crest/=max(an,1e-4); return h; }`;
+    crest/=max(an,1e-4); return h; }
+#endif
+`;
+/* the FFT ocean's sun on the water (from sea-state-ocean): GGX, its roughness from the slope variance the mesh cannot show at this pixel's footprint, so the glitter path
+   stays sharp up close and widens with distance. Fragment shaders only (it reads derivatives); q = the undisplaced position, L and sunC = the sun's direction and colour */
+const GE_SEASUN=`
+#ifdef GE_FFTSEA
+  vec3 geSeaSun(vec3 n,vec3 V,vec2 q,vec3 L,vec3 sunC){ vec3 v=-V, H=normalize(L+v); float NdV=max(dot(n,v),.03), NdL=max(dot(n,L),0.), NdH=max(dot(n,H),0.), VdH=max(dot(v,H),0.);
+    vec2 u0=q/uFL.x; float l0=log2(max(max(length(dFdx(u0)),length(dFdy(u0)))*uFL.w,1e-6)), var=uFSV.x*clamp(l0/6.,0.,1.)+uFSV.y*clamp((l0+log2(uFL.x/uFL.y))/6.,0.,1.)+uFSV.z*clamp((l0+log2(uFL.x/uFL.z))/6.,0.,1.);
+    float a=max(sqrt(.0007+var),.035), a2=a*a, dn=NdH*NdH*(a2-1.)+1., D=a2/(3.14159*dn*dn), kk=a*.5, G=(NdV/(NdV*(1.-kk)+kk))*(NdL/(NdL*(1.-kk)+kk)), Fs=.02+.98*pow(1.-VdH,5.);
+    return sunC*D*G*Fs/(4.*NdV); }
+#endif
+`;
 /* light shafts, spot lights and the atmospheric sky: see ge_lights.js */
 const GE_ORB_SHAPES=['The effect\'s own model','Sphere','Cube','Torus'];   /* the effect object's model: default, or one of the standard shapes */
 const GE_SHAFTS=['Off','Screen-space (GPU Gems 3)','Volumetric (shadow map)'];
@@ -166,7 +189,7 @@ const GameEngine={
       baseWater:{v:true,label:'Base is water (off = base is land)'}, oceanDepth:[32,2,120,.5,'Ocean floor depth (m)'] },
     Water:{ waterMode:{v:GE_WMODE[0],options:GE_WMODE,label:'Simulation'}, simSteps:{v:3,min:1,max:8,step:1,label:'Sim steps per frame',keep:true}, springRate:[.5,0,3,.01,'Spring flow (\u00d7)'], friction:[.5,0,4,.01,'Flow friction (\u00d7)'], evap:[0,0,5,.01,'Evaporation (\u00d7)'],
       bakeThr:[3,.2,40,.1,'Bake when change per step < (×0.01 mm)'], bakeAfter:[40,5,300,1,'Bake anyway after (s)'],
-      waterCol:'#0b7f90', absorb:[.2,.02,1.5,.01,'Depth absorption (per m of water)'], windSpeed:[14,0,30,.5,'Wind speed (m/s): waves, whitecaps, drift'], wind:[40,-180,180,1,'Wind direction (deg)'], waveH:[.3,0,2,.01,'Sea wave height at 10 m/s (m)'], waveL:[30,5,90,.5,'Sea wavelength (m)'], shoreFoam:[2,0,5,.05,'Shore foam and surf (\u00d7)'], swash:[1,0,3,.05,'Swash and wave run-up on the beach (\u00d7)'],
+      waterCol:'#0b7f90', absorb:[.2,.02,1.5,.01,'Depth absorption (per m of water)'], seaModel:{v:GE_SEAS[0],options:GE_SEAS,label:'Sea model (FFT ocean: three wave cascades, sea state from the wind speed)'}, fftRes:{v:'128 (phones)',options:['128 (phones)','256 (desktop)'],label:'FFT ocean: grid size',when:P=>P.seaModel===GE_SEAS[1]}, windSpeed:[14,0,30,.5,'Wind speed (m/s): waves, whitecaps, drift'], wind:[40,-180,180,1,'Wind direction (deg)'], waveH:{v:.3,min:0,max:2,step:.01,label:'Sea wave height at 10 m/s (m)',when:P=>P.seaModel!==GE_SEAS[1]}, waveL:{v:30,min:5,max:90,step:.5,label:'Sea wavelength (m)',when:P=>P.seaModel!==GE_SEAS[1]}, shoreFoam:[2,0,5,.05,'Shore foam and surf (\u00d7)'], swash:[1,0,3,.05,'Swash and wave run-up on the beach (\u00d7)'],
       foam:[1,0,3,.01,'Foam (\u00d7)'], foamSpeed:[3.4,.3,10,.05,'Foam starts at speed (m/s)'], refract:[.03,0,.12,.002,'Refraction (screen fraction)'], caustics:[.6,0,2,.01,'Caustics (\u00d7)'], shoreW:[10,2,20,.5,'Shoreline width (cells)'],
       planar:{v:true,label:'Planar reflection of land on the sea',keep:true} },
     'Erosion & relief':{ erosion:{v:.35,min:0,max:1,step:.01,label:'Rain erosion (0 = the old soft hills)',rebuild:1}, thermal:{v:.4,min:0,max:1,step:.01,label:'Talus slides',rebuild:1}, talus:{v:38,min:25,max:50,step:1,label:'Angle loose rock rests at (deg)',rebuild:1},
@@ -174,7 +197,7 @@ const GameEngine={
     'Plants on the ground':{ treeSpread:{v:.6,min:0,max:1,step:.01,label:'Spread trees out (0 = dense forests)'}, groundBlend:[.35,0,1.5,.01,'Plants fade into the ground over (m)'], roots:{v:true,label:'Root flare under trees and bushes'}, rootSize:[1,.4,2.5,.01,'Root flare size'] },
     'Effect object':{ orbFx:{v:'Chrome mirror (static cube map)',options:[],label:'Effect on the floating object'}, orbShape:{v:GE_ORB_SHAPES[0],options:GE_ORB_SHAPES,label:'Object model'}, orbCycle:[0,0,30,.5,'Change effect every (s; 0 = by hand)'], orbSpin:[1,0,4,.05,'Object spin (\u00d7)'], orbGlow:[1,0,4,.05,'Effect brightness (\u00d7)'],
       _note:'Effects from the FX Lab library, one at a time on the large floating object. Each effect starts on its own model (some have a special one: card, torus knot, cube); Object model swaps in the sphere, cube or torus for any effect. Bright parts bloom (Post \u00b7 Lens). The button "Next object effect" steps through them.' },
-    'Lens (engine)':{ taa:{v:true,label:'Temporal anti-aliasing (reuses the last frame: smooth edges, steady grass)'}, taaBlend:[.88,.5,.96,.01,'TAA: how much of the last frame is kept'], flare:{v:GE_FLARES[3],options:GE_FLARES,label:'Sun lens flare'}, flareI:[1,0,3,.05,'Flare strength (\u00d7)'], dof:[0,0,3,.05,'Depth of field (aperture; 0 = off)'], dofFocus:[0,0,2000,1,'Focus distance (m; 0 = whatever is at the centre)'], motionBlur:[0,0,1.5,.05,'Camera motion blur (shutter; 0 = off)'], chroma:[0,0,1,.01,'Chromatic aberration (0 = off)'],
+    'Lens (engine)':{ autoExp:{v:true,label:'Auto exposure (eases toward the scene\'s brightness, as sea-state-ocean does: a low sun no longer burns the sky and sea to white)',keep:true}, autoExpKey:{v:.28,min:.05,max:1.5,step:.01,label:'Auto exposure: key (higher = brighter)',when:P=>P.autoExp!==false}, taa:{v:true,label:'Temporal anti-aliasing (reuses the last frame: smooth edges, steady grass)'}, taaBlend:[.88,.5,.96,.01,'TAA: how much of the last frame is kept'], flare:{v:GE_FLARES[3],options:GE_FLARES,label:'Sun lens flare'}, flareI:[1,0,3,.05,'Flare strength (\u00d7)'], dof:[0,0,3,.05,'Depth of field (aperture; 0 = off)'], dofFocus:[0,0,2000,1,'Focus distance (m; 0 = whatever is at the centre)'], motionBlur:[0,0,1.5,.05,'Camera motion blur (shutter; 0 = off)'], chroma:[0,0,1,.01,'Chromatic aberration (0 = off)'],
       _note:'Bloom, HDR tone mapping (ACES, AgX, PBR Neutral), vignette and grain are in Post \u00b7 Lens and Post \u00b7 Color below. Anti-aliasing is in this panel (FXAA).' },
     'Light shafts and spot lights':{ shafts:{v:GE_SHAFTS[2],options:GE_SHAFTS,label:'Sun light shafts'}, shaftI:[.8,0,4,.05,'Shafts: strength (\u00d7)'], shaftSteps:[16,6,32,1,'Shafts: march steps (volumetric)'],
       shaftDist:[160,30,600,10,'Shafts: reach (m, volumetric)'], shaftG:[.72,0,.95,.01,'Shafts: forward scattering (g)'],
@@ -220,12 +243,17 @@ const GameEngine={
       precision highp float; precision highp int; precision highp sampler2D; invariant gl_Position; uniform sampler2D uT; uniform mat4 uVP; ${GE_GRID} ${GE_BEND} out vec3 vP;
       void main(){ bool e; ivec2 c=geCell(e); vec2 xz=geXZ(c,e); vP=vec3(xz.x,texelFetch(uT,c,0).r,xz.y); gl_Position=uVP*vec4(geBend(vP),1.); }`;
     const WVS=`#version 300 es
-      precision highp float; precision highp int; precision highp sampler2D; uniform sampler2D uT,uW; uniform mat4 uVP; uniform float uTime; ${GE_GRID} ${GE_WAVES} ${GE_BEND} out vec3 vP;
+      precision highp float; precision highp int; precision highp sampler2D; uniform sampler2D uT,uW; uniform mat4 uVP; uniform float uTime; ${GE_GRID} ${GE_WAVES} ${GE_BEND} out vec3 vP; out vec2 vQ;
       void main(){ bool e; ivec2 c=geCell(e); vec4 t=texelFetch(uT,c,0); float d=texelFetch(uW,c,0).r, y;
         if(d>.01) y=t.r+d; else if(t.a>.5&&t.r<-.5) y=0.; /* open sea the simulation keeps dry (its outer rim): the sea is still there */ else { float s=0., k=0.; /* dry vertex: continue the neighbours' water level so the surface meets the bank at the true waterline */
           for(int i=0;i<4;i++){ ivec2 q=clamp(c+(i==0?ivec2(-1,0):i==1?ivec2(1,0):i==2?ivec2(0,-1):ivec2(0,1)),ivec2(0),ivec2(uN-1)); float dn=texelFetch(uW,q,0).r; if(dn>.01){ s+=texelFetch(uT,q,0).r+dn; k+=1.; } }
           y=k>0.?min(s/k,t.r):t.r-1.; }
-        vec2 xz=geXZ(c,e), g; float cr; if(!e) y+=geWave(xz,uTime,g,cr)*t.a*smoothstep(.3,4.,d);
+        vec2 xz=geXZ(c,e), g; float cr; vQ=xz;
+#ifdef GE_FFTSEA
+        if(!e){ float cs=uS/float(uN)*float(uStride); vec3 lod=log2(max(vec3(cs)/(uFL.xyz/uFL.w),vec3(1.))); vec3 fd=geFD(xz,lod)*t.a*smoothstep(.3,4.,d); xz+=fd.xz; y+=fd.y; }   /* choppy: the FFT moves the surface sideways too, filtered to the mesh's spacing */
+#else
+        if(!e) y+=geWave(xz,uTime,g,cr)*t.a*smoothstep(.3,4.,d);
+#endif
         vP=vec3(xz.x,y,xz.y); gl_Position=uVP*vec4(geBend(vP),1.); }`;
     this.p={
       /* ---- water simulation (virtual pipes). W = depth, velocity xz, foam · Fl = outflow to -x,+x,-z,+z ---- */
@@ -262,7 +290,7 @@ const GameEngine={
           c+=uSunC*.018*.4224/pow(max(1.5776-1.52*mu,1e-3),1.5)*smoothstep(-.05,.1,rd.y)*smoothstep(-.2,.05,uSunL.y); o=vec4(c,1.); }`),
       bgCube:geProgram(GE_HEAD+`in vec2 vUv; layout(location=0) out vec4 o0; ${FXR.glsl.cam} uniform samplerCube uSkyCube; void main(){ o0=vec4(textureLod(uSkyCube,rayDir(vUv),0.).rgb,6e4); }`),
       bgTex:geProgram(GE_HEAD+`in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uS; void main(){ o0=vec4(texture(uS,vUv).rgb,6e4); }`),
-      final:geProgram(GE_HEAD+`in vec2 vUv; out vec4 o; ${FXR.glsl.cam} uniform sampler2D uScene,uCl,uM,uSky; uniform samplerCube uSkyCube; uniform vec2 uPx,uClK,uDF; uniform vec4 uSlab,uLens,uFl; uniform vec3 uFlC; uniform float uFogSky; uniform vec3 uPRo,uPF,uPR,uPU; uniform sampler2D uLx; uniform vec3 uLxK; uniform float uNight,uDeep,uWB,uFade;
+      final:geProgram(GE_HEAD+`in vec2 vUv; out vec4 o; ${FXR.glsl.cam} uniform sampler2D uScene,uCl,uM,uSky; uniform samplerCube uSkyCube; uniform vec2 uPx,uClK,uDF; uniform vec4 uSlab,uLens,uFl; uniform vec3 uFlC; uniform float uFogSky; uniform vec3 uPRo,uPF,uPR,uPU; uniform sampler2D uLx; uniform vec3 uLxK; uniform float uNight,uDeep,uWB,uFade,uAE;
         float Lm(vec3 c){ return dot(c/(1.+c),vec3(.299,.587,.114)); }
         /* distance haze ends in the sky that is actually behind it, so the far sea meets the cloud engine's horizon without a seam. Sky pixels (huge distance) map to the
            sky texture too, which keeps filtered taps across the horizon clean; each sky pixel is held close to the rows above and below it, which drops the flecks of the cloud engine's own ground */
@@ -272,8 +300,11 @@ const GameEngine={
            distant pop-in are never seen sharp. Its distance grows with the camera's height, so views from above stay clear */
         float dfK(float d){ return uDF.y>0.?smoothstep(uDF.x,uDF.y,d):0.; }
         vec3 fogSky(vec2 uv){ if(uFogSky>.5) return skyAt(uv); vec3 rd=rayDir(uv); return textureLod(uSkyCube,normalize(vec3(rd.x,max(rd.y,.015),rd.z)),0.).rgb; }
-        vec3 S(vec2 uv){ vec4 q=texture(uScene,uv); if(q.a>5.5e4) return q.rgb; float f=max(uFogSky>.5?fadeK(q.a):0.,dfK(q.a)); return f>0.?mix(q.rgb,fogSky(uv),f):q.rgb; }
-        void main(){ vec4 m=texture(uScene,vUv); float fd=m.a<5.5e4?max(uFogSky>.5?fadeK(m.a):0.,dfK(m.a)):1.; vec3 col=S(vUv);
+        /* distances are read from the nearest texel, never filtered: a filtered tap across an edge between something near and the sky (6.5e4) makes up a distance of
+           tens of km, which the fog then paints as a dark or hazy line (it showed inside see-through effects); colours are still filtered */
+        float Dn(vec2 uv){ return texelFetch(uScene,ivec2(clamp(uv,0.,.99999)*vec2(textureSize(uScene,0))),0).a; }
+        vec3 S(vec2 uv){ vec4 q=texture(uScene,uv); q.a=Dn(uv); if(q.a>5.5e4) return q.rgb; float f=max(uFogSky>.5?fadeK(q.a):0.,dfK(q.a)); return f>0.?mix(q.rgb,fogSky(uv),f):q.rgb; }
+        void main(){ vec4 m=texture(uScene,vUv); m.a=Dn(vUv); float fd=m.a<5.5e4?max(uFogSky>.5?fadeK(m.a):0.,dfK(m.a)):1.; vec3 col=S(vUv);
           if(uSlab.w>.5){ vec3 nw=S(vUv+vec2(-1.,-1.)*uPx), ne=S(vUv+vec2(1.,-1.)*uPx), sw=S(vUv+vec2(-1.,1.)*uPx), se=S(vUv+vec2(1.,1.)*uPx);
             float a=Lm(nw), b=Lm(ne), c=Lm(sw), d=Lm(se), e=Lm(col), mn=min(e,min(min(a,b),min(c,d))), mx=max(e,max(max(a,b),max(c,d)));
             vec2 dir=vec2(-((a+b)-(c+d)),(a+c)-(b+d)); float rc=1./(min(abs(dir.x),abs(dir.y))+max((a+b+c+d)*.03125,1./128.)); dir=clamp(dir*rc,vec2(-8.),vec2(8.))*uPx;
@@ -286,7 +317,7 @@ const GameEngine={
               if(dot(vel,vel)>1e-7){ vec3 acc=col; for(int i=1;i<6;i++) acc+=S(vUv-vel*(float(i)/5.)); col=acc/6.; } } }
           if(uLens.x>0.){ /* depth of field: the further a point is from the focus distance (in lens terms, 1/d), the wider it is spread */
             float fd0=uLens.y>0.?uLens.y:texture(uScene,vec2(.5,.48)).a, coc=min(abs(1./max(fd0,.5)-1./max(m.a,.5))*uLens.x*900.,14.);
-            if(coc>.6){ vec3 acc=col; float wsum=1.; for(int i=0;i<10;i++){ float an=float(i)*2.39996, rr=sqrt((float(i)+.5)/10.)*coc; vec2 uv2=vUv+vec2(cos(an),sin(an))*rr*uPx; float d2=texture(uScene,uv2).a, c2=min(abs(1./max(fd0,.5)-1./max(d2,.5))*uLens.x*900.,14.), w2=d2<m.a-.5?smoothstep(.3,2.,c2):1.;   /* a sharp thing in front does not smear over the blur behind it */
+            if(coc>.6){ vec3 acc=col; float wsum=1.; for(int i=0;i<10;i++){ float an=float(i)*2.39996, rr=sqrt((float(i)+.5)/10.)*coc; vec2 uv2=vUv+vec2(cos(an),sin(an))*rr*uPx; float d2=Dn(uv2), c2=min(abs(1./max(fd0,.5)-1./max(d2,.5))*uLens.x*900.,14.), w2=d2<m.a-.5?smoothstep(.3,2.,c2):1.;   /* a sharp thing in front does not smear over the blur behind it */
                 acc+=S(uv2)*w2; wsum+=w2; } col=mix(col,acc/wsum,smoothstep(.6,2.,coc)); } }
           /* clouds are real volumes above the world: where the view ray enters the cloud layer before it reaches the scene, lay the cloud buffer over it */
           if(uSlab.z>.5&&m.a<5e4){ vec3 rd=rayDir(vUv); float t0=0.; if(uRo.y<uSlab.x) t0=rd.y>1e-4?(uSlab.x-uRo.y)/rd.y:1e9; else if(uRo.y>uSlab.y) t0=rd.y<-1e-4?(uSlab.y-uRo.y)/rd.y:1e9;
@@ -326,7 +357,7 @@ const GameEngine={
                 float dt=smoothstep(.55,.8,noise(vec3(vUv*8.,3.))*.6+noise(vec3(vUv*17.,5.))*.4)+step(.997,fract(sin(dot(floor(vUv*vec2(60.,40.)),vec2(12.99,78.23)))*43758.5))*.5;
                 f+=uFlC*dt*exp(-r*2.5)*wd*.35; }
               col+=f*v*uFl.y; } }
-          o=vec4(col,1.); }`),
+          o=vec4(col*uAE,1.); }   /* auto exposure (ge_exposure.js) */`),
       csBake:geProgram(RL_HEAD+`in vec2 vUv; out vec4 o; uniform vec3 uSunL; uniform float uHalf;
         void main(){ vec2 xz=(vUv*2.-1.)*uHalf+uSunL.xz*(700./max(uSunL.y,.15)), cp=xz/700.*1.4; o=vec4(1.-.85*smoothstep(.5,.85,fbm(vec3(cp,1.7),5))); }`),   /* the skybox's cloud pattern, seen from below a 700 m ceiling and slid along the sun */
       /* ---- roads: a ribbon on the ground, textured along its length ---- */
@@ -458,7 +489,8 @@ const GameEngine={
           float bd=length(vP.xz-uBrush.xy); lit+=vec3(1.,.8,.2)*uBrush.w*(smoothstep(.07,0.,abs(bd/uBrush.z-1.))+.2*step(bd,uBrush.z*.05));
           o0=vec4(fin?geFog(lit*uExp,V,dist):lit,min(dist,4.9e4)); }`,TVS),
       /* ---- water surface ---- */
-      water:geProgram(GE_HEAD+`in vec3 vP; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES}
+      water:geProgram(GE_HEAD+`in vec3 vP; in vec2 vQ; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES}
+${GE_SEASUN}
         uniform sampler2D uT,uW,uSh,uScene,uPl; uniform samplerCube uSkyCube; uniform vec2 uRes; uniform vec3 uWCol; uniform float uAbs,uFoamI,uFoamV,uRefr,uPlanar,uWindK,uShoreF,uLodD; uniform vec3 uRefD;
         vec3 skyRefl(vec3 R){ vec3 c=textureLod(uSkyCube,R,0.).rgb; if(uSkyMode==0){
             if(uRefD.y>.05){ float a=dot(texture(uSkyF,vec2(.5,.85)).rgb,vec3(.3,.6,.1)), b=dot(textureLod(uSkyCube,uRefD,3.).rgb,vec3(.3,.6,.1)); c*=clamp((a+.02)/(b+.02),.5,1.8); }
@@ -469,7 +501,7 @@ const GameEngine={
         void main(){ vec2 uv=clamp(vP.xz/uS+.5,0.,1.); vec4 t=texture(uT,uv), w=texture(uW,uv), sh=texture(uSh,uv); float dW=vP.y-t.r; if(dW<0.) discard;
           float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist; vec2 suv=gl_FragCoord.xy/uRes;
           vec3 ng=normalize(cross(dFdx(vP),dFdy(vP))); if(ng.y<0.) ng=-ng;
-          float oc=t.a*smoothstep(.2,3.5,dW), fade=1./(1.+dist*.006); vec2 wg, wdir=vec2(cos(uWind),sin(uWind)); float crest, wh=geWave(vP.xz,uTime,wg,crest);
+          float oc=t.a*smoothstep(.2,3.5,dW), fade=1./(1.+dist*.006); vec2 wg, wdir=vec2(cos(uWind),sin(uWind)); float crest, wh=geWave(vQ,uTime,wg,crest);
           /* flow map: two phases of the ripple and foam patterns slide along the baked velocity and cross-fade */
           vec2 fl=w.gb+wdir*uWindK*1.3*t.a; float sp=length(w.gb), ph=uTime*.35, p0=fract(ph), p1=fract(ph+.5), bl=abs(p0-.5)*2.;
           vec2 rg=dist<uLodD*2.5?mix(ripG(vP.xz*.9-fl*p0*1.4),ripG(vP.xz*.9-fl*p1*1.4+3.7),bl)*(.25+.5*min(sp,3.))*.45:vec2(0.);
@@ -479,10 +511,19 @@ const GameEngine={
           float thick=clamp(sc.a-dist,0.,60.)+400.*t.a*smoothstep(.4,.492,max(abs(uv.x-.5),abs(uv.y-.5))); vec3 T=exp(-thick*uAbs*vec3(1.,.22,.12));   /* toward the edge of the map the sea deepens to open ocean, the colour the planet's sea continues with */
           int ci; float shd=mix(1.,geShadow(vP,vec3(0.,1.,0.),ci),.55);   /* water takes shadows softly: it mostly shows the sky it reflects and the light scattered inside it */
           vec3 body=sc.rgb*T+uWCol*(uSunC*(.25+.75*shd)*max(uSunL.y,0.)*.35+uAmbS*.6)*uExp*(1.-T.g)+uWCol*uSunC*uExp*shd*max(wh,0.)/max(uWaveH*2.5,.05)*.1*oc;
+#ifdef GE_FFTSEA
+          { vec4 d0=texture(uFG,vec3(vQ/uFL.x,0.)); vec2 s0=d0.xy/max(vec2(1.)+d0.zw,vec2(.2)); vec3 Nm=normalize(vec3(-s0.x,1.,-s0.y)); float Hn=max(wh/max(uFSV.w*.5,.25)+.15,0.);
+            float k1=Hn*pow(clamp(dot(uSunL,V),0.,1.),4.)*pow(clamp(.5-.5*dot(uSunL,Nm),0.,1.),3.), k2=pow(clamp(dot(-V,Nm),0.,1.),2.);
+            body=sc.rgb*T+(uWCol*(uSunC*(.25+.75*shd)*max(uSunL.y,0.)*.35+uAmbS*.6)+vec3(.022,.1,.08)*uSunC*shd*(k1*2.4+k2*.06+max(dot(n,uSunL),0.)*.03))*uExp*(1.-T.g); }   /* light through the crests (the example's subsurface term) */
+#endif
           vec3 R=reflect(V,n); R.y=abs(R.y)+.02; R=normalize(R); vec3 refl=skyRefl(R);
           if(uPlanar>.5){ vec4 pr=textureLod(uPl,suv+n.xz*.04*fade,0.); refl=mix(refl,pr.rgb,smoothstep(.15,.85,pr.a)*t.a*smoothstep(1.5,.4,abs(vP.y-uSea))); }
           float F=(.02+.98*pow(1.-max(dot(n,-V),.06+.2*fade),5.))*.9;   /* the same rough-sea Fresnel the open sea beyond the map uses, so the two meet without a seam */
+          #ifdef GE_FFTSEA
+          vec3 col=mix(body,refl,F)+geSeaSun(n,V,vQ,uSunL,uSunC)*uExp*shd;
+#else
           vec3 col=mix(body,refl,F)+uSunC*uExp*pow(max(dot(R,uSunL),0.),350.)*4.*shd;
+#endif
           float st=1.-ng.y, shore=pow(1.-smoothstep(.72,.985,sh.r),.8)*.7*(1.-t.a*smoothstep(4.,10.,-t.r)) /* deep open sea is no shoreline, whatever the simulation's rim says */, lap=.5+.5*sin(shore*9.-uTime*1.6+noise(vec3(vP.xz*.2,1.))*6.);
           float lap2=pow(.5+.5*sin(shore*16.-uTime*2.3+noise(vec3(vP.xz*.35,4.))*5.),3.), wk=min(uWindK,2.);
           float brk=smoothstep(.72,.96,.5+.5*sin(dW*3.4+uTime*1.3+noise(vec3(vP.xz*.11,2.))*7.))*(.4+.6*noise(vec3(vP.xz*.5,uTime*.3)));   /* lines of breakers rolling in over the shelf */
@@ -996,7 +1037,7 @@ Object.assign(GameEngine,{
       gl.disable(gl.CULL_FACE); gl.bindVertexArray(quadVAO); gl.activeTexture(gl.TEXTURE0); };
     const visM=this.bucketsVis(FXR.planes(VP),0);   /* which of the 256 ground buckets the camera can see: terrain, water and plants all use it */
     if(geoOn) this.vegCull(P,eye,VP,F);
-    const SU=this.spotU(P);
+    this.oceanStep(P,Math.min(this.lastDt||.016,.1)); const SU=this.spotU(P);   /* the FFT ocean's cascades for this frame (nothing when the analytic sea is on) */
     gl.bindFramebuffer(gl.FRAMEBUFFER,this.atlas.fb); gl.viewport(0,0,2048,2048); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.enable(gl.SCISSOR_TEST); if(!this.shC) this.shC=[]; F.shDrawn=0; F.spSh=0;
     for(let i=0;i<NC&&geoOn;i++){ const iv=F.shInt[i]; if(this.shC[i]&&iv>1&&(this.frameN+i)%iv!==0) continue;   /* cached cascade: keep the matrix it was drawn with */
       this.shC[i]=csm.mats[i]; this.atlas.tile(i); gl.scissor((i%2)*1024,(i>>1)*1024,1024,1024); gl.clear(gl.DEPTH_BUFFER_BIT); const ss=F.stride>=2?4:2, M2=Math.floor((N-1)/ss);
@@ -1009,10 +1050,10 @@ Object.assign(GameEngine,{
         plants(true,{uVP:SM,uTime:this.time,uWindK:wk,uWind:P.wind*D},false); this.objDraw(true,{uVP:SM},spl); F.spSh=1; } } this.spOn=!!SM;
     gl.disable(gl.SCISSOR_TEST); this.shDirty=false; this.pm('sun shadow cascades');
     const bt=this.time-this.brush[2], ID4=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
-    const U={...G0(),...SU,uSpM:SM||ID4,uSpSh:SM?1:0,uWx:{tex:csR?CloudSurf.tWeather:RF.dummy2D().tex},uCSp:[ck,P.cloudShadow,P.coverage],...this.cloudShadowU(P,csR,L,HW2,ck,cwind),uCSo:[cwind*Math.cos(.336),cwind*Math.sin(.336)],...this.mats(P),...FXR.csmU(this.atlas,{mats:this.shC,splits:csm.splits},NC,P.pcf,ID4),uLodD:F.shaderLod,uTS:this.texScale(P),uSw:[clamp((P.waveH*wk*1.7+.1+.12*wk)*P.swash,0,3.5),5+P.waveL/12,Math.cos(P.wind*D),Math.sin(P.wind*D)],uSh:this.Sh.read,uStride:{i:stride},uEye:eye,uCamF:cam.f,uCR:cam.r,uCU:cam.u,uAspect:aspect,uZoom:zoom,uSunL:L,uSunC:sunC,uAmbS:ambS,uAmbG:ambG,uFogC:fogC,uFog:P.fog*.0012*(1-atmK),uFogH:PN?P.hazeH:0,uBendR:Rp,
+    const U={...G0(),...SU,...this.oceanU(P),uSpM:SM||ID4,uSpSh:SM?1:0,uWx:{tex:csR?CloudSurf.tWeather:RF.dummy2D().tex},uCSp:[ck,P.cloudShadow,P.coverage],...this.cloudShadowU(P,csR,L,HW2,ck,cwind),uCSo:[cwind*Math.cos(.336),cwind*Math.sin(.336)],...this.mats(P),...FXR.csmU(this.atlas,{mats:this.shC,splits:csm.splits},NC,P.pcf,ID4),uLodD:F.shaderLod,uTS:this.texScale(P),uSw:[clamp((P.waveH*wk*1.7+.1+.12*wk)*P.swash,0,3.5),5+P.waveL/12,Math.cos(P.wind*D),Math.sin(P.wind*D)],uSh:this.Sh.read,uStride:{i:stride},uEye:eye,uCamF:cam.f,uCR:cam.r,uCU:cam.u,uAspect:aspect,uZoom:zoom,uSunL:L,uSunC:sunC,uAmbS:ambS,uAmbG:ambG,uFogC:fogC,uFog:P.fog*.0012*(1-atmK),uFogH:PN?P.hazeH:0,uBendR:Rp,
       uSea:0,uSeaOn:this.baseWater?1:0,uBias:P.bias,uExp:P.exposure,uSkyF:this.skyF,uSkyMode:{i:skyMode},uBeachH:P.beachH,uRockS:P.rockSlope,uRel:{tex:this.relT},uRelM:{tex:this.relMT},uRelK:P.relief,uRelO:P.occlusion,uRelS:P.scree,uSnowH:P.snowH,uBlend:P.blend,uBlendN:P.blendN,uSteep:{i:P.steepRock?1:0},uHB:P.texBlend,uBump:P.texBump,uNrm:P.texNormal,uPar:P.parallax,uWetI:P.wet,uCaust:P.caustics,
       uView:{i:view},uBrush:[this.brush[0],this.brush[1],P.brushR,clamp(1.6-bt,0,1)],uPlants:{tex:this.plT},uPlants2:{tex:this.plT2},uClip:{i:0},uClipY:0,uVP:VP,uBake:{i:0},uMac:{tex:RF.dummy2D().tex},uMacD:[0,1,0],uGB:[.35,0]};
-    GE_VF=[U.uSpP&&U.uSpP[3]>0?'':'NOSPOT',csR?'':'NOCLOUDSH'].filter(Boolean).join(',');   /* features off for this whole frame: their code is compiled out (see geUse) */
+    GE_VF=[U.uSpP&&U.uSpP[3]>0?'':'NOSPOT',csR?'':'NOCLOUDSH',U.uFD?'FFTSEA':''].filter(Boolean).join(',');   /* features off for this whole frame: their code is compiled out (see geUse) */
     this.macTick(P,U,fin); this.wxApply(P,U);   /* weather: haze and a dimmer sun */
     const world=(U2,refl)=>{ geUse(this.p.terrain,U2); gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT); gl.uniform1i(this.p.terrain.u.uMat,14); gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT2); gl.uniform1i(this.p.terrain.u.uMat2,13); gl.activeTexture(gl.TEXTURE0); gl.bindVertexArray(emptyVAO); this.gridDraw(stride,refl?this.bucketsVis(FXR.planes(U2.uVP),2):visM); gl.depthMask(true); if(fin) plants(false,U2,refl); };
     this.pm('setup, ground bake');
@@ -1036,7 +1077,7 @@ Object.assign(GameEngine,{
       target(this.fin); gl.bindVertexArray(emptyVAO); this.gridDraw(stride,visM,true); gl.bindVertexArray(quadVAO); this.orbDraw(P,U); this.wxDraw(P,U,VP); } gl.disable(gl.DEPTH_TEST); this.pm('water, effect object'); if(geoK===1) this.lightsDraw(P,U,eye,cam,zoom,aspect,w,h);   /* light shafts and the spot light's beam */
       this.pm('light shafts, spot beam'); let scT=this.fin; if(PN&&atmK>.001) scT=this.atmoDraw(P,{...PN,atmK,zoom,aspect},this.fin,g);   /* the air, over everything */
       this.pm('atmosphere'); const FL=this.flareU(P,PN?PN.camB:cam,zoom,aspect,PN?[2.85,2.78,2.62]:sunC);
-      if(geoK!==1) this.lxOn=0; geUse(this.p.final,{...FXR.camU(eye,cam,zoom,aspect),...this.lxU(),uScene:scT,uFl:FL.u,uFlC:FL.c,uCl:{tex:csR?CloudSurf.tHist[CloudSurf.hi]:RF.dummy2D().tex},uM:{tex:csR?csR.meter:RF.dummy2D().tex},uSky:csR?this.skyF:{tex:RF.dummy2D().tex},uLens:[P.dof,P.dofFocus,this.pcamPrev?P.motionBlur:0,P.chroma],uPRo:(this.pcamPrev||cam).ro,uPF:(this.pcamPrev||cam).f,uPR:(this.pcamPrev||cam).r,uPU:(this.pcamPrev||cam).u,uFade:csR?Math.max(P.fog,.12)*.0012*(1-geSS(1500,4000,alt)):0,uClK:[volK,PN?Math.max(6000,4*alt):1e9],uPx:[1/w,1/h],uSlab:[1340/ck,9340/ck,csR&&P.cloudRise?1:0,P.aa?1:0],uNight:csR?csR.night:0,uDeep:csR?csR.deep:0,uWB:csR?csR.wb:0,uDF:P.distFog>0?[(P.distFog+Math.max(agl0,0)*12)*.3,P.distFog+Math.max(agl0,0)*12]:[0,0],uFogSky:csR?1:0}); RF.bindCube(this.p.final,'uSkyCube',this.sky.tex,12); gl.activeTexture(gl.TEXTURE0); const TA=this.taaOn?this.taaInit(w,h):null; target(TA?TA.cur:out); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); if(TA) this.taaResolve(P,eye,cam,zoom,aspect,scT,out); }
+      if(geoK!==1) this.lxOn=0; geUse(this.p.final,{...FXR.camU(eye,cam,zoom,aspect),...this.lxU(),uScene:scT,uFl:FL.u,uFlC:FL.c,uCl:{tex:csR?CloudSurf.tHist[CloudSurf.hi]:RF.dummy2D().tex},uM:{tex:csR?csR.meter:RF.dummy2D().tex},uSky:csR?this.skyF:{tex:RF.dummy2D().tex},uLens:[P.dof,P.dofFocus,this.pcamPrev?P.motionBlur:0,P.chroma],uPRo:(this.pcamPrev||cam).ro,uPF:(this.pcamPrev||cam).f,uPR:(this.pcamPrev||cam).r,uPU:(this.pcamPrev||cam).u,uFade:csR?Math.max(P.fog,.12)*.0012*(1-geSS(1500,4000,alt)):0,uClK:[volK,PN?Math.max(6000,4*alt):1e9],uPx:[1/w,1/h],uSlab:[1340/ck,9340/ck,csR&&P.cloudRise?1:0,P.aa?1:0],uAE:this.ae??1,uNight:csR?csR.night:0,uDeep:csR?csR.deep:0,uWB:csR?csR.wb:0,uDF:P.distFog>0?[(P.distFog+Math.max(agl0,0)*12)*.3,P.distFog+Math.max(agl0,0)*12]:[0,0],uFogSky:csR?1:0}); RF.bindCube(this.p.final,'uSkyCube',this.sky.tex,12); gl.activeTexture(gl.TEXTURE0); const TA=this.taaOn?this.taaInit(w,h):null; target(TA?TA.cur:out); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); if(TA) this.taaResolve(P,eye,cam,zoom,aspect,scT,out); if(fin) this.aeStep(P,out,this.lastDt||.016); }
     else pass(PP.blit,{uSrc:g.T[0]},out);
     this.pcamPrev={ro:eye.slice(),f:cam.f,r:cam.r,u:cam.u};
     this.pm('final pass'); this.pmEnd(); if(this.time-(this.statT??-9)>.25||(this.prof&&this.prof.on)){ this.statT=this.time;   /* the read-out text is rebuilt four times a second, not every frame */
@@ -1119,7 +1160,7 @@ Object.assign(GameEngine,{
     const ATM=`uniform sampler2D uTrans; uniform vec4 uAtm; uniform vec3 uSunSpace;
       vec3 transL(float h,float mu){ return texture(uTrans,vec2(.5+.5*sign(mu)*sqrt(abs(mu)),sqrt(clamp(h/uAtm.z,0.,1.)))).rgb; }
       float hash3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }`;
-    const prog=geProgram(GE_HEAD+`in vec2 vUv; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${ATM}
+    const prog=geProgram(GE_HEAD+`in vec2 vUv; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${GE_SEASUN} ${ATM}
       uniform vec3 uRoB,uFB,uRB,uUB,uWCol,uRefD; uniform float uPR,uH,uClK,uClFar,uGeo,uMacOn,uShellH,uBandK,uAtmK,uPlanar,uWindK,uDrift,uCT,uCSpan; uniform vec2 uRes;
       uniform samplerCube uSkyCube,uCubeA,uCubeB; uniform sampler2D uMac,uT,uW,uPlants,uPl; uniform mat4 uVP;
       /* a direction in the planet's frame -> the frame of the ground at the point whose up is n (so the sky, the sun and reflections are local to each place) */
@@ -1148,7 +1189,11 @@ Object.assign(GameEngine,{
         vec3 R=reflect(V,nn); R.y=abs(R.y)+.02; R=normalize(R); vec3 refl=mix(skyRefl(R)*mix(.25,1.,min(rel,1.)),amb*1.6+vec3(.01,.02,.04),uAtmK);
         if(uPlanar>.5&&dist<3000.){ vec4 pr=textureLod(uPl,gl_FragCoord.xy/uRes+nn.xz*.04*fade,0.); refl=mix(refl,pr.rgb,smoothstep(.15,.85,pr.a)); }
         float F=(.02+.98*pow(1.-max(dot(nn,-V),.06+.2*fade),5.))*.9; vec3 wc=mix(mix(uWCol,uWCol*.55,deep),uWCol*vec3(.7,1.7,1.5)+vec3(.01,.05,.05),shallow);
+#ifdef GE_FFTSEA
+        vec3 c=mix(wc*(sun*(.25+.75*sh)*max(Lc.y,0.)*.35+amb*.6)*uExp,refl,F)+geSeaSun(nn,V,q,Lc,sun)*uExp*sh*step(0.,Lc.y);   /* the FFT ocean's glitter, rougher with distance */
+#else
         vec3 c=mix(wc*(sun*(.25+.75*sh)*max(Lc.y,0.)*.35+amb*.6)*uExp,refl,F)+sun*uExp*sh*pow(max(dot(R,Lc),0.),mix(40.,350.,fade))*mix(1.1,4.,fade)*step(0.,Lc.y);   /* far away the sea is rough: a broad sun glitter */
+#endif
         if(dist<1000.){ float wk=min(uWindK,2.), gust=noise(vec3(q*.022+uTime*.03,5.))*.7+noise(vec3(q*.07-uTime*.04,8.))*.45, cap=smoothstep(.76-.16*min(wk,1.6),.97,cr*(.55+.6*gust))*wk*1.2/(1.+dist*.0012)*(1.-smoothstep(450.,1000.,dist));
           c=mix(c,(sun*(.25+.75*sh)*max(Lc.y*.8+.2,0.)*.32+amb*1.5)*uExp,clamp(cap*.75*(1.-shallow),0.,1.)); }
         return c; }
@@ -1244,7 +1289,9 @@ CREDITS[0][1].push(['Game Engine planet','The flat world as a chart of a sphere 
        { name, from, blend, glsl }
      name   what the dropdown shows
      from   the FX Lab effect it comes from (for the credits and the index)
-     blend  'opaque' (writes depth), 'alpha' (see-through, back faces drawn first), 'add' (pure light: rgb is added as it is, and a is only the density that fog and light shafts see)
+     blend  'opaque' (writes depth), 'alpha' (see-through, back faces drawn first), 'add' (pure light: rgb is added as it is, and a is only the density that fog and light shafts see),
+            'premul' (gEm is added and a is how much of what is behind it is covered: it can dim the background and add light, like the examples' own compositing)
+     pad    optional: draw the mesh this much larger than the object (halos, lensing), with orbRay() to march the effect's own ray
      glsl   one function:  vec4 fx(vec3 p, vec3 n, vec3 V, float t)
               p = the point on the unit sphere in the sphere's own (turning) space      n = world normal      V = view direction (eye to point)      t = seconds
             Return rgb = surface colour that the sun and sky light (only used when gLit > 0) and a = opacity.
@@ -1255,6 +1302,42 @@ CREDITS[0][1].push(['Game Engine planet','The flat world as a chart of a sphere 
            pattern repeats a whole number of times. One mesh, one call per pass. A program is compiled the first time its effect is shown, so unused effects cost nothing.
    ===================================================================== */
 const GE_ORBFX_OFF='Off (plain material)';
+/* Fire Orb Shield (new_effects37), shared by the two fire orbs: its flame layers, colour ramp (cool, mid, hot), soot pool, rim, crackles and halo, in the object's own space */
+const GE_FOS_GLSL=`
+      const vec3 foMid=vec3(1.,.101,.0023), foHot=vec3(1.,.797,.358);
+      vec3 foRamp(float t){ t=clamp(t,0.,1.6); return t<.3?mix(vec3(0.),vec3(.198,.0008,0.),t/.3):t<.68?mix(vec3(.198,.0008,0.),foMid,(t-.3)/.38):mix(foMid,foHot,min((t-.68)/.6,1.)); }
+      vec3 foFlame(vec3 dir,float seed,float T,float spd){ vec3 fq=dir*vec3(2.6,1.3,2.6)+vec3(seed,-T*spd*.6,seed*.7);
+        vec3 w=vec3(noise(fq*.7+vec3(T*.15,0.,0.)),noise(fq*.7+vec3(5.2,T*.11,1.3)),noise(fq*.7+vec3(2.,7.,T*.13)))-.5;
+        float n=fbm(fq+w*1.5,4), d=n+.3*(.5-dir.y*.5)-.53, fil=exp(-d*d/.00018), dens=smoothstep(0.,.05,d)+fil*.35; return foRamp(clamp(d*3.,0.,1.5)+fil*.8)*dens*1.3; }
+      /* glass = 1: the whole shield (soot, rim, crackles, dark glass); 0: the flame layers alone */
+      vec4 foShield(vec3 V,float T,float spd,float Int,float Soot,float Shell,float glass){ vec3 ro,rd; gLit=0.; gEm=vec3(0.); if(!orbRay(V,ro,rd)) return vec4(0.);
+        float b=dot(ro,rd), bb=dot(ro,ro), h=b*b-bb+1., dmin=sqrt(max(bb-b*b,0.)), a=0.; vec3 col=vec3(0.);
+        if(h>0.){ h=sqrt(h); float t0=max(-b-h,0.), t1=-b+h, trS=1., dt=(t1-t0)/16.; vec3 arc=vec3(0.), nn=normalize(ro+rd*t0);
+          if(glass>.5) for(int i=0;i<16;i++){ vec3 q=ro+rd*(t0+dt*(float(i)+.5)); float y=q.y, r=length(q);
+            float soot=smoothstep(-.02,-.3,y)*(.55+.6*noise(q*2.4+vec3(0.,T*.25,0.)))*Soot;
+            arc+=trS*mix(foMid,foHot,.25)*exp(-pow((y+.04+.03*noise(q*3.+T*.3))/.016,2.))*smoothstep(.84,.95,r)*(1.-smoothstep(.97,1.,r))*smoothstep(.35,-.25,dot(q,-rd)/max(r,1e-4))*dt*2.6;
+            trS*=exp(-soot*35.*dt); if(trS<.02) break; }
+          vec3 acc=arc*Int*Soot;
+          for(int L=0;L<3;L++){ float k=L==1?.8:.97, hk=b*b-bb+k*k; if(hk<=0.) continue; float tk=L==2?-b-sqrt(hk):-b+sqrt(hk); if(tk<=0.) continue;
+            vec3 dir=normalize(ro+rd*tk), e=foFlame(dir,float(L)*3.1,T,spd)*Int; if(L==0) acc+=e*trS*1.25; else if(L==1) acc+=e*trS*.5; else acc+=e*.8*pow(1.-max(dot(dir,-rd),0.),2.2); }
+          col=acc;
+          if(glass>.5){ float nv=max(dot(nn,-rd),0.), fn=fbm(nn*3.64+vec3(0.,-T*spd*1.2,0.),3), rim=(pow(1.-nv,9.)*1.4+pow(1.-nv,3.)*.07)*(.45+.9*smoothstep(.42,.7,fn));
+            vec3 Lk=toL(normalize(vec3(-.45,.85,.35))); float rl=max(dot(reflect(rd,nn),Lk),0.), sp=pow(rl,260.)*.32+pow(rl,14.)*.035, ck=0.;
+            for(int j=0;j<2;j++){ float ph=T*1.7+float(j)*.5, tw=floor(ph), life=fract(ph); vec3 o=vec3(hash(vec3(tw,float(j),1.)),hash(vec3(tw,float(j),2.)),hash(vec3(tw,float(j),3.)))*20.;
+              vec3 cq=nn*2.2+o+.22*(vec3(noise(nn*9.+o),noise(nn*9.+o+5.1),noise(nn*9.+o+9.7))-.5); float l=abs(noise(cq)-.5), lw=fwidth(l)*1.3+1e-4;
+              ck+=step(.6,hash(vec3(tw,float(j),4.)))*smoothstep(0.,.04,life)*(1.-smoothstep(.12,.24,life))*(1.-smoothstep(lw*.25,lw*.9,l))*smoothstep(.5,.62,noise(nn*1.3+o.yzx)); }
+            col+=vec3(1.,.198,.025)*rim*Shell*Int*.85+vec3(1.,.92,.8)*sp*Shell+vec3(1.,.86,.6)*ck*Int*.75; a=.85-.25*trS; } }   /* the glass dims what is behind it to 15-40% */
+        col+=foMid*Int*.06*exp(-max(dmin-1.,0.)/.07)*step(1.,dmin);   /* the halo just outside the glass */
+        gEm=col; return vec4(0.,0.,0.,a); }`;
+/* Chroma Lightning (new_effects38): its 'Rainbow mix' palette and its bolt: recursive midpoint displacement with forks. Segments [a, b, width scale, intensity, t0, t1];
+   o = {chaos, gens, branch, blen, lim}: lim keeps every point inside that radius (the example keeps them above the ground) */
+const GE_CL_PAL=[['#3fffe0','#ffe94a'],['#ff3fd0','#ff9a2a'],['#c04dff','#ff5ad8'],['#8cff4a','#fff27a'],['#4ab8ff','#d0f4ff'],['#ff4a7a','#ffd04a']];
+function geBolt(a,b,o){ const R=Math.random, add=(x,y)=>[x[0]+y[0],x[1]+y[1],x[2]+y[2]], scl=(x,k)=>[x[0]*k,x[1]*k,x[2]*k], len=x=>Math.hypot(x[0],x[1],x[2]), keep=q=>{ const l=len(q); return l>o.lim?scl(q,o.lim/l):q; };
+  let segs=[[a,b,1,1,0,1]], off=o.chaos*len(V3.sub(b,a));
+  for(let g=0;g<o.gens;g++){ const ns=[]; for(const [p,q,w,it,t0,t1] of segs){ const d=V3.sub(q,p), l=len(d)||1e-6, pr=V3.nrm(V3.crs(scl(d,1/l),[R()-.5,R()-.5,R()-.5])), m=keep(add(scl(add(p,q),.5),scl(pr,(R()*2-1)*off))), tm=(t0+t1)/2;
+      ns.push([p,m,w,it,t0,tm],[m,q,w,it,tm,t1]);
+      if(g<o.gens-1&&R()<o.branch*(it>.5?.45:.2)){ const bd=V3.nrm(add(scl(V3.sub(m,p),1/(l*.5)),scl([R()-.5,R()-.5,R()-.5],.9))); ns.push([m,keep(add(m,scl(bd,l*o.blen*(1.5+R()*1.5)))),w*.55,it*.6,tm,Math.min(1,tm+.35)]); } }
+    segs=ns; off*=.5; } return segs; }
 const GE_ORBFX=[
   { name:'Chrome mirror (static cube map)', from:'FXR reflections (static cube map)', blend:'opaque', glsl:`
       vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 R=reflect(V,n); gEm=(R.y>0.?skyC(R,0.):skyC(vec3(R.x,-R.y,R.z),1.)*vec3(.3,.45,.55))*vec3(.94,.96,1.)+uSunC*pow(max(dot(R,uSunL),0.),700.)*10.;   /* below the horizon it sees the sea, which mirrors the sky */ return vec4(0.,0.,0.,1.); }` },
@@ -1274,19 +1357,57 @@ const GE_ORBFX=[
         float sy=(fract(T*.22)*1.3-.15)*1.8-.8, scan=exp(-pow((p.y-sy)/.144,2.))*uK.z;
         gEm=(vec3(.04,.43,1.)*(.05+fr*uK.y+pat*.8*(.35+fr)+scan)*PL+(rip+flash*1.4)*2.)*(uSide>.5?1.:.45); gLit=0.;   /* the far wall shows through at .45, as in the original */
         return vec4(0.,0.,0.,clamp(fr*uK.y*.5+pat*.6+rip,0.,1.)); }` },
-  { name:'Fire orb', from:'Fire Orb Shield', blend:'opaque', glsl:`
-      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 q=p*2.4; q.y-=t*1.25; float f1=fbm(q+vec3(0.,0.,t*.2),4)/.94, f2=fbm(q*2.3+7.,3)/.875, h=p.y*.5+.5;
-        float fl=smoothstep(.38+.3*h,.86,f1*.75+f2*.35+(1.-h)*.22), fr=fres(n,V,3.);   /* tongues of flame climb the shell: thick at the foot, breaking up toward the top */
-        gEm=mix(vec3(1.7,.22,.02),vec3(3.,1.5,.3),fl)*fl*2.+vec3(1.5,.5,.12)*fr*1.3+vec3(.06,.012,0.); return vec4(0.,0.,0.,1.); }` },
-  { name:'Vortex shield (ribbons)', from:'Vortex Shield', blend:'alpha', glsl:`
-      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ float az=atan(p.z,p.x), el=asin(clamp(p.y,-1.,1.)), wp=fbm(p*2.2+vec3(0.,-t*.3,0.),3)/.875-.5, a=0., cr=0.;
-        for(int i=0;i<2;i++){ float k=float(i), s=.5+.5*sin(3.*(az-el*(2.2+k*.8)-t*(1.1-k*.5))+wp*5.+k*2.1); a+=pow(s,3.)*(.7-.25*k); cr+=pow(s,24.); }   /* ribbons on helices that climb the ball: three to a turn, so there is no seam */
-        float f=fres(n,V,2.); gEm=(mix(vec3(.12,.3,1.),vec3(.25,.7,1.),a)+vec3(.9,1.,1.)*cr*1.5)*(a*1.3+f*1.2+cr); return vec4(0.,0.,0.,clamp(a*.75+f*.6+cr,0.,1.)); }` },
-  { name:'Plasma lightning', from:'Chroma Lightning', blend:'alpha', glsl:`
-      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ float a=0.; vec3 q=p*2.; for(int i=0;i<3;i++){ float k=float(i), nz=fbm(q*(1.5+k)+vec3(0.,t*(.6+.3*k),k*7.),4)/.94; a+=.006/(abs(nz-.5)+.006)*(.6-.15*k); }   /* arcs run where a moving noise field crosses its middle value */
-        a=min(a,3.); float f=fres(n,V,3.); gEm=mix(vec3(.5,.3,1.),vec3(.8,.9,1.2),min(a*.4,1.))*(a*1.1+f*.6)+vec3(.02,.01,.06); return vec4(0.,0.,0.,clamp(a*.5+f*.45+.04,0.,1.)); }` },
-  /* ---- v67: twelve more from the Effects list. shape: the shared mesh it is drawn on (sphere, cube, card, torus, knot); morph: the sphere mesh eases into a cube and back;
-          sway: the card tilts to show its foil; twoSided: holes show the inside wall. Helpers: vor() = 3D cells (F1, F2-F1, id), h31() = hash, toL() = world to the shape's own frame */
+  { name:'Fire orb', from:'Fire Orb Shield (its flame layers, without the glass)', blend:'premul', pad:1.3, glsl:`${GE_FOS_GLSL}
+      vec4 fx(vec3 p,vec3 n,vec3 V,float T){ return foShield(V,T,uK.x,uK.y,0.,0.,0.); }` },
+  { name:'Vortex shield (ribbons)', from:'Vortex Shield', blend:'premul', pad:1.5, glsl:`
+      /* ported from Vortex Shield (new_effects37): four nested shells (each 7.5% smaller), each with ribbons on helices whose phase is broken up by fbm into watery strokes,
+         a bright crest on each ribbon, streaks, a Fresnel edge and a denser band at the base; shells composited back to front exactly as the example does
+         (each dims what is behind it by 40% of its opacity and adds its light); sparks orbit and climb round it. Changes: the dome becomes the whole sphere (the helices carry on
+         below the equator and the base band is mirrored), and the refraction of the background is left out (this pass cannot read the scene behind it). */
+      const vec3 vsDeep=vec3(.0097,.0759,1.), vsMid=vec3(.0462,.465,1.), vsCrest=vec3(.812,.966,1.);
+      vec4 vsRibbon(vec3 q,float R,float k,vec3 n,vec3 rd,float T){ float y=q.y, el=asin(clamp(y/R,-1.,1.)), az=atan(q.z,q.x);
+        vec3 wq=vec3(cos(az),el*1.6,sin(az))*2.2+vec3(0.,-T*.35,k*3.1); float w=fbm(wq+vec3(T*.15,0.,0.),4)-.5;
+        float ph=az*uK.z-el*uK.y*uK.z-T*uK.x*(1.+.18*k)+k*1.9+w*uK.w*3., s=.5+.5*sin(ph), band=pow(smoothstep(.35,1.,s),2.2), crest=exp(-pow((s-.95)*12.,2.));
+        float streak=.6+.4*noise(vec3(ph*3.,el*24.,k*7.)), fr=pow(1.-abs(dot(n,rd)),2.), base=1.+1.4*exp(-abs(y)*4.5/R), a=clamp((band*streak*(.12+.96*fr)+crest*.35)*base*.7,0.,1.);
+        return vec4((mix(vsDeep,vsMid,band*.85)*(.6+.6*fr)+vsCrest*crest*.45+vsMid*w*.1)*.66,a); }
+      vec4 fx(vec3 p,vec3 n,vec3 V,float T){ vec3 ro,rd; gLit=0.; gEm=vec3(0.); if(!orbRay(V,ro,rd)) return vec4(0.);
+        float b=dot(ro,rd), bb=dot(ro,ro), T0[4], T1[4], M=1.; vec3 P=vec3(0.);
+        for(int k=0;k<4;k++){ float Rk=1.-float(k)*.075, h=b*b-bb+Rk*Rk; T0[k]=-1.; T1[k]=-1.; if(h<0.) continue; h=sqrt(h); T0[k]=-b-h; T1[k]=-b+h; }
+        for(int pass=0;pass<2;pass++) for(int j=0;j<4;j++){ int k=pass==0?j:3-j; float t=pass==0?T1[k]:T0[k]; if(t<=0.) continue; float Rk=1.-float(k)*.075; vec3 q=ro+rd*t;
+          vec4 r=vsRibbon(q,Rk,float(k),q/Rk,rd,T); if(pass==0) r.a*=.55; float m=1.-r.a*.4; P=P*m+r.rgb*r.a; M*=m; }   /* back walls outer to inner, then front walls inner to outer */
+        float sg=uK.x<0.?-1.:1.;
+        for(int i=0;i<10;i++){ float sd=hash(vec3(float(i),12.9,4.)), ph=fract(T*(.18+.15*sd)+sd), a=T*(1.4+sd)*sg+sd*6.28+ph*3., rr=1.02+.35*ph*ph;
+          vec3 sp=vec3(cos(a)*rr,-1.+ph*2.3,sin(a)*rr), ba=-normalize(vec3(-sin(a),.35,cos(a))*sg)*.133, oa=ro-sp, cb=cross(rd,ba);
+          float x=clamp(dot(cb,cross(rd,oa))/max(dot(cb,cb),1e-6),0.,1.); vec3 q=sp+ba*x; if(dot(q-ro,rd)<=0.) continue; float dl=length(cross(q-ro,rd));
+          P+=(vsCrest*exp(-dl*dl*10890.)*1.92*sin(ph*3.1416)+vsMid*exp(-dl*dl*817.)*.15)*(1.-x); }   /* sparks: a bright streak with a soft glow, fading in and out as they climb */
+        gEm=P; return vec4(0.,0.,0.,1.-M); }` },
+  { name:'Plasma lightning', from:'Chroma Lightning', blend:'premul', core:1.4, halo:1, glsl:`
+      /* ported from Chroma Lightning (new_effects38): the bolts are the example's own (midpoint displacement with forks, re-strikes, its Rainbow mix colours, impact
+         flares and sparks, drawn with its core-and-halo ribbon shader); its storm mix becomes arcs between two points of the surface and strikes from the core.
+         Its ground pools become the glass: light samples along each live bolt light the inside of the globe with the example's falloff. */
+      uniform vec4 uLP[12], uLC[12]; uniform int uNL;
+      vec4 fx(vec3 p,vec3 n,vec3 V,float T){ vec3 L=vec3(0.), pn=normalize(p); for(int i=0;i<12;i++){ if(i>=uNL) break; vec3 d=uLP[i].xyz-p; float r2=dot(d,d);
+          L+=uLC[i].rgb*uLP[i].w*max(dot(-pn,d),.05)*inversesqrt(r2+1e-5)/(r2*40.+.35); }
+        float f=fres(n,V,3.); gLit=0.; gEm=L*.07+vec3(.01,.012,.02)*f; return vec4(0.,0.,0.,.15+.3*f); }`,
+    uni(S){ return {uLP:{v4:S.LP||new Float32Array(48)},uLC:{v4:S.LC||new Float32Array(48)},uNL:{i:S.nl||0}}; },
+    strips(S,dt,P,K,seg){ const R=Math.random, rate=2.2*K[0], I=1.6*K[1], W=.022*K[2], BO={chaos:.22,gens:6,branch:.45,blen:.55,lim:1.02};
+      if(!S.pal){ S.pal=GE_CL_PAL.map(pr=>pr.map(hex2lin)); S.bolts=[]; S.sparks=[]; S.LP=new Float32Array(48); S.LC=new Float32Array(48); }
+      const onS=()=>{ const z=R()*2-1, t=R()*6.283, r=Math.sqrt(1-z*z); return [r*Math.cos(t),z,r*Math.sin(t)]; };
+      const strike=(a,b)=>{ const c=S.pal[(R()*S.pal.length)|0]; S.bolts.push({a,b,c,segs:geBolt(a,b,BO),age:0,life:.45*(.7+R()*.6),next:0,strikes:3});
+        for(let i=0;i<30;i++){ const sp=.5+R()*1.25, v=V3.nrm([b[0]+(R()-.5)*1.6,b[1]+(R()-.5)*1.6,b[2]+(R()-.5)*1.6]); S.sparks.push({p:b.slice(),v:[v[0]*sp,v[1]*sp,v[2]*sp],age:0,life:.3+R()*.6,c:R()<.5?c[1]:[1,1,1]}); } };
+      const spawn=()=>{ if(R()<.65){ const a=onS(); let b=onS(); for(let j=0;j<8&&V3.dot(a,b)<-.2;j++) b=onS(); strike(a,b); } else strike([(R()-.5)*.2,(R()-.5)*.2,(R()-.5)*.2],onS()); };
+      S.acc=(S.acc||0)+dt*rate; while(S.acc>=1){ S.acc-=1; spawn(); } if(R()<dt*rate) spawn();
+      for(const b of S.bolts){ b.age+=dt; b.next-=dt; if(b.strikes>0&&b.next<=0&&b.age<b.life){ b.segs=geBolt(b.a,b.b,BO); b.strikes--; b.next=b.life/4; b.flash=1; } b.flash=(b.flash||1)*Math.exp(-dt*12); }
+      S.bolts=S.bolts.filter(b=>b.age<b.life);
+      for(const s of S.sparks){ s.age+=dt; s.v[1]-=2.4*dt; s.p=[s.p[0]+s.v[0]*dt,s.p[1]+s.v[1]*dt,s.p[2]+s.v[2]*dt]; } S.sparks=S.sparks.filter(s=>s.age<s.life);
+      let nl=0; const mixc=(c,u)=>c[0].map((v,k)=>v+(c[1][k]-v)*u);
+      for(const b of S.bolts){ const fl=(.55+.45*R())*Math.pow(1-b.age/b.life,.6)*(1+(b.flash||0)*.8)*I;
+        for(const [a,q,w,it,t0,t1] of b.segs) seg(a,q,W*w*(.6+.4*it)*(1+.15*(1-t0)),mixc(b.c,t0),mixc(b.c,t1),fl*it,false);
+        const g=b.b, fs=(.35+.4*R())*.2; seg([g[0]*(1-fs*.5),g[1]*(1-fs*.5),g[2]*(1-fs*.5)],[g[0]*(1+fs*1.1),g[1]*(1+fs*1.1),g[2]*(1+fs*1.1)],fs*1.2,b.c[1],b.c[1],fl*.9,true);   /* the flare where it lands */
+        const fade=Math.pow(1-b.age/b.life,1.5)*(.55+.45*R())*(1+(b.flash||0));
+        for(const u of [1,.6,.25]){ if(nl>=12) break; S.LP.set([b.a[0]+(b.b[0]-b.a[0])*u,b.a[1]+(b.b[1]-b.a[1])*u,b.a[2]+(b.b[2]-b.a[2])*u,fade*I*(u===1?2.2:1)],nl*4); S.LC.set([...mixc(b.c,u),1],nl*4); nl++; } }
+      S.nl=nl;
+      for(const s of S.sparks){ const k=1-s.age/s.life; seg([s.p[0]-s.v[0]*.025,s.p[1]-s.v[1]*.025,s.p[2]-s.v[2]*.025],s.p,.0045,s.c,[1,1,1],k*2*I,false); } } },
   { name:'Magma (lit crust, glowing cracks)', from:'Lava Flow', blend:'opaque', glsl:`
       vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 q=p*3.; float cr=abs(fbm(q+fbm(q*1.7+t*.03,3),4)/.94-.5)*2., crack=1.-smoothstep(0.,.13+.05*sin(t*.7),cr);
         gLit=1.; gEm=mix(vec3(2.4,.5,.05),vec3(3.4,1.7,.4),crack)*crack*(1.4+.5*sin(t*1.3+q.x*2.)); return vec4(vec3(.05,.045,.04)*(.6+.8*fbm(q*5.,3)),1.); }` },
@@ -1397,14 +1518,11 @@ const GE_ORBFX=[
         for(int i=1;i<=14;i++){ vec3 q=p+rd*tE*float(i)/15.; float r=length(q), f=abs(noise(q/max(r,1e-3)*3.5+vec3(0.,t*.8,t*.3)+r*.6)-.5);
           acc+=vec3(1.,.35,1.6)*exp(-f*f*uK.x*1000.)*smoothstep(.12,.3,r)*(1.2-r)+vec3(1.6,.8,2.)*exp(-r*r*40.)*.15; }
         float c=abs(noise(normalize(p)*3.5+vec3(0.,t*.8,t*.3)+.6)-.5); gEm=acc*.25+vec3(1.4,.6,2.)*exp(-c*c*1800.)*1.5+skyC(reflect(V,n),0.)*fres(n,V,4.)*.5; return vec4(0.,0.,0.,.85); }` },
-  { name:'Fire orb shield (flames in glass)', from:'Fire Orb Shield', blend:'opaque', glsl:`
-      vec3 fire(float x){ return vec3(1.6,.45,.08)*x+vec3(1.4,1.,.3)*x*x*x; }
-      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 rd=toL(V), acc=vec3(0.); float tE=max(-2.*dot(p,rd),0.), tr=1.;   /* march the chord: flame tongues lick up the inside of the glass around a dark core */
-        for(int i=1;i<=16;i++){ vec3 q=p+rd*tE*float(i)/17.; float r=length(q); if(r<.36){ tr=0.; break; }
-          float f=fbm(vec3(q.x*2.6,q.y*2.2-t*2.*uK.x,q.z*2.6),4)*smoothstep(.5,.95,r)*(1.15-(q.y*.5+.5)*.8), d=smoothstep(.42,.72,f);
-          acc+=fire(d)*tr*.22; tr*=1.-d*.18; }
-        float sw=fract(t*.18), ring=exp(-pow((p.y-(sw*2.4-1.2))*14.,2.))*(1.-sw)*2.;   /* the shockwave rolling up the shell */
-        vec3 R=reflect(V,n); float F=.04+.96*fres(n,V,5.); gLit=0.; gEm=acc*uK.y+vec3(1.8,.6,.15)*ring+skyC(R,0.)*F*.6+uSunC*pow(max(dot(R,uSunL),0.),400.)*3.; return vec4(0.,0.,0.,1.); }` },
+  { name:'Fire orb shield (flames in glass)', from:'Fire Orb Shield', blend:'premul', pad:1.3, glsl:`${GE_FOS_GLSL}
+      /* ported from Fire Orb Shield: three flame layers seen through the glass (the back wall, an inner shell and the front at grazing angles), a dark soot pool in the
+         lower half with a glowing line where it meets the flames, the glass rim flickering with the flames, a key-light highlight, crackles that race over the glass,
+         and a halo. Left out: the floor, its smoke ring, the embers and the cast and burn-out cycle, which belong to the example's stage. */
+      vec4 fx(vec3 p,vec3 n,vec3 V,float T){ return foShield(V,T,uK.x,uK.y,uK.z,uK.w,1.); }` },
   { name:'Shatter (high-speed burst)', from:'Shatter — High-Speed Burst', blend:'opaque', twoSided:true, glsl:`
       vec4 fx(vec3 p,vec3 n,vec3 V,float t){ float ph=fract(t*.12*uK.x), op=smoothstep(.15,.85,ph); vec3 v=vor(p*2.6+vec3(0.,0.,floor(t*.12*uK.x)*3.1));   /* pieces open along wandering cracks, then mend for the next burst */
         float cw=.015+op*.22*(.6+.8*fbm(p*5.,2)); if(uSide>.5&&v.y<cw) discard;   /* the cracks, wider as it bursts: you see the filling through them */
@@ -1433,6 +1551,9 @@ const GE_ORBFX=[
 ];
 /* each effect's own controls (after the original examples): shown in the panel only while that effect is on; up to four, passed as uK */
 const GE_ORBCTL={
+  'Plasma lightning':{ plRate:[1,0,4,.05,'Lightning: strikes (\u00d7)'], plInt:[1,0,3,.05,'Lightning: intensity (\u00d7)'], plWidth:[1,.3,3,.05,'Lightning: width (\u00d7)'] },
+  'Vortex shield (ribbons)':{ vsSpin:[1.1,-4,4,.05,'Vortex: spin'], vsTwist:[2.2,0,6,.05,'Vortex: twist'], vsBands:[3,1,7,1,'Vortex: ribbons'], vsWarp:[1.2,0,3,.05,'Vortex: turbulence'] },
+  'Fire orb':{ foSpeed:[1.5,0,5,.05,'Fire orb: flame speed'], foHeat:[1.45,0,6,.05,'Fire orb: fire intensity'] },
   'Energy shield (hex cells)':{ esScale:[5,1,12,.1,'Shield: pattern scale'], esRim:[1.2,0,6,.05,'Shield: rim'], esScan:[.5,0,3,.05,'Shield: scan band'], esRate:[1.5,0,8,.1,'Shield: impacts per second'] },
   'Magma (cracked plates)':{ mgCrack:[.09,.02,.3,.005,'Magma: crack width'], mgPulse:[1.6,0,6,.1,'Magma: pulse speed'], mgGlow:[1.5,0,4,.05,'Magma: crack glow'], mgSize:[3.2,1,8,.1,'Magma: plate count'] },
   'Volumetric light (core through a cage)':{ vlGlow:[1.6,0,5,.05,'Light: core brightness'], vlOpen:[.5,0,1,.01,'Light: cage openness'], vlShaft:[.45,0,3,.05,'Light: shaft strength'], vlLen:[.7,.1,1.5,.05,'Light: shaft length'] },
@@ -1442,7 +1563,7 @@ const GE_ORBCTL={
   'Glow cube (popping tiles)':{ gcPop:[.6,.3,.9,.01,'Glow cube: how few tiles pop'] },
   'Tesseract (infinity mirror)':{ tsFade:[.7,.3,.95,.01,'Tesseract: mirror reflectivity'] },
   'Neural sphere (firing nodes)':{ nsRate:[.8,.1,4,.05,'Neural: firing rate'] },
-  'Fire orb shield (flames in glass)':{ foSpeed:[1,0,3,.05,'Fire orb: flame speed'], foHeat:[1,0,3,.05,'Fire orb: flame brightness'] },
+  'Fire orb shield (flames in glass)':{ fsSpeed:[1.5,0,5,.05,'Fire shield: flame speed'], fsHeat:[1.45,0,6,.05,'Fire shield: fire intensity'], fsSoot:[1,0,2,.01,'Fire shield: soot pool'], fsRim:[1,0,3,.05,'Fire shield: glass rim'] },
   'Shatter (high-speed burst)':{ shRate:[1,.2,3,.05,'Shatter: bursts per cycle (\u00d7)'] },
   'Gravity well (lensing void)':{ gwMass:[1,.3,2,.05,'Gravity well: mass'] },
   'Stencil worlds cube':{ swBright:[1,.2,2,.05,'Stencil cube: world brightness'] },
@@ -1473,11 +1594,15 @@ Object.assign(GameEngine,{
     const vb=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,vb); gl.bufferData(gl.ARRAY_BUFFER,VB,gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,3,gl.FLOAT,false,24,0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1,3,gl.FLOAT,false,24,12);
     const eb=gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,eb); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(I),gl.STATIC_DRAW); gl.bindVertexArray(quadVAO); return G.sh[k]={vao,count:I.length}; },
   orbProg(i){ const G=this.orbG; if(G.progs[i]) return G.progs[i];
-    return G.progs[i]=geProgram(GE_HEAD+`in vec3 vW,vN,vL; layout(location=0) out vec4 o0; ${GE_COMMON} uniform samplerCube uSkyCube; uniform float uOrbT,uOpaque,uGlow,uSide,uAOnly,uAdd,uDayB; uniform vec4 uQ,uK; uniform vec3 uHalf,uCA,uCB;   /* uK: the effect's own controls; uCA / uCB: glow and surface colour */ vec3 gEm=vec3(0.); float gLit=0.;
+    return G.progs[i]=geProgram(GE_HEAD+`in vec3 vW,vN,vL; layout(location=0) out vec4 o0; ${GE_COMMON} uniform samplerCube uSkyCube; uniform float uOrbT,uOpaque,uGlow,uSide,uAOnly,uAdd,uDayB,uPre,uRad,uPad; uniform vec3 uC; uniform vec4 uQ,uK; uniform vec3 uHalf,uCA,uCB;   /* uK: the effect's own controls; uCA / uCB: glow and surface colour */ vec3 gEm=vec3(0.); float gLit=0.;
       vec3 skyC(vec3 d,float lod){ return textureLod(uSkyCube,d,lod).rgb; }
       float fres(vec3 n,vec3 V,float p){ return pow(1.-max(dot(n,-V),0.),p); }
       vec3 tri(vec3 p){ vec3 w=pow(abs(p),vec3(6.)); return w/(w.x+w.y+w.z); }
       vec3 toL(vec3 v){ vec3 q=-uQ.xyz; return v+2.*cross(q,cross(q,v)+uQ.w*v); }
+      vec3 orbEye(){ return toL(uEye-uC)/uRad; }   /* the camera in the object's own space (the object's radius = 1) */
+      /* for effects that march their own ray: the ray in the object's own space. False on the wall that should draw nothing: the far wall while the camera is outside the
+         (padded) mesh, the near wall while it is inside, so the whole ray is handled once. */
+      bool orbRay(vec3 V,out vec3 ro,out vec3 rd){ ro=orbEye(); rd=normalize(toL(V)); bool inside=dot(ro,ro)<uPad*uPad; return (uSide>.5)!=inside; }
       float h31(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }   /* no sine: the sine hash falls apart on many phone GPUs */
       vec3 vor(vec3 p){ vec3 i=floor(p), f=fract(p); float d1=8., d2=8., id=0.;
         for(int z=-1;z<=1;z++) for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec3 g=vec3(x,y,z), r=g+vec3(h31(i+g),h31(i+g+17.3),h31(i+g+41.9))-f; float d=dot(r,r); if(d<d1){ d2=d1; d1=d; id=h31(i+g+5.1); } else if(d<d2) d2=d; }
@@ -1489,27 +1614,52 @@ Object.assign(GameEngine,{
         if(nearWall!=(uSide>.5)) discard; if(!nearWall) n=-n; vec4 c=fx(vL,n,V,uOrbT); vec3 col=gEm*uGlow*uCA*(1.+uDayB*dot(uAmbS,vec3(.2126,.7152,.0722)));   /* glows are boosted by how bright the sky is: none at night */
         if(gLit>0.){ int ci; float sh=geShadow(vW,n,ci); col+=c.rgb*uCB*(uSunC*max(dot(n,uSunL),0.)*sh+geSpot(vW,n)+mix(uAmbG,uAmbS,n.y*.5+.5))*gLit; }
         if(uAOnly>.5){ o0=vec4(0.,0.,0.,c.a>.35?min(dist,4.9e4):6.5e4); return; }   /* distance-only pass for see-through effects */
-        vec3 fc=geFog(col*uExp,V,dist); if(uAdd>.5) fc-=geFog(vec3(0.),V,dist);   /* light that is added: only what the fog lets through, no second helping of fog */
+        vec3 fc=geFog(col*uExp,V,dist); if(uAdd>.5) fc-=geFog(vec3(0.),V,dist); else if(uPre>.5) fc-=(1.-c.a)*geFog(vec3(0.),V,dist);   /* premultiplied: the light it adds, plus fog only over what it covers */   /* light that is added: only what the fog lets through, no second helping of fog */
         o0=vec4(fc,uOpaque>.5?min(dist,4.9e4):c.a); }`,`#version 300 es
-      precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; uniform mat4 uVP; uniform vec3 uC; uniform float uRad,uMorph; uniform vec4 uQ; ${GE_BEND} out vec3 vW,vN,vL;
+      precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; uniform mat4 uVP; uniform vec3 uC; uniform float uRad,uMorph,uPad; uniform vec4 uQ; ${GE_BEND} out vec3 vW,vN,vL;
       vec3 rot(vec4 q,vec3 v){ return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v); }
       void main(){ vec3 l=aP, nn=aN;
         if(uMorph>0.){ vec3 a=abs(aP); float m=max(a.x,max(a.y,a.z)); l=mix(aP,aP/m*.8,uMorph); vec3 cn=a.x>=a.y&&a.x>=a.z?vec3(sign(aP.x),0.,0.):a.y>=a.z?vec3(0.,sign(aP.y),0.):vec3(0.,0.,sign(aP.z)); nn=normalize(mix(aN,cn,uMorph*uMorph)); }   /* the sphere eased into a cube */
-        vL=l; vW=uC+rot(uQ,l)*uRad; vN=rot(uQ,nn); gl_Position=uVP*vec4(geBend(vW),1.); }`); },
+        l*=uPad; vL=l; vW=uC+rot(uQ,l)*uRad;   /* uPad > 1: the mesh is drawn larger than the object, for halos and lensing outside its edge */ vN=rot(uQ,nn); gl_Position=uVP*vec4(geBend(vW),1.); }`); },
   /* drawn after the water, into the finished scene: see-through effects then sit over whatever is behind them, sea included */
   orbDraw(P,U){ const o=this.orb, i=GE_ORBFX.findIndex(e=>e.name===P.orbFx); if(!o||i<0) return; if(this.orbLast!==P.orbFx){ if(this.orbLast!==undefined&&P.orbShape!==GE_ORB_SHAPES[0]){ P.orbShape=GE_ORB_SHAPES[0]; if(typeof refresh==='function'){ refresh(['orbShape']); save(); } } this.orbLast=P.orbFx; }   /* a new effect starts on its own model */
     const E=GE_ORBFX[i], ET=(this.orbET=(this.orbET||0)+(this.lastDt||.016)*(P.orbSpeed??1)), sk=['','sphere','cube','torus'][Math.max(0,GE_ORB_SHAPES.indexOf(P.orbShape))]||E.shape||'sphere', G=this.orbShape(sk), pr=this.orbProg(i), sp=P.orbSpin??1, T=this.time||0;
     const a=(this.orbA=(this.orbA||0)+(this.lastDt||.016)*.07*sp)*1, opq=E.blend==='opaque', yaw=E.sway?a*.3+.7*Math.sin(T*.4):a, tl=E.sway?.3*Math.sin(T*.7):0,
       cy=Math.cos(yaw*.5), sy=Math.sin(yaw*.5), cx=Math.cos(tl*.5), sx=Math.sin(tl*.5), q=[cy*sx,sy*cx,-sy*sx,cy*cx];   /* turn about up, then (the card) a tilt about its own x */
     const K=(E.ctl||[]).map(k=>+(P[k]??GE_ORBCTL[E.name][k][0])); while(K.length<4) K.push(1);
-    geUse(pr,{...U,uC:o.c,uRad:o.s,uQ:q,uOrbT:ET,uK:K,uCA:hex2lin(P.orbColA||'#ffffff'),uCB:hex2lin(P.orbColB||'#ffffff'),uOpaque:opq?1:0,uAdd:E.blend==='add'?1:0,uDayB:P.orbDay??3,uGlow:P.orbGlow??1,uMorph:E.morph&&sk==='sphere'?.5-.5*Math.cos(T*.35):0,uHalf:{cube:[.78,.78,.78],card:[.62,1,.025],torus:[.98,.3,.98],knot:[.9,.3,.9]}[sk]||[1,1,1]});   /* uHalf: the model's half-size, for effects that need its box */ FXR.refl.bindCube(pr,'uSkyCube',this.sky.tex,12); gl.activeTexture(gl.TEXTURE0);
+    const S=E.strips?(this.orbS&&this.orbS.E===E?this.orbS:(this.orbS={E,segs:[]})):null;   /* effects made of lines (bolts, strands): the entry makes segments in the object's own space each frame */
+    if(S){ S.segs.length=0; E.strips(S,Math.min(this.lastDt||.016,.1)*(P.orbSpeed??1),P,K,(a,b,w,ca,cb,al,fl)=>S.segs.push([a,b,w,ca,cb,al,fl])); }
+    geUse(pr,{...U,uC:o.c,uRad:o.s,uQ:q,uOrbT:ET,uK:K,uCA:hex2lin(P.orbColA||'#ffffff'),uCB:hex2lin(P.orbColB||'#ffffff'),uOpaque:opq?1:0,uAdd:E.blend==='add'?1:0,uPre:E.blend==='premul'?1:0,uPad:E.pad||1,uDayB:P.orbDay??3,uGlow:P.orbGlow??1,uMorph:E.morph&&sk==='sphere'?.5-.5*Math.cos(T*.35):0,uHalf:{cube:[.78,.78,.78],card:[.62,1,.025],torus:[.98,.3,.98],knot:[.9,.3,.9]}[sk]||[1,1,1],...(E.uni&&S?E.uni(S,P,K):{})});   /* uHalf: the model's half-size, for effects that need its box */ FXR.refl.bindCube(pr,'uSkyCube',this.sky.tex,12); gl.activeTexture(gl.TEXTURE0);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.bindVertexArray(G.vao);
     gl.disable(gl.CULL_FACE); const side=v=>gl.uniform1f(pr.u.uSide,v);
     if(opq){ gl.disable(gl.BLEND); gl.depthMask(true); if(E.twoSided){ side(0); gl.drawElements(gl.TRIANGLES,G.count,gl.UNSIGNED_SHORT,0); } side(1); gl.drawElements(gl.TRIANGLES,G.count,gl.UNSIGNED_SHORT,0); }   /* with holes, the inside wall first */
-    else { gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFuncSeparate(E.blend==='add'?gl.ONE:gl.SRC_ALPHA,E.blend==='add'?gl.ONE:gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE); gl.uniform1f(pr.u.uAOnly,0);
+    else { gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFuncSeparate(E.blend==='add'||E.blend==='premul'?gl.ONE:gl.SRC_ALPHA,E.blend==='add'?gl.ONE:gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE); gl.uniform1f(pr.u.uAOnly,0);
       side(0); gl.drawElements(gl.TRIANGLES,G.count,gl.UNSIGNED_SHORT,0); side(1); gl.drawElements(gl.TRIANGLES,G.count,gl.UNSIGNED_SHORT,0); gl.colorMask(false,false,false,true); gl.blendEquation(gl.MIN); gl.uniform1f(pr.u.uAOnly,1); gl.drawElements(gl.TRIANGLES,G.count,gl.UNSIGNED_SHORT,0); gl.uniform1f(pr.u.uAOnly,0); gl.blendEquation(gl.FUNC_ADD); gl.colorMask(true,true,true,true);
       gl.disable(gl.BLEND); gl.depthMask(true); }   /* inside of the far wall first, then the near wall; then, where the effect is dense, its distance (kept if nearer), so fog and light shafts treat it as the near object it is */
+    if(S&&S.segs.length) this.orbStrips(S.segs,o,q,U,P,E);
     gl.disable(gl.CULL_FACE); gl.bindVertexArray(quadVAO); },
+  /* glowing strips, after Chroma Lightning's ribbons: each segment becomes a quad facing the camera, shaded with the example's core-and-halo profile and added to the scene
+     through the fog. Segments [a, b, half-width, colour at a, colour at b, intensity, flare] are in the object's own space (radius 1) and turn with it. One draw. */
+  orbStrips(segs,o,q,U,P,E){ const G=this.orbG, n=Math.min(segs.length,4000);
+    if(!G.st){ const vao=gl.createVertexArray(); gl.bindVertexArray(vao); const mk=(loc,size)=>{ const b=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,b); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,size,gl.FLOAT,false,0,0); return b; };
+      G.st={vao,pb:mk(0,3),nb:mk(1,3),cb:mk(2,4),P:new Float32Array(24000*3),N:new Float32Array(24000*3),C:new Float32Array(24000*4),
+        prog:geProgram(GE_HEAD+`in vec3 vN,vW; in vec4 vC; layout(location=0) out vec4 o0; ${GE_COMMON} uniform float uCore,uHalo,uDayB,uGlow; uniform vec3 uCA;
+          void main(){ float u=abs(vN.x), halo=(exp(-u*u*2.2)-.11)*uHalo*1.1, core=exp(-u*u*45.)*uCore; vec3 c=vC.rgb*max(halo,0.)+mix(vC.rgb,vec3(1.),.55)*core;
+            c*=vC.a*(vN.z>1.5?exp(-vN.y*vN.y*3.):1.)*uGlow*uCA*(1.+uDayB*dot(uAmbS,vec3(.2126,.7152,.0722))); float dist=length(vW-uEye); vec3 V=(vW-uEye)/dist;
+            o0=vec4(geFog(c*uExp,V,dist)-geFog(vec3(0.),V,dist),0.); }`,`#version 300 es
+          precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec4 aC; uniform mat4 uVP; ${GE_BEND} out vec3 vN,vW; out vec4 vC;
+          void main(){ vN=aN; vC=aC; vW=aP; gl_Position=uVP*vec4(geBend(aP),1.); }`)}; gl.bindVertexArray(quadVAO); }
+    const T=G.st, Pa=T.P, Na=T.N, Ca=T.C, eye=U.uEye, R=o.s, c=o.c, x=q, w4=q[3];
+    const W=l=>{ const u=[x[1]*l[2]-x[2]*l[1]+w4*l[0],x[2]*l[0]-x[0]*l[2]+w4*l[1],x[0]*l[1]-x[1]*l[0]+w4*l[2]]; return [c[0]+(l[0]+2*(x[1]*u[2]-x[2]*u[1]))*R,c[1]+(l[1]+2*(x[2]*u[0]-x[0]*u[2]))*R,c[2]+(l[2]+2*(x[0]*u[1]-x[1]*u[0]))*R]; };
+    let k=0; for(let i=0;i<n;i++){ const sg=segs[i], a=W(sg[0]), b=W(sg[1]), d=[b[0]-a[0],b[1]-a[1],b[2]-a[2]], m=[eye[0]-(a[0]+b[0])*.5,eye[1]-(a[1]+b[1])*.5,eye[2]-(a[2]+b[2])*.5];
+      let s=[d[1]*m[2]-d[2]*m[1],d[2]*m[0]-d[0]*m[2],d[0]*m[1]-d[1]*m[0]]; const f=sg[2]*R/(Math.hypot(s[0],s[1],s[2])||1); s=[s[0]*f,s[1]*f,s[2]*f];
+      const A0=[a[0]-s[0],a[1]-s[1],a[2]-s[2]], A1=[a[0]+s[0],a[1]+s[1],a[2]+s[2]], B0=[b[0]-s[0],b[1]-s[1],b[2]-s[2]], B1=[b[0]+s[0],b[1]+s[1],b[2]+s[2]], ca=sg[3], cb=sg[4], al=sg[5], fl=sg[6]?2:1;
+      for(const [pp,uu,cc,vv] of [[A0,-1,ca,-1],[A1,1,ca,-1],[B1,1,cb,1],[A0,-1,ca,-1],[B1,1,cb,1],[B0,-1,cb,1]]){ Pa.set(pp,k*3); Na[k*3]=uu; Na[k*3+1]=vv; Na[k*3+2]=fl; Ca[k*4]=cc[0]; Ca[k*4+1]=cc[1]; Ca[k*4+2]=cc[2]; Ca[k*4+3]=al; k++; } }
+    gl.bindVertexArray(T.vao); gl.bindBuffer(gl.ARRAY_BUFFER,T.pb); gl.bufferData(gl.ARRAY_BUFFER,Pa.subarray(0,k*3),gl.DYNAMIC_DRAW); gl.bindBuffer(gl.ARRAY_BUFFER,T.nb); gl.bufferData(gl.ARRAY_BUFFER,Na.subarray(0,k*3),gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER,T.cb); gl.bufferData(gl.ARRAY_BUFFER,Ca.subarray(0,k*4),gl.DYNAMIC_DRAW);
+    geUse(T.prog,{...U,uCore:E.core??1.4,uHalo:E.halo??1,uDayB:P.orbDay??3,uGlow:P.orbGlow??1,uCA:hex2lin(P.orbColA||'#ffffff')});
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(false); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE,gl.ONE,gl.ZERO,gl.ONE);
+    gl.drawArrays(gl.TRIANGLES,0,k); gl.disable(gl.BLEND); gl.depthMask(true); },
   orbNext(P,d){ const L=GE_ORBFX.map(e=>e.name), i=L.indexOf(P.orbFx); P.orbFx=L[((i<0?-1:i)+d+L.length)%L.length]; if(typeof refresh==='function'){ refresh(['orbFx']); save(); } },
   orbTick(dt,P){ if(P.orbCycle>0&&P.orbFx!==GE_ORBFX_OFF){ this.orbCT=(this.orbCT||0)+dt; if(this.orbCT>=P.orbCycle){ this.orbCT=0; this.orbNext(P,1); } }
     /* once per browser: give saved settings the bloom and god rays the engine now ships with (new visitors get them from the defaults) */
@@ -1540,7 +1690,7 @@ Object.assign(GameEngine,{
         mat4 M=ci==0?uC0:ci==1?uC1:ci==2?uC2:uC3; vec4 l=M*vec4(p,1.); vec3 q=l.xyz/l.w*.5+.5; if(any(lessThan(q,vec3(0.)))||any(greaterThan(q,vec3(1.)))) return 1.;
         vec2 off=vec2(float(ci%2),float(ci/2))*.5; return texture(uShadow,vec3(clamp(q.xy*.5+off+jo,off+.0005,off+.4995),q.z-.0015)); }   /* jo: a small turning offset per step, so coarse shadow texels do not show as stair steps */
       float hgN(float c,float g){ return (1.-g*g)/pow(max(1.+g*g-2.*g*c,1e-4),1.5); }   /* Henyey-Greenstein, 1 when g = 0 */
-      void main(){ vec3 rd=rayDir(vUv); float D=texture(uScene,vUv).a, j=ign(gl_FragCoord.xy+uJit); vec3 acc=vec3(0.);
+      void main(){ vec3 rd=rayDir(vUv); float D=texelFetch(uScene,ivec2(vUv*vec2(textureSize(uScene,0))),0).a, j=ign(gl_FragCoord.xy+uJit); vec3 acc=vec3(0.);
         if(uSh.x>1.5){   /* volumetric: march the view ray through the sun's shadow cascades */
           float tE=min(D,uSh.w), n=uSh.z, dt=tE/n, t=dt*j, s=0., tr=1., ext=uSh.y*.004, c0=geCloudSh(uEye+rd*min(tE,30.)), c1=geCloudSh(uEye+rd*tE);   /* cloud shadow changes slowly: read twice, blend between */
           for(int i=0;i<32;i++){ if(float(i)>=n) break; vec3 p=uEye+rd*t;
@@ -1703,7 +1853,7 @@ Object.assign(GameEngine,{
       vec3 tm(vec3 c){ return c/(1.+dot(c,vec3(.3,.59,.11))); } vec3 itm(vec3 c){ return c/max(1.-dot(c,vec3(.3,.59,.11)),.02); }   /* blend in a compressed range, so one bright pixel cannot flicker */
       void main(){ vec3 c=tm(texture(uCur,vUv).rgb), mn=c, mx=c;
         for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ if(x==0&&y==0) continue; vec3 s=tm(texture(uCur,vUv+vec2(x,y)*uPx).rgb); mn=min(mn,s); mx=max(mx,s); }
-        float d=texture(uScene,vUv).a; vec3 wp=uRo+rayDir(vUv)*min(d,5e4), q=wp-uPRo; float z=dot(q,uPF);   /* where this pixel was last frame */
+        float d=texelFetch(uScene,ivec2(vUv*vec2(textureSize(uScene,0))),0).a; vec3 wp=uRo+rayDir(vUv)*min(d,5e4), q=wp-uPRo; float z=dot(q,uPF);   /* where this pixel was last frame */
         vec2 pu=vec2(dot(q,uPR)/uAspect,dot(q,uPU))/max(z,1e-3)*uZoom*.5+.5; float ok=step(0.,z)*step(0.,pu.x)*step(pu.x,1.)*step(0.,pu.y)*step(pu.y,1.);
         vec3 h=clamp(tm(texture(uHist,pu).rgb),mn,mx); o=vec4(itm(mix(c,h,uBlend*ok)),1.); }`);
     if(!T.cur||T.w!==w||T.h!==h){ for(const k of ['cur','a','b']) if(T[k]) T[k].dispose(); T.cur=fbo(w,h); T.a=fbo(w,h); T.b=fbo(w,h); T.w=w; T.h=h; T.valid=false; }
@@ -1875,6 +2025,138 @@ const GE={
   _fromLink(){ const m=String(location.hash).match(/[&#]ge=([\w-]+)/); if(!m) return; try{ const b=m[1].replace(/-/g,'+').replace(/_/g,'/'); this.load(JSON.parse(decodeURIComponent(escape(atob(b))))); }catch(e){ console.warn('GE link',e); } }
 };
 window.GE=GE;
+
+/* =====================================================================
+   Game Engine · FFT ocean: the sea model 'FFT ocean (sea state)', ported from sea-state-ocean (dstewart3919/sea-state-ocean, after NVIDIA WaveWorks).
+   Three FFT cascades (500 m, 68 m, 9.4 m) of a dual JONSWAP spectrum (wind sea + swell) with Donelan-Banner spreading; the wind speed sets the Beaufort force
+   (U10 = 0.836·B^1.5). A Stockham radix-2 inverse FFT runs in fragment shaders with 8 real fields packed into 4 complex ones; the two large cascades are rescaled so the
+   realised wave height matches the spectrum. Jacobian foam grows where crests fold and decays; a caustics map comes from the surface curvature.
+   Results (bound by oceanU): uFD = displacement xyz + foam (3 layers, mipmapped), uFG = slopes hx, hz and the derivatives Dxx, Dzz, uFC = caustics, uFL = tile sizes, N.
+   Shaders that include GE_WAVES read them when the variant GE_FFTSEA is on (ge_core.js). With the analytic sea nothing here is allocated or run.
+   ===================================================================== */
+const GO_G=9.81, GO_LC=[500,68,9.4], GO_KMIN=[2*Math.PI/500,2*Math.PI*6/68,2*Math.PI*6/9.4,0], GO_KMAX=[2*Math.PI*6/68,2*Math.PI*6/9.4,1e9,0], GO_REPEAT=400;
+function goJonswap(w,wp,alpha){ if(w<=0) return 0; const s=w<=wp?.07:.09, r=Math.exp(-((w-wp)**2)/(2*s*s*wp*wp)); return alpha*GO_G*GO_G/w**5*Math.exp(-1.25*(wp/w)**4)*Math.pow(3.3,r); }
+function goInteg(f,a,b,n){ const h=(b-a)/n; let s=0; for(let i=0;i<n;i++) s+=f(a+(i+.5)*h); return s*h; }
+const GO_SWS=14, GO_SWN=1/goInteg(t=>Math.pow(Math.max(Math.cos(t*.5),0),2*GO_SWS),-Math.PI,Math.PI,2000), GO_SWWP=2*Math.PI/11.5, GO_SWU=goInteg(w=>goJonswap(w,GO_SWWP,1),.05,6,1500);
+const goWrap=a=>{ a=(a+Math.PI)%(2*Math.PI); if(a<0) a+=2*Math.PI; return a-Math.PI; };
+function goSpread(th,w,wp){ const r=w/wp; let b; if(r<.95) b=2.61*r**1.3; else if(r<1.6) b=2.28*r**-.65; else b=10**(-.4+.8393*Math.exp(-.567*Math.log(r*r))); const ch=Math.cosh(b*th); return b/(2*Math.tanh(b*Math.PI))/(ch*ch); }
+function goPsi(kx,kz,wp,alpha,swA,wa){ const kl=Math.hypot(kx,kz), w=Math.sqrt(GO_G*kl), ang=Math.atan2(kz,kx);
+  let S=goJonswap(w,wp,alpha)*goSpread(goWrap(ang-wa),w,wp); S+=goJonswap(w,GO_SWWP,swA)*GO_SWN*Math.pow(Math.max(Math.cos(goWrap(ang-wa-.6)*.5),0),2*GO_SWS); return S*(GO_G/(2*w))/kl*Math.exp(-kl*kl*1e-4); }
+const GO_KF=[9,6,4,2.6,2.1,1.8,1.6,1.45,1.3,1.15,1,.85,.7];   /* whitecap amount per Beaufort force */
+const GO_HEAD=`#version 300 es
+  precision highp float; precision highp int; precision highp sampler2D; precision highp sampler2DArray; const float PI=3.14159265359;
+  vec2 cm(vec2 a,vec2 b){ return vec2(a.x*b.x-a.y*b.y,a.x*b.y+a.y*b.x); }`;
+const GO_FS={
+  /* initial spectrum h0(k): dual JONSWAP (wind sea + swell); the cascades are stacked vertically */
+  spec:`uniform sampler2D uNoise; uniform int uN; uniform vec4 uL,uKmin,uKmax,uWind,uSwell,uAmp; uniform float uSwellNorm; out vec4 o;
+    float jonswap(float w,float wp,float alpha){ float s=w<=wp?.07:.09, r=exp(-(w-wp)*(w-wp)/(2.*s*s*wp*wp)); return alpha*96.2361/pow(w,5.)*exp(-1.25*pow(wp/w,4.))*pow(3.3,r); }
+    float wrapA(float a){ return mod(a+PI,2.*PI)-PI; }
+    float spreadDB(float th,float w,float wp){ float r=w/wp, b; if(r<.95) b=2.61*pow(r,1.3); else if(r<1.6) b=2.28*pow(r,-.65); else b=pow(10.,-.4+.8393*exp(-.567*log(r*r))); float ch=cosh(b*th); return b/(2.*tanh(b*PI))/(ch*ch); }
+    void main(){ ivec2 p=ivec2(gl_FragCoord.xy); int N=uN, c=p.y/N, qy=p.y-c*N, nx=p.x<N/2?p.x:p.x-N, nz=qy<N/2?qy:qy-N; float L=c==0?uL.x:(c==1?uL.y:uL.z), kmin=c==0?uKmin.x:(c==1?uKmin.y:uKmin.z), kmax=c==0?uKmax.x:(c==1?uKmax.y:uKmax.z), dk=2.*PI/L;
+      vec2 k=vec2(float(nx),float(nz))*dk; float kl=length(k); if(kl<max(kmin,1e-6)||kl>=kmax){ o=vec4(0.); return; }
+      float w=sqrt(9.81*kl), dwdk=9.81/(2.*w), ang=atan(k.y,k.x), S=jonswap(w,uWind.x,uWind.y)*spreadDB(wrapA(ang-uWind.z),w,uWind.x);
+      S+=jonswap(w,uSwell.x,uSwell.y)*uSwellNorm*pow(max(cos(wrapA(ang-uSwell.z)*.5),0.),2.*uSwell.w);
+      float amp=sqrt(S*dwdk/kl*exp(-kl*kl*1e-4))*dk*.5*(c==0?uAmp.x:(c==1?uAmp.y:1.)); o=vec4(texelFetch(uNoise,p,0).xy*amp,0.,0.); }`,
+  /* time evolution: 8 real fields packed into 4 complex ones (h + iDx, Dz + i hx, hz + i Dxx, Dzz + i Dxz); frequencies quantised so it repeats every 400 s */
+  evolve:`uniform sampler2D uH0; uniform int uN; uniform vec4 uL; uniform float uT,uW0; layout(location=0) out vec4 oA; layout(location=1) out vec4 oB;
+    void main(){ ivec2 p=ivec2(gl_FragCoord.xy); int N=uN, c=p.y/N, qx=p.x, qy=p.y-c*N, nx=qx<N/2?qx:qx-N, nz=qy<N/2?qy:qy-N;
+      if(nx==-N/2||nz==-N/2||(nx==0&&nz==0)){ oA=vec4(0.); oB=vec4(0.); return; }
+      float L=c==0?uL.x:(c==1?uL.y:uL.z); vec2 k=vec2(float(nx),float(nz))*(2.*PI/L); float kl=length(k);
+      vec2 h0=texelFetch(uH0,p,0).xy, h0m=texelFetch(uH0,ivec2((N-qx)%N,(N-qy)%N+c*N),0).xy; float w=floor(sqrt(9.81*kl)/uW0)*uW0, ph=mod(w*uT,2.*PI); vec2 e=vec2(cos(ph),sin(ph));
+      vec2 h=cm(h0,e)+cm(vec2(h0m.x,-h0m.y),vec2(e.x,-e.y)), ih=vec2(-h.y,h.x), kn=k/kl, Dx=ih*kn.x, Dz=ih*kn.y, hx=ih*k.x, hz=ih*k.y, Dxx=-h*(k.x*kn.x), Dzz=-h*(k.y*kn.y), Dxz=-h*(k.x*kn.y);
+      oA=vec4(h+vec2(-Dx.y,Dx.x),Dz+vec2(-hx.y,hx.x)); oB=vec4(hz+vec2(-Dxx.y,Dxx.x),Dzz+vec2(-Dxz.y,Dxz.x)); }`,
+  /* Stockham radix-2 inverse FFT pass (rows, then columns); the cascades are stacked vertically */
+  fft:`uniform sampler2D uA,uB; uniform int uN,uSub,uHoriz; layout(location=0) out vec4 oA; layout(location=1) out vec4 oB;
+    void main(){ ivec2 p=ivec2(gl_FragCoord.xy); int N=uN, hs=uSub/2, idx=p.x, base=0; if(uHoriz==0){ base=(p.y/N)*N; idx=p.y-base; }
+      int ev=(idx/uSub)*hs+(idx%hs); ivec2 pe=uHoriz==1?ivec2(ev,p.y):ivec2(p.x,base+ev), po=uHoriz==1?ivec2(ev+N/2,p.y):ivec2(p.x,base+ev+N/2);
+      float ang=2.*PI*float(idx%uSub)/float(uSub); vec2 tw=vec2(cos(ang),sin(ang)); vec4 ea=texelFetch(uA,pe,0), oa=texelFetch(uA,po,0), eb=texelFetch(uB,pe,0), ob=texelFetch(uB,po,0);
+      oA=vec4(ea.xy+cm(tw,oa.xy),ea.zw+cm(tw,oa.zw)); oB=vec4(eb.xy+cm(tw,ob.xy),eb.zw+cm(tw,ob.zw)); }`,
+  /* displacement, slopes and Jacobian foam, which builds where crests fold (J below the threshold) and decays */
+  asm:`uniform sampler2D uA,uB; uniform highp sampler2DArray uPrev; uniform int uN,uC; uniform float uLambda,uDt; uniform vec4 uFoam; layout(location=0) out vec4 oD; layout(location=1) out vec4 oG;
+    void main(){ ivec2 q=ivec2(gl_FragCoord.xy), p=ivec2(q.x,q.y+uC*uN); vec4 A=texelFetch(uA,p,0), B=texelFetch(uB,p,0); float lam=uLambda, jxx=1.+lam*B.y, jzz=1.+lam*B.z, jxz=lam*B.w, J=jxx*jzz-jxz*jxz;
+      float f=texelFetch(uPrev,ivec3(q,uC),0).w*exp(-uFoam.z*uDt)+max(uFoam.x-J,0.)*uFoam.y*uDt; oD=vec4(lam*A.y,A.x,lam*A.z,clamp(f,0.,1.8)); oG=vec4(A.w,B.x,lam*B.y,lam*B.z); }`,
+  /* caustics: how the surface curvature focuses light (from the two small cascades) */
+  caus:`uniform highp sampler2DArray uDeriv; uniform int uN; uniform vec4 uL; uniform vec2 uK; out vec4 o;
+    float lap(int c,ivec2 q,float tx){ int N=uN; float r=texelFetch(uDeriv,ivec3((q.x+1)%N,q.y,c),0).x, l=texelFetch(uDeriv,ivec3((q.x+N-1)%N,q.y,c),0).x, u=texelFetch(uDeriv,ivec3(q.x,(q.y+1)%N,c),0).y, d=texelFetch(uDeriv,ivec3(q.x,(q.y+N-1)%N,c),0).y; return (r-l+u-d)/(2.*tx); }
+    void main(){ ivec2 q=ivec2(gl_FragCoord.xy); float n=float(uN), J2=1.+uK.x*lap(2,q,uL.z/n), J1=1.+uK.y*lap(1,q,uL.y/n); o=vec4(min(1./max(abs(J2),.1),6.),min(1./max(abs(J1),.1),6.),0.,1.); }`
+};
+Object.assign(GameEngine,{
+  /* Beaufort force from the wind speed (m/s): U10 = 0.836·B^1.5 */
+  oceanB(P){ return clamp(Math.pow(Math.max(P.windSpeed??8,0)/.836,2/3),0,12); },
+  /* the realised wave height of the two large cascades, rescaled to the spectrum (the noise is fixed, so this is cached per force and wind) */
+  oceanAmp(O,B,wp,alpha,swA,wa){ const key=B+':'+O.N+':'+wa.toFixed(3); if(O.ampC.has(key)) return O.ampC.get(key); const N=O.N, nz=O.nz, out=[1,1,1,1];
+    for(let c=0;c<2;c++){ const dk=2*Math.PI/GO_LC[c], nmax=Math.min(N/2-1,Math.ceil(GO_KMAX[c]/dk)); let real=0;
+      for(let iz=-nmax;iz<=nmax;iz++) for(let ix=-nmax;ix<=nmax;ix++){ const kx=ix*dk, kz=iz*dk, kl=Math.hypot(kx,kz); if(kl<GO_KMIN[c]||kl>=GO_KMAX[c]) continue;
+        const i=((c*N+(iz+N)%N)*N+(ix+N)%N)*4; real+=(nz[i]*nz[i]+nz[i+1]*nz[i+1])*goPsi(kx,kz,wp,alpha,swA,wa)*dk*dk*.25; }
+      real*=2; const target=goInteg(w=>goJonswap(w,wp,alpha)+goJonswap(w,GO_SWWP,swA),Math.sqrt(GO_G*GO_KMIN[c]),Math.sqrt(GO_G*GO_KMAX[c]),800); out[c]=real>0?clamp(Math.sqrt(target/real),.6,2.2):1; }
+    O.ampC.set(key,out); return out; },
+  /* the sea state for force B: spectrum peak and level, swell, significant wave height, slope variance per cascade (for the glitter's roughness), foam thresholds */
+  oceanSea(O,B,wa){ const F=300e3, pr=b=>{ const U=Math.max(.5,.836*Math.pow(b,1.5)); return {U,wp:Math.max(22*Math.pow(GO_G*GO_G/(U*F),1/3),.855*GO_G/U),alpha:.076*Math.pow(U*U/(F*GO_G),.22),swA:((.55+.04*b)/4)**2/GO_SWU}; };
+    const q=pr(B), S=w=>goJonswap(w,q.wp,q.alpha)+goJonswap(w,GO_SWWP,q.swA), m0=goInteg(w=>goJonswap(w,q.wp,q.alpha),.05,40,2500), Hs=4*Math.sqrt(m0+((.55+.04*B)/4)**2);
+    const nyq=Math.PI*O.N/GO_LC[2], band=[[GO_KMIN[0],GO_KMAX[0]],[GO_KMIN[1],GO_KMAX[1]],[GO_KMIN[2],nyq]];
+    const sv=band.map(([a,b])=>goInteg(w=>(w**4/(GO_G*GO_G))*S(w),Math.sqrt(GO_G*a),Math.sqrt(GO_G*b),600)), lap=band.map(([a,b])=>Math.sqrt(goInteg(w=>(w**8/GO_G**4)*S(w),Math.sqrt(GO_G*a),Math.sqrt(GO_G*b),600)));
+    const b0=Math.floor(B), b1=Math.min(12,b0+1), f=B-b0, pa=b=>{ const r=pr(b); return this.oceanAmp(O,b,r.wp,r.alpha,r.swA,wa); }, A0=pa(b0), A1=pa(b1), amp=A0.map((v,i)=>v+(A1[i]-v)*f);
+    const lambda=1.15-.03*Math.max(B-5,0), bi=Math.min(11,b0), kf=GO_KF[bi]+(GO_KF[bi+1]-GO_KF[bi])*(B-bi), sj=sv.map((v,c)=>lambda*Math.sqrt(v)*(c<2?amp[c]:1));
+    return {B,...q,Hs,sv,lap,amp,lambda,foamC:sj.map(sg=>[1-kf*sg,4.5/Math.max(sg,.02),Math.LN2/(1.1+2.2*B/12),0]),causK:[Math.min(.45/Math.max(lap[2],1e-3),1.5),Math.min(.45/Math.max(lap[1],1e-3),6)]}; },
+  oceanInit(N){ const O=this.oc; if(O&&O.N===N) return O; if(O) this.oceanFree();
+    const C=3, lv=Math.log2(N)+1, SIMF=EXT_CBF?gl.RGBA32F:gl.RGBA16F, SIMT=EXT_CBF?gl.FLOAT:gl.HALF_FLOAT;
+    const tex2=(w,h,fmt,type,data,o={})=>{ const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); const lvl=o.levels||1; gl.texStorage2D(gl.TEXTURE_2D,lvl,fmt,w,h); if(data) gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,w,h,gl.RGBA,type,data);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,lvl>1?gl.LINEAR_MIPMAP_LINEAR:o.lin?gl.LINEAR:gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,o.lin||lvl>1?gl.LINEAR:gl.NEAREST);
+      const wr=o.rep?gl.REPEAT:gl.CLAMP_TO_EDGE; gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,wr); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,wr); return t; };
+    const arr=()=>{ const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY,t); gl.texStorage3D(gl.TEXTURE_2D_ARRAY,lv,gl.RGBA16F,N,N,C);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_S,gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_T,gl.REPEAT);
+      const an=gl.getExtension('EXT_texture_filter_anisotropic'); if(an) gl.texParameterf(gl.TEXTURE_2D_ARRAY,an.TEXTURE_MAX_ANISOTROPY_EXT,4); return t; };
+    const fb=(atts)=>{ const f=gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,f); atts.forEach((a,i)=>{ if(a.layer!=null) gl.framebufferTextureLayer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0+i,a.tex,0,a.layer); else gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0+i,gl.TEXTURE_2D,a.tex||a,0); });
+      gl.drawBuffers(atts.map((a,i)=>gl.COLOR_ATTACHMENT0+i)); return f; };
+    /* the fixed Gaussian noise the spectrum is drawn with (a seeded generator, so the sea is the same every time) */
+    let a=90210; const rnd=()=>{ a|=0; a=a+0x6D2B79F5|0; let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; };
+    const nz=new Float32Array(N*N*C*4); for(let i=0;i<nz.length;i+=2){ let u=0; while(u===0) u=rnd(); const v=rnd(), m=Math.sqrt(-2*Math.log(u)); nz[i]=m*Math.cos(2*Math.PI*v); nz[i+1]=m*Math.sin(2*Math.PI*v); }
+    const noise=tex2(N,N*C,gl.RGBA32F,gl.FLOAT,nz), h0=tex2(N,N*C,SIMF,SIMT,null), fa=[tex2(N,N*C,SIMF,SIMT,null),tex2(N,N*C,SIMF,SIMT,null)], fbb=[tex2(N,N*C,SIMF,SIMT,null),tex2(N,N*C,SIMF,SIMT,null)];
+    const disp=[arr(),arr()], deriv=arr(), caus=tex2(N,N,gl.RGBA16F,gl.HALF_FLOAT,null,{levels:lv,rep:1,lin:1});
+    const P=s=>program(GO_HEAD+s);
+    const n={N,lv,nz,noise,h0,fa,fb:fbb,disp,deriv,caus,cur:0,ampC:new Map(),h0F:fb([h0]),fftF:[fb([fa[0],fbb[0]]),fb([fa[1],fbb[1]])],asmF:[0,1].map(p=>[0,1,2].map(c=>fb([{tex:disp[p],layer:c},{tex:deriv,layer:c}]))),causF:fb([caus]),
+      p:{spec:P(GO_FS.spec),evolve:P(GO_FS.evolve),fft:P(GO_FS.fft),asm:P(GO_FS.asm),caus:P(GO_FS.caus)},spD:true,t:0};
+    for(const p of [0,1]) for(const f of n.asmF[p]){ gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.viewport(0,0,N,N); gl.clearBufferfv(gl.COLOR,0,[0,0,0,0]); gl.clearBufferfv(gl.COLOR,1,[0,0,0,0]); }
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null); return this.oc=n; },
+  oceanFree(){ const O=this.oc; if(!O) return; [O.noise,O.h0,...O.fa,...O.fb,...O.disp,O.deriv,O.caus].forEach(t=>gl.deleteTexture(t)); [O.h0F,...O.fftF,O.causF,...O.asmF.flat()].forEach(f=>gl.deleteFramebuffer(f)); this.oc=null; },
+  /* one step of the sea: spectrum when the sea state changes, then evolve, 2·log2(N) FFT passes, assemble the three cascades, mipmaps, caustics */
+  oceanStep(P,dt){ const on=P.seaModel===GE_SEAS[1]; if(!on){ if(this.oc&&!this.oc.keep) this.oceanFree(); return; }
+    const N=P.fftRes==='256 (desktop)'?256:128, O=this.oceanInit(N), B=this.oceanB(P), wa=(P.wind||0)*Math.PI/180, sig=B.toFixed(2)+':'+wa.toFixed(3)+':'+N;
+    if(O.sig!==sig){ O.sig=sig; O.SP=this.oceanSea(O,B,wa); O.spD=true; } const SP=O.SP; O.t=(O.t+dt*(P.seaSpeed??1))%GO_REPEAT;
+    gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.bindVertexArray(quadVAO); const draw=(f,w,h)=>{ gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.viewport(0,0,w,h); gl.drawArrays(gl.TRIANGLES,0,3); };
+    if(O.spD){ use(O.p.spec,{uNoise:{tex:O.noise},uN:{i:N},uL:[...GO_LC,N],uKmin:GO_KMIN,uKmax:GO_KMAX,uWind:[SP.wp,SP.alpha,wa,0],uSwell:[GO_SWWP,SP.swA,wa+.6,GO_SWS],uSwellNorm:GO_SWN,uAmp:SP.amp}); draw(O.h0F,N,N*3); O.spD=false; }
+    use(O.p.evolve,{uH0:{tex:O.h0},uN:{i:N},uL:[...GO_LC,N],uT:O.t,uW0:2*Math.PI/GO_REPEAT}); draw(O.fftF[0],N,N*3);
+    let src=0; const lg=Math.log2(N); for(let d=0;d<2;d++) for(let s=0;s<lg;s++){ const dst=1-src; use(O.p.fft,{uA:{tex:O.fa[src]},uB:{tex:O.fb[src]},uN:{i:N},uSub:{i:2<<s},uHoriz:{i:d===0?1:0}}); draw(O.fftF[dst],N,N*3); src=dst; }
+    const prev=O.cur, nxt=1-prev; gl.useProgram(O.p.asm.p);
+    for(let c=0;c<3;c++){ use(O.p.asm,{uA:{tex:O.fa[src]},uB:{tex:O.fb[src]},uN:{i:N},uC:{i:c},uLambda:SP.lambda,uDt:Math.min(dt,.1),uFoam:SP.foamC[c]}); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D_ARRAY,O.disp[prev]); gl.uniform1i(O.p.asm.u.uPrev,2); draw(O.asmF[nxt][c],N,N); }
+    O.cur=nxt; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY,O.disp[nxt]); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); gl.bindTexture(gl.TEXTURE_2D_ARRAY,O.deriv); gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+    use(O.p.caus,{uN:{i:N},uL:[...GO_LC,N],uK:SP.causK}); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY,O.deriv); gl.uniform1i(O.p.caus.u.uDeriv,0); draw(O.causF,N,N);
+    gl.bindTexture(gl.TEXTURE_2D,O.caus); gl.generateMipmap(gl.TEXTURE_2D); gl.bindTexture(gl.TEXTURE_2D_ARRAY,null); gl.bindFramebuffer(gl.FRAMEBUFFER,null); },
+  /* what the sea shaders read: the FFT fields (FFT ocean) and, for the glitter's roughness, the slope variance per cascade */
+  oceanU(P){ const O=this.oc; if(!O||P.seaModel!==GE_SEAS[1]) return {};
+    const SP=O.SP; return {uFD:{tex:O.disp[O.cur],arr:1},uFG:{tex:O.deriv,arr:1},uFC:{tex:O.caus},uFL:[...GO_LC,O.N],uFSV:[SP.sv[0]*SP.amp[0]**2,SP.sv[1]*SP.amp[1]**2,SP.sv[2],SP.Hs]}; }
+});
+
+/* =====================================================================
+   Game Engine · auto exposure (after sea-state-ocean). The frame's log-average brightness is measured in a 1-pixel pass (144 taps over the image) and read back a frame
+   or two later without stalling (a pixel buffer and a fence). The exposure eases toward key / brightness, within limits that keep night dark: looking toward a low sun
+   no longer burns the sky and the sea to white. Applied in the final pass (uAE). Off, or without float render targets: exposure 1, nothing runs.
+   ===================================================================== */
+Object.assign(GameEngine,{
+  aeStep(P,src,dt){ if(P.autoExp===false||!EXT_CBF){ this.ae=1; return; }
+    const A=this.aeS||(this.aeS={ fb:fbo(1,1,{fmt:FULL,filter:gl.NEAREST}), sync:[null,null], ae:[1,1], i:0, data:new Float32Array(4),
+      pbo:[0,1].map(()=>{ const b=gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER,b); gl.bufferData(gl.PIXEL_PACK_BUFFER,16,gl.STREAM_READ); gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null); return b; }),
+      prog:geProgram(GE_HEAD+`in vec2 vUv; out vec4 o; uniform sampler2D uSrc;
+        void main(){ float s=0.; for(int y=0;y<12;y++) for(int x=0;x<12;x++){ vec3 c=textureLod(uSrc,(vec2(float(x),float(y))+.5)/12.,0.).rgb; s+=log(max(dot(c,vec3(.2126,.7152,.0722)),1e-4)); } o=vec4(exp(s/144.),0.,0.,1.); }`) });
+    for(let k=0;k<2;k++){ const s=A.sync[k]; if(!s) continue; if(gl.clientWaitSync(s,0,0)===gl.TIMEOUT_EXPIRED) continue;   /* a reading that has arrived */
+      gl.deleteSync(s); A.sync[k]=null; gl.bindBuffer(gl.PIXEL_PACK_BUFFER,A.pbo[k]); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER,0,A.data); gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);
+      const raw=A.data[0]/Math.max(A.ae[k],1e-3); if(Number.isFinite(raw)&&raw>0) A.lum=raw; }
+    if(A.lum){ const tgt=clamp((P.autoExpKey??.28)/A.lum,P.autoExpMin??.25,P.autoExpMax??1.3), a=this.ae??1; this.ae=this.aeJump?tgt:a+(tgt-a)*(1-Math.exp(-Math.min(dt,.2)*1.8)); this.aeJump=false; }
+    const i=A.i; if(!A.sync[i]){ geUse(A.prog,{uSrc:{tex:src.tex}}); target(A.fb); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3);   /* start the next reading */
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER,A.fb.fb); gl.bindBuffer(gl.PIXEL_PACK_BUFFER,A.pbo[i]); gl.readPixels(0,0,1,1,gl.RGBA,gl.FLOAT,0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);
+      A.sync[i]=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0); A.ae[i]=this.ae??1; A.i=1-i; } }
+});
 
 
 /* =====================================================================
