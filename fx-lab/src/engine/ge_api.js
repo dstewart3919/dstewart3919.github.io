@@ -7,7 +7,7 @@
      GE.set({hour:17.5, weather:'Storm'})
                                      change controls: unknown keys and bad values are reported, numbers are clamped to their range, option
                                      names match loosely ('storm' -> 'Storm'); controls that need a rebuild get one
-     GE.camera({mode:'orbit', target:[x,z], dist:300, pitch:30, orbit:1.2})   or {mode:'first'|'third'|'fly'}; returns the camera
+     GE.camera({mode:'orbit', target:[x,z], height:0, dist:300, pitch:30, orbit:1.2})   or {look:'effect'} to frame the effect object, or {mode:'first'|'third'|'fly'}; returns the camera
      GE.addObject({kind:'sphere'|'box'|'ring', at:[x,z], height:12, size:3, color:[r,g,b], material:15, mirror:.5, spin:.2})
                                      material = terrain layer id (4 rock, 14 desert, 15 ice, 17 scree, 18 volcanic, 25 shore rock); colour alone = plain colour
      GE.objects() / GE.clearObjects()
@@ -36,8 +36,9 @@ const GE={
     return {set:done,unknown,fixed}; },
   camera(o={}){ const P=state.game_engine.fx, D=this._defs(), modes=(D.camMode&&D.camMode.options)||[], set={};
     if(o.mode){ const want={orbit:/orbit/i,first:/first/i,third:/third/i,fly:/fly/i}[o.mode]||new RegExp(o.mode,'i'), m=modes.find(x=>want.test(x)); if(m) set.camMode=m; }
-    if(o.target){ set.tx=o.target[0]; set.tz=o.target[1]; } if(o.dist!=null) set.camDist=o.dist; if(o.pitch!=null) set.pitch=o.pitch; if(o.orbit!=null) set.orbit=o.orbit;
-    if(Object.keys(set).length) this.set(set); const G=GameEngine; return {mode:P.camMode,target:[P.tx,P.tz],dist:P.camDist,pitch:P.pitch,orbit:P.orbit,eye:G.eye&&G.eye.map(v=>+v.toFixed(2)),forward:G.cam&&G.cam.f.map(v=>+v.toFixed(3))}; },
+    if(o.look==='effect'||o.look==='object'){ const b=GameEngine.orb; if(b){ set.tx=b.c[0]; set.tz=b.c[2]; set.ty=Math.max(0,b.c[1]-Math.max(GameEngine.hAt(b.c[0],b.c[2]),0)-2); if(o.dist==null) set.camDist=b.s*3.4; if(o.pitch==null) set.pitch=8; } }   /* frame the effect object */
+    if(o.target){ set.tx=o.target[0]; set.tz=o.target[1]; } if(o.height!=null) set.ty=o.height; if(o.dist!=null) set.camDist=o.dist; if(o.pitch!=null) set.pitch=o.pitch; if(o.orbit!=null) set.orbit=o.orbit;
+    if(Object.keys(set).length) this.set(set); const G=GameEngine; return {mode:P.camMode,target:[P.tx,P.tz],height:P.ty,dist:P.camDist,pitch:P.pitch,orbit:P.orbit,eye:G.eye&&G.eye.map(v=>+v.toFixed(2)),forward:G.cam&&G.cam.f.map(v=>+v.toFixed(3))}; },
   addObject(o={}){ const G=GameEngine, kind={sphere:0,ball:0,box:1,cube:1,ring:2,torus:2}[o.kind||'sphere']??0, at=o.at||[0,0], s=o.size||2;
     (G.userObjs||(G.userObjs=[])).push({kind,x:at[0],z:at[1],height:o.height??s+2,s,o:{col:o.color,mat:o.material??(o.color?-1:undefined),mir:o.mirror,w:o.spin,tilt:o.tilt,bob:o.bob,h:kind===1?(o.half||[s,s,s]):undefined,glow:o.glow}});
     G.obSig=null; return G.userObjs.length-1; },
