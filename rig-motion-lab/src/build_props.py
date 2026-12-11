@@ -179,8 +179,10 @@ def druid_staff():
         pt = lambda j: [cx(ys[j]) + vx[j], ys[j], cz(ys[j]) + np.sqrt(R(ys[j]) ** 2 - vx[j] ** 2) + 0.0026]; bar(B, pt(i), pt(i + 1), 0.0022, 0.0009, L_CYAN, bev=0.0, **GLOW(0.9))
     return 0.85
 
-# ------------------------------------------------------------------ 5. energy rifle (barrel along +Z, built round y = 0 then lifted)
+# ------------------------------------------------------------------ 5. energy rifle: lofted surfaces measured off the drawing, in rifle_model.py
 def rifle():
+    import rifle_model; return rifle_model.rifle(sys.modules[__name__])
+def rifle_blocks():                                                                    # first, boxy pass (chamfered blocks), kept for reference
     f = Fr(B); A = dict(wear=0.35); M1 = dict(metal=1.0, wear=0.25)
     pl = lambda poly, xh, col, bone=B, bev=0.003, **kw: emit(Fr(bone), [[sx * xh, y, z] for sx in (-1, 1) for z, y in poly], col, bev, **kw)
     box(f, (0, 0, 0.488), (0.04, 0.056, 0.074), GUN, bev=0.008, **M1); box(f, (0, 0, 0.49), (0.043, 0.012, 0.05), L_CYAN, bev=0.002, **GLOW(0.9)); cyl(f, (0, 0, 0.52), (0, 0, 0.527), 0.012, lin(0.02, 0.02, 0.02), segs=12, bev=0.0, wear=0.0)
@@ -286,10 +288,10 @@ if __name__ == '__main__':
         def build(fn=fn):
             PARTS.clear(); [g.clear() for g in H.GROUPS.values()]; piv['y'] = fn(); return PARTS
         if name == 'rifle':
-            H.NAMES = ['root', B, 'mag', 'prongU', 'prongL', 'flash']; H.PARENT = [-1, 0, 1, 1, 1, 1]; H.HEAD = np.array([[0, 0, 0], [0, Y0R - 0.02, -0.2], [0, Y0R - 0.05, -0.058], [0, Y0R + 0.03, 0.22], [0, Y0R - 0.03, 0.14], [0, Y0R, -0.15]], float); clips = rifle_clips()
+            H.NAMES = ['root', B, 'mag', 'prongU', 'prongL', 'flash']; H.PARENT = [-1, 0, 1, 1, 1, 1]; import rifle_model; H.HEAD = rifle_model.head(); clips = rifle_clips()
         else:
             build(); H.NAMES = ['root', B]; H.PARENT = [-1, 0]; H.HEAD = np.array([[0, 0, 0], [0, piv['y'], 0]], float)
         H.build = build; H.export(out_name=name, js_key=key, generator='prop-builder', mesh_name=mesh, out_dir=OUT, mats=MATS, clips=clips)
         js = OUT + name + '.js'; patch(js, 'Leather', PX + 'leather', tile=0.05, depth_m=0.0012, normal=0.6, contrast=0.4, label='Leather')
         patch(js, 'Wood', PX + 'bark', tile=0.10 if name == 'druidstaff' else 0.08, depth_m=0.004 if name == 'druidstaff' else 0.0012, normal=0.9 if name == 'druidstaff' else 0.4, contrast=0.45 if name == 'druidstaff' else 0.3, label='Tree bark')
-        if name in ('rifle', 'energysword'): patch(js, 'Lit pieces and hardware', PX + 'scifi', tile=0.12, depth_m=0.0015, normal=0.5, contrast=0.25, mean=0.92, label='Sci-fi panels')
+        if name in ('rifle', 'energysword'): patch(js, 'Lit pieces and hardware', PX + 'scifi', tile=0.22 if name == 'rifle' else 0.12, depth_m=0.0015, normal=0.45, contrast=0.18 if name == 'rifle' else 0.25, mean=0.92, label='Sci-fi panels')
