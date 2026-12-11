@@ -117,7 +117,7 @@ Object.assign(GameEngine,{
      camera and wasted far away. So the whole world's blended ground is drawn once from above into one texture with mipmaps; beyond "Baked ground takes over" the terrain reads that.
      It is redrawn only when something that decides the ground changes: the land, a painted id, a texture, a rule, the shoreline. */
   macTick(P,U,fin){ const res=+P.macroRes||0; if(!res){ if(this.mac){ gl.deleteTexture(this.mac.tex); gl.deleteFramebuffer(this.mac.fb); this.mac=null; } return; }
-    const ks=this._mk||(this._mk=Object.keys(this.schema['Mapping rules']).concat(['relief','scree','baseWater','oceanDepth','texRes'])), sig=res+'|'+ks.map(k=>P[k]).join('|'); if(sig!==this.macSig){ this.macSig=sig; this.macDirty=true; }
+    const ks=this._mk||(this._mk=Object.keys(this.schema['Mapping rules']).concat(['relief','scree','baseWater','oceanDepth','texRes'])), sig=(this.frameN|0)%8&&this.macSig?this.macSig:res+'|'+ks.map(k=>P[k]).join('|'); if(sig!==this.macSig){ this.macSig=sig; this.macDirty=true; }   /* the settings are compared every 8th frame, not every frame */
     const busy=!!this.ptrDown&&this.time-(this.ptrT||0)<1.5&&GE_TOOLS.indexOf(P.tool)>1, gap=this.time-(this.macT??-99);
     if((this.macDirty||!this.mac||this.mac.res!==res)&&!busy&&gap>(this.live?4:.5)&&this.time-(this.texBusyT??-99)>.5&&this.matT){ this.macBake(P,U,res); this.macDirty=false; this.macT=this.time; this.macN=(this.macN||0)+1; }
     if(this.mac&&this.mac.ok){ U.uMac={tex:this.mac.tex}; U.uMacD=[P.macroNear,P.macroNear*1.7,fin&&!busy?1:0]; U.uGB=[Math.max(P.groundBlend,.01),P.groundBlend>0?.85:0]; } },
@@ -128,7 +128,7 @@ Object.assign(GameEngine,{
     const S=this.S, t=this.p.terrain, all=this._all||(this._all=new Uint8Array(256).fill(1));
     gl.bindFramebuffer(gl.FRAMEBUFFER,this.mac.fb); gl.viewport(0,0,res,res); gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); gl.disable(gl.SCISSOR_TEST); gl.colorMask(true,true,true,true); gl.clearColor(.3,.3,.3,.9); gl.clear(gl.COLOR_BUFFER_BIT);
     /* straight down, the world square filling the texture; the far tile size, no close-up detail */
-    use(t,{...U,uVP:new Float32Array([2/S,0,0,0, 0,0,-1e-5,0, 0,2/S,0,0, 0,0,0,1]),uEye:[0,3e4,0],uTS:[.15,.15,0],uMacD:[0,1,0],uBake:{i:1},uClip:{i:0},uView:{i:0},uBrush:[0,0,1,0],uStride:{i:1},uLodD:0,uBendR:0,uFar:1});
+    geUse(t,{...U,uVP:new Float32Array([2/S,0,0,0, 0,0,-1e-5,0, 0,2/S,0,0, 0,0,0,1]),uEye:[0,3e4,0],uTS:[.15,.15,0],uMacD:[0,1,0],uBake:{i:1},uClip:{i:0},uView:{i:0},uBrush:[0,0,1,0],uStride:{i:1},uLodD:0,uBendR:0,uFar:1});
     gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT); gl.uniform1i(t.u.uMat,14); gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT2); gl.uniform1i(t.u.uMat2,13); gl.activeTexture(gl.TEXTURE0);
     gl.bindVertexArray(emptyVAO); if(!this.bk) this.bucketsBuild(); this.gridDraw(1,all); gl.bindVertexArray(quadVAO);
     gl.bindTexture(gl.TEXTURE_2D,this.mac.tex); gl.generateMipmap(gl.TEXTURE_2D); gl.bindFramebuffer(gl.FRAMEBUFFER,null); this.mac.ok=true; },
@@ -207,7 +207,7 @@ Object.assign(GameEngine,{
     if(!I.length) return; const vao=gl.createVertexArray(), vb=gl.createBuffer(), ib=gl.createBuffer(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER,vb); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(V),gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,4,gl.FLOAT,false,32,0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1,4,gl.FLOAT,false,32,16);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(I),gl.STATIC_DRAW); gl.bindVertexArray(null); this.road={vao,vb,ib,n:I.length}; },
-  drawRoads(U){ const R=this.road, pr=this.p.road; if(!R||!R.n||!this.matT2) return; use(pr,U); gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT); gl.uniform1i(pr.u.uMat,14); gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT2); gl.uniform1i(pr.u.uMat2,13); gl.activeTexture(gl.TEXTURE0);
+  drawRoads(U){ const R=this.road, pr=this.p.road; if(!R||!R.n||!this.matT2) return; geUse(pr,U); gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT); gl.uniform1i(pr.u.uMat,14); gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT2); gl.uniform1i(pr.u.uMat2,13); gl.activeTexture(gl.TEXTURE0);
     gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-2,-6);
     gl.bindVertexArray(R.vao); gl.drawElements(gl.TRIANGLES,R.n,gl.UNSIGNED_INT,0); gl.disable(gl.POLYGON_OFFSET_FILL); gl.disable(gl.BLEND); gl.depthMask(true); gl.bindVertexArray(quadVAO); },
 });

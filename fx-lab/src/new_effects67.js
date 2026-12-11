@@ -104,7 +104,7 @@ Object.assign(GameEngine,{
          A tileable material is laid on from three sides in the object's own space and the three are blended by which way the surface faces, so there is no seam, no pinch,
          and the texture turns with the object. Each side gets parallax (the lookup slides toward the eye by the material's height) and the material's normal map.
          vK.a = material layer + glow; a layer below zero keeps the plain measured grid (the pill). */
-      this.p.obj=program(GE_HEAD+`in vec3 vW,vN,vL,vM; in vec4 vK; flat in vec4 vQ,vE; in float vG; layout(location=0) out vec4 o0; uniform sampler2DArray uMat,uMat2; uniform samplerCube uSkyCube; uniform float uPar,uNrm,uTexOn; ${GE_COMMON}
+      this.p.obj=geProgram(GE_HEAD+`in vec3 vW,vN,vL,vM; in vec4 vK; flat in vec4 vQ,vE; in float vG; layout(location=0) out vec4 o0; uniform sampler2DArray uMat,uMat2; uniform samplerCube uSkyCube; uniform float uPar,uNrm,uTexOn; ${GE_COMMON}
         vec3 rot(vec4 q,vec3 v){ return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v); }
         vec3 gA; vec2 gNm; float gRo;
         void side(vec2 st,vec2 ve,float L,float w,float par){ vec2 dx=dFdx(st), dy=dFdy(st); if(par>0.) st+=ve*(textureGrad(uMat,vec3(st,L),dx,dy).a-.5)*par; vec4 a=textureGrad(uMat,vec3(st,L),dx,dy), m=textureGrad(uMat2,vec3(st,L),dx,dy); gA+=w*pow(a.rgb,vec3(2.2))*mix(1.,m.a,.6); gNm=(m.xy*2.-1.); gRo+=w*m.b; }
@@ -122,7 +122,7 @@ Object.assign(GameEngine,{
           /* mirror layer: the static sky cube map laid over the material. A rougher material reads a blurrier level of the cube; the layer is strongest at grazing angles */
           if(vE.x>0.){ vec3 R=reflect(V,n); float fr=.25+.75*pow(1.-max(dot(n,-V),0.),4.); c=mix(c,textureLod(uSkyCube,R,ro*5.).rgb*mix(vec3(1.),alb*3.,.35)+uSunC*pow(max(dot(R,uSunL),0.),300.)*4.*sh,clamp(vE.x*fr,0.,1.)); }
           o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`,VS);
-      this.p.objD=program(`#version 300 es
+      this.p.objD=geProgram(`#version 300 es
         precision highp float; out vec4 o; void main(){ o=vec4(0.); }`,VS); } },
   objUpdate(t){ const O=this.ob; if(!O) return; for(const o of O.list){ const a=o.ph+o.w*t, c=Math.cos(a), s=Math.sin(a), ct=Math.cos(o.tilt), st=Math.sin(o.tilt), R=o.R;
       R[0]=c; R[1]=s*st; R[2]=s*ct; R[3]=0; R[4]=ct; R[5]=-st; R[6]=-s; R[7]=c*st; R[8]=c*ct; o.c[1]=o.y0+o.bob*Math.sin(o.bw*t+o.ph); o.vb=o.bob*o.bw*Math.cos(o.bw*t+o.ph);
@@ -135,7 +135,7 @@ Object.assign(GameEngine,{
     for(const b of balls) add(G.ball,b.p,b.q,2*b.r,2*b.r,2*b.r,-.5,b.col,Math.max(b.r*1.6,.5));
     if(pill){ const s=Math.sin(Y.yaw), c=Math.cos(Y.yaw), Q=Y.Q||(Y.Q=[0,0,0,1]); Q[1]=Math.sin(Y.yaw*.5); Q[3]=Math.cos(Y.yaw*.5); add(G.cap,Y.pos,Q,1,1,1,0,[1,.48,.1,-1],.4);
       if(!depth) add(G.box,[Y.pos[0]-s*(GP_R-.02),Y.pos[1]+.22,Y.pos[2]-c*(GP_R-.02)],Q,.4,.16,.1,-.5,[.05,.06,.08,-1],9); }   /* a dark visor shows which way the pill faces */
-    const pr=depth?this.p.objD:this.p.obj; use(pr,U);
+    const pr=depth?this.p.objD:this.p.obj; geUse(pr,U);
     if(!depth){ const on=!!(this.matT&&this.matT2); if(on){ gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT); gl.uniform1i(pr.u.uMat,14); gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT2); gl.uniform1i(pr.u.uMat2,13); gl.activeTexture(gl.TEXTURE0); } gl.uniform1f(pr.u.uTexOn,on?1:0); FXR.refl.bindCube(pr,'uSkyCube',this.sky.tex,12); gl.activeTexture(gl.TEXTURE0); }
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); let calls=0;
     for(const k in G){ const m=G[k]; if(!m.n) continue; gl.bindBuffer(gl.ARRAY_BUFFER,m.ib); gl.bufferSubData(gl.ARRAY_BUFFER,0,m.ia,0,m.n*20); gl.bindVertexArray(m.vao); gl.drawElementsInstanced(gl.TRIANGLES,m.count,m.type,0,m.n); calls++; }
@@ -155,7 +155,7 @@ Object.assign(GameEngine,{
     const cap=1024, vao=gl.createVertexArray(); gl.bindVertexArray(vao); const vb=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,vb); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,1,1,-1,1]),gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,2,gl.FLOAT,false,8,0);
     const ia=new Float32Array(cap*8), ib=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,ib); gl.bufferData(gl.ARRAY_BUFFER,ia.byteLength,gl.DYNAMIC_DRAW); for(let q=0;q<2;q++){ gl.enableVertexAttribArray(1+q); gl.vertexAttribPointer(1+q,4,gl.FLOAT,false,32,q*16); gl.vertexAttribDivisor(1+q,1); }
     const eb=gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,eb); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array([0,1,2,0,2,3]),gl.STATIC_DRAW); gl.bindVertexArray(quadVAO);
-    const prog=program(GE_HEAD+`in vec3 vW; in vec2 vUv,vT; in vec4 vI; layout(location=0) out vec4 o0; uniform sampler2D uRoot,uMac; uniform vec2 uGB; uniform float uFade; ${GE_COMMON}
+    const prog=geProgram(GE_HEAD+`in vec3 vW; in vec2 vUv,vT; in vec4 vI; layout(location=0) out vec4 o0; uniform sampler2D uRoot,uMac; uniform vec2 uGB; uniform float uFade; ${GE_COMMON}
       float rh(vec2 tile,vec2 uv){ return texture(uRoot,tile+clamp(uv,.004,.996)*.5).r; }
       void main(){ float dist=length(vW-uEye); vec3 V=(vW-uEye)/dist; vec2 tile=vec2(mod(vI.x,2.),floor(vI.x*.5))*.5, vl=vec2(V.x*vT.x-V.z*vT.y,V.x*vT.y+V.z*vT.x);
         vec2 uv=vUv-vl/max(-V.y,.3)*rh(tile,vUv)*.08;   /* parallax */
@@ -169,7 +169,7 @@ Object.assign(GameEngine,{
   rootsDraw(P,U){ const V=this.veg; if(!P.roots||!P.plants||!V||!V.sets.length||V.queue.length||!this.eye) return; if(!this.rt) this.rootsInit(); const R=this.rt, A=R.ia, eye=this.eye, far=95, rs=P.rootSize||1; let n=0;
     for(let k=0;k<3&&k<V.sets.length;k++) for(const va of V.sets[k].vars){ const b=va.bk&&va.bk[0]; if(!b||!b.n) continue; const a=b.arr; for(let q=0;q<b.n&&n<R.cap;q++){ const o=q*8, x=a[o], z=a[o+2]; if(Math.hypot(x-eye[0],z-eye[2])>far) continue; const hg=a[o+6], i=n++*8;
         A[i]=x; A[i+1]=z; A[i+2]=(k<2?clamp(hg*.17,.7,2.2):clamp(hg*.5,.4,1.1))*rs; A[i+3]=a[o+3]; A[i+4]=Math.floor(a[o+7]*3.999); A[i+5]=k<2?0:1; A[i+6]=0; A[i+7]=0; } }
-    R.n=n; if(!n) return; use(R.prog,{...U,uRoot:{tex:R.tex},uFade:far});
+    R.n=n; if(!n) return; geUse(R.prog,{...U,uRoot:{tex:R.tex},uFade:far});
     gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-2,-8);
     gl.bindBuffer(gl.ARRAY_BUFFER,R.ib); gl.bufferSubData(gl.ARRAY_BUFFER,0,A,0,n*8); gl.bindVertexArray(R.vao); gl.drawElementsInstanced(gl.TRIANGLES,6,gl.UNSIGNED_SHORT,0,n);
     gl.disable(gl.POLYGON_OFFSET_FILL); gl.disable(gl.BLEND); gl.depthMask(true); gl.bindVertexArray(quadVAO); },
@@ -316,7 +316,7 @@ GameEngine.panelSync=function(P){ if(typeof panel==='undefined'||!panel) return;
    Shown in the read-out and exposed as GameEngine.budget for the test script. A feature states these three numbers before it ships. */
 GameEngine.countOn=function(){ if(gl.__ge) return; const K=gl.__ge={c:0,t:0}; for(const n of ['drawArrays','drawElements','drawArraysInstanced','drawElementsInstanced']){ const f=gl[n];
     gl[n]=function(m,a,b,c,d){ K.c++; K.t+=Math.floor((n[4]==='A'?b:a)/3)*(n==='drawArraysInstanced'?c:n==='drawElementsInstanced'?d:1); return f.apply(gl,arguments); }; } };
-GameEngine.texMB=function(P){ const mip=1.333, r=+P.texRes||256, m=this.mac?this.mac.res:0, n=+P.reliefRes||1024; let b=2*GE_NL*r*r*4*mip+m*m*4*mip+(this.relInfo?n*n*(16+4)*mip:0)+2048*2048*4+512*512*4*mip+5*GE_N*GE_N*16;
+GameEngine.texMB=function(P){ const mip=1.333, r=+P.texRes||256, m=this.mac?this.mac.res:0, n=+P.reliefRes||1024; let b=(this.tx&&this.tx.comp?1.25:2)*GE_NL*r*r*4*mip+m*m*4*mip+(this.relInfo?n*n*(16+4)*mip:0)+2048*2048*4+512*512*4*mip+5*GE_N*GE_N*16;
   if(this.g) b+=(this.g.w||this.ow||0)*(this.g.h||this.oh||0)*4*3; return Math.round(b/1048576); };
 { const G=GameEngine, upd=G.update, ptr=G.pointer, ptrUp=G.pointerUp, gen=G.generate, cmp=G.composeT, bake=G.bake, sct=G.scatter, hud=G.hud, tst=G.texStep, shm=G.shoreMap, rlb=G.reliefBake;
   G.texStep=function(P){ const r=tst.call(this,P); if(r){ this.macDirty=true; this.texBusyT=this.time; } return r; };

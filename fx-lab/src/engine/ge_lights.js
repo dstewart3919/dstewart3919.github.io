@@ -13,15 +13,15 @@
 Object.assign(GameEngine,{
   lightsInit(){ if(this.lx) return this.lx; const LX={};
     /* half-resolution pass: sun shafts (either way) plus the spot light's beam, already exposed, added over the scene afterwards */
-    LX.vol=program(GE_HEAD+`in vec2 vUv; out vec4 o; ${GE_COMMON} uniform vec3 uRo,uF,uR,uU; vec3 rayDir(vec2 uv){ vec2 q=(uv*2.-1.)*vec2(uAspect,1.); return normalize(uF*uZoom+q.x*uR+q.y*uU); }
-      uniform sampler2D uScene; uniform vec4 uSh,uSun2,uSpV,uOb; uniform float uG;
+    LX.vol=geProgram(GE_HEAD+`in vec2 vUv; out vec4 o; ${GE_COMMON} uniform vec3 uRo,uF,uR,uU; vec3 rayDir(vec2 uv){ vec2 q=(uv*2.-1.)*vec2(uAspect,1.); return normalize(uF*uZoom+q.x*uR+q.y*uU); }
+      uniform sampler2D uScene; uniform vec4 uSh,uSun2,uSpV,uOb; uniform float uG; uniform vec2 uJit;
       float ign(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }
       /* one shadow tap per step (the cascades' own 2x2 filter): the march averages many steps, so the 9-tap soft filter surfaces use is not needed here */
       float sh1(vec3 p,vec2 jo){ if(uNC<=0) return 1.; float vd=dot(p-uEye,uCamF); int ci=-1; for(int i=0;i<4;i++){ if(i>=uNC) break; if(vd<uSplit[i]){ ci=i; break; } } if(ci<0) return 1.;
         mat4 M=ci==0?uC0:ci==1?uC1:ci==2?uC2:uC3; vec4 l=M*vec4(p,1.); vec3 q=l.xyz/l.w*.5+.5; if(any(lessThan(q,vec3(0.)))||any(greaterThan(q,vec3(1.)))) return 1.;
         vec2 off=vec2(float(ci%2),float(ci/2))*.5; return texture(uShadow,vec3(clamp(q.xy*.5+off+jo,off+.0005,off+.4995),q.z-.0015)); }   /* jo: a small turning offset per step, so coarse shadow texels do not show as stair steps */
       float hgN(float c,float g){ return (1.-g*g)/pow(max(1.+g*g-2.*g*c,1e-4),1.5); }   /* Henyey-Greenstein, 1 when g = 0 */
-      void main(){ vec3 rd=rayDir(vUv); float D=texture(uScene,vUv).a, j=ign(gl_FragCoord.xy); vec3 acc=vec3(0.);
+      void main(){ vec3 rd=rayDir(vUv); float D=texture(uScene,vUv).a, j=ign(gl_FragCoord.xy+uJit); vec3 acc=vec3(0.);
         if(uSh.x>1.5){   /* volumetric: march the view ray through the sun's shadow cascades */
           float tE=min(D,uSh.w), n=uSh.z, dt=tE/n, t=dt*j, s=0., tr=1., ext=uSh.y*.004, c0=geCloudSh(uEye+rd*min(tE,30.)), c1=geCloudSh(uEye+rd*tE);   /* cloud shadow changes slowly: read twice, blend between */
           for(int i=0;i<32;i++){ if(float(i)>=n) break; vec3 p=uEye+rd*t;
@@ -43,7 +43,7 @@ Object.assign(GameEngine,{
           for(int i=0;i<24;i++){ oa+=max(texture(uScene,uv).rgb-vec3(1.6),0.)*il; il*=.93; uv+=st; } oa*=uOb.z/24.; }
         o=vec4(acc*uExp+oa,min(D,6e4)); }`);   /* alpha: this pixel's distance, so the final pass can upsample without bleeding across edges */
     /* a 4x4-tap blur at quarter size (cheap: 1/16 of the pixels), weighted by distance so edges stay put: it turns the march's sampling noise into smooth light */
-    LX.blur=program(`#version 300 es
+    LX.blur=geProgram(`#version 300 es
       precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uL; uniform vec2 uPx;
       void main(){ vec4 c=texture(uL,vUv); float dc=max(c.a,.1), ws=0.; vec3 s=vec3(0.);
         for(int y=0;y<4;y++) for(int x=0;x<4;x++){ vec4 q=texture(uL,vUv+(vec2(x,y)-1.5)*uPx*1.5); float w=1./(.03+abs(q.a-dc)/dc); s+=q.rgb*w; ws+=w; }
@@ -54,14 +54,14 @@ Object.assign(GameEngine,{
       vec3 trans(vec3 p,vec3 d){ float tl=rs(p,d,Ra).y, sl=tl/8., r=0., m=0.; for(int j=0;j<8;j++){ vec3 q=p+d*(sl*(float(j)+.5)); float h=length(q)-Re; if(h<0.) return vec3(0.); r+=exp(-h/Hr)*sl; m+=exp(-h/Hm)*sl; }
         return exp(-(BR*r+BM*1.1*m)); }
       void coef(){ BR=vec3(5.8e-6,13.5e-6,33.1e-6)*uAt.x; BM=21e-6*uAt.y; }`;
-    LX.lut=program(`#version 300 es
+    LX.lut=geProgram(`#version 300 es
       precision highp float; in vec2 vUv; out vec4 o; ${NISH}
       void main(){ coef(); float az=vUv.x*PI, s=vUv.y*2.-1., el=sign(s)*s*s*PI*.5; vec3 rd=vec3(sin(az)*cos(el),sin(el),cos(az)*cos(el)), ro=vec3(0.,Re+2.,0.);
         float tmax=rs(ro,rd,Ra).y; vec2 g=rs(ro,rd,Re); if(g.x>0.) tmax=g.x; float sl=tmax/16., oR=0., oM=0.; vec3 sR=vec3(0.), sM=vec3(0.);
         for(int i=0;i<16;i++){ vec3 p=ro+rd*(sl*(float(i)+.5)); float h=length(p)-Re, hr=exp(-h/Hr)*sl, hm=exp(-h/Hm)*sl; oR+=hr; oM+=hm; vec3 at=exp(-(BR*oR+BM*1.1*oM))*trans(p,uSunA); sR+=at*hr; sM+=at*hm; }
         float mu=dot(rd,uSunA), g2=uAt.z*uAt.z, pR=3./(16.*PI)*(1.+mu*mu), pM=3./(8.*PI)*((1.-g2)*(1.+mu*mu))/((2.+g2)*pow(1.+g2-2.*uAt.z*mu,1.5));
         o=vec4(uAt.w*(sR*BR*pR+sM*BM*pM),1.); }`);
-    LX.gen=program(`#version 300 es
+    LX.gen=geProgram(`#version 300 es
       precision highp float; in vec2 vUv; out vec4 o; ${FXR.glsl.cam} ${NISH} uniform sampler2D uLut; uniform vec3 uSunL,uGnd;
       vec3 lut(vec3 d){ float el=asin(clamp(d.y,-1.,1.)), s=sqrt(abs(el)/(PI*.5))*sign(el); vec2 a=normalize(vec2(d.x,d.z)+1e-6), b=normalize(uSunL.xz+1e-6);
         return texture(uLut,vec2(acos(clamp(dot(a,b),-1.,1.))/PI,s*.5+.5)).rgb; }
@@ -100,7 +100,7 @@ Object.assign(GameEngine,{
     const LX=this.lightsInit(), hw=Math.max(8,w>>2), hh=Math.max(8,h>>2);   /* quarter resolution (1/16 of the pixels): shafts and beams are soft, the final pass upsamples by depth */ if(!LX.half||LX.half.w!==hw||LX.half.h!==hh){ if(LX.half){ LX.half.dispose(); LX.half2.dispose(); } LX.half=fbo(hw,hh); LX.half2=fbo(hw,hh); LX.half.w=hw; LX.half.h=hh; }
     let sun2=[0,0,0,.05]; const L=this.sunL||[0,1,0];
     if(sm===1){ const z=V3.dot(L,cam.f); if(z>.05){ const u=V3.dot(L,cam.r)/aspect/z*zoom*.5+.5, v=V3.dot(L,cam.u)/z*zoom*.5+.5, e=Math.min(u+.3,1.3-u,v+.3,1.3-v); sun2=[u,v,Math.max(0,Math.min(1,e/.3))*Math.min(1,z*4),.11]; } }
-    pass(LX.vol,{...U,...FXR.camU(eye,cam,zoom,aspect),uScene:{tex:this.fin.tex},uSh:[sm<1?0:sm,P.shaftI??1,sm===2?(P.shaftSteps??16):40,P.shaftDist??160],uSun2:sun2,uSpV:spOn?sv:[0,0,0,0],uOb:ob,uG:P.shaftG??.6},LX.half);
+    pass(LX.vol,{...U,...FXR.camU(eye,cam,zoom,aspect),uScene:{tex:this.fin.tex},uSh:[sm<1?0:sm,P.shaftI??1,sm===2?(P.shaftSteps??16):40,P.shaftDist??160],uSun2:sun2,uSpV:spOn?sv:[0,0,0,0],uOb:ob,uJit:this.taaOn?[((this.frameN|0)%8)*7.13,((this.frameN|0)%8)*3.71]:[0,0],   /* with TAA the noise moves every frame and the blend averages it */uG:P.shaftG??.6},LX.half);
     pass(LX.blur,{uL:{tex:LX.half.tex},uPx:[1/hw,1/hh]},LX.half2); this.lxOn=1; this.lxPx=[1/hw,1/hh]; },
   lxU(){ return this.lxOn?{uLx:{tex:this.lx.half2.tex},uLxK:[1,...this.lxPx]}:{uLx:{tex:FXR.refl.dummy2D().tex},uLxK:[0,0,0]}; },
 
