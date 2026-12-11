@@ -1,0 +1,855 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Rig &amp; Motion Lab</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Field-station specimen viewer: the canvas is the page, controls sit in one docked panel
+   (bottom sheet on phones, right rail on wide screens). Single dark theme by choice. */
+:root{
+  --ink:#0d110e;          /* panel background, moss-black */
+  --ink-2:#161c17;        /* raised controls */
+  --line:#2a332b;         /* hairlines */
+  --bone:#e4dcc4;         /* primary text */
+  --dim:#8f957f;          /* secondary text */
+  --amber:#f0a020;        /* accent: the animal's eye */
+  --font-ui:"IBM Plex Sans Condensed","Arial Narrow",system-ui,sans-serif;
+  --font-mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;background:var(--ink);color:var(--bone);font-family:var(--font-ui);font-size:15px;overflow:hidden;overscroll-behavior:none}
+#app{position:relative;height:100%;display:flex;flex-direction:column}
+#stage{position:relative;flex:1 1 auto;min-height:0}
+canvas#gl{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
+#hud{position:absolute;left:12px;top:10px;right:12px;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;pointer-events:none}
+#title{display:flex;flex-direction:column;gap:2px;text-shadow:0 1px 6px rgba(0,0,0,.7)}
+#title b{font-weight:600;font-size:17px;letter-spacing:.02em;min-width:9ch}
+#title .cyc{display:flex;align-items:center;gap:8px;pointer-events:auto}
+.arrow{min-width:34px;justify-content:center!important;font-size:19px!important;line-height:1;padding:2px 8px!important}
+#mcount{white-space:nowrap;font-family:var(--font-mono);font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums}
+canvas#gl{transition:opacity .18s}
+canvas#gl.swap{opacity:0}
+#title span{font-family:var(--font-mono);font-size:11px;color:var(--bone);opacity:.8;font-variant-numeric:tabular-nums}
+#views{display:flex;gap:6px;pointer-events:auto;flex-wrap:wrap;justify-content:flex-end}
+#clipbar{position:absolute;left:12px;right:12px;bottom:10px;display:flex;align-items:center;gap:10px;pointer-events:auto}
+#clipbar .name{font-family:var(--font-mono);font-size:11px;min-width:74px;text-shadow:0 1px 4px #000}
+#scrub{flex:1}
+#toast{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(13,17,14,.9);border:1px solid var(--line);padding:12px 16px;border-radius:6px;max-width:80%;text-align:center;font-size:14px;display:none}
+#drop{position:absolute;inset:8px;border:2px dashed var(--amber);border-radius:10px;display:none;align-items:center;justify-content:center;font-size:18px;background:rgba(13,17,14,.6);pointer-events:none}
+
+#panel{flex:0 0 auto;background:var(--ink);border-top:1px solid var(--line);display:flex;flex-direction:column;height:44%;max-height:420px;transition:height .2s}
+#panel.closed{height:53px}
+#tabs{display:flex;flex:0 0 44px;border-bottom:1px solid var(--line)}
+#tabs button{flex:1;background:none;border:0;border-bottom:2px solid transparent;color:var(--dim);font:500 14px var(--font-ui);letter-spacing:.04em;text-transform:uppercase;padding:0 4px;cursor:pointer}
+#tabs button[aria-selected="true"]{color:var(--bone);border-bottom-color:var(--amber)}
+#tabs button#collapse{flex:0 0 44px;font-size:16px}
+/* workspace switcher: the lab's top level (View is the original viewer) */
+#modes{display:flex;gap:4px;flex:0 0 auto;padding:8px 10px;border-bottom:1px solid var(--line);align-items:center}
+#modes [data-mode]{flex:1;background:var(--ink-2);border:1px solid var(--line);color:var(--dim);font:600 13px var(--font-ui);letter-spacing:.05em;text-transform:uppercase;padding:8px 4px;border-radius:5px;cursor:pointer;min-height:36px}
+#modes [data-mode][aria-pressed="true"]{color:var(--ink);background:var(--amber);border-color:var(--amber)}
+#modes #collapse{flex:0 0 36px;background:none;border:0;color:var(--dim);font-size:16px;cursor:pointer}
+body:not([data-mode="view"]) #tabs, body:not([data-mode="view"]) .pane{display:none!important}
+[hidden]{display:none!important}
+.wpane{display:none;flex:1;overflow-y:auto;padding:12px 16px 18px;flex-direction:column;gap:14px}
+.wpane.on{display:flex}
+.slots{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.slot{display:flex;flex-direction:column;gap:4px;background:var(--ink-2);border:1px solid var(--line);border-radius:6px;padding:6px;min-width:0}
+.slot.has{border-color:#5a4a20}
+.slot .lbl{display:flex;justify-content:space-between;align-items:center;font:600 11px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
+.slot.has .lbl{color:var(--bone)}
+.slot canvas{width:100%;aspect-ratio:1;border-radius:4px;display:block;background:repeating-conic-gradient(#1c231d 0 25%,#141a15 0 50%) 0 0/12px 12px;cursor:pointer}
+.slot .acts{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.slot .acts button{min-width:0;min-height:28px;padding:3px 2px;font-size:11.5px;justify-content:center}
+.slot .lbl .flag{font-weight:400;letter-spacing:0;text-transform:none;font-size:10px;color:var(--accent,#e9a23b);white-space:nowrap}
+.lab-select{background:var(--ink-2);border:1px solid var(--line);color:var(--bone);font:500 14px var(--font-ui);border-radius:5px;padding:6px 8px;min-height:34px;width:100%}
+.btn.primary{background:var(--amber);color:var(--ink);border-color:var(--amber);font-weight:600;justify-content:center}
+.btn.primary:disabled{opacity:.5;cursor:progress}
+.prog{height:4px;background:var(--line);border-radius:2px;overflow:hidden}.prog>i{display:block;height:100%;width:0;background:var(--amber);transition:width .15s}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font:12px var(--font-mono);color:var(--dim);font-variant-numeric:tabular-nums}.kv b{color:var(--bone);font-weight:500;text-align:right}
+.chains{display:flex;flex-direction:column;gap:4px}
+.chainrow{display:grid;grid-template-columns:1fr 120px;gap:8px;align-items:center;font-size:13.5px}
+.chainrow span small{display:block;font:10px var(--font-mono);color:var(--dim)}
+.step{font:600 11px var(--font-mono);color:var(--amber);letter-spacing:.1em}
+.pane{display:none;flex:1;overflow-y:auto;padding:12px 16px 18px;flex-direction:column;gap:14px}
+.pane.on{display:flex}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
+.chip,.btn{background:var(--ink-2);border:1px solid var(--line);color:var(--bone);font:500 14px var(--font-ui);padding:9px 10px;border-radius:5px;cursor:pointer;text-align:left;display:flex;justify-content:space-between;align-items:center;gap:6px;min-height:38px}
+.chip small{font-family:var(--font-mono);font-size:10px;color:var(--dim)}
+.chip[aria-pressed="true"]{border-color:var(--amber);color:var(--amber);background:#221b0c}
+.chip[aria-pressed="true"] small{color:var(--amber)}
+.mini{padding:5px 9px;min-height:30px;font-size:12.5px;background:rgba(13,17,14,.72);backdrop-filter:blur(4px)}
+h3{margin:0;font:500 11px var(--font-mono);letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+.sec{display:flex;flex-direction:column;gap:8px}
+.row{display:grid;grid-template-columns:92px 1fr 44px;align-items:center;gap:10px;font-size:14px}
+.row output{font-family:var(--font-mono);font-size:11px;color:var(--dim);text-align:right;font-variant-numeric:tabular-nums}
+.maprow{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:8px;font-size:14px;padding:3px 0;border-bottom:1px solid var(--line)}
+.maprow .src{font-family:var(--font-mono);font-size:10px;color:var(--dim);display:block}
+.sw{appearance:none;width:38px;height:22px;border-radius:11px;background:#2a332b;position:relative;cursor:pointer;margin:0;flex:none}
+.sw::after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:var(--dim);transition:transform .12s}
+.sw:checked{background:#5a3c08}.sw:checked::after{transform:translateX(16px);background:var(--amber)}
+input[type=range]{appearance:none;height:22px;background:none;width:100%;margin:0;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:3px;background:var(--line);border-radius:2px}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:16px;height:16px;border-radius:50%;background:var(--amber);margin-top:-6.5px;border:2px solid var(--ink)}
+input[type=range]::-moz-range-track{height:3px;background:var(--line)}
+input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;background:var(--amber);border:2px solid var(--ink)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.inline{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.thumbs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.thumbs figure{margin:0;display:flex;flex-direction:column;gap:4px}.thumbs img{width:100%;aspect-ratio:1;border:1px solid var(--line);border-radius:4px;display:block;background:var(--ink-2)}.thumbs figcaption{font:500 10px var(--font-mono);color:var(--dim);text-transform:uppercase;letter-spacing:.08em}
+.note{color:var(--dim);font-size:13px;line-height:1.4;max-width:60ch;margin:0}
+@media (min-width:900px){
+  #app{flex-direction:row}
+  #panel{height:auto!important;max-height:none;width:340px;border-top:0;border-left:1px solid var(--line)}
+  #collapse{display:none}
+}
+</style>
+</head>
+<body data-mode="view">
+<div id="app">
+  <div id="stage">
+    <canvas id="gl" tabindex="0" aria-label="3D model view. Drag to orbit, pinch or scroll to zoom."></canvas>
+    <div id="hud">
+      <div id="title"><div class="cyc"><button class="chip mini arrow" id="prev" aria-label="Previous model">‹</button><b id="mname">Loading…</b><button class="chip mini arrow" id="next" aria-label="Next model">›</button><span id="mcount"></span></div><span id="stats">loading…</span></div>
+      <div id="views">
+        <button class="chip mini" data-view="34">3/4</button>
+        <button class="chip mini" data-view="side">Side</button>
+        <button class="chip mini" data-view="hero">Hero</button>
+        <button class="chip mini" data-view="front">Front</button>
+        <button class="chip mini" data-view="back">Back</button>
+        <button class="chip mini" data-view="head">Head</button>
+        <button class="chip mini" data-view="face">Face</button>
+      </div>
+    </div>
+    <div id="clipbar">
+      <button class="chip mini" id="pause" aria-pressed="false">Pause</button>
+      <span class="name" id="clipname">—</span>
+      <input type="range" id="scrub" min="0" max="1" step="0.001" value="0" aria-label="Animation time">
+    </div>
+    <div id="toast" role="status"></div>
+    <div id="drop">Drop a .glb or .gltf file</div>
+  </div>
+  <div id="panel">
+    <div id="modes" role="group" aria-label="Workspace">
+      <button data-mode="view" aria-pressed="true">View</button>
+      <button data-mode="gen" aria-pressed="false">Generate</button>
+      <button data-mode="rig" aria-pressed="false">Rig</button>
+      <button data-mode="motion" aria-pressed="false">Motion</button>
+      <button id="collapse" aria-label="Collapse panel">▾</button>
+    </div>
+    <div id="tabs" role="tablist">
+      <button role="tab" data-tab="anim" aria-selected="true">Animate</button>
+      <button role="tab" data-tab="skin" aria-selected="false">Skin</button>
+      <button role="tab" data-tab="maps" aria-selected="false">Maps</button>
+      <button role="tab" data-tab="light" aria-selected="false">Light</button>
+      <button role="tab" data-tab="model" aria-selected="false">Model</button>
+    </div>
+    <div class="pane on" id="p-anim">
+      <div class="sec"><h3>Clips</h3><div class="grid" id="clips"></div></div>
+      <div class="sec">
+        <div class="row"><label for="speed">Speed</label><input type="range" id="speed" min="0.1" max="2" step="0.05" value="1"><output id="speed-o">1.00×</output></div>
+        <div class="inline">
+          <button class="chip" id="loop" aria-pressed="false">Loop clip</button>
+          <button class="chip" id="sound" aria-pressed="false">Sound</button>
+          <button class="chip" id="spin" aria-pressed="false">Turntable</button>
+        </div>
+      </div>
+    </div>
+    <div class="pane" id="p-skin">
+      <div class="sec"><h3>Shader skins</h3><div class="grid" id="skins"></div></div>
+      <div class="sec"><h3>Overlays</h3><div class="inline">
+        <button class="chip" id="wire" aria-pressed="false">Wireframe</button>
+        <button class="chip" id="bones" aria-pressed="false">Skeleton</button>
+      </div></div>
+    </div>
+    <div class="pane" id="p-maps">
+      <div class="sec" id="photosec" hidden><h3>Photo-derived maps</h3>
+        <div class="maprow"><label for="sw-photo">Reference skin maps<span class="src">albedo · normal · specular, 4 regions</span></label><span></span><input type="checkbox" class="sw" id="sw-photo" checked aria-label="Photo-derived maps on"></div>
+        <div class="thumbs" id="thumbs"></div>
+        <p class="note">Built from the three reference renders: swatches of back, belly, leg and head skin were turned into seamless tiles. Top-left to bottom-right in each atlas: body, belly, legs, head.</p></div>
+      <div class="sec"><h3>Texture maps</h3><div id="maplist"></div>
+        <p class="note">Switch a map off to see what it contributes. Load an image to replace a map on the whole model.</p></div>
+      <div class="sec">
+        <div class="row"><label for="nstr">Normal</label><input type="range" id="nstr" min="0" max="2.5" step="0.05" value="1"><output id="nstr-o">1.00</output></div>
+        <div class="row"><label for="spec">Specular</label><input type="range" id="spec" min="0" max="3" step="0.05" value="1"><output id="spec-o">1.00</output></div>
+        <div class="row"><label for="rough">Roughness</label><input type="range" id="rough" min="0.2" max="2" step="0.05" value="1"><output id="rough-o">1.00</output></div>
+        <div class="row"><label for="tscale">Detail size</label><input type="range" id="tscale" min="0.3" max="3" step="0.05" value="1"><output id="tscale-o">1.00</output></div>
+      </div>
+    </div>
+    <div class="pane" id="p-light">
+      <div class="sec"><h3>Environment</h3><div class="grid" id="envs"></div></div>
+      <div class="sec">
+        <div class="row"><label for="az">Sun angle</label><input type="range" id="az" min="-180" max="180" step="1" value="40"><output id="az-o">40°</output></div>
+        <div class="row"><label for="el">Sun height</label><input type="range" id="el" min="5" max="88" step="1" value="48"><output id="el-o">48°</output></div>
+        <div class="row"><label for="expo">Exposure</label><input type="range" id="expo" min="0.3" max="2.5" step="0.05" value="1"><output id="expo-o">1.00</output></div>
+        <div class="inline"><button class="chip" id="shadows" aria-pressed="true">Shadows</button><button class="chip" id="ground" aria-pressed="true">Ground</button><button class="chip" id="rocks" aria-pressed="true">Rocks</button></div>
+      </div>
+    </div>
+    <div class="pane" id="p-model">
+      <div class="sec"><h3>Models</h3>
+        <div class="grid" id="models"></div>
+        <div class="inline">
+          <button class="chip" id="cycle" aria-pressed="false">Auto-cycle</button>
+          <button class="btn" id="open">Open .glb / .gltf…</button>
+        </div>
+        <input type="file" id="file" accept=".glb,.gltf,.bin,image/*" multiple hidden>
+        <p class="note">Step through models with ‹ › above the view or the [ and ] keys. Auto-cycle moves to the next model every 20 seconds. Files you open join the cycle. Loads glTF 2.0 with skinning, animation clips and PBR textures; models without UVs get tri-planar mapping. You can also drop a file on the view.</p>
+      </div>
+      <div class="sec"><h3>About this specimen</h3>
+        <p class="note" id="about"></p>
+      </div>
+    </div>
+    <div class="wpane" id="w-gen"></div>
+    <div class="wpane" id="w-rig"></div>
+    <div class="wpane" id="w-motion"></div>
+  </div>
+</div>
+<script id="vs-main" type="x-shader/x-vertex">#version 300 es
+precision highp float;
+layout(location=0) in vec3 a_pos;
+layout(location=1) in vec3 a_nrm;
+layout(location=2) in vec2 a_uv;
+layout(location=3) in vec4 a_col;
+layout(location=4) in vec4 a_joints;
+layout(location=5) in vec4 a_weights;
+layout(location=6) in vec4 a_detail;
+layout(location=7) in float a_fold;
+layout(location=8) in vec4 a_region;
+uniform mat4 u_viewProj, u_model, u_lightVP;
+uniform float u_selJoint;
+out float v_heat;
+uniform sampler2D u_bones;
+uniform float u_skinned, u_inflate, u_objScale;
+out vec3 v_wpos, v_wnrm, v_opos, v_onrm, v_dbg;
+out vec2 v_uv; out vec4 v_col, v_detail, v_lpos, v_region; out float v_fold;
+out vec3 v_m0, v_m1, v_m2;
+mat4 bone(float j){ int y=int(j+0.5);
+  return mat4(texelFetch(u_bones,ivec2(0,y),0),texelFetch(u_bones,ivec2(1,y),0),texelFetch(u_bones,ivec2(2,y),0),texelFetch(u_bones,ivec2(3,y),0)); }
+vec3 hcol(float j){ return 0.5+0.5*cos(6.2831*(j*0.381966+vec3(0.0,0.33,0.67))); }
+void main(){
+  mat4 m=u_model;
+  v_dbg=vec3(0.6); v_heat=0.0;
+  if(u_skinned>0.5){
+    vec4 w=a_weights; float s=w.x+w.y+w.z+w.w; if(s<1e-4){ w=vec4(1,0,0,0); s=1.0; } w/=s;
+    m=u_model*(w.x*bone(a_joints.x)+w.y*bone(a_joints.y)+w.z*bone(a_joints.z)+w.w*bone(a_joints.w));
+    v_dbg=w.x*hcol(a_joints.x)+w.y*hcol(a_joints.y)+w.z*hcol(a_joints.z)+w.w*hcol(a_joints.w);
+    v_heat=dot(w,vec4(step(abs(a_joints.x-u_selJoint),0.5),step(abs(a_joints.y-u_selJoint),0.5),step(abs(a_joints.z-u_selJoint),0.5),step(abs(a_joints.w-u_selJoint),0.5)));
+  }
+  vec3 p=a_pos+a_nrm*u_inflate;
+  vec4 wp=m*vec4(p,1.0);
+  mat3 m3=mat3(m);
+  v_m0=m3[0]; v_m1=m3[1]; v_m2=m3[2];
+  v_wpos=wp.xyz; v_wnrm=m3*a_nrm; v_opos=a_pos*u_objScale; v_onrm=a_nrm;
+  v_uv=a_uv; v_col=a_col; v_detail=a_detail; v_region=a_region; v_fold=a_fold; v_lpos=u_lightVP*wp;
+  gl_Position=u_viewProj*wp;
+}
+</script>
+<script id="fs-capture" type="x-shader/x-fragment">#version 300 es
+precision highp float;
+in vec3 v_wpos, v_wnrm, v_opos, v_onrm, v_dbg; in float v_heat; in vec2 v_uv; in vec4 v_col, v_detail, v_lpos, v_region; in float v_fold; in vec3 v_m0, v_m1, v_m2;
+uniform int u_kind; uniform vec3 u_dir, u_c; uniform float u_ed; out vec4 o;
+void main(){
+  if(u_kind==1){ float d=dot(v_wpos-u_c,u_dir)/u_ed; o=vec4(vec3(clamp(0.5+0.5*d,0.0,1.0)),1.0); return; }
+  vec3 n=normalize(v_wnrm)*(gl_FrontFacing?1.0:-1.0);
+  vec3 c=v_col.rgb*(0.62+0.38*max(dot(n,u_dir),0.0));
+  o=vec4(pow(clamp(c,0.0,1.0),vec3(1.0/2.2)),1.0);
+}
+</script>
+<script id="fs-depth" type="x-shader/x-fragment">#version 300 es
+precision mediump float; out vec4 o; void main(){ o=vec4(1.0); }
+</script>
+<script id="fs-flat" type="x-shader/x-fragment">#version 300 es
+precision mediump float; uniform vec4 u_color; out vec4 o; void main(){ o=u_color; }
+</script>
+<script id="fs-main" type="x-shader/x-fragment">#version 300 es
+precision highp float;
+precision highp sampler2DShadow;
+in vec3 v_wpos, v_wnrm, v_opos, v_onrm, v_dbg;
+in float v_heat;
+in vec2 v_uv; in vec4 v_col, v_detail, v_lpos, v_region; in float v_fold;
+in vec3 v_m0, v_m1, v_m2;
+uniform vec3 u_cam, u_sunDir, u_sunCol, u_skyCol, u_gndCol, u_fogCol, u_emissive;
+uniform vec4 u_baseColor;
+uniform float u_metal, u_rough, u_exposure, u_time, u_fog, u_ambient, u_objScale, u_water;
+uniform float u_normalStrength, u_specBoost, u_roughMul, u_texScale, u_normalScale, u_occStrength, u_alphaCut;
+uniform float u_hasUV, u_hasBase, u_hasNormal, u_hasMR, u_hasOcc, u_hasEmis, u_hasSpec, u_specGloss, u_hasRough;
+uniform float u_mAlbedo, u_mNormal, u_mSpec, u_mRough, u_mAO, u_mEmis, u_shadowOn, u_vcolAO;
+uniform int u_proc, u_skin;
+uniform vec3 u_specColor;
+uniform sampler2D u_tBase, u_tNormal, u_tMR, u_tOcc, u_tEmis, u_tSpec, u_tRough, u_tScale, u_tHeight;
+uniform float u_hasHeight, u_matScale, u_texTile; uniform vec2 u_pxDepth; vec2 g_uv, g_oX, g_oY, g_oZ;
+uniform sampler2DShadow u_tShadow;
+uniform highp sampler2DArray u_pA, u_pN, u_pS;
+uniform float u_photo, u_tileM, u_microK;
+out vec4 o;
+const float PI=3.14159265;
+
+float hash3(vec3 p){ p=fract(p*0.3183099+0.1); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+float vnoise(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.0-2.0*f);
+  return mix(mix(mix(hash3(i),hash3(i+vec3(1,0,0)),f.x),mix(hash3(i+vec3(0,1,0)),hash3(i+vec3(1,1,0)),f.x),f.y),
+             mix(mix(hash3(i+vec3(0,0,1)),hash3(i+vec3(1,0,1)),f.x),mix(hash3(i+vec3(0,1,1)),hash3(i+vec3(1,1,1)),f.x),f.y),f.z); }
+float fbm(vec3 p){ return 0.5*vnoise(p)+0.3*vnoise(p*2.03+7.1)+0.2*vnoise(p*4.1+3.7); }
+// tileable water caustics (iterative interference pattern)
+float caustic(vec2 uv, float time){
+  vec2 p=mod(uv*6.2831853,6.2831853)-250.0; vec2 i=p; float c=1.0; float inten=0.005;
+  for(int n=0;n<4;n++){ float t=time*(1.0-(3.5/float(n+1)));
+    i=p+vec2(cos(t-i.x)+sin(t+i.y),sin(t-i.y)+cos(t+i.x));
+    c+=1.0/length(vec2(p.x/(sin(i.x+t)/inten),p.y/(cos(i.y+t)/inten))); }
+  c/=4.0; c=1.17-pow(c,1.4); return clamp(pow(abs(c),8.0),0.0,2.5);
+}
+
+vec2 pX(vec3 p){ return vec2(p.z,-p.y); } vec2 pY(vec3 p){ return p.xz; } vec2 pZ(vec3 p){ return vec2(p.x,-p.y); }
+vec3 triW(vec3 n){ vec3 w=pow(abs(n),vec3(4.0)); return w/(w.x+w.y+w.z); }
+vec4 samp(sampler2D t, vec3 p, vec3 w){
+  if(u_hasUV>0.5) return texture(t,g_uv);
+  return texture(t,pX(p)+g_oX)*w.x+texture(t,pY(p)+g_oY)*w.y+texture(t,pZ(p)+g_oZ)*w.z;
+}
+// parallax occlusion offset for any uv mapping: the tangent frame comes from screen derivatives, so it follows skinning
+vec2 pomOff(vec2 uv, vec3 V){
+  vec3 dp1=dFdx(v_wpos), dp2=dFdy(v_wpos); vec2 du1=dFdx(uv), du2=dFdy(uv);
+  vec3 Ng2=normalize(cross(dp1,dp2)); if(dot(Ng2,V)<0.0) Ng2=-Ng2;
+  vec3 dp2p=cross(dp2,Ng2), dp1p=cross(Ng2,dp1);
+  vec3 T=dp2p*du1.x+dp1p*du2.x, B=dp2p*du1.y+dp1p*du2.y;
+  float inv=inversesqrt(max(dot(T,T),dot(B,B))+1e-20); T*=inv; B*=inv;
+  vec3 vt=vec3(dot(V,T),dot(V,B),max(dot(V,Ng2),0.25));
+  float lod=clamp(log2(max(length(du1),length(du2))*1024.0),0.0,7.0);
+  vec2 dmax=-vt.xy/vt.z*u_pxDepth; const int NS=12; float st=1.0/float(NS), lh=1.0; vec2 duv=dmax*st, cu=uv;
+  float hh=textureLod(u_tHeight,cu,lod).r;
+  for(int i=0;i<NS;i++){ if(hh>=lh) break; lh-=st; cu+=duv; hh=textureLod(u_tHeight,cu,lod).r; }
+  vec2 pu=cu-duv; float a=hh-lh, b=(lh+st)-textureLod(u_tHeight,pu,lod).r;
+  return mix(cu,pu,clamp(a/(a+b+1e-5),0.0,1.0))-uv;
+}
+// whiteout tri-planar normal blend: tangent-space xy per axis -> object-space normal
+// tri-planar projections: X uses (z,-y), Y uses (x,z), Z uses (x,-y). Perturb the object normal along
+// each projection's true u/v directions, so bumps point the right way on every side.
+vec3 whiteout(vec2 tx, vec2 ty, vec2 tz, vec3 n, vec3 w){
+  return normalize(n + w.x*vec3(0.0,-tx.y,tx.x) + w.y*vec3(ty.x,0.0,ty.y) + w.z*vec3(tz.x,-tz.y,0.0));
+}
+// photo-derived skin maps: one array layer per body region, blended by the vertex region weights
+void photoSkin(vec3 p, vec3 w, vec4 rw, inout vec3 alb, inout vec2 tx, inout vec2 ty, inout vec2 tz, inout vec3 spc){
+  float tot=0.0; vec3 a=vec3(0.0), s=vec3(0.0); vec2 nx=vec2(0.0), ny=vec2(0.0), nz=vec2(0.0);
+  for(int i=0;i<4;i++){
+    float r=rw[i]; if(r<0.03) continue; float L=float(i);
+    vec3 q=p*vec4(1.0,1.1,1.25,1.7)[i]+vec3(0.31,0.17,0.53)*L;   // per-region scale, decorrelated layers
+    if(w.x>0.02){ vec3 c=vec3(pX(q),L); a+=r*w.x*texture(u_pA,c).rgb; nx+=r*(texture(u_pN,c).xy*2.0-1.0); s+=r*w.x*texture(u_pS,c).rgb; }
+    if(w.y>0.02){ vec3 c=vec3(pY(q),L); a+=r*w.y*texture(u_pA,c).rgb; ny+=r*(texture(u_pN,c).xy*2.0-1.0); s+=r*w.y*texture(u_pS,c).rgb; }
+    if(w.z>0.02){ vec3 c=vec3(pZ(q),L); a+=r*w.z*texture(u_pA,c).rgb; nz+=r*(texture(u_pN,c).xy*2.0-1.0); s+=r*w.z*texture(u_pS,c).rgb; }
+    tot+=r*((w.x>0.02?w.x:0.0)+(w.y>0.02?w.y:0.0)+(w.z>0.02?w.z:0.0));
+  }
+  float it=1.0/max(tot,1e-3);
+  float rt=1.0/max(rw.x*step(0.03,rw.x)+rw.y*step(0.03,rw.y)+rw.z*step(0.03,rw.z)+rw.w*step(0.03,rw.w),1e-3);
+  alb=a*it*2.0; spc=s*it; tx+=nx*rt; ty+=ny*rt; tz+=nz*rt;
+}
+vec3 bumpN(vec3 N, float h, float k){
+  vec3 dpx=dFdx(v_wpos), dpy=dFdy(v_wpos); float hx=dFdx(h), hy=dFdy(h);
+  vec3 r1=cross(dpy,N), r2=cross(N,dpx); float det=dot(dpx,r1);
+  vec3 g=sign(det)*(hx*r1+hy*r2); return normalize(abs(det)*N-k*g);
+}
+vec3 uvNormal(vec3 N, vec3 t){
+  vec3 dp1=dFdx(v_wpos), dp2=dFdy(v_wpos); vec2 du1=dFdx(v_uv), du2=dFdy(v_uv);
+  vec3 dp2p=cross(dp2,N), dp1p=cross(N,dp1);
+  vec3 T=dp2p*du1.x+dp1p*du2.x, B=dp2p*du1.y+dp1p*du2.y;
+  float inv=inversesqrt(max(dot(T,T),dot(B,B))+1e-20);
+  return normalize(mat3(T*inv,B*inv,N)*t);
+}
+float D_GGX(float nh,float a){ float a2=a*a; float d=nh*nh*(a2-1.0)+1.0; return a2/(PI*d*d+1e-6); }
+float V_Smith(float nv,float nl,float a){ float k=a*0.5+1e-4; return 0.25/((nv*(1.0-k)+k)*(nl*(1.0-k)+k)); }
+vec3 F_Schlick(vec3 f0,float vh){ return f0+(1.0-f0)*pow(1.0-vh,5.0); }
+vec3 envBRDF(vec3 f0,float r,float nv){ vec4 c0=vec4(-1.0,-0.0275,-0.572,0.022), c1=vec4(1.0,0.0425,1.04,-0.04);
+  vec4 q=r*c0+c1; float a004=min(q.x*q.x,exp2(-9.28*nv))*q.x+q.y; vec2 ab=vec2(-1.04,1.04)*a004+q.zw; return f0*ab.x+ab.y; }
+vec3 skyAt(vec3 d,float r){ float t=smoothstep(-0.25-r,0.35+r,d.y); vec3 c=mix(u_gndCol,u_skyCol,t);
+  float s=max(dot(d,u_sunDir),0.0); return c+u_sunCol*0.25*pow(s,mix(60.0,3.0,r))*(1.0-r*0.7); }
+float shadow(vec3 N){
+  if(u_shadowOn<0.5) return 1.0;
+  vec3 p=v_lpos.xyz/v_lpos.w*0.5+0.5;
+  if(p.x<0.0||p.x>1.0||p.y<0.0||p.y>1.0||p.z>1.0) return 1.0;
+  float nl=max(dot(N,u_sunDir),0.0); float bias=0.0012+0.004*(1.0-nl);
+  float s=0.0; float tx=1.0/2048.0;
+  float a=hash3(vec3(gl_FragCoord.xy,1.0))*6.2831; mat2 R=mat2(cos(a),sin(a),-sin(a),cos(a));
+  const vec2 pd[8]=vec2[8](vec2(-0.61,0.39),vec2(0.35,-0.58),vec2(0.72,0.49),vec2(-0.29,-0.82),vec2(-0.91,-0.21),vec2(0.12,0.93),vec2(0.88,-0.27),vec2(-0.1,0.07));
+  for(int i=0;i<8;i++) s+=texture(u_tShadow,vec3(p.xy+R*pd[i]*tx*2.2,p.z-bias));
+  return s/8.0;
+}
+vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
+vec3 heat(float t){ t=clamp(t,0.0,1.0);
+  return clamp(vec3(smoothstep(0.2,0.65,t)+0.3*smoothstep(0.0,0.15,t)*(1.0-smoothstep(0.15,0.4,t)), smoothstep(0.45,0.9,t), smoothstep(0.0,0.3,t)*(1.0-smoothstep(0.3,0.6,t))+smoothstep(0.85,1.0,t)),0.0,1.0); }
+
+void main(){
+  float face=gl_FrontFacing?1.0:-1.0;
+  vec3 Ng=normalize(v_wnrm)*face;
+  vec3 oN=normalize(v_onrm)*face;
+  mat3 o2w=mat3(v_m0,v_m1,v_m2);
+  vec3 V=normalize(u_cam-v_wpos);
+  vec3 w=triW(oN);
+  g_uv=v_uv; g_oX=vec2(0.0); g_oY=vec2(0.0); g_oZ=vec2(0.0);
+  vec3 tp=v_opos*u_texScale*u_matScale*u_texTile;
+  if(u_hasHeight>0.5){ // parallax occlusion: on UV meshes directly, otherwise once per tri-planar projection
+    if(u_hasUV>0.5) g_uv=v_uv+pomOff(v_uv,V);
+    else { vec3 q=tp*0.5; vec2 a=pomOff(pX(q),V), b=pomOff(pY(q),V), c=pomOff(pZ(q),V); g_oX=a*step(0.05,w.x); g_oY=b*step(0.05,w.y); g_oZ=c*step(0.05,w.z); }
+  }
+
+  // ---- glTF material inputs
+  vec4 base=u_baseColor; vec3 vc=v_col.rgb;
+  float ao=1.0, rough=u_rough, metal=u_metal, specMask=1.0, cav=1.0;
+  vec3 emis=u_emissive, specCol=u_specColor;
+  if(u_hasBase>0.5){ vec4 t=samp(u_tBase,tp*0.5,w); base*=t; }
+  if(u_vcolAO>0.5) ao*=mix(1.0,v_col.a,u_mAO); else base.a*=v_col.a;
+  if(u_alphaCut>0.0 && base.a<u_alphaCut) discard;
+  if(u_hasMR>0.5){ vec4 t=samp(u_tMR,tp*0.5,w); rough*=mix(1.0,t.g,u_mRough); metal*=t.b; }
+  if(u_hasRough>0.5){ rough*=mix(1.0,dot(samp(u_tRough,tp*0.5,w).rgb,vec3(0.3333))*1.6,u_mRough); }
+  if(u_hasOcc>0.5){ ao*=mix(1.0,mix(1.0,samp(u_tOcc,tp*0.5,w).r,u_occStrength),u_mAO); }
+  if(u_hasEmis>0.5){ emis*=samp(u_tEmis,tp*0.5,w).rgb; }
+  emis*=u_mEmis;
+  if(u_hasSpec>0.5){ vec4 t=samp(u_tSpec,tp*0.5,w);
+    if(u_specGloss>0.5){ specCol=mix(vec3(0.04),t.rgb,u_mSpec); rough=mix(rough,1.0-t.a,u_mRough); }
+    else specMask*=mix(1.0,dot(t.rgb,vec3(0.3333))*2.0,u_mSpec); }
+  vec3 N=Ng;
+  if(u_hasNormal>0.5 && u_mNormal>0.5){
+    float k=u_normalScale*u_normalStrength;
+    if(u_hasUV>0.5){ vec3 t=texture(u_tNormal,g_uv).xyz*2.0-1.0; t.xy*=k; N=uvNormal(Ng,normalize(t)); }
+    else { vec3 q=tp*0.5; vec2 tx=(texture(u_tNormal,pX(q)+g_oX).xy*2.0-1.0)*k, ty=(texture(u_tNormal,pY(q)+g_oY).xy*2.0-1.0)*k, tz=(texture(u_tNormal,pZ(q)+g_oZ).xy*2.0-1.0)*k;
+      N=normalize(o2w*whiteout(tx,ty,tz,oN,w)); }
+  }
+  vec3 albedo=base.rgb*vc;
+
+  // ---- procedural detail: 1 scales, 2 bone/keratin, 3 eye, 4 shark skin. Also used by skins on any model.
+  float sH=0.5, sR=0.5, wet=0.0;
+  bool styled=(u_skin==2||u_skin==3||u_skin==4);
+  bool wantScales=(u_proc==1)||styled;
+  if(u_proc==4 && !styled){
+    // shark: fine dermal denticles stretched along the body, broad skin undulation, pores, lateral line
+    float gill=v_detail.x, belly=v_detail.y, pore=v_detail.z; wet=v_detail.w;
+    float k=u_normalStrength*u_mNormal;
+    vec3 p1=tp*vec3(4.4,4.4,2.5);
+    vec4 ax=texture(u_tScale,pX(p1)), ay=texture(u_tScale,pY(p1)), az=texture(u_tScale,pZ(p1));
+    vec3 p2=tp*0.33+vec3(0.21,0.53,0.87);
+    vec4 bx=texture(u_tScale,pX(p2)), by=texture(u_tScale,pY(p2)), bz=texture(u_tScale,pZ(p2));
+    float kd=0.30*(1.0-wet)*(1.0-0.45*belly), kb=0.03*(1.0-wet);
+    vec2 tx=((ax.xy*2.0-1.0)*kd+(bx.xy*2.0-1.0)*kb)*k, ty=((ay.xy*2.0-1.0)*kd+(by.xy*2.0-1.0)*kb)*k, tz=((az.xy*2.0-1.0)*kd+(bz.xy*2.0-1.0)*kb)*k;
+    N=normalize(o2w*whiteout(tx,ty,tz,oN,w));
+    sH=ax.z*w.x+ay.z*w.y+az.z*w.z; sR=ax.w*w.x+ay.w*w.y+az.w*w.z;
+    // ampullae of Lorenzini: dark pits scattered over the snout
+    vec3 p3=tp*1.3+vec3(3.1,1.7,0.4);
+    vec4 cx=texture(u_tScale,pX(p3)), cy=texture(u_tScale,pY(p3)), cz=texture(u_tScale,pZ(p3));
+    float dome=cx.z*w.x+cy.z*w.y+cz.z*w.z, rnd=cx.w*w.x+cy.w*w.y+cz.w*w.z;
+    float pit=smoothstep(0.66,0.82,dome)*step(0.62,rnd)*pore;
+    N=bumpN(N,-pit,0.005*k);
+    // lateral line along the flank
+    float ll=0.0;
+    if(v_fold<4.0){ float lc=0.10+0.03*sin(v_opos.z*0.45); ll=exp(-pow((v_fold-lc)/0.011,2.0))*smoothstep(-6.0,-3.0,v_opos.z)*(1.0-smoothstep(5.0,6.2,v_opos.z)); }
+    if(u_mAlbedo>0.5){
+      albedo*=0.93+0.12*sH;
+      albedo*=1.0-0.62*pit;
+      albedo*=1.0+0.35*ll*(0.55+0.45*step(0.0,sin(v_opos.z*55.0)));
+      albedo*=1.0-0.35*gill;
+    }
+    cav=mix(1.0,0.86+0.14*smoothstep(0.1,0.6,sH),u_mAO)*(1.0-0.5*gill*u_mAO);
+    rough=mix(rough,mix(0.34,0.5,belly)+0.1*(sR-0.5)+0.25*gill,u_mRough);
+    specMask*=mix(1.0,0.75+0.55*smoothstep(0.2,0.8,sH),u_mSpec)*(1.0-0.85*pit);
+    rough=mix(rough,0.22,wet); specMask=mix(specMask,0.9,wet);
+    if(wet>0.01) N=bumpN(N,wet*vnoise(v_opos*38.0),0.006*k);
+  } else if(wantScales){
+    float belly=(u_proc==1)?v_detail.y:0.0, rug=(u_proc==1)?v_detail.z:0.0;
+    wet=(u_proc==1)?v_detail.w:0.0;
+    bool photo=(u_proc==1 && u_photo>0.5);
+    float k=u_normalStrength*u_mNormal;
+    // body grain: real tyrannosaur basement scales are only 1-3 mm, so keep the micro texture fine
+    vec3 p1=tp*(photo?3.4:2.1), p2=tp*0.62+vec3(0.37,0.11,0.73);
+    float facePlate=1.0, plateMask=0.0;
+    vec4 ax=texture(u_tScale,pX(p1)), ay=texture(u_tScale,mix(pY(p1),vec2(p1.x*0.42,p1.z*1.7),belly)), az=texture(u_tScale,pZ(p1));
+    vec4 bx=texture(u_tScale,pX(p2)), by=texture(u_tScale,pY(p2)), bz=texture(u_tScale,pZ(p2));
+    float kf=(0.75+0.4*belly)*(1.0-wet)*(photo?u_microK:1.0), kc=(0.28+0.85*rug)*(1.0-wet)*(photo?0.0:1.0);
+    vec2 tx=((ax.xy*2.0-1.0)*kf+(bx.xy*2.0-1.0)*kc)*k, ty=((ay.xy*2.0-1.0)*kf+(by.xy*2.0-1.0)*kc)*k, tz=((az.xy*2.0-1.0)*kf+(bz.xy*2.0-1.0)*kc)*k;
+    vec3 pAlb=vec3(1.0), pSpc=vec3(0.5,0.65,1.0);
+    if(photo){
+      vec2 qx=vec2(0.0), qy=vec2(0.0), qz=vec2(0.0);
+      photoSkin(v_opos/u_tileM*u_texScale, w, v_region, pAlb, qx, qy, qz, pSpc);
+      float kp=k*(1.0-wet)*(1.0+0.9*rug);
+      tx+=qx*kp; ty+=qy*kp; tz+=qz*kp;
+      // crocodile-like facial integument: flat polygonal plates split by cracks over the snout and jaws
+      if(v_region.w>0.05){
+        vec3 pf=tp*1.05+vec3(0.13,0.71,0.29);
+        vec4 fx=texture(u_tScale,pX(pf)), fy=texture(u_tScale,pY(pf)), fz=texture(u_tScale,pZ(pf));
+        plateMask=smoothstep(0.05,0.6,v_region.w)*(0.45+0.55*rug)*(1.0-wet);
+        float kq=0.42*k*plateMask;
+        tx+=(fx.xy*2.0-1.0)*kq; ty+=(fy.xy*2.0-1.0)*kq; tz+=(fz.xy*2.0-1.0)*kq;
+        facePlate=fx.z*w.x+fy.z*w.y+fz.z*w.z;
+      }
+    }
+    vec3 nObj=whiteout(tx,ty,tz,oN,w);
+    N=normalize(o2w*nObj);
+    float hF=ax.z*w.x+ay.z*w.y+az.z*w.z, hC=bx.z*w.x+by.z*w.y+bz.z*w.z;
+    float rF=ax.w*w.x+ay.w*w.y+az.w*w.z;
+    sH=mix(hF*0.72+hC*0.28,0.7,wet); sR=rF;
+    if(photo){ sH=mix(mix(pSpc.b,0.5+0.5*(hF-0.5),0.25),0.7,wet); sR=0.5+0.5*(dot(pAlb,vec3(0.333))-1.0); }
+    // skin folds and wrinkles from the along-limb coordinate
+    if(u_proc==1){
+      float fm=v_detail.x*(1.0-wet);
+      float n1=vnoise(v_opos*3.1);
+      float f=sin(v_fold*34.0+n1*5.0)*0.6+sin(v_fold*71.0+n1*9.0+1.7)*0.4;
+      float hf=fm*(0.5+0.5*f)*(0.6+0.8*vnoise(v_opos*1.3+4.0));
+      N=bumpN(N,hf,0.016*k*(photo?0.45:1.0));
+      sH*=mix(1.0,0.55+0.45*smoothstep(-0.6,0.5,f),fm*0.8);
+      // wet mouth: soft bumpy tissue
+      if(wet>0.01) N=bumpN(N,wet*vnoise(v_opos*42.0),0.006*k);
+    }
+    cav=mix(1.0,smoothstep(0.02,0.5,sH)*0.65+0.35,u_mAO);
+    if(photo){
+      cav=mix(1.0,mix(0.3,1.0,smoothstep(0.08,0.75,pSpc.b))*mix(0.82,1.0,hF),u_mAO*(1.0-wet));
+      float ac=1.0+0.35*v_region.w;   // photo albedo contrast (stronger on the rugose face)
+      float crack=1.0-smoothstep(0.02,0.22,facePlate);
+      cav*=mix(1.0,1.0-0.55*crack,plateMask*u_mAO);
+      albedo*=mix(1.0,mix(1.0,0.62,crack)*(0.92+0.16*facePlate),plateMask*u_mAlbedo);
+      albedo*=mix(vec3(1.0),(1.0+(pAlb-1.0)*ac)*mix(0.86,1.06,hF),u_mAlbedo*(1.0-wet));
+      rough=mix(rough,mix(pSpc.g*1.05,0.32,wet),u_mRough);
+      specMask*=mix(1.0,mix(pSpc.r*2.6,0.9,wet),u_mSpec);
+    } else if(u_proc==1){
+      float tint=mix(1.0,0.8+0.38*sR,u_mAlbedo*(1.0-wet));
+      albedo*=tint*mix(1.0,0.7+0.3*smoothstep(0.0,0.45,sH),u_mAlbedo);
+      rough=mix(rough,mix(0.85,0.42,smoothstep(0.15,0.8,sH))*(0.9+0.2*sR),u_mRough);
+      specMask*=mix(1.0,0.35+1.1*smoothstep(0.2,0.9,sH),u_mSpec);
+      rough=mix(rough,0.3,wet); specMask=mix(specMask,0.9,wet);
+    }
+  }
+  if(u_proc==2){ // teeth and claws: streaked keratin
+    float st=vnoise(v_opos*vec3(60.0,14.0,60.0));
+    albedo*=mix(1.0,0.82+0.3*st,u_mAlbedo); rough=mix(rough,rough*(0.7+0.7*st),u_mRough); specMask*=mix(1.0,1.4,u_mSpec);
+  }
+  if(u_proc==3){ rough=0.03; specMask=2.5; }
+  if(u_proc==5||u_proc==6){ float cl=u_proc==6?1.0:0.0; // 5 mech, 6 clean hull paint with panel lines: paint over steel with chips at the edges, hazard stripes, grime streaks, glowing lamps
+    float stripeM=v_detail.x, wearA=v_detail.y, glow=v_detail.z, bare=v_detail.w; vec3 q=v_opos*u_matScale;
+    float g1=fbm(q*1.1), g2=vnoise(q*vec3(8.0,1.3,8.0)+11.0), g3=fbm(q*7.0+3.0), g4=vnoise(q*31.0);
+    float fw=fwidth(v_fold)*1.2+1e-4, sf=abs(fract(v_fold)-0.5);
+    vec3 paint=mix(albedo,mix(vec3(0.012),albedo,smoothstep(0.25-fw,0.25+fw,sf)),stripeM);
+    float grime=clamp(0.55*g1+0.45*g2,0.0,1.0);
+    paint*=mix(1.0,mix(0.42,0.82,cl)+mix(0.62,0.22,cl)*grime,u_mAlbedo); paint=mix(paint,vec3(dot(paint,vec3(0.33))),0.12*u_mAlbedo*(1.0-cl));
+    float pline=0.0;
+    if(cl>0.5){ // panel seams and slight panel-to-panel tone shifts, laid out on the dominant plane of each facet
+      vec3 an=abs(oN); vec2 pc=an.y>0.62?q.xz:(an.x>an.z?q.zy:q.xy);
+      vec2 g=pc*vec2(0.95,0.8); float row=floor(g.y); g.x+=fract(sin(row*12.9898)*43758.5453)*0.8; vec2 id=floor(g), f=fract(g);
+      float hs=fract(sin(dot(id,vec2(127.1,311.7)))*43758.5453);
+      if(hs>0.45){ float k=floor(f.x*2.0); id.x=id.x*2.0+k+31.0; f.x=fract(f.x*2.0); }
+      if(hs>0.8){ float k=floor(f.y*2.0); id.y=id.y*2.0+k+57.0; f.y=fract(f.y*2.0); }
+      float tone=fract(sin(dot(id,vec2(269.5,183.3)))*43758.5453);
+      vec2 d=min(f,1.0-f), w2=fwidth(g)*((hs>0.45)?vec2(2.0,hs>0.8?2.0:1.0):vec2(1.0))*1.3+0.006;
+      pline=1.0-min(smoothstep(0.0,w2.x,d.x),smoothstep(0.0,w2.y,d.y));
+      paint*=mix(1.0,(0.84+0.22*tone)*(1.0-0.62*pline),u_mAlbedo);
+    }
+    paint=mix(paint,paint*vec3(0.62,0.5,0.4),u_mAlbedo*smoothstep(0.55,0.9,g2*g1*1.9)*(1.0-bare)*(1.0-0.75*cl)); // oily streaks
+    float chipN=0.5*vnoise(q*17.0)+0.32*vnoise(q*41.0+5.0)+0.18*vnoise(q*97.0+2.0);
+    chipN+=0.10*(g1-0.5);                                                                    // some panels are more battered than others
+    float thr=0.83-0.29*wearA*(1.0-0.6*cl)+0.05*cl;
+    float chip=smoothstep(thr,thr+0.02,chipN)*(1.0-bare)*step(glow,0.01);
+    float primer=smoothstep(thr-0.035,thr,chipN)*(1.0-chip)*(1.0-bare)*step(glow,0.01);
+    vec3 steel=mix(vec3(0.10,0.105,0.11),vec3(0.24,0.245,0.25),g3);
+    steel=mix(steel,vec3(0.20,0.085,0.035),smoothstep(0.5,0.8,g1)*0.55);                      // rust blooms
+    vec3 bareC=albedo*(0.62+0.85*g3)*(0.75+0.4*g2);
+    bareC=mix(bareC,bareC+vec3(0.10),smoothstep(0.72,0.9,chipN)*wearA*0.6);                   // scuffed bright edges
+    vec3 mcol=mix(paint,bareC,bare);
+    mcol=mix(mcol,mcol*0.55,primer*u_mAlbedo);
+    albedo=mix(mcol,steel,chip*u_mAlbedo);
+    albedo*=mix(1.0,0.5+0.5*smoothstep(0.25,0.8,ao),u_mAO);                                    // dirt packed into the recesses
+    metal=mix(mix(0.0,0.5,bare),0.85,chip);
+    rough=mix(rough,mix(mix(0.42+0.3*grime,0.36+0.3*g3,bare),0.3+0.2*g4,chip),u_mRough);
+    specMask*=mix(1.0,mix(0.7+0.6*(1.0-grime),1.3,chip),u_mSpec);
+    if(bare>0.5&&stripeM>0.5){ albedo=v_col.rgb*(0.8+0.4*g3); metal=0.0; rough=0.05; specMask=2.4; } // canopy glass
+    if(cl>0.5) rough=mix(rough,rough+0.12,pline);
+    if(glow>0.01){ float fl=0.86+0.14*sin(u_time*2.3+q.x*3.0+q.y*7.0);
+      emis+=u_mEmis*v_col.rgb*glow*4.2*fl; albedo=v_col.rgb*0.12; rough=0.2; metal=0.0; }
+  }
+  if(u_mAlbedo<0.5){ albedo=vec3(0.52); if(u_proc==1&&wet>0.5) albedo=vec3(0.4); }
+  ao*=cav;
+  rough=clamp(rough*u_roughMul,0.03,1.0);
+
+  // ---- shader skins
+  float alpha=base.a; bool unlit=false; vec3 outc=vec3(0.0);
+  float nv0=max(dot(N,V),0.0);
+  bool hard=(u_proc==2||u_proc==3||wet>0.5);
+  if(u_skin==1 && !hard){ // albino
+    float l=dot(albedo,vec3(0.3,0.5,0.2)); albedo=mix(vec3(0.82,0.76,0.70),vec3(0.95,0.80,0.76),smoothstep(0.02,0.25,l))*(0.75+1.2*l);
+    albedo=min(albedo,vec3(0.92)); emis+=vec3(0.03,0.004,0.004)*pow(1.0-nv0,2.0);
+  } else if(u_skin==1 && u_proc==3){ albedo=mix(albedo,vec3(0.9,0.12,0.1)*dot(albedo,vec3(0.5)),0.8);
+  } else if(u_skin==2 && !hard){ // jungle stripes
+    vec3 q=v_opos; float nz=fbm(q*0.9);
+    float st=smoothstep(0.15,0.5,sin(q.z*4.2+q.y*1.3+nz*5.0+abs(q.x)*1.5)*0.5+0.5*nz);
+    float topm=smoothstep(-0.5,0.35,oN.y);
+    vec3 g=mix(vec3(0.22,0.33,0.07),vec3(0.42,0.44,0.10),fbm(q*2.3));
+    vec3 c=mix(g,vec3(0.025,0.04,0.02),st*topm);
+    c=mix(vec3(0.62,0.56,0.30),c,smoothstep(-0.75,-0.15,oN.y)*0.9+0.1);
+    albedo=c*(0.7+0.5*sR)*(0.6+0.4*smoothstep(0.0,0.45,sH));
+  } else if(u_skin==3){ // ember: basalt plates over a glowing core
+    float crack=1.0-smoothstep(0.08,0.42,sH);
+    float flow=fbm(v_opos*1.4+vec3(0.0,-u_time*0.25,u_time*0.1));
+    float pulse=0.55+0.45*sin(u_time*1.7+v_opos.z*1.3+flow*6.0);
+    if(!hard){ albedo=mix(vec3(0.035,0.03,0.03),vec3(0.09,0.06,0.05),sR); rough=mix(0.9,0.5,sH); metal=0.0;
+      emis=u_mEmis*mix(vec3(1.0,0.16,0.02),vec3(1.0,0.75,0.25),crack*flow)*crack*(0.6+3.2*flow*flow)*(0.5+pulse)*2.2; }
+    else { emis=u_mEmis*vec3(1.0,0.45,0.08)*(u_proc==3?4.0:0.9); albedo*=0.3; }
+  } else if(u_skin==4){ // bronze with verdigris in the recesses
+    float pat=smoothstep(0.55,0.2,sH)*smoothstep(0.35,0.75,fbm(v_opos*2.1))*0.9+smoothstep(0.75,0.35,ao)*0.4;
+    pat=clamp(pat,0.0,1.0);
+    albedo=mix(vec3(0.80,0.50,0.22),vec3(0.18,0.42,0.33),pat); metal=mix(1.0,0.1,pat); rough=mix(0.28+0.2*(1.0-sH),0.85,pat); specMask=1.0; specCol=vec3(0.04);
+  } else if(u_skin==8){ albedo=vec3(0.55,0.5,0.46); rough=0.7; metal=0.0; specMask=0.6; emis=vec3(0.0);
+  }
+
+  // ---- lighting
+  vec3 L=u_sunDir; vec3 H=normalize(L+V);
+  float nl=max(dot(N,L),0.0), nv=max(dot(N,V),1e-3), nh=max(dot(N,H),0.0), vh=max(dot(V,H),0.0);
+  float sh=shadow(Ng);
+  if(u_water>0.5){ float cs=caustic(v_wpos.xz*0.15+v_wpos.y*0.02,u_time*0.45); sh*=mix(0.55,0.4+1.7*cs,clamp(Ng.y*0.9+0.35,0.0,1.0)); }
+  vec3 f0=mix(specCol*u_specBoost*specMask,albedo,metal);
+  vec3 diff=albedo*(1.0-metal);
+  float a=rough*rough;
+  vec3 F=F_Schlick(f0,vh);
+  vec3 spec=F*D_GGX(nh,a)*V_Smith(nv,nl,a);
+  vec3 col=(diff/PI*(1.0-F)+spec)*u_sunCol*nl*sh*PI;
+  // soft scatter under thin skin
+  if(u_proc==1 && u_skin<3) col+=diff*u_sunCol*vec3(0.5,0.16,0.08)*0.18*pow(max(dot(Ng,L)*0.5+0.5,0.0),2.0)*(1.0-nl)*sh;
+  // hemisphere ambient + sky reflection
+  vec3 irr=mix(u_gndCol,u_skyCol,N.y*0.5+0.5)*u_ambient;
+  vec3 R=reflect(-V,N);
+  float so=clamp(pow(nv+ao,exp2(-16.0*rough-1.0))-1.0+ao,0.0,1.0);
+  if(wet>0.0){ ao*=mix(1.0,0.28,wet); so*=1.0-0.8*wet; }
+  col+=diff*irr*ao + skyAt(R,rough)*u_ambient*envBRDF(f0,rough,nv)*so*(u_water>0.5?0.4:1.0);
+  // cool rim from behind
+  vec3 L2=normalize(vec3(-u_sunDir.x,0.25,-u_sunDir.z)); float nl2=max(dot(N,L2),0.0);
+  col+=(diff*0.22+F_Schlick(f0,max(dot(V,normalize(L2+V)),0.0))*D_GGX(max(dot(N,normalize(L2+V)),0.0),a)*0.05)*u_skyCol*nl2*ao;
+  col+=emis;
+
+  if(u_skin==5){ // toon
+    float band=smoothstep(0.02,0.06,nl*sh)*0.45+smoothstep(0.42,0.46,nl*sh)*0.35+0.2;
+    vec3 flatc=pow(albedo,vec3(0.8))*1.35;
+    float sp=smoothstep(0.92,0.94,nh)*step(0.5,sh)*(hard?1.0:0.25);
+    float rim=smoothstep(0.62,0.66,1.0-nv)*smoothstep(0.0,0.3,nl);
+    col=flatc*band*mix(u_skyCol,u_sunCol,0.6)*0.7+sp*0.5+rim*0.25*flatc; col+=emis;
+  } else if(u_skin==6){ // hologram
+    float fr=pow(1.0-nv,2.2);
+    float scan=0.5+0.5*sin(v_wpos.y*150.0*u_objScale-u_time*6.0);
+    float band=smoothstep(0.96,1.0,sin(v_wpos.y*1.9*u_objScale-u_time*1.6));
+    float gl=step(0.985,hash3(vec3(floor(v_wpos.y*40.0*u_objScale),floor(u_time*14.0),1.0)));
+    vec3 hc=mix(vec3(0.05,0.75,1.0),vec3(0.55,1.0,0.9),fr);
+    col=hc*(0.03+0.7*fr+0.10*scan+0.6*band+0.3*gl)*(0.7+0.5*sH); alpha=1.0; unlit=true;
+  } else if(u_skin==7){ // thermal
+    float core=(u_proc==1||u_proc==4)?(0.38+0.4*ao*smoothstep(0.0,1.0,1.0-abs(oN.y)*0.3)+0.3*wet):0.3;
+    if(u_proc==3) core=0.95; if(u_proc==2) core=0.12;
+    float t=core*(0.55+0.45*nv)+0.12*fbm(v_opos*1.5+u_time*0.05);
+    col=heat(t); unlit=true;
+  } else if(u_skin==9){ col=N*0.5+0.5; unlit=true;
+  } else if(u_skin==10){ col=v_dbg*(0.35+0.65*nv); unlit=true;
+  } else if(u_skin==11){ // weight of the selected joint as a heat map (rigging)
+    col=mix(vec3(0.05,0.07,0.22),heat(0.12+0.88*v_heat),smoothstep(0.0,0.02,v_heat)+0.25)*(0.4+0.6*nv); unlit=true; }
+
+  if(!unlit){
+    float d=length(u_cam-v_wpos);
+    col=mix(col,u_fogCol,1.0-exp(-d*u_fog));
+    col=aces(col*u_exposure);
+    col=pow(col,vec3(1.0/2.2));
+  }
+  o=vec4(col,alpha);
+}
+</script>
+<script id="vs-quad" type="x-shader/x-vertex">#version 300 es
+out vec2 v_uv; void main(){ vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2)); v_uv=p; gl_Position=vec4(p*2.0-1.0,0.9999,1.0); }
+</script>
+<script id="fs-scalegen" type="x-shader/x-fragment">#version 300 es
+precision highp float; in vec2 v_uv; out vec4 o; uniform float u_cells;
+vec2 h2(vec2 p){ p=mod(p,u_cells); vec3 q=fract(vec3(p.xyx)*vec3(0.1031,0.1030,0.0973)); q+=dot(q,q.yzx+33.33); return fract((q.xx+q.yz)*q.zy); }
+void main(){ vec2 p=v_uv*u_cells; vec2 ip=floor(p), fp=fract(p); float f1=9.0,f2=9.0; vec2 id=vec2(0.0);
+  for(int j=-2;j<=2;j++)for(int i=-2;i<=2;i++){ vec2 g=vec2(float(i),float(j)); vec2 c=ip+g; vec2 r=g+0.15+0.7*h2(c)-fp; float d=length(r);
+    if(d<f1){ f2=f1; f1=d; id=c; } else if(d<f2){ f2=d; } }
+  vec2 rnd=h2(id+7.0);
+  float edge=f2-f1;
+  float dome=smoothstep(0.0,0.42,edge)*(0.62+0.38*(1.0-smoothstep(0.0,0.75,f1)))*(0.7+0.3*rnd.x);
+  o=vec4(dome,rnd.y,edge,1.0); }
+</script>
+<script id="fs-scalenrm" type="x-shader/x-fragment">#version 300 es
+precision highp float; in vec2 v_uv; out vec4 o; uniform sampler2D u_src; uniform float u_px;
+float hgt(vec2 d){ return texture(u_src,v_uv+d*u_px).r; }
+void main(){ float k=5.5;
+  float dx=(hgt(vec2(1,0))-hgt(vec2(-1,0)))*2.0+hgt(vec2(1,1))-hgt(vec2(-1,1))+hgt(vec2(1,-1))-hgt(vec2(-1,-1));
+  float dy=(hgt(vec2(0,1))-hgt(vec2(0,-1)))*2.0+hgt(vec2(1,1))-hgt(vec2(1,-1))+hgt(vec2(-1,1))-hgt(vec2(-1,-1));
+  vec3 n=normalize(vec3(-dx*k*0.25,-dy*k*0.25,1.0)); vec4 s=texture(u_src,v_uv);
+  o=vec4(n.xy*0.5+0.5,s.r,s.g); }
+</script>
+<script id="fs-sky" type="x-shader/x-fragment">#version 300 es
+precision highp float; in vec2 v_uv; out vec4 o;
+uniform mat4 u_invVP; uniform vec3 u_cam, u_skyCol, u_fogCol, u_sunDir, u_sunCol, u_treeCol; uniform float u_trees, u_exposure, u_water, u_time;
+float h1(float x){ return fract(sin(x*127.1)*43758.5453); }
+float h2(vec2 p){ vec3 q=fract(vec3(p.xyx)*0.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+float vn2(vec2 x){ vec2 i=floor(x), f=fract(x); f=f*f*(3.0-2.0*f); return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y); }
+// needle-cluster texture inside the tree silhouettes, lit from above
+float foliage(vec2 p){ return 0.5*vn2(p)+0.3*vn2(p*2.3+5.1)+0.2*vn2(p*5.1+1.7); }
+vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
+float pines(float az,float el,float freq,float base,float hgt,float seed){
+  float x=az*freq+seed; float c=floor(x), f=fract(x); float m=0.0;
+  for(int i=-1;i<=1;i++){ float ci=c+float(i); float r=h1(ci+seed*3.1); float cx=float(i)+0.5+(r-0.5)*0.6; float dxx=abs(f-cx);
+    float th=base+hgt*(0.45+0.55*h1(ci*1.7+seed)); float wdt=0.34+0.2*r; float y=(el-base)/(th-base);
+    float row=floor(y*22.0); float rag=0.82+0.3*h1(row+ci*7.3)+0.12*abs(fract(y*22.0)-0.5);
+    float tri=(wdt+0.12)*(1.0-y)*rag*(0.72+0.28*abs(fract(y*9.0)-0.5)*2.0)+0.03*(1.0-y)+0.008;
+    m=max(m,step(dxx,tri)*step(el,th)*step(0.0,y)); }
+  return max(m,step(el,base)); }
+void main(){ vec4 a=u_invVP*vec4(v_uv*2.0-1.0,1.0,1.0); vec3 d=normalize(a.xyz/a.w-u_cam);
+  float el=d.y;
+  if(u_water>0.5){ // looking around underwater: deep blue below, Snell's window and light shafts above
+    vec3 c=el<0.0?mix(u_fogCol,u_fogCol*0.3,smoothstep(0.0,-0.7,el)):mix(u_fogCol,u_skyCol,smoothstep(0.0,0.95,el));
+    float win=smoothstep(0.6,0.82,el);
+    vec2 q=d.xz/max(el,0.25);
+    float rip=0.5+0.5*sin(q.x*9.0+u_time*1.2+sin(q.y*6.0-u_time))*sin(q.y*8.0-u_time*0.9);
+    c+=u_sunCol*0.12*win*(0.6+0.4*rip);
+    float az=atan(d.x,d.z);
+    float ray=pow(0.5+0.5*sin(az*23.0+2.0*sin(az*7.0+u_time*0.3)+u_time*0.15),6.0)*0.6+pow(0.5+0.5*sin(az*41.0-u_time*0.22),8.0)*0.4;
+    c+=u_sunCol*0.045*ray*smoothstep(-0.05,0.55,el)*(1.0-win);
+    o=vec4(pow(aces(c*u_exposure),vec3(1.0/2.2)),1.0); return; }
+  vec3 c=mix(u_fogCol,u_skyCol,smoothstep(0.0,0.55,el));
+  c+=u_sunCol*0.06*pow(max(dot(d,u_sunDir),0.0),6.0);
+  if(u_trees>1.5){ float az=atan(d.x,d.z);
+    // hangar: steel bays and catwalks round the walls, a truss roof with skylights, sodium lamps in the haze
+    float bay=az/6.28318*46.0, bf=abs(fract(bay)-0.5), bi=floor(bay);
+    vec3 wall=u_fogCol*(0.30+0.5*smoothstep(-0.05,0.5,el))*(0.8+0.4*vn2(vec2(az*30.0,el*46.0)));
+    wall*=0.82+0.3*step(0.5,h1(bi*3.7+floor(el*9.0)));                                  // cladding panels
+    float colm=1.0-smoothstep(0.035,0.05,bf);
+    float beam=max(1.0-smoothstep(0.008,0.014,abs(el-0.11)),1.0-smoothstep(0.006,0.012,abs(el-0.30)));
+    float yy=fract(el*5.2-0.57); float brace=(1.0-smoothstep(0.012,0.022,abs(abs(fract(bay)-0.5)*2.0-yy)))*step(0.11,el)*step(el,0.30)*0.7;
+    wall=mix(wall,u_fogCol*0.16,max(max(colm,beam),brace));
+    float rail=max(1.0-smoothstep(0.0015,0.004,abs(el-0.135)),1.0-smoothstep(0.0015,0.004,abs(el-0.152)));
+    rail=max(rail,(1.0-smoothstep(0.02,0.04,abs(fract(bay*6.0)-0.5)))*step(0.11,el)*step(el,0.152)*0.6);
+    wall=mix(wall,vec3(0.34,0.25,0.06)*(u_fogCol.r*6.0),rail*0.8);
+    float lamp=exp(-(pow((fract(bay+0.5)-0.5)*1.1,2.0)+pow((el-0.245)*14.0,2.0))*60.0)*step(0.5,h1(floor(bay+0.5)*1.3+2.0));
+    float halo=exp(-(pow((fract(bay+0.5)-0.5)*1.1,2.0)+pow((el-0.235)*9.0,2.0))*7.0)*step(0.5,h1(floor(bay+0.5)*1.3+2.0));
+    wall+=vec3(1.0,0.72,0.38)*(lamp*2.4+halo*0.22);
+    c=wall;
+    if(el>0.36){ vec2 q=d.xz/el;                                                          // roof plane
+      float fade=1.0/(1.0+0.05*dot(q,q));
+      vec3 roof=u_fogCol*0.3*(0.7+0.6*vn2(q*1.7));
+      float pane=step(abs(fract(q.x*0.26)-0.5),0.2)*step(abs(fract(q.y*0.62)-0.5),0.4);
+      float glaz=1.0-0.5*step(abs(fract(q.y*0.62*4.0)-0.5),0.06);
+      roof=mix(roof,u_skyCol*3.4*glaz*(0.7+0.3*vn2(q*0.6+3.0)),pane*fade);
+      float truss=max(1.0-smoothstep(0.035,0.05,abs(abs(fract(q.y*0.62)-0.5)-0.47)),1.0-smoothstep(0.02,0.03,abs(abs(fract(q.x*0.26)-0.5)-0.3)));
+      roof=mix(roof,u_fogCol*0.12,truss*0.9);
+      c=mix(c,roof,smoothstep(0.36,0.42,el)); }
+    c=mix(c,u_fogCol*1.55,exp(-max(el,0.0)*7.0)*0.55);                                    // floor haze
+    c+=u_skyCol*0.5*pow(max(1.0-abs(el-0.55)*2.2,0.0),3.0)*(0.5+0.5*sin(az*9.0+1.0))*0.12; // light shafts from the skylights
+  } else if(u_trees>0.5){ float az=atan(d.x,d.z);
+    // overcast glow behind the canopy, then four layers of conifers from far (misty) to near (dark)
+    c=mix(c,vec3(dot(c,vec3(0.33)))*1.25,smoothstep(0.15,0.7,el)*0.6);
+    c=mix(c,mix(u_treeCol,u_fogCol,0.86),pines(az,el,38.0,0.0,0.10,3.0)*0.9);
+    float f2=foliage(vec2(az*55.0,el*80.0)), f3=foliage(vec2(az*36.0+7.0,el*52.0)), f4=foliage(vec2(az*24.0+3.0,el*34.0));
+    c=mix(c,mix(u_treeCol,u_fogCol,0.70)*(0.85+0.3*f2),pines(az,el,24.0,-0.12,0.30,11.0));
+    c=mix(c,mix(u_treeCol,u_fogCol,0.48)*(0.7+0.6*f3),pines(az,el,14.0,-0.2,0.48,23.0));
+    float lit=smoothstep(0.35,0.8,f4)*smoothstep(-0.2,0.6,el);
+    vec3 nearC=mix(u_treeCol,u_fogCol,0.22)*(0.55+0.9*f4)+vec3(0.02,0.035,0.02)*lit;
+    c=mix(c,nearC,pines(az,el,9.0,-0.3,0.72,41.0)); }
+  if(el<((u_trees>0.5&&u_trees<1.5)?-0.3:0.0)) c=u_fogCol;
+  c=pow(aces(c*u_exposure),vec3(1.0/2.2)); o=vec4(c,1.0); }
+</script>
+<script id="vs-ground" type="x-shader/x-vertex">#version 300 es
+uniform mat4 u_viewProj, u_lightVP; uniform vec3 u_center; uniform float u_size;
+out vec3 v_wpos; out vec4 v_lpos;
+void main(){ vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2))*2.0-1.0; // big triangle
+  vec3 w=u_center+vec3(p.x,0.0,p.y)*u_size; v_wpos=w; v_lpos=u_lightVP*vec4(w,1.0); gl_Position=u_viewProj*vec4(w,1.0); }
+</script>
+<script id="fs-ground" type="x-shader/x-fragment">#version 300 es
+precision highp float; precision highp sampler2DShadow;
+in vec3 v_wpos; in vec4 v_lpos; out vec4 o;
+uniform vec3 u_cam, u_sunDir, u_sunCol, u_skyCol, u_gndCol, u_fogCol, u_center;
+uniform float u_fog, u_exposure, u_ambient, u_shadowOn, u_grid, u_scroll, u_unit, u_fade, u_water, u_time;
+uniform sampler2DShadow u_tShadow; uniform sampler2D u_tScale, u_tDkA, u_tDkN, u_tDkH;
+float hash(vec2 p){ vec3 q=fract(vec3(p.xyx)*0.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+float vn(vec2 x){ vec2 i=floor(x), f=fract(x); f=f*f*(3.0-2.0*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
+float fbm(vec2 p){ return 0.5*vn(p)+0.25*vn(p*2.1+3.0)+0.125*vn(p*4.3+9.0)+0.125*vn(p*8.7+1.0); }
+vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
+// tileable water caustics (iterative interference pattern)
+float caustic(vec2 uv, float time){
+  vec2 p=mod(uv*6.2831853,6.2831853)-250.0; vec2 i=p; float c=1.0; float inten=0.005;
+  for(int n=0;n<4;n++){ float t=time*(1.0-(3.5/float(n+1)));
+    i=p+vec2(cos(t-i.x)+sin(t+i.y),sin(t-i.y)+cos(t+i.x));
+    c+=1.0/length(vec2(p.x/(sin(i.x+t)/inten),p.y/(cos(i.y+t)/inten))); }
+  c/=4.0; c=1.17-pow(c,1.4); return clamp(pow(abs(c),8.0),0.0,2.5);
+}
+void main(){
+  vec2 p=(v_wpos.xz+vec2(0.0,u_scroll))/u_unit;
+  float dist=length(v_wpos.xz-u_center.xz)/u_unit;
+  if(dist>u_fade*1.02) discard;
+  vec3 N=vec3(0,1,0); vec3 alb; float rough=0.9;
+  vec3 deckEmis=vec3(0.0);
+  if(u_grid>2.5){ // flight deck: "Sci-fi panels" from the Parallax Texture Generator, parallax occlusion mapped
+    const float TILE=6.0, DEPTH=0.035; vec2 uv=p/TILE;
+    vec3 Vd=normalize(u_cam-v_wpos); vec2 dmax=-Vd.xz/max(Vd.y,0.16)*DEPTH; float dc0=length(u_cam-v_wpos);
+    float lodb=log2(max(dc0/TILE*1024.0/900.0,1.0));
+    const int NS=20; float st=1.0/float(NS), lh=1.0; vec2 duv=dmax*st, cu=uv; float hh=textureLod(u_tDkH,cu,lodb).r;
+    for(int i=0;i<NS;i++){ if(hh>=lh) break; lh-=st; cu+=duv; hh=textureLod(u_tDkH,cu,lodb).r; }
+    vec2 pu=cu-duv; float a=hh-lh, b=(lh+st)-textureLod(u_tDkH,pu,lodb).r; cu=mix(cu,pu,clamp(a/(a+b+1e-5),0.0,1.0));
+    vec3 t=texture(u_tDkA,cu).rgb, hr=texture(u_tDkH,cu).rgb, nm=texture(u_tDkN,cu).xyz*2.0-1.0;
+    alb=pow(t,vec3(2.2))*(0.55+0.45*hr.b);
+    float lit=smoothstep(0.25,0.5,t.g-t.r);                                              // the cyan light panels glow
+    deckEmis=pow(t,vec3(2.2))*lit*1.6*(0.9+0.1*sin(u_time*1.7+floor(cu.x)*3.0)); alb*=1.0-0.7*lit;
+    float n=fbm(p*0.3); alb*=0.75+0.4*n; rough=clamp(hr.g*(0.7+0.5*n),0.08,1.0);
+    N=normalize(vec3(nm.x*1.4,nm.z,-nm.y*1.4));
+    // contact shadowing inside the grooves, toward the sun
+    vec2 ls=u_sunDir.xz/max(u_sunDir.y,0.2)*DEPTH; float sh=0.0, h0=hr.r;
+    for(int i=1;i<=6;i++){ float f=float(i)/6.0; sh=max(sh,(textureLod(u_tDkH,cu+ls*f,lodb).r-h0-f)*3.0); }
+    alb*=1.0-0.55*clamp(sh,0.0,1.0);
+  } else if(u_grid>1.5){ // hangar floor: stained concrete slabs, oil, puddles, painted safety lines
+    float n=fbm(p*0.5), m=fbm(p*0.17+9.0), fine=vn(p*13.0);
+    alb=mix(vec3(0.085,0.083,0.078),vec3(0.19,0.185,0.175),n)*(0.8+0.35*fine);
+    vec2 sl=abs(fract(p/4.0-0.5)-0.5)*4.0; float joint=1.0-smoothstep(0.02,0.05,min(sl.x,sl.y));
+    alb*=1.0-0.6*joint;
+    alb=mix(alb,alb*vec3(0.35,0.32,0.3),smoothstep(0.55,0.75,m));                         // oil stains
+    float ln=max(1.0-smoothstep(0.10,0.13,abs(abs(p.x)-7.5)),(1.0-smoothstep(0.10,0.13,abs(abs(p.x)-8.1))));
+    float chev=step(abs(abs(p.x)-9.4),0.55)*step(fract((p.y+abs(p.x))*0.6),0.5);
+    float wornp=smoothstep(0.25,0.6,vn(p*3.1)+0.3*fine);
+    alb=mix(alb,vec3(0.50,0.36,0.05),max(ln,chev*0.85)*wornp*0.85);
+    vec4 s=texture(u_tScale,p*0.5);
+    float puddle=smoothstep(0.5,0.62,fbm(p*0.26+31.0));
+    rough=mix(mix(0.5,0.85,n),0.05,puddle); alb*=mix(1.0,0.55,puddle);
+    N=normalize(vec3((s.x-0.5)*-0.25*(1.0-puddle),1.0,(s.y-0.5)*-0.25*(1.0-puddle)));
+  } else if(u_grid>0.5){
+    vec2 g=abs(fract(p-0.5)-0.5)/fwidth(p); float l=1.0-min(min(g.x,g.y),1.0);
+    vec2 g5=abs(fract(p/5.0-0.5)-0.5)/fwidth(p/5.0); float l5=1.0-min(min(g5.x,g5.y),1.0);
+    alb=mix(u_gndCol*0.55,u_gndCol*2.4,max(l*0.25,l5*0.6));
+  } else if(u_water>0.5){ // rippled sand with scattered shell grit
+    float n=fbm(p*0.4), fine=vn(p*11.0);
+    float ph=p.x*2.6+p.y*0.9+n*7.0; float rp=sin(ph);
+    alb=mix(vec3(0.30,0.27,0.20),vec3(0.46,0.42,0.32),n)*(0.85+0.25*fine);
+    vec4 s=texture(u_tScale,p*0.35); alb*=0.85+0.25*s.z;
+    float grit=step(0.93,vn(p*23.0)); alb=mix(alb,vec3(0.6,0.58,0.52),grit*0.6);
+    N=normalize(vec3(-cos(ph)*0.28-(s.x-0.5)*0.3,1.0,-cos(ph)*0.1-(s.y-0.5)*0.3)); rough=0.85;
+  } else {
+    float n=fbm(p*0.55), m=fbm(p*0.23+5.0), fine=vn(p*9.0);
+    vec3 dirt=mix(vec3(0.035,0.027,0.02),vec3(0.095,0.075,0.052),n);
+    vec3 moss=mix(vec3(0.03,0.055,0.02),vec3(0.075,0.11,0.035),fine);
+    float mk=smoothstep(0.56,0.72,m+0.12*fine)*0.85;
+    alb=mix(dirt,moss,mk)*(0.75+0.5*fine);
+    vec4 s=texture(u_tScale,p*0.21); // pebbles
+    N=normalize(vec3((s.x-0.5)*-0.9*(1.0-mk),1.0,(s.y-0.5)*-0.9*(1.0-mk)));
+    alb*=0.75+0.35*s.z; rough=mix(0.55,0.95,n);
+    float puddle=smoothstep(0.56,0.66,fbm(p*0.31+20.0))*(1.0-mk); rough=mix(rough,0.08,puddle); alb*=mix(1.0,0.5,puddle); N=normalize(mix(N,vec3(0,1,0),puddle));
+  }
+  float sh=1.0;
+  if(u_shadowOn>0.5){ vec3 q=v_lpos.xyz/v_lpos.w*0.5+0.5;
+    if(q.x>0.0&&q.x<1.0&&q.y>0.0&&q.y<1.0&&q.z<1.0){ float s=0.0; float tx=1.0/2048.0;
+      for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++) s+=texture(u_tShadow,vec3(q.xy+vec2(float(i),float(j))*tx*1.6,q.z-0.0015)); sh=s/9.0; } }
+  if(u_water>0.5) sh*=0.35+1.9*caustic(v_wpos.xz*0.15,u_time*0.45);
+  // contact darkening under the model
+  float contact=1.0-0.35*exp(-dist*dist*0.12);
+  vec3 V=normalize(u_cam-v_wpos), H=normalize(u_sunDir+V);
+  float nl=max(dot(N,u_sunDir),0.0);
+  float a=rough*rough, nh=max(dot(N,H),0.0), d=nh*nh*(a*a-1.0)+1.0; float sp=a*a/(3.14159*d*d)*0.04;
+  vec3 col=alb*(u_sunCol*nl*sh+mix(u_gndCol,u_skyCol,0.8)*u_ambient*contact)+u_sunCol*min(sp,4.0)*nl*sh;
+  vec3 R=reflect(-V,N); col+=mix(u_fogCol,u_skyCol,smoothstep(0.0,0.5,R.y))*0.5*pow(1.0-max(dot(N,V),0.0),5.0)*(1.0-rough);
+  float dc=length(u_cam-v_wpos);
+  float f=1.0-exp(-dc*u_fog); f=max(f,smoothstep(u_fade*0.45,u_fade,dist));
+  col=mix(col,u_fogCol,f);
+  col+=deckEmis;
+  col=pow(aces(col*u_exposure),vec3(1.0/2.2)); o=vec4(col,1.0);
+}
+</script>
+<script src="lab-mesh.js"></script>
+<script src="lab-gen.js"></script>
+<script src="lab-rig.js"></script>
+<script src="lab-motion.js"></script>
+<script src="viewer.js"></script>
+<script src="lab-app.js"></script>
+</body>
+</html>
