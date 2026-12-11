@@ -160,7 +160,7 @@ const GameEngine={
     Shadows:{ cascades:{v:3,min:0,max:4,step:1,label:'Cascades (0 = off)',keep:true}, shadowFar:[520,60,1500,5,'Shadow distance (m)'], pcf:[1.3,.5,3,.05,'Shadow softness (texels)'], bias:[.3,0,1.5,.01,'Bias (m)'] },
     'Player & physics':{ gravity:[18,1,40,.5,'Gravity (m/s\u00b2)'], shotSpeed:[34,5,90,1,'Shot speed (m/s)'], shotSize:[.45,.15,2.5,.05,'Shot radius (m)'], shotBounce:[.55,0,.95,.01,'Shot bounce'],
       floaters:{v:true,label:'Floating objects (3 giant, the rest small)'}, playHud:{v:true,label:'Show buckets and physics in the read-out',keep:true} },
-    Performance:{ perf:{v:'Auto (director)',options:['Auto (director)','All on','All off'],label:'Performance techniques',keep:true}, perfTarget:{v:30,min:20,max:120,step:5,label:'Target frame rate',keep:true}, perfHud:{v:true,label:'Show what the director is doing',keep:true}, dynRes:{v:true,label:'Dynamic resolution (steps that halve the pixels, to hold the frame rate)',keep:true}, resCap:[1.25,.5,2,.05,'Sharpest pixel ratio drawn (screen pixels per point)'], treeSprites:{v:true,label:'Far trees as flat sprites',keep:true} },
+    Performance:{ perf:{v:'Auto (director)',options:['Auto (director)','All on','All off'],label:'Performance techniques',keep:true}, perfTarget:{v:25,min:15,max:120,step:5,label:'Target frame rate',keep:true}, perfHud:{v:true,label:'Show what the director is doing',keep:true}, dynRes:{v:true,label:'Dynamic resolution (steps that halve the pixels, to hold the frame rate)',keep:true}, resCap:[1.25,.5,2,.05,'Sharpest pixel ratio drawn (screen pixels per point)'], treeSprites:{v:true,label:'Far trees as flat sprites',keep:true} },
     Camera:{ camMode:{v:GE_CAM[0],options:GE_CAM,label:'Camera mode (double-tap the view to switch)'}, camDist:[560,15,2400000,1,'Camera distance (m; pinch out as far as the whole planet)'], orbit:[.75,-3.14,3.14,.01,'Orbit (rad)'], pitch:[26,4,85,.5,'Pitch°'], tx:[10,-900,900,.5,'Target X (m)'], tz:[10,-900,900,.5,'Target Z (m)'], fov:[50,25,90,1,'Field of view°'], autoOrbit:[.012,0,.3,.002,'Auto orbit (rad/s)'],
       meshRes:{v:'Full (256)',options:['Full (256)','Half (128)'],label:'Terrain mesh',keep:true}, aa:{v:true,label:'Anti-aliasing (FXAA)',keep:true} }
   },
@@ -222,7 +222,7 @@ const GameEngine={
           c+=uSunC*.018*.4224/pow(max(1.5776-1.52*mu,1e-3),1.5)*smoothstep(-.05,.1,rd.y)*smoothstep(-.2,.05,uSunL.y); o=vec4(c,1.); }`),
       bgCube:program(GE_HEAD+`in vec2 vUv; layout(location=0) out vec4 o0; ${FXR.glsl.cam} uniform samplerCube uSkyCube; void main(){ o0=vec4(textureLod(uSkyCube,rayDir(vUv),0.).rgb,6e4); }`),
       bgTex:program(GE_HEAD+`in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uS; void main(){ o0=vec4(texture(uS,vUv).rgb,6e4); }`),
-      final:program(GE_HEAD+`in vec2 vUv; out vec4 o; ${FXR.glsl.cam} uniform sampler2D uScene,uCl,uM,uSky; uniform samplerCube uSkyCube; uniform vec2 uPx,uClK,uDF; uniform vec4 uSlab,uLens,uFl; uniform vec3 uFlC; uniform float uFogSky; uniform vec3 uPRo,uPF,uPR,uPU; uniform float uNight,uDeep,uWB,uFade;
+      final:program(GE_HEAD+`in vec2 vUv; out vec4 o; ${FXR.glsl.cam} uniform sampler2D uScene,uCl,uM,uSky; uniform samplerCube uSkyCube; uniform vec2 uPx,uClK,uDF; uniform vec4 uSlab,uLens,uFl; uniform vec3 uFlC; uniform float uFogSky; uniform vec3 uPRo,uPF,uPR,uPU; uniform sampler2D uLx; uniform vec3 uLxK; uniform float uNight,uDeep,uWB,uFade;
         float Lm(vec3 c){ return dot(c/(1.+c),vec3(.299,.587,.114)); }
         /* distance haze ends in the sky that is actually behind it, so the far sea meets the cloud engine's horizon without a seam. Sky pixels (huge distance) map to the
            sky texture too, which keeps filtered taps across the horizon clean; each sky pixel is held close to the rows above and below it, which drops the flecks of the cloud engine's own ground */
@@ -252,6 +252,10 @@ const GameEngine={
           if(uSlab.z>.5&&m.a<5e4){ vec3 rd=rayDir(vUv); float t0=0.; if(uRo.y<uSlab.x) t0=rd.y>1e-4?(uSlab.x-uRo.y)/rd.y:1e9; else if(uRo.y>uSlab.y) t0=rd.y<-1e-4?(uSlab.y-uRo.y)/rd.y:1e9;
             float k=smoothstep(t0,t0*1.1+25.,m.a)*(1.-fd)*uClK.x*(1.-smoothstep(uClK.y*.6,uClK.y,t0)); if(k>0.){ vec4 c=texture(uCl,vUv); float ex=clamp(.33/pow(max(exp(texture(uM,vec2(.5)).r),1e-4),.8),.004,mix(mix(60.,600.,uNight),16.,uDeep));
               col=mix(col,col*c.a+c.rgb*ex*mix(vec3(1.),vec3(.93,1.,1.09),uWB)*.81,k); } }
+          /* light shafts and the spot's beam (drawn at quarter size by ge_lights.js): five taps, each weighted by how close its distance is to this pixel's, so the light does not bleed across edges */
+          if(uLxK.x>.5){ float dc=max(m.a,.1); vec3 ls=vec3(0.); float ws=0.;
+            for(int i=0;i<5;i++){ vec2 o=i==0?vec2(0.):vec2(i==1?1.:i==2?-1.:0.,i==3?1.:i==4?-1.:0.)*uLxK.yz*1.2; vec4 q=texture(uLx,vUv+o); float wq=(i==0?2.:1.)/(.03+abs(q.a-dc)/dc); ls+=q.rgb*wq; ws+=wq; }
+            col+=ls/ws; }
           /* Lens flare from the sun (uFl = style, strength, the sun's place on screen; uFlC = its colour). How much of it shows depends on how much of the sun's disc is
              actually bright on screen, so the flare fades as the sun slips behind land, the planet or a cloud. All of it is bright enough to pass through the bloom. */
           if(uFl.x>.5&&uFl.y>0.){ vec2 sp=uFl.zw, e=vec2(uAspect,1.); float v=0.;

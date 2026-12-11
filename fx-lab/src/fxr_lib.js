@@ -28,6 +28,7 @@ const FXR={
         mat4 M=ci==0?uC0:ci==1?uC1:ci==2?uC2:uC3; vec4 l=M*vec4(p+n*(.04+.04*float(ci)),1.); vec3 q=l.xyz/l.w*.5+.5;
         if(any(lessThan(q,vec3(0)))||any(greaterThan(q,vec3(1)))) return 1.;
         vec2 off=vec2(float(ci%2),float(ci/2))*.5; float s=0.; vec2 tx=vec2(1./2048.)*uPCF;
+        if(ci>0){ for(int k=0;k<4;k++){ vec2 o=vec2(float(k%2),float(k/2))*2.-1.; s+=texture(uShadow,vec3(clamp(q.xy*.5+off+o*tx*.75,off+.0005,off+.4995),q.z-.0012)); } return s*.25; }   /* farther cascades: 4 filtered taps cover the same 3x3 footprint (each tap is itself a 2x2 filter) at less than half the cost */
         for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++) s+=texture(uShadow,vec3(clamp(q.xy*.5+off+vec2(x,y)*tx,off+.0005,off+.4995),q.z-.0012));
         return s/9.; }`,
     forwardPlus:`
