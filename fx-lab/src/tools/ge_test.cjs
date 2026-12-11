@@ -4,6 +4,8 @@
 const { chromium } = require('playwright'); const fs = require('fs');
 const URL = process.argv[2] || 'http://127.0.0.1:8771/index.html#game_engine', OUT = process.argv[3] || '/tmp/ge_test';
 const BASE = { autoOrbit: 0, dynRes: false, sky: 'Skybox (procedural, fast)', camMode: 'Orbit' };
+// GE_SET='{"shafts":"Off"}' merges extra settings into every shot (to price one feature); GE_ONLY=player,fly runs just those shots
+Object.assign(BASE, JSON.parse(process.env.GE_SET || '{}'));
 const SHOTS = [
   { name: 'overview', set: { camDist: 640, pitch: 34 } },
   { name: 'mid', set: { camDist: 230, pitch: 28, tx: 40, tz: -200, orbit: 2.4 } },
@@ -21,7 +23,7 @@ const SHOTS = [
   // wait until the water has settled and the plants have grown
   for (let i = 0; i < 80; i++) { await p.waitForTimeout(3000); if (await p.evaluate(() => /BAKED/.test(cur.hud()) && !GameEngine.veg.queue.length && GameEngine.mac && GameEngine.mac.ok)) break; }
   const res = { url: URL, readyMs: Date.now() - t0, shots: [], errors };
-  for (const s of SHOTS) {
+  for (const s of SHOTS.filter(s => !process.env.GE_ONLY || process.env.GE_ONLY.split(",").includes(s.name))) {
     await p.evaluate(([o, js]) => { applyPreset(o); if (js) eval(js); }, [{ ...BASE, ...s.set }, s.js || '']); await p.waitForTimeout(+(process.env.SETTLE || 10000));
     const a = await p.evaluate(() => [GameEngine.frameN, performance.now()]); await p.waitForTimeout(+(process.env.MEASURE || 20000));
     const r = await p.evaluate(() => { const G = GameEngine, h = cur.hud(), n = re => { const m = h.match(re); return m ? +m[1] : null; }; return { f: G.frameN, t: performance.now(), trees: n(/(\d+) trees/), plantCalls: n(/(\d+) draws/), buckets: n(/buckets (\d+)\/256/), gridCalls: n(/(\d+) grid draws/), objectCalls: n(/in (\d+) calls/), budget: G.budget || null }; });

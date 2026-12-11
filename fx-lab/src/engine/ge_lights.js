@@ -16,12 +16,16 @@ Object.assign(GameEngine,{
     LX.vol=program(GE_HEAD+`in vec2 vUv; out vec4 o; ${GE_COMMON} uniform vec3 uRo,uF,uR,uU; vec3 rayDir(vec2 uv){ vec2 q=(uv*2.-1.)*vec2(uAspect,1.); return normalize(uF*uZoom+q.x*uR+q.y*uU); }
       uniform sampler2D uScene; uniform vec4 uSh,uSun2,uSpV; uniform float uG;
       float ign(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }
+      /* one shadow tap per step (the cascades' own 2x2 filter): the march averages many steps, so the 9-tap soft filter surfaces use is not needed here */
+      float sh1(vec3 p){ if(uNC<=0) return 1.; float vd=dot(p-uEye,uCamF); int ci=-1; for(int i=0;i<4;i++){ if(i>=uNC) break; if(vd<uSplit[i]){ ci=i; break; } } if(ci<0) return 1.;
+        mat4 M=ci==0?uC0:ci==1?uC1:ci==2?uC2:uC3; vec4 l=M*vec4(p,1.); vec3 q=l.xyz/l.w*.5+.5; if(any(lessThan(q,vec3(0.)))||any(greaterThan(q,vec3(1.)))) return 1.;
+        vec2 off=vec2(float(ci%2),float(ci/2))*.5; return texture(uShadow,vec3(clamp(q.xy*.5+off,off+.0005,off+.4995),q.z-.0015)); }
       float hgN(float c,float g){ return (1.-g*g)/pow(max(1.+g*g-2.*g*c,1e-4),1.5); }   /* Henyey-Greenstein, 1 when g = 0 */
       void main(){ vec3 rd=rayDir(vUv); float D=texture(uScene,vUv).a, j=ign(gl_FragCoord.xy); vec3 acc=vec3(0.);
         if(uSh.x>1.5){   /* volumetric: march the view ray through the sun's shadow cascades */
-          float tE=min(D,uSh.w), n=uSh.z, dt=tE/n, t=dt*j, s=0.;
-          for(int i=0;i<32;i++){ if(float(i)>=n) break; vec3 p=uEye+rd*t; int ci; float sh=fxrCSM(p,vec3(0.,1.,0.),uEye,uCamF,ci)*geCloudSh(p);
-            s+=sh*exp(-max(p.y,0.)/max(uFogH,60.))*dt; t+=dt; }
+          float tE=min(D,uSh.w), n=uSh.z, dt=tE/n, t=dt*j, s=0., c0=geCloudSh(uEye+rd*min(tE,30.)), c1=geCloudSh(uEye+rd*tE);   /* cloud shadow changes slowly: read twice, blend between */
+          for(int i=0;i<32;i++){ if(float(i)>=n) break; vec3 p=uEye+rd*t;
+            s+=sh1(p)*mix(c0,c1,t/tE)*exp(-max(p.y,0.)/max(uFogH,60.))*dt; t+=dt; }
           acc+=uSunC*s*hgN(dot(rd,uSunL),uG)*uSh.y*.0006*max(uSunL.y*4.,0.)/(1.+max(uSunL.y*4.,0.)); }
         else if(uSh.x>.5&&uSun2.z>0.){   /* screen-space (GPU Gems 3 ch.13): sky near the sun, blurred toward it; anything in front of the sun cuts the rays */
           vec2 st=(uSun2.xy-vUv)/uSh.z, uv=vUv+st*j; float il=1., s=0.;
@@ -34,11 +38,7 @@ Object.assign(GameEngine,{
             if(sp>0.){ float den=max(1.+uSpV.z*(spN(p.xz*.9+vec2(uSpK.z*.7,p.y*.6))+spN(p.zy*2.1-vec2(0.,uSpK.z))-1.)*1.6,0.); s+=vec3(sp*geGobo(-L)*den*hgN(dot(rd,L),.45)/(dl*dl+1.))*dt; }
             t+=dt; }
           acc+=uSpC*s*uSpV.y; }
-        o=vec4(acc*uExp,1.); }`);
-    LX.add=program(`#version 300 es
-      precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uL; uniform vec2 uPx;
-      void main(){ vec3 c=texture(uL,vUv).rgb*.4+(texture(uL,vUv+vec2(uPx.x,uPx.y)*1.5).rgb+texture(uL,vUv-vec2(uPx.x,uPx.y)*1.5).rgb+texture(uL,vUv+vec2(uPx.x,-uPx.y)*1.5).rgb+texture(uL,vUv+vec2(-uPx.x,uPx.y)*1.5).rgb)*.15;
-        o=vec4(c,0.); }`);
+        o=vec4(acc*uExp,min(D,6e4)); }`);   /* alpha: this pixel's distance, so the final pass can upsample without bleeding across edges */
     /* the atmospheric sky (Atmospheric Sky example): Nishita single scattering through a spherical atmosphere */
     const NISH=`const float Re=6360e3,Ra=6420e3,Hr=7994.,Hm=1200.,PI=3.14159265; uniform vec3 uSunA; uniform vec4 uAt; vec3 BR; float BM;
       vec2 rs(vec3 ro,vec3 rd,float r){ float b=dot(ro,rd), c=dot(ro,ro)-r*r, d=b*b-c; if(d<0.) return vec2(-1.); d=sqrt(d); return vec2(-b-d,-b+d); }
@@ -63,7 +63,9 @@ Object.assign(GameEngine,{
     LX.lutT=fbo(128,64); return this.lx=LX; },
 
   /* the spot light the player carries: where it is and where it points, by camera mode */
-  spotU(P){ const Y=this.ply, m=GE_SPOTS.indexOf(P.spot); if(m<1||!Y||!Y.on||Y.fly) return {uSpP:[0,0,0,0]};
+  spotU(P){ if(!this._pm){ this._pm=1; try{ if(!localStorage.getItem('ge_perf_v66')){ localStorage.setItem('ge_perf_v66','1'); P.perfTarget=Math.min(P.perfTarget,25); } }catch(e){ } }   /* once: the new frame-rate floor */
+    if(this.spotBtn&&this.spotBtn.textContent!==this.spotLabel(P)) this.spotBtn.textContent=this.spotLabel(P);
+    const Y=this.ply, m=GE_SPOTS.indexOf(P.spot); if(m<1||!Y||!Y.on||Y.fly) return {uSpP:[0,0,0,0]};
     const fp=Y.fp, el=fp?Y.fpPitch-.04:Math.max(-.6,Math.min(.5,.42-Y.pitch*.75))-.28, ce=Math.cos(el), dir=[-Math.sin(Y.yaw)*ce,Math.sin(el),-Math.cos(Y.yaw)*ce], rt=[Math.cos(Y.yaw),0,-Math.sin(Y.yaw)],
       H=typeof GP_HALF!=='undefined'?GP_HALF:.48, R=typeof GP_R!=='undefined'?GP_R:.35, p=Y.pos, up=fp?H+R*.35-.22:H*.7, sd=fp?.28:.38, fw=fp?.15:.45,
       pos=[p[0]+rt[0]*sd+dir[0]*fw,p[1]+up+dir[1]*fw,p[2]+rt[2]*sd+dir[2]*fw],
@@ -74,14 +76,13 @@ Object.assign(GameEngine,{
   spotLabel(P){ return ['Light','Torch','Beam','Gobo'][Math.max(0,GE_SPOTS.indexOf(P.spot))]; },
 
   /* shafts and the spot's beam at half resolution, added over the finished scene (its alpha, the distance, is left alone) */
-  lightsDraw(P,U,eye,cam,zoom,aspect,w,h){ const sm=GE_SHAFTS.indexOf(P.shafts), sv=this.spotVol||[0,0,0,0], spOn=U.uSpP&&U.uSpP[3]>0&&sv[0]>0; if(sm<1&&!spOn) return;
-    const LX=this.lightsInit(), hw=Math.max(8,w>>1), hh=Math.max(8,h>>1); if(!LX.half||LX.half.w!==hw||LX.half.h!==hh){ if(LX.half) LX.half.dispose(); LX.half=fbo(hw,hh); LX.half.w=hw; LX.half.h=hh; }
+  lightsDraw(P,U,eye,cam,zoom,aspect,w,h){ this.lxOn=0; const L0=this.sunL||[0,1,0], sm=L0[1]>-.02?GE_SHAFTS.indexOf(P.shafts):0, sv=this.spotVol||[0,0,0,0], spOn=U.uSpP&&U.uSpP[3]>0&&sv[0]>0; if(sm<1&&!spOn) return;   /* no sun, no shafts */
+    const LX=this.lightsInit(), hw=Math.max(8,w>>2), hh=Math.max(8,h>>2);   /* quarter resolution (1/16 of the pixels): shafts and beams are soft, the final pass upsamples by depth */ if(!LX.half||LX.half.w!==hw||LX.half.h!==hh){ if(LX.half) LX.half.dispose(); LX.half=fbo(hw,hh); LX.half.w=hw; LX.half.h=hh; }
     let sun2=[0,0,0,.05]; const L=this.sunL||[0,1,0];
     if(sm===1){ const z=V3.dot(L,cam.f); if(z>.05){ const u=V3.dot(L,cam.r)/aspect/z*zoom*.5+.5, v=V3.dot(L,cam.u)/z*zoom*.5+.5, e=Math.min(u+.3,1.3-u,v+.3,1.3-v); sun2=[u,v,Math.max(0,Math.min(1,e/.3))*Math.min(1,z*4),.11]; } }
     pass(LX.vol,{...U,...FXR.camU(eye,cam,zoom,aspect),uScene:{tex:this.fin.tex},uSh:[sm<1?0:sm,P.shaftI??1,sm===2?(P.shaftSteps??16):40,P.shaftDist??160],uSun2:sun2,uSpV:spOn?sv:[0,0,0,0],uG:P.shaftG??.6},LX.half);
-    target(this.fin); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE); gl.colorMask(true,true,true,false);
-    use(LX.add,{uL:{tex:LX.half.tex},uPx:[1/hw,1/hh]}); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3);
-    gl.colorMask(true,true,true,true); gl.disable(gl.BLEND); },
+    this.lxOn=1; this.lxPx=[1/hw,1/hh]; },
+  lxU(){ return this.lxOn?{uLx:{tex:this.lx.half.tex},uLxK:[1,...this.lxPx]}:{uLx:{tex:FXR.refl.dummy2D().tex},uLxK:[0,0,0]}; },
 
   /* the atmospheric sky into the sky cube; returns true when it did the job */
   atmSky(P,L,gnd){ const LX=this.lightsInit(), at=[P.atmRayleigh??1,P.atmMie??1,P.atmMieG??.76,P.atmSun??9], sa=[0,L[1],Math.hypot(L[0],L[2])],
