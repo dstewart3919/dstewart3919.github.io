@@ -360490,7 +360490,7 @@ const GE_LAYERS=[['Auto (rules)',null,null,null,[20,20,20],.9],['Beach (soft san
   ['Road: asphalt','road0Set','Asphalt road',[0,1],[60,60,65],.7],['Road: dirt track','road1Set','Dirt track',[0,1],[150,110,70],.9],['Road: boardwalk / paved','road2Set','Wood boardwalk',[1,0],[165,125,80],.8],['Road: gravel','road3Set','Gravel road',[0,1],[175,170,160],.9],
   ['Dune grass (sand to grass)','duneSet','Patchy grass',[5,6,4],[185,190,110],.9,1,[1.12,1.05,.82]],
   ['Shore rock (steep faces by water)','shoreRockSet','Granite rock face',[13],[70,75,85],.6,1.5,[.6,.62,.66]]];
-const GE_NL=GE_LAYERS.length, GE_MATS=GE_LAYERS.map(l=>l[0]), GE_ROADS=['Asphalt road','Dirt track','Boardwalk / paved','Gravel road'], GE_CAM=['Orbit','Player \u00b7 third person','Player \u00b7 first person'];
+const GE_NL=GE_LAYERS.length, GE_MATS=GE_LAYERS.map(l=>l[0]), GE_ROADS=['Asphalt road','Dirt track','Boardwalk / paved','Gravel road'], GE_CAM=['Orbit','Player \u00b7 third person','Player \u00b7 first person','Fly (steer, climbs with pitch)'];
 const GE_VIEWS=['Final','Height map','Material map','Water depth','Flow speed + foam','Shoreline','Plants map','Shadow cascades','Temperature map','Moisture map','Erosion maps (wear, deposit, flow)','Occlusion'];
 const GE_WORLDS=['Island: ocean, waterfall, streams','River valley (land base)','Archipelago','Blank'];
 const GE_SKY=['Volumetric clouds (Cloud Lab engine)','Skybox (procedural, fast)'];
@@ -360592,7 +360592,7 @@ const GameEngine={
     'Textures: arid':{beachSet:'Desert dunes',grassSet:'Dry grassland',rockSet:'Cliff strata',dirtSet:'Red clay'}, 'Textures: alpine (low snow line)':{snowH:38,rockSet:'Granite rock face',grassSet:'Patchy grass',forestSet:'Pine needles',snowSet:'Wind-carved snow'},
     'Map: materials':{view:GE_VIEWS[2]}, 'Map: temperature':{view:GE_VIEWS[8]}, 'Map: moisture':{view:GE_VIEWS[9]}, 'Climate: ice age':{seaTemp:9}, 'Climate: hot and dry':{seaTemp:34,rain:.2}, 'Climate: wet tropics':{seaTemp:30,rain:.9}, 'Map: shoreline':{view:GE_VIEWS[5]}, 'Map: water depth + springs':{view:GE_VIEWS[3]}, 'Map: flow':{view:GE_VIEWS[4]},
     'Sunset':{hour:18.5}, 'Night':{hour:23.5}, 'Always simulate (no baking)':{waterMode:GE_WMODE[1]} },
-  buttons:[ ['Regenerate world',()=>{ GameEngine.regen=true; GameEngine.build(state.game_engine.fx); }], ['Settle water',()=>GameEngine.settle(state.game_engine.fx,500)], ['Drain water',()=>GameEngine.drain()], ['Player / orbit',()=>GameEngine.playToggle(state.game_engine.fx)], ['Clear shots',()=>{ GameEngine.balls=[]; }], ['Apply climate (materials + plants)',()=>GameEngine.applyClimate(state.game_engine.fx,true)],
+  buttons:[ ['Regenerate world',()=>{ GameEngine.regen=true; GameEngine.build(state.game_engine.fx); }], ['Settle water',()=>GameEngine.settle(state.game_engine.fx,500)], ['Drain water',()=>GameEngine.drain()], ['Next camera mode',()=>GameEngine.playCycle(state.game_engine.fx)], ['Clear shots',()=>{ GameEngine.balls=[]; }], ['Apply climate (materials + plants)',()=>GameEngine.applyClimate(state.game_engine.fx,true)],
     ['Random plants',()=>{ state.game_engine.fx.plantSeed=1+Math.floor(Math.random()*998); }], ['Import map',()=>GameEngine.importMap(state.game_engine.fx)], ['Export map',()=>GameEngine.exportMap(state.game_engine.fx)] ],
   init(){ const N=GE_N;
     const TVS=`#version 300 es
@@ -361260,7 +361260,7 @@ const GameEngine={
     /* camera */
     const a=P.orbit+this.ot, el=P.pitch*D, ta=[P.tx,Math.max(this.hAt(P.tx,P.tz),this.sea>-1e3?0:-1e4)+2,P.tz], eye=[ta[0]+Math.sin(a)*Math.cos(el)*P.camDist,ta[1]+Math.sin(el)*P.camDist,ta[2]+Math.cos(a)*Math.cos(el)*P.camDist];
     const gh=Math.max(this.hAt(eye[0],eye[2]),this.sea>-1e3?0:-1e4)+2.5; if(eye[1]<gh) eye[1]=gh; this.playCam(P,eye,ta);
-    const fov=P.fov*D, aspect=w/h, V=M4.look(eye,ta,[0,1,0]), agl0=eye[1]-Math.max(this.hAt(eye[0],eye[2]),this.baseWater?0:-1e4), zn=clamp(Math.min(agl0,P.camDist)*.06,.3,30), zf=(P.sky===GE_SKY[0]&&CloudSurf.ok)?Math.min(250000,5.6/(Math.max(P.fog,.12)*.0012)+4000):250000, Pm=M4.persp(fov,aspect,zn,zf), VP=M4.mul(Pm,V), cam=camBasis(eye,ta), zoom=1/Math.tan(fov/2); this.cam=cam; this.eye=eye; this.zf=zoom; this.aspect=aspect; this.sunL=L; const F=this.director(P,eye); F.draws=0;
+    const fov=P.fov*D, aspect=w/h, V=M4.look(eye,ta,this.camUp||[0,1,0]), agl0=eye[1]-Math.max(this.hAt(eye[0],eye[2]),this.baseWater?0:-1e4), zn=clamp(Math.min(agl0,P.camDist)*.06,.3,30), zf=(P.sky===GE_SKY[0]&&CloudSurf.ok)?Math.min(250000,5.6/(Math.max(P.fog,.12)*.0012)+4000):250000, Pm=M4.persp(fov,aspect,zn,zf), VP=M4.mul(Pm,V), cam=this.camUp?(()=>{ const f=V3.nrm(V3.sub(ta,eye)), r=V3.nrm(V3.crs(f,this.camUp)); return {ro:eye,f,r,u:V3.crs(r,f)}; })():camBasis(eye,ta), zoom=1/Math.tan(fov/2); this.cam=cam; this.eye=eye; this.zf=zoom; this.aspect=aspect; this.sunL=L; const F=this.director(P,eye); F.draws=0;
     gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
     /* sky: procedural cubemap (skybox, and reflection fallback); optional volumetric clouds drawn by the Cloud Lab engine */
     const envU={uSunL:L,uSunC:sunC,uSkyT:skyT,uSkyH:skyH,uGnd:gnd,uCloud:cloud,uEnv:{i:sunUp?0:2}}, sig=JSON.stringify(envU);
@@ -361442,12 +361442,32 @@ Object.assign(GameEngine,{
   playSpawnAt(){ const r=this.roads&&this.roads[0]; let x=0, z=0; if(r){ x=r.pts[0]; z=r.pts[1]; } else { const N=GE_N; let best=1e9; for(let j=8;j<N-8;j+=4) for(let i=8;i<N-8;i+=4){ const h=this.HW[j*N+i]; if(h>1.5&&h<60){ const px=((i+.5)/N-.5)*this.S, pz=((j+.5)/N-.5)*this.S, d=Math.hypot(px,pz); if(d<best){ best=d; x=px; z=pz; } } } }
     return [x,Math.max(this.hAt(x,z),this.baseWater?0:-1e9)+GP_HALF+GP_R+.3,z,Math.atan2(x,z)]; },
   playRespawn(){ const Y=this.playInit(), s=this.playSpawnAt(); Y.pos=[s[0],s[1],s[2]]; Y.yaw=s[3]; Y.ms=RP.createMotorState(); Y.vel=[0,0,0]; },
-  playToggle(P){ const Y=this.playInit(); P.camMode=Y.on?GE_CAM[0]:GE_CAM[1]; this.playSync(P); if(typeof refresh==='function'){ refresh(['camMode']); save(); } },
-  playSync(P){ const Y=this.playInit(), want=P.camMode!==GE_CAM[0]; if(want&&!Y.on){ Y.on=true; if(!Y.spawned||Y.genN!==this.genN||Y.pos[1]<-50){ this.playRespawn(); Y.genN=this.genN; Y.spawned=true; } Y.fp=P.camMode===GE_CAM[2]; this.playUI(true); }
-    else if(!want&&Y.on){ Y.on=false; this.playUI(false); } else if(Y.on){ const fp=P.camMode===GE_CAM[2]; if(fp!==Y.fp){ Y.fp=fp; if(!fp&&Y.camD<1.2) Y.camD=5.2; } } },
+  /* camera modes: 0 orbit, 1 pill from behind, 2 through the pill's eyes, 3 free flight. A double tap steps to the next one. */
+  playCycle(P){ P.camMode=GE_CAM[(Math.max(0,GE_CAM.indexOf(P.camMode))+1)%GE_CAM.length]; this.playSync(P); if(typeof refresh==='function'){ refresh(['camMode']); save(); } },
+  playToggle(P){ P.camMode=P.camMode===GE_CAM[0]?GE_CAM[1]:GE_CAM[0]; this.playSync(P); if(typeof refresh==='function'){ refresh(['camMode']); save(); } },
+  playSync(P){ const Y=this.playInit(), mi=GE_CAM.indexOf(P.camMode), player=mi===1||mi===2, fly=mi===3;
+    if(fly&&!Y.fly){ this.flyStart(); Y.fly=true; } else if(!fly&&Y.fly){ Y.fly=false; this.camUp=null; }
+    if(player&&!Y.on){ Y.on=true; if(!Y.spawned||Y.genN!==this.genN||Y.pos[1]<-50){ this.playRespawn(); Y.genN=this.genN; Y.spawned=true; } Y.fp=mi===2; }
+    else if(!player&&Y.on) Y.on=false; else if(Y.on){ const fp=mi===2; if(fp!==Y.fp){ Y.fp=fp; if(!fp&&Y.camD<1.2) Y.camD=5.2; } }
+    const ui=player?'play':fly?'fly':''; if(ui!==(Y.ui||'')){ Y.ui=ui; this.playUI(ui); } },
+  /* Free flight, as in Cloud Lab 3D (after Cloud Surfing): always moving forward, a drag or the stick steers, pitch climbs and dives, the view banks into a turn.
+     It starts from wherever the camera was looking. Speeds are in this world's metres, so the island is about half a minute across at the starting speed. */
+  flyStart(){ const e=this.eye||[0,80,this.S*.6], f=this.cam?this.cam.f:[0,-.2,-1], g=Math.max(this.hAt(e[0],e[2]),this.baseWater?0:-1e9)+3, o=this.fly;
+    const low=e[1]<g+8;   /* leaving the pill: take off from just above the grass, nose a little up */
+    this.fly={x:e[0],y:low?g+8:e[1],z:e[2],yaw:Math.atan2(f[0],f[2]),pitch:low?Math.max(.12,Math.asin(clamp(f[1],-1,1))):clamp(Math.asin(clamp(f[1],-1,1)),-1.2,1.2),roll:0,yawV:0,pitchV:0,speed:o?Math.min(o.speed,60):30}; },
+  flyStep(dt,P){ const F=this.fly, Y=this.ply, K=Y.keys; if(!F) return; dt=Math.min(dt,.05);
+    const kx=(K.has('KeyD')||K.has('ArrowRight')?1:0)-(K.has('KeyA')||K.has('ArrowLeft')?1:0)+Y.stick[0], ky=(K.has('ArrowUp')?1:0)-(K.has('ArrowDown')?1:0)+Y.stick[1]; F.yawV-=kx*dt*2.4; F.pitchV+=ky*dt*1.6;
+    const thr=(Y.fast||K.has('KeyW')?1:0)-(Y.slow||K.has('KeyS')?1:0); if(thr) F.speed=clamp((F.speed+4)*Math.exp(thr*dt*1.2)-4,0,400);
+    F.yaw+=F.yawV*dt; F.pitch=clamp(F.pitch+F.pitchV*dt,-1.45,1.45); F.roll+=((-F.yawV*.42)-F.roll)*Math.min(1,dt*2.5); const damp=Math.exp(-dt*3.2); F.yawV*=damp; F.pitchV*=damp;
+    const cp=Math.cos(F.pitch), lim=this.S*12; F.x=clamp(F.x+Math.sin(F.yaw)*cp*F.speed*dt,-lim,lim); F.y+=Math.sin(F.pitch)*F.speed*dt; F.z=clamp(F.z+Math.cos(F.yaw)*cp*F.speed*dt,-lim,lim);
+    const g=Math.max(this.hAt(F.x,F.z),this.waterAt(F.x,F.z),this.baseWater?0:-1e9)+2; if(F.y<g){ F.y=g; if(F.pitch<0) F.pitch*=Math.exp(-dt*5); }   /* skims the ground and the sea instead of passing through */
+    F.y=Math.min(F.y,9000); },
   /* in player mode the rest of the engine sees a short camera distance, so detail levels, depth range and mesh density follow the pill, not the orbit sliders */
-  playView(P){ const Y=this.ply; if(!Y||!Y.on) return P; const Q=Object.create(P); Q.camDist=Y.fp?3:Y.camD+1; Q.pitch=Y.fp?clamp(-Y.fpPitch*57.3,4,80):clamp(Y.pitch*57.3,4,80); Q.tx=Y.pos[0]; Q.tz=Y.pos[2]; return Q; },
-  playCam(P,eye,ta){ const Y=this.ply; if(!Y||!Y.on) return; const p=Y.pos, fx=-Math.sin(Y.yaw), fz=-Math.cos(Y.yaw);
+  playView(P){ const Y=this.ply; if(!Y||!(Y.on||Y.fly)) return P; const Q=Object.create(P);
+    if(Y.fly&&this.fly){ const F=this.fly, agl=F.y-Math.max(this.hAt(F.x,F.z),this.baseWater?0:-1e9); Q.camDist=clamp(agl*1.3+4,6,4000); Q.pitch=clamp(-F.pitch*57.3,4,80); Q.tx=F.x; Q.tz=F.z; return Q; } Q.camDist=Y.fp?3:Y.camD+1; Q.pitch=Y.fp?clamp(-Y.fpPitch*57.3,4,80):clamp(Y.pitch*57.3,4,80); Q.tx=Y.pos[0]; Q.tz=Y.pos[2]; return Q; },
+  playCam(P,eye,ta){ const Y=this.ply; this.camUp=null; if(Y&&Y.fly&&this.fly){ const F=this.fly, cp=Math.cos(F.pitch), f=[Math.sin(F.yaw)*cp,Math.sin(F.pitch),Math.cos(F.yaw)*cp], rl=Math.hypot(f[0],f[2])||1e-6, r=[-f[2]/rl,0,f[0]/rl], u=[r[1]*f[2]-r[2]*f[1],r[2]*f[0]-r[0]*f[2],r[0]*f[1]-r[1]*f[0]], cb=Math.cos(F.roll), sb=Math.sin(F.roll);
+      eye[0]=F.x; eye[1]=F.y; eye[2]=F.z; ta[0]=F.x+f[0]; ta[1]=F.y+f[1]; ta[2]=F.z+f[2]; this.camUp=[u[0]*cb+r[0]*sb,u[1]*cb+r[1]*sb,u[2]*cb+r[2]*sb]; return; }   /* the up direction leans into the turn */
+    if(!Y||!Y.on) return; const p=Y.pos, fx=-Math.sin(Y.yaw), fz=-Math.cos(Y.yaw);
     if(Y.fp){ const ce=Math.cos(Y.fpPitch); eye[0]=p[0]+fx*.05; eye[1]=p[1]+GP_HALF+GP_R*.35; eye[2]=p[2]+fz*.05; ta[0]=eye[0]+fx*ce; ta[1]=eye[1]+Math.sin(Y.fpPitch); ta[2]=eye[2]+fz*ce; return; }
     const sp=Math.sin(Y.pitch), cp=Math.cos(Y.pitch), fy=p[1]+.55, N3=this._n3||(this._n3=[0,0,0]); let d=Y.camD; ta[0]=p[0]; ta[1]=fy; ta[2]=p[2];
     for(let it=0;it<10&&d>.8;it++){ const ex=p[0]-fx*d*cp, ey=fy+d*sp, ez=p[2]-fz*d*cp; let ok=ey>Math.max(this.hAt(ex,ez),this.waterAt(ex,ez))+.3;   /* pull in until the camera clears the ground, the water and any object */
@@ -361504,27 +361524,30 @@ Object.assign(GameEngine,{
             const res=RP.resolveContact({mass:a.m,v:{x:a.v[0],y:a.v[1],z:a.v[2]}},{mass:b.m,v:{x:b.v[0],y:b.v[1],z:b.v[2]}},{x:nx,y:ny,z:nz},P.shotBounce,.4); a.v[0]=res.va.x; a.v[1]=res.va.y; a.v[2]=res.va.z; b.v[0]=res.vb.x; b.v[1]=res.vb.y; b.v[2]=res.vb.z; } } }
     for(const b of A){ const q=b.q, x=q[0], y=q[1], z=q[2], w=q[3], R=b.R; R[0]=1-2*(y*y+z*z); R[1]=2*(x*y-z*w); R[2]=2*(x*z+y*w); R[3]=2*(x*y+z*w); R[4]=1-2*(x*x+z*z); R[5]=2*(y*z-x*w); R[6]=2*(x*z-y*w); R[7]=2*(y*z+x*w); R[8]=1-2*(x*x+y*y); } },
   playUpdate(dt,P){ const Y=this.playInit(); this.playSync(P); const sig=(P.floaters?1:0)+'|'+this.genN; if(sig!==this.obSig&&this.HW){ this.obSig=sig; this.objBuild(P); }
+    if(Y.fly) this.flyStep(dt,P);
     Y.acc=Math.min(Y.acc+dt,4*GP_H); while(Y.acc>=GP_H){ Y.acc-=GP_H; this.objUpdate((this.ptime=(this.ptime||0)+GP_H)); if(Y.on) this.playStep(P,GP_H); this.ballsStep(P,GP_H); } },
 
   /* ---------- controls on screen ---------- */
-  playUI(on){ const old=document.getElementById('gePlayUI'); if(old) old.remove(); if(this._uiT){ clearInterval(this._uiT); this._uiT=0; } const Y=this.ply; Y.stick=[0,0]; Y.jump=Y.fire=false; if(!on) return;
+  playUI(on){ const old=document.getElementById('gePlayUI'); if(old) old.remove(); if(this._uiT){ clearInterval(this._uiT); this._uiT=0; } const Y=this.ply, fly=on==='fly'; Y.stick=[0,0]; Y.jump=Y.fire=Y.fast=Y.slow=false; if(!on) return;
     const root=document.createElement('div'); root.id='gePlayUI'; root.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:30;font:600 13px system-ui,-apple-system,sans-serif;color:#fff;user-select:none;-webkit-user-select:none';
     const mk=(css,label)=>{ const d=document.createElement('div'); d.style.cssText='position:absolute;pointer-events:auto;touch-action:none;display:flex;align-items:center;justify-content:center;border-radius:999px;background:rgba(18,20,26,.5);border:1px solid rgba(255,255,255,.22);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);'+css; if(label) d.textContent=label; root.appendChild(d); return d; };
     const pad=mk('left:22px;bottom:118px;width:124px;height:124px;'), nub=document.createElement('div'); nub.style.cssText='width:52px;height:52px;border-radius:50%;background:rgba(255,255,255,.3);border:1px solid rgba(255,255,255,.5);pointer-events:none'; pad.appendChild(nub);
     let pid=null; const move=e=>{ const r=pad.getBoundingClientRect(), dx=e.clientX-(r.left+r.width/2), dy=e.clientY-(r.top+r.height/2), l=Math.hypot(dx,dy), k=l>44?44/l:1; nub.style.transform=`translate(${dx*k}px,${dy*k}px)`; Y.stick=[dx*k/44,-dy*k/44]; }, end=e=>{ if(e.pointerId!==pid) return; pid=null; nub.style.transform=''; Y.stick=[0,0]; };
     pad.addEventListener('pointerdown',e=>{ pid=e.pointerId; try{ pad.setPointerCapture(pid); }catch(_){ } move(e); e.preventDefault(); }); pad.addEventListener('pointermove',e=>{ if(e.pointerId===pid) move(e); }); pad.addEventListener('pointerup',end); pad.addEventListener('pointercancel',end);
     const hold=(el,set)=>{ const dn=e=>{ set(true); el.style.background='rgba(255,122,26,.75)'; try{ el.setPointerCapture(e.pointerId); }catch(_){ } e.preventDefault(); }, up=()=>{ set(false); el.style.background='rgba(18,20,26,.5)'; }; el.addEventListener('pointerdown',dn); el.addEventListener('pointerup',up); el.addEventListener('pointercancel',up); };
+    if(fly){ hold(mk('right:22px;bottom:200px;width:72px;height:72px;border-color:rgba(255,122,26,.9);','Faster'),v=>{ Y.fast=v; }); hold(mk('right:22px;bottom:118px;width:72px;height:72px;','Slower'),v=>{ Y.slow=v; }); } else {
     hold(mk('right:22px;bottom:118px;width:78px;height:78px;border-color:rgba(255,122,26,.9);','Shoot'),v=>{ Y.fire=v; });
     hold(mk('right:112px;bottom:112px;width:62px;height:62px;','Jump'),v=>{ Y.jump=v; });
-    const run=mk('right:34px;bottom:208px;width:62px;height:62px;','Run'); run.addEventListener('pointerdown',e=>{ Y.run=!Y.run; run.style.background=Y.run?'rgba(255,122,26,.75)':'rgba(18,20,26,.5)'; e.preventDefault(); }); if(Y.run) run.style.background='rgba(255,122,26,.75)';
+    const run=mk('right:34px;bottom:208px;width:62px;height:62px;','Run'); run.addEventListener('pointerdown',e=>{ Y.run=!Y.run; run.style.background=Y.run?'rgba(255,122,26,.75)':'rgba(18,20,26,.5)'; e.preventDefault(); }); if(Y.run) run.style.background='rgba(255,122,26,.75)'; }
     const exit=mk('left:50%;top:58px;transform:translateX(-50%);padding:7px 14px;','Orbit camera'); exit.addEventListener('pointerdown',e=>{ e.preventDefault(); this.playToggle(state.game_engine.fx); });
-    const tip=mk('left:50%;bottom:74px;transform:translateX(-50%);padding:5px 12px;border:none;background:rgba(18,20,26,.35);font-weight:500;font-size:11.5px;white-space:nowrap;pointer-events:none;','Drag to look · pinch for first person · double-tap to leave'); setTimeout(()=>tip.remove(),6000);
-    document.body.appendChild(root); this._uiT=setInterval(()=>{ if(typeof cur==='undefined'||cur!==GameEngine){ Y.on=false; this.playUI(false); } },600);
-    if(!window.__geKeys){ window.__geKeys=1; const ok=e=>typeof cur!=='undefined'&&cur===GameEngine&&GameEngine.ply&&GameEngine.ply.on&&!/INPUT|SELECT|TEXTAREA/.test((e.target||{}).tagName||'');
+    const tip=mk('left:50%;bottom:74px;transform:translateX(-50%);padding:5px 12px;border:none;background:rgba(18,20,26,.35);font-weight:500;font-size:11.5px;white-space:nowrap;pointer-events:none;',fly?'Drag or stick to steer · pinch for speed · double-tap: next mode':'Drag to look · stick to move · double-tap: next mode'); setTimeout(()=>tip.remove(),6000);
+    document.body.appendChild(root); this._uiT=setInterval(()=>{ if(typeof cur==='undefined'||cur!==GameEngine){ Y.on=false; Y.fly=false; Y.ui=''; this.camUp=null; this.playUI(false); } },600);
+    if(!window.__geKeys){ window.__geKeys=1; const ok=e=>typeof cur!=='undefined'&&cur===GameEngine&&GameEngine.ply&&(GameEngine.ply.on||GameEngine.ply.fly)&&!/INPUT|SELECT|TEXTAREA/.test((e.target||{}).tagName||'');
       window.addEventListener('keydown',e=>{ if(!ok(e)) return; if(e.code==='Escape'){ GameEngine.playToggle(state.game_engine.fx); return; } GameEngine.ply.keys.add(e.code); if(e.code==='Space'||e.code.startsWith('Arrow')) e.preventDefault(); });
       window.addEventListener('keyup',e=>{ if(GameEngine.ply) GameEngine.ply.keys.delete(e.code); }); window.addEventListener('blur',()=>{ if(GameEngine.ply) GameEngine.ply.keys.clear(); }); } },
   /* pinch or wheel: in player mode it moves the chase camera in and out, and all the way in is first person */
-  zoom(f,P){ const Y=this.ply; if(Y&&Y.on){ if(Y.fp){ if(f>1.02){ Y.fp=false; Y.camD=1.6; P.camMode=GE_CAM[1]; return ['camMode']; } return null; } Y.camD=clamp(Y.camD*f,.9,16); if(Y.camD<=.95){ Y.fp=true; P.camMode=GE_CAM[2]; return ['camMode']; } return null; }
+  zoom(f,P){ const Y=this.ply; if(Y&&Y.fly&&this.fly){ this.fly.speed=clamp((this.fly.speed+4)/f-4,0,400); return null; }
+    if(Y&&Y.on){ if(Y.fp){ if(f>1.02){ Y.fp=false; Y.camD=1.6; P.camMode=GE_CAM[1]; return ['camMode']; } return null; } Y.camD=clamp(Y.camD*f,.9,16); if(Y.camD<=.95){ Y.fp=true; P.camMode=GE_CAM[2]; return ['camMode']; } return null; }
     P.camDist=clamp(P.camDist*f,15,4000); return ['camDist']; }
 });
 
@@ -361539,17 +361562,19 @@ Object.assign(GameEngine,{
   G.bake=function(why){ bake.call(this,why); this.bkDirty=true; this.macDirty=true; };
   G.scatter=function(P){ sct.call(this,P); this.bkDirty=true; };
   G.pointer=function(e,P){ const Y=this.playInit(); this.ptrDown=true; this.ptrT=this.time; if(e.first) Y.tap={t:performance.now(),moved:0}; else if(Y.tap) Y.tap.moved+=Math.abs(e.dx)+Math.abs(e.dy);
+    if(Y.fly&&this.fly){ if(!e.first){ this.fly.yawV-=e.dx*7; this.fly.pitchV+=e.dy*7; } return; }   /* a drag steers: right turns right, up climbs */
     if(Y.on){ if(!e.first){ Y.yaw-=e.dx*3.4; if(Y.fp) Y.fpPitch=clamp(Y.fpPitch+e.dy*2.4,-1.35,1.35); else Y.pitch=clamp(Y.pitch-e.dy*2.4,.05,1.3); } return; }
     return ptr.call(this,e,P); };
   /* a double tap on the view (two short taps, no drag) swaps orbit camera and player; in orbit it only counts with a camera tool selected, so sculpting is never interrupted */
   G.pointerUp=function(e,P){ this.ptrDown=false; const Y=this.playInit(), now=performance.now(), tp=Y.tap; Y.tap=null; let dbl=false; P=P||state.game_engine.fx;
     if(tp&&tp.moved<.02&&now-tp.t<330){ if(now-(Y.lastTap||-1e9)<430){ dbl=true; Y.lastTap=-1e9; } else Y.lastTap=now; }
-    if(dbl&&(Y.on||GE_TOOLS.indexOf(P.tool)<=1)){ this.draft=null; this.playToggle(P); return; }
-    if(Y.on) return; return ptrUp.call(this,e,P); };
+    if(dbl&&(Y.on||Y.fly||GE_TOOLS.indexOf(P.tool)<=1)){ this.draft=null; this.playCycle(P); return; }
+    if(Y.on||Y.fly) return; return ptrUp.call(this,e,P); };
   G.hud=function(){ let s=hud.call(this); const K=this.bk, Y=this.ply, P=typeof state!=='undefined'&&state.game_engine?state.game_engine.fx:null; if(!K||!P||!P.playHud) return s;
     s+=` || buckets ${K.nVis}/256 in view (${K.tests} plane tests, ${K.draws} grid draws), water in ${K.nWet} · ${this.ob?(this.ob.drawn||0)+'/'+this.ob.list.length:0} objects in view (${this.ob?this.ob.inst||0:0} copies in ${this.ob?this.ob.calls||0:0} calls), ${this.balls?this.balls.length:0}/${GP_MAX} shots`;
     if(this.mac&&this.mac.ok) s+=` · ground baked ${this.mac.res}² (${this.macN||0}x), used beyond ${P.macroNear} m`;
     if(this.relInfo) s+=` · ${this.relInfo}`;
+    if(Y&&Y.fly&&this.fly) s+=` · flying ${Math.round(this.fly.speed*3.6)} km/h, ${Math.round(this.fly.y-Math.max(this.hAt(this.fly.x,this.fly.z),this.baseWater?0:-1e9))} m up`;
     if(Y&&Y.on) s+=` · player ${Y.fp?'first':'third'} person ${Math.hypot(Y.vel[0],Y.vel[2]).toFixed(1)} m/s ${Y.swim?'swimming':Y.ms.grounded?'on ground':'in air'}`; return s; }; }
 CREDITS[0][1].push(['Game Engine player and physics','The pill, its character motor and the physics maths (contact impulses, drag, buoyancy, rolling, materials) are physics-core from Roll Pit · Physics Lab by dstewart3919. Roll Pit runs them on Rapier; here they run on a small height-map and signed-distance solver.','https://github.com/dstewart3919/roll-pit','Game Engine']);
 
