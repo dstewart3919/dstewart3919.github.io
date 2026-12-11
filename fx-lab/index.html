@@ -360514,6 +360514,7 @@ const GE_BEND=`
   /* The world lies on a planet of radius uBendR. A point given in flat map coordinates (x, height, z) is placed on the sphere at the same ground distance from the island's
      centre (the map is an azimuthal-equidistant chart of the planet). Only gl_Position is bent: shading, shadows and every map lookup stay in map coordinates. 0 = flat. */
   vec3 geBend(vec3 p){ if(uBendR<=0.) return p; float s=length(p.xz); if(s<1e-4) return p; float th=s/uBendR, hf=sin(th*.5), k=(uBendR+p.y)*sin(th)/s; return vec3(p.x*k,p.y*cos(th)-2.*uBendR*hf*hf,p.z*k); }`;
+const GE_FLARES=['Off','Cinematic (ghosts and halo)','Anamorphic streak','Starburst','Soft glare'];
 const GE_GRID=`
   uniform int uN,uStride; uniform float uS,uFar;
   /* grid vertex from gl_VertexID. The grid is cut into 16 x 16 buckets and its vertices are numbered bucket by bucket, so any run of buckets is one contiguous draw:
@@ -360572,9 +360573,9 @@ const GameEngine={
     'Plants on the ground':{ treeSpread:{v:.6,min:0,max:1,step:.01,label:'Spread trees out (0 = dense forests)'}, groundBlend:[.35,0,1.5,.01,'Plants fade into the ground over (m)'], roots:{v:true,label:'Root flare under trees and bushes'}, rootSize:[1,.4,2.5,.01,'Root flare size'] },
     'Effect sphere':{ orbFx:{v:'Chrome mirror (static cube map)',options:[],label:'Effect on the big sphere'}, orbCycle:[0,0,30,.5,'Change effect every (s; 0 = by hand)'], orbSpin:[1,0,4,.05,'Sphere spin (\u00d7)'], orbGlow:[1,0,4,.05,'Effect brightness (\u00d7)'],
       _note:'Surface effects from the FX Lab library, one at a time on the large floating sphere. Bright parts bloom (Post \u00b7 Lens). The button "Next sphere effect" steps through them.' },
-    'Lens (engine)':{ dof:[0,0,3,.05,'Depth of field (aperture; 0 = off)'], dofFocus:[0,0,2000,1,'Focus distance (m; 0 = whatever is at the centre)'], motionBlur:[0,0,1.5,.05,'Camera motion blur (shutter; 0 = off)'], chroma:[0,0,1,.01,'Chromatic aberration (0 = off)'],
+    'Lens (engine)':{ flare:{v:GE_FLARES[3],options:GE_FLARES,label:'Sun lens flare'}, flareI:[1,0,3,.05,'Flare strength (\u00d7)'], dof:[0,0,3,.05,'Depth of field (aperture; 0 = off)'], dofFocus:[0,0,2000,1,'Focus distance (m; 0 = whatever is at the centre)'], motionBlur:[0,0,1.5,.05,'Camera motion blur (shutter; 0 = off)'], chroma:[0,0,1,.01,'Chromatic aberration (0 = off)'],
       _note:'Bloom, HDR tone mapping (ACES, AgX, PBR Neutral), vignette and grain are in Post \u00b7 Lens and Post \u00b7 Color below. Anti-aliasing is in this panel (FXAA).' },
-    Planet:{ planet:{v:true,label:'The world is a planet (pinch out to see it)'}, planetR:{v:100,min:5,max:400,step:1,label:'Planet radius (km)'}, planetSeed:{v:3,min:1,max:99,step:1,label:'Continents seed'}, hazeH:[600,100,3000,10,'Haze thins with height over (m)'] },
+    Planet:{ planet:{v:true,label:'The world is a planet (pinch out to see it)'}, planetR:{v:100,min:5,max:400,step:1,label:'Planet radius (km)'}, planetSeed:{v:3,min:1,max:99,step:1,label:'Continents seed'}, hazeH:[600,100,3000,10,'Haze thins with height over (m)'], atmoScale:[1,.3,3,.05,'Atmosphere thickness (\u00d7)'], cloudSpeedP:[1,0,6,.05,'Planet cloud speed (\u00d7)'] },
     'Baked ground':{ macroRes:{v:'2048',options:['Off','1024','2048'],label:'Ground texture baked for distance'}, macroNear:[160,40,600,5,'Baked ground takes over from (m)'] },
     'Mapping rules':{ beachH:[4.5,0,14,.1,'Beach: up to (m above sea)'], rockSlope:[.36,.05,.9,.01,'Rock: slopes steeper than (0\u20131; 0.36 is about 50\u00b0)'], snowH:[95,10,400,1,'Snow: above (m) where no climate biome is painted'], blend:[3,1,8,.5,'Blend zone between textures (cells)'], blendN:[1.6,0,4,.05,'Blend edge noise (cells)'],
       steepRock:{v:true,label:'Painted areas: steep slopes still turn to rock'}, wet:[1,0,2,.01,'Wet shoreline (wet sand / wet rock)'],
@@ -360586,9 +360587,9 @@ const GameEngine={
       grassType:{v:'Meadow grass',options:Object.keys(DP.grass.GRASS_PRESETS),label:'Grass'}, seaPlant:{v:'Giant kelp',options:Object.keys(DP.aquatic.AQUATIC_PRESETS),label:'Sea plant map grows'}, flowerType:{v:'Daisy',options:Object.keys(DP.flower.FLOWER_PRESETS),label:'Flower map grows'},
       grassClumps:[4,0,16,1,'Grass clumps per cell near the camera'], grassLen:[1.15,.4,4,.05,'Grass length (\u00d7)'], grassWid:[1.4,.5,5,.05,'Grass blade width (\u00d7)'], grassRange:[70,20,160,1,'Grass and flower range (m)'], flowerDensity:[1,0,3,.05,'Flower density (\u00d7)'],
       plantSeed:{v:7,min:1,max:999,step:1,label:'Plant seed (new shapes)'}, plantVariants:{v:3,min:1,max:4,step:1,label:'Variants per type',keep:true}, plantDetail:{v:'Medium',options:['Low','Medium','High'],label:'Plant detail (near; far plants use a simpler mesh)',keep:true},
-      plantScale:[1.3,.4,2.5,.05,'Plant size (\u00d7)'], plantDensity:[1,0,3,.05,'Tree and bush density (\u00d7)'], grassFar:[.6,0,3,.05,'Far grass density (\u00d7)'] },
+      plantScale:[1.3,.4,2.5,.05,'Plant size (\u00d7)'], plantDensity:[1,0,3,.05,'Tree and bush density (\u00d7)'], treeDensity:[.5,0,1,.05,'Trees: how many (\u00d7)'], treeSize:[2,.5,3,.05,'Trees: size (\u00d7)'], grassFar:[.6,0,3,.05,'Far grass density (\u00d7)'] },
     'Sky & light':{ sky:{v:GE_SKY[0],options:GE_SKY,label:'Sky',keep:true}, cloudQ:{v:'Low',options:['Low','Medium','High'],label:'Cloud quality',keep:true}, cloudMarch:[.65,.4,1.5,.01,'Cloud detail (march steps)'], hour:[10.5,0,24,.05,'Time of day (h)'], dayRun:{v:false,label:'Let the day run'}, daySpeed:[.25,.01,3,.01,'Day speed (h/s)'],
-      coverage:[.42,0,1,.01,'Cloud coverage (0\u20131)'], cloudScale:[8,1,16,.5,'Cloud scale (world size vs clouds)'], cloudShadow:[.7,0,1,.01,'Cloud shadows'], cloudRise:{v:true,label:'Let the camera rise through the clouds'}, fog:[.35,0,3,.01,'Haze (\u00d7)'], exposure:[1,.2,3,.01,'Terrain exposure (\u00d7)'] },
+      coverage:[.42,0,1,.01,'Cloud coverage (0\u20131)'], cloudScale:[8,1,16,.5,'Cloud scale (world size vs clouds)'], cloudShadow:[.7,0,1,.01,'Cloud shadows'], cloudRise:{v:true,label:'Let the camera rise through the clouds'}, distFog:[650,0,3000,10,'Distance fog near the ground (m; 0 = off)'], fog:[.35,0,3,.01,'Haze (\u00d7)'], exposure:[1,.2,3,.01,'Terrain exposure (\u00d7)'] },
     Shadows:{ cascades:{v:3,min:0,max:4,step:1,label:'Cascades (0 = off)',keep:true}, shadowFar:[520,60,1500,5,'Shadow distance (m)'], pcf:[1.3,.5,3,.05,'Shadow softness (texels)'], bias:[.3,0,1.5,.01,'Bias (m)'] },
     'Player & physics':{ gravity:[18,1,40,.5,'Gravity (m/s\u00b2)'], shotSpeed:[34,5,90,1,'Shot speed (m/s)'], shotSize:[.45,.15,2.5,.05,'Shot radius (m)'], shotBounce:[.55,0,.95,.01,'Shot bounce'],
       floaters:{v:true,label:'Floating objects (3 giant, the rest small)'}, playHud:{v:true,label:'Show buckets and physics in the read-out',keep:true} },
@@ -360652,14 +360653,18 @@ const GameEngine={
         void main(){ o=vec4(skyCol(rayDir(vUv)),1.); }`),
       bgCube:program(GE_HEAD+`in vec2 vUv; layout(location=0) out vec4 o0; ${FXR.glsl.cam} uniform samplerCube uSkyCube; void main(){ o0=vec4(textureLod(uSkyCube,rayDir(vUv),0.).rgb,6e4); }`),
       bgTex:program(GE_HEAD+`in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uS; void main(){ o0=vec4(texture(uS,vUv).rgb,6e4); }`),
-      final:program(GE_HEAD+`in vec2 vUv; out vec4 o; ${FXR.glsl.cam} uniform sampler2D uScene,uCl,uM,uSky; uniform vec2 uPx,uClK; uniform vec4 uSlab,uLens; uniform vec3 uPRo,uPF,uPR,uPU; uniform float uNight,uDeep,uWB,uFade;
+      final:program(GE_HEAD+`in vec2 vUv; out vec4 o; ${FXR.glsl.cam} uniform sampler2D uScene,uCl,uM,uSky; uniform samplerCube uSkyCube; uniform vec2 uPx,uClK,uDF; uniform vec4 uSlab,uLens,uFl; uniform vec3 uFlC; uniform float uFogSky; uniform vec3 uPRo,uPF,uPR,uPU; uniform float uNight,uDeep,uWB,uFade;
         float Lm(vec3 c){ return dot(c/(1.+c),vec3(.299,.587,.114)); }
         /* distance haze ends in the sky that is actually behind it, so the far sea meets the cloud engine's horizon without a seam. Sky pixels (huge distance) map to the
            sky texture too, which keeps filtered taps across the horizon clean; each sky pixel is held close to the rows above and below it, which drops the flecks of the cloud engine's own ground */
         float fadeK(float d){ return uFade>0.?smoothstep(.7,.995,1.-exp(-d*uFade)):0.; }
         vec3 skyAt(vec2 uv){ vec3 c=texture(uSky,uv).rgb, a=(texture(uSky,uv+vec2(0.,2.5*uPx.y)).rgb+texture(uSky,uv-vec2(0.,2.5*uPx.y)).rgb+texture(uSky,uv+vec2(0.,5.*uPx.y)).rgb+texture(uSky,uv-vec2(0.,5.*uPx.y)).rgb)*.25; return clamp(c,a*.88,a*1.12); }
-        vec3 S(vec2 uv){ vec4 q=texture(uScene,uv); if(q.a>5.5e4) return q.rgb; float f=fadeK(q.a); return f>0.?mix(q.rgb,skyAt(uv),f):q.rgb; }
-        void main(){ vec4 m=texture(uScene,vUv); float fd=m.a<5.5e4?fadeK(m.a):1.; vec3 col=S(vUv);
+        /* distance fog near the ground (uDF = where it starts, where it is complete): far land and sea fade into the sky behind them, so the horizon, the edge of detail and
+           distant pop-in are never seen sharp. Its distance grows with the camera's height, so views from above stay clear */
+        float dfK(float d){ return uDF.y>0.?smoothstep(uDF.x,uDF.y,d):0.; }
+        vec3 fogSky(vec2 uv){ if(uFogSky>.5) return skyAt(uv); vec3 rd=rayDir(uv); return textureLod(uSkyCube,normalize(vec3(rd.x,max(rd.y,.015),rd.z)),0.).rgb; }
+        vec3 S(vec2 uv){ vec4 q=texture(uScene,uv); if(q.a>5.5e4) return q.rgb; float f=max(uFogSky>.5?fadeK(q.a):0.,dfK(q.a)); return f>0.?mix(q.rgb,fogSky(uv),f):q.rgb; }
+        void main(){ vec4 m=texture(uScene,vUv); float fd=m.a<5.5e4?max(uFogSky>.5?fadeK(m.a):0.,dfK(m.a)):1.; vec3 col=S(vUv);
           if(uSlab.w>.5){ vec3 nw=S(vUv+vec2(-1.,-1.)*uPx), ne=S(vUv+vec2(1.,-1.)*uPx), sw=S(vUv+vec2(-1.,1.)*uPx), se=S(vUv+vec2(1.,1.)*uPx);
             float a=Lm(nw), b=Lm(ne), c=Lm(sw), d=Lm(se), e=Lm(col), mn=min(e,min(min(a,b),min(c,d))), mx=max(e,max(max(a,b),max(c,d)));
             vec2 dir=vec2(-((a+b)-(c+d)),(a+c)-(b+d)); float rc=1./(min(abs(dir.x),abs(dir.y))+max((a+b+c+d)*.03125,1./128.)); dir=clamp(dir*rc,vec2(-8.),vec2(8.))*uPx;
@@ -360678,6 +360683,24 @@ const GameEngine={
           if(uSlab.z>.5&&m.a<5e4){ vec3 rd=rayDir(vUv); float t0=0.; if(uRo.y<uSlab.x) t0=rd.y>1e-4?(uSlab.x-uRo.y)/rd.y:1e9; else if(uRo.y>uSlab.y) t0=rd.y<-1e-4?(uSlab.y-uRo.y)/rd.y:1e9;
             float k=smoothstep(t0,t0*1.1+25.,m.a)*(1.-fd)*uClK.x*(1.-smoothstep(uClK.y*.6,uClK.y,t0)); if(k>0.){ vec4 c=texture(uCl,vUv); float ex=clamp(.33/pow(max(exp(texture(uM,vec2(.5)).r),1e-4),.8),.004,mix(mix(60.,600.,uNight),16.,uDeep));
               col=mix(col,col*c.a+c.rgb*ex*mix(vec3(1.),vec3(.93,1.,1.09),uWB)*.81,k); } }
+          /* Lens flare from the sun (uFl = style, strength, the sun's place on screen; uFlC = its colour). How much of it shows depends on how much of the sun's disc is
+             actually bright on screen, so the flare fades as the sun slips behind land, the planet or a cloud. All of it is bright enough to pass through the bloom. */
+          if(uFl.x>.5&&uFl.y>0.){ vec2 sp=uFl.zw, e=vec2(uAspect,1.); float v=0.;
+            for(int i=0;i<5;i++){ vec2 q=sp+vec2(i==1?1.:i==2?-1.:0.,i==3?1.:i==4?-1.:0.)*.004/e; if(q.x>0.&&q.x<1.&&q.y>0.&&q.y<1.) v+=smoothstep(2.5,9.,dot(texture(uScene,q).rgb,vec3(.3,.6,.1))); }
+            v*=.2*smoothstep(-.05,.08,min(min(sp.x,1.-sp.x),min(sp.y,1.-sp.y)))*.55;
+            if(v>.001){ vec2 d=(vUv-sp)*e, ax=(vec2(.5)-sp)*e; float r=length(d), an=atan(d.y,d.x), st=uFl.x; vec3 f=vec3(0.);
+              if(st<1.5){ f+=uFlC*(exp(-r*16.)*.25+exp(-r*45.)*.8);
+                for(int i=0;i<7;i++){ float fi=float(i), k=fract(fi*.618+.17)*2.2-.25, sz=.012+.07*fract(fi*.371+.4); vec3 gc=.5+.5*cos(6.2832*(fi*.19+vec3(0.,.33,.67)));
+                  float gr=length(d-ax*k*2.); f+=gc*smoothstep(sz,sz*.8,gr)*(.25+.75*smoothstep(sz*.45,sz*.95,gr))*.11; }   /* ghosts along the line through the centre, brighter at their rims */
+                float hr=length(d-ax*2.); f+=(.5+.5*cos(6.2832*(hr*3.+vec3(0.,.33,.67))))*smoothstep(.03,0.,abs(hr-.38))*.06;   /* a faint rainbow halo */
+                f+=uFlC*pow(abs(cos(an*3.)),90.)*exp(-r*9.)*.6; }
+              else if(st<2.5){ f+=uFlC*exp(-r*18.)*.25+vec3(.35,.55,1.)*exp(-abs(d.y)*220.)*exp(-abs(d.x)*1.6)*1.1+vec3(.6,.75,1.)*exp(-abs(d.y)*900.)*exp(-abs(d.x)*4.)*1.5;   /* a long blue streak across the frame */
+                for(int i=0;i<3;i++){ float fi=float(i); vec2 gp=d-ax*(.6+fi*.7)*2.; f+=vec3(.3,.5,1.)*exp(-pow(length(gp*vec2(.35,1.))/(.02+fi*.015),2.))*.12; } }
+              else if(st<3.5){ float sp1=pow(abs(cos(an*3.)),70.)+.6*pow(abs(cos(an*3.+.5236)),110.), jit=.65+.35*noise(vec3(an*9.,0.,1.));
+                f+=uFlC*(exp(-r*16.)*.22+sp1*jit*exp(-r*3.6)*.85+exp(-r*45.)*1.1);   /* diffraction spikes from a six-bladed aperture */
+                for(int i=0;i<3;i++){ float fi=float(i), sz=.02+.02*fi; float gr=length(d-ax*(.7+fi*.55)*2.); f+=vec3(.5,.7,1.)*smoothstep(sz,sz*.7,gr)*.08; } }
+              else f+=uFlC*(exp(-r*5.)*.2+exp(-r*16.)*.5);   /* soft glare */
+              col+=f*v*uFl.y; } }
           o=vec4(col,1.); }`),
       csBake:program(RL_HEAD+`in vec2 vUv; out vec4 o; uniform vec3 uSunL; uniform float uHalf;
         void main(){ vec2 xz=(vUv*2.-1.)*uHalf+uSunL.xz*(700./max(uSunL.y,.15)), cp=xz/700.*1.4; o=vec4(1.-.85*smoothstep(.5,.85,fbm(vec3(cp,1.7),5))); }`),   /* the skybox's cloud pattern, seen from below a 700 m ceiling and slid along the sun */
@@ -360686,8 +360709,9 @@ const GameEngine={
         void main(){ vec2 uc=vP.xz/uS+.5; float wd=texture(uW,uc).r; if(wd>.03&&texture(uT,uc).r+wd>vP.y+.03) discard;
           vec3 q=vec3(vU.x,vU.y,floor(vL+.5)); vec2 tg=normalize(vU.zw); float dq=length(vP-uEye); vec3 Vq=(vP-uEye)/dq;
           /* parallax: the lookup slides toward the eye by the surface's own height (ruts, stones and cracks stand in relief) */
-          if(dq<45.&&uPar>0.) q.xy+=vec2(dot(-Vq.xz,vec2(-tg.y,tg.x)),dot(-Vq.xz,tg))/max(-Vq.y,.3)*(texture(uMat,q).a-.5)*uPar*.022*(1.-smoothstep(22.,45.,dq));
-          vec4 t=texture(uMat,q), m=texture(uMat2,q); vec2 nx=(m.xy*2.-1.)*uNrm; vec3 n=normalize(vec3(0.,1.,0.)+vec3(-tg.y,0.,tg.x)*nx.x+vec3(tg.x,0.,tg.y)*nx.y);
+          vec2 gx=dFdx(q.xy)*.6, gy=dFdy(q.xy)*.6;   /* the road's texture is read a little sharper than the screen footprint asks (anisotropic filtering does the rest) */
+          if(dq<70.&&uPar>0.) for(int pi=0;pi<2;pi++) q.xy+=vec2(dot(-Vq.xz,vec2(-tg.y,tg.x)),dot(-Vq.xz,tg))/max(-Vq.y,.22)*(textureGrad(uMat,q,gx,gy).a-.5)*uPar*.03*(1.-smoothstep(35.,70.,dq));   /* parallax in two steps, so deep ruts and cracks stand up without smearing */
+          vec4 t=textureGrad(uMat,q,gx,gy), m=textureGrad(uMat2,q,gx,gy); vec2 nx=(m.xy*2.-1.)*uNrm; vec3 n=normalize(vec3(0.,1.,0.)+vec3(-tg.y,0.,tg.x)*nx.x+vec3(tg.x,0.,tg.y)*nx.y);
           float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist; int ci; float sh=geShadow(vP,n,ci), nl=max(dot(n,uSunL),0.), ro=m.b; vec3 alb=pow(t.rgb,vec3(2.2))*mix(1.,m.a,.6);
           float spec=pow(max(dot(n,normalize(uSunL-V)),0.),mix(12.,160.,1.-ro))*(1.-ro)*(1.-ro)*.6*nl*sh;
           vec3 c=alb*(uSunC*nl*sh+mix(uAmbG,uAmbS,n.y*.5+.5))+uSunC*spec; o0=vec4(geFog(c*uExp,V,dist),smoothstep(0.,.06,vU.x)*smoothstep(1.,.94,vU.x)*smoothstep(0.,1.,vF)); }`,`#version 300 es
@@ -360831,7 +360855,7 @@ const GameEngine={
           vec3 body=sc.rgb*T+uWCol*(uSunC*(.25+.75*shd)*max(uSunL.y,0.)*.35+uAmbS*.6)*uExp*(1.-T.g)+uWCol*uSunC*uExp*shd*max(wh,0.)/max(uWaveH*2.5,.05)*.1*oc;
           vec3 R=reflect(V,n); R.y=abs(R.y)+.02; R=normalize(R); vec3 refl=skyRefl(R);
           if(uPlanar>.5){ vec4 pr=textureLod(uPl,suv+n.xz*.04*fade,0.); refl=mix(refl,pr.rgb,smoothstep(.15,.85,pr.a)*t.a*smoothstep(1.5,.4,abs(vP.y-uSea))); }
-          float F=(.02+.98*pow(1.-max(dot(n,-V),0.),5.))*.9;
+          float F=(.02+.98*pow(1.-max(dot(n,-V),.06+.2*fade),5.))*.9;   /* the same rough-sea Fresnel the open sea beyond the map uses, so the two meet without a seam */
           vec3 col=mix(body,refl,F)+uSunC*uExp*pow(max(dot(R,uSunL),0.),350.)*4.*shd;
           float st=1.-ng.y, shore=pow(1.-smoothstep(.72,.985,sh.r),.8)*.7*(1.-t.a*smoothstep(4.,10.,-t.r)) /* deep open sea is no shoreline, whatever the simulation's rim says */, lap=.5+.5*sin(shore*9.-uTime*1.6+noise(vec3(vP.xz*.2,1.))*6.);
           float lap2=pow(.5+.5*sin(shore*16.-uTime*2.3+noise(vec3(vP.xz*.35,4.))*5.),3.), wk=min(uWindK,2.);
@@ -361130,7 +361154,7 @@ Object.assign(GameEngine,{
     if(this.dPl){ gl.bindTexture(gl.TEXTURE_2D,this.plT); gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,GE_N,GE_N,gl.RGBA,gl.UNSIGNED_BYTE,this.PL); gl.bindTexture(gl.TEXTURE_2D,this.plT2); gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,GE_N,GE_N,gl.RGBA,gl.UNSIGNED_BYTE,this.PL2); this.dPl=false; }
     const vsig=[P.conifer,P.broadleaf,P.bush,P.grassType,P.seaPlant,P.flowerType,P.grassLen,P.grassWid,P.plantSeed,P.plantVariants,P.plantDetail].join('|'); if(vsig!==this.veg.sig){ this.veg.sig=vsig; this.vegPlan(P); }
     if(this.texStep(P)){} else if(this.veg.queue.length){ this.veg.queue.shift()(); gl.bindVertexArray(quadVAO); if(!this.veg.queue.length) this.dScatter=this.time; }   /* grow one plant per frame so the page never stalls */
-    const psig=[P.plantDensity,P.grassFar,P.beachH,P.snowH,P.plantScale,P.treeSpread].join('|'); if(psig!==this.pSig){ this.pSig=psig; this.dScatter=Math.min(this.dScatter??1e9,this.time+.3); }
+    const psig=[P.plantDensity,P.grassFar,P.beachH,P.snowH,P.plantScale,P.treeSpread,P.treeDensity,P.treeSize].join('|'); if(psig!==this.pSig){ this.pSig=psig; this.dScatter=Math.min(this.dScatter??1e9,this.time+.3); }
     if(this.dScatter!=null&&this.time>=this.dScatter){ this.dScatter=null; this.scatter(P); } },
 });
 
@@ -361178,8 +361202,8 @@ Object.assign(GameEngine,{
     for(let c=0;c<N*N;c++) for(let k=0;k<4;k++) sum[k]+=dq(k,PL[c*4+k])*K[k]*P.plantDensity; for(let k=0;k<4;k++) thin[k]=Math.min(1,capN[k]*Math.max(P.plantDensity,.2)/Math.max(sum[k],1));   /* a budget per plant type: a world that would grow more is thinned evenly */
     for(let j=2;j<N-2;j++) for(let i=2;i<N-2;i++){ const c=j*N+i, h=HW[c], wet=WD?WD[c*4]:0, land=wet<.04&&h>sea+.25;
       for(let k=0;k<4;k++){ const dn=PL[c*4+k]; if(!dn||geH(i,j,k*7+3)>dq(k,dn)*K[k]*P.plantDensity*thin[k]*(k<2&&tsp>.3?2.6:1)) continue;   /* the neighbour rule turns some trees away, so more are offered */ if(k<2&&tsp>.3&&(TM[c]||TM[c-1]||TM[c-N]||TM[c-N-1]||TM[c-N+1])) continue; if(k<3?!land:!(this.OC[c]&&sea-h>.8)) continue;
-        if(k<2) TM[c]=1; const va=Math.min(V-1,Math.floor(geH(i,j,91+k)*V)), hp=sets[k].vars[va].h, sz=geH(i,j,31+k), x=((i+.5+geH(i,j,11+k)-.5)/N-.5)*S, z=((j+.5+geH(i,j,23+k)-.5)/N-.5)*S;
-        let sc=(k<2?.8+.6*sz:k===2?.9+.7*sz:1+sz)*P.plantScale; if(k===3) sc=Math.min(sc,Math.max(.15,(sea-h-.25)/hp));   /* sea plants stay under the surface */
+        if(k<2){ TM[c]=1; if(geH(i,j,57+k)>(P.treeDensity??.5)) continue; }   /* tree count: the spot stays reserved, so the count scales straight with the slider and the trees that remain have room to grow */ const va=Math.min(V-1,Math.floor(geH(i,j,91+k)*V)), hp=sets[k].vars[va].h, sz=geH(i,j,31+k), x=((i+.5+geH(i,j,11+k)-.5)/N-.5)*S, z=((j+.5+geH(i,j,23+k)-.5)/N-.5)*S;
+        let sc=(k<2?(.8+.6*sz)*(P.treeSize??2):k===2?.9+.7*sz:1+sz)*P.plantScale;   /* fewer, bigger trees */ if(k===3) sc=Math.min(sc,Math.max(.15,(sea-h-.25)/hp));   /* sea plants stay under the surface */
         put(k,va,i,j,x,h-(k<3?.1:.02),z,sz*6.28,sc,k===3?.5:1,sz); }
       if(land){ const gd=GM[c]=this.PL2[c*4]; FM[c]=this.PL2[c*4+1];   /* far grass: sparse big clumps from the ground-plant map (the dense blades are placed round the camera each frame) */
         if(gd&&P.grassFar>0&&cnt[4]<16000&&geH(i,j,77)<.5*P.grassFar*gd/255){ const sz=geH(i,j,78), va=Math.min(V-1,Math.floor(geH(i,j,95)*V));
@@ -361301,7 +361325,7 @@ Object.assign(GameEngine,{
   /* Each layer is a full material set from the library: albedo with cavities darkened + height (array 1), normal map + roughness + occlusion (array 2) */
   texStep(P){ const res=+P.texRes||256, X=this.tx;
     if(X.res!==res){ const mk=(old,fill)=>{ if(old) gl.deleteTexture(old); const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY,t); gl.texStorage3D(gl.TEXTURE_2D_ARRAY,Math.log2(res)+1,gl.RGBA8,res,res,GE_NL);
-        gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MAG_FILTER,gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_S,gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_T,gl.REPEAT);
+        gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); { const ax=gl.getExtension('EXT_texture_filter_anisotropic'); if(ax) gl.texParameterf(gl.TEXTURE_2D_ARRAY,ax.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(16,gl.getParameter(ax.MAX_TEXTURE_MAX_ANISOTROPY_EXT))); }   /* anisotropic filtering: ground and road seen at a low angle stay sharp instead of dropping to a blurred mip level */ gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MAG_FILTER,gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_S,gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_T,gl.REPEAT);
         const b=new Uint8Array(res*res*4); for(let L=0;L<GE_NL;L++){ const f=fill(L); for(let i=0;i<res*res;i++){ b[i*4]=f[0]; b[i*4+1]=f[1]; b[i*4+2]=f[2]; b[i*4+3]=f[3]; } gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,L,res,res,1,gl.RGBA,gl.UNSIGNED_BYTE,b); } gl.generateMipmap(gl.TEXTURE_2D_ARRAY); return t; };
       const flat=GE_PAL.map((c,k)=>k?c.map(v=>v*.8):[90,130,60]); this.matT=mk(this.matT,L=>[...flat[L],128]); this.matT2=mk(this.matT2,L=>[128,128,210,255]); X.res=res; X.sig=[]; X.queue=[]; }
     for(const id of [2,1,7,16,24,4,25,3,6,8,9,10,5,13,12,11,14,17,20,21,22,23,18,19,15]){ const name=P[GE_SLOTS[id]]; if(X.sig[id]!==name){ X.sig[id]=name; X.queue=X.queue.filter(j=>j.id!==id); X.queue.push({id,name}); } }   /* the layers seen first are made first */
@@ -361324,8 +361348,8 @@ Object.assign(GameEngine,{
     const fov=P.fov*D, aspect=w/h, zoom=1/Math.tan(fov/2), PN=this.planetCam(P,eye,ta,a,el);   /* the same camera placed on the planet; null when the world is flat */
     let V, cam; if(PN){ V=M4.look(PN.eyeB,PN.taB,PN.upB); eye=PN.eye; cam=PN.cam; }   /* from here on eye and cam are in map coordinates (shading, culling, shadows); the view matrix is on the planet */
     else { V=M4.look(eye,ta,this.camUp||[0,1,0]); cam=this.camUp?(()=>{ const f=V3.nrm(V3.sub(ta,eye)), r=V3.nrm(V3.crs(f,this.camUp)); return {ro:eye,f,r,u:V3.crs(r,f)}; })():camBasis(eye,ta); }
-    const alt=PN?PN.alt:0, Rp=PN?PN.R:0, volK=PN?1-geSS(Math.min(6000,.06*Rp),Math.min(15000,.15*Rp),alt):1, spaceK=PN?geSS(.08*Rp,.5*Rp,alt):0, geoOn=!PN||PN.dist0<Math.max(30000,this.S*25);   /* high up: the cloud engine hands over to the planet's cloud layer, the sky to space, the island's geometry to its painted copy */
-    const agl0=eye[1]-Math.max(this.hAt(eye[0],eye[2]),this.baseWater?0:-1e4), zn=clamp(Math.min(agl0,P.camDist)*.06,.3,30), zf=(P.sky===GE_SKY[0]&&CloudSurf.ok)?Math.min(250000,5.6/(Math.max(P.fog,.12)*.0012)+4000):250000, Pm=M4.persp(fov,aspect,zn,zf), VP=M4.mul(Pm,V); this.cam=cam; this.eye=eye; this.zf=zoom; this.aspect=aspect; this.sunL=L; const F=this.director(P,eye); F.draws=0;
+    const alt=PN?PN.alt:0, Rp=PN?PN.R:0, volK=PN?1-geSS(Math.min(6000,.06*Rp),Math.min(15000,.15*Rp),alt):1, AT=PN?this.atmoParams(P):null, atmK=PN?geSS(.7*AT.HR,3*AT.HR,alt):0, geoOn=!PN||PN.dist0<Math.max(30000,this.S*25), geoK=!PN?1:!geoOn?0:PN.dist0<8000?1:.5;   /* geoK: 1 = the island's geometry covers it, .5 = drawn but small (the planet pass paints a copy under it), 0 = painted only */   /* high up: the cloud engine hands over to the planet's cloud layer, the sky to space, the island's geometry to its painted copy */
+    const agl0=eye[1]-Math.max(this.hAt(eye[0],eye[2]),this.baseWater?0:-1e4), zn=clamp(Math.min(agl0,P.camDist)*.06,.3,30), zf=Math.max((P.sky===GE_SKY[0]&&CloudSurf.ok)?Math.min(250000,5.6/(Math.max(P.fog,.12)*.0012)+4000):250000,PN&&geoOn?PN.dist0+this.S*2:0),   /* far enough to hold the whole island however far back the camera is (otherwise it is clipped away) */ Pm=M4.persp(fov,aspect,zn,zf), VP=M4.mul(Pm,V); this.cam=cam; this.eye=eye; this.zf=zoom; this.aspect=aspect; this.sunL=L; const F=this.director(P,eye); F.draws=0;
     gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
     /* sky: procedural cubemap (skybox, and reflection fallback); optional volumetric clouds drawn by the Cloud Lab engine */
     const envU={uSunL:L,uSunC:sunC,uSkyT:skyT,uSkyH:skyH,uGnd:gnd,uCloud:cloud,uEnv:{i:sunUp?0:2}}, sig=JSON.stringify(envU);
@@ -361351,7 +361375,7 @@ Object.assign(GameEngine,{
       use(this.p.tDepth,{...G0(),uVP:csm.mats[i],uStride:{i:ss},uBendR:0}); gl.bindVertexArray(emptyVAO); { const spl=FXR.planes(csm.mats[i]); this.gridDraw(ss,this.bucketsVis(spl,1)); plants(true,{uVP:csm.mats[i],uTime:this.time,uWindK:wk,uWind:P.wind*D},false); this.objDraw(true,{uVP:csm.mats[i]},spl); } F.shDrawn++; }
     gl.disable(gl.SCISSOR_TEST); this.shDirty=false;
     const bt=this.time-this.brush[2], ID4=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
-    const U={...G0(),uWx:{tex:csR?CloudSurf.tWeather:RF.dummy2D().tex},uCSp:[ck,P.cloudShadow,P.coverage],...this.cloudShadowU(P,csR,L,HW2,ck,cwind),uCSo:[cwind*Math.cos(.336),cwind*Math.sin(.336)],...this.mats(P),...FXR.csmU(this.atlas,{mats:this.shC,splits:csm.splits},NC,P.pcf,ID4),uLodD:F.shaderLod,uTS:this.texScale(P),uSw:[clamp((P.waveH*wk*1.7+.1+.12*wk)*P.swash,0,3.5),5+P.waveL/12,Math.cos(P.wind*D),Math.sin(P.wind*D)],uSh:this.Sh.read,uStride:{i:stride},uEye:eye,uCamF:cam.f,uCR:cam.r,uCU:cam.u,uAspect:aspect,uZoom:zoom,uSunL:L,uSunC:sunC,uAmbS:ambS,uAmbG:ambG,uFogC:fogC,uFog:P.fog*.0012,uFogH:PN?P.hazeH:0,uBendR:Rp,
+    const U={...G0(),uWx:{tex:csR?CloudSurf.tWeather:RF.dummy2D().tex},uCSp:[ck,P.cloudShadow,P.coverage],...this.cloudShadowU(P,csR,L,HW2,ck,cwind),uCSo:[cwind*Math.cos(.336),cwind*Math.sin(.336)],...this.mats(P),...FXR.csmU(this.atlas,{mats:this.shC,splits:csm.splits},NC,P.pcf,ID4),uLodD:F.shaderLod,uTS:this.texScale(P),uSw:[clamp((P.waveH*wk*1.7+.1+.12*wk)*P.swash,0,3.5),5+P.waveL/12,Math.cos(P.wind*D),Math.sin(P.wind*D)],uSh:this.Sh.read,uStride:{i:stride},uEye:eye,uCamF:cam.f,uCR:cam.r,uCU:cam.u,uAspect:aspect,uZoom:zoom,uSunL:L,uSunC:sunC,uAmbS:ambS,uAmbG:ambG,uFogC:fogC,uFog:P.fog*.0012*(1-atmK),uFogH:PN?P.hazeH:0,uBendR:Rp,
       uSea:0,uSeaOn:this.baseWater?1:0,uBias:P.bias,uExp:P.exposure,uSkyF:this.skyF,uSkyMode:{i:skyMode},uBeachH:P.beachH,uRockS:P.rockSlope,uRel:{tex:this.relT},uRelM:{tex:this.relMT},uRelK:P.relief,uRelO:P.occlusion,uRelS:P.scree,uSnowH:P.snowH,uBlend:P.blend,uBlendN:P.blendN,uSteep:{i:P.steepRock?1:0},uHB:P.texBlend,uBump:P.texBump,uNrm:P.texNormal,uPar:P.parallax,uWetI:P.wet,uCaust:P.caustics,
       uView:{i:view},uBrush:[this.brush[0],this.brush[1],P.brushR,clamp(1.6-bt,0,1)],uPlants:{tex:this.plT},uPlants2:{tex:this.plT2},uClip:{i:0},uClipY:0,uVP:VP,uBake:{i:0},uMac:{tex:RF.dummy2D().tex},uMacD:[0,1,0],uGB:[.35,0]};
     this.macTick(P,U,fin);
@@ -361362,7 +361386,7 @@ Object.assign(GameEngine,{
       world({...U,uVP:M4.mul(PV,VR),uEye:RF.mirrorPoint(eye,n,0),uClip:{i:1},uClipY:.03,uBrush:[0,0,1,0]},true); }
     /* main pass: sky, terrain, plants → colour + view distance, with depth */
     const g=this.g; gl.disable(gl.DEPTH_TEST);
-    if(PN){ target(g); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); this.planetDraw(P,U,{...PN,volK:csR?volK:0,space:spaceK,clFar:Math.max(6000,4*alt),geo:geoOn,shellH:2200/ck,bandK:geSS(300,1500,alt),glowK:geSS(.01*Rp,.08*Rp,alt),usePl,wk,refD:V3.nrm([cam.f[0]*zoom+cam.u[0]*.7,cam.f[1]*zoom+cam.u[1]*.7,cam.f[2]*zoom+cam.u[2]*.7])},g); }
+    if(PN){ target(g); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); this.planetDraw(P,U,{...PN,volK:csR?volK:0,clFar:Math.max(6000,4*alt),geo:geoK,shellH:2200/ck,bandK:geSS(300,1500,alt),atmK,usePl,wk,refD:V3.nrm([cam.f[0]*zoom+cam.u[0]*.7,cam.f[1]*zoom+cam.u[1]*.7,cam.f[2]*zoom+cam.u[2]*.7])},g); }
         if(!PN){ if(skyMode===0) pass(this.p.bgTex,{uS:this.skyF},g); else { use(this.p.bgCube,FXR.camU(eye,cam,zoom,aspect)); RF.bindCube(this.p.bgCube,'uSkyCube',this.sky.tex,8); target(g); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); } }
     target(g); gl.enable(gl.DEPTH_TEST); if(!PN) gl.clear(gl.DEPTH_BUFFER_BIT);
     if(F.prepass&&geoOn){ gl.colorMask(false,false,false,false); use(this.p.tDepth,{...G0(),uVP:VP,uStride:{i:stride},uBendR:Rp}); gl.bindVertexArray(emptyVAO); this.gridDraw(stride,visM); gl.colorMask(true,true,true,true); gl.depthMask(false); }   /* depth first: the heavy terrain shader then runs once per visible pixel */
@@ -361372,12 +361396,17 @@ Object.assign(GameEngine,{
     if(fin){ pass(PP.blit,{uSrc:g.T[0]},this.fin); if(geoOn){ gl.enable(gl.DEPTH_TEST);
       use(this.p.water,{...U,uScene:g.T[0],uPl:{tex:this.pl.tex},uPlanar:usePl?1:0,uRes:[w,h],uRefD:V3.nrm([cam.f[0]*zoom+cam.u[0]*.7,cam.f[1]*zoom+cam.u[1]*.7,cam.f[2]*zoom+cam.u[2]*.7]),uWCol:hex2lin(P.waterCol),uAbs:P.absorb,uFoamI:P.foam,uFoamV:P.foamSpeed,uRefr:P.refract}); RF.bindCube(this.p.water,'uSkyCube',this.sky.tex,12);
       target(this.fin); gl.bindVertexArray(emptyVAO); this.gridDraw(stride,visM,true); gl.bindVertexArray(quadVAO); this.orbDraw(P,U); } gl.disable(gl.DEPTH_TEST);
-      pass(this.p.final,{...FXR.camU(eye,cam,zoom,aspect),uScene:this.fin,uCl:{tex:csR?CloudSurf.tHist[CloudSurf.hi]:RF.dummy2D().tex},uM:{tex:csR?csR.meter:RF.dummy2D().tex},uSky:csR?this.skyF:{tex:RF.dummy2D().tex},uLens:[P.dof,P.dofFocus,this.pcamPrev?P.motionBlur:0,P.chroma],uPRo:(this.pcamPrev||cam).ro,uPF:(this.pcamPrev||cam).f,uPR:(this.pcamPrev||cam).r,uPU:(this.pcamPrev||cam).u,uFade:csR?Math.max(P.fog,.12)*.0012*(1-geSS(1500,4000,alt)):0,uClK:[volK,PN?Math.max(6000,4*alt):1e9],uPx:[1/w,1/h],uSlab:[1340/ck,9340/ck,csR&&P.cloudRise?1:0,P.aa?1:0],uNight:csR?csR.night:0,uDeep:csR?csR.deep:0,uWB:csR?csR.wb:0},out); }
+      let scT=this.fin; if(PN&&atmK>.001) scT=this.atmoDraw(P,{...PN,atmK,zoom,aspect},this.fin,g);   /* the air, over everything */
+      const FL=this.flareU(P,PN?PN.camB:cam,zoom,aspect,PN?[2.85,2.78,2.62]:sunC);
+      use(this.p.final,{...FXR.camU(eye,cam,zoom,aspect),uScene:scT,uFl:FL.u,uFlC:FL.c,uCl:{tex:csR?CloudSurf.tHist[CloudSurf.hi]:RF.dummy2D().tex},uM:{tex:csR?csR.meter:RF.dummy2D().tex},uSky:csR?this.skyF:{tex:RF.dummy2D().tex},uLens:[P.dof,P.dofFocus,this.pcamPrev?P.motionBlur:0,P.chroma],uPRo:(this.pcamPrev||cam).ro,uPF:(this.pcamPrev||cam).f,uPR:(this.pcamPrev||cam).r,uPU:(this.pcamPrev||cam).u,uFade:csR?Math.max(P.fog,.12)*.0012*(1-geSS(1500,4000,alt)):0,uClK:[volK,PN?Math.max(6000,4*alt):1e9],uPx:[1/w,1/h],uSlab:[1340/ck,9340/ck,csR&&P.cloudRise?1:0,P.aa?1:0],uNight:csR?csR.night:0,uDeep:csR?csR.deep:0,uWB:csR?csR.wb:0,uDF:P.distFog>0?[(P.distFog+Math.max(agl0,0)*12)*.3,P.distFog+Math.max(agl0,0)*12]:[0,0],uFogSky:csR?1:0}); RF.bindCube(this.p.final,'uSkyCube',this.sky.tex,12); gl.activeTexture(gl.TEXTURE0); target(out); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); }
     else pass(PP.blit,{uSrc:g.T[0]},out);
     this.pcamPrev={ro:eye.slice(),f:cam.f,r:cam.r,u:cam.u};
     const vc=this.veg.cnt; this.planetInfo=PN?`planet ${P.planetR} km, camera ${alt<2000?Math.round(alt)+' m':(alt/1000).toFixed(1)+' km'} up${geoOn?'':', island painted (too far for its geometry)'}${volK<1&&volK>0?', clouds handing over':''}`:''; this.stat=`water: ${this.state} \u00b7 ${this.simPasses} sim passes/frame \u00b7 ${this.veg.queue.length?'growing plants '+(this.veg.total-this.veg.queue.length)+'/'+this.veg.total:(vc[0]+vc[1])+' trees, '+vc[2]+' bushes, '+vc[3]+' sea plants, '+vc[4]+' grass clumps'} · ${NC} cascades · ${skyMode===0?'volumetric clouds':'skybox'}`;
     if(P.perfHud&&F.st){ const t=F.st, w=F.why; this.stat+=` || perf ${P.perf.split(' ')[0]} ${Math.round(F.fps)} fps \u00b7 render ${Math.round((F.rs||1)*100)}%: frustum ${F.frustum?'on':'off'} \u00b7 occlusion ${w.occl||(F.occl?'on':'off')} \u00b7 depth pre-pass ${w.pre||(F.prepass?'on':'off')} \u00b7 sea mirror ${F.planar?'on':'off'} \u00b7 terrain mesh 1/${F.stride} \u00b7 shadows ${F.shDrawn}/${NC} redrawn \u00b7 clouds ${F.csSkip?'reused':'drawn'} \u00b7 detail ${Math.round(F.bias*100)}% | chunks ${t.chVis} seen, ${t.chFr} outside view, ${t.chOcc} hidden | plants ${t.near} near, ${t.far} far, ${t.spr||0} sprites, ${t.culled} skipped, ${F.draws} draws`; } },
-  light(){ if(!this.cam||!this.sunL) return [.5,.7]; const r=this.cam.ro; return camProject(this.cam,[r[0]+this.sunL[0]*1e5,r[1]+this.sunL[1]*1e5,r[2]+this.sunL[2]*1e5],this.zf||2); },
+  /* where the sun is on screen, for the lens flare (and the god rays): on the planet the view is the planet camera's */
+  flareU(P,cb,zoom,aspect,sc){ const L=this.sunL||[0,1,0], z=V3.dot(L,cb.f), st=Math.max(0,GE_FLARES.indexOf(P.flare)), m=Math.max(sc[0],sc[1],sc[2],1e-3);
+    return {u:[z>.02?st:0,P.flareI??1,z>.02?V3.dot(L,cb.r)/z*zoom/aspect*.5+.5:-9,z>.02?V3.dot(L,cb.u)/z*zoom*.5+.5:-9],c:sc.map(v=>v/m)}; },
+  light(){ if(!this.cam||!this.sunL) return [.5,.7]; if(this.pcam){ const b=this.pcam.camB, z=V3.dot(this.sunL,b.f); if(z<=.01) return [.5,-4]; return [V3.dot(this.sunL,b.r)/z*(this.zf||2)/(this.aspect||1)*.5+.5,V3.dot(this.sunL,b.u)/z*(this.zf||2)*.5+.5]; } const r=this.cam.ro; return camProject(this.cam,[r[0]+this.sunL[0]*1e5,r[1]+this.sunL[1]*1e5,r[2]+this.sunL[2]*1e5],this.zf||2); },
   hud(){ return this.stat||''; }
 });
 RenderLab.name='Render Lab (city sandbox)'; CATEGORIES['Light & Shadow'].push('renderlab');
@@ -361392,8 +361421,9 @@ CREDITS[0][1].push(['Game Engine','Terrain editor built from FX Lab parts: Cloud
            everything else (shadows, shading, map lookups, physics) keeps working in map coordinates.
    SEA     Beyond the island's square there is no mesh. One full-screen pass finds, per pixel, where the view ray meets the sea sphere and shades it there with the same waves,
            colours and haze as the island's own water. Nothing is stretched, at any distance: this replaces the old skirt of long triangles.
-   PLANET  The same pass draws the rest of the planet: continents and their climates from a cube map baked once, a cloud layer from a second cube map, the atmosphere at the limb,
-           space and stars from high up. The island itself is painted from the baked ground texture when the camera is too far for its geometry to matter; closer in,
+   PLANET  The same pass draws the rest of the planet: continents and their climates from a cube map baked once, two cloud layers that drift with the winds of their latitude
+           and change shape (from a second cube map), sunlight reddened by the air it came through. A scattering pass adds the atmosphere (blue limb, red terminator, haze),
+           stars, a galaxy and the sun's disc once the camera is high enough to need them. The island itself is painted from the baked ground texture when the camera is too far for its geometry to matter; closer in,
            the real geometry is drawn over it. So the whole planet is one lookup per pixel far away and full detail near the island.
    LIMIT   Only the island's square has real geometry, plants and simulated water. Other land is colour and shading on the sphere.
    ===================================================================== */
@@ -361425,11 +361455,14 @@ Object.assign(GameEngine,{
       gl.texParameteri(gl.TEXTURE_CUBE_MAP,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_CUBE_MAP,gl.TEXTURE_MAG_FILTER,gl.LINEAR); for(const k of ['TEXTURE_WRAP_S','TEXTURE_WRAP_T','TEXTURE_WRAP_R']) gl.texParameteri(gl.TEXTURE_CUBE_MAP,gl[k],gl.CLAMP_TO_EDGE);
       const faces=[0,1,2,3,4,5].map(i=>{ const fb=gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,fb); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_CUBE_MAP_POSITIVE_X+i,tex,0); return {fb,w:size,h:size}; });
       gl.bindFramebuffer(gl.FRAMEBUFFER,null); return {tex,faces,size,mip(){ gl.bindTexture(gl.TEXTURE_CUBE_MAP,tex); gl.generateMipmap(gl.TEXTURE_CUBE_MAP); }}; };
-    /* the planet's surface, baked once into a cube map: land colour by climate (colder toward the poles and with height, wet and dry regions) and, in alpha, how far each
-       point stands above or below sea level. A second, smaller cube holds the raw cloud pattern; the coverage setting is applied when it is read. */
+    /* The planet's surface, baked once into a cube map: land colour by climate (colder toward the poles and with height, wet and dry regions) and, in alpha, how far each point
+       stands above or below sea level. A second cube holds three cloud fields: two cumulus fields the clouds morph between (r, b) and stretched cirrus (g). Coverage is applied when read. */
     const gen=program(GE_HEAD+`in vec2 vUv; out vec4 o; uniform vec3 uF,uR,uU,uIsl; uniform float uSeed,uNearR,uLandW,uMode;
       void main(){ vec3 d=normalize(uF+uR*(vUv.x*2.-1.)+uU*(vUv.y*2.-1.));
-        if(uMode>.5){ vec3 q=d*5.5+uSeed*1.7; o=vec4(fbm(q,5)/.97+.25*fbm(q*4.+3.,2)/.75-.12,0.,0.,1.); return; }
+        if(uMode>.5){ vec3 q=d*5.5+uSeed*1.7, w=vec3(fbm(q*.6+1.3,3),fbm(q*.6+7.1,3),fbm(q*.6+4.4,3))/.875-.5; float lat=abs(d.y);
+          float lb=.12*exp(-pow(lat/.16,2.))-.13*exp(-pow((lat-.42)/.13,2.))+.08*exp(-pow((lat-.78)/.17,2.));   /* wet tropics, dry subtropics, stormy higher latitudes */
+          float cu=fbm(q+w*1.4,5)/.97+.22*fbm(q*4.+3.,2)/.75-.11+lb, cb=fbm(q*1.07+13.7+w*1.4,5)/.97+.22*fbm(q*4.3+9.,2)/.75-.11+lb, ci=fbm(vec3(d.x*4.,d.y*16.,d.z*4.)+uSeed+w*2.,4)/.94;
+          o=vec4(cu,ci,cb,1.); return; }
         float cont=fbm(d*1.7+uSeed,5)/.97-.56+(fbm(d*6.+uSeed*2.,4)/.94-.5)*.09, near=exp(-pow(acos(clamp(dot(d,uIsl),-1.,1.))/uNearR,2.));
         cont=uLandW>.5?mix(cont,max(cont,.06),near):cont-.5*near;   /* the island's own square lies in open sea (or, for a land world, on a plain) */
         float lat=abs(d.y), elev=max(cont,0.)*4000., W=fbm(d*3.3+uSeed+11.,3)/.875, T=31.-52.*pow(lat,1.35)-elev*.0065+(fbm(d*9.+5.,2)/.75-.5)*5.;
@@ -361437,75 +361470,128 @@ Object.assign(GameEngine,{
         vec3 alb=mix(vec3(.75,.78,.82),vec3(.2,.19,.15),smoothstep(-8.,-3.,T)); alb=mix(alb,vec3(.045,.08,.045),smoothstep(0.,4.,T)); alb=mix(alb,temp,smoothstep(7.,11.,T)); alb=mix(alb,warm,smoothstep(17.,22.,T));
         alb=mix(alb,vec3(.24,.22,.2),smoothstep(.2,.3,cont)*smoothstep(-8.,-3.,T)); alb=mix(vec3(.55,.48,.33),alb,smoothstep(0.,.012,cont)); alb*=.82+.36*noise(d*70.);
         o=vec4(sqrt(clamp(alb,0.,1.)),clamp(cont+.5,0.,1.)); }`);
-    const prog=program(GE_HEAD+`in vec2 vUv; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES}
-      uniform vec3 uRoB,uFB,uRB,uUB,uWCol,uRefD; uniform float uPR,uH,uSpace,uClK,uClFar,uGeo,uMacOn,uShellH,uBandK,uGlowK,uPlanar,uWindK,uDrift; uniform vec2 uRes;
+    /* Transmittance through the planet's air, baked into a small table: how much sunlight of each colour survives from a point at height h, looking at an angle mu above the
+       horizon, out to space (0 where the ground is in the way). Read by the surface (reddened light at dawn and dusk), the clouds, and the scattering pass. */
+    const lut=program(GE_HEAD+`in vec2 vUv; out vec4 o; uniform vec4 uAtm; uniform vec3 uBR; uniform float uBM,uPR;
+      void main(){ float Ht=uAtm.z, h=vUv.y*vUv.y*Ht, m=vUv.x*2.-1., mu=sign(m)*m*m, R=uPR, r=R+h, b=r*mu, cG=h*(h+2.*R);
+        if(mu<0.&&b*b-cG>=0.){ o=vec4(0.,0.,0.,1.); return; }
+        float cT=(h-Ht)*(2.*R+h+Ht), tT=-b+sqrt(max(b*b-cT,0.)), ds=tT/40., oR=0., oM=0.;
+        for(int i=0;i<40;i++){ float t=(float(i)+.5)*ds, hh=sqrt(max(r*r+t*t+2.*r*t*mu,0.))-R; oR+=exp(-max(hh,0.)/uAtm.x); oM+=exp(-max(hh,0.)/uAtm.y); }
+        o=vec4(exp(-(uBR*oR+uBM*1.11*oM)*ds),1.); }`);
+    const ATM=`uniform sampler2D uTrans; uniform vec4 uAtm; uniform vec3 uSunSpace;
+      vec3 transL(float h,float mu){ return texture(uTrans,vec2(.5+.5*sign(mu)*sqrt(abs(mu)),sqrt(clamp(h/uAtm.z,0.,1.)))).rgb; }
+      float hash3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }`;
+    const prog=program(GE_HEAD+`in vec2 vUv; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${ATM}
+      uniform vec3 uRoB,uFB,uRB,uUB,uWCol,uRefD; uniform float uPR,uH,uClK,uClFar,uGeo,uMacOn,uShellH,uBandK,uAtmK,uPlanar,uWindK,uDrift,uCT,uCSpan; uniform vec2 uRes;
       uniform samplerCube uSkyCube,uCubeA,uCubeB; uniform sampler2D uMac,uT,uW,uPlants,uPl; uniform mat4 uVP;
       /* a direction in the planet's frame -> the frame of the ground at the point whose up is n (so the sky, the sun and reflections are local to each place) */
       vec3 toLocal(vec3 v,vec3 n){ float sh=length(n.xz); if(sh<1e-7) return v; vec2 d=n.xz/sh; float a=dot(v.xz,d); vec2 t=v.xz-a*d; float a2=a*n.y-v.y*sh; return vec3(t.x+a2*d.x,a*sh+v.y*n.y,t.y+a2*d.y); }
       vec2 chartQ(vec3 n){ float sh=length(n.xz); return sh<1e-9?vec2(0.):n.xz/sh*(atan(sh,n.y)*uPR); }
       /* nearest hit of a ray with a sphere, from the camera's height above it (kept as a separate number, so a camera a metre above a 100 km sphere still works in 32-bit) */
       float hitS(vec3 oc,vec3 rd,float Rr,float h){ float b=dot(oc,rd), c=h*(h+2.*Rr), dc=b*b-c; if(dc<0.) return -1.; float sq=sqrt(dc); if(c>0.) return b>0.?-1.:c/(-b+sq); return -b+sq; }
-      float hash3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
       float fogOD(float d,float y0,float y1){ float od=uFog*d; if(uFogH>0.){ y0=max(y0,0.); y1=max(y1,0.); float dy=y1-y0; od*=abs(dy)>1.?uFogH*(exp(-y0/uFogH)-exp(-y1/uFogH))/dy:exp(-y0/uFogH); } return od; }
       vec3 planetP(vec3 n){ return vec3(n.x,n.y*.342-n.z*.94,n.y*.94+n.z*.342); }   /* the island sits at 20 degrees north */
-      float cloudD(vec3 n,float lod){ vec3 p=planetP(n); float c=cos(uDrift), s=sin(uDrift); p=vec3(p.x*c-p.z*s,p.y,p.x*s+p.z*c); float th=.63-uCSp.z*.33; return smoothstep(th,th+.1,textureLod(uCubeB,p,lod).r); }
+      vec3 rotA(vec3 p,float a){ float c=cos(a), s=sin(a); return vec3(p.x*c-p.z*s,p.y,p.x*s+p.z*c); }
+      /* Clouds that drift and change shape: two cloud fields take turns. Each slides along the wind of its latitude (trade winds, westerlies, polar easterlies) for half a cycle
+         and then hands over to the other, so the clouds keep moving and morphing without ever being smeared out. x = cumulus cover, y = cirrus. */
+      vec2 cloudS(vec3 n,float lod){ vec3 p=planetP(n); float al=abs(p.y), u=-.6+1.6*smoothstep(.3,.62,al)-1.25*smoothstep(.85,.97,al), f0=fract(uCT), f1=fract(uCT+.5), bl=abs(.5-f0)*2.;
+        vec4 a=textureLod(uCubeB,rotA(p,uDrift+u*(f0-.5)*uCSpan),lod), b=textureLod(uCubeB,rotA(p,uDrift+u*(f1-.5)*uCSpan+.9),lod);
+        float cu=.5+(mix(a.r,b.b,bl)-.5)*inversesqrt(bl*bl+(1.-bl)*(1.-bl)), ci=.5+(mix(a.g,b.g,bl)-.5)*inversesqrt(bl*bl+(1.-bl)*(1.-bl));   /* the blend keeps the fields' contrast, so cover does not breathe */
+        if(lod<2.5) cu+=(noise(p*95.+uCT*.7)-.5)*.1*(1.-lod/2.5);   /* finer edges when seen close */
+        float th=.63-uCSp.z*.33; return vec2(smoothstep(th,th+.1,cu),smoothstep(.56,.8,ci)*.8); }
+      vec3 sunAt(float h,float mu,float rel){ return mix(uSunC*rel,uSunSpace*transL(h,mu),uAtmK); }
+      vec3 ambAt(float mu,float rel,float up){ return mix(mix(uAmbG,uAmbS,up)*rel,vec3(.16,.22,.34)*(.12+.88*smoothstep(-.25,.2,mu))*.75+vec3(.003,.004,.008),uAtmK); }
       vec3 skyRefl(vec3 R){ vec3 c=textureLod(uSkyCube,R,0.).rgb; if(uSkyMode==0){
           if(uRefD.y>.05){ float a=dot(texture(uSkyF,vec2(.5,.85)).rgb,vec3(.3,.6,.1)), b=dot(textureLod(uSkyCube,uRefD,3.).rgb,vec3(.3,.6,.1)); c*=clamp((a+.02)/(b+.02),.5,1.8); }
           float z=dot(R,uCamF); if(z>.05){ vec2 uv=vec2(dot(R,uCR)/uAspect,dot(R,uCU))/z*uZoom*.5+.5, e=smoothstep(0.,.22,uv)*smoothstep(1.,.78,uv); c=mix(c,texture(uSkyF,clamp(uv,0.,1.)).rgb,e.x*e.y*uClK); } } return c; }
       /* open water, shaded as the island's own sea is: the same wave set, colour, sky reflection, sun glint and whitecaps, all fading with distance */
-      vec3 ocean(vec2 q,vec3 V,vec3 Lc,float dist,float rel,float sh,float shallow){ vec3 nn=vec3(0.,1.,0.); float fade=1./(1.+dist*.006), cr=0.;
+      vec3 ocean(vec2 q,vec3 V,vec3 Lc,float dist,vec3 sun,vec3 amb,float rel,float sh,float shallow,float deep){ vec3 nn=vec3(0.,1.,0.); float fade=1./(1.+dist*.006), cr=0.;
         if(dist<5000.){ vec2 g; geWave(q,uTime,g,cr); nn=normalize(vec3(-g.x*fade,1.,-g.y*fade)); }
-        vec3 R=reflect(V,nn); R.y=abs(R.y)+.02; R=normalize(R); vec3 refl=skyRefl(R)*mix(.25,1.,min(rel,1.));
+        vec3 R=reflect(V,nn); R.y=abs(R.y)+.02; R=normalize(R); vec3 refl=mix(skyRefl(R)*mix(.25,1.,min(rel,1.)),amb*1.6+vec3(.01,.02,.04),uAtmK);
         if(uPlanar>.5&&dist<3000.){ vec4 pr=textureLod(uPl,gl_FragCoord.xy/uRes+nn.xz*.04*fade,0.); refl=mix(refl,pr.rgb,smoothstep(.15,.85,pr.a)); }
-        float F=(.02+.98*pow(1.-max(dot(nn,-V),.06+.2*fade),5.))*.9; vec3 wc=mix(uWCol,uWCol*vec3(.7,1.7,1.5)+vec3(.01,.05,.05),shallow);
-        vec3 c=mix(wc*(uSunC*(.25+.75*sh)*max(Lc.y,0.)*.35+uAmbS*.6)*rel*uExp,refl,F)+uSunC*uExp*sh*rel*pow(max(dot(R,Lc),0.),mix(60.,350.,fade))*mix(.7,4.,fade)*step(0.,Lc.y);
+        float F=(.02+.98*pow(1.-max(dot(nn,-V),.06+.2*fade),5.))*.9; vec3 wc=mix(mix(uWCol,uWCol*.55,deep),uWCol*vec3(.7,1.7,1.5)+vec3(.01,.05,.05),shallow);
+        vec3 c=mix(wc*(sun*(.25+.75*sh)*max(Lc.y,0.)*.35+amb*.6)*uExp,refl,F)+sun*uExp*sh*pow(max(dot(R,Lc),0.),mix(40.,350.,fade))*mix(1.1,4.,fade)*step(0.,Lc.y);   /* far away the sea is rough: a broad sun glitter */
         if(dist<1000.){ float wk=min(uWindK,2.), gust=noise(vec3(q*.022+uTime*.03,5.))*.7+noise(vec3(q*.07-uTime*.04,8.))*.45, cap=smoothstep(.76-.16*min(wk,1.6),.97,cr*(.55+.6*gust))*wk*1.2/(1.+dist*.0012)*(1.-smoothstep(450.,1000.,dist));
-          c=mix(c,(uSunC*(.25+.75*sh)*max(Lc.y*.8+.2,0.)*.32+uAmbS*.9)*uExp*rel,clamp(cap*.75*(1.-shallow),0.,1.)); }
+          c=mix(c,(sun*(.25+.75*sh)*max(Lc.y*.8+.2,0.)*.32+amb*1.5)*uExp,clamp(cap*.75*(1.-shallow),0.,1.)); }
         return c; }
+      /* a cloud layer seen from above: lit by sunlight that has come through the air (red at dawn and dusk), shaded where its own sun side is thicker, silver at thin edges against the sun */
+      vec3 cloudLit(vec3 nS,float hS,float d,float lod,vec3 rd,float day0){ vec3 Ls=toLocal(uSunL,nS); float relS=clamp(smoothstep(-.12,.25,Ls.y)/day0,0.,1.6);
+        vec3 tg=normalize(uSunL-nS*dot(uSunL,nS)+1e-5); float dS=cloudS(normalize(nS+tg*.006),lod+1.).x, self=mix(1.,.55,clamp(dS-d*.6,0.,1.)), fw=pow(max(dot(rd,uSunL),0.),6.)*(1.-d)*.8;
+        return (sunAt(hS,Ls.y,relS)*(max(Ls.y,0.)*.8+.2)*.45*self*(1.+fw)+ambAt(Ls.y,relS,1.)*1.25)*uExp; }
       void main(){ vec2 sp=vUv*2.-1.; vec3 rd=normalize(uFB*uZoom+uRB*sp.x*uAspect+uUB*sp.y), C=vec3(0.,-uPR,0.), oc=uRoB-C; float dE=length(oc); vec3 rdE=toLocal(rd,oc/dE);
         /* the sky, as the background pass drew it. From higher up, below the flat horizon, the cloud engine's flat world is not what is there: the sky dome's horizon is used instead */
         vec3 cube=textureLod(uSkyCube,normalize(vec3(rdE.x,max(rdE.y,.012),rdE.z)),0.).rgb, sky=cube; if(uSkyMode==0) sky=mix(cube,texture(uSkyF,vUv).rgb,uClK*(rdE.y>0.?1.:1.-uBandK));
-        float b=dot(oc,rd), day0=max(smoothstep(-.12,.25,uSunL.y),.05), t=hitS(oc,rd,uPR,uH), lodK=2./(uZoom*uRes.y*uPR*.00307), tA=t; vec3 col; float outA=6e4; gl_FragDepth=1.;
-        if(t<0.){ /* past the planet: sky, then space and stars, with the atmosphere glowing along the limb */
-          float hmin=b<0.?sqrt(max(dE*dE-b*b,0.))-uPR:uH, HH=max(uFogH,1.), od=uFog*exp(-max(hmin,0.)/HH)*sqrt(6.2832*(uPR+max(hmin,0.))*HH)*(b<0.?1.:.5);
-          float dayT=smoothstep(-.18,.25,dot(normalize(oc+rd*max(-b,0.)),uSunL));
-          vec3 space=vec3(.0012,.0016,.003)+vec3(step(.9972,hash3(floor(rd*260.)))*(.25+hash3(floor(rd*260.)+7.)*1.1))+uSunC*pow(max(dot(rd,uSunL),0.),900.)*6.;
-          col=mix(sky,space,uSpace); col=mix(col,col*exp(-od*.6)+uFogC*(1.-exp(-od))*mix(.03,1.2,dayT)/day0*.8,uGlowK); }
+        float day0=max(smoothstep(-.12,.25,uSunL.y),.05), t=hitS(oc,rd,uPR,uH), lodK=2./(uZoom*uRes.y*uPR*.00307); vec3 col; float outA=6e4; gl_FragDepth=1.;
+        if(t<0.) col=mix(sky,vec3(.0004,.0005,.0011),uAtmK);   /* past the planet: the sky; from high up, the dark of space (the scattering pass adds the air, the stars and the sun) */
         else { vec3 X=uRoB+rd*t, n=normalize(X-C); vec2 q=chartQ(n); float hw=(.5-.5/256.)*uS; bool tile=abs(q.x)<hw&&abs(q.y)<hw;
-          if(tile&&uGeo>.5){ o0=vec4(0.,0.,0.,min(t,4.9e4)); return; }   /* the island's own geometry is drawn over this */
-          if(uGeo>.5){ vec4 cp=uVP*vec4(X,1.); gl_FragDepth=clamp(cp.z/cp.w*.5+.5,0.,1.); }   /* the sea outside the map has a depth, so the map's sea bed cannot be seen through its open side */
+          if(tile&&uGeo>.75){ o0=vec4(0.,0.,0.,min(t,4.9e4)); return; }   /* the island's own geometry is drawn over this */
+          if(uGeo>.25&&!tile){ vec4 cp=uVP*vec4(X,1.); gl_FragDepth=clamp(cp.z/cp.w*.5+.5,0.,1.); }   /* the sea outside the map has a depth, so the map's sea bed cannot be seen through its open side */
           vec3 V=toLocal(rd,n), Lc=toLocal(uSunL,n); float rel=clamp(smoothstep(-.12,.25,Lc.y)/day0,0.,1.6), lod=max(0.,log2(t*lodK/max(-V.y,.08))), hgt=0.;
-          /* shadow of the clouds: near the island from the cloud engine's own map, further off from the planet's cloud layer */
-          vec3 Xs=X+uSunL*(uShellH/max(dot(uSunL,n),.15)); float nearK=uClK*(1.-smoothstep(4000.,12000.,length(q))), sh=mix(1.-.6*uCSp.y*cloudD(normalize(Xs-C),lod+1.),geCloudSh(vec3(q.x,0.,q.y)),nearK);
+          /* shadow of the clouds: near the island from the cloud engine's own map, further off from the planet's cloud layers */
+          vec3 Xs=X+uSunL*(uShellH/max(dot(uSunL,n),.15)); vec2 cs=cloudS(normalize(Xs-C),lod+1.); float nearK=uClK*(1.-smoothstep(4000.,12000.,length(q))), sh=mix(1.-.6*uCSp.y*min(cs.x+cs.y*.3,1.),geCloudSh(vec3(q.x,0.,q.y)),nearK);
+          vec3 sun=sunAt(0.,Lc.y,rel);
           if(tile){ /* the island from far away: the baked ground texture, the height map for its relief, the water map for its lakes and sea, the plant maps for its forests */
             vec2 uv=q/uS+.5; vec4 tt=texture(uT,uv); float wd=texture(uW,uv).r, e=1./256., cl=uS*e; hgt=max(tt.r+wd,0.);
-            if(wd>.05||(uSeaOn>.5&&tt.r<0.)) col=ocean(q,V,Lc,t,rel,sh,1.-smoothstep(1.,9.,max(wd,-tt.r)));
+            if(wd>.05||(uSeaOn>.5&&tt.r<0.)) col=ocean(q,V,Lc,t,sun,ambAt(Lc.y,rel,1.),rel,sh,1.-smoothstep(1.,9.,max(wd,-tt.r)),0.);
             else { vec3 nn=normalize(vec3(texture(uT,uv-vec2(e,0.)).r-texture(uT,uv+vec2(e,0.)).r,2.*cl,texture(uT,uv-vec2(0.,e)).r-texture(uT,uv+vec2(0.,e)).r));
               vec4 mc=texture(uMac,uv), pl=texture(uPlants,uv); vec3 alb=uMacOn>.5?mc.rgb*mc.rgb:vec3(.2,.24,.13); alb=mix(alb,vec3(.025,.06,.022),clamp((pl.r+pl.g)*.9+pl.b*.35,0.,.8));
-              col=alb*(uSunC*rel*max(dot(nn,Lc),0.)*sh+mix(uAmbG,uAmbS,nn.y*.5+.5)*rel)*uExp; } }
+              col=alb*(sun*max(dot(nn,Lc),0.)*sh+ambAt(Lc.y,rel,nn.y*.5+.5))*uExp; } }
           else { vec3 Pp=planetP(n); vec4 la=textureLod(uCubeA,Pp,lod); float cont=la.a-.5;
-            if(cont<0.){ col=ocean(q,V,Lc,t,rel,sh,smoothstep(-.035,0.,cont)); float ice=smoothstep(.8,.86,abs(Pp.y)+noise(Pp*40.)*.04); col=mix(col,vec3(.7,.75,.8)*(uSunC*rel*max(Lc.y,0.)*sh+uAmbS*rel)*uExp*.5,ice); }
+            if(cont<0.){ float away=smoothstep(uS*.55,uS*4.,max(abs(q.x),abs(q.y)));   /* around the island the open sea starts as the same water the map's edge ends with, so no square shows */ col=ocean(q,V,Lc,t,sun,ambAt(Lc.y,rel,1.),rel,sh,smoothstep(-.035,0.,cont)*away,smoothstep(-.04,-.3,cont)*away); float ice=smoothstep(.8,.86,abs(Pp.y)+noise(Pp*40.)*.04); col=mix(col,vec3(.7,.75,.8)*(sun*max(Lc.y,0.)*sh+ambAt(Lc.y,rel,1.))*uExp*.5,ice); }
             else { vec3 Ls=planetP(uSunL), tg=normalize(Ls-Pp*dot(Ls,Pp)+1e-5); float c2=textureLod(uCubeA,normalize(Pp+tg*.006),lod).a-.5, bump=clamp(1.-(c2-cont)*26.,.45,1.6);   /* relief: the land's height is read again a step toward the sun */
               vec3 alb=la.rgb*la.rgb; if(t<6000.) alb*=.8+.4*noise(vec3(q*.012,3.));
-              col=alb*(uSunC*rel*max(Lc.y,0.)*bump*sh+mix(uAmbG,uAmbS,.85)*rel)*uExp; } }
+              col=alb*(sun*max(Lc.y,0.)*bump*sh+ambAt(Lc.y,rel,.85))*uExp; } }
           col=mix(col,uFogC*rel,1.-exp(-fogOD(t,uH,hgt))); outA=min(t,4.9e4); }
-        /* the planet's cloud layer, seen from above it: further off than the cloud engine's own clouds reach, and everywhere once the camera is too high for those */
-        if(uH>uShellH){ float ts=hitS(oc,rd,uPR+uShellH,uH-uShellH); if(ts>0.&&(tA<0.||ts<tA)){ vec3 nS=normalize(uRoB+rd*ts-C), Ls=toLocal(uSunL,nS);
-            float a=cloudD(nS,max(0.,log2(ts*lodK*.5)))*.93*mix(1.,smoothstep(uClFar*.6,uClFar,ts),uClK)*smoothstep(uShellH,uShellH*2.5,uH), relS=clamp(smoothstep(-.12,.25,Ls.y)/day0,0.,1.6);
-            vec3 cc=(uSunC*(max(Ls.y,0.)*.8+.2)*.42+uAmbS)*relS*uExp; cc=mix(cc,uFogC*relS,1.-exp(-fogOD(ts,uH,uShellH))); col=mix(col,cc,a); } }
+        /* the planet's cloud layers, seen from above them: cumulus low, thin cirrus higher (further off than the cloud engine's own clouds reach, and everywhere once the camera is too high for those) */
+        for(int L=0;L<2;L++){ float hs=L==0?uShellH:uShellH*2.6; if(uH<=hs) continue; float ts=hitS(oc,rd,uPR+hs,uH-hs); if(ts<=0.||(t>=0.&&ts>=t)) continue;
+          vec3 nS=normalize(uRoB+rd*ts-C); float lodS=max(0.,log2(ts*lodK*.5)); vec2 cd=cloudS(nS,lodS); float d=L==0?cd.x:cd.y;
+          float a=d*(L==0?.93:.45)*mix(1.,smoothstep(uClFar*.6,uClFar,ts),uClK)*smoothstep(hs,hs*2.5,uH); if(a<.002) continue;
+          vec3 cc=cloudLit(nS,hs,d,lodS,rd,day0)*(L==0?1.:1.15); cc=mix(cc,uFogC*clamp(smoothstep(-.12,.25,dot(nS,uSunL))/day0,0.,1.6),1.-exp(-fogOD(ts,uH,hs)));
+          col=mix(col,cc,a); if(a>.5) outA=min(ts,4.9e4); }
         o0=vec4(col,outA); }`);
-    this.pn={gen,prog,land:cube8(512),cloud:cube8(512),sig:''}; },
-  planetBake(P,R){ const N=this.pn, sig=[P.planetSeed,R,this.S,this.baseWater].join('|'); if(sig===N.sig) return; N.sig=sig; gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
+    /* Scattering of sunlight in the air (single scattering, Rayleigh + Mie), marched along each view ray to whatever the ray hits: blue sky and limb, red sunsets along the
+       terminator, haze over distant land, the Earth's shadow. Then stars (hidden by a bright sky), a faint galaxy and the sun's disc. Only drawn once the camera is high enough to
+       need it; below that the sky dome and the haze do the job. */
+    const atmo=program(GE_HEAD+`in vec2 vUv; out vec4 o; ${ATM} uniform sampler2D uScene; uniform vec3 uRoB,uFB,uRB,uUB,uSunL,uBR; uniform float uPR,uZoom,uAspect,uAtmK,uBM,uSeed; uniform vec2 uRes;
+      vec3 stars(vec3 d,float px){ vec3 s=vec3(0.);
+        for(int L=0;L<2;L++){ float sc=L==0?150.:380.; vec3 c=floor(d*sc); float h=hash3(c+uSeed); if(h<(L==0?.955:.965)) continue;
+          vec3 sd=normalize((c+.2+.6*vec3(hash3(c+1.7),hash3(c+3.1),hash3(c+5.3)))/sc); float m=pow(hash3(c+9.1),L==0?8.:14.)*(L==0?18.:4.)+.08, k=hash3(c+11.7);
+          s+=mix(vec3(1.,.72,.48),vec3(.72,.82,1.),k)*m*exp(-pow(length(d-sd)/(px*1.15),2.)); }   /* each star a soft point about a pixel wide, so they hold still as the view moves; a few are bright enough to bloom */
+        float gb=dot(d,normalize(vec3(.31,.86,-.4))), band=exp(-gb*gb*22.); s+=vec3(.42,.46,.62)*band*(fbm(d*6.+3.,4)/.94)*.06*(.5+band);   /* the galaxy */
+        return s; }
+      void main(){ vec4 sc=texture(uScene,vUv); vec2 sp=vUv*2.-1.; vec3 rd=normalize(uFB*uZoom+uRB*sp.x*uAspect+uUB*sp.y), ro=uRoB+vec3(0.,uPR,0.);
+        bool sky=sc.a>5.5e4; float dist=sky?1e12:sc.a, Ra=uPR+uAtm.z, r0=length(ro), b=dot(ro,rd), c=(r0-Ra)*(r0+Ra), dsc=b*b-c; vec3 col=sc.rgb, Tt=vec3(1.), inS=vec3(0.);
+        if(dsc>0.){ float sq=sqrt(dsc), tA=max(-b-sq,0.), tB=min(-b+sq,dist);
+          if(tB>tA){ float ds=(tB-tA)/16., jit=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))), oR=0., oM=0.; vec3 aR=vec3(0.), aM=vec3(0.);
+            for(int i=0;i<16;i++){ vec3 p=ro+rd*(tA+(float(i)+jit)*ds); float rr=length(p), h=max(rr-uPR,0.), dR=exp(-h/uAtm.x)*ds, dM=exp(-h/uAtm.y)*ds;
+              oR+=dR*.5; oM+=dM*.5; vec3 w=exp(-(uBR*oR+uBM*1.11*oM))*transL(h,dot(p,uSunL)/rr); aR+=dR*w; aM+=dM*w; oR+=dR*.5; oM+=dM*.5; }
+            Tt=exp(-(uBR*oR+uBM*1.11*oM)); float mu=dot(rd,uSunL), g=.76, pR=.0596831*(1.+mu*mu), pM=.1193662*(1.-g*g)*(1.+mu*mu)/((2.+g*g)*pow(max(1.+g*g-2.*g*mu,1e-4),1.5));
+            inS=uSunSpace*uAtm.w*(aR*uBR*pR+aM*uBM*pM); } }
+        if(sky){ float px=2./(uZoom*uRes.y), a=length(rd-uSunL), rs=.0085;
+          col+=stars(rd,px)*(1.-smoothstep(.012,.1,dot(inS,vec3(.3,.6,.1))));
+          col+=uSunSpace*(smoothstep(rs+px,rs-px,a)*(1.-.55*(1.-sqrt(max(1.-a*a/(rs*rs),0.))))*24.+exp(-a/.01)*.5+exp(-a/.05)*.06);   /* the sun: a limb-darkened disc, very bright (it blooms), and a thin corona */ }
+        o=vec4(mix(sc.rgb,col*Tt+inS,uAtmK),sc.a); }`);
+    this.pn={gen,lut,prog,atmo,land:cube8(512),cloud:cube8(512),trans:fbo(256,64,{fmt:FULL,filter:gl.LINEAR}),sig:'',lsig:''}; },
+  /* the planet's air, in world units: Rayleigh scale height tied to the cloud layer's scale (Earth's 8 km in the cloud engine's metres), Mie 0.15 of that, the top at 8 heights.
+     Scattering strengths are Earth's, scaled so that the air's total thickness (optical depth) is Earth's too: the colours come out the same at any size. */
+  atmoParams(P){ const HR=8000/(P.cloudScale*420/this.S)*(P.atmoScale??1), k=8000/HR; return {HR,HM:HR*.15,Ht:HR*8,BR:[5.8e-6*k,13.5e-6*k,33.1e-6*k],BM:21e-6*k,I:8}; },
+  planetBake(P,R){ const N=this.pn, A=this.atmoParams(P), sig=[P.planetSeed,R,this.S,this.baseWater].join('|'), ls=[R,A.HR].join('|'); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
+    if(ls!==N.lsig){ N.lsig=ls; pass(N.lut,{uAtm:[A.HR,A.HM,A.Ht,A.I],uBR:A.BR,uBM:A.BM,uPR:R},N.trans); }
+    if(sig===N.sig) return; N.sig=sig;
     for(const [cube,mode] of [[N.land,0],[N.cloud,1]]){ for(let i=0;i<6;i++){ const b=FXR.refl.faceBasis(i); pass(N.gen,{uF:b.f,uR:b.r,uU:b.u,uIsl:[0,.342,.94],uSeed:P.planetSeed*3.17,uNearR:7*this.S/R,uLandW:this.baseWater?0:1,uMode:mode},cube.faces[i]); } cube.mip(); }
     N.bakes=(N.bakes||0)+1; },
-  /* the background of the frame: sky, space, the sea and the planet. X = this frame's planet camera and fades. */
-  planetDraw(P,U,X,g){ this.planetInit(); this.planetBake(P,X.R); const N=this.pn, RF=FXR.refl;
-    use(N.prog,{...U,uRoB:X.eyeB,uFB:X.camB.f,uRB:X.camB.r,uUB:X.camB.u,uPR:X.R,uH:X.alt,uSpace:X.space,uClK:X.volK,uClFar:X.clFar,uGeo:X.geo?1:0,uMacOn:this.mac&&this.mac.ok?1:0,uShellH:X.shellH,uBandK:X.bandK,uGlowK:X.glowK,
-      uPlanar:0,uPl:{tex:this.pl.tex},uRes:[g.w,g.h],uRefD:X.refD,uWCol:hex2lin(P.waterCol),uWindK:X.wk,uDrift:this.time*.0012});
+  /* the background of the frame: sky, the sea and the planet. X = this frame's planet camera and fades. */
+  planetDraw(P,U,X,g){ this.planetInit(); this.planetBake(P,X.R); const N=this.pn, RF=FXR.refl, A=this.atmoParams(P), sp=P.cloudSpeedP??1;
+    use(N.prog,{...U,uRoB:X.eyeB,uFB:X.camB.f,uRB:X.camB.r,uUB:X.camB.u,uPR:X.R,uH:X.alt,uClK:X.volK,uClFar:X.clFar,uGeo:X.geo,uMacOn:this.mac&&this.mac.ok?1:0,uShellH:X.shellH,uBandK:X.bandK,uAtmK:X.atmK,
+      uPlanar:0,uPl:{tex:this.pl.tex},uRes:[g.w,g.h],uRefD:X.refD,uWCol:hex2lin(P.waterCol),uWindK:X.wk,uDrift:this.time*.0012*sp,uCT:this.time*.025*sp,uCSpan:.07,uTrans:N.trans,uAtm:[A.HR,A.HM,A.Ht,A.I],uSunSpace:[2.85,2.78,2.62]});
     RF.bindCube(N.prog,'uSkyCube',this.sky.tex,12); RF.bindCube(N.prog,'uCubeA',N.land.tex,10); RF.bindCube(N.prog,'uCubeB',N.cloud.tex,11); gl.activeTexture(gl.TEXTURE0);
-    target(g); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.ALWAYS); gl.depthMask(true); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); gl.depthFunc(gl.LEQUAL); gl.disable(gl.DEPTH_TEST); }
+    target(g); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.ALWAYS); gl.depthMask(true); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); gl.depthFunc(gl.LEQUAL); gl.disable(gl.DEPTH_TEST); },
+  /* the air over everything already drawn (island geometry included, so it and the planet around it get the same haze); returns the texture that holds the result */
+  atmoDraw(P,X,src,g){ const N=this.pn, A=this.atmoParams(P);
+    pass(N.atmo,{uScene:src,uTrans:N.trans,uAtm:[A.HR,A.HM,A.Ht,A.I],uBR:A.BR,uBM:A.BM,uSunSpace:[2.85,2.78,2.62],uRoB:X.eyeB,uFB:X.camB.f,uRB:X.camB.r,uUB:X.camB.u,uSunL:this.sunL,uPR:X.R,uZoom:X.zoom,uAspect:X.aspect,uAtmK:X.atmK,uSeed:P.planetSeed,uRes:[g.w,g.h]},g);
+    return g.T[0]; }
 });
-CREDITS[0][1].push(['Game Engine planet','The flat world as a chart of a sphere (vertices bent in the vertex shader, shading kept in map coordinates), an analytic sea and planet drawn by ray and sphere per pixel, surface and clouds baked to cube maps. Written for FX Lab.','','Game Engine']);
+CREDITS[0][1].push(['Game Engine planet','The flat world as a chart of a sphere (vertices bent in the vertex shader, shading kept in map coordinates), an analytic sea and planet drawn by ray and sphere per pixel, surface and clouds baked to cube maps, single-scattering atmosphere (Rayleigh and Mie, after Nishita et al. 1993, with a transmittance table after Bruneton and Neyret 2008). Written for FX Lab.','','Game Engine']);
 
 /* GAME ENGINE — effect sphere: FX Lab's object effects, shown one at a time on a large floating sphere.
    ---------------------------------------------------------------------
@@ -361526,7 +361612,7 @@ CREDITS[0][1].push(['Game Engine planet','The flat world as a chart of a sphere 
 const GE_ORBFX_OFF='Off (plain material)';
 const GE_ORBFX=[
   { name:'Chrome mirror (static cube map)', from:'FXR reflections (static cube map)', blend:'opaque', glsl:`
-      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 R=reflect(V,n); gEm=skyC(R,0.)*vec3(.94,.96,1.)+uSunC*pow(max(dot(R,uSunL),0.),700.)*10.; return vec4(0.,0.,0.,1.); }` },
+      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 R=reflect(V,n); gEm=(R.y>0.?skyC(R,0.):skyC(vec3(R.x,-R.y,R.z),1.)*vec3(.3,.45,.55))*vec3(.94,.96,1.)+uSunC*pow(max(dot(R,uSunL),0.),700.)*10.;   /* below the horizon it sees the sea, which mirrors the sky */ return vec4(0.,0.,0.,1.); }` },
   { name:'Energy shield (hex cells)', from:'Rune Shield / shield studies', blend:'alpha', glsl:`
       vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 w=tri(p); float sc=4.5, d=hexEdge(p.zy*sc)*w.x+hexEdge(p.xz*sc)*w.y+hexEdge(p.xy*sc)*w.z, edge=1.-smoothstep(0.,.035,d), f=fres(n,V,2.5);
         float sweep=smoothstep(.93,1.,.5+.5*sin(dot(p,normalize(vec3(.3,1.,.2)))*5.-t*2.2)), cell=noise(floor(p*sc*.6)+floor(t*1.5)*7.3);   /* a band of light sweeps over the cells; single cells flicker */
@@ -361552,13 +361638,15 @@ Object.assign(GameEngine,{
     const vb=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,vb); gl.bufferData(gl.ARRAY_BUFFER,V,gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,3,gl.FLOAT,false,24,0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1,3,gl.FLOAT,false,24,12);
     const eb=gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,eb); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(g.I),gl.STATIC_DRAW); gl.bindVertexArray(quadVAO); this.orbG={vao,count:g.I.length,progs:{}}; },
   orbProg(i){ const G=this.orbG; if(G.progs[i]) return G.progs[i];
-    return G.progs[i]=program(GE_HEAD+`in vec3 vW,vN,vL; layout(location=0) out vec4 o0; ${GE_COMMON} uniform samplerCube uSkyCube; uniform float uOrbT,uOpaque,uGlow; vec3 gEm=vec3(0.); float gLit=0.;
+    return G.progs[i]=program(GE_HEAD+`in vec3 vW,vN,vL; layout(location=0) out vec4 o0; ${GE_COMMON} uniform samplerCube uSkyCube; uniform float uOrbT,uOpaque,uGlow,uSide; vec3 gEm=vec3(0.); float gLit=0.;
       vec3 skyC(vec3 d,float lod){ return textureLod(uSkyCube,d,lod).rgb; }
       float fres(vec3 n,vec3 V,float p){ return pow(1.-max(dot(n,-V),0.),p); }
       vec3 tri(vec3 p){ vec3 w=pow(abs(p),vec3(6.)); return w/(w.x+w.y+w.z); }
       float hexEdge(vec2 uv){ vec2 r=vec2(1.,1.7320508), h=r*.5, a=mod(uv,r)-h, b=mod(uv-h,r)-h, g=dot(a,a)<dot(b,b)?a:b; g=abs(g); return .5-max(dot(g,normalize(r)),g.x); }
       ${GE_ORBFX[i].glsl}
-      void main(){ vec3 n=normalize(vN); if(!gl_FrontFacing) n=-n; float dist=length(vW-uEye); vec3 V=(vW-uEye)/dist; vec4 c=fx(normalize(vL),n,V,uOrbT); vec3 col=gEm*uGlow;
+      void main(){ vec3 n=normalize(vN); float dist=length(vW-uEye); vec3 V=(vW-uEye)/dist; bool nearWall=dot(n,V)<0.;
+        /* which wall this is comes from the sphere's own outward normal, not from triangle winding: uSide 1 = the wall facing us, 0 = the far wall seen from inside (normal turned to face us) */
+        if(nearWall!=(uSide>.5)) discard; if(!nearWall) n=-n; vec4 c=fx(normalize(vL),n,V,uOrbT); vec3 col=gEm*uGlow;
         if(gLit>0.){ int ci; float sh=geShadow(vW,n,ci); col+=c.rgb*(uSunC*max(dot(n,uSunL),0.)*sh+mix(uAmbG,uAmbS,n.y*.5+.5))*gLit; }
         o0=vec4(geFog(col*uExp,V,dist),uOpaque>.5?min(dist,4.9e4):c.a); }`,`#version 300 es
       precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; uniform mat4 uVP; uniform vec3 uC; uniform float uRad; uniform vec4 uQ; ${GE_BEND} out vec3 vW,vN,vL;
@@ -361569,9 +361657,10 @@ Object.assign(GameEngine,{
     const a=(this.orbA=(this.orbA||0)+(this.lastDt||.016)*.07*sp)*1, q=[0,Math.sin(a*.5),0,Math.cos(a*.5)], opq=E.blend==='opaque';
     use(pr,{...U,uC:o.c,uRad:o.s,uQ:q,uOrbT:this.time,uOpaque:opq?1:0,uGlow:P.orbGlow??1}); FXR.refl.bindCube(pr,'uSkyCube',this.sky.tex,12); gl.activeTexture(gl.TEXTURE0);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.bindVertexArray(G.vao);
-    if(opq){ gl.disable(gl.BLEND); gl.depthMask(true); gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.drawElements(gl.TRIANGLES,G.count,gl.UNSIGNED_SHORT,0); }
-    else { gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA,E.blend==='add'?gl.ONE:gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE); gl.enable(gl.CULL_FACE);
-      gl.cullFace(gl.FRONT); gl.drawElements(gl.TRIANGLES,G.count,gl.UNSIGNED_SHORT,0); gl.cullFace(gl.BACK); gl.drawElements(gl.TRIANGLES,G.count,gl.UNSIGNED_SHORT,0); gl.disable(gl.BLEND); gl.depthMask(true); }   /* inside of the far wall first, then the near wall */
+    gl.disable(gl.CULL_FACE); const side=v=>gl.uniform1f(pr.u.uSide,v);
+    if(opq){ gl.disable(gl.BLEND); gl.depthMask(true); side(1); gl.drawElements(gl.TRIANGLES,G.count,gl.UNSIGNED_SHORT,0); }
+    else { gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA,E.blend==='add'?gl.ONE:gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE);
+      side(0); gl.drawElements(gl.TRIANGLES,G.count,gl.UNSIGNED_SHORT,0); side(1); gl.drawElements(gl.TRIANGLES,G.count,gl.UNSIGNED_SHORT,0); gl.disable(gl.BLEND); gl.depthMask(true); }   /* inside of the far wall first, then the near wall */
     gl.disable(gl.CULL_FACE); gl.bindVertexArray(quadVAO); },
   orbNext(P,d){ const L=GE_ORBFX.map(e=>e.name), i=L.indexOf(P.orbFx); P.orbFx=L[((i<0?-1:i)+d+L.length)%L.length]; if(typeof refresh==='function'){ refresh(['orbFx']); save(); } },
   orbTick(dt,P){ if(P.orbCycle>0&&P.orbFx!==GE_ORBFX_OFF){ this.orbCT=(this.orbCT||0)+dt; if(this.orbCT>=P.orbCycle){ this.orbCT=0; this.orbNext(P,1); } }
