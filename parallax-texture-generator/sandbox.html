@@ -1,0 +1,809 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sand, snow and mud sandbox</title>
+<meta name="claude:search" content="An interactive 3D sandbox where you drag to press boot prints, dog paw prints, tyre tracks and finger lines into sand, snow or mud inside a wooden tray. The deformation is rendered with parallax occlusion mapping and soft self-shadows on a single flat quad, with height, normal and ray-cost debug views. Similar to deformable snow trails in games.">
+
+<meta name="description" content="Draw footprints, paw prints, tyre tracks and finger lines into sand, snow and mud, rendered with parallax occlusion mapping and soft self-shadows on a single flat quad.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/overpass@5.0.0/400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/overpass@5.0.0/600.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/overpass@5.0.0/800.css">
+<style>
+/* Same bench as the Parallax texture generator: concrete grey, asphalt ink, road-marking yellow, Overpass. */
+:root{color-scheme:light dark;--bg:light-dark(#e6e4dd,#131517);--sf:light-dark(#f5f4ef,#1b1e21);--ink:light-dark(#17191b,#ecebe6);--mut:light-dark(#555a5f,#a0a5ab);--line:light-dark(#cbc8be,#33373d);--acc:#f2b705;--accInk:#17191b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 Overpass,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}
+
+.app{display:grid;grid-template-columns:minmax(0,1fr) 372px;grid-template-rows:auto minmax(0,1fr);grid-template-areas:"stage head" "stage panel";height:100%}
+.stage{grid-area:stage;position:relative;background:#1c1f22;overflow:hidden}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.head{grid-area:head;padding:22px 22px 6px;background:var(--sf);border-left:1px solid var(--line)}
+.head h1{font-size:30px;line-height:1.05;letter-spacing:-.02em;font-weight:800;margin:0 0 8px;text-wrap:balance}
+.head p{margin:0;color:var(--mut);font-size:14px}
+.panel{grid-area:panel;overflow:auto;background:var(--sf);border-left:1px solid var(--line);padding:4px 22px 28px}
+@media (max-width:899px){
+  .app{display:block;height:auto}
+  .head{border-left:0;padding:16px}
+  .head h1{font-size:26px}
+  .stage{position:sticky;top:0;z-index:5;height:56svh;min-height:300px}
+  .panel{border-left:0;padding:4px 16px 40px}
+}
+
+/* stage overlays */
+.ov{position:absolute;display:flex;gap:2px;padding:3px;border-radius:12px;background:rgba(19,21,23,.82);backdrop-filter:blur(6px);color:#ecebe6}
+.hud{position:absolute;left:10px;bottom:10px;max-width:calc(100% - 140px);font-size:12px;line-height:1.35;color:#ecebe6;background:rgba(19,21,23,.78);padding:6px 9px;border-radius:9px;pointer-events:none}
+.hud b{color:var(--acc);font-weight:800}
+.hud .k{display:block;color:#a0a5ab}
+.inp{right:10px;bottom:10px;padding:3px}
+@media (max-width:599px){.hud{bottom:58px;max-width:calc(100% - 20px)}}
+.inp button{border:0;background:none;height:38px;padding:0 12px;border-radius:9px;font-weight:700;font-size:14px;color:#ecebe6;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.inp button[aria-pressed=true]{background:var(--acc);color:var(--accInk)}
+.inp svg{width:17px;height:17px}
+.busy{position:absolute;inset:0;display:grid;place-items:center;color:#a0a5ab;font-weight:600;pointer-events:none}
+
+/* panel controls */
+.panel section{padding:14px 0 12px;border-bottom:1px solid var(--line)}
+.panel section:last-of-type{border-bottom:0}
+.panel h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);margin:0 0 8px;font-weight:800}
+.seg{display:flex;flex-wrap:wrap;gap:2px;padding:3px;border-radius:12px;background:var(--bg);border:1px solid var(--line)}
+.seg button{flex:1 1 auto;border:0;background:none;min-height:38px;padding:0 10px;border-radius:9px;cursor:pointer;font-size:14px;font-weight:600}
+.seg button[aria-pressed=true]{background:var(--acc);color:var(--accInk)}
+.note{font-size:13px;color:var(--mut);margin:8px 0 0;line-height:1.45}
+.sl{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:10px;padding-top:8px}
+.sl span{font-size:14px;font-weight:600}
+.sl output{font-size:13px;color:var(--mut);font-variant-numeric:tabular-nums}
+.sl input{grid-column:1/-1;width:100%;margin:4px 0 2px;accent-color:var(--acc);height:22px;-webkit-appearance:none;appearance:none;background:transparent}
+.sl input::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:var(--line)}
+.sl input::-moz-range-track{height:4px;border-radius:2px;background:var(--line)}
+.sl input::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;margin-top:-8px;border-radius:50%;background:var(--acc);border:2px solid var(--accInk)}
+.sl input::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:var(--acc);border:2px solid var(--accInk)}
+.tg{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:42px;cursor:pointer;font-size:14px;font-weight:600}
+.tg small{display:block;font-weight:400;color:var(--mut);font-size:12.5px;line-height:1.35}
+.tg input{appearance:none;-webkit-appearance:none;width:42px;height:24px;border-radius:12px;background:var(--line);position:relative;cursor:pointer;flex:none;margin:0}
+.tg input::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--sf);transition:left .15s}
+.tg input:checked{background:var(--acc)}
+.tg input:checked::after{left:21px;background:var(--accInk)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.btn{min-height:42px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-weight:600;font-size:14px;display:inline-flex;align-items:center;gap:8px}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:var(--accInk)}
+.btn svg{width:18px;height:18px}
+.how{font-size:13px;color:var(--mut);line-height:1.5}
+.how p{margin:0 0 8px}
+.how b{color:var(--ink)}
+.how a{color:inherit}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head>
+<body>
+<div class="app">
+  <div class="stage" id="stage">
+    <canvas id="gl" aria-label="3D sandbox. Drag to draw into the surface."></canvas>
+    <div class="busy" id="busy">Loading three.js…</div>
+    <div class="hud" id="hud"></div>
+    <div class="ov inp" role="group" aria-label="What a one-finger or left drag does">
+      <button type="button" id="inDraw" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>Draw</button>
+      <button type="button" id="inOrbit" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>Orbit</button>
+    </div>
+  </div>
+
+  <header class="head">
+    <h1>Sand, snow &amp; mud sandbox</h1>
+    <p>Press prints, paws and tyre tracks into a live height field, rendered with parallax occlusion mapping on a single flat quad.</p>
+  </header>
+
+  <div class="panel">
+    <section>
+      <h2>Surface</h2>
+      <div class="seg" id="mat" role="group" aria-label="Surface">
+        <button type="button" data-v="sand">Sand</button>
+        <button type="button" data-v="snow">Snow</button>
+        <button type="button" data-v="mud">Mud</button>
+      </div>
+      <p class="note" id="matNote"></p>
+    </section>
+
+    <section>
+      <h2>Tool</h2>
+      <div class="seg" id="tool" role="group" aria-label="Tool">
+        <button type="button" data-v="finger">Finger</button>
+        <button type="button" data-v="boot">Boot</button>
+        <button type="button" data-v="paw">Paw</button>
+        <button type="button" data-v="tire">Tyre</button>
+        <button type="button" data-v="smooth">Smooth</button>
+      </div>
+      <label class="sl"><span id="sizeLbl">Size</span><output id="sizeV"></output><input type="range" id="size"></label>
+      <label class="sl"><span>Press depth</span><output id="depthV"></output><input type="range" id="depth" min="0.5" max="12" step="0.1"></label>
+      <div class="row">
+        <button class="btn pri" type="button" id="walk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3.5c1.6 0 2.5 1.7 2.5 4S9.4 12 8 12 5.5 9.8 5.5 7.5 6.4 3.5 8 3.5Z"/><path d="M6 14.5h4v2.5a2 2 0 0 1-4 0Z"/><path d="M16 8.5c1.6 0 2.5 1.7 2.5 4S17.4 17 16 17s-2.5-2.2-2.5-4.5 .9-4 2.5-4Z"/></svg>Walk a trail</button>
+        <button class="btn" type="button" id="clear">Clear surface</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Rendering</h2>
+      <p class="note" style="margin-top:0">The tray is two triangles. Each pixel marches its view ray through the height field, refines the hit, then marches toward the sun for a soft shadow.</p>
+      <div class="seg" id="view" role="group" aria-label="Debug view" style="margin-top:10px">
+        <button type="button" data-v="0">Shaded</button>
+        <button type="button" data-v="1">Height</button>
+        <button type="button" data-v="2">Normals</button>
+        <button type="button" data-v="3">Ray cost</button>
+      </div>
+      <label class="sl"><span>Max ray steps</span><output id="stepsV"></output><input type="range" id="steps" min="8" max="160" step="1"></label>
+      <label class="tg"><span>Soft self-shadows<small>A second ray marches toward the sun through the same height field.</small></span><input type="checkbox" id="shadows" checked></label>
+      <label class="tg"><span>Settling<small>Sand slumps to its angle of repose, mud oozes and fills with water.</small></span><input type="checkbox" id="settle" checked></label>    </section>
+
+    <section>
+      <h2>Sun</h2>
+      <label class="sl"><span>Direction</span><output id="azV"></output><input type="range" id="az" min="0" max="360" step="1"></label>
+      <label class="sl"><span>Height</span><output id="elV"></output><input type="range" id="el" min="4" max="80" step="1"></label>
+      <p class="note">A low sun shows the relief best, and throws long shadows off rims and tread.</p>
+    </section>
+
+    <section class="how">
+      <h2>How it works</h2>
+      <p>The surface is one height field: a tiling 2 m material (ripples, drifts or lumpy mud, generated on the GPU) plus a 1024² deformation map over the 4 m tray. Every stroke is a GPU pass that presses a shape into the map, pushes a rim up around it and marks the pressed area, then a settling pass relaxes it.</p>
+      <p><b>Parallax</b> traces each pixel's view ray through the height field from the top of the height range to the bottom, refines the crossing with a secant search, then marches toward the sun for a soft shadow. It's the same idea as the steep and occlusion parallax in the <a href="https://dstewart3919.github.io/parallax-texture-generator/">Parallax texture generator</a>, done in world space because the tray is flat.</p>
+      <p>Steps are about one deformation texel long, or one pixel's footprint far away, so close-up detail stays sharp and distant ground stays cheap. Switch the view to Ray cost to see where the steps go: steep, grazing views cost the most.</p>
+    </section>
+  </div>
+</div>
+
+<!-- ============================ GPU passes ============================ -->
+<script id="fsVS" type="x-shader/x-vertex">
+varying vec2 vUv;
+void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
+</script>
+
+<!-- Base material: tiling 2 m patch of sand ripples, snow drifts or lumpy mud. outSel 0 = albedo (linear), 1 = height, roughness, sparkle -->
+<script id="baseFS" type="x-shader/x-fragment">
+uniform int mat, outSel;
+varying vec2 vUv;
+float hsh(ivec2 c, int s){
+  uint h = uint(c.x) * 374761393u + uint(c.y) * 668265263u + uint(s) * 1442695041u;
+  h = (h ^ (h >> 13u)) * 1274126177u; h ^= h >> 16u;
+  return float(h) * (1.0 / 4294967296.0);
+}
+float vn(vec2 uv, float p, int s){                       // periodic value noise, p cells per tile
+  vec2 x = uv * p, i = floor(x), f = x - i; f = f * f * (3.0 - 2.0 * f);
+  ivec2 a = ivec2(mod(i, p)), b = ivec2(mod(i + 1.0, p));
+  return mix(mix(hsh(a, s), hsh(ivec2(b.x, a.y), s), f.x), mix(hsh(ivec2(a.x, b.y), s), hsh(b, s), f.x), f.y);
+}
+float fbm(vec2 uv, float p, int o, int s){
+  float a = 0.5, t = 0.0, n = 0.0;
+  for (int i = 0; i < 8; i++){ if (i >= o) break; t += a * vn(uv, p, s + i * 131); n += a; a *= 0.5; p *= 2.0; }
+  return t / n;
+}
+float grain(vec2 uv, int s){ return hsh(ivec2(floor(uv * 1024.0)), s); }
+void main(){
+  vec2 uv = vUv; vec3 alb; float h, ro, sp = 0.0;
+  if (mat == 0){            // sand: asymmetric wind ripples, mid-scale undulation, coloured grains
+    float w = (fbm(uv, 3.0, 4, 1) - 0.5) * 1.8 + (fbm(uv, 8.0, 3, 2) - 0.5) * 0.35;
+    float f = fract(uv.y * 20.0 + w * 3.0), prof = f < 0.7 ? smoothstep(0.0, 0.7, f) : smoothstep(1.0, 0.7, f);
+    float amp = 0.5 + 0.5 * fbm(uv, 4.0, 3, 3), mid = fbm(uv, 16.0, 4, 4), g = grain(uv, 5), g2 = grain(uv, 6);
+    h = 0.5 + 0.55 * (prof * amp - 0.4) + 0.22 * (mid - 0.5) + 0.06 * (g - 0.5);
+    alb = vec3(0.74, 0.62, 0.45) * (0.82 + 0.16 * prof + 0.14 * (mid - 0.5) + 0.12 * (g - 0.5));
+    if (g2 > 0.965) alb *= 0.55; else if (g2 < 0.025) alb = mix(alb, vec3(0.92, 0.9, 0.86), 0.6);
+    ro = 0.93; sp = g2 > 0.9965 ? 0.2 + 0.8 * grain(uv, 7) : 0.0;
+  } else if (mat == 1){     // snow: broad drifts, wind crust, blue hollows, ice-crystal sparkle
+    float d = fbm(uv, 2.0, 5, 11), f = fbm(uv, 18.0, 4, 12), g = grain(uv, 13), g2 = grain(uv, 14);
+    h = 0.5 + 0.75 * (d - 0.5) + 0.22 * (f - 0.5) + 0.05 * (g - 0.5);
+    alb = vec3(0.87, 0.91, 0.96) * (0.95 + 0.08 * (f - 0.5) + 0.03 * (g - 0.5));
+    alb = mix(alb, vec3(0.72, 0.8, 0.93), smoothstep(0.5, 0.2, h) * 0.35);
+    ro = 0.55 + 0.15 * (f - 0.5); sp = g2 > 0.972 ? 0.1 + 0.9 * grain(uv, 15) : 0.0;
+  } else {                  // mud: lumps, glossy wet hollows, a few embedded pebbles
+    float g = fbm(uv, 3.0, 5, 21), d = fbm(uv, 12.0, 4, 22), f = fbm(uv, 40.0, 3, 23), gr = grain(uv, 24);
+    h = 0.5 + 0.6 * (g - 0.5) + 0.3 * (d - 0.5) + 0.1 * (f - 0.5) + 0.04 * (gr - 0.5);
+    float wet = smoothstep(0.48, 0.3, h);
+    alb = vec3(0.30, 0.215, 0.145) * (0.78 + 0.4 * d + 0.12 * (gr - 0.5)) * (1.0 - 0.42 * wet);
+    ro = mix(0.6, 0.14, wet);
+    vec2 c = uv * 48.0, cf = fract(c); ivec2 cc = ivec2(mod(floor(c), 48.0));
+    if (hsh(cc, 31) < 0.1){
+      vec2 o = vec2(hsh(cc, 32), hsh(cc, 33)) * 0.4 + 0.3; float r = 0.14 + 0.14 * hsh(cc, 34), dd = length(cf - o);
+      float pb = smoothstep(r, r * 0.55, dd);
+      h += 0.3 * pb * sqrt(max(0.0, 1.0 - dd * dd / (r * r)));
+      alb = mix(alb, vec3(0.4, 0.38, 0.35) * (0.6 + 0.6 * hsh(cc, 35)), pb); ro = mix(ro, 0.55, pb);
+    }
+  }
+  h = clamp(h, 0.0, 1.0);
+  gl_FragColor = outSel == 0 ? vec4(pow(clamp(alb, 0.0, 1.0), vec3(2.2)), 1.0) : vec4(h, ro, sp, 1.0);   // colours above are sRGB; store linear
+}
+</script>
+
+<!-- Stamp pass. Deformation texel: r = height offset (m), g = pressed/compacted, b = rim already raised, a = water seeped in -->
+<script id="stampFS" type="x-shader/x-fragment">
+uniform sampler2D prev;
+uniform vec4 sA[16];      // x, z (m), angle, size (m)
+uniform vec4 sB[16];      // type, depth (m), side, distance along stroke
+uniform int count;
+uniform float L, texel, rimK, edgeSoft, treadK, kickK, lumpK;
+varying vec2 vUv;
+float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float vnoise(vec2 p){
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
+}
+float sdE(vec2 p, vec2 c, vec2 r){ p -= c; return (length(p / r) - 1.0) * min(r.x, r.y); }   // approximate ellipse distance
+// x: signed distance to the outline (m), y: depth multiplier (shape of the sole, tread lugs)
+vec2 shape(int type, vec2 q, float S, float side, float along){
+  if (type == 0){                                   // finger: round-bottomed groove
+    float r = length(q), R = 0.5 * S;
+    return vec2(r - R, sqrt(max(0.0, 1.0 - r * r / (R * R))));
+  }
+  if (type == 1){                                   // boot: forefoot, arch, heel; +x is the outer side
+    vec2 p = vec2(q.x * side, q.y);
+    float d = min(min(sdE(p, vec2(0.01, 0.17) * S, vec2(0.195, 0.31) * S), sdE(p, vec2(0.0, -0.31) * S, vec2(0.165, 0.19) * S)),
+                  sdE(p, vec2(0.035, -0.08) * S, vec2(0.13, 0.24) * S));
+    float u = p.x / S, v = p.y / S, lug;
+    if (v > -0.12){ float t = fract(v * 13.0 + abs(u) * 5.0); lug = smoothstep(0.12, 0.22, t) * smoothstep(0.62, 0.52, t); }
+    else { float t = fract(v * 11.0); lug = smoothstep(0.15, 0.25, t) * smoothstep(0.65, 0.55, t); }
+    float w = 0.82 + 0.18 * max(exp(-pow((v + 0.31) / 0.12, 2.0)), exp(-pow((v - 0.12) / 0.14, 2.0)));  // heel strike and push-off
+    return vec2(d, w * (1.0 - treadK * 0.45 * (1.0 - lug)));
+  }
+  if (type == 2){                                   // dog paw: pad, four toes, claw pricks
+    vec2 p = vec2(q.x * side, q.y);
+    float pad = sdE(p, vec2(0.0, -0.16) * S, vec2(0.30, 0.25) * S);
+    float toes = min(min(sdE(p, vec2(0.33, 0.14) * S, vec2(0.11, 0.14) * S), sdE(p, vec2(-0.33, 0.14) * S, vec2(0.11, 0.14) * S)),
+                     min(sdE(p, vec2(0.12, 0.33) * S, vec2(0.11, 0.14) * S), sdE(p, vec2(-0.12, 0.33) * S, vec2(0.11, 0.14) * S)));
+    float claws = min(min(sdE(p, vec2(0.40, 0.34) * S, vec2(0.03, 0.05) * S), sdE(p, vec2(-0.40, 0.34) * S, vec2(0.03, 0.05) * S)),
+                      min(sdE(p, vec2(0.13, 0.54) * S, vec2(0.03, 0.05) * S), sdE(p, vec2(-0.13, 0.54) * S, vec2(0.03, 0.05) * S)));
+    float d = min(min(pad, toes), claws);
+    float m = d == claws ? 1.15 : (d == pad ? 0.9 : 1.0);
+    return vec2(d, m * (0.75 + 0.25 * smoothstep(0.0, -0.06 * S, d)));
+  }
+  // tyre: short box swept along the stroke, chevron lugs keyed to distance travelled
+  float W = 0.5 * S, hl = 0.2 * S;
+  vec2 a = abs(q) - vec2(W, hl);
+  float d = length(max(a, 0.0)) + min(max(a.x, a.y), 0.0);
+  float t = fract((q.y + along + abs(q.x) * 0.6) / (0.18 * S));
+  float lug = smoothstep(0.1, 0.2, t) * smoothstep(0.55, 0.45, t) * step(0.07 * S, abs(q.x));
+  return vec2(d, (1.0 - treadK * 0.5 * (1.0 - lug)) * (0.8 + 0.2 * smoothstep(W, W * 0.7, abs(q.x))));
+}
+void main(){
+  vec4 v = texture(prev, vUv);
+  vec2 p = (vUv - 0.5) * L;
+  for (int i = 0; i < 16; i++){
+    if (i >= count) break;
+    vec4 A = sA[i], B = sB[i];
+    int type = int(B.x + 0.5);
+    vec2 d = p - A.xy; float S = A.w;
+    if (dot(d, d) > pow(S * 0.75 + B.y * 2.0 + 0.04, 2.0)) continue;
+    if (type == 4){                                 // smooth: relax toward a blurred, flatter copy
+      float m = smoothstep(0.5 * S, 0.2 * S, length(d)) * B.y;
+      vec4 bl = (texture(prev, vUv + vec2(3.0 * texel, 0.0)) + texture(prev, vUv - vec2(3.0 * texel, 0.0)) +
+                 texture(prev, vUv + vec2(0.0, 3.0 * texel)) + texture(prev, vUv - vec2(0.0, 3.0 * texel))) * 0.25;
+      v = mix(v, vec4(bl.r * 0.6, bl.g * 0.5, bl.b * 0.5, bl.a * 0.3), m * 0.5);
+      continue;
+    }
+    float ca = cos(A.z), sa = sin(A.z);
+    vec2 q = vec2(d.x * ca - d.y * sa, d.x * sa + d.y * ca);     // x = right of travel, y = forward
+    vec2 sh = shape(type, q, S, B.z, B.w);
+    float depth = B.y;
+    float mask = smoothstep(edgeSoft, -edgeSoft * 0.5, sh.x);
+    v.r = mix(v.r, min(v.r, -depth * sh.y), mask);               // press: never lifts what's already deeper
+    v.g = max(v.g, mask);
+    v.b *= 1.0 - mask;
+    v.a *= 1.0 - mask;
+    if (sh.x > 0.0){                                            // rim of displaced material
+      float wf = type == 0 ? 1.0 : (type == 1 ? 0.38 : (type == 2 ? 0.6 : 0.5));
+      float x = sh.x / max(0.006, 0.9 * depth + 0.06 * S * wf);
+      float rp = smoothstep(0.0, 0.3, x) * (1.0 - smoothstep(0.3, 1.3, x));
+      float lump = mix(1.0, 0.5 + vnoise(p * 90.0), lumpK);
+      float kick = (type == 1 || type == 2) ? 1.0 + kickK * 2.0 * smoothstep(0.25 * S, 0.55 * S, q.y) * vnoise(p * 150.0) : 1.0;
+      float rh = rimK * depth * rp * lump * kick * (1.0 - v.g);
+      float add = max(0.0, rh - v.b);                           // rims from overlapping stamps don't stack
+      v.r += add; v.b += add;
+    }
+  }
+  gl_FragColor = v;
+}
+</script>
+
+<!-- Settling. mode 1 = sand (talus slumping), 2 = mud (yield-stress ooze); seep fills deep mud prints with water -->
+<script id="relaxFS" type="x-shader/x-fragment">
+uniform sampler2D prev;
+uniform float texel, talus, rate, seep;
+uniform int mode;
+varying vec2 vUv;
+float ex(float hn, float h, float t){ float d = hn - h; return sign(d) * max(abs(d) - t, 0.0); }
+void main(){
+  vec4 c = texture(prev, vUv);
+  if (mode > 0){
+    float h = c.r, t2 = talus * 1.41421;
+    float s = ex(texture(prev, vUv + vec2(texel, 0.0)).r, h, talus) + ex(texture(prev, vUv - vec2(texel, 0.0)).r, h, talus)
+            + ex(texture(prev, vUv + vec2(0.0, texel)).r, h, talus) + ex(texture(prev, vUv - vec2(0.0, texel)).r, h, talus);
+    float sd = ex(texture(prev, vUv + vec2(texel, texel)).r, h, t2) + ex(texture(prev, vUv - vec2(texel, texel)).r, h, t2)
+             + ex(texture(prev, vUv + vec2(texel, -texel)).r, h, t2) + ex(texture(prev, vUv + vec2(-texel, texel)).r, h, t2);
+    c.r = h + rate * (s + 0.5 * sd);           // symmetric exchange, so material is conserved
+  }
+  if (seep > 0.0) c.a = clamp(c.a + seep * smoothstep(-0.006, -0.014, c.r), 0.0, 1.0);
+  gl_FragColor = c;
+}
+</script>
+
+<!-- 4x4 box downsample of the deformation height: what the hybrid's coarse grid can carry -->
+<script id="downFS" type="x-shader/x-fragment">
+uniform sampler2D src; uniform float texel;
+varying vec2 vUv;
+void main(){
+  float s = texture(src, vUv + vec2(-texel, -texel)).r + texture(src, vUv + vec2(texel, -texel)).r
+          + texture(src, vUv + vec2(-texel, texel)).r + texture(src, vUv + vec2(texel, texel)).r;
+  gl_FragColor = vec4(s * 0.25, 0.0, 0.0, 1.0);
+}
+</script>
+
+<!-- ============================ Terrain ============================ -->
+<script id="terrainVS" type="x-shader/x-vertex">
+varying vec3 vW;
+void main(){
+  vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz;    // flat quad in xz at y = 0; all relief comes from the ray march
+  gl_Position = projectionMatrix * viewMatrix * w;
+}
+</script>
+
+<script id="terrainFS" type="x-shader/x-fragment">
+uniform int view;
+uniform sampler2D baseAlb, baseDat, def, defC;
+uniform float tile, baseAmp, L, defTexel, baseTexel, top, bottom, maxSteps, aoK, wrap, compRough, water, sparkK, sunI, ambI, shadowsOn;
+uniform vec3 sunDir, sunCol, compTint, skyCol, gndCol, deepTint;
+uniform float deepScale;
+uniform vec4 cursor;
+varying vec3 vW;
+
+vec2 gXb, gYb;                         // screen-space UV gradients for the mipmapped base, valid inside loops
+float nSteps = 0.0;
+float Hb(vec2 xz){ return (textureGrad(baseDat, xz / tile, gXb, gYb).r - 0.5) * baseAmp; }
+float Hd(vec2 xz){ return textureLod(def, xz / L + 0.5, 0.0).r; }
+float H(vec2 xz){ return Hb(xz) + Hd(xz); }
+
+// March the view ray from height yTop down to yBot, then refine the crossing (secant, like occlusion parallax + relief refinement)
+vec3 trace(vec3 Pf, vec3 V, float yTop, float yBot, float stepLen){
+  float vy = min(V.y, -0.03);
+  vec3 Ps = Pf + V * max((yTop - Pf.y) / vy, -0.97 * distance(cameraPosition, Pf));
+  vec3 Pe = Pf + V * ((yBot - Pf.y) / vy);
+  float n = clamp(ceil(length(Pe.xz - Ps.xz) / stepLen), 3.0, maxSteps);
+  vec3 dP = (Pe - Ps) / n, a = Ps;
+  float da = a.y - H(a.xz);
+  if (da <= 0.0) return a;
+  for (int i = 0; i < 256; i++){
+    if (float(i) >= n) break;
+    vec3 b = a + dP; float db = b.y - H(b.xz); nSteps += 1.0;
+    if (db <= 0.0){
+      for (int k = 0; k < 5; k++){
+        vec3 m = mix(a, b, da / (da - db)); float dm = m.y - H(m.xz);
+        if (dm > 0.0){ a = m; da = dm; } else { b = m; db = dm; }
+      }
+      return mix(a, b, da / (da - db));
+    }
+    a = b; da = db;
+  }
+  return a;
+}
+// Soft shadow: march toward the sun until above the highest point of the field
+float sunShadow(vec3 P, vec3 Ld){
+  if (Ld.y <= 0.0) return 0.0;
+  float tMax = (top - P.y) / Ld.y, s = 1.0, t = 0.003;
+  for (int i = 0; i < 40; i++){
+    if (t > tMax) break;
+    vec3 p = P + Ld * t;
+    float d = p.y - H(p.xz);
+    if (d < 0.0) return 0.0;
+    s = min(s, 14.0 * d / t);
+    t += max(0.004, t * 0.12);
+  }
+  return clamp(s, 0.0, 1.0);
+}
+vec3 nrm(vec2 xz, float px){
+  float eb = max(baseTexel, 0.5 * px), ed = defTexel;
+  vec2 b = vec2(Hb(xz + vec2(eb, 0.0)) - Hb(xz - vec2(eb, 0.0)), Hb(xz + vec2(0.0, eb)) - Hb(xz - vec2(0.0, eb))) / (2.0 * eb);
+  vec2 d = vec2(Hd(xz + vec2(ed, 0.0)) - Hd(xz - vec2(ed, 0.0)), Hd(xz + vec2(0.0, ed)) - Hd(xz - vec2(0.0, ed))) / (2.0 * ed);
+  return normalize(vec3(-(b.x + d.x), 1.0, -(b.y + d.y)));
+}
+vec3 aces(vec3 x){ return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+vec3 ramp(float t){ t = clamp(t, 0.0, 1.0); return t < 0.5 ? mix(vec3(0.05, 0.1, 0.35), vec3(0.15, 0.65, 0.6), t * 2.0) : mix(vec3(0.15, 0.65, 0.6), vec3(1.0, 0.85, 0.2), t * 2.0 - 1.0); }
+
+void main(){
+  vec2 gXw = dFdx(vW.xz), gYw = dFdy(vW.xz);
+  gXb = gXw / tile; gYb = gYw / tile;
+  float px = max(length(gXw), length(gYw));
+  vec3 V = normalize(vW - cameraPosition);
+  float stepLen = max(0.0035, 0.8 * px);
+  vec3 P = trace(vW, V, top, bottom, stepLen);
+  vec2 xz = clamp(P.xz, vec2(-0.5 * L), vec2(0.5 * L));
+  vec2 duv = xz / L + 0.5, buv = xz / tile;
+
+  if (view == 3){
+    float t = nSteps / maxSteps;
+    vec3 c = t > 0.999 ? vec3(1.0, 0.16, 0.08) : mix(vec3(0.08, 0.2, 0.55), vec3(1.0, 0.82, 0.1), t);
+    gl_FragColor = vec4(c, 1.0); return;
+  }
+  if (view == 1){ gl_FragColor = vec4(pow(ramp((H(xz) - bottom) / (top - bottom)), vec3(0.85)), 1.0); return; }
+  vec3 N = nrm(xz, px);
+  if (view == 2){ gl_FragColor = vec4(N.xzy * 0.5 + 0.5, 1.0); return; }
+
+  vec3 alb = textureGrad(baseAlb, buv, gXb, gYb).rgb;
+  vec4 bd = textureGrad(baseDat, buv, gXb, gYb);
+  vec4 dv = textureLod(def, duv, 0.0);
+  float dc = textureLod(defC, duv, 0.0).r;
+  float comp = clamp(dv.g, 0.0, 1.0);
+  float rough = mix(bd.g, compRough, comp);
+  float spark = bd.b * (1.0 - comp) * sparkK;
+  alb *= mix(vec3(1.0), compTint, comp);
+  alb *= mix(vec3(1.0), deepTint, smoothstep(0.0, deepScale, -dv.r));   // deeper = bluer snow, damper sand, wetter mud
+  float wl = -0.016 + 0.01 * dv.a;                                  // water seeps into deep mud prints
+  float wm = water * smoothstep(0.1, 0.5, dv.a) * smoothstep(0.0, 0.002, wl - dv.r);
+  N = normalize(mix(N, vec3(0.0, 1.0, 0.0), wm * 0.92));
+  rough = mix(rough, 0.03, wm);
+  alb = mix(alb, vec3(0.045, 0.03, 0.017), wm);                    // silty brown water
+  float ao = clamp(1.0 + aoK * (dv.r - dc), 0.45, 1.0);           // cavities darker than their blurred surroundings
+
+  vec3 Ld = normalize(sunDir), E = -V;
+  float ndl = dot(N, Ld);
+  float dif = max((ndl + wrap) / (1.0 + wrap), 0.0);
+  float sh = 1.0;
+  if (shadowsOn > 0.5 && dif > 0.0) sh = sunShadow(vec3(xz.x, P.y + 0.0006, xz.y), Ld);
+  vec3 Hh = normalize(Ld + E);
+  float ndh = max(dot(N, Hh), 0.0);
+  float sp = mix(4.0, 1200.0, pow(1.0 - rough, 3.0));
+  float fr = 0.04 + 0.96 * pow(1.0 - max(dot(N, E), 0.0), 5.0);
+  float spec = pow(ndh, sp) * (sp + 8.0) / 25.0 * mix(0.04, 1.0, fr) * (1.0 - rough * 0.85);
+  float glint = 0.0;
+  if (spark > 0.002){                                               // crystals with their own facet normals
+    vec3 Nj = normalize(N + vec3(fract(bd.b * 17.3) - 0.5, 0.0, fract(bd.b * 29.1) - 0.5) * 1.1);
+    glint = pow(max(dot(Nj, Hh), 0.0), 700.0) * 45.0 * spark;
+  }
+  vec3 amb = mix(gndCol, skyCol, N.y * 0.5 + 0.5) * ambI * ao;
+  vec3 R = reflect(V, N);
+  vec3 sky = mix(vec3(0.22, 0.25, 0.3), skyCol * 1.25, clamp(R.y, 0.0, 1.0));
+  float refl = mix(fr * pow(1.0 - rough, 2.0) * 0.8, 0.02 + fr * 0.9, wm);   // puddles read as dark mirrors
+  vec3 col = alb * (amb + dif * sh * sunCol * sunI) + (spec + glint) * sh * step(0.0, ndl) * sunCol * sunI + sky * refl * ao;
+  col = pow(aces(col), vec3(1.0 / 2.2));
+  if (cursor.w > 0.0){
+    float r = abs(length(xz - cursor.xy) - cursor.z);
+    col = mix(col, vec3(0.95, 0.72, 0.02), (1.0 - smoothstep(px * 0.8, px * 2.4, r)) * 0.9);
+  }
+  gl_FragColor = vec4(col, 1.0);
+}
+</script>
+
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const $ = s => document.querySelector(s), src = id => document.getElementById(id).textContent;
+const L = 4, DEF_N = 1024, COARSE_N = 256, BASE_N = 1024, TILE = 2;     // tray 4 m, deformation 3.9 mm/texel, base 2 mm/texel, coarse copy for cavity shading
+const coarsePtr = matchMedia('(pointer:coarse)').matches;
+const hud = $('#hud'), busy = $('#busy'), canvas = $('#gl'), stage = $('#stage');
+
+/* ------------------------------------------------------------------ materials and tools */
+const MATS = {
+  sand: { id: 0, baseAmp: .014, rim: .4, edge: .004, tread: .25, kick: .5, lumpy: .8, relax: 1, talus: .0026, rate: .2, settle: 2.5, seep: 0, depth: 2.5,
+          compTint: [.86, .82, .78], deepTint: [.8, .74, .68], deepScale: .04, compRough: .88, wrap: .1, water: 0, spark: .35, aoK: 7,
+          note: 'Dry grains: shallow prints, crumbly rims, and walls that slump to the angle of repose and lose most tread detail.' },
+  snow: { id: 1, baseAmp: .026, rim: .07, edge: .0012, tread: .9, kick: .35, lumpy: 1, relax: 0, talus: 0, rate: 0, settle: 0, seep: 0, depth: 7,
+          compTint: [.8, .86, .97], deepTint: [.6, .8, 1], deepScale: .09, compRough: .38, wrap: .35, water: 0, spark: 1, aoK: 5,
+          note: 'Compresses instead of moving: deep, crisp prints with almost no rim. Packed snow turns blue-grey and loses its sparkle.' },
+  mud:  { id: 2, baseAmp: .016, rim: .8, edge: .0025, tread: .75, kick: .1, lumpy: .25, relax: 2, talus: .0035, rate: .06, settle: 7, seep: .55, depth: 4,
+          compTint: [.7, .68, .66], deepTint: [.72, .68, .64], deepScale: .045, compRough: .22, wrap: .05, water: 1, spark: 0, aoK: 8,
+          note: 'Pushed aside, not compressed: tall smooth rims and sharp tread. Water seeps into deep prints after a moment.' },
+};
+const TOOLS = {
+  finger: { type: 0, cont: true, spacing: .18, size: 3, min: 1, max: 20, dmul: 1, speed: .9, label: 'Width' },
+  boot:   { type: 1, cont: false, stride: 2.3, gauge: .2, toe: .07, size: 29, min: 16, max: 36, dmul: 1, speed: 1.2, label: 'Boot length' },
+  paw:    { type: 2, cont: false, stride: 4.5, gauge: .85, toe: .05, size: 8, min: 4, max: 16, dmul: .8, speed: 1.4, label: 'Paw length' },
+  tire:   { type: 3, cont: true, spacing: .12, size: 22, min: 8, max: 40, dmul: .75, speed: 1.6, label: 'Tyre width' },
+  smooth: { type: 4, cont: true, spacing: .2, size: 24, min: 5, max: 60, dmul: 0, speed: 1, label: 'Width' },
+};
+const S = { mat: 'sand', tool: 'boot', view: 0, steps: 64, shadows: true, settle: true, az: 215, el: 24, input: 'draw', depth: 2.5, size: {} };
+for (const k in TOOLS) S.size[k] = TOOLS[k].size;
+let MAT = MATS.sand;
+
+/* ------------------------------------------------------------------ renderer */
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); }
+catch (e) { busy.textContent = 'This demo needs WebGL 2.'; throw e; }
+const gl = renderer.getContext();
+if (!renderer.capabilities.isWebGL2 || !(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'))) {
+  busy.textContent = 'This browser can’t render to floating-point textures, which the deformation map needs.'; throw new Error('no float RT');
+}
+gl.getExtension('EXT_color_buffer_half_float');
+const PR_MAX = coarsePtr ? Math.min(devicePixelRatio, 1.5) : Math.min(devicePixelRatio, 2);
+let prNow = PR_MAX, prDyn = PR_MAX;
+renderer.setPixelRatio(PR_MAX);
+// Dynamic resolution: drop pixel ratio while moving if frames are slow, snap back to full for still frames
+function setPR(p) { if (Math.abs(p - prNow) < .01) return; prNow = p; renderer.setPixelRatio(p); renderer.setSize(stage.clientWidth, stage.clientHeight, false); }
+renderer.setClearColor(0x1c1f22);
+
+/* ------------------------------------------------------------------ GPU passes */
+const fsCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), fsScene = new THREE.Scene();
+const fsQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); fsQuad.frustumCulled = false; fsScene.add(fsQuad);
+function pass(mat, target) { fsQuad.material = mat; renderer.setRenderTarget(target); renderer.render(fsScene, fsCam); }
+const passMat = (fs, uniforms) => new THREE.ShaderMaterial({ uniforms, vertexShader: src('fsVS'), fragmentShader: src(fs), depthTest: false, depthWrite: false });
+const rt = (n, wrap, mips) => new THREE.WebGLRenderTarget(n, n, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, stencilBuffer: false,
+  wrapS: wrap, wrapT: wrap, magFilter: THREE.LinearFilter, minFilter: mips ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter, generateMipmaps: !!mips });
+
+const CL = THREE.ClampToEdgeWrapping, RP = THREE.RepeatWrapping;
+let cur = rt(DEF_N, CL), nxt = rt(DEF_N, CL);
+const rtC = rt(COARSE_N, CL), baseAlb = rt(BASE_N, RP, true), baseDat = rt(BASE_N, RP, true);
+baseAlb.texture.anisotropy = baseDat.texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+
+const BU = { mat: { value: 0 }, outSel: { value: 0 } };
+const SU = { prev: { value: null }, sA: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) }, sB: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) },
+  count: { value: 0 }, L: { value: L }, texel: { value: 1 / DEF_N }, rimK: { value: 0 }, edgeSoft: { value: 0 }, treadK: { value: 0 }, kickK: { value: 0 }, lumpK: { value: 0 } };
+const RU = { prev: { value: null }, texel: { value: 1 / DEF_N }, talus: { value: 0 }, rate: { value: 0 }, seep: { value: 0 }, mode: { value: 0 } };
+const DU = { src: { value: null }, texel: { value: 1 / DEF_N } };
+const baseMat = passMat('baseFS', BU), stampMat = passMat('stampFS', SU), relaxMat = passMat('relaxFS', RU), downMat = passMat('downFS', DU);
+
+function swap() { const t = cur; cur = nxt; nxt = t; U.def.value = cur.texture; }
+function genBase() { BU.mat.value = MAT.id; BU.outSel.value = 0; pass(baseMat, baseAlb); BU.outSel.value = 1; pass(baseMat, baseDat); }
+function downsample() { DU.src.value = cur.texture; pass(downMat, rtC); }
+function clearDeform() {
+  renderer.setClearColor(0x000000, 0);
+  for (const t of [cur, nxt, rtC]) { renderer.setRenderTarget(t); renderer.clear(true, false, false); }
+  renderer.setClearColor(0x1c1f22, 1); renderer.setRenderTarget(null);
+  queue.length = 0; maxDepth = 0; settleT = 0; updateRanges(); inval();
+}
+
+/* ------------------------------------------------------------------ scene */
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(42, 1, .02, 60);
+camera.position.set(.15, 1.85, 2.55);
+const controls = new OrbitControls(camera, canvas);
+controls.target.set(0, 0, .25); controls.enableDamping = true; controls.maxPolarAngle = Math.PI * .485; controls.minDistance = .2; controls.maxDistance = 9;
+
+const U = {
+  baseAlb: { value: baseAlb.texture }, baseDat: { value: baseDat.texture }, def: { value: cur.texture }, defC: { value: rtC.texture },
+  tile: { value: TILE }, baseAmp: { value: .014 }, L: { value: L }, defTexel: { value: L / DEF_N }, baseTexel: { value: TILE / BASE_N },
+  top: { value: .01 }, bottom: { value: -.01 }, maxSteps: { value: 64 }, aoK: { value: 6 }, wrap: { value: .1 },
+  compRough: { value: .8 }, compTint: { value: new THREE.Color() }, deepTint: { value: new THREE.Color() }, deepScale: { value: .05 }, water: { value: 0 }, sparkK: { value: 0 },
+  sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: new THREE.Color(1, .94, .84) }, sunI: { value: 3.1 }, ambI: { value: .75 },
+  skyCol: { value: new THREE.Color(.42, .55, .78) }, gndCol: { value: new THREE.Color(.2, .17, .14) }, shadowsOn: { value: 1 }, view: { value: 0 },
+  cursor: { value: new THREE.Vector4(0, 0, 0, 0) },        // w = 1 shows the brush ring
+};
+const terrain = new THREE.Mesh(new THREE.PlaneGeometry(L, L, 1, 1).rotateX(-Math.PI / 2),
+  new THREE.ShaderMaterial({ uniforms: U, vertexShader: src('terrainVS'), fragmentShader: src('terrainFS') }));
+terrain.frustumCulled = false; scene.add(terrain);
+
+// wooden tray so the patch edges read as a box of material, plus a floor
+const wood = new THREE.MeshStandardMaterial({ color: 0x6e4c2e, roughness: .8 }), T = .07, BH = .17, BY = .035;
+for (const [w, d, x, z] of [[L + 2 * T, T, 0, L / 2 + T / 2], [L + 2 * T, T, 0, -L / 2 - T / 2], [T, L, L / 2 + T / 2, 0], [T, L, -L / 2 - T / 2, 0]]) {
+  const b = new THREE.Mesh(new THREE.BoxGeometry(w, BH, d), wood); b.position.set(x, BY - BH / 2, z); scene.add(b);
+}
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x202326 })); floor.position.y = BY - BH; scene.add(floor);
+const grid = new THREE.GridHelper(60, 60, 0x34383d, 0x292c30); grid.position.y = BY - BH + .002; scene.add(grid);
+const sunLight = new THREE.DirectionalLight(0xfff0da, 2.4), hemi = new THREE.HemisphereLight(0xb9cde4, 0x2a241f, 1.1);
+scene.add(sunLight, hemi);
+
+/* ------------------------------------------------------------------ state */
+const queue = [];
+let maxDepth = 0, settleT = 0, dirty = true;
+const inval = () => { dirty = true; };
+controls.addEventListener('change', inval);
+
+function updateRanges() {   // vertical extent the rays must search
+  const a = .5 * MAT.baseAmp, d = maxDepth;
+  U.top.value = a + MAT.rim * d * (1 + .5 * MAT.lumpy) * (1 + 2 * MAT.kick) + .002;
+  U.bottom.value = -(a + d * 1.2 + .002);
+  updateHud();
+}
+function flush() {
+  let passes = 0;
+  while (queue.length && passes < 12) {
+    const batch = queue.splice(0, 16);
+    batch.forEach((s, i) => { SU.sA.value[i].set(s.x, s.z, s.a, s.size); SU.sB.value[i].set(s.type, s.depth, s.side, s.along); });
+    SU.count.value = batch.length; SU.prev.value = cur.texture; pass(stampMat, nxt); swap(); passes++;
+  }
+  return passes > 0;
+}
+function relax(dt) {
+  const it = MAT.relax === 1 ? 3 : 2;
+  RU.mode.value = MAT.relax; RU.talus.value = MAT.talus; RU.rate.value = MAT.rate; RU.seep.value = MAT.seep * dt / it;
+  for (let i = 0; i < it; i++) { RU.prev.value = cur.texture; pass(relaxMat, nxt); swap(); }
+}
+
+/* ------------------------------------------------------------------ drawing */
+const sizeM = () => S.size[S.tool] / 100;
+const stepOf = Tl => Tl.cont ? Math.max(.003, sizeM() * Tl.spacing) : Tl.stride * sizeM();
+const st = { on: false, x: 0, z: 0, acc: 0, fx: 0, fz: 1, fresh: true, side: 1, along: 0, pr: 1 };
+function emit(x, z, fx, fz) {
+  const Tl = TOOLS[S.tool], s = sizeM();
+  let a = Math.atan2(fx, fz), side = 1, depth = S.depth / 100 * Tl.dmul * st.pr;
+  if (!Tl.cont) {
+    side = st.side; st.side = -side;
+    const g = Tl.gauge * s * side; x += fz * g; z -= fx * g;            // step to the left or right of the path
+    a += side * Tl.toe + (Math.random() - .5) * .06; depth *= .9 + .2 * Math.random();
+  }
+  if (Tl.type === 4) depth = .55;
+  queue.push({ x, z, a, size: s, type: Tl.type, depth, side, along: st.along });
+  if (Tl.type !== 4 && depth > maxDepth) { maxDepth = depth; updateRanges(); }
+  settleT = MAT.settle; inval();
+}
+function strokeStart(p, pr) {
+  const Tl = TOOLS[S.tool];
+  Object.assign(st, { on: true, x: p.x, z: p.z, fresh: true, along: 0, pr });
+  if (Tl.cont) { st.acc = 0; emit(p.x, p.z, st.fx, st.fz); } else st.acc = stepOf(Tl) - .03;
+}
+function strokeMove(p, pr) {
+  if (!st.on) return;
+  st.pr = pr;
+  const Tl = TOOLS[S.tool], dx = p.x - st.x, dz = p.z - st.z, dist = Math.hypot(dx, dz);
+  if (dist < 1e-4) return;
+  const ux = dx / dist, uz = dz / dist;
+  if (st.fresh) { st.fx = ux; st.fz = uz; st.fresh = false; }
+  else { const k = Tl.cont ? .5 : .25; st.fx += (ux - st.fx) * k; st.fz += (uz - st.fz) * k; const n = Math.hypot(st.fx, st.fz) || 1; st.fx /= n; st.fz /= n; }
+  const step = stepOf(Tl);
+  let x = st.x, z = st.z, rem = dist;
+  while (st.acc + rem >= step) {
+    const need = step - st.acc; x += ux * need; z += uz * need; rem -= need; st.acc = 0; st.along += step;
+    emit(x, z, st.fx, st.fz);
+  }
+  st.acc += rem; st.x = p.x; st.z = p.z;
+}
+function strokeEnd() { st.on = false; }
+
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hitP = new THREE.Vector3();
+function pick(e) {
+  const r = canvas.getBoundingClientRect();
+  ndc.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  if (!ray.ray.intersectPlane(ground, hitP) || Math.abs(hitP.x) > L / 2 || Math.abs(hitP.z) > L / 2) return null;
+  return { x: hitP.x, z: hitP.z };
+}
+function setCursor(p) {
+  const Tl = TOOLS[S.tool], k = { 0: .5, 1: .5, 2: .55, 3: .5, 4: .5 }[Tl.type];
+  if (p) U.cursor.value.set(p.x, p.z, sizeM() * k, 1); else U.cursor.value.w = 0;
+  inval();
+}
+const pressure = e => e.pointerType === 'pen' && e.pressure > 0 ? .35 + .9 * e.pressure : 1;
+const pointers = new Set();
+canvas.addEventListener('pointerdown', e => {
+  pointers.add(e.pointerId);
+  if (pointers.size > 1) { strokeEnd(); return; }
+  if (S.input !== 'draw' || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  const p = pick(e); if (!p) return;
+  walkS = null; strokeStart(p, pressure(e)); setCursor(p);
+});
+canvas.addEventListener('pointermove', e => {
+  const p = (e.pointerType === 'mouse' || st.on) ? pick(e) : null;
+  if (e.pointerType === 'mouse' || st.on) setCursor(p);
+  if (st.on && pointers.size === 1 && p) strokeMove(p, pressure(e));
+});
+const pUp = e => { pointers.delete(e.pointerId); if (!pointers.size) strokeEnd(); if (e.pointerType !== 'mouse') setCursor(null); };
+canvas.addEventListener('pointerup', pUp); canvas.addEventListener('pointercancel', pUp);
+canvas.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !st.on) setCursor(null); });
+
+/* automatic walk along a meandering path */
+let walkS = null;
+function walk() {
+  if (S.tool === 'smooth') setTool('boot');
+  const pts = [], dir = Math.random() < .5 ? 1 : -1, z0 = (Math.random() - .5) * 1.4, ph = Math.random() * 6.28, amp = .25 + .3 * Math.random();
+  for (let i = 0; i <= 160; i++) { const t = i / 160; pts.push({ x: dir * (-1.8 + 3.6 * t), z: Math.max(-1.7, Math.min(1.7, z0 * (1 - .6 * t) + amp * Math.sin(ph + t * 4))) }); }
+  const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
+  walkS = { pts, cum, d: 0, i: 0 }; strokeStart(pts[0], 1);
+}
+function walkTick(dt) {
+  const w = walkS; w.d += TOOLS[S.tool].speed * dt;
+  const end = w.cum[w.cum.length - 1];
+  if (w.d >= end) { strokeMove(w.pts[w.pts.length - 1], 1); strokeEnd(); walkS = null; return; }
+  while (w.cum[w.i + 1] < w.d) w.i++;
+  const t = (w.d - w.cum[w.i]) / (w.cum[w.i + 1] - w.cum[w.i]), a = w.pts[w.i], b = w.pts[w.i + 1];
+  strokeMove({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t }, 1);
+}
+
+/* ------------------------------------------------------------------ UI */
+function pressed(group, val) { for (const b of document.querySelectorAll(`${group} button`)) b.setAttribute('aria-pressed', String((b.dataset.v ?? b.dataset.m) === String(val))); }
+function setMat(id) {
+  S.mat = id; MAT = MATS[id]; pressed('#mat', id); $('#matNote').textContent = MAT.note;
+  U.baseAmp.value = MAT.baseAmp; U.aoK.value = MAT.aoK; U.wrap.value = MAT.wrap; U.compRough.value = MAT.compRough;
+  U.compTint.value.setRGB(...MAT.compTint); U.deepTint.value.setRGB(...MAT.deepTint); U.deepScale.value = MAT.deepScale; U.water.value = MAT.water; U.sparkK.value = MAT.spark;
+  SU.rimK.value = MAT.rim; SU.edgeSoft.value = MAT.edge; SU.treadK.value = MAT.tread; SU.kickK.value = MAT.kick; SU.lumpK.value = MAT.lumpy;
+  S.depth = MAT.depth; syncDepth();
+  walkS = null; strokeEnd(); genBase(); clearDeform(); downsample();
+}
+function setTool(id) {
+  S.tool = id; pressed('#tool', id);
+  const Tl = TOOLS[id], el = $('#size');
+  el.min = Tl.min; el.max = Tl.max; el.step = Tl.max > 30 ? 1 : .5; el.value = S.size[id];
+  $('#sizeLbl').textContent = Tl.label; $('#sizeV').textContent = `${S.size[id]} cm`;
+  $('#depth').disabled = Tl.type === 4;
+  if (U.cursor.value.w) setCursor({ x: U.cursor.value.x, z: U.cursor.value.y });
+}
+function syncDepth() { $('#depth').value = S.depth; $('#depthV').textContent = `${(+S.depth).toFixed(1)} cm`; }
+function setInput(mode) {
+  S.input = mode; $('#inDraw').setAttribute('aria-pressed', String(mode === 'draw')); $('#inOrbit').setAttribute('aria-pressed', String(mode !== 'draw'));
+  if (mode === 'draw') { controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }; controls.touches = { ONE: null, TWO: THREE.TOUCH.DOLLY_ROTATE }; }
+  else { controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }; controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }; }
+  updateHud();
+}
+function setSun() {
+  const a = S.az * Math.PI / 180, e = S.el * Math.PI / 180;
+  U.sunDir.value.set(Math.cos(e) * Math.sin(a), Math.sin(e), Math.cos(e) * Math.cos(a));
+  sunLight.position.copy(U.sunDir.value).multiplyScalar(5);
+  const k = THREE.MathUtils.smoothstep(Math.sin(e), .05, .55);            // low sun: warmer, dimmer light and a paler sky
+  U.sunCol.value.setRGB(1, .6 + .34 * k, .38 + .46 * k); U.sunI.value = 3.1 * (.6 + .4 * k);
+  U.skyCol.value.setRGB(.5 - .08 * k, .53 + .02 * k, .66 + .12 * k); U.ambI.value = .62 + .13 * k;
+  sunLight.color.copy(U.sunCol.value);
+  $('#azV').textContent = `${S.az}°`; $('#elV').textContent = `${S.el}°`; inval();
+}
+let fps = 0;
+function updateHud() {
+  const rng = ((U.top.value - U.bottom.value) * 1000).toFixed(0);
+  const info = `<b>Parallax</b> · 2 triangles · rays search ${rng} mm, ≤ ${S.steps} steps`;
+  const hint = S.input === 'draw' ? (coarsePtr ? 'One finger draws · two fingers turn and zoom' : 'Drag to draw · right-drag to orbit · scroll to zoom')
+                                  : (coarsePtr ? 'One finger orbits · two fingers pan and zoom' : 'Drag to orbit · right-drag to pan · scroll to zoom');
+  const legend = S.view === 3 ? '<span class="k">Ray cost: blue few steps → yellow many → red hit the cap</span>' : '';
+  hud.innerHTML = `${info}${fps ? ` · ${fps} fps` : ''}<span class="k">${hint}</span>${legend}`;
+}
+
+for (const b of document.querySelectorAll('#mat button')) b.addEventListener('click', () => setMat(b.dataset.v));
+for (const b of document.querySelectorAll('#tool button')) b.addEventListener('click', () => setTool(b.dataset.v));
+for (const b of document.querySelectorAll('#view button')) b.addEventListener('click', () => { S.view = +b.dataset.v; U.view.value = S.view; pressed('#view', S.view); updateHud(); inval(); });
+$('#size').addEventListener('input', e => { S.size[S.tool] = +e.target.value; $('#sizeV').textContent = `${S.size[S.tool]} cm`; if (U.cursor.value.w) setCursor({ x: U.cursor.value.x, z: U.cursor.value.y }); });
+$('#depth').addEventListener('input', e => { S.depth = +e.target.value; syncDepth(); });
+$('#steps').addEventListener('input', e => { S.steps = +e.target.value; U.maxSteps.value = S.steps; $('#stepsV').textContent = S.steps; updateHud(); inval(); });
+$('#shadows').addEventListener('change', e => { U.shadowsOn.value = e.target.checked ? 1 : 0; inval(); });
+$('#settle').addEventListener('change', e => { S.settle = e.target.checked; });
+$('#az').addEventListener('input', e => { S.az = +e.target.value; setSun(); });
+$('#el').addEventListener('input', e => { S.el = +e.target.value; setSun(); });
+$('#walk').addEventListener('click', walk);
+$('#clear').addEventListener('click', () => { walkS = null; strokeEnd(); clearDeform(); downsample(); });
+$('#inDraw').addEventListener('click', () => setInput('draw'));
+$('#inOrbit').addEventListener('click', () => setInput('orbit'));
+
+/* ------------------------------------------------------------------ render loop */
+function render() { renderer.setRenderTarget(null); renderer.render(scene, camera); }
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  if (!w || !h) return;
+  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); inval();
+}
+new ResizeObserver(resize).observe(stage);
+
+let last = performance.now(), fpsN = 0, fpsT = 0, lastChange = 0, lastRender = 0, slowN = 0, fastN = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  if (walkS) walkTick(dt);
+  let changed = flush();
+  if (settleT > 0) {
+    settleT -= dt;
+    if (S.settle && (MAT.relax || MAT.seep)) { relax(dt); changed = true; }
+  }
+  if (changed) { downsample(); dirty = true; }
+  controls.update();
+  if (camera.position.y < U.top.value + .03) camera.position.y = U.top.value + .03;   // keep the eye above the slab
+  if (!dirty) {
+    if (fps && now - fpsT > 600) { fps = 0; fpsN = 0; updateHud(); }
+    if (prNow < PR_MAX && now - lastChange > 250) { setPR(PR_MAX); render(); }   // sharp still frame
+    return;
+  }
+  dirty = false;
+  if (now - lastChange < 120) {                     // continuous: adapt resolution to frame time
+    const ms = now - lastRender;
+    if (ms > 26) slowN++; else if (ms < 18) fastN++;
+    if (slowN > 6) { prDyn = Math.max(PR_MAX * .5, prDyn * .85); slowN = fastN = 0; }
+    else if (fastN > 40) { prDyn = Math.min(PR_MAX, prDyn * 1.1); slowN = fastN = 0; }
+    setPR(prDyn);
+  }
+  lastChange = lastRender = now; render();
+  fpsN++; if (now - fpsT > 500) { const f = Math.round(fpsN * 1000 / (now - fpsT)); fpsT = now; fpsN = 0; if (f !== fps) { fps = f; updateHud(); } }
+}
+
+/* ------------------------------------------------------------------ start */
+$('#steps').value = S.steps; $('#stepsV').textContent = S.steps; $('#az').value = S.az; $('#el').value = S.el;
+pressed('#view', 0); setInput('draw'); setTool('boot'); setSun(); setMat('sand'); updateHud(); resize();
+busy.remove();
+requestAnimationFrame(t => { last = t; frame(t); setTimeout(walk, 350); });
+// console hook: __sandbox.simulate(3) fast-forwards a walk and settling by 3 s (handy on slow GPUs)
+window.__sandbox = { S, U, walk, setMat, setTool, camera, controls, queue: () => queue.length,
+  simulate(sec) { for (let t = 0; t < sec; t += 1 / 30) { if (walkS) walkTick(1 / 30); flush(); if (settleT > 0) { settleT -= 1 / 30; if (S.settle && (MAT.relax || MAT.seep)) relax(1 / 30); } } downsample(); inval(); } };
+</script>
+</body>
+</html>
