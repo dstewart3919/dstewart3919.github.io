@@ -26,8 +26,9 @@ Object.assign(GameEngine,{
     for(let cz=0;cz<16;cz++) for(let cx=0;cx<16;cx++){ const c=cz*16+cx, i1=Math.min(N-1,cx*16+16), j1=Math.min(N-1,cz*16+16); let lo=1e9, hi=-1e9, w=0;
       for(let j=cz*16;j<=j1;j++) for(let i=cx*16;i<=i1;i++){ const k=j*N+i, h=HW[k]; if(h<lo) lo=h; if(h>hi) hi=h; if(!w&&((sea&&OC[k])||(WD?WD[k*4]>.01:true))) w=1; }
       let x0=((cx*16+.5)/N-.5)*S, x1=((i1+.5)/N-.5)*S, z0=((cz*16+.5)/N-.5)*S, z1=((j1+.5)/N-.5)*S, y0=lo-1, y1=hi+3; if(sea) y1=Math.max(y1,3);
-      if(cx===0||cx===15||cz===0||cz===15){ w=1; y0=Math.min(y0,-2); y1=Math.max(y1,3); if(cx===0) x0=-1e7; if(cx===15) x1=1e7; if(cz===0) z0=-1e7; if(cz===15) z1=1e7; }   /* the rim carries the skirt to the horizon */
+      const BR=this.bendR||0; if(cx===0||cx===15||cz===0||cz===15){ w=1; y0=Math.min(y0,-2); y1=Math.max(y1,3); if(!BR){ if(cx===0) x0=-1e7; if(cx===15) x1=1e7; if(cz===0) z0=-1e7; if(cz===15) z1=1e7; } }   /* flat world: the rim carries the skirt to the horizon */
       const vb=V&&V.box&&V.ch&&V.ch[c]&&V.ch[c].length?V.box[c]:null; if(vb){ x0=Math.min(x0,vb[0]); y0=Math.min(y0,vb[1]); z0=Math.min(z0,vb[2]); x1=Math.max(x1,vb[3]); y1=Math.max(y1,vb[4]); z1=Math.max(z1,vb[5]); }
+      if(BR){ const rm=Math.hypot(Math.max(Math.abs(x0),Math.abs(x1)),Math.max(Math.abs(z0),Math.abs(z1))); y0-=rm*rm/(2*BR)*1.1+.5; }   /* on the planet the far corner of a bucket sits lower: its box reaches down to it */
       B.set([x0,y0,z0,x1,y1,z1],c*6); wet[c]=w; }
     const o=this.bk||{}; this.bk={B,wet,tree:FXR.bvh.build(B,256),ids:new Int32Array(256),vis:o.vis||new Uint8Array(256),visS:o.visS||new Uint8Array(256),visR:o.visR||new Uint8Array(256),nVis:256,nWet:0,tests:0,draws:0}; this.bkDirty=false; },
   /* flags for the buckets a view can see. slot 0 = the camera (kept for plants and the read-out), 1 = scratch for shadow cascades, 2 = the sea mirror */
@@ -79,7 +80,7 @@ Object.assign(GameEngine,{
         add(kind,x,y,z,s,{tilt:kind?geH(q,7,13)*1.4:0,w:(geH(q,9,14)-.5)*1.2,ph:q,bob:.4+geH(q,2,15)*.8,bw:.5+geH(q,4,16),tile:clamp(s*.9,1.4,4)}); }
       /* two of middle size, high over the island */
       add(0,sp[0]*.35,gy(sp[0]*.35,sp[2]*.35)+46,sp[2]*.35,13,{w:.1,bob:2,bw:.3,col:GP_COL[3],mat:4,tile:9}); add(1,-sp[0]*.3,gy(-sp[0]*.3,60*k)+60,60*k,10,{tilt:.7,w:.15,ph:1,col:GP_COL[4],mat:18,tile:8}); }
-    const n=L.length, B=new Float32Array(Math.max(1,n)*6); L.forEach((o,i)=>{ const b=o.br+.5; B.set([o.x-b,o.y0-b-o.bob,o.z-b,o.x+b,o.y0+b+o.bob,o.z+b],i*6); });
+    const n=L.length, B=new Float32Array(Math.max(1,n)*6); const BR=this.bendR||0; L.forEach((o,i)=>{ const b=o.br+.5, rm=Math.hypot(o.x,o.z)+b, dp=BR?rm*rm/(2*BR)*1.1:0; B.set([o.x-b,o.y0-b-o.bob-dp,o.z-b,o.x+b,o.y0+b+o.bob,o.z+b],i*6); });
     this.ob={list:L,B,tree:FXR.bvh.build(B,n),ids:new Int32Array(n+2)}; this.objUpdate(this.time||0);
     if(!this.gm){
       /* One vertex buffer per shape, shared by every copy of it. Each copy is 16 floats in an instance buffer (centre + grid size, rotation as a quaternion, scale + lift, colour + glow),
@@ -93,8 +94,8 @@ Object.assign(GameEngine,{
       this.gm={sph:mk(FXR.geo.sph(96,64),48),ball:mk(FXR.geo.sph(24,16),GP_MAX),box:mk(FXR.geo.box(),64),tor:mk(FXR.geo.torus(1,.22,96,28),48),cap:mk(cap,2)};
       const VS=`#version 300 es
         precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec4 iC; layout(location=3) in vec4 iQ; layout(location=4) in vec4 iS; layout(location=5) in vec4 iK;
-        uniform mat4 uVP; out vec3 vW,vN,vL,vM; out vec4 vK; flat out vec4 vQ; out float vG; vec3 rot(vec4 q,vec3 v){ return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v); }
-        void main(){ vec3 l=(aP+vec3(0.,iS.w,0.))*iS.xyz; vL=l; vM=normalize(aN/iS.xyz); vW=iC.xyz+rot(iQ,l); vN=rot(iQ,vM); vK=iK; vQ=iQ; vG=iC.w; gl_Position=uVP*vec4(vW,1.); }`;
+        uniform mat4 uVP; ${GE_BEND} out vec3 vW,vN,vL,vM; out vec4 vK; flat out vec4 vQ; out float vG; vec3 rot(vec4 q,vec3 v){ return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v); }
+        void main(){ vec3 l=(aP+vec3(0.,iS.w,0.))*iS.xyz; vL=l; vM=normalize(aN/iS.xyz); vW=iC.xyz+rot(iQ,l); vN=rot(iQ,vM); vK=iK; vQ=iQ; vG=iC.w; gl_Position=uVP*vec4(geBend(vW),1.); }`;
       /* RULE FOR ROUND AND FREE-STANDING SHAPES: never wrap a texture round a sphere with latitude / longitude coordinates (it pinches at the poles and leaves a seam).
          A tileable material is laid on from three sides in the object's own space and the three are blended by which way the surface faces, so there is no seam, no pinch,
          and the texture turns with the object. Each side gets parallax (the lookup slides toward the eye by the material's height) and the material's normal map.
@@ -154,8 +155,8 @@ Object.assign(GameEngine,{
         vec3 g=uGB.y>0.?texture(uMac,vW.xz/uS+.5).rgb:vec3(.45,.4,.32); g*=g; float rootK=t.g*(vI.y>.5?.35:1.);   /* bushes: mostly soil and litter */
         vec3 alb=mix(g*.55,mix(vec3(.05,.034,.022),vec3(.13,.09,.06),t.r),rootK)*t.b; int ci; float sh=geShadow(vW,n,ci), nl=max(dot(n,uSunL),0.);
         vec3 c=alb*(uSunC*nl*sh+mix(uAmbG,uAmbS,n.y*.5+.5)); o0=vec4(geFog(c*uExp,V,dist),t.a*(1.-smoothstep(uFade*.75,uFade,dist))); }`,`#version 300 es
-      precision highp float; precision highp sampler2D; layout(location=0) in vec2 aP; layout(location=1) in vec4 i0; layout(location=2) in vec4 i1; uniform mat4 uVP; uniform sampler2D uT; uniform float uS; out vec3 vW; out vec2 vUv,vT; out vec4 vI;
-      void main(){ float c=cos(i0.w), s=sin(i0.w); vec2 xz=i0.xy+vec2(c*aP.x+s*aP.y,-s*aP.x+c*aP.y)*i0.z; vW=vec3(xz.x,texture(uT,xz/uS+.5).r+.05,xz.y); vUv=aP*.5+.5; vT=vec2(c,s); vI=i1; gl_Position=uVP*vec4(vW,1.); }`);
+      precision highp float; precision highp sampler2D; layout(location=0) in vec2 aP; layout(location=1) in vec4 i0; layout(location=2) in vec4 i1; uniform mat4 uVP; uniform sampler2D uT; uniform float uS; ${GE_BEND} out vec3 vW; out vec2 vUv,vT; out vec4 vI;
+      void main(){ float c=cos(i0.w), s=sin(i0.w); vec2 xz=i0.xy+vec2(c*aP.x+s*aP.y,-s*aP.x+c*aP.y)*i0.z; vW=vec3(xz.x,texture(uT,xz/uS+.5).r+.05,xz.y); vUv=aP*.5+.5; vT=vec2(c,s); vI=i1; gl_Position=uVP*vec4(geBend(vW),1.); }`);
     this.rt={tex,vao,ib,ia,cap,prog,n:0}; },
   rootsDraw(P,U){ const V=this.veg; if(!P.roots||!P.plants||!V||!V.sets.length||V.queue.length||!this.eye) return; if(!this.rt) this.rootsInit(); const R=this.rt, A=R.ia, eye=this.eye, far=95, rs=P.rootSize||1; let n=0;
     for(let k=0;k<3&&k<V.sets.length;k++) for(const va of V.sets[k].vars){ const b=va.bk&&va.bk[0]; if(!b||!b.n) continue; const a=b.arr; for(let q=0;q<b.n&&n<R.cap;q++){ const o=q*8, x=a[o], z=a[o+2]; if(Math.hypot(x-eye[0],z-eye[2])>far) continue; const hg=a[o+6], i=n++*8;
@@ -190,10 +191,10 @@ Object.assign(GameEngine,{
     F.yaw+=F.yawV*dt; F.pitch=clamp(F.pitch+F.pitchV*dt,-1.45,1.45); F.roll+=((-F.yawV*.42)-F.roll)*Math.min(1,dt*2.5); const damp=Math.exp(-dt*3.2); F.yawV*=damp; F.pitchV*=damp;
     const cp=Math.cos(F.pitch), lim=this.S*12; F.x=clamp(F.x+Math.sin(F.yaw)*cp*F.speed*dt,-lim,lim); F.y+=Math.sin(F.pitch)*F.speed*dt; F.z=clamp(F.z+Math.cos(F.yaw)*cp*F.speed*dt,-lim,lim);
     const g=Math.max(this.hAt(F.x,F.z),this.waterAt(F.x,F.z),this.baseWater?0:-1e9)+2; if(F.y<g){ F.y=g; if(F.pitch<0) F.pitch*=Math.exp(-dt*5); }   /* skims the ground and the sea instead of passing through */
-    F.y=Math.min(F.y,9000); },
+    F.y=Math.min(F.y,P.planet?P.planetR*3000:9000); },
   /* in player mode the rest of the engine sees a short camera distance, so detail levels, depth range and mesh density follow the pill, not the orbit sliders */
   playView(P){ const Y=this.ply; if(!Y||!(Y.on||Y.fly)) return P; const Q=Object.create(P);
-    if(Y.fly&&this.fly){ const F=this.fly, agl=F.y-Math.max(this.hAt(F.x,F.z),this.baseWater?0:-1e9); Q.camDist=clamp(agl*1.3+4,6,4000); Q.pitch=clamp(-F.pitch*57.3,4,80); Q.tx=F.x; Q.tz=F.z; return Q; } Q.camDist=Y.fp?3:Y.camD+1; Q.pitch=Y.fp?clamp(-Y.fpPitch*57.3,4,80):clamp(Y.pitch*57.3,4,80); Q.tx=Y.pos[0]; Q.tz=Y.pos[2]; return Q; },
+    if(Y.fly&&this.fly){ const F=this.fly, agl=F.y-Math.max(this.hAt(F.x,F.z),this.baseWater?0:-1e9); Q.camDist=clamp(agl*1.3+4,6,1e6); Q.pitch=clamp(-F.pitch*57.3,4,80); Q.tx=F.x; Q.tz=F.z; return Q; } Q.camDist=Y.fp?3:Y.camD+1; Q.pitch=Y.fp?clamp(-Y.fpPitch*57.3,4,80):clamp(Y.pitch*57.3,4,80); Q.tx=Y.pos[0]; Q.tz=Y.pos[2]; return Q; },
   playCam(P,eye,ta){ const Y=this.ply; this.camUp=null; if(Y&&Y.fly&&this.fly){ const F=this.fly, cp=Math.cos(F.pitch), f=[Math.sin(F.yaw)*cp,Math.sin(F.pitch),Math.cos(F.yaw)*cp], rl=Math.hypot(f[0],f[2])||1e-6, r=[-f[2]/rl,0,f[0]/rl], u=[r[1]*f[2]-r[2]*f[1],r[2]*f[0]-r[0]*f[2],r[0]*f[1]-r[1]*f[0]], cb=Math.cos(F.roll), sb=Math.sin(F.roll);
       eye[0]=F.x; eye[1]=F.y; eye[2]=F.z; ta[0]=F.x+f[0]; ta[1]=F.y+f[1]; ta[2]=F.z+f[2]; this.camUp=[u[0]*cb+r[0]*sb,u[1]*cb+r[1]*sb,u[2]*cb+r[2]*sb]; return; }   /* the up direction leans into the turn */
     if(!Y||!Y.on) return; const p=Y.pos, fx=-Math.sin(Y.yaw), fz=-Math.cos(Y.yaw);
@@ -252,7 +253,7 @@ Object.assign(GameEngine,{
             const nx=dx/l, ny=dy/l, nz=dz/l, ka=b.m/(a.m+b.m), kb=1-ka; a.p[0]+=nx*d*ka; a.p[1]+=ny*d*ka; a.p[2]+=nz*d*ka; b.p[0]-=nx*d*kb; b.p[1]-=ny*d*kb; b.p[2]-=nz*d*kb;
             const res=RP.resolveContact({mass:a.m,v:{x:a.v[0],y:a.v[1],z:a.v[2]}},{mass:b.m,v:{x:b.v[0],y:b.v[1],z:b.v[2]}},{x:nx,y:ny,z:nz},P.shotBounce,.4); a.v[0]=res.va.x; a.v[1]=res.va.y; a.v[2]=res.va.z; b.v[0]=res.vb.x; b.v[1]=res.vb.y; b.v[2]=res.vb.z; } } }
     for(const b of A){ const q=b.q, x=q[0], y=q[1], z=q[2], w=q[3], R=b.R; R[0]=1-2*(y*y+z*z); R[1]=2*(x*y-z*w); R[2]=2*(x*z+y*w); R[3]=2*(x*y+z*w); R[4]=1-2*(x*x+z*z); R[5]=2*(y*z-x*w); R[6]=2*(x*z-y*w); R[7]=2*(y*z+x*w); R[8]=1-2*(x*x+y*y); } },
-  playUpdate(dt,P){ const Y=this.playInit(); this.playSync(P); const sig=(P.floaters?1:0)+'|'+this.genN; if(sig!==this.obSig&&this.HW){ this.obSig=sig; this.objBuild(P); }
+  playUpdate(dt,P){ const Y=this.playInit(); this.playSync(P); const sig=(P.floaters?1:0)+'|'+this.genN+'|'+(this.bendR||0); if(sig!==this.obSig&&this.HW){ this.obSig=sig; this.objBuild(P); }
     if(Y.fly) this.flyStep(dt,P);
     Y.acc=Math.min(Y.acc+dt,4*GP_H); while(Y.acc>=GP_H){ Y.acc-=GP_H; this.objUpdate((this.ptime=(this.ptime||0)+GP_H)); if(Y.on) this.playStep(P,GP_H); this.ballsStep(P,GP_H); } },
 
@@ -277,7 +278,7 @@ Object.assign(GameEngine,{
   /* pinch or wheel: in player mode it moves the chase camera in and out, and all the way in is first person */
   zoom(f,P){ const Y=this.ply; if(Y&&Y.fly&&this.fly){ this.fly.speed=clamp((this.fly.speed+4)/f-4,0,400); return null; }
     if(Y&&Y.on){ if(Y.fp){ if(f>1.02){ Y.fp=false; Y.camD=1.6; P.camMode=GE_CAM[1]; return ['camMode']; } return null; } Y.camD=clamp(Y.camD*f,.9,16); if(Y.camD<=.95){ Y.fp=true; P.camMode=GE_CAM[2]; return ['camMode']; } return null; }
-    P.camDist=clamp(P.camDist*f,15,4000); return ['camDist']; }
+    P.camDist=clamp(P.camDist*f,15,P.planet?P.planetR*6000:4000); return ['camDist']; }
 });
 
 /* hooks into the engine: the play layer rides on its update, input, world generation and read-out */
@@ -322,6 +323,7 @@ GameEngine.texMB=function(P){ const mip=1.333, r=+P.texRes||256, m=this.mac?this
     if(Y.on||Y.fly) return; return ptrUp.call(this,e,P); };
   G.hud=function(){ let s=hud.call(this); const K=this.bk, Y=this.ply, P=typeof state!=='undefined'&&state.game_engine?state.game_engine.fx:null; if(!K||!P||!P.playHud) return s;
     s+=` || buckets ${K.nVis}/256 in view (${K.tests} plane tests, ${K.draws} grid draws), water in ${K.nWet} · ${this.ob?(this.ob.drawn||0)+'/'+this.ob.list.length:0} objects in view (${this.ob?this.ob.inst||0:0} copies in ${this.ob?this.ob.calls||0:0} calls), ${this.balls?this.balls.length:0}/${GP_MAX} shots`;
+    if(this.planetInfo) s+=` \u00b7 ${this.planetInfo}`;
     if(this.budget) s+=` \u00b7 budget ${this.budget.calls} calls, ${Math.round(this.budget.tris/1000)}k triangles, about ${this.budget.texMB} MB of textures`;
     if(this.mac&&this.mac.ok) s+=` · ground baked ${this.mac.res}² (${this.macN||0}x), used beyond ${P.macroNear} m`;
     if(this.relInfo) s+=` · ${this.relInfo}`;
