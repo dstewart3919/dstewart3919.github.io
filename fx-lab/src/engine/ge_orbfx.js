@@ -1,4 +1,4 @@
-/* GAME ENGINE — effect sphere: FX Lab's object effects, shown one at a time on a large floating sphere.
+/* GAME ENGINE — effect object: FX Lab's object effects, shown one at a time on a large floating object (the effect's own model, or a standard sphere, cube or torus).
    ---------------------------------------------------------------------
    HOW TO ADD AN EFFECT   Push one entry onto GE_ORBFX:
        { name, from, blend, glsl }
@@ -35,6 +35,12 @@ const GE_ORBFX=[
         a=min(a,3.); float f=fres(n,V,3.); gEm=mix(vec3(.5,.3,1.),vec3(.8,.9,1.2),min(a*.4,1.))*(a*1.1+f*.6)+vec3(.02,.01,.06); return vec4(0.,0.,0.,clamp(a*.5+f*.45+.04,0.,1.)); }` },
   /* ---- v67: twelve more from the Effects list. shape: the shared mesh it is drawn on (sphere, cube, card, torus, knot); morph: the sphere mesh eases into a cube and back;
           sway: the card tilts to show its foil; twoSided: holes show the inside wall. Helpers: vor() = 3D cells (F1, F2-F1, id), h31() = hash, toL() = world to the shape's own frame */
+  { name:'Magma (lit crust, glowing cracks)', from:'Lava Flow', blend:'opaque', glsl:`
+      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 q=p*3.; float cr=abs(fbm(q+fbm(q*1.7+t*.03,3),4)/.94-.5)*2., crack=1.-smoothstep(0.,.13+.05*sin(t*.7),cr);
+        gLit=1.; gEm=mix(vec3(2.4,.5,.05),vec3(3.4,1.7,.4),crack)*crack*(1.4+.5*sin(t*1.3+q.x*2.)); return vec4(vec3(.05,.045,.04)*(.6+.8*fbm(q*5.,3)),1.); }` },
+  { name:'Reflect (glossy gradient)', from:'Reflect (Codevember 2022)', blend:'opaque', glsl:`
+      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 R=reflect(V,n); float g=toL(n).y*.5+.5; vec3 pal=mix(vec3(.95,.35,.55),vec3(.25,.45,1.),g); pal=mix(pal,vec3(1.,.8,.35),smoothstep(.6,1.,fres(n,V,1.5)));   /* gradient paint under a clear glossy coat */
+        float F=.08+.92*fres(n,V,4.); gLit=.7; gEm=skyC(R,.5)*F*1.2+uSunC*pow(max(dot(R,uSunL),0.),400.)*3.; return vec4(pal,1.); }` },
   { name:'Magma (cracked plates)', from:'Magma (Codevember)', blend:'opaque', glsl:`
       vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 v=vor(p*3.2); float crack=1.-smoothstep(0.,.09,v.y), pulse=.75+.25*sin(t*1.6+v.z*6.28);
         gLit=1.; gEm=mix(vec3(3.,.6,.06),vec3(4.,2.,.5),crack*crack)*crack*pulse*1.5+vec3(1.2,.2,.02)*smoothstep(.25,0.,v.y)*.25*pulse;
@@ -68,15 +74,15 @@ const GE_ORBFX=[
         vec3 rf=vec3(skyC(refract(V,n,.69),1.).r,skyC(refract(V,n,.68),1.).g,skyC(refract(V,n,.667),1.).b)*mix(vec3(1.),hue,.6+.3*th);
         float F=.04+.96*fres(n,V,5.), cs=pow(max(noise(p*6.+t*.3)*.5+noise(p*13.-t*.2)*.5,0.),4.)*6.; gEm=mix(rf*(1.+cs*hue),skyC(reflect(V,n),0.),F); return vec4(0.,0.,0.,.88); }` },
   { name:'Tesseract (infinity mirror)', from:'Tesseract (Codevember)', blend:'opaque', shape:'cube', glsl:`
-      float e2(vec3 q){ vec3 e=.78-abs(q); return e.x+e.y+e.z-min(e.x,min(e.y,e.z))-max(e.x,max(e.y,e.z)); }   /* distance to the nearest edge on the face q lies on */
-      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 rd=toL(V), ro=p, acc=vec3(0.); float w=1.;
-        for(int b=0;b<6;b++){ vec3 tx=(sign(rd)*.78-ro)/rd; float tt=min(tx.x,min(tx.y,tx.z)); vec3 h=ro+rd*tt; float ed=e2(h);
+      float e2(vec3 q){ vec3 e=uHalf-abs(q); return e.x+e.y+e.z-min(e.x,min(e.y,e.z))-max(e.x,max(e.y,e.z)); }   /* distance to the nearest edge on the face q lies on */
+      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 rd=toL(V), ro=clamp(p,-uHalf*.999,uHalf*.999), acc=vec3(0.); float w=1.;   /* any model is a window into a mirrored box its own size */
+        for(int b=0;b<6;b++){ vec3 tx=(sign(rd)*uHalf-ro)/rd; float tt=min(tx.x,min(tx.y,tx.z)); vec3 h=ro+rd*tt; float ed=e2(h);
           acc+=w*(.5+.5*cos(6.2832*(float(b)*.13+t*.05+vec3(0.,.33,.67))))*exp(-ed*ed*1500.)*2.5; vec3 m=1.-step(vec3(tt+1e-4),tx); rd*=1.-2.*m; ro=h; w*=.7; }
-        float ed0=e2(p); gLit=.3; gEm=acc+vec3(2.4,2.,3.)*exp(-ed0*ed0*2500.)*1.5+skyC(reflect(V,n),1.)*fres(n,V,4.)*.5; return vec4(vec3(.02),1.); }` },
+        float ed0=max(uHalf.x-abs(p.x),max(uHalf.y-abs(p.y),uHalf.z-abs(p.z)))<.01?e2(p):1.; gLit=.3; gEm=acc+vec3(2.4,2.,3.)*exp(-ed0*ed0*2500.)*1.5+skyC(reflect(V,n),1.)*fres(n,V,4.)*.5; return vec4(vec3(.02),1.); }` },
   { name:'Hollow (cut shells)', from:'Hollow (Codevember)', blend:'opaque', twoSided:true, glsl:`
       vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 v=vor(p*2.2); if(v.x<.3) discard; float lines=0.;
         for(int i=0;i<4;i++){ vec3 ax=normalize(vec3(h31(vec3(i,1,1))-.5,h31(vec3(i,2,1))-.5,h31(vec3(i,3,1))-.5)); lines=max(lines,1.-smoothstep(0.,.006,abs(dot(p,ax)))); }
-        if(dot(toL(n),p)<0.){ gLit=.3; gEm=vec3(3.,1.8,.8)*(.5+.5*sqrt(max(-p.y,0.)))*.8; return vec4(.9,.7,.5,1.); }   /* inside: lit volume */
+        if(uSide<.5){ gLit=.3; gEm=vec3(3.,1.8,.8)*(.5+.5*sqrt(max(-p.y,0.)))*.8; return vec4(.9,.7,.5,1.); }   /* inside: lit volume */
         gLit=1.; gEm=vec3(2.5,1.5,.6)*(1.-smoothstep(.3,.36,v.x))*.8; return vec4(vec3(.85,.84,.8)*(1.-.75*lines),1.); }` },
   { name:'Fibonacci strands (torus)', from:'Fibonacci Strands (Generative 2026)', blend:'opaque', shape:'torus', glsl:`
       vec4 fx(vec3 p,vec3 n,vec3 V,float t){ float u=atan(p.z,p.x); vec2 q=vec2(length(p.xz)-.68,p.y); float v=atan(q.y,q.x), a1=(v+3.*u+t*.1)/6.2832*34., a2=(v-2.*u-t*.07)/6.2832*21.;
@@ -85,7 +91,7 @@ const GE_ORBFX=[
   { name:'Mirage card (holographic foil)', from:'Mirage (Codevember), the card only', blend:'opaque', shape:'card', sway:true, glsl:`
       vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 ln=toL(n), lv=toL(V); vec2 uv=p.xy/vec2(.62,1.);
         vec3 foil=.5+.5*cos(6.2832*(dot(reflect(lv,ln),vec3(.3,.5,.8))*1.5+uv.y*.6+uv.x*.3+vec3(0.,.33,.67))); float spk=step(.985,h31(vec3(floor(uv*60.),floor(t*4.))));
-        if(abs(ln.z)<.5){ gLit=1.; return vec4(.8,.75,.6,1.); }   /* the card's edge */
+        if(uHalf.z<.1&&abs(ln.z)<.5){ gLit=1.; return vec4(.8,.75,.6,1.); }   /* the card's edge */
         if(ln.z>0.){ vec2 s=uv-vec2(0.,.15); float sun=smoothstep(.42,.4,length(s))*clamp(step(.5,fract(s.y*14.-t*.3))+step(0.,s.y),0.,1.);
           vec3 art=mix(mix(vec3(.9,.2,.6),vec3(.1,.05,.3),uv.y*.5+.5),mix(vec3(1.,.85,.2),vec3(1.,.2,.5),clamp(.5-s.y*1.2,0.,1.)),sun);
           if(uv.y<-.25){ vec2 g=vec2(uv.x/(-uv.y+.05),1./(-uv.y+.05)+t*1.5); art=mix(vec3(.05,0.,.12),vec3(1.,.2,.9),max(1.-smoothstep(0.,.08,abs(fract(g.x*2.)-.5)),1.-smoothstep(0.,.08,abs(fract(g.y)-.5)))); }
@@ -102,8 +108,8 @@ const GE_ORBFX=[
         gEm=mix(rf*vec3(.85,.95,1.),skyC(reflect(V,n),0.),F)+vec3(.8,.9,1.)*max(rip,0.)*.35; return vec4(0.,0.,0.,.55+.4*F); }` },
   { name:'Neural sphere (firing nodes)', from:'Neural Sphere', blend:'opaque', twoSided:true, glsl:`
       float segD(vec3 p,vec3 a,vec3 b){ vec3 pa=p-a, ba=b-a; return length(pa-ba*clamp(dot(pa,ba)/dot(ba,ba),0.,1.)); }
-      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 q=p*3., i=floor(q), c1=vec3(0.), c2=vec3(0.); float d1=9., d2=9., id=0., id2=0.;   /* the two nearest nodes, on the sphere, and the link between them */
-        for(int z=-1;z<=1;z++) for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec3 g=i+vec3(x,y,z), c=normalize(g+vec3(h31(g),h31(g+17.3),h31(g+41.9))*.8+.1)*3.; float d=dot(q-c,q-c);
+      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 ln=toL(n)*(uSide>.5?1.:-1.), q=p*3., i=floor(q), c1=vec3(0.), c2=vec3(0.); float d1=9., d2=9., id=0., id2=0.;   /* the two nearest nodes, on the sphere, and the link between them */
+        for(int z=-1;z<=1;z++) for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec3 g=i+vec3(x,y,z), c=g+vec3(h31(g),h31(g+17.3),h31(g+41.9))*.8+.1; c-=ln*dot(c-q,ln); float d=dot(q-c,q-c);   /* each node laid onto the surface here, so every model carries them */
           if(d<d1){ d2=d1; c2=c1; id2=id; d1=d; c1=c; id=h31(g+5.1); } else if(d<d2){ d2=d; c2=c; id2=h31(g+5.1); } }
         float node=1.-smoothstep(.16,.2,sqrt(d1)), ld=segD(q,c1,c2), link=1.-smoothstep(.05,.08,ld); if(node<.5&&link<.5) discard;
         float f1=pow(max(sin(t*.8+id*60.),0.),30.), f2=pow(max(sin(t*.8+id2*60.),0.),30.), along=clamp(dot(q-c2,c1-c2)/dot(c1-c2,c1-c2),0.,1.);
@@ -111,7 +117,7 @@ const GE_ORBFX=[
         gLit=node>.5?1.:.5; gEm=vec3(.6,.85,1.6)*(node*f1*3.+pulse*2.5)+skyC(reflect(V,n),1.)*node*fres(n,V,3.)*.6; return vec4(node>.5?vec3(.03,.035,.045):vec3(.25,.3,.4),1.); }` },
   { name:'Bolt (lightning in glass)', from:'Bolt (Codevember 2026)', blend:'alpha', glsl:`
       vec4 fx(vec3 p,vec3 n,vec3 V,float t){ float s=fract(t*.25), ch=smoothstep(0.,.25,s)*(1.-smoothstep(.3,.45,s)), fl=exp(-pow((s-.27)*30.,2.));   /* charge, strike, fade: every 4 s */
-        float f1=abs(noise(p*3.+vec3(0.,t*3.,0.))-.5), f2=abs(noise(p*5.-vec3(t*2.,0.,0.))-.5), arc=(exp(-f1*f1*3000.)+exp(-f2*f2*5000.)*.6)*ch;
+        float f1=abs(noise(p*3.+vec3(0.,t*3.,0.))-.5), f2=abs(noise(p*5.-vec3(t*2.,0.,0.))-.5), arc=(exp(-f1*f1*3000.)+exp(-f2*f2*5000.)*.6)*max(ch,.2);
         float F=.04+.96*fres(n,V,5.); gEm=mix(skyC(refract(V,n,.7),1.)*.9,skyC(reflect(V,n),0.),F)+vec3(.6,.7,1.6)*arc*3.+vec3(2.5,2.6,3.)*fl*1.5; return vec4(0.,0.,0.,.8+.2*fl); }` },
   { name:'Plasma globe', from:'Plasma Globe, Plasma Dome', blend:'alpha', glsl:`
       vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 rd=toL(V), acc=vec3(0.); float tE=max(-2.*dot(p,rd),0.);   /* march the chord through the globe: filaments are zero-crossings of noise over direction, so they radiate from the core */
@@ -119,7 +125,7 @@ const GE_ORBFX=[
           acc+=vec3(1.,.35,1.6)*exp(-f*f*1800.)*smoothstep(.12,.3,r)*(1.2-r)+vec3(1.6,.8,2.)*exp(-r*r*40.)*.15; }
         float c=abs(noise(normalize(p)*3.5+vec3(0.,t*.8,t*.3)+.6)-.5); gEm=acc*.25+vec3(1.4,.6,2.)*exp(-c*c*1800.)*1.5+skyC(reflect(V,n),0.)*fres(n,V,4.)*.5; return vec4(0.,0.,0.,.85); }` },
 ];
-GameEngine.schema['Effect sphere'].orbFx.options=[GE_ORBFX_OFF,...GE_ORBFX.map(e=>e.name)];
+GameEngine.schema['Effect object'].orbFx.options=[GE_ORBFX_OFF,...GE_ORBFX.map(e=>e.name)];
 Object.assign(GameEngine,{
   /* shared meshes, built once each and only when an effect needs them; all are in the shape's own frame, about one unit across */
   orbShape(k){ const G=this.orbG||(this.orbG={sh:{},progs:{}}); if(G.sh[k]) return G.sh[k]; const P=[], N=[], I=[];
@@ -137,7 +143,7 @@ Object.assign(GameEngine,{
     const vb=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,vb); gl.bufferData(gl.ARRAY_BUFFER,VB,gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,3,gl.FLOAT,false,24,0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1,3,gl.FLOAT,false,24,12);
     const eb=gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,eb); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(I),gl.STATIC_DRAW); gl.bindVertexArray(quadVAO); return G.sh[k]={vao,count:I.length}; },
   orbProg(i){ const G=this.orbG; if(G.progs[i]) return G.progs[i];
-    return G.progs[i]=program(GE_HEAD+`in vec3 vW,vN,vL; layout(location=0) out vec4 o0; ${GE_COMMON} uniform samplerCube uSkyCube; uniform float uOrbT,uOpaque,uGlow,uSide,uAOnly; uniform vec4 uQ; vec3 gEm=vec3(0.); float gLit=0.;
+    return G.progs[i]=program(GE_HEAD+`in vec3 vW,vN,vL; layout(location=0) out vec4 o0; ${GE_COMMON} uniform samplerCube uSkyCube; uniform float uOrbT,uOpaque,uGlow,uSide,uAOnly; uniform vec4 uQ; uniform vec3 uHalf; vec3 gEm=vec3(0.); float gLit=0.;
       vec3 skyC(vec3 d,float lod){ return textureLod(uSkyCube,d,lod).rgb; }
       float fres(vec3 n,vec3 V,float p){ return pow(1.-max(dot(n,-V),0.),p); }
       vec3 tri(vec3 p){ vec3 w=pow(abs(p),vec3(6.)); return w/(w.x+w.y+w.z); }
@@ -160,10 +166,10 @@ Object.assign(GameEngine,{
         if(uMorph>0.){ vec3 a=abs(aP); float m=max(a.x,max(a.y,a.z)); l=mix(aP,aP/m*.8,uMorph); vec3 cn=a.x>=a.y&&a.x>=a.z?vec3(sign(aP.x),0.,0.):a.y>=a.z?vec3(0.,sign(aP.y),0.):vec3(0.,0.,sign(aP.z)); nn=normalize(mix(aN,cn,uMorph*uMorph)); }   /* the sphere eased into a cube */
         vL=l; vW=uC+rot(uQ,l)*uRad; vN=rot(uQ,nn); gl_Position=uVP*vec4(geBend(vW),1.); }`); },
   /* drawn after the water, into the finished scene: see-through effects then sit over whatever is behind them, sea included */
-  orbDraw(P,U){ const o=this.orb, i=GE_ORBFX.findIndex(e=>e.name===P.orbFx); if(!o||i<0) return; const E=GE_ORBFX[i], G=this.orbShape(E.shape||'sphere'), pr=this.orbProg(i), sp=P.orbSpin??1, T=this.time||0;
+  orbDraw(P,U){ const o=this.orb, i=GE_ORBFX.findIndex(e=>e.name===P.orbFx); if(!o||i<0) return; const E=GE_ORBFX[i], sk=['','sphere','cube','torus'][Math.max(0,GE_ORB_SHAPES.indexOf(P.orbShape))]||E.shape||'sphere', G=this.orbShape(sk), pr=this.orbProg(i), sp=P.orbSpin??1, T=this.time||0;
     const a=(this.orbA=(this.orbA||0)+(this.lastDt||.016)*.07*sp)*1, opq=E.blend==='opaque', yaw=E.sway?a*.3+.7*Math.sin(T*.4):a, tl=E.sway?.3*Math.sin(T*.7):0,
       cy=Math.cos(yaw*.5), sy=Math.sin(yaw*.5), cx=Math.cos(tl*.5), sx=Math.sin(tl*.5), q=[cy*sx,sy*cx,-sy*sx,cy*cx];   /* turn about up, then (the card) a tilt about its own x */
-    use(pr,{...U,uC:o.c,uRad:o.s,uQ:q,uOrbT:T,uOpaque:opq?1:0,uGlow:P.orbGlow??1,uMorph:E.morph?.5-.5*Math.cos(T*.35):0}); FXR.refl.bindCube(pr,'uSkyCube',this.sky.tex,12); gl.activeTexture(gl.TEXTURE0);
+    use(pr,{...U,uC:o.c,uRad:o.s,uQ:q,uOrbT:T,uOpaque:opq?1:0,uGlow:P.orbGlow??1,uMorph:E.morph&&sk==='sphere'?.5-.5*Math.cos(T*.35):0,uHalf:{cube:[.78,.78,.78],card:[.62,1,.025],torus:[.98,.3,.98],knot:[.9,.3,.9]}[sk]||[1,1,1]});   /* uHalf: the model's half-size, for effects that need its box */ FXR.refl.bindCube(pr,'uSkyCube',this.sky.tex,12); gl.activeTexture(gl.TEXTURE0);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.bindVertexArray(G.vao);
     gl.disable(gl.CULL_FACE); const side=v=>gl.uniform1f(pr.u.uSide,v);
     if(opq){ gl.disable(gl.BLEND); gl.depthMask(true); if(E.twoSided){ side(0); gl.drawElements(gl.TRIANGLES,G.count,gl.UNSIGNED_SHORT,0); } side(1); gl.drawElements(gl.TRIANGLES,G.count,gl.UNSIGNED_SHORT,0); }   /* with holes, the inside wall first */
@@ -176,4 +182,4 @@ Object.assign(GameEngine,{
     /* once per browser: give saved settings the bloom and god rays the engine now ships with (new visitors get them from the defaults) */
     if(!this._pm){ this._pm=1; try{ if(!localStorage.getItem('ge_post_v63')){ localStorage.setItem('ge_post_v63','1'); const S=state.game_engine.post; S.bloom=Math.max(S.bloom,.5); S.bloomThresh=Math.min(S.bloomThresh,1.35); if(!(S.rays>0)){ S.rays=.15; S.raySamples=40; } refresh(['bloom','bloomThresh','rays','raySamples'],'post.'); save(); } }catch(e){} } }
 });
-CREDITS[0][1].push(['Game Engine effect viewer','Surface versions of FX Lab effects (energy shield, Fire Orb Shield, Vortex Shield, Chroma Lightning, Magma, Volumetric Light, Glitch Art, Dissolve, Will-o\'-the-wisp, Pigment Clouds, Glow Cube, Glass Caustics, Tesseract, Hollow, Fibonacci Strands, the Mirage card, Melt, Tension, Neural Sphere, Bolt, Plasma Globe) and a static cube-map mirror, shown one at a time on shared floating shapes (sphere, cube, card, torus, knot). Written for FX Lab; inspired by the original examples, no code copied from the Codevember sources.','','Game Engine']);
+CREDITS[0][1].push(['Game Engine effect viewer','Surface versions of FX Lab effects (energy shield, Fire Orb Shield, Vortex Shield, Chroma Lightning, Lava Flow, Magma, Reflect, Volumetric Light, Glitch Art, Dissolve, Will-o\'-the-wisp, Pigment Clouds, Glow Cube, Glass Caustics, Tesseract, Hollow, Fibonacci Strands, the Mirage card, Melt, Tension, Neural Sphere, Bolt, Plasma Globe) and a static cube-map mirror, shown one at a time on shared floating shapes (sphere, cube, card, torus, knot). Written for FX Lab; inspired by the original examples, no code copied from the Codevember sources.','','Game Engine']);
