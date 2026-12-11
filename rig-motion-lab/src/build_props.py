@@ -15,16 +15,20 @@ from mech_model import lin, PARTS, Fr, emit, box, cyl, tube
 from px_patch import patch
 
 OUT = '/home/claude/props/'; B = 'weapon'; PX = '/home/claude/ptool/out_'
-H.GROUPS.clear(); H.GROUPS.update({k: [] for k in ('steel', 'hilt', 'gold', 'leather', 'wood', 'iron')})
+H.GROUPS.clear(); H.GROUPS.update({k: [] for k in ('steel', 'hilt', 'gold', 'leather', 'wood', 'iron', 'glass')})
 STEEL = lin(0.80, 0.81, 0.83); HILT = lin(0.62, 0.63, 0.65); SILVER = lin(0.74, 0.76, 0.80); GOLD = lin(0.86, 0.67, 0.30); LEATHER = lin(0.28, 0.135, 0.09); DKLEATHER = lin(0.17, 0.085, 0.06)
 WOOD = lin(0.43, 0.27, 0.17); BARK = lin(0.33, 0.26, 0.19); IRON = lin(0.30, 0.30, 0.32); TEAL = lin(0.20, 0.36, 0.38); GUN = lin(0.17, 0.18, 0.20); BONE = lin(0.43, 0.30, 0.20)
 L_CYAN = np.array([0.15, 0.85, 1.0]); L_ICE = np.array([0.2, 0.72, 1.0]); L_FIRE = np.array([0.5, 0.95, 1.0])
 def GLOW(g): return dict(glow=g, wear=0.0, tint=0.0)
 def put(grp, n=1):
     for p in PARTS[-n:]: p['grp'] = grp
+sys.path.insert(0, '/home/claude/fxbake'); import fx_material
+GLASS = fx_material.mat('Crystal glass', 'plasma_lightning', tile=0.12, glow=1.6, tint=(0.35, 0.8, 1.0), colour=False, base={'baseColorFactor': [0.55, 0.85, 1.0, 0.22], 'roughnessFactor': 0.04},
+                        alphaMode='BLEND', doubleSided=True, extensions={'KHR_materials_transmission': {'transmissionFactor': 0.85}}, extras={'glass': {'tint': [0.6, 0.9, 1.0]}})   # see-through, FX Lab plasma lightning as its glow map
 MATS = {'steel': {'name': 'Polished steel', 'pbrMetallicRoughness': {'metallicFactor': 1.0, 'roughnessFactor': 0.26}}, 'hilt': {'name': 'Satin steel', 'pbrMetallicRoughness': {'metallicFactor': 1.0, 'roughnessFactor': 0.42}},
         'gold': {'name': 'Gold', 'pbrMetallicRoughness': {'metallicFactor': 1.0, 'roughnessFactor': 0.32}}, 'leather': {'name': 'Leather', 'pbrMetallicRoughness': {'metallicFactor': 0.0, 'roughnessFactor': 0.62}},
         'wood': {'name': 'Wood', 'pbrMetallicRoughness': {'metallicFactor': 0.0, 'roughnessFactor': 0.72}}, 'iron': {'name': 'Iron', 'pbrMetallicRoughness': {'metallicFactor': 1.0, 'roughnessFactor': 0.55}},
+        'glass': GLASS,
         'hard': {'name': 'Lit pieces and hardware', 'pbrMetallicRoughness': {'metallicFactor': 0.0, 'roughnessFactor': 0.5}, 'extras': {'procedural': 'mech', 'matScale': 6.0}}}
 
 # ------------------------------------------------------------------ tools
@@ -145,7 +149,7 @@ def crystal_staff():
         limb('hilt', helix(lambda y: R(y) + 0.0016, lambda y: R(y) + 0.0016, y0, y1, 1.3, ph), 0.0042, SILVER, n=60, seg=8, ell=0.45)
     round_runes([0.80 + 0.03 * k for k in range(7)], 0.022, [2, 5, 0, 6, 3, 1, 7], R)
     lathe_y('hilt', [(0.016, 1.295), (0.024, 1.30), (0.022, 1.325), (0.03, 1.36), (0.034, 1.385), (0.026, 1.39), (0.016, 1.36)], SILVER); ring_y('gold', 1.33, 0.0225, GOLD, 0.004, 0.003)
-    gem((0, 1.50, 0), 0.043, 0.135, 0.105, 6, L_ICE, 0.45, waist=0.028)                # the crystal, then the silver tendrils that hold it
+    gem((0, 1.50, 0), 0.043, 0.135, 0.105, 6, L_ICE, 0.45, waist=0.028); PARTS[-1]['grp'] = 'glass'   # the crystal (glass), then the silver tendrils that hold it
     for k in range(4):
         a0 = k * np.pi / 2 + 0.4; limb('hilt', [[ro * np.cos(a0 + 1.6 * s * np.pi), 1.385 + 0.225 * s, ro * np.sin(a0 + 1.6 * s * np.pi)] for s, ro in zip(np.linspace(0, 1, 16), 0.03 + 0.024 * np.sin(np.linspace(0.15, 2.85, 16)))], [0.0055] * 8 + [0.0045] * 5 + [0.003, 0.002, 0.0012], SILVER, n=44, seg=8)
     for sx in (1, -1):

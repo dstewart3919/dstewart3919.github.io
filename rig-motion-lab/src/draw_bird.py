@@ -7,6 +7,7 @@ from playwright.sync_api import sync_playwright
 
 W, H, CX, OY = 1600, 1000, 800, 30
 rng = np.random.default_rng(7)
+HEIGHT = None              # set to dict(lo=..., hi=...) grey levels to draw the relief (height) version instead of the colours
 def A(p): return np.array(p, float)
 def lerp(a, b, f): return A(a) + (A(b) - A(a)) * f
 def sstep(a, b, x): t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
@@ -35,7 +36,21 @@ def feather(sv, b, t, w, stops, kind='flight', asym=(1.0, 1.0), bend=0.0, emarg=
     if kind == 'flight': hw = w * np.minimum(1, s / 0.1) ** 0.5 * np.clip(1 - s ** 5, 0, 1) ** 0.45 * (1 - emarg * sstep(0.45, 0.75, s))
     else: hw = w * np.minimum(1, s / 0.25) ** 0.6 * np.clip(1 - s ** 2.2, 0, 1) ** 0.55
     Pa = C + nr * (hw * asym[0])[:, None]; Pb = C - nr * (hw * asym[1])[:, None]; poly = np.vstack([Pa, Pb[::-1]])
-    out = [f'<path d="M{" L".join(xy(p) for p in poly)}Z" fill="{sv.grad(b, t, stops)}"' + (f' stroke="{edge}" stroke-width="0.9" stroke-opacity="0.55"' if edge else '') + '/>']
+    if HEIGHT:                                                  # relief: raised along the shaft, falling to the vane edges, a groove round the outline
+        m_ = n // 2; g0, g1 = HEIGHT['lo'], HEIGHT['hi']; fill = sv.grad(Pa[m_], Pb[m_], [(0, g0), (0.5 - 0.5 * (asym[0] - asym[1]) / (asym[0] + asym[1]), g1), (1, g0)])
+        out = [f'<path d="M{" L".join(xy(p) for p in poly)}Z" fill="{fill}" stroke="#000" stroke-width="1.1" stroke-opacity="0.55"/>']; bars = 0; shaft = '#ffffff'
+    else:
+        out = [f'<path d="M{" L".join(xy(p) for p in poly)}Z" fill="{sv.grad(b, t, stops)}"' + (f' stroke="{edge}" stroke-width="0.9" stroke-opacity="0.55"' if edge else '') + '/>']
+    if L > 24:                                                  # barbs: fine lines from the shaft out to the vane edge, raked toward the tip
+        rake = 0.9 if kind == 'flight' else 0.6; segs = []
+        for sd, aw in ((1, asym[0]), (-1, asym[1])):
+            for sk in np.arange(0.06, 0.97, 3.2 / L):
+                i = int(sk * (n - 1)); j = min(n - 1, int((sk + rake * hw[i] * aw / L) * (n - 1)))
+                if hw[i] < 1.5: continue
+                p0 = C[i] + nr * sd * hw[i] * aw * 0.12; p1 = C[j] + nr * sd * hw[j] * aw * 0.96 if hw[j] > 0.5 else C[j]; segs.append(f'M{xy(p0)} L{xy(p1)}')
+        if segs:
+            out.append(f'<path d="{" ".join(segs[0::2])}" stroke="#000" stroke-opacity="{0.22 if HEIGHT else 0.045}" stroke-width="0.6" fill="none"/>')
+            out.append(f'<path d="{" ".join(segs[1::2])}" stroke="#fff" stroke-opacity="{0.0 if HEIGHT else 0.03}" stroke-width="0.5" fill="none"/>')
     for k in range(bars):
         sk = 0.12 + 0.8 * (k + 0.5) / bars; i = int(sk * (n - 1)); p0 = Pa[i] * 0.08 + C[i] * 0.92 + nr * hw[i] * asym[0] * 0.85; p1 = C[i] - nr * hw[i] * asym[1] * 0.9 + u * L * 0.018
         out.append(f'<path d="M{xy(p0)} Q{xy(C[i] - u * L * 0.012)} {xy(p1)}" stroke="{bar_col}" stroke-opacity="{bar_op}" stroke-width="{max(L * 0.016, 1.4):.1f}" fill="none" stroke-linecap="round"/>')
@@ -43,8 +58,9 @@ def feather(sv, b, t, w, stops, kind='flight', asym=(1.0, 1.0), bend=0.0, emarg=
         col, k = spots
         for _ in range(k):
             sk = rng.uniform(0.45, 0.85); i = int(sk * (n - 1)); off = rng.uniform(-0.5, 0.5) * hw[i]; p = C[i] + nr * off
-            out.append(f'<ellipse cx="{CX + p[0]:.1f}" cy="{OY + p[1]:.1f}" rx="{max(hw[i] * 0.22, 1.2):.1f}" ry="{max(L * 0.07, 2):.1f}" transform="rotate({np.degrees(np.arctan2(u[1], u[0])) - 90:.1f} {CX + p[0]:.1f} {OY + p[1]:.1f})" fill="{col}" fill-opacity="0.75"/>')
+            if not HEIGHT: out.append(f'<ellipse cx="{CX + p[0]:.1f}" cy="{OY + p[1]:.1f}" rx="{max(hw[i] * 0.22, 1.2):.1f}" ry="{max(L * 0.07, 2):.1f}" transform="rotate({np.degrees(np.arctan2(u[1], u[0])) - 90:.1f} {CX + p[0]:.1f} {OY + p[1]:.1f})" fill="{col}" fill-opacity="0.75"/>')
     if shaft:
+        if HEIGHT: shaft = '#ffffff'
         out.append(f'<path d="M{" L".join(xy(p) for p in C[:int(n * 0.9)])}" stroke="{shaft}" stroke-width="{max(L * 0.008, 0.8):.1f}" stroke-opacity="0.8" fill="none"/>')
     return out
 
@@ -155,10 +171,12 @@ def render(P, top):
            f'<rect width="{W}" height="{H}" fill="#ffffff"/>' + ''.join(layers) + f'<g filter="url(#sh)">{"".join(rest)}</g></svg>')
     return svg
 
+GREY = lambda P: {k: (tuple('#7a7a7a' for _ in v) if isinstance(v, tuple) and isinstance(v[0], str) else ('#7a7a7a' if isinstance(v, str) else v)) for k, v in P.items()}
 if __name__ == '__main__':
     out = {}
     for name, P, top in (('Hawk top view', TOP, True), ('Hawk bottom view', BOT, False)):
-        svg = render(P, top); open(f'/home/claude/bird/{name}.svg', 'w').write(svg); out[name] = svg
+        rng = np.random.default_rng(7); HEIGHT = None; svg = render(P, top); open(f'/home/claude/bird/{name}.svg', 'w').write(svg); out[name] = svg
+        rng = np.random.default_rng(7); HEIGHT = dict(lo='#3a3a3a', hi='#9a9a9a'); HP = dict(GREY(P), bar_op=0.0, spots=P.get('spots'), spots_g=P.get('spots_g')); out[name + ' height'] = render(HP, top); HEIGHT = None
     with sync_playwright() as p:
         b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox']); pg = b.new_page(viewport={'width': W, 'height': H}, device_scale_factor=2)
         for name, svg in out.items():

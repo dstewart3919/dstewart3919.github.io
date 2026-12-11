@@ -19,4 +19,6 @@ All models are built by hand in code from reference pictures (for the hawk, two 
 ## Source
 `src/` holds the Python scripts that built the models and textures. They ran in Claude's workspace and still use its absolute paths; they need numpy, Pillow, pymeshlab (rocks) and Playwright with Chrome (to drive the three tools headless).
 
+`MODEL-FORMAT.md` sets out the file format, material IDs and texture rules, for other renderers (FX Lab first).
+
 No build step for the viewer itself. The only outside request is Google Fonts.

@@ -144,11 +144,11 @@ CLIPS = [('Soar', soar, 6.0, dict(loop=True)), ('Flap', flap, 1.0, dict(loop=Tru
 
 if __name__ == '__main__':
     atlas = Image.open(OUT + 'hawk_atlas.png').convert('RGB'); AW, AH = atlas.size
-    pm = lambda k: Image.open(glob.glob(OUT + 'pmat/*_' + k + '.png')[0])
+    pm = lambda k: Image.open(glob.glob(OUT + 'pmat2/*_' + k + '.png')[0])
     def webp(im, q):
         b = io.BytesIO(); im.save(b, 'WEBP', quality=q, method=6); return b.getvalue()
     hgt = np.asarray(pm('height16'), np.float32); hgt = hgt / (65535 if hgt.max() > 255 else 255); hgt = Image.fromarray((np.clip(hgt, 0, 1) * 255).astype(np.uint8)).convert('RGB').resize((AW, AH), Image.LANCZOS)
     H.PHOTO.update(images=[webp(atlas, 90), webp(pm('normal_gl').convert('RGB').resize((AW, AH), Image.LANCZOS), 92), webp(hgt, 90)],
-                   depth=[0.002 / (1520 * S), 0.002 / (1300 * S)], normal=0.45, rough=0.78, name='Feathers (projected drawings)', source='parallax-texture-generator (photo material from the hawk drawings)')
+                   depth=[0.0011 / (1520 * S), 0.0011 / (1300 * S)], normal=0.3, rough=0.78, name='Feathers (projected drawings)', source='parallax-texture-generator (photo material from the hawk drawings)')
     H.export(out_name='hawk', js_key='HAWK', generator='hawk-builder', mesh_name='Hawk', out_dir=OUT, clips=CLIPS,
              mats={'eye': {'name': 'Eyes', 'pbrMetallicRoughness': {'metallicFactor': 0.0, 'roughnessFactor': 0.08}}})

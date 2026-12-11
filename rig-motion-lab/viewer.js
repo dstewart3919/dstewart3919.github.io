@@ -224,6 +224,8 @@ async function loadGLTF(buf, name, ext = new Map()) {
       alphaMode: m.alphaMode || 'OPAQUE', alphaCut: m.alphaCutoff ?? 0.5, doubleSided: !!m.doubleSided, tSpec: null, specGloss: 0, specColor: [0.04, 0.04, 0.04],
       proc: { scales: 1, bone: 2, eye: 3, shark: 4, mech: 5, hull: 6 }[(m.extras || {}).procedural] || 0,
     };
+    const gx = (m.extras || {}).glass, tr = e.KHR_materials_transmission;   // glass: extras.glass {tint} or the standard transmission extension
+    if (gx || tr) { mat.glass = { tint: (gx && gx.tint) || [1, 1, 1] }; mat.alphaMode = 'BLEND'; mat.doubleSided = true; if (tr && !gx && mat.base[3] >= 1) mat.base = [...mat.base.slice(0, 3), 1 - (tr.transmissionFactor ?? 0.9)]; }
     mat.matScale = (m.extras || {}).matScale || 1; mat.texTile = (m.extras || {}).texTile || 1;   // texture repeats only; matScale also drives the procedural detail
     const px = (m.extras || {}).parallax;   // height map for parallax occlusion (made with the Parallax Texture Generator)
     if (px && json.textures[px.texture]) { mat.tHeight = getTex({ index: px.texture }, false); mat.pxDepth = px.depth || [0.002, 0.002]; }
@@ -572,7 +574,7 @@ function drawModel(prog, pass, m = S.model) {
         prog.f('u_normalScale', mat.normalScale); prog.f('u_occStrength', mat.occStrength); prog.f('u_alphaCut', mat.alphaMode === 'MASK' ? mat.alphaCut : 0);
         prog.v3('u_specColor', mat.specColor); prog.f('u_specGloss', ov.spec ? 0 : mat.specGloss); prog.i('u_proc', mat.proc); prog.f('u_vcolAO', mat.proc === 1 || mat.proc === 4 || mat.proc >= 5 ? 1 : 0);
         prog.f('u_hasUV', p.hasUV ? 1 : 0); prog.f('u_hasBase', tb && S.maps.albedo ? 1 : 0); prog.f('u_hasNormal', tn ? 1 : 0); prog.f('u_hasMR', mat.tMR ? 1 : 0);
-        prog.f('u_hasOcc', to ? 1 : 0); prog.f('u_hasEmis', te ? 1 : 0); prog.f('u_hasSpec', ts ? 1 : 0); prog.f('u_hasRough', ov.rough ? 1 : 0);
+        prog.f('u_glass', mat.glass ? 1 : 0); prog.v3('u_glassTint', mat.glass ? mat.glass.tint : [1, 1, 1]); prog.f('u_hasOcc', to ? 1 : 0); prog.f('u_hasEmis', te ? 1 : 0); prog.f('u_hasSpec', ts ? 1 : 0); prog.f('u_hasRough', ov.rough ? 1 : 0);
         prog.f('u_matScale', mat.matScale || 1); prog.f('u_texTile', mat.texTile || 1);
         const pxOn = mat.tHeight && S.parallax !== false; prog.f('u_hasHeight', pxOn ? 1 : 0); if (pxOn) prog.v2('u_pxDepth', mat.pxDepth); bindTex(13, mat.tHeight);
         bindTex(1, tb); bindTex(2, tn); bindTex(3, mat.tMR); bindTex(4, to); bindTex(5, te); bindTex(6, ts); bindTex(7, ov.rough);

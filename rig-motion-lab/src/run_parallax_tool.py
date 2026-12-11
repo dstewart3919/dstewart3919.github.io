@@ -1,6 +1,6 @@
 """Run the user's Parallax Texture Generator (dstewart3919.github.io/parallax-texture-generator) headlessly.
    python3 run_parallax_tool.py <out_dir> preset=<id> [res=1024] [seed=..]        library material
-   python3 run_parallax_tool.py <out_dir> photo=<image> [res=2048] ["Fine detail=0.8" ...]   photo -> material
+   python3 run_parallax_tool.py <out_dir> photo=<image> [height=<image>] [res=2048] ["Fine detail=0.8" ...]   photo (and height) -> material
 Saves the tool's own "All maps" zip (albedo, 16-bit height, normal, AO, roughness) and unpacks it.
 The page is a local copy of the tool's index.html; only the three.js import path is changed (npm instead of the CDN)."""
 import asyncio, sys, os, zipfile, subprocess, time
@@ -16,6 +16,7 @@ async def main():
         await pg.select_option('#res', o.pop('res', '1024'))
         if 'photo' in o:
             await pg.set_input_files('#f_alb', os.path.abspath(o.pop('photo')))
+            if 'height' in o: await pg.wait_for_timeout(1500); await pg.set_input_files('#f_hgt', os.path.abspath(o.pop('height')))      # a real height map instead of one guessed from the photo
         else:
             pid = o.pop('preset')
             await pg.evaluate("(id) => { const s = document.getElementById('biome'); for (const op of s.options) { s.value = op.value; s.dispatchEvent(new Event('change', {bubbles: true})); const c = document.querySelector('.pre[data-id=\"' + id + '\"]'); if (c) { c.click(); return; } } throw new Error('no preset ' + id); }", pid)

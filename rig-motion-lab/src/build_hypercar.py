@@ -395,6 +395,17 @@ def export(out_name='hypercar', js_key='HYPERCAR', generator='hypercar-builder',
             'paint': {'name': 'Paint', 'pbrMetallicRoughness': {'metallicFactor': 0.6, 'roughnessFactor': 0.3}},
             'hard': {'name': 'Hardware and lights', 'pbrMetallicRoughness': {'metallicFactor': 0.0, 'roughnessFactor': 0.45}, 'extras': {'procedural': 'mech', 'matScale': 3.0}}}
     MATS.update(mats or {}); prims = []; materials = []
+    def attach(m):
+        """A material may carry its own WebP images: _baseImage, _normalImage, _heightImage (parallax, with _depth), _emisImage (glow map)."""
+        out ={k: (json.loads(json.dumps(v)) if isinstance(v, (dict, list)) else v) for k, v in m.items() if not k.startswith('_')}
+        for slot, field in (('_baseImage', 'base'), ('_normalImage', 'normal'), ('_heightImage', 'height'), ('_emisImage', 'emis')):
+            if slot not in m: continue
+            images.append({'bufferView': view(m[slot]), 'mimeType': 'image/webp', 'name': out.get('name', 'material') + ' ' + field}); textures.append({'extensions': {'EXT_texture_webp': {'source': len(images) - 1}}}); ti = len(textures) - 1
+            if field == 'base': out.setdefault('pbrMetallicRoughness', {})['baseColorTexture'] = {'index': ti}
+            elif field == 'normal': out['normalTexture'] = {'index': ti, 'scale': m.get('_normalScale', 0.5)}
+            elif field == 'height': out.setdefault('extras', {})['parallax'] = {'texture': ti, 'depth': m.get('_depth', [0.02, 0.02]), 'source': m.get('_source', 'parallax-texture-generator')}
+            else: out['emissiveTexture'] = {'index': ti}
+        return out
     if PHOTO:                                           # a picture-projected material: colour, normal and height images (height from the Parallax Texture Generator)
         b0 = len(images)
         for nm, blob_ in zip(('photo_colour', 'photo_normal', 'photo_height'), PHOTO['images']): images.append({'bufferView': view(blob_), 'mimeType': 'image/webp', 'name': nm}); textures.append({'extensions': {'EXT_texture_webp': {'source': len(images) - 1}}})
@@ -408,7 +419,7 @@ def export(out_name='hypercar', js_key='HYPERCAR', generator='hypercar-builder',
               'COLOR_0': acc(np.round(col * 255).astype(np.uint8), U8, 'VEC4', True, 34962), 'JOINTS_0': acc(Jv, U8, 'VEC4', target=34962), 'WEIGHTS_0': acc(Wv, U8, 'VEC4', True, 34962)}
         if g.get('UV') is not None: at['TEXCOORD_0'] = acc(g['UV'].astype(np.float32), F32, 'VEC2', target=34962)
         if proc: at['_DETAIL'] = acc(np.round(np.clip(g['D'], 0, 1) * 255).astype(np.uint8), U8, 'VEC4', True, 34962); at['_FOLD'] = acc(np.zeros(n, np.float32), F32, 'SCALAR', target=34962)
-        prims.append({'attributes': at, 'indices': acc(g['T'].astype(np.uint32).ravel(), U32, 'SCALAR', target=34963), 'material': mi}); materials.append(MATS[key])
+        prims.append({'attributes': at, 'indices': acc(g['T'].astype(np.uint32).ravel(), U32, 'SCALAR', target=34963), 'material': mi}); materials.append(attach(MATS[key]))
     nodes = []
     for i, name in enumerate(NAMES):
         nd = {'name': name, 'translation': LOCAL_T[i].tolist()}; chn = [k for k in range(NB) if PARENT[k] == i]
@@ -434,7 +445,8 @@ def export(out_name='hypercar', js_key='HYPERCAR', generator='hypercar-builder',
             if b == 1 or np.abs(Tr[:, b] - LOCAL_T[b]).max() > 1e-7: sm.append({'input': ta, 'output': acc(Tr[:, b].astype(np.float32), F32, 'VEC3'), 'interpolation': 'LINEAR'}); chs.append({'sampler': len(sm) - 1, 'target': {'node': b, 'path': 'translation'}})
         anims.append({'name': cname, 'samplers': sm, 'channels': chs, 'extras': extra})
     blob = b''.join(chunks)
-    gltf = {'asset': {'version': '2.0', 'generator': generator}, 'extensionsUsed': ['EXT_texture_webp'], 'scene': 0, 'scenes': [{'nodes': [len(nodes) - 1]}], 'nodes': nodes, 'meshes': [{'name': mesh_name, 'primitives': prims}],
+    ext_used = ['EXT_texture_webp'] + sorted({k for mt in materials for k in (mt.get('extensions') or {})})
+    gltf = {'asset': {'version': '2.0', 'generator': generator}, 'extensionsUsed': ext_used, 'scene': 0, 'scenes': [{'nodes': [len(nodes) - 1]}], 'nodes': nodes, 'meshes': [{'name': mesh_name, 'primitives': prims}],
             'skins': [{'joints': list(range(NB)), 'inverseBindMatrices': ibm_acc, 'skeleton': 0}], 'materials': materials, 'images': images, 'textures': textures, 'animations': anims, 'accessors': accs, 'bufferViews': views, 'buffers': [{'byteLength': len(blob)}]}
     for k in ('images', 'textures'):
         if not gltf[k]: del gltf[k]

@@ -275,6 +275,7 @@ uniform vec4 u_baseColor;
 uniform float u_metal, u_rough, u_exposure, u_time, u_fog, u_ambient, u_objScale, u_water;
 uniform float u_normalStrength, u_specBoost, u_roughMul, u_texScale, u_normalScale, u_occStrength, u_alphaCut;
 uniform float u_hasUV, u_hasBase, u_hasNormal, u_hasMR, u_hasOcc, u_hasEmis, u_hasSpec, u_specGloss, u_hasRough;
+uniform float u_glass; uniform vec3 u_glassTint;
 uniform float u_mAlbedo, u_mNormal, u_mSpec, u_mRough, u_mAO, u_mEmis, u_shadowOn, u_vcolAO;
 uniform int u_proc, u_skin;
 uniform vec3 u_specColor;
@@ -616,6 +617,13 @@ void main(){
   vec3 L2=normalize(vec3(-u_sunDir.x,0.25,-u_sunDir.z)); float nl2=max(dot(N,L2),0.0);
   col+=(diff*0.22+F_Schlick(f0,max(dot(V,normalize(L2+V)),0.0))*D_GGX(max(dot(N,normalize(L2+V)),0.0),a)*0.05)*u_skyCol*nl2*ao;
   col+=emis;
+  if(u_glass>0.5 && u_skin<5){ // glass: see-through body, reflection and highlights kept at full strength (Fresnel), inner glow on top
+    float Fg=0.04+0.96*pow(1.0-nv,5.0), ab=base.a;
+    vec3 refl=skyAt(R,rough)*u_ambient*mix(Fg,1.0,0.15)*so+spec*u_sunCol*nl*sh*PI;
+    vec3 body=diff*(irr*0.7+u_sunCol*nl*sh*0.35)*u_glassTint;
+    float a=clamp(ab+(1.0-ab)*Fg+dot(refl,vec3(0.3))+dot(emis,vec3(0.25)),0.04,1.0);
+    col=(refl+body*ab+emis)/a; alpha=a;
+  }
 
   if(u_skin==5){ // toon
     float band=smoothstep(0.02,0.06,nl*sh)*0.45+smoothstep(0.42,0.46,nl*sh)*0.35+0.2;
