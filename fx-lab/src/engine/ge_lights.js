@@ -23,10 +23,11 @@ Object.assign(GameEngine,{
       float hgN(float c,float g){ return (1.-g*g)/pow(max(1.+g*g-2.*g*c,1e-4),1.5); }   /* Henyey-Greenstein, 1 when g = 0 */
       void main(){ vec3 rd=rayDir(vUv); float D=texture(uScene,vUv).a, j=ign(gl_FragCoord.xy); vec3 acc=vec3(0.);
         if(uSh.x>1.5){   /* volumetric: march the view ray through the sun's shadow cascades */
-          float tE=min(D,uSh.w), n=uSh.z, dt=tE/n, t=dt*j, s=0., c0=geCloudSh(uEye+rd*min(tE,30.)), c1=geCloudSh(uEye+rd*tE);   /* cloud shadow changes slowly: read twice, blend between */
+          float tE=min(D,uSh.w), n=uSh.z, dt=tE/n, t=dt*j, s=0., tr=1., ext=uSh.y*.004, c0=geCloudSh(uEye+rd*min(tE,30.)), c1=geCloudSh(uEye+rd*tE);   /* cloud shadow changes slowly: read twice, blend between */
           for(int i=0;i<32;i++){ if(float(i)>=n) break; vec3 p=uEye+rd*t;
-            float ja=j*6.2832+float(i)*2.4; s+=sh1(p,vec2(cos(ja),sin(ja))*(1.6/2048.))*mix(c0,c1,t/tE)*exp(-max(p.y,0.)/max(uFogH,60.))*dt; t+=dt; }
-          acc+=uSunC*s*hgN(dot(rd,uSunL),uG)*uSh.y*.0006*max(uSunL.y*4.,0.)/(1.+max(uSunL.y*4.,0.)); }
+            float ja=j*6.2832+float(i)*2.4; float den=exp(-max(p.y,0.)/max(uFogH,60.)); s+=sh1(p,vec2(cos(ja),sin(ja))*(1.6/2048.))*mix(c0,c1,t/tE)*den*tr*smoothstep(0.,12.,t)*exp(-t/(uSh.w*.6))*dt;   /* rays thin out: the air dims what lies beyond it, far air counts less, and none right at the lens */
+            tr*=exp(-den*ext*dt); t+=dt; }
+          vec3 ins=uSunC*s*hgN(dot(rd,uSunL),uG)*uSh.y*.0006*max(uSunL.y*4.,0.)/(1.+max(uSunL.y*4.,0.)); acc+=ins/(1.+dot(ins,vec3(.3,.6,.1))*.8); }   /* soft roll-off: looking into the sun the rays glow instead of burning out */
         else if(uSh.x>.5&&uSun2.z>0.){   /* screen-space (GPU Gems 3 ch.13): sky near the sun, blurred toward it; anything in front of the sun cuts the rays */
           vec2 st=(uSun2.xy-vUv)/uSh.z, uv=vUv+st*j; float il=1., s=0.;
           for(int i=0;i<48;i++){ if(float(i)>=uSh.z) break; if(uv.x<0.||uv.x>1.||uv.y<0.||uv.y>1.) break; float sky=step(5.5e4,texture(uScene,uv).a);
