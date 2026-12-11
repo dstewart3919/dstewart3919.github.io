@@ -55,7 +55,7 @@ plants: meshes, textures, sprites, scatter, culling
 - `vegOcc(eye,b)` 
 - `vegCull(P,eye,VP,F)` 
 
-## `engine/ge_render.js` — 32 KB
+## `engine/ge_render.js` — 33 KB
 director, editing, import / export, materials, render(), read-out, registration
 
 - `director(P,eye)` 
@@ -78,7 +78,7 @@ director, editing, import / export, materials, render(), read-out, registration
 - `light()` 
 - `hud()` 
 
-## `engine/ge_planet.js` — 25 KB
+## `engine/ge_planet.js` — 26 KB
 planet: the map on a sphere, open sea and planet pass, planet camera
 
 Top-level names: `GPL`
