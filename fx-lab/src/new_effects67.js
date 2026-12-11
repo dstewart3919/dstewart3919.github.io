@@ -294,7 +294,7 @@ Object.assign(GameEngine,{
 /* hooks into the engine: the play layer rides on its update, input, world generation and read-out */
 /* Which controls show: a control that cannot do anything in the current mode is hidden (road settings without a road tool, brush settings with a camera tool, and so on).
    Rules are by setting name; the panel is re-checked when one of the settings they read changes or the panel is rebuilt. */
-const GE_WHEN={ shaftI:P=>P.shafts!==GE_SHAFTS[0], shaftG:P=>P.shafts!==GE_SHAFTS[0], shaftSteps:P=>P.shafts===GE_SHAFTS[2], shaftDist:P=>P.shafts===GE_SHAFTS[2],
+const GE_WHEN={ wxMode:P=>P.weather!=='Off', wxDensity:P=>P.weather!=='Off', wxWind:P=>P.weather!=='Off', wxDir:P=>P.weather!=='Off', wxHaze:P=>P.weather!=='Off', shaftI:P=>P.shafts!==GE_SHAFTS[0], shaftG:P=>P.shafts!==GE_SHAFTS[0], shaftSteps:P=>P.shafts===GE_SHAFTS[2], shaftDist:P=>P.shafts===GE_SHAFTS[2],
   spotPower:P=>P.spot!==GE_SPOTS[0], spotAngle:P=>P.spot!==GE_SPOTS[0], spotFog:P=>GE_SPOTS.indexOf(P.spot)>1, spotDust:P=>GE_SPOTS.indexOf(P.spot)>1, spotRange:P=>GE_SPOTS.indexOf(P.spot)>1, gobo:P=>P.spot===GE_SPOTS[3], goboSpin:P=>P.spot===GE_SPOTS[3],
   atmRayleigh:P=>P.sky===GE_SKY[2], atmMie:P=>P.sky===GE_SKY[2], atmMieG:P=>P.sky===GE_SKY[2], atmSun:P=>P.sky===GE_SKY[2], brushR:P=>GE_TOOLS.indexOf(P.tool)>1, brushS:P=>GE_TOOLS.indexOf(P.tool)>1, paintMat:P=>P.tool==='Paint material', roadType:P=>/road/i.test(P.tool), roadW:P=>/road/i.test(P.tool),
   ioMax:P=>P.ioMap===GE_IO[0], daySpeed:P=>!!P.dayRun, macroNear:P=>P.macroRes!=='Off', rootSize:P=>!!P.roots, talus:P=>P.thermal>0&&P.erosion>0, thermal:P=>P.erosion>0, reliefRes:P=>P.erosion>0,

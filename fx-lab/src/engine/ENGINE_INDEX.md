@@ -78,7 +78,7 @@ director, editing, import / export, materials, render(), read-out, registration
 - `light()` 
 - `hud()` 
 
-## `engine/ge_planet.js` — 24 KB
+## `engine/ge_planet.js` — 25 KB
 planet: the map on a sphere, open sea and planet pass, planet camera
 
 Top-level names: `GPL`
@@ -106,19 +106,33 @@ Top-level names: `GE_ORBCTL`, `GE_ORBFX`, `GE_ORBFX_OFF`
 - `orbNext(P,d)` 
 - `orbTick(dt,P)` 
 
-## `engine/ge_lights.js` — 12 KB
+## `engine/ge_weather.js` — 5 KB
+weather: rain, storm, hail, snow, blizzard, sandstorm, ash; global or following the clouds
+
+Top-level names: `GE_WX`, `GE_WX_LIST`
+
+- `wxInit()` 
+- `wxApply(P,U)` 
+- `wxDraw(P,U,VP)` 
+
+## `engine/ge_lights.js` — 14 KB
 light shafts (screen-space and volumetric), player spot lights, atmospheric sky
 
 - `lightsInit()` 
 - `spotU(P)` 
 - `obShaftU(P,eye,cam,zoom,aspect)` 
+- `pm0()` — timing each pass on the device itself (iPhone browsers have no GPU timer queries): while on, each mark waits f
+- `pmSync()` 
+- `pm(lab)` 
+- `pmEnd()` 
+- `profStart()` 
 - `spotNext(P)` 
 - `spotLabel(P)` 
 - `lightsDraw(P,U,eye,cam,zoom,aspect,w,h)` 
 - `lxU()` 
 - `atmSky(P,L,gnd)` 
 
-## `new_effects67.js` — 53 KB
+## `new_effects67.js` — 54 KB
 play layer: buckets, objects, physics, player, fly, root flares, contextual controls
 
 Top-level names: `GE_WHEN`, `GE_WHEN_GROUP`, `GP_COL`, `GP_GRIP`, `GP_MATS`, `GP_R`, `P_orbOn`
@@ -153,6 +167,11 @@ Top-level names: `GE_WHEN`, `GE_WHEN_GROUP`, `GP_COL`, `GP_GRIP`, `GP_MATS`, `GP
 - `playUpdate(dt,P)` 
 - `playUI(on)` 
 - `zoom(f,P)` 
+- `colAdd(k,x,z,h)` 
+- `colBuild()` 
+- `colNear(x,z,f)` 
+- `trunkCollide(p,C)` 
+- `inBush(x,z)` 
 
 ## `new_effects68.js` — 7 KB
 TER: erosion and terrain-map library
