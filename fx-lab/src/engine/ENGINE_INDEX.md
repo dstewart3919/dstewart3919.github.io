@@ -108,6 +108,28 @@ Top-level names: `GE_ORBCTL`, `GE_ORBFX`, `GE_ORBFX_OFF`
 - `orbNext(P,d)` 
 - `orbTick(dt,P)` 
 
+## `engine/ge_api.js` — 6 KB
+window.GE: keys, get, set, camera, objects, probe, profile, scene, load, link (see tools/ge_api.md)
+
+Top-level names: `GE`
+
+- `help()` 
+- `_defs()` 
+- `keys(words)` 
+- `get(keys)` 
+- `set(vals)` 
+- `camera(o={})` 
+- `addObject(o={})` 
+- `objects()` 
+- `clearObjects()` 
+- `height(x,z)` 
+- `probe()` 
+- `profile(frames=30)` 
+- `scene()` 
+- `load(sc)` 
+- `link()` 
+- `_fromLink()` 
+
 ## `engine/ge_texcomp.js` — 12 KB
 compressed textures: ETC2/EAC (phones) or DXT5 (desktop) encoded in a worker, proven by a decode self-test
 
