@@ -77,10 +77,35 @@ director, editing, import / export, materials, render(), read-out, registration
 - `light()` 
 - `hud()` 
 
-## `new_effects67.js` — 50 KB
+## `engine/ge_planet.js` — 16 KB
+planet: the map on a sphere, open sea and planet pass, planet camera
+
+Top-level names: `GPL`
+
+- `bend(p,R)` 
+- `unbend(q,R)` 
+- `rot(q,v,R,sg=1)` 
+- `rotInv(q,v,R)` — a direction given in the map's frame at map point q -> the planet's frame (sg = -1: the other way)
+- `planetCam(P,eye,ta,a,el)` — The frame's camera placed on the planet. Player and fly cameras are bent like everything else; the orbit camer
+- `planetInit()` 
+- `planetBake(P,R)` 
+- `planetDraw(P,U,X,g)` 
+
+## `engine/ge_orbfx.js` — 9 KB
+effect sphere: registry of surface effects (GE_ORBFX) and its draw pass
+
+Top-level names: `GE_ORBFX`, `GE_ORBFX_OFF`
+
+- `orbInit()` 
+- `orbProg(i)` 
+- `orbDraw(P,U)` 
+- `orbNext(P,d)` 
+- `orbTick(dt,P)` 
+
+## `new_effects67.js` — 52 KB
 play layer: buckets, objects, physics, player, fly, root flares, contextual controls
 
-Top-level names: `GE_WHEN`, `GE_WHEN_GROUP`, `GP_COL`, `GP_GRIP`, `GP_MATS`, `GP_R`
+Top-level names: `GE_WHEN`, `GE_WHEN_GROUP`, `GP_COL`, `GP_GRIP`, `GP_MATS`, `GP_R`, `P_orbOn`
 
 - `bucketsBuild()` 
 - `bucketsVis(pl,slot)` 

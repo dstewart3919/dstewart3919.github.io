@@ -11,7 +11,7 @@ Object.assign(GameEngine,{
   vegTex(key,make,repeat){ const T=this.veg.tex; if(T[key]) return T[key]; const cv=make(), t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,cv); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
     gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR); if(!repeat) gl.texParameterf(gl.TEXTURE_2D,gl.TEXTURE_MAX_LOD,3);
     const wr=repeat?gl.REPEAT:gl.CLAMP_TO_EDGE; gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,wr); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,wr); return T[key]=t; },
-  vegPlan(P){ this.veg.gl=[P.grassLength,P.grassWidth]; const lod={Low:3,Medium:2,High:1}[P.plantDetail]??2, V=Math.round(P.plantVariants), jobs=[];
+  vegPlan(P){ this.veg.gl=[P.grassLen,P.grassWid]; const lod={Low:3,Medium:2,High:1}[P.plantDetail]??2, V=Math.round(P.plantVariants), jobs=[];
     for(const s of this.veg.sets) for(const va of s.vars){ if(va.spr) gl.deleteTexture(va.spr.tex); va.ib.forEach(b=>gl.deleteBuffer(b)); for(const d of va.draw) for(const pt of d){ gl.deleteVertexArray(pt.vao); pt.bufs.forEach(b=>gl.deleteBuffer(b)); } }
     this.veg.sets=[['conifer',P.conifer,'tree',1],['broad',P.broadleaf,'tree',1],['bush',P.bush,'tree',1],['sea',P.seaPlant,'aq',0],['grass',P.grassType,'grass',0],['flower',P.flowerType,'flower',0]].map(([key,name,kind,big],si)=>{ const set={key,kind,shadow:big,refl:big,vars:[]};
       for(let v=0;v<V;v++){ const va={ib:[gl.createBuffer(),gl.createBuffer(),gl.createBuffer(),gl.createBuffer()],draw:[[],[],[],[]],bk:[{n:0},{n:0},{n:0},{n:0}],cap:0,h:1}; set.vars.push(va); jobs.push(()=>{ try{ this.vegGrow(va,kind,name,P.plantSeed*37+si*11+v*101,lod,v,V); }catch(e){ console.warn('plant',name,e); } }); } return set; });
@@ -46,7 +46,7 @@ Object.assign(GameEngine,{
         let sc=(k<2?.8+.6*sz:k===2?.9+.7*sz:1+sz)*P.plantScale; if(k===3) sc=Math.min(sc,Math.max(.15,(sea-h-.25)/hp));   /* sea plants stay under the surface */
         put(k,va,i,j,x,h-(k<3?.1:.02),z,sz*6.28,sc,k===3?.5:1,sz); }
       if(land){ const gd=GM[c]=this.PL2[c*4]; FM[c]=this.PL2[c*4+1];   /* far grass: sparse big clumps from the ground-plant map (the dense blades are placed round the camera each frame) */
-        if(gd&&P.grassTufts>0&&cnt[4]<16000&&geH(i,j,77)<.5*P.grassTufts*gd/255){ const sz=geH(i,j,78), va=Math.min(V-1,Math.floor(geH(i,j,95)*V));
+        if(gd&&P.grassFar>0&&cnt[4]<16000&&geH(i,j,77)<.5*P.grassFar*gd/255){ const sz=geH(i,j,78), va=Math.min(V-1,Math.floor(geH(i,j,95)*V));
           put(4,va,i,j,((i+.5+geH(i,j,79)-.5)/N-.5)*S,h-.03,((j+.5+geH(i,j,80)-.5)/N-.5)*S,sz*6.28,(1.8+1.8*sz)*P.plantScale,1.5,sz); } } }
     cap[4]=cap[4].map(v=>v+Math.ceil(70000/V)); cap[5]=cap[5].map(v=>v+Math.ceil(6000/V)); this.veg.gm=GM; this.veg.fm=FM;
     /* chunk bounds: terrain span plus the tallest plant in it */
@@ -73,7 +73,7 @@ Object.assign(GameEngine,{
         if(shIn&&sets[k].shadow&&d<shD&&d<maxD[k]&&d<Math.max(220,(sprD[k]||1e9)*1.4)){ const bk=va.bk[2], o=bk.n*8, A=bk.arr; for(let m=0;m<8;m++) A[o+m]=a[q+m]; bk.n++; st.sh++; } } }
     /* near field: blades of grass and flowers are placed on the fly in a disc round the camera, from the ground-plant map */
     if(V.gm&&sets[5]){ const N=GE_N, S=this.S, cell=S/N, R=F.cull?P.grassRange*(.5+.5*b):P.grassRange;
-      if(eye[1]-this.hAt(eye[0],eye[2])<R*1.3){ const ci=Math.floor((eye[0]/S+.5)*N), cj=Math.floor((eye[2]/S+.5)*N), rc=Math.ceil(R/cell), f=this.cam.f, nG=P.grassBlades, Vn=sets[4].vars.length, ka=clamp(cell*cell/2.7,1,6);   /* clumps per cell follow the cell's area, so a bigger world keeps the same meadow */
+      if(eye[1]-this.hAt(eye[0],eye[2])<R*1.3){ const ci=Math.floor((eye[0]/S+.5)*N), cj=Math.floor((eye[2]/S+.5)*N), rc=Math.ceil(R/cell), f=this.cam.f, nG=P.grassClumps, Vn=sets[4].vars.length, ka=clamp(cell*cell/2.7,1,6);   /* clumps per cell follow the cell's area, so a bigger world keeps the same meadow */
         const add=(k,i,j,q,x0,z0,fd,s0,s1,li)=>{ const va=sets[k].vars[Math.min(Vn-1,Math.floor(geH(i,j,300+q+k)*Vn))], bk=va.bk[li]; if((bk.n+1)*8>bk.arr.length) return; const sz=geH(i,j,310+q+k), x=x0+(geH(i,j,320+q+k)-.5)*cell, z=z0+(geH(i,j,330+q+k)-.5)*cell, sc=(s0+s1*sz)*P.plantScale*fd, o=bk.n*8, A=bk.arr;
           A[o]=x; A[o+1]=this.hAt(x,z)-.03; A[o+2]=z; A[o+3]=sz*6.28; A[o+4]=sc; A[o+5]=1.5; A[o+6]=va.h*sc; A[o+7]=sz; bk.n++; if(li) st.far++; else st.near++; };
         for(let j=Math.max(2,cj-rc);j<=Math.min(N-3,cj+rc);j++) for(let i=Math.max(2,ci-rc);i<=Math.min(N-3,ci+rc);i++){ const c=j*N+i, gd=V.gm[c], fl=V.fm[c]; if(!gd&&!fl) continue;
