@@ -94,22 +94,24 @@ Top-level names: `GPL`
 - `planetDraw(P,U,X,g)` 
 - `atmoDraw(P,X,src,g)` 
 
-## `engine/ge_orbfx.js` — 26 KB
+## `engine/ge_orbfx.js` — 36 KB
 effect sphere: registry of surface effects (GE_ORBFX) and its draw pass
 
-Top-level names: `GE_ORBFX`, `GE_ORBFX_OFF`
+Top-level names: `GE_ORBCTL`, `GE_ORBFX`, `GE_ORBFX_OFF`
 
+- `for(const E of GE_ORBFX)` 
 - `orbShape(k)` 
 - `orbProg(i)` 
 - `orbDraw(P,U)` 
 - `orbNext(P,d)` 
 - `orbTick(dt,P)` 
 
-## `engine/ge_lights.js` — 11 KB
+## `engine/ge_lights.js` — 12 KB
 light shafts (screen-space and volumetric), player spot lights, atmospheric sky
 
 - `lightsInit()` 
 - `spotU(P)` 
+- `obShaftU(P,eye,cam,zoom,aspect)` 
 - `spotNext(P)` 
 - `spotLabel(P)` 
 - `lightsDraw(P,U,eye,cam,zoom,aspect,w,h)` 
