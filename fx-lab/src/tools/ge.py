@@ -31,15 +31,20 @@ def px(path):
     m = im.resize((1, 1), Image.BOX).getpixel((0, 0))
     rows = [' '.join('%3d' % g.getpixel((x, y)) for x in range(4)) for y in range(8)]
     return 'mean rgb %s | brightness 4x8 (top to bottom): %s' % (m, ' / '.join(rows))
-cmd = sys.argv[1] if len(sys.argv) > 1 else ''
-if cmd == 'start':
-    if alive(): print('server already running'); sys.exit()
+def start():
     env = dict(os.environ, NODE_PATH='/opt/npm-tools/node_modules')
     subprocess.Popen(['setsid', 'node', os.path.join(HERE, 'ge_server.cjs')], stdout=open('/tmp/ge_server.log', 'w'), stderr=subprocess.STDOUT, env=env, cwd=ROOT, start_new_session=True)
     for i in range(400):
         time.sleep(2)
-        if 'ge_server ready' in open('/tmp/ge_server.log').read() and alive(): print('ready after %ds' % (2 * i + 2)); sys.exit()
-    print('not ready; log:', open('/tmp/ge_server.log').read()[-600:])
+        if 'ge_server ready' in open('/tmp/ge_server.log').read() and alive(): return 2 * i + 2
+    return None
+cmd = sys.argv[1] if len(sys.argv) > 1 else ''
+if cmd not in ('start', 'stop', 'sheet', '') and not alive():   # the server does not outlive a long pause: start it again, quietly
+    t = start(); print('(server restarted, %ss)' % t)
+    if cmd == 'reload': sys.exit()
+if cmd == 'start':
+    if alive(): print('server already running'); sys.exit()
+    t = start(); print('ready after %ss' % t if t else 'not ready; log: ' + open('/tmp/ge_server.log').read()[-600:])
 elif cmd == 'stop':
     subprocess.call(['pkill', '-f', '^node .*tools/ge_server']); print('stopped')
 elif cmd == 'reload':

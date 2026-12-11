@@ -956,7 +956,7 @@ Object.assign(GameEngine,{
       const up=(t,d,L)=>{ gl.bindTexture(gl.TEXTURE_2D_ARRAY,t); const u8=new Uint8Array(d.buffer); gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,L,res,res,1,gl.RGBA,gl.UNSIGNED_BYTE,u8); if(L===2) gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,0,res,res,1,gl.RGBA,gl.UNSIGNED_BYTE,u8); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); };
       up(this.matT,b,job.id); up(this.matT2,b2,job.id); X.cpu=X.cpu||[]; X.cpu[job.id]=new Uint8Array(b.buffer.slice(0)); if(job.id===2) X.cpu[0]=X.cpu[2]; X.ver=(X.ver||0)+1;   /* kept for compression */ X.tile[job.id]=m.look.tile||1.5; X.depth[job.id]=m.look.depth||.05; X.fix[job.id]=(m.g<=3||GE_OBJ.includes(m.id))?1:0; if(job.id===2){ X.tile[0]=X.tile[2]; X.depth[0]=X.depth[2]; X.fix[0]=X.fix[2]; } }catch(e){ console.warn('texture',job.name,e); }
     return true; },
-  render(out,P,t){ this.pm0(); { const v=GE_VIEWS.indexOf(P.view); this.taaOn=P.taa!==false&&(v===0||v===7); }   /* temporal anti-aliasing only in the finished views */ if(!this.H) this.build(P); P=this.playView(P); const N=GE_N, D=Math.PI/180, rsc=(this.pf&&this.pf.rs)||1, w=Math.max(64,Math.round(out.w*rsc)), h=Math.max(64,Math.round(out.h*rsc)), RF=FXR.refl, mix3=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*k); this.sized(w,h);
+  render(out,P,t){ this.pm0(); if(!this._linkDone&&this.veg&&this.veg.ch){ this._linkDone=true; GE._fromLink(); }   /* a scene link (#game_engine&ge=...) is applied once the world is up */ { const v=GE_VIEWS.indexOf(P.view); this.taaOn=P.taa!==false&&(v===0||v===7); }   /* temporal anti-aliasing only in the finished views */ if(!this.H) this.build(P); P=this.playView(P); const N=GE_N, D=Math.PI/180, rsc=(this.pf&&this.pf.rs)||1, w=Math.max(64,Math.round(out.w*rsc)), h=Math.max(64,Math.round(out.h*rsc)), RF=FXR.refl, mix3=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*k); this.sized(w,h);
     /* sun, moon and sky colours from the time of day */
     const C=csCelestial(P.hour), sunUp=C.sunEl>-.06, L=sunUp?C.sun:C.moon, se=Math.sin(C.sunEl), day=geSS(-.1,.3,se), dusk=clamp(1-Math.abs(se-.06)*5,0,1)*(sunUp?1:.3);
     const sunC=sunUp?mix3([1,.42,.18],[1,.96,.9],geSS(0,.35,se)).map(v=>v*2.7*geSS(-.03,.12,se)):[.1,.12,.2];
@@ -1790,6 +1790,64 @@ Object.assign(GameEngine,{
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE); return t; }
 });
 
+/* =====================================================================
+   Game Engine · API: one small surface for people, scripts and AI to read and change the scene without touching the code.
+   window.GE (see tools/ge_api.md for the short guide):
+     GE.help()                       the list below
+     GE.keys('fog')                  find controls: key, group, label, type, range or options (search by words)
+     GE.get(['hour','weather'])      current values (all when no keys)
+     GE.set({hour:17.5, weather:'Storm'})
+                                     change controls: unknown keys and bad values are reported, numbers are clamped to their range, option
+                                     names match loosely ('storm' -> 'Storm'); controls that need a rebuild get one
+     GE.camera({mode:'orbit', target:[x,z], dist:300, pitch:30, orbit:1.2})   or {mode:'first'|'third'|'fly'}; returns the camera
+     GE.addObject({kind:'sphere'|'box'|'ring', at:[x,z], height:12, size:3, color:[r,g,b], material:15, mirror:.5, spin:.2})
+                                     material = terrain layer id (4 rock, 14 desert, 15 ice, 17 scree, 18 volcanic, 25 shore rock); colour alone = plain colour
+     GE.objects() / GE.clearObjects()
+     GE.height(x,z) / GE.water(x,z)  ground and water level (m)
+     GE.probe()                      numbers instead of the read-out text: fps, counts, budget, camera, weather...
+     GE.profile(frames)              time each pass for N frames; resolves to {pass: ms}
+     GE.scene() / GE.load(scene)     everything that differs from the defaults (and added objects), as JSON, and back
+     GE.link()                       an address that opens this exact scene (#game_engine&ge=...)
+   ===================================================================== */
+const GE={
+  help(){ return 'GE.keys(words) | GE.get(keys) | GE.set({key:value}) | GE.camera({mode,target,dist,pitch,orbit}) | GE.addObject({kind,at,height,size,color,material,mirror,spin}) | GE.objects() | GE.clearObjects() | GE.height(x,z) | GE.water(x,z) | GE.probe() | GE.profile(frames) | GE.scene() | GE.load(scene) | GE.link()'; },
+  _defs(){ if(this.__d) return this.__d; const D={}, S=GameEngine.schema; for(const g in S) for(const k in S[g]){ if(k==='_note') continue; const d=normDef(S[g][k]); D[k]={...d,group:g}; } return this.__d=D; },
+  keys(words){ const D=this._defs(), rx=words?new RegExp(String(words).split(/\s+/).join('|'),'i'):null, out=[];
+    for(const k in D){ const d=D[k], row={key:k,group:d.group,label:d.label||k,type:d.type,v:d.v}; if(d.type==='range') Object.assign(row,{min:d.min,max:d.max,step:d.step}); if(d.options) row.options=d.options;
+      if(!rx||rx.test(k+' '+row.label+' '+d.group)) out.push(row); } return out; },
+  get(keys){ const P=state.game_engine.fx; if(!keys) return {...P}; const r={}; for(const k of [].concat(keys)) r[k]=P[k]; return r; },
+  set(vals){ const D=this._defs(), P=state.game_engine.fx, done=[], unknown=[], fixed={}; let rebuild=false;
+    for(const k in vals){ const d=D[k]; let v=vals[k]; if(!d){ unknown.push(k); continue; }
+      if(d.options){ const m=d.options.find(o=>o===v)||d.options.find(o=>String(o).toLowerCase()===String(v).toLowerCase())||d.options.find(o=>String(o).toLowerCase().includes(String(v).toLowerCase())); if(m===undefined){ fixed[k]='no option like '+v+' (one of: '+d.options.join(', ')+')'; continue; } if(m!==v) fixed[k]=m; v=m; }
+      else if(d.type==='range'){ v=+v; if(!isFinite(v)){ fixed[k]='not a number'; continue; } const c=Math.min(d.max,Math.max(d.min,v)); if(c!==v) fixed[k]=c; v=c; }
+      else if(d.type==='bool') v=!!v;
+      P[k]=v; done.push(k); if(d.rebuild) rebuild=true; }
+    if(typeof refresh==='function') refresh(done);
+    if(typeof changed==='function') done.forEach(k=>changed(k,D[k]));   /* same path as the panel: save, and a debounced rebuild (or resize) for controls that need one */
+    else if(rebuild) GameEngine.build(P);
+    return {set:done,unknown,fixed}; },
+  camera(o={}){ const P=state.game_engine.fx, D=this._defs(), modes=(D.camMode&&D.camMode.options)||[], set={};
+    if(o.mode){ const want={orbit:/orbit/i,first:/first/i,third:/third/i,fly:/fly/i}[o.mode]||new RegExp(o.mode,'i'), m=modes.find(x=>want.test(x)); if(m) set.camMode=m; }
+    if(o.target){ set.tx=o.target[0]; set.tz=o.target[1]; } if(o.dist!=null) set.camDist=o.dist; if(o.pitch!=null) set.pitch=o.pitch; if(o.orbit!=null) set.orbit=o.orbit;
+    if(Object.keys(set).length) this.set(set); const G=GameEngine; return {mode:P.camMode,target:[P.tx,P.tz],dist:P.camDist,pitch:P.pitch,orbit:P.orbit,eye:G.eye&&G.eye.map(v=>+v.toFixed(2)),forward:G.cam&&G.cam.f.map(v=>+v.toFixed(3))}; },
+  addObject(o={}){ const G=GameEngine, kind={sphere:0,ball:0,box:1,cube:1,ring:2,torus:2}[o.kind||'sphere']??0, at=o.at||[0,0], s=o.size||2;
+    (G.userObjs||(G.userObjs=[])).push({kind,x:at[0],z:at[1],height:o.height??s+2,s,o:{col:o.color,mat:o.material??(o.color?-1:undefined),mir:o.mirror,w:o.spin,tilt:o.tilt,bob:o.bob,h:kind===1?(o.half||[s,s,s]):undefined,glow:o.glow}});
+    G.obSig=null; return G.userObjs.length-1; },
+  objects(){ return (GameEngine.userObjs||[]).map((u,i)=>({i,kind:['sphere','box','ring'][u.kind],at:[u.x,u.z],height:u.height,size:u.s})); },
+  clearObjects(){ GameEngine.userObjs=[]; GameEngine.obSig=null; },
+  height(x,z){ return GameEngine.hAt(x,z); }, water(x,z){ return GameEngine.waterAt?GameEngine.waterAt(x,z):0; },
+  probe(){ const G=GameEngine, P=state.game_engine.fx, F=G.pf||{}, b=G.budget||{}, h=G.stat||'', n=re=>{ const m=h.match(re); return m?+m[1]:null; };
+    return {fps:Math.round(F.fps||0),calls:b.calls,tris:b.tris,texMB:b.texMB,trees:n(/(\d+) trees/),bushes:n(/(\d+) bushes/),grass:n(/(\d+) grass clumps/),camera:this.camera(),
+      weather:P.weather,sky:P.sky,hour:P.hour,effectObject:P.orbFx,taa:P.taa,texCompressed:!!(G.tx&&G.tx.comp),variants:GE_VF,passTimes:G.prof&&G.prof.res||null,errors:G.err||null}; },
+  profile(frames=30){ const G=GameEngine; G.profStart(); return new Promise(res=>{ const t=setInterval(()=>{ if(!G.prof.on){ clearInterval(t); const o={}; String(G.prof.res).split(' · ').forEach(s=>{ const m=s.match(/^(.*) ([\d.]+)$/); if(m) o[m[1]]=+m[2]; }); res(o); } },250); }); },
+  scene(){ const D=this._defs(), P=state.game_engine.fx, fx={}; for(const k in D){ if(D[k].keep&&!/^(perf|perfTarget|perfHud)$/.test(k)) continue; if(JSON.stringify(P[k])!==JSON.stringify(D[k].v)) fx[k]=P[k]; }
+    return {fx,objects:GameEngine.userObjs||[]}; },
+  load(sc){ if(!sc) return; if(sc.fx) this.set(sc.fx); if(sc.objects){ GameEngine.userObjs=sc.objects; GameEngine.obSig=null; } return true; },
+  link(){ const j=JSON.stringify(this.scene()), b=btoa(unescape(encodeURIComponent(j))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); return location.origin+location.pathname+location.search+'#game_engine&ge='+b; },
+  _fromLink(){ const m=String(location.hash).match(/[&#]ge=([\w-]+)/); if(!m) return; try{ const b=m[1].replace(/-/g,'+').replace(/_/g,'/'); this.load(JSON.parse(decodeURIComponent(escape(atob(b))))); }catch(e){ console.warn('GE link',e); } }
+};
+window.GE=GE;
+
 
 /* =====================================================================
    GAME ENGINE · PLAY LAYER — buckets, player pill, physics, floating objects
@@ -1876,6 +1934,7 @@ Object.assign(GameEngine,{
       add(0,150*k,150*k,235*k,52*k,{w:.07,col:[.8,.85,.9],mat:15,tile:20*k,mir:.5,fx:true});
       /* two of middle size, high over the island */
       add(0,sp[0]*.35,gy(sp[0]*.35,sp[2]*.35)+46,sp[2]*.35,13,{w:.1,bob:2,bw:.3,col:GP_COL[3],mat:4,tile:9}); add(1,-sp[0]*.3,gy(-sp[0]*.3,60*k)+60,60*k,10,{tilt:.7,w:.15,ph:1,col:GP_COL[4],mat:18,tile:8}); }
+    for(const u of (this.userObjs||[])) add(u.kind,u.x,gy(u.x,u.z)+u.height,u.z,u.s,u.o||{});   /* objects added through GE.addObject */
     this.orb=L.find(o=>o.fx)||null;
     const n=L.length, B=new Float32Array(Math.max(1,n)*6); const BR=this.bendR||0; L.forEach((o,i)=>{ const b=o.br+.5, rm=Math.hypot(o.x,o.z)+b, dp=BR?rm*rm/(2*BR)*1.1:0; B.set([o.x-b,o.y0-b-o.bob-dp,o.z-b,o.x+b,o.y0+b+o.bob,o.z+b],i*6); });
     this.ob={list:L,B,tree:FXR.bvh.build(B,n),ids:new Int32Array(n+2)}; this.objUpdate(this.time||0);
