@@ -84,6 +84,14 @@ Object.assign(GameEngine,{
   /* screen place, strength and length of the light shafts from an effect object that asks for them (shafts:true in GE_ORBFX) */
   obShaftU(P,eye,cam,zoom,aspect){ const o=this.orb, E=typeof GE_ORBFX!=='undefined'&&GE_ORBFX.find(e=>e.name===P.orbFx); if(!o||!E||!E.shafts) return [0,0,0,0]; const d=V3.sub(o.c,eye), z=V3.dot(d,cam.f); if(z<1) return [0,0,0,0];
     return [V3.dot(d,cam.r)/aspect/z*zoom*.5+.5,V3.dot(d,cam.u)/z*zoom*.5+.5,P.vlShaft??.45,P.vlLen??.7]; },
+  /* timing each pass on the device itself (iPhone browsers have no GPU timer queries): while on, each mark waits for the GPU to finish (a 1-pixel read) and
+     books the time since the last mark to its pass. It slows those frames, so it runs for 30 frames when asked, then shows the averages in the read-out. */
+  pm0(){ const R=this.prof; if(!R||!R.on) return; this.pmSync(); R.t0=performance.now(); },
+  pmSync(){ const R=this.prof, fb=gl.getParameter(gl.FRAMEBUFFER_BINDING); gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,R.px||(R.px=new Uint8Array(4))); gl.bindFramebuffer(gl.FRAMEBUFFER,fb); },
+  pm(lab){ const R=this.prof; if(!R||!R.on||R.t0==null) return; this.pmSync(); const now=performance.now(); R.acc[lab]=(R.acc[lab]||0)+now-R.t0; R.t0=now; },
+  pmEnd(){ const R=this.prof; if(!R||!R.on) return; R.f=(R.f||0)+1; if(R.f>=30){ R.on=false; R.n=R.f; const E=Object.entries(R.acc).map(([k,v])=>[k,v/R.f]), tot=E.reduce((a,b)=>a+b[1],0);
+      R.res=E.map(([k,v])=>k+' '+v.toFixed(1)).join(' \u00b7 ')+' \u00b7 total '+tot.toFixed(1); } },
+  profStart(){ this.prof={on:true,f:0,acc:{},res:this.prof&&this.prof.res||''}; },
   spotNext(P){ P.spot=GE_SPOTS[(GE_SPOTS.indexOf(P.spot)+1)%GE_SPOTS.length]; if(this.spotBtn) this.spotBtn.textContent=this.spotLabel(P); return P.spot; },
   spotLabel(P){ return ['Light','Torch','Beam','Gobo'][Math.max(0,GE_SPOTS.indexOf(P.spot))]; },
 
