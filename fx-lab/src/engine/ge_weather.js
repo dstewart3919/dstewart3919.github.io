@@ -20,7 +20,7 @@ GameEngine.schema.Weather={ weather:{v:'Off',options:GE_WX_LIST,label:'Weather'}
   _note:'After the Blizzard & Storms example. Global weather covers the world and dims the sun; Regional only falls under clouds and moves with them (use the volumetric cloud sky).' };
 Object.assign(GameEngine,{
   wxInit(){ if(this.wx) return this.wx;
-    const prog=program(GE_HEAD+`in vec2 vQ; in float vA, vG; in vec3 vW; layout(location=0) out vec4 o0; ${GE_COMMON} uniform vec4 uWCol; uniform int uKind; uniform float uReg;
+    const prog=geProgram(GE_HEAD+`in vec2 vQ; in float vA, vG; in vec3 vW; layout(location=0) out vec4 o0; ${GE_COMMON} uniform vec4 uWCol; uniform int uKind; uniform float uReg;
       void main(){ float a;
         if(uKind==0) a=(1.-abs(vQ.x))*smoothstep(1.,.3,abs(vQ.y));                        /* a thin streak */
         else if(uKind==2) a=smoothstep(1.,.55,length(vQ));                                  /* a hard pellet */
@@ -46,7 +46,7 @@ Object.assign(GameEngine,{
       if(f>0&&U.uAmbS){ U.uAmbS=U.uAmbS.map(x=>x+f*1.5); U.uAmbG=U.uAmbG.map(x=>x+f*.8); } } },
   wxDraw(P,U,VP){ const W=GE_WX[P.weather]; if(!W) return; const X=this.wxInit(), n=Math.min(14000,Math.round(W.n*(P.wxDensity??1))); if(n<1) return;
     const a=(P.wxDir??30)*Math.PI/180, ws=W.wind*(P.wxWind??1);
-    use(X.prog,{...U,uVP:VP,uT:this.time||0,uBox:W.box,uFall:W.fall,uSize:W.size,uLen:W.len,uGlow:W.glow||0,uWv:[-Math.sin(a)*ws,0,-Math.cos(a)*ws],uWCol:W.col,uKind:{i:W.kind},uReg:P.wxMode===GE_WX_MODE[1]?1:0});
+    geUse(X.prog,{...U,uVP:VP,uT:this.time||0,uBox:W.box,uFall:W.fall,uSize:W.size,uLen:W.len,uGlow:W.glow||0,uWv:[-Math.sin(a)*ws,0,-Math.cos(a)*ws],uWCol:W.col,uKind:{i:W.kind},uReg:P.wxMode===GE_WX_MODE[1]?1:0});
     gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE);
     gl.bindVertexArray(emptyVAO); gl.drawArraysInstanced(gl.TRIANGLES,0,6,n); gl.disable(gl.BLEND); gl.depthMask(true); gl.bindVertexArray(quadVAO);
     this.wxN=n; }

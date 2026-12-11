@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""One-command release: build, check, fixed test + before/after check, copy to the site repo, branch, commit, push, pull request, merge.
+  python3 tools/release.py 77 "what changed, one line" [--no-test] [--accept] [--files "a b"]
+Prints a short summary. Publishing the artifact stays a separate tool call (it is not reachable from the shell).
+--accept makes this run's shots the new baseline for ge_diff.py. --files adds extra source files to copy (relative to the build folder)."""
+import glob, json, os, re, shutil, subprocess, sys, time, urllib.request
+HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE); SITE = '/home/claude/dstewart3919.github.io'
+ATTR = 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_019NvjTbkdLRNrDuuosu21Vz'
+PR_TAIL = '\U0001F916 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_019NvjTbkdLRNrDuuosu21Vz'
+def sh(cmd, cwd=ROOT, check=True, env=None):
+    r = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True, env=env)
+    if check and r.returncode: print('FAILED:', cmd, '\n', (r.stdout + r.stderr)[-1500:]); sys.exit(1)
+    return r.stdout.strip()
+def arg(n, d=None):
+    a = sys.argv
+    return a[a.index(n) + 1] if n in a and a.index(n) + 1 < len(a) else d
+ver, msg = sys.argv[1], sys.argv[2]
+# 1. build and check
+sh('python3 tools/build.py'); sh('cat engine/ge_*.js > /tmp/ge_all.js && node --check /tmp/ge_all.js && node --check new_effects67.js'); sh('python3 tools/ge_index.py')
+test_line, diff_lines = 'test skipped', ''
+# 2. fixed test and before/after check
+if '--no-test' not in sys.argv:
+    def up():
+        try: urllib.request.urlopen('http://127.0.0.1:8771/index.html', timeout=3); return True
+        except Exception: return False
+    if not up(): subprocess.Popen('setsid python3 -m http.server 8771 --bind 127.0.0.1 > /tmp/http.log 2>&1', shell=True, cwd=ROOT, start_new_session=True); time.sleep(1.5)
+    sh('node tools/ge_test.cjs > /tmp/ge_test.log 2>&1', env=dict(os.environ, NODE_PATH='/opt/npm-tools/node_modules'), check=False)
+    try:
+        R = json.load(open('/tmp/ge_test/ge_test.json'))
+        test_line = 'ms/frame ' + ', '.join('%s %d' % (s['name'], s['msPerFrame']) for s in R['shots']) + ' | errors: ' + (' / '.join(R['errors'])[:300] or 'none')
+    except Exception as e: test_line = 'test failed: ' + open('/tmp/ge_test.log').read()[-400:]
+    diff_lines = sh('python3 tools/ge_diff.py', check=False)
+    if '--accept' in sys.argv: sh('python3 tools/ge_diff.py --accept', check=False)
+# 3. site repo: branch, copy, commit, push, PR, merge
+br = 'fx-lab-v' + ver
+sh('git fetch -q origin && git checkout -q main && git reset -q --hard origin/main && (git branch -D %s >/dev/null 2>&1 || true) && git checkout -q -b %s' % (br, br), cwd=SITE)
+for f in ['index.html', 'fxlab-lib.js', 'fxlab-engine.js']: shutil.copy(os.path.join(ROOT, 'split', f), os.path.join(SITE, 'fx-lab', f))   # the split build (see build.py)
+# which split files changed since the last artifact publish: only those need publishing
+import hashlib
+PUB = os.path.join(HERE, '.published.json'); last = json.load(open(PUB)) if os.path.exists(PUB) else {}
+now = {f: hashlib.md5(open(os.path.join(ROOT, 'split', f), 'rb').read()).hexdigest() for f in ['index.html', 'fxlab-lib.js', 'fxlab-engine.js']}
+changed = [f for f in now if last.get(f) != now[f]]; json.dump(now, open(PUB, 'w'))
+for d in ['fx-lab/src/engine', 'fx-lab/src/tools']: os.makedirs(os.path.join(SITE, d), exist_ok=True)
+for f in glob.glob(os.path.join(ROOT, 'engine/*')): shutil.copy(f, os.path.join(SITE, 'fx-lab/src/engine'))
+for f in ['new_effects66.js', 'new_effects67.js', 'new_effects68.js', 'fxr_lib.js'] + (arg('--files', '') or '').split():
+    if os.path.exists(os.path.join(ROOT, f)): shutil.copy(os.path.join(ROOT, f), os.path.join(SITE, 'fx-lab/src', os.path.basename(f)))
+for f in ['build.py', 'ge_index.py', 'ge_test.cjs', 'ge_server.cjs', 'ge.py', 'ge_diff.py', 'ge_find.py', 'release.py', 'ge_api.md']:
+    if os.path.exists(os.path.join(HERE, f)): shutil.copy(os.path.join(HERE, f), os.path.join(SITE, 'fx-lab/src/tools'))
+sh('git add -A fx-lab', cwd=SITE)
+if not sh('git status --porcelain', cwd=SITE): print('nothing changed on the site'); sys.exit()
+open('/tmp/commit_msg', 'w').write('FX Lab v%s: %s\n\n%s\n' % (ver, msg, ATTR))
+sh('git commit -q -F /tmp/commit_msg && git push -q -u origin %s' % br, cwd=SITE)
+body = '%s\n\nFixed test (headless): %s\n\n%s' % (msg, test_line, PR_TAIL)
+open('/tmp/pr_body', 'w').write(body)
+pr = sh('gh api repos/dstewart3919/dstewart3919.github.io/pulls -f title="FX Lab v%s: %s" -f head=%s -f base=main -F body=@/tmp/pr_body --jq .number' % (ver, msg[:70].replace('"', "'"), br), cwd=SITE)
+merged = sh('gh api -X PUT repos/dstewart3919/dstewart3919.github.io/pulls/%s/merge -f merge_method=squash --jq .merged' % pr, cwd=SITE, check=False)
+print('v%s | PR #%s merged=%s | %s' % (ver, pr, merged, test_line))
+print('publish to the artifact:', ' '.join('split/' + f for f in changed) or 'nothing')
+if diff_lines: print(diff_lines)
