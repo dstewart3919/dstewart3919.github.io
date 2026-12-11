@@ -1,0 +1,227 @@
+{
+ "Geometry": {
+  "object": {
+   "v": "ring",
+   "options": [
+    "ring",
+    "figure-8",
+    "trefoil",
+    "triangle",
+    "square",
+    "diamond",
+    "divided-diamond",
+    "pentagon",
+    "hexagon",
+    "star",
+    "reutersvard",
+    "valknut",
+    "hex-cross",
+    "hooked-tribar",
+    "stairs",
+    "waterfall",
+    "escher-cube",
+    "archway",
+    "ladder",
+    "chair",
+    "cross",
+    "pinwheel",
+    "frame",
+    "s-hook",
+    "meander",
+    "spiral-tribar",
+    "triquetra",
+    "double-tribar",
+    "borromean",
+    "borromean-tribar",
+    "hourglass"
+   ],
+   "label": "Object"
+  },
+  "pool": {
+   "v": "all",
+   "options": [
+    "all",
+    "segmented",
+    "solid"
+   ],
+   "label": "Randomize from",
+   "norand": true
+  },
+  "segmented": {
+   "v": true,
+   "label": "Segmented (S)",
+   "norand": true
+  },
+  "splitStyle": {
+   "v": "together",
+   "options": [
+    "together",
+    "wave",
+    "alternate",
+    "halving",
+    "joins",
+    "both ways",
+    "slide"
+   ],
+   "label": "Split",
+   "norand": true
+  },
+  "blockLength": {
+   "v": 2.2,
+   "min": 1.2,
+   "max": 4,
+   "step": 0.1,
+   "label": "Block length",
+   "norand": true
+  },
+  "gap": {
+   "v": 0.11,
+   "min": 0.07,
+   "max": 0.45,
+   "step": 0.01,
+   "label": "Gap"
+  },
+  "radius": {
+   "v": 1.04,
+   "min": 0.65,
+   "max": 1.35,
+   "step": 0.01,
+   "label": "Radius"
+  },
+  "thickness": {
+   "v": 0.44,
+   "min": 0.22,
+   "max": 0.58,
+   "step": 0.01,
+   "label": "Thickness"
+  },
+  "chamfer": {
+   "v": 0.1,
+   "min": 0,
+   "max": 0.45,
+   "step": 0.01,
+   "label": "Chamfer",
+   "norand": true
+  }
+ },
+ "Motion & View": {
+  "projection": {
+   "v": "ortho",
+   "options": [
+    "perspective",
+    "ortho"
+   ],
+   "label": "Projection (O)",
+   "norand": true
+  },
+  "fov": {
+   "v": 52,
+   "min": 28,
+   "max": 70,
+   "step": 1,
+   "label": "FOV",
+   "norand": true
+  },
+  "speed": {
+   "v": 0.07,
+   "min": 0,
+   "max": 0.35,
+   "step": 0.005,
+   "label": "Speed",
+   "norand": true
+  },
+  "cameraSway": {
+   "v": 14,
+   "min": 0,
+   "max": 30,
+   "step": 1,
+   "label": "Camera sway (°)",
+   "norand": true
+  },
+  "reverse": {
+   "v": false,
+   "label": "Reverse",
+   "norand": true
+  },
+  "autoSnap": {
+   "v": true,
+   "label": "Auto-snap",
+   "norand": true
+  }
+ },
+ "Look": {
+  "look": {
+   "v": "painted",
+   "options": [
+    "painted",
+    "dark",
+    "studio",
+    "wireframe"
+   ],
+   "label": "Look",
+   "norand": true
+  },
+  "shadows": {
+   "v": 0.7,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Shadows",
+   "norand": true
+  },
+  "edges": {
+   "v": false,
+   "label": "Edges (E)",
+   "norand": true
+  }
+ },
+ "Transition": {
+  "growTime": {
+   "v": 0.6,
+   "min": 0.1,
+   "max": 3,
+   "step": 0.1,
+   "label": "Grow in (s)",
+   "norand": true
+  },
+  "orbitTime": {
+   "v": 7,
+   "min": 1,
+   "max": 15,
+   "step": 0.5,
+   "label": "Orbit (s)",
+   "norand": true
+  },
+  "splitTime": {
+   "v": 4,
+   "min": 0.5,
+   "max": 10,
+   "step": 0.5,
+   "label": "Split / merge (s)",
+   "norand": true
+  },
+  "exitTime": {
+   "v": 1.2,
+   "min": 0.3,
+   "max": 4,
+   "step": 0.1,
+   "label": "Exit (s)",
+   "norand": true
+  }
+ },
+ "Controls": {
+  "auto": {
+   "v": true,
+   "label": "Auto change",
+   "norand": true
+  },
+  "autoTime": {
+   "v": 14,
+   "min": 5,
+   "max": 60,
+   "step": 1,
+   "label": "Change every",
+   "norand": true
+  }
+ }
+}

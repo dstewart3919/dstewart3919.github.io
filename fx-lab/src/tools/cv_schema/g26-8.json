@@ -1,0 +1,112 @@
+{
+ "Controls": {
+  "boundarySides": {
+   "v": 20,
+   "min": 3,
+   "max": 20,
+   "step": 1,
+   "label": "Boundary sides"
+  },
+  "seeds": {
+   "v": 3,
+   "min": 1,
+   "max": 5,
+   "step": 1,
+   "label": "Seeds"
+  },
+  "linesPerSeed": {
+   "v": 5,
+   "min": 1,
+   "max": 10,
+   "step": 1,
+   "label": "Lines per seed"
+  },
+  "minDistance": {
+   "v": 1.68,
+   "min": 0.1,
+   "max": 2,
+   "step": 0.01,
+   "label": "Min. split distance"
+  },
+  "minTwistDistance": {
+   "v": 2,
+   "min": 0.1,
+   "max": 2,
+   "step": 0.01,
+   "label": "Min. twist distance"
+  },
+  "maxHeight": {
+   "v": 2,
+   "min": 0.1,
+   "max": 5,
+   "step": 0.1,
+   "label": "Max. building height"
+  },
+  "probability": {
+   "v": 0.13,
+   "min": 0,
+   "max": 1,
+   "step": 0.001,
+   "label": "Split probability"
+  },
+  "splitDirection": {
+   "v": "random",
+   "options": [
+    "random",
+    "clockwise",
+    "counterclockwise",
+    "both"
+   ],
+   "label": "Split direction"
+  },
+  "offset": {
+   "v": 0.1,
+   "min": 0,
+   "max": 0.3,
+   "step": 0.001,
+   "label": "Offset"
+  },
+  "blockMinDistance": {
+   "v": 1,
+   "min": 0.1,
+   "max": 2,
+   "step": 0.01,
+   "label": "Block .min distance"
+  },
+  "blockSplitProbability": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.001,
+   "label": "Block split probability"
+  },
+  "subdivideThreshold": {
+   "v": 4,
+   "min": 1,
+   "max": 5,
+   "step": 0.1,
+   "label": "Subdivide threshold"
+  },
+  "noiseScale": {
+   "v": 1,
+   "min": 0,
+   "max": 10,
+   "step": 0.001,
+   "label": "Noise scale"
+  },
+  "noiseRotation": {
+   "v": 0.2,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Noise rotation"
+  },
+  "greenness": {
+   "v": 0.2,
+   "min": 0,
+   "max": 1,
+   "step": 0.001,
+   "label": "Greenness"
+  }
+ }
+}

@@ -1,0 +1,209 @@
+{
+ "Blank": {
+  "shape": {
+   "v": "sphere",
+   "options": [
+    "sphere",
+    "torus",
+    "box",
+    "pillow",
+    "knot",
+    "twist",
+    "moebius",
+    "blob",
+    "suzanne",
+    "gyroid",
+    "dodeca",
+    "icosa",
+    "lens",
+    "knot25"
+   ],
+   "label": "Shape"
+  }
+ },
+ "Ornament": {
+  "motif": {
+   "v": "rinceau",
+   "options": [
+    "rinceau",
+    "arabesque",
+    "knotwork",
+    "scales",
+    "meander",
+    "strapwork",
+    "veins",
+    "biomech",
+    "seigaiha",
+    "paisley",
+    "feathers",
+    "friezes",
+    "girih",
+    "guilloche",
+    "nouveau",
+    "coral"
+   ],
+   "label": "Pattern"
+  },
+  "pattern": {
+   "v": 1,
+   "min": 1,
+   "max": 9999,
+   "step": 1,
+   "label": "Variation"
+  },
+  "symmetry": {
+   "v": "none",
+   "options": [
+    "none",
+    "mirror",
+    "2 planes",
+    "3 planes",
+    "3-fold",
+    "4-fold",
+    "6-fold"
+   ],
+   "label": "Symmetry"
+  },
+  "scale": {
+   "v": 1.3,
+   "min": 0.7,
+   "max": 2,
+   "step": 0.01,
+   "label": "Scale",
+   "norand": true
+  },
+  "flow": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Sway"
+  },
+  "leafiness": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Texture"
+  },
+  "rosettes": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Forks"
+  },
+  "lobes": {
+   "v": 3,
+   "min": 2,
+   "max": 6,
+   "step": 1,
+   "label": "Lobes"
+  },
+  "fill": {
+   "v": 0.7,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Pores"
+  }
+ },
+ "Relief": {
+  "relief": {
+   "v": 1,
+   "min": 0,
+   "max": 2,
+   "step": 0.01,
+   "label": "Relief"
+  },
+  "grind": {
+   "v": 0,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Grind",
+   "norand": true
+  },
+  "etch": {
+   "v": 1,
+   "min": 0,
+   "max": 2,
+   "step": 0.01,
+   "label": "Bite"
+  },
+  "matting": {
+   "v": 1,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Matting"
+  }
+ },
+ "Finish": {
+  "look": {
+   "v": "copper",
+   "options": [
+    "copper",
+    "silver",
+    "gilt",
+    "steel",
+    "niello",
+    "parcel-gilt",
+    "damascene",
+    "bronze",
+    "champlevé turquoise",
+    "champlevé cobalt",
+    "champlevé oxblood",
+    "basse-taille",
+    "shakudō",
+    "mokume-gane",
+    "damascus",
+    "titanium",
+    "cloisonné",
+    "gunmetal",
+    "excavated",
+    "rusted iron",
+    "mother-of-pearl"
+   ],
+   "label": "Metal"
+  }
+ },
+ "Process": {
+  "speed": {
+   "v": 1,
+   "min": 0.25,
+   "max": 3,
+   "step": 0.01,
+   "label": "Speed",
+   "norand": true
+  },
+  "auto": {
+   "v": true,
+   "label": "Auto change",
+   "norand": true
+  },
+  "autoTime": {
+   "v": 10,
+   "min": 5,
+   "max": 90,
+   "step": 1,
+   "label": "Change every",
+   "norand": true
+  }
+ },
+ "View": {
+  "spin": {
+   "v": 0.06,
+   "min": 0,
+   "max": 0.5,
+   "step": 0.01,
+   "label": "Spin",
+   "norand": true
+  },
+  "studio": {
+   "v": true,
+   "label": "Studio",
+   "norand": true
+  }
+ }
+}

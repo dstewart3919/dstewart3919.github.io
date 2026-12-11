@@ -1,0 +1,307 @@
+{
+ "Look": {
+  "palette": {
+   "v": "pollen",
+   "options": [
+    "pollen",
+    "saffron",
+    "rust",
+    "lichen",
+    "coral",
+    "frost",
+    "ultraviolet",
+    "verdigris"
+   ],
+   "label": "Palette"
+  },
+  "crust": {
+   "v": 0.45,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Crust"
+  },
+  "translucency": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Translucency",
+   "norand": true
+  },
+  "detail": {
+   "v": 0.6,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Detail",
+   "norand": true
+  }
+ },
+ "Colony": {
+  "wildness": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Wildness"
+  },
+  "colonies": {
+   "v": 1,
+   "min": 1,
+   "max": 3,
+   "step": 1,
+   "label": "Colonies"
+  },
+  "sorting": {
+   "v": 0.6,
+   "min": 0,
+   "max": 2,
+   "step": 0.01,
+   "label": "Sorting"
+  },
+  "spores": {
+   "v": 90000,
+   "min": 10000,
+   "max": 262144,
+   "step": 1000,
+   "label": "Spores",
+   "norand": true
+  },
+  "size": {
+   "v": 1,
+   "min": 0.5,
+   "max": 2,
+   "step": 0.01,
+   "label": "Size",
+   "norand": true
+  }
+ },
+ "Motion": {
+  "speed": {
+   "v": 1,
+   "min": 0.1,
+   "max": 2,
+   "step": 0.01,
+   "label": "Speed",
+   "norand": true
+  },
+  "pace": {
+   "v": 0.5,
+   "min": 0.05,
+   "max": 1,
+   "step": 0.01,
+   "label": "Pace",
+   "norand": true
+  },
+  "flow": {
+   "v": 0.7,
+   "min": 0,
+   "max": 2,
+   "step": 0.01,
+   "label": "Flow",
+   "norand": true
+  },
+  "turbulence": {
+   "v": 1,
+   "min": 0,
+   "max": 3,
+   "step": 0.01,
+   "label": "Turbulence",
+   "norand": true
+  },
+  "scale": {
+   "v": 1,
+   "min": 0.4,
+   "max": 2.5,
+   "step": 0.01,
+   "label": "Scale",
+   "norand": true
+  }
+ },
+ "Body": {
+  "cohesion": {
+   "v": 1,
+   "min": 0,
+   "max": 3,
+   "step": 0.01,
+   "label": "Cohesion",
+   "norand": true
+  },
+  "bonds": {
+   "v": 1,
+   "min": 0,
+   "max": 3,
+   "step": 0.01,
+   "label": "Bonds",
+   "norand": true
+  },
+  "tear": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Tear",
+   "norand": true
+  },
+  "pressure": {
+   "v": 1,
+   "min": 0.2,
+   "max": 3,
+   "step": 0.01,
+   "label": "Pressure",
+   "norand": true
+  },
+  "collisions": {
+   "v": 1,
+   "min": 0,
+   "max": 3,
+   "step": 0.01,
+   "label": "Collisions",
+   "norand": true
+  },
+  "drag": {
+   "v": 1,
+   "min": 0.1,
+   "max": 3,
+   "step": 0.01,
+   "label": "Drag",
+   "norand": true
+  }
+ },
+ "Life": {
+  "breathe": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Pulse",
+   "norand": true
+  },
+  "sporulation": {
+   "v": 1,
+   "min": 0,
+   "max": 4,
+   "step": 0.01,
+   "label": "Sporulation",
+   "norand": true
+  },
+  "budding": {
+   "v": 1,
+   "min": 0,
+   "max": 3,
+   "step": 0.01,
+   "label": "Budding",
+   "norand": true
+  }
+ },
+ "Touch": {
+  "disrupt": {
+   "v": 1,
+   "min": 0,
+   "max": 3,
+   "step": 0.01,
+   "label": "Disrupt",
+   "norand": true
+  },
+  "puff": {
+   "v": 1,
+   "min": 0,
+   "max": 3,
+   "step": 0.01,
+   "label": "Puff",
+   "norand": true
+  }
+ },
+ "Light & air": {
+  "halo": {
+   "v": 0.3,
+   "min": 0,
+   "max": 3,
+   "step": 0.01,
+   "label": "Halo",
+   "norand": true
+  },
+  "beam": {
+   "v": 1,
+   "min": 0,
+   "max": 3,
+   "step": 0.01,
+   "label": "Beam",
+   "norand": true
+  },
+  "haze": {
+   "v": 0.5,
+   "min": 0,
+   "max": 2,
+   "step": 0.01,
+   "label": "Haze",
+   "norand": true
+  },
+  "dust": {
+   "v": 1,
+   "min": 0,
+   "max": 3,
+   "step": 0.01,
+   "label": "Dust",
+   "norand": true
+  }
+ },
+ "Camera": {
+  "focusBlur": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Depth of field",
+   "norand": true
+  },
+  "focus": {
+   "v": -0.35,
+   "min": -1,
+   "max": 1,
+   "step": 0.01,
+   "label": "Focus",
+   "norand": true
+  },
+  "cameraSpeed": {
+   "v": 1,
+   "min": 0.2,
+   "max": 3,
+   "step": 0.01,
+   "label": "Camera speed",
+   "norand": true
+  },
+  "blur": {
+   "v": 0,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Motion blur",
+   "norand": true
+  },
+  "spin": {
+   "v": 0.12,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Spin",
+   "norand": true
+  }
+ },
+ "Auto change": {
+  "auto": {
+   "v": true,
+   "label": "Auto change",
+   "norand": true
+  },
+  "autoTime": {
+   "v": 10,
+   "min": 5,
+   "max": 60,
+   "step": 1,
+   "label": "Change every",
+   "norand": true
+  }
+ }
+}

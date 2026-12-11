@@ -1,0 +1,81 @@
+{
+ "Controls": {
+  "levels": {
+   "v": 8,
+   "min": 1,
+   "max": 8,
+   "step": 1,
+   "label": "Levels"
+  },
+  "innerSize": {
+   "v": 0.5,
+   "min": 0.1,
+   "max": 2,
+   "step": 0.01,
+   "label": "Inner size"
+  },
+  "outerSize": {
+   "v": 0.5,
+   "min": 0.1,
+   "max": 2,
+   "step": 0.01,
+   "label": "Outer size"
+  },
+  "innerStart": {
+   "v": 0,
+   "min": 0,
+   "max": 0.5,
+   "step": 0.01,
+   "label": "Inner start"
+  },
+  "outerStart": {
+   "v": 0,
+   "min": 0,
+   "max": 0.5,
+   "step": 0.01,
+   "label": "Outer start"
+  },
+  "innerLength": {
+   "v": 0.5,
+   "min": 0.01,
+   "max": 0.5,
+   "step": 0.01,
+   "label": "Inner length"
+  },
+  "outerLength": {
+   "v": 0.5,
+   "min": 0.01,
+   "max": 0.5,
+   "step": 0.01,
+   "label": "Outer length"
+  },
+  "innerFrequency": {
+   "v": 1,
+   "min": 0,
+   "max": 5,
+   "step": 0.01,
+   "label": "Inner frequency"
+  },
+  "outerFrequency": {
+   "v": 2,
+   "min": 0,
+   "max": 5,
+   "step": 0.01,
+   "label": "Outer frequency"
+  },
+  "roughness": {
+   "v": 0.1,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Roughness"
+  },
+  "metalness": {
+   "v": 0.7,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Metalness"
+  }
+ }
+}

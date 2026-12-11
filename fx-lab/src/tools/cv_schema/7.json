@@ -1,0 +1,339 @@
+{
+ "Shape": {
+  "shape": {
+   "v": "random",
+   "options": [
+    [
+     "random",
+     "random"
+    ],
+    [
+     "trefoil",
+     "Trefoil"
+    ],
+    [
+     "suzanne",
+     "Suzanne"
+    ],
+    [
+     "sphere",
+     "Sphere"
+    ],
+    [
+     "egg",
+     "Egg"
+    ],
+    [
+     "torus",
+     "Torus"
+    ],
+    [
+     "rounded-cube",
+     "Rounded cube"
+    ],
+    [
+     "tetrahedron",
+     "Tetrahedron"
+    ],
+    [
+     "octahedron-solid",
+     "Octahedron"
+    ],
+    [
+     "dodecahedron",
+     "Dodecahedron"
+    ],
+    [
+     "icosahedron",
+     "Icosahedron"
+    ],
+    [
+     "capsule",
+     "Capsule"
+    ],
+    [
+     "blend",
+     "Blend"
+    ]
+   ],
+   "label": "Shape"
+  },
+  "trefoil_width": {
+   "v": 0.46,
+   "min": 0.3,
+   "max": 0.6,
+   "step": 0.0015,
+   "label": "Knot width"
+  },
+  "trefoil_height": {
+   "v": 1.2,
+   "min": 0.6,
+   "max": 1.6,
+   "step": 0.005,
+   "label": "Knot height"
+  },
+  "trefoil_tube": {
+   "v": 0.31,
+   "min": 0.22,
+   "max": 0.4,
+   "step": 0.0009000000000000001,
+   "label": "Tube"
+  },
+  "trefoil_swell": {
+   "v": 0.06,
+   "min": 0,
+   "max": 0.12,
+   "step": 0.0006,
+   "label": "Swell"
+  },
+  "suzanne_thicken": {
+   "v": 0.062,
+   "min": 0.04,
+   "max": 0.09,
+   "step": 0.00025,
+   "label": "Thicken"
+  },
+  "suzanne_swell": {
+   "v": 0.006,
+   "min": 0,
+   "max": 0.02,
+   "step": 0.0001,
+   "label": "Swell"
+  },
+  "egg_taper": {
+   "v": 0.2,
+   "min": 0,
+   "max": 0.35,
+   "step": 0.0017499999999999998,
+   "label": "Taper"
+  },
+  "torus_tube": {
+   "v": 0.34,
+   "min": 0.2,
+   "max": 0.45,
+   "step": 0.00125,
+   "label": "Tube"
+  },
+  "rounded-cube_round": {
+   "v": 0.26,
+   "min": 0.08,
+   "max": 0.45,
+   "step": 0.00185,
+   "label": "Edges"
+  },
+  "tetrahedron_round": {
+   "v": 0.12,
+   "min": 0.072,
+   "max": 0.3,
+   "step": 0.00114,
+   "label": "Edges"
+  },
+  "octahedron-solid_round": {
+   "v": 0.085,
+   "min": 0.051000000000000004,
+   "max": 0.21250000000000002,
+   "step": 0.0008075000000000002,
+   "label": "Edges"
+  },
+  "dodecahedron_round": {
+   "v": 0.058,
+   "min": 0.0348,
+   "max": 0.14500000000000002,
+   "step": 0.0005510000000000001,
+   "label": "Edges"
+  },
+  "icosahedron_round": {
+   "v": 0.05,
+   "min": 0.03,
+   "max": 0.125,
+   "step": 0.000475,
+   "label": "Edges"
+  },
+  "capsule_length": {
+   "v": 0.45,
+   "min": 0.15,
+   "max": 0.7,
+   "step": 0.00275,
+   "label": "Length"
+  },
+  "capsule_radius": {
+   "v": 0.45,
+   "min": 0.3,
+   "max": 0.55,
+   "step": 0.0012500000000000002,
+   "label": "Radius"
+  },
+  "blend_variant": {
+   "v": 0,
+   "min": 0,
+   "max": 99,
+   "step": 1,
+   "label": "Variant"
+  }
+ },
+ "Hollowing": {
+  "cells": {
+   "v": 240,
+   "min": 40,
+   "max": 1000,
+   "step": 1,
+   "label": "Cells"
+  },
+  "variation": {
+   "v": 0.6,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Variation"
+  },
+  "roundness": {
+   "v": 0.75,
+   "min": 0.1,
+   "max": 1,
+   "step": 0.01,
+   "label": "Roundness"
+  },
+  "hollowTime": {
+   "v": 12,
+   "min": 1,
+   "max": 30,
+   "step": 0.5,
+   "label": "Hollow time",
+   "norand": true
+  }
+ },
+ "Look": {
+  "strut": {
+   "v": 0.2,
+   "min": 0.06,
+   "max": 0.45,
+   "step": 0.01,
+   "label": "Strut"
+  },
+  "fillet": {
+   "v": 1,
+   "min": 0.1,
+   "max": 1,
+   "step": 0.01,
+   "label": "Fillet"
+  },
+  "thickness": {
+   "v": 0.026,
+   "min": 0.012,
+   "max": 0.06,
+   "step": 0.001,
+   "label": "Thickness"
+  },
+  "puff": {
+   "v": 0.3,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Puff"
+  },
+  "palette": {
+   "v": "white",
+   "options": [
+    "white",
+    "bone",
+    "blush",
+    "magenta"
+   ],
+   "label": "Palette"
+  },
+  "translucency": {
+   "v": 0.5,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Translucency"
+  },
+  "finish": {
+   "v": "porcelain",
+   "options": [
+    "glossy",
+    "plastic",
+    "porcelain",
+    "wax"
+   ],
+   "label": "Finish"
+  },
+  "spin": {
+   "v": 0.35,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Tumble",
+   "norand": true
+  }
+ },
+ "Light": {
+  "lamp": {
+   "v": true,
+   "label": "Glow",
+   "norand": true
+  },
+  "light": {
+   "v": "pointer",
+   "options": [
+    "fixed",
+    "pointer"
+   ],
+   "label": "Light",
+   "norand": true
+  },
+  "lightGap": {
+   "v": 0.06,
+   "min": 0,
+   "max": 0.15,
+   "step": 0.005,
+   "label": "Light distance",
+   "norand": true
+  },
+  "brightness": {
+   "v": 1,
+   "min": 0,
+   "max": 2,
+   "step": 0.01,
+   "label": "Brightness",
+   "norand": true
+  },
+  "warmth": {
+   "v": 2700,
+   "min": 1800,
+   "max": 4500,
+   "step": 50,
+   "label": "Warmth"
+  },
+  "daylight": {
+   "v": 0.45,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Daylight"
+  },
+  "flicker": {
+   "v": 0.35,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Flicker",
+   "norand": true
+  }
+ },
+ "Controls": {
+  "auto": {
+   "v": true,
+   "label": "Auto change",
+   "norand": true
+  },
+  "autoTime": {
+   "v": 20,
+   "min": 5,
+   "max": 120,
+   "step": 1,
+   "label": "Change every",
+   "norand": true
+  }
+ }
+}

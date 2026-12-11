@@ -1,0 +1,150 @@
+{
+ "Controls": {
+  "motion": {
+   "v": "constant",
+   "options": [
+    "quick",
+    "constant"
+   ],
+   "label": "Motion",
+   "norand": true
+  },
+  "instant": {
+   "v": false,
+   "label": "Instant change",
+   "norand": true
+  },
+  "slowMotion": {
+   "v": false,
+   "label": "Slow motion",
+   "norand": true
+  },
+  "pendulumView": {
+   "v": false,
+   "label": "Pendulum view",
+   "norand": true
+  },
+  "physical": {
+   "v": false,
+   "label": "Physical",
+   "norand": true
+  },
+  "layout": {
+   "v": "any",
+   "options": [
+    "any",
+    "block",
+    "rocker",
+    "posts",
+    "ring",
+    "gimbal",
+    "foucault"
+   ],
+   "label": "Layout",
+   "norand": true
+  },
+  "hero": {
+   "v": "any",
+   "options": [
+    "any",
+    "wall",
+    "iris",
+    "rings",
+    "tunnel",
+    "torus"
+   ],
+   "label": "Hero",
+   "norand": true
+  },
+  "crossing": {
+   "v": "any",
+   "options": [
+    "any",
+    "on",
+    "off"
+   ],
+   "label": "Crossing",
+   "norand": true
+  },
+  "bob": {
+   "v": "any",
+   "options": [
+    "any",
+    "star",
+    "polygon",
+    "cross",
+    "gear",
+    "flower",
+    "key",
+    "sphere",
+    "suzanne"
+   ],
+   "label": "Bob",
+   "norand": true
+  },
+  "finish": {
+   "v": "any",
+   "options": [
+    "any",
+    "clay",
+    "mono",
+    "stone"
+   ],
+   "label": "Finish",
+   "norand": true
+  },
+  "look": {
+   "v": "any",
+   "options": [
+    "any",
+    "peach",
+    "mint",
+    "lilac",
+    "butter",
+    "sky",
+    "rose",
+    "sage",
+    "terracotta",
+    "olive",
+    "chalk",
+    "cobalt",
+    "graphite",
+    "travertine",
+    "carrara",
+    "nero",
+    "verde"
+   ],
+   "label": "Look",
+   "norand": true
+  },
+  "clearance": {
+   "v": 4,
+   "min": 1,
+   "max": 20,
+   "step": 0.5,
+   "label": "Clearance (mm)",
+   "norand": true
+  },
+  "speed": {
+   "v": 1,
+   "min": 0,
+   "max": 2,
+   "step": 0.01,
+   "label": "Speed",
+   "norand": true
+  },
+  "auto": {
+   "v": true,
+   "label": "Auto change",
+   "norand": true
+  },
+  "autoTime": {
+   "v": 15,
+   "min": 5,
+   "max": 60,
+   "step": 1,
+   "label": "Change every",
+   "norand": true
+  }
+ }
+}

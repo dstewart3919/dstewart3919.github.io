@@ -1,0 +1,168 @@
+{
+ "Controls": {
+  "layout": {
+   "v": "dodecahedral rings",
+   "options": [
+    "symmetric",
+    "octahedral",
+    "cuboctahedral",
+    "icosidodecahedral",
+    "armillary",
+    "globe",
+    "tetrahedral rings",
+    "octahedral rings",
+    "cubic rings",
+    "icosahedral rings",
+    "rhombic dodecahedral",
+    "octahedral mirrors",
+    "seven circles",
+    "ringed octahedron",
+    "astrolabe",
+    "dodecahedral rings",
+    "cubic rings and diagonals",
+    "edge rings and seams",
+    "cubic rings and mirrors",
+    "octahedral and cubic rings",
+    "edge rings",
+    "cuboctahedral web",
+    "great octahedral and cubic rings",
+    "great icosahedral rings",
+    "icosahedral rings and seams",
+    "cubic and icosahedral web",
+    "random"
+   ],
+   "label": "Layout"
+  },
+  "circles": {
+   "v": 6,
+   "min": 4,
+   "max": 6,
+   "step": 1,
+   "label": "Circles"
+  },
+  "density": {
+   "v": 0.45,
+   "min": 0.2,
+   "max": 0.6,
+   "step": 0.01,
+   "label": "Bead count"
+  },
+  "colours": {
+   "v": 3,
+   "min": 2,
+   "max": 4,
+   "step": 1,
+   "label": "Bead colours"
+  },
+  "finish": {
+   "v": "black enamel",
+   "options": [
+    "brass",
+    "copper",
+    "steel",
+    "gunmetal",
+    "black enamel",
+    "frosted gilt",
+    "blued steel",
+    "rhodium",
+    "verdigris",
+    "rose gold",
+    "pewter",
+    "rhodium and blued",
+    "brass and blued",
+    "steel and rose gold",
+    "gilt and rhodium",
+    "ruthenium",
+    "niello",
+    "blackened steel",
+    "ormolu",
+    "lapis",
+    "white enamel",
+    "bronze"
+   ],
+   "label": "Finish"
+  },
+  "beads": {
+   "v": "jewel",
+   "options": [
+    "enamel",
+    "jewel",
+    "metal",
+    "stone"
+   ],
+   "label": "Beads"
+  },
+  "motifs": {
+   "v": "arcane",
+   "options": [
+    "geometric",
+    "arcane",
+    "medieval",
+    "sidereal",
+    "alien",
+    "mixed"
+   ],
+   "label": "Motifs"
+  },
+  "variety": {
+   "v": 0.7,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Motif variety"
+  },
+  "engrave": {
+   "v": 1,
+   "min": 0,
+   "max": 1.5,
+   "step": 0.01,
+   "label": "Engraving",
+   "norand": true
+  },
+  "speed": {
+   "v": 1,
+   "min": 0,
+   "max": 3,
+   "step": 0.01,
+   "label": "Speed",
+   "norand": true
+  },
+  "spin": {
+   "v": 0.05,
+   "min": 0,
+   "max": 0.4,
+   "step": 0.01,
+   "label": "Spin",
+   "norand": true
+  },
+  "pops": {
+   "v": 0.3,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Pop-outs",
+   "norand": true
+  },
+  "supersample": {
+   "v": 1,
+   "min": 1,
+   "max": 2,
+   "step": 0.5,
+   "label": "Supersample",
+   "norand": true
+  },
+  "auto": {
+   "v": true,
+   "label": "Auto change",
+   "norand": true
+  },
+  "autoTime": {
+   "v": 30,
+   "min": 5,
+   "max": 120,
+   "step": 1,
+   "label": "Change every",
+   "norand": true
+  }
+ }
+}

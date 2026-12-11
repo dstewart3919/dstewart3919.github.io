@@ -1,0 +1,199 @@
+{
+ "repo": "/home/claude/src_spite/looper",
+ "key": "lp",
+ "profile": "looper",
+ "module": "new_effects57.js",
+ "varPrefix": "LPD",
+ "listVar": "LP_DAYS",
+ "catsVar": "LP_CATS",
+ "title": "Looper",
+ "license": "MIT \u00a9 Jaume Sanchez",
+ "url": "https://github.com/spite/looper/blob/master/loops/",
+ "displayReferred": true,
+ "assetIgnore": [
+  "*.hdr",
+  "*.svg"
+ ],
+ "days": [
+  {
+   "day": 245,
+   "var": "LP245",
+   "id": "lp_245",
+   "name": "Loop 245",
+   "tag": "spite/looper #245",
+   "cat": "Organic & Sims",
+   "blurb": "x",
+   "post": {
+    "tonemap": "None",
+    "bloom": 0,
+    "vignette": 0,
+    "grain": 0
+   }
+  },
+  {
+   "day": 251,
+   "var": "LP251",
+   "id": "lp_251",
+   "name": "Loop 251",
+   "tag": "spite/looper #251",
+   "cat": "Organic & Sims",
+   "blurb": "x",
+   "post": {
+    "tonemap": "None",
+    "bloom": 0,
+    "vignette": 0,
+    "grain": 0
+   }
+  },
+  {
+   "day": 253,
+   "var": "LP253",
+   "id": "lp_253",
+   "name": "Loop 253",
+   "tag": "spite/looper #253",
+   "cat": "Organic & Sims",
+   "blurb": "x",
+   "post": {
+    "tonemap": "None",
+    "bloom": 0,
+    "vignette": 0,
+    "grain": 0
+   }
+  },
+  {
+   "day": 255,
+   "var": "LP255",
+   "id": "lp_255",
+   "name": "Loop 255",
+   "tag": "spite/looper #255",
+   "cat": "Organic & Sims",
+   "blurb": "x",
+   "post": {
+    "tonemap": "None",
+    "bloom": 0,
+    "vignette": 0,
+    "grain": 0
+   }
+  },
+  {
+   "day": 261,
+   "var": "LP261",
+   "id": "lp_261",
+   "name": "Loop 261",
+   "tag": "spite/looper #261",
+   "cat": "Organic & Sims",
+   "blurb": "x",
+   "post": {
+    "tonemap": "None",
+    "bloom": 0,
+    "vignette": 0,
+    "grain": 0
+   }
+  },
+  {
+   "day": 270,
+   "var": "LP270",
+   "id": "lp_270",
+   "name": "Loop 270",
+   "tag": "spite/looper #270",
+   "cat": "Organic & Sims",
+   "blurb": "x",
+   "post": {
+    "tonemap": "None",
+    "bloom": 0,
+    "vignette": 0,
+    "grain": 0
+   }
+  },
+  {
+   "day": 286,
+   "var": "LP286",
+   "id": "lp_286",
+   "name": "Loop 286",
+   "tag": "spite/looper #286",
+   "cat": "Organic & Sims",
+   "blurb": "x",
+   "post": {
+    "tonemap": "None",
+    "bloom": 0,
+    "vignette": 0,
+    "grain": 0
+   }
+  },
+  {
+   "day": 300,
+   "var": "LP300",
+   "id": "lp_300",
+   "name": "Loop 300",
+   "tag": "spite/looper #300",
+   "cat": "Organic & Sims",
+   "blurb": "x",
+   "post": {
+    "tonemap": "None",
+    "bloom": 0,
+    "vignette": 0,
+    "grain": 0
+   }
+  },
+  {
+   "day": 336,
+   "var": "LP336",
+   "id": "lp_336",
+   "name": "Loop 336",
+   "tag": "spite/looper #336",
+   "cat": "Organic & Sims",
+   "blurb": "x",
+   "post": {
+    "tonemap": "None",
+    "bloom": 0,
+    "vignette": 0,
+    "grain": 0
+   }
+  },
+  {
+   "day": 340,
+   "var": "LP340",
+   "id": "lp_340",
+   "name": "Loop 340",
+   "tag": "spite/looper #340",
+   "cat": "Organic & Sims",
+   "blurb": "x",
+   "post": {
+    "tonemap": "None",
+    "bloom": 0,
+    "vignette": 0,
+    "grain": 0
+   }
+  },
+  {
+   "day": 345,
+   "var": "LP345",
+   "id": "lp_345",
+   "name": "Loop 345",
+   "tag": "spite/looper #345",
+   "cat": "Organic & Sims",
+   "blurb": "x",
+   "post": {
+    "tonemap": "None",
+    "bloom": 0,
+    "vignette": 0,
+    "grain": 0
+   }
+  },
+  {
+   "day": 348,
+   "var": "LP348",
+   "id": "lp_348",
+   "name": "Loop 348",
+   "tag": "spite/looper #348",
+   "cat": "Organic & Sims",
+   "blurb": "x",
+   "post": {
+    "tonemap": "None",
+    "bloom": 0,
+    "vignette": 0,
+    "grain": 0
+   }
+  }
+ ]
+}

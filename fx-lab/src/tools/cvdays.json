@@ -1,0 +1,245 @@
+[
+ {
+  "day": 8,
+  "var": "CvTesseract",
+  "id": "cv_tesseract",
+  "name": "Tesseract",
+  "tag": "Codevember #8",
+  "cat": "Light & Shadow",
+  "blurb": "An infinity mirror: a polyhedron of two-way mirrors with light tubes along its edges, ray traced inside so the windows repeat into the distance. Drag to orbit."
+ },
+ {
+  "day": 5,
+  "var": "CvMoss",
+  "id": "cv_moss",
+  "name": "Moss",
+  "tag": "Codevember #5",
+  "cat": "Organic & Sims",
+  "blurb": "Moss grows over a shape by reaction\u2013diffusion on its surface: fronds, cushions and lichen spread from seeds across the form. Drag to orbit."
+ },
+ {
+  "day": 12,
+  "var": "CvFeather",
+  "id": "cv_feather",
+  "name": "Feather",
+  "tag": "Codevember #12",
+  "cat": "Organic & Sims",
+  "blurb": "Tori and torus knots covered in feathers that ruffle, lift and settle as the form breathes. Drag to orbit."
+ },
+ {
+  "day": 28,
+  "var": "CvHive",
+  "id": "cv_hive",
+  "name": "Hive",
+  "tag": "Codevember #28",
+  "cat": "Organic & Sims",
+  "blurb": "A honeycomb grows over a shape inside a glass case: Voronoi cells drawn up into waxy combs that fill with honey. Drag to orbit."
+ },
+ {
+  "day": 7,
+  "var": "CvHollow",
+  "id": "cv_hollow",
+  "name": "Hollow",
+  "tag": "Codevember #7",
+  "cat": "Light & Shadow",
+  "blurb": "Hollow shapes cut into lit volumes: light paths through shells with sketched construction lines. Drag to orbit."
+ },
+ {
+  "day": 3,
+  "var": "CvMelt",
+  "id": "cv_melt",
+  "name": "Melt",
+  "tag": "Codevember #3",
+  "cat": "Water & Weather",
+  "blurb": "A floating object melting under a coat of glossy liquid: blobs seep out, sag and run downhill, merge and leave wet trails. Drag to orbit."
+ },
+ {
+  "day": 4,
+  "var": "CvTangle",
+  "id": "cv_tangle",
+  "name": "Tangle",
+  "tag": "Codevember #4",
+  "cat": "Object FX",
+  "blurb": "A nested coil of iridescent bands with a rounded squircle section, wound together round a central hole. Drag to orbit."
+ },
+ {
+  "day": 9,
+  "var": "CvMembrane",
+  "id": "cv_membrane",
+  "name": "Membrane",
+  "tag": "Codevember #9",
+  "cat": "Organic & Sims",
+  "blurb": "Soft jelly bodies packed inside a hollow glass shell: turn it and they tumble, slide and squeeze against each other and the walls. Drag to turn."
+ },
+ {
+  "day": 10,
+  "var": "CvCaustic",
+  "id": "cv_caustic",
+  "name": "Caustic",
+  "tag": "Codevember #10",
+  "cat": "Object FX",
+  "blurb": "Acid etching: a polished metal blank eaten by acid into pits, terraces and bright bare metal. Drag to orbit."
+ },
+ {
+  "day": 14,
+  "var": "CvTension",
+  "id": "cv_tension",
+  "name": "Tension",
+  "tag": "Codevember #14",
+  "cat": "Water & Weather",
+  "blurb": "Surface tension in zero gravity: water clinging to a floating object, rippling when tapped and ringing as it settles. Click to tap."
+ },
+ {
+  "day": 15,
+  "var": "CvMirage",
+  "id": "cv_mirage",
+  "name": "Mirage",
+  "tag": "Codevember #15",
+  "cat": "Light & Shadow",
+  "blurb": "A holographic foil card dashing down a retro synthwave tunnel, swaying to show its hologram. Drag to tilt."
+ },
+ {
+  "day": 16,
+  "var": "CvSpore",
+  "id": "cv_spore",
+  "name": "Spore",
+  "tag": "Codevember #16",
+  "cat": "Organic & Sims",
+  "blurb": "A colony of spores in a shaft of light: tens of thousands of grains in a soft, slowly folding mass. Drag to orbit."
+ },
+ {
+  "day": 17,
+  "var": "CvKelp",
+  "id": "cv_kelp",
+  "name": "Kelp",
+  "tag": "Codevember #17",
+  "cat": "Water & Weather",
+  "blurb": "A giant kelp forest seen from the reef, looking up into the sun through golden stalks and a canopy under the surface. Drag to look."
+ },
+ {
+  "day": 19,
+  "var": "CvErosion",
+  "id": "cv_erosion",
+  "name": "Erosion",
+  "tag": "Codevember #19",
+  "cat": "Object FX",
+  "blurb": "Suspended beach glass: wave-tumbled pebbles, bottle shards, marbles and stoppers, frosted by the sea. Drag to orbit."
+ },
+ {
+  "day": 20,
+  "var": "CvCocoon",
+  "id": "cv_cocoon",
+  "name": "Cocoon",
+  "tag": "Codevember #20",
+  "cat": "Organic & Sims",
+  "blurb": "A figure keeps dancing while silk winds round it, feet first, until the cocoon closes over its head. Drag to orbit."
+ },
+ {
+  "day": 22,
+  "var": "CvEcho",
+  "id": "cv_echo",
+  "name": "Echo",
+  "tag": "Codevember #22",
+  "cat": "Light & Shadow",
+  "blurb": "An endless back-rooms labyrinth you only see by calling out: every call sends rays that light the walls they hit. Click to call."
+ },
+ {
+  "day": 23,
+  "var": "CvMagma",
+  "id": "cv_magma",
+  "name": "Magma",
+  "tag": "Codevember #23",
+  "cat": "Fire & Smoke",
+  "blurb": "A rock of cooling crust over molten magma, turning slowly; lava glows through its cracks and pulses. Drag to orbit."
+ },
+ {
+  "day": 25,
+  "var": "CvVeil",
+  "id": "cv_veil",
+  "name": "Veil",
+  "tag": "Codevember #25",
+  "cat": "Object FX",
+  "blurb": "A skull under a veil of thin simulated cloth that drapes, slides and flutters as it moves. Drag to orbit."
+ },
+ {
+  "day": 26,
+  "var": "CvAnamorph",
+  "id": "cv_anamorph",
+  "name": "Anamorph",
+  "tag": "Codevember #26",
+  "cat": "World Bending",
+  "blurb": "Impossible figures as real objects: sculptures cut along one viewpoint, which only line up from there. Drag to break the illusion."
+ },
+ {
+  "day": 29,
+  "var": "CvPortal",
+  "id": "cv_portal",
+  "name": "Portal",
+  "tag": "Codevember #29",
+  "cat": "World Bending",
+  "blurb": "A continuous flight through a chain of worlds, each reached through a portal that traces itself open ahead of the camera."
+ },
+ {
+  "day": 30,
+  "var": "CvDissolve",
+  "id": "cv_dissolve",
+  "name": "Dissolve",
+  "tag": "Codevember #30",
+  "cat": "Fire & Smoke",
+  "blurb": "A carved sculpture burns away into fluffy ash: a burn spreads through its volume in ragged fronts and the ash drifts and settles. Drag to orbit."
+ },
+ {
+  "day": 1,
+  "var": "CvFold",
+  "id": "cv_fold",
+  "name": "Fold",
+  "tag": "Codevember #1",
+  "cat": "Object FX",
+  "blurb": "Paper polyhedra unfolded into flat nets and folded back with rounded creases, then dropped as rigid bodies. Click for another."
+ },
+ {
+  "day": 6,
+  "var": "CvOrrery",
+  "id": "cv_orrery",
+  "name": "Orrery",
+  "tag": "Codevember #6",
+  "cat": "Mechanisms & Toys",
+  "blurb": "An engraved metal sphere whose surface is a working mechanism: turntables at every crossing pass balls along channels. Drag to orbit."
+ },
+ {
+  "day": 11,
+  "var": "CvRust",
+  "id": "cv_rust",
+  "name": "Rust",
+  "tag": "Codevember #11",
+  "cat": "Object FX",
+  "blurb": "Floating clockwork gear trains that really work, left to rust: involute gears, helical and herringbone, under corrosion. Drag to orbit."
+ },
+ {
+  "day": 13,
+  "var": "CvLabyrinth",
+  "id": "cv_labyrinth",
+  "name": "Labyrinth",
+  "tag": "Codevember #13",
+  "cat": "Mechanisms & Toys",
+  "blurb": "A playable handheld labyrinth carved onto closed 3D surfaces: tilt to roll the ball to the goal. Drag to tilt."
+ },
+ {
+  "day": 18,
+  "var": "CvPendulum",
+  "id": "cv_pendulum",
+  "name": "Pendulum",
+  "tag": "Codevember #18",
+  "cat": "Mechanisms & Toys",
+  "blurb": "A pendulum swings through a row of moving gates, and everything is always just in time. Drag to orbit."
+ },
+ {
+  "day": 24,
+  "var": "CvNest",
+  "id": "cv_nest",
+  "name": "Nest",
+  "tag": "Codevember #24",
+  "cat": "Mechanisms & Toys",
+  "blurb": "Infinite nested Matryoshka dolls with modern graphic patterns, opening one inside the other. Drag to orbit."
+ }
+]

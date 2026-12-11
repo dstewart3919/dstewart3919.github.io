@@ -1,0 +1,136 @@
+{
+ "repo": "/home/claude/src_spite/genuary-2026",
+ "key": "g26",
+ "profile": "gen26",
+ "module": "new_effects52.js",
+ "varPrefix": "G26D",
+ "listVar": "G26_DAYS",
+ "catsVar": "G26_CATS",
+ "title": "Genuary 2026",
+ "license": "MIT \u00a9 2026 Jaume Sanchez",
+ "url": "https://github.com/spite/genuary-2026/tree/main/",
+ "days": [
+  {
+   "day": 1,
+   "var": "G26Morph",
+   "id": "g26_morph",
+   "name": "Shape Morph",
+   "tag": "Genuary 2026 #1",
+   "cat": "Object FX",
+   "blurb": "One colour, one shape: pastel platonic solids, ray-marched, morphing into one another in a room of the same colour. Drag to orbit.",
+   "post": {
+    "tonemap": "ACES"
+   }
+  },
+  {
+   "day": 2,
+   "var": "G26Squash",
+   "id": "g26_squash",
+   "name": "Squash & Stretch",
+   "tag": "Genuary 2026 #2",
+   "cat": "Mechanisms & Toys",
+   "blurb": "A rounded cylinder hops along a curve, stretching with speed and squashing on landing (the animation principle, done in a vertex shader). Drag to orbit.",
+   "post": {
+    "tonemap": "ACES"
+   }
+  },
+  {
+   "day": 3,
+   "var": "G26Fibonacci",
+   "id": "g26_fibonacci",
+   "name": "Fibonacci Strands",
+   "tag": "Genuary 2026 #3",
+   "cat": "Light & Shadow",
+   "blurb": "Nested layers of strands wound into a torus in Fibonacci counts, rendered with screen-space ambient occlusion. Drag to orbit.",
+   "post": {
+    "tonemap": "ACES"
+   }
+  },
+  {
+   "day": 4,
+   "var": "G26Lowres",
+   "id": "g26_lowres",
+   "name": "Lowres Voxels",
+   "tag": "Genuary 2026 #4",
+   "cat": "Object FX",
+   "blurb": "An animated shape voxelised into an octree of cubes that merge into bigger blocks where they can, after the Aura for Laura look. Drag to orbit.",
+   "post": {
+    "tonemap": "ACES"
+   }
+  },
+  {
+   "day": 5,
+   "var": "G26Letters",
+   "id": "g26_letters",
+   "name": "Genuary Letters",
+   "tag": "Genuary 2026 #5",
+   "cat": "Mechanisms & Toys",
+   "blurb": "\u201cGenuary\u201d written without a font: letters built from geometric pieces that assemble in 3D. Drag to orbit.",
+   "post": {
+    "tonemap": "ACES"
+   }
+  },
+  {
+   "day": 6,
+   "var": "G26Luminol",
+   "id": "g26_luminol",
+   "name": "Luminol Prints",
+   "tag": "Genuary 2026 #6",
+   "cat": "Light & Shadow",
+   "blurb": "Switch the lights off and a UV lamp reveals greasy fingerprints on a glossy shape, procedurally generated and normal-mapped. Drag to orbit.",
+   "post": {
+    "tonemap": "ACES"
+   }
+  },
+  {
+   "day": 7,
+   "var": "G26Boolean",
+   "id": "g26_boolean",
+   "name": "Boolean Solids",
+   "tag": "Genuary 2026 #7",
+   "cat": "Object FX",
+   "blurb": "Boolean algebra on solids: shapes unioned, intersected and subtracted in a volume, meshed with marching cubes. Drag to orbit.",
+   "post": {
+    "tonemap": "ACES"
+   },
+   "skip": true,
+   "note": "renders nothing on CVA yet: GPU marching cubes (3.9M-vertex attributeless mesh reading an SDF atlas + R32I tri table) \u2014 debug later"
+  },
+  {
+   "day": 8,
+   "var": "G26City",
+   "id": "g26_city",
+   "name": "Generative City",
+   "tag": "Genuary 2026 #8",
+   "cat": "Organic & Sims",
+   "blurb": "A generative metropolis: a polygon boundary split into blocks and plots, extruded into towers. Drag to orbit.",
+   "post": {
+    "tonemap": "ACES"
+   }
+  },
+  {
+   "day": 9,
+   "var": "G26Physarum",
+   "id": "g26_physarum",
+   "name": "Physarum Automaton",
+   "tag": "Genuary 2026 #9",
+   "cat": "Organic & Sims",
+   "blurb": "A slime-mould (physarum) agent simulation on the GPU spreading trails over a 3D surface. Drag to orbit.",
+   "post": {
+    "tonemap": "ACES"
+   }
+  },
+  {
+   "day": 10,
+   "var": "G26Polar",
+   "id": "g26_polar",
+   "name": "Polar Forms",
+   "tag": "Genuary 2026 #10",
+   "cat": "Object FX",
+   "blurb": "Shapes built in polar coordinates and ray-marched as glossy solids that ease between forms. Drag to orbit.",
+   "post": {
+    "tonemap": "ACES"
+   }
+  }
+ ]
+}

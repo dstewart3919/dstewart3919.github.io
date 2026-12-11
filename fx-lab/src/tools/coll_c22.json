@@ -1,0 +1,248 @@
+{
+ "repo": "/home/claude/src_spite/codevember-2022",
+ "key": "c22",
+ "profile": "cv22",
+ "module": "new_effects53.js",
+ "varPrefix": "C22D",
+ "listVar": "C22_DAYS",
+ "catsVar": "C22_CATS",
+ "title": "Codevember 2022",
+ "license": "MIT \u00a9 2022 Jaume Sanchez",
+ "url": "https://github.com/spite/codevember-2022/tree/main/",
+ "displayReferred": true,
+ "assetIgnore": [
+  "*_2k.hdr",
+  "*.svg"
+ ],
+ "days": [
+  {
+   "day": 1,
+   "var": "C22Light",
+   "id": "c22_light",
+   "name": "Volumetric Light",
+   "tag": "Codevember 2022 #1",
+   "cat": "Light & Shadow",
+   "blurb": "A glowing object behind shafts of volumetric light, with SSAO and a filmic post chain (bloom, levels, colour dodge).",
+   "post": {
+    "tonemap": "None",
+    "bloom": 0,
+    "vignette": 0,
+    "grain": 0
+   }
+  },
+  {
+   "day": 2,
+   "var": "C22Coral",
+   "id": "c22_coral",
+   "name": "Coral Growth",
+   "tag": "Codevember 2022 #2",
+   "cat": "Organic & Sims",
+   "blurb": "Gray-Scott reaction\u2013diffusion grown in layers into a coral-like sculpture, shaded and bloomed.",
+   "post": {
+    "tonemap": "None",
+    "bloom": 0,
+    "vignette": 0,
+    "grain": 0
+   }
+  },
+  {
+   "day": 3,
+   "var": "C22Reflect",
+   "id": "c22_reflect",
+   "name": "Reflect",
+   "tag": "Codevember 2022 #3",
+   "cat": "Light & Shadow",
+   "blurb": "Glossy reflective shapes lit by a studio HDRI, with gradient palettes and bloom.",
+   "post": {
+    "tonemap": "None",
+    "bloom": 0,
+    "vignette": 0,
+    "grain": 0
+   }
+  },
+  {
+   "day": 4,
+   "var": "C22Fragment",
+   "id": "c22_fragment",
+   "name": "Shattered Orb",
+   "tag": "Codevember 2022 #4",
+   "cat": "Object FX",
+   "blurb": "An orb broken into fragments that drift apart, with god rays bursting through the gaps.",
+   "post": {
+    "tonemap": "None",
+    "bloom": 0,
+    "vignette": 0,
+    "grain": 0
+   }
+  },
+  {
+   "day": 5,
+   "var": "C22Eclipse",
+   "id": "c22_eclipse",
+   "name": "Eclipse",
+   "tag": "Codevember 2022 #5",
+   "cat": "Light & Shadow",
+   "blurb": "A dark disc passing over a blazing corona: an eclipse built from post-process light.",
+   "post": {
+    "tonemap": "None",
+    "bloom": 0,
+    "vignette": 0,
+    "grain": 0
+   }
+  },
+  {
+   "day": 6,
+   "var": "C22Dune",
+   "id": "c22_dune",
+   "name": "Dune",
+   "tag": "Codevember 2022 #6",
+   "cat": "Water & Weather",
+   "blurb": "Wind-carved sand dunes from a ping-pong simulation, under volumetric light.",
+   "post": {
+    "tonemap": "None",
+    "bloom": 0,
+    "vignette": 0,
+    "grain": 0
+   }
+  },
+  {
+   "day": 7,
+   "var": "C22Pigment",
+   "id": "c22_pigment",
+   "name": "Pigment Clouds",
+   "tag": "Codevember 2022 #7",
+   "cat": "Fire & Smoke",
+   "blurb": "Clouds of pigment advected by curl noise, mixing into soft coloured smoke.",
+   "post": {
+    "tonemap": "None",
+    "bloom": 0,
+    "vignette": 0,
+    "grain": 0
+   }
+  },
+  {
+   "day": 8,
+   "var": "C22Shadow",
+   "id": "c22_shadow",
+   "name": "Shadow Blocks",
+   "tag": "Codevember 2022 #8",
+   "cat": "Light & Shadow",
+   "blurb": "Blocks of rounded prisms casting deep shadows with ambient occlusion.",
+   "post": {
+    "tonemap": "None",
+    "bloom": 0,
+    "vignette": 0,
+    "grain": 0
+   },
+   "skip": true,
+   "note": "needs real shadow maps for MeshStandard (CVA has none) \u2014 blocks render without their shadows"
+  },
+  {
+   "day": 10,
+   "var": "C22Penumbra",
+   "id": "c22_penumbra",
+   "name": "Penumbra",
+   "tag": "Codevember 2022 #10",
+   "cat": "Light & Shadow",
+   "blurb": "A model under soft penumbra lighting with chromatic aberration and grain.",
+   "post": {
+    "tonemap": "None",
+    "bloom": 0,
+    "vignette": 0,
+    "grain": 0
+   },
+   "skip": true,
+   "note": "room renders almost black: its spot-light structs / soft-shadow shader need checking"
+  },
+  {
+   "day": 12,
+   "var": "C22Wisp",
+   "id": "c22_wisp",
+   "name": "Will-o'-the-Wisp",
+   "tag": "Codevember 2022 #12",
+   "cat": "Fire & Smoke",
+   "blurb": "A will-o'-the-wisp: a curl-noise particle flame drifting in the dark.",
+   "post": {
+    "tonemap": "None",
+    "bloom": 0,
+    "vignette": 0,
+    "grain": 0
+   }
+  },
+  {
+   "day": 13,
+   "var": "C22Bloom",
+   "id": "c22_bloom",
+   "name": "Bloom Twirls",
+   "tag": "Codevember 2022 #13",
+   "cat": "Light & Shadow",
+   "blurb": "Three offset torus knots in neon colours under a heavy multi-level bloom.",
+   "post": {
+    "tonemap": "None",
+    "bloom": 0,
+    "vignette": 0,
+    "grain": 0
+   }
+  },
+  {
+   "day": 17,
+   "var": "C22Wind",
+   "id": "c22_wind",
+   "name": "Wind Blocks",
+   "tag": "Codevember 2022 #17",
+   "cat": "Water & Weather",
+   "blurb": "Blocks shredded by wind: curl-noise flow in a 3D volume moving fragments, with SSAO.",
+   "post": {
+    "tonemap": "None",
+    "bloom": 0,
+    "vignette": 0,
+    "grain": 0
+   }
+  },
+  {
+   "day": 23,
+   "var": "C22Iridescent",
+   "id": "c22_iridescent",
+   "name": "Iridescent",
+   "tag": "Codevember 2022 #23",
+   "cat": "Object FX",
+   "blurb": "Thin-film iridescent surfaces over Worley-noise forms.",
+   "post": {
+    "tonemap": "None",
+    "bloom": 0,
+    "vignette": 0,
+    "grain": 0
+   }
+  },
+  {
+   "day": 24,
+   "var": "C22Murmuration",
+   "id": "c22_murmuration",
+   "name": "Murmuration",
+   "tag": "Codevember 2022 #24",
+   "cat": "Organic & Sims",
+   "blurb": "A starling murmuration: GPU boids sweeping through the sky with SSAO shading.",
+   "post": {
+    "tonemap": "None",
+    "bloom": 0,
+    "vignette": 0,
+    "grain": 0
+   }
+  },
+  {
+   "day": 27,
+   "var": "C22Strata",
+   "id": "c22_strata",
+   "name": "Strata",
+   "tag": "Codevember 2022 #27",
+   "cat": "Object FX",
+   "blurb": "A model sliced into coloured strata layers.",
+   "post": {
+    "tonemap": "None",
+    "bloom": 0,
+    "vignette": 0,
+    "grain": 0
+   }
+  }
+ ]
+}

@@ -1,0 +1,153 @@
+{
+ "Controls": {
+  "rays": {
+   "v": 4000,
+   "min": 200,
+   "max": 4000,
+   "step": 100,
+   "label": "Rays per call",
+   "norand": true
+  },
+  "bounces": {
+   "v": 2,
+   "min": 0,
+   "max": 3,
+   "step": 1,
+   "label": "Bounces",
+   "norand": true
+  },
+  "speed": {
+   "v": 14,
+   "min": 3,
+   "max": 25,
+   "step": 0.5,
+   "label": "Sound speed (m/s)",
+   "norand": true
+  },
+  "memory": {
+   "v": 10,
+   "min": 2,
+   "max": 60,
+   "step": 1,
+   "label": "Memory (s, 60 = keep)",
+   "norand": true
+  },
+  "dotSize": {
+   "v": 0.06,
+   "min": 0.008,
+   "max": 0.06,
+   "step": 0.001,
+   "label": "Dot size (m)",
+   "norand": true
+  },
+  "fisheye": {
+   "v": 1,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "Fisheye",
+   "norand": true
+  },
+  "vhs": {
+   "v": 1,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "VHS",
+   "norand": true
+  },
+  "crt": {
+   "v": 1,
+   "min": 0,
+   "max": 1,
+   "step": 0.01,
+   "label": "CRT",
+   "norand": true
+  },
+  "display": {
+   "v": true,
+   "label": "Camcorder display",
+   "norand": true
+  },
+  "body": {
+   "v": true,
+   "label": "Body casts a sound shadow",
+   "norand": true
+  },
+  "footsteps": {
+   "v": true,
+   "label": "Footsteps reveal the floor",
+   "norand": true
+  },
+  "watchers": {
+   "v": true,
+   "label": "Watchers in the distance",
+   "norand": true
+  },
+  "debugMaze": {
+   "v": false,
+   "label": "Show the maze (debug)",
+   "norand": true
+  },
+  "debugMap": {
+   "v": false,
+   "label": "Show the map (debug)",
+   "norand": true
+  },
+  "breath": {
+   "v": true,
+   "label": "Breathing",
+   "norand": true
+  },
+  "focus": {
+   "v": 0.55,
+   "min": 0,
+   "max": 1.5,
+   "step": 0.05,
+   "label": "Forward focus",
+   "norand": true
+  },
+  "micSensitivity": {
+   "v": 0.72,
+   "min": 0.1,
+   "max": 1,
+   "step": 0.05,
+   "label": "Mic sensitivity",
+   "norand": true
+  },
+  "autoWalk": {
+   "v": true,
+   "label": "Auto walk",
+   "norand": true
+  },
+  "tape": {
+   "v": 10,
+   "min": 1,
+   "max": 60,
+   "step": 1,
+   "label": "Tape (min)",
+   "norand": true
+  },
+  "pingTime": {
+   "v": 2.5,
+   "min": 1,
+   "max": 8,
+   "step": 0.5,
+   "label": "Call every (s, auto walk)",
+   "norand": true
+  },
+  "auto": {
+   "v": false,
+   "label": "Auto change",
+   "norand": true
+  },
+  "autoTime": {
+   "v": 120,
+   "min": 20,
+   "max": 180,
+   "step": 1,
+   "label": "Change every",
+   "norand": true
+  }
+ }
+}

@@ -1,0 +1,64 @@
+{
+ "repo": "/home/claude/src_spite/genuary-2023",
+ "key": "g23",
+ "profile": "cv22",
+ "module": "new_effects56.js",
+ "varPrefix": "G23D",
+ "listVar": "G23_DAYS",
+ "catsVar": "G23_CATS",
+ "title": "Genuary 2023",
+ "license": "MIT \u00a9 2023 Jaume Sanchez",
+ "url": "https://github.com/spite/genuary-2023/tree/main/",
+ "displayReferred": true,
+ "assetIgnore": [
+  "*_2k.hdr",
+  "*.svg"
+ ],
+ "days": [
+  {
+   "day": 1,
+   "var": "G23Loop",
+   "id": "g23_loop",
+   "name": "Infinite Loop",
+   "tag": "Genuary 2023 #1",
+   "cat": "Organic & Sims",
+   "blurb": "Cubes that fold and roll into each other in a seamless loop, shaded with screen-space ambient occlusion and a soft post chain.",
+   "post": {
+    "tonemap": "None",
+    "bloom": 0,
+    "vignette": 0,
+    "grain": 0
+   }
+  },
+  {
+   "day": 2,
+   "var": "G23TenMin",
+   "id": "g23_tenmin",
+   "name": "Made in 10 Minutes",
+   "tag": "Genuary 2023 #2",
+   "cat": "Organic & Sims",
+   "blurb": "A cluster of golden cubes sliding in and out of each other, made in ten minutes, with SSAO, levels and chromatic aberration.",
+   "post": {
+    "tonemap": "None",
+    "bloom": 0,
+    "vignette": 0,
+    "grain": 0
+   }
+  },
+  {
+   "day": 3,
+   "var": "G23Glitch",
+   "id": "g23_glitch",
+   "name": "Glitch Art",
+   "tag": "Genuary 2023 #3",
+   "cat": "Light & Shadow",
+   "blurb": "A torus knot torn into glitch-art slices with RGB channel splits, scanline offsets and noise. Click to change the shape.",
+   "post": {
+    "tonemap": "None",
+    "bloom": 0,
+    "vignette": 0,
+    "grain": 0
+   }
+  }
+ ]
+}

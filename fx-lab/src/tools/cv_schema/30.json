@@ -1,0 +1,159 @@
+{
+ "Controls": {
+  "studio": {
+   "v": "dark",
+   "options": [
+    "dark",
+    "light"
+   ],
+   "label": "Studio",
+   "norand": true
+  },
+  "shape": {
+   "v": "gyroid",
+   "options": [
+    "gyroid",
+    "knot",
+    "arch",
+    "vessel",
+    "toroid",
+    "coral",
+    "crystal",
+    "suzanne"
+   ],
+   "label": "Shape"
+  },
+  "palette": {
+   "v": "alabaster",
+   "options": [
+    "alabaster",
+    "obsidian",
+    "terracotta",
+    "bronze",
+    "porcelain",
+    "basalt"
+   ],
+   "label": "Material"
+  },
+  "layers": {
+   "v": "none",
+   "options": [
+    "none",
+    "strata",
+    "confetti"
+   ],
+   "label": "Color layers"
+  },
+  "confetti": {
+   "v": "fiesta",
+   "options": [
+    "fiesta",
+    "candy",
+    "marigold",
+    "riso",
+    "bauhaus",
+    "foil"
+   ],
+   "label": "Confetti",
+   "norand": true
+  },
+  "ignite": {
+   "v": "windward",
+   "options": [
+    "windward",
+    "bottom",
+    "top",
+    "center",
+    "organic"
+   ],
+   "label": "Dissolve mode"
+  },
+  "dissolve": {
+   "v": 0,
+   "min": 0,
+   "max": 1,
+   "step": 0.005,
+   "label": "Dissolve",
+   "norand": true
+  },
+  "autoDissolve": {
+   "v": true,
+   "label": "Auto dissolve",
+   "norand": true
+  },
+  "speed": {
+   "v": 1,
+   "min": 0.2,
+   "max": 2.5,
+   "step": 0.05,
+   "label": "Speed",
+   "norand": true
+  },
+  "wind": {
+   "v": 0.55,
+   "min": 0,
+   "max": 2,
+   "step": 0.02,
+   "label": "Wind"
+  },
+  "windAngle": {
+   "v": 15,
+   "min": -180,
+   "max": 180,
+   "step": 1,
+   "label": "Wind angle",
+   "norand": true
+  },
+  "turbulence": {
+   "v": 1.15,
+   "min": 0,
+   "max": 2,
+   "step": 0.02,
+   "label": "Vorticity"
+  },
+  "gravity": {
+   "v": 1,
+   "min": 0,
+   "max": 2,
+   "step": 0.02,
+   "label": "Gravity"
+  },
+  "brushSize": {
+   "v": 0.42,
+   "min": 0.15,
+   "max": 0.85,
+   "step": 0.02,
+   "label": "Dust brush",
+   "norand": true
+  },
+  "ashSize": {
+   "v": 1,
+   "min": 0.4,
+   "max": 2,
+   "step": 0.02,
+   "label": "Ash size",
+   "norand": true
+  },
+  "spin": {
+   "v": 0.14,
+   "min": 0,
+   "max": 0.8,
+   "step": 0.01,
+   "label": "Spin",
+   "norand": true
+  },
+  "auto": {
+   "v": true,
+   "label": "Auto change",
+   "norand": true
+  },
+  "autoTime": {
+   "v": 20,
+   "min": 14,
+   "max": 60,
+   "step": 1,
+   "label": "Change every",
+   "norand": true
+  }
+ }
+}
