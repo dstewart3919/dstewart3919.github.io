@@ -34,7 +34,7 @@ const GE_LAYERS=[['Auto (rules)',null,null,null,[20,20,20],.9],['Beach (soft san
 const GE_NL=GE_LAYERS.length, GE_MATS=GE_LAYERS.map(l=>l[0]), GE_ROADS=['Asphalt road','Dirt track','Boardwalk / paved','Gravel road'], GE_CAM=['Orbit','Player \u00b7 third person','Player \u00b7 first person','Fly (steer, climbs with pitch)'];
 const GE_VIEWS=['Final','Height map','Material map','Water depth','Flow speed + foam','Shoreline','Plants map','Shadow cascades','Temperature map','Moisture map','Erosion maps (wear, deposit, flow)','Occlusion'];
 const GE_WORLDS=['Island: ocean, waterfall, streams','River valley (land base)','Archipelago','Blank'];
-const GE_SKY=['Volumetric clouds (Cloud Lab engine)','Skybox (procedural, fast)'];
+const GE_SKY=['Volumetric clouds (Cloud Lab engine)','Skybox (procedural, fast)','Atmospheric (GPU Gems 2, scattering)'];
 const GE_WMODE=['Hybrid (simulate, then bake)','Always simulate','Frozen'];
 const GE_IO=['Height (grey)','Materials (colour ids)','Plants (R conifer · G broadleaf · B bush)','Sea plants (grey)','Springs (grey)','Ground plants (R grass · G flowers)'];
 const GE_PAL=GE_LAYERS.map(l=>l[4]);
@@ -54,7 +54,7 @@ const GE_BEND=`
   /* The world lies on a planet of radius uBendR. A point given in flat map coordinates (x, height, z) is placed on the sphere at the same ground distance from the island's
      centre (the map is an azimuthal-equidistant chart of the planet). Only gl_Position is bent: shading, shadows and every map lookup stay in map coordinates. 0 = flat. */
   vec3 geBend(vec3 p){ if(uBendR<=0.) return p; float s=length(p.xz); if(s<1e-4) return p; float th=s/uBendR, hf=sin(th*.5), k=(uBendR+p.y)*sin(th)/s; return vec3(p.x*k,p.y*cos(th)-2.*uBendR*hf*hf,p.z*k); }`;
-const GE_FLARES=['Off','Cinematic (ghosts and halo)','Anamorphic streak','Starburst','Soft glare'];
+const GE_FLARES=['Off','Cinematic (ghosts and halo)','Anamorphic streak','Starburst','Soft glare','Lens chain (from Lens Flare)','Hexagon aperture ghosts','Dirty lens','Sci-fi blue streak'];
 const GE_GRID=`
   uniform int uN,uStride; uniform float uS,uFar;
   /* grid vertex from gl_VertexID. The grid is cut into 16 x 16 buckets and its vertices are numbered bucket by bucket, so any run of buckets is one contiguous draw:
@@ -69,6 +69,26 @@ const GE_WAVES=`
     for(int i=0;i<7;i++){ float ang=uWind+(fract(float(i)*.618)-.5)*1.9; vec2 d=vec2(cos(ang),sin(ang)); float k=6.2832/L, ph=dot(d,p)*k-sqrt(9.8*k)*t+float(i)*2.4, sn=.5+.5*sin(ph), sp=pow(sn,1.7);
       h+=a*(2.*sp-1.); g+=d*a*k*1.7*pow(sn,.7)*cos(ph); if(i<4){ crest+=a*sp*sp*sp; an+=a; } a*=.72; L*=.63; }
     crest/=max(an,1e-4); return h; }`;
+/* light shafts, spot lights and the atmospheric sky: see ge_lights.js */
+const GE_SHAFTS=['Off','Screen-space (GPU Gems 3)','Volumetric (shadow map)'];
+const GE_SPOTS=['Off','Flashlight','Volumetric beam','Gobo projector'];
+const GE_GOBOS=['Leaves','Window','Fan'];
+/* the spot light, shared by every lit surface shader (appended to GE_COMMON; the passes that draw it are in ge_lights.js): uSpP = position, on | uSpD = direction, cos of the cone | uSpK = edge softness, pattern,
+   pattern turn, tan of the cone | uSpC = colour x power */
+const GE_SPOT_GLSL=`
+  uniform vec4 uSpP,uSpD,uSpK; uniform vec3 uSpC;
+  float spN(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); float a=fract(sin(dot(i,vec2(127.1,311.7)))*43758.5), b=fract(sin(dot(i+vec2(1.,0.),vec2(127.1,311.7)))*43758.5),
+    c=fract(sin(dot(i+vec2(0.,1.),vec2(127.1,311.7)))*43758.5), d=fract(sin(dot(i+1.,vec2(127.1,311.7)))*43758.5); return mix(mix(a,b,f.x),mix(c,d,f.x),f.y); }
+  /* the pattern cut into the light (from the Volumetric Spotlight example): leaves, window bars, a turning fan */
+  float geGobo(vec3 D){ if(uSpK.y<.5) return 1.; vec3 a=uSpD.xyz, bu=normalize(cross(a,abs(a.y)<.95?vec3(0.,1.,0.):vec3(1.,0.,0.))), bv=cross(bu,a);
+    vec2 q=vec2(dot(D,bu),dot(D,bv))/max(dot(D,a),.01)/uSpK.w; float ang=uSpK.z; q=mat2(cos(ang),-sin(ang),sin(ang),cos(ang))*q; float r=length(q);
+    if(uSpK.y<1.5){ float n=spN(q*4.)*.55+spN(q*9.+3.1)*.3+spN(q*19.)*.15; return smoothstep(.5,.6,n)*smoothstep(1.05,.8,r); }
+    if(uSpK.y<2.5){ vec2 g=abs(fract(q*1.6+.5)-.5); return smoothstep(.04,.07,g.x)*smoothstep(.04,.07,g.y)*step(r,1.05); }
+    float an=atan(q.y,q.x); return 1.-max(smoothstep(.3,.45,sin(an*3.))*step(r,.95),step(r,.1)); }
+  /* light falling on a surface at p with normal n (no shadow: the spot casts none yet) */
+  vec3 geSpot(vec3 p,vec3 n){ if(uSpP.w<.5) return vec3(0.); vec3 d=uSpP.xyz-p; float dl=length(d); vec3 L=d/dl;
+    float sp=smoothstep(uSpD.w,uSpD.w+uSpK.x,dot(-L,uSpD.xyz)); if(sp<=0.) return vec3(0.); return uSpC*sp*geGobo(-L)*max(dot(n,L),0.)/(dl*dl+.3); }`;
+
 const GE_COMMON=`
   uniform vec3 uEye,uCamF,uCR,uCU,uSunL,uSunC,uAmbS,uAmbG,uFogC; uniform float uFog,uFogH,uSea,uSeaOn,uS,uTime,uBias,uExp,uAspect,uZoom; uniform sampler2D uSkyF; uniform int uSkyMode;
   ${FXR.glsl.csm}
@@ -84,7 +104,8 @@ const GE_COMMON=`
   /* haze colour: the sky at the horizon in this pixel's direction (read from the sky image when the cloud engine drew it) */
   /* The haze is thickest at sea level and thins with height (uFogH = the height over which it falls to about a third), so a view down from high up is not buried in it. */
   vec3 geFog(vec3 c,vec3 rd,float dist){ float od=uFog*dist; if(uFogH>0.){ float y0=max(uEye.y,0.), y1=max(uEye.y+rd.y*dist,0.), dy=y1-y0; od*=abs(dy)>1.?uFogH*(exp(-y0/uFogH)-exp(-y1/uFogH))/dy:exp(-y0/uFogH); }
-    return mix(c,uFogC,1.-exp(-od)); }`;
+    return mix(c,uFogC,1.-exp(-od)); }
+  ${GE_SPOT_GLSL}`;
 const GE_PVS=`#version 300 es
   precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aC; layout(location=3) in vec2 aUV; layout(location=4) in vec4 aW; layout(location=5) in vec4 aI0; layout(location=6) in vec4 aI1;
   uniform mat4 uVP; uniform float uTime,uWindK,uWind; ${GE_BEND} out vec3 vW,vN,vC; out vec2 vUv; out float vH;
@@ -115,6 +136,12 @@ const GameEngine={
       _note:'Surface effects from the FX Lab library, one at a time on the large floating sphere. Bright parts bloom (Post \u00b7 Lens). The button "Next sphere effect" steps through them.' },
     'Lens (engine)':{ flare:{v:GE_FLARES[3],options:GE_FLARES,label:'Sun lens flare'}, flareI:[1,0,3,.05,'Flare strength (\u00d7)'], dof:[0,0,3,.05,'Depth of field (aperture; 0 = off)'], dofFocus:[0,0,2000,1,'Focus distance (m; 0 = whatever is at the centre)'], motionBlur:[0,0,1.5,.05,'Camera motion blur (shutter; 0 = off)'], chroma:[0,0,1,.01,'Chromatic aberration (0 = off)'],
       _note:'Bloom, HDR tone mapping (ACES, AgX, PBR Neutral), vignette and grain are in Post \u00b7 Lens and Post \u00b7 Color below. Anti-aliasing is in this panel (FXAA).' },
+    'Light shafts and spot lights':{ shafts:{v:GE_SHAFTS[2],options:GE_SHAFTS,label:'Sun light shafts'}, shaftI:[1,0,4,.05,'Shafts: strength (\u00d7)'], shaftSteps:[16,6,32,1,'Shafts: march steps (volumetric)'],
+      shaftDist:[160,30,600,10,'Shafts: reach (m, volumetric)'], shaftG:[.6,0,.95,.01,'Shafts: forward scattering (g)'],
+      spot:{v:GE_SPOTS[0],options:GE_SPOTS,label:'Player spot light (third and first person)'}, spotPower:[80,0,400,5,'Spot: power'], spotAngle:[1,.4,2.5,.05,'Spot: cone width (\u00d7)'],
+      spotFog:[.5,0,3,.05,'Spot: dust in the beam'], spotDust:[.7,0,1,.01,'Spot: dust variation'], spotRange:[45,10,120,1,'Spot: beam reach (m)'],
+      gobo:{v:GE_GOBOS[0],options:GE_GOBOS,label:'Gobo pattern'}, goboSpin:[.4,-3,3,.05,'Gobo: turn (rad/s)'],
+      _note:'Light shafts from the Light Shafts example (screen-space, GPU Gems 3 ch.13) or after NVIDIA Volumetric Lighting (marches the sun shadow maps). The spot light comes from the Volumetric Spotlight example: in third or first person press Light (or L) to step through Flashlight, Volumetric beam and Gobo projector.' },
     Planet:{ planet:{v:true,label:'The world is a planet (pinch out to see it)'}, planetR:{v:100,min:5,max:400,step:1,label:'Planet radius (km)'}, planetSeed:{v:3,min:1,max:99,step:1,label:'Continents seed'}, hazeH:[600,100,3000,10,'Haze thins with height over (m)'], atmoScale:[1,.3,3,.05,'Atmosphere thickness (\u00d7)'], cloudSpeedP:[1,0,6,.05,'Planet cloud speed (\u00d7)'] },
     'Baked ground':{ macroRes:{v:'2048',options:['Off','1024','2048'],label:'Ground texture baked for distance'}, macroNear:[160,40,600,5,'Baked ground takes over from (m)'] },
     'Mapping rules':{ beachH:[4.5,0,14,.1,'Beach: up to (m above sea)'], rockSlope:[.36,.05,.9,.01,'Rock: slopes steeper than (0\u20131; 0.36 is about 50\u00b0)'], snowH:[95,10,400,1,'Snow: above (m) where no climate biome is painted'], blend:[3,1,8,.5,'Blend zone between textures (cells)'], blendN:[1.6,0,4,.05,'Blend edge noise (cells)'],
@@ -127,13 +154,13 @@ const GameEngine={
       grassType:{v:'Meadow grass',options:Object.keys(DP.grass.GRASS_PRESETS),label:'Grass'}, seaPlant:{v:'Giant kelp',options:Object.keys(DP.aquatic.AQUATIC_PRESETS),label:'Sea plant map grows'}, flowerType:{v:'Daisy',options:Object.keys(DP.flower.FLOWER_PRESETS),label:'Flower map grows'},
       grassClumps:[4,0,16,1,'Grass clumps per cell near the camera'], grassLen:[1.15,.4,4,.05,'Grass length (\u00d7)'], grassWid:[1.4,.5,5,.05,'Grass blade width (\u00d7)'], grassRange:[70,20,160,1,'Grass and flower range (m)'], flowerDensity:[1,0,3,.05,'Flower density (\u00d7)'],
       plantSeed:{v:7,min:1,max:999,step:1,label:'Plant seed (new shapes)'}, plantVariants:{v:3,min:1,max:4,step:1,label:'Variants per type',keep:true}, plantDetail:{v:'Medium',options:['Low','Medium','High'],label:'Plant detail (near; far plants use a simpler mesh)',keep:true},
-      plantScale:[1.3,.4,2.5,.05,'Plant size (\u00d7)'], plantDensity:[1,0,3,.05,'Tree and bush density (\u00d7)'], treeDensity:[.5,0,1,.05,'Trees: how many (\u00d7)'], treeSize:[2,.5,3,.05,'Trees: size (\u00d7)'], grassFar:[.6,0,3,.05,'Far grass density (\u00d7)'] },
-    'Sky & light':{ sky:{v:GE_SKY[0],options:GE_SKY,label:'Sky',keep:true}, cloudQ:{v:'Low',options:['Low','Medium','High'],label:'Cloud quality',keep:true}, cloudMarch:[.65,.4,1.5,.01,'Cloud detail (march steps)'], hour:[10.5,0,24,.05,'Time of day (h)'], dayRun:{v:false,label:'Let the day run'}, daySpeed:[.25,.01,3,.01,'Day speed (h/s)'],
+      plantScale:[1.3,.4,2.5,.05,'Plant size (\u00d7)'], plantDensity:[1,0,3,.05,'Tree and bush density (\u00d7)'], treeDetail:{v:'Ultra',options:['Medium','High','Ultra'],label:'Tree model detail (near mesh)',keep:true}, treeDensity:[.35,0,1,.05,'Trees: how many (\u00d7)'], treeSize:[2,.5,3,.05,'Trees: size (\u00d7)'], grassFar:[.6,0,3,.05,'Far grass density (\u00d7)'] },
+    'Sky & light':{ sky:{v:GE_SKY[0],options:GE_SKY,label:'Sky',keep:true}, atmRayleigh:[1,0,5,.05,'Atmospheric sky: Rayleigh (blue)'], atmMie:[1,0,20,.1,'Atmospheric sky: Mie (haze)'], atmMieG:[.76,0,.99,.01,'Atmospheric sky: sun halo (g)'], atmSun:[9,1,40,.5,'Atmospheric sky: sun intensity'], cloudQ:{v:'Low',options:['Low','Medium','High'],label:'Cloud quality',keep:true}, cloudMarch:[.65,.4,1.5,.01,'Cloud detail (march steps)'], hour:[10.5,0,24,.05,'Time of day (h)'], dayRun:{v:false,label:'Let the day run'}, daySpeed:[.25,.01,3,.01,'Day speed (h/s)'],
       coverage:[.42,0,1,.01,'Cloud coverage (0\u20131)'], cloudScale:[8,1,16,.5,'Cloud scale (world size vs clouds)'], cloudShadow:[.7,0,1,.01,'Cloud shadows'], cloudRise:{v:true,label:'Let the camera rise through the clouds'}, distFog:[650,0,3000,10,'Distance fog near the ground (m; 0 = off)'], fog:[.35,0,3,.01,'Haze (\u00d7)'], exposure:[1,.2,3,.01,'Terrain exposure (\u00d7)'] },
     Shadows:{ cascades:{v:3,min:0,max:4,step:1,label:'Cascades (0 = off)',keep:true}, shadowFar:[520,60,1500,5,'Shadow distance (m)'], pcf:[1.3,.5,3,.05,'Shadow softness (texels)'], bias:[.3,0,1.5,.01,'Bias (m)'] },
     'Player & physics':{ gravity:[18,1,40,.5,'Gravity (m/s\u00b2)'], shotSpeed:[34,5,90,1,'Shot speed (m/s)'], shotSize:[.45,.15,2.5,.05,'Shot radius (m)'], shotBounce:[.55,0,.95,.01,'Shot bounce'],
       floaters:{v:true,label:'Floating objects (3 giant, the rest small)'}, playHud:{v:true,label:'Show buckets and physics in the read-out',keep:true} },
-    Performance:{ perf:{v:'Auto (director)',options:['Auto (director)','All on','All off'],label:'Performance techniques',keep:true}, perfTarget:{v:45,min:20,max:120,step:5,label:'Target frame rate',keep:true}, perfHud:{v:true,label:'Show what the director is doing',keep:true}, dynRes:{v:true,label:'Dynamic resolution (draw smaller to hold the frame rate)',keep:true}, treeSprites:{v:true,label:'Far trees as flat sprites',keep:true} },
+    Performance:{ perf:{v:'Auto (director)',options:['Auto (director)','All on','All off'],label:'Performance techniques',keep:true}, perfTarget:{v:30,min:20,max:120,step:5,label:'Target frame rate',keep:true}, perfHud:{v:true,label:'Show what the director is doing',keep:true}, dynRes:{v:true,label:'Dynamic resolution (steps that halve the pixels, to hold the frame rate)',keep:true}, resCap:[1.25,.5,2,.05,'Sharpest pixel ratio drawn (screen pixels per point)'], treeSprites:{v:true,label:'Far trees as flat sprites',keep:true} },
     Camera:{ camMode:{v:GE_CAM[0],options:GE_CAM,label:'Camera mode (double-tap the view to switch)'}, camDist:[560,15,2400000,1,'Camera distance (m; pinch out as far as the whole planet)'], orbit:[.75,-3.14,3.14,.01,'Orbit (rad)'], pitch:[26,4,85,.5,'Pitch°'], tx:[10,-900,900,.5,'Target X (m)'], tz:[10,-900,900,.5,'Target Z (m)'], fov:[50,25,90,1,'Field of view°'], autoOrbit:[.012,0,.3,.002,'Auto orbit (rad/s)'],
       meshRes:{v:'Full (256)',options:['Full (256)','Half (128)'],label:'Terrain mesh',keep:true}, aa:{v:true,label:'Anti-aliasing (FXAA)',keep:true} }
   },
@@ -146,7 +173,7 @@ const GameEngine={
     'Textures: arid':{beachSet:'Desert dunes',grassSet:'Dry grassland',rockSet:'Cliff strata',dirtSet:'Red clay'}, 'Textures: alpine (low snow line)':{snowH:38,rockSet:'Granite rock face',grassSet:'Patchy grass',forestSet:'Pine needles',snowSet:'Wind-carved snow'},
     'Map: materials':{view:GE_VIEWS[2]}, 'Map: temperature':{view:GE_VIEWS[8]}, 'Map: moisture':{view:GE_VIEWS[9]}, 'Climate: ice age':{seaTemp:9}, 'Climate: hot and dry':{seaTemp:34,rain:.2}, 'Climate: wet tropics':{seaTemp:30,rain:.9}, 'Map: shoreline':{view:GE_VIEWS[5]}, 'Map: water depth + springs':{view:GE_VIEWS[3]}, 'Map: flow':{view:GE_VIEWS[4]},
     'Sunset':{hour:18.5}, 'Night':{hour:23.5}, 'Always simulate (no baking)':{waterMode:GE_WMODE[1]} },
-  buttons:[ ['Regenerate world',()=>{ GameEngine.regen=true; GameEngine.build(state.game_engine.fx); }], ['Settle water',()=>GameEngine.settle(state.game_engine.fx,500)], ['Drain water',()=>GameEngine.drain()], ['Next camera mode',()=>GameEngine.playCycle(state.game_engine.fx)], ['Next sphere effect',()=>GameEngine.orbNext(state.game_engine.fx,1)], ['Clear shots',()=>{ GameEngine.balls=[]; }], ['Apply climate (materials + plants)',()=>GameEngine.applyClimate(state.game_engine.fx,true)],
+  buttons:[ ['Regenerate world',()=>{ GameEngine.regen=true; GameEngine.build(state.game_engine.fx); }], ['Settle water',()=>GameEngine.settle(state.game_engine.fx,500)], ['Drain water',()=>GameEngine.drain()], ['Next camera mode',()=>GameEngine.playCycle(state.game_engine.fx)], ['Next sphere effect',()=>GameEngine.orbNext(state.game_engine.fx,1)], ['Next spot light',()=>GameEngine.spotNext(state.game_engine.fx)], ['Clear shots',()=>{ GameEngine.balls=[]; }], ['Apply climate (materials + plants)',()=>GameEngine.applyClimate(state.game_engine.fx,true)],
     ['Random plants',()=>{ state.game_engine.fx.plantSeed=1+Math.floor(Math.random()*998); }], ['Import map',()=>GameEngine.importMap(state.game_engine.fx)], ['Export map',()=>GameEngine.exportMap(state.game_engine.fx)] ],
   init(){ const N=GE_N;
     const TVS=`#version 300 es
@@ -190,7 +217,9 @@ const GameEngine={
             if(uFirst==1){ float wet=smoothstep(.01,.05,texture(uW,uv).r); m=vec2(wet,wet*texture(uT,uv).a); } else m=texture(uSrcT,uv).rg; s+=m*k; ws+=k; } o=vec4(s/ws,0.,1.); }`),
       /* ---- sky ---- */
       skyGen:program(RL_HEAD+`in vec2 vUv; out vec4 o; uniform vec3 uSunL,uSunC; ${FXR.glsl.cam} ${RL_SKY}
-        void main(){ o=vec4(skyCol(rayDir(vUv)),1.); }`),
+        void main(){ vec3 rd=rayDir(vUv), c=skyCol(rd); float mu=dot(rd,uSunL);
+          /* the bright haze round the sun (Mie forward scattering, as in the atmospheric sky), fading below the horizon and once the sun has set */
+          c+=uSunC*.018*.4224/pow(max(1.5776-1.52*mu,1e-3),1.5)*smoothstep(-.05,.1,rd.y)*smoothstep(-.2,.05,uSunL.y); o=vec4(c,1.); }`),
       bgCube:program(GE_HEAD+`in vec2 vUv; layout(location=0) out vec4 o0; ${FXR.glsl.cam} uniform samplerCube uSkyCube; void main(){ o0=vec4(textureLod(uSkyCube,rayDir(vUv),0.).rgb,6e4); }`),
       bgTex:program(GE_HEAD+`in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uS; void main(){ o0=vec4(texture(uS,vUv).rgb,6e4); }`),
       final:program(GE_HEAD+`in vec2 vUv; out vec4 o; ${FXR.glsl.cam} uniform sampler2D uScene,uCl,uM,uSky; uniform samplerCube uSkyCube; uniform vec2 uPx,uClK,uDF; uniform vec4 uSlab,uLens,uFl; uniform vec3 uFlC; uniform float uFogSky; uniform vec3 uPRo,uPF,uPR,uPU; uniform float uNight,uDeep,uWB,uFade;
@@ -239,7 +268,19 @@ const GameEngine={
               else if(st<3.5){ float sp1=pow(abs(cos(an*3.)),70.)+.6*pow(abs(cos(an*3.+.5236)),110.), jit=.65+.35*noise(vec3(an*9.,0.,1.));
                 f+=uFlC*(exp(-r*16.)*.22+sp1*jit*exp(-r*3.6)*.85+exp(-r*45.)*1.1);   /* diffraction spikes from a six-bladed aperture */
                 for(int i=0;i<3;i++){ float fi=float(i), sz=.02+.02*fi; float gr=length(d-ax*(.7+fi*.55)*2.); f+=vec3(.5,.7,1.)*smoothstep(sz,sz*.7,gr)*.08; } }
-              else f+=uFlC*(exp(-r*5.)*.2+exp(-r*16.)*.5);   /* soft glare */
+              else if(st<4.5) f+=uFlC*(exp(-r*5.)*.2+exp(-r*16.)*.5);   /* soft glare */
+              else { /* the Lens Flare effect's chain: ghost discs and hexagons mirrored through the centre, a chromatic halo, a streak, a starburst and lit dirt on the lens.
+                        weights per style: ghosts, halo, streak, star (w) and dirt (wd) */
+                vec4 w=st<5.5?vec4(1.,1.,.6,.7):st<6.5?vec4(1.7,.35,0.,.3):st<7.5?vec4(.45,.3,.25,.45):vec4(.6,.4,2.,.5); float wd=st<5.5?.5:st<6.5?0.:st<7.5?1.7:.3, allHex=st>5.5&&st<6.5?1.:0.;
+                vec3 tn=st>7.5?vec3(.25,.6,1.):vec3(.6,.72,1.); f+=uFlC*(exp(-r*16.)*.22+exp(-r*45.)*1.);
+                for(int i=0;i<7;i++){ float k=float(i), pos=.35+k*.28-(k>3.?.1:0.), rad=.03+.05*fract(sin(k*91.7)*437.5)+.02*k*(k>4.?1.:.3); vec2 g=d-ax*pos*2., ga=abs(g);
+                  float gd=(allHex>.5||i==2||i==5)?max(dot(ga,vec2(.5,.866)),ga.x):length(g); vec3 tc=mix(tn,vec3(1.,.6,.3),fract(sin(k*37.1)*913.7));
+                  f+=tc*(smoothstep(rad,rad*.8,gd)*.08+smoothstep(.006,0.,abs(gd-rad))*.06)*w.x; }
+                f+=vec3(smoothstep(.02,0.,abs(r-.32)),smoothstep(.02,0.,abs(r-.3312)),smoothstep(.02,0.,abs(r-.3424)))*.12*w.y;
+                f+=mix(tn,uFlC,.3)*exp(-abs(d.y)*120.)*exp(-abs(d.x)*1.8)*w.z*.6;
+                f+=uFlC*(pow(abs(cos(an*3.)),60.)+pow(abs(cos(an*5.+.3)),90.)*.6+noise(vec3(an*40.,0.,1.))*.3)*exp(-r*5.)*w.w*.5;
+                float dt=smoothstep(.55,.8,noise(vec3(vUv*8.,3.))*.6+noise(vec3(vUv*17.,5.))*.4)+step(.997,fract(sin(dot(floor(vUv*vec2(60.,40.)),vec2(12.99,78.23)))*43758.5))*.5;
+                f+=uFlC*dt*exp(-r*2.5)*wd*.35; }
               col+=f*v*uFl.y; } }
           o=vec4(col,1.); }`),
       csBake:program(RL_HEAD+`in vec2 vUv; out vec4 o; uniform vec3 uSunL; uniform float uHalf;
@@ -254,7 +295,7 @@ const GameEngine={
           vec4 t=textureGrad(uMat,q,gx,gy), m=textureGrad(uMat2,q,gx,gy); vec2 nx=(m.xy*2.-1.)*uNrm; vec3 n=normalize(vec3(0.,1.,0.)+vec3(-tg.y,0.,tg.x)*nx.x+vec3(tg.x,0.,tg.y)*nx.y);
           float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist; int ci; float sh=geShadow(vP,n,ci), nl=max(dot(n,uSunL),0.), ro=m.b; vec3 alb=pow(t.rgb,vec3(2.2))*mix(1.,m.a,.6);
           float spec=pow(max(dot(n,normalize(uSunL-V)),0.),mix(12.,160.,1.-ro))*(1.-ro)*(1.-ro)*.6*nl*sh;
-          vec3 c=alb*(uSunC*nl*sh+mix(uAmbG,uAmbS,n.y*.5+.5))+uSunC*spec; o0=vec4(geFog(c*uExp,V,dist),smoothstep(0.,.06,vU.x)*smoothstep(1.,.94,vU.x)*smoothstep(0.,1.,vF)); }`,`#version 300 es
+          vec3 c=alb*(uSunC*nl*sh+geSpot(vP,n)+mix(uAmbG,uAmbS,n.y*.5+.5))+uSunC*spec; o0=vec4(geFog(c*uExp,V,dist),smoothstep(0.,.06,vU.x)*smoothstep(1.,.94,vU.x)*smoothstep(0.,1.,vF)); }`,`#version 300 es
         precision highp float; precision highp sampler2D; layout(location=0) in vec4 aP; layout(location=1) in vec4 aU; uniform sampler2D uT; uniform mat4 uVP; uniform float uS; uniform vec3 uEye; ${GE_BEND} out vec3 vP; out vec4 vU; out float vL,vF;
         /* the ground's height exactly as the terrain mesh draws it: the same two triangles per cell, not a smooth lookup. The ribbon then never dips under a triangle it lies on */
         float hT(vec2 xz){ float n=float(textureSize(uT,0).x); vec2 g=(xz/uS+.5)*n-.5; ivec2 c=ivec2(clamp(floor(g),0.,n-2.)); vec2 f=clamp(g-vec2(c),0.,1.);
@@ -350,7 +391,7 @@ const GameEngine={
             swF=clamp(front*(.45+.9*lace)+swS*(ph<.3?.22*lace:.5*smoothstep(.45,.8,strk)*(1.-up)*up*2.),0.,1.)*smoothstep(.02,.1,sh.g);
             wet=max(wet,max(swS,(1.-smoothstep(uSw.x*.75,uSw.x*1.35+.2,hsw+(nz-.5)*.3))*.9)); }
           col*=1.-.42*wet; ro=mix(ro,.06,wet); if(swS>0.) col=mix(col,col*vec3(.72,.9,.94),swS*.6);
-          int ci; float shd=geShadow(vP,n,ci), nl=max(dot(n,uSunL),0.); vec3 sun=uSunC*nl*shd;
+          int ci; float shd=geShadow(vP,n,ci), nl=max(dot(n,uSunL),0.); vec3 sun=uSunC*nl*shd+geSpot(vP,n);
           if(du>.03){ vec2 cp=vP.xz*.55; float ca=noise(vec3(cp+uTime*.35,uTime*.5)), cb=noise(vec3(cp*1.7-uTime*.3+4.,uTime*.4)); sun*=1.+pow(max(1.-abs(ca-cb)*2.,0.),8.)*uCaust*3.*exp(-du*.2)*smoothstep(.03,.5,du); }
           float spec=pow(max(dot(n,normalize(uSunL-V)),0.),mix(12.,160.,1.-ro))*(1.-ro)*(1.-ro)*.6*nl*shd;   /* dry ground barely glints; wet ground shines */
           float t3=tx*3., ao=clamp(1.-((texture(uT,uc-vec2(t3,0.)).r+texture(uT,uc+vec2(t3,0.)).r+texture(uT,uc-vec2(0.,t3)).r+texture(uT,uc+vec2(0.,t3)).r)*.25-t.r)/(cell*3.)*1.5,.4,1.); ao*=mix(1.,rl.z,uRelO);
@@ -419,7 +460,7 @@ const GameEngine={
         void main(){ vN=aN; vC=aC; vUv=aUV; gl_Position=vec4(aP.x/uBx.x,aP.y/uBx.y*2.-1.,-aP.z/uBx.x*.5,1.); }`),
       pSprite:program(GE_HEAD+`in vec3 vW; in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uTex; ${GE_COMMON}
         void main(){ vec4 t=texture(uTex,vUv); if(t.a<.45) discard; vec3 alb=t.rgb*t.rgb; float dist=length(vW-uEye); int ci; float sh=geShadow(vW,vec3(0.,1.,0.),ci);
-          vec3 c=alb*(uSunC*(.5+.3*max(uSunL.y,0.))*sh+mix(uAmbG,uAmbS,.75)); o0=vec4(geFog(c*uExp,(vW-uEye)/dist,dist),min(dist,4.9e4)); }`,`#version 300 es
+          vec3 c=alb*(uSunC*(.5+.3*max(uSunL.y,0.))*sh+geSpot(vW,normalize(uEye-vW))*.8+mix(uAmbG,uAmbS,.75)); o0=vec4(geFog(c*uExp,(vW-uEye)/dist,dist),min(dist,4.9e4)); }`,`#version 300 es
         precision highp float; layout(location=0) in vec3 aP; layout(location=3) in vec2 aUV; layout(location=5) in vec4 aI0; layout(location=6) in vec4 aI1; uniform mat4 uVP; uniform vec3 uEye; uniform vec2 uSpr; ${GE_BEND} out vec3 vW; out vec2 vUv;
         void main(){ vec3 d=uEye-aI0.xyz; vec2 r=normalize(vec2(d.z,-d.x)+1e-5); vec3 p=aI0.xyz+vec3(r.x,0.,r.y)*(aP.x*uSpr.x*aI1.x)+vec3(0.,aP.y*uSpr.y*aI1.x,0.); vW=p; vUv=aUV; gl_Position=uVP*vec4(geBend(p),1.); }`),
       pDepth:program(GE_HEAD+`in vec2 vUv; uniform sampler2D uTex; uniform int uMode; void main(){ if(uMode==2&&texture(uTex,vUv).a<.4) discard; }`,GE_PVS),
@@ -429,7 +470,7 @@ const GameEngine={
           if(uGB.y>0.&&vH<uGB.x){ vec3 g=texture(uMac,vW.xz/uS+.5).rgb; float k=1.-smoothstep(0.,uGB.x,vH); alb=mix(alb,g*g,k*uGB.y)*(1.-.3*k*k); }
           vec3 n=normalize(vN); if(!gl_FrontFacing) n=-n; int ci; float sh=geShadow(vW,n,ci), dist=length(vW-uEye), nl=max(dot(n,uSunL),0.);
           if(uMode!=1) nl=nl*.7+.3*max(dot(-n,uSunL),0.)+.08;   /* leaves and blades let some light through */
-          vec3 c=alb*(uSunC*nl*sh+mix(uAmbG,uAmbS,n.y*.5+.5)); o0=vec4(geFog(c*uExp,(vW-uEye)/dist,dist),min(dist,4.9e4)); }`,GE_PVS)
+          vec3 c=alb*(uSunC*nl*sh+geSpot(vW,n)+mix(uAmbG,uAmbS,n.y*.5+.5)); o0=vec4(geFog(c*uExp,(vW-uEye)/dist,dist),min(dist,4.9e4)); }`,GE_PVS)
     };
     this.veg={sets:[],queue:[],total:0,sig:'',tex:{},cnt:[0,0,0,0,0,0]}; this.tx={res:0,sig:[],queue:[],tile:[],depth:[],fix:[]};
     this.T=fbo(N,N,{fmt:FULL,filter:gl.LINEAR}); this.W=dfbo(N,N,{fmt:FULL,filter:gl.LINEAR}); this.Fl=dfbo(N,N,{fmt:FULL,filter:gl.NEAREST}); this.Sh=dfbo(N,N,{filter:gl.LINEAR});

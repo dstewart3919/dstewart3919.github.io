@@ -118,7 +118,7 @@ Object.assign(GameEngine,{
           else { vec3 q=vL/vG, fw=fwidth(q), g=abs(fract(q)-.5); float far=clamp(max(fw.x,max(fw.y,fw.z))*2.,0.,1.), line=(1.-smoothstep(.0,1.5*max(fw.x,max(fw.y,fw.z))+.02,.5-max(g.x,max(g.y,g.z))))*(1.-far);
             float chk=mix(mod(floor(q.x)+floor(q.y)+floor(q.z),2.),.5,far); alb=vK.rgb*(.8+.2*chk)*(1.-.4*line); }
           int ci; float sh=geShadow(vW,n,ci), nl=max(dot(n,uSunL),0.), spec=pow(max(dot(n,normalize(uSunL-V)),0.),mix(12.,120.,1.-ro))*(1.-ro)*.5*nl*sh, rim=pow(1.-max(dot(n,-V),0.),3.)*.12;
-          vec3 c=alb*(uSunC*nl*sh+mix(uAmbG,uAmbS,n.y*.5+.5))+uSunC*spec+uAmbS*rim*alb*2.+alb*glow;
+          vec3 c=alb*(uSunC*nl*sh+geSpot(vW,n)+mix(uAmbG,uAmbS,n.y*.5+.5))+uSunC*spec+uAmbS*rim*alb*2.+alb*glow;
           /* mirror layer: the static sky cube map laid over the material. A rougher material reads a blurrier level of the cube; the layer is strongest at grazing angles */
           if(vE.x>0.){ vec3 R=reflect(V,n); float fr=.25+.75*pow(1.-max(dot(n,-V),0.),4.); c=mix(c,textureLod(uSkyCube,R,ro*5.).rgb*mix(vec3(1.),alb*3.,.35)+uSunC*pow(max(dot(R,uSunL),0.),300.)*4.*sh,clamp(vE.x*fr,0.,1.)); }
           o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`,VS);
@@ -162,7 +162,7 @@ Object.assign(GameEngine,{
         vec4 t=texture(uRoot,tile+clamp(uv,.004,.996)*.5); float e=.012; vec2 gq=vec2(rh(tile,uv+vec2(e,0.))-t.r,rh(tile,uv+vec2(0.,e))-t.r)*(.08/e), gw=vec2(gq.x*vT.x+gq.y*vT.y,-gq.x*vT.y+gq.y*vT.x); vec3 n=normalize(vec3(-gw.x,1.,-gw.y));
         vec3 g=uGB.y>0.?texture(uMac,vW.xz/uS+.5).rgb:vec3(.45,.4,.32); g*=g; float rootK=t.g*(vI.y>.5?.35:1.);   /* bushes: mostly soil and litter */
         vec3 alb=mix(g*.55,mix(vec3(.05,.034,.022),vec3(.13,.09,.06),t.r),rootK)*t.b; int ci; float sh=geShadow(vW,n,ci), nl=max(dot(n,uSunL),0.);
-        vec3 c=alb*(uSunC*nl*sh+mix(uAmbG,uAmbS,n.y*.5+.5)); o0=vec4(geFog(c*uExp,V,dist),t.a*(1.-smoothstep(uFade*.75,uFade,dist))); }`,`#version 300 es
+        vec3 c=alb*(uSunC*nl*sh+geSpot(vW,n)+mix(uAmbG,uAmbS,n.y*.5+.5)); o0=vec4(geFog(c*uExp,V,dist),t.a*(1.-smoothstep(uFade*.75,uFade,dist))); }`,`#version 300 es
       precision highp float; precision highp sampler2D; layout(location=0) in vec2 aP; layout(location=1) in vec4 i0; layout(location=2) in vec4 i1; uniform mat4 uVP; uniform sampler2D uT; uniform float uS; ${GE_BEND} out vec3 vW; out vec2 vUv,vT; out vec4 vI;
       void main(){ float c=cos(i0.w), s=sin(i0.w); vec2 xz=i0.xy+vec2(c*aP.x+s*aP.y,-s*aP.x+c*aP.y)*i0.z; vW=vec3(xz.x,texture(uT,xz/uS+.5).r+.05,xz.y); vUv=aP*.5+.5; vT=vec2(c,s); vI=i1; gl_Position=uVP*vec4(geBend(vW),1.); }`);
     this.rt={tex,vao,ib,ia,cap,prog,n:0}; },
@@ -276,12 +276,13 @@ Object.assign(GameEngine,{
     if(fly){ hold(mk('right:22px;bottom:200px;width:72px;height:72px;border-color:rgba(255,122,26,.9);','Faster'),v=>{ Y.fast=v; }); hold(mk('right:22px;bottom:118px;width:72px;height:72px;','Slower'),v=>{ Y.slow=v; }); } else {
     hold(mk('right:22px;bottom:118px;width:78px;height:78px;border-color:rgba(255,122,26,.9);','Shoot'),v=>{ Y.fire=v; });
     hold(mk('right:112px;bottom:112px;width:62px;height:62px;','Jump'),v=>{ Y.jump=v; });
-    const run=mk('right:34px;bottom:208px;width:62px;height:62px;','Run'); run.addEventListener('pointerdown',e=>{ Y.run=!Y.run; run.style.background=Y.run?'rgba(255,122,26,.75)':'rgba(18,20,26,.5)'; e.preventDefault(); }); if(Y.run) run.style.background='rgba(255,122,26,.75)'; }
+    const run=mk('right:34px;bottom:208px;width:62px;height:62px;','Run'); run.addEventListener('pointerdown',e=>{ Y.run=!Y.run; run.style.background=Y.run?'rgba(255,122,26,.75)':'rgba(18,20,26,.5)'; e.preventDefault(); }); if(Y.run) run.style.background='rgba(255,122,26,.75)';
+    const lb=mk('right:118px;bottom:190px;width:56px;height:56px;',GameEngine.spotLabel(state.game_engine.fx)); GameEngine.spotBtn=lb; lb.addEventListener('pointerdown',e=>{ e.preventDefault(); GameEngine.spotNext(state.game_engine.fx); }); }   /* the spot light: Off, Torch, Beam, Gobo */
     const exit=mk('left:50%;top:58px;transform:translateX(-50%);padding:7px 14px;','Orbit camera'); exit.addEventListener('pointerdown',e=>{ e.preventDefault(); this.playToggle(state.game_engine.fx); });
     const tip=mk('left:50%;bottom:74px;transform:translateX(-50%);padding:5px 12px;border:none;background:rgba(18,20,26,.35);font-weight:500;font-size:11.5px;white-space:nowrap;pointer-events:none;',fly?'Drag or stick to steer · pinch for speed · double-tap: next mode':'Drag to look · stick to move · double-tap: next mode'); setTimeout(()=>tip.remove(),6000);
     document.body.appendChild(root); this._uiT=setInterval(()=>{ if(typeof cur==='undefined'||cur!==GameEngine){ Y.on=false; Y.fly=false; Y.ui=''; this.camUp=null; this.playUI(false); } },600);
     if(!window.__geKeys){ window.__geKeys=1; const ok=e=>typeof cur!=='undefined'&&cur===GameEngine&&GameEngine.ply&&(GameEngine.ply.on||GameEngine.ply.fly)&&!/INPUT|SELECT|TEXTAREA/.test((e.target||{}).tagName||'');
-      window.addEventListener('keydown',e=>{ if(!ok(e)) return; if(e.code==='Escape'){ GameEngine.playToggle(state.game_engine.fx); return; } GameEngine.ply.keys.add(e.code); if(e.code==='Space'||e.code.startsWith('Arrow')) e.preventDefault(); });
+      window.addEventListener('keydown',e=>{ if(!ok(e)) return; if(e.code==='Escape'){ GameEngine.playToggle(state.game_engine.fx); return; } if(e.code==='KeyL'){ GameEngine.spotNext(state.game_engine.fx); return; } GameEngine.ply.keys.add(e.code); if(e.code==='Space'||e.code.startsWith('Arrow')) e.preventDefault(); });
       window.addEventListener('keyup',e=>{ if(GameEngine.ply) GameEngine.ply.keys.delete(e.code); }); window.addEventListener('blur',()=>{ if(GameEngine.ply) GameEngine.ply.keys.clear(); }); } },
   /* pinch or wheel: in player mode it moves the chase camera in and out, and all the way in is first person */
   zoom(f,P){ const Y=this.ply; if(Y&&Y.fly&&this.fly){ this.fly.speed=clamp((this.fly.speed+4)/f-4,0,400); return null; }
@@ -292,7 +293,9 @@ Object.assign(GameEngine,{
 /* hooks into the engine: the play layer rides on its update, input, world generation and read-out */
 /* Which controls show: a control that cannot do anything in the current mode is hidden (road settings without a road tool, brush settings with a camera tool, and so on).
    Rules are by setting name; the panel is re-checked when one of the settings they read changes or the panel is rebuilt. */
-const GE_WHEN={ brushR:P=>GE_TOOLS.indexOf(P.tool)>1, brushS:P=>GE_TOOLS.indexOf(P.tool)>1, paintMat:P=>P.tool==='Paint material', roadType:P=>/road/i.test(P.tool), roadW:P=>/road/i.test(P.tool),
+const GE_WHEN={ shaftI:P=>P.shafts!==GE_SHAFTS[0], shaftG:P=>P.shafts!==GE_SHAFTS[0], shaftSteps:P=>P.shafts===GE_SHAFTS[2], shaftDist:P=>P.shafts===GE_SHAFTS[2],
+  spotPower:P=>P.spot!==GE_SPOTS[0], spotAngle:P=>P.spot!==GE_SPOTS[0], spotFog:P=>GE_SPOTS.indexOf(P.spot)>1, spotDust:P=>GE_SPOTS.indexOf(P.spot)>1, spotRange:P=>GE_SPOTS.indexOf(P.spot)>1, gobo:P=>P.spot===GE_SPOTS[3], goboSpin:P=>P.spot===GE_SPOTS[3],
+  atmRayleigh:P=>P.sky===GE_SKY[2], atmMie:P=>P.sky===GE_SKY[2], atmMieG:P=>P.sky===GE_SKY[2], atmSun:P=>P.sky===GE_SKY[2], brushR:P=>GE_TOOLS.indexOf(P.tool)>1, brushS:P=>GE_TOOLS.indexOf(P.tool)>1, paintMat:P=>P.tool==='Paint material', roadType:P=>/road/i.test(P.tool), roadW:P=>/road/i.test(P.tool),
   ioMax:P=>P.ioMap===GE_IO[0], daySpeed:P=>!!P.dayRun, macroNear:P=>P.macroRes!=='Off', rootSize:P=>!!P.roots, talus:P=>P.thermal>0&&P.erosion>0, thermal:P=>P.erosion>0, reliefRes:P=>P.erosion>0,
   cloudQ:P=>P.sky===GE_SKY[0], cloudMarch:P=>P.sky===GE_SKY[0], cloudRise:P=>P.sky===GE_SKY[0], oceanDepth:P=>!!P.baseWater };
 const GE_WHEN_GROUP={ 'Player & physics':P=>P.camMode!==GE_CAM[0] };
