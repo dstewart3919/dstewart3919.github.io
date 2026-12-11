@@ -360458,6 +360458,7 @@ const TER={
     for(let i=0;i<out.length;i++) out[i]=1-Math.min(out[i]*2.2,1); return out; }
 };
 
+/* GAME ENGINE 1/5 — constants, schema, presets, buttons, and init() with every shader program. */
 /* =====================================================================
    v43 — GAME ENGINE (replaces Render Lab as the second top-level mode). A small-scale terrain editor that doubles as
    the engine sandbox: FX Lab's best pieces working together on one world.
@@ -360551,37 +360552,37 @@ const GameEngine={
   id:'game_engine', name:'Game Engine', tag:'Terrain editor · hybrid water · volumetric clouds · cascaded shadows',
   blurb:'A small terrain editor built from FX Lab’s best parts. The world is a set of 2D maps you can paint, import and export: height, material ids, springs and plants. Set whether the base is water (an ocean floor at a depth you choose, land is whatever rises above sea level) or land. Water is one hybrid system: a shallow-water simulation fills lakes, runs rivers downhill and over waterfalls into the sea, then bakes to a flow map when it settles so it costs nothing until you edit again. Mapping rules pick materials (beach by the shore, rock on steep slopes, snow up high, wet sand and wet rock at the water’s edge) with blend zones and swappable texture sets. Pick a tool, then drag on the terrain; pinch or wheel to zoom.',
   schema:{
-    Tool:{ tool:{v:GE_TOOLS[0],options:GE_TOOLS,label:'Tool'}, brushR:[14,2,80,.5,'Brush radius (m)'], brushS:[1,.05,4,.05,'Brush strength'], paintMat:{v:GE_MATS[4],options:GE_MATS,label:'Material to paint'}, roadType:{v:GE_ROADS[1],options:GE_ROADS,label:'Road to draw'}, roadW:[7,3,16,.5,'Road width (m)'],
+    Tool:{ tool:{v:GE_TOOLS[0],options:GE_TOOLS,label:'Tool'}, brushR:[14,2,80,.5,'Brush radius (m)'], brushS:[1,.05,4,.05,'Brush strength (\u00d7)'], paintMat:{v:GE_MATS[4],options:GE_MATS,label:'Material to paint'}, roadType:{v:GE_ROADS[1],options:GE_ROADS,label:'Road to draw'}, roadW:[7,3,16,.5,'Road width (m)'],
       view:{v:GE_VIEWS[0],options:GE_VIEWS,label:'View'}, ioMap:{v:GE_IO[0],options:GE_IO,label:'Map for Import / Export'}, ioMax:[160,10,600,1,'Height image: white = m above base'] },
     World:{ world:{v:GE_WORLDS[0],options:GE_WORLDS,label:'Starting world',rebuild:1}, seed:{v:7,min:1,max:99,step:1,label:'Seed',rebuild:1}, span:{v:900,min:200,max:1800,step:20,label:'World size (m)',rebuild:1},
       baseWater:{v:true,label:'Base is water (off = base is land)'}, oceanDepth:[32,2,120,.5,'Ocean floor depth (m)'] },
-    Water:{ waterMode:{v:GE_WMODE[0],options:GE_WMODE,label:'Simulation'}, simSteps:{v:3,min:1,max:8,step:1,label:'Sim steps per frame',keep:true}, springRate:[.5,0,3,.01,'Spring flow'], friction:[.5,0,4,.01,'Flow friction'], evap:[0,0,5,.01,'Evaporation'],
+    Water:{ waterMode:{v:GE_WMODE[0],options:GE_WMODE,label:'Simulation'}, simSteps:{v:3,min:1,max:8,step:1,label:'Sim steps per frame',keep:true}, springRate:[.5,0,3,.01,'Spring flow (\u00d7)'], friction:[.5,0,4,.01,'Flow friction (\u00d7)'], evap:[0,0,5,.01,'Evaporation (\u00d7)'],
       bakeThr:[3,.2,40,.1,'Bake when change per step < (×0.01 mm)'], bakeAfter:[40,5,300,1,'Bake anyway after (s)'],
-      waterCol:'#0b7f90', absorb:[.2,.02,1.5,.01,'Depth absorption'], windSpeed:[14,0,30,.5,'Wind speed (m/s): waves, whitecaps, drift'], wind:[40,-180,180,1,'Wind direction (deg)'], waveH:[.3,0,2,.01,'Sea wave height at 10 m/s (m)'], waveL:[30,5,90,.5,'Sea wavelength (m)'], shoreFoam:[2,0,5,.05,'Shore foam and surf'], swash:[1,0,3,.05,'Swash and wave run-up on the beach'],
-      foam:[1,0,3,.01,'Foam'], foamSpeed:[3.4,.3,10,.05,'Foam starts at speed (m/s)'], refract:[.03,0,.12,.002,'Refraction'], caustics:[.6,0,2,.01,'Caustics'], shoreW:[10,2,20,.5,'Shoreline width (cells)'],
+      waterCol:'#0b7f90', absorb:[.2,.02,1.5,.01,'Depth absorption (per m of water)'], windSpeed:[14,0,30,.5,'Wind speed (m/s): waves, whitecaps, drift'], wind:[40,-180,180,1,'Wind direction (deg)'], waveH:[.3,0,2,.01,'Sea wave height at 10 m/s (m)'], waveL:[30,5,90,.5,'Sea wavelength (m)'], shoreFoam:[2,0,5,.05,'Shore foam and surf (\u00d7)'], swash:[1,0,3,.05,'Swash and wave run-up on the beach (\u00d7)'],
+      foam:[1,0,3,.01,'Foam (\u00d7)'], foamSpeed:[3.4,.3,10,.05,'Foam starts at speed (m/s)'], refract:[.03,0,.12,.002,'Refraction (screen fraction)'], caustics:[.6,0,2,.01,'Caustics (\u00d7)'], shoreW:[10,2,20,.5,'Shoreline width (cells)'],
       planar:{v:true,label:'Planar reflection of land on the sea',keep:true} },
     'Erosion & relief':{ erosion:{v:.35,min:0,max:1,step:.01,label:'Rain erosion (0 = the old soft hills)',rebuild:1}, thermal:{v:.4,min:0,max:1,step:.01,label:'Talus slides',rebuild:1}, talus:{v:38,min:25,max:50,step:1,label:'Angle loose rock rests at (deg)',rebuild:1},
-      reliefRes:{v:'1024',options:['256','512','1024'],label:'Finest erosion grid (cells a side)',rebuild:1}, relief:[1,0,2,.01,'Fine relief in the shading'], occlusion:[.8,0,1,.01,'Shade in hollows'], scree:[.6,0,1.5,.01,'Scree, worn rock and damp gullies'] },
+      reliefRes:{v:'1024',options:['256','512','1024'],label:'Finest erosion grid (cells a side)',rebuild:1}, relief:[1,0,2,.01,'Fine relief in the shading (\u00d7)'], occlusion:[.8,0,1,.01,'Shade in hollows'], scree:[.6,0,1.5,.01,'Scree, worn rock and damp gullies'] },
     'Plants on the ground':{ treeSpread:{v:.6,min:0,max:1,step:.01,label:'Spread trees out (0 = dense forests)'}, groundBlend:[.35,0,1.5,.01,'Plants fade into the ground over (m)'], roots:{v:true,label:'Root flare under trees and bushes'}, rootSize:[1,.4,2.5,.01,'Root flare size'] },
     'Baked ground':{ macroRes:{v:'2048',options:['Off','1024','2048'],label:'Ground texture baked for distance'}, macroNear:[160,40,600,5,'Baked ground takes over from (m)'] },
-    'Mapping rules':{ beachH:[4.5,0,14,.1,'Beach: up to (m above sea)'], rockSlope:[.36,.05,.9,.01,'Rock: slopes steeper than'], snowH:[95,10,400,1,'Snow: above (m) where no climate biome is painted'], blend:[3,1,8,.5,'Blend zone between textures (cells)'], blendN:[1.6,0,4,.05,'Blend edge noise'],
+    'Mapping rules':{ beachH:[4.5,0,14,.1,'Beach: up to (m above sea)'], rockSlope:[.36,.05,.9,.01,'Rock: slopes steeper than (0\u20131; 0.36 is about 50\u00b0)'], snowH:[95,10,400,1,'Snow: above (m) where no climate biome is painted'], blend:[3,1,8,.5,'Blend zone between textures (cells)'], blendN:[1.6,0,4,.05,'Blend edge noise (cells)'],
       steepRock:{v:true,label:'Painted areas: steep slopes still turn to rock'}, wet:[1,0,2,.01,'Wet shoreline (wet sand / wet rock)'],
       ...Object.fromEntries(GE_LAYERS.slice(1).map(l=>[l[1],{v:l[2],options:GE_TX(l[3]),label:l[0]+' texture'}])),
-      texScale:[2.4,.5,8,.1,'Texture tile size'], texBlend:[.4,0,1,.01,'Height blend at texture edges (0 = plain fade)'], texBump:[.06,0,.5,.01,'Extra relief where textures blend'], texNormal:[1,0,3,.05,'Normal map strength'], parallax:[1.8,0,4,.05,'Parallax depth (ground, roads, objects)'], texRes:{v:'256',options:['256','512'],label:'Texture resolution',keep:true} },
-    Climate:{ seaTemp:[26,-10,40,.5,'Temperature at sea level (°C)'], lapse:[.3,0,1,.01,'Colder with height (°C per m)'], tempVar:[4,0,15,.5,'Warm and cool patches (°C)'], rain:[.55,0,1,.01,'Rainfall'], rainShadow:[1,0,3,.05,'Wet windward slopes, dry lee (uses wind direction)'],
+      texScale:[2.4,.5,8,.1,'Texture tile size (\u00d7)'], texBlend:[.4,0,1,.01,'Height blend at texture edges (0 = plain fade)'], texBump:[.06,0,.5,.01,'Extra relief where textures blend'], texNormal:[1,0,3,.05,'Normal map strength (\u00d7)'], parallax:[1.8,0,4,.05,'Parallax depth (\u00d7; ground, roads, objects)'], texRes:{v:'256',options:['256','512'],label:'Texture resolution',keep:true} },
+    Climate:{ seaTemp:[26,-10,40,.5,'Temperature at sea level (°C)'], lapse:[.3,0,1,.01,'Colder with height (°C per m)'], tempVar:[4,0,15,.5,'Warm and cool patches (°C)'], rain:[.55,0,1,.01,'Rainfall (0 dry \u2013 1 wet)'], rainShadow:[1,0,3,.05,'Wet windward slopes, dry lee (uses wind direction)'],
       autoClimate:{v:true,label:'Re-apply biomes when these change'} },
     Plants:{ plants:{v:true,label:'Show plants'}, conifer:{v:GE_CONIFERS[0],options:GE_CONIFERS,label:'Conifer map grows'}, broadleaf:{v:'Broadleaf (oak)',options:GE_BROAD,label:'Broadleaf map grows'}, bush:{v:'Rounded shrub',options:DP.tree.BUSH_PRESETS,label:'Bush map grows'},
       grassType:{v:'Meadow grass',options:Object.keys(DP.grass.GRASS_PRESETS),label:'Grass'}, seaPlant:{v:'Giant kelp',options:Object.keys(DP.aquatic.AQUATIC_PRESETS),label:'Sea plant map grows'}, flowerType:{v:'Daisy',options:Object.keys(DP.flower.FLOWER_PRESETS),label:'Flower map grows'},
-      grassBlades:[6,0,16,1,'Grass clumps per cell near the camera'], grassLength:[1.8,.5,4,.05,'Grass length'], grassWidth:[2,.5,5,.05,'Grass blade width'], grassRange:[70,20,160,1,'Grass and flower range (m)'], flowerDensity:[1,0,3,.05,'Flower density'],
+      grassBlades:[6,0,16,1,'Grass clumps per cell near the camera'], grassLength:[1.8,.5,4,.05,'Grass length (\u00d7)'], grassWidth:[2,.5,5,.05,'Grass blade width (\u00d7)'], grassRange:[70,20,160,1,'Grass and flower range (m)'], flowerDensity:[1,0,3,.05,'Flower density (\u00d7)'],
       plantSeed:{v:7,min:1,max:999,step:1,label:'Plant seed (new shapes)'}, plantVariants:{v:3,min:1,max:4,step:1,label:'Variants per type',keep:true}, plantDetail:{v:'Medium',options:['Low','Medium','High'],label:'Plant detail (near; far plants use a simpler mesh)',keep:true},
-      plantScale:[1.3,.4,2.5,.05,'Plant size'], plantDensity:[1,0,3,.05,'Density'], grassTufts:[1,0,3,.05,'Grass density'] },
+      plantScale:[1.3,.4,2.5,.05,'Plant size (\u00d7)'], plantDensity:[1,0,3,.05,'Tree and bush density (\u00d7)'], grassTufts:[1,0,3,.05,'Far grass density (\u00d7)'] },
     'Sky & light':{ sky:{v:GE_SKY[0],options:GE_SKY,label:'Sky',keep:true}, cloudQ:{v:'Low',options:['Low','Medium','High'],label:'Cloud quality',keep:true}, cloudMarch:[.65,.4,1.5,.01,'Cloud detail (march steps)'], hour:[10.5,0,24,.05,'Time of day (h)'], dayRun:{v:false,label:'Let the day run'}, daySpeed:[.25,.01,3,.01,'Day speed (h/s)'],
-      coverage:[.42,0,1,.01,'Cloud coverage'], cloudScale:[8,1,16,.5,'Cloud scale (world size vs clouds)'], cloudShadow:[.7,0,1,.01,'Cloud shadows'], cloudRise:{v:true,label:'Let the camera rise through the clouds'}, fog:[.35,0,3,.01,'Haze'], exposure:[1,.2,3,.01,'Terrain exposure'] },
-    Shadows:{ cascades:{v:3,min:0,max:4,step:1,label:'Cascades (0 = off)',keep:true}, shadowFar:[520,60,1500,5,'Shadow distance (m)'], pcf:[1.3,.5,3,.05,'Softness'], bias:[.3,0,1.5,.01,'Bias (m)'] },
+      coverage:[.42,0,1,.01,'Cloud coverage (0\u20131)'], cloudScale:[8,1,16,.5,'Cloud scale (world size vs clouds)'], cloudShadow:[.7,0,1,.01,'Cloud shadows'], cloudRise:{v:true,label:'Let the camera rise through the clouds'}, fog:[.35,0,3,.01,'Haze (\u00d7)'], exposure:[1,.2,3,.01,'Terrain exposure (\u00d7)'] },
+    Shadows:{ cascades:{v:3,min:0,max:4,step:1,label:'Cascades (0 = off)',keep:true}, shadowFar:[520,60,1500,5,'Shadow distance (m)'], pcf:[1.3,.5,3,.05,'Shadow softness (texels)'], bias:[.3,0,1.5,.01,'Bias (m)'] },
     'Player & physics':{ gravity:[18,1,40,.5,'Gravity (m/s\u00b2)'], shotSpeed:[34,5,90,1,'Shot speed (m/s)'], shotSize:[.45,.15,2.5,.05,'Shot radius (m)'], shotBounce:[.55,0,.95,.01,'Shot bounce'],
       floaters:{v:true,label:'Floating objects (3 giant, the rest small)'}, playHud:{v:true,label:'Show buckets and physics in the read-out',keep:true} },
     Performance:{ perf:{v:'Auto (director)',options:['Auto (director)','All on','All off'],label:'Performance techniques',keep:true}, perfTarget:{v:45,min:20,max:120,step:5,label:'Target frame rate',keep:true}, perfHud:{v:true,label:'Show what the director is doing',keep:true}, dynRes:{v:true,label:'Dynamic resolution (draw smaller to hold the frame rate)',keep:true}, treeSprites:{v:true,label:'Far trees as flat sprites',keep:true} },
-    Camera:{ camMode:{v:GE_CAM[0],options:GE_CAM,label:'Camera mode (double-tap the view to switch)'}, camDist:[560,15,4000,1,'Distance'], orbit:[.75,-3.14,3.14,.01,'Orbit'], pitch:[26,4,85,.5,'Pitch°'], tx:[10,-900,900,.5,'Target X'], tz:[10,-900,900,.5,'Target Z'], fov:[50,25,90,1,'Field of view°'], autoOrbit:[.012,0,.3,.002,'Auto orbit'],
+    Camera:{ camMode:{v:GE_CAM[0],options:GE_CAM,label:'Camera mode (double-tap the view to switch)'}, camDist:[560,15,4000,1,'Camera distance (m)'], orbit:[.75,-3.14,3.14,.01,'Orbit (rad)'], pitch:[26,4,85,.5,'Pitch°'], tx:[10,-900,900,.5,'Target X (m)'], tz:[10,-900,900,.5,'Target Z (m)'], fov:[50,25,90,1,'Field of view°'], autoOrbit:[.012,0,.3,.002,'Auto orbit (rad/s)'],
       meshRes:{v:'Full (256)',options:['Full (256)','Half (128)'],label:'Terrain mesh',keep:true}, aa:{v:true,label:'Anti-aliasing (FXAA)',keep:true} }
   },
   postDefaults:{bloom:.2,bloomThresh:1.7,vignette:.15,sharpen:.25},
@@ -360852,6 +360853,10 @@ const GameEngine={
     this.Tbuf=new Float32Array(N*N*4); this.HW=new Float32Array(N*N); this.OC=new Uint8Array(N*N);
     this.time=0; this.ot=0; this.frameN=0; this.brush=[0,0,-9]; this.act=0; this.live=true; this.calm=0; this.liveT=0; this.state='';
   },
+};
+
+/* GAME ENGINE 2/5 — world generation: erosion, coast, relief maps, baked ground texture, climate, biomes, roads. */
+Object.assign(GameEngine,{
   /* ---------- world generation ---------- */
   /* rain erosion: droplets run downhill, cut gullies where they speed up and drop silt where they slow (after Hans Beyer / Sebastian Lague) */
   erode(E,size,seed,count){ const N=GE_N, cs=size/N; let rs=(seed*9301+49297)>>>0; const rnd=()=>{ rs=(Math.imul(rs,1664525)+1013904223)>>>0; return rs/4294967296; };
@@ -361057,6 +361062,10 @@ const GameEngine={
   drawRoads(U){ const R=this.road, pr=this.p.road; if(!R||!R.n||!this.matT2) return; use(pr,U); gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT); gl.uniform1i(pr.u.uMat,14); gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT2); gl.uniform1i(pr.u.uMat2,13); gl.activeTexture(gl.TEXTURE0);
     gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-2,-6);
     gl.bindVertexArray(R.vao); gl.drawElements(gl.TRIANGLES,R.n,gl.UNSIGNED_INT,0); gl.disable(gl.POLYGON_OFFSET_FILL); gl.disable(gl.BLEND); gl.depthMask(true); gl.bindVertexArray(quadVAO); },
+});
+
+/* GAME ENGINE 3/5 — terrain compose, water simulation, bake, shore map, and the per-frame update. */
+Object.assign(GameEngine,{
   /* world heights = base + height map; sea = cells below sea level connected to the map edge */
   composeT(P){ const N=GE_N, bw=!!P.baseWater, base=bw?-P.oceanDepth:0, HW=this.HW, H=this.H, T=this.Tbuf, OC=this.OC; this.baseWater=bw; this.sea=bw?0:-1e4; this.tSig=bw+'|'+P.oceanDepth;
     for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const c=j*N+i; HW[c]=base+((i<2||j<2||i>N-3||j>N-3)?0:H[c]); }
@@ -361094,6 +361103,10 @@ const GameEngine={
     if(this.texStep(P)){} else if(this.veg.queue.length){ this.veg.queue.shift()(); gl.bindVertexArray(quadVAO); if(!this.veg.queue.length) this.dScatter=this.time; }   /* grow one plant per frame so the page never stalls */
     const psig=[P.plantDensity,P.grassTufts,P.beachH,P.snowH,P.plantScale,P.treeSpread].join('|'); if(psig!==this.pSig){ this.pSig=psig; this.dScatter=Math.min(this.dScatter??1e9,this.time+.3); }
     if(this.dScatter!=null&&this.time>=this.dScatter){ this.dScatter=null; this.scatter(P); } },
+});
+
+/* GAME ENGINE 4/5 — plants: meshes, textures, growth queue, sprites, scatter, occlusion and culling. */
+Object.assign(GameEngine,{
   /* ---------- plants from the maps ---------- */
   /* plants come from the user's DynamicPlants generators: each map channel gets a species and a few grown variants */
   vegMesh(g,inst){ const n=g.position.length/3, vao=gl.createVertexArray(), bufs=[]; gl.bindVertexArray(vao);
@@ -361175,6 +361188,10 @@ const GameEngine={
           for(let q=0;q<n;q++) add(4,i,j,q,x0,z0,fd,1.3,.9,close?0:1); if(fl){ const ef=fl/255*.6*P.flowerDensity*ka, nf=Math.floor(ef)+(geH(i,j,400)<ef%1?1:0); for(let q=0;q<nf;q++) add(5,i,j,40+q,x0,z0,fd,1.4,.9,close?0:1); } } } }
     for(const s of sets) for(const va of s.vars) va.bk.forEach((k,q)=>{ if(k.n){ gl.bindBuffer(gl.ARRAY_BUFFER,va.ib[q]); gl.bufferSubData(gl.ARRAY_BUFFER,0,k.arr,0,k.n*8); } });
     if(F.auto&&F.occl){ F.occLow=st.chOcc?0:F.occLow+1; if(F.occLow>90){ F.occOff=this.frameN+240; F.occLow=0; } } },
+});
+
+/* GAME ENGINE 5/5 — performance director, editing tools, import / export, materials, render(), read-out; then registration and credits. */
+Object.assign(GameEngine,{
   /* the performance director: looks at the camera and the scene every frame and switches each saving on only where it pays */
   director(P,eye){ const mode=P.perf, auto=mode==='Auto (director)', all=mode==='All on', now=performance.now(), F=this.pf||(this.pf={bias:1,fps:60,last:now,occOff:0,occLow:0}), why=F.why={};
     const dtF=Math.min(.25,(now-F.last)/1000); F.fps+=(1/Math.max(dtF,1e-3)-F.fps)*.08; F.last=now; F.auto=auto;
@@ -361327,11 +361344,12 @@ const GameEngine={
     if(P.perfHud&&F.st){ const t=F.st, w=F.why; this.stat+=` || perf ${P.perf.split(' ')[0]} ${Math.round(F.fps)} fps \u00b7 render ${Math.round((F.rs||1)*100)}%: frustum ${F.frustum?'on':'off'} \u00b7 occlusion ${w.occl||(F.occl?'on':'off')} \u00b7 depth pre-pass ${w.pre||(F.prepass?'on':'off')} \u00b7 sea mirror ${F.planar?'on':'off'} \u00b7 terrain mesh 1/${F.stride} \u00b7 shadows ${F.shDrawn}/${NC} redrawn \u00b7 clouds ${F.csSkip?'reused':'drawn'} \u00b7 detail ${Math.round(F.bias*100)}% | chunks ${t.chVis} seen, ${t.chFr} outside view, ${t.chOcc} hidden | plants ${t.near} near, ${t.far} far, ${t.spr||0} sprites, ${t.culled} skipped, ${F.draws} draws`; } },
   light(){ if(!this.cam||!this.sunL) return [.5,.7]; const r=this.cam.ro; return camProject(this.cam,[r[0]+this.sunL[0]*1e5,r[1]+this.sunL[1]*1e5,r[2]+this.sunL[2]*1e5],this.zf||2); },
   hud(){ return this.stat||''; }
-};
+});
 RenderLab.name='Render Lab (city sandbox)'; CATEGORIES['Light & Shadow'].push('renderlab');
 CREDITS[0][1].push(['Game Engine erosion and relief maps','The order of work (erode, then measure wear, deposit, flow and occlusion and paint rock, scree and soil from those maps) follows Terrabanana by xikhar. No code or textures of it are used: the rain erosion is our own version of Hans Beyer\u2019s particle method, with talus slides and D8 flow.','https://github.com/xikhar/terrabanana','Game Engine']);
 CREDITS[0][1].push(['Game Engine plants and textures','Trees, bushes, grass and sea plants are grown by DynamicPlants; terrain textures come from the Parallax Texture Generator material library. Both by dstewart3919, bundled unchanged.','https://github.com/dstewart3919/dstewart3919.github.io','Game Engine']);
 CREDITS[0][1].push(['Game Engine','Terrain editor built from FX Lab parts: Cloud Surfing sky (Aurélien / Lumaris, MIT), FXR cascaded shadows and planar reflection. Water: shallow-water "virtual pipes" simulation after Mei, Decaudin and Hu, "Fast Hydraulic Erosion Simulation and Visualization on GPU" (2007), written for FX Lab; flow-map shading after Valve (Vlachos, 2010).','https://inria.hal.science/inria-00402079/document','Game Engine']);
+
 
 /* =====================================================================
    GAME ENGINE · PLAY LAYER — buckets, player pill, physics, floating objects
@@ -361376,7 +361394,7 @@ Object.assign(GameEngine,{
     if(a>=0){ F[nr]=a*per; C[nr++]=(last+1-a)*per; }
     /* all the runs in one call where the browser can (WEBGL_multi_draw); otherwise one call per run */
     const md=this._md===undefined?(this._md=gl.getExtension('WEBGL_multi_draw')||null):this._md;
-    if(md&&nr>1){ md.multiDrawArraysWEBGL(gl.TRIANGLES,F,0,C,0,nr); K.draws++; } else for(let r=0;r<nr;r++){ gl.drawArrays(gl.TRIANGLES,F[r],C[r]); K.draws++; }
+    if(md&&nr>1){ md.multiDrawArraysWEBGL(gl.TRIANGLES,F,0,C,0,nr); K.draws++; if(gl.__ge){ gl.__ge.c++; for(let r=0;r<nr;r++) gl.__ge.t+=C[r]/3; } } else for(let r=0;r<nr;r++){ gl.drawArrays(gl.TRIANGLES,F[r],C[r]); K.draws++; }
     if(wetOnly) K.nWet=n; },
 
   /* ---------- world queries for physics ---------- */
@@ -361622,15 +361640,25 @@ const GE_WHEN={ brushR:P=>GE_TOOLS.indexOf(P.tool)>1, brushS:P=>GE_TOOLS.indexOf
   ioMax:P=>P.ioMap===GE_IO[0], daySpeed:P=>!!P.dayRun, macroNear:P=>P.macroRes!=='Off', rootSize:P=>!!P.roots, talus:P=>P.thermal>0&&P.erosion>0, thermal:P=>P.erosion>0, reliefRes:P=>P.erosion>0,
   cloudQ:P=>P.sky===GE_SKY[0], cloudMarch:P=>P.sky===GE_SKY[0], cloudRise:P=>P.sky===GE_SKY[0], oceanDepth:P=>!!P.baseWater };
 const GE_WHEN_GROUP={ 'Player & physics':P=>P.camMode!==GE_CAM[0] };
+/* Each rule is written into its setting's schema entry as `when`, so the schema is the one place that says what a control is and when it shows.
+   A new control can carry `when:P=>...` directly in the schema; this table only exists because the older entries are short arrays. */
+for(const g in GameEngine.schema) for(const k in GameEngine.schema[g]) if(GE_WHEN[k]){ const d=GameEngine.schema[g][k]; GameEngine.schema[g][k]=Array.isArray(d)?{v:d[0],min:d[1],max:d[2],step:d[3],label:d[4],when:GE_WHEN[k]}:{...d,when:GE_WHEN[k]}; }
 GameEngine.panelSync=function(P){ if(typeof panel==='undefined'||!panel) return; const first=panel.querySelector('.row'); if(!first) return;
   const sig=['tool','ioMap','dayRun','macroRes','roots','thermal','erosion','sky','baseWater','camMode'].map(k=>P[k]).join('|'); if(first.dataset.ge===sig) return; first.dataset.ge=sig;
   const L=this._lab||(this._lab=Object.fromEntries(Object.entries(this.defs).map(([k,d])=>[d.label||k,k])));
-  for(const row of panel.querySelectorAll('.row')){ const lab=row.querySelector('label'), w=lab&&GE_WHEN[L[lab.textContent]]; if(w) row.style.display=w(P)?'':'none'; }
+  for(const row of panel.querySelectorAll('.row')){ const lab=row.querySelector('label'), d=lab&&this.defs[L[lab.textContent]], w=d&&d.when; if(w) row.style.display=w(P)?'':'none'; }
   for(const d of panel.querySelectorAll('details')){ const sm=d.querySelector('summary'), w=sm&&GE_WHEN_GROUP[sm.textContent]; if(w) d.style.display=w(P)?'':'none'; } };
+/* Budget: what a frame costs, counted at the source. Every draw call the engine makes is counted with its triangles (copies included); texture memory is summed from the textures it owns.
+   Shown in the read-out and exposed as GameEngine.budget for the test script. A feature states these three numbers before it ships. */
+GameEngine.countOn=function(){ if(gl.__ge) return; const K=gl.__ge={c:0,t:0}; for(const n of ['drawArrays','drawElements','drawArraysInstanced','drawElementsInstanced']){ const f=gl[n];
+    gl[n]=function(m,a,b,c,d){ K.c++; K.t+=Math.floor((n[4]==='A'?b:a)/3)*(n==='drawArraysInstanced'?c:n==='drawElementsInstanced'?d:1); return f.apply(gl,arguments); }; } };
+GameEngine.texMB=function(P){ const mip=1.333, r=+P.texRes||256, m=this.mac?this.mac.res:0, n=+P.reliefRes||1024; let b=2*GE_NL*r*r*4*mip+m*m*4*mip+(this.relInfo?n*n*(16+4)*mip:0)+2048*2048*4+512*512*4*mip+5*GE_N*GE_N*16;
+  if(this.g) b+=(this.g.w||this.ow||0)*(this.g.h||this.oh||0)*4*3; return Math.round(b/1048576); };
 { const G=GameEngine, upd=G.update, ptr=G.pointer, ptrUp=G.pointerUp, gen=G.generate, cmp=G.composeT, bake=G.bake, sct=G.scatter, hud=G.hud, tst=G.texStep, shm=G.shoreMap, rlb=G.reliefBake;
   G.texStep=function(P){ const r=tst.call(this,P); if(r){ this.macDirty=true; this.texBusyT=this.time; } return r; };
   G.shoreMap=function(P){ shm.call(this,P); this.macDirty=true; };
   G.reliefBake=function(P){ rlb.call(this,P); this.macDirty=true; };
+  { const rnd=G.render; G.render=function(out,P,t){ this.countOn(); const K=gl.__ge; K.c=0; K.t=0; const r=rnd.call(this,out,P,t); this.budget={calls:K.c,tris:K.t,texMB:this.texMB(P)}; return r; }; }
   G.update=function(dt,t,P){ upd.call(this,dt,t,P); this.playUpdate(dt,P); { const now=performance.now(); if(now-(this._psT||0)>350){ this._psT=now; this.panelSync(P); } } };
   G.generate=function(P){ if(this.mac) this.mac.ok=false; gen.call(this,P); this.genN=(this.genN||0)+1; this.balls=[]; this.macDirty=true; };
   G.composeT=function(P){ cmp.call(this,P); this.bkDirty=true; this.macDirty=true; };
@@ -361647,6 +361675,7 @@ GameEngine.panelSync=function(P){ if(typeof panel==='undefined'||!panel) return;
     if(Y.on||Y.fly) return; return ptrUp.call(this,e,P); };
   G.hud=function(){ let s=hud.call(this); const K=this.bk, Y=this.ply, P=typeof state!=='undefined'&&state.game_engine?state.game_engine.fx:null; if(!K||!P||!P.playHud) return s;
     s+=` || buckets ${K.nVis}/256 in view (${K.tests} plane tests, ${K.draws} grid draws), water in ${K.nWet} · ${this.ob?(this.ob.drawn||0)+'/'+this.ob.list.length:0} objects in view (${this.ob?this.ob.inst||0:0} copies in ${this.ob?this.ob.calls||0:0} calls), ${this.balls?this.balls.length:0}/${GP_MAX} shots`;
+    if(this.budget) s+=` \u00b7 budget ${this.budget.calls} calls, ${Math.round(this.budget.tris/1000)}k triangles, about ${this.budget.texMB} MB of textures`;
     if(this.mac&&this.mac.ok) s+=` · ground baked ${this.mac.res}² (${this.macN||0}x), used beyond ${P.macroNear} m`;
     if(this.relInfo) s+=` · ${this.relInfo}`;
     if(Y&&Y.fly&&this.fly) s+=` · flying ${Math.round(this.fly.speed*3.6)} km/h, ${Math.round(this.fly.y-Math.max(this.hAt(this.fly.x,this.fly.z),this.baseWater?0:-1e9))} m up`;
