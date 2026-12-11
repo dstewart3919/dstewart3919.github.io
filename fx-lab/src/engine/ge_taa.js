@@ -15,7 +15,7 @@ Object.assign(GameEngine,{
       vec3 tm(vec3 c){ return c/(1.+dot(c,vec3(.3,.59,.11))); } vec3 itm(vec3 c){ return c/max(1.-dot(c,vec3(.3,.59,.11)),.02); }   /* blend in a compressed range, so one bright pixel cannot flicker */
       void main(){ vec3 c=tm(texture(uCur,vUv).rgb), mn=c, mx=c;
         for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ if(x==0&&y==0) continue; vec3 s=tm(texture(uCur,vUv+vec2(x,y)*uPx).rgb); mn=min(mn,s); mx=max(mx,s); }
-        float d=texture(uScene,vUv).a; vec3 wp=uRo+rayDir(vUv)*min(d,5e4), q=wp-uPRo; float z=dot(q,uPF);   /* where this pixel was last frame */
+        float d=texelFetch(uScene,ivec2(vUv*vec2(textureSize(uScene,0))),0).a; vec3 wp=uRo+rayDir(vUv)*min(d,5e4), q=wp-uPRo; float z=dot(q,uPF);   /* where this pixel was last frame */
         vec2 pu=vec2(dot(q,uPR)/uAspect,dot(q,uPU))/max(z,1e-3)*uZoom*.5+.5; float ok=step(0.,z)*step(0.,pu.x)*step(pu.x,1.)*step(0.,pu.y)*step(pu.y,1.);
         vec3 h=clamp(tm(texture(uHist,pu).rgb),mn,mx); o=vec4(itm(mix(c,h,uBlend*ok)),1.); }`);
     if(!T.cur||T.w!==w||T.h!==h){ for(const k of ['cur','a','b']) if(T[k]) T[k].dispose(); T.cur=fbo(w,h); T.a=fbo(w,h); T.b=fbo(w,h); T.w=w; T.h=h; T.valid=false; }
