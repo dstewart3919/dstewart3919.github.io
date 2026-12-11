@@ -213,7 +213,7 @@ Object.assign(GameEngine,{
       if(ok) break; d*=.8; }
     eye[0]=p[0]-fx*d*cp; eye[1]=fy+d*sp; eye[2]=p[2]-fz*d*cp; },
   /* push the pill (three spheres up its axis) out of the ground and out of any object it touches; what it touched goes to the motor as contacts */
-  playCollide(pos,C){ const O=this.ob, N3=this._n3||(this._n3=[0,0,0]), Y=this.ply; Y.swim=false;
+  playCollide(pos,C){ const O=this.ob, N3=this._n3||(this._n3=[0,0,0]), Y=this.ply; Y.swim=false; this.trunkCollide(pos,C);
     for(let it=0;it<3;it++){ let any=false; for(let s=0;s<3;s++){ const oy=(s-1)*GP_HALF; let x=pos[0], y=pos[1]+oy, z=pos[2];
         let h=this.hAt(x,z), ws=this.waterAt(x,z); if(s===0&&ws-1.1>h){ const pen=GP_R-(y-(ws-1.1)); Y.swim=true; if(pen>0){ pos[1]+=pen; any=true; if(C) C.push({normal:{x:0,y:1,z:0},friction:.6,restitution:0}); } }   /* deep water carries the pill chest-deep: it swims */
         else if(y-GP_R<h+.05){ this.nAt(x,z,N3); const pen=GP_R-(y-h)*N3[1]; if(pen>0){ pos[0]+=N3[0]*pen; pos[1]+=N3[1]*pen; pos[2]+=N3[2]*pen; any=true; if(C) C.push({normal:{x:N3[0],y:N3[1],z:N3[2]},friction:this.gripAt(x,z),restitution:0}); } }
@@ -225,6 +225,7 @@ Object.assign(GameEngine,{
   playStep(P,dt){ const Y=this.ply, ms=Y.ms, cfg=Y.cfg, K=Y.keys, inp=Y.inp; cfg.gravity=P.gravity; cfg.walkSpeed=Y.swim?3.2:6.4; cfg.runSpeed=Y.swim?4.6:10;
     inp.moveX=clamp(Y.stick[0]+(K.has('KeyD')||K.has('ArrowRight')?1:0)-(K.has('KeyA')||K.has('ArrowLeft')?1:0),-1,1); inp.moveZ=clamp(Y.stick[1]+(K.has('KeyW')||K.has('ArrowUp')?1:0)-(K.has('KeyS')||K.has('ArrowDown')?1:0),-1,1);
     inp.yaw=Y.yaw; inp.sprint=Y.run||K.has('ShiftLeft')||K.has('ShiftRight'); inp.jump=Y.jump||K.has('Space');
+    if(this.inBush(Y.pos[0],Y.pos[2])){ inp.moveX*=.45; inp.moveZ*=.45; inp.sprint=false; }   /* bushes slow you down, they do not stop you */
     const pre=RP.motorPreStep(ms,inp,cfg,dt), d=pre.desired, p=Y.pos, x0=p[0], y0=p[1], z0=p[2], C=[], n=Math.max(1,Math.ceil(Math.hypot(d.x,d.y,d.z)/(GP_R*.5)));
     for(let k=0;k<n;k++){ p[0]+=d.x/n; p[1]+=d.y/n; p[2]+=d.z/n; this.playCollide(p,C); }
     if(pre.snap&&ms.grounded&&!Y.swim){ const foot=p[1]-GP_HALF-GP_R, h=this.hAt(p[0],p[2]), gap=foot-h; if(gap>0&&gap<.28){ p[1]-=gap; const N3=this.nAt(p[0],p[2],this._n3); C.push({normal:{x:N3[0],y:N3[1],z:N3[2]},friction:this.gripAt(p[0],p[2]),restitution:0}); } }   /* stay on the ground going downhill */
@@ -342,3 +343,13 @@ GameEngine.texMB=function(P){ const mip=1.333, r=+P.texRes||256, m=this.mac?this
     if(Y&&Y.fly&&this.fly) s+=` · flying ${Math.round(this.fly.speed*3.6)} km/h, ${Math.round(this.fly.y-Math.max(this.hAt(this.fly.x,this.fly.z),this.baseWater?0:-1e9))} m up`;
     if(Y&&Y.on) s+=` · player ${Y.fp?'first':'third'} person ${Math.hypot(Y.vel[0],Y.vel[2]).toFixed(1)} m/s ${Y.swim?'swimming':Y.ms.grounded?'on ground':'in air'}`; return s; }; }
 CREDITS[0][1].push(['Game Engine player and physics','The pill, its character motor and the physics maths (contact impulses, drag, buoyancy, rolling, materials) are physics-core from Roll Pit · Physics Lab by dstewart3919. Roll Pit runs them on Rapier; here they run on a small height-map and signed-distance solver.','https://github.com/dstewart3919/roll-pit','Game Engine']);
+
+/* collisions with plants: a tree's trunk is a hard cylinder (about 3% of its height, at least 22 cm); a bush is a soft disc that only slows the player.
+   Kept in a 4 m grid, built with the plants, so a step checks a handful of nearby stems. */
+Object.assign(GameEngine,{
+  colAdd(k,x,z,h){ const G=this.colG||(this.colG=new Map()), key=Math.floor(x/4)+','+Math.floor(z/4); let a=G.get(key); if(!a) G.set(key,a=[]); a.push(k<2?0:1,x,z,k<2?Math.max(.22,h*.03):Math.max(.45,h*.42)); },
+  colBuild(){ const ch=this.veg&&this.veg.ch; if(!ch) return; this.colG=new Map(); for(const a of ch) for(let q=0;q+9<a.length;q+=10){ const k=a[q+8]; if(k<3) this.colAdd(k,a[q],a[q+2],a[q+6]); } this.colCh=ch; },   /* from the plant chunks (also after a cached load) */
+  colNear(x,z,f){ if(this.veg&&this.veg.ch&&this.colCh!==this.veg.ch) this.colBuild(); const G=this.colG; if(!G) return; const cx=Math.floor(x/4), cz=Math.floor(z/4); for(let i=-1;i<=1;i++) for(let j=-1;j<=1;j++){ const a=G.get((cx+i)+','+(cz+j)); if(a) for(let q=0;q<a.length;q+=4) f(a[q],a[q+1],a[q+2],a[q+3]); } },
+  trunkCollide(p,C){ this.colNear(p[0],p[2],(t,x,z,r)=>{ if(t!==0) return; const dx=p[0]-x, dz=p[2]-z, d=Math.hypot(dx,dz), R=r+GP_R; if(d<R&&d>1e-4){ const nx=dx/d, nz=dz/d; p[0]=x+nx*R; p[2]=z+nz*R; if(C) C.push({normal:{x:nx,y:0,z:nz},friction:.3,restitution:0}); } }); },
+  inBush(x,z){ let b=false; this.colNear(x,z,(t,bx,bz,r)=>{ if(t===1&&!b&&Math.hypot(x-bx,z-bz)<r+GP_R*.5) b=true; }); return b; }
+});
