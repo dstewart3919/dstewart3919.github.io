@@ -27,7 +27,7 @@ Object.assign(GameEngine,{
     const R=P.planetR*1000; if(R!==this.bendR){ this.bendR=R; this.bkDirty=true; this.obSig=''; }
     const Y=this.ply, free=Y&&(Y.on||Y.fly); let eyeB, taB, upB;
     if(free){ eyeB=GPL.bend(eye,R); taB=GPL.bend(ta,R); upB=GPL.rot(eye,this.camUp||[0,1,0],R); }
-    else { const tf=[P.tx,Math.max(this.hAt(P.tx,P.tz),this.baseWater?0:-1e4)+2,P.tz], T=GPL.bend(tf,R), d=P.camDist, ob=GPL.rot(tf,[Math.sin(a)*Math.cos(el)*d,Math.sin(el)*d,Math.cos(a)*Math.cos(el)*d],R); eyeB=[T[0]+ob[0],T[1]+ob[1],T[2]+ob[2]];
+    else { const tf=[P.tx,Math.max(this.hAt(P.tx,P.tz),this.baseWater?0:-1e4)+2+(P.ty||0),P.tz], T=GPL.bend(tf,R), d=P.camDist, ob=GPL.rot(tf,[Math.sin(a)*Math.cos(el)*d,Math.sin(el)*d,Math.cos(a)*Math.cos(el)*d],R); eyeB=[T[0]+ob[0],T[1]+ob[1],T[2]+ob[2]];
       const eF=GPL.unbend(eyeB,R), g=Math.max(this.hAt(eF[0],eF[2]),this.baseWater?0:-1e4)+2.5; if(eF[1]<g){ eF[1]=g; eyeB=GPL.bend(eF,R); }
       const k=geSS(.4*R,2.5*R,d); taB=[T[0]*(1-k),T[1]+(-R-T[1])*k,T[2]*(1-k)]; upB=GPL.rot(tf,[0,1,0],R);
       const f0=V3.nrm(V3.sub(taB,eyeB)); if(Math.abs(V3.dot(f0,upB))>.995) upB=GPL.rot(tf,[-Math.sin(a),0,-Math.cos(a)],R); }

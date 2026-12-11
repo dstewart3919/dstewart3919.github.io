@@ -8,7 +8,7 @@ Read this instead of the engine code. From the test client: `python3 tools/ge.py
 | `GE.keys('fog haze')` | Find controls by words: key, group, label, type, range, options. |
 | `GE.get(['hour','weather'])` | Current values; all values with no argument. |
 | `GE.set({hour:17.5, weather:'storm'})` | Change controls. Returns `{set, unknown, fixed}`. Numbers are clamped; option names match loosely; rebuild controls rebuild. |
-| `GE.camera({mode:'orbit', target:[x,z], dist:300, pitch:30, orbit:1.2})` | Modes: `orbit`, `first`, `third`, `fly`. Returns eye and forward. |
+| `GE.camera({mode:'orbit', target:[x,z], height:0, dist:300, pitch:30, orbit:1.2})` | Modes: `orbit`, `first`, `third`, `fly`. `height` lifts the target above the ground. `{look:'effect'}` frames the effect object. Returns eye and forward. |
 | `GE.addObject({kind:'sphere'\|'box'\|'ring', at:[x,z], height:12, size:3, color:[r,g,b], material:15, mirror:.5, spin:.2})` | Adds a floating object; returns its index. `material` is a terrain layer id (4 rock, 14 desert, 15 ice, 17 scree, 18 volcanic, 25 shore rock). A colour with no material is a plain colour. |
 | `GE.objects()` / `GE.clearObjects()` | List or remove the added objects. |
 | `GE.height(x,z)` / `GE.water(x,z)` | Ground and water level, in metres. |

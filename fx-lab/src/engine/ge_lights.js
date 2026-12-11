@@ -36,7 +36,7 @@ Object.assign(GameEngine,{
         if(uSpV.x>.5&&uSpP.w>.5){   /* the spot light's beam: scattering in dusty air, only inside the cone and through its pattern */
           float tE=min(D,uSpV.w), dt=tE/24., t=dt*j; vec3 s=vec3(0.);
           for(int i=0;i<24;i++){ vec3 p=uEye+rd*t, d=uSpP.xyz-p; float dl=length(d); vec3 L=d/dl; float sp=smoothstep(uSpD.w,uSpD.w+uSpK.x,dot(-L,uSpD.xyz));
-            if(sp>0.){ float den=max(1.+uSpV.z*(spN(p.xz*.9+vec2(uSpK.z*.7,p.y*.6))+spN(p.zy*2.1-vec2(0.,uSpK.z))-1.)*1.6,0.); s+=vec3(sp*geGobo(-L)*den*hgN(dot(rd,L),.45)/(dl*dl+1.))*dt; }
+            if(sp>0.){ float den=max(1.+uSpV.z*(spN(p.xz*.9+vec2(uSpK.z*.7,p.y*.6))+spN(p.zy*2.1-vec2(0.,uSpK.z))-1.)*1.6,0.); s+=vec3(sp*geGobo(-L)*den*hgN(dot(rd,L),.45)/(dl*dl+1.)*geSpotSh(p,1))*dt; }   /* the beam is shadowed too: shafts through leaves and past trunks */
             t+=dt; }
           acc+=uSpC*s*uSpV.y; }
         vec3 oa=vec3(0.); if(uOb.z>0.){ vec2 st=(uOb.xy-vUv)*uOb.w/24., uv=vUv+st*j; float il=1.;   /* light streaming out of a glowing effect object: its bright gaps blurred away from its centre (as in the Volumetric Light example) */
