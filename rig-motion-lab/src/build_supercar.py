@@ -98,7 +98,7 @@ def build():
         tube(f, [canpt(s, tt(t)) for s, t in ((1.04, 6), (1.30, 20), (1.62, 32), (1.98, 42), (2.40, 46), (2.95, 48))], 0.02, SILVER, segs=6, n=6, wear=0.0); paint()
         tube(f, [canpt(s, tt(1.0), 1.02) for s in np.linspace(1.08, 2.95, 12)], 0.013, CARBON, segs=6, n=4, wear=0.0)
         pm = np.array([sgn * 0.80, 0.80, z_(1.46)]); bar(B, (sgn * 0.57, tp(0.57, 1.40) - 0.01, z_(1.40)), pm, 0.012, 0.03, DARKC, **PAINT)
-        box(f, pm, (0.15, 0.06, 0.085), SILVER, bev=0.022, rot=(0, sgn * -8, 0), **PAINT); paint(); box(f, pm - [0, 0, 0.044], (0.12, 0.042, 0.006), STEEL, bev=0.002, rot=(0, sgn * -8, 0), metal=1)
+        box(f, pm, (0.15, 0.06, 0.085), SILVER, bev=0.022, rot=(0, sgn * -8, 0), **PAINT); paint(); box(f, pm - [0, 0, 0.044], (0.12, 0.042, 0.006), np.array([0.92, 0.93, 0.95]), bev=0.002, rot=(0, sgn * -8, 0), metal=1); H.PARTS[-1]['grp'] = 'mirror'
     a = canpt(1.02, 90, 1.02); b = canpt(1.52, 90, 1.03); bar('wiper', a, b, 0.012, 0.012, DARKC, **PAINT); bar('wiper', a + (b - a) * 0.3 + [0, 0.006, 0], b + [0, 0.006, 0], 0.03, 0.008, DARKC, **PAINT)
     plate(B, [(2.78, 1.02), (2.97, 0.985), (2.97, 1.05), (2.86, 1.065)], 0.0, 0.012, LIME, **PAINT); paint()
     # ---------------------------------------------------------------- hood, fenders, head-lamps

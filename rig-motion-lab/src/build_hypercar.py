@@ -246,7 +246,7 @@ def build():
     # ---------------------------------------------------------------- mirrors, front suspension seen through the channels
     for sx in (-1, 1):
         yb = float(top(np.array([0.80]), 1.5)[0]); bar(B, (sx * 0.80, yb - 0.01, z_(1.50)), (sx * 0.87, 1.0, z_(1.52)), 0.014, 0.035, CARBON, **PAINT)
-        box(f, (sx * 0.89, 1.02, z_(1.52)), (0.16, 0.075, 0.09), CARBON, bev=0.025, rot=(0, sx * -8, 0), **PAINT); box(f, (sx * 0.89, 1.02, z_(1.52) - 0.047), (0.13, 0.055, 0.006), STEEL, bev=0.002, rot=(0, sx * -8, 0), metal=1)
+        box(f, (sx * 0.89, 1.02, z_(1.52)), (0.16, 0.075, 0.09), CARBON, bev=0.025, rot=(0, sx * -8, 0), **PAINT); box(f, (sx * 0.89, 1.02, z_(1.52) - 0.047), (0.13, 0.055, 0.006), np.array([0.92, 0.93, 0.95]), bev=0.002, rot=(0, sx * -8, 0), metal=1); PARTS[-1]['grp'] = 'mirror'
         for a_, b_ in (((0.22, 0.40, 0.92), (0.58, 0.47, 1.0)), ((0.24, 0.33, 0.76), (0.58, 0.34, 0.98)), ((0.24, 0.50, 1.12), (0.57, 0.30, 1.0))):
             cyl(f, (sx * a_[0], a_[1], z_(a_[2])), (sx * b_[0], b_[1], z_(b_[2])), 0.013, STEELD, segs=8, bev=0.0, metal=1)
     # ---------------------------------------------------------------- shark fin, rear wing, flap, end plates
@@ -393,6 +393,8 @@ def export(out_name='hypercar', js_key='HYPERCAR', generator='hypercar-builder',
             'glass': {'name': 'Canopy glass', 'doubleSided': True, 'pbrMetallicRoughness': {'metallicFactor': 0.0, 'roughnessFactor': 0.05}},
             'rubber': {'name': 'Tyres', 'pbrMetallicRoughness': {'metallicFactor': 0.0, 'roughnessFactor': 0.86}},
             'paint': {'name': 'Paint', 'pbrMetallicRoughness': {'metallicFactor': 0.6, 'roughnessFactor': 0.3}},
+            'mirror': {'name': 'Mirror', 'pbrMetallicRoughness': {'baseColorFactor': [0.95, 0.96, 0.97, 1], 'metallicFactor': 1.0, 'roughnessFactor': 0.02}, 'extras': {'reflect': {'type': 'mirror'}}},
+            'chrome': {'name': 'Chrome', 'pbrMetallicRoughness': {'baseColorFactor': [0.9, 0.9, 0.92, 1], 'metallicFactor': 1.0, 'roughnessFactor': 0.07}, 'extras': {'reflect': {'type': 'chrome'}}},
             'hard': {'name': 'Hardware and lights', 'pbrMetallicRoughness': {'metallicFactor': 0.0, 'roughnessFactor': 0.45}, 'extras': {'procedural': 'mech', 'matScale': 3.0}}}
     MATS.update(mats or {}); prims = []; materials = []
     def attach(m):

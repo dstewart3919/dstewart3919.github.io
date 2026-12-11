@@ -73,6 +73,7 @@ Materials are standard glTF PBR. All images are WebP through `EXT_texture_webp`:
 | 6 | `hull` | clean vehicle or aircraft paint with panel lines; canopy glass marked in `_DETAIL` |
 | 7 | has `TEXCOORD_0` and a base map (`Projected picture`, `Projected photo`) | the drawing or photo is the albedo; use the UVs, not tri-planar |
 | 8 | `extras.glass` or `KHR_materials_transmission` | glass (below) |
+| 9 | `extras.reflect: { type: 'mirror' or 'chrome' }` | mirror glass (metallic 1, roughness 0.02) and chrome (roughness 0.07): plain PBR, but it needs real reflections of the scene (see Reflections below) |
 
 If your renderer does not implement a procedural skin, fall back like this:
 
@@ -110,6 +111,28 @@ alpha = clamp(base.a + (1 - base.a) * F + lum(reflection) * 0.3 + lum(emissive) 
 color = (reflection + bodyLight * tint * base.a + emissive) / alpha    // with SRC_ALPHA, ONE_MINUS_SRC_ALPHA
 ```
 
+**Reflections (ID 9, and the environment term of every material).** A mirror only looks like a mirror if it shows the scene, so every material's environment reflection comes from a *reflection probe*, not a sky colour.
+
+1. **Capture the probe.** Make a small cube map (128 px, RGBA16F, full mip chain) at the model's centre. Draw into its six faces, with a 90° view each, everything round the model except the model itself: sky, ground or terrain, scene rocks and other objects. From the model's own centre the model would only see its own inside.
+   - Draw in linear light, without tone mapping.
+   - Regenerate the mips after each capture, so rougher surfaces can read a blurrier level.
+2. **When to capture again.** When the scene changes (model, scene, sun, rocks), and every few frames while the ground moves under a driving clip. Drawing one face per frame spreads the cost over six frames.
+3. **Look it up with correction.** A cube map is seen from one point, but a mirror sits elsewhere, so correct the reflected ray `R` from the surface point `P` before the lookup:
+   - `t` = where `R` meets the ground plane (only if `R.y < 0`), or where it meets a sphere of radius about 6 × the model radius round the probe centre, whichever is nearer.
+   - Sample the cube along `P + R·t − probeCentre`, at mip `roughness × maxMip`.
+   - The ground then lands in the mirror at the right place.
+4. **Use it everywhere.** The same probe feeds mirror glass, chrome, glass, wet skin and clear-coat paint. Each takes as much reflection as its Fresnel term and roughness allow.
+5. **Big flat mirrors** (a showroom floor, a mirror wall, still water): use a planar reflection instead. Draw the scene mirrored about the plane, with an oblique near plane that clips at the surface, into a 2D texture, and look it up in screen space.
+
+FX Lab's engine already has every piece of this:
+- `FXR.refl.cube` and `FXR.refl.faceView` capture the probe (the chrome-orb effect builds its sky cube the same way).
+- `FXR.refl.bindCube` binds it.
+- `FXR.refl.mirror`, `planeView`, `oblique` and `planar` do the flat-mirror case, exactly as the water already does.
+
+Budget per probe capture: six views of terrain, sky and props at 128 px, about 6 × (draw calls of one shadow pass), plus one mip generation. A car's mirrors cost nothing extra once the probe exists.
+
+The Lab does all of this. The "Reflections" chip under Light turns it off, falling back to the sky-only lookup.
+
 **`extras.photoMaps`** (Rex, Stegosaurus):
 
 - `{ albedo, normal, spec, grid, tileMeters, layers }` points at atlases of photo-derived skin swatches in a `grid` × `grid` layout.
@@ -127,6 +150,7 @@ Names are for display; behaviour comes from section 6. Names currently in use:
 - Plain PBR: `Polished steel`, `Satin steel`, `Gold`, `Leather`, `Wood`, `Iron`, `Carbon fibre`, `Tyres`, `Eyes`.
 - Hardware and lights: `Lit pieces and hardware` (mech), `Hardware and lights` (mech).
 - Glass: `Canopy glass` (older, opaque and glossy), `Crystal glass` (glass, ID 8).
+- Reflective (ID 9): `Mirror` (the wing-mirror glass on the hypercar, supercar and hover car), `Chrome`.
 - Projected pictures (ID 7): `Projected photo` (walker), `Feathers (projected drawings)` (hawk).
 - Rocks: `Granite rock face`, `Cliff strata`, `Mossy cliff`, `Lava flow`. Lava flow now carries FX Lab's magma colour, its relief and its glow map.
 

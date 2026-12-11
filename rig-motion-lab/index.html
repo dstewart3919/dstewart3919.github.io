@@ -184,7 +184,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--amber);outline-
         <div class="row"><label for="az">Sun angle</label><input type="range" id="az" min="-180" max="180" step="1" value="40"><output id="az-o">40°</output></div>
         <div class="row"><label for="el">Sun height</label><input type="range" id="el" min="5" max="88" step="1" value="48"><output id="el-o">48°</output></div>
         <div class="row"><label for="expo">Exposure</label><input type="range" id="expo" min="0.3" max="2.5" step="0.05" value="1"><output id="expo-o">1.00</output></div>
-        <div class="inline"><button class="chip" id="shadows" aria-pressed="true">Shadows</button><button class="chip" id="ground" aria-pressed="true">Ground</button><button class="chip" id="rocks" aria-pressed="true">Rocks</button></div>
+        <div class="inline"><button class="chip" id="shadows" aria-pressed="true">Shadows</button><button class="chip" id="ground" aria-pressed="true">Ground</button><button class="chip" id="rocks" aria-pressed="true">Rocks</button><button class="chip" id="refl" aria-pressed="true" title="Reflections of the scene in mirrors, chrome, glass and paint">Reflections</button></div>
       </div>
     </div>
     <div class="pane" id="p-model">
@@ -276,6 +276,7 @@ uniform float u_metal, u_rough, u_exposure, u_time, u_fog, u_ambient, u_objScale
 uniform float u_normalStrength, u_specBoost, u_roughMul, u_texScale, u_normalScale, u_occStrength, u_alphaCut;
 uniform float u_hasUV, u_hasBase, u_hasNormal, u_hasMR, u_hasOcc, u_hasEmis, u_hasSpec, u_specGloss, u_hasRough;
 uniform float u_glass; uniform vec3 u_glassTint;
+uniform float u_raw, u_hasProbe, u_probeLod, u_probeR, u_groundY; uniform vec3 u_probeC; uniform samplerCube u_probe;
 uniform float u_mAlbedo, u_mNormal, u_mSpec, u_mRough, u_mAO, u_mEmis, u_shadowOn, u_vcolAO;
 uniform int u_proc, u_skin;
 uniform vec3 u_specColor;
@@ -362,6 +363,13 @@ vec3 envBRDF(vec3 f0,float r,float nv){ vec4 c0=vec4(-1.0,-0.0275,-0.572,0.022),
   vec4 q=r*c0+c1; float a004=min(q.x*q.x,exp2(-9.28*nv))*q.x+q.y; vec2 ab=vec2(-1.04,1.04)*a004+q.zw; return f0*ab.x+ab.y; }
 vec3 skyAt(vec3 d,float r){ float t=smoothstep(-0.25-r,0.35+r,d.y); vec3 c=mix(u_gndCol,u_skyCol,t);
   float s=max(dot(d,u_sunDir),0.0); return c+u_sunCol*0.25*pow(s,mix(60.0,3.0,r))*(1.0-r*0.7); }
+// reflections: the probe (sky, ground and scene rocks captured round the model), its lookup corrected for the ground plane and a
+// sphere round the scene, so mirrors and chrome show the ground and the rocks where they are; without a probe, the analytic sky
+vec3 envR(vec3 P,vec3 R,float r){
+  if(u_hasProbe<0.5) return skyAt(R,r)*u_ambient;
+  float t=1e9; if(R.y<-1e-4) t=(u_groundY-P.y)/R.y;
+  vec3 oc=P-u_probeC; float b=dot(oc,R), c=dot(oc,oc)-u_probeR*u_probeR, h=b*b-c; if(h>0.0) t=min(t,-b+sqrt(h));
+  vec3 d=t<1e8?P+R*t-u_probeC:R; return textureLod(u_probe,d,r*u_probeLod).rgb; }
 float shadow(vec3 N){
   if(u_shadowOn<0.5) return 1.0;
   vec3 p=v_lpos.xyz/v_lpos.w*0.5+0.5;
@@ -612,14 +620,14 @@ void main(){
   vec3 R=reflect(-V,N);
   float so=clamp(pow(nv+ao,exp2(-16.0*rough-1.0))-1.0+ao,0.0,1.0);
   if(wet>0.0){ ao*=mix(1.0,0.28,wet); so*=1.0-0.8*wet; }
-  col+=diff*irr*ao + skyAt(R,rough)*u_ambient*envBRDF(f0,rough,nv)*so*(u_water>0.5?0.4:1.0);
+  col+=diff*irr*ao + envR(v_wpos,R,rough)*envBRDF(f0,rough,nv)*so*(u_water>0.5?0.4:1.0);
   // cool rim from behind
   vec3 L2=normalize(vec3(-u_sunDir.x,0.25,-u_sunDir.z)); float nl2=max(dot(N,L2),0.0);
   col+=(diff*0.22+F_Schlick(f0,max(dot(V,normalize(L2+V)),0.0))*D_GGX(max(dot(N,normalize(L2+V)),0.0),a)*0.05)*u_skyCol*nl2*ao;
   col+=emis;
   if(u_glass>0.5 && u_skin<5){ // glass: see-through body, reflection and highlights kept at full strength (Fresnel), inner glow on top
     float Fg=0.04+0.96*pow(1.0-nv,5.0), ab=base.a;
-    vec3 refl=skyAt(R,rough)*u_ambient*mix(Fg,1.0,0.15)*so+spec*u_sunCol*nl*sh*PI;
+    vec3 refl=envR(v_wpos,R,rough)*mix(Fg,1.0,0.15)*so+spec*u_sunCol*nl*sh*PI;
     vec3 body=diff*(irr*0.7+u_sunCol*nl*sh*0.35)*u_glassTint;
     float a=clamp(ab+(1.0-ab)*Fg+dot(refl,vec3(0.3))+dot(emis,vec3(0.25)),0.04,1.0);
     col=(refl+body*ab+emis)/a; alpha=a;
@@ -651,8 +659,7 @@ void main(){
   if(!unlit){
     float d=length(u_cam-v_wpos);
     col=mix(col,u_fogCol,1.0-exp(-d*u_fog));
-    col=aces(col*u_exposure);
-    col=pow(col,vec3(1.0/2.2));
+    if(u_raw<0.5){ col=aces(col*u_exposure); col=pow(col,vec3(1.0/2.2)); }
   }
   o=vec4(col,alpha);
 }
@@ -689,6 +696,7 @@ float vn2(vec2 x){ vec2 i=floor(x), f=fract(x); f=f*f*(3.0-2.0*f); return mix(mi
 // needle-cluster texture inside the tree silhouettes, lit from above
 float foliage(vec2 p){ return 0.5*vn2(p)+0.3*vn2(p*2.3+5.1)+0.2*vn2(p*5.1+1.7); }
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
+uniform float u_raw; vec4 outc(vec3 c){ return u_raw>0.5?vec4(c,1.0):vec4(pow(aces(c*u_exposure),vec3(1.0/2.2)),1.0); }   // u_raw: linear light for the reflection probe
 float pines(float az,float el,float freq,float base,float hgt,float seed){
   float x=az*freq+seed; float c=floor(x), f=fract(x); float m=0.0;
   for(int i=-1;i<=1;i++){ float ci=c+float(i); float r=h1(ci+seed*3.1); float cx=float(i)+0.5+(r-0.5)*0.6; float dxx=abs(f-cx);
@@ -708,7 +716,7 @@ void main(){ vec4 a=u_invVP*vec4(v_uv*2.0-1.0,1.0,1.0); vec3 d=normalize(a.xyz/a
     float az=atan(d.x,d.z);
     float ray=pow(0.5+0.5*sin(az*23.0+2.0*sin(az*7.0+u_time*0.3)+u_time*0.15),6.0)*0.6+pow(0.5+0.5*sin(az*41.0-u_time*0.22),8.0)*0.4;
     c+=u_sunCol*0.045*ray*smoothstep(-0.05,0.55,el)*(1.0-win);
-    o=vec4(pow(aces(c*u_exposure),vec3(1.0/2.2)),1.0); return; }
+    o=outc(c); return; }
   vec3 c=mix(u_fogCol,u_skyCol,smoothstep(0.0,0.55,el));
   c+=u_sunCol*0.06*pow(max(dot(d,u_sunDir),0.0),6.0);
   if(u_trees>1.5){ float az=atan(d.x,d.z);
@@ -749,7 +757,7 @@ void main(){ vec4 a=u_invVP*vec4(v_uv*2.0-1.0,1.0,1.0); vec3 d=normalize(a.xyz/a
     vec3 nearC=mix(u_treeCol,u_fogCol,0.22)*(0.55+0.9*f4)+vec3(0.02,0.035,0.02)*lit;
     c=mix(c,nearC,pines(az,el,9.0,-0.3,0.72,41.0)); }
   if(el<((u_trees>0.5&&u_trees<1.5)?-0.3:0.0)) c=u_fogCol;
-  c=pow(aces(c*u_exposure),vec3(1.0/2.2)); o=vec4(c,1.0); }
+  o=outc(c); }
 </script>
 <script id="vs-ground" type="x-shader/x-vertex">#version 300 es
 uniform mat4 u_viewProj, u_lightVP; uniform vec3 u_center; uniform float u_size;
@@ -767,6 +775,7 @@ float hash(vec2 p){ vec3 q=fract(vec3(p.xyx)*0.1031); q+=dot(q,q.yzx+33.33); ret
 float vn(vec2 x){ vec2 i=floor(x), f=fract(x); f=f*f*(3.0-2.0*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
 float fbm(vec2 p){ return 0.5*vn(p)+0.25*vn(p*2.1+3.0)+0.125*vn(p*4.3+9.0)+0.125*vn(p*8.7+1.0); }
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
+uniform float u_raw; vec4 outc(vec3 c){ return u_raw>0.5?vec4(c,1.0):vec4(pow(aces(c*u_exposure),vec3(1.0/2.2)),1.0); }   // u_raw: linear light for the reflection probe
 // tileable water caustics (iterative interference pattern)
 float caustic(vec2 uv, float time){
   vec2 p=mod(uv*6.2831853,6.2831853)-250.0; vec2 i=p; float c=1.0; float inten=0.005;
@@ -850,7 +859,7 @@ void main(){
   float f=1.0-exp(-dc*u_fog); f=max(f,smoothstep(u_fade*0.45,u_fade,dist));
   col=mix(col,u_fogCol,f);
   col+=deckEmis;
-  col=pow(aces(col*u_exposure),vec3(1.0/2.2)); o=vec4(col,1.0);
+  o=outc(col);
 }
 </script>
 <script src="lab-mesh.js"></script>

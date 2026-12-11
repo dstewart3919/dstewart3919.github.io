@@ -361,7 +361,7 @@ const S = {
   cam: { yaw: 0.62, pitch: 0.14, dist: 10, target: [0, 0, 0], fov: 38 * Math.PI / 180, vyaw: 0 },
   anim: { cur: -1, t: 0, prev: -1, pt: 0, fade: 1, base: -1, playing: true, speed: 1, loop: false, fired: false },
   skin: 0, maps: { albedo: 1, normal: 1, spec: 1, rough: 1, ao: 1, emis: 1 }, ov: {},
-  nstr: 1, spec: 1, rough: 1, tscale: 1, expo: 1, az: 40, el: 48, shadows: true, ground: true, wire: false, bones: false, spin: false, sound: false,
+  nstr: 1, spec: 1, rough: 1, tscale: 1, expo: 1, az: 40, el: 48, shadows: true, ground: true, refl: true, wire: false, bones: false, spin: false, sound: false,
   env: 'forest', scroll: 0, time: 0, photo: true, mi: 0, cycle: false, cycleT: 0, cache: new Map(),
   props: [], rocks: true, selJoint: -1, baseRest: false, hideGround: false, mode: 'view',
 };
@@ -599,6 +599,53 @@ function resize() {
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
 }
 let last = performance.now(), fpsT = 0, fpsN = 0, fps = 0;
+// sky and ground, for the frame and for the reflection probe's faces (raw = 1: linear light, no tone mapping)
+function drawSkyGround(m, env, sun, lvp, vp, ivp, eye, raw, dim) {
+  const ctr = m.center;
+  gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.bindVertexArray(emptyVAO);
+  P.sky.use(); P.sky.m('u_invVP', ivp); P.sky.v3('u_cam', eye); P.sky.f('u_raw', raw); P.sky.v3('u_skyCol', dim(env.sky)); P.sky.v3('u_fogCol', dim(env.fog)); P.sky.v3('u_sunDir', sun); P.sky.v3('u_sunCol', dim(env.sun)); P.sky.v3('u_treeCol', env.tree); P.sky.f('u_trees', env.trees); P.sky.f('u_exposure', S.expo); P.sky.f('u_water', env.water ? 1 : 0); P.sky.f('u_time', S.time);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.enable(gl.DEPTH_TEST);
+  bindTex(8, scaleTex); gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D, shadowTex);
+  // ground
+  if (S.ground && !S.hideGround) {
+    P.ground.use(); P.ground.m('u_viewProj', vp); P.ground.m('u_lightVP', lvp); P.ground.v3('u_center', [ctr[0], m.min[1] - ((m.entry && m.entry.lift) || 0), ctr[2]]); P.ground.f('u_size', m.radius * 14);
+    P.ground.v3('u_cam', eye); P.ground.f('u_raw', raw); P.ground.v3('u_sunDir', sun); P.ground.v3('u_sunCol', dim(env.sun)); P.ground.v3('u_skyCol', dim(env.sky)); P.ground.v3('u_gndCol', dim(env.gnd)); P.ground.v3('u_fogCol', dim(env.fog));
+    P.ground.f('u_fog', env.fogD * 6.5 / m.radius); P.ground.f('u_exposure', S.expo); P.ground.f('u_ambient', env.amb); P.ground.f('u_shadowOn', S.shadows && !(S.skin === 6) ? 1 : 0); P.ground.f('u_grid', env.grid); P.ground.f('u_scroll', S.scroll); P.ground.f('u_unit', m.native ? 1 : m.radius / 6.5); P.ground.f('u_fade', 13); P.ground.f('u_water', env.water ? 1 : 0); P.ground.f('u_time', S.time);
+    P.ground.i('u_tShadow', 9); P.ground.i('u_tScale', 8);
+    if (env.grid === 3) { const dk = deckMaps(); if (dk) { P.ground.i('u_tDkA', 14); P.ground.i('u_tDkN', 15); P.ground.i('u_tDkH', 16); bindTex(14, dk.a); bindTex(15, dk.n); bindTex(16, dk.h); } else P.ground.f('u_grid', 2); }
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+}
+// ---------------------------------------------------------------- reflection probe: the scene round the model in a small cube map
+// Sky, ground and scene rocks are drawn into six faces from the model's centre (the model itself is left out: from its centre it
+// would only see its own inside). Mirrors, chrome, glass and paint look it up with a ground-plane and sphere correction (envR in
+// the shader). It is captured again when the scene changes and every few frames while a clip plays.
+const PROBE = { size: 128, tex: null, fb: null, rb: null, dummy: null, lod: 7, sig: '', n: 0 };
+const PFACES = [[[1, 0, 0], [0, -1, 0]], [[-1, 0, 0], [0, -1, 0]], [[0, 1, 0], [0, 0, 1]], [[0, -1, 0], [0, 0, -1]], [[0, 0, 1], [0, -1, 0]], [[0, 0, -1], [0, -1, 0]]];
+function probeInit() {
+  const N = PROBE.size, lv = Math.log2(N) + 1, hdr = !!gl.getExtension('EXT_color_buffer_float'); PROBE.lod = lv - 1;
+  PROBE.tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_CUBE_MAP, PROBE.tex); gl.texStorage2D(gl.TEXTURE_CUBE_MAP, lv, hdr ? gl.RGBA16F : gl.RGBA8, N, N);
+  gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  PROBE.fb = gl.createFramebuffer(); PROBE.rb = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, PROBE.rb); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, N, N);
+  PROBE.dummy = gl.createTexture(); gl.bindTexture(gl.TEXTURE_CUBE_MAP, PROBE.dummy);
+  for (let i = 0; i < 6; i++) gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([120, 130, 140, 255]));
+}
+function captureProbe(m, env, sun, lvp) {
+  if (!PROBE.tex) probeInit();
+  const C = m.center, N = PROBE.size, pp = m4.create(), pv = m4.create(), pvp = m4.create(), pivp = m4.create(), M = P.main, one = v => v;
+  m4.perspective(pp, Math.PI / 2, 1, m.radius * 0.05, m.radius * 80);
+  gl.activeTexture(gl.TEXTURE17); gl.bindTexture(gl.TEXTURE_CUBE_MAP, PROBE.dummy);        // never sample the cube being drawn into
+  gl.bindFramebuffer(gl.FRAMEBUFFER, PROBE.fb); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, PROBE.rb); gl.viewport(0, 0, N, N); gl.disable(gl.BLEND);
+  for (let i = 0; i < 6; i++) {
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, PROBE.tex, 0); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    const [f, u] = PFACES[i]; m4.lookAt(pv, C, [C[0] + f[0], C[1] + f[1], C[2] + f[2]], u); m4.mul(pvp, pp, pv); m4.invert(pivp, pvp);
+    drawSkyGround(m, env, sun, lvp, pvp, pivp, C, 1, one);
+    if (S.props.length) { M.use(); M.m('u_viewProj', pvp); M.v3('u_cam', C); M.f('u_raw', 1); M.f('u_hasProbe', 0); M.f('u_objScale', 1); M.i('u_skin', 0); for (const pm of S.props) drawModel(M, 'opaque', pm); }
+  }
+  gl.bindTexture(gl.TEXTURE_CUBE_MAP, PROBE.tex); gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvas.width, canvas.height);
+}
 function frame(now) {
   requestAnimationFrame(frame);
   const raw = Math.min(Math.max((now - last) / 1000, 0), 1), dt = Math.min(raw, 0.1); last = now; S.time += dt;
@@ -629,21 +676,7 @@ function frame(now) {
   }
   gl.viewport(0, 0, canvas.width, canvas.height); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   const k = holo ? 0.25 : 1; const dim = v => [v[0] * k, v[1] * k, v[2] * k];
-  // sky
-  gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.bindVertexArray(emptyVAO);
-  P.sky.use(); P.sky.m('u_invVP', ivp); P.sky.v3('u_cam', eye); P.sky.v3('u_skyCol', dim(env.sky)); P.sky.v3('u_fogCol', dim(env.fog)); P.sky.v3('u_sunDir', sun); P.sky.v3('u_sunCol', dim(env.sun)); P.sky.v3('u_treeCol', env.tree); P.sky.f('u_trees', env.trees); P.sky.f('u_exposure', S.expo); P.sky.f('u_water', env.water ? 1 : 0); P.sky.f('u_time', S.time);
-  gl.drawArrays(gl.TRIANGLES, 0, 3);
-  gl.enable(gl.DEPTH_TEST);
-  bindTex(8, scaleTex); gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D, shadowTex);
-  // ground
-  if (S.ground && !S.hideGround) {
-    P.ground.use(); P.ground.m('u_viewProj', vp); P.ground.m('u_lightVP', lvp); P.ground.v3('u_center', [ctr[0], m.min[1] - ((m.entry && m.entry.lift) || 0), ctr[2]]); P.ground.f('u_size', m.radius * 14);
-    P.ground.v3('u_cam', eye); P.ground.v3('u_sunDir', sun); P.ground.v3('u_sunCol', dim(env.sun)); P.ground.v3('u_skyCol', dim(env.sky)); P.ground.v3('u_gndCol', dim(env.gnd)); P.ground.v3('u_fogCol', dim(env.fog));
-    P.ground.f('u_fog', env.fogD * 6.5 / m.radius); P.ground.f('u_exposure', S.expo); P.ground.f('u_ambient', env.amb); P.ground.f('u_shadowOn', S.shadows && !holo ? 1 : 0); P.ground.f('u_grid', env.grid); P.ground.f('u_scroll', S.scroll); P.ground.f('u_unit', m.native ? 1 : m.radius / 6.5); P.ground.f('u_fade', 13); P.ground.f('u_water', env.water ? 1 : 0); P.ground.f('u_time', S.time);
-    P.ground.i('u_tShadow', 9); P.ground.i('u_tScale', 8);
-    if (env.grid === 3) { const dk = deckMaps(); if (dk) { P.ground.i('u_tDkA', 14); P.ground.i('u_tDkN', 15); P.ground.i('u_tDkH', 16); bindTex(14, dk.a); bindTex(15, dk.n); bindTex(16, dk.h); } else P.ground.f('u_grid', 2); }
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-  }
+  drawSkyGround(m, env, sun, lvp, vp, ivp, eye, 0, dim);
   // toon outline
   if (S.skin === 5) { gl.enable(gl.CULL_FACE); P.flat.use(); P.flat.m('u_viewProj', vp); P.flat.i('u_bones', 0); P.flat.f('u_inflate', m.radius * 0.0028); P.flat.f('u_objScale', 1); P.flat.v4('u_color', [0.03, 0.025, 0.02, 1]); drawModel(P.flat, 'outline'); gl.cullFace(gl.BACK); }
   // model
@@ -653,6 +686,14 @@ function frame(now) {
   M.f('u_normalStrength', S.nstr); M.f('u_specBoost', S.spec); M.f('u_roughMul', S.rough); M.f('u_texScale', 1 / S.tscale);
   M.f('u_mAlbedo', S.maps.albedo); M.f('u_mNormal', S.maps.normal); M.f('u_mSpec', S.maps.spec); M.f('u_mRough', S.maps.rough); M.f('u_mAO', S.maps.ao); M.f('u_mEmis', S.maps.emis); M.f('u_shadowOn', S.shadows ? 1 : 0);
   M.i('u_skin', S.skin); M.f('u_selJoint', S.selJoint); M.i('u_bones', 0); M.i('u_tBase', 1); M.i('u_tNormal', 2); M.i('u_tMR', 3); M.i('u_tOcc', 4); M.i('u_tEmis', 5); M.i('u_tSpec', 6); M.i('u_tRough', 7); M.i('u_tScale', 8); M.i('u_tShadow', 9); M.i('u_tHeight', 13); M.i('u_pA', 10); M.i('u_pN', 11); M.i('u_pS', 12); M.f('u_microK', 0.32);
+  // reflection probe: captured again when the scene changes, and every 6th frame while a clip plays (the ground may be scrolling)
+  const psig = [S.mi, S.env, S.rocks, S.ground, S.props.length, S.az, S.el, S.expo].join('|');
+  if (S.refl && !holo && (psig !== PROBE.sig || (S.anim.playing && ++PROBE.n % 6 === 0))) {
+    captureProbe(m, env, sun, lvp); PROBE.sig = psig;
+    M.use(); M.m('u_viewProj', vp); M.v3('u_cam', eye); M.f('u_objScale', m.objScale); M.i('u_skin', S.skin);
+  }
+  M.f('u_raw', 0); M.f('u_hasProbe', S.refl && PROBE.tex && !holo ? 1 : 0); M.f('u_probeLod', PROBE.lod); M.v3('u_probeC', m.center); M.f('u_probeR', m.radius * 6);
+  M.f('u_groundY', m.min[1] - ((m.entry && m.entry.lift) || 0)); M.i('u_probe', 17); gl.activeTexture(gl.TEXTURE17); gl.bindTexture(gl.TEXTURE_CUBE_MAP, PROBE.tex && S.refl ? PROBE.tex : (PROBE.dummy || null));
   if (holo) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false); drawModel(M, 'opaque'); drawModel(M, 'blend'); gl.depthMask(true); gl.disable(gl.BLEND); }
   else { drawModel(M, 'opaque'); M.f('u_objScale', 1); M.i('u_skin', 0); for (const pm of S.props) drawModel(M, 'opaque', pm); M.i('u_skin', S.skin); M.f('u_objScale', m.objScale); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); drawModel(M, 'blend'); gl.depthMask(true); gl.disable(gl.BLEND); }
   // overlays
@@ -706,7 +747,7 @@ function syncUI() {
   $('mcount').textContent = (S.mi + 1) + ' / ' + MODELS.length;
   $('clipname').textContent = m && m.anims.length && m.anims[A.cur] ? m.anims[A.cur].name : (m && m.anims.length ? 'rest pose' : 'no clips');
   $('pause').textContent = A.playing ? 'Pause' : 'Play'; $('pause').setAttribute('aria-pressed', String(!A.playing));
-  for (const id of ['loop', 'sound', 'spin', 'wire', 'bones', 'shadows', 'ground', 'rocks', 'cycle']) $(id).setAttribute('aria-pressed', String(id === 'loop' ? A.loop : S[id]));
+  for (const id of ['loop', 'sound', 'spin', 'wire', 'bones', 'shadows', 'ground', 'rocks', 'refl', 'cycle']) $(id).setAttribute('aria-pressed', String(id === 'loop' ? A.loop : S[id]));
   for (const [key] of MAPS) { const row = $('map-' + key); if (row) { row.querySelector('.src').textContent = S.ov[key] ? 'your image' : mapSource(key); row.querySelector('.clr').hidden = !S.ov[key]; } }
 }
 function mapSource(key) {
@@ -737,7 +778,7 @@ function buildUI() {
   const slider = (id, key, fmt, obj = S) => { $(id).addEventListener('input', e => { obj[key] = +e.target.value; $(id + '-o').textContent = fmt(obj[key]); }); };
   slider('speed', 'speed', v => v.toFixed(2) + '×', S.anim); slider('nstr', 'nstr', v => v.toFixed(2)); slider('spec', 'spec', v => v.toFixed(2)); slider('rough', 'rough', v => v.toFixed(2)); slider('tscale', 'tscale', v => v.toFixed(2));
   slider('az', 'az', v => v + '°'); slider('el', 'el', v => v + '°'); slider('expo', 'expo', v => v.toFixed(2));
-  for (const id of ['sound', 'spin', 'wire', 'bones', 'shadows', 'ground', 'rocks', 'cycle']) $(id).addEventListener('click', () => { S[id] = !S[id]; S.cycleT = 0; if (id === 'sound' && S.sound) { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) { } } syncUI(); });
+  for (const id of ['sound', 'spin', 'wire', 'bones', 'shadows', 'ground', 'rocks', 'refl', 'cycle']) $(id).addEventListener('click', () => { S[id] = !S[id]; S.cycleT = 0; if (id === 'sound' && S.sound) { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) { } } syncUI(); });
   $('rocks').addEventListener('click', () => placeRocks());
   $('sw-photo').addEventListener('change', e => { S.photo = e.target.checked; syncUI(); });
   $('loop').addEventListener('click', () => { S.anim.loop = !S.anim.loop; syncUI(); });

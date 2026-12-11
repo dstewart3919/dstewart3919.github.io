@@ -118,6 +118,7 @@ def build():
         mx = sx * (float(cw(-0.62)) + 0.16); my = top_y(0.62, mx * 0.9) + 0.07
         onbar(B, (sx * (float(cw(-0.62)) - 0.04), my - 0.03, 0.64), (mx, my, 0.62), 0.016, 0.03, CARBON, metal=1)
         box(f, (mx + sx * 0.05, my, 0.6), (0.13, 0.06, 0.09), RED, bev=0.022, top=(0.8, 0.8), wear=0.0)
+        box(f, (mx + sx * 0.05, my, 0.6 - 0.0465), (0.112, 0.046, 0.004), np.array([0.9, 0.9, 0.92]), bev=0.0015, metal=1); PARTS[-1]['grp'] = 'mirror'   # mirror glass
         # head lamp: a thin running-light blade and a projector slot on the nose corner
         for k, (zz, yy, ln) in enumerate(((2.02, 0.345, 0.34), (2.06, 0.30, 0.2))):
             xx = side_x(zz, yy, sx) * 0.93; glow(B, (xx, yy, zz), (0.02, 0.016, ln), L_WHITE, rot=(0, sx * 26, 0), power=1.0 - 0.3 * k)
@@ -181,9 +182,9 @@ if __name__ == '__main__':
             V.append(m['V']); N.append(normals(m['V'], m['T'])); T.append(m['T'] + off); C.append(m['C']); B.append(np.full(len(m['V']), IDX[m['bone']])); off += len(m['V'])
         G[key] = dict(V=np.vstack(V), N=np.vstack(N), T=np.vstack(T), C=np.vstack(C), B=np.concatenate(B), D=None)
     # hard parts: painted (red / white, wear 0, not metal, no glow) join the paint group; the rest are hardware and lights
-    hv = {'paint': [], 'hard': []}
+    hv = {'paint': [], 'hard': [], 'mirror': []}
     for p in parts:
-        k = 'paint' if (p['D'][:, 3].max() < 0.5 and p['D'][:, 2].max() < 0.01) else 'hard'; hv[k].append(p)
+        k = p.get('grp') or ('paint' if (p['D'][:, 3].max() < 0.5 and p['D'][:, 2].max() < 0.01) else 'hard'); hv[k].append(p)
     def pack(ps):
         V = []; N = []; T = []; C = []; D = []; B = []; off = 0
         for p in ps:
@@ -192,6 +193,7 @@ if __name__ == '__main__':
     hp = pack(hv['paint']); g = G['paint']; n0 = len(g['V'])
     G['paint'] = dict(V=np.vstack([g['V'], hp['V']]), N=np.vstack([g['N'], hp['N']]), T=np.vstack([g['T'], hp['T'] + n0]), C=np.vstack([g['C'], hp['C']]), B=np.concatenate([g['B'], hp['B']]), D=None)
     G['hard'] = pack(hv['hard'])
+    if hv['mirror']: G['mirror'] = dict(pack(hv['mirror']), D=None)          # mirror glass: its own reflective material
     for g in G.values():
         V, N, T = g['V'], g['N'], g['T']; N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9)
         fn = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]]); T = T[np.linalg.norm(fn, axis=1) > 1e-12]
@@ -262,6 +264,7 @@ if __name__ == '__main__':
         accs.append(a); return len(accs) - 1
     MATS = {'paint': {'name': 'Clear-coat paint', 'doubleSided': True, 'pbrMetallicRoughness': {'metallicFactor': 0.0, 'roughnessFactor': 0.16}},
             'glass': {'name': 'Glass', 'doubleSided': True, 'pbrMetallicRoughness': {'metallicFactor': 0.0, 'roughnessFactor': 0.04}},
+            'mirror': {'name': 'Mirror', 'pbrMetallicRoughness': {'baseColorFactor': [0.95, 0.96, 0.97, 1], 'metallicFactor': 1.0, 'roughnessFactor': 0.02}, 'extras': {'reflect': {'type': 'mirror'}}},
             'hard': {'name': 'Carbon, hardware and lights', 'pbrMetallicRoughness': {'metallicFactor': 0.0, 'roughnessFactor': 0.5}, 'extras': {'procedural': 'mech', 'matScale': 3.0}}}
     prims = []; materials = []
     for mi, (key, g) in enumerate(G.items()):
