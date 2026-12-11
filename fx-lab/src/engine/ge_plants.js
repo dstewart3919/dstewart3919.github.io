@@ -42,8 +42,8 @@ Object.assign(GameEngine,{
     for(let c=0;c<N*N;c++) for(let k=0;k<4;k++) sum[k]+=dq(k,PL[c*4+k])*K[k]*P.plantDensity; for(let k=0;k<4;k++) thin[k]=Math.min(1,capN[k]*Math.max(P.plantDensity,.2)/Math.max(sum[k],1));   /* a budget per plant type: a world that would grow more is thinned evenly */
     for(let j=2;j<N-2;j++) for(let i=2;i<N-2;i++){ const c=j*N+i, h=HW[c], wet=WD?WD[c*4]:0, land=wet<.04&&h>sea+.25;
       for(let k=0;k<4;k++){ const dn=PL[c*4+k]; if(!dn||geH(i,j,k*7+3)>dq(k,dn)*K[k]*P.plantDensity*thin[k]*(k<2&&tsp>.3?2.6:1)) continue;   /* the neighbour rule turns some trees away, so more are offered */ if(k<2&&tsp>.3&&(TM[c]||TM[c-1]||TM[c-N]||TM[c-N-1]||TM[c-N+1])) continue; if(k<3?!land:!(this.OC[c]&&sea-h>.8)) continue;
-        if(k<2) TM[c]=1; const va=Math.min(V-1,Math.floor(geH(i,j,91+k)*V)), hp=sets[k].vars[va].h, sz=geH(i,j,31+k), x=((i+.5+geH(i,j,11+k)-.5)/N-.5)*S, z=((j+.5+geH(i,j,23+k)-.5)/N-.5)*S;
-        let sc=(k<2?.8+.6*sz:k===2?.9+.7*sz:1+sz)*P.plantScale; if(k===3) sc=Math.min(sc,Math.max(.15,(sea-h-.25)/hp));   /* sea plants stay under the surface */
+        if(k<2){ TM[c]=1; if(geH(i,j,57+k)>(P.treeDensity??.5)) continue; }   /* tree count: the spot stays reserved, so the count scales straight with the slider and the trees that remain have room to grow */ const va=Math.min(V-1,Math.floor(geH(i,j,91+k)*V)), hp=sets[k].vars[va].h, sz=geH(i,j,31+k), x=((i+.5+geH(i,j,11+k)-.5)/N-.5)*S, z=((j+.5+geH(i,j,23+k)-.5)/N-.5)*S;
+        let sc=(k<2?(.8+.6*sz)*(P.treeSize??2):k===2?.9+.7*sz:1+sz)*P.plantScale;   /* fewer, bigger trees */ if(k===3) sc=Math.min(sc,Math.max(.15,(sea-h-.25)/hp));   /* sea plants stay under the surface */
         put(k,va,i,j,x,h-(k<3?.1:.02),z,sz*6.28,sc,k===3?.5:1,sz); }
       if(land){ const gd=GM[c]=this.PL2[c*4]; FM[c]=this.PL2[c*4+1];   /* far grass: sparse big clumps from the ground-plant map (the dense blades are placed round the camera each frame) */
         if(gd&&P.grassFar>0&&cnt[4]<16000&&geH(i,j,77)<.5*P.grassFar*gd/255){ const sz=geH(i,j,78), va=Math.min(V-1,Math.floor(geH(i,j,95)*V));
