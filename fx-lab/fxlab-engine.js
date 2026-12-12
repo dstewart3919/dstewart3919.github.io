@@ -2736,7 +2736,7 @@ Object.assign(GameEngine,{
     gl.disable(gl.POLYGON_OFFSET_FILL); gl.disable(gl.BLEND); gl.depthMask(true); gl.bindVertexArray(quadVAO); },
 
   /* ---------- player ---------- */
-  playInit(){ if(!this.ply) this.ply={on:false,fp:false,pos:[0,0,0],vel:[0,0,0],yaw:0,pitch:.42,fpPitch:0,camD:5.2,ms:RP.createMotorState(),cfg:{...RP.DEFAULT_MOTOR},inp:{moveX:0,moveZ:0,yaw:0,sprint:false,jump:false},keys:new Set(),stick:[0,0],run:false,jump:false,fire:false,acc:0,shootT:0,shots:0,swim:false}; if(!this.balls) this.balls=[]; return this.ply; },
+  playInit(){ if(!this.ply) this.ply={on:false,fp:false,pos:[0,0,0],vel:[0,0,0],yaw:0,pitch:.42,fpPitch:0,camD:5.2,ms:RP.createMotorState(),cfg:{...RP.DEFAULT_MOTOR},inp:{moveX:0,moveZ:0,yaw:0,sprint:false,jump:false},keys:new Set(),stick:[0,0],run:false,jump:false,fire:false,acc:0,shootT:0,shots:0,swim:false,depth:0}; if(!this.balls) this.balls=[]; return this.ply; },
   /* where the player starts: on the ring road, facing the mountain; without a road, the nearest dry land to the middle */
   playSpawnAt(){ const r=this.roads&&this.roads[0]; let x=0, z=0; if(r){ x=r.pts[0]; z=r.pts[1]; } else { const N=GE_N; let best=1e9; for(let j=8;j<N-8;j+=4) for(let i=8;i<N-8;i+=4){ const h=this.HW[j*N+i]; if(h>1.5&&h<60){ const px=((i+.5)/N-.5)*this.S, pz=((j+.5)/N-.5)*this.S, d=Math.hypot(px,pz); if(d<best){ best=d; x=px; z=pz; } } } }
     return [x,Math.max(this.hAt(x,z),this.baseWater?0:-1e9)+GP_HALF+GP_R+.3,z,Math.atan2(x,z)]; },
@@ -2769,14 +2769,18 @@ Object.assign(GameEngine,{
     if(!Y||!Y.on) return; const p=Y.pos, fx=-Math.sin(Y.yaw), fz=-Math.cos(Y.yaw);
     if(Y.fp){ const ce=Math.cos(Y.fpPitch); eye[0]=p[0]+fx*.05; eye[1]=p[1]+GP_HALF+GP_R*.35; eye[2]=p[2]+fz*.05; ta[0]=eye[0]+fx*ce; ta[1]=eye[1]+Math.sin(Y.fpPitch); ta[2]=eye[2]+fz*ce; return; }
     const sp=Math.sin(Y.pitch), cp=Math.cos(Y.pitch), fy=p[1]+.55, N3=this._n3||(this._n3=[0,0,0]); let d=Y.camD; ta[0]=p[0]; ta[1]=fy; ta[2]=p[2];
-    for(let it=0;it<10&&d>.8;it++){ const ex=p[0]-fx*d*cp, ey=fy+d*sp, ez=p[2]-fz*d*cp; let ok=ey>Math.max(this.hAt(ex,ez),this.waterAt(ex,ez))+.3;   /* pull in until the camera clears the ground, the water and any object */
+    for(let it=0;it<10&&d>.8;it++){ const ex=p[0]-fx*d*cp, ey=fy+d*sp, ez=p[2]-fz*d*cp; let ok=ey>Math.max(this.hAt(ex,ez),Y.swim&&Y.depth>.3?-1e9:this.waterAt(ex,ez))+.3;   /* pull in until the camera clears the ground, the water (unless the pill has dived: then it follows it under) and any object */
       if(ok&&this.ob){ const O=this.ob, m=FXR.bvh.overlap(O.tree,[ex-.3,ey-.3,ez-.3],[ex+.3,ey+.3,ez+.3],O.ids); for(let q=0;q<m;q++) if(this.objSdf(O.list[O.ids[q]],ex,ey,ez,N3)<.3){ ok=false; break; } }
       if(ok) break; d*=.8; }
-    eye[0]=p[0]-fx*d*cp; eye[1]=fy+d*sp; eye[2]=p[2]-fz*d*cp; },
+    eye[0]=p[0]-fx*d*cp; eye[1]=fy+d*sp; eye[2]=p[2]-fz*d*cp;
+    if(Y.swim&&Y.depth>.3){ const w=this.waterAt(eye[0],eye[2]); if(p[1]+GP_HALF+GP_R<w-.25&&eye[1]>w-.45) eye[1]=Math.max(w-.45,this.hAt(eye[0],eye[2])+.3); } },   /* the pill is under: keep the camera under the surface with it, not skimming the waves */
   /* push the pill (three spheres up its axis) out of the ground and out of any object it touches; what it touched goes to the motor as contacts */
+  /* the deepest the swim level may go here: the bottom of the pill stays just above the bed */
+  diveMax(x,z){ return Math.max(0,this.stillWaterAt(x,z)-1.1-this.hAt(x,z)-.05); },
   playCollide(pos,C){ const O=this.ob, N3=this._n3||(this._n3=[0,0,0]), Y=this.ply; Y.swim=false; this.trunkCollide(pos,C);
     for(let it=0;it<3;it++){ let any=false; for(let s=0;s<3;s++){ const oy=(s-1)*GP_HALF; let x=pos[0], y=pos[1]+oy, z=pos[2];
-        let h=this.hAt(x,z), ws=this.waterAt(x,z); if(s===0&&ws-1.1>h){ const pen=GP_R-(y-(ws-1.1)); Y.swim=true; if(pen>0){ pos[1]+=pen; any=true; if(C) C.push({normal:{x:0,y:1,z:0},friction:.6,restitution:0}); } }   /* deep water carries the pill chest-deep: it swims */
+        let h=this.hAt(x,z), ws=this.waterAt(x,z); if(s===0&&ws-1.1>h){ const dp=Y.depth||0, st=dp>0?this.stillWaterAt(x,z):ws, gap=y-GP_R-(st+(ws-st)*Math.exp(-dp*.7)-1.1-dp); Y.swim=true;   /* deep water carries the pill chest-deep: it swims; diving lowers that level (and the waves fade with depth) */
+          if(gap<0||(dp>0&&gap<.3&&Y.vel[1]<.5)){ pos[1]-=gap; if(gap<0) any=true; if(C) C.push({normal:{x:0,y:1,z:0},friction:.6,restitution:0}); } }   /* held to the level as it sinks while diving */
         else if(y-GP_R<h+.05){ this.nAt(x,z,N3); const pen=GP_R-(y-h)*N3[1]; if(pen>0){ pos[0]+=N3[0]*pen; pos[1]+=N3[1]*pen; pos[2]+=N3[2]*pen; any=true; if(C) C.push({normal:{x:N3[0],y:N3[1],z:N3[2]},friction:this.gripAt(x,z),restitution:0}); } }
         if(O&&O.list.length){ x=pos[0]; y=pos[1]+oy; z=pos[2]; const m=FXR.bvh.overlap(O.tree,[x-GP_R,y-GP_R,z-GP_R],[x+GP_R,y+GP_R,z+GP_R],O.ids);
           for(let q=0;q<m;q++){ const o=O.list[O.ids[q]], d=this.objSdf(o,pos[0],pos[1]+oy,pos[2],N3)-GP_R; if(d<0){ pos[0]-=N3[0]*d; pos[1]-=N3[1]*d; pos[2]-=N3[2]*d; any=true;
@@ -2787,6 +2791,14 @@ Object.assign(GameEngine,{
     inp.moveX=clamp(Y.stick[0]+(K.has('KeyD')||K.has('ArrowRight')?1:0)-(K.has('KeyA')||K.has('ArrowLeft')?1:0),-1,1); inp.moveZ=clamp(Y.stick[1]+(K.has('KeyW')||K.has('ArrowUp')?1:0)-(K.has('KeyS')||K.has('ArrowDown')?1:0),-1,1);
     inp.yaw=Y.yaw; inp.sprint=Y.run||K.has('ShiftLeft')||K.has('ShiftRight'); inp.jump=Y.jump||K.has('Space');
     if(this.inBush(Y.pos[0],Y.pos[2])){ inp.moveX*=.45; inp.moveZ*=.45; inp.sprint=false; }   /* bushes slow you down, they do not stop you */
+    /* swimming: look down and swim forward to dive along the view (less forward speed the steeper); look up to swim up; jump under water swims straight up.
+       Otherwise the pill floats slowly back up to the surface and stays held there, as before. Y.depth = how far below the surface float level it is. */
+    if(Y.swim){ const el=Y.fp?Y.fpPitch:clamp(.45-Y.pitch*1.05,-1,.9), sp=inp.sprint?cfg.runSpeed:cfg.walkSpeed, f=inp.moveZ, d0=Y.depth||0; let vy=.6;
+      if(f>.1&&el<-.2){ vy=sp*f*Math.sin(el+.2); const c=Math.cos(el); inp.moveX*=c; inp.moveZ*=c; }   /* past about 11 degrees down, so a glance at the water does not dive */
+      else if(f>.1&&el>.2&&d0>0) vy=Math.max(vy,sp*f*Math.sin(el-.2));
+      if(inp.jump&&d0>.05){ vy=Math.max(vy,sp); inp.jump=false; }
+      Y.depth=clamp(d0-vy*dt,0,this.diveMax(Y.pos[0],Y.pos[2])); }
+    else Y.depth=0;
     const pre=RP.motorPreStep(ms,inp,cfg,dt), d=pre.desired, p=Y.pos, x0=p[0], y0=p[1], z0=p[2], C=[], n=Math.max(1,Math.ceil(Math.hypot(d.x,d.y,d.z)/(GP_R*.5)));
     for(let k=0;k<n;k++){ p[0]+=d.x/n; p[1]+=d.y/n; p[2]+=d.z/n; this.playCollide(p,C); }
     if(pre.snap&&ms.grounded&&!Y.swim){ const foot=p[1]-GP_HALF-GP_R, h=this.hAt(p[0],p[2]), gap=foot-h; if(gap>0&&gap<.28){ p[1]-=gap; const N3=this.nAt(p[0],p[2],this._n3); C.push({normal:{x:N3[0],y:N3[1],z:N3[2]},friction:this.gripAt(p[0],p[2]),restitution:0}); } }   /* stay on the ground going downhill */
@@ -2906,7 +2918,7 @@ GameEngine.texMB=function(P){ const mip=1.333, r=+P.texRes||256, m=this.mac?this
     if(this.mac&&this.mac.ok) s+=` · ground baked ${this.mac.res}² (${this.macN||0}x), used beyond ${P.macroNear} m`;
     if(this.relInfo) s+=` · ${this.relInfo}`;
     if(Y&&Y.fly&&this.fly) s+=` · flying ${Math.round(this.fly.speed*3.6)} km/h, ${Math.round(this.fly.y-Math.max(this.hAt(this.fly.x,this.fly.z),this.baseWater?0:-1e9))} m up`;
-    if(Y&&Y.on) s+=` · player ${Y.fp?'first':'third'} person ${Math.hypot(Y.vel[0],Y.vel[2]).toFixed(1)} m/s ${Y.swim?'swimming':Y.ms.grounded?'on ground':'in air'}${this.prS&&this.prS.n?' \u00b7 footprints '+this.prS.n:''}`; return s; }; }
+    if(Y&&Y.on) s+=` · player ${Y.fp?'first':'third'} person ${Math.hypot(Y.vel[0],Y.vel[2]).toFixed(1)} m/s ${Y.swim?(Y.depth>.15?'diving '+Y.depth.toFixed(1)+' m':'swimming'):Y.ms.grounded?'on ground':'in air'}${this.prS&&this.prS.n?' \u00b7 footprints '+this.prS.n:''}`; return s; }; }
 CREDITS[0][1].push(['Game Engine player and physics','The pill, its character motor and the physics maths (contact impulses, drag, buoyancy, rolling, materials) are physics-core from Roll Pit · Physics Lab by dstewart3919. Roll Pit runs them on Rapier; here they run on a small height-map and signed-distance solver.','https://github.com/dstewart3919/roll-pit','Game Engine']);
 
 /* collisions with plants: a tree's trunk is a hard cylinder (about 3% of its height, at least 22 cm); a bush is a soft disc that only slows the player.
