@@ -56,16 +56,20 @@ const geFbm=(x,y,s,o=5)=>{ let a=.5,t=0; for(let i=0;i<o;i++){ t+=a*geVN(x,y,s+i
 let GE_VF='';
 const GE_NOCACHE={uMode:1};
 function geProgram(fs,vs){ const P=vs===undefined?program(fs):program(fs,vs); P._src=[fs,vs===undefined?VS:vs]; P.cache={'':{p:P.p,u:P.u}}; P.vf=''; return P; }
+/* a program's variant key keeps only the flags its own source mentions, so turning a feature on recompiles just the programs that use it */
+function geVFKey(P){ if(P._vfIn!==GE_VF){ if(!P._fl){ P._fl=new Set(); for(const m of (P._src[0]+'\n'+(P._src[1]||'')).matchAll(/\bGE_([A-Z][A-Z0-9_]*)\b/g)) P._fl.add(m[1]); }
+    P._vfIn=GE_VF; P._vfK=GE_VF.split(',').filter(f=>f&&P._fl.has(f)).join(','); } return P._vfK; }
 function geUse(P,uni){
-  if(P._src&&P.vf!==GE_VF){ let v=P.cache[GE_VF];
-    if(!v){ const d=GE_VF.split(',').filter(Boolean).map(f=>'#define GE_'+f+'\n').join(''), ins=s=>/^#version[^\n]*\n/.test(s)?s.replace(/^(#version[^\n]*\n)/,'$1'+d):s;
-      try{ const q=program(ins(P._src[0]),ins(P._src[1])); v=P.cache[GE_VF]={p:q.p,u:q.u}; }catch(e){ console.warn('shader variant',GE_VF,e); v=P.cache[GE_VF]=P.cache['']; } }
-    P.p=v.p; P.u=v.u; P.vf=GE_VF; }
+  if(P._src){ const K=geVFKey(P); if(P.vf!==K){ let v=P.cache[K];
+    if(!v){ const d=K.split(',').filter(Boolean).map(f=>'#define GE_'+f+'\n').join(''), ins=s=>/^#version[^\n]*\n/.test(s)?s.replace(/^(#version[^\n]*\n)/,'$1'+d):s;
+      try{ const q=program(ins(P._src[0]),ins(P._src[1])); v=P.cache[K]={p:q.p,u:q.u}; }catch(e){ console.warn('shader variant',K,e); v=P.cache[K]=P.cache['']; } }
+    P.p=v.p; P.u=v.u; P.vf=K; } }
   gl.useProgram(P.p); const L=P.u, C=L.__c||(L.__c={}); let unit=0;
   for(const k in uni){ const loc=L[k]; if(loc==null||k==='__c') continue; const v=uni[k];
     if(v&&v.tex){ gl.activeTexture(gl.TEXTURE0+unit); gl.bindTexture(v.arr?gl.TEXTURE_2D_ARRAY:gl.TEXTURE_2D,v.tex); if(C[k]!==unit){ gl.uniform1i(loc,unit); C[k]=unit; } unit++; continue; }
     if(typeof v==='number'){ if(C[k]!==v||GE_NOCACHE[k]){ gl.uniform1f(loc,v); C[k]=v; } continue; }
     if(v&&v.i!==undefined){ if(C[k]!==v.i||GE_NOCACHE[k]){ gl.uniform1i(loc,v.i); C[k]=v.i; } continue; }
+    if(v&&v.u4){ gl.uniform4uiv(loc,v.u4); continue; }   /* uvec4 arrays (bit masks): small, set every time */
     const a=v&&v.v4?v.v4:v; if(!a||a.length===undefined) continue; let c=C[k], same=!!c&&c.length===a.length&&!GE_NOCACHE[k];
     if(same) for(let i=0;i<a.length;i++) if(c[i]!==a[i]){ same=false; break; }
     if(same) continue; if(!c||c.length!==a.length) c=C[k]=new Float32Array(a.length); c.set(a);
@@ -87,7 +91,8 @@ const GE_GRID=`
   ivec2 geCell(out bool edge){ int CS=16/uStride, M=16*CS, q=gl_VertexID/6, k=gl_VertexID%6, ci=q/(CS*CS), lq=q-ci*CS*CS; ivec2 cc=ivec2(ci%16,ci/16)*CS+ivec2(lq%CS,lq/CS)+ivec2((k==1||k==2||k==4)?1:0,(k==2||k==4||k==5)?1:0);
     edge=cc.x==0||cc.y==0||cc.x==M||cc.y==M; return min(cc*uStride,ivec2(uN-1)); }
   vec2 geXZ(ivec2 c,bool edge){ vec2 p=((vec2(c)+.5)/float(uN)-.5)*uS; return edge?p*uFar:p; }`;
-const GE_SEAS=['Engine sea (analytic waves)','FFT ocean (sea state)'];   /* the sea model (ge_ocean.js has the FFT ocean) */
+const GE_SEAS=['Engine sea (analytic waves)','FFT ocean (sea state)'];
+const GE_PRINT_RES=['Phone (512 px over 12 m)','Normal (1024 px over 16 m)','High (2048 px over 24 m)'];   /* footprint map size and reach (ge_prints.js) */   /* the sea model (ge_ocean.js has the FFT ocean) */
 const GE_WAVES=`
   uniform float uWaveH,uWaveL,uWind;
 #ifdef GE_FFTSEA
@@ -230,6 +235,8 @@ const GameEngine={
       coverage:[.42,0,1,.01,'Cloud coverage (0\u20131)'], cloudScale:[8,1,16,.5,'Cloud scale (world size vs clouds)'], cloudShadow:[.7,0,1,.01,'Cloud shadows'], cloudRise:{v:true,label:'Let the camera rise through the clouds'}, distFog:[650,0,3000,10,'Distance fog near the ground (m; 0 = off)'], fog:[.35,0,3,.01,'Haze (\u00d7)'], exposure:[1,.2,3,.01,'Terrain exposure (\u00d7)'] },
     Shadows:{ cascades:{v:3,min:0,max:4,step:1,label:'Cascades (0 = off)',keep:true}, shadowFar:[520,60,1500,5,'Shadow distance (m)'], pcf:[1.3,.5,3,.05,'Shadow softness (texels)'], bias:[.3,0,1.5,.01,'Bias (m)'] },
     'Player & physics':{ gravity:[18,1,40,.5,'Gravity (m/s\u00b2)'], shotSpeed:[34,5,90,1,'Shot speed (m/s)'], shotSize:[.45,.15,2.5,.05,'Shot radius (m)'], shotBounce:[.55,0,.95,.01,'Shot bounce'],
+      prints:{v:true,label:'Footprints in soft ground (deep in wet sand, mud and snow; faint on dirt and grass; none on rock, roads and ice)'}, printDepth:{v:1,min:.2,max:3,step:.05,label:'Footprints: depth (\u00d7)',when:P=>P.prints!==false},
+      printSettle:{v:true,label:'Footprints settle (dry sand slumps, mud oozes, water seeps into deep prints)',when:P=>P.prints!==false}, printRes:{v:GE_PRINT_RES[1],options:GE_PRINT_RES,label:'Footprints: detail (map size and how far round the player)',when:P=>P.prints!==false,keep:true},
       floaters:{v:true,label:'Floating objects (3 giant, the rest small)'}, playHud:{v:true,label:'Show buckets and physics in the read-out',keep:true} },
     Performance:{ perf:{v:'Auto (director)',options:['Auto (director)','All on','All off'],label:'Performance techniques',keep:true}, perfTarget:{v:25,min:15,max:120,step:5,label:'Target frame rate',keep:true}, perfHud:{v:true,label:'Show what the director is doing',keep:true}, treeSprites:{v:true,label:'Far trees as flat sprites',keep:true} },
     Camera:{ camMode:{v:GE_CAM[0],options:GE_CAM,label:'Camera mode (double-tap the view to switch)'}, flyDive:{v:true,label:'Fly camera can dive under water'}, camDist:[560,15,2400000,1,'Camera distance (m; pinch out as far as the whole planet)'], orbit:[.75,-3.14,3.14,.01,'Orbit (rad)'], pitch:[26,4,85,.5,'Pitch°'], tx:[10,-900,900,.5,'Target X (m)'], tz:[10,-900,900,.5,'Target Z (m)'], ty:[0,0,400,1,'Target height above the ground (m)'], fov:[50,25,90,1,'Field of view°'], autoOrbit:[.012,0,.3,.002,'Auto orbit (rad/s)'],
@@ -434,7 +441,7 @@ const GameEngine={
         precision highp float; in vec3 vP; out vec4 o; void main(){ o=vec4(0.); }`,TVS),
       terrain:geProgram(GE_HEAD+`in vec3 vP; layout(location=0) out vec4 o0; ${GE_COMMON}
         uniform sampler2D uT,uW,uSh,uPlants,uPlants2; uniform vec4 uMA[${GE_NL}],uMB[${GE_NL}],uPal[${GE_NL}],uBrush; uniform vec4 uSw; uniform float uBeachH,uRockS,uSnowH,uBlend,uBlendN,uCaust,uWetI,uClipY; uniform int uView,uSteep,uN,uClip;
-        uniform sampler2DArray uMat,uMat2; uniform sampler2D uRel,uRelM,uMac; uniform vec3 uMacD; uniform int uBake; uniform float uHB,uBump,uLodD,uNrm,uPar,uRelK,uRelO,uRelS; uniform vec3 uTS; float gH,gDist,gRo,gAo; vec3 gN,gE; vec2 gNx,gPo;
+        uniform sampler2DArray uMat,uMat2; uniform sampler2D uRel,uRelM,uMac; uniform vec3 uMacD; uniform int uBake; uniform float uHB,uBump,uLodD,uNrm,uPar,uRelK,uRelO,uRelS; uniform vec3 uTS; float gH,gDist,gRo,gAo; vec3 gN,gE; vec2 gNx,gPo;${GE_PRINT_FS}
         /* one tileable material per id (albedo + height in alpha). Rock is triplanar so cliffs do not stretch; a second, larger-scale sample and slow noise hide the repeat */
         vec2 gDx,gDy;
         /* a tile sampled without a visible repeat (after Inigo Quilez): slow noise picks two of eight shifted copies and cross-fades them, keeping the stronger features */
@@ -519,12 +526,12 @@ const GameEngine={
             swF=clamp(front*(.45+.9*lace)+swS*(ph<.3?.22*lace:.5*smoothstep(.45,.8,strk)*(1.-up)*up*2.),0.,1.)*smoothstep(.02,.1,sh.g);
             wet=max(wet,max(swS,(1.-smoothstep(uSw.x*.75,uSw.x*1.35+.2,hsw+(nz-.5)*.3))*.9)); }
           col*=1.-.42*wet; ro=mix(ro,.06,wet); if(swS>0.) col=mix(col,col*vec3(.72,.9,.94),swS*.6);
-          int ci; float shd=geShadow(vP,n,ci), nl=max(dot(n,uSunL),0.); vec3 sun=uSunC*nl*shd+geSpot(vP,n);
+          ${GE_PRINT_MAIN}int ci; float shd=geShadow(vP,n,ci)*prS, nl=max(dot(n,uSunL),0.); vec3 sun=uSunC*nl*shd+geSpot(vP,n);
           if(uUW.x>.5&&du>0.) sun*=exp(-uUWs*du/max(uUWr.y,.2));   /* the water column dims the sun on the seabed (the view from above gets its absorption from the water shader) */
           if(du>.03){ vec2 cp=vP.xz*.55; float ca=noise(vec3(cp+uTime*.35,uTime*.5)), cb=noise(vec3(cp*1.7-uTime*.3+4.,uTime*.4)); sun*=1.+pow(max(1.-abs(ca-cb)*2.,0.),8.)*uCaust*3.*exp(-du*.2)*smoothstep(.03,.5,du); }
           float spec=pow(max(dot(n,normalize(uSunL-V)),0.),mix(12.,160.,1.-ro))*(1.-ro)*(1.-ro)*.6*nl*shd;   /* dry ground barely glints; wet ground shines */
           float t3=tx*3., ao=clamp(1.-((texture(uT,uc-vec2(t3,0.)).r+texture(uT,uc+vec2(t3,0.)).r+texture(uT,uc-vec2(0.,t3)).r+texture(uT,uc+vec2(0.,t3)).r)*.25-t.r)/(cell*3.)*1.5,.4,1.); ao*=mix(1.,rl.z,uRelO);
-          vec3 lit=col*(sun*mix(1.,ao,.35)+mix(uAmbG,uAmbS,n.y*.5+.5)*ao)+uSunC*spec; bool fin=uView==0||uView==7;
+          vec3 lit=col*(sun*mix(1.,ao,.35)+mix(uAmbG,uAmbS,n.y*.5+.5)*ao)+uSunC*spec; if(prW>0.) lit+=uAmbS*1.4*prW*(.03+.97*pow(1.-max(dot(n,-V),0.),5.));   /* water seeped into a print mirrors the sky */ bool fin=uView==0||uView==7;
           if(swF>0.) lit=mix(lit,uSunC*(.25+.75*shd)*max(uSunL.y*.8+.2,0.)*.32+uAmbS*.9,swF);
           if(uView==7&&ci>=0) lit*=ci==0?vec3(1.,.5,.5):ci==1?vec3(.5,1.,.5):ci==2?vec3(.5,.6,1.):vec3(1.,1.,.4);
           if(!fin){ float lam=.45+.55*max(dot(n,normalize(vec3(.4,.8,.3))),0.); vec3 m=vec3(.3);

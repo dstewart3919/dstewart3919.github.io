@@ -13,6 +13,7 @@ Read this instead of the engine code. From the test client: `python3 tools/ge.py
 | `GE.objects()` / `GE.clearObjects()` | List or remove the added objects. |
 | `GE.height(x,z)` / `GE.water(x,z)` | Ground and water level, in metres. |
 | `GE.probe()` | Numbers: fps, calls, tris, texture MB, plant counts, camera, weather, sky, compiled-out features, pass times, errors. |
+| `GE.prints()` | Footprints: how many are in the map round the player, the map size, how many are still settling, and the ground under the player (`wetSand`, `shore`, `sand`, `snow`, `mud`, `dirt`, `grass`...) with its print depth in cm. |
 | `GE.profile(30)` | Promise of `{pass: ms}` over 30 frames. Phones work too; there are no GPU timers. |
 | `GE.scene()` / `GE.load(scene)` | What differs from the defaults (plus added objects) as JSON, and back. |
 | `GE.link()` | Address that opens this exact scene (`#game_engine&ge=...`). |
