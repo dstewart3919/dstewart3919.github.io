@@ -8,11 +8,11 @@ Object.assign(GameEngine,{
   /* the analytic sea's height at x,z (the same seven waves as geWave in GE_WAVES), for the camera and the physics */
   waveJS(x,z,P,t){ const wk=(P.windSpeed??10)/10, D=Math.PI/180; let h=0, a=P.waveH*wk, L=P.waveL;
     for(let i=0;i<7;i++){ const ang=P.wind*D+((i*.618)%1-.5)*1.9, k=6.2832/L, ph=(Math.cos(ang)*x+Math.sin(ang)*z)*k-Math.sqrt(9.8*k)*t+i*2.4, sn=.5+.5*Math.sin(ph); h+=a*(2*Math.pow(sn,1.7)-1); a*=.72; L*=.63; } return h; },
-  uwU(P,eye){ const S=this.uw||(this.uw={under:false,wetT:-99}), lvl=this.stillWaterAt?this.stillWaterAt(eye[0],eye[2]):this.waterAt(eye[0],eye[2]); if(!(lvl>-1e6)){ S.under=false; return {uUW:[0,0,0,0]}; }
+  uwU(P,eye){ const S=this.uw||(this.uw={under:false,wetT:-99}), lvl=this.stillWaterAt?this.stillWaterAt(eye[0],eye[2]):this.waterAt(eye[0],eye[2]); if(!(lvl>-1e6)){ S.under=false; S.mode=0; return {uUW:[0,0,0,0]}; }
     const sea=!!(this.baseWater&&lvl===0), fft=P.seaModel===GE_SEAS[1]&&this.oc&&this.oc.SP, k=sea?1:0, wk=(P.windSpeed??10)/10, amp=k*(fft?this.oc.SP.Hs*.9:P.waveH*wk*1.7);
     const hc=lvl+(k&&this.seaWave?this.seaWave(eye[0],eye[2]):0), under=S.under?eye[1]<hc+.08:eye[1]<hc-.6;   /* with a little hysteresis, as the example has */
     if(S.under&&!under) S.wetT=this.time; S.under=under;
-    const near=Math.abs(eye[1]-lvl)<amp+1.3, wet=under?0:clamp(1-(this.time-S.wetT)/5,0,1), mode=near?2:under?1:0;
+    const near=Math.abs(eye[1]-lvl)<amp+1.3, wet=under?0:clamp(1-(this.time-S.wetT)/5,0,1), mode=near?2:under?1:0; S.mode=mode;
     if(!mode&&!wet) return {uUW:[0,lvl,k,0]};
     /* the light under water (the example's computeLight, scaled to this engine's sun) */
     const L=this.sunL||[0,1,0], sc=this.sunCol||[1,1,1], am=this.ambS||[.3,.4,.6], sinEl=Math.max(L[1],.02), Lin=[0,1,2].map(c=>sc[c]*sinEl*.5+am[c]*1.2), tint=[.03,.25,.32];
