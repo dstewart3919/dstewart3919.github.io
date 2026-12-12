@@ -11,4 +11,4 @@ Everything is in `index.html`: the material library runs in Web Workers built fr
 
 Live: https://dstewart3919.github.io/parallax-texture-generator/sandbox.html
 
-Press boot prints, paw prints, tyre tracks and finger lines into sand, snow or mud, rendered with parallax occlusion mapping on a single flat quad. The height field is a GPU-generated tiling material plus a 1024² deformation map that each stroke stamps into, with per-material rims, settling (sand slumps, mud oozes and fills with water) and soft heightfield self-shadows. Everything is in `sandbox.html`.
+Press boot prints, paw prints, tyre tracks and finger lines into sand, snow, mud or dirt, rendered with parallax occlusion mapping on a single flat quad. The height field is a GPU-generated tiling material plus a 1024² deformation map that each stroke stamps into, with per-material rims, settling (sand slumps, mud oozes and fills with water) and soft heightfield self-shadows. Everything is in `sandbox.html`.

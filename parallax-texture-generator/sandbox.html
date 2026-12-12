@@ -105,6 +105,7 @@ button,select,input{font:inherit;color:inherit}
         <button type="button" data-v="sand">Sand</button>
         <button type="button" data-v="snow">Snow</button>
         <button type="button" data-v="mud">Mud</button>
+        <button type="button" data-v="dirt">Dirt</button>
       </div>
       <p class="note" id="matNote"></p>
     </section>
@@ -197,7 +198,7 @@ void main(){
     alb = vec3(0.87, 0.91, 0.96) * (0.95 + 0.08 * (f - 0.5) + 0.03 * (g - 0.5));
     alb = mix(alb, vec3(0.72, 0.8, 0.93), smoothstep(0.5, 0.2, h) * 0.35);
     ro = 0.55 + 0.15 * (f - 0.5); sp = g2 > 0.972 ? 0.1 + 0.9 * grain(uv, 15) : 0.0;
-  } else {                  // mud: lumps, glossy wet hollows, a few embedded pebbles
+  } else if (mat == 2) {    // mud: lumps, glossy wet hollows, a few embedded pebbles
     float g = fbm(uv, 3.0, 5, 21), d = fbm(uv, 12.0, 4, 22), f = fbm(uv, 40.0, 3, 23), gr = grain(uv, 24);
     h = 0.5 + 0.6 * (g - 0.5) + 0.3 * (d - 0.5) + 0.1 * (f - 0.5) + 0.04 * (gr - 0.5);
     float wet = smoothstep(0.48, 0.3, h);
@@ -209,6 +210,23 @@ void main(){
       float pb = smoothstep(r, r * 0.55, dd);
       h += 0.3 * pb * sqrt(max(0.0, 1.0 - dd * dd / (r * r)));
       alb = mix(alb, vec3(0.4, 0.38, 0.35) * (0.6 + 0.6 * hsh(cc, 35)), pb); ro = mix(ro, 0.55, pb);
+    }
+  } else {                  // dirt: dry crumbly loam, clods, small stones, dark organic flecks
+    float g = fbm(uv, 4.0, 5, 41), d = fbm(uv, 20.0, 4, 42), f = fbm(uv, 70.0, 3, 43), gr = grain(uv, 44), g2 = grain(uv, 45);
+    h = 0.5 + 0.45 * (g - 0.5) + 0.3 * (d - 0.5) + 0.16 * (f - 0.5) + 0.07 * (gr - 0.5);
+    alb = vec3(0.42, 0.33, 0.24) * (0.8 + 0.35 * d + 0.18 * (f - 0.5) + 0.14 * (gr - 0.5));
+    alb = mix(alb, vec3(0.5, 0.45, 0.4), smoothstep(0.55, 0.75, g) * 0.35);       // dry, dusty high spots
+    if (g2 > 0.975) alb *= 0.45;                                                     // organic flecks
+    ro = 0.9;
+    vec2 c = uv * 64.0, cf = fract(c); ivec2 cc = ivec2(mod(floor(c), 64.0));
+    float hc = hsh(cc, 51);
+    if (hc < 0.35){                                                                  // clods and stones
+      vec2 o = vec2(hsh(cc, 52), hsh(cc, 53)) * 0.4 + 0.3; float r = 0.1 + 0.16 * hsh(cc, 54), dd = length(cf - o);
+      float pb = smoothstep(r, r * 0.6, dd), dome = sqrt(max(0.0, 1.0 - dd * dd / (r * r)));
+      bool stone = hc < 0.07;
+      h += (stone ? 0.32 : 0.22) * pb * dome;
+      alb = stone ? mix(alb, vec3(0.52, 0.5, 0.47) * (0.6 + 0.6 * hsh(cc, 55)), pb) : mix(alb, alb * (0.85 + 0.25 * hsh(cc, 56)), pb);
+      ro = mix(ro, stone ? 0.6 : 0.95, pb);
     }
   }
   h = clamp(h, 0.0, 1.0);
@@ -493,6 +511,9 @@ const MATS = {
   mud:  { id: 2, baseAmp: .016, rim: .8, edge: .0025, tread: .75, kick: .1, lumpy: .25, relax: 2, talus: .0035, rate: .06, settle: 7, seep: .55, depth: 4,
           compTint: [.7, .68, .66], deepTint: [.72, .68, .64], deepScale: .045, compRough: .22, wrap: .05, water: 1, spark: 0, aoK: 8,
           note: 'Pushed aside, not compressed: tall smooth rims and sharp tread. Water seeps into deep prints after a moment.' },
+  dirt: { id: 3, baseAmp: .016, rim: .5, edge: .003, tread: .6, kick: .45, lumpy: 1, relax: 1, talus: .0039, rate: .15, settle: 1.6, seep: 0, depth: 2.5,
+          compTint: [.74, .68, .64], deepTint: [.68, .62, .58], deepScale: .035, compRough: .72, wrap: .08, water: 0, spark: 0, aoK: 7,
+          note: 'Dry, crumbly soil: clumpy rims and kicked-out clods. Walls crumble a little but hold steeper than sand, and pressed soil turns darker and smoother.' },
 };
 const TOOLS = {
   finger: { type: 0, cont: true, spacing: .18, size: 3, min: 1, max: 20, dmul: 1, speed: .9, label: 'Width' },
