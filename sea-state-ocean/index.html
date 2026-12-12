@@ -1538,6 +1538,7 @@ uniform float uDraft;
 uniform float uBeamA[16];
 uniform vec4 uFoamSrc;
 uniform float uFoamDecay;
+uniform float uFoamQ;
 uniform float uVisc;
 layout(location = 0) out vec4 o;
 float beamAt(float z){
@@ -1585,8 +1586,11 @@ void main(){
   src += uFoamSrc.y * smoothstep(-0.3, 0.1, side) * (1.0 - smoothstep(0.25, 1.1, side)) * smoothstep(-2.5, 0.5, lz) * (1.0 - smoothstep(3.4, 4.5, lz));
   src += uFoamSrc.z * smoothstep(-0.4, 0.2, side) * (1.0 - smoothstep(0.5, 2.4, side)) * step(-4.8, lz) * step(lz, 5.2);
   float near = 1.0 - smoothstep(18.0, 45.0, length(d));
-  src += (max(c.x - 0.06, 0.0) * 9.0 * uFoamSrc.w + max(g - 0.22, 0.0) * 4.0) * near;
-  float fn = c.z * exp(-uFoamDecay * uDt) + src * uDt;
+  // only crests tall enough to break, or slopes steep enough to spill, whiten near the hull; low wake ridges stay clear
+  src += (max(c.x - 0.3, 0.0) * 9.0 * uFoamSrc.w + max(g - 0.22, 0.0) * 4.0) * near;
+  // Aerated white water collapses fast and leaves a long, thin trail: thick foam also decays in proportion to
+  // itself, so the boil behind the transom stays dense for a few metres and then breaks into lace.
+  float fn = c.z * exp(-uFoamDecay * uDt) / (1.0 + uFoamQ * c.z * uDt) + src * uDt;
   fn = mix(fn, (nx1.z + nx0.z + nz1.z + nz0.z) * 0.25, 0.05);
   o = vec4(hn * edge, c.x * edge, min(fn, 2.0) * edge, pr);
 }`;
@@ -2477,8 +2481,10 @@ function wakeStep(dt) {
     use(P.wake, {
       uW: W.st[W.cur], uKer: W.ker, uN: W.N, uP: W.P, uShift: [clamp(sh[0], -W.N, W.N), clamp(sh[1], -W.N, W.N)], uOrigin: [W.ox * W.dx, W.oz * W.dx],
       uDx: W.dx, uDt: stp, uAlpha: 0.07, uBP: [B.M[12], B.M[13], B.M[14]], uBF: [fx, fz], uBR: [l[0] / ll, l[2] / ll], uDraft: B.pdraft * (1 + 1.5 * clamp(B.speed / 7, 0, 1)), uBeamA: B.beam,
-      uFoamSrc: [B.sternWet * (0.5 + 1.1 * Math.abs(B.throttle) + B.speed / 9) * 1.6, clamp((B.speed - 2.5) / 8, 0, 1.4) * 2.4 * Math.min(1, B.wet * 20), Math.min(B.slam, 4) * 0.9, clamp(B.speed / 9, 0, 1.2)],
-      uFoamDecay: Math.LN2 / 3.6, uVisc: 0.6 * stp,
+      // Foam only where the boat works the water: jet wash scales with thrust and speed, so an idling or drifting
+      // hull leaves the sea clean, and only a real bow slam (not the bobbing of a boat at rest) throws white water.
+      uFoamSrc: [B.sternWet * (1.1 * Math.abs(B.throttle) * (1 + 0.4 * B.boost) + clamp((B.speed - 1) / 8, 0, 1.3)) * 1.6, clamp((B.speed - 2.5) / 8, 0, 1.4) * 2.4 * Math.min(1, B.wet * 20), clamp(B.slam - 0.6, 0, 4) * 0.9, clamp(B.speed / 9, 0, 1.2)],
+      uFoamDecay: Math.LN2 / 5, uFoamQ: 0.9, uVisc: 0.6 * stp,
     });
     tri();
     W.cur = nx; W.acc -= stp; n++;
