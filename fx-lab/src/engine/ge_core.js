@@ -302,14 +302,20 @@ const GameEngine={
 #ifdef GE_FFTSEA
         uniform sampler2D uFC;
 #endif
-        /* the water surface height above a point (the still level plus the waves there) */
-        float uwLevel(vec2 x){
+        /* the sea surface exactly as the water mesh draws it: the waves at the mesh's own vertices (uUWg = cell size, half the map, N, stride), faded by the ocean mask and
+           the depth there as the mesh's vertex shader fades them, blended across the cell. The waterline and the swimmer then agree with what is on screen. */
+        uniform sampler2D uWT,uWW; uniform vec4 uUWg;
+        float uwVert(ivec2 c){ vec2 x=(vec2(c)+.5)*uUWg.x-uUWg.y; vec4 t=texelFetch(uWT,c,0); float d=texelFetch(uWW,c,0).r, k=t.a*smoothstep(.3,4.,d); if(k<=0.) return 0.;
 #ifdef GE_FFTSEA
-          return uUW.y+geFH(x)*uUW.z;
+          vec3 lod=log2(max(vec3(uUWg.x*uUWg.w)/(uFL.xyz/uFL.w),vec3(1.))); vec2 u=x; for(int i=0;i<3;i++){ vec3 dd=textureLod(uFD,vec3(u/uFL.x,0.),lod.x).xyz+textureLod(uFD,vec3(u/uFL.y,1.),lod.y).xyz; u=x-dd.xz; } return geFD(u,lod).y*k;
 #else
-          vec2 g; float c; return uUW.y+geWave(x,uTime,g,c)*uUW.z;
+          vec2 g; float cr; return geWave(x,uTime,g,cr)*k;
 #endif
         }
+        float uwLevel(vec2 x){ if(max(abs(x.x),abs(x.y))>uUWg.y) return uUW.y;   /* past the map the sea is the planet's flat surface */
+          float st=uUWg.w, N=uUWg.z; vec2 u=(x+uUWg.y)/uUWg.x-.5, i0=floor(u/st)*st, f=clamp((u-i0)/st,0.,1.); ivec2 c=ivec2(clamp(i0,vec2(0.),vec2(N-1.))), e=ivec2(int(st));
+          ivec2 c1=min(c+ivec2(e.x,0),ivec2(int(N)-1)), c2=min(c+ivec2(0,e.y),ivec2(int(N)-1)), c3=min(c+e,ivec2(int(N)-1));
+          return uUW.y+mix(mix(uwVert(c),uwVert(c1),f.x),mix(uwVert(c2),uwVert(c3),f.x),f.y)*uUW.z; }
         float uwCaus(vec2 sp,float dep){
 #ifdef GE_FFTSEA
           return textureLod(uFC,sp/uFL.y,clamp(log2(1.+dep*.35),0.,5.)).g;   /* the FFT ocean's own caustics map */
