@@ -66,7 +66,7 @@ function geUse(P,uni){
     P.p=v.p; P.u=v.u; P.vf=K; } }
   gl.useProgram(P.p); const L=P.u, C=L.__c||(L.__c={}); let unit=0;
   for(const k in uni){ const loc=L[k]; if(loc==null||k==='__c') continue; const v=uni[k];
-    if(v&&v.tex){ gl.activeTexture(gl.TEXTURE0+unit); gl.bindTexture(v.arr?gl.TEXTURE_2D_ARRAY:gl.TEXTURE_2D,v.tex); if(C[k]!==unit){ gl.uniform1i(loc,unit); C[k]=unit; } unit++; continue; }
+    if(v&&v.tex){ gl.activeTexture(gl.TEXTURE0+unit); gl.bindTexture(v.arr?gl.TEXTURE_2D_ARRAY:v.d3?gl.TEXTURE_3D:gl.TEXTURE_2D,v.tex); if(C[k]!==unit){ gl.uniform1i(loc,unit); C[k]=unit; } unit++; continue; }
     if(typeof v==='number'){ if(C[k]!==v||GE_NOCACHE[k]){ gl.uniform1f(loc,v); C[k]=v; } continue; }
     if(v&&v.i!==undefined){ if(C[k]!==v.i||GE_NOCACHE[k]){ gl.uniform1i(loc,v.i); C[k]=v.i; } continue; }
     if(v&&v.u4){ gl.uniform4uiv(loc,v.u4); continue; }   /* uvec4 arrays (bit masks): small, set every time */
@@ -84,14 +84,36 @@ const GE_BEND=`
      centre (the map is an azimuthal-equidistant chart of the planet). Only gl_Position is bent: shading, shadows and every map lookup stay in map coordinates. 0 = flat. */
   vec3 geBend(vec3 p){ if(uBendR<=0.) return p; float s=length(p.xz); if(s<1e-4) return p; float th=s/uBendR, hf=sin(th*.5), k=(uBendR+p.y)*sin(th)/s; return vec3(p.x*k,p.y*cos(th)-2.*uBendR*hf*hf,p.z*k); }`;
 const GE_FLARES=['Off','Cinematic (ghosts and halo)','Anamorphic streak','Starburst','Soft glare','Lens chain (from Lens Flare)','Hexagon aperture ghosts','Dirty lens','Sci-fi blue streak'];
+/* the terrain's value noise read from a small 3D texture instead of worked out from hashes: one filtered read with the interpolation curve applied to the
+   coordinate first (after Inigo Quilez), so it stays as smooth as the lib's noise() and fbm(). The ground shader calls noise about 35 times a pixel: on a GPU a filtered read
+   is far cheaper than eight hashes. A software renderer (SwiftShader) is the other way round, so 'Auto' keeps the computed noise there (GE_NZTEX off). */
+const GE_NOISE_T=`
+#ifdef GE_NZTEX
+uniform highp sampler3D uNz;
+float noiseT(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.-2.*f); return textureLod(uNz,(i+f+.5)*.015625,0.).r; }
+float fbmT(vec3 p,int oc){ float a=.5,s=0.; for(int i=0;i<8;i++){ if(i>=oc)break; s+=a*noiseT(p); p=p*2.03+vec3(1.7,9.2,3.1); a*=.5; } return s; }
+#define noise(x) noiseT(x)
+#define fbm(p,o) fbmT(p,o)
+#endif
+`;
 const GE_GRID=`
-  uniform int uN,uStride; uniform float uS,uFar;
-  /* grid vertex from gl_VertexID. The grid is cut into 16 x 16 buckets and its vertices are numbered bucket by bucket, so any run of buckets is one contiguous draw:
-     only the buckets in view (or, for water, the ones that hold water) are sent. The outer ring of vertices is pushed far out as a skirt (sea / plain to the horizon). */
-  ivec2 geCell(out bool edge){ int CS=16/uStride, M=16*CS, q=gl_VertexID/6, k=gl_VertexID%6, ci=q/(CS*CS), lq=q-ci*CS*CS; ivec2 cc=ivec2(ci%16,ci/16)*CS+ivec2(lq%CS,lq/CS)+ivec2((k==1||k==2||k==4)?1:0,(k==2||k==4||k==5)?1:0);
-    edge=cc.x==0||cc.y==0||cc.x==M||cc.y==M; return min(cc*uStride,ivec2(uN-1)); }
+  uniform int uN,uStride; uniform float uS,uFar; uniform uvec4 uBL[16];
+  /* grid point from gl_VertexID. It is drawn through an index buffer, so each point is shaded once instead of once per triangle corner. The grid is cut into 16 x 16
+     buckets and its points are numbered bucket by bucket, so any run of buckets is one contiguous range of indices: only the buckets in view (or, for water, the ones
+     that hold water) are sent. uStride = this draw's spacing in cells. Terrain detail levels: uBL holds each bucket's level (log2 of its spacing). A point on the edge
+     next to a coarser bucket that the coarser bucket does not have is folded onto the nearest point it does have (same texel, so the same position bit for bit): the two
+     edges are then the same segments, with no T-junctions, so no cracks and no sparkling pixels along them. The outer ring of points is pushed far out as a skirt
+     (sea / plain to the horizon). geT stays 0: kept so callers can blend between two points if a mesh ever needs it. */
+  ivec2 geC1; float geT;
+  int geLv(int b){ return int((uBL[b>>4][(b>>2)&3]>>(8u*uint(b&3)))&255u); }
+  ivec2 geCell(out bool edge){ int CS=16/uStride, V=CS+1, b=gl_VertexID/(V*V), l=gl_VertexID-b*V*V; ivec2 bc=ivec2(b%16,b/16), lc=ivec2(l%V,l/V), g=bc*16+lc*uStride;
+    edge=g.x==0||g.y==0||g.x==256||g.y==256; geT=0.; geC1=ivec2(0); bool ex=lc.x==0||lc.x==CS, ez=lc.y==0||lc.y==CS;
+    if(ex!=ez){ int nb=ex?(lc.x==0?(bc.x>0?b-1:-1):(bc.x<15?b+1:-1)):(lc.y==0?(bc.y>0?b-16:-1):(bc.y<15?b+16:-1));
+      if(nb>=0){ int ns=1<<geLv(nb); if(ns>uStride){ int z=ex?g.y:g.x, z0=z/ns*ns, zz=(z-z0)*2<=ns?z0:z0+ns; if(ex) g.y=zz; else g.x=zz; } } }
+    return min(g,ivec2(uN-1)); }
   vec2 geXZ(ivec2 c,bool edge){ vec2 p=((vec2(c)+.5)/float(uN)-.5)*uS; return edge?p*uFar:p; }`;
 const GE_SEAS=['Engine sea (analytic waves)','FFT ocean (sea state)'];
+const GE_POM=['Auto (occlusion while the frame rate allows)','Occlusion (near)','Offset (one step)'], GE_NZ=['Auto','Texture (fast on GPUs)','Computed (fast on software renderers)'];
 const GE_PRINT_RES=['Phone (512 px over 12 m)','Normal (1024 px over 16 m)','High (2048 px over 24 m)'];   /* footprint map size and reach (ge_prints.js) */   /* the sea model (ge_ocean.js has the FFT ocean) */
 const GE_WAVES=`
   uniform float uWaveH,uWaveL,uWind;
@@ -223,7 +245,7 @@ const GameEngine={
     'Mapping rules':{ beachH:[4.5,0,14,.1,'Beach: up to (m above sea)'], rockSlope:[.36,.05,.9,.01,'Rock: slopes steeper than (0\u20131; 0.36 is about 50\u00b0)'], snowH:[95,10,400,1,'Snow: above (m) where no climate biome is painted'], blend:[3,1,8,.5,'Blend zone between textures (cells)'], blendN:[1.6,0,4,.05,'Blend edge noise (cells)'],
       steepRock:{v:true,label:'Painted areas: steep slopes still turn to rock'}, wet:[1,0,2,.01,'Wet shoreline (wet sand / wet rock)'],
       ...Object.fromEntries(GE_LAYERS.slice(1).map(l=>[l[1],{v:l[2],options:GE_TX(l[3]),label:l[0]+' texture'}])),
-      texScale:[2.4,.5,8,.1,'Texture tile size (\u00d7)'], texBlend:[.4,0,1,.01,'Height blend at texture edges (0 = plain fade)'], texBump:[.06,0,.5,.01,'Extra relief where textures blend'], texNormal:[1,0,3,.05,'Normal map strength (\u00d7)'], parallax:[1.8,0,4,.05,'Parallax depth (\u00d7; ground, roads, objects)'], texRes:{v:'256',options:['256','512'],label:'Texture resolution',keep:true}, texCompress:{v:true,label:'Compress ground textures (ETC2 on phones, DXT5 on desktops: a quarter of the memory)',keep:true} },
+      texScale:[2.4,.5,8,.1,'Texture tile size (\u00d7)'], texBlend:[.4,0,1,.01,'Height blend at texture edges (0 = plain fade)'], texBump:[.06,0,.5,.01,'Extra relief where textures blend'], texNormal:[1,0,3,.05,'Normal map strength (\u00d7)'], parallax:[1.8,0,4,.05,'Parallax depth (\u00d7; ground, roads, objects)'], groundPom:{v:GE_POM[0],options:GE_POM,label:'Ground parallax (occlusion: near the camera the view is marched into the texture, so pebbles, ripples and stones stand out and hide what is behind them)',keep:true}, texRes:{v:'256',options:['256','512'],label:'Texture resolution',keep:true}, texCompress:{v:true,label:'Compress ground textures (ETC2 on phones, DXT5 on desktops: a quarter of the memory)',keep:true} },
     Climate:{ seaTemp:[26,-10,40,.5,'Temperature at sea level (°C)'], lapse:[.3,0,1,.01,'Colder with height (°C per m)'], tempVar:[4,0,15,.5,'Warm and cool patches (°C)'], rain:[.55,0,1,.01,'Rainfall (0 dry \u2013 1 wet)'], rainShadow:[1,0,3,.05,'Wet windward slopes, dry lee (uses wind direction)'],
       autoClimate:{v:true,label:'Re-apply biomes when these change'} },
     Plants:{ plants:{v:true,label:'Show plants'}, conifer:{v:GE_CONIFERS[0],options:GE_CONIFERS,label:'Conifer map grows'}, broadleaf:{v:'Broadleaf (oak)',options:GE_BROAD,label:'Broadleaf map grows'}, bush:{v:'Rounded shrub',options:DP.tree.BUSH_PRESETS,label:'Bush map grows'},
@@ -238,9 +260,9 @@ const GameEngine={
       prints:{v:true,label:'Footprints in soft ground (deep in wet sand, mud and snow; faint on dirt and grass; none on rock, roads and ice)'}, printDepth:{v:1,min:.2,max:3,step:.05,label:'Footprints: depth (\u00d7)',when:P=>P.prints!==false},
       printSettle:{v:true,label:'Footprints settle (dry sand slumps, mud oozes, water seeps into deep prints)',when:P=>P.prints!==false}, printRes:{v:GE_PRINT_RES[1],options:GE_PRINT_RES,label:'Footprints: detail (map size and how far round the player)',when:P=>P.prints!==false,keep:true},
       floaters:{v:true,label:'Floating objects (3 giant, the rest small)'}, playHud:{v:true,label:'Show buckets and physics in the read-out',keep:true} },
-    Performance:{ perf:{v:'Auto (director)',options:['Auto (director)','All on','All off'],label:'Performance techniques',keep:true}, perfTarget:{v:25,min:15,max:120,step:5,label:'Target frame rate',keep:true}, perfHud:{v:true,label:'Show what the director is doing',keep:true}, treeSprites:{v:true,label:'Far trees as flat sprites',keep:true} },
+    Performance:{ perf:{v:'Auto (director)',options:['Auto (director)','All on','All off'],label:'Performance techniques',keep:true}, perfTarget:{v:25,min:15,max:120,step:5,label:'Target frame rate',keep:true}, perfHud:{v:true,label:'Show what the director is doing',keep:true}, treeSprites:{v:true,label:'Far trees as flat sprites',keep:true}, groundNoise:{v:GE_NZ[0],options:GE_NZ,label:'Ground noise (the ground shader\'s colour drift and borders; Auto reads it from a small texture on a GPU and works it out on a software renderer)',keep:true} },
     Camera:{ camMode:{v:GE_CAM[0],options:GE_CAM,label:'Camera mode (double-tap the view to switch)'}, flyDive:{v:true,label:'Fly camera can dive under water'}, camDist:[560,15,2400000,1,'Camera distance (m; pinch out as far as the whole planet)'], orbit:[.75,-3.14,3.14,.01,'Orbit (rad)'], pitch:[26,4,85,.5,'Pitch°'], tx:[10,-900,900,.5,'Target X (m)'], tz:[10,-900,900,.5,'Target Z (m)'], ty:[0,0,400,1,'Target height above the ground (m)'], fov:[50,25,90,1,'Field of view°'], autoOrbit:[.012,0,.3,.002,'Auto orbit (rad/s)'],
-      meshRes:{v:'Full (256)',options:['Full (256)','Half (128)'],label:'Terrain mesh',keep:true}, aa:{v:true,label:'Anti-aliasing (FXAA)',keep:true} }
+      meshRes:{v:'Full (256)',options:['Full (256)','Half (128)'],label:'Terrain mesh',keep:true}, meshLod:{v:true,label:'Terrain detail levels (fewer triangles on flat and far ground; the shading keeps full detail; the water keeps every vertex)',keep:true}, meshErr:{v:3,min:.25,max:8,step:.25,label:'Terrain detail levels: largest shape error allowed (pixels; the per-pixel shading hides it)',when:P=>P.meshLod!==false,keep:true}, aa:{v:true,label:'Anti-aliasing (FXAA)',keep:true} }
   },
   postDefaults:{bloom:.5,bloomThresh:1.35,rays:.15,raySamples:40,vignette:.15,sharpen:.25},
   presets:{ 'Island demo: ocean, waterfall, streams':{}, 'Waterfall close-up':{camDist:170,tx:78,tz:52,orbit:2.2,pitch:14,autoOrbit:0}, 'Stream to the sea':{camDist:190,tx:238,tz:-290,orbit:1.3,pitch:20,autoOrbit:0}, 'Ring road and flowers':{camDist:110,tx:250,tz:150,orbit:.4,pitch:16,autoOrbit:0}, 'Marsh':{camDist:160,tx:-160,tz:200,orbit:-.6,pitch:20,autoOrbit:0},
@@ -256,7 +278,7 @@ const GameEngine={
   init(){ const N=GE_N;
     const TVS=`#version 300 es
       precision highp float; precision highp int; precision highp sampler2D; invariant gl_Position; uniform sampler2D uT; uniform mat4 uVP; ${GE_GRID} ${GE_BEND} out vec3 vP;
-      void main(){ bool e; ivec2 c=geCell(e); vec2 xz=geXZ(c,e); vP=vec3(xz.x,texelFetch(uT,c,0).r,xz.y); gl_Position=uVP*vec4(geBend(vP),1.); }`;
+      void main(){ bool e; ivec2 c=geCell(e); vec2 xz=geXZ(c,e); float h=texelFetch(uT,c,0).r; if(geT>0.){ xz=mix(xz,geXZ(geC1,e),geT); h=mix(h,texelFetch(uT,geC1,0).r,geT); } vP=vec3(xz.x,h,xz.y); gl_Position=uVP*vec4(geBend(vP),1.); }`;
     const WVS=`#version 300 es
       precision highp float; precision highp int; precision highp sampler2D; uniform sampler2D uT,uW; uniform mat4 uVP; uniform float uTime; ${GE_GRID} ${GE_WAVES} ${GE_BEND} out vec3 vP; out vec2 vQ;
       void main(){ bool e; ivec2 c=geCell(e); vec4 t=texelFetch(uT,c,0); float d=texelFetch(uW,c,0).r, y;
@@ -441,15 +463,21 @@ const GameEngine={
         precision highp float; in vec3 vP; out vec4 o; void main(){ o=vec4(0.); }`,TVS),
       terrain:geProgram(GE_HEAD+`in vec3 vP; layout(location=0) out vec4 o0; ${GE_COMMON}
         uniform sampler2D uT,uW,uSh,uPlants,uPlants2; uniform vec4 uMA[${GE_NL}],uMB[${GE_NL}],uPal[${GE_NL}],uBrush; uniform vec4 uSw; uniform float uBeachH,uRockS,uSnowH,uBlend,uBlendN,uCaust,uWetI,uClipY; uniform int uView,uSteep,uN,uClip;
-        uniform sampler2DArray uMat,uMat2; uniform sampler2D uRel,uRelM,uMac; uniform vec3 uMacD; uniform int uBake; uniform float uHB,uBump,uLodD,uNrm,uPar,uRelK,uRelO,uRelS; uniform vec3 uTS; float gH,gDist,gRo,gAo; vec3 gN,gE; vec2 gNx,gPo;${GE_PRINT_FS}
+        uniform sampler2DArray uMat,uMat2; uniform sampler2D uRel,uRelM,uMac; uniform vec3 uMacD; uniform int uBake; uniform float uHB,uBump,uLodD,uNrm,uPar,uPom,uRelK,uRelO,uRelS; uniform vec3 uTS; float gH,gDist,gRo,gAo; vec3 gN,gE; vec2 gNx,gPo;${GE_PRINT_FS}${GE_NOISE_T}
         /* one tileable material per id (albedo + height in alpha). Rock is triplanar so cliffs do not stretch; a second, larger-scale sample and slow noise hide the repeat */
         vec2 gDx,gDy;
         /* a tile sampled without a visible repeat (after Inigo Quilez): slow noise picks two of eight shifted copies and cross-fades them, keeping the stronger features */
+        /* parallax occlusion: from the top of the relief, step the view ray down into the texture until it is under the surface, then interpolate the crossing.
+           d = how far a point at height h shows from its own place, per unit of (h - .5). gPN = steps for this pixel (1 = the single offset step) */
+        float gPN=1.;
+        vec2 pomUV(float L,vec2 u,vec2 d,vec2 dx,vec2 dy){ float st=1./gPN, s=1., sp=1., hp=1.; vec2 q=u+d*.5; float h=textureGrad(uMat,vec3(q,L),dx,dy).a;
+          for(int i=0;i<8;i++){ if(float(i)>=gPN||h>=s) break; sp=s; hp=h; s-=st; q=u+d*(s-.5); h=textureGrad(uMat,vec3(q,L),dx,dy).a; }
+          float a0=sp-hp, a1=s-h; return u+d*(mix(sp,s,clamp(a0/max(a0-a1,1e-4),0.,1.))-.5); }
         vec4 matTex(float L,vec2 uv,float sc){ vec2 q=mat2(.8,.6,-.6,.8)*uv; float k=(noise(vec3(q*.17,L*5.3))*.65+noise(vec3(q.yx*.47+9.,L*2.1))*.35)*8., i=floor(k), f=fract(k);
           /* each copy is shifted and also mirrored, so neighbouring patches never line up */
           vec2 oa=sin(vec2(3.,7.)*i), ob=sin(vec2(3.,7.)*(i+1.)), fa=vec2(mod(i,2.)<1.?1.:-1.,mod(i,4.)<2.?1.:-1.), fc=vec2(mod(i+1.,2.)<1.?1.:-1.,mod(i+1.,4.)<2.?1.:-1.);
           vec2 ua=uv*fa+oa, ub=uv*fc+ob, dxa=gDx*sc*fa, dya=gDy*sc*fa, dxb=gDx*sc*fc, dyb=gDy*sc*fc; vec4 a=textureGrad(uMat,vec3(ua,L),dxa,dya), b=textureGrad(uMat,vec3(ub,L),dxb,dyb);
-          if(dot(gPo,gPo)>0.){ ua+=gPo*sc*fa*(a.a-.5); ub+=gPo*sc*fc*(b.a-.5); a=textureGrad(uMat,vec3(ua,L),dxa,dya); b=textureGrad(uMat,vec3(ub,L),dxb,dyb); }   /* parallax: slide each copy toward the eye by its own height */
+          if(dot(gPo,gPo)>0.){ if(gPN>1.5){ ua=pomUV(L,ua,gPo*sc*fa,dxa,dya); ub=pomUV(L,ub,gPo*sc*fc,dxb,dyb); } else { ua+=gPo*sc*fa*(a.a-.5); ub+=gPo*sc*fc*(b.a-.5); } a=textureGrad(uMat,vec3(ua,L),dxa,dya); b=textureGrad(uMat,vec3(ub,L),dxb,dyb); }   /* parallax: near the camera an occlusion march, further out each copy slides toward the eye by its own height */
           float w=smoothstep(.2,.8,f-.1*((a.r+a.g+a.b)-(b.r+b.g+b.b)));
           if(gDist<uLodD){ vec4 na=textureGrad(uMat2,vec3(ua,L),dxa,dya), nb=textureGrad(uMat2,vec3(ub,L),dxb,dyb); na.xy=(na.xy*2.-1.)*fa; nb.xy=(nb.xy*2.-1.)*fc; vec4 nm=mix(na,nb,w); float fl=1.-smoothstep(uLodD*.55,uLodD,gDist); gNx=nm.xy*fl; gRo=mix(gRo,nm.b,fl); gAo=mix(1.,nm.a,fl); }   /* the generator's normal map, roughness and occlusion */
           return mix(a,b,w); }
@@ -472,7 +500,7 @@ const GameEngine={
           vec4 rl=texture(uRel,uc), rm=texture(uRelM,uc); float rk=uRelK*(1.-smoothstep(.3,1.2,w.r)); vec3 n=normalize(vec3(hL-hR-rl.x*rk*2.*cell,2.*cell,hB-hT-rl.y*rk*2.*cell));
           float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist; float slope=1.-n.y, hs=vP.y-uSea, nz=fbm(vec3(vP.xz*.06,7.),3), du=w.r;
           /* mapping rules (material id 0 = Auto) */
-          gN=n; gDist=dist; gE=-V; gDx=dFdx(vP.xz); gDy=dFdy(vP.xz);
+          gN=n; gDist=dist; gE=-V; gDx=dFdx(vP.xz); gDy=dFdy(vP.xz); gPN=uPom>.5?clamp(ceil(5.*(1.-dist/14.)*(1.25-gE.y)),1.,5.):1.;   /* more steps close up and at low angles; the single offset step past 14 m */
           /* Far ground comes from the baked ground texture: every layer, border and rule below was blended once, from above, into one map with mipmaps.
              A distant pixel does one lookup instead of the whole blend; near the camera the blend runs live, and the two cross-fade between uMacD.x and uMacD.y metres. */
           float mk=uMacD.z*smoothstep(uMacD.x,uMacD.y,dist); vec3 col=vec3(0.), ac=vec3(0.); float ro=.9, hf=.5; vec2 nf=vec2(0.); int top=0;

@@ -31,20 +31,49 @@ Object.assign(GameEngine,{
       const vb=V&&V.box&&V.ch&&V.ch[c]&&V.ch[c].length?V.box[c]:null; if(vb){ x0=Math.min(x0,vb[0]); y0=Math.min(y0,vb[1]); z0=Math.min(z0,vb[2]); x1=Math.max(x1,vb[3]); y1=Math.max(y1,vb[4]); z1=Math.max(z1,vb[5]); }
       if(BR){ const rm=Math.hypot(Math.max(Math.abs(x0),Math.abs(x1)),Math.max(Math.abs(z0),Math.abs(z1))); y0-=rm*rm/(2*BR)*1.1+.5; }   /* on the planet the far corner of a bucket sits lower: its box reaches down to it */
       B.set([x0,y0,z0,x1,y1,z1],c*6); wet[c]=w; }
-    const o=this.bk||{}; this.bk={B,wet,tree:FXR.bvh.build(B,256),ids:new Int32Array(256),vis:o.vis||new Uint8Array(256),visS:o.visS||new Uint8Array(256),visR:o.visR||new Uint8Array(256),nVis:256,nWet:0,tests:0,draws:0}; this.bkDirty=false; },
+    /* detail levels: for each bucket and each coarser spacing (2, 4, 8, 16 cells), the largest gap between the full grid's points and that coarser mesh (same diagonal) */
+    const err=new Float32Array(256*5), lo=new Float32Array(256), hi=new Float32Array(256), Hc=(i,j)=>HW[Math.min(j,N-1)*N+Math.min(i,N-1)];
+    for(let b=0;b<256;b++){ const bx=(b&15)*16, bz=(b>>4)*16; let l=1e9, h=-1e9; for(let j=0;j<=16;j++) for(let i=0;i<=16;i++){ const v=Hc(bx+i,bz+j); if(v<l) l=v; if(v>h) h=v; } lo[b]=l; hi[b]=h;
+      for(let L=1;L<5;L++){ const s=1<<L; let e=0;
+        for(let j=0;j<=16;j++) for(let i=0;i<=16;i++){ const ci=Math.floor(i/s)*s, cj=Math.floor(j/s)*s; if(ci===i&&cj===j) continue; const u=(i-ci)/s, v=(j-cj)/s, h00=Hc(bx+ci,bz+cj), h11=Hc(bx+ci+s,bz+cj+s);
+          const m=u>=v?h00+(Hc(bx+ci+s,bz+cj)-h00)*u+(h11-Hc(bx+ci+s,bz+cj))*v:h00+(h11-Hc(bx+ci,bz+cj+s))*u+(Hc(bx+ci,bz+cj+s)-h00)*v, d=Math.abs(Hc(bx+i,bz+j)-m); if(d>e) e=d; }
+        err[b*5+L]=Math.max(e,err[b*5+L-1]); } }   /* never smaller than the finer level's: a coarser mesh cannot be closer */
+    const o=this.bk||{}; this.bk={B,wet,tree:FXR.bvh.build(B,256),ids:new Int32Array(256),vis:o.vis||new Uint8Array(256),visS:o.visS||new Uint8Array(256),visR:o.visR||new Uint8Array(256),nVis:256,nWet:0,tests:0,draws:0,err,lo,hi,lv:o.lv,lvU:o.lvU}; this.bkDirty=false; },
   /* flags for the buckets a view can see. slot 0 = the camera (kept for plants and the read-out), 1 = scratch for shadow cascades, 2 = the sea mirror */
   bucketsVis(pl,slot){ if(!this.bk||this.bkDirty) this.bucketsBuild(); const K=this.bk, out=slot===0?K.vis:slot===1?K.visS:K.visR;
     if(this.pf&&this.pf.frustum===false){ out.fill(1); if(slot===0){ K.nVis=256; K.tests=0; } return out; }
     out.fill(0); const n=FXR.bvh.frustum(K.tree,pl,K.ids); for(let q=0;q<n;q++) out[K.ids[q]]=1; if(slot===0){ K.nVis=n; K.tests=K.tree.tests; K.draws=0; } return out; },
-  /* draw the grid for the flagged buckets: neighbours in a row go out as one call */
-  /* runs of visible buckets go out as one call each; a run carries on over a gap of a few hidden buckets (their triangles are clipped away, which costs less than another call) */
-  gridDraw(stride,vis,wetOnly){ const K=this.bk, per=(16/stride)*(16/stride)*6, wet=K.wet, all=!wetOnly||this.live, gap=wetOnly?1:3, F=K.rf||(K.rf=new Int32Array(256)), C=K.rc||(K.rc=new Int32Array(256)); let a=-1, last=-1, n=0, nr=0;
-    for(let c=0;c<256;c++){ if(!(vis[c]&&(all||wet[c]))) continue; n++; if(a>=0&&c-last-1>gap){ F[nr]=a*per; C[nr++]=(last+1-a)*per; a=-1; } if(a<0) a=c; last=c; }
-    if(a>=0){ F[nr]=a*per; C[nr++]=(last+1-a)*per; }
-    /* all the runs in one call where the browser can (WEBGL_multi_draw); otherwise one call per run */
-    const md=this._md===undefined?(this._md=gl.getExtension('WEBGL_multi_draw')||null):this._md;
-    if(md&&nr>1){ md.multiDrawArraysWEBGL(gl.TRIANGLES,F,0,C,0,nr); K.draws++; if(gl.__ge){ gl.__ge.c++; for(let r=0;r<nr;r++) gl.__ge.t+=C[r]/3; } } else for(let r=0;r<nr;r++){ gl.drawArrays(gl.TRIANGLES,F[r],C[r]); K.draws++; }
-    if(wetOnly) K.nWet=n; },
+  /* index buffers for the grid, one per spacing (1, 2, 4, 8, 16 cells): each bucket's (16/s + 1)^2 points are numbered in turn, the same way GE_GRID reads gl_VertexID */
+  gridIdx(){ if(this.gIdx) return this.gIdx; const out=[];
+    for(let L=0;L<5;L++){ const CS=16>>L, V=CS+1, per=CS*CS*6, I=new Uint32Array(256*per); let k=0;
+      for(let b=0;b<256;b++){ const o=b*V*V; for(let j=0;j<CS;j++) for(let i=0;i<CS;i++){ const a=o+j*V+i; I[k++]=a; I[k++]=a+1; I[k++]=a+V+1; I[k++]=a; I[k++]=a+V+1; I[k++]=a+V; } }
+      const vao=gl.createVertexArray(); gl.bindVertexArray(vao); const buf=gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,buf); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,I,gl.STATIC_DRAW); out.push({vao,per}); }
+    gl.bindVertexArray(emptyVAO); return this.gIdx=out; },
+  /* draw the grid for the flagged buckets: runs of visible buckets go out as one call each, and a run carries on over a gap of a few hidden buckets (their triangles are
+     clipped away, which costs less than another call). With detail levels (lv, and the program P whose uStride is set per level) each level is its own set of runs,
+     and a run never spans a visible bucket of another level. Returns the triangles sent. */
+  gridDraw(stride,vis,wetOnly,P,lv){ const K=this.bk, wet=K.wet, all=!wetOnly||this.live, gap=wetOnly?1:3, F=K.rf||(K.rf=new Int32Array(256)), C=K.rc||(K.rc=new Int32Array(256)), G=this.gridIdx();
+    const md=this._md===undefined?(this._md=gl.getExtension('WEBGL_multi_draw')||null):this._md, L0=Math.round(Math.log2(stride)), on=c=>vis[c]&&(all||wet[c]); let n=0, tris=0;
+    for(let L=0;L<5;L++){ if(lv?false:L!==L0) continue; const per=G[L].per; let a=-1, last=-1, nr=0;
+      for(let c=0;c<256;c++){ if(!on(c)||(lv&&lv[c]!==L)) continue; n++;
+        if(a>=0){ let br=c-last-1>gap; if(!br&&lv) for(let q=last+1;q<c;q++) if(on(q)){ br=true; break; } if(br){ F[nr]=a*per*4; C[nr++]=(last+1-a)*per; a=-1; } }
+        if(a<0) a=c; last=c; }
+      if(a>=0){ F[nr]=a*per*4; C[nr++]=(last+1-a)*per; }
+      if(!nr) continue;
+      if(lv&&P){ const s=1<<L, u=P.u; gl.uniform1i(u.uStride,s); if(u.__c) u.__c.uStride=s; }
+      gl.bindVertexArray(G[L].vao); for(let r=0;r<nr;r++) tris+=C[r]/3;
+      if(md&&nr>1){ md.multiDrawElementsWEBGL(gl.TRIANGLES,C,0,gl.UNSIGNED_INT,F,0,nr); K.draws++; if(gl.__ge){ gl.__ge.c++; for(let r=0;r<nr;r++) gl.__ge.t+=C[r]/3; } } else for(let r=0;r<nr;r++){ gl.drawElements(gl.TRIANGLES,C[r],gl.UNSIGNED_INT,F[r]); K.draws++; } }
+    gl.bindVertexArray(emptyVAO); if(wetOnly) K.nWet=n; return tris; },
+  /* terrain detail level per bucket: the coarsest spacing whose largest height error (worked out in bucketsBuild) stays under meshErr pixels at the bucket's nearest
+     distance from the eye. Flat ground and far ground get few triangles; slopes near the camera keep every one. The outer ring (the skirt) stays at the base level. */
+  meshLod(P,eye,fov,base){ const K=this.bk; if(!K||!K.err) return null; const lv=K.lv||(K.lv=new Uint8Array(256)), U4=K.lvU||(K.lvU=new Uint32Array(64)), N=GE_N, S=this.S, cs=S/N,
+      pxA=2*Math.tan(fov*.5)/Math.max(1,gl.drawingBufferHeight), tau=P.meshErr??1; U4.fill(0);
+    for(let b=0;b<256;b++){ const bx=b&15, bz=b>>4; let L=base;
+      if(bx>0&&bx<15&&bz>0&&bz<15){ const x0=((bx*16+.5)/N-.5)*S, z0=((bz*16+.5)/N-.5)*S, x1=x0+16*cs, z1=z0+16*cs, y0=K.lo[b], y1=K.hi[b];
+        const dx=Math.max(x0-eye[0],0,eye[0]-x1), dy=Math.max(y0-eye[1],0,eye[1]-y1), dz=Math.max(z0-eye[2],0,eye[2]-z1), lim=tau*Math.max(Math.hypot(dx,dy,dz),1)*pxA;
+        while(L<4&&K.err[b*5+L+1]<=lim) L++; }
+      lv[b]=L; U4[b>>2]|=L<<(8*(b&3)); }
+    K.lvBase=base; return lv; },
 
   /* ---------- world queries for physics ---------- */
   nAt(x,z,o){ const d=this.S/GE_N, nx=this.hAt(x-d,z)-this.hAt(x+d,z), nz=this.hAt(x,z-d)-this.hAt(x,z+d), l=Math.hypot(nx,2*d,nz); o[0]=nx/l; o[1]=2*d/l; o[2]=nz/l; return o; },
