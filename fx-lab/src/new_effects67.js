@@ -50,6 +50,7 @@ Object.assign(GameEngine,{
   nAt(x,z,o){ const d=this.S/GE_N, nx=this.hAt(x-d,z)-this.hAt(x+d,z), nz=this.hAt(x,z-d)-this.hAt(x,z+d), l=Math.hypot(nx,2*d,nz); o[0]=nx/l; o[1]=2*d/l; o[2]=nz/l; return o; },
   cellAt(x,z){ const N=GE_N; return clamp(Math.floor((z/this.S+.5)*N),0,N-1)*N+clamp(Math.floor((x/this.S+.5)*N),0,N-1); },
   /* height of the water surface over a spot, or -1e9 where it is dry */
+  stillWaterAt(x,z){ const c=this.cellAt(x,z); if(this.baseWater&&this.OC[c]) return 0; const WD=this.WD; return WD&&WD[c*4]>.05?this.HW[c]+WD[c*4]:-1e9; },   /* the water level without the sea's waves */
   waterAt(x,z){ const c=this.cellAt(x,z); if(this.baseWater&&this.OC[c]) return this.seaWave?this.seaWave(x,z):0;   /* the open sea moves with its waves (ge_props.js) */ const WD=this.WD; return WD&&WD[c*4]>.05?this.HW[c]+WD[c*4]:-1e9; },
   gripAt(x,z){ const g=GP_GRIP[this.ID[this.cellAt(x,z)]]; return g===undefined?.9:g; },
   /* signed distance from a point to a floating object; the outward normal is written to n */
