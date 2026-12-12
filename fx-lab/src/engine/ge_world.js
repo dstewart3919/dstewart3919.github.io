@@ -128,7 +128,7 @@ Object.assign(GameEngine,{
     const S=this.S, t=this.p.terrain, all=this._all||(this._all=new Uint8Array(256).fill(1));
     gl.bindFramebuffer(gl.FRAMEBUFFER,this.mac.fb); gl.viewport(0,0,res,res); gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); gl.disable(gl.SCISSOR_TEST); gl.colorMask(true,true,true,true); gl.clearColor(.3,.3,.3,.9); gl.clear(gl.COLOR_BUFFER_BIT);
     /* straight down, the world square filling the texture; the far tile size, no close-up detail */
-    geUse(t,{...U,uVP:new Float32Array([2/S,0,0,0, 0,0,-1e-5,0, 0,2/S,0,0, 0,0,0,1]),uEye:[0,3e4,0],uTS:[.15,.15,0],uMacD:[0,1,0],uBake:{i:1},uClip:{i:0},uView:{i:0},uBrush:[0,0,1,0],uStride:{i:1},uLodD:0,uBendR:0,uFar:1});
+    geUse(t,{...U,uVP:new Float32Array([2/S,0,0,0, 0,0,-1e-5,0, 0,2/S,0,0, 0,0,0,1]),uEye:[0,3e4,0],uTS:[.15,.15,0],uMacD:[0,1,0],uBake:{i:1},uClip:{i:0},uView:{i:0},uBrush:[0,0,1,0],uStride:{i:1},uLodD:0,uBendR:0,uFar:1,uBL:{u4:ZBL}});
     gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT); gl.uniform1i(t.u.uMat,14); gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT2); gl.uniform1i(t.u.uMat2,13); gl.activeTexture(gl.TEXTURE0);
     gl.bindVertexArray(emptyVAO); if(!this.bk) this.bucketsBuild(); this.gridDraw(1,all); gl.bindVertexArray(quadVAO);
     gl.bindTexture(gl.TEXTURE_2D,this.mac.tex); gl.generateMipmap(gl.TEXTURE_2D); gl.bindFramebuffer(gl.FRAMEBUFFER,null); this.mac.ok=true; },

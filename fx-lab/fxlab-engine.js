@@ -66,7 +66,7 @@ function geUse(P,uni){
     P.p=v.p; P.u=v.u; P.vf=K; } }
   gl.useProgram(P.p); const L=P.u, C=L.__c||(L.__c={}); let unit=0;
   for(const k in uni){ const loc=L[k]; if(loc==null||k==='__c') continue; const v=uni[k];
-    if(v&&v.tex){ gl.activeTexture(gl.TEXTURE0+unit); gl.bindTexture(v.arr?gl.TEXTURE_2D_ARRAY:gl.TEXTURE_2D,v.tex); if(C[k]!==unit){ gl.uniform1i(loc,unit); C[k]=unit; } unit++; continue; }
+    if(v&&v.tex){ gl.activeTexture(gl.TEXTURE0+unit); gl.bindTexture(v.arr?gl.TEXTURE_2D_ARRAY:v.d3?gl.TEXTURE_3D:gl.TEXTURE_2D,v.tex); if(C[k]!==unit){ gl.uniform1i(loc,unit); C[k]=unit; } unit++; continue; }
     if(typeof v==='number'){ if(C[k]!==v||GE_NOCACHE[k]){ gl.uniform1f(loc,v); C[k]=v; } continue; }
     if(v&&v.i!==undefined){ if(C[k]!==v.i||GE_NOCACHE[k]){ gl.uniform1i(loc,v.i); C[k]=v.i; } continue; }
     if(v&&v.u4){ gl.uniform4uiv(loc,v.u4); continue; }   /* uvec4 arrays (bit masks): small, set every time */
@@ -84,14 +84,36 @@ const GE_BEND=`
      centre (the map is an azimuthal-equidistant chart of the planet). Only gl_Position is bent: shading, shadows and every map lookup stay in map coordinates. 0 = flat. */
   vec3 geBend(vec3 p){ if(uBendR<=0.) return p; float s=length(p.xz); if(s<1e-4) return p; float th=s/uBendR, hf=sin(th*.5), k=(uBendR+p.y)*sin(th)/s; return vec3(p.x*k,p.y*cos(th)-2.*uBendR*hf*hf,p.z*k); }`;
 const GE_FLARES=['Off','Cinematic (ghosts and halo)','Anamorphic streak','Starburst','Soft glare','Lens chain (from Lens Flare)','Hexagon aperture ghosts','Dirty lens','Sci-fi blue streak'];
+/* the terrain's value noise read from a small 3D texture instead of worked out from hashes: one filtered read with the interpolation curve applied to the
+   coordinate first (after Inigo Quilez), so it stays as smooth as the lib's noise() and fbm(). The ground shader calls noise about 35 times a pixel: on a GPU a filtered read
+   is far cheaper than eight hashes. A software renderer (SwiftShader) is the other way round, so 'Auto' keeps the computed noise there (GE_NZTEX off). */
+const GE_NOISE_T=`
+#ifdef GE_NZTEX
+uniform highp sampler3D uNz;
+float noiseT(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.-2.*f); return textureLod(uNz,(i+f+.5)*.015625,0.).r; }
+float fbmT(vec3 p,int oc){ float a=.5,s=0.; for(int i=0;i<8;i++){ if(i>=oc)break; s+=a*noiseT(p); p=p*2.03+vec3(1.7,9.2,3.1); a*=.5; } return s; }
+#define noise(x) noiseT(x)
+#define fbm(p,o) fbmT(p,o)
+#endif
+`;
 const GE_GRID=`
-  uniform int uN,uStride; uniform float uS,uFar;
-  /* grid vertex from gl_VertexID. The grid is cut into 16 x 16 buckets and its vertices are numbered bucket by bucket, so any run of buckets is one contiguous draw:
-     only the buckets in view (or, for water, the ones that hold water) are sent. The outer ring of vertices is pushed far out as a skirt (sea / plain to the horizon). */
-  ivec2 geCell(out bool edge){ int CS=16/uStride, M=16*CS, q=gl_VertexID/6, k=gl_VertexID%6, ci=q/(CS*CS), lq=q-ci*CS*CS; ivec2 cc=ivec2(ci%16,ci/16)*CS+ivec2(lq%CS,lq/CS)+ivec2((k==1||k==2||k==4)?1:0,(k==2||k==4||k==5)?1:0);
-    edge=cc.x==0||cc.y==0||cc.x==M||cc.y==M; return min(cc*uStride,ivec2(uN-1)); }
+  uniform int uN,uStride; uniform float uS,uFar; uniform uvec4 uBL[16];
+  /* grid point from gl_VertexID. It is drawn through an index buffer, so each point is shaded once instead of once per triangle corner. The grid is cut into 16 x 16
+     buckets and its points are numbered bucket by bucket, so any run of buckets is one contiguous range of indices: only the buckets in view (or, for water, the ones
+     that hold water) are sent. uStride = this draw's spacing in cells. Terrain detail levels: uBL holds each bucket's level (log2 of its spacing). A point on the edge
+     next to a coarser bucket that the coarser bucket does not have is folded onto the nearest point it does have (same texel, so the same position bit for bit): the two
+     edges are then the same segments, with no T-junctions, so no cracks and no sparkling pixels along them. The outer ring of points is pushed far out as a skirt
+     (sea / plain to the horizon). geT stays 0: kept so callers can blend between two points if a mesh ever needs it. */
+  ivec2 geC1; float geT;
+  int geLv(int b){ return int((uBL[b>>4][(b>>2)&3]>>(8u*uint(b&3)))&255u); }
+  ivec2 geCell(out bool edge){ int CS=16/uStride, V=CS+1, b=gl_VertexID/(V*V), l=gl_VertexID-b*V*V; ivec2 bc=ivec2(b%16,b/16), lc=ivec2(l%V,l/V), g=bc*16+lc*uStride;
+    edge=g.x==0||g.y==0||g.x==256||g.y==256; geT=0.; geC1=ivec2(0); bool ex=lc.x==0||lc.x==CS, ez=lc.y==0||lc.y==CS;
+    if(ex!=ez){ int nb=ex?(lc.x==0?(bc.x>0?b-1:-1):(bc.x<15?b+1:-1)):(lc.y==0?(bc.y>0?b-16:-1):(bc.y<15?b+16:-1));
+      if(nb>=0){ int ns=1<<geLv(nb); if(ns>uStride){ int z=ex?g.y:g.x, z0=z/ns*ns, zz=(z-z0)*2<=ns?z0:z0+ns; if(ex) g.y=zz; else g.x=zz; } } }
+    return min(g,ivec2(uN-1)); }
   vec2 geXZ(ivec2 c,bool edge){ vec2 p=((vec2(c)+.5)/float(uN)-.5)*uS; return edge?p*uFar:p; }`;
 const GE_SEAS=['Engine sea (analytic waves)','FFT ocean (sea state)'];
+const GE_POM=['Auto (occlusion while the frame rate allows)','Occlusion (near)','Offset (one step)'], GE_NZ=['Auto','Texture (fast on GPUs)','Computed (fast on software renderers)'];
 const GE_PRINT_RES=['Phone (512 px over 12 m)','Normal (1024 px over 16 m)','High (2048 px over 24 m)'];   /* footprint map size and reach (ge_prints.js) */   /* the sea model (ge_ocean.js has the FFT ocean) */
 const GE_WAVES=`
   uniform float uWaveH,uWaveL,uWind;
@@ -223,7 +245,7 @@ const GameEngine={
     'Mapping rules':{ beachH:[4.5,0,14,.1,'Beach: up to (m above sea)'], rockSlope:[.36,.05,.9,.01,'Rock: slopes steeper than (0\u20131; 0.36 is about 50\u00b0)'], snowH:[95,10,400,1,'Snow: above (m) where no climate biome is painted'], blend:[3,1,8,.5,'Blend zone between textures (cells)'], blendN:[1.6,0,4,.05,'Blend edge noise (cells)'],
       steepRock:{v:true,label:'Painted areas: steep slopes still turn to rock'}, wet:[1,0,2,.01,'Wet shoreline (wet sand / wet rock)'],
       ...Object.fromEntries(GE_LAYERS.slice(1).map(l=>[l[1],{v:l[2],options:GE_TX(l[3]),label:l[0]+' texture'}])),
-      texScale:[2.4,.5,8,.1,'Texture tile size (\u00d7)'], texBlend:[.4,0,1,.01,'Height blend at texture edges (0 = plain fade)'], texBump:[.06,0,.5,.01,'Extra relief where textures blend'], texNormal:[1,0,3,.05,'Normal map strength (\u00d7)'], parallax:[1.8,0,4,.05,'Parallax depth (\u00d7; ground, roads, objects)'], texRes:{v:'256',options:['256','512'],label:'Texture resolution',keep:true}, texCompress:{v:true,label:'Compress ground textures (ETC2 on phones, DXT5 on desktops: a quarter of the memory)',keep:true} },
+      texScale:[2.4,.5,8,.1,'Texture tile size (\u00d7)'], texBlend:[.4,0,1,.01,'Height blend at texture edges (0 = plain fade)'], texBump:[.06,0,.5,.01,'Extra relief where textures blend'], texNormal:[1,0,3,.05,'Normal map strength (\u00d7)'], parallax:[1.8,0,4,.05,'Parallax depth (\u00d7; ground, roads, objects)'], groundPom:{v:GE_POM[0],options:GE_POM,label:'Ground parallax (occlusion: near the camera the view is marched into the texture, so pebbles, ripples and stones stand out and hide what is behind them)',keep:true}, texRes:{v:'256',options:['256','512'],label:'Texture resolution',keep:true}, texCompress:{v:true,label:'Compress ground textures (ETC2 on phones, DXT5 on desktops: a quarter of the memory)',keep:true} },
     Climate:{ seaTemp:[26,-10,40,.5,'Temperature at sea level (°C)'], lapse:[.3,0,1,.01,'Colder with height (°C per m)'], tempVar:[4,0,15,.5,'Warm and cool patches (°C)'], rain:[.55,0,1,.01,'Rainfall (0 dry \u2013 1 wet)'], rainShadow:[1,0,3,.05,'Wet windward slopes, dry lee (uses wind direction)'],
       autoClimate:{v:true,label:'Re-apply biomes when these change'} },
     Plants:{ plants:{v:true,label:'Show plants'}, conifer:{v:GE_CONIFERS[0],options:GE_CONIFERS,label:'Conifer map grows'}, broadleaf:{v:'Broadleaf (oak)',options:GE_BROAD,label:'Broadleaf map grows'}, bush:{v:'Rounded shrub',options:DP.tree.BUSH_PRESETS,label:'Bush map grows'},
@@ -238,9 +260,9 @@ const GameEngine={
       prints:{v:true,label:'Footprints in soft ground (deep in wet sand, mud and snow; faint on dirt and grass; none on rock, roads and ice)'}, printDepth:{v:1,min:.2,max:3,step:.05,label:'Footprints: depth (\u00d7)',when:P=>P.prints!==false},
       printSettle:{v:true,label:'Footprints settle (dry sand slumps, mud oozes, water seeps into deep prints)',when:P=>P.prints!==false}, printRes:{v:GE_PRINT_RES[1],options:GE_PRINT_RES,label:'Footprints: detail (map size and how far round the player)',when:P=>P.prints!==false,keep:true},
       floaters:{v:true,label:'Floating objects (3 giant, the rest small)'}, playHud:{v:true,label:'Show buckets and physics in the read-out',keep:true} },
-    Performance:{ perf:{v:'Auto (director)',options:['Auto (director)','All on','All off'],label:'Performance techniques',keep:true}, perfTarget:{v:25,min:15,max:120,step:5,label:'Target frame rate',keep:true}, perfHud:{v:true,label:'Show what the director is doing',keep:true}, treeSprites:{v:true,label:'Far trees as flat sprites',keep:true} },
+    Performance:{ perf:{v:'Auto (director)',options:['Auto (director)','All on','All off'],label:'Performance techniques',keep:true}, perfTarget:{v:25,min:15,max:120,step:5,label:'Target frame rate',keep:true}, perfHud:{v:true,label:'Show what the director is doing',keep:true}, treeSprites:{v:true,label:'Far trees as flat sprites',keep:true}, groundNoise:{v:GE_NZ[0],options:GE_NZ,label:'Ground noise (the ground shader\'s colour drift and borders; Auto reads it from a small texture on a GPU and works it out on a software renderer)',keep:true} },
     Camera:{ camMode:{v:GE_CAM[0],options:GE_CAM,label:'Camera mode (double-tap the view to switch)'}, flyDive:{v:true,label:'Fly camera can dive under water'}, camDist:[560,15,2400000,1,'Camera distance (m; pinch out as far as the whole planet)'], orbit:[.75,-3.14,3.14,.01,'Orbit (rad)'], pitch:[26,4,85,.5,'Pitch°'], tx:[10,-900,900,.5,'Target X (m)'], tz:[10,-900,900,.5,'Target Z (m)'], ty:[0,0,400,1,'Target height above the ground (m)'], fov:[50,25,90,1,'Field of view°'], autoOrbit:[.012,0,.3,.002,'Auto orbit (rad/s)'],
-      meshRes:{v:'Full (256)',options:['Full (256)','Half (128)'],label:'Terrain mesh',keep:true}, aa:{v:true,label:'Anti-aliasing (FXAA)',keep:true} }
+      meshRes:{v:'Full (256)',options:['Full (256)','Half (128)'],label:'Terrain mesh',keep:true}, meshLod:{v:true,label:'Terrain detail levels (fewer triangles on flat and far ground; the shading keeps full detail; the water keeps every vertex)',keep:true}, meshErr:{v:3,min:.25,max:8,step:.25,label:'Terrain detail levels: largest shape error allowed (pixels; the per-pixel shading hides it)',when:P=>P.meshLod!==false,keep:true}, aa:{v:true,label:'Anti-aliasing (FXAA)',keep:true} }
   },
   postDefaults:{bloom:.5,bloomThresh:1.35,rays:.15,raySamples:40,vignette:.15,sharpen:.25},
   presets:{ 'Island demo: ocean, waterfall, streams':{}, 'Waterfall close-up':{camDist:170,tx:78,tz:52,orbit:2.2,pitch:14,autoOrbit:0}, 'Stream to the sea':{camDist:190,tx:238,tz:-290,orbit:1.3,pitch:20,autoOrbit:0}, 'Ring road and flowers':{camDist:110,tx:250,tz:150,orbit:.4,pitch:16,autoOrbit:0}, 'Marsh':{camDist:160,tx:-160,tz:200,orbit:-.6,pitch:20,autoOrbit:0},
@@ -256,7 +278,7 @@ const GameEngine={
   init(){ const N=GE_N;
     const TVS=`#version 300 es
       precision highp float; precision highp int; precision highp sampler2D; invariant gl_Position; uniform sampler2D uT; uniform mat4 uVP; ${GE_GRID} ${GE_BEND} out vec3 vP;
-      void main(){ bool e; ivec2 c=geCell(e); vec2 xz=geXZ(c,e); vP=vec3(xz.x,texelFetch(uT,c,0).r,xz.y); gl_Position=uVP*vec4(geBend(vP),1.); }`;
+      void main(){ bool e; ivec2 c=geCell(e); vec2 xz=geXZ(c,e); float h=texelFetch(uT,c,0).r; if(geT>0.){ xz=mix(xz,geXZ(geC1,e),geT); h=mix(h,texelFetch(uT,geC1,0).r,geT); } vP=vec3(xz.x,h,xz.y); gl_Position=uVP*vec4(geBend(vP),1.); }`;
     const WVS=`#version 300 es
       precision highp float; precision highp int; precision highp sampler2D; uniform sampler2D uT,uW; uniform mat4 uVP; uniform float uTime; ${GE_GRID} ${GE_WAVES} ${GE_BEND} out vec3 vP; out vec2 vQ;
       void main(){ bool e; ivec2 c=geCell(e); vec4 t=texelFetch(uT,c,0); float d=texelFetch(uW,c,0).r, y;
@@ -441,15 +463,21 @@ const GameEngine={
         precision highp float; in vec3 vP; out vec4 o; void main(){ o=vec4(0.); }`,TVS),
       terrain:geProgram(GE_HEAD+`in vec3 vP; layout(location=0) out vec4 o0; ${GE_COMMON}
         uniform sampler2D uT,uW,uSh,uPlants,uPlants2; uniform vec4 uMA[${GE_NL}],uMB[${GE_NL}],uPal[${GE_NL}],uBrush; uniform vec4 uSw; uniform float uBeachH,uRockS,uSnowH,uBlend,uBlendN,uCaust,uWetI,uClipY; uniform int uView,uSteep,uN,uClip;
-        uniform sampler2DArray uMat,uMat2; uniform sampler2D uRel,uRelM,uMac; uniform vec3 uMacD; uniform int uBake; uniform float uHB,uBump,uLodD,uNrm,uPar,uRelK,uRelO,uRelS; uniform vec3 uTS; float gH,gDist,gRo,gAo; vec3 gN,gE; vec2 gNx,gPo;${GE_PRINT_FS}
+        uniform sampler2DArray uMat,uMat2; uniform sampler2D uRel,uRelM,uMac; uniform vec3 uMacD; uniform int uBake; uniform float uHB,uBump,uLodD,uNrm,uPar,uPom,uRelK,uRelO,uRelS; uniform vec3 uTS; float gH,gDist,gRo,gAo; vec3 gN,gE; vec2 gNx,gPo;${GE_PRINT_FS}${GE_NOISE_T}
         /* one tileable material per id (albedo + height in alpha). Rock is triplanar so cliffs do not stretch; a second, larger-scale sample and slow noise hide the repeat */
         vec2 gDx,gDy;
         /* a tile sampled without a visible repeat (after Inigo Quilez): slow noise picks two of eight shifted copies and cross-fades them, keeping the stronger features */
+        /* parallax occlusion: from the top of the relief, step the view ray down into the texture until it is under the surface, then interpolate the crossing.
+           d = how far a point at height h shows from its own place, per unit of (h - .5). gPN = steps for this pixel (1 = the single offset step) */
+        float gPN=1.;
+        vec2 pomUV(float L,vec2 u,vec2 d,vec2 dx,vec2 dy){ float st=1./gPN, s=1., sp=1., hp=1.; vec2 q=u+d*.5; float h=textureGrad(uMat,vec3(q,L),dx,dy).a;
+          for(int i=0;i<8;i++){ if(float(i)>=gPN||h>=s) break; sp=s; hp=h; s-=st; q=u+d*(s-.5); h=textureGrad(uMat,vec3(q,L),dx,dy).a; }
+          float a0=sp-hp, a1=s-h; return u+d*(mix(sp,s,clamp(a0/max(a0-a1,1e-4),0.,1.))-.5); }
         vec4 matTex(float L,vec2 uv,float sc){ vec2 q=mat2(.8,.6,-.6,.8)*uv; float k=(noise(vec3(q*.17,L*5.3))*.65+noise(vec3(q.yx*.47+9.,L*2.1))*.35)*8., i=floor(k), f=fract(k);
           /* each copy is shifted and also mirrored, so neighbouring patches never line up */
           vec2 oa=sin(vec2(3.,7.)*i), ob=sin(vec2(3.,7.)*(i+1.)), fa=vec2(mod(i,2.)<1.?1.:-1.,mod(i,4.)<2.?1.:-1.), fc=vec2(mod(i+1.,2.)<1.?1.:-1.,mod(i+1.,4.)<2.?1.:-1.);
           vec2 ua=uv*fa+oa, ub=uv*fc+ob, dxa=gDx*sc*fa, dya=gDy*sc*fa, dxb=gDx*sc*fc, dyb=gDy*sc*fc; vec4 a=textureGrad(uMat,vec3(ua,L),dxa,dya), b=textureGrad(uMat,vec3(ub,L),dxb,dyb);
-          if(dot(gPo,gPo)>0.){ ua+=gPo*sc*fa*(a.a-.5); ub+=gPo*sc*fc*(b.a-.5); a=textureGrad(uMat,vec3(ua,L),dxa,dya); b=textureGrad(uMat,vec3(ub,L),dxb,dyb); }   /* parallax: slide each copy toward the eye by its own height */
+          if(dot(gPo,gPo)>0.){ if(gPN>1.5){ ua=pomUV(L,ua,gPo*sc*fa,dxa,dya); ub=pomUV(L,ub,gPo*sc*fc,dxb,dyb); } else { ua+=gPo*sc*fa*(a.a-.5); ub+=gPo*sc*fc*(b.a-.5); } a=textureGrad(uMat,vec3(ua,L),dxa,dya); b=textureGrad(uMat,vec3(ub,L),dxb,dyb); }   /* parallax: near the camera an occlusion march, further out each copy slides toward the eye by its own height */
           float w=smoothstep(.2,.8,f-.1*((a.r+a.g+a.b)-(b.r+b.g+b.b)));
           if(gDist<uLodD){ vec4 na=textureGrad(uMat2,vec3(ua,L),dxa,dya), nb=textureGrad(uMat2,vec3(ub,L),dxb,dyb); na.xy=(na.xy*2.-1.)*fa; nb.xy=(nb.xy*2.-1.)*fc; vec4 nm=mix(na,nb,w); float fl=1.-smoothstep(uLodD*.55,uLodD,gDist); gNx=nm.xy*fl; gRo=mix(gRo,nm.b,fl); gAo=mix(1.,nm.a,fl); }   /* the generator's normal map, roughness and occlusion */
           return mix(a,b,w); }
@@ -472,7 +500,7 @@ const GameEngine={
           vec4 rl=texture(uRel,uc), rm=texture(uRelM,uc); float rk=uRelK*(1.-smoothstep(.3,1.2,w.r)); vec3 n=normalize(vec3(hL-hR-rl.x*rk*2.*cell,2.*cell,hB-hT-rl.y*rk*2.*cell));
           float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist; float slope=1.-n.y, hs=vP.y-uSea, nz=fbm(vec3(vP.xz*.06,7.),3), du=w.r;
           /* mapping rules (material id 0 = Auto) */
-          gN=n; gDist=dist; gE=-V; gDx=dFdx(vP.xz); gDy=dFdy(vP.xz);
+          gN=n; gDist=dist; gE=-V; gDx=dFdx(vP.xz); gDy=dFdy(vP.xz); gPN=uPom>.5?clamp(ceil(5.*(1.-dist/14.)*(1.25-gE.y)),1.,5.):1.;   /* more steps close up and at low angles; the single offset step past 14 m */
           /* Far ground comes from the baked ground texture: every layer, border and rule below was blended once, from above, into one map with mipmaps.
              A distant pixel does one lookup instead of the whole blend; near the camera the blend runs live, and the two cross-fade between uMacD.x and uMacD.y metres. */
           float mk=uMacD.z*smoothstep(uMacD.x,uMacD.y,dist); vec3 col=vec3(0.), ac=vec3(0.); float ro=.9, hf=.5; vec2 nf=vec2(0.); int top=0;
@@ -768,7 +796,7 @@ Object.assign(GameEngine,{
     const S=this.S, t=this.p.terrain, all=this._all||(this._all=new Uint8Array(256).fill(1));
     gl.bindFramebuffer(gl.FRAMEBUFFER,this.mac.fb); gl.viewport(0,0,res,res); gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); gl.disable(gl.SCISSOR_TEST); gl.colorMask(true,true,true,true); gl.clearColor(.3,.3,.3,.9); gl.clear(gl.COLOR_BUFFER_BIT);
     /* straight down, the world square filling the texture; the far tile size, no close-up detail */
-    geUse(t,{...U,uVP:new Float32Array([2/S,0,0,0, 0,0,-1e-5,0, 0,2/S,0,0, 0,0,0,1]),uEye:[0,3e4,0],uTS:[.15,.15,0],uMacD:[0,1,0],uBake:{i:1},uClip:{i:0},uView:{i:0},uBrush:[0,0,1,0],uStride:{i:1},uLodD:0,uBendR:0,uFar:1});
+    geUse(t,{...U,uVP:new Float32Array([2/S,0,0,0, 0,0,-1e-5,0, 0,2/S,0,0, 0,0,0,1]),uEye:[0,3e4,0],uTS:[.15,.15,0],uMacD:[0,1,0],uBake:{i:1},uClip:{i:0},uView:{i:0},uBrush:[0,0,1,0],uStride:{i:1},uLodD:0,uBendR:0,uFar:1,uBL:{u4:ZBL}});
     gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT); gl.uniform1i(t.u.uMat,14); gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT2); gl.uniform1i(t.u.uMat2,13); gl.activeTexture(gl.TEXTURE0);
     gl.bindVertexArray(emptyVAO); if(!this.bk) this.bucketsBuild(); this.gridDraw(1,all); gl.bindVertexArray(quadVAO);
     gl.bindTexture(gl.TEXTURE_2D,this.mac.tex); gl.generateMipmap(gl.TEXTURE_2D); gl.bindFramebuffer(gl.FRAMEBUFFER,null); this.mac.ok=true; },
@@ -979,7 +1007,16 @@ Object.assign(GameEngine,{
 });
 
 /* GAME ENGINE 5/5 — performance director, editing tools, import / export, materials, render(), read-out; then registration and credits. */
+const ZBL=new Uint32Array(64);   /* every bucket at level 0: no edge stitching (water, shadows, or detail levels off) */
 Object.assign(GameEngine,{
+  /* the 64^3 random lattice behind GE_NOISE_T (fixed seed, so the ground looks the same every time) */
+  /* a software renderer (no GPU): texture reads cost more than arithmetic there */
+  softGL(){ if(this._soft!==undefined) return this._soft; let r=''; try{ const e=gl.getExtension('WEBGL_debug_renderer_info'); r=String(e?gl.getParameter(e.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER)); }catch(err){}
+    return this._soft=/SwiftShader|llvmpipe|softpipe|software/i.test(r); },
+  noiseTex(){ if(this.nzT) return this.nzT; const n=64, d=new Uint8Array(n*n*n); let r=2463534242; for(let i=0;i<d.length;i++){ r^=r<<13; r^=r>>>17; r^=r<<5; d[i]=(r>>>0)&255; }
+    const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_3D,t); gl.pixelStorei(gl.UNPACK_ALIGNMENT,1); gl.texImage3D(gl.TEXTURE_3D,0,gl.R8,n,n,n,0,gl.RED,gl.UNSIGNED_BYTE,d); gl.pixelStorei(gl.UNPACK_ALIGNMENT,4);
+    for(const w of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T,gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D,w,gl.REPEAT); gl.texParameteri(gl.TEXTURE_3D,gl.TEXTURE_MIN_FILTER,gl.LINEAR); gl.texParameteri(gl.TEXTURE_3D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    gl.bindTexture(gl.TEXTURE_3D,null); return this.nzT=t; },
   /* the performance director: looks at the camera and the scene every frame and switches each saving on only where it pays */
   director(P,eye,cam){ const mode=P.perf, auto=mode==='Auto (director)', all=mode==='All on', now=performance.now(), F=this.pf||(this.pf={bias:1,fps:60,last:now,occOff:0,occLow:0}), why=F.why={};
     const dtF=Math.min(.25,(now-F.last)/1000); F.fps+=(1/Math.max(dtF,1e-3)-F.fps)*.08; F.last=now; F.auto=auto;
@@ -988,7 +1025,8 @@ Object.assign(GameEngine,{
     if(auto){ const LV=[.35,.5,.7,1]; let bi=LV.indexOf(F.bias); if(bi<0) bi=3; if(now>(F.bAt||0)){ if(F.fps<P.perfTarget*.85&&bi>0){ bi--; F.bAt=now+2500; } else if(F.fps>P.perfTarget*1.22&&bi<3){ bi++; F.bAt=now+5000; } } F.bias=LV[bi]; } else F.bias=1;   /* four steps, changed seldom: distances that depend on it no longer hunt back and forth */
     /* dynamic resolution: once detail is already cut back and the frame rate is still short, draw the 3D scene smaller and scale it up; give it back when there is room */
     F.rs=1;   /* always drawn at full size: no dynamic or capped resolution */
-    if(mode==='All off'){ Object.assign(F,{frustum:false,occl:false,prepass:false,planar:true,stride:1,shInt:[1,1,1,1],cloudEvery:1,lod:false,cull:false,shaderLod:1e6}); return F; }
+    if(mode==='All off'){ Object.assign(F,{frustum:false,occl:false,prepass:false,planar:true,stride:1,shInt:[1,1,1,1],cloudEvery:1,lod:false,cull:false,shaderLod:1e6,tlod:false,pomOn:true}); return F; }
+    F.tlod=true; { const tg=P.perfTarget||25; F.pomOn=all?false:F.fps<tg*.95?false:F.fps>tg*1.25?true:(F.pomOn??true); }   /* ground parallax occlusion: kept while the frame rate has room, dropped to the one-step offset when it does not */
     F.cull=F.lod=F.frustum=true;
     if(all) F.occl=true; else if(eye[1]>(this.peakY||100)+12){ F.occl=false; why.occl='off, camera is above all terrain'; } else if(this.frameN<F.occOff){ F.occl=false; why.occl='off, it hid nothing here'; } else { F.occl=true; why.occl='on, hills can hide things'; }
     F.prepass=all||(P.pitch<32&&agl<160); why.pre=F.prepass?'on, grazing view':'off, looking down';
@@ -1105,12 +1143,12 @@ Object.assign(GameEngine,{
       gl.disable(gl.CULL_FACE); gl.bindVertexArray(quadVAO); gl.activeTexture(gl.TEXTURE0); };
     const visM=this.bucketsVis(FXR.planes(VP),0);   /* which of the 256 ground buckets the camera can see: terrain, water and plants all use it */
     if(geoOn) this.vegCull(P,eye,VP,F);
-    this.curP=P; this.wStride=Math.max(P.meshRes==='Half (128)'?2:1,(this.pf&&this.pf.stride)||1); this.oceanStep(P,Math.min(this.lastDt||.016,.1)); { const Y=this.ply, c=Y&&Y.on?Y.pos:eye; this.seaProbe(P,c[0],c[2]); }   /* the FFT sea's heights round the player, for the physics */ const SU=this.spotU(P);   /* the FFT ocean's cascades for this frame (nothing when the analytic sea is on) */
+    this.curP=P; this.wStride=P.meshRes==='Half (128)'?2:1;   /* the water keeps its full mesh: the director's coarser mesh is for the land only */ this.oceanStep(P,Math.min(this.lastDt||.016,.1)); { const Y=this.ply, c=Y&&Y.on?Y.pos:eye; this.seaProbe(P,c[0],c[2]); }   /* the FFT sea's heights round the player, for the physics */ const SU=this.spotU(P);   /* the FFT ocean's cascades for this frame (nothing when the analytic sea is on) */
     this.pm('culling, sea sim'); this.prTick(P,Math.min(this.lastDt||.016,.1)); this.pm('footprints');   /* footprints: this frame's prints and their settling (ge_prints.js) */
     gl.bindFramebuffer(gl.FRAMEBUFFER,this.atlas.fb); gl.viewport(0,0,2048,2048); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.enable(gl.SCISSOR_TEST); if(!this.shC) this.shC=[]; F.shDrawn=0; F.spSh=0;
     for(let i=0;i<NC&&geoOn;i++){ const iv=F.shInt[i]; if(this.shC[i]&&iv>1&&(this.frameN+i)%iv!==0) continue;   /* cached cascade: keep the matrix it was drawn with */
       this.shC[i]=csm.mats[i]; this.atlas.tile(i); gl.scissor((i%2)*1024,(i>>1)*1024,1024,1024); gl.clear(gl.DEPTH_BUFFER_BIT); const ss=F.stride>=2?4:2, M2=Math.floor((N-1)/ss);
-      geUse(this.p.tDepth,{...G0(),uVP:csm.mats[i],uStride:{i:ss},uBendR:0}); gl.bindVertexArray(emptyVAO); { const spl=FXR.planes(csm.mats[i]); this.gridDraw(ss,this.bucketsVis(spl,1)); plants(true,{uVP:csm.mats[i],uTime:this.time,uWindK:wk,uWind:P.wind*D},false); this.objDraw(true,{uVP:csm.mats[i]},spl); this.propsDraw(P,{uVP:csm.mats[i]},true); } F.shDrawn++; }
+      geUse(this.p.tDepth,{...G0(),uVP:csm.mats[i],uStride:{i:ss},uBendR:0,uBL:{u4:ZBL}}); gl.bindVertexArray(emptyVAO); { const spl=FXR.planes(csm.mats[i]); this.gridDraw(ss,this.bucketsVis(spl,1)); plants(true,{uVP:csm.mats[i],uTime:this.time,uWindK:wk,uWind:P.wind*D},false); this.objDraw(true,{uVP:csm.mats[i]},spl); this.propsDraw(P,{uVP:csm.mats[i]},true); } F.shDrawn++; }
     /* the spot light's shadow: a perspective depth map from the light, in the atlas's fourth tile (free while the sun uses three cascades or fewer). Casters: the plants' shadow set
        and the objects (the ground only receives: it hardly ever stands between a hand-held light and what it lights, and it was half the cost). Kept for a frame when nothing has moved and the camera is still. */
     let SM=null; if(SU.uSpP[3]>0&&P.spotShadow!==false&&NC<4&&geoOn){ const p=SU.uSpP, d=SU.uSpD, ang=Math.acos(d[3]), far=Math.min(90,(P.spotRange??45)*1.4), sig=[p[0],p[1],p[2],d[0],d[1],d[2]].map(v=>v.toFixed(3)).join();
@@ -1119,38 +1157,39 @@ Object.assign(GameEngine,{
         plants(true,{uVP:SM,uTime:this.time,uWindK:wk,uWind:P.wind*D},false); this.objDraw(true,{uVP:SM},spl); F.spSh=1; } } this.spOn=!!SM;
     gl.disable(gl.SCISSOR_TEST); this.shDirty=false; this.pm('sun shadow cascades');
     const bt=this.time-this.brush[2], ID4=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
+    const lb=P.meshRes==='Half (128)'?1:0, LV=F.tlod!==false&&P.meshLod!==false&&geoOn?this.meshLod(P,eye,fov,lb):null, BL=LV?this.bk.lvU:ZBL; this.lvOn=!!LV;   /* terrain detail levels per bucket (null: one spacing for all) */
     const UW=this.uwU(P,eye); const U={...G0(),...SU,...this.oceanU(P),...UW,uSpM:SM||ID4,uSpSh:SM?1:0,uWx:{tex:csR?CloudSurf.tWeather:RF.dummy2D().tex},uCSp:[ck,P.cloudShadow,P.coverage],...this.cloudShadowU(P,csR,L,HW2,ck,cwind),uCSo:[cwind*Math.cos(.336),cwind*Math.sin(.336)],...this.mats(P),...FXR.csmU(this.atlas,{mats:this.shC,splits:csm.splits},NC,P.pcf,ID4),uLodD:F.shaderLod,uTS:this.texScale(P),uSw:[clamp((P.waveH*wk*1.7+.1+.12*wk)*P.swash,0,3.5),5+P.waveL/12,Math.cos(P.wind*D),Math.sin(P.wind*D)],uSh:this.Sh.read,uStride:{i:stride},uEye:eye,uCamF:cam.f,uCR:cam.r,uCU:cam.u,uAspect:aspect,uZoom:zoom,uSunL:L,uSunC:sunC,uAmbS:ambS,uAmbG:ambG,uFogC:fogC,uFog:P.fog*.0012*(1-atmK),uFogH:PN?P.hazeH:0,uBendR:Rp,
       uSea:0,uSeaOn:this.baseWater?1:0,uBias:P.bias,uExp:P.exposure,uSkyF:this.skyF,uSkyMode:{i:skyMode},uBeachH:P.beachH,uRockS:P.rockSlope,uRel:{tex:this.relT},uRelM:{tex:this.relMT},uRelK:P.relief,uRelO:P.occlusion,uRelS:P.scree,uSnowH:P.snowH,uBlend:P.blend,uBlendN:P.blendN,uSteep:{i:P.steepRock?1:0},uHB:P.texBlend,uBump:P.texBump,uNrm:P.texNormal,uPar:P.parallax,uWetI:P.wet,uCaust:P.caustics,
-      uView:{i:view},uBrush:[this.brush[0],this.brush[1],P.brushR,clamp(1.6-bt,0,1)],uPlants:{tex:this.plT},uPlants2:{tex:this.plT2},uClip:{i:0},uClipY:0,uVP:VP,uBake:{i:0},uMac:{tex:RF.dummy2D().tex},uMacD:[0,1,0],uGB:[.35,0],...this.prU(P)}; this.swH=U.uSw[0];
-    GE_VF=[U.uSpP&&U.uSpP[3]>0?'':'NOSPOT',csR?'':'NOCLOUDSH',U.uFD?'FFTSEA':'',U.uPr?'PRINTS':''].filter(Boolean).join(',');   /* features off for this whole frame: their code is compiled out (see geUse) */
+      uView:{i:view},uBrush:[this.brush[0],this.brush[1],P.brushR,clamp(1.6-bt,0,1)],uPlants:{tex:this.plT},uPlants2:{tex:this.plT2},uClip:{i:0},uClipY:0,uVP:VP,uBake:{i:0},uMac:{tex:RF.dummy2D().tex},uMacD:[0,1,0],uGB:[.35,0],...this.prU(P),uBL:{u4:BL},uNz:{tex:this.noiseTex(),d3:1},uPom:P.groundPom===GE_POM[2]?0:P.groundPom===GE_POM[1]?1:(F.pomOn?1:0)}; this.pomOn=!!U.uPom; this.swH=U.uSw[0];
+    this.nzOn=P.groundNoise===GE_NZ[1]||(P.groundNoise!==GE_NZ[2]&&!this.softGL()); GE_VF=[U.uSpP&&U.uSpP[3]>0?'':'NOSPOT',csR?'':'NOCLOUDSH',U.uFD?'FFTSEA':'',U.uPr?'PRINTS':'',this.nzOn?'NZTEX':''].filter(Boolean).join(',');   /* features off for this whole frame: their code is compiled out (see geUse) */
     this.macTick(P,U,fin); this.wxApply(P,U);   /* weather: haze and a dimmer sun */
-    const world=(U2,refl)=>{ geUse(this.p.terrain,U2); gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT); gl.uniform1i(this.p.terrain.u.uMat,14); gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT2); gl.uniform1i(this.p.terrain.u.uMat2,13); gl.activeTexture(gl.TEXTURE0); gl.bindVertexArray(emptyVAO); this.gridDraw(stride,refl?this.bucketsVis(FXR.planes(U2.uVP),2):visM); gl.depthMask(true); if(fin) plants(false,U2,refl); };
+    const world=(U2,refl)=>{ geUse(this.p.terrain,U2); gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT); gl.uniform1i(this.p.terrain.u.uMat,14); gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT2); gl.uniform1i(this.p.terrain.u.uMat2,13); gl.activeTexture(gl.TEXTURE0); gl.bindVertexArray(emptyVAO); { const t=this.gridDraw(stride,refl?this.bucketsVis(FXR.planes(U2.uVP),2):visM,false,LV?this.p.terrain:null,LV); if(!refl) this.tTris=t; } gl.depthMask(true); if(fin) plants(false,U2,refl); };
     this.pm('setup, ground bake');
     /* planar reflection of the land on the sea: the world through a camera mirrored at sea level, clipped at the surface */
     const usePl=fin&&P.planar&&this.baseWater&&F.planar&&geoOn;
     if(usePl&&!(this.plOK&&!F.moving&&(this.frameN&1))){ this.plOK=true; const n=[0,1,0], Rm=RF.mirror(n,0), VR=M4.mul(V,Rm), PV=RF.oblique(Pm,RF.planeView(VR,n,[0,.02,0])); target(this.pl); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-      world({...U,uVP:M4.mul(PV,VR),uEye:RF.mirrorPoint(eye,n,0),uClip:{i:1},uClipY:.03,uBrush:[0,0,1,0],uPrH:[0,0,0,0]},true); }
+      world({...U,uVP:M4.mul(PV,VR),uEye:RF.mirrorPoint(eye,n,0),uClip:{i:1},uClipY:.03,uBrush:[0,0,1,0],uPrH:[0,0,0,0],uPom:0},true); }
     this.pm('water reflection (planar)');
     /* main pass: sky, terrain, plants → colour + view distance, with depth */
     const g=this.g; gl.disable(gl.DEPTH_TEST);
     if(PN){ target(g); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); this.planetDraw(P,U,{...PN,volK:csR?volK:0,clFar:Math.max(6000,4*alt),geo:geoK,shellH:2200/ck,bandK:geSS(300,1500,alt),atmK,usePl,wk,refD:V3.nrm([cam.f[0]*zoom+cam.u[0]*.7,cam.f[1]*zoom+cam.u[1]*.7,cam.f[2]*zoom+cam.u[2]*.7])},g); }
         this.pm('planet, misc'); if(!PN){ if(skyMode===0) pass(this.p.bgTex,{uS:this.skyF},g); else { geUse(this.p.bgCube,FXR.camU(eye,cam,zoom,aspect)); RF.bindCube(this.p.bgCube,'uSkyCube',this.sky.tex,8); target(g); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); } }
     this.pm('sky'); target(g); gl.enable(gl.DEPTH_TEST); if(!PN) gl.clear(gl.DEPTH_BUFFER_BIT);
-    if(F.prepass&&geoOn){ gl.colorMask(false,false,false,false); geUse(this.p.tDepth,{...G0(),uVP:VP,uStride:{i:stride},uBendR:Rp}); gl.bindVertexArray(emptyVAO); this.gridDraw(stride,visM); gl.colorMask(true,true,true,true); gl.depthMask(false); }   /* depth first: the heavy terrain shader then runs once per visible pixel */
+    if(F.prepass&&geoOn){ gl.colorMask(false,false,false,false); geUse(this.p.tDepth,{...G0(),uVP:VP,uStride:{i:stride},uBendR:Rp,uBL:{u4:BL}}); gl.bindVertexArray(emptyVAO); this.gridDraw(stride,visM,false,LV?this.p.tDepth:null,LV); gl.colorMask(true,true,true,true); gl.depthMask(false); }   /* depth first: the heavy terrain shader then runs once per visible pixel */
     if(geoOn){ world(U,false); if(fin){ this.drawRoads(U); this.rootsDraw(P,U); this.objDraw(false,U,FXR.planes(VP)); this.propsDraw(P,U,false); } }
     this.pm('terrain, plants, objects');
     /* water: one mesh for sea, lakes, rivers and falls, drawn over a copy of the scene it refracts */
     gl.disable(gl.DEPTH_TEST);
     if(fin){ pass(PP.blit,{uSrc:g.T[0]},this.fin); if(geoOn){ gl.enable(gl.DEPTH_TEST);
-      geUse(this.p.water,{...U,uScene:g.T[0],uPl:{tex:this.pl.tex},uPlanar:usePl?1:0,uRes:[w,h],uRefD:V3.nrm([cam.f[0]*zoom+cam.u[0]*.7,cam.f[1]*zoom+cam.u[1]*.7,cam.f[2]*zoom+cam.u[2]*.7]),uWCol:hex2lin(P.waterCol),uAbs:P.absorb,uFoamI:P.foam,uFoamV:P.foamSpeed,uRefr:P.refract}); RF.bindCube(this.p.water,'uSkyCube',this.sky.tex,12);
-      target(this.fin); gl.bindVertexArray(emptyVAO); this.gridDraw(stride,visM,true); gl.bindVertexArray(quadVAO); this.orbDraw(P,U); this.wxDraw(P,U,VP); } gl.disable(gl.DEPTH_TEST); this.pm('water, effect object'); if(geoK===1) this.lightsDraw(P,U,eye,cam,zoom,aspect,w,h);   /* light shafts and the spot light's beam */
+      geUse(this.p.water,{...U,uScene:g.T[0],uPl:{tex:this.pl.tex},uPlanar:usePl?1:0,uRes:[w,h],uRefD:V3.nrm([cam.f[0]*zoom+cam.u[0]*.7,cam.f[1]*zoom+cam.u[1]*.7,cam.f[2]*zoom+cam.u[2]*.7]),uWCol:hex2lin(P.waterCol),uAbs:P.absorb,uFoamI:P.foam,uFoamV:P.foamSpeed,uRefr:P.refract,uStride:{i:this.wStride},uBL:{u4:ZBL}}); RF.bindCube(this.p.water,'uSkyCube',this.sky.tex,12);
+      target(this.fin); gl.bindVertexArray(emptyVAO); this.gridDraw(this.wStride,visM,true); gl.bindVertexArray(quadVAO); this.orbDraw(P,U); this.wxDraw(P,U,VP); } gl.disable(gl.DEPTH_TEST); this.pm('water, effect object'); if(geoK===1) this.lightsDraw(P,U,eye,cam,zoom,aspect,w,h);   /* light shafts and the spot light's beam */
       this.pm('light shafts, spot beam'); let scT=this.fin; if(PN&&atmK>.001) scT=this.atmoDraw(P,{...PN,atmK,zoom,aspect},this.fin,g);   /* the air, over everything */
       this.pm('atmosphere'); const FL=this.flareU(P,PN?PN.camB:cam,zoom,aspect,PN?[2.85,2.78,2.62]:sunC);
-      if(geoK!==1) this.lxOn=0; geUse(this.p.final,{...FXR.camU(eye,cam,zoom,aspect),...this.lxU(),uScene:scT,uFl:FL.u,uFlC:FL.c,uCl:{tex:csR?CloudSurf.tHist[CloudSurf.hi]:RF.dummy2D().tex},uM:{tex:csR?csR.meter:RF.dummy2D().tex},uSky:csR?this.skyF:{tex:RF.dummy2D().tex},uLens:[P.dof,P.dofFocus,this.pcamPrev?P.motionBlur:0,P.chroma],uPRo:(this.pcamPrev||cam).ro,uPF:(this.pcamPrev||cam).f,uPR:(this.pcamPrev||cam).r,uPU:(this.pcamPrev||cam).u,uFade:csR?Math.max(P.fog,.12)*.0012*(1-geSS(1500,4000,alt)):0,uClK:[volK,PN?Math.max(6000,4*alt):1e9],uPx:[1/w,1/h],uSlab:[1340/ck,9340/ck,csR&&P.cloudRise?1:0,P.aa?1:0],...UW,...this.oceanU(P),uWaveH:P.waveH*wk,uWaveL:P.waveL,uWind:P.wind*D,uTime:this.time,uSunC2:sunC,uUWb:Math.max(7,h*.028),uWT:this.T,uWW:this.W.read,uUWg:[this.S/GE_N,this.S*.5,GE_N,stride],uAE:this.ae??1,uNight:csR?csR.night:0,uDeep:csR?csR.deep:0,uWB:csR?csR.wb:0,uDF:P.distFog>0?[(P.distFog+Math.max(agl0,0)*12)*.3,P.distFog+Math.max(agl0,0)*12]:[0,0],uFogSky:csR?1:0}); RF.bindCube(this.p.final,'uSkyCube',this.sky.tex,12); gl.activeTexture(gl.TEXTURE0); const TA=this.taaOn?this.taaInit(w,h):null; target(TA?TA.cur:out); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); if(TA) this.taaResolve(P,eye,cam,zoom,aspect,scT,out); if(fin) this.aeStep(P,out,this.lastDt||.016); }
+      if(geoK!==1) this.lxOn=0; geUse(this.p.final,{...FXR.camU(eye,cam,zoom,aspect),...this.lxU(),uScene:scT,uFl:FL.u,uFlC:FL.c,uCl:{tex:csR?CloudSurf.tHist[CloudSurf.hi]:RF.dummy2D().tex},uM:{tex:csR?csR.meter:RF.dummy2D().tex},uSky:csR?this.skyF:{tex:RF.dummy2D().tex},uLens:[P.dof,P.dofFocus,this.pcamPrev?P.motionBlur:0,P.chroma],uPRo:(this.pcamPrev||cam).ro,uPF:(this.pcamPrev||cam).f,uPR:(this.pcamPrev||cam).r,uPU:(this.pcamPrev||cam).u,uFade:csR?Math.max(P.fog,.12)*.0012*(1-geSS(1500,4000,alt)):0,uClK:[volK,PN?Math.max(6000,4*alt):1e9],uPx:[1/w,1/h],uSlab:[1340/ck,9340/ck,csR&&P.cloudRise?1:0,P.aa?1:0],...UW,...this.oceanU(P),uWaveH:P.waveH*wk,uWaveL:P.waveL,uWind:P.wind*D,uTime:this.time,uSunC2:sunC,uUWb:Math.max(7,h*.028),uWT:this.T,uWW:this.W.read,uUWg:[this.S/GE_N,this.S*.5,GE_N,this.wStride],uAE:this.ae??1,uNight:csR?csR.night:0,uDeep:csR?csR.deep:0,uWB:csR?csR.wb:0,uDF:P.distFog>0?[(P.distFog+Math.max(agl0,0)*12)*.3,P.distFog+Math.max(agl0,0)*12]:[0,0],uFogSky:csR?1:0}); RF.bindCube(this.p.final,'uSkyCube',this.sky.tex,12); gl.activeTexture(gl.TEXTURE0); const TA=this.taaOn?this.taaInit(w,h):null; target(TA?TA.cur:out); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); if(TA) this.taaResolve(P,eye,cam,zoom,aspect,scT,out); if(fin) this.aeStep(P,out,this.lastDt||.016); }
     else pass(PP.blit,{uSrc:g.T[0]},out);
     this.pcamPrev={ro:eye.slice(),f:cam.f,r:cam.r,u:cam.u};
     this.pm('final pass'); this.pmEnd(); if(this.time-(this.statT??-9)>.25||(this.prof&&this.prof.on)){ this.statT=this.time;   /* the read-out text is rebuilt four times a second, not every frame */
-    const vc=this.veg.cnt; this.planetInfo=PN?`planet ${P.planetR} km, camera ${alt<2000?Math.round(alt)+' m':(alt/1000).toFixed(1)+' km'} up${geoOn?'':', island painted (too far for its geometry)'}${volK<1&&volK>0?', clouds handing over':''}`:''; this.stat=`water: ${this.state} \u00b7 ${this.simPasses} sim passes/frame \u00b7 ${this.veg.queue.length?'growing plants '+(this.veg.total-this.veg.queue.length)+'/'+this.veg.total:(vc[0]+vc[1])+' trees, '+vc[2]+' bushes, '+vc[3]+' sea plants, '+vc[4]+' grass clumps'} · ${NC} cascades · ${skyMode===0?'volumetric clouds':'skybox'}`; if(GE_WX[P.weather]) this.stat+=' || weather '+P.weather+' \u00b7 '+(this.wxN||0)+' particles'; if(this.prof&&this.prof.res) this.stat+=' || pass times (ms, '+this.prof.n+' frames): '+this.prof.res; if(P.perfHud&&F.st){ const t=F.st, w=F.why; this.stat+=` || perf ${P.perf.split(' ')[0]} ${Math.round(F.fps)} fps \u00b7 frustum ${F.frustum?'on':'off'} \u00b7 occlusion ${w.occl||(F.occl?'on':'off')} \u00b7 depth pre-pass ${w.pre||(F.prepass?'on':'off')} \u00b7 sea mirror ${F.planar?'on':'off'} \u00b7 terrain mesh 1/${F.stride} \u00b7 shadows ${F.shDrawn}/${NC} redrawn${this.spOn?(F.spSh?' + spot light':' + spot light (kept)'):''} \u00b7 clouds ${F.csSkip?'reused':'drawn'} \u00b7 detail ${Math.round(F.bias*100)}% | chunks ${t.chVis} seen, ${t.chFr} outside view, ${t.chOcc} hidden | plants ${t.near} near, ${t.far} far, ${t.spr||0} sprites, ${t.culled} skipped, ${F.draws} draws`; } } },
+    const vc=this.veg.cnt; this.planetInfo=PN?`planet ${P.planetR} km, camera ${alt<2000?Math.round(alt)+' m':(alt/1000).toFixed(1)+' km'} up${geoOn?'':', island painted (too far for its geometry)'}${volK<1&&volK>0?', clouds handing over':''}`:''; this.stat=`water: ${this.state} \u00b7 ${this.simPasses} sim passes/frame \u00b7 ${this.veg.queue.length?'growing plants '+(this.veg.total-this.veg.queue.length)+'/'+this.veg.total:(vc[0]+vc[1])+' trees, '+vc[2]+' bushes, '+vc[3]+' sea plants, '+vc[4]+' grass clumps'} · ${NC} cascades · ${skyMode===0?'volumetric clouds':'skybox'}`; if(GE_WX[P.weather]) this.stat+=' || weather '+P.weather+' \u00b7 '+(this.wxN||0)+' particles'; if(this.prof&&this.prof.res) this.stat+=' || pass times (ms, '+this.prof.n+' frames): '+this.prof.res; if(P.perfHud&&F.st){ const t=F.st, w=F.why; this.stat+=` || perf ${P.perf.split(' ')[0]} ${Math.round(F.fps)} fps \u00b7 frustum ${F.frustum?'on':'off'} \u00b7 occlusion ${w.occl||(F.occl?'on':'off')} \u00b7 depth pre-pass ${w.pre||(F.prepass?'on':'off')} \u00b7 sea mirror ${F.planar?'on':'off'} \u00b7 terrain mesh ${this.lvOn?'by detail level, '+Math.round((this.tTris||0)/1000)+'k triangles':'1/'+F.stride} \u00b7 ground parallax ${this.pomOn?'occlusion':'offset'}${this.nzOn?', noise texture':''} \u00b7 shadows ${F.shDrawn}/${NC} redrawn${this.spOn?(F.spSh?' + spot light':' + spot light (kept)'):''} \u00b7 clouds ${F.csSkip?'reused':'drawn'} \u00b7 detail ${Math.round(F.bias*100)}% | chunks ${t.chVis} seen, ${t.chFr} outside view, ${t.chOcc} hidden | plants ${t.near} near, ${t.far} far, ${t.spr||0} sprites, ${t.culled} skipped, ${F.draws} draws`; } } },
   /* where the sun is on screen, for the lens flare (and the god rays): on the planet the view is the planet camera's */
   flareU(P,cb,zoom,aspect,sc){ const L=this.sunL||[0,1,0], z=V3.dot(L,cb.f), st=Math.max(0,GE_FLARES.indexOf(P.flare)), m=Math.max(sc[0],sc[1],sc[2],1e-3);
     return {u:[z>.02?st:0,P.flareI??1,z>.02?V3.dot(L,cb.r)/z*zoom/aspect*.5+.5:-9,z>.02?V3.dot(L,cb.u)/z*zoom*.5+.5:-9],c:sc.map(v=>v/m)}; },
@@ -2590,20 +2629,49 @@ Object.assign(GameEngine,{
       const vb=V&&V.box&&V.ch&&V.ch[c]&&V.ch[c].length?V.box[c]:null; if(vb){ x0=Math.min(x0,vb[0]); y0=Math.min(y0,vb[1]); z0=Math.min(z0,vb[2]); x1=Math.max(x1,vb[3]); y1=Math.max(y1,vb[4]); z1=Math.max(z1,vb[5]); }
       if(BR){ const rm=Math.hypot(Math.max(Math.abs(x0),Math.abs(x1)),Math.max(Math.abs(z0),Math.abs(z1))); y0-=rm*rm/(2*BR)*1.1+.5; }   /* on the planet the far corner of a bucket sits lower: its box reaches down to it */
       B.set([x0,y0,z0,x1,y1,z1],c*6); wet[c]=w; }
-    const o=this.bk||{}; this.bk={B,wet,tree:FXR.bvh.build(B,256),ids:new Int32Array(256),vis:o.vis||new Uint8Array(256),visS:o.visS||new Uint8Array(256),visR:o.visR||new Uint8Array(256),nVis:256,nWet:0,tests:0,draws:0}; this.bkDirty=false; },
+    /* detail levels: for each bucket and each coarser spacing (2, 4, 8, 16 cells), the largest gap between the full grid's points and that coarser mesh (same diagonal) */
+    const err=new Float32Array(256*5), lo=new Float32Array(256), hi=new Float32Array(256), Hc=(i,j)=>HW[Math.min(j,N-1)*N+Math.min(i,N-1)];
+    for(let b=0;b<256;b++){ const bx=(b&15)*16, bz=(b>>4)*16; let l=1e9, h=-1e9; for(let j=0;j<=16;j++) for(let i=0;i<=16;i++){ const v=Hc(bx+i,bz+j); if(v<l) l=v; if(v>h) h=v; } lo[b]=l; hi[b]=h;
+      for(let L=1;L<5;L++){ const s=1<<L; let e=0;
+        for(let j=0;j<=16;j++) for(let i=0;i<=16;i++){ const ci=Math.floor(i/s)*s, cj=Math.floor(j/s)*s; if(ci===i&&cj===j) continue; const u=(i-ci)/s, v=(j-cj)/s, h00=Hc(bx+ci,bz+cj), h11=Hc(bx+ci+s,bz+cj+s);
+          const m=u>=v?h00+(Hc(bx+ci+s,bz+cj)-h00)*u+(h11-Hc(bx+ci+s,bz+cj))*v:h00+(h11-Hc(bx+ci,bz+cj+s))*u+(Hc(bx+ci,bz+cj+s)-h00)*v, d=Math.abs(Hc(bx+i,bz+j)-m); if(d>e) e=d; }
+        err[b*5+L]=Math.max(e,err[b*5+L-1]); } }   /* never smaller than the finer level's: a coarser mesh cannot be closer */
+    const o=this.bk||{}; this.bk={B,wet,tree:FXR.bvh.build(B,256),ids:new Int32Array(256),vis:o.vis||new Uint8Array(256),visS:o.visS||new Uint8Array(256),visR:o.visR||new Uint8Array(256),nVis:256,nWet:0,tests:0,draws:0,err,lo,hi,lv:o.lv,lvU:o.lvU}; this.bkDirty=false; },
   /* flags for the buckets a view can see. slot 0 = the camera (kept for plants and the read-out), 1 = scratch for shadow cascades, 2 = the sea mirror */
   bucketsVis(pl,slot){ if(!this.bk||this.bkDirty) this.bucketsBuild(); const K=this.bk, out=slot===0?K.vis:slot===1?K.visS:K.visR;
     if(this.pf&&this.pf.frustum===false){ out.fill(1); if(slot===0){ K.nVis=256; K.tests=0; } return out; }
     out.fill(0); const n=FXR.bvh.frustum(K.tree,pl,K.ids); for(let q=0;q<n;q++) out[K.ids[q]]=1; if(slot===0){ K.nVis=n; K.tests=K.tree.tests; K.draws=0; } return out; },
-  /* draw the grid for the flagged buckets: neighbours in a row go out as one call */
-  /* runs of visible buckets go out as one call each; a run carries on over a gap of a few hidden buckets (their triangles are clipped away, which costs less than another call) */
-  gridDraw(stride,vis,wetOnly){ const K=this.bk, per=(16/stride)*(16/stride)*6, wet=K.wet, all=!wetOnly||this.live, gap=wetOnly?1:3, F=K.rf||(K.rf=new Int32Array(256)), C=K.rc||(K.rc=new Int32Array(256)); let a=-1, last=-1, n=0, nr=0;
-    for(let c=0;c<256;c++){ if(!(vis[c]&&(all||wet[c]))) continue; n++; if(a>=0&&c-last-1>gap){ F[nr]=a*per; C[nr++]=(last+1-a)*per; a=-1; } if(a<0) a=c; last=c; }
-    if(a>=0){ F[nr]=a*per; C[nr++]=(last+1-a)*per; }
-    /* all the runs in one call where the browser can (WEBGL_multi_draw); otherwise one call per run */
-    const md=this._md===undefined?(this._md=gl.getExtension('WEBGL_multi_draw')||null):this._md;
-    if(md&&nr>1){ md.multiDrawArraysWEBGL(gl.TRIANGLES,F,0,C,0,nr); K.draws++; if(gl.__ge){ gl.__ge.c++; for(let r=0;r<nr;r++) gl.__ge.t+=C[r]/3; } } else for(let r=0;r<nr;r++){ gl.drawArrays(gl.TRIANGLES,F[r],C[r]); K.draws++; }
-    if(wetOnly) K.nWet=n; },
+  /* index buffers for the grid, one per spacing (1, 2, 4, 8, 16 cells): each bucket's (16/s + 1)^2 points are numbered in turn, the same way GE_GRID reads gl_VertexID */
+  gridIdx(){ if(this.gIdx) return this.gIdx; const out=[];
+    for(let L=0;L<5;L++){ const CS=16>>L, V=CS+1, per=CS*CS*6, I=new Uint32Array(256*per); let k=0;
+      for(let b=0;b<256;b++){ const o=b*V*V; for(let j=0;j<CS;j++) for(let i=0;i<CS;i++){ const a=o+j*V+i; I[k++]=a; I[k++]=a+1; I[k++]=a+V+1; I[k++]=a; I[k++]=a+V+1; I[k++]=a+V; } }
+      const vao=gl.createVertexArray(); gl.bindVertexArray(vao); const buf=gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,buf); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,I,gl.STATIC_DRAW); out.push({vao,per}); }
+    gl.bindVertexArray(emptyVAO); return this.gIdx=out; },
+  /* draw the grid for the flagged buckets: runs of visible buckets go out as one call each, and a run carries on over a gap of a few hidden buckets (their triangles are
+     clipped away, which costs less than another call). With detail levels (lv, and the program P whose uStride is set per level) each level is its own set of runs,
+     and a run never spans a visible bucket of another level. Returns the triangles sent. */
+  gridDraw(stride,vis,wetOnly,P,lv){ const K=this.bk, wet=K.wet, all=!wetOnly||this.live, gap=wetOnly?1:3, F=K.rf||(K.rf=new Int32Array(256)), C=K.rc||(K.rc=new Int32Array(256)), G=this.gridIdx();
+    const md=this._md===undefined?(this._md=gl.getExtension('WEBGL_multi_draw')||null):this._md, L0=Math.round(Math.log2(stride)), on=c=>vis[c]&&(all||wet[c]); let n=0, tris=0;
+    for(let L=0;L<5;L++){ if(lv?false:L!==L0) continue; const per=G[L].per; let a=-1, last=-1, nr=0;
+      for(let c=0;c<256;c++){ if(!on(c)||(lv&&lv[c]!==L)) continue; n++;
+        if(a>=0){ let br=c-last-1>gap; if(!br&&lv) for(let q=last+1;q<c;q++) if(on(q)){ br=true; break; } if(br){ F[nr]=a*per*4; C[nr++]=(last+1-a)*per; a=-1; } }
+        if(a<0) a=c; last=c; }
+      if(a>=0){ F[nr]=a*per*4; C[nr++]=(last+1-a)*per; }
+      if(!nr) continue;
+      if(lv&&P){ const s=1<<L, u=P.u; gl.uniform1i(u.uStride,s); if(u.__c) u.__c.uStride=s; }
+      gl.bindVertexArray(G[L].vao); for(let r=0;r<nr;r++) tris+=C[r]/3;
+      if(md&&nr>1){ md.multiDrawElementsWEBGL(gl.TRIANGLES,C,0,gl.UNSIGNED_INT,F,0,nr); K.draws++; if(gl.__ge){ gl.__ge.c++; for(let r=0;r<nr;r++) gl.__ge.t+=C[r]/3; } } else for(let r=0;r<nr;r++){ gl.drawElements(gl.TRIANGLES,C[r],gl.UNSIGNED_INT,F[r]); K.draws++; } }
+    gl.bindVertexArray(emptyVAO); if(wetOnly) K.nWet=n; return tris; },
+  /* terrain detail level per bucket: the coarsest spacing whose largest height error (worked out in bucketsBuild) stays under meshErr pixels at the bucket's nearest
+     distance from the eye. Flat ground and far ground get few triangles; slopes near the camera keep every one. The outer ring (the skirt) stays at the base level. */
+  meshLod(P,eye,fov,base){ const K=this.bk; if(!K||!K.err) return null; const lv=K.lv||(K.lv=new Uint8Array(256)), U4=K.lvU||(K.lvU=new Uint32Array(64)), N=GE_N, S=this.S, cs=S/N,
+      pxA=2*Math.tan(fov*.5)/Math.max(1,gl.drawingBufferHeight), tau=P.meshErr??1; U4.fill(0);
+    for(let b=0;b<256;b++){ const bx=b&15, bz=b>>4; let L=base;
+      if(bx>0&&bx<15&&bz>0&&bz<15){ const x0=((bx*16+.5)/N-.5)*S, z0=((bz*16+.5)/N-.5)*S, x1=x0+16*cs, z1=z0+16*cs, y0=K.lo[b], y1=K.hi[b];
+        const dx=Math.max(x0-eye[0],0,eye[0]-x1), dy=Math.max(y0-eye[1],0,eye[1]-y1), dz=Math.max(z0-eye[2],0,eye[2]-z1), lim=tau*Math.max(Math.hypot(dx,dy,dz),1)*pxA;
+        while(L<4&&K.err[b*5+L+1]<=lim) L++; }
+      lv[b]=L; U4[b>>2]|=L<<(8*(b&3)); }
+    K.lvBase=base; return lv; },
 
   /* ---------- world queries for physics ---------- */
   nAt(x,z,o){ const d=this.S/GE_N, nx=this.hAt(x-d,z)-this.hAt(x+d,z), nz=this.hAt(x,z-d)-this.hAt(x,z+d), l=Math.hypot(nx,2*d,nz); o[0]=nx/l; o[1]=2*d/l; o[2]=nz/l; return o; },
