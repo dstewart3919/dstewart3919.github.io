@@ -239,7 +239,7 @@ light shafts (screen-space and volumetric), player spot lights, atmospheric sky
 - `lxU()` 
 - `atmSky(P,L,gnd)` 
 
-## `new_effects67.js` — 56 KB
+## `new_effects67.js` — 57 KB
 play layer: buckets, objects, physics, player, fly, root flares, contextual controls
 
 Top-level names: `GE_WHEN`, `GE_WHEN_GROUP`, `GP_COL`, `GP_GRIP`, `GP_MATS`, `GP_R`, `P_orbOn`
@@ -268,7 +268,8 @@ Top-level names: `GE_WHEN`, `GE_WHEN_GROUP`, `GP_COL`, `GP_GRIP`, `GP_MATS`, `GP
 - `flyStep(dt,P)` 
 - `playView(P)` 
 - `playCam(P,eye,ta)` 
-- `playCollide(pos,C)` 
+- `diveMax(x,z)` — push the pill (three spheres up its axis) out of the ground and out of any object it touches; what it touched 
+- `playCollide(pos,C)` — the deepest the swim level may go here: the bottom of the pill stays just above the bed
 - `playStep(P,dt)` 
 - `playShoot(P)` 
 - `ballsStep(P,dt)` 
