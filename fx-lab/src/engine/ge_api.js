@@ -13,12 +13,13 @@
      GE.objects() / GE.clearObjects()
      GE.height(x,z) / GE.water(x,z)  ground and water level (m)
      GE.probe()                      numbers instead of the read-out text: fps, counts, budget, camera, weather...
+     GE.prints()                     footprints: how many are in the map round the player, and what the ground under the player does with a step
      GE.profile(frames)              time each pass for N frames; resolves to {pass: ms}
      GE.scene() / GE.load(scene)     everything that differs from the defaults (and added objects), as JSON, and back
      GE.link()                       an address that opens this exact scene (#game_engine&ge=...)
    ===================================================================== */
 const GE={
-  help(){ return 'GE.keys(words) | GE.get(keys) | GE.set({key:value}) | GE.camera({mode,target,dist,pitch,orbit}) | GE.addObject({kind,at,height,size,color,material,mirror,spin}) | GE.objects() | GE.clearObjects() | GE.height(x,z) | GE.water(x,z) | GE.probe() | GE.profile(frames) | GE.scene() | GE.load(scene) | GE.link()'; },
+  help(){ return 'GE.keys(words) | GE.get(keys) | GE.set({key:value}) | GE.camera({mode,target,dist,pitch,orbit}) | GE.addObject({kind,at,height,size,color,material,mirror,spin}) | GE.objects() | GE.clearObjects() | GE.height(x,z) | GE.water(x,z) | GE.probe() | GE.prints() | GE.profile(frames) | GE.scene() | GE.load(scene) | GE.link()'; },
   _defs(){ if(this.__d) return this.__d; const D={}, S=GameEngine.schema; for(const g in S) for(const k in S[g]){ if(k==='_note') continue; const d=normDef(S[g][k]); D[k]={...d,group:g}; } return this.__d=D; },
   keys(words){ const D=this._defs(), rx=words?new RegExp(String(words).split(/\s+/).join('|'),'i'):null, out=[];
     for(const k in D){ const d=D[k], row={key:k,group:d.group,label:d.label||k,type:d.type,v:d.v}; if(d.type==='range') Object.assign(row,{min:d.min,max:d.max,step:d.step}); if(d.options) row.options=d.options;
@@ -46,6 +47,8 @@ const GE={
   objects(){ return (GameEngine.userObjs||[]).map((u,i)=>({i,kind:['sphere','box','ring'][u.kind],at:[u.x,u.z],height:u.height,size:u.s})); },
   clearObjects(){ GameEngine.userObjs=[]; GameEngine.obSig=null; },
   height(x,z){ return GameEngine.hAt(x,z); }, water(x,z){ return GameEngine.waterAt?GameEngine.waterAt(x,z):0; },
+  prints(){ const G=GameEngine, S=G.prS, Y=G.ply, P=state.game_engine.fx, m=Y&&Y.pos?G.prGround(P,Y.pos[0],Y.pos[2]):null;
+    return {on:P.prints!==false,count:S?S.n:0,made:S?S.made:0,map:S?S.N+' px over '+S.L+' m':null,settling:S?S.act.length:0,ground:m?m.name:'none (rock, road, ice or scree)',depthCm:m?+(m.depth*(P.printDepth??1)*100).toFixed(1):0}; },
   probe(){ const G=GameEngine, P=state.game_engine.fx, F=G.pf||{}, b=G.budget||{}, h=G.stat||'', n=re=>{ const m=h.match(re); return m?+m[1]:null; };
     return {fps:Math.round(F.fps||0),calls:b.calls,tris:b.tris,texMB:b.texMB,trees:n(/(\d+) trees/),bushes:n(/(\d+) bushes/),grass:n(/(\d+) grass clumps/),camera:this.camera(),
       weather:P.weather,sky:P.sky,hour:P.hour,effectObject:P.orbFx,taa:P.taa,texCompressed:!!(G.tx&&G.tx.comp),variants:GE_VF,passTimes:G.prof&&G.prof.res||null,errors:G.err||null}; },

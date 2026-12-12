@@ -15,7 +15,7 @@ def post(cmd, timeout=600):
     req = urllib.request.Request('http://127.0.0.1:8790/', data=json.dumps(cmd).encode(), headers={'Content-Type': 'application/json'})
     return json.loads(urllib.request.urlopen(req, timeout=timeout).read())
 def alive():
-    try: post({'op': 'eval', 'js': '1'}, timeout=5); return True
+    try: post({'op': 'eval', 'js': '1'}, timeout=45); return True
     except Exception: return False
 def arg(name, default=None):
     a = sys.argv
