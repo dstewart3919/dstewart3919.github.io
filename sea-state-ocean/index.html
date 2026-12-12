@@ -37,12 +37,23 @@ button,select,input{font:inherit;color:inherit}
   <p class="d" id="desc">Fresh breeze · wind 9.3 m/s · waves ≈ 2.3 m</p>
 </div>
 <div class="fps" id="fps"></div>
+<div class="spd" id="spd" hidden></div>
 
 <style>
 .panel{position:fixed;left:max(16px,env(safe-area-inset-left));bottom:max(16px,env(safe-area-inset-bottom));width:min(376px,calc(100vw - 32px));background:var(--glass);-webkit-backdrop-filter:blur(14px) saturate(1.15);backdrop-filter:blur(14px) saturate(1.15);border:1px solid var(--line);border-radius:16px;padding:10px 12px 8px;box-shadow:0 10px 30px rgba(0,8,14,.35)}
 .top{display:flex;gap:8px;align-items:center}
-.seg{flex:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:3px;border-radius:12px;background:rgba(255,255,255,.07)}
-.seg button{height:40px;border:0;border-radius:9px;background:transparent;font-weight:600;font-size:15px;cursor:pointer;white-space:nowrap}
+.seg{flex:1;display:grid;grid-template-columns:repeat(4,auto);gap:3px;padding:3px;border-radius:12px;background:rgba(255,255,255,.07)}
+.seg button{height:40px;border:0;border-radius:9px;background:transparent;font-weight:600;font-size:clamp(12.5px,3.5vw,14.5px);cursor:pointer;white-space:nowrap;padding:0 6px}
+.seg button:disabled{opacity:.45;cursor:default}
+.spd{position:fixed;right:max(16px,env(safe-area-inset-right));top:calc(max(16px,env(safe-area-inset-top)) + 22px);text-align:right;pointer-events:none;text-shadow:0 1px 10px rgba(0,10,20,.65);font:700 clamp(28px,5.5vw,38px)/1 "Barlow Semi Condensed",Barlow,system-ui,sans-serif}
+.spd small{display:block;margin-top:3px;font:600 13px/1.2 Barlow,system-ui,sans-serif;color:var(--dim)}
+.drive{position:fixed;left:max(16px,env(safe-area-inset-left));right:max(16px,env(safe-area-inset-right));bottom:130px;display:flex;justify-content:space-between;align-items:flex-end;gap:12px;pointer-events:none}
+.drive[hidden]{display:none}
+.stick{position:relative;width:118px;height:118px;flex:none;border-radius:50%;border:1px solid var(--line);background:rgba(5,21,29,.42);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);touch-action:none;pointer-events:auto}
+.knob{position:absolute;left:50%;top:50%;width:50px;height:50px;margin:-25px 0 0 -25px;border-radius:50%;background:var(--acc);box-shadow:0 2px 10px rgba(0,0,0,.45)}
+.dbtns{display:grid;gap:10px;pointer-events:auto}
+.hold{min-width:88px;height:52px;border-radius:12px;border:1px solid var(--line);background:rgba(5,21,29,.55);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);font-weight:700;font-size:15px;touch-action:none;cursor:pointer;-webkit-user-select:none;user-select:none}
+.hold.on{background:var(--acc);color:#fff}
 .seg button:hover{background:rgba(255,255,255,.09)}
 .seg button[aria-pressed=true]{background:var(--acc);color:#fff}
 .icon{width:44px;height:44px;flex:none;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.06);cursor:pointer;display:grid;place-items:center;padding:0}
@@ -74,6 +85,7 @@ select{height:36px;border-radius:10px;border:1px solid var(--line);background:#0
 <section class="panel" id="panel" aria-label="Ocean controls">
   <div class="top">
     <div class="seg" role="group" aria-label="Camera position">
+      <button id="vBoat" type="button" aria-pressed="false" disabled title="Loading the boat">Boat</button>
       <button id="vAbove" type="button" aria-pressed="true">Above</button>
       <button id="vLine" type="button" aria-pressed="false">Waterline</button>
       <button id="vUnder" type="button" aria-pressed="false">Underwater</button>
@@ -92,6 +104,10 @@ select{height:36px;border-radius:10px;border:1px solid var(--line);background:#0
     </div>
   </div>
 </section>
+<div class="drive" id="drive" hidden>
+  <div class="stick" id="stick" role="application" aria-label="Steer and throttle"><div class="knob" id="knob"></div></div>
+  <div class="dbtns"><button class="hold" id="boost" type="button">Boost</button><button class="hold" id="brake" type="button">Brake</button></div>
+</div>
 <div class="err" id="err" hidden></div>
 
 <script>
@@ -187,6 +203,13 @@ float waterHeight(vec2 x){
     u = x - d.xz;
   }
   return dispAt(u, 0.0).y;
+}
+uniform sampler2D uWakeTex;
+uniform vec4 uWakeRect;
+vec4 wakeAt(vec2 x){
+  vec2 uv = (x - uWakeRect.xy) / uWakeRect.z;
+  if (uWakeRect.w < 0.5 || uv.x <= 0.0 || uv.y <= 0.0 || uv.x >= 1.0 || uv.y >= 1.0) return vec4(0.0);
+  return textureLod(uWakeTex, uv, 0.0);
 }
 `;
 const G_UW = `
@@ -506,9 +529,10 @@ void main(){
   d += textureLod(uDisp, vec3(pos / uL.x, 0.0), l0).xyz;
   if (l1 < 7.0) d += textureLod(uDisp, vec3(pos / uL.y, 1.0), l1).xyz;
   if (l2 < 6.0) d += textureLod(uDisp, vec3(pos / uL.z, 2.0), l2).xyz;
+  float wh = wakeAt(pos).x;
   vXZ = pos;
-  vWorld = vec3(pos.x + d.x, d.y, pos.y + d.z);
-  vH = d.y;
+  vWorld = vec3(pos.x + d.x, d.y + wh, pos.y + d.z);
+  vH = d.y + wh;
   gl_Position = uVP * vec4(vWorld, 1.0);
 }`;
 
@@ -536,7 +560,15 @@ uniform vec4 uSlopeVar;
 uniform vec2 uWindDir;
 uniform vec3 uFwd;
 uniform float uLens;
+uniform mat4 uBoatInv;
+uniform float uBoatOn;
+uniform float uBeamA[16];
 out vec4 o;
+float beamAt(float z){
+  float t = clamp((z + 4.15) / 8.65, 0.0, 1.0) * 15.0;
+  int i = int(t); int j = min(i + 1, 15);
+  return mix(uBeamA[i], uBeamA[j], t - float(i));
+}
 float lace(vec2 p){
   vec2 i = floor(p), f = fract(p);
   float d1 = 8.0, d2 = 8.0;
@@ -561,6 +593,11 @@ float foamPattern(vec2 p, float stretch, float dist){
 void main(){
   vec3 V = uCam - vWorld;
   if (dot(-V, uFwd) < uLens) discard;
+  if (uBoatOn > 0.5) {
+    vec3 lp = (uBoatInv * vec4(vWorld, 1.0)).xyz;
+    float bot = max(0.0, (lp.z - 1.0) * 0.073) + max(0.0, (lp.z - 2.5) * 0.117) + max(0.0, (lp.z - 3.5) * 0.18) + 0.27 * abs(lp.x);
+    if (lp.y > bot - 0.05 && lp.y < 0.98 && lp.z > -4.12 && lp.z < 4.48 && abs(lp.x) < beamAt(lp.z) - 0.03) discard;
+  }
   float dist = length(V);
   V /= dist;
   vec2 uv0 = vXZ / uL.x, uv1 = vXZ / uL.y, uv2 = vXZ / uL.z;
@@ -569,6 +606,9 @@ void main(){
   vec4 d2 = texture(uDeriv, vec3(uv2, 2.0));
   vec4 ds = d0 + d1 + d2;
   vec2 slope = ds.xy / max(vec2(1.0) + ds.zw, vec2(0.2));
+  vec2 wuv = (vXZ - uWakeRect.xy) / uWakeRect.z;
+  vec4 wk = texture(uWakeTex, wuv) * (uWakeRect.w * step(0.001, wuv.x) * step(0.001, wuv.y) * step(wuv.x, 0.999) * step(wuv.y, 0.999));
+  slope += wk.yz;
   vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
   vec2 s0 = d0.xy / max(vec2(1.0) + d0.zw, vec2(0.2));
   vec3 Nm = normalize(vec3(-s0.x, 1.0, -s0.y));
@@ -582,7 +622,7 @@ void main(){
   float f0 = texture(uDisp, vec3(uv0, 0.0), 0.8).w;
   float f1 = texture(uDisp, vec3(uv1, 1.0), 1.4).w;
   float f2 = texture(uDisp, vec3(uv2, 2.0), 1.4).w;
-  float fa = 0.8 * f0 + 0.5 * f1 + uFoamW * f2;
+  float fa = 0.8 * f0 + 0.5 * f1 + uFoamW * f2 + wk.w;
   vec2 wp = vec2(dot(vXZ, uWindDir), dot(vXZ, vec2(-uWindDir.y, uWindDir.x)));
   float cover = clamp(fa, 0.0, 1.6);
   float zs0 = linDepth(textureLod(uOpaqueDepth, gl_FragCoord.xy * uInvRes, 0.0).r, uNear, uFar);
@@ -789,6 +829,14 @@ uniform float uJT1;
 uniform float uStrength;
 uniform vec2 uWindDir;
 uniform float uU;
+uniform float uBoatRate;
+uniform vec3 uBoatO;
+uniform vec3 uBoatF;
+uniform vec3 uBoatL;
+uniform vec3 uBoatV;
+uniform float uBoatSpeed;
+uniform float uBoatStern;
+uniform float uBoatThr;
 layout(location = 0) out vec4 oP;
 layout(location = 1) out vec4 oV;
 void main(){
@@ -799,7 +847,28 @@ void main(){
   if (P.w <= 0.0) {
     P = vec4(0.0);
     vec4 r1 = hash43(vec3(vec2(id), uSeed));
-    if (r1.x < uRate * uDt) {
+    if (r1.x < uBoatRate * uDt) {
+      vec4 r2 = hash43(vec3(vec2(id) + 5.17, uSeed + 9.3));
+      float sp = uBoatSpeed;
+      vec3 bp, vel;
+      if (r2.x < uBoatStern) {
+        float lx = (r2.y - 0.5) * 1.7;
+        bp = uBoatO - uBoatF * (4.2 + 0.6 * r2.z) + uBoatL * lx;
+        float sf = clamp(sp / 8.0, 0.15, 1.0);
+        vel = uBoatV * 0.6 - uBoatF * (0.6 + 2.2 * r2.z) * (0.3 + uBoatThr) * sf + uBoatL * lx * (0.6 + 0.8 * r2.w)
+            + vec3(0.0, (0.5 + 2.2 * r2.w * r2.w) * (0.3 + 0.9 * uBoatThr * sf + sp * 0.03), 0.0);
+      } else {
+        float side = fract(r2.x * 7.31) < 0.5 ? -1.0 : 1.0;
+        float lz = 3.9 - r2.y * 3.6;
+        float hb = 0.22 + 0.86 * (1.0 - smoothstep(1.0, 4.3, lz));
+        bp = uBoatO + uBoatF * lz + uBoatL * (side * (hb + 0.05));
+        vel = uBoatV * 0.78 + uBoatL * side * (1.2 + 2.2 * r2.z) * (0.3 + sp * 0.12)
+            + vec3(0.0, (0.8 + 2.6 * r2.w) * (0.25 + sp * 0.085), 0.0) - uBoatF * r2.z * sp * 0.12;
+      }
+      float wy = dispAt(bp.xz, 1.0).y + wakeAt(bp.xz).x;
+      P = vec4(bp.x, wy + 0.06, bp.z, 0.45 + 0.9 * fract(r1.w * 13.1));
+      V = vec4(vel, r1.w + 4.0);
+    } else if (r1.x < (uBoatRate + uRate) * uDt) {
       vec4 r2 = hash43(vec3(vec2(id) + 17.31, uSeed + 3.1));
       float ang = r1.y < 0.8 ? (r2.x - 0.5) * 2.6 : (r2.x - 0.5) * 2.0 * PI;
       float ca = cos(ang), sa = sin(ang);
@@ -823,7 +892,8 @@ void main(){
     }
   } else {
     vec3 vel = V.xyz;
-    float mist = fract(V.w * 7.3);
+    bool bt = V.w >= 4.0;
+    float mist = fract((bt ? V.w - 4.0 : V.w) * 7.3) * (bt ? 0.55 : 1.0);
     float drag = 0.6 + 2.6 * mist;
     vel += (wind * 0.65 - vel) * (1.0 - exp(-drag * uDt));
     vel.y -= 9.81 * uDt * (0.25 + 0.75 * (1.0 - mist));
@@ -859,10 +929,11 @@ void main(){
   vec2 c = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0;
   vC = c; vCol = vec3(0.0); vA = 0.0;
   if (P.w <= 0.0) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; }
-  float seed = Vv.w;
-  float life0 = 1.2 + 2.0 * fract(seed * 13.1);
+  bool bt = Vv.w >= 4.0;
+  float seed = bt ? Vv.w - 4.0 : Vv.w;
+  float life0 = bt ? 0.45 + 0.9 * fract(seed * 13.1) : 1.2 + 2.0 * fract(seed * 13.1);
   float age = clamp(1.0 - P.w / life0, 0.0, 1.0);
-  float size = mix(0.12, 0.5, fract(seed * 7.7)) * (0.6 + 2.6 * age);
+  float size = bt ? mix(0.05, 0.18, fract(seed * 7.7)) * (0.7 + 1.8 * age) : mix(0.12, 0.5, fract(seed * 7.7)) * (0.6 + 2.6 * age);
   vec3 vdir = normalize(P.xyz - uCam);
   vec3 vp = Vv.xyz - vdir * dot(Vv.xyz, vdir);
   float vl = length(vp);
@@ -875,7 +946,7 @@ void main(){
   float a = smoothstep(0.0, 0.1, age) * (1.0 - age) * (1.0 - age);
   a *= 1.0 - smoothstep(uRadius * 0.8, uRadius * 1.3, d);
   a *= smoothstep(0.4, 1.5, d);
-  vA = a * 0.3;
+  vA = a * (bt ? 0.36 : 0.3);
   float ph = hgPhase(dot(normalize(P.xyz - uCam), uSunDir), 0.72);
   vCol = uSunColor * (ph * 1.6 + 0.03) + uAmb * 0.85;
 }`;
@@ -1058,7 +1129,7 @@ void main(){
   float s = uWL == 1 ? -1.0 : 1.0;
   if (uWL == 2) {
     vec3 pn = uCam + rd * (uLens / cosF);
-    s = pn.y - waterHeight(pn.xz);
+    s = pn.y - waterHeight(pn.xz) - wakeAt(pn.xz).x;
   }
   float px = s / max(fwidth(s), 1e-7);
   float under = clamp(0.5 - px, 0.0, 1.0);
@@ -1085,7 +1156,10 @@ uniform sampler2D uSrc;
 uniform vec2 uTexel;
 uniform int uKaris;
 out vec4 o;
-vec3 S(vec2 off){ return textureLod(uSrc, vUv + off * uTexel, 0.0).rgb; }
+vec3 S(vec2 off){
+  vec3 v = textureLod(uSrc, vUv + off * uTexel, 0.0).rgb;
+  return (any(isnan(v)) || any(isinf(v))) ? vec3(0.0) : min(v, vec3(6e4));
+}
 float kw(vec3 c){ return 1.0 / (1.0 + dot(c, vec3(0.2126, 0.7152, 0.0722)) * 0.25); }
 void main(){
   vec3 a = S(vec2(-2.0, 2.0)), b = S(vec2(0.0, 2.0)), c = S(vec2(2.0, 2.0));
@@ -1187,9 +1261,16 @@ void main(){
 const FS_RB = `
 uniform vec3 uCam;
 uniform sampler2D uLum;
+uniform vec2 uQ[40];
+uniform int uNQ;
 out vec4 o;
 void main(){
   int i = int(gl_FragCoord.x);
+  if (i >= 4) {
+    int k = i - 4;
+    o = k < uNQ ? vec4(waterHeight(uQ[k]), 0.0, 0.0, 1.0) : vec4(0.0);
+    return;
+  }
   if (i < 3) {
     vec2 p = uCam.xz + (i == 1 ? vec2(2.5, 0.0) : (i == 2 ? vec2(0.0, 2.5) : vec2(0.0)));
     o = vec4(waterHeight(p), 0.0, 0.0, 1.0);
@@ -1201,6 +1282,226 @@ void main(){
     }
     o = vec4(exp(s / 16.0), 0.0, 0.0, 1.0);
   }
+}`;
+
+
+/* patrol boat from Rig & Motion Lab: skinned jets, tri-planar and UV maps, glass, chrome, glowing hardware */
+const VS_BOAT = `
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNor;
+layout(location = 2) in vec4 aCol;
+layout(location = 3) in float aJoint;
+layout(location = 4) in vec2 aUV;
+layout(location = 5) in vec4 aDet;
+uniform mat4 uVP;
+uniform mat4 uModel;
+uniform mat4 uBones[4];
+out vec3 vP;
+out vec3 vN;
+out vec4 vCol;
+out vec2 vUV;
+out vec4 vDet;
+out vec3 vOP;
+out vec3 vON;
+void main(){
+  mat4 Bm = uBones[int(clamp(aJoint, 0.0, 3.0) + 0.5)];
+  vec4 lp = Bm * vec4(aPos, 1.0);
+  vec4 wp = uModel * lp;
+  vP = wp.xyz;
+  vN = mat3(uModel) * (mat3(Bm) * aNor);
+  vCol = aCol; vUV = aUV; vDet = aDet; vOP = aPos; vON = aNor;
+  gl_Position = uVP * wp;
+}`;
+const FS_BOAT = `
+in vec3 vP;
+in vec3 vN;
+in vec4 vCol;
+in vec2 vUV;
+in vec4 vDet;
+in vec3 vOP;
+in vec3 vON;
+uniform int uMat;
+uniform int uTri;
+uniform int uHasBase;
+uniform int uHasNorm;
+uniform sampler2D uBaseTex;
+uniform sampler2D uNormTex;
+uniform vec4 uBaseCol;
+uniform float uRough;
+uniform float uMetal;
+uniform float uNScale;
+uniform float uTexS;
+uniform vec3 uTint;
+uniform mat3 uRot;
+uniform vec3 uCam;
+uniform vec3 uSunDir;
+uniform vec3 uAmb;
+uniform vec3 uDeep;
+uniform sampler2D uEnv;
+uniform sampler2D uCaus;
+out vec4 o;
+vec3 envDir(vec3 r, float rough){
+  if (r.y >= 0.0) return textureLod(uEnv, envUV(r), clamp(rough * 8.0, 0.0, 8.0)).rgb;
+  vec3 hz = textureLod(uEnv, envUV(normalize(vec3(r.x, 0.05, r.z))), 3.0 + rough * 4.0).rgb;
+  return mix(hz * 0.4, uDeep * (uAmb + uSunColor * 0.2) * 1.5, smoothstep(0.0, 0.4, -r.y));
+}
+vec4 triS(sampler2D t, vec3 p, vec3 w){ return texture(t, p.zy) * w.x + texture(t, p.xz) * w.y + texture(t, p.xy) * w.z; }
+float causB(vec2 sp, float depth){
+  float lod = clamp(log2(1.0 + depth * 0.15), 0.0, 4.0);
+  float c = textureLod(uCaus, sp / uL.z, lod).r * (0.55 + 0.45 * textureLod(uCaus, sp / uL.y, lod * 0.6).g);
+  return c * c * 0.8 + 0.12;
+}
+void main(){
+  vec3 N = normalize(vN);
+  vec3 V = normalize(uCam - vP);
+  vec3 alb = vCol.rgb * uBaseCol.rgb;
+  float ao = 1.0, rough = uRough, metal = uMetal;
+  vec3 emis = vec3(0.0);
+  vec3 wn = pow(abs(vON), vec3(4.0)); wn /= (wn.x + wn.y + wn.z + 1e-5);
+  vec3 tp = vOP * uTexS;
+  if (uMat == 5) { ao = vCol.a; metal = vDet.w; emis = vCol.rgb * vDet.z * 4.0; }
+  if (uHasBase == 1) alb *= uTri == 1 ? triS(uBaseTex, tp, wn).rgb : texture(uBaseTex, vUV).rgb;
+  if (uHasNorm == 1) {
+    if (uTri == 1) {
+      vec3 tx = texture(uNormTex, tp.zy).xyz * 2.0 - 1.0;
+      vec3 ty = texture(uNormTex, tp.xz).xyz * 2.0 - 1.0;
+      vec3 tz = texture(uNormTex, tp.xy).xyz * 2.0 - 1.0;
+      vec3 pert = wn.x * vec3(0.0, tx.y, tx.x) + wn.y * vec3(ty.x, 0.0, ty.y) + wn.z * vec3(tz.x, tz.y, 0.0);
+      N = normalize(uRot * normalize(vON + pert * uNScale));
+    } else {
+      vec3 tn = texture(uNormTex, vUV).xyz * 2.0 - 1.0;
+      tn.xy *= uNScale;
+      vec3 dp1 = dFdx(vP), dp2 = dFdy(vP);
+      vec2 du1 = dFdx(vUV), du2 = dFdy(vUV);
+      vec3 p2 = cross(dp2, N), p1 = cross(N, dp1);
+      vec3 T = p2 * du1.x + p1 * du2.x, B = p2 * du1.y + p1 * du2.y;
+      float im = inversesqrt(max(max(dot(T, T), dot(B, B)), 1e-12));
+      N = normalize(mat3(T * im, B * im, N) * tn);
+    }
+  }
+  if (!gl_FrontFacing) N = -N;
+  float wl = waterHeight(vP.xz) + wakeAt(vP.xz).x;
+  float depth = wl - vP.y;
+  float wet = 1.0 - smoothstep(0.0, 0.55, -depth);
+  if (uMat != 8 && uMat != 9) { alb *= mix(1.0, 0.72, wet); rough = mix(rough, rough * 0.5, wet); }
+  vec3 L = uSunDir;
+  vec3 sunC = uSunColor;
+  vec3 irr = textureLod(uEnv, envUV(normalize(vec3(N.x, max(N.y, 0.0) + 0.05, N.z))), 6.0).rgb * (0.55 + 0.45 * max(N.y, 0.0))
+           + uDeep * (uAmb + uSunColor * 0.15) * 2.0 * max(-N.y, 0.0);
+  if (depth > 0.0) {
+    float sy = max(uSunRefr.y, 0.2);
+    L = uSunRefr;
+    sunC = uSunColor * exp(-uSigmaT * depth / sy) * mix(1.0, causB(vP.xz + uSunRefr.xz * (depth / sy), depth), smoothstep(0.0, 0.8, depth));
+    irr = uUwCol * 2.4 * (0.5 + 0.5 * N.y) * exp(-uSigmaT * depth * 0.5);
+  }
+  vec3 H = normalize(L + V);
+  float NdL = max(dot(N, L), 0.0), NdV = max(dot(N, V), 0.02), NdH = max(dot(N, H), 0.0), VdH = max(dot(V, H), 0.0);
+  float a = max(rough * rough, 0.0036), a2 = a * a;
+  float dn = NdH * NdH * (a2 - 1.0) + 1.0;
+  float D = a2 / (PI * dn * dn);
+  float k = (rough + 1.0) * (rough + 1.0) / 8.0;
+  float G = (NdV / (NdV * (1.0 - k) + k)) * (NdL / (NdL * (1.0 - k) + k));
+  vec3 F0 = mix(vec3(0.04), alb, metal);
+  vec3 Fs = F0 + (1.0 - F0) * pow(1.0 - VdH, 5.0);
+  vec3 Fv = F0 + (max(vec3(1.0 - rough), F0) - F0) * pow(1.0 - NdV, 5.0);
+  vec3 R = reflect(-V, N);
+  vec3 env = envDir(R, rough) * (depth > 0.0 ? 0.12 : 1.0);
+  vec3 spec = sunC * (D * G / (4.0 * NdV));
+  if (uMat == 8) {
+    float Fg = 0.04 + 0.96 * pow(1.0 - NdV, 5.0);
+    vec3 refl = env * Fg + spec * Fg;
+    vec3 body = (sunC * NdL / PI + irr) * uTint;
+    float al = clamp(uBaseCol.a + (1.0 - uBaseCol.a) * Fg + dot(refl, vec3(0.2126, 0.7152, 0.0722)) * 0.3, 0.04, 1.0);
+    o = vec4(min(refl + body * uBaseCol.a, vec3(3e4)), al);
+    return;
+  }
+  vec3 col = alb * (1.0 - metal) * (sunC * NdL / PI + irr) * ao + env * Fv * ao + spec * Fs + emis;
+  o = vec4(min(col, vec3(3e4)), 1.0);
+}`;
+
+/* iWave: dispersive surface waves in a window that follows the boat; the hull is a moving pressure patch */
+const FS_WAKE = `
+uniform sampler2D uW;
+uniform sampler2D uKer;
+uniform int uN;
+uniform int uP;
+uniform ivec2 uShift;
+uniform vec2 uOrigin;
+uniform float uDx;
+uniform float uDt;
+uniform float uAlpha;
+uniform vec3 uBP;
+uniform vec2 uBF;
+uniform vec2 uBR;
+uniform float uDraft;
+uniform float uBeamA[16];
+uniform vec4 uFoamSrc;
+uniform float uFoamDecay;
+layout(location = 0) out vec4 o;
+float beamAt(float z){
+  float t = clamp((z + 4.15) / 8.65, 0.0, 1.0) * 15.0;
+  int i = int(t); int j = min(i + 1, 15);
+  return mix(uBeamA[i], uBeamA[j], t - float(i));
+}
+vec4 S(ivec2 q){
+  q += uShift;
+  if (q.x < 0 || q.y < 0 || q.x >= uN || q.y >= uN) return vec4(0.0);
+  return texelFetch(uW, q, 0);
+}
+void main(){
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  vec4 c = S(q);
+  float vd = 0.0;
+  for (int j = -6; j <= 6; j++) {
+    if (j < -uP || j > uP) continue;
+    for (int i = -6; i <= 6; i++) {
+      if (i < -uP || i > uP) continue;
+      vec4 n = S(q + ivec2(i, j));
+      vd += texelFetch(uKer, ivec2(i + 6, j + 6), 0).r * (n.x + n.w);
+    }
+  }
+  vec4 nx1 = S(q + ivec2(1, 0)), nx0 = S(q - ivec2(1, 0)), nz1 = S(q + ivec2(0, 1)), nz0 = S(q - ivec2(0, 1));
+  float a = uAlpha * uDt;
+  float hn = (c.x * (2.0 - a) - c.y - 9.81 * uDt * uDt / uDx * vd) / (1.0 + a);
+  // viscous damping of the surface velocity: removes grid-scale ripples that otherwise stand in the track
+  hn += 0.01 * ((nx1.x + nx0.x + nz1.x + nz0.x - 4.0 * c.x) - (nx1.y + nx0.y + nz1.y + nz0.y - 4.0 * c.y));
+  float e = float(min(min(q.x, q.y), min(uN - 1 - q.x, uN - 1 - q.y)));
+  float edge = smoothstep(0.0, 18.0, e);
+  vec2 wp = uOrigin + (vec2(q) + 0.5) * uDx;
+  vec2 d = wp - uBP.xz;
+  float lz = dot(d, uBF), lx = dot(d, uBR);
+  float hb = beamAt(clamp(lz, -4.15, 4.5));
+  float pr = 0.0;
+  if (lz > -5.6 && lz < 4.8) {
+    float w = max(beamAt(clamp(lz, -3.6, 4.5)), 0.3) * 0.95;
+    pr = uDraft * exp(-lx * lx / (w * w)) * smoothstep(-5.4, -3.6, lz) * (1.0 - smoothstep(0.6, 4.6, lz));
+  }
+  float g = length(vec2(nx1.x - nx0.x, nz1.x - nz0.x)) / (2.0 * uDx);
+  float side = abs(lx) - hb;
+  float wr = 0.75 + max(-4.2 - lz, 0.0) * 0.12;
+  float src = uFoamSrc.x * smoothstep(-9.0, -5.5, lz) * (1.0 - smoothstep(-4.4, -3.9, lz)) * (1.0 - smoothstep(wr * 0.7, wr * 1.25, abs(lx)));
+  src += uFoamSrc.y * smoothstep(-0.3, 0.1, side) * (1.0 - smoothstep(0.25, 1.1, side)) * smoothstep(-2.5, 0.5, lz) * (1.0 - smoothstep(3.4, 4.5, lz));
+  src += uFoamSrc.z * smoothstep(-0.4, 0.2, side) * (1.0 - smoothstep(0.5, 2.4, side)) * step(-4.8, lz) * step(lz, 5.2);
+  float near = 1.0 - smoothstep(18.0, 45.0, length(d));
+  src += (max(c.x - 0.06, 0.0) * 9.0 * uFoamSrc.w + max(g - 0.22, 0.0) * 4.0) * near;
+  float fn = c.z * exp(-uFoamDecay * uDt) + src * uDt;
+  fn = mix(fn, (nx1.z + nx0.z + nz1.z + nz0.z) * 0.25, 0.05);
+  o = vec4(hn * edge, c.x * edge, min(fn, 2.0) * edge, pr);
+}`;
+const FS_WAKE_D = `
+uniform sampler2D uW;
+uniform int uN;
+uniform float uDx;
+out vec4 o;
+void main(){
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  int m = uN - 1;
+  vec4 c = texelFetch(uW, q, 0);
+  float x1 = texelFetch(uW, clamp(q + ivec2(1, 0), ivec2(0), ivec2(m)), 0).x;
+  float x0 = texelFetch(uW, clamp(q - ivec2(1, 0), ivec2(0), ivec2(m)), 0).x;
+  float z1 = texelFetch(uW, clamp(q + ivec2(0, 1), ivec2(0), ivec2(m)), 0).x;
+  float z0 = texelFetch(uW, clamp(q - ivec2(0, 1), ivec2(0), ivec2(m)), 0).x;
+  o = vec4(c.x, (x1 - x0) / (2.0 * uDx), (z1 - z0) / (2.0 * uDx), c.z);
 }`;
 
 /* ---------------- GL helpers ---------------- */
@@ -1237,6 +1538,8 @@ function use(Pr, v) {
       case gl.FLOAT_VEC3: gl.uniform3fv(u.loc, x); break;
       case gl.FLOAT_VEC4: gl.uniform4fv(u.loc, x); break;
       case gl.INT: case gl.BOOL: gl.uniform1i(u.loc, x); break;
+      case gl.INT_VEC2: gl.uniform2iv(u.loc, x); break;
+      case gl.FLOAT_MAT3: gl.uniformMatrix3fv(u.loc, false, x); break;
       case gl.FLOAT_MAT4: gl.uniformMatrix4fv(u.loc, false, x); break;
       default: if (u.unit >= 0) { gl.activeTexture(gl.TEXTURE0 + u.unit); gl.bindTexture(SAMPLER.get(u.type), x); gl.uniform1i(u.loc, u.unit); }
     }
@@ -1302,14 +1605,17 @@ const P = {
   up: program(VS_FULL, FS_UP, 'bloom up'),
   final: program(VS_FULL, CO + FS_FINAL, 'final'),
   rb: program(VS_FULL, OC + FS_RB, 'readback'),
+  boat: program(VS_BOAT, UW + FS_BOAT, 'boat'),
+  wake: program(VS_FULL, FS_WAKE, 'wake'),
+  wakeD: program(VS_FULL, FS_WAKE_D, 'wake derive'),
 };
 
 /* ---------------- quality ---------------- */
 const QUAL = {
-  low: { N: 128, M: 16, spray: 96, dpr: 1.0, rays: 12 },
-  medium: { N: 128, M: 16, spray: 128, dpr: 1.35, rays: 16 },
-  high: { N: 256, M: 24, spray: 192, dpr: 1.75, rays: 20 },
-  ultra: { N: 256, M: 32, spray: 256, dpr: 2.25, rays: 24 },
+  low: { N: 128, M: 16, spray: 96, dpr: 1.0, rays: 12, wakeN: 160, wakeDx: 0.85, wakeP: 5 },
+  medium: { N: 128, M: 16, spray: 128, dpr: 1.35, rays: 16, wakeN: 192, wakeDx: 0.72, wakeP: 5 },
+  high: { N: 256, M: 24, spray: 192, dpr: 1.75, rays: 20, wakeN: 256, wakeDx: 0.6, wakeP: 6 },
+  ultra: { N: 256, M: 32, spray: 256, dpr: 2.25, rays: 24, wakeN: 320, wakeDx: 0.55, wakeP: 6 },
 };
 const MOBILE = matchMedia('(pointer: coarse)').matches || /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
 const AUTO_Q = MOBILE ? 'medium' : 'high';
@@ -1376,17 +1682,18 @@ function allocRT(w, h) {
   RT = { w, h, hdr, depth, copyC, copyD, comp, bloom, rays, rw, rh, raysFbo: fbo([rays]), sceneFbo: fbo([hdr], depth), copyFbo: fbo([copyC], copyD), compFbo: fbo([comp]), partFbo: fbo([comp], depth) };
 }
 
-const rb = { valid: false, h: 0, hx: 0, hz: 0, lum: 0.3, data: new Float32Array(16), syncs: [null, null], i: 0 };
+const RBW = 44;
+const rb = { valid: false, h: 0, hx: 0, hz: 0, lum: 0.3, data: new Float32Array(RBW * 4), q: new Float32Array(RBW * 4), syncs: [null, null], i: 0 };
 if (FULL) {
-  rb.tex = tex2D(4, 1, gl.RGBA32F, { filter: gl.NEAREST }); rb.fbo = fbo([rb.tex]);
-  rb.pbo = [0, 1].map(() => { const b = gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, b); gl.bufferData(gl.PIXEL_PACK_BUFFER, 64, gl.STREAM_READ); return b; });
+  rb.tex = tex2D(RBW, 1, gl.RGBA32F, { filter: gl.NEAREST }); rb.fbo = fbo([rb.tex]);
+  rb.pbo = [0, 1].map(() => { const b = gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, b); gl.bufferData(gl.PIXEL_PACK_BUFFER, RBW * 16, gl.STREAM_READ); return b; });
   gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
 }
 function rbIssue() {
   const i = rb.i; if (rb.syncs[i]) return;
   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, rb.fbo);
   gl.bindBuffer(gl.PIXEL_PACK_BUFFER, rb.pbo[i]);
-  gl.readPixels(0, 0, 4, 1, gl.RGBA, gl.FLOAT, 0);
+  gl.readPixels(0, 0, RBW, 1, gl.RGBA, gl.FLOAT, 0);
   gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
   rb.syncs[i] = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
   gl.flush();
@@ -1401,7 +1708,7 @@ function rbPoll() {
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, rb.pbo[i]);
     gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, rb.data);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-    if (Number.isFinite(rb.data[0])) { rb.h = rb.data[0]; rb.hx = rb.data[4]; rb.hz = rb.data[8]; rb.lum = rb.data[12]; rb.valid = true; }
+    if (Number.isFinite(rb.data[0])) { rb.h = rb.data[0]; rb.hx = rb.data[4]; rb.hz = rb.data[8]; rb.lum = rb.data[12]; rb.valid = true; rb.q.set(rb.data); rb.fresh = true; }
   }
 }
 
@@ -1662,6 +1969,7 @@ const S = {
   cam: { x: 0, y: 4, z: 6 }, yaw: 0.05, pitch: -0.09, roll: 0,
   mode: 'float', yTarget: 4, floatOff: 2.8, view: 'above',
   spray: true, quality: 'auto', dyn: 1, exposure: 0.45, under: false,
+  boatCam: false, touched: false, chaseYaw: 0, chaseT: [0, 1.6, -14], orbYaw: 0, orbPitch: -0.17, orbDist: 10.5, orbIdle: 0,
 };
 let Q = QUAL[AUTO_Q];
 let envDirty = true, seaDirty = true, simTime = 0, frameNo = 0, wetT = -99, diveT = -99;
@@ -1676,12 +1984,371 @@ function applyQuality() {
   if (!sim || sim.N !== Q.N) initSim(Q.N);
   if (gridM !== Q.M) buildGrid(Q.M);
   if (!spray || spray.W !== Q.spray) initSpray(Q.spray);
+  if (!wake || wake.N !== Q.wakeN) initWake(Q.wakeN, Q.wakeDx, Q.wakeP);
   seaDirty = true;
 }
 function applySea() {
   SP = seaParams(S.sea);
   computeLight();
   specDirty = true; seaDirty = false;
+}
+
+
+/* ---------------- boat: Rig & Motion Lab patrol boat, roll-pit cell buoyancy ---------------- */
+const qmul = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
+const qconj = (q) => [-q[0], -q[1], -q[2], q[3]];
+function qrot(q, v) {
+  const x = q[0], y = q[1], z = q[2], w = q[3];
+  const tx = 2 * (y * v[2] - z * v[1]), ty = 2 * (z * v[0] - x * v[2]), tz = 2 * (x * v[1] - y * v[0]);
+  return [v[0] + w * tx + y * tz - z * ty, v[1] + w * ty + z * tx - x * tz, v[2] + w * tz + x * ty - y * tx];
+}
+function qnorm(q) { const l = Math.hypot(q[0], q[1], q[2], q[3]) || 1; return [q[0] / l, q[1] / l, q[2] / l, q[3] / l]; }
+const RHO = 1025, GRV = 9.81;
+const BOAT = {
+  ready: false, failed: '', prims: [], jets: [],
+  pos: [0, 0.25, -14], q: [0, 1, 0, 0], v: [0, 0, 0], w: [0, 0, 0],
+  cg: [0, 0.55, 0], mass: 3000, I: [1, 1, 1],
+  cells: [], wh: [], beam: new Float32Array(16), query: new Float32Array(80),
+  throttle: 0, nozzle: 0, boost: 0, speed: 0, draft: 0.3, pdraft: 0.3, flipT: 0, slam: 0, sternWet: 0, wet: 0,
+  M: new Float32Array(16), Minv: new Float32Array(16), rot: new Float32Array(9), bones: new Float32Array(64),
+  Tmax: 18000, cFwd: 70, cFwdL: 300, cLat: 4000, cLatL: 1500, cYaw: 38000, cYaw2: 30000, cLift: 61, liftX: 2.2, cdamp: 900, cBank: 1600,
+};
+const DRIVE = { x: 0, y: 0, boost: 0, brake: 0 };
+const white1 = (() => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255])); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); return t; })();
+
+function loadBoat() {
+  const fail = (m) => { BOAT.failed = m; $('vBoat').title = m; };
+  if (typeof DecompressionStream === 'undefined') { fail('This browser cannot unpack the boat model.'); return; }
+  const sc = document.createElement('script');
+  sc.src = 'boat.js'; sc.async = true;
+  sc.onload = () => { initBoat().catch((e) => { console.error(e); fail('The boat model could not be read.'); }); };
+  sc.onerror = () => fail('The boat model did not load.');
+  document.head.appendChild(sc);
+}
+async function initBoat() {
+  const b64 = window.BOAT_GLB_DEFLATE_B64;
+  if (!b64) throw new Error('no boat data');
+  const raw = atob(b64), z = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) z[i] = raw.charCodeAt(i);
+  window.BOAT_GLB_DEFLATE_B64 = null;
+  const buf = await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();
+  const dv = new DataView(buf), jl = dv.getUint32(12, true);
+  const js = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, jl)));
+  const bin = new Uint8Array(buf, 28 + jl, dv.getUint32(20 + jl, true));
+  const NC = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
+  const TA = { 5126: Float32Array, 5121: Uint8Array, 5123: Uint16Array, 5125: Uint32Array, 5120: Int8Array, 5122: Int16Array };
+  const acc = (i) => {
+    const a = js.accessors[i], bv = js.bufferViews[a.bufferView], T = TA[a.componentType], nc = NC[a.type], es = T.BYTES_PER_ELEMENT;
+    const off = (bv.byteOffset || 0) + (a.byteOffset || 0), st = bv.byteStride || nc * es, out = new T(a.count * nc);
+    if (st === nc * es) out.set(new T(bin.slice(off, off + a.count * nc * es).buffer));
+    else for (let k = 0; k < a.count; k++) out.set(new T(bin.slice(off + k * st, off + k * st + nc * es).buffer), k * nc);
+    return { data: out, nc, ct: a.componentType, norm: !!a.normalized, count: a.count };
+  };
+  const texs = new Map();
+  const loadTex = (ti, srgb) => {
+    if (ti === undefined) return null;
+    const key = ti + (srgb ? 's' : 'l');
+    if (texs.has(key)) return texs.get(key);
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(srgb ? [225, 225, 225, 255] : [128, 128, 255, 255]));
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    texs.set(key, t);
+    const tx = js.textures[ti], ext = tx.extensions && tx.extensions.EXT_texture_webp;
+    const im = js.images[tx.source !== undefined ? tx.source : ext && ext.source];
+    if (!im) return t;
+    const bv = js.bufferViews[im.bufferView], o = bv.byteOffset || 0;
+    const blob = new Blob([bin.slice(o, o + bv.byteLength)], { type: im.mimeType || 'image/webp' });
+    createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }).catch(() => createImageBitmap(blob)).then((bmp) => {
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texImage2D(gl.TEXTURE_2D, 0, srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+      if (ANISO) gl.texParameterf(gl.TEXTURE_2D, ANISO.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(ANISO.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+      if (bmp.close) bmp.close();
+    }).catch(() => {});
+    return t;
+  };
+  const GLT = { 5126: gl.FLOAT, 5121: gl.UNSIGNED_BYTE, 5123: gl.UNSIGNED_SHORT, 5125: gl.UNSIGNED_INT, 5120: gl.BYTE, 5122: gl.SHORT };
+  const prims = js.meshes[0].primitives;
+  for (const pr of prims) {
+    const at = pr.attributes, vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const put = (ai, loc, size, normDefault) => {
+      if (ai === undefined) return false;
+      const a = acc(ai), b = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, a.data, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, size || a.nc, GLT[a.ct], a.ct === 5126 ? false : (normDefault !== undefined ? normDefault : a.norm), size && size < a.nc ? a.nc * TA[a.ct].BYTES_PER_ELEMENT : 0, 0);
+      return true;
+    };
+    put(at.POSITION, 0); put(at.NORMAL, 1);
+    const has = { col: put(at.COLOR_0, 2, 0, true), joint: put(at.JOINTS_0, 3, 1, false), uv: put(at.TEXCOORD_0, 4), det: put(at._DETAIL, 5, 0, true) };
+    const ia = acc(pr.indices), ib = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ia.data, gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
+    const mat = js.materials[pr.material] || {}, pbr = mat.pbrMetallicRoughness || {}, ex = mat.extras || {};
+    const glass = !!(ex.glass || (mat.extensions && mat.extensions.KHR_materials_transmission));
+    BOAT.prims.push({
+      vao, count: ia.count, itype: GLT[ia.ct], has, name: mat.name || '',
+      mat: glass ? 8 : (ex.reflect ? 9 : (ex.procedural === 'mech' || ex.procedural === 'hull' ? 5 : 0)), tri: has.uv ? 0 : 1,
+      base: loadTex(pbr.baseColorTexture && pbr.baseColorTexture.index, true), norm: loadTex(mat.normalTexture && mat.normalTexture.index, false),
+      baseCol: pbr.baseColorFactor || [1, 1, 1, 1], rough: pbr.roughnessFactor ?? 1, metal: pbr.metallicFactor ?? 1,
+      nScale: mat.normalTexture && mat.normalTexture.scale !== undefined ? mat.normalTexture.scale : 1,
+      texS: (ex.matScale || 1) * (ex.texTile || 1) * 0.5, tint: (ex.glass && ex.glass.tint) || [1, 1, 1], blend: glass || mat.alphaMode === 'BLEND',
+    });
+  }
+  // jet pivots from the skeleton (bones carry translation only)
+  const parent = []; js.nodes.forEach((n, i) => (n.children || []).forEach((c) => { parent[c] = i; }));
+  const gpos = (i) => { const p = [0, 0, 0]; for (let k = i; k !== undefined; k = parent[k]) { const t = js.nodes[k].translation || [0, 0, 0]; p[0] += t[0]; p[1] += t[1]; p[2] += t[2]; } return p; };
+  const skin = js.skins && js.skins[0];
+  if (skin) skin.joints.forEach((j, k) => { if (/jet/i.test(js.nodes[j].name || '') && k < 4) BOAT.jets.push({ k, p: gpos(j) }); });
+  // hull hydrostatics: vertical ray casts give buoyancy columns, edge crossings give the planform
+  const hp = prims.find((pr) => /hull/i.test((js.materials[pr.material] || {}).name || '')) || prims[0];
+  const HP = acc(hp.attributes.POSITION).data, HI = acc(hp.indices).data;
+  let hbMax = 0, zMin = 1e9, zMax = -1e9;
+  for (let i = 0; i < HP.length; i += 3) { if (HP[i + 1] < 0.9) hbMax = Math.max(hbMax, Math.abs(HP[i])); zMin = Math.min(zMin, HP[i + 2]); zMax = Math.max(zMax, HP[i + 2]); }
+  const NXc = 4, NZc = 9, cw = hbMax * 2 / NXc, cl = (zMax - zMin) / NZc;
+  for (let kz = 0; kz < NZc; kz++) for (let kx = 0; kx < NXc; kx++) {
+    const px = -hbMax + (kx + 0.5) * cw, pz = zMin + (kz + 0.5) * cl;
+    let lo = 1e9, hi = -1e9;
+    for (let t = 0; t < HI.length; t += 3) {
+      const a = HI[t] * 3, b = HI[t + 1] * 3, c = HI[t + 2] * 3;
+      const ax = HP[a], az = HP[a + 2], bx = HP[b], bz = HP[b + 2], cx = HP[c], cz = HP[c + 2];
+      const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+      if (Math.abs(d) < 1e-12) continue;
+      const u = ((bz - cz) * (px - cx) + (cx - bx) * (pz - cz)) / d, v = ((cz - az) * (px - cx) + (ax - cx) * (pz - cz)) / d, w = 1 - u - v;
+      if (u < -1e-6 || v < -1e-6 || w < -1e-6) continue;
+      const y = u * HP[a + 1] + v * HP[b + 1] + w * HP[c + 1];
+      lo = Math.min(lo, y); hi = Math.max(hi, y);
+    }
+    if (lo < 0.9) BOAT.cells.push({ x: px, z: pz, yb: lo, h: 1.0 - lo, A: cw * cl });
+  }
+  for (let k = 0; k < 16; k++) {
+    const zs = -4.15 + 8.65 * k / 15; let m = 0;
+    for (let t = 0; t < HI.length; t += 3) for (let e = 0; e < 3; e++) {
+      const a = HI[t + e] * 3, b = HI[t + (e + 1) % 3] * 3, za = HP[a + 2] - zs, zb = HP[b + 2] - zs;
+      if (za * zb > 0 || za === zb) continue;
+      const f = za / (za - zb), y = HP[a + 1] + (HP[b + 1] - HP[a + 1]) * f;
+      if (y < 0.9) m = Math.max(m, Math.abs(HP[a] + (HP[b] - HP[a]) * f));
+    }
+    BOAT.beam[k] = m;
+  }
+  const D0 = 0.3;
+  let V0 = 0, Mz = 0;
+  for (const c of BOAT.cells) { const s = c.A * clamp(D0 - c.yb, 0, c.h); V0 += s; Mz += s * c.z; }
+  BOAT.mass = RHO * V0;
+  BOAT.cg = [0, 0.55, Mz / V0];
+  const Lh = zMax - zMin, Bh = hbMax * 2, Hh = 1.4, m = BOAT.mass;
+  BOAT.I = [m * (Lh * Lh + Hh * Hh) / 12 * 0.75, m * (Lh * Lh + Bh * Bh) / 12 * 0.75, m * (Bh * Bh + Hh * Hh) / 12 * 0.75];
+  BOAT.wh = BOAT.cells.map(() => 0);
+  BOAT.pos = [0, D0 - 0.3 + 0.25, -14];
+  boatMatrices();
+  BOAT.ready = true;
+  $('vBoat').disabled = false; $('vBoat').removeAttribute('title');
+  if (!S.touched) setView('boat');
+}
+
+function boatPoint(l) { const r = qrot(BOAT.q, [l[0] - BOAT.cg[0], l[1] - BOAT.cg[1], l[2] - BOAT.cg[2]]); return [BOAT.pos[0] + r[0], BOAT.pos[1] + r[1], BOAT.pos[2] + r[2]]; }
+function boatVel(p) { const B = BOAT, r = [p[0] - B.pos[0], p[1] - B.pos[1], p[2] - B.pos[2]]; return [B.v[0] + B.w[1] * r[2] - B.w[2] * r[1], B.v[1] + B.w[2] * r[0] - B.w[0] * r[2], B.v[2] + B.w[0] * r[1] - B.w[1] * r[0]]; }
+function boatSubstep(h) {
+  const B = BOAT, F = [0, -B.mass * GRV, 0], T = [0, 0, 0];
+  const add = (f, p) => { F[0] += f[0]; F[1] += f[1]; F[2] += f[2]; const r = [p[0] - B.pos[0], p[1] - B.pos[1], p[2] - B.pos[2]]; T[0] += r[1] * f[2] - r[2] * f[1]; T[1] += r[2] * f[0] - r[0] * f[2]; T[2] += r[0] * f[1] - r[1] * f[0]; };
+  let wet = 0, stern = 0, slam = 0, keel = -1;
+  for (let i = 0; i < B.cells.length; i++) {
+    const c = B.cells[i], pb = boatPoint([c.x, c.yb, c.z]), depth = B.wh[i] - pb[1];
+    if (Math.abs(c.x) < 0.6) keel = Math.max(keel, depth);
+    const sub = Math.min(Math.max(depth, 0), c.h);
+    if (sub <= 0) continue;
+    const f = sub / c.h, p = [pb[0], pb[1] + sub * 0.5, pb[2]], vp = boatVel(p);
+    wet += f;
+    if (c.z < -2.5) stern = Math.max(stern, Math.min(1, depth / 0.2));
+    if (c.z > 1.5 && vp[1] < -1.5) slam += (-vp[1] - 1.5) * f;
+    const dmp = -B.cdamp * c.A * f;
+    add([vp[0] * dmp * 0.1, RHO * GRV * c.A * sub + vp[1] * dmp, vp[2] * dmp * 0.1], p);
+  }
+  wet /= Math.max(1, B.cells.length);
+  const wf = Math.min(1, wet * 5), qi = qconj(B.q), vb = qrot(qi, B.v), wb = qrot(qi, B.w);
+  if (wf > 0) {
+    add(qrot(B.q, [-(B.cLatL * vb[0] + B.cLat * vb[0] * Math.abs(vb[0])) * wf, 0, 0]), boatPoint([0, B.cg[1] - 0.12, B.cg[2] - 0.35]));
+    add(qrot(B.q, [0, 0, -(B.cFwdL * vb[2] + B.cFwd * vb[2] * Math.abs(vb[2])) * wf]), boatPoint([0, 0.35, B.cg[2]]));
+    // planing lift saturates as the hull rises, and its centre moves aft with speed, flattening the trim
+    const u = Math.max(vb[2], 0), up = qrot(B.q, [0, 1, 0]), lift = Math.min(B.cLift * u * u, 0.9 * B.mass * GRV) * wf;
+    add([up[0] * lift, up[1] * lift, up[2] * lift], boatPoint([0, 0.2, B.cg[2] + B.liftX * clamp(1.45 - u / 30, 0.6, 1)]));
+  }
+  if (stern > 0) {
+    const tq = (B.throttle >= 0 ? B.throttle * B.Tmax * (1 + 0.45 * B.boost) : B.throttle * B.Tmax * 0.5) * stern;
+    const d = qrot(B.q, [Math.sin(B.nozzle), 0, Math.cos(B.nozzle)]);
+    add([d[0] * tq, d[1] * tq, d[2] * tq], boatPoint([0, 0.45, -4.2]));
+  }
+  const yd = (B.cYaw * wf + 3000) * wb[1] + B.cYaw2 * wf * wb[1] * Math.abs(wb[1]);
+  // a planing V-bottom carries its lift on the low side, so it stays level and leans into turns
+  const xw = qrot(B.q, [1, 0, 0]), pf = clamp(wet * 20, 0, 1), dyn = pf * clamp(vb[2] / 6, 0, 1);
+  const roll = Math.asin(clamp(xw[1], -1, 1)), rollT = clamp(-0.05 * wb[1] * Math.max(vb[2], 0), -0.3, 0.3);
+  const tRoll = -B.mass * GRV * 0.75 * dyn * (roll - rollT) - (2500 + 6500 * pf) * wb[2];
+  const td = qrot(B.q, [-wb[0] * (4000 + 9000 * pf), -yd, tRoll]);
+  T[0] += td[0]; T[1] += td[1]; T[2] += td[2];
+  for (let k = 0; k < 3; k++) { B.v[k] += F[k] / B.mass * h; B.pos[k] += B.v[k] * h; }
+  const tb = qrot(qi, T), I = B.I, Iw = [I[0] * wb[0], I[1] * wb[1], I[2] * wb[2]];
+  const gy = [wb[1] * Iw[2] - wb[2] * Iw[1], wb[2] * Iw[0] - wb[0] * Iw[2], wb[0] * Iw[1] - wb[1] * Iw[0]];
+  for (let k = 0; k < 3; k++) wb[k] += (tb[k] - gy[k]) / I[k] * h;
+  B.w = qrot(B.q, wb);
+  const dq = qmul([B.w[0], B.w[1], B.w[2], 0], B.q);
+  B.q = qnorm([B.q[0] + 0.5 * dq[0] * h, B.q[1] + 0.5 * dq[1] * h, B.q[2] + 0.5 * dq[2] * h, B.q[3] + 0.5 * dq[3] * h]);
+  B.wet = wet; B.sternWet = stern; B.slam = Math.max(B.slam, slam);
+  B.draft = clamp(keel, 0, 0.7);
+  B.pdraft += (Math.min(B.draft, 0.42) - B.pdraft) * Math.min(1, h * 3);
+}
+function boatCollide() {
+  const B = BOAT, obs = ROCKS.map((r) => [r[0], r[1], r[2] * 1.05]).concat([[BUOY_POS[0], BUOY_POS[2], 1.0]]);
+  for (const lp of [[0, 0.5, 4.35], [0, 0.5, -4.05], [1.05, 0.6, 0.2], [-1.05, 0.6, 0.2], [0.8, 0.6, 2.6], [-0.8, 0.6, 2.6], [0.95, 0.6, -3.5], [-0.95, 0.6, -3.5]]) {
+    const p = boatPoint(lp);
+    for (const [ox, oz, r] of obs) {
+      const dx = p[0] - ox, dz = p[2] - oz, d = Math.hypot(dx, dz);
+      if (d >= r || d < 1e-4) continue;
+      const nx = dx / d, nz = dz / d;
+      B.pos[0] += nx * (r - d); B.pos[2] += nz * (r - d);
+      const vp = boatVel(p), vn = vp[0] * nx + vp[2] * nz;
+      if (vn < 0) { B.v[0] -= 1.35 * vn * nx; B.v[2] -= 1.35 * vn * nz; B.w = B.w.map((x) => x * 0.6); B.slam = Math.max(B.slam, -vn * 1.5); }
+    }
+  }
+}
+function boatMatrices() {
+  const B = BOAT, x = B.q[0], y = B.q[1], z = B.q[2], w = B.q[3];
+  const r00 = 1 - 2 * (y * y + z * z), r01 = 2 * (x * y - z * w), r02 = 2 * (x * z + y * w);
+  const r10 = 2 * (x * y + z * w), r11 = 1 - 2 * (x * x + z * z), r12 = 2 * (y * z - x * w);
+  const r20 = 2 * (x * z - y * w), r21 = 2 * (y * z + x * w), r22 = 1 - 2 * (x * x + y * y);
+  const c = B.cg, p = B.pos;
+  const tx = p[0] - (r00 * c[0] + r01 * c[1] + r02 * c[2]), ty = p[1] - (r10 * c[0] + r11 * c[1] + r12 * c[2]), tz = p[2] - (r20 * c[0] + r21 * c[1] + r22 * c[2]);
+  B.M.set([r00, r10, r20, 0, r01, r11, r21, 0, r02, r12, r22, 0, tx, ty, tz, 1]);
+  B.rot.set([r00, r10, r20, r01, r11, r21, r02, r12, r22]);
+  B.Minv.set([r00, r01, r02, 0, r10, r11, r12, 0, r20, r21, r22, 0, -(r00 * tx + r10 * ty + r20 * tz), -(r01 * tx + r11 * ty + r21 * tz), -(r02 * tx + r12 * ty + r22 * tz), 1]);
+  for (let j = 0; j < 4; j++) B.bones.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], j * 16);
+  const cb = Math.cos(B.nozzle), sb = Math.sin(B.nozzle);
+  for (const jt of B.jets) { const [px, , pz] = jt.p; B.bones.set([cb, 0, -sb, 0, 0, 1, 0, 0, sb, 0, cb, 0, px - (cb * px + sb * pz), 0, pz - (-sb * px + cb * pz), 1], jt.k * 16); }
+}
+function boatUpdate(dt) {
+  const B = BOAT;
+  if (!B.ready) return;
+  let thr = 0, st = 0, boost = 0, brake = 0;
+  if (S.view === 'boat') {
+    if (keys.has('KeyW') || keys.has('ArrowUp')) thr += 1;
+    if (keys.has('KeyS') || keys.has('ArrowDown')) thr -= 1;
+    if (keys.has('KeyD') || keys.has('ArrowRight')) st += 1;
+    if (keys.has('KeyA') || keys.has('ArrowLeft')) st -= 1;
+    thr += DRIVE.y; st += DRIVE.x;
+    boost = (keys.has('ShiftLeft') || keys.has('ShiftRight') || DRIVE.boost) ? 1 : 0;
+    brake = (keys.has('Space') || DRIVE.brake) ? 1 : 0;
+  }
+  thr = clamp(thr, -1, 1); st = clamp(st, -1, 1);
+  const vb = qrot(qconj(B.q), B.v);
+  if (brake) thr = vb[2] > 0.6 ? -1 : 0;
+  B.throttle += (thr - B.throttle) * (1 - Math.exp(-dt * 2.6));
+  B.boost += (boost - B.boost) * (1 - Math.exp(-dt * 3));
+  B.nozzle += clamp(st * 0.5 - B.nozzle, -2.4 * dt, 2.4 * dt);
+  if (rb.valid && rb.fresh) { for (let i = 0; i < B.cells.length; i++) B.wh[i] = rb.q[(4 + i) * 4]; rb.fresh = false; }
+  B.slam *= Math.exp(-dt * 6);
+  const n = Math.max(1, Math.min(8, Math.ceil(dt * 120)));
+  for (let i = 0; i < n; i++) boatSubstep(dt / n);
+  boatCollide();
+  if (![...B.pos, ...B.v, ...B.w, ...B.q].every(Number.isFinite)) { B.pos = [0, 0.25, -14]; B.q = [0, 1, 0, 0]; B.v = [0, 0, 0]; B.w = [0, 0, 0]; }
+  B.speed = Math.hypot(B.v[0], B.v[2]);
+  const up = qrot(B.q, [0, 1, 0]);
+  B.flipT = up[1] < 0.3 ? B.flipT + dt : 0;
+  if (B.flipT > 1.6) {
+    const f = qrot(B.q, [0, 0, 1]), yaw = Math.atan2(f[0], f[2]);
+    B.q = [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)]; B.v = [0, 0, 0]; B.w = [0, 0, 0]; B.pos[1] += 0.6; B.flipT = 0;
+  }
+  const la = 2.2 / 60;
+  B.cells.forEach((c, i) => { const p = boatPoint([c.x, c.yb, c.z]); B.query[i * 2] = p[0] + B.v[0] * la; B.query[i * 2 + 1] = p[2] + B.v[2] * la; });
+  boatMatrices();
+}
+function drawBoat(glass) {
+  const B = BOAT;
+  use(P.boat, F);
+  use(P.boat, { uModel: B.M, uBones: B.bones, uRot: B.rot });
+  for (const pr of B.prims) {
+    if (pr.blend !== glass) continue;
+    if (!pr.has.col) gl.vertexAttrib4f(2, 1, 1, 1, 1);
+    if (!pr.has.joint) gl.vertexAttrib4f(3, 1, 0, 0, 0);
+    if (!pr.has.uv) gl.vertexAttrib4f(4, 0, 0, 0, 1);
+    if (!pr.has.det) gl.vertexAttrib4f(5, 0, 0, 0, 0);
+    use(P.boat, { uMat: pr.mat, uTri: pr.tri, uHasBase: pr.base ? 1 : 0, uHasNorm: pr.norm ? 1 : 0, uBaseTex: pr.base || white1, uNormTex: pr.norm || white1,
+      uBaseCol: pr.baseCol, uRough: pr.rough, uMetal: pr.metal, uNScale: pr.nScale, uTexS: pr.texS, uTint: pr.tint });
+    gl.bindVertexArray(pr.vao);
+    gl.drawElements(gl.TRIANGLES, pr.count, pr.itype, 0);
+  }
+}
+
+/* ---------------- wake: iWave in a window that follows the boat ---------------- */
+// Lattice kernel for G(k) = k^2/sqrt(k^2 + k0^2) * exp(-s k^2): deep-water dispersion (omega^2 = g|k|) for the short and
+// middle wavelengths, rolling over to a finite speed for the longest ones so the kernel decays fast enough to truncate.
+// The truncated remainder goes back in as a small blur, which keeps G(0) = 0 and G(k) >= 0 (stable) everywhere.
+function wakeKernel(P) {
+  const k0 = P >= 6 ? 0.5 : 0.6, sg = 0.15, n = 64, G = new Float64Array(n * n), cs = [];
+  const kf = (a) => (a < n / 2 ? a : a - n) * 2 * Math.PI / n;
+  for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) { const kx = kf(a), ky = kf(b), k2 = kx * kx + ky * ky; G[b * n + a] = k2 / Math.sqrt(k2 + k0 * k0) * Math.exp(-sg * k2); }
+  for (let i = 0; i <= 6; i++) { const c = new Float64Array(n); for (let a = 0; a < n; a++) c[a] = Math.cos(kf(a) * i); cs.push(c); }
+  const g = [];
+  for (let j = 0; j <= 6; j++) for (let i = 0; i <= 6; i++) {
+    let v = 0;
+    for (let b = 0; b < n; b++) { let r = 0; for (let a = 0; a < n; a++) r += G[b * n + a] * cs[i][a]; v += r * cs[j][b]; }
+    g[j * 7 + i] = v / (n * n);
+  }
+  const K = new Float32Array(13 * 13);
+  let sum = 0;
+  for (let j = -P; j <= P; j++) for (let i = -P; i <= P; i++) { const v = g[Math.abs(j) * 7 + Math.abs(i)]; K[(j + 6) * 13 + i + 6] = v; sum += v; }
+  let bs = 0; const B = [];
+  for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) { const w = Math.exp(-(i * i + j * j) / (2 * 1.44)); B.push([i, j, w]); bs += w; }
+  for (const [i, j, w] of B) K[(j + 6) * 13 + i + 6] -= sum * w / bs;
+  return K;
+}
+let wake = null;
+function initWake(N, dx, P) {
+  if (wake) { [...wake.st, wake.der, wake.ker].forEach((t) => gl.deleteTexture(t)); [...wake.fbo, wake.derFbo].forEach((f) => gl.deleteFramebuffer(f)); }
+  const mk = () => tex2D(N, N, FULL ? gl.RGBA32F : gl.RGBA16F, { filter: gl.NEAREST });
+  const st = [mk(), mk()], der = tex2D(N, N, gl.RGBA16F, { levels: Math.floor(Math.log2(N)) + 1 });
+  const ker = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, ker);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R32F, 13, 13);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 13, 13, gl.RED, gl.FLOAT, wakeKernel(P));
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  wake = { N, dx, P, st, der, ker, cur: 0, fbo: [fbo([st[0]]), fbo([st[1]])], derFbo: fbo([der]), ox: 0, oz: 0, acc: 0, placed: false };
+  for (const f of [...wake.fbo, wake.derFbo]) { bind(f, N, N); gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]); }
+}
+function wakeStep(dt) {
+  const W = wake, B = BOAT;
+  if (!W || !B.ready) return false;
+  const f = qrot(B.q, [0, 0, 1]), fl = Math.hypot(f[0], f[2]) || 1, fx = f[0] / fl, fz = f[2] / fl;
+  const l = qrot(B.q, [1, 0, 0]), ll = Math.hypot(l[0], l[2]) || 1;
+  const L = W.N * W.dx, ox = Math.round((B.pos[0] - fx * L * 0.2) / W.dx - W.N / 2), oz = Math.round((B.pos[2] - fz * L * 0.2) / W.dx - W.N / 2);
+  if (!W.placed) { W.ox = ox; W.oz = oz; W.placed = true; }
+  W.acc = Math.min(W.acc + dt, 3 / 60);
+  const stp = 1 / 60;
+  let n = 0;
+  while (W.acc >= stp - 1e-6 && n < 3) {
+    const sh = n === 0 ? [ox - W.ox, oz - W.oz] : [0, 0];
+    if (n === 0) { W.ox = ox; W.oz = oz; }
+    const nx = 1 - W.cur;
+    bind(W.fbo[nx], W.N, W.N);
+    use(P.wake, {
+      uW: W.st[W.cur], uKer: W.ker, uN: W.N, uP: W.P, uShift: [clamp(sh[0], -W.N, W.N), clamp(sh[1], -W.N, W.N)], uOrigin: [W.ox * W.dx, W.oz * W.dx],
+      uDx: W.dx, uDt: stp, uAlpha: 0.07, uBP: [B.M[12], B.M[13], B.M[14]], uBF: [fx, fz], uBR: [l[0] / ll, l[2] / ll], uDraft: B.pdraft * (1 + 1.5 * clamp(B.speed / 7, 0, 1)), uBeamA: B.beam,
+      uFoamSrc: [B.sternWet * (0.5 + 1.1 * Math.abs(B.throttle) + B.speed / 9) * 1.6, clamp((B.speed - 2.5) / 8, 0, 1.4) * 2.4 * Math.min(1, B.wet * 20), Math.min(B.slam, 4) * 0.9, clamp(B.speed / 9, 0, 1.2)],
+      uFoamDecay: Math.LN2 / 3.6,
+    });
+    tri();
+    W.cur = nx; W.acc -= stp; n++;
+  }
+  if (n) {
+    bind(W.derFbo, W.N, W.N);
+    use(P.wakeD, { uW: W.st[W.cur], uN: W.N, uDx: W.dx });
+    tri();
+    gl.bindTexture(gl.TEXTURE_2D, W.der); gl.generateMipmap(gl.TEXTURE_2D);
+  }
+  return true;
 }
 
 /* ---------------- render passes ---------------- */
@@ -1703,6 +2370,8 @@ function frameUniforms() {
     uWindDir: wv, uU: SP.U, uSea: SP.B / 12, uHs: SP.Hs, uSlopeVar: [SP.sv[0] * SP.amp[0] ** 2, SP.sv[1] * SP.amp[1] ** 2, SP.sv[2], 0], uFoamW: 0.2,
     uHaze: SP.haze, uOvercast: SP.overcast, uCloud: SP.cloud, uCloudOff: [wv[0] * simTime * 0.006, wv[1] * simTime * 0.006],
     uFrame: frameNo, uRays: Q.rays, uRayK: 0.09, uSunI: SUN_I, uLens: LENS,
+    uWakeTex: wake.der, uWakeRect: [wake.ox * wake.dx, wake.oz * wake.dx, wake.N * wake.dx, BOAT.ready && wake.placed ? 1 : 0],
+    uBoatInv: BOAT.Minv, uBoatOn: BOAT.ready ? 1 : 0, uBeamA: BOAT.beam,
   };
   return { vp, b, ty };
 }
@@ -1754,11 +2423,17 @@ function render(dt) {
     envDirty = false;
   }
 
-  if (spray && S.spray && SP.sprayRate > 0) {
+  if (wakeStep(dt)) { F.uWakeRect = [wake.ox * wake.dx, wake.oz * wake.dx, wake.N * wake.dx, 1]; }
+
+  const bwet = Math.min(1, BOAT.wet * 20), bBow = BOAT.ready ? 260 * clamp((BOAT.speed - 4) / 8, 0, 1.5) * bwet + 380 * Math.min(BOAT.slam, 4) : 0;
+  const bStern = BOAT.ready ? BOAT.sternWet * (110 * Math.abs(BOAT.throttle) * (1 + 0.5 * BOAT.boost) * clamp(BOAT.speed / 7, 0.1, 1) + 6 * BOAT.speed) : 0, bs = bBow + bStern;
+  if (spray && S.spray && (SP.sprayRate > 0 || bs > 0)) {
     const nx = 1 - spray.cur, hl = Math.hypot(b.fwd[0], b.fwd[2]) || 1;
     bind(spray.fbo[nx], spray.W, spray.W);
     use(P.sprayU, F);
-    use(P.sprayU, { uPos: spray.pos[spray.cur], uVel: spray.vel[spray.cur], uFwdH: [b.fwd[0] / hl, b.fwd[2] / hl], uSeed: (frameNo % 4096) + 0.37, uDt: dt, uRate: SP.sprayRate, uRadius: 70, uJT: SP.foamC[0][0], uJT1: SP.foamC[1][0], uStrength: SP.sprayStrength });
+    const bf = BOAT.ready ? qrot(BOAT.q, [0, 0, 1]) : [0, 0, 1], bl = BOAT.ready ? qrot(BOAT.q, [1, 0, 0]) : [1, 0, 0];
+    use(P.sprayU, { uPos: spray.pos[spray.cur], uVel: spray.vel[spray.cur], uFwdH: [b.fwd[0] / hl, b.fwd[2] / hl], uSeed: (frameNo % 4096) + 0.37, uDt: dt, uRate: SP.sprayRate, uRadius: 70, uJT: SP.foamC[0][0], uJT1: SP.foamC[1][0], uStrength: SP.sprayStrength,
+      uBoatRate: bs / (spray.W * spray.W * 0.9), uBoatO: [BOAT.M[12], BOAT.M[13], BOAT.M[14]], uBoatF: bf, uBoatL: bl, uBoatV: BOAT.v, uBoatSpeed: BOAT.speed, uBoatStern: bs > 0 ? bStern / bs : 0, uBoatThr: Math.abs(BOAT.throttle) });
     tri(); spray.cur = nx;
   }
 
@@ -1773,6 +2448,7 @@ function render(dt) {
   use(P.opaque, { uMode: 0 }); drawMesh(rocks);
   const blink = ((simTime % 4) < 0.45) ? 1 : 0;
   use(P.opaque, { uMode: 2, uBuoy: BUOY_POS, uBlink: blink }); drawMesh(buoy);
+  if (BOAT.ready) drawBoat(false);
 
   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, RT.sceneFbo); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, RT.copyFbo);
   gl.blitFramebuffer(0, 0, RT.w, RT.h, 0, 0, RT.w, RT.h, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST);
@@ -1786,12 +2462,13 @@ function render(dt) {
   gl.drawElementsInstanced(gl.TRIANGLES, gridCount, gl.UNSIGNED_SHORT, 0, instCount);
 
   /* spray */
-  if (spray && S.spray && SP.sprayRate > 0) {
+  if (spray && S.spray) {
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
     use(P.spray, F); use(P.spray, { uPos: spray.pos[spray.cur], uVel: spray.vel[spray.cur], uW: spray.W, uRadius: 70 });
     gl.bindVertexArray(emptyVao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, spray.W * spray.W);
     gl.disable(gl.BLEND); gl.depthMask(true);
   }
+  if (BOAT.ready) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); drawBoat(true); gl.disable(gl.BLEND); gl.depthMask(true); }
   gl.disable(gl.DEPTH_TEST);
 
   /* composite: waterline + underwater + haze */
@@ -1825,7 +2502,7 @@ function render(dt) {
   gl.disable(gl.BLEND);
 
   /* camera-height + luminance query, read back asynchronously */
-  if (FULL) { bind(rb.fbo, 4, 1); use(P.rb, F); use(P.rb, { uLum: RT.bloom[RT.bloom.length - 1].tex }); tri(); rbIssue(); }
+  if (FULL) { bind(rb.fbo, RBW, 1); use(P.rb, F); use(P.rb, { uLum: RT.bloom[RT.bloom.length - 1].tex, uQ: BOAT.query, uNQ: BOAT.ready ? BOAT.cells.length : 0 }); tri(); rbIssue(); }
 
   /* final */
   const wet = S.under ? 0 : clamp(1 - (simTime - wetT) / 5, 0, 1);
@@ -1837,7 +2514,14 @@ function render(dt) {
 
 /* ---------------- input & camera ---------------- */
 const keys = new Set();
-addEventListener('keydown', (e) => { if (/INPUT|SELECT|BUTTON/.test(e.target.tagName) && !/^Key[WASDQE]$|^Arrow/.test(e.code)) return; if (e.target.tagName === 'INPUT' && /^Arrow/.test(e.code)) return; keys.add(e.code); });
+addEventListener('keydown', (e) => {
+  const drive = S.view === 'boat' && /^Key[WASD]$|^Arrow|^Shift|^Space$/.test(e.code);
+  if (drive && e.target.tagName === 'BUTTON') { if (e.code === 'Space') e.preventDefault(); e.target.blur(); }
+  else if (/INPUT|SELECT|BUTTON/.test(e.target.tagName) && !/^Key[WASDQE]$|^Arrow/.test(e.code)) return;
+  if (e.target.tagName === 'INPUT' && /^Arrow/.test(e.code)) return;
+  if (drive && e.code === 'Space') e.preventDefault();
+  keys.add(e.code);
+});
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 const ptrs = new Map(); let moveF = 0, moveS = 0;
@@ -1845,21 +2529,39 @@ canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.point
 canvas.addEventListener('pointermove', (e) => {
   const p = ptrs.get(e.pointerId); if (!p) return;
   const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
-  if (ptrs.size === 1) { S.yaw += dx * 0.0042; S.pitch = clamp(S.pitch - dy * 0.0042, -1.4, 1.4); }
+  if (S.view === 'boat') { if (ptrs.size === 1) { S.orbYaw += dx * 0.006; S.orbPitch = clamp(S.orbPitch - dy * 0.004, -1.1, 0.6); S.orbIdle = 0; } }
+  else if (ptrs.size === 1) { S.yaw += dx * 0.0042; S.pitch = clamp(S.pitch - dy * 0.0042, -1.4, 1.4); }
   else { moveF += -dy * 0.04; moveS += dx * 0.04; }
 });
 const endPtr = (e) => ptrs.delete(e.pointerId);
 canvas.addEventListener('pointerup', endPtr); canvas.addEventListener('pointercancel', endPtr);
-canvas.addEventListener('wheel', (e) => { e.preventDefault(); setFly(S.yTarget - e.deltaY * 0.01); }, { passive: false });
+canvas.addEventListener('wheel', (e) => { e.preventDefault(); if (S.view === 'boat') S.orbDist = clamp(S.orbDist * (1 + e.deltaY * 0.001), 5, 45); else setFly(S.yTarget - e.deltaY * 0.01); }, { passive: false });
 
-function setFly(y) { S.mode = 'fly'; S.yTarget = clamp(y, -18, 40); syncView(); }
+function setFly(y) { S.mode = 'fly'; S.boatCam = false; S.yTarget = clamp(y, -18, 40); syncView(); }
 function syncView() {
-  S.view = S.mode === 'float' ? (S.floatOff > 0.5 ? 'above' : 'line') : (S.yTarget >= 0 ? 'above' : 'under');
+  S.view = S.boatCam ? 'boat' : (S.mode === 'float' ? (S.floatOff > 0.5 ? 'above' : 'line') : (S.yTarget >= 0 ? 'above' : 'under'));
+  $('vBoat').setAttribute('aria-pressed', S.view === 'boat');
+  const drv = $('drive'), coarse = MOBILE || matchMedia('(pointer: coarse)').matches;
+  drv.hidden = !(S.view === 'boat' && coarse);
+  $('spd').hidden = S.view !== 'boat';
+  $('hint').textContent = S.view === 'boat' ? (coarse ? 'Stick to drive · drag to orbit' : 'W/S throttle · A/D steer · Shift boost · Space brake · drag to orbit')
+    : (MOBILE ? 'Drag to look · two fingers to move' : 'Drag to look · WASD to move · Q/E down/up');
+  if (S.view !== 'boat') { DRIVE.x = DRIVE.y = DRIVE.boost = DRIVE.brake = 0; }
   $('vAbove').setAttribute('aria-pressed', S.view === 'above');
   $('vLine').setAttribute('aria-pressed', S.view === 'line');
   $('vUnder').setAttribute('aria-pressed', S.view === 'under');
 }
 function setView(v) {
+  S.boatCam = v === 'boat' && BOAT.ready;
+  if (S.boatCam && !S.boatHint) { S.boatHint = true; $('hint').style.display = ''; clearTimeout(hintTimer); hintTimer = setTimeout(hideHint, 12000); }
+  if (S.boatCam) {
+    const f = qrot(BOAT.q, [0, 0, 1]);
+    S.chaseYaw = Math.atan2(f[0], -f[2]); S.orbYaw = 0; S.orbPitch = -0.17;
+    S.chaseT = [BOAT.pos[0], BOAT.pos[1] + 1.4, BOAT.pos[2]];
+    if (MOBILE && !$('panel').classList.contains('min')) $('hide').click();
+    syncView(); return;
+  }
+  if (v === 'boat') v = 'above';
   if (v === 'above') { S.mode = 'float'; S.floatOff = 2.8; S.pitch = -0.09; }
   if (v === 'line') { S.mode = 'float'; S.floatOff = 0.0; S.pitch = -0.02; }
   if (v === 'under') { S.mode = 'fly'; S.yTarget = -Math.max(5, 1.2 * SP.Hs + 3); S.pitch = 0.2; }
@@ -1869,6 +2571,8 @@ function setView(v) {
 function update(dt) {
   if (Math.abs(S.seaTarget - S.sea) > 1e-3) { const d = S.seaTarget - S.sea; S.sea += Math.sign(d) * Math.min(Math.abs(d), dt * 1.6); seaDirty = true; }
   if (seaDirty) applySea();
+  boatUpdate(dt);
+  if (S.view === 'boat' && BOAT.ready) { chaseCam(dt); return; }
   const sp = (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 22 : 6) * dt;
   let f = moveF, s = moveS; moveF = 0; moveS = 0;
   if (keys.has('KeyW') || keys.has('ArrowUp')) f += sp;
@@ -1900,6 +2604,30 @@ function update(dt) {
   if (rb.valid && Number.isFinite(target)) S.exposure += (target - S.exposure) * (1 - Math.exp(-dt * 1.8));
 }
 
+function chaseCam(dt) {
+  const B = BOAT, f = qrot(B.q, [0, 0, 1]);
+  let dy = Math.atan2(f[0], -f[2]) - S.chaseYaw;
+  dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+  S.chaseYaw += dy * (1 - Math.exp(-dt * 2.4));
+  S.orbYaw = Math.atan2(Math.sin(S.orbYaw), Math.cos(S.orbYaw));
+  S.orbIdle += dt;
+  if (S.orbIdle > 2 && B.speed > 3) S.orbYaw *= Math.exp(-dt * 0.9);
+  const cyaw = S.chaseYaw + S.orbYaw;
+  const tg = [B.pos[0], B.pos[1] + 1.25, B.pos[2]];
+  for (let k = 0; k < 3; k++) S.chaseT[k] += (tg[k] - S.chaseT[k]) * (1 - Math.exp(-dt * 9));
+  const p = S.orbPitch, D = S.orbDist, cy = Math.cos(p);
+  const cam = [S.chaseT[0] - cy * Math.sin(cyaw) * D, S.chaseT[1] - Math.sin(p) * D, S.chaseT[2] + cy * Math.cos(cyaw) * D];
+  const hc = rb.valid ? rb.h : 0;
+  if (p < 0.25) cam[1] = Math.max(cam[1], hc + 1.1);
+  S.cam.x = cam[0]; S.cam.y = cam[1]; S.cam.z = cam[2];
+  const hx = Math.hypot(S.chaseT[0] - cam[0], S.chaseT[2] - cam[2]);
+  S.yaw = cyaw; S.pitch = Math.atan2(S.chaseT[1] - cam[1], hx); S.roll *= Math.exp(-dt * 4);
+  const under = S.cam.y < hc;
+  if (under !== S.under) { S.under = under; if (!under) wetT = simTime; else { diveT = simTime; divePos = [S.cam.x, S.cam.y, S.cam.z]; const b = basis(S.yaw, 0, 0); diveFwd = b.fwd; diveRight = b.right; } }
+  const target = clamp(0.2 / Math.max(rb.lum, 1e-4), 0.22, 4.5);
+  if (rb.valid && Number.isFinite(target)) S.exposure += (target - S.exposure) * (1 - Math.exp(-dt * 1.8));
+}
+
 /* ---------------- UI ---------------- */
 const ui = { sea: $('sea'), sun: $('sun'), hgt: $('hgt'), wind: $('wind') };
 function labels() {
@@ -1914,13 +2642,35 @@ ui.sea.addEventListener('input', () => { S.seaTarget = +ui.sea.value; labels(); 
 ui.sun.addEventListener('input', () => { S.sunEl = +ui.sun.value; computeLight(); labels(); });
 ui.wind.addEventListener('input', () => { S.windFrom = +ui.wind.value; specDirty = true; labels(); });
 ui.hgt.addEventListener('input', () => setFly(+ui.hgt.value));
-$('vAbove').addEventListener('click', () => setView('above'));
-$('vLine').addEventListener('click', () => setView('line'));
-$('vUnder').addEventListener('click', () => setView('under'));
+$('vBoat').addEventListener('click', () => { S.touched = true; if (BOAT.ready) setView('boat'); });
+$('vAbove').addEventListener('click', () => { S.touched = true; setView('above'); });
+$('vLine').addEventListener('click', () => { S.touched = true; setView('line'); });
+$('vUnder').addEventListener('click', () => { S.touched = true; setView('under'); });
+{
+  const stick = $('stick'), knob = $('knob');
+  const pt = (e) => {
+    const r = stick.getBoundingClientRect(), max = r.width * 0.34;
+    let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+    const m = Math.hypot(dx, dy);
+    if (m > max && m > 0) { dx = dx / m * max; dy = dy / m * max; }
+    DRIVE.x = max > 0 ? dx / max : 0; DRIVE.y = max > 0 ? -dy / max : 0;
+    knob.style.transform = `translate(${dx}px, ${dy}px)`;
+  };
+  const up = (e) => { if (stick.hasPointerCapture(e.pointerId)) stick.releasePointerCapture(e.pointerId); DRIVE.x = 0; DRIVE.y = 0; knob.style.transform = ''; };
+  stick.addEventListener('pointerdown', (e) => { e.preventDefault(); stick.setPointerCapture(e.pointerId); pt(e); });
+  stick.addEventListener('pointermove', (e) => { if (stick.hasPointerCapture(e.pointerId)) pt(e); });
+  stick.addEventListener('pointerup', up); stick.addEventListener('pointercancel', up);
+  const hold = (el, key) => {
+    const set = (v) => { DRIVE[key] = v; el.classList.toggle('on', !!v); };
+    el.addEventListener('pointerdown', (e) => { e.preventDefault(); el.setPointerCapture(e.pointerId); set(1); });
+    el.addEventListener('pointerup', () => set(0)); el.addEventListener('pointercancel', () => set(0)); el.addEventListener('lostpointercapture', () => set(0));
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+  };
+  hold($('boost'), 'boost'); hold($('brake'), 'brake');
+}
 $('spray').addEventListener('click', (e) => { S.spray = !S.spray; e.currentTarget.setAttribute('aria-pressed', S.spray); });
 $('q').addEventListener('change', (e) => { S.quality = e.target.value; S.dyn = 1; applyQuality(); });
 $('hide').addEventListener('click', (e) => { const min = $('panel').classList.toggle('min'); e.currentTarget.setAttribute('aria-expanded', !min); e.currentTarget.setAttribute('aria-label', min ? 'Show controls' : 'Hide controls'); });
-if (MOBILE) $('hint').textContent = 'Drag to look · two fingers to move';
 let hintTimer = setTimeout(hideHint, 9000);
 function hideHint() { clearTimeout(hintTimer); $('hint').style.display = 'none'; }
 
@@ -1943,6 +2693,7 @@ function tick(now) {
   if (uiT > 0.25) {
     uiT = 0;
     if (document.activeElement !== ui.hgt) { ui.hgt.value = S.cam.y.toFixed(1); $('hgtO').textContent = S.cam.y.toFixed(1) + ' m'; }
+    if (S.view === 'boat') { $('spd').innerHTML = Math.round(BOAT.speed * 1.944) + ' kn<small>' + (BOAT.sternWet > 0.2 ? 'throttle ' + Math.round(Math.abs(BOAT.throttle) * 100) + '%' + (BOAT.throttle < -0.05 ? ' astern' : '') : 'jets out of the water') + '</small>'; $('drive').style.bottom = (Math.round($('panel').getBoundingClientRect().height) + 26) + 'px'; }
   }
   if (statT > 1) {
     const avg = ftAcc / ftN;
@@ -1959,6 +2710,7 @@ applyQuality();
 applySea();
 ui.sea.value = S.seaTarget; ui.sun.value = S.sunEl; ui.wind.value = S.windFrom;
 labels(); syncView();
+loadBoat();
 
 window.__ocean = {
   S, ready: true,
@@ -1969,7 +2721,9 @@ window.__ocean = {
     if (o.windFrom !== undefined) { S.windFrom = o.windFrom; specDirty = true; }
     if (o.view) setView(o.view);
     if (o.cam) Object.assign(S.cam, o.cam);
-    if (o.yTarget !== undefined) { S.mode = 'fly'; S.yTarget = o.yTarget; S.cam.y = o.yTarget; }
+    if (o.yTarget !== undefined) { S.mode = 'fly'; S.boatCam = false; S.yTarget = o.yTarget; S.cam.y = o.yTarget; syncView(); }
+    if (o.drive) Object.assign(DRIVE, o.drive);
+    if (o.orb) { if (o.orb.yaw !== undefined) S.orbYaw = o.orb.yaw; if (o.orb.pitch !== undefined) S.orbPitch = o.orb.pitch; if (o.orb.dist !== undefined) S.orbDist = o.orb.dist; }
     if (o.yaw !== undefined) S.yaw = o.yaw;
     if (o.pitch !== undefined) S.pitch = o.pitch;
     if (o.size) { canvas.style.width = o.size[0] + 'px'; canvas.style.height = o.size[1] + 'px'; }
@@ -1978,6 +2732,8 @@ window.__ocean = {
   },
   async run(n, dt) { for (let i = 0; i < n; i++) { step(dt); if (i % 4 === 3) await new Promise((r) => setTimeout(r, 0)); } },
   shot(q) { return canvas.toDataURL('image/jpeg', q || 0.9); },
+  boat() { const B = BOAT; return { ready: B.ready, failed: B.failed, pos: B.pos, speed: B.speed, wet: B.wet, stern: B.sternWet, throttle: B.throttle, nozzle: B.nozzle,
+    roll: Math.asin(clamp(qrot(B.q, [1, 0, 0])[1], -1, 1)) * 57.3, pitch: Math.asin(clamp(qrot(B.q, [0, 0, 1])[1], -1, 1)) * 57.3, yawRate: B.w[1] }; },
   info() { return { rb: { valid: rb.valid, h: rb.h, lum: rb.lum }, exposure: S.exposure, inst: instCount, sp: SP && { Hs: SP.Hs, amp: SP.amp, foamC: SP.foamC, lambda: SP.lambda }, light: LIGHT, cam: S.cam, under: S.under, w: RT && RT.w, h: RT && RT.h }; },
 };
 if (!TEST) requestAnimationFrame((t) => { last = t; tick(t); });
