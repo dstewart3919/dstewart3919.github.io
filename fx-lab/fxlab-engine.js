@@ -343,7 +343,7 @@ const GameEngine={
         /* drops left on the lens after surfacing: each refracts the image behind it, with a small highlight */
         vec3 uwDrops(vec2 uv,vec3 col,float sc,float seed){ vec2 asp=vec2(uAspect,1.), p=uv*asp*sc+vec2(0.,uTime*.02*sc/7.), id=floor(p), f=fract(p)-.5; vec3 h=fract(sin(vec3(id.x*71.3+id.y*17.9+seed)*vec3(12.9898,78.233,37.719))*43758.5453);
           if(h.z>uUW.w) return col; vec2 c=(h.xy-.5)*.5; float r=mix(.12,.3,h.x*h.y); vec2 q=(f-c)/r; float d2=dot(q,q); if(d2>=1.) return col;
-          float z=sqrt(1.-d2); vec2 off=-q*(1.-z*.6)*r/(asp*sc)*1.6; vec3 dc=S(uv+off)*(.78+.3*z)+vec3(1.)*pow(max(0.,1.-length(q-vec2(-.35,.4))*2.2),4.)*.6; return mix(col,dc,1.-smoothstep(.8,1.,d2)); }
+          float z=sqrt(1.-d2); vec2 off=-q*(1.-z*.6)*r/(asp*sc)*1.6; vec3 dc=SW(uv+off)*(.78+.3*z)+vec3(1.)*pow(max(0.,1.-length(q-vec2(-.35,.4))*2.2),4.)*.6; return mix(col,dc,1.-smoothstep(.8,1.,d2)); }
         void main(){ vec4 m=texture(uScene,vUv); m.a=Dn(vUv); float fd=m.a<5.5e4?max(uFogSky>.5?fadeK(m.a):0.,dfK(m.a)):1.; vec3 col=S(vUv);
           if(uSlab.w>.5){ vec3 nw=S(vUv+vec2(-1.,-1.)*uPx), ne=S(vUv+vec2(1.,-1.)*uPx), sw=S(vUv+vec2(-1.,1.)*uPx), se=S(vUv+vec2(1.,1.)*uPx);
             float a=Lm(nw), b=Lm(ne), c=Lm(sw), d=Lm(se), e=Lm(col), mn=min(e,min(min(a,b),min(c,d))), mx=max(e,max(max(a,b),max(c,d)));
@@ -2226,9 +2226,9 @@ Object.assign(GameEngine,{
   /* the analytic sea's height at x,z (the same seven waves as geWave in GE_WAVES), for the camera and the physics */
   waveJS(x,z,P,t){ const wk=(P.windSpeed??10)/10, D=Math.PI/180; let h=0, a=P.waveH*wk, L=P.waveL;
     for(let i=0;i<7;i++){ const ang=P.wind*D+((i*.618)%1-.5)*1.9, k=6.2832/L, ph=(Math.cos(ang)*x+Math.sin(ang)*z)*k-Math.sqrt(9.8*k)*t+i*2.4, sn=.5+.5*Math.sin(ph); h+=a*(2*Math.pow(sn,1.7)-1); a*=.72; L*=.63; } return h; },
-  uwU(P,eye){ const S=this.uw||(this.uw={under:false,wetT:-99}), lvl=this.waterAt(eye[0],eye[2]); if(!(lvl>-1e6)){ S.under=false; return {uUW:[0,0,0,0]}; }
+  uwU(P,eye){ const S=this.uw||(this.uw={under:false,wetT:-99}), lvl=this.stillWaterAt?this.stillWaterAt(eye[0],eye[2]):this.waterAt(eye[0],eye[2]); if(!(lvl>-1e6)){ S.under=false; return {uUW:[0,0,0,0]}; }
     const sea=!!(this.baseWater&&lvl===0), fft=P.seaModel===GE_SEAS[1]&&this.oc&&this.oc.SP, k=sea?1:0, wk=(P.windSpeed??10)/10, amp=k*(fft?this.oc.SP.Hs*.9:P.waveH*wk*1.7);
-    const hc=lvl+(k&&!fft?this.waveJS(eye[0],eye[2],P,this.time):0), under=S.under?eye[1]<hc+.08:eye[1]<hc-.6;   /* with a little hysteresis, as the example has */
+    const hc=lvl+(k&&this.seaWave?this.seaWave(eye[0],eye[2]):0), under=S.under?eye[1]<hc+.08:eye[1]<hc-.6;   /* with a little hysteresis, as the example has */
     if(S.under&&!under) S.wetT=this.time; S.under=under;
     const near=Math.abs(eye[1]-lvl)<amp+1.3, wet=under?0:clamp(1-(this.time-S.wetT)/5,0,1), mode=near?2:under?1:0;
     if(!mode&&!wet) return {uUW:[0,lvl,k,0]};
@@ -2398,6 +2398,7 @@ Object.assign(GameEngine,{
   nAt(x,z,o){ const d=this.S/GE_N, nx=this.hAt(x-d,z)-this.hAt(x+d,z), nz=this.hAt(x,z-d)-this.hAt(x,z+d), l=Math.hypot(nx,2*d,nz); o[0]=nx/l; o[1]=2*d/l; o[2]=nz/l; return o; },
   cellAt(x,z){ const N=GE_N; return clamp(Math.floor((z/this.S+.5)*N),0,N-1)*N+clamp(Math.floor((x/this.S+.5)*N),0,N-1); },
   /* height of the water surface over a spot, or -1e9 where it is dry */
+  stillWaterAt(x,z){ const c=this.cellAt(x,z); if(this.baseWater&&this.OC[c]) return 0; const WD=this.WD; return WD&&WD[c*4]>.05?this.HW[c]+WD[c*4]:-1e9; },   /* the water level without the sea's waves */
   waterAt(x,z){ const c=this.cellAt(x,z); if(this.baseWater&&this.OC[c]) return this.seaWave?this.seaWave(x,z):0;   /* the open sea moves with its waves (ge_props.js) */ const WD=this.WD; return WD&&WD[c*4]>.05?this.HW[c]+WD[c*4]:-1e9; },
   gripAt(x,z){ const g=GP_GRIP[this.ID[this.cellAt(x,z)]]; return g===undefined?.9:g; },
   /* signed distance from a point to a floating object; the outward normal is written to n */

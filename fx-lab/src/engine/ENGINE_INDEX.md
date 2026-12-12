@@ -218,7 +218,7 @@ light shafts (screen-space and volumetric), player spot lights, atmospheric sky
 - `lxU()` 
 - `atmSky(P,L,gnd)` 
 
-## `new_effects67.js` — 55 KB
+## `new_effects67.js` — 56 KB
 play layer: buckets, objects, physics, player, fly, root flares, contextual controls
 
 Top-level names: `GE_WHEN`, `GE_WHEN_GROUP`, `GP_COL`, `GP_GRIP`, `GP_MATS`, `GP_R`, `P_orbOn`
@@ -228,8 +228,9 @@ Top-level names: `GE_WHEN`, `GE_WHEN_GROUP`, `GP_COL`, `GP_GRIP`, `GP_MATS`, `GP
 - `gridDraw(stride,vis,wetOnly)` — draw the grid for the flagged buckets: neighbours in a row go out as one call
 - `nAt(x,z,o)` 
 - `cellAt(x,z)` — ---------- world queries for physics ----------
-- `waterAt(x,z)` 
-- `gripAt(x,z)` — height of the water surface over a spot, or -1e9 where it is dry
+- `stillWaterAt(x,z)` 
+- `waterAt(x,z)` — height of the water surface over a spot, or -1e9 where it is dry
+- `gripAt(x,z)` 
 - `objSdf(o,x,y,z,n)` 
 - `objBuild(P)` 
 - `objUpdate(t)` 
