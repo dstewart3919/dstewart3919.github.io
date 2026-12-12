@@ -32,7 +32,7 @@ Object.assign(GameEngine,{
       const k=geSS(.4*R,2.5*R,d); taB=[T[0]*(1-k),T[1]+(-R-T[1])*k,T[2]*(1-k)]; upB=GPL.rot(tf,[0,1,0],R);
       const f0=V3.nrm(V3.sub(taB,eyeB)); if(Math.abs(V3.dot(f0,upB))>.995) upB=GPL.rot(tf,[-Math.sin(a),0,-Math.cos(a)],R); }
     const f=V3.nrm(V3.sub(taB,eyeB)), r=V3.nrm(V3.crs(f,upB)), u=V3.crs(r,f), eF=GPL.unbend(eyeB,R);
-    return this.pcam={R,eyeB,taB,upB,camB:{ro:eyeB,f,r,u},eye:eF,cam:{ro:eF,f:GPL.rotInv(eF,f,R),r:GPL.rotInv(eF,r,R),u:GPL.rotInv(eF,u,R)},alt:eF[1],dist0:Math.hypot(eyeB[0],eyeB[1],eyeB[2])}; },
+    return this.pcam={R,eyeB,taB,upB,camB:{ro:eyeB,f,r,u},eye:eF,cam:{ro:eF,f:GPL.rotInv(eF,f,R),r:GPL.rotInv(eF,r,R),u:GPL.rotInv(eF,u,R)},alt:Math.max(eF[1],1),dist0:Math.hypot(eyeB[0],eyeB[1],eyeB[2])}; },
 
   planetInit(){ if(this.pn) return;
     const cube8=size=>{ const lv=Math.round(Math.log2(size))+1, tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_CUBE_MAP,tex); gl.texStorage2D(gl.TEXTURE_CUBE_MAP,lv,gl.RGBA8,size,size);
@@ -66,7 +66,7 @@ Object.assign(GameEngine,{
       vec3 transL(float h,float mu){ return texture(uTrans,vec2(.5+.5*sign(mu)*sqrt(abs(mu)),sqrt(clamp(h/uAtm.z,0.,1.)))).rgb; }
       float hash3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }`;
     const prog=geProgram(GE_HEAD+`in vec2 vUv; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${GE_SEASUN} ${ATM}
-      uniform vec3 uRoB,uFB,uRB,uUB,uWCol,uRefD; uniform float uPR,uH,uClK,uClFar,uGeo,uMacOn,uShellH,uBandK,uAtmK,uPlanar,uWindK,uDrift,uCT,uCSpan; uniform vec2 uRes;
+      uniform vec3 uRoB0,uFB,uRB,uUB,uWCol,uRefD; uniform float uPR,uH,uClK,uClFar,uGeo,uMacOn,uShellH,uBandK,uAtmK,uPlanar,uWindK,uDrift,uCT,uCSpan; uniform vec2 uRes;
       uniform samplerCube uSkyCube,uCubeA,uCubeB; uniform sampler2D uMac,uT,uW,uPlants,uPl; uniform mat4 uVP;
       /* a direction in the planet's frame -> the frame of the ground at the point whose up is n (so the sky, the sun and reflections are local to each place) */
       vec3 toLocal(vec3 v,vec3 n){ float sh=length(n.xz); if(sh<1e-7) return v; vec2 d=n.xz/sh; float a=dot(v.xz,d); vec2 t=v.xz-a*d; float a2=a*n.y-v.y*sh; return vec3(t.x+a2*d.x,a*sh+v.y*n.y,t.y+a2*d.y); }
@@ -106,7 +106,8 @@ Object.assign(GameEngine,{
       vec3 cloudLit(vec3 nS,float hS,float d,float lod,vec3 rd,float day0){ vec3 Ls=toLocal(uSunL,nS); float relS=clamp(smoothstep(-.12,.25,Ls.y)/day0,0.,1.6);
         vec3 tg=normalize(uSunL-nS*dot(uSunL,nS)+1e-5); float dS=cloudS(normalize(nS+tg*.006),lod+1.).x, self=mix(1.,.55,clamp(dS-d*.6,0.,1.)), fw=pow(max(dot(rd,uSunL),0.),6.)*(1.-d)*.8;
         return (sunAt(hS,Ls.y,relS)*(max(Ls.y,0.)*.8+.2)*.45*self*(1.+fw)+ambAt(Ls.y,relS,1.)*1.25)*uExp; }
-      void main(){ vec2 sp=vUv*2.-1.; vec3 rd=normalize(uFB*uZoom+uRB*sp.x*uAspect+uUB*sp.y), C=vec3(0.,-uPR,0.), oc=uRoB-C; float dE=length(oc); vec3 rdE=toLocal(rd,oc/dE);
+      vec3 uRoB;   /* the camera for the sky, the air and the planet: lifted to 1 m above the sea when it dives (from below, the air would start inside the planet); the underwater composite covers the rest */
+      void main(){ uRoB=uRoB0; { vec3 c0=vec3(0.,-uPR,0.), oc0=uRoB-c0; float l0=length(oc0); if(l0<uPR+1.) uRoB=c0+oc0*((uPR+1.)/l0); } vec2 sp=vUv*2.-1.; vec3 rd=normalize(uFB*uZoom+uRB*sp.x*uAspect+uUB*sp.y), C=vec3(0.,-uPR,0.), oc=uRoB-C; float dE=length(oc); vec3 rdE=toLocal(rd,oc/dE);
         /* the sky, as the background pass drew it. From higher up, below the flat horizon, the cloud engine's flat world is not what is there: the sky dome's horizon is used instead */
         vec3 cube=textureLod(uSkyCube,normalize(vec3(rdE.x,max(rdE.y,.012),rdE.z)),0.).rgb, sky=cube; if(uSkyMode==0) if(rdE.y>0.) sky=mix(cube,texture(uSkyF,vUv).rgb,uClK);
           else { vec3 hf=normalize(vec3(uCamF.x,.03,uCamF.z)); float hy=clamp(dot(hf,uCU)/max(dot(hf,uCamF),.05)*uZoom*.5+.5,.02,.98); vec3 hz=vec3(0.);
@@ -147,14 +148,15 @@ Object.assign(GameEngine,{
     /* Scattering of sunlight in the air (single scattering, Rayleigh + Mie), marched along each view ray to whatever the ray hits: blue sky and limb, red sunsets along the
        terminator, haze over distant land, the Earth's shadow. Then stars (hidden by a bright sky), a faint galaxy and the sun's disc. Only drawn once the camera is high enough to
        need it; below that the sky dome and the haze do the job. */
-    const atmo=geProgram(GE_HEAD+`in vec2 vUv; out vec4 o; ${ATM} uniform sampler2D uScene; uniform vec3 uRoB,uFB,uRB,uUB,uSunL,uBR; uniform float uPR,uZoom,uAspect,uAtmK,uBM,uSeed; uniform vec2 uRes;
+    const atmo=geProgram(GE_HEAD+`in vec2 vUv; out vec4 o; ${ATM} uniform sampler2D uScene; uniform vec3 uRoB0,uFB,uRB,uUB,uSunL,uBR; uniform float uPR,uZoom,uAspect,uAtmK,uBM,uSeed; uniform vec2 uRes;
       vec3 stars(vec3 d,float px){ vec3 s=vec3(0.);
         for(int L=0;L<2;L++){ float sc=L==0?150.:380.; vec3 c=floor(d*sc); float h=hash3(c+uSeed); if(h<(L==0?.955:.965)) continue;
           vec3 sd=normalize((c+.2+.6*vec3(hash3(c+1.7),hash3(c+3.1),hash3(c+5.3)))/sc); float m=pow(hash3(c+9.1),L==0?8.:14.)*(L==0?18.:4.)+.08, k=hash3(c+11.7);
           s+=mix(vec3(1.,.72,.48),vec3(.72,.82,1.),k)*m*exp(-pow(length(d-sd)/(px*1.15),2.)); }   /* each star a soft point about a pixel wide, so they hold still as the view moves; a few are bright enough to bloom */
         float gb=dot(d,normalize(vec3(.31,.86,-.4))), band=exp(-gb*gb*22.); s+=vec3(.42,.46,.62)*band*(fbm(d*6.+3.,4)/.94)*.06*(.5+band);   /* the galaxy */
         return s; }
-      void main(){ vec4 sc=texture(uScene,vUv); vec2 sp=vUv*2.-1.; vec3 rd=normalize(uFB*uZoom+uRB*sp.x*uAspect+uUB*sp.y), ro=uRoB+vec3(0.,uPR,0.);
+      vec3 uRoB;   /* the camera for the sky, the air and the planet: lifted to 1 m above the sea when it dives (from below, the air would start inside the planet); the underwater composite covers the rest */
+      void main(){ uRoB=uRoB0; { vec3 c0=vec3(0.,-uPR,0.), oc0=uRoB-c0; float l0=length(oc0); if(l0<uPR+1.) uRoB=c0+oc0*((uPR+1.)/l0); } vec4 sc=texture(uScene,vUv); vec2 sp=vUv*2.-1.; vec3 rd=normalize(uFB*uZoom+uRB*sp.x*uAspect+uUB*sp.y), ro=uRoB+vec3(0.,uPR,0.);
         bool sky=sc.a>5.5e4; float dist=sky?1e12:sc.a, Ra=uPR+uAtm.z, r0=length(ro), b=dot(ro,rd), c=(r0-Ra)*(r0+Ra), dsc=b*b-c; vec3 col=sc.rgb, Tt=vec3(1.), inS=vec3(0.);
         if(dsc>0.){ float sq=sqrt(dsc), tA=max(-b-sq,0.), tB=min(-b+sq,dist);
           if(tB>tA){ float ds=(tB-tA)/16., jit=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))), oR=0., oM=0.; vec3 aR=vec3(0.), aM=vec3(0.);
@@ -177,13 +179,13 @@ Object.assign(GameEngine,{
     N.bakes=(N.bakes||0)+1; },
   /* the background of the frame: sky, the sea and the planet. X = this frame's planet camera and fades. */
   planetDraw(P,U,X,g){ this.planetInit(); this.planetBake(P,X.R); const N=this.pn, RF=FXR.refl, A=this.atmoParams(P), sp=P.cloudSpeedP??1;
-    geUse(N.prog,{...U,uRoB:X.eyeB,uFB:X.camB.f,uRB:X.camB.r,uUB:X.camB.u,uPR:X.R,uH:X.alt,uClK:X.volK,uClFar:X.clFar,uGeo:X.geo,uMacOn:this.mac&&this.mac.ok?1:0,uShellH:X.shellH,uBandK:X.bandK,uAtmK:X.atmK,
+    geUse(N.prog,{...U,uRoB0:X.eyeB,uFB:X.camB.f,uRB:X.camB.r,uUB:X.camB.u,uPR:X.R,uH:X.alt,uClK:X.volK,uClFar:X.clFar,uGeo:X.geo,uMacOn:this.mac&&this.mac.ok?1:0,uShellH:X.shellH,uBandK:X.bandK,uAtmK:X.atmK,
       uPlanar:X.usePl?1:0,uPl:{tex:this.pl.tex},uRes:[g.w,g.h],uRefD:X.refD,uWCol:hex2lin(P.waterCol),uWindK:X.wk,uDrift:this.time*.0012*sp,uCT:this.time*.025*sp,uCSpan:.07,uTrans:N.trans,uAtm:[A.HR,A.HM,A.Ht,A.I],uSunSpace:[2.85,2.78,2.62]});
     RF.bindCube(N.prog,'uSkyCube',this.sky.tex,12); RF.bindCube(N.prog,'uCubeA',N.land.tex,10); RF.bindCube(N.prog,'uCubeB',N.cloud.tex,11); gl.activeTexture(gl.TEXTURE0);
     target(g); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.ALWAYS); gl.depthMask(true); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); gl.depthFunc(gl.LEQUAL); gl.disable(gl.DEPTH_TEST); },
   /* the air over everything already drawn (island geometry included, so it and the planet around it get the same haze); returns the texture that holds the result */
   atmoDraw(P,X,src,g){ const N=this.pn, A=this.atmoParams(P);
-    pass(N.atmo,{uScene:src,uTrans:N.trans,uAtm:[A.HR,A.HM,A.Ht,A.I],uBR:A.BR,uBM:A.BM,uSunSpace:[2.85,2.78,2.62],uRoB:X.eyeB,uFB:X.camB.f,uRB:X.camB.r,uUB:X.camB.u,uSunL:this.sunL,uPR:X.R,uZoom:X.zoom,uAspect:X.aspect,uAtmK:X.atmK,uSeed:P.planetSeed,uRes:[g.w,g.h]},g);
+    pass(N.atmo,{uScene:src,uTrans:N.trans,uAtm:[A.HR,A.HM,A.Ht,A.I],uBR:A.BR,uBM:A.BM,uSunSpace:[2.85,2.78,2.62],uRoB0:X.eyeB,uFB:X.camB.f,uRB:X.camB.r,uUB:X.camB.u,uSunL:this.sunL,uPR:X.R,uZoom:X.zoom,uAspect:X.aspect,uAtmK:X.atmK,uSeed:P.planetSeed,uRes:[g.w,g.h]},g);
     return g.T[0]; }
 });
 CREDITS[0][1].push(['Game Engine planet','The flat world as a chart of a sphere (vertices bent in the vertex shader, shading kept in map coordinates), an analytic sea and planet drawn by ray and sphere per pixel, surface and clouds baked to cube maps, single-scattering atmosphere (Rayleigh and Mie, after Nishita et al. 1993, with a transmittance table after Bruneton and Neyret 2008). Written for FX Lab.','','Game Engine']);
