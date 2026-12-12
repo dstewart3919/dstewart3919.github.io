@@ -410,9 +410,12 @@ def export(out_name='hypercar', js_key='HYPERCAR', generator='hypercar-builder',
         return out
     if PHOTO:                                           # a picture-projected material: colour, normal and height images (height from the Parallax Texture Generator)
         b0 = len(images)
-        for nm, blob_ in zip(('photo_colour', 'photo_normal', 'photo_height'), PHOTO['images']): images.append({'bufferView': view(blob_), 'mimeType': 'image/webp', 'name': nm}); textures.append({'extensions': {'EXT_texture_webp': {'source': len(images) - 1}}})
-        MATS['photo'] = {'name': PHOTO.get('name', 'Projected picture'), 'doubleSided': True, 'pbrMetallicRoughness': {'baseColorTexture': {'index': b0}, 'metallicFactor': 0.0, 'roughnessFactor': PHOTO.get('rough', 0.8)},
+        for nm, blob_ in zip(('photo_colour', 'photo_normal', 'photo_height', 'photo_glow'), PHOTO['images']): images.append({'bufferView': view(blob_), 'mimeType': 'image/webp', 'name': nm}); textures.append({'extensions': {'EXT_texture_webp': {'source': len(images) - 1}}})
+        MATS['photo'] = {'name': PHOTO.get('name', 'Projected picture'), 'doubleSided': True, 'pbrMetallicRoughness': {'baseColorTexture': {'index': b0}, 'metallicFactor': PHOTO.get('metal', 0.0), 'roughnessFactor': PHOTO.get('rough', 0.8)},
                          'normalTexture': {'index': b0 + 1, 'scale': PHOTO.get('normal', 0.4)}, 'extras': {'parallax': {'texture': b0 + 2, 'depth': PHOTO['depth'], 'source': PHOTO.get('source', 'parallax-texture-generator')}}}
+        if len(PHOTO['images']) > 3:                    # optional glow map (4th image): emissive = map x factor x strength
+            g_ = PHOTO.get('glow', 1.0); MATS['photo']['emissiveTexture'] = {'index': b0 + 3}; MATS['photo']['emissiveFactor'] = [min(g_, 1.0)] * 3
+            if g_ > 1: MATS['photo']['extensions'] = {'KHR_materials_emissive_strength': {'emissiveStrength': g_}}
         if 'photo' in G: G['photo']['ao'] = 0.55 + 0.45 * G['photo']['ao']
     for mi, (key, g) in enumerate(G.items()):
         n = len(g['V']); Jv = np.zeros((n, 4), np.uint8); Jv[:, 0] = g['B']; Wv = np.zeros((n, 4), np.uint8); Wv[:, 0] = 255; proc = key == 'hard'
