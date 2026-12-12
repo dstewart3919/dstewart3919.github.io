@@ -302,14 +302,20 @@ const GameEngine={
 #ifdef GE_FFTSEA
         uniform sampler2D uFC;
 #endif
-        /* the water surface height above a point (the still level plus the waves there) */
-        float uwLevel(vec2 x){
+        /* the sea surface exactly as the water mesh draws it: the waves at the mesh's own vertices (uUWg = cell size, half the map, N, stride), faded by the ocean mask and
+           the depth there as the mesh's vertex shader fades them, blended across the cell. The waterline and the swimmer then agree with what is on screen. */
+        uniform sampler2D uWT,uWW; uniform vec4 uUWg;
+        float uwVert(ivec2 c){ vec2 x=(vec2(c)+.5)*uUWg.x-uUWg.y; vec4 t=texelFetch(uWT,c,0); float d=texelFetch(uWW,c,0).r, k=t.a*smoothstep(.3,4.,d); if(k<=0.) return 0.;
 #ifdef GE_FFTSEA
-          return uUW.y+geFH(x)*uUW.z;
+          vec3 lod=log2(max(vec3(uUWg.x*uUWg.w)/(uFL.xyz/uFL.w),vec3(1.))); vec2 u=x; for(int i=0;i<3;i++){ vec3 dd=textureLod(uFD,vec3(u/uFL.x,0.),lod.x).xyz+textureLod(uFD,vec3(u/uFL.y,1.),lod.y).xyz; u=x-dd.xz; } return geFD(u,lod).y*k;
 #else
-          vec2 g; float c; return uUW.y+geWave(x,uTime,g,c)*uUW.z;
+          vec2 g; float cr; return geWave(x,uTime,g,cr)*k;
 #endif
         }
+        float uwLevel(vec2 x){ if(max(abs(x.x),abs(x.y))>uUWg.y) return uUW.y;   /* past the map the sea is the planet's flat surface */
+          float st=uUWg.w, N=uUWg.z; vec2 u=(x+uUWg.y)/uUWg.x-.5, i0=floor(u/st)*st, f=clamp((u-i0)/st,0.,1.); ivec2 c=ivec2(clamp(i0,vec2(0.),vec2(N-1.))), e=ivec2(int(st));
+          ivec2 c1=min(c+ivec2(e.x,0),ivec2(int(N)-1)), c2=min(c+ivec2(0,e.y),ivec2(int(N)-1)), c3=min(c+e,ivec2(int(N)-1));
+          return uUW.y+mix(mix(uwVert(c),uwVert(c1),f.x),mix(uwVert(c2),uwVert(c3),f.x),f.y)*uUW.z; }
         float uwCaus(vec2 sp,float dep){
 #ifdef GE_FFTSEA
           return textureLod(uFC,sp/uFL.y,clamp(log2(1.+dep*.35),0.,5.)).g;   /* the FFT ocean's own caustics map */
@@ -1092,7 +1098,7 @@ Object.assign(GameEngine,{
       gl.disable(gl.CULL_FACE); gl.bindVertexArray(quadVAO); gl.activeTexture(gl.TEXTURE0); };
     const visM=this.bucketsVis(FXR.planes(VP),0);   /* which of the 256 ground buckets the camera can see: terrain, water and plants all use it */
     if(geoOn) this.vegCull(P,eye,VP,F);
-    this.curP=P; this.oceanStep(P,Math.min(this.lastDt||.016,.1)); { const Y=this.ply, c=Y&&Y.on?Y.pos:eye; this.seaProbe(P,c[0],c[2]); }   /* the FFT sea's heights round the player, for the physics */ const SU=this.spotU(P);   /* the FFT ocean's cascades for this frame (nothing when the analytic sea is on) */
+    this.curP=P; this.wStride=Math.max(P.meshRes==='Half (128)'?2:1,(this.pf&&this.pf.stride)||1); this.oceanStep(P,Math.min(this.lastDt||.016,.1)); { const Y=this.ply, c=Y&&Y.on?Y.pos:eye; this.seaProbe(P,c[0],c[2]); }   /* the FFT sea's heights round the player, for the physics */ const SU=this.spotU(P);   /* the FFT ocean's cascades for this frame (nothing when the analytic sea is on) */
     gl.bindFramebuffer(gl.FRAMEBUFFER,this.atlas.fb); gl.viewport(0,0,2048,2048); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.enable(gl.SCISSOR_TEST); if(!this.shC) this.shC=[]; F.shDrawn=0; F.spSh=0;
     for(let i=0;i<NC&&geoOn;i++){ const iv=F.shInt[i]; if(this.shC[i]&&iv>1&&(this.frameN+i)%iv!==0) continue;   /* cached cascade: keep the matrix it was drawn with */
       this.shC[i]=csm.mats[i]; this.atlas.tile(i); gl.scissor((i%2)*1024,(i>>1)*1024,1024,1024); gl.clear(gl.DEPTH_BUFFER_BIT); const ss=F.stride>=2?4:2, M2=Math.floor((N-1)/ss);
@@ -1132,7 +1138,7 @@ Object.assign(GameEngine,{
       target(this.fin); gl.bindVertexArray(emptyVAO); this.gridDraw(stride,visM,true); gl.bindVertexArray(quadVAO); this.orbDraw(P,U); this.wxDraw(P,U,VP); } gl.disable(gl.DEPTH_TEST); this.pm('water, effect object'); if(geoK===1) this.lightsDraw(P,U,eye,cam,zoom,aspect,w,h);   /* light shafts and the spot light's beam */
       this.pm('light shafts, spot beam'); let scT=this.fin; if(PN&&atmK>.001) scT=this.atmoDraw(P,{...PN,atmK,zoom,aspect},this.fin,g);   /* the air, over everything */
       this.pm('atmosphere'); const FL=this.flareU(P,PN?PN.camB:cam,zoom,aspect,PN?[2.85,2.78,2.62]:sunC);
-      if(geoK!==1) this.lxOn=0; geUse(this.p.final,{...FXR.camU(eye,cam,zoom,aspect),...this.lxU(),uScene:scT,uFl:FL.u,uFlC:FL.c,uCl:{tex:csR?CloudSurf.tHist[CloudSurf.hi]:RF.dummy2D().tex},uM:{tex:csR?csR.meter:RF.dummy2D().tex},uSky:csR?this.skyF:{tex:RF.dummy2D().tex},uLens:[P.dof,P.dofFocus,this.pcamPrev?P.motionBlur:0,P.chroma],uPRo:(this.pcamPrev||cam).ro,uPF:(this.pcamPrev||cam).f,uPR:(this.pcamPrev||cam).r,uPU:(this.pcamPrev||cam).u,uFade:csR?Math.max(P.fog,.12)*.0012*(1-geSS(1500,4000,alt)):0,uClK:[volK,PN?Math.max(6000,4*alt):1e9],uPx:[1/w,1/h],uSlab:[1340/ck,9340/ck,csR&&P.cloudRise?1:0,P.aa?1:0],...UW,...this.oceanU(P),uWaveH:P.waveH*wk,uWaveL:P.waveL,uWind:P.wind*D,uTime:this.time,uSunC2:sunC,uUWb:Math.max(7,h*.028),uAE:this.ae??1,uNight:csR?csR.night:0,uDeep:csR?csR.deep:0,uWB:csR?csR.wb:0,uDF:P.distFog>0?[(P.distFog+Math.max(agl0,0)*12)*.3,P.distFog+Math.max(agl0,0)*12]:[0,0],uFogSky:csR?1:0}); RF.bindCube(this.p.final,'uSkyCube',this.sky.tex,12); gl.activeTexture(gl.TEXTURE0); const TA=this.taaOn?this.taaInit(w,h):null; target(TA?TA.cur:out); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); if(TA) this.taaResolve(P,eye,cam,zoom,aspect,scT,out); if(fin) this.aeStep(P,out,this.lastDt||.016); }
+      if(geoK!==1) this.lxOn=0; geUse(this.p.final,{...FXR.camU(eye,cam,zoom,aspect),...this.lxU(),uScene:scT,uFl:FL.u,uFlC:FL.c,uCl:{tex:csR?CloudSurf.tHist[CloudSurf.hi]:RF.dummy2D().tex},uM:{tex:csR?csR.meter:RF.dummy2D().tex},uSky:csR?this.skyF:{tex:RF.dummy2D().tex},uLens:[P.dof,P.dofFocus,this.pcamPrev?P.motionBlur:0,P.chroma],uPRo:(this.pcamPrev||cam).ro,uPF:(this.pcamPrev||cam).f,uPR:(this.pcamPrev||cam).r,uPU:(this.pcamPrev||cam).u,uFade:csR?Math.max(P.fog,.12)*.0012*(1-geSS(1500,4000,alt)):0,uClK:[volK,PN?Math.max(6000,4*alt):1e9],uPx:[1/w,1/h],uSlab:[1340/ck,9340/ck,csR&&P.cloudRise?1:0,P.aa?1:0],...UW,...this.oceanU(P),uWaveH:P.waveH*wk,uWaveL:P.waveL,uWind:P.wind*D,uTime:this.time,uSunC2:sunC,uUWb:Math.max(7,h*.028),uWT:this.T,uWW:this.W.read,uUWg:[this.S/GE_N,this.S*.5,GE_N,stride],uAE:this.ae??1,uNight:csR?csR.night:0,uDeep:csR?csR.deep:0,uWB:csR?csR.wb:0,uDF:P.distFog>0?[(P.distFog+Math.max(agl0,0)*12)*.3,P.distFog+Math.max(agl0,0)*12]:[0,0],uFogSky:csR?1:0}); RF.bindCube(this.p.final,'uSkyCube',this.sky.tex,12); gl.activeTexture(gl.TEXTURE0); const TA=this.taaOn?this.taaInit(w,h):null; target(TA?TA.cur:out); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); if(TA) this.taaResolve(P,eye,cam,zoom,aspect,scT,out); if(fin) this.aeStep(P,out,this.lastDt||.016); }
     else pass(PP.blit,{uSrc:g.T[0]},out);
     this.pcamPrev={ro:eye.slice(),f:cam.f,r:cam.r,u:cam.u};
     this.pm('final pass'); this.pmEnd(); if(this.time-(this.statT??-9)>.25||(this.prof&&this.prof.on)){ this.statT=this.time;   /* the read-out text is rebuilt four times a second, not every frame */
@@ -2329,7 +2335,10 @@ Object.assign(GameEngine,{
   seaWave(x,z){ const P=this.curP; if(!P||P.waveFloat===false) return 0; const d=-this.hAt(x,z); if(d<=.3) return 0; const k=d>=4?1:(t=>t*t*(3-2*t))((d-.3)/3.7);
     if(P.seaModel===GE_SEAS[1]){ const W=this.wvG; if(!W||!W.ok) return 0; const u=(x-W.x0)/W.cs, v=(z-W.z0)/W.cs, n=W.n; if(!(u>=0&&v>=0&&u<n-1&&v<n-1)) return 0;
       const i=Math.floor(u), j=Math.floor(v), fu=u-i, fv=v-j, h=W.h, a=h[(j*n+i)*4], b=h[(j*n+i+1)*4], c=h[((j+1)*n+i)*4], e=h[((j+1)*n+i+1)*4]; return (a+(b-a)*fu+(c-a)*fv+(a-b-c+e)*fu*fv)*k; }
-    return this.waveJS(x,z,P,this.time||0)*k; },
+    /* the analytic sea as the mesh draws it: the waves at its vertices (ocean cells, faded with depth as the vertex shader fades them), blended across the cell */
+    const N=GE_N, cs=this.S/N, st=this.wStride||1, u=(x+this.S*.5)/cs-.5, v=(z+this.S*.5)/cs-.5, i0=Math.floor(u/st)*st, j0=Math.floor(v/st)*st, fu=clamp((u-i0)/st,0,1), fv=clamp((v-j0)/st,0,1), WD=this.WD, t=this.time||0;
+    const vert=(i,j)=>{ i=clamp(i,0,N-1); j=clamp(j,0,N-1); const c=j*N+i; if(!this.OC[c]) return 0; const dd=WD?WD[c*4]:4, kk=dd<=.3?0:dd>=4?1:(q=>q*q*(3-2*q))((dd-.3)/3.7); return kk?this.waveJS((i+.5)*cs-this.S*.5,(j+.5)*cs-this.S*.5,P,t)*kk:0; };
+    const a=vert(i0,j0), b=vert(i0+st,j0), c=vert(i0,j0+st), e=vert(i0+st,j0+st); return a+(b-a)*fu+(c-a)*fv+(a-b-c+e)*fu*fv; },
   /* the FFT patch: 32 x 32 sea heights (2 m apart) round the player or the camera, computed on the GPU and read back without stalling */
   seaProbe(P,cx,cz){ const O=this.oc; if(!O||P.seaModel!==GE_SEAS[1]||!EXT_CBF) return; const n=32, cs=2;
     const W=this.wvG||(this.wvG={n,cs,fb:fbo(n,n,{fmt:FULL,filter:gl.NEAREST}),h:new Float32Array(n*n*4),pbo:gl.createBuffer(),sync:null,ok:false,
