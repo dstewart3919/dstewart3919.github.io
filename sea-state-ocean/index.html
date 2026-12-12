@@ -124,7 +124,7 @@ const profPx = new Uint8Array(4);
 function pm(label) {
   if (!prof.on) return;
   // a 1-pixel synchronous readback waits for every queued command; gl.finish() alone doesn't on all drivers
-  if (!profFbo) { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 1, 1); profFbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, profFbo); gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); }
+  if (!profFbo) { const t = gl.createTexture(); bindTex(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 1, 1); profFbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, profFbo); gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); }
   const rf = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING), pb = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING);
   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, profFbo); if (pb) gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
   gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, profPx);
@@ -242,6 +242,16 @@ vec3 uwScatter(vec3 dir, float depth){
   return c * exp(-uSigmaT * max(depth, 0.0) * 0.6);
 }
 `;
+// Aerial haze, applied by each surface shader to its own above-water pixels. It used to be a full-screen
+// composite pass every frame; now that pass only runs when the camera is at or under the water.
+const G_HAZE = `
+uniform sampler2D uAtmo;
+uniform float uHaze;
+vec3 hazed(vec3 col, vec3 rd, float dist){
+  vec3 hz = textureLod(uAtmo, envUV(normalize(vec3(rd.x, 0.02, rd.z))), 0.0).rgb;
+  return mix(col, hz, 1.0 - exp(-dist * uHaze));
+}
+`;
 const G_ATMO = `
 const vec3 BR = vec3(5.5e-6, 13.0e-6, 22.4e-6);
 const float BM = 21e-6;
@@ -311,6 +321,14 @@ void main(){
   vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
   vUv = p;
   gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+const VS_SKY = `
+out vec2 vUv;
+void main(){
+  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  vUv = p;
+  gl_Position = vec4(p * 2.0 - 1.0, 1.0, 1.0);   // on the far plane: drawn last, it only shades uncovered pixels
 }`;
 
 /* initial spectrum h0(k): dual JONSWAP (wind sea + swell) */
@@ -699,13 +717,19 @@ void main(){
     float k2 = pow(clamp(dot(V, Nm), 0.0, 1.0), 2.0);
     vec3 sss = uSSS * uSunColor * (k1 * 2.4 + k2 * 0.06 + NdL * 0.03);
 
-    vec2 ruv = suv + n.xz * 0.045 * (1.0 - smoothstep(5.0, 150.0, zw));
-    float zs = linDepth(textureLod(uOpaqueDepth, ruv, 0.0).r, uNear, uFar);
-    if (zs < zw) { ruv = suv; zs = linDepth(textureLod(uOpaqueDepth, suv, 0.0).r, uNear, uFar); }
-    vec3 sc = textureLod(uOpaque, ruv, 0.0).rgb;
-    float thick = max(zs - zw, 0.0) * dist / zw;
-    vec3 Tr = exp(-uSigmaT * thick);
-    vec3 body = sc * Tr + (up + sss) * (1.0 - Tr);
+    // Where even the clearest channel is absorbed along the straight-down path (deep water, grazing views, or nothing
+    // underneath), the refracted scene can't show: skip its lookups.
+    vec3 body = up + sss;
+    float sMin = min(uSigmaT.r, min(uSigmaT.g, uSigmaT.b));
+    if (sMin * gap0 * dist / zw < 9.0) {
+      vec2 ruv = suv + n.xz * 0.045 * (1.0 - smoothstep(5.0, 150.0, zw));
+      float zs = linDepth(textureLod(uOpaqueDepth, ruv, 0.0).r, uNear, uFar);
+      if (zs < zw) { ruv = suv; zs = linDepth(textureLod(uOpaqueDepth, suv, 0.0).r, uNear, uFar); }
+      vec3 sc = textureLod(uOpaque, ruv, 0.0).rgb;
+      float thick = max(zs - zw, 0.0) * dist / zw;
+      vec3 Tr = exp(-uSigmaT * thick);
+      body = sc * Tr + body * (1.0 - Tr);
+    }
     col = mix(body, refl, F) + spec;
 
     float gap = gap0 * dist / zw;
@@ -735,7 +759,7 @@ void main(){
     vec3 fb = uUwCol * 2.5 + uSunColor * 0.03 * max(L.y, 0.0);
     col = mix(col, fb, foam * 0.8);
   }
-  o = vec4(col, 1.0);
+  o = vec4(hazed(col, -V, dist), 1.0);
 }`;
 
 /* opaque scene: rocks (0), seabed (1), buoy (2, GPU buoyancy) */
@@ -776,6 +800,7 @@ uniform vec3 uSunDir;
 uniform vec3 uAmb;
 uniform float uBlink;
 uniform float uDetail;
+uniform float uHs;
 out vec4 o;
 float h13(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 float vn3(vec3 p){ vec3 i = floor(p), f = fract(p); vec3 u = f * f * (3.0 - 2.0 * f);
@@ -791,8 +816,15 @@ float caustic(vec2 sp, float depth){
   return c * c * 0.8 + 0.12;
 }
 void main(){
+  if (uMode == 1 && uDetail < 0.5 && uCam.y > 0.0) {
+    // From above, this sand is only ever seen through the water. Past ~12 optical depths in the clearest channel the
+    // ocean shader doesn't sample it at all, so don't shade it (its depth is still written for the refraction test).
+    float path = length(vP - uCam) * (-vP.y) / (uCam.y - vP.y);
+    if (min(uSigmaT.r, min(uSigmaT.g, uSigmaT.b)) * path > 12.0) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
+  }
   vec3 n = normalize(vN);
   vec3 alb; float gloss = 0.0; vec3 emis = vec3(0.0);
+  float hw = abs(vP.y) < uHs * 0.9 + 3.0 || (uMode != 0 && vP.y > -20.0) ? dispAt(vP.xz, 1.5).y : 0.0;
   if (uMode == 0) {
     float f = fbm3(vP * 0.22, 4);
     float strata = vn3(vec3(vP.x * 0.3, vP.y * 2.2, vP.z * 0.3));
@@ -806,7 +838,7 @@ void main(){
     }
     float veg = smoothstep(0.62, 0.9, n.y) * smoothstep(4.0, 9.0, vP.y);
     alb = mix(alb, vec3(0.1, 0.15, 0.06), veg * 0.85);
-    float wl = dispAt(vP.xz, 2.5).y;
+    float wl = hw;
     float band = smoothstep(-2.2, -0.6, vP.y - wl) * (1.0 - smoothstep(0.6, 2.0, vP.y - wl));
     alb = mix(alb, vec3(0.07, 0.085, 0.045), band * 0.7);
     alb *= 1.0 + 0.25 * smoothstep(8.0, 30.0, vP.y) * vn3(vP * vec3(0.8, 0.08, 0.8));
@@ -835,7 +867,7 @@ void main(){
     gloss = 1.0;
   }
   vec3 L = uSunDir;
-  float depth = dispAt(vP.xz, 1.5).y - vP.y;
+  float depth = hw - vP.y;
   vec3 col;
   if (depth > 0.0) {
     float sy = max(uSunRefr.y, 0.2);
@@ -855,7 +887,9 @@ void main(){
     float sp = pow(max(dot(n, H), 0.0), mix(24.0, 90.0, gloss)) * (0.03 + 0.3 * wet + 0.25 * gloss);
     col += uSunColor * sp * ndl;
   }
-  o = vec4(col + emis, 1.0);
+  col += emis;
+  if (depth <= 0.0 && uMode != 1) col = hazed(col, normalize(vP - uCam), length(vP - uCam));
+  o = vec4(col, 1.0);
 }`;
 
 /* spray: GPU particle state update, spawning where the Jacobian says a crest is breaking */
@@ -963,6 +997,7 @@ uniform vec3 uSunDir;
 uniform vec3 uSunColor;
 uniform vec3 uAmb;
 uniform float uRadius;
+uniform vec2 uTan;
 out vec2 vC;
 out vec3 vCol;
 out float vA;
@@ -991,6 +1026,10 @@ void main(){
   float a = smoothstep(0.0, 0.1, age) * (1.0 - age) * (1.0 - age);
   a *= 1.0 - smoothstep(uRadius * 0.8, uRadius * 1.3, d);
   a *= smoothstep(0.4, 1.5, d);
+  // A droplet right at the lens becomes a faint blob covering much of the screen: it adds little but costs a lot
+  // of blended pixels, especially on phones. Fade it once it would span more than ~8% of the screen height.
+  a *= 1.0 - smoothstep(0.08, 0.2, size * st / (2.0 * d * uTan.y));
+  if (a <= 0.0) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; }
   vA = a * (bt ? 0.36 : 0.3);
   float ph = hgPhase(dot(normalize(P.xyz - uCam), uSunDir), 0.72);
   vCol = uSunColor * (ph * 1.6 + 0.03) + uAmb * 0.85;
@@ -1150,7 +1189,6 @@ in vec2 vUv;
 uniform sampler2D uScene;
 uniform sampler2D uDepth;
 uniform sampler2D uRaysTex;
-uniform sampler2D uAtmo;
 uniform vec3 uCam;
 uniform vec3 uRight;
 uniform vec3 uUp;
@@ -1159,7 +1197,6 @@ uniform vec2 uTan;
 uniform vec2 uRayTexel;
 uniform float uNear;
 uniform float uFar;
-uniform float uHaze;
 uniform float uLens;
 uniform int uWL;
 layout(location = 0) out vec4 o;
@@ -1179,10 +1216,6 @@ void main(){
   float px = s / max(fwidth(s), 1e-7);
   float under = clamp(0.5 - px, 0.0, 1.0);
   vec3 res = col;
-  if (!sky) {
-    vec3 hz = textureLod(uAtmo, envUV(normalize(vec3(rd.x, 0.02, rd.z))), 0.0).rgb;
-    res = mix(col, hz, 1.0 - exp(-dist * uHaze));
-  }
   if (under > 0.0) {
     float d = sky ? 3000.0 : min(dist, 3000.0);
     vec3 T = exp(-uSigmaT * d);
@@ -1246,6 +1279,7 @@ uniform float uWet;
 uniform float uTime;
 uniform float uBand;
 uniform float uSharp;
+uniform float uBandOn;
 out vec4 o;
 vec3 aces(vec3 x){ return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 vec3 drops(vec2 uv, vec3 col, float scale, float seed){
@@ -1287,7 +1321,7 @@ void main(){
   }
   float bw = uBand;
   float ax = abs(px);
-  if (ax < bw * 3.0) {
+  if (uBandOn > 0.5 && ax < bw * 3.0) {
     float gl2 = length(g);
     vec2 n = gl2 > 1e-4 ? g / gl2 : vec2(0.0, 1.0);
     vec2 tng = vec2(n.y, -n.x);
@@ -1475,11 +1509,15 @@ void main(){
     vec3 refl = env * Fg + spec * Fg;
     vec3 body = (sunC * NdL / PI + irr) * uTint;
     float al = clamp(uBaseCol.a + (1.0 - uBaseCol.a) * Fg + dot(refl, vec3(0.2126, 0.7152, 0.0722)) * 0.3, 0.04, 1.0);
-    o = vec4(min(refl + body * uBaseCol.a, vec3(3e4)), al);
+    vec3 gc = min(refl + body * uBaseCol.a, vec3(3e4));
+    if (depth <= 0.0) { float hf = 1.0 - exp(-length(uCam - vP) * uHaze); gc = mix(gc, hazed(vec3(0.0), -V, 1e9) * al, hf); }
+    o = vec4(gc, al);
     return;
   }
   vec3 col = alb * (1.0 - metal) * (sunC * NdL / PI + irr) * ao + env * Fv * ao + spec * Fs + emis;
-  o = vec4(min(col, vec3(3e4)), 1.0);
+  col = min(col, vec3(3e4));
+  if (depth <= 0.0) col = hazed(col, -V, length(uCam - vP));
+  o = vec4(col, 1.0);
 }`;
 
 /* iWave: dispersive surface waves in a window that follows the boat; the hull is a moving pressure patch */
@@ -1577,25 +1615,48 @@ function compile(type, src, label) {
   return s;
 }
 const SAMPLER = new Map([[gl.SAMPLER_2D, gl.TEXTURE_2D], [gl.SAMPLER_2D_ARRAY, gl.TEXTURE_2D_ARRAY]]);
+// Textures most programs read each frame get the same unit everywhere; per-program samplers follow after them.
+const SHARED_UNITS = new Map([['uDisp', 0], ['uDeriv', 1], ['uCaus', 2], ['uEnv', 3], ['uAtmo', 4], ['uWakeTex', 5]]);
 function program(vs, fs, label) {
   const p = gl.createProgram();
   gl.attachShader(p, compile(gl.VERTEX_SHADER, HEAD + vs, label + ' (vertex)'));
   gl.attachShader(p, compile(gl.FRAGMENT_SHADER, HEAD + fs, label + ' (fragment)'));
   gl.linkProgram(p);
   if (!gl.getProgramParameter(p, gl.LINK_STATUS)) fail('Link error in ' + label + ':\n' + gl.getProgramInfoLog(p));
-  const U = {}; let unit = 0;
+  const U = {}; let unit = SHARED_UNITS.size;
   const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
   for (let i = 0; i < n; i++) {
-    const a = gl.getActiveUniform(p, i);
-    U[a.name.replace(/\[0\]$/, '')] = { loc: gl.getUniformLocation(p, a.name), type: a.type, size: a.size, unit: SAMPLER.has(a.type) ? unit++ : -1 };
+    const a = gl.getActiveUniform(p, i), name = a.name.replace(/\[0\]$/, '');
+    const un = SAMPLER.has(a.type) ? (SHARED_UNITS.has(name) ? SHARED_UNITS.get(name) : unit++) : -1;
+    U[name] = { loc: gl.getUniformLocation(p, a.name), type: a.type, size: a.size, unit: un };
   }
+  gl.useProgram(p); curProg = p;
+  for (const k in U) if (U[k].unit >= 0) gl.uniform1i(U[k].loc, U[k].unit);
   return { p, U };
 }
+// GL state cache. Each WebGL call costs validation and serialisation on the CPU, which adds up on phones; a frame
+// used to make ~850. Programs keep their uniform values, sampler units are fixed per program, and textures stay
+// bound per unit, so anything already set is skipped.
+let curProg = null, curVao = null, actUnit = 0;
+const texBound = [];
+function bindTex(target, t) { texBound[actUnit * 2 + (target === gl.TEXTURE_2D_ARRAY ? 1 : 0)] = t; gl.bindTexture(target, t); }
+function bindVAO(v) { if (curVao !== v) { gl.bindVertexArray(v); curVao = v; } }
 function use(Pr, v) {
-  gl.useProgram(Pr.p);
+  if (curProg !== Pr.p) { gl.useProgram(Pr.p); curProg = Pr.p; }
   for (const k in v) {
     const u = Pr.U[k]; if (!u) continue;
     const x = v[k];
+    if (u.unit >= 0) {
+      const tg = SAMPLER.get(u.type), key = u.unit * 2 + (tg === gl.TEXTURE_2D_ARRAY ? 1 : 0);
+      if (texBound[key] !== x) { if (actUnit !== u.unit) { gl.activeTexture(gl.TEXTURE0 + u.unit); actUnit = u.unit; } gl.bindTexture(tg, x); texBound[key] = x; }
+      continue;
+    }
+    if (typeof x === 'number') { if (u.v === x) continue; u.v = x; }
+    else {
+      const c = u.c;
+      if (c && c.length === x.length) { let i = 0; while (i < x.length && c[i] === x[i]) i++; if (i === x.length) continue; c.set(x); }
+      else u.c = Float64Array.from(x);
+    }
     switch (u.type) {
       case gl.FLOAT: if (u.size > 1) gl.uniform1fv(u.loc, x); else gl.uniform1f(u.loc, x); break;
       case gl.FLOAT_VEC2: gl.uniform2fv(u.loc, x); break;
@@ -1605,19 +1666,18 @@ function use(Pr, v) {
       case gl.INT_VEC2: gl.uniform2iv(u.loc, x); break;
       case gl.FLOAT_MAT3: gl.uniformMatrix3fv(u.loc, false, x); break;
       case gl.FLOAT_MAT4: gl.uniformMatrix4fv(u.loc, false, x); break;
-      default: if (u.unit >= 0) { gl.activeTexture(gl.TEXTURE0 + u.unit); gl.bindTexture(SAMPLER.get(u.type), x); gl.uniform1i(u.loc, u.unit); }
     }
   }
 }
 const emptyVao = gl.createVertexArray();
-function tri() { gl.bindVertexArray(emptyVao); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+function tri() { bindVAO(emptyVao); gl.drawArrays(gl.TRIANGLES, 0, 3); }
 function bind(fb, w, h) { gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, w, h); }
 // For a pass that redraws every pixel of its target: phone GPUs render in tiles and would otherwise read the
 // old contents back from memory first. Desktop GPUs ignore the hint.
 const INV = [[gl.COLOR_ATTACHMENT0], [gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]], INV_SCENE = [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT], INV_CANVAS = [gl.COLOR], INV_DEPTH = [gl.DEPTH_ATTACHMENT];
 function bindNew(fb, w, h, n = 1) { bind(fb, w, h); gl.invalidateFramebuffer(gl.FRAMEBUFFER, fb ? INV[n - 1] : INV_CANVAS); }
 function tex2D(w, h, fmt, o = {}) {
-  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+  const t = gl.createTexture(); bindTex(gl.TEXTURE_2D, t);
   const lv = o.levels || 1;
   gl.texStorage2D(gl.TEXTURE_2D, lv, fmt, w, h);
   const f = o.filter || gl.LINEAR;
@@ -1628,7 +1688,7 @@ function tex2D(w, h, fmt, o = {}) {
   return t;
 }
 function texArr(w, h, n, fmt, lv) {
-  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
+  const t = gl.createTexture(); bindTex(gl.TEXTURE_2D_ARRAY, t);
   gl.texStorage3D(gl.TEXTURE_2D_ARRAY, lv, fmt, w, h, n);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -1660,9 +1720,9 @@ const P = {
   asm: program(VS_FULL, FS_ASSEMBLE, 'assemble'),
   caus: program(VS_FULL, FS_CAUSTICS, 'caustics'),
   env: program(VS_FULL, CO + G_ATMO + G_CLOUD + FS_ENV, 'sky env'),
-  sky: program(VS_FULL, CO + G_CLOUD + FS_SKY, 'sky'),
-  ocean: program(OC + VS_OCEAN, UW + FS_OCEAN, 'ocean'),
-  opaque: program(OC + VS_OPAQUE, UW + FS_OPAQUE, 'scenery'),
+  sky: program(VS_SKY, CO + G_CLOUD + FS_SKY, 'sky'),
+  ocean: program(OC + VS_OCEAN, UW + G_HAZE + FS_OCEAN, 'ocean'),
+  opaque: program(OC + VS_OPAQUE, UW + G_HAZE + FS_OPAQUE, 'scenery'),
   sprayU: program(VS_FULL, OC + FS_SPRAY_UPD, 'spray update'),
   spray: program(CO + VS_SPRAY, FS_SPRAY, 'spray'),
   snow: program(UW + VS_SNOW, FS_SNOW, 'particulate'),
@@ -1673,17 +1733,17 @@ const P = {
   up: program(VS_FULL, FS_UP, 'bloom up'),
   final: program(VS_FULL, CO + FS_FINAL, 'final'),
   rb: program(VS_FULL, OC + FS_RB, 'readback'),
-  boat: program(OC + VS_BOAT, UW + FS_BOAT, 'boat'),
+  boat: program(OC + VS_BOAT, UW + G_HAZE + FS_BOAT, 'boat'),
   wake: program(VS_FULL, FS_WAKE, 'wake'),
   wakeD: program(VS_FULL, FS_WAKE_D, 'wake derive'),
 };
 
 /* ---------------- quality ---------------- */
 const QUAL = {
-  low: { N: 128, M: 16, spray: 96, dpr: 1.0, rays: 12, wakeN: 160, wakeDx: 0.85, wakeP: 5, wakeHz: 30 },
-  medium: { N: 128, M: 16, spray: 128, dpr: 1.35, rays: 16, wakeN: 192, wakeDx: 0.72, wakeP: 5, wakeHz: 30 },
-  high: { N: 256, M: 24, spray: 192, dpr: 1.75, rays: 20, wakeN: 256, wakeDx: 0.6, wakeP: 6, wakeHz: 60 },
-  ultra: { N: 256, M: 32, spray: 256, dpr: 2.25, rays: 24, wakeN: 320, wakeDx: 0.55, wakeP: 6, wakeHz: 60 },
+  low: { N: 128, M: 16, spray: 96, dpr: 1.0, rays: 12, wakeN: 160, wakeDx: 0.85, wakeP: 5, wakeHz: 30, aniso: 2 },
+  medium: { N: 128, M: 16, spray: 128, dpr: 1.35, rays: 16, wakeN: 192, wakeDx: 0.72, wakeP: 5, wakeHz: 30, aniso: 4 },
+  high: { N: 256, M: 24, spray: 192, dpr: 1.75, rays: 20, wakeN: 256, wakeDx: 0.6, wakeP: 6, wakeHz: 60, aniso: 8 },
+  ultra: { N: 256, M: 32, spray: 256, dpr: 2.25, rays: 24, wakeN: 320, wakeDx: 0.55, wakeP: 6, wakeHz: 60, aniso: 16 },
 };
 const AUTO_Q = MOBILE ? 'medium' : 'high';
 
@@ -1794,14 +1854,14 @@ function meshFrom(pos, idx, nor) {
     }
     for (let i = 0; i < nor.length; i += 3) { const l = Math.hypot(nor[i], nor[i + 1], nor[i + 2]) || 1; nor[i] /= l; nor[i + 1] /= l; nor[i + 2] /= l; }
   }
-  const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  const vao = gl.createVertexArray(); bindVAO(vao);
   const add = (data, loc) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 0, 0); };
   add(pos, 0); add(nor, 1);
   const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
-  gl.bindVertexArray(null);
+  bindVAO(null);
   return { vao, n: idx.length };
 }
-function drawMesh(m) { gl.bindVertexArray(m.vao); gl.drawElements(gl.TRIANGLES, m.n, gl.UNSIGNED_INT, 0); }
+function drawMesh(m) { bindVAO(m.vao); gl.drawElements(gl.TRIANGLES, m.n, gl.UNSIGNED_INT, 0); }
 
 const ROCKS = [[-36, -92, 9, 26, 1.3], [58, -170, 13, 46, 2.1], [-128, -236, 20, 58, 3.7], [150, -74, 8, 16, 4.2], [22, -60, 4.5, 1.4, 5.9], [-14, -212, 5.5, 34, 6.6]];
 function buildRocks() {
@@ -1868,20 +1928,20 @@ const rocks = buildRocks(), seabed = buildSeabed(), buoy = buildBuoy();
 const BUOY_POS = [14, 0, -34];
 
 /* ocean grid (quarter node) + instance buffer */
-const MAXI = 8192, INST = new Float32Array(MAXI * 4);
+const MAXI = 8192, INST = new Float32Array(MAXI * 4), INST2 = new Float32Array(MAXI * 4), instKey = new Float32Array(MAXI), instOrd = new Uint32Array(MAXI);
 const oceanVao = gl.createVertexArray(), gridVbo = gl.createBuffer(), gridIbo = gl.createBuffer(), instVbo = gl.createBuffer();
 let gridM = 0, gridCount = 0, instCount = 0;
 function buildGrid(M) {
   const q = M / 2, v = [], idx = [];
   for (let j = 0; j <= q; j++) for (let i = 0; i <= q; i++) v.push(i, j);
   for (let j = 0; j < q; j++) for (let i = 0; i < q; i++) { const a = j * (q + 1) + i, b = a + 1, c = a + q + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
-  gl.bindVertexArray(oceanVao);
+  bindVAO(oceanVao);
   gl.bindBuffer(gl.ARRAY_BUFFER, gridVbo); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
   gl.bindBuffer(gl.ARRAY_BUFFER, instVbo); gl.bufferData(gl.ARRAY_BUFFER, INST.byteLength, gl.DYNAMIC_DRAW);
   gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(1, 1);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gridIbo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(idx), gl.STATIC_DRAW);
-  gl.bindVertexArray(null);
+  bindVAO(null);
   gridM = M; gridCount = idx.length;
 }
 /* CDLOD selection: ranges double per level; vertices morph to the coarser lattice before each boundary */
@@ -1910,7 +1970,14 @@ function selectOcean(cam, planes, margin) {
   const top = LEVELS - 1, S0 = LEAF * 2 ** top, R = RANGES[top];
   const x0 = Math.floor((cam[0] - R) / S0) * S0, z0 = Math.floor((cam[2] - R) / S0) * S0;
   for (let x = x0; x < cam[0] + R; x += S0) for (let z = z0; z < cam[2] + R; z += S0) selNode(x, z, S0, top);
-  gl.bindBuffer(gl.ARRAY_BUFFER, instVbo); gl.bufferSubData(gl.ARRAY_BUFFER, 0, INST, 0, instCount * 4);
+  // Near to far, so the depth test can reject water hidden behind nearer waves before it's shaded.
+  for (let i = 0; i < instCount; i++) {
+    const x = INST[i * 4] + INST[i * 4 + 2] * gridM * 0.25 - cam[0], z = INST[i * 4 + 1] + INST[i * 4 + 2] * gridM * 0.25 - cam[2];
+    instKey[i] = x * x + z * z; instOrd[i] = i;
+  }
+  const ord = instOrd.subarray(0, instCount).sort((a, b) => instKey[a] - instKey[b]);
+  for (let i = 0; i < instCount; i++) INST2.set(INST.subarray(ord[i] * 4, ord[i] * 4 + 4), i * 4);
+  gl.bindBuffer(gl.ARRAY_BUFFER, instVbo); gl.bufferSubData(gl.ARRAY_BUFFER, 0, INST2, 0, instCount * 4);
 }
 
 /* ---------------- sea state physics (CPU side) ---------------- */
@@ -2055,6 +2122,12 @@ function applyQuality() {
   if (gridM !== Q.M) buildGrid(Q.M);
   if (!spray || spray.W !== Q.spray) initSpray(Q.spray);
   if (!wake || wake.N !== Q.wakeN) initWake(Q.wakeN, Q.wakeDx, Q.wakeP);
+  if (ANISO) {
+    // Anisotropic filtering of the wave maps scales with the level: 8-16x is cheap on desktop GPUs, but each extra
+    // tap costs on phones, where the six wave lookups per pixel are already the main texture load.
+    const a = Math.min(Q.aniso, gl.getParameter(ANISO.MAX_TEXTURE_MAX_ANISOTROPY_EXT));
+    for (const t of [...sim.disp, sim.deriv]) { bindTex(gl.TEXTURE_2D_ARRAY, t); gl.texParameterf(gl.TEXTURE_2D_ARRAY, ANISO.TEXTURE_MAX_ANISOTROPY_EXT, a); }
+  }
   seaDirty = true;
 }
 function applySea() {
@@ -2084,7 +2157,7 @@ const BOAT = {
   Tmax: 18000, cFwd: 70, cFwdL: 300, cLat: 4000, cLatL: 1500, cYaw: 38000, cYaw2: 30000, cLift: 61, liftX: 2.2, cdamp: 900, cBank: 1600,
 };
 const DRIVE = { x: 0, y: 0, boost: 0, brake: 0 };
-const white1 = (() => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255])); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); return t; })();
+const white1 = (() => { const t = gl.createTexture(); bindTex(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255])); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); return t; })();
 
 function loadBoat() {
   const fail = (m) => { BOAT.failed = m; $('vBoat').title = m; };
@@ -2120,7 +2193,7 @@ async function initBoat() {
     const key = ti + (srgb ? 's' : 'l');
     if (texs.has(key)) return texs.get(key);
     const t = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, t);
+    bindTex(gl.TEXTURE_2D, t);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(srgb ? [225, 225, 225, 255] : [128, 128, 255, 255]));
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     texs.set(key, t);
@@ -2130,7 +2203,7 @@ async function initBoat() {
     const bv = js.bufferViews[im.bufferView], o = bv.byteOffset || 0;
     const blob = new Blob([bin.slice(o, o + bv.byteLength)], { type: im.mimeType || 'image/webp' });
     createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }).catch(() => createImageBitmap(blob)).then((bmp) => {
-      gl.bindTexture(gl.TEXTURE_2D, t);
+      bindTex(gl.TEXTURE_2D, t);
       gl.texImage2D(gl.TEXTURE_2D, 0, srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
       gl.generateMipmap(gl.TEXTURE_2D);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
@@ -2145,7 +2218,7 @@ async function initBoat() {
   const prims = js.meshes[0].primitives;
   for (const pr of prims) {
     const at = pr.attributes, vao = gl.createVertexArray();
-    gl.bindVertexArray(vao);
+    bindVAO(vao);
     const put = (ai, loc, size, normDefault) => {
       if (ai === undefined) return false;
       const a = acc(ai), b = gl.createBuffer();
@@ -2158,7 +2231,7 @@ async function initBoat() {
     const has = { col: put(at.COLOR_0, 2, 0, true), joint: put(at.JOINTS_0, 3, 1, false), uv: put(at.TEXCOORD_0, 4), det: put(at._DETAIL, 5, 0, true) };
     const ia = acc(pr.indices), ib = gl.createBuffer();
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ia.data, gl.STATIC_DRAW);
-    gl.bindVertexArray(null);
+    bindVAO(null);
     const mat = js.materials[pr.material] || {}, pbr = mat.pbrMetallicRoughness || {}, ex = mat.extras || {};
     const glass = !!(ex.glass || (mat.extensions && mat.extensions.KHR_materials_transmission));
     BOAT.prims.push({
@@ -2216,6 +2289,8 @@ async function initBoat() {
   BOAT.wh = BOAT.cells.map(() => 0);
   BOAT.pos = [0, D0 - 0.3 + 0.25, -14];
   boatMatrices();
+  // Defaults for vertex streams a primitive lacks (generic attribute values are global and nothing else uses 2-5).
+  gl.vertexAttrib4f(2, 1, 1, 1, 1); gl.vertexAttrib4f(3, 1, 0, 0, 0); gl.vertexAttrib4f(4, 0, 0, 0, 1); gl.vertexAttrib4f(5, 0, 0, 0, 0);
   BOAT.ready = true;
   $('vBoat').disabled = false; $('vBoat').removeAttribute('title');
   if (!S.touched) setView('boat');
@@ -2341,13 +2416,9 @@ function drawBoat(glass) {
   use(P.boat, { uModel: B.M, uBones: B.bones, uRot: B.rot });
   for (const pr of B.prims) {
     if (pr.blend !== glass) continue;
-    if (!pr.has.col) gl.vertexAttrib4f(2, 1, 1, 1, 1);
-    if (!pr.has.joint) gl.vertexAttrib4f(3, 1, 0, 0, 0);
-    if (!pr.has.uv) gl.vertexAttrib4f(4, 0, 0, 0, 1);
-    if (!pr.has.det) gl.vertexAttrib4f(5, 0, 0, 0, 0);
     use(P.boat, { uMat: pr.mat, uTri: pr.tri, uHasBase: pr.base ? 1 : 0, uHasNorm: pr.norm ? 1 : 0, uBaseTex: pr.base || white1, uNormTex: pr.norm || white1,
       uBaseCol: pr.baseCol, uRough: pr.rough, uMetal: pr.metal, uNScale: pr.nScale, uTexS: pr.texS, uTint: pr.tint });
-    gl.bindVertexArray(pr.vao);
+    bindVAO(pr.vao);
     gl.drawElements(gl.TRIANGLES, pr.count, pr.itype, 0);
   }
 }
@@ -2381,7 +2452,7 @@ function initWake(N, dx, P) {
   const mk = () => tex2D(N, N, FULL && !MOBILE ? gl.RGBA32F : gl.RGBA16F, { filter: gl.NEAREST });
   const st = [mk(), mk()], der = tex2D(N, N, gl.RGBA16F, { levels: Math.floor(Math.log2(N)) + 1 });
   const ker = gl.createTexture();
-  gl.bindTexture(gl.TEXTURE_2D, ker);
+  bindTex(gl.TEXTURE_2D, ker);
   gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R32F, 13, 13);
   gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 13, 13, gl.RED, gl.FLOAT, wakeKernel(P));
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
@@ -2416,7 +2487,7 @@ function wakeStep(dt) {
     bindNew(W.derFbo, W.N, W.N);
     use(P.wakeD, { uW: W.st[W.cur], uN: W.N, uDx: W.dx });
     tri();
-    gl.bindTexture(gl.TEXTURE_2D, W.der); gl.generateMipmap(gl.TEXTURE_2D);
+    bindTex(gl.TEXTURE_2D, W.der); gl.generateMipmap(gl.TEXTURE_2D);
   }
   return true;
 }
@@ -2477,12 +2548,12 @@ function simulate(dt) {
     tri();
   }
   sim.cur = nxt;
-  gl.bindTexture(gl.TEXTURE_2D_ARRAY, sim.disp[nxt]); gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
-  gl.bindTexture(gl.TEXTURE_2D_ARRAY, sim.deriv); gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+  bindTex(gl.TEXTURE_2D_ARRAY, sim.disp[nxt]); gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+  bindTex(gl.TEXTURE_2D_ARRAY, sim.deriv); gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
   bindNew(sim.causFbo, N, N);
   use(P.caus, { uDeriv: sim.deriv, uN: N, uL: [LC[0], LC[1], LC[2], N], uK: SP.causK });
   tri();
-  gl.bindTexture(gl.TEXTURE_2D, sim.caus); gl.generateMipmap(gl.TEXTURE_2D);
+  bindTex(gl.TEXTURE_2D, sim.caus); gl.generateMipmap(gl.TEXTURE_2D);
 }
 
 function render(dt) {
@@ -2497,17 +2568,23 @@ function render(dt) {
   if (envDirty || frameNo % 6 === 0) {
     bindNew(env.fbo, ENV_W, ENV_H);
     use(P.env, F); tri();
-    gl.bindTexture(gl.TEXTURE_2D, env.tex); gl.generateMipmap(gl.TEXTURE_2D);
+    bindTex(gl.TEXTURE_2D, env.tex); gl.generateMipmap(gl.TEXTURE_2D);
     envDirty = false;
   }
 
   pm('wake');
   if (wakeStep(dt)) { F.uWakeRect = [wake.ox * wake.dx, wake.oz * wake.dx, wake.N * wake.dx, 1]; }
 
-  const bwet = Math.min(1, BOAT.wet * 20), bBow = BOAT.ready ? 260 * clamp((BOAT.speed - 4) / 8, 0, 1.5) * bwet + 380 * Math.min(BOAT.slam, 4) : 0;
-  const bStern = BOAT.ready ? BOAT.sternWet * (110 * Math.abs(BOAT.throttle) * (1 + 0.5 * BOAT.boost) * clamp(BOAT.speed / 7, 0.1, 1) + 6 * BOAT.speed) : 0, bs = bBow + bStern;
+  // Exact zeros when nothing is spraying, so the spray passes can switch off on a calm sea with the boat idle.
+  const bwet = Math.min(1, BOAT.wet * 20), bBow = BOAT.ready ? 260 * clamp((BOAT.speed - 4) / 8, 0, 1.5) * bwet + (BOAT.slam > 0.05 ? 380 * Math.min(BOAT.slam, 4) : 0) : 0;
+  const thr = Math.abs(BOAT.throttle) > 0.03 ? Math.abs(BOAT.throttle) : 0;
+  const bStern = BOAT.ready ? BOAT.sternWet * (110 * thr * (1 + 0.5 * BOAT.boost) * clamp(BOAT.speed / 7, 0.1, 1) + 6 * Math.max(BOAT.speed - 0.5, 0)) : 0, bs = bBow + bStern;
   pm('spray sim');
-  if (spray && S.spray && (SP.sprayRate > 0 || bs > 0)) {
+  // Particles live at most 3.2 s, so the simulation and draw keep running that long after spawning stops and are
+  // skipped after that (previously they stopped at once and left particles frozen in the air).
+  if (spray && (SP.sprayRate > 0 || bs > 0)) spray.live = simTime;
+  const sprayOn = !!spray && S.spray && simTime - (spray.live ?? -1e9) < 3.5;
+  if (sprayOn) {
     const nx = 1 - spray.cur, hl = Math.hypot(b.fwd[0], b.fwd[2]) || 1;
     bindNew(spray.fbo[nx], spray.W, spray.W, 2);
     use(P.sprayU, F);
@@ -2525,14 +2602,11 @@ function render(dt) {
   else wl = S.cam.y > amp + nearHalf ? 0 : (S.cam.y < -amp - nearHalf ? 1 : 2);
 
   /* opaque scene */
-  pm('sky');
+  pm('opaque');
   bind(RT.sceneFbo, RT.w, RT.h);
   gl.invalidateFramebuffer(gl.FRAMEBUFFER, INV_SCENE);
   gl.depthMask(true); gl.clearBufferfv(gl.DEPTH, 0, [1]);
-  gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
-  use(P.sky, F); tri();
   gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LESS); gl.disable(gl.CULL_FACE);
-  pm('opaque');
   use(P.opaque, F);
   use(P.opaque, { uMode: 1, uDetail: wl !== 0 ? 1 : 0 }); drawMesh(seabed);
   use(P.opaque, { uMode: 0 }); drawMesh(rocks);
@@ -2540,6 +2614,10 @@ function render(dt) {
   use(P.opaque, { uMode: 2, uBuoy: BUOY_POS, uBlink: blink }); drawMesh(buoy);
   pm('boat');
   if (BOAT.ready) drawBoat(false);
+  pm('sky');
+  gl.depthFunc(gl.LEQUAL); gl.depthMask(false);
+  use(P.sky, F); tri();
+  gl.depthFunc(gl.LESS); gl.depthMask(true);
   pm('copy');
 
   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, RT.sceneFbo); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, RT.copyFbo);
@@ -2552,15 +2630,15 @@ function render(dt) {
   selectOcean(F.uCam, frustum(F.uVP), 1.3 * SP.Hs + 2);
   use(P.ocean, F);
   use(P.ocean, { uOpaque: RT.copyC, uOpaqueDepth: RT.copyD, uMorph: MORPH });
-  gl.bindVertexArray(oceanVao);
+  bindVAO(oceanVao);
   gl.drawElementsInstanced(gl.TRIANGLES, gridCount, gl.UNSIGNED_SHORT, 0, instCount);
 
   /* spray */
   pm('spray draw');
-  if (spray && S.spray) {
+  if (sprayOn) {
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
     use(P.spray, F); use(P.spray, { uPos: spray.pos[spray.cur], uVel: spray.vel[spray.cur], uW: spray.W, uRadius: 70 });
-    gl.bindVertexArray(emptyVao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, spray.W * spray.W);
+    bindVAO(emptyVao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, spray.W * spray.W);
     gl.disable(gl.BLEND); gl.depthMask(true);
   }
   pm('glass');
@@ -2571,16 +2649,19 @@ function render(dt) {
   pm('rays');
   if (wl !== 0) { bindNew(RT.raysFbo, RT.rw, RT.rh); use(P.rays, F); use(P.rays, { uDepth: RT.depth }); tri(); }
   pm('composite');
-  bindNew(RT.compFbo, RT.w, RT.h);
-  use(P.comp, F); use(P.comp, { uScene: RT.hdr, uDepth: RT.depth, uRaysTex: RT.rays, uRayTexel: [1 / RT.rw, 1 / RT.rh], uWL: wl });
-  tri();
+  if (wl !== 0) {
+    bindNew(RT.compFbo, RT.w, RT.h);
+    use(P.comp, F); use(P.comp, { uScene: RT.hdr, uDepth: RT.depth, uRaysTex: RT.rays, uRayTexel: [1 / RT.rw, 1 / RT.rh], uWL: wl });
+    tri();
+  }
+  const img = wl !== 0 ? RT.comp : RT.hdr;
 
   /* underwater particles, drawn after fog with their own attenuation */
   pm('particles');
   if (wl !== 0) {
     bind(RT.partFbo, RT.w, RT.h);
     gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE);
-    gl.bindVertexArray(emptyVao);
+    bindVAO(emptyVao);
     use(P.snow, F); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, MOBILE ? 2500 : 5000);
     const age = simTime - diveT;
     if (age < 3.4) { use(P.bubble, F); use(P.bubble, { uDiveAge: age, uDivePos: divePos, uDiveFwd: diveFwd, uDiveRight: diveRight }); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 260); }
@@ -2590,7 +2671,7 @@ function render(dt) {
 
   /* bloom */
   pm('bloom');
-  let src = RT.comp, sw = RT.w, sh = RT.h;
+  let src = img, sw = RT.w, sh = RT.h;
   RT.bloom.forEach((bl, i) => { bindNew(bl.fbo, bl.w, bl.h); use(P.down, { uSrc: src, uTexel: [1 / sw, 1 / sh], uKaris: i === 0 ? 1 : 0 }); tri(); src = bl.tex; sw = bl.w; sh = bl.h; });
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
   for (let i = RT.bloom.length - 1; i > 0; i--) { const s = RT.bloom[i], d = RT.bloom[i - 1]; bind(d.fbo, d.w, d.h); use(P.up, { uSrc: s.tex, uTexel: [1 / s.w, 1 / s.h] }); tri(); }
@@ -2605,7 +2686,7 @@ function render(dt) {
   const wet = S.under ? 0 : clamp(1 - (simTime - wetT) / 5, 0, 1);
   bindNew(null, canvas.width, canvas.height);
   const shown = Math.max(1, canvas.clientHeight * (window.devicePixelRatio || 1)), sharp = clamp((shown / RT.h - 1) * 0.6, 0, 0.65);
-  use(P.final, { uHdr: RT.comp, uBloom: RT.bloom[0].tex, uRes: [RT.w, RT.h], uExposure: S.exposure, uBloomK: 0.035, uWet: wet * 0.85, uTime: simTime, uBand: Math.max(7, RT.h * 0.028), uLog: 0, uSharp: sharp });
+  use(P.final, { uHdr: img, uBandOn: wl !== 0 ? 1 : 0, uBloom: RT.bloom[0].tex, uRes: [RT.w, RT.h], uExposure: S.exposure, uBloomK: 0.035, uWet: wet * 0.85, uTime: simTime, uBand: Math.max(7, RT.h * 0.028), uLog: 0, uSharp: sharp });
   tri();
   pm(null);
   if (prof.on) prof.n++;
