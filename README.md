@@ -14,5 +14,6 @@ Every app lives in its own folder and is never touched by a portfolio publish.
 | `/fx-lab/` | FX Lab (WebGL2 effects library + Game Engine terrain editor; single `index.html` plus `cv/` asset packs) |
 | `/sea-state-ocean/` | Sea State Ocean (real-time WebGL2 FFT ocean with Beaufort sea states, a drivable patrol boat with wakes, underwater view and waterline lens effect; `index.html` plus the Rig & Motion Lab boat in `boat.js`, source in `sea-state-ocean` repo) |
 | `/rig-motion-lab/` | Rig & Motion Lab (WebGL2 model viewer with rigging and animation clips; one `.js` file per model) |
+| `/waterfalls/` | Waterfalls (five real-time WebGL2 waterfall scenes with DynamicPlants trees, FX Lab water, TAA and four quality presets; single `index.html`, source in the private `waterfalls` repo) |
 
 Add the next project as `/project-name/` with relative asset paths and a `.nojekyll` in that folder. Publish portfolio updates by replacing only the root files above. `404.html` still forwards old root-level Busy Bee links to `/busy-bee-for-kids/`.
