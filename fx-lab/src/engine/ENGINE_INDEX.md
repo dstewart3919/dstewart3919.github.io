@@ -170,7 +170,7 @@ auto exposure: log-average brightness, async readback (aeStep)
 
 - `aeStep(P,src,dt)` 
 
-## `engine/ge_api.js` — 8 KB
+## `engine/ge_api.js` — 9 KB
 window.GE: keys, get, set, camera, objects, probe, profile, scene, load, link (see tools/ge_api.md)
 
 Top-level names: `GE`
@@ -190,6 +190,10 @@ Top-level names: `GE`
 - `profile(frames=30)` 
 - `scene()` 
 - `load(sc)` 
+- `events(n=32,name)` 
+- `debug(on)` 
+- `on(name,fn)` 
+- `tier()` 
 - `link()` 
 - `_fromLink()` 
 

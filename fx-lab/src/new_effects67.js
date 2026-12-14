@@ -278,7 +278,7 @@ Object.assign(GameEngine,{
   /* a shot leaves the pill along the view; the twenty-first shot replaces the oldest */
   playShoot(P){ const Y=this.playInit(), el=Y.fp?Y.fpPitch:clamp(.42-Y.pitch*.75,-.5,.75), ce=Math.cos(el), dx=-Math.sin(Y.yaw)*ce, dy=Math.sin(el), dz=-Math.cos(Y.yaw)*ce, r=P.shotSize, m=RP.massOf(300,RP.sphereVolume(r)), o=GP_R+r+.25;
     const b={p:[Y.pos[0]+dx*o,Y.pos[1]+.3+dy*o,Y.pos[2]+dz*o],v:[dx*P.shotSpeed+Y.vel[0]*.5,dy*P.shotSpeed+Math.max(0,Y.vel[1])*.5,dz*P.shotSpeed+Y.vel[2]*.5],w:[0,0,0],q:[0,0,0,1],R:new Float32Array([1,0,0,0,1,0,0,0,1]),r,m,col:GP_COL[Y.shots%GP_COL.length].concat(GP_MATS[Y.shots%GP_MATS.length]+.05),air:true};
-    Y.shots++; this.balls.push(b); while(this.balls.length>GP_MAX) this.balls.shift(); },
+    Y.shots++; this.balls.push(b); while(this.balls.length>GP_MAX) this.balls.shift(); this.events.emit('shot',{origin:b.p.slice(),dir:[dx,dy,dz],speed:P.shotSpeed,n:Y.shots}); },
   /* rigid spheres: gravity, air drag, buoyancy and water drag from physics-core; impulses with restitution and Coulomb friction against the ground, the objects, each other and the pill */
   ballsStep(P,dt){ const A=this.balls, n=A.length; if(!n) return; const O=this.ob, Y=this.ply, g={x:0,y:-P.gravity,z:0}, F=this._f3||(this._f3={x:0,y:0,z:0}), Cc=this._c3||(this._c3={x:0,y:0,z:0}), Vv=this._v3||(this._v3={x:0,y:0,z:0}), N3=this._n3||(this._n3=[0,0,0]), fluid=this._fl||(this._fl={surfaceY:0,density:RP.RHO_WATER,linearDamping:1.4,dragCd:RP.CD.sphere}), STILL={mass:Infinity,v:{x:0,y:0,z:0}};
     const hit=(b,nx,ny,nz,e,mu,sv)=>{ const other=sv?{mass:Infinity,v:sv}:STILL, rv=(b.v[0]-(sv?sv.x:0))*nx+(b.v[1]-(sv?sv.y:0))*ny+(b.v[2]-(sv?sv.z:0))*nz, res=RP.resolveContact({mass:b.m,v:{x:b.v[0],y:b.v[1],z:b.v[2]}},other,{x:-nx,y:-ny,z:-nz},rv>-1.2?0:e,mu); b.v[0]=res.va.x; b.v[1]=res.va.y; b.v[2]=res.va.z; };
@@ -366,7 +366,7 @@ GameEngine.texMB=function(P){ const mip=1.333, r=+P.texRes||256, m=this.mac?this
   G.shoreMap=function(P){ shm.call(this,P); this.macDirty=true; };
   G.reliefBake=function(P){ rlb.call(this,P); this.macDirty=true; };
   { const rnd=G.render; G.render=function(out,P,t){ this.countOn(); const K=gl.__ge; K.c=0; K.t=0; const r=rnd.call(this,out,P,t); this.budget={calls:K.c,tris:K.t,texMB:this.texMB(P)}; return r; }; }
-  G.update=function(dt,t,P){ upd.call(this,dt,t,P); this.orbTick(dt,P); this.playUpdate(dt,P); { const now=performance.now(); if(now-(this._psT||0)>350){ this._psT=now; this.panelSync(P); } } };
+  G.update=function(dt,t,P){ upd.call(this,dt,t,P); this.orbTick(dt,P); this.playUpdate(dt,P); { const now=performance.now(); if(now-(this._psT||0)>350){ this._psT=now; this.panelSync(P); } } this.evWatch(P); this.events.flush(this.frameN); };   /* events are handed out here: after the simulation, before rendering */
   G.generate=function(P){ if(this.mac) this.mac.ok=false; gen.call(this,P); this.genN=(this.genN||0)+1; this.balls=[]; this.macDirty=true; };
   G.composeT=function(P){ cmp.call(this,P); this.bkDirty=true; this.macDirty=true; };
   G.bake=function(why){ bake.call(this,why); this.bkDirty=true; this.macDirty=true; };

@@ -1,0 +1,56 @@
+/* =====================================================================
+   Predator Engine · quality tiers. Quality is set once, at load, from a snapshot of the device: one of six tiers, the same six names
+   in every system. The frame rate never changes quality mid-run; the director keeps only its camera and scene switches.
+   A tier is one column of the table below, and Medium is the engine's old defaults. A tier only sets device settings (the "keep" ones,
+   which never travel with a scene or a link), so a scene made on a desktop opens at the phone's own tier.
+   The table is applied when the pick changes: on a first visit, on a new device, or when a tier is chosen in the panel. On the same
+   device it is not applied again, so tweaks made after it stay.
+   The snapshot: GPU name, largest texture, the extensions present, screen, pixel ratio, memory hint, cores, phone or not, software or not.
+   The pick (Auto): software renderer Extra Low; phone Medium, or Low with little memory or small textures; desktop with an integrated
+   GPU Medium; desktop with a large discrete GPU Extra High; other desktops High. Super is never picked: it is for choosing by hand.
+   Rendering path by tier (from the design): the phone tiers (Extra Low to Medium) stay forward; the PC tiers (High and up) go deferred.
+   ===================================================================== */
+const GE_TIERS=['Extra Low','Low','Medium','High','Extra High','Super'], GE_TIER_OPTS=['Auto (from the device)',...GE_TIERS];
+/* one row per setting, one column per tier: Extra Low, Low, Medium, High, Extra High, Super */
+const GE_TIER_TABLE={
+  cascades:     [1,2,3,3,4,4],
+  planar:       [false,true,true,true,true,true],
+  plantDetail:  ['Low','Low','Medium','High','High','High'],
+  plantVariants:[2,2,3,3,4,4],
+  treeDetail:   ['Medium','High','Ultra','Ultra','Ultra','Ultra'],
+  printRes:     [GE_PRINT_RES[0],GE_PRINT_RES[0],GE_PRINT_RES[1],GE_PRINT_RES[1],GE_PRINT_RES[2],GE_PRINT_RES[2]],
+  texRes:       ['256','256','256','512','512','512'],
+  cloudQ:       ['Low','Low','Low','Medium','High','High'],
+  meshRes:      ['Half (128)','Full (256)','Full (256)','Full (256)','Full (256)','Full (256)'],
+  meshErr:      [5,4,3,2,1.5,1],
+  simSteps:     [2,2,3,3,4,4] };
+/* the director's two old frame-rate choices, now fixed per tier: plant and shader detail distance, and parallax occlusion on the ground */
+const GE_TIER_K={ bias:[.35,.5,1,1,1,1], pom:[false,false,true,true,true,true], path:['forward','forward','forward','deferred','deferred','deferred'] };
+GameEngine.schema.Performance={ tier:{v:GE_TIER_OPTS[0],options:GE_TIER_OPTS,label:'Quality tier (picked once at load from the device; choose one to override)',keep:true}, ...GameEngine.schema.Performance };
+Object.assign(GameEngine,{
+  deviceSnap(){ const d={gpu:'unknown'}; try{ const e=gl.getExtension('WEBGL_debug_renderer_info'); d.gpu=String(e?gl.getParameter(e.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER)); }catch(e){}
+    d.maxTex=gl.getParameter(gl.MAX_TEXTURE_SIZE);
+    d.ext={etc2:!!gl.getExtension('WEBGL_compressed_texture_etc'),dxt:!!gl.getExtension('WEBGL_compressed_texture_s3tc'),floatRT:!!gl.getExtension('EXT_color_buffer_float'),
+      timer:!!gl.getExtension('EXT_disjoint_timer_query_webgl2'),multiDraw:!!gl.getExtension('WEBGL_multi_draw'),parallelCompile:!!gl.getExtension('KHR_parallel_shader_compile')};
+    const nav=typeof navigator!=='undefined'?navigator:{}; d.screen=typeof screen!=='undefined'?[screen.width,screen.height]:null; d.dpr=(typeof devicePixelRatio!=='undefined'&&devicePixelRatio)||1;
+    d.mem=nav.deviceMemory||null; d.cores=nav.hardwareConcurrency||null;
+    d.mobile=/iPhone|iPad|iPod|Android|Mobile/i.test(nav.userAgent||'')||(nav.maxTouchPoints>1&&/Macintosh/.test(nav.userAgent||''));
+    d.software=/SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(d.gpu); return d; },
+  tierPick(d){ if(d.software) return 'Extra Low';
+    if(d.mobile) return (d.mem&&d.mem<=3)||d.maxTex<8192?'Low':'Medium';
+    if(/Intel|UHD|Iris|Mali|Adreno|PowerVR/i.test(d.gpu)) return 'Medium';
+    if(d.maxTex>=16384&&/RTX|Radeon RX|Radeon Pro|Arc A|Apple M\d (Pro|Max|Ultra)/i.test(d.gpu)) return 'Extra High';
+    return 'High'; },
+  /* called at the top of every update; does work only when the tier setting changes (and once, at load) */
+  tierCheck(P){ if(P.tier===this.tierSel) return; const first=this.tierSel===undefined; this.tierSel=P.tier; if(!this.device) this.device=this.deviceSnap();
+    const auto=!GE_TIERS.includes(P.tier), name=auto?this.tierPick(this.device):P.tier, i=GE_TIERS.indexOf(name);
+    this.tierNow=name; this.tierK={bias:GE_TIER_K.bias[i],pom:GE_TIER_K.pom[i],path:GE_TIER_K.path[i]};
+    let last=null; try{ last=localStorage.getItem('pe_tier'); }catch(e){}
+    const vals={}; if(!GE_POM.includes(P.groundPom)) vals.groundPom=GE_POM[0];   /* an old saved name for the parallax mode */
+    if(!(first&&last===name)) for(const k in GE_TIER_TABLE) vals[k]=GE_TIER_TABLE[k][i];   /* the same tier as last time on this device: keep the tweaks made since */
+    if(Object.keys(vals).length){
+      if(first&&!this.H){ Object.assign(P,vals); if(typeof refresh==='function') refresh(Object.keys(vals)); if(typeof save==='function') save(); }   /* before the first build: nothing to rebuild yet */
+      else GE.set(vals); }   /* later: the panel's own path, which rebuilds what needs it */
+    try{ localStorage.setItem('pe_tier',name); }catch(e){}
+    this.events.emit('tier.change',{tier:name,auto,why:first?'load':'chosen',gpu:this.device.gpu}); },
+});
