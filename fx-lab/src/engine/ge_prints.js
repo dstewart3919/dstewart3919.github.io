@@ -154,7 +154,9 @@ Object.assign(GameEngine,{
     let bits=0; for(let q=c0;q<=c1;q++) bits|=1<<q; for(let q=r0;q<=r1;q++) S.occ[q]|=bits;
     if(m.settle>0){ S.act.push({m,t:m.settle,x,z,R}); if(S.act.length>32) S.act.shift(); } },
   /* a boot print beside the line of travel (left and right in turn), turned out a little, its depth from the ground and the pace */
-  prFoot(P,x,z,fx,fz,side,mul){ const s=.29, g=.2*s*side, px=x+fz*g, pz=z-fx*g, m=this.prGround(P,px,pz); if(!m) return;
+  prFoot(P,x,z,fx,fz,side,mul){ const s=.29, g=.2*s*side, px=x+fz*g, pz=z-fx*g, m=this.prGround(P,px,pz), id=this.ID?this.ID[this.cellAt(px,pz)]:0, Y=this.ply;
+    this.events.emit('footstep',{at:[+px.toFixed(2),+this.hAt(px,pz).toFixed(2),+pz.toFixed(2)],code:id,layer:GE_MATS[id]||'Auto',ground:m?m.name:null,speed:Y?+Math.hypot(Y.vel[0],Y.vel[2]).toFixed(2):0});   /* every stride, on any ground (a print is made or not); sound will pick the footstep by this material code. Strides are found by the footprint system, so this needs footprints on */
+    if(!m) return;
     this.prPush(px,pz,Math.atan2(fx,fz)+side*.07+(Math.random()-.5)*.06,s,1,m.depth*(P.printDepth??1)*mul*(.9+.2*Math.random()),side,m); },
   /* the player's feet: a print every stride along the ground walked (longer strides when running), both feet on landing from a fall; none while swimming or off the ground */
   prFeet(P,dt){ const S=this.prS, Y=this.ply, p=Y.pos, ms=Y.ms, foot=p[1]-GP_HALF-GP_R, h=this.hAt(p[0],p[2]), fx=-Math.sin(Y.yaw), fz=-Math.cos(Y.yaw);

@@ -20,7 +20,7 @@ Object.assign(GameEngine,{
   bake(why){ const N=GE_N; if(!this.WD) this.WD=new Float32Array(N*N*4); gl.bindFramebuffer(gl.FRAMEBUFFER,this.W.read.fb); gl.readPixels(0,0,N,N,gl.RGBA,gl.FLOAT,this.WD); this.dScatter=0; this.bakedWhy=why; },
   shoreMap(P){ pass(this.p.shore,{uT:this.T,uW:this.W.read,uSrcT:this.T,uDir:[1,0],uFirst:{i:1},uRad:P.shoreW},this.Sh.write); this.Sh.swap();
     pass(this.p.shore,{uT:this.T,uW:this.W.read,uSrcT:this.Sh.read,uDir:[0,1],uFirst:{i:0},uRad:P.shoreW},this.Sh.write); this.Sh.swap(); this.dShore=false; },
-  update(dt,t,P){ if(!this.H) this.build(P); this.time+=dt; this.ot+=dt*P.autoOrbit; this.frameN++; this.lastDt=dt; if(P.dayRun) P.hour=(P.hour+dt*P.daySpeed)%24;
+  update(dt,t,P){ this.tierCheck(P); if(!this.H) this.build(P); this.time+=dt; this.ot+=dt*P.autoOrbit; this.frameN++; this.lastDt=dt; if(P.dayRun) P.hour=(P.hour+dt*P.daySpeed)%24;
     if(this.tSig!==(!!P.baseWater)+'|'+P.oceanDepth||this.dT){ this.composeT(P); this.wake(); this.dScatter=this.time+.4; }
     const ws=[P.springRate,P.friction,P.evap,P.waterMode].join('|'); if(ws!==this.wSig){ this.wSig=ws; this.wake(); }
     const mode=GE_WMODE.indexOf(P.waterMode), live=mode===1||(mode===0&&this.live); this.simPasses=0;

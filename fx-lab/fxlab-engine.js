@@ -113,7 +113,7 @@ const GE_GRID=`
     return min(g,ivec2(uN-1)); }
   vec2 geXZ(ivec2 c,bool edge){ vec2 p=((vec2(c)+.5)/float(uN)-.5)*uS; return edge?p*uFar:p; }`;
 const GE_SEAS=['Engine sea (analytic waves)','FFT ocean (sea state)'];
-const GE_POM=['Auto (occlusion while the frame rate allows)','Occlusion (near)','Offset (one step)'], GE_NZ=['Auto','Texture (fast on GPUs)','Computed (fast on software renderers)'];
+const GE_POM=['Auto (the quality tier decides)','Occlusion (near)','Offset (one step)'], GE_NZ=['Auto','Texture (fast on GPUs)','Computed (fast on software renderers)'];
 const GE_PRINT_RES=['Phone (512 px over 12 m)','Normal (1024 px over 16 m)','High (2048 px over 24 m)'];   /* footprint map size and reach (ge_prints.js) */   /* the sea model (ge_ocean.js has the FFT ocean) */
 const GE_WAVES=`
   uniform float uWaveH,uWaveL,uWind;
@@ -260,7 +260,7 @@ const GameEngine={
       prints:{v:true,label:'Footprints in soft ground (deep in wet sand, mud and snow; faint on dirt and grass; none on rock, roads and ice)'}, printDepth:{v:1,min:.2,max:3,step:.05,label:'Footprints: depth (\u00d7)',when:P=>P.prints!==false},
       printSettle:{v:true,label:'Footprints settle (dry sand slumps, mud oozes, water seeps into deep prints)',when:P=>P.prints!==false}, printRes:{v:GE_PRINT_RES[1],options:GE_PRINT_RES,label:'Footprints: detail (map size and how far round the player)',when:P=>P.prints!==false,keep:true},
       floaters:{v:true,label:'Floating objects (3 giant, the rest small)'}, playHud:{v:true,label:'Show buckets and physics in the read-out',keep:true} },
-    Performance:{ perf:{v:'Auto (director)',options:['Auto (director)','All on','All off'],label:'Performance techniques',keep:true}, perfTarget:{v:25,min:15,max:120,step:5,label:'Target frame rate',keep:true}, perfHud:{v:true,label:'Show what the director is doing',keep:true}, treeSprites:{v:true,label:'Far trees as flat sprites',keep:true}, groundNoise:{v:GE_NZ[0],options:GE_NZ,label:'Ground noise (the ground shader\'s colour drift and borders; Auto reads it from a small texture on a GPU and works it out on a software renderer)',keep:true} },
+    Performance:{ perf:{v:'Auto (director)',options:['Auto (director)','All on','All off'],label:'Performance techniques',keep:true}, perfTarget:{v:25,min:15,max:120,step:5,label:'Target frame rate (the quality tiers are tuned to it; it no longer changes detail)',keep:true}, perfHud:{v:true,label:'Show what the director is doing',keep:true}, treeSprites:{v:true,label:'Far trees as flat sprites',keep:true}, groundNoise:{v:GE_NZ[0],options:GE_NZ,label:'Ground noise (the ground shader\'s colour drift and borders; Auto reads it from a small texture on a GPU and works it out on a software renderer)',keep:true} },
     Camera:{ camMode:{v:GE_CAM[0],options:GE_CAM,label:'Camera mode (double-tap the view to switch)'}, flyDive:{v:true,label:'Fly camera can dive under water'}, camDist:[560,15,2400000,1,'Camera distance (m; pinch out as far as the whole planet)'], orbit:[.75,-3.14,3.14,.01,'Orbit (rad)'], pitch:[26,4,85,.5,'Pitch°'], tx:[10,-900,900,.5,'Target X (m)'], tz:[10,-900,900,.5,'Target Z (m)'], ty:[0,0,400,1,'Target height above the ground (m)'], fov:[50,25,90,1,'Field of view°'], autoOrbit:[.012,0,.3,.002,'Auto orbit (rad/s)'],
       meshRes:{v:'Full (256)',options:['Full (256)','Half (128)'],label:'Terrain mesh',keep:true}, meshLod:{v:true,label:'Terrain detail levels (fewer triangles on flat and far ground; the shading keeps full detail; the water keeps every vertex)',keep:true}, meshErr:{v:3,min:.25,max:8,step:.25,label:'Terrain detail levels: largest shape error allowed (pixels; the per-pixel shading hides it)',when:P=>P.meshLod!==false,keep:true}, aa:{v:true,label:'Anti-aliasing (FXAA)',keep:true} }
   },
@@ -667,6 +667,109 @@ ${GE_SEASUN}
   },
 };
 
+/* =====================================================================
+   Predator Engine · event bus. Systems never call each other directly: they publish events here, and any system that cares subscribes.
+   Queued by default: emit() stores the event, and flush() hands the queue out at one fixed point in each frame (the end of update,
+   after the simulation and before rendering), so events always arrive in the same order. {now:true} delivers at once.
+   Every event is stamped with the frame it was emitted in, and the last 256 are kept: GE.events() reads them, and replay will.
+   Payloads (all positions in metres, world space):
+     footstep        {at:[x,y,z], code, layer, ground, speed}   code = the terrain layer id under the foot, layer = its name,
+                                                                ground = what a footprint there is made of (null on rock, road, ice)
+     impact          {at, normal, codes, force}
+     shot            {origin:[x,y,z], dir:[x,y,z], speed, n}
+     splash          {at, size}
+     material.change {entity, from, to}
+     weather.change  {from, to, mode}
+     time.change     {hour, from, running}   once per whole hour, or when the hour is moved
+     state.change    {machine, from, to}     machine: 'camera' | 'player'
+     entity.added    {id, kind}   entity.removed {id}
+     asset.loaded    {id}
+     tier.change     {tier, auto, why, gpu}
+   ===================================================================== */
+/* the debug switch (top left of the page, or GE.debug()): off, no debugging feature runs (read-outs, the event log, profiling read-out);
+   error catching is not behind it. Remembered per browser. */
+let PE_DEBUG=(()=>{ try{ return localStorage.getItem('pe_debug')==='1'; }catch(e){ return false; } })();
+const GE_EVENTS=['footstep','impact','shot','splash','material.change','weather.change','time.change','state.change','entity.added','entity.removed','asset.loaded','tier.change'];
+class PEEvents{
+  constructor(){ this.subs=new Map(); this.q=[]; this.log=[]; this.count={}; this.frame=0; this.warned=new Set(); }
+  on(name,fn){ this.known(name); let a=this.subs.get(name); if(!a) this.subs.set(name,a=[]); a.push(fn); return ()=>this.off(name,fn); }
+  off(name,fn){ const a=this.subs.get(name); if(a){ const i=a.indexOf(fn); if(i>=0) a.splice(i,1); } }
+  emit(name,data,o){ this.known(name); const e={name,frame:this.frame,data:data||{}}; if(o&&o.now) this.deliver(e); else this.q.push(e); }
+  flush(frame){ const q=this.q; this.q=[]; for(const e of q) this.deliver(e); this.frame=frame; }
+  deliver(e){ if(PE_DEBUG){ this.log.push(e); if(this.log.length>256) this.log.splice(0,this.log.length-256); this.count[e.name]=(this.count[e.name]||0)+1; }   /* the log is a debugging feature */
+    const a=this.subs.get(e.name); if(a) for(const fn of a.slice()){ try{ fn(e.data,e); }catch(err){ console.error('event '+e.name,err); } } }
+  known(name){ if(!GE_EVENTS.includes(name)&&!this.warned.has(name)){ this.warned.add(name); console.warn('Predator Engine: "'+name+'" is not in the event list (GE_EVENTS)'); } }
+  recent(n=32,name){ const l=name?this.log.filter(e=>e.name===name):this.log; return l.slice(-n); }
+}
+GameEngine.events=new PEEvents();
+GameEngine.setDebug=function(on){ PE_DEBUG=!!on; try{ localStorage.setItem('pe_debug',PE_DEBUG?'1':'0'); }catch(e){} const cb=typeof document!=='undefined'&&document.getElementById('dbg'); if(cb) cb.checked=PE_DEBUG; if(!PE_DEBUG) this.stat=''; return PE_DEBUG; };
+Object.assign(GameEngine,{
+  /* settings and states that publish events when they change: the hour, the weather, the camera mode and the player's state.
+     The first frame only records them, so a page load publishes nothing. */
+  evWatch(P){ const W=this.evW||(this.evW={}), E=this.events, Y=this.ply;
+    { const hr=P.hour, hf=Math.floor(hr); if(W.hr!=null&&(hf!==W.hf||Math.abs(hr-W.hr)>.25)) E.emit('time.change',{hour:+hr.toFixed(2),from:+W.hr.toFixed(2),running:!!P.dayRun}); if(W.hr==null||hf!==W.hf||Math.abs(hr-W.hr)>.25) W.hf=hf; W.hr=hr; }
+    { const wx=P.weather+'|'+P.wxMode; if(W.wx!=null&&wx!==W.wx) E.emit('weather.change',{from:W.wxName,to:P.weather,mode:P.wxMode}); W.wx=wx; W.wxName=P.weather; }
+    if(W.cam!=null&&P.camMode!==W.cam) E.emit('state.change',{machine:'camera',from:W.cam,to:P.camMode}); W.cam=P.camMode;
+    { const st=!(Y&&Y.on)?'off':Y.swim?'swim':'walk'; if(W.ply!=null&&st!==W.ply) E.emit('state.change',{machine:'player',from:W.ply,to:st}); W.ply=st; } },
+});
+
+/* =====================================================================
+   Predator Engine · quality tiers. Quality is set once, at load, from a snapshot of the device: one of six tiers, the same six names
+   in every system. The frame rate never changes quality mid-run; the director keeps only its camera and scene switches.
+   A tier is one column of the table below, and Medium is the engine's old defaults. A tier only sets device settings (the "keep" ones,
+   which never travel with a scene or a link), so a scene made on a desktop opens at the phone's own tier.
+   The table is applied when the pick changes: on a first visit, on a new device, or when a tier is chosen in the panel. On the same
+   device it is not applied again, so tweaks made after it stay.
+   The snapshot: GPU name, largest texture, the extensions present, screen, pixel ratio, memory hint, cores, phone or not, software or not.
+   The pick (Auto): software renderer Extra Low; phone Medium, or Low with little memory or small textures; desktop with an integrated
+   GPU Medium; desktop with a large discrete GPU Extra High; other desktops High. Super is never picked: it is for choosing by hand.
+   Rendering path by tier (from the design): the phone tiers (Extra Low to Medium) stay forward; the PC tiers (High and up) go deferred.
+   ===================================================================== */
+const GE_TIERS=['Extra Low','Low','Medium','High','Extra High','Super'], GE_TIER_OPTS=['Auto (from the device)',...GE_TIERS];
+/* one row per setting, one column per tier: Extra Low, Low, Medium, High, Extra High, Super */
+const GE_TIER_TABLE={
+  cascades:     [1,2,3,3,4,4],
+  planar:       [false,true,true,true,true,true],
+  plantDetail:  ['Low','Low','Medium','High','High','High'],
+  plantVariants:[2,2,3,3,4,4],
+  treeDetail:   ['Medium','High','Ultra','Ultra','Ultra','Ultra'],
+  printRes:     [GE_PRINT_RES[0],GE_PRINT_RES[0],GE_PRINT_RES[1],GE_PRINT_RES[1],GE_PRINT_RES[2],GE_PRINT_RES[2]],
+  texRes:       ['256','256','256','512','512','512'],
+  cloudQ:       ['Low','Low','Low','Medium','High','High'],
+  meshRes:      ['Half (128)','Full (256)','Full (256)','Full (256)','Full (256)','Full (256)'],
+  meshErr:      [5,4,3,2,1.5,1],
+  simSteps:     [2,2,3,3,4,4] };
+/* the director's two old frame-rate choices, now fixed per tier: plant and shader detail distance, and parallax occlusion on the ground */
+const GE_TIER_K={ bias:[.35,.5,1,1,1,1], pom:[false,false,true,true,true,true], path:['forward','forward','forward','deferred','deferred','deferred'] };
+GameEngine.schema.Performance={ tier:{v:GE_TIER_OPTS[0],options:GE_TIER_OPTS,label:'Quality tier (picked once at load from the device; choose one to override)',keep:true}, ...GameEngine.schema.Performance };
+Object.assign(GameEngine,{
+  deviceSnap(){ const d={gpu:'unknown'}; try{ const e=gl.getExtension('WEBGL_debug_renderer_info'); d.gpu=String(e?gl.getParameter(e.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER)); }catch(e){}
+    d.maxTex=gl.getParameter(gl.MAX_TEXTURE_SIZE);
+    d.ext={etc2:!!gl.getExtension('WEBGL_compressed_texture_etc'),dxt:!!gl.getExtension('WEBGL_compressed_texture_s3tc'),floatRT:!!gl.getExtension('EXT_color_buffer_float'),
+      timer:!!gl.getExtension('EXT_disjoint_timer_query_webgl2'),multiDraw:!!gl.getExtension('WEBGL_multi_draw'),parallelCompile:!!gl.getExtension('KHR_parallel_shader_compile')};
+    const nav=typeof navigator!=='undefined'?navigator:{}; d.screen=typeof screen!=='undefined'?[screen.width,screen.height]:null; d.dpr=(typeof devicePixelRatio!=='undefined'&&devicePixelRatio)||1;
+    d.mem=nav.deviceMemory||null; d.cores=nav.hardwareConcurrency||null;
+    d.mobile=/iPhone|iPad|iPod|Android|Mobile/i.test(nav.userAgent||'')||(nav.maxTouchPoints>1&&/Macintosh/.test(nav.userAgent||''));
+    d.software=/SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(d.gpu); return d; },
+  tierPick(d){ if(d.software) return 'Extra Low';
+    if(d.mobile) return (d.mem&&d.mem<=3)||d.maxTex<8192?'Low':'Medium';
+    if(/Intel|UHD|Iris|Mali|Adreno|PowerVR/i.test(d.gpu)) return 'Medium';
+    if(d.maxTex>=16384&&/RTX|Radeon RX|Radeon Pro|Arc A|Apple M\d (Pro|Max|Ultra)/i.test(d.gpu)) return 'Extra High';
+    return 'High'; },
+  /* called at the top of every update; does work only when the tier setting changes (and once, at load) */
+  tierCheck(P){ if(P.tier===this.tierSel) return; const first=this.tierSel===undefined; this.tierSel=P.tier; if(!this.device) this.device=this.deviceSnap();
+    const auto=!GE_TIERS.includes(P.tier), name=auto?this.tierPick(this.device):P.tier, i=GE_TIERS.indexOf(name);
+    this.tierNow=name; this.tierK={bias:GE_TIER_K.bias[i],pom:GE_TIER_K.pom[i],path:GE_TIER_K.path[i]};
+    let last=null; try{ last=localStorage.getItem('pe_tier'); }catch(e){}
+    const vals={}; if(!GE_POM.includes(P.groundPom)) vals.groundPom=GE_POM[0];   /* an old saved name for the parallax mode */
+    if(!(first&&last===name)) for(const k in GE_TIER_TABLE) vals[k]=GE_TIER_TABLE[k][i];   /* the same tier as last time on this device: keep the tweaks made since */
+    if(Object.keys(vals).length){
+      if(first&&!this.H){ Object.assign(P,vals); if(typeof refresh==='function') refresh(Object.keys(vals)); if(typeof save==='function') save(); }   /* before the first build: nothing to rebuild yet */
+      else GE.set(vals); }   /* later: the panel's own path, which rebuilds what needs it */
+    try{ localStorage.setItem('pe_tier',name); }catch(e){}
+    this.events.emit('tier.change',{tier:name,auto,why:first?'load':'chosen',gpu:this.device.gpu}); },
+});
+
 /* GAME ENGINE 2/5 — world generation: erosion, coast, relief maps, baked ground texture, climate, biomes, roads. */
 Object.assign(GameEngine,{
   /* ---------- world generation ---------- */
@@ -903,7 +1006,7 @@ Object.assign(GameEngine,{
   bake(why){ const N=GE_N; if(!this.WD) this.WD=new Float32Array(N*N*4); gl.bindFramebuffer(gl.FRAMEBUFFER,this.W.read.fb); gl.readPixels(0,0,N,N,gl.RGBA,gl.FLOAT,this.WD); this.dScatter=0; this.bakedWhy=why; },
   shoreMap(P){ pass(this.p.shore,{uT:this.T,uW:this.W.read,uSrcT:this.T,uDir:[1,0],uFirst:{i:1},uRad:P.shoreW},this.Sh.write); this.Sh.swap();
     pass(this.p.shore,{uT:this.T,uW:this.W.read,uSrcT:this.Sh.read,uDir:[0,1],uFirst:{i:0},uRad:P.shoreW},this.Sh.write); this.Sh.swap(); this.dShore=false; },
-  update(dt,t,P){ if(!this.H) this.build(P); this.time+=dt; this.ot+=dt*P.autoOrbit; this.frameN++; this.lastDt=dt; if(P.dayRun) P.hour=(P.hour+dt*P.daySpeed)%24;
+  update(dt,t,P){ this.tierCheck(P); if(!this.H) this.build(P); this.time+=dt; this.ot+=dt*P.autoOrbit; this.frameN++; this.lastDt=dt; if(P.dayRun) P.hour=(P.hour+dt*P.daySpeed)%24;
     if(this.tSig!==(!!P.baseWater)+'|'+P.oceanDepth||this.dT){ this.composeT(P); this.wake(); this.dScatter=this.time+.4; }
     const ws=[P.springRate,P.friction,P.evap,P.waterMode].join('|'); if(ws!==this.wSig){ this.wSig=ws; this.wake(); }
     const mode=GE_WMODE.indexOf(P.waterMode), live=mode===1||(mode===0&&this.live); this.simPasses=0;
@@ -1023,11 +1126,11 @@ Object.assign(GameEngine,{
     const dtF=Math.min(.25,(now-F.last)/1000); F.fps+=(1/Math.max(dtF,1e-3)-F.fps)*.08; F.last=now; F.auto=auto;
     const ground=Math.max(this.hAt(eye[0],eye[2]),this.sea>-1e3?0:-1e4), agl=eye[1]-ground, orb=P.orbit+this.ot, moved=F.pe?Math.hypot(eye[0]-F.pe[0],eye[1]-F.pe[1],eye[2]-F.pe[2])+Math.abs(orb-F.po)*50:9; F.pe=eye.slice(); F.po=orb; const turned=cam&&F.pf?(1-V3.dot(cam.f,F.pf))*600:0; if(cam) F.pf=cam.f.slice(); const moving=moved+turned>.02; F.moving=moving;   /* turning the camera counts as moving (first person and fly look around without the eye moving) */
     if(P.hour!==F.ph||P.plants!==F.pp){ F.ph=P.hour; F.pp=P.plants; this.shDirty=true; } const dirty=this.shDirty||this.veg.queue.length>0||this.live;
-    if(auto){ const LV=[.35,.5,.7,1]; let bi=LV.indexOf(F.bias); if(bi<0) bi=3; if(now>(F.bAt||0)){ if(F.fps<P.perfTarget*.85&&bi>0){ bi--; F.bAt=now+2500; } else if(F.fps>P.perfTarget*1.22&&bi<3){ bi++; F.bAt=now+5000; } } F.bias=LV[bi]; } else F.bias=1;   /* four steps, changed seldom: distances that depend on it no longer hunt back and forth */
+    F.bias=auto&&this.tierK?this.tierK.bias:1;   /* detail distance comes from the quality tier, set once at load; the frame rate no longer changes it */
     /* dynamic resolution: once detail is already cut back and the frame rate is still short, draw the 3D scene smaller and scale it up; give it back when there is room */
     F.rs=1;   /* always drawn at full size: no dynamic or capped resolution */
     if(mode==='All off'){ Object.assign(F,{frustum:false,occl:false,prepass:false,planar:true,stride:1,shInt:[1,1,1,1],cloudEvery:1,lod:false,cull:false,shaderLod:1e6,tlod:false,pomOn:true}); return F; }
-    F.tlod=true; { const tg=P.perfTarget||25; F.pomOn=all?false:F.fps<tg*.95?false:F.fps>tg*1.25?true:(F.pomOn??true); }   /* ground parallax occlusion: kept while the frame rate has room, dropped to the one-step offset when it does not */
+    F.tlod=true; F.pomOn=all?false:(this.tierK?this.tierK.pom:true);   /* ground parallax occlusion in Auto: from the quality tier (occlusion from Medium up, the one-step offset below) */
     F.cull=F.lod=F.frustum=true;
     if(all) F.occl=true; else if(eye[1]>(this.peakY||100)+12){ F.occl=false; why.occl='off, camera is above all terrain'; } else if(this.frameN<F.occOff){ F.occl=false; why.occl='off, it hid nothing here'; } else { F.occl=true; why.occl='on, hills can hide things'; }
     F.prepass=all||(P.pitch<32&&agl<160); why.pre=F.prepass?'on, grazing view':'off, looking down';
@@ -1189,8 +1292,8 @@ Object.assign(GameEngine,{
       if(geoK!==1) this.lxOn=0; geUse(this.p.final,{...FXR.camU(eye,cam,zoom,aspect),...this.lxU(),uScene:scT,uFl:FL.u,uFlC:FL.c,uCl:{tex:csR?CloudSurf.tHist[CloudSurf.hi]:RF.dummy2D().tex},uM:{tex:csR?csR.meter:RF.dummy2D().tex},uSky:csR?this.skyF:{tex:RF.dummy2D().tex},uLens:[P.dof,P.dofFocus,this.pcamPrev?P.motionBlur:0,P.chroma],uPRo:(this.pcamPrev||cam).ro,uPF:(this.pcamPrev||cam).f,uPR:(this.pcamPrev||cam).r,uPU:(this.pcamPrev||cam).u,uFade:csR?Math.max(P.fog,.12)*.0012*(1-geSS(1500,4000,alt)):0,uClK:[volK,PN?Math.max(6000,4*alt):1e9],uPx:[1/w,1/h],uSlab:[1340/ck,9340/ck,csR&&P.cloudRise?1:0,P.aa?1:0],...UW,...this.oceanU(P),uWaveH:P.waveH*wk,uWaveL:P.waveL,uWind:P.wind*D,uTime:this.time,uSunC2:sunC,uUWb:Math.max(7,h*.028),uWT:this.T,uWW:this.W.read,uUWg:[this.S/GE_N,this.S*.5,GE_N,this.wStride],uAE:this.ae??1,uNight:csR?csR.night:0,uDeep:csR?csR.deep:0,uWB:csR?csR.wb:0,uDF:P.distFog>0?[(P.distFog+Math.max(agl0,0)*12)*.3,P.distFog+Math.max(agl0,0)*12]:[0,0],uFogSky:csR?1:0}); RF.bindCube(this.p.final,'uSkyCube',this.sky.tex,12); gl.activeTexture(gl.TEXTURE0); const TA=this.taaOn?this.taaInit(w,h):null; target(TA?TA.cur:out); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); if(TA) this.taaResolve(P,eye,cam,zoom,aspect,scT,out); if(fin) this.aeStep(P,out,this.lastDt||.016); }
     else pass(PP.blit,{uSrc:g.T[0]},out);
     this.pcamPrev={ro:eye.slice(),f:cam.f,r:cam.r,u:cam.u};
-    this.pm('final pass'); this.pmEnd(); if(this.time-(this.statT??-9)>.25||(this.prof&&this.prof.on)){ this.statT=this.time;   /* the read-out text is rebuilt four times a second, not every frame */
-    const vc=this.veg.cnt; this.planetInfo=PN?`planet ${P.planetR} km, camera ${alt<2000?Math.round(alt)+' m':(alt/1000).toFixed(1)+' km'} up${geoOn?'':', island painted (too far for its geometry)'}${volK<1&&volK>0?', clouds handing over':''}`:''; this.stat=`water: ${this.state} \u00b7 ${this.simPasses} sim passes/frame \u00b7 ${this.veg.queue.length?'growing plants '+(this.veg.total-this.veg.queue.length)+'/'+this.veg.total:(vc[0]+vc[1])+' trees, '+vc[2]+' bushes, '+vc[3]+' sea plants, '+vc[4]+' grass clumps'} · ${NC} cascades · ${skyMode===0?'volumetric clouds':'skybox'}`; if(GE_WX[P.weather]) this.stat+=' || weather '+P.weather+' \u00b7 '+(this.wxN||0)+' particles'; if(this.prof&&this.prof.res) this.stat+=' || pass times (ms, '+this.prof.n+' frames): '+this.prof.res; if(P.perfHud&&F.st){ const t=F.st, w=F.why; this.stat+=` || perf ${P.perf.split(' ')[0]} ${Math.round(F.fps)} fps \u00b7 frustum ${F.frustum?'on':'off'} \u00b7 occlusion ${w.occl||(F.occl?'on':'off')} \u00b7 depth pre-pass ${w.pre||(F.prepass?'on':'off')} \u00b7 sea mirror ${F.planar?'on':'off'} \u00b7 terrain mesh ${this.lvOn?'by detail level, '+Math.round((this.tTris||0)/1000)+'k triangles':'1/'+F.stride} \u00b7 ground parallax ${this.pomOn?'occlusion':'offset'}${this.nzOn?', noise texture':''} \u00b7 shadows ${F.shDrawn}/${NC} redrawn${this.spOn?(F.spSh?' + spot light':' + spot light (kept)'):''} \u00b7 clouds ${F.csSkip?'reused':'drawn'} \u00b7 detail ${Math.round(F.bias*100)}% | chunks ${t.chVis} seen, ${t.chFr} outside view, ${t.chOcc} hidden | plants ${t.near} near, ${t.far} far, ${t.spr||0} sprites, ${t.culled} skipped, ${F.draws} draws`; } } },
+    this.pm('final pass'); this.pmEnd(); if(PE_DEBUG&&(this.time-(this.statT??-9)>.25||(this.prof&&this.prof.on))){ this.statT=this.time;   /* the read-out text: only with the debug switch on, rebuilt four times a second, not every frame */
+    const vc=this.veg.cnt; this.planetInfo=PN?`planet ${P.planetR} km, camera ${alt<2000?Math.round(alt)+' m':(alt/1000).toFixed(1)+' km'} up${geoOn?'':', island painted (too far for its geometry)'}${volK<1&&volK>0?', clouds handing over':''}`:''; this.stat=`water: ${this.state} \u00b7 ${this.simPasses} sim passes/frame \u00b7 ${this.veg.queue.length?'growing plants '+(this.veg.total-this.veg.queue.length)+'/'+this.veg.total:(vc[0]+vc[1])+' trees, '+vc[2]+' bushes, '+vc[3]+' sea plants, '+vc[4]+' grass clumps'} · ${NC} cascades · ${skyMode===0?'volumetric clouds':'skybox'}`; if(GE_WX[P.weather]) this.stat+=' || weather '+P.weather+' \u00b7 '+(this.wxN||0)+' particles'; if(this.prof&&this.prof.res) this.stat+=' || pass times (ms, '+this.prof.n+' frames): '+this.prof.res; if(P.perfHud&&F.st){ const t=F.st, w=F.why; this.stat+=` || perf ${P.perf.split(' ')[0]} ${Math.round(F.fps)} fps \u00b7 tier ${this.tierNow||'?'} \u00b7 frustum ${F.frustum?'on':'off'} \u00b7 occlusion ${w.occl||(F.occl?'on':'off')} \u00b7 depth pre-pass ${w.pre||(F.prepass?'on':'off')} \u00b7 sea mirror ${F.planar?'on':'off'} \u00b7 terrain mesh ${this.lvOn?'by detail level, '+Math.round((this.tTris||0)/1000)+'k triangles':'1/'+F.stride} \u00b7 ground parallax ${this.pomOn?'occlusion':'offset'}${this.nzOn?', noise texture':''} \u00b7 shadows ${F.shDrawn}/${NC} redrawn${this.spOn?(F.spSh?' + spot light':' + spot light (kept)'):''} \u00b7 clouds ${F.csSkip?'reused':'drawn'} \u00b7 detail ${Math.round(F.bias*100)}% | chunks ${t.chVis} seen, ${t.chFr} outside view, ${t.chOcc} hidden | plants ${t.near} near, ${t.far} far, ${t.spr||0} sprites, ${t.culled} skipped, ${F.draws} draws`; } } },
   /* where the sun is on screen, for the lens flare (and the god rays): on the planet the view is the planet camera's */
   flareU(P,cb,zoom,aspect,sc){ const L=this.sunL||[0,1,0], z=V3.dot(L,cb.f), st=Math.max(0,GE_FLARES.indexOf(P.flare)), m=Math.max(sc[0],sc[1],sc[2],1e-3);
     return {u:[z>.02?st:0,P.flareI??1,z>.02?V3.dot(L,cb.r)/z*zoom/aspect*.5+.5:-9,z>.02?V3.dot(L,cb.u)/z*zoom*.5+.5:-9],c:sc.map(v=>v/m)}; },
@@ -2100,9 +2203,13 @@ Object.assign(GameEngine,{
      GE.profile(frames)              time each pass for N frames; resolves to {pass: ms}
      GE.scene() / GE.load(scene)     everything that differs from the defaults (and added objects), as JSON, and back
      GE.link()                       an address that opens this exact scene (#game_engine&ge=...)
+     GE.events(n, name)              the last n events (all kinds, or one kind), with counts per kind and the list of kinds
+     GE.on(name, fn) / GE.off(name, fn)   subscribe to an event (footstep, shot, weather.change, time.change, state.change...); on returns an off
+     GE.debug(on)                    the debug switch: on, the read-outs GE.probe() reads and the event log GE.events() reads are kept; returns the state
+     GE.tier()                       the quality tier in use, how it was picked, its rendering path, and the device snapshot
    ===================================================================== */
 const GE={
-  help(){ return 'GE.keys(words) | GE.get(keys) | GE.set({key:value}) | GE.camera({mode,target,dist,pitch,orbit}) | GE.addObject({kind,at,height,size,color,material,mirror,spin}) | GE.objects() | GE.clearObjects() | GE.height(x,z) | GE.water(x,z) | GE.probe() | GE.prints() | GE.profile(frames) | GE.scene() | GE.load(scene) | GE.link()'; },
+  help(){ return 'GE.keys(words) | GE.get(keys) | GE.set({key:value}) | GE.camera({mode,target,dist,pitch,orbit}) | GE.addObject({kind,at,height,size,color,material,mirror,spin}) | GE.objects() | GE.clearObjects() | GE.height(x,z) | GE.water(x,z) | GE.probe() | GE.prints() | GE.profile(frames) | GE.scene() | GE.load(scene) | GE.link() | GE.events(n,name) | GE.on(name,fn) | GE.off(name,fn) | GE.debug(on) | GE.tier()'; },
   _defs(){ if(this.__d) return this.__d; const D={}, S=GameEngine.schema; for(const g in S) for(const k in S[g]){ if(k==='_note') continue; const d=normDef(S[g][k]); D[k]={...d,group:g}; } return this.__d=D; },
   keys(words){ const D=this._defs(), rx=words?new RegExp(String(words).split(/\s+/).join('|'),'i'):null, out=[];
     for(const k in D){ const d=D[k], row={key:k,group:d.group,label:d.label||k,type:d.type,v:d.v}; if(d.type==='range') Object.assign(row,{min:d.min,max:d.max,step:d.step}); if(d.options) row.options=d.options;
@@ -2126,19 +2233,23 @@ const GE={
     if(o.at&&/fly/i.test(P.camMode)){ const put=(n)=>{ const F=G.fly; if(!F){ if(n>0) requestAnimationFrame(()=>put(n-1)); return; } F.x=o.at[0]; F.y=o.at[1]; F.z=o.at[2]; if(o.yaw!=null) F.yaw=o.yaw; if(o.pitchRad!=null) F.pitch=o.pitchRad; if(o.speed!=null) F.speed=o.speed; F.yawV=F.pitchV=0; }; put(90); }   /* fly camera: position (m), yaw and pitch (rad), speed (m/s) */ return {mode:P.camMode,target:[P.tx,P.tz],height:P.ty,dist:P.camDist,pitch:P.pitch,orbit:P.orbit,eye:G.eye&&G.eye.map(v=>+v.toFixed(2)),forward:G.cam&&G.cam.f.map(v=>+v.toFixed(3))}; },
   addObject(o={}){ const G=GameEngine, kind={sphere:0,ball:0,box:1,cube:1,ring:2,torus:2}[o.kind||'sphere']??0, at=o.at||[0,0], s=o.size||2;
     (G.userObjs||(G.userObjs=[])).push({kind,x:at[0],z:at[1],height:o.height??s+2,s,o:{col:o.color,mat:o.material??(o.color?-1:undefined),mir:o.mirror,w:o.spin,tilt:o.tilt,bob:o.bob,h:kind===1?(o.half||[s,s,s]):undefined,glow:o.glow}});
-    G.obSig=null; return G.userObjs.length-1; },
+    G.obSig=null; const id=G.userObjs.length-1; G.events.emit('entity.added',{id,kind:['sphere','box','ring'][kind]}); return id; },
   objects(){ return (GameEngine.userObjs||[]).map((u,i)=>({i,kind:['sphere','box','ring'][u.kind],at:[u.x,u.z],height:u.height,size:u.s})); },
-  clearObjects(){ GameEngine.userObjs=[]; GameEngine.obSig=null; },
+  clearObjects(){ const G=GameEngine; (G.userObjs||[]).forEach((u,i)=>G.events.emit('entity.removed',{id:i})); G.userObjs=[]; G.obSig=null; },
   height(x,z){ return GameEngine.hAt(x,z); }, water(x,z){ return GameEngine.waterAt?GameEngine.waterAt(x,z):0; },
   prints(){ const G=GameEngine, S=G.prS, Y=G.ply, P=state.game_engine.fx, m=Y&&Y.pos?G.prGround(P,Y.pos[0],Y.pos[2]):null;
     return {on:P.prints!==false,count:S?S.n:0,made:S?S.made:0,map:S?S.N+' px over '+S.L+' m':null,settling:S?S.act.length:0,ground:m?m.name:'none (rock, road, ice or scree)',depthCm:m?+(m.depth*(P.printDepth??1)*100).toFixed(1):0}; },
   probe(){ const G=GameEngine, P=state.game_engine.fx, F=G.pf||{}, b=G.budget||{}, h=G.stat||'', n=re=>{ const m=h.match(re); return m?+m[1]:null; };
     return {fps:Math.round(F.fps||0),calls:b.calls,tris:b.tris,texMB:b.texMB,trees:n(/(\d+) trees/),bushes:n(/(\d+) bushes/),grass:n(/(\d+) grass clumps/),camera:this.camera(),
-      weather:P.weather,sky:P.sky,hour:P.hour,effectObject:P.orbFx,taa:P.taa,texCompressed:!!(G.tx&&G.tx.comp),variants:GE_VF,passTimes:G.prof&&G.prof.res||null,errors:G.err||null}; },
+      weather:P.weather,sky:P.sky,hour:P.hour,effectObject:P.orbFx,taa:P.taa,texCompressed:!!(G.tx&&G.tx.comp),tier:G.tierNow||null,variants:GE_VF,passTimes:G.prof&&G.prof.res||null,errors:G.err||null}; },
   profile(frames=30){ const G=GameEngine; G.profStart(); return new Promise(res=>{ const t=setInterval(()=>{ if(!G.prof.on){ clearInterval(t); const o={}; String(G.prof.res).split(' · ').forEach(s=>{ const m=s.match(/^(.*) ([\d.]+)$/); if(m) o[m[1]]=+m[2]; }); res(o); } },250); }); },
   scene(){ const D=this._defs(), P=state.game_engine.fx, fx={}; for(const k in D){ if(D[k].keep&&!/^(perf|perfTarget|perfHud)$/.test(k)) continue; if(JSON.stringify(P[k])!==JSON.stringify(D[k].v)) fx[k]=P[k]; }
     return {fx,objects:GameEngine.userObjs||[]}; },
   load(sc){ if(!sc) return; if(sc.fx) this.set(sc.fx); if(sc.objects){ GameEngine.userObjs=sc.objects; GameEngine.obSig=null; } return true; },
+  events(n=32,name){ const E=GameEngine.events; return {recent:E.recent(n,name).map(e=>({name:e.name,frame:e.frame,data:e.data})),counts:{...E.count},kinds:GE_EVENTS}; },
+  debug(on){ return on===undefined?PE_DEBUG:GameEngine.setDebug(on); },
+  on(name,fn){ return GameEngine.events.on(name,fn); }, off(name,fn){ GameEngine.events.off(name,fn); },
+  tier(){ const G=GameEngine, P=state.game_engine.fx, K=G.tierK||{}; return {tier:G.tierNow||null,setting:P.tier,autoPick:G.device?G.tierPick(G.device):null,path:K.path||null,detailBias:K.bias??null,groundParallax:K.pom==null?null:K.pom?'occlusion':'offset',device:G.device||null}; },
   link(){ const j=JSON.stringify(this.scene()), b=btoa(unescape(encodeURIComponent(j))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); return location.origin+location.pathname+location.search+'#game_engine&ge='+b; },
   _fromLink(){ const m=String(location.hash).match(/[&#]ge=([\w-]+)/); if(!m) return; try{ const b=m[1].replace(/-/g,'+').replace(/_/g,'/'); this.load(JSON.parse(decodeURIComponent(escape(atob(b))))); }catch(e){ console.warn('GE link',e); } }
 };
@@ -2564,7 +2675,9 @@ Object.assign(GameEngine,{
     let bits=0; for(let q=c0;q<=c1;q++) bits|=1<<q; for(let q=r0;q<=r1;q++) S.occ[q]|=bits;
     if(m.settle>0){ S.act.push({m,t:m.settle,x,z,R}); if(S.act.length>32) S.act.shift(); } },
   /* a boot print beside the line of travel (left and right in turn), turned out a little, its depth from the ground and the pace */
-  prFoot(P,x,z,fx,fz,side,mul){ const s=.29, g=.2*s*side, px=x+fz*g, pz=z-fx*g, m=this.prGround(P,px,pz); if(!m) return;
+  prFoot(P,x,z,fx,fz,side,mul){ const s=.29, g=.2*s*side, px=x+fz*g, pz=z-fx*g, m=this.prGround(P,px,pz), id=this.ID?this.ID[this.cellAt(px,pz)]:0, Y=this.ply;
+    this.events.emit('footstep',{at:[+px.toFixed(2),+this.hAt(px,pz).toFixed(2),+pz.toFixed(2)],code:id,layer:GE_MATS[id]||'Auto',ground:m?m.name:null,speed:Y?+Math.hypot(Y.vel[0],Y.vel[2]).toFixed(2):0});   /* every stride, on any ground (a print is made or not); sound will pick the footstep by this material code. Strides are found by the footprint system, so this needs footprints on */
+    if(!m) return;
     this.prPush(px,pz,Math.atan2(fx,fz)+side*.07+(Math.random()-.5)*.06,s,1,m.depth*(P.printDepth??1)*mul*(.9+.2*Math.random()),side,m); },
   /* the player's feet: a print every stride along the ground walked (longer strides when running), both feet on landing from a fall; none while swimming or off the ground */
   prFeet(P,dt){ const S=this.prS, Y=this.ply, p=Y.pos, ms=Y.ms, foot=p[1]-GP_HALF-GP_R, h=this.hAt(p[0],p[2]), fx=-Math.sin(Y.yaw), fz=-Math.cos(Y.yaw);
@@ -2880,7 +2993,7 @@ Object.assign(GameEngine,{
   /* a shot leaves the pill along the view; the twenty-first shot replaces the oldest */
   playShoot(P){ const Y=this.playInit(), el=Y.fp?Y.fpPitch:clamp(.42-Y.pitch*.75,-.5,.75), ce=Math.cos(el), dx=-Math.sin(Y.yaw)*ce, dy=Math.sin(el), dz=-Math.cos(Y.yaw)*ce, r=P.shotSize, m=RP.massOf(300,RP.sphereVolume(r)), o=GP_R+r+.25;
     const b={p:[Y.pos[0]+dx*o,Y.pos[1]+.3+dy*o,Y.pos[2]+dz*o],v:[dx*P.shotSpeed+Y.vel[0]*.5,dy*P.shotSpeed+Math.max(0,Y.vel[1])*.5,dz*P.shotSpeed+Y.vel[2]*.5],w:[0,0,0],q:[0,0,0,1],R:new Float32Array([1,0,0,0,1,0,0,0,1]),r,m,col:GP_COL[Y.shots%GP_COL.length].concat(GP_MATS[Y.shots%GP_MATS.length]+.05),air:true};
-    Y.shots++; this.balls.push(b); while(this.balls.length>GP_MAX) this.balls.shift(); },
+    Y.shots++; this.balls.push(b); while(this.balls.length>GP_MAX) this.balls.shift(); this.events.emit('shot',{origin:b.p.slice(),dir:[dx,dy,dz],speed:P.shotSpeed,n:Y.shots}); },
   /* rigid spheres: gravity, air drag, buoyancy and water drag from physics-core; impulses with restitution and Coulomb friction against the ground, the objects, each other and the pill */
   ballsStep(P,dt){ const A=this.balls, n=A.length; if(!n) return; const O=this.ob, Y=this.ply, g={x:0,y:-P.gravity,z:0}, F=this._f3||(this._f3={x:0,y:0,z:0}), Cc=this._c3||(this._c3={x:0,y:0,z:0}), Vv=this._v3||(this._v3={x:0,y:0,z:0}), N3=this._n3||(this._n3=[0,0,0]), fluid=this._fl||(this._fl={surfaceY:0,density:RP.RHO_WATER,linearDamping:1.4,dragCd:RP.CD.sphere}), STILL={mass:Infinity,v:{x:0,y:0,z:0}};
     const hit=(b,nx,ny,nz,e,mu,sv)=>{ const other=sv?{mass:Infinity,v:sv}:STILL, rv=(b.v[0]-(sv?sv.x:0))*nx+(b.v[1]-(sv?sv.y:0))*ny+(b.v[2]-(sv?sv.z:0))*nz, res=RP.resolveContact({mass:b.m,v:{x:b.v[0],y:b.v[1],z:b.v[2]}},other,{x:-nx,y:-ny,z:-nz},rv>-1.2?0:e,mu); b.v[0]=res.va.x; b.v[1]=res.va.y; b.v[2]=res.va.z; };
@@ -2968,7 +3081,7 @@ GameEngine.texMB=function(P){ const mip=1.333, r=+P.texRes||256, m=this.mac?this
   G.shoreMap=function(P){ shm.call(this,P); this.macDirty=true; };
   G.reliefBake=function(P){ rlb.call(this,P); this.macDirty=true; };
   { const rnd=G.render; G.render=function(out,P,t){ this.countOn(); const K=gl.__ge; K.c=0; K.t=0; const r=rnd.call(this,out,P,t); this.budget={calls:K.c,tris:K.t,texMB:this.texMB(P)}; return r; }; }
-  G.update=function(dt,t,P){ upd.call(this,dt,t,P); this.orbTick(dt,P); this.playUpdate(dt,P); { const now=performance.now(); if(now-(this._psT||0)>350){ this._psT=now; this.panelSync(P); } } };
+  G.update=function(dt,t,P){ upd.call(this,dt,t,P); this.orbTick(dt,P); this.playUpdate(dt,P); { const now=performance.now(); if(now-(this._psT||0)>350){ this._psT=now; this.panelSync(P); } } this.evWatch(P); this.events.flush(this.frameN); };   /* events are handed out here: after the simulation, before rendering */
   G.generate=function(P){ if(this.mac) this.mac.ok=false; gen.call(this,P); this.genN=(this.genN||0)+1; this.balls=[]; this.macDirty=true; };
   G.composeT=function(P){ cmp.call(this,P); this.bkDirty=true; this.macDirty=true; };
   G.bake=function(why){ bake.call(this,why); this.bkDirty=true; this.macDirty=true; };

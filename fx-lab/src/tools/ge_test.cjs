@@ -3,7 +3,7 @@
 // Writes <outDir>/ge_test.json and one PNG per shot. Frame time comes from a software renderer when run headless: compare versions with it, do not read it as phone speed.
 const { chromium } = require('playwright'); const fs = require('fs');
 const URL = process.argv[2] || 'http://127.0.0.1:8771/index.html#game_engine', OUT = process.argv[3] || '/tmp/ge_test';
-const BASE = { autoOrbit: 0, sky: 'Skybox (procedural, fast)', camMode: 'Orbit', taa: false, texCompress: false };   // TAA and compressed textures are off here: the software renderer decodes compressed textures slowly, which a GPU does not, so the numbers stay comparable across versions
+const BASE = { tier: 'Medium', autoOrbit: 0, sky: 'Skybox (procedural, fast)', camMode: 'Orbit', taa: false, texCompress: false };   // tier pinned: the software renderer would otherwise be picked Extra Low; Medium is the engine's old defaults   // TAA and compressed textures are off here: the software renderer decodes compressed textures slowly, which a GPU does not, so the numbers stay comparable across versions
 // GE_SET='{"shafts":"Off"}' merges extra settings into every shot (to price one feature); GE_ONLY=player,fly runs just those shots
 Object.assign(BASE, JSON.parse(process.env.GE_SET || '{}'));
 const SHOTS = [
@@ -19,6 +19,7 @@ const SHOTS = [
   const p = await b.newPage({ viewport: { width: +(process.env.VW || 430), height: +(process.env.VH || 860) } }); const errors = [];
   p.on('pageerror', e => errors.push(String(e).slice(0, 300)));
   const t0 = Date.now(); await p.goto(URL, { waitUntil: 'load', timeout: 120000 }); await p.waitForTimeout(2000);
+  await p.evaluate(() => { if (typeof GE !== 'undefined' && GE.debug) GE.debug(true); });   // the read-outs this test reads are kept only with the debug switch on
   await p.evaluate(o => applyPreset(o), { ...BASE, ...SHOTS[0].set });
   // wait until the water has settled and the plants have grown
   for (let i = 0; i < 80; i++) { await p.waitForTimeout(3000); if (await p.evaluate(() => /BAKED/.test(cur.hud()) && !GameEngine.veg.queue.length && GameEngine.mac && GameEngine.mac.ok)) break; }
