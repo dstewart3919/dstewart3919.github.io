@@ -587,6 +587,8 @@ in float vH;
 uniform highp sampler2DArray uDeriv;
 uniform sampler2D uOpaque;
 uniform sampler2D uOpaqueDepth;
+uniform sampler2D uOpaqueBlur;
+uniform sampler2D uSkyline;
 uniform sampler2D uEnv;
 uniform vec3 uCam;
 uniform vec3 uSunDir;
@@ -607,7 +609,105 @@ uniform float uLens;
 uniform mat4 uBoatInv;
 uniform float uBoatOn;
 uniform float uBeamA[16];
+uniform mat4 uVP;
+uniform vec3 uRight;
+uniform vec3 uUp;
+uniform vec2 uTan;
+uniform vec2 uRes;
+uniform vec4 uSsr;     // x: march steps (0 = off), y: refinement steps, z: longest ray (m), w: dispersion on
+uniform float uJit;    // per-frame offset of the random step jitter
 out vec4 o;
+// interleaved gradient noise: a per-pixel random number whose neighbours differ as much as possible
+float ign(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+vec2 projUV(vec3 p){ vec4 h = uVP * vec4(p, 1.0); return h.xy / max(h.w, 1e-4) * 0.5 + 0.5; }
+float sceneZ(vec2 uv){ return linDepth(textureLod(uOpaqueDepth, uv, 0.0).r, uNear, uFar); }
+// The scene behind the water, blurred by lod: the full-resolution copy up to 0.75, the half-resolution copy's mips
+// past 1.25, and both blended only in between, so almost every lookup is a single fetch.
+vec3 sceneCol(vec2 uv, float lod){
+  if (lod < 0.75) return textureLod(uOpaque, uv, 0.0).rgb;
+  vec3 b = textureLod(uOpaqueBlur, uv, max(lod - 1.0, 0.0)).rgb;
+  return lod < 1.25 ? mix(textureLod(uOpaque, uv, 0.0).rgb, b, (lod - 0.75) * 2.0) : b;
+}
+// the stretch of screen height (uv.y, low to high) that anything above the water spans around this pixel's column;
+// x < 0: nothing to reflect
+vec2 skySpan(){
+  int sx = int(gl_FragCoord.x) / 8, w = textureSize(uSkyline, 0).x;
+  vec2 t = vec2(2.0, -1.0);
+  for (int k = -2; k <= 2; k++) {
+    vec2 c = texelFetch(uSkyline, ivec2(clamp(sx + k, 0, w - 1), 0), 0).yx;
+    if (c.y >= 0.0) t = vec2(min(t.x, c.x), max(t.y, c.y));
+  }
+  return t.y < 0.0 ? vec2(-1.0) : t;
+}
+vec3 viewPos(vec2 uv, float z){ vec2 c = uv * 2.0 - 1.0; return uCam + z * (uFwd + c.x * uTan.x * uRight + c.y * uTan.y * uUp); }
+// Screen-space ray march against the opaque scene's depth. The steps are spread evenly over the ray's on-screen
+// length and all shifted by a random per-pixel, per-frame offset, so where a fixed pattern would show stair-step
+// bands it leaves fine noise that the moving waves hide; a binary search then pins the crossing. Returns the hit
+// (uv, confidence, distance along the ray) and its view depth in zh.
+vec4 ssTrace(vec3 P0, vec3 dir, float maxLen, float jit, vec2 ySpan, out float zh){
+  zh = 0.0;
+  vec4 H0 = uVP * vec4(P0, 1.0), HD = uVP * vec4(dir, 0.0);
+  if (H0.w <= uNear * 2.0) return vec4(0.0);
+  float L = maxLen;
+  if (HD.w < 0.0) L = min(L, (H0.w - uNear * 2.0) / -HD.w);
+  if (L < 0.2) return vec4(0.0);
+  vec4 H1 = H0 + HD * L;
+  float k0 = 1.0 / H0.w, k1 = 1.0 / H1.w;
+  vec2 s0 = H0.xy * k0, s1 = H1.xy * k1, ds = s1 - s0;
+  float u1 = 1.0;
+  if (abs(ds.x) > 1e-6) u1 = min(u1, (sign(ds.x) - s0.x) / ds.x);
+  if (abs(ds.y) > 1e-6) u1 = min(u1, (sign(ds.y) - s0.y) / ds.y);
+  // march only over the stretch of screen where something above the water stands
+  float uS = 0.0;
+  if (ds.y > 1e-6) { u1 = min(u1, (ySpan.y * 2.0 - 1.0 - s0.y) / ds.y); uS = max((ySpan.x * 2.0 - 1.0 - s0.y) / ds.y, 0.0); }
+  if (u1 <= uS) return vec4(0.0);
+  float px = length(ds * (u1 - uS) * 0.5 * uRes);
+  float n = floor(min(uSsr.x, max(px / 3.0, 2.0)));   // never finer than three pixels a step
+  float du = (u1 - uS) / n;
+  float uA = uS, dA = -1.0, uB = -1.0;
+  bool solidA = false;
+  for (int i = 0; i < 49; i++) {
+    if (float(i) > n) break;
+    // the jittered steps, then one last look at the very end so the stretch after the last step isn't skipped
+    float u = float(i) < n ? uS + (float(i) + jit) * du : u1;
+    float zs = sceneZ(mix(s0, s1, u) * 0.5 + 0.5);
+    float d = 1.0 / mix(k0, k1, u) - zs;
+    bool solid = zs < uFar * 0.9;
+    // a hit is a crossing: behind the depth buffer now and in front of it one step ago, or only just behind it
+    if (solid && d > 0.0 && (dA <= 0.0 || d < 0.3 + zs * 0.012)) { uB = u; break; }
+    // In front of something one step, open sky the next: the ray may have slipped behind that object's top or side
+    // between the two. Halve the gap looking for a point behind it, so rays that meet an object near its edge
+    // aren't lost between steps.
+    if (!solid && solidA) {
+      float a = uA, c = u;
+      for (int k = 0; k < 8; k++) {
+        if (float(k) >= uSsr.y) break;
+        float m = 0.5 * (a + c);
+        float zm = sceneZ(mix(s0, s1, m) * 0.5 + 0.5);
+        if (zm >= uFar * 0.9) { c = m; continue; }
+        if (1.0 / mix(k0, k1, m) > zm) { uB = m; break; }
+        a = m;
+      }
+      if (uB >= 0.0) break;
+    }
+    uA = u; dA = d; solidA = solid;
+  }
+  if (uB < 0.0) return vec4(0.0);
+  for (int k = 0; k < 8; k++) {
+    if (float(k) >= uSsr.y) break;
+    float m = 0.5 * (uA + uB);
+    if (1.0 / mix(k0, k1, m) > sceneZ(mix(s0, s1, m) * 0.5 + 0.5)) uB = m; else uA = m;
+  }
+  vec2 uv = mix(s0, s1, uB) * 0.5 + 0.5;
+  zh = 1.0 / mix(k0, k1, uB);
+  float zs = sceneZ(uv);
+  // a ray that ends up well behind what's on screen slipped behind a thin object: not a hit
+  float conf = 1.0 - smoothstep(0.8 + zs * 0.02, 3.0 + zs * 0.08, zh - zs);
+  vec2 e = min(uv, 1.0 - uv);
+  conf *= smoothstep(0.0, 0.06, min(e.x, e.y));
+  float t = uB * H0.w / ((1.0 - uB) * H1.w + uB * H0.w) * L;
+  return vec4(uv, conf, t);
+}
 float beamAt(float z){
   float t = clamp((z + 4.15) / 8.65, 0.0, 1.0) * 15.0;
   int i = int(t); int j = min(i + 1, 15);
@@ -652,6 +752,7 @@ void main(){
   }
   float dist = length(V);
   V /= dist;
+  float jit = fract(ign(gl_FragCoord.xy) + uJit);
   vec2 uv0 = vXZ / uL.x, uv1 = vXZ / uL.y, uv2 = vXZ / uL.z;
   vec4 d0 = texture(uDeriv, vec3(uv0, 0.0));
   vec4 d1 = texture(uDeriv, vec3(uv1, 1.0));
@@ -695,8 +796,24 @@ void main(){
     float F = 0.02 + 0.98 * pow(1.0 - NdV, 5.0);
     F *= 1.0 - 0.4 * clamp(rough * 2.5, 0.0, 1.0) * smoothstep(0.6, 1.0, 1.0 - NdV);
     vec3 R = reflect(-V, n);
+    float Ry = R.y;
     R.y = abs(R.y);
     vec3 refl = textureLod(uEnv, envUV(R), clamp(log2(rough * 90.0), 0.0, 7.0)).rgb;
+    // Rocks, boat and buoy mirrored in the waves, traced in screen space over the sky reflection. Skipped where the
+    // reflection is too faint to matter (looking straight down, or under foam). Rougher water blurs it: the copy's
+    // mips stand in for the cone of reflected rays that a pixel's unresolved ripples spread.
+    vec2 span = uSsr.x > 0.0 && Ry > 0.0 && F * (1.0 - 0.9 * foam) > 0.06 ? skySpan() : vec2(-1.0);
+    if (span.x >= 0.0) {
+      float zh;
+      vec4 h = ssTrace(vWorld + R * 0.05, R, uSsr.z, jit, span + vec2(-0.03, 0.03), zh);
+      if (h.z > 0.0) {
+        float lod = clamp(log2(max(2.0 * rough * h.w * uRes.y / (2.0 * uTan.y * zh), 1.0)), 0.0, 5.0);
+        // what's traced already carries the haze of its own distance; take out what the water's haze will add back
+        float ha = 1.0 - exp(-dist * uHaze);
+        vec3 hz = textureLod(uAtmo, envUV(normalize(vec3(-V.x, 0.02, -V.z))), 0.0).rgb;
+        refl = mix(refl, max((sceneCol(h.xy, lod) - hz * ha) / max(1.0 - ha, 0.2), 0.0), h.z);
+      }
+    }
     vec3 H = normalize(L + V);
     float NdL = max(dot(n, L), 0.0);
     float NdH = max(dot(n, H), 0.0);
@@ -717,17 +834,40 @@ void main(){
     float k2 = pow(clamp(dot(V, Nm), 0.0, 1.0), 2.0);
     vec3 sss = uSSS * uSunColor * (k1 * 2.4 + k2 * 0.06 + NdL * 0.03);
 
-    // Where even the clearest channel is absorbed along the straight-down path (deep water, grazing views, or nothing
-    // underneath), the refracted scene can't show: skip its lookups.
     vec3 body = up + sss;
     float sMin = min(uSigmaT.r, min(uSigmaT.g, uSigmaT.b));
-    if (sMin * gap0 * dist / zw < 9.0) {
-      vec2 ruv = suv + n.xz * 0.045 * (1.0 - smoothstep(5.0, 150.0, zw));
-      float zs = linDepth(textureLod(uOpaqueDepth, ruv, 0.0).r, uNear, uFar);
-      if (zs < zw) { ruv = suv; zs = linDepth(textureLod(uOpaqueDepth, suv, 0.0).r, uNear, uFar); }
-      vec3 sc = textureLod(uOpaque, ruv, 0.0).rgb;
-      float thick = max(zs - zw, 0.0) * dist / zw;
-      vec3 Tr = exp(-uSigmaT * thick);
+    // Follow Snell's direction under the surface to the scene behind it. Aim once at the depth seen along the view
+    // ray, then again at the depth of whatever that first aim landed on, so shallow sand barely shifts and deep rock
+    // bends a lot. Light from below is dimmed along that refracted path, and also faded out as the view ray's own path
+    // through the water grows long (far or grazing views), where scattering leaves only the water's colour, as before;
+    // past that, the lookups are skipped.
+    float viewOD = sMin * gap0 * dist / zw;
+    if (viewOD < 9.0) {
+      vec3 Td = refract(-V, n, 0.7502);
+      float cy = max(-Td.y, 0.12);
+      vec2 ruv = projUV(vWorld + Td * min(gap0 * dist / zw * max(V.y, 0.0) / cy, 16.0));
+      float zs = sceneZ(ruv);
+      float tl = clamp((vWorld.y - viewPos(ruv, zs).y) / cy, 0.0, 16.0);
+      ruv = projUV(vWorld + Td * tl);
+      zs = sceneZ(ruv);
+      // Only something under the water can be seen through it: an aim that lands on the hull or a rock above the
+      // surface looks straight through instead, and one heading off screen eases back to straight through near the
+      // edge rather than snapping there.
+      vec3 Sp = viewPos(ruv, zs);
+      vec2 e = min(ruv, 1.0 - ruv);
+      float w = Sp.y < vWorld.y + 0.2 ? smoothstep(0.0, 0.08, min(e.x, e.y)) : 0.0;
+      float thick = mix(max(zs0 - zw, 0.0) * dist / zw, length(Sp - vWorld), w);
+      ruv = mix(suv, ruv, w);
+      zs = mix(zs0, zs, w);
+      // forward scattering and the ripples too small to resolve smear what lies deeper
+      float lod = clamp(log2(max(thick * (0.002 + 0.15 * rough) * uRes.y / (2.0 * uTan.y * zs), 1.0)), 0.0, 4.0);
+      vec3 sc;
+      if (uSsr.w > 0.5) {
+        // dispersion: red bends a little less than green, blue a little more
+        vec2 off = ruv - suv;
+        sc = vec3(sceneCol(suv + off * 0.985, lod).r, sceneCol(ruv, lod).g, sceneCol(suv + off * 1.015, lod).b);
+      } else sc = sceneCol(ruv, lod);
+      vec3 Tr = exp(-uSigmaT * thick) * (1.0 - smoothstep(4.5, 9.0, viewOD));
       body = sc * Tr + body * (1.0 - Tr);
     }
     col = mix(body, refl, F) + spec;
@@ -746,14 +886,30 @@ void main(){
     vec3 T = refract(I, n, 1.333);
     vec3 R = reflect(I, n);
     vec3 below = uwScatter(R, max(-vWorld.y, 0.0) + 2.0);
-    if (dot(T, T) < 1e-4) {
+    bool tir = dot(T, T) < 1e-4;
+    float Ft = tir ? 1.0 : 0.02 + 0.98 * pow(1.0 - max(dot(T, -n), 0.0), 5.0);
+    // Outside Snell's window the underside is a mirror: trace the seabed, rocks and hull in it, dimmed and hazed
+    // by the water along the reflected path.
+    if (uSsr.x > 0.0 && Ft * (1.0 - 0.8 * foam) > 0.04) {
+      float zh;
+      vec4 h = ssTrace(vWorld + R * 0.05, R, 90.0, jit, vec2(-1.0, 2.0), zh);
+      if (h.z > 0.0) {
+        vec3 Tr = exp(-uSigmaT * h.w);
+        below = mix(below, textureLod(uOpaque, h.xy, 0.0).rgb * Tr + below * (1.0 - Tr), h.z);
+      }
+    }
+    if (tir) {
       col = below;
     } else {
-      float cosT = max(dot(T, -n), 0.0);
-      float Ft = 0.02 + 0.98 * pow(1.0 - cosT, 5.0);
       vec3 Tu = T; Tu.y = max(Tu.y, 0.0);
       vec3 sky = textureLod(uEnv, envUV(normalize(Tu + vec3(0.0, 0.001, 0.0))), 1.0).rgb;
       sky += uSunColor * pow(max(dot(T, L), 0.0), 900.0) * 6.0;
+      // inside the window: the hull and rocks above the surface, bent by the refraction
+      if (uSsr.x > 0.0) {
+        float zh;
+        vec4 h = ssTrace(vWorld + T * 0.05, T, uSsr.z, jit, vec2(-1.0, 2.0), zh);
+        if (h.z > 0.0) sky = mix(sky, textureLod(uOpaque, h.xy, 0.0).rgb, h.z);
+      }
       col = sky * (1.0 - Ft) + below * Ft;
     }
     vec3 fb = uUwCol * 2.5 + uSunColor * 0.03 * max(L.y, 0.0);
@@ -1228,6 +1384,48 @@ void main(){
   o = vec4(res, clamp(px, -400.0, 400.0));
 }`;
 
+// One texel per 8 screen columns: the lowest and highest points on screen (uv.y) of anything standing above the
+// water in those columns, or -1 where there's nothing above the water to reflect. The water's reflection trace reads
+// it to skip open sea outright, and to march each ray only over the stretch where it can meet something.
+const FS_SKYLINE = `
+uniform sampler2D uDepth;
+uniform vec3 uCam;
+uniform vec3 uFwd;
+uniform vec3 uRight;
+uniform vec3 uUp;
+uniform vec2 uTan;
+uniform float uNear;
+uniform float uFar;
+uniform float uHs;
+out vec4 o;
+ivec2 sz;
+// is the scene at this column and screen height something standing above the lowest wave trough?
+bool above(int x, float cx, float v){
+  float d = texelFetch(uDepth, ivec2(x, int(v * float(sz.y))), 0).r;
+  if (d >= 1.0) return false;
+  float z = 2.0 * uNear * uFar / (uFar + uNear - (d * 2.0 - 1.0) * (uFar - uNear));
+  return uCam.y + z * (uFwd.y + cx * uTan.x * uRight.y + (v * 2.0 - 1.0) * uTan.y * uUp.y) > -0.6 - 0.55 * uHs;
+}
+void main(){
+  sz = textureSize(uDepth, 0);
+  float top = -1.0, bot = 2.0;
+  for (int i = 0; i < 4; i++) {
+    int x = int(gl_FragCoord.x) * 8 + i * 2 + 1;
+    if (x >= sz.x) break;
+    float cx = (float(x) + 0.5) / float(sz.x) * 2.0 - 1.0;
+    for (int j = 63; j >= 0; j--) {   // highest: down from the top to the first find
+      float v = (float(j) + 0.5) / 64.0;
+      if (v <= top) break;
+      if (above(x, cx, v)) { top = v; break; }
+    }
+    for (int j = 0; j < 64; j++) {    // lowest: up from the bottom to the first find
+      float v = (float(j) + 0.5) / 64.0;
+      if (v >= bot) break;
+      if (above(x, cx, v)) { bot = v; break; }
+    }
+  }
+  o = vec4(top, top < 0.0 ? -1.0 : bot, 0.0, 1.0);
+}`;
 const FS_DOWN = `
 in vec2 vUv;
 uniform sampler2D uSrc;
@@ -1734,6 +1932,7 @@ const P = {
   rays: program(VS_FULL, UW + FS_RAYS, 'light shafts'),
   comp: program(VS_FULL, UW + FS_COMP, 'composite'),
   down: program(VS_FULL, FS_DOWN, 'bloom down'),
+  skyline: program(VS_FULL, FS_SKYLINE, 'reflection skyline'),
   up: program(VS_FULL, FS_UP, 'bloom up'),
   final: program(VS_FULL, CO + FS_FINAL, 'final'),
   rb: program(VS_FULL, OC + FS_RB, 'readback'),
@@ -1744,10 +1943,10 @@ const P = {
 
 /* ---------------- quality ---------------- */
 const QUAL = {
-  low: { N: 128, M: 16, spray: 96, dpr: 1.0, rays: 12, wakeN: 160, wakeDx: 0.85, wakeP: 5, wakeHz: 30, aniso: 2 },
-  medium: { N: 128, M: 16, spray: 128, dpr: 1.35, rays: 16, wakeN: 192, wakeDx: 0.72, wakeP: 5, wakeHz: 30, aniso: 4 },
-  high: { N: 256, M: 24, spray: 192, dpr: 1.75, rays: 20, wakeN: 256, wakeDx: 0.6, wakeP: 6, wakeHz: 60, aniso: 8 },
-  ultra: { N: 256, M: 32, spray: 256, dpr: 2.25, rays: 24, wakeN: 320, wakeDx: 0.55, wakeP: 6, wakeHz: 60, aniso: 16 },
+  low: { N: 128, M: 16, spray: 96, dpr: 1.0, rays: 12, wakeN: 160, wakeDx: 0.85, wakeP: 5, wakeHz: 30, aniso: 2, ssr: [8, 5, 300, 0] },
+  medium: { N: 128, M: 16, spray: 128, dpr: 1.35, rays: 16, wakeN: 192, wakeDx: 0.72, wakeP: 5, wakeHz: 30, aniso: 4, ssr: [10, 5, 500, 0] },
+  high: { N: 256, M: 24, spray: 192, dpr: 1.75, rays: 20, wakeN: 256, wakeDx: 0.6, wakeP: 6, wakeHz: 60, aniso: 8, ssr: [18, 5, 800, 1] },
+  ultra: { N: 256, M: 32, spray: 256, dpr: 2.25, rays: 24, wakeN: 320, wakeDx: 0.55, wakeP: 6, wakeHz: 60, aniso: 16, ssr: [26, 5, 1200, 1] },
 };
 const AUTO_Q = MOBILE ? 'medium' : 'high';
 
@@ -1801,8 +2000,8 @@ env.fbo = fbo([env.tex, env.atmo]);
 let RT = null;
 function freeRT() {
   if (!RT) return;
-  [RT.hdr, RT.depth, RT.copyC, RT.copyD, RT.comp, RT.rays, ...RT.bloom.map((b) => b.tex)].forEach((t) => gl.deleteTexture(t));
-  [RT.sceneFbo, RT.copyFbo, RT.compFbo, RT.partFbo, RT.raysFbo, ...RT.bloom.map((b) => b.fbo)].forEach((f) => gl.deleteFramebuffer(f));
+  [RT.hdr, RT.depth, RT.copyC, RT.copyD, RT.blur, RT.skyl, RT.comp, RT.rays, ...RT.bloom.map((b) => b.tex)].forEach((t) => gl.deleteTexture(t));
+  [RT.sceneFbo, RT.copyFbo, RT.blurFbo, RT.skylFbo, RT.compFbo, RT.partFbo, RT.raysFbo, ...RT.bloom.map((b) => b.fbo)].forEach((f) => gl.deleteFramebuffer(f));
 }
 function allocRT(w, h) {
   freeRT();
@@ -1813,7 +2012,11 @@ function allocRT(w, h) {
   const bloom = []; let bw = w, bh = h;
   for (let i = 0; i < 6; i++) { bw = Math.max(2, bw >> 1); bh = Math.max(2, bh >> 1); const t = tex2D(bw, bh, PK); bloom.push({ tex: t, fbo: fbo([t]), w: bw, h: bh }); }
   const rw = Math.max(2, w >> 1), rh = Math.max(2, h >> 1), rays = tex2D(rw, rh, gl.RGBA16F);
-  RT = { w, h, hdr, depth, copyC, copyD, comp, bloom, rays, rw, rh, raysFbo: fbo([rays]), sceneFbo: fbo([hdr], depth), copyFbo: fbo([copyC], copyD), compFbo: fbo([comp]), partFbo: fbo([comp], depth) };
+  // A half-resolution, mip-mapped copy of the scene for blurred reflections and refraction. Half floats here, because
+  // some drivers can only build mips of packed floats on the CPU.
+  const blur = tex2D(rw, rh, gl.RGBA16F, { levels: Math.min(5, Math.floor(Math.log2(Math.max(rw, rh))) + 1) });
+  const sw = Math.ceil(w / 8), skyl = tex2D(sw, 1, gl.RGBA16F);
+  RT = { w, h, hdr, depth, copyC, copyD, blur, skyl, sw, comp, bloom, rays, rw, rh, raysFbo: fbo([rays]), blurFbo: fbo([blur]), skylFbo: fbo([skyl]), sceneFbo: fbo([hdr], depth), copyFbo: fbo([copyC], copyD), compFbo: fbo([comp]), partFbo: fbo([comp], depth) };
 }
 
 const RBW = 44;
@@ -2516,7 +2719,7 @@ function frameUniforms() {
     uL: [LC[0], LC[1], LC[2], sim.N], uDisp: sim.disp[sim.cur], uDeriv: sim.deriv, uCaus: sim.caus, uEnv: env.tex, uAtmo: env.atmo,
     uWindDir: wv, uU: SP.U, uSea: SP.B / 12, uHs: SP.Hs, uSlopeVar: [SP.sv[0] * SP.amp[0] ** 2, SP.sv[1] * SP.amp[1] ** 2, SP.sv[2], 0], uFoamW: 0.2,
     uHaze: SP.haze, uOvercast: SP.overcast, uCloud: SP.cloud, uCloudOff: [wv[0] * simTime * 0.006, wv[1] * simTime * 0.006],
-    uFrame: frameNo, uRays: Q.rays, uRayK: 0.09, uSunI: SUN_I, uLens: LENS,
+    uFrame: frameNo, uRays: Q.rays, uRayK: 0.09, uSunI: SUN_I, uLens: LENS, uSsr: Q.ssr, uJit: (frameNo * 0.6180339887) % 1,
     uWakeTex: wake.der, uWakeRect: [wake.ox * wake.dx, wake.oz * wake.dx, wake.N * wake.dx, BOAT.ready && wake.placed ? 1 : 0],
     uBoatInv: BOAT.Minv, uBoatOn: BOAT.ready ? 1 : 0, uBeamA: BOAT.beam,
   };
@@ -2629,13 +2832,17 @@ function render(dt) {
   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, RT.sceneFbo); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, RT.copyFbo);
   gl.invalidateFramebuffer(gl.DRAW_FRAMEBUFFER, INV_SCENE);
   gl.blitFramebuffer(0, 0, RT.w, RT.h, 0, 0, RT.w, RT.h, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+  bindNew(RT.blurFbo, RT.rw, RT.rh);
+  use(P.down, { uSrc: RT.copyC, uTexel: [1 / RT.w, 1 / RT.h], uKaris: 0 }); tri();
+  bindTex(gl.TEXTURE_2D, RT.blur); gl.generateMipmap(gl.TEXTURE_2D);
+  if (Q.ssr[0] > 0) { bindNew(RT.skylFbo, RT.sw, 1); use(P.skyline, F); use(P.skyline, { uDepth: RT.copyD }); tri(); }
 
   /* ocean */
   pm('ocean');
   bind(RT.sceneFbo, RT.w, RT.h);
   selectOcean(F.uCam, frustum(F.uVP), 1.3 * SP.Hs + 2);
   use(P.ocean, F);
-  use(P.ocean, { uOpaque: RT.copyC, uOpaqueDepth: RT.copyD, uMorph: MORPH });
+  use(P.ocean, { uOpaque: RT.copyC, uOpaqueDepth: RT.copyD, uOpaqueBlur: RT.blur, uSkyline: RT.skyl, uMorph: MORPH });
   bindVAO(oceanVao);
   gl.drawElementsInstanced(gl.TRIANGLES, gridCount, gl.UNSIGNED_SHORT, 0, instCount);
 
