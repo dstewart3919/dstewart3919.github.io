@@ -245,6 +245,6 @@ Predator.step('camera','car camera rigs',function(dt,t,P){ const on=P.camMode===
 Predator.busyIf('vehicles',function(P){ return this.carLoading?'loading the car':''; });
 Predator.freshIf('vehicles',function(){ this.carSim=null; this.rigsReady=false; this.rigCur=null; });
 Object.assign(GameEngine,{ passVehicles(X){ const {P,geoOn,fin,U,g}=X; if(!geoOn||!fin||!this.carOn) return; target(g); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); this.vehDraw(P,U,false); this.pm('car'); },
-  passRigStat(X){ if(this.stat&&this.stat!==this._statX){ const ex=[this.carHud(),this.rigHud(),this.fallsHud()].filter(Boolean); if(ex.length) this.stat+=' || '+ex.join(' \u00b7 '); this._statX=this.stat; } } });
+  passRigStat(X){ if(this.stat&&this.stat!==this._statX){ const ex=[this.carHud(),this.rigHud(),this.fallsHud(),this.seaHud?this.seaHud():''].filter(Boolean); if(ex.length) this.stat+=' || '+ex.join(' \u00b7 '); this._statX=this.stat; } } });
 Predator.pass({fn:'passVehicles',sys:'vehicles',label:'car',reads:'P geoOn fin U g',makes:'',at:101});
 Predator.pass({fn:'passRigStat',sys:'gui',label:null,reads:'',makes:'',at:165});
