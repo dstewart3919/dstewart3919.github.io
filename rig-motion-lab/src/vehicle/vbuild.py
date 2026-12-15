@@ -32,6 +32,8 @@ def sheet_of(vid): return glob.glob('%s/*/%s_*.jpg' % (SHEETS, vid))[0]
 
 # ------------------------------------------------------------------ 1-2: views and registration
 def split_views(img, spec):
+    if spec.get('seg2'):                                          # floating craft: edge + local-backdrop segmentation (keeps thin light fins)
+        import vseg; return vseg.split_views2(img, spec)
     FLOAT_GC[0] = bool(spec.get('shadow_soft')); GC_DIL[0] = int(spec.get('gc_band', 15 if spec.get('shadow_soft') else 0))
     fg, _ = BW.segment(img, spec.get('shadow_dl', 115), spec.get('peel', 10)); Hh, W = fg.shape
     n, lb, st, cen = cv2.connectedComponentsWithStats(fg, 8); big = st[1:, 4].max()

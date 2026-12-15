@@ -15,7 +15,10 @@ DIRV = ['side', 'side', 'top', 'under', 'front', 'back']; DIRS = np.array([(1, 0
 
 class Sheet:
     def __init__(s, vid, spec):
-        s.vid = vid; s.spec = spec; s.img = cv2.imread(VB.sheet_of(vid)); s.fg, s.v = VB.split_views(s.img, spec)
+        s.vid = vid; s.spec = spec; s.img = cv2.imread(VB.sheet_of(vid))
+        if spec.get('seg2') and spec.get('fix_rot', True):
+            import vseg; s.img, s.turned = vseg.fix_rot(s.img, spec)
+        s.fg, s.v = VB.split_views(s.img, spec)
         s.reg = VB.Reg(s.v, spec['length'], spec.get('front_left', True)); s.L = spec['length']
         if spec.get('span_reg'): s.reg.span_reg()
     # pixel -> metres, per view (inverse of Reg.px)

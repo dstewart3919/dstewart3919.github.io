@@ -1,0 +1,265 @@
+"""Jet template v3 (clean airframe): fuselage loft as v2; wings / tailplanes = thin plates cut from the plan view (outside the fuselage),
+set on the dihedral line measured in the front view; fins = the side-view profile above the spine, extruded thin and canted to the lines
+fitted to each fin in the back (or front) view (one, two or more fins). No stores / gear (clean, gear-up).
+Jet / fighter template (also space fighters). Measurements from the sheet:
+  side view: fuselage top / bottom line per station (fins, stores and gear clipped off: the top line is capped at the canopy / spine
+             height, the bottom line is median-filtered), canopy span (dark, cool pixels above the spine);
+  top view: fuselage half-width per station (plan width, capped at the fuselage width found in the front view);
+  front view: fuselage width (narrowest central run between wing and belly), wing / fin / store silhouette.
+Parts: fuselage = loft of superellipse sections (smooth, closed); airframe = exact intersection of the side, plan and front silhouettes
+(wings, fins, tailplanes, intakes, nacelles, stores, gear) minus the fuselage's own box, bevelled. Glass = dark canopy faces."""
+import numpy as np, cv2
+from scipy.ndimage import median_filter
+import tmpl as TM
+
+def _runs(col):
+    idx = np.nonzero(col)[0]
+    if not len(idx): return []
+    br = np.nonzero(np.diff(idx) > 1)[0]; st = np.r_[idx[0], idx[br + 1]]; en = np.r_[idx[br], idx[-1]]; return list(zip(st, en))
+
+def _blur(a, s): return cv2.GaussianBlur(np.asarray(a, np.float32).reshape(1, -1), (0, 0), s).ravel()
+
+
+def _band_width(sh, view, ylo, yhi, hmid):
+    F = sh.v[view]; Fm = F['m']; r = sh.reg; sc = r.sf if view == 'front' else r.sb; xc = int(round((F['x0'] + F['x1']) / 2)); ws = []
+    for y in np.linspace(ylo + 0.2 * (yhi - ylo), yhi - 0.15 * (yhi - ylo), 12):
+        row = int(round(sh.front_row(y, view)))
+        if not (F['y0'] <= row <= F['y1']) or not Fm[row, xc]: continue
+        a = xc; b = xc
+        while a > 0 and Fm[row, a - 1]: a -= 1
+        while b < Fm.shape[1] - 1 and Fm[row, b + 1]: b += 1
+        ws.append((b - a + 1) * sc / 2)
+    return float(np.min(ws)) if ws else None
+
+def _cr(a, b): return a[0] * b[1] - a[1] * b[0]
+
+def _tri(P):
+    """ear clipping of a simple polygon (list of 2D points, any orientation) -> index triangles"""
+    P = np.asarray(P, float); n = len(P); idx = list(range(n))
+    if 0.5 * np.sum(P[:, 0] * np.roll(P[:, 1], -1) - np.roll(P[:, 0], -1) * P[:, 1]) < 0: idx = idx[::-1]
+    T = []; guard = 0
+    def inside(p, a, b, c):
+        d1 = _cr(b - a, p - a); d2 = _cr(c - b, p - b); d3 = _cr(a - c, p - c); return d1 >= 0 and d2 >= 0 and d3 >= 0
+    while len(idx) > 3 and guard < 10000:
+        guard += 1; m = len(idx); ok = False
+        for k in range(m):
+            i0, i1, i2 = idx[(k - 1) % m], idx[k], idx[(k + 1) % m]; a, b, c = P[i0], P[i1], P[i2]
+            if _cr(b - a, c - b) <= 1e-12: continue
+            if any(inside(P[j], a, b, c) for j in idx if j not in (i0, i1, i2)): continue
+            T.append((i0, i1, i2)); idx.pop(k); ok = True; break
+        if not ok: idx.pop(0)                                     # degenerate: drop a vertex rather than loop
+    if len(idx) == 3: T.append(tuple(idx))
+    return T
+
+def _slab(P2, lift, t):
+    """closed thin slab over a 2D polygon P2 [(u, v)]: lift(u, v) -> 3D mid-surface point, offset +-t/2 along the slab normal axis"""
+    P2 = np.asarray(P2, float); n = len(P2); T = _tri(P2)
+    top = np.array([lift(u, v, +t / 2) for u, v in P2]); bot = np.array([lift(u, v, -t / 2) for u, v in P2]); V = np.vstack([top, bot]); F = []
+    for a, b, c in T: F.append((a, b, c, -1)); F.append((n + c, n + b, n + a, -1))
+    for i in range(n): j = (i + 1) % n; F.append((i, n + i, n + j, j))
+    V = np.asarray(V, float); F = np.asarray(F, int)
+    # orient outward: signed volume must be positive
+    tri = [(f[0], f[1], f[2]) for f in F if f[3] < 0] + [x for f in F if f[3] >= 0 for x in ((f[0], f[1], f[2]), (f[0], f[2], f[3]))]
+    vol = sum(np.dot(V[a], np.cross(V[b], V[c])) for a, b, c in tri)
+    if vol < 0: F = np.array([(f[2], f[1], f[0], -1) if f[3] < 0 else (f[3], f[2], f[1], f[0]) for f in F], int)
+    return V, F
+
+def _poly(mask, eps):
+    cs, _ = cv2.findContours(mask.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    if not cs: return None
+    c = max(cs, key=cv2.contourArea); a = cv2.approxPolyDP(c, eps, True)[:, 0, :].astype(float); return a if len(a) >= 3 else None
+
+def span_px(M):
+    ys = np.nonzero(M.any(1))[0]; return (ys.max() - ys.min() + 1) if len(ys) else 1
+
+def _symm(V):
+    """plan views of a symmetric craft: keep what both halves agree on (stores / leaks on one side drop out); centre = the body's mid line"""
+    M = V['m']; cols = np.arange(V['x0'], V['x1'] + 1); mids = []
+    for c in cols[len(cols) // 4: 3 * len(cols) // 4]:
+        rr = np.nonzero(M[:, c])[0]
+        if len(rr): mids.append(0.5 * (rr.min() + rr.max()))
+    if not mids: return
+    c2 = 2 * float(np.median(mids)); rows = np.arange(M.shape[0]); src = np.clip(np.round(c2 - rows).astype(int), 0, M.shape[0] - 1)
+    Ms = M & M[src]; ys, xs = np.nonzero(Ms)
+    if len(ys) > 0.6 * M.sum(): V['m'] = Ms.astype(M.dtype); V.update(y0=ys.min(), y1=ys.max())
+
+def parts(sh, spec):
+    if spec.get('symm', True): _symm(sh.v['top'])
+    r = sh.reg; L = r.L; V = sh.v['side']; S = V['m']; x0, x1, y0, y1 = V['x0'], V['x1'], V['y0'], V['y1']; meas = {}
+    # ---- side profile: per column the longest run is the fuselage (stores / gear hang below as their own runs)
+    cols = np.arange(x0, x1 + 1); top = np.full(len(cols), np.nan); bot = np.full(len(cols), np.nan)
+    for i, c in enumerate(cols):
+        rr = _runs(S[:, c])
+        if rr:
+            while len(rr) > 1 and rr[-1][0] - rr[-2][1] < 0.03 * (y1 - y0): rr = rr[:-2] + [(rr[-2][0], rr[-1][1])]
+            a, b = max(rr, key=lambda q: q[1] - q[0]); top[i] = sh.side_m(0, a)[1] + 0.5 * r.spx; bot[i] = sh.side_m(0, b)[1] - 0.5 * r.spx
+    ok = ~np.isnan(top); zc = np.array([sh.side_m(c, 0)[0] for c in cols])[ok]; top = top[ok]; bot = bot[ok]; o = np.argsort(zc); zc, top, bot = zc[o], top[o], bot[o]
+    n = len(zc); u = (zc - zc.min()) / max(np.ptp(zc), 1e-6)            # 0 = tail, 1 = nose
+    spine = np.median(top[(u > 0.3) & (u < 0.55)]); canopy = top[u > 0.45].max() if (u > 0.45).any() else spine
+    cap = np.where(u > 0.45, canopy, spine + spec.get('spine_tol', 0.04) * (canopy - spine + 1e-6))
+    yt = np.minimum(top, cap); yb = median_filter(bot, size=max(5, int(0.12 * n) | 1), mode='nearest'); yb = np.maximum(yb, bot)
+    ends = np.clip(np.maximum((u - 0.82) / 0.1, (0.06 - u) / 0.05), 0, 1); yb = ends * median_filter(bot, size=5, mode='nearest') + (1 - ends) * yb   # nose / tail follow the real profile
+    hmid = np.median((yt - yb)[(u > 0.3) & (u < 0.6)])
+    yb = np.maximum(yb, yt - spec.get('fus_hmax', 1.15) * hmid)                       # belly stores / gear do not deepen the fuselage
+    yt = _blur(median_filter(yt, size=max(5, int(0.05 * n) | 1), mode='nearest'), 2.5); yb = _blur(median_filter(yb, size=9, mode='nearest'), 2.5)
+    # ---- front view: fuselage width = narrowest central run inside the fuselage height band
+    F = sh.v['front']; Fm = F['m']; xc = int(round((F['x0'] + F['x1']) / 2)); yc_lo, yc_hi = np.median(yb), np.median(yt)
+    widths = []
+    for y in np.linspace(yc_lo + 0.2 * (yc_hi - yc_lo), yc_hi - 0.15 * (yc_hi - yc_lo), 12):
+        row = int(round(sh.front_row(y)))
+        if not (F['y0'] <= row <= F['y1']) or not Fm[row, xc]: continue
+        a = xc; b = xc
+        while a > 0 and Fm[row, a - 1]: a -= 1
+        while b < Fm.shape[1] - 1 and Fm[row, b + 1]: b += 1
+        widths.append((b - a + 1) * r.sf / 2)
+    Wf = float(np.min(widths)) if widths else 0.5 * hmid
+    Wf = float(np.clip(Wf, 0.35 * hmid, spec.get('fus_wmax', 1.3) * hmid))
+    Wb = _band_width(sh, 'back', yc_lo, yc_hi, hmid) or Wf; Wb = float(np.clip(Wb, Wf, spec.get('fus_wmax_rear', 2.2) * hmid)); meas['fus_w_rear'] = round(Wb, 3)
+    # ---- plan: half-width per station, capped at the fuselage half-width
+    T = sh.v['top']; Tm = T['m']; tz = []; tw = []
+    for c in range(T['x0'], T['x1'] + 1):
+        rr = np.nonzero(Tm[:, c])[0]
+        if len(rr):
+            z_, xa = sh.top_m(c, rr.min()); _, xb = sh.top_m(c, rr.max()); tz.append(z_); tw.append(abs(xb - xa) / 2)
+    tz = np.array(tz); tw = np.array(tw); o2 = np.argsort(tz); tz, tw = tz[o2], tw[o2]
+    nz = spec.get('stations', 110); z0, z1 = max(zc.min(), tz.min()), min(zc.max(), tz.max()); uu = np.linspace(0, 1, nz)
+    Z = z0 + (z1 - z0) * (0.6 * uu + 0.4 * (0.5 - 0.5 * np.cos(np.pi * uu)))
+    YT = np.interp(Z, zc, yt); YB = np.interp(Z, zc, yb); HW = np.minimum(np.interp(Z, tz, tw), Wf + (Wb - Wf) * np.clip((0.55 - (Z - z0) / (z1 - z0)) / 0.25, 0, 1) * (1 if not r.fl else 1))
+    HW = np.minimum(HW, 0.75 * (YT - YB) + 0.02 * L * (Z < z0 + 0.15 * (z1 - z0)))  # no flat-plate fuselage where the wing roots make the plan wide
+    HW = _blur(median_filter(HW, size=7, mode='nearest'), 1.5)
+    # nose: ease to a point over the first few %; tail: keep the nozzle open-ish (rounded cap)
+    dn = (Z - z0) / (z1 - z0); en = np.clip(dn / spec.get('nose_round', 0.03), 0, 1); en = 0.15 + 0.85 * np.sqrt(1 - (1 - en) ** 2)
+    ln = (z1 - Z) / (z1 - z0); el = np.clip(ln / 0.015, 0, 1); el = 0.6 + 0.4 * np.sqrt(1 - (1 - el) ** 2)
+    sc_ = np.where(Z < 0.5 * (z0 + z1), el, en) if not r.fl else np.where(Z > 0.5 * (z0 + z1), np.clip(((z1 - Z) / (z1 - z0)) / spec.get('nose_round', 0.03), 0, 1), 1.0)
+    # (front_left sheets: nose at +Z) -> use one rule: nose = +Z end
+    dnose = (z1 - Z) / (z1 - z0); dtail = (Z - z0) / (z1 - z0)
+    e_n = np.sqrt(1 - (1 - np.clip(dnose / spec.get('nose_round', 0.03), 0, 1)) ** 2); e_t = np.sqrt(1 - (1 - np.clip(dtail / 0.015, 0, 1)) ** 2)
+    sc_ = np.minimum(0.12 + 0.88 * e_n, 0.55 + 0.45 * e_t)
+    YC = 0.5 * (YT + YB); HH = 0.5 * (YT - YB) * sc_; HW = HW * sc_
+    wn = np.clip(1 - dnose / spec.get('nose_circ', 0.15), 0, 1) ** 0.7; gm = np.sqrt(np.maximum(HW * HH, 1e-9))   # nose cone: round, not a blade / beak
+    HW = HW * (1 - wn) + wn * gm; HH = HH * (1 - wn) + wn * gm
+    ns = spec.get('ring', 40); th = np.linspace(0, 2 * np.pi, ns, endpoint=False); pe = 2.0 / spec.get('superellipse', 2.6)
+    cx_, sy_ = np.sign(np.cos(th)) * np.abs(np.cos(th)) ** pe, np.sign(np.sin(th)) * np.abs(np.sin(th)) ** pe
+    Vf = []
+    for z, yc, hh, hw in zip(Z, YC, HH, HW): Vf += [(hw * a, yc + hh * b, z) for a, b in zip(cx_, sy_)]
+    Vf = np.array(Vf, float); Ff = []
+    for i in range(nz - 1):
+        for j in range(ns): a = i * ns + j; b = i * ns + (j + 1) % ns; Ff.append((a, b, b + ns, a + ns))
+    c0 = len(Vf); Vf = np.vstack([Vf, Vf[:ns].mean(0), Vf[-ns:].mean(0)])
+    for j in range(ns): Ff.append((c0, (j + 1) % ns, j, -1)); Ff.append((c0 + 1, (nz - 1) * ns + j, (nz - 1) * ns + (j + 1) % ns, -1))
+    meshes = {'fus': (Vf, np.array(Ff, int))}
+    # fuselage box (what the airframe hull gives up to the loft): the same stations, rectangular, a hair inside the loft's extents
+    Vb = []
+    for z, yt_, yb_, hw in zip(Z, YC + HH, YC - HH, HW): Vb += [(hw * 0.97, yt_ * 1.0 - 0.0, z), (-hw * 0.97, yt_, z), (-hw * 0.97, yb_, z), (hw * 0.97, yb_, z)]
+    Vb = np.array(Vb, float); Fb = []
+    for i in range(nz - 1):
+        for j in range(4): a = i * 4 + j; b = i * 4 + (j + 1) % 4; Fb.append((a, b, b + 4, a + 4))
+    Fb.append((3, 2, 1, 0)); k = (nz - 1) * 4; Fb.append((k, k + 1, k + 2, k + 3)); meshes['fusbox'] = (Vb, np.array(Fb, int))
+    # ---- clean airframe (v3): wings / tailplanes from the plan, fins from side profile x back-view lines
+    Fm = sh.v['front']['m']; F = sh.v['front']; BK = sh.v['back']; Bm = BK['m']
+    pk = dict(slot='MAT_V01_hull_paint', paint='project', best_facing=True, min_dot=0.3, erode=3, second_min=0.6, thr=dict(side=0.3, top=0.3, under=0.3, front=0.3, back=0.3), hole_tolerant=True)
+    parts = [dict(name='fuselage', base={'type': 'mesh', 'key': 'fus'}, smooth=50, slot='MAT_V01_hull_paint', paint='project', best_facing=True,
+                  min_dot=0.5, erode=5, second_min=0.6, view_bias={'front': -0.3, 'back': -0.3, 'side': 0.05}, thr=dict(side=0.4, top=0.4, under=0.4, front=0.5, back=0.5), flat_from='side')]
+    # dihedral: per front-view column outside the fuselage, centre of the run nearest the wing plane (tracked outward), fitted per side
+    xs_f = np.array([sh.front_m(c, F['y0'])[0] for c in range(Fm.shape[1])]); xc = int(round((F['x0'] + F['x1']) / 2)); yw0 = float(np.median(YC) - 0.15 * hmid)
+    fits = {}
+    for side_ in (1, -1):
+        prev = sh.front_row(yw0); pts = []
+        for c in (range(xc, Fm.shape[1]) if side_ > 0 else range(xc, -1, -1)):
+            if abs(xs_f[c]) < 1.05 * Wf: continue
+            rr = _runs(Fm[:, c])
+            if not rr: continue
+            p, q = min(rr, key=lambda w: max(w[0] - prev, prev - w[1], 0))
+            if max(p - prev, prev - q, 0) > max(0.25 * hmid / r.sf, 4) or (q - p) * r.sf > 0.5 * hmid: continue
+            prev = 0.7 * prev + 0.3 * 0.5 * (p + q); pts.append((abs(xs_f[c]), sh.front_m(c, 0.5 * (p + q))[1]))
+        if len(pts) > 8:
+            pts = np.array(pts); A = np.c_[np.ones(len(pts)), pts[:, 0]]; cf = np.linalg.lstsq(A, pts[:, 1], rcond=None)[0]
+            cf[1] = float(np.clip(cf[1], -0.3, 0.3)); fits[side_] = cf
+    if not fits: fits = {1: np.array([yw0, 0.0]), -1: np.array([yw0, 0.0])}
+    for s_ in (1, -1): fits.setdefault(s_, fits[-s_])
+    yw_root = 0.5 * (fits[1][0] + fits[-1][0] + Wf * (fits[1][1] + fits[-1][1]))
+    yw_root = float(np.clip(yw_root, float(np.median(YB)) + 0.1 * hmid, float(np.median(YT)) - 0.1 * hmid))
+    for s_ in (1, -1): fits[s_][0] = yw_root - fits[s_][1] * Wf
+    # plan pieces outside the fuselage
+    T = sh.v['top']; Tm = T['m'].copy(); H_, W_ = Tm.shape; ys_, xs_ = np.nonzero(Tm)
+    zz = np.array([sh.top_m(u, 0)[0] for u in range(W_)]); xx = np.array([sh.top_m(T['x0'], v)[1] for v in range(H_)])
+    HWp = np.interp(zz, Z, HW, left=0, right=0)
+    out = Tm & (np.abs(xx)[:, None] > 0.8 * HWp[None, :]); out = cv2.morphologyEx(out.astype(np.uint8), cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+    ks = max(int(0.035 * span_px(Tm)), 5); out = cv2.morphologyEx(out, cv2.MORPH_OPEN, np.ones((ks, 1), np.uint8))   # stores / pylons: narrow across the span
+    span = max(np.ptp(xx[ys_]), 1e-6); tot = out.sum(); wings = []
+    n_, lb, st, _ = cv2.connectedComponentsWithStats(out, 8)
+    for i in range(1, n_):
+        if st[i, 4] < spec.get('wing_min', 0.04) * max(tot, 1): continue
+        w_m = st[i, 3] * r.st                                        # extent across the span (m)
+        if w_m < 0.06 * span: continue                               # a thin strip along the body is a canted fin's plan or a strake
+        pm = cv2.morphologyEx(cv2.morphologyEx((lb == i).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8)), cv2.MORPH_OPEN, np.ones((7, 7), np.uint8)) > 0
+        if spec.get('wing_fill_body', True):                         # run the plate in to the centre line so it roots inside the fuselage
+            rows_ = np.nonzero(pm.any(1))[0]; ctr = int(round(np.interp(0.0, xx[::-1], np.arange(H_)[::-1]))) if xx[0] > xx[-1] else int(round(np.interp(0.0, xx, np.arange(H_))))
+            for c in np.nonzero(pm.any(0))[0]:
+                rr = np.nonzero(pm[:, c])[0]; lo, hi = rr.min(), rr.max()
+                if abs(ctr - lo) < abs(ctr - hi): pm[min(ctr, lo):lo + 1, c] = True
+                else: pm[hi:max(ctr, hi) + 1, c] = True
+        P = _poly(pm, spec.get('wing_eps', 3.0))
+        if P is None: continue
+        zx = [sh.top_m(u, v) for u, v in P]; side_ = 1 if np.mean([x for _, x in zx]) > 0 else -1; cf = fits[side_]
+        zmid = np.mean([z for z, _ in zx]); is_tail = (zmid - z0) / (z1 - z0) < 0.3 if not r.fl else (zmid - z0) / (z1 - z0) < 0.3
+        dy = 0.0
+        if is_tail:                                                   # tailplane: at the side-view thin band height near the tail, else the wing height
+            dy = spec.get('tail_dy', 0.0) * hmid
+        tw_ = spec.get('wing_t', 0.045) * hmid * (0.7 if is_tail else 1.0)
+        V_, F_ = _slab([(z, x) for z, x in zx], lambda z, x, o, cf=cf, dy=dy: (x, cf[0] + cf[1] * abs(x) + dy + o, z), tw_)
+        k = 'wing%d' % len(wings); meshes[k] = (V_, F_); wings.append(k)
+        parts.append(dict(name=k, base={'type': 'mesh', 'key': k}, bevel=dict(w=0.25 * tw_, seg=1, angle=35), **pk))
+    # fins: back-view mask above the fuselage top at the tail; one line per connected piece
+    ytail = float(np.max(YT[(Z - z0) / (z1 - z0) < 0.35])) if ((Z - z0) / (z1 - z0) < 0.35).any() else float(np.median(YT))
+    finviews = []
+    for vw, M_ in (('back', Bm), ('front', Fm)):
+        rows_ = np.arange(M_.shape[0]); yrow = np.array([sh.front_m(0, q, vw)[1] for q in rows_]); A_ = M_.copy(); A_[yrow < ytail + 0.05 * hmid, :] = 0
+        V_ = sh.v[vw]; xcv = int(round((V_['x0'] + V_['x1']) / 2)); sc = r.sf if vw == 'front' else r.sb
+        for row in range(A_.shape[0]):                               # wide runs above the tail top are a hump / canopy, not fins
+            for p, q in _runs(A_[row]):
+                if (q - p + 1) * sc > spec.get('fin_wmax', 0.35) * hmid: A_[row, p:q + 1] = 0
+        A_ = cv2.morphologyEx(A_, cv2.MORPH_OPEN, np.ones((3, 1), np.uint8))
+        n2, l2, s2, _ = cv2.connectedComponentsWithStats(A_, 8); fl = []
+        for i in range(1, n2):
+            if s2[i, 3] * sc < 0.15 * hmid or s2[i, 4] < 20: continue
+            yy_, xx_ = np.nonzero(l2 == i); pts = np.array([sh.front_m(u, v, vw) for u, v in zip(xx_, yy_)])
+            A2 = np.c_[np.ones(len(pts)), pts[:, 1]]; cf2 = np.linalg.lstsq(A2, pts[:, 0], rcond=None)[0]
+            wid = np.median([(q - p + 1) * sc for row in np.unique(yy_) for p, q in _runs(l2[row] == i)])
+            fl.append((cf2, float(wid), float(pts[:, 1].max())))
+        finviews.append(fl)
+    fins = finviews[0] if finviews[0] else finviews[1]
+    if not fins: fins = [(np.array([0.0, 0.0]), 0.05 * hmid, float(np.median(YT)) + hmid)]
+    if len(fins) > spec.get('fin_max', 2): fins = sorted(fins, key=lambda f: -f[2])[:spec.get('fin_max', 2)]
+    # side profile above the tail top, rear half of the craft (no canopy)
+    S2 = S.copy(); rows_s = np.arange(S2.shape[0]); ys2 = np.array([sh.side_m(x0, q)[1] for q in rows_s]); S2[ys2 < ytail - 0.12 * hmid, :] = 0
+    zs2 = np.array([sh.side_m(c, 0)[0] for c in range(S2.shape[1])]); S2[:, (zs2 - z0) / (z1 - z0) > 0.5] = 0
+    S2 = cv2.morphologyEx(S2, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    hcol = np.array([((ys2 > ytail + 0.25 * hmid)[:, None] & (S2[:, [c]] > 0)).any() for c in range(S2.shape[1])])   # fin columns: tall above the tail
+    if hcol.any():
+        cc = np.nonzero(hcol)[0]; rr_ = _runs(hcol); a_, b_ = max(rr_, key=lambda w: w[1] - w[0]); pad = int(0.25 * (b_ - a_)) + 2
+        S2[:, :max(a_ - pad, 0)] = 0; S2[:, b_ + pad + 1:] = 0
+    n3, l3, s3, _ = cv2.connectedComponentsWithStats(S2, 8)
+    if n3 > 1:
+        pc = (l3 == 1 + int(np.argmax(s3[1:, 4]))).astype(np.uint8); cs_, _ = cv2.findContours(pc, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+        hullp = cv2.convexHull(max(cs_, key=cv2.contourArea)); Pf = cv2.approxPolyDP(hullp, spec.get('fin_eps', 1.6), True)[:, 0, :].astype(float)   # fins are near-trapezoids
+        if Pf is not None:
+            zy = [sh.side_m(u, v) for u, v in Pf]
+            for i, (cf2, wid, ytop) in enumerate(fins):
+                t_ = float(np.clip(wid, 0.03 * hmid, 0.09 * hmid)); b_ = float(np.clip(cf2[1], -0.7, 0.7))
+                k = 'fin%d' % i; meshes[k] = _slab(zy, lambda z, y, o, cf2=cf2, b_=b_: (cf2[0] + b_ * y + o, y, z), t_)
+                parts.append(dict(name=k, base={'type': 'mesh', 'key': k}, bevel=dict(w=0.25 * t_, seg=1, angle=35), **pk))
+    meas.update(wings=len(wings), fins=len(fins), fin_cant=[round(float(f[0][1]), 2) for f in fins], dihedral=[round(float(fits[s][1]), 3) for s in (1, -1)])
+    meas.update(fus_w=round(Wf, 3), fus_h=round(float(hmid), 3), spine=round(float(spine), 3), canopy=round(float(canopy), 3), stations=nz)
+    return parts, meshes, meas
+
+def refine(sh, spec, parts, P, P3, view_of, UV, atlas, slots, meas):
+    """canopy glass: fuselage faces above the spine, dark and cool in the sheet"""
+    AH, AW = atlas.shape[:2]; fi = [i for i, p in enumerate(parts) if p['name'] == 'fuselage'][0]
+    sel = np.nonzero((P == fi) & (view_of >= 0))[0]
+    if not len(sel): return
+    uv = UV[sel].mean(1); col = cv2.GaussianBlur(atlas, (0, 0), 1.5)[np.clip((uv[:, 1] * AH).astype(int), 0, AH - 1), np.clip((uv[:, 0] * AW).astype(int), 0, AW - 1)]
+    hsv = cv2.cvtColor(col.reshape(-1, 1, 3).astype(np.uint8), cv2.COLOR_BGR2HSV).reshape(-1, 3).astype(float)
+    y = P3[sel].mean(1)[:, 1]; pv = np.median(hsv[:, 2])
+    glass = (y > meas['spine'] - 0.1 * meas['fus_h']) & (hsv[:, 2] < spec.get('glass_v', min(90, 0.55 * pv)))
+    slots[sel[glass]] = 'MAT_V02_glass'; meas['glass_tris'] = int(glass.sum())
