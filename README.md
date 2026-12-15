@@ -8,7 +8,7 @@ Every app lives in its own folder and is never touched by a portfolio publish.
 | `/` | Portfolio (`index.html`, `profile-release.html`, `portfolio.<hash>.js`, `styles.<hash>.css`, `assets/`) |
 | `/busy-bee-for-kids/` | Busy Bee |
 | `/creators-guild/` | Creators Guild |
-| `/parallax-texture-generator/` | Parallax Texture Generator (now hosted from its own repo: https://github.com/dstewart3919/parallax-texture-generator) |
+| `/parallax-texture-generator/` | Parallax Texture Generator (source: https://github.com/dstewart3919/parallax-texture-generator, synced here) |
 | `/image-to-statue/` | Image to PBR statue |
 | `/dynamic-plants/` | DynamicPlants (procedural plants for games) |
 | `/fx-lab/` | FX Lab (WebGL2 effects library + Game Engine terrain editor; single `index.html` plus `cv/` asset packs) |
