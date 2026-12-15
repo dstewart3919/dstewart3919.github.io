@@ -115,3 +115,7 @@ Built in code by `src/build_weapons.py` (per-sheet settings in `src/weapon_specs
 - Mob Drum SMG (`w85_mobdrumsmg.js`, from weapon sheet 85, human SMG)
 - Raven Suppressed SMG (`w86_ravensuppressedsmg.js`, from weapon sheet 86, human SMG)
 - Duster SMG (`w87_dustersmg.js`, from weapon sheet 87, human SMG)
+- Hawkeye Micro SMG (`w88_hawkeyemicrosmg.js`, from weapon sheet 88, human SMG)
+- Urban Cobra PDW (`w89_urbancobrapdw.js`, from weapon sheet 89, human PDW)
+- Fieldmaster Trench SMG (`w90_fieldmastertrenchsmg.js`, from weapon sheet 90, human SMG)
+- Sentinel Battle Rifle (`w91_sentinelbattlerifle.js`, from weapon sheet 91, human battle rifle)
