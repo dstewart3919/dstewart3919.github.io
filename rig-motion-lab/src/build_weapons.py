@@ -35,7 +35,7 @@ def bgfit(img):
             coef, *_ = np.linalg.lstsq(A[m.ravel()], lab[..., c].ravel()[m.ravel()], rcond=None); bg[..., c] = (A @ coef).reshape(Hh, W)
         m = np.linalg.norm(lab - bg, axis=2) < (8 if it < 3 else 6)
     return lab, bg
-def segment(img, shadow_dl=115):
+def segment(img, shadow_dl=115, peel=10):
     """Foreground mask: differs from the fitted background, minus soft grey contact shadows (smooth, colourless, darker)."""
     Hh, W = img.shape[:2]; lab, bg = bgfit(img); dL = lab[..., 0] - bg[..., 0]; dC = np.hypot(lab[..., 1] - bg[..., 1], lab[..., 2] - bg[..., 2]); L = lab[..., 0]
     mu = cv2.GaussianBlur(L, (0, 0), 1.5); sd = np.sqrt(np.maximum(cv2.GaussianBlur(L * L, (0, 0), 1.5) - mu * mu, 0)); sdb = cv2.GaussianBlur(sd, (0, 0), 2)
@@ -55,6 +55,12 @@ def segment(img, shadow_dl=115):
         x, y, w, h, a = st[i]
         if x == 0 or y == 0 or x + w >= W or y + h >= Hh: continue
         if a < 40 or np.median(dd[lb == i]) > 10: fg[lb == i] = 1
+    soft2 = ((dC < 12) & (dL < -3) & (dL > -85)).astype(np.uint8); k3 = np.ones((3, 3), np.uint8)
+    for _ in range(peel):                                                       # peel the tight contact-shadow halo off the outline from outside in (it made pale lips under grips and magazines)
+        rm = fg & (1 - cv2.erode(fg, k3)) & soft2
+        if not rm.any(): break
+        fg[rm > 0] = 0
+    fg = cv2.morphologyEx(fg, cv2.MORPH_OPEN, k3)
     return fg, sdb
 def views(fgs):
     fg, sdb = fgs
@@ -77,7 +83,7 @@ def bbox(m):
 def prof(t, p): return np.clip(1 - (1 - np.clip(t, 0, 1)) ** p, 0, 1) ** (1 / p)
 def build_weapon(spec):
     sheet = spec['sheet']; img = cv2.imread(sheet); Hh, W = img.shape[:2]
-    v = views(segment(img, spec.get('shadow_dl', 115))); side, top = v['side'], v['top']
+    v = views(segment(img, spec.get('shadow_dl', 115), spec.get('peel', 10))); side, top = v['side'], v['top']
     if spec.get('side_cut'): side[:, :spec['side_cut'][0]] = 0; side[:, spec['side_cut'][1]:] = 0
     sx0, sx1, sy0, sy1 = bbox(side); tx0, tx1, ty0, ty1 = bbox(top)
     colh = side.sum(0)[sx0:sx1 + 1].astype(float); k = max(len(colh) // 7, 4)
@@ -97,6 +103,7 @@ def build_weapon(spec):
     wmax = np.minimum(hw_side[None, :], spec.get('round', 1.05) * R + 1.0)
     X = wmax * prof(din / Re, spec.get('p', 2.4)) * M
     Wb = cv2.GaussianBlur(M.astype(np.float32), (0, 0), 2.0); X = cv2.GaussianBlur(X.astype(np.float32), (0, 0), 2.0) / np.maximum(Wb, 1e-3) * M
+    X = np.minimum(X, wmax * prof(din / Re, spec.get('p', 2.4)) * M + spec.get('lip_slack', 0.3))   # no flare at the outline: the blur's edge normalisation used to push a lip outward under grips and magazines (lit pale from above)
     sdf = cv2.GaussianBlur((dout - din).astype(np.float32), (0, 0), 1.0); gy, gx = np.gradient(sdf)
     s = spec.get('step', 2.5); pad = 8
     gxs = np.arange(sx0 - pad, sx1 + pad + 1e-6, s); gys = np.arange(sy0 - pad, sy1 + pad + 1e-6, s); GX, GY = np.meshgrid(gxs, gys)
@@ -129,8 +136,11 @@ def build_weapon(spec):
     def nearest(mask):
         d, lab_ = cv2.distanceTransformWithLabels(1 - mask, cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
         fy, fx = np.nonzero(mask); src = np.zeros((lab_.max() + 1, 2), int); src[lab_[fy, fx]] = np.stack([fy, fx], 1); return d, src[lab_]
-    fer = cv2.erode(fgall, np.ones((3, 3), np.uint8), iterations=2); d1, s1_ = nearest(fer); _, s0_ = nearest(fgall)
-    srcp = np.where((d1 <= 4)[..., None], s1_, s0_); filled = img[srcp[..., 0], srcp[..., 1]]   # colours come from 2 px inside the outline: no studio grey or pale edge fringe gets smeared over rims
+    lab_, bg_ = bgfit(img); dL_ = lab_[..., 0] - bg_[..., 0]; dC_ = np.hypot(lab_[..., 1] - bg_[..., 1], lab_[..., 2] - bg_[..., 2])
+    bgish = (np.linalg.norm(lab_ - bg_, axis=2) < spec.get('bgish', 12)) | ((dC_ < 12) & (dL_ < -3) & (dL_ > -85))   # studio grey, or grey contact shadow          # pale fringe, studio grey and floor bounce caught inside the cut-out
+    fin = cv2.distanceTransform(fgall, cv2.DIST_L2, 5); good = cv2.erode(fgall, np.ones((3, 3), np.uint8), iterations=spec.get('fringe', 3)).astype(bool) & ~(bgish & (fin < 8))
+    _, srcp = nearest(good.astype(np.uint8)); keep_ = good[..., None]
+    filled = np.where(keep_, img, img[srcp[..., 0], srcp[..., 1]])   # every pixel outside the eroded cut-out takes the colour from a few px inside the outline: the pale edge fringe and studio grey never reach rims, grip or magazine bases
     AW = 1024; AH = 1536; crop = lambda c, w, h: cv2.resize(filled[c[2]:c[3] + 1, c[0]:c[1] + 1], (w, h), interpolation=cv2.INTER_CUBIC)
     blank = np.zeros((512, 512, 3), np.uint8) + filled[cs[2]:cs[3], cs[0]:cs[1]].reshape(-1, 3).mean(0).astype(np.uint8)
     atlas = np.vstack([crop(cs, AW, 512), crop(ct, AW, 512), np.hstack([crop(cf, 512, 512) if cf else blank, crop(cb, 512, 512) if cb else blank])])
@@ -151,14 +161,22 @@ def build_weapon(spec):
     rim1 = samp(din, px, py) < samp(Re, px, py) + 1.5; rim = np.concatenate([rim1, rim1])           # rounded edge band only: steps on the flat sides stay on the side view
     fx_ = np.concatenate([px, px]); endb = spec.get('end_band', 0.12) * (sx1 - sx0)
     near_m = (fx_ - sx0 < endb) if muzzle == 'left' else (sx1 - fx_ < endb); near_b = (sx1 - fx_ < endb) if muzzle == 'left' else (fx_ - sx0 < endb)
-    inf = inf & rim & near_m; inb = inb & rim & near_b; intop = intop & rim
+    inf = inf & rim & near_m; inb = inb & rim & near_b
+    ctop = np.array([np.argmax(side[:, x]) if side[:, x].any() else Hh for x in range(W)]); ctop = ndimage.minimum_filter1d(ctop, 9)
+    neartop = (py2 - np.interp(fx_, np.arange(W), ctop)) < spec.get('top_band', 0.18) * (sy1 - sy0)          # the top view only shows the upper surfaces: ledges low on the weapon keep the side view
+    intop = intop & rim & neartop
     cls[(fu[:, 1] > spec.get('top_ny', 0.72)) & intop[T].all(1)] = 1                          # top view only where it shows the weapon
     cls[(nz > spec.get('end_nz', 0.62)) & inf[T].all(1)] = 2; cls[(nz < -spec.get('end_nz', 0.62)) & inb[T].all(1)] = 3   # muzzle and butt faces take the end views
-    cls[(cls == 0) & (fu[:, 1] < -0.55) & rim[T].all(1)] = 4                                     # undersides (grip and magazine bases): side view read a few pixels inside the outline
-    uv_dn = np.stack([uv_side[:, 0], (np.maximum(py2 - spec.get('under_px', 7), cs[2]) - cs[2]) / (cs[3] - cs[2] + 1) * 512 / AH], 1)
-    T = T + cls[:, None] * len(V); V2 = np.vstack([V] * 5); N2 = np.vstack([N] * 5); UV = np.vstack([uv_side, uv_top, uv_f, uv_b, uv_dn])
+    cls[(cls == 0) & (fu[:, 1] < -0.55) & (rim[T].all(1) | spec.get('under_all', False))] = 4
+    cls[(cls == 0) & (fu[:, 1] > spec.get('ledge_ny', 0.2)) & rim[T].all(1) & ~neartop[T].all(1)] = 5                                       # low ledges (magazine base plates, grip shelves): side view read a few px below the edge, not its highlight line                                     # undersides (grip and magazine bases): side view read a few pixels inside the outline
+    uv_dn = np.stack([uv_side[:, 0], (np.maximum(py2 - spec.get('under_px', 12), cs[2]) - cs[2]) / (cs[3] - cs[2] + 1) * 512 / AH], 1)
+    uv_up = np.stack([uv_side[:, 0], (np.minimum(py2 + spec.get('under_px', 12), cs[3]) - cs[2]) / (cs[3] - cs[2] + 1) * 512 / AH], 1)
+    T = T + cls[:, None] * len(V); V2 = np.vstack([V] * 6); N2 = np.vstack([N] * 6); UV = np.vstack([uv_side, uv_top, uv_f, uv_b, uv_dn, uv_up])
     u = np.unique(T); rm = np.full(len(V2), -1); rm[u] = np.arange(len(u))
-    H.GROUPS['photo'].append(dict(V=V2[u], N=N2[u], T=rm[T], C=np.ones((len(u), 3)), bone=B, UV=UV[u]))
+    C2 = np.ones((len(V2), 3)); C2[4 * len(V):5 * len(V)] = spec.get('under_shade', 0.7); C2[5 * len(V):] = spec.get('ledge_shade', 0.8)
+    if spec.get('dbg_cls'):
+        for c_, col_ in enumerate([(1, 1, 1), (1, 0, 0), (0, 1, 0), (0, 0, 1), (0, 0, 0), (1, 0, 1)]): C2[c_ * len(V):(c_ + 1) * len(V)] = col_                       # undersides sit in their own shade
+    H.GROUPS['photo'].append(dict(V=V2[u], N=N2[u], T=rm[T], C=C2[u], bone=B, UV=UV[u]))
     # muzzle point (on the axis line, at the front-most column) and a flash parked inside
     mx = sx0 if muzzle == 'left' else sx1; L = spec['length']
     dsafe = din * (X > 0); band = np.zeros_like(dsafe); lo_, hi_ = sorted((xc, mx)); band[:, int(lo_):int(hi_) + 1] = 1   # parked flash: the thickest point of the front half,
@@ -167,6 +185,15 @@ def build_weapon(spec):
     fr = min(0.025 * min(max(L, 0.4), 1.4), 0.6 * dk * SPX, 0.6 * xk * SPX); flen = min(0.12 * L + 0.04, 1.5 * dk * SPX); glowc = np.array(spec.get('flash', (1.0, 0.75, 0.35)), float)
     for a, b, r1, r2 in ((-0.25 * flen, 0.0, fr * 0.5, fr), (0.0, 0.75 * flen, fr, fr * 0.15)):
         cyl(Fr('flash'), (0, mY, park + a), (0, mY, park + b), r1, glowc, r2=r2, segs=14, bev=0.0, glow=1.0, wear=0.0, tint=0.0)
+    k_ = max(int(0.03 * (sx1 - sx0)), 2); cm = side[:, mx:mx + k_] if muzzle == 'left' else side[:, mx - k_ + 1:mx + 1]; rows = np.nonzero(cm.any(1))[0]
+    if spec.get('bore', False) and len(rows) > 2:                                # bore opening: a dark tube sunk into the muzzle end, as wide as the barrel allows
+        bcy = spec.get('bore_y', np.median(rows)); inx = int(mx + sgn * Re[int(bcy), int(mx)] * 1.5) if 0 <= int(bcy) < Hh else int(mx)
+        inx = int(np.clip(inx, sx0, sx1)); colr = np.nonzero(side[:, inx])[0]
+        hh_ = min(bcy - colr.min(), colr.max() - bcy) if len(colr) else 0; xb = X[int(bcy), inx]
+        br = spec.get('bore_r', 0.42) * min(hh_, xb) * SPX
+        if br > 0.0015:
+            bY = Y0 + (yaxis - bcy) * SPX; zout = mz + 0.002; zin = mz - min(0.06 * L, 0.05)   # the muzzle always faces +Z
+            cyl(Fr(B), (0, bY, zin), (0, bY, zout), br, np.array([0.015, 0.015, 0.017]), segs=20, bev=0.0, glow=0.0, wear=0.0, tint=0.0)
     for p in PARTS: p['grp'] = 'hard'
     grip_x = spec.get('grip_x', sx0 + 0.62 * (sx1 - sx0) if muzzle == 'left' else sx0 + 0.38 * (sx1 - sx0))
     pivot = np.array([0, Y0 + (yaxis - spec.get('grip_y', yaxis)) * SPX, sgn * (xc - grip_x) * SPX])
@@ -221,7 +248,7 @@ def make(spec):
     if spec.get('glow_hue', -1) is not None and spec.get('glow', True):
         g = glow_map(info['atlas'], spec.get('glow_hue'), spec.get('glow_sat', 0.42), spec.get('glow_val', 0.55)); imgs.append(webp_np(g, 88))
         cv2.imwrite(wd + '/glow.png', g)
-    rel = 0.0012 / info['SPX']                                                  # 1.2 mm of relief, as a share of the projected picture
+    rel = spec.get('relief', 0.0012) / info['SPX']                                                  # 1.2 mm of relief, as a share of the projected picture
     H.PHOTO.update(images=imgs, depth=[rel / 1024, rel / 1024], normal=spec.get('nscale', 0.45), rough=spec.get('rough', 0.45), metal=spec.get('metal', 0.0), glow=spec.get('glow_strength', 2.2),
                    name='Projected picture', source='parallax-texture-generator (photo material from weapon sheet %s)' % spec['id'])
     H.NAMES = ['root', B, 'flash']; H.PARENT = [-1, 0, 1]; H.HEAD = np.array([[0, 0, 0], info['pivot'], [0, info['muzzle'][1], info['park']]], float)
@@ -245,7 +272,7 @@ def spec_for(i):
     for word, hue in GLOW_HUES:                                                 # glow colour named in the sheet's palette
         if word + ' glow' in pal or word + ' lines' in pal or word + ' lights' in pal: s['glow_hue'] = hue; break
     else: s['glow_hue'] = None; s['glow'] = s['glow'] and 'glow' in pal
-    s.update(dict(metal=0.15, rough=0.35, p=2.3, edge=24) if row['style'] in ('alien', 'monster') else dict(metal=0.08, rough=0.62, p=3.0, edge=10, nscale=0.0))
+    s.update(dict(metal=0.15, rough=0.35, p=2.3, edge=24) if row['style'] in ('alien', 'monster') else dict(metal=0.08, rough=0.62, p=3.0, edge=10, nscale=0.0, bore=True))
     s.update(WEAPONS.get(i, {})); return s
 GLOW_HUES = [('toxic green', 95), ('cyan', 185), ('teal', 175), ('green', 110), ('red', 0), ('crimson', 350), ('amber', 38), ('orange', 25), ('yellow', 55), ('gold', 45),
              ('magenta', 305), ('pink', 320), ('violet', 280), ('purple', 280), ('blue', 215), ('white', None)]
