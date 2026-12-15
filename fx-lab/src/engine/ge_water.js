@@ -8,7 +8,12 @@ Object.assign(GameEngine,{
       while(st.length){ const c=st.pop(), i=c%N; if(i>0) push(c-1); if(i<N-1) push(c+1); if(c>=N) push(c-N); if(c<N*(N-1)) push(c+N); } }
     for(let c=0;c<N*N;c++){ T[c*4]=HW[c]; T[c*4+1]=this.ID[c]; T[c*4+2]=this.SRC[c]; T[c*4+3]=OC[c]; }
     GPX.upload(this.T.tex,N,N,T); this.dT=false; this.dShore=true; this.shDirty=true; let pk=-1e9; for(let c=0;c<N*N;c++) if(HW[c]>pk) pk=HW[c]; this.peakY=pk; },
-  wake(){ this.live=true; this.calm=0; this.liveT=0; },
+  wake(){ this.live=true; this.calm=0; this.liveT=0; this.liveN=0; },
+  /* the water as the world was generated: the starting pools, nothing flowing */
+  waterStart(){ const N=GE_N; GPX.upload(this.W.read.tex,N,N,this.W0); GPX.upload(this.W.write.tex,N,N,this.W0); target(this.Fl.read); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); target(this.Fl.write); gl.clear(gl.COLOR_BUFFER_BIT); },
+  /* A repeatable water state: start again from the generated pools and bake after exactly n simulation steps (the usual rule, 'calm, or after so many seconds',
+     ends on a different step on every device). Used by the render farm so two runs draw the same rivers. n = 0 goes back to the usual rule. */
+  waterFixed(n){ this.bakeAtStep=n|0; if(!this.H||!this.W0) return; if(n){ this.waterStart(); this.wake(); this.dShore=true; } },
   /* ---------- water ---------- */
   step(P,dt){ const N=GE_N, U={uT:this.T,uN:{i:N},uL:this.S/N,uDt:dt,uSea:this.sea,uOpen:{i:this.baseWater?0:1}}, pr=this.pour&&this.pour.n>0?this.pour:null; gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
     pass(this.p.flux,{...U,uW:this.W.read,uFl:this.Fl.read,uDamp:Math.max(0,1-dt*P.friction)},this.Fl.write); this.Fl.swap();
@@ -24,8 +29,9 @@ Object.assign(GameEngine,{
     if(this.tSig!==(!!P.baseWater)+'|'+P.oceanDepth||this.dT){ this.composeT(P); this.wake(); this.dScatter=this.time+.4; }
     const ws=[P.springRate,P.friction,P.evap,P.waterMode].join('|'); if(ws!==this.wSig){ this.wSig=ws; this.wake(); }
     const mode=GE_WMODE.indexOf(P.waterMode), live=mode===1||(mode===0&&this.live); this.simPasses=0;
-    if(live){ const n=Math.round(P.simSteps); for(let i=0;i<n;i++) this.step(P,.07); this.simPasses=n*2; this.liveT+=dt; this.dShore=true; if(this.pour&&this.pour.n>0) this.pour.n--;
-      if(mode===0&&this.frameN%12===0){ this.act=this.activity(); this.calm=this.act<P.bakeThr*1e-5?this.calm+1:0;
+    if(live){ const fix=mode===0&&this.bakeAtStep>0, n=fix?Math.min(48,this.bakeAtStep-this.liveN):Math.round(P.simSteps); for(let i=0;i<n;i++) this.step(P,.07); this.simPasses=n*2; this.liveT+=dt; this.liveN=(this.liveN||0)+n; this.dShore=true; if(this.pour&&this.pour.n>0) this.pour.n--;
+      if(fix){ if(this.liveN>=this.bakeAtStep){ this.live=false; this.bake('fixed '+this.bakeAtStep+' steps'); } }   /* a fixed number of steps, run as fast as they go */
+      else if(mode===0&&this.frameN%12===0){ this.act=this.activity(); this.calm=this.act<P.bakeThr*1e-5?this.calm+1:0;
         if(this.calm>=3||this.liveT>P.bakeAfter){ this.live=false; this.bake(this.calm>=3?'settled':'time limit'); } }
       this.state=mode===1?'LIVE (always simulate)':`LIVE sim · change ${(this.act*1e5).toFixed(1)}×0.01 mm/step`; }
     else this.state=mode===2?'FROZEN':`BAKED flow map (${this.bakedWhy||'settled'})`;

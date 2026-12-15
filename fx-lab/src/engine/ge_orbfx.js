@@ -47,7 +47,7 @@ const GE_FOS_GLSL=`
 /* Chroma Lightning (new_effects38): its 'Rainbow mix' palette and its bolt: recursive midpoint displacement with forks. Segments [a, b, width scale, intensity, t0, t1];
    o = {chaos, gens, branch, blen, lim}: lim keeps every point inside that radius (the example keeps them above the ground) */
 const GE_CL_PAL=[['#3fffe0','#ffe94a'],['#ff3fd0','#ff9a2a'],['#c04dff','#ff5ad8'],['#8cff4a','#fff27a'],['#4ab8ff','#d0f4ff'],['#ff4a7a','#ffd04a']];
-function geBolt(a,b,o){ const R=Math.random, add=(x,y)=>[x[0]+y[0],x[1]+y[1],x[2]+y[2]], scl=(x,k)=>[x[0]*k,x[1]*k,x[2]*k], len=x=>Math.hypot(x[0],x[1],x[2]), keep=q=>{ const l=len(q); return l>o.lim?scl(q,o.lim/l):q; };
+function geBolt(a,b,o){ const R=geRnd, add=(x,y)=>[x[0]+y[0],x[1]+y[1],x[2]+y[2]], scl=(x,k)=>[x[0]*k,x[1]*k,x[2]*k], len=x=>Math.hypot(x[0],x[1],x[2]), keep=q=>{ const l=len(q); return l>o.lim?scl(q,o.lim/l):q; };
   let segs=[[a,b,1,1,0,1]], off=o.chaos*len(V3.sub(b,a));
   for(let g=0;g<o.gens;g++){ const ns=[]; for(const [p,q,w,it,t0,t1] of segs){ const d=V3.sub(q,p), l=len(d)||1e-6, pr=V3.nrm(V3.crs(scl(d,1/l),[R()-.5,R()-.5,R()-.5])), m=keep(add(scl(add(p,q),.5),scl(pr,(R()*2-1)*off))), tm=(t0+t1)/2;
       ns.push([p,m,w,it,t0,tm],[m,q,w,it,tm,t1]);
@@ -105,7 +105,7 @@ const GE_ORBFX=[
           L+=uLC[i].rgb*uLP[i].w*max(dot(-pn,d),.05)*inversesqrt(r2+1e-5)/(r2*40.+.35); }
         float f=fres(n,V,3.); gLit=0.; gEm=L*.07+vec3(.01,.012,.02)*f; return vec4(0.,0.,0.,.15+.3*f); }`,
     uni(S){ return {uLP:{v4:S.LP||new Float32Array(48)},uLC:{v4:S.LC||new Float32Array(48)},uNL:{i:S.nl||0}}; },
-    strips(S,dt,P,K,seg){ const R=Math.random, rate=2.2*K[0], I=1.6*K[1], W=.022*K[2], BO={chaos:.22,gens:6,branch:.45,blen:.55,lim:1.02};
+    strips(S,dt,P,K,seg){ const R=geRnd, rate=2.2*K[0], I=1.6*K[1], W=.022*K[2], BO={chaos:.22,gens:6,branch:.45,blen:.55,lim:1.02};
       if(!S.pal){ S.pal=GE_CL_PAL.map(pr=>pr.map(hex2lin)); S.bolts=[]; S.sparks=[]; S.LP=new Float32Array(48); S.LC=new Float32Array(48); }
       const onS=()=>{ const z=R()*2-1, t=R()*6.283, r=Math.sqrt(1-z*z); return [r*Math.cos(t),z,r*Math.sin(t)]; };
       const strike=(a,b)=>{ const c=S.pal[(R()*S.pal.length)|0]; S.bolts.push({a,b,c,segs:geBolt(a,b,BO),age:0,life:.45*(.7+R()*.6),next:0,strikes:3});

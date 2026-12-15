@@ -42,7 +42,7 @@ Object.assign(GameEngine,{
   wxApply(P,U){ const W=GE_WX[P.weather]; if(!W) return; const k=(P.wxMode===GE_WX_MODE[1]?.5:1)*(P.wxHaze??1);
     U.uFog=(U.uFog||0)+W.haze*.0012*k; const sk=1-(1-W.sun)*Math.min(k,1); if(U.uSunC) U.uSunC=U.uSunC.map(x=>x*sk);
     if(W.fog&&U.uFogC) U.uFogC=U.uFogC.map((x,i)=>x+(W.fog[i]*(U.uSunC?1:1)-x)*Math.min(.6*k,1));
-    if(W.flash){ const f=this.wxFlash=Math.max(0,(this.wxFlash||0)-(this.lastDt||.016)*4); if(Math.random()<(this.lastDt||.016)*.15) this.wxFlash=1;   /* storms: now and then the whole sky flashes */
+    if(W.flash){ const f=this.wxFlash=Math.max(0,(this.wxFlash||0)-(this.lastDt||.016)*4); if(geRnd()<(this.lastDt||.016)*.15) this.wxFlash=1;   /* storms: now and then the whole sky flashes */
       if(f>0&&U.uAmbS){ U.uAmbS=U.uAmbS.map(x=>x+f*1.5); U.uAmbG=U.uAmbG.map(x=>x+f*.8); } } },
   wxDraw(P,U,VP){ const W=GE_WX[P.weather]; if(!W) return; const X=this.wxInit(), n=Math.min(14000,Math.round(W.n*(P.wxDensity??1))); if(n<1) return;
     const a=(P.wxDir??30)*Math.PI/180, ws=W.wind*(P.wxWind??1);

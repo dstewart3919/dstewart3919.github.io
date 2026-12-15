@@ -70,7 +70,7 @@ Object.assign(GameEngine,{
             if(sl<.22){ ID[c]=19; BIO[c]=0; PL[c*4]=PL[c*4+1]=PL[c*4+2]=0; PL2[c*4]=0; PL2[c*4+1]=0; } } } } }
     this.coastFinish(P); this.roadMesh();
     for(let c=0;c<N*N;c++) W0[c*4+3]=0;
-    GPX.upload(this.W.read.tex,N,N,W0); GPX.upload(this.W.write.tex,N,N,W0); target(this.Fl.read); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); target(this.Fl.write); gl.clear(gl.COLOR_BUFFER_BIT);
+    this.W0=W0; this.waterStart();
     this.composeT(P); this.reliefBake(P); this.dPl=true; this.settle(P,wi===3?2:420); this.dScatter=0; this.cSig=''; },
   /* The waterline: after erosion, banks and road works, the ground within a few metres of sea level is relaxed into an even ramp (not the rock banks, which are meant to be steep,
      and not river mouths). On a 3.5 m grid any bump there shows as a sawtooth where the flat sea cuts it; a smooth ramp gives a smooth shoreline for the waves to run up. */

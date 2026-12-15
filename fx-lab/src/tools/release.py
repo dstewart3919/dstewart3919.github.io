@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """One-command release: build, check, fixed test + before/after check, copy to the site repo, branch, commit, push, pull request, merge.
-  python3 tools/release.py 77 "what changed, one line" [--no-test] [--accept] [--files "a b"]
+  python3 tools/release.py 77 "what changed, one line" [--no-test] [--no-farm] [--accept] [--files "a b"]
 Prints a short summary. Publishing the artifact stays a separate tool call (it is not reachable from the shell).
 --accept makes this run's shots the new baseline for ge_diff.py. --files adds extra source files to copy (relative to the build folder)."""
 import glob, json, os, re, shutil, subprocess, sys, time, urllib.request
@@ -31,6 +31,13 @@ if '--no-test' not in sys.argv:
     except Exception as e: test_line = 'test failed: ' + open('/tmp/ge_test.log').read()[-400:]
     diff_lines = sh('python3 tools/ge_diff.py', check=False)
     if '--accept' in sys.argv: sh('python3 tools/ge_diff.py --accept', check=False)
+farm_lines = ''
+# 2b. render farm: the standard bookmarked views drawn repeatably, compared pixel for pixel with the baseline
+if '--no-test' not in sys.argv and '--no-farm' not in sys.argv:
+    sh('node tools/ge_farm.cjs --out /tmp/ge_farm > /tmp/ge_farm.log 2>&1', env=dict(os.environ, NODE_PATH='/opt/npm-tools/node_modules'), check=False)
+    farm_lines = sh('python3 tools/ge_farm_diff.py /tmp/ge_farm', check=False) or open('/tmp/ge_farm.log').read()[-300:]
+    sh('python3 tools/ge_farm_diff.py --sheet /tmp/ge_farm', check=False)
+    if '--accept' in sys.argv: sh('python3 tools/ge_farm_diff.py --accept /tmp/ge_farm', check=False)
 # 3. site repo: branch, copy, commit, push, PR, merge
 br = 'fx-lab-v' + ver
 sh('git fetch -q origin && git checkout -q main && git reset -q --hard origin/main && (git branch -D %s >/dev/null 2>&1 || true) && git checkout -q -b %s' % (br, br), cwd=SITE)
@@ -44,16 +51,17 @@ for d in ['fx-lab/src/engine', 'fx-lab/src/tools']: os.makedirs(os.path.join(SIT
 for f in glob.glob(os.path.join(ROOT, 'engine/*')): shutil.copy(f, os.path.join(SITE, 'fx-lab/src/engine'))
 for f in ['new_effects66.js', 'new_effects67.js', 'new_effects68.js', 'fxr_lib.js'] + (arg('--files', '') or '').split():
     if os.path.exists(os.path.join(ROOT, f)): shutil.copy(os.path.join(ROOT, f), os.path.join(SITE, 'fx-lab/src', os.path.basename(f)))
-for f in ['build.py', 'ge_index.py', 'ge_test.cjs', 'ge_server.cjs', 'ge.py', 'ge_diff.py', 'ge_find.py', 'release.py', 'ge_api.md']:
+for f in ['build.py', 'ge_index.py', 'ge_test.cjs', 'ge_server.cjs', 'ge.py', 'ge_diff.py', 'ge_find.py', 'release.py', 'ge_api.md', 'ge_farm.cjs', 'ge_farm_diff.py']:
     if os.path.exists(os.path.join(HERE, f)): shutil.copy(os.path.join(HERE, f), os.path.join(SITE, 'fx-lab/src/tools'))
 sh('git add -A fx-lab', cwd=SITE)
 if not sh('git status --porcelain', cwd=SITE): print('nothing changed on the site'); sys.exit()
 open('/tmp/commit_msg', 'w').write('FX Lab v%s: %s\n\n%s\n' % (ver, msg, ATTR))
 sh('git commit -q -F /tmp/commit_msg && git push -q -u origin %s' % br, cwd=SITE)
-body = '%s\n\nFixed test (headless): %s\n\n%s' % (msg, test_line, PR_TAIL)
+body = '%s\n\nFixed test (headless): %s\n\nRender farm (pixel compare with the last accepted run): %s\n\n%s' % (msg, test_line, (farm_lines.strip().splitlines() or ['skipped'])[-1], PR_TAIL)
 open('/tmp/pr_body', 'w').write(body)
 pr = sh('gh api repos/dstewart3919/dstewart3919.github.io/pulls -f title="FX Lab v%s: %s" -f head=%s -f base=main -F body=@/tmp/pr_body --jq .number' % (ver, msg[:70].replace('"', "'"), br), cwd=SITE)
 merged = sh('gh api -X PUT repos/dstewart3919/dstewart3919.github.io/pulls/%s/merge -f merge_method=squash --jq .merged' % pr, cwd=SITE, check=False)
 print('v%s | PR #%s merged=%s | %s' % (ver, pr, merged, test_line))
 print('publish to the artifact:', ' '.join('split/' + f for f in changed) or 'nothing')
 if diff_lines: print(diff_lines)
+if farm_lines: print('render farm:\n' + farm_lines)

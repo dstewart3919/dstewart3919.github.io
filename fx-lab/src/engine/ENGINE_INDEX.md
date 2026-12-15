@@ -11,6 +11,65 @@ Top-level names: `GE_BEND`, `GE_BROAD`, `GE_COMMON`, `GE_CONIFERS`, `GE_FLARES`,
 - `for(const k in uni)` 
 - `init()` 
 
+## `engine/ge_events.js` — 4 KB
+event bus (PEEvents), the debug switch, change watchers
+
+Top-level names: `GE_EVENTS`
+
+- `constructor()` 
+- `on(name,fn)` 
+- `off(name,fn)` 
+- `emit(name,data,o)` 
+- `flush(frame)` 
+- `deliver(e)` 
+- `known(name)` 
+- `recent(n=32,name)` 
+- `evWatch(P)` — settings and states that publish events when they change: the hour, the weather, the camera mode and the playe
+
+## `engine/ge_clock.js` — 4 KB
+clock, seeded random numbers, busy(), repeatable frames (capBegin / capFrame / capEnd)
+
+Top-level names: `GE_CAP_KEEP`
+
+- `now()` 
+- `seed(n)` 
+- `rnd()` 
+- `busy(P)` 
+- `capBegin(o={})` 
+- `capFrame()` 
+- `capEnd()` 
+
+## `engine/ge_tiers.js` — 5 KB
+six quality tiers, the device snapshot, the tier tables
+
+Top-level names: `GE_TIERS`, `GE_TIER_K`, `GE_TIER_TABLE`
+
+- `deviceSnap()` 
+- `tierPick(d)` 
+- `tierCheck(P)` 
+
+## `engine/ge_bookmarks.js` — 16 KB
+camera bookmarks, standard views, named places, survey, GE.shots (the render farm in the page)
+
+Top-level names: `GE_BM_STD`
+
+- `bmUser()` 
+- `bmStore()` 
+- `bmFind(name)` 
+- `bmTake(name)` 
+- `bmAnchor(key)` — A place named by what it is, found on the loaded world: {x,z,a}; a = the heading (as the orbit angle: sin a al
+- `bmApply(b,o={})` 
+- `bmSurvey(n=100,seed=1)` 
+- `bmNext(d=1)` 
+- `say(t)` 
+- `bookmark(name,v)` 
+- `bookmarks(list)` 
+- `goto(name,o)` 
+- `ready(ms=120000)` 
+- `survey(n,seed)` 
+- `seed(n)` 
+- `_grab(o,n)` 
+
 ## `engine/ge_world.js` — 33 KB
 generation: erosion, coast, relief maps, baked ground, climate, biomes, roads
 
@@ -32,11 +91,13 @@ generation: erosion, coast, relief maps, baked ground, climate, biomes, roads
 - `roadMesh()` 
 - `drawRoads(U)` 
 
-## `engine/ge_water.js` — 5 KB
+## `engine/ge_water.js` — 6 KB
 terrain compose, water simulation, bake, shore map, update()
 
 - `composeT(P)` 
 - `wake()` 
+- `waterStart()` 
+- `waterFixed(n)` — A repeatable water state: start again from the generated pools and bake after exactly n simulation steps (the 
 - `step(P,dt)` 
 - `settle(P,n)` 
 - `drain()` 
@@ -170,7 +231,7 @@ auto exposure: log-average brightness, async readback (aeStep)
 
 - `aeStep(P,src,dt)` 
 
-## `engine/ge_api.js` — 9 KB
+## `engine/ge_api.js` — 10 KB
 window.GE: keys, get, set, camera, objects, probe, profile, scene, load, link (see tools/ge_api.md)
 
 Top-level names: `GE`
