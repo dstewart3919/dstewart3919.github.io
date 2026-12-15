@@ -74,7 +74,17 @@ def parts(sh, spec):
         if len(rr) > 1 and rr[-1][1] - rr[-1][0] < 0.08 * (y1 - y0): rr = rr[:-1]      # a thin strip on the ground under an overhang is contact shadow, not body
         while len(rr) > 1 and rr[-1][0] - rr[-2][1] < spec.get('run_gap', 0.12) * (y1 - y0): rr = rr[:-2] + [(rr[-2][0], rr[-1][1])]   # a lip over a bumper, a chrome gap: one body span
         if rr: a, b = max(rr, key=lambda q: q[1] - q[0]); body[a:b + 1, c] = 1
-    body = cv2.morphologyEx(body, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)); app = ((Sw > 0) & (body == 0)).astype(np.uint8)
+    # contact shadow + floor seen under the car: achromatic pixels that are very dark or backdrop-grey, peeled up from the bottom of each column
+    hsv = cv2.cvtColor(sh.img, cv2.COLOR_BGR2HSV).astype(int); ring = np.zeros_like(S); ring[max(y0 - 20, 0):y1 + 20, max(x0 - 20, 0):x1 + 20] = 1
+    bgv = float(np.median(hsv[..., 2][(ring > 0) & (sh.fg == 0)])); lim = int(spec.get('under_peel', 0.25) * (y1 - y0))
+    under = (hsv[..., 1] < spec.get('under_s', 18)) & ((hsv[..., 2] < 70) | (np.abs(hsv[..., 2] - bgv) < 40))
+    for c in range(x0, x1 + 1):
+        col = np.nonzero(body[:, c])[0]
+        if not len(col): continue
+        b = col.max(); k = 0
+        while k < lim and body[b - k, c] and under[b - k, c]: k += 1
+        if k < lim: body[b - k + 1:b + 1, c] = 0
+    body = cv2.morphologyEx(body, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8)); app = ((Sw > 0) & (body == 0)).astype(np.uint8)
     app = cv2.morphologyEx(app, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
     # front view track: outer extent of the lowest rows
     F = sh.v['front']; rowg = int(round(sh.front_row(0.3 * rw))); cs = np.nonzero(F['m'][rowg])[0]; xcF = (F['x0'] + F['x1']) / 2
@@ -114,10 +124,14 @@ def parts(sh, spec):
     fc = cv2.GaussianBlur(fc.reshape(1, -1).astype(np.float32), (0, 0), 2.0).ravel(); fc = np.maximum(fc / max(fc.max(), 1e-6), spec.get('min_f', 0.25))
     meas['section'] = [round(float(np.interp(q * Hs, yF, fc)), 2) for q in (0.1, 0.3, 0.5, 0.7, 0.9)]
     K = spec.get('levels', 32); Vb = []; ring_n = 2 * (K + 1)
+    # shoulder = where the section first narrows below 85 % going up: above it is glasshouse. Hood / boot stations (top line near the shoulder)
+    # have no glasshouse, so their section stays full width up to the top roll (a flat hood, not a crowned tube painted from the side)
+    ysh = float(yF[np.argmax((yF > yF[im]) & (fc < spec.get('shoulder_f', 0.85)))]) if ((yF > yF[im]) & (fc < 0.85)).any() else 0.7 * Hs; meas['shoulder'] = round(ysh / Hs, 2)
     for z, ya, yb_, hw in zip(Z, YT, YB, HW):
         # levels: the lower body keeps fixed heights along the car (so side panels stay vertical where the roofline jumps), the rest spreads up to the top line
         yl = min(spec.get('belt_f', 0.5) * Hs, yb_ + 0.8 * (ya - yb_)); Kl = int(K * 0.55)
         ys = np.concatenate([np.linspace(ya, yl, K + 1 - Kl, endpoint=False), np.linspace(yl, yb_, Kl)]); f = np.interp(ys, yF, fc).copy()
+        gh = float(np.clip((ya - ysh - 0.08 * Hs) / (0.18 * Hs), 0, 1)); f = gh * f + (1 - gh) * np.maximum(f, np.interp(min(ysh, ya), yF, fc) * 0.98)
         f[0] *= 0.84; f[1] *= 0.95; f[-1] *= 0.9                     # roof and floor round over instead of ending in a wall
         right = [(hw * fi, y, z) for fi, y in zip(f, ys)]; left = [(-hw * fi, y, z) for fi, y in zip(f[::-1], ys[::-1])]
         Vb += right + left

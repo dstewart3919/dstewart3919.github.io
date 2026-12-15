@@ -1,0 +1,140 @@
+{
+ "model": "v017_thunderhawk",
+ "status": "for when material support is added to the viewer",
+ "about": "One GLB material per slot, named by its stable ID (the same IDs on every vehicle). Each carries the sheet atlas (TEXCOORD_0), the normal map, the height map for parallax occlusion mapping (extras.parallax) and the emissive map (emissiveTexture/emissiveFactor, KHR_materials_emissive_strength); faces no sheet view sees squarely use a flat patch of their part colour in the atlas strip, so nothing is smeared.",
+ "parallax": {
+  "method": "parallax-texture-generator photo path (pbr.height_map): luminance band-pass + silhouette edge fall-off",
+  "depth": 0.003,
+  "units": "share of the atlas (UV)",
+  "whiteIsHigh": true
+ },
+ "textureDir": "textures/v017_thunderhawk/",
+ "textures": {
+  "albedo": "albedo.webp",
+  "height": "height.webp",
+  "normal": "normal.webp",
+  "emissive": "emissive.webp",
+  "emissive_mask": "emissive_mask.png"
+ },
+ "atlas": {
+  "width": 1280,
+  "height": 1472,
+  "layout": "the five-view sheet itself, plus a strip of flat part colours at the bottom"
+ },
+ "emissiveCoverage": 0.0,
+ "slots": [
+  {
+   "id": "MAT_V01_hull_paint",
+   "glbMaterial": "MAT_V01_hull_paint",
+   "triangles": 7413,
+   "description": "painted hull, armour, body panels (sheet colour where a view sees the face squarely, else the part colour)",
+   "pbr": {
+    "baseColorTexture": "albedo.webp",
+    "metallic": 0.25,
+    "roughness": 0.55,
+    "normalTexture": "normal.webp",
+    "heightTexture": "height.webp",
+    "parallaxDepth": 0.003,
+    "emissiveTexture": "emissive.webp",
+    "emissiveFactor": [
+     0,
+     0,
+     0
+    ],
+    "emissiveStrength": 0
+   }
+  },
+  {
+   "id": "MAT_V02_glass",
+   "glbMaterial": "MAT_V02_glass",
+   "triangles": 436,
+   "description": "canopy, windscreen, windows, vision blocks",
+   "pbr": {
+    "baseColorTexture": "albedo.webp",
+    "metallic": 0.0,
+    "roughness": 0.06,
+    "normalTexture": "normal.webp",
+    "heightTexture": "height.webp",
+    "parallaxDepth": 0.003,
+    "emissiveTexture": "emissive.webp",
+    "emissiveFactor": [
+     0,
+     0,
+     0
+    ],
+    "emissiveStrength": 0
+   }
+  },
+  {
+   "id": "MAT_V04_rubber_track",
+   "glbMaterial": "MAT_V04_rubber_track",
+   "triangles": 4208,
+   "description": "tyres, track links, road-wheel rims",
+   "pbr": {
+    "baseColorTexture": "albedo.webp",
+    "metallic": 0.0,
+    "roughness": 0.9,
+    "normalTexture": "normal.webp",
+    "heightTexture": "height.webp",
+    "parallaxDepth": 0.003,
+    "emissiveTexture": "emissive.webp",
+    "emissiveFactor": [
+     0,
+     0,
+     0
+    ],
+    "emissiveStrength": 0
+   }
+  },
+  {
+   "id": "MAT_V06_dark_trim",
+   "glbMaterial": "MAT_V06_dark_trim",
+   "triangles": 437,
+   "description": "bores, intakes, vents, undersides, gaps",
+   "pbr": {
+    "baseColorTexture": "albedo.webp",
+    "metallic": 0.1,
+    "roughness": 0.7,
+    "normalTexture": "normal.webp",
+    "heightTexture": "height.webp",
+    "parallaxDepth": 0.003,
+    "emissiveTexture": "emissive.webp",
+    "emissiveFactor": [
+     0,
+     0,
+     0
+    ],
+    "emissiveStrength": 0
+   }
+  }
+ ],
+ "sheet": "v017",
+ "name": "Thunderhawk",
+ "category": "cars",
+ "template": "tmpl_car",
+ "measurements": {
+  "wheel_r": 0.403,
+  "wheel_z": [
+   1.483,
+   -1.18
+  ],
+  "track_half": 0.85,
+  "tyre_w": 0.242,
+  "section": [
+   0.96,
+   0.99,
+   0.99,
+   0.83,
+   0.58
+  ],
+  "shoulder": 0.68,
+  "appendages": 0,
+  "stations": 130,
+  "levels": 32,
+  "paint_hsv": [
+   45,
+   21
+  ],
+  "arch_tris": 437
+ }
+}

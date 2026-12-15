@@ -71,10 +71,12 @@ def run_blender(parts, meshes, tag, work):
     if not os.path.exists(out): raise SystemExit('blender failed:\n' + r.stdout[-3000:] + r.stderr[-2000:])
     return np.load(out), stats
 
+VKEEP = [None]
+
 def paint(sh, parts, B, glow):
     V, T, N, P, VIS = B['V'], B['T'], B['N'].reshape(-1, 3, 3), B['P'], B['VIS']; img = sh.img; Hh, W = img.shape[:2]
     fn = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]]); ar = np.linalg.norm(fn, axis=1); keep = ar > 1e-12
-    T, N, P, VIS = T[keep], N[keep], P[keep], VIS[keep]; fn = fn[keep] / ar[keep, None]; P3 = V[T]; n = len(T)
+    T, N, P, VIS = T[keep], N[keep], P[keep], VIS[keep]; VKEEP[0] = VIS; fn = fn[keep] / ar[keep, None]; P3 = V[T]; n = len(T)
     er = {k: cv2.erode(sh.v[k]['m'], np.ones((3, 3), np.uint8)) for k in sh.v}
     view_of = np.full(n, -1); UV = np.zeros((n, 3, 2)); dots = fn @ DIRS.T
     for pi, p in enumerate(parts):
@@ -114,6 +116,61 @@ def paint(sh, parts, B, glow):
             s2 = sel[best == k]
             if len(s2): view_of[s2] = k; UV[s2] = (sh.reg.px(DIRV[k], P3[s2].reshape(-1, 3)) / [W, Hh]).reshape(-1, 3, 2)
     return T, N, P, P3, view_of, UV
+
+def blend_bake(sh, parts, T, N, P, P3, view_of, UV, atlas, fg, Hh, spec, VIS):
+    """re-bake every sheet-painted face as a weighted blend of all views that see it (weight = facing^p), into a unique layout:
+    the sheet is laid out twice (the second copy takes the faces painted from the other side), so no two faces share texels.
+    Seams between views turn into soft blends instead of saw-tooth steps; misregistered details fade instead of tearing."""
+    W = atlas.shape[1]; AH = atlas.shape[0]; strip = atlas[Hh:]; top = atlas[:Hh].astype(np.float32)
+    img = sh.img.astype(np.float32); pw = spec.get('blend_pow', 4.0); er = {k: cv2.erode(sh.v[k]['m'], np.ones((spec.get('blend_erode', 9),) * 2, np.uint8)) for k in sh.v}
+    bias = np.array([spec.get('blend_bias', {}).get(v_, 1.0) for v_ in DIRV])
+    vpx = (UV[..., 1] * AH); upx = UV[..., 0] * W
+    okp_ = np.array([bool(parts[p_].get('blend', True)) and parts[p_].get('paint', 'project') == 'project' and parts[p_].get('color') is None for p_ in P])
+    sel = np.nonzero((((view_of >= 0) & (vpx.max(1) < Hh + 0.5)) | (view_of < 0)) & okp_)[0]   # faces the per-face pick left unpainted get baked too
+    # layout: each face goes to the view it faces most (best texel density), whatever view painted it before
+    fn = np.cross(P3[:, 1] - P3[:, 0], P3[:, 2] - P3[:, 0]); fn /= np.maximum(np.linalg.norm(fn, axis=1, keepdims=True), 1e-12); kl = np.argmax(fn @ DIRS.T, 1)
+    sel = sel[(view_of[sel] >= 0) | VIS[sel, kl[sel]]]          # unpainted faces only when that view actually sees them (hidden ones keep the flat colour)
+    UV = UV.copy(); view_of = view_of.copy()
+    for k in range(6):
+        s2 = sel[kl[sel] == k]
+        if len(s2): UV[s2] = (sh.reg.px(DIRV[k], P3[s2].reshape(-1, 3)) / [W, AH]).reshape(-1, 3, 2); view_of[s2] = k
+    vpx = (UV[..., 1] * AH); upx = UV[..., 0] * W
+    out = np.concatenate([top, top], 0); done = np.zeros(out.shape[:2], bool)
+    allX = []; allN = []; allPix = []; allF = []
+    for f in sel:
+        off = Hh if view_of[f] == 1 else 0
+        tu = upx[f]; tv = vpx[f] + off; x0, x1 = int(np.floor(tu.min())) - 1, int(np.ceil(tu.max())) + 1; y0, y1 = int(np.floor(tv.min())) - 1, int(np.ceil(tv.max())) + 1
+        yy, xx = np.mgrid[y0:y1 + 1, x0:x1 + 1]; px = xx.ravel() + 0.5; py = yy.ravel() + 0.5
+        d = (tv[1] - tv[2]) * (tu[0] - tu[2]) + (tu[2] - tu[1]) * (tv[0] - tv[2])
+        if abs(d) < 1e-9: continue
+        l0 = ((tv[1] - tv[2]) * (px - tu[2]) + (tu[2] - tu[1]) * (py - tv[2])) / d; l1 = ((tv[2] - tv[0]) * (px - tu[2]) + (tu[0] - tu[2]) * (py - tv[2])) / d; l2 = 1 - l0 - l1
+        ins = (l0 > -0.15) & (l1 > -0.15) & (l2 > -0.15)
+        if not ins.any(): continue
+        L = np.clip(np.stack([l0[ins], l1[ins], l2[ins]], 1), 0, 1); L /= L.sum(1, keepdims=True)
+        allX.append(L @ P3[f]); allN.append(L @ N[f]); allPix.append(np.stack([yy.ravel()[ins], xx.ravel()[ins]], 1)); allF.append(np.full(ins.sum(), f))
+    if not allX: return atlas, fg, UV
+    X = np.vstack(allX); Nn = np.vstack(allN); Nn /= np.maximum(np.linalg.norm(Nn, axis=1, keepdims=True), 1e-9); pix = np.vstack(allPix); F = np.concatenate(allF)
+    acc = np.zeros((len(X), 3)); wsum = np.zeros(len(X)); wmax = np.zeros(len(X)); kmax = np.full(len(X), -1)
+    for k in range(6):
+        dk = Nn @ DIRS[k]; w = np.where(VIS[F, k] & (dk > 0.15), np.clip(dk, 0, 1) ** pw * bias[k], 0.0)
+        if not (w > 0).any(): continue
+        uv = sh.reg.px(DIRV[k], X); u = np.round(uv[:, 0]).astype(int); v = np.round(uv[:, 1]).astype(int)
+        ok = (u >= 0) & (u < W) & (v >= 0) & (v < Hh); ok[ok] = er[DIRV[k]][v[ok], u[ok]] > 0; w = w * ok
+        c = np.zeros((len(X), 3)); c[ok] = cv2.GaussianBlur(img, (0, 0), 0.6)[v[ok], u[ok]]; acc += c * w[:, None]; wsum += w; kmax = np.where(w > wmax, k, kmax); wmax = np.maximum(w, wmax)
+    # texels shared by faces at different depths (hood over bumper top): the one nearest the layout view wins (written last)
+    dep = np.einsum('ij,ij->i', X, DIRS[kl[F]]); good = wsum > 1e-6; o = np.argsort(dep[good], kind='stable')
+    py_, px_ = pix[good, 0][o], pix[good, 1][o]; col = (acc[good] / wsum[good][:, None])[o]; okp = (py_ >= 0) & (py_ < 2 * Hh) & (px_ >= 0) & (px_ < W)
+    out[py_[okp], px_[okp]] = col[okp]; done[py_[okp], px_[okp]] = True
+    if os.environ.get('BLEND_DEBUG'):
+        dbg = np.zeros(out.shape, np.uint8); pal = np.array([(0, 0, 255), (0, 0, 160), (0, 255, 0), (255, 0, 255), (255, 0, 0), (0, 255, 255), (60, 60, 60)], np.uint8)
+        dbg[py_[okp], px_[okp]] = pal[kmax[good][o][okp]]; cv2.imwrite(os.environ['BLEND_DEBUG'], dbg)
+    cov = np.zeros(out.shape[:2], np.uint8); pyc, pxc = pix[:, 0], pix[:, 1]; okc = (pyc >= 0) & (pyc < 2 * Hh) & (pxc >= 0) & (pxc < W); cov[pyc[okc], pxc[okc]] = 1
+    bad = (cov > 0) & ~done; out8 = np.clip(out, 0, 255).astype(np.uint8)
+    if bad.any(): out8 = cv2.inpaint(out8, bad.astype(np.uint8), 5, cv2.INPAINT_TELEA)      # texels no view could fill (silhouette edges): grown in from their neighbours
+    atlas2 = np.vstack([out8, strip]); AH2 = atlas2.shape[0]
+    UV2 = UV.copy(); v_old = UV[..., 1] * AH; shift = np.where((view_of == 1)[:, None] & (v_old < Hh + 0.5), Hh, 0) + np.where(v_old >= Hh + 0.5, Hh, 0)
+    UV2[..., 1] = (v_old + shift) / AH2
+    fg2 = np.vstack([fg[:Hh], fg[:Hh], fg[Hh:]]); return atlas2, fg2, UV2
 
 def build(vid, template, spec_extra=None):
     import vspecs
@@ -157,6 +214,7 @@ def build(vid, template, spec_extra=None):
             mm = tilep & (ax == a_); UV[mm] = P3[mm][..., [i_, j_]] / tm
         slots[tilep] = 'MAT_V07_paint_tileable'
     if hasattr(template, 'refine'): template.refine(sh, spec, parts, P, P3, view_of, UV, atlas, slots, meas)
+    if spec.get('blend'): atlas, fg, UV = blend_bake(sh, parts, T, N, P, P3, view_of, UV, atlas, fg, Hh, spec, VKEEP[0])
     counts = {s: int((slots == s).sum()) for s in SLOT_KEY if (slots == s).any()}
     unseen = int((view_of < 0).sum()); print('tris', len(T), 'slots', counts, 'painted %d flat %d' % (len(T) - unseen, unseen))
     # PBR side-car (vehicle slots) + export

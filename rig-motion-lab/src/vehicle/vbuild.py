@@ -32,7 +32,7 @@ def sheet_of(vid): return glob.glob('%s/*/%s_*.jpg' % (SHEETS, vid))[0]
 
 # ------------------------------------------------------------------ 1-2: views and registration
 def split_views(img, spec):
-    FLOAT_GC[0] = bool(spec.get('shadow_soft'))
+    FLOAT_GC[0] = bool(spec.get('shadow_soft')); GC_DIL[0] = int(spec.get('gc_band', 15 if spec.get('shadow_soft') else 0))
     fg, _ = BW.segment(img, spec.get('shadow_dl', 115), spec.get('peel', 10)); Hh, W = fg.shape
     n, lb, st, cen = cv2.connectedComponentsWithStats(fg, 8); big = st[1:, 4].max()
     cells = {'front': (0, W / 3, 0, Hh / 2), 'side': (W / 3, 2 * W / 3, 0, Hh / 2), 'back': (2 * W / 3, W, 0, Hh / 2), 'top': (0, W / 2, Hh / 2, Hh), 'under': (W / 2, W, Hh / 2, Hh)}
@@ -79,7 +79,7 @@ def crop_shadow(img, m, fg, lim_f=0.12, soft=False):
     if n > 1: sub = np.isin(lb, 1 + np.nonzero(st[1:, 4] > 0.02 * st[1:, 4].max())[0]).astype(np.uint8)
     out = np.zeros_like(m); out[y0:y1 + 1, x0:x1 + 1] = sub; return out
 
-FLOAT_GC = [False]
+FLOAT_GC = [False]; GC_DIL = [0]   # GrabCut 'maybe vehicle' band: 0 = the convex hull, else a band of this many px around the first mask
 
 def hull_fill(m):
     cs, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
@@ -94,7 +94,7 @@ def grabcut_view(img, m, cell):
     sub = img[by0:by1 + 1, bx0:bx1 + 1]; gm = np.full(sub.shape[:2], cv2.GC_PR_BGD, np.uint8); mm = m[by0:by1 + 1, bx0:bx1 + 1]
     hull = np.zeros_like(mm); cs, _ = cv2.findContours(mm, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     if cs: cv2.drawContours(hull, [cv2.convexHull(np.vstack(cs))], -1, 1, -1)
-    gm[(hull > 0) if not FLOAT_GC[0] else (cv2.dilate(mm, np.ones((15, 15), np.uint8)) > 0)] = cv2.GC_PR_FGD; gm[cv2.erode(mm, np.ones((5, 5), np.uint8)) > 0] = cv2.GC_FGD; gm[:3] = gm[-3:] = cv2.GC_BGD; gm[:, :3] = gm[:, -3:] = cv2.GC_BGD
+    gd = GC_DIL[0]; gm[(hull > 0) if gd <= 0 else (cv2.dilate(mm, np.ones((gd, gd), np.uint8)) > 0)] = cv2.GC_PR_FGD; gm[(cv2.dilate(mm, np.ones((2 * gd + 1, 2 * gd + 1), np.uint8)) == 0) if gd > 0 else np.zeros_like(mm, bool)] = cv2.GC_BGD; gm[cv2.erode(mm, np.ones((5, 5), np.uint8)) > 0] = cv2.GC_FGD; gm[:3] = gm[-3:] = cv2.GC_BGD; gm[:, :3] = gm[:, -3:] = cv2.GC_BGD
     bgd = np.zeros((1, 65), np.float64); fgd = np.zeros((1, 65), np.float64)
     cv2.grabCut(sub, gm, None, bgd, fgd, 5, cv2.GC_INIT_WITH_MASK); out = ((gm == cv2.GC_FGD) | (gm == cv2.GC_PR_FGD)).astype(np.uint8)
     out = cv2.morphologyEx(out, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)); n, lb, st, _ = cv2.connectedComponentsWithStats(out, 8)
