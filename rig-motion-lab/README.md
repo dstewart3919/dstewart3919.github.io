@@ -71,3 +71,7 @@ Built in code by `src/build_weapons.py` (per-sheet settings in `src/weapon_specs
 - Hornspike (`w40_hornspike.js`, from weapon sheet 40, monster sniper)
 - Maw Shotgun (`w41_mawshotgun.js`, from weapon sheet 41, monster shotgun)
 - Chitin Sting (`w42_chitinsting.js`, from weapon sheet 42, monster SMG)
+- Demon Cannon (`w43_demoncannon.js`, from weapon sheet 43, monster heavy cannon)
+- Tusk Launcher (`w44_tusklauncher.js`, from weapon sheet 44, monster launcher)
+- Wraith Fang (`w45_wraithfang.js`, from weapon sheet 45, monster pistol)
+- Gutter Hound (`w46_gutterhound.js`, from weapon sheet 46, monster rifle)
