@@ -17,6 +17,7 @@ class Sheet:
     def __init__(s, vid, spec):
         s.vid = vid; s.spec = spec; s.img = cv2.imread(VB.sheet_of(vid)); s.fg, s.v = VB.split_views(s.img, spec)
         s.reg = VB.Reg(s.v, spec['length'], spec.get('front_left', True)); s.L = spec['length']
+        if spec.get('span_reg'): s.reg.span_reg()
     # pixel -> metres, per view (inverse of Reg.px)
     def side_m(s, u, v):
         V = s.v['side']; r = s.reg; z = (r.L / 2 - (u - V['x0']) * r.spx) if r.fl else (-r.L / 2 + (u - V['x0']) * r.spx); return z, (V['y1'] + 0.5 - v) * r.spx
@@ -25,9 +26,9 @@ class Sheet:
         z = (r.L / 2 - (u - V['x0']) * sc) if r.fl else (-r.L / 2 + (u - V['x0']) * sc); return z, (v - (V['y0'] + V['y1']) / 2) * sc * sg
     def front_m(s, u, v, view='front'):
         V = s.v[view]; r = s.reg; sc = r.sf if view == 'front' else r.sb; sg = 1 if view == 'front' else -1
-        return (u - (V['x0'] + V['x1']) / 2) * sc * sg, (V['y1'] + 0.5 - v) * sc
+        return (u - (V['x0'] + V['x1']) / 2) * sc * sg, (V.get('yg', V['y1']) + 0.5 - v) * sc
     def side_row(s, y): V = s.v['side']; return V['y1'] + 0.5 - y / s.reg.spx
-    def front_row(s, y, view='front'): V = s.v[view]; return V['y1'] + 0.5 - y / (s.reg.sf if view == 'front' else s.reg.sb)
+    def front_row(s, y, view='front'): V = s.v[view]; return V.get('yg', V['y1']) + 0.5 - y / (s.reg.sf if view == 'front' else s.reg.sb)
 
 def outline(mask, fn, eps=0.9, close=0):
     """largest outer contour of a mask -> simplified polygon in metres via fn(u, v)"""
@@ -63,10 +64,10 @@ def run_blender(parts, meshes, tag, work):
     arr = {}
     for k, (V, F) in meshes.items(): arr['V_' + k] = V; arr['F_' + k] = F
     np.savez(npz, **arr) if arr else np.savez(npz, dummy=np.zeros(1))
-    json.dump({'parts': [{k: p[k] for k in ('name', 'base', 'ops', 'bevel', 'smooth') if k in p} for p in parts], 'npz': npz}, open(js, 'w'))
+    json.dump({'parts': [{k: p[k] for k in ('name', 'base', 'ops', 'bevel', 'smooth', 'hole_tolerant') if k in p} for p in parts], 'npz': npz}, open(js, 'w'))
     if os.path.exists(out): os.remove(out)
     r = subprocess.run([VB.BLENDER, '-b', '--factory-startup', '-P', HERE + '/bl_parts.py', '--', js, out], capture_output=True, text=True)
-    stats = [l for l in r.stdout.split('\n') if l.startswith('STATS')]
+    stats = [l for l in r.stdout.split('\n') if l.startswith(('STATS', 'NMAT'))]
     if not os.path.exists(out): raise SystemExit('blender failed:\n' + r.stdout[-3000:] + r.stderr[-2000:])
     return np.load(out), stats
 
@@ -81,15 +82,34 @@ def paint(sh, parts, B, glow):
         thr = dict(side=0.6, top=0.5, under=0.7, front=0.5, back=0.5); thr.update(p.get('thr', {}))
         sel = np.nonzero(P == pi)[0]
         if not len(sel): continue
-        best = np.full(len(sel), -1); bd = np.zeros(len(sel))
+        best = np.full(len(sel), -1); bd = np.zeros(len(sel)); passk = np.zeros((len(sel), 6), bool)
         for k in range(6):
-            ok = VIS[sel, k] & (dots[sel, k] >= thr[DIRV[k]]) & (dots[sel, k] > bd)
+            ok = VIS[sel, k] & (dots[sel, k] >= max(thr[DIRV[k]], p.get('min_dot', 0.0))) & ((dots[sel, k] > bd) | bool(p.get('best_facing')))
             if k < 2 and p.get('side_absx_min') is not None: ok &= np.abs(P3[sel].mean(1)[:, 0]) >= p['side_absx_min']
+            for vx, xmin, ymax in p.get('exclude', []):          # zones a view can't paint (e.g. the tyres showing in the front view's lower corners)
+                if DIRV[k] == vx: cc0 = P3[sel].mean(1); ok &= ~((np.abs(cc0[:, 0]) > xmin) & (cc0[:, 1] < ymax))
             if not ok.any(): continue
-            cc_ = P3[sel[ok]].mean(1, keepdims=True); px = sh.reg.px(DIRV[k], np.concatenate([(cc_ + 0.8 * (P3[sel[ok]] - cc_)).reshape(-1, 3), cc_[:, 0]])); m = er[DIRV[k]]
+            cc_ = P3[sel[ok]].mean(1, keepdims=True); px = sh.reg.px(DIRV[k], np.concatenate([(cc_ + 0.8 * (P3[sel[ok]] - cc_)).reshape(-1, 3), cc_[:, 0]])); m = er[DIRV[k]] if not p.get('erode') else cv2.erode(sh.v[DIRV[k]]['m'], np.ones((p['erode'], p['erode']), np.uint8))
             u = np.clip(np.round(px[:, 0]).astype(int), 0, W - 1); v = np.clip(np.round(px[:, 1]).astype(int), 0, Hh - 1); inside = m[v, u] > 0
             cnt = ok.sum(); inside = inside[:3 * cnt].reshape(-1, 3).all(1) & inside[3 * cnt:]
-            idx = np.nonzero(ok)[0][inside]; best[idx] = k; bd[idx] = dots[sel[idx], k]
+            idx = np.nonzero(ok)[0][inside]; best[idx] = k; bd[idx] = dots[sel[idx], k]; passk[idx, k] = True
+        if p.get('best_facing'):                           # the best-facing view, else the runner-up if it still faces well; never a grazing view
+            sn = N[sel].mean(1); sn /= np.maximum(np.linalg.norm(sn, axis=1, keepdims=True), 1e-9)            # smooth (corner) normals: seams follow the surface rows, not facet noise
+            dd = (sn @ DIRS.T if p.get('smooth_pick', False) else dots[sel].copy()) + np.array([p.get('view_bias', {}).get(v_, 0.0) for v_ in DIRV]); o = np.argsort(-dd, 1); k1, k2 = o[:, 0], o[:, 1]; ar_ = np.arange(len(sel))
+            best = np.where(passk[ar_, k1], k1, np.where(passk[ar_, k2] & (dd[ar_, k2] >= p.get('second_min', 0.72)), k2, -1))
+            if p.get('smooth_views', 2):                   # majority filter over edge neighbours: straightens saw-tooth seams between views
+                Ts = T[sel]; e = np.sort(np.stack([Ts[:, [0, 1]], Ts[:, [1, 2]], Ts[:, [2, 0]]], 1).reshape(-1, 2), 1); fid = np.repeat(np.arange(len(sel)), 3)
+                key = e[:, 0].astype(np.int64) * (int(T.max()) + 1) + e[:, 1]; o_ = np.argsort(key); ks_ = key[o_]; same = np.nonzero(ks_[1:] == ks_[:-1])[0]
+                a_, b_ = fid[o_[same]], fid[o_[same + 1]]; nb = [[] for _ in range(len(sel))]
+                for x_, y_ in zip(a_, b_): nb[x_].append(y_); nb[y_].append(x_)
+                for _ in range(p.get('smooth_views', 2)):
+                    nbest = best.copy()
+                    for i_ in range(len(sel)):
+                        vs = [best[j_] for j_ in nb[i_] if best[j_] >= 0 and best[j_] != best[i_]]
+                        if len(vs) >= 2:
+                            kk_ = max(set(vs), key=vs.count)
+                            if vs.count(kk_) >= 2 and passk[i_, kk_]: nbest[i_] = kk_
+                    best = nbest
         for k in range(6):
             s2 = sel[best == k]
             if len(s2): view_of[s2] = k; UV[s2] = (sh.reg.px(DIRV[k], P3[s2].reshape(-1, 3)) / [W, Hh]).reshape(-1, 3, 2)
@@ -113,7 +133,7 @@ def build(vid, template, spec_extra=None):
     for pi, p in enumerate(parts):
         c = p.get('color')
         if c is None:
-            s2 = (P == pi) & (view_of >= 0)
+            s2 = (P == pi) & (view_of >= 0) & (np.isin(view_of, [0, 1]) if p.get('flat_from') == 'side' and ((P == pi) & np.isin(view_of, [0, 1])).sum() > 20 else True)
             if s2.sum() > 5:
                 uv = UV[s2].mean(1); c = np.median(atlas_top[np.clip((uv[:, 1] * Hh).astype(int), 0, Hh - 1), np.clip((uv[:, 0] * W).astype(int), 0, W - 1)], 0)
             else: c = p.get('fallback_color', (90, 90, 90))

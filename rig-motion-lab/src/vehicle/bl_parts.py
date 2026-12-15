@@ -39,10 +39,17 @@ objs = []
 for pi, p in enumerate(spec['parts']):
     ob = make(p['base'], p['name'])
     for k, o in enumerate(p.get('ops', [])):
-        cut = make(o['shape'], p['name'] + '_op%d' % k); m = ob.modifiers.new('b%d' % k, 'BOOLEAN'); m.operation = o['op'].upper(); m.object = cut; m.solver = 'EXACT'
+        cut = make(o['shape'], p['name'] + '_op%d' % k); m = ob.modifiers.new('b%d' % k, 'BOOLEAN'); m.operation = o['op'].upper(); m.object = cut; m.solver = 'EXACT'; m.use_hole_tolerant = bool(p.get('hole_tolerant'))
         apply_all(ob); bpy.data.objects.remove(cut, do_unlink=True)
     bm = bmesh.new(); bm.from_mesh(ob.data); bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5); bmesh.ops.dissolve_degenerate(bm, edges=bm.edges, dist=1e-6)
-    bmesh.ops.dissolve_limit(bm, angle_limit=0.0175, verts=bm.verts, edges=bm.edges, delimit=set()); bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(ob.data); bm.free()
+    bmesh.ops.dissolve_limit(bm, angle_limit=0.0175, verts=bm.verts, edges=bm.edges, delimit=set())
+    if p.get('ops'):                                      # boolean leftovers: weld near-coincident verts, drop loose bits, close small open loops
+        sc = max(ob.dimensions) or 1.0; bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=2e-4 * sc)
+        loose = [v for v in bm.verts if not v.link_faces]
+        if loose: bmesh.ops.delete(bm, geom=loose, context='VERTS')
+        bnd = [e for e in bm.edges if e.is_boundary]
+        if bnd: bmesh.ops.holes_fill(bm, edges=bnd, sides=0)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(ob.data); bm.free()
     bv = p.get('bevel')
     if bv and bv.get('w', 0) > 0:
         ob.data.polygons.foreach_set('use_smooth', [True] * len(ob.data.polygons))
@@ -61,7 +68,9 @@ for pi, p in enumerate(spec['parts']):
 Vs = []; Ts = []; Ns = []; Ps = []; off = 0
 for pi, ob in enumerate(objs):
     me = ob.data; bm = bmesh.new(); bm.from_mesh(me)
-    bnd = sum(1 for e in bm.edges if e.is_boundary); nm = sum(1 for e in bm.edges if not e.is_manifold); bm.free()
+    bnd = sum(1 for e in bm.edges if e.is_boundary); nm = sum(1 for e in bm.edges if not e.is_manifold)
+    if nm: print('NMAT', ob.name, [tuple(round(c, 2) for c in ((e.verts[0].co + e.verts[1].co) / 2)) + (len(e.link_faces),) for e in bm.edges if not e.is_manifold][:8])
+    bm.free()
     print('STATS part %s boundary %d nonmanifold %d tris %d' % (ob.name, bnd, nm, len(me.polygons)))
     if not len(me.polygons): continue
     V = np.array([v.co[:] for v in me.vertices]); T = np.array([pp.vertices[:] for pp in me.polygons], int)

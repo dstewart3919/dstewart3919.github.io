@@ -32,6 +32,7 @@ def sheet_of(vid): return glob.glob('%s/*/%s_*.jpg' % (SHEETS, vid))[0]
 
 # ------------------------------------------------------------------ 1-2: views and registration
 def split_views(img, spec):
+    FLOAT_GC[0] = bool(spec.get('shadow_soft'))
     fg, _ = BW.segment(img, spec.get('shadow_dl', 115), spec.get('peel', 10)); Hh, W = fg.shape
     n, lb, st, cen = cv2.connectedComponentsWithStats(fg, 8); big = st[1:, 4].max()
     cells = {'front': (0, W / 3, 0, Hh / 2), 'side': (W / 3, 2 * W / 3, 0, Hh / 2), 'back': (2 * W / 3, W, 0, Hh / 2), 'top': (0, W / 2, Hh / 2, Hh), 'under': (W / 2, W, Hh / 2, Hh)}
@@ -44,10 +45,62 @@ def split_views(img, spec):
         if spec.get('largest_only'):
             nn, l2, s2, _ = cv2.connectedComponentsWithStats(m, 8); keep = 1 + np.argsort(-s2[1:, 4])[:1]; m = np.isin(l2, keep).astype(np.uint8)
         ys, xs = np.nonzero(m)
+        if spec.get('grabcut', 'auto') and len(ys) and (spec.get('grabcut') is True or hull_fill(m) < spec.get('gc_fill', 0.86)):
+            m = grabcut_view(img, m, (int(x0), int(x1), int(y0), int(y1))); ys, xs = np.nonzero(m); fg = fg | m
+        if spec.get('fill_holes', True) and len(ys):                 # enclosed holes = light paint the segmenter dropped (vehicles have no see-through holes in these views)
+            ff = m.copy(); fm = np.zeros((Hh + 2, W + 2), np.uint8); cv2.floodFill(ff, fm, (0, 0), 1); m = m | (1 - ff); fg = fg | m; ys, xs = np.nonzero(m)
+        if k in ('side', 'front', 'back') and spec.get('shadow_crop', True) and len(ys):
+            m = crop_shadow(img, m, fg, spec.get('shadow_lim', 0.12), spec.get('shadow_soft', False)); ys, xs = np.nonzero(m)
         if k == 'side' and spec.get('side_top_cut'):                 # sheet quirk (e.g. an open door above the roof): keep only the lower share of the side view
             cut = int(ys.max() - spec['side_top_cut'] * (ys.max() - ys.min())); m[:cut] = 0; ys, xs = np.nonzero(m)
         v[k] = dict(m=m, x0=xs.min(), x1=xs.max(), y0=ys.min(), y1=ys.max())
     return fg, v
+
+def crop_shadow(img, m, fg, lim_f=0.12, soft=False):
+    """ground contact shadow under a side/front/back view: per column, peel grey pixels darker than the background off the bottom
+    (at most 12 % of the view height; a dark tyre or a bright/coloured panel stops the peel), then drop any detached slivers"""
+    ys, xs = np.nonzero(m); y0, y1, x0, x1 = ys.min(), ys.max(), xs.min(), xs.max(); Hv = y1 - y0 + 1
+    hsv = cv2.cvtColor(img[y0:y1 + 1, x0:x1 + 1], cv2.COLOR_BGR2HSV).astype(int); sub = m[y0:y1 + 1, x0:x1 + 1].copy()
+    ring = np.zeros_like(m); ring[max(y0 - 30, 0):min(y1 + 30, m.shape[0]), max(x0 - 30, 0):min(x1 + 30, m.shape[1])] = 1
+    bgv = np.median(cv2.cvtColor(img, cv2.COLOR_BGR2HSV)[..., 2][(ring > 0) & (fg == 0)]) if ((ring > 0) & (fg == 0)).any() else 200
+    g = cv2.GaussianBlur(cv2.medianBlur(cv2.cvtColor(img[y0:y1 + 1, x0:x1 + 1], cv2.COLOR_BGR2GRAY), 5).astype(np.float32), (0, 0), 2.5 if soft else 1.0); sd = cv2.blur(np.abs(cv2.Laplacian(g, cv2.CV_32F, ksize=3)), (5, 5))   # curvature, not slope: soft shadow edges stay low
+    sh = (hsv[..., 1] < 45) & (hsv[..., 2] < bgv - 8) & ((sd < 3.0) | (hsv[..., 2] >= 70) if not soft else (sd < 1.6)); lim = int(lim_f * Hv)      # floating craft: shadows are soft (no panel lines) and may be dark
+    for c in range(sub.shape[1]):
+        col = np.nonzero(sub[:, c])[0]
+        if not len(col): continue
+        b = col.max(); k = 0
+        while k < lim and b - k >= 0 and sub[b - k, c] and sh[b - k, c]: k += 1
+        if k < lim or soft: sub[b - k + 1:b + 1, c] = 0
+    if soft:                                                  # floating craft: soft dark-grey blobs anywhere in the lower part of the view are its shadow
+        low = np.zeros_like(sub); low[int(0.6 * Hv):] = 1; rem = (low > 0) & sh & (hsv[..., 2] < bgv - 20) & (sub > 0); sub[rem] = 0
+        outside = np.pad((sub == 0).astype(np.uint8), 1, constant_values=1); ff = outside.copy(); msk = np.zeros((ff.shape[0] + 2, ff.shape[1] + 2), np.uint8)
+        cv2.floodFill(ff, msk, (0, 0), 2); reach = (ff[1:-1, 1:-1] == 2); sub[rem & ~reach] = 1     # dark-grey patches enclosed by the craft are part of it, not shadow
+    sub = cv2.morphologyEx(sub, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)); n, lb, st, _ = cv2.connectedComponentsWithStats(sub, 8)
+    if n > 1: sub = np.isin(lb, 1 + np.nonzero(st[1:, 4] > 0.02 * st[1:, 4].max())[0]).astype(np.uint8)
+    out = np.zeros_like(m); out[y0:y1 + 1, x0:x1 + 1] = sub; return out
+
+FLOAT_GC = [False]
+
+def hull_fill(m):
+    cs, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if not cs: return 1.0
+    return float(m.sum()) / max(cv2.contourArea(cv2.convexHull(np.vstack(cs))), 1.0)
+
+def grabcut_view(img, m, cell):
+    """light-coloured vehicles (white, silver) partly vanish in the grey background: refine the view with GrabCut seeded by the first mask
+    (sure foreground = the mask eroded, sure background = outside its box), then keep the largest blob and fill its holes"""
+    ys, xs = np.nonzero(m); pad = 12; Hh, W = m.shape
+    bx0, by0, bx1, by1 = max(xs.min() - pad, 0), max(ys.min() - pad, 0), min(xs.max() + pad, W - 1), min(ys.max() + pad, Hh - 1)
+    sub = img[by0:by1 + 1, bx0:bx1 + 1]; gm = np.full(sub.shape[:2], cv2.GC_PR_BGD, np.uint8); mm = m[by0:by1 + 1, bx0:bx1 + 1]
+    hull = np.zeros_like(mm); cs, _ = cv2.findContours(mm, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if cs: cv2.drawContours(hull, [cv2.convexHull(np.vstack(cs))], -1, 1, -1)
+    gm[(hull > 0) if not FLOAT_GC[0] else (cv2.dilate(mm, np.ones((15, 15), np.uint8)) > 0)] = cv2.GC_PR_FGD; gm[cv2.erode(mm, np.ones((5, 5), np.uint8)) > 0] = cv2.GC_FGD; gm[:3] = gm[-3:] = cv2.GC_BGD; gm[:, :3] = gm[:, -3:] = cv2.GC_BGD
+    bgd = np.zeros((1, 65), np.float64); fgd = np.zeros((1, 65), np.float64)
+    cv2.grabCut(sub, gm, None, bgd, fgd, 5, cv2.GC_INIT_WITH_MASK); out = ((gm == cv2.GC_FGD) | (gm == cv2.GC_PR_FGD)).astype(np.uint8)
+    out = cv2.morphologyEx(out, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)); n, lb, st, _ = cv2.connectedComponentsWithStats(out, 8)
+    if n > 1: out = (lb == 1 + np.argmax(st[1:, 4])).astype(np.uint8)
+    ff = out.copy(); h_, w_ = ff.shape; fm = np.zeros((h_ + 2, w_ + 2), np.uint8); cv2.floodFill(ff, fm, (0, 0), 1); out = out | (1 - ff)
+    res = np.zeros_like(m); res[by0:by1 + 1, bx0:bx1 + 1] = out; return res
 
 class Reg:
     """maps model metres <-> sheet pixels for every view. Model: +Z front, +Y up, +X the vehicle's left; ground at y=0."""
@@ -56,6 +109,19 @@ class Reg:
         T = v['top']; s.st = L / (T['x1'] - T['x0'] + 1); U = v['under']; s.su = L / (U['x1'] - U['x0'] + 1)
         F = v['front']; s.sf = s.H / (F['y1'] - F['y0'] + 1); K = v['back']; s.sb = s.H / (K['y1'] - K['y0'] + 1)
         s.Wt = (T['y1'] - T['y0'] + 1) * s.st; s.Wf = (F['x1'] - F['x0'] + 1) * s.sf; s.Wb = (K['x1'] - K['x0'] + 1) * s.sb; s.W = max(s.Wt, s.Wf, s.Wb)
+    def span_reg(s):
+        """floating craft: the front/back view's ground shadow makes its pixel height useless for scale; scale it by the plan span instead
+        and anchor it at the top (fin tip, or the canopy when the thin fin was lost in that view)"""
+        S = s.v['side']; m = S['m']; n = S['x1'] - S['x0'] + 1
+        a, b = (int(S['x0'] + 0.15 * n), int(S['x0'] + 0.6 * n)) if s.fl else (int(S['x0'] + 0.4 * n), int(S['x0'] + 0.85 * n))
+        cols = [np.nonzero(m[:, c])[0] for c in range(a, b)]; cab = min(c.min() for c in cols if len(c)); hc = (S['y1'] + 0.5 - cab) * s.spx
+        for k in ('front', 'back'):
+            V = s.v[k]; sc = s.Wt / (V['x1'] - V['x0'] + 1); top = V['y0']; r = np.nonzero(V['m'][top + 2])[0]
+            lost = len(r) and (r.max() - r.min() + 1) * sc > 0.15 * s.H
+            V['yg'] = top - 0.5 + (hc if lost else s.H) / sc
+            if k == 'front': s.sf = sc
+            else: s.sb = sc
+        s.Wf = s.Wb = s.Wt; s.W = s.Wt
     def _len(s, V, z, sc):                      # z -> image column of a length view
         t = (s.L / 2 - z) / sc if s.fl else (z + s.L / 2) / sc
         return V['x0'] + t
@@ -67,7 +133,7 @@ class Reg:
             sc = s.st if view == 'top' else s.su; sg = (1 if s.fl else -1) * (1 if view == 'top' else -1)
             return np.stack([s._len(V, z, sc), (V['y0'] + V['y1']) / 2 + sg * x / sc], 1)
         sc = s.sf if view == 'front' else s.sb; sg = 1 if view == 'front' else -1
-        return np.stack([(V['x0'] + V['x1']) / 2 + sg * x / sc, V['y1'] + 0.5 - y / sc], 1)
+        return np.stack([(V['x0'] + V['x1']) / 2 + sg * x / sc, V.get('yg', V['y1']) + 0.5 - y / sc], 1)
 
 def hull(reg, spec, n_len=420):
     h = reg.L / n_len; pad = 4
