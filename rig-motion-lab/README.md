@@ -58,3 +58,4 @@ Built in code by `src/build_weapons.py` (per-sheet settings in `src/weapon_specs
 - Plasma Rifle PX (`w27_plasmariflepx.js`, from weapon sheet 27, tech rifle)
 - Rail Spear (`w28_railspear.js`, from weapon sheet 28, tech sniper)
 - Arc Pulse (`w29_arcpulse.js`, from weapon sheet 29, tech SMG)
+- Solar Lance (`w30_solarlance.js`, from weapon sheet 30, tech rifle)
