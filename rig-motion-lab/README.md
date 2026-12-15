@@ -99,3 +99,4 @@ Built in code by `src/build_weapons.py` (per-sheet settings in `src/weapon_specs
 - Salvage Scattergun (`w70_salvagescattergun.js`, from weapon sheet 70, human shotgun)
 - Tiger Pump (`w71_tigerpump.js`, from weapon sheet 71, human shotgun)
 - Quad Barrel Hammer (`w72_quadbarrelhammer.js`, from weapon sheet 72, human shotgun)
+- SWAT Auto 12 (`w68_swatauto12.js`, from weapon sheet 68, human shotgun)

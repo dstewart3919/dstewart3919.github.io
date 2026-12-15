@@ -304,7 +304,9 @@ def export(out_name='hypercar', js_key='HYPERCAR', generator='hypercar-builder',
         for m in GROUPS[key]:
             fn = np.cross(m['V'][m['T'][:, 1]] - m['V'][m['T'][:, 0]], m['V'][m['T'][:, 2]] - m['V'][m['T'][:, 0]]); m['T'] = m['T'][np.linalg.norm(fn, axis=1) > 1e-12]
             V.append(m['V']); N.append(m['N'] if 'N' in m else normals(m['V'], m['T'])); T.append(m['T'] + off); C.append(m['C']); Bn.append(np.full(len(m['V']), IDX[m['bone']])); off += len(m['V'])
-        G[key] = dict(V=np.vstack(V), N=np.vstack(N), T=np.vstack(T), C=np.vstack(C), B=np.concatenate(Bn), D=None,
+        N = np.vstack(N); ln = np.linalg.norm(N, axis=1, keepdims=True)    # vertices left only on dropped zero-area faces get a unit stand-in normal
+        N = np.where(ln > 1e-6, N / np.maximum(ln, 1e-12), np.array([0.0, 0.0, 1.0]))
+        G[key] = dict(V=np.vstack(V), N=N, T=np.vstack(T), C=np.vstack(C), B=np.concatenate(Bn), D=None,
                       UV=np.vstack([m['UV'] for m in GROUPS[key]]) if all('UV' in m for m in GROUPS[key]) else None)   # UV: picture-projected groups (PHOTO)
     hv = {'hard': []}                                     # painted parts take the woven carbon (or the group named in p['grp']); metal and lights are hardware
     for p in parts: hv.setdefault(p.get('grp') or ('carbon' if (p['D'][:, 3].max() < 0.5 and p['D'][:, 2].max() < 0.01) else 'hard'), []).append(p)
