@@ -104,3 +104,7 @@ Built in code by `src/build_weapons.py` (per-sheet settings in `src/weapon_specs
 - Trench Sweeper (`w74_trenchsweeper.js`, from weapon sheet 74, human shotgun)
 - Whirlwind Minigun (`w75_whirlwindminigun.js`, from weapon sheet 75, human minigun)
 - Vulcan Compact (`w76_vulcancompact.js`, from weapon sheet 76, human minigun)
+- Pintle Heavy MG (`w77_pintleheavymg.js`, from weapon sheet 77, human heavy machine gun)
+- Tripod Gatling (`w78_tripodgatling.js`, from weapon sheet 78, human minigun)
+- Scrap Chain Gun (`w79_scrapchaingun.js`, from weapon sheet 79, human minigun)
+- Support Squad Gun (`w80_supportsquadgun.js`, from weapon sheet 80, human light machine gun)
