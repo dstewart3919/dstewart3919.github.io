@@ -25,9 +25,10 @@
      GE.ready(ms)                    resolves when nothing is still being built
      GE.shots({views,frames})        repeatable pictures of bookmarked views: fixed clock, time step and seed; a hash of every pixel
      GE.survey(n,seed) / GE.seed(n)  n generated views over the map; restart the engine's random numbers
+     GE.systems()                    the engine's systems and the frame's order: each system's update steps, background jobs and render passes (what each pass reads and makes)
    ===================================================================== */
 const GE={
-  help(){ return 'GE.keys(words) | GE.get(keys) | GE.set({key:value}) | GE.camera({mode,target,dist,pitch,orbit}) | GE.addObject({kind,at,height,size,color,material,mirror,spin}) | GE.objects() | GE.clearObjects() | GE.height(x,z) | GE.water(x,z) | GE.probe() | GE.prints() | GE.profile(frames) | GE.scene() | GE.load(scene) | GE.link() | GE.events(n,name) | GE.on(name,fn) | GE.off(name,fn) | GE.debug(on) | GE.tier() | GE.bookmark(name) | GE.bookmarks() | GE.goto(name) | GE.ready(ms) | GE.shots({views,frames,every,warm}) | GE.survey(n,seed) | GE.seed(n)'; },
+  help(){ return 'GE.keys(words) | GE.get(keys) | GE.set({key:value}) | GE.camera({mode,target,dist,pitch,orbit}) | GE.addObject({kind,at,height,size,color,material,mirror,spin}) | GE.objects() | GE.clearObjects() | GE.height(x,z) | GE.water(x,z) | GE.probe() | GE.prints() | GE.profile(frames) | GE.scene() | GE.load(scene) | GE.link() | GE.events(n,name) | GE.on(name,fn) | GE.off(name,fn) | GE.debug(on) | GE.tier() | GE.bookmark(name) | GE.bookmarks() | GE.goto(name) | GE.ready(ms) | GE.shots({views,frames,every,warm}) | GE.survey(n,seed) | GE.seed(n) | GE.systems()'; },
   _defs(){ if(this.__d) return this.__d; const D={}, S=GameEngine.schema; for(const g in S) for(const k in S[g]){ if(k==='_note') continue; const d=normDef(S[g][k]); D[k]={...d,group:g}; } return this.__d=D; },
   keys(words){ const D=this._defs(), rx=words?new RegExp(String(words).split(/\s+/).join('|'),'i'):null, out=[];
     for(const k in D){ const d=D[k], row={key:k,group:d.group,label:d.label||k,type:d.type,v:d.v}; if(d.type==='range') Object.assign(row,{min:d.min,max:d.max,step:d.step}); if(d.options) row.options=d.options;
@@ -67,6 +68,7 @@ const GE={
   load(sc){ if(!sc) return; if(sc.fx) this.set(sc.fx); if(sc.objects){ GameEngine.userObjs=sc.objects; GameEngine.obSig=null; } return true; },
   events(n=32,name){ const E=GameEngine.events; return {recent:E.recent(n,name).map(e=>({name:e.name,frame:e.frame,data:e.data})),counts:{...E.count},kinds:GE_EVENTS}; },
   debug(on){ return on===undefined?PE_DEBUG:GameEngine.setDebug(on); },
+  systems(){ const R=Predator.report(state.game_engine.fx); R.passes=Predator.passes.map(p=>({pass:p.label||p.fn,system:p.sys.name,reads:p.reads?p.reads.split(' '):[],makes:p.makes?p.makes.split(' '):[]})); R.busy=GameEngine.busy(); return R; },
   on(name,fn){ return GameEngine.events.on(name,fn); }, off(name,fn){ GameEngine.events.off(name,fn); },
   tier(){ const G=GameEngine, P=state.game_engine.fx, K=G.tierK||{}; return {tier:G.tierNow||null,setting:P.tier,autoPick:G.device?G.tierPick(G.device):null,path:K.path||null,detailBias:K.bias??null,groundParallax:K.pom==null?null:K.pom?'occlusion':'offset',device:G.device||null}; },
   link(){ const j=JSON.stringify(this.scene()), b=btoa(unescape(encodeURIComponent(j))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); return location.origin+location.pathname+location.search+'#game_engine&ge='+b; },

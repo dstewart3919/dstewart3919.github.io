@@ -27,30 +27,36 @@ const GE_TIER_TABLE={
 /* the director's two old frame-rate choices, now fixed per tier: plant and shader detail distance, and parallax occlusion on the ground */
 const GE_TIER_K={ bias:[.35,.5,1,1,1,1], pom:[false,false,true,true,true,true], path:['forward','forward','forward','deferred','deferred','deferred'] };
 GameEngine.schema.Performance={ tier:{v:GE_TIER_OPTS[0],options:GE_TIER_OPTS,label:'Quality tier (picked once at load from the device; choose one to override)',keep:true}, ...GameEngine.schema.Performance };
-Object.assign(GameEngine,{
-  deviceSnap(){ const d={gpu:'unknown'}; try{ const e=gl.getExtension('WEBGL_debug_renderer_info'); d.gpu=String(e?gl.getParameter(e.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER)); }catch(e){}
+/* The tier system keeps its own state: the setting it last saw (sel), the tier in use (now), that tier's fixed choices (K) and the device snapshot.
+   The engine's old names (tierNow, tierK, device, tierCheck...) read and write through to it (Predator.expose, below). */
+class TierSystem extends PESystem {
+  constructor(){ super('tiers',{label:'Tiers and the device snapshot',file:'ge_tiers.js',groups:['Performance'],tier:Object.keys(GE_TIER_TABLE)}); this.sel=undefined; this.now=null; this.K=null; this.device=null; }
+  snap(){ const d={gpu:'unknown'}; try{ const e=gl.getExtension('WEBGL_debug_renderer_info'); d.gpu=String(e?gl.getParameter(e.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER)); }catch(e){}
     d.maxTex=gl.getParameter(gl.MAX_TEXTURE_SIZE);
     d.ext={etc2:!!gl.getExtension('WEBGL_compressed_texture_etc'),dxt:!!gl.getExtension('WEBGL_compressed_texture_s3tc'),floatRT:!!gl.getExtension('EXT_color_buffer_float'),
       timer:!!gl.getExtension('EXT_disjoint_timer_query_webgl2'),multiDraw:!!gl.getExtension('WEBGL_multi_draw'),parallelCompile:!!gl.getExtension('KHR_parallel_shader_compile')};
     const nav=typeof navigator!=='undefined'?navigator:{}; d.screen=typeof screen!=='undefined'?[screen.width,screen.height]:null; d.dpr=(typeof devicePixelRatio!=='undefined'&&devicePixelRatio)||1;
     d.mem=nav.deviceMemory||null; d.cores=nav.hardwareConcurrency||null;
     d.mobile=/iPhone|iPad|iPod|Android|Mobile/i.test(nav.userAgent||'')||(nav.maxTouchPoints>1&&/Macintosh/.test(nav.userAgent||''));
-    d.software=/SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(d.gpu); return d; },
-  tierPick(d){ if(d.software) return 'Extra Low';
+    d.software=/SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(d.gpu); return d; }
+  pick(d){ if(d.software) return 'Extra Low';
     if(d.mobile) return (d.mem&&d.mem<=3)||d.maxTex<8192?'Low':'Medium';
     if(/Intel|UHD|Iris|Mali|Adreno|PowerVR/i.test(d.gpu)) return 'Medium';
     if(d.maxTex>=16384&&/RTX|Radeon RX|Radeon Pro|Arc A|Apple M\d (Pro|Max|Ultra)/i.test(d.gpu)) return 'Extra High';
-    return 'High'; },
+    return 'High'; }
   /* called at the top of every update; does work only when the tier setting changes (and once, at load) */
-  tierCheck(P){ if(P.tier===this.tierSel) return; const first=this.tierSel===undefined; this.tierSel=P.tier; if(!this.device) this.device=this.deviceSnap();
-    const auto=!GE_TIERS.includes(P.tier), name=auto?this.tierPick(this.device):P.tier, i=GE_TIERS.indexOf(name);
-    this.tierNow=name; this.tierK={bias:GE_TIER_K.bias[i],pom:GE_TIER_K.pom[i],path:GE_TIER_K.path[i]};
+  check(P){ if(P.tier===this.sel) return; const first=this.sel===undefined; this.sel=P.tier; if(!this.device) this.device=this.snap();
+    const auto=!GE_TIERS.includes(P.tier), name=auto?this.pick(this.device):P.tier, i=GE_TIERS.indexOf(name);
+    this.now=name; this.K={bias:GE_TIER_K.bias[i],pom:GE_TIER_K.pom[i],path:GE_TIER_K.path[i]};
     let last=null; try{ last=localStorage.getItem('pe_tier'); }catch(e){}
     const vals={}; if(!GE_POM.includes(P.groundPom)) vals.groundPom=GE_POM[0];   /* an old saved name for the parallax mode */
     if(!(first&&last===name)) for(const k in GE_TIER_TABLE) vals[k]=GE_TIER_TABLE[k][i];   /* the same tier as last time on this device: keep the tweaks made since */
     if(Object.keys(vals).length){
-      if(first&&!this.H){ Object.assign(P,vals); if(typeof refresh==='function') refresh(Object.keys(vals)); if(typeof save==='function') save(); }   /* before the first build: nothing to rebuild yet */
+      if(first&&!GameEngine.H){ Object.assign(P,vals); if(typeof refresh==='function') refresh(Object.keys(vals)); if(typeof save==='function') save(); }   /* before the first build: nothing to rebuild yet */
       else GE.set(vals); }   /* later: the panel's own path, which rebuilds what needs it */
     try{ localStorage.setItem('pe_tier',name); }catch(e){}
-    this.events.emit('tier.change',{tier:name,auto,why:first?'load':'chosen',gpu:this.device.gpu}); },
-});
+    GameEngine.events.emit('tier.change',{tier:name,auto,why:first?'load':'chosen',gpu:this.device.gpu}); }
+}
+const Tiers=Predator.system('tiers',new TierSystem());
+Predator.expose(GameEngine,Tiers,{tierSel:'sel',tierNow:'now',tierK:'K',device:'device'},{tierCheck:'check',tierPick:'pick',deviceSnap:'snap'});
+Predator.step('tiers','tier check',function(dt,t,P){ Tiers.check(P); },10);

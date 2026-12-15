@@ -112,3 +112,4 @@ Object.assign(GameEngine,{
     for(let i=0;i<6;i++){ const b=FXR.refl.faceBasis(i); pass(LX.gen,{uLut:{tex:LX.lutT.tex},uSunA:sa,uAt:at,uSunL:L,uGnd:gnd,uRo:[0,0,0],uF:b.f,uR:b.r,uU:b.u,uAspect:1,uZoom:1},this.sky.faces[i]); }
     this.sky.mip(); }
 });
+Predator.freshIf('lighting',function(){ this.shDirty=true; this.spSig=null; });   /* shadow bands and the spot light's map are drawn again on the first frame */

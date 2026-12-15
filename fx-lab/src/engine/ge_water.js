@@ -25,8 +25,9 @@ Object.assign(GameEngine,{
   bake(why){ const N=GE_N; if(!this.WD) this.WD=new Float32Array(N*N*4); gl.bindFramebuffer(gl.FRAMEBUFFER,this.W.read.fb); gl.readPixels(0,0,N,N,gl.RGBA,gl.FLOAT,this.WD); this.dScatter=0; this.bakedWhy=why; },
   shoreMap(P){ pass(this.p.shore,{uT:this.T,uW:this.W.read,uSrcT:this.T,uDir:[1,0],uFirst:{i:1},uRad:P.shoreW},this.Sh.write); this.Sh.swap();
     pass(this.p.shore,{uT:this.T,uW:this.W.read,uSrcT:this.Sh.read,uDir:[0,1],uFirst:{i:0},uRad:P.shoreW},this.Sh.write); this.Sh.swap(); this.dShore=false; },
-  update(dt,t,P){ this.tierCheck(P); if(!this.H) this.build(P); this.time+=dt; this.ot+=dt*P.autoOrbit; this.frameN++; this.lastDt=dt; if(P.dayRun) P.hour=(P.hour+dt*P.daySpeed)%24;
-    if(this.tSig!==(!!P.baseWater)+'|'+P.oceanDepth||this.dT){ this.composeT(P); this.wake(); this.dScatter=this.time+.4; }
+});
+/* the water's update step: simulate while it is live, bake when it settles, redraw the shore map when the water moved */
+Predator.step('water','simulate, bake, shore map',function(dt,t,P){
     const ws=[P.springRate,P.friction,P.evap,P.waterMode].join('|'); if(ws!==this.wSig){ this.wSig=ws; this.wake(); }
     const mode=GE_WMODE.indexOf(P.waterMode), live=mode===1||(mode===0&&this.live); this.simPasses=0;
     if(live){ const fix=mode===0&&this.bakeAtStep>0, n=fix?Math.min(48,this.bakeAtStep-this.liveN):Math.round(P.simSteps); for(let i=0;i<n;i++) this.step(P,.07); this.simPasses=n*2; this.liveT+=dt; this.liveN=(this.liveN||0)+n; this.dShore=true; if(this.pour&&this.pour.n>0) this.pour.n--;
@@ -35,12 +36,6 @@ Object.assign(GameEngine,{
         if(this.calm>=3||this.liveT>P.bakeAfter){ this.live=false; this.bake(this.calm>=3?'settled':'time limit'); } }
       this.state=mode===1?'LIVE (always simulate)':`LIVE sim · change ${(this.act*1e5).toFixed(1)}×0.01 mm/step`; }
     else this.state=mode===2?'FROZEN':`BAKED flow map (${this.bakedWhy||'settled'})`;
-    if(this.dShore) this.shoreMap(P);
-    { const cs=[P.seaTemp,P.lapse,P.tempVar,P.rain,P.rainShadow,P.wind,P.beachH].join('|'); if(cs!==this.cSig){ if(this.cSig&&P.autoClimate){ this.dClim=this.time+.4; this.climPl=true; } this.cSig=cs; } }
-    if(this.dClim&&this.time>this.dClim&&this.TMP){ this.dClim=0; this.applyClimate(P,!!this.climPl); this.climPl=false; }
-    if(this.dPl){ gl.bindTexture(gl.TEXTURE_2D,this.plT); gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,GE_N,GE_N,gl.RGBA,gl.UNSIGNED_BYTE,this.PL); gl.bindTexture(gl.TEXTURE_2D,this.plT2); gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,GE_N,GE_N,gl.RGBA,gl.UNSIGNED_BYTE,this.PL2); this.dPl=false; }
-    const vsig=[P.conifer,P.broadleaf,P.bush,P.grassType,P.seaPlant,P.flowerType,P.grassLen,P.grassWid,P.plantSeed,P.plantVariants,P.plantDetail,P.treeDetail].join('|'); if(vsig!==this.veg.sig){ this.veg.sig=vsig; this.vegPlan(P); }
-    if(this.texStep(P)){} else if(this.veg.queue.length){ this.veg.queue.shift()(); gl.bindVertexArray(quadVAO); if(!this.veg.queue.length) this.dScatter=this.time; }   /* grow one plant per frame so the page never stalls */
-    const psig=[P.plantDensity,P.grassFar,P.beachH,P.snowH,P.plantScale,P.treeSpread,P.treeDensity,P.treeSize].join('|'); if(psig!==this.pSig){ this.pSig=psig; this.dScatter=Math.min(this.dScatter??1e9,this.time+.3); }
-    if(this.dScatter!=null&&this.time>=this.dScatter){ this.dScatter=null; this.scatter(P); } },
-});
+    if(this.dShore) this.shoreMap(P); },40);
+Predator.busyIf('water',function(P){ return GE_WMODE.indexOf(P.waterMode)===0&&this.live?'water settling':null; });
+Predator.freshIf('water',function(){ this.plOK=false; });   /* the mirror is drawn again on the first frame */

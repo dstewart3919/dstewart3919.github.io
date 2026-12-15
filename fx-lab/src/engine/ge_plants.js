@@ -82,3 +82,13 @@ Object.assign(GameEngine,{
     for(const s of sets) for(const va of s.vars) va.bk.forEach((k,q)=>{ if(k.n){ gl.bindBuffer(gl.ARRAY_BUFFER,va.ib[q]); gl.bufferSubData(gl.ARRAY_BUFFER,0,k.arr,0,k.n*8); } });
     if(F.auto&&F.occl){ F.occLow=st.chOcc?0:F.occLow+1; if(F.occLow>90){ F.occOff=this.frameN+240; F.occLow=0; } } },
 });
+/* vegetation's update steps: upload the plant maps and plan the plant types when they changed; place the plants when placing is due.
+   Its background job grows one plant mesh per frame, so the page never stalls. */
+Predator.step('vegetation','plant maps and plan',function(dt,t,P){
+    if(this.dPl){ gl.bindTexture(gl.TEXTURE_2D,this.plT); gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,GE_N,GE_N,gl.RGBA,gl.UNSIGNED_BYTE,this.PL); gl.bindTexture(gl.TEXTURE_2D,this.plT2); gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,GE_N,GE_N,gl.RGBA,gl.UNSIGNED_BYTE,this.PL2); this.dPl=false; }
+    const vsig=[P.conifer,P.broadleaf,P.bush,P.grassType,P.seaPlant,P.flowerType,P.grassLen,P.grassWid,P.plantSeed,P.plantVariants,P.plantDetail,P.treeDetail].join('|'); if(vsig!==this.veg.sig){ this.veg.sig=vsig; this.vegPlan(P); } },60);
+Predator.job('vegetation','grow one plant',function(P){ if(!this.veg.queue.length) return false; this.veg.queue.shift()(); gl.bindVertexArray(quadVAO); if(!this.veg.queue.length) this.dScatter=this.time; return true; },20);
+Predator.step('vegetation','place plants',function(dt,t,P){
+    const psig=[P.plantDensity,P.grassFar,P.beachH,P.snowH,P.plantScale,P.treeSpread,P.treeDensity,P.treeSize].join('|'); if(psig!==this.pSig){ this.pSig=psig; this.dScatter=Math.min(this.dScatter??1e9,this.time+.3); }
+    if(this.dScatter!=null&&this.time>=this.dScatter){ this.dScatter=null; this.scatter(P); } },80);
+Predator.busyIf('vegetation',function(P){ const V=this.veg; return V&&V.queue&&V.queue.length?'plants ('+V.queue.length+' left)':this.dScatter!=null?'placing plants':null; });

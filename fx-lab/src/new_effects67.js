@@ -361,12 +361,18 @@ GameEngine.countOn=function(){ if(gl.__ge) return; const K=gl.__ge={c:0,t:0}; fo
     gl[n]=function(m,a,b,c,d){ K.c++; K.t+=Math.floor((n[4]==='A'?b:a)/3)*(n==='drawArraysInstanced'?c:n==='drawElementsInstanced'?d:1); return f.apply(gl,arguments); }; } };
 GameEngine.texMB=function(P){ const mip=1.333, r=+P.texRes||256, m=this.mac?this.mac.res:0, n=+P.reliefRes||1024; let b=(this.tx&&this.tx.comp?1.25:2)*GE_NL*r*r*4*mip+m*m*4*mip+(this.relInfo?n*n*(16+4)*mip:0)+2048*2048*4+512*512*4*mip+5*GE_N*GE_N*16;
   if(this.g) b+=(this.g.w||this.ow||0)*(this.g.h||this.oh||0)*4*3; return Math.round(b/1048576); };
-{ const G=GameEngine, upd=G.update, ptr=G.pointer, ptrUp=G.pointerUp, gen=G.generate, cmp=G.composeT, bake=G.bake, sct=G.scatter, hud=G.hud, tst=G.texStep, shm=G.shoreMap, rlb=G.reliefBake;
+{ const G=GameEngine, ptr=G.pointer, ptrUp=G.pointerUp, gen=G.generate, cmp=G.composeT, bake=G.bake, sct=G.scatter, hud=G.hud, tst=G.texStep, shm=G.shoreMap, rlb=G.reliefBake;
   G.texStep=function(P){ const r=tst.call(this,P); if(r){ this.macDirty=true; this.texBusyT=this.time; } return r; };
   G.shoreMap=function(P){ shm.call(this,P); this.macDirty=true; };
   G.reliefBake=function(P){ rlb.call(this,P); this.macDirty=true; };
-  { const rnd=G.render; G.render=function(out,P,t){ this.countOn(); const K=gl.__ge; K.c=0; K.t=0; const r=rnd.call(this,out,P,t); this.budget={calls:K.c,tris:K.t,texMB:this.texMB(P)}; return r; }; }
-  G.update=function(dt,t,P){ upd.call(this,dt,t,P); this.orbTick(dt,P); this.playUpdate(dt,P); { const now=performance.now(); if(now-(this._psT||0)>350){ this._psT=now; this.panelSync(P); } } this.evWatch(P); this.events.flush(this.frameN); };   /* events are handed out here: after the simulation, before rendering */
+  /* the frame's draw-call and triangle count: two small passes round the others */
+  G.statsBegin=function(X){ this.countOn(); const K=gl.__ge; K.c=0; K.t=0; }; G.statsEnd=function(X){ const K=gl.__ge; this.budget={calls:K.c,tris:K.t,texMB:this.texMB(X.P0)}; };
+  Predator.pass({fn:'statsBegin',sys:'renderer',label:null,reads:'',makes:'',at:0}); Predator.pass({fn:'statsEnd',sys:'renderer',label:null,reads:'P0',makes:'',at:1000});
+  Predator.keep('camera',['ot']); Predator.keep('physics',['ptime']);
+  Predator.freshIf('physics',function(){ this.ptime=this.time; if(this.ply) this.ply.acc=0; });   /* the physics clock (moving objects, the player, shots) starts on a whole step */
+  Predator.freshIf('sky',function(){ this.shSig=null; this.csWarm=false; this.csR=null; if(typeof CloudSurf!=='undefined') CloudSurf.frame=0; });   /* clouds: no history, the same noise sequence; their shadow map again */
+  Predator.step('player','player, physics, moving objects, fly camera',function(dt,t,P){ this.playUpdate(dt,P); },100);
+  Predator.step('gui','panel sync',function(dt,t,P){ const now=performance.now(); if(now-(this._psT||0)>350){ this._psT=now; this.panelSync(P); } },110);
   G.generate=function(P){ if(this.mac) this.mac.ok=false; gen.call(this,P); this.genN=(this.genN||0)+1; this.balls=[]; this.macDirty=true; };
   G.composeT=function(P){ cmp.call(this,P); this.bkDirty=true; this.macDirty=true; };
   G.bake=function(why){ bake.call(this,why); this.bkDirty=true; this.macDirty=true; };

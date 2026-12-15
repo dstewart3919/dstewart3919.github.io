@@ -43,3 +43,5 @@ Object.assign(GameEngine,{
     if(W.cam!=null&&P.camMode!==W.cam) E.emit('state.change',{machine:'camera',from:W.cam,to:P.camMode}); W.cam=P.camMode;
     { const st=!(Y&&Y.on)?'off':Y.swim?'swim':'walk'; if(W.ply!=null&&st!==W.ply) E.emit('state.change',{machine:'player',from:W.ply,to:st}); W.ply=st; } },
 });
+/* events are handed out here: after the simulation, before rendering */
+Predator.step('events','watch and hand out',function(dt,t,P){ this.evWatch(P); this.events.flush(this.frameN); },120);

@@ -51,3 +51,5 @@ Object.assign(GameEngine,{
     gl.bindVertexArray(emptyVAO); gl.drawArraysInstanced(gl.TRIANGLES,0,6,n); gl.disable(gl.BLEND); gl.depthMask(true); gl.bindVertexArray(quadVAO);
     this.wxN=n; }
 });
+Predator.keep('weather',['wxFlash']);
+Predator.freshIf('weather',function(){ this.wxFlash=0; });
