@@ -100,3 +100,7 @@ Built in code by `src/build_weapons.py` (per-sheet settings in `src/weapon_specs
 - Tiger Pump (`w71_tigerpump.js`, from weapon sheet 71, human shotgun)
 - Quad Barrel Hammer (`w72_quadbarrelhammer.js`, from weapon sheet 72, human shotgun)
 - SWAT Auto 12 (`w68_swatauto12.js`, from weapon sheet 68, human shotgun)
+- Rotary Shell Slinger (`w73_rotaryshellslinger.js`, from weapon sheet 73, human shotgun)
+- Trench Sweeper (`w74_trenchsweeper.js`, from weapon sheet 74, human shotgun)
+- Whirlwind Minigun (`w75_whirlwindminigun.js`, from weapon sheet 75, human minigun)
+- Vulcan Compact (`w76_vulcancompact.js`, from weapon sheet 76, human minigun)
