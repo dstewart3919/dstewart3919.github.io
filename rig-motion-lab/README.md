@@ -45,3 +45,4 @@ Built in code by `src/build_weapons.py` (per-sheet settings in `src/weapon_specs
 - Breacher 12 (`w15_breacher12.js`, from weapon sheet 15, human shotgun)
 - Ranger AR-9 (`w14_rangerar9.js`, from weapon sheet 14, human assault rifle)
 - Longwatch (`w16_longwatch.js`, from weapon sheet 16, human sniper)
+- Hornet SMG (`w17_hornetsmg.js`, from weapon sheet 17, human SMG)
