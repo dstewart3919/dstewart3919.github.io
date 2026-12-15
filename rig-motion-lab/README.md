@@ -83,3 +83,6 @@ Built in code by `src/build_weapons.py` (per-sheet settings in `src/weapon_specs
 - Magnum Judge (`w52_magnumjudge.js`, from weapon sheet 52, human pistol)
 - Dust Devil Revolver (`w53_dustdevilrevolver.js`, from weapon sheet 53, human pistol)
 - Compact Carry (`w54_compactcarry.js`, from weapon sheet 54, human pistol)
+- Burst Machine Pistol (`w55_burstmachinepistol.js`, from weapon sheet 55, human machine pistol)
+- Duelist Longslide (`w56_duelistlongslide.js`, from weapon sheet 56, human pistol)
+- Marshal Single-Action (`w57_marshalsingleaction.js`, from weapon sheet 57, human pistol)
