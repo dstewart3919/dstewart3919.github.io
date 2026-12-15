@@ -112,3 +112,6 @@ Built in code by `src/build_weapons.py` (per-sheet settings in `src/weapon_specs
 - Riot Rotary (`w82_riotrotary.js`, from weapon sheet 82, human minigun)
 - Alley SMG (`w83_alleysmg.js`, from weapon sheet 83, human SMG)
 - Courier PDW (`w84_courierpdw.js`, from weapon sheet 84, human PDW)
+- Mob Drum SMG (`w85_mobdrumsmg.js`, from weapon sheet 85, human SMG)
+- Raven Suppressed SMG (`w86_ravensuppressedsmg.js`, from weapon sheet 86, human SMG)
+- Duster SMG (`w87_dustersmg.js`, from weapon sheet 87, human SMG)
