@@ -97,3 +97,5 @@ Built in code by `src/build_weapons.py` (per-sheet settings in `src/weapon_specs
 - Bullpup Breacher (`w67_bullpupbreacher.js`, from weapon sheet 67, human shotgun)
 - Lever Hunter (`w69_leverhunter.js`, from weapon sheet 69, human shotgun)
 - Salvage Scattergun (`w70_salvagescattergun.js`, from weapon sheet 70, human shotgun)
+- Tiger Pump (`w71_tigerpump.js`, from weapon sheet 71, human shotgun)
+- Quad Barrel Hammer (`w72_quadbarrelhammer.js`, from weapon sheet 72, human shotgun)
