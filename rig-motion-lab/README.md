@@ -54,3 +54,4 @@ Built in code by `src/build_weapons.py` (per-sheet settings in `src/weapon_specs
 - Grenadier GL (`w23_grenadiergl.js`, from weapon sheet 23, human launcher)
 - Vanguard Carbine (`w24_vanguardcarbine.js`, from weapon sheet 24, human carbine)
 - Ironclad Auto-Shotgun (`w25_ironcladautoshotgun.js`, from weapon sheet 25, human shotgun)
+- Warden Revolver (`w26_wardenrevolver.js`, from weapon sheet 26, human pistol)
