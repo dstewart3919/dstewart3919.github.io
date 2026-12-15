@@ -64,7 +64,7 @@ def blender_spec(c, parts):
             if P.get('plan'): pl_ = plan_poly(c) if P['plan'] is True else P['plan']; d['plan'] = [(c.sgn * (x - c.xc) * S, l * S) for x, l in pl_]
             d['polys'] = [dict(outer=to_m(c, q['outer']).tolist(), holes=[to_m(c, h).tolist() for h in q['holes']]) for q in P['polys']]
         else:
-            xa, xb = sorted([c.sgn * (P['x0'] - c.xc) * S, c.sgn * (P['x1'] - c.xc) * S]); d.update(x0=xa, x1=xb, z=Y0 + (c.yaxis - P['y']) * S, rl=P['rl'] * S, rz=P['rz'] * S, segs=P.get('segs', 48))
+            xa, xb = sorted([c.sgn * (P['x0'] - c.xc) * S, c.sgn * (P['x1'] - c.xc) * S]); d.update(x0=xa, x1=xb, z=Y0 + (c.yaxis - P['y']) * S, rl=P['rl'] * S, rz=P['rz'] * S, ly=P.get('lat_off', 0.0) * S, segs=P.get('segs', 48))
             if P.get('bore'): d['bore'] = dict(r=P['bore']['r'] * S, depth=P['bore']['depth'] * S)
         d['cuts'] = []
         for cu in P.get('cuts', []):

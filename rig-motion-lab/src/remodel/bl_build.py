@@ -59,11 +59,11 @@ for P in spec['parts']:
                 zs = [q[1] for q in pl['outer']]; boolean(ob, [prism('p_%s_%d' % (name, k), P['plan'], 'z', min(zs) - 0.01, max(zs) + 0.01)], 'INTERSECT')
             objs.append(ob)
     elif P['type'] == 'cyl':
-        n = P.get('segs', 40); th = np.arange(n) * 2 * np.pi / n; poly = [(P['rl'] * math.cos(t), P['rz'] * math.sin(t) + P['z']) for t in th]
+        n = P.get('segs', 40); th = np.arange(n) * 2 * np.pi / n; poly = [(P.get('ly', 0.0) + P['rl'] * math.cos(t), P['rz'] * math.sin(t) + P['z']) for t in th]
         poly = [(p, q) for p, q in poly]
         ob = prism(name, poly, 'x', P['x0'], P['x1']); objs.append(ob)
         if P.get('bore'):
-            b = P['bore']; bp = [(b['r'] * math.cos(t) * P['rl'] / max(P['rz'], 1e-6) * P['rz'] / P['rz'] if False else b['r'] * math.cos(t), b['r'] * math.sin(t) + P['z']) for t in th]
+            b = P['bore']; bp = [(b['r'] * math.cos(t) * P['rl'] / max(P['rz'], 1e-6) * P['rz'] / P['rz'] if False else P.get('ly', 0.0) + b['r'] * math.cos(t), b['r'] * math.sin(t) + P['z']) for t in th]
             boolean(ob, [prism(name + '_bore', bp, 'x', P['x1'] - b['depth'], P['x1'] + 0.01)])
     for k, ob in enumerate(objs):
         cuts = [(box_cutter('c_%s_%d_%d' % (name, k, j), c['box'], c.get('rot', 0.0)) if 'box' in c else

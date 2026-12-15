@@ -86,3 +86,7 @@ Built in code by `src/build_weapons.py` (per-sheet settings in `src/weapon_specs
 - Burst Machine Pistol (`w55_burstmachinepistol.js`, from weapon sheet 55, human machine pistol)
 - Duelist Longslide (`w56_duelistlongslide.js`, from weapon sheet 56, human pistol)
 - Marshal Single-Action (`w57_marshalsingleaction.js`, from weapon sheet 57, human pistol)
+- Tiger Stripe Auto (`w58_tigerstripeauto.js`, from weapon sheet 58, human pistol)
+- Hand Cannon .600 (`w59_handcannon600.js`, from weapon sheet 59, human pistol)
+- Patrol Revolver (`w60_patrolrevolver.js`, from weapon sheet 60, human pistol)
+- Wasteland Zip Pistol (`w61_wastelandzippistol.js`, from weapon sheet 61, human pistol)
