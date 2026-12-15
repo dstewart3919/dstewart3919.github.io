@@ -2,7 +2,7 @@
 import sys, os
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import tmpl, vbuild
-TEMPLATES = {'tanks': 'tmpl_tank', 'cars': 'tmpl_car', 'jets': 'tmpl_jet3', 'space-fighters': 'tmpl_jet', 'boats': 'tmpl_boat'}
+TEMPLATES = {'tanks': 'tmpl_tank', 'cars': 'tmpl_car', 'jets': 'tmpl_jet3', 'space-fighters': 'tmpl_jet3', 'boats': 'tmpl_boat'}
 if __name__ == '__main__':
     import importlib
     for v in sys.argv[1:]:

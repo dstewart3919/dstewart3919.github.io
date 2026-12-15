@@ -98,7 +98,7 @@ def parts(sh, spec):
     spine = np.median(top[(u > 0.3) & (u < 0.55)]); canopy = top[u > 0.45].max() if (u > 0.45).any() else spine
     cap = np.where(u > 0.45, canopy, spine + spec.get('spine_tol', 0.04) * (canopy - spine + 1e-6))
     yt = np.minimum(top, cap); yb = median_filter(bot, size=max(5, int(0.12 * n) | 1), mode='nearest'); yb = np.maximum(yb, bot)
-    ends = np.clip(np.maximum((u - 0.82) / 0.1, (0.06 - u) / 0.05), 0, 1); yb = ends * median_filter(bot, size=5, mode='nearest') + (1 - ends) * yb   # nose / tail follow the real profile
+    ends = np.clip(np.maximum((u - 0.82) / 0.1, (0.06 - u) / 0.05), 0, 1); yb = ends * np.maximum(median_filter(bot, size=5, mode='nearest'), yb - 0.1 * np.median(top - yb)) + (1 - ends) * yb   # chin guns / probes do not hang a blade   # nose / tail follow the real profile
     hmid = np.median((yt - yb)[(u > 0.3) & (u < 0.6)])
     yb = np.maximum(yb, yt - spec.get('fus_hmax', 1.15) * hmid)                       # belly stores / gear do not deepen the fuselage
     yt = _blur(median_filter(yt, size=max(5, int(0.05 * n) | 1), mode='nearest'), 2.5); yb = _blur(median_filter(yb, size=9, mode='nearest'), 2.5)
@@ -138,6 +138,9 @@ def parts(sh, spec):
     YC = 0.5 * (YT + YB); HH = 0.5 * (YT - YB) * sc_; HW = HW * sc_
     wn = np.clip(1 - dnose / spec.get('nose_circ', 0.15), 0, 1) ** 0.7; gm = np.sqrt(np.maximum(HW * HH, 1e-9))   # nose cone: round, not a blade / beak
     HW = HW * (1 - wn) + wn * gm; HH = HH * (1 - wn) + wn * gm
+    for d_, lim_ in ((dnose, 0.07), (dtail, 0.04)):                     # the tip / tail cap keeps the centre line of the body just inside it
+        m_ = d_ < lim_
+        if m_.any() and (~m_).any(): ref = YC[~m_][np.argmin(d_[~m_])]; w_ = np.clip(1 - d_ / lim_, 0, 1); YC = YC * (1 - w_) + ref * w_
     ns = spec.get('ring', 40); th = np.linspace(0, 2 * np.pi, ns, endpoint=False); pe = 2.0 / spec.get('superellipse', 2.6)
     cx_, sy_ = np.sign(np.cos(th)) * np.abs(np.cos(th)) ** pe, np.sign(np.sin(th)) * np.abs(np.sin(th)) ** pe
     Vf = []
@@ -174,7 +177,7 @@ def parts(sh, spec):
             prev = 0.7 * prev + 0.3 * 0.5 * (p + q); pts.append((abs(xs_f[c]), sh.front_m(c, 0.5 * (p + q))[1]))
         if len(pts) > 8:
             pts = np.array(pts); A = np.c_[np.ones(len(pts)), pts[:, 0]]; cf = np.linalg.lstsq(A, pts[:, 1], rcond=None)[0]
-            cf[1] = float(np.clip(cf[1], -0.3, 0.3)); fits[side_] = cf
+            cf[1] = float(cf[1]) if abs(cf[1]) < 0.2 else 0.0; fits[side_] = cf          # an implausible slope means the tracker wandered: flat
     if not fits: fits = {1: np.array([yw0, 0.0]), -1: np.array([yw0, 0.0])}
     for s_ in (1, -1): fits.setdefault(s_, fits[-s_])
     yw_root = 0.5 * (fits[1][0] + fits[-1][0] + Wf * (fits[1][1] + fits[-1][1]))

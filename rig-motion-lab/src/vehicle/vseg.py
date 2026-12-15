@@ -58,7 +58,7 @@ def split_views2(img, spec):
         n, lb, st, _ = cv2.connectedComponentsWithStats(sub, 8); m = (lb == 1 + int(np.argmax(st[1:, 4]))).astype(np.uint8)
         if k in ('side', 'front', 'back'):                                          # ground-shadow strip: flat, at the bottom; trim to the craft's extent higher up
             yy, xx = np.nonzero(m); lim = yy.min() + (0.75 if k == 'side' else 0.85) * (yy.max() - yy.min())
-            up = xx[yy < lim]; m[:, :up.min() - 2] = 0; m[:, up.max() + 3:] = 0
+            up = xx[yy < lim]; m[:, :max(up.min() - 2, 0)] = 0; m[:, up.max() + 3:] = 0
             n, lb, st, _ = cv2.connectedComponentsWithStats(m, 8); m = (lb == 1 + int(np.argmax(st[1:, 4]))).astype(np.uint8)
         ys, xs = np.nonzero(m); out |= m; v[k] = dict(m=m, x0=xs.min(), x1=xs.max(), y0=ys.min(), y1=ys.max())
     return out, v
