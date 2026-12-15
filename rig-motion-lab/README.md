@@ -14,7 +14,7 @@ This repo is the Lab's own home. The live copy is served from the `rig-motion-la
 - One `.js` file per model. Each holds a GLB, zlib-compressed and base64-encoded, loaded when the model is first picked.
 
 ## Models
-Dinosaurs (Tyrannosaurus rex, Stegosaurus), Megalodon, hangar mech, starfighter, armoured trooper, walker, hover car, prototype hypercar, silver supercar, battle tank, six hand props (arming sword, winged rune sword, crystal staff, druid staff, energy rifle, energy sword), a hawk, an uncrewed patrol boat, an armoured patrol boat and a 30-piece rock set.
+Dinosaurs (Tyrannosaurus rex, Stegosaurus), Megalodon, hangar mech, starfighter, armoured trooper, walker, hover car, prototype hypercar, silver supercar, battle tank, six hand props (arming sword, winged rune sword, crystal staff, druid staff, energy rifle, energy sword), a hawk, an uncrewed patrol boat, an armoured patrol boat, the Carapace raider (a biomechanical crescent-wing ship), four sci-fi weapons from four-view sheets (Bio pistol, Magenta cannon, Spine rifle, Claw rifle) and a 30-piece rock set.
 
 Test figure: the X Bot from FX Lab's Cocoon effect, with its built-in clips, the Cocoon dance clips and a hand-keyed Jump. X Bot and its clips are Adobe Mixamo assets (by way of the three.js examples), so Mixamo's terms apply to them, not this repo's licence: they are here to view in the Lab, not to download and reuse on their own.
 
