@@ -46,3 +46,4 @@ Built in code by `src/build_weapons.py` (per-sheet settings in `src/weapon_specs
 - Ranger AR-9 (`w14_rangerar9.js`, from weapon sheet 14, human assault rifle)
 - Longwatch (`w16_longwatch.js`, from weapon sheet 16, human sniper)
 - Hornet SMG (`w17_hornetsmg.js`, from weapon sheet 17, human SMG)
+- Anvil Cannon (`w18_anvilcannon.js`, from weapon sheet 18, human heavy cannon)
