@@ -9,7 +9,7 @@ VSPEC = {
     '_jets': dict(span_reg=True, largest_only=True, fill_holes=False, grabcut=True, shadow_lim=0.4, shadow_soft=True, tris=30000, tubes=True, tube_max=0.12, metal=0.3, rough=0.45),
     '_space-fighters': dict(span_reg=True, largest_only=True, fill_holes=False, grabcut=True, shadow_lim=0.4, shadow_soft=True, tris=30000, tubes=True, tube_max=0.12, metal=0.3, rough=0.45),
     '_boats': dict(blend=True, blend_all=True, blend_pow=12.0, shadow_crop=False, tris=30000, tubes=False, metal=0.15, rough=0.45),
-    'v061': dict(length=7.5, crown_max=0.12, stern_cut=0.08), 'v062': dict(length=12.0), 'v063': dict(length=18.0), 'v064': dict(length=35.0),
+    'v061': dict(length=7.5, crown_max=0.12, stern_cut=0.08), 'v062': dict(length=12.0), 'v063': dict(length=18.0), 'v064': dict(length=35.0), 'v065': dict(length=18.0), 'v067': dict(length=9.0), 'v068': dict(length=10.0), 'v069': dict(length=6.0), 'v071': dict(length=20.0), 'v072': dict(length=22.0),
     '_warships': dict(tris=40000, tubes=False, metal=0.2, rough=0.55),
     '_capital-ships': dict(tris=40000, tubes=False, metal=0.3, rough=0.5),
 }
