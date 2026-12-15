@@ -31,9 +31,12 @@ const GE_LAYERS=[['Auto (rules)',null,null,null,[20,20,20],.9],['Beach (soft san
   ['Road: asphalt','road0Set','Asphalt road',[0,1],[60,60,65],.7],['Road: dirt track','road1Set','Dirt track',[0,1],[150,110,70],.9],['Road: boardwalk / paved','road2Set','Wood boardwalk',[1,0],[165,125,80],.8],['Road: gravel','road3Set','Gravel road',[0,1],[175,170,160],.9],
   ['Dune grass (sand to grass)','duneSet','Patchy grass',[5,6,4],[185,190,110],.9,1,[1.12,1.05,.82]],
   ['Shore rock (steep faces by water)','shoreRockSet','Granite rock face',[13],[70,75,85],.6,1.5,[.6,.62,.66]]];
-const GE_NL=GE_LAYERS.length, GE_MATS=GE_LAYERS.map(l=>l[0]), GE_ROADS=['Asphalt road','Dirt track','Boardwalk / paved','Gravel road'], GE_CAM=['Orbit','Player \u00b7 third person','Player \u00b7 first person','Fly (steer, climbs with pitch)'];
+const GE_NL=GE_LAYERS.length, GE_MATS=GE_LAYERS.map(l=>l[0]), GE_ROADS=['Asphalt road','Dirt track','Boardwalk / paved','Gravel road'], GE_CAM=['Orbit','Player \u00b7 third person','Player \u00b7 first person','Fly (steer, climbs with pitch)','Car cameras (rigs)'];
+/* the car, its camera rigs and the waterfall styles (ge_car.js, ge_cams.js, ge_falls.js) */
+const GE_CARS=['Silver supercar','Prototype hypercar'], GE_FALL_STYLES=['Natural','Anime','Silky','Glow'];
+const GE_RIG_NAMES=['Director','Bumper','Splitter','Hood','Cockpit','Roof','Side \u00b7 forward','Side \u00b7 back','Mirror','Wheel','Rear','Wing','Front pole','Tail pole','Chase','Far chase','Loose chase','Left behind','FPV drone','Helicopter','Orbit','Fly on rail','Trackside TV','Dolly rail','Top down','Falls backdrop','Waterfall flyby'];
 const GE_VIEWS=['Final','Height map','Material map','Water depth','Flow speed + foam','Shoreline','Plants map','Shadow cascades','Temperature map','Moisture map','Erosion maps (wear, deposit, flow)','Occlusion'];
-const GE_WORLDS=['Island: ocean, waterfall, streams','River valley (land base)','Archipelago','Blank'];
+const GE_WORLDS=['Island: ocean, waterfall, streams','River valley (land base)','Archipelago','Blank','Falls circuit: race track and waterfalls'];
 const GE_SKY=['Volumetric clouds (Cloud Lab engine)','Skybox (procedural, fast)','Atmospheric (GPU Gems 2, scattering)'];
 const GE_WMODE=['Hybrid (simulate, then bake)','Always simulate','Frozen'];
 const GE_IO=['Height (grey)','Materials (colour ids)','Plants (R conifer · G broadleaf · B bush)','Sea plants (grey)','Springs (grey)','Ground plants (R grass · G flowers)'];
@@ -261,11 +264,18 @@ const GameEngine={
       printSettle:{v:true,label:'Footprints settle (dry sand slumps, mud oozes, water seeps into deep prints)',when:P=>P.prints!==false}, printRes:{v:GE_PRINT_RES[1],options:GE_PRINT_RES,label:'Footprints: detail (map size and how far round the player)',when:P=>P.prints!==false,keep:true},
       floaters:{v:true,label:'Floating objects (3 giant, the rest small)'}, playHud:{v:true,label:'Show buckets and physics in the read-out',keep:true} },
     Performance:{ perf:{v:'Auto (director)',options:['Auto (director)','All on','All off'],label:'Performance techniques',keep:true}, perfTarget:{v:25,min:15,max:120,step:5,label:'Target frame rate (the quality tiers are tuned to it; it no longer changes detail)',keep:true}, perfHud:{v:true,label:'Show what the director is doing',keep:true}, treeSprites:{v:true,label:'Far trees as flat sprites',keep:true}, groundNoise:{v:GE_NZ[0],options:GE_NZ,label:'Ground noise (the ground shader\'s colour drift and borders; Auto reads it from a small texture on a GPU and works it out on a software renderer)',keep:true} },
+    'Car and camera rigs':{ car:{v:false,label:'Car on the road (the Rig & Motion Lab supercar laps the first closed road; the car cameras turn it on too)'}, carModel:{v:GE_CARS[0],options:GE_CARS,label:'Car',when:P=>P.car||P.camMode===GE_CAM[4]},
+      carSpeed:{v:1,min:.3,max:1.5,step:.05,label:'Pace (\u00d7 a top speed of 56 m/s; corners, braking and acceleration follow)',when:P=>P.car||P.camMode===GE_CAM[4]}, carJump:{v:true,label:'Kicker ramp on the fastest straight',when:P=>P.car||P.camMode===GE_CAM[4]}, carPause:{v:false,label:'Pause the car',when:P=>P.car||P.camMode===GE_CAM[4]},
+      carRig:{v:GE_RIG_NAMES[0],options:GE_RIG_NAMES,label:'Car camera (CAM 01\u201327)',when:P=>P.camMode===GE_CAM[4]}, shotLen:{v:4.6,min:2,max:12,step:.5,label:'Director: shot length (s)',when:P=>P.camMode===GE_CAM[4]&&P.carRig===GE_RIG_NAMES[0]}, rigShake:{v:1,min:0,max:2,step:.05,label:'Camera shake and vibration (\u00d7)',when:P=>P.camMode===GE_CAM[4]},
+      _note:'Camera mode "Car cameras (rigs)" films the car with the Camera Systems Lab rigs: 13 mounts on the body, chase, loose chase, left behind, drone, helicopter, orbit, fly on rail, trackside TV, dolly, top down, the falls backdrop, the waterfall flyby and a director that cuts between them. Spin out is on the on-screen bar.' },
+    Waterfalls:{ falls:{v:true,label:'Waterfall curtains (found in the water simulation wherever a river drops over a cliff)'}, fallStyle:{v:GE_FALL_STYLES[0],options:GE_FALL_STYLES,label:'Water style (from the Waterfalls demo)',when:P=>P.falls!==false},
+      fallSpray:{v:1,min:0,max:2,step:.05,label:'Spray and drops (\u00d7)',when:P=>P.falls!==false}, fallMist:{v:1,min:0,max:2,step:.05,label:'Mist (\u00d7)',when:P=>P.falls!==false}, rainbow:{v:.8,min:0,max:2,step:.05,label:'Rainbow in the spray (\u00d7; shows with the sun behind you)',when:P=>P.falls!==false} },
     Camera:{ camMode:{v:GE_CAM[0],options:GE_CAM,label:'Camera mode (double-tap the view to switch)'}, flyDive:{v:true,label:'Fly camera can dive under water'}, camDist:[560,15,2400000,1,'Camera distance (m; pinch out as far as the whole planet)'], orbit:[.75,-3.14,3.14,.01,'Orbit (rad)'], pitch:[26,4,85,.5,'Pitch°'], tx:[10,-900,900,.5,'Target X (m)'], tz:[10,-900,900,.5,'Target Z (m)'], ty:[0,0,400,1,'Target height above the ground (m)'], fov:[50,25,90,1,'Field of view°'], autoOrbit:[.012,0,.3,.002,'Auto orbit (rad/s)'],
       meshRes:{v:'Full (256)',options:['Full (256)','Half (128)'],label:'Terrain mesh',keep:true}, meshLod:{v:true,label:'Terrain detail levels (fewer triangles on flat and far ground; the shading keeps full detail; the water keeps every vertex)',keep:true}, meshErr:{v:3,min:.25,max:8,step:.25,label:'Terrain detail levels: largest shape error allowed (pixels; the per-pixel shading hides it)',when:P=>P.meshLod!==false,keep:true}, aa:{v:true,label:'Anti-aliasing (FXAA)',keep:true} }
   },
   postDefaults:{bloom:.5,bloomThresh:1.35,rays:.15,raySamples:40,vignette:.15,sharpen:.25},
-  presets:{ 'Island demo: ocean, waterfall, streams':{}, 'Waterfall close-up':{camDist:170,tx:78,tz:52,orbit:2.2,pitch:14,autoOrbit:0}, 'Stream to the sea':{camDist:190,tx:238,tz:-290,orbit:1.3,pitch:20,autoOrbit:0}, 'Ring road and flowers':{camDist:110,tx:250,tz:150,orbit:.4,pitch:16,autoOrbit:0}, 'Marsh':{camDist:160,tx:-160,tz:200,orbit:-.6,pitch:20,autoOrbit:0},
+  presets:{ 'Island demo: ocean, waterfall, streams':{}, 'Racer and waterfalls (car cameras, director)':{world:GE_WORLDS[4],baseWater:true,car:true,camMode:GE_CAM[4],carRig:GE_RIG_NAMES[0],autoOrbit:0}, 'Racer: waterfall flyby':{world:GE_WORLDS[4],baseWater:true,car:true,camMode:GE_CAM[4],carRig:'Waterfall flyby',autoOrbit:0},
+    'Racer: loose chase':{world:GE_WORLDS[4],baseWater:true,car:true,camMode:GE_CAM[4],carRig:'Loose chase',autoOrbit:0}, 'Racer on the island ring road':{world:GE_WORLDS[0],car:true,camMode:GE_CAM[4],carRig:GE_RIG_NAMES[0],autoOrbit:0}, 'Waterfalls: anime':{fallStyle:'Anime'}, 'Waterfalls: silky':{fallStyle:'Silky'}, 'Waterfalls: glow (night)':{fallStyle:'Glow',hour:21.5}, 'Waterfall close-up':{camDist:170,tx:78,tz:52,orbit:2.2,pitch:14,autoOrbit:0}, 'Stream to the sea':{camDist:190,tx:238,tz:-290,orbit:1.3,pitch:20,autoOrbit:0}, 'Ring road and flowers':{camDist:110,tx:250,tz:150,orbit:.4,pitch:16,autoOrbit:0}, 'Marsh':{camDist:160,tx:-160,tz:200,orbit:-.6,pitch:20,autoOrbit:0},
     'Sculpt: raise land':{tool:GE_TOOLS[2],autoOrbit:0}, 'Paint: add a spring':{tool:GE_TOOLS[9],autoOrbit:0},
     'River valley (base is land)':{world:GE_WORLDS[1],baseWater:false,camDist:300,pitch:28,tx:0,tz:0}, 'Archipelago':{world:GE_WORLDS[2],camDist:330,pitch:30,tx:0,tz:0}, 'Blank ocean (sculpt your own)':{world:GE_WORLDS[3],tool:GE_TOOLS[2],autoOrbit:0,tx:0,tz:0,brushR:40,brushS:2.5},
     'Blank land (sculpt your own)':{world:GE_WORLDS[3],baseWater:false,tool:GE_TOOLS[2],autoOrbit:0,tx:0,tz:0,brushR:40,brushS:2.5},
@@ -581,14 +591,14 @@ const GameEngine={
       /* ---- water surface ---- */
       water:geProgram(GE_HEAD+`in vec3 vP; in vec2 vQ; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES}
 ${GE_SEASUN}
-        uniform sampler2D uT,uW,uSh,uScene,uPl; uniform samplerCube uSkyCube; uniform vec2 uRes; uniform vec3 uWCol; uniform float uAbs,uFoamI,uFoamV,uRefr,uPlanar,uWindK,uShoreF,uLodD; uniform vec3 uRefD;
+        uniform sampler2D uT,uW,uSh,uScene,uPl,uFallM; uniform samplerCube uSkyCube; uniform vec2 uRes; uniform vec3 uWCol; uniform float uAbs,uFoamI,uFoamV,uRefr,uPlanar,uWindK,uShoreF,uLodD; uniform vec3 uRefD;
         vec3 skyRefl(vec3 R){ vec3 c=textureLod(uSkyCube,R,0.).rgb; if(uSkyMode==0){
             if(uRefD.y>.05){ float a=dot(texture(uSkyF,vec2(.5,.85)).rgb,vec3(.3,.6,.1)), b=dot(textureLod(uSkyCube,uRefD,3.).rgb,vec3(.3,.6,.1)); c*=clamp((a+.02)/(b+.02),.5,1.8); }
             float z=dot(R,uCamF); if(z>.05){ vec2 uv=vec2(dot(R,uCR)/uAspect,dot(R,uCU))/z*uZoom*.5+.5, e=smoothstep(0.,.22,uv)*smoothstep(1.,.78,uv); c=mix(c,texture(uSkyF,clamp(uv,0.,1.)).rgb,e.x*e.y); } } return c; }
         float rip(vec2 p){ return noise(vec3(p,uTime*.6))+.5*noise(vec3(p*2.3+5.,uTime*.9)); }
         vec2 ripG(vec2 p){ float e=.12, c=rip(p); return vec2(rip(p+vec2(e,0.))-c,rip(p+vec2(0.,e))-c)/e; }
         float foamPat(vec2 p){ return smoothstep(.42,.7,noise(vec3(p*1.1,uTime*.25))*.6+noise(vec3(p*2.7+3.,uTime*.4))*.4); }
-        void main(){ vec2 uv=clamp(vP.xz/uS+.5,0.,1.); vec4 t=texture(uT,uv), w=texture(uW,uv), sh=texture(uSh,uv); float dW=vP.y-t.r; if(dW<0.) discard;
+        void main(){ vec2 uv=clamp(vP.xz/uS+.5,0.,1.); vec4 t=texture(uT,uv), w=texture(uW,uv), sh=texture(uSh,uv); float dW=vP.y-t.r; if(dW<0.) discard; if(texture(uFallM,uv).r>.5) discard;   /* a waterfall curtain is drawn here (ge_falls.js) */
           float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist; vec2 suv=gl_FragCoord.xy/uRes;
           vec3 ng=normalize(cross(dFdx(vP),dFdy(vP))); if(ng.y<0.) ng=-ng;
           float oc=t.a*smoothstep(.2,3.5,dW), fade=1./(1.+dist*.006); vec2 wg, wdir=vec2(cos(uWind),sin(uWind)); float crest, wh=geWave(vQ,uTime,wg,crest);
@@ -757,11 +767,13 @@ Predator.step('core','one background job',function(dt,t,P){ Predator.runJob(this
      entity.added    {id, kind}   entity.removed {id}
      asset.loaded    {id}
      tier.change     {tier, auto, why, gpu}
+     vehicle.jump    {at, speed}   vehicle.land {at, airtime, height, impact}   vehicle.spin {at, speed}   vehicle.spinEnd {at}   vehicle.lap {lap, time}
+     camera.cut      {rig, label}   a car camera rig cut (ge_cams.js)
    ===================================================================== */
 /* the debug switch (top left of the page, or GE.debug()): off, no debugging feature runs (read-outs, the event log, profiling read-out);
    error catching is not behind it. Remembered per browser. */
 let PE_DEBUG=(()=>{ try{ return localStorage.getItem('pe_debug')==='1'; }catch(e){ return false; } })();
-const GE_EVENTS=['footstep','impact','shot','splash','material.change','weather.change','time.change','state.change','entity.added','entity.removed','asset.loaded','tier.change'];
+const GE_EVENTS=['footstep','impact','shot','splash','material.change','weather.change','time.change','state.change','entity.added','entity.removed','asset.loaded','tier.change','vehicle.jump','vehicle.land','vehicle.spin','vehicle.spinEnd','vehicle.lap','camera.cut'];
 class PEEvents{
   constructor(){ this.subs=new Map(); this.q=[]; this.log=[]; this.count={}; this.frame=0; this.warned=new Set(); }
   on(name,fn){ this.known(name); let a=this.subs.get(name); if(!a) this.subs.set(name,a=[]); a.push(fn); return ()=>this.off(name,fn); }
@@ -932,6 +944,36 @@ Object.assign(GameEngine,{
       spring(.25*Math.sin(-.86*2.6+s),-.86,2.2);
     } else if(wi===2){ for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const u=U(i), v=U(j); let e=(geFbm(u*2.2+3,v*2.2+8,s,5)-.5)*150*geSS(1,.7,Math.hypot(u,v))-10; e=e<0?Math.max(-D,e*D/22):e*.9+(geFbm(u*8,v*8,s+4,3)-.5)*3; E[j*N+i]=e; }
       this.erodeHi(P,E,s,18000,3); for(let c=0;c<N*N;c++){ E[c]=shelf(E[c]); H[c]=Math.max(0,E[c]+D); }
+    } else if(wi===4){
+      /* Falls circuit (for the racer and the waterfalls): a horseshoe of cliffs round a basin lake in the north, three rivers running off the plateau over
+         the rim, and rolling lowland to the south for the road. The land is shaped and eroded first; the basin, the cliff, the lake and the channels are cut
+         afterwards, so the rain never wears the cliff into a slope. */
+      const B=[0,-.15], rb=.32, rl=.15, LK=7, cw=.006, ss=geSS;
+      const rim=th=>rb+.012*Math.sin(th*7+s)+.01*(geFbm(Math.cos(th)*2+4,Math.sin(th)*2+1,s+31,3)-.5);
+      for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const u=U(i), v=U(j), r=Math.hypot(u*.93,v*.9)*(1+.16*(geFbm(u*1.5+5,v*1.5+3,s,4)-.5)), t=1-ss(.72,.98,r);
+        const land=-3+15*Math.pow(t,.6)+5*(geFbm(u*2.4+1,v*2.4+7,s+2,4)-.5)*t+1.5*(geFbm(u*9,v*9,s+9,3)-.5)*t, band=(1-ss(-.26,.05,v))*ss(0,.25,t), plat=58+9*(geFbm(u*2+11,v*2+3,s+5,4)-.5)+6*ss(-.3,-.75,v);
+        E[j*N+i]=r>=.98?-3-(D-3)*ss(.98,1.15,r):land+(Math.max(land,plat*Math.min(1,t*3))-land)*band; }
+      this.erodeHi(P,E,s,22000,3);
+      const ang=[235,270,305].map(a=>a*Math.PI/180), lipH=[];
+      /* the basin: inside the rim the ground drops to the lake's shore; the step is one or two cells wide, so it stands as a cliff */
+      for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const u=U(i), v=U(j), c=j*N+i, dx=u-B[0], dz=v-B[1], dB=Math.hypot(dx,dz), th=Math.atan2(dz,dx), R=rim(th);
+        const floor=LK+1.2+2.2*ss(rl,R,dB)+.6*(geFbm(u*12,v*12,s+12,2)-.5), k=ss(R-.004,R+.01,dB); let e=E[c]; if(dB<R+.01) e=floor+(Math.max(e,floor)-floor)*k;
+        if(dB<rl){ const q=dB/rl; e=LK-.6-4.2*(1-q*q)+.4*(geFbm(u*14,v*14,s+13,2)-.5); W0[c*4]=Math.max(0,LK-.3-e); } E[c]=e; }
+      /* a channel cut along a path: bed(t) metres, half-width w (uv), marked in the river map so roads bridge it */
+      const chan=(pt,bed,w,wet)=>{ const M=160, P2=[]; for(let k=0;k<=M;k++) P2.push(pt(k/M));
+        for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const u=U(i), v=U(j); let bd=1e9, bk=0; for(let k=0;k<=M;k++){ const d=(u-P2[k][0])**2+(v-P2[k][1])**2; if(d<bd){ bd=d; bk=k; } } const dn=Math.sqrt(bd)/w; if(dn>3.5) continue;
+          const c=j*N+i, tg=bed(bk/M)+1.1*Math.min(dn*dn,1)+Math.max(dn-1,0)*1.4; if(tg<E[c]){ E[c]=tg; } RD[c]=Math.min(RD[c],dn); if(dn<1&&wet) W0[c*4]=Math.max(W0[c*4],wet); } };
+      ang.forEach((a,q)=>{ const R=rim(a), lip=[B[0]+Math.cos(a)*(R+.006),B[1]+Math.sin(a)*(R+.006)], st=[B[0]+Math.cos(a)*(R+.2),B[1]+Math.sin(a)*(R+.2)];
+        const hS=E[Math.floor((st[1]+1)/2*N)*N+Math.floor((st[0]+1)/2*N)], hL=E[Math.floor((lip[1]+1)/2*N)*N+Math.floor((lip[0]+1)/2*N)], top=Math.min(hS,hL)-1.6; lipH.push(top);
+        chan(t=>{ const m=Math.sin(t*5+q*2)*.018*Math.sin(Math.PI*t); return [st[0]+(lip[0]-st[0])*t-Math.sin(a)*m,st[1]+(lip[1]-st[1])*t+Math.cos(a)*m]; },t=>top+1.4*(1-t),cw*(1.3+.25*q),.25);
+        spring(st[0],st[1],1.6+.3*q);
+        /* the plunge: a short channel from the foot of the fall to the lake */
+        const f0=[B[0]+Math.cos(a)*(R-.012),B[1]+Math.sin(a)*(R-.012)], f1=[B[0]+Math.cos(a+.05)*(rl-.01),B[1]+Math.sin(a+.05)*(rl-.01)];
+        chan(t=>[f0[0]+(f1[0]-f0[0])*t,f0[1]+(f1[1]-f0[1])*t],t=>LK+.4-1.4*t,.007,.2); });
+      /* the outlet: from the lake south to the sea */
+      chan(t=>{ const m=Math.sin(t*6+s)*.05*Math.sqrt(t); return [B[0]+.02+m+t*.07,B[1]+rl-.01+t*(.98-B[1]-rl)]; },t=>LK-.9-t*(LK+1.5),.01,.25);
+      for(let c=0;c<N*N;c++){ const e=E[c]>-8&&E[c]<10?shelf(E[c]):E[c]; E[c]=e; H[c]=Math.max(0,e+D); }
+      this.fc={B,rb,rl,rim,ang,LK};
     } else { E.fill(-D); }
     /* starting materials and plants: the climate maps decide (temperature falls with height, rain follows the sea, rivers and the wind), exactly as "Apply climate" does later */
     this.RD=RD; this.BIO=new Uint8Array(N*N).fill(1); this.TO=new Float32Array(N*N); this.WO=new Float32Array(N*N); this.TMP=new Float32Array(N*N); this.WET=new Float32Array(N*N); this.roads=[]; this.bridges=[]; this.draft=null; this.RM=null;
@@ -951,6 +993,12 @@ Object.assign(GameEngine,{
       const fe=lane[lane.length-1]; for(let f=0;f<4;f++){ const fx=fe[0]+[-58,34,-30,62][f], fz=fe[1]+[-26,-44,42,30][f], rot=.5+f*.4, ca=Math.cos(rot), sa=Math.sin(rot);   /* ploughed fields beside the lane */
         for(let j=2;j<N-2;j++) for(let i=2;i<N-2;i++){ const c=j*N+i, x=U(i)*hs-fx, z=U(j)*hs-fz, lx=x*ca+z*sa, lz=z*ca-x*sa; if(Math.abs(lx)<34&&Math.abs(lz)<22&&BIO[c]&&HW[c]>P.beachH+1&&HW[c]<40&&(ID[c]===2||ID[c]===8||ID[c]===9||ID[c]===3)){ const sl=(Math.abs(HW[c+1]-HW[c-1])+Math.abs(HW[c+N]-HW[c-N]))/(2*cell);
             if(sl<.22){ ID[c]=19; BIO[c]=0; PL[c*4]=PL[c*4+1]=PL[c*4+2]=0; PL2[c*4]=0; PL2[c*4+1]=0; } } } } }
+    if(wi===4&&this.fc){ const {B,rim}=this.fc, hs=P.span/2, A=a=>a*Math.PI/180, pts=[];
+      /* the loop: round the basin under the falls (between the lake and the cliff), out to the east, down the long east straight (the kicker), a hairpin
+         in the south-east, back west across the south and up the west side */
+      for(let a=158;a<=382;a+=4){ const t=A(a), R=(rim(t)+this.fc.rl)/2+.012; pts.push([(B[0]+Math.cos(t)*R)*hs,(B[1]+Math.sin(t)*R)*hs]); }
+      for(const q of [[.4,-.02],[.52,.1],[.55,.24],[.56,.38],[.55,.5],[.5,.6],[.42,.63],[.35,.58],[.33,.48],[.32,.38],[.22,.32],[.06,.36],[-.1,.46],[-.28,.52],[-.44,.46],[-.52,.32],[-.52,.16],[-.44,.03],[-.34,-.04]]) pts.push([q[0]*hs,q[1]*hs]);
+      this.roadAdd(P,pts,0,7.5,true); }
     this.coastFinish(P); this.roadMesh();
     for(let c=0;c<N*N;c++) W0[c*4+3]=0;
     this.W0=W0; this.waterStart();
@@ -1375,7 +1423,7 @@ Object.assign(GameEngine,{
     let V, cam; if(PN){ V=M4.look(PN.eyeB,PN.taB,PN.upB); eye=PN.eye; cam=PN.cam; }   /* from here on eye and cam are in map coordinates (shading, culling, shadows); the view matrix is on the planet */
     else { V=M4.look(eye,ta,this.camUp||[0,1,0]); cam=this.camUp?(()=>{ const f=V3.nrm(V3.sub(ta,eye)), r=V3.nrm(V3.crs(f,this.camUp)); return {ro:eye,f,r,u:V3.crs(r,f)}; })():camBasis(eye,ta); }
     const alt=PN?PN.alt:0, Rp=PN?PN.R:0, volK=PN?1-geSS(Math.min(6000,.06*Rp),Math.min(15000,.15*Rp),alt):1, AT=PN?this.atmoParams(P):null, atmK=PN?geSS(.7*AT.HR,3*AT.HR,alt):0, geoOn=!PN||PN.dist0<Math.max(30000,this.S*25), geoK=!PN?1:!geoOn?0:PN.dist0<8000?1:.5;   /* geoK: 1 = the island's geometry covers it, .5 = drawn but small (the planet pass paints a copy under it), 0 = painted only */   /* high up: the cloud engine hands over to the planet's cloud layer, the sky to space, the island's geometry to its painted copy */
-    const agl0=eye[1]-Math.max(this.hAt(eye[0],eye[2]),this.baseWater?0:-1e4), zn=clamp(Math.min(agl0,P.camDist)*.06,.3,30), zf=Math.max((P.sky===GE_SKY[0]&&CloudSurf.ok)?Math.min(250000,5.6/(Math.max(P.fog,.12)*.0012)+4000):250000,PN&&geoOn?PN.dist0+this.S*2:0),   /* far enough to hold the whole island however far back the camera is (otherwise it is clipped away) */ Pm=this.taaJitter(M4.persp(fov,aspect,zn,zf),w,h), VP=M4.mul(Pm,V); this.cam=cam; this.eye=eye; this.zf=zoom; this.aspect=aspect; this.sunL=L; const F=this.director(P,eye,cam); F.draws=0;
+    const agl0=eye[1]-Math.max(this.hAt(eye[0],eye[2]),this.baseWater?0:-1e4), zn=this.zNear||clamp(Math.min(agl0,P.camDist)*.06,.3,30),   /* rigs on the car ask for a closer near plane */ zf=Math.max((P.sky===GE_SKY[0]&&CloudSurf.ok)?Math.min(250000,5.6/(Math.max(P.fog,.12)*.0012)+4000):250000,PN&&geoOn?PN.dist0+this.S*2:0),   /* far enough to hold the whole island however far back the camera is (otherwise it is clipped away) */ Pm=this.taaJitter(M4.persp(fov,aspect,zn,zf),w,h), VP=M4.mul(Pm,V); this.cam=cam; this.eye=eye; this.zf=zoom; this.aspect=aspect; this.sunL=L; const F=this.director(P,eye,cam); F.draws=0;
     gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
     Object.assign(X,{P,N,D,w,h,RF,sunUp,L,sunC,skyT,skyH,gnd,cloud,ambS,ambG,fogC,eye,fov,aspect,zoom,PN,V,cam,alt,Rp,volK,atmK,geoOn,geoK,agl0,Pm,VP,F}); },
   /* pass 'clouds (volumetric sky)' (sky) */
@@ -1410,7 +1458,7 @@ Object.assign(GameEngine,{
     gl.bindFramebuffer(gl.FRAMEBUFFER,this.atlas.fb); gl.viewport(0,0,2048,2048); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.enable(gl.SCISSOR_TEST); if(!this.shC) this.shC=[]; F.shDrawn=0; F.spSh=0;
     for(let i=0;i<NC&&geoOn;i++){ const iv=F.shInt[i]; if(this.shC[i]&&iv>1&&(this.frameN+i)%iv!==0) continue;   /* cached cascade: keep the matrix it was drawn with */
       this.shC[i]=csm.mats[i]; this.atlas.tile(i); gl.scissor((i%2)*1024,(i>>1)*1024,1024,1024); gl.clear(gl.DEPTH_BUFFER_BIT); const ss=F.stride>=2?4:2, M2=Math.floor((N-1)/ss);
-      geUse(this.p.tDepth,{...G0(),uVP:csm.mats[i],uStride:{i:ss},uBendR:0,uBL:{u4:ZBL}}); gl.bindVertexArray(emptyVAO); { const spl=FXR.planes(csm.mats[i]); this.gridDraw(ss,this.bucketsVis(spl,1)); plants(true,{uVP:csm.mats[i],uTime:this.time,uWindK:wk,uWind:P.wind*D},false); this.objDraw(true,{uVP:csm.mats[i]},spl); this.propsDraw(P,{uVP:csm.mats[i]},true); } F.shDrawn++; }
+      geUse(this.p.tDepth,{...G0(),uVP:csm.mats[i],uStride:{i:ss},uBendR:0,uBL:{u4:ZBL}}); gl.bindVertexArray(emptyVAO); { const spl=FXR.planes(csm.mats[i]); this.gridDraw(ss,this.bucketsVis(spl,1)); plants(true,{uVP:csm.mats[i],uTime:this.time,uWindK:wk,uWind:P.wind*D},false); this.objDraw(true,{uVP:csm.mats[i]},spl); this.propsDraw(P,{uVP:csm.mats[i]},true); this.vehDraw(P,{uVP:csm.mats[i]},true,i); } F.shDrawn++; }
     /* the spot light's shadow: a perspective depth map from the light, in the atlas's fourth tile (free while the sun uses three cascades or fewer). Casters: the plants' shadow set
        and the objects (the ground only receives: it hardly ever stands between a hand-held light and what it lights, and it was half the cost). Kept for a frame when nothing has moved and the camera is still. */
     let SM=null; if(SU.uSpP[3]>0&&P.spotShadow!==false&&NC<4&&geoOn){ const p=SU.uSpP, d=SU.uSpD, ang=Math.acos(d[3]), far=Math.min(90,(P.spotRange??45)*1.4), sig=[p[0],p[1],p[2],d[0],d[1],d[2]].map(v=>v.toFixed(3)).join();
@@ -1455,7 +1503,7 @@ Object.assign(GameEngine,{
   passWater(X){ const {P,w,h,RF,zoom,cam,geoOn,VP,fin,visM,U,usePl,g}=X; /* water: one mesh for sea, lakes, rivers and falls, drawn over a copy of the scene it refracts */
     gl.disable(gl.DEPTH_TEST);
     if(fin){ pass(PP.blit,{uSrc:g.T[0]},this.fin); if(geoOn){ gl.enable(gl.DEPTH_TEST);
-      geUse(this.p.water,{...U,uScene:g.T[0],uPl:{tex:this.pl.tex},uPlanar:usePl?1:0,uRes:[w,h],uRefD:V3.nrm([cam.f[0]*zoom+cam.u[0]*.7,cam.f[1]*zoom+cam.u[1]*.7,cam.f[2]*zoom+cam.u[2]*.7]),uWCol:hex2lin(P.waterCol),uAbs:P.absorb,uFoamI:P.foam,uFoamV:P.foamSpeed,uRefr:P.refract,uStride:{i:this.wStride},uBL:{u4:ZBL}}); RF.bindCube(this.p.water,'uSkyCube',this.sky.tex,12);
+      geUse(this.p.water,{...U,uScene:g.T[0],uPl:{tex:this.pl.tex},uPlanar:usePl?1:0,uRes:[w,h],uRefD:V3.nrm([cam.f[0]*zoom+cam.u[0]*.7,cam.f[1]*zoom+cam.u[1]*.7,cam.f[2]*zoom+cam.u[2]*.7]),uWCol:hex2lin(P.waterCol),uAbs:P.absorb,uFoamI:P.foam,uFoamV:P.foamSpeed,uRefr:P.refract,uStride:{i:this.wStride},uBL:{u4:ZBL},uFallM:{tex:this.fallMT&&P.falls!==false?this.fallMT:RF.dummy2D().tex}}); RF.bindCube(this.p.water,'uSkyCube',this.sky.tex,12);   /* uFallM: the waterfall cells (ge_falls.js) */
       target(this.fin); gl.bindVertexArray(emptyVAO); this.gridDraw(this.wStride,visM,true); gl.bindVertexArray(quadVAO); this.orbDraw(P,U); this.wxDraw(P,U,VP); } gl.disable(gl.DEPTH_TEST); this.pm('water, effect object'); } },
   /* pass 'light shafts, spot beam' (lighting) */
   passShafts(X){ const {P,w,h,eye,aspect,zoom,cam,geoK,fin,U}=X; if(fin){ if(geoK===1) this.lightsDraw(P,U,eye,cam,zoom,aspect,w,h);   /* light shafts and the spot light's beam */
@@ -1516,7 +1564,7 @@ Object.assign(GameEngine,{
      back past about half a radius it turns to look at the planet's centre, so the whole globe comes into view. Returns null when the world is flat. */
   planetCam(P,eye,ta,a,el){ if(!P.planet){ if(this.bendR){ this.bendR=0; this.bkDirty=true; this.obSig=''; } this.pcam=null; return null; }
     const R=P.planetR*1000; if(R!==this.bendR){ this.bendR=R; this.bkDirty=true; this.obSig=''; }
-    const Y=this.ply, free=Y&&(Y.on||Y.fly); let eyeB, taB, upB;
+    const Y=this.ply, free=(Y&&(Y.on||Y.fly))||this.rigFree; let eyeB, taB, upB;   /* rigFree: a car camera rig places the eye (ge_cams.js) */
     if(free){ eyeB=GPL.bend(eye,R); taB=GPL.bend(ta,R); upB=GPL.rot(eye,this.camUp||[0,1,0],R); }
     else { const tf=[P.tx,Math.max(this.hAt(P.tx,P.tz),this.baseWater?0:-1e4)+2+(P.ty||0),P.tz], T=GPL.bend(tf,R), d=P.camDist, ob=GPL.rot(tf,[Math.sin(a)*Math.cos(el)*d,Math.sin(el)*d,Math.cos(a)*Math.cos(el)*d],R); eyeB=[T[0]+ob[0],T[1]+ob[1],T[2]+ob[2]];
       const eF=GPL.unbend(eyeB,R), g=Math.max(this.hAt(eF[0],eF[2]),this.baseWater?0:-1e4)+2.5; if(eF[1]<g){ eF[1]=g; eyeB=GPL.bend(eF,R); }
@@ -2267,7 +2315,7 @@ Object.assign(GameEngine,{
     return T; },
   /* blend this frame (in T.cur) with the history, write the result to the history and to out */
   taaResolve(P,eye,cam,zoom,aspect,scT,out){ const T=this.taa, prev=this.pcamPrev||{ro:eye,f:cam.f,r:cam.r,u:cam.u},
-      far=Math.hypot(eye[0]-prev.ro[0],eye[1]-prev.ro[1],eye[2]-prev.ro[2])>Math.max(30,(P.camDist||10)*.5);   /* a jump: start again */
+      far=this.taaCut||Math.hypot(eye[0]-prev.ro[0],eye[1]-prev.ro[1],eye[2]-prev.ro[2])>Math.max(30,(P.camDist||10)*.5); this.taaCut=false;   /* a camera cut (rigs) starts again too */   /* a jump: start again */
     pass(T.prog,{...FXR.camU(eye,cam,zoom,aspect),uCur:{tex:T.cur.tex},uHist:{tex:T.a.tex},uScene:{tex:scT.tex||scT},uPRo:prev.ro,uPF:prev.f,uPR:prev.r,uPU:prev.u,uPx:[1/T.w,1/T.h],uBlend:T.valid&&!far?(P.taaBlend??.88):0},T.b);
     pass(PP.blit,{uSrc:T.b.tex},out); const t=T.a; T.a=T.b; T.b=t; T.valid=true; }
 });
@@ -3460,4 +3508,614 @@ Object.assign(GameEngine,{
   trunkCollide(p,C){ this.colNear(p[0],p[2],(t,x,z,r)=>{ if(t!==0) return; const dx=p[0]-x, dz=p[2]-z, d=Math.hypot(dx,dz), R=r+GP_R; if(d<R&&d>1e-4){ const nx=dx/d, nz=dz/d; p[0]=x+nx*R; p[2]=z+nz*R; if(C) C.push({normal:{x:nx,y:0,z:nz},friction:.3,restitution:0}); } }); },
   inBush(x,z){ let b=false; this.colNear(x,z,(t,bx,bz,r)=>{ if(t===1&&!b&&Math.hypot(x-bx,z-bz)<r+GP_R*.5) b=true; }); return b; }
 });
+
+/* =====================================================================
+   Predator Engine · vehicles. The Rig & Motion Lab cars (cv/cars/*.js: a deflated, base64 glTF; every vertex is bound rigidly to one joint) lap the
+   world's first closed road, for the camera rigs (ge_cams.js) to film. No real physics, as in the Camera Systems Lab: the car rides the road's centre line
+   at a speed worked out once from the road's bends (grip 11.5 m/s², braking 10, accelerating 6, top 56 m/s), flies where it crosses the kicker ramp on the
+   longest straight (or where a crest drops away faster than gravity), spins out on request, and its body rolls, pitches and heaves on springs.
+   Drawn by the engine's own renderer: one interleaved mesh in one call, the ten joints as a uniform array of matrices; the glass is a second call only in
+   the cockpit view, where it turns see-through and the inside of the shell reads as a dark cabin. Lit like everything else (sun, cascaded shadows, sky
+   cube reflections, fog); the carbon weave is the cars' own Parallax Texture Generator twill, laid on from three sides.
+   Events: vehicle.jump, vehicle.land, vehicle.spin, vehicle.spinEnd, vehicle.lap (ge_events.js).
+   Budget: 1 call (2 in the cockpit view) + 1 for the ramp, 1 per near shadow cascade (the two nearest); 132k triangles; 3.3 MB of vertices, 1.6 MB of
+   indices, two 512² carbon textures (2.8 MB with mipmaps). Off (Car unticked and no car camera): nothing loads, nothing runs.
+   ===================================================================== */
+const GC_CARS=[{id:'supercar',name:'Silver supercar',src:'cv/cars/supercar.js',mb:2.2},{id:'hypercar',name:'Prototype hypercar',src:'cv/cars/hypercar.js',mb:2.3}];
+GE_NOCACHE.uCabin=1; GE_NOCACHE.uGlassA=1;   /* set directly with gl.uniform* inside one draw */
+const GC_G=9.81, GC_VTOP=56, GC_ALAT=11.5, GC_AACC=6, GC_ABRK=10, GC_RAMP=[10,1.6];   /* m/s², m/s; kicker length and lip height (m) */
+const gcWrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+const gcSpring=(x,v,t,w,z,dt)=>{ const a=-w*w*(x-t)-2*z*w*v; v+=a*dt; return [x+v*dt,v]; };
+/* small column-major 4x4 helpers (rigid transforms only) */
+const GM={ T:(x,y,z)=>new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,x,y,z,1]),
+  Rx:a=>{ const c=Math.cos(a), s=Math.sin(a); return new Float32Array([1,0,0,0,0,c,s,0,0,-s,c,0,0,0,0,1]); },
+  Ry:a=>{ const c=Math.cos(a), s=Math.sin(a); return new Float32Array([c,0,-s,0,0,1,0,0,s,0,c,0,0,0,0,1]); },
+  Rz:a=>{ const c=Math.cos(a), s=Math.sin(a); return new Float32Array([c,s,0,0,-s,c,0,0,0,0,1,0,0,0,0,1]); },
+  basis:(l,u,f,p)=>new Float32Array([l[0],l[1],l[2],0,u[0],u[1],u[2],0,f[0],f[1],f[2],0,p[0],p[1],p[2],1]),
+  inv:m=>{ const r=new Float32Array(16); for(let i=0;i<3;i++) for(let j=0;j<3;j++) r[i*4+j]=m[j*4+i]; for(let i=0;i<3;i++) r[12+i]=-(r[i]*m[12]+r[4+i]*m[13]+r[8+i]*m[14]); r[15]=1; return r; },
+  pt:(m,v)=>[m[0]*v[0]+m[4]*v[1]+m[8]*v[2]+m[12],m[1]*v[0]+m[5]*v[1]+m[9]*v[2]+m[13],m[2]*v[0]+m[6]*v[1]+m[10]*v[2]+m[14]],
+  dir:(m,v)=>[m[0]*v[0]+m[4]*v[1]+m[8]*v[2],m[1]*v[0]+m[5]*v[1]+m[9]*v[2],m[2]*v[0]+m[6]*v[1]+m[10]*v[2]] };
+
+const GEV_CAR_VS=`#version 300 es
+  precision highp float; precision highp int; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec4 aC; layout(location=3) in vec4 aD; layout(location=4) in vec2 aJ;
+  uniform mat4 uVP, uJ[11], uCarInv; uniform vec3 uJB[11]; ${GE_BEND} out vec3 vW,vN,vB,vBN,vCab; out vec4 vC,vD; flat out int vM;
+  void main(){ int j=int(aJ.x+.5); mat4 M=uJ[j]; vec4 w=M*vec4(aP-uJB[j],1.); vW=w.xyz; vN=mat3(M)*aN; vB=aP; vBN=aN; vC=aC; vD=aD; vM=int(aJ.y+.5); vCab=(uCarInv*w).xyz;
+    gl_Position=uVP*vec4(geBend(vW),1.); }`;
+
+Object.assign(GameEngine,{
+  /* ---------- loading: fetch the packed model, inflate it, split it by joint and material into one interleaved buffer ---------- */
+  carLoad(P){ const def=GC_CARS.find(c=>c.name===P.carModel)||GC_CARS[0]; if(this.car&&this.car.id===def.id) return; if(this.carLoading===def.id) return; this.carLoading=def.id; this.carMsg='Loading '+def.name+' ('+def.mb+' MB)';
+    (async()=>{ try{ const r=await fetch(def.src); if(!r.ok) throw new Error(def.src+' '+r.status); const txt=await r.text(), b64=txt.slice(txt.indexOf('"')+1,txt.lastIndexOf('"')), s=atob(b64), u=new Uint8Array(s.length); for(let i=0;i<s.length;i++) u[i]=s.charCodeAt(i);
+        const buf=await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer(); const C=await this.carBuild(def,buf);
+        if(this.carLoading!==def.id){ this.carFree(C); return; } if(this.car) this.carFree(this.car); this.car=C; this.carLoading=null; this.carMsg=''; this.carSim=null; if(this.rigs) this.rigsRemount(); this.events.emit('asset.loaded',{id:'car.'+def.id}); }
+      catch(e){ console.error('car',e); this.carMsg='Car model could not load ('+String(e.message||e).slice(0,60)+')'; this.carLoading=null; } })(); },
+  carFree(C){ for(const k of ['vao','rvao']) if(C[k]) gl.deleteVertexArray(C[k]); for(const b of C.bufs||[]) gl.deleteBuffer(b); for(const t of [C.tA,C.tN]) if(t) gl.deleteTexture(t); },
+  async carBuild(def,buf){ const dv=new DataView(buf); let off=12, J=null, bin=0; while(off<buf.byteLength){ const len=dv.getUint32(off,true), ty=dv.getUint32(off+4,true); if(ty===0x4E4F534A) J=JSON.parse(new TextDecoder().decode(new Uint8Array(buf,off+8,len))); else if(ty===0x004E4942) bin=off+8; off+=8+len; }
+    const NC={SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT4:16}, TY={5120:Int8Array,5121:Uint8Array,5122:Int16Array,5123:Uint16Array,5125:Uint32Array,5126:Float32Array};
+    const acc=i=>{ const a=J.accessors[i], bv=J.bufferViews[a.bufferView], T=TY[a.componentType], n=NC[a.type], st=bin+(bv.byteOffset||0)+(a.byteOffset||0); return {d:new T(buf.slice(st,st+a.count*n*T.BYTES_PER_ELEMENT)),n,count:a.count}; };
+    /* joints: the node tree (root > body > flap, wiper; root > hubs > front wheels; root > rear wheels); their rest positions in car space */
+    const sk=J.skins[0], par=new Array(J.nodes.length).fill(-1); J.nodes.forEach((n,i)=>(n.children||[]).forEach(c=>par[c]=i));
+    const jn=sk.joints, jName=jn.map(i=>J.nodes[i].name), jT=jn.map(i=>J.nodes[i].translation||[0,0,0]), jPar=jn.map(i=>jn.indexOf(par[i]));
+    const ibm=acc(sk.inverseBindMatrices).d, jB=jn.map((_,k)=>[-ibm[k*16+12],-ibm[k*16+13],-ibm[k*16+14]]);   /* rest positions (the bind has no rotation) */
+    /* materials: 0 paint, 1 carbon, 2 glass, 3 tyre, 4 mirror, 5 hardware and lights (6 = the kicker ramp, drawn with the same program) */
+    const matFor=n=>/carbon/i.test(n)?1:/glass/i.test(n)?2:/tyre|tire/i.test(n)?3:/mirror/i.test(n)?4:/light|hardware/i.test(n)?5:0;
+    const ST=36, prims=J.meshes[0].primitives; let nV=0; for(const p of prims) nV+=J.accessors[p.attributes.POSITION].count;
+    const vb=new ArrayBuffer(nV*ST), F=new Float32Array(vb), B8=new Uint8Array(vb), op=[], gi=[], all=[], gl_=[], mir=[]; let base=0;
+    for(const p of prims){ const A=p.attributes, pos=acc(A.POSITION), nrm=acc(A.NORMAL), col=A.COLOR_0!=null?acc(A.COLOR_0):null, jt=acc(A.JOINTS_0), wt=acc(A.WEIGHTS_0), det=A._DETAIL!=null?acc(A._DETAIL):null, idx=acc(p.indices).d, mk=matFor(J.materials[p.material].name), n=pos.count;
+      for(let v=0;v<n;v++){ const o=(base+v)*ST, f=o>>2; let b=0; for(let c=1;c<4;c++) if(wt.d[v*4+c]>wt.d[v*4+b]) b=c; const x=pos.d[v*3], y=pos.d[v*3+1], z=pos.d[v*3+2];
+        F[f]=x; F[f+1]=y; F[f+2]=z; F[f+3]=nrm.d[v*3]; F[f+4]=nrm.d[v*3+1]; F[f+5]=nrm.d[v*3+2];
+        for(let c=0;c<4;c++) B8[o+24+c]=col?(col.n===4?col.d[v*4+c]:(c<3?col.d[v*3+c]:255)):255; for(let c=0;c<4;c++) B8[o+28+c]=det?det.d[v*4+c]:0; B8[o+32]=jt.d[v*4+b]; B8[o+33]=mk;
+        if(mk!==3) all.push(x,y,z); if(mk===2) gl_.push(x,y,z); if(mk===4) mir.push(x,y,z); }
+      const L=mk===2?gi:op; for(let t=0;t<idx.length;t++) L.push(idx[t]+base); base+=n; }
+    const I=new Uint32Array(op.length+gi.length); I.set(op); I.set(gi,op.length);
+    const vao=gl.createVertexArray(), vbo=gl.createBuffer(), ibo=gl.createBuffer(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER,vbo); gl.bufferData(gl.ARRAY_BUFFER,vb,gl.STATIC_DRAW); this.carAttribs();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ibo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,I,gl.STATIC_DRAW); gl.bindVertexArray(quadVAO);
+    /* the carbon weave (the model's own twill images) */
+    const img=n=>{ const k=J.images.findIndex(m=>m.name===n); if(k<0) return null; const im=J.images[k], bv=J.bufferViews[im.bufferView], st=bin+(bv.byteOffset||0); return new Blob([buf.slice(st,st+bv.byteLength)],{type:im.mimeType}); };
+    const tex=async(n)=>{ const b=img(n); if(!b) return null; const bm=await createImageBitmap(b,{colorSpaceConversion:'none'}), t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,bm);
+      gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT); gl.bindTexture(gl.TEXTURE_2D,null); return t; };
+    const C={id:def.id,name:def.name,vao,bufs:[vbo,ibo],nOp:op.length,nGl:gi.length,tris:I.length/3,tA:await tex('carbon_detail'),tN:await tex('carbon_normal'),jName,jT,jPar,jB,jBf:new Float32Array(33)};
+    jB.forEach((b,k)=>C.jBf.set(b,k*3)); C.K=this.carMetrics(all,gl_,mir,jName,jT,jB); return C; },
+  carAttribs(){ const ST=36; gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,3,gl.FLOAT,false,ST,0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1,3,gl.FLOAT,false,ST,12);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2,4,gl.UNSIGNED_BYTE,true,ST,24); gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3,4,gl.UNSIGNED_BYTE,true,ST,28); gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4,2,gl.UNSIGNED_BYTE,false,ST,32); },
+  /* the body's key points for the camera mounts (as in the lab): nose, tail, half width, roof, windscreen, wing, mirrors, wheels, the driver's eye */
+  carMetrics(P,G,M,jName,jT,jB){ let halfW=0, noseZ=-9, tailZ=9, roofY=0; for(let i=0;i<P.length;i+=3){ const x=P[i], y=P[i+1], z=P[i+2]; if(y>.35&&y<.75) halfW=Math.max(halfW,Math.abs(x)); noseZ=Math.max(noseZ,z); tailZ=Math.min(tailZ,z); }
+    for(let i=0;i<G.length;i+=3) if(G[i+1]>roofY) roofY=G[i+1];
+    const topAt=(z0,w=.12)=>{ let y=0; for(let i=0;i<P.length;i+=3) if(Math.abs(P[i+2]-z0)<w&&Math.abs(P[i])<.45) y=Math.max(y,P[i+1]); return y; };
+    const mir=sg=>{ const c=[0,0,0]; let n=0; for(let i=0;i<M.length;i+=3) if(M[i]*sg>0){ c[0]+=M[i]; c[1]+=M[i+1]; c[2]+=M[i+2]; n++; } return n?c.map(v=>v/n):[sg*.8,.8,.8]; };
+    let wingY=0, wingZ=tailZ; for(let i=0;i<P.length;i+=3) if(P[i+2]<tailZ+.45&&Math.abs(P[i])<.5&&P[i+1]>wingY){ wingY=P[i+1]; wingZ=P[i+2]; }
+    const j=n=>jName.indexOf(n), fw=jB[j('hub.FL')], rw=jB[j('wheel.RL')];
+    let wsZ=-9; for(let i=0;i<G.length;i+=3) if(G[i+1]>roofY-.07) wsZ=Math.max(wsZ,G[i+2]);
+    let roofTop=0; for(let i=0;i<P.length;i+=3) if(Math.abs(P[i])<.4&&Math.abs(P[i+2]-(wsZ-.5))<.5) roofTop=Math.max(roofTop,P[i+1]);
+    const K={halfW,noseZ,tailZ,roofY,roofZ:wsZ-.5,roofTop,wsZ,wingY,wingZ,bodyY:jT[j('body')][1],wheelR:fw[1],frontZ:fw[2],rearZ:rw[2],track:fw[0],wb:fw[2]-rw[2],hoodY:topAt(fw[2]+.1),hoodZ:fw[2]+.1,mirrorL:mir(1),mirrorR:mir(-1),noseY:topAt(noseZ-.08,.08)};
+    K.eye=[.3*halfW/.97,roofY-.13,wsZ-.55]; let gx=0, gz0=9, gz1=-9, gy0=9; for(let i=0;i<G.length;i+=3){ gx=Math.max(gx,Math.abs(G[i])); gz0=Math.min(gz0,G[i+2]); gz1=Math.max(gz1,G[i+2]); gy0=Math.min(gy0,G[i+1]); }
+    Object.assign(K,{glassHalfW:gx,glassZ0:gz0,glassZ1:gz1,glassY0:gy0}); return K; },
+
+  /* ---------- the track: the first closed road (asphalt first), resampled every 2 m, with its bends, slopes and a speed for every point ---------- */
+  carTrack(P){ const rs=(this.roads||[]).filter(r=>r.closed&&r.n>40); const r=rs.find(r=>r.type===0)||rs[0]; if(!r) return null; const p=r.pts, DS=2;
+    const pts=[]; for(let k=0;k<r.n;k++) pts.push([p[k*3],p[k*3+1],p[k*3+2]]); const out=[pts[0]]; let acc=0;
+    for(let k=1;k<pts.length;k++){ let a=pts[k-1]; const b=pts[k]; let L=Math.hypot(b[0]-a[0],b[1]-a[1]); while(acc+L>=DS){ const f=(DS-acc)/L; a=[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f,a[2]+(b[2]-a[2])*f]; out.push(a); L=Math.hypot(b[0]-a[0],b[1]-a[1]); acc=0; } acc+=L; }
+    if(Math.hypot(out[out.length-1][0]-out[0][0],out[out.length-1][1]-out[0][1])<DS*.6) out.pop(); const n=out.length, L=n*DS, X=new Float32Array(n), Z=new Float32Array(n), Y=new Float32Array(n), yaw=new Float32Array(n), kD=new Float32Array(n), sl=new Float32Array(n), ypp=new Float32Array(n), v=new Float32Array(n);
+    out.forEach((q,k)=>{ X[k]=q[0]; Z[k]=q[1]; Y[k]=q[2]; }); const w=k=>(k%n+n)%n;
+    const box=(A,R,it)=>{ for(let t=0;t<it;t++){ const o=A.slice(); for(let k=0;k<n;k++){ let s=0; for(let d=-R;d<=R;d++) s+=o[w(k+d)]; A[k]=s/(2*R+1); } } };
+    for(let k=0;k<n;k++) yaw[k]=Math.atan2(X[w(k+1)]-X[w(k-1)],Z[w(k+1)]-Z[w(k-1)]);
+    for(let k=0;k<n;k++){ kD[k]=gcWrap(yaw[w(k+2)]-yaw[w(k-2)])/(4*DS); sl[k]=(Y[w(k+1)]-Y[w(k-1)])/(2*DS); } box(kD,3,2); box(sl,2,2);
+    for(let k=0;k<n;k++) ypp[k]=(sl[w(k+1)]-sl[w(k-1)])/(2*DS); box(ypp,3,1);
+    const T={n,DS,L,X,Z,Y,yaw,kD,sl,ypp,v,road:r,lip:-1,RL:GC_RAMP[0],RH:GC_RAMP[1]};
+    this.carSpeeds(T,P); if(P.carJump!==false) this.carKicker(T); this.rampMesh(T); return T; },
+  carSpeeds(T,P){ const n=T.n, v=T.v, top=GC_VTOP*(P.carSpeed||1); for(let k=0;k<n;k++) v[k]=Math.min(top,Math.sqrt(GC_ALAT/Math.max(Math.abs(T.kD[k]),1e-5)));
+    for(let it=0;it<2;it++){ for(let k=2*n-1;k>=0;k--){ const a=k%n, b=(k+1)%n; v[a]=Math.min(v[a],Math.sqrt(v[b]*v[b]+2*GC_ABRK*T.DS)); } for(let k=0;k<2*n;k++){ const a=k%n, b=(k+n-1)%n; v[a]=Math.min(v[a],Math.sqrt(v[b]*v[b]+2*GC_AACC*T.DS)); } } },
+  /* the kicker: the fastest point that has a straight, level run-up and a clear landing (no climb, no water) */
+  carKicker(T){ const n=T.n, w=k=>(k%n+n)%n; let best=-1, bv=0;
+    for(const lim of [.0045,.008,.013]){ for(let k=0;k<n;k++){ let ok=true; for(let d=-36;d<=30&&ok;d++){ const q=w(k+d); if(Math.abs(T.kD[q])>lim) ok=false; if(d>0&&T.Y[q]>T.Y[k]+1.5) ok=false; if(d>-8&&d<4&&Math.abs(T.sl[q])>.07) ok=false; }
+        if(!ok||T.v[k]<26) continue; const x=T.X[k], z=T.Z[k]; if(this.waterAt(x,z)>this.hAt(x,z)+.05||T.Y[k]<1.5) continue; if(T.v[k]>bv){ bv=T.v[k]; best=k; } } if(best>=0) break; }
+    T.lip=best>=0?best*T.DS:-1; },
+  tf(A,s,T=this.trk){ const u=((s%T.L)+T.L)%T.L/T.DS, i=Math.floor(u), f=u-i, a=A[i%T.n], b=A[(i+1)%T.n]; return a+(b-a)*f; },
+  tYaw(s,T=this.trk){ const u=((s%T.L)+T.L)%T.L/T.DS, i=Math.floor(u), f=u-i, a=T.yaw[i%T.n], b=T.yaw[(i+1)%T.n]; return a+gcWrap(b-a)*f; },
+  /* height of the kicker over the road at s (0 off the ramp) and its slope */
+  rampAt(s){ const T=this.trk; if(!T||T.lip<0) return [0,0]; let d=s-T.lip; d=((d%T.L)+T.L)%T.L; if(d>T.L/2) d-=T.L; return d<=0&&d>-T.RL?[T.RH*(1+d/T.RL),T.RH/T.RL]:[0,0]; },
+  /* the ramp: a wedge on the road (dark asphalt, black-and-yellow chevrons on its face), same vertex layout and program as the car */
+  rampMesh(T){ const C=this.carRamp||(this.carRamp={}); if(C.vao){ gl.deleteVertexArray(C.vao); gl.deleteBuffer(C.vb); gl.deleteBuffer(C.ib); C.vao=null; } if(T.lip<0) return;
+    const hw=T.road.w/2-.7, M=24, V=[], I=[], push=(p,n,m)=>V.push(p,n,m), s0=T.lip-T.RL;
+    const at=(s,side,up)=>{ const x=this.tf(T.X,s,T), z=this.tf(T.Z,s,T), y=this.tf(T.Y,s,T), a=this.tYaw(s,T), lx=Math.cos(a), lz=-Math.sin(a); return [x+lx*side,y+up,z+lz*side]; };
+    const quad=(a,b,c,d,mat)=>{ const e1=V3.sub(b,a), e2=V3.sub(d,a), n=V3.nrm(V3.crs(e2,e1)), o=V.length; for(const p of [a,b,c,d]) V.push({p,n,mat}); I.push(o,o+3,o+2,o,o+2,o+1); };   /* counter-clockwise round the outward normal */
+    for(let i=0;i<M;i++){ const sa=s0+T.RL*i/M, sb=s0+T.RL*(i+1)/M, ha=T.RH*i/M+.03, hb=T.RH*(i+1)/M+.03;
+      quad(at(sa,hw,ha),at(sb,hw,hb),at(sb,-hw,hb),at(sa,-hw,ha),6); quad(at(sa,-hw,ha),at(sb,-hw,hb),at(sb,-hw,-.1),at(sa,-hw,-.1),7); quad(at(sa,hw,-.1),at(sb,hw,-.1),at(sb,hw,hb),at(sa,hw,ha),7); }
+    quad(at(T.lip,hw,T.RH+.03),at(T.lip,hw,-.1),at(T.lip,-hw,-.1),at(T.lip,-hw,T.RH+.03),8);
+    const ST=36, buf=new ArrayBuffer(V.length*ST), F=new Float32Array(buf), B=new Uint8Array(buf); V.forEach((v,k)=>{ const o=k*ST; F.set(v.p,o>>2); F.set(v.n,(o>>2)+3); B.set([255,255,255,255],o+24); B[o+32]=10; B[o+33]=v.mat; });
+    C.vao=gl.createVertexArray(); gl.bindVertexArray(C.vao); C.vb=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,C.vb); gl.bufferData(gl.ARRAY_BUFFER,buf,gl.STATIC_DRAW); this.carAttribs();
+    C.ib=gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,C.ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(I),gl.STATIC_DRAW); C.n=I.length; gl.bindVertexArray(quadVAO);
+    const a=at(s0,0,0), b=at(T.lip,0,T.RH); C.mn=[Math.min(a[0],b[0])-6,Math.min(a[1],b[1])-1,Math.min(a[2],b[2])-6]; C.mx=[Math.max(a[0],b[0])+6,Math.max(a[1],b[1])+2,Math.max(a[2],b[2])+6]; },
+
+  /* ---------- the drive ---------- */
+  carReset(s=4){ const T=this.trk; this.carSim={s,lap:0,lapT:0,lastLap:0,v:this.tf(T.v,s),y:this.tf(T.Y,s),vy:0,air:false,airT:0,airMaxH:0,pitchAir:0,pitchAirV:0,yawOff:0,spin:null,spinQ:false,slide:0,drift:0,
+      roll:0,rollV:0,bp:0,bpV:0,heave:0,heaveV:0,steer:0,wheel:0,wheelR:0,brake:0,accLong:0,accLat:0,yawRate:0,speedK:1,smoke:0,rec:0,pos:[0,0,0],f:[0,0,1],u:[0,1,0],l:[1,0,0],vel:[0,0,0],heading:0,prevYaw:null,prev:null,time:0};
+    this.carPlace(0); },
+  carSpin(){ const C=this.carSim; if(C&&!C.spin&&!C.air) C.spinQ=true; },
+  carStep(dt,P){ const T=this.trk, C=this.carSim; dt=Math.min(dt,.05); C.time+=dt; C.lapT+=dt; const E=this.events;
+    if(C.spinQ&&!C.spin&&Math.abs(this.tf(T.kD,C.s))>.009&&C.v>15){ C.spinQ=false; const sg=Math.sign(this.tf(T.kD,C.s))||1; C.spin={t:0,dur:2.1,dir:sg,side:-sg}; E.emit('vehicle.spin',{at:C.pos.slice(),speed:+C.v.toFixed(1)}); }
+    let k=1; if(C.spin){ const sp=C.spin; sp.t+=dt; const u=Math.min(1,sp.t/sp.dur), e=u*u*u*(u*(u*6-15)+10); C.yawOff=sp.dir*2*Math.PI*e; C.slide=sp.side*3.2*Math.sin(Math.PI*Math.min(1,u*1.15))*(1-.3*u);
+        k=.38+.62*Math.abs(Math.cos(Math.PI*u*.5))**3; C.smoke=Math.sin(Math.PI*u); if(sp.t>=sp.dur){ C.spin=null; C.yawOff=0; C.slide=0; C.rec=1.6; E.emit('vehicle.spinEnd',{at:C.pos.slice()}); } }
+    else C.smoke=Math.max(0,C.smoke-dt*2);
+    if(C.rec>0){ C.rec-=dt; k=Math.min(k,.38+.62*(1-C.rec/1.6)); } C.speedK+=(k-C.speedK)*Math.min(1,dt*6);
+    const v0=C.v; C.v=this.tf(T.v,C.s)*C.speedK; const sPrev=C.s; C.s+=C.v*dt; if(C.s>=T.L){ C.s-=T.L; C.lap++; C.lastLap=C.lapT; C.lapT=0; E.emit('vehicle.lap',{lap:C.lap,time:+C.lastLap.toFixed(2)}); }
+    const aL=(C.v-v0)/Math.max(dt,1e-4); C.accLong+=(aL-C.accLong)*Math.min(1,dt*8); C.brake+=((C.accLong<-2.5?Math.min(1,-C.accLong/9):0)-C.brake)*Math.min(1,dt*10);
+    const kD=this.tf(T.kD,C.s); C.accLat=C.v*C.v*kD; const [rh,rs]=this.rampAt(C.s), slope=this.tf(T.sl,C.s)+rs, yG=this.tf(T.Y,C.s)+rh;
+    const crossed=T.lip>=0&&((sPrev<T.lip&&C.s>=T.lip)||(sPrev>C.s&&T.lip<C.s));
+    if(!C.air){ const crest=C.v*C.v*this.tf(T.ypp,C.s)<-GC_G*1.08&&C.v>18;
+      if((crossed&&C.v>18)||crest){ C.air=true; C.airT=0; C.airMaxH=0; C.vy=C.v*(crossed?T.RH/T.RL+this.tf(T.sl,C.s):slope); C.y=yG+(crossed?T.RH:0); C.pitchAir=Math.atan(crossed?T.RH/T.RL:slope); C.pitchAirV=0; E.emit('vehicle.jump',{at:C.pos.slice(),speed:+C.v.toFixed(1)}); }
+      else { C.y=yG; C.vy=C.v*slope; } }
+    if(C.air){ C.airT+=dt; C.vy-=GC_G*dt; C.y+=C.vy*dt; const h=C.y-yG; C.airMaxH=Math.max(C.airMaxH,h); [C.pitchAir,C.pitchAirV]=gcSpring(C.pitchAir,C.pitchAirV,Math.atan(slope)-.03,1.9,.7,dt);
+      if(h<=0&&C.airT>.25){ const imp=C.v*slope-C.vy; C.air=false; C.y=yG; C.heaveV-=Math.min(2.2,imp*.22); C.bpV+=imp*.05; E.emit('vehicle.land',{at:C.pos.slice(),airtime:+C.airT.toFixed(2),height:+C.airMaxH.toFixed(2),impact:+imp.toFixed(1)}); } }
+    const n=4, h=dt/n; for(let i=0;i<n;i++){ [C.roll,C.rollV]=gcSpring(C.roll,C.rollV,C.air?0:clamp(C.accLat*.0046,-.07,.07),9,.45,h); [C.bp,C.bpV]=gcSpring(C.bp,C.bpV,C.air?.012:clamp(-C.accLong*.0034,-.04,.05),8,.5,h); [C.heave,C.heaveV]=gcSpring(C.heave,C.heaveV,C.air?.045:0,11,.35,h); }
+    C.drift+=((C.spin||C.air?0:clamp(C.accLat*.011,-.12,.12)*(C.v>18?1:0))-C.drift)*Math.min(1,dt*3);
+    const K=this.car.K; C.steer+=((C.air?C.steer*.5:Math.atan(K.wb*kD)*1.5-C.drift*.9+(C.spin?-C.spin.dir*.35:0))-C.steer)*Math.min(1,dt*7);
+    C.wheel+=C.v/K.wheelR*dt; C.wheelR+=(C.v/K.wheelR+(C.spin?40*C.smoke:0)+(C.air?8:0))*dt; this.carPlace(dt); },
+  carPlace(dt){ const T=this.trk, C=this.carSim, a=this.tYaw(C.s), lx=Math.cos(a), lz=-Math.sin(a), off=C.slide;
+    C.pos=[this.tf(T.X,C.s)+lx*off,C.y,this.tf(T.Z,C.s)+lz*off]; const yaw=a+C.drift+C.yawOff, pitch=C.air?C.pitchAir:Math.atan(this.tf(T.sl,C.s)+this.rampAt(C.s)[1]), cp=Math.cos(pitch), sp=Math.sin(pitch);
+    C.f=[Math.sin(yaw)*cp,sp,Math.cos(yaw)*cp]; C.u=[-Math.sin(yaw)*sp,cp,-Math.cos(yaw)*sp]; C.l=V3.crs(C.u,C.f);
+    if(C.prev&&dt>0) C.vel=C.pos.map((v,i)=>(v-C.prev[i])/dt); C.prev=C.pos.slice();
+    if(C.prevYaw!=null&&dt>0) C.yawRate+=(gcWrap(a-C.prevYaw)/dt-C.yawRate)*Math.min(1,dt*6); C.prevYaw=a; C.heading=a; },
+  /* the joints this frame: car matrix x the node chain (body on its springs, steering hubs, spinning wheels, the brake flap) x the joint's rest offset */
+  carMats(){ const C=this.carSim, R=this.car; if(R._t===C.time&&R._s===C.s&&R.Jm) return R.Jm; R._t=C.time; R._s=C.s; const Mc=GM.basis(C.l,C.u,C.f,C.pos), loc=[], W=[], out=R.Jm||(R.Jm=new Float32Array(16*11));
+    R.jName.forEach((nm,k)=>{ const t=R.jT[k]; let m=GM.T(t[0],t[1]+(nm==='body'?C.heave:0),t[2]);
+      if(nm==='body') m=M4.mul(m,M4.mul(GM.Rx(C.bp),GM.Rz(C.roll))); else if(nm==='flap') m=M4.mul(m,GM.Rx(.7*C.brake)); else if(nm==='hub.FL'||nm==='hub.FR') m=M4.mul(m,GM.Ry(C.steer));
+      else if(nm==='wheel.FL'||nm==='wheel.FR') m=M4.mul(m,GM.Rx(C.wheel%(Math.PI*2))); else if(nm==='wheel.RL'||nm==='wheel.RR') m=M4.mul(m,GM.Rx(C.wheelR%(Math.PI*2)));
+      loc.push(m); });
+    for(let k=0;k<loc.length;k++){ const p=R.jPar[k]; W[k]=p<0?M4.mul(Mc,loc[k]):M4.mul(W[p],loc[k]); out.set(W[k],k*16); }   /* the vertex shader subtracts the joint's rest position */
+    out.set([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],160); R.W=W; R.Mc=Mc; const bi=R.jName.indexOf('body'); R.body=M4.mul(W[bi],GM.T(...R.jB[bi].map(v=>-v))); return out; },   /* body: car-space points of the body at rest -> world (the camera mounts) */
+  /* per frame (from update): load, track, drive. The car exists while the Car box is ticked or a car camera is on */
+  carUpdate(dt,P){ const want=P.car||P.camMode===GE_CAM[4]; this.carOn=false; if(!want){ return; } this.carLoad(P); if(!this.car||!this.H) return;
+    const sig=this.genN+'|'+(this.roads?this.roads.length:0)+'|'+(this.roadSig||0)+'|'+P.carSpeed+'|'+P.carJump; if(sig!==this.trkSig){ this.trkSig=sig; this.trk=this.carTrack(P); this.carSim=null; if(this.rigs) this.rigsTrack(); }
+    if(!this.trk){ this.carMsg='No closed road for the car (draw a loop with Draw road)'; return; } if(this.carMsg&&this.carMsg.startsWith('No closed')) this.carMsg='';
+    if(!this.carSim) this.carReset(); if(!P.carPause) this.carStep(dt,P); this.carOn=true; },
+  /* ---------- drawing: the main pass and the near shadow cascades ---------- */
+  vehDraw(P,U,depth,ci){ if(!this.carOn) return; const R=this.car, C=this.carSim; if(depth&&ci>1) return;
+    const Jm=this.carMats(); if(!depth){ const pl=FXR.planes(U.uVP), r=3.2, p=C.pos; this.carVis=FXR.boxVisible(pl,[p[0]-r,p[1]-r,p[2]-r],[p[0]+r,p[1]+r,p[2]+r]); if(!this.carVis&&!(this.carRamp&&this.carRamp.vao)) return; }
+    const pr=depth?(this.p.carD||(this.p.carD=geProgram(GE_HEAD+`out vec4 o; void main(){ o=vec4(0.); }`,GEV_CAR_VS))):(this.p.car||(this.p.car=geProgram(GE_HEAD+`in vec3 vW,vN,vB,vBN,vCab; in vec4 vC,vD; flat in int vM; layout(location=0) out vec4 o0; ${GE_COMMON}
+        uniform sampler2D uCA,uCN; uniform samplerCube uSkyCube; uniform float uBrake,uCabin,uGlassA; uniform vec3 uCabMin,uCabMax;
+        float ggx(float nh,float a){ float a2=a*a, d=nh*nh*(a2-1.)+1.; return a2/(3.14159*d*d); }
+        vec3 env(vec3 R,float r){ vec3 c=textureLod(uSkyCube,R,r*7.).rgb; return mix(c,mix(uAmbG,uAmbS,.3)*.6,smoothstep(0.,-.25,R.y)); }
+        void main(){ vec3 n=normalize(vN); bool back=!gl_FrontFacing; if(back) n=-n; float dist=length(vW-uEye); vec3 V=(uEye-vW)/dist;
+          vec3 alb=vC.rgb; float metal=0., rough=.5, cc=0.; vec3 emis=vec3(0.); int m=vM;
+          if(m==0){ metal=.72; rough=.3; cc=1.; }
+          else if(m==1){ vec3 w=pow(abs(normalize(vBN)),vec3(4.)); w/=w.x+w.y+w.z; vec3 q=vB*9.;   /* the carbon twill from three sides in the body's own space */
+            vec3 ca=texture(uCA,vec2(q.z,-q.y)).rgb*w.x+texture(uCA,q.xz).rgb*w.y+texture(uCA,vec2(q.x,-q.y)).rgb*w.z; alb=alb*ca+.03*ca*ca; rough=.34; cc=.8;
+            vec2 tx=(texture(uCN,vec2(q.z,-q.y)).xy*2.-1.)*.3, ty=(texture(uCN,q.xz).xy*2.-1.)*.3, tz=(texture(uCN,vec2(q.x,-q.y)).xy*2.-1.)*.3;
+            vec3 nb=normalize(normalize(vBN)+w.x*vec3(0.,-tx.y,tx.x)+w.y*vec3(ty.x,0.,ty.y)+w.z*vec3(tz.x,-tz.y,0.)); if(!back) n=normalize(n+(nb-normalize(vBN))); }
+          else if(m==2){ rough=.04; }
+          else if(m==3){ alb*=7.; rough=.86; }
+          else if(m==4){ metal=1.; rough=.03; alb=vec3(.92); }
+          else if(m==5){ alb*=1.-.35*vD.w; rough=mix(.45,.42,vD.w); metal=.8*vD.w; if(vD.z>.01){ float red=step(.7,vC.r)*step(vC.g,.3); emis=vC.rgb*vD.z*2.4*(1.+red*(.6+2.6*uBrake)); alb=vC.rgb*.12; rough=.2; metal=0.; } }
+          else if(m==6){ float st=step(.5,fract((vW.x+vW.z)*.35)); alb=mix(vec3(.05),vec3(.07,.068,.065),st); rough=.85; }
+          else if(m==7){ alb=vec3(.12); rough=.8; }
+          else { float st=step(.5,fract((vW.x-vW.z+vW.y)*1.3)); alb=mix(vec3(.02),vec3(.9,.65,.02),st); rough=.6; }
+          bool cab=back||(uCabin>.5&&all(greaterThan(vCab,uCabMin))&&all(lessThan(vCab,uCabMax))); if(cab&&m!=2){ alb=back?vec3(.014,.015,.017):vec3(.03,.031,.034); metal=0.; rough=.8; cc=0.; emis=vec3(0.); }
+          int ci; float sh=geShadow(vW,n,ci); float nl=max(dot(n,uSunL),0.), nv=max(dot(n,V),.001); vec3 H=normalize(uSunL+V); float nh=max(dot(n,H),0.), lh=max(dot(uSunL,H),.05);
+          vec3 F0=mix(vec3(.04),alb,metal); float a=max(rough*rough,.003); vec3 Fh=F0+(1.-F0)*pow(1.-lh,5.);
+          vec3 amb=mix(uAmbG,uAmbS,n.y*.5+.5); vec3 R=reflect(-V,n); float ao=cab?.3:1.;
+          vec3 Fr=F0+(max(vec3(1.-rough),F0)-F0)*pow(1.-nv,5.);
+          vec3 c=alb*(1.-metal)*(uSunC*nl*sh+amb*ao)+uSunC*sh*nl*ggx(nh,a)*Fh/(4.*lh*lh)+env(R,rough)*Fr*ao*(.55+.45*sh);
+          if(cc>0.){ float Fc=.04+.96*pow(1.-nv,5.); c=c*(1.-Fc*cc)+cc*(Fc*env(R,.06)*(.6+.4*sh)+uSunC*sh*nl*ggx(nh,.004)*.04/(4.*lh*lh)); }
+          float al=1.; if(m==2){ float Fg=.06+.94*pow(1.-nv,5.); c=alb*.25*(uSunC*nl*sh*.3+amb)+env(R,.02)*Fg; al=uGlassA>0.?mix(uGlassA,1.,Fg):1.; }
+          c+=emis; o0=vec4(geFog(c*uExp,-V,dist),min(dist,4.9e4)); if(al<1.) o0=vec4(o0.rgb*al,al); }`,GEV_CAR_VS)));
+    const cab=!!(this.rigCur&&this.rigCur.interior), K=R.K, CI=GM.inv(R.Mc||GM.basis(C.l,C.u,C.f,C.pos));
+    geUse(pr,depth?{uVP:U.uVP,uBendR:0,uCarInv:CI}:{...U,uCA:{tex:R.tA||FXR.refl.dummy2D().tex},uCN:{tex:R.tN||FXR.refl.dummy2D().tex},uBrake:C.brake,uCabin:cab?1:0,uCabMin:[-K.glassHalfW-.08,.2,K.glassZ0+.02],uCabMax:[K.glassHalfW+.08,K.glassY0+.14,K.glassZ1-.08],uGlassA:0,uCarInv:CI});
+    if(!depth) FXR.refl.bindCube(pr,'uSkyCube',this.sky.tex,12);
+    gl.uniformMatrix4fv(pr.u.uJ,false,Jm); gl.uniform3fv(pr.u.uJB,R.jBf);
+    if(this.carVis||depth){ gl.bindVertexArray(R.vao); gl.drawElements(gl.TRIANGLES,cab?R.nOp:R.nOp+R.nGl,gl.UNSIGNED_INT,0);
+      if(cab&&!depth){ gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE); gl.depthMask(false); gl.uniform1f(pr.u.uGlassA,.16); gl.drawElements(gl.TRIANGLES,R.nGl,gl.UNSIGNED_INT,R.nOp*4); gl.depthMask(true); gl.disable(gl.BLEND); gl.uniform1f(pr.u.uGlassA,0); } }
+    const RM=this.carRamp; if(RM&&RM.vao&&(depth||FXR.boxVisible(FXR.planes(U.uVP),RM.mn,RM.mx))){ gl.uniform1f(pr.u.uCabin,0); gl.bindVertexArray(RM.vao); gl.drawElements(gl.TRIANGLES,RM.n,gl.UNSIGNED_SHORT,0); }
+    gl.bindVertexArray(quadVAO); },
+  carHud(){ const C=this.carSim; if(this.carMsg) return this.carMsg; if(!this.carOn||!C) return ''; return `car: ${this.car.name} · ${Math.round(C.v*3.6)} km/h · lap ${C.lap+1} (${C.lapT.toFixed(1)} s, last ${C.lastLap?C.lastLap.toFixed(1):'–'} s) · ${C.air?'airborne':C.spin?'spinning':'on the road'} · track ${Math.round(this.trk.L)} m${this.trk.lip>=0?', kicker at '+Math.round(this.trk.lip)+' m':''} · ${Math.round(this.car.tris/1000)}k triangles`; },
+});
+
+/* =====================================================================
+   Predator Engine · camera rigs (the camera system's first rigs as data, ported from the Camera Systems Lab). Every rig is a small object with its settings
+   (id, name, group, hint, params with units and ranges) and one update(dt,C) that writes a position, a forward and an up direction and a field of view.
+   All rigs update every frame, so a cut to any of them is seamless; the live one drives the engine camera through the "Car cameras" mode (playView/playCam).
+     Attached  13 mounts rigid on the car's sprung body: bumper, splitter, hood, cockpit (see-through glass, dark cabin), roof, side forward, side back,
+               mirror (low on the door looking up at the wing mirror), wheel, rear, wing, front pole, tail pole. Vibration grows with speed, horizon lock.
+     Follow    chase and far chase (spring arms in the car's frame), loose chase (under-damped, overshoots, swings wide, Dutch tilt, FOV punch),
+               left behind (chases until a jump or a spin, then stays put and zooms after the car), FPV drone, helicopter, orbit (drag to circle).
+     Track     fly on rail (a flying camera on a rail round the circuit that leads, trails and swoops), trackside TV towers (auto-cut, operator pan and zoom),
+               a dolly cart on rails beside the longest straight, top down, the waterfall backdrop (a tower that frames the car against the nearest fall).
+     Auto      the director cuts between them (dolly on the straight, left-behind for the jump and spins, the falls backdrop near the falls);
+               the waterfall flyby flies its own shots past every fall the water simulation made (ge_falls.js), as the Waterfalls demo does.
+   Cuts publish camera.cut and restart temporal anti-aliasing. Budget: no draws; about 30 small updates a frame while the car cameras are on, none when off.
+   ===================================================================== */
+const GR_D2R=Math.PI/180, GR_UP=[0,1,0];
+const gr={ add:(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]], sub:(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]], mul:(a,k)=>[a[0]*k,a[1]*k,a[2]*k], ad:(a,b,k)=>[a[0]+b[0]*k,a[1]+b[1]*k,a[2]+b[2]*k],
+  len:a=>Math.hypot(a[0],a[1],a[2]), nrm:a=>{ const l=Math.hypot(a[0],a[1],a[2])||1; return [a[0]/l,a[1]/l,a[2]/l]; }, crs:(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],
+  dot:(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2], lerp:(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t],
+  rot:(v,ax,an)=>{ const c=Math.cos(an), s=Math.sin(an), d=ax[0]*v[0]+ax[1]*v[1]+ax[2]*v[2], x=[ax[1]*v[2]-ax[2]*v[1],ax[2]*v[0]-ax[0]*v[2],ax[0]*v[1]-ax[1]*v[0]]; return [v[0]*c+x[0]*s+ax[0]*d*(1-c),v[1]*c+x[1]*s+ax[1]*d*(1-c),v[2]*c+x[2]*s+ax[2]*d*(1-c)]; } };
+const grLook=(o,pos,ta,up=GR_UP)=>{ const f=gr.nrm(gr.sub(ta,pos)); let r=gr.crs(f,up); if(gr.len(r)<1e-4) r=gr.crs(f,[0,0,1]); r=gr.nrm(r); o.f=f; o.u=gr.crs(r,f); };
+const grNoise=(t,s)=>Math.sin(t*1.13+s)*.5+Math.sin(t*2.71+s*1.7)*.3+Math.sin(t*5.93+s*2.3)*.2;
+/* small rotation (degrees) about the rig's own axes: yaw round up, pitch round right, roll round forward */
+function grShake(o,amp,t,fr,sd){ if(amp<=0) return; const r=gr.nrm(gr.crs(o.f,o.u)), y=grNoise(t*fr,sd+9)*amp*GR_D2R, p=grNoise(t*fr,sd)*amp*GR_D2R, rl=grNoise(t*fr,sd+21)*amp*.5*GR_D2R;
+  o.f=gr.rot(gr.rot(o.f,o.u,y),r,p); o.u=gr.rot(gr.rot(o.u,r,p),o.f,rl); }
+const grFrame=(dist,size,frac)=>clamp(2*Math.atan(size/(2*Math.max(dist,.1)*frac))/GR_D2R,5,100);
+const grYaw=y=>[Math.sin(y),0,Math.cos(y)];
+const grWrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+function grSpring1(o,k,t,w,z,dt,tv=0){ const n=Math.max(1,Math.ceil(dt*w*2)), h=dt/n; for(let i=0;i<n;i++){ const a=-w*w*(o[k]-t)-2*z*w*(o[k+'V']-tv); o[k+'V']+=a*h; o[k]+=o[k+'V']*h; } }
+function grSpringV(x,v,t,w,z,dt){ const n=Math.max(1,Math.ceil(dt*w*2)), h=dt/n; for(let i=0;i<n;i++) for(let c=0;c<3;c++){ const a=-w*w*(x[c]-t[c])-2*z*w*v[c]; v[c]+=a*h; x[c]+=v[c]*h; } }
+/* horizontal offsets from the car are sprung (so speed alone adds no lag); height is sprung in the world but told how fast the road climbs, so only jumps and bumps make it trail */
+class GRFollow{ constructor(){ this.off=[0,0,0]; this.offV=[0,0,0]; this.y=0; this.yV=0; }
+  snap(c,d){ this.off=[d[0]-c[0],0,d[2]-c[2]]; this.offV=[0,0,0]; this.y=d[1]; this.yV=0; return this; }
+  go(C,d,w,z,wy,zy,dt){ const c=C.sim.pos; grSpringV(this.off,this.offV,[d[0]-c[0],0,d[2]-c[2]],w,z,dt); grSpring1(this,'y',d[1],wy,zy,dt,C.sim.air?0:C.sim.vy); return [c[0]+this.off[0],this.y,c[2]+this.off[2]]; } }
+const GRP=(k,label,min,max,step,d,unit='')=>({k,label,min,max,step,d,unit});
+class GRRig{ constructor(id,name,group,hint,params,extra={}){ this.id=id; this.name=name; this.group=group; this.hint=hint; this.params=params; this.v={}; this.def={}; for(const p of params) this.v[p.k]=this.def[p.k]=p.d;
+    this.pos=[0,0,0]; this.f=[0,0,1]; this.u=[0,1,0]; this.fov=60; this.interior=false; this.kind='world'; Object.assign(this,extra); } reset(){} event(){} }
+
+/* ---------- attached ---------- */
+function grMountDefs(K){ const L=K.mirrorL, aim=(a,b)=>{ const d=gr.sub(b,a); return [Math.atan2(d[0],d[2])/GR_D2R,Math.atan2(d[1],Math.hypot(d[0],d[2]))/GR_D2R]; };
+  const mc=[L[0]+.13,L[1]-.05,L[2]-.42], [mY,mP]=aim(mc,L), wc=[K.track+.56,.3,K.frontZ-.78], [wY,wP]=aim(wc,[K.track,K.wheelR,K.frontZ]);
+  return [['bumper','Bumper','Low on the nose, looking down the road',[0,.3,K.noseZ+.04],[0,-1.5,0],76,.2],['splitter','Splitter','A hand’s width off the tarmac under the nose',[0,.13,K.noseZ+.08],[0,1,0],84,.25],
+    ['hood','Hood','On the bonnet, the classic racing view',[0,K.hoodY+.07,K.hoodZ],[0,-4,0],70,.15],['cockpit','Cockpit','Driver’s eye, through the glass',K.eye.slice(),[0,-5,0],74,.15,{interior:true}],
+    ['roof','Roof','Above the cabin, looking ahead',[0,K.roofTop+.09,K.roofZ],[0,-7,0],74,.2],['sideF','Side · forward','On the rocker panel: the flank and the road ahead',[K.halfW+.1,.48,K.rearZ+.45],[-4,0,0],78,.25],
+    ['sideB','Side · back','On the door, looking back past the rear wheel',[K.halfW+.1,.52,K.frontZ-.2],[184,-2,0],78,.25],['mirror','Mirror','Low on the door, looking up at the wing mirror',mc,[mY,mP,0],34,.2],
+    ['wheel','Wheel','Outside the front wheel: steering, spin, kerbs',wc,[wY,wP,0],62,.3],['rear','Rear','Reversing camera on the tail',[0,.5,K.tailZ-.04],[180,-10,0],86,.2],
+    ['wing','Wing','On the rear wing, over the engine and roof',[0,K.wingY+.1,K.wingZ+.1],[0,-8,0],76,.2],['nosePole','Front pole','On a pole ahead of the nose, looking back at the cabin',[0,1.05,K.noseZ+1.8],[180,-10,0],58,.3],
+    ['tailPole','Tail pole','Rigid pole behind: no lag, the car never moves in frame',[0,1.8,K.tailZ-3.6],[0,-10,0],62,.25]]; }
+class GRMount extends GRRig{ constructor(m){ const [id,name,hint,p,r,fov,sh,ex]=m;
+    super(id,name,'Attached',hint,[GRP('x','Across (+ left)',-3,3,.01,+p[0].toFixed(2),'m'),GRP('y','Height',-.2,3,.01,+p[1].toFixed(2),'m'),GRP('z','Along (+ forward)',-8,6,.01,+p[2].toFixed(2),'m'),
+      GRP('yaw','Yaw',-180,180,1,Math.round(r[0]>180?r[0]-360:r[0]),'°'),GRP('pitch','Pitch',-60,60,.5,+r[1].toFixed(1),'°'),GRP('roll','Roll',-45,45,.5,r[2],'°'),
+      GRP('fov','Field of view',10,110,1,fov,'°'),GRP('shake','Vibration',0,2,.05,sh),GRP('gimbal','Horizon lock',0,1,.05,0)],ex||{}); this.kind='mount'; }
+  update(dt,C){ const v=this.v, B=C.body, cy=Math.cos((180+v.yaw)*GR_D2R), sy=Math.sin((180+v.yaw)*GR_D2R), cp=Math.cos(v.pitch*GR_D2R), sp=Math.sin(v.pitch*GR_D2R), cr=Math.cos(v.roll*GR_D2R), sr=Math.sin(v.roll*GR_D2R);
+    /* R = Ry(180+yaw) Rx(pitch) Rz(roll); a camera looks down its -Z */
+    const fL=[-cp*sy,sp,-cp*cy], uL=[-sr*cy+cr*sp*sy,cr*cp,sr*sy+cr*sp*cy];
+    this.pos=GM.pt(B,[v.x,v.y,v.z]); this.f=gr.nrm(GM.dir(B,fL)); this.u=gr.nrm(GM.dir(B,uL));
+    if(v.gimbal>0){ const o={}; grLook(o,this.pos,gr.add(this.pos,this.f)); this.u=gr.nrm(gr.lerp(this.u,o.u,v.gimbal)); }
+    const s=C.sim.v/56; grShake(this,(v.shake*(.05+.28*s*s)+C.jolt*1.2)*C.shakeK,C.t,23,this.id.length*3.1); this.fov=v.fov; } }
+
+/* ---------- follow ---------- */
+class GRChase extends GRRig{ constructor(id,name,hint,d){ super(id,name,'Follow',hint,[GRP('dist','Distance',2,30,.1,d.dist,'m'),GRP('height','Height',.3,12,.05,d.h,'m'),GRP('lag','Stiffness',.5,12,.1,d.lag),
+      GRP('yawLag','Swing follow',.3,10,.1,d.yawLag),GRP('ahead','Look ahead',0,20,.5,d.ahead,'m'),GRP('fov','Field of view',20,100,1,d.fov,'°'),GRP('speedFov','Speed widening',0,25,1,d.sf,'°'),GRP('shake','Shake',0,2,.05,d.shake)]);
+    this.yaw=0; this.fl=new GRFollow(); this.a=new GRFollow(); this.aim=[0,0,0]; this.kind='chase'; }
+  want(C){ const s=C.sim; return gr.ad(gr.ad(s.pos,grYaw(this.yaw),-this.v.dist),GR_UP,this.v.height); }
+  aimAt(C){ const s=C.sim; return gr.ad(gr.ad(s.pos,GR_UP,.85),grYaw(s.heading),this.v.ahead); }
+  reset(C){ this.yaw=C.sim.heading; this.pos=this.want(C); this.fl.snap(C.sim.pos,this.pos); this.aim=this.aimAt(C); this.a.snap(C.sim.pos,this.aim); }
+  update(dt,C){ const v=this.v, s=C.sim; this.yaw=s.heading-grWrap(s.heading-this.yaw)*Math.exp(-v.yawLag*dt);
+    this.pos=C.floor(this.fl.go(C,this.want(C),v.lag*1.6,1,v.lag,.8,dt),.45); this.aim=this.a.go(C,this.aimAt(C),12,1,7,.9,dt);
+    grLook(this,this.pos,this.aim); grShake(this,v.shake*.25*(s.v/56)*C.shakeK+C.jolt*.6,C.t,9,4.2); this.fov=v.fov+v.speedFov*(s.v/56); } }
+/* the loose, wild chase: an under-damped yaw that swings wide in corners, overshooting springs, handheld shake, a Dutch tilt */
+class GRLoose extends GRRig{ constructor(){ super('loose','Loose chase','Follow','A wild, under-damped chase: swings wide, overshoots, shakes, tilts',[GRP('dist','Distance',2,25,.1,7.2,'m'),GRP('height','Height',.3,10,.05,2.1,'m'),GRP('loose','Looseness',.2,3,.05,1),
+      GRP('over','Overshoot',0,1,.02,.62),GRP('swing','Corner swing',0,3,.05,1),GRP('shake','Handheld shake',0,3,.05,1),GRP('tilt','Dutch tilt',0,3,.05,1),GRP('fov','Field of view',20,110,1,66,'°'),GRP('punch','FOV punch',0,30,1,12,'°')]);
+    this.yaw=0; this.yawV=0; this.fl=new GRFollow(); this.a=new GRFollow(); this.aim=[0,0,0]; this.rollA=0; this.rollAV=0; this.fovS=66; this.fovSV=0; this.kind='chase'; }
+  want(C){ const v=this.v, s=C.sim, d=grYaw(this.yaw); let o=gr.ad(gr.ad(s.pos,d,-v.dist-s.v*.05*v.loose),GR_UP,v.height+.25*grNoise(C.t*.7,3)); return gr.ad(o,[d[2],0,-d[0]],-s.accLat*.16*v.swing); }
+  reset(C){ this.yaw=C.sim.heading; this.yawV=0; this.pos=this.want(C); this.fl.snap(C.sim.pos,this.pos); this.aim=gr.ad(C.sim.pos,GR_UP,.75); this.a.snap(C.sim.pos,this.aim); }
+  update(dt,C){ const v=this.v, s=C.sim, z=1-v.over*.82, w=1.9/v.loose; const o={y:grWrap(this.yaw-s.heading),yV:this.yawV}; grSpring1(o,'y',0,w,z,dt); this.yaw=s.heading+o.y; this.yawV=o.yV;
+    this.pos=C.floor(this.fl.go(C,this.want(C),2.8/v.loose,z*1.05,2.4/v.loose,z,dt),.4); this.aim=this.a.go(C,gr.ad(s.pos,GR_UP,.75),4.4/Math.sqrt(v.loose),.55,3.4,.6,dt); grLook(this,this.pos,this.aim);
+    const ro={r:this.rollA,rV:this.rollAV}; grSpring1(ro,'r',clamp(-s.accLat*.012*v.tilt,-.3,.3),3,.45,dt); this.rollA=ro.r; this.rollAV=ro.rV; this.u=gr.rot(this.u,this.f,-this.rollA);
+    const sp=s.v/56; grShake(this,(v.shake*(.35+1.5*sp*sp)+C.jolt*2.5)*C.shakeK,C.t,2.3,7.7); grShake(this,v.shake*.25*sp*C.shakeK,C.t,17,2.2);
+    const fo={f:this.fovS,fV:this.fovSV}; grSpring1(fo,'f',v.fov+v.punch*(.55*sp+.45*clamp(s.accLong/6,-1,1)),4,.4,dt); this.fovS=fo.f; this.fovSV=fo.fV; this.fov=this.fovS; } }
+/* the camera that gets left behind: follows like a chase, detaches on a jump or a spin, holds its ground and zooms after the car, then catches up */
+class GRLeft extends GRRig{ constructor(){ super('left','Left behind','Follow','Chases until a jump or a spin, then stays put and zooms after the car',[GRP('dist','Distance',2,25,.1,6.6,'m'),GRP('height','Height',.3,10,.05,2,'m'),GRP('drift','Momentum',0,1.5,.05,.3),
+      GRP('hold','Hold after landing',0,4,.1,1.1,'s'),GRP('zoom','Zoom in',0,1,.05,.85),GRP('recover','Catch-up speed',.3,5,.1,1.5),GRP('fov','Field of view',20,100,1,60,'°')]);
+    this.yaw=0; this.fl=new GRFollow(); this.a=new GRFollow(); this.aim=[0,0,0]; this.wv=[0,0,0]; this.state='follow'; this.timer=0; this.k=1; this.kind='chase'; this.fovS=60; this.lastVel=[0,0,0]; }
+  want(C){ return gr.ad(gr.ad(C.sim.pos,grYaw(this.yaw),-this.v.dist),GR_UP,this.v.height); }
+  reset(C){ this.yaw=C.sim.heading; this.pos=this.want(C); this.fl.snap(C.sim.pos,this.pos); this.aim=gr.ad(C.sim.pos,GR_UP,.7); this.a.snap(C.sim.pos,this.aim); this.state='follow'; this.fovS=this.v.fov; }
+  drop(){ if(this.state==='dropped') return; this.state='dropped'; this.timer=0; this.ended=false; this.wv=gr.mul(this.lastVel,.6); }
+  event(t){ if(t==='jump'||t==='spin') this.drop(); if((t==='land'||t==='spinEnd')&&this.state==='dropped'){ this.ended=true; this.timer=0; } }
+  update(dt,C){ const v=this.v, s=C.sim; this.timer+=dt; this.yaw=s.heading-grWrap(s.heading-this.yaw)*Math.exp(-3*dt); const before=this.pos.slice();
+    if(this.state==='dropped'){ this.wv=gr.mul(this.wv,Math.exp(-dt/Math.max(.05,v.drift*.8))); this.pos=gr.ad(this.pos,this.wv,dt); if((this.ended&&this.timer>v.hold)||(!this.ended&&this.timer>9)){ this.state='recover'; this.timer=0; this.k=.2; this.fl.snap(s.pos,this.pos); } }
+    else if(this.state==='recover'){ this.k=Math.min(4.2,this.k+dt*v.recover*2.2); const w=this.want(C); this.pos=this.fl.go(C,w,this.k*1.4,1,this.k,.9,dt); if(gr.len(gr.sub(this.pos,w))<.5) this.state='follow'; }
+    else this.pos=this.fl.go(C,this.want(C),6,1,4,.8,dt);
+    this.pos=C.floor(this.pos,.45); if(dt>0) this.lastVel=gr.mul(gr.sub(this.pos,before),1/dt);
+    this.aim=this.a.go(C,gr.ad(s.pos,GR_UP,.7),this.state==='dropped'?7:14,.9,7,.9,dt); grLook(this,this.pos,this.aim); grShake(this,(.12+C.jolt*.8)*C.shakeK,C.t,3,5.5);
+    const d=gr.len(gr.sub(this.pos,s.pos)), zf=this.state==='follow'?v.fov:v.fov+(grFrame(d,6.5,.5)-v.fov)*v.zoom; this.fovS+=(Math.min(v.fov,zf)-this.fovS)*Math.min(1,dt*3.5); this.fov=this.fovS; } }
+class GROrbit extends GRRig{ constructor(){ super('orbit','Orbit','Follow','Drag to circle the car, pinch to zoom',[GRP('dist','Distance',2,40,.1,8,'m'),GRP('el','Elevation',-5,85,1,14,'°'),GRP('spin','Auto-rotate',-30,30,1,8,'°/s'),GRP('fov','Field of view',15,100,1,50,'°'),GRP('carRel','Turn with car',0,1,1,1)]);
+    this.az=2.4; this.idle=9; this.kind='orbit'; }
+  input(dx,dy,dz){ this.az-=dx*.008; this.v.el=clamp(this.v.el+dy*.3,-5,85); this.v.dist=clamp(this.v.dist*Math.exp(dz),2,40); this.idle=0; }
+  update(dt,C){ const v=this.v, s=C.sim; this.idle+=dt; if(this.idle>2.5) this.az+=v.spin*GR_D2R*dt; const a=(v.carRel?s.heading+Math.PI:0)+this.az, e=v.el*GR_D2R, aim=gr.ad(s.pos,s.u,.65);
+    this.pos=C.floor(gr.ad(aim,[Math.sin(a)*Math.cos(e),Math.sin(e),Math.cos(a)*Math.cos(e)],v.dist),.25); grLook(this,this.pos,aim); this.fov=v.fov; } }
+class GRHeli extends GRRig{ constructor(){ super('heli','Helicopter','Follow','High, wide and slow: a long lens from a circling helicopter',[GRP('radius','Radius',20,200,1,72,'m'),GRP('height','Altitude',10,150,1,30,'m'),GRP('orbit','Orbit speed',-12,12,.5,3.5,'°/s'),GRP('frame','Car size in frame',.05,.8,.01,.2),GRP('lag','Lag',.2,3,.05,.7)]);
+    this.az=1; this.fl=new GRFollow(); this.a=new GRFollow(); this.aim=[0,0,0]; this.fovS=20; }
+  want(C){ return gr.add(C.sim.pos,[Math.cos(this.az)*this.v.radius,this.v.height+2*grNoise(C.t*.3,1),Math.sin(this.az)*this.v.radius]); }
+  reset(C){ this.pos=this.want(C); this.fl.snap(C.sim.pos,this.pos); this.aim=C.sim.pos.slice(); this.a.snap(C.sim.pos,this.aim); }
+  update(dt,C){ const v=this.v, s=C.sim; this.az+=v.orbit*GR_D2R*dt; this.pos=C.floor(this.fl.go(C,this.want(C),v.lag,1,v.lag,1,dt),12); this.aim=this.a.go(C,s.pos,5,.9,4,.9,dt);
+    grLook(this,this.pos,this.aim); grShake(this,.22*C.shakeK,C.t,1.1,8.8); this.fovS+=(grFrame(gr.len(gr.sub(this.pos,s.pos)),5,v.frame)-this.fovS)*Math.min(1,dt*2); this.fov=this.fovS; } }
+class GRDrone extends GRRig{ constructor(){ super('drone','FPV drone','Follow','A racing drone chasing low, banking hard through the turns',[GRP('dist','Distance',2,25,.1,8.5,'m'),GRP('height','Height',.5,15,.1,2.6,'m'),GRP('bank','Bank',0,3,.05,1),GRP('tilt','Nose-down tilt',0,40,1,12,'°'),GRP('fov','Field of view',60,130,1,104,'°'),GRP('lag','Stiffness',.5,8,.1,2.4)]);
+    this.yaw=0; this.rollA=0; this.fl=new GRFollow(); }
+  want(C){ return gr.ad(gr.ad(C.sim.pos,grYaw(this.yaw),-this.v.dist),GR_UP,this.v.height+.8*Math.sin(C.t*.5)); }
+  reset(C){ this.yaw=C.sim.heading; this.pos=this.want(C); this.fl.snap(C.sim.pos,this.pos); }
+  update(dt,C){ const v=this.v, s=C.sim; this.yaw=s.heading-grWrap(s.heading-this.yaw)*Math.exp(-2.6*dt); this.pos=C.floor(this.fl.go(C,this.want(C),v.lag,.75,v.lag,.7,dt),.8);
+    grLook(this,this.pos,gr.ad(gr.ad(s.pos,grYaw(s.heading),9),GR_UP,.4)); this.rollA+=(clamp(-s.yawRate*.55*v.bank,-.6,.6)-this.rollA)*Math.min(1,dt*4);
+    const r=gr.nrm(gr.crs(this.f,this.u)), tl=-v.tilt*GR_D2R*.3; this.f=gr.rot(this.f,r,tl); this.u=gr.rot(this.u,r,tl); this.u=gr.rot(this.u,this.f,-this.rollA);
+    grShake(this,(.35+s.v/56)*C.shakeK,C.t,6,3.3); this.fov=v.fov; } }
+
+/* ---------- track ---------- */
+class GRRail extends GRRig{ constructor(){ super('rail','Fly on rail','Track','A flying camera on a rail round the circuit: leads, trails and swoops',[GRP('lead','Lead / trail swing',0,120,1,42,'m'),GRP('period','Swing period',4,40,.5,15,'s'),GRP('bias','Offset along rail',-80,80,1,6,'m'),GRP('frame','Car size in frame',.08,.9,.01,.3),GRP('lag','Smoothing',.5,8,.1,2.6)]);
+    this.a=new GRFollow(); this.aim=[0,0,0]; this.fovS=40; this.du=0; this.duV=0; }
+  reset(C){ this.du=this.v.bias; this.duV=0; this.pos=C.rail(C.sim.s+this.du); this.aim=C.sim.pos.slice(); this.a.snap(C.sim.pos,this.aim); }
+  update(dt,C){ const v=this.v, s=C.sim; grSpring1(this,'du',v.bias+v.lead*Math.sin(2*Math.PI*C.t/v.period),v.lag,1,dt); this.pos=C.rail(s.s+this.du);
+    this.aim=this.a.go(C,s.pos,9,.9,7,.9,dt); grLook(this,this.pos,this.aim); grShake(this,.15*C.shakeK,C.t,1.6,6.1); this.fovS+=(grFrame(gr.len(gr.sub(this.pos,s.pos)),5,v.frame)-this.fovS)*Math.min(1,dt*3); this.fov=clamp(this.fovS,8,95); } }
+class GRTV extends GRRig{ constructor(){ super('tv','Trackside TV','Track','Broadcast towers round the circuit: auto-cut to the next one, operator pan and zoom',[GRP('frame','Car size in frame',.08,.9,.01,.33),GRP('pan','Operator speed',1,12,.1,4.5),GRP('reach','Cut ahead',60,300,5,170,'m'),GRP('shake','Handheld',0,2,.05,.35)]);
+    this.cur=-1; this.a=new GRFollow(); this.aim=[0,0,0]; this.fovS=30; this.held=0; }
+  ds(C,i){ const T=C.T; let d=T.tv[i].s-C.sim.s; d=((d%T.L)+T.L)%T.L; if(d>T.L-70) d-=T.L; return d; }
+  pick(C){ const T=C.T; let best=-1, bd=1e9; for(let i=0;i<T.tv.length;i++){ const d=this.ds(C,i); if(d>-40&&d<this.v.reach&&d<bd){ bd=d; best=i; } }
+    if(best<0){ let dm=1e9; T.tv.forEach((c,i)=>{ const d=gr.len(gr.sub(c.eye,C.sim.pos)); if(d<dm){ dm=d; best=i; } }); } return best; }
+  reset(C){ this.cur=this.pick(C); this.held=0; this.pos=C.T.tv[this.cur].eye.slice(); this.aim=C.sim.pos.slice(); this.a.snap(C.sim.pos,this.aim); }
+  update(dt,C){ const T=C.T, s=C.sim; if(!T.tv.length) return; this.held+=dt; const d=this.cur>=0?this.ds(C,this.cur):-999;
+    if(this.cur<0||(d<-45&&this.held>1.2)||d>this.v.reach+80){ const n=this.pick(C); if(n!==this.cur){ this.cur=n; this.held=0; this.a.snap(s.pos,s.pos); this.cutNow=true; } }
+    this.pos=T.tv[this.cur].eye.slice(); const t=gr.ad(s.pos,s.vel,-.05); t[1]+=.5; this.aim=this.a.go(C,t,this.v.pan,.8,this.v.pan,.8,dt); grLook(this,this.pos,this.aim); grShake(this,this.v.shake*.3*C.shakeK,C.t,2.2,this.cur*1.7);
+    const f=grFrame(gr.len(gr.sub(this.pos,this.aim)),5,this.v.frame); this.fovS+=(f-this.fovS)*Math.min(1,dt*(this.cutNow?99:2.5)); this.cutNow=false; this.fov=clamp(this.fovS,3,80); this.label='Tower '+(this.cur+1); } }
+class GRDolly extends GRRig{ constructor(){ super('dolly','Dolly rail','Track','A camera cart on rails beside the longest straight, racing the car',[GRP('lead','Lead',-1,1.5,.05,.25,'s'),GRP('lag','Cart smoothing',.5,8,.1,2.2),GRP('frame','Car size in frame',.1,1,.01,.42),GRP('h','Camera height',.5,4,.05,1.8,'m')]);
+    this.t=0; this.dd=0; this.ddV=0; this.a=new GRFollow(); this.aim=[0,0,0]; this.fovS=40; }
+  carT(C){ const D=C.T.dolly, e=gr.sub(D.b,D.a); return gr.dot(gr.sub(C.sim.pos,D.a),e)/gr.dot(e,e); }
+  reset(C){ this.dd=0; this.ddV=0; this.aim=C.sim.pos.slice(); this.a.snap(C.sim.pos,this.aim); }
+  update(dt,C){ const D=C.T.dolly; if(!D) return; const len=gr.len(gr.sub(D.b,D.a)); grSpring1(this,'dd',C.sim.v*this.v.lead/len,this.v.lag,.95,dt); this.t=clamp(this.carT(C)+this.dd,0,1);
+    this.pos=gr.lerp(D.a,D.b,this.t); this.pos[1]=Math.max(this.pos[1],C.ground(this.pos))+this.v.h; this.aim=this.a.go(C,C.sim.pos,10,.9,8,.9,dt); grLook(this,this.pos,this.aim); grShake(this,(.12+C.sim.v/56*.12)*C.shakeK,C.t,9,1.4);
+    this.fovS+=(grFrame(gr.len(gr.sub(this.pos,C.sim.pos)),5,this.v.frame)-this.fovS)*Math.min(1,dt*3); this.fov=clamp(this.fovS,6,80); } }
+class GRTop extends GRRig{ constructor(){ super('top','Top down','Track','Straight down from above, turning with the car',[GRP('h','Height',8,300,1,55,'m'),GRP('turn','Turn with car',0,1,1,1),GRP('fov','Field of view',10,90,1,40,'°')]); this.fl=new GRFollow(); }
+  reset(C){ this.pos=gr.add(C.sim.pos,[0,this.v.h,0]); this.fl.snap(C.sim.pos,this.pos); }
+  update(dt,C){ const w=gr.ad(C.sim.pos,C.sim.vel,.2); w[1]+=this.v.h; this.pos=this.fl.go(C,w,3.5,1,3,1,dt); this.f=[0,-1,0]; this.u=this.v.turn?grYaw(C.sim.heading):[0,0,-1]; this.fov=this.v.fov; } }
+/* a tower that frames the car against the nearest waterfall: it stands beyond the road from the fall, at the point where the road passes closest to it */
+class GRFallsTV extends GRRig{ constructor(){ super('fallsTV','Falls backdrop','Track','A tower beyond the road frames the car against the nearest waterfall as it passes',[GRP('back','Distance beyond the road',8,80,1,30,'m'),GRP('h','Tower height',1,30,.5,4,'m'),GRP('frame','Car size in frame',.05,.6,.01,.16),GRP('pan','Operator speed',1,12,.1,3.5)]);
+    this.a=new GRFollow(); this.aim=[0,0,0]; this.fovS=30; this.cur=-1; }
+  pick(C){ const T=C.T; let best=-1, bd=1e9; (C.falls||[]).forEach((F,i)=>{ if(!F.road) return; let d=F.road.s-C.sim.s; d=((d%T.L)+T.L)%T.L; if(d>T.L-120) d-=T.L; if(d>-90&&d<bd){ bd=d; best=i; } }); return best; }
+  reset(C){ this.cur=this.pick(C); this.place(C); this.aim=C.sim.pos.slice(); this.a.snap(C.sim.pos,this.aim); }
+  place(C){ const F=this.cur>=0?C.falls[this.cur]:null; if(!F){ this.pos=gr.ad(C.sim.pos,GR_UP,30); return; } const R=F.road, n=R.away, p=gr.ad(R.p,[n[0],0,n[1]],this.v.back); p[1]=C.ground(p)+this.v.h; this.pos=p; }
+  update(dt,C){ const n=this.pick(C); if(n!==this.cur){ this.cur=n; this.a.snap(C.sim.pos,C.sim.pos); this.cutNow=true; } this.place(C); const t=gr.ad(C.sim.pos,GR_UP,.6); this.aim=this.a.go(C,t,this.v.pan,.85,this.v.pan,.85,dt);
+    grLook(this,this.pos,this.aim); grShake(this,.2*C.shakeK,C.t,2,3.3); const f=grFrame(gr.len(gr.sub(this.pos,C.sim.pos)),5,this.v.frame); this.fovS+=(f-this.fovS)*Math.min(1,dt*(this.cutNow?99:2)); this.cutNow=false; this.fov=clamp(this.fovS,6,75);
+    this.label=this.cur>=0?'Fall '+(this.cur+1):''; } }
+/* the waterfall flyby: three shots per fall (push in, rise past the lip, cross the face), as the Waterfalls demo flies; without falls it circles the car high up */
+class GRFlyby extends GRRig{ constructor(){ super('flyby','Waterfall flyby','Auto','Flies its own shots past every waterfall: push in, rise past the lip, cross the face',[GRP('shot','Shot length',3,16,.5,7,'s'),GRP('dist','Distance (× fall height)',.6,3,.05,1.4),GRP('fov','Field of view',25,90,1,52,'°')]);
+    this.t=0; this.k=0; this.aim=[0,0,0]; }
+  reset(){ this.t=0; }
+  update(dt,C){ const L=C.falls||[], v=this.v; this.t+=dt; if(!L.length){ const a=C.t*.08; this.pos=C.floor(gr.add(C.sim.pos,[Math.cos(a)*90,45,Math.sin(a)*90]),20); grLook(this,this.pos,C.sim.pos); this.fov=v.fov; this.label=''; return; }
+    if(this.t>v.shot){ this.t=0; this.k++; this.cutNow=true; } const n=L.length*3, i=this.k%n, F=L[Math.floor(i/3)], sh=i%3, u=this.t/v.shot, e=u*u*(3-2*u), H=Math.max(F.h,12), D=H*v.dist;
+    const o=[F.dir[0],0,F.dir[1]], sd=[-F.dir[1],0,F.dir[0]], mid=gr.ad(F.lip,GR_UP,-H*.45), base=F.base; let a, b, ta;
+    if(sh===0){ a=gr.ad(gr.ad(base,o,D*1.9),GR_UP,H*.28); b=gr.ad(gr.ad(base,o,D*.95),GR_UP,H*.42); ta=mid; }
+    else if(sh===1){ a=gr.ad(gr.ad(base,o,D*.8),GR_UP,3); b=gr.ad(gr.ad(F.lip,o,D*.55),GR_UP,H*.35); ta=gr.lerp(mid,F.lip,e); }
+    else { const c=gr.ad(gr.ad(base,o,D*1.05),GR_UP,H*.5); a=gr.ad(c,sd,-H*.9); b=gr.ad(c,sd,H*.9); ta=mid; }
+    this.pos=C.floor(gr.lerp(a,b,e),2.5); grLook(this,this.pos,ta); grShake(this,.12*C.shakeK,C.t,1.3,2.7); this.fov=v.fov; this.label=['Push in','Rise past the lip','Across the face'][sh]+' · fall '+(Math.floor(i/3)+1); } }
+
+/* ---------- the director ---------- */
+class GRDirector extends GRRig{ constructor(by){ super('director','Director','Auto','Cuts between all the cameras on its own: dolly on the straight, left behind for the jump, the falls backdrop near the falls',[GRP('shot','Shot length',2,12,.5,4.6,'s'),GRP('variety','Variety',0,1,.05,.7)]);
+    this.by=by; this.sub=null; this.t=0; this.len=4; this.kind='director'; this.last=[]; }
+  near(C,s0,a,b){ const T=C.T; let d=s0-C.sim.s; d=((d%T.L)+T.L)%T.L; if(d>T.L/2) d-=T.L; return d>a&&d<b; }
+  choose(C,force){ const pool=[['chase',1],['loose',1.6],['sideF',.7],['sideB',.6],['mirror',.6],['wheel',.7],['hood',.5],['cockpit',.8],['bumper',.6],['nosePole',.5],['rail',1.3],['tv',1.2],['heli',.7],['drone',1],['splitter',.4],['wing',.4],['chaseFar',.5]];
+    let id=force; const D=C.T.dolly, onD=D&&this.near(C,D.s1,10,9999)&&this.near(C,D.s0,-9999,-10);
+    if(!id&&onD&&C.rnd()<.6) id=C.rnd()<.6?'dolly':'tv';
+    if(!id&&(C.falls||[]).some(F=>F.road&&this.near(C,F.road.s,-20,160))&&!this.last.includes('fallsTV')) id='fallsTV';
+    if(!id){ const cand=pool.filter(([k])=>!this.last.includes(k)), tot=cand.reduce((a,b)=>a+b[1],0); let r=C.rnd()*tot; for(const [k,w] of cand){ r-=w; if(r<=0){ id=k; break; } } id=id||'chase'; }
+    this.last.push(id); if(this.last.length>4) this.last.shift(); const R=this.by[id]; if(R.kind!=='mount'&&R.kind!=='director'&&!(id==='left'&&R.state!=='follow')) R.reset(C); this.sub=R; this.t=0; this.len=this.v.shot*(1+(C.rnd()-.5)*this.v.variety)*(id==='fallsTV'?1.6:1); this.cutNow=true; }
+  event(t){ if(t==='spin') this.pending='left'; }
+  update(dt,C){ this.t+=dt; const T=C.T, nearJump=T.lip>=0&&this.near(C,T.lip,25,130);
+    if(this.pending){ this.choose(C,this.pending); this.pending=null; this.len=5; }
+    else if(!this.sub) this.choose(C);
+    else if(nearJump&&this.sub.id!=='left'){ if(this.by.left.state!=='dropped') this.by.left.reset(C); this.choose(C,'left'); this.len=6.5; }
+    else if(this.t>this.len&&!(this.sub.id==='left'&&this.by.left.state!=='follow')) this.choose(C);
+    const r=this.sub; this.pos=r.pos; this.f=r.f; this.u=r.u; this.fov=r.fov; this.interior=r.interior; this.label=r.name+(r.label?' · '+r.label:''); } }
+
+
+Object.assign(GameEngine,{
+  rigsBuild(){ const K=this.car.K, list=[]; for(const m of grMountDefs(K)) list.push(new GRMount(m));
+    list.push(new GRChase('chase','Chase','The standard third-person spring arm',{dist:6.2,h:1.9,lag:4.2,yawLag:3.5,ahead:3,fov:62,sf:9,shake:.4}),new GRChase('chaseFar','Far chase','Further back and higher, steadier',{dist:12.5,h:3.8,lag:2.6,yawLag:2.2,ahead:6,fov:52,sf:5,shake:.25}));
+    list.push(new GRLoose(),new GRLeft(),new GRDrone(),new GRHeli(),new GROrbit(),new GRRail(),new GRTV(),new GRDolly(),new GRTop(),new GRFallsTV(),new GRFlyby());
+    const by={}; list.forEach(r=>by[r.id]=r); const d=new GRDirector(by); list.unshift(d); by.director=d; this.rigs={list,by};
+    const E=this.events; if(!this._rigSub){ this._rigSub=true; for(const [n,t] of [['vehicle.jump','jump'],['vehicle.land','land'],['vehicle.spin','spin'],['vehicle.spinEnd','spinEnd']]) E.on(n,()=>{ if(!this.rigs) return; for(const r of this.rigs.list) r.event(t); }); }
+    this.rigsTrack(); this.rigCur=null; },
+  rigsRemount(){ if(!this.rigs) return; for(const m of grMountDefs(this.car.K)){ const r=this.rigs.by[m[0]], fresh=new GRMount(m); r.def=fresh.def; r.params=fresh.params; Object.assign(r.v,fresh.def); } },
+  /* the track furniture: the flying camera's rail, TV towers on the outside of the bends, the dolly beside the longest straight, and for each fall the road's closest point */
+  rigsTrack(){ const T=this.trk; if(!T||!this.rigs) return; const n=T.n, w=k=>(k%n+n)%n; let cx=0, cz=0; for(let k=0;k<n;k++){ cx+=T.X[k]; cz+=T.Z[k]; } cx/=n; cz/=n;
+    const side=k=>{ const a=T.yaw[k], lx=Math.cos(a), lz=-Math.sin(a); return (T.X[k]-cx)*lx+(T.Z[k]-cz)*lz>0?1:-1; };   /* +1: the car's left is the outside of the loop */
+    T.railAt=s=>{ const k=w(Math.round(s/T.DS)), a=this.tYaw(s), sg=side(k), lx=Math.cos(a)*sg, lz=-Math.sin(a)*sg, x=this.tf(T.X,s)+lx*15, z=this.tf(T.Z,s)+lz*15, y=this.tf(T.Y,s)+7+4*Math.sin(s/95); return [x,Math.max(y,this.camGround([x,0,z])+4),z]; };
+    T.tv=[]; const cnt=Math.max(5,Math.round(T.L/230)); for(let i=0;i<cnt;i++){ let k=Math.round(i*n/cnt); let bk=k, bv=0; for(let d=-25;d<=25;d++){ const q=w(k+d), c=Math.abs(T.kD[q]); if(c>bv){ bv=c; bk=q; } }   /* the tightest bend nearby */
+      const a=T.yaw[bk], sg=-(Math.sign(T.kD[bk])||1), lx=Math.cos(a)*sg, lz=-Math.sin(a)*sg; let x=T.X[bk]+lx*24, z=T.Z[bk]+lz*24; if(this.waterAt(x,z)>this.hAt(x,z)){ x=T.X[bk]-lx*20; z=T.Z[bk]-lz*20; }
+      T.tv.push({s:bk*T.DS,eye:[x,this.camGround([x,0,z])+9,z]}); } T.tv.sort((a,b)=>a.s-b.s);
+    let bs=-1, bl=0; for(let k=0;k<n;k++){ let L=0; while(L<n&&Math.abs(T.kD[w(k+L)])<.004) L++; if(L>bl){ bl=L; bs=k; } }
+    if(bl>30){ const k0=w(bs+4), k1=w(bs+bl-4), sg=-side(k0), a=T.yaw[k0], lx=Math.cos(a)*sg*5.6, lz=-Math.sin(a)*sg*5.6;   /* on the shoulder, clear of the plants */ T.dolly={s0:k0*T.DS,s1:(bs+bl-4)*T.DS,a:[T.X[k0]+lx,T.Y[k0],T.Z[k0]+lz],b:[T.X[k1]+lx,T.Y[k1],T.Z[k1]+lz]}; } else T.dolly=null;
+    this.rigsFalls(); },
+  rigsFalls(){ const T=this.trk; if(!T||!this.falls) return; for(const F of this.falls){ let bd=1e18, bk=0; for(let k=0;k<T.n;k++){ const d=(T.X[k]-F.base[0])**2+(T.Z[k]-F.base[2])**2; if(d<bd){ bd=d; bk=k; } }
+      const away=[T.X[bk]-F.base[0],T.Z[bk]-F.base[2]], l=Math.hypot(away[0],away[1])||1; F.road=Math.sqrt(bd)<420?{s:bk*T.DS,p:[T.X[bk],T.Y[bk],T.Z[bk]],away:[away[0]/l,away[1]/l]}:null; } },
+  camGround(p){ return Math.max(this.hAt(p[0],p[2]),this.waterAt(p[0],p[2]),this.baseWater?0:-1e9); },
+  rigsUpdate(dt,P){ if(!this.carOn){ this.rigCur=null; return; } if(!this.rigs) this.rigsBuild(); const C=this.rigCtx||(this.rigCtx={}), S=this.carSim;
+    Object.assign(C,{rnd:()=>geRnd(),sim:S,T:this.trk,t:this.time,falls:this.falls,shakeK:P.rigShake??1,jolt:Math.max(0,(C.jolt||0)-dt*2.5),rail:s=>this.trk.railAt(s),ground:p=>this.camGround(p),floor:(p,h)=>{ const g=this.camGround(p)+h; if(p[1]<g) p[1]=g; return p; }});
+    if(!this._joltSub){ this._joltSub=true; this.events.on('vehicle.land',d=>{ if(this.rigCtx) this.rigCtx.jolt=Math.min(1.5,(d.impact||0)*.12); }); }
+    this.carMats(); C.body=this.car.body; this.rigs.by.director.v.shot=P.shotLen??4.6;
+    if(!this.rigsReady){ this.rigsReady=true; for(const r of this.rigs.list) if(r.kind!=='director') r.reset(C); }
+    for(const r of this.rigs.list) if(r.kind!=='director') r.update(dt,C); const d=this.rigs.by.director; d.update(dt,C);
+    const R=this.rigs.list[Math.max(0,GE_RIG_NAMES.indexOf(P.carRig))]||d; if(R!==this.rigCur){ if(R.kind!=='mount'&&R.kind!=='director') R.reset(C); this.rigCur=R; this.rigCutNow(R); }
+    if(R.cutNow||(R===d&&d.cutNow)){ R.cutNow=false; d.cutNow=false; this.rigCutNow(R); } this.rigLabel=R.label||R.name;
+    if(this.rigEl) this.rigUI(P); },
+  rigCutNow(R){ this.taaCut=true; this.events.emit('camera.cut',{rig:R.id,label:R.label||R.name}); },
+  rigNext(P,d){ const i=GE_RIG_NAMES.indexOf(P.carRig); P.carRig=GE_RIG_NAMES[((i<0?0:i)+d+GE_RIG_NAMES.length)%GE_RIG_NAMES.length]; if(typeof refresh==='function'){ refresh(['carRig']); save(); } },
+  /* the on-screen switcher in the car cameras mode: tally, camera number and name, hint; previous, next, director, spin out, back to orbit */
+  rigOverlay(on){ const old=document.getElementById('geRigUI'); if(old) old.remove(); this.rigEl=null; if(!on) return; const P=state.game_engine.fx;
+    const root=document.createElement('div'); root.id='geRigUI'; root.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:30;font:600 13px system-ui,-apple-system,sans-serif;color:#fff;user-select:none;-webkit-user-select:none';
+    const pill='position:absolute;pointer-events:auto;touch-action:none;display:flex;align-items:center;justify-content:center;gap:6px;border-radius:999px;background:rgba(14,15,18,.62);border:1px solid rgba(255,255,255,.2);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);';
+    const head=document.createElement('div'); head.style.cssText=pill+'left:50%;top:58px;transform:translateX(-50%);padding:6px 14px 6px 10px;max-width:calc(100vw - 24px);pointer-events:none;white-space:nowrap';
+    head.innerHTML='<span style="width:10px;height:10px;border-radius:50%;background:#ff3b30;box-shadow:0 0 8px #ff3b30;flex:none"></span><span data-n style="background:#ff3b30;border-radius:3px;padding:0 5px;font-variant-numeric:tabular-nums"></span><span data-t style="overflow:hidden;text-overflow:ellipsis"></span>';
+    root.appendChild(head); const hint=document.createElement('div'); hint.style.cssText='position:absolute;left:50%;top:94px;transform:translateX(-50%);font:500 12px system-ui,sans-serif;color:rgba(255,255,255,.85);text-shadow:0 1px 3px rgba(0,0,0,.7);white-space:nowrap;max-width:calc(100vw - 24px);overflow:hidden;text-overflow:ellipsis'; root.appendChild(hint);
+    const btn=(css,label,fn)=>{ const b=document.createElement('button'); b.type='button'; b.textContent=label; b.style.cssText=pill+'color:#fff;font:600 13px system-ui,sans-serif;'+css; b.addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation(); fn(); }); root.appendChild(b); return b; };
+    btn('left:14px;bottom:118px;width:52px;height:52px;','◀',()=>this.rigNext(P,-1)); btn('left:74px;bottom:118px;width:52px;height:52px;','▶',()=>this.rigNext(P,1));
+    const dir=btn('right:14px;bottom:118px;height:46px;padding:0 16px;','Director',()=>{ P.carRig=GE_RIG_NAMES[0]; if(typeof refresh==='function'){ refresh(['carRig']); save(); } });
+    btn('right:14px;bottom:172px;height:46px;padding:0 16px;','Spin out',()=>this.carSpin());
+    btn('left:50%;top:14px;transform:translateX(-50%);padding:7px 14px;display:none;','Orbit camera',()=>{ P.camMode=GE_CAM[0]; this.playSync(P); if(typeof refresh==='function'){ refresh(['camMode']); save(); } });
+    this.rigEl={root,n:head.querySelector('[data-n]'),t:head.querySelector('[data-t]'),hint,dir,key:''}; document.body.appendChild(root); },
+  rigUI(P){ const E=this.rigEl, i=Math.max(0,GE_RIG_NAMES.indexOf(P.carRig)), R=this.rigCur, D=R&&R.kind==='director'?R.sub:R, k=i+'|'+(R?this.rigLabel:'')+'|'+(D?D.id:''); if(!R||k===E.key) return; E.key=k;
+    E.n.textContent='CAM '+String(i+1).padStart(2,'0'); E.t.textContent=R.kind==='director'?'Director · '+this.rigLabel:this.rigLabel; E.hint.textContent=(D&&D.hint)||''; E.dir.style.background=R.kind==='director'?'rgba(255,59,48,.75)':'rgba(14,15,18,.62)'; },
+  rigHud(){ const R=this.rigCur; return R?'car camera: '+(R.kind==='director'?'director → ':'')+this.rigLabel+' · '+Math.round(R.fov)+'°':''; },
+});
+/* the engine's camera follows the live rig: playView reports a short camera distance round the car (detail levels, depth range); playCam places the eye, the aim and the roll */
+{ const G=GameEngine, pv=G.playView, pc=G.playCam, ps=G.playSync, zm=G.zoom, ptr=G.pointer;
+  G.playView=function(P){ if(P.camMode===GE_CAM[4]&&this.rigCur&&this.carOn){ const Q=Object.create(P), R=this.rigCur, C=this.carSim; Q.camDist=clamp(gr.len(gr.sub(R.pos,C.pos)),3,4000); Q.tx=C.pos[0]; Q.tz=C.pos[2]; Q.pitch=clamp(-Math.asin(clamp(R.f[1],-1,1))/GR_D2R,4,80); Q.fov=clamp(R.fov,3,120);
+      this.zNear=R.kind==='mount'?(R.interior?.06:.1):R.kind==='chase'||R.kind==='orbit'?.25:null; return Q; } this.zNear=null; return pv.call(this,P); };
+  G.playCam=function(P,eye,ta){ if(P.camMode===GE_CAM[4]&&this.rigCur&&this.carOn){ const R=this.rigCur; eye[0]=R.pos[0]; eye[1]=R.pos[1]; eye[2]=R.pos[2]; ta[0]=R.pos[0]+R.f[0]; ta[1]=R.pos[1]+R.f[1]; ta[2]=R.pos[2]+R.f[2]; this.camUp=R.u.slice(); this.rigFree=true; return; } this.rigFree=false; return pc.call(this,P,eye,ta); };
+  G.playSync=function(P){ const car=P.camMode===GE_CAM[4]; if(car){ const Y=this.playInit(); if(Y.on){ Y.on=false; } if(Y.fly){ Y.fly=false; this.camUp=null; } if(Y.ui){ Y.ui=''; this.playUI(''); } if(!this.rigEl) this.rigOverlay(true); return; }
+    if(this.rigEl) this.rigOverlay(false); this.camUp=null; return ps.call(this,P); };
+  G.zoom=function(f,P){ if(P&&P.camMode===GE_CAM[4]&&this.rigCur&&this.rigCur.id==='orbit'){ this.rigCur.input(0,0,Math.log(1/f)); return null; } return zm.call(this,f,P); };
+  G.pointer=function(e,P){ if(P&&P.camMode===GE_CAM[4]){ if(this.rigCur&&this.rigCur.id==='orbit'&&!e.first) this.rigCur.input(e.dx*900,-e.dy*400,0); return; } return ptr.call(this,e,P); }; }
+/* signed in with the core: the car drives after the effects and before the player step; the rigs run after the player step; the car is its own pass after the
+   world (into the scene buffer, with depth), its shadow goes into the near cascades from the shadow pass */
+Predator.system('vehicles',{label:'Vehicles',file:'ge_car.js',groups:['Car and camera rigs'],isOn:P=>!!(P.car||P.camMode===GE_CAM[4])});
+Predator.system('camera',{file:'ge_cams.js'});
+Predator.step('vehicles','drive the car',function(dt,t,P){ this.carUpdate(dt,P); },95);
+Predator.step('camera','car camera rigs',function(dt,t,P){ const on=P.camMode===GE_CAM[4]; if(on&&!this.rigEl) this.playSync(P); if(!on&&this.rigEl) this.rigOverlay(false); if(on) this.rigsUpdate(dt,P); else this.rigCur=null; },105);
+Predator.busyIf('vehicles',function(P){ return this.carLoading?'loading the car':''; });
+Predator.freshIf('vehicles',function(){ this.carSim=null; this.rigsReady=false; this.rigCur=null; });
+Object.assign(GameEngine,{ passVehicles(X){ const {P,geoOn,fin,U,g}=X; if(!geoOn||!fin||!this.carOn) return; target(g); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); this.vehDraw(P,U,false); this.pm('car'); },
+  passRigStat(X){ if(this.stat&&this.stat!==this._statX){ const ex=[this.carHud(),this.rigHud(),this.fallsHud()].filter(Boolean); if(ex.length) this.stat+=' || '+ex.join(' \u00b7 '); this._statX=this.stat; } } });
+Predator.pass({fn:'passVehicles',sys:'vehicles',label:'car',reads:'P geoOn fin U g',makes:'',at:101});
+Predator.pass({fn:'passRigStat',sys:'gui',label:null,reads:'',makes:'',at:165});
+
+/* =====================================================================
+   Predator Engine · waterfalls (the "waterfall arcs" of the water system), from the Waterfalls demo (dstewart3919/waterfalls). The falls are not drawn by
+   hand: they are found in the water simulation. Wherever water runs off a drop steeper than about 50° (a wet cell whose downhill neighbour is more than
+   4.5 m lower), the cells are grouped into one fall; its lip, width, flow and the pool it lands in are read from the baked water and the ground.
+     curtain  a sheet thrown from the lip on a ballistic arc (pushed clear of the rock face), two layers, the pattern riding the water so streaks
+              stretch as it speeds up; white rims and a white plunge; lit by the sun, the cascaded shadows and the sky. Four styles, as in the demo:
+              Natural, Anime (flat bands, speed lines, crisp foam), Silky (long exposure), Glow (lit from within).
+     spray    splash thrown up and out at the plunge, and drops shed from the lip falling with the sheet (instanced streaks)
+     mist     soft puffs rolling out from the plunge and drifting with the wind (soft against the scene's depth)
+     rainbow  fine droplets hanging in front of the plunge, each showing only the colour of its angle to the antisolar point: the primary bow at
+              40.6–42.4°, a faint reversed secondary at 50–53°, so it appears in the spray where a real one would
+   The simulation's own thin film on the cliff (the jagged white triangles) is hidden on the fall cells, through a 256² mask the water shader reads.
+   Rebuilt when the water bakes (or every 4 s while it always simulates). Budget: 5 calls (curtain, plunge spray, lip drops, mist, rainbow),
+   about 2k triangles per fall for the curtain, up to 4,800 particles; one 256² R8 mask (64 KB). Off: nothing is built or drawn.
+   ===================================================================== */
+const GF_STYLES=GE_FALL_STYLES;
+const GF_NOISE=`
+  float fh12(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+  float fvn(vec2 p){ vec2 i=floor(p), f=fract(p), u=f*f*(3.-2.*f); return mix(mix(fh12(i),fh12(i+vec2(1.,0.)),u.x),mix(fh12(i+vec2(0.,1.)),fh12(i+vec2(1.,1.)),u.x),u.y); }
+  float ffbm(vec2 p){ float s=0., a=.5; for(int i=0;i<4;i++){ s+=a*fvn(p); p=p*2.03+vec2(17.1,9.3); a*=.5; } return s; }
+  float fwor(vec2 p){ vec2 i=floor(p), f=fract(p); float d=8.; for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec2 g=vec2(float(x),float(y)), r=g+vec2(fh12(i+g),fh12(i+g+17.3))*.8+.1-f; d=min(d,dot(r,r)); } return sqrt(d); }`;
+const GF_SHEET_VS=`#version 300 es
+  precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec4 aU; layout(location=3) in vec4 aF;
+  uniform mat4 uVP; uniform float uTime; ${GE_BEND} ${GF_NOISE} out vec3 vW,vN; out vec4 vU,vF; out float vTau,vLay;
+  void main(){ float lay=float(gl_InstanceID), d=aU.z, tau=sqrt(2.*(d+.05)/9.81), fy=(tau-uTime)*1.6;
+    float w=fvn(vec2(aU.w*.18+lay*13.1,fy*.9))-.5, w2=fvn(vec2(aU.w*.6+3.+lay*5.,fy*2.3))-.5;
+    vec3 p=aP+aN*((w*.8+w2*.35)*(.12+.045*d)*smoothstep(0.,1.5,d)+lay*(.35+.02*d));
+    vW=p; vN=aN; vU=aU; vF=aF; vTau=tau; vLay=lay; gl_Position=uVP*vec4(geBend(p),1.); }`;
+const GF_PART_VS=`#version 300 es
+  precision highp float; layout(location=0) in vec2 aC; layout(location=1) in vec4 aR;
+  uniform mat4 uVP; uniform float uTime,uMode,uEmitN,uSize,uStyle,uMistA,uMistS; uniform vec4 uEmit[24],uLip[24]; uniform vec3 uEye,uCR,uCU,uSunL; uniform vec2 uWind; ${GE_BEND}
+  out vec2 vC,vS; out float vA; out vec3 vW;
+  void main(){ float r1=fract(aR.x*97.13), r2=fract(aR.y*57.31), r3=fract(aR.w*13.7), r4=fract(aR.z*29.3); int ei=int(min(aR.x*uEmitN,uEmitN-1.));
+    vec4 e=uMode>.5&&uMode<1.5?uLip[ei]:uEmit[ei]; vec2 N=vec2(cos(e.w),sin(e.w)), T=vec2(-N.y,N.x); vec3 p, vel=vec3(0.); float a, rd, life, age, k;
+    if(uMode<1.5){ vec3 v0, p0;
+      if(uMode<.5){ life=mix(.7,1.9,aR.y); k=1.3; v0=vec3(N.x,0.,N.y)*mix(.4,6.,r3)+vec3(T.x,0.,T.y)*(r1-.5)*5.+vec3(0.,mix(1.5,9.,r2*r2),0.); p0=e.xyz+vec3(T.x,0.,T.y)*(r4-.5)*4.+vec3(N.x,0.,N.y)*(r2-.3)*1.5; }   /* splash at the plunge: thrown up and out, falls back */
+      else { life=mix(1.6,2.4,aR.y); k=.15; v0=vec3(N.x,0.,N.y)*mix(1.5,4.,r3)+vec3(T.x,0.,T.y)*(r1-.5)*.9+vec3(0.,(r2-.3)*.8,0.); p0=e.xyz+vec3(T.x,0.,T.y)*(r4-.5)*4.; }   /* drops shed from the lip */
+      age=fract(uTime/life+aR.z)*life; float ex=exp(-k*age), ek=(1.-ex)/k; vec3 g=vec3(0.,-9.81,0.); p=p0+v0*ek+g*(age-ek)/k; vel=v0*ex+g*ek;
+      a=smoothstep(0.,.06,age)*(1.-smoothstep(.75,1.,age/life))*step(e.y-.6,p.y+1.); rd=uSize*mix(.6,1.4,r1)*(1.+length(p-uEye)*.006);
+      vec3 sx=normalize(cross(normalize(p-uEye),normalize(vel+vec3(0.,1e-4,0.)))), sy=normalize(vel+vec3(0.,1e-4,0.));
+      float L=clamp(length(vel)*.045,1.,6.); vW=p+sx*aC.x*rd+sy*aC.y*rd*L; }
+    else if(uMode<2.5){ life=mix(6.,13.,aR.y); age=fract(uTime/life+aR.z)*life; k=age/life; vec2 wd=vec2(cos(uWind.x),sin(uWind.x))*uWind.y;   /* mist rolling out from the plunge */
+      p=e.xyz+vec3(N.x,0.,N.y)*(mix(.3,6.,r3)+age*mix(.3,1.6,r1))+vec3(T.x,0.,T.y)*(r4-.5)*5.+vec3(0.,.3+mix(.25,1.3,r2)*age*(1.-k*.45),0.)+vec3(wd.x,0.,wd.y)*age*.35;
+      rd=mix(1.,5.5,sqrt(k))*uMistS*mix(.7,1.35,r1); a=smoothstep(0.,.16,k)*(1.-smoothstep(.5,1.,k))*uMistA; if(uStyle>.5&&uStyle<1.5){ rd*=.5; a*=1.-smoothstep(.25,.5,k); }
+      float an=aR.w*6.2832+age*(r2-.5)*.3; vec2 cs=vec2(cos(an),sin(an)), c=vec2(aC.x*cs.x-aC.y*cs.y,aC.x*cs.y+aC.y*cs.x); vW=p+(uCR*c.x+uCU*c.y)*rd; }
+    else { life=mix(2.5,5.,aR.y); age=fract(uTime/life+aR.z)*life; k=age/life;   /* rainbow droplets hanging in front of the plunge */
+      p=e.xyz+vec3(N.x,0.,N.y)*mix(.6,14.,r3*r3)+vec3(T.x,0.,T.y)*(r4-.5)*9.+vec3(0.,mix(.4,14.,pow(r2,1.4))-age*1.3,0.)+vec3(cos(uWind.x),0.,sin(uWind.x))*uWind.y*age*.25;
+      a=smoothstep(0.,.15,k)*(1.-smoothstep(.75,1.,k))*(1.-r3*.55); rd=.012*length(p-uEye)*mix(1.,1.6,r1)+.03; vW=p+(uCR*aC.x+uCU*aC.y)*rd; }
+    vA=a; vC=aC; vS=aR.xy; gl_Position=uVP*vec4(geBend(vW),1.); }`;
+
+Object.assign(GameEngine,{
+  /* ---------- finding the falls in the baked water ---------- */
+  fallsFind(P){ const N=GE_N, S=this.S, cs=S/N, HW=this.HW, WD=this.fWD||this.WD, OC=this.OC; if(!WD||!HW) return [];
+    const M=new Uint8Array(N*N), DX=new Float32Array(N*N), DZ=new Float32Array(N*N), nb=[[1,0],[-1,0],[0,1],[0,-1]];
+    for(let j=2;j<N-2;j++) for(let i=2;i<N-2;i++){ const c=j*N+i, d=WD[c*4]; if(d<.02||(this.baseWater&&OC[c])) continue; let dx=0, dz=0, best=0;
+      for(const [a,b] of nb){ const n=c+b*N+a, gd=HW[c]-HW[n]; if(gd>4.5&&HW[c]+d>HW[n]+WD[n*4]+3){ dx+=a*gd; dz+=b*gd; best=Math.max(best,gd); } }
+      if(best>0){ const l=Math.hypot(dx,dz)||1; M[c]=1; DX[c]=dx/l; DZ[c]=dz/l; } }
+    /* group touching fall cells (8 neighbours) */
+    const lab=new Int32Array(N*N).fill(-1), groups=[]; for(let c=0;c<N*N;c++){ if(!M[c]||lab[c]>=0) continue; const g=[], st=[c]; lab[c]=groups.length;
+      while(st.length){ const q=st.pop(); g.push(q); const qi=q%N, qj=(q/N)|0; for(let b=-1;b<=1;b++) for(let a=-1;a<=1;a++){ const n=(qj+b)*N+qi+a; if((a||b)&&M[n]&&lab[n]<0){ lab[n]=groups.length; st.push(n); } } } groups.push(g); }
+    const X=i=>((i+.5)/N-.5)*S, falls=[];
+    for(const g of groups){ let dx=0, dz=0, top=-1e9, flow=0, sp=0; for(const c of g){ dx+=DX[c]; dz+=DZ[c]; top=Math.max(top,HW[c]+WD[c*4]); } const dl=Math.hypot(dx,dz)||1; dx/=dl; dz/=dl;
+      const tops=g.filter(c=>HW[c]+WD[c*4]>top-3); let lx=0, lz=0; for(const c of tops){ lx+=X(c%N); lz+=X((c/N)|0); flow+=WD[c*4]*Math.min(12,Math.hypot(WD[c*4+1],WD[c*4+2]))*cs; sp+=Math.hypot(WD[c*4+1],WD[c*4+2]); } lx/=tops.length; lz/=tops.length; sp/=tops.length;
+      let p0=1e9, p1=-1e9; for(const c of g){ const pp=(X(c%N)-lx)*-dz+(X((c/N)|0)-lz)*dx; p0=Math.min(p0,pp); p1=Math.max(p1,pp); } let w=Math.max(4,p1-p0+cs*.9), mid=(p0+p1)/2; lx+=-dz*mid; lz+=dx*mid;
+      /* the lip: walk back upstream to the last point still near the top, then downstream to where the ground stops falling (the pool) */
+      let ax=lx, az=lz; for(let k=0;k<12;k++){ const h=this.hAt(ax+dx*.5,az+dz*.5); if(h<top-1.2) break; ax+=dx*.5; az+=dz*.5; }
+      let bx=ax, bz=az, bh=this.hAt(ax,az); for(let k=0;k<160;k++){ const nx=bx+dx*.5, nz=bz+dz*.5, nh=this.hAt(nx,nz); bx=nx; bz=nz; if(bh-nh<.18&&bh<top-4) break; bh=nh; }
+      const base=[bx,Math.max(bh,this.waterAt(bx,bz)),bz], H=top-base[1]; if(H<6) continue;
+      falls.push({lip:[ax,top,az],base,dir:[dx,dz],w,h:H,flow,v0:clamp(sp*.45,1.6,5.5),cells:g}); }
+    /* one fall per cliff: merge falls whose lips are close */
+    for(let i=0;i<falls.length;i++) for(let j=falls.length-1;j>i;j--){ const a=falls[i], b=falls[j]; if(Math.hypot(a.lip[0]-b.lip[0],a.lip[2]-b.lip[2])<Math.max(10,(a.w+b.w)*.5)){ if(b.h*b.w>a.h*a.w) falls[i]=b; falls[i].cells=a.cells.concat(b.cells); falls.splice(j,1); } }
+    falls.sort((a,b)=>b.h*b.w-a.h*a.w); return falls.slice(0,24); },
+  /* ---------- the curtain mesh: every fall in one buffer ---------- */
+  fallsMesh(L){ const V=[], I=[]; let base=0;
+    L.forEach((F,fi)=>{ const [dx,dz]=F.dir, px=-dz, pz=dx, K=Math.max(6,Math.round(F.w/1.1)), MR=30, g=9.81, tEnd=Math.sqrt(2*(F.h+2)/g);
+      for(let i=0;i<=K;i++){ const u=i/K; let push=0; const rows=[];
+        for(let r=0;r<=MR;r++){ const t=tEnd*Math.pow(r/MR,1.35), fall=.5*g*t*t; const fl=1+.18*Math.min(1,fall/F.h), ox=px*(u-.5)*F.w*fl, oz=pz*(u-.5)*F.w*fl;
+          let out=F.v0*t+push, x=F.lip[0]+dx*out+ox, z=F.lip[2]+dz*out+oz, y=F.lip[1]+.05-fall;
+          for(let s=0;s<80;s++){ const gh=this.hAt(x,z); if(y>=gh+.5+.03*fall) break; push+=.4; out+=.4; x+=dx*.4; z+=dz*.4; }
+          const gy=Math.max(this.hAt(x,z),this.waterAt(x,z)); if(y<gy-.6&&r>2){ rows.push([x,gy-.6,z,fall]); break; } rows.push([x,y,z,fall]); }
+        rows.forEach((q,r)=>{ const a=rows[Math.max(0,r-1)], b=rows[Math.min(rows.length-1,r+1)], tx=b[0]-a[0], ty=b[1]-a[1], tz=b[2]-a[2], n=gr.nrm(gr.crs([px,0,pz],[tx,ty,tz]));   /* outward, away from the rock */
+          V.push(q[0],q[1],q[2],n[0],n[1],n[2],u,r/MR,q[3],(u-.5)*F.w,fi,F.h,F.w,clamp(F.flow/6,.45,1)); });
+        F._cols=F._cols||[]; F._cols[i]=rows.length; }
+      for(let i=0;i<K;i++){ const a0=base+F._cols.slice(0,i).reduce((s,v)=>s+v,0), b0=a0+F._cols[i], n=Math.min(F._cols[i],F._cols[i+1]); for(let r=0;r<n-1;r++) I.push(a0+r,b0+r,a0+r+1,a0+r+1,b0+r,b0+r+1); }
+      base+=F._cols.reduce((s,v)=>s+v,0); delete F._cols; });
+    return {V:new Float32Array(V),I:new Uint32Array(I)}; },
+  fallsBuild(P){ const R=this.fallsR||(this.fallsR={}); for(const k of ['vao','pvao']) if(R[k]){ gl.deleteVertexArray(R[k]); R[k]=null; } for(const b of R.bufs||[]) gl.deleteBuffer(b); R.bufs=[];
+    const L=this.falls=this.fallsFind(P); this.fallsSig=this.genN+'|'+(this.bakedWhy||'')+'|'+this.frameN;
+    /* the mask: the water shader hides its film on these cells (the curtain is drawn there) */
+    const N=GE_N, MK=new Uint8Array(N*N), HW=this.HW; for(const F of L) for(const c of F.cells){ MK[c]=255; }
+    /* and the steep cells round them (a cell on either side of each fall), where the film would show as a sliver beside the curtain */
+    for(const F of L) for(const c of F.cells){ const i=c%N, j=(c/N)|0; for(let b=-2;b<=2;b++) for(let a=-2;a<=2;a++){ const n=(j+b)*N+i+a; if(n<0||n>=N*N||MK[n]) continue; const g=Math.max(Math.abs(HW[n]-HW[n+1]||0),Math.abs(HW[n]-HW[n-1]||0),Math.abs(HW[n]-HW[n+N]||0),Math.abs(HW[n]-HW[n-N]||0)); if(g>2.5) MK[n]=255; } }
+    if(!this.fallMT){ this.fallMT=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,this.fallMT); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE); }
+    gl.bindTexture(gl.TEXTURE_2D,this.fallMT); gl.pixelStorei(gl.UNPACK_ALIGNMENT,1); gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,N,N,0,gl.RED,gl.UNSIGNED_BYTE,MK); gl.pixelStorei(gl.UNPACK_ALIGNMENT,4); gl.bindTexture(gl.TEXTURE_2D,null);
+    if(!L.length){ R.n=0; return; } const {V,I}=this.fallsMesh(L); R.n=I.length; R.tris=I.length/3;
+    R.vao=gl.createVertexArray(); gl.bindVertexArray(R.vao); const vb=gl.createBuffer(), ib=gl.createBuffer(); R.bufs.push(vb,ib); gl.bindBuffer(gl.ARRAY_BUFFER,vb); gl.bufferData(gl.ARRAY_BUFFER,V,gl.STATIC_DRAW);
+    const ST=56; gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,3,gl.FLOAT,false,ST,0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1,3,gl.FLOAT,false,ST,12); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2,4,gl.FLOAT,false,ST,24); gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3,4,gl.FLOAT,false,ST,40);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,I,gl.STATIC_DRAW);
+    /* particles: one unit quad, one random vec4 per instance */
+    R.np=4800; R.pvao=gl.createVertexArray(); gl.bindVertexArray(R.pvao); const qb=gl.createBuffer(), rb=gl.createBuffer(), qi=gl.createBuffer(); R.bufs.push(qb,rb,qi); gl.bindBuffer(gl.ARRAY_BUFFER,qb); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,1,1,-1,1]),gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+    const rnd=new Float32Array(R.np*4); let sd=1234567; for(let i=0;i<rnd.length;i++){ sd=(Math.imul(sd,1103515245)+12345)>>>0; rnd[i]=sd/4294967296; } gl.bindBuffer(gl.ARRAY_BUFFER,rb); gl.bufferData(gl.ARRAY_BUFFER,rnd,gl.STATIC_DRAW); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1,4,gl.FLOAT,false,0,0); gl.vertexAttribDivisor(1,1);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,qi); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array([0,1,2,0,2,3]),gl.STATIC_DRAW); gl.bindVertexArray(quadVAO);
+    R.emit=new Float32Array(96); R.lipE=new Float32Array(96); L.forEach((F,i)=>{ const a=Math.atan2(F.dir[1],F.dir[0]); R.emit.set([F.base[0]+F.dir[0]*1.5,F.base[1],F.base[2]+F.dir[1]*1.5,a],i*4); R.lipE.set([F.lip[0]+F.dir[0]*.6,F.lip[1],F.lip[2]+F.dir[1]*.6,a],i*4); });
+    if(this.rigs) this.rigsFalls(); },
+  /* per frame (from update): rebuild after the water bakes, or every 4 s while it always simulates */
+  fallsUpdate(P){ if(P.falls===false){ if(this.falls&&this.falls.length){ this.falls=[]; this.fallsR&&(this.fallsR.n=0); this.fallsKey=''; } return; } if(!this.H) return;
+    const live=GE_WMODE.indexOf(P.waterMode)===1, key=this.genN+'|'+(this.bakedWhy||'')+'|'+(this.bakeN||0)+'|'+(this.live?'L':'B');
+    if(live){ if(this.time-(this.fallsT||-99)>4){ this.fallsT=this.time; const N=GE_N; if(!this.fWD) this.fWD=new Float32Array(N*N*4); gl.bindFramebuffer(gl.FRAMEBUFFER,this.W.read.fb); gl.readPixels(0,0,N,N,gl.RGBA,gl.FLOAT,this.fWD); this.fallsBuild(P); } return; }
+    this.fWD=null; if(this.live||!this.WD) return; if(key!==this.fallsKey){ this.fallsKey=key; this.fallsBuild(P); } },
+  fallsDraw(P,U){ const R=this.fallsR; if(P.falls===false||!R||!R.n) return; const L=this.falls, st=Math.max(0,GF_STYLES.indexOf(P.fallStyle)), D=Math.PI/180;
+    gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE); gl.disable(gl.CULL_FACE);   /* premultiplied colour; the distance in alpha is kept */
+    const sp=this.p.fSheet||(this.p.fSheet=geProgram(GE_HEAD+`in vec3 vW,vN; in vec4 vU,vF; in float vTau,vLay; layout(location=0) out vec4 o0; ${GE_COMMON} ${GF_NOISE}
+        uniform samplerCube uSkyCube; uniform float uStyle;
+        void main(){ float d=vU.z, u=vU.x, lx=vU.w, H=vF.y, Wd=vF.z, op=vF.w*(vLay>.5?.55:1.); bool AN=uStyle>.5&&uStyle<1.5, SI=uStyle>1.5&&uStyle<2.5, GL=uStyle>2.5;
+          float fy=(vTau-uTime)*1.6+vLay*3.7, fq=SI?fy*.22:fy, s1=ffbm(vec2(lx*.55,fq*.42)), s2=fvn(vec2(lx*2.2+7.,fq*1.3)), cl=1.-fwor(vec2(lx*.7,fq*.6)), val=s1*1.05+s2*.3+cl*.45-.55, aer=smoothstep(.15,3.2,d);
+          float ed=min(u,1.-u)*Wd*(1.+.18*min(1.,d/H)), rag=fvn(vec2(lx*.7,fy*1.3+31.))*(1.+d*.05), edgeA=smoothstep(0.,.8,ed-rag*.9+.3); val+=smoothstep(1.4,0.,ed)*.4; float hb=H-d; val+=smoothstep(5.5,0.,hb)*.55; val=clamp(val,0.,1.);
+          if(SI) val=mix(val,.62+.38*val,.6);
+          float a=mix(.3,1.,smoothstep(.1,.65,val))*mix(.65,1.,aer)*edgeA*op*smoothstep(-.4,1.4,hb+.6)*smoothstep(0.,.25,d+.1); if(AN) a=step(.5,edgeA)*op*mix(.88,1.,step(.38,val))*smoothstep(-.4,1.4,hb+.6);
+          if(a<.004) discard; float dist=length(vW-uEye); vec3 V=(vW-uEye)/dist, n=normalize(vN); if(dot(n,V)>0.) n=-n; int ci; float sv=mix(.4,1.,geShadow(vW,n,ci));
+          float wrap=clamp(dot(n,uSunL)*.5+.55,0.,1.), back=pow(max(dot(V,uSunL),0.),4.)*(1.2-val*.6); vec3 Lt=uSunC*(wrap*.45+back*.9)*sv+uAmbS*1.25+uAmbG*.35, white=Lt*mix(.68,1.08,val);
+          vec3 R=reflect(V,n), glassy=textureLod(uSkyCube,R,2.).rgb*mix(.85,.4,smoothstep(0.,1.2,d))+uAmbS*.15; vec3 col=mix(glassy,white,clamp(val*aer*1.3+aer*.25,0.,1.));
+          col+=uSunC*pow(max(dot(R,uSunL),0.),70.)*.6*sv*(1.-aer*.5);
+          if(AN){ float lines=step(.8,fvn(vec2(lx*3.3,fy*.07)))*step(.3,val), b1=step(.38,val), b2=step(.7,val); vec3 c=mix(mix(vec3(.16,.48,.82),vec3(.55,.84,1.),b1),vec3(1.),max(max(b2,lines),step(ed,.3)));
+            c=mix(c,vec3(1.),step(hb,2.2+.8*fvn(vec2(lx*.9,fy*.3)))); col=c*(uSunC*.42*mix(.7,1.,step(.15,dot(n,uSunL)+.35))*sv+uAmbS*1.3+uAmbG*.4); }
+          if(SI) col=mix(col,white*1.05,.55); if(GL){ col=col*.3+vec3(.22,1.,.92)*(.35+2.2*val*val)*(.55+.45*aer)*1.6; }
+          o0=vec4(geFog(col*uExp,V,dist)*a,a); }`,GF_SHEET_VS));
+    geUse(sp,{...U,uStyle:st,uTime:this.time}); FXR.refl.bindCube(sp,'uSkyCube',this.sky.tex,12); gl.bindVertexArray(R.vao); gl.drawElementsInstanced(gl.TRIANGLES,R.n,gl.UNSIGNED_INT,0,2);
+    /* spray, lip drops, mist and the rainbow: one instanced call each */
+    const pp=this.p.fPart||(this.p.fPart=geProgram(GE_HEAD+`in vec2 vC,vS; in float vA; in vec3 vW; layout(location=0) out vec4 o0; ${GE_COMMON} ${GF_NOISE}
+        uniform float uMode,uStyle,uBow; uniform sampler2D uScene; uniform vec2 uRes;
+        vec3 hue(float h){ return clamp(vec3(abs(h*6.-3.)-1.,2.-abs(h*6.-2.),2.-abs(h*6.-4.)),0.,1.); }
+        void main(){ float dist=length(vW-uEye); vec3 V=(vW-uEye)/dist; bool AN=uStyle>.5&&uStyle<1.5; float a; vec3 col; float sc=texture(uScene,gl_FragCoord.xy/uRes).a;
+          if(uMode<1.5){ float r=length(vC*vec2(1.,.8)); a=vA*smoothstep(1.,.25,r); if(AN) a=vA*step(r,.7); else if(uStyle>1.5&&uStyle<2.5) a*=.3; float mu=max(dot(V,uSunL),0.);
+            col=uSunC*(.3+2.*pow(mu,6.))+uAmbS*1.3; if(uStyle>2.5) col=vec3(.3,1.,.92)*(1.2+2.*fh12(vW.xz*7.)); }
+          else if(uMode<2.5){ float r=length(vC), nz=fvn(vC*2.1+vS*37.)*.62+fvn(vC*4.7+vS*19.+3.)*.38; a=vA*smoothstep(1.,.12,r)*(.35+.85*nz)*smoothstep(1.5,8.,dist);
+            if(AN) a=step(.42,smoothstep(1.,.12,r)*(.35+.85*nz))*min(vA*3.,.85)*smoothstep(1.5,8.,dist); else if(uStyle>1.5&&uStyle<2.5) a*=1.5;
+            a*=clamp((sc-dist)/2.2,0.,1.); int ci; float sv=geShadow(vW,vec3(0.,1.,0.),ci), mu=dot(V,uSunL), hg=(1.-.3025)/pow(1.3025-1.1*mu,1.5)*.25;
+            col=uSunC*(.1+hg*.42)*mix(.35,1.,sv)+mix(uAmbS,vec3(dot(uAmbS,vec3(.3333))),.55)*1.15+uAmbG*.3; if(AN) col=mix(col*.78,col*1.15,step(0.,vC.y+.15*nz)); if(uStyle>2.5) col=mix(col,vec3(.2,.85,.8)*1.4,.6); }
+          else { float th=degrees(acos(clamp(dot(V,-uSunL),-1.,1.))), b1=(th-40.6)/1.8, b2=(53.-th)/3., w1=smoothstep(-.2,.15,b1)*smoothstep(1.2,.85,b1), w2=smoothstep(-.1,.15,b2)*smoothstep(1.1,.85,b2)*.12;
+            vec3 c=hue((1.-clamp(b1,0.,1.))*.78)*w1+hue((1.-clamp(b2,0.,1.))*.78)*w2; int ci; float sv=.45+.55*geShadow(vW,vec3(0.,1.,0.),ci); a=vA*smoothstep(1.,.2,length(vC))*uBow*sv/(1.+dist/25.)*step(dist,sc);
+            if(a*(w1+w2)<.002) discard; o0=vec4(uSunC*mix(c,vec3(dot(c,vec3(.33))),.15)*.18*a*uExp,0.); return; }
+          if(a<.003) discard; o0=vec4(geFog(col*uExp,V,dist)*a,a*.8); }`,GF_PART_VS));
+    const wk=P.windSpeed/10, base={...U,uStyle:st,uTime:this.time,uEmit:null,uEmitN:L.length,uWind:[P.wind*D,Math.min(3,wk*1.2)],uRes:[this.ow,this.oh],uScene:this.g.T[0],uSize:st===1?.09:.055};
+    const N=R.np, nf=L.length; geUse(pp,base); gl.uniform4fv(pp.u.uEmit,R.emit); gl.uniform4fv(pp.u.uLip,R.lipE); gl.bindVertexArray(R.pvao); const k=P.fallSpray??1;
+    const draw=(mode,n)=>{ n=Math.min(N,Math.round(n)); if(n<1) return; gl.uniform1f(pp.u.uMode,mode); gl.drawElementsInstanced(gl.TRIANGLES,6,gl.UNSIGNED_SHORT,0,n); };
+    draw(0,nf*240*k); draw(1,nf*90*k); gl.uniform1f(pp.u.uMistA,.32*(P.fallMist??1)); gl.uniform1f(pp.u.uMistS,1.1); draw(2,nf*46*(P.fallMist??1));
+    if((P.rainbow??0)>0&&this.sunL&&this.sunL[1]>.05){ gl.blendFuncSeparate(gl.ONE,gl.ONE,gl.ZERO,gl.ONE); gl.uniform1f(pp.u.uBow,P.rainbow*(st===1?1.4:1)); draw(3,Math.min(1400,nf*500)); }
+    gl.disable(gl.BLEND); gl.depthMask(true); gl.bindVertexArray(quadVAO); },
+  fallsHud(){ const L=this.falls; if(!L||!L.length) return ''; return 'waterfalls: '+L.length+' ('+L.map(F=>Math.round(F.h)+' m high, '+Math.round(F.w)+' m wide').slice(0,4).join('; ')+') · '+Math.round((this.fallsR.tris||0)/1000*2)+'k curtain triangles'; },
+});
+{ const G=GameEngine, bk=G.bake; G.bake=function(why){ bk.call(this,why); this.bakeN=(this.bakeN||0)+1; }; }
+/* signed in with the core, as part of the water system: found after the water steps; drawn as its own pass after the water, into the same buffer */
+Predator.system('water',{file:'ge_falls.js',groups:['Waterfalls']});
+Predator.step('water','waterfalls',function(dt,t,P){ this.fallsUpdate(P); },45);
+Object.assign(GameEngine,{ passFalls(X){ const {P,geoOn,fin,U}=X; if(!geoOn||!fin||P.falls===false||!this.fallsR||!this.fallsR.n) return; target(this.fin); this.fallsDraw(P,U); gl.disable(gl.DEPTH_TEST); this.pm('waterfalls'); } });
+Predator.pass({fn:'passFalls',sys:'water',label:'waterfalls',reads:'P geoOn fin U',makes:'',at:111});
+GE_NOCACHE.uMode=1; GE_NOCACHE.uBow=1; GE_NOCACHE.uMistA=1; GE_NOCACHE.uMistS=1;
 
