@@ -27,6 +27,7 @@ Read this instead of the engine code. From the test client: `python3 tools/ge.py
 | `GE.ready(ms)` | Promise of `{ready, waiting, ms}`: resolves when nothing is still being built (textures, plants, ground bake, water), or after `ms` with what is still going. |
 | `GE.shots({views, frames, every, warm, dt, type, thumb, base, water})` | Repeatable pictures. Each view is drawn with a fixed clock, time step and seed while the page's own loop is held, so the same engine gives the same pixels every time. Returns, per view, `{name, ready, frames:[{frame, hash, url}], meta}`: `hash` covers every pixel, `url` is a PNG (or a JPEG with `type` or `thumb`), `meta` has the tier, camera, draw calls, triangles and plant counts. Needs the debug switch on. |
 | `GE.survey(100, seed)` | 100 generated views spread evenly over the map (close, mid, low flight and high, at several times of day), for a wide look at a scene. Pass the result to `GE.shots({views})`. |
+| `GE.systems()` | The engine's systems and the order of a frame: every system with its settings groups, update steps, background jobs and render passes; the update order, the job order and the pass order; for each pass, what it reads from the frame context and what it makes; what is still being built. With the debug switch on, the time each system's steps took last frame. |
 | `GE.seed(n)` | Restart the engine's random number generator. Every system draws from it (bolts, footprints, weather), so the same seed gives the same result. |
 ## Units and frames
 - World units are metres. The island is about 900 m across, centred at 0,0. Up is +y.
@@ -47,3 +48,11 @@ Read this instead of the engine code. From the test client: `python3 tools/ge.py
 - `--frames 3 --every 6` takes 3 pictures 6 frames apart, to show motion. `--set '{"weather":"Storm"}'` changes the scene under every view.
 - `python3 tools/ge_farm_diff.py` compares a run with `tools/farm_baseline` pixel for pixel: `same`, or how much changed and where, with a difference picture per changed frame. `--accept` makes the run the baseline; `--sheet` writes every view on one page.
 - Two runs of an unchanged engine give identical pixels. A change that should not alter the picture (a refactor) must leave every frame identical; a change that should is checked on the sheet and then accepted.
+
+## How the engine is put together (v90)
+
+- `engine/pe_core.js` is the core: systems sign in (`Predator.system`), and hand it their update steps (`Predator.step`), background jobs (`Predator.job`) and render passes (`Predator.pass`). `update()` and `render()` only run those lists, so the order of a frame is written in one place: `GE.systems().order`.
+- A frame's render is 15 passes sharing one frame context `X`. Each pass is its own method and lists what it reads and what it makes (`GE.systems().passes`).
+- Each system names its own unfinished work (`Predator.busyIf`), and resets its own frame-to-frame memory for a repeatable shot (`Predator.freshIf`).
+- `engine/SYSTEMS.md` (from `node tools/ge_owners.cjs`) lists, for every system, its methods, its state, and each place it reaches into another system. `node tools/ge_owners.cjs --who HW` shows who reads and writes one field.
+- `tools/ge_passes.cjs` is the tool that split `render()` into passes; it works out each pass's inputs and outputs from the code.

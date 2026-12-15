@@ -16,7 +16,7 @@ def arg(n, d=None):
     return a[a.index(n) + 1] if n in a and a.index(n) + 1 < len(a) else d
 ver, msg = sys.argv[1], sys.argv[2]
 # 1. build and check
-sh('python3 tools/build.py'); sh('cat engine/ge_*.js > /tmp/ge_all.js && node --check /tmp/ge_all.js && node --check new_effects67.js'); sh('python3 tools/ge_index.py')
+sh('python3 tools/build.py'); sh('node --check split/fxlab-engine.js && node --check new_effects67.js'); sh('python3 tools/ge_index.py'); sh('node tools/ge_owners.cjs', env=dict(os.environ, NODE_PATH='/opt/npm-tools/node_modules'), check=False)
 test_line, diff_lines = 'test skipped', ''
 # 2. fixed test and before/after check
 if '--no-test' not in sys.argv:
@@ -51,7 +51,7 @@ for d in ['fx-lab/src/engine', 'fx-lab/src/tools']: os.makedirs(os.path.join(SIT
 for f in glob.glob(os.path.join(ROOT, 'engine/*')): shutil.copy(f, os.path.join(SITE, 'fx-lab/src/engine'))
 for f in ['new_effects66.js', 'new_effects67.js', 'new_effects68.js', 'fxr_lib.js'] + (arg('--files', '') or '').split():
     if os.path.exists(os.path.join(ROOT, f)): shutil.copy(os.path.join(ROOT, f), os.path.join(SITE, 'fx-lab/src', os.path.basename(f)))
-for f in ['build.py', 'ge_index.py', 'ge_test.cjs', 'ge_server.cjs', 'ge.py', 'ge_diff.py', 'ge_find.py', 'release.py', 'ge_api.md', 'ge_farm.cjs', 'ge_farm_diff.py']:
+for f in ['build.py', 'ge_index.py', 'ge_test.cjs', 'ge_server.cjs', 'ge.py', 'ge_diff.py', 'ge_find.py', 'release.py', 'ge_api.md', 'ge_farm.cjs', 'ge_farm_diff.py', 'ge_owners.cjs', 'ge_passes.cjs']:
     if os.path.exists(os.path.join(HERE, f)): shutil.copy(os.path.join(HERE, f), os.path.join(SITE, 'fx-lab/src/tools'))
 sh('git add -A fx-lab', cwd=SITE)
 if not sh('git status --porcelain', cwd=SITE): print('nothing changed on the site'); sys.exit()

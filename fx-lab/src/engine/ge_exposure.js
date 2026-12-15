@@ -18,3 +18,5 @@ Object.assign(GameEngine,{
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER,A.fb.fb); gl.bindBuffer(gl.PIXEL_PACK_BUFFER,A.pbo[i]); gl.readPixels(0,0,1,1,gl.RGBA,gl.FLOAT,0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);
       A.sync[i]=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0); A.ae[i]=this.ae??1; A.i=1-i; } }
 });
+Predator.keep('renderer',['ae']);
+Predator.freshIf('renderer',function(){ this.ae=1; this.aeJump=true; if(this.aeS){ const A=this.aeS; A.lum=0; for(let k=0;k<2;k++) if(A.sync[k]){ gl.deleteSync(A.sync[k]); A.sync[k]=null; } A.i=0; } });   /* exposure meters again */
