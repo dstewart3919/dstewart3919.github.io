@@ -84,6 +84,11 @@ def prof(t, p): return np.clip(1 - (1 - np.clip(t, 0, 1)) ** p, 0, 1) ** (1 / p)
 def build_weapon(spec):
     sheet = spec['sheet']; img = cv2.imread(sheet); Hh, W = img.shape[:2]
     v = views(segment(img, spec.get('shadow_dl', 115), spec.get('peel', 10))); side, top = v['side'], v['top']
+    if spec.get('largest_only'):                                                # drop small disconnected islands (floating specks) from the side and top cut-outs
+        for k_ in ('side', 'top'):
+            m_ = v[k_]; n_, lb_, st_, _ = cv2.connectedComponentsWithStats(m_, 8); big = 1 + int(np.argmax(st_[1:, 4]))
+            v[k_] = (m_ * ((lb_ == big) | (st_[lb_, 4] > spec['largest_only'] * st_[big, 4]))).astype(np.uint8)
+    side, top = v['side'], v['top']
     if spec.get('side_cut'): side[:, :spec['side_cut'][0]] = 0; side[:, spec['side_cut'][1]:] = 0
     sx0, sx1, sy0, sy1 = bbox(side); tx0, tx1, ty0, ty1 = bbox(top)
     colh = side.sum(0)[sx0:sx1 + 1].astype(float); k = max(len(colh) // 7, 4)
