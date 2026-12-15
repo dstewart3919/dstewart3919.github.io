@@ -3,19 +3,21 @@ import { buildTrack, buildScene, JUMP_S } from './track.js';
 import { makeSurfaces } from './surfaces.js';
 import { CARS, loadCar, CarSim, drawDash } from './car.js';
 import { makeRigs, remount } from './cams.js';
+import { addGameRigs, remountGame, Trauma } from './gamecams.js';
+import { PostFX } from './postfx.js';
 {
 const $ = s => document.querySelector(s), D2R = Math.PI / 180, cl = (x, a, b) => x < a ? a : x > b ? b : x;
 const coarse = matchMedia('(pointer:coarse)').matches, hi = !coarse;
-const GROUPS = ['Attached', 'Follow', 'Track', 'Auto'], GROUP_LABEL = { Attached: 'On car', Follow: 'Follow', Track: 'Track', Auto: 'Auto' };
+const GROUPS = ['Attached', 'Follow', 'Game', 'Cinematic', 'Track', 'Auto'], GROUP_LABEL = { Attached: 'On car', Follow: 'Follow', Game: 'Game', Cinematic: 'Cinematic', Track: 'Track', Auto: 'Auto' };
 
 /* ------------------------------------------------------------------ state, remembered in this browser */
 const STORE = 'camlab-v1';
-const S = { cam: 'director', pip: 'mirror', pipOn: false, grid: 0, cut: 'blend', blend: 1, speed: 1, slow: false, shake: 1, jumpSlo: true, car: 'supercar', group: 'Auto', rig: false, paused: false, tune: false, sel: null, kit: true, water: 0 };
+const S = { cam: 'director', pip: 'mirror', pipOn: false, grid: 0, cut: 'blend', blend: 1, speed: 1, slow: false, shake: 1, jumpSlo: true, car: 'supercar', group: 'Auto', rig: false, paused: false, tune: false, sel: null, kit: true, water: 0, fx: true };
 let saved = {}; try { saved = JSON.parse(localStorage.getItem(STORE) || '{}') || {}; } catch (e) { saved = {}; }
-for (const k of ['cam', 'pip', 'pipOn', 'grid', 'cut', 'blend', 'speed', 'shake', 'jumpSlo', 'car', 'group', 'kit', 'water']) if (k in saved && typeof saved[k] === typeof S[k]) S[k] = saved[k];
+for (const k of ['cam', 'pip', 'pipOn', 'grid', 'cut', 'blend', 'speed', 'shake', 'jumpSlo', 'car', 'group', 'kit', 'water', 'fx']) if (k in saved && typeof saved[k] === typeof S[k]) S[k] = saved[k];
 if (!CARS.some(c => c.id === S.car)) S.car = 'supercar';
 let saveT = 0;
-function persist() { clearTimeout(saveT); saveT = setTimeout(() => { try { const o = {}; for (const k of ['cam', 'pip', 'pipOn', 'grid', 'cut', 'blend', 'speed', 'shake', 'jumpSlo', 'car', 'group', 'kit', 'water']) o[k] = S[k]; saved.rv = o.rv = rigVals(); localStorage.setItem(STORE, JSON.stringify(o)); } catch (e) { /* storage unavailable */ } }, 400); }
+function persist() { clearTimeout(saveT); saveT = setTimeout(() => { try { const o = {}; for (const k of ['cam', 'pip', 'pipOn', 'grid', 'cut', 'blend', 'speed', 'shake', 'jumpSlo', 'car', 'group', 'kit', 'water', 'fx']) o[k] = S[k]; saved.rv = o.rv = rigVals(); localStorage.setItem(STORE, JSON.stringify(o)); } catch (e) { /* storage unavailable */ } }, 400); }
 
 /* ------------------------------------------------------------------ renderer, sky, light */
 const canvas = $('#gl'), stage = $('#stage');
@@ -73,9 +75,9 @@ async function boot() {
   built = buildScene(T, M, { trees: hi ? 2400 : 1300, env: scene.environment }); built.falls.setStyle(S.water); scene.add(built.root); prog.scene = 1;
   car = await carP; setP('car', 1, 'Rigging the cameras');
   sim = new CarSim(T); sim.attach(car); scene.add(car.group); car.setEnv(cubeRT.texture);
-  rigs = makeRigs(car.K); restoreRigs(saved.rv);
+  rigs = makeRigs(car.K); addGameRigs(rigs, car.K); restoreRigs(saved.rv);
   sim.on(onEvent);
-  C = { sim, car, T, t: 0, shakeK: S.shake, jolt: 0, floor: (p, m) => { const g = T.ground(p.x, p.z) + m; if (p.y < g) p.y = g; } };
+  C = { sim, car, T, t: 0, shakeK: S.shake, jolt: 0, trauma: new Trauma(), aiming: false, ground: (x, z) => T.ground(x, z), floor: (p, m) => { const g = T.ground(p.x, p.z) + m; if (p.y < g) p.y = g; } };
   step(0); for (const r of rigs.list) r.reset && r.reset(C);
   buildUI(); resize(); setCam(S.cam, true);
   renderer.compile(scene, camera);
@@ -86,6 +88,7 @@ window.camlab = {
   cam: id => setCam(id, true), jump: () => teleport(JUMP_S - 300), teleport: s => teleport(s), spin: () => sim.triggerSpin(),
   manual(on) { manual = on; if (!on) { last = performance.now(); requestAnimationFrame(loop); } },
   advance(sec, dt = 1 / 30) { for (let t = 0; t < sec - 1e-6; t += dt) step(dt); }, frame: (dt = 1 / 60) => tick(dt),
+  hit: () => C.trauma.hit(), recoil: () => C.trauma.recoil(), aim: on => { C.aiming = on; }, get C() { return C; },
   water: k => { S.water = k; built.falls.setStyle(k); }, get falls() { return T.falls; },
   get sim() { return sim; }, get rigs() { return rigs; }, get car() { return car; }, scene, sun, renderer, S, set: o => { Object.assign(S, o); syncTools(); resize(); }, ready: false,
 };
@@ -102,6 +105,7 @@ function restoreRigs(rv) {
 const flashEl = $('#flash'); let flashT = 0;
 function flash(t, s = 2.2) { flashEl.textContent = t; flashEl.classList.add('on'); flashT = s; }
 function onEvent(type, d) {
+  if (type === 'land') C.trauma.add(Math.min(.85, .15 + (d.impact || 0) * .07)); else if (type === 'spin') C.trauma.add(.4); else if (type === 'jump') C.trauma.add(.15);
   for (const r of rigs.list) if (r.event) r.event(type, d);
   if (type === 'jump') flash('Airborne', 1.2);
   if (type === 'land') { dust(); flash('Jump · ' + d.airtime.toFixed(1) + ' s in the air · ' + d.height.toFixed(1) + ' m high'); C.jolt = Math.min(1.4, .35 + d.impact * .12); }
@@ -125,11 +129,13 @@ const ease = t => t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
 /* ------------------------------------------------------------------ simulation step */
 let slowK = 1;
 function step(dt) {
-  const target = (S.slow ? .5 : 1) * (S.jumpSlo && sim.air && sim.airShown ? .32 : 1); slowK += (target - slowK) * Math.min(1, dt * 5);
+  const live = pgm && (pgm.id === 'director' ? pgm.sub : pgm), camK = live && live.timeK || 1;   // bullet time asks the clock to slow down
+  const target = (S.slow ? .5 : 1) * (S.jumpSlo && sim.air && sim.airShown ? .32 : 1) * camK; slowK += (target - slowK) * Math.min(1, dt * 5);
   const ds = S.paused ? 0 : dt * S.speed * slowK, n = Math.max(1, Math.ceil(ds / (1 / 90))), h = ds / n;
   for (let i = 0; i < n; i++) sim.step(h);
   if (!ds) sim.place(0);
   sim.apply(car); car.group.updateMatrixWorld(true);
+  const nn = T.nearest(sim.pos.x, sim.pos.z, 1); C.trauma.update(ds, sim, !nn || Math.abs(nn.d) < 6.3);   // off the tarmac: kerbs and grass shake
   C.t += ds; built.falls.update(C.t, SUN, FSUN, FAMB, FGND); C.shakeK = S.shake; C.jolt = Math.max(0, C.jolt - ds * 2.2);
   for (const r of rigs.list) r.update(ds, C);
   return ds;
@@ -146,11 +152,14 @@ function prepare(r, pos) {
   for (const k in cm) cm[k].visible = S.kit && k !== id && cm[k].position.distanceTo(pos) > 5;      // never fill a frame with camera hardware
   const d = built.dyn, tv = rigs.by.tv; d.tvHeads.forEach((h, i) => h.visible = !(id === 'tv' && tv.cur === i)); d.dollyCart.userData.head.visible = id !== 'dolly';
 }
-function renderView(r, pose, x, y, w, h, program = false) {
+let post = null;
+function renderView(r, pose, x, y, w, h, program = false, fx = false) {
   if (w < 2 || h < 2) return;
   if (program && S.rig) camera.layers.enable(1); else camera.layers.disable(1);
   camera.position.copy(pose.pos); camera.quaternion.copy(pose.quat); camera.fov = pose.fov; camera.near = r.near || .1; camera.aspect = w / h; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
   prepare(r, pose.pos); sky.position.copy(camera.position);
+  const live = r.id === 'director' ? r.sub : r;
+  if (fx && live) { post = post || new PostFX(renderer, hi); post.render(scene, camera, x, y, w, h, live.fx || { vig: .18 }, C.trauma, C.t); return; }
   renderer.setViewport(x, y, w, h); renderer.setScissor(x, y, w, h); renderer.setScissorTest(true);
   renderer.render(scene, camera);
 }
@@ -184,7 +193,7 @@ function tick(dt) {
     const cells = gridCells(), cols = S.grid === 2 ? 2 : 3, rows = Math.ceil(cells.length / cols), cw = Wd / cols, ch = Hd / rows;
     cells.forEach((id, k) => { const r = rigs.by[id], cx = k % cols, cy = Math.floor(k / cols); renderView(r, r === pgm ? shown : poseOf(r), Math.floor(cx * cw), Math.floor(Hd - (cy + 1) * ch), Math.floor(cw) - 1, Math.floor(ch) - 1); });
   } else {
-    renderView(pgm, shown, 0, 0, Wd, Hd, true);
+    renderView(pgm, shown, 0, 0, Wd, Hd, true, S.fx);
     if (S.pipOn) { const p = pipRect(), r = rigs.by[S.pip]; if (r) renderView(r, poseOf(r), p.x, Hd - p.y - p.h, p.w, p.h); }
   }
   car.setInterior(false);
@@ -313,6 +322,9 @@ function buildUI() {
   $('#segCut').onclick = e => { const b = e.target.closest('button'); if (!b) return; S.cut = b.dataset.cut; syncTools(); persist(); };
   $('#sPip').onchange = e => { S.pip = e.target.value; S.pipOn = true; syncTools(); renderChips(); persist(); };
   $('#sCar').onchange = e => switchCar(e.target.value);
+  $('#bHit').onclick = () => C.trauma.hit(); $('#bRecoil').onclick = () => C.trauma.recoil();
+  $('#bAim').onclick = () => { C.aiming = !C.aiming; $('#bAim').setAttribute('aria-pressed', String(C.aiming)); };
+  $('#bFx').onclick = () => { S.fx = !S.fx; $('#bFx').setAttribute('aria-pressed', String(S.fx)); persist(); }; $('#bFx').setAttribute('aria-pressed', String(S.fx));
   const syncWater = () => document.querySelectorAll('#segWater button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.w === S.water)));
   document.querySelectorAll('#segWater button').forEach(b => b.onclick = () => { S.water = +b.dataset.w; built.falls.setStyle(S.water); syncWater(); persist(); }); syncWater();
   $('#bSkipFalls').onclick = () => { teleport(T.fallsCam ? T.fallsCam.s - 160 : 200); if (S.cam !== 'fallsTV' && S.cam !== 'flyby') setCam('fallsTV'); flash('The waterfalls', 1.4); };
@@ -349,7 +361,7 @@ function buildUI() {
   canvas.addEventListener('wheel', e => { const o = orbitRig(); if (!o) return; e.preventDefault(); o.input(0, 0, e.deltaY * .0012); }, { passive: false });
   new ResizeObserver(resize).observe(stage);
 }
-const orbitRig = () => (pgm && pgm.kind === 'orbit' ? pgm : null);
+const orbitRig = () => (pgm && (pgm.kind === 'orbit' || pgm.kind === 'game') ? pgm : null);   // orbit and the game cameras' free look take the drag
 function key(e) {
   if (e.target.closest && e.target.closest('input,select,textarea')) return;
   const L = rigs.list, i = L.indexOf(pgm);
@@ -363,6 +375,10 @@ function key(e) {
   else if (e.key === 'x' || e.key === 'X') $('#bSpin').click();
   else if (e.key === 'd' || e.key === 'D') $('#bDrop').click();
   else if (e.key === 'j' || e.key === 'J') $('#bToJump').click();
+  else if (e.key === 'h' || e.key === 'H') $('#bHit').click();
+  else if (e.key === 'r' || e.key === 'R') $('#bRecoil').click();
+  else if (e.key === 'a' || e.key === 'A') $('#bAim').click();
+  else if (e.key === 'f' || e.key === 'F') $('#bFx').click();
   else if (/^[1-9]$/.test(e.key)) { const g = L.filter(r => r.group === S.group)[+e.key - 1]; if (g) setCam(g.id); }
   else return;
   e.preventDefault();
@@ -414,7 +430,7 @@ async function switchCar(id) {
   try {
     saved.rv = rigVals(); persist(); const next = await loadCar(def, (f, m) => setText('camHint', m));
     scene.remove(car.group); car.dispose(); car = next; scene.add(car.group); car.setEnv(cubeRT.texture); sim.attach(car); C.car = car; giz = null;
-    remount(rigs, car.K); restoreRigs(saved.rv); S.car = id; persist(); renderTune(); flash(def.name, 1.4);
+    remount(rigs, car.K); remountGame(rigs, car.K); restoreRigs(saved.rv); S.car = id; persist(); renderTune(); flash(def.name, 1.4);
   } catch (e) { console.error(e); flash('Could not load ' + def.name, 3); $('#sCar').value = car.def.id; }
 }
 function resize() {
