@@ -64,3 +64,4 @@ Built in code by `src/build_weapons.py` (per-sheet settings in `src/weapon_specs
 - Ion Cutter (`w33_ioncutter.js`, from weapon sheet 33, tech shotgun)
 - Nova Launcher (`w34_novalauncher.js`, from weapon sheet 34, tech launcher)
 - Singularity Rail (`w35_singularityrail.js`, from weapon sheet 35, tech sniper)
+- Tesla Arc (`w36_teslaarc.js`, from weapon sheet 36, tech rifle)
