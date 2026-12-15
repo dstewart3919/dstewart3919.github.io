@@ -129,8 +129,12 @@ def blend_bake(sh, parts, T, N, P, P3, view_of, UV, atlas, fg, Hh, spec, VIS):
     sel = np.nonzero((((view_of >= 0) & (vpx.max(1) < Hh + 0.5)) | (view_of < 0)) & okp_)[0]   # faces the per-face pick left unpainted get baked too
     # layout: each face goes to the view it faces most (best texel density), whatever view painted it before
     fn = np.cross(P3[:, 1] - P3[:, 0], P3[:, 2] - P3[:, 0]); fn /= np.maximum(np.linalg.norm(fn, axis=1, keepdims=True), 1e-12); kl = np.argmax(fn @ DIRS.T, 1)
-    sel = sel[(view_of[sel] >= 0) | VIS[sel, kl[sel]]]          # unpainted faces only when that view actually sees them (hidden ones keep the flat colour)
-    UV = UV.copy(); view_of = view_of.copy()
+    sel = sel[(view_of[sel] >= 0) | VIS[sel, kl[sel]] | bool(spec.get('blend_all', False))]   # unpainted faces only when that view sees them (hidden ones keep the flat colour) unless blend_all
+    # texels used by faces that are not re-baked (wheels, tyres, trim keeping sheet UVs) are protected from being overwritten
+    keep_ = np.setdiff1d(np.nonzero((view_of >= 0) & (vpx.max(1) < Hh + 0.5))[0], sel); protect = np.zeros((2 * Hh, W), np.uint8)
+    for f in keep_:
+        off = Hh if view_of[f] == 1 else 0; cv2.fillPoly(protect, [np.round(np.stack([upx[f], vpx[f] + off], 1)).astype(np.int32)], 1)
+    UV = UV.copy(); view_of_in = view_of; view_of = view_of.copy()
     for k in range(6):
         s2 = sel[kl[sel] == k]
         if len(s2): UV[s2] = (sh.reg.px(DIRV[k], P3[s2].reshape(-1, 3)) / [W, AH]).reshape(-1, 3, 2); view_of[s2] = k
@@ -152,14 +156,14 @@ def blend_bake(sh, parts, T, N, P, P3, view_of, UV, atlas, fg, Hh, spec, VIS):
     X = np.vstack(allX); Nn = np.vstack(allN); Nn /= np.maximum(np.linalg.norm(Nn, axis=1, keepdims=True), 1e-9); pix = np.vstack(allPix); F = np.concatenate(allF)
     acc = np.zeros((len(X), 3)); wsum = np.zeros(len(X)); wmax = np.zeros(len(X)); kmax = np.full(len(X), -1)
     for k in range(6):
-        dk = Nn @ DIRS[k]; w = np.where(VIS[F, k] & (dk > 0.15), np.clip(dk, 0, 1) ** pw * bias[k], 0.0)
+        dk = Nn @ DIRS[k]; w = np.where((VIS[F, k] | ((kl[F] == k) & (view_of_in[F] < 0))) & (dk > 0.15), np.clip(dk, 0, 1) ** pw * bias[k], 0.0)   # unpainted faces may use their layout view even if the visibility test said no
         if not (w > 0).any(): continue
         uv = sh.reg.px(DIRV[k], X); u = np.round(uv[:, 0]).astype(int); v = np.round(uv[:, 1]).astype(int)
         ok = (u >= 0) & (u < W) & (v >= 0) & (v < Hh); ok[ok] = er[DIRV[k]][v[ok], u[ok]] > 0; w = w * ok
         c = np.zeros((len(X), 3)); c[ok] = cv2.GaussianBlur(img, (0, 0), 0.6)[v[ok], u[ok]]; acc += c * w[:, None]; wsum += w; kmax = np.where(w > wmax, k, kmax); wmax = np.maximum(w, wmax)
     # texels shared by faces at different depths (hood over bumper top): the one nearest the layout view wins (written last)
     dep = np.einsum('ij,ij->i', X, DIRS[kl[F]]); good = wsum > 1e-6; o = np.argsort(dep[good], kind='stable')
-    py_, px_ = pix[good, 0][o], pix[good, 1][o]; col = (acc[good] / wsum[good][:, None])[o]; okp = (py_ >= 0) & (py_ < 2 * Hh) & (px_ >= 0) & (px_ < W)
+    py_, px_ = pix[good, 0][o], pix[good, 1][o]; col = (acc[good] / wsum[good][:, None])[o]; okp = (py_ >= 0) & (py_ < 2 * Hh) & (px_ >= 0) & (px_ < W); okp[okp] = protect[py_[okp], px_[okp]] == 0
     out[py_[okp], px_[okp]] = col[okp]; done[py_[okp], px_[okp]] = True
     if os.environ.get('BLEND_DEBUG'):
         dbg = np.zeros(out.shape, np.uint8); pal = np.array([(0, 0, 255), (0, 0, 160), (0, 255, 0), (255, 0, 255), (255, 0, 0), (0, 255, 255), (60, 60, 60)], np.uint8)
