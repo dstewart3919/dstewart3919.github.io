@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parallax texture generator</title>
+<meta name="claude:search" content="A browser tool that generates tileable road and surface materials (asphalt road with lane arrows, zebra crossing, parking lot, snowy road, manhole cover, railway track, dirt track, gravel, cobblestone, brick and hex pavers, sidewalk slabs, tactile paving, grass pavers, wood boardwalk, floor tiles, brick wall, stone wall, clay roof tiles, asphalt shingles, corrugated metal, diamond plate, bar grating, sci-fi panels, dried mud, sand ripples, cliff strata, muddy ruts, parquet, river pebbles, concrete blocks, slate roof, stucco, board-formed concrete, log cabin wall, riveted steel, cracked ice, plus natural grounds (dirt, grass, sand, snow, ice, swamp, forest floor), interiors (carpet, terrazzo, marble, mosaic, floorboards), fabrics and leather, lava, crystals, bark, scales and honeycomb) or turns an uploaded photo into height, normal, ambient occlusion and roughness maps. The maps are previewed live with parallax occlusion mapping and self-shadowing on a plane, cube, pyramid, sphere, torus, cylinder, knot and a road loop, and can be downloaded. Similar to Materialize, AwesomeBump or CrazyBump.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday tool for game and 3D artists: practical, quick, a little proud of the result
+   IDEA a road-works material bench: asphalt, kerb concrete, road-paint yellow, highway-sign lettering
+   PICTURE the live 3D stage: shapes and a road loop under an orbiting work lamp
+   COLOUR concrete grey ground, asphalt ink, road-marking yellow accent
+   TYPE Overpass (a Highway Gothic descendant) for everything
+   LAYOUT laptop: stage left, control rail right; phone: title, sticky stage, controls */
+:root{color-scheme:light dark;--bg:light-dark(#e6e4dd,#131517);--sf:light-dark(#f5f4ef,#1b1e21);--ink:light-dark(#17191b,#ecebe6);--mut:light-dark(#555a5f,#a0a5ab);--line:light-dark(#cbc8be,#33373d);--acc:#f2b705;--accInk:#17191b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 Overpass,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.app{display:grid;grid-template-columns:minmax(0,1fr) 384px;grid-template-rows:auto minmax(0,1fr);grid-template-areas:"stage head" "stage panel";height:100%}
+.head{grid-area:head;padding:22px 22px 14px;border-left:1px solid var(--line);background:var(--sf)}
+.head h1{font-size:32px;line-height:1.05;letter-spacing:-.02em;font-weight:800;margin:0 0 8px;text-wrap:balance}
+.head p{margin:0;color:var(--mut);font-size:14px}
+.stage{grid-area:stage;position:relative;background:#1c1f22;overflow:hidden;touch-action:none}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+@media (max-width:899px){.app{display:block;height:auto}.head{border-left:0;padding:16px}.head h1{font-size:28px}.stage{position:sticky;top:0;z-index:5;height:48svh;min-height:280px}}
+</style>
+<div class="app">
+<header class="head">
+<h1>Parallax texture generator</h1>
+<p>Build one of <span id="count">115</span> tileable materials sorted by biome, or drop in a photo. Height, normal, occlusion and roughness maps come out of it, previewed with parallax occlusion mapping on eight shapes.</p>
+</header>
+
+<style>
+.ov{position:absolute;z-index:2;display:flex;gap:4px;padding:4px;border-radius:12px;background:rgba(18,20,22,.78);backdrop-filter:blur(6px);color:#ecebe6}
+.ov button{flex:none;border:0;background:none;padding:0 12px;height:36px;border-radius:9px;cursor:pointer;white-space:nowrap;font-weight:600;font-size:14px}
+.ov button:hover{background:rgba(255,255,255,.08)}
+.ov button[aria-pressed=true]{background:var(--acc);color:var(--accInk)}
+.shapes{top:12px;left:12px;overflow-x:auto;scrollbar-width:none;width:max-content;max-width:calc(100% - 24px)}
+.views{bottom:12px;left:12px;overflow-x:auto;scrollbar-width:none;max-width:calc(100% - 24px)}
+.hud{position:absolute;right:14px;bottom:62px;z-index:2;color:#c9ccd0;font-size:13px;text-align:right;text-shadow:0 1px 2px #000;font-variant-numeric:tabular-nums;pointer-events:none}
+.split{position:absolute;top:0;bottom:0;width:0;z-index:1;display:none}
+.split.on{display:block}
+.split i{position:absolute;top:0;bottom:0;left:-1px;width:2px;background:var(--acc)}
+.split b{position:absolute;top:50%;left:-22px;width:44px;height:44px;margin-top:-22px;border-radius:50%;background:var(--acc);cursor:ew-resize;box-shadow:0 2px 8px rgba(0,0,0,.5);display:grid;place-items:center;color:var(--accInk);font-size:18px}
+.split span{position:absolute;top:60px;white-space:nowrap;font-size:13px;font-weight:600;color:#fff;background:rgba(18,20,22,.75);padding:3px 8px;border-radius:6px}
+.split span:first-of-type{right:10px}.split span:last-of-type{left:10px}
+.drop{position:absolute;inset:0;z-index:4;display:none;place-items:center;background:rgba(242,183,5,.18);border:3px dashed var(--acc);color:#fff;font-size:20px;font-weight:800}
+.drop.on{display:grid}
+@media (max-width:899px){.hud{bottom:58px}}
+</style>
+<section class="stage" id="stage" aria-label="3D preview">
+<canvas id="gl"></canvas>
+<div class="ov shapes" id="shapes" role="group" aria-label="Shape"></div>
+<div class="ov views" id="views" role="group" aria-label="Viewer channel"></div>
+<div class="hud" id="hud">Loading 3D viewer…</div>
+<div class="split" id="split"><i></i><span>Normal map only</span><b aria-label="Drag to compare">↔</b><span>Parallax</span></div>
+<div class="drop" id="drop">Drop an image to use it as the colour map</div>
+</section>
+
+<style>
+.panel{grid-area:panel;overflow-y:auto;background:var(--sf);border-left:1px solid var(--line);padding:4px 22px 28px}
+.panel section{padding:16px 0;border-top:1px solid var(--line)}
+.panel h2{font-size:18px;font-weight:800;margin:0 0 10px;letter-spacing:-.01em}
+.presets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.pick{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:8px;margin-bottom:12px}
+@media (max-width:520px){.pick{grid-template-columns:1fr}}
+.pick label{display:grid;gap:4px;font-size:13px;color:var(--mut);font-weight:600}
+.pick select,.pick input{min-height:44px;font-size:16px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:100%}
+.grp{grid-column:1/-1;font-size:13px;font-weight:600;color:var(--mut);margin:8px 0 -2px}
+.grp:first-child{margin-top:0}
+.pre{display:flex;align-items:center;gap:10px;min-height:52px;padding:6px 10px 6px 6px;border:1px solid var(--line);border-radius:10px;background:var(--bg);cursor:pointer;text-align:left;font-weight:600;font-size:14px;line-height:1.2}
+.pre canvas,.pre .ph{width:40px;height:40px;border-radius:6px;flex:none;background:#2a2d31}
+.pre .ph{display:grid;place-items:center;color:#ecebe6}
+.pre[aria-pressed=true]{border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
+.sl{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:10px;min-height:44px;padding-top:2px}
+.sl span{font-size:14px}
+.sl output{font-size:13px;color:var(--mut);font-variant-numeric:tabular-nums;white-space:nowrap}
+.sl input{grid-column:1/-1;width:100%;margin:2px 0 6px;accent-color:var(--acc);height:22px;-webkit-appearance:none;appearance:none;background:transparent}
+.sl input::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:var(--line)}
+.sl input::-moz-range-track{height:4px;border-radius:2px;background:var(--line)}
+.sl input::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;margin-top:-8px;border-radius:50%;background:var(--acc);border:2px solid var(--accInk)}
+.sl input::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:var(--acc);border:2px solid var(--accInk)}
+.seg{margin:6px 0 10px}
+.seg>span{display:block;font-size:14px;margin-bottom:6px}
+.seg div{display:flex;flex-wrap:wrap;gap:4px;padding:3px;border-radius:10px;background:var(--bg);border:1px solid var(--line)}
+.seg button{flex:1 1 auto;border:0;background:none;min-height:36px;padding:0 10px;border-radius:8px;cursor:pointer;font-size:13px;font-weight:600}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--sf)}
+.tg{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;cursor:pointer;font-size:14px}
+.tg input{appearance:none;-webkit-appearance:none;width:42px;height:24px;border-radius:12px;background:var(--line);position:relative;cursor:pointer;flex:none;margin:0}
+.tg input::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--sf);transition:left .15s}
+.tg input:checked{background:var(--acc)}
+.tg input:checked::after{left:21px;background:var(--accInk)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.btn{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-weight:600;font-size:14px;display:inline-flex;align-items:center;gap:8px}
+.btn:hover{border-color:var(--mut)}
+.btn.pri{background:var(--acc);color:var(--accInk);border-color:var(--acc)}
+.btn svg{width:18px;height:18px}
+select.btn{padding-right:8px}
+.note{font-size:13px;color:var(--mut);margin:6px 0 0}
+.maps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.maps button{border:1px solid var(--line);border-radius:8px;padding:4px;background:var(--bg);cursor:pointer;font-size:12px;font-weight:600}
+.maps canvas{width:100%;aspect-ratio:1;display:block;border-radius:5px;margin-bottom:3px;background:#2a2d31}
+.up{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:8px}
+.up label{display:grid;place-items:center;text-align:center;min-height:64px;padding:6px;border:1px dashed var(--mut);border-radius:10px;cursor:pointer;font-size:13px;font-weight:600;line-height:1.2}
+.up label.has{border-style:solid;border-color:var(--acc)}
+.up input{position:absolute;width:1px;height:1px;opacity:0}
+.foot{font-size:13px;color:var(--mut);padding-top:14px;border-top:1px solid var(--line)}
+.foot a{color:inherit}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:20;background:var(--ink);color:var(--sf);padding:10px 16px;border-radius:10px;font-weight:600;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:calc(100% - 32px)}
+.toast.on{opacity:1}
+@media (max-width:899px){.panel{border-left:0;padding:0 16px 40px}}
+</style>
+<aside class="panel">
+<section style="border-top:0">
+<h2>Surface</h2>
+<div class="pick"><label class="sel"><span>Category</span><select id="biome" aria-label="Material category"></select></label><label class="find"><span>Search</span><input id="find" type="search" placeholder="Search all materials" autocomplete="off"></label></div>
+<div class="presets" id="presets"></div>
+<p class="note" id="nores" hidden>No materials match that search.</p>
+<div class="row">
+<button class="btn" id="dice" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1.3" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/></svg>New seed <span id="seedv" style="color:var(--mut)"></span></button>
+<button class="btn" id="reset" type="button">Reset</button>
+<select class="btn" id="res" aria-label="Map resolution"><option value="512">512 px</option><option value="1024">1024 px</option><option value="2048">2048 px</option></select>
+</div>
+<div id="imgsec" hidden style="margin-top:12px">
+<div class="up">
+<label id="lb_alb"><input type="file" accept="image/*" id="f_alb">Colour photo</label>
+<label id="lb_hgt"><input type="file" accept="image/*" id="f_hgt">Height map (optional)</label>
+<label id="lb_nrm"><input type="file" accept="image/*" id="f_nrm">Normal map (optional)</label>
+</div>
+<p class="note" id="imgnote">No photo yet, so the asphalt preset's colour map stands in. Drop a photo on the stage or pick one above.</p>
+</div>
+<div id="params" style="margin-top:10px"></div>
+</section>
+
+<section>
+<h2>Parallax</h2>
+<div id="pctl"></div>
+</section>
+
+<section>
+<h2>Weather and light</h2>
+<div id="wctl"></div>
+</section>
+
+<section>
+<h2>Performance</h2>
+<div id="fctl"></div>
+<p class="note">Maps are built on <span id="wcount">several</span> background threads. While you drag a slider at 1024 px or above, a 256 px preview shows first. Your settings are remembered in this browser.</p>
+</section>
+
+<section>
+<h2>Maps</h2>
+<div class="maps" id="maps"></div>
+<div id="mctl" style="margin-top:8px"></div>
+<div class="row">
+<button class="btn pri" id="dlall" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 20h16"/></svg>All maps (.zip)</button>
+<button class="btn" id="dlh" type="button">Height 16-bit</button>
+<button class="btn" id="dln" type="button">Normal</button>
+<button class="btn" id="dlc" type="button">Colour</button>
+<button class="btn" id="dla" type="button">AO</button>
+<button class="btn" id="dlr" type="button">Roughness</button>
+<button class="btn" id="glsl" type="button">Copy POM shader</button>
+</div>
+<p class="note">Height is a 16-bit greyscale PNG, white is high. Set every map except Colour to Non-Color in Blender.</p>
+</section>
+
+<p class="foot">Shader follows the steep, occlusion and relief parallax variants in <a href="https://learnopengl.com/Advanced-Lighting/Parallax-Mapping">LearnOpenGL</a> and Zink's <a href="https://www.gamedev.net/tutorials/programming/graphics/a-closer-look-at-parallax-occlusion-mapping-r3262/">closer look at POM</a>, with soft self-shadows and a mip-level fade like Tatarchuk's practical POM. Photo-to-height uses multi-scale band-pass filtering in the style of Materialize and AwesomeBump; normal-to-height uses Frankot–Chellappa FFT integration. Tangent frames come from screen-space derivatives, so any mesh works without baked tangents.</p>
+</aside>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
