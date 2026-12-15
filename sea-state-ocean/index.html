@@ -144,8 +144,14 @@ const EXT_H = gl.getExtension('EXT_color_buffer_half_float');
 const ANISO = gl.getExtension('EXT_texture_filter_anisotropic');
 if (!EXT_F && !EXT_H) fail('This device cannot render to floating-point textures, which the wave simulation needs.');
 const FULL = !!EXT_F;
-// Phones run the FFT in half floats: half the memory traffic in every FFT pass, and the sea looks the same.
-const SIMF = FULL && !MOBILE ? gl.RGBA32F : gl.RGBA16F;
+// Phone GPUs, and Apple's desktop ones, render in tiles.
+const GPU_NAME = (() => { let r = String(gl.getParameter(gl.RENDERER) || ''); if (!r || /^WebKit WebGL$/.test(r)) { const d = gl.getExtension('WEBGL_debug_renderer_info'); if (d) r = String(gl.getParameter(d.UNMASKED_RENDERER_WEBGL) || r); } return r; })();
+const TILED = MOBILE || /Apple|Mali|Adreno|PowerVR/i.test(GPU_NAME);
+// How the wave simulation talks to the GPU. It starts on the plain path: full floats where the device can render to
+// them, the fast FFT. If the self-check below finds the sea isn't coming out (see simCheck), it steps down to ever
+// more conservative settings instead of leaving a flat sea.
+const SAFE = { level: 0, half: !FULL, radix2: !FULL, dead: false };
+const simFmt = () => (SAFE.half ? gl.RGBA16F : gl.RGBA32F);
 
 /* ---------------- math ---------------- */
 const D2R = Math.PI / 180;
@@ -472,27 +478,34 @@ void main(){
   oG = vec4(A.w, B.x, lam * B.y, lam * B.z);
 }`;
 
-/* caustics from surface curvature: R = small ripples, G = larger waves (god rays) */
+/* Caustics. Output 0: quick focus maps from surface curvature at one fixed depth (R ripples, G larger waves), used by
+   the light shafts and the hull. Outputs 1 and 2: the second derivatives of the wave surface (xx, zz, xz) for the
+   68 m and 9.4 m layers, from which the seabed and rocks work out the real focusing at their own depth. */
 const FS_CAUSTICS = `
 uniform highp sampler2DArray uDeriv;
 uniform int uN;
 uniform vec4 uL;
 uniform vec2 uK;
-out vec4 o;
-float lap(int c, ivec2 q, float texel){
+layout(location = 0) out vec4 o;
+layout(location = 1) out vec4 oH1;
+layout(location = 2) out vec4 oH2;
+vec3 hess(int c, ivec2 q, float texel){
   int N = uN;
-  float r = texelFetch(uDeriv, ivec3((q.x + 1) % N, q.y, c), 0).x;
-  float l = texelFetch(uDeriv, ivec3((q.x + N - 1) % N, q.y, c), 0).x;
-  float u = texelFetch(uDeriv, ivec3(q.x, (q.y + 1) % N, c), 0).y;
-  float d = texelFetch(uDeriv, ivec3(q.x, (q.y + N - 1) % N, c), 0).y;
-  return (r - l + u - d) / (2.0 * texel);
+  vec2 r = texelFetch(uDeriv, ivec3((q.x + 1) % N, q.y, c), 0).xy;
+  vec2 l = texelFetch(uDeriv, ivec3((q.x + N - 1) % N, q.y, c), 0).xy;
+  vec2 u = texelFetch(uDeriv, ivec3(q.x, (q.y + 1) % N, c), 0).xy;
+  vec2 d = texelFetch(uDeriv, ivec3(q.x, (q.y + N - 1) % N, c), 0).xy;
+  return vec3(r.x - l.x, u.y - d.y, 0.5 * (u.x - d.x + r.y - l.y)) / (2.0 * texel);
 }
 void main(){
   ivec2 q = ivec2(gl_FragCoord.xy);
   float n = float(uN);
-  float J2 = 1.0 + uK.x * lap(2, q, uL.z / n);
-  float J1 = 1.0 + uK.y * lap(1, q, uL.y / n);
+  vec3 h2 = hess(2, q, uL.z / n), h1 = hess(1, q, uL.y / n);
+  float J2 = 1.0 + uK.x * (h2.x + h2.y);
+  float J1 = 1.0 + uK.y * (h1.x + h1.y);
   o = vec4(min(1.0 / max(abs(J2), 0.1), 6.0), min(1.0 / max(abs(J1), 0.1), 6.0), 0.0, 1.0);
+  oH1 = vec4(h1, 0.0);
+  oH2 = vec4(h2, 0.0);
 }`;
 
 /* sky env map: atmosphere + clouds (for reflections) and atmosphere only (for the backdrop) */
@@ -950,7 +963,10 @@ in vec3 vP;
 in vec3 vN;
 in vec3 vL;
 uniform int uMode;
-uniform sampler2D uCaus;
+uniform highp sampler2DArray uDeriv;
+uniform sampler2D uHess1;
+uniform sampler2D uHess2;
+uniform vec4 uCausP;
 uniform vec3 uCam;
 uniform vec3 uSunDir;
 uniform vec3 uAmb;
@@ -964,12 +980,28 @@ float vn3(vec3 p){ vec3 i = floor(p), f = fract(p); vec3 u = f * f * (3.0 - 2.0 
   float b = mix(mix(h13(i + vec3(0.0, 0.0, 1.0)), h13(i + vec3(1.0, 0.0, 1.0)), u.x), mix(h13(i + vec3(0.0, 1.0, 1.0)), h13(i + vec3(1.0, 1.0, 1.0)), u.x), u.y);
   return mix(a, b, u.z); }
 float fbm3(vec3 p, int oc){ float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++){ if (i >= oc) break; s += a * vn3(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
-float caustic(vec2 sp, float depth){
-  float lod = clamp(log2(1.0 + depth * 0.15), 0.0, 4.0);
-  float a = textureLod(uCaus, sp / uL.z, lod).r;
-  float b = textureLod(uCaus, sp / uL.y, lod * 0.6).g;
-  float c = a * (0.55 + 0.45 * b);
-  return c * c * 0.8 + 0.12;
+// Sunlight focused by the waves onto a point a given depth below the surface, for red, green and blue.
+// A ray entering the water at surface point x lands s * slope(x) to the side of where it was heading. So the light
+// through a patch of surface is squeezed or spread by the determinant of 1 + s * (the surface's second derivatives),
+// and bright lines form where that nears zero. Only waves long enough to still be focusing at this depth draw the
+// pattern: shorter ones have already crossed over and spread into an even glow. Their cut-off wavelength grows in
+// proportion to depth, and the mip levels of the slope and curvature textures do that filtering. That's why the
+// cells are hand-sized in the shallows and metres across on a deep bed.
+vec3 caustics(vec2 sp, float depth){
+  float s = 0.25 * depth / max(uSunRefr.y, 0.2);
+  float lk = log2(uCausP.w / (s * uCausP.x));    // log2 of the cut-off wavenumber
+  float l1 = max(uCausP.y - lk, 0.0), l2 = max(uCausP.z - lk, 0.0);
+  bool fine = l2 < 5.5;                           // past this the ripple layer has nothing left to add
+  vec2 g = textureLod(uDeriv, vec3(sp / uL.y, 1.0), l1).xy;
+  if (fine) g += textureLod(uDeriv, vec3(sp / uL.z, 2.0), l2).xy;
+  vec2 x = sp - s * g;                            // back along the bent ray to where it entered the water
+  vec3 H = textureLod(uHess1, x / uL.y, l1).xyz;
+  if (fine) H += textureLod(uHess2, x / uL.z, l2).xyz;
+  vec3 sc = s * vec3(0.9, 1.0, 1.12);            // each colour bends a little differently, so focuses at its own depth
+  vec3 det = (1.0 + sc * H.x) * (1.0 + sc * H.y) - sc * sc * H.z * H.z;
+  vec3 I = 1.0 / max(abs(det), vec3(0.1));
+  // scattering in the water softens the pattern with depth
+  return mix(vec3(1.0), I * 0.8, exp(-depth * 0.018));
 }
 void main(){
   if (uMode == 1 && uDetail < 0.5 && uCam.y > 0.0) {
@@ -1029,7 +1061,7 @@ void main(){
     float sy = max(uSunRefr.y, 0.2);
     vec3 att = exp(-uSigmaT * depth / sy);
     vec2 sp = vP.xz + uSunRefr.xz * (depth / sy);
-    float c = mix(1.0, caustic(sp, depth), smoothstep(0.0, 0.8, depth));
+    vec3 c = mix(vec3(1.0), caustics(sp, depth), smoothstep(0.0, 0.8, depth));
     float ndl = max(dot(n, uSunRefr), 0.0);
     vec3 amb = uUwCol * 1.4 * (0.5 + 0.5 * n.y) * exp(-uSigmaT * depth * 0.5);
     col = alb * (uSunColor * ndl * att * c / PI + amb);
@@ -1572,7 +1604,15 @@ void main(){
       vec3 c = textureLod(uLum, (vec2(float(x), float(y)) + 0.5) / 4.0, 0.0).rgb;
       s += log(max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-4));
     }
-    o = vec4(exp(s / 16.0), 0.0, 0.0, 1.0);
+    // g, b, a: the rms height of each wave layer as the GPU actually produced it, over a scatter of texels, for the
+    // simulation self-check
+    int n = textureSize(uDisp, 0).x;
+    vec3 m = vec3(0.0);
+    for (int j = 0; j < 6; j++) for (int k = 0; k < 6; k++) {
+      ivec2 q = ivec2(((k * n) / 6 + 3 * j + 1) % n, ((j * n) / 6 + 5 * k + 2) % n);
+      for (int c = 0; c < 3; c++) { float h = texelFetch(uDisp, ivec3(q, c), 0).y; m[c] += h * h; }
+    }
+    o = vec4(exp(s / 16.0), sqrt(m / 36.0));
   }
 }`;
 
@@ -1874,10 +1914,12 @@ function use(Pr, v) {
 const emptyVao = gl.createVertexArray();
 function tri() { bindVAO(emptyVao); gl.drawArrays(gl.TRIANGLES, 0, 3); }
 function bind(fb, w, h) { gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, w, h); }
-// For a pass that redraws every pixel of its target: phone GPUs render in tiles and would otherwise read the
-// old contents back from memory first. Desktop GPUs ignore the hint.
-const INV = [[gl.COLOR_ATTACHMENT0], [gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]], INV_SCENE = [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT], INV_CANVAS = [gl.COLOR], INV_DEPTH = [gl.DEPTH_ATTACHMENT];
-function bindNew(fb, w, h, n = 1) { bind(fb, w, h); gl.invalidateFramebuffer(gl.FRAMEBUFFER, fb ? INV[n - 1] : INV_CANVAS); }
+// For a full-screen pass that redraws every pixel of its target. A GPU that renders in tiles would otherwise read the
+// old contents back from memory first; clearing tells it not to. (invalidateFramebuffer is the hint made for this,
+// but Safari 18 has a bug that throws away what a pass drew after it, WebKit bug 280799, and the sea went flat on
+// iPhones while that hint was in use. So it isn't used anywhere.) The small simulation targets just bind.
+const ZERO4 = new Float32Array(4), ONE1 = new Float32Array([1]);
+function bindNew(fb, w, h) { bind(fb, w, h); if (TILED && !SAFE.level) gl.clearBufferfv(gl.COLOR, 0, ZERO4); }
 function tex2D(w, h, fmt, o = {}) {
   const t = gl.createTexture(); bindTex(gl.TEXTURE_2D, t);
   const lv = o.levels || 1;
@@ -1958,7 +2000,7 @@ const REPEAT_T = 400;
 let sim = null, specDirty = true;
 function initSim(N) {
   if (sim) {
-    [sim.noise, sim.h0, ...sim.fa, ...sim.fb, ...sim.disp, sim.deriv, sim.caus].forEach((t) => gl.deleteTexture(t));
+    [sim.noise, sim.h0, ...sim.fa, ...sim.fb, ...sim.disp, sim.deriv, sim.caus, ...sim.hess].forEach((t) => gl.deleteTexture(t));
     [sim.h0Fbo, ...sim.fftFbo, sim.causFbo, ...sim.asmFbo.flat()].forEach((f) => gl.deleteFramebuffer(f));
   }
   const C = 3, lv = Math.log2(N) + 1;
@@ -1966,18 +2008,19 @@ function initSim(N) {
   for (let i = 0; i < nz.length; i += 2) { const g = gauss(rnd); nz[i] = g[0]; nz[i + 1] = g[1]; }
   const noise = tex2D(N, N * C, gl.RGBA32F, { filter: gl.NEAREST });
   gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, N, N * C, gl.RGBA, gl.FLOAT, nz);
-  const mk = () => tex2D(N, N * C, SIMF, { filter: gl.NEAREST });
+  const mk = () => tex2D(N, N * C, simFmt(), { filter: gl.NEAREST });
   const h0 = mk(), fa = [mk(), mk()], fb = [mk(), mk()];
   const disp = [texArr(N, N, C, gl.RGBA16F, lv), texArr(N, N, C, gl.RGBA16F, lv)];
   const deriv = texArr(N, N, C, gl.RGBA16F, lv);
   const caus = tex2D(N, N, gl.RGBA16F, { wrap: gl.REPEAT, levels: lv });
+  const hess = [0, 1].map(() => tex2D(N, N, gl.RGBA16F, { wrap: gl.REPEAT, levels: lv }));
   ampCache.clear();
   sim = {
-    nzData: nz, N, lv, noise, h0, fa, fb, disp, deriv, caus, cur: 0,
+    nzData: nz, N, lv, noise, h0, fa, fb, disp, deriv, caus, hess, cur: 0,
     h0Fbo: fbo([h0]),
     fftFbo: [fbo([fa[0], fb[0]]), fbo([fa[1], fb[1]])],
     asmFbo: [0, 1].map((p) => [0, 1, 2].map((c) => fbo([{ tex: disp[p], layer: c }, { tex: deriv, layer: c }]))),
-    causFbo: fbo([caus]),
+    causFbo: fbo([caus, hess[0], hess[1]]),
   };
   for (const p of [0, 1]) for (const f of sim.asmFbo[p]) { bind(f, N, N); gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]); gl.clearBufferfv(gl.COLOR, 1, [0, 0, 0, 0]); }
   specDirty = true;
@@ -2046,7 +2089,27 @@ function rbPoll() {
     gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, rb.data);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
     if (Number.isFinite(rb.data[0])) { rb.h = rb.data[0]; rb.hx = rb.data[4]; rb.hz = rb.data[8]; rb.lum = rb.data[12]; rb.valid = true; rb.q.set(rb.data); rb.fresh = true; }
+    simCheck(rb.data[13], rb.data[14]);
   }
+}
+/* Self-check of the wave simulation. Each readback also carries the rms height of the wave layers as the GPU really
+   produced them. The two large layers hold the sea's height, and the spectrum is scaled so their rms is Hs / 4. If
+   they stay far below that, the simulation isn't working on this GPU, and it's rebuilt on a more conservative path
+   rather than left as a flat sea: first the plain radix-2 FFT with no tile-GPU clears, then the other float format.
+   If that doesn't bring the waves back either, the frame-rate readout says so. */
+const simHealth = { bad: 0, ratio: 1 };
+function simCheck(r0, r1) {
+  if (SAFE.dead || !sim || !SP || SP.Hs < 0.2) return;
+  const got = Math.hypot(r0, r1), want = SP.Hs / 4;
+  simHealth.ratio = got / want;
+  if (got > 0.2 * want) { simHealth.bad = 0; return; }   // NaN fails this test too
+  if (++simHealth.bad < 30) return;
+  simHealth.bad = 0;
+  if (SAFE.level === 0) { SAFE.level = 1; SAFE.radix2 = true; }
+  else if (SAFE.level === 1 && FULL) { SAFE.level = 2; SAFE.half = !SAFE.half; }
+  else { SAFE.dead = true; return; }
+  initSim(sim.N); setAniso(); seaDirty = true;
+  if (wake) initWake(wake.N, wake.dx, wake.P);
 }
 
 /* ---------------- meshes ---------------- */
@@ -2102,8 +2165,12 @@ function buildRocks() {
   }
   return meshFrom(new Float32Array(pos), new Uint32Array(idx));
 }
+// The stacks stand on a sandy shelf 12 to 19 m down, shallow enough for sunlight and its caustics to reach the bed
+// and for the bed to be seen from just under the surface. A few hundred metres out it drops away to the deep basin.
 function seabedH(x, z) {
-  let h = -50 + 16 * (fbm3(x * 0.0025 + 3.1, 0.5, z * 0.0025 - 1.7, 4) - 0.5);
+  const u = fbm3(x * 0.0025 + 3.1, 0.5, z * 0.0025 - 1.7, 4) - 0.5;
+  const t = clamp((Math.hypot(x, z + 110) - 190) / 230, 0, 1), out = t * t * (3 - 2 * t);
+  let h = (-15.5 + 7 * u) * (1 - out) + (-50 + 16 * u) * out;
   for (const [cx, cz, R] of ROCKS) { const d = Math.hypot(x - cx, z - cz); h = smax(h, -2.5 - R * 0.25 - Math.max(0, d - R * 0.8) * 0.34, 3); }
   return h + 2 * (fbm3(x * 0.03, 1.5, z * 0.03, 3) - 0.5);
 }
@@ -2256,6 +2323,10 @@ function seaParams(B) {
     sprayRate: B < 3 ? 0 : (B - 3) * 0.9, sprayStrength: 0.6 + 0.08 * B,
     overcast: ocs, cloud: 0.6 - 0.36 * ocs - 0.012 * Math.max(B - 3, 0), haze: 1 / 9000 + ocs / 1600,
     causK: [Math.min(0.45 / Math.max(lap[2], 1e-3), 1.5), Math.min(0.45 / Math.max(lap[1], 1e-3), 6)],
+    // For the seabed caustics: the surface's rms curvature grows in proportion to the shortest wave counted, and x is
+    // that ratio (curvature per rad/m). y and z turn a cut-off wavenumber into a mip level of the 68 m and 9.4 m
+    // layers' textures. w is how hard the waves kept at each depth should focus (rms of s * curvature).
+    causP: [Math.max(Math.hypot(lap[1] * amp[1], lap[2]) / nyq, 2e-3), Math.log2(4 * (sim ? sim.N : 256) / LC[1]), Math.log2(4 * (sim ? sim.N : 256) / LC[2]), 0.85],
   };
 }
 
@@ -2329,13 +2400,15 @@ function applyQuality() {
   if (gridM !== Q.M) buildGrid(Q.M);
   if (!spray || spray.W !== Q.spray) initSpray(Q.spray);
   if (!wake || wake.N !== Q.wakeN) initWake(Q.wakeN, Q.wakeDx, Q.wakeP);
-  if (ANISO) {
-    // Anisotropic filtering of the wave maps scales with the level: 8-16x is cheap on desktop GPUs, but each extra
-    // tap costs on phones, where the six wave lookups per pixel are already the main texture load.
-    const a = Math.min(Q.aniso, gl.getParameter(ANISO.MAX_TEXTURE_MAX_ANISOTROPY_EXT));
-    for (const t of [...sim.disp, sim.deriv]) { bindTex(gl.TEXTURE_2D_ARRAY, t); gl.texParameterf(gl.TEXTURE_2D_ARRAY, ANISO.TEXTURE_MAX_ANISOTROPY_EXT, a); }
-  }
+  setAniso();
   seaDirty = true;
+}
+function setAniso() {
+  if (!ANISO) return;
+  // Anisotropic filtering of the wave maps scales with the level: 8-16x is cheap on desktop GPUs, but each extra
+  // tap costs on phones, where the six wave lookups per pixel are already the main texture load.
+  const a = Math.min(Q.aniso, gl.getParameter(ANISO.MAX_TEXTURE_MAX_ANISOTROPY_EXT));
+  for (const t of [...sim.disp, sim.deriv]) { bindTex(gl.TEXTURE_2D_ARRAY, t); gl.texParameterf(gl.TEXTURE_2D_ARRAY, ANISO.TEXTURE_MAX_ANISOTROPY_EXT, a); }
 }
 function applySea() {
   SP = seaParams(S.sea);
@@ -2656,7 +2729,7 @@ function wakeKernel(P) {
 let wake = null;
 function initWake(N, dx, P) {
   if (wake) { [...wake.st, wake.der, wake.ker].forEach((t) => gl.deleteTexture(t)); [...wake.fbo, wake.derFbo].forEach((f) => gl.deleteFramebuffer(f)); }
-  const mk = () => tex2D(N, N, FULL && !MOBILE ? gl.RGBA32F : gl.RGBA16F, { filter: gl.NEAREST });
+  const mk = () => tex2D(N, N, simFmt(), { filter: gl.NEAREST });
   const st = [mk(), mk()], der = tex2D(N, N, gl.RGBA16F, { levels: Math.floor(Math.log2(N)) + 1 });
   const ker = gl.createTexture();
   bindTex(gl.TEXTURE_2D, ker);
@@ -2680,7 +2753,7 @@ function wakeStep(dt) {
     const sh = n === 0 ? [ox - W.ox, oz - W.oz] : [0, 0];
     if (n === 0) { W.ox = ox; W.oz = oz; }
     const nx = 1 - W.cur;
-    bindNew(W.fbo[nx], W.N, W.N);
+    bind(W.fbo[nx], W.N, W.N);
     use(P.wake, {
       uW: W.st[W.cur], uKer: W.ker, uN: W.N, uP: W.P, uShift: [clamp(sh[0], -W.N, W.N), clamp(sh[1], -W.N, W.N)], uOrigin: [W.ox * W.dx, W.oz * W.dx],
       uDx: W.dx, uDt: stp, uAlpha: 0.07, uBP: [B.M[12], B.M[13], B.M[14]], uBF: [fx, fz], uBR: [l[0] / ll, l[2] / ll], uDraft: B.pdraft * (1 + 1.5 * clamp(B.speed / 7, 0, 1)), uBeamA: B.beam,
@@ -2693,7 +2766,7 @@ function wakeStep(dt) {
     W.cur = nx; W.acc -= stp; n++;
   }
   if (n) {
-    bindNew(W.derFbo, W.N, W.N);
+    bind(W.derFbo, W.N, W.N);
     use(P.wakeD, { uW: W.st[W.cur], uN: W.N, uDx: W.dx });
     tri();
     bindTex(gl.TEXTURE_2D, W.der); gl.generateMipmap(gl.TEXTURE_2D);
@@ -2717,6 +2790,7 @@ function frameUniforms() {
     uSunDir: LIGHT.sunDir, uSunColor: LIGHT.sunColor, uAmb: LIGHT.amb, uSunRefr: LIGHT.sunRefr, uSigmaT: LIGHT.sigma, uUwCol: LIGHT.uw,
     uDeep: [0.0016, 0.0145, 0.03], uSSS: [0.022, 0.1, 0.08],
     uL: [LC[0], LC[1], LC[2], sim.N], uDisp: sim.disp[sim.cur], uDeriv: sim.deriv, uCaus: sim.caus, uEnv: env.tex, uAtmo: env.atmo,
+    uHess1: sim.hess[0], uHess2: sim.hess[1], uCausP: SP.causP,
     uWindDir: wv, uU: SP.U, uSea: SP.B / 12, uHs: SP.Hs, uSlopeVar: [SP.sv[0] * SP.amp[0] ** 2, SP.sv[1] * SP.amp[1] ** 2, SP.sv[2], 0], uFoamW: 0.2,
     uHaze: SP.haze, uOvercast: SP.overcast, uCloud: SP.cloud, uCloudOff: [wv[0] * simTime * 0.006, wv[1] * simTime * 0.006],
     uFrame: frameNo, uRays: Q.rays, uRayK: 0.09, uSunI: SUN_I, uLens: LENS, uSsr: Q.ssr, uJit: (frameNo * 0.6180339887) % 1,
@@ -2731,38 +2805,38 @@ function simulate(dt) {
   const N = sim.N;
   if (specDirty) {
     const wv = windVec(), wa = Math.atan2(wv[1], wv[0]);
-    bindNew(sim.h0Fbo, N, N * 3);
+    bind(sim.h0Fbo, N, N * 3);
     use(P.spec, { uNoise: sim.noise, uN: N, uL: [LC[0], LC[1], LC[2], N], uKmin: KMIN, uKmax: KMAX, uWind: [SP.wp, SP.alpha, wa, 0], uSwell: [SWELL_WP, SP.swAlpha, wa + 0.6, SWELL_S], uSwellNorm: SWELL_NORM, uAmp: SP.amp });
     tri(); specDirty = false;
   }
-  bindNew(sim.fftFbo[0], N, N * 3, 2);
+  bind(sim.fftFbo[0], N, N * 3);
   use(P.evolve, { uH0: sim.h0, uN: N, uL: [LC[0], LC[1], LC[2], N], uT: simTime % REPEAT_T, uW0: 2 * Math.PI / REPEAT_T });
   tri();
   let src = 0; const logN = Math.log2(N);
-  const radix = logN % 2 ? [2, ...Array((logN - 1) / 2).fill(4)] : Array(logN / 2).fill(4);
+  const radix = SAFE.radix2 ? Array(logN).fill(2) : (logN % 2 ? [2, ...Array((logN - 1) / 2).fill(4)] : Array(logN / 2).fill(4));
   for (let d = 0; d < 2; d++) {
     let L = 1;
     for (const r of radix) {
       L *= r;
       const dst = 1 - src;
-      bindNew(sim.fftFbo[dst], N, N * 3, 2);
+      bind(sim.fftFbo[dst], N, N * 3);
       use(P.fft, { uA: sim.fa[src], uB: sim.fb[src], uN: N, uL: L, uR: r, uHoriz: d === 0 ? 1 : 0 });
       tri(); src = dst;
     }
   }
   const prev = sim.cur, nxt = 1 - prev;
   for (let c = 0; c < 3; c++) {
-    bindNew(sim.asmFbo[nxt][c], N, N, 2);
+    bind(sim.asmFbo[nxt][c], N, N);
     use(P.asm, { uA: sim.fa[src], uB: sim.fb[src], uPrev: sim.disp[prev], uN: N, uC: c, uLambda: SP.lambda, uDt: dt, uFoam: SP.foamC[c] });
     tri();
   }
   sim.cur = nxt;
   bindTex(gl.TEXTURE_2D_ARRAY, sim.disp[nxt]); gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
   bindTex(gl.TEXTURE_2D_ARRAY, sim.deriv); gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
-  bindNew(sim.causFbo, N, N);
+  bind(sim.causFbo, N, N);
   use(P.caus, { uDeriv: sim.deriv, uN: N, uL: [LC[0], LC[1], LC[2], N], uK: SP.causK });
   tri();
-  bindTex(gl.TEXTURE_2D, sim.caus); gl.generateMipmap(gl.TEXTURE_2D);
+  for (const t of [sim.caus, sim.hess[0], sim.hess[1]]) { bindTex(gl.TEXTURE_2D, t); gl.generateMipmap(gl.TEXTURE_2D); }
 }
 
 function render(dt) {
@@ -2775,7 +2849,7 @@ function render(dt) {
   const { b } = frameUniforms();
 
   if (envDirty || frameNo % 6 === 0) {
-    bindNew(env.fbo, ENV_W, ENV_H);
+    bind(env.fbo, ENV_W, ENV_H);
     use(P.env, F); tri();
     bindTex(gl.TEXTURE_2D, env.tex); gl.generateMipmap(gl.TEXTURE_2D);
     envDirty = false;
@@ -2795,7 +2869,7 @@ function render(dt) {
   const sprayOn = !!spray && S.spray && simTime - (spray.live ?? -1e9) < 3.5;
   if (sprayOn) {
     const nx = 1 - spray.cur, hl = Math.hypot(b.fwd[0], b.fwd[2]) || 1;
-    bindNew(spray.fbo[nx], spray.W, spray.W, 2);
+    bind(spray.fbo[nx], spray.W, spray.W);
     use(P.sprayU, F);
     const bf = BOAT.ready ? qrot(BOAT.q, [0, 0, 1]) : [0, 0, 1], bl = BOAT.ready ? qrot(BOAT.q, [1, 0, 0]) : [1, 0, 0];
     use(P.sprayU, { uPos: spray.pos[spray.cur], uVel: spray.vel[spray.cur], uFwdH: [b.fwd[0] / hl, b.fwd[2] / hl], uSeed: (frameNo % 4096) + 0.37, uDt: dt, uRate: SP.sprayRate, uRadius: 70, uJT: SP.foamC[0][0], uJT1: SP.foamC[1][0], uStrength: SP.sprayStrength,
@@ -2812,9 +2886,8 @@ function render(dt) {
 
   /* opaque scene */
   pm('opaque');
-  bind(RT.sceneFbo, RT.w, RT.h);
-  gl.invalidateFramebuffer(gl.FRAMEBUFFER, INV_SCENE);
-  gl.depthMask(true); gl.clearBufferfv(gl.DEPTH, 0, [1]);
+  bindNew(RT.sceneFbo, RT.w, RT.h);
+  gl.depthMask(true); gl.clearBufferfv(gl.DEPTH, 0, ONE1);
   gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LESS); gl.disable(gl.CULL_FACE);
   use(P.opaque, F);
   use(P.opaque, { uMode: 1, uDetail: wl !== 0 ? 1 : 0 }); drawMesh(seabed);
@@ -2830,12 +2903,11 @@ function render(dt) {
   pm('copy');
 
   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, RT.sceneFbo); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, RT.copyFbo);
-  gl.invalidateFramebuffer(gl.DRAW_FRAMEBUFFER, INV_SCENE);
   gl.blitFramebuffer(0, 0, RT.w, RT.h, 0, 0, RT.w, RT.h, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST);
   bindNew(RT.blurFbo, RT.rw, RT.rh);
   use(P.down, { uSrc: RT.copyC, uTexel: [1 / RT.w, 1 / RT.h], uKaris: 0 }); tri();
   bindTex(gl.TEXTURE_2D, RT.blur); gl.generateMipmap(gl.TEXTURE_2D);
-  if (Q.ssr[0] > 0) { bindNew(RT.skylFbo, RT.sw, 1); use(P.skyline, F); use(P.skyline, { uDepth: RT.copyD }); tri(); }
+  if (Q.ssr[0] > 0) { bind(RT.skylFbo, RT.sw, 1); use(P.skyline, F); use(P.skyline, { uDepth: RT.copyD }); tri(); }
 
   /* ocean */
   pm('ocean');
@@ -2879,7 +2951,6 @@ function render(dt) {
     const age = simTime - diveT;
     if (age < 3.4) { use(P.bubble, F); use(P.bubble, { uDiveAge: age, uDivePos: divePos, uDiveFwd: diveFwd, uDiveRight: diveRight }); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 260); }
     gl.disable(gl.BLEND); gl.depthMask(true); gl.disable(gl.DEPTH_TEST);
-    gl.invalidateFramebuffer(gl.FRAMEBUFFER, INV_DEPTH);
   }
 
   /* bloom */
@@ -2892,12 +2963,12 @@ function render(dt) {
 
   /* camera-height + luminance query, read back asynchronously */
   pm('readback');
-  if (FULL) { bindNew(rb.fbo, RBW, 1); use(P.rb, F); use(P.rb, { uLum: RT.bloom[RT.bloom.length - 1].tex, uQ: BOAT.query, uNQ: BOAT.ready ? BOAT.cells.length : 0 }); tri(); rbIssue(); }
+  if (FULL) { bind(rb.fbo, RBW, 1); use(P.rb, F); use(P.rb, { uLum: RT.bloom[RT.bloom.length - 1].tex, uQ: BOAT.query, uNQ: BOAT.ready ? BOAT.cells.length : 0 }); tri(); rbIssue(); }
 
   /* final */
   pm('final');
   const wet = S.under ? 0 : clamp(1 - (simTime - wetT) / 5, 0, 1);
-  bindNew(null, canvas.width, canvas.height);
+  bind(null, canvas.width, canvas.height);
   const shown = Math.max(1, canvas.clientHeight * (window.devicePixelRatio || 1)), sharp = clamp((shown / RT.h - 1) * 0.6, 0, 0.65);
   use(P.final, { uHdr: img, uBandOn: wl !== 0 ? 1 : 0, uBloom: RT.bloom[0].tex, uRes: [RT.w, RT.h], uExposure: S.exposure, uBloomK: 0.035, uWet: wet * 0.85, uTime: simTime, uBand: Math.max(7, RT.h * 0.028), uLog: 0, uSharp: sharp });
   tri();
@@ -2958,7 +3029,7 @@ function setView(v) {
   if (v === 'boat') v = 'above';
   if (v === 'above') { S.mode = 'float'; S.floatOff = 2.8; S.pitch = -0.09; }
   if (v === 'line') { S.mode = 'float'; S.floatOff = 0.0; S.pitch = -0.02; }
-  if (v === 'under') { S.mode = 'fly'; S.yTarget = -Math.max(5, 1.2 * SP.Hs + 3); S.pitch = 0.2; }
+  if (v === 'under') { S.mode = 'fly'; S.yTarget = -Math.max(5, 1.2 * SP.Hs + 3); S.pitch = -0.1; }   // looking slightly down, so the lit bed is in view
   syncView();
 }
 
@@ -2987,6 +3058,7 @@ function update(dt) {
       rollT = clamp(-(sx * rx + sz * rz) * (boat ? 0.45 : 0.3), -0.14, 0.14);
     }
   } else S.cam.y += (S.yTarget - S.cam.y) * (1 - Math.exp(-dt * 3.5));
+  S.cam.y = Math.max(S.cam.y, seabedH(S.cam.x, S.cam.z) + 0.8);   // the camera rests on the bed rather than passing through it
   S.roll += (rollT - S.roll) * (1 - Math.exp(-dt * 4));
   const under = S.under ? S.cam.y < hc + 0.08 : S.cam.y < hc - 0.6;
   if (under !== S.under) {
@@ -3016,6 +3088,7 @@ function chaseCam(dt) {
   // floor gradually, so the camera sinks through the surface (and the waterline lens) instead of popping under.
   const t = clamp((p + 0.05) / 0.37, 0, 1), keep = 1 - t * t * (3 - 2 * t);
   cam[1] += keep * Math.max(hc + 1.1 - cam[1], 0);
+  cam[1] = Math.max(cam[1], seabedH(cam[0], cam[2]) + 0.8);
   S.cam.x = cam[0]; S.cam.y = cam[1]; S.cam.z = cam[2];
   const hx = Math.hypot(S.chaseT[0] - cam[0], S.chaseT[2] - cam[2]);
   S.yaw = cyaw; S.pitch = Math.atan2(S.chaseT[1] - cam[1], hx); S.roll *= Math.exp(-dt * 4);
@@ -3094,7 +3167,8 @@ function tick(now) {
   }
   if (statT > 1) {
     const avg = ftAcc / ftN;
-    $('fps').textContent = Math.round(1 / avg) + ' fps' + (S.dyn < 0.99 ? ' · ' + Math.round(S.dyn * 100) + '% res' : '');
+    $('fps').textContent = Math.round(1 / avg) + ' fps' + (S.dyn < 0.99 ? ' · ' + Math.round(S.dyn * 100) + '% res' : '')
+      + (SAFE.dead ? ' · wave sim failed on this GPU' : SAFE.level ? ' · safe wave sim ' + SAFE.level : '');
     if (avg > 1 / 40 && S.dyn > 0.55) S.dyn = Math.max(0.55, S.dyn * 0.88);
     else if (avg < 1 / 57 && S.dyn < 1) S.dyn = Math.min(1, S.dyn * 1.05);
     ftAcc = 0; ftN = 0; statT = 0;
@@ -3147,7 +3221,7 @@ window.__ocean = {
   shot(q) { return canvas.toDataURL('image/jpeg', q || 0.9); },
   boat() { const B = BOAT; return { ready: B.ready, failed: B.failed, pos: B.pos, speed: B.speed, wet: B.wet, stern: B.sternWet, throttle: B.throttle, nozzle: B.nozzle,
     roll: Math.asin(clamp(qrot(B.q, [1, 0, 0])[1], -1, 1)) * 57.3, pitch: Math.asin(clamp(qrot(B.q, [0, 0, 1])[1], -1, 1)) * 57.3, yawRate: B.w[1] }; },
-  info() { return { rb: { valid: rb.valid, h: rb.h, lum: rb.lum }, exposure: S.exposure, inst: instCount, sp: SP && { Hs: SP.Hs, amp: SP.amp, foamC: SP.foamC, lambda: SP.lambda }, light: LIGHT, cam: S.cam, under: S.under, w: RT && RT.w, h: RT && RT.h }; },
+  info() { return { sim: { ...SAFE, ratio: simHealth.ratio, gpu: GPU_NAME, tiled: TILED }, rb: { valid: rb.valid, h: rb.h, lum: rb.lum }, exposure: S.exposure, inst: instCount, sp: SP && { Hs: SP.Hs, lap: SP.lap, causK: SP.causK, amp: SP.amp, foamC: SP.foamC, lambda: SP.lambda }, light: LIGHT, cam: S.cam, under: S.under, w: RT && RT.w, h: RT && RT.h }; },
 };
 if (!TEST) requestAnimationFrame((t) => { last = t; tick(t); });
 }
