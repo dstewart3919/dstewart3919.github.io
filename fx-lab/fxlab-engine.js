@@ -65,7 +65,7 @@ function geVFKey(P){ if(P._vfIn!==GE_VF){ if(!P._fl){ P._fl=new Set(); for(const
 function geUse(P,uni){
   if(P._src){ const K=geVFKey(P); if(P.vf!==K){ let v=P.cache[K];
     if(!v){ const d=K.split(',').filter(Boolean).map(f=>'#define GE_'+f+'\n').join(''), ins=s=>/^#version[^\n]*\n/.test(s)?s.replace(/^(#version[^\n]*\n)/,'$1'+d):s;
-      try{ const q=program(ins(P._src[0]),ins(P._src[1])); v=P.cache[K]={p:q.p,u:q.u}; }catch(e){ console.warn('shader variant',K,e); v=P.cache[K]=P.cache['']; } }
+      try{ const q=program(ins(P._src[0]),ins(P._src[1])); v=P.cache[K]={p:q.p,u:q.u}; }catch(e){ console.warn('shader variant',K,e); if(typeof PELog!=='undefined') PELog.add('shader variant','['+(K||'none')+'] '+String(e&&e.message||e).slice(0,400)); v=P.cache[K]=P.cache['']; } }
     P.p=v.p; P.u=v.u; P.vf=K; } }
   gl.useProgram(P.p); const L=P.u, C=L.__c||(L.__c={}); let unit=0;
   for(const k in uni){ const loc=L[k]; if(loc==null||k==='__c') continue; const v=uni[k];
@@ -696,6 +696,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
+const PE_VERSION='92';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -719,7 +720,9 @@ class PECore {
   /* a system that keeps its own state: the engine's old names for its fields and methods go on working, read and written through to the system */
   expose(host,sys,fields={},methods={}){ for(const [old,now] of Object.entries(fields)) Object.defineProperty(host,old,{get(){ return sys[now]; },set(v){ sys[now]=v; },configurable:true,enumerable:true});
     for(const [old,now] of Object.entries(methods)) host[old]=(...a)=>sys[now](...a); }
-  render(host,X){ for(const p of this.passes) host[p.fn](X); }
+  /* glCheck > 0 (the report asked): that many frames, note for each pass its draw calls, triangles and any GL error straight after it */
+  render(host,X){ this.lastX=X; if(this.glCheck>0){ this.glCheck--; const log=[]; while(gl.getError()); for(const p of this.passes){ const K=gl.__ge, c0=K?K.c:0, t0=K?K.t:0; host[p.fn](X); const K2=gl.__ge, e=gl.getError(); log.push({name:p.label||p.fn,calls:Math.max(0,(K2?K2.c:0)-c0),tris:Math.max(0,(K2?K2.t:0)-t0),err:e}); } this.passLog=log; return; }
+    for(const p of this.passes) host[p.fn](X); }
   report(P){ const out=[]; for(const s of this.systems.values()) out.push({system:s.name,label:s.label,file:s.file,on:!!s.isOn(P),ownState:s.constructor!==PESystem,settings:s.groups,tierSettings:s.tier,steps:s.steps,jobs:s.jobs,passes:s.passes,stepMs:+s.ms.toFixed(2)});
     return {systems:out,order:{update:this.steps.map(e=>e.sys.name+': '+e.name),jobs:this.jobs.map(e=>e.sys.name+': '+e.name),render:this.passes.map(p=>p.sys.name+': '+(p.label||p.fn))},lastJob:this.lastJob?this.lastJob.sys.name+': '+this.lastJob.name:null}; }
 }
@@ -748,6 +751,38 @@ Predator.system('gui',{label:'GUI',file:'new_effects67.js'});
 /* the engine's update is the core's step list; the frame's one background job runs between world upkeep and plant placing, where it always has */
 GameEngine.update=function(dt,t,P){ Predator.update(this,dt,t,P); };
 Predator.step('core','one background job',function(dt,t,P){ Predator.runJob(this,P); },70);
+
+/* =====================================================================
+   Predator Engine · the one shared spatial index.
+   Every system that asks "what is in view?" or "what could touch this?" asks here, so nothing keeps a private grid or tree. Things are filed in named
+   layers; a layer is a set of boxes with a bounding-volume tree (FXR.bvh) over them, and what each box stands for (the owner's items). Static layers are
+   rebuilt when their owner says they changed; the moving layer is rebuilt every physics step. The index keeps its own state (a PESystem subclass).
+   Layers today:
+     bucket   the 16 x 16 pieces of the world: each box holds its terrain, water and plants (culling for the camera, the shadow bands and the sea mirror)
+     object   floating and placed objects (culling, collision, the camera's own clearance)
+     trunk    tree trunks: hard        bush   bushes: soft (they slow you down)        shot   shots in flight (moving; shot against shot)
+   Calls:
+     Spatial.set('object',boxes,n,items)     replace a layer: n x 6 floats (min xyz, max xyz); items is what the owner wants back for an id (an array, or a typed array it indexes itself)
+     Spatial.frustum('bucket',planes,out)    ids in view (six planes from FXR.planes) -> count        Spatial.box('object',mn,mx,out)   ids whose box overlaps mn..mx -> count
+     Spatial.ray('object',o,d,tmax,out)      ids whose box the ray crosses -> count
+     Spatial.query(mask,mn,mx,fn)            every layer in the mask: fn(layerName,id,item); the mask comes from Spatial.mask('trunk','bush','object')
+     Spatial.report()                        each layer: how many boxes, tree nodes, how often it was rebuilt and asked
+   Sound, streaming, AI and water spray will file and ask here as they are built; a new kind of thing is a new layer, not a new structure.
+   ===================================================================== */
+class SpatialIndex extends PESystem {
+  constructor(){ super('spatial',{label:'Spatial index',file:'pe_spatial.js'}); this.L=new Map(); this.asked=0; }
+  layer(name){ let l=this.L.get(name); if(!l){ l={name,bit:1<<this.L.size,n:0,B:null,tree:null,items:null,built:0,asked:0,ids:new Int32Array(64)}; this.L.set(name,l); } return l; }
+  mask(...names){ let m=0; for(const n of names) m|=this.layer(n).bit; return m; }
+  set(name,B,n,items){ const l=this.layer(name); l.B=B; l.n=n; l.items=items||null; l.tree=FXR.bvh.build(B,n); l.built++; return l; }
+  frustum(name,pl,out){ const l=this.layer(name); l.asked++; this.asked++; return l.tree?FXR.bvh.frustum(l.tree,pl,out):0; }
+  box(name,mn,mx,out){ const l=this.layer(name); l.asked++; this.asked++; return l.tree?FXR.bvh.overlap(l.tree,mn,mx,out):0; }
+  ray(name,o,d,tmax,out){ const l=this.layer(name); l.asked++; this.asked++; return l.tree?FXR.bvh.ray(l.tree,o,d,tmax,out):0; }
+  /* several layers at once. fn must not ask the same layer again while it is being walked (each layer has one scratch list). */
+  query(mask,mn,mx,fn){ let n=0; for(const l of this.L.values()){ if(!(l.bit&mask)||!l.tree||!l.n) continue; if(l.ids.length<l.n) l.ids=new Int32Array(l.n); l.asked++; this.asked++;
+      const k=FXR.bvh.overlap(l.tree,mn,mx,l.ids); for(let q=0;q<k;q++){ const id=l.ids[q]; fn(l.name,id,l.items&&!ArrayBuffer.isView(l.items)?l.items[id]:id); } n+=k; } return n; }
+  report(){ return [...this.L.values()].map(l=>({layer:l.name,boxes:l.n,treeNodes:l.tree?l.tree.nn:0,rebuilt:l.built,asked:l.asked})); }
+}
+const Spatial=Predator.system('spatial',new SpatialIndex());
 
 /* =====================================================================
    Predator Engine · event bus. Systems never call each other directly: they publish events here, and any system that cares subscribes.
@@ -786,7 +821,7 @@ class PEEvents{
   recent(n=32,name){ const l=name?this.log.filter(e=>e.name===name):this.log; return l.slice(-n); }
 }
 GameEngine.events=new PEEvents();
-GameEngine.setDebug=function(on){ PE_DEBUG=!!on; try{ localStorage.setItem('pe_debug',PE_DEBUG?'1':'0'); }catch(e){} const cb=typeof document!=='undefined'&&document.getElementById('dbg'); if(cb) cb.checked=PE_DEBUG; if(!PE_DEBUG) this.stat=''; return PE_DEBUG; };
+GameEngine.setDebug=function(on){ PE_DEBUG=!!on; try{ localStorage.setItem('pe_debug',PE_DEBUG?'1':'0'); }catch(e){} const cb=typeof document!=='undefined'&&document.getElementById('dbg'); if(cb) cb.checked=PE_DEBUG; if(!PE_DEBUG) this.stat=''; if(typeof PELog!=='undefined') PELog.badge(); return PE_DEBUG; };
 Object.assign(GameEngine,{
   /* settings and states that publish events when they change: the hour, the weather, the camera mode and the player's state.
      The first frame only records them, so a page load publishes nothing. */
@@ -865,10 +900,14 @@ class TierSystem extends PESystem {
   constructor(){ super('tiers',{label:'Tiers and the device snapshot',file:'ge_tiers.js',groups:['Performance'],tier:Object.keys(GE_TIER_TABLE)}); this.sel=undefined; this.now=null; this.K=null; this.device=null; }
   snap(){ const d={gpu:'unknown'}; try{ const e=gl.getExtension('WEBGL_debug_renderer_info'); d.gpu=String(e?gl.getParameter(e.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER)); }catch(e){}
     d.maxTex=gl.getParameter(gl.MAX_TEXTURE_SIZE);
-    d.ext={etc2:!!gl.getExtension('WEBGL_compressed_texture_etc'),dxt:!!gl.getExtension('WEBGL_compressed_texture_s3tc'),floatRT:!!gl.getExtension('EXT_color_buffer_float'),
-      timer:!!gl.getExtension('EXT_disjoint_timer_query_webgl2'),multiDraw:!!gl.getExtension('WEBGL_multi_draw'),parallelCompile:!!gl.getExtension('KHR_parallel_shader_compile')};
+    /* what the GPU offers, read from the list of supported extensions: asking for an extension switches it on, and a snapshot must not change what it measures
+       (v88 asked, which switched parallel shader compiling on for every shader built afterwards on phones that have it) */
+    const sup=new Set(gl.getSupportedExtensions()||[]), has=n=>sup.has(n);
+    d.ext={etc2:has('WEBGL_compressed_texture_etc'),dxt:has('WEBGL_compressed_texture_s3tc'),astc:has('WEBGL_compressed_texture_astc'),floatRT:has('EXT_color_buffer_float'),floatLin:has('OES_texture_float_linear'),
+      timer:has('EXT_disjoint_timer_query_webgl2'),multiDraw:has('WEBGL_multi_draw'),parallelCompile:has('KHR_parallel_shader_compile')};
+    d.lim={texUnits:gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS),fragUni:gl.getParameter(gl.MAX_FRAGMENT_UNIFORM_VECTORS),vertUni:gl.getParameter(gl.MAX_VERTEX_UNIFORM_VECTORS),vary:gl.getParameter(gl.MAX_VARYING_VECTORS),tex3d:gl.getParameter(gl.MAX_3D_TEXTURE_SIZE),layers:gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS),drawBuf:gl.getParameter(gl.MAX_DRAW_BUFFERS)};
     const nav=typeof navigator!=='undefined'?navigator:{}; d.screen=typeof screen!=='undefined'?[screen.width,screen.height]:null; d.dpr=(typeof devicePixelRatio!=='undefined'&&devicePixelRatio)||1;
-    d.mem=nav.deviceMemory||null; d.cores=nav.hardwareConcurrency||null;
+    d.mem=nav.deviceMemory||null; d.cores=nav.hardwareConcurrency||null; d.os=((nav.userAgent||'').match(/(iPhone OS|CPU OS|Android|Mac OS X|Windows NT) [\d_.]+/)||[''])[0].replace(/_/g,'.');
     d.mobile=/iPhone|iPad|iPod|Android|Mobile/i.test(nav.userAgent||'')||(nav.maxTouchPoints>1&&/Macintosh/.test(nav.userAgent||''));
     d.software=/SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(d.gpu); return d; }
   pick(d){ if(d.software) return 'Extra Low';
@@ -2450,10 +2489,13 @@ Object.assign(GameEngine,{
      GE.ready(ms)                    resolves when nothing is still being built
      GE.shots({views,frames})        repeatable pictures of bookmarked views: fixed clock, time step and seed; a hash of every pixel
      GE.survey(n,seed) / GE.seed(n)  n generated views over the map; restart the engine's random numbers
+     GE.near([x,y,z],r,layers)       what the spatial index holds within r metres: trunks, bushes, objects, shots, world buckets (layers: a list of names; default all but buckets)
+     GE.spatial()                    the spatial index's layers: boxes, tree size, rebuilds, how often asked
+     GE.report() / GE.crashes() / GE.crashClear()   the device report as text (also the Report button, top left); the recorded errors; forget them
      GE.systems()                    the engine's systems and the frame's order: each system's update steps, background jobs and render passes (what each pass reads and makes)
    ===================================================================== */
 const GE={
-  help(){ return 'GE.keys(words) | GE.get(keys) | GE.set({key:value}) | GE.camera({mode,target,dist,pitch,orbit}) | GE.addObject({kind,at,height,size,color,material,mirror,spin}) | GE.objects() | GE.clearObjects() | GE.height(x,z) | GE.water(x,z) | GE.probe() | GE.prints() | GE.profile(frames) | GE.scene() | GE.load(scene) | GE.link() | GE.events(n,name) | GE.on(name,fn) | GE.off(name,fn) | GE.debug(on) | GE.tier() | GE.bookmark(name) | GE.bookmarks() | GE.goto(name) | GE.ready(ms) | GE.shots({views,frames,every,warm}) | GE.survey(n,seed) | GE.seed(n) | GE.systems()'; },
+  help(){ return 'GE.keys(words) | GE.get(keys) | GE.set({key:value}) | GE.camera({mode,target,dist,pitch,orbit}) | GE.addObject({kind,at,height,size,color,material,mirror,spin}) | GE.objects() | GE.clearObjects() | GE.height(x,z) | GE.water(x,z) | GE.probe() | GE.prints() | GE.profile(frames) | GE.scene() | GE.load(scene) | GE.link() | GE.events(n,name) | GE.on(name,fn) | GE.off(name,fn) | GE.debug(on) | GE.tier() | GE.bookmark(name) | GE.bookmarks() | GE.goto(name) | GE.ready(ms) | GE.shots({views,frames,every,warm}) | GE.survey(n,seed) | GE.seed(n) | GE.systems() | GE.near([x,y,z],r,layers) | GE.spatial() | GE.report() | GE.crashes() | GE.crashClear()'; },
   _defs(){ if(this.__d) return this.__d; const D={}, S=GameEngine.schema; for(const g in S) for(const k in S[g]){ if(k==='_note') continue; const d=normDef(S[g][k]); D[k]={...d,group:g}; } return this.__d=D; },
   keys(words){ const D=this._defs(), rx=words?new RegExp(String(words).split(/\s+/).join('|'),'i'):null, out=[];
     for(const k in D){ const d=D[k], row={key:k,group:d.group,label:d.label||k,type:d.type,v:d.v}; if(d.type==='range') Object.assign(row,{min:d.min,max:d.max,step:d.step}); if(d.options) row.options=d.options;
@@ -2493,6 +2535,11 @@ const GE={
   load(sc){ if(!sc) return; if(sc.fx) this.set(sc.fx); if(sc.objects){ GameEngine.userObjs=sc.objects; GameEngine.obSig=null; } return true; },
   events(n=32,name){ const E=GameEngine.events; return {recent:E.recent(n,name).map(e=>({name:e.name,frame:e.frame,data:e.data})),counts:{...E.count},kinds:GE_EVENTS}; },
   debug(on){ return on===undefined?PE_DEBUG:GameEngine.setDebug(on); },
+  spatial(){ return Spatial.report(); },
+  near(p,r=10,layers){ const G=GameEngine; if(G.veg&&G.veg.ch&&G.colCh!==G.veg.ch) G.colBuild(); const names=layers||['trunk','bush','object','shot'], out=[], kinds=['sphere','box','ring'];
+    Spatial.query(Spatial.mask(...names),[p[0]-r,p[1]-r,p[2]-r],[p[0]+r,p[1]+r,p[2]+r],(layer,id,it)=>{ const L=Spatial.layer(layer), B=L.B, o=id*6, e={layer,id,box:[B[o],B[o+1],B[o+2],B[o+3],B[o+4],B[o+5]].map(v=>Math.abs(v)>9e4?null:+v.toFixed(2))};
+      if(layer==='trunk'||layer==='bush'){ const I=L.items, q=id*4; e.at=[+I[q].toFixed(2),+I[q+1].toFixed(2)]; e.radius=+I[q+2].toFixed(2); e.height=+I[q+3].toFixed(2); } else if(layer==='object'&&it){ e.kind=kinds[it.kind]; e.at=[+it.x.toFixed(1),+it.z.toFixed(1)]; e.size=it.s; } else if(layer==='shot'&&it&&it.p){ e.at=it.p.map(v=>+v.toFixed(2)); e.radius=it.r; }
+      out.push(e); }); return out; },
   systems(){ const R=Predator.report(state.game_engine.fx); R.passes=Predator.passes.map(p=>({pass:p.label||p.fn,system:p.sys.name,reads:p.reads?p.reads.split(' '):[],makes:p.makes?p.makes.split(' '):[]})); R.busy=GameEngine.busy(); return R; },
   on(name,fn){ return GameEngine.events.on(name,fn); }, off(name,fn){ GameEngine.events.off(name,fn); },
   tier(){ const G=GameEngine, P=state.game_engine.fx, K=G.tierK||{}; return {tier:G.tierNow||null,setting:P.tier,autoPick:G.device?G.tierPick(G.device):null,path:K.path||null,detailBias:K.bias??null,groundParallax:K.pom==null?null:K.pom?'occlusion':'offset',device:G.device||null}; },
@@ -2638,6 +2685,60 @@ Object.assign(GE,{
     return f; },
 });
 GameEngine.buttons.push(['Save this view (bookmark)',()=>{ const b=GE.bookmark(); GameEngine.say(`saved: ${b.name}`); }],['Next saved view',()=>GameEngine.bmNext(1)]);
+
+/* =====================================================================
+   Predator Engine · crash and error log, and the on-screen report (so bugs that only show on a phone can be found).
+   Always on, and cheap: it only listens. It records page errors, failed promises, engine errors (the red box), shader and shader-variant failures and a lost
+   GPU context, each with the frame, the tier and the shader flags in force, and keeps the last 20 in this browser. The Report button (top left, beside Debug:
+   shown while Debug is ticked, or as soon as anything has been recorded) opens one page of plain text to screenshot or copy:
+   the device and its limits, the tier, the scene, what the world is still building, the frame's numbers, what each pass drew (draw calls, triangles, any GL
+   error straight after it) and the recorded errors.
+     GE.report()        the report as text (asks the next frames to check each pass; call again a second later for the pass lines)
+     GE.crashes()       the recorded errors          GE.crashClear()   forget them
+   ===================================================================== */
+class CrashLog extends PESystem {
+  constructor(){ super('log',{label:'Crash and error log, device report',file:'pe_log.js'}); this.list=[]; try{ this.list=JSON.parse(localStorage.getItem('pe_crash')||'[]')||[]; }catch(e){} this.old=this.list.length; this.hook(); }
+  add(kind,msg,more){ try{ const G=typeof GameEngine!=='undefined'?GameEngine:{}, m=String(msg).slice(0,700), last=this.list[this.list.length-1];
+      if(last&&last.kind===kind&&last.msg===m){ last.n=(last.n||1)+1; last.at=new Date().toISOString(); }
+      else { this.list.push({at:new Date().toISOString(),kind,msg:m,frame:G.frameN|0,tier:G.tierNow||null,flags:typeof GE_VF!=='undefined'?GE_VF:'',...(more||{})}); if(this.list.length>20) this.list.splice(0,this.list.length-20); }
+      try{ localStorage.setItem('pe_crash',JSON.stringify(this.list)); }catch(e){} this.badge(); }catch(e){} }
+  clear(){ this.list=[]; this.old=0; try{ localStorage.removeItem('pe_crash'); }catch(e){} this.badge(); }
+  hook(){ if(typeof window==='undefined') return; const self=this;
+    if(typeof showErr==='function'){ const base=showErr; showErr=function(m,err){ self.add(/Shader error|Link error/.test(String(m))?'shader':'engine',m,err&&err.stack?{stack:String(err.stack).slice(0,500)}:null); base(m); }; }   /* the page's red error box */
+    window.addEventListener('error',ev=>{ const m=String(ev.message).slice(0,700), e=this.list[this.list.length-1], where=String(ev.filename||'').split('/').pop().split('?')[0]+':'+ev.lineno+':'+ev.colno, stack=ev.error&&ev.error.stack?String(ev.error.stack).slice(0,500):undefined;
+      if(e&&e.msg===m){ e.where=where; if(stack) e.stack=stack; try{ localStorage.setItem('pe_crash',JSON.stringify(this.list)); }catch(q){} } else this.add('error',m,{where,stack}); });
+    window.addEventListener('unhandledrejection',ev=>{ const r=ev.reason; this.add('promise',r&&r.message?r.message:String(r),r&&r.stack?{stack:String(r.stack).slice(0,500)}:null); });
+    if(typeof canvas!=='undefined'&&canvas){ canvas.addEventListener('webglcontextlost',()=>this.add('gpu context lost','the browser took the GPU context away (often memory); reload the page')); canvas.addEventListener('webglcontextrestored',()=>this.add('gpu context restored','')); }
+    if(typeof document!=='undefined'){ const go=()=>this.badge(); if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',go); else setTimeout(go,0); } }
+  /* the Report button: there while Debug is ticked, or once anything has been recorded */
+  badge(){ if(typeof document==='undefined') return; const top=document.getElementById('top'); if(!top) return; let b=this.btn;
+    if(!b){ b=this.btn=document.createElement('button'); b.id='peRep'; b.style.cssText='margin:0 6px 0 2px;padding:3px 9px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(18,20,26,.55);color:#fff;font:600 11px system-ui,sans-serif;pointer-events:auto'; b.onclick=()=>this.show(); const lab=top.querySelector('.dbg'); top.insertBefore(b,lab?lab.nextSibling:top.firstChild); }
+    const n=this.list.length, dbg=typeof PE_DEBUG!=='undefined'&&PE_DEBUG; b.style.display=dbg||n?'':'none'; b.textContent=n?`Report (${n})`:'Report'; b.style.borderColor=n?'#ff6b5e':'rgba(255,255,255,.25)'; }
+  text(){ const G=GameEngine, P=state.game_engine&&state.game_engine.fx||{}, d=G.device||(typeof Tiers!=='undefined'?Tiers.snap():{}), X=Predator.lastX||{}, L=d.lim||{}, E=d.ext||{}, yes=v=>v?'yes':'no', K=G.bk||{}, b=G.budget||{}, r=v=>v==null?'?':Math.round(v), out=[];
+    let lo=1e9, hi=-1e9; if(G.HW) for(let i=0;i<G.HW.length;i+=7){ const v=G.HW[i]; if(v<lo) lo=v; if(v>hi) hi=v; }
+    out.push(`Predator Engine report · v${PE_VERSION} · ${new Date().toISOString().slice(0,16)}Z`);
+    out.push(`device: ${d.gpu||'?'} · ${d.mobile?'phone or tablet':'desktop'}${d.software?' (software renderer)':''} · ${d.os||''} · screen ${d.screen?d.screen.join('x'):'?'} @${d.dpr} · memory ${d.mem||'?'} GB · cores ${d.cores||'?'}`);
+    out.push(`canvas: ${gl.drawingBufferWidth}x${gl.drawingBufferHeight} · context ${gl.isContextLost()?'LOST':'ok'}`);
+    out.push(`limits: textures per shader ${L.texUnits} · fragment uniforms ${L.fragUni} · vertex uniforms ${L.vertUni} · varyings ${L.vary} · max texture ${d.maxTex} · 3D ${L.tex3d} · layers ${L.layers} · targets ${L.drawBuf}`);
+    out.push(`extensions: float targets ${yes(E.floatRT)} · float filtering ${yes(E.floatLin)} · ETC2 ${yes(E.etc2)} · ASTC ${yes(E.astc)} · DXT ${yes(E.dxt)} · multi-draw ${yes(E.multiDraw)} · parallel compile ${yes(E.parallelCompile)} · GPU timer ${yes(E.timer)}`);
+    out.push(`tier: ${G.tierNow} (setting: ${P.tier}) · path ${G.tierK?G.tierK.path:'?'} · debug ${typeof PE_DEBUG!=='undefined'&&PE_DEBUG?'on':'off'}`);
+    out.push(`scene: ${P.world} · camera ${P.camMode} dist ${r(P.camDist)} pitch ${r(P.pitch)} target ${r(P.tx)},${r(P.tz)} · eye ${G.eye?G.eye.map(r).join(','):'?'} · hour ${P.hour!=null?(+P.hour).toFixed(1):'?'} · weather ${P.weather} · view ${P.view}`);
+    out.push(`sky: ${P.sky} · sea: ${P.seaModel} · planet ${yes(P.planet)} · plants ${yes(P.plants)} · TAA ${yes(P.taa!==false)} · compressed textures ${yes(G.tx&&G.tx.comp)} · performance ${P.perf}`);
+    out.push(`world: ${G.H?'built':'NOT BUILT'} · heights ${G.HW?lo.toFixed(0)+' to '+hi.toFixed(0)+' m':'none'} · size ${r(G.S)} m · water ${G.state||'?'} · still building: ${(G.busy?G.busy():[]).join(', ')||'nothing'}`);
+    out.push(`frame ${G.frameN} · ${r(G.pf&&G.pf.fps)} fps · draw calls ${b.calls} · triangles ${b.tris} · textures ${b.texMB} MB`);
+    out.push(`terrain: geometry ${X.geoOn===undefined?'?':X.geoOn?'on':'OFF (island painted only)'} (cover ${X.geoK}) · final view ${yes(X.fin)} · pieces in view ${K.nVis}/256 · grid draws ${K.draws} · detail levels ${yes(G.lvOn)} · parallax ${yes(G.pomOn)} · noise texture ${yes(G.nzOn)} · shader flags ${typeof GE_VF!=='undefined'&&GE_VF||'none'}`);
+    const pc=Predator.passLog; out.push('passes (draw calls / triangles / GL error):'); if(pc&&pc.length) for(const p of pc) out.push(`  ${p.name}: ${p.calls} / ${p.tris}${p.err?' / GL ERROR 0x'+p.err.toString(16):''}`); else out.push('  (checking: shown a second after the report opens)');
+    out.push(`errors recorded: ${this.list.length}`); for(const e of this.list.slice(-8).reverse()) out.push(`  ${e.at.slice(5,16)} [${e.kind}${e.n?' x'+e.n:''}] ${e.msg.slice(0,300).replace(/\s+/g,' ')}${e.where?' @'+e.where:''} (frame ${e.frame}, ${e.tier}, ${e.flags||'no flags'})`);
+    return out.join('\n'); }
+  show(){ if(typeof document==='undefined') return; let o=this.box; if(!o){ o=this.box=document.createElement('div'); o.style.cssText='position:fixed;inset:0;z-index:99999;background:rgba(10,12,16,.96);color:#e8ecf1;display:flex;flex-direction:column;padding:10px;font:11.5px/1.45 ui-monospace,Menlo,monospace';
+      const pre=document.createElement('pre'); pre.style.cssText='flex:1;overflow:auto;white-space:pre-wrap;word-break:break-word;margin:0 0 8px;user-select:text;-webkit-user-select:text'; const row=document.createElement('div'); row.style.cssText='display:flex;gap:8px';
+      const mk=(t,f)=>{ const b=document.createElement('button'); b.textContent=t; b.style.cssText='flex:1;padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:#1c212b;color:#fff;font:600 13px system-ui,sans-serif'; b.onclick=f; row.appendChild(b); return b; };
+      const cp=mk('Copy',()=>{ const t=pre.textContent, done=()=>{ cp.textContent='Copied'; setTimeout(()=>cp.textContent='Copy',1200); }; if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done,()=>{}); else { const a=document.createElement('textarea'); a.value=t; document.body.appendChild(a); a.select(); try{ document.execCommand('copy'); done(); }catch(e){} a.remove(); } });
+      mk('Clear errors',()=>{ this.clear(); pre.textContent=this.text(); }); mk('Close',()=>{ o.style.display='none'; }); o.appendChild(pre); o.appendChild(row); document.body.appendChild(o); o._pre=pre; }
+    o.style.display='flex'; Predator.passLog=null; Predator.glCheck=3; o._pre.textContent=this.text(); setTimeout(()=>{ if(o.style.display!=='none') o._pre.textContent=this.text(); },1300); }
+}
+const PELog=Predator.system('log',new CrashLog());
+Object.assign(GE,{ report(){ if(!Predator.passLog) Predator.glCheck=3; return PELog.text(); }, crashes(){ return PELog.list.slice(); }, crashClear(){ PELog.clear(); return true; } });
 
 /* =====================================================================
    Game Engine · FFT ocean: the sea model 'FFT ocean (sea state)', ported from sea-state-ocean (dstewart3919/sea-state-ocean, after NVIDIA WaveWorks).
@@ -3140,11 +3241,11 @@ Object.assign(GameEngine,{
         for(let j=0;j<=16;j++) for(let i=0;i<=16;i++){ const ci=Math.floor(i/s)*s, cj=Math.floor(j/s)*s; if(ci===i&&cj===j) continue; const u=(i-ci)/s, v=(j-cj)/s, h00=Hc(bx+ci,bz+cj), h11=Hc(bx+ci+s,bz+cj+s);
           const m=u>=v?h00+(Hc(bx+ci+s,bz+cj)-h00)*u+(h11-Hc(bx+ci+s,bz+cj))*v:h00+(h11-Hc(bx+ci,bz+cj+s))*u+(Hc(bx+ci,bz+cj+s)-h00)*v, d=Math.abs(Hc(bx+i,bz+j)-m); if(d>e) e=d; }
         err[b*5+L]=Math.max(e,err[b*5+L-1]); } }   /* never smaller than the finer level's: a coarser mesh cannot be closer */
-    const o=this.bk||{}; this.bk={B,wet,tree:FXR.bvh.build(B,256),ids:new Int32Array(256),vis:o.vis||new Uint8Array(256),visS:o.visS||new Uint8Array(256),visR:o.visR||new Uint8Array(256),nVis:256,nWet:0,tests:0,draws:0,err,lo,hi,lv:o.lv,lvU:o.lvU}; this.bkDirty=false; },
+    const o=this.bk||{}; Spatial.set('bucket',B,256); this.bk={B,wet,ids:new Int32Array(256),vis:o.vis||new Uint8Array(256),visS:o.visS||new Uint8Array(256),visR:o.visR||new Uint8Array(256),nVis:256,nWet:0,tests:0,draws:0,err,lo,hi,lv:o.lv,lvU:o.lvU}; this.bkDirty=false; },
   /* flags for the buckets a view can see. slot 0 = the camera (kept for plants and the read-out), 1 = scratch for shadow cascades, 2 = the sea mirror */
   bucketsVis(pl,slot){ if(!this.bk||this.bkDirty) this.bucketsBuild(); const K=this.bk, out=slot===0?K.vis:slot===1?K.visS:K.visR;
     if(this.pf&&this.pf.frustum===false){ out.fill(1); if(slot===0){ K.nVis=256; K.tests=0; } return out; }
-    out.fill(0); const n=FXR.bvh.frustum(K.tree,pl,K.ids); for(let q=0;q<n;q++) out[K.ids[q]]=1; if(slot===0){ K.nVis=n; K.tests=K.tree.tests; K.draws=0; } return out; },
+    out.fill(0); const n=Spatial.frustum('bucket',pl,K.ids); for(let q=0;q<n;q++) out[K.ids[q]]=1; if(slot===0){ K.nVis=n; K.tests=Spatial.layer('bucket').tree.tests; K.draws=0; } return out; },
   /* index buffers for the grid, one per spacing (1, 2, 4, 8, 16 cells): each bucket's (16/s + 1)^2 points are numbered in turn, the same way GE_GRID reads gl_VertexID */
   gridIdx(){ if(this.gIdx) return this.gIdx; const out=[];
     for(let L=0;L<5;L++){ const CS=16>>L, V=CS+1, per=CS*CS*6, I=new Uint32Array(256*per); let k=0;
@@ -3218,7 +3319,7 @@ Object.assign(GameEngine,{
     for(const u of (this.userObjs||[])) add(u.kind,u.x,gy(u.x,u.z)+u.height,u.z,u.s,u.o||{});   /* objects added through GE.addObject */
     this.orb=L.find(o=>o.fx)||null;
     const n=L.length, B=new Float32Array(Math.max(1,n)*6); const BR=this.bendR||0; L.forEach((o,i)=>{ const b=o.br+.5, rm=Math.hypot(o.x,o.z)+b, dp=BR?rm*rm/(2*BR)*1.1:0; B.set([o.x-b,o.y0-b-o.bob-dp,o.z-b,o.x+b,o.y0+b+o.bob,o.z+b],i*6); });
-    this.ob={list:L,B,tree:FXR.bvh.build(B,n),ids:new Int32Array(n+2)}; this.objUpdate(this.time||0);
+    Spatial.set('object',B,n,L); this.ob={list:L,B,ids:new Int32Array(n+2)}; this.objUpdate(this.time||0);
     if(!this.gm){
       /* One vertex buffer per shape, shared by every copy of it. Each copy is 16 floats in an instance buffer (centre + grid size, rotation as a quaternion, scale + lift, colour + glow),
          so all the spheres go out in one draw call, all the boxes in one, all the rings in one, all the shots in one. */
@@ -3260,7 +3361,7 @@ Object.assign(GameEngine,{
   objUpdate(t){ const O=this.ob; if(!O) return; for(const o of O.list){ const a=o.ph+o.w*t, c=Math.cos(a), s=Math.sin(a), ct=Math.cos(o.tilt), st=Math.sin(o.tilt), R=o.R;
       R[0]=c; R[1]=s*st; R[2]=s*ct; R[3]=0; R[4]=ct; R[5]=-st; R[6]=-s; R[7]=c*st; R[8]=c*ct; o.c[1]=o.y0+o.bob*Math.sin(o.bw*t+o.ph); o.vb=o.bob*o.bw*Math.cos(o.bw*t+o.ph);
       const ch=Math.cos(a*.5), sh=Math.sin(a*.5), cx=Math.cos(o.tilt*.5), sx=Math.sin(o.tilt*.5), Q=o.q||(o.q=[0,0,0,1]); Q[0]=ch*sx; Q[1]=sh*cx; Q[2]=-sh*sx; Q[3]=ch*cx; } },
-  objDraw(depth,U,pl){ const O=this.ob, Y=this.ply, G=this.gm; if(!O||!G) return; const balls=this.balls||[], pill=Y&&Y.on&&(depth||!Y.fp), n=FXR.bvh.frustum(O.tree,pl,O.ids); if(!n&&!balls.length&&!pill) return;
+  objDraw(depth,U,pl){ const O=this.ob, Y=this.ply, G=this.gm; if(!O||!G) return; const balls=this.balls||[], pill=Y&&Y.on&&(depth||!Y.fp), n=Spatial.frustum('object',pl,O.ids); if(!n&&!balls.length&&!pill) return;
     for(const k in G) G[k].n=0;
     const add=(m,c,q,sx,sy,sz,off,col,grid,mir)=>{ if(m.n>=m.cap) return; const A=m.ia, o=m.n++*20; A[o+16]=mir||0; A[o+17]=A[o+18]=A[o+19]=0; A[o]=c[0]; A[o+1]=c[1]; A[o+2]=c[2]; A[o+3]=grid; A[o+4]=q[0]; A[o+5]=q[1]; A[o+6]=q[2]; A[o+7]=q[3]; A[o+8]=sx; A[o+9]=sy; A[o+10]=sz; A[o+11]=off; A[o+12]=col[0]; A[o+13]=col[1]; A[o+14]=col[2]; A[o+15]=col[3]??-1; };
     for(let q=0;q<n;q++){ const o=O.list[O.ids[q]]; if(o.fx&&!depth&&P_orbOn(this)) continue;   /* the effect sphere is drawn by its own pass */
@@ -3342,7 +3443,7 @@ Object.assign(GameEngine,{
     if(Y.fp){ const ce=Math.cos(Y.fpPitch); eye[0]=p[0]+fx*.05; eye[1]=p[1]+GP_HALF+GP_R*.35; eye[2]=p[2]+fz*.05; ta[0]=eye[0]+fx*ce; ta[1]=eye[1]+Math.sin(Y.fpPitch); ta[2]=eye[2]+fz*ce; return; }
     const sp=Math.sin(Y.pitch), cp=Math.cos(Y.pitch), fy=p[1]+.55, N3=this._n3||(this._n3=[0,0,0]); let d=Y.camD; ta[0]=p[0]; ta[1]=fy; ta[2]=p[2];
     for(let it=0;it<10&&d>.8;it++){ const ex=p[0]-fx*d*cp, ey=fy+d*sp, ez=p[2]-fz*d*cp; let ok=ey>Math.max(this.hAt(ex,ez),Y.swim&&Y.depth>.3?-1e9:this.waterAt(ex,ez))+.3;   /* pull in until the camera clears the ground, the water (unless the pill has dived: then it follows it under) and any object */
-      if(ok&&this.ob){ const O=this.ob, m=FXR.bvh.overlap(O.tree,[ex-.3,ey-.3,ez-.3],[ex+.3,ey+.3,ez+.3],O.ids); for(let q=0;q<m;q++) if(this.objSdf(O.list[O.ids[q]],ex,ey,ez,N3)<.3){ ok=false; break; } }
+      if(ok&&this.ob){ const O=this.ob, m=Spatial.box('object',[ex-.3,ey-.3,ez-.3],[ex+.3,ey+.3,ez+.3],O.ids); for(let q=0;q<m;q++) if(this.objSdf(O.list[O.ids[q]],ex,ey,ez,N3)<.3){ ok=false; break; } }
       if(ok) break; d*=.8; }
     eye[0]=p[0]-fx*d*cp; eye[1]=fy+d*sp; eye[2]=p[2]-fz*d*cp;
     if(Y.swim&&Y.depth>.3){ const w=this.waterAt(eye[0],eye[2]); if(p[1]+GP_HALF+GP_R<w-.25&&eye[1]>w-.45) eye[1]=Math.max(w-.45,this.hAt(eye[0],eye[2])+.3); } },   /* the pill is under: keep the camera under the surface with it, not skimming the waves */
@@ -3354,7 +3455,7 @@ Object.assign(GameEngine,{
         let h=this.hAt(x,z), ws=this.waterAt(x,z); if(s===0&&ws-1.1>h){ const dp=Y.depth||0, st=dp>0?this.stillWaterAt(x,z):ws, gap=y-GP_R-(st+(ws-st)*Math.exp(-dp*.7)-1.1-dp); Y.swim=true;   /* deep water carries the pill chest-deep: it swims; diving lowers that level (and the waves fade with depth) */
           if(gap<0||(dp>0&&gap<.3&&Y.vel[1]<.5)){ pos[1]-=gap; if(gap<0) any=true; if(C) C.push({normal:{x:0,y:1,z:0},friction:.6,restitution:0}); } }   /* held to the level as it sinks while diving */
         else if(y-GP_R<h+.05){ this.nAt(x,z,N3); const pen=GP_R-(y-h)*N3[1]; if(pen>0){ pos[0]+=N3[0]*pen; pos[1]+=N3[1]*pen; pos[2]+=N3[2]*pen; any=true; if(C) C.push({normal:{x:N3[0],y:N3[1],z:N3[2]},friction:this.gripAt(x,z),restitution:0}); } }
-        if(O&&O.list.length){ x=pos[0]; y=pos[1]+oy; z=pos[2]; const m=FXR.bvh.overlap(O.tree,[x-GP_R,y-GP_R,z-GP_R],[x+GP_R,y+GP_R,z+GP_R],O.ids);
+        if(O&&O.list.length){ x=pos[0]; y=pos[1]+oy; z=pos[2]; const m=Spatial.box('object',[x-GP_R,y-GP_R,z-GP_R],[x+GP_R,y+GP_R,z+GP_R],O.ids);
           for(let q=0;q<m;q++){ const o=O.list[O.ids[q]], d=this.objSdf(o,pos[0],pos[1]+oy,pos[2],N3)-GP_R; if(d<0){ pos[0]-=N3[0]*d; pos[1]-=N3[1]*d; pos[2]-=N3[2]*d; any=true;
               if(C){ const rx=pos[0]-o.c[0], rz=pos[2]-o.c[2]; C.push({normal:{x:N3[0],y:N3[1],z:N3[2]},friction:o.mu,restitution:o.e,surfaceVelocity:{x:o.w*rz,y:o.vb,z:-o.w*rx}}); } } } } }
       if(!any) break; } },
@@ -3397,7 +3498,7 @@ Object.assign(GameEngine,{
         if(t===0){ if(p[1]<gy+th*.45){ const R=rr+r; if(d<R&&d>1e-4){ const nx=dx/d, nz=dz/d; p[0]=x+nx*R; p[2]=z+nz*R; hit(b,nx,0,nz,P.shotBounce*.6,.5); } } else if(d<th*.32){ v[0]*=.92; v[1]*=.95; v[2]*=.92; } }
         else if(d<rr+r){ v[0]*=.9; v[1]*=.93; v[2]*=.9; } });
       /* floating objects, found through their tree */
-      if(O&&O.list.length){ const m=FXR.bvh.overlap(O.tree,[p[0]-r,p[1]-r,p[2]-r],[p[0]+r,p[1]+r,p[2]+r],O.ids); for(let q=0;q<m;q++){ const o=O.list[O.ids[q]], d=this.objSdf(o,p[0],p[1],p[2],N3)-r; if(d<0){ p[0]-=N3[0]*d; p[1]-=N3[1]*d; p[2]-=N3[2]*d;
+      if(O&&O.list.length){ const m=Spatial.box('object',[p[0]-r,p[1]-r,p[2]-r],[p[0]+r,p[1]+r,p[2]+r],O.ids); for(let q=0;q<m;q++){ const o=O.list[O.ids[q]], d=this.objSdf(o,p[0],p[1],p[2],N3)-r; if(d<0){ p[0]-=N3[0]*d; p[1]-=N3[1]*d; p[2]-=N3[2]*d;
             const rx=p[0]-o.c[0], rz=p[2]-o.c[2]; hit(b,N3[0],N3[1],N3[2],Math.max(P.shotBounce,o.e),o.mu,{x:o.w*rz,y:o.vb,z:-o.w*rx}); if(N3[1]>.5){ gx=N3[0]; gy=N3[1]; gz=N3[2]; } } } }
       /* the pill kicks shots out of its way */
       if(Y&&Y.on){ const cy=clamp(p[1],Y.pos[1]-GP_HALF,Y.pos[1]+GP_HALF), dx=p[0]-Y.pos[0], dy=p[1]-cy, dz=p[2]-Y.pos[2], l=Math.hypot(dx,dy,dz), d=l-r-GP_R; if(d<0&&l>1e-6){ const nx=dx/l, ny=dy/l, nz=dz/l; p[0]-=nx*d; p[1]-=ny*d; p[2]-=nz*d; hit(b,nx,ny,nz,.3,.4,{x:Y.vel[0],y:Y.vel[1],z:Y.vel[2]}); } }
@@ -3406,8 +3507,9 @@ Object.assign(GameEngine,{
       const q=b.q, wx=b.w[0]*dt*.5, wy=b.w[1]*dt*.5, wz=b.w[2]*dt*.5, qx=q[0]+wx*q[3]+wy*q[2]-wz*q[1], qy=q[1]+wy*q[3]+wz*q[0]-wx*q[2], qz=q[2]+wz*q[3]+wx*q[1]-wy*q[0], qw=q[3]-wx*q[0]-wy*q[1]-wz*q[2], ql=Math.hypot(qx,qy,qz,qw)||1; q[0]=qx/ql; q[1]=qy/ql; q[2]=qz/ql; q[3]=qw/ql;
       if(p[1]<-150||Math.abs(p[0])>this.S*2||Math.abs(p[2])>this.S*2) A.splice(i,1); }
     /* shot against shot: pairs come from a small tree rebuilt each step */
-    const m=A.length; if(m>1){ const B=this._bb&&this._bb.length>=m*6?this._bb:(this._bb=new Float32Array(GP_MAX*6)), ids=this._bi||(this._bi=new Int32Array(GP_MAX+2)); for(let i=0;i<m;i++){ const b=A[i]; B[i*6]=b.p[0]-b.r; B[i*6+1]=b.p[1]-b.r; B[i*6+2]=b.p[2]-b.r; B[i*6+3]=b.p[0]+b.r; B[i*6+4]=b.p[1]+b.r; B[i*6+5]=b.p[2]+b.r; }
-      const T=FXR.bvh.build(B,m); for(let i=0;i<m;i++){ const a=A[i], k=FXR.bvh.overlap(T,[B[i*6],B[i*6+1],B[i*6+2]],[B[i*6+3],B[i*6+4],B[i*6+5]],ids); for(let q=0;q<k;q++){ const j=ids[q]; if(j<=i) continue; const b=A[j], dx=b.p[0]-a.p[0], dy=b.p[1]-a.p[1], dz=b.p[2]-a.p[2], l=Math.hypot(dx,dy,dz), d=l-a.r-b.r; if(d>=0||l<1e-6) continue;
+    const m=A.length; if(m||Spatial.layer('shot').n){ const B=this._bb&&this._bb.length>=m*6?this._bb:(this._bb=new Float32Array(GP_MAX*6)), ids=this._bi||(this._bi=new Int32Array(GP_MAX+2)); for(let i=0;i<m;i++){ const b=A[i]; B[i*6]=b.p[0]-b.r; B[i*6+1]=b.p[1]-b.r; B[i*6+2]=b.p[2]-b.r; B[i*6+3]=b.p[0]+b.r; B[i*6+4]=b.p[1]+b.r; B[i*6+5]=b.p[2]+b.r; }
+      Spatial.set('shot',B,m,A);   /* the moving layer of the spatial index: anything may ask what shots are near */
+      if(m>1) for(let i=0;i<m;i++){ const a=A[i], k=Spatial.box('shot',[B[i*6],B[i*6+1],B[i*6+2]],[B[i*6+3],B[i*6+4],B[i*6+5]],ids); for(let q=0;q<k;q++){ const j=ids[q]; if(j<=i) continue; const b=A[j], dx=b.p[0]-a.p[0], dy=b.p[1]-a.p[1], dz=b.p[2]-a.p[2], l=Math.hypot(dx,dy,dz), d=l-a.r-b.r; if(d>=0||l<1e-6) continue;
             const nx=dx/l, ny=dy/l, nz=dz/l, ka=b.m/(a.m+b.m), kb=1-ka; a.p[0]+=nx*d*ka; a.p[1]+=ny*d*ka; a.p[2]+=nz*d*ka; b.p[0]-=nx*d*kb; b.p[1]-=ny*d*kb; b.p[2]-=nz*d*kb;
             const res=RP.resolveContact({mass:a.m,v:{x:a.v[0],y:a.v[1],z:a.v[2]}},{mass:b.m,v:{x:b.v[0],y:b.v[1],z:b.v[2]}},{x:nx,y:ny,z:nz},P.shotBounce,.4); a.v[0]=res.va.x; a.v[1]=res.va.y; a.v[2]=res.va.z; b.v[0]=res.vb.x; b.v[1]=res.vb.y; b.v[2]=res.vb.z; } } }
     for(const b of A){ const q=b.q, x=q[0], y=q[1], z=q[2], w=q[3], R=b.R; R[0]=1-2*(y*y+z*z); R[1]=2*(x*y-z*w); R[2]=2*(x*z+y*w); R[3]=2*(x*y+z*w); R[4]=1-2*(x*x+z*z); R[5]=2*(y*z-x*w); R[6]=2*(x*z-y*w); R[7]=2*(y*z+x*w); R[8]=1-2*(x*x+y*y); } },
@@ -3502,9 +3604,15 @@ CREDITS[0][1].push(['Game Engine player and physics','The pill, its character mo
 /* collisions with plants: a tree's trunk is a hard cylinder (about 3% of its height, at least 22 cm); a bush is a soft disc that only slows the player.
    Kept in a 4 m grid, built with the plants, so a step checks a handful of nearby stems. */
 Object.assign(GameEngine,{
-  colAdd(k,x,z,h){ const G=this.colG||(this.colG=new Map()), key=Math.floor(x/4)+','+Math.floor(z/4); let a=G.get(key); if(!a) G.set(key,a=[]); a.push(k<2?0:1,x,z,k<2?Math.max(.22,h*.03):Math.max(.45,h*.42),h); },   /* type, x, z, radius, height */
-  colBuild(){ const ch=this.veg&&this.veg.ch; if(!ch) return; this.colG=new Map(); for(const a of ch) for(let q=0;q+9<a.length;q+=10){ const k=a[q+8]; if(k<3) this.colAdd(k,a[q],a[q+2],a[q+6]); } this.colCh=ch; },   /* from the plant chunks (also after a cached load) */
-  colNear(x,z,f){ if(this.veg&&this.veg.ch&&this.colCh!==this.veg.ch) this.colBuild(); const G=this.colG; if(!G) return; const cx=Math.floor(x/4), cz=Math.floor(z/4); for(let i=-1;i<=1;i++) for(let j=-1;j<=1;j++){ const a=G.get((cx+i)+','+(cz+j)); if(a) for(let q=0;q<a.length;q+=5) f(a[q],a[q+1],a[q+2],a[q+3],a[q+4]); } },
+  /* Plants you can bump into are filed in the spatial index from the plant chunks (also after a cached load): layer 'trunk' (hard) and layer 'bush' (soft).
+     One box per plant, as wide as its trunk or bush and as tall as the world: height is the caller's own test. Items are x, z, radius, height. */
+  colBuild(){ const ch=this.veg&&this.veg.ch; if(!ch) return; let nt=0, nb=0; for(const a of ch) for(let q=0;q+9<a.length;q+=10){ const k=a[q+8]; if(k<2) nt++; else if(k<3) nb++; }
+    const mk=n=>({B:new Float32Array(Math.max(1,n)*6),I:new Float32Array(Math.max(1,n)*4),n:0}), T=mk(nt), U=mk(nb);
+    for(const a of ch) for(let q=0;q+9<a.length;q+=10){ const k=a[q+8]; if(k>=3) continue; const x=a[q], z=a[q+2], h=a[q+6], r=k<2?Math.max(.22,h*.03):Math.max(.45,h*.42), L=k<2?T:U, i=L.n++; L.B.set([x-r,-1e5,z-r,x+r,1e5,z+r],i*6); L.I.set([x,z,r,h],i*4); }
+    Spatial.set('trunk',T.B,T.n,T.I); Spatial.set('bush',U.B,U.n,U.I); this.colCh=ch; },
+  /* every trunk (type 0) and bush (type 1) within reach of x, z: f(type, x, z, radius, height) */
+  colNear(x,z,f,reach=4){ if(this.veg&&this.veg.ch&&this.colCh!==this.veg.ch) this.colBuild(); if(!this.colCh) return; const mn=[x-reach,-1,z-reach], mx=[x+reach,1,z+reach];
+    for(let t=0;t<2;t++){ const L=Spatial.layer(t?'bush':'trunk'); if(!L.n) continue; if(L.ids.length<L.n) L.ids=new Int32Array(L.n); const I=L.items, k=Spatial.box(L.name,mn,mx,L.ids); for(let q=0;q<k;q++){ const o=L.ids[q]*4; f(t,I[o],I[o+1],I[o+2],I[o+3]); } } },
   trunkCollide(p,C){ this.colNear(p[0],p[2],(t,x,z,r)=>{ if(t!==0) return; const dx=p[0]-x, dz=p[2]-z, d=Math.hypot(dx,dz), R=r+GP_R; if(d<R&&d>1e-4){ const nx=dx/d, nz=dz/d; p[0]=x+nx*R; p[2]=z+nz*R; if(C) C.push({normal:{x:nx,y:0,z:nz},friction:.3,restitution:0}); } }); },
   inBush(x,z){ let b=false; this.colNear(x,z,(t,bx,bz,r)=>{ if(t===1&&!b&&Math.hypot(x-bx,z-bz)<r+GP_R*.5) b=true; }); return b; }
 });

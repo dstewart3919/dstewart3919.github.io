@@ -33,10 +33,14 @@ class TierSystem extends PESystem {
   constructor(){ super('tiers',{label:'Tiers and the device snapshot',file:'ge_tiers.js',groups:['Performance'],tier:Object.keys(GE_TIER_TABLE)}); this.sel=undefined; this.now=null; this.K=null; this.device=null; }
   snap(){ const d={gpu:'unknown'}; try{ const e=gl.getExtension('WEBGL_debug_renderer_info'); d.gpu=String(e?gl.getParameter(e.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER)); }catch(e){}
     d.maxTex=gl.getParameter(gl.MAX_TEXTURE_SIZE);
-    d.ext={etc2:!!gl.getExtension('WEBGL_compressed_texture_etc'),dxt:!!gl.getExtension('WEBGL_compressed_texture_s3tc'),floatRT:!!gl.getExtension('EXT_color_buffer_float'),
-      timer:!!gl.getExtension('EXT_disjoint_timer_query_webgl2'),multiDraw:!!gl.getExtension('WEBGL_multi_draw'),parallelCompile:!!gl.getExtension('KHR_parallel_shader_compile')};
+    /* what the GPU offers, read from the list of supported extensions: asking for an extension switches it on, and a snapshot must not change what it measures
+       (v88 asked, which switched parallel shader compiling on for every shader built afterwards on phones that have it) */
+    const sup=new Set(gl.getSupportedExtensions()||[]), has=n=>sup.has(n);
+    d.ext={etc2:has('WEBGL_compressed_texture_etc'),dxt:has('WEBGL_compressed_texture_s3tc'),astc:has('WEBGL_compressed_texture_astc'),floatRT:has('EXT_color_buffer_float'),floatLin:has('OES_texture_float_linear'),
+      timer:has('EXT_disjoint_timer_query_webgl2'),multiDraw:has('WEBGL_multi_draw'),parallelCompile:has('KHR_parallel_shader_compile')};
+    d.lim={texUnits:gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS),fragUni:gl.getParameter(gl.MAX_FRAGMENT_UNIFORM_VECTORS),vertUni:gl.getParameter(gl.MAX_VERTEX_UNIFORM_VECTORS),vary:gl.getParameter(gl.MAX_VARYING_VECTORS),tex3d:gl.getParameter(gl.MAX_3D_TEXTURE_SIZE),layers:gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS),drawBuf:gl.getParameter(gl.MAX_DRAW_BUFFERS)};
     const nav=typeof navigator!=='undefined'?navigator:{}; d.screen=typeof screen!=='undefined'?[screen.width,screen.height]:null; d.dpr=(typeof devicePixelRatio!=='undefined'&&devicePixelRatio)||1;
-    d.mem=nav.deviceMemory||null; d.cores=nav.hardwareConcurrency||null;
+    d.mem=nav.deviceMemory||null; d.cores=nav.hardwareConcurrency||null; d.os=((nav.userAgent||'').match(/(iPhone OS|CPU OS|Android|Mac OS X|Windows NT) [\d_.]+/)||[''])[0].replace(/_/g,'.');
     d.mobile=/iPhone|iPad|iPod|Android|Mobile/i.test(nav.userAgent||'')||(nav.maxTouchPoints>1&&/Macintosh/.test(nav.userAgent||''));
     d.software=/SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(d.gpu); return d; }
   pick(d){ if(d.software) return 'Extra Low';

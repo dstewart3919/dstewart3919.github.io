@@ -25,10 +25,13 @@
      GE.ready(ms)                    resolves when nothing is still being built
      GE.shots({views,frames})        repeatable pictures of bookmarked views: fixed clock, time step and seed; a hash of every pixel
      GE.survey(n,seed) / GE.seed(n)  n generated views over the map; restart the engine's random numbers
+     GE.near([x,y,z],r,layers)       what the spatial index holds within r metres: trunks, bushes, objects, shots, world buckets (layers: a list of names; default all but buckets)
+     GE.spatial()                    the spatial index's layers: boxes, tree size, rebuilds, how often asked
+     GE.report() / GE.crashes() / GE.crashClear()   the device report as text (also the Report button, top left); the recorded errors; forget them
      GE.systems()                    the engine's systems and the frame's order: each system's update steps, background jobs and render passes (what each pass reads and makes)
    ===================================================================== */
 const GE={
-  help(){ return 'GE.keys(words) | GE.get(keys) | GE.set({key:value}) | GE.camera({mode,target,dist,pitch,orbit}) | GE.addObject({kind,at,height,size,color,material,mirror,spin}) | GE.objects() | GE.clearObjects() | GE.height(x,z) | GE.water(x,z) | GE.probe() | GE.prints() | GE.profile(frames) | GE.scene() | GE.load(scene) | GE.link() | GE.events(n,name) | GE.on(name,fn) | GE.off(name,fn) | GE.debug(on) | GE.tier() | GE.bookmark(name) | GE.bookmarks() | GE.goto(name) | GE.ready(ms) | GE.shots({views,frames,every,warm}) | GE.survey(n,seed) | GE.seed(n) | GE.systems()'; },
+  help(){ return 'GE.keys(words) | GE.get(keys) | GE.set({key:value}) | GE.camera({mode,target,dist,pitch,orbit}) | GE.addObject({kind,at,height,size,color,material,mirror,spin}) | GE.objects() | GE.clearObjects() | GE.height(x,z) | GE.water(x,z) | GE.probe() | GE.prints() | GE.profile(frames) | GE.scene() | GE.load(scene) | GE.link() | GE.events(n,name) | GE.on(name,fn) | GE.off(name,fn) | GE.debug(on) | GE.tier() | GE.bookmark(name) | GE.bookmarks() | GE.goto(name) | GE.ready(ms) | GE.shots({views,frames,every,warm}) | GE.survey(n,seed) | GE.seed(n) | GE.systems() | GE.near([x,y,z],r,layers) | GE.spatial() | GE.report() | GE.crashes() | GE.crashClear()'; },
   _defs(){ if(this.__d) return this.__d; const D={}, S=GameEngine.schema; for(const g in S) for(const k in S[g]){ if(k==='_note') continue; const d=normDef(S[g][k]); D[k]={...d,group:g}; } return this.__d=D; },
   keys(words){ const D=this._defs(), rx=words?new RegExp(String(words).split(/\s+/).join('|'),'i'):null, out=[];
     for(const k in D){ const d=D[k], row={key:k,group:d.group,label:d.label||k,type:d.type,v:d.v}; if(d.type==='range') Object.assign(row,{min:d.min,max:d.max,step:d.step}); if(d.options) row.options=d.options;
@@ -68,6 +71,11 @@ const GE={
   load(sc){ if(!sc) return; if(sc.fx) this.set(sc.fx); if(sc.objects){ GameEngine.userObjs=sc.objects; GameEngine.obSig=null; } return true; },
   events(n=32,name){ const E=GameEngine.events; return {recent:E.recent(n,name).map(e=>({name:e.name,frame:e.frame,data:e.data})),counts:{...E.count},kinds:GE_EVENTS}; },
   debug(on){ return on===undefined?PE_DEBUG:GameEngine.setDebug(on); },
+  spatial(){ return Spatial.report(); },
+  near(p,r=10,layers){ const G=GameEngine; if(G.veg&&G.veg.ch&&G.colCh!==G.veg.ch) G.colBuild(); const names=layers||['trunk','bush','object','shot'], out=[], kinds=['sphere','box','ring'];
+    Spatial.query(Spatial.mask(...names),[p[0]-r,p[1]-r,p[2]-r],[p[0]+r,p[1]+r,p[2]+r],(layer,id,it)=>{ const L=Spatial.layer(layer), B=L.B, o=id*6, e={layer,id,box:[B[o],B[o+1],B[o+2],B[o+3],B[o+4],B[o+5]].map(v=>Math.abs(v)>9e4?null:+v.toFixed(2))};
+      if(layer==='trunk'||layer==='bush'){ const I=L.items, q=id*4; e.at=[+I[q].toFixed(2),+I[q+1].toFixed(2)]; e.radius=+I[q+2].toFixed(2); e.height=+I[q+3].toFixed(2); } else if(layer==='object'&&it){ e.kind=kinds[it.kind]; e.at=[+it.x.toFixed(1),+it.z.toFixed(1)]; e.size=it.s; } else if(layer==='shot'&&it&&it.p){ e.at=it.p.map(v=>+v.toFixed(2)); e.radius=it.r; }
+      out.push(e); }); return out; },
   systems(){ const R=Predator.report(state.game_engine.fx); R.passes=Predator.passes.map(p=>({pass:p.label||p.fn,system:p.sys.name,reads:p.reads?p.reads.split(' '):[],makes:p.makes?p.makes.split(' '):[]})); R.busy=GameEngine.busy(); return R; },
   on(name,fn){ return GameEngine.events.on(name,fn); }, off(name,fn){ GameEngine.events.off(name,fn); },
   tier(){ const G=GameEngine, P=state.game_engine.fx, K=G.tierK||{}; return {tier:G.tierNow||null,setting:P.tier,autoPick:G.device?G.tierPick(G.device):null,path:K.path||null,detailBias:K.bias??null,groundParallax:K.pom==null?null:K.pom?'occlusion':'offset',device:G.device||null}; },

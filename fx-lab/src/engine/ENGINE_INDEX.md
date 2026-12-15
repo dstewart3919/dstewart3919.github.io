@@ -11,10 +11,10 @@ Top-level names: `GE_BEND`, `GE_BROAD`, `GE_CARS`, `GE_COMMON`, `GE_CONIFERS`, `
 - `for(const k in uni)` 
 - `init()` 
 
-## `engine/pe_core.js` — 8 KB
+## `engine/pe_core.js` — 9 KB
 core: systems (PESystem), the step list, the job list, the pass list, busy / fresh / keep, report
 
-Top-level names: `Predator`
+Top-level names: `PE_VERSION`, `Predator`
 
 - `constructor(name,def={})` 
 - `declare(def)` 
@@ -33,6 +33,34 @@ Top-level names: `Predator`
 - `expose(host,sys,fields={},methods={})` 
 - `render(host,X)` 
 - `report(P)` 
+
+## `engine/pe_spatial.js` — 3 KB
+the one shared spatial index (SpatialIndex): layers of boxes with a tree each; frustum, box, ray and masked queries
+
+Top-level names: `Spatial`
+
+- `constructor()` 
+- `layer(name)` 
+- `mask(...names)` 
+- `set(name,B,n,items)` 
+- `frustum(name,pl,out)` 
+- `box(name,mn,mx,out)` 
+- `ray(name,o,d,tmax,out)` 
+- `query(mask,mn,mx,fn)` 
+- `report()` 
+
+## `engine/pe_log.js` — 9 KB
+crash and error log, the Report button and the device report (CrashLog)
+
+Top-level names: `PELog`
+
+- `constructor()` 
+- `add(kind,msg,more)` 
+- `clear()` 
+- `hook()` 
+- `badge()` 
+- `text()` 
+- `show()` 
 
 ## `engine/ge_events.js` — 4 KB
 event bus (PEEvents), the debug switch, change watchers
@@ -267,7 +295,7 @@ auto exposure: log-average brightness, async readback (aeStep)
 
 - `aeStep(P,src,dt)` 
 
-## `engine/ge_api.js` — 10 KB
+## `engine/ge_api.js` — 12 KB
 window.GE: keys, get, set, camera, objects, probe, profile, scene, load, link (see tools/ge_api.md)
 
 Top-level names: `GE`
@@ -289,6 +317,8 @@ Top-level names: `GE`
 - `load(sc)` 
 - `events(n=32,name)` 
 - `debug(on)` 
+- `spatial()` 
+- `near(p,r=10,layers)` 
 - `systems()` 
 - `on(name,fn)` 
 - `tier()` 
@@ -384,9 +414,8 @@ Top-level names: `GE_WHEN`, `GE_WHEN_GROUP`, `GP_COL`, `GP_GRIP`, `GP_MATS`, `GP
 - `playUpdate(dt,P)` 
 - `playUI(on)` 
 - `zoom(f,P)` 
-- `colAdd(k,x,z,h)` 
-- `colBuild()` 
-- `colNear(x,z,f)` 
+- `colBuild()` — Plants you can bump into are filed in the spatial index from the plant chunks (also after a cached load): laye
+- `colNear(x,z,f,reach=4)` 
 - `trunkCollide(p,C)` 
 - `inBush(x,z)` 
 

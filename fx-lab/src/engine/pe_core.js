@@ -17,6 +17,7 @@
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
+const PE_VERSION='92';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -40,7 +41,9 @@ class PECore {
   /* a system that keeps its own state: the engine's old names for its fields and methods go on working, read and written through to the system */
   expose(host,sys,fields={},methods={}){ for(const [old,now] of Object.entries(fields)) Object.defineProperty(host,old,{get(){ return sys[now]; },set(v){ sys[now]=v; },configurable:true,enumerable:true});
     for(const [old,now] of Object.entries(methods)) host[old]=(...a)=>sys[now](...a); }
-  render(host,X){ for(const p of this.passes) host[p.fn](X); }
+  /* glCheck > 0 (the report asked): that many frames, note for each pass its draw calls, triangles and any GL error straight after it */
+  render(host,X){ this.lastX=X; if(this.glCheck>0){ this.glCheck--; const log=[]; while(gl.getError()); for(const p of this.passes){ const K=gl.__ge, c0=K?K.c:0, t0=K?K.t:0; host[p.fn](X); const K2=gl.__ge, e=gl.getError(); log.push({name:p.label||p.fn,calls:Math.max(0,(K2?K2.c:0)-c0),tris:Math.max(0,(K2?K2.t:0)-t0),err:e}); } this.passLog=log; return; }
+    for(const p of this.passes) host[p.fn](X); }
   report(P){ const out=[]; for(const s of this.systems.values()) out.push({system:s.name,label:s.label,file:s.file,on:!!s.isOn(P),ownState:s.constructor!==PESystem,settings:s.groups,tierSettings:s.tier,steps:s.steps,jobs:s.jobs,passes:s.passes,stepMs:+s.ms.toFixed(2)});
     return {systems:out,order:{update:this.steps.map(e=>e.sys.name+': '+e.name),jobs:this.jobs.map(e=>e.sys.name+': '+e.name),render:this.passes.map(p=>p.sys.name+': '+(p.label||p.fn))},lastJob:this.lastJob?this.lastJob.sys.name+': '+this.lastJob.name:null}; }
 }
