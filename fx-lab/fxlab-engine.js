@@ -34,7 +34,7 @@ const GE_LAYERS=[['Auto (rules)',null,null,null,[20,20,20],.9],['Beach (soft san
 const GE_NL=GE_LAYERS.length, GE_MATS=GE_LAYERS.map(l=>l[0]), GE_ROADS=['Asphalt road','Dirt track','Boardwalk / paved','Gravel road'], GE_CAM=['Orbit','Player \u00b7 third person','Player \u00b7 first person','Fly (steer, climbs with pitch)','Car cameras (rigs)'];
 /* the car, its camera rigs and the waterfall styles (ge_car.js, ge_cams.js, ge_falls.js) */
 const GE_CARS=['Silver supercar','Prototype hypercar'], GE_FALL_STYLES=['Natural','Anime','Silky','Glow'];
-const GE_RIG_NAMES=['Director','Bumper','Splitter','Hood','Cockpit','Roof','Side \u00b7 forward','Side \u00b7 back','Mirror','Wheel','Rear','Wing','Front pole','Tail pole','Chase','Far chase','Loose chase','Left behind','FPV drone','Helicopter','Orbit','Fly on rail','Trackside TV','Dolly rail','Top down','Falls backdrop','Waterfall flyby'];
+const GE_RIG_NAMES=['Director','Bumper','Splitter','Hood','Cockpit','Roof','Side \u00b7 forward','Side \u00b7 back','Mirror','Wheel','Rear','Wing','Front pole','Tail pole','Chase','Far chase','Loose chase','Left behind','FPV drone','Helicopter','Orbit','Fly on rail','Trackside TV','Dolly rail','Top down','Falls backdrop','Waterfall flyby','3rd person (game)','1st person (game)','Crane (jib)','Whip pan','Dolly zoom (vertigo)','Bullet time','Tracking car','Flyover reveal'];
 const GE_VIEWS=['Final','Height map','Material map','Water depth','Flow speed + foam','Shoreline','Plants map','Shadow cascades','Temperature map','Moisture map','Erosion maps (wear, deposit, flow)','Occlusion'];
 const GE_WORLDS=['Island: ocean, waterfall, streams','River valley (land base)','Archipelago','Blank','Falls circuit: race track and waterfalls'];
 const GE_SKY=['Volumetric clouds (Cloud Lab engine)','Skybox (procedural, fast)','Atmospheric (GPU Gems 2, scattering)'];
@@ -266,8 +266,8 @@ const GameEngine={
     Performance:{ perf:{v:'Auto (director)',options:['Auto (director)','All on','All off'],label:'Performance techniques',keep:true}, perfTarget:{v:25,min:15,max:120,step:5,label:'Target frame rate (the quality tiers are tuned to it; it no longer changes detail)',keep:true}, perfHud:{v:true,label:'Show what the director is doing',keep:true}, treeSprites:{v:true,label:'Far trees as flat sprites',keep:true}, groundNoise:{v:GE_NZ[0],options:GE_NZ,label:'Ground noise (the ground shader\'s colour drift and borders; Auto reads it from a small texture on a GPU and works it out on a software renderer)',keep:true} },
     'Car and camera rigs':{ car:{v:false,label:'Car on the road (the Rig & Motion Lab supercar laps the first closed road; the car cameras turn it on too)'}, carModel:{v:GE_CARS[0],options:GE_CARS,label:'Car',when:P=>P.car||P.camMode===GE_CAM[4]},
       carSpeed:{v:1,min:.3,max:1.5,step:.05,label:'Pace (\u00d7 a top speed of 56 m/s; corners, braking and acceleration follow)',when:P=>P.car||P.camMode===GE_CAM[4]}, carJump:{v:true,label:'Kicker ramp on the fastest straight',when:P=>P.car||P.camMode===GE_CAM[4]}, carPause:{v:false,label:'Pause the car',when:P=>P.car||P.camMode===GE_CAM[4]},
-      carRig:{v:GE_RIG_NAMES[0],options:GE_RIG_NAMES,label:'Car camera (CAM 01\u201327)',when:P=>P.camMode===GE_CAM[4]}, shotLen:{v:4.6,min:2,max:12,step:.5,label:'Director: shot length (s)',when:P=>P.camMode===GE_CAM[4]&&P.carRig===GE_RIG_NAMES[0]}, rigShake:{v:1,min:0,max:2,step:.05,label:'Camera shake and vibration (\u00d7)',when:P=>P.camMode===GE_CAM[4]},
-      _note:'Camera mode "Car cameras (rigs)" films the car with the Camera Systems Lab rigs: 13 mounts on the body, chase, loose chase, left behind, drone, helicopter, orbit, fly on rail, trackside TV, dolly, top down, the falls backdrop, the waterfall flyby and a director that cuts between them. Spin out is on the on-screen bar.' },
+      carRig:{v:GE_RIG_NAMES[0],options:GE_RIG_NAMES,label:'Car camera (CAM 01\u201335)',when:P=>P.camMode===GE_CAM[4]}, shotLen:{v:4.6,min:2,max:12,step:.5,label:'Director: shot length (s)',when:P=>P.camMode===GE_CAM[4]&&P.carRig===GE_RIG_NAMES[0]}, rigShake:{v:1,min:0,max:2,step:.05,label:'Camera shake and vibration (\u00d7)',when:P=>P.camMode===GE_CAM[4]}, camFx:{v:true,label:'Screen effects (speed blur, colour fringe, letterbox, hit flash)',when:P=>P.camMode===GE_CAM[4]},
+      _note:'Camera mode "Car cameras (rigs)" films the car with the Camera Systems Lab rigs: 13 mounts on the body, chase, loose chase, left behind, drone, helicopter, orbit, fly on rail, trackside TV, dolly, top down, the falls backdrop, the waterfall flyby, a game 3rd-person and 1st-person camera (drag for free look, Aim to zoom), six cinematic moves (crane, whip pan, dolly zoom, bullet time, tracking car, flyover reveal) and a director that cuts between them. Spin out, Hit and Recoil are on the on-screen bar; one shared shake (trauma) drives the game cameras and the hit flash.' },
     Waterfalls:{ falls:{v:true,label:'Waterfall curtains (found in the water simulation wherever a river drops over a cliff)'}, fallStyle:{v:GE_FALL_STYLES[0],options:GE_FALL_STYLES,label:'Water style (from the Waterfalls demo)',when:P=>P.falls!==false},
       fallSpray:{v:1,min:0,max:2,step:.05,label:'Spray and drops (\u00d7)',when:P=>P.falls!==false}, fallMist:{v:1,min:0,max:2,step:.05,label:'Mist (\u00d7)',when:P=>P.falls!==false}, rainbow:{v:.8,min:0,max:2,step:.05,label:'Rainbow in the spray (\u00d7; shows with the sun behind you)',when:P=>P.falls!==false} },
     Camera:{ camMode:{v:GE_CAM[0],options:GE_CAM,label:'Camera mode (double-tap the view to switch)'}, flyDive:{v:true,label:'Fly camera can dive under water'}, camDist:[560,15,2400000,1,'Camera distance (m; pinch out as far as the whole planet)'], orbit:[.75,-3.14,3.14,.01,'Orbit (rad)'], pitch:[26,4,85,.5,'Pitch°'], tx:[10,-900,900,.5,'Target X (m)'], tz:[10,-900,900,.5,'Target Z (m)'], ty:[0,0,400,1,'Target height above the ground (m)'], fov:[50,25,90,1,'Field of view°'], autoOrbit:[.012,0,.3,.002,'Auto orbit (rad/s)'],
@@ -275,7 +275,7 @@ const GameEngine={
   },
   postDefaults:{bloom:.5,bloomThresh:1.35,rays:.15,raySamples:40,vignette:.15,sharpen:.25},
   presets:{ 'Island demo: ocean, waterfall, streams':{}, 'Racer and waterfalls (car cameras, director)':{world:GE_WORLDS[4],baseWater:true,car:true,camMode:GE_CAM[4],carRig:GE_RIG_NAMES[0],autoOrbit:0}, 'Racer: waterfall flyby':{world:GE_WORLDS[4],baseWater:true,car:true,camMode:GE_CAM[4],carRig:'Waterfall flyby',autoOrbit:0},
-    'Racer: loose chase':{world:GE_WORLDS[4],baseWater:true,car:true,camMode:GE_CAM[4],carRig:'Loose chase',autoOrbit:0}, 'Racer on the island ring road':{world:GE_WORLDS[0],car:true,camMode:GE_CAM[4],carRig:GE_RIG_NAMES[0],autoOrbit:0}, 'Waterfalls: anime':{fallStyle:'Anime'}, 'Waterfalls: silky':{fallStyle:'Silky'}, 'Waterfalls: glow (night)':{fallStyle:'Glow',hour:21.5}, 'Waterfall close-up':{camDist:170,tx:78,tz:52,orbit:2.2,pitch:14,autoOrbit:0}, 'Stream to the sea':{camDist:190,tx:238,tz:-290,orbit:1.3,pitch:20,autoOrbit:0}, 'Ring road and flowers':{camDist:110,tx:250,tz:150,orbit:.4,pitch:16,autoOrbit:0}, 'Marsh':{camDist:160,tx:-160,tz:200,orbit:-.6,pitch:20,autoOrbit:0},
+    'Racer: loose chase':{world:GE_WORLDS[4],baseWater:true,car:true,camMode:GE_CAM[4],carRig:'Loose chase',autoOrbit:0}, 'Racer: game 3rd person (drag to look)':{world:GE_WORLDS[4],baseWater:true,car:true,camMode:GE_CAM[4],carRig:'3rd person (game)',autoOrbit:0}, 'Racer: bullet time':{world:GE_WORLDS[4],baseWater:true,car:true,camMode:GE_CAM[4],carRig:'Bullet time',autoOrbit:0}, 'Racer on the island ring road':{world:GE_WORLDS[0],car:true,camMode:GE_CAM[4],carRig:GE_RIG_NAMES[0],autoOrbit:0}, 'Waterfalls: anime':{fallStyle:'Anime'}, 'Waterfalls: silky':{fallStyle:'Silky'}, 'Waterfalls: glow (night)':{fallStyle:'Glow',hour:21.5}, 'Waterfall close-up':{camDist:170,tx:78,tz:52,orbit:2.2,pitch:14,autoOrbit:0}, 'Stream to the sea':{camDist:190,tx:238,tz:-290,orbit:1.3,pitch:20,autoOrbit:0}, 'Ring road and flowers':{camDist:110,tx:250,tz:150,orbit:.4,pitch:16,autoOrbit:0}, 'Marsh':{camDist:160,tx:-160,tz:200,orbit:-.6,pitch:20,autoOrbit:0},
     'Sculpt: raise land':{tool:GE_TOOLS[2],autoOrbit:0}, 'Paint: add a spring':{tool:GE_TOOLS[9],autoOrbit:0},
     'River valley (base is land)':{world:GE_WORLDS[1],baseWater:false,camDist:300,pitch:28,tx:0,tz:0}, 'Archipelago':{world:GE_WORLDS[2],camDist:330,pitch:30,tx:0,tz:0}, 'Blank ocean (sculpt your own)':{world:GE_WORLDS[3],tool:GE_TOOLS[2],autoOrbit:0,tx:0,tz:0,brushR:40,brushS:2.5},
     'Blank land (sculpt your own)':{world:GE_WORLDS[3],baseWater:false,tool:GE_TOOLS[2],autoOrbit:0,tx:0,tz:0,brushR:40,brushS:2.5},
@@ -697,7 +697,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='94';   /* stamped by tools/release.py */
+const PE_VERSION='95';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -4025,7 +4025,7 @@ class GRFlyby extends GRRig{ constructor(){ super('flyby','Waterfall flyby','Aut
 class GRDirector extends GRRig{ constructor(by){ super('director','Director','Auto','Cuts between all the cameras on its own: dolly on the straight, left behind for the jump, the falls backdrop near the falls',[GRP('shot','Shot length',2,12,.5,4.6,'s'),GRP('variety','Variety',0,1,.05,.7)]);
     this.by=by; this.sub=null; this.t=0; this.len=4; this.kind='director'; this.last=[]; }
   near(C,s0,a,b){ const T=C.T; let d=s0-C.sim.s; d=((d%T.L)+T.L)%T.L; if(d>T.L/2) d-=T.L; return d>a&&d<b; }
-  choose(C,force){ const pool=[['chase',1],['loose',1.6],['sideF',.7],['sideB',.6],['mirror',.6],['wheel',.7],['hood',.5],['cockpit',.8],['bumper',.6],['nosePole',.5],['rail',1.3],['tv',1.2],['heli',.7],['drone',1],['splitter',.4],['wing',.4],['chaseFar',.5]];
+  choose(C,force){ const pool=[['chase',1],['loose',1.6],['sideF',.7],['sideB',.6],['mirror',.6],['wheel',.7],['hood',.5],['cockpit',.8],['bumper',.6],['nosePole',.5],['rail',1.3],['tv',1.2],['heli',.7],['drone',1],['splitter',.4],['wing',.4],['chaseFar',.5],...(this.extra||[])];   /* extra: the cinematic moves (ge_gamecams.js) */
     let id=force; const D=C.T.dolly, onD=D&&this.near(C,D.s1,10,9999)&&this.near(C,D.s0,-9999,-10);
     if(!id&&onD&&C.rnd()<.6) id=C.rnd()<.6?'dolly':'tv';
     if(!id&&(C.falls||[]).some(F=>F.road&&this.near(C,F.road.s,-20,160))&&!this.last.includes('fallsTV')) id='fallsTV';
@@ -4092,7 +4092,7 @@ Object.assign(GameEngine,{
 /* the engine's camera follows the live rig: playView reports a short camera distance round the car (detail levels, depth range); playCam places the eye, the aim and the roll */
 { const G=GameEngine, pv=G.playView, pc=G.playCam, ps=G.playSync, zm=G.zoom, ptr=G.pointer;
   G.playView=function(P){ if(P.camMode===GE_CAM[4]&&this.rigCur&&this.carOn){ const Q=Object.create(P), R=this.rigCur, C=this.carSim; Q.camDist=clamp(gr.len(gr.sub(R.pos,C.pos)),3,4000); Q.tx=C.pos[0]; Q.tz=C.pos[2]; Q.pitch=clamp(-Math.asin(clamp(R.f[1],-1,1))/GR_D2R,4,80); Q.fov=clamp(R.fov,3,120);
-      this.zNear=R.kind==='mount'?(R.interior?.06:.1):R.kind==='chase'||R.kind==='orbit'?.25:null; return Q; } this.zNear=null; return pv.call(this,P); };
+      this.zNear=R.kind==='mount'||R.interior?(R.interior?.06:.1):R.kind==='chase'||R.kind==='orbit'||R.kind==='game'?.25:null; return Q; } this.zNear=null; return pv.call(this,P); };
   G.playCam=function(P,eye,ta){ if(P.camMode===GE_CAM[4]&&this.rigCur&&this.carOn){ const R=this.rigCur; eye[0]=R.pos[0]; eye[1]=R.pos[1]; eye[2]=R.pos[2]; ta[0]=R.pos[0]+R.f[0]; ta[1]=R.pos[1]+R.f[1]; ta[2]=R.pos[2]+R.f[2]; this.camUp=R.u.slice(); this.rigFree=true; return; } this.rigFree=false; return pc.call(this,P,eye,ta); };
   G.playSync=function(P){ const car=P.camMode===GE_CAM[4]; if(car){ const Y=this.playInit(); if(Y.on){ Y.on=false; } if(Y.fly){ Y.fly=false; this.camUp=null; } if(Y.ui){ Y.ui=''; this.playUI(''); } if(!this.rigEl) this.rigOverlay(true); return; }
     if(this.rigEl) this.rigOverlay(false); this.camUp=null; return ps.call(this,P); };
@@ -4110,6 +4110,177 @@ Object.assign(GameEngine,{ passVehicles(X){ const {P,geoOn,fin,U,g}=X; if(!geoOn
   passRigStat(X){ if(this.stat&&this.stat!==this._statX){ const ex=[this.carHud(),this.rigHud(),this.fallsHud()].filter(Boolean); if(ex.length) this.stat+=' || '+ex.join(' \u00b7 '); this._statX=this.stat; } } });
 Predator.pass({fn:'passVehicles',sys:'vehicles',label:'car',reads:'P geoOn fin U g',makes:'',at:101});
 Predator.pass({fn:'passRigStat',sys:'gui',label:null,reads:'',makes:'',at:165});
+
+/* =====================================================================
+   Predator Engine · game cameras, cinematic moves, shared shake and screen effects (the rest of the Camera Systems Lab: its gamecams.js and postfx.js)
+     Game       3rd person and 1st person cameras built the way games build them. Both: attach strength (a soft spring arm up to a camera welded to the car),
+                free look by dragging that re-centres on its own, aim zoom. 3rd person: separate position and rotation stiffness, a yaw dead zone, look-ahead,
+                shoulder offset, ground collision (pulls in fast, eases out), speed pull-back and speed FOV. 1st person: the driver's head leans and nods with
+                the g-forces, looks into turns, bobs with the road, dips on landings, steadies the horizon and kicks the FOV on acceleration.
+     Cinematic  crane (jib), whip pan, dolly zoom (vertigo), bullet time (slows the whole scene while circling the car), tracking car, flyover reveal. Letterboxed.
+     Shake      one trauma value shared by every camera (0–1, shake follows trauma², so small knocks stay small): landings, spins, kerbs and grass, Hit and
+                Recoil add to it and it drains on its own; each game camera scales it.
+     Screen     each camera asks for its own speed blur, colour fringe, vignette, grain and letterbox (rig.fx); the hit flash comes from the trauma. The page's
+                post pass draws them (cur.camFx); nothing changes in the picture when the car cameras are off or Screen effects is off.
+   Budget: eight more small rig updates a frame while the car cameras are on; the screen effects add ten texture reads per pixel only while a camera asks for blur or fringe.
+   ===================================================================== */
+const GG_SPD=56, GG_BARS=.11;
+const ggSS=(a,b,x)=>{ const t=clamp((x-a)/(b-a),0,1); return t*t*(3-2*t); }, ggEase=t=>t*t*(3-2*t);
+/* turn a rig's view the way three.js turns a camera by an Euler 'YXZ': yaw round its up, then pitch round its right (+ looks up), then roll round its forward */
+function ggTurn(o,yaw,pitch,roll){ if(yaw) o.f=gr.rot(o.f,o.u,yaw); const r=gr.nrm(gr.crs(o.f,o.u)); if(pitch){ o.f=gr.rot(o.f,r,pitch); o.u=gr.rot(o.u,r,pitch); } if(roll) o.u=gr.rot(o.u,o.f,-roll); o.f=gr.nrm(o.f); o.u=gr.nrm(o.u); }
+
+/* ---------- the shared shake ---------- */
+class GGTrauma{ constructor(){ this.t=0; this.kick=0; this.kickV=0; this.flash=0; this.flashC=[1,1,1]; }
+  add(x){ this.t=Math.min(1,this.t+x); }
+  hit(x=.55){ this.add(x); this.flash=Math.max(this.flash,.55); this.flashC=[1,.25,.2]; }
+  recoil(x=1){ this.kickV+=9*x; this.add(.18*x); }   /* a sharp pitch kick that springs back (degrees) */
+  update(dt,sim,onRoad){ const s=sim.v/GG_SPD; this.t=Math.max(0,this.t-dt*.9);
+    if(!sim.air) this.t=Math.max(this.t,.1*s*s);   /* speed rumble keeps a floor under it */
+    if(onRoad===false&&sim.v>8&&!sim.air) this.add(dt*.9);   /* off the tarmac: kerbs and grass */
+    grSpring1(this,'kick',0,14,.55,dt); this.flash=Math.max(0,this.flash-dt*2.4); }
+  /* on a rig: rotation (degrees at full trauma) and a little movement (metres at full trauma) in the camera's own axes */
+  apply(r,t,k,deg=6,m=.08,f=17){ const a=this.t*this.t*k;
+    if(a>0){ ggTurn(r,grNoise(t*f,7)*deg*a*GR_D2R,grNoise(t*f,1)*deg*a*GR_D2R,grNoise(t*f,13)*deg*.6*a*GR_D2R);
+      const rt=gr.nrm(gr.crs(r.f,r.u)), x=grNoise(t*f*.8,3)*m*a, y=grNoise(t*f*.8,5)*m*a, z=grNoise(t*f*.8,11)*m*a; r.pos=gr.ad(gr.ad(gr.ad(r.pos,rt,x),r.u,y),r.f,-z); }
+    if(this.kick) ggTurn(r,0,this.kick*GR_D2R,0); } }
+
+/* free look by dragging: yaw and pitch offsets that drift back to centre after a pause */
+class GGLook{ constructor(){ this.yaw=0; this.pitch=0; this.idle=9; }
+  input(dx,dy){ this.yaw-=dx*.006; this.pitch=clamp(this.pitch-dy*.004,-1,1); this.idle=0; }
+  update(dt,delay){ this.idle+=dt; if(this.idle>delay){ const k=Math.min(1,dt*3.2); this.yaw=grWrap(this.yaw)*(1-k); this.pitch*=1-k; } } }
+
+/* ---------- game · third person ---------- */
+class GGTps extends GRRig{ constructor(){ super('tps','3rd person','Game','A game’s third-person camera: attach strength, dead zone, look-ahead, shoulder, collision, free look (drag), aim zoom',[
+      GRP('attach','Attach strength (0 spring arm → 1 welded)',0,1,.01,.3),GRP('dist','Distance',2,15,.1,5.6,'m'),GRP('height','Height',.3,5,.05,1.65,'m'),GRP('shoulder','Shoulder offset',-2,2,.05,.55,'m'),
+      GRP('posK','Position stiffness',.5,20,.1,5),GRP('rotK','Rotation stiffness',.5,20,.1,7),GRP('dead','Yaw dead zone',0,30,.5,4,'°'),GRP('lead','Look-ahead',0,1.5,.05,.35,'s'),
+      GRP('collide','Collision (pull in at the ground)',0,1,1,1),GRP('pull','Speed pull-back',0,6,.1,2.2,'m'),GRP('fov','Field of view',30,110,1,66,'°'),GRP('speedFov','Speed FOV',0,30,1,10,'°'),
+      GRP('aimFov','Aim zoom FOV',10,60,1,42,'°'),GRP('recenter','Free-look re-centre after',.2,6,.1,1.5,'s'),GRP('trauma','Shake (× trauma)',0,2,.05,1),GRP('blur','Speed blur',0,2,.05,.8)]);
+    this.kind='game'; this.yaw=0; this.yawV=0; this.fl=new GRFollow(); this.lk=new GGLook(); this.col=1; this.aimK=0; this.aim=[0,0,0]; this.fx={}; }
+  input(dx,dy){ this.lk.input(dx,dy); }
+  want(C,yaw=this.yaw){ const v=this.v, s=C.sim, d=(v.dist+v.pull*s.v/GG_SPD)*this.col*(1-.25*this.aimK), f=grYaw(yaw+this.lk.yaw), left=[f[2],0,-f[0]];
+    return gr.ad(gr.ad(gr.ad(s.pos,f,-d*Math.cos(this.lk.pitch*.6)),GR_UP,v.height+d*Math.sin(this.lk.pitch*.6)),left,-v.shoulder*(1+this.aimK*.5)); }
+  reset(C){ this.yaw=C.sim.heading; this.yawV=0; this.col=1; this.pos=this.want(C); this.fl.snap(C.sim.pos,this.pos); }
+  update(dt,C){ const v=this.v, s=C.sim; this.lk.update(dt,v.recenter); this.aimK+=((C.aiming?1:0)-this.aimK)*Math.min(1,dt*8);
+    /* rotation follow with a dead zone: only the part of the heading change beyond the zone pulls the camera round */
+    let err=grWrap(s.heading-this.yaw); const dz=v.dead*GR_D2R; err=Math.abs(err)<=dz?0:err-Math.sign(err)*dz;
+    const o={y:0,yV:this.yawV}; grSpring1(o,'y',err,v.rotK,1,dt); this.yaw+=o.y; this.yawV=o.yV;
+    const soft=this.fl.go(C,this.want(C),v.posK,.95,v.posK*.8,.9,dt), rigid=this.want(C,s.heading); this.pos=gr.lerp(soft,rigid,v.attach*v.attach);
+    this.aim=gr.ad(gr.ad(s.pos,GR_UP,1.1),s.vel,v.lead); const ad=gr.sub(this.aim,s.pos); if(gr.len(ad)>14) this.aim=gr.ad(s.pos,gr.nrm(ad),14);
+    /* collision: march from the car to the camera; if the ground cuts the line, pull in fast and ease back out slowly */
+    const a=gr.ad(s.pos,GR_UP,1); let hit=1; if(v.collide) for(let i=1;i<=12;i++){ const w=gr.lerp(a,this.pos,i/12); if(w[1]<C.ground(w)+.35){ hit=Math.max(.25,(i-1)/12); break; } }
+    this.col+=(hit-this.col)*Math.min(1,dt*(hit<this.col?14:1.6)); if(hit<1) this.pos=gr.lerp(a,this.pos,hit);
+    C.floor(this.pos,.3); grLook(this,this.pos,this.aim); C.trauma.apply(this,C.t,v.trauma*C.shakeK);
+    const sp=s.v/GG_SPD; this.fov=v.fov+v.speedFov*sp+(v.aimFov-v.fov)*this.aimK; this.fx={blur:v.blur*sp*sp*.7,vig:.22+.25*this.aimK,ca:.25*C.trauma.t+.15*sp*sp*v.blur}; } }
+
+/* ---------- game · first person (the driver's head) ---------- */
+class GGFps extends GRRig{ constructor(K){ super('fps','1st person','Game','The driver’s head: g-force lean and nod, look into the turn, road bob, landing dip, horizon steadying, free look (drag), aim zoom',[
+      GRP('attach','Attach strength (head stiffness)',0,1,.01,.55),GRP('g','G-force head motion',0,3,.05,1),GRP('turn','Look into the turn',0,3,.05,1),GRP('bob','Road bob',0,3,.05,.7),
+      GRP('dip','Landing dip',0,3,.05,1),GRP('level','Horizon steadying',0,1,.01,.45),GRP('fov','Field of view',40,120,1,76,'°'),GRP('kick','Acceleration FOV kick',0,20,.5,7,'°'),
+      GRP('aimFov','Aim zoom FOV',10,60,1,38,'°'),GRP('recenter','Free-look re-centre after',.2,6,.1,1.2,'s'),GRP('trauma','Shake (× trauma)',0,2,.05,1),GRP('blur','Speed blur',0,2,.05,.5)],{interior:true});
+    this.kind='game'; this.K=K; this.h=[0,0,0]; this.hV=[0,0,0]; this.lk=new GGLook(); this.yawL=0; this.aimK=0; this.kickF=0; this.fx={}; }
+  setK(K){ this.K=K; }
+  input(dx,dy){ this.lk.input(dx,dy); }
+  event(type,d){ if(type==='land'&&d) this.hV[1]-=Math.min(3.5,(d.impact||4)*.3)*this.v.dip; }   /* the engine's own land event (with the impact) calls this; the plain one does not */
+  reset(){ this.h=[0,0,0]; this.hV=[0,0,0]; }
+  update(dt,C){ const v=this.v, s=C.sim, K=this.K, B=C.body; this.lk.update(dt,v.recenter); this.aimK+=((C.aiming?1:0)-this.aimK)*Math.min(1,dt*8);
+    /* the head on its neck, in the car's own frame (+x left, +z forward): pushed against the g-forces and sprung back, stiffer the more it is attached */
+    const w=3+16*v.attach, g=v.g*.012, sp=s.v/GG_SPD, bob=v.bob*(s.air?0:1)*(.004+.012*sp)*(grNoise(C.t*9,3)+.5*Math.sin(C.t*23));
+    grSpringV(this.h,this.hV,[-s.accLat*g,-Math.abs(s.accLong)*g*.25+bob,-s.accLong*g],w,.6,dt);
+    this.pos=GM.pt(B,gr.add(K.eye,this.h)); this.f=gr.nrm(GM.dir(B,[0,0,1])); this.u=gr.nrm(GM.dir(B,[0,1,0]));
+    /* where the eyes point: the car's forward, turned into the bend, nodded by braking, rolled with the lean; then steadied toward a level horizon */
+    this.yawL+=(clamp(s.yawRate*.32*v.turn,-.5,.5)-this.yawL)*Math.min(1,dt*4);
+    ggTurn(this,this.yawL+this.lk.yaw,clamp(-s.accLong*.006*v.g,-.12,.12)+this.lk.pitch,clamp(s.accLat*.006*v.g,-.15,.15));
+    if(v.level>0){ const o={}; grLook(o,this.pos,gr.add(this.pos,this.f)); this.u=gr.nrm(gr.lerp(this.u,o.u,v.level)); }
+    C.trauma.apply(this,C.t,v.trauma*C.shakeK*.8,5,.02,19);
+    this.kickF+=(clamp(s.accLong/6,0,1)-this.kickF)*Math.min(1,dt*3);
+    this.fov=v.fov+v.kick*this.kickF+6*sp*sp+(v.aimFov-v.fov)*this.aimK; this.fx={blur:v.blur*sp*sp*.8,vig:.3+.2*this.aimK,ca:.3*C.trauma.t}; } }
+
+/* ---------- cinematic ---------- */
+/* a spot on the track ahead of the car, on the outside of the bend there (+1 = the car's left); how far the car is past a spot (+ = past) */
+const ggAhead=(C,ahead)=>{ const T=C.T, s=(C.sim.s+ahead)%T.L, k=C.kAt(s); return {s,side:k>0?-1:1}; };
+const ggPast=(C,s)=>{ const L=C.T.L; let d=C.sim.s-s; d=((d%L)+L)%L; if(d>L/2) d-=L; return d; };
+class GGCrane extends GRRig{ constructor(){ super('crane','Crane (jib)','Cinematic','A jib arm beside the track rises and swings as the car passes, from road level to a high look down the road',[
+      GRP('ahead','Set up ahead',60,300,5,140,'m'),GRP('reach','Boom height',4,30,.5,16,'m'),GRP('off','Distance from the road',6,30,.5,12,'m'),GRP('frame','Car size in frame',.08,.7,.01,.26)]);
+    this.spot=null; this.aim=[0,0,0]; this.fovS=40; this.fx={bars:GG_BARS,vig:.3}; }
+  reset(C){ this.spot=ggAhead(C,this.v.ahead); this.cut=true; this.cutNow=true; }
+  update(dt,C){ if(!this.spot||ggPast(C,this.spot.s)>70) this.reset(C); const d=ggPast(C,this.spot.s), k=ggSS(-80,50,d), v=this.v;
+    const p=C.surf(this.spot.s+clamp(-d*.12,-7,7),this.spot.side*(v.off+3*k),0); p[1]=Math.max(p[1],C.ground(p))+1.2+(v.reach-1.2)*k; this.pos=p;
+    this.aim=gr.lerp(this.aim,gr.ad(C.sim.pos,GR_UP,.6),this.cut?1:Math.min(1,dt*6)); grLook(this,this.pos,this.aim);
+    const f=grFrame(gr.len(gr.sub(this.pos,C.sim.pos)),5,v.frame); this.fovS+=(f-this.fovS)*Math.min(1,dt*(this.cut?99:2)); this.fov=clamp(this.fovS,8,80); this.cut=false; } }
+class GGWhip extends GRRig{ constructor(){ super('whip','Whip pan','Cinematic','A tripod at the roadside holds on the approach, then whips round after the car as it flashes past, overshooting',[
+      GRP('ahead','Set up ahead',60,300,5,150,'m'),GRP('off','Distance from the road',3,15,.5,5.5,'m'),GRP('fov','Lens (field of view)',10,70,1,30,'°'),GRP('snap','Whip speed',4,30,.5,16),GRP('over','Overshoot',0,.9,.01,.45)]);
+    this.spot=null; this.aim=[0,0,0]; this.aimV=[0,0,0]; this.fx={bars:GG_BARS,vig:.3}; }
+  reset(C){ const T=C.T; this.spot=ggAhead(C,this.v.ahead); const p=C.surf(this.spot.s,this.spot.side*(T.road.w/2+this.v.off),0); p[1]=C.ground(p)+1.9; this.pos=p;   /* 1.9 m (the lab's 1.25 m sat in this world's roadside grass) */
+    this.aim=C.surf((this.spot.s-60+T.L)%T.L,0,.6); this.aimV=[0,0,0]; this.cutNow=true; }
+  update(dt,C){ if(!this.spot||ggPast(C,this.spot.s)>60) this.reset(C); const near=Math.abs(ggPast(C,this.spot.s))<28, v=this.v;
+    grSpringV(this.aim,this.aimV,gr.ad(C.sim.pos,GR_UP,.6),near?v.snap:2.2,near?1-v.over:1,dt); grLook(this,this.pos,this.aim); this.fov=v.fov;
+    const sw=gr.len(this.aimV)/Math.max(1,gr.len(gr.sub(this.pos,this.aim)));   /* how fast the camera turns (rad/s): motion blur */
+    this.fx={bars:GG_BARS,vig:.3,blur:clamp(sw*.12,0,1.4)}; } }
+class GGVertigo extends GRRig{ constructor(){ super('vertigo','Dolly zoom','Cinematic','Vertigo: the camera pulls back as the lens zooms in, so the car stays the same size while the world stretches behind it',[
+      GRP('near','Closest',3,15,.5,5,'m'),GRP('far','Furthest',15,80,1,34,'m'),GRP('period','Cycle',3,16,.5,8,'s'),GRP('frame','Car size in frame',.15,.9,.01,.46),GRP('height','Height',.3,5,.05,1.2,'m')]);
+    this.ph=0; this.yaw=0; this.fx={bars:GG_BARS,vig:.35}; }
+  reset(C){ this.ph=0; this.yaw=C.sim.heading; }
+  update(dt,C){ const v=this.v, s=C.sim; this.ph=(this.ph+dt/v.period)%1; const e=ggEase(.5-.5*Math.cos(this.ph*Math.PI*2)), d=v.near+(v.far-v.near)*e;
+    this.yaw=s.heading-grWrap(s.heading-this.yaw)*Math.exp(-4*dt); this.pos=C.floor(gr.ad(gr.ad(s.pos,grYaw(this.yaw),-d),GR_UP,v.height),.3);
+    grLook(this,this.pos,gr.ad(s.pos,GR_UP,.55)); this.fov=grFrame(gr.len(gr.sub(this.pos,s.pos)),4.6,v.frame); } }
+class GGBullet extends GRRig{ constructor(){ super('bullet','Bullet time','Cinematic','Time slows to a crawl while the camera circles the car low, then speeds back up',[
+      GRP('radius','Radius',3,15,.1,6.5,'m'),GRP('height','Height',.2,5,.05,.8,'m'),GRP('turn','Turns per shot',.25,2,.05,1),GRP('slow','Time scale',.05,1,.01,.22),GRP('shot','Shot length (real time)',2,12,.5,6,'s'),GRP('fov','Field of view',20,90,1,46,'°')]);
+    this.a=0; this.t=0; this.timeK=1; this.fx={bars:GG_BARS,vig:.4}; }
+  reset(){ this.t=0; this.a=0; }
+  update(dt,C){ const v=this.v, s=C.sim, real=dt/Math.max(.02,this.timeK); this.t=(this.t+real)%v.shot; const u=this.t/v.shot;
+    this.timeK=1-(1-v.slow)*ggSS(0,.18,u)*ggSS(1,.82,u);   /* ramps down, holds, ramps back up (the engine scales its time step by this) */
+    this.a=s.heading+Math.PI*.7+u*v.turn*Math.PI*2; this.pos=C.floor([s.pos[0]+Math.sin(this.a)*v.radius,s.pos[1]+v.height,s.pos[2]+Math.cos(this.a)*v.radius],.2);
+    grLook(this,this.pos,gr.ad(s.pos,GR_UP,.5)); this.fov=v.fov; this.fx={bars:GG_BARS,vig:.4,ca:.25*(1-this.timeK)}; } }
+class GGTracking extends GRRig{ constructor(){ super('tracking','Tracking car','Cinematic','A camera car drives alongside at road level, drifting from the rear quarter to the front quarter and back',[
+      GRP('side','Beside (+ left)',-9,9,.1,-4.8,'m'),GRP('swing','Rear to front drift',0,12,.1,6,'m'),GRP('period','Drift period',4,30,.5,11,'s'),GRP('height','Height',.3,4,.05,.85,'m'),
+      GRP('fov','Field of view',15,90,1,38,'°'),GRP('lag','Driver smoothness',.5,8,.1,2.2),GRP('shake','Car shake',0,2,.05,.6)]);
+    this.fl=new GRFollow(); this.ph=0; this.fx={bars:GG_BARS,vig:.3}; }
+  want(C){ const s=C.sim, f=grYaw(s.heading), left=[f[2],0,-f[0]]; return gr.ad(gr.ad(gr.ad(s.pos,left,this.v.side),f,this.v.swing*Math.sin(this.ph)),GR_UP,this.v.height); }
+  reset(C){ this.pos=this.want(C); this.fl.snap(C.sim.pos,this.pos); }
+  update(dt,C){ const v=this.v; this.ph+=dt*Math.PI*2/v.period; this.pos=C.floor(this.fl.go(C,this.want(C),v.lag,.9,v.lag,.9,dt),.3);
+    grLook(this,this.pos,gr.ad(C.sim.pos,GR_UP,.5)); ggTurn(this,grNoise(C.t*3,5)*.25*v.shake*GR_D2R,grNoise(C.t*3,2)*.25*v.shake*GR_D2R,grNoise(C.t*2,8)*.3*v.shake*GR_D2R); this.fov=v.fov; } }
+class GGReveal extends GRRig{ constructor(){ super('reveal','Flyover reveal','Cinematic','Starts high, looking straight down on the car, then descends and tilts into a chase behind it',[
+      GRP('high','Start height',20,200,1,85,'m'),GRP('shot','Shot length',3,16,.5,8,'s'),GRP('end','End distance behind',3,20,.5,7.5,'m'),GRP('fov','Field of view',20,90,1,55,'°')]);
+    this.t=0; this.fx={bars:GG_BARS,vig:.3}; }
+  reset(){ this.t=0; this.cutNow=true; }
+  update(dt,C){ const v=this.v, s=C.sim; this.t+=dt; if(this.t>v.shot+1.5) this.reset(C); const e=ggEase(clamp(this.t/v.shot,0,1)), f=grYaw(s.heading);
+    const a=gr.ad(gr.ad(s.pos,f,6),GR_UP,v.high), b=gr.ad(gr.ad(s.pos,f,-v.end),GR_UP,2.2); this.pos=C.floor(gr.lerp(a,b,e),.5);   /* from above and a little ahead, down to behind */
+    grLook(this,this.pos,gr.ad(gr.ad(s.pos,f,9*e),GR_UP,.6*e),e<.02?f:GR_UP); this.fov=v.fov; } }
+/* rig ids for the panel names that follow the 27 in GE_RIG_NAMES (ge_core.js) */
+const GG_IDS=['tps','fps','crane','whip','vertigo','bullet','tracking','reveal'];
+
+{ const G=GameEngine, rb=G.rigsBuild, rr=G.rigsRemount, ru=G.rigsUpdate, ro=G.rigOverlay, ptr=G.pointer, up=G.update;
+  G.rigsBuild=function(){ rb.call(this); const K=this.car.K, add=[new GGTps(),new GGFps(K),new GGCrane(),new GGWhip(),new GGVertigo(),new GGBullet(),new GGTracking(),new GGReveal()];
+    for(const r of add){ this.rigs.list.push(r); this.rigs.by[r.id]=r; }
+    this.rigs.by.director.extra=[['crane',.9],['whip',.8],['vertigo',.6],['tracking',1],['reveal',.5]];   /* bullet time slows the whole scene: only when chosen */
+    if(!this._ggSub){ this._ggSub=true; const E=this.events, tr=()=>this.rigCtx&&this.rigCtx.trauma;
+      E.on('vehicle.land',d=>{ const T=tr(); if(T) T.add(Math.min(.85,.15+((d&&d.impact)||0)*.07)); if(this.rigs&&this.rigs.by.fps) this.rigs.by.fps.event('land',d||{}); });
+      E.on('vehicle.spin',()=>{ const T=tr(); if(T) T.add(.4); }); E.on('vehicle.jump',()=>{ const T=tr(); if(T) T.add(.15); }); } };
+  G.rigsRemount=function(){ rr.call(this); if(this.rigs&&this.rigs.by.fps) this.rigs.by.fps.setK(this.car.K); };
+  G.rigsUpdate=function(dt,P){ if(!this.carOn){ this.timeK=1; this.camFx=null; return ru.call(this,dt,P); }
+    const C=this.rigCtx||(this.rigCtx={}), S=this.carSim, T=this.trk; if(!C.trauma){ C.trauma=new GGTrauma(); C.aiming=false; }
+    C.surf=(s,side,h)=>{ const a=this.tYaw(s); return [this.tf(T.X,s)+Math.cos(a)*side,this.tf(T.Y,s)+h,this.tf(T.Z,s)-Math.sin(a)*side]; };   /* a point on the track: s along, side to the car's left, h up */
+    C.kAt=s=>this.tf(T.kD,s);
+    if(S) C.trauma.update(dt,S,Math.abs(S.slide||0)<T.road.w/2+.6);
+    ru.call(this,dt,P); const R=this.rigCur, L=R&&(R.kind==='director'?R.sub:R); if(L&&L!==R&&L.cutNow){ L.cutNow=false; this.rigCutNow(R); }   /* a cinematic move that sets up again under the director is a cut */
+    this.timeK=L&&L.timeK||1; const fx=P.camFx!==false&&L&&L.fx, tr=C.trauma;
+    this.camFx=fx||tr.flash>0?{blur:fx&&fx.blur||0,ca:fx&&fx.ca||0,vig:fx&&fx.vig||0,grain:fx?(fx.grain??.35):0,bars:fx&&fx.bars||0,flash:tr.flash,flashC:tr.flashC}:null;
+    if(this.ggAim){ const on=!!(L&&L.kind==='game'); if(on!==this.ggAim.on){ this.ggAim.on=on; this.ggAim.style.display=on?'flex':'none'; } this.ggAim.style.background=C.aiming?'rgba(255,59,48,.75)':'rgba(14,15,18,.62)'; } };
+  /* the on-screen bar gains Hit, Recoil and (on a game camera) Aim */
+  G.rigOverlay=function(on){ ro.call(this,on); this.ggAim=null; if(!on||!this.rigEl) return; const root=this.rigEl.root, P=state.game_engine.fx;
+    const pill='position:absolute;pointer-events:auto;touch-action:none;display:flex;align-items:center;justify-content:center;border-radius:999px;background:rgba(14,15,18,.62);border:1px solid rgba(255,255,255,.2);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);color:#fff;font:600 13px system-ui,sans-serif;';
+    const btn=(css,label,fn)=>{ const b=document.createElement('button'); b.type='button'; b.textContent=label; b.style.cssText=pill+css; b.addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation(); fn(); }); root.appendChild(b); return b; };
+    btn('left:14px;bottom:178px;height:40px;padding:0 14px;','Hit',()=>GE.hit()); btn('left:72px;bottom:178px;height:40px;padding:0 14px;','Recoil',()=>GE.recoil());
+    this.ggAim=btn('right:14px;bottom:226px;height:46px;padding:0 16px;display:none;','Aim',()=>GE.aim()); this.ggAim.on=false; };
+  /* dragging on a game camera is free look */
+  G.pointer=function(e,P){ if(P&&P.camMode===GE_CAM[4]&&this.rigCur&&this.rigCur.kind==='game'){ if(!e.first) this.rigCur.input(e.dx*900,-e.dy*400); return; } return ptr.call(this,e,P); };
+  /* bullet time: the whole scene runs on the slowed clock */
+  G.update=function(dt,t,P){ return up.call(this,dt*(this.timeK||1),t,P); };
+  G.timeK=1; G.camFx=null; }
+Object.assign(GE,{
+  /* GE.hit() a hit: shake and a red flash · GE.recoil() a sharp pitch kick · GE.aim(on) aim zoom on the game cameras (no argument: toggle) · GE.trauma() the shared shake now */
+  hit(x){ const C=GameEngine.rigCtx; if(C&&C.trauma) C.trauma.hit(x); return !!C; }, recoil(x){ const C=GameEngine.rigCtx; if(C&&C.trauma) C.trauma.recoil(x); return !!C; },
+  aim(on){ const C=GameEngine.rigCtx; if(!C) return false; C.aiming=on==null?!C.aiming:!!on; return C.aiming; }, trauma(){ const C=GameEngine.rigCtx; return C&&C.trauma?+C.trauma.t.toFixed(3):0; } });
 
 /* =====================================================================
    Predator Engine · waterfalls (the "waterfall arcs" of the water system), from the Waterfalls demo (dstewart3919/waterfalls). The falls are not drawn by

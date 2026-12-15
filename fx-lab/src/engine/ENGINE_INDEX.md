@@ -514,6 +514,43 @@ Top-level names: `GRP`, `GR_D2R`
 - `rigHud()` 
 - `passRigStat(X)` 
 
+## `engine/ge_gamecams.js` — 20 KB
+the rest of the Camera Systems Lab: game 3rd and 1st person cameras, six cinematic moves, the shared shake (trauma), screen effects (camFx), bullet time
+
+Top-level names: `GG_IDS`, `GG_SPD`
+
+- `add(x)` — ---------- the shared shake ----------
+- `hit(x=.55)` 
+- `recoil(x=1)` 
+- `update(dt,sim,onRoad)` 
+- `apply(r,t,k,deg=6,m=.08,f=17)` 
+- `input(dx,dy)` — free look by dragging: yaw and pitch offsets that drift back to centre after a pause
+- `update(dt,delay)` 
+- `input(dx,dy)` 
+- `want(C,yaw=this.yaw)` 
+- `reset(C)` 
+- `update(dt,C)` 
+- `setK(K)` 
+- `input(dx,dy)` 
+- `event(type,d)` 
+- `reset()` 
+- `update(dt,C)` 
+- `reset(C)` 
+- `update(dt,C)` 
+- `reset(C)` 
+- `update(dt,C)` 
+- `reset(C)` 
+- `update(dt,C)` 
+- `reset()` 
+- `update(dt,C)` 
+- `want(C)` 
+- `reset(C)` 
+- `update(dt,C)` 
+- `reset()` 
+- `update(dt,C)` 
+- `hit(x)` 
+- `aim(on)` — GE.hit() a hit: shake and a red flash · GE.recoil() a sharp pitch kick · GE.aim(on) aim zoom on the game camer
+
 ## `engine/ge_falls.js` — 21 KB
 waterfalls from the water simulation: lip detection, curtain mesh, spray, mist, rainbow, four styles
 
