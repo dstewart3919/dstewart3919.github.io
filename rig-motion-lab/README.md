@@ -66,3 +66,4 @@ Built in code by `src/build_weapons.py` (per-sheet settings in `src/weapon_specs
 - Singularity Rail (`w35_singularityrail.js`, from weapon sheet 35, tech sniper)
 - Tesla Arc (`w36_teslaarc.js`, from weapon sheet 36, tech rifle)
 - Cryo Projector (`w37_cryoprojector.js`, from weapon sheet 37, tech heavy cannon)
+- Prism Blaster (`w38_prismblaster.js`, from weapon sheet 38, tech pistol)
