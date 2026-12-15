@@ -75,3 +75,7 @@ Built in code by `src/build_weapons.py` (per-sheet settings in `src/weapon_specs
 - Tusk Launcher (`w44_tusklauncher.js`, from weapon sheet 44, monster launcher)
 - Wraith Fang (`w45_wraithfang.js`, from weapon sheet 45, monster pistol)
 - Gutter Hound (`w46_gutterhound.js`, from weapon sheet 46, monster rifle)
+- Widow Kiss (`w47_widowkiss.js`, from weapon sheet 47, monster rifle)
+- Rib Cage Auto (`w48_ribcageauto.js`, from weapon sheet 48, monster SMG)
+- Kraken Spitter (`w49_krakenspitter.js`, from weapon sheet 49, monster launcher)
+- Titan Skull Cannon (`w50_titanskullcannon.js`, from weapon sheet 50, monster heavy cannon)
