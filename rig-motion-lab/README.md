@@ -61,3 +61,4 @@ Built in code by `src/build_weapons.py` (per-sheet settings in `src/weapon_specs
 - Solar Lance (`w30_solarlance.js`, from weapon sheet 30, tech rifle)
 - Gauss Breaker (`w31_gaussbreaker.js`, from weapon sheet 31, tech heavy cannon)
 - Photon Pistol (`w32_photonpistol.js`, from weapon sheet 32, tech pistol)
+- Ion Cutter (`w33_ioncutter.js`, from weapon sheet 33, tech shotgun)
