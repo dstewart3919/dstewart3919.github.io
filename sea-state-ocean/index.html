@@ -78,6 +78,7 @@ select{height:36px;border-radius:10px;border:1px solid var(--line);background:#0
 @media (max-width:600px){
 .panel{left:0;right:0;bottom:0;width:auto;border-radius:18px 18px 0 0;border-width:1px 0 0;padding:10px max(14px,env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}
 .hint{display:none}
+.sel span{display:none}
 .hud .d{font-size:14px}
 .sl{grid-template-columns:5.4em minmax(0,1fr) 4.7em;height:40px}
 }
@@ -100,7 +101,8 @@ select{height:36px;border-radius:10px;border:1px solid var(--line);background:#0
     <div class="foot">
       <button class="chip" id="spray" type="button" aria-pressed="true">Spray</button>
       <button class="chip" id="anime" type="button" aria-pressed="false" title="Cel-shaded water">Anime</button>
-      <label class="sel" for="q"><span>Quality</span><select id="q"><option value="auto">Auto</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select></label>
+      <button class="chip" id="par" type="button" aria-pressed="false" title="Fewer triangles, with the small waves drawn as per-pixel relief">Parallax</button>
+      <label class="sel" for="q"><span>Quality</span><select id="q" aria-label="Quality"><option value="auto">Auto</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select></label>
       <span class="hint" id="hint">Drag to look · WASD to move · Q/E down/up</span>
     </div>
   </div>
@@ -584,9 +586,13 @@ layout(location = 1) in vec4 aNode;
 uniform mat4 uVP;
 uniform vec3 uCam;
 uniform vec4 uMorph[12];
+uniform highp sampler2DArray uDeriv;
+uniform float uPar;
 out vec3 vWorld;
 out vec2 vXZ;
 out float vH;
+out float vEff;   // for parallax water: spacing of the mesh's vertices here (m)
+out vec2 vSl;     // ... and the slope of the mesh surface, from the same mips its height came from
 void main(){
   float cell = aNode.z;
   int lvl = int(aNode.w + 0.5);
@@ -609,6 +615,14 @@ void main(){
   vXZ = pos;
   vWorld = vec3(pos.x + d.x, d.y + wh, pos.y + d.z);
   vH = d.y + wh;
+  vEff = eff;
+  vSl = vec2(0.0);
+  if (uPar > 0.5) {
+    vec4 e = textureLod(uDeriv, vec3(pos / uL.x, 0.0), l0);
+    if (l1 < 7.0) e += textureLod(uDeriv, vec3(pos / uL.y, 1.0), l1);
+    if (l2 < 6.0) e += textureLod(uDeriv, vec3(pos / uL.z, 2.0), l2);
+    vSl = e.xy / max(vec2(1.0) + e.zw, vec2(0.2));
+  }
   gl_Position = uVP * vec4(vWorld, 1.0);
 }`;
 
@@ -616,7 +630,12 @@ const FS_OCEAN = `
 in vec3 vWorld;
 in vec2 vXZ;
 in float vH;
+in float vEff;
+in vec2 vSl;
 uniform highp sampler2DArray uDeriv;
+uniform float uPar;         // parallax water: 0 = off, 2 = two looks per pixel (phones), more = steps of a full ray march
+uniform float uResV1[9];    // height variance of the 68 m layer's waves that are too short for mip level 0..8 to hold
+uniform float uResV2[9];    // the same for the 9.4 m layer
 uniform sampler2D uOpaque;
 uniform sampler2D uOpaqueDepth;
 uniform sampler2D uOpaqueBlur;
@@ -802,6 +821,75 @@ vec3 animeWater(vec3 Ns, vec3 V, vec3 L, float foam, float cover, float contact,
   c = mix(c, W * 1.05, smoothstep(0.46 - ef, 0.46 + ef, fo));
   return c;
 }
+float resV1(float l){ l = clamp(l, 0.0, 8.0); int i = int(min(l, 7.0)); return mix(uResV1[i], uResV1[i + 1], l - float(i)); }
+float resV2(float l){ l = clamp(l, 0.0, 8.0); int i = int(min(l, 7.0)); return mix(uResV2[i], uResV2[i + 1], l - float(i)); }
+// Parallax water (the Parallax switch). The mesh is drawn with fewer triangles, and the waves too short for it to
+// carry are put back per pixel as relief. The view ray is followed through the height of those waves, measured from
+// the mesh surface, and the water is shaded where the ray lands instead of at the point on the mesh. So near
+// wavelets hide the troughs behind them and slide against each other as the camera moves, which a normal map alone
+// can't do. It's the height-field parallax of the Parallax Texture Generator and Parallax Environmental Prints, with
+// the wave mesh as the base surface. Returns how far to move the position the water is looked up at.
+//   The relief is (waves at the finest mip the pixel can show) minus (the same waves at the mip the mesh was built
+// from). Its height range comes from the spectrum (uResV). Where the relief would move the image by less than a
+// pixel, which is nearly everywhere past a few tens of metres, nothing is done.
+//   High and Ultra march the ray in even steps from the top of the relief's range to the bottom and place the
+// crossing between the last two samples (parallax occlusion mapping). Low and Medium take two looks: the relief at
+// the mesh point, then at the point that height moves the ray to, and solve for the crossing from the two. Water
+// relief is shallow and smooth, so two looks land close to the march at a third of the cost.
+float reliefAt(vec2 q, bool a1, bool a2, float f1, float f2){
+  float h = 0.0;
+  if (a1) h += textureLod(uDisp, vec3(q / uL.y, 1.0), f1).y;
+  if (a2) h += textureLod(uDisp, vec3(q / uL.z, 2.0), f2).y;
+  return h;
+}
+vec2 parallaxShift(vec3 V, float dist, vec2 gx, vec2 gy){
+  float n = uL.w;
+  float la = length(gx), lb = length(gy), fl = max(la, lb);
+  float fp = max(fl * 0.25, min(la, lb));                // the pixel's footprint on the water (m), allowing 4x stretch
+  float f1 = max(log2(max(fp * n / uL.y, 1e-6)), 0.0), f2 = max(log2(max(fp * n / uL.z, 1e-6)), 0.0);
+  float m1 = log2(max(vEff * n / uL.y, 1.0)), m2 = log2(max(vEff * n / uL.z, 1.0));
+  bool in1 = m1 < 7.0, in2 = m2 < 6.0;                  // whether the mesh carries the layer at all (see the vertex shader)
+  bool a1 = f1 < (in1 ? m1 : 8.0) - 0.3, a2 = f2 < min(in2 ? m2 : 8.0, 5.8) - 0.3;
+  float fade = 1.0 - smoothstep(180.0, 320.0, dist);
+  if ((!a1 && !a2) || fade <= 0.0) return vec2(0.0);
+  float var = 0.0;
+  if (a1) var += max(resV1(in1 ? m1 : 8.0) - resV1(f1), 0.0);
+  if (a2) var += max(resV2(in2 ? m2 : 8.0) - resV2(f2), 0.0);
+  float A = 2.2 * sqrt(var);                             // the relief stays within +-A of the mesh almost everywhere
+  vec3 Nb = normalize(vec3(-vSl.x, 1.0, -vSl.y));        // the mesh surface the relief sits on
+  float nv = dot(V, Nb);
+  vec2 sph = V.xz * (Nb.y / max(nv, 0.22));              // sideways travel of the view ray per metre it rises off the mesh
+  float px = A * length(sph) / max(fl, 1e-5);            // how many pixels the relief can move the image
+  float K = smoothstep(0.5, 1.5, px) * fade * smoothstep(0.02, 0.12, nv);
+  if (K <= 0.0) return vec2(0.0);
+  A *= K;
+  if (uPar < 2.5) {
+    // two looks; the mesh's own share of these waves is taken once, at the mesh point
+    float c0 = 0.0;
+    if (a1 && in1) c0 += textureLod(uDisp, vec3(vXZ / uL.y, 1.0), m1).y;
+    if (a2 && in2) c0 += textureLod(uDisp, vec3(vXZ / uL.z, 2.0), m2).y;
+    float r0 = clamp((reliefAt(vXZ, a1, a2, f1, f2) - c0) * K, -A, A);
+    float r1 = clamp((reliefAt(vXZ + sph * r0, a1, a2, f1, f2) - c0) * K, -A, A);
+    float t = abs(r0) > 1e-5 ? r0 / clamp(2.0 - r1 / r0, 0.5, 3.0) : r0;
+    return sph * clamp(t, -A, A);
+  }
+  float steps = clamp(ceil(px * K * 0.7), 3.0, uPar);
+  vec2 qT = vXZ + sph * A, qB = vXZ - sph * A;           // where the ray enters the relief's range and where it leaves
+  // the mesh's own share of these waves changes slowly: take it at both ends and blend in between
+  float cT = 0.0, cB = 0.0;
+  if (a1 && in1) { cT += textureLod(uDisp, vec3(qT / uL.y, 1.0), m1).y; cB += textureLod(uDisp, vec3(qB / uL.y, 1.0), m1).y; }
+  if (a2 && in2) { cT += textureLod(uDisp, vec3(qT / uL.z, 2.0), m2).y; cB += textureLod(uDisp, vec3(qB / uL.z, 2.0), m2).y; }
+  float uA = 0.0, dA = 0.0, uH = 1.0;
+  for (int i = 0; i < 18; i++) {
+    if (float(i) > steps) break;
+    float u = float(i) / steps;
+    float h = reliefAt(mix(qT, qB, u), a1, a2, f1, f2) - mix(cT, cB, u);
+    float d = A * (1.0 - 2.0 * u) - h * K;               // the ray's height above the relief
+    if (d <= 0.0) { uH = i == 0 ? 0.0 : mix(uA, u, dA / (dA - d)); break; }
+    uA = u; dA = d;
+  }
+  return sph * (A * (1.0 - 2.0 * uH));
+}
 float foamPattern(vec2 p, float stretch, float dist){
   // The finest layers fade to their average with distance, where they'd only shimmer, and aren't computed past that.
   vec2 q = vec2(p.x * mix(1.0, 0.3, stretch), p.y);
@@ -831,22 +919,34 @@ void main(){
   float dist = length(V);
   V /= dist;
   float jit = fract(ign(gl_FragCoord.xy) + uJit);
-  vec2 uv0 = vXZ / uL.x, uv1 = vXZ / uL.y, uv2 = vXZ / uL.z;
+  // Where on the water this pixel is looked up: the point on the mesh, or with parallax water the point the view ray
+  // reaches in the relief (seen from above only).
+  vec2 xz = vXZ, gx = vec2(0.0), gy = vec2(0.0);
+  if (uPar > 0.5) {
+    gx = dFdx(vXZ); gy = dFdy(vXZ);
+    if (gl_FrontFacing) xz += parallaxShift(V, dist, gx, gy);
+  }
+  vec2 uv0 = xz / uL.x, uv1 = xz / uL.y, uv2 = xz / uL.z;
+  // The wake is looked up for every pixel and masked outside its window. Skipping the lookup out there was tried:
+  // it needs explicit gradients, which pick very slightly different mip levels, and it saved nothing measurable.
+  vec2 wuv = (xz - uWakeRect.xy) / uWakeRect.z;
+  // These lookups keep the renderer's own filtering in parallax mode too. Explicit gradients (textureGrad) would
+  // ignore the jumps at the edges of the relief, but they came out blurrier at shallow angles in testing, and the
+  // relief on water is smooth enough that the jumps don't show.
   vec4 d0 = texture(uDeriv, vec3(uv0, 0.0));
   vec4 d1 = texture(uDeriv, vec3(uv1, 1.0));
   vec4 d2 = texture(uDeriv, vec3(uv2, 2.0));
   vec4 ds = d0 + d1 + d2;
   vec2 slope = ds.xy / max(vec2(1.0) + ds.zw, vec2(0.2));
-  // The wake is looked up for every pixel and masked outside its window. Skipping the lookup out there was tried:
-  // it needs explicit gradients, which pick very slightly different mip levels, and it saved nothing measurable.
-  vec2 wuv = (vXZ - uWakeRect.xy) / uWakeRect.z;
   vec4 wk = texture(uWakeTex, wuv) * (uWakeRect.w * step(0.001, wuv.x) * step(0.001, wuv.y) * step(wuv.x, 0.999) * step(wuv.y, 0.999));
   slope += wk.yz;
   vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
   vec2 s0 = d0.xy / max(vec2(1.0) + d0.zw, vec2(0.2));
   vec3 Nm = normalize(vec3(-s0.x, 1.0, -s0.y));
 
-  float lod0 = log2(max(max(length(dFdx(uv0)), length(dFdy(uv0))) * uL.w, 1e-6));
+  float lod0;
+  if (uPar > 0.5) lod0 = log2(max(max(length(gx), length(gy)) / uL.x * uL.w, 1e-6));
+  else lod0 = log2(max(max(length(dFdx(uv0)), length(dFdy(uv0))) * uL.w, 1e-6));
   float var = uSlopeVar.x * clamp(lod0 / 6.0, 0.0, 1.0)
             + uSlopeVar.y * clamp((lod0 + log2(uL.x / uL.y)) / 6.0, 0.0, 1.0)
             + uSlopeVar.z * clamp((lod0 + log2(uL.x / uL.z)) / 6.0, 0.0, 1.0);
@@ -856,7 +956,7 @@ void main(){
   float f1 = texture(uDisp, vec3(uv1, 1.0), 1.4).w;
   float f2 = texture(uDisp, vec3(uv2, 2.0), 1.4).w;
   float fa = 0.8 * f0 + 0.5 * f1 + uFoamW * f2 + wk.w;
-  vec2 wp = vec2(dot(vXZ, uWindDir), dot(vXZ, vec2(-uWindDir.y, uWindDir.x)));
+  vec2 wp = vec2(dot(xz, uWindDir), dot(xz, vec2(-uWindDir.y, uWindDir.x)));
   float cover = clamp(fa, 0.0, 1.6);
   float zs0 = linDepth(textureLod(uOpaqueDepth, gl_FragCoord.xy * uInvRes, 0.0).r, uNear, uFar);
   float gap0 = max(zs0 - linDepth(gl_FragCoord.z, uNear, uFar), 0.0);
@@ -1921,7 +2021,7 @@ void main(){
 /* iWave: dispersive surface waves in a window that follows the boat; the hull is a moving pressure patch */
 const FS_WAKE = `
 uniform sampler2D uW;
-uniform sampler2D uKer;
+uniform float uK[169];   // the 13 x 13 kernel. It used to be a texture, fetched once for every tap of every texel.
 uniform int uN;
 uniform int uP;
 uniform ivec2 uShift;
@@ -1958,7 +2058,7 @@ void main(){
     for (int i = -6; i <= 6; i++) {
       if (i < -uP || i > uP) continue;
       vec4 n = S(q + ivec2(i, j));
-      vd += texelFetch(uKer, ivec2(i + 6, j + 6), 0).r * (n.x + n.w);
+      vd += uK[(j + 6) * 13 + i + 6] * (n.x + n.w);
     }
   }
   vec4 nx1 = S(q + ivec2(1, 0)), nx0 = S(q - ivec2(1, 0)), nz1 = S(q + ivec2(0, 1)), nz0 = S(q - ivec2(0, 1));
@@ -2161,10 +2261,10 @@ finishPrograms();
 
 /* ---------------- quality ---------------- */
 const QUAL = {
-  low: { N: 128, M: 16, spray: 96, dpr: 1.0, rays: 12, wakeN: 160, wakeDx: 0.85, wakeP: 5, wakeHz: 30, aniso: 2, ssr: [8, 5, 300, 0] },
-  medium: { N: 128, M: 16, spray: 128, dpr: 1.35, rays: 16, wakeN: 192, wakeDx: 0.72, wakeP: 5, wakeHz: 30, aniso: 4, ssr: [10, 5, 500, 0] },
-  high: { N: 256, M: 24, spray: 192, dpr: 1.75, rays: 20, wakeN: 256, wakeDx: 0.6, wakeP: 6, wakeHz: 60, aniso: 8, ssr: [18, 5, 800, 1] },
-  ultra: { N: 256, M: 32, spray: 256, dpr: 2.25, rays: 24, wakeN: 320, wakeDx: 0.55, wakeP: 6, wakeHz: 60, aniso: 16, ssr: [26, 5, 1200, 1] },
+  low: { N: 128, M: 16, spray: 96, dpr: 1.0, rays: 12, wakeN: 160, wakeDx: 0.85, wakeP: 5, wakeHz: 30, aniso: 2, ssr: [8, 5, 300, 0], par: 2 },
+  medium: { N: 128, M: 16, spray: 128, dpr: 1.35, rays: 16, wakeN: 192, wakeDx: 0.72, wakeP: 5, wakeHz: 30, aniso: 4, ssr: [10, 5, 500, 0], par: 2 },
+  high: { N: 256, M: 24, spray: 192, dpr: 1.75, rays: 20, wakeN: 256, wakeDx: 0.6, wakeP: 6, wakeHz: 60, aniso: 8, ssr: [18, 5, 800, 1], par: 8 },
+  ultra: { N: 256, M: 32, spray: 256, dpr: 2.25, rays: 24, wakeN: 320, wakeDx: 0.55, wakeP: 6, wakeHz: 60, aniso: 16, ssr: [26, 5, 1200, 1], par: 14 },
 };
 const AUTO_Q = MOBILE ? 'medium' : 'high';
 
@@ -2444,7 +2544,16 @@ const MORPH = new Float32Array(LEVELS * 4);
 RANGES.forEach((r, l) => { MORPH[l * 4] = r * 0.7; MORPH[l * 4 + 1] = r * 0.95; });
 let selCam = [0, 0, 0], selPlanes = null, selMargin = 4;
 function nodeD2(x, z, s) { const dx = Math.max(x - selCam[0], 0, selCam[0] - (x + s)), dz = Math.max(z - selCam[2], 0, selCam[2] - (z + s)); return dx * dx + dz * dz + selCam[1] * selCam[1]; }
-function addQ(x, z, s, l) { if (instCount >= MAXI) return; INST.set([x, z, s / (gridM / 2), l], instCount * 4); instCount++; }
+// A node that's partly on screen is drawn as four quarter patches. Each quarter is tested against the view by itself,
+// so the ones that fall wholly outside it (about one in six) aren't sent to the vertex shader at all.
+function addQ(x, z, s, l) {
+  if (instCount >= MAXI) return;
+  const m = selMargin;
+  if (!boxVisible(selPlanes, x - m, -m, z - m, x + s + m, m, z + s + m)) return;
+  const o = instCount * 4;
+  INST[o] = x; INST[o + 1] = z; INST[o + 2] = s / (gridM / 2); INST[o + 3] = l;
+  instCount++;
+}
 function addN(x, z, s, l) { const h = s / 2; addQ(x, z, h, l); addQ(x + h, z, h, l); addQ(x, z + h, h, l); addQ(x + h, z + h, h, l); }
 function selNode(x, z, s, l) {
   const r = RANGES[l];
@@ -2455,7 +2564,10 @@ function selNode(x, z, s, l) {
   const rn = RANGES[l - 1];
   if (nodeD2(x, z, s) > rn * rn) { addN(x, z, s, l); return true; }
   const h = s / 2;
-  for (const [kx, kz] of [[x, z], [x + h, z], [x, z + h], [x + h, z + h]]) if (!selNode(kx, kz, h, l - 1)) addQ(kx, kz, h, l);
+  if (!selNode(x, z, h, l - 1)) addQ(x, z, h, l);
+  if (!selNode(x + h, z, h, l - 1)) addQ(x + h, z, h, l);
+  if (!selNode(x, z + h, h, l - 1)) addQ(x, z + h, h, l);
+  if (!selNode(x + h, z + h, h, l - 1)) addQ(x + h, z + h, h, l);
   return true;
 }
 function selectOcean(cam, planes, margin) {
@@ -2532,12 +2644,22 @@ function seaParams(B) {
     amp = A0.map((v, i) => v + (A1[i] - v) * f);
   }
   const lambda = 1.15 - 0.03 * Math.max(B - 5, 0);
+  // For parallax water: the height variance of each small-wave layer's waves that are too short for mip level l of its
+  // texture to hold (shorter than about three texels of that level), for l = 0..8. The last entry is the whole layer.
+  const Nn = sim ? sim.N : 256;
+  const resV = [1, 2].map((c) => {
+    const T = LC[c] / Nn, kTop = c === 2 ? nyq : KMAX[c], a2 = c < 2 ? amp[c] * amp[c] : 1;
+    return Float32Array.from({ length: 9 }, (_, l) => {
+      const kLow = l === 8 ? KMIN[c] : Math.max(2 / (T * 2 ** l), KMIN[c]);
+      return kLow < kTop ? a2 * integ(S, Math.sqrt(G * kLow), Math.sqrt(G * kTop), 200) : 0;
+    });
+  });
   const KF = [9, 6, 4, 2.6, 2.1, 1.8, 1.6, 1.45, 1.3, 1.15, 1.0, 0.85, 0.7];
   const bi = Math.min(11, Math.floor(B)), kf = KF[bi] + (KF[bi + 1] - KF[bi]) * (B - bi);
   const sj = sv.map((v, c) => lambda * Math.sqrt(v) * (c < 2 ? amp[c] : 1));
   const foamC = sj.map((sg) => [1 - kf * sg, 4.5 / Math.max(sg, 0.02), Math.LN2 / (1.1 + 2.2 * t), 0]);
   return {
-    B, U, wp, alpha, swAlpha, Hs, sv, lap, amp, lambda, foamC,
+    B, U, wp, alpha, swAlpha, Hs, sv, lap, amp, lambda, foamC, resV,
     foam: foamC[0],
     sprayRate: B < 3 ? 0 : (B - 3) * 0.9, sprayStrength: 0.6 + 0.08 * B,
     overcast: ocs, cloud: 0.6 - 0.36 * ocs - 0.012 * Math.max(B - 3, 0), haze: 1 / 9000 + ocs / 1600,
@@ -2602,7 +2724,7 @@ const S = {
   seaTarget: 5, sea: 5, sunEl: 15, sunAz: -18, windFrom: 15,
   cam: { x: 0, y: 4, z: 6 }, yaw: 0.05, pitch: -0.09, roll: 0,
   mode: 'float', yTarget: 4, floatOff: 2.8, view: 'above',
-  spray: true, quality: 'auto', dyn: 1, exposure: 0.45, under: false, anime: /[?&]anime\b/.test(location.search), animeK: 0,
+  spray: true, quality: 'auto', dyn: 1, exposure: 0.45, under: false, anime: /[?&]anime\b/.test(location.search), animeK: 0, par: /[?&]parallax\b/.test(location.search),
   boatCam: false, touched: false, chaseYaw: 0, chaseT: [0, 1.6, -14], orbYaw: 0, orbPitch: -0.17, orbDist: 10.5, orbIdle: 0,
 };
 let Q = QUAL[AUTO_Q];
@@ -2612,11 +2734,14 @@ const NAMES = ['Calm', 'Light air', 'Light breeze', 'Gentle breeze', 'Moderate b
 const COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
 function windVec() { const t = S.windFrom * D2R; return [-Math.sin(t), Math.cos(t)]; }
 
+// Cells along a mesh node. Parallax water draws the mesh with two fewer cells along each quarter patch (a quarter to
+// under a half fewer triangles) and puts the lost detail back per pixel.
+function meshM() { return S.par ? Q.M - 4 : Q.M; }
 function applyQuality() {
   const name = S.quality === 'auto' ? AUTO_Q : S.quality;
   Q = QUAL[name];
   if (!sim || sim.N !== Q.N) initSim(Q.N);
-  if (gridM !== Q.M) buildGrid(Q.M);
+  if (gridM !== meshM()) buildGrid(meshM());
   if (!spray || spray.W !== Q.spray) initSpray(Q.spray);
   if (!wake || wake.N !== Q.wakeN) initWake(Q.wakeN, Q.wakeDx, Q.wakeP);
   setAniso();
@@ -2952,15 +3077,10 @@ function wakeKernel(P) {
 }
 let wake = null;
 function initWake(N, dx, P) {
-  if (wake) { [...wake.st, wake.der, wake.ker].forEach((t) => gl.deleteTexture(t)); [...wake.fbo, wake.derFbo].forEach((f) => gl.deleteFramebuffer(f)); }
+  if (wake) { [...wake.st, wake.der].forEach((t) => gl.deleteTexture(t)); [...wake.fbo, wake.derFbo].forEach((f) => gl.deleteFramebuffer(f)); }
   const mk = () => tex2D(N, N, simFmt(), { filter: gl.NEAREST });
   const st = [mk(), mk()], der = tex2D(N, N, gl.RGBA16F, { levels: Math.floor(Math.log2(N)) + 1 });
-  const ker = gl.createTexture();
-  bindTex(gl.TEXTURE_2D, ker);
-  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R32F, 13, 13);
-  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 13, 13, gl.RED, gl.FLOAT, wakeKernel(P));
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-  wake = { N, dx, P, st, der, ker, cur: 0, fbo: [fbo([st[0]]), fbo([st[1]])], derFbo: fbo([der]), ox: 0, oz: 0, acc: 0, placed: false };
+  wake = { N, dx, P, st, der, ker: wakeKernel(P), cur: 0, fbo: [fbo([st[0]]), fbo([st[1]])], derFbo: fbo([der]), ox: 0, oz: 0, acc: 0, placed: false };
   for (const f of [...wake.fbo, wake.derFbo]) { bind(f, N, N); gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]); }
 }
 function wakeStep(dt) {
@@ -2979,7 +3099,7 @@ function wakeStep(dt) {
     const nx = 1 - W.cur;
     bind(W.fbo[nx], W.N, W.N);
     use(P.wake, {
-      uW: W.st[W.cur], uKer: W.ker, uN: W.N, uP: W.P, uShift: [clamp(sh[0], -W.N, W.N), clamp(sh[1], -W.N, W.N)], uOrigin: [W.ox * W.dx, W.oz * W.dx],
+      uW: W.st[W.cur], uK: W.ker, uN: W.N, uP: W.P, uShift: [clamp(sh[0], -W.N, W.N), clamp(sh[1], -W.N, W.N)], uOrigin: [W.ox * W.dx, W.oz * W.dx],
       uDx: W.dx, uDt: stp, uAlpha: 0.07, uBP: [B.M[12], B.M[13], B.M[14]], uBF: [fx, fz], uBR: [l[0] / ll, l[2] / ll], uDraft: B.pdraft * (1 + 1.5 * clamp(B.speed / 7, 0, 1)), uBeamA: B.beam,
       // Foam only where the boat works the water: jet wash scales with thrust and speed, so an idling or drifting
       // hull leaves the sea clean, and only a real bow slam (not the bobbing of a boat at rest) throws white water.
@@ -3073,6 +3193,7 @@ function frameUniforms() {
     uFrame: frameNo, uRays: Q.rays, uRayK: 0.09, uSunI: SUN_I, uLens: LENS, uSsr: Q.ssr, uJit: (frameNo * 0.6180339887) % 1,
     uWakeTex: wake.der, uWakeRect: [wake.ox * wake.dx, wake.oz * wake.dx, wake.N * wake.dx, BOAT.ready && wake.placed ? 1 : 0],
     uBoatInv: BOAT.Minv, uBoatOn: BOAT.ready ? 1 : 0, uBeamA: BOAT.beam, uAnime: S.animeK,
+    uPar: S.par ? Q.par : 0, uResV1: SP.resV[0], uResV2: SP.resV[1],
   };
   return { vp, b, ty };
 }
@@ -3430,6 +3551,8 @@ $('vUnder').addEventListener('click', () => { S.touched = true; setView('under')
 $('spray').addEventListener('click', (e) => { S.spray = !S.spray; e.currentTarget.setAttribute('aria-pressed', S.spray); });
 $('anime').addEventListener('click', (e) => { S.anime = !S.anime; e.currentTarget.setAttribute('aria-pressed', S.anime); });
 $('anime').setAttribute('aria-pressed', S.anime);
+$('par').addEventListener('click', (e) => { S.par = !S.par; e.currentTarget.setAttribute('aria-pressed', S.par); if (gridM !== meshM()) buildGrid(meshM()); });
+$('par').setAttribute('aria-pressed', S.par);
 $('q').addEventListener('change', (e) => { S.quality = e.target.value; S.dyn = 1; applyQuality(); });
 $('hide').addEventListener('click', (e) => { const min = $('panel').classList.toggle('min'); e.currentTarget.setAttribute('aria-expanded', !min); e.currentTarget.setAttribute('aria-label', min ? 'Show controls' : 'Hide controls'); });
 let hintTimer = setTimeout(hideHint, 9000);
@@ -3502,6 +3625,7 @@ window.__ocean = {
     if (o.exposure !== undefined) { S.exposure = o.exposure; S.fixExp = true; }
     if (o.dyn !== undefined) S.dyn = o.dyn;
     if (o.anime !== undefined) { S.anime = !!o.anime; S.animeK = o.anime ? 1 : 0; }
+    if (o.par !== undefined) { S.par = !!o.par; if (gridM !== meshM()) buildGrid(meshM()); }
     if (o.orb) { if (o.orb.yaw !== undefined) S.orbYaw = o.orb.yaw; if (o.orb.pitch !== undefined) S.orbPitch = o.orb.pitch; if (o.orb.dist !== undefined) S.orbDist = o.orb.dist; }
     if (o.yaw !== undefined) S.yaw = o.yaw;
     if (o.pitch !== undefined) S.pitch = o.pitch;
