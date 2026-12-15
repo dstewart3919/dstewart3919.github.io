@@ -1,0 +1,91 @@
+{
+ "model": "v057_gravitylancer",
+ "status": "for when material support is added to the viewer",
+ "about": "One GLB material per slot, named by its stable ID (the same IDs on every vehicle). Each carries the sheet atlas (TEXCOORD_0), the normal map, the height map for parallax occlusion mapping (extras.parallax) and the emissive map (emissiveTexture/emissiveFactor, KHR_materials_emissive_strength); faces no sheet view sees squarely use a flat patch of their part colour in the atlas strip, so nothing is smeared.",
+ "parallax": {
+  "method": "parallax-texture-generator photo path (pbr.height_map): luminance band-pass + silhouette edge fall-off",
+  "depth": 0.003,
+  "units": "share of the atlas (UV)",
+  "whiteIsHigh": true
+ },
+ "textureDir": "textures/v057_gravitylancer/",
+ "textures": {
+  "albedo": "albedo.webp",
+  "height": "height.webp",
+  "normal": "normal.webp",
+  "emissive": "emissive.webp",
+  "emissive_mask": "emissive_mask.png"
+ },
+ "atlas": {
+  "width": 1280,
+  "height": 1472,
+  "layout": "the five-view sheet itself, plus a strip of flat part colours at the bottom"
+ },
+ "emissiveCoverage": 0.0,
+ "slots": [
+  {
+   "id": "MAT_V01_hull_paint",
+   "glbMaterial": "MAT_V01_hull_paint",
+   "triangles": 6688,
+   "description": "painted hull, armour, body panels (sheet colour where a view sees the face squarely, else the part colour)",
+   "pbr": {
+    "baseColorTexture": "albedo.webp",
+    "metallic": 0.25,
+    "roughness": 0.55,
+    "normalTexture": "normal.webp",
+    "heightTexture": "height.webp",
+    "parallaxDepth": 0.003,
+    "emissiveTexture": "emissive.webp",
+    "emissiveFactor": [
+     0,
+     0,
+     0
+    ],
+    "emissiveStrength": 0
+   }
+  },
+  {
+   "id": "MAT_V02_glass",
+   "glbMaterial": "MAT_V02_glass",
+   "triangles": 58,
+   "description": "canopy, windscreen, windows, vision blocks",
+   "pbr": {
+    "baseColorTexture": "albedo.webp",
+    "metallic": 0.0,
+    "roughness": 0.06,
+    "normalTexture": "normal.webp",
+    "heightTexture": "height.webp",
+    "parallaxDepth": 0.003,
+    "emissiveTexture": "emissive.webp",
+    "emissiveFactor": [
+     0,
+     0,
+     0
+    ],
+    "emissiveStrength": 0
+   }
+  }
+ ],
+ "sheet": "v057",
+ "name": "Gravity Lancer",
+ "category": "space-fighters",
+ "template": "tmpl_jet3",
+ "measurements": {
+  "fus_w_rear": 1.215,
+  "wings": 2,
+  "fins": 1,
+  "fin_cant": [
+   0.01
+  ],
+  "dihedral": [
+   0.0,
+   0.0
+  ],
+  "fus_w": 1.156,
+  "fus_h": 3.114,
+  "spine": 4.266,
+  "canopy": 4.193,
+  "stations": 110,
+  "glass_tris": 58
+ }
+}
