@@ -59,3 +59,4 @@ Built in code by `src/build_weapons.py` (per-sheet settings in `src/weapon_specs
 - Rail Spear (`w28_railspear.js`, from weapon sheet 28, tech sniper)
 - Arc Pulse (`w29_arcpulse.js`, from weapon sheet 29, tech SMG)
 - Solar Lance (`w30_solarlance.js`, from weapon sheet 30, tech rifle)
+- Gauss Breaker (`w31_gaussbreaker.js`, from weapon sheet 31, tech heavy cannon)
