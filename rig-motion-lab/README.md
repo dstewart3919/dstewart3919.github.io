@@ -44,3 +44,4 @@ Built in code by `src/build_weapons.py` (per-sheet settings in `src/weapon_specs
 - Tidecaller (`w13_tidecaller.js`, from weapon sheet 13, alien launcher)
 - Breacher 12 (`w15_breacher12.js`, from weapon sheet 15, human shotgun)
 - Ranger AR-9 (`w14_rangerar9.js`, from weapon sheet 14, human assault rifle)
+- Longwatch (`w16_longwatch.js`, from weapon sheet 16, human sniper)
