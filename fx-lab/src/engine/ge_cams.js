@@ -163,7 +163,7 @@ class GRFlyby extends GRRig{ constructor(){ super('flyby','Waterfall flyby','Aut
 class GRDirector extends GRRig{ constructor(by){ super('director','Director','Auto','Cuts between all the cameras on its own: dolly on the straight, left behind for the jump, the falls backdrop near the falls',[GRP('shot','Shot length',2,12,.5,4.6,'s'),GRP('variety','Variety',0,1,.05,.7)]);
     this.by=by; this.sub=null; this.t=0; this.len=4; this.kind='director'; this.last=[]; }
   near(C,s0,a,b){ const T=C.T; let d=s0-C.sim.s; d=((d%T.L)+T.L)%T.L; if(d>T.L/2) d-=T.L; return d>a&&d<b; }
-  choose(C,force){ const pool=[['chase',1],['loose',1.6],['sideF',.7],['sideB',.6],['mirror',.6],['wheel',.7],['hood',.5],['cockpit',.8],['bumper',.6],['nosePole',.5],['rail',1.3],['tv',1.2],['heli',.7],['drone',1],['splitter',.4],['wing',.4],['chaseFar',.5]];
+  choose(C,force){ const pool=[['chase',1],['loose',1.6],['sideF',.7],['sideB',.6],['mirror',.6],['wheel',.7],['hood',.5],['cockpit',.8],['bumper',.6],['nosePole',.5],['rail',1.3],['tv',1.2],['heli',.7],['drone',1],['splitter',.4],['wing',.4],['chaseFar',.5],...(this.extra||[])];   /* extra: the cinematic moves (ge_gamecams.js) */
     let id=force; const D=C.T.dolly, onD=D&&this.near(C,D.s1,10,9999)&&this.near(C,D.s0,-9999,-10);
     if(!id&&onD&&C.rnd()<.6) id=C.rnd()<.6?'dolly':'tv';
     if(!id&&(C.falls||[]).some(F=>F.road&&this.near(C,F.road.s,-20,160))&&!this.last.includes('fallsTV')) id='fallsTV';
@@ -230,7 +230,7 @@ Object.assign(GameEngine,{
 /* the engine's camera follows the live rig: playView reports a short camera distance round the car (detail levels, depth range); playCam places the eye, the aim and the roll */
 { const G=GameEngine, pv=G.playView, pc=G.playCam, ps=G.playSync, zm=G.zoom, ptr=G.pointer;
   G.playView=function(P){ if(P.camMode===GE_CAM[4]&&this.rigCur&&this.carOn){ const Q=Object.create(P), R=this.rigCur, C=this.carSim; Q.camDist=clamp(gr.len(gr.sub(R.pos,C.pos)),3,4000); Q.tx=C.pos[0]; Q.tz=C.pos[2]; Q.pitch=clamp(-Math.asin(clamp(R.f[1],-1,1))/GR_D2R,4,80); Q.fov=clamp(R.fov,3,120);
-      this.zNear=R.kind==='mount'?(R.interior?.06:.1):R.kind==='chase'||R.kind==='orbit'?.25:null; return Q; } this.zNear=null; return pv.call(this,P); };
+      this.zNear=R.kind==='mount'||R.interior?(R.interior?.06:.1):R.kind==='chase'||R.kind==='orbit'||R.kind==='game'?.25:null; return Q; } this.zNear=null; return pv.call(this,P); };
   G.playCam=function(P,eye,ta){ if(P.camMode===GE_CAM[4]&&this.rigCur&&this.carOn){ const R=this.rigCur; eye[0]=R.pos[0]; eye[1]=R.pos[1]; eye[2]=R.pos[2]; ta[0]=R.pos[0]+R.f[0]; ta[1]=R.pos[1]+R.f[1]; ta[2]=R.pos[2]+R.f[2]; this.camUp=R.u.slice(); this.rigFree=true; return; } this.rigFree=false; return pc.call(this,P,eye,ta); };
   G.playSync=function(P){ const car=P.camMode===GE_CAM[4]; if(car){ const Y=this.playInit(); if(Y.on){ Y.on=false; } if(Y.fly){ Y.fly=false; this.camUp=null; } if(Y.ui){ Y.ui=''; this.playUI(''); } if(!this.rigEl) this.rigOverlay(true); return; }
     if(this.rigEl) this.rigOverlay(false); this.camUp=null; return ps.call(this,P); };
