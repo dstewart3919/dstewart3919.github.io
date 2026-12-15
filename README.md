@@ -9,7 +9,7 @@ Every app lives in its own folder and is never touched by a portfolio publish.
 | `/busy-bee-for-kids/` | Busy Bee |
 | `/creators-guild/` | Creators Guild |
 | `/parallax-texture-generator/` | Parallax Texture Generator (source: https://github.com/dstewart3919/parallax-texture-generator, synced here) |
-| `/image-to-statue/` | Image to PBR statue |
+| `/image-to-statue/` | Image to PBR statue (source: https://github.com/dstewart3919/image-to-statue, synced here) |
 | `/dynamic-plants/` | DynamicPlants (procedural plants for games) |
 | `/fx-lab/` | FX Lab (WebGL2 effects library + Game Engine terrain editor; single `index.html` plus `cv/` asset packs) |
 | `/sea-state-ocean/` | Sea State Ocean (real-time WebGL2 FFT ocean with Beaufort sea states, a drivable patrol boat with wakes, underwater view and waterline lens effect; `index.html` plus the Rig & Motion Lab boat in `boat.js`, source in `sea-state-ocean` repo) |
