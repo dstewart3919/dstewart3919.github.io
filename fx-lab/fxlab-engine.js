@@ -337,7 +337,7 @@ const GameEngine={
           c+=uSunC*.018*.4224/pow(max(1.5776-1.52*mu,1e-3),1.5)*smoothstep(-.05,.1,rd.y)*smoothstep(-.2,.05,uSunL.y); o=vec4(c,1.); }`),
       bgCube:geProgram(GE_HEAD+`in vec2 vUv; layout(location=0) out vec4 o0; ${FXR.glsl.cam} uniform samplerCube uSkyCube; void main(){ o0=vec4(textureLod(uSkyCube,rayDir(vUv),0.).rgb,6e4); }`),
       bgTex:geProgram(GE_HEAD+`in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uS; void main(){ o0=vec4(texture(uS,vUv).rgb,6e4); }`),
-      final:geProgram(GE_HEAD+`in vec2 vUv; out vec4 o; ${FXR.glsl.cam} uniform sampler2D uScene,uCl,uM,uSky; uniform samplerCube uSkyCube; uniform vec2 uPx,uClK,uDF; uniform vec4 uSlab,uLens,uFl; uniform vec3 uFlC; uniform float uFogSky; uniform vec3 uPRo,uPF,uPR,uPU; uniform sampler2D uLx; uniform vec3 uLxK; uniform float uNight,uDeep,uWB,uFade,uAE; ${GE_WAVES} ${GE_UW} uniform float uTime,uUWb; uniform vec3 uSunC2;
+      final:geProgram(GE_HEAD+`in vec2 vUv; out vec4 o; ${FXR.glsl.cam} uniform sampler2D uScene,uCl,uM,uSky; uniform samplerCube uSkyCube; uniform vec2 uPx,uClK,uDF; uniform vec4 uSlab,uLens,uFl; uniform vec3 uFlC,uSkyTD; uniform float uFogSky; uniform vec3 uPRo,uPF,uPR,uPU; uniform sampler2D uLx; uniform vec3 uLxK; uniform float uNight,uDeep,uWB,uFade,uAE; ${GE_WAVES} ${GE_UW} uniform float uTime,uUWb; uniform vec3 uSunC2;
 #ifdef GE_FFTSEA
         uniform sampler2D uFC;
 #endif
@@ -448,6 +448,7 @@ const GameEngine={
                 float dt=smoothstep(.55,.8,noise(vec3(vUv*8.,3.))*.6+noise(vec3(vUv*17.,5.))*.4)+step(.997,fract(sin(dot(floor(vUv*vec2(60.,40.)),vec2(12.99,78.23)))*43758.5))*.5;
                 f+=uFlC*dt*exp(-r*2.5)*wd*.35; }
               col+=f*v*uFl.y; } }
+          if(m.a>=5.5e4) col*=1.+uSkyTD;   /* the sky's colour controls, for the skies that are not painted from them (volumetric, atmospheric): sky pixels only; 0 = no change */
           if(uUW.w>0.){ col=uwDrops(vUv,col,7.,3.); col=uwDrops(vUv,col,13.,9.); }
           o=vec4(col*uAE,1.); }   /* auto exposure (ge_exposure.js) */`),
       csBake:geProgram(RL_HEAD+`in vec2 vUv; out vec4 o; uniform vec3 uSunL; uniform float uHalf;
@@ -696,7 +697,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='93';   /* stamped by tools/release.py */
+const PE_VERSION='94';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -783,6 +784,34 @@ class SpatialIndex extends PESystem {
   report(){ return [...this.L.values()].map(l=>({layer:l.name,boxes:l.n,treeNodes:l.tree?l.tree.nn:0,rebuilt:l.built,asked:l.asked})); }
 }
 const Spatial=Predator.system('spatial',new SpatialIndex());
+
+/* =====================================================================
+   Predator Engine · system switches (for debugging) and the sky's colour controls.
+   One checkbox per system, in the panel's first group. Off, that system stops drawing, so a problem can be narrowed down by switching systems off one at a
+   time. With every switch on, nothing here changes a pixel.
+   How: once per frame the settings are looked at through sysView(P): a switched-off system reads as its own setting turned off (plants: off, weather: Off,
+   shadows: 0 cascades, clouds: no cover ...). Systems with no setting of their own (terrain, roads, water, planet, objects, the effect object) are skipped
+   where they are drawn (the passes in ge_render.js ask P.onTerrain and so on). Simulation goes on underneath: switching back on shows the scene as it is now.
+   ===================================================================== */
+const GE_SWITCH=[['onTerrain','Terrain (the land)'],['onRoads','Roads'],['onWater','Water (sea, lakes, rivers)'],['onFalls','Waterfalls'],['onPlanet','Planet and space'],['onPlants','Plants'],['onProps','Rocks and props'],
+  ['onObjects','Objects (shapes, shots, the player)'],['onEffect','Effect object'],['onCar','Car'],['onPrints','Footprints'],['onClouds','Clouds (off = a clear sky)'],['onWeather','Weather'],['onShadows','Shadows'],
+  ['onShafts','Light shafts and spot lights'],['onFlare','Lens flare']];
+GameEngine.schema={ 'Systems on / off (debugging)':Object.fromEntries(GE_SWITCH.map(([k,l])=>[k,{v:true,label:l}])), ...GameEngine.schema };
+Object.assign(GameEngine.schema['Sky & light'],{ skyTop:{type:'color',v:'#ffffff',label:'Sky colour: tint at the top'}, skyHorizon:{type:'color',v:'#ffffff',label:'Sky colour: tint at the horizon'}, skyGain:[1,0,3,.05,'Sky brightness (×)'] });
+Object.assign(GameEngine,{
+  /* the frame's settings with switched-off systems reading as off */
+  sysView(P){ let Q=null; const set=(k,v)=>{ if(!Q) Q=Object.create(P); Q[k]=v; };
+    if(P.onPlants===false) set('plants',false); if(P.onProps===false) set('props',false); if(P.onPrints===false) set('prints',false); if(P.onWeather===false) set('weather','Off');
+    if(P.onShafts===false){ set('shafts',GE_SHAFTS[0]); set('spot',GE_SPOTS[0]); } if(P.onFlare===false) set('flare',GE_FLARES[0]); if(P.onCar===false) set('car',false); if(P.onFalls===false) set('falls',false);
+    if(P.onShadows===false) set('cascades',0); if(P.onClouds===false){ set('coverage',0); set('cloudShadow',0); } if(P.onWater===false) set('planar',false);
+    return Q||P; },
+  /* the sky's two tints, times its brightness: [top, horizon], each r g b */
+  skyTints(P){ const g=P.skyGain??1, a=hex2lin(P.skyTop||'#ffffff'), b=hex2lin(P.skyHorizon||'#ffffff'); return [a.map(v=>v*g),b.map(v=>v*g)]; },
+});
+{ const on=k=>P=>P[k]!==false;
+  Predator.system('terrain',{isOn:on('onTerrain')}); Predator.system('water',{isOn:on('onWater')}); Predator.system('planet',{isOn:P=>P.planet!==false&&P.onPlanet!==false}); Predator.system('vegetation',{isOn:P=>P.plants!==false&&P.onPlants!==false});
+  Predator.system('props',{isOn:P=>P.props!==false&&P.onProps!==false}); Predator.system('decals',{isOn:P=>P.prints!==false&&P.onPrints!==false}); Predator.system('sky',{isOn:on('onClouds')}); Predator.system('lighting',{isOn:on('onShadows')});
+  Predator.system('entities',{isOn:on('onObjects')}); }
 
 /* =====================================================================
    Predator Engine · event bus. Systems never call each other directly: they publish events here, and any system that cares subscribes.
@@ -1450,11 +1479,11 @@ Object.assign(GameEngine,{
   /* one frame: the core runs the pass list (GE_PASSES, plus any pass another file signed in), all sharing the frame context X */
   render(out,P,t){ Predator.render(this,{out,P,t,P0:P}); },
   /* the frame: sizes, sun and sky colours, camera, projection, the director (core) */
-  frameSetup(X){ const {out}=X; let {P}=X; this.pm0(); if(!this._linkDone&&this.veg&&this.veg.ch){ this._linkDone=true; GE._fromLink(); }   /* a scene link (#game_engine&ge=...) is applied once the world is up */ { const v=GE_VIEWS.indexOf(P.view); this.taaOn=P.taa!==false&&(v===0||v===7); }   /* temporal anti-aliasing only in the finished views */ if(!this.H) this.build(P); P=this.playView(P); const N=GE_N, D=Math.PI/180, rsc=(this.pf&&this.pf.rs)||1, w=Math.max(64,Math.round(out.w*rsc)), h=Math.max(64,Math.round(out.h*rsc)), RF=FXR.refl, mix3=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*k); this.sized(w,h);
+  frameSetup(X){ const {out}=X; let {P}=X; this.pm0(); if(!this._linkDone&&this.veg&&this.veg.ch){ this._linkDone=true; GE._fromLink(); }   /* a scene link (#game_engine&ge=...) is applied once the world is up */ { const v=GE_VIEWS.indexOf(P.view); this.taaOn=P.taa!==false&&(v===0||v===7); }   /* temporal anti-aliasing only in the finished views */ if(!this.H) this.build(P); P=this.playView(P); P=this.sysView(P);   /* switched-off systems read as off (pe_switches.js) */ const N=GE_N, D=Math.PI/180, rsc=(this.pf&&this.pf.rs)||1, w=Math.max(64,Math.round(out.w*rsc)), h=Math.max(64,Math.round(out.h*rsc)), RF=FXR.refl, mix3=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*k); this.sized(w,h);
     /* sun, moon and sky colours from the time of day */
     const C=csCelestial(P.hour), sunUp=C.sunEl>-.06, L=sunUp?C.sun:C.moon, se=Math.sin(C.sunEl), day=geSS(-.1,.3,se), dusk=clamp(1-Math.abs(se-.06)*5,0,1)*(sunUp?1:.3);
     const sunC=sunUp?mix3([1,.42,.18],[1,.96,.9],geSS(0,.35,se)).map(v=>v*2.7*geSS(-.03,.12,se)):[.1,.12,.2]; this.sunCol=sunC;
-    const skyT=mix3([.002,.004,.012],[.1,.24,.62],day), skyH=mix3(mix3([.018,.022,.045],[.55,.68,.88],day),[.95,.5,.28],dusk*.75), gnd=mix3([.01,.01,.012],[.1,.1,.09],day), cloud=mix3(mix3([.03,.035,.06],[1.1,1.1,1.15],day),[1,.6,.45],dusk*.7);
+    const skyK=this.skyTints(P), skyT=mix3([.002,.004,.012],[.1,.24,.62],day).map((v,i)=>v*skyK[0][i]), skyH=mix3(mix3([.018,.022,.045],[.55,.68,.88],day),[.95,.5,.28],dusk*.75).map((v,i)=>v*skyK[1][i]),   /* the sky's colour controls tint the top and the horizon (and so the sky light and the fog) */ gnd=mix3([.01,.01,.012],[.1,.1,.09],day), cloud=mix3(mix3([.03,.035,.06],[1.1,1.1,1.15],day),[1,.6,.45],dusk*.7);
     const ambS=mix3(skyT,skyH,.4).map(v=>v*1.1+.004), ambG=gnd.map(v=>v*1.6+.002), fogC=mix3(skyH,skyT,.2); this.ambS=ambS;
     /* camera */
     const kP=geSS(600,4000,P.camDist)*(1-geSS(40000,90000,P.camDist)), a=P.orbit+this.ot, el=Math.max(P.pitch,P.pitch+(72-P.pitch)*kP)*D,   /* between ground and globe the camera is held looking down, so the hand-over at the horizon is not in view */ ta=[P.tx,Math.max(this.hAt(P.tx,P.tz),this.sea>-1e3?0:-1e4)+2,P.tz]; let eye=[ta[0]+Math.sin(a)*Math.cos(el)*P.camDist,ta[1]+Math.sin(el)*P.camDist,ta[2]+Math.cos(a)*Math.cos(el)*P.camDist];
@@ -1468,7 +1497,7 @@ Object.assign(GameEngine,{
     Object.assign(X,{P,N,D,w,h,RF,sunUp,L,sunC,skyT,skyH,gnd,cloud,ambS,ambG,fogC,eye,fov,aspect,zoom,PN,V,cam,alt,Rp,volK,atmK,geoOn,geoK,agl0,Pm,VP,F}); },
   /* pass 'clouds (volumetric sky)' (sky) */
   passClouds(X){ const {P,RF,sunUp,L,sunC,skyT,skyH,gnd,cloud,eye,fov,aspect,cam,volK,F}=X; /* sky: procedural cubemap (skybox, and reflection fallback); optional volumetric clouds drawn by the Cloud Lab engine */
-    const envU={uSunL:L,uSunC:sunC,uSkyT:skyT,uSkyH:skyH,uGnd:gnd,uCloud:cloud,uEnv:{i:sunUp?0:2}}, sig=JSON.stringify(envU);
+    const envU={uSunL:L,uSunC:sunC,uSkyT:skyT,uSkyH:skyH,uGnd:gnd,uCloud:cloud,uNoCloud:P.onClouds===false?1:0,uEnv:{i:sunUp?0:2}}, sig=JSON.stringify(envU);
     if(P.sky===GE_SKY[2]) this.atmSky(P,L,gnd); else if(sig!==this.envSig){ this.envSig=sig; for(let i=0;i<6;i++){ const b=RF.faceBasis(i); pass(this.p.skyGen,{...envU,uRo:[0,0,0],uF:b.f,uR:b.r,uU:b.u,uAspect:1,uZoom:1},this.sky.faces[i]); } this.sky.mip(); }
     let skyMode=1, csR=null; const HW2=Math.max(1800,this.S*2.5), ck=P.cloudScale*420/this.S,   /* the cloud layer keeps its height relative to the world, so a bigger island does not put the camera inside it */  cwind=this.time*30, wk=P.windSpeed/10; if(P.sky===GE_SKY[0]&&volK>.002){ if(!CloudLab3D._ready){ CloudLab3D.init(); CloudLab3D._ready=true; } CloudSurf.init();
       if(CloudSurf.ok){ const skip=!!this.csR&&((F.cloudEvery>1&&this.frameN%F.cloudEvery!==0)||!!(this.uw&&this.uw.under&&this.uw.mode===1));   /* well under the water the sky is only a blur through the surface: the last clouds are reused */ F.csSkip=skip; const r=skip?this.csR:CloudSurf.render({x:eye[0]*ck,z:eye[2]*ck,alt:P.cloudRise?Math.max(eye[1],0)*ck+60:60+1150*(1-Math.exp(-Math.max(eye[1],0)*ck/1150)),B:{f:cam.f,r:cam.r,u:cam.u},fov:aspect>=1?fov:2*Math.atan(Math.tan(fov/2)*aspect)},{cov:P.coverage,hour:P.hour,ev:0,qv:{Low:0,Medium:1,High:2}[P.cloudQ]??0,layers:false,ground:0,time:this.time,wind:cwind,windDir:.336,dt:this.lastDt||.016,grade:false,teleport:!this.csWarm,temporalMin:.06,scale:0,steps:P.cloudMarch,shadow:(P.cloudShadow>0&&(this.frameN%6===0||P.dayRun||this.shSig!==(this.shSig=[P.hour,P.coverage,ck,HW2].join('|'))))?{res:384,half:HW2*ck,alt:60}:null,base:1400,top:9400,K:{},tint:{ground:[.18,.42,.55]}});
@@ -1515,7 +1544,7 @@ Object.assign(GameEngine,{
       uView:{i:view},uBrush:[this.brush[0],this.brush[1],P.brushR,clamp(1.6-bt,0,1)],uPlants:{tex:this.plT},uPlants2:{tex:this.plT2},uClip:{i:0},uClipY:0,uVP:VP,uBake:{i:0},uMac:{tex:RF.dummy2D().tex},uMacD:[0,1,0],uGB:[.35,0],...this.prU(P),uBL:{u4:BL},uNz:{tex:this.noiseTex(),d3:1},uUnder:this.uw&&this.uw.under?1:0,uPom:P.groundPom===GE_POM[2]?0:P.groundPom===GE_POM[1]?1:(F.pomOn?1:0)}; this.pomOn=!!U.uPom; this.swH=U.uSw[0];
     this.nzOn=P.groundNoise===GE_NZ[1]||(P.groundNoise!==GE_NZ[2]&&!this.softGL()); GE_VF=[U.uSpP&&U.uSpP[3]>0?'':'NOSPOT',csR?'':'NOCLOUDSH',U.uFD?'FFTSEA':'',U.uPr?'PRINTS':'',this.nzOn?'NZTEX':''].filter(Boolean).join(',');   /* features off for this whole frame: their code is compiled out (see geUse) */
     this.macTick(P,U,fin); this.wxApply(P,U);   /* weather: haze and a dimmer sun */
-    const world=(U2,refl)=>{ geUse(this.p.terrain,U2); gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT); gl.uniform1i(this.p.terrain.u.uMat,14); gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT2); gl.uniform1i(this.p.terrain.u.uMat2,13); gl.activeTexture(gl.TEXTURE0); gl.bindVertexArray(emptyVAO); { const t=this.gridDraw(stride,refl?this.bucketsVis(FXR.planes(U2.uVP),2):visM,false,LV?this.p.terrain:null,LV); if(!refl) this.tTris=t; } gl.depthMask(true); if(fin) plants(false,U2,refl); };
+    const world=(U2,refl)=>{ geUse(this.p.terrain,U2); gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT); gl.uniform1i(this.p.terrain.u.uMat,14); gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT2); gl.uniform1i(this.p.terrain.u.uMat2,13); gl.activeTexture(gl.TEXTURE0); gl.bindVertexArray(emptyVAO); if(P.onTerrain!==false){ const t=this.gridDraw(stride,refl?this.bucketsVis(FXR.planes(U2.uVP),2):visM,false,LV?this.p.terrain:null,LV); if(!refl) this.tTris=t; } gl.depthMask(true); if(fin) plants(false,U2,refl); };
     this.pm('setup, ground bake');
     Object.assign(X,{LV,BL,UW,U,world}); },
   /* pass 'water reflection (planar)' (water) */
@@ -1528,7 +1557,7 @@ Object.assign(GameEngine,{
   /* pass 'planet, misc' (planet) */
   passPlanet(X){ const {P,zoom,PN,cam,alt,volK,atmK,geoK,csR,ck,wk,U,usePl}=X; /* main pass: sky, terrain, plants → colour + view distance, with depth */
     const g=this.g; gl.disable(gl.DEPTH_TEST);
-    if(PN){ target(g); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); this.planetDraw(P,U,{...PN,volK:csR?volK:0,clFar:Math.max(6000,4*alt),geo:geoK,shellH:2200/ck,bandK:geSS(300,1500,alt),atmK,usePl,wk,refD:V3.nrm([cam.f[0]*zoom+cam.u[0]*.7,cam.f[1]*zoom+cam.u[1]*.7,cam.f[2]*zoom+cam.u[2]*.7])},g); }
+    if(PN){ target(g); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); if(P.onPlanet===false){ gl.clearColor(0,0,0,6e4); gl.clear(gl.COLOR_BUFFER_BIT); } else this.planetDraw(P,U,{...PN,volK:csR?volK:0,clFar:Math.max(6000,4*alt),geo:geoK,shellH:2200/ck,bandK:geSS(300,1500,alt),atmK,usePl,wk,refD:V3.nrm([cam.f[0]*zoom+cam.u[0]*.7,cam.f[1]*zoom+cam.u[1]*.7,cam.f[2]*zoom+cam.u[2]*.7])},g); }
         this.pm('planet, misc');
     Object.assign(X,{g}); },
   /* pass 'sky' (sky) */
@@ -1536,15 +1565,15 @@ Object.assign(GameEngine,{
     this.pm('sky'); },
   /* pass 'terrain, plants, objects' (terrain) */
   passWorld(X){ const {P,PN,Rp,geoOn,VP,F,stride,fin,G0,visM,LV,BL,U,world,g}=X; target(g); gl.enable(gl.DEPTH_TEST); if(!PN) gl.clear(gl.DEPTH_BUFFER_BIT);
-    if(F.prepass&&geoOn){ gl.colorMask(false,false,false,false); geUse(this.p.tDepth,{...G0(),uVP:VP,uStride:{i:stride},uBendR:Rp,uBL:{u4:BL}}); gl.bindVertexArray(emptyVAO); this.gridDraw(stride,visM,false,LV?this.p.tDepth:null,LV); gl.colorMask(true,true,true,true); gl.depthMask(false); }   /* depth first: the heavy terrain shader then runs once per visible pixel */
-    if(geoOn){ world(U,false); if(fin){ this.drawRoads(U); this.rootsDraw(P,U); this.objDraw(false,U,FXR.planes(VP)); this.propsDraw(P,U,false); } }
+    if(F.prepass&&geoOn&&P.onTerrain!==false){ gl.colorMask(false,false,false,false); geUse(this.p.tDepth,{...G0(),uVP:VP,uStride:{i:stride},uBendR:Rp,uBL:{u4:BL}}); gl.bindVertexArray(emptyVAO); this.gridDraw(stride,visM,false,LV?this.p.tDepth:null,LV); gl.colorMask(true,true,true,true); gl.depthMask(false); }   /* depth first: the heavy terrain shader then runs once per visible pixel */
+    if(geoOn){ world(U,false); if(fin){ if(P.onRoads!==false) this.drawRoads(U); this.rootsDraw(P,U); if(P.onObjects!==false) this.objDraw(false,U,FXR.planes(VP)); this.propsDraw(P,U,false); } }
     this.pm('terrain, plants, objects'); },
   /* pass 'water, effect object' (water) */
   passWater(X){ const {P,w,h,RF,zoom,cam,geoOn,VP,fin,visM,U,usePl,g}=X; /* water: one mesh for sea, lakes, rivers and falls, drawn over a copy of the scene it refracts */
     gl.disable(gl.DEPTH_TEST);
     if(fin){ pass(PP.blit,{uSrc:g.T[0]},this.fin); if(geoOn){ gl.enable(gl.DEPTH_TEST);
       geUse(this.p.water,{...U,uScene:g.T[0],uPl:{tex:this.pl.tex},uPlanar:usePl?1:0,uRes:[w,h],uRefD:V3.nrm([cam.f[0]*zoom+cam.u[0]*.7,cam.f[1]*zoom+cam.u[1]*.7,cam.f[2]*zoom+cam.u[2]*.7]),uWCol:hex2lin(P.waterCol),uAbs:P.absorb,uFoamI:P.foam,uFoamV:P.foamSpeed,uRefr:P.refract,uStride:{i:this.wStride},uBL:{u4:ZBL},uFallM:{tex:this.fallMT&&P.falls!==false?this.fallMT:RF.dummy2D().tex}}); RF.bindCube(this.p.water,'uSkyCube',this.sky.tex,12);   /* uFallM: the waterfall cells (ge_falls.js) */
-      target(this.fin); gl.bindVertexArray(emptyVAO); this.gridDraw(this.wStride,visM,true); gl.bindVertexArray(quadVAO); this.orbDraw(P,U); this.wxDraw(P,U,VP); } gl.disable(gl.DEPTH_TEST); this.pm('water, effect object'); } },
+      target(this.fin); gl.bindVertexArray(emptyVAO); if(P.onWater!==false) this.gridDraw(this.wStride,visM,true); gl.bindVertexArray(quadVAO); if(P.onEffect!==false) this.orbDraw(P,U); this.wxDraw(P,U,VP); } gl.disable(gl.DEPTH_TEST); this.pm('water, effect object'); } },
   /* pass 'light shafts, spot beam' (lighting) */
   passShafts(X){ const {P,w,h,eye,aspect,zoom,cam,geoK,fin,U}=X; if(fin){ if(geoK===1) this.lightsDraw(P,U,eye,cam,zoom,aspect,w,h);   /* light shafts and the spot light's beam */
       this.pm('light shafts, spot beam'); } },
@@ -1554,7 +1583,7 @@ Object.assign(GameEngine,{
     Object.assign(X,{scT}); },
   /* pass 'final pass' (renderer) */
   passFinal(X){ const {P,D,w,out,h,RF,sunC,eye,aspect,zoom,PN,cam,alt,volK,geoK,agl0,csR,ck,wk,fin,UW,g,scT}=X; if(fin){ const FL=this.flareU(P,PN?PN.camB:cam,zoom,aspect,PN?[2.85,2.78,2.62]:sunC);
-      if(geoK!==1) this.lxOn=0; geUse(this.p.final,{...FXR.camU(eye,cam,zoom,aspect),...this.lxU(),uScene:scT,uFl:FL.u,uFlC:FL.c,uCl:{tex:csR?CloudSurf.tHist[CloudSurf.hi]:RF.dummy2D().tex},uM:{tex:csR?csR.meter:RF.dummy2D().tex},uSky:csR?this.skyF:{tex:RF.dummy2D().tex},uLens:[P.dof,P.dofFocus,this.pcamPrev?P.motionBlur:0,P.chroma],uPRo:(this.pcamPrev||cam).ro,uPF:(this.pcamPrev||cam).f,uPR:(this.pcamPrev||cam).r,uPU:(this.pcamPrev||cam).u,uFade:csR?Math.max(P.fog,.12)*.0012*(1-geSS(1500,4000,alt)):0,uClK:[volK,PN?Math.max(6000,4*alt):1e9],uPx:[1/w,1/h],uSlab:[1340/ck,9340/ck,csR&&P.cloudRise?1:0,P.aa?1:0],...UW,...this.oceanU(P),uWaveH:P.waveH*wk,uWaveL:P.waveL,uWind:P.wind*D,uTime:this.time,uSunC2:sunC,uUWb:Math.max(7,h*.028),uWT:this.T,uWW:this.W.read,uUWg:[this.S/GE_N,this.S*.5,GE_N,this.wStride],uAE:this.ae??1,uNight:csR?csR.night:0,uDeep:csR?csR.deep:0,uWB:csR?csR.wb:0,uDF:P.distFog>0?[(P.distFog+Math.max(agl0,0)*12)*.3,P.distFog+Math.max(agl0,0)*12]:[0,0],uFogSky:csR?1:0}); RF.bindCube(this.p.final,'uSkyCube',this.sky.tex,12); gl.activeTexture(gl.TEXTURE0); const TA=this.taaOn?this.taaInit(w,h):null; target(TA?TA.cur:out); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); if(TA) this.taaResolve(P,eye,cam,zoom,aspect,scT,out); if(fin) this.aeStep(P,out,this.lastDt||.016); } else pass(PP.blit,{uSrc:g.T[0]},out);
+      if(geoK!==1) this.lxOn=0; geUse(this.p.final,{...FXR.camU(eye,cam,zoom,aspect),...this.lxU(),uSkyTD:(()=>{ if(P.sky===GE_SKY[1]) return [0,0,0]; const k=this.skyTints(P); return [0,1,2].map(i=>(k[0][i]+k[1][i])*.5-1); })(),uScene:scT,uFl:FL.u,uFlC:FL.c,uCl:{tex:csR?CloudSurf.tHist[CloudSurf.hi]:RF.dummy2D().tex},uM:{tex:csR?csR.meter:RF.dummy2D().tex},uSky:csR?this.skyF:{tex:RF.dummy2D().tex},uLens:[P.dof,P.dofFocus,this.pcamPrev?P.motionBlur:0,P.chroma],uPRo:(this.pcamPrev||cam).ro,uPF:(this.pcamPrev||cam).f,uPR:(this.pcamPrev||cam).r,uPU:(this.pcamPrev||cam).u,uFade:csR?Math.max(P.fog,.12)*.0012*(1-geSS(1500,4000,alt)):0,uClK:[volK,PN?Math.max(6000,4*alt):1e9],uPx:[1/w,1/h],uSlab:[1340/ck,9340/ck,csR&&P.cloudRise?1:0,P.aa?1:0],...UW,...this.oceanU(P),uWaveH:P.waveH*wk,uWaveL:P.waveL,uWind:P.wind*D,uTime:this.time,uSunC2:sunC,uUWb:Math.max(7,h*.028),uWT:this.T,uWW:this.W.read,uUWg:[this.S/GE_N,this.S*.5,GE_N,this.wStride],uAE:this.ae??1,uNight:csR?csR.night:0,uDeep:csR?csR.deep:0,uWB:csR?csR.wb:0,uDF:P.distFog>0?[(P.distFog+Math.max(agl0,0)*12)*.3,P.distFog+Math.max(agl0,0)*12]:[0,0],uFogSky:csR?1:0}); RF.bindCube(this.p.final,'uSkyCube',this.sky.tex,12); gl.activeTexture(gl.TEXTURE0); const TA=this.taaOn?this.taaInit(w,h):null; target(TA?TA.cur:out); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); if(TA) this.taaResolve(P,eye,cam,zoom,aspect,scT,out); if(fin) this.aeStep(P,out,this.lastDt||.016); } else pass(PP.blit,{uSrc:g.T[0]},out);
     this.pcamPrev={ro:eye.slice(),f:cam.f,r:cam.r,u:cam.u};
     this.pm('final pass'); },
   /* after the passes: the read-out (gui) */

@@ -7,7 +7,7 @@
 const fs = require('fs'), path = require('path'), acorn = require('acorn'), walk = require('acorn-walk');
 const ROOT = path.dirname(__dirname), E = f => path.join(ROOT, f);
 // file -> system. One line per file; the order is the build order.
-const FILES = [['engine/ge_core.js', 'core'], ['engine/pe_core.js', 'core'], ['engine/pe_spatial.js', 'spatial'], ['engine/pe_log.js', 'log'], ['engine/ge_events.js', 'events'], ['engine/ge_clock.js', 'core'], ['engine/ge_tiers.js', 'tiers'], ['engine/ge_world.js', 'terrain'], ['engine/ge_water.js', 'water'],
+const FILES = [['engine/ge_core.js', 'core'], ['engine/pe_core.js', 'core'], ['engine/pe_spatial.js', 'spatial'], ['engine/pe_log.js', 'log'], ['engine/pe_switches.js', 'core'], ['engine/ge_events.js', 'events'], ['engine/ge_clock.js', 'core'], ['engine/ge_tiers.js', 'tiers'], ['engine/ge_world.js', 'terrain'], ['engine/ge_water.js', 'water'],
   ['engine/ge_plants.js', 'vegetation'], ['engine/ge_render.js', 'renderer'], ['engine/ge_planet.js', 'planet'], ['engine/ge_orbfx.js', 'effects'], ['engine/ge_lights.js', 'lighting'], ['engine/ge_weather.js', 'weather'],
   ['engine/ge_taa.js', 'renderer'], ['engine/ge_texcomp.js', 'materials'], ['engine/ge_api.js', 'api'], ['engine/ge_bookmarks.js', 'camera'], ['engine/ge_ocean.js', 'water'], ['engine/ge_exposure.js', 'renderer'],
   ['engine/ge_under.js', 'water'], ['engine/ge_props.js', 'props'], ['engine/ge_prints.js', 'decals'], ['new_effects67.js', 'player']].filter(f => fs.existsSync(E(f[0])));
