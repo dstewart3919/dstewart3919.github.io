@@ -108,3 +108,7 @@ Built in code by `src/build_weapons.py` (per-sheet settings in `src/weapon_specs
 - Tripod Gatling (`w78_tripodgatling.js`, from weapon sheet 78, human minigun)
 - Scrap Chain Gun (`w79_scrapchaingun.js`, from weapon sheet 79, human minigun)
 - Support Squad Gun (`w80_supportsquadgun.js`, from weapon sheet 80, human light machine gun)
+- Bunker Buster HMG (`w81_bunkerbusterhmg.js`, from weapon sheet 81, human heavy machine gun)
+- Riot Rotary (`w82_riotrotary.js`, from weapon sheet 82, human minigun)
+- Alley SMG (`w83_alleysmg.js`, from weapon sheet 83, human SMG)
+- Courier PDW (`w84_courierpdw.js`, from weapon sheet 84, human PDW)
