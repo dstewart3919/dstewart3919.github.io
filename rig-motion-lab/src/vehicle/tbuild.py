@@ -1,0 +1,9 @@
+"""python src/vehicle/tbuild.py v001 [v002 ...] : build with the category's procedural template (VEHICLE_WORK = output folder)"""
+import sys, os
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+import tmpl, vbuild
+TEMPLATES = {'tanks': 'tmpl_tank', 'cars': 'tmpl_car', 'jets': 'tmpl_jet', 'space-fighters': 'tmpl_jet', 'boats': 'tmpl_boat'}
+if __name__ == '__main__':
+    import importlib
+    for v in sys.argv[1:]:
+        cat = vbuild.rows()[v]['category']; tmpl.build(v, importlib.import_module(TEMPLATES[cat]))

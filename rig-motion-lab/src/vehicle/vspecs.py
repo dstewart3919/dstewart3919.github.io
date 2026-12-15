@@ -1,0 +1,14 @@
+"""Per-category and per-sheet settings for vbuild.py. Keys: length (m), front_left (side view nose at the left), tris (budget), tubes,
+tube_max (share of height/width a tube may be), tube_min (share of length), wheels (rubber slot for dark low faces), glass, glow, glow_hue, glow_sat,
+glow_val, glow_max_blob, hull_views, mirror, tol (silhouette dilation px), n_len (voxels along the length), relief, rough, metal, bare_tubes."""
+LENGTH = {'tanks': 9.5, 'cars': 4.7, 'jets': 18.0, 'space-fighters': 14.0, 'boats': 10.0, 'warships': 60.0, 'capital-ships': 80.0}
+VSPEC = {
+    'v016': dict(side_top_cut=0.62),     # open gull-wing door sticks up above the roof in the side view
+    '_tanks': dict(tris=36000, wheels=True, wheel_kind='road', wheel_r=(0.07, 0.16), wheel_lift=0.2, wheel_same=True, wheel_w=0.07, wheel_out=0.99, arch=False, bare_tubes=True, glass=False, rough=0.6, metal=0.2),
+    '_cars': dict(tris=30000, wheels=True, wheel_r=(0.16, 0.36), wheel_count=2, wheel_w=0.2, tubes=False, metal=0.35, rough=0.4),
+    '_jets': dict(tris=30000, tubes=True, tube_max=0.12, metal=0.3, rough=0.45),
+    '_space-fighters': dict(tris=30000, tubes=True, tube_max=0.12, metal=0.3, rough=0.45),
+    '_boats': dict(tris=30000, tubes=False, metal=0.15, rough=0.45),
+    '_warships': dict(tris=40000, tubes=False, metal=0.2, rough=0.55),
+    '_capital-ships': dict(tris=40000, tubes=False, metal=0.3, rough=0.5),
+}

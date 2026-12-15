@@ -104,3 +104,55 @@ def make(atlas, fg, part_uv, part_hidden, tag, out_dir, model_id=None, glow_stre
     enc = lambda img, q: cv2.imencode('.webp', img, [cv2.IMWRITE_WEBP_QUALITY, q])[1].tobytes()
     out = {'normal': enc(nrm, 90), 'height': enc((h * 255).round().astype(np.uint8), 92), 'glow': enc(emis, 90) if glow.any() else None, 'glow_strength': glow_strength, 'depth': depth, 'coverage': notes['emissiveCoverage']}
     return out
+
+
+# ------------------------------------------------------------------ vehicles (added for src/vehicle; weapons above are unchanged)
+VEHICLE_SLOTS = [  # stable IDs across every vehicle model: (id, group key in the GLB, metallic, roughness, description)
+    ('MAT_V01_hull_paint', 'photo', 0.25, 0.55, 'painted hull, armour, body panels (sheet colour where a view sees the face squarely, else the part colour)'),
+    ('MAT_V02_glass', 'glass', 0.00, 0.06, 'canopy, windscreen, windows, vision blocks'),
+    ('MAT_V03_emissive', 'emis', 0.00, 0.40, 'lights, screens, energy cells, exhaust and thruster glow'),
+    ('MAT_V04_rubber_track', 'rubber', 0.00, 0.90, 'tyres, track links, road-wheel rims'),
+    ('MAT_V05_bare_metal', 'bare', 0.85, 0.35, 'gun barrels, exhaust nozzles, bare steel'),
+    ('MAT_V06_dark_trim', 'trim', 0.10, 0.70, 'bores, intakes, vents, undersides, gaps'),
+    ('MAT_V07_paint_tileable', 'tile', 0.25, 0.55, 'painted faces no sheet view sees squarely: a seamless tile cut from the sheet (own base/normal/height maps, box-projected UVs)'),
+]
+
+def seamless_tile(img, fg, size=256, view_box=None):
+    """a seamless tile cut from the cleanest (most interior) square of a sheet view, mirrored 2x2 so it repeats without seams"""
+    m = (fg > 0).astype(np.uint8)
+    if view_box: x0, y0, x1, y1 = view_box; mm = np.zeros_like(m); mm[y0:y1, x0:x1] = m[y0:y1, x0:x1]; m = mm
+    d = cv2.distanceTransform(m, cv2.DIST_L2, 5); y, x = np.unravel_index(np.argmax(d), d.shape); h = int(max(min(d[y, x] * 0.7, 64), 12))
+    crop = img[max(y - h, 0):y + h, max(x - h, 0):x + h]; t = np.vstack([np.hstack([crop, crop[:, ::-1]]), np.hstack([crop[::-1], crop[::-1, ::-1]])])
+    return cv2.resize(t, (size, size), interpolation=cv2.INTER_AREA)
+
+def tile_maps(tile):
+    """height / normal for a tile (same band-pass as height_map, no silhouette term)"""
+    fg = np.ones(tile.shape[:2], np.uint8) * 255; h = height_map(tile, fg, edge=0.0); return h, normal_map(h)
+
+def make_vehicle(atlas, fg, slot_tris, tag, out_dir, glow_strength=3.0, depth=0.003, warm_glow=False, info=None):
+    """Vehicle side-car: same height / normal / glow method as make(), vehicle slot IDs. slot_tris: {slot id: triangle count}.
+    Writes <out_dir>/textures/<tag>/ and <out_dir>/<tag>.materials.json; returns the GLB images and the glow mask."""
+    import shutil
+    AH, AW = atlas.shape[:2]; td = os.path.join(out_dir, 'textures', tag); shutil.rmtree(td, ignore_errors=True); os.makedirs(td, exist_ok=True)
+    h = height_map(atlas, fg); nrm = normal_map(h); glow = glow_mask(atlas, fg, warm_glow)
+    emis = np.where(glow[..., None], atlas, 0).astype(np.uint8); emis = np.maximum(emis, (_blur(emis.astype(np.float32), 1.5)).astype(np.uint8))
+    files = {'albedo': 'albedo.webp', 'height': 'height.webp', 'normal': 'normal.webp', 'emissive': 'emissive.webp', 'emissive_mask': 'emissive_mask.png'}
+    W = lambda k, img, q=90: cv2.imwrite(os.path.join(td, files[k]), img, [cv2.IMWRITE_WEBP_QUALITY, q] if files[k].endswith('webp') else [cv2.IMWRITE_PNG_COMPRESSION, 9])
+    W('albedo', atlas, 88); W('height', (h * 255).round().astype(np.uint8), 92); W('normal', nrm, 90); W('emissive', emis, 90); W('emissive_mask', glow.astype(np.uint8) * 255)
+    slots = []
+    for sid, key, met, ro, desc in VEHICLE_SLOTS:
+        n = int(slot_tris.get(sid, 0))
+        if not n: continue
+        slots.append({'id': sid, 'glbMaterial': sid, 'triangles': n, 'description': desc,
+                      'pbr': {'baseColorTexture': files['albedo'], 'metallic': met, 'roughness': ro, 'normalTexture': files['normal'], 'heightTexture': files['height'], 'parallaxDepth': depth,
+                              'emissiveTexture': files['emissive'], 'emissiveFactor': [1, 1, 1] if glow.any() else [0, 0, 0], 'emissiveStrength': glow_strength if glow.any() else 0}})
+    notes = {'model': tag, 'status': STATUS, 'about': 'One GLB material per slot, named by its stable ID (the same IDs on every vehicle). Each carries the sheet atlas (TEXCOORD_0), the normal map, '
+             'the height map for parallax occlusion mapping (extras.parallax) and the emissive map (emissiveTexture/emissiveFactor, KHR_materials_emissive_strength); faces no sheet view sees '
+             'squarely use a flat patch of their part colour in the atlas strip, so nothing is smeared.',
+             'parallax': {'method': 'parallax-texture-generator photo path (pbr.height_map): luminance band-pass + silhouette edge fall-off', 'depth': depth, 'units': 'share of the atlas (UV)', 'whiteIsHigh': True},
+             'textureDir': 'textures/' + tag + '/', 'textures': files, 'atlas': {'width': AW, 'height': AH, 'layout': 'the five-view sheet itself, plus a strip of flat part colours at the bottom'},
+             'emissiveCoverage': round(float(glow.sum()) / max(int((fg > 0).sum()), 1), 4), 'slots': slots}
+    if info: notes.update(info)
+    json.dump(notes, open(os.path.join(out_dir, tag + '.materials.json'), 'w'), indent=1)
+    enc = lambda img, q: cv2.imencode('.webp', img, [cv2.IMWRITE_WEBP_QUALITY, q])[1].tobytes()
+    return {'normal': enc(nrm, 90), 'height': enc((h * 255).round().astype(np.uint8), 92), 'glow': enc(emis, 90) if glow.any() else None, 'glow_mask': glow, 'depth': depth}
