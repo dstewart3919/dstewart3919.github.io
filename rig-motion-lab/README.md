@@ -69,3 +69,4 @@ Built in code by `src/build_weapons.py` (per-sheet settings in `src/weapon_specs
 - Prism Blaster (`w38_prismblaster.js`, from weapon sheet 38, tech pistol)
 - Boneripper (`w39_boneripper.js`, from weapon sheet 39, monster rifle)
 - Hornspike (`w40_hornspike.js`, from weapon sheet 40, monster sniper)
+- Maw Shotgun (`w41_mawshotgun.js`, from weapon sheet 41, monster shotgun)
