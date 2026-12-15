@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Camera systems lab</title>
+<meta name="claude:search" content="A 3D camera rig tool: a supercar or hypercar laps a hill circuit with a jump and a hairpin while you cut between every racing and broadcast camera, from bumper, hood, cockpit, side, mirror and wheel mounts to chase, loose chase, a left-behind camera, drone, helicopter, fly-on-rail, trackside TV towers, a dolly rail and an auto director. Each rig has sliders, with picture-in-picture and a multi-view wall. A dark broadcast-switcher interface over a full-screen WebGL view.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a broadcast production switcher: terse labels, numbered cameras, a red tally on whatever is live.
+   IDEA: the camera control unit of a TV truck at a race: program, preview, multi-view wall.
+   PICTURE: the 3D circuit itself, full-bleed; the UI is a thin glass rail on top of it.
+   COLOUR and TYPE: black glass, white type, tally red for program, preview green for the PiP. Barlow Semi Condensed + Barlow.
+   LAYOUT: canvas fills the screen; HUD top-left, map top-right, switcher along the bottom; tune panel is a sheet on phones, a side rail above 900px. */
+:root{color-scheme:dark;--glass:rgba(10,11,13,.74);--glass2:rgba(22,24,28,.86);--ink:#f3f4f5;--dim:#9ba1a8;--line:rgba(255,255,255,.13);--pgm:#ff3b30;--pvw:#34d058;--ui:"Barlow Semi Condensed","Arial Narrow",system-ui,sans-serif;--num:"Barlow",system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;background:#0b0c0e;color:var(--ink);font:15px/1.4 var(--ui);overflow:hidden;overscroll-behavior:none}
+button{font:inherit;color:inherit}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#app{position:fixed;inset:0;display:flex}
+#stage{position:relative;flex:1 1 auto;overflow:hidden}
+#gl{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
+.hud{position:absolute;pointer-events:none;text-shadow:0 1px 3px rgba(0,0,0,.6)}
+#cam{left:14px;top:12px;right:150px;display:flex;flex-direction:column;gap:3px}
+#cam .row{display:flex;align-items:center;gap:9px}
+#tally{width:12px;height:12px;border-radius:50%;background:var(--pgm);box-shadow:0 0 10px var(--pgm);flex:none}
+#camNo{font:600 13px var(--num);letter-spacing:.02em;color:#fff;background:var(--pgm);border-radius:3px;padding:1px 6px;font-variant-numeric:tabular-nums}
+#camName{font-weight:700;font-size:22px;line-height:1.05;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#camHint{color:#d6d9dc;font-size:14px;max-width:46ch;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#info{right:12px;top:10px;display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+#map{width:132px;height:100px;display:block;border-radius:6px;background:rgba(10,11,13,.5);border:1px solid var(--line)}
+#speed{font:600 24px var(--num);font-variant-numeric:tabular-nums;line-height:1}
+#speed b{font-weight:600}
+#speed small{font:500 12px var(--ui);color:var(--dim);margin-left:3px}
+#lap{font:500 13px var(--num);color:#d6d9dc;font-variant-numeric:tabular-nums;white-space:nowrap}
+#flash{left:50%;top:22%;transform:translateX(-50%);background:var(--glass);border:1px solid var(--line);border-radius:6px;padding:7px 14px;font-weight:600;font-size:17px;white-space:nowrap;opacity:0;transition:opacity .25s}
+#flash.on{opacity:1}
+#pipBox{position:absolute;border:2px solid var(--pvw);border-radius:4px;pointer-events:auto;cursor:pointer;display:none}
+#pipBox span{position:absolute;left:0;top:0;background:var(--pvw);color:#04140a;font:600 12px var(--ui);padding:1px 6px;border-radius:0 0 4px 0;white-space:nowrap}
+#gridLabels{position:absolute;inset:0;pointer-events:none}
+#gridLabels div{position:absolute;pointer-events:auto;cursor:pointer;border:1px solid rgba(255,255,255,.18)}
+#gridLabels div.pgm{border:2px solid var(--pgm)}
+#gridLabels span{position:absolute;left:6px;top:5px;background:var(--glass);font:600 13px var(--ui);padding:1px 7px;border-radius:3px;white-space:nowrap}
+#gridLabels div.pgm span{background:var(--pgm)}
+#tags{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+#tags b{position:absolute;transform:translate(-50%,-130%);font:600 12px var(--ui);background:var(--glass);border:1px solid var(--line);padding:1px 6px;border-radius:3px;white-space:nowrap;pointer-events:auto;cursor:pointer}
+#tags b.sel{background:var(--pvw);color:#04140a;border-color:var(--pvw)}
+</style>
+<div id="app">
+  <div id="stage">
+    <canvas id="gl" tabindex="0" aria-label="3D view of the car on the circuit. Drag to orbit when the orbit camera is live."></canvas>
+    <div id="tags"></div>
+    <div id="gridLabels"></div>
+    <div id="pipBox" role="button" aria-label="Swap preview with program"><span id="pipName">Preview</span></div>
+    <div class="hud" id="cam">
+      <div class="row"><i id="tally"></i><span id="camNo">01</span><b id="camName">Loading</b></div>
+      <div id="camHint">Building the circuit…</div>
+    </div>
+    <div class="hud" id="info"><canvas id="map" width="264" height="200" aria-hidden="true"></canvas><div id="speed"><b id="spd">0</b><small>km/h</small></div><div id="lap">Lap 1 · 0:00.0</div></div>
+    <div class="hud" id="flash" role="status"></div>
+<style>
+#switcher{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(transparent,rgba(5,6,8,.78) 34%);padding:22px 10px max(10px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:7px}
+#bar1{display:flex;align-items:center;gap:6px}
+#groups{display:flex;gap:4px;flex:1;overflow-x:auto;scrollbar-width:none}
+#groups::-webkit-scrollbar,#chips::-webkit-scrollbar{display:none}
+.tab{flex:none;background:none;border:0;border-bottom:2px solid transparent;color:var(--dim);font-weight:600;font-size:15px;padding:6px 8px;cursor:pointer;white-space:nowrap;min-height:36px}
+.tab[aria-selected="true"]{color:#fff;border-bottom-color:#fff}
+.tool{background:var(--glass2);border:1px solid var(--line);border-radius:6px;min-width:40px;height:38px;padding:0 9px;cursor:pointer;font-weight:600;font-size:14px;display:flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap}
+.tool[aria-pressed="true"]{border-color:#fff;background:#2b2f35}
+.tool svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#chips{display:flex;gap:6px;overflow-x:auto;scroll-snap-type:x proximity;padding-bottom:2px}
+.chip{flex:none;scroll-snap-align:start;background:var(--glass2);border:1px solid var(--line);border-radius:6px;min-height:46px;padding:5px 11px 5px 8px;cursor:pointer;display:flex;align-items:center;gap:8px;position:relative;text-align:left}
+.chip .n{font:600 12px var(--num);color:var(--dim);font-variant-numeric:tabular-nums}
+.chip .t{font-weight:600;font-size:15px;white-space:nowrap}
+.chip.pgm{border-color:var(--pgm);background:#3a1210}
+.chip.pgm .n{color:#fff}
+.chip.pgm::before{content:"";position:absolute;left:-1px;right:-1px;top:-1px;height:3px;background:var(--pgm);border-radius:6px 6px 0 0}
+.chip.pvw{border-color:var(--pvw)}
+.chip.pvw::after{content:"";position:absolute;right:5px;top:5px;width:6px;height:6px;border-radius:50%;background:var(--pvw)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #fff;outline-offset:2px}
+@media (max-width:600px){.tab{font-size:14px;padding:6px 4px}.tool{min-width:38px;padding:0 6px}#bar1{gap:5px}#bSlow{display:none}.tool .lbl{display:none}#switcher{padding-left:8px;padding-right:8px}}
+</style>
+    <nav id="switcher" aria-label="Camera switcher">
+      <div id="bar1">
+        <div id="groups" role="tablist"></div>
+        <button class="tool" id="bPlay" aria-label="Pause" title="Pause (space)"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+        <button class="tool" id="bSlow" aria-pressed="false" title="Slow motion (S)">½×</button>
+        <button class="tool" id="bPip" aria-pressed="false" title="Picture in picture (P)" aria-label="Picture in picture"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="1"/><rect x="12" y="11" width="7" height="6" fill="currentColor" stroke="none"/></svg><span class="lbl">PiP</span></button>
+        <button class="tool" id="bGrid" aria-pressed="false" title="Multi-view wall (G)"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7"/><rect x="13" y="4" width="7" height="7"/><rect x="4" y="13" width="7" height="7"/><rect x="13" y="13" width="7" height="7"/></svg></button>
+        <button class="tool" id="bTune" aria-pressed="false" aria-controls="panel" title="Tune (T)" aria-label="Tune"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span class="lbl">Tune</span></button>
+      </div>
+      <div id="chips" role="group" aria-label="Cameras"></div>
+    </nav>
+  </div>
+<style>
+#panel{position:absolute;left:0;right:0;bottom:0;max-height:62%;background:rgba(14,15,18,.97);border-top:1px solid var(--line);border-radius:12px 12px 0 0;transform:translateY(105%);transition:transform .22s;display:flex;flex-direction:column;z-index:5}
+#panel.open{transform:none}
+#panel header{display:flex;align-items:center;gap:8px;padding:12px 14px 8px;border-bottom:1px solid var(--line)}
+#panel header h2{margin:0;font-size:20px;font-weight:700;flex:1;line-height:1.1}
+#panel header .tool{height:34px}
+#pBody{overflow-y:auto;padding:6px 14px 18px;display:flex;flex-direction:column;gap:14px}
+.sec h3{margin:8px 0 6px;font-size:14px;font-weight:600;color:var(--dim)}
+.sl{display:grid;grid-template-columns:minmax(0,1fr) 64px;align-items:center;gap:2px 10px;padding:3px 0}
+.sl span{font-size:15px}
+.sl output{font:500 13px var(--num);color:var(--dim);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sl input{grid-column:1/-1}
+input[type=range]{appearance:none;-webkit-appearance:none;width:100%;height:28px;background:none;margin:0;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:3px;background:#3a3f46;border-radius:2px}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;border-radius:50%;background:#fff;margin-top:-8.5px;border:0}
+input[type=range]::-moz-range-track{height:3px;background:#3a3f46}
+input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:#fff;border:0}
+.btns{display:flex;flex-wrap:wrap;gap:6px}
+.btns .tool{height:40px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.note{color:var(--dim);font-size:14px;margin:2px 0 0;max-width:62ch}
+select.tool{appearance:none;-webkit-appearance:none;padding:0 28px 0 10px;background-image:linear-gradient(45deg,transparent 50%,#bbb 50%),linear-gradient(135deg,#bbb 50%,transparent 50%);background-position:calc(100% - 15px) 17px,calc(100% - 10px) 17px;background-size:5px 5px;background-repeat:no-repeat;font-size:15px}
+textarea{width:100%;min-height:90px;background:#090a0c;color:var(--ink);border:1px solid var(--line);border-radius:6px;font:12px/1.4 ui-monospace,Menlo,monospace;padding:8px}
+@media (min-width:900px){
+  #panel{position:relative;transform:none;max-height:none;width:340px;flex:none;border-top:0;border-left:1px solid var(--line);border-radius:0;transition:none}
+  #panel:not(.open){display:none}
+  #cam{right:170px}
+  #map{width:150px;height:114px}
+}
+#loader{position:fixed;inset:0;background:#0b0c0e;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;z-index:9;padding:24px;text-align:center}
+#loader h1{margin:0;font-size:30px;font-weight:700;line-height:1.05}
+#loader p{margin:0;color:var(--dim);max-width:46ch}
+#bar{width:min(320px,80vw);height:4px;background:#24272c;border-radius:2px;overflow:hidden}
+#bar i{display:block;height:100%;width:0;background:#fff;transition:width .2s}
+#lmsg{font:500 14px var(--num);color:#d6d9dc;min-height:20px}
+</style>
+  <aside id="panel" aria-label="Tune">
+    <header><h2 id="pTitle">Tune</h2><button class="tool" id="bReset" title="Reset this camera">Reset</button><button class="tool" id="bClose" aria-label="Close">✕</button></header>
+    <div id="pBody">
+      <div class="sec"><h3 id="pCamH">Camera</h3><p class="note" id="pCamHint"></p><div id="pParams"></div></div>
+      <div class="sec"><h3>Switching</h3>
+        <div class="seg" id="segCut"><button class="tool" data-cut="cut">Hard cut</button><button class="tool" data-cut="blend">Smooth blend</button></div>
+        <div class="sl"><span>Blend time</span><output id="oBlend"></output><input type="range" id="rBlend" min="0.2" max="3" step="0.1"></div>
+        <div class="btns" style="margin-top:6px"><label class="tool" for="sPip" style="gap:8px">PiP shows</label><select class="tool" id="sPip"></select></div>
+        <div class="btns" style="margin-top:6px"><button class="tool" id="bRig" aria-pressed="false">Show mounts and rails</button><button class="tool" id="bKit" aria-pressed="true">Flying cameras in shot</button></div>
+      </div>
+      <div class="sec"><h3>Waterfalls</h3>
+        <div class="seg" id="segWater"><button class="tool" data-w="0">Natural</button><button class="tool" data-w="1">Anime</button><button class="tool" data-w="2">Silky</button><button class="tool" data-w="3">Glow</button></div>
+        <div class="btns" style="margin-top:6px"><button class="tool" id="bSkipFalls">Skip to the falls</button></div>
+        <p class="note">Three falls drop 43 m into the pool beside the main straight. The Falls backdrop and Waterfall flyby cameras film them; the director cuts to the backdrop as the car passes.</p>
+      </div>
+      <div class="sec"><h3>Drive</h3>
+        <div class="btns"><select class="tool" id="sCar" aria-label="Car"></select></div>
+        <div class="sl"><span>Time scale</span><output id="oSpeed"></output><input type="range" id="rSpeed" min="0.1" max="2" step="0.05"></div>
+        <div class="sl"><span>Camera shake</span><output id="oShake"></output><input type="range" id="rShake" min="0" max="2" step="0.05"></div>
+        <div class="btns"><button class="tool" id="bSpin">Spin out</button><button class="tool" id="bDrop">Drop the camera</button><button class="tool" id="bJumpSlo" aria-pressed="true">Slow-mo jumps</button><button class="tool" id="bToJump">Skip to the jump</button></div>
+        <p class="note">Spin out waits for the next corner. The left-behind camera and the director react to the jump and to spins on their own.</p>
+      </div>
+      <div class="sec"><h3>Settings</h3>
+        <div class="btns"><button class="tool" id="bCopy">Copy camera settings</button><button class="tool" id="bPaste">Paste settings…</button><button class="tool" id="bAll">Reset all</button></div>
+        <textarea id="tPaste" hidden placeholder="Paste camera settings JSON here, then Apply"></textarea>
+        <div class="btns"><button class="tool" id="bApply" hidden>Apply</button></div>
+        <p class="note" id="pNote">Settings are kept in this browser. Roads, grass and gravel come from the Parallax Texture Generator, made live when the page opens.</p>
+      </div>
+    </div>
+  </aside>
+</div>
+<div id="loader"><h1>Camera systems lab</h1><p>Every racing and broadcast camera rig on one car and one circuit, past the waterfalls.</p><div id="bar"><i></i></div><div id="lmsg">Starting…</div></div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
