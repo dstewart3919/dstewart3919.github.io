@@ -90,3 +90,7 @@ Built in code by `src/build_weapons.py` (per-sheet settings in `src/weapon_specs
 - Hand Cannon .600 (`w59_handcannon600.js`, from weapon sheet 59, human pistol)
 - Patrol Revolver (`w60_patrolrevolver.js`, from weapon sheet 60, human pistol)
 - Wasteland Zip Pistol (`w61_wastelandzippistol.js`, from weapon sheet 61, human pistol)
+- Skirmisher Dual-Stack (`w62_skirmisherdualstack.js`, from weapon sheet 62, human pistol)
+- Riot Pump (`w63_riotpump.js`, from weapon sheet 63, human shotgun)
+- Coach Gun (`w64_coachgun.js`, from weapon sheet 64, human shotgun)
+- Drum Sweeper (`w66_drumsweeper.js`, from weapon sheet 66, human shotgun)
