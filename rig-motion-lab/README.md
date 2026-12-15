@@ -70,3 +70,4 @@ Built in code by `src/build_weapons.py` (per-sheet settings in `src/weapon_specs
 - Boneripper (`w39_boneripper.js`, from weapon sheet 39, monster rifle)
 - Hornspike (`w40_hornspike.js`, from weapon sheet 40, monster sniper)
 - Maw Shotgun (`w41_mawshotgun.js`, from weapon sheet 41, monster shotgun)
+- Chitin Sting (`w42_chitinsting.js`, from weapon sheet 42, monster SMG)
