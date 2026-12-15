@@ -53,6 +53,10 @@ for f in ['new_effects66.js', 'new_effects67.js', 'new_effects68.js', 'fxr_lib.j
     if os.path.exists(os.path.join(ROOT, f)): shutil.copy(os.path.join(ROOT, f), os.path.join(SITE, 'fx-lab/src', os.path.basename(f)))
 for f in ['build.py', 'ge_index.py', 'ge_test.cjs', 'ge_server.cjs', 'ge.py', 'ge_diff.py', 'ge_find.py', 'release.py', 'ge_api.md', 'ge_farm.cjs', 'ge_farm_diff.py', 'ge_owners.cjs', 'ge_passes.cjs']:
     if os.path.exists(os.path.join(HERE, f)): shutil.copy(os.path.join(HERE, f), os.path.join(SITE, 'fx-lab/src/tools'))
+# asset packs added since the last release (cv/ is large, so only files the site does not have yet are copied)
+for f in glob.glob(os.path.join(ROOT, 'cv', '**', '*'), recursive=True):
+    rel = os.path.relpath(f, ROOT); dst = os.path.join(SITE, 'fx-lab', rel)
+    if os.path.isfile(f) and not os.path.exists(dst): os.makedirs(os.path.dirname(dst), exist_ok=True); shutil.copy(f, dst)
 sh('git add -A fx-lab', cwd=SITE)
 if not sh('git status --porcelain', cwd=SITE): print('nothing changed on the site'); sys.exit()
 open('/tmp/commit_msg', 'w').write('FX Lab v%s: %s\n\n%s\n' % (ver, msg, ATTR))

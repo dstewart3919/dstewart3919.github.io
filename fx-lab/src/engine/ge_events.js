@@ -16,11 +16,13 @@
      entity.added    {id, kind}   entity.removed {id}
      asset.loaded    {id}
      tier.change     {tier, auto, why, gpu}
+     vehicle.jump    {at, speed}   vehicle.land {at, airtime, height, impact}   vehicle.spin {at, speed}   vehicle.spinEnd {at}   vehicle.lap {lap, time}
+     camera.cut      {rig, label}   a car camera rig cut (ge_cams.js)
    ===================================================================== */
 /* the debug switch (top left of the page, or GE.debug()): off, no debugging feature runs (read-outs, the event log, profiling read-out);
    error catching is not behind it. Remembered per browser. */
 let PE_DEBUG=(()=>{ try{ return localStorage.getItem('pe_debug')==='1'; }catch(e){ return false; } })();
-const GE_EVENTS=['footstep','impact','shot','splash','material.change','weather.change','time.change','state.change','entity.added','entity.removed','asset.loaded','tier.change'];
+const GE_EVENTS=['footstep','impact','shot','splash','material.change','weather.change','time.change','state.change','entity.added','entity.removed','asset.loaded','tier.change','vehicle.jump','vehicle.land','vehicle.spin','vehicle.spinEnd','vehicle.lap','camera.cut'];
 class PEEvents{
   constructor(){ this.subs=new Map(); this.q=[]; this.log=[]; this.count={}; this.frame=0; this.warned=new Set(); }
   on(name,fn){ this.known(name); let a=this.subs.get(name); if(!a) this.subs.set(name,a=[]); a.push(fn); return ()=>this.off(name,fn); }

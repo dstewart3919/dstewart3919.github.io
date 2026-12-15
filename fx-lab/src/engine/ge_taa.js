@@ -22,7 +22,7 @@ Object.assign(GameEngine,{
     return T; },
   /* blend this frame (in T.cur) with the history, write the result to the history and to out */
   taaResolve(P,eye,cam,zoom,aspect,scT,out){ const T=this.taa, prev=this.pcamPrev||{ro:eye,f:cam.f,r:cam.r,u:cam.u},
-      far=Math.hypot(eye[0]-prev.ro[0],eye[1]-prev.ro[1],eye[2]-prev.ro[2])>Math.max(30,(P.camDist||10)*.5);   /* a jump: start again */
+      far=this.taaCut||Math.hypot(eye[0]-prev.ro[0],eye[1]-prev.ro[1],eye[2]-prev.ro[2])>Math.max(30,(P.camDist||10)*.5); this.taaCut=false;   /* a camera cut (rigs) starts again too */   /* a jump: start again */
     pass(T.prog,{...FXR.camU(eye,cam,zoom,aspect),uCur:{tex:T.cur.tex},uHist:{tex:T.a.tex},uScene:{tex:scT.tex||scT},uPRo:prev.ro,uPF:prev.f,uPR:prev.r,uPU:prev.u,uPx:[1/T.w,1/T.h],uBlend:T.valid&&!far?(P.taaBlend??.88):0},T.b);
     pass(PP.blit,{uSrc:T.b.tex},out); const t=T.a; T.a=T.b; T.b=t; T.valid=true; }
 });

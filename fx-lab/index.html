@@ -4941,7 +4941,7 @@ const SmokeBox = {
 
 </script>
 <script src="fxlab-lib.js?v=1b43928f"></script>
-<script src="fxlab-engine.js?v=b63e3923"></script>
+<script src="fxlab-engine.js?v=3d990546"></script>
 <script>
 /* =====================================================================
    REGISTRY + STATE
@@ -5127,36 +5127,26 @@ let rsT=0; window.addEventListener('resize',()=>{ clearTimeout(rsT); rsT=setTime
    ===================================================================== */
 try{ initPost(); }catch(e){ showErr(e.message); throw e; }
 switchTo(cur); if(bootAlias&&cur.presets&&cur.presets[bootAlias[1]]) applyPreset(cur.presets[bootAlias[1]]);
-let last=performance.now(), simT=0, fAcc=0, fN=0, hold=false;
+let last=performance.now(), simT=0, fAcc=0, fN=0;
 let warm=+(new URLSearchParams(location.search).get('warm')||0); // dev: pre-simulate N steps (headless testing)
 const hud=$('#hud');
 { const cb=$('#dbg'); if(cb){ cb.checked=typeof PE_DEBUG!=='undefined'&&PE_DEBUG; cb.onchange=()=>{ if(typeof GameEngine!=='undefined'&&GameEngine.setDebug) GameEngine.setDebug(cb.checked); else window.PE_DEBUG=cb.checked; }; } }   /* the debug switch, top left */
-/* one frame: step the effect by dt (when asked), draw it, run the post chain */
-function drawFrame(dt,step){
-  const S=state[cur.id];
-  if(step){ simT+=dt; cur.update&&cur.update(dt,simT,S.fx); }
-  const q=S.fx.quality;
-  if(q&&q<1){ const w=Math.max(8,Math.round(rw*q)),h=Math.max(8,Math.round(rh*q));
-    if(!lowF||lowF.w!==w||lowF.h!==h){ lowF&&lowF.dispose(); lowF=fbo(w,h); }
-    cur.render(lowF,S.fx,simT); pass(PP.blit,{uSrc:lowF},scene);
-  } else cur.render(scene,S.fx,simT);
-  runPost(S.post,simT,cur.light&&cur.light(S.fx));
-}
 function frame(now){
   const dt=Math.max(0,Math.min(.05,(now-last)/1000)); last=now; // a rAF stamp can precede the setup clock: never step backwards
-  if(hold){ requestAnimationFrame(frame); return; }   /* frames are being stepped by hand (FXHost.step): the loop only keeps its clock */
   fAcc+=dt; fN++; if(fAcc>.5){ hud.textContent=`${Math.round(fN/fAcc)} fps · ${rw}×${rh}`+(cur.hud&&(typeof PE_DEBUG==='undefined'||PE_DEBUG)?'\n'+cur.hud():'');   /* the effect's read-out only with Debug on */ fAcc=0; fN=0; }
+  const S=state[cur.id];
   try{
-    for(;warm>0;warm--){ simT+=1/60; cur.update&&cur.update(1/60,simT,state[cur.id].fx); }
-    drawFrame(dt,!paused);
+    for(;warm>0;warm--){ simT+=1/60; cur.update&&cur.update(1/60,simT,S.fx); }
+    if(!paused){ simT+=dt; cur.update&&cur.update(dt,simT,S.fx); }
+    const q=S.fx.quality;
+    if(q&&q<1){ const w=Math.max(8,Math.round(rw*q)),h=Math.max(8,Math.round(rh*q));
+      if(!lowF||lowF.w!==w||lowF.h!==h){ lowF&&lowF.dispose(); lowF=fbo(w,h); }
+      cur.render(lowF,S.fx,simT); pass(PP.blit,{uSrc:lowF},scene);
+    } else cur.render(scene,S.fx,simT);
+    runPost(S.post,simT,cur.light&&cur.light(S.fx));
   }catch(e){ showErr(e.message); return; }
   requestAnimationFrame(frame);
 }
-/* Stepping frames by hand, for repeatable pictures (the engine's bookmarks and render farm use it): hold(true) stops the loop drawing, step(dt) draws one frame
-   with exactly that time step, clock(t) reads or sets the effect clock, grab() returns the finished frame's pixels (call it straight after step, in the same task). */
-const FXHost={ hold(on){ hold=!!on; last=performance.now(); return hold; }, held(){ return hold; }, step(dt){ drawFrame(dt,true); }, clock(t){ if(t!=null) simT=+t; return simT; }, size(){ return [rw,rh]; },
-  grab(){ const px=new Uint8Array(rw*rh*4); gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.readPixels(0,0,rw,rh,gl.RGBA,gl.UNSIGNED_BYTE,px); return px; } };
-window.FXHost=FXHost;
 requestAnimationFrame(frame);
 </script>
 </body>
