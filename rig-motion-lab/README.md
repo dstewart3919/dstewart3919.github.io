@@ -48,3 +48,4 @@ Built in code by `src/build_weapons.py` (per-sheet settings in `src/weapon_specs
 - Hornet SMG (`w17_hornetsmg.js`, from weapon sheet 17, human SMG)
 - Anvil Cannon (`w18_anvilcannon.js`, from weapon sheet 18, human heavy cannon)
 - Hammerfall (`w19_hammerfall.js`, from weapon sheet 19, human launcher)
+- Sentry .45 (`w20_sentry45.js`, from weapon sheet 20, human pistol)
