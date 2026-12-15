@@ -67,3 +67,4 @@ Built in code by `src/build_weapons.py` (per-sheet settings in `src/weapon_specs
 - Tesla Arc (`w36_teslaarc.js`, from weapon sheet 36, tech rifle)
 - Cryo Projector (`w37_cryoprojector.js`, from weapon sheet 37, tech heavy cannon)
 - Prism Blaster (`w38_prismblaster.js`, from weapon sheet 38, tech pistol)
+- Boneripper (`w39_boneripper.js`, from weapon sheet 39, monster rifle)
