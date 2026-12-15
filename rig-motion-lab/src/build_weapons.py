@@ -1,0 +1,227 @@
+"""Weapons from the 4-view weapon sheets (top and side on the left, front and back on the right), one model each.
+Interpretations of the sheets, not exact replicas. Each model is built in code against its sheet:
+  * the side view is cut out from the light-grey studio background (contact shadows removed) and measured;
+  * the body is a two-sided "pillow" laid over the side outline: its thickness comes from the top view's width at each
+    point along the barrel, rounded off at the edges (thin parts such as claws, prongs and guards get round sections);
+  * the sheet itself is the paint: side view projected on side-facing surfaces, top view on up-facing ones
+    (a "Projected picture" material, ID 7 in MODEL-FORMAT.md), with normal and height maps made by the user's
+    Parallax Texture Generator from that picture (photo mode, used with parallax) and a glow map from the lit strips;
+  * a muzzle flash (mech hardware, glowing) is parked inside the body and moved out only during Fire.
+Bones: root, weapon (grip), flash. Clips: Display, Fire, Inspect.
+Export, occlusion bake and GLB writing come from build_hypercar.export(), as for the other models.
+   python3 build_weapons.py 01 02 ...      (sheets from $WEAPON_SHEETS, scratch files in $WEAPON_WORK)"""
+import sys, os, io, glob, csv, subprocess
+import numpy as np, cv2
+from PIL import Image
+from scipy import ndimage
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+import build_hypercar as H
+from mech_model import PARTS, Fr, cyl
+
+SHEETS = os.environ.get('WEAPON_SHEETS', '/workspace/weapons-library'); WORK = os.environ.get('WEAPON_WORK', '/workspace/repos/weapon-work'); OUT = os.path.dirname(HERE) + '/'
+PTOOL = os.environ.get('PTOOL_RUNNER', os.path.join(WORK, 'run_parallax_tool.py'))     # src/run_parallax_tool.py with its paths pointed at a local copy of the tool
+B = 'weapon'; Y0 = 0.32
+LENGTH = {'pistol': 0.27, 'revolver': 0.30, 'smg': 0.62, 'rifle': 1.0, 'assault rifle': 0.95, 'shotgun': 1.0, 'sniper': 1.3, 'heavy cannon': 1.35, 'launcher': 1.15,
+          'lmg': 1.15, 'minigun': 1.2, 'crossbow': 0.85, 'flamethrower': 1.1, 'carbine': 0.85, 'grenade launcher': 0.8, 'dmr': 1.15}
+
+# ------------------------------------------------------------------ cut-out
+def bgfit(img):
+    lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB).astype(np.float32); Hh, W = lab.shape[:2]
+    yy, xx = np.mgrid[0:Hh, 0:W]; xs = xx / W; ys = yy / Hh; A = np.stack([np.ones_like(xs), xs, ys, xs * xs, ys * ys, xs * ys], -1).reshape(-1, 6)
+    m = np.zeros((Hh, W), bool); m[:12] = m[-12:] = True; m[:, :12] = m[:, -12:] = True
+    for it in range(4):
+        bg = np.zeros_like(lab)
+        for c in range(3):
+            coef, *_ = np.linalg.lstsq(A[m.ravel()], lab[..., c].ravel()[m.ravel()], rcond=None); bg[..., c] = (A @ coef).reshape(Hh, W)
+        m = np.linalg.norm(lab - bg, axis=2) < (8 if it < 3 else 6)
+    return lab, bg
+def segment(img, shadow_dl=115):
+    """Foreground mask: differs from the fitted background, minus soft grey contact shadows (smooth, colourless, darker)."""
+    Hh, W = img.shape[:2]; lab, bg = bgfit(img); dL = lab[..., 0] - bg[..., 0]; dC = np.hypot(lab[..., 1] - bg[..., 1], lab[..., 2] - bg[..., 2]); L = lab[..., 0]
+    mu = cv2.GaussianBlur(L, (0, 0), 1.5); sd = np.sqrt(np.maximum(cv2.GaussianBlur(L * L, (0, 0), 1.5) - mu * mu, 0)); sdb = cv2.GaussianBlur(sd, (0, 0), 2)
+    m1 = cv2.GaussianBlur(L, (0, 0), 0.8); sd1 = cv2.GaussianBlur(np.sqrt(np.maximum(cv2.GaussianBlur(L * L, (0, 0), 0.8) - m1 * m1, 0)), (0, 0), 0.7)
+    shadow = ((dC < 3.5) & (dL < -5) & (dL > -shadow_dl) & (sdb < 7)) | ((dC < 7) & (dL < -5) & (dL > -0.8 * shadow_dl) & ((sdb < 4.5) | (sd1 < 1.6)))
+    fg = (((np.abs(dL) > 14) | (dC > 7)) & ~shadow).astype(np.uint8)
+    fg = cv2.morphologyEx(fg, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)); fg = cv2.morphologyEx(fg, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    soft = (dC < 10) & (dL < -3) & (dL > -125) & (sdb < 9)                       # contact shadow still touching the underside: trim it column by column from below
+    for x in range(W):
+        ys = np.nonzero(fg[:, x])[0]
+        for y in ys[::-1]:
+            if not soft[y, x]: break
+            fg[y, x] = 0
+    fg = cv2.morphologyEx(fg, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)); fg = cv2.morphologyEx(fg, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
+    inv = (1 - fg).astype(np.uint8); n, lb, st, _ = cv2.connectedComponentsWithStats(inv, 4); dd = np.abs(dL) + dC
+    for i in range(1, n):                                                       # fill pale enclosed patches; keep real holes (trigger guards) that show background
+        x, y, w, h, a = st[i]
+        if x == 0 or y == 0 or x + w >= W or y + h >= Hh: continue
+        if a < 40 or np.median(dd[lb == i]) > 10: fg[lb == i] = 1
+    return fg, sdb
+def views(fgs):
+    fg, sdb = fgs
+    Hh, W = fg.shape; n, lb, st, cen = cv2.connectedComponentsWithStats(fg, 8); blobs = [(st[i, 4], i) for i in range(1, n) if st[i, 4] > 300]
+    def pick(cond):
+        c = [(a, i) for a, i in blobs if cond(cen[i])]
+        if not c: return None
+        i = max(c)[1]; keep = lb == i; x, y, w, h = st[i, :4]
+        for a, j in blobs:                                                      # detached bits inside the same box (prong tips)
+            xj, yj, wj, hj = st[j, :4]
+            if j != i and cond(cen[j]) and xj > x - 25 and xj + wj < x + w + 25 and yj > y - 25 and yj + hj < y + h + 25 and a > 60 and sdb[lb == j].mean() > 8: keep |= lb == j
+        return keep.astype(np.uint8)
+    xl = W * 0.70
+    return dict(side=pick(lambda c: c[0] < xl and c[1] > Hh * 0.45), top=pick(lambda c: c[0] < xl and c[1] < Hh * 0.55))
+def bbox(m):
+    ys, xs = np.nonzero(m); return xs.min(), xs.max(), ys.min(), ys.max()
+
+# ------------------------------------------------------------------ the model
+def prof(t, p): return np.clip(1 - (1 - np.clip(t, 0, 1)) ** p, 0, 1) ** (1 / p)
+def build_weapon(spec):
+    sheet = spec['sheet']; img = cv2.imread(sheet); Hh, W = img.shape[:2]
+    v = views(segment(img, spec.get('shadow_dl', 115))); side, top = v['side'], v['top']
+    if spec.get('side_cut'): side[:, :spec['side_cut'][0]] = 0; side[:, spec['side_cut'][1]:] = 0
+    sx0, sx1, sy0, sy1 = bbox(side); tx0, tx1, ty0, ty1 = bbox(top)
+    colh = side.sum(0)[sx0:sx1 + 1].astype(float); k = max(len(colh) // 7, 4)
+    muzzle = spec.get('muzzle') or ('left' if colh[:k].mean() < colh[-k:].mean() else 'right'); sgn = 1.0 if muzzle == 'left' else -1.0
+    SPX = spec['length'] / (sx1 - sx0)
+    # top view: half width per side-view column (top view assumed in the same orientation unless top_flip)
+    tw = np.zeros(W); tcn = np.zeros(W)
+    tcols = np.arange(tx0, tx1 + 1); runs = [np.nonzero(top[:, x])[0] for x in tcols]
+    thw = np.array([(r.max() - r.min()) / 2 if len(r) else 0 for r in runs]); tcc = np.array([(r.max() + r.min()) / 2 if len(r) else (ty0 + ty1) / 2 for r in runs])
+    thw = ndimage.median_filter(thw, 9); scale = (sx1 - sx0) / (tx1 - tx0)
+    xs_side = np.arange(W).astype(float); f = np.clip((xs_side - sx0) / (sx1 - sx0), 0, 1)
+    if spec.get('top_flip'): f = 1 - f
+    xt = tx0 + f * (tx1 - tx0); hw_side = np.interp(xt, tcols, thw) * scale * spec.get('width', 1.0); tc_at = np.interp(xt, tcols, tcc)
+    # thickness field over the side outline (pixels)
+    M = side.astype(np.uint8); din = cv2.distanceTransform(M, cv2.DIST_L2, 5); dout = cv2.distanceTransform(1 - M, cv2.DIST_L2, 5)
+    R = ndimage.maximum_filter(din, size=spec.get('win', 31)); Re = np.minimum(R, spec.get('edge', 18.0)); Re = np.maximum(Re, 1.0)
+    wmax = np.minimum(hw_side[None, :], spec.get('round', 1.05) * R + 1.0)
+    X = wmax * prof(din / Re, spec.get('p', 2.4)) * M
+    Wb = cv2.GaussianBlur(M.astype(np.float32), (0, 0), 2.0); X = cv2.GaussianBlur(X.astype(np.float32), (0, 0), 2.0) / np.maximum(Wb, 1e-3) * M
+    sdf = cv2.GaussianBlur((dout - din).astype(np.float32), (0, 0), 1.0); gy, gx = np.gradient(sdf)
+    s = spec.get('step', 2.5); pad = 8
+    gxs = np.arange(sx0 - pad, sx1 + pad + 1e-6, s); gys = np.arange(sy0 - pad, sy1 + pad + 1e-6, s); GX, GY = np.meshgrid(gxs, gys)
+    samp = lambda F, x, y: ndimage.map_coordinates(F, [y, x], order=1, mode='nearest')
+    sd0 = samp(sdf, GX.ravel(), GY.ravel()).reshape(GX.shape); valid = sd0 < 1.2 * s
+    ny, nx = GX.shape; idx = np.arange(nx * ny).reshape(ny, nx)
+    q = np.stack([idx[:-1, :-1], idx[:-1, 1:], idx[1:, 1:], idx[1:, :-1]], -1).reshape(-1, 4)
+    vq = valid.ravel()[q].all(1) & (sd0.ravel()[q].min(1) < 0); q = q[vq]
+    used = np.unique(q); remap = np.full(nx * ny, -1); remap[used] = np.arange(len(used)); q = remap[q]
+    px = GX.ravel()[used].copy(); py = GY.ravel()[used].copy(); outside = sd0.ravel()[used] > 0
+    for _ in range(4):                                                          # pull the outer ring onto the outline
+        d = samp(sdf, px, py); ggx = samp(gx, px, py); ggy = samp(gy, px, py); g2 = np.maximum(ggx ** 2 + ggy ** 2, 1e-4)
+        mv = outside | (np.abs(d) < 0.25 * s) & (d > 0); px[mv] -= (d * ggx / g2)[mv]; py[mv] -= (d * ggy / g2)[mv]
+    xh = samp(X, px, py); xh[outside] = 0.0
+    T1 = np.vstack([q[:, [0, 1, 2]], q[:, [0, 2, 3]]])
+    yaxis = spec.get('axis_y', (sy0 + sy1) / 2); xc = (sx0 + sx1) / 2
+    Zm = sgn * (xc - px) * SPX; Ym = Y0 + (yaxis - py) * SPX
+    n = len(px); V = np.vstack([np.stack([xh * SPX, Ym, Zm], 1), np.stack([-xh * SPX, Ym, Zm], 1)]); T = np.vstack([T1, T1[:, ::-1] + n])
+    fn = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]]); keep = np.linalg.norm(fn, axis=1) > 1e-14; T = T[keep]; fn = fn[keep]
+    N = np.zeros_like(V)
+    for c in range(3): np.add.at(N, T[:, c], fn)
+    N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
+    # atlas: side crop over top crop, each stretched to 1024 x 512
+    cp = 6; cs = (max(sx0 - cp, 0), min(sx1 + cp, W - 1), max(sy0 - cp, 0), min(sy1 + cp, Hh - 1)); ct = (max(tx0 - cp, 0), min(tx1 + cp, W - 1), max(ty0 - cp, 0), min(ty1 + cp, Hh - 1))
+    fgall = np.clip(side.astype(np.uint8) + top.astype(np.uint8), 0, 1); _, lab_ = cv2.distanceTransformWithLabels(1 - fgall, cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
+    fy, fx = np.nonzero(fgall); src = np.zeros((lab_.max() + 1, 2), int)
+    lab_fg = lab_[fy, fx]; src[lab_fg] = np.stack([fy, fx], 1); filled = img[src[lab_, 0], src[lab_, 1]]          # background replaced by the nearest weapon colour, so edges never pick up studio grey
+    AW = 1024; crop = lambda c: cv2.resize(filled[c[2]:c[3] + 1, c[0]:c[1] + 1], (AW, AW // 2), interpolation=cv2.INTER_CUBIC)
+    atlas = np.vstack([crop(cs), crop(ct)])
+    px2 = np.concatenate([px, px]); py2 = np.concatenate([py, py]); xh2 = np.concatenate([xh, -xh])
+    uv_side = np.stack([(px2 - cs[0]) / (cs[1] - cs[0] + 1), (py2 - cs[2]) / (cs[3] - cs[2] + 1) * 0.5], 1)
+    xt2 = np.interp(px2, xs_side, xt); yt2 = np.interp(px2, xs_side, tc_at) + xh2 / scale
+    uv_top = np.stack([(xt2 - ct[0]) / (ct[1] - ct[0] + 1), 0.5 + (yt2 - ct[2]) / (ct[3] - ct[2] + 1) * 0.5], 1)
+    topd = cv2.dilate(top, np.ones((5, 5), np.uint8)); intop = ndimage.map_coordinates(topd.astype(np.float32), [yt2, xt2], order=0, mode='constant') > 0.5
+    fu = fn / np.linalg.norm(fn, axis=1, keepdims=True); istop = (fu[:, 1] > spec.get('top_ny', 0.72)) & intop[T].all(1)       # top view only where it shows the weapon
+    T = np.where(istop[:, None], T + len(V), T); V2 = np.vstack([V, V]); N2 = np.vstack([N, N]); UV = np.vstack([uv_side, uv_top])
+    u = np.unique(T); rm = np.full(len(V2), -1); rm[u] = np.arange(len(u))
+    H.GROUPS['photo'].append(dict(V=V2[u], N=N2[u], T=rm[T], C=np.ones((len(u), 3)), bone=B, UV=UV[u]))
+    # muzzle point (on the axis line, at the front-most column) and a flash parked inside
+    mx = sx0 if muzzle == 'left' else sx1; L = spec['length']; park = -0.35 * L
+    pxk = int(round(xc - sgn * park / SPX)); colp = np.nonzero(side[:, pxk])[0]                    # parked flash sits mid-body at that column
+    my = spec.get('muzzle_y', np.median(colp) if len(colp) else yaxis); mz = sgn * (xc - mx) * SPX; mY = Y0 + (yaxis - my) * SPX
+    fr = 0.025 * min(max(L, 0.4), 1.4); glowc = np.array(spec.get('flash', (1.0, 0.75, 0.35)), float)
+    for a, b, r1, r2 in ((-0.04, 0.0, fr * 0.5, fr), (0.0, 0.12 * L + 0.04, fr, fr * 0.15)):
+        cyl(Fr('flash'), (0, mY, park + a), (0, mY, park + b), r1, glowc, r2=r2, segs=14, bev=0.0, glow=1.0, wear=0.0, tint=0.0)
+    for p in PARTS: p['grp'] = 'hard'
+    grip_x = spec.get('grip_x', sx0 + 0.62 * (sx1 - sx0) if muzzle == 'left' else sx0 + 0.38 * (sx1 - sx0))
+    pivot = np.array([0, Y0 + (yaxis - spec.get('grip_y', yaxis)) * SPX, sgn * (xc - grip_x) * SPX])
+    info = dict(atlas=atlas, muzzle=np.array([0, mY, mz]), park=park, pivot=pivot, SPX=SPX, tris=len(T), muzzle_side=muzzle, size=V.max(0) - V.min(0))
+    return info
+
+def glow_map(atlas, hue=None, sat=0.42, val=0.55, gain=1.0):
+    hsv = cv2.cvtColor(atlas, cv2.COLOR_BGR2HSV).astype(np.float32); hh, ss, vv = hsv[..., 0] * 2, hsv[..., 1] / 255, hsv[..., 2] / 255
+    m = np.clip((ss - sat) / 0.2, 0, 1) * np.clip((vv - val) / 0.25, 0, 1)
+    if hue is not None: dh = np.abs((hh - hue + 180) % 360 - 180); m *= np.clip((28 - dh) / 12, 0, 1)
+    m = cv2.GaussianBlur(m, (0, 0), 0.8); return np.clip(atlas.astype(np.float32) * m[..., None] * gain, 0, 255).astype(np.uint8)
+
+def webp_np(bgr, q):
+    b = io.BytesIO(); Image.fromarray(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)).save(b, 'WEBP', quality=q, method=6); return b.getvalue()
+
+# ------------------------------------------------------------------ clips
+def q_axis(ax, deg):
+    a = np.radians(deg) / 2; ax = np.asarray(ax, float); return np.array([*(ax / np.linalg.norm(ax) * np.sin(a)), np.cos(a)])
+def q_mul(a, b):
+    ax, ay, az, aw = a; bx, by, bz, bw = b
+    return np.array([aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz])
+def clips(info, L, auto=False):
+    ss = H.sstep; TAU = 2 * np.pi; Z3 = np.zeros(3); show = np.array([0, 0, info['muzzle'][2] - info['park'] + 0.005])
+    rx = lambda d: q_axis((1, 0, 0), d); ry = lambda d: q_axis((0, 1, 0), d); rz = lambda d: q_axis((0, 0, 1), d)
+    kick = 0.035 * min(max(L, 0.3), 1.4); shots = [0.3 + 0.12 * i for i in range(5 if auto else 1)]; flash_len = 0.06 if not auto else 0.045
+    def fire(t, d):
+        k = sum(ss(t0, t0 + 0.03, t) * (1 - ss(t0 + 0.05, t0 + (0.1 if auto else 0.45), t)) for t0 in shots); k = min(k, 1.2)
+        lit = any(t0 - 1e-9 <= t < t0 + flash_len - 1e-9 for t0 in shots)
+        return {B: rx(-6 * k)}, {B: np.array([0, 0.004 * k, -kick * k]), 'flash': show if lit else Z3}
+    def inspect(t, d):
+        a = ss(0.0, 0.6, t) * (1 - ss(d - 0.6, d, t)); w = np.sin(TAU * ss(0.6, d - 0.6, t)); return {B: q_mul(rz(55 * a * (0.6 + 0.4 * w)), ry(25 * a * w))}, {B: np.array([0, 0.06 * a, 0]), 'flash': Z3}
+    brk = sorted({x for t0 in shots for x in (t0 - 1e-4, t0, t0 + flash_len - 1e-4, t0 + flash_len)})
+    return [('Display', lambda t, d: ({B: ry(360 * t / d)}, {B: np.array([0, 0.012 * np.sin(TAU * t / d), 0]), 'flash': Z3}), 8.0, dict(loop=True)),
+            ('Fire', fire, 1.6 if auto else 1.2, dict(loop=False, breaks=brk)), ('Inspect', inspect, 3.2, dict(loop=False))]
+
+# ------------------------------------------------------------------ build + export one weapon
+def run_ptool(out, photo):
+    import hashlib, shutil
+    h = hashlib.md5(open(photo, 'rb').read()).hexdigest(); stamp = os.path.join(out, 'source.md5')
+    if glob.glob(out + '/*_normal_gl.png') and os.path.exists(stamp) and open(stamp).read() == h: return
+    shutil.rmtree(out, ignore_errors=True); subprocess.run([sys.executable, PTOOL, out, 'photo=' + photo, 'res=1024'], check=True); open(stamp, 'w').write(h)
+def make(spec):
+    PARTS.clear(); H.GROUPS.clear(); H.GROUPS.update({'photo': []}); H.PHOTO.clear()
+    info = build_weapon(spec); wd = os.path.join(WORK, spec['id']); os.makedirs(wd, exist_ok=True)
+    cv2.imwrite(wd + '/atlas.png', info['atlas']); run_ptool(wd + '/pmat', wd + '/atlas.png')
+    pm = lambda k: cv2.imread(glob.glob(wd + '/pmat/*_' + k + '.png')[0], cv2.IMREAD_UNCHANGED); AH, AW = info['atlas'].shape[:2]
+    nrm = cv2.resize(pm('normal_gl')[..., :3], (AW, AH), interpolation=cv2.INTER_AREA); h = pm('height16').astype(np.float32); h = (h if h.ndim == 2 else h[..., 0]) / (65535 if h.max() > 255 else 255)
+    h = cv2.resize(h, (AW, AH), interpolation=cv2.INTER_AREA); hgt = cv2.cvtColor((np.clip(h, 0, 1) * 255).astype(np.uint8), cv2.COLOR_GRAY2BGR)
+    imgs = [webp_np(info['atlas'], 90), webp_np(nrm, 90), webp_np(hgt, 88)]
+    if spec.get('glow_hue', -1) is not None and spec.get('glow', True):
+        g = glow_map(info['atlas'], spec.get('glow_hue'), spec.get('glow_sat', 0.42), spec.get('glow_val', 0.55)); imgs.append(webp_np(g, 88))
+        cv2.imwrite(wd + '/glow.png', g)
+    rel = 0.0012 / info['SPX']                                                  # 1.2 mm of relief, as a share of the projected picture
+    H.PHOTO.update(images=imgs, depth=[rel / 1024, rel / 1024], normal=spec.get('nscale', 0.45), rough=spec.get('rough', 0.45), metal=spec.get('metal', 0.0), glow=spec.get('glow_strength', 2.2),
+                   name='Projected picture', source='parallax-texture-generator (photo material from weapon sheet %s)' % spec['id'])
+    H.NAMES = ['root', B, 'flash']; H.PARENT = [-1, 0, 1]; H.HEAD = np.array([[0, 0, 0], info['pivot'], [0, info['muzzle'][1], info['park']]], float)
+    H.build = lambda: PARTS
+    H.export(out_name=spec['key'].lower(), js_key=spec['key'], generator='weapon-sheet-builder', mesh_name=spec['mesh'], out_dir=WORK + '/', clips=clips(info, spec['length'], spec.get('auto', False)),
+             mats={'hard': {'name': 'Hardware and lights', 'pbrMetallicRoughness': {'metallicFactor': 0.0, 'roughnessFactor': 0.45}, 'extras': {'procedural': 'mech', 'matScale': 3.0}}})
+    print(spec['id'], spec['name'], 'muzzle', info['muzzle_side'], 'tris', info['tris'], 'size', np.round(info['size'], 3), file=sys.stderr)
+    return info
+
+def sheet_rows():
+    return {r['id'].zfill(2): r for r in csv.DictReader(open(os.path.join(SHEETS, 'prompts.csv')))}
+def sheet_path(i, row):
+    return glob.glob(os.path.join(SHEETS, row['style'], '%s_%s_*.jpg' % (i, row['style'])))[0]
+
+# Per-sheet settings: model id, glow hue (degrees, None = no glow map), section shape, and fixes where the cut-out needs help.
+WEAPONS = {}
+def spec_for(i):
+    row = sheet_rows()[i]; t = row['type'].lower(); slug = os.path.basename(sheet_path(i, row)).split('_', 2)[2][:-4].replace('-', '')
+    s = dict(id=i, name=row['name'], type=t, sheet=sheet_path(i, row), length=LENGTH.get(t, 1.0), key='W%s_%s' % (i, slug.upper()), mesh=row['name'].replace(' ', '').replace('-', ''))
+    pal = row['palette'].lower(); s['glow'] = 'no glow' not in pal
+    for word, hue in GLOW_HUES:                                                 # glow colour named in the sheet's palette
+        if word + ' glow' in pal or word + ' lines' in pal or word + ' lights' in pal: s['glow_hue'] = hue; break
+    else: s['glow_hue'] = None; s['glow'] = s['glow'] and 'glow' in pal
+    s.update(dict(metal=0.15, rough=0.35, p=2.3, edge=24) if row['style'] in ('alien', 'monster') else dict(metal=0.45, rough=0.42, p=3.0, edge=10))
+    s.update(WEAPONS.get(i, {})); return s
+GLOW_HUES = [('toxic green', 95), ('cyan', 185), ('teal', 175), ('green', 110), ('red', 0), ('crimson', 350), ('amber', 38), ('orange', 25), ('yellow', 55), ('gold', 45),
+             ('magenta', 305), ('pink', 320), ('violet', 280), ('purple', 280), ('blue', 215), ('white', None)]
+
+if __name__ == '__main__':
+    from weapon_specs import SPECS; WEAPONS.update(SPECS)
+    for i in sys.argv[1:]: make(spec_for(i.zfill(2)))

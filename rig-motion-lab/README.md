@@ -4,6 +4,8 @@ A WebGL2 model viewer with four workspaces: View, Generate, Rig and Motion. It p
 
 Live: https://dstewart3919.github.io/rig-motion-lab/
 
+This repo is the Lab's own home. The live copy is served from the `rig-motion-lab/` folder of [dstewart3919.github.io](https://github.com/dstewart3919/dstewart3919.github.io). To run it locally, serve this folder (for example `python3 -m http.server`) and open `index.html`.
+
 ## Files
 - `index.html`: layout, styles and all shaders.
 - `viewer.js`: renderer, glTF/GLB loader, GPU skinning (bone matrices in a texture), clip player, scenes, scene rocks and the model list.
@@ -12,7 +14,9 @@ Live: https://dstewart3919.github.io/rig-motion-lab/
 - One `.js` file per model. Each holds a GLB, zlib-compressed and base64-encoded, loaded when the model is first picked.
 
 ## Models
-Dinosaurs (Tyrannosaurus rex, Stegosaurus), Megalodon, hangar mech, starfighter, armoured trooper, walker, hover car, prototype hypercar, silver supercar, battle tank, six hand props (arming sword, winged rune sword, crystal staff, druid staff, energy rifle, energy sword), a hawk, an uncrewed patrol boat and a 30-piece rock set.
+Dinosaurs (Tyrannosaurus rex, Stegosaurus), Megalodon, hangar mech, starfighter, armoured trooper, walker, hover car, prototype hypercar, silver supercar, battle tank, six hand props (arming sword, winged rune sword, crystal staff, druid staff, energy rifle, energy sword), a hawk, an uncrewed patrol boat, an armoured patrol boat and a 30-piece rock set.
+
+Test figure: the X Bot from FX Lab's Cocoon effect, with its built-in clips, the Cocoon dance clips and a hand-keyed Jump. X Bot and its clips are Adobe Mixamo assets (by way of the three.js examples), so Mixamo's terms apply to them, not this repo's licence: they are here to view in the Lab, not to download and reuse on their own.
 
 All models are built by hand in code from reference pictures (for the hawk, two views drawn for it, kept in `src/hawk-reference/`). Image to Statue imprints were used to measure proportions, Rock Smasher supplied the rock shapes (poly-reduced), and Parallax Texture Generator supplied the surface maps (leather, bark, rock, rivets, sci-fi panels and others), applied with parallax.
 
@@ -22,3 +26,20 @@ All models are built by hand in code from reference pictures (for the hawk, two 
 `MODEL-FORMAT.md` sets out the file format, material IDs and texture rules, for other renderers (FX Lab first).
 
 No build step for the viewer itself. The only outside request is Google Fonts.
+
+## Weapons from the weapon sheets
+Built in code by `src/build_weapons.py` (per-sheet settings in `src/weapon_specs.py`) against the 4-view weapon sheets (top and side on the left, front and back on the right). Each one is an interpretation of its sheet, not an exact replica: the side view is cut out from the studio background and its outline traced, the top view sets the thickness along the barrel, and the sheet is projected on as the paint (a Projected picture material) with normal and height maps from the Parallax Texture Generator's photo mode, used with parallax, plus a glow map from the lit strips. A muzzle flash is parked inside and shown only during Fire. Clips: Display, Fire, Inspect. The sheets themselves are not in this repo.
+- Void Lancer (`w01_voidlancer.js`, from weapon sheet 01, alien rifle)
+- Hive Spitter (`w02_hivespitter.js`, from weapon sheet 02, alien shotgun)
+- Crimson Thorn (`w03_crimsonthorn.js`, from weapon sheet 03, alien sniper)
+- Pearl Weaver (`w04_pearlweaver.js`, from weapon sheet 04, alien SMG)
+- Abyss Maw (`w05_abyssmaw.js`, from weapon sheet 05, alien heavy cannon)
+- Spore Launcher (`w06_sporelauncher.js`, from weapon sheet 06, alien launcher)
+- Ember Fang (`w07_emberfang.js`, from weapon sheet 07, alien pistol)
+- Gloam Scythe (`w08_gloamscythe.js`, from weapon sheet 08, alien rifle)
+- Frost Siren (`w09_frostsiren.js`, from weapon sheet 09, alien sniper)
+- Marrow Burst (`w10_marrowburst.js`, from weapon sheet 10, alien shotgun)
+- Nest Warden (`w11_nestwarden.js`, from weapon sheet 11, alien heavy cannon)
+- Silk Needle (`w12_silkneedle.js`, from weapon sheet 12, alien SMG)
+- Tidecaller (`w13_tidecaller.js`, from weapon sheet 13, alien launcher)
+- Breacher 12 (`w15_breacher12.js`, from weapon sheet 15, human shotgun)
