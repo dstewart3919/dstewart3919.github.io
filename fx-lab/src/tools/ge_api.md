@@ -21,7 +21,13 @@ Read this instead of the engine code. From the test client: `python3 tools/ge.py
 | `GE.events(32, 'footstep')` | The last 32 events (all kinds, or one kind), each `{name, frame, data}`, plus counts per kind and the list of kinds. Needs the debug switch on. |
 | `GE.on('weather.change', fn)` / `GE.off(name, fn)` | Subscribe to an event; `on` returns a function that unsubscribes. Kinds: `footstep` (material code under the foot), `shot`, `weather.change`, `time.change`, `state.change` (camera mode, player walk/swim), `entity.added`, `entity.removed`, `tier.change`; `impact`, `splash`, `material.change` and `asset.loaded` are listed for the systems still to come. |
 | `GE.tier()` | The quality tier in use (Extra Low to Super), the setting (Auto or a chosen tier), what Auto would pick, the rendering path, the detail distance, ground parallax, and the device snapshot. Choose a tier with `GE.set({tier:'High'})`. |
-
+| `GE.bookmark('name')` | Save the view on screen as a named bookmark: camera (mode, target, angles, or where the player or the fly camera is), time of day, weather, quality tier and the animation clock. Kept in this browser. `GE.bookmark('name', null)` forgets it. The panel has two buttons for the same thing: "Save this view (bookmark)" and "Next saved view". |
+| `GE.bookmarks()` / `GE.bookmarks(list)` | Every bookmark: yours first, then the 30 standard views (overview, shore, forest, road, underwater, night, storm, the map views...). Standard views name places by what they are (`at:'shore'`), found on whatever world is loaded. Passing a list replaces yours. |
+| `GE.goto('name')` | Go to a bookmark (a name, or a bookmark object). Puts back its camera, time, weather and tier. |
+| `GE.ready(ms)` | Promise of `{ready, waiting, ms}`: resolves when nothing is still being built (textures, plants, ground bake, water), or after `ms` with what is still going. |
+| `GE.shots({views, frames, every, warm, dt, type, thumb, base, water})` | Repeatable pictures. Each view is drawn with a fixed clock, time step and seed while the page's own loop is held, so the same engine gives the same pixels every time. Returns, per view, `{name, ready, frames:[{frame, hash, url}], meta}`: `hash` covers every pixel, `url` is a PNG (or a JPEG with `type` or `thumb`), `meta` has the tier, camera, draw calls, triangles and plant counts. Needs the debug switch on. |
+| `GE.survey(100, seed)` | 100 generated views spread evenly over the map (close, mid, low flight and high, at several times of day), for a wide look at a scene. Pass the result to `GE.shots({views})`. |
+| `GE.seed(n)` | Restart the engine's random number generator. Every system draws from it (bolts, footprints, weather), so the same seed gives the same result. |
 ## Units and frames
 - World units are metres. The island is about 900 m across, centred at 0,0. Up is +y.
 - The camera `orbit` angle is in radians. `pitch` is in degrees.
@@ -31,3 +37,13 @@ Read this instead of the engine code. From the test client: `python3 tools/ge.py
 - Use `GE.keys` before guessing a key name. Use `GE.probe` before taking a screenshot.
 - Turn the debug switch on (`GE.debug(true)`) before reading `GE.probe()` plant counts or `GE.events()`.
 - A fresh browser on a software renderer is picked Extra Low; set `{tier:'Medium'}` to compare with the old defaults.
+
+## The render farm
+
+`node tools/ge_farm.cjs` draws bookmarked views headless and writes one PNG per frame, one sidecar `.json` per view (bookmark, numbers, a hash of every pixel) and `manifest.json`.
+
+- `node tools/ge_farm.cjs` : the 30 standard views, 2 frames each, into `/tmp/ge_farm` (about 6 minutes on the software renderer).
+- `--views shore,forest` picks views by name; `--file views.json` reads bookmarks from a file; `--survey 100` draws 100 generated views; `--thumb 480` writes small JPEGs instead of PNGs.
+- `--frames 3 --every 6` takes 3 pictures 6 frames apart, to show motion. `--set '{"weather":"Storm"}'` changes the scene under every view.
+- `python3 tools/ge_farm_diff.py` compares a run with `tools/farm_baseline` pixel for pixel: `same`, or how much changed and where, with a difference picture per changed frame. `--accept` makes the run the baseline; `--sheet` writes every view on one page.
+- Two runs of an unchanged engine give identical pixels. A change that should not alter the picture (a refactor) must leave every frame identical; a change that should is checked on the sheet and then accepted.

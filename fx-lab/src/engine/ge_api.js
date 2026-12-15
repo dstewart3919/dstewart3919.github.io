@@ -21,9 +21,13 @@
      GE.on(name, fn) / GE.off(name, fn)   subscribe to an event (footstep, shot, weather.change, time.change, state.change...); on returns an off
      GE.debug(on)                    the debug switch: on, the read-outs GE.probe() reads and the event log GE.events() reads are kept; returns the state
      GE.tier()                       the quality tier in use, how it was picked, its rendering path, and the device snapshot
+     GE.bookmark(name) / GE.bookmarks() / GE.goto(name)     named views: camera, time of day, weather, tier and clock (ge_bookmarks.js)
+     GE.ready(ms)                    resolves when nothing is still being built
+     GE.shots({views,frames})        repeatable pictures of bookmarked views: fixed clock, time step and seed; a hash of every pixel
+     GE.survey(n,seed) / GE.seed(n)  n generated views over the map; restart the engine's random numbers
    ===================================================================== */
 const GE={
-  help(){ return 'GE.keys(words) | GE.get(keys) | GE.set({key:value}) | GE.camera({mode,target,dist,pitch,orbit}) | GE.addObject({kind,at,height,size,color,material,mirror,spin}) | GE.objects() | GE.clearObjects() | GE.height(x,z) | GE.water(x,z) | GE.probe() | GE.prints() | GE.profile(frames) | GE.scene() | GE.load(scene) | GE.link() | GE.events(n,name) | GE.on(name,fn) | GE.off(name,fn) | GE.debug(on) | GE.tier()'; },
+  help(){ return 'GE.keys(words) | GE.get(keys) | GE.set({key:value}) | GE.camera({mode,target,dist,pitch,orbit}) | GE.addObject({kind,at,height,size,color,material,mirror,spin}) | GE.objects() | GE.clearObjects() | GE.height(x,z) | GE.water(x,z) | GE.probe() | GE.prints() | GE.profile(frames) | GE.scene() | GE.load(scene) | GE.link() | GE.events(n,name) | GE.on(name,fn) | GE.off(name,fn) | GE.debug(on) | GE.tier() | GE.bookmark(name) | GE.bookmarks() | GE.goto(name) | GE.ready(ms) | GE.shots({views,frames,every,warm}) | GE.survey(n,seed) | GE.seed(n)'; },
   _defs(){ if(this.__d) return this.__d; const D={}, S=GameEngine.schema; for(const g in S) for(const k in S[g]){ if(k==='_note') continue; const d=normDef(S[g][k]); D[k]={...d,group:g}; } return this.__d=D; },
   keys(words){ const D=this._defs(), rx=words?new RegExp(String(words).split(/\s+/).join('|'),'i'):null, out=[];
     for(const k in D){ const d=D[k], row={key:k,group:d.group,label:d.label||k,type:d.type,v:d.v}; if(d.type==='range') Object.assign(row,{min:d.min,max:d.max,step:d.step}); if(d.options) row.options=d.options;
@@ -35,6 +39,7 @@ const GE={
       else if(d.type==='range'){ v=+v; if(!isFinite(v)){ fixed[k]='not a number'; continue; } const c=Math.min(d.max,Math.max(d.min,v)); if(c!==v) fixed[k]=c; v=c; }
       else if(d.type==='bool') v=!!v;
       P[k]=v; done.push(k); if(d.rebuild) rebuild=true; }
+    if(rebuild) GameEngine.setAt=performance.now();   /* a rebuild is on its way (busy() counts it) */
     if(typeof refresh==='function') refresh(done);
     if(typeof changed==='function') done.forEach(k=>changed(k,D[k]));   /* same path as the panel: save, and a debounced rebuild (or resize) for controls that need one */
     else if(rebuild) GameEngine.build(P);

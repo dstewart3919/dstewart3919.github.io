@@ -9,6 +9,7 @@ Object.assign(GameEngine,{
       pbo:[0,1].map(()=>{ const b=gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER,b); gl.bufferData(gl.PIXEL_PACK_BUFFER,16,gl.STREAM_READ); gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null); return b; }),
       prog:geProgram(GE_HEAD+`in vec2 vUv; out vec4 o; uniform sampler2D uSrc;
         void main(){ float s=0.; for(int y=0;y<12;y++) for(int x=0;x<12;x++){ vec3 c=textureLod(uSrc,(vec2(float(x),float(y))+.5)/12.,0.).rgb; s+=log(max(dot(c,vec3(.2126,.7152,.0722)),1e-4)); } o=vec4(exp(s/144.),0.,0.,1.); }`) });
+    if(this.cap) gl.finish();   /* repeatable frames (bookmark shots): every reading has arrived by the next frame, however fast the GPU is */
     for(let k=0;k<2;k++){ const s=A.sync[k]; if(!s) continue; if(gl.clientWaitSync(s,0,0)===gl.TIMEOUT_EXPIRED) continue;   /* a reading that has arrived */
       gl.deleteSync(s); A.sync[k]=null; gl.bindBuffer(gl.PIXEL_PACK_BUFFER,A.pbo[k]); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER,0,A.data); gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);
       const raw=A.data[0]/Math.max(A.ae[k],1e-3); if(Number.isFinite(raw)&&raw>0) A.lum=raw; }
