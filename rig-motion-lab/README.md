@@ -119,3 +119,7 @@ Built in code by `src/build_weapons.py` (per-sheet settings in `src/weapon_specs
 - Urban Cobra PDW (`w89_urbancobrapdw.js`, from weapon sheet 89, human PDW)
 - Fieldmaster Trench SMG (`w90_fieldmastertrenchsmg.js`, from weapon sheet 90, human SMG)
 - Sentinel Battle Rifle (`w91_sentinelbattlerifle.js`, from weapon sheet 91, human battle rifle)
+- Skyfall Carbine (`w92_skyfallcarbine.js`, from weapon sheet 92, human carbine)
+- Tank Hunter AT Launcher (`w93_tankhunteratlauncher.js`, from weapon sheet 93, human launcher)
+- Pyre Flamethrower (`w94_pyreflamethrower.js`, from weapon sheet 94, human flamethrower)
+- Thumper Grenade Launcher (`w96_thumpergrenadelauncher.js`, from weapon sheet 96, human grenade launcher)
