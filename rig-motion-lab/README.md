@@ -50,3 +50,4 @@ Built in code by `src/build_weapons.py` (per-sheet settings in `src/weapon_specs
 - Hammerfall (`w19_hammerfall.js`, from weapon sheet 19, human launcher)
 - Sentry .45 (`w20_sentry45.js`, from weapon sheet 20, human pistol)
 - Marauder DMR (`w21_marauderdmr.js`, from weapon sheet 21, human rifle)
+- Rivet Gun (`w22_rivetgun.js`, from weapon sheet 22, human rifle)
