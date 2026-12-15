@@ -13,7 +13,12 @@ def link(name, verts, faces):
     me = bpy.data.meshes.new(name); me.from_pydata(verts, [], faces); me.update(); ob = bpy.data.objects.new(name, me); col.objects.link(ob); return ob
 
 def fix(ob):
-    bm = bmesh.new(); bm.from_mesh(ob.data); bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-7); bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bmesh.ops.dissolve_degenerate(bm, dist=2e-6, edges=bm.edges); bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-7); bm.to_mesh(ob.data); bm.free()
+    bm = bmesh.new(); bm.from_mesh(ob.data); bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-7); bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bmesh.ops.dissolve_degenerate(bm, dist=2e-6, edges=bm.edges); bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-7)
+    if any(e.is_boundary for e in bm.edges):                     # close tears a boolean left (open boundary loops), then drop loose bits
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=2e-6); bnd = [e for e in bm.edges if e.is_boundary]
+        if bnd: bmesh.ops.holes_fill(bm, edges=bnd, sides=0)
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS'); bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(ob.data); bm.free()
 
 def prism(name, poly, axis, a0, a1):
     """poly: [(p, q)...] in the plane perpendicular to axis ('x','y' or 'z'), extruded from a0 to a1 along the axis"""
@@ -58,6 +63,24 @@ for P in spec['parts']:
             if P.get('plan'):                                     # plan shape from the top view: intersect, so the slab tapers like the top view does
                 zs = [q[1] for q in pl['outer']]; boolean(ob, [prism('p_%s_%d' % (name, k), P['plan'], 'z', min(zs) - 0.01, max(zs) + 0.01)], 'INTERSECT')
             objs.append(ob)
+    elif P['type'] == 'loft':                                     # round section of varying radius (lathe / revolve along the barrel axis): rings [x, z, rl, rz, ly]
+        n = P.get('segs', 48); th = np.arange(n) * 2 * np.pi / n; R = P['rings']; verts = []; faces = []
+        for x, z, rl, rz, ly in R: verts += [(x, ly + rl * math.cos(t), z + rz * math.sin(t)) for t in th]
+        for i in range(len(R) - 1):
+            for j in range(n): faces.append([i * n + j, i * n + (j + 1) % n, (i + 1) * n + (j + 1) % n, (i + 1) * n + j])
+        faces.append(list(range(n))[::-1]); faces.append([(len(R) - 1) * n + j for j in range(n)])
+        ob = link(name, verts, faces); fix(ob); objs.append(ob)
+        if P.get('bore'):
+            b = P['bore']; Rs = sorted(R, key=lambda q: q[0]); end = Rs[0] if b.get('at') == 'min' else Rs[-1]
+            xa_, xb_ = (end[0] - 0.01, end[0] + b['depth']) if b.get('at') == 'min' else (end[0] - b['depth'], end[0] + 0.01)
+            boolean(ob, [prism(name + '_bore', [(end[4] + b['r'] * math.cos(t), end[1] + b['r'] * math.sin(t)) for t in th], 'x', xa_, xb_)])
+    elif P['type'] == 'mesh':                                     # organic sculpt path: a closed surface from the smoothed visual-hull field, decimated to budget
+        ob = link(name, [tuple(v) for v in P['V']], [list(f) for f in P['F']]); fix(ob)
+        if P.get('target_tris') and len(ob.data.polygons) > P['target_tris']:
+            m = ob.modifiers.new('dec', 'DECIMATE'); m.ratio = P['target_tris'] / len(ob.data.polygons); m.use_collapse_triangulate = True; apply_mod(ob, m)
+        if P.get('smooth_iter'):
+            m = ob.modifiers.new('sm', 'CORRECTIVE_SMOOTH'); m.iterations = P['smooth_iter']; m.factor = 0.5; m.use_only_smooth = True; apply_mod(ob, m)
+        objs.append(ob)
     elif P['type'] == 'cyl':
         n = P.get('segs', 40); th = np.arange(n) * 2 * np.pi / n; poly = [(P.get('ly', 0.0) + P['rl'] * math.cos(t), P['rz'] * math.sin(t) + P['z']) for t in th]
         poly = [(p, q) for p, q in poly]
@@ -71,9 +94,15 @@ for P in spec['parts']:
                 for j, c in enumerate(P.get('cuts', []))]
         boolean(ob, cuts)
         me = ob.data; me.polygons.foreach_set('use_smooth', [True] * len(me.polygons))
-        m = ob.modifiers.new('bevel', 'BEVEL'); m.width = bev; m.segments = P.get('bev_seg', 2); m.limit_method = 'ANGLE'; m.angle_limit = math.radians(30); m.profile = 0.5; m.use_clamp_overlap = False; m.loop_slide = True
-        apply_mod(ob, m)
-        m = ob.modifiers.new('wn', 'WEIGHTED_NORMAL'); m.mode = 'FACE_AREA'; m.weight = 50; m.thresh = 0.01; m.keep_sharp = False; apply_mod(ob, m)
+        bm = bmesh.new(); bm.from_mesh(ob.data); nm = [e for e in bm.edges if not e.is_manifold and not e.is_boundary]
+        if nm: bmesh.ops.split_edges(bm, edges=nm); bm.to_mesh(ob.data)                 # two solids touching along an edge: split it so the bevel cannot tear
+        bm.free()
+        if bev > 0:
+            m = ob.modifiers.new('bevel', 'BEVEL'); m.width = bev; m.segments = P.get('bev_seg', 2); m.limit_method = 'ANGLE'; m.angle_limit = math.radians(30); m.profile = 0.5; m.use_clamp_overlap = False; m.loop_slide = True
+            if P.get('harden', True): m.harden_normals = True
+            apply_mod(ob, m)
+        if P.get('wn', True):
+            m = ob.modifiers.new('wn', 'WEIGHTED_NORMAL'); m.mode = 'FACE_AREA'; m.weight = 50; m.thresh = 0.01; m.keep_sharp = P['type'] in ('extrude', 'cyl'); apply_mod(ob, m)
         m = ob.modifiers.new('tri', 'TRIANGULATE'); m.quad_method = 'BEAUTY'; m.ngon_method = 'BEAUTY'; apply_mod(ob, m)
     # one mesh per part
     if len(objs) > 1:

@@ -123,6 +123,105 @@ def rotary(c, side, wt, mx):
     cut = np.zeros(side.shape, bool); cut[int(t0 - tol):int(b0 + tol) + 1, min(xb, mx):max(xb, mx) + 1] = True
     return parts, cut, (int(t0), int(b0))
 
+def front_roundness(c, zc, hz):
+    """mean width / max width of the front view over the rows of a section centred at side row zc with half-height hz: ~0.79 for a circle, ~1 for a box"""
+    fr = c.v.get('front')
+    if fr is None: return 1.0, 0.0
+    bx0, bx1, by0, by1 = BW.bbox(fr); sf = (by1 - by0) / max(c.sy1 - c.sy0, 1)
+    ya = int(round(by0 + (zc - hz - c.sy0) * sf)); yb = int(round(by0 + (zc + hz - c.sy0) * sf))
+    w = np.array([fr[y, bx0:bx1 + 1].sum() for y in range(max(ya, by0), min(yb, by1) + 1)], float)
+    if len(w) < 6 or w.max() <= 0: return 1.0, 0.0
+    return float(w.mean() / w.max()), float(w.max() / 2 / sf)
+
+def simplify_profile(P, tol):
+    """Douglas-Peucker on a lathe profile [x, z, rl, rz]: keep only the rings needed to stay within tol px (so straight runs cost two rings)"""
+    keep = {0, len(P) - 1}; st = [(0, len(P) - 1)]
+    while st:
+        i, j = st.pop()
+        if j <= i + 1: continue
+        t = (P[i + 1:j, 0] - P[i, 0]) / (P[j, 0] - P[i, 0] if P[j, 0] != P[i, 0] else 1); lin = P[i] + t[:, None] * (P[j] - P[i])
+        err = np.abs(P[i + 1:j, 1:] - lin[:, 1:]).max(1); m = int(np.argmax(err))
+        if err[m] > tol: keep.add(i + 1 + m); st += [(i, i + 1 + m), (i + 1 + m, j)]
+    return sorted(keep)
+
+def tubes(c, side, wt, mx, xin, runs, rear=False):
+    """round sections (lathe / revolve): from the muzzle back, the columns where the section about the barrel axis is about as wide (top view) as it is
+    tall (side view) and the front view is round -> one loft part of varying radius (bell muzzles, tube bodies, round barrels, revolver drums)"""
+    cfg = c.cfg
+    if not cfg.get('tubes', True) or not runs: return None
+    side = ndimage.binary_closing(side, np.ones((17, 1), bool))     # a dark bore or bell mouth may split the muzzle column: bridge short vertical gaps
+    runs = [(sl.start, sl.stop - 1) for (sl,) in ndimage.find_objects(ndimage.label(side[:, xin])[0]) if sl.stop - sl.start >= 6] or runs
+    main = max(runs, key=lambda r: r[1] - r[0]); yref = (main[0] + main[1]) / 2; W = side.shape[1]
+    if not rear and cfg.get('holes', True) and len(muzzle_holes(c, main[0], main[1])) >= 2: return None     # several muzzles: real barrels, not one tube
+    sg = -c.sgn if rear else c.sgn
+    xs = []; tops = []; bots = []; x = xin; miss = 0
+    while 0 < x < W - 1 and miss <= 6:
+        col = side[:, x]; yc = int(round(yref if not tops else (tops[-1] + bots[-1]) / 2))
+        if col[yc]:
+            a0 = yc
+            while a0 > 0 and col[a0 - 1]: a0 -= 1
+            a1 = yc
+            while a1 < len(col) - 1 and col[a1 + 1]: a1 += 1
+            xs.append(x); tops.append(a0); bots.append(a1); miss = 0
+        else: miss += 1
+        x -= int(sg)
+    if len(xs) < 20: return None
+    xs = np.array(xs); tops = np.array(tops, float); bots = np.array(bots, float); w = int(cfg.get('tube_win', 31))
+    top_r = ndimage.grey_closing(tops, size=w); bot_r = ndimage.grey_opening(bots, size=w)        # drop sights above and grips below the tube
+    top_r = ndimage.uniform_filter1d(top_r, 5); bot_r = ndimage.uniform_filter1d(bot_r, 5)
+    hz = (bot_r - top_r) / 2; zc = (top_r + bot_r) / 2; ww = wt[xs]
+    ok = (hz >= 3) & (ww >= cfg.get('tube_lo', 0.72) * hz) & (ww <= cfg.get('tube_hi', 1.4) * hz)
+    n = 0; miss = 0; last = -1
+    while n < len(xs) and miss <= 10:
+        if ok[n]: last = n; miss = 0
+        else: miss += 1
+        n += 1
+    if last < 0: return None
+    k = last + 1; hmed = float(np.median(hz[:k]))
+    k3 = max(3, int(0.3 * k)); cap = float(hz[:k3].max()); zm = float(np.median(zc[:k]))     # past the mouth the section may not grow (a grip or mount below is not tube)
+    hz[k3:k] = np.minimum(hz[k3:k], cap); zc[k3:k] = np.clip(zc[k3:k], zm - 0.3 * hmed, zm + 0.3 * hmed)
+    if abs(xs[k - 1] - xs[0]) < cfg.get('tube_min', 3.0) * hmed: return None
+    rnd, fhw = front_roundness(c, float(np.median(zc[:k])), hmed)
+    if fhw > 1.5 * float(hz[:k].max()):                                          # the end view is dominated by wider parts behind (a revolver drum behind its barrel): trust the side/top match if long
+        if abs(xs[k - 1] - xs[0]) < 5 * hmed: return None
+    elif rnd > cfg.get('tube_round', 0.9): return None
+    idx = simplify_profile(np.stack([xs[:k], zc[:k], np.clip(ww[:k], cfg.get('tube_oval', 0.8) * hz[:k], 1.25 * hz[:k]), hz[:k]], 1), cfg.get('tube_tol', 1.0))
+    ext = int(abs(mx - xs[0])) + 1 if cfg.get('tube_to_end', False) else 2           # run the first ring out to the very end of the outline
+    rings = [(float(xs[i] + sg * (ext if i == 0 else 0)), float(zc[i]), float(np.clip(ww[i], cfg.get('tube_oval', 0.8) * hz[i], 1.25 * hz[i])), float(hz[i]), 0.0) for i in idx]
+    cut = np.zeros(side.shape, bool); Y = np.arange(side.shape[0])[:, None]
+    for i in range(k):
+        cut[:, xs[i]] = np.abs(Y[:, 0] - zc[i]) <= hz[i] + 1.5
+    for x_ in range(int(min(xs[0], xs[0] + sg * ext)), int(max(xs[0], xs[0] + sg * ext)) + 1):
+        if 0 <= x_ < side.shape[1]: cut[:, x_] = np.abs(Y[:, 0] - zc[0]) <= hz[0] + 1.5
+    mz = rings[0]; bore = dict(r=cfg.get('tube_bore', 0.5) * mz[3], depth=min(0.07 * cfg['length'] / c.SPX, abs(xs[k - 1] - xs[0]) - 2))
+    part = dict(name='tube_rear' if rear else 'tube', type='loft', rings=rings, segs=cfg.get('tube_segs', 48), bore=(dict(r=cfg['tube_rear_bore'] * mz[3], depth=bore['depth'], at='min') if cfg.get('tube_rear_bore') else None) if rear else (bore if cfg.get('bore', True) else None), bev=float(np.clip(0.06 * hmed, 0.5, 1.4)) * c.SPX, bev_seg=2, tint='sample')
+    return part, cut, (int(mz[1] - mz[3]), int(mz[1] + mz[3])), dict(len=int(abs(xs[k - 1] - xs[0])), r=round(hmed, 1), round=round(rnd, 2))
+
+def make_parts_organic(c):
+    """organic sculpt path: a smoothed visual hull. Each side-view pixel gets a lateral half-extent from the thickness map, rounded towards the outline
+    like an ellipse (so edges are soft but thin prongs and spines keep their own thickness); the field is blurred in 3D and contoured (marching cubes),
+    then decimated in Blender to the triangle budget."""
+    from skimage.measure import marching_cubes
+    cfg = c.cfg; side = c.side.astype(bool); Hm, din = thickness(c, cfg); d = cfg.get('voxel', 1.5)
+    x0, x1, y0, y1 = c.sx0 - 4, c.sx1 + 5, c.sy0 - 4, c.sy1 + 5
+    u = np.clip(din / np.maximum(cfg.get('round_edge', 0.9) * Hm, 1.0), 0, 1); e = Hm * np.sqrt(np.clip(1 - (1 - u) ** 2, 0, 1))
+    dout = cv2.distanceTransform((~side).astype(np.uint8), cv2.DIST_L2, 5)
+    rel = cfg.get('relief', 5.0)                                    # surface relief from the sheet's shading (high-pass luminance): ridges, plates and vents stand out
+    if rel:
+        g = cv2.cvtColor(c.img, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255.0; hp = g - cv2.GaussianBlur(g, (0, 0), 6.0)
+        e = np.where(side, np.maximum(e + rel * np.clip(hp / 0.12, -1, 1) * np.clip(u * 2, 0, 1), 0.5), e)
+    E = np.where(side, e, -dout)[y0:y1, x0:x1].astype(np.float32)
+    E = cv2.resize(E, (int((x1 - x0) / d), int((y1 - y0) / d)), interpolation=cv2.INTER_AREA)
+    L = float(Hm.max()) + float(cfg.get('relief', 5.0)) + 6; lat = np.arange(-L, L + d, d, dtype=np.float32)
+    F = E[:, :, None] - np.abs(lat)[None, None, :]                    # > 0 inside
+    F = ndimage.gaussian_filter(F, cfg.get('field_sigma', 0.7))
+    V, T, _, _ = marching_cubes(F, 0.0)
+    V = np.stack([x0 + V[:, 1] * d, y0 + V[:, 0] * d, lat[0] + V[:, 2] * d], 1)          # sheet x, sheet y, lateral px
+    c.auto_info = dict(organic='sculpt', verts=len(V), tris=len(T))
+    band = np.zeros_like(din); mx = c.sx1 if c.sgn > 0 else c.sx0; lo_, hi_ = sorted((int(c.xc), int(mx))); band[:, lo_:hi_ + 1] = 1
+    py, px = np.unravel_index(np.argmax(din * band * side), din.shape); cfg.setdefault('park', (int(px), int(py))); cfg.setdefault('muzzle_y', float(py))
+    return [dict(name='body', type='mesh', V=V, F=T[:, ::-1], target_tris=cfg.get('target_tris', 40000), smooth_iter=cfg.get('smooth_iter', 1), tint='sample')]
+
 def levels(vals, K):
     q = np.quantile(vals, np.linspace(0.1, 0.95, K))
     for _ in range(30):
@@ -135,6 +234,7 @@ def levels(vals, K):
 
 def make_parts(c):
     cfg = c.cfg; S = c.SPX; side = c.side.astype(bool); organic = cfg.get('organic', False)
+    if organic and cfg.get('sculpt', True): return make_parts_organic(c)
     Hm, din = thickness(c, cfg); vals = Hm[side]
     # muzzle bores: one per barrel run at the muzzle end
     mx = c.sx1 if c.sgn > 0 else c.sx0; k_ = max(int(0.008 * (c.sx1 - c.sx0)), 4); xin = int(mx - c.sgn * k_)
@@ -150,7 +250,14 @@ def make_parts(c):
     wt = core.top_halfwidth(c); barrels = []; cut = np.zeros(side.shape, bool)
     rot = rotary(c, side, wt, mx) if cfg.get('rotary', True) else None
     if rot: cut = rot[1]
-    if cfg.get('barrels', True) and not rot:
+    tub = None if rot else tubes(c, side, wt, mx, xin, runs)
+    if tub: cut = tub[1]
+    rx = c.sx0 if c.sgn > 0 else c.sx1; xr = int(rx + c.sgn * k_); rcol = side[:, xr]; rruns = []
+    for lab_, (sl,) in enumerate(ndimage.find_objects(ndimage.label(rcol)[0])):
+        if sl.stop - sl.start >= 6: rruns.append((sl.start, sl.stop - 1))
+    tubr = None if rot else tubes(c, side, wt, rx, xr, rruns, rear=True)          # a round back end too (launcher venturi, tube body)
+    if tubr: cut = cut | tubr[1]
+    if cfg.get('barrels', True) and not rot and not tub:
         for y0, y1 in runs:
             h = (y1 - y0 + 1) / 2; bcy = (y0 + y1) / 2; x = xin; tol = max(2.0, 0.22 * h)
             last = x; miss = 0
@@ -185,8 +292,8 @@ def make_parts(c):
     area = side.sum(); min_area = max(cfg.get('min_area', 0.004) * area, 60)
     sig = 2.2 if organic else 1.0; eps = 2.0 if organic else 1.3
     m0 = (side & ~cut).astype(np.uint8)
-    if rot:                                                       # slivers left between the barrel cut and the outline would show as loose plates
-        bc = cut.any(0); op = cv2.morphologyEx(m0, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))); m0[:, bc] = op[:, bc]
+    if rot or tub or tubr:                                        # slivers left between the barrel cut and the outline would show as loose plates
+        bc = cut.any(0); op = cv2.morphologyEx(m0, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (cfg.get('sliver', 11),) * 2)); m0[:, bc] = op[:, bc]
     masks = [m0]
     for k in range(1, len(lv)):
         m = (lab >= k).astype(np.uint8) & masks[-1]
@@ -213,6 +320,8 @@ def make_parts(c):
         cuts = [b for b in bores if m[int(b['bore'][2]), xin]]
         parts.append(dict(name='slab%d' % k, type='extrude', polys=polys, lat=(-float(hw), float(hw)), bev=bev, bev_seg=seg, cuts=cuts, tint='sample', plan=cfg.get('plan', True)))
     if rot: parts += rot[0]
+    if tub: parts.append(tub[0])
+    if tubr: parts.append(tubr[0])
     for j, b in enumerate(barrels):
         parts.append(dict(name='barrel%d' % j, type='cyl', x0=b['x0'], x1=b['x1'], y=b['y'], rl=b['rl'], rz=b['rz'], lat_off=b['off'], segs=40,
                           bore=dict(r=b.get('bore') or cfg.get('barrel_bore', 0.62) * min(b['rl'], b['rz']), depth=min(0.08 * cfg['length'] / S, abs(b['x1'] - b['x0']) - 2)),
@@ -222,6 +331,7 @@ def make_parts(c):
     py, px = np.unravel_index(np.argmax(din * band * side), din.shape)
     main = max(runs, key=lambda r: r[1] - r[0]) if runs else (py, py)
     if rot: main = rot[2]
-    c.auto_info = dict(park=(int(px), int(py)), muzzle_y=float((main[0] + main[1]) / 2), levels=[round(float(v), 1) for v in lv], bores=len(bores), barrels=len(barrels) + (len(rot[0]) - 1 if rot else 0), rotary=bool(rot))
+    if tub: main = tub[2]
+    c.auto_info = dict(park=(int(px), int(py)), muzzle_y=float((main[0] + main[1]) / 2), levels=[round(float(v), 1) for v in lv], bores=len(bores), barrels=len(barrels) + (len(rot[0]) - 1 if rot else 0), rotary=bool(rot), tube=tub[3] if tub else None, tube_rear=tubr[3] if tubr else None)
     cfg.setdefault('park', c.auto_info['park']); cfg.setdefault('muzzle_y', c.auto_info['muzzle_y'])
     return parts

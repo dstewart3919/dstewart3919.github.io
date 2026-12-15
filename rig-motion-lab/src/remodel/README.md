@@ -16,3 +16,9 @@ Needs Blender 4.x (`$BLENDER`, or `blender` on PATH) and the weapon sheets (`$WE
    Then the same rig and clips (Display, Fire, Inspect) and export through build_hypercar.export() with a fine occlusion bake.
 
 Per-sheet settings: specs.py (auto settings), hand.py (cfg_NN / parts_NN).
+
+## Rebuild v2 (2026-12-15)
+- Round sections: auto.tubes() lathes bell muzzles, tube bodies, round barrels and launcher back ends ('loft' part: rings of x, z, rl, rz), from the muzzle and from the back end; gated by top-width = side-height and a round end view.
+- Organic sheets (alien / monster): make_parts_organic() builds a smoothed visual-hull field (elliptical rounding toward the outline, sheet-shading relief), contours it with marching cubes (needs scikit-image) and decimates it in Blender. Turn off per sheet with sculpt=False.
+- Bevel: harden normals; Weighted Normal keeps sharp edges on extruded/cylinder parts.
+- rebuild.py: build / validate / render / compare / publish / sync / skip from your own clone. See /workspace/repos/remodel/HELPER-BRIEF.md and BEST-PRACTICES.md.

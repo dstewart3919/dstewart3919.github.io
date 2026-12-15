@@ -63,6 +63,15 @@ def blender_spec(c, parts):
             d['y0'] = P['lat'][0] * S; d['y1'] = P['lat'][1] * S
             if P.get('plan'): pl_ = plan_poly(c) if P['plan'] is True else P['plan']; d['plan'] = [(c.sgn * (x - c.xc) * S, l * S) for x, l in pl_]
             d['polys'] = [dict(outer=to_m(c, q['outer']).tolist(), holes=[to_m(c, h).tolist() for h in q['holes']]) for q in P['polys']]
+        elif P['type'] == 'loft':
+            d['rings'] = [(c.sgn * (x - c.xc) * S, Y0 + (c.yaxis - z) * S, rl * S, rz * S, ly * S) for x, z, rl, rz, ly in P['rings']]; d['segs'] = P.get('segs', 48)
+            d['rings'].sort(key=lambda q: q[0])
+            if P.get('bore'): d['bore'] = dict(r=P['bore']['r'] * S, depth=P['bore']['depth'] * S, at=P['bore'].get('at', 'max'))
+            d['harden'] = True
+        elif P['type'] == 'mesh':
+            V = np.asarray(P['V'], float); d['V'] = np.stack([c.sgn * (V[:, 0] - c.xc) * S, V[:, 2] * S, Y0 + (c.yaxis - V[:, 1]) * S], 1).round(6).tolist(); d['F'] = np.asarray(P['F']).tolist()
+            d.update(target_tris=P.get('target_tris', 30000), smooth_iter=P.get('smooth_iter', 0), wn=False, bev=0.0)
+            if c.sgn < 0: d['F'] = [f[::-1] for f in d['F']]
         else:
             xa, xb = sorted([c.sgn * (P['x0'] - c.xc) * S, c.sgn * (P['x1'] - c.xc) * S]); d.update(x0=xa, x1=xb, z=Y0 + (c.yaxis - P['y']) * S, rl=P['rl'] * S, rz=P['rz'] * S, ly=P.get('lat_off', 0.0) * S, segs=P.get('segs', 48))
             if P.get('bore'): d['bore'] = dict(r=P['bore']['r'] * S, depth=P['bore']['depth'] * S)
@@ -118,6 +127,8 @@ def assemble(c, parts, npz, tag, extra=None):
     AW, AH = 1024, 1536; crop = lambda cc, w, h: cv2.resize(filled[cc[2]:cc[3] + 1, cc[0]:cc[1] + 1], (w, h), interpolation=cv2.INTER_CUBIC)
     blank = np.zeros((512, 512, 3), np.uint8) + filled[cs[2]:cs[3], cs[0]:cs[1]].reshape(-1, 3).mean(0).astype(np.uint8)
     atlas = np.vstack([crop(cs, AW, 512), crop(ct, AW, 512), np.hstack([crop(cf, 512, 512) if cf else blank, crop(cb, 512, 512) if cb else blank])])
+    cropm = lambda cc, w, h: cv2.resize(fgall[cc[2]:cc[3] + 1, cc[0]:cc[1] + 1] * 255, (w, h), interpolation=cv2.INTER_NEAREST)     # sheet-pixel mask laid out like the atlas (pbr side-car)
+    c.pbr_fg = np.vstack([cropm(cs, AW, 512), cropm(ct, AW, 512), np.hstack([cropm(cf, 512, 512) if cf else np.zeros((512, 512), np.uint8), cropm(cb, 512, 512) if cb else np.zeros((512, 512), np.uint8)])]); c.pbr_uv = []; c.pbr_hidden = {}
     s_t = (c.sx1 - c.sx0) / (c.tx1 - c.tx0)
     mids = [(np.nonzero(top[:, x])[0].min() + np.nonzero(top[:, x])[0].max()) / 2 for x in range(c.tx0 + (c.tx1 - c.tx0) // 3, c.tx1 - (c.tx1 - c.tx0) // 6) if top[:, x].any()]; tcen = float(cfg.get('tcen', np.median(mids)))
     def endcfg(m_, cc):
@@ -161,9 +172,10 @@ def assemble(c, parts, npz, tag, extra=None):
         for view in ('side', 'top', 'front', 'back'):
             sel = cls == view
             if not sel.any(): continue
-            Pt = T3[sel].reshape(-1, 3); Nt = Nn[sel].reshape(-1, 3); UVt = uv_view(Pt, view); G_photo.append((Pt, Nt, UVt))
+            Pt = T3[sel].reshape(-1, 3); Nt = Nn[sel].reshape(-1, 3); UVt = uv_view(Pt, view); G_photo.append((Pt, Nt, UVt)); c.pbr_uv.append((p['name'], UVt))
         sel = cls == 'metal'
         if sel.any():
+            c.pbr_hidden[p['name']] = c.pbr_hidden.get(p['name'], 0) + int(sel.sum())
             mt = T3[sel]; axs = ax[sel]; uvs = np.zeros((len(mt), 3, 2)); tile = cfg.get('metal_tile', 0.05)
             for a_, (i_, j_) in {0: (2, 1), 1: (0, 2), 2: (0, 1)}.items():
                 mm_ = axs == a_; uvs[mm_] = mt[mm_][..., [i_, j_]] / tile      # box projection: each triangle is mapped along its own dominant normal axis
@@ -193,6 +205,13 @@ def flash_and_export(c, atlas, tag, name_key, mesh, cfg, mat_folder):
     info = dict(flash_dy=mY - pY, muzzle=np.array([0, mY, mz]), park=park, pivot=pivot, SPX=S)
     imgs = [BW.webp_np(atlas, 90), BW.webp_np(np.zeros((8, 8, 3), np.uint8) + np.array([255, 128, 128], np.uint8), 90), BW.webp_np(np.zeros((8, 8, 3), np.uint8) + 128, 88)]
     H.PHOTO.clear(); H.PHOTO.update(images=imgs, depth=[0.0, 0.0], normal=0.0, rough=cfg.get('rough', 0.55), metal=cfg.get('metal', 0.08), name='Projected picture', source='parallax-texture-generator (sheet %s; remodel)' % cfg['id'])
+    if cfg.get('pbr', os.environ.get('REMODEL_PBR') == '1'):         # opt-in: parallax height, emissive glow, material-slot notes (pbr.py)
+        import pbr as PBR
+        x = PBR.make(atlas, c.pbr_fg, c.pbr_uv, c.pbr_hidden, tag, WORK, glow_strength=cfg.get('glow', 2.0), depth=cfg.get('parallax_depth', 0.004), warm_glow=cfg.get('glow_warm', False), info={'sheet': cfg['id'], 'name': cfg.get('name')})
+        imgs[1] = x['normal']; imgs[2] = x['height']
+        if x['glow']: imgs.append(x['glow']); H.PHOTO['glow'] = x['glow_strength']
+        H.PHOTO.update(images=imgs, depth=[x['depth'], x['depth']], normal=cfg.get('photo_normal', 0.5), source='parallax-texture-generator photo path (sheet %s; remodel; height from sheet shading + silhouette)' % cfg['id'])
+        print('pbr: emissive coverage %.4f, notes %s.materials.json' % (x['coverage'], tag))
     det, nrm, orm, hgt = pxset.pack(mat_folder, size=512, mean=0.84, contrast=0.3)
     mats = {'hard': {'name': 'Hardware and lights', 'pbrMetallicRoughness': {'metallicFactor': 0.0, 'roughnessFactor': 0.45}, 'extras': {'procedural': 'mech', 'matScale': 3.0}},
             'metal': {'name': 'Tileable steel (parallax generator)', 'pbrMetallicRoughness': {'metallicFactor': cfg.get('metal_m', 0.75), 'roughnessFactor': cfg.get('metal_r', 0.58)},
