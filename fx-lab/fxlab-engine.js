@@ -117,11 +117,11 @@ const GE_GRID=`
   vec2 geXZ(ivec2 c,bool edge){ vec2 p=((vec2(c)+.5)/float(uN)-.5)*uS; return edge?p*uFar:p; }`;
 const GE_SEAS=['Engine sea (analytic waves)','FFT ocean (sea state)'];
 const GE_POM=['Auto (the quality tier decides)','Occlusion (near)','Offset (one step)'], GE_NZ=['Auto','Texture (fast on GPUs)','Computed (fast on software renderers)'];
-const GE_PRINT_RES=['Phone (512 px over 12 m)','Normal (1024 px over 16 m)','High (2048 px over 24 m)'];   /* footprint map size and reach (ge_prints.js) */   /* the sea model (ge_ocean.js has the FFT ocean) */
+const GE_PRINT_RES=['Phone (512 px over 12 m)','Normal (1024 px over 16 m)','High (2048 px over 24 m)'];   /* footprint map size and reach (ge_prints.js) */   /* the sea model (sea_fft.js has the FFT ocean) */
 const GE_WAVES=`
   uniform float uWaveH,uWaveL,uWind;
 #ifdef GE_FFTSEA
-  /* the FFT ocean (ge_ocean.js): three cascades of displacement (xyz) and foam in uFD, slopes in uFG; uFL = tile sizes and N; uFSV = slope variance per cascade and Hs */
+  /* the FFT ocean (sea_fft.js): three cascades of displacement (xyz) and foam in uFD, slopes in uFG; uFL = tile sizes and N; uFSV = slope variance per cascade and Hs */
   uniform highp sampler2DArray uFD,uFG; uniform vec4 uFL,uFSV;
   vec3 geFD(vec2 x,vec3 lod){ return textureLod(uFD,vec3(x/uFL.x,0.),lod.x).xyz+textureLod(uFD,vec3(x/uFL.y,1.),lod.y).xyz+textureLod(uFD,vec3(x/uFL.z,2.),lod.z).xyz; }
   /* the sea height above a point: undo the sideways part of the displacement first (three fixed-point steps), as the example's waterHeight does */
@@ -227,7 +227,7 @@ const GameEngine={
       baseWater:{v:true,label:'Base is water (off = base is land)'}, oceanDepth:[32,2,120,.5,'Ocean floor depth (m)'] },
     Water:{ waterMode:{v:GE_WMODE[0],options:GE_WMODE,label:'Simulation'}, simSteps:{v:3,min:1,max:8,step:1,label:'Sim steps per frame',keep:true}, springRate:[.5,0,3,.01,'Spring flow (\u00d7)'], friction:[.5,0,4,.01,'Flow friction (\u00d7)'], evap:[0,0,5,.01,'Evaporation (\u00d7)'],
       bakeThr:[3,.2,40,.1,'Bake when change per step < (×0.01 mm)'], bakeAfter:[40,5,300,1,'Bake anyway after (s)'],
-      waterCol:'#0b7f90', absorb:[.2,.02,1.5,.01,'Depth absorption (per m of water)'], props:{v:true,label:'Sea stacks and floating buoys (from sea-state-ocean)'}, waveFloat:{v:true,label:'Shots, the player and cameras ride the waves (off: a flat sea level for the physics)'}, seaModel:{v:GE_SEAS[0],options:GE_SEAS,label:'Sea model (FFT ocean: three wave cascades, sea state from the wind speed)'}, fftRes:{v:'128 (phones)',options:['128 (phones)','256 (desktop)'],label:'FFT ocean: grid size',when:P=>P.seaModel===GE_SEAS[1]}, windSpeed:[14,0,30,.5,'Wind speed (m/s): waves, whitecaps, drift'], wind:[40,-180,180,1,'Wind direction (deg)'], waveH:{v:.3,min:0,max:2,step:.01,label:'Sea wave height at 10 m/s (m)',when:P=>P.seaModel!==GE_SEAS[1]}, waveL:{v:30,min:5,max:90,step:.5,label:'Sea wavelength (m)',when:P=>P.seaModel!==GE_SEAS[1]}, shoreFoam:[2,0,5,.05,'Shore foam and surf (\u00d7)'], swash:[1,0,3,.05,'Swash and wave run-up on the beach (\u00d7)'],
+      waterCol:'#0b7f90', absorb:[.2,.02,1.5,.01,'Depth absorption (per m of water)'], props:{v:true,label:'Sea stacks and floating buoys (from sea-state-ocean)'}, waveFloat:{v:true,label:'Shots, the player and cameras ride the waves (off: a flat sea level for the physics)'}, seaModel:{v:GE_SEAS[0],options:GE_SEAS,label:'Sea model (FFT ocean: three wave layers, sea state from the wind speed or the Sea state slider)'}, seaForce:{v:-1,min:-1,max:12,step:.1,label:'Sea state: Beaufort force 0 (calm) to 12 (hurricane); -1 = from the wind speed',when:P=>P.seaModel===GE_SEAS[1]}, fftRes:{v:'128 (phones)',options:['128 (phones)','256 (desktop)'],label:'FFT ocean: grid size',when:P=>P.seaModel===GE_SEAS[1]}, windSpeed:[14,0,30,.5,'Wind speed (m/s): waves, whitecaps, drift'], wind:[40,-180,180,1,'Wind direction (deg)'], waveH:{v:.3,min:0,max:2,step:.01,label:'Sea wave height at 10 m/s (m)',when:P=>P.seaModel!==GE_SEAS[1]}, waveL:{v:30,min:5,max:90,step:.5,label:'Sea wavelength (m)',when:P=>P.seaModel!==GE_SEAS[1]}, shoreFoam:[2,0,5,.05,'Shore foam and surf (\u00d7)'], swash:[1,0,3,.05,'Swash and wave run-up on the beach (\u00d7)'],
       foam:[1,0,3,.01,'Foam (\u00d7)'], foamSpeed:[3.4,.3,10,.05,'Foam starts at speed (m/s)'], refract:[.03,0,.12,.002,'Refraction (screen fraction)'], caustics:[.6,0,2,.01,'Caustics (\u00d7)'], shoreW:[10,2,20,.5,'Shoreline width (cells)'],
       planar:{v:true,label:'Planar reflection of land on the sea',keep:true} },
     'Erosion & relief':{ erosion:{v:.35,min:0,max:1,step:.01,label:'Rain erosion (0 = the old soft hills)',rebuild:1}, thermal:{v:.4,min:0,max:1,step:.01,label:'Talus slides',rebuild:1}, talus:{v:38,min:25,max:50,step:1,label:'Angle loose rock rests at (deg)',rebuild:1},
@@ -697,7 +697,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='95';   /* stamped by tools/release.py */
+const PE_VERSION='96';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -739,7 +739,7 @@ Predator.system('materials',{label:'Materials and textures',file:'ge_render.js, 
 Predator.system('lighting',{label:'Lighting and shadows',file:'ge_lights.js',groups:['Shadows','Light shafts and spot lights']});
 Predator.system('effects',{label:'Effects and particles',file:'ge_orbfx.js',groups:['Effect object'],isOn:P=>typeof GE_ORBFX_OFF==='undefined'||P.orbFx!==GE_ORBFX_OFF});
 Predator.system('terrain',{label:'Terrain',file:'ge_world.js',groups:['Tool','World','Erosion & relief','Mapping rules','Climate']});
-Predator.system('water',{label:'Terrain: water, ice and lava',file:'ge_water.js, ge_ocean.js, ge_under.js',groups:['Water']});
+Predator.system('water',{label:'Terrain: water, ice and lava',file:'ge_water.js, sea_state.js, sea_fft.js, ge_under.js',groups:['Water']});
 Predator.system('planet',{label:'Planet and space',file:'ge_planet.js',groups:['Planet'],isOn:P=>P.planet!==false});
 Predator.system('vegetation',{label:'Vegetation',file:'ge_plants.js',groups:['Plants','Plants on the ground'],isOn:P=>P.plants!==false});
 Predator.system('props',{label:'Rocks and props',file:'ge_props.js',isOn:P=>P.props!==false});
@@ -2783,12 +2783,13 @@ Predator.probe=function(host,X,p){ const T={'sky':X.g&&X.g.T&&X.g.T[0],'planet, 
 Object.assign(GE,{ report(){ if(!Predator.passLog) Predator.glCheck=3; return PELog.text(); }, crashes(){ return PELog.list.slice(); }, crashClear(){ PELog.clear(); return true; } });
 
 /* =====================================================================
-   Game Engine · FFT ocean: the sea model 'FFT ocean (sea state)', ported from sea-state-ocean (dstewart3919/sea-state-ocean, after NVIDIA WaveWorks).
-   Three FFT cascades (500 m, 68 m, 9.4 m) of a dual JONSWAP spectrum (wind sea + swell) with Donelan-Banner spreading; the wind speed sets the Beaufort force
-   (U10 = 0.836·B^1.5). A Stockham radix-2 inverse FFT runs in fragment shaders with 8 real fields packed into 4 complex ones; the two large cascades are rescaled so the
-   realised wave height matches the spectrum. Jacobian foam grows where crests fold and decays; a caustics map comes from the surface curvature.
-   Results (bound by oceanU): uFD = displacement xyz + foam (3 layers, mipmapped), uFG = slopes hx, hz and the derivatives Dxx, Dzz, uFC = caustics, uFL = tile sizes, N.
-   Shaders that include GE_WAVES read them when the variant GE_FFTSEA is on (ge_core.js). With the analytic sea nothing here is allocated or run.
+   Predator Engine · water system · sea state (sea_state.js): the physics of a wind-driven sea on the CPU, with no drawing in it.
+   From the wind speed or a chosen Beaufort force it gives everything the wave simulation (sea_fft.js) and the sea's shaders need: the spectrum's peak and level
+   (JONSWAP wind sea + swell, Donelan-Banner spreading), the significant wave height, the slope variance of each wave layer (the glitter's roughness), the foam
+   thresholds per force, and the rescale that makes the two large wave layers as high as the spectrum says. Ported from sea-state-ocean (after NVIDIA WaveWorks).
+     SeaState.force(P)            Beaufort force 0-12: the Sea state slider, or from the wind speed (U10 = 0.836·B^1.5) when the slider is at -1
+     SeaState.name(B)             'Fresh breeze' ...
+     SeaState.params(sim,B,wa)    the sea for force B and wind direction wa (sim: the simulation's size and its fixed noise, for the rescale)
    ===================================================================== */
 const GO_G=9.81, GO_LC=[500,68,9.4], GO_KMIN=[2*Math.PI/500,2*Math.PI*6/68,2*Math.PI*6/9.4,0], GO_KMAX=[2*Math.PI*6/68,2*Math.PI*6/9.4,1e9,0], GO_REPEAT=400;
 function goJonswap(w,wp,alpha){ if(w<=0) return 0; const s=w<=wp?.07:.09, r=Math.exp(-((w-wp)**2)/(2*s*s*wp*wp)); return alpha*GO_G*GO_G/w**5*Math.exp(-1.25*(wp/w)**4)*Math.pow(3.3,r); }
@@ -2799,6 +2800,43 @@ function goSpread(th,w,wp){ const r=w/wp; let b; if(r<.95) b=2.61*r**1.3; else i
 function goPsi(kx,kz,wp,alpha,swA,wa){ const kl=Math.hypot(kx,kz), w=Math.sqrt(GO_G*kl), ang=Math.atan2(kz,kx);
   let S=goJonswap(w,wp,alpha)*goSpread(goWrap(ang-wa),w,wp); S+=goJonswap(w,GO_SWWP,swA)*GO_SWN*Math.pow(Math.max(Math.cos(goWrap(ang-wa-.6)*.5),0),2*GO_SWS); return S*(GO_G/(2*w))/kl*Math.exp(-kl*kl*1e-4); }
 const GO_KF=[9,6,4,2.6,2.1,1.8,1.6,1.45,1.3,1.15,1,.85,.7];   /* whitecap amount per Beaufort force */
+
+const GO_NAMES=['Calm','Light air','Light breeze','Gentle breeze','Moderate breeze','Fresh breeze','Strong breeze','Near gale','Gale','Strong gale','Storm','Violent storm','Hurricane'];
+class SeaState {
+  static force(P){ const f=+P.seaForce; return f>=0?clamp(f,0,12):clamp(Math.pow(Math.max(P.windSpeed??8,0)/.836,2/3),0,12); }
+  static name(B){ return GO_NAMES[clamp(Math.round(B),0,12)]; }
+  /* the realised wave height of the two large layers, rescaled to the spectrum (the noise is fixed, so this is cached per force and wind) */
+  static amp(O,B,wp,alpha,swA,wa){ const key=B+':'+O.N+':'+wa.toFixed(3); if(O.ampC.has(key)) return O.ampC.get(key); const N=O.N, nz=O.nz, out=[1,1,1,1];
+    for(let c=0;c<2;c++){ const dk=2*Math.PI/GO_LC[c], nmax=Math.min(N/2-1,Math.ceil(GO_KMAX[c]/dk)); let real=0;
+      for(let iz=-nmax;iz<=nmax;iz++) for(let ix=-nmax;ix<=nmax;ix++){ const kx=ix*dk, kz=iz*dk, kl=Math.hypot(kx,kz); if(kl<GO_KMIN[c]||kl>=GO_KMAX[c]) continue;
+        const i=((c*N+(iz+N)%N)*N+(ix+N)%N)*4; real+=(nz[i]*nz[i]+nz[i+1]*nz[i+1])*goPsi(kx,kz,wp,alpha,swA,wa)*dk*dk*.25; }
+      real*=2; const target=goInteg(w=>goJonswap(w,wp,alpha)+goJonswap(w,GO_SWWP,swA),Math.sqrt(GO_G*GO_KMIN[c]),Math.sqrt(GO_G*GO_KMAX[c]),800); out[c]=real>0?clamp(Math.sqrt(target/real),.6,2.2):1; }
+    O.ampC.set(key,out); return out; }
+  /* the sea state for force B: spectrum peak and level, swell, significant wave height, slope variance per layer, foam thresholds, the quick caustics' strength */
+  static params(O,B,wa){ const F=300e3, pr=b=>{ const U=Math.max(.5,.836*Math.pow(b,1.5)); return {U,wp:Math.max(22*Math.pow(GO_G*GO_G/(U*F),1/3),.855*GO_G/U),alpha:.076*Math.pow(U*U/(F*GO_G),.22),swA:((.55+.04*b)/4)**2/GO_SWU}; };
+    const q=pr(B), S=w=>goJonswap(w,q.wp,q.alpha)+goJonswap(w,GO_SWWP,q.swA), m0=goInteg(w=>goJonswap(w,q.wp,q.alpha),.05,40,2500), Hs=4*Math.sqrt(m0+((.55+.04*B)/4)**2);
+    const nyq=Math.PI*O.N/GO_LC[2], band=[[GO_KMIN[0],GO_KMAX[0]],[GO_KMIN[1],GO_KMAX[1]],[GO_KMIN[2],nyq]];
+    const sv=band.map(([a,b])=>goInteg(w=>(w**4/(GO_G*GO_G))*S(w),Math.sqrt(GO_G*a),Math.sqrt(GO_G*b),600)), lap=band.map(([a,b])=>Math.sqrt(goInteg(w=>(w**8/GO_G**4)*S(w),Math.sqrt(GO_G*a),Math.sqrt(GO_G*b),600)));
+    const b0=Math.floor(B), b1=Math.min(12,b0+1), f=B-b0, pa=b=>{ const r=pr(b); return SeaState.amp(O,b,r.wp,r.alpha,r.swA,wa); }, A0=pa(b0), A1=pa(b1), amp=A0.map((v,i)=>v+(A1[i]-v)*f);
+    const lambda=1.15-.03*Math.max(B-5,0), bi=Math.min(11,b0), kf=GO_KF[bi]+(GO_KF[bi+1]-GO_KF[bi])*(B-bi), sj=sv.map((v,c)=>lambda*Math.sqrt(v)*(c<2?amp[c]:1));
+    return {B,...q,Hs,sv,lap,amp,lambda,foamC:sj.map(sg=>[1-kf*sg,4.5/Math.max(sg,.02),Math.LN2/(1.1+2.2*B/12),0]),causK:[Math.min(.45/Math.max(lap[2],1e-3),1.5),Math.min(.45/Math.max(lap[1],1e-3),6)]}; }
+}
+
+/* =====================================================================
+   Predator Engine · water system · the wave simulation (sea_fft.js): class SeaSim, a system that keeps its own state (Sea). Ported from sea-state-ocean.
+   Three FFT wave layers (500 m, 68 m, 9.4 m tiles) of the sea state's spectrum (sea_state.js). A Stockham inverse FFT runs in fragment shaders with 8 real fields packed
+   into 4 complex ones, mixed radix: 8 passes a frame. Then the layers are put together (displacement, slopes, foam that grows where crests fold and decays) and a quick
+   caustics map is made from the surface curvature.
+     Sea.step(P,dt)     one step when the sea model is the FFT ocean (nothing is allocated or run otherwise)
+     Sea.uniforms(P)    what the sea's shaders read: uFD displacement xyz + foam (3 layers, mipmapped), uFG slopes and derivatives, uFC caustics, uFL tile sizes and N, uFSV
+     Sea.sim            the simulation's textures and the sea state in use (Sea.sim.SP); the engine's old name for it is `oc`
+     Sea.safe           self-check: every other frame the rms height of the layers as the GPU really made them is read back (without stalling). The spectrum is scaled so the
+                        two large layers have an rms of a quarter of the significant wave height; if they stay far below that for about a second the simulation is not
+                        working on this GPU, and it is rebuilt on a safer path instead of being left a flat sea: level 1 the plain radix-2 FFT with no tile clears,
+                        level 2 the other float format (half floats instead of full, or the reverse). The read-out and the Report say which path is in use.
+   Phone GPUs that render in tiles get a clear before each pass that redraws its whole target (the old pixels are then never read back from memory).
+   Budget at N = 128: 1 + 8 + 3 + 1 small passes a frame (N x 3N and N x N), two mipmap builds, one 1 x 1 readback every other frame.
+   ===================================================================== */
 const GO_HEAD=`#version 300 es
   precision highp float; precision highp int; precision highp sampler2D; precision highp sampler2DArray; const float PI=3.14159265359;
   vec2 cm(vec2 a,vec2 b){ return vec2(a.x*b.x-a.y*b.y,a.x*b.y+a.y*b.x); }`;
@@ -2821,12 +2859,14 @@ const GO_FS={
       vec2 h0=texelFetch(uH0,p,0).xy, h0m=texelFetch(uH0,ivec2((N-qx)%N,(N-qy)%N+c*N),0).xy; float w=floor(sqrt(9.81*kl)/uW0)*uW0, ph=mod(w*uT,2.*PI); vec2 e=vec2(cos(ph),sin(ph));
       vec2 h=cm(h0,e)+cm(vec2(h0m.x,-h0m.y),vec2(e.x,-e.y)), ih=vec2(-h.y,h.x), kn=k/kl, Dx=ih*kn.x, Dz=ih*kn.y, hx=ih*k.x, hz=ih*k.y, Dxx=-h*(k.x*kn.x), Dzz=-h*(k.y*kn.y), Dxz=-h*(k.x*kn.y);
       oA=vec4(h+vec2(-Dx.y,Dx.x),Dz+vec2(-hx.y,hx.x)); oB=vec4(hz+vec2(-Dxx.y,Dxx.x),Dzz+vec2(-Dxz.y,Dxz.x)); }`,
-  /* Stockham radix-2 inverse FFT pass (rows, then columns); the cascades are stacked vertically */
-  fft:`uniform sampler2D uA,uB; uniform int uN,uSub,uHoriz; layout(location=0) out vec4 oA; layout(location=1) out vec4 oB;
-    void main(){ ivec2 p=ivec2(gl_FragCoord.xy); int N=uN, hs=uSub/2, idx=p.x, base=0; if(uHoriz==0){ base=(p.y/N)*N; idx=p.y-base; }
-      int ev=(idx/uSub)*hs+(idx%hs); ivec2 pe=uHoriz==1?ivec2(ev,p.y):ivec2(p.x,base+ev), po=uHoriz==1?ivec2(ev+N/2,p.y):ivec2(p.x,base+ev+N/2);
-      float ang=2.*PI*float(idx%uSub)/float(uSub); vec2 tw=vec2(cos(ang),sin(ang)); vec4 ea=texelFetch(uA,pe,0), oa=texelFetch(uA,po,0), eb=texelFetch(uB,pe,0), ob=texelFetch(uB,po,0);
-      oA=vec4(ea.xy+cm(tw,oa.xy),ea.zw+cm(tw,oa.zw)); oB=vec4(eb.xy+cm(tw,ob.xy),eb.zw+cm(tw,ob.zw)); }`,
+  /* Stockham inverse FFT pass, mixed radix (rows, then columns); the cascades are stacked vertically. uR = 4 takes two radix-2 stages in one pass
+     (uR = 2 is the plain pass): 8 passes a frame at N = 128 or 256 instead of 14 or 16. uL = the transform length reached after this pass. */
+  fft:`uniform sampler2D uA,uB; uniform int uN,uL,uR,uHoriz; layout(location=0) out vec4 oA; layout(location=1) out vec4 oB;
+    void main(){ ivec2 p=ivec2(gl_FragCoord.xy); int N=uN, idx=p.x, base=0; if(uHoriz==0){ base=(p.y/N)*N; idx=p.y-base; }
+      int q=uL/uR, j=idx%uL, src=(idx/uL)*q+j%q, G=N/uR; ivec2 p0=uHoriz==1?ivec2(src,p.y):ivec2(p.x,base+src), st=uHoriz==1?ivec2(G,0):ivec2(0,G);
+      oA=texelFetch(uA,p0,0); oB=texelFetch(uB,p0,0);
+      for(int m=1;m<4;m++){ if(m>=uR) break; float ang=2.*PI*float((j*m)%uL)/float(uL); vec2 tw=vec2(cos(ang),sin(ang)); vec4 a=texelFetch(uA,p0+st*m,0), b=texelFetch(uB,p0+st*m,0);
+        oA+=vec4(cm(tw,a.xy),cm(tw,a.zw)); oB+=vec4(cm(tw,b.xy),cm(tw,b.zw)); } }`,
   /* displacement, slopes and Jacobian foam, which builds where crests fold (J below the threshold) and decays */
   asm:`uniform sampler2D uA,uB; uniform highp sampler2DArray uPrev; uniform int uN,uC; uniform float uLambda,uDt; uniform vec4 uFoam; layout(location=0) out vec4 oD; layout(location=1) out vec4 oG;
     void main(){ ivec2 q=ivec2(gl_FragCoord.xy), p=ivec2(q.x,q.y+uC*uN); vec4 A=texelFetch(uA,p,0), B=texelFetch(uB,p,0); float lam=uLambda, jxx=1.+lam*B.y, jzz=1.+lam*B.z, jxz=lam*B.w, J=jxx*jzz-jxz*jxz;
@@ -2834,35 +2874,30 @@ const GO_FS={
   /* caustics: how the surface curvature focuses light (from the two small cascades) */
   caus:`uniform highp sampler2DArray uDeriv; uniform int uN; uniform vec4 uL; uniform vec2 uK; out vec4 o;
     float lap(int c,ivec2 q,float tx){ int N=uN; float r=texelFetch(uDeriv,ivec3((q.x+1)%N,q.y,c),0).x, l=texelFetch(uDeriv,ivec3((q.x+N-1)%N,q.y,c),0).x, u=texelFetch(uDeriv,ivec3(q.x,(q.y+1)%N,c),0).y, d=texelFetch(uDeriv,ivec3(q.x,(q.y+N-1)%N,c),0).y; return (r-l+u-d)/(2.*tx); }
-    void main(){ ivec2 q=ivec2(gl_FragCoord.xy); float n=float(uN), J2=1.+uK.x*lap(2,q,uL.z/n), J1=1.+uK.y*lap(1,q,uL.y/n); o=vec4(min(1./max(abs(J2),.1),6.),min(1./max(abs(J1),.1),6.),0.,1.); }`
+    void main(){ ivec2 q=ivec2(gl_FragCoord.xy); float n=float(uN), J2=1.+uK.x*lap(2,q,uL.z/n), J1=1.+uK.y*lap(1,q,uL.y/n); o=vec4(min(1./max(abs(J2),.1),6.),min(1./max(abs(J1),.1),6.),0.,1.); }`,
+  /* the self-check's read-out: the rms height of each wave layer as the GPU really produced it, over a scatter of 36 texels */
+  rms:`uniform highp sampler2DArray uFD; out vec4 o;
+    void main(){ int n=textureSize(uFD,0).x; vec3 m=vec3(0.); for(int j=0;j<6;j++) for(int k=0;k<6;k++){ ivec2 q=ivec2(((k*n)/6+3*j+1)%n,((j*n)/6+5*k+2)%n);
+        for(int c=0;c<3;c++){ float h=texelFetch(uFD,ivec3(q,c),0).y; m[c]+=h*h; } } o=vec4(sqrt(m/36.),1.); }`
 };
-Object.assign(GameEngine,{
-  /* Beaufort force from the wind speed (m/s): U10 = 0.836·B^1.5 */
-  oceanB(P){ return clamp(Math.pow(Math.max(P.windSpeed??8,0)/.836,2/3),0,12); },
-  /* the realised wave height of the two large cascades, rescaled to the spectrum (the noise is fixed, so this is cached per force and wind) */
-  oceanAmp(O,B,wp,alpha,swA,wa){ const key=B+':'+O.N+':'+wa.toFixed(3); if(O.ampC.has(key)) return O.ampC.get(key); const N=O.N, nz=O.nz, out=[1,1,1,1];
-    for(let c=0;c<2;c++){ const dk=2*Math.PI/GO_LC[c], nmax=Math.min(N/2-1,Math.ceil(GO_KMAX[c]/dk)); let real=0;
-      for(let iz=-nmax;iz<=nmax;iz++) for(let ix=-nmax;ix<=nmax;ix++){ const kx=ix*dk, kz=iz*dk, kl=Math.hypot(kx,kz); if(kl<GO_KMIN[c]||kl>=GO_KMAX[c]) continue;
-        const i=((c*N+(iz+N)%N)*N+(ix+N)%N)*4; real+=(nz[i]*nz[i]+nz[i+1]*nz[i+1])*goPsi(kx,kz,wp,alpha,swA,wa)*dk*dk*.25; }
-      real*=2; const target=goInteg(w=>goJonswap(w,wp,alpha)+goJonswap(w,GO_SWWP,swA),Math.sqrt(GO_G*GO_KMIN[c]),Math.sqrt(GO_G*GO_KMAX[c]),800); out[c]=real>0?clamp(Math.sqrt(target/real),.6,2.2):1; }
-    O.ampC.set(key,out); return out; },
-  /* the sea state for force B: spectrum peak and level, swell, significant wave height, slope variance per cascade (for the glitter's roughness), foam thresholds */
-  oceanSea(O,B,wa){ const F=300e3, pr=b=>{ const U=Math.max(.5,.836*Math.pow(b,1.5)); return {U,wp:Math.max(22*Math.pow(GO_G*GO_G/(U*F),1/3),.855*GO_G/U),alpha:.076*Math.pow(U*U/(F*GO_G),.22),swA:((.55+.04*b)/4)**2/GO_SWU}; };
-    const q=pr(B), S=w=>goJonswap(w,q.wp,q.alpha)+goJonswap(w,GO_SWWP,q.swA), m0=goInteg(w=>goJonswap(w,q.wp,q.alpha),.05,40,2500), Hs=4*Math.sqrt(m0+((.55+.04*B)/4)**2);
-    const nyq=Math.PI*O.N/GO_LC[2], band=[[GO_KMIN[0],GO_KMAX[0]],[GO_KMIN[1],GO_KMAX[1]],[GO_KMIN[2],nyq]];
-    const sv=band.map(([a,b])=>goInteg(w=>(w**4/(GO_G*GO_G))*S(w),Math.sqrt(GO_G*a),Math.sqrt(GO_G*b),600)), lap=band.map(([a,b])=>Math.sqrt(goInteg(w=>(w**8/GO_G**4)*S(w),Math.sqrt(GO_G*a),Math.sqrt(GO_G*b),600)));
-    const b0=Math.floor(B), b1=Math.min(12,b0+1), f=B-b0, pa=b=>{ const r=pr(b); return this.oceanAmp(O,b,r.wp,r.alpha,r.swA,wa); }, A0=pa(b0), A1=pa(b1), amp=A0.map((v,i)=>v+(A1[i]-v)*f);
-    const lambda=1.15-.03*Math.max(B-5,0), bi=Math.min(11,b0), kf=GO_KF[bi]+(GO_KF[bi+1]-GO_KF[bi])*(B-bi), sj=sv.map((v,c)=>lambda*Math.sqrt(v)*(c<2?amp[c]:1));
-    return {B,...q,Hs,sv,lap,amp,lambda,foamC:sj.map(sg=>[1-kf*sg,4.5/Math.max(sg,.02),Math.LN2/(1.1+2.2*B/12),0]),causK:[Math.min(.45/Math.max(lap[2],1e-3),1.5),Math.min(.45/Math.max(lap[1],1e-3),6)]}; },
-  oceanInit(N){ const O=this.oc; if(O&&O.N===N) return O; if(O) this.oceanFree();
-    const C=3, lv=Math.log2(N)+1, SIMF=EXT_CBF?gl.RGBA32F:gl.RGBA16F, SIMT=EXT_CBF?gl.FLOAT:gl.HALF_FLOAT;
+
+class SeaSim extends PESystem {
+  constructor(){ super('water.sea',{label:'Water: sea state and wave simulation',file:'sea_state.js, sea_fft.js',groups:['Water'],isOn:P=>P.seaModel===GE_SEAS[1]});
+    this.sim=null; this.safe={level:0,half:!EXT_CBF,radix2:!EXT_CBF,dead:false}; this.health={bad:0,ratio:1,n:0}; this.rb=null; this.frame=0; this.testFail=0; }
+  /* a GPU that renders in tiles (phones, Apple silicon) */
+  get tiled(){ if(this._tiled==null){ const g=String((typeof Tiers!=='undefined'&&Tiers.device&&Tiers.device.gpu)||''); this._tiled=/Apple|Mali|Adreno|PowerVR/i.test(g)||(typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches); } return this._tiled; }
+  /* texture filtering across the waves follows the tier: 2x on the low tiers, 4x Medium, 8x High, 16x above */
+  aniso(){ const t=String((typeof Tiers!=='undefined'&&Tiers.now)||'Medium'); return /Low/i.test(t)?2:/Medium/i.test(t)?4:/High/i.test(t)?8:16; }
+  setAniso(){ const O=this.sim, an=gl.getExtension('EXT_texture_filter_anisotropic'); if(!O||!an) return; const a=Math.min(this.aniso(),gl.getParameter(an.MAX_TEXTURE_MAX_ANISOTROPY_EXT)); if(O.an===a) return; O.an=a;
+    for(const t of [...O.disp,O.deriv]){ gl.bindTexture(gl.TEXTURE_2D_ARRAY,t); gl.texParameterf(gl.TEXTURE_2D_ARRAY,an.TEXTURE_MAX_ANISOTROPY_EXT,a); } gl.bindTexture(gl.TEXTURE_2D_ARRAY,null); }
+  init(N){ const O=this.sim; if(O&&O.N===N) return O; if(O) this.free();
+    const C=3, lv=Math.log2(N)+1, half=this.safe.half, SIMF=half?gl.RGBA16F:gl.RGBA32F, SIMT=half?gl.HALF_FLOAT:gl.FLOAT;
     const tex2=(w,h,fmt,type,data,o={})=>{ const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); const lvl=o.levels||1; gl.texStorage2D(gl.TEXTURE_2D,lvl,fmt,w,h); if(data) gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,w,h,gl.RGBA,type,data);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,lvl>1?gl.LINEAR_MIPMAP_LINEAR:o.lin?gl.LINEAR:gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,o.lin||lvl>1?gl.LINEAR:gl.NEAREST);
       const wr=o.rep?gl.REPEAT:gl.CLAMP_TO_EDGE; gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,wr); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,wr); return t; };
     const arr=()=>{ const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY,t); gl.texStorage3D(gl.TEXTURE_2D_ARRAY,lv,gl.RGBA16F,N,N,C);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_S,gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_T,gl.REPEAT);
-      const an=gl.getExtension('EXT_texture_filter_anisotropic'); if(an) gl.texParameterf(gl.TEXTURE_2D_ARRAY,an.TEXTURE_MAX_ANISOTROPY_EXT,4); return t; };
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_S,gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_T,gl.REPEAT); return t; };
     const fb=(atts)=>{ const f=gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,f); atts.forEach((a,i)=>{ if(a.layer!=null) gl.framebufferTextureLayer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0+i,a.tex,0,a.layer); else gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0+i,gl.TEXTURE_2D,a.tex||a,0); });
       gl.drawBuffers(atts.map((a,i)=>gl.COLOR_ATTACHMENT0+i)); return f; };
     /* the fixed Gaussian noise the spectrum is drawn with (a seeded generator, so the sea is the same every time) */
@@ -2870,29 +2905,57 @@ Object.assign(GameEngine,{
     const nz=new Float32Array(N*N*C*4); for(let i=0;i<nz.length;i+=2){ let u=0; while(u===0) u=rnd(); const v=rnd(), m=Math.sqrt(-2*Math.log(u)); nz[i]=m*Math.cos(2*Math.PI*v); nz[i+1]=m*Math.sin(2*Math.PI*v); }
     const noise=tex2(N,N*C,gl.RGBA32F,gl.FLOAT,nz), h0=tex2(N,N*C,SIMF,SIMT,null), fa=[tex2(N,N*C,SIMF,SIMT,null),tex2(N,N*C,SIMF,SIMT,null)], fbb=[tex2(N,N*C,SIMF,SIMT,null),tex2(N,N*C,SIMF,SIMT,null)];
     const disp=[arr(),arr()], deriv=arr(), caus=tex2(N,N,gl.RGBA16F,gl.HALF_FLOAT,null,{levels:lv,rep:1,lin:1});
-    const P=s=>program(GO_HEAD+s);
-    const n={N,lv,nz,noise,h0,fa,fb:fbb,disp,deriv,caus,cur:0,ampC:new Map(),h0F:fb([h0]),fftF:[fb([fa[0],fbb[0]]),fb([fa[1],fbb[1]])],asmF:[0,1].map(p=>[0,1,2].map(c=>fb([{tex:disp[p],layer:c},{tex:deriv,layer:c}]))),causF:fb([caus]),
-      p:{spec:P(GO_FS.spec),evolve:P(GO_FS.evolve),fft:P(GO_FS.fft),asm:P(GO_FS.asm),caus:P(GO_FS.caus)},spD:true,t:0};
+    const pr=this.p||(this.p=(()=>{ const P=s=>program(GO_HEAD+s); return {spec:P(GO_FS.spec),evolve:P(GO_FS.evolve),fft:P(GO_FS.fft),asm:P(GO_FS.asm),caus:P(GO_FS.caus),rms:P(GO_FS.rms)}; })());
+    const n={N,lv,nz,noise,h0,fa,fb:fbb,disp,deriv,caus,cur:0,ampC:new Map(),h0F:fb([h0]),fftF:[fb([fa[0],fbb[0]]),fb([fa[1],fbb[1]])],asmF:[0,1].map(p=>[0,1,2].map(c=>fb([{tex:disp[p],layer:c},{tex:deriv,layer:c}]))),causF:fb([caus]),p:pr,spD:true,t:0,half};
     for(const p of [0,1]) for(const f of n.asmF[p]){ gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.viewport(0,0,N,N); gl.clearBufferfv(gl.COLOR,0,[0,0,0,0]); gl.clearBufferfv(gl.COLOR,1,[0,0,0,0]); }
-    gl.bindFramebuffer(gl.FRAMEBUFFER,null); return this.oc=n; },
-  oceanFree(){ const O=this.oc; if(!O) return; [O.noise,O.h0,...O.fa,...O.fb,...O.disp,O.deriv,O.caus].forEach(t=>gl.deleteTexture(t)); [O.h0F,...O.fftF,O.causF,...O.asmF.flat()].forEach(f=>gl.deleteFramebuffer(f)); this.oc=null; },
-  /* one step of the sea: spectrum when the sea state changes, then evolve, 2·log2(N) FFT passes, assemble the three cascades, mipmaps, caustics */
-  oceanStep(P,dt){ const on=P.seaModel===GE_SEAS[1]; if(!on){ if(this.oc&&!this.oc.keep) this.oceanFree(); return; }
-    const N=P.fftRes==='256 (desktop)'?256:128, O=this.oceanInit(N), B=this.oceanB(P), wa=(P.wind||0)*Math.PI/180, sig=B.toFixed(2)+':'+wa.toFixed(3)+':'+N;
-    if(O.sig!==sig){ O.sig=sig; O.SP=this.oceanSea(O,B,wa); O.spD=true; } const SP=O.SP; O.t=(O.t+dt*(P.seaSpeed??1))%GO_REPEAT;
-    gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.bindVertexArray(quadVAO); const draw=(f,w,h)=>{ gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.viewport(0,0,w,h); gl.drawArrays(gl.TRIANGLES,0,3); };
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null); this.sim=n; this.setAniso(); return n; }
+  free(){ const O=this.sim; if(!O) return; [O.noise,O.h0,...O.fa,...O.fb,...O.disp,O.deriv,O.caus].forEach(t=>gl.deleteTexture(t)); [O.h0F,...O.fftF,O.causF,...O.asmF.flat()].forEach(f=>gl.deleteFramebuffer(f)); this.sim=null; }
+  /* one step of the sea: the spectrum when the sea state changes, then evolve, the FFT passes, the three layers put together, mipmaps, caustics, the self-check */
+  step(P,dt){ const on=P.seaModel===GE_SEAS[1]; if(!on){ if(this.sim) this.free(); return; }
+    const N=P.fftRes==='256 (desktop)'?256:128, O=this.init(N), B=SeaState.force(P), wa=(P.wind||0)*Math.PI/180, sig=B.toFixed(2)+':'+wa.toFixed(3)+':'+N;
+    if(O.sig!==sig){ O.sig=sig; O.SP=SeaState.params(O,B,wa); O.spD=true; } const SP=O.SP; O.t=(O.t+dt*(P.seaSpeed??1))%GO_REPEAT; this.setAniso();
+    gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.bindVertexArray(quadVAO); const clr=this.tiled&&!this.safe.level, Z=SeaSim.ZERO;
+    const draw=(f,w,h,na=1)=>{ gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.viewport(0,0,w,h); if(clr) for(let i=0;i<na;i++) gl.clearBufferfv(gl.COLOR,i,Z); gl.drawArrays(gl.TRIANGLES,0,3); };
     if(O.spD){ use(O.p.spec,{uNoise:{tex:O.noise},uN:{i:N},uL:[...GO_LC,N],uKmin:GO_KMIN,uKmax:GO_KMAX,uWind:[SP.wp,SP.alpha,wa,0],uSwell:[GO_SWWP,SP.swA,wa+.6,GO_SWS],uSwellNorm:GO_SWN,uAmp:SP.amp}); draw(O.h0F,N,N*3); O.spD=false; }
-    use(O.p.evolve,{uH0:{tex:O.h0},uN:{i:N},uL:[...GO_LC,N],uT:O.t,uW0:2*Math.PI/GO_REPEAT}); draw(O.fftF[0],N,N*3);
-    let src=0; const lg=Math.log2(N); for(let d=0;d<2;d++) for(let s=0;s<lg;s++){ const dst=1-src; use(O.p.fft,{uA:{tex:O.fa[src]},uB:{tex:O.fb[src]},uN:{i:N},uSub:{i:2<<s},uHoriz:{i:d===0?1:0}}); draw(O.fftF[dst],N,N*3); src=dst; }
+    use(O.p.evolve,{uH0:{tex:O.h0},uN:{i:N},uL:[...GO_LC,N],uT:O.t,uW0:2*Math.PI/GO_REPEAT}); draw(O.fftF[0],N,N*3,2);
+    let src=0; const lg=Math.log2(N), radix=this.safe.radix2?Array(lg).fill(2):lg%2?[2,...Array((lg-1)/2).fill(4)]:Array(lg/2).fill(4);
+    for(let d=0;d<2;d++){ let L=1; for(const r of radix){ L*=r; const dst=1-src; use(O.p.fft,{uA:{tex:O.fa[src]},uB:{tex:O.fb[src]},uN:{i:N},uL:{i:L},uR:{i:r},uHoriz:{i:d===0?1:0}}); draw(O.fftF[dst],N,N*3,2); src=dst; } }
     const prev=O.cur, nxt=1-prev; gl.useProgram(O.p.asm.p);
-    for(let c=0;c<3;c++){ use(O.p.asm,{uA:{tex:O.fa[src]},uB:{tex:O.fb[src]},uN:{i:N},uC:{i:c},uLambda:SP.lambda,uDt:Math.min(dt,.1),uFoam:SP.foamC[c]}); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D_ARRAY,O.disp[prev]); gl.uniform1i(O.p.asm.u.uPrev,2); draw(O.asmF[nxt][c],N,N); }
+    for(let c=0;c<3;c++){ use(O.p.asm,{uA:{tex:O.fa[src]},uB:{tex:O.fb[src]},uN:{i:N},uC:{i:c},uLambda:SP.lambda,uDt:Math.min(dt,.1),uFoam:SP.foamC[c]}); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D_ARRAY,O.disp[prev]); gl.uniform1i(O.p.asm.u.uPrev,2); draw(O.asmF[nxt][c],N,N,2); }
     O.cur=nxt; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY,O.disp[nxt]); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); gl.bindTexture(gl.TEXTURE_2D_ARRAY,O.deriv); gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
     use(O.p.caus,{uN:{i:N},uL:[...GO_LC,N],uK:SP.causK}); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY,O.deriv); gl.uniform1i(O.p.caus.u.uDeriv,0); draw(O.causF,N,N);
-    gl.bindTexture(gl.TEXTURE_2D,O.caus); gl.generateMipmap(gl.TEXTURE_2D); gl.bindTexture(gl.TEXTURE_2D_ARRAY,null); gl.bindFramebuffer(gl.FRAMEBUFFER,null); },
-  /* what the sea shaders read: the FFT fields (FFT ocean) and, for the glitter's roughness, the slope variance per cascade */
-  oceanU(P){ const O=this.oc; if(!O||P.seaModel!==GE_SEAS[1]) return {};
+    gl.bindTexture(gl.TEXTURE_2D,O.caus); gl.generateMipmap(gl.TEXTURE_2D); this.watch(O);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY,null); gl.bindFramebuffer(gl.FRAMEBUFFER,null); }
+  /* the self-check's readback: a 1 x 1 float pixel through a pixel buffer and a fence, so nothing waits for the GPU */
+  watch(O){ if(!EXT_CBF||this.safe.dead) return; const R=this.rb||(this.rb=(()=>{ const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA32F,1,1); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+      const f=gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0); const b=gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER,b); gl.bufferData(gl.PIXEL_PACK_BUFFER,16,gl.STREAM_READ); gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);
+      return {tex:t,fbo:f,pbo:b,sync:null,data:new Float32Array(4)}; })());
+    if(R.sync){ const st=gl.clientWaitSync(R.sync,0,0); if(st===gl.TIMEOUT_EXPIRED) return; gl.deleteSync(R.sync); R.sync=null; if(st!==gl.WAIT_FAILED){ gl.bindBuffer(gl.PIXEL_PACK_BUFFER,R.pbo); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER,0,R.data); gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null); this.check(R.data[0],R.data[1]); if(!this.sim) return; } }
+    if((this.frame++&1)||!this.sim) return;
+    use(O.p.rms,{}); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY,O.disp[O.cur]); gl.uniform1i(O.p.rms.u.uFD,0); gl.bindFramebuffer(gl.FRAMEBUFFER,R.fbo); gl.viewport(0,0,1,1); gl.drawArrays(gl.TRIANGLES,0,3);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER,R.pbo); gl.readPixels(0,0,1,1,gl.RGBA,gl.FLOAT,0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null); R.sync=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0); }
+  /* r0, r1: the rms height of the two large layers as the GPU made them; they should come to a quarter of the significant wave height */
+  check(r0,r1){ const S=this.safe, O=this.sim, H=this.health; if(S.dead||!O||!O.SP||O.SP.Hs<.2) return; const got=this.testFail>0?(this.testFail--,0):Math.hypot(r0,r1), want=O.SP.Hs/4; H.ratio=got/want; H.n++;
+    if(got>.2*want){ H.bad=0; return; }   /* a NaN fails this test too */
+    if(++H.bad<30) return; H.bad=0;
+    if(S.level===0){ S.level=1; S.radix2=true; } else if(S.level===1&&EXT_CBF){ S.level=2; S.half=!S.half; } else { S.dead=true; }
+    const msg=S.dead?'the wave simulation does not work on this GPU (flat sea)':'the wave simulation came out flat; rebuilt on safe path '+S.level+(S.level===1?' (plain FFT, no tile clears)':' ('+(S.half?'half':'full')+' floats)');
+    if(typeof PELog!=='undefined') PELog.add('sea',msg); if(!S.dead) this.free(); }
+  /* what the sea's shaders read, and for the glitter's roughness the slope variance per layer */
+  uniforms(P){ const O=this.sim; if(!O||P.seaModel!==GE_SEAS[1]) return {};
     const SP=O.SP; return {uFD:{tex:O.disp[O.cur],arr:1},uFG:{tex:O.deriv,arr:1},uFC:{tex:O.caus},uFL:[...GO_LC,O.N],uFSV:[SP.sv[0]*SP.amp[0]**2,SP.sv[1]*SP.amp[1]**2,SP.sv[2],SP.Hs]}; }
-});
+  /* for the read-out line: the sea state in words, and the self-check's verdict when it is not the normal path */
+  hud(){ const O=this.sim; if(!O||!O.SP) return ''; const S=this.safe; return 'sea: Force '+O.SP.B.toFixed(1)+' ('+SeaState.name(O.SP.B)+'), waves '+O.SP.Hs.toFixed(1)+' m'+(S.dead?' · wave sim failed on this GPU':S.level?' · safe wave sim '+S.level:''); }
+}
+SeaSim.ZERO=new Float32Array(4);
+const Sea=Predator.system('water.sea',new SeaSim());
+/* the engine's old names (oc, oceanStep, oceanU, oceanFree, oceanB) go on working, read and written through to the system */
+Predator.expose(GameEngine,Sea,{oc:'sim'},{oceanStep:'step',oceanU:'uniforms',oceanFree:'free',seaHud:'hud'});
+GameEngine.oceanB=P=>SeaState.force(P);
+/* a repeatable shot starts the sea from the same moment: its clock at zero and no foam left from before */
+Predator.freshIf('water.sea',function(){ const O=Sea.sim; if(!O) return; O.t=0; for(const p of [0,1]) for(const f of O.asmF[p]){ gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.viewport(0,0,O.N,O.N); gl.clearBufferfv(gl.COLOR,0,SeaSim.ZERO); gl.clearBufferfv(gl.COLOR,1,SeaSim.ZERO); } gl.bindFramebuffer(gl.FRAMEBUFFER,null); });
+Object.assign(GE,{ /* GE.sea(): the sea state in use and the wave simulation's self-check */
+  sea(){ const O=Sea.sim; return {on:!!O,force:O&&O.SP?+O.SP.B.toFixed(2):null,name:O&&O.SP?SeaState.name(O.SP.B):null,waveHeight:O&&O.SP?+O.SP.Hs.toFixed(2):null,n:O?O.N:null,safe:{...Sea.safe},measured:+Sea.health.ratio.toFixed(2),checks:Sea.health.n,fftPasses:O?2*(Sea.safe.radix2?Math.log2(O.N):Math.ceil(Math.log2(O.N)/2)):0}; } });
 
 /* =====================================================================
    Game Engine · auto exposure (after sea-state-ocean). The frame's log-average brightness is measured in a 1-pixel pass (144 taps over the image) and read back a frame
@@ -4107,7 +4170,7 @@ Predator.step('camera','car camera rigs',function(dt,t,P){ const on=P.camMode===
 Predator.busyIf('vehicles',function(P){ return this.carLoading?'loading the car':''; });
 Predator.freshIf('vehicles',function(){ this.carSim=null; this.rigsReady=false; this.rigCur=null; });
 Object.assign(GameEngine,{ passVehicles(X){ const {P,geoOn,fin,U,g}=X; if(!geoOn||!fin||!this.carOn) return; target(g); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); this.vehDraw(P,U,false); this.pm('car'); },
-  passRigStat(X){ if(this.stat&&this.stat!==this._statX){ const ex=[this.carHud(),this.rigHud(),this.fallsHud()].filter(Boolean); if(ex.length) this.stat+=' || '+ex.join(' \u00b7 '); this._statX=this.stat; } } });
+  passRigStat(X){ if(this.stat&&this.stat!==this._statX){ const ex=[this.carHud(),this.rigHud(),this.fallsHud(),this.seaHud?this.seaHud():''].filter(Boolean); if(ex.length) this.stat+=' || '+ex.join(' \u00b7 '); this._statX=this.stat; } } });
 Predator.pass({fn:'passVehicles',sys:'vehicles',label:'car',reads:'P geoOn fin U g',makes:'',at:101});
 Predator.pass({fn:'passRigStat',sys:'gui',label:null,reads:'',makes:'',at:165});
 
