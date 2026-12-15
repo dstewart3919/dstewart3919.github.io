@@ -283,6 +283,9 @@ NAMES = ['root', 'body', 'flap', 'wiper', 'hub.FL', 'hub.FR', 'wheel.FL', 'wheel
 PARENT = [-1, 0, 1, 1, 0, 0, 4, 5, 0, 0]
 HEAD = np.array([[0, 0, 0], [0, 0.34, 0], [0, 1.148, Z0 - 4.585], [0, 0.80, Z0 - 1.17], [XW, WY, Z0 - SF], [-XW, WY, Z0 - SF], [XW, WY, Z0 - SF], [-XW, WY, Z0 - SF], [XW, WY, Z0 - SR], [-XW, WY, Z0 - SR]], float)
 
+AO_H = 0.022        # occlusion voxel size (m); small objects such as weapons set this lower
+AO_DENSE = False    # and sample their triangles densely
+
 def export(out_name='hypercar', js_key='HYPERCAR', generator='hypercar-builder', mesh_name='Hypercar', out_dir=OUT, mats=None, scale=18.0, clips=None):
     """Build, bake occlusion, animate and write <out_name>.glb / .js. Another car can reuse this module: override the tables,
     build, NAMES, PARENT, HEAD (and GROUPS keys) on the module, then call export(). clips = [(name, fn(t, dur) -> (rotations by bone,
@@ -319,18 +322,27 @@ def export(out_name='hypercar', js_key='HYPERCAR', generator='hypercar-builder',
         fn = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]]); T = T[np.linalg.norm(fn, axis=1) > 1e-12]
         fn = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]]); fl = (fn * N[T].mean(1)).sum(1) < 0; T[fl] = T[fl][:, ::-1]; g['T'] = T
     # ---------------------------------------------------------------- ambient occlusion (voxel bake)
-    allV = np.vstack([g['V'] for g in G.values()]); h = 0.022; lo = allV.min(0) - 0.4; dims = np.ceil((allV.max(0) + 0.4 - lo) / h).astype(int); occ = np.zeros(dims, bool)
+    allV = np.vstack([g['V'] for g in G.values()]); h = AO_H; K_ = AO_H / 0.022; lo = allV.min(0) - 0.4 * K_; dims = np.ceil((allV.max(0) + 0.4 * K_ - lo) / h).astype(int); occ = np.zeros(dims, bool)
     for g in G.values():
         tri = g['V'][g['T']]
-        for (u, v) in [(a / 6, b / 6) for a in range(7) for b in range(7 - a)]:
-            Pp = tri[:, 0] * (1 - u - v) + tri[:, 1] * u + tri[:, 2] * v; ij = np.floor((Pp - lo) / h).astype(int); occ[ij[:, 0], ij[:, 1], ij[:, 2]] = True
+        if AO_DENSE:                                                          # small objects: sample every triangle densely enough that no voxel is skipped
+            ed = np.maximum.reduce([np.linalg.norm(tri[:, 1] - tri[:, 0], axis=1), np.linalg.norm(tri[:, 2] - tri[:, 1], axis=1), np.linalg.norm(tri[:, 0] - tri[:, 2], axis=1)])
+            nn = np.clip(np.ceil(ed / h * 1.5).astype(int), 1, 60)
+            for ns in np.unique(nn):
+                tt = tri[nn == ns]
+                for a_ in range(ns + 1):
+                    for b_ in range(ns + 1 - a_):
+                        u, v = a_ / ns, b_ / ns; Pp = tt[:, 0] * (1 - u - v) + tt[:, 1] * u + tt[:, 2] * v; ij = np.floor((Pp - lo) / h).astype(int); occ[ij[:, 0], ij[:, 1], ij[:, 2]] = True
+        else:
+            for (u, v) in [(a / 6, b / 6) for a in range(7) for b in range(7 - a)]:
+                Pp = tri[:, 0] * (1 - u - v) + tri[:, 1] * u + tri[:, 2] * v; ij = np.floor((Pp - lo) / h).astype(int); occ[ij[:, 0], ij[:, 1], ij[:, 2]] = True
     dirs = np.random.default_rng(3).normal(size=(32, 3)); dirs /= np.linalg.norm(dirs, axis=1, keepdims=True)
     for g in G.values():
         V, N = g['V'], g['N']; ao = np.zeros(len(V)); ws = np.zeros(len(V))
         for d in dirs:
             cv = N @ d; dd = np.where(cv[:, None] < 0, -d, d); w = np.abs(cv) + 0.05; hit = np.zeros(len(V))
-            for dist in (0.06, 0.1, 0.17, 0.27, 0.4):
-                Pp = V + N * 0.04 + dd * dist; ij = np.clip(np.floor((Pp - lo) / h).astype(int), 0, dims - 1); hit = np.maximum(hit, occ[ij[:, 0], ij[:, 1], ij[:, 2]] * (1.0 - dist / 0.55))
+            for dist in (0.06 * K_, 0.1 * K_, 0.17 * K_, 0.27 * K_, 0.4 * K_):
+                Pp = V + N * 0.04 * K_ + dd * dist; ij = np.clip(np.floor((Pp - lo) / h).astype(int), 0, dims - 1); hit = np.maximum(hit, occ[ij[:, 0], ij[:, 1], ij[:, 2]] * (1.0 - dist / (0.55 * K_)))
             ao += w * (1 - hit); ws += w
         g['ao'] = 0.42 + 0.58 * np.clip(ao / ws, 0, 1) ** 1.1
     print(' '.join('%s %d' % (k, len(g['T'])) for k, g in G.items()), 'tris; parts', len(parts), file=sys.stderr)
