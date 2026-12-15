@@ -56,3 +56,4 @@ Built in code by `src/build_weapons.py` (per-sheet settings in `src/weapon_specs
 - Ironclad Auto-Shotgun (`w25_ironcladautoshotgun.js`, from weapon sheet 25, human shotgun)
 - Warden Revolver (`w26_wardenrevolver.js`, from weapon sheet 26, human pistol)
 - Plasma Rifle PX (`w27_plasmariflepx.js`, from weapon sheet 27, tech rifle)
+- Rail Spear (`w28_railspear.js`, from weapon sheet 28, tech sniper)
