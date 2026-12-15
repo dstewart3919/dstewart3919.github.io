@@ -1,6 +1,6 @@
 # Sea state ocean
 
-A real-time 3D ocean in a single WebGL2 page. FFT waves follow a Beaufort sea-state slider from flat calm to hurricane force, with whitecap foam, wind-blown spray, sea stacks and a floating buoy. Waves that hit the rocks hard throw up splashes. You can drive a patrol boat across it and watch its wake spread behind you; the hull throws sheets of water when it slams into a wave or strikes a rock. An **Anime** switch redraws the same sea as a cel-shaded cartoon. You can also dive under the surface, or sit half-submerged and watch the refracting waterline band where the lens cuts the water. It follows the recipe of NVIDIA's WaveWorks sea-state demo.
+A real-time 3D ocean in a single WebGL2 page. FFT waves follow a Beaufort sea-state slider from flat calm to hurricane force, with whitecap foam, wind-blown spray, sea stacks and a floating buoy. Waves that hit the rocks hard throw up splashes. You can drive a patrol boat across it and watch its wake spread behind you; the hull throws sheets of water when it slams into a wave or strikes a rock. An **Anime** switch redraws the same sea as a cel-shaded cartoon, and a **Parallax** switch draws the water with fewer triangles and puts the small waves back as per-pixel relief. You can also dive under the surface, or sit half-submerged and watch the refracting waterline band where the lens cuts the water. It follows the recipe of NVIDIA's WaveWorks sea-state demo.
 
 ## Run it
 
@@ -32,7 +32,7 @@ Drag upward and the camera sinks smoothly through the surface, past the waterlin
 | Mouse wheel | Camera height |
 | Two-finger drag (phone) | Move |
 
-**Above** floats like a boat, **Waterline** half-submerges the lens and **Underwater** dives. The panel also has sliders for sea state (Force 0–12), sun height, camera height and wind direction, a spray toggle, an **Anime** toggle and a quality menu (Auto / Low / Medium / High / Ultra). Open the page with `?anime` (for example `index.html?anime`) to start in anime mode. The top right shows boat speed in knots and throttle.
+**Above** floats like a boat, **Waterline** half-submerges the lens and **Underwater** dives. The panel also has sliders for sea state (Force 0–12), sun height, camera height and wind direction, a spray toggle, an **Anime** toggle, a **Parallax** toggle and a quality menu (Auto / Low / Medium / High / Ultra). Open the page with `?anime` or `?parallax` (for example `index.html?parallax`) to start in that mode. Both are off by default, and the two can be combined. The top right shows boat speed in knots and throttle.
 
 ## How it works
 
@@ -64,6 +64,12 @@ Drag upward and the camera sinks smoothly through the surface, past the waterlin
   - **Foam:** a white core inside a pale rim, drawn only where foam really covers the water. In a heavy sea, where foam would cover nearly everything, it breaks into large drifting rafts so the blue still shows.
   - **Everything else:** rocks, seabed, buoy and boat are lit in two tones and their colours snapped to a few brightness steps. Clouds get hard edges and flat shading. Spray and splashes become small flat white drops, and only about a third of the wind mist is kept.
   - **Outlines:** the final pass draws ink lines where the depth of the scene bends sharply (a second difference of the depth buffer). They fade with distance, are held back under water, and are lighter when the image is rendered at low resolution, where they would look heavy. Colour saturation is raised a little.
+- **Parallax water (the Parallax switch, off by default):** the technique from [Parallax Texture Generator](https://dstewart3919.github.io/parallax-texture-generator/) and [Parallax Environmental Prints](https://dstewart3919.github.io/parallax-environmental-prints/), applied to the sea with the wave mesh as the base surface.
+  - **Fewer triangles:** each mesh patch has two fewer cells along its side. That's 44% fewer triangles on Low and Medium, 31% on High and 23% on Ultra.
+  - **Relief:** the waves too short for that mesh to carry are put back per pixel. The relief is the wave height at the finest detail the pixel can show, minus the same waves at the detail the mesh was built from. The view ray is followed through it, and the water is shaded where the ray lands instead of at the point on the mesh. Near wavelets then hide the troughs behind them and slide against each other as the camera moves.
+  - **Two versions:** High and Ultra march the ray in even steps from the top of the relief's range to the bottom (up to 8 or 14 steps) and place the crossing between the last two samples, as the two parallax apps do. Low and Medium take two looks: the relief at the mesh point, then at the point that height moves the ray to, and solve for the crossing from the two. Water relief is shallow and smooth, so two looks land close to the march at about a third of the cost.
+  - **Where it runs:** the relief's height range comes from the wave spectrum, so each pixel knows how far the relief could move the image. Under about one pixel, which is nearly everywhere past a few tens of metres, nothing is done. It applies to the surface seen from above only.
+  - **What to expect:** the picture is very close to the normal water (about 1 part in 255 different on average in test views), with no added shimmer. Sea waves are low for their length, so their relief is far subtler than a boot print in mud. In a software renderer the mode costs about the same as the normal water; it is an option to compare, not a speed-up.
 - **Underwater:** Snell's window, with the hull and rocks above the surface traced through it. Outside the window, the underside of the surface is a mirror (total internal reflection) that shows the seabed, rocks and hull, dimmed by the water along the way. Also half-resolution light shafts, and drifting particles and bubbles when you dive. The **Underwater** view looks slightly down, so the lit bed is in frame.
 - **Waterline:** a virtual lens plane sits 0.9 m ahead of the camera. A per-pixel above/below mask drives a meniscus band that refracts and magnifies the image, adds a slight colour split, and leaves droplets on the lens after you surface.
 - **Post:** bloom, ACES tonemapping, auto exposure from an async GPU readback, and dynamic resolution when frames run slow.
@@ -82,6 +88,7 @@ The same page runs on phones and high-end PCs. Phones get cheaper versions of th
 - **Detail where it can be seen:**
   - The ocean skips its refraction lookups where the water underneath is too deep to see through, and the seabed isn't shaded where the ocean won't sample it.
   - Ocean tiles are drawn near to far, so water hidden behind nearer waves is rejected before it's shaded.
+  - A mesh node that's partly on screen is drawn as four quarter patches. Each quarter is tested against the view by itself, so the ones that fall wholly outside it (9 to 20% of all patches in test views) never reach the vertex shader.
   - Scenery that's off screen isn't drawn: each rock, the buoy and the boat are tested against the view, and the seabed is split into 40 chunks that are tested one by one.
   - The boat is drawn before the other scenery, since it's nearest and hides what's behind it. The seabed is drawn before the rocks, because it hides the buried lower half of every rock.
   - Seen from above, sand deeper than about 25 m gets its average colour instead of noise, because the water hides it.
@@ -89,7 +96,7 @@ The same page runs on phones and high-end PCs. Phones get cheaper versions of th
   - Rock bump noise fades out past 90–170 m.
   - The finest foam layers fade to their average with distance, where they would only shimmer, and aren't computed past that.
   - The boat's waterline is computed per vertex instead of per pixel.
-- **Wake:** low and medium step it at 30 Hz.
+- **Wake:** low and medium step it at 30 Hz. The 13 × 13 kernel is a uniform array. It used to be a texture fetched once for every tap of every texel, which doubled the pass's texture reads; the pass is about 30% faster in a software renderer.
 - **Reflection trace:**
   - A tiny pass records, for each 8-pixel column of the screen, the band of screen height where anything stands above the water. Water whose column holds nothing (open sea) skips the trace outright, and every other ray is marched only across that band.
   - The trace also skips pixels where the reflection is too faint to matter (looking down at the water, or under foam), and never steps finer than 3 pixels.
@@ -105,7 +112,7 @@ The same page runs on phones and high-end PCs. Phones get cheaper versions of th
   - Every readback from the GPU also carries the rms height of the wave layers as the GPU actually produced them. The spectrum is scaled so the two large layers have an rms of a quarter of the significant wave height.
   - If they stay far below that for about a second, the simulation isn't working on that GPU. It's then rebuilt on a more conservative path instead of being left as a flat sea: first the plain radix-2 FFT with no tile clears, then the other float format (half floats instead of full, or the reverse).
   - The frame-rate readout shows "safe wave sim 1" or "2" while a fallback is active, and "wave sim failed on this GPU" if neither brings the waves back.
-- **Checking a change for exact pixels:** `?test&syncrb&nosplash` makes two builds comparable pixel for pixel. `syncrb` reads the GPU readback at once instead of a frame or two later (which otherwise makes the boat's motion differ between runs), and `nosplash` turns the splashes off. The culling, draw-order and start-up changes above were checked this way against the build before them: no pixel differed in nine test views.
+- **Checking a change for exact pixels:** `?test&syncrb&nosplash` makes two builds comparable pixel for pixel. `syncrb` reads the GPU readback at once instead of a frame or two later (which otherwise makes the boat's motion differ between runs), and `nosplash` turns the splashes off. The culling, draw-order, start-up, patch-culling and wake-kernel changes above were each checked this way against the build before them: no pixel differed in the test views (twelve for the last two: six at a phone profile, six at desktop). Two runs of the same build can differ by one level in a few pixels in the first seconds, because auto exposure starts slightly differently from run to run; holding exposure fixed (`set({exposure: 0.45})` in the test API) removes that.
 - **Profiler:** open the page with `?prof`, for example `index.html?prof`, to see the GPU time of each pass on the device itself. It synchronises after every pass, so frames run slower while it's on; use the numbers to compare passes.
 
 ## Tuning
