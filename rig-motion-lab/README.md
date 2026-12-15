@@ -51,3 +51,4 @@ Built in code by `src/build_weapons.py` (per-sheet settings in `src/weapon_specs
 - Sentry .45 (`w20_sentry45.js`, from weapon sheet 20, human pistol)
 - Marauder DMR (`w21_marauderdmr.js`, from weapon sheet 21, human rifle)
 - Rivet Gun (`w22_rivetgun.js`, from weapon sheet 22, human rifle)
+- Grenadier GL (`w23_grenadiergl.js`, from weapon sheet 23, human launcher)
