@@ -49,7 +49,7 @@ Top-level names: `Spatial`
 - `query(mask,mn,mx,fn)` 
 - `report()` 
 
-## `engine/pe_log.js` — 9 KB
+## `engine/pe_log.js` — 11 KB
 crash and error log, the Report button and the device report (CrashLog)
 
 Top-level names: `PELog`
@@ -167,10 +167,10 @@ plants: meshes, textures, sprites, scatter, culling
 - `vegOcc(eye,b)` 
 - `vegCull(P,eye,VP,F)` 
 
-## `engine/ge_render.js` — 44 KB
+## `engine/ge_render.js` — 45 KB
 director, editing, import / export, materials, the frame set-up and the 15 render passes (GE_PASSES), read-out, registration
 
-Top-level names: `GE_PASSES`, `ZBL`
+Top-level names: `GE_F32LIN`, `GE_PASSES`, `ZBL`
 
 - `softGL()` — the 64^3 random lattice behind GE_NOISE_T (fixed seed, so the ground looks the same every time)
 - `noiseTex()` 

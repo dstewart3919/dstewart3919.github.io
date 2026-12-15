@@ -94,7 +94,7 @@ const gl = canvas.getContext('webgl2',{antialias:false,alpha:false,depth:false,s
 if(!gl){ showErr('WebGL2 is not available in this browser.'); throw new Error('no webgl2'); }
 const EXT_CBF = gl.getExtension('EXT_color_buffer_float');
 gl.getExtension('EXT_color_buffer_half_float');
-gl.getExtension('OES_texture_float_linear');
+const EXT_TFL = gl.getExtension('OES_texture_float_linear');   /* can this GPU smooth 32-bit float textures? Many phones and tablets cannot. */
 gl.getExtension('EXT_float_blend');
 const HALF = {internal:gl.RGBA16F, type:gl.HALF_FLOAT};
 const FULL = EXT_CBF ? {internal:gl.RGBA32F, type:gl.FLOAT} : HALF;
@@ -173,7 +173,8 @@ function use(P,uni){
   }
 }
 function fbo(w,h,o={}){
-  const f=o.fmt||HALF, filter=o.filter??gl.LINEAR;
+  let f=o.fmt||HALF; const filter=o.filter??gl.LINEAR;
+  if(f.type===gl.FLOAT&&filter!==gl.NEAREST&&!EXT_TFL) f=HALF;   /* a 32-bit float texture read with smoothing comes back BLACK on a GPU that cannot smooth it; 16-bit float is smoothed by every WebGL2 GPU */
   const tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,tex);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,filter); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,filter);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
@@ -245,10 +246,16 @@ function initPost(){
       c+=texture(uSrc,vUv-d).rgb+texture(uSrc,vUv+d).rgb+texture(uSrc,vUv+vec2(d.x,-d.y)).rgb+texture(uSrc,vUv+vec2(-d.x,d.y)).rgb;
       o=vec4(c/16.,1);}`),
     // GPU Gems 3, ch.13 — Volumetric Light Scattering as a Post-Process (Mitchell)
-    rays:frag(`uniform sampler2D uSrc;uniform vec2 uLight;uniform float uDensity,uDecay,uN;
-      void main(){vec2 uv=vUv;vec2 dl=(uv-uLight)*uDensity/uN;float il=1.,sum=0.;vec3 acc=vec3(0);
+    rays:frag(`uniform sampler2D uSrc;uniform vec2 uLight;uniform float uDensity,uDecay,uN,uFade;
+      /* uFade (an effect asks with rayFade): the march is never longer than 0.42 of the screen, so its steps stay close together; each pixel starts at its own
+         offset; and the rays fade out as the light leaves the frame. Without these a small bright highlight with the light far off screen was copied a few times in a row
+         towards the light (stepped ghost copies) instead of being smeared into a ray. */
+      void main(){vec2 uv=vUv;vec2 d=(uv-uLight)*uDensity;float k=1.;
+      if(uFade>.5){ d*=min(1.,.42/max(length(d),1e-4)); vec2 q=abs(uLight-.5); k=1.-smoothstep(.55,1.3,max(q.x,q.y)); if(k<=0.){ o=vec4(0.,0.,0.,1.); return; } }
+      vec2 dl=d/uN;float il=1.,sum=0.;vec3 acc=vec3(0);
+      if(uFade>.5) uv-=dl*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
       for(int i=0;i<128;i++){if(float(i)>=uN)break;uv-=dl;acc+=texture(uSrc,uv).rgb*il;sum+=il;il*=uDecay;}
-      o=vec4(acc/max(sum,1.)*2.,1);}`),
+      o=vec4(acc/max(sum,1.)*2.*k,1);}`),
     blit:frag(`uniform sampler2D uSrc;void main(){o=texture(uSrc,vUv);}`),
     comp:frag(`vec3 agxTM(vec3 c){ const mat3 toR=mat3(vec3(.6274,.0691,.0164),vec3(.3293,.9195,.088),vec3(.0433,.0113,.8956)); const mat3 fromR=mat3(vec3(1.6605,-.1246,-.0182),vec3(-.5876,1.1329,-.1006),vec3(-.0728,-.0083,1.1187));
  const mat3 ins=mat3(vec3(.856627153315983,.137318972929847,.11189821299995),vec3(.0951212405381588,.761241990602591,.0767994186031903),vec3(.0482516061458583,.101439036467562,.811302368396859));
@@ -288,7 +295,7 @@ function resizeTargets(){
 }
 function runPost(P,t,light){
   pass(PP.pre,{uSrc:scene,uTexel:scene.texel,uThresh:P.bloomThresh,uKnee:.5},bloomL[0]);
-  if(P.rays>0) pass(PP.rays,{uSrc:bloomL[0],uLight:light||[.5,.5],uDensity:P.rayDensity,uDecay:P.rayDecay,uN:P.raySamples},raysF);
+  if(P.rays>0) pass(PP.rays,{uSrc:bloomL[0],uLight:light||[.5,.5],uDensity:P.rayDensity,uDecay:P.rayDecay,uN:P.raySamples,uFade:cur.rayFade?1:0},raysF);
   else { target(raysF); gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT); }
   for(let i=1;i<bloomL.length;i++) pass(PP.down,{uSrc:bloomL[i-1],uTexel:bloomL[i-1].texel},bloomL[i]);
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE);
@@ -4941,7 +4948,7 @@ const SmokeBox = {
 
 </script>
 <script src="fxlab-lib.js?v=1b43928f"></script>
-<script src="fxlab-engine.js?v=74647198"></script>
+<script src="fxlab-engine.js?v=ea745211"></script>
 <script>
 /* =====================================================================
    REGISTRY + STATE

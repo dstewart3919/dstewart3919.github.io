@@ -39,7 +39,9 @@ class CrashLog extends PESystem {
     out.push(`world: ${G.H?'built':'NOT BUILT'} · heights ${G.HW?lo.toFixed(0)+' to '+hi.toFixed(0)+' m':'none'} · size ${r(G.S)} m · water ${G.state||'?'} · still building: ${(G.busy?G.busy():[]).join(', ')||'nothing'}`);
     out.push(`frame ${G.frameN} · ${r(G.pf&&G.pf.fps)} fps · draw calls ${b.calls} · triangles ${b.tris} · textures ${b.texMB} MB`);
     out.push(`terrain: geometry ${X.geoOn===undefined?'?':X.geoOn?'on':'OFF (island painted only)'} (cover ${X.geoK}) · final view ${yes(X.fin)} · pieces in view ${K.nVis}/256 · grid draws ${K.draws} · detail levels ${yes(G.lvOn)} · parallax ${yes(G.pomOn)} · noise texture ${yes(G.nzOn)} · shader flags ${typeof GE_VF!=='undefined'&&GE_VF||'none'}`);
-    const pc=Predator.passLog; out.push('passes (draw calls / triangles / GL error):'); if(pc&&pc.length) for(const p of pc) out.push(`  ${p.name}: ${p.calls} / ${p.tris}${p.err?' / GL ERROR 0x'+p.err.toString(16):''}`); else out.push('  (checking: shown a second after the report opens)');
+    { const keep=gl.getParameter(gl.FRAMEBUFFER_BINDING), st=f=>{ if(!f||!f.fb) return 'none'; gl.bindFramebuffer(gl.FRAMEBUFFER,f.fb); const s=gl.checkFramebufferStatus(gl.FRAMEBUFFER); return (s===gl.FRAMEBUFFER_COMPLETE?'ok':'INCOMPLETE 0x'+s.toString(16))+' '+f.w+'x'+f.h; };
+      out.push(`buffers: scene (32-bit float${typeof GE_F32LIN!=='undefined'&&!GE_F32LIN?', point-read':''}) ${st(G.g)} · final ${st(G.fin)} · sky ${st(G.skyF)} · mirror ${st(G.pl)} · output ${st(X.out)}`); gl.bindFramebuffer(gl.FRAMEBUFFER,keep); }
+    const pc=Predator.passLog; out.push('passes (draw calls / triangles / GL error):'); if(pc&&pc.length) for(const p of pc) out.push(`  ${p.name}: ${p.calls} / ${p.tris}${p.err?' / GL ERROR 0x'+p.err.toString(16):''}${p.px?p.px.mode==='unreadable'?' · picture unreadable':` · picture: ${p.px.lit} lit, ${p.px.zero} black, ${p.px.nan} NaN of 9${p.px.mid?', mid '+p.px.mid.map(v=>v!==v?'NaN':(+v).toFixed(2)).join(' '):''}${p.px.mode==='byte'?' (8-bit read)':''}`:''}`); else out.push('  (checking: shown a second after the report opens)');
     out.push(`errors recorded: ${this.list.length}`); for(const e of this.list.slice(-8).reverse()) out.push(`  ${e.at.slice(5,16)} [${e.kind}${e.n?' x'+e.n:''}] ${e.msg.slice(0,300).replace(/\s+/g,' ')}${e.where?' @'+e.where:''} (frame ${e.frame}, ${e.tier}, ${e.flags||'no flags'})`);
     return out.join('\n'); }
   show(){ if(typeof document==='undefined') return; let o=this.box; if(!o){ o=this.box=document.createElement('div'); o.style.cssText='position:fixed;inset:0;z-index:99999;background:rgba(10,12,16,.96);color:#e8ecf1;display:flex;flex-direction:column;padding:10px;font:11.5px/1.45 ui-monospace,Menlo,monospace';
@@ -50,4 +52,13 @@ class CrashLog extends PESystem {
     o.style.display='flex'; Predator.passLog=null; Predator.glCheck=3; o._pre.textContent=this.text(); setTimeout(()=>{ if(o.style.display!=='none') o._pre.textContent=this.text(); },1300); }
 }
 const PELog=Predator.system('log',new CrashLog());
+/* What a pass left in the picture, read back straight after it (only on the frames the report asks for): nine points of the buffer that pass draws into.
+   'lit' = points with any light, 'black' = all zero, 'NaN' = not a number (a broken sum: the final pass turns those black). mid = the middle point's colour. */
+Predator.probe=function(host,X,p){ const T={'sky':X.g&&X.g.T&&X.g.T[0],'planet, misc':X.g&&X.g.T&&X.g.T[0],'terrain, plants, objects':X.g&&X.g.T&&X.g.T[0],'water, effect object':host.fin,'light shafts, spot beam':host.fin,'atmosphere':X.scT||host.fin,'final pass':X.out,'clouds (volumetric sky)':host.skyF,'water reflection (planar)':host.pl}[p.label]; if(!T||!T.fb) return null;
+  const w=T.w, h=T.h, f=new Float32Array(4), b=new Uint8Array(4), keep=gl.getParameter(gl.FRAMEBUFFER_BINDING); let nan=0, zero=0, lit=0, mid=null, mode='float'; gl.bindFramebuffer(gl.FRAMEBUFFER,T.fb); while(gl.getError());
+  for(let j=0;j<3;j++) for(let i=0;i<3;i++){ const x=Math.floor(w*(.2+.3*i)), y=Math.floor(h*(.2+.3*j)); let v=null;
+    if(mode==='float'){ gl.readPixels(x,y,1,1,gl.RGBA,gl.FLOAT,f); if(gl.getError()) mode='byte'; else v=[f[0],f[1],f[2]]; }
+    if(mode==='byte'){ gl.readPixels(x,y,1,1,gl.RGBA,gl.UNSIGNED_BYTE,b); if(gl.getError()){ mode='unreadable'; break; } v=[b[0]/255,b[1]/255,b[2]/255]; }
+    if(v.some(q=>q!==q)) nan++; else if(Math.abs(v[0])+Math.abs(v[1])+Math.abs(v[2])<1e-5) zero++; else lit++; if(i===1&&j===1) mid=v; }
+  gl.bindFramebuffer(gl.FRAMEBUFFER,keep); return {lit,zero,nan,mid,mode}; };
 Object.assign(GE,{ report(){ if(!Predator.passLog) Predator.glCheck=3; return PELog.text(); }, crashes(){ return PELog.list.slice(); }, crashClear(){ PELog.clear(); return true; } });
