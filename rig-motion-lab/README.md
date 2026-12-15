@@ -123,3 +123,7 @@ Built in code by `src/build_weapons.py` (per-sheet settings in `src/weapon_specs
 - Tank Hunter AT Launcher (`w93_tankhunteratlauncher.js`, from weapon sheet 93, human launcher)
 - Pyre Flamethrower (`w94_pyreflamethrower.js`, from weapon sheet 94, human flamethrower)
 - Thumper Grenade Launcher (`w96_thumpergrenadelauncher.js`, from weapon sheet 96, human grenade launcher)
+- Boomstick DMR (`w97_boomstickdmr.js`, from weapon sheet 97, human DMR)
+- Hex Pump Launcher (`w98_hexpumplauncher.js`, from weapon sheet 98, human grenade launcher)
+- Hunter Longshot (`w99_hunterlongshot.js`, from weapon sheet 99, human rifle)
+- Pioneer Longgun (`w100_pioneerlonggun.js`, from weapon sheet 100, human rifle)
