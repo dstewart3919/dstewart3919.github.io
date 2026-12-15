@@ -79,3 +79,7 @@ Built in code by `src/build_weapons.py` (per-sheet settings in `src/weapon_specs
 - Rib Cage Auto (`w48_ribcageauto.js`, from weapon sheet 48, monster SMG)
 - Kraken Spitter (`w49_krakenspitter.js`, from weapon sheet 49, monster launcher)
 - Titan Skull Cannon (`w50_titanskullcannon.js`, from weapon sheet 50, monster heavy cannon)
+- Constable Auto (`w51_constableauto.js`, from weapon sheet 51, human pistol)
+- Magnum Judge (`w52_magnumjudge.js`, from weapon sheet 52, human pistol)
+- Dust Devil Revolver (`w53_dustdevilrevolver.js`, from weapon sheet 53, human pistol)
+- Compact Carry (`w54_compactcarry.js`, from weapon sheet 54, human pistol)
