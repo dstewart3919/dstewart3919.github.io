@@ -35,7 +35,7 @@ class PEEvents{
   recent(n=32,name){ const l=name?this.log.filter(e=>e.name===name):this.log; return l.slice(-n); }
 }
 GameEngine.events=new PEEvents();
-GameEngine.setDebug=function(on){ PE_DEBUG=!!on; try{ localStorage.setItem('pe_debug',PE_DEBUG?'1':'0'); }catch(e){} const cb=typeof document!=='undefined'&&document.getElementById('dbg'); if(cb) cb.checked=PE_DEBUG; if(!PE_DEBUG) this.stat=''; return PE_DEBUG; };
+GameEngine.setDebug=function(on){ PE_DEBUG=!!on; try{ localStorage.setItem('pe_debug',PE_DEBUG?'1':'0'); }catch(e){} const cb=typeof document!=='undefined'&&document.getElementById('dbg'); if(cb) cb.checked=PE_DEBUG; if(!PE_DEBUG) this.stat=''; if(typeof PELog!=='undefined') PELog.badge(); return PE_DEBUG; };
 Object.assign(GameEngine,{
   /* settings and states that publish events when they change: the hour, the weather, the camera mode and the player's state.
      The first frame only records them, so a page load publishes nothing. */

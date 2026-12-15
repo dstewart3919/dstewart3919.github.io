@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """One-command release: build, check, fixed test + before/after check, copy to the site repo, branch, commit, push, pull request, merge.
-  python3 tools/release.py 77 "what changed, one line" [--no-test] [--no-farm] [--accept] [--files "a b"]
+  python3 tools/release.py 77 "what changed, one line" [--no-test] [--no-farm] [--accept] [--force-base] [--files "a b"]
 Prints a short summary. Publishing the artifact stays a separate tool call (it is not reachable from the shell).
 --accept makes this run's shots the new baseline for ge_diff.py. --files adds extra source files to copy (relative to the build folder)."""
 import glob, json, os, re, shutil, subprocess, sys, time, urllib.request
@@ -15,7 +15,14 @@ def arg(n, d=None):
     a = sys.argv
     return a[a.index(n) + 1] if n in a and a.index(n) + 1 < len(a) else d
 ver, msg = sys.argv[1], sys.argv[2]
-# 1. build and check
+# 0. Has anyone else released FX Lab since this working copy last took the site's source in? Another session's release must be merged in first:
+#    building from here would put this copy's files over theirs. tools/.site_base holds the last commit on the site's main that changed fx-lab/ and is in this copy.
+BASE_F = os.path.join(HERE, '.site_base'); sh('git fetch -q origin', cwd=SITE)
+site_head = sh('git log -1 --format=%H origin/main -- fx-lab', cwd=SITE); known = open(BASE_F).read().strip() if os.path.exists(BASE_F) else ''
+if known and site_head != known and '--force-base' not in sys.argv:
+    print('STOP: the site has an FX Lab release this copy has not merged:\n  ' + sh('git log --format="%%h %%ci %%s" %s..origin/main -- fx-lab' % known, cwd=SITE).replace('\n', '\n  ')[:900] + '\nMerge fx-lab/src from origin/main into this copy (git merge-file against the files at %s), then write the new commit into tools/.site_base.' % known[:8]); sys.exit(2)
+# 1. build and check (the version number goes into the engine first: the on-screen report shows it)
+_p = os.path.join(ROOT, 'engine/pe_core.js'); _s = open(_p, encoding='utf-8').read(); open(_p, 'w', encoding='utf-8').write(re.sub(r"const PE_VERSION='[^']*';", "const PE_VERSION='%s';" % ver, _s))
 sh('python3 tools/build.py'); sh('node --check split/fxlab-engine.js && node --check new_effects67.js'); sh('python3 tools/ge_index.py'); sh('node tools/ge_owners.cjs', env=dict(os.environ, NODE_PATH='/opt/npm-tools/node_modules'), check=False)
 test_line, diff_lines = 'test skipped', ''
 # 2. fixed test and before/after check
@@ -38,6 +45,10 @@ if '--no-test' not in sys.argv and '--no-farm' not in sys.argv:
     farm_lines = sh('python3 tools/ge_farm_diff.py /tmp/ge_farm', check=False) or open('/tmp/ge_farm.log').read()[-300:]
     sh('python3 tools/ge_farm_diff.py --sheet /tmp/ge_farm', check=False)
     if '--accept' in sys.argv: sh('python3 tools/ge_farm_diff.py --accept /tmp/ge_farm', check=False)
+phone_lines = ''
+# 2c. the page loaded the way a phone loads it (debug off, the tier picked from the device, the shipped sky): is the land drawn, is anything recorded?
+if '--no-test' not in sys.argv:
+    phone_lines = sh('node tools/ge_phone.cjs', env=dict(os.environ, NODE_PATH='/opt/npm-tools/node_modules'), check=False)
 # 3. site repo: branch, copy, commit, push, PR, merge
 br = 'fx-lab-v' + ver
 sh('git fetch -q origin && git checkout -q main && git reset -q --hard origin/main && (git branch -D %s >/dev/null 2>&1 || true) && git checkout -q -b %s' % (br, br), cwd=SITE)
@@ -51,7 +62,7 @@ for d in ['fx-lab/src/engine', 'fx-lab/src/tools']: os.makedirs(os.path.join(SIT
 for f in glob.glob(os.path.join(ROOT, 'engine/*')): shutil.copy(f, os.path.join(SITE, 'fx-lab/src/engine'))
 for f in ['new_effects66.js', 'new_effects67.js', 'new_effects68.js', 'fxr_lib.js'] + (arg('--files', '') or '').split():
     if os.path.exists(os.path.join(ROOT, f)): shutil.copy(os.path.join(ROOT, f), os.path.join(SITE, 'fx-lab/src', os.path.basename(f)))
-for f in ['build.py', 'ge_index.py', 'ge_test.cjs', 'ge_server.cjs', 'ge.py', 'ge_diff.py', 'ge_find.py', 'release.py', 'ge_api.md', 'ge_farm.cjs', 'ge_farm_diff.py', 'ge_owners.cjs', 'ge_passes.cjs']:
+for f in ['build.py', 'ge_index.py', 'ge_test.cjs', 'ge_server.cjs', 'ge.py', 'ge_diff.py', 'ge_find.py', 'release.py', 'ge_api.md', 'ge_farm.cjs', 'ge_farm_diff.py', 'ge_owners.cjs', 'ge_passes.cjs', 'ge_phone.cjs']:
     if os.path.exists(os.path.join(HERE, f)): shutil.copy(os.path.join(HERE, f), os.path.join(SITE, 'fx-lab/src/tools'))
 # asset packs added since the last release (cv/ is large, so only files the site does not have yet are copied)
 for f in glob.glob(os.path.join(ROOT, 'cv', '**', '*'), recursive=True):
@@ -61,11 +72,13 @@ sh('git add -A fx-lab', cwd=SITE)
 if not sh('git status --porcelain', cwd=SITE): print('nothing changed on the site'); sys.exit()
 open('/tmp/commit_msg', 'w').write('FX Lab v%s: %s\n\n%s\n' % (ver, msg, ATTR))
 sh('git commit -q -F /tmp/commit_msg && git push -q -u origin %s' % br, cwd=SITE)
-body = '%s\n\nFixed test (headless): %s\n\nRender farm (pixel compare with the last accepted run): %s\n\n%s' % (msg, test_line, (farm_lines.strip().splitlines() or ['skipped'])[-1], PR_TAIL)
+body = '%s\n\nFixed test (headless): %s\n\nRender farm (pixel compare with the last accepted run): %s\n\n%s' % (msg, test_line, (farm_lines.strip().splitlines() or ['skipped'])[-1] + ('\n\nPhone-conditions check:\n' + phone_lines if phone_lines else ''), PR_TAIL)
 open('/tmp/pr_body', 'w').write(body)
 pr = sh('gh api repos/dstewart3919/dstewart3919.github.io/pulls -f title="FX Lab v%s: %s" -f head=%s -f base=main -F body=@/tmp/pr_body --jq .number' % (ver, msg[:70].replace('"', "'"), br), cwd=SITE)
 merged = sh('gh api -X PUT repos/dstewart3919/dstewart3919.github.io/pulls/%s/merge -f merge_method=squash --jq .merged' % pr, cwd=SITE, check=False)
+sh('git fetch -q origin', cwd=SITE); open(BASE_F, 'w').write(sh('git log -1 --format=%H origin/main -- fx-lab', cwd=SITE))   # this copy now holds what the site holds
 print('v%s | PR #%s merged=%s | %s' % (ver, pr, merged, test_line))
 print('publish to the artifact:', ' '.join('split/' + f for f in changed) or 'nothing')
 if diff_lines: print(diff_lines)
 if farm_lines: print('render farm:\n' + farm_lines)
+if phone_lines: print('phone-conditions check (look at /tmp/ge_phone/*.png):\n' + phone_lines)

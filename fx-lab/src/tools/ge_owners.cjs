@@ -7,14 +7,14 @@
 const fs = require('fs'), path = require('path'), acorn = require('acorn'), walk = require('acorn-walk');
 const ROOT = path.dirname(__dirname), E = f => path.join(ROOT, f);
 // file -> system. One line per file; the order is the build order.
-const FILES = [['engine/ge_core.js', 'core'], ['engine/pe_core.js', 'core'], ['engine/ge_events.js', 'events'], ['engine/ge_clock.js', 'core'], ['engine/ge_tiers.js', 'tiers'], ['engine/ge_world.js', 'terrain'], ['engine/ge_water.js', 'water'],
+const FILES = [['engine/ge_core.js', 'core'], ['engine/pe_core.js', 'core'], ['engine/pe_spatial.js', 'spatial'], ['engine/pe_log.js', 'log'], ['engine/ge_events.js', 'events'], ['engine/ge_clock.js', 'core'], ['engine/ge_tiers.js', 'tiers'], ['engine/ge_world.js', 'terrain'], ['engine/ge_water.js', 'water'],
   ['engine/ge_plants.js', 'vegetation'], ['engine/ge_render.js', 'renderer'], ['engine/ge_planet.js', 'planet'], ['engine/ge_orbfx.js', 'effects'], ['engine/ge_lights.js', 'lighting'], ['engine/ge_weather.js', 'weather'],
   ['engine/ge_taa.js', 'renderer'], ['engine/ge_texcomp.js', 'materials'], ['engine/ge_api.js', 'api'], ['engine/ge_bookmarks.js', 'camera'], ['engine/ge_ocean.js', 'water'], ['engine/ge_exposure.js', 'renderer'],
   ['engine/ge_under.js', 'water'], ['engine/ge_props.js', 'props'], ['engine/ge_prints.js', 'decals'], ['new_effects67.js', 'player']].filter(f => fs.existsSync(E(f[0])));
 // method name (regular expression) -> system, where a file holds more than one system's code
 const METHOD = [[/^(composeT|hAt|pick|dab|importMap|exportMap|importR16|cellAt)$/, 'terrain'], [/^(road|climate|biomes|applyClimate)/, 'terrain'], [/^(mats|texStep|noiseTex|softGL)$/, 'materials'], [/^(director|texScale)$/, 'tiers'],
   [/^(pm0|pm|pmEnd|pmSync|profStart|now|seed|rnd|busy|cap[A-Z])/, 'core'], [/^(update|build|init|dispose|sized)$/, 'core'], [/^(hud|say|panelSync|playUI)$/, 'gui'], [/^(pointer|pointerUp)$/, 'input'],
-  [/^(fly[A-Z]|playView|playCam|playCycle|playToggle|bm[A-Z])/, 'camera'], [/^(obj[A-Z]|objs)/, 'entities'], [/^(balls[A-Z]|playShoot)/, 'physics'], [/^(cloudShadowU|atmSky|flareU|light)$/, 'sky'], [/^(spot[A-Z]|shaft)/, 'lighting'], [/^(veg|scatter)/, 'vegetation'],
+  [/^(fly[A-Z]|playView|playCam|playCycle|playToggle|bm[A-Z])/, 'camera'], [/^(obj[A-Z]|objs)/, 'entities'], [/^(balls[A-Z]|playShoot|col[A-Z]|trunkCollide|inBush|playCollide)/, 'physics'], [/^(buckets[A-Z])/, 'terrain'], [/^(cloudShadowU|atmSky|flareU|light)$/, 'sky'], [/^(spot[A-Z]|shaft)/, 'lighting'], [/^(veg|scatter)/, 'vegetation'],
   [/^(wx)/, 'weather'], [/^(orb)/, 'effects'], [/^(planet|atmo)/, 'planet'], [/^(ocean|uw|sea|waterAt|stillWaterAt|step|settle|drain|activity|bake|shoreMap|wake|water[A-Z])/, 'water'], [/^(pr[A-Z])/, 'decals'], [/^(taa|ae)[A-Z]/, 'renderer'], [/^(tier|device)/, 'tiers'], [/^(ev[A-Z]|setDebug)/, 'events']];
 const PASS = {}; { const f = E('engine/ge_render.js'); if (fs.existsSync(f)) for (const m of fs.readFileSync(f, 'utf8').matchAll(/\{fn:'(\w+)',sys:'(\w+)'/g)) PASS[m[1]] = m[2]; }   // the pass table in ge_render.js
 const sysOf = (name, fileSys) => { if (PASS[name]) return PASS[name]; if (/^(step|job|busy|fresh):/.test(name)) return name.split(':')[1]; for (const [re, s] of METHOD) if (re.test(name)) return s; return fileSys; };

@@ -1,0 +1,53 @@
+/* =====================================================================
+   Predator Engine · crash and error log, and the on-screen report (so bugs that only show on a phone can be found).
+   Always on, and cheap: it only listens. It records page errors, failed promises, engine errors (the red box), shader and shader-variant failures and a lost
+   GPU context, each with the frame, the tier and the shader flags in force, and keeps the last 20 in this browser. The Report button (top left, beside Debug:
+   shown while Debug is ticked, or as soon as anything has been recorded) opens one page of plain text to screenshot or copy:
+   the device and its limits, the tier, the scene, what the world is still building, the frame's numbers, what each pass drew (draw calls, triangles, any GL
+   error straight after it) and the recorded errors.
+     GE.report()        the report as text (asks the next frames to check each pass; call again a second later for the pass lines)
+     GE.crashes()       the recorded errors          GE.crashClear()   forget them
+   ===================================================================== */
+class CrashLog extends PESystem {
+  constructor(){ super('log',{label:'Crash and error log, device report',file:'pe_log.js'}); this.list=[]; try{ this.list=JSON.parse(localStorage.getItem('pe_crash')||'[]')||[]; }catch(e){} this.old=this.list.length; this.hook(); }
+  add(kind,msg,more){ try{ const G=typeof GameEngine!=='undefined'?GameEngine:{}, m=String(msg).slice(0,700), last=this.list[this.list.length-1];
+      if(last&&last.kind===kind&&last.msg===m){ last.n=(last.n||1)+1; last.at=new Date().toISOString(); }
+      else { this.list.push({at:new Date().toISOString(),kind,msg:m,frame:G.frameN|0,tier:G.tierNow||null,flags:typeof GE_VF!=='undefined'?GE_VF:'',...(more||{})}); if(this.list.length>20) this.list.splice(0,this.list.length-20); }
+      try{ localStorage.setItem('pe_crash',JSON.stringify(this.list)); }catch(e){} this.badge(); }catch(e){} }
+  clear(){ this.list=[]; this.old=0; try{ localStorage.removeItem('pe_crash'); }catch(e){} this.badge(); }
+  hook(){ if(typeof window==='undefined') return; const self=this;
+    if(typeof showErr==='function'){ const base=showErr; showErr=function(m,err){ self.add(/Shader error|Link error/.test(String(m))?'shader':'engine',m,err&&err.stack?{stack:String(err.stack).slice(0,500)}:null); base(m); }; }   /* the page's red error box */
+    window.addEventListener('error',ev=>{ const m=String(ev.message).slice(0,700), e=this.list[this.list.length-1], where=String(ev.filename||'').split('/').pop().split('?')[0]+':'+ev.lineno+':'+ev.colno, stack=ev.error&&ev.error.stack?String(ev.error.stack).slice(0,500):undefined;
+      if(e&&e.msg===m){ e.where=where; if(stack) e.stack=stack; try{ localStorage.setItem('pe_crash',JSON.stringify(this.list)); }catch(q){} } else this.add('error',m,{where,stack}); });
+    window.addEventListener('unhandledrejection',ev=>{ const r=ev.reason; this.add('promise',r&&r.message?r.message:String(r),r&&r.stack?{stack:String(r.stack).slice(0,500)}:null); });
+    if(typeof canvas!=='undefined'&&canvas){ canvas.addEventListener('webglcontextlost',()=>this.add('gpu context lost','the browser took the GPU context away (often memory); reload the page')); canvas.addEventListener('webglcontextrestored',()=>this.add('gpu context restored','')); }
+    if(typeof document!=='undefined'){ const go=()=>this.badge(); if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',go); else setTimeout(go,0); } }
+  /* the Report button: there while Debug is ticked, or once anything has been recorded */
+  badge(){ if(typeof document==='undefined') return; const top=document.getElementById('top'); if(!top) return; let b=this.btn;
+    if(!b){ b=this.btn=document.createElement('button'); b.id='peRep'; b.style.cssText='margin:0 6px 0 2px;padding:3px 9px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(18,20,26,.55);color:#fff;font:600 11px system-ui,sans-serif;pointer-events:auto'; b.onclick=()=>this.show(); const lab=top.querySelector('.dbg'); top.insertBefore(b,lab?lab.nextSibling:top.firstChild); }
+    const n=this.list.length, dbg=typeof PE_DEBUG!=='undefined'&&PE_DEBUG; b.style.display=dbg||n?'':'none'; b.textContent=n?`Report (${n})`:'Report'; b.style.borderColor=n?'#ff6b5e':'rgba(255,255,255,.25)'; }
+  text(){ const G=GameEngine, P=state.game_engine&&state.game_engine.fx||{}, d=G.device||(typeof Tiers!=='undefined'?Tiers.snap():{}), X=Predator.lastX||{}, L=d.lim||{}, E=d.ext||{}, yes=v=>v?'yes':'no', K=G.bk||{}, b=G.budget||{}, r=v=>v==null?'?':Math.round(v), out=[];
+    let lo=1e9, hi=-1e9; if(G.HW) for(let i=0;i<G.HW.length;i+=7){ const v=G.HW[i]; if(v<lo) lo=v; if(v>hi) hi=v; }
+    out.push(`Predator Engine report · v${PE_VERSION} · ${new Date().toISOString().slice(0,16)}Z`);
+    out.push(`device: ${d.gpu||'?'} · ${d.mobile?'phone or tablet':'desktop'}${d.software?' (software renderer)':''} · ${d.os||''} · screen ${d.screen?d.screen.join('x'):'?'} @${d.dpr} · memory ${d.mem||'?'} GB · cores ${d.cores||'?'}`);
+    out.push(`canvas: ${gl.drawingBufferWidth}x${gl.drawingBufferHeight} · context ${gl.isContextLost()?'LOST':'ok'}`);
+    out.push(`limits: textures per shader ${L.texUnits} · fragment uniforms ${L.fragUni} · vertex uniforms ${L.vertUni} · varyings ${L.vary} · max texture ${d.maxTex} · 3D ${L.tex3d} · layers ${L.layers} · targets ${L.drawBuf}`);
+    out.push(`extensions: float targets ${yes(E.floatRT)} · float filtering ${yes(E.floatLin)} · ETC2 ${yes(E.etc2)} · ASTC ${yes(E.astc)} · DXT ${yes(E.dxt)} · multi-draw ${yes(E.multiDraw)} · parallel compile ${yes(E.parallelCompile)} · GPU timer ${yes(E.timer)}`);
+    out.push(`tier: ${G.tierNow} (setting: ${P.tier}) · path ${G.tierK?G.tierK.path:'?'} · debug ${typeof PE_DEBUG!=='undefined'&&PE_DEBUG?'on':'off'}`);
+    out.push(`scene: ${P.world} · camera ${P.camMode} dist ${r(P.camDist)} pitch ${r(P.pitch)} target ${r(P.tx)},${r(P.tz)} · eye ${G.eye?G.eye.map(r).join(','):'?'} · hour ${P.hour!=null?(+P.hour).toFixed(1):'?'} · weather ${P.weather} · view ${P.view}`);
+    out.push(`sky: ${P.sky} · sea: ${P.seaModel} · planet ${yes(P.planet)} · plants ${yes(P.plants)} · TAA ${yes(P.taa!==false)} · compressed textures ${yes(G.tx&&G.tx.comp)} · performance ${P.perf}`);
+    out.push(`world: ${G.H?'built':'NOT BUILT'} · heights ${G.HW?lo.toFixed(0)+' to '+hi.toFixed(0)+' m':'none'} · size ${r(G.S)} m · water ${G.state||'?'} · still building: ${(G.busy?G.busy():[]).join(', ')||'nothing'}`);
+    out.push(`frame ${G.frameN} · ${r(G.pf&&G.pf.fps)} fps · draw calls ${b.calls} · triangles ${b.tris} · textures ${b.texMB} MB`);
+    out.push(`terrain: geometry ${X.geoOn===undefined?'?':X.geoOn?'on':'OFF (island painted only)'} (cover ${X.geoK}) · final view ${yes(X.fin)} · pieces in view ${K.nVis}/256 · grid draws ${K.draws} · detail levels ${yes(G.lvOn)} · parallax ${yes(G.pomOn)} · noise texture ${yes(G.nzOn)} · shader flags ${typeof GE_VF!=='undefined'&&GE_VF||'none'}`);
+    const pc=Predator.passLog; out.push('passes (draw calls / triangles / GL error):'); if(pc&&pc.length) for(const p of pc) out.push(`  ${p.name}: ${p.calls} / ${p.tris}${p.err?' / GL ERROR 0x'+p.err.toString(16):''}`); else out.push('  (checking: shown a second after the report opens)');
+    out.push(`errors recorded: ${this.list.length}`); for(const e of this.list.slice(-8).reverse()) out.push(`  ${e.at.slice(5,16)} [${e.kind}${e.n?' x'+e.n:''}] ${e.msg.slice(0,300).replace(/\s+/g,' ')}${e.where?' @'+e.where:''} (frame ${e.frame}, ${e.tier}, ${e.flags||'no flags'})`);
+    return out.join('\n'); }
+  show(){ if(typeof document==='undefined') return; let o=this.box; if(!o){ o=this.box=document.createElement('div'); o.style.cssText='position:fixed;inset:0;z-index:99999;background:rgba(10,12,16,.96);color:#e8ecf1;display:flex;flex-direction:column;padding:10px;font:11.5px/1.45 ui-monospace,Menlo,monospace';
+      const pre=document.createElement('pre'); pre.style.cssText='flex:1;overflow:auto;white-space:pre-wrap;word-break:break-word;margin:0 0 8px;user-select:text;-webkit-user-select:text'; const row=document.createElement('div'); row.style.cssText='display:flex;gap:8px';
+      const mk=(t,f)=>{ const b=document.createElement('button'); b.textContent=t; b.style.cssText='flex:1;padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:#1c212b;color:#fff;font:600 13px system-ui,sans-serif'; b.onclick=f; row.appendChild(b); return b; };
+      const cp=mk('Copy',()=>{ const t=pre.textContent, done=()=>{ cp.textContent='Copied'; setTimeout(()=>cp.textContent='Copy',1200); }; if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done,()=>{}); else { const a=document.createElement('textarea'); a.value=t; document.body.appendChild(a); a.select(); try{ document.execCommand('copy'); done(); }catch(e){} a.remove(); } });
+      mk('Clear errors',()=>{ this.clear(); pre.textContent=this.text(); }); mk('Close',()=>{ o.style.display='none'; }); o.appendChild(pre); o.appendChild(row); document.body.appendChild(o); o._pre=pre; }
+    o.style.display='flex'; Predator.passLog=null; Predator.glCheck=3; o._pre.textContent=this.text(); setTimeout(()=>{ if(o.style.display!=='none') o._pre.textContent=this.text(); },1300); }
+}
+const PELog=Predator.system('log',new CrashLog());
+Object.assign(GE,{ report(){ if(!Predator.passLog) Predator.glCheck=3; return PELog.text(); }, crashes(){ return PELog.list.slice(); }, crashClear(){ PELog.clear(); return true; } });
