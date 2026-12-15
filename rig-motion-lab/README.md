@@ -94,3 +94,6 @@ Built in code by `src/build_weapons.py` (per-sheet settings in `src/weapon_specs
 - Riot Pump (`w63_riotpump.js`, from weapon sheet 63, human shotgun)
 - Coach Gun (`w64_coachgun.js`, from weapon sheet 64, human shotgun)
 - Drum Sweeper (`w66_drumsweeper.js`, from weapon sheet 66, human shotgun)
+- Bullpup Breacher (`w67_bullpupbreacher.js`, from weapon sheet 67, human shotgun)
+- Lever Hunter (`w69_leverhunter.js`, from weapon sheet 69, human shotgun)
+- Salvage Scattergun (`w70_salvagescattergun.js`, from weapon sheet 70, human shotgun)
