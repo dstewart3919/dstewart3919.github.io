@@ -18,6 +18,7 @@ const GE_PASSES=[
   {fn:'passAtmosphere',sys:'planet',label:'atmosphere',reads:'P aspect zoom PN atmK fin g',makes:'scT'},
   {fn:'passFinal',sys:'renderer',label:'final pass',reads:'P D w out h RF sunC eye aspect zoom PN cam alt volK geoK agl0 csR ck wk fin UW g scT',makes:''},
   {fn:'frameEnd',sys:'gui',label:null,reads:'P PN alt volK geoOn F skyMode NC',makes:''} ];
+const GE_F32LIN=!!gl.getExtension('OES_texture_float_linear');   /* can this GPU smooth 32-bit float textures? (the page asks for it at start-up too) */
 Object.assign(GameEngine,{
   /* the 64^3 random lattice behind GE_NOISE_T (fixed seed, so the ground looks the same every time) */
   /* a software renderer (no GPU): texture reads cost more than arithmetic there */
@@ -98,7 +99,7 @@ Object.assign(GameEngine,{
     for(let i=0;i<hi.length;i++) hi[i]+=base; this.rel={n,hi,low:Float32Array.from(this.HW),wear:new Float32Array(n*n),dep:new Float32Array(n*n),drops:0,ms:0}; this.reliefBake(P); this.relInfo=`relief from ${m}\u00b2 height file`;
     this.dT=true; this.dPl=true; this.dScatter=this.time+.3; },
   /* ---------- rendering ---------- */
-  sized(w,h){ if(this.ow===w&&this.oh===h) return; this.dispose(); this.g=FXR.gbuffer(w,h,[{fmt:FULL}]); this.skyF=fbo(w,h); this.finT=fbo(w,h);
+  sized(w,h){ if(this.ow===w&&this.oh===h) return; this.dispose(); this.g=FXR.gbuffer(w,h,[{fmt:FULL,filter:GE_F32LIN||FULL===HALF?gl.LINEAR:gl.NEAREST}]);   /* a 32-bit float texture cannot be smoothed on GPUs without OES_texture_float_linear (many phones): read with smoothing it comes back black, so there it is read point by point */ this.skyF=fbo(w,h); this.finT=fbo(w,h);
     const fb=gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,fb); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,this.finT.tex,0); gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,this.g.db); gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     this.fin={fb,w,h,tex:this.finT.tex}; this.pl=FXR.refl.planar(Math.max(8,w>>1),Math.max(8,h>>1)); this.plOK=false; this.ow=w; this.oh=h; },
   dispose(){ this.csR=null; for(const k of ['g','skyF','finT','pl']) if(this[k]){ this[k].dispose(); this[k]=null; } if(this.fin){ gl.deleteFramebuffer(this.fin.fb); this.fin=null; } this.ow=0; },
@@ -248,3 +249,4 @@ GE_PASSES.forEach((p,i)=>Predator.pass({...p,at:(i+1)*10}));
 Predator.busyIf('materials',function(P){ const X=this.tx; return X&&X.queue&&X.queue.length?'textures ('+X.queue.length+' left)':X&&X.busy?'compressing textures':null; });
 Predator.freshIf('tiers',function(){ this.pf=null; this.tsc=null; });   /* the director's and the texture-size step's running state */
 Predator.freshIf('gui',function(){ this.statT=-9; });
+GameEngine.rayFade=true;   /* the page's light rays: short dense steps, and none once the sun is well outside the frame (see PP.rays) */
