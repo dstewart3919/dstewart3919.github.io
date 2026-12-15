@@ -335,7 +335,7 @@ class Director extends Rig {
   }
   choose(C, force) {
     const s = C.sim.s, pool = [['chase', 1], ['loose', 1.6], ['sideF', .7], ['sideB', .6], ['mirror', .6], ['wheel', .7], ['hood', .5], ['cockpit', .8], ['bumper', .6],
-      ['nosePole', .5], ['rail', 1.3], ['tv', 1.2], ['heli', .7], ['drone', 1], ['splitter', .4], ['wing', .4], ['chaseFar', .5]];
+      ['nosePole', .5], ['rail', 1.3], ['tv', 1.2], ['heli', .7], ['drone', 1], ['splitter', .4], ['wing', .4], ['chaseFar', .5], ...(this.extra || [])];   // extra: the cinematic modes (gamecams.js)
     let id;
     if (force) id = force;
     else if (C.T.fallsCam && Math.abs(s - C.T.fallsCam.s + 70) < 60 && !this.lastIds.includes('fallsTV')) id = 'fallsTV';   // coming up to the falls: the backdrop tower
@@ -364,6 +364,9 @@ class Director extends Rig {
 }
 
 /* ------------------------------------------------------------------ the set */
+// shared with gamecams.js (the game cameras and the cinematic modes)
+export { Rig, P, Follow, look, springV, spring1, springT, noise, shake, frameFov, dirYaw, wrapA, cl, D2R, WUP };
+
 export function makeRigs(K) {
   const list = [];
   for (const m of mountDefs(K)) list.push(new Mount(m));
