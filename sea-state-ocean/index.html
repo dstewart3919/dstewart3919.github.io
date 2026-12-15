@@ -99,6 +99,7 @@ select{height:36px;border-radius:10px;border:1px solid var(--line);background:#0
     <label class="sl" for="wind"><span>Wind from</span><input id="wind" type="range" min="0" max="359" step="1" value="15"><output id="windO" for="wind">NNE</output></label>
     <div class="foot">
       <button class="chip" id="spray" type="button" aria-pressed="true">Spray</button>
+      <button class="chip" id="anime" type="button" aria-pressed="false" title="Cel-shaded water">Anime</button>
       <label class="sel" for="q"><span>Quality</span><select id="q"><option value="auto">Auto</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select></label>
       <span class="hint" id="hint">Drag to look · WASD to move · Q/E down/up</span>
     </div>
@@ -211,6 +212,19 @@ float fbm(vec2 p, int oct){ float a = 0.5, s = 0.0; mat2 m = mat2(1.6, 1.2, -1.2
 vec2 envUV(vec3 d){ float az = atan(d.z, d.x); float el = asin(clamp(d.y, 0.0, 1.0)); return vec2(az * 0.15915494 + 0.5, sqrt(el * 0.63661977)); }
 float linDepth(float d, float n, float f){ float z = d * 2.0 - 1.0; return 2.0 * n * f / (f + n - z * (f - n)); }
 float hgPhase(float mu, float g){ float gg = g * g; return (1.0 - gg) / (4.0 * PI * pow(max(1.0 + gg - 2.0 * g * mu, 1e-4), 1.5)); }
+// Anime mode (0 = off, 1 = on, in between while it fades over).
+uniform float uAnime;
+// The light a white, matt surface facing up would send back: what the cel colours are painted in.
+vec3 celWhite(vec3 sunCol, vec3 amb, vec3 sunDir){ return sunCol * (max(sunDir.y, 0.0) * 0.75 + 0.1) / PI + amb * 0.95; }
+// Cel shading: keeps a colour's hue and snaps its brightness to a few flat steps, with a thin soft edge between
+// them. The steps are even to the eye (square-root spacing) and measured against ref, the brightness of white.
+vec3 celBands(vec3 c, float ref, float steps){
+  float l = max(max(c.r, c.g), max(c.b, 1e-6));
+  float x = sqrt(min(l / ref, 4.0)) * steps, f = fract(x);
+  float q = (floor(x) + smoothstep(0.4, 0.6, f)) / steps;
+  q = max(q, 0.45 / steps);
+  return c * (q * q * ref / l);
+}
 `;
 const G_OCEAN = `
 uniform highp sampler2DArray uDisp;
@@ -550,6 +564,11 @@ void main(){
     float disk = smoothstep(0.999985, 0.999993, dot(d, uSunDir));
     col += uSunColor * disk * 220.0 * (1.0 - uOvercast * 0.9);
     vec4 c = clouds(d, uSunDir, uSunColor, uAmb, 5);
+    if (uAnime > 0.0) {
+      // anime: clouds with a drawn edge and two or three flat tones
+      vec3 W = celWhite(uSunColor, uAmb, uSunDir);
+      c = mix(c, vec4(celBands(c.rgb, max(W.r, max(W.g, W.b)) * 1.6, 3.0), smoothstep(0.3, 0.38, c.a) * smoothstep(0.003, 0.05, d.y)), uAnime);
+    }
     col = mix(col, c.rgb, c.a);
   } else {
     vec3 r = vec3(d.x, -d.y, d.z);
@@ -737,6 +756,52 @@ float lace(vec2 p){
   }
   return sqrt(d2) - sqrt(d1);
 }
+// Anime water. Flat colour bands follow the big wave shapes (how high the water stands and how its face is turned to
+// the light and the eye), with hard-edged white foam and its pale rim, sun glints with crisp edges, drifting cell
+// lines on the surface, a banded reflection toward the horizon, and the bed showing through the shallows.
+// Every colour is an albedo painted in the scene's own light, so sun height and weather still tint it.
+vec3 animeWater(vec3 Ns, vec3 V, vec3 L, float foam, float cover, float contact, vec3 refl, vec3 spec, vec3 bed, float bedT, float dist, vec2 wp){
+  vec3 W = celWhite(uSunColor, uAmb, L);
+  float Wl = max(W.r, max(W.g, W.b));
+  float fz = 1.0 - max(dot(Ns, V), 0.0);
+  float hN = clamp(vH / max(uHs, 0.4) * 0.5 + 0.5, 0.0, 1.0);
+  float t = hN * 0.7 + (dot(Ns, normalize(L + vec3(0.0, 0.7, 0.0))) - 0.72) * 1.6 + fz * 0.35;
+  float e = fwidth(t) * 1.1 + 0.003;
+  float b1 = smoothstep(0.4 - e, 0.4 + e, t), b2 = smoothstep(0.74 - e, 0.74 + e, t);
+  vec3 alb = mix(mix(vec3(0.02, 0.15, 0.44), vec3(0.035, 0.3, 0.64), b1), vec3(0.1, 0.52, 0.78), b2);
+  vec3 c = alb * W;
+  // the bed, where the water is shallow or clear enough to show it, behind a hard edge
+  c = mix(c, bed, smoothstep(0.1, 0.3, bedT) * 0.5);
+  // reflection: banded, and only toward the horizon
+  c = mix(c, celBands(min(refl, W * 1.5), Wl, 4.0), smoothstep(0.6, 0.68, fz) * 0.45);
+  // cell lines drifting on the surface, thinner and fainter with distance
+  float lf = 1.0 - smoothstep(50.0, 200.0, dist);
+  if (lf > 0.0) {
+    vec2 q = wp * 0.42 + vec2(uTime * 0.06, 0.0) + 0.5 * vec2(sin(wp.y * 0.37 + uTime * 0.6), cos(wp.x * 0.31 - uTime * 0.5))
+           + 0.22 * vec2(sin(wp.y * 1.3 - uTime * 0.9), cos(wp.x * 1.1 + uTime * 0.8));
+    float lw = 0.006 + fwidth(q.x) * 0.9;
+    float patchy = smoothstep(0.42, 0.58, vnoise(wp * 0.07 + vec2(0.0, uTime * 0.02)));   // they come and go in patches
+    c = mix(c, vec3(0.5, 0.86, 0.96) * W, (1.0 - smoothstep(lw, lw * 1.8, lace(q))) * 0.42 * lf * patchy);
+  }
+  // glints
+  float sg = dot(spec, vec3(0.3333)) / max(dot(uSunColor, vec3(0.3333)), 1e-6);
+  c = mix(c, W * 2.4, smoothstep(1.1, 1.4, sg));
+  // Foam: a white core inside a pale rim. Only where the foam really covers the water; the thin lace that realistic
+  // foam trails over lightly covered water would turn into a heavy net once its edges are made hard.
+  float fo = foam * smoothstep(0.25, 0.6, cover);
+  // In a heavy sea the foam covers nearly everything, which drawn flat would be one white slab. Break it into
+  // big drifting rafts instead, so the blue bands still show between them.
+  float heavy = smoothstep(0.6, 1.2, cover);
+  if (heavy > 0.0) {
+    float raft = vnoise(wp * 0.045 + vec2(uTime * 0.03, 0.0)) * 0.65 + vnoise(wp * 0.13 - vec2(0.0, uTime * 0.05)) * 0.35;
+    fo *= mix(1.0, smoothstep(0.38, 0.6, raft), heavy);
+  }
+  fo = max(fo, contact * 0.9);
+  float ef = fwidth(fo) + 0.02;
+  c = mix(c, vec3(0.66, 0.9, 0.97) * W, smoothstep(0.2 - ef, 0.2 + ef, fo));
+  c = mix(c, W * 1.05, smoothstep(0.46 - ef, 0.46 + ef, fo));
+  return c;
+}
 float foamPattern(vec2 p, float stretch, float dist){
   // The finest layers fade to their average with distance, where they'd only shimmer, and aren't computed past that.
   vec2 q = vec2(p.x * mix(1.0, 0.3, stretch), p.y);
@@ -772,6 +837,8 @@ void main(){
   vec4 d2 = texture(uDeriv, vec3(uv2, 2.0));
   vec4 ds = d0 + d1 + d2;
   vec2 slope = ds.xy / max(vec2(1.0) + ds.zw, vec2(0.2));
+  // The wake is looked up for every pixel and masked outside its window. Skipping the lookup out there was tried:
+  // it needs explicit gradients, which pick very slightly different mip levels, and it saved nothing measurable.
   vec2 wuv = (vXZ - uWakeRect.xy) / uWakeRect.z;
   vec4 wk = texture(uWakeTex, wuv) * (uWakeRect.w * step(0.001, wuv.x) * step(0.001, wuv.y) * step(wuv.x, 0.999) * step(wuv.y, 0.999));
   slope += wk.yz;
@@ -794,7 +861,7 @@ void main(){
   float zs0 = linDepth(textureLod(uOpaqueDepth, gl_FragCoord.xy * uInvRes, 0.0).r, uNear, uFar);
   float gap0 = max(zs0 - linDepth(gl_FragCoord.z, uNear, uFar), 0.0);
   bool near = gap0 < 3.0 && zs0 < uFar * 0.9;
-  float pat = (cover > 0.02 || near) ? foamPattern(wp, smoothstep(0.5, 0.9, uSea), length(uCam - vWorld)) : 0.0;
+  float pat = (cover > 0.02 || near) ? foamPattern(wp, smoothstep(0.5, 0.9, uSea), dist) : 0.0;
   float foam = smoothstep(1.0 - cover, 1.42 - cover, pat + 0.1);
   foam = mix(foam, clamp(cover, 0.0, 1.0) * 0.8, smoothstep(150.0, 700.0, dist));
 
@@ -848,6 +915,7 @@ void main(){
     vec3 sss = uSSS * uSunColor * (k1 * 2.4 + k2 * 0.06 + NdL * 0.03);
 
     vec3 body = up + sss;
+    vec3 bedC = vec3(0.0); float bedT = 0.0;   // the refracted bed and how much of it gets through, for anime mode
     float sMin = min(uSigmaT.r, min(uSigmaT.g, uSigmaT.b));
     // Follow Snell's direction under the surface to the scene behind it. Aim once at the depth seen along the view
     // ray, then again at the depth of whatever that first aim landed on, so shallow sand barely shifts and deep rock
@@ -882,15 +950,21 @@ void main(){
       } else sc = sceneCol(ruv, lod);
       vec3 Tr = exp(-uSigmaT * thick) * (1.0 - smoothstep(4.5, 9.0, viewOD));
       body = sc * Tr + body * (1.0 - Tr);
+      bedC = sc; bedT = Tr.g;
     }
     col = mix(body, refl, F) + spec;
 
     float gap = gap0 * dist / zw;
     float contact = (1.0 - smoothstep(0.0, 1.6, gap)) * step(zs0, uFar * 0.9);
     contact *= smoothstep(0.25, 0.65, pat + 0.25 * sin(uTime * 1.7 + gap * 5.0));
+    float foamW = foam;
     foam = max(foam, contact * 0.9);
     vec3 fcol = vec3(0.86, 0.9, 0.92) * (uSunColor * (max(dot(N, L), 0.0) * 0.75 + 0.1) / PI + uAmb * 0.95);
     col = mix(col, fcol * (0.82 + 0.25 * pat), foam * (0.62 + 0.33 * pat));
+    if (uAnime > 0.0) {
+      vec2 sA = (d0.xy + 0.6 * d1.xy) / max(vec2(1.0) + d0.zw + 0.6 * d1.zw, vec2(0.2)) + wk.yz;
+      col = mix(col, animeWater(normalize(vec3(-sA.x, 1.0, -sA.y)), V, L, foamW, cover, contact, refl, spec, bedC, bedT, dist, wp), uAnime);
+    }
   } else {
     vec3 n = -N;
     float NdV = dot(n, V);
@@ -1017,7 +1091,7 @@ void main(){
     float f = fbm3(vP * 0.22, 4);
     float strata = vn3(vec3(vP.x * 0.3, vP.y * 2.2, vP.z * 0.3));
     alb = mix(vec3(0.12, 0.115, 0.105), vec3(0.34, 0.31, 0.27), f) * (0.75 + 0.5 * strata);
-    float bw = 1.0 - smoothstep(90.0, 170.0, length(uCam - vP));
+    float bw = (1.0 - smoothstep(90.0, 170.0, length(uCam - vP))) * (1.0 - uAnime);
     if (bw > 0.01) {
       float e = 0.12;
       float b0 = fbm3(vP * 1.4, 2);
@@ -1062,6 +1136,8 @@ void main(){
     vec3 att = exp(-uSigmaT * depth / sy);
     vec2 sp = vP.xz + uSunRefr.xz * (depth / sy);
     vec3 c = mix(vec3(1.0), caustics(sp, depth), smoothstep(0.0, 0.8, depth));
+    // anime: seen from under water, the caustic web as flat bright lines on an evenly lit bed; from above, only a hint of it
+    if (uAnime > 0.0) c = mix(c, uDetail > 0.5 ? vec3(0.75) + 2.0 * smoothstep(1.3, 1.6, c.g) : mix(vec3(1.0), c, 0.3), uAnime);
     float ndl = max(dot(n, uSunRefr), 0.0);
     vec3 amb = uUwCol * 1.4 * (0.5 + 0.5 * n.y) * exp(-uSigmaT * depth * 0.5);
     col = alb * (uSunColor * ndl * att * c / PI + amb);
@@ -1069,6 +1145,8 @@ void main(){
     float wet = 1.0 - smoothstep(0.0, 1.8, -depth);
     alb *= mix(1.0, 0.6, wet);
     float ndl = max(dot(n, L), 0.0);
+    // anime: two flat tones, lit and shade
+    if (uAnime > 0.0) ndl = mix(ndl, 0.08 + 0.72 * smoothstep(0.2, 0.26, ndl), uAnime);
     col = alb * (uSunColor * ndl / PI + uAmb * (0.55 + 0.45 * n.y));
     vec3 V = normalize(uCam - vP);
     vec3 H = normalize(L + V);
@@ -1076,11 +1154,16 @@ void main(){
     col += uSunColor * sp * ndl;
   }
   col += emis;
+  if (uAnime > 0.0 && depth <= 0.0) { vec3 W = celWhite(uSunColor, uAmb, L); col = mix(col, celBands(col, max(W.r, max(W.g, W.b)), 5.0), uAnime); }
   if (depth <= 0.0 && uMode != 1) col = hazed(col, normalize(vP - uCam), length(vP - uCam));
   o = vec4(col, 1.0);
 }`;
 
-/* spray: GPU particle state update, spawning where the Jacobian says a crest is breaking */
+/* Spray: GPU particle state update. Three kinds share the pool, told apart by the range of V.w:
+   0-4  wind spray, launched where the Jacobian says a crest is breaking;
+   4-8  the boat's running bow and stern spray;
+   8-12 impact splashes, thrown up by hard contact: a wave driving into a rock or the buoy, the hull slamming down,
+        or the boat hitting something. */
 const FS_SPRAY_UPD = `
 uniform sampler2D uPos;
 uniform sampler2D uVel;
@@ -1104,8 +1187,19 @@ uniform vec3 uBoatV;
 uniform float uBoatSpeed;
 uniform float uBoatStern;
 uniform float uBoatThr;
+uniform highp sampler2DArray uDispPrev;   // last frame's waves: the difference gives the water's velocity
+uniform vec4 uRock[7];                    // xz: centre of each rock (last: the buoy), z: cumulative chance of being picked
+uniform float uRockR[112];                // each one's outline at the waterline, 16 radii
+uniform vec3 uSplash;                     // x: splash share of the spawn lottery, y: part of it that's bursts, z: impact speed that counts as hard (m/s)
+uniform vec4 uBurstA[4];                  // bursts raised by the boat: xyz centre, w cumulative chance
+uniform vec4 uBurstB[4];                  // xyz launch velocity, w radius of the patch they leave from
 layout(location = 0) out vec4 oP;
 layout(location = 1) out vec4 oV;
+vec3 dispPrevAt(vec2 x, float lod){
+  return textureLod(uDispPrev, vec3(x / uL.x, 0.0), lod).xyz
+       + textureLod(uDispPrev, vec3(x / uL.y, 1.0), lod).xyz
+       + textureLod(uDispPrev, vec3(x / uL.z, 2.0), lod).xyz;
+}
 void main(){
   ivec2 id = ivec2(gl_FragCoord.xy);
   vec4 P = texelFetch(uPos, id, 0);
@@ -1135,7 +1229,44 @@ void main(){
       float wy = dispAt(bp.xz, 1.0).y + wakeAt(bp.xz).x;
       P = vec4(bp.x, wy + 0.06, bp.z, 0.45 + 0.9 * fract(r1.w * 13.1));
       V = vec4(vel, r1.w + 4.0);
-    } else if (r1.x < (uBoatRate + uRate) * uDt) {
+    } else if (r1.x < (uBoatRate + uSplash.x) * uDt) {
+      vec4 r2 = hash43(vec3(vec2(id) + 31.7, uSeed + 5.9));
+      vec4 r3 = hash43(vec3(vec2(id) + 3.3, uSeed + 21.4));
+      if (r2.x < uSplash.y) {
+        // a burst raised by the boat: a sheet of water leaving a small patch, fanned out around its launch velocity
+        int k = 3;
+        for (int i = 0; i < 4; i++) if (r2.y < uBurstA[i].w) { k = i; break; }
+        vec3 lv = uBurstB[k].xyz;
+        float spd = length(lv);
+        vec3 vel = lv * (0.35 + 0.95 * r2.z) + (r3.xyz - 0.5) * spd * 0.8;
+        vel.y = abs(vel.y) + 0.4;
+        vec2 dsk = (vec2(r2.w, r3.w) - 0.5) * 2.0 * uBurstB[k].w;
+        P = vec4(uBurstA[k].xyz + vec3(dsk.x, 0.05, dsk.y), 0.9 + 1.4 * fract(r1.w * 13.1));
+        V = vec4(vel, r1.w + 8.0);
+      } else {
+        // A point on a rock's waterline. How hard is the water driving into the rock there? The waves a frame ago
+        // and now give its velocity: the part heading into the rock face, plus half of any upward surge. Past the
+        // threshold it's a hard contact and throws spray up and outward, higher the harder it hits. So the splashes
+        // come with the crests, on the side the sea is running against, and grow with the sea state.
+        int k = 6;
+        for (int i = 0; i < 7; i++) if (r2.y < uRock[i].z) { k = i; break; }
+        float t = r2.z * 16.0;
+        int a = int(t) & 15;
+        float R = mix(uRockR[k * 16 + a], uRockR[k * 16 + ((a + 1) & 15)], fract(t));
+        float th = r2.z * 2.0 * PI;
+        vec2 nr = vec2(cos(th), sin(th));
+        vec2 q = uRock[k].xy + nr * (R + 0.1 + 0.5 * r2.w);
+        vec3 dn = dispAt(q, 1.0);
+        vec3 wv = (dn - dispPrevAt(q, 1.0)) / max(uDt, 0.004);
+        float imp = max(dot(wv.xz, -nr), 0.0) + 0.5 * max(wv.y, 0.0) - uSplash.z;
+        if (imp * 1.4 > r3.x) {
+          float up = min((2.2 + 4.0 * imp) * (0.5 + 0.9 * r3.y), 18.0);
+          vec3 vel = vec3(nr.x, 0.0, nr.y) * (0.5 + 1.8 * r3.z) + vec3(-nr.y, 0.0, nr.x) * (r3.w - 0.5) * 1.6 + vec3(0.0, up, 0.0);
+          P = vec4(q.x, dn.y + 0.1, q.y, 0.9 + 1.4 * fract(r1.w * 13.1));
+          V = vec4(vel, r1.w + 8.0);
+        }
+      }
+    } else if (r1.x < (uBoatRate + uSplash.x + uRate) * uDt) {
       vec4 r2 = hash43(vec3(vec2(id) + 17.31, uSeed + 3.1));
       float ang = r1.y < 0.8 ? (r2.x - 0.5) * 2.6 : (r2.x - 0.5) * 2.0 * PI;
       float ca = cos(ang), sa = sin(ang);
@@ -1159,16 +1290,17 @@ void main(){
     }
   } else {
     vec3 vel = V.xyz;
-    bool bt = V.w >= 4.0;
-    float mist = fract((bt ? V.w - 4.0 : V.w) * 7.3) * (bt ? 0.55 : 1.0);
-    float drag = 0.6 + 2.6 * mist;
+    bool sp = V.w >= 8.0, bt = !sp && V.w >= 4.0;
+    // splash water is mostly heavy drops that fall back; wind spray is mostly mist that drifts
+    float mist = fract((V.w - (sp ? 8.0 : bt ? 4.0 : 0.0)) * 7.3) * (sp ? 0.4 : bt ? 0.55 : 1.0);
+    float drag = sp ? 0.25 + 1.2 * mist : 0.6 + 2.6 * mist;
     vel += (wind * 0.65 - vel) * (1.0 - exp(-drag * uDt));
     vel.y -= 9.81 * uDt * (0.25 + 0.75 * (1.0 - mist));
     P.xyz += vel * uDt;
     P.w -= uDt;
     float h = dispAt(P.xz, 1.0).y;
     if (P.y < h - 0.25 && vel.y < 0.0) P.w = 0.0;
-    if (distance(P.xz, uCam.xz) > uRadius * 1.6) P.w = 0.0;
+    if (distance(P.xz, uCam.xz) > (sp ? 450.0 : uRadius * 1.6)) P.w = 0.0;
     V.xyz = vel;
   }
   oP = P; oV = V;
@@ -1197,40 +1329,51 @@ void main(){
   vec2 c = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0;
   vC = c; vCol = vec3(0.0); vA = 0.0;
   if (P.w <= 0.0) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; }
-  bool bt = Vv.w >= 4.0;
-  float seed = bt ? Vv.w - 4.0 : Vv.w;
-  float life0 = bt ? 0.45 + 0.9 * fract(seed * 13.1) : 1.2 + 2.0 * fract(seed * 13.1);
+  bool sp = Vv.w >= 8.0, bt = !sp && Vv.w >= 4.0;
+  float seed = Vv.w - (sp ? 8.0 : bt ? 4.0 : 0.0);
+  float life0 = sp ? 0.9 + 1.4 * fract(seed * 13.1) : bt ? 0.45 + 0.9 * fract(seed * 13.1) : 1.2 + 2.0 * fract(seed * 13.1);
   float age = clamp(1.0 - P.w / life0, 0.0, 1.0);
-  float size = bt ? mix(0.05, 0.18, fract(seed * 7.7)) * (0.7 + 1.8 * age) : mix(0.12, 0.5, fract(seed * 7.7)) * (0.6 + 2.6 * age);
+  float size = sp ? mix(0.35, 1.1, fract(seed * 7.7)) * (0.6 + 2.6 * age)
+             : bt ? mix(0.05, 0.18, fract(seed * 7.7)) * (0.7 + 1.8 * age) : mix(0.12, 0.5, fract(seed * 7.7)) * (0.6 + 2.6 * age);
   vec3 vdir = normalize(P.xyz - uCam);
   vec3 vp = Vv.xyz - vdir * dot(Vv.xyz, vdir);
   float vl = length(vp);
   vec3 ax = vl > 1e-3 ? vp / vl : uRight;
   vec3 ay = normalize(cross(vdir, ax));
   float st = 1.0 + min(vl * 0.12, 2.2) * (1.0 - age);
+  // anime draws spray as small flat drops that hold their size instead of spreading into mist
+  size *= mix(1.0, (sp ? 0.5 : 0.3) / (0.5 + 2.0 * age), uAnime);
   vec3 wp = P.xyz + ax * (c.x * size * st) + ay * (c.y * size);
   gl_Position = uVP * vec4(wp, 1.0);
   float d = distance(P.xyz, uCam);
-  float a = smoothstep(0.0, 0.1, age) * (1.0 - age) * (1.0 - age);
-  a *= 1.0 - smoothstep(uRadius * 0.8, uRadius * 1.3, d);
+  float a = sp ? smoothstep(0.0, 0.05, age) * pow(1.0 - age, 1.3) : smoothstep(0.0, 0.1, age) * (1.0 - age) * (1.0 - age);
+  float far = sp ? 300.0 : uRadius;   // a splash on a distant rock should still show
+  a *= 1.0 - smoothstep(far * 0.8, far * 1.3, d);
   a *= smoothstep(0.4, 1.5, d);
+  // anime keeps about a third of the wind-blown mist, so the air doesn't fill with dots
+  if (!sp && !bt) a *= mix(1.0, step(fract(seed * 3.3), 0.35), uAnime);
   // A droplet right at the lens becomes a faint blob covering much of the screen: it adds little but costs a lot
   // of blended pixels, especially on phones. Fade it once it would span more than ~8% of the screen height.
   a *= 1.0 - smoothstep(0.08, 0.2, size * st / (2.0 * d * uTan.y));
   if (a <= 0.0) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; }
-  vA = a * (bt ? 0.36 : 0.3);
+  vA = a * (sp ? 0.62 : bt ? 0.36 : 0.3);
   float ph = hgPhase(dot(normalize(P.xyz - uCam), uSunDir), 0.72);
   vCol = uSunColor * (ph * 1.6 + 0.03) + uAmb * 0.85;
+  // thrown white water is dense enough to light up like foam from any side; wind mist only glows against the sun
+  if (sp) vCol = celWhite(uSunColor, uAmb, uSunDir) * 0.9 + uSunColor * ph * 0.6;
 }`;
 const FS_SPRAY = `
 in vec2 vC;
 in vec3 vCol;
 in float vA;
+uniform float uAnime;
 out vec4 o;
 void main(){
   float r = dot(vC, vC);
   if (r > 1.0) discard;
   float a = exp(-r * 3.2) * (1.0 - r) * vA;
+  // anime: flat white drops with a clean edge
+  if (uAnime > 0.0) a = mix(a, (1.0 - smoothstep(0.05, 0.09, r)) * min(vA * 2.4, 0.85), uAnime);
   o = vec4(vCol * a, a);
 }`;
 
@@ -1510,6 +1653,9 @@ uniform float uTime;
 uniform float uBand;
 uniform float uSharp;
 uniform float uBandOn;
+uniform sampler2D uDepthF;
+uniform float uNear;
+uniform vec3 uInkFar;   // outlines fade between x and y metres; z: their strength
 out vec4 o;
 vec3 aces(vec3 x){ return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 vec3 drops(vec2 uv, vec3 col, float scale, float seed){
@@ -1571,10 +1717,23 @@ void main(){
     b += (b * 0.6 + 0.05) * rim;
     col = mix(col, b, 1.0 - smoothstep(1.6, 3.0, ax / bw));
   }
+  if (uAnime > 0.0) {
+    // Ink outlines where the depth breaks: silhouettes of the rocks, the boat and the nearer wave crests. The raw depth
+    // value runs straight across any flat surface on screen, so its second difference is zero there and only real
+    // steps and creases are left. It's scaled to a jump relative to the distance, and fades out far away.
+    vec2 t = 1.0 / uRes;
+    float d = textureLod(uDepthF, vUv, 0.0).r;
+    float lap = abs(textureLod(uDepthF, vUv - vec2(t.x, 0.0), 0.0).r + textureLod(uDepthF, vUv + vec2(t.x, 0.0), 0.0).r - 2.0 * d)
+              + abs(textureLod(uDepthF, vUv - vec2(0.0, t.y), 0.0).r + textureLod(uDepthF, vUv + vec2(0.0, t.y), 0.0).r - 2.0 * d);
+    float z = uNear / max(1.0 - d, 1e-7);
+    float ink = smoothstep(0.05, 0.1, lap * z / uNear) * (1.0 - smoothstep(uInkFar.x, uInkFar.y, z));
+    col = mix(col, col * vec3(0.05, 0.08, 0.16), ink * uInkFar.z * uAnime);
+  }
   if (uWet > 0.0) { col = drops(vUv, col, 7.0, 3.0); col = drops(vUv, col, 13.0, 9.0); }
   col += textureLod(uBloom, vUv, 0.0).rgb * uBloomK;
   col = aces(col * uExposure);
   col = pow(col, vec3(1.0 / 2.2));
+  if (uAnime > 0.0) { float l = dot(col, vec3(0.2126, 0.7152, 0.0722)); col = clamp(mix(vec3(l), col, 1.0 + 0.28 * uAnime), 0.0, 1.0); }
   vec2 q = vUv - 0.5;
   col *= 1.0 - dot(q, q) * 0.38;
   col += (hash12(gl_FragCoord.xy + fract(uTime * 7.0) * 113.0) - 0.5) / 255.0;
@@ -1754,6 +1913,7 @@ void main(){
   }
   vec3 col = alb * (1.0 - metal) * (sunC * NdL / PI + irr) * ao + env * Fv * ao + spec * Fs + emis;
   col = min(col, vec3(3e4));
+  if (uAnime > 0.0) { vec3 W = celWhite(uSunColor, uAmb, uSunDir); col = mix(col, celBands(col, max(W.r, max(W.g, W.b)), 4.0), uAnime); }
   if (depth <= 0.0) col = hazed(col, -V, length(uCam - vP));
   o = vec4(col, 1.0);
 }`;
@@ -1850,31 +2010,46 @@ void main(){
 
 /* ---------------- GL helpers ---------------- */
 const numbered = (s) => s.split('\n').map((l, i) => String(i + 1).padStart(4) + ' ' + l).join('\n');
+// Shaders compile in the background where the browser can (KHR_parallel_shader_compile). Every program is compiled
+// and linked first and only then asked for its status, so they build side by side instead of one at a time, and a
+// shader source used by several programs (the full-screen vertex shader, mostly) is compiled once.
+gl.getExtension('KHR_parallel_shader_compile');
+const shaderCache = new Map(), pendingProgs = [];
 function compile(type, src, label) {
-  const s = gl.createShader(type);
-  gl.shaderSource(s, src); gl.compileShader(s);
-  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { const log = gl.getShaderInfoLog(s); console.error(label, log, '\n' + numbered(src)); fail('Shader error in ' + label + ':\n' + log); }
+  const key = type + src;
+  let s = shaderCache.get(key);
+  if (!s) { s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); s.label_ = label; s.src_ = src; shaderCache.set(key, s); }
   return s;
 }
 const SAMPLER = new Map([[gl.SAMPLER_2D, gl.TEXTURE_2D], [gl.SAMPLER_2D_ARRAY, gl.TEXTURE_2D_ARRAY]]);
 // Textures most programs read each frame get the same unit everywhere; per-program samplers follow after them.
 const SHARED_UNITS = new Map([['uDisp', 0], ['uDeriv', 1], ['uCaus', 2], ['uEnv', 3], ['uAtmo', 4], ['uWakeTex', 5]]);
 function program(vs, fs, label) {
-  const p = gl.createProgram();
-  gl.attachShader(p, compile(gl.VERTEX_SHADER, HEAD + vs, label + ' (vertex)'));
-  gl.attachShader(p, compile(gl.FRAGMENT_SHADER, HEAD + fs, label + ' (fragment)'));
+  const p = gl.createProgram(), sv = compile(gl.VERTEX_SHADER, HEAD + vs, label + ' (vertex)'), sf = compile(gl.FRAGMENT_SHADER, HEAD + fs, label + ' (fragment)');
+  gl.attachShader(p, sv); gl.attachShader(p, sf);
   gl.linkProgram(p);
-  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) fail('Link error in ' + label + ':\n' + gl.getProgramInfoLog(p));
-  const U = {}; let unit = SHARED_UNITS.size;
-  const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
-  for (let i = 0; i < n; i++) {
-    const a = gl.getActiveUniform(p, i), name = a.name.replace(/\[0\]$/, '');
-    const un = SAMPLER.has(a.type) ? (SHARED_UNITS.has(name) ? SHARED_UNITS.get(name) : unit++) : -1;
-    U[name] = { loc: gl.getUniformLocation(p, a.name), type: a.type, size: a.size, unit: un };
+  const pr = { p, U: {} };
+  pendingProgs.push({ pr, sv, sf, label });
+  return pr;
+}
+function finishPrograms() {
+  for (const { pr, sv, sf, label } of pendingProgs) {
+    const p = pr.p;
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      for (const sh of [sv, sf]) if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) { const log = gl.getShaderInfoLog(sh); console.error(sh.label_, log, '\n' + numbered(sh.src_)); fail('Shader error in ' + label + ':\n' + log); }
+      fail('Link error in ' + label + ':\n' + gl.getProgramInfoLog(p));
+    }
+    const U = pr.U; let unit = SHARED_UNITS.size;
+    const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+    for (let i = 0; i < n; i++) {
+      const a = gl.getActiveUniform(p, i), name = a.name.replace(/\[0\]$/, '');
+      const un = SAMPLER.has(a.type) ? (SHARED_UNITS.has(name) ? SHARED_UNITS.get(name) : unit++) : -1;
+      U[name] = { loc: gl.getUniformLocation(p, a.name), type: a.type, size: a.size, unit: un };
+    }
+    gl.useProgram(p); curProg = p;
+    for (const k in U) if (U[k].unit >= 0) gl.uniform1i(U[k].loc, U[k].unit);
   }
-  gl.useProgram(p); curProg = p;
-  for (const k in U) if (U[k].unit >= 0) gl.uniform1i(U[k].loc, U[k].unit);
-  return { p, U };
+  pendingProgs.length = 0;
 }
 // GL state cache. Each WebGL call costs validation and serialisation on the CPU, which adds up on phones; a frame
 // used to make ~850. Programs keep their uniform values, sampler units are fixed per program, and textures stay
@@ -1982,6 +2157,7 @@ const P = {
   wake: program(VS_FULL, FS_WAKE, 'wake'),
   wakeD: program(VS_FULL, FS_WAKE_D, 'wake derive'),
 };
+finishPrograms();
 
 /* ---------------- quality ---------------- */
 const QUAL = {
@@ -2069,9 +2245,16 @@ if (FULL) {
   rb.pbo = [0, 1].map(() => { const b = gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, b); gl.bufferData(gl.PIXEL_PACK_BUFFER, RBW * 16, gl.STREAM_COPY); return b; });
   gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
 }
+// ?test&syncrb reads the row back at once instead of a frame or two later, so two test runs see the same thing.
+const SYNC_RB = /[?&]syncrb\b/.test(location.search);
+function rbTake() {
+  if (Number.isFinite(rb.data[0])) { rb.h = rb.data[0]; rb.hx = rb.data[4]; rb.hz = rb.data[8]; rb.lum = rb.data[12]; rb.valid = true; rb.q.set(rb.data); rb.fresh = true; }
+  simCheck(rb.data[13], rb.data[14]);
+}
 function rbIssue() {
   const i = rb.i; if (rb.syncs[i]) return;
   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, rb.fbo);
+  if (SYNC_RB) { gl.readPixels(0, 0, RBW, 1, gl.RGBA, gl.FLOAT, rb.data); rbTake(); return; }
   gl.bindBuffer(gl.PIXEL_PACK_BUFFER, rb.pbo[i]);
   gl.readPixels(0, 0, RBW, 1, gl.RGBA, gl.FLOAT, 0);
   gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
@@ -2088,8 +2271,7 @@ function rbPoll() {
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, rb.pbo[i]);
     gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, rb.data);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-    if (Number.isFinite(rb.data[0])) { rb.h = rb.data[0]; rb.hx = rb.data[4]; rb.hz = rb.data[8]; rb.lum = rb.data[12]; rb.valid = true; rb.q.set(rb.data); rb.fresh = true; }
-    simCheck(rb.data[13], rb.data[14]);
+    rbTake();
   }
 }
 /* Self-check of the wave simulation. Each readback also carries the rms height of the wave layers as the GPU really
@@ -2132,11 +2314,32 @@ function meshFrom(pos, idx, nor) {
   return { vao, n: idx.length };
 }
 function drawMesh(m) { bindVAO(m.vao); gl.drawElements(gl.TRIANGLES, m.n, gl.UNSIGNED_INT, 0); }
+// Draws only the parts of a mesh whose bounding boxes touch the view frustum, joining neighbouring index ranges into
+// one call. What's left out is off screen, so the image is the same.
+function drawParts(m, planes) {
+  bindVAO(m.vao);
+  let s0 = -1, n = 0;
+  for (const pt of m.parts) {
+    const b = pt.box, vis = boxVisible(planes, b[0], b[1], b[2], b[3], b[4], b[5]);
+    if (vis && s0 >= 0 && s0 + n === pt.start) { n += pt.count; continue; }
+    if (s0 >= 0) gl.drawElements(gl.TRIANGLES, n, gl.UNSIGNED_INT, s0 * 4);
+    if (vis) { s0 = pt.start; n = pt.count; } else s0 = -1;
+  }
+  if (s0 >= 0) gl.drawElements(gl.TRIANGLES, n, gl.UNSIGNED_INT, s0 * 4);
+}
+function boxOf(pos, i0, i1) {
+  const b = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9];
+  for (let i = i0; i < i1; i += 3) for (let k = 0; k < 3; k++) { b[k] = Math.min(b[k], pos[i + k]); b[k + 3] = Math.max(b[k + 3], pos[i + k]); }
+  return b;
+}
 
 const ROCKS = [[-36, -92, 9, 26, 1.3], [58, -170, 13, 46, 2.1], [-128, -236, 20, 58, 3.7], [150, -74, 8, 16, 4.2], [22, -60, 4.5, 1.4, 5.9], [-14, -212, 5.5, 34, 6.6]];
+// Each rock's outline at the waterline, as 16 radii around its centre, plus a last row for the buoy. Splashes start here.
+const RING_N = 16, ROCK_RING = new Float32Array((ROCKS.length + 1) * RING_N).fill(0.95);
 function buildRocks() {
-  const SEG = 80, pos = [], idx = []; let base = 0;
-  for (const [cx, cz, R, Ht, sd] of ROCKS) {
+  const SEG = 80, pos = [], idx = [], parts = []; let base = 0;
+  ROCKS.forEach(([cx, cz, R, Ht, sd], ri) => {
+    const p0 = pos.length, i0 = idx.length;
     const y0 = -46, rim = Math.min(3, Math.max(0.8, Ht * 0.16)), ys = [];
     for (let j = 0; j <= 54; j++) ys.push(y0 + (Ht - rim - y0) * (j / 54));
     for (let j = 1; j <= 10; j++) ys.push(Ht - rim + rim * (j / 10));
@@ -2161,9 +2364,14 @@ function buildRocks() {
     });
     const RING = ys.length - 1;
     for (let j = 0; j < RING; j++) for (let i = 0; i < SEG; i++) { const a = base + j * (SEG + 1) + i, b = a + 1, c = a + SEG + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
+    let jw = 0; ys.forEach((y, j) => { if (Math.abs(y) < Math.abs(ys[jw])) jw = j; });
+    for (let k = 0; k < RING_N; k++) { const q = p0 + (jw * (SEG + 1) + k * (SEG / RING_N)) * 3; ROCK_RING[ri * RING_N + k] = Math.hypot(pos[q] - cx, pos[q + 2] - cz); }
     base += (RING + 1) * (SEG + 1);
-  }
-  return meshFrom(new Float32Array(pos), new Uint32Array(idx));
+    parts.push({ start: i0, count: idx.length - i0, box: boxOf(pos, p0, pos.length) });
+  });
+  const m = meshFrom(new Float32Array(pos), new Uint32Array(idx));
+  m.parts = parts;
+  return m;
 }
 // The stacks stand on a sandy shelf 12 to 19 m down, shallow enough for sunlight and its caustics to reach the bed
 // and for the bed to be seen from just under the surface. A few hundred metres out it drops away to the deep basin.
@@ -2184,8 +2392,19 @@ function buildSeabed() {
     const n = norm3([seabedH(x - 1, z) - seabedH(x + 1, z), 2, seabedH(x, z - 1) - seabedH(x, z + 1)]);
     nor[k] = n[0]; nor[k + 1] = n[1]; nor[k + 2] = n[2];
   }
-  for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) { const a = j * (NX + 1) + i, b = a + 1, c = a + NX + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
-  return meshFrom(pos, new Uint32Array(idx), nor);
+  // indexed in 8 x 5 chunks, each with its own bounding box, so the chunks that are off screen can be skipped
+  const CX = 30, CZ = 41, parts = [];
+  for (let cj = 0; cj < NZ; cj += CZ) for (let ci = 0; ci < NX; ci += CX) {
+    const i0 = idx.length, box = [X0 + ci * sx, 1e9, Z0 + cj * sz, X0 + Math.min(ci + CX, NX) * sx, -1e9, Z0 + Math.min(cj + CZ, NZ) * sz];
+    for (let j = cj; j < Math.min(cj + CZ, NZ); j++) for (let i = ci; i < Math.min(ci + CX, NX); i++) {
+      const a = j * (NX + 1) + i, b = a + 1, c = a + NX + 1, d = c + 1; idx.push(a, c, b, b, c, d);
+      for (const v of [a, b, c, d]) { box[1] = Math.min(box[1], pos[v * 3 + 1]); box[4] = Math.max(box[4], pos[v * 3 + 1]); }
+    }
+    parts.push({ start: i0, count: idx.length - i0, box });
+  }
+  const m = meshFrom(pos, new Uint32Array(idx), nor);
+  m.parts = parts;
+  return m;
 }
 function buildBuoy() {
   const prof = [[0, -1.0], [0.45, -0.96], [0.78, -0.75], [0.9, -0.35], [0.9, 0.15], [0.84, 0.2], [0.8, 0.25], [0.78, 1.3], [0.7, 1.38], [0.3, 1.5], [0.12, 1.56], [0.1, 2.6], [0.05, 2.66], [0.22, 2.7], [0.3, 2.85], [0.22, 3.0], [0.06, 3.04], [0.1, 3.08], [0.1, 3.36], [0.05, 3.42], [0, 3.44]];
@@ -2383,7 +2602,7 @@ const S = {
   seaTarget: 5, sea: 5, sunEl: 15, sunAz: -18, windFrom: 15,
   cam: { x: 0, y: 4, z: 6 }, yaw: 0.05, pitch: -0.09, roll: 0,
   mode: 'float', yTarget: 4, floatOff: 2.8, view: 'above',
-  spray: true, quality: 'auto', dyn: 1, exposure: 0.45, under: false,
+  spray: true, quality: 'auto', dyn: 1, exposure: 0.45, under: false, anime: /[?&]anime\b/.test(location.search), animeK: 0,
   boatCam: false, touched: false, chaseYaw: 0, chaseT: [0, 1.6, -14], orbYaw: 0, orbPitch: -0.17, orbDist: 10.5, orbIdle: 0,
 };
 let Q = QUAL[AUTO_Q];
@@ -2636,7 +2855,11 @@ function boatCollide() {
       const nx = dx / d, nz = dz / d;
       B.pos[0] += nx * (r - d); B.pos[2] += nz * (r - d);
       const vp = boatVel(p), vn = vp[0] * nx + vp[2] * nz;
-      if (vn < 0) { B.v[0] -= 1.35 * vn * nx; B.v[2] -= 1.35 * vn * nz; B.w = B.w.map((x) => x * 0.6); B.slam = Math.max(B.slam, -vn * 1.5); }
+      if (vn < 0) {
+        B.v[0] -= 1.35 * vn * nx; B.v[2] -= 1.35 * vn * nz; B.w = B.w.map((x) => x * 0.6); B.slam = Math.max(B.slam, -vn * 1.5);
+        // hitting a rock or the buoy hard throws water up from the point of contact
+        if (vn < -1.2 && simTime - (B.hitAt ?? -9) > 0.3) { B.hitAt = simTime; splashBurst([p[0] - nx * 0.3, B.wh.length ? B.wh[0] : 0, p[2] - nz * 0.3], [0.7 * nx, 1, 0.7 * nz], 2.5 + 1.3 * -vn, 0.8, Math.min(80 * -vn, 600), 0.14); }
+      }
     }
   }
 }
@@ -2678,6 +2901,7 @@ function boatUpdate(dt) {
   const n = Math.max(1, Math.min(8, Math.ceil(dt * 120)));
   for (let i = 0; i < n; i++) boatSubstep(dt / n);
   boatCollide();
+  slamSplash(dt);
   if (![...B.pos, ...B.v, ...B.w, ...B.q].every(Number.isFinite)) { B.pos = [0, 0.25, -14]; B.q = [0, 1, 0, 0]; B.v = [0, 0, 0]; B.w = [0, 0, 0]; }
   B.speed = Math.hypot(B.v[0], B.v[2]);
   const up = qrot(B.q, [0, 1, 0]);
@@ -2774,6 +2998,59 @@ function wakeStep(dt) {
   return true;
 }
 
+/* ---------------- impact splashes ---------------- */
+// Bursts the boat raises: {p, v, rad, rate, t}. The spray update shader spawns from up to four at a time.
+const bursts = [];
+function splashBurst(p, dir, speed, rad, count, dur) {
+  if (!spray || !S.spray || count < 1) return;
+  const l = Math.hypot(dir[0], dir[1], dir[2]) || 1;
+  if (bursts.length >= 4) bursts.shift();
+  bursts.push({ p, v: [dir[0] / l * speed, dir[1] / l * speed, dir[2] / l * speed], rad, rate: count / dur, t: dur });
+}
+// A hard landing throws a sheet of water out from each side of the bow and a plume ahead of it.
+function slamSplash(dt) {
+  const B = BOAT;
+  if (!B.ready || B.slam < 1.3 || simTime - (B.slamAt ?? -9) < 0.45) return;
+  B.slamAt = simTime;
+  const s = Math.min(B.slam, 8), f = qrot(B.q, [0, 0, 1]), l = qrot(B.q, [1, 0, 0]), wy = B.wh.length ? B.wh[0] : 0;
+  for (const sd of [-1, 1]) {
+    const p = boatPoint([sd * 0.85, 0.2, 1.9]);
+    splashBurst([p[0], Math.max(wy, p[1] - 0.3), p[2]], [sd * l[0] + 0.3 * f[0] + 0.35 * B.v[0] / (2 + s), 0.85, sd * l[2] + 0.3 * f[2] + 0.35 * B.v[2] / (2 + s)], 2.6 + 1.25 * s, 1.1, 60 * s, 0.14);
+  }
+  const pb = boatPoint([0, 0.3, 3.9]);
+  splashBurst([pb[0], Math.max(wy, pb[1] - 0.3), pb[2]], [0.5 * f[0], 1, 0.5 * f[2]], 3 + 1.4 * s, 0.7, 40 * s, 0.14);
+}
+const rockCdf = new Float32Array(28), burstA = new Float32Array(16), burstB = new Float32Array(16), splashU = [0, 0, 0.9];
+// Fills the splash uniforms for this frame and returns how many spawn attempts a second they ask for.
+// ?nosplash (a test switch) turns the splashes off, so a build can be checked pixel for pixel against an older one
+const NO_SPLASH = /[?&]nosplash\b/.test(location.search);
+function splashFrame(dt, planes) {
+  if (NO_SPLASH) { bursts.length = 0; splashU[0] = 0; splashU[1] = 0; return 0; }
+  // attempts along each rock's waterline: in proportion to its girth, none when the sea is too slight to hit hard,
+  // few for rocks out of view, none for rocks too far to see
+  const dens = 90 * clamp((SP.Hs - 0.7) / 0.5, 0, 1);
+  let tot = 0; const w = [];
+  for (let i = 0; i <= ROCKS.length; i++) {
+    const r = i < ROCKS.length ? ROCKS[i] : [BUOY_POS[0], BUOY_POS[2], 0.95], d = Math.hypot(r[0] - S.cam.x, r[1] - S.cam.z);
+    const seen = boxVisible(planes, r[0] - r[2] * 1.6, -4, r[1] - r[2] * 1.6, r[0] + r[2] * 1.6, 14, r[1] + r[2] * 1.6);
+    w[i] = d < 380 ? 2 * Math.PI * r[2] * dens * (seen ? 1 : 0.2) : 0; tot += w[i];
+  }
+  let acc = 0;
+  for (let i = 0; i <= ROCKS.length; i++) {
+    const r = i < ROCKS.length ? ROCKS[i] : [BUOY_POS[0], BUOY_POS[2]];
+    acc += w[i]; rockCdf.set([r[0], r[1], tot > 0 ? acc / tot : 1, 0], i * 4);
+  }
+  let br = 0;
+  for (let i = bursts.length - 1; i >= 0; i--) { if (bursts[i].t <= 0) bursts.splice(i, 1); }
+  for (const b of bursts) br += b.rate;
+  acc = 0; burstA.fill(1); burstB.fill(0);
+  bursts.forEach((b, i) => { acc += b.rate; burstA.set([b.p[0], b.p[1], b.p[2], acc / br], i * 4); burstB.set([b.v[0], b.v[1], b.v[2], b.rad], i * 4); b.t -= dt; });
+  // the rocks never ask for more than the pool can turn over in a second
+  const pool = spray.W * spray.W * 0.9, rk = Math.min(tot, pool), all = rk + br;
+  splashU[0] = all / pool; splashU[1] = all > 0 ? br / all : 0;
+  return all;
+}
+
 /* ---------------- render passes ---------------- */
 let F = {};
 function frameUniforms() {
@@ -2795,7 +3072,7 @@ function frameUniforms() {
     uHaze: SP.haze, uOvercast: SP.overcast, uCloud: SP.cloud, uCloudOff: [wv[0] * simTime * 0.006, wv[1] * simTime * 0.006],
     uFrame: frameNo, uRays: Q.rays, uRayK: 0.09, uSunI: SUN_I, uLens: LENS, uSsr: Q.ssr, uJit: (frameNo * 0.6180339887) % 1,
     uWakeTex: wake.der, uWakeRect: [wake.ox * wake.dx, wake.oz * wake.dx, wake.N * wake.dx, BOAT.ready && wake.placed ? 1 : 0],
-    uBoatInv: BOAT.Minv, uBoatOn: BOAT.ready ? 1 : 0, uBeamA: BOAT.beam,
+    uBoatInv: BOAT.Minv, uBoatOn: BOAT.ready ? 1 : 0, uBeamA: BOAT.beam, uAnime: S.animeK,
   };
   return { vp, b, ty };
 }
@@ -2840,6 +3117,7 @@ function simulate(dt) {
 }
 
 function render(dt) {
+  S.animeK = clamp(S.animeK + (S.anime ? dt : -dt) * 2.5, 0, 1);   // anime mode fades over in 0.4 s
   pm('readback');
   rbPoll();
   simTime += dt;
@@ -2847,6 +3125,7 @@ function render(dt) {
   simulate(dt);
   pm('env');
   const { b } = frameUniforms();
+  const planes = frustum(F.uVP);
 
   if (envDirty || frameNo % 6 === 0) {
     bind(env.fbo, ENV_W, ENV_H);
@@ -2865,7 +3144,8 @@ function render(dt) {
   pm('spray sim');
   // Particles live at most 3.2 s, so the simulation and draw keep running that long after spawning stops and are
   // skipped after that (previously they stopped at once and left particles frozen in the air).
-  if (spray && (SP.sprayRate > 0 || bs > 0)) spray.live = simTime;
+  const splashN = spray && S.spray ? splashFrame(dt, planes) : 0;
+  if (spray && (SP.sprayRate > 0 || bs > 0 || splashN > 0)) spray.live = simTime;
   const sprayOn = !!spray && S.spray && simTime - (spray.live ?? -1e9) < 3.5;
   if (sprayOn) {
     const nx = 1 - spray.cur, hl = Math.hypot(b.fwd[0], b.fwd[2]) || 1;
@@ -2873,7 +3153,8 @@ function render(dt) {
     use(P.sprayU, F);
     const bf = BOAT.ready ? qrot(BOAT.q, [0, 0, 1]) : [0, 0, 1], bl = BOAT.ready ? qrot(BOAT.q, [1, 0, 0]) : [1, 0, 0];
     use(P.sprayU, { uPos: spray.pos[spray.cur], uVel: spray.vel[spray.cur], uFwdH: [b.fwd[0] / hl, b.fwd[2] / hl], uSeed: (frameNo % 4096) + 0.37, uDt: dt, uRate: SP.sprayRate, uRadius: 70, uJT: SP.foamC[0][0], uJT1: SP.foamC[1][0], uStrength: SP.sprayStrength,
-      uBoatRate: bs / (spray.W * spray.W * 0.9), uBoatO: [BOAT.M[12], BOAT.M[13], BOAT.M[14]], uBoatF: bf, uBoatL: bl, uBoatV: BOAT.v, uBoatSpeed: BOAT.speed, uBoatStern: bs > 0 ? bStern / bs : 0, uBoatThr: Math.abs(BOAT.throttle) });
+      uBoatRate: bs / (spray.W * spray.W * 0.9), uBoatO: [BOAT.M[12], BOAT.M[13], BOAT.M[14]], uBoatF: bf, uBoatL: bl, uBoatV: BOAT.v, uBoatSpeed: BOAT.speed, uBoatStern: bs > 0 ? bStern / bs : 0, uBoatThr: Math.abs(BOAT.throttle),
+      uDispPrev: sim.disp[1 - sim.cur], uRock: rockCdf, uRockR: ROCK_RING, uSplash: splashU, uBurstA: burstA, uBurstB: burstB });
     tri(); spray.cur = nx;
   }
 
@@ -2889,13 +3170,21 @@ function render(dt) {
   bindNew(RT.sceneFbo, RT.w, RT.h);
   gl.depthMask(true); gl.clearBufferfv(gl.DEPTH, 0, ONE1);
   gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LESS); gl.disable(gl.CULL_FACE);
-  use(P.opaque, F);
-  use(P.opaque, { uMode: 1, uDetail: wl !== 0 ? 1 : 0 }); drawMesh(seabed);
-  use(P.opaque, { uMode: 0 }); drawMesh(rocks);
-  const blink = ((simTime % 4) < 0.45) ? 1 : 0;
-  use(P.opaque, { uMode: 2, uBuoy: BUOY_POS, uBlink: blink }); drawMesh(buoy);
+  // Off-screen scenery is skipped: rocks one by one, the seabed in chunks, the boat and buoy by their bounds. The boat
+  // goes first, since it's nearest and hides what's behind it. The seabed goes before the rocks, because it hides
+  // the buried lower half of every rock (drawn the other way round, those hidden rock pixels all get shaded).
+  const bp = BOAT.pos, by = 1.4 * SP.Hs + 2;
+  const boatVis = BOAT.ready && boxVisible(planes, bp[0] - 6.5, bp[1] - 6.5, bp[2] - 6.5, bp[0] + 6.5, bp[1] + 6.5, bp[2] + 6.5);
   pm('boat');
-  if (BOAT.ready) drawBoat(false);
+  if (boatVis) drawBoat(false);
+  pm('opaque');
+  use(P.opaque, F);
+  use(P.opaque, { uMode: 1, uDetail: wl !== 0 ? 1 : 0 }); drawParts(seabed, planes);
+  use(P.opaque, { uMode: 0 }); drawParts(rocks, planes);
+  if (boxVisible(planes, BUOY_POS[0] - 2, -by - 1.5, BUOY_POS[2] - 2, BUOY_POS[0] + 2, by + 4, BUOY_POS[2] + 2)) {
+    const blink = ((simTime % 4) < 0.45) ? 1 : 0;
+    use(P.opaque, { uMode: 2, uBuoy: BUOY_POS, uBlink: blink }); drawMesh(buoy);
+  }
   pm('sky');
   gl.depthFunc(gl.LEQUAL); gl.depthMask(false);
   use(P.sky, F); tri();
@@ -2912,7 +3201,7 @@ function render(dt) {
   /* ocean */
   pm('ocean');
   bind(RT.sceneFbo, RT.w, RT.h);
-  selectOcean(F.uCam, frustum(F.uVP), 1.3 * SP.Hs + 2);
+  selectOcean(F.uCam, planes, 1.3 * SP.Hs + 2);
   use(P.ocean, F);
   use(P.ocean, { uOpaque: RT.copyC, uOpaqueDepth: RT.copyD, uOpaqueBlur: RT.blur, uSkyline: RT.skyl, uMorph: MORPH });
   bindVAO(oceanVao);
@@ -2927,7 +3216,7 @@ function render(dt) {
     gl.disable(gl.BLEND); gl.depthMask(true);
   }
   pm('glass');
-  if (BOAT.ready) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); drawBoat(true); gl.disable(gl.BLEND); gl.depthMask(true); }
+  if (boatVis) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); drawBoat(true); gl.disable(gl.BLEND); gl.depthMask(true); }
   gl.disable(gl.DEPTH_TEST);
 
   /* composite: waterline + underwater + haze */
@@ -2970,7 +3259,7 @@ function render(dt) {
   const wet = S.under ? 0 : clamp(1 - (simTime - wetT) / 5, 0, 1);
   bind(null, canvas.width, canvas.height);
   const shown = Math.max(1, canvas.clientHeight * (window.devicePixelRatio || 1)), sharp = clamp((shown / RT.h - 1) * 0.6, 0, 0.65);
-  use(P.final, { uHdr: img, uBandOn: wl !== 0 ? 1 : 0, uBloom: RT.bloom[0].tex, uRes: [RT.w, RT.h], uExposure: S.exposure, uBloomK: 0.035, uWet: wet * 0.85, uTime: simTime, uBand: Math.max(7, RT.h * 0.028), uLog: 0, uSharp: sharp });
+  use(P.final, { uAnime: S.animeK, uDepthF: RT.depth, uNear: NEAR, uInkFar: [S.under ? 14 : 140, S.under ? 45 : 420, 0.8 * clamp(RT.h / 900, 0.45, 1)], uHdr: img, uBandOn: wl !== 0 ? 1 : 0, uBloom: RT.bloom[0].tex, uRes: [RT.w, RT.h], uExposure: S.exposure, uBloomK: 0.035, uWet: wet * 0.85, uTime: simTime, uBand: Math.max(7, RT.h * 0.028), uLog: 0, uSharp: sharp });
   tri();
   pm(null);
   if (prof.on) prof.n++;
@@ -3139,6 +3428,8 @@ $('vUnder').addEventListener('click', () => { S.touched = true; setView('under')
   hold($('boost'), 'boost'); hold($('brake'), 'brake');
 }
 $('spray').addEventListener('click', (e) => { S.spray = !S.spray; e.currentTarget.setAttribute('aria-pressed', S.spray); });
+$('anime').addEventListener('click', (e) => { S.anime = !S.anime; e.currentTarget.setAttribute('aria-pressed', S.anime); });
+$('anime').setAttribute('aria-pressed', S.anime);
 $('q').addEventListener('change', (e) => { S.quality = e.target.value; S.dyn = 1; applyQuality(); });
 $('hide').addEventListener('click', (e) => { const min = $('panel').classList.toggle('min'); e.currentTarget.setAttribute('aria-expanded', !min); e.currentTarget.setAttribute('aria-label', min ? 'Show controls' : 'Hide controls'); });
 let hintTimer = setTimeout(hideHint, 9000);
@@ -3210,6 +3501,7 @@ window.__ocean = {
     if (o.drive) Object.assign(DRIVE, o.drive);
     if (o.exposure !== undefined) { S.exposure = o.exposure; S.fixExp = true; }
     if (o.dyn !== undefined) S.dyn = o.dyn;
+    if (o.anime !== undefined) { S.anime = !!o.anime; S.animeK = o.anime ? 1 : 0; }
     if (o.orb) { if (o.orb.yaw !== undefined) S.orbYaw = o.orb.yaw; if (o.orb.pitch !== undefined) S.orbPitch = o.orb.pitch; if (o.orb.dist !== undefined) S.orbDist = o.orb.dist; }
     if (o.yaw !== undefined) S.yaw = o.yaw;
     if (o.pitch !== undefined) S.pitch = o.pitch;
@@ -3221,7 +3513,7 @@ window.__ocean = {
   shot(q) { return canvas.toDataURL('image/jpeg', q || 0.9); },
   boat() { const B = BOAT; return { ready: B.ready, failed: B.failed, pos: B.pos, speed: B.speed, wet: B.wet, stern: B.sternWet, throttle: B.throttle, nozzle: B.nozzle,
     roll: Math.asin(clamp(qrot(B.q, [1, 0, 0])[1], -1, 1)) * 57.3, pitch: Math.asin(clamp(qrot(B.q, [0, 0, 1])[1], -1, 1)) * 57.3, yawRate: B.w[1] }; },
-  info() { return { sim: { ...SAFE, ratio: simHealth.ratio, gpu: GPU_NAME, tiled: TILED }, rb: { valid: rb.valid, h: rb.h, lum: rb.lum }, exposure: S.exposure, inst: instCount, sp: SP && { Hs: SP.Hs, lap: SP.lap, causK: SP.causK, amp: SP.amp, foamC: SP.foamC, lambda: SP.lambda }, light: LIGHT, cam: S.cam, under: S.under, w: RT && RT.w, h: RT && RT.h }; },
+  info() { return { bursts: bursts.length, slam: BOAT.slam, sim: { ...SAFE, ratio: simHealth.ratio, gpu: GPU_NAME, tiled: TILED }, rb: { valid: rb.valid, h: rb.h, lum: rb.lum }, exposure: S.exposure, inst: instCount, sp: SP && { Hs: SP.Hs, lap: SP.lap, causK: SP.causK, amp: SP.amp, foamC: SP.foamC, lambda: SP.lambda }, light: LIGHT, cam: S.cam, under: S.under, w: RT && RT.w, h: RT && RT.h }; },
 };
 if (!TEST) requestAnimationFrame((t) => { last = t; tick(t); });
 }
