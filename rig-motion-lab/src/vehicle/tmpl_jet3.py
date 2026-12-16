@@ -140,7 +140,11 @@ def parts(sh, spec):
         h0_, h1_ = spec['hump_u']; m_ = (u > h0_) & (u < h1_)
         if spec.get('lift_fan') and m_.any(): meas['fan'] = [float(zc[m_].min()), float(zc[m_].max()), float(top[m_].max())]   # fan housing: z range and top before the bridge
         if m_.any() and (u <= h0_).any() and (u >= h1_).any():
-            i0_ = np.nonzero(u <= h0_)[0][-1]; i1_ = np.nonzero(u >= h1_)[0][0]; top[m_] = np.interp(u[m_], [u[i0_], u[i1_]], [top[i0_], top[i1_]])
+            i0_ = np.nonzero(u <= h0_)[0][-1]; i1_ = np.nonzero(u >= h1_)[0][0]; tb_ = np.interp(u[m_], [u[i0_], u[i1_]], [top[i0_], top[i1_]])
+            if spec.get('hump_pods'):                                                   # engine nacelles on the rear body: what stands clear of the bridge is the pod's upper part
+                ex_ = top[m_] - tb_; on_ = ex_ > 0.25 * max(ex_.max(), 1e-6); zz_ = zc[m_][on_]
+                meas['hpod'] = [float(zz_.min()), float(zz_.max()), float(top[m_].max()), float(np.median(tb_[on_]))]
+            top[m_] = tb_
     spine = np.median(top[(u > 0.3) & (u < 0.55)]); canopy = top[u > 0.45].max() if (u > 0.45).any() else spine
     cap = np.where(u > 0.45, canopy, spine + spec.get('spine_tol', 0.04) * (canopy - spine + 1e-6))
     yt = np.minimum(top, cap); yb = median_filter(bot, size=max(5, int(0.12 * n) | 1), mode='nearest'); yb = np.maximum(yb, bot)
@@ -356,6 +360,7 @@ def parts(sh, spec):
             if not (0.6 < h_ / w < spec.get('pod_hw', 2.6)): continue                 # gear legs / fins: tall and thin
             sd = 1 if x_ > 0 else -1; yw_ = fits[sd][0] + fits[sd][1] * abs(x_); d = min(w, h_)
             yc_ = (bot_ + d / 2) if (yw_ - bot_) > (top_ - yw_) else (top_ - d / 2)
+            if spec.get('pod_top'): yc_ = top_ - d / 2                                # nacelles carried high on the rear body (stores / wing hang below them in the same column)
             if spec.get('pod_on_wing') and bot_ < yw_ < top_: yc_ = max(bot_ + d / 2, min(top_ - d / 2, yw_))   # nacelle threaded on the wing (gear legs below do not pull it down)
             cand.append([abs(x_), yc_, d, sd])
             meas.setdefault('pod_dbg2', []).append([round(float(q), 2) for q in (x_, top_, bot_, yw_, w, h_)])
@@ -419,6 +424,13 @@ def parts(sh, spec):
         fz0, fz1, ftop = meas['fan']; rf = 0.5 * (fz1 - fz0) * spec.get('fan_r', 0.9); zf = 0.5 * (fz0 + fz1); ybase = float(np.interp(zf, Z, YC + HH)) - 0.25 * rf * 0.5
         Vp, Fp = _pod(0.0, 0.0, ybase - 0.1 * rf, max(ftop, ybase + 0.2 * rf), rf, nl=8); meshes['fan'] = (np.c_[Vp[:, 0], Vp[:, 2], zf + Vp[:, 1]], Fp)
         parts.append(dict(name='fan', base={'type': 'mesh', 'key': 'fan'}, smooth=40, **pk)); meas['fan_r'] = round(rf, 2)
+    if spec.get('hump_pods') and meas.get('hpod'):                                      # nacelles beside the rear spine (side-view hump): diameter from how far they stand clear of the body top
+        za_, zb_, pt_, tb_ = meas['hpod']; d_ = float(np.clip(spec.get('hpod_k', 1.7) * (pt_ - tb_), 0.25 * hmid, 0.9 * hmid)); zm_ = 0.5 * (za_ + zb_)
+        hw_ = float(np.interp(zm_, Z, HW)); ax_ = hw_ + spec.get('hpod_x', 0.35) * d_; yc_ = pt_ - 0.5 * d_
+        for sd in (1, -1):
+            k = 'hpod%s' % ('r' if sd > 0 else 'l'); meshes[k] = _pod(sd * ax_, yc_, za_, zb_, 0.5 * d_, boom=0.0)
+            parts.append(dict(name=k, base={'type': 'mesh', 'key': k}, smooth=40, **pk))
+        pods.append([ax_, yc_, d_, 1])
     meas['pods'] = [[round(float(v_), 2) for v_ in q[:3]] for q in pods]
     # fins: back-view mask above the fuselage top at the tail; one line per connected piece
     ytail = float(np.max(YT[(Z - z0) / (z1 - z0) < 0.35])) if ((Z - z0) / (z1 - z0) < 0.35).any() else float(np.median(YT))
@@ -430,6 +442,8 @@ def parts(sh, spec):
             for p, q in _runs(A_[row]):
                 if (q - p + 1) * sc > spec.get('fin_wmax', 0.35) * hmid: A_[row, p:q + 1] = 0
         A_ = cv2.morphologyEx(A_, cv2.MORPH_OPEN, np.ones((3, 1), np.uint8))
+        if spec.get('fin_dump'): meas.setdefault('fin_dbg', []).append([vw, round(ytail, 2), round(float(hmid), 2), round(float(yrow[np.nonzero(M_.any(1))[0]].max()), 2), round(float(np.median(YT)), 2)])
+        if spec.get('fin_dump'): cv2.imwrite('/tmp/fin_%s_%s.png' % (sh.vid, vw), np.vstack([M_ * 255, A_ * 255]).astype(np.uint8))
         n2, l2, s2, _ = cv2.connectedComponentsWithStats(A_, 8); fl = []
         for i in range(1, n2):
             if s2[i, 3] * sc < 0.15 * hmid or s2[i, 4] < 20: continue
@@ -442,6 +456,19 @@ def parts(sh, spec):
     if spec.get('fin_view') == 'front' and finviews[1]: fins = finviews[1]
     if not fins: fins = [(np.array([0.0, 0.0]), 0.05 * hmid, float(np.median(YT)) + hmid)]
     if len(fins) > spec.get('fin_max', 2): fins = sorted(fins, key=lambda f: -f[2])[:spec.get('fin_max', 2)]
+    if spec.get('fin_tips'):                                                           # twin fins canted outward: the back view loses the grey blades but keeps the tips (bumps on the
+        M_ = Bm if spec.get('fin_tips') != 'front' else Fm; vw = 'back' if spec.get('fin_tips') != 'front' else 'front'   # top outline either side of the centre); root on the spine at fin_root x body half-width
+        cols_ = np.nonzero(M_.any(0))[0]; topr = np.array([np.nonzero(M_[:, c])[0].min() for c in cols_]); xs_t = np.array([sh.front_m(c, 0, vw)[0] for c in cols_]); ys_t = np.array([sh.front_m(0, q, vw)[1] for q in topr])
+        from scipy.signal import find_peaks
+        wv_ = np.ptp(xs_t); pk_, _ = find_peaks(-topr.astype(float), prominence=spec.get('fin_prom', 3)); tips = []
+        for sd in (1, -1):                                                           # highest top-outline peak each side, off the centre line, inside the wing tips
+            c_ = [i for i in pk_ if 0.1 * wv_ < sd * xs_t[i] < 0.33 * wv_]
+            if c_:
+                i_ = min(c_, key=lambda i: topr[i]); bw_ = (sd * xs_t > 0) & (sd * xs_t < sd * xs_t[i_]); j_ = int(np.nonzero(bw_)[0][np.argmin(ys_t[bw_])]) if bw_.any() else i_   # the valley inboard of the tip = fin root
+                tips.append((abs(float(xs_t[i_])), float(ys_t[i_] - ys_t[j_])))                 # tip x, tip height over the body shoulder (back view's own scale)
+        if len(tips) == 2:
+            xt_ = float(np.mean([q[0] for q in tips])); w0_ = 0.05 * hmid; meas['fin_tip_x'] = round(xt_, 2); meas['fin_tip_dy'] = round(max(float(np.mean([q[1] for q in tips])), 0.2 * hmid), 2)
+            fins = [(np.array([sd * xt_, 0.0]), w0_, float(spine) + hmid) for sd in (1, -1)]; spec = dict(spec, fin_center=False)
     if spec.get('fin_x_tail') and meas.get('tail_xmax'): w0_ = fins[0][1]; yt0_ = max(f[2] for f in fins); fins = [(np.array([sd * spec['fin_x_tail'] * meas['tail_xmax'], 0.0]), w0_, yt0_) for sd in (1, -1)]   # end-plate fins at the tailplane tips (plan)
     if spec.get('boom_fins') and meas.get('boom_xb'): w0_ = fins[0][1]; yt0_ = max(f[2] for f in fins); fins = [(np.array([sd * meas['boom_xb'], 0.0]), w0_, yt0_) for sd in (1, -1)]; spec = dict(spec, fin_center=False)   # twin booms: a fin on each boom
     # side profile above the tail top, rear half of the craft (no canopy)
@@ -466,6 +493,11 @@ def parts(sh, spec):
                 t_ = float(np.clip(wid, 0.03 * hmid, 0.09 * hmid)); b_ = float(np.clip(cf2[1], -0.7, 0.7))
                 if spec.get('fin_center'): cf2 = np.array([0.0, 0.0]); b_ = 0.0
                 zy_i = zy
+                if meas.get('fin_tip_x') and spec.get('fin_tips'):                # canted pair: root on the spine at fin_root x half-width, tip (side-profile top) out at the back-view peak
+                    sd_ = 1.0 if cf2[0] > 0 else -1.0; yr_ = float(spine); xr_ = spec.get('fin_root', 0.6) * Wf
+                    ys_f = np.array([y for _, y in zy]); yb_f, yt_f = ys_f.min(), ys_f.max(); yt_s = yr_ + (meas['fin_tip_x'] - xr_) / np.tan(np.radians(spec['fin_cant_deg'])) if spec.get('fin_cant_deg') else yr_ + meas['fin_tip_dy']   # perspective back views squash the fin: a set cant gives its height from the tip's x
+                    zy_i = [(z, yb_f + (y - yb_f) * (yt_s - yb_f) / max(yt_f - yb_f, 1e-6)) for z, y in zy]   # side-profile shape, back-view height
+                    b_ = sd_ * float(np.clip((meas['fin_tip_x'] - xr_) / max(yt_s - yr_, 1e-3), 0.0, 1.2)); cf2 = np.array([sd_ * xr_ - b_ * yr_, b_]); meas.setdefault('fin_b', []).append(round(b_, 2))
                 if spec.get('fin_to_tail') and abs(cf2[0]) > 1.2 * Wf:          # end-plate fins on the tailplane tips: stretch them down onto the tailplane
                     ty_ = yw_root + spec.get('tail_dy', 0.0) * hmid; ys_f = np.array([y for _, y in zy]); yt_f, yb_f = ys_f.max(), ys_f.min(); bt_ = min(ty_, yb_f)
                     zy_i = [(z, yt_f - (yt_f - y) * (yt_f - bt_) / max(yt_f - yb_f, 1e-6)) for z, y in zy]

@@ -1,0 +1,514 @@
+{
+ "model": "v035_hogbackattack",
+ "status": "for when material support is added to the viewer",
+ "about": "One GLB material per slot, named by its stable ID (the same IDs on every vehicle). Each carries the sheet atlas (TEXCOORD_0), the normal map, the height map for parallax occlusion mapping (extras.parallax) and the emissive map (emissiveTexture/emissiveFactor, KHR_materials_emissive_strength); faces no sheet view sees squarely use a flat patch of their part colour in the atlas strip, so nothing is smeared.",
+ "parallax": {
+  "method": "parallax-texture-generator photo path (pbr.height_map): luminance band-pass + silhouette edge fall-off",
+  "depth": 0.003,
+  "units": "share of the atlas (UV)",
+  "whiteIsHigh": true
+ },
+ "textureDir": "textures/v035_hogbackattack/",
+ "textures": {
+  "albedo": "albedo.webp",
+  "height": "height.webp",
+  "normal": "normal.webp",
+  "emissive": "emissive.webp",
+  "emissive_mask": "emissive_mask.png"
+ },
+ "atlas": {
+  "width": 1280,
+  "height": 1472,
+  "layout": "the five-view sheet itself, plus a strip of flat part colours at the bottom"
+ },
+ "emissiveCoverage": 0.0,
+ "slots": [
+  {
+   "id": "MAT_V01_hull_paint",
+   "glbMaterial": "MAT_V01_hull_paint",
+   "triangles": 4983,
+   "description": "painted hull, armour, body panels (sheet colour where a view sees the face squarely, else the part colour)",
+   "pbr": {
+    "baseColorTexture": "albedo.webp",
+    "metallic": 0.25,
+    "roughness": 0.55,
+    "normalTexture": "normal.webp",
+    "heightTexture": "height.webp",
+    "parallaxDepth": 0.003,
+    "emissiveTexture": "emissive.webp",
+    "emissiveFactor": [
+     0,
+     0,
+     0
+    ],
+    "emissiveStrength": 0
+   }
+  },
+  {
+   "id": "MAT_V02_glass",
+   "glbMaterial": "MAT_V02_glass",
+   "triangles": 61,
+   "description": "canopy, windscreen, windows, vision blocks",
+   "pbr": {
+    "baseColorTexture": "albedo.webp",
+    "metallic": 0.0,
+    "roughness": 0.06,
+    "normalTexture": "normal.webp",
+    "heightTexture": "height.webp",
+    "parallaxDepth": 0.003,
+    "emissiveTexture": "emissive.webp",
+    "emissiveFactor": [
+     0,
+     0,
+     0
+    ],
+    "emissiveStrength": 0
+   }
+  }
+ ],
+ "sheet": "v035",
+ "name": "Hogback Attack",
+ "category": "jets",
+ "template": "tmpl_jet3",
+ "measurements": {
+  "hpod": [
+   -3.6124567474048437,
+   -0.7785467128027683,
+   5.948096885813148,
+   5.4696243203163615
+  ],
+  "fus_plan_w": 2.753,
+  "axis_shift_max": 2.034,
+  "fus_w_rear": 1.349,
+  "prof": [
+   [
+    -8.97,
+    4.46,
+    0.58,
+    0.8
+   ],
+   [
+    -8.32,
+    4.46,
+    0.62,
+    0.87
+   ],
+   [
+    -7.57,
+    4.46,
+    0.68,
+    0.94
+   ],
+   [
+    -6.72,
+    4.46,
+    0.74,
+    1.03
+   ],
+   [
+    -5.77,
+    4.46,
+    0.81,
+    1.12
+   ],
+   [
+    -4.74,
+    4.46,
+    0.88,
+    1.23
+   ],
+   [
+    -3.64,
+    4.46,
+    0.96,
+    1.33
+   ],
+   [
+    -2.49,
+    4.45,
+    0.96,
+    1.3
+   ],
+   [
+    -1.3,
+    4.43,
+    0.96,
+    1.25
+   ],
+   [
+    -0.09,
+    4.32,
+    0.96,
+    1.2
+   ],
+   [
+    1.13,
+    4.29,
+    0.99,
+    1.16
+   ],
+   [
+    2.32,
+    4.33,
+    0.96,
+    1.16
+   ],
+   [
+    3.48,
+    4.36,
+    0.96,
+    1.16
+   ],
+   [
+    4.59,
+    4.38,
+    0.96,
+    1.16
+   ],
+   [
+    5.63,
+    4.37,
+    0.96,
+    1.15
+   ],
+   [
+    6.6,
+    4.21,
+    0.97,
+    1.05
+   ],
+   [
+    7.46,
+    4.01,
+    0.93,
+    0.89
+   ],
+   [
+    8.23,
+    3.96,
+    0.68,
+    0.62
+   ],
+   [
+    8.9,
+    3.98,
+    0.1,
+    0.1
+   ]
+  ],
+  "plan_mid": 0.0,
+  "wing_all": [
+   [
+    23828,
+    174,
+    0.39
+   ],
+   [
+    2228,
+    50,
+    0.11
+   ],
+   [
+    23828,
+    174,
+    0.39
+   ],
+   [
+    2228,
+    50,
+    0.11
+   ]
+  ],
+  "wing_poly": [
+   [
+    [
+     2.7,
+     -3.7
+    ],
+    [
+     2.7,
+     -3.3
+    ],
+    [
+     2.4,
+     -3.2
+    ],
+    [
+     2.4,
+     -3.0
+    ],
+    [
+     2.9,
+     -2.8
+    ],
+    [
+     2.9,
+     0.0
+    ],
+    [
+     -5.2,
+     0.0
+    ],
+    [
+     -5.1,
+     -2.1
+    ],
+    [
+     -4.3,
+     -2.3
+    ],
+    [
+     -2.2,
+     -2.4
+    ],
+    [
+     -2.1,
+     -3.1
+    ],
+    [
+     -2.4,
+     -3.3
+    ],
+    [
+     -2.4,
+     -4.0
+    ],
+    [
+     -2.0,
+     -4.1
+    ],
+    [
+     -1.6,
+     -6.4
+    ],
+    [
+     -1.3,
+     -6.6
+    ],
+    [
+     -0.3,
+     -6.8
+    ],
+    [
+     0.6,
+     -6.3
+    ],
+    [
+     0.6,
+     -5.9
+    ],
+    [
+     0.9,
+     -4.9
+    ],
+    [
+     2.0,
+     -4.8
+    ],
+    [
+     2.0,
+     -3.9
+    ]
+   ],
+   [
+    [
+     -7.8,
+     -2.9
+    ],
+    [
+     -7.2,
+     -3.0
+    ],
+    [
+     -7.0,
+     -2.9
+    ],
+    [
+     -6.4,
+     -2.0
+    ],
+    [
+     -6.4,
+     0.0
+    ],
+    [
+     -8.0,
+     0.0
+    ],
+    [
+     -8.0,
+     -2.8
+    ]
+   ],
+   [
+    [
+     2.9,
+     0.0
+    ],
+    [
+     2.9,
+     2.8
+    ],
+    [
+     2.4,
+     3.0
+    ],
+    [
+     2.4,
+     3.2
+    ],
+    [
+     2.7,
+     3.3
+    ],
+    [
+     2.7,
+     3.7
+    ],
+    [
+     2.0,
+     3.9
+    ],
+    [
+     2.0,
+     4.8
+    ],
+    [
+     0.9,
+     4.9
+    ],
+    [
+     0.6,
+     5.9
+    ],
+    [
+     0.6,
+     6.3
+    ],
+    [
+     -0.3,
+     6.8
+    ],
+    [
+     -1.3,
+     6.7
+    ],
+    [
+     -1.6,
+     6.4
+    ],
+    [
+     -2.0,
+     4.1
+    ],
+    [
+     -2.4,
+     4.0
+    ],
+    [
+     -2.4,
+     3.3
+    ],
+    [
+     -2.1,
+     3.1
+    ],
+    [
+     -2.2,
+     2.4
+    ],
+    [
+     -4.3,
+     2.3
+    ],
+    [
+     -5.2,
+     2.0
+    ],
+    [
+     -5.2,
+     0.0
+    ]
+   ],
+   [
+    [
+     -6.4,
+     0.0
+    ],
+    [
+     -6.4,
+     2.0
+    ],
+    [
+     -7.0,
+     2.9
+    ],
+    [
+     -7.2,
+     3.0
+    ],
+    [
+     -7.8,
+     2.9
+    ],
+    [
+     -8.0,
+     2.8
+    ],
+    [
+     -8.0,
+     0.0
+    ]
+   ]
+  ],
+  "wing_dbg": [
+   [
+    -0.3,
+    -3.8,
+    23828,
+    false
+   ],
+   [
+    -7.3,
+    -1.9,
+    2228,
+    true
+   ],
+   [
+    -0.3,
+    3.8,
+    23828,
+    false
+   ],
+   [
+    -7.3,
+    2.0,
+    2228,
+    true
+   ]
+  ],
+  "tail_xmax": 3.01,
+  "pods": [
+   [
+    1.72,
+    5.23,
+    1.44
+   ]
+  ],
+  "wings": 4,
+  "fins": 1,
+  "fin_cant": [
+   0.0
+  ],
+  "dihedral": [
+   0.0,
+   0.0
+  ],
+  "fus_w": 1.156,
+  "fus_h": 1.927,
+  "spine": 5.47,
+  "canopy": 5.637,
+  "stations": 110,
+  "glass_tris": 61
+ }
+}
