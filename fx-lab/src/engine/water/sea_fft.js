@@ -66,7 +66,7 @@ class SeaSim extends PESystem { static key='sea'; static needs=[];
   aniso(){ const t=String((typeof Tiers!=='undefined'&&Tiers.now)||'Medium'); return /Low/i.test(t)?2:/Medium/i.test(t)?4:/High/i.test(t)?8:16; }
   setAniso(){ const O=this.sim, an=gl.getExtension('EXT_texture_filter_anisotropic'); if(!O||!an) return; const a=Math.min(this.aniso(),gl.getParameter(an.MAX_TEXTURE_MAX_ANISOTROPY_EXT)); if(O.an===a) return; O.an=a;
     for(const t of [...O.disp,O.deriv]){ gl.bindTexture(gl.TEXTURE_2D_ARRAY,t); gl.texParameterf(gl.TEXTURE_2D_ARRAY,an.TEXTURE_MAX_ANISOTROPY_EXT,a); } gl.bindTexture(gl.TEXTURE_2D_ARRAY,null); }
-  init(N){ const O=this.sim; if(O&&O.N===N) return O; if(O) this.free();
+  alloc(N){ const O=this.sim; if(O&&O.N===N) return O; if(O) this.free();
     const C=3, lv=Math.log2(N)+1, half=this.safe.half, SIMF=half?gl.RGBA16F:gl.RGBA32F, SIMT=half?gl.HALF_FLOAT:gl.FLOAT;
     const tex2=(w,h,fmt,type,data,o={})=>{ const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); const lvl=o.levels||1; gl.texStorage2D(gl.TEXTURE_2D,lvl,fmt,w,h); if(data) gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,w,h,gl.RGBA,type,data);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,lvl>1?gl.LINEAR_MIPMAP_LINEAR:o.lin?gl.LINEAR:gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,o.lin||lvl>1?gl.LINEAR:gl.NEAREST);
@@ -88,7 +88,7 @@ class SeaSim extends PESystem { static key='sea'; static needs=[];
   free(){ const O=this.sim; if(!O) return; [O.noise,O.h0,...O.fa,...O.fb,...O.disp,O.deriv,O.caus].forEach(t=>gl.deleteTexture(t)); [O.h0F,...O.fftF,O.causF,...O.asmF.flat()].forEach(f=>gl.deleteFramebuffer(f)); this.sim=null; }
   /* one step of the sea: the spectrum when the sea state changes, then evolve, the FFT passes, the three layers put together, mipmaps, caustics, the self-check */
   step(P,dt){ const on=P.seaModel===GE_SEAS[1]; if(!on){ if(this.sim) this.free(); return; }
-    const N=P.fftRes==='256 (desktop)'?256:128, O=this.init(N), B=SeaState.force(P), wa=(P.wind||0)*Math.PI/180, sig=B.toFixed(2)+':'+wa.toFixed(3)+':'+N;
+    const N=P.fftRes==='256 (desktop)'?256:128, O=this.alloc(N), B=SeaState.force(P), wa=(P.wind||0)*Math.PI/180, sig=B.toFixed(2)+':'+wa.toFixed(3)+':'+N;
     if(O.sig!==sig){ O.sig=sig; O.SP=SeaState.params(O,B,wa); O.spD=true; } const SP=O.SP; O.t=(O.t+dt*(P.seaSpeed??1))%GO_REPEAT; this.setAniso();
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.bindVertexArray(quadVAO); const clr=this.tiled&&!this.safe.level, Z=SeaSim.ZERO;
     const draw=(f,w,h,na=1)=>{ gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.viewport(0,0,w,h); if(clr) for(let i=0;i<na;i++) gl.clearBufferfv(gl.COLOR,i,Z); gl.drawArrays(gl.TRIANGLES,0,3); };
