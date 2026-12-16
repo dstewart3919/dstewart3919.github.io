@@ -61,3 +61,10 @@ Read this instead of the engine code. From the test client: `python3 tools/ge.py
 - `engine/SYSTEMS.md` (from `node tools/ge_owners.cjs`) lists, for every system, its methods, its state, and each place it reaches into another system. `node tools/ge_owners.cjs --who HW` shows who reads and writes one field.
 - `tools/ge_passes.cjs` is the tool that split `render()` into passes; it works out each pass's inputs and outputs from the code.
 - `engine/pe_switches.js` (v94): the panel's first group, "Systems on / off (debugging)", has one switch per drawing system (terrain, roads, water, waterfalls, planet, plants, rocks and props, objects, effect object, car, footprints, clouds, weather, shadows, light shafts and spot lights, lens flare). Off, that system stops drawing; simulation goes on. Through the API: `GE.set({onTerrain:false})`. Clouds off is the clear-sky mode in every sky model. The sky's colour controls are `skyTop`, `skyHorizon` and `skyGain`.
+
+## The command channel (v107)
+One way in for scripts, other pages and live sessions (`engine/core/pe_commands.js`). Every `GE.*` call is a command (`ge.<name>`), and systems add their own.
+- In the page: `await Cmd.run('set hour 17.5')`, `await GE.cmd('sea.force', 7)`, `GE.commands('boat')`.
+- From another tab of the same site: `new BroadcastChannel('predator-engine').postMessage({predator:'cmd', id:1, line:'goto waterline'})`; the answer comes back on the channel as `{predator:'result', id:1, ok, result|error}`.
+- From the page that frames or opened the engine: `frame.contentWindow.postMessage({predator:'cmd', id, name:'set', args:['weather','Storm']}, '*')`; the answer is posted back to the sender.
+- Built in: `set`, `get`, `goto`, `keys`, `systems`, `switch <system> on|off`, `commands`, `help`. From systems: `sea.force`, `sea`, `boat.drive`, `boat.take`, `ocean.anime`, `ocean`.

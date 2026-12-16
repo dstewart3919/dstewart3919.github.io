@@ -38,9 +38,8 @@ Object.assign(GameEngine,{
         if(this.carLoading!==def.id){ this.carFree(C); return; } if(this.car) this.carFree(this.car); this.car=C; this.carLoading=null; this.carMsg=''; this.carSim=null; if(this.rigs) this.rigsRemount(); this.events.emit('asset.loaded',{id:'car.'+def.id}); }
       catch(e){ console.error('car',e); this.carMsg='Car model could not load ('+String(e.message||e).slice(0,60)+')'; this.carLoading=null; } })(); },
   carFree(C){ for(const k of ['vao','rvao']) if(C[k]) gl.deleteVertexArray(C[k]); for(const b of C.bufs||[]) gl.deleteBuffer(b); for(const t of [C.tA,C.tN]) if(t) gl.deleteTexture(t); },
-  async carBuild(def,buf){ const dv=new DataView(buf); let off=12, J=null, bin=0; while(off<buf.byteLength){ const len=dv.getUint32(off,true), ty=dv.getUint32(off+4,true); if(ty===0x4E4F534A) J=JSON.parse(new TextDecoder().decode(new Uint8Array(buf,off+8,len))); else if(ty===0x004E4942) bin=off+8; off+=8+len; }
-    const NC={SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT4:16}, TY={5120:Int8Array,5121:Uint8Array,5122:Int16Array,5123:Uint16Array,5125:Uint32Array,5126:Float32Array};
-    const acc=i=>{ const a=J.accessors[i], bv=J.bufferViews[a.bufferView], T=TY[a.componentType], n=NC[a.type], st=bin+(bv.byteOffset||0)+(a.byteOffset||0); return {d:new T(buf.slice(st,st+a.count*n*T.BYTES_PER_ELEMENT)),n,count:a.count}; };
+  async carBuild(def,buf){ const G=Models.glb(buf), J=G.json;   /* the model system's reader (models/pe_models.js), the same one the boat uses */
+    const acc=i=>{ const r=G.acc(i); return {d:r.data,n:r.nc,count:r.count}; };
     /* joints: the node tree (root > body > flap, wiper; root > hubs > front wheels; root > rear wheels); their rest positions in car space */
     const sk=J.skins[0], par=new Array(J.nodes.length).fill(-1); J.nodes.forEach((n,i)=>(n.children||[]).forEach(c=>par[c]=i));
     const jn=sk.joints, jName=jn.map(i=>J.nodes[i].name), jT=jn.map(i=>J.nodes[i].translation||[0,0,0]), jPar=jn.map(i=>jn.indexOf(par[i]));
@@ -59,7 +58,7 @@ Object.assign(GameEngine,{
     const vao=gl.createVertexArray(), vbo=gl.createBuffer(), ibo=gl.createBuffer(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER,vbo); gl.bufferData(gl.ARRAY_BUFFER,vb,gl.STATIC_DRAW); this.carAttribs();
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ibo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,I,gl.STATIC_DRAW); gl.bindVertexArray(quadVAO);
     /* the carbon weave (the model's own twill images) */
-    const img=n=>{ const k=J.images.findIndex(m=>m.name===n); if(k<0) return null; const im=J.images[k], bv=J.bufferViews[im.bufferView], st=bin+(bv.byteOffset||0); return new Blob([buf.slice(st,st+bv.byteLength)],{type:im.mimeType}); };
+    const img=n=>{ const k=J.images.findIndex(m=>m.name===n); if(k<0) return null; const im=J.images[k], bv=J.bufferViews[im.bufferView], o=bv.byteOffset||0; return new Blob([G.bin.slice(o,o+bv.byteLength)],{type:im.mimeType}); };
     const tex=async(n)=>{ const b=img(n); if(!b) return null; const bm=await createImageBitmap(b,{colorSpaceConversion:'none'}), t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,bm);
       gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT); gl.bindTexture(gl.TEXTURE_2D,null); return t; };
     const C={id:def.id,name:def.name,vao,bufs:[vbo,ibo],nOp:op.length,nGl:gi.length,tris:I.length/3,tA:await tex('carbon_detail'),tN:await tex('carbon_normal'),jName,jT,jPar,jB,jBf:new Float32Array(33)};

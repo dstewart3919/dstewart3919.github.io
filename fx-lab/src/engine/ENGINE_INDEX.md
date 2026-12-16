@@ -843,7 +843,7 @@ Top-level names: `GF_NOISE`, `GF_PART_VS`, `GF_SHEET_VS`, `GF_STYLES`
 - `fallsDraw(P,U)` 
 - `fallsHud()` 
 
-## `engine/water/sea_boat.js` — 32 KB
+## `engine/water/sea_boat.js` — 33 KB
 water system: the patrol boat from sea-state-ocean (class SeaBoat, own state, `Boat`): model, cell buoyancy, drive, collisions, chase camera, phone controls; camera mode Boat
 
 Top-level names: `SEAB_FS`, `SEAB_RHO`, `SEAB_VS`
@@ -881,7 +881,7 @@ Top-level names: `SEAW_FS`, `SEAW_FSD`, `SEAW_QUAL`
 - `uniforms()` 
 - `report()` — what the ocean surface reads: (height, slope x, slope z, foam) and the window (x0, z0, size, on)
 
-## `engine/water/ocean_surface.js` — 40 KB
+## `engine/water/ocean_surface.js` — 41 KB
 water: the part of  that belongs to this system
 
 Top-level names: `OCEAN_BED_FS`, `OCEAN_BED_VS`, `OCEAN_FS`, `OCEAN_GLSL`, `OCEAN_LEVELS`, `OCEAN_QUAL`, `OCEAN_VS`, `RF_bindOceanSky`
@@ -949,10 +949,20 @@ sound system PLACEHOLDER (class SoundSystem, `Sound`): the interface only, no au
 - `bus(name,gain)` 
 - `report()` 
 
+## `engine/core/pe_commands.js` — 5 KB
+core: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `on(name,fn,help='')` — from another tab of the same site
+- `list(words)` 
+- `parse(line)` 
+- `report()` 
+
 ## `engine/main.js` — 2 KB
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 
-Top-level names: `Assets`, `Boat`, `BoatWake`, `Models`, `OcSurf`, `PELog`, `Sea`, `SeaSprayFx`, `Sound`, `Spatial`, `Tiers`
+Top-level names: `Assets`, `Boat`, `BoatWake`, `Cmd`, `Models`, `OcSurf`, `PELog`, `Sea`, `SeaSprayFx`, `Sound`, `Spatial`, `Tiers`
 
 
 ## `new_effects68.js` — 7 KB

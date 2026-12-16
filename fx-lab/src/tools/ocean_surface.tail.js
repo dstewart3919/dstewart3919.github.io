@@ -11,6 +11,7 @@ class OceanSurface extends PESystem {
     this.ranges.forEach((r,l)=>{ this.morph[l*4]=r*.7; this.morph[l*4+1]=r*.95; }); }
   init(R){ this.R=R; Predator.freshIf('water.ocean',()=>{ OcSurf.frame=0; OcSurf.animeK=R.engine.curP&&R.engine.curP.anime?1:0; });
     Predator.step('water.ocean','the anime look fades over in 0.4 s',function(dt,t,P){ OcSurf.animeK=clamp(OcSurf.animeK+(P.anime&&P.seaModel===GE_SEAS[1]?dt:-dt)*2.5,0,1); },99);
+    R.commands.on('ocean.anime',on=>GE.set({anime:on!==false&&on!=='off'&&on!==0}),'ocean.anime on|off: the sea demo\'s anime look'); R.commands.on('ocean',()=>this.report(),'the ocean surface\'s numbers');
     GE.ocean=()=>OcSurf.report(); }
   /* the range the mesh covers: past it the planet pass paints the sea */
   get reach(){ return this.ranges[OCEAN_LEVELS-1]*.9; }

@@ -415,6 +415,10 @@
   "system": "sound"
  },
  {
+  "file": "engine/core/pe_commands.js",
+  "system": "core"
+ },
+ {
   "file": "engine/main.js",
   "system": "core"
  }
