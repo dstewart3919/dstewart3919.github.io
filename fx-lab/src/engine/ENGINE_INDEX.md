@@ -128,7 +128,7 @@ Top-level names: `GE_BM_STD`
 - `seed(n)` 
 - `_grab(o,n)` 
 
-## `engine/ge_world.js` — 38 KB
+## `engine/ge_world.js` — 42 KB
 generation: erosion, coast, relief maps, baked ground, climate, biomes, roads
 
 - `erode(E,size,seed,count)` — ---------- world generation ----------
@@ -145,6 +145,7 @@ generation: erosion, coast, relief maps, baked ground, climate, biomes, roads
 - `roadAdd(P,pts,type,w,closed,minY)` — A road is a line drawn on the map: smoothed, given an even gradient, the ground cut and filled to carry it (ne
 - `roadNear(r,reach,f)` 
 - `roadGrade(P,r)` 
+- `roadSeat(P)` 
 - `roadVerge(P,r)` 
 - `roadMesh()` 
 - `drawRoads(U)` 
@@ -393,7 +394,7 @@ light shafts (screen-space and volumetric), player spot lights, atmospheric sky
 - `lxU()` 
 - `atmSky(P,L,gnd)` 
 
-## `new_effects67.js` — 62 KB
+## `new_effects67.js` — 63 KB
 play layer: buckets, objects, physics, player, fly, root flares, contextual controls
 
 Top-level names: `GE_WHEN`, `GE_WHEN_GROUP`, `GP_COL`, `GP_GRIP`, `GP_MATS`, `GP_R`, `P_orbOn`

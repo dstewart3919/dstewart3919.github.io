@@ -31,7 +31,7 @@ const GE_LAYERS=[['Auto (rules)',null,null,null,[20,20,20],.9],['Beach (soft san
   ['Road: asphalt','road0Set','Asphalt road',[0,1],[60,60,65],.7],['Road: dirt track','road1Set','Dirt track',[0,1],[150,110,70],.9],['Road: boardwalk / paved','road2Set','Wood boardwalk',[1,0],[165,125,80],.8],['Road: gravel','road3Set','Gravel road',[0,1],[175,170,160],.9],
   ['Dune grass (sand to grass)','duneSet','Patchy grass',[5,6,4],[185,190,110],.9,1,[1.12,1.05,.82]],
   ['Shore rock (steep faces by water)','shoreRockSet','Granite rock face',[13],[70,75,85],.6,1.5,[.6,.62,.66]]];
-const GE_NL=GE_LAYERS.length, GE_MATS=GE_LAYERS.map(l=>l[0]), GE_ROADS=['Asphalt road','Dirt track','Boardwalk / paved','Gravel road'], GE_CAM=['Orbit','Player \u00b7 third person','Player \u00b7 first person','Fly (steer, climbs with pitch)','Car cameras (rigs)'];
+const GE_NL=GE_LAYERS.length, GE_MATS=GE_LAYERS.map(l=>l[0]), GE_ROADS=['Asphalt road','Dirt track','Boardwalk / paved','Gravel road'], GE_ROAD_SINK=.04 /* the land under a road sits this far below it (m) */, GE_ROAD_KEEP=new Set([1,4,5,7,14,15,16,18,25]) /* ground that keeps its own material on a road's shoulder: beach, rock, snow, seabed sand, desert, ice, wet sand, volcanic, shore rock */, GE_CAM=['Orbit','Player \u00b7 third person','Player \u00b7 first person','Fly (steer, climbs with pitch)','Car cameras (rigs)'];
 /* the car, its camera rigs and the waterfall styles (ge_car.js, ge_cams.js, ge_falls.js) */
 const GE_CARS=['Silver supercar','Prototype hypercar'], GE_FALL_STYLES=['Natural','Anime','Silky','Glow'];
 const GE_RIG_NAMES=['Director','Bumper','Splitter','Hood','Cockpit','Roof','Side \u00b7 forward','Side \u00b7 back','Mirror','Wheel','Rear','Wing','Front pole','Tail pole','Chase','Far chase','Loose chase','Left behind','FPV drone','Helicopter','Orbit','Fly on rail','Trackside TV','Dolly rail','Top down','Falls backdrop','Waterfall flyby','3rd person (game)','1st person (game)','Crane (jib)','Whip pan','Dolly zoom (vertigo)','Bullet time','Tracking car','Flyover reveal'];
@@ -459,7 +459,7 @@ const GameEngine={
           vec3 q=vec3(vU.x,vU.y,floor(vL+.5)); vec2 tg=normalize(vU.zw); float dq=length(vP-uEye); vec3 Vq=(vP-uEye)/dq;
           /* parallax: the lookup slides toward the eye by the surface's own height (ruts, stones and cracks stand in relief) */
           vec2 gx=dFdx(q.xy)*.6, gy=dFdy(q.xy)*.6;   /* the road's texture is read a little sharper than the screen footprint asks (anisotropic filtering does the rest) */
-          if(dq<70.&&uPar>0.) for(int pi=0;pi<2;pi++) q.xy+=vec2(dot(-Vq.xz,vec2(-tg.y,tg.x)),dot(-Vq.xz,tg))/max(-Vq.y,.22)*(textureGrad(uMat,q,gx,gy).a-.5)*uPar*.03*(1.-smoothstep(35.,70.,dq));   /* parallax in two steps, so deep ruts and cracks stand up without smearing */
+          if(dq<70.&&uPar>0.) for(int pi=0;pi<2;pi++) q.xy+=vec2(dot(-Vq.xz,vec2(-tg.y,tg.x)),dot(-Vq.xz,tg))/max(-Vq.y,.22)*min(1.,max(-Vq.y,0.)/.22)*(textureGrad(uMat,q,gx,gy).a-.5)*uPar*.03*(1.-smoothstep(35.,70.,dq));   /* at a grazing view the slide shrinks to nothing: a camera a hand's width off the road (splitter, bumper) used to see the lines smeared sideways */   /* parallax in two steps, so deep ruts and cracks stand up without smearing */
           vec4 t=textureGrad(uMat,q,gx,gy), m=textureGrad(uMat2,q,gx,gy); vec2 nx=(m.xy*2.-1.)*uNrm; vec3 n=normalize(vec3(0.,1.,0.)+vec3(-tg.y,0.,tg.x)*nx.x+vec3(tg.x,0.,tg.y)*nx.y);
           float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist; int ci; float sh=geShadow(vP,n,ci), nl=max(dot(n,uSunL),0.), ro=m.b; vec3 alb=pow(t.rgb,vec3(2.2))*mix(1.,m.a,.6);
           float spec=pow(max(dot(n,normalize(uSunL-V)),0.),mix(12.,160.,1.-ro))*(1.-ro)*(1.-ro)*.6*nl*sh;
@@ -468,7 +468,7 @@ const GameEngine={
         /* the ground's height exactly as the terrain mesh draws it: the same two triangles per cell, not a smooth lookup. The ribbon then never dips under a triangle it lies on */
         float hT(vec2 xz){ float n=float(textureSize(uT,0).x); vec2 g=(xz/uS+.5)*n-.5; ivec2 c=ivec2(clamp(floor(g),0.,n-2.)); vec2 f=clamp(g-vec2(c),0.,1.);
           float a=texelFetch(uT,c,0).r, b=texelFetch(uT,c+ivec2(1,0),0).r, d=texelFetch(uT,c+ivec2(1,1),0).r, e=texelFetch(uT,c+ivec2(0,1),0).r; return f.x>=f.y?a+(b-a)*f.x+(d-b)*f.y:a+(d-e)*f.x+(e-a)*f.y; }
-        void main(){ vec3 p=vec3(aP.x,max(hT(aP.xy),aP.z),aP.y); p.y+=.07+length(p-uEye)*.0015; vP=p; vU=aU; vL=floor(aP.w); vF=fract(aP.w)/.49; gl_Position=uVP*vec4(geBend(p),1.); }`),
+        void main(){ vec3 p=vec3(aP.x,max(hT(aP.xy),aP.z),aP.y); p.y+=.02+length(p-uEye)*.0015;   /* 2 cm (was 7): the land under a road now sits 4 cm below it (roadSeat), so the ribbon no longer has to be held clear of it, and low cameras are not left looking under its edge */ vP=p; vU=aU; vL=floor(aP.w); vF=fract(aP.w)/.49; gl_Position=uVP*vec4(geBend(p),1.); }`),
       /* ---- terrain ---- */
       tDepth:geProgram(`#version 300 es
         precision highp float; in vec3 vP; out vec4 o; void main(){ o=vec4(0.); }`,TVS),
@@ -697,7 +697,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='96';   /* stamped by tools/release.py */
+const PE_VERSION='97';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -1167,16 +1167,30 @@ Object.assign(GameEngine,{
      its shoulders turned to gravel and flowers sown along both sides. It is drawn as a ribbon lying on the terrain, with the road texture running along it. */
   roadAdd(P,pts,type,w,closed,minY){ if(pts.length<2) return; let q=pts.map(p=>[p[0],p[1]]);
     for(let it=0;it<2;it++){ const o=[]; const n=q.length; if(!closed) o.push(q[0]); for(let k=0;k<(closed?n:n-1);k++){ const a=q[k], b=q[(k+1)%n]; o.push([a[0]*.75+b[0]*.25,a[1]*.75+b[1]*.25],[a[0]*.25+b[0]*.75,a[1]*.25+b[1]*.75]); } if(!closed) o.push(q[n-1]); q=o; }
-    if(closed) q.push(q[0]); const ds=2, out=[]; let acc=0; out.push(q[0]);
-    for(let k=1;k<q.length;k++){ let a=q[k-1]; const b=q[k]; let L=Math.hypot(b[0]-a[0],b[1]-a[1]); while(acc+L>=ds){ const f=(ds-acc)/L; a=[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f]; out.push(a); L=Math.hypot(b[0]-a[0],b[1]-a[1]); acc=0; } acc+=L; }
+    if(closed) q.push(q[0]); const ds=2;
+    const measure=q=>{ const out=[q[0]]; let acc=0; for(let k=1;k<q.length;k++){ let a=q[k-1]; const b=q[k]; let L=Math.hypot(b[0]-a[0],b[1]-a[1]); while(acc+L>=ds){ const f=(ds-acc)/L; a=[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f]; out.push(a); L=Math.hypot(b[0]-a[0],b[1]-a[1]); acc=0; } acc+=L; } return out; };
+    let out=measure(q);
+    /* A bend is never tighter than the road can turn. Where the line turns more sharply than a radius of 1.7 half-widths plus 2 m, the points there are eased toward
+       their neighbours until it does not, and the line is measured out again. A corner drawn too sharp folded the ribbon's inner edge over itself and left a point on the
+       outer one. Roads without such a corner are not moved at all. */
+    { const rmin=w*.5*1.7+2, m=out.length; let any=false;
+      for(let it=0;it<120;it++){ let moved=0; const o=out.map(p=>[p[0],p[1]]);
+        for(let k=closed?0:1;k<(closed?m:m-1);k++){ const a=o[(k-1+m)%m], b=o[k], c=o[(k+1)%m], ux=b[0]-a[0], uz=b[1]-a[1], vx=c[0]-b[0], vz=c[1]-b[1], la=Math.hypot(ux,uz), lb=Math.hypot(vx,vz); if(la<1e-6||lb<1e-6) continue;
+          if(Math.abs(Math.atan2(ux*vz-uz*vx,ux*vx+uz*vz))*rmin>(la+lb)*.5){ out[k]=[b[0]*.5+(a[0]+c[0])*.25,b[1]*.5+(a[1]+c[1])*.25]; moved++; } }
+        if(!moved) break; any=true; }
+      if(any) out=measure(closed?[...out,out[0]]:out); }
     if(closed) out.push(out[0]);   /* close the loop exactly */
     const n=out.length; if(n<3) return; let y=out.map(p=>this.hAt(p[0],p[1])); const lo=minY!=null?minY:(this.baseWater?1.3:-1e9), win=Math.max(2,Math.round(28/ds));
     /* where the line crosses a river the deck runs level from bank to bank, so the water passes under it and never over it */
     const N=GE_N, S=this.S, RD=this.RD, inR=out.map(p=>{ if(!RD) return false; const i=clamp(Math.floor((p[0]/S+.5)*N),0,N-1), j=clamp(Math.floor((p[1]/S+.5)*N),0,N-1); return RD[j*N+i]<4.2; });
     const span=()=>{ for(let k=0;k<n;k++) if(inR[k]){ let a=k-1, b=k; while(b<n&&inR[b]) b++; if(a>=0&&b<n){ const top=Math.max(y[a],y[b]); for(let m=k;m<b;m++) y[m]=Math.max(y[m],top+.25); (this.bridges=this.bridges||[]).push([out[(k+b)>>1][0],out[(k+b)>>1][1]]); } k=b; } };
     span(); for(let it=0;it<4;it++){ const o=y.slice(); for(let k=0;k<n;k++){ let t=0, m=0; for(let d=-win;d<=win;d++){ const kk=closed?((k+d)%(n-1)+(n-1))%(n-1):clamp(k+d,0,n-1); t+=o[kk]; m++; } y[k]=t/m; } }
-    span(); y=y.map(v=>Math.max(v,lo)); const r={pts:new Float32Array(n*3),n,type,w,closed:!!closed}; for(let k=0;k<n;k++){ r.pts[k*3]=out[k][0]; r.pts[k*3+1]=out[k][1]; r.pts[k*3+2]=y[k]; }
-    this.roads.push(r); this.roadGrade(P,r); this.roadVerge(P,r); },
+    span();
+    /* no step where the road climbs onto a bridge's deck: each point is lifted to the mean of its two neighbours when it lies below it, six times over. The deck keeps its
+       height; the 25 cm step at each end becomes a ramp some 12 m long that the land's 3.5 m grid can follow. A smooth road moves by millimetres. */
+    for(let it=0;it<6;it++){ const o=y.slice(), e=closed?n-1:n; for(let k=closed?0:1;k<(closed?n-1:n-1);k++){ const a=o[closed?(k-1+e)%e:k-1], b=o[closed?(k+1)%e:k+1]; y[k]=Math.max(o[k],(a+b)*.5); } if(closed) y[n-1]=y[0]; }
+    y=y.map(v=>Math.max(v,lo)); const r={pts:new Float32Array(n*3),n,type,w,closed:!!closed}; for(let k=0;k<n;k++){ r.pts[k*3]=out[k][0]; r.pts[k*3+1]=out[k][1]; r.pts[k*3+2]=y[k]; }
+    this.roads.push(r); this.roadGrade(P,r); this.roadSeat(P); this.roadVerge(P,r); },
   /* nearest road sample to every cell near the road: calls f(cell, distance in half-widths, sample) */
   roadNear(r,reach,f){ const N=GE_N, S=this.S, cell=S/N, hw=r.w/2, R=reach*hw, pts=r.pts; let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9; for(let k=0;k<r.n;k++){ x0=Math.min(x0,pts[k*3]); x1=Math.max(x1,pts[k*3]); z0=Math.min(z0,pts[k*3+1]); z1=Math.max(z1,pts[k*3+1]); }
     const i0=Math.max(2,Math.floor(((x0-R)/S+.5)*N)), i1=Math.min(N-3,Math.ceil(((x1+R)/S+.5)*N)), j0=Math.max(2,Math.floor(((z0-R)/S+.5)*N)), j1=Math.min(N-3,Math.ceil(((z1+R)/S+.5)*N)), st=Math.max(1,Math.floor(cell/2/2));
@@ -1191,8 +1205,27 @@ Object.assign(GameEngine,{
       for(let a=k-1;a<=k;a++){ const b=a+1; if(a<0||b>=r.n) continue; const ax=pt[a*3], az=pt[a*3+1], ex=pt[b*3]-ax, ez=pt[b*3+1]-az, t=clamp(((x-ax)*ex+(z-az)*ez)/Math.max(ex*ex+ez*ez,1e-9),0,1), dx=x-ax-ex*t, dz=z-az-ez*t, d2=dx*dx+dz*dz; if(d2<bd){ bd=d2; y=pt[a*3+2]+(pt[b*3+2]-pt[a*3+2])*t; } }
       if(y<.6&&this.baseWater) return; if(dn<2.4*wide) RM[c]=1; const w=1-geSS(2.4*wide,7*wide,dn); if(w>0){ H[c]=Math.max(0,H[c]+(y-HW[c])*w); HW[c]=base+H[c]; } cells.push(c); wts.push((1-geSS(2.4*wide,9*wide,dn))*geSS(2.4*wide,3.4*wide,dn)); });
     for(let it=0;it<5;it++){ const B=cells.map(c=>(H[c-1]+H[c+1]+H[c-N]+H[c+N])*.25); for(let q=0;q<cells.length;q++){ const c=cells[q]; H[c]+=(B[q]-H[c])*.7*wts[q]; HW[c]=base+H[c]; } } },
-  roadVerge(P,r){ const PL=this.PL, PL2=this.PL2, ID=this.ID, BIO=this.BIO, HW=this.HW, wide=Math.max(1,(this.S/GE_N)/(r.w/2)), fw=9/(r.w/2), wet=this.baseWater?.4:-1e9;
-    this.roadNear(r,1.4*wide+fw,(c,dn,k)=>{ if(HW[c]<wet) return; if(dn<1.25*wide){ PL[c*4]=PL[c*4+1]=PL[c*4+2]=0; PL2[c*4]=PL2[c*4+1]=0; if(r.type!==2){ ID[c]=17; BIO[c]=0; } }
+  /* The land never stands above a road. For every stretch of every road, the cells under it and a cell and a half to each side are held at or below the road's own
+     height there, less GE_ROAD_SINK. Where two stretches at different heights lie close together (a hairpin on a slope, a bridge's ramp, two roads meeting) the cell takes
+     the lower one, so the lower road is never buried and the upper one overhangs. Run for all roads each time one is added: it only ever lowers, so the order does not matter.
+     Without this the ground took the height of whichever stretch was nearest, and stood up to 1 m above the road's edge on tight bends (the car then sank into the road). */
+  roadSeat(P){ const base=this.baseWater?-P.oceanDepth:0, H=this.H, HW=this.HW, N=GE_N, S=this.S, cell=S/N, RM=this.RM||(this.RM=new Uint8Array(N*N)); let n=0, deep=0;
+    for(const r of this.roads){ const pt=r.pts, reach=r.w/2+cell*1.5;
+      for(let a=0;a<r.n-1;a++){ const ax=pt[a*3], az=pt[a*3+1], ay=pt[a*3+2], ex=pt[a*3+3]-ax, ez=pt[a*3+4]-az, ey=pt[a*3+5]-ay, L2=ex*ex+ez*ez; if(L2<1e-6) continue; const L=Math.sqrt(L2);
+        const i0=Math.max(2,Math.floor(((Math.min(ax,ax+ex)-reach)/S+.5)*N)), i1=Math.min(N-3,Math.ceil(((Math.max(ax,ax+ex)+reach)/S+.5)*N)), j0=Math.max(2,Math.floor(((Math.min(az,az+ez)-reach)/S+.5)*N)), j1=Math.min(N-3,Math.ceil(((Math.max(az,az+ez)+reach)/S+.5)*N));
+        for(let j=j0;j<=j1;j++) for(let i=i0;i<=i1;i++){ const x=((i+.5)/N-.5)*S-ax, z=((j+.5)/N-.5)*S-az, t=(x*ex+z*ez)/L2; if(t<-.02||t>1.02) continue; const lat=Math.abs(x*ez-z*ex)/L; if(lat>reach) continue;
+          const c=j*N+i, top=ay+ey*clamp(t,0,1)-GE_ROAD_SINK, over=HW[c]-top; if(over>0){ H[c]=Math.max(0,H[c]-over); HW[c]=base+H[c]; n++; if(over>deep) deep=over; } if(lat<r.w/2+cell) RM[c]=1; } } }
+    this.roadSeated={cells:n,deepest:+deep.toFixed(2)}; },
+  /* The roadside, dressed so the road meets the land the way a built road does. Under the road and just past its edge: the bed (gravel; packed dirt under a dirt track;
+     nothing under a boardwalk), bare of plants. Then a shoulder one cell wide: dirt where the land is green or wooded, with a little thin grass and no trees, bushes or
+     flowers; sand, rock, snow, ice and lava keep their own ground there, so on a beach the bed's stones thin out into the sand. Past the shoulder, flowers are sown and the
+     trees thinned, as before. The ground shader blends each band into the next with the materials' own height maps (parallax textures), so stones sit proud of the dirt. */
+  roadVerge(P,r){ const PL=this.PL, PL2=this.PL2, ID=this.ID, BIO=this.BIO, HW=this.HW, wide=Math.max(1,(this.S/GE_N)/(r.w/2)), fw=9/(r.w/2), wet=this.baseWater?.4:-1e9, KEEP=GE_ROAD_KEEP;
+    this.roadNear(r,1.4*wide+fw,(c,dn,k)=>{ if(HW[c]<wet) return;
+      if(dn<1.25*wide){ PL[c*4]=PL[c*4+1]=PL[c*4+2]=0; PL2[c*4]=PL2[c*4+1]=0; if(r.type!==2){ ID[c]=r.type===1?6:17; BIO[c]=0; } }
+      else if(dn<2.2*wide){ PL[c*4]=PL[c*4+1]=PL[c*4+2]=0; PL2[c*4+1]=0; PL2[c*4]=Math.floor(PL2[c*4]*.3);
+        /* ground left to the rules (id 0) is sand below the beach line and snow near the snow line: those keep their own ground too */
+        const auto=ID[c]===0, beach=auto&&this.baseWater&&HW[c]<(P.beachH??0)+.6, snow=auto&&HW[c]>(P.snowH??1e9)-3; if(r.type!==2&&!KEEP.has(ID[c])&&ID[c]!==17&&!beach&&!snow) ID[c]=6; }
       else if(ID[c]!==14&&ID[c]!==5&&ID[c]!==15&&ID[c]!==19){ PL2[c*4+1]=Math.max(PL2[c*4+1],150+Math.floor(105*geH(c%GE_N,(c/GE_N)|0,3))); PL[c*4]*=.35; PL[c*4+1]*=.35; } }); },
   roadMesh(){ if(this.road){ gl.deleteVertexArray(this.road.vao); gl.deleteBuffer(this.road.vb); gl.deleteBuffer(this.road.ib); this.road=null; } const V=[], I=[]; let base=0;
     /* where two roads meet or cross, the lesser one (dirt under gravel under boardwalk under asphalt) dissolves into the other, and the better road is drawn on top */
@@ -3340,11 +3373,11 @@ Object.assign(GameEngine,{
       if(BR){ const rm=Math.hypot(Math.max(Math.abs(x0),Math.abs(x1)),Math.max(Math.abs(z0),Math.abs(z1))); y0-=rm*rm/(2*BR)*1.1+.5; }   /* on the planet the far corner of a bucket sits lower: its box reaches down to it */
       B.set([x0,y0,z0,x1,y1,z1],c*6); wet[c]=w; }
     /* detail levels: for each bucket and each coarser spacing (2, 4, 8, 16 cells), the largest gap between the full grid's points and that coarser mesh (same diagonal) */
-    const err=new Float32Array(256*5), lo=new Float32Array(256), hi=new Float32Array(256), Hc=(i,j)=>HW[Math.min(j,N-1)*N+Math.min(i,N-1)];
+    const err=new Float32Array(256*5), lo=new Float32Array(256), hi=new Float32Array(256), Hc=(i,j)=>HW[Math.min(j,N-1)*N+Math.min(i,N-1)]; const RMk=this.RM;
     for(let b=0;b<256;b++){ const bx=(b&15)*16, bz=(b>>4)*16; let l=1e9, h=-1e9; for(let j=0;j<=16;j++) for(let i=0;i<=16;i++){ const v=Hc(bx+i,bz+j); if(v<l) l=v; if(v>h) h=v; } lo[b]=l; hi[b]=h;
       for(let L=1;L<5;L++){ const s=1<<L; let e=0;
         for(let j=0;j<=16;j++) for(let i=0;i<=16;i++){ const ci=Math.floor(i/s)*s, cj=Math.floor(j/s)*s; if(ci===i&&cj===j) continue; const u=(i-ci)/s, v=(j-cj)/s, h00=Hc(bx+ci,bz+cj), h11=Hc(bx+ci+s,bz+cj+s);
-          const m=u>=v?h00+(Hc(bx+ci+s,bz+cj)-h00)*u+(h11-Hc(bx+ci+s,bz+cj))*v:h00+(h11-Hc(bx+ci,bz+cj+s))*u+(Hc(bx+ci,bz+cj+s)-h00)*v, d=Math.abs(Hc(bx+i,bz+j)-m); if(d>e) e=d; }
+          const m=u>=v?h00+(Hc(bx+ci+s,bz+cj)-h00)*u+(h11-Hc(bx+ci+s,bz+cj))*v:h00+(h11-Hc(bx+ci,bz+cj+s))*u+(Hc(bx+ci,bz+cj+s)-h00)*v, hh=Hc(bx+i,bz+j), d=Math.abs(hh-m); if(d>e) e=d; if(RMk&&m-hh>.06&&RMk[Math.min(bz+j,N-1)*N+Math.min(bx+i,N-1)]) e=1e6; }   /* a coarser mesh that would stand 6 cm or more over a road's bed (the road is drawn 6 cm above its bed, and more with distance) is never used there: it would bury the road */
         err[b*5+L]=Math.max(e,err[b*5+L-1]); } }   /* never smaller than the finer level's: a coarser mesh cannot be closer */
     const o=this.bk||{}; Spatial.set('bucket',B,256); this.bk={B,wet,ids:new Int32Array(256),vis:o.vis||new Uint8Array(256),visS:o.visS||new Uint8Array(256),visR:o.visR||new Uint8Array(256),nVis:256,nWet:0,tests:0,draws:0,err,lo,hi,lv:o.lv,lvU:o.lvU}; this.bkDirty=false; },
   /* flags for the buckets a view can see. slot 0 = the camera (kept for plants and the read-out), 1 = scratch for shadow cascades, 2 = the sea mirror */
