@@ -1,5 +1,5 @@
 /* Predator Engine · renderer · its core shader programs (split out of the core's init in v105). Each is built once, at the engine's init: GE_PROG.<name>() -> this.p.<name> */
-GE_PROG.final=()=>geProgram(GE_HEAD+`in vec2 vUv; out vec4 o; ${FXR.glsl.cam} uniform sampler2D uScene,uCl,uM,uSky; uniform samplerCube uSkyCube; uniform vec2 uPx,uClK,uDF; uniform vec4 uSlab,uLens,uFl; uniform vec3 uFlC,uSkyTD; uniform float uFogSky; uniform vec3 uPRo,uPF,uPR,uPU; uniform sampler2D uLx; uniform vec3 uLxK; uniform float uNight,uDeep,uWB,uFade,uAE; ${GE_WAVES} ${GE_UW} uniform float uTime,uUWb; uniform vec3 uSunC2;
+GE_PROG.final=()=>geProgram(GE_HEAD+`in vec2 vUv; out vec4 o; ${FXR.glsl.cam} uniform sampler2D uScene,uCl,uM,uSky; uniform samplerCube uSkyCube; uniform vec2 uPx,uClK,uDF; uniform vec4 uSlab,uLens,uFl; uniform vec3 uFlC,uSkyTD; uniform float uFogSky; uniform vec3 uPRo,uPF,uPR,uPU; uniform sampler2D uLx; uniform vec3 uLxK; uniform float uNight,uDeep,uWB,uFade,uAE; ${GE_WAVES} ${GE_UW} uniform float uTime,uUWb,uAnime; uniform vec3 uSunC2,uInkFar;
 #ifdef GE_FFTSEA
         uniform sampler2D uFC;
 #endif
@@ -52,6 +52,7 @@ GE_PROG.final=()=>geProgram(GE_HEAD+`in vec2 vUv; out vec4 o; ${FXR.glsl.cam} un
         /* distances are read from the nearest texel, never filtered: a filtered tap across an edge between something near and the sky (6.5e4) makes up a distance of
            tens of km, which the fog then paints as a dark or hazy line (it showed inside see-through effects); colours are still filtered */
         float Dn(vec2 uv){ return texelFetch(uScene,ivec2(clamp(uv,0.,.99999)*vec2(textureSize(uScene,0))),0).a; }
+        float geInvZ(vec2 uv){ return 1./max(Dn(uv)*max(dot(rayDir(uv),uF),.05),.05); }   /* 1 / view depth: straight across a flat surface on screen (the anime look's ink outlines) */
         vec3 S(vec2 uv){ vec4 q=texture(uScene,uv); q.a=Dn(uv); if(q.a>5.5e4) return q.rgb; float f=max(uFogSky>.5?fadeK(q.a):0.,dfK(q.a)); return f>0.?mix(q.rgb,fogSky(uv),f):q.rgb; }
         vec3 SW(vec2 uv){ return uwApply(S(uv),uv,Dn(uv),uwSide(uv)<0.?1.:0.,false); }
         /* drops left on the lens after surfacing: each refracts the image behind it, with a small highlight */
@@ -81,6 +82,11 @@ GE_PROG.final=()=>geProgram(GE_HEAD+`in vec2 vUv; out vec4 o; ${FXR.glsl.cam} un
           if(uLxK.x>.5){ float dc=max(m.a,.1); vec3 ls=vec3(0.); float ws=0.;
             for(int i=0;i<5;i++){ vec2 o=i==0?vec2(0.):vec2(i==1?1.:i==2?-1.:0.,i==3?1.:i==4?-1.:0.)*uLxK.yz*1.6; vec4 q=texture(uLx,vUv+o); float wq=(i==0?2.:1.)/(.03+abs(q.a-dc)/dc); ls+=q.rgb*wq; ws+=wq; }
             col+=ls/ws; }
+          /* the anime look: ink outlines where the depth breaks (silhouettes of rocks, the boat and the nearer crests). 1 / view depth runs straight across any flat surface on
+             screen, so its second difference is zero there and only real steps and creases are left; it is scaled to a jump relative to the distance and fades out far away (the sea demo's FS_FINAL) */
+          if(uAnime>0.){ float w0=geInvZ(vUv), lap=abs(geInvZ(vUv-vec2(uPx.x,0.))+geInvZ(vUv+vec2(uPx.x,0.))-2.*w0)+abs(geInvZ(vUv-vec2(0.,uPx.y))+geInvZ(vUv+vec2(0.,uPx.y))-2.*w0), z=1./w0;
+            float ink=smoothstep(.05,.1,lap*z)*(1.-smoothstep(uInkFar.x,uInkFar.y,z)); col=mix(col,col*vec3(.05,.08,.16),ink*uInkFar.z*uAnime);
+            float lu=dot(col,vec3(.2126,.7152,.0722)); col=max(mix(vec3(lu),col,1.+.28*uAnime),0.); }   /* and the colours a little stronger, as the demo's final pass has them */
           if(uUW.x>.5){ float s=uwSide(vUv), px=s/max(fwidth(s),1e-7), under=clamp(.5-px,0.,1.); col=uwApply(col,vUv,m.a,under,true);
             /* the meniscus band where the waterline crosses the lens: it refracts and magnifies, splits the colours a little and has a bright rim */
             float bw=uUWb, ax=abs(px); if(uUW.x>1.5&&ax<bw*3.){ vec2 g=vec2(dFdx(px),dFdy(px)); float gl2=length(g); vec2 nb=gl2>1e-4?g/gl2:vec2(0.,1.), tg=vec2(nb.y,-nb.x); float x=px/bw, al=dot(vUv/uPx,tg);

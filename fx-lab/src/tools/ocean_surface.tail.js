@@ -7,9 +7,11 @@ class OceanSurface extends PESystem {
   constructor(){ super('water.ocean',{label:'Water: ocean surface',file:'ocean_surface.js',groups:['Ocean'],isOn:P=>P.seaModel===GE_SEAS[1]});
     Object.assign(this,{prog:null,failed:'',vao:null,gridVbo:null,gridIbo:null,instVbo:null,gridM:0,gridCount:0,count:0,frame:0,drawn:false,
       inst:new Float32Array(OCEAN_MAXI*4),inst2:new Float32Array(OCEAN_MAXI*4),key:new Float32Array(OCEAN_MAXI),ord:new Uint32Array(OCEAN_MAXI),
-      bedP:null,bedFailed:'',ranges:Array.from({length:OCEAN_LEVELS},(_,l)=>OCEAN_R0*2**l),morph:new Float32Array(OCEAN_LEVELS*4),blur:null,pl:[],cam:[0,0,0],margin:4,bendR:0,boatInv:new Float32Array(16),dummy:null});
+      bedP:null,bedFailed:'',animeK:0,ranges:Array.from({length:OCEAN_LEVELS},(_,l)=>OCEAN_R0*2**l),morph:new Float32Array(OCEAN_LEVELS*4),blur:null,pl:[],cam:[0,0,0],margin:4,bendR:0,boatInv:new Float32Array(16),dummy:null});
     this.ranges.forEach((r,l)=>{ this.morph[l*4]=r*.7; this.morph[l*4+1]=r*.95; }); }
-  init(R){ this.R=R; Predator.freshIf('water.ocean',()=>{ OcSurf.frame=0; }); GE.ocean=()=>OcSurf.report(); }
+  init(R){ this.R=R; Predator.freshIf('water.ocean',()=>{ OcSurf.frame=0; OcSurf.animeK=R.engine.curP&&R.engine.curP.anime?1:0; });
+    Predator.step('water.ocean','the anime look fades over in 0.4 s',function(dt,t,P){ OcSurf.animeK=clamp(OcSurf.animeK+(P.anime&&P.seaModel===GE_SEAS[1]?dt:-dt)*2.5,0,1); },99);
+    GE.ocean=()=>OcSurf.report(); }
   /* the range the mesh covers: past it the planet pass paints the sea */
   get reach(){ return this.ranges[OCEAN_LEVELS-1]*.9; }
   active(P){ const s=this.R.sea.sim; return !!(P.seaModel===GE_SEAS[1]&&s&&s.SP&&P.onWater!==false&&!this.failed); }
@@ -50,7 +52,7 @@ class OceanSurface extends PESystem {
   /* The light in and under the water, as the demo derives it from the sun and the sky (its computeLight). The demo's sun colour is an irradiance (its matt surfaces
      divide by pi); this engine's is already divided, so the demo's shader is handed sun * pi. The u* names are the engine's under-water set, which every shader reads. */
   light(L,sunC,ambS){ const sun=[sunC[0]*Math.PI,sunC[1]*Math.PI,sunC[2]*Math.PI], el=Math.max(L[1],.02), ce=Math.sqrt(Math.max(1-L[1]*L[1],0)), st=ce/1.333, ct=Math.sqrt(1-st*st), hl=Math.hypot(L[0],L[2])||1, tint=[.009,.075,.12];
-    return {uOcOn:1,sun,uUWc:[0,1,2].map(c=>(sun[c]*el*.5+ambS[c]*1.2)*tint[c]),uUWs:[.3,.056,.043],uUWr:[L[0]/hl*st,ct,L[2]/hl*st]}; }
+    return {uOcOn:1,uAnime:this.animeK,sun,uUWc:[0,1,2].map(c=>(sun[c]*el*.5+ambS[c]*1.2)*tint[c]),uUWs:[.3,.056,.043],uUWr:[L[0]/hl*st,ct,L[2]/hl*st]}; }
   /* drawn by the water pass into the frame the rest of the water is drawn into (host.fin, which shares the scene's depth) */
   draw(host,X){ const {P,w,h,VP,V,fin,U,g,eye,zoom,aspect,PN,L,sunC,ambS}=X, sea=this.R.sea, O=sea.sim, SP=O.SP, boat=this.R.boat; this.drawn=false;
     if(!this.prog&&!this.failed){ try{ this.prog=geProgram(OCEAN_FS(),OCEAN_VS); }catch(e){ this.failed=String(e&&e.message||e).slice(0,600); if(typeof PELog!=='undefined') PELog.add('ocean surface shader',this.failed); } }
@@ -70,7 +72,7 @@ class OceanSurface extends PESystem {
       ocSunDir:L,ocSunColor:LU.sun,ocAmb:ambS,ocSunRefr:LU.uUWr,ocSigmaT:LU.uUWs,ocUwCol:LU.uUWc,ocDeep:[.0016,.0145,.03],ocSSS:[.022,.1,.08],
       ocL:[...GO_LC,O.N],ocDisp:{tex:O.disp[O.cur],arr:1},ocDeriv:{tex:O.deriv,arr:1},ocOpaque:g.T[0],ocOpaqueBlur:{tex:B.tex},ocWakeTex:{tex:wk?wk.tex:this.dummy},ocWakeRect:wk?wk.rect:[0,0,1,0],
       ocWindDir:[Math.cos(wa),Math.sin(wa)],ocSea:SP.B/12,ocHs:SP.Hs,ocSlopeVar:[SP.sv[0]*SP.amp[0]**2,SP.sv[1]*SP.amp[1]**2,SP.sv[2],0],ocFoamW:.2,ocLens:0,ocSsr:Q.ssr,ocJit:(this.frame*.6180339887)%1,
-      ocT:U.uT,ocW:U.uW,ocS:U.uS,ocBoatInv:I,ocBoatOn:on?1:0,ocMorph:{v4:this.morph},ocReach:this.reach});
+      ocT:U.uT,ocW:U.uW,ocS:U.uS,ocBoatInv:I,ocBoatOn:on?1:0,ocAnime:this.animeK,ocMorph:{v4:this.morph},ocReach:this.reach});
     const bl=this.prog.u.ocBeamA||this.prog.u['ocBeamA[0]']; if(bl&&boat) gl.uniform1fv(bl,boat.beam);
     RF_bindOceanSky(host,X,this.prog);
     gl.bindVertexArray(this.vao); gl.drawElementsInstanced(gl.TRIANGLES,this.gridCount,gl.UNSIGNED_SHORT,0,this.count); gl.bindVertexArray(null);

@@ -9,7 +9,7 @@ The demo's GLSL is taken as it is and adapted by the substitutions below (each o
   shore      the demo is open sea; here the waves die down with the depth over the island's bed (ocShore)
   planet     the engine bends the world onto a planet in the vertex shader; the water does its screen-space work on the bent position (vB)
   far sea    past 1.2 km the scene behind the water is the planet pass's painted sea, not a sea bed: there the water is treated as deep
-  left out   the skyline band (a speed-up), the anime look (its own stage), the de-hazing of reflections
+  left out   the skyline band (a speed-up), the de-hazing of reflections
 """
 import re, sys
 SRC = sys.argv[1] if len(sys.argv) > 1 else '/home/claude/sea-state-ocean/index.html'
@@ -20,9 +20,6 @@ common, ocean, uw, vs, fs = glsl('G_COMMON'), glsl('G_OCEAN'), glsl('G_UW'), gls
 def rep(s, old, new, n=1):
     assert s.count(old) >= n, ('missing', old[:70], s.count(old)); return s.replace(old, new)
 # ---- left out: the anime look
-a = fs.index('// Anime water.'); b = fs.index('float foamPattern('); fs = fs[:a] + fs[b:]
-a = fs.index('    if (uAnime > 0.0) {'); b = fs.index('  } else {', a); fs = fs[:a] + fs[b:]
-a = common.index('// Anime mode'); common = common[:a]
 # ---- depth, scene colour, skyline, sky
 fs = rep(fs, 'uniform sampler2D uOpaqueDepth;\n', ''); fs = rep(fs, 'uniform sampler2D uSkyline;\n', ''); fs = rep(fs, 'uniform sampler2D uEnv;\n', '')
 a = fs.index('float sceneZ(vec2 uv)'); b = fs.index('// the stretch of screen height'); 

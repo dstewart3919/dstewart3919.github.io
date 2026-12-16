@@ -582,7 +582,7 @@ class SeaSpray extends PESystem {
   draw(host,X){ const S=this.S, P=X.P; this.drawn=0; if(!S||!this.p||!host.fin||!X.geoOn||P.spray===false) return; const O=this.R.sea.sim; if(!O||!O.SP) return;
     const uw=host.uw, under=!!(uw&&uw.mode), sprayOn=this.time-this.live<3.5, age=this.time-this.diveT; if(!sprayOn&&!under) return;
     const {h,VP,eye,zoom,aspect,cam}=X, L=this.R.ocean.light(X.L,X.sunC,X.ambS);
-    const base={uVP:VP,uCam:eye,uRight:cam.r,uUp:cam.u,uFwd:cam.f,uSunDir:X.L,uSunColor:L.sun,uAmb:X.ambS,uTan:[aspect/zoom,1/zoom],uBendR:X.Rp||0,uExpo:P.exposure,uAnime:0,uRadius:70};
+    const base={uVP:VP,uCam:eye,uRight:cam.r,uUp:cam.u,uFwd:cam.f,uSunDir:X.L,uSunColor:L.sun,uAmb:X.ambS,uTan:[aspect/zoom,1/zoom],uBendR:X.Rp||0,uExpo:P.exposure,uAnime:this.R.ocean.animeK,uRadius:70};
     target(host.fin); gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND); gl.bindVertexArray(emptyVAO);
     if(sprayOn){ gl.blendFuncSeparate(gl.ONE,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE); geUse(this.p.draw,{...base,uPos:{tex:S.pos[S.cur]},uVel:{tex:S.vel[S.cur]},uW:{i:S.W}}); gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,S.W*S.W); this.drawn+=S.W*S.W; }
     if(under){ gl.blendFuncSeparate(gl.ONE,gl.ONE,gl.ZERO,gl.ONE); const n=GE_TIERS.indexOf(this.R.tiers.now)>=3?5000:2500;

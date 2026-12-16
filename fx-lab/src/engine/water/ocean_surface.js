@@ -22,6 +22,19 @@ float oc_fbm(vec2 p, int oct){ float a = 0.5, s = 0.0; mat2 m = mat2(1.6, 1.2, -
 vec2 oc_envUV(vec3 d){ float az = atan(d.z, d.x); float el = asin(clamp(d.y, 0.0, 1.0)); return vec2(az * 0.15915494 + 0.5, sqrt(el * 0.63661977)); }
 float oc_linDepth(float d, float n, float f){ float z = d * 2.0 - 1.0; return 2.0 * n * f / (f + n - z * (f - n)); }
 float oc_hgPhase(float mu, float g){ float gg = g * g; return (1.0 - gg) / (4.0 * OC_PI * pow(max(1.0 + gg - 2.0 * g * mu, 1e-4), 1.5)); }
+// Anime mode (0 = off, 1 = on, in between while it fades over).
+uniform float ocAnime;
+// The light a white, matt surface facing up would send back: what the cel colours are painted in.
+vec3 oc_celWhite(vec3 sunCol, vec3 amb, vec3 sunDir){ return sunCol * (max(sunDir.y, 0.0) * 0.75 + 0.1) / OC_PI + amb * 0.95; }
+// Cel shading: keeps a colour's hue and snaps its brightness to a few flat steps, with a thin soft edge between
+// them. The steps are even to the eye (square-root spacing) and measured against ref, the brightness of white.
+vec3 oc_celBands(vec3 c, float ref, float steps){
+  float l = max(max(c.r, c.g), max(c.b, 1e-6));
+  float x = sqrt(min(l / ref, 4.0)) * steps, f = fract(x);
+  float q = (floor(x) + smoothstep(0.4, 0.6, f)) / steps;
+  q = max(q, 0.45 / steps);
+  return c * (q * q * ref / l);
+}
 
 uniform highp sampler2DArray ocDisp;
 uniform vec4 ocL;
@@ -237,6 +250,52 @@ float oc_lace(vec2 p){
   }
   return sqrt(d2) - sqrt(d1);
 }
+// Anime water. Flat colour bands follow the big wave shapes (how high the water stands and how its face is turned to
+// the light and the eye), with hard-edged white foam and its pale rim, sun glints with crisp edges, drifting cell
+// lines on the surface, a banded reflection toward the horizon, and the bed showing through the shallows.
+// Every colour is an albedo painted in the scene's own light, so sun height and weather still tint it.
+vec3 oc_animeWater(vec3 Ns, vec3 V, vec3 L, float foam, float cover, float contact, vec3 refl, vec3 spec, vec3 bed, float bedT, float dist, vec2 wp){
+  vec3 W = oc_celWhite(ocSunColor, ocAmb, L);
+  float Wl = max(W.r, max(W.g, W.b));
+  float fz = 1.0 - max(dot(Ns, V), 0.0);
+  float hN = clamp(vH / max(ocHs, 0.4) * 0.5 + 0.5, 0.0, 1.0);
+  float t = hN * 0.7 + (dot(Ns, normalize(L + vec3(0.0, 0.7, 0.0))) - 0.72) * 1.6 + fz * 0.35;
+  float e = fwidth(t) * 1.1 + 0.003;
+  float b1 = smoothstep(0.4 - e, 0.4 + e, t), b2 = smoothstep(0.74 - e, 0.74 + e, t);
+  vec3 alb = mix(mix(vec3(0.02, 0.15, 0.44), vec3(0.035, 0.3, 0.64), b1), vec3(0.1, 0.52, 0.78), b2);
+  vec3 c = alb * W;
+  // the bed, where the water is shallow or clear enough to show it, behind a hard edge
+  c = mix(c, bed, smoothstep(0.1, 0.3, bedT) * 0.5);
+  // reflection: banded, and only toward the horizon
+  c = mix(c, oc_celBands(min(refl, W * 1.5), Wl, 4.0), smoothstep(0.6, 0.68, fz) * 0.45);
+  // cell lines drifting on the surface, thinner and fainter with distance
+  float lf = 1.0 - smoothstep(50.0, 200.0, dist);
+  if (lf > 0.0) {
+    vec2 q = wp * 0.42 + vec2(ocTime * 0.06, 0.0) + 0.5 * vec2(sin(wp.y * 0.37 + ocTime * 0.6), cos(wp.x * 0.31 - ocTime * 0.5))
+           + 0.22 * vec2(sin(wp.y * 1.3 - ocTime * 0.9), cos(wp.x * 1.1 + ocTime * 0.8));
+    float lw = 0.006 + fwidth(q.x) * 0.9;
+    float patchy = smoothstep(0.42, 0.58, oc_vnoise(wp * 0.07 + vec2(0.0, ocTime * 0.02)));   // they come and go in patches
+    c = mix(c, vec3(0.5, 0.86, 0.96) * W, (1.0 - smoothstep(lw, lw * 1.8, oc_lace(q))) * 0.42 * lf * patchy);
+  }
+  // glints
+  float sg = dot(spec, vec3(0.3333)) / max(dot(ocSunColor, vec3(0.3333)), 1e-6);
+  c = mix(c, W * 2.4, smoothstep(1.1, 1.4, sg));
+  // Foam: a white core inside a pale rim. Only where the foam really covers the water; the thin lace that realistic
+  // foam trails over lightly covered water would turn into a heavy net once its edges are made hard.
+  float fo = foam * smoothstep(0.25, 0.6, cover);
+  // In a heavy sea the foam covers nearly everything, which drawn flat would be one white slab. Break it into
+  // big drifting rafts instead, so the blue bands still show between them.
+  float heavy = smoothstep(0.6, 1.2, cover);
+  if (heavy > 0.0) {
+    float raft = oc_vnoise(wp * 0.045 + vec2(ocTime * 0.03, 0.0)) * 0.65 + oc_vnoise(wp * 0.13 - vec2(0.0, ocTime * 0.05)) * 0.35;
+    fo *= mix(1.0, smoothstep(0.38, 0.6, raft), heavy);
+  }
+  fo = max(fo, contact * 0.9);
+  float ef = fwidth(fo) + 0.02;
+  c = mix(c, vec3(0.66, 0.9, 0.97) * W, smoothstep(0.2 - ef, 0.2 + ef, fo));
+  c = mix(c, W * 1.05, smoothstep(0.46 - ef, 0.46 + ef, fo));
+  return c;
+}
 float oc_foamPattern(vec2 p, float stretch, float dist){
   // The finest layers fade to their average with distance, where they'd only shimmer, and aren't computed past that.
   vec2 q = vec2(p.x * mix(1.0, 0.3, stretch), p.y);
@@ -405,6 +464,10 @@ void main(){
     foam = max(foam, contact * 0.9);
     vec3 fcol = vec3(0.86, 0.9, 0.92) * (ocSunColor * (max(dot(N, L), 0.0) * 0.75 + 0.1) / OC_PI + ocAmb * 0.95);
     col = mix(col, fcol * (0.82 + 0.25 * pat), foam * (0.62 + 0.33 * pat));
+    if (ocAnime > 0.0) {
+      vec2 sA = (d0.xy + 0.6 * d1.xy) / max(vec2(1.0) + d0.zw + 0.6 * d1.zw, vec2(0.2)) + wk.yz;
+      col = mix(col, oc_animeWater(normalize(vec3(-sA.x, 1.0, -sA.y)), V, L, foamW, cover, contact, refl, spec, bedC, bedT, dist, wp), ocAnime);
+    }
   } else {
     vec3 n = -N;
     float NdV = dot(n, V);
@@ -453,9 +516,11 @@ class OceanSurface extends PESystem {
   constructor(){ super('water.ocean',{label:'Water: ocean surface',file:'ocean_surface.js',groups:['Ocean'],isOn:P=>P.seaModel===GE_SEAS[1]});
     Object.assign(this,{prog:null,failed:'',vao:null,gridVbo:null,gridIbo:null,instVbo:null,gridM:0,gridCount:0,count:0,frame:0,drawn:false,
       inst:new Float32Array(OCEAN_MAXI*4),inst2:new Float32Array(OCEAN_MAXI*4),key:new Float32Array(OCEAN_MAXI),ord:new Uint32Array(OCEAN_MAXI),
-      bedP:null,bedFailed:'',ranges:Array.from({length:OCEAN_LEVELS},(_,l)=>OCEAN_R0*2**l),morph:new Float32Array(OCEAN_LEVELS*4),blur:null,pl:[],cam:[0,0,0],margin:4,bendR:0,boatInv:new Float32Array(16),dummy:null});
+      bedP:null,bedFailed:'',animeK:0,ranges:Array.from({length:OCEAN_LEVELS},(_,l)=>OCEAN_R0*2**l),morph:new Float32Array(OCEAN_LEVELS*4),blur:null,pl:[],cam:[0,0,0],margin:4,bendR:0,boatInv:new Float32Array(16),dummy:null});
     this.ranges.forEach((r,l)=>{ this.morph[l*4]=r*.7; this.morph[l*4+1]=r*.95; }); }
-  init(R){ this.R=R; Predator.freshIf('water.ocean',()=>{ OcSurf.frame=0; }); GE.ocean=()=>OcSurf.report(); }
+  init(R){ this.R=R; Predator.freshIf('water.ocean',()=>{ OcSurf.frame=0; OcSurf.animeK=R.engine.curP&&R.engine.curP.anime?1:0; });
+    Predator.step('water.ocean','the anime look fades over in 0.4 s',function(dt,t,P){ OcSurf.animeK=clamp(OcSurf.animeK+(P.anime&&P.seaModel===GE_SEAS[1]?dt:-dt)*2.5,0,1); },99);
+    GE.ocean=()=>OcSurf.report(); }
   /* the range the mesh covers: past it the planet pass paints the sea */
   get reach(){ return this.ranges[OCEAN_LEVELS-1]*.9; }
   active(P){ const s=this.R.sea.sim; return !!(P.seaModel===GE_SEAS[1]&&s&&s.SP&&P.onWater!==false&&!this.failed); }
@@ -496,7 +561,7 @@ class OceanSurface extends PESystem {
   /* The light in and under the water, as the demo derives it from the sun and the sky (its computeLight). The demo's sun colour is an irradiance (its matt surfaces
      divide by pi); this engine's is already divided, so the demo's shader is handed sun * pi. The u* names are the engine's under-water set, which every shader reads. */
   light(L,sunC,ambS){ const sun=[sunC[0]*Math.PI,sunC[1]*Math.PI,sunC[2]*Math.PI], el=Math.max(L[1],.02), ce=Math.sqrt(Math.max(1-L[1]*L[1],0)), st=ce/1.333, ct=Math.sqrt(1-st*st), hl=Math.hypot(L[0],L[2])||1, tint=[.009,.075,.12];
-    return {uOcOn:1,sun,uUWc:[0,1,2].map(c=>(sun[c]*el*.5+ambS[c]*1.2)*tint[c]),uUWs:[.3,.056,.043],uUWr:[L[0]/hl*st,ct,L[2]/hl*st]}; }
+    return {uOcOn:1,uAnime:this.animeK,sun,uUWc:[0,1,2].map(c=>(sun[c]*el*.5+ambS[c]*1.2)*tint[c]),uUWs:[.3,.056,.043],uUWr:[L[0]/hl*st,ct,L[2]/hl*st]}; }
   /* drawn by the water pass into the frame the rest of the water is drawn into (host.fin, which shares the scene's depth) */
   draw(host,X){ const {P,w,h,VP,V,fin,U,g,eye,zoom,aspect,PN,L,sunC,ambS}=X, sea=this.R.sea, O=sea.sim, SP=O.SP, boat=this.R.boat; this.drawn=false;
     if(!this.prog&&!this.failed){ try{ this.prog=geProgram(OCEAN_FS(),OCEAN_VS); }catch(e){ this.failed=String(e&&e.message||e).slice(0,600); if(typeof PELog!=='undefined') PELog.add('ocean surface shader',this.failed); } }
@@ -516,7 +581,7 @@ class OceanSurface extends PESystem {
       ocSunDir:L,ocSunColor:LU.sun,ocAmb:ambS,ocSunRefr:LU.uUWr,ocSigmaT:LU.uUWs,ocUwCol:LU.uUWc,ocDeep:[.0016,.0145,.03],ocSSS:[.022,.1,.08],
       ocL:[...GO_LC,O.N],ocDisp:{tex:O.disp[O.cur],arr:1},ocDeriv:{tex:O.deriv,arr:1},ocOpaque:g.T[0],ocOpaqueBlur:{tex:B.tex},ocWakeTex:{tex:wk?wk.tex:this.dummy},ocWakeRect:wk?wk.rect:[0,0,1,0],
       ocWindDir:[Math.cos(wa),Math.sin(wa)],ocSea:SP.B/12,ocHs:SP.Hs,ocSlopeVar:[SP.sv[0]*SP.amp[0]**2,SP.sv[1]*SP.amp[1]**2,SP.sv[2],0],ocFoamW:.2,ocLens:0,ocSsr:Q.ssr,ocJit:(this.frame*.6180339887)%1,
-      ocT:U.uT,ocW:U.uW,ocS:U.uS,ocBoatInv:I,ocBoatOn:on?1:0,ocMorph:{v4:this.morph},ocReach:this.reach});
+      ocT:U.uT,ocW:U.uW,ocS:U.uS,ocBoatInv:I,ocBoatOn:on?1:0,ocAnime:this.animeK,ocMorph:{v4:this.morph},ocReach:this.reach});
     const bl=this.prog.u.ocBeamA||this.prog.u['ocBeamA[0]']; if(bl&&boat) gl.uniform1fv(bl,boat.beam);
     RF_bindOceanSky(host,X,this.prog);
     gl.bindVertexArray(this.vao); gl.drawElementsInstanced(gl.TRIANGLES,this.gridCount,gl.UNSIGNED_SHORT,0,this.count); gl.bindVertexArray(null);
