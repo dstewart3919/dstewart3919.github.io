@@ -67,4 +67,4 @@ One way in for scripts, other pages and live sessions (`engine/core/pe_commands.
 - In the page: `await Cmd.run('set hour 17.5')`, `await GE.cmd('sea.force', 7)`, `GE.commands('boat')`.
 - From another tab of the same site: `new BroadcastChannel('predator-engine').postMessage({predator:'cmd', id:1, line:'goto waterline'})`; the answer comes back on the channel as `{predator:'result', id:1, ok, result|error}`.
 - From the page that frames or opened the engine: `frame.contentWindow.postMessage({predator:'cmd', id, name:'set', args:['weather','Storm']}, '*')`; the answer is posted back to the sender.
-- Built in: `set`, `get`, `goto`, `keys`, `systems`, `switch <system> on|off`, `commands`, `help`. From systems: `sea.force`, `sea`, `boat.drive`, `boat.take`, `ocean.anime`, `ocean`.
+- Built in: `set`, `get`, `goto`, `keys`, `systems`, `switch <system> on|off`, `commands`, `help`. From systems: `sea.force`, `sea`, `boat.drive`, `boat.take`, `ocean.anime`, `ocean`, `grade`, `cblind`, `fauna` (what animals are out), `text <size>` (text size).

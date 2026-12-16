@@ -24,3 +24,11 @@ gui: the part of new_effects67.js that belongs to this system
 ## `play2.js` (1 KB)
 gui: the part of new_effects67.js that belongs to this system
 
+
+## `pe_access.js` (1 KB)
+gui: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `frame(P)` 
+- `apply(k)` 
