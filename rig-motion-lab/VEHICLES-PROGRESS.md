@@ -156,3 +156,4 @@
 | v063 | Old Gull Trawler | held back: retry 12-15 (boat parts): new raw_views + open_views + rods open the A-frame gantry in the side view, but it stays a solid block across the beam (back-view frame not opened) and the cabin still doubles into two blocks; not FPS-grade. Next step: raw_views on the back view too, so the gantry legs become mirrored rods | - | - | 11426 | - |
 | handoff | model work paused 2026-12-15 | final state: 52 published, 48 unpublished; see HANDOFF.md | - | - | - | builder code at rig-motion-lab 2a6853b |
 | v026 | Mammoth Van | published | 25771a4 | (next sync) | 35962 | Hugging Face TRELLIS v1 from the side view of the v026 sheet, then pbr.py pipeline; slots MAT_V01_hull_paint, MAT_V02_glass, MAT_V04_rubber_track, MAT_V06_dark_trim |
+| sync | vehicles: Mammoth Van | site synced | - | 1c877a9 | - | - |
