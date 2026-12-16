@@ -56,7 +56,7 @@ Object.assign(GameEngine,{
     this.props={rocks,buoys,rock:rocks.length?this.propMesh(pos,idx):null,buoy:this.propMesh(bp,bi,bn),sig:this.propSig}; },
   propsDraw(P,U,depth){ if(P.props===false||!this.baseWater) return; const sig=this.S+':'+(this.HW?this.HW.length:0)+':'+(this.veg&&this.veg.sig);
     if(!this.props||this.propSig!==sig){ this.propSig=sig; this.propsBuild(P); } const S=this.props; if(!S||(!S.rock&&!S.buoys.length)) return;
-    const pr=depth?(this.p.propD||(this.p.propD=geProgram(GE_HEAD+`out vec4 o; void main(){ o=vec4(0.); }`,GE_PROP_VS))):(this.p.prop||(this.p.prop=geProgram(GE_HEAD+`in vec3 vP,vN,vL; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES}
+    const pr=depth?(this.p.propD||(this.p.propD=geProgram(GE_HEAD+`out vec4 o; void main(){ o=vec4(0.); }`,GE_PROP_VS))):(this.p.prop||(this.p.prop=geProgram(GE_HEAD+`in vec3 vP,vN,vL; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${GE_CEL}
         uniform vec4 uBuoy; uniform float uBlink;
         float h13(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
         float vn3(vec3 p){ vec3 i=floor(p), f=fract(p), u=f*f*(3.-2.*f); float a=mix(mix(h13(i),h13(i+vec3(1.,0.,0.)),u.x),mix(h13(i+vec3(0.,1.,0.)),h13(i+vec3(1.,1.,0.)),u.x),u.y), b=mix(mix(h13(i+vec3(0.,0.,1.)),h13(i+vec3(1.,0.,1.)),u.x),mix(h13(i+vec3(0.,1.,1.)),h13(i+vec3(1.,1.,1.)),u.x),u.y); return mix(a,b,u.z); }
@@ -81,6 +81,7 @@ Object.assign(GameEngine,{
           vec3 sun=uSunC*nl*sh; if(depth>0.) sun*=exp(-uUWs*depth/max(uUWr.y,.2));   /* under the sea the sun dims with the water above */
           alb*=mix(1.,.6,wet*step(depth,0.)); vec3 H=normalize(uSunL-V); float sp=pow(max(dot(n,H),0.),mix(24.,90.,gloss))*(.03+.3*wet+.25*gloss);
           vec3 c=alb*(sun+geSpot(vP,n)+mix(uAmbG,uAmbS,n.y*.5+.5))+uSunC*sp*nl*sh+emis;
+          if(uAnime>0.&&depth<=0.){ vec3 W=geCelWhite(uSunC,uAmbS,uSunL); c=mix(c,geCelBands(c,max(W.r,max(W.g,W.b)),5.),uAnime); }
           o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`,GE_PROP_VS)));
     const wk=(P.windSpeed??10)/10; geUse(pr,{...this.oceanU(P),uWaveH:P.waveH*wk,uWaveL:P.waveL,uWind:(P.wind||0)*Math.PI/180,...U,uTime:this.time||0,uBlink:(this.time||0)%4<.35?1:0});   /* the shadow pass passes only its matrix: the sea's own uniforms come first */ const bu=pr.u.uBuoy;
     if(S.rock){ gl.uniform4f(bu,0,0,0,0); gl.bindVertexArray(S.rock.vao); gl.drawElements(gl.TRIANGLES,S.rock.n,gl.UNSIGNED_INT,0); }

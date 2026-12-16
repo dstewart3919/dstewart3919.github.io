@@ -126,6 +126,13 @@ const GE_PRINT_RES=['Phone (512 px over 12 m)','Normal (1024 px over 16 m)','Hig
    bright lines form where that nears zero. Only waves long enough to still be focusing at this depth draw the pattern: the mip levels do that filtering, which is why
    the cells are hand-sized in the shallows and metres across on a deep bed. Needs uFG and uFL declared first (layers 1, 2 = slopes, 3, 4 = their second derivatives,
    written by the wave simulation, water/sea_fft.js); sy = the height of the refracted sun direction. */
+/* The sea demo's anime look (Ocean group, "anime"): flat bands of light, hard glints, ink outlines. uAnime fades 0 -> 1 over 0.4 s (water/ocean_surface.js).
+   geCelWhite = the light a white, matt surface facing up sends back (what the bands are measured against; this engine's sun colour is already divided by pi);
+   geCelBands keeps a colour's hue and snaps its brightness to a few flat steps, even to the eye, with a thin soft edge between them (the demo's celBands). */
+const GE_CEL=`
+  uniform float uAnime;
+  vec3 geCelWhite(vec3 sunC,vec3 amb,vec3 L){ return sunC*(max(L.y,0.)*.75+.1)+amb*.95; }
+  vec3 geCelBands(vec3 c,float ref,float steps){ float l=max(max(c.r,c.g),max(c.b,1e-6)), x=sqrt(min(l/ref,4.))*steps, f=fract(x), q=(floor(x)+smoothstep(.4,.6,f))/steps; q=max(q,.45/steps); return c*(q*q*ref/l); }`;
 const GE_CAUS=`
 #ifdef GE_FFTSEA
   uniform vec4 uFCP;

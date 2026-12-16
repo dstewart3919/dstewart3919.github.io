@@ -106,7 +106,7 @@ water: the part of  that belongs to this system
 - `uniforms()` 
 - `report()` — what the ocean surface reads: (height, slope x, slope z, foam) and the window (x0, z0, size, on)
 
-## `ocean_surface.js` (36 KB)
+## `ocean_surface.js` (40 KB)
 water: the part of  that belongs to this system
 
 - `constructor()` 
