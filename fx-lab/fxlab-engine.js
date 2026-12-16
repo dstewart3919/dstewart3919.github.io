@@ -301,13 +301,16 @@ const GE_SET_PLAYER_PHYSICS={ gravity:[18,1,40,.5,'Gravity (m/s\u00b2)'], shotSp
       floaters:{v:true,label:'Floating objects (3 giant, the rest small)'}, playHud:{v:true,label:'Show buckets and physics in the read-out',keep:true} };
 
 /* Predator Engine · renderer · its settings groups for the panel (split out of the core's one list in v105; GameEngine.schema lists them in panel order, core/core2.js) */
+/* colour grading and colour-blind help (renderer/pe_grade.js) */
+const GE_GRADES=['None','Teal and orange','Warm film','Cool night','Bleach bypass','Sepia','Vivid'];
+const GE_CBLIND=['Off','Protanopia (red-weak)','Deuteranopia (green-weak)','Tritanopia (blue-weak)'];
 /* the "Lens (engine)" group of the panel */
-const GE_SET_LENS_ENGINE={ autoExp:{v:true,label:'Auto exposure (eases toward the scene\'s brightness, as sea-state-ocean does: a low sun no longer burns the sky and sea to white)',keep:true}, autoExpKey:{v:.28,min:.05,max:1.5,step:.01,label:'Auto exposure: key (higher = brighter)',when:P=>P.autoExp!==false}, taa:{v:true,label:'Temporal anti-aliasing (reuses the last frame: smooth edges, steady grass)'}, taaBlend:[.88,.5,.96,.01,'TAA: how much of the last frame is kept'], flare:{v:GE_FLARES[3],options:GE_FLARES,label:'Sun lens flare'}, flareI:[1,0,3,.05,'Flare strength (\u00d7)'], dof:[0,0,3,.05,'Depth of field (aperture; 0 = off)'], dofFocus:[0,0,2000,1,'Focus distance (m; 0 = whatever is at the centre)'], motionBlur:[0,0,1.5,.05,'Camera motion blur (shutter; 0 = off)'], chroma:[0,0,1,.01,'Chromatic aberration (0 = off)'],
+const GE_SET_LENS_ENGINE={ autoExp:{v:true,label:'Auto exposure (eases toward the scene\'s brightness, as sea-state-ocean does: a low sun no longer burns the sky and sea to white)',keep:true}, autoExpKey:{v:.28,min:.05,max:1.5,step:.01,label:'Auto exposure: key (higher = brighter)',when:P=>P.autoExp!==false}, taa:{v:true,label:'Temporal anti-aliasing (reuses the last frame: smooth edges, steady grass)'}, taaBlend:[.88,.5,.96,.01,'TAA: how much of the last frame is kept'], flare:{v:GE_FLARES[3],options:GE_FLARES,label:'Sun lens flare'}, flareI:[1,0,3,.05,'Flare strength (\u00d7)'], dof:[0,0,3,.05,'Depth of field (aperture; 0 = off)'], dofFocus:[0,0,2000,1,'Focus distance (m; 0 = whatever is at the centre)'], motionBlur:[0,0,1.5,.05,'Camera motion blur (shutter; 0 = off)'], chroma:[0,0,1,.01,'Chromatic aberration (0 = off)'], grade:{v:GE_GRADES[0],options:GE_GRADES,label:'Colour grade (a look-up table after tone mapping)'}, gradeK:{v:1,min:0,max:1,step:.05,label:'Colour grade strength',when:P=>P.grade!==GE_GRADES[0]}, cblind:{v:GE_CBLIND[0],options:GE_CBLIND,label:'Colour-blind help (moves colours that eye confuses into ones it sees)'},
       _note:'Bloom, HDR tone mapping (ACES, AgX, PBR Neutral), vignette and grain are in Post \u00b7 Lens and Post \u00b7 Color below. Anti-aliasing is in this panel (FXAA).' };
 
 /* Predator Engine · sky · its settings groups for the panel (split out of the core's one list in v105; GameEngine.schema lists them in panel order, core/core2.js) */
 /* the "Sky & light" group of the panel */
-const GE_SET_SKY_LIGHT={ sky:{v:GE_SKY[0],options:GE_SKY,label:'Sky',keep:true}, atmRayleigh:[1,0,5,.05,'Atmospheric sky: Rayleigh (blue)'], atmMie:[1,0,20,.1,'Atmospheric sky: Mie (haze)'], atmMieG:[.76,0,.99,.01,'Atmospheric sky: sun halo (g)'], atmSun:[9,1,40,.5,'Atmospheric sky: sun intensity'], cloudQ:{v:'Low',options:['Low','Medium','High'],label:'Cloud quality',keep:true}, cloudMarch:[.65,.4,1.5,.01,'Cloud detail (march steps)'], hour:[10.5,0,24,.05,'Time of day (h)'], dayRun:{v:false,label:'Let the day run'}, daySpeed:[.25,.01,3,.01,'Day speed (h/s)'],
+const GE_SET_SKY_LIGHT={ aurora:[.5,0,2,.05,'Aurora at night (\u00d7; 0 = off)'], sky:{v:GE_SKY[0],options:GE_SKY,label:'Sky',keep:true}, atmRayleigh:[1,0,5,.05,'Atmospheric sky: Rayleigh (blue)'], atmMie:[1,0,20,.1,'Atmospheric sky: Mie (haze)'], atmMieG:[.76,0,.99,.01,'Atmospheric sky: sun halo (g)'], atmSun:[9,1,40,.5,'Atmospheric sky: sun intensity'], cloudQ:{v:'Low',options:['Low','Medium','High'],label:'Cloud quality',keep:true}, cloudMarch:[.65,.4,1.5,.01,'Cloud detail (march steps)'], hour:[10.5,0,24,.05,'Time of day (h)'], dayRun:{v:false,label:'Let the day run'}, daySpeed:[.25,.01,3,.01,'Day speed (h/s)'],
       coverage:[.42,0,1,.01,'Cloud coverage (0\u20131)'], cloudScale:[8,1,16,.5,'Cloud scale (world size vs clouds)'], cloudShadow:[.7,0,1,.01,'Cloud shadows'], cloudRise:{v:true,label:'Let the camera rise through the clouds'}, distFog:[650,0,3000,10,'Distance fog near the ground (m; 0 = off)'], fog:[.35,0,3,.01,'Haze (\u00d7)'], exposure:[1,.2,3,.01,'Terrain exposure (\u00d7)'] };
 
 /* Predator Engine · terrain · its settings groups for the panel (split out of the core's one list in v105; GameEngine.schema lists them in panel order, core/core2.js) */
@@ -391,7 +394,7 @@ const GameEngine={
 
 
 /* Predator Engine · renderer · its core shader programs (split out of the core's init in v105). Each is built once, at the engine's init: GE_PROG.<name>() -> this.p.<name> */
-GE_PROG.final=()=>geProgram(GE_HEAD+`in vec2 vUv; out vec4 o; ${FXR.glsl.cam} uniform sampler2D uScene,uCl,uM,uSky; uniform samplerCube uSkyCube; uniform vec2 uPx,uClK,uDF; uniform vec4 uSlab,uLens,uFl; uniform vec3 uFlC,uSkyTD; uniform float uFogSky; uniform vec3 uPRo,uPF,uPR,uPU; uniform sampler2D uLx; uniform vec3 uLxK; uniform float uNight,uDeep,uWB,uFade,uAE; ${GE_WAVES} ${GE_UW} uniform float uTime,uUWb,uAnime; uniform vec3 uSunC2,uInkFar;
+GE_PROG.final=()=>geProgram(GE_HEAD+`in vec2 vUv; out vec4 o; ${FXR.glsl.cam} uniform sampler2D uScene,uCl,uM,uSky; uniform samplerCube uSkyCube; uniform vec2 uPx,uClK,uDF; uniform vec4 uSlab,uLens,uFl; uniform vec3 uFlC,uSkyTD; uniform float uFogSky; uniform vec3 uPRo,uPF,uPR,uPU; uniform sampler2D uLx; uniform vec3 uLxK; uniform float uNight,uDeep,uWB,uFade,uAE; ${GE_WAVES} ${GE_UW} uniform float uTime,uUWb,uAnime; uniform vec2 uAur; uniform vec3 uSunC2,uInkFar;
 #ifdef GE_FFTSEA
         uniform sampler2D uFC;
 #endif
@@ -444,6 +447,10 @@ GE_PROG.final=()=>geProgram(GE_HEAD+`in vec2 vUv; out vec4 o; ${FXR.glsl.cam} un
         /* distances are read from the nearest texel, never filtered: a filtered tap across an edge between something near and the sky (6.5e4) makes up a distance of
            tens of km, which the fog then paints as a dark or hazy line (it showed inside see-through effects); colours are still filtered */
         float Dn(vec2 uv){ return texelFetch(uScene,ivec2(clamp(uv,0.,.99999)*vec2(textureSize(uScene,0))),0).a; }
+        /* the aurora: curtains of light high over the night sky, folded and streaked into rays, green low and violet high (cheap: 14 layers of noise along the view ray) */
+        vec3 geAurora(vec3 rd,float t){ if(rd.y<.03) return vec3(0.); vec3 acc=vec3(0.); for(int i=0;i<14;i++){ float fi=float(i)/14., h=1.+fi*.6; vec2 p=rd.xz/rd.y*h*.35;
+            float w=p.y+.55*sin(p.x*.6+t*.03)+.25*sin(p.x*1.7-t*.05)+.3*(noise(vec3(p*1.3,t*.02))-.5), band=exp(-w*w*16.), rays=.15+1.6*pow(noise(vec3(p.x*11.,fi*4.,t*.12)),2.5);
+            acc+=mix(vec3(.08,1.,.42),vec3(.6,.18,.95),fi*fi)*band*rays*(1.-fi); } return acc*smoothstep(.03,.25,rd.y)*.06; }
         float geInvZ(vec2 uv){ return 1./max(Dn(uv)*max(dot(rayDir(uv),uF),.05),.05); }   /* 1 / view depth: straight across a flat surface on screen (the anime look's ink outlines) */
         vec3 S(vec2 uv){ vec4 q=texture(uScene,uv); q.a=Dn(uv); if(q.a>5.5e4) return q.rgb; float f=max(uFogSky>.5?fadeK(q.a):0.,dfK(q.a)); return f>0.?mix(q.rgb,fogSky(uv),f):q.rgb; }
         vec3 SW(vec2 uv){ return uwApply(S(uv),uv,Dn(uv),uwSide(uv)<0.?1.:0.,false); }
@@ -481,6 +488,7 @@ void main(){ vUvF=geFish(geUvIn()); vec4 m=texture(uScene,vUv); m.a=Dn(vUv); flo
             col+=ls/ws; }
           /* the anime look: ink outlines where the depth breaks (silhouettes of rocks, the boat and the nearer crests). 1 / view depth runs straight across any flat surface on
              screen, so its second difference is zero there and only real steps and creases are left; it is scaled to a jump relative to the distance and fades out far away (the sea demo's FS_FINAL) */
+          if(uAur.x>0.&&m.a>5.5e4) col+=geAurora(rayDir(vUv),uAur.y)*uAur.x;   /* sky pixels only */
           if(uAnime>0.){ float w0=geInvZ(vUv), lap=abs(geInvZ(vUv-vec2(uPx.x,0.))+geInvZ(vUv+vec2(uPx.x,0.))-2.*w0)+abs(geInvZ(vUv-vec2(0.,uPx.y))+geInvZ(vUv+vec2(0.,uPx.y))-2.*w0), z=1./w0;
             float ink=smoothstep(.05,.1,lap*z)*(1.-smoothstep(uInkFar.x,uInkFar.y,z)); col=mix(col,col*vec3(.05,.08,.16),ink*uInkFar.z*uAnime);
             float lu=dot(col,vec3(.2126,.7152,.0722)); col=max(mix(vec3(lu),col,1.+.28*uAnime),0.); }   /* and the colours a little stronger, as the demo's final pass has them */
@@ -551,6 +559,7 @@ GE_PROG.road=()=>geProgram(GE_HEAD+`in vec3 vP; in vec4 vU; in float vL,vF; layo
           if(dq<70.&&uPar>0.) for(int pi=0;pi<2;pi++) q.xy+=vec2(dot(-Vq.xz,vec2(-tg.y,tg.x)),dot(-Vq.xz,tg))/max(-Vq.y,.22)*min(1.,max(-Vq.y,0.)/.22)*(textureGrad(uMat,q,gx,gy).a-.5)*uPar*.03*(1.-smoothstep(35.,70.,dq));   /* at a grazing view the slide shrinks to nothing: a camera a hand's width off the road (splitter, bumper) used to see the lines smeared sideways */   /* parallax in two steps, so deep ruts and cracks stand up without smearing */
           vec4 t=textureGrad(uMat,q,gx,gy), m=textureGrad(uMat2,q,gx,gy); vec2 nx=(m.xy*2.-1.)*uNrm; vec3 n=normalize(vec3(0.,1.,0.)+vec3(-tg.y,0.,tg.x)*nx.x+vec3(tg.x,0.,tg.y)*nx.y);
           float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist; int ci; float sh=geShadow(vP,n,ci), nl=max(dot(n,uSunL),0.), ro=m.b; vec3 alb=pow(t.rgb,vec3(2.2))*mix(1.,m.a,.6);
+          { vec3 dn=fwidth(n); ro=min(1.,sqrt(ro*ro+min(2.*dot(dn,dn),.18))); }   /* specular anti-aliasing: a surface that turns within the pixel cannot glint sharper than that */
           float spec=pow(max(dot(n,normalize(uSunL-V)),0.),mix(12.,160.,1.-ro))*(1.-ro)*(1.-ro)*.6*nl*sh;
           vec3 c=alb*(uSunC*nl*sh+geSpot(vP,n)+mix(uAmbG,uAmbS,n.y*.5+.5))+uSunC*spec; o0=vec4(geFog(c*uExp,V,dist),smoothstep(0.,.06,vU.x)*smoothstep(1.,.94,vU.x)*smoothstep(0.,1.,vF)); }`,`#version 300 es
         precision highp float; precision highp sampler2D; layout(location=0) in vec4 aP; layout(location=1) in vec4 aU; uniform sampler2D uT; uniform mat4 uVP; uniform float uS; uniform vec3 uEye; ${GE_BEND} out vec3 vP; out vec4 vU; out float vL,vF;
@@ -677,6 +686,7 @@ GE_PROG.terrain=()=>geProgram(GE_HEAD+`in vec3 vP; layout(location=0) out vec4 o
 #endif
           if(uUW.x>.5&&du>0.) sun*=exp(-uUWs*du/max(uUWr.y,.2));   /* the water column dims the sun on the seabed (the view from above gets its absorption from the water shader) */
           if(du>.03&&uOcOn<.5){ vec2 cp=vP.xz*.55; float ca=noise(vec3(cp+uTime*.35,uTime*.5)), cb=noise(vec3(cp*1.7-uTime*.3+4.,uTime*.4)); sun*=1.+pow(max(1.-abs(ca-cb)*2.,0.),8.)*uCaust*3.*exp(-du*.2)*smoothstep(.03,.5,du); }
+          { vec3 dn=fwidth(n); ro=min(1.,sqrt(ro*ro+min(2.*dot(dn,dn),.18))); }   /* specular anti-aliasing: a surface that turns within the pixel cannot glint sharper than that */
           float spec=pow(max(dot(n,normalize(uSunL-V)),0.),mix(12.,160.,1.-ro))*(1.-ro)*(1.-ro)*.6*nl*shd;   /* dry ground barely glints; wet ground shines */
           float t3=tx*3., ao=clamp(1.-((texture(uT,uc-vec2(t3,0.)).r+texture(uT,uc+vec2(t3,0.)).r+texture(uT,uc-vec2(0.,t3)).r+texture(uT,uc+vec2(0.,t3)).r)*.25-t.r)/(cell*3.)*1.5,.4,1.); ao*=mix(1.,rl.z,uRelO);
           vec3 lit=col*(sun*mix(1.,ao,.35)+ambW*ao)+uSunC*spec*ambK; if(prW>0.) lit+=uAmbS*1.4*prW*(.03+.97*pow(1.-max(dot(n,-V),0.),5.));   /* water seeped into a print mirrors the sky */
@@ -845,7 +855,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='109';   /* stamped by tools/release.py */
+const PE_VERSION='110';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -1267,7 +1277,7 @@ Object.assign(GameEngine,{
      trees thinned, as before. The ground shader blends each band into the next with the materials' own height maps (parallax textures), so stones sit proud of the dirt. */
   roadVerge(P,r){ const PL=this.PL, PL2=this.PL2, ID=this.ID, BIO=this.BIO, HW=this.HW, wide=Math.max(1,(this.S/GE_N)/(r.w/2)), fw=9/(r.w/2), wet=this.baseWater?.4:-1e9, KEEP=GE_ROAD_KEEP;
     this.roadNear(r,1.4*wide+fw,(c,dn,k)=>{ if(HW[c]<wet) return;
-      if(dn<1.25*wide){ PL[c*4]=PL[c*4+1]=PL[c*4+2]=0; PL2[c*4]=PL2[c*4+1]=0; if(r.type!==2){ ID[c]=r.type===1?6:17; BIO[c]=0; } }
+      if(dn<1.25*wide){ PL[c*4]=PL[c*4+1]=PL[c*4+2]=0; PL2[c*4]=PL2[c*4+1]=0; if(r.type!==2){ const sand=ID[c]===0&&this.baseWater&&HW[c]<(P.beachH??0)+.6; ID[c]=r.type===1?6:sand?25:17; BIO[c]=0; } }   /* on a beach the bed is darker shore stone, so it shows against the pale sand */
       else if(dn<2.2*wide){ PL[c*4]=PL[c*4+1]=PL[c*4+2]=0; PL2[c*4+1]=0; PL2[c*4]=Math.floor(PL2[c*4]*.3);
         /* ground left to the rules (id 0) is sand below the beach line and snow near the snow line: those keep their own ground too */
         const auto=ID[c]===0, beach=auto&&this.baseWater&&HW[c]<(P.beachH??0)+.6, snow=auto&&HW[c]>(P.snowH??1e9)-3; if(r.type!==2&&!KEEP.has(ID[c])&&ID[c]!==17&&!beach&&!snow) ID[c]=6; }
@@ -1601,7 +1611,7 @@ Object.assign(GameEngine,{
     Object.assign(X,{LV,BL,UW,U,world}); },
   /* pass 'final pass' (renderer) */
   passFinal(X){ const {P,D,w,out,h,RF,sunC,eye,aspect,zoom,PN,cam,alt,volK,geoK,agl0,csR,ck,wk,fin,UW,g,scT}=X; const ocF=typeof OcSurf!=='undefined'&&X.geoOn&&OcSurf.active(P)?OcSurf.light(X.L,sunC,X.ambS):null;   /* under the FFT ocean the water's light is the sea demo's (water/ocean_surface.js) */ if(fin){ const FL=this.flareU(P,PN?PN.camB:cam,zoom,aspect,PN?[2.85,2.78,2.62]:sunC);
-      if(geoK!==1) this.lxOn=0; geUse(this.p.final,{...FXR.camU(eye,cam,zoom,aspect),...this.lxU(),uSkyTD:(()=>{ if(P.sky===GE_SKY[1]) return [0,0,0]; const k=this.skyTints(P); return [0,1,2].map(i=>(k[0][i]+k[1][i])*.5-1); })(),uScene:scT,uFl:FL.u,uFlC:FL.c,uCl:{tex:csR?CloudSurf.tHist[CloudSurf.hi]:RF.dummy2D().tex},uM:{tex:csR?csR.meter:RF.dummy2D().tex},uSky:csR?this.skyF:{tex:RF.dummy2D().tex},uLens:[P.dof,P.dofFocus,this.pcamPrev?P.motionBlur:0,P.chroma],uPRo:(this.pcamPrev||cam).ro,uPF:(this.pcamPrev||cam).f,uPR:(this.pcamPrev||cam).r,uPU:(this.pcamPrev||cam).u,uFade:csR?Math.max(P.fog,.12)*.0012*(1-geSS(1500,4000,alt)):0,uClK:[volK,PN?Math.max(6000,4*alt):1e9],uPx:[1/w,1/h],uSlab:[1340/ck,9340/ck,csR&&P.cloudRise?1:0,P.aa?1:0],...UW,...(ocF?{uUWc:ocF.uUWc,uUWs:ocF.uUWs,uUWr:ocF.uUWr}:{}),...this.oceanU(P),uWaveH:P.waveH*wk,uWaveL:P.waveL,uWind:P.wind*D,uTime:this.time,uFish:typeof Lens!=='undefined'?Lens.fish(P,aspect):[0,0,1],uSunC2:ocF?ocF.sun:sunC,uAnime:ocF?OcSurf.animeK:0,uInkFar:[this.uw&&this.uw.under?14:140,this.uw&&this.uw.under?45:420,.8*clamp(h/900,.45,1)],uUWb:Math.max(7,h*.028),uWT:this.T,uWW:this.W.read,uUWg:[this.S/GE_N,this.S*.5,GE_N,this.wStride],uOcOn:(typeof OcSurf!=='undefined'&&OcSurf.active(P))?1:0,...(()=>{ const k=typeof BoatWake!=='undefined'?BoatWake.uniforms():null; return {uWkT:{tex:k?k.tex:RF.dummy2D().tex},uWkR:k?k.rect:[0,0,1,0]}; })(),uAE:this.ae??1,uNight:csR?csR.night:0,uDeep:csR?csR.deep:0,uWB:csR?csR.wb:0,uDF:P.distFog>0?[(P.distFog+Math.max(agl0,0)*12)*.3,P.distFog+Math.max(agl0,0)*12]:[0,0],uFogSky:csR?1:0}); RF.bindCube(this.p.final,'uSkyCube',this.sky.tex,12); gl.activeTexture(gl.TEXTURE0); const TA=this.taaOn?this.taaInit(w,h):null; target(TA?TA.cur:out); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); if(TA) this.taaResolve(P,eye,cam,zoom,aspect,scT,out); if(fin) this.aeStep(P,out,this.lastDt||.016); } else pass(PP.blit,{uSrc:g.T[0]},out);
+      if(geoK!==1) this.lxOn=0; geUse(this.p.final,{...FXR.camU(eye,cam,zoom,aspect),...this.lxU(),uSkyTD:(()=>{ if(P.sky===GE_SKY[1]) return [0,0,0]; const k=this.skyTints(P); return [0,1,2].map(i=>(k[0][i]+k[1][i])*.5-1); })(),uScene:scT,uFl:FL.u,uFlC:FL.c,uCl:{tex:csR?CloudSurf.tHist[CloudSurf.hi]:RF.dummy2D().tex},uM:{tex:csR?csR.meter:RF.dummy2D().tex},uSky:csR?this.skyF:{tex:RF.dummy2D().tex},uLens:[P.dof,P.dofFocus,this.pcamPrev?P.motionBlur:0,P.chroma],uPRo:(this.pcamPrev||cam).ro,uPF:(this.pcamPrev||cam).f,uPR:(this.pcamPrev||cam).r,uPU:(this.pcamPrev||cam).u,uFade:csR?Math.max(P.fog,.12)*.0012*(1-geSS(1500,4000,alt)):0,uClK:[volK,PN?Math.max(6000,4*alt):1e9],uPx:[1/w,1/h],uSlab:[1340/ck,9340/ck,csR&&P.cloudRise?1:0,P.aa?1:0],...UW,...(ocF?{uUWc:ocF.uUWc,uUWs:ocF.uUWs,uUWr:ocF.uUWr}:{}),...this.oceanU(P),uWaveH:P.waveH*wk,uWaveL:P.waveL,uWind:P.wind*D,uTime:this.time,uFish:typeof Lens!=='undefined'?Lens.fish(P,aspect):[0,0,1],uAur:[(P.aurora??0)*clamp((-.04-(this.sunEl??1))/.14,0,1),this.time],uSunC2:ocF?ocF.sun:sunC,uAnime:ocF?OcSurf.animeK:0,uInkFar:[this.uw&&this.uw.under?14:140,this.uw&&this.uw.under?45:420,.8*clamp(h/900,.45,1)],uUWb:Math.max(7,h*.028),uWT:this.T,uWW:this.W.read,uUWg:[this.S/GE_N,this.S*.5,GE_N,this.wStride],uOcOn:(typeof OcSurf!=='undefined'&&OcSurf.active(P))?1:0,...(()=>{ const k=typeof BoatWake!=='undefined'?BoatWake.uniforms():null; return {uWkT:{tex:k?k.tex:RF.dummy2D().tex},uWkR:k?k.rect:[0,0,1,0]}; })(),uAE:this.ae??1,uNight:csR?csR.night:0,uDeep:csR?csR.deep:0,uWB:csR?csR.wb:0,uDF:P.distFog>0?[(P.distFog+Math.max(agl0,0)*12)*.3,P.distFog+Math.max(agl0,0)*12]:[0,0],uFogSky:csR?1:0}); RF.bindCube(this.p.final,'uSkyCube',this.sky.tex,12); gl.activeTexture(gl.TEXTURE0); const TA=this.taaOn?this.taaInit(w,h):null; target(TA?TA.cur:out); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); if(TA) this.taaResolve(P,eye,cam,zoom,aspect,scT,out); if(fin) this.aeStep(P,out,this.lastDt||.016); } else pass(PP.blit,{uSrc:g.T[0]},out);
     this.pcamPrev={ro:eye.slice(),f:cam.f,r:cam.r,u:cam.u};
     this.pm('final pass'); }
 ,
@@ -1757,7 +1767,7 @@ Object.assign(GameEngine,{
   /* the frame: sizes, sun and sky colours, camera, projection, the director (core) */
   frameSetup(X){ const {out}=X; let {P}=X; this.pm0(); if(!this._linkDone&&this.veg&&this.veg.ch){ this._linkDone=true; GE._fromLink(); }   /* a scene link (#game_engine&ge=...) is applied once the world is up */ { const v=GE_VIEWS.indexOf(P.view); this.taaOn=P.taa!==false&&(v===0||v===7); }   /* temporal anti-aliasing only in the finished views */ if(!this.H) this.build(P); P=this.playView(P); P=this.sysView(P);   /* switched-off systems read as off (pe_switches.js) */ const N=GE_N, D=Math.PI/180, rsc=(this.pf&&this.pf.rs)||1, w=Math.max(64,Math.round(out.w*rsc)), h=Math.max(64,Math.round(out.h*rsc)), RF=FXR.refl, mix3=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*k); this.sized(w,h);
     /* sun, moon and sky colours from the time of day */
-    const C=csCelestial(P.hour), sunUp=C.sunEl>-.06, L=sunUp?C.sun:C.moon, se=Math.sin(C.sunEl), day=geSS(-.1,.3,se), dusk=clamp(1-Math.abs(se-.06)*5,0,1)*(sunUp?1:.3);
+    const C=csCelestial(P.hour), sunUp=C.sunEl>-.06, sunEl=this.sunEl=C.sunEl, L=sunUp?C.sun:C.moon, se=Math.sin(C.sunEl), day=geSS(-.1,.3,se), dusk=clamp(1-Math.abs(se-.06)*5,0,1)*(sunUp?1:.3);
     const sunC=sunUp?mix3([1,.42,.18],[1,.96,.9],geSS(0,.35,se)).map(v=>v*2.7*geSS(-.03,.12,se)):[.1,.12,.2]; this.sunCol=sunC;
     const skyK=this.skyTints(P), skyT=mix3([.002,.004,.012],[.1,.24,.62],day).map((v,i)=>v*skyK[0][i]), skyH=mix3(mix3([.018,.022,.045],[.55,.68,.88],day),[.95,.5,.28],dusk*.75).map((v,i)=>v*skyK[1][i]),   /* the sky's colour controls tint the top and the horizon (and so the sky light and the fog) */ gnd=mix3([.01,.01,.012],[.1,.1,.09],day), cloud=mix3(mix3([.03,.035,.06],[1.1,1.1,1.15],day),[1,.6,.45],dusk*.7);
     const ambS=mix3(skyT,skyH,.4).map(v=>v*1.1+.004), ambG=gnd.map(v=>v*1.6+.002), fogC=mix3(skyH,skyT,.2); this.ambS=ambS;
@@ -2551,12 +2561,23 @@ Object.assign(GameEngine,{
     return [V3.dot(d,cam.r)/aspect/z*zoom*.5+.5,V3.dot(d,cam.u)/z*zoom*.5+.5,P.vlShaft??.45,P.vlLen??.7]; },
   /* timing each pass on the device itself (iPhone browsers have no GPU timer queries): while on, each mark waits for the GPU to finish (a 1-pixel read) and
      books the time since the last mark to its pass. It slows those frames, so it runs for 30 frames when asked, then shows the averages in the read-out. */
-  pm0(){ const R=this.prof; if(!R||!R.on) return; this.pmSync(); R.t0=performance.now(); },
+  /* GPU timers (EXT_disjoint_timer_query_webgl2), where the browser has them: each pass gets its own query, read a few frames later, so the profile no longer
+     stalls the GPU after every pass. Without them, each pass is timed by waiting for the GPU (pmSync). */
+  pmGq(f){ const G=this.prof&&this.prof.gq; if(!G) return; try{ f(G); }catch(e){ this.prof.gq=null; } },
+  pmBegin(G){ const q=gl.createQuery(); gl.beginQuery(G.ext.TIME_ELAPSED_EXT,q); G.open=q; },
+  pmClose(G,lab){ if(!G.open) return; gl.endQuery(G.ext.TIME_ELAPSED_EXT); G.pend.push({q:G.open,lab}); G.open=null; },
+  pmPoll(G){ const dis=gl.getParameter(G.ext.GPU_DISJOINT_EXT); while(G.pend.length){ const p=G.pend[0]; if(!gl.getQueryParameter(p.q,gl.QUERY_RESULT_AVAILABLE)) break; G.pend.shift();
+      if(!dis){ G.acc[p.lab]=(G.acc[p.lab]||0)+gl.getQueryParameter(p.q,gl.QUERY_RESULT)/1e6; G.n[p.lab]=(G.n[p.lab]||0)+1; } gl.deleteQuery(p.q); } },
+  pm0(){ const R=this.prof; if(!R||!R.on) return; if(R.gq){ this.pmGq(G=>{ if(!G.drain) this.pmBegin(G); }); if(R.gq){ R.t0=performance.now(); return; } } this.pmSync(); R.t0=performance.now(); },
   pmSync(){ const R=this.prof, fb=gl.getParameter(gl.FRAMEBUFFER_BINDING); gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,R.px||(R.px=new Uint8Array(4))); gl.bindFramebuffer(gl.FRAMEBUFFER,fb); },
-  pm(lab){ const R=this.prof; if(!R||!R.on||R.t0==null) return; this.pmSync(); const now=performance.now(); R.acc[lab]=(R.acc[lab]||0)+now-R.t0; R.t0=now; },
-  pmEnd(){ const R=this.prof; if(!R||!R.on) return; R.f=(R.f||0)+1; if(R.f>=30){ R.on=false; R.n=R.f; const E=Object.entries(R.acc).map(([k,v])=>[k,v/R.f]), tot=E.reduce((a,b)=>a+b[1],0);
+  pm(lab){ const R=this.prof; if(!R||!R.on||R.t0==null) return; if(R.gq){ this.pmGq(G=>{ if(!G.drain){ this.pmClose(G,lab); this.pmBegin(G); } }); if(R.gq){ const now=performance.now(); R.acc[lab]=(R.acc[lab]||0)+now-R.t0; R.t0=now; return; } } this.pmSync(); const now=performance.now(); R.acc[lab]=(R.acc[lab]||0)+now-R.t0; R.t0=now; },
+  pmEnd(){ const R=this.prof; if(!R||!R.on) return;
+    if(R.gq){ let done=false; this.pmGq(G=>{ this.pmClose(G,'frame end'); this.pmPoll(G); if(!G.drain){ R.f=(R.f||0)+1; if(R.f>=30) G.drain=1; return; } G.drain++; if(G.pend.length&&G.drain<90) return;
+        const E=Object.entries(G.acc).filter(([k])=>k!=='frame end').map(([k,v])=>[k,v/(G.n[k]||1)]), tot=E.reduce((a,b)=>a+b[1],0); R.on=false; R.n=R.f;
+        R.res=E.map(([k,v])=>k+' '+v.toFixed(2)).join(' \u00b7 ')+' \u00b7 total '+tot.toFixed(2)+' \u00b7 gpu timers 1'; done=true; }); if(R.gq||done) return; }
+    R.f=(R.f||0)+1; if(R.f>=30){ R.on=false; R.n=R.f; const E=Object.entries(R.acc).map(([k,v])=>[k,v/R.f]), tot=E.reduce((a,b)=>a+b[1],0);
       R.res=E.map(([k,v])=>k+' '+v.toFixed(1)).join(' \u00b7 ')+' \u00b7 total '+tot.toFixed(1); } },
-  profStart(){ this.prof={on:true,f:0,acc:{},res:this.prof&&this.prof.res||''}; },
+  profStart(){ const ext=gl.getExtension('EXT_disjoint_timer_query_webgl2'); this.prof={on:true,f:0,acc:{},res:this.prof&&this.prof.res||'',gq:ext?{ext,open:null,pend:[],acc:{},n:{},drain:0}:null}; },
   spotNext(P){ P.spot=GE_SPOTS[(GE_SPOTS.indexOf(P.spot)+1)%GE_SPOTS.length]; if(this.spotBtn) this.spotBtn.textContent=this.spotLabel(P); return P.spot; },
   spotLabel(P){ return ['Light','Torch','Beam','Gobo'][Math.max(0,GE_SPOTS.indexOf(P.spot))]; },
 
@@ -3374,7 +3395,7 @@ Object.assign(GameEngine,{
             if(y>1.4&&y<2.65) alb=vec3(.12); if(y>=3.06){ alb=vec3(.95); emis=vec3(1.,.95,.82)*uBlink*6.; } gloss=1.; }
           float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist; int ci; float sh=geShadow(vP,n,ci), nl=max(dot(n,uSunL),0.), depth=wl-vP.y, wet=1.-smoothstep(0.,1.8,-depth);
           vec3 sun=uSunC*nl*sh; if(depth>0.) sun*=exp(-uUWs*depth/max(uUWr.y,.2));   /* under the sea the sun dims with the water above */
-          alb*=mix(1.,.6,wet*step(depth,0.)); vec3 H=normalize(uSunL-V); float sp=pow(max(dot(n,H),0.),mix(24.,90.,gloss))*(.03+.3*wet+.25*gloss);
+          alb*=mix(1.,.6,wet*step(depth,0.)); vec3 dn=fwidth(n); gloss*=1.-clamp(2.*dot(dn,dn)/.18,0.,1.); vec3 H=normalize(uSunL-V); float sp=pow(max(dot(n,H),0.),mix(24.,90.,gloss))*(.03+.3*wet+.25*gloss);
           vec3 c=alb*(sun+geSpot(vP,n)+mix(uAmbG,uAmbS,n.y*.5+.5))+uSunC*sp*nl*sh+emis;
           if(uAnime>0.&&depth<=0.){ vec3 W=geCelWhite(uSunC,uAmbS,uSunL); c=mix(c,geCelBands(c,max(W.r,max(W.g,W.b)),5.),uAnime); }
           o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`,GE_PROP_VS)));
@@ -3398,7 +3419,7 @@ Object.assign(GameEngine,{
         precision highp float; precision highp int; precision highp sampler2DArray;
 #define GE_FFTSEA
         ${GE_WAVES} in vec2 vUv; out vec4 o; uniform vec2 uO; uniform float uCs; void main(){ vec2 x=uO+(floor(gl_FragCoord.xy))*uCs; o=vec4(geFH(x),0.,0.,1.); }`)});
-    const held=typeof FXHost!=='undefined'&&FXHost.held&&FXHost.held(); if(held&&W.sync){ gl.deleteSync(W.sync); W.sync=null; }   /* a held clock reads at once (below): an older pending read is dropped */
+    const held=!!this.cap||(typeof FXHost!=='undefined'&&FXHost.held&&FXHost.held());   /* a repeatable shot (capture mode) or a held clock */ if(held&&W.sync){ gl.deleteSync(W.sync); W.sync=null; }   /* a held clock reads at once (below): an older pending read is dropped */
     if(W.sync){ if(gl.clientWaitSync(W.sync,0,0)===gl.TIMEOUT_EXPIRED) return; gl.deleteSync(W.sync); W.sync=null; gl.bindBuffer(gl.PIXEL_PACK_BUFFER,W.pbo); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER,0,W.h); gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null); W.x0=W.nx0; W.z0=W.nz0; W.ok=true; }
     W.nx0=Math.round(cx/cs)*cs-n*cs/2; W.nz0=Math.round(cz/cs)*cs-n*cs/2;
     use(W.prog,{uO:[W.nx0,W.nz0],uCs:cs,uFL:[...GO_LC,O.N]}); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY,O.disp[O.cur]); gl.uniform1i(W.prog.u.uFD,0);
@@ -4870,6 +4891,7 @@ const SEAB_FS=()=>GE_HEAD+`in vec3 vW,vN,vOP,vON; in vec4 vCol,vDet; in vec2 vUV
     if(!gl_FrontFacing) n=-n;
     float wet=1.-smoothstep(0.,.55,vW.y-vWL); if(uMat!=8&&uMat!=9){ alb*=mix(1.,.72,wet); rough=mix(rough,rough*.5,wet); }   /* a dark, glossy band where the sea has just been */
     int ci; float sh=geShadow(vW,n,ci), nl=max(dot(n,uSunL),0.), nv=max(dot(n,V),.02); vec3 H=normalize(uSunL+V); float nh=max(dot(n,H),0.), lh=max(dot(uSunL,H),.05);
+    vec3 dn=fwidth(n); rough=min(1.,sqrt(rough*rough+min(2.*dot(dn,dn),.18)));   /* specular anti-aliasing */
     vec3 F0=mix(vec3(.04),alb,metal); float a=max(rough*rough,.0036); vec3 Fh=F0+(1.-F0)*pow(1.-lh,5.), Fr=F0+(max(vec3(1.-rough),F0)-F0)*pow(1.-nv,5.), amb=mix(uAmbG,uAmbS,n.y*.5+.5), R=reflect(-V,n);
     vec3 spec=uSunC*sh*nl*ggx(nh,a)/(4.*lh*lh);
     if(uMat==8){ float Fg=.04+.96*pow(1.-nv,5.); vec3 refl=env(R,.02)*Fg+spec*Fg, body=(uSunC*nl*sh*.3+amb)*uTint; float al=clamp(uBaseCol.a+(1.-uBaseCol.a)*Fg+dot(refl,vec3(.2126,.7152,.0722))*.3,.04,1.);
@@ -6514,6 +6536,44 @@ class CameraLens extends PESystem { static key='lens'; static needs=[];
 }
 
 /* =====================================================================
+   Predator Engine · renderer · colour grading and colour-blind help (renderer/pe_grade.js): class ColourGrade (Grade).
+   A look-up table, baked once whenever the choice changes and applied by the page's post pass after tone mapping (as display colour, where a grade belongs):
+   32 x 32 x 32 colours laid out as 32 slices side by side in one 1024 x 32 texture, read with smoothing inside a slice and blended between slices.
+     grade   None, Teal and orange, Warm film, Cool night, Bleach bypass, Sepia, Vivid           gradeK  how much of it (0..1)
+     cblind  Off, or help for protanopia, deuteranopia or tritanopia: the colours that eye confuses are worked out with Machado's simulation, and the
+             difference is moved into the channels it still sees (daltonizing). Baked into the same table, after the grade.
+   The post pass reads GameEngine.grade = {tex, k} (null when off). Needs: tiers (nothing heavy). Cost: one texture read per pixel when on; the bake is 32,768
+   colours in JS, about 5 ms, only when a setting changes.
+   ===================================================================== */
+class ColourGrade extends PESystem { static key='grade'; static needs=[];
+  constructor(){ super('renderer.grade',{label:'Colour grade and colour-blind help',file:'renderer/pe_grade.js',groups:['Lens (engine)'],isOn:P=>P.grade!==GE_GRADES[0]||P.cblind!==GE_CBLIND[0]}); this.tex=null; this.sig=''; this.bakes=0; }
+  init(R){ this.R=R; const G=R.engine, C=this;
+    Predator.step('renderer.grade','colour grade: bake the table when the choice changes',function(dt,t,P){ C.frame(this,P); },107);
+    R.commands.on('grade',(g,k)=>GE.set(k!=null?{grade:g,gradeK:+k}:{grade:g}),'grade <look> [strength]: the colour grade'); R.commands.on('cblind',m=>GE.set({cblind:m}),'cblind <mode>: colour-blind help');
+    GE.grade=()=>({grade:state.game_engine.fx.grade,cblind:state.game_engine.fx.cblind,bakes:this.bakes,on:!!G.grade}); }
+  frame(G,P){ const gi=GE_GRADES.indexOf(P.grade), ci=GE_CBLIND.indexOf(P.cblind); if(gi<=0&&ci<=0){ G.grade=null; return; }
+    const sig=gi+':'+ci; if(sig!==this.sig||!this.tex){ this.bake(gi,ci); this.sig=sig; } G.grade={tex:this.tex,k:gi>0?(P.gradeK??1):1}; }
+  /* one display colour through the grade, then the colour-blind shift */
+  look(c,gi){ const L=x=>.2126*x[0]+.7152*x[1]+.0722*x[2], sat=(x,s)=>{ const l=L(x); return x.map(v=>l+(v-l)*s); }, con=(x,k,p=.5)=>x.map(v=>p+(v-p)*k), mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t), l=L(c);
+    switch(gi){
+      case 1: { const sh=[.86,1.02,1.1], hi=[1.12,.98,.84], t=Math.min(1,Math.max(0,(l-.15)/.7)); return sat(c.map((v,i)=>v*(sh[i]+(hi[i]-sh[i])*t)),1.12); }   /* teal shadows, orange highlights */
+      case 2: return con(c.map((v,i)=>v*[1.07,1,.88][i]),.9,.45).map(v=>.03+v*.96);   /* warm, softer, the blacks lifted */
+      case 3: return sat(c.map((v,i)=>v*[.84,.95,1.14][i]*.95),.78);   /* blue and quieter */
+      case 4: return con(mix(c,[l,l,l],.45),1.22);   /* half the colour left, harder contrast */
+      case 5: return mix(c,[l*1.08,l*.88,l*.68],.88);   /* old photograph */
+      case 6: return con(sat(c,1.3),1.08);   /* stronger colour */
+    } return c; }
+  shift(c,ci){ if(ci<=0) return c; const M=[null,[[.152286,1.052583,-.204868],[.114503,.786281,.099216],[-.003882,-.048116,1.051998]],[[.367322,.860646,-.227968],[.280085,.672501,.047413],[-.01182,.04294,.968881]],[[1.255528,-.076749,-.178779],[-.078411,.930809,.147602],[.004733,.691367,.3039]]][ci];
+    const lin=c.map(v=>Math.pow(Math.max(v,0),2.2)), s=M.map(r=>r[0]*lin[0]+r[1]*lin[1]+r[2]*lin[2]), e=lin.map((v,i)=>v-s[i]), o=[lin[0],lin[1]+.7*e[0]+e[1],lin[2]+.7*e[0]+e[2]];
+    return o.map(v=>Math.pow(Math.min(Math.max(v,0),1),1/2.2)); }
+  bake(gi,ci){ const N=32, px=new Uint8Array(N*N*N*4); for(let b=0;b<N;b++) for(let g=0;g<N;g++) for(let r=0;r<N;r++){ let c=[r/(N-1),g/(N-1),b/(N-1)]; c=this.shift(this.look(c,gi),ci); const o=(g*N*N+b*N+r)*4;
+      for(let k=0;k<3;k++) px[o+k]=Math.round(Math.min(Math.max(c[k],0),1)*255); px[o+3]=255; }
+    if(!this.tex){ this.tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,this.tex); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE); }
+    gl.bindTexture(gl.TEXTURE_2D,this.tex); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,N*N,N,0,gl.RGBA,gl.UNSIGNED_BYTE,px); gl.bindTexture(gl.TEXTURE_2D,null); this.bakes++; }
+}
+
+/* =====================================================================
    Predator Engine · core · the command channel (core/pe_commands.js): class CommandSystem (Cmd). One way in for a script, another page, a tuning app or a live
    session to change the scene while it runs. Every system signs in its own commands in its init; every GE.* call is a command too (ge.<name>).
      Cmd.on(name, fn, help)        sign in a command (systems do this in init, through R.commands)
@@ -6580,6 +6640,7 @@ const Sea=Predator.make(SeaSim);            /* sea state and wave simulation */
 const Boat=Predator.make(SeaBoat);          /* the patrol boat */
 const BoatWake=Predator.make(SeaWake);      /* the wake behind the boat (a wave simulation in a window that follows it) */
 const OcSurf=Predator.make(OceanSurface);    /* the one sea surface (camera-following mesh, the sea demo's shading) */
+const Grade=Predator.make(ColourGrade);      /* colour grading and colour-blind help (a look-up table for the post pass) */
 const Lens=Predator.make(CameraLens);        /* the walking camera and the lens presets */
 const SeaSprayFx=Predator.make(SeaSpray);   /* spray, splashes, marine snow and dive bubbles */
 Predator.wire(GameEngine);

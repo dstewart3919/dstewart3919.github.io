@@ -143,7 +143,7 @@ Object.assign(GameEngine,{
      trees thinned, as before. The ground shader blends each band into the next with the materials' own height maps (parallax textures), so stones sit proud of the dirt. */
   roadVerge(P,r){ const PL=this.PL, PL2=this.PL2, ID=this.ID, BIO=this.BIO, HW=this.HW, wide=Math.max(1,(this.S/GE_N)/(r.w/2)), fw=9/(r.w/2), wet=this.baseWater?.4:-1e9, KEEP=GE_ROAD_KEEP;
     this.roadNear(r,1.4*wide+fw,(c,dn,k)=>{ if(HW[c]<wet) return;
-      if(dn<1.25*wide){ PL[c*4]=PL[c*4+1]=PL[c*4+2]=0; PL2[c*4]=PL2[c*4+1]=0; if(r.type!==2){ ID[c]=r.type===1?6:17; BIO[c]=0; } }
+      if(dn<1.25*wide){ PL[c*4]=PL[c*4+1]=PL[c*4+2]=0; PL2[c*4]=PL2[c*4+1]=0; if(r.type!==2){ const sand=ID[c]===0&&this.baseWater&&HW[c]<(P.beachH??0)+.6; ID[c]=r.type===1?6:sand?25:17; BIO[c]=0; } }   /* on a beach the bed is darker shore stone, so it shows against the pale sand */
       else if(dn<2.2*wide){ PL[c*4]=PL[c*4+1]=PL[c*4+2]=0; PL2[c*4+1]=0; PL2[c*4]=Math.floor(PL2[c*4]*.3);
         /* ground left to the rules (id 0) is sand below the beach line and snow near the snow line: those keep their own ground too */
         const auto=ID[c]===0, beach=auto&&this.baseWater&&HW[c]<(P.beachH??0)+.6, snow=auto&&HW[c]>(P.snowH??1e9)-3; if(r.type!==2&&!KEEP.has(ID[c])&&ID[c]!==17&&!beach&&!snow) ID[c]=6; }

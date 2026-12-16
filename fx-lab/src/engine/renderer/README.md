@@ -6,7 +6,7 @@ Predator Engine system folder. Files in build order (engine/manifest.json). Gene
 renderer: the part of  that belongs to this system
 
 
-## `shaders.js` (17 KB)
+## `shaders.js` (18 KB)
 renderer: the part of  that belongs to this system
 
 
@@ -45,3 +45,13 @@ temporal anti-aliasing: sub-pixel jitter, reprojected history, neighbourhood cla
 auto exposure: log-average brightness, async readback (aeStep)
 
 - `aeStep(P,src,dt)` 
+
+## `pe_grade.js` (4 KB)
+renderer: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `frame(G,P)` 
+- `look(c,gi)` 
+- `shift(c,ci)` 
+- `bake(gi,ci)` 

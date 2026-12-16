@@ -86,12 +86,23 @@ Object.assign(GameEngine,{
     return [V3.dot(d,cam.r)/aspect/z*zoom*.5+.5,V3.dot(d,cam.u)/z*zoom*.5+.5,P.vlShaft??.45,P.vlLen??.7]; },
   /* timing each pass on the device itself (iPhone browsers have no GPU timer queries): while on, each mark waits for the GPU to finish (a 1-pixel read) and
      books the time since the last mark to its pass. It slows those frames, so it runs for 30 frames when asked, then shows the averages in the read-out. */
-  pm0(){ const R=this.prof; if(!R||!R.on) return; this.pmSync(); R.t0=performance.now(); },
+  /* GPU timers (EXT_disjoint_timer_query_webgl2), where the browser has them: each pass gets its own query, read a few frames later, so the profile no longer
+     stalls the GPU after every pass. Without them, each pass is timed by waiting for the GPU (pmSync). */
+  pmGq(f){ const G=this.prof&&this.prof.gq; if(!G) return; try{ f(G); }catch(e){ this.prof.gq=null; } },
+  pmBegin(G){ const q=gl.createQuery(); gl.beginQuery(G.ext.TIME_ELAPSED_EXT,q); G.open=q; },
+  pmClose(G,lab){ if(!G.open) return; gl.endQuery(G.ext.TIME_ELAPSED_EXT); G.pend.push({q:G.open,lab}); G.open=null; },
+  pmPoll(G){ const dis=gl.getParameter(G.ext.GPU_DISJOINT_EXT); while(G.pend.length){ const p=G.pend[0]; if(!gl.getQueryParameter(p.q,gl.QUERY_RESULT_AVAILABLE)) break; G.pend.shift();
+      if(!dis){ G.acc[p.lab]=(G.acc[p.lab]||0)+gl.getQueryParameter(p.q,gl.QUERY_RESULT)/1e6; G.n[p.lab]=(G.n[p.lab]||0)+1; } gl.deleteQuery(p.q); } },
+  pm0(){ const R=this.prof; if(!R||!R.on) return; if(R.gq){ this.pmGq(G=>{ if(!G.drain) this.pmBegin(G); }); if(R.gq){ R.t0=performance.now(); return; } } this.pmSync(); R.t0=performance.now(); },
   pmSync(){ const R=this.prof, fb=gl.getParameter(gl.FRAMEBUFFER_BINDING); gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,R.px||(R.px=new Uint8Array(4))); gl.bindFramebuffer(gl.FRAMEBUFFER,fb); },
-  pm(lab){ const R=this.prof; if(!R||!R.on||R.t0==null) return; this.pmSync(); const now=performance.now(); R.acc[lab]=(R.acc[lab]||0)+now-R.t0; R.t0=now; },
-  pmEnd(){ const R=this.prof; if(!R||!R.on) return; R.f=(R.f||0)+1; if(R.f>=30){ R.on=false; R.n=R.f; const E=Object.entries(R.acc).map(([k,v])=>[k,v/R.f]), tot=E.reduce((a,b)=>a+b[1],0);
+  pm(lab){ const R=this.prof; if(!R||!R.on||R.t0==null) return; if(R.gq){ this.pmGq(G=>{ if(!G.drain){ this.pmClose(G,lab); this.pmBegin(G); } }); if(R.gq){ const now=performance.now(); R.acc[lab]=(R.acc[lab]||0)+now-R.t0; R.t0=now; return; } } this.pmSync(); const now=performance.now(); R.acc[lab]=(R.acc[lab]||0)+now-R.t0; R.t0=now; },
+  pmEnd(){ const R=this.prof; if(!R||!R.on) return;
+    if(R.gq){ let done=false; this.pmGq(G=>{ this.pmClose(G,'frame end'); this.pmPoll(G); if(!G.drain){ R.f=(R.f||0)+1; if(R.f>=30) G.drain=1; return; } G.drain++; if(G.pend.length&&G.drain<90) return;
+        const E=Object.entries(G.acc).filter(([k])=>k!=='frame end').map(([k,v])=>[k,v/(G.n[k]||1)]), tot=E.reduce((a,b)=>a+b[1],0); R.on=false; R.n=R.f;
+        R.res=E.map(([k,v])=>k+' '+v.toFixed(2)).join(' \u00b7 ')+' \u00b7 total '+tot.toFixed(2)+' \u00b7 gpu timers 1'; done=true; }); if(R.gq||done) return; }
+    R.f=(R.f||0)+1; if(R.f>=30){ R.on=false; R.n=R.f; const E=Object.entries(R.acc).map(([k,v])=>[k,v/R.f]), tot=E.reduce((a,b)=>a+b[1],0);
       R.res=E.map(([k,v])=>k+' '+v.toFixed(1)).join(' \u00b7 ')+' \u00b7 total '+tot.toFixed(1); } },
-  profStart(){ this.prof={on:true,f:0,acc:{},res:this.prof&&this.prof.res||''}; },
+  profStart(){ const ext=gl.getExtension('EXT_disjoint_timer_query_webgl2'); this.prof={on:true,f:0,acc:{},res:this.prof&&this.prof.res||'',gq:ext?{ext,open:null,pend:[],acc:{},n:{},drain:0}:null}; },
   spotNext(P){ P.spot=GE_SPOTS[(GE_SPOTS.indexOf(P.spot)+1)%GE_SPOTS.length]; if(this.spotBtn) this.spotBtn.textContent=this.spotLabel(P); return P.spot; },
   spotLabel(P){ return ['Light','Torch','Beam','Gobo'][Math.max(0,GE_SPOTS.indexOf(P.spot))]; },
 

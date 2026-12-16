@@ -39,6 +39,7 @@ const SEAB_FS=()=>GE_HEAD+`in vec3 vW,vN,vOP,vON; in vec4 vCol,vDet; in vec2 vUV
     if(!gl_FrontFacing) n=-n;
     float wet=1.-smoothstep(0.,.55,vW.y-vWL); if(uMat!=8&&uMat!=9){ alb*=mix(1.,.72,wet); rough=mix(rough,rough*.5,wet); }   /* a dark, glossy band where the sea has just been */
     int ci; float sh=geShadow(vW,n,ci), nl=max(dot(n,uSunL),0.), nv=max(dot(n,V),.02); vec3 H=normalize(uSunL+V); float nh=max(dot(n,H),0.), lh=max(dot(uSunL,H),.05);
+    vec3 dn=fwidth(n); rough=min(1.,sqrt(rough*rough+min(2.*dot(dn,dn),.18)));   /* specular anti-aliasing */
     vec3 F0=mix(vec3(.04),alb,metal); float a=max(rough*rough,.0036); vec3 Fh=F0+(1.-F0)*pow(1.-lh,5.), Fr=F0+(max(vec3(1.-rough),F0)-F0)*pow(1.-nv,5.), amb=mix(uAmbG,uAmbS,n.y*.5+.5), R=reflect(-V,n);
     vec3 spec=uSunC*sh*nl*ggx(nh,a)/(4.*lh*lh);
     if(uMat==8){ float Fg=.04+.96*pow(1.-nv,5.); vec3 refl=env(R,.02)*Fg+spec*Fg, body=(uSunC*nl*sh*.3+amb)*uTint; float al=clamp(uBaseCol.a+(1.-uBaseCol.a)*Fg+dot(refl,vec3(.2126,.7152,.0722))*.3,.04,1.);

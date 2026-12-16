@@ -63,7 +63,7 @@ Top-level names: `GE_SET_PLAYER_PHYSICS`
 ## `engine/renderer/settings.js` — 1 KB
 renderer: the part of  that belongs to this system
 
-Top-level names: `GE_SET_LENS_ENGINE`
+Top-level names: `GE_CBLIND`, `GE_GRADES`, `GE_SET_LENS_ENGINE`
 
 
 ## `engine/sky/settings.js` — 1 KB
@@ -115,7 +115,7 @@ Top-level names: `GameEngine`
 
 - `init()` 
 
-## `engine/renderer/shaders.js` — 17 KB
+## `engine/renderer/shaders.js` — 18 KB
 renderer: the part of  that belongs to this system
 
 
@@ -436,13 +436,17 @@ Top-level names: `GE_CL_PAL`, `GE_FOS_GLSL`, `GE_ORBCTL`, `GE_ORBFX`, `GE_ORBFX_
 - `orbNext(P,d)` 
 - `orbTick(dt,P)` 
 
-## `engine/lighting/ge_lights.js` — 14 KB
+## `engine/lighting/ge_lights.js` — 16 KB
 light shafts (screen-space and volumetric), player spot lights, atmospheric sky
 
 - `lightsInit()` 
 - `spotU(P)` 
 - `obShaftU(P,eye,cam,zoom,aspect)` 
-- `pm0()` — timing each pass on the device itself (iPhone browsers have no GPU timer queries): while on, each mark waits f
+- `pmGq(f)` — GPU timers (EXT_disjoint_timer_query_webgl2), where the browser has them: each pass gets its own query, read a
+- `pmBegin(G)` 
+- `pmClose(G,lab)` 
+- `pmPoll(G)` 
+- `pm0()` 
 - `pmSync()` 
 - `pm(lab)` 
 - `pmEnd()` 
@@ -960,6 +964,16 @@ camera: the part of  that belongs to this system
 - `walk(G,P,eye,ta)` 
 - `report()` 
 
+## `engine/renderer/pe_grade.js` — 4 KB
+renderer: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `frame(G,P)` 
+- `look(c,gi)` 
+- `shift(c,ci)` 
+- `bake(gi,ci)` 
+
 ## `engine/core/pe_commands.js` — 5 KB
 core: the part of  that belongs to this system
 
@@ -973,7 +987,7 @@ core: the part of  that belongs to this system
 ## `engine/main.js` — 2 KB
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 
-Top-level names: `Assets`, `Boat`, `BoatWake`, `Cmd`, `Lens`, `Models`, `OcSurf`, `PELog`, `Sea`, `SeaSprayFx`, `Sound`, `Spatial`, `Tiers`
+Top-level names: `Assets`, `Boat`, `BoatWake`, `Cmd`, `Grade`, `Lens`, `Models`, `OcSurf`, `PELog`, `Sea`, `SeaSprayFx`, `Sound`, `Spatial`, `Tiers`
 
 
 ## `new_effects68.js` — 7 KB

@@ -419,6 +419,10 @@
   "system": "camera"
  },
  {
+  "file": "engine/renderer/pe_grade.js",
+  "system": "renderer"
+ },
+ {
   "file": "engine/core/pe_commands.js",
   "system": "core"
  },
