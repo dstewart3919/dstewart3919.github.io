@@ -2,7 +2,7 @@
 cross-section shape (hull below the deck line, scaled into each station). Towers / bridges above the deck line become their own lofts."""
 import numpy as np, cv2
 from scipy.ndimage import median_filter
-from tmpl_jet3 import _blur, _symm, _runs, _slab
+from tmpl_jet3 import _blur, _symm, _runs, _slab, _poly, _pod
 
 def _sm(a, k=5, b=1.5): return _blur(median_filter(np.asarray(a, float), size=max(3, int(k) | 1), mode='nearest'), b)
 
@@ -13,6 +13,81 @@ def _loft(Z, rings, ns):
     c0 = len(V); V = np.vstack([V, V[:ns].mean(0), V[-ns:].mean(0)])
     for j in range(ns): F.append((c0, (j + 1) % ns, j, -1)); F.append((c0 + 1, (nz - 1) * ns + j, (nz - 1) * ns + (j + 1) % ns, -1))
     return V, np.array(F, int)
+
+PK = dict(slot='MAT_V01_hull_paint', paint='project', best_facing=True, min_dot=0.3, erode=3, second_min=0.6, thr=dict(side=0.4, top=0.3, under=0.3, front=0.5, back=0.5))
+
+def _front_arms(sh, lo=0.5, hi=0.85):
+    """front view: slopes (dy/dx) of the topmost and bottommost runs across the outer columns (X-wing arms, wing droop)"""
+    F = sh.v['front']; Fm = F['m'] > 0; xc = 0.5 * (F['x0'] + F['x1']); hs = 0.5 * (F['x1'] - F['x0']); pts = {1: [], -1: []}
+    for c in range(F['x0'], F['x1'] + 1):
+        d = abs(c - xc) / hs
+        if not (lo < d < hi): continue
+        rr = _runs(Fm[:, c])
+        if len(rr) < 1: continue
+        x_ = abs(sh.front_m(c, 0)[0]); pts[1].append((x_, sh.front_m(0, 0.5 * (rr[0][0] + rr[0][1]))[1])); pts[-1].append((x_, sh.front_m(0, 0.5 * (rr[-1][0] + rr[-1][1]))[1]))
+    out = {}
+    for k, P in pts.items():
+        P = np.array(P)
+        if len(P) > 4: out[k] = float(np.polyfit(P[:, 0], P[:, 1], 1)[0])
+    return out
+
+def _xwing(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW):
+    """X-wing: the plan holds two blade lobes per side (one is the upper wing, one the lower). Each lobe's outline (minus its tip pylon)
+    becomes a thin slab, rising / falling at the front view's arm slope; the long thin run at the tip becomes a lathed pylon"""
+    from scipy import ndimage
+    o = dict(spec['xwing']) if isinstance(spec['xwing'], dict) else {}; r = sh.reg; L = r.L; T = sh.v['top']; Tm = T['m'] > 0
+    vv, cc = np.nonzero(Tm); zz, xx = sh.top_m(cc, vv); hw = np.interp(zz, Z, HW) * o.get('core_k', 1.1)
+    side = 1.0                                                                          # one side's lobes (the plan is symmetrised), mirrored
+    wm = np.zeros(Tm.shape, np.uint8); s_ = (xx * side) > hw; wm[vv[s_], cc[s_]] = 1
+    n, lb, st, _ = cv2.connectedComponentsWithStats(wm, 8)
+    if n < 2: meas['xwing_fail'] = 0; return
+    m0 = lb == 1 + int(np.argmax(st[1:, 4])); v_, c_ = np.nonzero(m0); z_, x_ = sh.top_m(c_, v_); x_ = np.abs(x_)
+    xr0 = float(np.median(HW)); xo = x_ > xr0 + o.get('split_at', 0.45) * (x_.max() - xr0)       # outer pixels: the two blades are apart there
+    zs_ = np.sort(z_[xo]); g_ = np.argmax(np.diff(zs_)); zc_ = 0.5 * (zs_[g_] + zs_[g_ + 1]); fits = []
+    for sel in (xo & (z_ < zc_), xo & (z_ >= zc_)): fits.append(np.polyfit(x_[sel], z_[sel], 1))          # each blade's centre line z(x)
+    d0 = np.abs(z_ - np.polyval(fits[0], x_)); d1 = np.abs(z_ - np.polyval(fits[1], x_)); lobes = []
+    for kk_, sel in enumerate((d0 <= d1, d0 > d1)):
+        m_ = np.zeros_like(m0); m_[v_[sel], c_[sel]] = True; m_ = cv2.morphologyEx(m_.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)) > 0
+        vq, cq = np.nonzero(m_); zq, xq = sh.top_m(cq, vq); lobes.append((float(np.mean(zq)), m_, zq, np.abs(xq)))
+    meas['xwing_split_z'] = round(float(zc_), 2)
+    lobes.sort(key=lambda q: q[0]); sl = _front_arms(sh); su = abs(sl.get(1, 0.6)); sd_ = abs(sl.get(-1, 0.6))
+    if sd_ < 0.6 * su: sd_ = su                                                         # legs / gear under the body spoil the lower arms: mirror the upper slope
+    if o.get('deg') is not None: su = sd_ = np.tan(np.radians(o['deg']))
+    meas['xwing_slope'] = [round(su, 2), round(sd_, 2)]; tw = o.get('t', 0.012) * L
+    up_rear = o.get('upper', 'rear') == 'rear'
+    for k_, (zm, m_, z_, x_) in enumerate(lobes):
+        upper = (k_ == 0) == up_rear; slope = su if upper else -sd_
+        xr_ = float(np.interp(zm, Z, HW)); yr_ = float(np.interp(zm, Z, 0.5 * (TOP + BOT))) + (0.15 if upper else -0.15) * float(np.interp(zm, Z, TOP - BOT))
+        xmax = float(x_.max()); xb = np.round((xmax - x_) / (r.st)).astype(int); ext = np.bincount(xb, minlength=xb.max() + 1)     # z extent per row from the tip inward
+        chord = float(np.median(ext[len(ext) // 3: 2 * len(ext) // 3])); pr = 0
+        hi_ = np.nonzero(ext[:min(len(ext), int(o.get('pylon_rows', 25)))] > o.get('pylon_k', 1.4) * chord)[0]; pr = int(hi_.max()) + 1 if len(hi_) >= 3 else 0   # the pod rows at the tip
+        bm = m_.copy()
+        if pr >= 2:
+            pz_ = z_[xb < pr]; prad = max(0.5 * pr * r.st, 0.006 * L); xp = xmax - 0.5 * pr * r.st
+            for sd in (1, -1):
+                kk = 'pyl%d%s' % (k_, 'r' if sd > 0 else 'l'); meshes[kk] = _pod(sd * xp, yr_ + slope * (xp - xr_), float(pz_.min()), float(pz_.max()), prad)
+                parts.append(dict(name=kk, base={'type': 'mesh', 'key': kk}, smooth=40, **PK))
+                if o.get('barrel'):                                                   # gun barrel ahead of the pod (thin, often lost by the segmenter)
+                    kb = kk + 'b'; z1_ = float(pz_.max()); meshes[kb] = _pod(sd * xp, yr_ + slope * (xp - xr_), z1_ - 0.2 * prad, z1_ + o['barrel'] * L, o.get('barrel_r', 0.3) * prad, ns=10, nl=6)
+                    parts.append(dict(name=kb, base={'type': 'mesh', 'key': kb}, smooth=40, **PK))
+            vb, cb = np.nonzero(m_); bm[vb[xb < pr], cb[xb < pr]] = False
+        P = _poly(bm, o.get('eps', 1.5))
+        if P is None: continue
+        zx = [sh.top_m(u, v) for u, v in P]; zx = [(z, max(abs(x), xr_ * 0.6)) for z, x in zx]
+        for sd in (1, -1):
+            kk = 'xw%d%s' % (k_, 'r' if sd > 0 else 'l')
+            meshes[kk] = _slab(zx, lambda z, x, oo, sd=sd, slope=slope: (sd * x, yr_ + slope * (x - xr_) + oo, z), tw)
+            parts.append(dict(name=kk, base={'type': 'mesh', 'key': kk}, bevel=dict(w=0.3 * tw, seg=1, angle=35), **PK))
+        meas.setdefault('xwing_lobes', []).append(dict(z=round(zm, 2), upper=upper, pylon_rows=int(pr), chord_px=round(chord, 1)))
+
+def _extras(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW):
+    if spec.get('xwing'): _xwing(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW)
+    return parts, meshes, meas
+
+def _bridge(A, Z, a, b):
+    u = (Z - Z.min()) / np.ptp(Z); m = (u > a) & (u < b); i0 = np.nonzero(m)[0]
+    if not len(i0): return A
+    lo, hi = max(i0[0] - 1, 0), min(i0[-1] + 1, len(Z) - 1); A = A.copy(); A[m] = np.interp(Z[m], [Z[lo], Z[hi]], [A[lo], A[hi]]); return A
 
 def _plan_slab(sh, spec, Z, TOP, BOT, HW, meas):
     """flat craft (delta, manta, claws): the plan outline as a lens-section slab. Thickness per station from the side view, falling from the
@@ -62,6 +137,14 @@ def parts(sh, spec):
         rr = np.nonzero(Tm[:, c])[0]
         if len(rr): z_, xa = sh.top_m(c, rr.min()); _, xb = sh.top_m(c, rr.max()); pz.append(z_); pw.append(0.5 * abs(xb - xa))
     pz = np.array(pz); o = np.argsort(pz); pz = pz[o]; pw = _sm(np.array(pw)[o], spec.get('hw_med', 0.02) * len(pw), 1.5)
+    if spec.get('plan_core'):                                                           # wings joined to the body in plan: the centre run only, wing-root columns bridged
+        pc = []; yc_ = 0.5 * (T['y0'] + T['y1'])
+        for c in range(T['x0'], T['x1'] + 1):
+            rr_ = [w for w in _runs(Tm[:, c]) if w[0] - 2 <= yc_ <= w[1] + 2]
+            if rr_: z_, xa = sh.top_m(c, rr_[0][0]); _, xb = sh.top_m(c, rr_[0][1]); pc.append((z_, 0.5 * abs(xb - xa)))
+        pc = np.array(sorted(pc)); ok_ = pc[:, 1] < spec['plan_core'] * np.median(pc[:, 1]); bi_ = np.nonzero(~ok_)[0]
+        if len(bi_): ok_[bi_.min():bi_.max() + 1] = False                              # the whole wing-root span
+        pz = pc[:, 0]; pw = _sm(np.interp(pz, pz[ok_], pc[ok_, 1]), 5, 1.5)
     # front: half-width per height
     F = sh.v['front']; Fm = F['m'] > 0; fy, fw = [], []
     for q in range(F['y0'], F['y1'] + 1):
@@ -79,7 +162,15 @@ def parts(sh, spec):
     # stations
     nz = spec.get('stations', 120); z0, z1 = max(sz.min(), pz.min()), min(sz.max(), pz.max()); uu = np.linspace(0, 1, nz)
     Z = z0 + (z1 - z0) * (0.5 - 0.5 * np.cos(np.pi * uu)); TOP = np.interp(Z, sz, st); BOT = np.interp(Z, sz, sb); HW = np.maximum(np.interp(Z, pz, pw), 0.004 * L)
-    if spec.get('plan_slab'): return _plan_slab(sh, spec, Z, TOP, BOT, HW, meas)
+    for k_, A_ in (('bridge_top', 'T'), ('bridge_bot', 'B')):
+        for ab in (spec.get(k_) or []):
+            if A_ == 'T': TOP = _bridge(TOP, Z, *ab)
+            else: BOT = _bridge(BOT, Z, *ab)
+    uq_ = (Z - Z.min()) / np.ptp(Z)                                                     # hand-set keel floor / roof caps over a u range (gear, pylons, wings in the side view)
+    for a_, b_, y_ in (spec.get('clamp_bot') or []): m_ = (uq_ >= a_) & (uq_ <= b_); BOT[m_] = np.maximum(BOT[m_], y_)
+    for a_, b_, y_ in (spec.get('clamp_top') or []): m_ = (uq_ >= a_) & (uq_ <= b_); TOP[m_] = np.minimum(TOP[m_], y_)
+    if spec.get('clamp_bot') or spec.get('clamp_top'): TOP = _sm(TOP, 5, 1.5); BOT = _sm(BOT, 5, 1.5)
+    if spec.get('plan_slab'): return _extras(sh, spec, *_plan_slab(sh, spec, Z, TOP, BOT, HW, meas), Z, TOP, BOT, HW)
     sails = []
     if spec.get('sail_u'):                                                              # solar sails / canted fins standing on the hull: bridge the top line under them, keep their side outline
         a_, b_ = spec['sail_u']; m_ = (uu > a_) & (uu < b_); i0 = np.nonzero(m_)[0]
@@ -160,4 +251,4 @@ def parts(sh, spec):
             rs.append([(x, y, Z[i]) for x, y in zip(ws, ys)] + [(-x, y, Z[i]) for x, y in zip(ws[::-1], ys[::-1])])
         k = 'sup%d' % ks; meshes[k] = _loft(Z[idx], rs, 2 * ne); parts.append(dict(name=k, base={'type': 'mesh', 'key': k}, smooth=spec.get('smooth', 35), **pk)); ks += 1
     meas.update(sup=ks, hull_w=round(float(2 * HW.max()), 2), hull_h=round(float((HT - BOT).max()), 2), top=round(float(TOP.max()), 2), fus_h=float((HT - BOT).max()), spine=float(yd))
-    return parts, meshes, meas
+    return _extras(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW)
