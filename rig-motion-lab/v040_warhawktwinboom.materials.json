@@ -1,0 +1,471 @@
+{
+ "model": "v040_warhawktwinboom",
+ "status": "for when material support is added to the viewer",
+ "about": "One GLB material per slot, named by its stable ID (the same IDs on every vehicle). Each carries the sheet atlas (TEXCOORD_0), the normal map, the height map for parallax occlusion mapping (extras.parallax) and the emissive map (emissiveTexture/emissiveFactor, KHR_materials_emissive_strength); faces no sheet view sees squarely use a flat patch of their part colour in the atlas strip, so nothing is smeared.",
+ "parallax": {
+  "method": "parallax-texture-generator photo path (pbr.height_map): luminance band-pass + silhouette edge fall-off",
+  "depth": 0.003,
+  "units": "share of the atlas (UV)",
+  "whiteIsHigh": true
+ },
+ "textureDir": "textures/v040_warhawktwinboom/",
+ "textures": {
+  "albedo": "albedo.webp",
+  "height": "height.webp",
+  "normal": "normal.webp",
+  "emissive": "emissive.webp",
+  "emissive_mask": "emissive_mask.png"
+ },
+ "atlas": {
+  "width": 1280,
+  "height": 1472,
+  "layout": "the five-view sheet itself, plus a strip of flat part colours at the bottom"
+ },
+ "emissiveCoverage": 0.0,
+ "slots": [
+  {
+   "id": "MAT_V01_hull_paint",
+   "glbMaterial": "MAT_V01_hull_paint",
+   "triangles": 4634,
+   "description": "painted hull, armour, body panels (sheet colour where a view sees the face squarely, else the part colour)",
+   "pbr": {
+    "baseColorTexture": "albedo.webp",
+    "metallic": 0.25,
+    "roughness": 0.55,
+    "normalTexture": "normal.webp",
+    "heightTexture": "height.webp",
+    "parallaxDepth": 0.003,
+    "emissiveTexture": "emissive.webp",
+    "emissiveFactor": [
+     0,
+     0,
+     0
+    ],
+    "emissiveStrength": 0
+   }
+  },
+  {
+   "id": "MAT_V02_glass",
+   "glbMaterial": "MAT_V02_glass",
+   "triangles": 302,
+   "description": "canopy, windscreen, windows, vision blocks",
+   "pbr": {
+    "baseColorTexture": "albedo.webp",
+    "metallic": 0.0,
+    "roughness": 0.06,
+    "normalTexture": "normal.webp",
+    "heightTexture": "height.webp",
+    "parallaxDepth": 0.003,
+    "emissiveTexture": "emissive.webp",
+    "emissiveFactor": [
+     0,
+     0,
+     0
+    ],
+    "emissiveStrength": 0
+   }
+  }
+ ],
+ "sheet": "v040",
+ "name": "Warhawk Twin-Boom",
+ "category": "jets",
+ "template": "tmpl_jet3",
+ "measurements": {
+  "fus_plan_w": 2.538,
+  "axis_shift_max": 1.068,
+  "fus_w_rear": 0.711,
+  "prof": [
+   [
+    -8.97,
+    3.43,
+    0.6,
+    0.43
+   ],
+   [
+    -8.32,
+    3.43,
+    0.65,
+    0.46
+   ],
+   [
+    -7.57,
+    3.43,
+    0.71,
+    0.5
+   ],
+   [
+    -6.72,
+    3.43,
+    0.77,
+    0.55
+   ],
+   [
+    -5.78,
+    3.43,
+    0.84,
+    0.6
+   ],
+   [
+    -4.75,
+    3.43,
+    0.92,
+    0.65
+   ],
+   [
+    -3.66,
+    3.43,
+    1.0,
+    0.71
+   ],
+   [
+    -2.51,
+    3.49,
+    1.02,
+    0.71
+   ],
+   [
+    -1.32,
+    3.57,
+    1.02,
+    0.71
+   ],
+   [
+    -0.12,
+    3.65,
+    1.02,
+    0.71
+   ],
+   [
+    1.09,
+    3.73,
+    1.01,
+    0.71
+   ],
+   [
+    2.28,
+    3.81,
+    1.02,
+    0.71
+   ],
+   [
+    3.44,
+    3.89,
+    1.01,
+    0.71
+   ],
+   [
+    4.54,
+    3.93,
+    1.02,
+    0.71
+   ],
+   [
+    5.58,
+    3.94,
+    1.0,
+    0.71
+   ],
+   [
+    6.54,
+    3.85,
+    0.91,
+    0.73
+   ],
+   [
+    7.4,
+    3.8,
+    0.8,
+    0.74
+   ],
+   [
+    8.17,
+    3.81,
+    0.51,
+    0.47
+   ],
+   [
+    8.83,
+    3.81,
+    0.09,
+    0.09
+   ]
+  ],
+  "wing_all": [
+   [
+    25298,
+    186,
+    0.46
+   ],
+   [
+    5285,
+    95,
+    0.24
+   ],
+   [
+    5285,
+    95,
+    0.24
+   ],
+   [
+    25298,
+    186,
+    0.46
+   ]
+  ],
+  "wing_poly": [
+   [
+    [
+     1.5,
+     -6.4
+    ],
+    [
+     1.5,
+     -5.4
+    ],
+    [
+     1.7,
+     -5.4
+    ],
+    [
+     1.7,
+     -5.1
+    ],
+    [
+     1.6,
+     -4.4
+    ],
+    [
+     1.8,
+     -4.1
+    ],
+    [
+     1.8,
+     -3.6
+    ],
+    [
+     2.3,
+     -3.3
+    ],
+    [
+     2.5,
+     -2.5
+    ],
+    [
+     2.5,
+     -0.0
+    ],
+    [
+     -4.3,
+     -0.0
+    ],
+    [
+     -4.3,
+     -1.4
+    ],
+    [
+     -3.4,
+     -1.9
+    ],
+    [
+     -3.4,
+     -2.1
+    ],
+    [
+     -4.3,
+     -2.2
+    ],
+    [
+     -4.3,
+     -3.0
+    ],
+    [
+     -1.8,
+     -3.1
+    ],
+    [
+     -0.9,
+     -6.5
+    ],
+    [
+     0.9,
+     -6.6
+    ]
+   ],
+   [
+    [
+     -8.3,
+     -3.4
+    ],
+    [
+     -7.4,
+     -3.4
+    ],
+    [
+     -6.4,
+     -2.8
+    ],
+    [
+     -6.4,
+     -0.0
+    ],
+    [
+     -8.3,
+     -0.0
+    ]
+   ],
+   [
+    [
+     -6.4,
+     -0.0
+    ],
+    [
+     -6.4,
+     2.9
+    ],
+    [
+     -7.4,
+     3.4
+    ],
+    [
+     -8.3,
+     3.5
+    ],
+    [
+     -8.3,
+     -0.0
+    ]
+   ],
+   [
+    [
+     2.5,
+     -0.0
+    ],
+    [
+     2.5,
+     2.6
+    ],
+    [
+     2.4,
+     3.3
+    ],
+    [
+     2.2,
+     3.5
+    ],
+    [
+     1.8,
+     3.6
+    ],
+    [
+     1.6,
+     4.5
+    ],
+    [
+     1.7,
+     5.2
+    ],
+    [
+     1.7,
+     5.4
+    ],
+    [
+     1.5,
+     5.5
+    ],
+    [
+     1.5,
+     6.4
+    ],
+    [
+     1.1,
+     6.6
+    ],
+    [
+     -0.9,
+     6.6
+    ],
+    [
+     -1.8,
+     3.2
+    ],
+    [
+     -4.3,
+     3.1
+    ],
+    [
+     -4.3,
+     2.2
+    ],
+    [
+     -3.4,
+     2.1
+    ],
+    [
+     -3.4,
+     1.9
+    ],
+    [
+     -4.3,
+     1.5
+    ],
+    [
+     -4.3,
+     -0.0
+    ]
+   ]
+  ],
+  "wing_dbg": [
+   [
+    -0.4,
+    -3.5,
+    25298,
+    false
+   ],
+   [
+    -7.4,
+    -1.9,
+    5285,
+    true
+   ],
+   [
+    -7.4,
+    2.0,
+    5285,
+    true
+   ],
+   [
+    -0.3,
+    3.5,
+    25298,
+    false
+   ]
+  ],
+  "boom_cand": 194,
+  "boom_xb": 2.621,
+  "boom_top": 3.241,
+  "booms": [
+   2.62,
+   0.69,
+   1.11,
+   -8.27,
+   2.47
+  ],
+  "pods": [],
+  "wings": 4,
+  "fins": 2,
+  "fin_cant": [
+   0.0,
+   0.0
+  ],
+  "dihedral": [
+   0.0,
+   0.0
+  ],
+  "fus_w": 0.711,
+  "fus_h": 2.031,
+  "spine": 4.538,
+  "canopy": 5.082,
+  "stations": 110,
+  "glass_tris": 302
+ }
+}

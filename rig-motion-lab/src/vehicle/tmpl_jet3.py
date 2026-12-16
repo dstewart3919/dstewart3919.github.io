@@ -89,6 +89,18 @@ def _symm(V):
     Ms = (M | M[src]) if V.get('_mirror') else (M & M[src]); ys, xs = np.nonzero(Ms)
     if len(ys) > 0.6 * M.sum(): V['m'] = Ms.astype(M.dtype); V.update(y0=ys.min(), y1=ys.max())
 
+def _unfill(sh, T, Tm, spec):
+    """plan mask minus the plain backdrop that the hole fill closed (gaps between twin booms and the body)"""
+    im_ = sh.img.astype(np.float32); ys0, ys1, xs0, xs1 = T['y0'], T['y1'], T['x0'], T['x1']; pad_ = 20
+    box_ = im_[max(ys0 - pad_, 0):ys1 + pad_, max(xs0 - pad_, 0):xs1 + pad_]; bm_ = sh.fg[max(ys0 - pad_, 0):ys1 + pad_, max(xs0 - pad_, 0):xs1 + pad_] == 0
+    bgc = np.median(box_[bm_], 0) if bm_.any() else np.median(box_.reshape(-1, 3), 0)
+    g_ = cv2.GaussianBlur(cv2.cvtColor(sh.img, cv2.COLOR_BGR2GRAY).astype(np.float32), (0, 0), 1.5); tex_ = cv2.blur(np.abs(cv2.Laplacian(g_, cv2.CV_32F)), (5, 5))
+    bgpix = (np.abs(im_ - bgc).max(2) < spec.get('boom_bgthr', 14)) & (tex_ < spec.get('boom_tex', 1.5))
+    if spec.get('wing_dump'): cv2.imwrite('/tmp/bgpix.png', np.dstack([bgpix * 255, (Tm > 0) * 120, (np.abs(im_ - bgc).max(2) < 40) * 255]).astype(np.uint8)); print('UNFILL bgc', bgc, im_.shape, float(np.median(tex_)))
+    Tm = ((Tm > 0) & ~cv2.morphologyEx(bgpix.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)).astype(bool)).astype(np.uint8)   # the gaps between booms and body are backdrop the hole fill closed
+    if spec.get('unfill_symm', True): V2 = dict(T, m=Tm); _symm(V2); Tm = V2['m'].astype(np.uint8)   # the ground shadow fills one gap: keep what both halves agree on
+    return Tm
+
 def _pod(xc, yc, z0, z1, rad, ns=18, nl=16, boom=0.0):
     """lathed nacelle / store along z: rounded nose at z1 (front), straight barrel, tail eased to 70 % with a flat nozzle cap"""
     t = np.linspace(0, 1, nl); nose = 0.22
@@ -233,12 +245,14 @@ def parts(sh, spec):
     T = sh.v['top']; Tm = T['m'].copy(); H_, W_ = Tm.shape; ys_, xs_ = np.nonzero(Tm)
     zz = np.array([sh.top_m(u, 0)[0] for u in range(W_)]); xx = np.array([sh.top_m(T['x0'], v)[1] for v in range(H_)])
     HWp = np.interp(zz, Z, HW, left=0, right=0)
+    if spec.get('booms_plan') or spec.get('unfill'): Tm = _unfill(sh, T, Tm, spec)
     if spec.get('wing_band'):                                                          # plan-based thin bodies: cut the wings off at the plan's own fuselage edge, about the plan body's mid line
         mids_ = [0.5 * (xx[np.nonzero(Tm[:, c])[0]].min() + xx[np.nonzero(Tm[:, c])[0]].max()) for c in range(W_) if Tm[:, c].any() and np.ptp(xx[np.nonzero(Tm[:, c])[0]]) < 1.5 * meas.get('fus_plan_w', 2 * Wf)]
         if mids_: xx = xx - float(np.median(mids_)); meas['plan_mid'] = round(float(np.median(mids_)), 3)
         HWp = np.interp(zz, Z, HW, left=HW[0], right=HW[-1]); HWp = np.maximum(HWp, float(spec['wing_band']) * 0.5 * meas.get('fus_plan_w', 2 * Wf) / 0.8)
     out = Tm & (np.abs(xx)[:, None] > 0.8 * HWp[None, :]); out = cv2.morphologyEx(out.astype(np.uint8), cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
     ks = max(int(0.035 * span_px(Tm)), 5); out = cv2.morphologyEx(out, cv2.MORPH_OPEN, np.ones((ks, 1), np.uint8))   # stores / pylons: narrow across the span
+    if spec.get('wing_cut_strips'): cnt_ = out.sum(0); out[:, cnt_ < spec['wing_cut_strips'] * cnt_.max()] = 0   # boom strips joining wing and tailplane: cut so the tailplane is its own piece
     span = max(np.ptp(xx[ys_]), 1e-6); tot = out.sum(); wings = []
     if spec.get('wing_dump'): cv2.imwrite('/tmp/wingdump_%s.png' % spec.get('_id', 'x'), np.dstack([Tm.astype(np.uint8) * 120, out.astype(np.uint8) * 255, (np.abs(xx)[:, None] < 0.05 * np.ones((1, W_))).astype(np.uint8) * 255]))
     n_, lb, st, _ = cv2.connectedComponentsWithStats(out, 8)
@@ -327,6 +341,29 @@ def parts(sh, spec):
             for sd in (1, -1):
                 k = 'pod%d%s' % (k_, 'r' if sd > 0 else 'l'); meshes[k] = _pod(sd * ax, yc_, za, zb, 0.5 * d, boom=spec.get('pod_boom', 0.0))
                 parts.append(dict(name=k, base={'type': 'mesh', 'key': k}, smooth=40, **pk))
+    if spec.get('booms_plan'):                                                         # twin-boom craft: in plan the booms are long narrow strips either side of the body behind the wing
+        uz_ = (zz - z0) / max(z1 - z0, 1e-6); cand_ = []
+        if spec.get('wing_dump'): cv2.imwrite('/tmp/boomdump.png', Tm * 255)
+        lo_b, hi_b = spec.get('boom_u', (0.12, 0.4))
+        for c in np.nonzero((uz_ > lo_b) & (uz_ < hi_b))[0]:
+            for p, q in _runs(Tm[:, c] > 0):
+                xm_ = 0.5 * (xx[p] + xx[q]); wd_ = abs(xx[q] - xx[p])
+                if abs(xm_) > 1.3 * max(HWp[c], 1e-6) + 0.5 * wd_ and wd_ < 0.12 * span: cand_.append((abs(xm_), wd_))
+        meas['boom_cand'] = len(cand_)
+        if len(cand_) > 5:
+            cand_ = np.array(cand_); xb_ = float(np.median(cand_[:, 0])); wb_ = float(np.median(cand_[:, 1]))
+            rows_b = np.abs(np.abs(xx) - xb_) < 0.25 * wb_
+            cov_ = (Tm[rows_b] > 0).mean(0) > 0.5; rr_b = _runs(cov_)
+            cmid = int(np.nonzero((uz_ > lo_b) & (uz_ < hi_b))[0].mean())
+            rr_b = [w for w in rr_b if w[0] - 3 <= cmid <= w[1] + 3] or rr_b
+            a_, b_ = max(rr_b, key=lambda w: w[1] - w[0]); za_, zb_ = sorted((zz[a_], zz[b_]))
+            wcol = np.array([np.ptp(xx[np.nonzero(Tm[:, c] > 0)[0][np.abs(np.abs(xx[np.nonzero(Tm[:, c] > 0)[0]]) - xb_) < 1.5 * wb_]]) if (np.abs(np.abs(xx[np.nonzero(Tm[:, c] > 0)[0]]) - xb_) < 1.5 * wb_).sum() > 1 else 0 for c in range(min(a_, b_), max(a_, b_) + 1)])
+            rad_n = float(np.clip(0.5 * np.percentile(wcol, 90), 0.5 * wb_, 1.6 * wb_)); frac = float(spec.get('boom_frac', 0.4))
+            ybm = yw_root + spec.get('boom_dy', 0.0) * rad_n; meas['boom_xb'] = xb_; meas['boom_top'] = float(ybm + 0.4 * rad_n)
+            for sd in (1, -1):
+                k = 'boom%s' % ('r' if sd > 0 else 'l'); meshes[k] = _pod(sd * xb_, ybm, za_, zb_, rad_n, nl=24, boom=frac)
+                parts.append(dict(name=k, base={'type': 'mesh', 'key': k}, smooth=40, **pk))
+            meas['booms'] = [round(xb_, 2), round(wb_, 2), round(rad_n, 2), round(float(za_), 2), round(float(zb_), 2)]
     meas['pods'] = [[round(float(v_), 2) for v_ in q[:3]] for q in pods]
     # fins: back-view mask above the fuselage top at the tail; one line per connected piece
     ytail = float(np.max(YT[(Z - z0) / (z1 - z0) < 0.35])) if ((Z - z0) / (z1 - z0) < 0.35).any() else float(np.median(YT))
@@ -350,6 +387,7 @@ def parts(sh, spec):
     if spec.get('fin_view') == 'front' and finviews[1]: fins = finviews[1]
     if not fins: fins = [(np.array([0.0, 0.0]), 0.05 * hmid, float(np.median(YT)) + hmid)]
     if len(fins) > spec.get('fin_max', 2): fins = sorted(fins, key=lambda f: -f[2])[:spec.get('fin_max', 2)]
+    if spec.get('boom_fins') and meas.get('boom_xb'): w0_ = fins[0][1]; yt0_ = max(f[2] for f in fins); fins = [(np.array([sd * meas['boom_xb'], 0.0]), w0_, yt0_) for sd in (1, -1)]; spec = dict(spec, fin_center=False)   # twin booms: a fin on each boom
     # side profile above the tail top, rear half of the craft (no canopy)
     S2 = S.copy(); rows_s = np.arange(S2.shape[0]); ys2 = np.array([sh.side_m(x0, q)[1] for q in rows_s]); S2[ys2 < ytail - 0.12 * hmid, :] = 0
     zs2 = np.array([sh.side_m(c, 0)[0] for c in range(S2.shape[1])]); S2[:, (zs2 - z0) / (z1 - z0) > 0.5] = 0
@@ -364,6 +402,9 @@ def parts(sh, spec):
         hullp = cv2.convexHull(max(cs_, key=cv2.contourArea)); Pf = cv2.approxPolyDP(hullp, spec.get('fin_eps', 1.6), True)[:, 0, :].astype(float)   # fins are near-trapezoids
         if Pf is not None:
             zy = [sh.side_m(u, v) for u, v in Pf]
+            if spec.get('boom_fins') and meas.get('boom_top') is not None:      # fins on the booms: stretch the side-view fin down onto the boom top (keep its tip)
+                ys_f = np.array([y for _, y in zy]); yt_f, yb_f = ys_f.max(), ys_f.min(); bt_ = min(meas['boom_top'], yb_f)
+                zy = [(z, yt_f - (yt_f - y) * (yt_f - bt_) / max(yt_f - yb_f, 1e-6)) for z, y in zy]
             for i, (cf2, wid, ytop) in enumerate(fins):
                 t_ = float(np.clip(wid, 0.03 * hmid, 0.09 * hmid)); b_ = float(np.clip(cf2[1], -0.7, 0.7))
                 if spec.get('fin_center'): cf2 = np.array([0.0, 0.0]); b_ = 0.0
