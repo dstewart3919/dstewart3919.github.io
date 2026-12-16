@@ -138,6 +138,7 @@ def parts(sh, spec):
     n = len(zc); u = (zc - zc.min()) / max(np.ptp(zc), 1e-6)            # 0 = tail, 1 = nose
     if spec.get('hump_u'):                                                             # a nacelle / mast standing on the body in the side view: bridge the top line under it
         h0_, h1_ = spec['hump_u']; m_ = (u > h0_) & (u < h1_)
+        if spec.get('lift_fan') and m_.any(): meas['fan'] = [float(zc[m_].min()), float(zc[m_].max()), float(top[m_].max())]   # fan housing: z range and top before the bridge
         if m_.any() and (u <= h0_).any() and (u >= h1_).any():
             i0_ = np.nonzero(u <= h0_)[0][-1]; i1_ = np.nonzero(u >= h1_)[0][0]; top[m_] = np.interp(u[m_], [u[i0_], u[i1_]], [top[i0_], top[i1_]])
     spine = np.median(top[(u > 0.3) & (u < 0.55)]); canopy = top[u > 0.45].max() if (u > 0.45).any() else spine
@@ -414,6 +415,10 @@ def parts(sh, spec):
                     k = 'blade%s%d' % ('r' if sd > 0 else 'l', j_); meshes[k] = _blade(x_, yb_, zc_, np.pi / 2 + j_ * 2 * np.pi / 3 + (0.3 if sd > 0 else -0.3), 0.15 * d_['rad'], d_['rb'], 0.14 * d_['rb'], 0.03 * d_['rb'])
                     parts.append(dict(name=k, base={'type': 'mesh', 'key': k}, **pk))
         meas['tilt'] = [{k_: round(float(v_), 2) for k_, v_ in d_.items()} for d_ in tilt]
+    if spec.get('lift_fan') and meas.get('fan'):                                       # lift fan housing on the spine: a short drum, domed top
+        fz0, fz1, ftop = meas['fan']; rf = 0.5 * (fz1 - fz0) * spec.get('fan_r', 0.9); zf = 0.5 * (fz0 + fz1); ybase = float(np.interp(zf, Z, YC + HH)) - 0.25 * rf * 0.5
+        Vp, Fp = _pod(0.0, 0.0, ybase - 0.1 * rf, max(ftop, ybase + 0.2 * rf), rf, nl=8); meshes['fan'] = (np.c_[Vp[:, 0], Vp[:, 2], zf + Vp[:, 1]], Fp)
+        parts.append(dict(name='fan', base={'type': 'mesh', 'key': 'fan'}, smooth=40, **pk)); meas['fan_r'] = round(rf, 2)
     meas['pods'] = [[round(float(v_), 2) for v_ in q[:3]] for q in pods]
     # fins: back-view mask above the fuselage top at the tail; one line per connected piece
     ytail = float(np.max(YT[(Z - z0) / (z1 - z0) < 0.35])) if ((Z - z0) / (z1 - z0) < 0.35).any() else float(np.median(YT))
@@ -442,7 +447,7 @@ def parts(sh, spec):
     # side profile above the tail top, rear half of the craft (no canopy)
     S2 = S.copy(); rows_s = np.arange(S2.shape[0]); ys2 = np.array([sh.side_m(x0, q)[1] for q in rows_s]); S2[ys2 < ytail - 0.12 * hmid, :] = 0
     zs2 = np.array([sh.side_m(c, 0)[0] for c in range(S2.shape[1])]); S2[:, (zs2 - z0) / (z1 - z0) > 0.5] = 0
-    if spec.get('hump_u'): S2[:, ((zs2 - z0) / (z1 - z0) > spec['hump_u'][0] - 0.05) & ((zs2 - z0) / (z1 - z0) < spec['hump_u'][1] + 0.05)] = 0   # the nacelle is not a fin
+    if spec.get('hump_u') and spec.get('hump_nofin', True): S2[:, ((zs2 - z0) / (z1 - z0) > spec['hump_u'][0] - 0.05) & ((zs2 - z0) / (z1 - z0) < spec['hump_u'][1] + 0.05)] = 0   # the nacelle is not a fin
     S2 = cv2.morphologyEx(S2, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
     hcol = np.array([((ys2 > ytail + 0.25 * hmid)[:, None] & (S2[:, [c]] > 0)).any() for c in range(S2.shape[1])])   # fin columns: tall above the tail
     if hcol.any():
