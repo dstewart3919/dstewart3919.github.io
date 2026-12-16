@@ -102,3 +102,4 @@ class TexCompSystem extends PESystem { static key='texcomp'; static needs=[];
     lv.forEach((d,l)=>gl.compressedTexSubImage2D(gl.TEXTURE_2D,l,0,0,Math.max(1,w>>l),Math.max(1,h>>l),T.glf,d));
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE); return t; }
 }
+Predator.forward('materials',{"tcInit": "tcInit", "tcEncode": "tcEncode", "tcArray": "tcArray", "texCompress": "texCompress", "texUncompress": "texUncompress", "tc2D": "tc2D"});   /* the engine's old method names, usable from load (see Predator.forward) */

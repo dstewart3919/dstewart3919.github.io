@@ -149,7 +149,7 @@ water: the part of  that belongs to this system
 Top-level names: `GE_WVS`
 
 
-## `engine/core/pe_core.js` — 9 KB
+## `engine/core/pe_core.js` — 10 KB
 core: systems (PESystem), the step list, the job list, the pass list, busy / fresh / keep, report
 
 Top-level names: `PE_VERSION`, `Predator`
@@ -171,6 +171,7 @@ Top-level names: `PE_VERSION`, `Predator`
 - `make(Cls)` — The standard form (engine/README.md): engine/main.js makes every system in one list with make(), then wire() h
 - `wire(engine)` 
 - `expose(host,sys,fields={},methods={})` 
+- `forward(sys,methods)` — at load, for each method a system took over: the engine's old name forwards to the system once it is made. Cod
 - `render(host,X)` 
 - `report(P)` 
 
@@ -437,7 +438,7 @@ gui: the part of ge_render.js that belongs to this system
 renderer: the part of ge_render.js that belongs to this system
 
 
-## `engine/planet/ge_planet.js` — 28 KB
+## `engine/planet/ge_planet.js` — 29 KB
 planet: the map on a sphere, open sea and planet pass, planet camera
 
 Top-level names: `GPL`
@@ -711,7 +712,7 @@ water: the part of new_effects67.js that belongs to this system
 - `stillWaterAt(x,z)` 
 - `waterAt(x,z)` — height of the water surface over a spot, or -1e9 where it is dry
 
-## `engine/entities/play.js` — 13 KB
+## `engine/entities/play.js` — 14 KB
 entities: the part of new_effects67.js that belongs to this system
 
 - `constructor()` — Predator Engine · entities · from new_effects67.js (split by system in v99)

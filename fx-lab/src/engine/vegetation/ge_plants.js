@@ -86,6 +86,7 @@ class VegetationSystem extends PESystem { static key='vegetation'; static needs=
     for(const s of sets) for(const va of s.vars) va.bk.forEach((k,q)=>{ if(k.n){ gl.bindBuffer(gl.ARRAY_BUFFER,va.ib[q]); gl.bufferSubData(gl.ARRAY_BUFFER,0,k.arr,0,k.n*8); } });
     if(F.auto&&F.occl){ F.occLow=st.chOcc?0:F.occLow+1; if(F.occLow>90){ F.occOff=this.G.frameN+240; F.occLow=0; } } }
 }
+Predator.forward('vegetation',{"vegMesh": "vegMesh", "vegTex": "vegTex", "vegPlan": "vegPlan", "vegGrow": "vegGrow", "vegSprite": "vegSprite", "scatter": "scatter", "vegOcc": "vegOcc", "vegCull": "vegCull"});   /* the engine's old method names, usable from load (see Predator.forward) */
 /* vegetation's update steps: upload the plant maps and plan the plant types when they changed; place the plants when placing is due.
    Its background job grows one plant mesh per frame, so the page never stalls. */
 Predator.step('vegetation','plant maps and plan',function(dt,t,P){

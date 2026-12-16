@@ -92,3 +92,4 @@ class PropSystem extends PESystem { static key='props'; static needs=[];
     gl.bindVertexArray(S.buoy.vao); for(const b of S.buoys){ gl.uniform4f(bu,b[0],0,b[1],1); gl.drawElements(gl.TRIANGLES,S.buoy.n,gl.UNSIGNED_INT,0); }
     gl.bindVertexArray(quadVAO); }
 }
+Predator.forward('props',{"propRock": "rock", "propMesh": "mesh", "propsBuild": "build", "propsDraw": "draw"});   /* the engine's old method names, usable from load (see Predator.forward) */

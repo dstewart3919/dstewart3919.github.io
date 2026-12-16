@@ -17,7 +17,7 @@
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='115';   /* stamped by tools/release.py */
+const PE_VERSION='116';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -48,7 +48,10 @@ class PECore {
     for(const s of this.made||[]){ for(const n of s.constructor.needs||[]) if(!R[n]) throw new Error('system '+s.name+' needs '+n+', which engine/main.js has not made'); if(s.init) s.init(R); } return R; }
   /* a system that keeps its own state: the engine's old names for its fields and methods go on working, read and written through to the system */
   expose(host,sys,fields={},methods={}){ for(const [old,now] of Object.entries(fields)) Object.defineProperty(host,old,{get(){ return sys[now]; },set(v){ sys[now]=v; },configurable:true,enumerable:true});
-    for(const [old,now] of Object.entries(methods)) host[old]=(...a)=>sys[now](...a); }
+    for(const [old,now] of Object.entries(methods)) if(!Object.prototype.hasOwnProperty.call(host,old)) host[old]=(...a)=>sys[now](...a); }   /* a forwarder (or a wrapper put round it at load) is already there: keep it */
+  /* at load, for each method a system took over: the engine's old name forwards to the system once it is made. Code that keeps or wraps an engine method at load
+     (const sct=G.scatter; G.scatter=function(P){ sct.call(this,P); ... }) keeps working; expose() then leaves that name alone. */
+  forward(sys,methods){ const self=this; for(const [old,now] of Object.entries(methods)) GameEngine[old]=function(...a){ const s=self.systems.get(sys); return s[now](...a); }; }
   /* glCheck > 0 (the report asked): that many frames, note for each pass its draw calls, triangles and any GL error straight after it */
   render(host,X){ this.lastX=X; if(this.glCheck>0){ this.glCheck--; const log=[]; while(gl.getError()); for(const p of this.passes){ const K=gl.__ge, c0=K?K.c:0, t0=K?K.t:0; host[p.fn](X); const K2=gl.__ge, e=gl.getError(); log.push({name:p.label||p.fn,calls:Math.max(0,(K2?K2.c:0)-c0),tris:Math.max(0,(K2?K2.t:0)-t0),err:e,px:this.probe?this.probe(host,X,p):null}); } this.passLog=log; return; }
     for(const p of this.passes) host[p.fn](X); }
