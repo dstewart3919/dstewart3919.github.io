@@ -58,7 +58,7 @@ Rules:
 | `roads` | roads: drawn on the map, graded, meshed and drawn (out of `terrain` in v112) | old form |
 | `living` | wildlife: birds, bats, fish | standard form |
 | `terrain`, `water`, `sky`, `materials` | the world each frame | old form, except the sea and the boat |
-| `lighting`, `vegetation` | shadows, spot light and profiler; plants | class form (v114): methods and the fields they write live in the system; passes and steps still in the old files |
+| `lighting`, `vegetation`, `vehicles` (v114); `materials` (texture compression), `entities`, `input`, `sky` (v115) | shadows, spot light and profiler; plants; the car; textures; placed objects; pointer painting; sky and clouds | class form: methods and the fields they write live in the system; passes and steps still in the old files |
 | `weather` | rain, snow, hail, sand, ash; haze; storm flashes | standard form (v112) |
 | `decals` | footprints, landings and ball grooves pressed into soft ground | standard form (v113) |
 | `planet` | the world on a sphere, the sea to the horizon, the view from space | standard form (v113) |

@@ -23,5 +23,5 @@ Object.assign(GameEngine,{
 });
 { const on=k=>P=>P[k]!==false;
   Predator.system('terrain',{isOn:on('onTerrain')}); Predator.system('water',{isOn:on('onWater')});
-  Predator.system('sky',{isOn:on('onClouds')});
-  Predator.system('entities',{isOn:on('onObjects')}); }
+
+ }
