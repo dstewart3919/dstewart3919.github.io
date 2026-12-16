@@ -13,7 +13,7 @@ core: the part of ge_core.js that belongs to this system
 
 - `init()` 
 
-## `pe_core.js` (9 KB)
+## `pe_core.js` (10 KB)
 core: systems (PESystem), the step list, the job list, the pass list, busy / fresh / keep, report
 
 - `constructor(name,def={})` 
@@ -30,22 +30,11 @@ core: systems (PESystem), the step list, the job list, the pass list, busy / fre
 - `busyIf(sys,fn)` — at most one background job a frame: the first whose fn does some work. Its time goes to its own system, not to
 - `busy(host,P)` 
 - `fresh(host)` 
+- `make(Cls)` — The standard form (engine/README.md): engine/main.js makes every system in one list with make(), then wire() h
+- `wire(engine)` 
 - `expose(host,sys,fields={},methods={})` 
 - `render(host,X)` 
 - `report(P)` 
-
-## `pe_spatial.js` (3 KB)
-the one shared spatial index (SpatialIndex): layers of boxes with a tree each; frustum, box, ray and masked queries
-
-- `constructor()` 
-- `layer(name)` 
-- `mask(...names)` 
-- `set(name,B,n,items)` 
-- `frustum(name,pl,out)` 
-- `box(name,mn,mx,out)` 
-- `ray(name,o,d,tmax,out)` 
-- `query(mask,mn,mx,fn)` 
-- `report()` 
 
 ## `pe_switches.js` (3 KB)
 system on / off switches (sysView), the sky colour controls
@@ -86,3 +75,8 @@ crash and error log, the Report button and the device report (CrashLog)
 - `badge()` 
 - `text()` 
 - `show()` 
+- `init(R)` 
+
+## `main.js` (1 KB)
+the one place systems are made and wired: make every system, then init(R) each with references to the others
+

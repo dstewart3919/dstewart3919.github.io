@@ -1,0 +1,18 @@
+/* =====================================================================
+   Predator Engine · main (engine/main.js): the one place systems are made and wired. Last file of the build.
+   1. make: every system in the standard form is constructed here, in this order, with no arguments. A constructor sets up the system's own state and nothing else.
+   2. wire: each system's init(R) is called. R holds every system by its key (R.assets, R.models, R.sound, R.sea, R.boat, R.tiers, R.spatial, R.log), the scheduler
+      (R.core), the old engine object (R.engine, for the systems not yet in this form) and R.gl. A system keeps R and reaches the others only through it.
+      A system that names a need this list does not make stops the engine here, at load, with a message that says which.
+   To add a system: copy engine/_template/system.js into its folder, add the file to manifest.json before this one, and add one line below.
+   Systems still in the old form (methods on the one engine object) are listed in engine/SYSTEMS.md; each move takes one out of there and adds a line here.
+   ===================================================================== */
+const PELog=Predator.make(CrashLog);        /* errors and the on-screen report */
+const Tiers=Predator.make(TierSystem);      /* quality tier and the device snapshot */
+const Spatial=Predator.make(SpatialIndex);  /* the shared spatial index (collision and culling queries) */
+const Assets=Predator.make(AssetSystem);    /* fetch, unpack, cache */
+const Models=Predator.make(ModelSystem);    /* glTF reader, animation clips */
+const Sound=Predator.make(SoundSystem);     /* placeholder: the interface only */
+const Sea=Predator.make(SeaSim);            /* sea state and wave simulation */
+const Boat=Predator.make(SeaBoat);          /* the patrol boat */
+Predator.wire(GameEngine);

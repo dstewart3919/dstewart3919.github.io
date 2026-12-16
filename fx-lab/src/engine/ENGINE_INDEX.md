@@ -19,7 +19,7 @@ Top-level names: `GameEngine`
 
 - `init()` 
 
-## `engine/core/pe_core.js` — 9 KB
+## `engine/core/pe_core.js` — 10 KB
 core: systems (PESystem), the step list, the job list, the pass list, busy / fresh / keep, report
 
 Top-level names: `PE_VERSION`, `Predator`
@@ -38,14 +38,14 @@ Top-level names: `PE_VERSION`, `Predator`
 - `busyIf(sys,fn)` — at most one background job a frame: the first whose fn does some work. Its time goes to its own system, not to
 - `busy(host,P)` 
 - `fresh(host)` 
+- `make(Cls)` — The standard form (engine/README.md): engine/main.js makes every system in one list with make(), then wire() h
+- `wire(engine)` 
 - `expose(host,sys,fields={},methods={})` 
 - `render(host,X)` 
 - `report(P)` 
 
-## `engine/core/pe_spatial.js` — 3 KB
+## `engine/collision/pe_spatial.js` — 3 KB
 the one shared spatial index (SpatialIndex): layers of boxes with a tree each; frustum, box, ray and masked queries
-
-Top-level names: `Spatial`
 
 - `constructor()` 
 - `layer(name)` 
@@ -56,6 +56,7 @@ Top-level names: `Spatial`
 - `ray(name,o,d,tmax,out)` 
 - `query(mask,mn,mx,fn)` 
 - `report()` 
+- `init(R)` 
 
 ## `engine/core/pe_switches.js` — 3 KB
 system on / off switches (sysView), the sky colour controls
@@ -91,15 +92,16 @@ clock, seeded random numbers, busy(), repeatable frames (capBegin / capFrame / c
 - `capFrame()` 
 - `capEnd()` 
 
-## `engine/tiers/ge_tiers.js` — 6 KB
+## `engine/tiers/ge_tiers.js` — 7 KB
 six quality tiers, the device snapshot, the tier tables
 
-Top-level names: `GE_TIERS`, `GE_TIER_K`, `GE_TIER_TABLE`, `Tiers`
+Top-level names: `GE_TIERS`, `GE_TIER_K`, `GE_TIER_TABLE`
 
 - `constructor()` 
 - `snap()` 
 - `pick(d)` 
 - `check(P)` 
+- `init(R)` 
 
 ## `engine/terrain/world.js` — 25 KB
 terrain: the part of ge_world.js that belongs to this system
@@ -125,8 +127,8 @@ core: the part of ge_world.js that belongs to this system
 
 - `build(P)` 
 
-## `engine/player/world.js` — 16 KB
-player: the part of ge_world.js that belongs to this system
+## `engine/worldgen/generate.js` — 16 KB
+world generator: generate() builds a world from its settings (heights, rivers, coast, roads, plants maps); reliefBake()
 
 - `generate(P)` — Predator Engine · player · from ge_world.js (split by system in v99)
 - `reliefBake(P)` 
@@ -418,8 +420,6 @@ Top-level names: `GE_BM_STD`
 ## `engine/core/pe_log.js` — 11 KB
 crash and error log, the Report button and the device report (CrashLog)
 
-Top-level names: `PELog`
-
 - `constructor()` 
 - `add(kind,msg,more)` 
 - `clear()` 
@@ -427,6 +427,7 @@ Top-level names: `PELog`
 - `badge()` 
 - `text()` 
 - `show()` 
+- `init(R)` 
 
 ## `engine/water/sea_state.js` — 5 KB
 water system: sea state physics on the CPU (class SeaState: Beaufort force, JONSWAP spectrum parameters, foam thresholds, wave-height rescale)
@@ -437,7 +438,7 @@ Top-level names: `GO_G`, `GO_KF`, `GO_NAMES`, `GO_SWS`
 ## `engine/water/sea_fft.js` — 19 KB
 water system: the wave simulation (class SeaSim, own state, `Sea`): spectrum, mixed-radix FFT, foam, quick caustics, self-check with safe fallbacks; old names oc, oceanStep, oceanU
 
-Top-level names: `GO_FS`, `GO_HEAD`, `Sea`
+Top-level names: `GO_FS`, `GO_HEAD`
 
 - `constructor()` 
 - `aniso()` 
@@ -449,6 +450,7 @@ Top-level names: `GO_FS`, `GO_HEAD`, `Sea`
 - `check(r0,r1)` 
 - `uniforms(P)` 
 - `hud()` 
+- `init(R)` 
 - `sea()` 
 
 ## `engine/renderer/ge_exposure.js` — 2 KB
@@ -550,8 +552,8 @@ camera: the part of new_effects67.js that belongs to this system
 - `playView(P)` 
 - `playCam(P,eye,ta)` 
 
-## `engine/physics/play.js` — 7 KB
-physics: the part of new_effects67.js that belongs to this system
+## `engine/collision/physics.js` — 7 KB
+collision: the part of new_effects67.js that belongs to this system
 
 - `playCollide(pos,C)` — Predator Engine · physics · from new_effects67.js (split by system in v99)
 - `playShoot(P)` 
@@ -576,15 +578,15 @@ gui: the part of new_effects67.js that belongs to this system
 player: the part of new_effects67.js that belongs to this system
 
 
-## `engine/physics/play2.js` — 2 KB
-physics: the part of new_effects67.js that belongs to this system
+## `engine/collision/physics2.js` — 2 KB
+collision: the part of new_effects67.js that belongs to this system
 
 - `colBuild()` — Plants you can bump into are filed in the spatial index from the plant chunks (also after a cached load): laye
 - `colNear(x,z,f,reach=4)` 
 - `trunkCollide(p,C)` 
 - `inBush(x,z)` 
 
-## `engine/vehicles/ge_car.js` — 28 KB
+## `engine/vehicles/ge_car.js` — 27 KB
 vehicles: the Rig & Motion Lab cars on the first closed road (carLoad, carTrack, carStep, carMats, vehDraw), kicker ramp
 
 Top-level names: `GC_CARS`, `GC_G`, `GEV_CAR_VS`, `GM`
@@ -720,10 +722,10 @@ Top-level names: `GF_NOISE`, `GF_PART_VS`, `GF_SHEET_VS`, `GF_STYLES`
 - `fallsDraw(P,U)` 
 - `fallsHud()` 
 
-## `engine/water/sea_boat.js` — 33 KB
+## `engine/water/sea_boat.js` — 32 KB
 water system: the patrol boat from sea-state-ocean (class SeaBoat, own state, `Boat`): model, cell buoyancy, drive, collisions, chase camera, phone controls; camera mode Boat
 
-Top-level names: `Boat`, `SEAB_FS`, `SEAB_RHO`, `SEAB_VS`
+Top-level names: `SEAB_FS`, `SEAB_RHO`, `SEAB_VS`
 
 - `constructor()` 
 - `load(host)` 
@@ -740,7 +742,43 @@ Top-level names: `Boat`, `SEAB_FS`, `SEAB_RHO`, `SEAB_VS`
 - `overlay(host,on)` 
 - `uiTick()` 
 - `hud()` 
+- `init(R)` 
 - `boat(o)` 
+
+## `engine/assets/pe_assets.js` — 2 KB
+asset manager (class AssetSystem, `Assets`): fetch, unpack and cache packed models; picture decoding
+
+- `constructor()` 
+- `init(R)` 
+- `say(name,d)` 
+- `packed(src)` 
+- `bitmap(bytes,mime)` 
+- `report()` 
+
+## `engine/models/pe_models.js` — 3 KB
+model system (class ModelSystem, `Models`): the one glTF reader (accessors, node positions, texture pictures, animation clip list)
+
+- `constructor()` 
+- `init(R)` 
+- `glb(buf)` 
+
+## `engine/sound/pe_sound.js` — 2 KB
+sound system PLACEHOLDER (class SoundSystem, `Sound`): the interface only, no audio yet
+
+- `constructor()` 
+- `init(R)` 
+- `bank(name,src)` 
+- `play(name,o={})` 
+- `stop(id)` 
+- `listener(pos,forward,up)` 
+- `bus(name,gain)` 
+- `report()` 
+
+## `engine/main.js` — 1 KB
+the one place systems are made and wired: make every system, then init(R) each with references to the others
+
+Top-level names: `Assets`, `Boat`, `Models`, `PELog`, `Sea`, `Sound`, `Spatial`, `Tiers`
+
 
 ## `new_effects68.js` — 7 KB
 TER: erosion and terrain-map library

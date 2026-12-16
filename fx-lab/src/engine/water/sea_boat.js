@@ -46,7 +46,7 @@ const SEAB_FS=()=>GE_HEAD+`in vec3 vW,vN,vOP,vON; in vec4 vCol,vDet; in vec2 vUV
     vec3 c=alb*(1.-metal)*(uSunC*nl*sh+amb*ao)+env(R,rough)*Fr*ao*(.55+.45*sh)+spec*Fh+emis;
     o0=vec4(geFog(min(c,vec3(3e4))*uExp,-V,dist),min(dist,4.9e4)); }`;
 
-class SeaBoat extends PESystem {
+class SeaBoat extends PESystem { static key='boat'; static needs=['assets','models'];
   constructor(){ super('water.boat',{label:'Water: patrol boat',file:'sea_boat.js',groups:['Water'],isOn:P=>!!(P.boat||P.camMode===GE_CAM[5])});
     Object.assign(this,{ready:false,loading:false,failed:'',on:false,msg:'',prims:[],jets:[],cells:[],wh:[],beam:new Float32Array(16),
       pos:[0,.25,0],q:[0,0,0,1],v:[0,0,0],w:[0,0,0],cg:[0,.55,0],mass:3000,I:[1,1,1],throttle:0,nozzle:0,boost:0,speed:0,draft:.3,flipT:0,slam:0,sternWet:0,wet:0,aground:0,
@@ -56,21 +56,15 @@ class SeaBoat extends PESystem {
       chaseYaw:0,orbYaw:0,orbPitch:.2,orbDist:11,orbIdle:9,chaseT:[0,1.5,0],camE:[0,3,-11],ui:null}); }
   /* ---------- loading: fetch the packed model, inflate it, one vertex array per material, the jets' pivots, the buoyancy columns ---------- */
   load(host){ if(this.ready||this.loading||this.failed) return; this.loading=true; this.msg='Loading the patrol boat (1.7 MB)';
-    (async()=>{ try{ if(typeof DecompressionStream==='undefined') throw new Error('this browser cannot unpack the boat model');
-        const r=await fetch(SEAB_SRC); if(!r.ok) throw new Error(SEAB_SRC+' '+r.status); const txt=await r.text(), b64=txt.slice(txt.indexOf('"')+1,txt.lastIndexOf('"')), s=atob(b64), u=new Uint8Array(s.length); for(let i=0;i<s.length;i++) u[i]=s.charCodeAt(i);
-        this.build(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()); this.loading=false; this.ready=true; this.msg=''; this.gen=-1; host.events.emit('asset.loaded',{id:'boat.patrol'}); }
+    (async()=>{ try{ this.build(await this.R.assets.packed(SEAB_SRC)); this.loading=false; this.ready=true; this.msg=''; this.gen=-1; host.events.emit('asset.loaded',{id:'boat.patrol'}); }
       catch(e){ console.error('boat',e); this.failed=String(e&&e.message||e).slice(0,80); this.msg='The boat could not load ('+this.failed+')'; this.loading=false; if(typeof PELog!=='undefined') PELog.add('boat',this.failed); } })(); }
-  build(buf){ const dv=new DataView(buf), jl=dv.getUint32(12,true), js=JSON.parse(new TextDecoder().decode(new Uint8Array(buf,20,jl))), bin=new Uint8Array(buf,28+jl,dv.getUint32(20+jl,true));
-    const NC={SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT4:16}, TA={5126:Float32Array,5121:Uint8Array,5123:Uint16Array,5125:Uint32Array,5120:Int8Array,5122:Int16Array}, GLT={5126:gl.FLOAT,5121:gl.UNSIGNED_BYTE,5123:gl.UNSIGNED_SHORT,5125:gl.UNSIGNED_INT,5120:gl.BYTE,5122:gl.SHORT};
-    const acc=i=>{ const a=js.accessors[i], bv=js.bufferViews[a.bufferView], T=TA[a.componentType], nc=NC[a.type], es=T.BYTES_PER_ELEMENT, off=(bv.byteOffset||0)+(a.byteOffset||0), st=bv.byteStride||nc*es, out=new T(a.count*nc);
-      if(st===nc*es) out.set(new T(bin.slice(off,off+a.count*nc*es).buffer)); else for(let k=0;k<a.count;k++) out.set(new T(bin.slice(off+k*st,off+k*st+nc*es).buffer),k*nc); return {data:out,nc,ct:a.componentType,norm:!!a.normalized,count:a.count}; };
+  build(buf){ const Md=this.R.models, M=Md.glb(buf), js=M.json, acc=M.acc, TA=Md.TA, GLT=Md.GL;   /* the model system reads the file */
     const an=gl.getExtension('EXT_texture_filter_anisotropic'), texs=new Map();
     /* a texture starts as one flat texel and is filled in when its picture has been decoded (the hull is drawn straight away) */
     const loadTex=(ti,srgb)=>{ if(ti===undefined) return null; const key=ti+(srgb?'s':'l'); if(texs.has(key)) return texs.get(key); const t=gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,t);
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(srgb?[225,225,225,255]:[128,128,255,255])); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR); gl.bindTexture(gl.TEXTURE_2D,null); texs.set(key,t);
-      const tx=js.textures[ti], ext=tx.extensions&&tx.extensions.EXT_texture_webp, im=js.images[tx.source!==undefined?tx.source:ext&&ext.source]; if(!im) return t;
-      const bv=js.bufferViews[im.bufferView], o=bv.byteOffset||0, blob=new Blob([bin.slice(o,o+bv.byteLength)],{type:im.mimeType||'image/webp'});
-      createImageBitmap(blob,{colorSpaceConversion:'none',premultiplyAlpha:'none'}).catch(()=>createImageBitmap(blob)).then(bmp=>{ const fy=gl.getParameter(gl.UNPACK_FLIP_Y_WEBGL), pm=gl.getParameter(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL);
+      const im=M.imageBytes(ti); if(!im) return t;
+      this.R.assets.bitmap(im.bytes,im.mime).then(bmp=>{ const fy=gl.getParameter(gl.UNPACK_FLIP_Y_WEBGL), pm=gl.getParameter(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,t);
         gl.texImage2D(gl.TEXTURE_2D,0,srgb?gl.SRGB8_ALPHA8:gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,bmp); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT); if(an) gl.texParameterf(gl.TEXTURE_2D,an.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(8,gl.getParameter(an.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
@@ -88,7 +82,7 @@ class SeaBoat extends PESystem {
         nScale:mat.normalTexture&&mat.normalTexture.scale!==undefined?mat.normalTexture.scale:1,texS:(ex.matScale||1)*(ex.texTile||1)*.5,tint:(ex.glass&&ex.glass.tint)||[1,1,1],blend:glass||mat.alphaMode==='BLEND'}); }
     gl.bindVertexArray(typeof quadVAO!=='undefined'?quadVAO:null); this.tris=tris;
     /* the jets' pivots from the skeleton (the bones carry a translation only) */
-    const parent=[]; js.nodes.forEach((n,i)=>(n.children||[]).forEach(c=>{ parent[c]=i; })); const gpos=i=>{ const p=[0,0,0]; for(let k=i;k!==undefined;k=parent[k]){ const t=js.nodes[k].translation||[0,0,0]; p[0]+=t[0]; p[1]+=t[1]; p[2]+=t[2]; } return p; };
+    const gpos=M.worldPos;
     const skin=js.skins&&js.skins[0]; this.jets=[]; if(skin) skin.joints.forEach((j,k)=>{ if(/jet/i.test(js.nodes[j].name||'')&&k<4) this.jets.push({k,p:gpos(j)}); });
     /* the hull's hydrostatics: vertical ray casts give the buoyancy columns */
     const hp=prims.find(pr=>/hull/i.test((js.materials[pr.material]||{}).name||''))||prims[0], HP=acc(hp.attributes.POSITION).data, HI=acc(hp.indices).data; let hbMax=0, zMin=1e9, zMax=-1e9;
@@ -194,8 +188,8 @@ class SeaBoat extends PESystem {
       window.addEventListener('keydown',e=>{ if(!ok(e)) return; Boat.keys.add(e.code); if(e.code==='Space'||e.code.startsWith('Arrow')) e.preventDefault(); }); window.addEventListener('keyup',e=>Boat.keys.delete(e.code)); window.addEventListener('blur',()=>Boat.keys.clear()); } }
   uiTick(){ const U=this.ui, k=Math.round(this.speed*1.944)+'|'+Math.round(this.throttle*100)+'|'+this.msg; if(k===U.key) return; U.key=k; U.info.textContent=this.msg||(Math.round(this.speed*1.944)+' kn · throttle '+Math.round(this.throttle*100)+'%'); }
   hud(){ return this.msg?this.msg:this.on?'boat: '+Math.round(this.speed*1.944)+' kn, throttle '+Math.round(this.throttle*100)+'%'+(this.aground?' (aground)':''):''; }
-}
-const Boat=Predator.system('water.boat',new SeaBoat());
+  /* wired by engine/main.js once every system has been made (R: the systems by key, R.core the scheduler, R.engine the old engine object): old names, steps, passes, script calls */
+  init(R){ this.R=R;
 Predator.step('water.boat','float and drive the boat',function(dt,t,P){ Boat.update(this,dt,P); },96);
 Predator.busyIf('water.boat',function(P){ return Boat.loading?'loading the boat':''; });
 Predator.freshIf('water.boat',function(){ Boat.gen=-1; });   /* a repeatable shot starts the boat from its mooring */
@@ -212,3 +206,5 @@ Object.assign(GE,{ /* GE.boat(): where the boat is and what it is doing · GE.bo
   boat(o){ if(o===null) Boat.api=null; else if(o){ if(o.reset) Boat.gen=-1; const {reset,...d}=o; if(Object.keys(d).length) Boat.api={...(Boat.api||{}),...d}; }
     return {on:Boat.on,ready:Boat.ready,message:Boat.msg,pos:Boat.pos.map(v=>+v.toFixed(2)),speedKnots:+(Boat.speed*1.944).toFixed(1),throttle:+Boat.throttle.toFixed(2),nozzle:+Boat.nozzle.toFixed(2),draft:+Boat.draft.toFixed(2),wet:+Boat.wet.toFixed(2),aground:Boat.aground,
       up:+seabQrot(Boat.q,[0,1,0])[1].toFixed(3),massKg:Math.round(Boat.mass),columns:Boat.cells.length,triangles:Boat.tris||0,camera:Boat.camE.map(v=>+v.toFixed(2))}; } });
+  }
+}

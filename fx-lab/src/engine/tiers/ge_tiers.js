@@ -29,7 +29,7 @@ const GE_TIER_K={ bias:[.35,.5,1,1,1,1], pom:[false,false,true,true,true,true], 
 GameEngine.schema.Performance={ tier:{v:GE_TIER_OPTS[0],options:GE_TIER_OPTS,label:'Quality tier (picked once at load from the device; choose one to override)',keep:true}, ...GameEngine.schema.Performance };
 /* The tier system keeps its own state: the setting it last saw (sel), the tier in use (now), that tier's fixed choices (K) and the device snapshot.
    The engine's old names (tierNow, tierK, device, tierCheck...) read and write through to it (Predator.expose, below). */
-class TierSystem extends PESystem {
+class TierSystem extends PESystem { static key='tiers'; static needs=[];
   constructor(){ super('tiers',{label:'Tiers and the device snapshot',file:'ge_tiers.js',groups:['Performance'],tier:Object.keys(GE_TIER_TABLE)}); this.sel=undefined; this.now=null; this.K=null; this.device=null; }
   snap(){ const d={gpu:'unknown'}; try{ const e=gl.getExtension('WEBGL_debug_renderer_info'); d.gpu=String(e?gl.getParameter(e.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER)); }catch(e){}
     d.maxTex=gl.getParameter(gl.MAX_TEXTURE_SIZE);
@@ -60,7 +60,9 @@ class TierSystem extends PESystem {
       else GE.set(vals); }   /* later: the panel's own path, which rebuilds what needs it */
     try{ localStorage.setItem('pe_tier',name); }catch(e){}
     GameEngine.events.emit('tier.change',{tier:name,auto,why:first?'load':'chosen',gpu:this.device.gpu}); }
-}
-const Tiers=Predator.system('tiers',new TierSystem());
+  /* wired by engine/main.js once every system has been made (R: the systems by key, R.core the scheduler, R.engine the old engine object): old names, steps, passes, script calls */
+  init(R){ this.R=R;
 Predator.expose(GameEngine,Tiers,{tierSel:'sel',tierNow:'now',tierK:'K',device:'device'},{tierCheck:'check',tierPick:'pick',deviceSnap:'snap'});
 Predator.step('tiers','tier check',function(dt,t,P){ Tiers.check(P); },10);
+  }
+}

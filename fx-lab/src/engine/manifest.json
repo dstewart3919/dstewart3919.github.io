@@ -14,8 +14,8 @@
   "system": "core"
  },
  {
-  "file": "engine/core/pe_spatial.js",
-  "system": "core"
+  "file": "engine/collision/pe_spatial.js",
+  "system": "collision"
  },
  {
   "file": "engine/core/pe_switches.js",
@@ -44,8 +44,8 @@
   "from": "ge_world.js"
  },
  {
-  "file": "engine/player/world.js",
-  "system": "player",
+  "file": "engine/worldgen/generate.js",
+  "system": "worldgen",
   "from": "ge_world.js"
  },
  {
@@ -257,8 +257,8 @@
   "from": "new_effects67.js"
  },
  {
-  "file": "engine/physics/play.js",
-  "system": "physics",
+  "file": "engine/collision/physics.js",
+  "system": "collision",
   "from": "new_effects67.js"
  },
  {
@@ -282,8 +282,8 @@
   "from": "new_effects67.js"
  },
  {
-  "file": "engine/physics/play2.js",
-  "system": "physics",
+  "file": "engine/collision/physics2.js",
+  "system": "collision",
   "from": "new_effects67.js"
  },
  {
@@ -305,5 +305,21 @@
  {
   "file": "engine/water/sea_boat.js",
   "system": "water"
+ },
+ {
+  "file": "engine/assets/pe_assets.js",
+  "system": "assets"
+ },
+ {
+  "file": "engine/models/pe_models.js",
+  "system": "models"
+ },
+ {
+  "file": "engine/sound/pe_sound.js",
+  "system": "sound"
+ },
+ {
+  "file": "engine/main.js",
+  "system": "core"
  }
 ]

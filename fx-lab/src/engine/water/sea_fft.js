@@ -57,7 +57,7 @@ const GO_FS={
         for(int c=0;c<3;c++){ float h=texelFetch(uFD,ivec3(q,c),0).y; m[c]+=h*h; } } o=vec4(sqrt(m/36.),1.); }`
 };
 
-class SeaSim extends PESystem {
+class SeaSim extends PESystem { static key='sea'; static needs=[];
   constructor(){ super('water.sea',{label:'Water: sea state and wave simulation',file:'sea_state.js, sea_fft.js',groups:['Water'],isOn:P=>P.seaModel===GE_SEAS[1]});
     this.sim=null; this.safe={level:0,half:!EXT_CBF,radix2:!EXT_CBF,dead:false}; this.health={bad:0,ratio:1,n:0}; this.rb=null; this.frame=0; this.testFail=0; }
   /* a GPU that renders in tiles (phones, Apple silicon) */
@@ -122,9 +122,8 @@ class SeaSim extends PESystem {
     const SP=O.SP; return {uFD:{tex:O.disp[O.cur],arr:1},uFG:{tex:O.deriv,arr:1},uFC:{tex:O.caus},uFL:[...GO_LC,O.N],uFSV:[SP.sv[0]*SP.amp[0]**2,SP.sv[1]*SP.amp[1]**2,SP.sv[2],SP.Hs]}; }
   /* for the read-out line: the sea state in words, and the self-check's verdict when it is not the normal path */
   hud(){ const O=this.sim; if(!O||!O.SP) return ''; const S=this.safe; return 'sea: Force '+O.SP.B.toFixed(1)+' ('+SeaState.name(O.SP.B)+'), waves '+O.SP.Hs.toFixed(1)+' m'+(S.dead?' · wave sim failed on this GPU':S.level?' · safe wave sim '+S.level:''); }
-}
-SeaSim.ZERO=new Float32Array(4);
-const Sea=Predator.system('water.sea',new SeaSim());
+  /* wired by engine/main.js once every system has been made (R: the systems by key, R.core the scheduler, R.engine the old engine object): old names, steps, passes, script calls */
+  init(R){ this.R=R;
 /* the engine's old names (oc, oceanStep, oceanU, oceanFree, oceanB) go on working, read and written through to the system */
 Predator.expose(GameEngine,Sea,{oc:'sim'},{oceanStep:'step',oceanU:'uniforms',oceanFree:'free',seaHud:'hud'});
 GameEngine.oceanB=P=>SeaState.force(P);
@@ -132,3 +131,6 @@ GameEngine.oceanB=P=>SeaState.force(P);
 Predator.freshIf('water.sea',function(){ const O=Sea.sim; if(!O) return; O.t=0; for(const p of [0,1]) for(const f of O.asmF[p]){ gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.viewport(0,0,O.N,O.N); gl.clearBufferfv(gl.COLOR,0,SeaSim.ZERO); gl.clearBufferfv(gl.COLOR,1,SeaSim.ZERO); } gl.bindFramebuffer(gl.FRAMEBUFFER,null); });
 Object.assign(GE,{ /* GE.sea(): the sea state in use and the wave simulation's self-check */
   sea(){ const O=Sea.sim; return {on:!!O,force:O&&O.SP?+O.SP.B.toFixed(2):null,name:O&&O.SP?SeaState.name(O.SP.B):null,waveHeight:O&&O.SP?+O.SP.Hs.toFixed(2):null,n:O?O.N:null,safe:{...Sea.safe},measured:+Sea.health.ratio.toFixed(2),checks:Sea.health.n,fftPasses:O?2*(Sea.safe.radix2?Math.log2(O.N):Math.ceil(Math.log2(O.N)/2)):0}; } });
+  }
+}
+SeaSim.ZERO=new Float32Array(4);

@@ -700,7 +700,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='99';   /* stamped by tools/release.py */
+const PE_VERSION='100';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -721,6 +721,14 @@ class PECore {
   busyIf(sys,fn){ this.busyFns.push({sys:this.system(sys),fn}); } freshIf(sys,fn){ this.freshFns.push({sys:this.system(sys),fn}); } keep(sys,names){ this.system(sys); this.kept.push(...names); }
   busy(host,P){ const why=[]; for(const b of this.busyFns){ const w=b.fn.call(host,P); if(w) why.push(w); } return why; }
   fresh(host){ for(const f of this.freshFns) f.fn.call(host); }
+  /* The standard form (engine/README.md): engine/main.js makes every system in one list with make(), then wire() hands each one R (every system by its key, the
+     scheduler, the old engine object, gl) in init(R). A system reaches the others only through R, so what it depends on is written in one place. */
+  make(Cls){ const s=new Cls(), old=this.systems.get(s.name);
+    if(old&&old!==s){ /* steps or passes were signed in under this name before the system itself was made: they are its own */ s.steps.push(...old.steps); s.jobs.push(...old.jobs); s.passes.push(...old.passes); s.groups=[...new Set([...s.groups,...old.groups])];
+      for(const L of [this.steps,this.jobs,this.passes,this.busyFns,this.freshFns]) for(const e of L) if(e.sys===old) e.sys=s; }
+    this.systems.set(s.name,s); (this.made||(this.made=[])).push(s); return s; }
+  wire(engine){ const R=this.R={core:this,engine,gl:typeof gl!=='undefined'?gl:null}; for(const s of this.made||[]) R[s.constructor.key||s.name]=s;
+    for(const s of this.made||[]){ for(const n of s.constructor.needs||[]) if(!R[n]) throw new Error('system '+s.name+' needs '+n+', which engine/main.js has not made'); if(s.init) s.init(R); } return R; }
   /* a system that keeps its own state: the engine's old names for its fields and methods go on working, read and written through to the system */
   expose(host,sys,fields={},methods={}){ for(const [old,now] of Object.entries(fields)) Object.defineProperty(host,old,{get(){ return sys[now]; },set(v){ sys[now]=v; },configurable:true,enumerable:true});
     for(const [old,now] of Object.entries(methods)) host[old]=(...a)=>sys[now](...a); }
@@ -773,7 +781,7 @@ Predator.step('core','one background job',function(dt,t,P){ Predator.runJob(this
      Spatial.report()                        each layer: how many boxes, tree nodes, how often it was rebuilt and asked
    Sound, streaming, AI and water spray will file and ask here as they are built; a new kind of thing is a new layer, not a new structure.
    ===================================================================== */
-class SpatialIndex extends PESystem {
+class SpatialIndex extends PESystem { static key='spatial'; static needs=[];
   constructor(){ super('spatial',{label:'Spatial index',file:'pe_spatial.js'}); this.L=new Map(); this.asked=0; }
   layer(name){ let l=this.L.get(name); if(!l){ l={name,bit:1<<this.L.size,n:0,B:null,tree:null,items:null,built:0,asked:0,ids:new Int32Array(64)}; this.L.set(name,l); } return l; }
   mask(...names){ let m=0; for(const n of names) m|=this.layer(n).bit; return m; }
@@ -785,8 +793,11 @@ class SpatialIndex extends PESystem {
   query(mask,mn,mx,fn){ let n=0; for(const l of this.L.values()){ if(!(l.bit&mask)||!l.tree||!l.n) continue; if(l.ids.length<l.n) l.ids=new Int32Array(l.n); l.asked++; this.asked++;
       const k=FXR.bvh.overlap(l.tree,mn,mx,l.ids); for(let q=0;q<k;q++){ const id=l.ids[q]; fn(l.name,id,l.items&&!ArrayBuffer.isView(l.items)?l.items[id]:id); } n+=k; } return n; }
   report(){ return [...this.L.values()].map(l=>({layer:l.name,boxes:l.n,treeNodes:l.tree?l.tree.nn:0,rebuilt:l.built,asked:l.asked})); }
+  /* wired by engine/main.js once every system has been made (R: the systems by key, R.core the scheduler, R.engine the old engine object): old names, steps, passes, script calls */
+  init(R){ this.R=R;
+
+  }
 }
-const Spatial=Predator.system('spatial',new SpatialIndex());
 
 /* =====================================================================
    Predator Engine · system switches (for debugging) and the sky's colour controls.
@@ -928,7 +939,7 @@ const GE_TIER_K={ bias:[.35,.5,1,1,1,1], pom:[false,false,true,true,true,true], 
 GameEngine.schema.Performance={ tier:{v:GE_TIER_OPTS[0],options:GE_TIER_OPTS,label:'Quality tier (picked once at load from the device; choose one to override)',keep:true}, ...GameEngine.schema.Performance };
 /* The tier system keeps its own state: the setting it last saw (sel), the tier in use (now), that tier's fixed choices (K) and the device snapshot.
    The engine's old names (tierNow, tierK, device, tierCheck...) read and write through to it (Predator.expose, below). */
-class TierSystem extends PESystem {
+class TierSystem extends PESystem { static key='tiers'; static needs=[];
   constructor(){ super('tiers',{label:'Tiers and the device snapshot',file:'ge_tiers.js',groups:['Performance'],tier:Object.keys(GE_TIER_TABLE)}); this.sel=undefined; this.now=null; this.K=null; this.device=null; }
   snap(){ const d={gpu:'unknown'}; try{ const e=gl.getExtension('WEBGL_debug_renderer_info'); d.gpu=String(e?gl.getParameter(e.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER)); }catch(e){}
     d.maxTex=gl.getParameter(gl.MAX_TEXTURE_SIZE);
@@ -959,10 +970,12 @@ class TierSystem extends PESystem {
       else GE.set(vals); }   /* later: the panel's own path, which rebuilds what needs it */
     try{ localStorage.setItem('pe_tier',name); }catch(e){}
     GameEngine.events.emit('tier.change',{tier:name,auto,why:first?'load':'chosen',gpu:this.device.gpu}); }
-}
-const Tiers=Predator.system('tiers',new TierSystem());
+  /* wired by engine/main.js once every system has been made (R: the systems by key, R.core the scheduler, R.engine the old engine object): old names, steps, passes, script calls */
+  init(R){ this.R=R;
 Predator.expose(GameEngine,Tiers,{tierSel:'sel',tierNow:'now',tierK:'K',device:'device'},{tierCheck:'check',tierPick:'pick',deviceSnap:'snap'});
 Predator.step('tiers','tier check',function(dt,t,P){ Tiers.check(P); },10);
+  }
+}
 
 /* Predator Engine · terrain · from ge_world.js (split by system in v99) */
 /* GAME ENGINE 2/5 — world generation: erosion, coast, relief maps, baked ground texture, climate, biomes, roads. */
@@ -2835,7 +2848,7 @@ GameEngine.buttons.push(['Save this view (bookmark)',()=>{ const b=GE.bookmark()
      GE.report()        the report as text (asks the next frames to check each pass; call again a second later for the pass lines)
      GE.crashes()       the recorded errors          GE.crashClear()   forget them
    ===================================================================== */
-class CrashLog extends PESystem {
+class CrashLog extends PESystem { static key='log'; static needs=[];
   constructor(){ super('log',{label:'Crash and error log, device report',file:'pe_log.js'}); this.list=[]; try{ this.list=JSON.parse(localStorage.getItem('pe_crash')||'[]')||[]; }catch(e){} this.old=this.list.length; this.hook(); }
   add(kind,msg,more){ try{ const G=typeof GameEngine!=='undefined'?GameEngine:{}, m=String(msg).slice(0,700), last=this.list[this.list.length-1];
       if(last&&last.kind===kind&&last.msg===m){ last.n=(last.n||1)+1; last.at=new Date().toISOString(); }
@@ -2877,8 +2890,8 @@ class CrashLog extends PESystem {
       const cp=mk('Copy',()=>{ const t=pre.textContent, done=()=>{ cp.textContent='Copied'; setTimeout(()=>cp.textContent='Copy',1200); }; if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done,()=>{}); else { const a=document.createElement('textarea'); a.value=t; document.body.appendChild(a); a.select(); try{ document.execCommand('copy'); done(); }catch(e){} a.remove(); } });
       mk('Clear errors',()=>{ this.clear(); pre.textContent=this.text(); }); mk('Close',()=>{ o.style.display='none'; }); o.appendChild(pre); o.appendChild(row); document.body.appendChild(o); o._pre=pre; }
     o.style.display='flex'; Predator.passLog=null; Predator.glCheck=3; o._pre.textContent=this.text(); setTimeout(()=>{ if(o.style.display!=='none') o._pre.textContent=this.text(); },1300); }
-}
-const PELog=Predator.system('log',new CrashLog());
+  /* wired by engine/main.js once every system has been made (R: the systems by key, R.core the scheduler, R.engine the old engine object): old names, steps, passes, script calls */
+  init(R){ this.R=R;
 /* What a pass left in the picture, read back straight after it (only on the frames the report asks for): nine points of the buffer that pass draws into.
    'lit' = points with any light, 'black' = all zero, 'NaN' = not a number (a broken sum: the final pass turns those black). mid = the middle point's colour. */
 Predator.probe=function(host,X,p){ const T={'sky':X.g&&X.g.T&&X.g.T[0],'planet, misc':X.g&&X.g.T&&X.g.T[0],'terrain, plants, objects':X.g&&X.g.T&&X.g.T[0],'water, effect object':host.fin,'light shafts, spot beam':host.fin,'atmosphere':X.scT||host.fin,'final pass':X.out,'clouds (volumetric sky)':host.skyF,'water reflection (planar)':host.pl}[p.label]; if(!T||!T.fb) return null;
@@ -2889,6 +2902,8 @@ Predator.probe=function(host,X,p){ const T={'sky':X.g&&X.g.T&&X.g.T[0],'planet, 
     if(v.some(q=>q!==q)) nan++; else if(Math.abs(v[0])+Math.abs(v[1])+Math.abs(v[2])<1e-5) zero++; else lit++; if(i===1&&j===1) mid=v; }
   gl.bindFramebuffer(gl.FRAMEBUFFER,keep); return {lit,zero,nan,mid,mode}; };
 Object.assign(GE,{ report(){ if(!Predator.passLog) Predator.glCheck=3; return PELog.text(); }, crashes(){ return PELog.list.slice(); }, crashClear(){ PELog.clear(); return true; } });
+  }
+}
 
 /* =====================================================================
    Predator Engine · water system · sea state (sea_state.js): the physics of a wind-driven sea on the CPU, with no drawing in it.
@@ -2989,7 +3004,7 @@ const GO_FS={
         for(int c=0;c<3;c++){ float h=texelFetch(uFD,ivec3(q,c),0).y; m[c]+=h*h; } } o=vec4(sqrt(m/36.),1.); }`
 };
 
-class SeaSim extends PESystem {
+class SeaSim extends PESystem { static key='sea'; static needs=[];
   constructor(){ super('water.sea',{label:'Water: sea state and wave simulation',file:'sea_state.js, sea_fft.js',groups:['Water'],isOn:P=>P.seaModel===GE_SEAS[1]});
     this.sim=null; this.safe={level:0,half:!EXT_CBF,radix2:!EXT_CBF,dead:false}; this.health={bad:0,ratio:1,n:0}; this.rb=null; this.frame=0; this.testFail=0; }
   /* a GPU that renders in tiles (phones, Apple silicon) */
@@ -3054,9 +3069,8 @@ class SeaSim extends PESystem {
     const SP=O.SP; return {uFD:{tex:O.disp[O.cur],arr:1},uFG:{tex:O.deriv,arr:1},uFC:{tex:O.caus},uFL:[...GO_LC,O.N],uFSV:[SP.sv[0]*SP.amp[0]**2,SP.sv[1]*SP.amp[1]**2,SP.sv[2],SP.Hs]}; }
   /* for the read-out line: the sea state in words, and the self-check's verdict when it is not the normal path */
   hud(){ const O=this.sim; if(!O||!O.SP) return ''; const S=this.safe; return 'sea: Force '+O.SP.B.toFixed(1)+' ('+SeaState.name(O.SP.B)+'), waves '+O.SP.Hs.toFixed(1)+' m'+(S.dead?' · wave sim failed on this GPU':S.level?' · safe wave sim '+S.level:''); }
-}
-SeaSim.ZERO=new Float32Array(4);
-const Sea=Predator.system('water.sea',new SeaSim());
+  /* wired by engine/main.js once every system has been made (R: the systems by key, R.core the scheduler, R.engine the old engine object): old names, steps, passes, script calls */
+  init(R){ this.R=R;
 /* the engine's old names (oc, oceanStep, oceanU, oceanFree, oceanB) go on working, read and written through to the system */
 Predator.expose(GameEngine,Sea,{oc:'sim'},{oceanStep:'step',oceanU:'uniforms',oceanFree:'free',seaHud:'hud'});
 GameEngine.oceanB=P=>SeaState.force(P);
@@ -3064,6 +3078,9 @@ GameEngine.oceanB=P=>SeaState.force(P);
 Predator.freshIf('water.sea',function(){ const O=Sea.sim; if(!O) return; O.t=0; for(const p of [0,1]) for(const f of O.asmF[p]){ gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.viewport(0,0,O.N,O.N); gl.clearBufferfv(gl.COLOR,0,SeaSim.ZERO); gl.clearBufferfv(gl.COLOR,1,SeaSim.ZERO); } gl.bindFramebuffer(gl.FRAMEBUFFER,null); });
 Object.assign(GE,{ /* GE.sea(): the sea state in use and the wave simulation's self-check */
   sea(){ const O=Sea.sim; return {on:!!O,force:O&&O.SP?+O.SP.B.toFixed(2):null,name:O&&O.SP?SeaState.name(O.SP.B):null,waveHeight:O&&O.SP?+O.SP.Hs.toFixed(2):null,n:O?O.N:null,safe:{...Sea.safe},measured:+Sea.health.ratio.toFixed(2),checks:Sea.health.n,fftPasses:O?2*(Sea.safe.radix2?Math.log2(O.N):Math.ceil(Math.log2(O.N)/2)):0}; } });
+  }
+}
+SeaSim.ZERO=new Float32Array(4);
 
 /* =====================================================================
    Game Engine · auto exposure (after sea-state-ocean). The frame's log-average brightness is measured in a 1-pixel pass (144 taps over the image) and read back a frame
@@ -3895,8 +3912,7 @@ const GEV_CAR_VS=`#version 300 es
 Object.assign(GameEngine,{
   /* ---------- loading: fetch the packed model, inflate it, split it by joint and material into one interleaved buffer ---------- */
   carLoad(P){ const def=GC_CARS.find(c=>c.name===P.carModel)||GC_CARS[0]; if(this.car&&this.car.id===def.id) return; if(this.carLoading===def.id) return; this.carLoading=def.id; this.carMsg='Loading '+def.name+' ('+def.mb+' MB)';
-    (async()=>{ try{ const r=await fetch(def.src); if(!r.ok) throw new Error(def.src+' '+r.status); const txt=await r.text(), b64=txt.slice(txt.indexOf('"')+1,txt.lastIndexOf('"')), s=atob(b64), u=new Uint8Array(s.length); for(let i=0;i<s.length;i++) u[i]=s.charCodeAt(i);
-        const buf=await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer(); const C=await this.carBuild(def,buf);
+    (async()=>{ try{ const buf=await Assets.packed(def.src);   /* the asset manager fetches and unpacks it (once) */ const C=await this.carBuild(def,buf);
         if(this.carLoading!==def.id){ this.carFree(C); return; } if(this.car) this.carFree(this.car); this.car=C; this.carLoading=null; this.carMsg=''; this.carSim=null; if(this.rigs) this.rigsRemount(); this.events.emit('asset.loaded',{id:'car.'+def.id}); }
       catch(e){ console.error('car',e); this.carMsg='Car model could not load ('+String(e.message||e).slice(0,60)+')'; this.carLoading=null; } })(); },
   carFree(C){ for(const k of ['vao','rvao']) if(C[k]) gl.deleteVertexArray(C[k]); for(const b of C.bufs||[]) gl.deleteBuffer(b); for(const t of [C.tA,C.tN]) if(t) gl.deleteTexture(t); },
@@ -4688,7 +4704,7 @@ const SEAB_FS=()=>GE_HEAD+`in vec3 vW,vN,vOP,vON; in vec4 vCol,vDet; in vec2 vUV
     vec3 c=alb*(1.-metal)*(uSunC*nl*sh+amb*ao)+env(R,rough)*Fr*ao*(.55+.45*sh)+spec*Fh+emis;
     o0=vec4(geFog(min(c,vec3(3e4))*uExp,-V,dist),min(dist,4.9e4)); }`;
 
-class SeaBoat extends PESystem {
+class SeaBoat extends PESystem { static key='boat'; static needs=['assets','models'];
   constructor(){ super('water.boat',{label:'Water: patrol boat',file:'sea_boat.js',groups:['Water'],isOn:P=>!!(P.boat||P.camMode===GE_CAM[5])});
     Object.assign(this,{ready:false,loading:false,failed:'',on:false,msg:'',prims:[],jets:[],cells:[],wh:[],beam:new Float32Array(16),
       pos:[0,.25,0],q:[0,0,0,1],v:[0,0,0],w:[0,0,0],cg:[0,.55,0],mass:3000,I:[1,1,1],throttle:0,nozzle:0,boost:0,speed:0,draft:.3,flipT:0,slam:0,sternWet:0,wet:0,aground:0,
@@ -4698,21 +4714,15 @@ class SeaBoat extends PESystem {
       chaseYaw:0,orbYaw:0,orbPitch:.2,orbDist:11,orbIdle:9,chaseT:[0,1.5,0],camE:[0,3,-11],ui:null}); }
   /* ---------- loading: fetch the packed model, inflate it, one vertex array per material, the jets' pivots, the buoyancy columns ---------- */
   load(host){ if(this.ready||this.loading||this.failed) return; this.loading=true; this.msg='Loading the patrol boat (1.7 MB)';
-    (async()=>{ try{ if(typeof DecompressionStream==='undefined') throw new Error('this browser cannot unpack the boat model');
-        const r=await fetch(SEAB_SRC); if(!r.ok) throw new Error(SEAB_SRC+' '+r.status); const txt=await r.text(), b64=txt.slice(txt.indexOf('"')+1,txt.lastIndexOf('"')), s=atob(b64), u=new Uint8Array(s.length); for(let i=0;i<s.length;i++) u[i]=s.charCodeAt(i);
-        this.build(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()); this.loading=false; this.ready=true; this.msg=''; this.gen=-1; host.events.emit('asset.loaded',{id:'boat.patrol'}); }
+    (async()=>{ try{ this.build(await this.R.assets.packed(SEAB_SRC)); this.loading=false; this.ready=true; this.msg=''; this.gen=-1; host.events.emit('asset.loaded',{id:'boat.patrol'}); }
       catch(e){ console.error('boat',e); this.failed=String(e&&e.message||e).slice(0,80); this.msg='The boat could not load ('+this.failed+')'; this.loading=false; if(typeof PELog!=='undefined') PELog.add('boat',this.failed); } })(); }
-  build(buf){ const dv=new DataView(buf), jl=dv.getUint32(12,true), js=JSON.parse(new TextDecoder().decode(new Uint8Array(buf,20,jl))), bin=new Uint8Array(buf,28+jl,dv.getUint32(20+jl,true));
-    const NC={SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT4:16}, TA={5126:Float32Array,5121:Uint8Array,5123:Uint16Array,5125:Uint32Array,5120:Int8Array,5122:Int16Array}, GLT={5126:gl.FLOAT,5121:gl.UNSIGNED_BYTE,5123:gl.UNSIGNED_SHORT,5125:gl.UNSIGNED_INT,5120:gl.BYTE,5122:gl.SHORT};
-    const acc=i=>{ const a=js.accessors[i], bv=js.bufferViews[a.bufferView], T=TA[a.componentType], nc=NC[a.type], es=T.BYTES_PER_ELEMENT, off=(bv.byteOffset||0)+(a.byteOffset||0), st=bv.byteStride||nc*es, out=new T(a.count*nc);
-      if(st===nc*es) out.set(new T(bin.slice(off,off+a.count*nc*es).buffer)); else for(let k=0;k<a.count;k++) out.set(new T(bin.slice(off+k*st,off+k*st+nc*es).buffer),k*nc); return {data:out,nc,ct:a.componentType,norm:!!a.normalized,count:a.count}; };
+  build(buf){ const Md=this.R.models, M=Md.glb(buf), js=M.json, acc=M.acc, TA=Md.TA, GLT=Md.GL;   /* the model system reads the file */
     const an=gl.getExtension('EXT_texture_filter_anisotropic'), texs=new Map();
     /* a texture starts as one flat texel and is filled in when its picture has been decoded (the hull is drawn straight away) */
     const loadTex=(ti,srgb)=>{ if(ti===undefined) return null; const key=ti+(srgb?'s':'l'); if(texs.has(key)) return texs.get(key); const t=gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,t);
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(srgb?[225,225,225,255]:[128,128,255,255])); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR); gl.bindTexture(gl.TEXTURE_2D,null); texs.set(key,t);
-      const tx=js.textures[ti], ext=tx.extensions&&tx.extensions.EXT_texture_webp, im=js.images[tx.source!==undefined?tx.source:ext&&ext.source]; if(!im) return t;
-      const bv=js.bufferViews[im.bufferView], o=bv.byteOffset||0, blob=new Blob([bin.slice(o,o+bv.byteLength)],{type:im.mimeType||'image/webp'});
-      createImageBitmap(blob,{colorSpaceConversion:'none',premultiplyAlpha:'none'}).catch(()=>createImageBitmap(blob)).then(bmp=>{ const fy=gl.getParameter(gl.UNPACK_FLIP_Y_WEBGL), pm=gl.getParameter(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL);
+      const im=M.imageBytes(ti); if(!im) return t;
+      this.R.assets.bitmap(im.bytes,im.mime).then(bmp=>{ const fy=gl.getParameter(gl.UNPACK_FLIP_Y_WEBGL), pm=gl.getParameter(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,t);
         gl.texImage2D(gl.TEXTURE_2D,0,srgb?gl.SRGB8_ALPHA8:gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,bmp); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT); if(an) gl.texParameterf(gl.TEXTURE_2D,an.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(8,gl.getParameter(an.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
@@ -4730,7 +4740,7 @@ class SeaBoat extends PESystem {
         nScale:mat.normalTexture&&mat.normalTexture.scale!==undefined?mat.normalTexture.scale:1,texS:(ex.matScale||1)*(ex.texTile||1)*.5,tint:(ex.glass&&ex.glass.tint)||[1,1,1],blend:glass||mat.alphaMode==='BLEND'}); }
     gl.bindVertexArray(typeof quadVAO!=='undefined'?quadVAO:null); this.tris=tris;
     /* the jets' pivots from the skeleton (the bones carry a translation only) */
-    const parent=[]; js.nodes.forEach((n,i)=>(n.children||[]).forEach(c=>{ parent[c]=i; })); const gpos=i=>{ const p=[0,0,0]; for(let k=i;k!==undefined;k=parent[k]){ const t=js.nodes[k].translation||[0,0,0]; p[0]+=t[0]; p[1]+=t[1]; p[2]+=t[2]; } return p; };
+    const gpos=M.worldPos;
     const skin=js.skins&&js.skins[0]; this.jets=[]; if(skin) skin.joints.forEach((j,k)=>{ if(/jet/i.test(js.nodes[j].name||'')&&k<4) this.jets.push({k,p:gpos(j)}); });
     /* the hull's hydrostatics: vertical ray casts give the buoyancy columns */
     const hp=prims.find(pr=>/hull/i.test((js.materials[pr.material]||{}).name||''))||prims[0], HP=acc(hp.attributes.POSITION).data, HI=acc(hp.indices).data; let hbMax=0, zMin=1e9, zMax=-1e9;
@@ -4836,8 +4846,8 @@ class SeaBoat extends PESystem {
       window.addEventListener('keydown',e=>{ if(!ok(e)) return; Boat.keys.add(e.code); if(e.code==='Space'||e.code.startsWith('Arrow')) e.preventDefault(); }); window.addEventListener('keyup',e=>Boat.keys.delete(e.code)); window.addEventListener('blur',()=>Boat.keys.clear()); } }
   uiTick(){ const U=this.ui, k=Math.round(this.speed*1.944)+'|'+Math.round(this.throttle*100)+'|'+this.msg; if(k===U.key) return; U.key=k; U.info.textContent=this.msg||(Math.round(this.speed*1.944)+' kn · throttle '+Math.round(this.throttle*100)+'%'); }
   hud(){ return this.msg?this.msg:this.on?'boat: '+Math.round(this.speed*1.944)+' kn, throttle '+Math.round(this.throttle*100)+'%'+(this.aground?' (aground)':''):''; }
-}
-const Boat=Predator.system('water.boat',new SeaBoat());
+  /* wired by engine/main.js once every system has been made (R: the systems by key, R.core the scheduler, R.engine the old engine object): old names, steps, passes, script calls */
+  init(R){ this.R=R;
 Predator.step('water.boat','float and drive the boat',function(dt,t,P){ Boat.update(this,dt,P); },96);
 Predator.busyIf('water.boat',function(P){ return Boat.loading?'loading the boat':''; });
 Predator.freshIf('water.boat',function(){ Boat.gen=-1; });   /* a repeatable shot starts the boat from its mooring */
@@ -4854,4 +4864,96 @@ Object.assign(GE,{ /* GE.boat(): where the boat is and what it is doing · GE.bo
   boat(o){ if(o===null) Boat.api=null; else if(o){ if(o.reset) Boat.gen=-1; const {reset,...d}=o; if(Object.keys(d).length) Boat.api={...(Boat.api||{}),...d}; }
     return {on:Boat.on,ready:Boat.ready,message:Boat.msg,pos:Boat.pos.map(v=>+v.toFixed(2)),speedKnots:+(Boat.speed*1.944).toFixed(1),throttle:+Boat.throttle.toFixed(2),nozzle:+Boat.nozzle.toFixed(2),draft:+Boat.draft.toFixed(2),wet:+Boat.wet.toFixed(2),aground:Boat.aground,
       up:+seabQrot(Boat.q,[0,1,0])[1].toFixed(3),massKg:Math.round(Boat.mass),columns:Boat.cells.length,triangles:Boat.tris||0,camera:Boat.camE.map(v=>+v.toFixed(2))}; } });
+  }
+}
+
+/* =====================================================================
+   Predator Engine · asset manager (assets/pe_assets.js): class AssetSystem (Assets). One place that fetches, unpacks and caches what the engine loads.
+     Assets.packed(src)        a Rig & Motion Lab pack (one quoted base64 string of deflated bytes: the cars, the boat) -> Promise of its ArrayBuffer, fetched once
+     Assets.bitmap(bytes,mime) picture bytes -> Promise of an ImageBitmap, unflipped and unpremultiplied (for model textures)
+     Assets.report()           what has been loaded: source, bytes, state
+   Needs: nothing. Says on the event bus: asset.fetched {src,bytes}, asset.failed {src,why}.
+   Not here yet: one loader for the texture packs and the effect bundles (cv/*.pack.json); a memory budget; unloading.
+   ===================================================================== */
+class AssetSystem extends PESystem { static key='assets'; static needs=[];
+  constructor(){ super('assets',{label:'Asset manager',file:'assets/pe_assets.js'}); this.cache=new Map(); this.info=new Map(); this.loading=0; }
+  init(R){ this.R=R; R.core.busyIf('assets',()=>this.loading?'loading assets':''); Object.assign(GE,{ /* GE.assets(): every asset the manager has fetched */ assets:()=>this.report() }); }
+  say(name,d){ const E=this.R&&this.R.engine.events; if(E) E.emit(name,d); }
+  packed(src){ if(this.cache.has(src)) return this.cache.get(src); const I={src,kind:'packed model',bytes:0,state:'loading'}; this.info.set(src,I); this.loading++;
+    const p=(async()=>{ try{ if(typeof DecompressionStream==='undefined') throw new Error('this browser cannot unpack the model');
+        const r=await fetch(src); if(!r.ok) throw new Error(src+' '+r.status); const txt=await r.text(), b64=txt.slice(txt.indexOf('"')+1,txt.lastIndexOf('"')), s=atob(b64), u=new Uint8Array(s.length); for(let i=0;i<s.length;i++) u[i]=s.charCodeAt(i);
+        const buf=await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer(); I.bytes=buf.byteLength; I.state='ready'; this.say('asset.fetched',{src,bytes:I.bytes}); return buf; }
+      catch(e){ I.state='failed'; I.why=String(e&&e.message||e).slice(0,120); this.cache.delete(src); this.say('asset.failed',{src,why:I.why}); throw e; } finally{ this.loading--; } })();
+    this.cache.set(src,p); return p; }
+  bitmap(bytes,mime){ const blob=new Blob([bytes],{type:mime||'image/webp'}); return createImageBitmap(blob,{colorSpaceConversion:'none',premultiplyAlpha:'none'}).catch(()=>createImageBitmap(blob)); }
+  report(){ return [...this.info.values()].map(i=>({...i})); }
+}
+
+/* =====================================================================
+   Predator Engine · model system (models/pe_models.js): class ModelSystem (Models). Reads a binary glTF once, the same way for every model.
+     Models.glb(buf)   -> {json, bin, acc(i), parent[], worldPos(node), imageBytes(textureIndex), clips}
+        acc(i)         accessor i as a typed array: {data, nc (components), ct (GL type), norm, count}; interleaved buffers are unpicked
+        worldPos(n)    a node's position with its parents' translations added (skeletons that carry translations only)
+        imageBytes(t)  the bytes and mime type of texture t's picture (WebP extension included), or null
+        clips          the model's animation clips by name: [{name, channels, seconds}]
+     Models.GL / Models.TA   glTF component type -> GL constant / typed array
+   Needs: nothing. Who uses it: the patrol boat (water/sea_boat.js). The cars (vehicles/ge_car.js) still carry their own reader.
+   Not here yet: playing a clip (sampling its channels into joint matrices); one shared vertex-buffer builder; the cars moved onto this reader.
+   ===================================================================== */
+class ModelSystem extends PESystem { static key='models'; static needs=[];
+  constructor(){ super('models',{label:'Models: loader and animation',file:'models/pe_models.js'}); this.read=0;
+    this.NC={SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT4:16}; this.TA={5126:Float32Array,5121:Uint8Array,5123:Uint16Array,5125:Uint32Array,5120:Int8Array,5122:Int16Array}; }
+  init(R){ this.R=R; this.GL={5126:gl.FLOAT,5121:gl.UNSIGNED_BYTE,5123:gl.UNSIGNED_SHORT,5125:gl.UNSIGNED_INT,5120:gl.BYTE,5122:gl.SHORT}; }
+  glb(buf){ const dv=new DataView(buf), jl=dv.getUint32(12,true), json=JSON.parse(new TextDecoder().decode(new Uint8Array(buf,20,jl))), bin=new Uint8Array(buf,28+jl,dv.getUint32(20+jl,true)), NC=this.NC, TA=this.TA; this.read++;
+    const acc=i=>{ const a=json.accessors[i], bv=json.bufferViews[a.bufferView], T=TA[a.componentType], nc=NC[a.type], es=T.BYTES_PER_ELEMENT, off=(bv.byteOffset||0)+(a.byteOffset||0), st=bv.byteStride||nc*es, out=new T(a.count*nc);
+      if(st===nc*es) out.set(new T(bin.slice(off,off+a.count*nc*es).buffer)); else for(let k=0;k<a.count;k++) out.set(new T(bin.slice(off+k*st,off+k*st+nc*es).buffer),k*nc); return {data:out,nc,ct:a.componentType,norm:!!a.normalized,count:a.count}; };
+    const parent=[]; (json.nodes||[]).forEach((n,i)=>(n.children||[]).forEach(c=>{ parent[c]=i; }));
+    const worldPos=i=>{ const p=[0,0,0]; for(let k=i;k!==undefined;k=parent[k]){ const t=json.nodes[k].translation||[0,0,0]; p[0]+=t[0]; p[1]+=t[1]; p[2]+=t[2]; } return p; };
+    const imageBytes=ti=>{ if(ti===undefined||!json.textures) return null; const tx=json.textures[ti], ext=tx.extensions&&tx.extensions.EXT_texture_webp, im=json.images[tx.source!==undefined?tx.source:ext&&ext.source]; if(!im) return null;
+      const bv=json.bufferViews[im.bufferView], o=bv.byteOffset||0; return {bytes:bin.slice(o,o+bv.byteLength),mime:im.mimeType||'image/webp'}; };
+    const clips=(json.animations||[]).map((a,i)=>{ let sec=0; for(const s of a.samplers||[]){ const t=json.accessors[s.input]; if(t&&t.max) sec=Math.max(sec,t.max[0]); } return {name:a.name||('clip '+i),channels:(a.channels||[]).length,seconds:+sec.toFixed(3)}; });
+    return {json,bin,acc,parent,worldPos,imageBytes,clips}; }
+}
+
+/* =====================================================================
+   Predator Engine · sound system (sound/pe_sound.js): class SoundSystem (Sound). A PLACEHOLDER: the interface the rest of the engine will call, with no audio behind it yet.
+   Every call is counted and remembered, so a system can be written against it today and heard when the mixer is built.
+     Sound.bank(name,src)                 declare a sound and where its file is
+     Sound.play(name,{at,gain,loop,bus})  start a sound, optionally at a place in the world -> an id
+     Sound.stop(id)                       stop one
+     Sound.listener(pos,forward,up)       where the ears are (the camera calls this each frame once sound exists)
+     Sound.bus(name,gain)                 a mix bus level (master, effects, ambience, music, voice)
+     Sound.report()                       what has been asked for
+   Needs: events (to follow vehicle.jump, vehicle.land, boat.hit and the like once sounds are assigned to them). Draws nothing, costs nothing.
+   To build (master checklist, Sound): the Web Audio graph, buses and snapshots, 3D panning and distance, material-driven footsteps and impacts, occlusion, streaming music.
+   ===================================================================== */
+class SoundSystem extends PESystem { static key='sound'; static needs=[];
+  constructor(){ super('sound',{label:'Sound (placeholder: interface only)',file:'sound/pe_sound.js',isOn:()=>false}); this.banks=new Map(); this.live=new Map(); this.buses={master:1,effects:1,ambience:1,music:1,voice:1}; this.ears={pos:[0,0,0],forward:[0,0,1],up:[0,1,0]}; this.nextId=1; this.asked=0; this.muted=true; }
+  init(R){ this.R=R; Object.assign(GE,{ /* GE.sound(): what the placeholder sound system has been asked to play */ sound:()=>this.report() }); }
+  bank(name,src){ this.banks.set(name,{src,plays:0}); return name; }
+  play(name,o={}){ this.asked++; const b=this.banks.get(name); if(b) b.plays++; const id=this.nextId++; if(o.loop) this.live.set(id,{name,at:o.at||null,gain:o.gain??1,bus:o.bus||'effects'}); return id; }
+  stop(id){ return this.live.delete(id); }
+  listener(pos,forward,up){ if(pos) this.ears.pos=pos; if(forward) this.ears.forward=forward; if(up) this.ears.up=up; }
+  bus(name,gain){ if(gain!=null) this.buses[name]=gain; return this.buses[name]; }
+  report(){ return {placeholder:true,asked:this.asked,looping:this.live.size,banks:[...this.banks].map(([n,b])=>({name:n,src:b.src,plays:b.plays})),buses:{...this.buses}}; }
+}
+
+/* =====================================================================
+   Predator Engine · main (engine/main.js): the one place systems are made and wired. Last file of the build.
+   1. make: every system in the standard form is constructed here, in this order, with no arguments. A constructor sets up the system's own state and nothing else.
+   2. wire: each system's init(R) is called. R holds every system by its key (R.assets, R.models, R.sound, R.sea, R.boat, R.tiers, R.spatial, R.log), the scheduler
+      (R.core), the old engine object (R.engine, for the systems not yet in this form) and R.gl. A system keeps R and reaches the others only through it.
+      A system that names a need this list does not make stops the engine here, at load, with a message that says which.
+   To add a system: copy engine/_template/system.js into its folder, add the file to manifest.json before this one, and add one line below.
+   Systems still in the old form (methods on the one engine object) are listed in engine/SYSTEMS.md; each move takes one out of there and adds a line here.
+   ===================================================================== */
+const PELog=Predator.make(CrashLog);        /* errors and the on-screen report */
+const Tiers=Predator.make(TierSystem);      /* quality tier and the device snapshot */
+const Spatial=Predator.make(SpatialIndex);  /* the shared spatial index (collision and culling queries) */
+const Assets=Predator.make(AssetSystem);    /* fetch, unpack, cache */
+const Models=Predator.make(ModelSystem);    /* glTF reader, animation clips */
+const Sound=Predator.make(SoundSystem);     /* placeholder: the interface only */
+const Sea=Predator.make(SeaSim);            /* sea state and wave simulation */
+const Boat=Predator.make(SeaBoat);          /* the patrol boat */
+Predator.wire(GameEngine);
 
