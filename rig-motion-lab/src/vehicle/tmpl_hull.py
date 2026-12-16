@@ -195,11 +195,44 @@ def _wheels(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW):
             V_, T_ = VB.wheel_mesh(z, y, rr, sd * xi, sd * (xi + wd), 24); k = 'whl%d%s' % (i, 'r' if sd > 0 else 'l')
             meshes[k] = (V_, np.c_[T_, -np.ones(len(T_), int)]); parts.append(dict(name=k, base={'type': 'mesh', 'key': k}, smooth=40, slot='MAT_V01_hull_paint', paint='flat', color=(40, 38, 36)))
 
+def _scythes(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW):
+    """upright scythe wings: the front view's outer lobes (|x| > x0) carved against the side silhouette (a two-view visual hull),
+    above a cut height; the plan cell is ignored for them (sheets whose plan shows the same wings laid flat)"""
+    from skimage import measure
+    from scipy import ndimage
+    o = dict(spec['scythes']) if isinstance(spec['scythes'], dict) else {}; r = sh.reg; L = r.L; h = o.get('h', 0.008) * L
+    F = sh.v['front']; Fm = F['m'] > 0; S = sh.v['side']; Sm = S['m'] > 0; fcx = 0.5 * (F['x0'] + F['x1']); fyg = F.get('yg', F['y1'])
+    xmax = 0.5 * (F['x1'] - F['x0'] + 1) * r.sf; ytop = (fyg + 0.5 - F['y0']) * r.sf; x0 = o.get('x0', 0.35) * xmax; y0 = o.get('y0', 0.4) * ytop
+    xs = np.arange(x0, xmax + h, h); ys = np.arange(y0, ytop + h, h); zs = np.arange(Z.min() - h, Z.max() + h, h)
+    XX, YY, ZZ = np.meshgrid(xs, ys, zs, indexing='ij')
+    fu = np.round(fcx + XX / r.sf).astype(int); fv = np.round(fyg + 0.5 - YY / r.sf).astype(int)
+    su = np.round(S['x0'] + ((L / 2 - ZZ) if r.fl else (ZZ + L / 2)) / r.spx).astype(int); sv = np.round(S['y1'] + 0.5 - YY / r.spx).astype(int)
+    def samp(M, u, v): ok = (u >= 0) & (u < M.shape[1]) & (v >= 0) & (v < M.shape[0]); out = np.zeros(u.shape, bool); out[ok] = M[v[ok], u[ok]]; return out
+    occ = samp(Fm, fu, fv) & samp(Sm, su, sv)
+    if o.get('mirror_front', True): occ |= samp(Fm, np.round(fcx - XX / r.sf).astype(int), fv) & samp(Sm, su, sv)
+    if o.get('plan'):                                                                   # three-view hull: the plan outline too (wings canted up, planform seen from above)
+        Tm = sh.v['top']['m'] > 0; uv = r.px('top', np.stack([XX.ravel(), YY.ravel(), ZZ.ravel()], 1)); u_ = np.round(uv[:, 0]).astype(int).reshape(XX.shape); v_ = np.round(uv[:, 1]).astype(int).reshape(XX.shape)
+        occ &= samp(Tm, u_, v_)
+    zc = o.get('z_range')
+    if zc: u_ = (ZZ - Z.min()) / np.ptp(Z); u_ = 1 - u_ if r.fl else u_; occ &= (u_ >= zc[0]) & (u_ <= zc[1])
+    lb, n = ndimage.label(occ)
+    if n > 1: sz_ = ndimage.sum(occ, lb, range(1, n + 1)); occ = lb == (1 + int(np.argmax(sz_)))
+    meas['scythe_vox'] = int(occ.sum())
+    if occ.sum() < 50: return
+    f = ndimage.gaussian_filter(occ.astype(np.float32), o.get('blur', 0.9)); V, Fc, _, _ = measure.marching_cubes(np.pad(f, 1), 0.5, spacing=(h, h, h))
+    V = V - h; V = np.stack([xs[0] + V[:, 0], ys[0] + V[:, 1], zs[0] + V[:, 2]], 1)
+    for sd in (1, -1):
+        k = 'scy' + ('r' if sd > 0 else 'l'); VV = V * np.array([sd, 1, 1]); FF = Fc if sd < 0 else Fc[:, ::-1]
+        meshes[k] = (VV, np.c_[FF, -np.ones(len(FF), int)])
+        parts.append(dict(name=k, base={'type': 'mesh', 'key': k}, smooth=40, decimate=min(1.0, o.get('tris', 2500) / max(len(FF), 1)), **PK))
+    meas['scythe_tris_raw'] = int(len(Fc))
+
 def _extras(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW):
     if spec.get('xwing'): _xwing(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW)
     if spec.get('legs'): _legs(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW)
     if spec.get('spikes'): _spikes(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW)
     if spec.get('wheels_side'): _wheels(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW)
+    if spec.get('scythes'): _scythes(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW)
     return parts, meshes, meas
 
 def _bridge(A, Z, a, b):
@@ -216,6 +249,7 @@ def _plan_slab(sh, spec, Z, TOP, BOT, HW, meas):
     zs = np.arange(Z.min() - 2 * h, Z.max() + 2 * h, h); xs = np.arange(-xmax, xmax + h, h); ZZ, XX = np.meshgrid(zs, xs, indexing='ij')
     uv = r.px('top', np.stack([XX.ravel(), np.zeros(XX.size), ZZ.ravel()], 1)); u = np.round(uv[:, 0]).astype(int); v = np.round(uv[:, 1]).astype(int)
     ok = (u >= 0) & (u < Tm.shape[1]) & (v >= 0) & (v < Tm.shape[0]); M = np.zeros(XX.size, bool); M[ok] = Tm[v[ok], u[ok]]; M = M.reshape(ZZ.shape)
+    if spec.get('slab_xcut'): M &= np.abs(XX) < spec['slab_xcut'] * xmax                 # wings handled as separate parts: keep the body strip only
     M = ndimage.binary_opening(M, iterations=spec.get('slab_open', 1)); lb, n = ndimage.label(M)
     if n > 1: sz_ = ndimage.sum(M, lb, range(1, n + 1)); M = np.isin(lb, 1 + np.nonzero(sz_ > spec.get('slab_keep', 0.02) * sz_.max())[0])
     dist = ndimage.distance_transform_edt(np.pad(M, 1))[1:-1, 1:-1] * h
