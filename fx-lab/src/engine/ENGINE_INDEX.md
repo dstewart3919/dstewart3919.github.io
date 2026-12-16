@@ -12,7 +12,7 @@ Top-level names: `GE_BEND`, `GE_BROAD`, `GE_CARS`, `GE_COMMON`, `GE_CONIFERS`, `
 - `if(P._src)` 
 - `for(const k in uni)` 
 
-## `engine/core/core2.js` — 75 KB
+## `engine/core/core2.js` — 76 KB
 core: the part of ge_core.js that belongs to this system
 
 Top-level names: `GameEngine`
@@ -542,7 +542,7 @@ entities: the part of new_effects67.js that belongs to this system
 - `objUpdate(t)` 
 - `objDraw(depth,U,pl)` 
 
-## `engine/camera/play.js` — 4 KB
+## `engine/camera/play.js` — 5 KB
 camera: the part of new_effects67.js that belongs to this system
 
 - `playCycle(P)` 

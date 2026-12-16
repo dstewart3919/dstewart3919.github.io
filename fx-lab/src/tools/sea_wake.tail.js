@@ -2,7 +2,7 @@
 const SEAW_QUAL={'Extra Low':{N:160,dx:.85,P:5,hz:30},'Low':{N:160,dx:.85,P:5,hz:30},'Medium':{N:192,dx:.72,P:5,hz:30},'High':{N:256,dx:.6,P:6,hz:60},'Extra High':{N:320,dx:.55,P:6,hz:60},'Super':{N:320,dx:.55,P:6,hz:60}};
 class SeaWake extends PESystem {
   static key='wake'; static needs=['boat','sea','tiers'];
-  constructor(){ super('water.wake',{label:'Water: boat wake',file:'sea_wake.js',groups:['Water'],isOn:P=>P.seaModel===GE_SEAS[1]&&!!(P.boat||P.camMode===GE_CAM[5])}); this.W=null; this.p=null; this.ran=0; }
+  constructor(){ super('water.wake',{label:'Water: boat wake',file:'sea_wake.js',groups:['Ocean'],isOn:P=>P.seaModel===GE_SEAS[1]&&!!(P.boat||P.camMode===GE_CAM[5])}); this.W=null; this.p=null; this.ran=0; }
   init(R){ this.R=R; Predator.step('water.wake','the wake behind the boat',function(dt,t,P){ BoatWake.step(dt,P); },97);
     Predator.freshIf('water.wake',()=>{ BoatWake.clear(); });   /* a repeatable shot starts from flat water */
     GE.wake=()=>BoatWake.report(); }

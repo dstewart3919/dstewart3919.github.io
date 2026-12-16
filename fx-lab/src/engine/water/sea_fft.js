@@ -61,8 +61,8 @@ const GO_FS={
         for(int c=0;c<3;c++){ float h=texelFetch(uFD,ivec3(q,c),0).y; m[c]+=h*h; } } o=vec4(sqrt(m/36.),1.); }`
 };
 
-class SeaSim extends PESystem { static key='sea'; static needs=[];
-  constructor(){ super('water.sea',{label:'Water: sea state and wave simulation',file:'sea_state.js, sea_fft.js',groups:['Water'],isOn:P=>P.seaModel===GE_SEAS[1]});
+class SeaSim extends PESystem { static key='sea'; static needs=['tiers'];
+  constructor(){ super('water.sea',{label:'Water: sea state and wave simulation',file:'sea_state.js, sea_fft.js',groups:['Ocean'],isOn:P=>P.seaModel===GE_SEAS[1]});
     this.sim=null; this.safe={level:0,half:!EXT_CBF,radix2:!EXT_CBF,dead:false}; this.health={bad:0,ratio:1,n:0}; this.rb=null; this.frame=0; this.testFail=0; }
   /* a GPU that renders in tiles (phones, Apple silicon) */
   get tiled(){ if(this._tiled==null){ const g=String((typeof Tiers!=='undefined'&&Tiers.device&&Tiers.device.gpu)||''); this._tiled=/Apple|Mali|Adreno|PowerVR/i.test(g)||(typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches); } return this._tiled; }
@@ -92,7 +92,7 @@ class SeaSim extends PESystem { static key='sea'; static needs=[];
   free(){ const O=this.sim; if(!O) return; [O.noise,O.h0,...O.fa,...O.fb,...O.disp,O.deriv,O.caus,...O.hess].forEach(t=>gl.deleteTexture(t)); [O.h0F,...O.fftF,O.causF,...O.asmF.flat()].forEach(f=>gl.deleteFramebuffer(f)); this.sim=null; }
   /* one step of the sea: the spectrum when the sea state changes, then evolve, the FFT passes, the three layers put together, mipmaps, caustics, the self-check */
   step(P,dt){ const on=P.seaModel===GE_SEAS[1]; if(!on){ if(this.sim) this.free(); return; }
-    const N=P.fftRes==='256 (desktop)'?256:128, O=this.alloc(N), B=SeaState.force(P), wa=(P.wind||0)*Math.PI/180, sig=B.toFixed(2)+':'+wa.toFixed(3)+':'+N;
+    const tn=GE_TIERS.indexOf(this.R&&this.R.tiers?this.R.tiers.now:''), N=P.fftRes?(P.fftRes==='256 (desktop)'?256:128):(tn>=3?256:128),   /* grid size by tier, as the demo's quality levels have it */  O=this.alloc(N), B=SeaState.force(P), wa=(P.wind||0)*Math.PI/180, sig=B.toFixed(2)+':'+wa.toFixed(3)+':'+N;
     if(O.sig!==sig){ O.sig=sig; O.SP=SeaState.params(O,B,wa); O.spD=true; } const SP=O.SP; O.t=(O.t+dt*(P.seaSpeed??1))%GO_REPEAT; this.setAniso();
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.bindVertexArray(quadVAO); const clr=this.tiled&&!this.safe.level, Z=SeaSim.ZERO;
     const draw=(f,w,h,na=1)=>{ gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.viewport(0,0,w,h); if(clr) for(let i=0;i<na;i++) gl.clearBufferfv(gl.COLOR,i,Z); gl.drawArrays(gl.TRIANGLES,0,3); };

@@ -8,7 +8,7 @@ core: the part of ge_core.js that belongs to this system
 - `if(P._src)` 
 - `for(const k in uni)` 
 
-## `core2.js` (75 KB)
+## `core2.js` (76 KB)
 core: the part of ge_core.js that belongs to this system
 
 - `init()` 

@@ -2,7 +2,7 @@
 Object.assign(GameEngine,{
   /* pass 'water reflection (planar)' (water) */
   passPlanar(X){ const {P,RF,eye,V,geoOn,Pm,F,fin,U,world}=X; /* planar reflection of the land on the sea: the world through a camera mirrored at sea level, clipped at the surface */
-    const usePl=fin&&P.planar&&this.baseWater&&F.planar&&geoOn;
+    const usePl=fin&&P.planar&&this.baseWater&&F.planar&&geoOn&&!(typeof OcSurf!=='undefined'&&OcSurf.active(P));   /* the ocean surface traces its own reflections */
     if(usePl&&!(this.plOK&&!F.moving&&(this.frameN&1))){ this.plOK=true; const n=[0,1,0], Rm=RF.mirror(n,0), VR=M4.mul(V,Rm), PV=RF.oblique(Pm,RF.planeView(VR,n,[0,.02,0])); target(this.pl); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
       world({...U,uVP:M4.mul(PV,VR),uEye:RF.mirrorPoint(eye,n,0),uClip:{i:1},uClipY:.03,uBrush:[0,0,1,0],uPrH:[0,0,0,0],uPom:0},true); }
     this.pm('water reflection (planar)');
