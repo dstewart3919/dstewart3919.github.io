@@ -57,8 +57,11 @@ Rules:
 | `worldgen` | world generation: heights, erosion, climate, biomes (v112) | old form |
 | `roads` | roads: drawn on the map, graded, meshed and drawn (out of `terrain` in v112) | old form |
 | `living` | wildlife: birds, bats, fish | standard form |
-| `terrain`, `water`, `vegetation`, `planet`, `sky`, `lighting`, `materials`, `props`, `decals` | the world each frame | old form, except the sea and the boat |
+| `terrain`, `water`, `vegetation`, `sky`, `lighting`, `materials` | the world each frame | old form, except the sea and the boat |
 | `weather` | rain, snow, hail, sand, ash; haze; storm flashes | standard form (v112) |
+| `decals` | footprints, landings and ball grooves pressed into soft ground | standard form (v113) |
+| `planet` | the world on a sphere, the sea to the horizon, the view from space | standard form (v113) |
+| `props` | the sea stacks and buoys (the sea-height probe moved to `water/sea_probe.js`) | standard form (v113) |
 | `effects` | the effect object (particles and screen-space effects to join it) | old form |
 | `collision` | physics and the spatial index | spatial in the standard form |
 | `assets` | fetch, unpack, cache | standard form |

@@ -19,9 +19,12 @@ planet: the map on a sphere, open sea and planet pass, planet camera
 - `unbend(q,R)` 
 - `rot(q,v,R,sg=1)` 
 - `rotInv(q,v,R)` — a direction given in the map's frame at map point q -> the planet's frame (sg = -1: the other way)
-- `planetCam(P,eye,ta,a,el)` — The frame's camera placed on the planet. Player and fly cameras are bent like everything else; the orbit camer
-- `planetInit()` 
+- `constructor()` 
+- `isOn(P)` 
+- `init(R)` 
+- `cam(P,eye,ta,a,el)` — The frame's camera placed on the planet. Player and fly cameras are bent like everything else; the orbit camer
+- `build()` 
 - `atmoParams(P)` — the planet's air, in world units: Rayleigh scale height tied to the cloud layer's scale (Earth's 8 km in the c
-- `planetBake(P,R)` 
-- `planetDraw(P,U,X,g)` 
+- `bake(P,R)` 
+- `draw(P,U,X,g)` 
 - `atmoDraw(P,X,src,g)` 

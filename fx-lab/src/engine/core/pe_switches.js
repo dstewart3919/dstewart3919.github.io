@@ -22,6 +22,6 @@ Object.assign(GameEngine,{
   skyTints(P){ const g=P.skyGain??1, a=hex2lin(P.skyTop||'#ffffff'), b=hex2lin(P.skyHorizon||'#ffffff'); return [a.map(v=>v*g),b.map(v=>v*g)]; },
 });
 { const on=k=>P=>P[k]!==false;
-  Predator.system('terrain',{isOn:on('onTerrain')}); Predator.system('water',{isOn:on('onWater')}); Predator.system('planet',{isOn:P=>P.planet!==false&&P.onPlanet!==false}); Predator.system('vegetation',{isOn:P=>P.plants!==false&&P.onPlants!==false});
-  Predator.system('props',{isOn:P=>P.props!==false&&P.onProps!==false}); Predator.system('decals',{isOn:P=>P.prints!==false&&P.onPrints!==false}); Predator.system('sky',{isOn:on('onClouds')}); Predator.system('lighting',{isOn:on('onShadows')});
+  Predator.system('terrain',{isOn:on('onTerrain')}); Predator.system('water',{isOn:on('onWater')}); Predator.system('vegetation',{isOn:P=>P.plants!==false&&P.onPlants!==false});
+  Predator.system('sky',{isOn:on('onClouds')}); Predator.system('lighting',{isOn:on('onShadows')});
   Predator.system('entities',{isOn:on('onObjects')}); }

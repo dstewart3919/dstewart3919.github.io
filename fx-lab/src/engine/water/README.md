@@ -56,6 +56,12 @@ under water and the waterline: state, light under water (uwU), CPU wave height (
 - `waveJS(x,z,P,t)` 
 - `uwU(P,eye)` 
 
+## `sea_probe.js` (4 KB)
+water: the part of  that belongs to this system
+
+- `seaWave(x,z)` — the sea's height at x,z for the physics (shots float, the player swims and bobs, cameras clear the waves): the
+- `seaProbe(P,cx,cz)` 
+
 ## `play.js` (1 KB)
 water: the part of new_effects67.js that belongs to this system
 
