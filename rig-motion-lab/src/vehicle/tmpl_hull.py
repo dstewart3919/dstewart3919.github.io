@@ -40,7 +40,7 @@ def parts(sh, spec):
         if len(cc) > 1: fy.append(sh.front_m(0, q)[1]); fw.append(0.5 * abs(sh.front_m(cc.max(), 0)[0] - sh.front_m(cc.min(), 0)[0]))
     fy = np.array(fy); o = np.argsort(fy); fy = fy[o]; fw = _sm(np.array(fw)[o], 5, 1.0)
     fk = float(np.clip(np.ptp(st.max() - sb.min()) if False else (st.max() - sb.min()) / max(np.ptp(fy), 1e-6), 0.5, 2.0))   # front height onto the side height
-    fy = sb.min() + (fy - fy.min()) * fk; fw = fw * fk; meas['front_k'] = round(fk, 3)
+    fy_raw0 = float(fy.min()); fy = sb.min() + (fy - fy.min()) * fk; fw = fw * fk; meas['front_k'] = round(fk, 3)
     im = int(np.argmax(fw)); wmax = fw[im]; above = np.nonzero((np.arange(len(fy)) > im) & (fw < spec.get('deck_frac', 0.55) * wmax))[0]
     yd = float(fy[above[0]]) if len(above) else float(fy.max()); yd = float(spec.get('deck_y', yd)); meas['deck_y'] = round(yd, 2)
     hm_ = fy <= yd; fyh = fy[hm_]; fwh = fw[hm_] / max(fw[hm_].max(), 1e-6)
@@ -73,6 +73,36 @@ def parts(sh, spec):
     for z, b_, t_, w_ in zip(Z, BOT, HT, HW):
         ys = b_ + eta * (t_ - b_); xs = w_ * sec; rings.append([(x, y, z) for x, y in zip(xs, ys)] + [(-x, y, z) for x, y in zip(xs[::-1], ys[::-1])])
     meshes = {'hull': _loft(Z, rings, 2 * ne)}
+    if spec.get('hulls'):                                                               # multi-hull craft: each hull its own loft; the plan's runs across each station give hull centre + half-width
+        N = int(spec['hulls']); runs_ = []
+        for c in range(T['x0'], T['x1'] + 1):
+            for a, b in _runs(Tm[:, c]):
+                if b - a < 3: continue
+                z_, xa = sh.top_m(c, a); _, xb = sh.top_m(c, b); runs_.append((c, z_, 0.5 * (xa + xb), 0.5 * abs(xb - xa)))
+        R_ = np.array(runs_); byc = {}
+        for r_ in runs_: byc.setdefault(r_[0], []).append(r_)
+        full = [sorted(v, key=lambda q: q[2]) for v in byc.values() if len(v) == N]
+        if len(full) >= 5:
+            ctr = np.median(np.array([[q[2] for q in v] for v in full]), 0); ctr = 0.5 * (ctr - ctr[::-1])     # symmetric about the centre line
+            sp_ = float(np.min(np.diff(np.sort(ctr)))) if N > 1 else L; meshes = {}; parts_h = []; meas['hull_x'] = [round(float(c_), 2) for c_ in ctr]
+            for i, xc_ in enumerate(ctr):
+                own = R_[(np.abs(R_[:, 2] - xc_) < 0.35 * sp_) & (R_[:, 3] < 0.75 * sp_)]
+                if len(own) < 5: continue
+                o_ = np.argsort(own[:, 1]); zi, hi = own[o_, 1], _sm(own[o_, 3], 0.03 * len(own), 1.5)
+                Zi = zi.min() + (zi.max() - zi.min()) * (0.5 - 0.5 * np.cos(np.pi * np.linspace(0, 1, nz))); HWi = np.maximum(np.interp(Zi, zi, hi), 0.004 * L)
+                xs_c = [c for c in range(F['x0'], F['x1'] + 1) if abs(sh.front_m(c, 0)[0] - xc_) < 0.6 * float(np.median(hi))]
+                rows_ = np.nonzero(Fm[:, xs_c].any(1))[0] if xs_c else np.array([F['y0'], F['y1']])
+                yt_i = sb.min() + (sh.front_m(0, rows_.min())[1] - fy_raw0) * fk; yb_i = sb.min() + (sh.front_m(0, rows_.max())[1] - fy_raw0) * fk
+                Ti = np.minimum(np.interp(Zi, Z, TOP), yt_i); Bi = np.maximum(np.interp(Zi, Z, BOT), yb_i); Ti = np.maximum(Ti, Bi + 0.01 * L)
+                se = np.maximum(np.sin(np.pi * eta) ** spec.get('hull_round', 0.5), 0.12); rg = []
+                for z, b_, t_, w_ in zip(Zi, Bi, Ti, HWi):
+                    ys = b_ + eta * (t_ - b_); xs = w_ * se; rg.append([(xc_ + x, y, z) for x, y in zip(xs, ys)] + [(xc_ - x, y, z) for x, y in zip(xs[::-1], ys[::-1])])
+                k = 'hull%d' % i; meshes[k] = _loft(Zi, rg, 2 * ne); parts_h.append(k)
+            pk = dict(slot='MAT_V01_hull_paint', paint='project', best_facing=True, min_dot=0.3, erode=3, second_min=0.6, thr=dict(side=0.4, top=0.3, under=0.3, front=0.5, back=0.5))
+            parts = [dict(name=k, base={'type': 'mesh', 'key': k}, smooth=spec.get('smooth', 35), **pk) for k in parts_h]
+            meas.update(hulls=len(parts_h), hull_w=round(float(2 * HW.max()), 2), hull_h=round(float((HT - BOT).max()), 2), top=round(float(TOP.max()), 2), fus_h=float((HT - BOT).max()), spine=float(yd))
+            return parts, meshes, meas
+        meas['hulls_fail'] = len(full)
     pk = dict(slot='MAT_V01_hull_paint', paint='project', best_facing=True, min_dot=0.3, erode=3, second_min=0.6, thr=dict(side=0.4, top=0.3, under=0.3, front=0.5, back=0.5))
     parts = [dict(name='hull', base={'type': 'mesh', 'key': 'hull'}, smooth=spec.get('smooth', 35), **pk)]
     if sails:                                                                           # the sail pair: side outline, root on the hull's upper shoulder, canted out by sail_cant degrees
