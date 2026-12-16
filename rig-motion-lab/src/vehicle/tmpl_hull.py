@@ -96,6 +96,17 @@ def _tube(P, R, ns=10):
     for k in range(ns): F.append((c0, (k + 1) % ns, k, -1)); F.append((c0 + 1, (N - 1) * ns + k, (N - 1) * ns + (k + 1) % ns, -1))
     return np.array(V, float), np.array(F, int)
 
+def _raw_views(sh, spec):
+    """see-through frames (gantries, A-frames, rigging): inside a box of a view (u0..u1 tail->nose for side / top, left->right otherwise;
+    rows above the top fraction yf), keep only what the plain segmenter sees (no grabcut, no hole fill), so the frame's openings stay open"""
+    import tmpl as TM
+    sh2 = TM.Sheet(sh.vid, dict(spec, fill_holes=False, grabcut=False, raw_views=None, open_views=None))
+    for k, (u0, u1, yf) in spec['raw_views'].items():
+        V = sh.v[k]; R_ = sh2.v[k]['m'] > 0; W_ = V['x1'] - V['x0']; H_ = V['y1'] - V['y0']
+        if k in ('side', 'top', 'under') and spec.get('front_left', True): ca, cb = int(V['x1'] - u1 * W_), int(V['x1'] - u0 * W_)
+        else: ca, cb = int(V['x0'] + u0 * W_), int(V['x0'] + u1 * W_)
+        rb = int(V['y0'] + yf * H_); sub = V['m'][V['y0']:rb, ca:cb + 1]; V['m'][V['y0']:rb, ca:cb + 1] = np.where(R_[V['y0']:rb, ca:cb + 1], sub, 0)
+
 def _open_views(sh, spec):
     """thin legs / claws / spikes off a body: open each listed view with a disc (they are cut from the body's outline), keep what was cut"""
     cut = {}
@@ -227,12 +238,84 @@ def _scythes(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW):
         parts.append(dict(name=k, base={'type': 'mesh', 'key': k}, smooth=40, decimate=min(1.0, o.get('tris', 2500) / max(len(FF), 1)), **PK))
     meas['scythe_tris_raw'] = int(len(Fc))
 
+def _box(c, h):
+    """axis-aligned box: centre c (x, y, z), half sizes h"""
+    c = np.asarray(c, float); h = np.asarray(h, float); s_ = np.array([[i, j, k] for i in (-1, 1) for j in (-1, 1) for k in (-1, 1)], float); V = c + s_ * h
+    F = np.array([(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)], int); return V, F
+
+def _xs_at(sh, cut, ya, yb, beam):
+    """|x| of the thin pieces cut off the front / back views between heights ya..yb: [] (on the centre line) or [x] (a mirrored pair)"""
+    xs = []
+    for vk in ('front', 'back'):
+        if vk not in cut: continue
+        V = sh.v[vk]; sc = sh.reg.sf if vk == 'front' else sh.reg.sb; yg = V.get('yg', V['y1']); xc = 0.5 * (V['x0'] + V['x1'])
+        r0 = int(max(yg + 0.5 - max(ya, yb) / sc, 0)); r1 = int(yg + 0.5 - min(ya, yb) / sc) + 1
+        v_, c_ = np.nonzero(cut[vk][r0:r1]); xs += list(np.abs(c_ - xc) * sc)
+    if len(xs) < 4: return [0.0]
+    x = float(np.median(xs)); return [0.0] if x < 0.08 * beam else [x]
+
+def _rods(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW):
+    """thin members (gantries, masts, booms, struts, stays): pieces opened off the side view, skeletonised and fitted with straight
+    segments (Hough); each becomes a tube, on the centre line or as a mirrored pair where the front / back views show thin pieces off it"""
+    from skimage.morphology import skeletonize
+    o = dict(spec['rods']) if isinstance(spec['rods'], dict) else {}; cut = spec.get('_cut', {}); r = sh.reg; L = r.L
+    if 'side' not in cut: meas['rods_fail'] = 'no side cut'; return
+    S = sh.v['side']; m = cut['side'].astype(np.uint8); n, lb, st, _ = cv2.connectedComponentsWithStats(m, 8); keep = np.zeros_like(m)
+    for i in range(1, n):
+        if st[i, 4] >= o.get('min_px', 25): keep[lb == i] = 1
+    dt = cv2.distanceTransform(keep, cv2.DIST_L2, 3); sk = skeletonize(keep > 0).astype(np.uint8) * 255; W = S['x1'] - S['x0'] + 1
+    segs = cv2.HoughLinesP(sk, 1, np.pi / 180, int(o.get('hthr', 10)), minLineLength=int(o.get('min_len', 0.03) * W), maxLineGap=int(o.get('gap', 5)))
+    segs = [] if segs is None else sorted(list(np.asarray(segs).reshape(-1, 4)), key=lambda q: -np.hypot(q[2] - q[0], q[3] - q[1])); acc = []; beam = 2 * float(np.max(HW))
+    for (u1, v1, u2, v2) in segs:
+        d = np.array([u2 - u1, v2 - v1], float); ln = np.linalg.norm(d); d /= max(ln, 1e-9); mid = np.array([u1 + u2, v1 + v2]) / 2; dup = False
+        for (a, b, dd, ll) in acc:
+            if abs(np.dot(d, dd)) > 0.97 and abs(np.cross(dd, mid - a)) < 4 and np.dot(mid - a, dd) > -3 and np.dot(mid - a, dd) < ll + 3: dup = True; break
+        if dup: continue
+        acc.append((np.array([u1, v1], float), np.array([u2, v2], float), d, ln))
+        if len(acc) >= o.get('max', 40): break
+    k = 0
+    for (a, b, d, ln) in acc:
+        uu = np.linspace(a[0], b[0], 12).astype(int); vv = np.linspace(a[1], b[1], 12).astype(int); rad = max(float(np.median(dt[vv, uu])) * r.spx * o.get('rk', 1.0), o.get('rmin', 0.004) * L)
+        z1, y1 = sh.side_m(a[0], a[1]); z2, y2 = sh.side_m(b[0], b[1])
+        for x in _xs_at(sh, cut, y1, y2, beam) if o.get('pairs', True) else [0.0]:
+            for sd in ((1, -1) if x > 0 else (1,)):
+                key = 'rod%d%s' % (k, 'l' if sd < 0 else ''); meshes[key] = _tube([(sd * x, y1, z1), (sd * x, y2, z2)], [rad, rad], 8)
+                parts.append(dict(name=key, base={'type': 'mesh', 'key': key}, smooth=50, **dict(PK, **o.get('pk', {}))))
+        k += 1
+    meas['rods'] = k
+
+def _foils(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW):
+    """hydrofoils / fins: wide-and-flat pieces opened off the front view become plates; span and height from the front view, chord from
+    the side view's thin pieces at that height"""
+    o = dict(spec['foils']) if isinstance(spec['foils'], dict) else {}; cut = spec.get('_cut', {}); r = sh.reg
+    if 'front' not in cut: meas['foils_fail'] = 'no front cut'; return
+    F = sh.v['front']; m = cut['front'].astype(np.uint8); n, lb, st, ce = cv2.connectedComponentsWithStats(m, 8); S = sh.v['side']; Sc = cut.get('side'); k = 0; info = []
+    xc = 0.5 * (F['x0'] + F['x1'])
+    for i in range(1, n):
+        x_, y_, w_, h_, a_ = st[i]
+        if a_ < o.get('min_px', 30) or w_ < o.get('aspect', 2.5) * h_: continue
+        xa, ya = sh.front_m(x_, y_ + h_); xb, yb = sh.front_m(x_ + w_, y_); ym = 0.5 * (ya + yb); th = max(0.5 * abs(yb - ya), o.get('t', 0.01) * r.L)
+        if (x_ + w_ / 2) < xc and o.get('mirror', True): continue
+        zr = o.get('z')
+        if zr is None and Sc is not None:
+            rr = int(round(sh.side_row(ym))); band = Sc[max(rr - 3, 0):rr + 4]; cc = np.nonzero(band.any(0))[0]
+            zr = [sh.side_m(cc.min(), 0)[0], sh.side_m(cc.max(), 0)[0]] if len(cc) else None
+        if zr is None: continue
+        zr = sorted(zr); xa, xb = sorted([xa, xb])
+        for sd in ((1, -1) if o.get('mirror', True) else (1,)):
+            key = 'foil%d%s' % (k, 'l' if sd < 0 else ''); V_, F_ = _box((sd * 0.5 * (xa + xb), ym, 0.5 * (zr[0] + zr[1])), (0.5 * (xb - xa), th, 0.5 * (zr[1] - zr[0])))
+            meshes[key] = (V_, np.c_[F_[:, ::-1] if sd < 0 else F_]); parts.append(dict(name=key, base={'type': 'mesh', 'key': key}, smooth=30, **PK))
+        info.append((round(xa, 2), round(xb, 2), round(ym, 2), [round(q, 2) for q in zr])); k += 1
+    meas['foils'] = info
+
 def _extras(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW):
     if spec.get('xwing'): _xwing(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW)
     if spec.get('legs'): _legs(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW)
     if spec.get('spikes'): _spikes(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW)
     if spec.get('wheels_side'): _wheels(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW)
     if spec.get('scythes'): _scythes(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW)
+    if spec.get('rods'): _rods(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW)
+    if spec.get('foils'): _foils(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW)
     return parts, meshes, meas
 
 def _bridge(A, Z, a, b):

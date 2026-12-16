@@ -17,6 +17,9 @@ def _width_rows(sh, view):
     y = (V['y1'] + 0.5 - rows) * sc; return y[::-1], w[::-1]          # ascending height
 
 def parts(sh, spec):
+    import tmpl_hull as TH
+    if spec.get('raw_views'): TH._raw_views(sh, spec)
+    if spec.get('open_views'): spec = dict(spec, _cut=TH._open_views(sh, spec))          # thin members (gantries, masts, oars, struts) cut off; built as parts at the end
     r = sh.reg; L = r.L; Hs = r.H; V = sh.v['side']; S = V['m']; x0, x1 = V['x0'], V['x1']; meas = {}
     # ---- section from the front (and back) view: gunwale = top of the rows within 8 % of the full beam (lower half of the view)
     yF, wF = _width_rows(sh, 'front'); yK, wK = _width_rows(sh, 'back')
@@ -80,15 +83,28 @@ def parts(sh, spec):
     tp = [(float(z_), float(w_)) for z_, w_ in zip(pz, pw)] + [(float(z_), float(-w_)) for z_, w_ in zip(pz[::-1], pw[::-1])]
     fp = TM.outline(sh.v['front']['m'], lambda u_, v_: sh.front_m(u_, v_), 1.0, 3)
     kp = TM.outline(sh.v['back']['m'], lambda u_, v_: sh.front_m(u_, v_, 'back'), 1.0, 3)
+    if spec.get('aft_pods'):                                                              # outboards / drives past the transom: one part per plan piece, not one block
+        zcol = np.array([sh.side_m(c, 0)[0] for c in range(S.shape[1])]); Ss[:, zcol < z0 + spec.get('aft_overlap', 0.01) * L] = 0
+        Tz = np.array([sh.top_m(c, 0)[0] for c in range(Tm.shape[1])]); Ta = (Tm > 0).astype(np.uint8); Ta[:, Tz > z0 + spec.get('aft_overlap', 0.01) * L] = 0
+        Sa = (S > 0).astype(np.uint8).copy(); Sa[:, zcol > z0 + 0.03 * L] = 0; sa = TM.outline(Sa, lambda u_, v_: sh.side_m(u_, v_), 1.0, 2)
+        na, la, sta, _ = cv2.connectedComponentsWithStats(cv2.morphologyEx(Ta, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)), 8); npod = 0
+        for i in range(1, na):
+            if sta[i, 4] < spec.get('aft_min_frac', 0.002) * Tm.size or not sa: continue
+            pa = TM.outline((la == i).astype(np.uint8), lambda u_, v_: sh.top_m(u_, v_), 1.0, 2)
+            if not pa: continue
+            parts.append(dict(name='aft%d' % npod, base=TM.prism(sa, 'zy', -BIG, BIG), ops=[{'op': 'intersect', 'shape': TM.prism(pa, 'zx', -BIG, BIG)}, {'op': 'intersect', 'shape': TM.prism(kp, 'xy', -BIG, BIG)}],
+                              bevel=dict(w=spec.get('bevel', 0.002) * L, seg=1, angle=35), **pk)); npod += 1
+        meas['aft_pods'] = npod
+    if spec.get('sup_plan_sheet'): sheet_plan = TM.outline(Tm, lambda u_, v_: sh.top_m(u_, v_), 1.0, 3)
     n, lb, st, _ = cv2.connectedComponentsWithStats(Ss, 8); ns = 0
     for i in range(1, n):
         if st[i, 4] < spec.get('sup_min_frac', 0.004) * S.sum(): continue
         sp = TM.outline((lb == i).astype(np.uint8), lambda u_, v_: sh.side_m(u_, v_), 1.0, 2)
         if not sp: continue
         parts.append(dict(name='sup%d' % ns, base=TM.prism(sp, 'zy', -BIG, BIG), ops=[{'op': 'intersect', 'shape': TM.prism(tp, 'zx', -BIG, BIG)}, {'op': 'intersect', 'shape': TM.prism(fp, 'xy', -BIG, BIG)},
-                          {'op': 'intersect', 'shape': TM.prism(kp, 'xy', -BIG, BIG)}], bevel=dict(w=spec.get('bevel', 0.002) * L, seg=1, angle=35), **pk)); ns += 1
+                          {'op': 'intersect', 'shape': TM.prism(kp, 'xy', -BIG, BIG)}] + ([{'op': 'intersect', 'shape': TM.prism(sheet_plan, 'zx', -BIG, BIG)}] if spec.get('sup_plan_sheet') else []), bevel=dict(w=spec.get('bevel', 0.002) * L, seg=1, angle=35), **pk)); ns += 1
     meas.update(gunwale=round(yg, 3), beam=round(float(2 * bm), 3), hull_z=[round(float(z0), 2), round(float(z1), 2)], section=[round(float(np.interp(q, np.linspace(0, 1, len(fs)), fs)), 2) for q in (0.1, 0.3, 0.6, 0.9)], superstructure=ns, stations=nz)
-    return parts, meshes, meas
+    return TH._extras(sh, spec, parts, meshes, meas, Z, SH, KB, HW)
 
 def refine(sh, spec, parts, P, P3, view_of, UV, atlas, slots, meas):
     """glass: superstructure faces that face sideways / fore-aft and are dark and greyish-blue in the sheet"""
