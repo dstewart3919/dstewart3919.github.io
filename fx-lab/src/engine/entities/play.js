@@ -94,3 +94,4 @@ class EntitySystem extends PESystem { static key='entities'; static needs=[];
     for(const k in G){ const m=G[k]; if(!m.n) continue; gl.bindBuffer(gl.ARRAY_BUFFER,m.ib); gl.bufferSubData(gl.ARRAY_BUFFER,0,m.ia,0,m.n*20); gl.bindVertexArray(m.vao); gl.drawElementsInstanced(gl.TRIANGLES,m.count,m.type,0,m.n); calls++; }
     gl.bindVertexArray(quadVAO); if(!depth){ O.drawn=n; O.calls=calls; O.inst=n+balls.length+(pill?2:0); } }
 }
+Predator.forward('entities',{"objSdf": "objSdf", "objBuild": "objBuild", "objUpdate": "objUpdate", "objDraw": "objDraw"});   /* the engine's old method names, usable from load (see Predator.forward) */

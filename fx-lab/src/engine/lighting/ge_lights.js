@@ -127,4 +127,5 @@ class LightingSystem extends PESystem { static key='lighting'; static needs=[];
     for(let i=0;i<6;i++){ const b=FXR.refl.faceBasis(i); pass(LX.gen,{uLut:{tex:LX.lutT.tex},uSunA:sa,uAt:at,uSunL:L,uGnd:gnd,uRo:[0,0,0],uF:b.f,uR:b.r,uU:b.u,uAspect:1,uZoom:1},this.G.sky.faces[i]); }
     this.G.sky.mip(); }
 }
+Predator.forward('lighting',{"lightsInit": "lightsInit", "spotU": "spotU", "obShaftU": "obShaftU", "pmGq": "pmGq", "pmBegin": "pmBegin", "pmClose": "pmClose", "pmPoll": "pmPoll", "pm0": "pm0", "pmSync": "pmSync", "pm": "pm", "pmEnd": "pmEnd", "profStart": "profStart", "spotNext": "spotNext", "spotLabel": "spotLabel", "lightsDraw": "lightsDraw", "lxU": "lxU", "atmSky": "atmSky"});   /* the engine's old method names, usable from load (see Predator.forward) */
 Predator.freshIf('lighting',function(){ this.shDirty=true; this.spSig=null; });   /* shadow bands and the spot light's map are drawn again on the first frame */

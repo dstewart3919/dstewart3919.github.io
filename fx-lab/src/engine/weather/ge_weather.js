@@ -55,4 +55,5 @@ class WeatherSystem extends PESystem { static key='weather'; static needs=[];
     gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE);
     gl.bindVertexArray(emptyVAO); gl.drawArraysInstanced(gl.TRIANGLES,0,6,n); gl.disable(gl.BLEND); gl.depthMask(true); gl.bindVertexArray(quadVAO);
     this.n=n; }
-}
+}Predator.forward('weather',{wxApply:'apply',wxDraw:'draw'});   /* the engine's old method names, usable from load (see Predator.forward) */
+

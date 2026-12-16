@@ -12,7 +12,7 @@ planet: the part of ge_render.js that belongs to this system
 - `passPlanet(X)` 
 - `passAtmosphere(X)` 
 
-## `ge_planet.js` (28 KB)
+## `ge_planet.js` (29 KB)
 planet: the map on a sphere, open sea and planet pass, planet camera
 
 - `bend(p,R)` 

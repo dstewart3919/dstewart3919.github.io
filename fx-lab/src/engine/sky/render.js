@@ -26,3 +26,4 @@ class SkySystem extends PESystem { static key='sky'; static needs=[];
     return {u:[z>.02?st:0,P.flareI??1,z>.02?V3.dot(L,cb.r)/z*zoom/aspect*.5+.5:-9,z>.02?V3.dot(L,cb.u)/z*zoom*.5+.5:-9],c:sc.map(v=>v/m)}; }
   light(){ if(!this.G.cam||!this.G.sunL) return [.5,.7]; if(this.G.pcam){ const b=this.G.pcam.camB, z=V3.dot(this.G.sunL,b.f); if(z<=.01) return [.5,-4]; return [V3.dot(this.G.sunL,b.r)/z*(this.G.zf||2)/(this.G.aspect||1)*.5+.5,V3.dot(this.G.sunL,b.u)/z*(this.G.zf||2)*.5+.5]; } const r=this.G.cam.ro; return camProject(this.G.cam,[r[0]+this.G.sunL[0]*1e5,r[1]+this.G.sunL[1]*1e5,r[2]+this.G.sunL[2]*1e5],this.G.zf||2); }
 }
+Predator.forward('sky',{"cloudShadowU": "cloudShadowU", "passClouds": "passClouds", "passSky": "passSky", "flareU": "flareU", "light": "light"});   /* the engine's old method names, usable from load (see Predator.forward) */

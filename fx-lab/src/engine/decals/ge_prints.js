@@ -194,4 +194,5 @@ class FootprintSystem extends PESystem { static key='prints'; static needs=[];
   /* the terrain's uniforms (nothing while there are no prints) */
   uniforms(P){ const S=this.st; if(!S||!this.on) return {}; return {uPr:{tex:S.A.tex},uPrO:[S.ox,S.oz,S.L,S.tx],uPrH:[S.top,S.bot,GE_PRINT_STEPS[S.ri],S.L*.5+16],uPrM:{u4:S.occ}}; }
 }
+Predator.forward('decals',{prTick:'tick',prU:'uniforms',prGround:'ground',prFree:'free'});   /* the engine's old method names, usable from load (see Predator.forward) */
 

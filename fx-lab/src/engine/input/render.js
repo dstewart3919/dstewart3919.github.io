@@ -10,3 +10,4 @@ class InputSystem extends PESystem { static key='input'; static needs=[];
   pointerUp(){ if(this.G.draft){ const d=this.G.draft, P=state.game_engine.fx; this.G.draft=null; if(d.pts.length>1&&this.G.H){ this.G.roadAdd(P,d.pts,Math.max(0,GE_ROADS.indexOf(P.roadType)),P.roadW,false); this.G.roadMesh(); this.G.dT=true; this.G.dPl=true; this.G.dScatter=this.G.time+.2; } }
     if(this.G.dScatter!=null) this.G.dScatter=Math.min(this.G.dScatter,this.G.time+.05); }
 }
+Predator.forward('input',{"pointer": "pointer", "pointerUp": "pointerUp"});   /* the engine's old method names, usable from load (see Predator.forward) */

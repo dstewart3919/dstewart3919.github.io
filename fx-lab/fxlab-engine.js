@@ -866,7 +866,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='115';   /* stamped by tools/release.py */
+const PE_VERSION='116';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -897,7 +897,10 @@ class PECore {
     for(const s of this.made||[]){ for(const n of s.constructor.needs||[]) if(!R[n]) throw new Error('system '+s.name+' needs '+n+', which engine/main.js has not made'); if(s.init) s.init(R); } return R; }
   /* a system that keeps its own state: the engine's old names for its fields and methods go on working, read and written through to the system */
   expose(host,sys,fields={},methods={}){ for(const [old,now] of Object.entries(fields)) Object.defineProperty(host,old,{get(){ return sys[now]; },set(v){ sys[now]=v; },configurable:true,enumerable:true});
-    for(const [old,now] of Object.entries(methods)) host[old]=(...a)=>sys[now](...a); }
+    for(const [old,now] of Object.entries(methods)) if(!Object.prototype.hasOwnProperty.call(host,old)) host[old]=(...a)=>sys[now](...a); }   /* a forwarder (or a wrapper put round it at load) is already there: keep it */
+  /* at load, for each method a system took over: the engine's old name forwards to the system once it is made. Code that keeps or wraps an engine method at load
+     (const sct=G.scatter; G.scatter=function(P){ sct.call(this,P); ... }) keeps working; expose() then leaves that name alone. */
+  forward(sys,methods){ const self=this; for(const [old,now] of Object.entries(methods)) GameEngine[old]=function(...a){ const s=self.systems.get(sys); return s[now](...a); }; }
   /* glCheck > 0 (the report asked): that many frames, note for each pass its draw calls, triangles and any GL error straight after it */
   render(host,X){ this.lastX=X; if(this.glCheck>0){ this.glCheck--; const log=[]; while(gl.getError()); for(const p of this.passes){ const K=gl.__ge, c0=K?K.c:0, t0=K?K.t:0; host[p.fn](X); const K2=gl.__ge, e=gl.getError(); log.push({name:p.label||p.fn,calls:Math.max(0,(K2?K2.c:0)-c0),tris:Math.max(0,(K2?K2.t:0)-t0),err:e,px:this.probe?this.probe(host,X,p):null}); } this.passLog=log; return; }
     for(const p of this.passes) host[p.fn](X); }
@@ -1574,6 +1577,7 @@ class VegetationSystem extends PESystem { static key='vegetation'; static needs=
     for(const s of sets) for(const va of s.vars) va.bk.forEach((k,q)=>{ if(k.n){ gl.bindBuffer(gl.ARRAY_BUFFER,va.ib[q]); gl.bufferSubData(gl.ARRAY_BUFFER,0,k.arr,0,k.n*8); } });
     if(F.auto&&F.occl){ F.occLow=st.chOcc?0:F.occLow+1; if(F.occLow>90){ F.occOff=this.G.frameN+240; F.occLow=0; } } }
 }
+Predator.forward('vegetation',{"vegMesh": "vegMesh", "vegTex": "vegTex", "vegPlan": "vegPlan", "vegGrow": "vegGrow", "vegSprite": "vegSprite", "scatter": "scatter", "vegOcc": "vegOcc", "vegCull": "vegCull"});   /* the engine's old method names, usable from load (see Predator.forward) */
 /* vegetation's update steps: upload the plant maps and plan the plant types when they changed; place the plants when placing is due.
    Its background job grows one plant mesh per frame, so the page never stalls. */
 Predator.step('vegetation','plant maps and plan',function(dt,t,P){
@@ -1718,6 +1722,7 @@ class SkySystem extends PESystem { static key='sky'; static needs=[];
     return {u:[z>.02?st:0,P.flareI??1,z>.02?V3.dot(L,cb.r)/z*zoom/aspect*.5+.5:-9,z>.02?V3.dot(L,cb.u)/z*zoom*.5+.5:-9],c:sc.map(v=>v/m)}; }
   light(){ if(!this.G.cam||!this.G.sunL) return [.5,.7]; if(this.G.pcam){ const b=this.G.pcam.camB, z=V3.dot(this.G.sunL,b.f); if(z<=.01) return [.5,-4]; return [V3.dot(this.G.sunL,b.r)/z*(this.G.zf||2)/(this.G.aspect||1)*.5+.5,V3.dot(this.G.sunL,b.u)/z*(this.G.zf||2)*.5+.5]; } const r=this.G.cam.ro; return camProject(this.G.cam,[r[0]+this.G.sunL[0]*1e5,r[1]+this.G.sunL[1]*1e5,r[2]+this.G.sunL[2]*1e5],this.G.zf||2); }
 }
+Predator.forward('sky',{"cloudShadowU": "cloudShadowU", "passClouds": "passClouds", "passSky": "passSky", "flareU": "flareU", "light": "light"});   /* the engine's old method names, usable from load (see Predator.forward) */
 
 /* Predator Engine · terrain · from ge_render.js (split by system in v99) */
 Object.assign(GameEngine,{
@@ -1778,6 +1783,7 @@ class InputSystem extends PESystem { static key='input'; static needs=[];
   pointerUp(){ if(this.G.draft){ const d=this.G.draft, P=state.game_engine.fx; this.G.draft=null; if(d.pts.length>1&&this.G.H){ this.G.roadAdd(P,d.pts,Math.max(0,GE_ROADS.indexOf(P.roadType)),P.roadW,false); this.G.roadMesh(); this.G.dT=true; this.G.dPl=true; this.G.dScatter=this.G.time+.2; } }
     if(this.G.dScatter!=null) this.G.dScatter=Math.min(this.G.dScatter,this.G.time+.05); }
 }
+Predator.forward('input',{"pointer": "pointer", "pointerUp": "pointerUp"});   /* the engine's old method names, usable from load (see Predator.forward) */
 
 /* Predator Engine · core · from ge_render.js (split by system in v99) */
 Object.assign(GameEngine,{
@@ -2110,6 +2116,7 @@ class PlanetSystem extends PESystem { static key='planet'; static needs=[];
     pass(N.atmo,{uScene:src,uTrans:N.trans,uAtm:[A.HR,A.HM,A.Ht,A.I],uBR:A.BR,uBM:A.BM,uSunSpace:[2.85,2.78,2.62],uRoB0:X.eyeB,uFB:X.camB.f,uRB:X.camB.r,uUB:X.camB.u,uSunL:this.G.sunL,uPR:X.R,uZoom:X.zoom,uAspect:X.aspect,uAtmK:X.atmK,uSeed:P.planetSeed,uRes:[g.w,g.h]},g);
     return g.T[0]; }
 }
+Predator.forward('planet',{"planetCam": "cam", "planetInit": "build", "atmoParams": "atmoParams", "planetBake": "bake", "planetDraw": "draw", "atmoDraw": "atmoDraw"});   /* the engine's old method names, usable from load (see Predator.forward) */
 CREDITS[0][1].push(['Game Engine planet','The flat world as a chart of a sphere (vertices bent in the vertex shader, shading kept in map coordinates), an analytic sea and planet drawn by ray and sphere per pixel, surface and clouds baked to cube maps, single-scattering atmosphere (Rayleigh and Mie, after Nishita et al. 1993, with a transmittance table after Bruneton and Neyret 2008). Written for FX Lab.','','Game Engine']);
 
 /* GAME ENGINE — effect object: FX Lab's object effects, shown one at a time on a large floating object (the effect's own model, or a standard sphere, cube or torus).
@@ -2628,6 +2635,7 @@ class LightingSystem extends PESystem { static key='lighting'; static needs=[];
     for(let i=0;i<6;i++){ const b=FXR.refl.faceBasis(i); pass(LX.gen,{uLut:{tex:LX.lutT.tex},uSunA:sa,uAt:at,uSunL:L,uGnd:gnd,uRo:[0,0,0],uF:b.f,uR:b.r,uU:b.u,uAspect:1,uZoom:1},this.G.sky.faces[i]); }
     this.G.sky.mip(); }
 }
+Predator.forward('lighting',{"lightsInit": "lightsInit", "spotU": "spotU", "obShaftU": "obShaftU", "pmGq": "pmGq", "pmBegin": "pmBegin", "pmClose": "pmClose", "pmPoll": "pmPoll", "pm0": "pm0", "pmSync": "pmSync", "pm": "pm", "pmEnd": "pmEnd", "profStart": "profStart", "spotNext": "spotNext", "spotLabel": "spotLabel", "lightsDraw": "lightsDraw", "lxU": "lxU", "atmSky": "atmSky"});   /* the engine's old method names, usable from load (see Predator.forward) */
 Predator.freshIf('lighting',function(){ this.shDirty=true; this.spSig=null; });   /* shadow bands and the spot light's map are drawn again on the first frame */
 
 /* =====================================================================
@@ -2687,7 +2695,8 @@ class WeatherSystem extends PESystem { static key='weather'; static needs=[];
     gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE);
     gl.bindVertexArray(emptyVAO); gl.drawArraysInstanced(gl.TRIANGLES,0,6,n); gl.disable(gl.BLEND); gl.depthMask(true); gl.bindVertexArray(quadVAO);
     this.n=n; }
-}
+}Predator.forward('weather',{wxApply:'apply',wxDraw:'draw'});   /* the engine's old method names, usable from load (see Predator.forward) */
+
 
 /* =====================================================================
    Game Engine · temporal anti-aliasing (TAA): reuse the last frame.
@@ -2823,6 +2832,7 @@ class TexCompSystem extends PESystem { static key='texcomp'; static needs=[];
     lv.forEach((d,l)=>gl.compressedTexSubImage2D(gl.TEXTURE_2D,l,0,0,Math.max(1,w>>l),Math.max(1,h>>l),T.glf,d));
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE); return t; }
 }
+Predator.forward('materials',{"tcInit": "tcInit", "tcEncode": "tcEncode", "tcArray": "tcArray", "texCompress": "texCompress", "texUncompress": "texUncompress", "tc2D": "tc2D"});   /* the engine's old method names, usable from load (see Predator.forward) */
 
 /* =====================================================================
    Game Engine · API: one small surface for people, scripts and AI to read and change the scene without touching the code.
@@ -3444,6 +3454,7 @@ class PropSystem extends PESystem { static key='props'; static needs=[];
     gl.bindVertexArray(S.buoy.vao); for(const b of S.buoys){ gl.uniform4f(bu,b[0],0,b[1],1); gl.drawElements(gl.TRIANGLES,S.buoy.n,gl.UNSIGNED_INT,0); }
     gl.bindVertexArray(quadVAO); }
 }
+Predator.forward('props',{"propRock": "rock", "propMesh": "mesh", "propsBuild": "build", "propsDraw": "draw"});   /* the engine's old method names, usable from load (see Predator.forward) */
 
 /* Predator Engine · water · the sea's height for physics: seaWave(x,z) and the read-back patch round the player (seaProbe). Moved out of props/ge_props.js in v113. */
 Object.assign(GameEngine,{
@@ -3670,6 +3681,7 @@ class FootprintSystem extends PESystem { static key='prints'; static needs=[];
   /* the terrain's uniforms (nothing while there are no prints) */
   uniforms(P){ const S=this.st; if(!S||!this.on) return {}; return {uPr:{tex:S.A.tex},uPrO:[S.ox,S.oz,S.L,S.tx],uPrH:[S.top,S.bot,GE_PRINT_STEPS[S.ri],S.L*.5+16],uPrM:{u4:S.occ}}; }
 }
+Predator.forward('decals',{prTick:'tick',prU:'uniforms',prGround:'ground',prFree:'free'});   /* the engine's old method names, usable from load (see Predator.forward) */
 
 
 /* Predator Engine · player · from new_effects67.js (split by system in v99) */
@@ -3939,6 +3951,7 @@ class EntitySystem extends PESystem { static key='entities'; static needs=[];
     for(const k in G){ const m=G[k]; if(!m.n) continue; gl.bindBuffer(gl.ARRAY_BUFFER,m.ib); gl.bufferSubData(gl.ARRAY_BUFFER,0,m.ia,0,m.n*20); gl.bindVertexArray(m.vao); gl.drawElementsInstanced(gl.TRIANGLES,m.count,m.type,0,m.n); calls++; }
     gl.bindVertexArray(quadVAO); if(!depth){ O.drawn=n; O.calls=calls; O.inst=n+balls.length+(pill?2:0); } }
 }
+Predator.forward('entities',{"objSdf": "objSdf", "objBuild": "objBuild", "objUpdate": "objUpdate", "objDraw": "objDraw"});   /* the engine's old method names, usable from load (see Predator.forward) */
 
 /* Predator Engine · camera · from new_effects67.js (split by system in v99) */
 Object.assign(GameEngine,{
@@ -4326,6 +4339,7 @@ class CarSystem extends PESystem { static key='vehicles'; static needs=[];
     gl.bindVertexArray(quadVAO); }
   hud(){ const C=this.sim; if(this.msg) return this.msg; if(!this.on||!C) return ''; return `car: ${this.car.name} · ${Math.round(C.v*3.6)} km/h · lap ${C.lap+1} (${C.lapT.toFixed(1)} s, last ${C.lastLap?C.lastLap.toFixed(1):'–'} s) · ${C.air?'airborne':C.spin?'spinning':'on the road'} · track ${Math.round(this.trk.L)} m${this.trk.lip>=0?', kicker at '+Math.round(this.trk.lip)+' m':''} · ${Math.round(this.car.tris/1000)}k triangles`; }
 }
+Predator.forward('vehicles',{"carLoad": "load", "carBuild": "build", "carFree": "free", "carAttribs": "attribs", "carMetrics": "metrics", "carTrack": "track", "carSpeeds": "speeds", "carKicker": "kicker", "tf": "tf", "tYaw": "tYaw", "rampAt": "rampAt", "rampMesh": "rampMesh", "carReset": "reset", "carSpin": "spin", "carStep": "stepSim", "carPlace": "place", "carMats": "mats", "carUpdate": "update", "vehDraw": "draw", "carHud": "hud"});   /* the engine's old method names, usable from load (see Predator.forward) */
 
 /* =====================================================================
    Predator Engine · camera rigs (the camera system's first rigs as data, ported from the Camera Systems Lab). Every rig is a small object with its settings

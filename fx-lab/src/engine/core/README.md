@@ -17,7 +17,7 @@ core: the part of ge_core.js that belongs to this system
 
 - `init()` 
 
-## `pe_core.js` (9 KB)
+## `pe_core.js` (10 KB)
 core: systems (PESystem), the step list, the job list, the pass list, busy / fresh / keep, report
 
 - `constructor(name,def={})` 
@@ -37,6 +37,7 @@ core: systems (PESystem), the step list, the job list, the pass list, busy / fre
 - `make(Cls)` — The standard form (engine/README.md): engine/main.js makes every system in one list with make(), then wire() h
 - `wire(engine)` 
 - `expose(host,sys,fields={},methods={})` 
+- `forward(sys,methods)` — at load, for each method a system took over: the engine's old name forwards to the system once it is made. Cod
 - `render(host,X)` 
 - `report(P)` 
 
