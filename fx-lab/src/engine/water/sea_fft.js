@@ -129,7 +129,7 @@ class SeaSim extends PESystem { static key='sea'; static needs=['tiers'];
   /* for the read-out line: the sea state in words, and the self-check's verdict when it is not the normal path */
   hud(){ const O=this.sim; if(!O||!O.SP) return ''; const S=this.safe; return 'sea: Force '+O.SP.B.toFixed(1)+' ('+SeaState.name(O.SP.B)+'), waves '+O.SP.Hs.toFixed(1)+' m'+(S.dead?' · wave sim failed on this GPU':S.level?' · safe wave sim '+S.level:''); }
   /* wired by engine/main.js once every system has been made (R: the systems by key, R.core the scheduler, R.engine the old engine object): old names, steps, passes, script calls */
-  init(R){ this.R=R;
+  init(R){ R.commands.on('sea.force',f=>GE.set({seaModel:GE_SEAS[1],seaForce:+f}),'sea.force 0..12: the FFT ocean at that Beaufort force'); R.commands.on('sea',()=>this.hud?GE.sea():null,'the wave simulation\'s state'); this.R=R;
 /* the engine's old names (oc, oceanStep, oceanU, oceanFree, oceanB) go on working, read and written through to the system */
 Predator.expose(GameEngine,Sea,{oc:'sim'},{oceanStep:'step',oceanU:'uniforms',oceanFree:'free',seaHud:'hud'});
 GameEngine.oceanB=P=>SeaState.force(P);

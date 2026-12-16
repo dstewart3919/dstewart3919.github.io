@@ -7,6 +7,7 @@
    To add a system: copy engine/_template/system.js into its folder, add the file to manifest.json before this one, and add one line below.
    Systems still in the old form (methods on the one engine object) are listed in engine/SYSTEMS.md; each move takes one out of there and adds a line here.
    ===================================================================== */
+const Cmd=Predator.make(CommandSystem);       /* the command channel: scripts, other pages and live sessions drive the engine through it */
 const PELog=Predator.make(CrashLog);        /* errors and the on-screen report */
 const Tiers=Predator.make(TierSystem);      /* quality tier and the device snapshot */
 const Spatial=Predator.make(SpatialIndex);  /* the shared spatial index (collision and culling queries) */

@@ -196,6 +196,8 @@ class SeaBoat extends PESystem { static key='boat'; static needs=['assets','mode
   hud(){ return this.msg?this.msg:this.on?'boat: '+Math.round(this.speed*1.944)+' kn, throttle '+Math.round(this.throttle*100)+'%'+(this.aground?' (aground)':''):''; }
   /* wired by engine/main.js once every system has been made (R: the systems by key, R.core the scheduler, R.engine the old engine object): old names, steps, passes, script calls */
   init(R){ this.R=R;
+    R.commands.on('boat.drive',(x=0,y=0,boost=0,brake=0)=>{ Object.assign(this.drive,{x:+x,y:+y,boost:+boost,brake:+brake}); return this.drive; },'boat.drive steer throttle [boost brake]: steer -1..1, throttle -1..1 (holds until changed)');
+    R.commands.on('boat.take',()=>GE.set({camMode:GE_CAM[5]}),'the boat camera: drive the patrol boat');
 Predator.step('water.boat','float and drive the boat',function(dt,t,P){ Boat.update(this,dt,P); },96);
 Predator.busyIf('water.boat',function(P){ return Boat.loading?'loading the boat':''; });
 Predator.freshIf('water.boat',function(){ Boat.gen=-1; });   /* a repeatable shot starts the boat from its mooring */

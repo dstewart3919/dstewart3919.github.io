@@ -81,6 +81,16 @@ crash and error log, the Report button and the device report (CrashLog)
 - `show()` 
 - `init(R)` 
 
+## `pe_commands.js` (5 KB)
+core: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `on(name,fn,help='')` — from another tab of the same site
+- `list(words)` 
+- `parse(line)` 
+- `report()` 
+
 ## `main.js` (2 KB)
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 

@@ -72,7 +72,7 @@ waterfalls from the water simulation: lip detection, curtain mesh, spray, mist, 
 - `fallsDraw(P,U)` 
 - `fallsHud()` 
 
-## `sea_boat.js` (32 KB)
+## `sea_boat.js` (33 KB)
 water system: the patrol boat from sea-state-ocean (class SeaBoat, own state, `Boat`): model, cell buoyancy, drive, collisions, chase camera, phone controls; camera mode Boat
 
 - `constructor()` 
@@ -106,7 +106,7 @@ water: the part of  that belongs to this system
 - `uniforms()` 
 - `report()` — what the ocean surface reads: (height, slope x, slope z, foam) and the window (x0, z0, size, on)
 
-## `ocean_surface.js` (40 KB)
+## `ocean_surface.js` (41 KB)
 water: the part of  that belongs to this system
 
 - `constructor()` 

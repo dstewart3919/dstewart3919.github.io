@@ -836,7 +836,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='106';   /* stamped by tools/release.py */
+const PE_VERSION='107';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -3227,7 +3227,7 @@ class SeaSim extends PESystem { static key='sea'; static needs=['tiers'];
   /* for the read-out line: the sea state in words, and the self-check's verdict when it is not the normal path */
   hud(){ const O=this.sim; if(!O||!O.SP) return ''; const S=this.safe; return 'sea: Force '+O.SP.B.toFixed(1)+' ('+SeaState.name(O.SP.B)+'), waves '+O.SP.Hs.toFixed(1)+' m'+(S.dead?' · wave sim failed on this GPU':S.level?' · safe wave sim '+S.level:''); }
   /* wired by engine/main.js once every system has been made (R: the systems by key, R.core the scheduler, R.engine the old engine object): old names, steps, passes, script calls */
-  init(R){ this.R=R;
+  init(R){ R.commands.on('sea.force',f=>GE.set({seaModel:GE_SEAS[1],seaForce:+f}),'sea.force 0..12: the FFT ocean at that Beaufort force'); R.commands.on('sea',()=>this.hud?GE.sea():null,'the wave simulation\'s state'); this.R=R;
 /* the engine's old names (oc, oceanStep, oceanU, oceanFree, oceanB) go on working, read and written through to the system */
 Predator.expose(GameEngine,Sea,{oc:'sim'},{oceanStep:'step',oceanU:'uniforms',oceanFree:'free',seaHud:'hud'});
 GameEngine.oceanB=P=>SeaState.force(P);
@@ -4081,9 +4081,8 @@ Object.assign(GameEngine,{
         if(this.carLoading!==def.id){ this.carFree(C); return; } if(this.car) this.carFree(this.car); this.car=C; this.carLoading=null; this.carMsg=''; this.carSim=null; if(this.rigs) this.rigsRemount(); this.events.emit('asset.loaded',{id:'car.'+def.id}); }
       catch(e){ console.error('car',e); this.carMsg='Car model could not load ('+String(e.message||e).slice(0,60)+')'; this.carLoading=null; } })(); },
   carFree(C){ for(const k of ['vao','rvao']) if(C[k]) gl.deleteVertexArray(C[k]); for(const b of C.bufs||[]) gl.deleteBuffer(b); for(const t of [C.tA,C.tN]) if(t) gl.deleteTexture(t); },
-  async carBuild(def,buf){ const dv=new DataView(buf); let off=12, J=null, bin=0; while(off<buf.byteLength){ const len=dv.getUint32(off,true), ty=dv.getUint32(off+4,true); if(ty===0x4E4F534A) J=JSON.parse(new TextDecoder().decode(new Uint8Array(buf,off+8,len))); else if(ty===0x004E4942) bin=off+8; off+=8+len; }
-    const NC={SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT4:16}, TY={5120:Int8Array,5121:Uint8Array,5122:Int16Array,5123:Uint16Array,5125:Uint32Array,5126:Float32Array};
-    const acc=i=>{ const a=J.accessors[i], bv=J.bufferViews[a.bufferView], T=TY[a.componentType], n=NC[a.type], st=bin+(bv.byteOffset||0)+(a.byteOffset||0); return {d:new T(buf.slice(st,st+a.count*n*T.BYTES_PER_ELEMENT)),n,count:a.count}; };
+  async carBuild(def,buf){ const G=Models.glb(buf), J=G.json;   /* the model system's reader (models/pe_models.js), the same one the boat uses */
+    const acc=i=>{ const r=G.acc(i); return {d:r.data,n:r.nc,count:r.count}; };
     /* joints: the node tree (root > body > flap, wiper; root > hubs > front wheels; root > rear wheels); their rest positions in car space */
     const sk=J.skins[0], par=new Array(J.nodes.length).fill(-1); J.nodes.forEach((n,i)=>(n.children||[]).forEach(c=>par[c]=i));
     const jn=sk.joints, jName=jn.map(i=>J.nodes[i].name), jT=jn.map(i=>J.nodes[i].translation||[0,0,0]), jPar=jn.map(i=>jn.indexOf(par[i]));
@@ -4102,7 +4101,7 @@ Object.assign(GameEngine,{
     const vao=gl.createVertexArray(), vbo=gl.createBuffer(), ibo=gl.createBuffer(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER,vbo); gl.bufferData(gl.ARRAY_BUFFER,vb,gl.STATIC_DRAW); this.carAttribs();
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ibo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,I,gl.STATIC_DRAW); gl.bindVertexArray(quadVAO);
     /* the carbon weave (the model's own twill images) */
-    const img=n=>{ const k=J.images.findIndex(m=>m.name===n); if(k<0) return null; const im=J.images[k], bv=J.bufferViews[im.bufferView], st=bin+(bv.byteOffset||0); return new Blob([buf.slice(st,st+bv.byteLength)],{type:im.mimeType}); };
+    const img=n=>{ const k=J.images.findIndex(m=>m.name===n); if(k<0) return null; const im=J.images[k], bv=J.bufferViews[im.bufferView], o=bv.byteOffset||0; return new Blob([G.bin.slice(o,o+bv.byteLength)],{type:im.mimeType}); };
     const tex=async(n)=>{ const b=img(n); if(!b) return null; const bm=await createImageBitmap(b,{colorSpaceConversion:'none'}), t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,bm);
       gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT); gl.bindTexture(gl.TEXTURE_2D,null); return t; };
     const C={id:def.id,name:def.name,vao,bufs:[vbo,ibo],nOp:op.length,nGl:gi.length,tris:I.length/3,tA:await tex('carbon_detail'),tN:await tex('carbon_normal'),jName,jT,jPar,jB,jBf:new Float32Array(33)};
@@ -5019,6 +5018,8 @@ class SeaBoat extends PESystem { static key='boat'; static needs=['assets','mode
   hud(){ return this.msg?this.msg:this.on?'boat: '+Math.round(this.speed*1.944)+' kn, throttle '+Math.round(this.throttle*100)+'%'+(this.aground?' (aground)':''):''; }
   /* wired by engine/main.js once every system has been made (R: the systems by key, R.core the scheduler, R.engine the old engine object): old names, steps, passes, script calls */
   init(R){ this.R=R;
+    R.commands.on('boat.drive',(x=0,y=0,boost=0,brake=0)=>{ Object.assign(this.drive,{x:+x,y:+y,boost:+boost,brake:+brake}); return this.drive; },'boat.drive steer throttle [boost brake]: steer -1..1, throttle -1..1 (holds until changed)');
+    R.commands.on('boat.take',()=>GE.set({camMode:GE_CAM[5]}),'the boat camera: drive the patrol boat');
 Predator.step('water.boat','float and drive the boat',function(dt,t,P){ Boat.update(this,dt,P); },96);
 Predator.busyIf('water.boat',function(P){ return Boat.loading?'loading the boat':''; });
 Predator.freshIf('water.boat',function(){ Boat.gen=-1; });   /* a repeatable shot starts the boat from its mooring */
@@ -5703,6 +5704,7 @@ class OceanSurface extends PESystem {
     this.ranges.forEach((r,l)=>{ this.morph[l*4]=r*.7; this.morph[l*4+1]=r*.95; }); }
   init(R){ this.R=R; Predator.freshIf('water.ocean',()=>{ OcSurf.frame=0; OcSurf.animeK=R.engine.curP&&R.engine.curP.anime?1:0; });
     Predator.step('water.ocean','the anime look fades over in 0.4 s',function(dt,t,P){ OcSurf.animeK=clamp(OcSurf.animeK+(P.anime&&P.seaModel===GE_SEAS[1]?dt:-dt)*2.5,0,1); },99);
+    R.commands.on('ocean.anime',on=>GE.set({anime:on!==false&&on!=='off'&&on!==0}),'ocean.anime on|off: the sea demo\'s anime look'); R.commands.on('ocean',()=>this.report(),'the ocean surface\'s numbers');
     GE.ocean=()=>OcSurf.report(); }
   /* the range the mesh covers: past it the planet pass paints the sea */
   get reach(){ return this.ranges[OCEAN_LEVELS-1]*.9; }
@@ -6425,8 +6427,8 @@ class AssetSystem extends PESystem { static key='assets'; static needs=[];
         imageBytes(t)  the bytes and mime type of texture t's picture (WebP extension included), or null
         clips          the model's animation clips by name: [{name, channels, seconds}]
      Models.GL / Models.TA   glTF component type -> GL constant / typed array
-   Needs: nothing. Who uses it: the patrol boat (water/sea_boat.js). The cars (vehicles/ge_car.js) still carry their own reader.
-   Not here yet: playing a clip (sampling its channels into joint matrices); one shared vertex-buffer builder; the cars moved onto this reader.
+   Needs: nothing. Who uses it: the patrol boat (water/sea_boat.js) and the cars (vehicles/ge_car.js, since v107).
+   Not here yet: playing a clip (sampling its channels into joint matrices); one shared vertex-buffer builder.
    ===================================================================== */
 class ModelSystem extends PESystem { static key='models'; static needs=[];
   constructor(){ super('models',{label:'Models: loader and animation',file:'models/pe_models.js'}); this.read=0;
@@ -6467,6 +6469,53 @@ class SoundSystem extends PESystem { static key='sound'; static needs=[];
 }
 
 /* =====================================================================
+   Predator Engine · core · the command channel (core/pe_commands.js): class CommandSystem (Cmd). One way in for a script, another page, a tuning app or a live
+   session to change the scene while it runs. Every system signs in its own commands in its init; every GE.* call is a command too (ge.<name>).
+     Cmd.on(name, fn, help)        sign in a command (systems do this in init, through R.commands)
+     Cmd.run(name, ...args)        run one; a Promise for its result. Also as one line: Cmd.run('set hour 17.5'), Cmd.run('sea.force 7')
+     Cmd.list(words)               the commands with their help (all, or those matching the words)
+   From outside the page, the same commands as messages: {predator:'cmd', id, name, args} or {predator:'cmd', id, line:'set hour 17.5'}
+     window.postMessage   from the page that opened or framed this one, or from the same origin; the answer goes back to the sender
+     BroadcastChannel('predator-engine')   from another tab of the same site; the answer goes back on the channel
+   Answers: {predator:'result', id, ok, result} or {predator:'result', id, ok:false, error}. Results are sent as plain data (JSON).
+   Built in: set, get, goto, keys, help, systems, switch (a system's on/off switch), commands. Needs: nothing. Says on the event bus: cmd.run (when debugging).
+   Cost: nothing until a command arrives.
+   ===================================================================== */
+class CommandSystem extends PESystem {
+  static key='commands'; static needs=[];
+  constructor(){ super('commands',{label:'Commands: one channel to drive the engine',file:'core/pe_commands.js'}); this.cmds=new Map(); this.runs=0; this.last=null; this.bc=null; }
+  init(R){ this.R=R;
+    /* every GE.* call, as ge.<name> */
+    for(const k of Object.keys(GE)) if(typeof GE[k]==='function'&&k[0]!=='_') this.on('ge.'+k,(...a)=>GE[k](...a),'GE.'+k+'(...)');
+    this.on('set',(k,v)=>typeof k==='object'?GE.set(k):GE.set({[k]:v}),'set key value, or set {key:value,...}: change settings live (numbers clamped, rebuilds when a setting needs one)');
+    this.on('get',(...k)=>GE.get(k.length?k:undefined),'get key ...: current values (all when none)');
+    this.on('goto',n=>GE.goto(n),'goto name: a bookmarked view');
+    this.on('keys',(...w)=>GE.keys(w.join(' ')),'keys words: find settings by words');
+    this.on('systems',()=>GE.systems(),'the engine\'s systems and the frame\'s order');
+    this.on('switch',(name,on)=>{ const k='on'+String(name)[0].toUpperCase()+String(name).slice(1); return GE.set({[k]:on!==false&&on!=='off'&&on!==0}); },'switch system on|off: a system\'s debugging switch (terrain, water, plants, planet, boat...)');
+    this.on('commands',(...w)=>this.list(w.join(' ')),'the commands with their help');
+    this.on('help',()=>'Cmd.run(name, ...args) or a line such as "set hour 17.5". "commands" lists them all.','how to use the channel');
+    GE.cmd=(...a)=>this.run(...a); GE.commands=w=>this.list(w);
+    /* from the page that framed or opened this one, or the same origin */
+    if(typeof window!=='undefined') window.addEventListener('message',e=>{ const d=e.data; if(!d||d.predator!=='cmd') return;
+      const trusted=e.source===window.parent||e.source===window.opener||e.origin===location.origin; if(!trusted||!e.source) return;
+      this.answer(d,r=>{ try{ e.source.postMessage(r,e.origin&&e.origin!=='null'?e.origin:'*'); }catch(_){} }); });
+    /* from another tab of the same site */
+    try{ this.bc=new BroadcastChannel('predator-engine'); this.bc.onmessage=e=>{ const d=e.data; if(d&&d.predator==='cmd') this.answer(d,r=>this.bc.postMessage(r)); }; }catch(e){ this.bc=null; } }
+  on(name,fn,help=''){ this.cmds.set(name,{fn,help}); return ()=>this.cmds.delete(name); }
+  list(words){ const rx=words?new RegExp(String(words).split(/\s+/).filter(Boolean).join('|'),'i'):null, out=[]; for(const [k,c] of this.cmds) if(!rx||rx.test(k+' '+c.help)) out.push({name:k,help:c.help}); return out; }
+  /* "name a b c": each argument read as JSON where it parses (numbers, true, {...}), else as text */
+  parse(line){ const p=String(line).trim().match(/("[^"]*"|\{.*\}|\[.*\]|\S+)/g)||[]; const name=p.shift(); return [name,...p.map(a=>{ try{ return JSON.parse(a); }catch(e){ return a; } })]; }
+  async run(name,...args){ if(!args.length&&typeof name==='string'&&/\s/.test(name.trim())) [name,...args]=this.parse(name);
+    const c=this.cmds.get(name); if(!c) throw new Error('no command "'+name+'" (try "commands")'); this.runs++; this.last={name,args,at:Date.now()};
+    if(typeof GameEngine!=='undefined'&&GameEngine.events&&GameEngine.dbg) GameEngine.events.emit('cmd.run',{name});
+    return await c.fn(...args); }
+  async answer(d,send){ let r; try{ const v=d.line?await this.run(d.line):await this.run(d.name,...(d.args||[])); r={predator:'result',id:d.id,ok:true,result:v===undefined?null:JSON.parse(JSON.stringify(v))}; }
+    catch(e){ r={predator:'result',id:d.id,ok:false,error:String(e&&e.message||e)}; } send(r); }
+  report(){ return {commands:this.cmds.size,runs:this.runs,last:this.last,tabs:!!this.bc}; }
+}
+
+/* =====================================================================
    Predator Engine · main (engine/main.js): the one place systems are made and wired. Last file of the build.
    1. make: every system in the standard form is constructed here, in this order, with no arguments. A constructor sets up the system's own state and nothing else.
    2. wire: each system's init(R) is called. R holds every system by its key (R.assets, R.models, R.sound, R.sea, R.boat, R.tiers, R.spatial, R.log), the scheduler
@@ -6475,6 +6524,7 @@ class SoundSystem extends PESystem { static key='sound'; static needs=[];
    To add a system: copy engine/_template/system.js into its folder, add the file to manifest.json before this one, and add one line below.
    Systems still in the old form (methods on the one engine object) are listed in engine/SYSTEMS.md; each move takes one out of there and adds a line here.
    ===================================================================== */
+const Cmd=Predator.make(CommandSystem);       /* the command channel: scripts, other pages and live sessions drive the engine through it */
 const PELog=Predator.make(CrashLog);        /* errors and the on-screen report */
 const Tiers=Predator.make(TierSystem);      /* quality tier and the device snapshot */
 const Spatial=Predator.make(SpatialIndex);  /* the shared spatial index (collision and culling queries) */
