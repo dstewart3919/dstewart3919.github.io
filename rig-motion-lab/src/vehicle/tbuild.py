@@ -6,4 +6,5 @@ TEMPLATES = {'tanks': 'tmpl_tank', 'cars': 'tmpl_car', 'jets': 'tmpl_jet3', 'spa
 if __name__ == '__main__':
     import importlib
     for v in sys.argv[1:]:
-        cat = vbuild.rows()[v]['category']; tmpl.build(v, importlib.import_module(TEMPLATES[cat]))
+        import vspecs
+        cat = vbuild.rows()[v]['category']; tmpl.build(v, importlib.import_module(vspecs.VSPEC.get(v, {}).get('tmpl', TEMPLATES[cat])))

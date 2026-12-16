@@ -48,7 +48,7 @@ def split_views2(img, spec):
     (a long nose may cross a third-line; a ground-shadow line may join neighbouring views) and keep each cell's main piece"""
     Hh, W = img.shape[:2]
     fg = seg_cell(img, (0, W, 0, Hh), spec.get('seg_thr', 11), close=spec.get('seg_close', 9), largest=False)
-    h2 = _cut(fg.sum(1).astype(float), Hh / 2, Hh / 8)
+    h2 = spec['_h2'] if spec.get('_h2') else _cut(fg.sum(1).astype(float), Hh / 2, Hh / 8)
     t1 = _cut(fg[:h2].sum(0).astype(float), W / 3, W / 9); t2 = _cut(fg[:h2].sum(0).astype(float), 2 * W / 3, W / 9); b1 = _cut(fg[h2:].sum(0).astype(float), W / 2, W / 8)
     cells = {'front': (0, t1, 0, h2), 'side': (t1, t2, 0, h2), 'back': (t2, W, 0, h2), 'top': (0, b1, h2, Hh), 'under': (b1, W, h2, Hh)}
     v = {}; out = np.zeros_like(fg)
@@ -90,3 +90,33 @@ def fix_rot(img, spec):
         oy, ox = h2 + (ch - ph) // 2, x0 + (cw - pw) // 2; reg = out[oy:oy + ph, ox:ox + pw].astype(np.float32)
         out[oy:oy + ph, ox:ox + pw] = np.clip(alpha * rp + (1 - alpha) * reg, 0, 255).astype(np.uint8); turned = True
     return out, turned
+
+
+def fix_rot_pad(img, spec):
+    """wide nose-up plan views (flying wings): a quarter turn at full scale on a taller canvas. Each half grows to fit the turned
+    plans; the top row of views keeps its pixels (feathered into a flat backdrop above), the plans go into a clean backdrop below."""
+    Hh, W = img.shape[:2]
+    G = seg_cell(img, (0, W, 0, Hh), spec.get('seg_thr', 11), close=spec.get('seg_close', 9), largest=False)
+    h2 = _cut(G.sum(1).astype(float), Hh / 2, Hh / 6); G2 = G.copy(); G2[:h2] = 0
+    nG, lG, sG, _ = cv2.connectedComponentsWithStats(G2, 8); pats = []
+    for x0, x1 in ((0, W // 2), (W // 2, W)):
+        sub = lG[h2:, x0:x1]; ids, cnt = np.unique(sub[sub > 0], return_counts=True)
+        if not len(ids): return img, False
+        m = (lG == ids[np.argmax(cnt)]).astype(np.uint8); xs_ = np.nonzero(m.any(0))[0]
+        if np.ptp(xs_) > 0.6 * W: m[:, :x0] = 0; m[:, x1:] = 0
+        cs, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+        hull = np.zeros_like(m); cv2.fillPoly(hull, [cv2.convexHull(np.vstack(cs))], 1)
+        ys, xs = np.nonzero(m); pad = 12; a0, a1, b0, b1 = max(ys.min() - pad, 0), min(ys.max() + pad + 1, Hh), max(xs.min() - pad, 0), min(xs.max() + pad + 1, W)
+        mm = m[a0:a1, b0:b1]; rows_ = np.nonzero(mm.any(1))[0]; n_ = max(int(0.1 * len(rows_)), 1)
+        wtop = mm[rows_[:n_]].sum(1).mean(); wbot = mm[rows_[-n_:]].sum(1).mean()   # the nose end of the plan is the narrow one
+        rot = cv2.ROTATE_90_COUNTERCLOCKWISE if wtop <= wbot else cv2.ROTATE_90_CLOCKWISE    # nose up -> left (as the side view), nose down -> left too
+        if not spec.get('front_left', True): rot = cv2.ROTATE_90_CLOCKWISE if rot == cv2.ROTATE_90_COUNTERCLOCKWISE else cv2.ROTATE_90_COUNTERCLOCKWISE
+        pats.append((x0, x1, cv2.rotate(img[a0:a1, b0:b1], rot), cv2.rotate(hull[a0:a1, b0:b1], rot)))
+    Hb = max(Hh - h2, max(p[2].shape[0] for p in pats) + 60); Ht = h2
+    fill = np.median(np.r_[img[0], img[h2 - 1], img[:, 0], img[:, -1]], 0).astype(np.float32)
+    out = np.empty((h2 + Hb, W, 3), np.float32); out[:] = fill; out[:h2] = img[:h2]
+    for x0, x1, rp, rm in pats:
+        ph, pw = rp.shape[:2]; oy, ox = h2 + (Hb - ph) // 2, x0 + max((x1 - x0 - pw) // 2, 0); pw = min(pw, W - ox)
+        al = cv2.GaussianBlur(cv2.dilate(rm.astype(np.float32), np.ones((9, 9), np.uint8)), (0, 0), 2)[:, :pw, None]
+        out[oy:oy + ph, ox:ox + pw] = al * rp[:, :pw] + (1 - al) * out[oy:oy + ph, ox:ox + pw]
+    spec['_h2'] = Ht; return np.clip(out, 0, 255).astype(np.uint8), True

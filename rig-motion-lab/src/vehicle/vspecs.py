@@ -10,7 +10,7 @@ VSPEC = {
     '_space-fighters': dict(seg2=True, blend=True, blend_all=True, blend_pow=6.0, fus_hmax=1.0, nose_round=0.06, span_reg=True, largest_only=True, fill_holes=False, grabcut=True, shadow_lim=0.4, shadow_soft=True, tris=30000, tubes=True, tube_max=0.12, metal=0.3, rough=0.45),
     '_boats': dict(blend=True, blend_all=True, blend_pow=12.0, shadow_crop=False, tris=30000, tubes=False, metal=0.15, rough=0.45),
     'v061': dict(length=7.5, crown_max=0.12, stern_cut=0.08), 'v062': dict(length=12.0), 'v063': dict(length=18.0), 'v064': dict(length=35.0), 'v065': dict(length=18.0), 'v067': dict(length=9.0), 'v068': dict(length=10.0), 'v069': dict(length=6.0), 'v071': dict(length=20.0), 'v072': dict(length=22.0),
-    'v045': dict(plan_rot=True), 'v037': dict(plan_rot=True), 'v039': dict(wing_min=0.015, symm=False), 'v035': dict(fus_hmax=0.75, fus_wmax=0.9, fus_wmax_rear=1.4), 'v036': dict(fus_hmax=0.75, fus_wmax=0.9, fus_wmax_rear=1.4), 'v044': dict(plan_rot=True),
+    'v045': dict(plan_rot=True), 'v033': dict(tmpl='tmpl_wing', plan_rot=True, plan_pad=True, metal=0.0, rough=0.85, blend_erode=17, parallax_depth=0.0006), 'v058': dict(tmpl='tmpl_wing', plan_rot=True, plan_pad=True, wing_tc=0.16, centre_w=0.18, metal=0.0, rough=0.85, blend_erode=17, parallax_depth=0.0006), 'v037': dict(plan_rot=True), 'v039': dict(wing_min=0.015, symm=False), 'v035': dict(fus_hmax=0.75, fus_wmax=0.9, fus_wmax_rear=1.4), 'v036': dict(fus_hmax=0.75, fus_wmax=0.9, fus_wmax_rear=1.4), 'v044': dict(plan_rot=True),
     '_warships': dict(tris=40000, tubes=False, metal=0.2, rough=0.55),
     '_capital-ships': dict(tris=40000, tubes=False, metal=0.3, rough=0.5),
 }
