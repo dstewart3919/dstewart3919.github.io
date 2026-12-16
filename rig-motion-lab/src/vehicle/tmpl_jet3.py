@@ -79,8 +79,14 @@ def _symm(V):
         rr = np.nonzero(M[:, c])[0]
         if len(rr): mids.append(0.5 * (rr.min() + rr.max()))
     if not mids: return
+    if V.get('_mirror'):                                                                 # one-sided plan: the mid line comes from the body-only columns (narrowest extents)
+        ex_ = []; md_ = []
+        for c in cols:
+            rr = np.nonzero(M[:, c])[0]
+            if len(rr) > 3: ex_.append(np.ptp(rr)); md_.append(0.5 * (rr.min() + rr.max()))
+        ex_ = np.array(ex_); md_ = np.array(md_); mids = list(md_[(ex_ > 0) & (ex_ <= 1.25 * np.percentile(ex_[ex_ > 0], 25))])
     c2 = 2 * float(np.median(mids)); rows = np.arange(M.shape[0]); src = np.clip(np.round(c2 - rows).astype(int), 0, M.shape[0] - 1)
-    Ms = M & M[src]; ys, xs = np.nonzero(Ms)
+    Ms = (M | M[src]) if V.get('_mirror') else (M & M[src]); ys, xs = np.nonzero(Ms)
     if len(ys) > 0.6 * M.sum(): V['m'] = Ms.astype(M.dtype); V.update(y0=ys.min(), y1=ys.max())
 
 def _pod(xc, yc, z0, z1, rad, ns=18, nl=16, boom=0.0):
@@ -97,6 +103,7 @@ def _pod(xc, yc, z0, z1, rad, ns=18, nl=16, boom=0.0):
     return np.array(V, float), np.array(F, int)
 
 def parts(sh, spec):
+    if spec.get('plan_mirror'): sh.v['top']['_mirror'] = True                              # one wing lost to the plan's shadow / backdrop: the craft is symmetric, take the union with its mirror
     if spec.get('symm', True): _symm(sh.v['top'])
     r = sh.reg; L = r.L; V = sh.v['side']; S = V['m']; x0, x1, y0, y1 = V['x0'], V['x1'], V['y0'], V['y1']; meas = {}
     # ---- side profile: per column the longest run is the fuselage (stores / gear hang below as their own runs)
@@ -128,6 +135,11 @@ def parts(sh, spec):
         hmid = min(hmid, spec['fus_from_plan'] * fw); spec = dict(spec, fus_wmax=min(spec.get('fus_wmax', 1.3), 0.58 * fw / max(hmid, 1e-6)), fus_wmax_rear=min(spec.get('fus_wmax_rear', 2.2), 0.62 * fw / max(hmid, 1e-6)))
     yb = np.maximum(yb, yt - spec.get('fus_hmax', 1.15) * hmid)                       # belly stores / gear do not deepen the fuselage
     yt = _blur(median_filter(yt, size=max(5, int(spec.get('yt_med', 0.05) * n) | 1), mode='nearest'), spec.get('yt_blur', 2.5)); yb = _blur(median_filter(yb, size=max(9, int(spec.get('yb_med', 0.0) * n) | 1), mode='nearest'), spec.get('yb_blur', 2.5))
+    if spec.get('axis_straight') or spec.get('belly_env'): yb = np.minimum(yb, yt - 0.3 * hmid)   # the belly envelope can cross the capped top line at the tail: never an inside-out ring
+    if spec.get('axis_straight'):                                                      # thin plan-based bodies hung from a sloping top line droop like a banana: straighten the body axis, keep its local shape
+        c_ = 0.5 * (yt + yb); h_ = 0.5 * (yt - yb); w_ = (u > 0.15) & (u < 0.85); k_ = np.polyfit(u[w_], c_[w_], 1); cf_ = np.polyval(k_, u)
+        a_ = float(spec['axis_straight']); hm_ = float(np.median(h_[w_])); c2_ = cf_ + np.clip(a_ * (c_ - cf_), -0.35 * hm_, 0.35 * hm_)
+        yt, yb = c2_ + h_, c2_ - h_; meas['axis_shift_max'] = round(float(np.abs(c2_ - c_).max()), 3)
     # ---- front view: fuselage width = narrowest central run inside the fuselage height band
     F = sh.v['front']; Fm = F['m']; xc = int(round((F['x0'] + F['x1']) / 2)); yc_lo, yc_hi = np.median(yb), np.median(yt)
     widths = []
@@ -165,9 +177,15 @@ def parts(sh, spec):
     YC = 0.5 * (YT + YB); HH = 0.5 * (YT - YB) * sc_; HW = HW * sc_
     wn = np.clip(1 - dnose / spec.get('nose_circ', 0.15), 0, 1) ** 0.7; gm = np.sqrt(np.maximum(HW * HH, 1e-9))   # nose cone: round, not a blade / beak
     HW = HW * (1 - wn) + wn * gm; HH = HH * (1 - wn) + wn * gm
+    if spec.get('tail_taper'):                                                         # tailplanes / fin roots swell the last stations: the jet pipe narrows to the nozzle instead of a ball
+        tt_ = float(spec['tail_taper']); m_ = dtail < tt_
+        if m_.any() and (~m_).any():
+            i_ = np.argmin(np.where(m_, np.inf, dtail)); f_ = 0.6 + 0.4 * np.clip(dtail / tt_, 0, 1)
+            HW = np.where(m_, HW[i_] * f_, HW); HH = np.where(m_, HH[i_] * f_, HH); YC = np.where(m_, YC[i_], YC)   # a smooth cone to the nozzle
     for d_, lim_ in ((dnose, 0.07), (dtail, 0.04)):                     # the tip / tail cap keeps the centre line of the body just inside it
         m_ = d_ < lim_
         if m_.any() and (~m_).any(): ref = YC[~m_][np.argmin(d_[~m_])]; w_ = np.clip(1 - d_ / lim_, 0, 1); YC = YC * (1 - w_) + ref * w_
+    meas['prof'] = [[round(float(a), 2) for a in (z, y, h, w)] for z, y, h, w in zip(Z[::6], YC[::6], HH[::6], HW[::6])]
     ns = spec.get('ring', 40); th = np.linspace(0, 2 * np.pi, ns, endpoint=False); pe = 2.0 / spec.get('superellipse', 2.6)
     cx_, sy_ = np.sign(np.cos(th)) * np.abs(np.cos(th)) ** pe, np.sign(np.sin(th)) * np.abs(np.sin(th)) ** pe
     Vf = []
@@ -215,16 +233,21 @@ def parts(sh, spec):
     T = sh.v['top']; Tm = T['m'].copy(); H_, W_ = Tm.shape; ys_, xs_ = np.nonzero(Tm)
     zz = np.array([sh.top_m(u, 0)[0] for u in range(W_)]); xx = np.array([sh.top_m(T['x0'], v)[1] for v in range(H_)])
     HWp = np.interp(zz, Z, HW, left=0, right=0)
+    if spec.get('wing_band'):                                                          # plan-based thin bodies: cut the wings off at the plan's own fuselage edge, about the plan body's mid line
+        mids_ = [0.5 * (xx[np.nonzero(Tm[:, c])[0]].min() + xx[np.nonzero(Tm[:, c])[0]].max()) for c in range(W_) if Tm[:, c].any() and np.ptp(xx[np.nonzero(Tm[:, c])[0]]) < 1.5 * meas.get('fus_plan_w', 2 * Wf)]
+        if mids_: xx = xx - float(np.median(mids_)); meas['plan_mid'] = round(float(np.median(mids_)), 3)
+        HWp = np.interp(zz, Z, HW, left=HW[0], right=HW[-1]); HWp = np.maximum(HWp, float(spec['wing_band']) * 0.5 * meas.get('fus_plan_w', 2 * Wf) / 0.8)
     out = Tm & (np.abs(xx)[:, None] > 0.8 * HWp[None, :]); out = cv2.morphologyEx(out.astype(np.uint8), cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
     ks = max(int(0.035 * span_px(Tm)), 5); out = cv2.morphologyEx(out, cv2.MORPH_OPEN, np.ones((ks, 1), np.uint8))   # stores / pylons: narrow across the span
     span = max(np.ptp(xx[ys_]), 1e-6); tot = out.sum(); wings = []
+    if spec.get('wing_dump'): cv2.imwrite('/tmp/wingdump_%s.png' % spec.get('_id', 'x'), np.dstack([Tm.astype(np.uint8) * 120, out.astype(np.uint8) * 255, (np.abs(xx)[:, None] < 0.05 * np.ones((1, W_))).astype(np.uint8) * 255]))
     n_, lb, st, _ = cv2.connectedComponentsWithStats(out, 8)
     for i in range(1, n_):
         meas.setdefault('wing_all', []).append([int(st[i, 4]), int(st[i, 3]), round(float(st[i, 3] * r.st / span), 2)])
         if st[i, 4] < spec.get('wing_min', 0.04) * max(tot, 1): continue
         w_m = st[i, 3] * r.st                                        # extent across the span (m)
         if w_m < 0.06 * span: continue                               # a thin strip along the body is a canted fin's plan or a strake
-        pm = cv2.morphologyEx(cv2.morphologyEx((lb == i).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8)), cv2.MORPH_OPEN, np.ones((7, 7), np.uint8)) > 0
+        pm = cv2.morphologyEx(cv2.morphologyEx((lb == i).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8)), cv2.MORPH_OPEN, np.ones((spec.get('wing_open', 7),) * 2, np.uint8)) > 0
         if spec.get('wing_fill_body', True):                         # run the plate in to the centre line so it roots inside the fuselage
             rows_ = np.nonzero(pm.any(1))[0]; ctr = int(round(np.interp(0.0, xx[::-1], np.arange(H_)[::-1]))) if xx[0] > xx[-1] else int(round(np.interp(0.0, xx, np.arange(H_))))
             for c in np.nonzero(pm.any(0))[0]:
@@ -240,9 +263,21 @@ def parts(sh, spec):
             dy = spec.get('tail_dy', 0.0) * hmid
         tw_ = spec.get('wing_t', 0.045) * hmid * (0.7 if is_tail else 1.0)
         V_, F_ = _slab([(z, x) for z, x in zx], lambda z, x, o, cf=cf, dy=dy: (x, cf[0] + cf[1] * abs(x) + dy + o, z), tw_)
+        meas.setdefault('wing_poly', []).append([[round(float(z), 1), round(float(x), 1)] for z, x in zx])
         meas.setdefault('wing_dbg', []).append([round(float(zmid), 1), round(float(np.mean([x for _, x in zx])), 1), int(st[i, 4]), bool(is_tail)])
         k = 'wing%d' % len(wings); meshes[k] = (V_, F_); wings.append(k)
         parts.append(dict(name=k, base={'type': 'mesh', 'key': k}, bevel=dict(w=0.25 * tw_, seg=1, angle=35), **pk))
+        if spec.get('xwing') and not is_tail:                         # X-wing: the plan piece holds two lobes (upper and lower panel): split at the notch between them
+            ext = np.array([np.ptp(np.nonzero(pm[:, c])[0]) if pm[:, c].any() else 0 for c in range(pm.shape[1])], float); cs_ = np.nonzero(ext > 0)[0]
+            ca, cb = cs_.min(), cs_.max(); mid = np.arange(ca + int(0.3 * (cb - ca)), ca + int(0.7 * (cb - ca)) + 1); cut = int(mid[np.argmin(ext[mid])])
+            lobes = []
+            for sl_, (c0_, c1_) in ((1, (0, cut)), (-1, (cut, pm.shape[1]))):
+                pm2 = pm.copy(); pm2[:, :c0_] = False; pm2[:, c1_:] = False; P2_ = _poly(pm2, spec.get('wing_eps', 3.0))
+                if P2_ is not None: lobes.append((sl_, [sh.top_m(u, v) for u, v in P2_]))
+            for j_, (sl_, zx2) in enumerate(lobes):
+                kk = k if j_ == 0 else 'wing%d' % len(wings)
+                meshes[kk] = _slab([(z, x) for z, x in zx2], lambda z, x, o, sl=sl_ * spec['xwing']: (x, yw_root + sl * max(abs(x) - Wf, 0.0) + o, z), tw_)
+                if j_: wings.append(kk); parts.append(dict(name=kk, base={'type': 'mesh', 'key': kk}, bevel=dict(w=0.25 * tw_, seg=1, angle=35), **pk))
     # ---- pods (engine nacelles, drop tanks, stores): round blobs in the front view outside the fuselage; length from the under view
     pods = []
     if spec.get('pods', True):
