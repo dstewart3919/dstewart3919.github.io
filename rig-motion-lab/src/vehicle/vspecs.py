@@ -15,5 +15,5 @@ VSPEC = {
     '_capital-ships': dict(auto_rot=True, tris=40000, tubes=False, metal=0.3, rough=0.5),
     'v050': dict(tmpl='tmpl_hull', auto_rot=True, seg2=False), 'v048': dict(tmpl='tmpl_hull', auto_rot=True, seg2=False, plan_slab=True, plan_rot=True, slab_front=1.0, slab_wing=0.15, slab_core=0.22), 'v051': dict(tmpl='tmpl_hull', auto_rot=True, seg2=False, plan_slab=True, plan_rot={'top': 'cw'}, slab_front=1.0, slab_wing=0.1, slab_core=0.2), 'v056': dict(tmpl='tmpl_hull', auto_rot=True, seg2=False, hulls=3),
     'v098': dict(sail_u=(0.0, 0.55), sail_cant=40, sup_wmax=0.7, sup_taper=0.5, front_core=True),
-    'v089': dict(end_taper=(0.18, 0.0)), 'v092': dict(end_taper=(0.15, 0.1)),
+    'v089': dict(end_taper=(0.18, 0.0), plan_slab=True, slab_core=0.6, slab_wing=0.5, slab_blur=1.2, slab_edge=0.06), 'v092': dict(end_taper=(0.15, 0.1)),
 }
