@@ -103,6 +103,11 @@ def _open_views(sh, spec):
         V = sh.v[k]; m = (V['m'] > 0).astype(np.uint8); ke = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(px), int(px)))
         mo = cv2.morphologyEx(m, cv2.MORPH_OPEN, ke); n, lb, st, _ = cv2.connectedComponentsWithStats(mo, 8)
         if n > 1: mo = (lb == 1 + int(np.argmax(st[1:, 4]))).astype(np.uint8)
+        if spec.get('open_u') and k in ('top', 'under', 'side'):                     # only pieces in this share of the length are cut off (0 = tail, 1 = nose); others go back on the body
+            c_ = ((m > 0) & ~(mo > 0)).astype(np.uint8); n2, l2, s2, ce = cv2.connectedComponentsWithStats(c_, 8)
+            for j in range(1, n2):
+                uq = (V['x1'] - ce[j][0]) / max(V['x1'] - V['x0'], 1) if spec.get('front_left', True) else (ce[j][0] - V['x0']) / max(V['x1'] - V['x0'], 1)
+                if not (spec['open_u'][0] <= uq <= spec['open_u'][1]): mo[l2 == j] = 1
         cut[k] = (m > 0) & ~(cv2.dilate(mo, np.ones((3, 3), np.uint8)) > 0); V['m_full'] = V['m'].copy(); V['m'] = mo * (V['m'].max() if V['m'].max() > 0 else 1)
     return cut
 
@@ -117,6 +122,9 @@ def _legs(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW):
     for i in range(1, n):
         if st[i, 4] < mn: continue
         v_, c_ = np.nonzero(lb == i); z_, x_ = sh.top_m(c_, v_)
+        if o.get('u_range'):                                                          # only pieces whose centre sits in this share of the length (0 = tail, 1 = nose)
+            uz_ = (np.mean(z_) - Z.min()) / np.ptp(Z)
+            if not (o['u_range'][0] <= uz_ <= o['u_range'][1]): continue
         if o.get('one_side', True) and np.mean(x_) < 0: continue                     # build one side, mirror it
         hw_ = np.interp(z_, Z, HW); dd = np.abs(x_) - hw_                              # root: the piece's pixels nearest the body outline
         if o.get('front_root'): dd = -(z_)                                             # claws ahead of the nose: root at the rear-most pixels
@@ -134,6 +142,7 @@ def _legs(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW):
         ct = int(round(r._len(S, zt, r.spx))); rows = np.nonzero(Sf[:, max(min(ct, Sf.shape[1] - 1), 0)])[0]
         if o.get('ground'): rows = np.nonzero(Sf.any(1))[0]                            # legs: every foot on the ground line
         yt_ = (sh.side_m(0, rows.max())[1] if len(rows) else 0.0) + rad[-1] + o.get('tip_dy', 0.0) * L
+        if o.get('tip_y') is not None: yt_ = float(o['tip_y'])                          # hand-set tip height (claws whose tips the side view hides)
         tq = np.linspace(0, 1, len(pts)); y_ = yr_ + (yt_ - yr_) * tq ** o.get('drop_pow', 1.6) + o.get('arch', 0.15) * ln * np.sin(np.pi * tq) * (1 - tq)
         P3 = [(xq, yq, zq) for (zq, xq), yq in zip(pts, y_)]; P3[0] = (P3[0][0] - np.sign(P3[0][0]) * 0.5 * rad[0], P3[0][1], P3[0][2])
         for sd in ((1, -1) if o.get('one_side', True) else (1,)):
@@ -142,9 +151,55 @@ def _legs(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW):
         info.append(dict(z=round(float(zr), 2), len=round(ln, 2), r=round(float(rad.mean()), 3), yt=round(float(yt_), 2))); kk += 1
     meas['legs'] = info
 
+def _spikes(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW):
+    """hull spikes: thin pieces opened off the side outline (dorsal / ventral, on the centre line) and off the plan outline (flank, mirrored)
+    become cones from their root on the body to their tip"""
+    o = dict(spec['spikes']) if isinstance(spec['spikes'], dict) else {}; cut = spec.get('_cut', {}); r = sh.reg; L = r.L; n_ = 0; cones = []
+    for vk in ('side', 'top'):
+        if vk not in cut: continue
+        V = sh.v[vk]; body = (V['m'] > 0).astype(np.uint8); dt = cv2.distanceTransform(1 - body, cv2.DIST_L2, 3)
+        m = cut[vk].astype(np.uint8); n, lb, st, _ = cv2.connectedComponentsWithStats(m, 8); mn = o.get('min_px', 0.0006) * (V['x1'] - V['x0'] + 1) * (V['y1'] - V['y0'] + 1)
+        for i in range(1, n):
+            if st[i, 4] < mn: continue
+            v_, c_ = np.nonzero(lb == i); d_ = dt[v_, c_]; j0 = np.argsort(d_)[:max(2, len(d_) // 10)]; vr, cr = v_[j0].mean(), c_[j0].mean()
+            dd = np.hypot(v_ - vr, c_ - cr); jt = int(np.argmax(dd)); ln = float(dd[jt])
+            if ln < o.get('min_len_px', 6): continue
+            w_ = st[i, 4] / max(ln, 1); r0 = o.get('rk', 0.9) * w_ * (r.spx if vk == 'side' else r.st)
+            if vk == 'side':
+                zr, yr_ = sh.side_m(cr, vr); zt, yt_ = sh.side_m(c_[jt], v_[jt])
+                if yt_ < float(np.interp(zr, Z, 0.5 * (TOP + BOT))) and not o.get('ventral'): continue
+                ins = 0.5 * float(np.interp(zr, Z, TOP - BOT)) * 0.15; yr_ = yr_ - ins if yt_ > yr_ else yr_ + ins
+                cones.append(((0.0, yr_, zr), (0.0, yt_, zt), r0, False))
+            else:
+                zr, xr_ = sh.top_m(cr, vr); zt, xt_ = sh.top_m(c_[jt], v_[jt])
+                if xr_ < 0: continue
+                ym = float(np.interp(zr, Z, BOT + o.get('flank_h', 0.55) * (TOP - BOT))); xr_ = xr_ - 0.1 * float(np.interp(zr, Z, HW))
+                cones.append(((xr_, ym, zr), (xt_, ym + o.get('rise', 0.15) * abs(xt_ - xr_), zt), r0, True))
+    for (a, b, r0, mir) in cones[:int(o.get('max', 80))]:
+        a = np.array(a); b = np.array(b); P = [a, a + 0.35 * (b - a), a + 0.7 * (b - a), b]; R = [r0, 0.65 * r0, 0.33 * r0, 0.02 * r0 + 0.002 * L]
+        for sd in ((1, -1) if mir else (1,)):
+            k = 'spk%d%s' % (n_, 'l' if sd < 0 else ''); meshes[k] = _tube([(sd * p[0], p[1], p[2]) for p in P], R, 8)
+            parts.append(dict(name=k, base={'type': 'mesh', 'key': k}, smooth=30, **PK))
+        n_ += 1
+    meas['spikes'] = n_
+
+def _wheels(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW):
+    """wheeled underside: Hough circles standing on the side view's ground line -> a tyre pair per station (vbuild's car wheels)"""
+    import vbuild as VB
+    o = dict(spec['wheels_side']) if isinstance(spec['wheels_side'], dict) else {}; r = sh.reg; L = r.L
+    ws = VB.find_wheels(r, dict(spec, wheels=True, _img=sh.img, wheel_r=o.get('r', (0.05, 0.16)), wheel_same=True, wheel_lift=o.get('lift', 0.08), wheel_acc=o.get('acc', 30)))
+    ws = ws[:int(o.get('max', 4))]; meas['wheels'] = [(round(z, 2), round(rr, 2)) for z, _, rr in ws]
+    for i, (z, y, rr) in enumerate(ws):
+        xi = o.get('x_in', 0.55) * float(np.interp(z, Z, HW)); wd = o.get('w', 0.6) * rr
+        for sd in (1, -1):
+            V_, T_ = VB.wheel_mesh(z, y, rr, sd * xi, sd * (xi + wd), 24); k = 'whl%d%s' % (i, 'r' if sd > 0 else 'l')
+            meshes[k] = (V_, np.c_[T_, -np.ones(len(T_), int)]); parts.append(dict(name=k, base={'type': 'mesh', 'key': k}, smooth=40, slot='MAT_V01_hull_paint', paint='flat', color=(40, 38, 36)))
+
 def _extras(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW):
     if spec.get('xwing'): _xwing(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW)
     if spec.get('legs'): _legs(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW)
+    if spec.get('spikes'): _spikes(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW)
+    if spec.get('wheels_side'): _wheels(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW)
     return parts, meshes, meas
 
 def _bridge(A, Z, a, b):
@@ -185,6 +240,8 @@ def _plan_slab(sh, spec, Z, TOP, BOT, HW, meas):
     return parts, meshes, meas
 
 def parts(sh, spec):
+    if spec.get('plan_from_under'):                                                     # the sheet's plan cell disagrees with the side + underside: take the underside outline as the plan
+        sh.v['top'] = dict(sh.v['under']); sh.reg.st = sh.reg.su
     if spec.get('symm', True): _symm(sh.v['top'])
     if spec.get('open_views'): spec = dict(spec, _cut=_open_views(sh, spec))
     r = sh.reg; L = r.L; meas = {}
