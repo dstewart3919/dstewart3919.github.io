@@ -10,9 +10,12 @@ vegetation: the part of  that belongs to this system
 vegetation: the part of  that belongs to this system
 
 
-## `ge_plants.js` (17 KB)
+## `ge_plants.js` (18 KB)
 plants: meshes, textures, sprites, scatter, culling
 
+- `constructor()` — GAME ENGINE 4/5 — plants: meshes, textures, growth queue, sprites, scatter, occlusion and culling.
+- `isOn(P)` 
+- `init(R)` 
 - `vegMesh(g,inst)` — ---------- plants from the maps ----------
 - `vegTex(key,make,repeat)` 
 - `vegPlan(P)` 
