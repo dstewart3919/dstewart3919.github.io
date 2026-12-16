@@ -6,25 +6,28 @@ Predator Engine system folder. Files in build order (engine/manifest.json). Gene
 vehicles: the part of  that belongs to this system
 
 
-## `ge_car.js` (27 KB)
+## `ge_car.js` (28 KB)
 vehicles: the Rig & Motion Lab cars on the first closed road (carLoad, carTrack, carStep, carMats, vehDraw), kicker ramp
 
-- `carLoad(P)` 
-- `carFree(C)` 
-- `carAttribs()` 
-- `carMetrics(P,G,M,jName,jT,jB)` 
-- `carTrack(P)` 
-- `carSpeeds(T,P)` 
-- `carKicker(T)` 
+- `constructor()` 
+- `isOn(P)` 
+- `init(R)` 
+- `load(P)` 
+- `free(C)` 
+- `attribs()` 
+- `metrics(P,G,M,jName,jT,jB)` 
+- `track(P)` 
+- `speeds(T,P)` 
+- `kicker(T)` 
 - `tf(A,s,T=this.trk)` 
 - `tYaw(s,T=this.trk)` 
 - `rampAt(s)` 
 - `rampMesh(T)` 
-- `carReset(s=4)` 
-- `carSpin()` 
-- `carStep(dt,P)` 
-- `carPlace(dt)` 
-- `carMats()` 
-- `carUpdate(dt,P)` 
-- `vehDraw(P,U,depth,ci)` 
-- `carHud()` 
+- `reset(s=4)` 
+- `spin()` 
+- `stepSim(dt,P)` 
+- `place(dt)` 
+- `mats()` 
+- `update(dt,P)` 
+- `draw(P,U,depth,ci)` 
+- `hud()` 

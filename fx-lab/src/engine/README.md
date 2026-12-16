@@ -57,7 +57,8 @@ Rules:
 | `worldgen` | world generation: heights, erosion, climate, biomes (v112) | old form |
 | `roads` | roads: drawn on the map, graded, meshed and drawn (out of `terrain` in v112) | old form |
 | `living` | wildlife: birds, bats, fish | standard form |
-| `terrain`, `water`, `vegetation`, `sky`, `lighting`, `materials` | the world each frame | old form, except the sea and the boat |
+| `terrain`, `water`, `sky`, `materials` | the world each frame | old form, except the sea and the boat |
+| `lighting`, `vegetation` | shadows, spot light and profiler; plants | class form (v114): methods and the fields they write live in the system; passes and steps still in the old files |
 | `weather` | rain, snow, hail, sand, ash; haze; storm flashes | standard form (v112) |
 | `decals` | footprints, landings and ball grooves pressed into soft ground | standard form (v113) |
 | `planet` | the world on a sphere, the sea to the horizon, the view from space | standard form (v113) |
@@ -67,7 +68,8 @@ Rules:
 | `assets` | fetch, unpack, cache | standard form |
 | `models` | glTF reader, clip list (playback to come) | standard form |
 | `sound` | placeholder | standard form, no audio |
-| `camera`, `player`, `input`, `vehicles`, `entities`, `gui`, `tiers`, `api` | play | old form, except tiers |
+| `camera`, `player`, `input`, `entities`, `gui`, `tiers`, `api` | play | old form, except tiers |
+| `vehicles` | the car: model, physics, ramps, the race track | standard form (v114) |
 
 ## Order of the move
 Driven by `SYSTEMS.md`: the system with the most writes from outside first (terrain, then water, then vegetation), because writes are what make a system unsafe to change alone.

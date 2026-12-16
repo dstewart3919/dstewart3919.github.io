@@ -10,7 +10,11 @@
      from the sun) is computed when the sun moves, and the sky cube is painted from it, so reflections, fog and the background all use the same sky.
    The shafts and spot volume are drawn at half resolution into one texture and added over the scene. Everything here costs nothing when switched off.
    ===================================================================== */
-Object.assign(GameEngine,{
+class LightingSystem extends PESystem { static key='lighting'; static needs=[];
+  constructor(){ super('lighting',{label:'Lighting and shadows',file:'lighting/ge_lights.js',groups:['Shadows','Light shafts and spot lights']}); this._pm66=null; this.envSig=null; this.lx=null; this.lxOn=null; this.lxPx=null; this.prof=null; this.spotVol=null; }
+  isOn(P){ return P.onShadows!==false; }
+  /* the engine's old names go on working: they read and call through to this system */
+  init(R){ this.R=R; this.G=R.engine; Predator.expose(this.G,this,{"_pm66": "_pm66", "envSig": "envSig", "lx": "lx", "lxOn": "lxOn", "lxPx": "lxPx", "prof": "prof", "spotVol": "spotVol"},{"lightsInit": "lightsInit", "spotU": "spotU", "obShaftU": "obShaftU", "pmGq": "pmGq", "pmBegin": "pmBegin", "pmClose": "pmClose", "pmPoll": "pmPoll", "pm0": "pm0", "pmSync": "pmSync", "pm": "pm", "pmEnd": "pmEnd", "profStart": "profStart", "spotNext": "spotNext", "spotLabel": "spotLabel", "lightsDraw": "lightsDraw", "lxU": "lxU", "atmSky": "atmSky"}); }
   lightsInit(){ if(this.lx) return this.lx; const LX={};
     /* half-resolution pass: sun shafts (either way) plus the spot light's beam, already exposed, added over the scene afterwards */
     LX.vol=geProgram(GE_HEAD+`in vec2 vUv; out vec4 o; ${GE_COMMON} uniform vec3 uRo,uF,uR,uU; vec3 rayDir(vec2 uv){ vec2 q=(uv*2.-1.)*vec2(uAspect,1.); return normalize(uF*uZoom+q.x*uR+q.y*uU); }
@@ -69,58 +73,58 @@ Object.assign(GameEngine,{
         else { c=lut(rd); float sd=dot(rd,uSunL); c+=smoothstep(.99985,.99993,sd)*trans(vec3(0.,Re+2.,0.),uSunA)*uAt.w*5.;   /* the sun's disc, bright enough to bloom */
           if(uSunL.y<.08){ vec3 q=floor(rd*350.); c+=step(.9986,fract(sin(dot(q,vec3(12.99,78.23,37.71)))*43758.5))*smoothstep(.06,-.12,uSunL.y)*vec3(.9,.95,1.); } }   /* stars at twilight */
         o=vec4(c,1.); }`);
-    LX.lutT=fbo(128,64); return this.lx=LX; },
+    LX.lutT=fbo(128,64); return this.lx=LX; }
 
   /* the spot light the player carries: where it is and where it points, by camera mode */
   spotU(P){ if(!this._pm66){ this._pm66=1; try{ if(!localStorage.getItem('ge_perf_v66')){ localStorage.setItem('ge_perf_v66','1'); P.perfTarget=Math.min(P.perfTarget,25); } }catch(e){ } }   /* once: the new frame-rate floor */
-    if(this.spotBtn&&this.spotBtn.textContent!==this.spotLabel(P)) this.spotBtn.textContent=this.spotLabel(P);
-    const Y=this.ply, m=GE_SPOTS.indexOf(P.spot); if(m<1||!Y||!Y.on||Y.fly) return {uSpP:[0,0,0,0]};
+    if(this.G.spotBtn&&this.G.spotBtn.textContent!==this.spotLabel(P)) this.G.spotBtn.textContent=this.spotLabel(P);
+    const Y=this.G.ply, m=GE_SPOTS.indexOf(P.spot); if(m<1||!Y||!Y.on||Y.fly) return {uSpP:[0,0,0,0]};
     const fp=Y.fp, el=fp?Y.fpPitch-.04:Math.max(-.6,Math.min(.5,.42-Y.pitch*.75))-.28, ce=Math.cos(el), dir=[-Math.sin(Y.yaw)*ce,Math.sin(el),-Math.cos(Y.yaw)*ce], rt=[Math.cos(Y.yaw),0,-Math.sin(Y.yaw)],
       H=typeof GP_HALF!=='undefined'?GP_HALF:.48, R=typeof GP_R!=='undefined'?GP_R:.35, p=Y.pos, up=fp?H+R*.35-.22:H*.7, sd=fp?.28:.38, fw=fp?.15:.45,
       pos=[p[0]+rt[0]*sd+dir[0]*fw,p[1]+up+dir[1]*fw,p[2]+rt[2]*sd+dir[2]*fw],
-      K=[[20,.35,'#ffe6c4'],[15,.22,'#fff0d8'],[22,.05,'#fffaf0']][m-1], ang=K[0]*(P.spotAngle??1)*Math.PI/180, c=hex2lin(K[2]), pw=P.spotPower??80, t=(this.time||0);
+      K=[[20,.35,'#ffe6c4'],[15,.22,'#fff0d8'],[22,.05,'#fffaf0']][m-1], ang=K[0]*(P.spotAngle??1)*Math.PI/180, c=hex2lin(K[2]), pw=P.spotPower??80, t=(this.G.time||0);
     this.spotVol=m>1?[1,(P.spotFog??.5)*.05*(m===3?.8:1),P.spotDust??.7,P.spotRange??45]:[0,0,0,0];
-    return {uSpP:[...pos,1],uSpD:[...dir,Math.cos(ang)],uSpK:[(1-Math.cos(ang))*K[1],m===3?1+Math.max(0,GE_GOBOS.indexOf(P.gobo)):0,t*(P.goboSpin??.4),Math.tan(ang)],uSpC:[c[0]*pw,c[1]*pw,c[2]*pw]}; },
+    return {uSpP:[...pos,1],uSpD:[...dir,Math.cos(ang)],uSpK:[(1-Math.cos(ang))*K[1],m===3?1+Math.max(0,GE_GOBOS.indexOf(P.gobo)):0,t*(P.goboSpin??.4),Math.tan(ang)],uSpC:[c[0]*pw,c[1]*pw,c[2]*pw]}; }
   /* screen place, strength and length of the light shafts from an effect object that asks for them (shafts:true in GE_ORBFX) */
-  obShaftU(P,eye,cam,zoom,aspect){ const o=this.orb, E=typeof GE_ORBFX!=='undefined'&&GE_ORBFX.find(e=>e.name===P.orbFx); if(!o||!E||!E.shafts) return [0,0,0,0]; const d=V3.sub(o.c,eye), z=V3.dot(d,cam.f); if(z<1) return [0,0,0,0];
-    return [V3.dot(d,cam.r)/aspect/z*zoom*.5+.5,V3.dot(d,cam.u)/z*zoom*.5+.5,P.vlShaft??.45,P.vlLen??.7]; },
+  obShaftU(P,eye,cam,zoom,aspect){ const o=this.G.orb, E=typeof GE_ORBFX!=='undefined'&&GE_ORBFX.find(e=>e.name===P.orbFx); if(!o||!E||!E.shafts) return [0,0,0,0]; const d=V3.sub(o.c,eye), z=V3.dot(d,cam.f); if(z<1) return [0,0,0,0];
+    return [V3.dot(d,cam.r)/aspect/z*zoom*.5+.5,V3.dot(d,cam.u)/z*zoom*.5+.5,P.vlShaft??.45,P.vlLen??.7]; }
   /* timing each pass on the device itself (iPhone browsers have no GPU timer queries): while on, each mark waits for the GPU to finish (a 1-pixel read) and
      books the time since the last mark to its pass. It slows those frames, so it runs for 30 frames when asked, then shows the averages in the read-out. */
   /* GPU timers (EXT_disjoint_timer_query_webgl2), where the browser has them: each pass gets its own query, read a few frames later, so the profile no longer
      stalls the GPU after every pass. Without them, each pass is timed by waiting for the GPU (pmSync). */
-  pmGq(f){ const G=this.prof&&this.prof.gq; if(!G) return; try{ f(G); }catch(e){ this.prof.gq=null; } },
-  pmBegin(G){ const q=gl.createQuery(); gl.beginQuery(G.ext.TIME_ELAPSED_EXT,q); G.open=q; },
-  pmClose(G,lab){ if(!G.open) return; gl.endQuery(G.ext.TIME_ELAPSED_EXT); G.pend.push({q:G.open,lab}); G.open=null; },
+  pmGq(f){ const G=this.prof&&this.prof.gq; if(!G) return; try{ f(G); }catch(e){ this.prof.gq=null; } }
+  pmBegin(G){ const q=gl.createQuery(); gl.beginQuery(G.ext.TIME_ELAPSED_EXT,q); G.open=q; }
+  pmClose(G,lab){ if(!G.open) return; gl.endQuery(G.ext.TIME_ELAPSED_EXT); G.pend.push({q:G.open,lab}); G.open=null; }
   pmPoll(G){ const dis=gl.getParameter(G.ext.GPU_DISJOINT_EXT); while(G.pend.length){ const p=G.pend[0]; if(!gl.getQueryParameter(p.q,gl.QUERY_RESULT_AVAILABLE)) break; G.pend.shift();
-      if(!dis){ G.acc[p.lab]=(G.acc[p.lab]||0)+gl.getQueryParameter(p.q,gl.QUERY_RESULT)/1e6; G.n[p.lab]=(G.n[p.lab]||0)+1; } gl.deleteQuery(p.q); } },
-  pm0(){ const R=this.prof; if(!R||!R.on) return; if(R.gq){ this.pmGq(G=>{ if(!G.drain) this.pmBegin(G); }); if(R.gq){ R.t0=performance.now(); return; } } this.pmSync(); R.t0=performance.now(); },
-  pmSync(){ const R=this.prof, fb=gl.getParameter(gl.FRAMEBUFFER_BINDING); gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,R.px||(R.px=new Uint8Array(4))); gl.bindFramebuffer(gl.FRAMEBUFFER,fb); },
-  pm(lab){ const R=this.prof; if(!R||!R.on||R.t0==null) return; if(R.gq){ this.pmGq(G=>{ if(!G.drain){ this.pmClose(G,lab); this.pmBegin(G); } }); if(R.gq){ const now=performance.now(); R.acc[lab]=(R.acc[lab]||0)+now-R.t0; R.t0=now; return; } } this.pmSync(); const now=performance.now(); R.acc[lab]=(R.acc[lab]||0)+now-R.t0; R.t0=now; },
+      if(!dis){ G.acc[p.lab]=(G.acc[p.lab]||0)+gl.getQueryParameter(p.q,gl.QUERY_RESULT)/1e6; G.n[p.lab]=(G.n[p.lab]||0)+1; } gl.deleteQuery(p.q); } }
+  pm0(){ const R=this.prof; if(!R||!R.on) return; if(R.gq){ this.pmGq(G=>{ if(!G.drain) this.pmBegin(G); }); if(R.gq){ R.t0=performance.now(); return; } } this.pmSync(); R.t0=performance.now(); }
+  pmSync(){ const R=this.prof, fb=gl.getParameter(gl.FRAMEBUFFER_BINDING); gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,R.px||(R.px=new Uint8Array(4))); gl.bindFramebuffer(gl.FRAMEBUFFER,fb); }
+  pm(lab){ const R=this.prof; if(!R||!R.on||R.t0==null) return; if(R.gq){ this.pmGq(G=>{ if(!G.drain){ this.pmClose(G,lab); this.pmBegin(G); } }); if(R.gq){ const now=performance.now(); R.acc[lab]=(R.acc[lab]||0)+now-R.t0; R.t0=now; return; } } this.pmSync(); const now=performance.now(); R.acc[lab]=(R.acc[lab]||0)+now-R.t0; R.t0=now; }
   pmEnd(){ const R=this.prof; if(!R||!R.on) return;
     if(R.gq){ let done=false; this.pmGq(G=>{ this.pmClose(G,'frame end'); this.pmPoll(G); if(!G.drain){ R.f=(R.f||0)+1; if(R.f>=30) G.drain=1; return; } G.drain++; if(G.pend.length&&G.drain<90) return;
         const E=Object.entries(G.acc).filter(([k])=>k!=='frame end').map(([k,v])=>[k,v/(G.n[k]||1)]), tot=E.reduce((a,b)=>a+b[1],0); R.on=false; R.n=R.f;
         R.res=E.map(([k,v])=>k+' '+v.toFixed(2)).join(' \u00b7 ')+' \u00b7 total '+tot.toFixed(2)+' \u00b7 gpu timers 1'; done=true; }); if(R.gq||done) return; }
     R.f=(R.f||0)+1; if(R.f>=30){ R.on=false; R.n=R.f; const E=Object.entries(R.acc).map(([k,v])=>[k,v/R.f]), tot=E.reduce((a,b)=>a+b[1],0);
-      R.res=E.map(([k,v])=>k+' '+v.toFixed(1)).join(' \u00b7 ')+' \u00b7 total '+tot.toFixed(1); } },
-  profStart(){ const ext=gl.getExtension('EXT_disjoint_timer_query_webgl2'); this.prof={on:true,f:0,acc:{},res:this.prof&&this.prof.res||'',gq:ext?{ext,open:null,pend:[],acc:{},n:{},drain:0}:null}; },
-  spotNext(P){ P.spot=GE_SPOTS[(GE_SPOTS.indexOf(P.spot)+1)%GE_SPOTS.length]; if(this.spotBtn) this.spotBtn.textContent=this.spotLabel(P); return P.spot; },
-  spotLabel(P){ return ['Light','Torch','Beam','Gobo'][Math.max(0,GE_SPOTS.indexOf(P.spot))]; },
+      R.res=E.map(([k,v])=>k+' '+v.toFixed(1)).join(' \u00b7 ')+' \u00b7 total '+tot.toFixed(1); } }
+  profStart(){ const ext=gl.getExtension('EXT_disjoint_timer_query_webgl2'); this.prof={on:true,f:0,acc:{},res:this.prof&&this.prof.res||'',gq:ext?{ext,open:null,pend:[],acc:{},n:{},drain:0}:null}; }
+  spotNext(P){ P.spot=GE_SPOTS[(GE_SPOTS.indexOf(P.spot)+1)%GE_SPOTS.length]; if(this.G.spotBtn) this.G.spotBtn.textContent=this.spotLabel(P); return P.spot; }
+  spotLabel(P){ return ['Light','Torch','Beam','Gobo'][Math.max(0,GE_SPOTS.indexOf(P.spot))]; }
 
   /* shafts and the spot's beam at half resolution, added over the finished scene (its alpha, the distance, is left alone) */
-  lightsDraw(P,U,eye,cam,zoom,aspect,w,h){ this.lxOn=0; const ob=this.obShaftU(P,eye,cam,zoom,aspect), L0=this.sunL||[0,1,0], sm=L0[1]>-.02?GE_SHAFTS.indexOf(P.shafts):0, sv=this.spotVol||[0,0,0,0], spOn=U.uSpP&&U.uSpP[3]>0&&sv[0]>0; if(sm<1&&!spOn&&!ob[2]) return;   /* no sun, no shafts */
+  lightsDraw(P,U,eye,cam,zoom,aspect,w,h){ this.lxOn=0; const ob=this.obShaftU(P,eye,cam,zoom,aspect), L0=this.G.sunL||[0,1,0], sm=L0[1]>-.02?GE_SHAFTS.indexOf(P.shafts):0, sv=this.spotVol||[0,0,0,0], spOn=U.uSpP&&U.uSpP[3]>0&&sv[0]>0; if(sm<1&&!spOn&&!ob[2]) return;   /* no sun, no shafts */
     const LX=this.lightsInit(), hw=Math.max(8,w>>2), hh=Math.max(8,h>>2);   /* quarter resolution (1/16 of the pixels): shafts and beams are soft, the final pass upsamples by depth */ if(!LX.half||LX.half.w!==hw||LX.half.h!==hh){ if(LX.half){ LX.half.dispose(); LX.half2.dispose(); } LX.half=fbo(hw,hh); LX.half2=fbo(hw,hh); LX.half.w=hw; LX.half.h=hh; }
-    let sun2=[0,0,0,.05]; const L=this.sunL||[0,1,0];
+    let sun2=[0,0,0,.05]; const L=this.G.sunL||[0,1,0];
     if(sm===1){ const z=V3.dot(L,cam.f); if(z>.05){ const u=V3.dot(L,cam.r)/aspect/z*zoom*.5+.5, v=V3.dot(L,cam.u)/z*zoom*.5+.5, e=Math.min(u+.3,1.3-u,v+.3,1.3-v); sun2=[u,v,Math.max(0,Math.min(1,e/.3))*Math.min(1,z*4),.11]; } }
-    pass(LX.vol,{...U,...FXR.camU(eye,cam,zoom,aspect),uScene:{tex:this.fin.tex},uSh:[sm<1?0:sm,P.shaftI??1,sm===2?(P.shaftSteps??16):40,P.shaftDist??160],uSun2:sun2,uSpV:spOn?sv:[0,0,0,0],uOb:ob,uJit:this.taaOn?[((this.frameN|0)%8)*7.13,((this.frameN|0)%8)*3.71]:[0,0],   /* with TAA the noise moves every frame and the blend averages it */uG:P.shaftG??.6},LX.half);
-    pass(LX.blur,{uL:{tex:LX.half.tex},uPx:[1/hw,1/hh]},LX.half2); this.lxOn=1; this.lxPx=[1/hw,1/hh]; },
-  lxU(){ return this.lxOn?{uLx:{tex:this.lx.half2.tex},uLxK:[1,...this.lxPx]}:{uLx:{tex:FXR.refl.dummy2D().tex},uLxK:[0,0,0]}; },
+    pass(LX.vol,{...U,...FXR.camU(eye,cam,zoom,aspect),uScene:{tex:this.G.fin.tex},uSh:[sm<1?0:sm,P.shaftI??1,sm===2?(P.shaftSteps??16):40,P.shaftDist??160],uSun2:sun2,uSpV:spOn?sv:[0,0,0,0],uOb:ob,uJit:this.G.taaOn?[((this.G.frameN|0)%8)*7.13,((this.G.frameN|0)%8)*3.71]:[0,0],   /* with TAA the noise moves every frame and the blend averages it */uG:P.shaftG??.6},LX.half);
+    pass(LX.blur,{uL:{tex:LX.half.tex},uPx:[1/hw,1/hh]},LX.half2); this.lxOn=1; this.lxPx=[1/hw,1/hh]; }
+  lxU(){ return this.lxOn?{uLx:{tex:this.lx.half2.tex},uLxK:[1,...this.lxPx]}:{uLx:{tex:FXR.refl.dummy2D().tex},uLxK:[0,0,0]}; }
 
   /* the atmospheric sky into the sky cube; returns true when it did the job */
   atmSky(P,L,gnd){ const LX=this.lightsInit(), at=[P.atmRayleigh??1,P.atmMie??1,P.atmMieG??.76,P.atmSun??9], sa=[0,L[1],Math.hypot(L[0],L[2])],
       sig='atm'+at.join(',')+sa.map(x=>x.toFixed(3)).join(',')+gnd.join(',');
     if(sig===this.envSig) return; this.envSig=sig;
     pass(LX.lut,{uSunA:sa,uAt:at},LX.lutT);
-    for(let i=0;i<6;i++){ const b=FXR.refl.faceBasis(i); pass(LX.gen,{uLut:{tex:LX.lutT.tex},uSunA:sa,uAt:at,uSunL:L,uGnd:gnd,uRo:[0,0,0],uF:b.f,uR:b.r,uU:b.u,uAspect:1,uZoom:1},this.sky.faces[i]); }
-    this.sky.mip(); }
-});
+    for(let i=0;i<6;i++){ const b=FXR.refl.faceBasis(i); pass(LX.gen,{uLut:{tex:LX.lutT.tex},uSunA:sa,uAt:at,uSunL:L,uGnd:gnd,uRo:[0,0,0],uF:b.f,uR:b.r,uU:b.u,uAspect:1,uZoom:1},this.G.sky.faces[i]); }
+    this.G.sky.mip(); }
+}
 Predator.freshIf('lighting',function(){ this.shDirty=true; this.spSig=null; });   /* shadow bands and the spot light's map are drawn again on the first frame */

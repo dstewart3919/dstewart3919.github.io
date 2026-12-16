@@ -866,7 +866,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='113';   /* stamped by tools/release.py */
+const PE_VERSION='114';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -912,11 +912,9 @@ Predator.system('player',{label:'Player and character controller',file:'new_effe
 Predator.system('camera',{label:'Camera',file:'ge_bookmarks.js, new_effects67.js',groups:['Camera']});
 Predator.system('renderer',{label:'Renderer',file:'ge_render.js, ge_taa.js, ge_exposure.js',groups:['Lens (engine)']});
 Predator.system('materials',{label:'Materials and textures',file:'ge_render.js, ge_texcomp.js',groups:['Baked ground']});
-Predator.system('lighting',{label:'Lighting and shadows',file:'ge_lights.js',groups:['Shadows','Light shafts and spot lights']});
 Predator.system('effects',{label:'Effects and particles',file:'ge_orbfx.js',groups:['Effect object'],isOn:P=>typeof GE_ORBFX_OFF==='undefined'||P.orbFx!==GE_ORBFX_OFF});
 Predator.system('terrain',{label:'Terrain',file:'ge_world.js',groups:['Tool','World','Erosion & relief','Mapping rules','Climate']});
 Predator.system('water',{label:'Terrain: water, ice and lava',file:'ge_water.js, sea_state.js, sea_fft.js, ge_under.js',groups:['Water']});
-Predator.system('vegetation',{label:'Vegetation',file:'ge_plants.js',groups:['Plants','Plants on the ground'],isOn:P=>P.plants!==false});
 Predator.system('sky',{label:'Sky, atmosphere and clouds',file:'ge_render.js, ge_lights.js',groups:['Sky & light']});
 Predator.system('physics',{label:'Collision and physics',file:'new_effects66.js, new_effects67.js',groups:['Player & physics']});
 Predator.system('entities',{label:'Entities and scenes',file:'new_effects67.js'});
@@ -984,8 +982,8 @@ Object.assign(GameEngine,{
   skyTints(P){ const g=P.skyGain??1, a=hex2lin(P.skyTop||'#ffffff'), b=hex2lin(P.skyHorizon||'#ffffff'); return [a.map(v=>v*g),b.map(v=>v*g)]; },
 });
 { const on=k=>P=>P[k]!==false;
-  Predator.system('terrain',{isOn:on('onTerrain')}); Predator.system('water',{isOn:on('onWater')}); Predator.system('vegetation',{isOn:P=>P.plants!==false&&P.onPlants!==false});
-  Predator.system('sky',{isOn:on('onClouds')}); Predator.system('lighting',{isOn:on('onShadows')});
+  Predator.system('terrain',{isOn:on('onTerrain')}); Predator.system('water',{isOn:on('onWater')});
+  Predator.system('sky',{isOn:on('onClouds')});
   Predator.system('entities',{isOn:on('onObjects')}); }
 
 /* =====================================================================
@@ -1493,7 +1491,11 @@ Predator.busyIf('water',function(P){ return GE_WMODE.indexOf(P.waterMode)===0&&t
 Predator.freshIf('water',function(){ this.plOK=false; });   /* the mirror is drawn again on the first frame */
 
 /* GAME ENGINE 4/5 — plants: meshes, textures, growth queue, sprites, scatter, occlusion and culling. */
-Object.assign(GameEngine,{
+class VegetationSystem extends PESystem { static key='vegetation'; static needs=[];
+  constructor(){ super('vegetation',{label:'Vegetation',file:'vegetation/ge_plants.js',groups:['Plants','Plants on the ground']}); this.treeM=null; }
+  isOn(P){ return P.plants!==false&&P.onPlants!==false; }
+  /* the engine's old names go on working: they read and call through to this system */
+  init(R){ this.R=R; this.G=R.engine; Predator.expose(this.G,this,{"treeM": "treeM"},{"vegMesh": "vegMesh", "vegTex": "vegTex", "vegPlan": "vegPlan", "vegGrow": "vegGrow", "vegSprite": "vegSprite", "scatter": "scatter", "vegOcc": "vegOcc", "vegCull": "vegCull"}); }
   /* ---------- plants from the maps ---------- */
   /* plants come from the user's DynamicPlants generators: each map channel gets a species and a few grown variants */
   vegMesh(g,inst){ const n=g.position.length/3, vao=gl.createVertexArray(), bufs=[]; gl.bindVertexArray(vao);
@@ -1501,81 +1503,81 @@ Object.assign(GameEngine,{
     att(0,new Float32Array(g.position),3); att(1,new Float32Array(g.normal),3); att(2,g.color&&g.color.length===n*3?new Float32Array(g.color):new Float32Array(n*3).fill(1),3);
     att(3,g.uv&&g.uv.length===n*2?new Float32Array(g.uv):new Float32Array(n*2),2); att(4,g.wind&&g.wind.length===n*4?new Float32Array(g.wind):new Float32Array(n*4),4);
     gl.bindBuffer(gl.ARRAY_BUFFER,inst); for(const [loc,off] of [[5,0],[6,16]]){ gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,4,gl.FLOAT,false,32,off); gl.vertexAttribDivisor(loc,1); }
-    const ib=gl.createBuffer(); bufs.push(ib); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(g.index),gl.STATIC_DRAW); gl.bindVertexArray(quadVAO); return {vao,bufs,count:g.index.length}; },
-  vegTex(key,make,repeat){ const T=this.veg.tex; if(T[key]) return T[key]; const cv=make(), t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,cv); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
+    const ib=gl.createBuffer(); bufs.push(ib); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(g.index),gl.STATIC_DRAW); gl.bindVertexArray(quadVAO); return {vao,bufs,count:g.index.length}; }
+  vegTex(key,make,repeat){ const T=this.G.veg.tex; if(T[key]) return T[key]; const cv=make(), t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,cv); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
     gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR); if(!repeat) gl.texParameterf(gl.TEXTURE_2D,gl.TEXTURE_MAX_LOD,3);
-    const wr=repeat?gl.REPEAT:gl.CLAMP_TO_EDGE; gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,wr); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,wr); return T[key]=t; },
-  vegPlan(P){ this.veg.gl=[P.grassLen,P.grassWid]; const lod={Low:3,Medium:2,High:1}[P.plantDetail]??2, V=Math.round(P.plantVariants), jobs=[];
-    for(const s of this.veg.sets) for(const va of s.vars){ if(va.spr) gl.deleteTexture(va.spr.tex); va.ib.forEach(b=>gl.deleteBuffer(b)); for(const d of va.draw) for(const pt of d){ gl.deleteVertexArray(pt.vao); pt.bufs.forEach(b=>gl.deleteBuffer(b)); } }
-    this.veg.sets=[['conifer',P.conifer,'tree',1],['broad',P.broadleaf,'tree',1],['bush',P.bush,'tree',1],['sea',P.seaPlant,'aq',0],['grass',P.grassType,'grass',0],['flower',P.flowerType,'flower',0]].map(([key,name,kind,big],si)=>{ const set={key,kind,shadow:big,refl:big,vars:[]};
+    const wr=repeat?gl.REPEAT:gl.CLAMP_TO_EDGE; gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,wr); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,wr); return T[key]=t; }
+  vegPlan(P){ this.G.veg.gl=[P.grassLen,P.grassWid]; const lod={Low:3,Medium:2,High:1}[P.plantDetail]??2, V=Math.round(P.plantVariants), jobs=[];
+    for(const s of this.G.veg.sets) for(const va of s.vars){ if(va.spr) gl.deleteTexture(va.spr.tex); va.ib.forEach(b=>gl.deleteBuffer(b)); for(const d of va.draw) for(const pt of d){ gl.deleteVertexArray(pt.vao); pt.bufs.forEach(b=>gl.deleteBuffer(b)); } }
+    this.G.veg.sets=[['conifer',P.conifer,'tree',1],['broad',P.broadleaf,'tree',1],['bush',P.bush,'tree',1],['sea',P.seaPlant,'aq',0],['grass',P.grassType,'grass',0],['flower',P.flowerType,'flower',0]].map(([key,name,kind,big],si)=>{ const set={key,kind,shadow:big,refl:big,vars:[]};
       for(let v=0;v<V;v++){ const va={ib:[gl.createBuffer(),gl.createBuffer(),gl.createBuffer(),gl.createBuffer()],draw:[[],[],[],[]],bk:[{n:0},{n:0},{n:0},{n:0}],cap:0,h:1}; set.vars.push(va); jobs.push(()=>{ try{ this.vegGrow(va,kind,name,P.plantSeed*37+si*11+v*101,si<2?({Medium:2,High:1,Ultra:0}[P.treeDetail]??0):lod,v,V); }catch(e){ console.warn('plant',name,e); } }); } return set; });
-    this.veg.queue=jobs; this.veg.total=jobs.length; this.veg.cnt=[0,0,0,0,0]; this.veg.ch=null; },
+    this.G.veg.queue=jobs; this.G.veg.total=jobs.length; this.G.veg.cnt=[0,0,0,0,0]; this.G.veg.ch=null; }
   /* each variant is grown twice: a near mesh and a cheaper far mesh (level of detail); the far mesh also casts the shadows */
   vegGrow(va,kind,name,seed,lod,v,V){ let near, far, mk;
     if(kind==='tree'){ const TP=DP.tree.TREE_PRESETS, p={...(TP[name]||TP['Broadleaf (oak)']),seed}; near=DP.tree.generateTree(p,lod); far=lod>=3?near:DP.tree.generateTree(p,3); va.h=near.height||1;
       mk=(r,inst)=>{ const o=[{...this.vegMesh(r.bark,inst),mode:1,tex:this.vegTex('bark|'+(p.barkStyle||'oak')+'|'+(p.barkHue??28),()=>DP.tex.barkMaps(p.barkStyle||'oak',p.barkHue??28).albedo,true)}];
         if(r.leaves&&r.leaves.index.length) o.push({...this.vegMesh(r.leaves,inst),mode:2,tex:this.vegTex('leaf|'+[p.leafStyle,p.leafHue,p.flowerHue].join('|'),()=>DP.tex.leafAtlasCanvas(p.leafStyle||'broadleaf',p.leafHue??105,3,p.flowerHue??330,{}),false)}); return o; }; }
-    else { const gl2=this.veg.gl||[1,1]; const M={grass:DP.grass,aq:DP.aquatic,flower:DP.flower}[kind], PR=M.GRASS_PRESETS||M.AQUATIC_PRESETS||M.FLOWER_PRESETS, P0={...(PR[name]||Object.values(PR)[0]),seed}, Vs=(M.makeGrassVariants||M.makeAquaticVariants||M.makeVariants)(P0,V), bl=M.buildGrass||M.buildAquatic||M.buildFlower, l0=Math.max(0,lod-1);
+    else { const gl2=this.G.veg.gl||[1,1]; const M={grass:DP.grass,aq:DP.aquatic,flower:DP.flower}[kind], PR=M.GRASS_PRESETS||M.AQUATIC_PRESETS||M.FLOWER_PRESETS, P0={...(PR[name]||Object.values(PR)[0]),seed}, Vs=(M.makeGrassVariants||M.makeAquaticVariants||M.makeVariants)(P0,V), bl=M.buildGrass||M.buildAquatic||M.buildFlower, l0=Math.max(0,lod-1);
       if(kind==='grass'){ for(const k of ['heightMin','heightMax']) if(P0[k]) P0[k]*=gl2[0]; if(P0.width) P0.width*=gl2[1]; if(P0.blades) P0.blades=Math.round(P0.blades*1.5); }   /* longer, wider, fuller blades than the library default */
       near=bl(P0,Vs[v],l0); far=l0>=2?near:bl(P0,Vs[v],l0+1); va.h=near.height||1; mk=(g,inst)=>[{...this.vegMesh(g,inst),mode:0,tex:null}]; }
-    va.draw=[mk(near,va.ib[0]),mk(far,va.ib[1]),mk(far,va.ib[2]),[]]; if(kind==='tree') this.vegSprite(va,far); },
+    va.draw=[mk(near,va.ib[0]),mk(far,va.ib[1]),mk(far,va.ib[2]),[]]; if(kind==='tree') this.vegSprite(va,far); }
   /* a picture of the far mesh, drawn once from the side: beyond the far distance a tree is this picture on one upright quad turned to the camera (2 triangles, no wind) */
   vegSprite(va,g){ let r=.1; for(const m of [g.bark,g.leaves]) if(m&&m.position) for(let i=0;i<m.position.length;i+=3) r=Math.max(r,Math.abs(m.position[i]),Math.abs(m.position[i+2])); const h=(va.h||1)*1.03, W=128, HH=256;
     const tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,tex); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,W,HH,0,gl.RGBA,gl.UNSIGNED_BYTE,null); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR); gl.texParameterf(gl.TEXTURE_2D,gl.TEXTURE_MAX_LOD,3); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
     const fb=gl.createFramebuffer(), rb=gl.createRenderbuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,fb); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0); gl.bindRenderbuffer(gl.RENDERBUFFER,rb); gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,W,HH); gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,rb);
     gl.viewport(0,0,W,HH); gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.clearColor(.07,.13,.04,0); gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-    gl.bindBuffer(gl.ARRAY_BUFFER,va.ib[1]); gl.bufferData(gl.ARRAY_BUFFER,32,gl.DYNAMIC_DRAW); const pr=this.p.pBake; geUse(pr,{uBx:[r,h]});
+    gl.bindBuffer(gl.ARRAY_BUFFER,va.ib[1]); gl.bufferData(gl.ARRAY_BUFFER,32,gl.DYNAMIC_DRAW); const pr=this.G.p.pBake; geUse(pr,{uBx:[r,h]});
     for(const pt of va.draw[1]){ gl.uniform1i(pr.u.uMode,pt.mode); if(pt.tex){ gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D,pt.tex); gl.uniform1i(pr.u.uTex,15); } gl.bindVertexArray(pt.vao); gl.drawElementsInstanced(gl.TRIANGLES,pt.count,gl.UNSIGNED_INT,0,1); }
     gl.activeTexture(gl.TEXTURE0); gl.bindVertexArray(quadVAO); gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.deleteFramebuffer(fb); gl.deleteRenderbuffer(rb); gl.disable(gl.DEPTH_TEST); gl.clearColor(0,0,0,0); gl.bindTexture(gl.TEXTURE_2D,tex); gl.generateMipmap(gl.TEXTURE_2D);
-    va.spr={tex,r,h}; va.draw[3]=[{...this.vegMesh({position:[-1,0,0,1,0,0,1,1,0,-1,1,0],normal:[0,0,1,0,0,1,0,0,1,0,0,1],uv:[0,0,1,0,1,1,0,1],index:[0,1,2,0,2,3]},va.ib[3]),mode:3,tex}]; },
+    va.spr={tex,r,h}; va.draw[3]=[{...this.vegMesh({position:[-1,0,0,1,0,0,1,1,0,-1,1,0],normal:[0,0,1,0,0,1,0,0,1,0,0,1],uv:[0,0,1,0,1,1,0,1],index:[0,1,2,0,2,3]},va.ib[3]),mode:3,tex}]; }
   /* place the grown variants from the plant maps into a uniform grid of 16 x 16 chunks (the spatial partition: one bucket list serves frustum, distance and occlusion tests) */
-  scatter(P){ const sets=this.veg.sets; if(!sets.length||this.veg.queue.length) return; const N=GE_N, S=this.S, cell=S/N, HW=this.HW, WD=this.WD, PL=this.PL, sea=this.sea, K=[1.05,.95,.6,.35], thin=[1,1,1,1], sum=[0,0,0,0], capN=[2200,2200,2600,600], V=sets[0].vars.length, cnt=[0,0,0,0,0,0], GM=new Uint8Array(N*N), FM=new Uint8Array(N*N), CH=Array.from({length:256},()=>[]), cap=sets.map(s=>s.vars.map(()=>0));
+  scatter(P){ const sets=this.G.veg.sets; if(!sets.length||this.G.veg.queue.length) return; const N=GE_N, S=this.G.S, cell=S/N, HW=this.G.HW, WD=this.G.WD, PL=this.G.PL, sea=this.G.sea, K=[1.05,.95,.6,.35], thin=[1,1,1,1], sum=[0,0,0,0], capN=[2200,2200,2600,600], V=sets[0].vars.length, cnt=[0,0,0,0,0,0], GM=new Uint8Array(N*N), FM=new Uint8Array(N*N), CH=Array.from({length:256},()=>[]), cap=sets.map(s=>s.vars.map(()=>0));
     const put=(k,va,i,j,x,y,z,rot,sc,wind,sz)=>{ const hp=sets[k].vars[va].h; CH[(j>>4)*16+(i>>4)].push(x,y,z,rot,sc,wind,hp*sc,sz,k,va); cap[k][va]++; cnt[k]++; };
     /* Spread: trees follow a flattened version of the density map (thin forests lose less than thick ones gain) and never stand in two neighbouring cells, so the same number of trees covers more land with less crown overlap */
     const tsp=P.treeSpread??0, tg=1-.75*tsp, dq=(k,dn)=>k<2?Math.pow(dn/255,tg):dn/255, TM=this.treeM=new Uint8Array(N*N);   /* kept: no grass under the trees */
     for(let c=0;c<N*N;c++) for(let k=0;k<4;k++) sum[k]+=dq(k,PL[c*4+k])*K[k]*P.plantDensity; for(let k=0;k<4;k++) thin[k]=Math.min(1,capN[k]*Math.max(P.plantDensity,.2)/Math.max(sum[k],1));   /* a budget per plant type: a world that would grow more is thinned evenly */
     for(let j=2;j<N-2;j++) for(let i=2;i<N-2;i++){ const c=j*N+i, h=HW[c], wet=WD?WD[c*4]:0, land=wet<.04&&h>sea+.25;
-      for(let k=0;k<4;k++){ const dn=PL[c*4+k]; if(!dn||geH(i,j,k*7+3)>dq(k,dn)*K[k]*P.plantDensity*thin[k]*(k<2&&tsp>.3?2.6:1)) continue;   /* the neighbour rule turns some trees away, so more are offered */ if(k<2&&tsp>.3&&(TM[c]||TM[c-1]||TM[c-N]||TM[c-N-1]||TM[c-N+1])) continue; if(k<3?!land:!(this.OC[c]&&sea-h>.8)) continue;
+      for(let k=0;k<4;k++){ const dn=PL[c*4+k]; if(!dn||geH(i,j,k*7+3)>dq(k,dn)*K[k]*P.plantDensity*thin[k]*(k<2&&tsp>.3?2.6:1)) continue;   /* the neighbour rule turns some trees away, so more are offered */ if(k<2&&tsp>.3&&(TM[c]||TM[c-1]||TM[c-N]||TM[c-N-1]||TM[c-N+1])) continue; if(k<3?!land:!(this.G.OC[c]&&sea-h>.8)) continue;
         if(k<2){ TM[c]=1; if(geH(i,j,57+k)>(P.treeDensity??.35)) continue; }   /* tree count: the spot stays reserved, so the count scales straight with the slider and the trees that remain have room to grow */ const va=Math.min(V-1,Math.floor(geH(i,j,91+k)*V)), hp=sets[k].vars[va].h, sz=geH(i,j,31+k), x=((i+.5+geH(i,j,11+k)-.5)/N-.5)*S, z=((j+.5+geH(i,j,23+k)-.5)/N-.5)*S;
         let sc=(k<2?(.8+.6*sz)*(P.treeSize??2):k===2?.9+.7*sz:1+sz)*P.plantScale;   /* fewer, bigger trees */ if(k===3) sc=Math.min(sc,Math.max(.15,(sea-h-.25)/hp));   /* sea plants stay under the surface */
         put(k,va,i,j,x,h-(k<3?.1:.02),z,sz*6.28,sc,k===3?.5:1,sz); }
-      if(land){ const gd=GM[c]=this.PL2[c*4]; FM[c]=this.PL2[c*4+1];   /* far grass: sparse big clumps from the ground-plant map (the dense blades are placed round the camera each frame) */
+      if(land){ const gd=GM[c]=this.G.PL2[c*4]; FM[c]=this.G.PL2[c*4+1];   /* far grass: sparse big clumps from the ground-plant map (the dense blades are placed round the camera each frame) */
         if(gd&&P.grassFar>0&&cnt[4]<16000&&geH(i,j,77)<.5*P.grassFar*gd/255){ const sz=geH(i,j,78), va=Math.min(V-1,Math.floor(geH(i,j,95)*V));
           put(4,va,i,j,((i+.5+geH(i,j,79)-.5)/N-.5)*S,h-.03,((j+.5+geH(i,j,80)-.5)/N-.5)*S,sz*6.28,(1.8+1.8*sz)*P.plantScale,1.5,sz); } } }
-    cap[4]=cap[4].map(v=>v+Math.ceil(70000/V)); cap[5]=cap[5].map(v=>v+Math.ceil(6000/V)); this.veg.gm=GM; this.veg.fm=FM;
+    cap[4]=cap[4].map(v=>v+Math.ceil(70000/V)); cap[5]=cap[5].map(v=>v+Math.ceil(6000/V)); this.G.veg.gm=GM; this.G.veg.fm=FM;
     /* chunk bounds: terrain span plus the tallest plant in it */
     const box=[]; for(let cj=0;cj<16;cj++) for(let ci=0;ci<16;ci++){ let mn=1e9, mx=-1e9; for(let j=cj*16;j<cj*16+16;j+=3) for(let i=ci*16;i<ci*16+16;i+=3){ const h=HW[j*N+i]; if(h<mn) mn=h; if(h>mx) mx=h; }
       const a=CH[cj*16+ci]; let ph=0; for(let q=6;q<a.length;q+=10) if(a[q]>ph) ph=a[q]; box.push([(ci*16/N-.5)*S-2,mn-1,(cj*16/N-.5)*S-2,((ci+1)*16/N-.5)*S+2,mx+ph+1,((cj+1)*16/N-.5)*S+2]); }
-    this.veg.ch=CH.map(a=>new Float32Array(a)); this.veg.box=box; this.veg.occ=new Uint8Array(256); this.veg.cnt=cnt; this.shDirty=true;
-    sets.forEach((s,si)=>s.vars.forEach((va,vi)=>{ va.cap=cap[si][vi]; va.bk.forEach((b,q)=>{ b.arr=new Float32Array(Math.max(1,va.cap)*8); b.n=0; gl.bindBuffer(gl.ARRAY_BUFFER,va.ib[q]); gl.bufferData(gl.ARRAY_BUFFER,b.arr.byteLength,gl.DYNAMIC_DRAW); }); })); },
+    this.G.veg.ch=CH.map(a=>new Float32Array(a)); this.G.veg.box=box; this.G.veg.occ=new Uint8Array(256); this.G.veg.cnt=cnt; this.G.shDirty=true;
+    sets.forEach((s,si)=>s.vars.forEach((va,vi)=>{ va.cap=cap[si][vi]; va.bk.forEach((b,q)=>{ b.arr=new Float32Array(Math.max(1,va.cap)*8); b.n=0; gl.bindBuffer(gl.ARRAY_BUFFER,va.ib[q]); gl.bufferData(gl.ARRAY_BUFFER,b.arr.byteLength,gl.DYNAMIC_DRAW); }); })); }
   /* is a chunk hidden behind terrain? rays from the eye to the top of its box, walked across the height map */
-  vegOcc(eye,b){ const N=GE_N, S=this.S, HW=this.HW, ty=b[4]+.5, P5=[(b[0]+b[3])/2,(b[2]+b[5])/2,b[0],b[2],b[3],b[2],b[0],b[5],b[3],b[5]];
+  vegOcc(eye,b){ const N=GE_N, S=this.G.S, HW=this.G.HW, ty=b[4]+.5, P5=[(b[0]+b[3])/2,(b[2]+b[5])/2,b[0],b[2],b[3],b[2],b[0],b[5],b[3],b[5]];
     for(let q=0;q<10;q+=2){ const dx=P5[q]-eye[0], dz=P5[q+1]-eye[2], dy=ty-eye[1], len=Math.hypot(dx,dz), n=Math.min(64,Math.ceil(len/(S/N*2))); if(n<8) return false; let hit=false;
       for(let k=1;k<n;k++){ const t=k/n; if(t>.88) break; const i=Math.floor(((eye[0]+dx*t)/S+.5)*N), j=Math.floor(((eye[2]+dz*t)/S+.5)*N); const x=eye[0]+dx*t, z=eye[2]+dz*t; if(x>b[0]-3&&x<b[3]+3&&z>b[2]-3&&z<b[5]+3) break;   /* reached the chunk: its own hill does not hide it */
         if(i<0||j<0||i>=N||j>=N) continue; if(HW[j*N+i]>eye[1]+dy*t+1){ hit=true; break; } }
-      if(!hit) return false; } return true; },
+      if(!hit) return false; } return true; }
   /* per frame: walk the chunks, drop what the camera cannot see, and sort the rest into near / far / shadow lists */
-  vegCull(P,eye,VP,F){ const V=this.veg, sets=V.sets; if(!V.ch||V.queue.length) return; const pl=FXR.planes(VP), st=F.st={chVis:0,chFr:0,chOcc:0,near:0,far:0,culled:0,sh:0}, b=F.bias, shD=P.shadowFar*.9;
+  vegCull(P,eye,VP,F){ const V=this.G.veg, sets=V.sets; if(!V.ch||V.queue.length) return; const pl=FXR.planes(VP), st=F.st={chVis:0,chFr:0,chOcc:0,near:0,far:0,culled:0,sh:0}, b=F.bias, shD=P.shadowFar*.9;
     const maxD=F.cull?[1e9,1e9,420*b+80,260*b+60,150*b+30,1e9]:[1e9,1e9,1e9,1e9,1e9,1e9], lodD=F.lod?[130*b,130*b,70*b,60*b,50*b,50*b]:[1e9,1e9,1e9,1e9,1e9,1e9], sprD=F.lod&&P.treeSprites?[240*b+50,240*b+50,130*b+40]:[1e9,1e9,1e9]; st.spr=0;
     for(const s of sets) for(const va of s.vars) for(const k of va.bk) k.n=0;
     for(let c=0;c<256;c++){ const a=V.ch[c]; if(!a.length) continue; const B=V.box[c], cx=Math.max(B[0],Math.min(eye[0],B[3]))-eye[0], cy=Math.max(B[1],Math.min(eye[1],B[4]))-eye[1], cz=Math.max(B[2],Math.min(eye[2],B[5]))-eye[2], cd=Math.hypot(cx,cy,cz);
-      let vis=true; if(F.frustum&&(this.bk?!this.bk.vis[c]:!FXR.boxVisible(pl,B,[B[3],B[4],B[5]]))){ vis=false; st.chFr++; }
-      else if(F.occl){ if((c+this.frameN)%3===0) V.occ[c]=this.vegOcc(eye,B)?1:0; if(V.occ[c]){ vis=false; st.chOcc++; } }
+      let vis=true; if(F.frustum&&(this.G.bk?!this.G.bk.vis[c]:!FXR.boxVisible(pl,B,[B[3],B[4],B[5]]))){ vis=false; st.chFr++; }
+      else if(F.occl){ if((c+this.G.frameN)%3===0) V.occ[c]=this.vegOcc(eye,B)?1:0; if(V.occ[c]){ vis=false; st.chOcc++; } }
       const shIn=cd<shD; if(vis) st.chVis++; if(!vis&&!shIn){ st.culled+=a.length/10; continue; }
       for(let q=0;q<a.length;q+=10){ const k=a[q+8], va=sets[k].vars[a[q+9]], d=Math.hypot(a[q]-eye[0],a[q+1]-eye[1],a[q+2]-eye[2]);
         if(vis&&d<maxD[k]){ const fd=maxD[k]>1e8?1:Math.min(1,(maxD[k]-d)/(maxD[k]*.2)), li=d<lodD[k]?0:(k<3&&va.spr&&d>sprD[k])?3:1, bk=va.bk[li], o=bk.n*8, A=bk.arr; A[o]=a[q]; A[o+1]=a[q+1]; A[o+2]=a[q+2]; A[o+3]=a[q+3]; A[o+4]=a[q+4]*fd; A[o+5]=a[q+5]; A[o+6]=a[q+6]*fd; A[o+7]=a[q+7]; bk.n++; if(li===0) st.near++; else if(li===3) st.spr++; else st.far++; } else st.culled++;
         if(shIn&&sets[k].shadow&&d<shD&&d<maxD[k]&&d<Math.max(220,(sprD[k]||1e9)*1.4)){ const bk=va.bk[2], o=bk.n*8, A=bk.arr; for(let m=0;m<8;m++) A[o+m]=a[q+m]; bk.n++; st.sh++; } } }
     /* near field: blades of grass and flowers are placed on the fly in a disc round the camera, from the ground-plant map */
-    if(V.gm&&sets[5]){ const N=GE_N, S=this.S, cell=S/N, R=F.cull?P.grassRange*(.5+.5*b):P.grassRange;
-      if(eye[1]-this.hAt(eye[0],eye[2])<R*1.3){ const ci=Math.floor((eye[0]/S+.5)*N), cj=Math.floor((eye[2]/S+.5)*N), rc=Math.ceil(R/cell), f=this.cam.f, nG=P.grassClumps, Vn=sets[4].vars.length, ka=clamp(cell*cell/2.7,1,6);   /* clumps per cell follow the cell's area, so a bigger world keeps the same meadow */
+    if(V.gm&&sets[5]){ const N=GE_N, S=this.G.S, cell=S/N, R=F.cull?P.grassRange*(.5+.5*b):P.grassRange;
+      if(eye[1]-this.G.hAt(eye[0],eye[2])<R*1.3){ const ci=Math.floor((eye[0]/S+.5)*N), cj=Math.floor((eye[2]/S+.5)*N), rc=Math.ceil(R/cell), f=this.G.cam.f, nG=P.grassClumps, Vn=sets[4].vars.length, ka=clamp(cell*cell/2.7,1,6);   /* clumps per cell follow the cell's area, so a bigger world keeps the same meadow */
         const add=(k,i,j,q,x0,z0,fd,s0,s1,li)=>{ const va=sets[k].vars[Math.min(Vn-1,Math.floor(geH(i,j,300+q+k)*Vn))], bk=va.bk[li]; if((bk.n+1)*8>bk.arr.length) return; const sz=geH(i,j,310+q+k), x=x0+(geH(i,j,320+q+k)-.5)*cell, z=z0+(geH(i,j,330+q+k)-.5)*cell, sc=(s0+s1*sz)*P.plantScale*fd, o=bk.n*8, A=bk.arr;
-          A[o]=x; A[o+1]=this.hAt(x,z)-.03; A[o+2]=z; A[o+3]=sz*6.28; A[o+4]=sc; A[o+5]=1.5; A[o+6]=va.h*sc; A[o+7]=sz; bk.n++; if(li) st.far++; else st.near++; };
-        for(let j=Math.max(2,cj-rc);j<=Math.min(N-3,cj+rc);j++) for(let i=Math.max(2,ci-rc);i<=Math.min(N-3,ci+rc);i++){ const c=j*N+i, gd=V.gm[c], fl=V.fm[c]; if(!gd&&!fl) continue; if((this.ID&&this.ID[c]===17)||(this.treeM&&this.treeM[c])) continue;   /* none on the road surface or at a tree's foot */
-          const x0=((i+.5)/N-.5)*S, z0=((j+.5)/N-.5)*S, dx=x0-eye[0], dz=z0-eye[2], d=Math.hypot(dx,this.HW[c]-eye[1],dz); if(d>R||dx*f[0]+dz*f[2]<-6) continue; const fd=Math.min(1,(R-d)/(R*.3)), close=d<R*.2, kd=close?4:Math.max(.3,1-(d-R*.2)/(R*.8)*.7), nf0=nG*ka*kd*gd/255, n=Math.floor(nf0)+(geH(i,j,402)<nf0%1?1:0), wb=close?1:Math.min(1.25,1/Math.sqrt(kd));   /* thick close to the camera with the detailed mesh; further out fewer clumps, a little larger, so the meadow still reads as full */
+          A[o]=x; A[o+1]=this.G.hAt(x,z)-.03; A[o+2]=z; A[o+3]=sz*6.28; A[o+4]=sc; A[o+5]=1.5; A[o+6]=va.h*sc; A[o+7]=sz; bk.n++; if(li) st.far++; else st.near++; };
+        for(let j=Math.max(2,cj-rc);j<=Math.min(N-3,cj+rc);j++) for(let i=Math.max(2,ci-rc);i<=Math.min(N-3,ci+rc);i++){ const c=j*N+i, gd=V.gm[c], fl=V.fm[c]; if(!gd&&!fl) continue; if((this.G.ID&&this.G.ID[c]===17)||(this.treeM&&this.treeM[c])) continue;   /* none on the road surface or at a tree's foot */
+          const x0=((i+.5)/N-.5)*S, z0=((j+.5)/N-.5)*S, dx=x0-eye[0], dz=z0-eye[2], d=Math.hypot(dx,this.G.HW[c]-eye[1],dz); if(d>R||dx*f[0]+dz*f[2]<-6) continue; const fd=Math.min(1,(R-d)/(R*.3)), close=d<R*.2, kd=close?4:Math.max(.3,1-(d-R*.2)/(R*.8)*.7), nf0=nG*ka*kd*gd/255, n=Math.floor(nf0)+(geH(i,j,402)<nf0%1?1:0), wb=close?1:Math.min(1.25,1/Math.sqrt(kd));   /* thick close to the camera with the detailed mesh; further out fewer clumps, a little larger, so the meadow still reads as full */
           for(let q=0;q<n;q++) add(4,i,j,q,x0,z0,fd*wb,1.3,.9,close?0:1); if(fl){ const ef=fl/255*.6*P.flowerDensity*ka, nf=Math.floor(ef)+(geH(i,j,400)<ef%1?1:0); for(let q=0;q<nf;q++) add(5,i,j,40+q,x0,z0,fd,1.4,.9,close?0:1); } } } }
     for(const s of sets) for(const va of s.vars) va.bk.forEach((k,q)=>{ if(k.n){ gl.bindBuffer(gl.ARRAY_BUFFER,va.ib[q]); gl.bufferSubData(gl.ARRAY_BUFFER,0,k.arr,0,k.n*8); } });
-    if(F.auto&&F.occl){ F.occLow=st.chOcc?0:F.occLow+1; if(F.occLow>90){ F.occOff=this.frameN+240; F.occLow=0; } } },
-});
+    if(F.auto&&F.occl){ F.occLow=st.chOcc?0:F.occLow+1; if(F.occLow>90){ F.occOff=this.G.frameN+240; F.occLow=0; } } }
+}
 /* vegetation's update steps: upload the plant maps and plan the plant types when they changed; place the plants when placing is due.
    Its background job grows one plant mesh per frame, so the page never stalls. */
 Predator.step('vegetation','plant maps and plan',function(dt,t,P){
@@ -2506,7 +2508,11 @@ Predator.freshIf('effects',function(){ this.orbET=0; this.orbA=0; this.orbCT=0; 
      from the sun) is computed when the sun moves, and the sky cube is painted from it, so reflections, fog and the background all use the same sky.
    The shafts and spot volume are drawn at half resolution into one texture and added over the scene. Everything here costs nothing when switched off.
    ===================================================================== */
-Object.assign(GameEngine,{
+class LightingSystem extends PESystem { static key='lighting'; static needs=[];
+  constructor(){ super('lighting',{label:'Lighting and shadows',file:'lighting/ge_lights.js',groups:['Shadows','Light shafts and spot lights']}); this._pm66=null; this.envSig=null; this.lx=null; this.lxOn=null; this.lxPx=null; this.prof=null; this.spotVol=null; }
+  isOn(P){ return P.onShadows!==false; }
+  /* the engine's old names go on working: they read and call through to this system */
+  init(R){ this.R=R; this.G=R.engine; Predator.expose(this.G,this,{"_pm66": "_pm66", "envSig": "envSig", "lx": "lx", "lxOn": "lxOn", "lxPx": "lxPx", "prof": "prof", "spotVol": "spotVol"},{"lightsInit": "lightsInit", "spotU": "spotU", "obShaftU": "obShaftU", "pmGq": "pmGq", "pmBegin": "pmBegin", "pmClose": "pmClose", "pmPoll": "pmPoll", "pm0": "pm0", "pmSync": "pmSync", "pm": "pm", "pmEnd": "pmEnd", "profStart": "profStart", "spotNext": "spotNext", "spotLabel": "spotLabel", "lightsDraw": "lightsDraw", "lxU": "lxU", "atmSky": "atmSky"}); }
   lightsInit(){ if(this.lx) return this.lx; const LX={};
     /* half-resolution pass: sun shafts (either way) plus the spot light's beam, already exposed, added over the scene afterwards */
     LX.vol=geProgram(GE_HEAD+`in vec2 vUv; out vec4 o; ${GE_COMMON} uniform vec3 uRo,uF,uR,uU; vec3 rayDir(vec2 uv){ vec2 q=(uv*2.-1.)*vec2(uAspect,1.); return normalize(uF*uZoom+q.x*uR+q.y*uU); }
@@ -2565,60 +2571,60 @@ Object.assign(GameEngine,{
         else { c=lut(rd); float sd=dot(rd,uSunL); c+=smoothstep(.99985,.99993,sd)*trans(vec3(0.,Re+2.,0.),uSunA)*uAt.w*5.;   /* the sun's disc, bright enough to bloom */
           if(uSunL.y<.08){ vec3 q=floor(rd*350.); c+=step(.9986,fract(sin(dot(q,vec3(12.99,78.23,37.71)))*43758.5))*smoothstep(.06,-.12,uSunL.y)*vec3(.9,.95,1.); } }   /* stars at twilight */
         o=vec4(c,1.); }`);
-    LX.lutT=fbo(128,64); return this.lx=LX; },
+    LX.lutT=fbo(128,64); return this.lx=LX; }
 
   /* the spot light the player carries: where it is and where it points, by camera mode */
   spotU(P){ if(!this._pm66){ this._pm66=1; try{ if(!localStorage.getItem('ge_perf_v66')){ localStorage.setItem('ge_perf_v66','1'); P.perfTarget=Math.min(P.perfTarget,25); } }catch(e){ } }   /* once: the new frame-rate floor */
-    if(this.spotBtn&&this.spotBtn.textContent!==this.spotLabel(P)) this.spotBtn.textContent=this.spotLabel(P);
-    const Y=this.ply, m=GE_SPOTS.indexOf(P.spot); if(m<1||!Y||!Y.on||Y.fly) return {uSpP:[0,0,0,0]};
+    if(this.G.spotBtn&&this.G.spotBtn.textContent!==this.spotLabel(P)) this.G.spotBtn.textContent=this.spotLabel(P);
+    const Y=this.G.ply, m=GE_SPOTS.indexOf(P.spot); if(m<1||!Y||!Y.on||Y.fly) return {uSpP:[0,0,0,0]};
     const fp=Y.fp, el=fp?Y.fpPitch-.04:Math.max(-.6,Math.min(.5,.42-Y.pitch*.75))-.28, ce=Math.cos(el), dir=[-Math.sin(Y.yaw)*ce,Math.sin(el),-Math.cos(Y.yaw)*ce], rt=[Math.cos(Y.yaw),0,-Math.sin(Y.yaw)],
       H=typeof GP_HALF!=='undefined'?GP_HALF:.48, R=typeof GP_R!=='undefined'?GP_R:.35, p=Y.pos, up=fp?H+R*.35-.22:H*.7, sd=fp?.28:.38, fw=fp?.15:.45,
       pos=[p[0]+rt[0]*sd+dir[0]*fw,p[1]+up+dir[1]*fw,p[2]+rt[2]*sd+dir[2]*fw],
-      K=[[20,.35,'#ffe6c4'],[15,.22,'#fff0d8'],[22,.05,'#fffaf0']][m-1], ang=K[0]*(P.spotAngle??1)*Math.PI/180, c=hex2lin(K[2]), pw=P.spotPower??80, t=(this.time||0);
+      K=[[20,.35,'#ffe6c4'],[15,.22,'#fff0d8'],[22,.05,'#fffaf0']][m-1], ang=K[0]*(P.spotAngle??1)*Math.PI/180, c=hex2lin(K[2]), pw=P.spotPower??80, t=(this.G.time||0);
     this.spotVol=m>1?[1,(P.spotFog??.5)*.05*(m===3?.8:1),P.spotDust??.7,P.spotRange??45]:[0,0,0,0];
-    return {uSpP:[...pos,1],uSpD:[...dir,Math.cos(ang)],uSpK:[(1-Math.cos(ang))*K[1],m===3?1+Math.max(0,GE_GOBOS.indexOf(P.gobo)):0,t*(P.goboSpin??.4),Math.tan(ang)],uSpC:[c[0]*pw,c[1]*pw,c[2]*pw]}; },
+    return {uSpP:[...pos,1],uSpD:[...dir,Math.cos(ang)],uSpK:[(1-Math.cos(ang))*K[1],m===3?1+Math.max(0,GE_GOBOS.indexOf(P.gobo)):0,t*(P.goboSpin??.4),Math.tan(ang)],uSpC:[c[0]*pw,c[1]*pw,c[2]*pw]}; }
   /* screen place, strength and length of the light shafts from an effect object that asks for them (shafts:true in GE_ORBFX) */
-  obShaftU(P,eye,cam,zoom,aspect){ const o=this.orb, E=typeof GE_ORBFX!=='undefined'&&GE_ORBFX.find(e=>e.name===P.orbFx); if(!o||!E||!E.shafts) return [0,0,0,0]; const d=V3.sub(o.c,eye), z=V3.dot(d,cam.f); if(z<1) return [0,0,0,0];
-    return [V3.dot(d,cam.r)/aspect/z*zoom*.5+.5,V3.dot(d,cam.u)/z*zoom*.5+.5,P.vlShaft??.45,P.vlLen??.7]; },
+  obShaftU(P,eye,cam,zoom,aspect){ const o=this.G.orb, E=typeof GE_ORBFX!=='undefined'&&GE_ORBFX.find(e=>e.name===P.orbFx); if(!o||!E||!E.shafts) return [0,0,0,0]; const d=V3.sub(o.c,eye), z=V3.dot(d,cam.f); if(z<1) return [0,0,0,0];
+    return [V3.dot(d,cam.r)/aspect/z*zoom*.5+.5,V3.dot(d,cam.u)/z*zoom*.5+.5,P.vlShaft??.45,P.vlLen??.7]; }
   /* timing each pass on the device itself (iPhone browsers have no GPU timer queries): while on, each mark waits for the GPU to finish (a 1-pixel read) and
      books the time since the last mark to its pass. It slows those frames, so it runs for 30 frames when asked, then shows the averages in the read-out. */
   /* GPU timers (EXT_disjoint_timer_query_webgl2), where the browser has them: each pass gets its own query, read a few frames later, so the profile no longer
      stalls the GPU after every pass. Without them, each pass is timed by waiting for the GPU (pmSync). */
-  pmGq(f){ const G=this.prof&&this.prof.gq; if(!G) return; try{ f(G); }catch(e){ this.prof.gq=null; } },
-  pmBegin(G){ const q=gl.createQuery(); gl.beginQuery(G.ext.TIME_ELAPSED_EXT,q); G.open=q; },
-  pmClose(G,lab){ if(!G.open) return; gl.endQuery(G.ext.TIME_ELAPSED_EXT); G.pend.push({q:G.open,lab}); G.open=null; },
+  pmGq(f){ const G=this.prof&&this.prof.gq; if(!G) return; try{ f(G); }catch(e){ this.prof.gq=null; } }
+  pmBegin(G){ const q=gl.createQuery(); gl.beginQuery(G.ext.TIME_ELAPSED_EXT,q); G.open=q; }
+  pmClose(G,lab){ if(!G.open) return; gl.endQuery(G.ext.TIME_ELAPSED_EXT); G.pend.push({q:G.open,lab}); G.open=null; }
   pmPoll(G){ const dis=gl.getParameter(G.ext.GPU_DISJOINT_EXT); while(G.pend.length){ const p=G.pend[0]; if(!gl.getQueryParameter(p.q,gl.QUERY_RESULT_AVAILABLE)) break; G.pend.shift();
-      if(!dis){ G.acc[p.lab]=(G.acc[p.lab]||0)+gl.getQueryParameter(p.q,gl.QUERY_RESULT)/1e6; G.n[p.lab]=(G.n[p.lab]||0)+1; } gl.deleteQuery(p.q); } },
-  pm0(){ const R=this.prof; if(!R||!R.on) return; if(R.gq){ this.pmGq(G=>{ if(!G.drain) this.pmBegin(G); }); if(R.gq){ R.t0=performance.now(); return; } } this.pmSync(); R.t0=performance.now(); },
-  pmSync(){ const R=this.prof, fb=gl.getParameter(gl.FRAMEBUFFER_BINDING); gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,R.px||(R.px=new Uint8Array(4))); gl.bindFramebuffer(gl.FRAMEBUFFER,fb); },
-  pm(lab){ const R=this.prof; if(!R||!R.on||R.t0==null) return; if(R.gq){ this.pmGq(G=>{ if(!G.drain){ this.pmClose(G,lab); this.pmBegin(G); } }); if(R.gq){ const now=performance.now(); R.acc[lab]=(R.acc[lab]||0)+now-R.t0; R.t0=now; return; } } this.pmSync(); const now=performance.now(); R.acc[lab]=(R.acc[lab]||0)+now-R.t0; R.t0=now; },
+      if(!dis){ G.acc[p.lab]=(G.acc[p.lab]||0)+gl.getQueryParameter(p.q,gl.QUERY_RESULT)/1e6; G.n[p.lab]=(G.n[p.lab]||0)+1; } gl.deleteQuery(p.q); } }
+  pm0(){ const R=this.prof; if(!R||!R.on) return; if(R.gq){ this.pmGq(G=>{ if(!G.drain) this.pmBegin(G); }); if(R.gq){ R.t0=performance.now(); return; } } this.pmSync(); R.t0=performance.now(); }
+  pmSync(){ const R=this.prof, fb=gl.getParameter(gl.FRAMEBUFFER_BINDING); gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,R.px||(R.px=new Uint8Array(4))); gl.bindFramebuffer(gl.FRAMEBUFFER,fb); }
+  pm(lab){ const R=this.prof; if(!R||!R.on||R.t0==null) return; if(R.gq){ this.pmGq(G=>{ if(!G.drain){ this.pmClose(G,lab); this.pmBegin(G); } }); if(R.gq){ const now=performance.now(); R.acc[lab]=(R.acc[lab]||0)+now-R.t0; R.t0=now; return; } } this.pmSync(); const now=performance.now(); R.acc[lab]=(R.acc[lab]||0)+now-R.t0; R.t0=now; }
   pmEnd(){ const R=this.prof; if(!R||!R.on) return;
     if(R.gq){ let done=false; this.pmGq(G=>{ this.pmClose(G,'frame end'); this.pmPoll(G); if(!G.drain){ R.f=(R.f||0)+1; if(R.f>=30) G.drain=1; return; } G.drain++; if(G.pend.length&&G.drain<90) return;
         const E=Object.entries(G.acc).filter(([k])=>k!=='frame end').map(([k,v])=>[k,v/(G.n[k]||1)]), tot=E.reduce((a,b)=>a+b[1],0); R.on=false; R.n=R.f;
         R.res=E.map(([k,v])=>k+' '+v.toFixed(2)).join(' \u00b7 ')+' \u00b7 total '+tot.toFixed(2)+' \u00b7 gpu timers 1'; done=true; }); if(R.gq||done) return; }
     R.f=(R.f||0)+1; if(R.f>=30){ R.on=false; R.n=R.f; const E=Object.entries(R.acc).map(([k,v])=>[k,v/R.f]), tot=E.reduce((a,b)=>a+b[1],0);
-      R.res=E.map(([k,v])=>k+' '+v.toFixed(1)).join(' \u00b7 ')+' \u00b7 total '+tot.toFixed(1); } },
-  profStart(){ const ext=gl.getExtension('EXT_disjoint_timer_query_webgl2'); this.prof={on:true,f:0,acc:{},res:this.prof&&this.prof.res||'',gq:ext?{ext,open:null,pend:[],acc:{},n:{},drain:0}:null}; },
-  spotNext(P){ P.spot=GE_SPOTS[(GE_SPOTS.indexOf(P.spot)+1)%GE_SPOTS.length]; if(this.spotBtn) this.spotBtn.textContent=this.spotLabel(P); return P.spot; },
-  spotLabel(P){ return ['Light','Torch','Beam','Gobo'][Math.max(0,GE_SPOTS.indexOf(P.spot))]; },
+      R.res=E.map(([k,v])=>k+' '+v.toFixed(1)).join(' \u00b7 ')+' \u00b7 total '+tot.toFixed(1); } }
+  profStart(){ const ext=gl.getExtension('EXT_disjoint_timer_query_webgl2'); this.prof={on:true,f:0,acc:{},res:this.prof&&this.prof.res||'',gq:ext?{ext,open:null,pend:[],acc:{},n:{},drain:0}:null}; }
+  spotNext(P){ P.spot=GE_SPOTS[(GE_SPOTS.indexOf(P.spot)+1)%GE_SPOTS.length]; if(this.G.spotBtn) this.G.spotBtn.textContent=this.spotLabel(P); return P.spot; }
+  spotLabel(P){ return ['Light','Torch','Beam','Gobo'][Math.max(0,GE_SPOTS.indexOf(P.spot))]; }
 
   /* shafts and the spot's beam at half resolution, added over the finished scene (its alpha, the distance, is left alone) */
-  lightsDraw(P,U,eye,cam,zoom,aspect,w,h){ this.lxOn=0; const ob=this.obShaftU(P,eye,cam,zoom,aspect), L0=this.sunL||[0,1,0], sm=L0[1]>-.02?GE_SHAFTS.indexOf(P.shafts):0, sv=this.spotVol||[0,0,0,0], spOn=U.uSpP&&U.uSpP[3]>0&&sv[0]>0; if(sm<1&&!spOn&&!ob[2]) return;   /* no sun, no shafts */
+  lightsDraw(P,U,eye,cam,zoom,aspect,w,h){ this.lxOn=0; const ob=this.obShaftU(P,eye,cam,zoom,aspect), L0=this.G.sunL||[0,1,0], sm=L0[1]>-.02?GE_SHAFTS.indexOf(P.shafts):0, sv=this.spotVol||[0,0,0,0], spOn=U.uSpP&&U.uSpP[3]>0&&sv[0]>0; if(sm<1&&!spOn&&!ob[2]) return;   /* no sun, no shafts */
     const LX=this.lightsInit(), hw=Math.max(8,w>>2), hh=Math.max(8,h>>2);   /* quarter resolution (1/16 of the pixels): shafts and beams are soft, the final pass upsamples by depth */ if(!LX.half||LX.half.w!==hw||LX.half.h!==hh){ if(LX.half){ LX.half.dispose(); LX.half2.dispose(); } LX.half=fbo(hw,hh); LX.half2=fbo(hw,hh); LX.half.w=hw; LX.half.h=hh; }
-    let sun2=[0,0,0,.05]; const L=this.sunL||[0,1,0];
+    let sun2=[0,0,0,.05]; const L=this.G.sunL||[0,1,0];
     if(sm===1){ const z=V3.dot(L,cam.f); if(z>.05){ const u=V3.dot(L,cam.r)/aspect/z*zoom*.5+.5, v=V3.dot(L,cam.u)/z*zoom*.5+.5, e=Math.min(u+.3,1.3-u,v+.3,1.3-v); sun2=[u,v,Math.max(0,Math.min(1,e/.3))*Math.min(1,z*4),.11]; } }
-    pass(LX.vol,{...U,...FXR.camU(eye,cam,zoom,aspect),uScene:{tex:this.fin.tex},uSh:[sm<1?0:sm,P.shaftI??1,sm===2?(P.shaftSteps??16):40,P.shaftDist??160],uSun2:sun2,uSpV:spOn?sv:[0,0,0,0],uOb:ob,uJit:this.taaOn?[((this.frameN|0)%8)*7.13,((this.frameN|0)%8)*3.71]:[0,0],   /* with TAA the noise moves every frame and the blend averages it */uG:P.shaftG??.6},LX.half);
-    pass(LX.blur,{uL:{tex:LX.half.tex},uPx:[1/hw,1/hh]},LX.half2); this.lxOn=1; this.lxPx=[1/hw,1/hh]; },
-  lxU(){ return this.lxOn?{uLx:{tex:this.lx.half2.tex},uLxK:[1,...this.lxPx]}:{uLx:{tex:FXR.refl.dummy2D().tex},uLxK:[0,0,0]}; },
+    pass(LX.vol,{...U,...FXR.camU(eye,cam,zoom,aspect),uScene:{tex:this.G.fin.tex},uSh:[sm<1?0:sm,P.shaftI??1,sm===2?(P.shaftSteps??16):40,P.shaftDist??160],uSun2:sun2,uSpV:spOn?sv:[0,0,0,0],uOb:ob,uJit:this.G.taaOn?[((this.G.frameN|0)%8)*7.13,((this.G.frameN|0)%8)*3.71]:[0,0],   /* with TAA the noise moves every frame and the blend averages it */uG:P.shaftG??.6},LX.half);
+    pass(LX.blur,{uL:{tex:LX.half.tex},uPx:[1/hw,1/hh]},LX.half2); this.lxOn=1; this.lxPx=[1/hw,1/hh]; }
+  lxU(){ return this.lxOn?{uLx:{tex:this.lx.half2.tex},uLxK:[1,...this.lxPx]}:{uLx:{tex:FXR.refl.dummy2D().tex},uLxK:[0,0,0]}; }
 
   /* the atmospheric sky into the sky cube; returns true when it did the job */
   atmSky(P,L,gnd){ const LX=this.lightsInit(), at=[P.atmRayleigh??1,P.atmMie??1,P.atmMieG??.76,P.atmSun??9], sa=[0,L[1],Math.hypot(L[0],L[2])],
       sig='atm'+at.join(',')+sa.map(x=>x.toFixed(3)).join(',')+gnd.join(',');
     if(sig===this.envSig) return; this.envSig=sig;
     pass(LX.lut,{uSunA:sa,uAt:at},LX.lutT);
-    for(let i=0;i<6;i++){ const b=FXR.refl.faceBasis(i); pass(LX.gen,{uLut:{tex:LX.lutT.tex},uSunA:sa,uAt:at,uSunL:L,uGnd:gnd,uRo:[0,0,0],uF:b.f,uR:b.r,uU:b.u,uAspect:1,uZoom:1},this.sky.faces[i]); }
-    this.sky.mip(); }
-});
+    for(let i=0;i<6;i++){ const b=FXR.refl.faceBasis(i); pass(LX.gen,{uLut:{tex:LX.lutT.tex},uSunA:sa,uAt:at,uSunL:L,uGnd:gnd,uRo:[0,0,0],uF:b.f,uR:b.r,uU:b.u,uAspect:1,uZoom:1},this.G.sky.faces[i]); }
+    this.G.sky.mip(); }
+}
 Predator.freshIf('lighting',function(){ this.shDirty=true; this.spSig=null; });   /* shadow bands and the spot light's map are drawn again on the first frame */
 
 /* =====================================================================
@@ -4141,14 +4147,18 @@ const GEV_CAR_VS=`#version 300 es
   void main(){ int j=int(aJ.x+.5); mat4 M=uJ[j]; vec4 w=M*vec4(aP-uJB[j],1.); vW=w.xyz; vN=mat3(M)*aN; vB=aP; vBN=aN; vC=aC; vD=aD; vM=int(aJ.y+.5); vCab=(uCarInv*w).xyz;
     gl_Position=uVP*vec4(geBend(vW),1.); }`;
 
-Object.assign(GameEngine,{
+class CarSystem extends PESystem { static key='vehicles'; static needs=[];
+  constructor(){ super('vehicles',{label:'Vehicles',file:'vehicles/ge_car.js',groups:['Car and camera rigs']}); this.car=null; this.loading=null; this.msg=null; this.on=null; this.ramp=null; this.sim=null; this.vis=null; this.trk=null; this.trkSig=null; }
+  isOn(P){ return !!(P.car||P.camMode===GE_CAM[4]); }
+  /* the engine's old names go on working: they read and call through to this system */
+  init(R){ this.R=R; this.G=R.engine; Predator.expose(this.G,this,{"car": "car", "carLoading": "loading", "carMsg": "msg", "carOn": "on", "carRamp": "ramp", "carSim": "sim", "carVis": "vis", "trk": "trk", "trkSig": "trkSig"},{"carLoad": "load", "carBuild": "build", "carFree": "free", "carAttribs": "attribs", "carMetrics": "metrics", "carTrack": "track", "carSpeeds": "speeds", "carKicker": "kicker", "tf": "tf", "tYaw": "tYaw", "rampAt": "rampAt", "rampMesh": "rampMesh", "carReset": "reset", "carSpin": "spin", "carStep": "stepSim", "carPlace": "place", "carMats": "mats", "carUpdate": "update", "vehDraw": "draw", "carHud": "hud"}); }
   /* ---------- loading: fetch the packed model, inflate it, split it by joint and material into one interleaved buffer ---------- */
-  carLoad(P){ const def=GC_CARS.find(c=>c.name===P.carModel)||GC_CARS[0]; if(this.car&&this.car.id===def.id) return; if(this.carLoading===def.id) return; this.carLoading=def.id; this.carMsg='Loading '+def.name+' ('+def.mb+' MB)';
-    (async()=>{ try{ const buf=await Assets.packed(def.src);   /* the asset manager fetches and unpacks it (once) */ const C=await this.carBuild(def,buf);
-        if(this.carLoading!==def.id){ this.carFree(C); return; } if(this.car) this.carFree(this.car); this.car=C; this.carLoading=null; this.carMsg=''; this.carSim=null; if(this.rigs) this.rigsRemount(); this.events.emit('asset.loaded',{id:'car.'+def.id}); }
-      catch(e){ console.error('car',e); this.carMsg='Car model could not load ('+String(e.message||e).slice(0,60)+')'; this.carLoading=null; } })(); },
-  carFree(C){ for(const k of ['vao','rvao']) if(C[k]) gl.deleteVertexArray(C[k]); for(const b of C.bufs||[]) gl.deleteBuffer(b); for(const t of [C.tA,C.tN]) if(t) gl.deleteTexture(t); },
-  async carBuild(def,buf){ const G=Models.glb(buf), J=G.json;   /* the model system's reader (models/pe_models.js), the same one the boat uses */
+  load(P){ const def=GC_CARS.find(c=>c.name===P.carModel)||GC_CARS[0]; if(this.car&&this.car.id===def.id) return; if(this.loading===def.id) return; this.loading=def.id; this.msg='Loading '+def.name+' ('+def.mb+' MB)';
+    (async()=>{ try{ const buf=await Assets.packed(def.src);   /* the asset manager fetches and unpacks it (once) */ const C=await this.build(def,buf);
+        if(this.loading!==def.id){ this.free(C); return; } if(this.car) this.free(this.car); this.car=C; this.loading=null; this.msg=''; this.sim=null; if(this.G.rigs) this.G.rigsRemount(); this.G.events.emit('asset.loaded',{id:'car.'+def.id}); }
+      catch(e){ console.error('car',e); this.msg='Car model could not load ('+String(e.message||e).slice(0,60)+')'; this.loading=null; } })(); }
+  free(C){ for(const k of ['vao','rvao']) if(C[k]) gl.deleteVertexArray(C[k]); for(const b of C.bufs||[]) gl.deleteBuffer(b); for(const t of [C.tA,C.tN]) if(t) gl.deleteTexture(t); }
+  async build(def,buf){ const G=Models.glb(buf), J=G.json;   /* the model system's reader (models/pe_models.js), the same one the boat uses */
     const acc=i=>{ const r=G.acc(i); return {d:r.data,n:r.nc,count:r.count}; };
     /* joints: the node tree (root > body > flap, wiper; root > hubs > front wheels; root > rear wheels); their rest positions in car space */
     const sk=J.skins[0], par=new Array(J.nodes.length).fill(-1); J.nodes.forEach((n,i)=>(n.children||[]).forEach(c=>par[c]=i));
@@ -4165,18 +4175,18 @@ Object.assign(GameEngine,{
         if(mk!==3) all.push(x,y,z); if(mk===2) gl_.push(x,y,z); if(mk===4) mir.push(x,y,z); }
       const L=mk===2?gi:op; for(let t=0;t<idx.length;t++) L.push(idx[t]+base); base+=n; }
     const I=new Uint32Array(op.length+gi.length); I.set(op); I.set(gi,op.length);
-    const vao=gl.createVertexArray(), vbo=gl.createBuffer(), ibo=gl.createBuffer(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER,vbo); gl.bufferData(gl.ARRAY_BUFFER,vb,gl.STATIC_DRAW); this.carAttribs();
+    const vao=gl.createVertexArray(), vbo=gl.createBuffer(), ibo=gl.createBuffer(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER,vbo); gl.bufferData(gl.ARRAY_BUFFER,vb,gl.STATIC_DRAW); this.attribs();
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ibo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,I,gl.STATIC_DRAW); gl.bindVertexArray(quadVAO);
     /* the carbon weave (the model's own twill images) */
     const img=n=>{ const k=J.images.findIndex(m=>m.name===n); if(k<0) return null; const im=J.images[k], bv=J.bufferViews[im.bufferView], o=bv.byteOffset||0; return new Blob([G.bin.slice(o,o+bv.byteLength)],{type:im.mimeType}); };
     const tex=async(n)=>{ const b=img(n); if(!b) return null; const bm=await createImageBitmap(b,{colorSpaceConversion:'none'}), t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,bm);
       gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT); gl.bindTexture(gl.TEXTURE_2D,null); return t; };
     const C={id:def.id,name:def.name,vao,bufs:[vbo,ibo],nOp:op.length,nGl:gi.length,tris:I.length/3,tA:await tex('carbon_detail'),tN:await tex('carbon_normal'),jName,jT,jPar,jB,jBf:new Float32Array(33)};
-    jB.forEach((b,k)=>C.jBf.set(b,k*3)); C.K=this.carMetrics(all,gl_,mir,jName,jT,jB); return C; },
-  carAttribs(){ const ST=36; gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,3,gl.FLOAT,false,ST,0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1,3,gl.FLOAT,false,ST,12);
-    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2,4,gl.UNSIGNED_BYTE,true,ST,24); gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3,4,gl.UNSIGNED_BYTE,true,ST,28); gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4,2,gl.UNSIGNED_BYTE,false,ST,32); },
+    jB.forEach((b,k)=>C.jBf.set(b,k*3)); C.K=this.metrics(all,gl_,mir,jName,jT,jB); return C; }
+  attribs(){ const ST=36; gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,3,gl.FLOAT,false,ST,0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1,3,gl.FLOAT,false,ST,12);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2,4,gl.UNSIGNED_BYTE,true,ST,24); gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3,4,gl.UNSIGNED_BYTE,true,ST,28); gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4,2,gl.UNSIGNED_BYTE,false,ST,32); }
   /* the body's key points for the camera mounts (as in the lab): nose, tail, half width, roof, windscreen, wing, mirrors, wheels, the driver's eye */
-  carMetrics(P,G,M,jName,jT,jB){ let halfW=0, noseZ=-9, tailZ=9, roofY=0; for(let i=0;i<P.length;i+=3){ const x=P[i], y=P[i+1], z=P[i+2]; if(y>.35&&y<.75) halfW=Math.max(halfW,Math.abs(x)); noseZ=Math.max(noseZ,z); tailZ=Math.min(tailZ,z); }
+  metrics(P,G,M,jName,jT,jB){ let halfW=0, noseZ=-9, tailZ=9, roofY=0; for(let i=0;i<P.length;i+=3){ const x=P[i], y=P[i+1], z=P[i+2]; if(y>.35&&y<.75) halfW=Math.max(halfW,Math.abs(x)); noseZ=Math.max(noseZ,z); tailZ=Math.min(tailZ,z); }
     for(let i=0;i<G.length;i+=3) if(G[i+1]>roofY) roofY=G[i+1];
     const topAt=(z0,w=.12)=>{ let y=0; for(let i=0;i<P.length;i+=3) if(Math.abs(P[i+2]-z0)<w&&Math.abs(P[i])<.45) y=Math.max(y,P[i+1]); return y; };
     const mir=sg=>{ const c=[0,0,0]; let n=0; for(let i=0;i<M.length;i+=3) if(M[i]*sg>0){ c[0]+=M[i]; c[1]+=M[i+1]; c[2]+=M[i+2]; n++; } return n?c.map(v=>v/n):[sg*.8,.8,.8]; };
@@ -4186,10 +4196,10 @@ Object.assign(GameEngine,{
     let roofTop=0; for(let i=0;i<P.length;i+=3) if(Math.abs(P[i])<.4&&Math.abs(P[i+2]-(wsZ-.5))<.5) roofTop=Math.max(roofTop,P[i+1]);
     const K={halfW,noseZ,tailZ,roofY,roofZ:wsZ-.5,roofTop,wsZ,wingY,wingZ,bodyY:jT[j('body')][1],wheelR:fw[1],frontZ:fw[2],rearZ:rw[2],track:fw[0],wb:fw[2]-rw[2],hoodY:topAt(fw[2]+.1),hoodZ:fw[2]+.1,mirrorL:mir(1),mirrorR:mir(-1),noseY:topAt(noseZ-.08,.08)};
     K.eye=[.3*halfW/.97,roofY-.13,wsZ-.55]; let gx=0, gz0=9, gz1=-9, gy0=9; for(let i=0;i<G.length;i+=3){ gx=Math.max(gx,Math.abs(G[i])); gz0=Math.min(gz0,G[i+2]); gz1=Math.max(gz1,G[i+2]); gy0=Math.min(gy0,G[i+1]); }
-    Object.assign(K,{glassHalfW:gx,glassZ0:gz0,glassZ1:gz1,glassY0:gy0}); return K; },
+    Object.assign(K,{glassHalfW:gx,glassZ0:gz0,glassZ1:gz1,glassY0:gy0}); return K; }
 
   /* ---------- the track: the first closed road (asphalt first), resampled every 2 m, with its bends, slopes and a speed for every point ---------- */
-  carTrack(P){ const rs=(this.roads||[]).filter(r=>r.closed&&r.n>40); const r=rs.find(r=>r.type===0)||rs[0]; if(!r) return null; const p=r.pts, DS=2;
+  track(P){ const rs=(this.G.roads||[]).filter(r=>r.closed&&r.n>40); const r=rs.find(r=>r.type===0)||rs[0]; if(!r) return null; const p=r.pts, DS=2;
     const pts=[]; for(let k=0;k<r.n;k++) pts.push([p[k*3],p[k*3+1],p[k*3+2]]); const out=[pts[0]]; let acc=0;
     for(let k=1;k<pts.length;k++){ let a=pts[k-1]; const b=pts[k]; let L=Math.hypot(b[0]-a[0],b[1]-a[1]); while(acc+L>=DS){ const f=(DS-acc)/L; a=[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f,a[2]+(b[2]-a[2])*f]; out.push(a); L=Math.hypot(b[0]-a[0],b[1]-a[1]); acc=0; } acc+=L; }
     if(Math.hypot(out[out.length-1][0]-out[0][0],out[out.length-1][1]-out[0][1])<DS*.6) out.pop(); const n=out.length, L=n*DS, X=new Float32Array(n), Z=new Float32Array(n), Y=new Float32Array(n), yaw=new Float32Array(n), kD=new Float32Array(n), sl=new Float32Array(n), ypp=new Float32Array(n), v=new Float32Array(n);
@@ -4199,20 +4209,20 @@ Object.assign(GameEngine,{
     for(let k=0;k<n;k++){ kD[k]=gcWrap(yaw[w(k+2)]-yaw[w(k-2)])/(4*DS); sl[k]=(Y[w(k+1)]-Y[w(k-1)])/(2*DS); } box(kD,3,2); box(sl,2,2);
     for(let k=0;k<n;k++) ypp[k]=(sl[w(k+1)]-sl[w(k-1)])/(2*DS); box(ypp,3,1);
     const T={n,DS,L,X,Z,Y,yaw,kD,sl,ypp,v,road:r,lip:-1,RL:GC_RAMP[0],RH:GC_RAMP[1]};
-    this.carSpeeds(T,P); if(P.carJump!==false) this.carKicker(T); this.rampMesh(T); return T; },
-  carSpeeds(T,P){ const n=T.n, v=T.v, top=GC_VTOP*(P.carSpeed||1); for(let k=0;k<n;k++) v[k]=Math.min(top,Math.sqrt(GC_ALAT/Math.max(Math.abs(T.kD[k]),1e-5)));
-    for(let it=0;it<2;it++){ for(let k=2*n-1;k>=0;k--){ const a=k%n, b=(k+1)%n; v[a]=Math.min(v[a],Math.sqrt(v[b]*v[b]+2*GC_ABRK*T.DS)); } for(let k=0;k<2*n;k++){ const a=k%n, b=(k+n-1)%n; v[a]=Math.min(v[a],Math.sqrt(v[b]*v[b]+2*GC_AACC*T.DS)); } } },
+    this.speeds(T,P); if(P.carJump!==false) this.kicker(T); this.rampMesh(T); return T; }
+  speeds(T,P){ const n=T.n, v=T.v, top=GC_VTOP*(P.carSpeed||1); for(let k=0;k<n;k++) v[k]=Math.min(top,Math.sqrt(GC_ALAT/Math.max(Math.abs(T.kD[k]),1e-5)));
+    for(let it=0;it<2;it++){ for(let k=2*n-1;k>=0;k--){ const a=k%n, b=(k+1)%n; v[a]=Math.min(v[a],Math.sqrt(v[b]*v[b]+2*GC_ABRK*T.DS)); } for(let k=0;k<2*n;k++){ const a=k%n, b=(k+n-1)%n; v[a]=Math.min(v[a],Math.sqrt(v[b]*v[b]+2*GC_AACC*T.DS)); } } }
   /* the kicker: the fastest point that has a straight, level run-up and a clear landing (no climb, no water) */
-  carKicker(T){ const n=T.n, w=k=>(k%n+n)%n; let best=-1, bv=0;
+  kicker(T){ const n=T.n, w=k=>(k%n+n)%n; let best=-1, bv=0;
     for(const lim of [.0045,.008,.013]){ for(let k=0;k<n;k++){ let ok=true; for(let d=-36;d<=30&&ok;d++){ const q=w(k+d); if(Math.abs(T.kD[q])>lim) ok=false; if(d>0&&T.Y[q]>T.Y[k]+1.5) ok=false; if(d>-8&&d<4&&Math.abs(T.sl[q])>.07) ok=false; }
-        if(!ok||T.v[k]<26) continue; const x=T.X[k], z=T.Z[k]; if(this.waterAt(x,z)>this.hAt(x,z)+.05||T.Y[k]<1.5) continue; if(T.v[k]>bv){ bv=T.v[k]; best=k; } } if(best>=0) break; }
-    T.lip=best>=0?best*T.DS:-1; },
-  tf(A,s,T=this.trk){ const u=((s%T.L)+T.L)%T.L/T.DS, i=Math.floor(u), f=u-i, a=A[i%T.n], b=A[(i+1)%T.n]; return a+(b-a)*f; },
-  tYaw(s,T=this.trk){ const u=((s%T.L)+T.L)%T.L/T.DS, i=Math.floor(u), f=u-i, a=T.yaw[i%T.n], b=T.yaw[(i+1)%T.n]; return a+gcWrap(b-a)*f; },
+        if(!ok||T.v[k]<26) continue; const x=T.X[k], z=T.Z[k]; if(this.G.waterAt(x,z)>this.G.hAt(x,z)+.05||T.Y[k]<1.5) continue; if(T.v[k]>bv){ bv=T.v[k]; best=k; } } if(best>=0) break; }
+    T.lip=best>=0?best*T.DS:-1; }
+  tf(A,s,T=this.trk){ const u=((s%T.L)+T.L)%T.L/T.DS, i=Math.floor(u), f=u-i, a=A[i%T.n], b=A[(i+1)%T.n]; return a+(b-a)*f; }
+  tYaw(s,T=this.trk){ const u=((s%T.L)+T.L)%T.L/T.DS, i=Math.floor(u), f=u-i, a=T.yaw[i%T.n], b=T.yaw[(i+1)%T.n]; return a+gcWrap(b-a)*f; }
   /* height of the kicker over the road at s (0 off the ramp) and its slope */
-  rampAt(s){ const T=this.trk; if(!T||T.lip<0) return [0,0]; let d=s-T.lip; d=((d%T.L)+T.L)%T.L; if(d>T.L/2) d-=T.L; return d<=0&&d>-T.RL?[T.RH*(1+d/T.RL),T.RH/T.RL]:[0,0]; },
+  rampAt(s){ const T=this.trk; if(!T||T.lip<0) return [0,0]; let d=s-T.lip; d=((d%T.L)+T.L)%T.L; if(d>T.L/2) d-=T.L; return d<=0&&d>-T.RL?[T.RH*(1+d/T.RL),T.RH/T.RL]:[0,0]; }
   /* the ramp: a wedge on the road (dark asphalt, black-and-yellow chevrons on its face), same vertex layout and program as the car */
-  rampMesh(T){ const C=this.carRamp||(this.carRamp={}); if(C.vao){ gl.deleteVertexArray(C.vao); gl.deleteBuffer(C.vb); gl.deleteBuffer(C.ib); C.vao=null; } if(T.lip<0) return;
+  rampMesh(T){ const C=this.ramp||(this.ramp={}); if(C.vao){ gl.deleteVertexArray(C.vao); gl.deleteBuffer(C.vb); gl.deleteBuffer(C.ib); C.vao=null; } if(T.lip<0) return;
     const hw=T.road.w/2-.7, M=24, V=[], I=[], push=(p,n,m)=>V.push(p,n,m), s0=T.lip-T.RL;
     const at=(s,side,up)=>{ const x=this.tf(T.X,s,T), z=this.tf(T.Z,s,T), y=this.tf(T.Y,s,T), a=this.tYaw(s,T), lx=Math.cos(a), lz=-Math.sin(a); return [x+lx*side,y+up,z+lz*side]; };
     const quad=(a,b,c,d,mat)=>{ const e1=V3.sub(b,a), e2=V3.sub(d,a), n=V3.nrm(V3.crs(e2,e1)), o=V.length; for(const p of [a,b,c,d]) V.push({p,n,mat}); I.push(o,o+3,o+2,o,o+2,o+1); };   /* counter-clockwise round the outward normal */
@@ -4220,16 +4230,16 @@ Object.assign(GameEngine,{
       quad(at(sa,hw,ha),at(sb,hw,hb),at(sb,-hw,hb),at(sa,-hw,ha),6); quad(at(sa,-hw,ha),at(sb,-hw,hb),at(sb,-hw,-.1),at(sa,-hw,-.1),7); quad(at(sa,hw,-.1),at(sb,hw,-.1),at(sb,hw,hb),at(sa,hw,ha),7); }
     quad(at(T.lip,hw,T.RH+.03),at(T.lip,hw,-.1),at(T.lip,-hw,-.1),at(T.lip,-hw,T.RH+.03),8);
     const ST=36, buf=new ArrayBuffer(V.length*ST), F=new Float32Array(buf), B=new Uint8Array(buf); V.forEach((v,k)=>{ const o=k*ST; F.set(v.p,o>>2); F.set(v.n,(o>>2)+3); B.set([255,255,255,255],o+24); B[o+32]=10; B[o+33]=v.mat; });
-    C.vao=gl.createVertexArray(); gl.bindVertexArray(C.vao); C.vb=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,C.vb); gl.bufferData(gl.ARRAY_BUFFER,buf,gl.STATIC_DRAW); this.carAttribs();
+    C.vao=gl.createVertexArray(); gl.bindVertexArray(C.vao); C.vb=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,C.vb); gl.bufferData(gl.ARRAY_BUFFER,buf,gl.STATIC_DRAW); this.attribs();
     C.ib=gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,C.ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(I),gl.STATIC_DRAW); C.n=I.length; gl.bindVertexArray(quadVAO);
-    const a=at(s0,0,0), b=at(T.lip,0,T.RH); C.mn=[Math.min(a[0],b[0])-6,Math.min(a[1],b[1])-1,Math.min(a[2],b[2])-6]; C.mx=[Math.max(a[0],b[0])+6,Math.max(a[1],b[1])+2,Math.max(a[2],b[2])+6]; },
+    const a=at(s0,0,0), b=at(T.lip,0,T.RH); C.mn=[Math.min(a[0],b[0])-6,Math.min(a[1],b[1])-1,Math.min(a[2],b[2])-6]; C.mx=[Math.max(a[0],b[0])+6,Math.max(a[1],b[1])+2,Math.max(a[2],b[2])+6]; }
 
   /* ---------- the drive ---------- */
-  carReset(s=4){ const T=this.trk; this.carSim={s,lap:0,lapT:0,lastLap:0,v:this.tf(T.v,s),y:this.tf(T.Y,s),vy:0,air:false,airT:0,airMaxH:0,pitchAir:0,pitchAirV:0,yawOff:0,spin:null,spinQ:false,slide:0,drift:0,
+  reset(s=4){ const T=this.trk; this.sim={s,lap:0,lapT:0,lastLap:0,v:this.tf(T.v,s),y:this.tf(T.Y,s),vy:0,air:false,airT:0,airMaxH:0,pitchAir:0,pitchAirV:0,yawOff:0,spin:null,spinQ:false,slide:0,drift:0,
       roll:0,rollV:0,bp:0,bpV:0,heave:0,heaveV:0,steer:0,wheel:0,wheelR:0,brake:0,accLong:0,accLat:0,yawRate:0,speedK:1,smoke:0,rec:0,pos:[0,0,0],f:[0,0,1],u:[0,1,0],l:[1,0,0],vel:[0,0,0],heading:0,prevYaw:null,prev:null,time:0};
-    this.carPlace(0); },
-  carSpin(){ const C=this.carSim; if(C&&!C.spin&&!C.air) C.spinQ=true; },
-  carStep(dt,P){ const T=this.trk, C=this.carSim; dt=Math.min(dt,.05); C.time+=dt; C.lapT+=dt; const E=this.events;
+    this.place(0); }
+  spin(){ const C=this.sim; if(C&&!C.spin&&!C.air) C.spinQ=true; }
+  stepSim(dt,P){ const T=this.trk, C=this.sim; dt=Math.min(dt,.05); C.time+=dt; C.lapT+=dt; const E=this.G.events;
     if(C.spinQ&&!C.spin&&Math.abs(this.tf(T.kD,C.s))>.009&&C.v>15){ C.spinQ=false; const sg=Math.sign(this.tf(T.kD,C.s))||1; C.spin={t:0,dur:2.1,dir:sg,side:-sg}; E.emit('vehicle.spin',{at:C.pos.slice(),speed:+C.v.toFixed(1)}); }
     let k=1; if(C.spin){ const sp=C.spin; sp.t+=dt; const u=Math.min(1,sp.t/sp.dur), e=u*u*u*(u*(u*6-15)+10); C.yawOff=sp.dir*2*Math.PI*e; C.slide=sp.side*3.2*Math.sin(Math.PI*Math.min(1,u*1.15))*(1-.3*u);
         k=.38+.62*Math.abs(Math.cos(Math.PI*u*.5))**3; C.smoke=Math.sin(Math.PI*u); if(sp.t>=sp.dur){ C.spin=null; C.yawOff=0; C.slide=0; C.rec=1.6; E.emit('vehicle.spinEnd',{at:C.pos.slice()}); } }
@@ -4247,29 +4257,29 @@ Object.assign(GameEngine,{
     const n=4, h=dt/n; for(let i=0;i<n;i++){ [C.roll,C.rollV]=gcSpring(C.roll,C.rollV,C.air?0:clamp(C.accLat*.0046,-.07,.07),9,.45,h); [C.bp,C.bpV]=gcSpring(C.bp,C.bpV,C.air?.012:clamp(-C.accLong*.0034,-.04,.05),8,.5,h); [C.heave,C.heaveV]=gcSpring(C.heave,C.heaveV,C.air?.045:0,11,.35,h); }
     C.drift+=((C.spin||C.air?0:clamp(C.accLat*.011,-.12,.12)*(C.v>18?1:0))-C.drift)*Math.min(1,dt*3);
     const K=this.car.K; C.steer+=((C.air?C.steer*.5:Math.atan(K.wb*kD)*1.5-C.drift*.9+(C.spin?-C.spin.dir*.35:0))-C.steer)*Math.min(1,dt*7);
-    C.wheel+=C.v/K.wheelR*dt; C.wheelR+=(C.v/K.wheelR+(C.spin?40*C.smoke:0)+(C.air?8:0))*dt; this.carPlace(dt); },
-  carPlace(dt){ const T=this.trk, C=this.carSim, a=this.tYaw(C.s), lx=Math.cos(a), lz=-Math.sin(a), off=C.slide;
+    C.wheel+=C.v/K.wheelR*dt; C.wheelR+=(C.v/K.wheelR+(C.spin?40*C.smoke:0)+(C.air?8:0))*dt; this.place(dt); }
+  place(dt){ const T=this.trk, C=this.sim, a=this.tYaw(C.s), lx=Math.cos(a), lz=-Math.sin(a), off=C.slide;
     C.pos=[this.tf(T.X,C.s)+lx*off,C.y,this.tf(T.Z,C.s)+lz*off]; const yaw=a+C.drift+C.yawOff, pitch=C.air?C.pitchAir:Math.atan(this.tf(T.sl,C.s)+this.rampAt(C.s)[1]), cp=Math.cos(pitch), sp=Math.sin(pitch);
     C.f=[Math.sin(yaw)*cp,sp,Math.cos(yaw)*cp]; C.u=[-Math.sin(yaw)*sp,cp,-Math.cos(yaw)*sp]; C.l=V3.crs(C.u,C.f);
     if(C.prev&&dt>0) C.vel=C.pos.map((v,i)=>(v-C.prev[i])/dt); C.prev=C.pos.slice();
-    if(C.prevYaw!=null&&dt>0) C.yawRate+=(gcWrap(a-C.prevYaw)/dt-C.yawRate)*Math.min(1,dt*6); C.prevYaw=a; C.heading=a; },
+    if(C.prevYaw!=null&&dt>0) C.yawRate+=(gcWrap(a-C.prevYaw)/dt-C.yawRate)*Math.min(1,dt*6); C.prevYaw=a; C.heading=a; }
   /* the joints this frame: car matrix x the node chain (body on its springs, steering hubs, spinning wheels, the brake flap) x the joint's rest offset */
-  carMats(){ const C=this.carSim, R=this.car; if(R._t===C.time&&R._s===C.s&&R.Jm) return R.Jm; R._t=C.time; R._s=C.s; const Mc=GM.basis(C.l,C.u,C.f,C.pos), loc=[], W=[], out=R.Jm||(R.Jm=new Float32Array(16*11));
+  mats(){ const C=this.sim, R=this.car; if(R._t===C.time&&R._s===C.s&&R.Jm) return R.Jm; R._t=C.time; R._s=C.s; const Mc=GM.basis(C.l,C.u,C.f,C.pos), loc=[], W=[], out=R.Jm||(R.Jm=new Float32Array(16*11));
     R.jName.forEach((nm,k)=>{ const t=R.jT[k]; let m=GM.T(t[0],t[1]+(nm==='body'?C.heave:0),t[2]);
       if(nm==='body') m=M4.mul(m,M4.mul(GM.Rx(C.bp),GM.Rz(C.roll))); else if(nm==='flap') m=M4.mul(m,GM.Rx(.7*C.brake)); else if(nm==='hub.FL'||nm==='hub.FR') m=M4.mul(m,GM.Ry(C.steer));
       else if(nm==='wheel.FL'||nm==='wheel.FR') m=M4.mul(m,GM.Rx(C.wheel%(Math.PI*2))); else if(nm==='wheel.RL'||nm==='wheel.RR') m=M4.mul(m,GM.Rx(C.wheelR%(Math.PI*2)));
       loc.push(m); });
     for(let k=0;k<loc.length;k++){ const p=R.jPar[k]; W[k]=p<0?M4.mul(Mc,loc[k]):M4.mul(W[p],loc[k]); out.set(W[k],k*16); }   /* the vertex shader subtracts the joint's rest position */
-    out.set([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],160); R.W=W; R.Mc=Mc; const bi=R.jName.indexOf('body'); R.body=M4.mul(W[bi],GM.T(...R.jB[bi].map(v=>-v))); return out; },   /* body: car-space points of the body at rest -> world (the camera mounts) */
+    out.set([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],160); R.W=W; R.Mc=Mc; const bi=R.jName.indexOf('body'); R.body=M4.mul(W[bi],GM.T(...R.jB[bi].map(v=>-v))); return out; }   /* body: car-space points of the body at rest -> world (the camera mounts) */
   /* per frame (from update): load, track, drive. The car exists while the Car box is ticked or a car camera is on */
-  carUpdate(dt,P){ const want=P.car||P.camMode===GE_CAM[4]; this.carOn=false; if(!want){ return; } this.carLoad(P); if(!this.car||!this.H) return;
-    const sig=this.genN+'|'+(this.roads?this.roads.length:0)+'|'+(this.roadSig||0)+'|'+P.carSpeed+'|'+P.carJump; if(sig!==this.trkSig){ this.trkSig=sig; this.trk=this.carTrack(P); this.carSim=null; if(this.rigs) this.rigsTrack(); }
-    if(!this.trk){ this.carMsg='No closed road for the car (draw a loop with Draw road)'; return; } if(this.carMsg&&this.carMsg.startsWith('No closed')) this.carMsg='';
-    if(!this.carSim) this.carReset(); if(!P.carPause) this.carStep(dt,P); this.carOn=true; },
+  update(dt,P){ const want=P.car||P.camMode===GE_CAM[4]; this.on=false; if(!want){ return; } this.load(P); if(!this.car||!this.G.H) return;
+    const sig=this.G.genN+'|'+(this.G.roads?this.G.roads.length:0)+'|'+(this.G.roadSig||0)+'|'+P.carSpeed+'|'+P.carJump; if(sig!==this.trkSig){ this.trkSig=sig; this.trk=this.track(P); this.sim=null; if(this.G.rigs) this.G.rigsTrack(); }
+    if(!this.trk){ this.msg='No closed road for the car (draw a loop with Draw road)'; return; } if(this.msg&&this.msg.startsWith('No closed')) this.msg='';
+    if(!this.sim) this.reset(); if(!P.carPause) this.stepSim(dt,P); this.on=true; }
   /* ---------- drawing: the main pass and the near shadow cascades ---------- */
-  vehDraw(P,U,depth,ci){ if(!this.carOn) return; const R=this.car, C=this.carSim; if(depth&&ci>1) return;
-    const Jm=this.carMats(); if(!depth){ const pl=FXR.planes(U.uVP), r=3.2, p=C.pos; this.carVis=FXR.boxVisible(pl,[p[0]-r,p[1]-r,p[2]-r],[p[0]+r,p[1]+r,p[2]+r]); if(!this.carVis&&!(this.carRamp&&this.carRamp.vao)) return; }
-    const pr=depth?(this.p.carD||(this.p.carD=geProgram(GE_HEAD+`out vec4 o; void main(){ o=vec4(0.); }`,GEV_CAR_VS))):(this.p.car||(this.p.car=geProgram(GE_HEAD+`in vec3 vW,vN,vB,vBN,vCab; in vec4 vC,vD; flat in int vM; layout(location=0) out vec4 o0; ${GE_COMMON}
+  draw(P,U,depth,ci){ if(!this.on) return; const R=this.car, C=this.sim; if(depth&&ci>1) return;
+    const Jm=this.mats(); if(!depth){ const pl=FXR.planes(U.uVP), r=3.2, p=C.pos; this.vis=FXR.boxVisible(pl,[p[0]-r,p[1]-r,p[2]-r],[p[0]+r,p[1]+r,p[2]+r]); if(!this.vis&&!(this.ramp&&this.ramp.vao)) return; }
+    const pr=depth?(this.G.p.carD||(this.G.p.carD=geProgram(GE_HEAD+`out vec4 o; void main(){ o=vec4(0.); }`,GEV_CAR_VS))):(this.G.p.car||(this.G.p.car=geProgram(GE_HEAD+`in vec3 vW,vN,vB,vBN,vCab; in vec4 vC,vD; flat in int vM; layout(location=0) out vec4 o0; ${GE_COMMON}
         uniform sampler2D uCA,uCN; uniform samplerCube uSkyCube; uniform float uBrake,uCabin,uGlassA; uniform vec3 uCabMin,uCabMax;
         float ggx(float nh,float a){ float a2=a*a, d=nh*nh*(a2-1.)+1.; return a2/(3.14159*d*d); }
         vec3 env(vec3 R,float r){ vec3 c=textureLod(uSkyCube,R,r*7.).rgb; return mix(c,mix(uAmbG,uAmbS,.3)*.6,smoothstep(0.,-.25,R.y)); }
@@ -4296,16 +4306,16 @@ Object.assign(GameEngine,{
           if(cc>0.){ float Fc=.04+.96*pow(1.-nv,5.); c=c*(1.-Fc*cc)+cc*(Fc*env(R,.06)*(.6+.4*sh)+uSunC*sh*nl*ggx(nh,.004)*.04/(4.*lh*lh)); }
           float al=1.; if(m==2){ float Fg=.06+.94*pow(1.-nv,5.); c=alb*.25*(uSunC*nl*sh*.3+amb)+env(R,.02)*Fg; al=uGlassA>0.?mix(uGlassA,1.,Fg):1.; }
           c+=emis; o0=vec4(geFog(c*uExp,-V,dist),min(dist,4.9e4)); if(al<1.) o0=vec4(o0.rgb*al,al); }`,GEV_CAR_VS)));
-    const cab=!!(this.rigCur&&this.rigCur.interior), K=R.K, CI=GM.inv(R.Mc||GM.basis(C.l,C.u,C.f,C.pos));
+    const cab=!!(this.G.rigCur&&this.G.rigCur.interior), K=R.K, CI=GM.inv(R.Mc||GM.basis(C.l,C.u,C.f,C.pos));
     geUse(pr,depth?{uVP:U.uVP,uBendR:0,uCarInv:CI}:{...U,uCA:{tex:R.tA||FXR.refl.dummy2D().tex},uCN:{tex:R.tN||FXR.refl.dummy2D().tex},uBrake:C.brake,uCabin:cab?1:0,uCabMin:[-K.glassHalfW-.08,.2,K.glassZ0+.02],uCabMax:[K.glassHalfW+.08,K.glassY0+.14,K.glassZ1-.08],uGlassA:0,uCarInv:CI});
-    if(!depth) FXR.refl.bindCube(pr,'uSkyCube',this.sky.tex,12);
+    if(!depth) FXR.refl.bindCube(pr,'uSkyCube',this.G.sky.tex,12);
     gl.uniformMatrix4fv(pr.u.uJ,false,Jm); gl.uniform3fv(pr.u.uJB,R.jBf);
-    if(this.carVis||depth){ gl.bindVertexArray(R.vao); gl.drawElements(gl.TRIANGLES,cab?R.nOp:R.nOp+R.nGl,gl.UNSIGNED_INT,0);
+    if(this.vis||depth){ gl.bindVertexArray(R.vao); gl.drawElements(gl.TRIANGLES,cab?R.nOp:R.nOp+R.nGl,gl.UNSIGNED_INT,0);
       if(cab&&!depth){ gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE); gl.depthMask(false); gl.uniform1f(pr.u.uGlassA,.16); gl.drawElements(gl.TRIANGLES,R.nGl,gl.UNSIGNED_INT,R.nOp*4); gl.depthMask(true); gl.disable(gl.BLEND); gl.uniform1f(pr.u.uGlassA,0); } }
-    const RM=this.carRamp; if(RM&&RM.vao&&(depth||FXR.boxVisible(FXR.planes(U.uVP),RM.mn,RM.mx))){ gl.uniform1f(pr.u.uCabin,0); gl.bindVertexArray(RM.vao); gl.drawElements(gl.TRIANGLES,RM.n,gl.UNSIGNED_SHORT,0); }
-    gl.bindVertexArray(quadVAO); },
-  carHud(){ const C=this.carSim; if(this.carMsg) return this.carMsg; if(!this.carOn||!C) return ''; return `car: ${this.car.name} · ${Math.round(C.v*3.6)} km/h · lap ${C.lap+1} (${C.lapT.toFixed(1)} s, last ${C.lastLap?C.lastLap.toFixed(1):'–'} s) · ${C.air?'airborne':C.spin?'spinning':'on the road'} · track ${Math.round(this.trk.L)} m${this.trk.lip>=0?', kicker at '+Math.round(this.trk.lip)+' m':''} · ${Math.round(this.car.tris/1000)}k triangles`; },
-});
+    const RM=this.ramp; if(RM&&RM.vao&&(depth||FXR.boxVisible(FXR.planes(U.uVP),RM.mn,RM.mx))){ gl.uniform1f(pr.u.uCabin,0); gl.bindVertexArray(RM.vao); gl.drawElements(gl.TRIANGLES,RM.n,gl.UNSIGNED_SHORT,0); }
+    gl.bindVertexArray(quadVAO); }
+  hud(){ const C=this.sim; if(this.msg) return this.msg; if(!this.on||!C) return ''; return `car: ${this.car.name} · ${Math.round(C.v*3.6)} km/h · lap ${C.lap+1} (${C.lapT.toFixed(1)} s, last ${C.lastLap?C.lastLap.toFixed(1):'–'} s) · ${C.air?'airborne':C.spin?'spinning':'on the road'} · track ${Math.round(this.trk.L)} m${this.trk.lip>=0?', kicker at '+Math.round(this.trk.lip)+' m':''} · ${Math.round(this.car.tris/1000)}k triangles`; }
+}
 
 /* =====================================================================
    Predator Engine · camera rigs (the camera system's first rigs as data, ported from the Camera Systems Lab). Every rig is a small object with its settings
@@ -4547,7 +4557,6 @@ Object.assign(GameEngine,{
   G.pointer=function(e,P){ if(P&&P.camMode===GE_CAM[4]){ if(this.rigCur&&this.rigCur.id==='orbit'&&!e.first) this.rigCur.input(e.dx*900,-e.dy*400,0); return; } return ptr.call(this,e,P); }; }
 /* signed in with the core: the car drives after the effects and before the player step; the rigs run after the player step; the car is its own pass after the
    world (into the scene buffer, with depth), its shadow goes into the near cascades from the shadow pass */
-Predator.system('vehicles',{label:'Vehicles',file:'ge_car.js',groups:['Car and camera rigs'],isOn:P=>!!(P.car||P.camMode===GE_CAM[4])});
 Predator.system('camera',{file:'ge_cams.js'});
 Predator.step('vehicles','drive the car',function(dt,t,P){ this.carUpdate(dt,P); },95);
 Predator.step('camera','car camera rigs',function(dt,t,P){ const on=P.camMode===GE_CAM[4]; if(on&&!this.rigEl) this.playSync(P); if(!on&&this.rigEl) this.rigOverlay(false); if(on) this.rigsUpdate(dt,P); else this.rigCur=null; },105);
@@ -6761,6 +6770,9 @@ const BoatWake=Predator.make(SeaWake);      /* the wake behind the boat (a wave 
 const OcSurf=Predator.make(OceanSurface);    /* the one sea surface (camera-following mesh, the sea demo's shading) */
 const Grade=Predator.make(ColourGrade);     /* colour grading and colour-blind help (a look-up table for the post pass) */
 const Planet=Predator.make(PlanetSystem);   /* the world on a sphere, the sea to the horizon, the view from space */
+const Lights=Predator.make(LightingSystem); /* the sun's shadows, the spot light, the pass profiler */
+const Plants=Predator.make(VegetationSystem); /* trees, bushes, grass: meshes, sprites, scattering, culling */
+const Cars=Predator.make(CarSystem);       /* the car: model, physics, ramps and the race track */
 const Props=Predator.make(PropSystem);     /* the sea stacks and the buoys */
 const Prints=Predator.make(FootprintSystem); /* footprints, landings and rolling balls pressed into soft ground */
 const Weather=Predator.make(WeatherSystem); /* rain, snow, hail, sand, ash: falling particles, haze and storm flashes */

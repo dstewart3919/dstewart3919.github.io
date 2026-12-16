@@ -12,10 +12,13 @@ lighting: the part of ge_render.js that belongs to this system
 - `passShadows(X)` 
 - `passShafts(X)` 
 
-## `ge_lights.js` (16 KB)
+## `ge_lights.js` (17 KB)
 light shafts (screen-space and volumetric), player spot lights, atmospheric sky
 
-- `lightsInit()` 
+- `constructor()` 
+- `isOn(P)` 
+- `init(R)` 
+- `lightsInit()` — the engine's old names go on working: they read and call through to this system
 - `spotU(P)` 
 - `obShaftU(P,eye,cam,zoom,aspect)` 
 - `pmGq(f)` — GPU timers (EXT_disjoint_timer_query_webgl2), where the browser has them: each pass gets its own query, read a

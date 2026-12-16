@@ -238,7 +238,6 @@ Object.assign(GameEngine,{
   G.pointer=function(e,P){ if(P&&P.camMode===GE_CAM[4]){ if(this.rigCur&&this.rigCur.id==='orbit'&&!e.first) this.rigCur.input(e.dx*900,-e.dy*400,0); return; } return ptr.call(this,e,P); }; }
 /* signed in with the core: the car drives after the effects and before the player step; the rigs run after the player step; the car is its own pass after the
    world (into the scene buffer, with depth), its shadow goes into the near cascades from the shadow pass */
-Predator.system('vehicles',{label:'Vehicles',file:'ge_car.js',groups:['Car and camera rigs'],isOn:P=>!!(P.car||P.camMode===GE_CAM[4])});
 Predator.system('camera',{file:'ge_cams.js'});
 Predator.step('vehicles','drive the car',function(dt,t,P){ this.carUpdate(dt,P); },95);
 Predator.step('camera','car camera rigs',function(dt,t,P){ const on=P.camMode===GE_CAM[4]; if(on&&!this.rigEl) this.playSync(P); if(!on&&this.rigEl) this.rigOverlay(false); if(on) this.rigsUpdate(dt,P); else this.rigCur=null; },105);

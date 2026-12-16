@@ -17,7 +17,7 @@ core: the part of ge_core.js that belongs to this system
 
 - `init()` 
 
-## `pe_core.js` (10 KB)
+## `pe_core.js` (9 KB)
 core: systems (PESystem), the step list, the job list, the pass list, busy / fresh / keep, report
 
 - `constructor(name,def={})` 
@@ -40,7 +40,7 @@ core: systems (PESystem), the step list, the job list, the pass list, busy / fre
 - `render(host,X)` 
 - `report(P)` 
 
-## `pe_switches.js` (3 KB)
+## `pe_switches.js` (2 KB)
 system on / off switches (sysView), the sky colour controls
 
 - `sysView(P)` 

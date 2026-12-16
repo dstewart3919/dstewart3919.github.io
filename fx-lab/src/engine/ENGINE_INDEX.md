@@ -149,7 +149,7 @@ water: the part of  that belongs to this system
 Top-level names: `GE_WVS`
 
 
-## `engine/core/pe_core.js` — 10 KB
+## `engine/core/pe_core.js` — 9 KB
 core: systems (PESystem), the step list, the job list, the pass list, busy / fresh / keep, report
 
 Top-level names: `PE_VERSION`, `Predator`
@@ -188,7 +188,7 @@ the one shared spatial index (SpatialIndex): layers of boxes with a tree each; f
 - `report()` 
 - `init(R)` 
 
-## `engine/core/pe_switches.js` — 3 KB
+## `engine/core/pe_switches.js` — 2 KB
 system on / off switches (sysView), the sky colour controls
 
 Top-level names: `GE_SWITCH`
@@ -294,9 +294,12 @@ terrain compose, water simulation, bake, shore map, update()
 - `bake(why)` 
 - `shoreMap(P)` 
 
-## `engine/vegetation/ge_plants.js` — 17 KB
+## `engine/vegetation/ge_plants.js` — 18 KB
 plants: meshes, textures, sprites, scatter, culling
 
+- `constructor()` — GAME ENGINE 4/5 — plants: meshes, textures, growth queue, sprites, scatter, occlusion and culling.
+- `isOn(P)` 
+- `init(R)` 
 - `vegMesh(g,inst)` — ---------- plants from the maps ----------
 - `vegTex(key,make,repeat)` 
 - `vegPlan(P)` 
@@ -462,10 +465,13 @@ Top-level names: `GE_CL_PAL`, `GE_FOS_GLSL`, `GE_ORBCTL`, `GE_ORBFX`, `GE_ORBFX_
 - `orbNext(P,d)` 
 - `orbTick(dt,P)` 
 
-## `engine/lighting/ge_lights.js` — 16 KB
+## `engine/lighting/ge_lights.js` — 17 KB
 light shafts (screen-space and volumetric), player spot lights, atmospheric sky
 
-- `lightsInit()` 
+- `constructor()` 
+- `isOn(P)` 
+- `init(R)` 
+- `lightsInit()` — the engine's old names go on working: they read and call through to this system
 - `spotU(P)` 
 - `obShaftU(P,eye,cam,zoom,aspect)` 
 - `pmGq(f)` — GPU timers (EXT_disjoint_timer_query_webgl2), where the browser has them: each pass gets its own query, read a
@@ -750,30 +756,33 @@ collision: the part of new_effects67.js that belongs to this system
 - `trunkCollide(p,C)` 
 - `inBush(x,z)` 
 
-## `engine/vehicles/ge_car.js` — 27 KB
+## `engine/vehicles/ge_car.js` — 28 KB
 vehicles: the Rig & Motion Lab cars on the first closed road (carLoad, carTrack, carStep, carMats, vehDraw), kicker ramp
 
 Top-level names: `GC_CARS`, `GC_G`, `GEV_CAR_VS`, `GM`
 
-- `carLoad(P)` 
-- `carFree(C)` 
-- `carAttribs()` 
-- `carMetrics(P,G,M,jName,jT,jB)` 
-- `carTrack(P)` 
-- `carSpeeds(T,P)` 
-- `carKicker(T)` 
+- `constructor()` 
+- `isOn(P)` 
+- `init(R)` 
+- `load(P)` 
+- `free(C)` 
+- `attribs()` 
+- `metrics(P,G,M,jName,jT,jB)` 
+- `track(P)` 
+- `speeds(T,P)` 
+- `kicker(T)` 
 - `tf(A,s,T=this.trk)` 
 - `tYaw(s,T=this.trk)` 
 - `rampAt(s)` 
 - `rampMesh(T)` 
-- `carReset(s=4)` 
-- `carSpin()` 
-- `carStep(dt,P)` 
-- `carPlace(dt)` 
-- `carMats()` 
-- `carUpdate(dt,P)` 
-- `vehDraw(P,U,depth,ci)` 
-- `carHud()` 
+- `reset(s=4)` 
+- `spin()` 
+- `stepSim(dt,P)` 
+- `place(dt)` 
+- `mats()` 
+- `update(dt,P)` 
+- `draw(P,U,depth,ci)` 
+- `hud()` 
 
 ## `engine/camera/ge_cams.js` — 38 KB
 camera rigs from the Camera Systems Lab: mounts, follow, track and auto rigs, director, on-screen switcher; the Car cameras mode
@@ -1047,7 +1056,7 @@ core: the part of  that belongs to this system
 ## `engine/main.js` — 3 KB
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 
-Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `Cmd`, `Events`, `Fauna`, `Grade`, `Lens`, `Models`, `OcSurf`, `PELog`, `Planet`, `Prints`, `Props`, `Sea`, `SeaSprayFx`, `Sound`, `Spatial`, `Tiers`, `Weather`
+Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `Cars`, `Cmd`, `Events`, `Fauna`, `Grade`, `Lens`, `Lights`, `Models`, `OcSurf`, `PELog`, `Planet`, `Plants`, `Prints`, `Props`, `Sea`, `SeaSprayFx`, `Sound`, `Spatial`, `Tiers`, `Weather`
 
 
 ## `new_effects68.js` — 7 KB
