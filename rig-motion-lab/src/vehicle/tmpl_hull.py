@@ -14,6 +14,38 @@ def _loft(Z, rings, ns):
     for j in range(ns): F.append((c0, (j + 1) % ns, j, -1)); F.append((c0 + 1, (nz - 1) * ns + j, (nz - 1) * ns + (j + 1) % ns, -1))
     return V, np.array(F, int)
 
+def _plan_slab(sh, spec, Z, TOP, BOT, HW, meas):
+    """flat craft (delta, manta, claws): the plan outline as a lens-section slab. Thickness per station from the side view, falling from the
+    centre line to a thin wing (slab_core, slab_wing) and rounded off at the plan edge (distance to the outline); contoured with marching cubes"""
+    from skimage import measure
+    from scipy import ndimage
+    r = sh.reg; L = r.L; Tm = sh.v['top']['m'] > 0; h = spec.get('slab_h', 0.006) * L; xmax = 0.55 * r.Wt
+    zs = np.arange(Z.min() - 2 * h, Z.max() + 2 * h, h); xs = np.arange(-xmax, xmax + h, h); ZZ, XX = np.meshgrid(zs, xs, indexing='ij')
+    uv = r.px('top', np.stack([XX.ravel(), np.zeros(XX.size), ZZ.ravel()], 1)); u = np.round(uv[:, 0]).astype(int); v = np.round(uv[:, 1]).astype(int)
+    ok = (u >= 0) & (u < Tm.shape[1]) & (v >= 0) & (v < Tm.shape[0]); M = np.zeros(XX.size, bool); M[ok] = Tm[v[ok], u[ok]]; M = M.reshape(ZZ.shape)
+    M = ndimage.binary_opening(M, iterations=spec.get('slab_open', 1)); lb, n = ndimage.label(M)
+    if n > 1: sz_ = ndimage.sum(M, lb, range(1, n + 1)); M = np.isin(lb, 1 + np.nonzero(sz_ > spec.get('slab_keep', 0.02) * sz_.max())[0])
+    dist = ndimage.distance_transform_edt(np.pad(M, 1))[1:-1, 1:-1] * h
+    top_ = np.interp(zs, Z, TOP); bot_ = np.interp(zs, Z, BOT); mid = (0.5 * (top_ + bot_))[:, None]; hz = (0.5 * (top_ - bot_))[:, None]
+    xc = spec.get('slab_core', 0.3) * xmax; wt = spec.get('slab_wing', 0.25); pr = np.clip(1 - (XX / xc) ** 2, 0, 1)
+    th = hz * (wt + (1 - wt) * np.sqrt(pr)) * np.sqrt(np.clip(dist / (spec.get('slab_edge', 0.03) * L), 0, 1))
+    if spec.get('slab_front'):                                                          # wing droop / rise: the front view's top run per column, off the centre line
+        F = sh.v['front']; Fm = F['m'] > 0; fx, fyc = [], []
+        for c in range(F['x0'], F['x1'] + 1):
+            rr = [w for w in _runs(Fm[:, c])]
+            if rr: a_, b_ = rr[0]; b_ = min(b_, a_ + int(spec.get('slab_run', 0.25) * (F['y1'] - F['y0']))); fx.append(sh.front_m(c, 0)[0]); fyc.append(sh.front_m(0, 0.5 * (a_ + b_))[1])
+        fx = np.array(fx); o = np.argsort(fx); fx = fx[o]; fyc = _sm(np.array(fyc)[o], 7, 1.5); e_ = np.abs(fx) < spec.get('slab_fx', 0.93) * np.abs(fx).max(); fx, fyc = fx[e_], fyc[e_]; fyc = 0.5 * (fyc + np.interp(-fx, fx, fyc))
+        k_ = r.Wt / max(np.ptp(fx), 1e-6); dy = (np.interp(XX / k_, fx, fyc) - np.interp(xc / k_, fx, fyc)) * k_ * spec.get('slab_front', 1.0)
+        mid = mid + dy * (1 - np.sqrt(pr)); meas['slab_tip_dy'] = round(float(dy[:, [0, -1]].mean()), 2)
+    th = np.where(M, np.maximum(th, 0.7 * h), 0); hv = 0.5 * h; mid = np.broadcast_to(mid, th.shape); ys = np.arange(float((mid - th).min()) - 3 * hv, float((mid + th).max()) + 3 * hv, hv)
+    occ = (np.abs(ys[None, None, :] - mid[:, :, None]) < th[:, :, None]).astype(np.float32)
+    sg_ = spec.get('slab_blur', 0.7); f = ndimage.gaussian_filter(occ, (sg_, sg_, 1.4 * sg_)); V, F, _, _ = measure.marching_cubes(np.pad(f, 1), 0.5, spacing=(h, h, hv))
+    V = V - np.array([h, h, hv]); V = np.stack([xs[0] + V[:, 1], ys[0] + V[:, 2], zs[0] + V[:, 0]], 1); F = F[:, ::-1]
+    meas['slab_tris_raw'] = int(len(F)); meshes = {'slab': (V, np.c_[F, -np.ones(len(F), int)])}
+    pk = dict(slot='MAT_V01_hull_paint', paint='project', best_facing=True, min_dot=0.3, erode=3, second_min=0.6, thr=dict(dict(side=0.4, top=0.3, under=0.3, front=0.5, back=0.5), **spec.get('paint_thr', {})))
+    parts = [dict(name='slab', base={'type': 'mesh', 'key': 'slab'}, smooth=spec.get('smooth', 40), decimate=min(1.0, spec.get('slab_tris', 8000) / max(len(F), 1)), **pk)]
+    return parts, meshes, meas
+
 def parts(sh, spec):
     if spec.get('symm', True): _symm(sh.v['top'])
     r = sh.reg; L = r.L; meas = {}
@@ -47,6 +79,7 @@ def parts(sh, spec):
     # stations
     nz = spec.get('stations', 120); z0, z1 = max(sz.min(), pz.min()), min(sz.max(), pz.max()); uu = np.linspace(0, 1, nz)
     Z = z0 + (z1 - z0) * (0.5 - 0.5 * np.cos(np.pi * uu)); TOP = np.interp(Z, sz, st); BOT = np.interp(Z, sz, sb); HW = np.maximum(np.interp(Z, pz, pw), 0.004 * L)
+    if spec.get('plan_slab'): return _plan_slab(sh, spec, Z, TOP, BOT, HW, meas)
     sails = []
     if spec.get('sail_u'):                                                              # solar sails / canted fins standing on the hull: bridge the top line under them, keep their side outline
         a_, b_ = spec['sail_u']; m_ = (uu > a_) & (uu < b_); i0 = np.nonzero(m_)[0]
@@ -66,6 +99,11 @@ def parts(sh, spec):
             sails = [sh.side_m(u_, v_) for u_, v_ in ap]; meas['sail_pts'] = len(sails)
         TOP = TOPb
         if spec.get('sail_hw', True): HW[m_] = np.minimum(HW[m_], np.interp(Z[m_], [Z[lo_], Z[hi_]], [HW[lo_], HW[hi_]]))   # the plan sees the sails as hull width: bridge it too
+    if spec.get('end_taper'):                                                           # round off a blunt stern / bow: width and height ease in over the last share of the length
+        et_ = spec['end_taper']; e0_, e1_ = (et_, et_) if np.isscalar(et_) else et_; k_ = np.ones(nz)
+        if e0_: k_ = np.minimum(k_, np.clip(uu / e0_, 0, 1))
+        if e1_: k_ = np.minimum(k_, np.clip((1 - uu) / e1_, 0, 1))
+        k_ = spec.get('end_min', 0.45) + (1 - spec.get('end_min', 0.45)) * np.sin(0.5 * np.pi * k_); HW = HW * k_; mid_ = 0.5 * (TOP + BOT); TOP = mid_ + (TOP - mid_) * k_; BOT = mid_ + (BOT - mid_) * k_
     HT = np.maximum(np.minimum(TOP, yd), BOT + 0.01 * L)
     ne = spec.get('ring_h', 14); eta = 0.5 - 0.5 * np.cos(np.pi * np.linspace(0, 1, ne)); sec = np.interp(fyh.min() + eta * np.ptp(fyh), fyh, fwh); sec = np.maximum(sec, 0.05)
     sec[0] = max(sec[0], 0.15); sec[-1] = max(sec[-1], 0.3)

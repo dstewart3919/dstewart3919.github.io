@@ -55,6 +55,7 @@ for pi, p in enumerate(spec['parts']):
         ob.data.polygons.foreach_set('use_smooth', [True] * len(ob.data.polygons))
         m = ob.modifiers.new('bev', 'BEVEL'); m.width = bv['w']; m.segments = bv.get('seg', 2); m.limit_method = 'ANGLE'; m.angle_limit = math.radians(bv.get('angle', 30))
         m.use_clamp_overlap = True; m.harden_normals = True; m.miter_outer = 'MITER_ARC'
+    if p.get('decimate'): m = ob.modifiers.new('dec', 'DECIMATE'); m.ratio = float(p['decimate']); m.use_collapse_triangulate = True
     m = ob.modifiers.new('tri', 'TRIANGULATE'); m.quad_method = 'BEAUTY'; m.ngon_method = 'BEAUTY'; m.keep_custom_normals = True
     m = ob.modifiers.new('wn', 'WEIGHTED_NORMAL'); m.mode = 'FACE_AREA'; m.weight = 50; m.keep_sharp = True
     apply_all(ob)

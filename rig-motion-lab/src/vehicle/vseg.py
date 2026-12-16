@@ -145,7 +145,9 @@ def fix_rot_cell(img, spec):
             m[r] = cur; prev = cur
         m = m.astype(np.uint8)
         ys, xs = np.nonzero(m); bh, bw = np.ptp(ys) + 1, np.ptp(xs) + 1
-        if force is False or (force is None and bh < spec.get('rot_aspect', 1.15) * bw): continue
+        fk_ = force.get(k, False) if isinstance(force, dict) else force                 # plan_rot={'top': 'cw'}: per view, and which way (nose-down plans turn clockwise)
+        if fk_ is False or (fk_ is None and bh < spec.get('rot_aspect', 1.15) * bw): continue
+        rot_ = cv2.ROTATE_90_CLOCKWISE if fk_ == 'cw' else cv2.ROTATE_90_COUNTERCLOCKWISE
         sub = out[ya:Hh, x0:x1]; ch, cw = sub.shape[:2]; pad = 10
         a0, a1, b0, b1 = max(ys.min() - pad, 0), min(ys.max() + pad + 1, ch), max(xs.min() - pad, 0), min(xs.max() + pad + 1, cw)
         bot = out[h2:Hh, x0:x1]; fill = np.median(np.r_[bot[-1], bot[:, 0], bot[:, -1]], 0).astype(np.float32)
@@ -154,7 +156,7 @@ def fix_rot_cell(img, spec):
         er = cv2.GaussianBlur(cv2.dilate(m.astype(np.float32), np.ones((31, 31), np.uint8)), (0, 0), 6)[..., None]   # erase the old view (and its shadow edge)
         sub = np.clip(er * fill + (1 - er) * sub, 0, 255); bh2 = Hh - h2
         sub[h2 - ya:] = np.where(np.arange(bh2)[:, None, None] >= 0, fill, 0)          # the bottom cell becomes clean backdrop
-        rp = cv2.rotate(patch, cv2.ROTATE_90_COUNTERCLOCKWISE); rm = cv2.rotate(pm, cv2.ROTATE_90_COUNTERCLOCKWISE)
+        rp = cv2.rotate(patch, rot_); rm = cv2.rotate(pm, rot_)
         ph, pw = rp.shape[:2]; s_ = min(1.0, 0.96 * cw / pw, 0.96 * bh2 / ph)
         if s_ < 1.0: rp = cv2.resize(rp, None, fx=s_, fy=s_, interpolation=cv2.INTER_AREA); rm = cv2.resize(rm, None, fx=s_, fy=s_, interpolation=cv2.INTER_NEAREST); ph, pw = rp.shape[:2]
         al = cv2.GaussianBlur(cv2.dilate(rm, np.ones((9, 9), np.uint8)), (0, 0), 2)[..., None]

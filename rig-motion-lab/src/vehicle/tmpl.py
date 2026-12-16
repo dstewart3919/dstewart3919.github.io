@@ -18,6 +18,11 @@ class Sheet:
         s.vid = vid; s.spec = spec; s.img = cv2.imread(VB.sheet_of(vid))
         if (spec.get('seg2') and spec.get('plan_rot')) or spec.get('auto_rot'):        # auto_rot: turn nose-up plan views when their height matches the side length
             import vseg; s.img, s.turned = (vseg.fix_rot_cell if spec.get('auto_rot') else vseg.fix_rot_pad if spec.get('plan_pad') else vseg.fix_rot)(s.img, spec)
+        if spec.get('side_poly'):                                                       # sheet without a true side view: a hand-set side outline (u nose->tail, y / L) drawn into the side cell
+            Hh, W = s.img.shape[:2]; x0, x1, y1 = W // 3, 2 * W // 3, Hh // 2; cell = s.img[:y1, x0:x1]
+            fill = np.median(np.r_[cell[0], cell[:, 0], cell[:, -1]], 0); cell[:] = fill; n_ = 0.8 * (x1 - x0); yc = 0.5 * y1
+            pts = np.array([[0.1 * (x1 - x0) + u * n_ if spec.get('front_left', True) else 0.9 * (x1 - x0) - u * n_, yc - y * n_] for u, y in spec['side_poly']], np.int32)
+            cv2.fillPoly(cell, [pts], tuple(int(c) for c in spec.get('side_rgb', (40, 40, 46))))
         s.fg, s.v = VB.split_views(s.img, spec)
         s.reg = VB.Reg(s.v, spec['length'], spec.get('front_left', True)); s.L = spec['length']
         if spec.get('span_reg'): s.reg.span_reg()
@@ -67,7 +72,7 @@ def run_blender(parts, meshes, tag, work):
     arr = {}
     for k, (V, F) in meshes.items(): arr['V_' + k] = V; arr['F_' + k] = F
     np.savez(npz, **arr) if arr else np.savez(npz, dummy=np.zeros(1))
-    json.dump({'parts': [{k: p[k] for k in ('name', 'base', 'ops', 'bevel', 'smooth', 'hole_tolerant') if k in p} for p in parts], 'npz': npz}, open(js, 'w'))
+    json.dump({'parts': [{k: p[k] for k in ('name', 'base', 'ops', 'bevel', 'smooth', 'hole_tolerant', 'decimate') if k in p} for p in parts], 'npz': npz}, open(js, 'w'))
     if os.path.exists(out): os.remove(out)
     r = subprocess.run([VB.BLENDER, '-b', '--factory-startup', '-P', HERE + '/bl_parts.py', '--', js, out], capture_output=True, text=True)
     stats = [l for l in r.stdout.split('\n') if l.startswith(('STATS', 'NMAT'))]
