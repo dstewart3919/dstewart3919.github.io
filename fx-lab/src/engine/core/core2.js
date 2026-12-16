@@ -255,7 +255,19 @@ const GameEngine={
       tDepth:geProgram(`#version 300 es
         precision highp float; in vec3 vP; out vec4 o; void main(){ o=vec4(0.); }`,TVS),
       terrain:geProgram(GE_HEAD+`in vec3 vP; layout(location=0) out vec4 o0; ${GE_COMMON}
-        uniform sampler2D uT,uW,uSh,uPlants,uPlants2; uniform vec4 uMA[${GE_NL}],uMB[${GE_NL}],uPal[${GE_NL}],uBrush; uniform vec4 uSw; uniform float uBeachH,uRockS,uSnowH,uBlend,uBlendN,uCaust,uWetI,uClipY; uniform int uView,uSteep,uN,uClip;
+        uniform sampler2D uT,uW,uSh,uPlants,uPlants2; uniform vec4 uMA[${GE_NL}],uMB[${GE_NL}],uPal[${GE_NL}],uBrush; uniform vec4 uSw; uniform float uBeachH,uRockS,uSnowH,uBlend,uBlendN,uCaust,uWetI,uClipY; uniform float uOcOn;
+#ifdef GE_FFTSEA
+        uniform highp sampler2DArray uFG; uniform vec4 uFL,uFCP;
+        /* Sunlight focused by the waves onto a point a given depth below the surface, for red, green and blue (the sea demo's caustics). A ray entering the water at surface
+           point x lands s * slope(x) to the side, so the light through a patch of surface is squeezed or spread by the determinant of 1 + s * (the surface's second derivatives),
+           and bright lines form where that nears zero. Only waves long enough to still be focusing at this depth draw the pattern: the mip levels do that filtering, which is
+           why the cells are hand-sized in the shallows and metres across on a deep bed. uFG layers 1, 2 = slopes, 3, 4 = their second derivatives (hxx, hzz, hxz). */
+        vec3 geCaus(vec2 sp,float depth){ float s=.25*depth/max(uUWr.y,.2), lk=log2(uFCP.w/(s*uFCP.x)), l1=max(uFCP.y-lk,0.), l2=max(uFCP.z-lk,0.); bool fine=l2<5.5;
+          vec2 g=textureLod(uFG,vec3(sp/uFL.y,1.),l1).xy; if(fine) g+=textureLod(uFG,vec3(sp/uFL.z,2.),l2).xy; vec2 x=sp-s*g;
+          vec3 H=textureLod(uFG,vec3(x/uFL.y,3.),l1).xyz; if(fine) H+=textureLod(uFG,vec3(x/uFL.z,4.),l2).xyz;
+          vec3 sc=s*vec3(.9,1.,1.12), det=(1.+sc*H.x)*(1.+sc*H.y)-sc*sc*H.z*H.z, I=1./max(abs(det),vec3(.1)); return mix(vec3(1.),I*.8,exp(-depth*.018)); }
+#endif
+ uniform int uView,uSteep,uN,uClip;
         uniform sampler2DArray uMat,uMat2; uniform sampler2D uRel,uRelM,uMac; uniform vec3 uMacD; uniform int uBake; uniform float uHB,uBump,uLodD,uNrm,uPar,uPom,uUnder,uRelK,uRelO,uRelS; uniform vec3 uTS; float gH,gDist,gRo,gAo; vec3 gN,gE; vec2 gNx,gPo;${GE_PRINT_FS}${GE_NOISE_T}
         /* one tileable material per id (albedo + height in alpha). Rock is triplanar so cliffs do not stretch; a second, larger-scale sample and slow noise hide the repeat */
         vec2 gDx,gDy;
@@ -349,11 +361,16 @@ const GameEngine={
             wet=max(wet,max(swS,(1.-smoothstep(uSw.x*.75,uSw.x*1.35+.2,hsw+(nz-.5)*.3))*.9)); }
           col*=1.-.42*wet; ro=mix(ro,.06,wet); if(swS>0.) col=mix(col,col*vec3(.72,.9,.94),swS*.6);
           ${GE_PRINT_MAIN}int ci; float shd=geShadow(vP,n,ci)*prS, nl=max(dot(n,uSunL),0.); vec3 sun=uSunC*nl*shd+geSpot(vP,n);
+          vec3 ambK=vec3(1.);
+#ifdef GE_FFTSEA
+          if(uOcOn>.5&&du>0.){ float sy=max(uUWr.y,.2); sun*=exp(-uUWs*du/sy)*mix(vec3(1.),geCaus(vP.xz+uUWr.xz*(du/sy),du),smoothstep(0.,.8,du)); ambK=exp(-uUWs*du*.5); }   /* under the ocean surface the bed is lit as the sea demo lights its bed: the sun dimmed by the water it came through and focused by the waves, the sky light fading with depth */
+          else
+#endif
           if(uUW.x>.5&&du>0.) sun*=exp(-uUWs*du/max(uUWr.y,.2));   /* the water column dims the sun on the seabed (the view from above gets its absorption from the water shader) */
-          if(du>.03){ vec2 cp=vP.xz*.55; float ca=noise(vec3(cp+uTime*.35,uTime*.5)), cb=noise(vec3(cp*1.7-uTime*.3+4.,uTime*.4)); sun*=1.+pow(max(1.-abs(ca-cb)*2.,0.),8.)*uCaust*3.*exp(-du*.2)*smoothstep(.03,.5,du); }
+          if(du>.03&&uOcOn<.5){ vec2 cp=vP.xz*.55; float ca=noise(vec3(cp+uTime*.35,uTime*.5)), cb=noise(vec3(cp*1.7-uTime*.3+4.,uTime*.4)); sun*=1.+pow(max(1.-abs(ca-cb)*2.,0.),8.)*uCaust*3.*exp(-du*.2)*smoothstep(.03,.5,du); }
           float spec=pow(max(dot(n,normalize(uSunL-V)),0.),mix(12.,160.,1.-ro))*(1.-ro)*(1.-ro)*.6*nl*shd;   /* dry ground barely glints; wet ground shines */
           float t3=tx*3., ao=clamp(1.-((texture(uT,uc-vec2(t3,0.)).r+texture(uT,uc+vec2(t3,0.)).r+texture(uT,uc-vec2(0.,t3)).r+texture(uT,uc+vec2(0.,t3)).r)*.25-t.r)/(cell*3.)*1.5,.4,1.); ao*=mix(1.,rl.z,uRelO);
-          vec3 lit=col*(sun*mix(1.,ao,.35)+mix(uAmbG,uAmbS,n.y*.5+.5)*ao)+uSunC*spec; if(prW>0.) lit+=uAmbS*1.4*prW*(.03+.97*pow(1.-max(dot(n,-V),0.),5.));   /* water seeped into a print mirrors the sky */ bool fin=uView==0||uView==7;
+          vec3 lit=col*(sun*mix(1.,ao,.35)+mix(uAmbG,uAmbS,n.y*.5+.5)*ao*ambK)+uSunC*spec*ambK; if(prW>0.) lit+=uAmbS*1.4*prW*(.03+.97*pow(1.-max(dot(n,-V),0.),5.));   /* water seeped into a print mirrors the sky */ bool fin=uView==0||uView==7;
           if(swF>0.) lit=mix(lit,uSunC*(.25+.75*shd)*max(uSunL.y*.8+.2,0.)*.32+uAmbS*.9,swF);
           if(uView==7&&ci>=0) lit*=ci==0?vec3(1.,.5,.5):ci==1?vec3(.5,1.,.5):ci==2?vec3(.5,.6,1.):vec3(1.,1.,.4);
           if(!fin){ float lam=.45+.55*max(dot(n,normalize(vec3(.4,.8,.3))),0.); vec3 m=vec3(.3);
@@ -374,14 +391,15 @@ const GameEngine={
       /* ---- water surface ---- */
       water:geProgram(GE_HEAD+`in vec3 vP; in vec2 vQ; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES}
 ${GE_SEASUN}
-        uniform sampler2D uT,uW,uSh,uScene,uPl,uFallM; uniform samplerCube uSkyCube; uniform vec2 uRes; uniform vec3 uWCol; uniform float uAbs,uFoamI,uFoamV,uRefr,uPlanar,uWindK,uShoreF,uLodD; uniform vec3 uRefD;
+        uniform sampler2D uT,uW,uSh,uScene,uPl,uFallM; uniform samplerCube uSkyCube; uniform vec2 uRes; uniform vec3 uWCol; uniform float uAbs,uFoamI,uFoamV,uRefr,uPlanar,uWindK,uShoreF,uLodD,uOcOn; uniform vec3 uRefD;
         vec3 skyRefl(vec3 R){ vec3 c=textureLod(uSkyCube,R,0.).rgb; if(uSkyMode==0){
             if(uRefD.y>.05){ float a=dot(texture(uSkyF,vec2(.5,.85)).rgb,vec3(.3,.6,.1)), b=dot(textureLod(uSkyCube,uRefD,3.).rgb,vec3(.3,.6,.1)); c*=clamp((a+.02)/(b+.02),.5,1.8); }
             float z=dot(R,uCamF); if(z>.05){ vec2 uv=vec2(dot(R,uCR)/uAspect,dot(R,uCU))/z*uZoom*.5+.5, e=smoothstep(0.,.22,uv)*smoothstep(1.,.78,uv); c=mix(c,texture(uSkyF,clamp(uv,0.,1.)).rgb,e.x*e.y); } } return c; }
         float rip(vec2 p){ return noise(vec3(p,uTime*.6))+.5*noise(vec3(p*2.3+5.,uTime*.9)); }
         vec2 ripG(vec2 p){ float e=.12, c=rip(p); return vec2(rip(p+vec2(e,0.))-c,rip(p+vec2(0.,e))-c)/e; }
         float foamPat(vec2 p){ return smoothstep(.42,.7,noise(vec3(p*1.1,uTime*.25))*.6+noise(vec3(p*2.7+3.,uTime*.4))*.4); }
-        void main(){ vec2 uv=clamp(vP.xz/uS+.5,0.,1.); vec4 t=texture(uT,uv), w=texture(uW,uv), sh=texture(uSh,uv); float dW=vP.y-t.r; if(dW<0.) discard; if(texture(uFallM,uv).r>.5) discard;   /* a waterfall curtain is drawn here (ge_falls.js) */
+        void main(){ vec2 uv=clamp(vP.xz/uS+.5,0.,1.); vec4 t=texture(uT,uv), w=texture(uW,uv), sh=texture(uSh,uv); float dW=vP.y-t.r; if(dW<0.) discard; if(texture(uFallM,uv).r>.5) discard;
+          if(uOcOn>.5&&t.r<0.&&t.r+w.r<.15) discard;   /* the sea belongs to the ocean surface (water/ocean_surface.js); this mesh keeps lakes, rivers and falls */   /* a waterfall curtain is drawn here (ge_falls.js) */
           float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist; vec2 suv=gl_FragCoord.xy/uRes;
           vec3 ng=normalize(cross(dFdx(vP),dFdy(vP))); if(ng.y<0.) ng=-ng;
           float oc=t.a*smoothstep(.2,3.5,dW), fade=1./(1.+dist*.006); vec2 wg, wdir=vec2(cos(uWind),sin(uWind)); float crest, wh=geWave(vQ,uTime,wg,crest);

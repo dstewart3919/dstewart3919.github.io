@@ -35,5 +35,8 @@ class SeaState {
     const sv=band.map(([a,b])=>goInteg(w=>(w**4/(GO_G*GO_G))*S(w),Math.sqrt(GO_G*a),Math.sqrt(GO_G*b),600)), lap=band.map(([a,b])=>Math.sqrt(goInteg(w=>(w**8/GO_G**4)*S(w),Math.sqrt(GO_G*a),Math.sqrt(GO_G*b),600)));
     const b0=Math.floor(B), b1=Math.min(12,b0+1), f=B-b0, pa=b=>{ const r=pr(b); return SeaState.amp(O,b,r.wp,r.alpha,r.swA,wa); }, A0=pa(b0), A1=pa(b1), amp=A0.map((v,i)=>v+(A1[i]-v)*f);
     const lambda=1.15-.03*Math.max(B-5,0), bi=Math.min(11,b0), kf=GO_KF[bi]+(GO_KF[bi+1]-GO_KF[bi])*(B-bi), sj=sv.map((v,c)=>lambda*Math.sqrt(v)*(c<2?amp[c]:1));
-    return {B,...q,Hs,sv,lap,amp,lambda,foamC:sj.map(sg=>[1-kf*sg,4.5/Math.max(sg,.02),Math.LN2/(1.1+2.2*B/12),0]),causK:[Math.min(.45/Math.max(lap[2],1e-3),1.5),Math.min(.45/Math.max(lap[1],1e-3),6)]}; }
+    return {B,...q,Hs,sv,lap,amp,lambda,foamC:sj.map(sg=>[1-kf*sg,4.5/Math.max(sg,.02),Math.LN2/(1.1+2.2*B/12),0]),causK:[Math.min(.45/Math.max(lap[2],1e-3),1.5),Math.min(.45/Math.max(lap[1],1e-3),6)],
+      /* for the sea bed's caustics: x = the surface's rms curvature per rad/m of the shortest wave counted; y, z turn a cut-off wavenumber into a mip level of the 68 m and 9.4 m
+         layers; w = how hard the waves kept at each depth should focus (rms of s * curvature) */
+      causP:[Math.max(Math.hypot(lap[1]*amp[1],lap[2])/nyq,2e-3),Math.log2(4*O.N/GO_LC[1]),Math.log2(4*O.N/GO_LC[2]),.85]}; }
 }

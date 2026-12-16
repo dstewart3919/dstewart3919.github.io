@@ -16,7 +16,7 @@ terrain compose, water simulation, bake, shore map, update()
 - `bake(why)` 
 - `shoreMap(P)` 
 
-## `render.js` (1 KB)
+## `render.js` (2 KB)
 water: the part of ge_render.js that belongs to this system
 
 - `passPlanar(X)` 
@@ -26,7 +26,7 @@ water: the part of ge_render.js that belongs to this system
 water system: sea state physics on the CPU (class SeaState: Beaufort force, JONSWAP spectrum parameters, foam thresholds, wave-height rescale)
 
 
-## `sea_fft.js` (19 KB)
+## `sea_fft.js` (20 KB)
 water system: the wave simulation (class SeaSim, own state, `Sea`): spectrum, mixed-radix FFT, foam, quick caustics, self-check with safe fallbacks; old names oc, oceanStep, oceanU
 
 - `constructor()` 
@@ -84,3 +84,34 @@ water system: the patrol boat from sea-state-ocean (class SeaBoat, own state, `B
 - `hud()` 
 - `init(R)` 
 - `boat(o)` 
+
+## `sea_wake.js` (11 KB)
+water: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `kernel(P)` — Lattice kernel for G(k) = k^2/sqrt(k^2 + k0^2) * exp(-s k^2): deep-water dispersion (omega^2 = g|k|) for the s
+- `alloc(N,dx,P)` 
+- `free()` 
+- `clear()` 
+- `step(dt,P)` 
+- `uniforms()` 
+- `report()` — what the ocean surface reads: (height, slope x, slope z, foam) and the window (x0, z0, size, on)
+
+## `ocean_surface.js` (33 KB)
+water: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `active(P)` — the range the mesh covers: past it the planet pass paints the sea
+- `grid(M)` 
+- `seen(x,z,s)` 
+- `d2(x,z,s)` 
+- `addQ(x,z,s,l)` 
+- `addN(x,z,s,l)` 
+- `node(x,z,s,l)` 
+- `select(cam,VP,bendR,margin)` 
+- `blurOf(g,w,h)` 
+- `light(L,sunC,ambS)` — The light in and under the water, as the demo derives it from the sun and the sky (its computeLight). The demo
+- `draw(host,X)` 
+- `report()` 

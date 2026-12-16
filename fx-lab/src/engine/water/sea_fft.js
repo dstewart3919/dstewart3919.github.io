@@ -48,9 +48,13 @@ const GO_FS={
     void main(){ ivec2 q=ivec2(gl_FragCoord.xy), p=ivec2(q.x,q.y+uC*uN); vec4 A=texelFetch(uA,p,0), B=texelFetch(uB,p,0); float lam=uLambda, jxx=1.+lam*B.y, jzz=1.+lam*B.z, jxz=lam*B.w, J=jxx*jzz-jxz*jxz;
       float f=texelFetch(uPrev,ivec3(q,uC),0).w*exp(-uFoam.z*uDt)+max(uFoam.x-J,0.)*uFoam.y*uDt; oD=vec4(lam*A.y,A.x,lam*A.z,clamp(f,0.,1.8)); oG=vec4(A.w,B.x,lam*B.y,lam*B.z); }`,
   /* caustics: how the surface curvature focuses light (from the two small cascades) */
-  caus:`uniform highp sampler2DArray uDeriv; uniform int uN; uniform vec4 uL; uniform vec2 uK; out vec4 o;
-    float lap(int c,ivec2 q,float tx){ int N=uN; float r=texelFetch(uDeriv,ivec3((q.x+1)%N,q.y,c),0).x, l=texelFetch(uDeriv,ivec3((q.x+N-1)%N,q.y,c),0).x, u=texelFetch(uDeriv,ivec3(q.x,(q.y+1)%N,c),0).y, d=texelFetch(uDeriv,ivec3(q.x,(q.y+N-1)%N,c),0).y; return (r-l+u-d)/(2.*tx); }
-    void main(){ ivec2 q=ivec2(gl_FragCoord.xy); float n=float(uN), J2=1.+uK.x*lap(2,q,uL.z/n), J1=1.+uK.y*lap(1,q,uL.y/n); o=vec4(min(1./max(abs(J2),.1),6.),min(1./max(abs(J1),.1),6.),0.,1.); }`,
+  /* caustics: the quick map (how hard each of the two short layers focuses at one fixed depth: light shafts read it) and, for the sea bed, each layer's second derivatives
+     (hxx, hzz, hxz): the bed works out the focusing at its own depth from them (terrain shader, geCaus) */
+  caus:`uniform highp sampler2DArray uDeriv; uniform int uN; uniform vec4 uL; uniform vec2 uK; layout(location=0) out vec4 o; layout(location=1) out vec4 oH1; layout(location=2) out vec4 oH2;
+    vec3 hess(int c,ivec2 q,float texel){ int N=uN; vec2 r=texelFetch(uDeriv,ivec3((q.x+1)%N,q.y,c),0).xy, l=texelFetch(uDeriv,ivec3((q.x+N-1)%N,q.y,c),0).xy, u=texelFetch(uDeriv,ivec3(q.x,(q.y+1)%N,c),0).xy, d=texelFetch(uDeriv,ivec3(q.x,(q.y+N-1)%N,c),0).xy;
+      return vec3(r.x-l.x,u.y-d.y,.5*(u.x-d.x+r.y-l.y))/(2.*texel); }
+    void main(){ ivec2 q=ivec2(gl_FragCoord.xy); float n=float(uN); vec3 h2=hess(2,q,uL.z/n), h1=hess(1,q,uL.y/n); float J2=1.+uK.x*(h2.x+h2.y), J1=1.+uK.y*(h1.x+h1.y);
+      o=vec4(min(1./max(abs(J2),.1),6.),min(1./max(abs(J1),.1),6.),0.,1.); oH1=vec4(h1,0.); oH2=vec4(h2,0.); }`,
   /* the self-check's read-out: the rms height of each wave layer as the GPU really produced it, over a scatter of 36 texels */
   rms:`uniform highp sampler2DArray uFD; out vec4 o;
     void main(){ int n=textureSize(uFD,0).x; vec3 m=vec3(0.); for(int j=0;j<6;j++) for(int k=0;k<6;k++){ ivec2 q=ivec2(((k*n)/6+3*j+1)%n,((j*n)/6+5*k+2)%n);
@@ -71,7 +75,7 @@ class SeaSim extends PESystem { static key='sea'; static needs=[];
     const tex2=(w,h,fmt,type,data,o={})=>{ const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); const lvl=o.levels||1; gl.texStorage2D(gl.TEXTURE_2D,lvl,fmt,w,h); if(data) gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,w,h,gl.RGBA,type,data);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,lvl>1?gl.LINEAR_MIPMAP_LINEAR:o.lin?gl.LINEAR:gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,o.lin||lvl>1?gl.LINEAR:gl.NEAREST);
       const wr=o.rep?gl.REPEAT:gl.CLAMP_TO_EDGE; gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,wr); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,wr); return t; };
-    const arr=()=>{ const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY,t); gl.texStorage3D(gl.TEXTURE_2D_ARRAY,lv,gl.RGBA16F,N,N,C);
+    const arr=(layers=C)=>{ const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY,t); gl.texStorage3D(gl.TEXTURE_2D_ARRAY,lv,gl.RGBA16F,N,N,layers);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_S,gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_T,gl.REPEAT); return t; };
     const fb=(atts)=>{ const f=gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,f); atts.forEach((a,i)=>{ if(a.layer!=null) gl.framebufferTextureLayer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0+i,a.tex,0,a.layer); else gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0+i,gl.TEXTURE_2D,a.tex||a,0); });
@@ -80,12 +84,12 @@ class SeaSim extends PESystem { static key='sea'; static needs=[];
     let a=90210; const rnd=()=>{ a|=0; a=a+0x6D2B79F5|0; let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; };
     const nz=new Float32Array(N*N*C*4); for(let i=0;i<nz.length;i+=2){ let u=0; while(u===0) u=rnd(); const v=rnd(), m=Math.sqrt(-2*Math.log(u)); nz[i]=m*Math.cos(2*Math.PI*v); nz[i+1]=m*Math.sin(2*Math.PI*v); }
     const noise=tex2(N,N*C,gl.RGBA32F,gl.FLOAT,nz), h0=tex2(N,N*C,SIMF,SIMT,null), fa=[tex2(N,N*C,SIMF,SIMT,null),tex2(N,N*C,SIMF,SIMT,null)], fbb=[tex2(N,N*C,SIMF,SIMT,null),tex2(N,N*C,SIMF,SIMT,null)];
-    const disp=[arr(),arr()], deriv=arr(), caus=tex2(N,N,gl.RGBA16F,gl.HALF_FLOAT,null,{levels:lv,rep:1,lin:1});
+    const disp=[arr(),arr()], deriv=arr(C+2) /* layers 3, 4: the second derivatives of layers 1, 2 */, caus=tex2(N,N,gl.RGBA16F,gl.HALF_FLOAT,null,{levels:lv,rep:1,lin:1}), hess=[tex2(N,N,gl.RGBA16F,gl.HALF_FLOAT,null),tex2(N,N,gl.RGBA16F,gl.HALF_FLOAT,null)];
     const pr=this.p||(this.p=(()=>{ const P=s=>program(GO_HEAD+s); return {spec:P(GO_FS.spec),evolve:P(GO_FS.evolve),fft:P(GO_FS.fft),asm:P(GO_FS.asm),caus:P(GO_FS.caus),rms:P(GO_FS.rms)}; })());
-    const n={N,lv,nz,noise,h0,fa,fb:fbb,disp,deriv,caus,cur:0,ampC:new Map(),h0F:fb([h0]),fftF:[fb([fa[0],fbb[0]]),fb([fa[1],fbb[1]])],asmF:[0,1].map(p=>[0,1,2].map(c=>fb([{tex:disp[p],layer:c},{tex:deriv,layer:c}]))),causF:fb([caus]),p:pr,spD:true,t:0,half};
+    const n={N,lv,nz,noise,h0,fa,fb:fbb,disp,deriv,caus,cur:0,ampC:new Map(),h0F:fb([h0]),fftF:[fb([fa[0],fbb[0]]),fb([fa[1],fbb[1]])],asmF:[0,1].map(p=>[0,1,2].map(c=>fb([{tex:disp[p],layer:c},{tex:deriv,layer:c}]))),causF:fb([caus,hess[0],hess[1]]),hess,p:pr,spD:true,t:0,half};
     for(const p of [0,1]) for(const f of n.asmF[p]){ gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.viewport(0,0,N,N); gl.clearBufferfv(gl.COLOR,0,[0,0,0,0]); gl.clearBufferfv(gl.COLOR,1,[0,0,0,0]); }
     gl.bindFramebuffer(gl.FRAMEBUFFER,null); this.sim=n; this.setAniso(); return n; }
-  free(){ const O=this.sim; if(!O) return; [O.noise,O.h0,...O.fa,...O.fb,...O.disp,O.deriv,O.caus].forEach(t=>gl.deleteTexture(t)); [O.h0F,...O.fftF,O.causF,...O.asmF.flat()].forEach(f=>gl.deleteFramebuffer(f)); this.sim=null; }
+  free(){ const O=this.sim; if(!O) return; [O.noise,O.h0,...O.fa,...O.fb,...O.disp,O.deriv,O.caus,...O.hess].forEach(t=>gl.deleteTexture(t)); [O.h0F,...O.fftF,O.causF,...O.asmF.flat()].forEach(f=>gl.deleteFramebuffer(f)); this.sim=null; }
   /* one step of the sea: the spectrum when the sea state changes, then evolve, the FFT passes, the three layers put together, mipmaps, caustics, the self-check */
   step(P,dt){ const on=P.seaModel===GE_SEAS[1]; if(!on){ if(this.sim) this.free(); return; }
     const N=P.fftRes==='256 (desktop)'?256:128, O=this.alloc(N), B=SeaState.force(P), wa=(P.wind||0)*Math.PI/180, sig=B.toFixed(2)+':'+wa.toFixed(3)+':'+N;
@@ -98,8 +102,10 @@ class SeaSim extends PESystem { static key='sea'; static needs=[];
     for(let d=0;d<2;d++){ let L=1; for(const r of radix){ L*=r; const dst=1-src; use(O.p.fft,{uA:{tex:O.fa[src]},uB:{tex:O.fb[src]},uN:{i:N},uL:{i:L},uR:{i:r},uHoriz:{i:d===0?1:0}}); draw(O.fftF[dst],N,N*3,2); src=dst; } }
     const prev=O.cur, nxt=1-prev; gl.useProgram(O.p.asm.p);
     for(let c=0;c<3;c++){ use(O.p.asm,{uA:{tex:O.fa[src]},uB:{tex:O.fb[src]},uN:{i:N},uC:{i:c},uLambda:SP.lambda,uDt:Math.min(dt,.1),uFoam:SP.foamC[c]}); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D_ARRAY,O.disp[prev]); gl.uniform1i(O.p.asm.u.uPrev,2); draw(O.asmF[nxt][c],N,N,2); }
-    O.cur=nxt; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY,O.disp[nxt]); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); gl.bindTexture(gl.TEXTURE_2D_ARRAY,O.deriv); gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
-    use(O.p.caus,{uN:{i:N},uL:[...GO_LC,N],uK:SP.causK}); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY,O.deriv); gl.uniform1i(O.p.caus.u.uDeriv,0); draw(O.causF,N,N);
+    O.cur=nxt; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY,O.disp[nxt]); gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+    use(O.p.caus,{uN:{i:N},uL:[...GO_LC,N],uK:SP.causK}); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY,O.deriv); gl.uniform1i(O.p.caus.u.uDeriv,0); draw(O.causF,N,N,3);
+    /* the second derivatives go into layers 3 and 4 of the slope texture (one texture for the shaders that light the bed), then its mip chain is built */
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER,O.causF); for(let k=0;k<2;k++){ gl.readBuffer(gl.COLOR_ATTACHMENT1+k); gl.copyTexSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,3+k,0,0,N,N); } gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
     gl.bindTexture(gl.TEXTURE_2D,O.caus); gl.generateMipmap(gl.TEXTURE_2D); this.watch(O);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY,null); gl.bindFramebuffer(gl.FRAMEBUFFER,null); }
   /* the self-check's readback: a 1 x 1 float pixel through a pixel buffer and a fence, so nothing waits for the GPU */
@@ -119,7 +125,7 @@ class SeaSim extends PESystem { static key='sea'; static needs=[];
     if(typeof PELog!=='undefined') PELog.add('sea',msg); if(!S.dead) this.free(); }
   /* what the sea's shaders read, and for the glitter's roughness the slope variance per layer */
   uniforms(P){ const O=this.sim; if(!O||P.seaModel!==GE_SEAS[1]) return {};
-    const SP=O.SP; return {uFD:{tex:O.disp[O.cur],arr:1},uFG:{tex:O.deriv,arr:1},uFC:{tex:O.caus},uFL:[...GO_LC,O.N],uFSV:[SP.sv[0]*SP.amp[0]**2,SP.sv[1]*SP.amp[1]**2,SP.sv[2],SP.Hs]}; }
+    const SP=O.SP; return {uFD:{tex:O.disp[O.cur],arr:1},uFG:{tex:O.deriv,arr:1},uFC:{tex:O.caus},uFL:[...GO_LC,O.N],uFSV:[SP.sv[0]*SP.amp[0]**2,SP.sv[1]*SP.amp[1]**2,SP.sv[2],SP.Hs],uFCP:SP.causP}; }
   /* for the read-out line: the sea state in words, and the self-check's verdict when it is not the normal path */
   hud(){ const O=this.sim; if(!O||!O.SP) return ''; const S=this.safe; return 'sea: Force '+O.SP.B.toFixed(1)+' ('+SeaState.name(O.SP.B)+'), waves '+O.SP.Hs.toFixed(1)+' m'+(S.dead?' · wave sim failed on this GPU':S.level?' · safe wave sim '+S.level:''); }
   /* wired by engine/main.js once every system has been made (R: the systems by key, R.core the scheduler, R.engine the old engine object): old names, steps, passes, script calls */

@@ -8,7 +8,7 @@ core: the part of ge_core.js that belongs to this system
 - `if(P._src)` 
 - `for(const k in uni)` 
 
-## `core2.js` (74 KB)
+## `core2.js` (75 KB)
 core: the part of ge_core.js that belongs to this system
 
 - `init()` 
@@ -77,6 +77,6 @@ crash and error log, the Report button and the device report (CrashLog)
 - `show()` 
 - `init(R)` 
 
-## `main.js` (1 KB)
+## `main.js` (2 KB)
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 

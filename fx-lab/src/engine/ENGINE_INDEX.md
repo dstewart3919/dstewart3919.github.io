@@ -12,7 +12,7 @@ Top-level names: `GE_BEND`, `GE_BROAD`, `GE_CARS`, `GE_COMMON`, `GE_CONIFERS`, `
 - `if(P._src)` 
 - `for(const k in uni)` 
 
-## `engine/core/core2.js` — 74 KB
+## `engine/core/core2.js` — 75 KB
 core: the part of ge_core.js that belongs to this system
 
 Top-level names: `GameEngine`
@@ -239,7 +239,7 @@ lighting: the part of ge_render.js that belongs to this system
 - `passShadows(X)` 
 - `passShafts(X)` 
 
-## `engine/water/render.js` — 1 KB
+## `engine/water/render.js` — 2 KB
 water: the part of ge_render.js that belongs to this system
 
 - `passPlanar(X)` 
@@ -285,7 +285,7 @@ gui: the part of ge_render.js that belongs to this system
 renderer: the part of ge_render.js that belongs to this system
 
 
-## `engine/planet/ge_planet.js` — 27 KB
+## `engine/planet/ge_planet.js` — 28 KB
 planet: the map on a sphere, open sea and planet pass, planet camera
 
 Top-level names: `GPL`
@@ -435,7 +435,7 @@ water system: sea state physics on the CPU (class SeaState: Beaufort force, JONS
 Top-level names: `GO_G`, `GO_KF`, `GO_NAMES`, `GO_SWS`
 
 
-## `engine/water/sea_fft.js` — 19 KB
+## `engine/water/sea_fft.js` — 20 KB
 water system: the wave simulation (class SeaSim, own state, `Sea`): spectrum, mixed-radix FFT, foam, quick caustics, self-check with safe fallbacks; old names oc, oceanStep, oceanU
 
 Top-level names: `GO_FS`, `GO_HEAD`
@@ -745,6 +745,41 @@ Top-level names: `SEAB_FS`, `SEAB_RHO`, `SEAB_VS`
 - `init(R)` 
 - `boat(o)` 
 
+## `engine/water/sea_wake.js` — 11 KB
+water: the part of  that belongs to this system
+
+Top-level names: `SEAW_FS`, `SEAW_FSD`, `SEAW_QUAL`
+
+- `constructor()` 
+- `init(R)` 
+- `kernel(P)` — Lattice kernel for G(k) = k^2/sqrt(k^2 + k0^2) * exp(-s k^2): deep-water dispersion (omega^2 = g|k|) for the s
+- `alloc(N,dx,P)` 
+- `free()` 
+- `clear()` 
+- `step(dt,P)` 
+- `uniforms()` 
+- `report()` — what the ocean surface reads: (height, slope x, slope z, foam) and the window (x0, z0, size, on)
+
+## `engine/water/ocean_surface.js` — 33 KB
+water: the part of  that belongs to this system
+
+Top-level names: `OCEAN_FS`, `OCEAN_GLSL`, `OCEAN_LEVELS`, `OCEAN_QUAL`, `OCEAN_VS`, `RF_bindOceanSky`
+
+- `constructor()` 
+- `init(R)` 
+- `active(P)` — the range the mesh covers: past it the planet pass paints the sea
+- `grid(M)` 
+- `seen(x,z,s)` 
+- `d2(x,z,s)` 
+- `addQ(x,z,s,l)` 
+- `addN(x,z,s,l)` 
+- `node(x,z,s,l)` 
+- `select(cam,VP,bendR,margin)` 
+- `blurOf(g,w,h)` 
+- `light(L,sunC,ambS)` — The light in and under the water, as the demo derives it from the sun and the sky (its computeLight). The demo
+- `draw(host,X)` 
+- `report()` 
+
 ## `engine/assets/pe_assets.js` — 2 KB
 asset manager (class AssetSystem, `Assets`): fetch, unpack and cache packed models; picture decoding
 
@@ -774,10 +809,10 @@ sound system PLACEHOLDER (class SoundSystem, `Sound`): the interface only, no au
 - `bus(name,gain)` 
 - `report()` 
 
-## `engine/main.js` — 1 KB
+## `engine/main.js` — 2 KB
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 
-Top-level names: `Assets`, `Boat`, `Models`, `PELog`, `Sea`, `Sound`, `Spatial`, `Tiers`
+Top-level names: `Assets`, `Boat`, `BoatWake`, `Models`, `OcSurf`, `PELog`, `Sea`, `Sound`, `Spatial`, `Tiers`
 
 
 ## `new_effects68.js` — 7 KB
