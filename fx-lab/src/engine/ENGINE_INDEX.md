@@ -129,10 +129,14 @@ renderer: the part of  that belongs to this system
 sky: the part of  that belongs to this system
 
 
-## `engine/terrain/shaders.js` — 24 KB
+## `engine/terrain/shaders.js` — 21 KB
 terrain: the part of  that belongs to this system
 
 Top-level names: `GE_TVS`
+
+
+## `engine/roads/shaders.js` — 3 KB
+roads: the part of  that belongs to this system
 
 
 ## `engine/vegetation/shaders.js` — 3 KB
@@ -192,12 +196,13 @@ Top-level names: `GE_SWITCH`
 - `sysView(P)` 
 - `skyTints(P)` 
 
-## `engine/events/ge_events.js` — 4 KB
+## `engine/events/ge_events.js` — 5 KB
 event bus (PEEvents), the debug switch, change watchers
 
 Top-level names: `GE_EVENTS`
 
 - `constructor()` 
+- `init(R)` 
 - `on(name,fn)` 
 - `off(name,fn)` 
 - `emit(name,data,o)` 
@@ -205,7 +210,7 @@ Top-level names: `GE_EVENTS`
 - `deliver(e)` 
 - `known(name)` 
 - `recent(n=32,name)` 
-- `evWatch(P)` — settings and states that publish events when they change: the hour, the weather, the camera mode and the playe
+- `watch(P,G)` — settings and states that publish events when they change: the hour, the weather, the camera mode and the playe
 
 ## `engine/core/ge_clock.js` — 3 KB
 clock, seeded random numbers, busy(), repeatable frames (capBegin / capFrame / capEnd)
@@ -229,24 +234,11 @@ Top-level names: `GE_TIERS`, `GE_TIER_K`, `GE_TIER_TABLE`
 - `check(P)` 
 - `init(R)` 
 
-## `engine/terrain/world.js` — 25 KB
+## `engine/terrain/world.js` — 3 KB
 terrain: the part of ge_world.js that belongs to this system
 
-- `erode(E,size,seed,count)` — ---------- world generation ----------
-- `coastFinish(P)` — The waterline: after erosion, banks and road works, the ground within a few metres of sea level is relaxed int
-- `erodeHi(P,E,seed,old,floor)` 
 - `macTick(P,U,fin)` 
 - `macBake(P,U,res)` 
-- `climate(P)` — Two maps, kept in the spare channels of the ground-plants texture: temperature (falls with height, warm and co
-- `biomes(P,plants)` 
-- `applyClimate(P,plants)` 
-- `roadAdd(P,pts,type,w,closed,minY)` — A road is a line drawn on the map: smoothed, given an even gradient, the ground cut and filled to carry it (ne
-- `roadNear(r,reach,f)` 
-- `roadGrade(P,r)` 
-- `roadSeat(P)` 
-- `roadVerge(P,r)` 
-- `roadMesh()` 
-- `drawRoads(U)` 
 
 ## `engine/core/world.js` — 0 KB
 core: the part of ge_world.js that belongs to this system
@@ -256,8 +248,33 @@ core: the part of ge_world.js that belongs to this system
 ## `engine/worldgen/generate.js` — 16 KB
 world generator: generate() builds a world from its settings (heights, rivers, coast, roads, plants maps); reliefBake()
 
-- `generate(P)` — Predator Engine · player · from ge_world.js (split by system in v99)
+- `generate(P)` — Predator Engine · worldgen · the world from a seed: heights, coast, rivers, materials and plants (split from g
 - `reliefBake(P)` 
+
+## `engine/worldgen/erosion.js` — 5 KB
+worldgen: the part of  that belongs to this system
+
+- `erode(E,size,seed,count)` 
+- `coastFinish(P)` — The waterline: after erosion, banks and road works, the ground within a few metres of sea level is relaxed int
+- `erodeHi(P,E,seed,old,floor)` 
+
+## `engine/worldgen/climate.js` — 4 KB
+worldgen: the part of  that belongs to this system
+
+- `climate(P)` — Two maps, kept in the spare channels of the ground-plants texture: temperature (falls with height, warm and co
+- `biomes(P,plants)` 
+- `applyClimate(P,plants)` 
+
+## `engine/roads/roads.js` — 13 KB
+roads: the part of  that belongs to this system
+
+- `roadAdd(P,pts,type,w,closed,minY)` — A road is a line drawn on the map: smoothed, given an even gradient, the ground cut and filled to carry it (ne
+- `roadNear(r,reach,f)` 
+- `roadGrade(P,r)` 
+- `roadSeat(P)` 
+- `roadVerge(P,r)` 
+- `roadMesh()` 
+- `drawRoads(U)` 
 
 ## `engine/terrain/world2.js` — 0 KB
 terrain: the part of ge_world.js that belongs to this system
@@ -468,9 +485,12 @@ weather: rain, storm, hail, snow, blizzard, sandstorm, ash; global or following 
 
 Top-level names: `GE_WX`, `GE_WX_LIST`
 
-- `wxInit()` 
-- `wxApply(P,U)` 
-- `wxDraw(P,U,VP)` 
+- `constructor()` 
+- `isOn(P)` 
+- `init(R)` 
+- `program()` 
+- `apply(P,U)` 
+- `draw(P,U,VP)` 
 
 ## `engine/renderer/ge_taa.js` — 3 KB
 temporal anti-aliasing: sub-pixel jitter, reprojected history, neighbourhood clamp
@@ -1014,7 +1034,7 @@ core: the part of  that belongs to this system
 ## `engine/main.js` — 2 KB
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 
-Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `Cmd`, `Fauna`, `Grade`, `Lens`, `Models`, `OcSurf`, `PELog`, `Sea`, `SeaSprayFx`, `Sound`, `Spatial`, `Tiers`
+Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `Cmd`, `Events`, `Fauna`, `Grade`, `Lens`, `Models`, `OcSurf`, `PELog`, `Sea`, `SeaSprayFx`, `Sound`, `Spatial`, `Tiers`, `Weather`
 
 
 ## `new_effects68.js` — 7 KB

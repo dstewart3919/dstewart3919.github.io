@@ -52,10 +52,13 @@ Rules:
 | Folder | Holds | State |
 |---|---|---|
 | `core` | scheduler, clock, switches, log, main | mixed |
-| `events` | event bus | old form |
+| `events` | event bus | standard form (v112) |
 | `renderer` | passes, anti-aliasing, exposure (post chain still in the page) | old form |
-| `worldgen` | world generation (erosion, climate and roads still in `terrain`) | old form |
-| `terrain`, `water`, `vegetation`, `planet`, `sky`, `weather`, `lighting`, `materials`, `props`, `decals` | the world each frame | old form, except the sea and the boat |
+| `worldgen` | world generation: heights, erosion, climate, biomes (v112) | old form |
+| `roads` | roads: drawn on the map, graded, meshed and drawn (out of `terrain` in v112) | old form |
+| `living` | wildlife: birds, bats, fish | standard form |
+| `terrain`, `water`, `vegetation`, `planet`, `sky`, `lighting`, `materials`, `props`, `decals` | the world each frame | old form, except the sea and the boat |
+| `weather` | rain, snow, hail, sand, ash; haze; storm flashes | standard form (v112) |
 | `effects` | the effect object (particles and screen-space effects to join it) | old form |
 | `collision` | physics and the spatial index | spatial in the standard form |
 | `assets` | fetch, unpack, cache | standard form |

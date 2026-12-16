@@ -5,6 +5,9 @@ Predator Engine system folder. Files in build order (engine/manifest.json). Gene
 ## `ge_weather.js` (6 KB)
 weather: rain, storm, hail, snow, blizzard, sandstorm, ash; global or following the clouds
 
-- `wxInit()` 
-- `wxApply(P,U)` 
-- `wxDraw(P,U,VP)` 
+- `constructor()` 
+- `isOn(P)` 
+- `init(R)` 
+- `program()` 
+- `apply(P,U)` 
+- `draw(P,U,VP)` 

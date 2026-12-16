@@ -7,6 +7,7 @@
    To add a system: copy engine/_template/system.js into its folder, add the file to manifest.json before this one, and add one line below.
    Systems still in the old form (methods on the one engine object) are listed in engine/SYSTEMS.md; each move takes one out of there and adds a line here.
    ===================================================================== */
+const Events=Predator.make(EventSystem);   /* the event bus: made first so every other system can subscribe in its init */
 const Cmd=Predator.make(CommandSystem);       /* the command channel: scripts, other pages and live sessions drive the engine through it */
 const PELog=Predator.make(CrashLog);        /* errors and the on-screen report */
 const Tiers=Predator.make(TierSystem);      /* quality tier and the device snapshot */
@@ -18,9 +19,10 @@ const Sea=Predator.make(SeaSim);            /* sea state and wave simulation */
 const Boat=Predator.make(SeaBoat);          /* the patrol boat */
 const BoatWake=Predator.make(SeaWake);      /* the wake behind the boat (a wave simulation in a window that follows it) */
 const OcSurf=Predator.make(OceanSurface);    /* the one sea surface (camera-following mesh, the sea demo's shading) */
-const Grade=Predator.make(ColourGrade);
-const Fauna=Predator.make(FaunaSystem);
-const Access=Predator.make(AccessSystem);      /* colour grading and colour-blind help (a look-up table for the post pass) */
+const Grade=Predator.make(ColourGrade);     /* colour grading and colour-blind help (a look-up table for the post pass) */
+const Weather=Predator.make(WeatherSystem); /* rain, snow, hail, sand, ash: falling particles, haze and storm flashes */
+const Fauna=Predator.make(FaunaSystem);     /* the living ecosystem: birds or paper planes, bats, fish */
+const Access=Predator.make(AccessSystem);   /* accessibility: text size */
 const Lens=Predator.make(CameraLens);        /* the walking camera and the lens presets */
 const SeaSprayFx=Predator.make(SeaSpray);   /* spray, splashes, marine snow and dive bubbles */
 Predator.wire(GameEngine);

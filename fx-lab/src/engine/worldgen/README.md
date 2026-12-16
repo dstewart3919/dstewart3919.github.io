@@ -9,5 +9,19 @@ worldgen: the part of  that belongs to this system
 ## `generate.js` (16 KB)
 world generator: generate() builds a world from its settings (heights, rivers, coast, roads, plants maps); reliefBake()
 
-- `generate(P)` — Predator Engine · player · from ge_world.js (split by system in v99)
+- `generate(P)` — Predator Engine · worldgen · the world from a seed: heights, coast, rivers, materials and plants (split from g
 - `reliefBake(P)` 
+
+## `erosion.js` (5 KB)
+worldgen: the part of  that belongs to this system
+
+- `erode(E,size,seed,count)` 
+- `coastFinish(P)` — The waterline: after erosion, banks and road works, the ground within a few metres of sea level is relaxed int
+- `erodeHi(P,E,seed,old,floor)` 
+
+## `climate.js` (4 KB)
+worldgen: the part of  that belongs to this system
+
+- `climate(P)` — Two maps, kept in the spare channels of the ground-plants texture: temperature (falls with height, warm and co
+- `biomes(P,plants)` 
+- `applyClimate(P,plants)` 
