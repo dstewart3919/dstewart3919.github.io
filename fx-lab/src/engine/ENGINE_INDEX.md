@@ -15,7 +15,7 @@ Top-level names: `GE_BEND`, `GE_BROAD`, `GE_CARS`, `GE_CAUS`, `GE_CEL`, `GE_COMM
 ## `engine/camera/settings.js` — 1 KB
 camera: the part of  that belongs to this system
 
-Top-level names: `GE_SET_CAMERA`
+Top-level names: `GE_LENSES`, `GE_SENSORS`, `GE_SENSOR_DEF`, `GE_SET_CAMERA`
 
 
 ## `engine/core/presets.js` — 3 KB
@@ -115,7 +115,7 @@ Top-level names: `GameEngine`
 
 - `init()` 
 
-## `engine/renderer/shaders.js` — 16 KB
+## `engine/renderer/shaders.js` — 17 KB
 renderer: the part of  that belongs to this system
 
 
@@ -949,6 +949,17 @@ sound system PLACEHOLDER (class SoundSystem, `Sound`): the interface only, no au
 - `bus(name,gain)` 
 - `report()` 
 
+## `engine/camera/pe_lens.js` — 4 KB
+camera: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `fov(P)` 
+- `fish(P,aspect)` 
+- `frame(G,P)` 
+- `walk(G,P,eye,ta)` 
+- `report()` 
+
 ## `engine/core/pe_commands.js` — 5 KB
 core: the part of  that belongs to this system
 
@@ -962,7 +973,7 @@ core: the part of  that belongs to this system
 ## `engine/main.js` — 2 KB
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 
-Top-level names: `Assets`, `Boat`, `BoatWake`, `Cmd`, `Models`, `OcSurf`, `PELog`, `Sea`, `SeaSprayFx`, `Sound`, `Spatial`, `Tiers`
+Top-level names: `Assets`, `Boat`, `BoatWake`, `Cmd`, `Lens`, `Models`, `OcSurf`, `PELog`, `Sea`, `SeaSprayFx`, `Sound`, `Spatial`, `Tiers`
 
 
 ## `new_effects68.js` — 7 KB

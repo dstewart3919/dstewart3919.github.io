@@ -415,6 +415,10 @@
   "system": "sound"
  },
  {
+  "file": "engine/camera/pe_lens.js",
+  "system": "camera"
+ },
+ {
   "file": "engine/core/pe_commands.js",
   "system": "core"
  },

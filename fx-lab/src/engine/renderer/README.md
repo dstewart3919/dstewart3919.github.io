@@ -6,7 +6,7 @@ Predator Engine system folder. Files in build order (engine/manifest.json). Gene
 renderer: the part of  that belongs to this system
 
 
-## `shaders.js` (16 KB)
+## `shaders.js` (17 KB)
 renderer: the part of  that belongs to this system
 
 
