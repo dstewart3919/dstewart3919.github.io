@@ -25,7 +25,7 @@ GE_PROG.tDepth=()=>geProgram(`#version 300 es
         precision highp float; in vec3 vP; out vec4 o; void main(){ o=vec4(0.); }`,GE_TVS);
 
 GE_PROG.terrain=()=>geProgram(GE_HEAD+`in vec3 vP; layout(location=0) out vec4 o0; ${GE_COMMON}
-        uniform sampler2D uT,uW,uSh,uPlants,uPlants2; uniform vec4 uMA[${GE_NL}],uMB[${GE_NL}],uPal[${GE_NL}],uBrush; uniform vec4 uSw; uniform float uBeachH,uRockS,uSnowH,uBlend,uBlendN,uCaust,uWetI,uClipY; uniform float uOcOn;
+        uniform sampler2D uT,uW,uSh,uPlants,uPlants2; uniform vec4 uMA[${GE_NL}],uMB[${GE_NL}],uPal[${GE_NL}],uBrush; uniform vec4 uSw; uniform vec2 uMacro; uniform float uBeachH,uRockS,uSnowH,uBlend,uBlendN,uCaust,uWetI,uClipY; uniform float uOcOn;
 #ifdef GE_FFTSEA
         uniform highp sampler2DArray uFG; uniform vec4 uFL;
 #endif
@@ -130,6 +130,8 @@ GE_PROG.terrain=()=>geProgram(GE_HEAD+`in vec3 vP; layout(location=0) out vec4 o
             swF=clamp(front*(.45+.9*lace)+swS*(ph<.3?.22*lace:.5*smoothstep(.45,.8,strk)*(1.-up)*up*2.),0.,1.)*smoothstep(.02,.1,sh.g);
             wet=max(wet,max(swS,(1.-smoothstep(uSw.x*.75,uSw.x*1.35+.2,hsw+(nz-.5)*.3))*.9)); }
           col*=1.-.42*wet*(1.-uOcOn*smoothstep(0.,.3,du)); ro=mix(ro,.06,wet); if(swS>0.) col=mix(col,col*vec3(.72,.9,.94),swS*.6);
+          if(uMacro.x>0.&&du<=.01){ float mv=noise(vec3(vP.xz*.0032,7.1))*.65+noise(vec3(vP.xz*.013,3.3))*.35, mh=noise(vec3(vP.xz*.0021,11.7));   /* the satellite look: wide patches of drier, greener, redder ground over the land */
+            col*=max(vec3(.3),1.+uMacro.x*((mv-.5)*vec3(.55,.42,.3)+(mh-.5)*vec3(.12,-.2,.08))); }
           ${GE_PRINT_MAIN}int ci; float shd=geShadow(vP,n,ci)*prS, nl=max(dot(n,uSunL),0.); vec3 sun=uSunC*nl*shd+geSpot(vP,n);
           vec3 ambK=vec3(1.), ambW=mix(uAmbG,uAmbS,n.y*.5+.5);
 #ifdef GE_FFTSEA
@@ -141,6 +143,9 @@ GE_PROG.terrain=()=>geProgram(GE_HEAD+`in vec3 vP; layout(location=0) out vec4 o
           if(du>.03&&uOcOn<.5){ vec2 cp=vP.xz*.55; float ca=noise(vec3(cp+uTime*.35,uTime*.5)), cb=noise(vec3(cp*1.7-uTime*.3+4.,uTime*.4)); sun*=1.+pow(max(1.-abs(ca-cb)*2.,0.),8.)*uCaust*3.*exp(-du*.2)*smoothstep(.03,.5,du); }
           { vec3 dn=fwidth(n); ro=min(1.,sqrt(ro*ro+min(2.*dot(dn,dn),.18))); }   /* specular anti-aliasing: a surface that turns within the pixel cannot glint sharper than that */
           float spec=pow(max(dot(n,normalize(uSunL-V)),0.),mix(12.,160.,1.-ro))*(1.-ro)*(1.-ro)*.6*nl*shd;   /* dry ground barely glints; wet ground shines */
+          if(uMacro.y>0.&&du<=.01){ float gd=length(vP-uEye); if(gd<70.){ vec3 gc=floor(vP*24.); float gr=fract(sin(dot(gc,vec3(12.9898,78.233,37.719)))*43758.5453);   /* glints: a few grains in each patch face the sun just so */
+            vec3 gn=normalize(vec3(fract(gr*7.13),fract(gr*3.71)+.6,fract(gr*5.37))-vec3(.5,.5,.5)); float lum=dot(col,vec3(.3,.6,.1));
+            spec+=pow(max(dot(gn,normalize(uSunL-V)),0.),900.)*step(.55,gr)*uMacro.y*40.*nl*shd*(1.-wet)*smoothstep(.12,.35,lum)*(1.-smoothstep(25.,70.,gd))*(1.-smoothstep(.35,.6,slope)); } }
           float t3=tx*3., ao=clamp(1.-((texture(uT,uc-vec2(t3,0.)).r+texture(uT,uc+vec2(t3,0.)).r+texture(uT,uc-vec2(0.,t3)).r+texture(uT,uc+vec2(0.,t3)).r)*.25-t.r)/(cell*3.)*1.5,.4,1.); ao*=mix(1.,rl.z,uRelO);
           vec3 lit=col*(sun*mix(1.,ao,.35)+ambW*ao)+uSunC*spec*ambK; if(prW>0.) lit+=uAmbS*1.4*prW*(.03+.97*pow(1.-max(dot(n,-V),0.),5.));   /* water seeped into a print mirrors the sky */
           if(uAnime>0.&&du<=.01){ vec3 W=geCelWhite(uSunC,uAmbS,uSunL); lit=mix(lit,geCelBands(lit,max(W.r,max(W.g,W.b)),5.),uAnime); }   /* the anime look: flat bands above the water */ bool fin=uView==0||uView==7;

@@ -267,7 +267,7 @@ const GE_SET_EFFECT_OBJECT={ orbFx:{v:'Chrome mirror (static cube map)',options:
 
 /* Predator Engine · gui · its settings groups for the panel (split out of the core's one list in v105; GameEngine.schema lists them in panel order, core/core2.js) */
 /* the "Tool" group of the panel */
-const GE_SET_TOOL={ tool:{v:GE_TOOLS[0],options:GE_TOOLS,label:'Tool'}, brushR:[14,2,80,.5,'Brush radius (m)'], brushS:[1,.05,4,.05,'Brush strength (\u00d7)'], paintMat:{v:GE_MATS[4],options:GE_MATS,label:'Material to paint'}, roadType:{v:GE_ROADS[1],options:GE_ROADS,label:'Road to draw'}, roadW:[7,3,16,.5,'Road width (m)'],
+const GE_SET_TOOL={ uiText:[1,.7,2,.05,'Text size of the panel and readouts (\u00d7)'], tool:{v:GE_TOOLS[0],options:GE_TOOLS,label:'Tool'}, brushR:[14,2,80,.5,'Brush radius (m)'], brushS:[1,.05,4,.05,'Brush strength (\u00d7)'], paintMat:{v:GE_MATS[4],options:GE_MATS,label:'Material to paint'}, roadType:{v:GE_ROADS[1],options:GE_ROADS,label:'Road to draw'}, roadW:[7,3,16,.5,'Road width (m)'],
       view:{v:GE_VIEWS[0],options:GE_VIEWS,label:'View'}, ioMap:{v:GE_IO[0],options:GE_IO,label:'Map for Import / Export'}, ioMax:[160,10,600,1,'Height image: white = m above base'] };
 
 /* Predator Engine · lighting · its settings groups for the panel (split out of the core's one list in v105; GameEngine.schema lists them in panel order, core/core2.js) */
@@ -284,7 +284,7 @@ const GE_SET_SHADOWS={ cascades:{v:3,min:0,max:4,step:1,label:'Cascades (0 = off
 
 /* Predator Engine · materials · its settings groups for the panel (split out of the core's one list in v105; GameEngine.schema lists them in panel order, core/core2.js) */
 /* the "Mapping rules" group of the panel */
-const GE_SET_MAPPING_RULES={ beachH:[4.5,0,14,.1,'Beach: up to (m above sea)'], rockSlope:[.36,.05,.9,.01,'Rock: slopes steeper than (0\u20131; 0.36 is about 50\u00b0)'], snowH:[95,10,400,1,'Snow: above (m) where no climate biome is painted'], blend:[3,1,8,.5,'Blend zone between textures (cells)'], blendN:[1.6,0,4,.05,'Blend edge noise (cells)'],
+const GE_SET_MAPPING_RULES={ macroVar:[.5,0,1.5,.05,'Ground colour varies over the land, as seen from a satellite (\u00d7)'], glints:[.6,0,2,.05,'Glints: sand and snow sparkle in the sun (\u00d7)'], beachH:[4.5,0,14,.1,'Beach: up to (m above sea)'], rockSlope:[.36,.05,.9,.01,'Rock: slopes steeper than (0\u20131; 0.36 is about 50\u00b0)'], snowH:[95,10,400,1,'Snow: above (m) where no climate biome is painted'], blend:[3,1,8,.5,'Blend zone between textures (cells)'], blendN:[1.6,0,4,.05,'Blend edge noise (cells)'],
       steepRock:{v:true,label:'Painted areas: steep slopes still turn to rock'}, wet:[1,0,2,.01,'Wet shoreline (wet sand / wet rock)'],
       ...Object.fromEntries(GE_LAYERS.slice(1).map(l=>[l[1],{v:l[2],options:GE_TX(l[3]),label:l[0]+' texture'}])),
       texScale:[2.4,.5,8,.1,'Texture tile size (\u00d7)'], texBlend:[.4,0,1,.01,'Height blend at texture edges (0 = plain fade)'], texBump:[.06,0,.5,.01,'Extra relief where textures blend'], texNormal:[1,0,3,.05,'Normal map strength (\u00d7)'], parallax:[1.8,0,4,.05,'Parallax depth (\u00d7; ground, roads, objects)'], groundPom:{v:GE_POM[0],options:GE_POM,label:'Ground parallax (occlusion: near the camera the view is marched into the texture, so pebbles, ripples and stones stand out and hide what is behind them)',keep:true}, texRes:{v:'256',options:['256','512'],label:'Texture resolution',keep:true}, texCompress:{v:true,label:'Compress ground textures (ETC2 on phones, DXT5 on desktops: a quarter of the memory)',keep:true} };
@@ -368,12 +368,17 @@ const GE_SET_EROSION_RELIEF={ erosion:{v:.35,min:0,max:1,step:.01,label:'Rain er
 const GE_SET_CLIMATE={ seaTemp:[26,-10,40,.5,'Temperature at sea level (°C)'], lapse:[.3,0,1,.01,'Colder with height (°C per m)'], tempVar:[4,0,15,.5,'Warm and cool patches (°C)'], rain:[.55,0,1,.01,'Rainfall (0 dry \u2013 1 wet)'], rainShadow:[1,0,3,.05,'Wet windward slopes, dry lee (uses wind direction)'],
       autoClimate:{v:true,label:'Re-apply biomes when these change'} };
 
+/* Predator Engine · living · its settings groups for the panel (GameEngine.schema lists them in panel order, core/core2.js) */
+const GE_FLOCKS=['Birds','Paper planes'];
+/* the "Wildlife" group of the panel */
+const GE_SET_WILDLIFE={ wildlife:[1,0,2,.05,'Wildlife: birds by day, bats at dusk and at night, fish under the sea (×; 0 = none)'], flock:{v:GE_FLOCKS[0],options:GE_FLOCKS,label:'The flocks are'} };
+
 /* Predator Engine · core · from ge_core.js (split by system in v99) */
 const GameEngine={
   id:'game_engine', name:'Game Engine', tag:'Terrain editor · hybrid water · volumetric clouds · cascaded shadows',
   blurb:'A small terrain editor built from FX Lab’s best parts. The world is a set of 2D maps you can paint, import and export: height, material ids, springs and plants. Set whether the base is water (an ocean floor at a depth you choose, land is whatever rises above sea level) or land. Water is one hybrid system: a shallow-water simulation fills lakes, runs rivers downhill and over waterfalls into the sea, then bakes to a flow map when it settles so it costs nothing until you edit again. Mapping rules pick materials (beach by the shore, rock on steep slopes, snow up high, wet sand and wet rock at the water’s edge) with blend zones and swappable texture sets. Pick a tool, then drag on the terrain; pinch or wheel to zoom.',
   schema:{
-    Tool:GE_SET_TOOL, World:GE_SET_WORLD, Ocean:GE_SET_OCEAN, Water:GE_SET_WATER, 'Erosion & relief':GE_SET_EROSION_RELIEF, 'Plants on the ground':GE_SET_PLANTS_ON_THE_GROUND, 'Effect object':GE_SET_EFFECT_OBJECT, 'Lens (engine)':GE_SET_LENS_ENGINE, 'Light shafts and spot lights':GE_SET_LIGHT_SHAFTS_AND_SPOT_LIGHTS, Planet:GE_SET_PLANET, 'Baked ground':GE_SET_BAKED_GROUND, 'Mapping rules':GE_SET_MAPPING_RULES, Climate:GE_SET_CLIMATE, Plants:GE_SET_PLANTS, 'Sky & light':GE_SET_SKY_LIGHT, Shadows:GE_SET_SHADOWS, 'Player & physics':GE_SET_PLAYER_PHYSICS, Performance:GE_SET_PERFORMANCE, 'Car and camera rigs':GE_SET_CAR_AND_CAMERA_RIGS, Waterfalls:GE_SET_WATERFALLS, Camera:GE_SET_CAMERA },
+    Tool:GE_SET_TOOL, World:GE_SET_WORLD, Ocean:GE_SET_OCEAN, Water:GE_SET_WATER, 'Erosion & relief':GE_SET_EROSION_RELIEF, 'Plants on the ground':GE_SET_PLANTS_ON_THE_GROUND, 'Effect object':GE_SET_EFFECT_OBJECT, 'Lens (engine)':GE_SET_LENS_ENGINE, 'Light shafts and spot lights':GE_SET_LIGHT_SHAFTS_AND_SPOT_LIGHTS, Planet:GE_SET_PLANET, 'Baked ground':GE_SET_BAKED_GROUND, 'Mapping rules':GE_SET_MAPPING_RULES, Climate:GE_SET_CLIMATE, Plants:GE_SET_PLANTS, 'Sky & light':GE_SET_SKY_LIGHT, Shadows:GE_SET_SHADOWS, 'Player & physics':GE_SET_PLAYER_PHYSICS, Performance:GE_SET_PERFORMANCE, 'Car and camera rigs':GE_SET_CAR_AND_CAMERA_RIGS, Waterfalls:GE_SET_WATERFALLS, Camera:GE_SET_CAMERA, Wildlife:GE_SET_WILDLIFE },
   postDefaults:{bloom:.5,bloomThresh:1.35,rays:.15,raySamples:40,vignette:.15,sharpen:.25},
   presets:GE_PRESETS,
   buttons:[ ['Regenerate world',()=>{ GameEngine.regen=true; GameEngine.build(state.game_engine.fx); }], ['Settle water',()=>GameEngine.settle(state.game_engine.fx,500)], ['Drain water',()=>GameEngine.drain()], ['Next camera mode',()=>GameEngine.playCycle(state.game_engine.fx)], ['Next object effect',()=>GameEngine.orbNext(state.game_engine.fx,1)], ['Next spot light',()=>GameEngine.spotNext(state.game_engine.fx)], ['Time each pass (30 frames)',()=>GameEngine.profStart()], ['Clear shots',()=>{ GameEngine.balls=[]; }], ['Apply climate (materials + plants)',()=>GameEngine.applyClimate(state.game_engine.fx,true)],
@@ -572,7 +577,7 @@ GE_PROG.tDepth=()=>geProgram(`#version 300 es
         precision highp float; in vec3 vP; out vec4 o; void main(){ o=vec4(0.); }`,GE_TVS);
 
 GE_PROG.terrain=()=>geProgram(GE_HEAD+`in vec3 vP; layout(location=0) out vec4 o0; ${GE_COMMON}
-        uniform sampler2D uT,uW,uSh,uPlants,uPlants2; uniform vec4 uMA[${GE_NL}],uMB[${GE_NL}],uPal[${GE_NL}],uBrush; uniform vec4 uSw; uniform float uBeachH,uRockS,uSnowH,uBlend,uBlendN,uCaust,uWetI,uClipY; uniform float uOcOn;
+        uniform sampler2D uT,uW,uSh,uPlants,uPlants2; uniform vec4 uMA[${GE_NL}],uMB[${GE_NL}],uPal[${GE_NL}],uBrush; uniform vec4 uSw; uniform vec2 uMacro; uniform float uBeachH,uRockS,uSnowH,uBlend,uBlendN,uCaust,uWetI,uClipY; uniform float uOcOn;
 #ifdef GE_FFTSEA
         uniform highp sampler2DArray uFG; uniform vec4 uFL;
 #endif
@@ -677,6 +682,8 @@ GE_PROG.terrain=()=>geProgram(GE_HEAD+`in vec3 vP; layout(location=0) out vec4 o
             swF=clamp(front*(.45+.9*lace)+swS*(ph<.3?.22*lace:.5*smoothstep(.45,.8,strk)*(1.-up)*up*2.),0.,1.)*smoothstep(.02,.1,sh.g);
             wet=max(wet,max(swS,(1.-smoothstep(uSw.x*.75,uSw.x*1.35+.2,hsw+(nz-.5)*.3))*.9)); }
           col*=1.-.42*wet*(1.-uOcOn*smoothstep(0.,.3,du)); ro=mix(ro,.06,wet); if(swS>0.) col=mix(col,col*vec3(.72,.9,.94),swS*.6);
+          if(uMacro.x>0.&&du<=.01){ float mv=noise(vec3(vP.xz*.0032,7.1))*.65+noise(vec3(vP.xz*.013,3.3))*.35, mh=noise(vec3(vP.xz*.0021,11.7));   /* the satellite look: wide patches of drier, greener, redder ground over the land */
+            col*=max(vec3(.3),1.+uMacro.x*((mv-.5)*vec3(.55,.42,.3)+(mh-.5)*vec3(.12,-.2,.08))); }
           ${GE_PRINT_MAIN}int ci; float shd=geShadow(vP,n,ci)*prS, nl=max(dot(n,uSunL),0.); vec3 sun=uSunC*nl*shd+geSpot(vP,n);
           vec3 ambK=vec3(1.), ambW=mix(uAmbG,uAmbS,n.y*.5+.5);
 #ifdef GE_FFTSEA
@@ -688,6 +695,9 @@ GE_PROG.terrain=()=>geProgram(GE_HEAD+`in vec3 vP; layout(location=0) out vec4 o
           if(du>.03&&uOcOn<.5){ vec2 cp=vP.xz*.55; float ca=noise(vec3(cp+uTime*.35,uTime*.5)), cb=noise(vec3(cp*1.7-uTime*.3+4.,uTime*.4)); sun*=1.+pow(max(1.-abs(ca-cb)*2.,0.),8.)*uCaust*3.*exp(-du*.2)*smoothstep(.03,.5,du); }
           { vec3 dn=fwidth(n); ro=min(1.,sqrt(ro*ro+min(2.*dot(dn,dn),.18))); }   /* specular anti-aliasing: a surface that turns within the pixel cannot glint sharper than that */
           float spec=pow(max(dot(n,normalize(uSunL-V)),0.),mix(12.,160.,1.-ro))*(1.-ro)*(1.-ro)*.6*nl*shd;   /* dry ground barely glints; wet ground shines */
+          if(uMacro.y>0.&&du<=.01){ float gd=length(vP-uEye); if(gd<70.){ vec3 gc=floor(vP*24.); float gr=fract(sin(dot(gc,vec3(12.9898,78.233,37.719)))*43758.5453);   /* glints: a few grains in each patch face the sun just so */
+            vec3 gn=normalize(vec3(fract(gr*7.13),fract(gr*3.71)+.6,fract(gr*5.37))-vec3(.5,.5,.5)); float lum=dot(col,vec3(.3,.6,.1));
+            spec+=pow(max(dot(gn,normalize(uSunL-V)),0.),900.)*step(.55,gr)*uMacro.y*40.*nl*shd*(1.-wet)*smoothstep(.12,.35,lum)*(1.-smoothstep(25.,70.,gd))*(1.-smoothstep(.35,.6,slope)); } }
           float t3=tx*3., ao=clamp(1.-((texture(uT,uc-vec2(t3,0.)).r+texture(uT,uc+vec2(t3,0.)).r+texture(uT,uc-vec2(0.,t3)).r+texture(uT,uc+vec2(0.,t3)).r)*.25-t.r)/(cell*3.)*1.5,.4,1.); ao*=mix(1.,rl.z,uRelO);
           vec3 lit=col*(sun*mix(1.,ao,.35)+ambW*ao)+uSunC*spec*ambK; if(prW>0.) lit+=uAmbS*1.4*prW*(.03+.97*pow(1.-max(dot(n,-V),0.),5.));   /* water seeped into a print mirrors the sky */
           if(uAnime>0.&&du<=.01){ vec3 W=geCelWhite(uSunC,uAmbS,uSunL); lit=mix(lit,geCelBands(lit,max(W.r,max(W.g,W.b)),5.),uAnime); }   /* the anime look: flat bands above the water */ bool fin=uView==0||uView==7;
@@ -855,7 +865,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='110';   /* stamped by tools/release.py */
+const PE_VERSION='111';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -1602,7 +1612,7 @@ Object.assign(GameEngine,{
     const lb=P.meshRes==='Half (128)'?1:0, LV=F.tlod!==false&&P.meshLod!==false&&geoOn?this.meshLod(P,eye,fov,lb):null, BL=LV?this.bk.lvU:ZBL; this.lvOn=!!LV;   /* terrain detail levels per bucket (null: one spacing for all) */
     const UW=this.uwU(P,eye), ocU=(typeof OcSurf!=='undefined'&&geoOn&&OcSurf.active(P))?OcSurf.light(L,sunC,ambS):{uOcOn:0,uAnime:0};   /* the ocean surface on: every shader lights what is under water the sea demo's way */
     const U={...G0(),...SU,...this.oceanU(P),...UW,...ocU,uSpM:SM||ID4,uSpSh:SM?1:0,uWx:{tex:csR?CloudSurf.tWeather:RF.dummy2D().tex},uCSp:[ck,P.cloudShadow,P.coverage],...this.cloudShadowU(P,csR,L,HW2,ck,cwind),uCSo:[cwind*Math.cos(.336),cwind*Math.sin(.336)],...this.mats(P),...FXR.csmU(this.atlas,{mats:this.shC,splits:csm.splits},NC,P.pcf,ID4),uLodD:F.shaderLod,uTS:this.texScale(P),uSw:this.swashU(P,wk,D),uSh:this.Sh.read,uStride:{i:stride},uEye:eye,uCamF:cam.f,uCR:cam.r,uCU:cam.u,uAspect:aspect,uZoom:zoom,uSunL:L,uSunC:sunC,uAmbS:ambS,uAmbG:ambG,uFogC:fogC,uFog:P.fog*.0012*(1-atmK),uFogH:PN?P.hazeH:0,uBendR:Rp,
-      uSea:0,uSeaOn:this.baseWater?1:0,uBias:P.bias,uExp:P.exposure,uSkyF:this.skyF,uSkyMode:{i:skyMode},uBeachH:P.beachH,uRockS:P.rockSlope,uRel:{tex:this.relT},uRelM:{tex:this.relMT},uRelK:P.relief,uRelO:P.occlusion,uRelS:P.scree,uSnowH:P.snowH,uBlend:P.blend,uBlendN:P.blendN,uSteep:{i:P.steepRock?1:0},uHB:P.texBlend,uBump:P.texBump,uNrm:P.texNormal,uPar:P.parallax,uWetI:P.wet,uCaust:P.caustics,
+      uSea:0,uSeaOn:this.baseWater?1:0,uBias:P.bias,uExp:P.exposure,uSkyF:this.skyF,uSkyMode:{i:skyMode},uBeachH:P.beachH,uMacro:[P.macroVar??.5,P.glints??.6],uRockS:P.rockSlope,uRel:{tex:this.relT},uRelM:{tex:this.relMT},uRelK:P.relief,uRelO:P.occlusion,uRelS:P.scree,uSnowH:P.snowH,uBlend:P.blend,uBlendN:P.blendN,uSteep:{i:P.steepRock?1:0},uHB:P.texBlend,uBump:P.texBump,uNrm:P.texNormal,uPar:P.parallax,uWetI:P.wet,uCaust:P.caustics,
       uView:{i:view},uBrush:[this.brush[0],this.brush[1],P.brushR,clamp(1.6-bt,0,1)],uPlants:{tex:this.plT},uPlants2:{tex:this.plT2},uClip:{i:0},uClipY:0,uVP:VP,uBake:{i:0},uMac:{tex:RF.dummy2D().tex},uMacD:[0,1,0],uGB:[.35,0],...this.prU(P),uBL:{u4:BL},uNz:{tex:this.noiseTex(),d3:1},uUnder:this.uw&&this.uw.under?1:0,uPom:P.groundPom===GE_POM[2]?0:P.groundPom===GE_POM[1]?1:(F.pomOn?1:0)}; this.pomOn=!!U.uPom; this.swH=U.uSw[0];
     this.nzOn=P.groundNoise===GE_NZ[1]||(P.groundNoise!==GE_NZ[2]&&!this.softGL()); GE_VF=[U.uSpP&&U.uSpP[3]>0?'':'NOSPOT',csR?'':'NOCLOUDSH',U.uFD?'FFTSEA':'',U.uPr?'PRINTS':'',this.nzOn?'NZTEX':''].filter(Boolean).join(',');   /* features off for this whole frame: their code is compiled out (see geUse) */
     this.macTick(P,U,fin); this.wxApply(P,U);   /* weather: haze and a dimmer sun */
@@ -6574,6 +6584,87 @@ class ColourGrade extends PESystem { static key='grade'; static needs=[];
 }
 
 /* =====================================================================
+   Predator Engine · living ecosystem (living/pe_fauna.js): class FaunaSystem (Fauna). One system for the life that moves around the world: gulls over the coast and
+   the land by day (or paper planes), bats round the woods at dusk and at night, and schools of fish under the sea. Each flock follows a leader along a smooth,
+   wandering loop; every animal trails the leader by its own delay and keeps its own offset, so the group streams and swirls like a real flock or school.
+   All of it is worked out in the vertex shader from the time and the animal's number: no simulation on the CPU, one instanced draw per kind of animal.
+   Spawned by time of day (birds by day, bats at dusk and at night), weather (fewer birds in rain, none in a storm), place (gulls over the coast, bats by the
+   biggest forest, fish where the sea is deep enough, near the camera) and capped per tier. Settings: the Wildlife group.
+     Fauna.report()   what is out now: kinds, counts, where
+   Needs: tiers. Reaches the old engine object (R.engine) for the ground height, the bookmarks' named places and the frame. Draws into the scene before the water,
+   so the sea refracts the fish and the under-water fog covers them. Cost: a few thousand small triangles; nothing when no animal is out.
+   ===================================================================== */
+const GEF_KINDS={bird:0,plane:1,bat:2,fish:3};
+const GEF_VS=`#version 300 es
+  precision highp float; precision highp int; uniform mat4 uVP; uniform float uTime; uniform vec4 uC,uP,uK;   /* uC = flock centre and loop radius; uP = loop speed, height range, spread, phase; uK = kind, count, size, wingbeats a second */
+  ${GE_BEND} out vec3 vP; out vec3 vN; out float vShade, vTip;
+  float fh(float n){ return fract(sin(n*12.9898+4.1414)*43758.5453); }
+  /* the leader's loop round the centre: a wandering figure of eight that rises and dips */
+  vec3 lead(float t){ float w=uP.x; return uC.xyz+vec3(cos(w*t)*uC.w+.35*uC.w*sin(w*t*2.3+uP.w), sin(w*t*1.7+uP.w)*uP.y, sin(w*t)*uC.w*.62+.3*uC.w*cos(w*t*1.4)); }
+  void main(){ int id=gl_InstanceID, v=gl_VertexID; float s=float(id)+1., kind=uK.x, lag=fh(s)*2.6+fh(s+7.)*1.2, t=uTime-lag;
+    vec3 p0=lead(t), p1=lead(t+.05), dir=normalize(p1-p0+1e-5);
+    vec3 off=(vec3(fh(s+1.),fh(s+2.),fh(s+3.))-.5)*uP.z*vec3(1.,.5,1.); off+=vec3(sin(uTime*.7+s),sin(uTime*1.1+s*1.3)*.5,cos(uTime*.9+s*.7))*uP.z*.08;   /* its place in the group, drifting a little */
+    if(kind>2.5) off.y=min(off.y,0.);
+    vec3 pos=p0+off, rt=normalize(cross(dir,vec3(0.,1.,0.))+1e-5), up=cross(rt,dir); float sz=uK.z*(.8+.4*fh(s+5.));
+    /* the body: 4 triangles. Birds and bats: a body and two flapping wings; paper planes: two folded wings, no flap; fish: a body and a tail that sways */
+    float ph=uTime*uK.w*6.2832*(.9+.2*fh(s+9.))+s, fl=sin(ph); vec3 L;
+    if(kind<2.5){ const vec3 B[12]=vec3[12](vec3(0.,0.,.6),vec3(-.08,0.,-.4),vec3(.08,0.,-.4), vec3(0.,0.,.6),vec3(.08,0.,-.4),vec3(0.,.02,-.3),
+        vec3(-.08,0.,.15),vec3(-1.,0.,-.2),vec3(-.08,0.,-.25), vec3(.08,0.,.15),vec3(1.,0.,-.2),vec3(.08,0.,-.25));
+      L=B[v]; if(v>=6){ float side=v<9?-1.:1., tip=abs(L.x)>.5?1.:0.; if(kind>.5&&kind<1.5){ L.y=abs(L.x)*.18; } else { float f=kind>1.5?fl*.9:fl*.7; L.y+=tip*f*.9; L.x*=1.-tip*abs(f)*.25; } } }
+    else { const vec3 F[12]=vec3[12](vec3(0.,0.,.5),vec3(0.,.12,0.),vec3(0.,0.,-.35), vec3(0.,0.,.5),vec3(0.,0.,-.35),vec3(0.,-.1,0.),
+        vec3(0.,0.,-.35),vec3(0.,.12,-.6),vec3(0.,-.12,-.6), vec3(0.,.05,.1),vec3(0.,0.,-.35),vec3(0.,-.05,.1));
+      L=F[v]; L.x+=sin(ph*.5)*.12*(-L.z); }   /* the tail sways more than the head */
+    vec3 wp=pos+(rt*L.x+up*L.y+dir*L.z)*sz; vP=wp; vN=normalize(up+rt*(L.x*.1)); vShade=fh(s+11.); vTip=kind<2.5?abs(L.x):0.;
+    gl_Position=uVP*vec4(geBend(wp),1.); }`;
+const GEF_FS=()=>GE_HEAD+`in vec3 vP; in vec3 vN; in float vShade, vTip; layout(location=0) out vec4 o0; ${GE_COMMON} uniform vec4 uK; uniform vec3 uAlb;
+  void main(){ float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist, n=normalize(vN); if(dot(n,V)>0.) n=-n; int ci; float sh=geShadow(vP,n,ci), nl=max(dot(n,uSunL),0.)*.8+.2;
+    vec3 alb=uAlb*(.85+.3*vShade)*(uK.x<.5?1.-.7*smoothstep(.6,.95,vTip):1.), c=alb*(uSunC*nl*sh+mix(uAmbG,uAmbS,.6));
+    if(uK.x>2.5){ vec3 H=normalize(uSunL-V); c+=uSunC*pow(max(dot(n,H),0.),40.)*.6*sh; }   /* fish: a silver glint */
+    o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`;
+/* animals out per kind, by tier */
+const GEF_CAP={'Extra Low':[16,12,30],'Low':[24,16,50],'Medium':[36,24,80],'High':[56,32,120],'Extra High':[72,40,160],'Super':[96,48,220]};
+class FaunaSystem extends PESystem { static key='fauna'; static needs=['tiers'];
+  constructor(){ super('living.fauna',{label:'Living ecosystem: birds, bats, fish',file:'living/pe_fauna.js',groups:['Wildlife'],isOn:P=>(P.wildlife??1)>0}); this.prog=null; this.failed=''; this.out=[]; this.drawn=0; }
+  init(R){ this.R=R; const F=this;
+    Object.assign(GameEngine,{ passFauna(X){ F.draw(this,X); } });
+    Predator.pass({fn:'passFauna',sys:'living.fauna',label:'birds, bats, fish',reads:'P g geoOn',makes:'',at:105});
+    R.commands.on('fauna',()=>this.report(),'what animals are out'); GE.fauna=()=>this.report(); }
+  /* who is out this frame, and where */
+  plan(G,P){ const k=P.wildlife??1, out=[]; if(!(k>0)||!G.HW) return out; const cap=GEF_CAP[this.R.tiers.now]||GEF_CAP.Medium, se=G.sunEl??.5, day=se>.02, dusk=se<.12;
+    const wx=String(P.weather||'Off'), storm=/Storm|Thunder|Hurricane/i.test(wx), rain=/Rain|Drizzle|Snow|Sleet|Monsoon/i.test(wx);
+    const A=n=>G.bmAnchor?G.bmAnchor(n):{x:0,z:0}, gh=(x,z)=>Math.max(G.hAt(x,z),G.baseWater?0:-1e9), eye=G.eye||[0,0,0];
+    if(day&&!storm){ const n=Math.round(cap[0]*k*(rain?.4:1)), kind=P.flock===GE_FLOCKS[1]?GEF_KINDS.plane:GEF_KINDS.bird;
+      const sh=A('shore'); if(sh) out.push({kind,n:Math.ceil(n*.6),c:[sh.x,gh(sh.x,sh.z)+34,sh.z,70],p:[.11,9,14,1.3],size:kind===1?.5:.7,beat:kind===1?0:2.6,alb:kind===1?[.9,.9,.86]:[.78,.78,.76]});
+      const fx=Math.round(eye[0]/120)*120+60, fz=Math.round(eye[2]/120)*120-40; out.push({kind,n:Math.floor(n*.4),c:[fx,gh(fx,fz)+46,fz,90],p:[.08,12,18,4.1],size:kind===1?.5:.65,beat:kind===1?0:2.3,alb:kind===1?[.9,.9,.86]:[.72,.72,.7]}); }
+    if(dusk&&!storm){ const fo=A('forest'); if(fo) out.push({kind:GEF_KINDS.bat,n:Math.round(cap[1]*k),c:[fo.x,gh(fo.x,fo.z)+18,fo.z,28],p:[.42,6,10,2.2],size:.32,beat:9,alb:[.06,.05,.05]}); }
+    if(G.baseWater){ const cx=Math.round(eye[0]/30)*30, cz=Math.round(eye[2]/30)*30, bed=G.hAt(cx,cz), wl=G.waterAt?G.waterAt(cx,cz):0;   /* a school round the nearest 30 m mark, where the sea is deep enough */
+      if(bed<-5&&eye[1]<12) out.push({kind:GEF_KINDS.fish,n:Math.round(cap[2]*k),c:[cx,Math.max(bed+2.5,Math.min(-2.5,bed*.4)),cz,9],p:[.32,1.2,5,.7],size:.28,beat:1.4,alb:[.55,.62,.7]}); }
+    return out; }
+  draw(G,X){ const {P,g,geoOn,VP,U}=X; this.drawn=0; if(!geoOn||!g||P.onWildlife===false) return; this.out=this.plan(G,P); if(!this.out.length) return;
+    if(!this.prog&&!this.failed){ try{ this.prog=geProgram(GEF_FS(),GEF_VS); }catch(e){ this.failed=String(e&&e.message||e).slice(0,500); if(typeof PELog!=='undefined') PELog.add('wildlife shader',this.failed); } }
+    if(!this.prog) return; target(g); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND); gl.bindVertexArray(emptyVAO);
+    for(const f of this.out){ geUse(this.prog,{...U,uVP:VP,uTime:G.time,uC:f.c,uP:f.p,uK:[f.kind,f.n,f.size,f.beat],uAlb:f.alb}); gl.drawArraysInstanced(gl.TRIANGLES,0,12,f.n); this.drawn+=f.n; }
+    gl.bindVertexArray(quadVAO); if(G.pm) G.pm('birds, bats, fish'); }
+  report(){ return {out:this.out.map(f=>({kind:Object.keys(GEF_KINDS)[f.kind],n:f.n,at:f.c.slice(0,3).map(v=>Math.round(v))})),drawn:this.drawn,failed:this.failed}; }
+}
+
+/* =====================================================================
+   Predator Engine · accessibility (gui/pe_access.js): class AccessSystem (Access). Text size: the panel, the readouts, the top bar and the debug box are scaled
+   together (CSS zoom), so they can be read on a small phone or from across the room. Put back to normal when you leave the engine. The colour-blind help is the
+   renderer's colour grade (renderer/pe_grade.js, setting "cblind"). Settings: uiText (GUI group). Command: text <size>.
+   ===================================================================== */
+const GE_UI_IDS=['panel','hud','top','dbg'];
+class AccessSystem extends PESystem { static key='access'; static needs=[];
+  constructor(){ super('gui.access',{label:'Accessibility: text size',file:'gui/pe_access.js',groups:['Tool']}); this.k=1; }
+  init(R){ const A=this, G=R.engine;
+    Predator.step('gui.access','text size of the panel and readouts',function(dt,t,P){ A.frame(P); },108);
+    const d0=G.dispose; G.dispose=function(){ A.apply(1); return d0.apply(this,arguments); };   /* leaving the engine (or a resize) puts it back; the next frame sets it again */
+    R.commands.on('text',k=>GE.set({uiText:+k}),'text <size>: text size of the panel and readouts (1 = normal)'); }
+  frame(P){ const k=Math.max(.7,Math.min(2,+(P.uiText??1)||1)); if(Math.abs(k-this.k)>1e-3) this.apply(k); }
+  apply(k){ this.k=k; if(typeof document==='undefined') return; for(const id of GE_UI_IDS){ const e=document.getElementById(id); if(e) e.style.zoom=k===1?'':String(k); } }
+}
+
+/* =====================================================================
    Predator Engine · core · the command channel (core/pe_commands.js): class CommandSystem (Cmd). One way in for a script, another page, a tuning app or a live
    session to change the scene while it runs. Every system signs in its own commands in its init; every GE.* call is a command too (ge.<name>).
      Cmd.on(name, fn, help)        sign in a command (systems do this in init, through R.commands)
@@ -6640,7 +6731,9 @@ const Sea=Predator.make(SeaSim);            /* sea state and wave simulation */
 const Boat=Predator.make(SeaBoat);          /* the patrol boat */
 const BoatWake=Predator.make(SeaWake);      /* the wake behind the boat (a wave simulation in a window that follows it) */
 const OcSurf=Predator.make(OceanSurface);    /* the one sea surface (camera-following mesh, the sea demo's shading) */
-const Grade=Predator.make(ColourGrade);      /* colour grading and colour-blind help (a look-up table for the post pass) */
+const Grade=Predator.make(ColourGrade);
+const Fauna=Predator.make(FaunaSystem);
+const Access=Predator.make(AccessSystem);      /* colour grading and colour-blind help (a look-up table for the post pass) */
 const Lens=Predator.make(CameraLens);        /* the walking camera and the lens presets */
 const SeaSprayFx=Predator.make(SeaSpray);   /* spray, splashes, marine snow and dive bubbles */
 Predator.wire(GameEngine);

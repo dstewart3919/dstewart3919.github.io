@@ -65,3 +65,8 @@ Rules:
 
 ## Order of the move
 Driven by `SYSTEMS.md`: the system with the most writes from outside first (terrain, then water, then vegetation), because writes are what make a system unsafe to change alone.
+
+## Added in v111
+- `living/` — the living ecosystem (`pe_fauna.js`, Fauna): birds or paper planes by day, bats at dusk and night by the forest, fish schools under the sea. Its panel group is Wildlife (`living/settings.js`).
+- `gui/pe_access.js` (Access) — text size of the panel and readouts (setting `uiText`, command `text`).
+- Ground colour variation (`macroVar`) and sun glints in sand and snow (`glints`) are in the terrain shader, set from the Mapping rules group.

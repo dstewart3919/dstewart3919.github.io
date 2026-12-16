@@ -108,6 +108,12 @@ worldgen: the part of  that belongs to this system
 Top-level names: `GE_SET_CLIMATE`, `GE_SET_EROSION_RELIEF`, `GE_SET_WORLD`
 
 
+## `engine/living/settings.js` — 0 KB
+living: the part of  that belongs to this system
+
+Top-level names: `GE_FLOCKS`, `GE_SET_WILDLIFE`
+
+
 ## `engine/core/core2.js` — 4 KB
 core: the part of ge_core.js that belongs to this system
 
@@ -123,7 +129,7 @@ renderer: the part of  that belongs to this system
 sky: the part of  that belongs to this system
 
 
-## `engine/terrain/shaders.js` — 23 KB
+## `engine/terrain/shaders.js` — 24 KB
 terrain: the part of  that belongs to this system
 
 Top-level names: `GE_TVS`
@@ -974,6 +980,27 @@ renderer: the part of  that belongs to this system
 - `shift(c,ci)` 
 - `bake(gi,ci)` 
 
+## `engine/living/pe_fauna.js` — 7 KB
+living: the part of  that belongs to this system
+
+Top-level names: `GEF_CAP`, `GEF_FS`, `GEF_KINDS`, `GEF_VS`
+
+- `constructor()` 
+- `init(R)` 
+- `plan(G,P)` 
+- `draw(G,X)` 
+- `report()` 
+
+## `engine/gui/pe_access.js` — 1 KB
+gui: the part of  that belongs to this system
+
+Top-level names: `GE_UI_IDS`
+
+- `constructor()` 
+- `init(R)` 
+- `frame(P)` 
+- `apply(k)` 
+
 ## `engine/core/pe_commands.js` — 5 KB
 core: the part of  that belongs to this system
 
@@ -987,7 +1014,7 @@ core: the part of  that belongs to this system
 ## `engine/main.js` — 2 KB
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 
-Top-level names: `Assets`, `Boat`, `BoatWake`, `Cmd`, `Grade`, `Lens`, `Models`, `OcSurf`, `PELog`, `Sea`, `SeaSprayFx`, `Sound`, `Spatial`, `Tiers`
+Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `Cmd`, `Fauna`, `Grade`, `Lens`, `Models`, `OcSurf`, `PELog`, `Sea`, `SeaSprayFx`, `Sound`, `Spatial`, `Tiers`
 
 
 ## `new_effects68.js` — 7 KB
