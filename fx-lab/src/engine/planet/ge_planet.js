@@ -20,21 +20,25 @@ const GPL={
   rot(q,v,R,sg=1){ const s=Math.hypot(q[0],q[2]); if(!R||s<1e-9) return [v[0],v[1],v[2]]; const th=sg*s/R, c=Math.cos(th), sn=Math.sin(th), dx=q[0]/s, dz=q[2]/s, a=v[0]*dx+v[2]*dz, b=v[1], a2=a*c+b*sn, b2=-a*sn+b*c; return [v[0]+(a2-a)*dx,b2,v[2]+(a2-a)*dz]; },
   rotInv(q,v,R){ return GPL.rot(q,v,R,-1); }
 };
-Object.assign(GameEngine,{
+class PlanetSystem extends PESystem { static key='planet'; static needs=[];
+  constructor(){ super('planet',{label:'Planet and space',file:'planet/ge_planet.js',groups:['Planet']}); this.res=null; this.pcam=null; this.bendR=null; }
+  isOn(P){ return P.planet!==false&&P.onPlanet!==false; }
+  /* the engine's old names go on working: they read and call through to this system */
+  init(R){ this.R=R; this.G=R.engine; Predator.expose(this.G,this,{"pcam": "pcam", "bendR": "bendR", "pn": "res"},{"planetCam": "cam", "planetInit": "build", "atmoParams": "atmoParams", "planetBake": "bake", "planetDraw": "draw", "atmoDraw": "atmoDraw"}); }
   /* The frame's camera placed on the planet. Player and fly cameras are bent like everything else; the orbit camera circles its target in straight lines, and as it pulls
      back past about half a radius it turns to look at the planet's centre, so the whole globe comes into view. Returns null when the world is flat. */
-  planetCam(P,eye,ta,a,el){ if(!P.planet){ if(this.bendR){ this.bendR=0; this.bkDirty=true; this.obSig=''; } this.pcam=null; return null; }
-    const R=P.planetR*1000; if(R!==this.bendR){ this.bendR=R; this.bkDirty=true; this.obSig=''; }
-    const Y=this.ply, free=(Y&&(Y.on||Y.fly))||this.rigFree; let eyeB, taB, upB;   /* rigFree: a car camera rig places the eye (ge_cams.js) */
-    if(free){ eyeB=GPL.bend(eye,R); taB=GPL.bend(ta,R); upB=GPL.rot(eye,this.camUp||[0,1,0],R); }
-    else { const tf=[P.tx,Math.max(this.hAt(P.tx,P.tz),this.baseWater?0:-1e4)+2+(P.ty||0),P.tz], T=GPL.bend(tf,R), d=P.camDist, ob=GPL.rot(tf,[Math.sin(a)*Math.cos(el)*d,Math.sin(el)*d,Math.cos(a)*Math.cos(el)*d],R); eyeB=[T[0]+ob[0],T[1]+ob[1],T[2]+ob[2]];
-      const eF=GPL.unbend(eyeB,R), g=Math.max(this.hAt(eF[0],eF[2]),this.baseWater?0:-1e4)+2.5; if(eF[1]<g){ eF[1]=g; eyeB=GPL.bend(eF,R); }
+  cam(P,eye,ta,a,el){ if(!P.planet){ if(this.bendR){ this.bendR=0; this.G.bkDirty=true; this.G.obSig=''; } this.pcam=null; return null; }
+    const R=P.planetR*1000; if(R!==this.bendR){ this.bendR=R; this.G.bkDirty=true; this.G.obSig=''; }
+    const Y=this.G.ply, free=(Y&&(Y.on||Y.fly))||this.G.rigFree; let eyeB, taB, upB;   /* rigFree: a car camera rig places the eye (ge_cams.js) */
+    if(free){ eyeB=GPL.bend(eye,R); taB=GPL.bend(ta,R); upB=GPL.rot(eye,this.G.camUp||[0,1,0],R); }
+    else { const tf=[P.tx,Math.max(this.G.hAt(P.tx,P.tz),this.G.baseWater?0:-1e4)+2+(P.ty||0),P.tz], T=GPL.bend(tf,R), d=P.camDist, ob=GPL.rot(tf,[Math.sin(a)*Math.cos(el)*d,Math.sin(el)*d,Math.cos(a)*Math.cos(el)*d],R); eyeB=[T[0]+ob[0],T[1]+ob[1],T[2]+ob[2]];
+      const eF=GPL.unbend(eyeB,R), g=Math.max(this.G.hAt(eF[0],eF[2]),this.G.baseWater?0:-1e4)+2.5; if(eF[1]<g){ eF[1]=g; eyeB=GPL.bend(eF,R); }
       const k=geSS(.4*R,2.5*R,d); taB=[T[0]*(1-k),T[1]+(-R-T[1])*k,T[2]*(1-k)]; upB=GPL.rot(tf,[0,1,0],R);
       const f0=V3.nrm(V3.sub(taB,eyeB)); if(Math.abs(V3.dot(f0,upB))>.995) upB=GPL.rot(tf,[-Math.sin(a),0,-Math.cos(a)],R); }
     const f=V3.nrm(V3.sub(taB,eyeB)), r=V3.nrm(V3.crs(f,upB)), u=V3.crs(r,f), eF=GPL.unbend(eyeB,R);
-    return this.pcam={R,eyeB,taB,upB,camB:{ro:eyeB,f,r,u},eye:eF,cam:{ro:eF,f:GPL.rotInv(eF,f,R),r:GPL.rotInv(eF,r,R),u:GPL.rotInv(eF,u,R)},alt:Math.max(eF[1],1),dist0:Math.hypot(eyeB[0],eyeB[1],eyeB[2])}; },
+    return this.pcam={R,eyeB,taB,upB,camB:{ro:eyeB,f,r,u},eye:eF,cam:{ro:eF,f:GPL.rotInv(eF,f,R),r:GPL.rotInv(eF,r,R),u:GPL.rotInv(eF,u,R)},alt:Math.max(eF[1],1),dist0:Math.hypot(eyeB[0],eyeB[1],eyeB[2])}; }
 
-  planetInit(){ if(this.pn) return;
+  build(){ if(this.res) return;
     const cube8=size=>{ const lv=Math.round(Math.log2(size))+1, tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_CUBE_MAP,tex); gl.texStorage2D(gl.TEXTURE_CUBE_MAP,lv,gl.RGBA8,size,size);
       gl.texParameteri(gl.TEXTURE_CUBE_MAP,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_CUBE_MAP,gl.TEXTURE_MAG_FILTER,gl.LINEAR); for(const k of ['TEXTURE_WRAP_S','TEXTURE_WRAP_T','TEXTURE_WRAP_R']) gl.texParameteri(gl.TEXTURE_CUBE_MAP,gl[k],gl.CLAMP_TO_EDGE);
       const faces=[0,1,2,3,4,5].map(i=>{ const fb=gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,fb); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_CUBE_MAP_POSITIVE_X+i,tex,0); return {fb,w:size,h:size}; });
@@ -172,24 +176,24 @@ Object.assign(GameEngine,{
           col+=stars(rd,px)*(1.-smoothstep(.012,.1,dot(inS,vec3(.3,.6,.1))));
           col+=uSunSpace*(smoothstep(rs+px,rs-px,a)*(1.-.55*(1.-sqrt(max(1.-a*a/(rs*rs),0.))))*24.+exp(-a/.01)*.5+exp(-a/.05)*.06);   /* the sun: a limb-darkened disc, very bright (it blooms), and a thin corona */ }
         o=vec4(mix(sc.rgb,col*Tt+inS,uAtmK),sc.a); }`);
-    this.pn={gen,lut,prog,atmo,land:cube8(512),cloud:cube8(512),trans:fbo(256,64,{fmt:FULL,filter:gl.LINEAR}),sig:'',lsig:''}; },
+    this.res={gen,lut,prog,atmo,land:cube8(512),cloud:cube8(512),trans:fbo(256,64,{fmt:FULL,filter:gl.LINEAR}),sig:'',lsig:''}; }
   /* the planet's air, in world units: Rayleigh scale height tied to the cloud layer's scale (Earth's 8 km in the cloud engine's metres), Mie 0.15 of that, the top at 8 heights.
      Scattering strengths are Earth's, scaled so that the air's total thickness (optical depth) is Earth's too: the colours come out the same at any size. */
-  atmoParams(P){ const HR=8000/(P.cloudScale*420/this.S)*(P.atmoScale??1), k=8000/HR; return {HR,HM:HR*.15,Ht:HR*8,BR:[5.8e-6*k,13.5e-6*k,33.1e-6*k],BM:21e-6*k,I:8}; },
-  planetBake(P,R){ const N=this.pn, A=this.atmoParams(P), sig=[P.planetSeed,R,this.S,this.baseWater].join('|'), ls=[R,A.HR].join('|'); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
+  atmoParams(P){ const HR=8000/(P.cloudScale*420/this.G.S)*(P.atmoScale??1), k=8000/HR; return {HR,HM:HR*.15,Ht:HR*8,BR:[5.8e-6*k,13.5e-6*k,33.1e-6*k],BM:21e-6*k,I:8}; }
+  bake(P,R){ const N=this.res, A=this.atmoParams(P), sig=[P.planetSeed,R,this.G.S,this.G.baseWater].join('|'), ls=[R,A.HR].join('|'); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
     if(ls!==N.lsig){ N.lsig=ls; pass(N.lut,{uAtm:[A.HR,A.HM,A.Ht,A.I],uBR:A.BR,uBM:A.BM,uPR:R},N.trans); }
     if(sig===N.sig) return; N.sig=sig;
-    for(const [cube,mode] of [[N.land,0],[N.cloud,1]]){ for(let i=0;i<6;i++){ const b=FXR.refl.faceBasis(i); pass(N.gen,{uF:b.f,uR:b.r,uU:b.u,uIsl:[0,.342,.94],uSeed:P.planetSeed*3.17,uNearR:7*this.S/R,uLandW:this.baseWater?0:1,uMode:mode},cube.faces[i]); } cube.mip(); }
-    N.bakes=(N.bakes||0)+1; },
+    for(const [cube,mode] of [[N.land,0],[N.cloud,1]]){ for(let i=0;i<6;i++){ const b=FXR.refl.faceBasis(i); pass(N.gen,{uF:b.f,uR:b.r,uU:b.u,uIsl:[0,.342,.94],uSeed:P.planetSeed*3.17,uNearR:7*this.G.S/R,uLandW:this.G.baseWater?0:1,uMode:mode},cube.faces[i]); } cube.mip(); }
+    N.bakes=(N.bakes||0)+1; }
   /* the background of the frame: sky, the sea and the planet. X = this frame's planet camera and fades. */
-  planetDraw(P,U,X,g){ this.planetInit(); this.planetBake(P,X.R); const N=this.pn, RF=FXR.refl, A=this.atmoParams(P), sp=P.cloudSpeedP??1;
-    geUse(N.prog,{...U,uRoB0:X.eyeB,uFB:X.camB.f,uRB:X.camB.r,uUB:X.camB.u,uPR:X.R,uH:X.alt,uClK:X.volK,uClFar:X.clFar,uGeo:X.geo,uOcR:(typeof OcSurf!=='undefined'&&X.geo>.75&&OcSurf.active(P))?OcSurf.reach:0,uMacOn:this.mac&&this.mac.ok?1:0,uShellH:X.shellH,uBandK:X.bandK,uAtmK:X.atmK,
-      uPlanar:X.usePl?1:0,uPl:{tex:this.pl.tex},uRes:[g.w,g.h],uRefD:X.refD,uWCol:hex2lin(P.waterCol),uWindK:X.wk,uDrift:this.time*.0012*sp,uCT:this.time*.025*sp,uCSpan:.07,uTrans:N.trans,uAtm:[A.HR,A.HM,A.Ht,A.I],uSunSpace:[2.85,2.78,2.62]});
-    RF.bindCube(N.prog,'uSkyCube',this.sky.tex,12); RF.bindCube(N.prog,'uCubeA',N.land.tex,10); RF.bindCube(N.prog,'uCubeB',N.cloud.tex,11); gl.activeTexture(gl.TEXTURE0);
-    target(g); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.ALWAYS); gl.depthMask(true); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); gl.depthFunc(gl.LEQUAL); gl.disable(gl.DEPTH_TEST); },
+  draw(P,U,X,g){ this.build(); this.bake(P,X.R); const N=this.res, RF=FXR.refl, A=this.atmoParams(P), sp=P.cloudSpeedP??1;
+    geUse(N.prog,{...U,uRoB0:X.eyeB,uFB:X.camB.f,uRB:X.camB.r,uUB:X.camB.u,uPR:X.R,uH:X.alt,uClK:X.volK,uClFar:X.clFar,uGeo:X.geo,uOcR:(typeof OcSurf!=='undefined'&&X.geo>.75&&OcSurf.active(P))?OcSurf.reach:0,uMacOn:this.G.mac&&this.G.mac.ok?1:0,uShellH:X.shellH,uBandK:X.bandK,uAtmK:X.atmK,
+      uPlanar:X.usePl?1:0,uPl:{tex:this.G.pl.tex},uRes:[g.w,g.h],uRefD:X.refD,uWCol:hex2lin(P.waterCol),uWindK:X.wk,uDrift:this.G.time*.0012*sp,uCT:this.G.time*.025*sp,uCSpan:.07,uTrans:N.trans,uAtm:[A.HR,A.HM,A.Ht,A.I],uSunSpace:[2.85,2.78,2.62]});
+    RF.bindCube(N.prog,'uSkyCube',this.G.sky.tex,12); RF.bindCube(N.prog,'uCubeA',N.land.tex,10); RF.bindCube(N.prog,'uCubeB',N.cloud.tex,11); gl.activeTexture(gl.TEXTURE0);
+    target(g); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.ALWAYS); gl.depthMask(true); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); gl.depthFunc(gl.LEQUAL); gl.disable(gl.DEPTH_TEST); }
   /* the air over everything already drawn (island geometry included, so it and the planet around it get the same haze); returns the texture that holds the result */
-  atmoDraw(P,X,src,g){ const N=this.pn, A=this.atmoParams(P);
-    pass(N.atmo,{uScene:src,uTrans:N.trans,uAtm:[A.HR,A.HM,A.Ht,A.I],uBR:A.BR,uBM:A.BM,uSunSpace:[2.85,2.78,2.62],uRoB0:X.eyeB,uFB:X.camB.f,uRB:X.camB.r,uUB:X.camB.u,uSunL:this.sunL,uPR:X.R,uZoom:X.zoom,uAspect:X.aspect,uAtmK:X.atmK,uSeed:P.planetSeed,uRes:[g.w,g.h]},g);
+  atmoDraw(P,X,src,g){ const N=this.res, A=this.atmoParams(P);
+    pass(N.atmo,{uScene:src,uTrans:N.trans,uAtm:[A.HR,A.HM,A.Ht,A.I],uBR:A.BR,uBM:A.BM,uSunSpace:[2.85,2.78,2.62],uRoB0:X.eyeB,uFB:X.camB.f,uRB:X.camB.r,uUB:X.camB.u,uSunL:this.G.sunL,uPR:X.R,uZoom:X.zoom,uAspect:X.aspect,uAtmK:X.atmK,uSeed:P.planetSeed,uRes:[g.w,g.h]},g);
     return g.T[0]; }
-});
+}
 CREDITS[0][1].push(['Game Engine planet','The flat world as a chart of a sphere (vertices bent in the vertex shader, shading kept in map coordinates), an analytic sea and planet drawn by ray and sphere per pixel, surface and clouds baked to cube maps, single-scattering atmosphere (Rayleigh and Mie, after Nishita et al. 1993, with a transmittance table after Bruneton and Neyret 2008). Written for FX Lab.','','Game Engine']);

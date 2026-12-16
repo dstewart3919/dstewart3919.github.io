@@ -438,11 +438,14 @@ Top-level names: `GPL`
 - `unbend(q,R)` 
 - `rot(q,v,R,sg=1)` 
 - `rotInv(q,v,R)` — a direction given in the map's frame at map point q -> the planet's frame (sg = -1: the other way)
-- `planetCam(P,eye,ta,a,el)` — The frame's camera placed on the planet. Player and fly cameras are bent like everything else; the orbit camer
-- `planetInit()` 
+- `constructor()` 
+- `isOn(P)` 
+- `init(R)` 
+- `cam(P,eye,ta,a,el)` — The frame's camera placed on the planet. Player and fly cameras are bent like everything else; the orbit camer
+- `build()` 
 - `atmoParams(P)` — the planet's air, in world units: Rayleigh scale height tied to the cloud layer's scale (Earth's 8 km in the c
-- `planetBake(P,R)` 
-- `planetDraw(P,U,X,g)` 
+- `bake(P,R)` 
+- `draw(P,U,X,g)` 
 - `atmoDraw(P,X,src,g)` 
 
 ## `engine/effects/ge_orbfx.js` — 53 KB
@@ -615,37 +618,47 @@ under water and the waterline: state, light under water (uwU), CPU wave height (
 - `waveJS(x,z,P,t)` 
 - `uwU(P,eye)` 
 
-## `engine/props/ge_props.js` — 14 KB
+## `engine/props/ge_props.js` — 11 KB
 sea stacks and floating buoys from sea-state-ocean (propsDraw), sea height for the physics (seaWave, seaProbe)
 
 Top-level names: `GE_PROP_VS`, `GP_ROCKS`
 
-- `propRock(pos,idx,cx,cz,R,Ht,sd)` 
-- `propMesh(pos,idx,nor)` — the outline where the sea meets it: 16 radii round the row nearest sea level (what the spray's splashes start 
-- `propsBuild(P)` 
-- `propsDraw(P,U,depth)` 
+- `constructor()` 
+- `isOn(P)` 
+- `init(R)` 
+- `rock(pos,idx,cx,cz,R,Ht,sd)` 
+- `mesh(pos,idx,nor)` — the outline where the sea meets it: 16 radii round the row nearest sea level (what the spray's splashes start 
+- `build(P)` 
+- `draw(P,U,depth)` 
+
+## `engine/water/sea_probe.js` — 4 KB
+water: the part of  that belongs to this system
+
 - `seaWave(x,z)` — the sea's height at x,z for the physics (shots float, the player swims and bobs, cameras clear the waves): the
 - `seaProbe(P,cx,cz)` 
 
-## `engine/decals/ge_prints.js` — 21 KB
+## `engine/decals/ge_prints.js` — 22 KB
 footprints from sand-snow-mud-sandbox: deformation map round the player (prTick, prFeet, prGround, prPush, prRun), terrain shader part GE_PRINT_FS / GE_PRINT_MAIN
 
 Top-level names: `GE_PRINT_FS`, `GE_PRINT_ID`, `GE_PRINT_MAIN`, `GE_PRINT_MAT`, `GE_PRINT_N`, `GE_PRINT_RELAX`, `GE_PRINT_STAMP`, `GE_PRINT_VS`
 
 - `if(prK>.002)` 
-- `prInit(ri)` 
-- `prFree()` 
-- `prTick(P,dt)` 
-- `prCentre(cx,cz)` 
-- `prGround(P,x,z)` 
-- `prFresh(x,z)` 
-- `prRect(x,z,R,pad)` 
-- `prPush(x,z,a,sz,type,depth,side,m)` 
-- `prFoot(P,x,z,fx,fz,side,mul)` 
-- `prFeet(P,dt)` 
-- `prBalls(P)` 
-- `prRun(P,dt)` 
-- `prU(P)` 
+- `constructor()` 
+- `isOn(P)` 
+- `init(R)` 
+- `alloc(ri)` 
+- `free()` 
+- `tick(P,dt)` 
+- `centre(cx,cz)` 
+- `ground(P,x,z)` 
+- `fresh(x,z)` 
+- `rect(x,z,R,pad)` 
+- `push(x,z,a,sz,type,depth,side,m)` 
+- `foot(P,x,z,fx,fz,side,mul)` 
+- `feet(P,dt)` 
+- `shots(P)` 
+- `run(P,dt)` 
+- `uniforms(P)` 
 
 ## `engine/player/play.js` — 2 KB
 player: the part of new_effects67.js that belongs to this system
@@ -1031,10 +1044,10 @@ core: the part of  that belongs to this system
 - `parse(line)` 
 - `report()` 
 
-## `engine/main.js` — 2 KB
+## `engine/main.js` — 3 KB
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 
-Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `Cmd`, `Events`, `Fauna`, `Grade`, `Lens`, `Models`, `OcSurf`, `PELog`, `Sea`, `SeaSprayFx`, `Sound`, `Spatial`, `Tiers`, `Weather`
+Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `Cmd`, `Events`, `Fauna`, `Grade`, `Lens`, `Models`, `OcSurf`, `PELog`, `Planet`, `Prints`, `Props`, `Sea`, `SeaSprayFx`, `Sound`, `Spatial`, `Tiers`, `Weather`
 
 
 ## `new_effects68.js` — 7 KB

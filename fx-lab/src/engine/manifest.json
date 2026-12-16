@@ -327,6 +327,10 @@
   "system": "props"
  },
  {
+  "file": "engine/water/sea_probe.js",
+  "system": "water"
+ },
+ {
   "file": "engine/decals/ge_prints.js",
   "system": "decals"
  },
