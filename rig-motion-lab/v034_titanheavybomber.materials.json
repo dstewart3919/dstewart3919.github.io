@@ -1,0 +1,192 @@
+{
+ "model": "v034_titanheavybomber",
+ "status": "for when material support is added to the viewer",
+ "about": "One GLB material per slot, named by its stable ID (the same IDs on every vehicle). Each carries the sheet atlas (TEXCOORD_0), the normal map, the height map for parallax occlusion mapping (extras.parallax) and the emissive map (emissiveTexture/emissiveFactor, KHR_materials_emissive_strength); faces no sheet view sees squarely use a flat patch of their part colour in the atlas strip, so nothing is smeared.",
+ "parallax": {
+  "method": "parallax-texture-generator photo path (pbr.height_map): luminance band-pass + silhouette edge fall-off",
+  "depth": 0.003,
+  "units": "share of the atlas (UV)",
+  "whiteIsHigh": true
+ },
+ "textureDir": "textures/v034_titanheavybomber/",
+ "textures": {
+  "albedo": "albedo.webp",
+  "height": "height.webp",
+  "normal": "normal.webp",
+  "emissive": "emissive.webp",
+  "emissive_mask": "emissive_mask.png"
+ },
+ "atlas": {
+  "width": 1280,
+  "height": 1472,
+  "layout": "the five-view sheet itself, plus a strip of flat part colours at the bottom"
+ },
+ "emissiveCoverage": 0.0,
+ "slots": [
+  {
+   "id": "MAT_V01_hull_paint",
+   "glbMaterial": "MAT_V01_hull_paint",
+   "triangles": 8315,
+   "description": "painted hull, armour, body panels (sheet colour where a view sees the face squarely, else the part colour)",
+   "pbr": {
+    "baseColorTexture": "albedo.webp",
+    "metallic": 0.25,
+    "roughness": 0.55,
+    "normalTexture": "normal.webp",
+    "heightTexture": "height.webp",
+    "parallaxDepth": 0.003,
+    "emissiveTexture": "emissive.webp",
+    "emissiveFactor": [
+     0,
+     0,
+     0
+    ],
+    "emissiveStrength": 0
+   }
+  },
+  {
+   "id": "MAT_V02_glass",
+   "glbMaterial": "MAT_V02_glass",
+   "triangles": 197,
+   "description": "canopy, windscreen, windows, vision blocks",
+   "pbr": {
+    "baseColorTexture": "albedo.webp",
+    "metallic": 0.0,
+    "roughness": 0.06,
+    "normalTexture": "normal.webp",
+    "heightTexture": "height.webp",
+    "parallaxDepth": 0.003,
+    "emissiveTexture": "emissive.webp",
+    "emissiveFactor": [
+     0,
+     0,
+     0
+    ],
+    "emissiveStrength": 0
+   }
+  }
+ ],
+ "sheet": "v034",
+ "name": "Titan Heavy Bomber",
+ "category": "jets",
+ "template": "tmpl_jet3",
+ "measurements": {
+  "fus_plan_w": 1.471,
+  "fus_w_rear": 0.853,
+  "wing_all": [
+   [
+    21448,
+    182,
+    0.45
+   ],
+   [
+    7203,
+    186,
+    0.46
+   ],
+   [
+    333,
+    23,
+    0.06
+   ],
+   [
+    264,
+    20,
+    0.05
+   ],
+   [
+    804,
+    26,
+    0.06
+   ],
+   [
+    230,
+    16,
+    0.04
+   ],
+   [
+    42,
+    14,
+    0.03
+   ],
+   [
+    14,
+    14,
+    0.03
+   ],
+   [
+    89,
+    20,
+    0.05
+   ],
+   [
+    20885,
+    182,
+    0.45
+   ],
+   [
+    218,
+    40,
+    0.1
+   ]
+  ],
+  "wing_dbg": [
+   [
+    1.6,
+    -3.2,
+    21448,
+    false
+   ],
+   [
+    -6.9,
+    -0.1,
+    7203,
+    true
+   ],
+   [
+    7.8,
+    -0.5,
+    804,
+    false
+   ],
+   [
+    1.4,
+    2.9,
+    20885,
+    false
+   ]
+  ],
+  "pod_thr": [
+   0.56,
+   0.96,
+   2.97
+  ],
+  "pods": [
+   [
+    5.22,
+    2.52,
+    1.26
+   ],
+   [
+    3.31,
+    2.46,
+    0.86
+   ]
+  ],
+  "wings": 4,
+  "fins": 1,
+  "fin_cant": [
+   -0.0
+  ],
+  "dihedral": [
+   -0.074,
+   -0.082
+  ],
+  "fus_w": 0.853,
+  "fus_h": 1.545,
+  "spine": 3.862,
+  "canopy": 4.173,
+  "stations": 110,
+  "glass_tris": 197
+ }
+}
