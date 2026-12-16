@@ -1,0 +1,410 @@
+{
+ "model": "v036_skylancevtol",
+ "status": "for when material support is added to the viewer",
+ "about": "One GLB material per slot, named by its stable ID (the same IDs on every vehicle). Each carries the sheet atlas (TEXCOORD_0), the normal map, the height map for parallax occlusion mapping (extras.parallax) and the emissive map (emissiveTexture/emissiveFactor, KHR_materials_emissive_strength); faces no sheet view sees squarely use a flat patch of their part colour in the atlas strip, so nothing is smeared.",
+ "parallax": {
+  "method": "parallax-texture-generator photo path (pbr.height_map): luminance band-pass + silhouette edge fall-off",
+  "depth": 0.003,
+  "units": "share of the atlas (UV)",
+  "whiteIsHigh": true
+ },
+ "textureDir": "textures/v036_skylancevtol/",
+ "textures": {
+  "albedo": "albedo.webp",
+  "height": "height.webp",
+  "normal": "normal.webp",
+  "emissive": "emissive.webp",
+  "emissive_mask": "emissive_mask.png"
+ },
+ "atlas": {
+  "width": 1280,
+  "height": 1472,
+  "layout": "the five-view sheet itself, plus a strip of flat part colours at the bottom"
+ },
+ "emissiveCoverage": 0.0,
+ "slots": [
+  {
+   "id": "MAT_V01_hull_paint",
+   "glbMaterial": "MAT_V01_hull_paint",
+   "triangles": 4603,
+   "description": "painted hull, armour, body panels (sheet colour where a view sees the face squarely, else the part colour)",
+   "pbr": {
+    "baseColorTexture": "albedo.webp",
+    "metallic": 0.25,
+    "roughness": 0.55,
+    "normalTexture": "normal.webp",
+    "heightTexture": "height.webp",
+    "parallaxDepth": 0.003,
+    "emissiveTexture": "emissive.webp",
+    "emissiveFactor": [
+     0,
+     0,
+     0
+    ],
+    "emissiveStrength": 0
+   }
+  },
+  {
+   "id": "MAT_V02_glass",
+   "glbMaterial": "MAT_V02_glass",
+   "triangles": 83,
+   "description": "canopy, windscreen, windows, vision blocks",
+   "pbr": {
+    "baseColorTexture": "albedo.webp",
+    "metallic": 0.0,
+    "roughness": 0.06,
+    "normalTexture": "normal.webp",
+    "heightTexture": "height.webp",
+    "parallaxDepth": 0.003,
+    "emissiveTexture": "emissive.webp",
+    "emissiveFactor": [
+     0,
+     0,
+     0
+    ],
+    "emissiveStrength": 0
+   }
+  }
+ ],
+ "sheet": "v036",
+ "name": "Skylance VTOL",
+ "category": "jets",
+ "template": "tmpl_jet3",
+ "measurements": {
+  "fan": [
+   -5.7211895910780655,
+   -2.141263940520446,
+   5.888475836431226
+  ],
+  "fus_plan_w": 4.314,
+  "axis_shift_max": 1.07,
+  "fus_w_rear": 1.415,
+  "prof": [
+   [
+    -8.89,
+    3.56,
+    1.04,
+    0.85
+   ],
+   [
+    -8.25,
+    3.56,
+    1.13,
+    0.93
+   ],
+   [
+    -7.51,
+    3.56,
+    1.25,
+    1.03
+   ],
+   [
+    -6.67,
+    3.56,
+    1.38,
+    1.13
+   ],
+   [
+    -5.73,
+    3.56,
+    1.53,
+    1.25
+   ],
+   [
+    -4.72,
+    3.56,
+    1.69,
+    1.38
+   ],
+   [
+    -3.63,
+    3.59,
+    1.73,
+    1.41
+   ],
+   [
+    -2.49,
+    3.62,
+    1.73,
+    1.4
+   ],
+   [
+    -1.31,
+    3.59,
+    1.73,
+    1.38
+   ],
+   [
+    -0.12,
+    3.63,
+    1.73,
+    1.37
+   ],
+   [
+    1.08,
+    3.66,
+    1.73,
+    1.36
+   ],
+   [
+    2.26,
+    3.59,
+    1.71,
+    1.36
+   ],
+   [
+    3.41,
+    3.53,
+    1.73,
+    1.36
+   ],
+   [
+    4.5,
+    3.37,
+    1.73,
+    1.36
+   ],
+   [
+    5.53,
+    3.27,
+    1.39,
+    1.36
+   ],
+   [
+    6.48,
+    3.24,
+    1.06,
+    1.26
+   ],
+   [
+    7.34,
+    3.14,
+    0.99,
+    0.99
+   ],
+   [
+    8.1,
+    3.13,
+    0.72,
+    0.69
+   ],
+   [
+    8.76,
+    3.13,
+    0.21,
+    0.21
+   ]
+  ],
+  "plan_mid": 0.0,
+  "wing_all": [
+   [
+    14257,
+    117,
+    0.32
+   ],
+   [
+    60,
+    15,
+    0.04
+   ],
+   [
+    14257,
+    117,
+    0.32
+   ],
+   [
+    60,
+    15,
+    0.04
+   ]
+  ],
+  "wing_poly": [
+   [
+    [
+     -4.1,
+     -5.8
+    ],
+    [
+     -3.2,
+     -5.9
+    ],
+    [
+     -3.1,
+     -6.4
+    ],
+    [
+     -2.1,
+     -6.5
+    ],
+    [
+     0.8,
+     -4.1
+    ],
+    [
+     0.8,
+     -3.7
+    ],
+    [
+     1.6,
+     -3.0
+    ],
+    [
+     2.6,
+     -2.8
+    ],
+    [
+     2.6,
+     0.0
+    ],
+    [
+     -5.0,
+     0.0
+    ],
+    [
+     -5.0,
+     -2.8
+    ],
+    [
+     -3.8,
+     -3.0
+    ],
+    [
+     -3.8,
+     -3.3
+    ],
+    [
+     -4.1,
+     -3.3
+    ],
+    [
+     -4.1,
+     -4.4
+    ],
+    [
+     -3.8,
+     -4.4
+    ],
+    [
+     -3.9,
+     -5.2
+    ],
+    [
+     -4.2,
+     -5.3
+    ]
+   ],
+   [
+    [
+     2.6,
+     0.0
+    ],
+    [
+     2.6,
+     2.8
+    ],
+    [
+     1.6,
+     3.0
+    ],
+    [
+     0.8,
+     3.8
+    ],
+    [
+     0.8,
+     4.2
+    ],
+    [
+     -2.1,
+     6.5
+    ],
+    [
+     -3.1,
+     6.5
+    ],
+    [
+     -3.2,
+     6.0
+    ],
+    [
+     -4.1,
+     5.8
+    ],
+    [
+     -4.2,
+     5.3
+    ],
+    [
+     -3.9,
+     5.3
+    ],
+    [
+     -3.8,
+     4.5
+    ],
+    [
+     -4.1,
+     4.5
+    ],
+    [
+     -4.1,
+     3.4
+    ],
+    [
+     -3.9,
+     3.4
+    ],
+    [
+     -3.8,
+     3.1
+    ],
+    [
+     -5.0,
+     2.8
+    ],
+    [
+     -5.0,
+     0.0
+    ]
+   ]
+  ],
+  "wing_dbg": [
+   [
+    -2.3,
+    -3.9,
+    14257,
+    false
+   ],
+   [
+    -2.3,
+    3.9,
+    14257,
+    false
+   ]
+  ],
+  "fan_r": 1.61,
+  "pods": [],
+  "fin_tip_x": 2.79,
+  "fin_tip_dy": 0.69,
+  "fin_b": [
+   0.7,
+   -0.7
+  ],
+  "wings": 2,
+  "fins": 2,
+  "fin_cant": [
+   0.0,
+   0.0
+  ],
+  "dihedral": [
+   0.0,
+   0.0
+  ],
+  "fus_w": 1.355,
+  "fus_h": 3.451,
+  "spine": 5.485,
+  "canopy": 5.822,
+  "stations": 110,
+  "glass_tris": 83
+ }
+}
