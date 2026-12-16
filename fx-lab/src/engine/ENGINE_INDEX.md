@@ -443,7 +443,7 @@ Top-level names: `GO_FS`, `GO_HEAD`
 - `constructor()` 
 - `aniso()` 
 - `setAniso()` — texture filtering across the waves follows the tier: 2x on the low tiers, 4x Medium, 8x High, 16x above
-- `init(N)` 
+- `alloc(N)` 
 - `free()` 
 - `step(P,dt)` 
 - `watch(O)` 

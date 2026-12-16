@@ -18,6 +18,7 @@ const GE_BM_STD=[
   {name:'shore', mode:GE_CAM[0], at:'shore', turn:1.25, view:{camDist:30,pitch:14}},
   {name:'shore low sun', mode:GE_CAM[0], at:'shore', turn:-.6, view:{camDist:46,pitch:9}, hour:18.4},
   {name:'sea', mode:GE_CAM[0], at:'sea', turn:.4, view:{camDist:38,pitch:8}},
+  {name:'sea fft', mode:GE_CAM[0], at:'sea', turn:.4, view:{camDist:38,pitch:8}, set:{seaModel:GE_SEAS[1],seaForce:5}},   /* the FFT ocean, so every release's picture check runs the wave simulation too (v100 shipped with it broken and no standard view showed it) */
   {name:'underwater', mode:GE_CAM[3], fly:{at:'sea',up:-3,turn:Math.PI,pitch:.05,speed:0}},
   {name:'waterline', mode:GE_CAM[3], fly:{at:'sea',up:.15,turn:Math.PI,pitch:0,speed:0}},
   {name:'forest', mode:GE_CAM[0], at:'forest', turn:.5, view:{camDist:34,pitch:12}},
