@@ -6,28 +6,15 @@ Predator Engine system folder. Files in build order (engine/manifest.json). Gene
 terrain: the part of  that belongs to this system
 
 
-## `shaders.js` (24 KB)
+## `shaders.js` (21 KB)
 terrain: the part of  that belongs to this system
 
 
-## `world.js` (25 KB)
+## `world.js` (3 KB)
 terrain: the part of ge_world.js that belongs to this system
 
-- `erode(E,size,seed,count)` — ---------- world generation ----------
-- `coastFinish(P)` — The waterline: after erosion, banks and road works, the ground within a few metres of sea level is relaxed int
-- `erodeHi(P,E,seed,old,floor)` 
 - `macTick(P,U,fin)` 
 - `macBake(P,U,res)` 
-- `climate(P)` — Two maps, kept in the spare channels of the ground-plants texture: temperature (falls with height, warm and co
-- `biomes(P,plants)` 
-- `applyClimate(P,plants)` 
-- `roadAdd(P,pts,type,w,closed,minY)` — A road is a line drawn on the map: smoothed, given an even gradient, the ground cut and filled to carry it (ne
-- `roadNear(r,reach,f)` 
-- `roadGrade(P,r)` 
-- `roadSeat(P)` 
-- `roadVerge(P,r)` 
-- `roadMesh()` 
-- `drawRoads(U)` 
 
 ## `world2.js` (1 KB)
 terrain: the part of ge_world.js that belongs to this system

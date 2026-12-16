@@ -556,23 +556,6 @@ const GE_TVS=`#version 300 es
       precision highp float; precision highp int; precision highp sampler2D; invariant gl_Position; uniform sampler2D uT; uniform mat4 uVP; ${GE_GRID} ${GE_BEND} out vec3 vP;
       void main(){ bool e; ivec2 c=geCell(e); vec2 xz=geXZ(c,e); float h=texelFetch(uT,c,0).r; if(geT>0.){ xz=mix(xz,geXZ(geC1,e),geT); h=mix(h,texelFetch(uT,geC1,0).r,geT); } vP=vec3(xz.x,h,xz.y); gl_Position=uVP*vec4(geBend(vP),1.); }`;
 
-GE_PROG.road=()=>geProgram(GE_HEAD+`in vec3 vP; in vec4 vU; in float vL,vF; layout(location=0) out vec4 o0; ${GE_COMMON} uniform sampler2D uT,uW; uniform sampler2DArray uMat,uMat2; uniform float uNrm,uPar;
-        void main(){ vec2 uc=vP.xz/uS+.5; float wd=texture(uW,uc).r; if(wd>.03&&texture(uT,uc).r+wd>vP.y+.03) discard;
-          vec3 q=vec3(vU.x,vU.y,floor(vL+.5)); vec2 tg=normalize(vU.zw); float dq=length(vP-uEye); vec3 Vq=(vP-uEye)/dq;
-          /* parallax: the lookup slides toward the eye by the surface's own height (ruts, stones and cracks stand in relief) */
-          vec2 gx=dFdx(q.xy)*.6, gy=dFdy(q.xy)*.6;   /* the road's texture is read a little sharper than the screen footprint asks (anisotropic filtering does the rest) */
-          if(dq<70.&&uPar>0.) for(int pi=0;pi<2;pi++) q.xy+=vec2(dot(-Vq.xz,vec2(-tg.y,tg.x)),dot(-Vq.xz,tg))/max(-Vq.y,.22)*min(1.,max(-Vq.y,0.)/.22)*(textureGrad(uMat,q,gx,gy).a-.5)*uPar*.03*(1.-smoothstep(35.,70.,dq));   /* at a grazing view the slide shrinks to nothing: a camera a hand's width off the road (splitter, bumper) used to see the lines smeared sideways */   /* parallax in two steps, so deep ruts and cracks stand up without smearing */
-          vec4 t=textureGrad(uMat,q,gx,gy), m=textureGrad(uMat2,q,gx,gy); vec2 nx=(m.xy*2.-1.)*uNrm; vec3 n=normalize(vec3(0.,1.,0.)+vec3(-tg.y,0.,tg.x)*nx.x+vec3(tg.x,0.,tg.y)*nx.y);
-          float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist; int ci; float sh=geShadow(vP,n,ci), nl=max(dot(n,uSunL),0.), ro=m.b; vec3 alb=pow(t.rgb,vec3(2.2))*mix(1.,m.a,.6);
-          { vec3 dn=fwidth(n); ro=min(1.,sqrt(ro*ro+min(2.*dot(dn,dn),.18))); }   /* specular anti-aliasing: a surface that turns within the pixel cannot glint sharper than that */
-          float spec=pow(max(dot(n,normalize(uSunL-V)),0.),mix(12.,160.,1.-ro))*(1.-ro)*(1.-ro)*.6*nl*sh;
-          vec3 c=alb*(uSunC*nl*sh+geSpot(vP,n)+mix(uAmbG,uAmbS,n.y*.5+.5))+uSunC*spec; o0=vec4(geFog(c*uExp,V,dist),smoothstep(0.,.06,vU.x)*smoothstep(1.,.94,vU.x)*smoothstep(0.,1.,vF)); }`,`#version 300 es
-        precision highp float; precision highp sampler2D; layout(location=0) in vec4 aP; layout(location=1) in vec4 aU; uniform sampler2D uT; uniform mat4 uVP; uniform float uS; uniform vec3 uEye; ${GE_BEND} out vec3 vP; out vec4 vU; out float vL,vF;
-        /* the ground's height exactly as the terrain mesh draws it: the same two triangles per cell, not a smooth lookup. The ribbon then never dips under a triangle it lies on */
-        float hT(vec2 xz){ float n=float(textureSize(uT,0).x); vec2 g=(xz/uS+.5)*n-.5; ivec2 c=ivec2(clamp(floor(g),0.,n-2.)); vec2 f=clamp(g-vec2(c),0.,1.);
-          float a=texelFetch(uT,c,0).r, b=texelFetch(uT,c+ivec2(1,0),0).r, d=texelFetch(uT,c+ivec2(1,1),0).r, e=texelFetch(uT,c+ivec2(0,1),0).r; return f.x>=f.y?a+(b-a)*f.x+(d-b)*f.y:a+(d-e)*f.x+(e-a)*f.y; }
-        void main(){ vec3 p=vec3(aP.x,max(hT(aP.xy),aP.z),aP.y); p.y+=.02+length(p-uEye)*.0015;   /* 2 cm (was 7): the land under a road now sits 4 cm below it (roadSeat), so the ribbon no longer has to be held clear of it, and low cameras are not left looking under its edge */ vP=p; vU=aU; vL=floor(aP.w); vF=fract(aP.w)/.49; gl_Position=uVP*vec4(geBend(p),1.); }`);
-
 GE_PROG.tDepth=()=>geProgram(`#version 300 es
         precision highp float; in vec3 vP; out vec4 o; void main(){ o=vec4(0.); }`,GE_TVS);
 
@@ -718,6 +701,24 @@ GE_PROG.terrain=()=>geProgram(GE_HEAD+`in vec3 vP; layout(location=0) out vec4 o
             lit=m*lam; }
           float bd=length(vP.xz-uBrush.xy); lit+=vec3(1.,.8,.2)*uBrush.w*(smoothstep(.07,0.,abs(bd/uBrush.z-1.))+.2*step(bd,uBrush.z*.05));
           o0=vec4(fin?geFog(lit*uExp,V,dist):lit,min(dist,4.9e4)); }`,GE_TVS);
+
+/* Predator Engine · roads · the road ribbon's shader (moved from terrain/shaders.js in v112) */
+GE_PROG.road=()=>geProgram(GE_HEAD+`in vec3 vP; in vec4 vU; in float vL,vF; layout(location=0) out vec4 o0; ${GE_COMMON} uniform sampler2D uT,uW; uniform sampler2DArray uMat,uMat2; uniform float uNrm,uPar;
+        void main(){ vec2 uc=vP.xz/uS+.5; float wd=texture(uW,uc).r; if(wd>.03&&texture(uT,uc).r+wd>vP.y+.03) discard;
+          vec3 q=vec3(vU.x,vU.y,floor(vL+.5)); vec2 tg=normalize(vU.zw); float dq=length(vP-uEye); vec3 Vq=(vP-uEye)/dq;
+          /* parallax: the lookup slides toward the eye by the surface's own height (ruts, stones and cracks stand in relief) */
+          vec2 gx=dFdx(q.xy)*.6, gy=dFdy(q.xy)*.6;   /* the road's texture is read a little sharper than the screen footprint asks (anisotropic filtering does the rest) */
+          if(dq<70.&&uPar>0.) for(int pi=0;pi<2;pi++) q.xy+=vec2(dot(-Vq.xz,vec2(-tg.y,tg.x)),dot(-Vq.xz,tg))/max(-Vq.y,.22)*min(1.,max(-Vq.y,0.)/.22)*(textureGrad(uMat,q,gx,gy).a-.5)*uPar*.03*(1.-smoothstep(35.,70.,dq));   /* at a grazing view the slide shrinks to nothing: a camera a hand's width off the road (splitter, bumper) used to see the lines smeared sideways */   /* parallax in two steps, so deep ruts and cracks stand up without smearing */
+          vec4 t=textureGrad(uMat,q,gx,gy), m=textureGrad(uMat2,q,gx,gy); vec2 nx=(m.xy*2.-1.)*uNrm; vec3 n=normalize(vec3(0.,1.,0.)+vec3(-tg.y,0.,tg.x)*nx.x+vec3(tg.x,0.,tg.y)*nx.y);
+          float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist; int ci; float sh=geShadow(vP,n,ci), nl=max(dot(n,uSunL),0.), ro=m.b; vec3 alb=pow(t.rgb,vec3(2.2))*mix(1.,m.a,.6);
+          { vec3 dn=fwidth(n); ro=min(1.,sqrt(ro*ro+min(2.*dot(dn,dn),.18))); }   /* specular anti-aliasing: a surface that turns within the pixel cannot glint sharper than that */
+          float spec=pow(max(dot(n,normalize(uSunL-V)),0.),mix(12.,160.,1.-ro))*(1.-ro)*(1.-ro)*.6*nl*sh;
+          vec3 c=alb*(uSunC*nl*sh+geSpot(vP,n)+mix(uAmbG,uAmbS,n.y*.5+.5))+uSunC*spec; o0=vec4(geFog(c*uExp,V,dist),smoothstep(0.,.06,vU.x)*smoothstep(1.,.94,vU.x)*smoothstep(0.,1.,vF)); }`,`#version 300 es
+        precision highp float; precision highp sampler2D; layout(location=0) in vec4 aP; layout(location=1) in vec4 aU; uniform sampler2D uT; uniform mat4 uVP; uniform float uS; uniform vec3 uEye; ${GE_BEND} out vec3 vP; out vec4 vU; out float vL,vF;
+        /* the ground's height exactly as the terrain mesh draws it: the same two triangles per cell, not a smooth lookup. The ribbon then never dips under a triangle it lies on */
+        float hT(vec2 xz){ float n=float(textureSize(uT,0).x); vec2 g=(xz/uS+.5)*n-.5; ivec2 c=ivec2(clamp(floor(g),0.,n-2.)); vec2 f=clamp(g-vec2(c),0.,1.);
+          float a=texelFetch(uT,c,0).r, b=texelFetch(uT,c+ivec2(1,0),0).r, d=texelFetch(uT,c+ivec2(1,1),0).r, e=texelFetch(uT,c+ivec2(0,1),0).r; return f.x>=f.y?a+(b-a)*f.x+(d-b)*f.y:a+(d-e)*f.x+(e-a)*f.y; }
+        void main(){ vec3 p=vec3(aP.x,max(hT(aP.xy),aP.z),aP.y); p.y+=.02+length(p-uEye)*.0015;   /* 2 cm (was 7): the land under a road now sits 4 cm below it (roadSeat), so the ribbon no longer has to be held clear of it, and low cameras are not left looking under its edge */ vP=p; vU=aU; vL=floor(aP.w); vF=fract(aP.w)/.49; gl_Position=uVP*vec4(geBend(p),1.); }`);
 
 /* Predator Engine · vegetation · its core shader programs (split out of the core's init in v105). Each is built once, at the engine's init: GE_PROG.<name>() -> this.p.<name> */
 GE_PROG.pBake=()=>geProgram(`#version 300 es
@@ -865,7 +866,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='111';   /* stamped by tools/release.py */
+const PE_VERSION='112';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -906,7 +907,6 @@ class PECore {
 const Predator=new PECore();
 /* the systems that exist today, in the order of the design's system map; each file adds its steps, jobs and passes below its own code */
 Predator.system('core',{label:'Core: frame scheduler, clock, seeds',file:'pe_core.js, ge_clock.js, ge_core.js',groups:['Performance']});
-Predator.system('events',{label:'Event system',file:'ge_events.js'});
 Predator.system('input',{label:'Input and controls',file:'new_effects67.js'});
 Predator.system('player',{label:'Player and character controller',file:'new_effects67.js',groups:['Player & physics'],isOn:P=>GE_CAM.indexOf(P.camMode)===1||GE_CAM.indexOf(P.camMode)===2});
 Predator.system('camera',{label:'Camera',file:'ge_bookmarks.js, new_effects67.js',groups:['Camera']});
@@ -921,7 +921,6 @@ Predator.system('vegetation',{label:'Vegetation',file:'ge_plants.js',groups:['Pl
 Predator.system('props',{label:'Rocks and props',file:'ge_props.js',isOn:P=>P.props!==false});
 Predator.system('decals',{label:'Decals and footprints',file:'ge_prints.js',isOn:P=>P.prints!==false});
 Predator.system('sky',{label:'Sky, atmosphere and clouds',file:'ge_render.js, ge_lights.js',groups:['Sky & light']});
-Predator.system('weather',{label:'Weather',file:'ge_weather.js',groups:['Weather'],isOn:P=>typeof GE_WX!=='undefined'&&!!GE_WX[P.weather]});
 Predator.system('physics',{label:'Collision and physics',file:'new_effects66.js, new_effects67.js',groups:['Player & physics']});
 Predator.system('entities',{label:'Entities and scenes',file:'new_effects67.js'});
 Predator.system('gui',{label:'GUI',file:'new_effects67.js'});
@@ -1017,8 +1016,11 @@ Object.assign(GameEngine,{
    error catching is not behind it. Remembered per browser. */
 let PE_DEBUG=(()=>{ try{ return localStorage.getItem('pe_debug')==='1'; }catch(e){ return false; } })();
 const GE_EVENTS=['footstep','impact','shot','splash','material.change','weather.change','time.change','state.change','entity.added','entity.removed','asset.loaded','tier.change','vehicle.jump','vehicle.land','vehicle.spin','vehicle.spinEnd','vehicle.lap','camera.cut'];
-class PEEvents{
-  constructor(){ this.subs=new Map(); this.q=[]; this.log=[]; this.count={}; this.frame=0; this.warned=new Set(); }
+class EventSystem extends PESystem { static key='events'; static needs=[];
+  constructor(){ super('events',{label:'Event system',file:'events/ge_events.js'}); this.subs=new Map(); this.q=[]; this.log=[]; this.count={}; this.frame=0; this.warned=new Set(); this.W={}; }
+  /* made first in engine/main.js, so every other system's init can subscribe through R.events (the old engine object keeps its name for it: GameEngine.events) */
+  init(R){ this.R=R; const G=R.engine; G.events=this;
+    R.core.step('events','watch and hand out',(dt,t,P)=>{ this.watch(P,G); this.flush(G.frameN); },120); }
   on(name,fn){ this.known(name); let a=this.subs.get(name); if(!a) this.subs.set(name,a=[]); a.push(fn); return ()=>this.off(name,fn); }
   off(name,fn){ const a=this.subs.get(name); if(a){ const i=a.indexOf(fn); if(i>=0) a.splice(i,1); } }
   emit(name,data,o){ this.known(name); const e={name,frame:this.frame,data:data||{}}; if(o&&o.now) this.deliver(e); else this.q.push(e); }
@@ -1027,20 +1029,15 @@ class PEEvents{
     const a=this.subs.get(e.name); if(a) for(const fn of a.slice()){ try{ fn(e.data,e); }catch(err){ console.error('event '+e.name,err); } } }
   known(name){ if(!GE_EVENTS.includes(name)&&!this.warned.has(name)){ this.warned.add(name); console.warn('Predator Engine: "'+name+'" is not in the event list (GE_EVENTS)'); } }
   recent(n=32,name){ const l=name?this.log.filter(e=>e.name===name):this.log; return l.slice(-n); }
-}
-GameEngine.events=new PEEvents();
-GameEngine.setDebug=function(on){ PE_DEBUG=!!on; try{ localStorage.setItem('pe_debug',PE_DEBUG?'1':'0'); }catch(e){} const cb=typeof document!=='undefined'&&document.getElementById('dbg'); if(cb) cb.checked=PE_DEBUG; if(!PE_DEBUG) this.stat=''; if(typeof PELog!=='undefined') PELog.badge(); return PE_DEBUG; };
-Object.assign(GameEngine,{
   /* settings and states that publish events when they change: the hour, the weather, the camera mode and the player's state.
      The first frame only records them, so a page load publishes nothing. */
-  evWatch(P){ const W=this.evW||(this.evW={}), E=this.events, Y=this.ply;
+  watch(P,G){ const W=this.W, E=this, Y=G.ply;
     { const hr=P.hour, hf=Math.floor(hr); if(W.hr!=null&&(hf!==W.hf||Math.abs(hr-W.hr)>.25)) E.emit('time.change',{hour:+hr.toFixed(2),from:+W.hr.toFixed(2),running:!!P.dayRun}); if(W.hr==null||hf!==W.hf||Math.abs(hr-W.hr)>.25) W.hf=hf; W.hr=hr; }
     { const wx=P.weather+'|'+P.wxMode; if(W.wx!=null&&wx!==W.wx) E.emit('weather.change',{from:W.wxName,to:P.weather,mode:P.wxMode}); W.wx=wx; W.wxName=P.weather; }
     if(W.cam!=null&&P.camMode!==W.cam) E.emit('state.change',{machine:'camera',from:W.cam,to:P.camMode}); W.cam=P.camMode;
-    { const st=!(Y&&Y.on)?'off':Y.swim?'swim':'walk'; if(W.ply!=null&&st!==W.ply) E.emit('state.change',{machine:'player',from:W.ply,to:st}); W.ply=st; } },
-});
-/* events are handed out here: after the simulation, before rendering */
-Predator.step('events','watch and hand out',function(dt,t,P){ this.evWatch(P); this.events.flush(this.frameN); },120);
+    { const st=!(Y&&Y.on)?'off':Y.swim?'swim':'walk'; if(W.ply!=null&&st!==W.ply) E.emit('state.change',{machine:'player',from:W.ply,to:st}); W.ply=st; } }
+}
+GameEngine.setDebug=function(on){ PE_DEBUG=!!on; try{ localStorage.setItem('pe_debug',PE_DEBUG?'1':'0'); }catch(e){} const cb=typeof document!=='undefined'&&document.getElementById('dbg'); if(cb) cb.checked=PE_DEBUG; if(!PE_DEBUG) this.stat=''; if(typeof PELog!=='undefined') PELog.badge(); return PE_DEBUG; };
 
 /* =====================================================================
    Game Engine · clock, seeded random numbers and repeatable frames.
@@ -1142,41 +1139,8 @@ Predator.step('tiers','tier check',function(dt,t,P){ Tiers.check(P); },10);
   }
 }
 
-/* Predator Engine · terrain · from ge_world.js (split by system in v99) */
-/* GAME ENGINE 2/5 — world generation: erosion, coast, relief maps, baked ground texture, climate, biomes, roads. */
+/* Predator Engine · terrain · the baked ground: the whole world's blended ground drawn once from above, for the distance (split from ge_world.js in v99; erosion and climate moved to worldgen, roads to roads, in v112) */
 Object.assign(GameEngine,{
-  /* ---------- world generation ---------- */
-  /* rain erosion: droplets run downhill, cut gullies where they speed up and drop silt where they slow (after Hans Beyer / Sebastian Lague) */
-  erode(E,size,seed,count){ const N=GE_N, cs=size/N; let rs=(seed*9301+49297)>>>0; const rnd=()=>{ rs=(Math.imul(rs,1664525)+1013904223)>>>0; return rs/4294967296; };
-    for(let d=0;d<count;d++){ let x=3+rnd()*(N-7), y=3+rnd()*(N-7), dx=0, dy=0, sp=1, wt=1, sed=0;
-      for(let l=0;l<56;l++){ const xi=x|0, yi=y|0, c=yi*N+xi, fx=x-xi, fy=y-yi, a=E[c], b=E[c+1], g=E[c+N], q=E[c+N+1], h=a*(1-fx)*(1-fy)+b*fx*(1-fy)+g*(1-fx)*fy+q*fx*fy; if(h<3) break;   /* rain stops cutting on the coastal flat */
-        dx=dx*.15-((b-a)*(1-fy)+(q-g)*fy)*.85; dy=dy*.15-((g-a)*(1-fx)+(q-b)*fx)*.85; const ln=Math.hypot(dx,dy); if(ln<1e-7) break; dx/=ln; dy/=ln; x+=dx; y+=dy; if(x<3||y<3||x>N-4||y>N-4) break;
-        const xj=x|0, yj=y|0, c2=yj*N+xj, ux=x-xj, uy=y-yj, dh=(E[c2]*(1-ux)*(1-uy)+E[c2+1]*ux*(1-uy)+E[c2+N]*(1-ux)*uy+E[c2+N+1]*ux*uy-h)/cs, cap=Math.max(-dh*sp*wt*4,.01); let m;
-        if(sed>cap||dh>0){ m=dh>0?Math.min(dh,sed):(sed-cap)*.25; sed-=m; } else { m=-Math.min((cap-sed)*.045,-dh); sed-=m; }
-        m*=cs; E[c]+=m*(1-fx)*(1-fy); E[c+1]+=m*fx*(1-fy); E[c+N]+=m*(1-fx)*fy; E[c+N+1]+=m*fx*fy; sp=Math.sqrt(Math.max(sp*sp-dh*4,.01)); wt*=.985; } }
-    for(let k=0;k<2;k++){ const B=new Float32Array(E); for(let j=1;j<N-1;j++) for(let i=1;i<N-1;i++){ const c=j*N+i; E[c]=B[c]*.4+(B[c-1]+B[c+1]+B[c-N]+B[c+N])*.15; } }
-    for(let k=0;k<8;k++){ const B=new Float32Array(E); for(let j=1;j<N-1;j++) for(let i=1;i<N-1;i++){ const c=j*N+i, e=B[c]; if(e>-4&&e<11) E[c]=e+((B[c-1]+B[c+1]+B[c-N]+B[c+N])*.25-e)*.8*(1-geSS(4.5,11,e)); } } },
-  /* The waterline: after erosion, banks and road works, the ground within a few metres of sea level is relaxed into an even ramp (not the rock banks, which are meant to be steep,
-     and not river mouths). On a 3.5 m grid any bump there shows as a sawtooth where the flat sea cuts it; a smooth ramp gives a smooth shoreline for the waves to run up. */
-  coastFinish(P){ if(!P.baseWater||!this.H) return; const N=GE_N, D=P.oceanDepth, H=this.H, RC=this.RC, RD=this.RD;
-    for(let it=0;it<18;it++){ const B=Float32Array.from(H); for(let j=2;j<N-2;j++) for(let i=2;i<N-2;i++){ const c=j*N+i, e=B[c]-D; if(e<-3.4||e>4.2||(RC&&RC[c]>.3)||(RD&&RD[c]<3)||(this.RM&&this.RM[c])) continue;
-        H[c]=B[c]+((B[c-1]+B[c+1]+B[c-N]+B[c+N])*.2+(B[c-N-1]+B[c-N+1]+B[c+N-1]+B[c+N+1])*.05-B[c])*.9*(1-geSS(2.2,3.8,Math.abs(e-.4))); } } },
-  /* ---------- erosion and fine relief ---------- */
-  /* The land is worn on a grid four times finer than the one the engine simulates and draws (1024 against 256). The finer grid is rained on and its loose slopes slide (TER, after the
-     order of work in Terrabanana); its average goes back to the 256 grid, and what the 256 grid cannot hold is kept as a relief map: the extra slope for the shading, shade in hollows,
-     and where ground was worn, laid down or drained. E = heights in metres on the 256 grid (changed in place); old = drops for the old soft erosion when the new one is off. */
-  erodeHi(P,E,seed,old,floor){ const N=GE_N; if(!(P.erosion>0)){ if(old) this.erode(E,P.span,seed,old); return; }
-    const t0=performance.now(), n=+P.reliefRes||1024; let h=Float32Array.from(E), m=N, wear=new Float32Array(N*N), dep=new Float32Array(N*N), drops=0, lo=1e30, top=-1e30; for(let c=0;c<h.length;c++){ const e=h[c]; if(e<lo) lo=e; if(e>top) top=e; }
-    /* the same rain at each scale in turn, so the land drains the way real ground does: valleys on the 256 grid, gullies running into them on the 512, rills on the 1024 */
-    for(let lv=N;lv<=n;lv*=2){ if(lv>m){ const f=lv/m; h=TER.blur(TER.resize(h,m,lv),lv,f*.6); m=lv;   /* a smooth finer copy: no creases for the rain to follow */
-        const a1=lv===n?2.2:1.2, a2=lv===n?.8:0; for(let j=0;j<lv;j++) for(let i=0;i<lv;i++){ const c=j*lv+i, e=h[c]; if(e>floor){ const u=(i+.5)/lv*2-1, v=(j+.5)/lv*2-1, k=geSS(floor,floor+14,e); h[c]=e+k*((geFbm(u*lv/44+3,v*lv/44+7,seed+31+lv,3)-.4375)*a1+(a2?(geFbm(u*61+1,v*61+5,seed+32,2)-.375)*a2:0)); } } }   /* ground too fine for the coarser grid, for the rain to branch on */
-      const d=Math.round(400000*P.erosion*(lv/1024)*(lv/1024)*(lv===N?8:lv===2*N?2.5:1)),   /* most of the work goes into the coarse grid, where it becomes real valleys in the mesh */
-        maps=TER.rain(h,lv,{drops:d,seed:seed+lv,relief:top-lo,floor}); drops+=d;
-      TER.talus(h,lv,Math.tan(P.talus*Math.PI/180)*P.span/lv,Math.round(40*P.thermal),maps.deposit,floor); if(lv===n){ wear=maps.wear; dep=maps.deposit; } }   /* the maps come from the finest pass, so they are thin lines: rills and the fans at their feet */
-    const low=n===N?Float32Array.from(h):TER.shrink(h,n,N); for(let c=0;c<N*N;c++) if(E[c]>floor-6||low[c]>floor-6) E[c]=low[c];
-    for(let k=0;k<8;k++){ const B=new Float32Array(E); for(let j=1;j<N-1;j++) for(let i=1;i<N-1;i++){ const c=j*N+i, e=B[c]; if(e>-4&&e<11) E[c]=e+((B[c-1]+B[c+1]+B[c-N]+B[c+N])*.25-e)*.8*(1-geSS(4.5,11,e)); } }   /* the strand and the shallows stay smooth: sand, not gullies */
-    this.rel={n,hi:h,low:Float32Array.from(low),wear,dep,drops,ms:performance.now()-t0}; },
-  /* ---------- baked ground texture ---------- */
   /* The ground's colour is decided by maps (material ids, climate, slope, height, the erosion maps) and blended per pixel from up to several textures. That is worth doing near the
      camera and wasted far away. So the whole world's blended ground is drawn once from above into one texture with mipmaps; beyond "Baked ground takes over" the terrain reads that.
      It is redrawn only when something that decides the ground changes: the land, a painted id, a texture, a rule, the shoreline. */
@@ -1196,117 +1160,6 @@ Object.assign(GameEngine,{
     gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT); gl.uniform1i(t.u.uMat,14); gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT2); gl.uniform1i(t.u.uMat2,13); gl.activeTexture(gl.TEXTURE0);
     gl.bindVertexArray(emptyVAO); if(!this.bk) this.bucketsBuild(); this.gridDraw(1,all); gl.bindVertexArray(quadVAO);
     gl.bindTexture(gl.TEXTURE_2D,this.mac.tex); gl.generateMipmap(gl.TEXTURE_2D); gl.bindFramebuffer(gl.FRAMEBUFFER,null); this.mac.ok=true; },
-  /* ---------- climate ---------- */
-  /* Two maps, kept in the spare channels of the ground-plants texture: temperature (falls with height, warm and cool patches, plus what was painted) and moisture
-     (wetter by the sea, beside rivers and on slopes the wind climbs; drier inland and in the lee). After the climate layer of SamG-Coder's SmartCoreScene1 (MIT). */
-  climate(P){ const N=GE_N, S=this.S, cell=S/N, HW=this.HW, TMP=this.TMP, WET=this.WET, OC=this.OC, RD=this.RD, s=P.seed, PL2=this.PL2, sd=this.SD||(this.SD=new Float32Array(N*N)), bw=this.baseWater;
-    for(let c=0;c<N*N;c++) sd[c]=bw?(OC[c]?0:1e4):30;
-    if(bw){ for(let j=1;j<N;j++) for(let i=1;i<N-1;i++){ const c=j*N+i; sd[c]=Math.min(sd[c],sd[c-1]+1,sd[c-N]+1,sd[c-N-1]+1.41,sd[c-N+1]+1.41); }
-      for(let j=N-2;j>=0;j--) for(let i=N-2;i>0;i--){ const c=j*N+i; sd[c]=Math.min(sd[c],sd[c+1]+1,sd[c+N]+1,sd[c+N+1]+1.41,sd[c+N-1]+1.41); } }
-    const wa=P.wind*Math.PI/180, wi=Math.round(Math.cos(wa)*5), wj=Math.round(Math.sin(wa)*5);
-    for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const c=j*N+i, u=(i+.5)/N*2-1, v=(j+.5)/N*2-1, e=Math.max(HW[c],0), ia=clamp(i+wi,0,N-1), ja=clamp(j+wj,0,N-1), ib=clamp(i-wi,0,N-1), jb=clamp(j-wj,0,N-1);
-      const T=P.seaTemp-P.lapse*e+(geFbm(u*1.7+40,v*1.7+12,s+31,3)-.44)*2*P.tempVar+this.TO[c];
-      const oro=clamp((Math.max(HW[ja*N+ia],0)-Math.max(HW[jb*N+ib],0))/45,-.35,.35)*P.rainShadow, wr=RD?1-geSS(1.5,10,RD[c]):0;
-      const W=clamp(P.rain+(geFbm(u*2.1+7,v*2.1+19,s+37,4)-.47)*.6-.22*clamp(sd[c]*cell/(S*.3),0,1)+.4*wr+oro+.12*Math.min(e/120,1)+this.WO[c],0,1);
-      TMP[c]=T; WET[c]=W; PL2[c*4+2]=clamp((T+15)/55,0,1)*255; PL2[c*4+3]=W*255; } },
-  /* what grows where: each cell the climate still owns (not painted by hand, not a road shoulder) takes the ground texture and the plants its warmth and rain call for */
-  biomes(P,plants){ const N=GE_N, S=this.S, cell=S/N, HW=this.HW, ID=this.ID, PL=this.PL, PL2=this.PL2, BIO=this.BIO, RD=this.RD, s=P.seed, sea=this.baseWater, bh=sea?P.beachH:0;
-    for(let j=2;j<N-2;j++) for(let i=2;i<N-2;i++){ const c=j*N+i; if(!BIO[c]) continue; const e=HW[c], sl=(Math.abs(HW[c+1]-HW[c-1])+Math.abs(HW[c+N]-HW[c-N]))/(2*cell), u=(i+.5)/N*2-1, v=(j+.5)/N*2-1, rd=RD?RD[c]:99;
-      let id=0, co=0, br=0, bu=0, sp=0, gr=0, fl=0;
-      if(sea&&e<.2){ if(e<-1.2&&e>-10&&geFbm(u*7,v*7,s+70,3)>.5) sp=200; }
-      else if(sea&&e<bh+3.2&&!(this.RC&&this.RC[c]>.5)){ if(e>bh+.5){ gr=65; bu=e>bh+1.6?22:0; } }   /* beach and the sand-and-grass band above it: the mapping rules draw these */
-      else { const jt=geH(i,j,s+5)-.5, T=this.TMP[c]+jt*1.4+(geFbm(u*11,v*11,s+61,2)-.37)*3, W=this.WET[c]+jt*.05+(geFbm(u*13+5,v*13,s+63,2)-.37)*.12, n1=geFbm(u*5+2,v*5+6,s+50,4);
-        if(T<-7) id=15; else if(T<-1.5) id=5; else if(T<3){ id=n1>.6?5:12; if(id===12){ gr=110; bu=20; } }
-        else if(W>.78&&sl<.07&&e<bh+16&&T>8){ id=11; gr=215; bu=80; br=30; }
-        else if(T<10){ if(W<.34){ id=9; gr=140; bu=30; } else { id=13; co=215; gr=90; bu=25; } }
-        else if(T<19){ if(W<.26){ id=9; gr=160; bu=90; } else if(W<.5){ id=n1>.5?8:2; gr=255; fl=id===8?95:0; br=id===8?25:50; bu=35; } else if(W<.8){ id=3; br=190; co=45; bu=60; gr=120; } else { id=10; br=225; bu=120; gr=180; } }
-        else if(W<.2){ id=14; bu=10; } else if(W<.42){ id=9; gr=150; bu=110; br=12; } else if(W<.68){ id=n1>.55?8:2; gr=255; fl=id===8?95:0; br=55; bu=45; } else { id=10; br=235; bu=130; gr=190; }
-        if(sl>.5&&sl<.8&&n1>.46){ id=17; co*=.2; br*=.2; gr*=.3; fl=0; }
-        if(sl>.8||rd<2.5) co=br=bu=0; if(sl>.95) gr=fl=0;
-        if(rd>1.4&&rd<4.5) bu=Math.max(bu,150); }
-      ID[c]=id; if(plants){ PL[c*4]=co; PL[c*4+1]=br; PL[c*4+2]=bu; PL[c*4+3]=sp; PL2[c*4]=gr; PL2[c*4+1]=fl; } }
-    if(plants) for(const r of this.roads) this.roadVerge(P,r); },
-  applyClimate(P,plants){ if(!this.H||!this.TMP) return; this.climate(P); this.biomes(P,plants); this.dT=true; this.dPl=true; if(plants) this.dScatter=this.time+.2; },
-  /* ---------- roads ---------- */
-  /* A road is a line drawn on the map: smoothed, given an even gradient, the ground cut and filled to carry it (never across a river: there it is left as a bridge deck),
-     its shoulders turned to gravel and flowers sown along both sides. It is drawn as a ribbon lying on the terrain, with the road texture running along it. */
-  roadAdd(P,pts,type,w,closed,minY){ if(pts.length<2) return; let q=pts.map(p=>[p[0],p[1]]);
-    for(let it=0;it<2;it++){ const o=[]; const n=q.length; if(!closed) o.push(q[0]); for(let k=0;k<(closed?n:n-1);k++){ const a=q[k], b=q[(k+1)%n]; o.push([a[0]*.75+b[0]*.25,a[1]*.75+b[1]*.25],[a[0]*.25+b[0]*.75,a[1]*.25+b[1]*.75]); } if(!closed) o.push(q[n-1]); q=o; }
-    if(closed) q.push(q[0]); const ds=2;
-    const measure=q=>{ const out=[q[0]]; let acc=0; for(let k=1;k<q.length;k++){ let a=q[k-1]; const b=q[k]; let L=Math.hypot(b[0]-a[0],b[1]-a[1]); while(acc+L>=ds){ const f=(ds-acc)/L; a=[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f]; out.push(a); L=Math.hypot(b[0]-a[0],b[1]-a[1]); acc=0; } acc+=L; } return out; };
-    let out=measure(q);
-    /* A bend is never tighter than the road can turn. Where the line turns more sharply than a radius of 1.7 half-widths plus 2 m, the points there are eased toward
-       their neighbours until it does not, and the line is measured out again. A corner drawn too sharp folded the ribbon's inner edge over itself and left a point on the
-       outer one. Roads without such a corner are not moved at all. */
-    { const rmin=w*.5*1.7+2, m=out.length; let any=false;
-      for(let it=0;it<120;it++){ let moved=0; const o=out.map(p=>[p[0],p[1]]);
-        for(let k=closed?0:1;k<(closed?m:m-1);k++){ const a=o[(k-1+m)%m], b=o[k], c=o[(k+1)%m], ux=b[0]-a[0], uz=b[1]-a[1], vx=c[0]-b[0], vz=c[1]-b[1], la=Math.hypot(ux,uz), lb=Math.hypot(vx,vz); if(la<1e-6||lb<1e-6) continue;
-          if(Math.abs(Math.atan2(ux*vz-uz*vx,ux*vx+uz*vz))*rmin>(la+lb)*.5){ out[k]=[b[0]*.5+(a[0]+c[0])*.25,b[1]*.5+(a[1]+c[1])*.25]; moved++; } }
-        if(!moved) break; any=true; }
-      if(any) out=measure(closed?[...out,out[0]]:out); }
-    if(closed) out.push(out[0]);   /* close the loop exactly */
-    const n=out.length; if(n<3) return; let y=out.map(p=>this.hAt(p[0],p[1])); const lo=minY!=null?minY:(this.baseWater?1.3:-1e9), win=Math.max(2,Math.round(28/ds));
-    /* where the line crosses a river the deck runs level from bank to bank, so the water passes under it and never over it */
-    const N=GE_N, S=this.S, RD=this.RD, inR=out.map(p=>{ if(!RD) return false; const i=clamp(Math.floor((p[0]/S+.5)*N),0,N-1), j=clamp(Math.floor((p[1]/S+.5)*N),0,N-1); return RD[j*N+i]<4.2; });
-    const span=()=>{ for(let k=0;k<n;k++) if(inR[k]){ let a=k-1, b=k; while(b<n&&inR[b]) b++; if(a>=0&&b<n){ const top=Math.max(y[a],y[b]); for(let m=k;m<b;m++) y[m]=Math.max(y[m],top+.25); (this.bridges=this.bridges||[]).push([out[(k+b)>>1][0],out[(k+b)>>1][1]]); } k=b; } };
-    span(); for(let it=0;it<4;it++){ const o=y.slice(); for(let k=0;k<n;k++){ let t=0, m=0; for(let d=-win;d<=win;d++){ const kk=closed?((k+d)%(n-1)+(n-1))%(n-1):clamp(k+d,0,n-1); t+=o[kk]; m++; } y[k]=t/m; } }
-    span();
-    /* no step where the road climbs onto a bridge's deck: each point is lifted to the mean of its two neighbours when it lies below it, six times over. The deck keeps its
-       height; the 25 cm step at each end becomes a ramp some 12 m long that the land's 3.5 m grid can follow. A smooth road moves by millimetres. */
-    for(let it=0;it<6;it++){ const o=y.slice(), e=closed?n-1:n; for(let k=closed?0:1;k<(closed?n-1:n-1);k++){ const a=o[closed?(k-1+e)%e:k-1], b=o[closed?(k+1)%e:k+1]; y[k]=Math.max(o[k],(a+b)*.5); } if(closed) y[n-1]=y[0]; }
-    y=y.map(v=>Math.max(v,lo)); const r={pts:new Float32Array(n*3),n,type,w,closed:!!closed}; for(let k=0;k<n;k++){ r.pts[k*3]=out[k][0]; r.pts[k*3+1]=out[k][1]; r.pts[k*3+2]=y[k]; }
-    this.roads.push(r); this.roadGrade(P,r); this.roadSeat(P); this.roadVerge(P,r); },
-  /* nearest road sample to every cell near the road: calls f(cell, distance in half-widths, sample) */
-  roadNear(r,reach,f){ const N=GE_N, S=this.S, cell=S/N, hw=r.w/2, R=reach*hw, pts=r.pts; let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9; for(let k=0;k<r.n;k++){ x0=Math.min(x0,pts[k*3]); x1=Math.max(x1,pts[k*3]); z0=Math.min(z0,pts[k*3+1]); z1=Math.max(z1,pts[k*3+1]); }
-    const i0=Math.max(2,Math.floor(((x0-R)/S+.5)*N)), i1=Math.min(N-3,Math.ceil(((x1+R)/S+.5)*N)), j0=Math.max(2,Math.floor(((z0-R)/S+.5)*N)), j1=Math.min(N-3,Math.ceil(((z1+R)/S+.5)*N)), st=Math.max(1,Math.floor(cell/2/2));
-    for(let j=j0;j<=j1;j++) for(let i=i0;i<=i1;i++){ const x=((i+.5)/N-.5)*S, z=((j+.5)/N-.5)*S; let bd=1e18, bk=0; for(let k=0;k<r.n;k+=st){ const dx=x-pts[k*3], dz=z-pts[k*3+1], d=dx*dx+dz*dz; if(d<bd){ bd=d; bk=k; } }
-        const dn=Math.sqrt(bd)/hw; if(dn<reach) f(j*N+i,dn,bk); } },
-  /* the bed is flat across the road and well past its edges, eases back into the land over several road-widths, and that whole strip is then smoothed so no bump or gully runs up to the road */
-  roadGrade(P,r){ const base=this.baseWater?-P.oceanDepth:0, H=this.H, HW=this.HW, RD=this.RD, N=GE_N, wide=Math.max(1,(this.S/N)/(r.w/2)), cells=[], wts=[];
-    const RM=this.RM||(this.RM=new Uint8Array(N*N)), pt=r.pts, S=this.S;
-    /* The ground is brought up (or cut down) to the road itself: each cell takes the road's height at the nearest point ON the line, measured along the segment it falls beside,
-       so the land under the ribbon is the same sloping plane as the ribbon and not a flight of steps. Cells that carry the road are marked (RM) so later passes leave them alone. */
-    this.roadNear(r,9*wide,(c,dn,k)=>{ if(RD&&RD[c]<2.6) return; const ci=c%N, cj=(c/N)|0, x=((ci+.5)/N-.5)*S, z=((cj+.5)/N-.5)*S; let y=pt[k*3+2], bd=1e18;
-      for(let a=k-1;a<=k;a++){ const b=a+1; if(a<0||b>=r.n) continue; const ax=pt[a*3], az=pt[a*3+1], ex=pt[b*3]-ax, ez=pt[b*3+1]-az, t=clamp(((x-ax)*ex+(z-az)*ez)/Math.max(ex*ex+ez*ez,1e-9),0,1), dx=x-ax-ex*t, dz=z-az-ez*t, d2=dx*dx+dz*dz; if(d2<bd){ bd=d2; y=pt[a*3+2]+(pt[b*3+2]-pt[a*3+2])*t; } }
-      if(y<.6&&this.baseWater) return; if(dn<2.4*wide) RM[c]=1; const w=1-geSS(2.4*wide,7*wide,dn); if(w>0){ H[c]=Math.max(0,H[c]+(y-HW[c])*w); HW[c]=base+H[c]; } cells.push(c); wts.push((1-geSS(2.4*wide,9*wide,dn))*geSS(2.4*wide,3.4*wide,dn)); });
-    for(let it=0;it<5;it++){ const B=cells.map(c=>(H[c-1]+H[c+1]+H[c-N]+H[c+N])*.25); for(let q=0;q<cells.length;q++){ const c=cells[q]; H[c]+=(B[q]-H[c])*.7*wts[q]; HW[c]=base+H[c]; } } },
-  /* The land never stands above a road. For every stretch of every road, the cells under it and a cell and a half to each side are held at or below the road's own
-     height there, less GE_ROAD_SINK. Where two stretches at different heights lie close together (a hairpin on a slope, a bridge's ramp, two roads meeting) the cell takes
-     the lower one, so the lower road is never buried and the upper one overhangs. Run for all roads each time one is added: it only ever lowers, so the order does not matter.
-     Without this the ground took the height of whichever stretch was nearest, and stood up to 1 m above the road's edge on tight bends (the car then sank into the road). */
-  roadSeat(P){ const base=this.baseWater?-P.oceanDepth:0, H=this.H, HW=this.HW, N=GE_N, S=this.S, cell=S/N, RM=this.RM||(this.RM=new Uint8Array(N*N)); let n=0, deep=0;
-    for(const r of this.roads){ const pt=r.pts, reach=r.w/2+cell*1.5;
-      for(let a=0;a<r.n-1;a++){ const ax=pt[a*3], az=pt[a*3+1], ay=pt[a*3+2], ex=pt[a*3+3]-ax, ez=pt[a*3+4]-az, ey=pt[a*3+5]-ay, L2=ex*ex+ez*ez; if(L2<1e-6) continue; const L=Math.sqrt(L2);
-        const i0=Math.max(2,Math.floor(((Math.min(ax,ax+ex)-reach)/S+.5)*N)), i1=Math.min(N-3,Math.ceil(((Math.max(ax,ax+ex)+reach)/S+.5)*N)), j0=Math.max(2,Math.floor(((Math.min(az,az+ez)-reach)/S+.5)*N)), j1=Math.min(N-3,Math.ceil(((Math.max(az,az+ez)+reach)/S+.5)*N));
-        for(let j=j0;j<=j1;j++) for(let i=i0;i<=i1;i++){ const x=((i+.5)/N-.5)*S-ax, z=((j+.5)/N-.5)*S-az, t=(x*ex+z*ez)/L2; if(t<-.02||t>1.02) continue; const lat=Math.abs(x*ez-z*ex)/L; if(lat>reach) continue;
-          const c=j*N+i, top=ay+ey*clamp(t,0,1)-GE_ROAD_SINK, over=HW[c]-top; if(over>0){ H[c]=Math.max(0,H[c]-over); HW[c]=base+H[c]; n++; if(over>deep) deep=over; } if(lat<r.w/2+cell) RM[c]=1; } } }
-    this.roadSeated={cells:n,deepest:+deep.toFixed(2)}; },
-  /* The roadside, dressed so the road meets the land the way a built road does. Under the road and just past its edge: the bed (gravel; packed dirt under a dirt track;
-     nothing under a boardwalk), bare of plants. Then a shoulder one cell wide: dirt where the land is green or wooded, with a little thin grass and no trees, bushes or
-     flowers; sand, rock, snow, ice and lava keep their own ground there, so on a beach the bed's stones thin out into the sand. Past the shoulder, flowers are sown and the
-     trees thinned, as before. The ground shader blends each band into the next with the materials' own height maps (parallax textures), so stones sit proud of the dirt. */
-  roadVerge(P,r){ const PL=this.PL, PL2=this.PL2, ID=this.ID, BIO=this.BIO, HW=this.HW, wide=Math.max(1,(this.S/GE_N)/(r.w/2)), fw=9/(r.w/2), wet=this.baseWater?.4:-1e9, KEEP=GE_ROAD_KEEP;
-    this.roadNear(r,1.4*wide+fw,(c,dn,k)=>{ if(HW[c]<wet) return;
-      if(dn<1.25*wide){ PL[c*4]=PL[c*4+1]=PL[c*4+2]=0; PL2[c*4]=PL2[c*4+1]=0; if(r.type!==2){ const sand=ID[c]===0&&this.baseWater&&HW[c]<(P.beachH??0)+.6; ID[c]=r.type===1?6:sand?25:17; BIO[c]=0; } }   /* on a beach the bed is darker shore stone, so it shows against the pale sand */
-      else if(dn<2.2*wide){ PL[c*4]=PL[c*4+1]=PL[c*4+2]=0; PL2[c*4+1]=0; PL2[c*4]=Math.floor(PL2[c*4]*.3);
-        /* ground left to the rules (id 0) is sand below the beach line and snow near the snow line: those keep their own ground too */
-        const auto=ID[c]===0, beach=auto&&this.baseWater&&HW[c]<(P.beachH??0)+.6, snow=auto&&HW[c]>(P.snowH??1e9)-3; if(r.type!==2&&!KEEP.has(ID[c])&&ID[c]!==17&&!beach&&!snow) ID[c]=6; }
-      else if(ID[c]!==14&&ID[c]!==5&&ID[c]!==15&&ID[c]!==19){ PL2[c*4+1]=Math.max(PL2[c*4+1],150+Math.floor(105*geH(c%GE_N,(c/GE_N)|0,3))); PL[c*4]*=.35; PL[c*4+1]*=.35; } }); },
-  roadMesh(){ if(this.road){ gl.deleteVertexArray(this.road.vao); gl.deleteBuffer(this.road.vb); gl.deleteBuffer(this.road.ib); this.road=null; } const V=[], I=[]; let base=0;
-    /* where two roads meet or cross, the lesser one (dirt under gravel under boardwalk under asphalt) dissolves into the other, and the better road is drawn on top */
-    const PR=[3,0,2,1], order=this.roads.slice().sort((a,b)=>PR[a.type]-PR[b.type]);
-    for(const r of order){ const p=r.pts, n=r.n, hw=r.w/2, over=this.roads.filter(o=>o!==r&&PR[o.type]>PR[r.type]); let sl=0, LL=0; for(let k=1;k<n;k++) LL+=Math.hypot(p[k*3]-p[k*3-3],p[k*3+1]-p[k*3-2]);
-      for(let k=0;k<n;k++){ const a=Math.max(0,k-1), b=Math.min(n-1,k+1); let tx=p[b*3]-p[a*3], tz=p[b*3+1]-p[a*3+1]; if(r.closed&&(k===0||k===n-1)){ tx=p[3]-p[(n-2)*3]; tz=p[4]-p[(n-2)*3+1]; } const L=Math.hypot(tx,tz)||1; tx/=L; tz/=L;
-        if(k) sl+=Math.hypot(p[k*3]-p[k*3-3],p[k*3+1]-p[k*3-2]);
-        let fe=r.closed?1:clamp(Math.min(sl,LL-sl)/(r.w*1.6),0,1); for(const o of over){ let bd=1e18; for(let m=0;m<o.n;m+=2){ const dx=p[k*3]-o.pts[m*3], dz=p[k*3+1]-o.pts[m*3+1], d=dx*dx+dz*dz; if(d<bd) bd=d; } fe=Math.min(fe,clamp((Math.sqrt(bd)-o.w*.42)/(r.w*1.1),0,1)); } for(let q=0;q<5;q++){ const o=(q/4-.5)*r.w; V.push(p[k*3]-tz*o,p[k*3+1]+tx*o,p[k*3+2],20+r.type+.49*fe,q/4,sl/r.w,tx,tz); }
-        if(k<n-1) for(let q=0;q<4;q++){ const a0=base+k*5+q; I.push(a0,a0+5,a0+1,a0+1,a0+5,a0+6); } }
-      base+=n*5; }
-    if(!I.length) return; const vao=gl.createVertexArray(), vb=gl.createBuffer(), ib=gl.createBuffer(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER,vb); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(V),gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,4,gl.FLOAT,false,32,0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1,4,gl.FLOAT,false,32,16);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(I),gl.STATIC_DRAW); gl.bindVertexArray(null); this.road={vao,vb,ib,n:I.length}; },
-  drawRoads(U){ const R=this.road, pr=this.p.road; if(!R||!R.n||!this.matT2) return; geUse(pr,U); gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT); gl.uniform1i(pr.u.uMat,14); gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT2); gl.uniform1i(pr.u.uMat2,13); gl.activeTexture(gl.TEXTURE0);
-    gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-2,-6);
-    gl.bindVertexArray(R.vao); gl.drawElements(gl.TRIANGLES,R.n,gl.UNSIGNED_INT,0); gl.disable(gl.POLYGON_OFFSET_FILL); gl.disable(gl.BLEND); gl.depthMask(true); gl.bindVertexArray(quadVAO); }
 });
 
 /* Predator Engine · core · from ge_world.js (split by system in v99) */
@@ -1315,7 +1168,7 @@ Object.assign(GameEngine,{
   build(P){ const sig=[P.world,P.seed,P.span].join('|'); if(sig!==this.genSig||this.regen||!this.H){ this.genSig=sig; this.regen=false; this.generate(P); } }
 });
 
-/* Predator Engine · player · from ge_world.js (split by system in v99) */
+/* Predator Engine · worldgen · the world from a seed: heights, coast, rivers, materials and plants (split from ge_world.js in v99; erosion.js and climate.js beside it) */
 Object.assign(GameEngine,{
   generate(P){ const N=GE_N, D=P.oceanDepth, s=P.seed, H=this.H=new Float32Array(N*N), ID=this.ID=new Uint8Array(N*N), SRC=this.SRC=new Float32Array(N*N), PL=this.PL=new Uint8Array(N*N*4), PL2=this.PL2=new Uint8Array(N*N*4), W0=new Float32Array(N*N*4), wi=GE_WORLDS.indexOf(P.world);
     this.S=P.span; this.WD=null; this.RC=null; this.rel=null; const U=i=>(i+.5)/N*2-1, E=new Float32Array(N*N), RD=new Float32Array(N*N).fill(99);
@@ -1433,6 +1286,163 @@ Object.assign(GameEngine,{
     const sm=(A,ch)=>{ const o=new Float32Array(N*N), f=n/N; for(let j=0;j<N;j++) for(let i=0;i<N;i++){ let s=0; for(let b=0;b<f;b++) for(let a=0;a<f;a++) s+=A[((j*f+b)*n+i*f+a)*4+ch]; o[j*N+i]=s/(f*f*255); } return o; };
     this.relLow={wear:sm(M,0),dep:sm(M,1),flow:sm(M,2)};   /* the same maps on the 256 grid, for rules that run on the CPU */
     this.relInfo=`erosion ${n}\u00b2, ${Math.round(r.drops/1000)}k drops, ${Math.round(r.ms+performance.now()-t0)} ms`; this.rel=null; }
+});
+
+/* Predator Engine · worldgen · erosion: rain droplets cut gullies and drop silt; the coast is finished; the fine erosion pass (moved here from terrain in v112) */
+Object.assign(GameEngine,{
+  /* rain erosion: droplets run downhill, cut gullies where they speed up and drop silt where they slow (after Hans Beyer / Sebastian Lague) */
+  erode(E,size,seed,count){ const N=GE_N, cs=size/N; let rs=(seed*9301+49297)>>>0; const rnd=()=>{ rs=(Math.imul(rs,1664525)+1013904223)>>>0; return rs/4294967296; };
+    for(let d=0;d<count;d++){ let x=3+rnd()*(N-7), y=3+rnd()*(N-7), dx=0, dy=0, sp=1, wt=1, sed=0;
+      for(let l=0;l<56;l++){ const xi=x|0, yi=y|0, c=yi*N+xi, fx=x-xi, fy=y-yi, a=E[c], b=E[c+1], g=E[c+N], q=E[c+N+1], h=a*(1-fx)*(1-fy)+b*fx*(1-fy)+g*(1-fx)*fy+q*fx*fy; if(h<3) break;   /* rain stops cutting on the coastal flat */
+        dx=dx*.15-((b-a)*(1-fy)+(q-g)*fy)*.85; dy=dy*.15-((g-a)*(1-fx)+(q-b)*fx)*.85; const ln=Math.hypot(dx,dy); if(ln<1e-7) break; dx/=ln; dy/=ln; x+=dx; y+=dy; if(x<3||y<3||x>N-4||y>N-4) break;
+        const xj=x|0, yj=y|0, c2=yj*N+xj, ux=x-xj, uy=y-yj, dh=(E[c2]*(1-ux)*(1-uy)+E[c2+1]*ux*(1-uy)+E[c2+N]*(1-ux)*uy+E[c2+N+1]*ux*uy-h)/cs, cap=Math.max(-dh*sp*wt*4,.01); let m;
+        if(sed>cap||dh>0){ m=dh>0?Math.min(dh,sed):(sed-cap)*.25; sed-=m; } else { m=-Math.min((cap-sed)*.045,-dh); sed-=m; }
+        m*=cs; E[c]+=m*(1-fx)*(1-fy); E[c+1]+=m*fx*(1-fy); E[c+N]+=m*(1-fx)*fy; E[c+N+1]+=m*fx*fy; sp=Math.sqrt(Math.max(sp*sp-dh*4,.01)); wt*=.985; } }
+    for(let k=0;k<2;k++){ const B=new Float32Array(E); for(let j=1;j<N-1;j++) for(let i=1;i<N-1;i++){ const c=j*N+i; E[c]=B[c]*.4+(B[c-1]+B[c+1]+B[c-N]+B[c+N])*.15; } }
+    for(let k=0;k<8;k++){ const B=new Float32Array(E); for(let j=1;j<N-1;j++) for(let i=1;i<N-1;i++){ const c=j*N+i, e=B[c]; if(e>-4&&e<11) E[c]=e+((B[c-1]+B[c+1]+B[c-N]+B[c+N])*.25-e)*.8*(1-geSS(4.5,11,e)); } } },
+  /* The waterline: after erosion, banks and road works, the ground within a few metres of sea level is relaxed into an even ramp (not the rock banks, which are meant to be steep,
+     and not river mouths). On a 3.5 m grid any bump there shows as a sawtooth where the flat sea cuts it; a smooth ramp gives a smooth shoreline for the waves to run up. */
+  coastFinish(P){ if(!P.baseWater||!this.H) return; const N=GE_N, D=P.oceanDepth, H=this.H, RC=this.RC, RD=this.RD;
+    for(let it=0;it<18;it++){ const B=Float32Array.from(H); for(let j=2;j<N-2;j++) for(let i=2;i<N-2;i++){ const c=j*N+i, e=B[c]-D; if(e<-3.4||e>4.2||(RC&&RC[c]>.3)||(RD&&RD[c]<3)||(this.RM&&this.RM[c])) continue;
+        H[c]=B[c]+((B[c-1]+B[c+1]+B[c-N]+B[c+N])*.2+(B[c-N-1]+B[c-N+1]+B[c+N-1]+B[c+N+1])*.05-B[c])*.9*(1-geSS(2.2,3.8,Math.abs(e-.4))); } } },
+  /* ---------- erosion and fine relief ---------- */
+  /* The land is worn on a grid four times finer than the one the engine simulates and draws (1024 against 256). The finer grid is rained on and its loose slopes slide (TER, after the
+     order of work in Terrabanana); its average goes back to the 256 grid, and what the 256 grid cannot hold is kept as a relief map: the extra slope for the shading, shade in hollows,
+     and where ground was worn, laid down or drained. E = heights in metres on the 256 grid (changed in place); old = drops for the old soft erosion when the new one is off. */
+  erodeHi(P,E,seed,old,floor){ const N=GE_N; if(!(P.erosion>0)){ if(old) this.erode(E,P.span,seed,old); return; }
+    const t0=performance.now(), n=+P.reliefRes||1024; let h=Float32Array.from(E), m=N, wear=new Float32Array(N*N), dep=new Float32Array(N*N), drops=0, lo=1e30, top=-1e30; for(let c=0;c<h.length;c++){ const e=h[c]; if(e<lo) lo=e; if(e>top) top=e; }
+    /* the same rain at each scale in turn, so the land drains the way real ground does: valleys on the 256 grid, gullies running into them on the 512, rills on the 1024 */
+    for(let lv=N;lv<=n;lv*=2){ if(lv>m){ const f=lv/m; h=TER.blur(TER.resize(h,m,lv),lv,f*.6); m=lv;   /* a smooth finer copy: no creases for the rain to follow */
+        const a1=lv===n?2.2:1.2, a2=lv===n?.8:0; for(let j=0;j<lv;j++) for(let i=0;i<lv;i++){ const c=j*lv+i, e=h[c]; if(e>floor){ const u=(i+.5)/lv*2-1, v=(j+.5)/lv*2-1, k=geSS(floor,floor+14,e); h[c]=e+k*((geFbm(u*lv/44+3,v*lv/44+7,seed+31+lv,3)-.4375)*a1+(a2?(geFbm(u*61+1,v*61+5,seed+32,2)-.375)*a2:0)); } } }   /* ground too fine for the coarser grid, for the rain to branch on */
+      const d=Math.round(400000*P.erosion*(lv/1024)*(lv/1024)*(lv===N?8:lv===2*N?2.5:1)),   /* most of the work goes into the coarse grid, where it becomes real valleys in the mesh */
+        maps=TER.rain(h,lv,{drops:d,seed:seed+lv,relief:top-lo,floor}); drops+=d;
+      TER.talus(h,lv,Math.tan(P.talus*Math.PI/180)*P.span/lv,Math.round(40*P.thermal),maps.deposit,floor); if(lv===n){ wear=maps.wear; dep=maps.deposit; } }   /* the maps come from the finest pass, so they are thin lines: rills and the fans at their feet */
+    const low=n===N?Float32Array.from(h):TER.shrink(h,n,N); for(let c=0;c<N*N;c++) if(E[c]>floor-6||low[c]>floor-6) E[c]=low[c];
+    for(let k=0;k<8;k++){ const B=new Float32Array(E); for(let j=1;j<N-1;j++) for(let i=1;i<N-1;i++){ const c=j*N+i, e=B[c]; if(e>-4&&e<11) E[c]=e+((B[c-1]+B[c+1]+B[c-N]+B[c+N])*.25-e)*.8*(1-geSS(4.5,11,e)); } }   /* the strand and the shallows stay smooth: sand, not gullies */
+    this.rel={n,hi:h,low:Float32Array.from(low),wear,dep,drops,ms:performance.now()-t0}; },
+  /* ---------- baked ground texture ---------- */
+});
+
+/* Predator Engine · worldgen · climate and biomes: temperature and moisture maps, then the plants and ground they decide (moved here from terrain in v112) */
+Object.assign(GameEngine,{
+  /* Two maps, kept in the spare channels of the ground-plants texture: temperature (falls with height, warm and cool patches, plus what was painted) and moisture
+     (wetter by the sea, beside rivers and on slopes the wind climbs; drier inland and in the lee). After the climate layer of SamG-Coder's SmartCoreScene1 (MIT). */
+  climate(P){ const N=GE_N, S=this.S, cell=S/N, HW=this.HW, TMP=this.TMP, WET=this.WET, OC=this.OC, RD=this.RD, s=P.seed, PL2=this.PL2, sd=this.SD||(this.SD=new Float32Array(N*N)), bw=this.baseWater;
+    for(let c=0;c<N*N;c++) sd[c]=bw?(OC[c]?0:1e4):30;
+    if(bw){ for(let j=1;j<N;j++) for(let i=1;i<N-1;i++){ const c=j*N+i; sd[c]=Math.min(sd[c],sd[c-1]+1,sd[c-N]+1,sd[c-N-1]+1.41,sd[c-N+1]+1.41); }
+      for(let j=N-2;j>=0;j--) for(let i=N-2;i>0;i--){ const c=j*N+i; sd[c]=Math.min(sd[c],sd[c+1]+1,sd[c+N]+1,sd[c+N+1]+1.41,sd[c+N-1]+1.41); } }
+    const wa=P.wind*Math.PI/180, wi=Math.round(Math.cos(wa)*5), wj=Math.round(Math.sin(wa)*5);
+    for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const c=j*N+i, u=(i+.5)/N*2-1, v=(j+.5)/N*2-1, e=Math.max(HW[c],0), ia=clamp(i+wi,0,N-1), ja=clamp(j+wj,0,N-1), ib=clamp(i-wi,0,N-1), jb=clamp(j-wj,0,N-1);
+      const T=P.seaTemp-P.lapse*e+(geFbm(u*1.7+40,v*1.7+12,s+31,3)-.44)*2*P.tempVar+this.TO[c];
+      const oro=clamp((Math.max(HW[ja*N+ia],0)-Math.max(HW[jb*N+ib],0))/45,-.35,.35)*P.rainShadow, wr=RD?1-geSS(1.5,10,RD[c]):0;
+      const W=clamp(P.rain+(geFbm(u*2.1+7,v*2.1+19,s+37,4)-.47)*.6-.22*clamp(sd[c]*cell/(S*.3),0,1)+.4*wr+oro+.12*Math.min(e/120,1)+this.WO[c],0,1);
+      TMP[c]=T; WET[c]=W; PL2[c*4+2]=clamp((T+15)/55,0,1)*255; PL2[c*4+3]=W*255; } },
+  /* what grows where: each cell the climate still owns (not painted by hand, not a road shoulder) takes the ground texture and the plants its warmth and rain call for */
+  biomes(P,plants){ const N=GE_N, S=this.S, cell=S/N, HW=this.HW, ID=this.ID, PL=this.PL, PL2=this.PL2, BIO=this.BIO, RD=this.RD, s=P.seed, sea=this.baseWater, bh=sea?P.beachH:0;
+    for(let j=2;j<N-2;j++) for(let i=2;i<N-2;i++){ const c=j*N+i; if(!BIO[c]) continue; const e=HW[c], sl=(Math.abs(HW[c+1]-HW[c-1])+Math.abs(HW[c+N]-HW[c-N]))/(2*cell), u=(i+.5)/N*2-1, v=(j+.5)/N*2-1, rd=RD?RD[c]:99;
+      let id=0, co=0, br=0, bu=0, sp=0, gr=0, fl=0;
+      if(sea&&e<.2){ if(e<-1.2&&e>-10&&geFbm(u*7,v*7,s+70,3)>.5) sp=200; }
+      else if(sea&&e<bh+3.2&&!(this.RC&&this.RC[c]>.5)){ if(e>bh+.5){ gr=65; bu=e>bh+1.6?22:0; } }   /* beach and the sand-and-grass band above it: the mapping rules draw these */
+      else { const jt=geH(i,j,s+5)-.5, T=this.TMP[c]+jt*1.4+(geFbm(u*11,v*11,s+61,2)-.37)*3, W=this.WET[c]+jt*.05+(geFbm(u*13+5,v*13,s+63,2)-.37)*.12, n1=geFbm(u*5+2,v*5+6,s+50,4);
+        if(T<-7) id=15; else if(T<-1.5) id=5; else if(T<3){ id=n1>.6?5:12; if(id===12){ gr=110; bu=20; } }
+        else if(W>.78&&sl<.07&&e<bh+16&&T>8){ id=11; gr=215; bu=80; br=30; }
+        else if(T<10){ if(W<.34){ id=9; gr=140; bu=30; } else { id=13; co=215; gr=90; bu=25; } }
+        else if(T<19){ if(W<.26){ id=9; gr=160; bu=90; } else if(W<.5){ id=n1>.5?8:2; gr=255; fl=id===8?95:0; br=id===8?25:50; bu=35; } else if(W<.8){ id=3; br=190; co=45; bu=60; gr=120; } else { id=10; br=225; bu=120; gr=180; } }
+        else if(W<.2){ id=14; bu=10; } else if(W<.42){ id=9; gr=150; bu=110; br=12; } else if(W<.68){ id=n1>.55?8:2; gr=255; fl=id===8?95:0; br=55; bu=45; } else { id=10; br=235; bu=130; gr=190; }
+        if(sl>.5&&sl<.8&&n1>.46){ id=17; co*=.2; br*=.2; gr*=.3; fl=0; }
+        if(sl>.8||rd<2.5) co=br=bu=0; if(sl>.95) gr=fl=0;
+        if(rd>1.4&&rd<4.5) bu=Math.max(bu,150); }
+      ID[c]=id; if(plants){ PL[c*4]=co; PL[c*4+1]=br; PL[c*4+2]=bu; PL[c*4+3]=sp; PL2[c*4]=gr; PL2[c*4+1]=fl; } }
+    if(plants) for(const r of this.roads) this.roadVerge(P,r); },
+  applyClimate(P,plants){ if(!this.H||!this.TMP) return; this.climate(P); this.biomes(P,plants); this.dT=true; this.dPl=true; if(plants) this.dScatter=this.time+.2; },
+});
+
+/* =====================================================================
+   Predator Engine · roads (roads/roads.js). A road is a line drawn on the map: smoothed, graded, the ground cut and filled under it, its verges
+   turned to gravel, and drawn as a ribbon lying on the terrain. Old form (methods on the engine object): roadAdd, roadNear, roadGrade, roadSeat, roadVerge, roadMesh, drawRoads.
+   Its shader is GE_PROG.road (roads/shaders.js). Moved out of terrain in v112.
+   ===================================================================== */
+Predator.system('roads',{label:'Roads',file:'roads/roads.js',isOn:P=>P.roads!==false});
+Object.assign(GameEngine,{
+  /* A road is a line drawn on the map: smoothed, given an even gradient, the ground cut and filled to carry it (never across a river: there it is left as a bridge deck),
+     its shoulders turned to gravel and flowers sown along both sides. It is drawn as a ribbon lying on the terrain, with the road texture running along it. */
+  roadAdd(P,pts,type,w,closed,minY){ if(pts.length<2) return; let q=pts.map(p=>[p[0],p[1]]);
+    for(let it=0;it<2;it++){ const o=[]; const n=q.length; if(!closed) o.push(q[0]); for(let k=0;k<(closed?n:n-1);k++){ const a=q[k], b=q[(k+1)%n]; o.push([a[0]*.75+b[0]*.25,a[1]*.75+b[1]*.25],[a[0]*.25+b[0]*.75,a[1]*.25+b[1]*.75]); } if(!closed) o.push(q[n-1]); q=o; }
+    if(closed) q.push(q[0]); const ds=2;
+    const measure=q=>{ const out=[q[0]]; let acc=0; for(let k=1;k<q.length;k++){ let a=q[k-1]; const b=q[k]; let L=Math.hypot(b[0]-a[0],b[1]-a[1]); while(acc+L>=ds){ const f=(ds-acc)/L; a=[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f]; out.push(a); L=Math.hypot(b[0]-a[0],b[1]-a[1]); acc=0; } acc+=L; } return out; };
+    let out=measure(q);
+    /* A bend is never tighter than the road can turn. Where the line turns more sharply than a radius of 1.7 half-widths plus 2 m, the points there are eased toward
+       their neighbours until it does not, and the line is measured out again. A corner drawn too sharp folded the ribbon's inner edge over itself and left a point on the
+       outer one. Roads without such a corner are not moved at all. */
+    { const rmin=w*.5*1.7+2, m=out.length; let any=false;
+      for(let it=0;it<120;it++){ let moved=0; const o=out.map(p=>[p[0],p[1]]);
+        for(let k=closed?0:1;k<(closed?m:m-1);k++){ const a=o[(k-1+m)%m], b=o[k], c=o[(k+1)%m], ux=b[0]-a[0], uz=b[1]-a[1], vx=c[0]-b[0], vz=c[1]-b[1], la=Math.hypot(ux,uz), lb=Math.hypot(vx,vz); if(la<1e-6||lb<1e-6) continue;
+          if(Math.abs(Math.atan2(ux*vz-uz*vx,ux*vx+uz*vz))*rmin>(la+lb)*.5){ out[k]=[b[0]*.5+(a[0]+c[0])*.25,b[1]*.5+(a[1]+c[1])*.25]; moved++; } }
+        if(!moved) break; any=true; }
+      if(any) out=measure(closed?[...out,out[0]]:out); }
+    if(closed) out.push(out[0]);   /* close the loop exactly */
+    const n=out.length; if(n<3) return; let y=out.map(p=>this.hAt(p[0],p[1])); const lo=minY!=null?minY:(this.baseWater?1.3:-1e9), win=Math.max(2,Math.round(28/ds));
+    /* where the line crosses a river the deck runs level from bank to bank, so the water passes under it and never over it */
+    const N=GE_N, S=this.S, RD=this.RD, inR=out.map(p=>{ if(!RD) return false; const i=clamp(Math.floor((p[0]/S+.5)*N),0,N-1), j=clamp(Math.floor((p[1]/S+.5)*N),0,N-1); return RD[j*N+i]<4.2; });
+    const span=()=>{ for(let k=0;k<n;k++) if(inR[k]){ let a=k-1, b=k; while(b<n&&inR[b]) b++; if(a>=0&&b<n){ const top=Math.max(y[a],y[b]); for(let m=k;m<b;m++) y[m]=Math.max(y[m],top+.25); (this.bridges=this.bridges||[]).push([out[(k+b)>>1][0],out[(k+b)>>1][1]]); } k=b; } };
+    span(); for(let it=0;it<4;it++){ const o=y.slice(); for(let k=0;k<n;k++){ let t=0, m=0; for(let d=-win;d<=win;d++){ const kk=closed?((k+d)%(n-1)+(n-1))%(n-1):clamp(k+d,0,n-1); t+=o[kk]; m++; } y[k]=t/m; } }
+    span();
+    /* no step where the road climbs onto a bridge's deck: each point is lifted to the mean of its two neighbours when it lies below it, six times over. The deck keeps its
+       height; the 25 cm step at each end becomes a ramp some 12 m long that the land's 3.5 m grid can follow. A smooth road moves by millimetres. */
+    for(let it=0;it<6;it++){ const o=y.slice(), e=closed?n-1:n; for(let k=closed?0:1;k<(closed?n-1:n-1);k++){ const a=o[closed?(k-1+e)%e:k-1], b=o[closed?(k+1)%e:k+1]; y[k]=Math.max(o[k],(a+b)*.5); } if(closed) y[n-1]=y[0]; }
+    y=y.map(v=>Math.max(v,lo)); const r={pts:new Float32Array(n*3),n,type,w,closed:!!closed}; for(let k=0;k<n;k++){ r.pts[k*3]=out[k][0]; r.pts[k*3+1]=out[k][1]; r.pts[k*3+2]=y[k]; }
+    this.roads.push(r); this.roadGrade(P,r); this.roadSeat(P); this.roadVerge(P,r); },
+  /* nearest road sample to every cell near the road: calls f(cell, distance in half-widths, sample) */
+  roadNear(r,reach,f){ const N=GE_N, S=this.S, cell=S/N, hw=r.w/2, R=reach*hw, pts=r.pts; let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9; for(let k=0;k<r.n;k++){ x0=Math.min(x0,pts[k*3]); x1=Math.max(x1,pts[k*3]); z0=Math.min(z0,pts[k*3+1]); z1=Math.max(z1,pts[k*3+1]); }
+    const i0=Math.max(2,Math.floor(((x0-R)/S+.5)*N)), i1=Math.min(N-3,Math.ceil(((x1+R)/S+.5)*N)), j0=Math.max(2,Math.floor(((z0-R)/S+.5)*N)), j1=Math.min(N-3,Math.ceil(((z1+R)/S+.5)*N)), st=Math.max(1,Math.floor(cell/2/2));
+    for(let j=j0;j<=j1;j++) for(let i=i0;i<=i1;i++){ const x=((i+.5)/N-.5)*S, z=((j+.5)/N-.5)*S; let bd=1e18, bk=0; for(let k=0;k<r.n;k+=st){ const dx=x-pts[k*3], dz=z-pts[k*3+1], d=dx*dx+dz*dz; if(d<bd){ bd=d; bk=k; } }
+        const dn=Math.sqrt(bd)/hw; if(dn<reach) f(j*N+i,dn,bk); } },
+  /* the bed is flat across the road and well past its edges, eases back into the land over several road-widths, and that whole strip is then smoothed so no bump or gully runs up to the road */
+  roadGrade(P,r){ const base=this.baseWater?-P.oceanDepth:0, H=this.H, HW=this.HW, RD=this.RD, N=GE_N, wide=Math.max(1,(this.S/N)/(r.w/2)), cells=[], wts=[];
+    const RM=this.RM||(this.RM=new Uint8Array(N*N)), pt=r.pts, S=this.S;
+    /* The ground is brought up (or cut down) to the road itself: each cell takes the road's height at the nearest point ON the line, measured along the segment it falls beside,
+       so the land under the ribbon is the same sloping plane as the ribbon and not a flight of steps. Cells that carry the road are marked (RM) so later passes leave them alone. */
+    this.roadNear(r,9*wide,(c,dn,k)=>{ if(RD&&RD[c]<2.6) return; const ci=c%N, cj=(c/N)|0, x=((ci+.5)/N-.5)*S, z=((cj+.5)/N-.5)*S; let y=pt[k*3+2], bd=1e18;
+      for(let a=k-1;a<=k;a++){ const b=a+1; if(a<0||b>=r.n) continue; const ax=pt[a*3], az=pt[a*3+1], ex=pt[b*3]-ax, ez=pt[b*3+1]-az, t=clamp(((x-ax)*ex+(z-az)*ez)/Math.max(ex*ex+ez*ez,1e-9),0,1), dx=x-ax-ex*t, dz=z-az-ez*t, d2=dx*dx+dz*dz; if(d2<bd){ bd=d2; y=pt[a*3+2]+(pt[b*3+2]-pt[a*3+2])*t; } }
+      if(y<.6&&this.baseWater) return; if(dn<2.4*wide) RM[c]=1; const w=1-geSS(2.4*wide,7*wide,dn); if(w>0){ H[c]=Math.max(0,H[c]+(y-HW[c])*w); HW[c]=base+H[c]; } cells.push(c); wts.push((1-geSS(2.4*wide,9*wide,dn))*geSS(2.4*wide,3.4*wide,dn)); });
+    for(let it=0;it<5;it++){ const B=cells.map(c=>(H[c-1]+H[c+1]+H[c-N]+H[c+N])*.25); for(let q=0;q<cells.length;q++){ const c=cells[q]; H[c]+=(B[q]-H[c])*.7*wts[q]; HW[c]=base+H[c]; } } },
+  /* The land never stands above a road. For every stretch of every road, the cells under it and a cell and a half to each side are held at or below the road's own
+     height there, less GE_ROAD_SINK. Where two stretches at different heights lie close together (a hairpin on a slope, a bridge's ramp, two roads meeting) the cell takes
+     the lower one, so the lower road is never buried and the upper one overhangs. Run for all roads each time one is added: it only ever lowers, so the order does not matter.
+     Without this the ground took the height of whichever stretch was nearest, and stood up to 1 m above the road's edge on tight bends (the car then sank into the road). */
+  roadSeat(P){ const base=this.baseWater?-P.oceanDepth:0, H=this.H, HW=this.HW, N=GE_N, S=this.S, cell=S/N, RM=this.RM||(this.RM=new Uint8Array(N*N)); let n=0, deep=0;
+    for(const r of this.roads){ const pt=r.pts, reach=r.w/2+cell*1.5;
+      for(let a=0;a<r.n-1;a++){ const ax=pt[a*3], az=pt[a*3+1], ay=pt[a*3+2], ex=pt[a*3+3]-ax, ez=pt[a*3+4]-az, ey=pt[a*3+5]-ay, L2=ex*ex+ez*ez; if(L2<1e-6) continue; const L=Math.sqrt(L2);
+        const i0=Math.max(2,Math.floor(((Math.min(ax,ax+ex)-reach)/S+.5)*N)), i1=Math.min(N-3,Math.ceil(((Math.max(ax,ax+ex)+reach)/S+.5)*N)), j0=Math.max(2,Math.floor(((Math.min(az,az+ez)-reach)/S+.5)*N)), j1=Math.min(N-3,Math.ceil(((Math.max(az,az+ez)+reach)/S+.5)*N));
+        for(let j=j0;j<=j1;j++) for(let i=i0;i<=i1;i++){ const x=((i+.5)/N-.5)*S-ax, z=((j+.5)/N-.5)*S-az, t=(x*ex+z*ez)/L2; if(t<-.02||t>1.02) continue; const lat=Math.abs(x*ez-z*ex)/L; if(lat>reach) continue;
+          const c=j*N+i, top=ay+ey*clamp(t,0,1)-GE_ROAD_SINK, over=HW[c]-top; if(over>0){ H[c]=Math.max(0,H[c]-over); HW[c]=base+H[c]; n++; if(over>deep) deep=over; } if(lat<r.w/2+cell) RM[c]=1; } } }
+    this.roadSeated={cells:n,deepest:+deep.toFixed(2)}; },
+  /* The roadside, dressed so the road meets the land the way a built road does. Under the road and just past its edge: the bed (gravel; packed dirt under a dirt track;
+     nothing under a boardwalk), bare of plants. Then a shoulder one cell wide: dirt where the land is green or wooded, with a little thin grass and no trees, bushes or
+     flowers; sand, rock, snow, ice and lava keep their own ground there, so on a beach the bed's stones thin out into the sand. Past the shoulder, flowers are sown and the
+     trees thinned, as before. The ground shader blends each band into the next with the materials' own height maps (parallax textures), so stones sit proud of the dirt. */
+  roadVerge(P,r){ const PL=this.PL, PL2=this.PL2, ID=this.ID, BIO=this.BIO, HW=this.HW, wide=Math.max(1,(this.S/GE_N)/(r.w/2)), fw=9/(r.w/2), wet=this.baseWater?.4:-1e9, KEEP=GE_ROAD_KEEP;
+    this.roadNear(r,1.4*wide+fw,(c,dn,k)=>{ if(HW[c]<wet) return;
+      if(dn<1.25*wide){ PL[c*4]=PL[c*4+1]=PL[c*4+2]=0; PL2[c*4]=PL2[c*4+1]=0; if(r.type!==2){ const sand=ID[c]===0&&this.baseWater&&HW[c]<(P.beachH??0)+.6; ID[c]=r.type===1?6:sand?25:17; BIO[c]=0; } }   /* on a beach the bed is darker shore stone, so it shows against the pale sand */
+      else if(dn<2.2*wide){ PL[c*4]=PL[c*4+1]=PL[c*4+2]=0; PL2[c*4+1]=0; PL2[c*4]=Math.floor(PL2[c*4]*.3);
+        /* ground left to the rules (id 0) is sand below the beach line and snow near the snow line: those keep their own ground too */
+        const auto=ID[c]===0, beach=auto&&this.baseWater&&HW[c]<(P.beachH??0)+.6, snow=auto&&HW[c]>(P.snowH??1e9)-3; if(r.type!==2&&!KEEP.has(ID[c])&&ID[c]!==17&&!beach&&!snow) ID[c]=6; }
+      else if(ID[c]!==14&&ID[c]!==5&&ID[c]!==15&&ID[c]!==19){ PL2[c*4+1]=Math.max(PL2[c*4+1],150+Math.floor(105*geH(c%GE_N,(c/GE_N)|0,3))); PL[c*4]*=.35; PL[c*4+1]*=.35; } }); },
+  roadMesh(){ if(this.road){ gl.deleteVertexArray(this.road.vao); gl.deleteBuffer(this.road.vb); gl.deleteBuffer(this.road.ib); this.road=null; } const V=[], I=[]; let base=0;
+    /* where two roads meet or cross, the lesser one (dirt under gravel under boardwalk under asphalt) dissolves into the other, and the better road is drawn on top */
+    const PR=[3,0,2,1], order=this.roads.slice().sort((a,b)=>PR[a.type]-PR[b.type]);
+    for(const r of order){ const p=r.pts, n=r.n, hw=r.w/2, over=this.roads.filter(o=>o!==r&&PR[o.type]>PR[r.type]); let sl=0, LL=0; for(let k=1;k<n;k++) LL+=Math.hypot(p[k*3]-p[k*3-3],p[k*3+1]-p[k*3-2]);
+      for(let k=0;k<n;k++){ const a=Math.max(0,k-1), b=Math.min(n-1,k+1); let tx=p[b*3]-p[a*3], tz=p[b*3+1]-p[a*3+1]; if(r.closed&&(k===0||k===n-1)){ tx=p[3]-p[(n-2)*3]; tz=p[4]-p[(n-2)*3+1]; } const L=Math.hypot(tx,tz)||1; tx/=L; tz/=L;
+        if(k) sl+=Math.hypot(p[k*3]-p[k*3-3],p[k*3+1]-p[k*3-2]);
+        let fe=r.closed?1:clamp(Math.min(sl,LL-sl)/(r.w*1.6),0,1); for(const o of over){ let bd=1e18; for(let m=0;m<o.n;m+=2){ const dx=p[k*3]-o.pts[m*3], dz=p[k*3+1]-o.pts[m*3+1], d=dx*dx+dz*dz; if(d<bd) bd=d; } fe=Math.min(fe,clamp((Math.sqrt(bd)-o.w*.42)/(r.w*1.1),0,1)); } for(let q=0;q<5;q++){ const o=(q/4-.5)*r.w; V.push(p[k*3]-tz*o,p[k*3+1]+tx*o,p[k*3+2],20+r.type+.49*fe,q/4,sl/r.w,tx,tz); }
+        if(k<n-1) for(let q=0;q<4;q++){ const a0=base+k*5+q; I.push(a0,a0+5,a0+1,a0+1,a0+5,a0+6); } }
+      base+=n*5; }
+    if(!I.length) return; const vao=gl.createVertexArray(), vb=gl.createBuffer(), ib=gl.createBuffer(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER,vb); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(V),gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,4,gl.FLOAT,false,32,0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1,4,gl.FLOAT,false,32,16);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(I),gl.STATIC_DRAW); gl.bindVertexArray(null); this.road={vao,vb,ib,n:I.length}; },
+  drawRoads(U){ const R=this.road, pr=this.p.road; if(!R||!R.n||!this.matT2) return; geUse(pr,U); gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT); gl.uniform1i(pr.u.uMat,14); gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT2); gl.uniform1i(pr.u.uMat2,13); gl.activeTexture(gl.TEXTURE0);
+    gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-2,-6);
+    gl.bindVertexArray(R.vao); gl.drawElements(gl.TRIANGLES,R.n,gl.UNSIGNED_INT,0); gl.disable(gl.POLYGON_OFFSET_FILL); gl.disable(gl.BLEND); gl.depthMask(true); gl.bindVertexArray(quadVAO); }
 });
 
 /* Predator Engine · terrain · from ge_world.js (split by system in v99) */
@@ -2630,8 +2640,13 @@ const GE_WX_LIST=['Off',...Object.keys(GE_WX)], GE_WX_MODE=['Global','Regional (
 GameEngine.schema.Weather={ weather:{v:'Off',options:GE_WX_LIST,label:'Weather'}, wxMode:{v:GE_WX_MODE[0],options:GE_WX_MODE,label:'Where it falls'},
   wxDensity:[1,0,2.5,.05,'Amount (×)'], wxWind:[1,0,3,.05,'Wind (×)'], wxDir:[30,0,360,5,'Wind from (°)'], wxHaze:[1,0,3,.05,'Haze (×)'],
   _note:'After the Blizzard & Storms example. Global weather covers the world and dims the sun; Regional only falls under clouds and moves with them (use the volumetric cloud sky).' };
-Object.assign(GameEngine,{
-  wxInit(){ if(this.wx) return this.wx;
+class WeatherSystem extends PESystem { static key='weather'; static needs=[];
+  constructor(){ super('weather',{label:'Weather',file:'weather/ge_weather.js',groups:['Weather']}); this.prog=null; this.flash=0; this.n=0; }
+  isOn(P){ return !!GE_WX[P.weather]; }
+  /* the old engine names go on working (render2 calls wxApply, the water pass calls wxDraw); the flash is kept and cleared for repeatable shots */
+  init(R){ this.R=R; const G=R.engine; Predator.expose(G,this,{wxFlash:'flash',wxN:'n'},{wxApply:'apply',wxDraw:'draw'});
+    Predator.keep('weather',['wxFlash']); Predator.freshIf('weather',()=>{ this.flash=0; }); }
+  program(){ if(this.prog) return this.prog;
     const prog=geProgram(GE_HEAD+`in vec2 vQ; in float vA, vG; in vec3 vW; layout(location=0) out vec4 o0; ${GE_COMMON} uniform vec4 uWCol; uniform int uKind; uniform float uReg;
       void main(){ float a;
         if(uKind==0) a=(1.-abs(vQ.x))*smoothstep(1.,.3,abs(vQ.y));                        /* a thin streak */
@@ -2649,22 +2664,20 @@ Object.assign(GameEngine,{
         if(uLen>0.){ vec3 d=normalize(vel), sd=normalize(cross(d,V)); w=p+sd*c.x*uSize+d*c.y*uLen; } else w=p+(rt*c.x+up*c.y)*uSize*(.7+.6*r.x);
         float dc=length(p-uEye); vA=smoothstep(uBox*.5,uBox*.3,dc)*smoothstep(1.,3.,dc)*(uLen>0.?.55:1.);   /* none right at the lens: near streaks would be huge */ vG=step(1.-uGlow,r.z)*(.6+.4*sin(uT*6.+s)); vW=p;
         gl_Position=uVP*vec4(geBend(w),1.); }`);
-    return this.wx={prog}; },
+    return this.prog=prog; }
   /* the weather's haze and dimmed sun, applied to every lit surface (regional weather: half, since it is patchy) */
-  wxApply(P,U){ const W=GE_WX[P.weather]; if(!W) return; const k=(P.wxMode===GE_WX_MODE[1]?.5:1)*(P.wxHaze??1);
+  apply(P,U){ const W=GE_WX[P.weather]; if(!W) return; const k=(P.wxMode===GE_WX_MODE[1]?.5:1)*(P.wxHaze??1);
     U.uFog=(U.uFog||0)+W.haze*.0012*k; const sk=1-(1-W.sun)*Math.min(k,1); if(U.uSunC) U.uSunC=U.uSunC.map(x=>x*sk);
     if(W.fog&&U.uFogC) U.uFogC=U.uFogC.map((x,i)=>x+(W.fog[i]*(U.uSunC?1:1)-x)*Math.min(.6*k,1));
-    if(W.flash){ const f=this.wxFlash=Math.max(0,(this.wxFlash||0)-(this.lastDt||.016)*4); if(geRnd()<(this.lastDt||.016)*.15) this.wxFlash=1;   /* storms: now and then the whole sky flashes */
-      if(f>0&&U.uAmbS){ U.uAmbS=U.uAmbS.map(x=>x+f*1.5); U.uAmbG=U.uAmbG.map(x=>x+f*.8); } } },
-  wxDraw(P,U,VP){ const W=GE_WX[P.weather]; if(!W) return; const X=this.wxInit(), n=Math.min(14000,Math.round(W.n*(P.wxDensity??1))); if(n<1) return;
+    if(W.flash){ const dt=this.R.engine.lastDt||.016, f=this.flash=Math.max(0,this.flash-dt*4); if(geRnd()<dt*.15) this.flash=1;   /* storms: now and then the whole sky flashes */
+      if(f>0&&U.uAmbS){ U.uAmbS=U.uAmbS.map(x=>x+f*1.5); U.uAmbG=U.uAmbG.map(x=>x+f*.8); } } }
+  draw(P,U,VP){ const W=GE_WX[P.weather]; if(!W) return; const prog=this.program(), n=Math.min(14000,Math.round(W.n*(P.wxDensity??1))); if(n<1) return;
     const a=(P.wxDir??30)*Math.PI/180, ws=W.wind*(P.wxWind??1);
-    geUse(X.prog,{...U,uVP:VP,uT:this.time||0,uBox:W.box,uFall:W.fall,uSize:W.size,uLen:W.len,uGlow:W.glow||0,uWv:[-Math.sin(a)*ws,0,-Math.cos(a)*ws],uWCol:W.col,uKind:{i:W.kind},uReg:P.wxMode===GE_WX_MODE[1]?1:0});
+    geUse(prog,{...U,uVP:VP,uT:this.R.engine.time||0,uBox:W.box,uFall:W.fall,uSize:W.size,uLen:W.len,uGlow:W.glow||0,uWv:[-Math.sin(a)*ws,0,-Math.cos(a)*ws],uWCol:W.col,uKind:{i:W.kind},uReg:P.wxMode===GE_WX_MODE[1]?1:0});
     gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE);
     gl.bindVertexArray(emptyVAO); gl.drawArraysInstanced(gl.TRIANGLES,0,6,n); gl.disable(gl.BLEND); gl.depthMask(true); gl.bindVertexArray(quadVAO);
-    this.wxN=n; }
-});
-Predator.keep('weather',['wxFlash']);
-Predator.freshIf('weather',function(){ this.wxFlash=0; });
+    this.n=n; }
+}
 
 /* =====================================================================
    Game Engine · temporal anti-aliasing (TAA): reuse the last frame.
@@ -6720,6 +6733,7 @@ class CommandSystem extends PESystem {
    To add a system: copy engine/_template/system.js into its folder, add the file to manifest.json before this one, and add one line below.
    Systems still in the old form (methods on the one engine object) are listed in engine/SYSTEMS.md; each move takes one out of there and adds a line here.
    ===================================================================== */
+const Events=Predator.make(EventSystem);   /* the event bus: made first so every other system can subscribe in its init */
 const Cmd=Predator.make(CommandSystem);       /* the command channel: scripts, other pages and live sessions drive the engine through it */
 const PELog=Predator.make(CrashLog);        /* errors and the on-screen report */
 const Tiers=Predator.make(TierSystem);      /* quality tier and the device snapshot */
@@ -6731,9 +6745,10 @@ const Sea=Predator.make(SeaSim);            /* sea state and wave simulation */
 const Boat=Predator.make(SeaBoat);          /* the patrol boat */
 const BoatWake=Predator.make(SeaWake);      /* the wake behind the boat (a wave simulation in a window that follows it) */
 const OcSurf=Predator.make(OceanSurface);    /* the one sea surface (camera-following mesh, the sea demo's shading) */
-const Grade=Predator.make(ColourGrade);
-const Fauna=Predator.make(FaunaSystem);
-const Access=Predator.make(AccessSystem);      /* colour grading and colour-blind help (a look-up table for the post pass) */
+const Grade=Predator.make(ColourGrade);     /* colour grading and colour-blind help (a look-up table for the post pass) */
+const Weather=Predator.make(WeatherSystem); /* rain, snow, hail, sand, ash: falling particles, haze and storm flashes */
+const Fauna=Predator.make(FaunaSystem);     /* the living ecosystem: birds or paper planes, bats, fish */
+const Access=Predator.make(AccessSystem);   /* accessibility: text size */
 const Lens=Predator.make(CameraLens);        /* the walking camera and the lens presets */
 const SeaSprayFx=Predator.make(SeaSpray);   /* spray, splashes, marine snow and dive bubbles */
 Predator.wire(GameEngine);

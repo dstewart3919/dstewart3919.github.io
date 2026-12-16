@@ -23,8 +23,11 @@
    error catching is not behind it. Remembered per browser. */
 let PE_DEBUG=(()=>{ try{ return localStorage.getItem('pe_debug')==='1'; }catch(e){ return false; } })();
 const GE_EVENTS=['footstep','impact','shot','splash','material.change','weather.change','time.change','state.change','entity.added','entity.removed','asset.loaded','tier.change','vehicle.jump','vehicle.land','vehicle.spin','vehicle.spinEnd','vehicle.lap','camera.cut'];
-class PEEvents{
-  constructor(){ this.subs=new Map(); this.q=[]; this.log=[]; this.count={}; this.frame=0; this.warned=new Set(); }
+class EventSystem extends PESystem { static key='events'; static needs=[];
+  constructor(){ super('events',{label:'Event system',file:'events/ge_events.js'}); this.subs=new Map(); this.q=[]; this.log=[]; this.count={}; this.frame=0; this.warned=new Set(); this.W={}; }
+  /* made first in engine/main.js, so every other system's init can subscribe through R.events (the old engine object keeps its name for it: GameEngine.events) */
+  init(R){ this.R=R; const G=R.engine; G.events=this;
+    R.core.step('events','watch and hand out',(dt,t,P)=>{ this.watch(P,G); this.flush(G.frameN); },120); }
   on(name,fn){ this.known(name); let a=this.subs.get(name); if(!a) this.subs.set(name,a=[]); a.push(fn); return ()=>this.off(name,fn); }
   off(name,fn){ const a=this.subs.get(name); if(a){ const i=a.indexOf(fn); if(i>=0) a.splice(i,1); } }
   emit(name,data,o){ this.known(name); const e={name,frame:this.frame,data:data||{}}; if(o&&o.now) this.deliver(e); else this.q.push(e); }
@@ -33,17 +36,12 @@ class PEEvents{
     const a=this.subs.get(e.name); if(a) for(const fn of a.slice()){ try{ fn(e.data,e); }catch(err){ console.error('event '+e.name,err); } } }
   known(name){ if(!GE_EVENTS.includes(name)&&!this.warned.has(name)){ this.warned.add(name); console.warn('Predator Engine: "'+name+'" is not in the event list (GE_EVENTS)'); } }
   recent(n=32,name){ const l=name?this.log.filter(e=>e.name===name):this.log; return l.slice(-n); }
-}
-GameEngine.events=new PEEvents();
-GameEngine.setDebug=function(on){ PE_DEBUG=!!on; try{ localStorage.setItem('pe_debug',PE_DEBUG?'1':'0'); }catch(e){} const cb=typeof document!=='undefined'&&document.getElementById('dbg'); if(cb) cb.checked=PE_DEBUG; if(!PE_DEBUG) this.stat=''; if(typeof PELog!=='undefined') PELog.badge(); return PE_DEBUG; };
-Object.assign(GameEngine,{
   /* settings and states that publish events when they change: the hour, the weather, the camera mode and the player's state.
      The first frame only records them, so a page load publishes nothing. */
-  evWatch(P){ const W=this.evW||(this.evW={}), E=this.events, Y=this.ply;
+  watch(P,G){ const W=this.W, E=this, Y=G.ply;
     { const hr=P.hour, hf=Math.floor(hr); if(W.hr!=null&&(hf!==W.hf||Math.abs(hr-W.hr)>.25)) E.emit('time.change',{hour:+hr.toFixed(2),from:+W.hr.toFixed(2),running:!!P.dayRun}); if(W.hr==null||hf!==W.hf||Math.abs(hr-W.hr)>.25) W.hf=hf; W.hr=hr; }
     { const wx=P.weather+'|'+P.wxMode; if(W.wx!=null&&wx!==W.wx) E.emit('weather.change',{from:W.wxName,to:P.weather,mode:P.wxMode}); W.wx=wx; W.wxName=P.weather; }
     if(W.cam!=null&&P.camMode!==W.cam) E.emit('state.change',{machine:'camera',from:W.cam,to:P.camMode}); W.cam=P.camMode;
-    { const st=!(Y&&Y.on)?'off':Y.swim?'swim':'walk'; if(W.ply!=null&&st!==W.ply) E.emit('state.change',{machine:'player',from:W.ply,to:st}); W.ply=st; } },
-});
-/* events are handed out here: after the simulation, before rendering */
-Predator.step('events','watch and hand out',function(dt,t,P){ this.evWatch(P); this.events.flush(this.frameN); },120);
+    { const st=!(Y&&Y.on)?'off':Y.swim?'swim':'walk'; if(W.ply!=null&&st!==W.ply) E.emit('state.change',{machine:'player',from:W.ply,to:st}); W.ply=st; } }
+}
+GameEngine.setDebug=function(on){ PE_DEBUG=!!on; try{ localStorage.setItem('pe_debug',PE_DEBUG?'1':'0'); }catch(e){} const cb=typeof document!=='undefined'&&document.getElementById('dbg'); if(cb) cb.checked=PE_DEBUG; if(!PE_DEBUG) this.stat=''; if(typeof PELog!=='undefined') PELog.badge(); return PE_DEBUG; };

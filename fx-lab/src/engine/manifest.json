@@ -90,6 +90,10 @@
   "system": "terrain"
  },
  {
+  "file": "engine/roads/shaders.js",
+  "system": "roads"
+ },
+ {
   "file": "engine/vegetation/shaders.js",
   "system": "vegetation"
  },
@@ -135,6 +139,18 @@
   "file": "engine/worldgen/generate.js",
   "system": "worldgen",
   "from": "ge_world.js"
+ },
+ {
+  "file": "engine/worldgen/erosion.js",
+  "system": "worldgen"
+ },
+ {
+  "file": "engine/worldgen/climate.js",
+  "system": "worldgen"
+ },
+ {
+  "file": "engine/roads/roads.js",
+  "system": "roads"
  },
  {
   "file": "engine/terrain/world2.js",

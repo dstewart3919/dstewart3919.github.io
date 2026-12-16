@@ -18,8 +18,13 @@ const GE_WX_LIST=['Off',...Object.keys(GE_WX)], GE_WX_MODE=['Global','Regional (
 GameEngine.schema.Weather={ weather:{v:'Off',options:GE_WX_LIST,label:'Weather'}, wxMode:{v:GE_WX_MODE[0],options:GE_WX_MODE,label:'Where it falls'},
   wxDensity:[1,0,2.5,.05,'Amount (×)'], wxWind:[1,0,3,.05,'Wind (×)'], wxDir:[30,0,360,5,'Wind from (°)'], wxHaze:[1,0,3,.05,'Haze (×)'],
   _note:'After the Blizzard & Storms example. Global weather covers the world and dims the sun; Regional only falls under clouds and moves with them (use the volumetric cloud sky).' };
-Object.assign(GameEngine,{
-  wxInit(){ if(this.wx) return this.wx;
+class WeatherSystem extends PESystem { static key='weather'; static needs=[];
+  constructor(){ super('weather',{label:'Weather',file:'weather/ge_weather.js',groups:['Weather']}); this.prog=null; this.flash=0; this.n=0; }
+  isOn(P){ return !!GE_WX[P.weather]; }
+  /* the old engine names go on working (render2 calls wxApply, the water pass calls wxDraw); the flash is kept and cleared for repeatable shots */
+  init(R){ this.R=R; const G=R.engine; Predator.expose(G,this,{wxFlash:'flash',wxN:'n'},{wxApply:'apply',wxDraw:'draw'});
+    Predator.keep('weather',['wxFlash']); Predator.freshIf('weather',()=>{ this.flash=0; }); }
+  program(){ if(this.prog) return this.prog;
     const prog=geProgram(GE_HEAD+`in vec2 vQ; in float vA, vG; in vec3 vW; layout(location=0) out vec4 o0; ${GE_COMMON} uniform vec4 uWCol; uniform int uKind; uniform float uReg;
       void main(){ float a;
         if(uKind==0) a=(1.-abs(vQ.x))*smoothstep(1.,.3,abs(vQ.y));                        /* a thin streak */
@@ -37,19 +42,17 @@ Object.assign(GameEngine,{
         if(uLen>0.){ vec3 d=normalize(vel), sd=normalize(cross(d,V)); w=p+sd*c.x*uSize+d*c.y*uLen; } else w=p+(rt*c.x+up*c.y)*uSize*(.7+.6*r.x);
         float dc=length(p-uEye); vA=smoothstep(uBox*.5,uBox*.3,dc)*smoothstep(1.,3.,dc)*(uLen>0.?.55:1.);   /* none right at the lens: near streaks would be huge */ vG=step(1.-uGlow,r.z)*(.6+.4*sin(uT*6.+s)); vW=p;
         gl_Position=uVP*vec4(geBend(w),1.); }`);
-    return this.wx={prog}; },
+    return this.prog=prog; }
   /* the weather's haze and dimmed sun, applied to every lit surface (regional weather: half, since it is patchy) */
-  wxApply(P,U){ const W=GE_WX[P.weather]; if(!W) return; const k=(P.wxMode===GE_WX_MODE[1]?.5:1)*(P.wxHaze??1);
+  apply(P,U){ const W=GE_WX[P.weather]; if(!W) return; const k=(P.wxMode===GE_WX_MODE[1]?.5:1)*(P.wxHaze??1);
     U.uFog=(U.uFog||0)+W.haze*.0012*k; const sk=1-(1-W.sun)*Math.min(k,1); if(U.uSunC) U.uSunC=U.uSunC.map(x=>x*sk);
     if(W.fog&&U.uFogC) U.uFogC=U.uFogC.map((x,i)=>x+(W.fog[i]*(U.uSunC?1:1)-x)*Math.min(.6*k,1));
-    if(W.flash){ const f=this.wxFlash=Math.max(0,(this.wxFlash||0)-(this.lastDt||.016)*4); if(geRnd()<(this.lastDt||.016)*.15) this.wxFlash=1;   /* storms: now and then the whole sky flashes */
-      if(f>0&&U.uAmbS){ U.uAmbS=U.uAmbS.map(x=>x+f*1.5); U.uAmbG=U.uAmbG.map(x=>x+f*.8); } } },
-  wxDraw(P,U,VP){ const W=GE_WX[P.weather]; if(!W) return; const X=this.wxInit(), n=Math.min(14000,Math.round(W.n*(P.wxDensity??1))); if(n<1) return;
+    if(W.flash){ const dt=this.R.engine.lastDt||.016, f=this.flash=Math.max(0,this.flash-dt*4); if(geRnd()<dt*.15) this.flash=1;   /* storms: now and then the whole sky flashes */
+      if(f>0&&U.uAmbS){ U.uAmbS=U.uAmbS.map(x=>x+f*1.5); U.uAmbG=U.uAmbG.map(x=>x+f*.8); } } }
+  draw(P,U,VP){ const W=GE_WX[P.weather]; if(!W) return; const prog=this.program(), n=Math.min(14000,Math.round(W.n*(P.wxDensity??1))); if(n<1) return;
     const a=(P.wxDir??30)*Math.PI/180, ws=W.wind*(P.wxWind??1);
-    geUse(X.prog,{...U,uVP:VP,uT:this.time||0,uBox:W.box,uFall:W.fall,uSize:W.size,uLen:W.len,uGlow:W.glow||0,uWv:[-Math.sin(a)*ws,0,-Math.cos(a)*ws],uWCol:W.col,uKind:{i:W.kind},uReg:P.wxMode===GE_WX_MODE[1]?1:0});
+    geUse(prog,{...U,uVP:VP,uT:this.R.engine.time||0,uBox:W.box,uFall:W.fall,uSize:W.size,uLen:W.len,uGlow:W.glow||0,uWv:[-Math.sin(a)*ws,0,-Math.cos(a)*ws],uWCol:W.col,uKind:{i:W.kind},uReg:P.wxMode===GE_WX_MODE[1]?1:0});
     gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE);
     gl.bindVertexArray(emptyVAO); gl.drawArraysInstanced(gl.TRIANGLES,0,6,n); gl.disable(gl.BLEND); gl.depthMask(true); gl.bindVertexArray(quadVAO);
-    this.wxN=n; }
-});
-Predator.keep('weather',['wxFlash']);
-Predator.freshIf('weather',function(){ this.wxFlash=0; });
+    this.n=n; }
+}

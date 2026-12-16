@@ -17,7 +17,7 @@
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='111';   /* stamped by tools/release.py */
+const PE_VERSION='112';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -58,7 +58,6 @@ class PECore {
 const Predator=new PECore();
 /* the systems that exist today, in the order of the design's system map; each file adds its steps, jobs and passes below its own code */
 Predator.system('core',{label:'Core: frame scheduler, clock, seeds',file:'pe_core.js, ge_clock.js, ge_core.js',groups:['Performance']});
-Predator.system('events',{label:'Event system',file:'ge_events.js'});
 Predator.system('input',{label:'Input and controls',file:'new_effects67.js'});
 Predator.system('player',{label:'Player and character controller',file:'new_effects67.js',groups:['Player & physics'],isOn:P=>GE_CAM.indexOf(P.camMode)===1||GE_CAM.indexOf(P.camMode)===2});
 Predator.system('camera',{label:'Camera',file:'ge_bookmarks.js, new_effects67.js',groups:['Camera']});
@@ -73,7 +72,6 @@ Predator.system('vegetation',{label:'Vegetation',file:'ge_plants.js',groups:['Pl
 Predator.system('props',{label:'Rocks and props',file:'ge_props.js',isOn:P=>P.props!==false});
 Predator.system('decals',{label:'Decals and footprints',file:'ge_prints.js',isOn:P=>P.prints!==false});
 Predator.system('sky',{label:'Sky, atmosphere and clouds',file:'ge_render.js, ge_lights.js',groups:['Sky & light']});
-Predator.system('weather',{label:'Weather',file:'ge_weather.js',groups:['Weather'],isOn:P=>typeof GE_WX!=='undefined'&&!!GE_WX[P.weather]});
 Predator.system('physics',{label:'Collision and physics',file:'new_effects66.js, new_effects67.js',groups:['Player & physics']});
 Predator.system('entities',{label:'Entities and scenes',file:'new_effects67.js'});
 Predator.system('gui',{label:'GUI',file:'new_effects67.js'});
