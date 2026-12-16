@@ -120,3 +120,45 @@ def fix_rot_pad(img, spec):
         al = cv2.GaussianBlur(cv2.dilate(rm.astype(np.float32), np.ones((9, 9), np.uint8)), (0, 0), 2)[:, :pw, None]
         out[oy:oy + ph, ox:ox + pw] = al * rp[:, :pw] + (1 - al) * out[oy:oy + ph, ox:ox + pw]
     spec['_h2'] = Ht; return np.clip(out, 0, 255).astype(np.uint8), True
+
+
+def fix_rot_cell(img, spec):
+    """capital-ship sheets: a plan / underside drawn nose-up in its own bottom cell. The craft is cut out of a band that reaches a little
+    above the half line (noses cross it), picked as the blob with most pixels in the bottom cell (never the side view above), erased
+    under a feathered backdrop, and put back a quarter turn counter-clockwise (nose left like the side view), centred in the bottom cell
+    and shrunk only to fit. Auto when the blob is clearly taller than wide; spec plan_rot forces it (True) or stops it (False)."""
+    Hh, W = img.shape[:2]; h2 = Hh // 2; ya = max(h2 - Hh // 5, 0); out = img.copy(); turned = []
+    force = spec.get('plan_rot')
+    for k, (x0, x1) in (('top', (0, W // 2)), ('under', (W // 2, W))):
+        m = seg_cell(img, (x0, x1, ya, Hh), spec.get('seg_thr', 11), close=spec.get('seg_close', 9), largest=False)
+        if m.shape[0] == Hh: m = m[ya:Hh, x0:x1]                                   # seg_cell answers in sheet coordinates
+        n, lb, st, _ = cv2.connectedComponentsWithStats(m.astype(np.uint8), 8)
+        if n < 2: continue
+        mb = seg_cell(img, (x0, x1, h2, Hh), spec.get('seg_thr', 11), close=spec.get('seg_close', 9), largest=True)
+        if mb.shape[0] == Hh: mb = mb[h2:Hh, x0:x1]
+        mb = np.r_[np.zeros((h2 - ya, mb.shape[1]), mb.dtype), mb] > 0               # the bottom cell's own craft, then grown up across the half line
+        mband = lb > 0; r0 = h2 - ya; m = mb.copy()
+        prev = m[r0]; k3 = np.ones(7, bool)
+        for r in range(r0 - 1, -1, -1):                                               # grow a nose up across the half line, row by row, while it narrows
+            cur = mband[r] & (np.convolve(prev, k3, 'same') > 0)
+            if not cur.any() or cur.sum() > 1.05 * prev.sum() + 3: break
+            m[r] = cur; prev = cur
+        m = m.astype(np.uint8)
+        ys, xs = np.nonzero(m); bh, bw = np.ptp(ys) + 1, np.ptp(xs) + 1
+        if force is False or (force is None and bh < spec.get('rot_aspect', 1.15) * bw): continue
+        sub = out[ya:Hh, x0:x1]; ch, cw = sub.shape[:2]; pad = 10
+        a0, a1, b0, b1 = max(ys.min() - pad, 0), min(ys.max() + pad + 1, ch), max(xs.min() - pad, 0), min(xs.max() + pad + 1, cw)
+        bot = out[h2:Hh, x0:x1]; fill = np.median(np.r_[bot[-1], bot[:, 0], bot[:, -1]], 0).astype(np.float32)
+        patch = sub[a0:a1, b0:b1].copy(); pm = m[a0:a1, b0:b1].astype(np.float32)
+        pk_ = cv2.GaussianBlur(cv2.dilate(pm, np.ones((7, 7), np.uint8)), (0, 0), 1.5)[..., None]; patch = (pk_ * patch + (1 - pk_) * fill).astype(np.uint8)   # only the craft travels
+        er = cv2.GaussianBlur(cv2.dilate(m.astype(np.float32), np.ones((31, 31), np.uint8)), (0, 0), 6)[..., None]   # erase the old view (and its shadow edge)
+        sub = np.clip(er * fill + (1 - er) * sub, 0, 255); bh2 = Hh - h2
+        sub[h2 - ya:] = np.where(np.arange(bh2)[:, None, None] >= 0, fill, 0)          # the bottom cell becomes clean backdrop
+        rp = cv2.rotate(patch, cv2.ROTATE_90_COUNTERCLOCKWISE); rm = cv2.rotate(pm, cv2.ROTATE_90_COUNTERCLOCKWISE)
+        ph, pw = rp.shape[:2]; s_ = min(1.0, 0.96 * cw / pw, 0.96 * bh2 / ph)
+        if s_ < 1.0: rp = cv2.resize(rp, None, fx=s_, fy=s_, interpolation=cv2.INTER_AREA); rm = cv2.resize(rm, None, fx=s_, fy=s_, interpolation=cv2.INTER_NEAREST); ph, pw = rp.shape[:2]
+        al = cv2.GaussianBlur(cv2.dilate(rm, np.ones((9, 9), np.uint8)), (0, 0), 2)[..., None]
+        oy, ox = h2 - ya + (bh2 - ph) // 2, (cw - pw) // 2
+        sub[oy:oy + ph, ox:ox + pw] = al * rp + (1 - al) * sub[oy:oy + ph, ox:ox + pw]
+        out[ya:Hh, x0:x1] = np.clip(sub, 0, 255).astype(np.uint8); turned.append(k)
+    return out, bool(turned)

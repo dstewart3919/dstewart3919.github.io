@@ -16,8 +16,8 @@ DIRV = ['side', 'side', 'top', 'under', 'front', 'back']; DIRS = np.array([(1, 0
 class Sheet:
     def __init__(s, vid, spec):
         s.vid = vid; s.spec = spec; s.img = cv2.imread(VB.sheet_of(vid))
-        if spec.get('seg2') and spec.get('plan_rot'):
-            import vseg; s.img, s.turned = (vseg.fix_rot_pad if spec.get('plan_pad') else vseg.fix_rot)(s.img, spec)
+        if (spec.get('seg2') and spec.get('plan_rot')) or spec.get('auto_rot'):        # auto_rot: turn nose-up plan views when their height matches the side length
+            import vseg; s.img, s.turned = (vseg.fix_rot_cell if spec.get('auto_rot') else vseg.fix_rot_pad if spec.get('plan_pad') else vseg.fix_rot)(s.img, spec)
         s.fg, s.v = VB.split_views(s.img, spec)
         s.reg = VB.Reg(s.v, spec['length'], spec.get('front_left', True)); s.L = spec['length']
         if spec.get('span_reg'): s.reg.span_reg()
