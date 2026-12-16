@@ -262,7 +262,7 @@ function initPost(){
  const mat3 outs=mat3(vec3(1.1271005818144368,-.1413297634984383,-.14132976349843826),vec3(-.11060664309660323,1.157823702216272,-.11060664309660294),vec3(-.016493938717834573,-.016493938717834257,1.2519364065950405));
  c=ins*(toR*c); c=clamp((log2(max(c,1e-10))+12.47393)/16.5,0.,1.); vec3 x2=c*c, x4=x2*x2; c=15.5*x4*x2-40.14*x4*c+31.96*x4-6.868*x2*c+.4298*x2+.1191*c-.00232;
  c=pow(max(outs*c,0.),vec3(2.2)); return clamp(fromR*c,0.,1.); }
-uniform sampler2D uScene,uBloom,uRays;uniform int uTM;uniform float uExposure,uBloomI,uRaysI,uHaze,uHazeScale,uHazeSpeed,uTime,uVig,uGrain,uAspect,uHue,uSat,uCon,uVib,uSharp;uniform vec2 uTx;uniform vec3 uRayCol,uTint;uniform vec4 uCamFx,uCamFx2;uniform vec3 uFlashC;
+uniform sampler2D uScene,uBloom,uRays;uniform int uTM;uniform float uExposure,uBloomI,uRaysI,uHaze,uHazeScale,uHazeSpeed,uTime,uVig,uGrain,uAspect,uHue,uSat,uCon,uVib,uSharp;uniform vec2 uTx;uniform vec3 uRayCol,uTint;uniform vec4 uCamFx,uCamFx2;uniform vec3 uFlashC; uniform sampler2D uLut; uniform float uLutK;
       void main(){vec2 uv=vUv;
        if(uHaze>0.){float m=clamp(dot(texture(uBloom,uv-vec2(0.,.05)).rgb,vec3(.3,.5,.2))*1.5,0.,1.);
         vec3 q=vec3(uv.x*uAspect*uHazeScale,uv.y*uHazeScale-uTime*uHazeSpeed*2.,uTime*uHazeSpeed);
@@ -284,6 +284,7 @@ uniform sampler2D uScene,uBloom,uRays;uniform int uTM;uniform float uExposure,uB
        c=uTM==1?clamp(pbrNeutral(max(c*uExposure,0.)),0.,1.):uTM==2?clamp(c*uExposure,0.,1.):uTM==3?agxTM(max(c*uExposure,0.)):aces(c*uExposure);c=pow(c,vec3(1./2.2));
        c=(c-.5)*uCon+.5; c=mix(vec3(dot(c,vec3(.299,.587,.114))),c,uSat);
        if(uVib!=0.){ float s=max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b)); c=mix(vec3(dot(c,vec3(.299,.587,.114))),c,1.+uVib*(1.-s)*(uVib>0.?1.5:1.)); } if(uHue!=0.) c=hueShift(c,uHue); c*=uTint;
+       if(uLutK>0.){ vec3 g=clamp(c,0.,1.)*31.; float b=floor(g.b); vec2 o=vec2((g.r+.5)/1024.,(g.g+.5)/32.); c=mix(c,mix(texture(uLut,o+vec2(b/32.,0.)).rgb,texture(uLut,o+vec2(min(b+1.,31.)/32.,0.)).rgb,g.b-b),uLutK); }   /* a colour grade (GameEngine.grade, renderer/pe_grade.js) */
        vec2 d=vUv-.5;c*=1.-uVig*dot(d,d)*2.;
        c+=(hash(vec3(gl_FragCoord.xy,fract(uTime*7.)*100.))-.5)*uGrain;
        if(abs(cd.y)>.5-uCamFx2.x) c=vec3(0.);
@@ -312,7 +313,7 @@ function runPost(P,t,light){
   pass(PP.comp,{uScene:scene,uBloom:bloomL[0],uRays:raysF,uTM:{i:Math.max(0,['ACES','PBR Neutral','None','AgX'].indexOf(P.tonemap||'ACES'))},uExposure:P.exposure,uBloomI:P.bloom/bloomL.length,uRaysI:P.rays,uRayCol:hex2lin(P.rayColor),
     uHaze:P.haze,uHazeScale:P.hazeScale,uHazeSpeed:P.hazeSpeed,uTime:t,uVig:P.vignette,uGrain:P.grain,uAspect:rw/rh,
     uHue:P.hue*Math.PI/180,uSat:P.saturation,uCon:P.contrast,uTint:hex2rgb(P.tint),uVib:P.vibrance||0,uSharp:P.sharpen||0,uTx:[1/rw,1/rh],
-    ...(cf=>({uCamFx:cf?[cf.blur||0,cf.ca||0,cf.vig||0,cf.grain||0]:[0,0,0,0],uCamFx2:cf?[cf.bars||0,cf.flash||0,0,0]:[0,0,0,0],uFlashC:cf&&cf.flashC||[1,1,1]}))(cur.camFx)},null);
+    ...(cf=>({uCamFx:cf?[cf.blur||0,cf.ca||0,cf.vig||0,cf.grain||0]:[0,0,0,0],uCamFx2:cf?[cf.bars||0,cf.flash||0,0,0]:[0,0,0,0],uFlashC:cf&&cf.flashC||[1,1,1]}))(cur.camFx),...(g=>g&&g.tex?{uLut:{tex:g.tex},uLutK:g.k}:{uLutK:0})(cur.grade)},null);
 }
 
 /* =====================================================================
@@ -4957,7 +4958,7 @@ const SmokeBox = {
 
 </script>
 <script src="fxlab-lib.js?v=1b43928f"></script>
-<script src="fxlab-engine.js?v=064be6d6"></script>
+<script src="fxlab-engine.js?v=d346ca65"></script>
 <script>
 /* =====================================================================
    REGISTRY + STATE
