@@ -1,0 +1,20 @@
+/* Predator Engine · lighting · from ge_render.js (split by system in v99) */
+Object.assign(GameEngine,{
+  /* pass 'sun shadow cascades' (lighting) */
+  passShadows(X){ const {P,N,D,geoOn,F,wk,NC,csm,G0,plants,SU}=X; /* footprints: this frame's prints and their settling (ge_prints.js) */
+    gl.bindFramebuffer(gl.FRAMEBUFFER,this.atlas.fb); gl.viewport(0,0,2048,2048); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.enable(gl.SCISSOR_TEST); if(!this.shC) this.shC=[]; F.shDrawn=0; F.spSh=0;
+    for(let i=0;i<NC&&geoOn;i++){ const iv=F.shInt[i]; if(this.shC[i]&&iv>1&&(this.frameN+i)%iv!==0) continue;   /* cached cascade: keep the matrix it was drawn with */
+      this.shC[i]=csm.mats[i]; this.atlas.tile(i); gl.scissor((i%2)*1024,(i>>1)*1024,1024,1024); gl.clear(gl.DEPTH_BUFFER_BIT); const ss=F.stride>=2?4:2, M2=Math.floor((N-1)/ss);
+      geUse(this.p.tDepth,{...G0(),uVP:csm.mats[i],uStride:{i:ss},uBendR:0,uBL:{u4:ZBL}}); gl.bindVertexArray(emptyVAO); { const spl=FXR.planes(csm.mats[i]); this.gridDraw(ss,this.bucketsVis(spl,1)); plants(true,{uVP:csm.mats[i],uTime:this.time,uWindK:wk,uWind:P.wind*D},false); this.objDraw(true,{uVP:csm.mats[i]},spl); this.propsDraw(P,{uVP:csm.mats[i]},true); this.vehDraw(P,{uVP:csm.mats[i]},true,i); if(typeof Boat!=='undefined') Boat.draw(this,P,{uVP:csm.mats[i]},true,i); } F.shDrawn++; }
+    /* the spot light's shadow: a perspective depth map from the light, in the atlas's fourth tile (free while the sun uses three cascades or fewer). Casters: the plants' shadow set
+       and the objects (the ground only receives: it hardly ever stands between a hand-held light and what it lights, and it was half the cost). Kept for a frame when nothing has moved and the camera is still. */
+    let SM=null; if(SU.uSpP[3]>0&&P.spotShadow!==false&&NC<4&&geoOn){ const p=SU.uSpP, d=SU.uSpD, ang=Math.acos(d[3]), far=Math.min(90,(P.spotRange??45)*1.4), sig=[p[0],p[1],p[2],d[0],d[1],d[2]].map(v=>v.toFixed(3)).join();
+      SM=M4.mul(M4.persp(Math.min(2.6,ang*2+.12),1,.12,far),M4.look([p[0],p[1],p[2]],[p[0]+d[0],p[1]+d[1],p[2]+d[2]],Math.abs(d[1])>.97?[1,0,0]:[0,1,0]));
+      if(sig!==this.spSig||!F.still||this.frameN%2===0||(this.balls&&this.balls.length)){ this.spSig=sig; this.atlas.tile(3); gl.scissor(1024,1024,1024,1024); gl.clear(gl.DEPTH_BUFFER_BIT); const spl=FXR.planes(SM);
+        plants(true,{uVP:SM,uTime:this.time,uWindK:wk,uWind:P.wind*D},false); this.objDraw(true,{uVP:SM},spl); F.spSh=1; } } this.spOn=!!SM;
+    gl.disable(gl.SCISSOR_TEST); this.shDirty=false; this.pm('sun shadow cascades');
+    Object.assign(X,{SM}); },
+  /* pass 'light shafts, spot beam' (lighting) */
+  passShafts(X){ const {P,w,h,eye,aspect,zoom,cam,geoK,fin,U}=X; if(fin){ if(geoK===1) this.lightsDraw(P,U,eye,cam,zoom,aspect,w,h);   /* light shafts and the spot light's beam */
+      this.pm('light shafts, spot beam'); } }
+});
