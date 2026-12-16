@@ -22,8 +22,8 @@ site_head = sh('git log -1 --format=%H origin/main -- fx-lab', cwd=SITE); known 
 if known and site_head != known and '--force-base' not in sys.argv:
     print('STOP: the site has an FX Lab release this copy has not merged:\n  ' + sh('git log --format="%%h %%ci %%s" %s..origin/main -- fx-lab' % known, cwd=SITE).replace('\n', '\n  ')[:900] + '\nMerge fx-lab/src from origin/main into this copy (git merge-file against the files at %s), then write the new commit into tools/.site_base.' % known[:8]); sys.exit(2)
 # 1. build and check (the version number goes into the engine first: the on-screen report shows it)
-_p = os.path.join(ROOT, 'engine/pe_core.js'); _s = open(_p, encoding='utf-8').read(); open(_p, 'w', encoding='utf-8').write(re.sub(r"const PE_VERSION='[^']*';", "const PE_VERSION='%s';" % ver, _s))
-sh('python3 tools/build.py'); sh('node --check split/fxlab-engine.js && node --check new_effects67.js'); sh('python3 tools/ge_index.py'); sh('node tools/ge_owners.cjs', env=dict(os.environ, NODE_PATH='/opt/npm-tools/node_modules'), check=False)
+_p = os.path.join(ROOT, 'engine/core/pe_core.js'); _s = open(_p, encoding='utf-8').read(); open(_p, 'w', encoding='utf-8').write(re.sub(r"const PE_VERSION='[^']*';", "const PE_VERSION='%s';" % ver, _s))
+sh('python3 tools/build.py'); sh('node --check split/fxlab-engine.js'); sh('python3 tools/ge_index.py'); sh('node tools/ge_owners.cjs', env=dict(os.environ, NODE_PATH='/opt/npm-tools/node_modules'), check=False)
 test_line, diff_lines = 'test skipped', ''
 # 2. fixed test and before/after check
 if '--no-test' not in sys.argv:
@@ -59,7 +59,8 @@ PUB = os.path.join(HERE, '.published.json'); last = json.load(open(PUB)) if os.p
 now = {f: hashlib.md5(open(os.path.join(ROOT, 'split', f), 'rb').read()).hexdigest() for f in ['index.html', 'fxlab-lib.js', 'fxlab-engine.js']}
 changed = [f for f in now if last.get(f) != now[f]]; json.dump(now, open(PUB, 'w'))
 for d in ['fx-lab/src/engine', 'fx-lab/src/tools']: os.makedirs(os.path.join(SITE, d), exist_ok=True)
-for f in glob.glob(os.path.join(ROOT, 'engine/*')): shutil.copy(f, os.path.join(SITE, 'fx-lab/src/engine'))
+shutil.rmtree(os.path.join(SITE, 'fx-lab/src/engine'), ignore_errors=True); shutil.copytree(os.path.join(ROOT, 'engine'), os.path.join(SITE, 'fx-lab/src/engine'))   # one folder per system since v99
+if os.path.exists(os.path.join(SITE, 'fx-lab/src/new_effects67.js')): os.remove(os.path.join(SITE, 'fx-lab/src/new_effects67.js'))   # the play layer now lives in the system folders
 for f in ['new_effects66.js', 'new_effects67.js', 'new_effects68.js', 'fxr_lib.js'] + (arg('--files', '') or '').split():
     if os.path.exists(os.path.join(ROOT, f)): shutil.copy(os.path.join(ROOT, f), os.path.join(SITE, 'fx-lab/src', os.path.basename(f)))
 for f in ['build.py', 'ge_index.py', 'ge_test.cjs', 'ge_server.cjs', 'ge.py', 'ge_diff.py', 'ge_find.py', 'release.py', 'ge_api.md', 'ge_farm.cjs', 'ge_farm_diff.py', 'ge_owners.cjs', 'ge_passes.cjs', 'ge_phone.cjs']:
