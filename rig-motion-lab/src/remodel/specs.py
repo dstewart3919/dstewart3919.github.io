@@ -8,4 +8,5 @@ REMODEL = {
     '27': dict(tube_tol=2.0, tube_segs=40),   # Plasma Rifle PX: long ribbed tube, keep the ring count in budget
     '79': dict(rotary_len=0.40),     # Scrap Chain Gun: the ammo box under the barrels hides the barrel band
     '98': dict(rotary=False),        # Hex Pump Launcher: the revolving tubes sit inside a closed shroud, so it stays one tube
+    '94': dict(glow_warm=True),   # Pyre Flamethrower: orange pilot light (warm glow is opt-in since f726a27)
 }

@@ -1,0 +1,322 @@
+{
+ "model": "w82_riotrotary",
+ "status": "for when material support is added to the viewer",
+ "about": "Material slots with stable IDs (same IDs on every remodelled weapon). The viewer today draws the GLB materials (\"Projected picture\" for sheet-painted faces, \"Tileable steel\" for hidden faces, \"Hardware and lights\" for the flash); the GLB already carries the height map (extras.parallax) and the emissive map (emissiveTexture/emissiveFactor) on \"Projected picture\". The slot split below is per texel (material_ids.png, value = index x 32) and per part (dominant slot), ready for when material support is added to the viewer.",
+ "glbMaterials": {
+  "Projected picture": "MAT_01..MAT_05 (by material_ids.png)",
+  "Tileable steel (parallax generator)": "MAT_06_steel_tileable",
+  "Hardware and lights": "MAT_07_muzzle_flash"
+ },
+ "parallax": {
+  "method": "parallax-texture-generator photo path: luminance band-pass (blurs N/512, N/96, N/24, N/6; fine 1, mid 0.6, large 0.3) + silhouette edge fall-off",
+  "depth": 0.004,
+  "units": "share of the atlas (UV)",
+  "whiteIsHigh": true
+ },
+ "textureDir": "textures/w82_riotrotary/",
+ "textures": {
+  "albedo": "albedo.webp",
+  "height": "height.webp",
+  "normal": "normal.webp",
+  "roughness": "roughness.webp",
+  "emissive": "emissive.webp",
+  "emissive_mask": "emissive_mask.png",
+  "material_ids": "material_ids.png"
+ },
+ "atlas": {
+  "width": 1024,
+  "height": 1536,
+  "layout": "side 0-512, top 512-1024, front|back 1024-1536 (rows)"
+ },
+ "emissiveCoverage": 0.0,
+ "slots": [
+  {
+   "id": "MAT_01_metal",
+   "index": 1,
+   "materialIdValue": 32,
+   "description": "bare or gunmetal steel / alloy (light, unsaturated)",
+   "atlasCoverage": 0.1161,
+   "pbr": {
+    "baseColor": [
+     0.412,
+     0.412,
+     0.412
+    ],
+    "baseColorTexture": "albedo.webp",
+    "metallic": 0.9,
+    "roughness": 0.38,
+    "roughnessTexture": "roughness.webp",
+    "normalTexture": "normal.webp",
+    "heightTexture": "height.webp",
+    "parallaxDepth": 0.004,
+    "emissiveTexture": null,
+    "emissiveFactor": [
+     0,
+     0,
+     0
+    ],
+    "emissiveStrength": 0
+   }
+  },
+  {
+   "id": "MAT_02_polymer",
+   "index": 2,
+   "materialIdValue": 64,
+   "description": "dark polymer / rubber / anodised furniture (dark, unsaturated)",
+   "atlasCoverage": 0.8832,
+   "pbr": {
+    "baseColor": [
+     0.18,
+     0.18,
+     0.18
+    ],
+    "baseColorTexture": "albedo.webp",
+    "metallic": 0.0,
+    "roughness": 0.62,
+    "roughnessTexture": "roughness.webp",
+    "normalTexture": "normal.webp",
+    "heightTexture": "height.webp",
+    "parallaxDepth": 0.004,
+    "emissiveTexture": null,
+    "emissiveFactor": [
+     0,
+     0,
+     0
+    ],
+    "emissiveStrength": 0
+   }
+  },
+  {
+   "id": "MAT_03_emissive",
+   "index": 3,
+   "materialIdValue": 96,
+   "description": "glowing energy cells, sights, coils, vents and muzzles",
+   "atlasCoverage": 0.0,
+   "pbr": {
+    "baseColor": null,
+    "baseColorTexture": "albedo.webp",
+    "metallic": 0.0,
+    "roughness": 0.4,
+    "roughnessTexture": "roughness.webp",
+    "normalTexture": "normal.webp",
+    "heightTexture": "height.webp",
+    "parallaxDepth": 0.004,
+    "emissiveTexture": "emissive.webp",
+    "emissiveFactor": [
+     1,
+     1,
+     1
+    ],
+    "emissiveStrength": 2.0
+   }
+  },
+  {
+   "id": "MAT_04_wood_grip",
+   "index": 4,
+   "materialIdValue": 128,
+   "description": "wood or leather grips and stocks (brown, warm)",
+   "atlasCoverage": 0.0,
+   "pbr": {
+    "baseColor": null,
+    "baseColorTexture": "albedo.webp",
+    "metallic": 0.0,
+    "roughness": 0.7,
+    "roughnessTexture": "roughness.webp",
+    "normalTexture": "normal.webp",
+    "heightTexture": "height.webp",
+    "parallaxDepth": 0.004,
+    "emissiveTexture": null,
+    "emissiveFactor": [
+     0,
+     0,
+     0
+    ],
+    "emissiveStrength": 0
+   }
+  },
+  {
+   "id": "MAT_05_paint",
+   "index": 5,
+   "materialIdValue": 160,
+   "description": "painted / coloured panels and markings (saturated, not glowing)",
+   "atlasCoverage": 0.0008,
+   "pbr": {
+    "baseColor": [
+     0.012,
+     0.012,
+     0.012
+    ],
+    "baseColorTexture": "albedo.webp",
+    "metallic": 0.15,
+    "roughness": 0.5,
+    "roughnessTexture": "roughness.webp",
+    "normalTexture": "normal.webp",
+    "heightTexture": "height.webp",
+    "parallaxDepth": 0.004,
+    "emissiveTexture": null,
+    "emissiveFactor": [
+     0,
+     0,
+     0
+    ],
+    "emissiveStrength": 0
+   }
+  },
+  {
+   "id": "MAT_06_steel_tileable",
+   "index": 6,
+   "materialIdValue": null,
+   "description": "hidden faces the sheet never shows: tileable brushed steel from the parallax generator",
+   "atlasCoverage": null,
+   "pbr": {
+    "baseColor": null,
+    "baseColorTexture": null,
+    "metallic": 0.75,
+    "roughness": 0.58,
+    "roughnessTexture": null,
+    "normalTexture": null,
+    "heightTexture": null,
+    "parallaxDepth": null,
+    "emissiveTexture": null,
+    "emissiveFactor": [
+     0,
+     0,
+     0
+    ],
+    "emissiveStrength": 0,
+    "note": "uses the GLB material \"Tileable steel (parallax generator)\" with its own base/normal/height maps, tri-planar"
+   }
+  },
+  {
+   "id": "MAT_07_muzzle_flash",
+   "index": 7,
+   "materialIdValue": null,
+   "description": "muzzle flash (bone \"flash\"; emissive, shown only when firing)",
+   "atlasCoverage": null,
+   "pbr": {
+    "baseColor": null,
+    "baseColorTexture": null,
+    "metallic": 0.0,
+    "roughness": 0.45,
+    "roughnessTexture": null,
+    "normalTexture": null,
+    "heightTexture": null,
+    "parallaxDepth": null,
+    "emissiveTexture": null,
+    "emissiveFactor": [
+     1,
+     1,
+     1
+    ],
+    "emissiveStrength": 2.0,
+    "note": "uses the GLB \"Hardware and lights\" material on the flash bone"
+   }
+  }
+ ],
+ "parts": {
+  "slab0": {
+   "slot": "MAT_02_polymer",
+   "share": {
+    "MAT_01_metal": 0.041,
+    "MAT_02_polymer": 0.535,
+    "MAT_05_paint": 0.003,
+    "MAT_06_steel_tileable": 0.422
+   }
+  },
+  "slab1": {
+   "slot": "MAT_02_polymer",
+   "share": {
+    "MAT_01_metal": 0.055,
+    "MAT_02_polymer": 0.47,
+    "MAT_05_paint": 0.002,
+    "MAT_06_steel_tileable": 0.473
+   }
+  },
+  "slab2": {
+   "slot": "MAT_02_polymer",
+   "share": {
+    "MAT_01_metal": 0.017,
+    "MAT_02_polymer": 0.467,
+    "MAT_05_paint": 0.001,
+    "MAT_06_steel_tileable": 0.515
+   }
+  },
+  "barrel0": {
+   "slot": "MAT_02_polymer",
+   "share": {
+    "MAT_01_metal": 0.239,
+    "MAT_02_polymer": 0.265,
+    "MAT_06_steel_tileable": 0.496
+   }
+  },
+  "barrel1": {
+   "slot": "MAT_02_polymer",
+   "share": {
+    "MAT_01_metal": 0.211,
+    "MAT_02_polymer": 0.25,
+    "MAT_06_steel_tileable": 0.539
+   }
+  },
+  "barrel2": {
+   "slot": "MAT_02_polymer",
+   "share": {
+    "MAT_01_metal": 0.212,
+    "MAT_02_polymer": 0.246,
+    "MAT_06_steel_tileable": 0.542
+   }
+  },
+  "barrel3": {
+   "slot": "MAT_02_polymer",
+   "share": {
+    "MAT_01_metal": 0.036,
+    "MAT_02_polymer": 0.467,
+    "MAT_06_steel_tileable": 0.497
+   }
+  },
+  "barrel4": {
+   "slot": "MAT_02_polymer",
+   "share": {
+    "MAT_01_metal": 0.037,
+    "MAT_02_polymer": 0.466,
+    "MAT_06_steel_tileable": 0.497
+   }
+  },
+  "barrel5": {
+   "slot": "MAT_02_polymer",
+   "share": {
+    "MAT_02_polymer": 0.442,
+    "MAT_06_steel_tileable": 0.558
+   }
+  },
+  "barrel6": {
+   "slot": "MAT_02_polymer",
+   "share": {
+    "MAT_02_polymer": 0.442,
+    "MAT_06_steel_tileable": 0.558
+   }
+  },
+  "barrel7": {
+   "slot": "MAT_02_polymer",
+   "share": {
+    "MAT_02_polymer": 0.432,
+    "MAT_06_steel_tileable": 0.568
+   }
+  },
+  "hub": {
+   "slot": "MAT_02_polymer",
+   "share": {
+    "MAT_01_metal": 0.039,
+    "MAT_02_polymer": 0.455,
+    "MAT_06_steel_tileable": 0.505
+   }
+  },
+  "flash": {
+   "slot": "MAT_07_muzzle_flash",
+   "share": {
+    "MAT_07_muzzle_flash": 1.0
+   }
+  }
+ },
+ "sheet": "82",
+ "name": "Riot Rotary"
+}
