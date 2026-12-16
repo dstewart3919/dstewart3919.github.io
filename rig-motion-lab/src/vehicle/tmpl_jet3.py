@@ -83,10 +83,11 @@ def _symm(V):
     Ms = M & M[src]; ys, xs = np.nonzero(Ms)
     if len(ys) > 0.6 * M.sum(): V['m'] = Ms.astype(M.dtype); V.update(y0=ys.min(), y1=ys.max())
 
-def _pod(xc, yc, z0, z1, rad, ns=18, nl=16):
+def _pod(xc, yc, z0, z1, rad, ns=18, nl=16, boom=0.0):
     """lathed nacelle / store along z: rounded nose at z1 (front), straight barrel, tail eased to 70 % with a flat nozzle cap"""
     t = np.linspace(0, 1, nl); nose = 0.22
     rr = np.where(t < nose, 0.1 + 0.9 * np.sqrt(np.clip(1 - ((nose - t) / nose) ** 2, 0, 1)), np.where(t > 0.85, 1 - (t - 0.85) / 0.15 * 0.3, 1.0)) * rad
+    if boom: nl = 24; t = np.linspace(0, 1, nl); rr = np.where(t < 0.1, 0.1 + 0.9 * np.sqrt(np.clip(1 - ((0.1 - t) / 0.1) ** 2, 0, 1)), np.where(t < boom, 1.0, 1.0 - 0.55 * np.clip((t - boom) / (1 - boom) * 1.6, 0, 1))) * rad   # nacelle then a thinner boom back to the tail
     zs = z1 - t * (z1 - z0); th = np.linspace(0, 2 * np.pi, ns, endpoint=False)
     V = [(xc + r_ * np.cos(a), yc + r_ * np.sin(a), z) for z, r_ in zip(zs, rr) for a in th]; F = []
     for i in range(nl - 1):
@@ -246,6 +247,7 @@ def parts(sh, spec):
     pods = []
     if spec.get('pods', True):
         Fo = cv2.morphologyEx(Fm.astype(np.uint8), cv2.MORPH_OPEN, np.ones((5, 5), np.uint8)); nc_ = Fo.shape[1]
+        if spec.get('pod_dump'): cv2.imwrite('/tmp/podfront_%s.png' % sh.vid, Fo * 255)
         colh = np.zeros(nc_); colt = np.full(nc_, np.nan); colb = np.full(nc_, np.nan)
         for c in range(nc_):
             if abs(xs_f[c]) < spec.get('pod_xmin', 1.08) * max(Wf, Wf_raw): continue
@@ -267,7 +269,10 @@ def parts(sh, spec):
             if (a > 0 and colh[a - 1] == 0 and abs(xs_f[a]) < abs(x_)) or (b + 1 < nc_ and colh[b + 1] == 0 and abs(xs_f[b]) < abs(x_)): continue   # runs against the fuselage cut-off: body side, not a pod
             if not (0.6 < h_ / w < spec.get('pod_hw', 2.6)): continue                 # gear legs / fins: tall and thin
             sd = 1 if x_ > 0 else -1; yw_ = fits[sd][0] + fits[sd][1] * abs(x_); d = min(w, h_)
-            cand.append([abs(x_), (bot_ + d / 2) if (yw_ - bot_) > (top_ - yw_) else (top_ - d / 2), d, sd])
+            yc_ = (bot_ + d / 2) if (yw_ - bot_) > (top_ - yw_) else (top_ - d / 2)
+            if spec.get('pod_on_wing') and bot_ < yw_ < top_: yc_ = max(bot_ + d / 2, min(top_ - d / 2, yw_))   # nacelle threaded on the wing (gear legs below do not pull it down)
+            cand.append([abs(x_), yc_, d, sd])
+            meas.setdefault('pod_dbg2', []).append([round(float(q), 2) for q in (x_, top_, bot_, yw_, w, h_)])
         used = set()
         for i, p_ in enumerate(cand):                                                 # pair across the centre line (else mirror)
             if i in used: continue
@@ -281,11 +286,11 @@ def parts(sh, spec):
             if not rows_.any(): continue
             cov = Um[rows_].mean(0) > 0.5; rr = _runs(cov)
             if not rr: continue
-            rr_f = [w for w in rr if (0.5 * (zz_u[w[0]] + zz_u[w[1]]) - z0) / (z1 - z0) > 0.3] or rr   # tailplanes share the row: keep the runs ahead of the tail
+            rr_f = rr if spec.get('pod_boom') else [w for w in rr if (0.5 * (zz_u[w[0]] + zz_u[w[1]]) - z0) / (z1 - z0) > 0.3] or rr   # tailplanes share the row: keep the runs ahead of the tail
             a, b = max(rr_f, key=lambda w: w[1] - w[0]); za, zb = sorted((zz_u[a], zz_u[b])); lp = min(zb - za, spec.get('pod_len', 4.0) * d)
             za = zb - lp
             for sd in (1, -1):
-                k = 'pod%d%s' % (k_, 'r' if sd > 0 else 'l'); meshes[k] = _pod(sd * ax, yc_, za, zb, 0.5 * d)
+                k = 'pod%d%s' % (k_, 'r' if sd > 0 else 'l'); meshes[k] = _pod(sd * ax, yc_, za, zb, 0.5 * d, boom=spec.get('pod_boom', 0.0))
                 parts.append(dict(name=k, base={'type': 'mesh', 'key': k}, smooth=40, **pk))
     meas['pods'] = [[round(float(v_), 2) for v_ in q[:3]] for q in pods]
     # fins: back-view mask above the fuselage top at the tail; one line per connected piece
@@ -307,6 +312,7 @@ def parts(sh, spec):
             fl.append((cf2, float(wid), float(pts[:, 1].max())))
         finviews.append(fl)
     fins = finviews[0] if finviews[0] else finviews[1]
+    if spec.get('fin_view') == 'front' and finviews[1]: fins = finviews[1]
     if not fins: fins = [(np.array([0.0, 0.0]), 0.05 * hmid, float(np.median(YT)) + hmid)]
     if len(fins) > spec.get('fin_max', 2): fins = sorted(fins, key=lambda f: -f[2])[:spec.get('fin_max', 2)]
     # side profile above the tail top, rear half of the craft (no canopy)
