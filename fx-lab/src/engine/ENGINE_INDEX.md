@@ -525,6 +525,28 @@ Top-level names: `GRP`, `GR_D2R`
 - `rigHud()` 
 - `passRigStat(X)` 
 
+## `engine/sea_boat.js` — 33 KB
+water system: the patrol boat from sea-state-ocean (class SeaBoat, own state, `Boat`): model, cell buoyancy, drive, collisions, chase camera, phone controls; camera mode Boat
+
+Top-level names: `Boat`, `SEAB_FS`, `SEAB_RHO`, `SEAB_VS`
+
+- `constructor()` 
+- `load(host)` 
+- `build(buf)` 
+- `spawn(host)` 
+- `point(l)` 
+- `vel(p)` 
+- `substep(h,host,land)` 
+- `collide(host,P)` 
+- `matrices()` 
+- `update(host,dt,P)` 
+- `chase(host,dt)` 
+- `draw(host,P,U,depth,ci)` 
+- `overlay(host,on)` 
+- `uiTick()` 
+- `hud()` 
+- `boat(o)` 
+
 ## `engine/ge_gamecams.js` — 20 KB
 the rest of the Camera Systems Lab: game 3rd and 1st person cameras, six cinematic moves, the shared shake (trauma), screen effects (camFx), bullet time
 

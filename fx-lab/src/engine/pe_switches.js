@@ -7,7 +7,7 @@
    where they are drawn (the passes in ge_render.js ask P.onTerrain and so on). Simulation goes on underneath: switching back on shows the scene as it is now.
    ===================================================================== */
 const GE_SWITCH=[['onTerrain','Terrain (the land)'],['onRoads','Roads'],['onWater','Water (sea, lakes, rivers)'],['onFalls','Waterfalls'],['onPlanet','Planet and space'],['onPlants','Plants'],['onProps','Rocks and props'],
-  ['onObjects','Objects (shapes, shots, the player)'],['onEffect','Effect object'],['onCar','Car'],['onPrints','Footprints'],['onClouds','Clouds (off = a clear sky)'],['onWeather','Weather'],['onShadows','Shadows'],
+  ['onObjects','Objects (shapes, shots, the player)'],['onEffect','Effect object'],['onCar','Car'],['onBoat','Boat'],['onPrints','Footprints'],['onClouds','Clouds (off = a clear sky)'],['onWeather','Weather'],['onShadows','Shadows'],
   ['onShafts','Light shafts and spot lights'],['onFlare','Lens flare']];
 GameEngine.schema={ 'Systems on / off (debugging)':Object.fromEntries(GE_SWITCH.map(([k,l])=>[k,{v:true,label:l}])), ...GameEngine.schema };
 Object.assign(GameEngine.schema['Sky & light'],{ skyTop:{type:'color',v:'#ffffff',label:'Sky colour: tint at the top'}, skyHorizon:{type:'color',v:'#ffffff',label:'Sky colour: tint at the horizon'}, skyGain:[1,0,3,.05,'Sky brightness (×)'] });
