@@ -1,0 +1,22 @@
+/* Predator Engine · vegetation · its core shader programs (split out of the core's init in v105). Each is built once, at the engine's init: GE_PROG.<name>() -> this.p.<name> */
+GE_PROG.pBake=()=>geProgram(`#version 300 es
+        precision highp float; in vec3 vN,vC; in vec2 vUv; out vec4 o; uniform sampler2D uTex; uniform int uMode;
+        void main(){ vec3 alb=vC; if(uMode>0){ vec4 t=texture(uTex,vUv); if(uMode==2&&t.a<.35) discard; alb*=pow(t.rgb,vec3(2.2)); } o=vec4(sqrt(alb*(.5+.5*clamp(normalize(vN).y*.5+.5,0.,1.))),1.); }`,`#version 300 es
+        precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aC; layout(location=3) in vec2 aUV; uniform vec2 uBx; out vec3 vN,vC; out vec2 vUv;
+        void main(){ vN=aN; vC=aC; vUv=aUV; gl_Position=vec4(aP.x/uBx.x,aP.y/uBx.y*2.-1.,-aP.z/uBx.x*.5,1.); }`);
+
+GE_PROG.pSprite=()=>geProgram(GE_HEAD+`in vec3 vW; in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uTex; ${GE_COMMON}
+        void main(){ vec4 t=texture(uTex,vUv); if(t.a<.45) discard; vec3 alb=t.rgb*t.rgb; float dist=length(vW-uEye); int ci; float sh=geShadow(vW,vec3(0.,1.,0.),ci);
+          vec3 c=alb*(uSunC*(.5+.3*max(uSunL.y,0.))*sh+geSpot(vW,normalize(uEye-vW))*.8+mix(uAmbG,uAmbS,.75)); o0=vec4(geFog(c*uExp,(vW-uEye)/dist,dist),min(dist,4.9e4)); }`,`#version 300 es
+        precision highp float; layout(location=0) in vec3 aP; layout(location=3) in vec2 aUV; layout(location=5) in vec4 aI0; layout(location=6) in vec4 aI1; uniform mat4 uVP; uniform vec3 uEye; uniform vec2 uSpr; ${GE_BEND} out vec3 vW; out vec2 vUv;
+        void main(){ vec3 d=uEye-aI0.xyz; vec2 r=normalize(vec2(d.z,-d.x)+1e-5); vec3 p=aI0.xyz+vec3(r.x,0.,r.y)*(aP.x*uSpr.x*aI1.x)+vec3(0.,aP.y*uSpr.y*aI1.x,0.); vW=p; vUv=aUV; gl_Position=uVP*vec4(geBend(p),1.); }`);
+
+GE_PROG.pDepth=()=>geProgram(GE_HEAD+`in vec2 vUv; uniform sampler2D uTex; uniform int uMode; void main(){ if(uMode==2&&texture(uTex,vUv).a<.4) discard; }`,GE_PVS);
+
+GE_PROG.plant=()=>geProgram(GE_HEAD+`in vec3 vW,vN,vC; in vec2 vUv; in float vH; layout(location=0) out vec4 o0; uniform sampler2D uTex,uMac; uniform vec2 uGB; uniform int uMode,uClip; uniform float uClipY; ${GE_COMMON}
+        void main(){ if(uClip==1&&vW.y<uClipY) discard; vec3 alb=vC; if(uMode>0){ vec4 t=texture(uTex,vUv); if(uMode==2&&t.a<mix(.4,.1,smoothstep(30.,140.,length(vW-uEye)))) discard; alb*=pow(t.rgb,vec3(2.2)); }
+          /* where a plant meets the ground it takes the ground's own colour (from the baked ground texture) and a little contact shade, so trunks and blades grow out of the land instead of cutting into it */
+          if(uGB.y>0.&&vH<uGB.x){ vec3 g=texture(uMac,vW.xz/uS+.5).rgb; float k=1.-smoothstep(0.,uGB.x,vH); alb=mix(alb,g*g,k*uGB.y)*(1.-.3*k*k); }
+          vec3 n=normalize(vN); if(!gl_FrontFacing) n=-n; int ci; float sh=geShadow(vW,n,ci), dist=length(vW-uEye), nl=max(dot(n,uSunL),0.);
+          if(uMode!=1) nl=nl*.7+.3*max(dot(-n,uSunL),0.)+.08;   /* leaves and blades let some light through */
+          vec3 c=alb*(uSunC*nl*sh+geSpot(vW,n)+mix(uAmbG,uAmbS,n.y*.5+.5)); o0=vec4(geFog(c*uExp,(vW-uEye)/dist,dist),min(dist,4.9e4)); }`,GE_PVS);

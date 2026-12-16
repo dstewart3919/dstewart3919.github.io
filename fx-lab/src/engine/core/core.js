@@ -1,4 +1,6 @@
 /* Predator Engine · core · from ge_core.js (split by system in v99) */
+/* the core shader programs by name, filled by each system's shaders.js and built at the engine's init (core2.js) */
+const GE_PROG={};
 /* GAME ENGINE 1/5 — constants, schema, presets, buttons, and init() with every shader program. */
 /* =====================================================================
    v43 — GAME ENGINE (replaces Render Lab as the second top-level mode). A small-scale terrain editor that doubles as

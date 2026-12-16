@@ -28,7 +28,14 @@ class AssetSystem extends PESystem {
 1. **make**: `const Assets=Predator.make(AssetSystem)` for each system, in one list. Constructors take no arguments and touch nothing outside the system.
 2. **wire**: `Predator.wire(GameEngine)` calls every `init(R)`. `R` holds every system by key, plus `R.core` (the scheduler), `R.engine` (the old engine object) and `R.gl`. A missing need stops the load with a message.
 
-In this form today: `log`, `tiers`, `spatial`, `assets`, `models`, `sound` (a placeholder: interface only), `water.sea`, `water.boat`.
+In this form today: `log`, `tiers`, `spatial`, `assets`, `models`, `sound` (a placeholder: interface only), `water.sea`, `water.boat`, `water.wake`, `water.ocean`, `water.spray`.
+
+## Settings and shaders live with their system (v105)
+- `<system>/settings.js`: that system's panel groups, as `const GE_SET_<GROUP>={...}`. `core/core2.js` lists them in panel order (`schema:{Water:GE_SET_WATER, ...}`); the settings files build before it.
+- `<system>/shaders.js`: that system's core shader programs, as `GE_PROG.<name>=()=>geProgram(...)`. The engine's `init` builds `this.p.<name>` from them in a fixed order. The terrain mesh's vertex shader is `GE_TVS` (terrain), the water mesh's `GE_WVS` (water).
+- `core/presets.js`: the starting presets (`GE_PRESETS`).
+- Generated files: `water/ocean_surface.js`, `water/sea_wake.js` and `water/sea_spray.js` come from the sea demo's own shaders through `tools/mk_ocean.py` (edit the tool or `tools/*.tail.js`).
+The split was done by `tools/split_core2.py`; the engine object's settings, presets and every shader's text were checked identical before and after.
 
 Rules:
 - **Own state.** Nothing of its own lives on `GameEngine`. Old names stay reachable through `Predator.expose` until their callers have moved.
