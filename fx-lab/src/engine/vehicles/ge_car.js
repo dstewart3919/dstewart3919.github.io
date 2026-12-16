@@ -34,8 +34,7 @@ const GEV_CAR_VS=`#version 300 es
 Object.assign(GameEngine,{
   /* ---------- loading: fetch the packed model, inflate it, split it by joint and material into one interleaved buffer ---------- */
   carLoad(P){ const def=GC_CARS.find(c=>c.name===P.carModel)||GC_CARS[0]; if(this.car&&this.car.id===def.id) return; if(this.carLoading===def.id) return; this.carLoading=def.id; this.carMsg='Loading '+def.name+' ('+def.mb+' MB)';
-    (async()=>{ try{ const r=await fetch(def.src); if(!r.ok) throw new Error(def.src+' '+r.status); const txt=await r.text(), b64=txt.slice(txt.indexOf('"')+1,txt.lastIndexOf('"')), s=atob(b64), u=new Uint8Array(s.length); for(let i=0;i<s.length;i++) u[i]=s.charCodeAt(i);
-        const buf=await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer(); const C=await this.carBuild(def,buf);
+    (async()=>{ try{ const buf=await Assets.packed(def.src);   /* the asset manager fetches and unpacks it (once) */ const C=await this.carBuild(def,buf);
         if(this.carLoading!==def.id){ this.carFree(C); return; } if(this.car) this.carFree(this.car); this.car=C; this.carLoading=null; this.carMsg=''; this.carSim=null; if(this.rigs) this.rigsRemount(); this.events.emit('asset.loaded',{id:'car.'+def.id}); }
       catch(e){ console.error('car',e); this.carMsg='Car model could not load ('+String(e.message||e).slice(0,60)+')'; this.carLoading=null; } })(); },
   carFree(C){ for(const k of ['vao','rvao']) if(C[k]) gl.deleteVertexArray(C[k]); for(const b of C.bufs||[]) gl.deleteBuffer(b); for(const t of [C.tA,C.tN]) if(t) gl.deleteTexture(t); },

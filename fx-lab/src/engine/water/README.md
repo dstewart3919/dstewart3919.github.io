@@ -39,6 +39,7 @@ water system: the wave simulation (class SeaSim, own state, `Sea`): spectrum, mi
 - `check(r0,r1)` 
 - `uniforms(P)` 
 - `hud()` 
+- `init(R)` 
 - `sea()` 
 
 ## `ge_under.js` (2 KB)
@@ -63,7 +64,7 @@ waterfalls from the water simulation: lip detection, curtain mesh, spray, mist, 
 - `fallsDraw(P,U)` 
 - `fallsHud()` 
 
-## `sea_boat.js` (33 KB)
+## `sea_boat.js` (32 KB)
 water system: the patrol boat from sea-state-ocean (class SeaBoat, own state, `Boat`): model, cell buoyancy, drive, collisions, chase camera, phone controls; camera mode Boat
 
 - `constructor()` 
@@ -81,4 +82,5 @@ water system: the patrol boat from sea-state-ocean (class SeaBoat, own state, `B
 - `overlay(host,on)` 
 - `uiTick()` 
 - `hud()` 
+- `init(R)` 
 - `boat(o)` 

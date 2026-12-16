@@ -8,7 +8,7 @@
      GE.report()        the report as text (asks the next frames to check each pass; call again a second later for the pass lines)
      GE.crashes()       the recorded errors          GE.crashClear()   forget them
    ===================================================================== */
-class CrashLog extends PESystem {
+class CrashLog extends PESystem { static key='log'; static needs=[];
   constructor(){ super('log',{label:'Crash and error log, device report',file:'pe_log.js'}); this.list=[]; try{ this.list=JSON.parse(localStorage.getItem('pe_crash')||'[]')||[]; }catch(e){} this.old=this.list.length; this.hook(); }
   add(kind,msg,more){ try{ const G=typeof GameEngine!=='undefined'?GameEngine:{}, m=String(msg).slice(0,700), last=this.list[this.list.length-1];
       if(last&&last.kind===kind&&last.msg===m){ last.n=(last.n||1)+1; last.at=new Date().toISOString(); }
@@ -50,8 +50,8 @@ class CrashLog extends PESystem {
       const cp=mk('Copy',()=>{ const t=pre.textContent, done=()=>{ cp.textContent='Copied'; setTimeout(()=>cp.textContent='Copy',1200); }; if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done,()=>{}); else { const a=document.createElement('textarea'); a.value=t; document.body.appendChild(a); a.select(); try{ document.execCommand('copy'); done(); }catch(e){} a.remove(); } });
       mk('Clear errors',()=>{ this.clear(); pre.textContent=this.text(); }); mk('Close',()=>{ o.style.display='none'; }); o.appendChild(pre); o.appendChild(row); document.body.appendChild(o); o._pre=pre; }
     o.style.display='flex'; Predator.passLog=null; Predator.glCheck=3; o._pre.textContent=this.text(); setTimeout(()=>{ if(o.style.display!=='none') o._pre.textContent=this.text(); },1300); }
-}
-const PELog=Predator.system('log',new CrashLog());
+  /* wired by engine/main.js once every system has been made (R: the systems by key, R.core the scheduler, R.engine the old engine object): old names, steps, passes, script calls */
+  init(R){ this.R=R;
 /* What a pass left in the picture, read back straight after it (only on the frames the report asks for): nine points of the buffer that pass draws into.
    'lit' = points with any light, 'black' = all zero, 'NaN' = not a number (a broken sum: the final pass turns those black). mid = the middle point's colour. */
 Predator.probe=function(host,X,p){ const T={'sky':X.g&&X.g.T&&X.g.T[0],'planet, misc':X.g&&X.g.T&&X.g.T[0],'terrain, plants, objects':X.g&&X.g.T&&X.g.T[0],'water, effect object':host.fin,'light shafts, spot beam':host.fin,'atmosphere':X.scT||host.fin,'final pass':X.out,'clouds (volumetric sky)':host.skyF,'water reflection (planar)':host.pl}[p.label]; if(!T||!T.fb) return null;
@@ -62,3 +62,5 @@ Predator.probe=function(host,X,p){ const T={'sky':X.g&&X.g.T&&X.g.T[0],'planet, 
     if(v.some(q=>q!==q)) nan++; else if(Math.abs(v[0])+Math.abs(v[1])+Math.abs(v[2])<1e-5) zero++; else lit++; if(i===1&&j===1) mid=v; }
   gl.bindFramebuffer(gl.FRAMEBUFFER,keep); return {lit,zero,nan,mid,mode}; };
 Object.assign(GE,{ report(){ if(!Predator.passLog) Predator.glCheck=3; return PELog.text(); }, crashes(){ return PELog.list.slice(); }, crashClear(){ PELog.clear(); return true; } });
+  }
+}

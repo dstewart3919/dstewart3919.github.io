@@ -15,7 +15,7 @@
      Spatial.report()                        each layer: how many boxes, tree nodes, how often it was rebuilt and asked
    Sound, streaming, AI and water spray will file and ask here as they are built; a new kind of thing is a new layer, not a new structure.
    ===================================================================== */
-class SpatialIndex extends PESystem {
+class SpatialIndex extends PESystem { static key='spatial'; static needs=[];
   constructor(){ super('spatial',{label:'Spatial index',file:'pe_spatial.js'}); this.L=new Map(); this.asked=0; }
   layer(name){ let l=this.L.get(name); if(!l){ l={name,bit:1<<this.L.size,n:0,B:null,tree:null,items:null,built:0,asked:0,ids:new Int32Array(64)}; this.L.set(name,l); } return l; }
   mask(...names){ let m=0; for(const n of names) m|=this.layer(n).bit; return m; }
@@ -27,5 +27,8 @@ class SpatialIndex extends PESystem {
   query(mask,mn,mx,fn){ let n=0; for(const l of this.L.values()){ if(!(l.bit&mask)||!l.tree||!l.n) continue; if(l.ids.length<l.n) l.ids=new Int32Array(l.n); l.asked++; this.asked++;
       const k=FXR.bvh.overlap(l.tree,mn,mx,l.ids); for(let q=0;q<k;q++){ const id=l.ids[q]; fn(l.name,id,l.items&&!ArrayBuffer.isView(l.items)?l.items[id]:id); } n+=k; } return n; }
   report(){ return [...this.L.values()].map(l=>({layer:l.name,boxes:l.n,treeNodes:l.tree?l.tree.nn:0,rebuilt:l.built,asked:l.asked})); }
+  /* wired by engine/main.js once every system has been made (R: the systems by key, R.core the scheduler, R.engine the old engine object): old names, steps, passes, script calls */
+  init(R){ this.R=R;
+
+  }
 }
-const Spatial=Predator.system('spatial',new SpatialIndex());

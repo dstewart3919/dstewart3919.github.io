@@ -12,18 +12,49 @@ Each folder has a `README.md` (generated) listing its files and functions. `SYST
 v99 split the four large files by owner with `tools/ge_split.cjs`, without changing a statement: `ge_core.js`, `ge_render.js`, `ge_world.js` and the play layer (`new_effects67.js`).
 A piece named `<system>/core.js`, `render.js`, `world.js` or `play.js` is the part of that old file the system owns. They keep the old form (methods put on the one `GameEngine` object).
 
-## The form every system is moving to
-A system is a class that extends `PESystem`, keeps its own state, and is signed in with `Predator.system(name, instance)`.
-`water/sea_fft.js` (`Sea`), `water/sea_boat.js` (`Boat`), `tiers/ge_tiers.js` (`Tiers`), `core/pe_spatial.js` (`Spatial`) and `core/pe_log.js` (`PELog`) are already in this form.
+## The standard form of a system (v100)
+A system is one class in its own folder. Copy `engine/_template/system.js` to start one.
 
-Rules for a system in the new form:
+```js
+class AssetSystem extends PESystem {
+  static key='assets';        // other systems find it as R.assets
+  static needs=[];            // systems that must exist before init
+  constructor(){ super('assets',{label,file}); /* own state only */ }
+  init(R){ this.R=R; /* sign in steps, jobs, passes, script calls */ }
+}
+```
+
+`engine/main.js` is the only place systems are made and wired:
+1. **make**: `const Assets=Predator.make(AssetSystem)` for each system, in one list. Constructors take no arguments and touch nothing outside the system.
+2. **wire**: `Predator.wire(GameEngine)` calls every `init(R)`. `R` holds every system by key, plus `R.core` (the scheduler), `R.engine` (the old engine object) and `R.gl`. A missing need stops the load with a message.
+
+In this form today: `log`, `tiers`, `spatial`, `assets`, `models`, `sound` (a placeholder: interface only), `water.sea`, `water.boat`.
+
+Rules:
 - **Own state.** Nothing of its own lives on `GameEngine`. Old names stay reachable through `Predator.expose` until their callers have moved.
-- **Stated needs.** It names the other systems it uses and calls them through their own methods (`Terrain.heightAt(x, z)`), never by reading their fields.
+- **References in, through `init`.** A system reaches another only through `R` (`this.R.assets.packed(src)`), never by reading its fields or a global.
 - **Stated settings.** Its panel group and its tier settings are declared with the system, not in the core's one schema.
-- **Steps, jobs, passes.** It hands the core its update steps, background jobs and render passes; nothing else calls them.
-- **Events out, commands in.** It announces what happened on the event bus and takes instructions as commands, so a script, another project or a live session can drive it without touching its insides.
-- **Heavy work off the frame.** Anything that takes more than a few milliseconds (generation, erosion, grading, placing, texture making) is a job, and a job that needs no GPU runs on a worker thread.
-- **Reusable.** A system's folder does not mention `GameEngine`. What it needs from its host arrives as an interface.
+- **Steps, jobs, passes.** It hands the scheduler its update steps, background jobs and render passes in `init`; nothing else calls them.
+- **Events out, commands in.** It announces what happened on the event bus and takes instructions as commands, so a script, another project or a live session can drive it.
+- **Heavy work off the frame.** Anything over a few milliseconds is a job, and a job that needs no GPU runs on a worker thread.
+- **Reusable.** A system's folder does not mention `GameEngine`; a system not yet there uses `R.engine` and says so in its header.
+- **Unique global names.** The page shares one global scope with 344 effects: prefix a file's constants and helpers (the boat's are `SEAB_`, `seabQ...`).
+- **The header says it all.** What it does, its calls, its needs, its events, its cost, and what is not built yet. The folder's README is generated from the headers.
+
+## Target systems
+| Folder | Holds | State |
+|---|---|---|
+| `core` | scheduler, clock, switches, log, main | mixed |
+| `events` | event bus | old form |
+| `renderer` | passes, anti-aliasing, exposure (post chain still in the page) | old form |
+| `worldgen` | world generation (erosion, climate and roads still in `terrain`) | old form |
+| `terrain`, `water`, `vegetation`, `planet`, `sky`, `weather`, `lighting`, `materials`, `props`, `decals` | the world each frame | old form, except the sea and the boat |
+| `effects` | the effect object (particles and screen-space effects to join it) | old form |
+| `collision` | physics and the spatial index | spatial in the standard form |
+| `assets` | fetch, unpack, cache | standard form |
+| `models` | glTF reader, clip list (playback to come) | standard form |
+| `sound` | placeholder | standard form, no audio |
+| `camera`, `player`, `input`, `vehicles`, `entities`, `gui`, `tiers`, `api` | play | old form, except tiers |
 
 ## Order of the move
 Driven by `SYSTEMS.md`: the system with the most writes from outside first (terrain, then water, then vegetation), because writes are what make a system unsafe to change alone.
