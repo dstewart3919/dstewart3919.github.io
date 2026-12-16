@@ -114,6 +114,15 @@ def _pod(xc, yc, z0, z1, rad, ns=18, nl=16, boom=0.0):
     for j in range(ns): F.append((c0, j, (j + 1) % ns, -1)); F.append((c0 + 1, (nl - 1) * ns + (j + 1) % ns, (nl - 1) * ns + j, -1))
     return np.array(V, float), np.array(F, int)
 
+def _blade(cx, cy, cz, ang, r0, r1, w, th):
+    """a flat rotor blade from r0 to r1 along angle ang in the x-z plane at height cy"""
+    d = np.array([np.cos(ang), 0, np.sin(ang)]); n = np.array([-np.sin(ang), 0, np.cos(ang)]); c = np.array([cx, cy, cz]); V = []
+    for r_, ww in ((r0, w), (r1, 0.6 * w)):
+        for s_ in (-1, 1):
+            for h_ in (-1, 1): V.append(c + d * r_ + n * s_ * ww / 2 + np.array([0, h_ * th / 2, 0]))
+    F = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+    return np.array(V, float), np.array(F, int)
+
 def parts(sh, spec):
     if spec.get('plan_mirror'): sh.v['top']['_mirror'] = True                              # one wing lost to the plan's shadow / backdrop: the craft is symmetric, take the union with its mirror
     if spec.get('symm', True): _symm(sh.v['top'])
@@ -127,6 +136,10 @@ def parts(sh, spec):
             a, b = max(rr, key=lambda q: q[1] - q[0]); top[i] = sh.side_m(0, a)[1] + 0.5 * r.spx; bot[i] = sh.side_m(0, b)[1] - 0.5 * r.spx
     ok = ~np.isnan(top); zc = np.array([sh.side_m(c, 0)[0] for c in cols])[ok]; top = top[ok]; bot = bot[ok]; o = np.argsort(zc); zc, top, bot = zc[o], top[o], bot[o]
     n = len(zc); u = (zc - zc.min()) / max(np.ptp(zc), 1e-6)            # 0 = tail, 1 = nose
+    if spec.get('hump_u'):                                                             # a nacelle / mast standing on the body in the side view: bridge the top line under it
+        h0_, h1_ = spec['hump_u']; m_ = (u > h0_) & (u < h1_)
+        if m_.any() and (u <= h0_).any() and (u >= h1_).any():
+            i0_ = np.nonzero(u <= h0_)[0][-1]; i1_ = np.nonzero(u >= h1_)[0][0]; top[m_] = np.interp(u[m_], [u[i0_], u[i1_]], [top[i0_], top[i1_]])
     spine = np.median(top[(u > 0.3) & (u < 0.55)]); canopy = top[u > 0.45].max() if (u > 0.45).any() else spine
     cap = np.where(u > 0.45, canopy, spine + spec.get('spine_tol', 0.04) * (canopy - spine + 1e-6))
     yt = np.minimum(top, cap); yb = median_filter(bot, size=max(5, int(0.12 * n) | 1), mode='nearest'); yb = np.maximum(yb, bot)
@@ -240,7 +253,28 @@ def parts(sh, spec):
         if s_ not in fits: fits[s_] = fits[-s_]
     yw_root = 0.5 * (fits[1][0] + fits[-1][0] + Wf * (fits[1][1] + fits[-1][1]))
     yw_root = float(np.clip(yw_root, float(np.median(YB)) + 0.1 * hmid, float(np.median(YT)) - 0.1 * hmid))
+    if spec.get('wing_y') is not None: yw_root = float(np.median(YB) + spec['wing_y'] * (np.median(YT) - np.median(YB)))   # high / low wing set by hand when the front view tracker is fooled
     for s_ in (1, -1): fits[s_][0] = yw_root - fits[s_][1] * Wf
+    tilt = []
+    if spec.get('tiltrotor'):                                                          # tilt-rotor: tall nacelles at the wing tips in the front view, rotors on top
+        Fm2 = F['m'] > 0; colx = np.array([sh.front_m(c, 0)[0] for c in range(Fm2.shape[1])]); rowy = np.array([sh.front_m(0, q)[1] for q in range(Fm2.shape[0])])
+        hgt = np.zeros(Fm2.shape[1]); lo_r = np.zeros(Fm2.shape[1], int); hi_r = np.zeros(Fm2.shape[1], int)
+        for c in range(Fm2.shape[1]):
+            rr = _runs(Fm2[:, c])
+            if rr: a_, b_ = max(rr, key=lambda q: q[1] - q[0]); hgt[c] = (b_ - a_) * r.sf; lo_r[c], hi_r[c] = a_, b_
+        for sd in (1, -1):
+            sdm_ = (sd * colx > 1.6 * Wf); ok_ = sdm_ & (hgt > spec.get('tilt_h', 0.5) * (hgt[sdm_].max() if sdm_.any() else 1e9))
+            rr = _runs(ok_)
+            if not rr: continue
+            a_, b_ = max(rr, key=lambda q: q[1] - q[0]); cs_ = np.arange(a_, b_ + 1)
+            core = cs_[hgt[cs_] > spec.get('tilt_core', 0.6) * hgt[cs_].max()]; xc_ = float(np.mean(colx[core])); rad_ = 0.5 * float(np.ptp(colx[core]) + r.sf) * spec.get('tilt_rad', 0.9)
+            ylo_ = float(np.median(rowy[hi_r[core]])); yhi_ = float(np.median(rowy[lo_r[core]])); ylo_ = max(ylo_, yhi_ - spec.get('tilt_len', 3.2) * 2 * rad_)
+            top_rows = rowy > yhi_ - 0.08 * (yhi_ - ylo_); yy_, xx_ = np.nonzero(Fm2 & top_rows[:, None] & (sd * colx > Wf)[None, :])
+            rb_ = float(np.max(np.abs(colx[xx_] - xc_))) if len(xx_) else 2 * rad_
+            tilt.append(dict(sd=sd, xc=abs(xc_), rad=rad_, ylo=ylo_, yhi=yhi_, rb=float(np.clip(rb_, 1.5 * rad_, 0.9 * (abs(xc_) - Wf)))))
+        if len(tilt) == 2: xa_ = 0.5 * (tilt[0]['xc'] + tilt[1]['xc']); rb2_ = max(d_['rb'] for d_ in tilt); ra_ = 0.5 * (tilt[0]['rad'] + tilt[1]['rad']); [d_.update(xc=xa_, rb=rb2_, rad=ra_, ylo=min(e_['ylo'] for e_ in tilt), yhi=max(e_['yhi'] for e_ in tilt)) for d_ in tilt]
+        if len(tilt) == 2: tilt = tilt[:1]   # one pair, mirrored
+        meas['tilt'] = [{k_: round(float(v_), 2) for k_, v_ in d_.items()} for d_ in tilt]
     # plan pieces outside the fuselage
     T = sh.v['top']; Tm = T['m'].copy(); H_, W_ = Tm.shape; ys_, xs_ = np.nonzero(Tm)
     zz = np.array([sh.top_m(u, 0)[0] for u in range(W_)]); xx = np.array([sh.top_m(T['x0'], v)[1] for v in range(H_)])
@@ -252,6 +286,7 @@ def parts(sh, spec):
         HWp = np.interp(zz, Z, HW, left=HW[0], right=HW[-1]); HWp = np.maximum(HWp, float(spec['wing_band']) * 0.5 * meas.get('fus_plan_w', 2 * Wf) / 0.8)
     out = Tm & (np.abs(xx)[:, None] > 0.8 * HWp[None, :]); out = cv2.morphologyEx(out.astype(np.uint8), cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
     ks = max(int(0.035 * span_px(Tm)), 5); out = cv2.morphologyEx(out, cv2.MORPH_OPEN, np.ones((ks, 1), np.uint8))   # stores / pylons: narrow across the span
+    if tilt: out[np.abs(xx) > min(d_['xc'] - 0.9 * d_['rad'] for d_ in tilt), :] = 0     # nacelles and rotor discs are their own parts
     if spec.get('wing_cut_strips'): cnt_ = out.sum(0); out[:, cnt_ < spec['wing_cut_strips'] * cnt_.max()] = 0   # boom strips joining wing and tailplane: cut so the tailplane is its own piece
     span = max(np.ptp(xx[ys_]), 1e-6); tot = out.sum(); wings = []
     if spec.get('wing_dump'): cv2.imwrite('/tmp/wingdump_%s.png' % spec.get('_id', 'x'), np.dstack([Tm.astype(np.uint8) * 120, out.astype(np.uint8) * 255, (np.abs(xx)[:, None] < 0.05 * np.ones((1, W_))).astype(np.uint8) * 255]))
@@ -275,6 +310,7 @@ def parts(sh, spec):
         dy = 0.0
         if is_tail:                                                   # tailplane: at the side-view thin band height near the tail, else the wing height
             dy = spec.get('tail_dy', 0.0) * hmid
+            meas['tail_xmax'] = max(meas.get('tail_xmax', 0.0), float(np.max(np.abs([x for _, x in zx]))))
         tw_ = spec.get('wing_t', 0.045) * hmid * (0.7 if is_tail else 1.0)
         V_, F_ = _slab([(z, x) for z, x in zx], lambda z, x, o, cf=cf, dy=dy: (x, cf[0] + cf[1] * abs(x) + dy + o, z), tw_)
         meas.setdefault('wing_poly', []).append([[round(float(z), 1), round(float(x), 1)] for z, x in zx])
@@ -364,6 +400,20 @@ def parts(sh, spec):
                 k = 'boom%s' % ('r' if sd > 0 else 'l'); meshes[k] = _pod(sd * xb_, ybm, za_, zb_, rad_n, nl=24, boom=frac)
                 parts.append(dict(name=k, base={'type': 'mesh', 'key': k}, smooth=40, **pk))
             meas['booms'] = [round(xb_, 2), round(wb_, 2), round(rad_n, 2), round(float(za_), 2), round(float(zb_), 2)]
+    if tilt:
+        T3 = sh.v['top']; Tm3 = T3['m'] > 0; zz3 = np.array([sh.top_m(u, 0)[0] for u in range(Tm3.shape[1])]); xx3 = np.array([sh.top_m(T3['x0'], v)[1] for v in range(Tm3.shape[0])])
+        for d_ in tilt:
+            rows3 = np.abs(np.abs(xx3) - d_['xc']) < 0.5 * d_['rad']; cols3 = np.nonzero(Tm3[rows3].any(0))[0]
+            zc_ = float(np.median(zz3[cols3])) if len(cols3) else 0.5 * (z0 + z1); d_['zc'] = zc_
+            for sd in (1, -1):
+                x_ = sd * d_['xc']; Vp, Fp = _pod(0.0, 0.0, d_['ylo'], d_['yhi'], d_['rad'])
+                Vp = np.c_[x_ + Vp[:, 0], Vp[:, 2], zc_ + Vp[:, 1]]; k = 'nac%s' % ('r' if sd > 0 else 'l'); meshes[k] = (Vp, Fp)
+                parts.append(dict(name=k, base={'type': 'mesh', 'key': k}, smooth=40, **pk))
+                yb_ = d_['yhi'] + 0.05 * d_['rad']
+                for j_ in range(3):
+                    k = 'blade%s%d' % ('r' if sd > 0 else 'l', j_); meshes[k] = _blade(x_, yb_, zc_, np.pi / 2 + j_ * 2 * np.pi / 3 + (0.3 if sd > 0 else -0.3), 0.15 * d_['rad'], d_['rb'], 0.14 * d_['rb'], 0.03 * d_['rb'])
+                    parts.append(dict(name=k, base={'type': 'mesh', 'key': k}, **pk))
+        meas['tilt'] = [{k_: round(float(v_), 2) for k_, v_ in d_.items()} for d_ in tilt]
     meas['pods'] = [[round(float(v_), 2) for v_ in q[:3]] for q in pods]
     # fins: back-view mask above the fuselage top at the tail; one line per connected piece
     ytail = float(np.max(YT[(Z - z0) / (z1 - z0) < 0.35])) if ((Z - z0) / (z1 - z0) < 0.35).any() else float(np.median(YT))
@@ -387,10 +437,12 @@ def parts(sh, spec):
     if spec.get('fin_view') == 'front' and finviews[1]: fins = finviews[1]
     if not fins: fins = [(np.array([0.0, 0.0]), 0.05 * hmid, float(np.median(YT)) + hmid)]
     if len(fins) > spec.get('fin_max', 2): fins = sorted(fins, key=lambda f: -f[2])[:spec.get('fin_max', 2)]
+    if spec.get('fin_x_tail') and meas.get('tail_xmax'): w0_ = fins[0][1]; yt0_ = max(f[2] for f in fins); fins = [(np.array([sd * spec['fin_x_tail'] * meas['tail_xmax'], 0.0]), w0_, yt0_) for sd in (1, -1)]   # end-plate fins at the tailplane tips (plan)
     if spec.get('boom_fins') and meas.get('boom_xb'): w0_ = fins[0][1]; yt0_ = max(f[2] for f in fins); fins = [(np.array([sd * meas['boom_xb'], 0.0]), w0_, yt0_) for sd in (1, -1)]; spec = dict(spec, fin_center=False)   # twin booms: a fin on each boom
     # side profile above the tail top, rear half of the craft (no canopy)
     S2 = S.copy(); rows_s = np.arange(S2.shape[0]); ys2 = np.array([sh.side_m(x0, q)[1] for q in rows_s]); S2[ys2 < ytail - 0.12 * hmid, :] = 0
     zs2 = np.array([sh.side_m(c, 0)[0] for c in range(S2.shape[1])]); S2[:, (zs2 - z0) / (z1 - z0) > 0.5] = 0
+    if spec.get('hump_u'): S2[:, ((zs2 - z0) / (z1 - z0) > spec['hump_u'][0] - 0.05) & ((zs2 - z0) / (z1 - z0) < spec['hump_u'][1] + 0.05)] = 0   # the nacelle is not a fin
     S2 = cv2.morphologyEx(S2, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
     hcol = np.array([((ys2 > ytail + 0.25 * hmid)[:, None] & (S2[:, [c]] > 0)).any() for c in range(S2.shape[1])])   # fin columns: tall above the tail
     if hcol.any():
@@ -408,7 +460,11 @@ def parts(sh, spec):
             for i, (cf2, wid, ytop) in enumerate(fins):
                 t_ = float(np.clip(wid, 0.03 * hmid, 0.09 * hmid)); b_ = float(np.clip(cf2[1], -0.7, 0.7))
                 if spec.get('fin_center'): cf2 = np.array([0.0, 0.0]); b_ = 0.0
-                k = 'fin%d' % i; meshes[k] = _slab(zy, lambda z, y, o, cf2=cf2, b_=b_: (cf2[0] + b_ * y + o, y, z), t_)
+                zy_i = zy
+                if spec.get('fin_to_tail') and abs(cf2[0]) > 1.2 * Wf:          # end-plate fins on the tailplane tips: stretch them down onto the tailplane
+                    ty_ = yw_root + spec.get('tail_dy', 0.0) * hmid; ys_f = np.array([y for _, y in zy]); yt_f, yb_f = ys_f.max(), ys_f.min(); bt_ = min(ty_, yb_f)
+                    zy_i = [(z, yt_f - (yt_f - y) * (yt_f - bt_) / max(yt_f - yb_f, 1e-6)) for z, y in zy]
+                k = 'fin%d' % i; meshes[k] = _slab(zy_i, lambda z, y, o, cf2=cf2, b_=b_: (cf2[0] + b_ * y + o, y, z), t_)
                 parts.append(dict(name=k, base={'type': 'mesh', 'key': k}, bevel=dict(w=0.25 * t_, seg=1, angle=35), **pk))
     meas.update(wings=len(wings), fins=len(fins), fin_cant=[round(float(f[0][1]), 2) for f in fins], dihedral=[round(float(fits[s][1]), 3) for s in (1, -1)])
     meas.update(fus_w=round(Wf, 3), fus_h=round(float(hmid), 3), spine=round(float(spine), 3), canopy=round(float(canopy), 3), stations=nz)
