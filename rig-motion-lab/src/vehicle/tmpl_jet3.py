@@ -256,6 +256,8 @@ def parts(sh, spec):
     if not fits: fits = {1: np.array([yw0, 0.0]), -1: np.array([yw0, 0.0])}
     for s_ in (1, -1):
         if s_ not in fits: fits[s_] = fits[-s_]
+    if spec.get('dihedral') is not None:                                               # blades whose front view the tracker cannot follow (steep anhedral): slope set by hand
+        for s_ in (1, -1): fits[s_] = np.array([fits[s_][0], float(spec['dihedral'])])
     yw_root = 0.5 * (fits[1][0] + fits[-1][0] + Wf * (fits[1][1] + fits[-1][1]))
     yw_root = float(np.clip(yw_root, float(np.median(YB)) + 0.1 * hmid, float(np.median(YT)) - 0.1 * hmid))
     if spec.get('wing_y') is not None: yw_root = float(np.median(YB) + spec['wing_y'] * (np.median(YT) - np.median(YB)))   # high / low wing set by hand when the front view tracker is fooled

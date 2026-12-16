@@ -1,0 +1,456 @@
+{
+ "model": "v043_cobragunshipjet",
+ "status": "for when material support is added to the viewer",
+ "about": "One GLB material per slot, named by its stable ID (the same IDs on every vehicle). Each carries the sheet atlas (TEXCOORD_0), the normal map, the height map for parallax occlusion mapping (extras.parallax) and the emissive map (emissiveTexture/emissiveFactor, KHR_materials_emissive_strength); faces no sheet view sees squarely use a flat patch of their part colour in the atlas strip, so nothing is smeared.",
+ "parallax": {
+  "method": "parallax-texture-generator photo path (pbr.height_map): luminance band-pass + silhouette edge fall-off",
+  "depth": 0.003,
+  "units": "share of the atlas (UV)",
+  "whiteIsHigh": true
+ },
+ "textureDir": "textures/v043_cobragunshipjet/",
+ "textures": {
+  "albedo": "albedo.webp",
+  "height": "height.webp",
+  "normal": "normal.webp",
+  "emissive": "emissive.webp",
+  "emissive_mask": "emissive_mask.png"
+ },
+ "atlas": {
+  "width": 1280,
+  "height": 1472,
+  "layout": "the five-view sheet itself, plus a strip of flat part colours at the bottom"
+ },
+ "emissiveCoverage": 0.0,
+ "slots": [
+  {
+   "id": "MAT_V01_hull_paint",
+   "glbMaterial": "MAT_V01_hull_paint",
+   "triangles": 3991,
+   "description": "painted hull, armour, body panels (sheet colour where a view sees the face squarely, else the part colour)",
+   "pbr": {
+    "baseColorTexture": "albedo.webp",
+    "metallic": 0.25,
+    "roughness": 0.55,
+    "normalTexture": "normal.webp",
+    "heightTexture": "height.webp",
+    "parallaxDepth": 0.003,
+    "emissiveTexture": "emissive.webp",
+    "emissiveFactor": [
+     0,
+     0,
+     0
+    ],
+    "emissiveStrength": 0
+   }
+  },
+  {
+   "id": "MAT_V02_glass",
+   "glbMaterial": "MAT_V02_glass",
+   "triangles": 75,
+   "description": "canopy, windscreen, windows, vision blocks",
+   "pbr": {
+    "baseColorTexture": "albedo.webp",
+    "metallic": 0.0,
+    "roughness": 0.06,
+    "normalTexture": "normal.webp",
+    "heightTexture": "height.webp",
+    "parallaxDepth": 0.003,
+    "emissiveTexture": "emissive.webp",
+    "emissiveFactor": [
+     0,
+     0,
+     0
+    ],
+    "emissiveStrength": 0
+   }
+  }
+ ],
+ "sheet": "v043",
+ "name": "Cobra Gunship Jet",
+ "category": "jets",
+ "template": "tmpl_jet3",
+ "measurements": {
+  "fus_plan_w": 2.318,
+  "axis_shift_max": 2.445,
+  "fus_w_rear": 1.253,
+  "prof": [
+   [
+    -8.93,
+    5.7,
+    0.7,
+    0.75
+   ],
+   [
+    -8.29,
+    5.7,
+    0.75,
+    0.81
+   ],
+   [
+    -7.53,
+    5.7,
+    0.82,
+    0.88
+   ],
+   [
+    -6.68,
+    5.7,
+    0.89,
+    0.96
+   ],
+   [
+    -5.74,
+    5.7,
+    0.97,
+    1.05
+   ],
+   [
+    -4.71,
+    5.7,
+    1.06,
+    1.14
+   ],
+   [
+    -3.61,
+    5.7,
+    1.15,
+    1.24
+   ],
+   [
+    -2.46,
+    5.71,
+    1.16,
+    1.23
+   ],
+   [
+    -1.28,
+    5.75,
+    1.16,
+    1.21
+   ],
+   [
+    -0.07,
+    5.79,
+    1.17,
+    1.19
+   ],
+   [
+    1.14,
+    5.85,
+    1.12,
+    1.18
+   ],
+   [
+    2.34,
+    5.83,
+    1.14,
+    1.17
+   ],
+   [
+    3.49,
+    5.83,
+    1.16,
+    1.17
+   ],
+   [
+    4.6,
+    5.8,
+    1.16,
+    1.17
+   ],
+   [
+    5.64,
+    5.66,
+    1.16,
+    1.17
+   ],
+   [
+    6.6,
+    5.5,
+    1.15,
+    1.07
+   ],
+   [
+    7.47,
+    5.41,
+    1.05,
+    0.88
+   ],
+   [
+    8.24,
+    5.38,
+    0.86,
+    0.74
+   ],
+   [
+    8.9,
+    5.38,
+    0.28,
+    0.28
+   ]
+  ],
+  "plan_mid": 0.0,
+  "wing_all": [
+   [
+    12992,
+    146,
+    0.44
+   ],
+   [
+    12992,
+    146,
+    0.44
+   ]
+  ],
+  "wing_poly": [
+   [
+    [
+     -5.5,
+     -10.9
+    ],
+    [
+     -5.2,
+     -11.2
+    ],
+    [
+     -4.1,
+     -11.1
+    ],
+    [
+     -4.0,
+     -10.8
+    ],
+    [
+     -3.3,
+     -10.5
+    ],
+    [
+     0.2,
+     -5.8
+    ],
+    [
+     3.1,
+     -4.9
+    ],
+    [
+     3.1,
+     -4.2
+    ],
+    [
+     2.0,
+     -4.0
+    ],
+    [
+     1.9,
+     -3.4
+    ],
+    [
+     2.7,
+     -2.6
+    ],
+    [
+     4.0,
+     -2.4
+    ],
+    [
+     4.6,
+     -2.0
+    ],
+    [
+     4.6,
+     -0.0
+    ],
+    [
+     -8.5,
+     -0.0
+    ],
+    [
+     -8.5,
+     -4.5
+    ],
+    [
+     -8.0,
+     -4.8
+    ],
+    [
+     -6.5,
+     -4.4
+    ],
+    [
+     -4.6,
+     -2.5
+    ],
+    [
+     -3.1,
+     -2.8
+    ],
+    [
+     -3.1,
+     -4.2
+    ],
+    [
+     -5.2,
+     -4.5
+    ],
+    [
+     -5.8,
+     -4.9
+    ],
+    [
+     -5.7,
+     -5.8
+    ],
+    [
+     -4.1,
+     -6.0
+    ],
+    [
+     -5.5,
+     -10.2
+    ]
+   ],
+   [
+    [
+     4.6,
+     -0.0
+    ],
+    [
+     4.6,
+     2.0
+    ],
+    [
+     4.0,
+     2.4
+    ],
+    [
+     2.7,
+     2.6
+    ],
+    [
+     1.9,
+     3.4
+    ],
+    [
+     2.0,
+     4.0
+    ],
+    [
+     3.1,
+     4.2
+    ],
+    [
+     3.1,
+     4.9
+    ],
+    [
+     0.2,
+     5.8
+    ],
+    [
+     -3.3,
+     10.5
+    ],
+    [
+     -4.0,
+     10.8
+    ],
+    [
+     -4.1,
+     11.1
+    ],
+    [
+     -5.2,
+     11.2
+    ],
+    [
+     -5.5,
+     10.9
+    ],
+    [
+     -5.5,
+     10.2
+    ],
+    [
+     -4.1,
+     6.0
+    ],
+    [
+     -5.7,
+     5.8
+    ],
+    [
+     -5.8,
+     4.9
+    ],
+    [
+     -5.2,
+     4.5
+    ],
+    [
+     -3.1,
+     4.2
+    ],
+    [
+     -3.1,
+     2.8
+    ],
+    [
+     -4.6,
+     2.5
+    ],
+    [
+     -6.5,
+     4.4
+    ],
+    [
+     -8.0,
+     4.8
+    ],
+    [
+     -8.5,
+     4.5
+    ],
+    [
+     -8.5,
+     -0.0
+    ]
+   ]
+  ],
+  "wing_dbg": [
+   [
+    -2.5,
+    -5.3,
+    12992,
+    false
+   ],
+   [
+    -2.5,
+    5.3,
+    12992,
+    false
+   ]
+  ],
+  "pod_thr": [
+   3.43,
+   5.84,
+   1.17
+  ],
+  "pods": [],
+  "wings": 2,
+  "fins": 1,
+  "fin_cant": [
+   -0.0
+  ],
+  "dihedral": [
+   0.0,
+   0.0
+  ],
+  "fus_w": 1.175,
+  "fus_h": 2.318,
+  "spine": 6.88,
+  "canopy": 7.337,
+  "stations": 110,
+  "glass_tris": 75
+ }
+}
