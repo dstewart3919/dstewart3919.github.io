@@ -5,6 +5,9 @@ Predator Engine system folder. Files in build order (engine/manifest.json). Gene
 ## `play.js` (13 KB)
 entities: the part of new_effects67.js that belongs to this system
 
+- `constructor()` — Predator Engine · entities · from new_effects67.js (split by system in v99)
+- `isOn(P)` 
+- `init(R)` 
 - `objSdf(o,x,y,z,n)` 
 - `objBuild(P)` 
 - `objUpdate(t)` 

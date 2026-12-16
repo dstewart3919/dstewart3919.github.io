@@ -5,5 +5,7 @@ Predator Engine system folder. Files in build order (engine/manifest.json). Gene
 ## `render.js` (1 KB)
 input: the part of ge_render.js that belongs to this system
 
-- `pointer(e,P)` — Predator Engine · input · from ge_render.js (split by system in v99)
+- `constructor()` — Predator Engine · input · from ge_render.js (split by system in v99)
+- `init(R)` 
+- `pointer(e,P)` — the engine's old names go on working: they read and call through to this system
 - `pointerUp()` 

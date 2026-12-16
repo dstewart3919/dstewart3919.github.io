@@ -337,9 +337,12 @@ tiers: the part of ge_render.js that belongs to this system
 - `director(P,eye,cam)` 
 - `texScale(P)` 
 
-## `engine/sky/render.js` — 4 KB
+## `engine/sky/render.js` — 5 KB
 sky: the part of ge_render.js that belongs to this system
 
+- `constructor()` — Predator Engine · sky · from ge_render.js (split by system in v99)
+- `isOn(P)` 
+- `init(R)` 
 - `cloudShadowU(P,csR,L,HW2,ck,cwind)` 
 - `passClouds(X)` 
 - `passSky(X)` 
@@ -360,7 +363,9 @@ terrain: the part of ge_render.js that belongs to this system
 ## `engine/input/render.js` — 1 KB
 input: the part of ge_render.js that belongs to this system
 
-- `pointer(e,P)` — Predator Engine · input · from ge_render.js (split by system in v99)
+- `constructor()` — Predator Engine · input · from ge_render.js (split by system in v99)
+- `init(R)` 
+- `pointer(e,P)` — the engine's old names go on working: they read and call through to this system
 - `pointerUp()` 
 
 ## `engine/core/render.js` — 5 KB
@@ -508,7 +513,7 @@ temporal anti-aliasing: sub-pixel jitter, reprojected history, neighbourhood cla
 - `taaInit(w,h)` 
 - `taaResolve(P,eye,cam,zoom,aspect,scT,out)` 
 
-## `engine/materials/ge_texcomp.js` — 12 KB
+## `engine/materials/ge_texcomp.js` — 13 KB
 compressed textures: ETC2/EAC (phones) or DXT5 (desktop) encoded in a worker, proven by a decode self-test
 
 Top-level names: `EAC_T`, `ETC_T`, `GE_TC_WORKER`
@@ -518,6 +523,8 @@ Top-level names: `EAC_T`, `ETC_T`, `GE_TC_WORKER`
 - `for(let t=0;t<16;t++)` 
 - `for(let i=0;i<16;i++)` 
 - `for(const L of layers)` 
+- `constructor()` 
+- `init(R)` 
 - `tcInit()` 
 - `tcEncode(layers,w,h,mips,cb)` 
 - `tcArray(res,w,h,aniso)` 
@@ -707,6 +714,9 @@ water: the part of new_effects67.js that belongs to this system
 ## `engine/entities/play.js` — 13 KB
 entities: the part of new_effects67.js that belongs to this system
 
+- `constructor()` — Predator Engine · entities · from new_effects67.js (split by system in v99)
+- `isOn(P)` 
+- `init(R)` 
 - `objSdf(o,x,y,z,n)` 
 - `objBuild(P)` 
 - `objUpdate(t)` 
@@ -1056,7 +1066,7 @@ core: the part of  that belongs to this system
 ## `engine/main.js` — 3 KB
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 
-Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `Cars`, `Cmd`, `Events`, `Fauna`, `Grade`, `Lens`, `Lights`, `Models`, `OcSurf`, `PELog`, `Planet`, `Plants`, `Prints`, `Props`, `Sea`, `SeaSprayFx`, `Sound`, `Spatial`, `Tiers`, `Weather`
+Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `Cars`, `Cmd`, `Entities`, `Events`, `Fauna`, `Grade`, `Input`, `Lens`, `Lights`, `Models`, `OcSurf`, `PELog`, `Planet`, `Plants`, `Prints`, `Props`, `Sea`, `SeaSprayFx`, `SkySys`, `Sound`, `Spatial`, `TexComp`, `Tiers`, `Weather`
 
 
 ## `new_effects68.js` — 7 KB

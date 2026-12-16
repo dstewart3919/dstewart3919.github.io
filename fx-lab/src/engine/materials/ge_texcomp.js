@@ -64,7 +64,10 @@ function down(src,w,h){ const W=Math.max(1,w>>1), H=Math.max(1,h>>1), d=new Uint
 onmessage=e=>{ const {id,layers,w,h,fmt,mips}=e.data, res=[];
   for(const L of layers){ let s=L, W=w, H=h; const lv=[]; for(;;){ lv.push(encode(s,W,H,fmt)); if(!mips||(W===1&&H===1)) break; [s,W,H]=down(s,W,H); } res.push(lv); }
   postMessage({id,res},res.flat().map(a=>a.buffer)); };`;
-Object.assign(GameEngine,{
+class TexCompSystem extends PESystem { static key='texcomp'; static needs=[];
+  constructor(){ super('materials',{label:'Materials and textures',file:'materials/ge_texcomp.js',groups:['Baked ground']}); this.matT=null; this.tc=null; }
+  /* the engine's old names go on working: they read and call through to this system */
+  init(R){ this.R=R; this.G=R.engine; Predator.expose(this.G,this,{"matT": "matT", "tc": "tc"},{"tcInit": "tcInit", "tcEncode": "tcEncode", "tcArray": "tcArray", "texCompress": "texCompress", "texUncompress": "texUncompress", "tc2D": "tc2D"}); }
   /* which format this device decodes, proven by a round trip through its own decoder */
   tcInit(){ if(this.tc) return this.tc; const T=this.tc={fmt:null,cb:{},n:0};
     const etc=gl.getExtension('WEBGL_compressed_texture_etc'), s3=gl.getExtension('WEBGL_compressed_texture_s3tc');
@@ -77,25 +80,25 @@ Object.assign(GameEngine,{
         T.test=(T.test||'')+name+' colour error '+e.toFixed(1)+', alpha error '+ea.toFixed(1)+'; ';
         if(gl.getError()===0&&e<10&&ea<8){ T.fmt=name; T.glf=glf; break; } } }catch(err){ T.test=(T.test||'')+'self-test failed: '+err; }
     if(T.fmt){ T.w=new Worker(URL.createObjectURL(new Blob([GE_TC_WORKER],{type:'text/javascript'}))); T.w.onmessage=e=>{ const cb=T.cb[e.data.id]; delete T.cb[e.data.id]; if(cb) cb(e.data.res); }; }
-    return T; },
-  tcEncode(layers,w,h,mips,cb){ const T=this.tcInit(); if(!T.fmt) return false; const id=++T.n; T.cb[id]=cb; T.w.postMessage({id,layers,w,h,fmt:T.fmt,mips}); return true; },
+    return T; }
+  tcEncode(layers,w,h,mips,cb){ const T=this.tcInit(); if(!T.fmt) return false; const id=++T.n; T.cb[id]=cb; T.w.postMessage({id,layers,w,h,fmt:T.fmt,mips}); return true; }
   /* a compressed 2D-array texture from the worker's levels (one list of mip levels per layer) */
   tcArray(res,w,h,aniso){ const T=this.tc, nl=res.length, lv=res[0].length, t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY,t); gl.texStorage3D(gl.TEXTURE_2D_ARRAY,lv,T.glf,w,h,nl);
     for(let l=0;l<lv;l++){ const W=Math.max(1,w>>l), H=Math.max(1,h>>l); for(let L=0;L<nl;L++) gl.compressedTexSubImage3D(gl.TEXTURE_2D_ARRAY,l,0,0,L,W,H,1,T.glf,res[L][l]); }
     gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MAG_FILTER,gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_S,gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_T,gl.REPEAT);
     if(aniso){ const ax=gl.getExtension('EXT_texture_filter_anisotropic'); if(ax) gl.texParameterf(gl.TEXTURE_2D_ARRAY,ax.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(16,gl.getParameter(ax.MAX_TEXTURE_MAX_ANISOTROPY_EXT))); }
-    return t; },
+    return t; }
   /* ground materials: once every layer is made, compress them all in the worker and swap the array in; a later change of material swaps the
      uncompressed array back (kept on the CPU) until the next compression */
-  texCompress(P){ const X=this.tx; if(X&&X.comp&&P.texCompress===false){ this.texUncompress(); return; } if(!X||!X.cpu||X.comp||X.busy||P.texCompress===false) return; for(let L=0;L<GE_NL;L++) if(!X.cpu[L]) return;
+  texCompress(P){ const X=this.G.tx; if(X&&X.comp&&P.texCompress===false){ this.texUncompress(); return; } if(!X||!X.cpu||X.comp||X.busy||P.texCompress===false) return; for(let L=0;L<GE_NL;L++) if(!X.cpu[L]) return;
     const res=X.res, ver=X.ver=(X.ver||0)+1; X.busy=true;
-    if(!this.tcEncode(X.cpu.map(a=>a.slice()),res,res,true,R=>{ X.busy=false; if(X.res!==res||X.ver!==ver||X.queue.length) return; const t=this.tcArray(R,res,res,true); if(this.matT) gl.deleteTexture(this.matT); this.matT=t; X.comp=true; })) X.busy=false; },
-  texUncompress(){ const X=this.tx, res=X.res; if(!X.comp) return; const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY,t); gl.texStorage3D(gl.TEXTURE_2D_ARRAY,Math.log2(res)+1,gl.RGBA8,res,res,GE_NL);
+    if(!this.tcEncode(X.cpu.map(a=>a.slice()),res,res,true,R=>{ X.busy=false; if(X.res!==res||X.ver!==ver||X.queue.length) return; const t=this.tcArray(R,res,res,true); if(this.matT) gl.deleteTexture(this.matT); this.matT=t; X.comp=true; })) X.busy=false; }
+  texUncompress(){ const X=this.G.tx, res=X.res; if(!X.comp) return; const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY,t); gl.texStorage3D(gl.TEXTURE_2D_ARRAY,Math.log2(res)+1,gl.RGBA8,res,res,GE_NL);
     for(let L=0;L<GE_NL;L++) if(X.cpu[L]) gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,L,res,res,1,gl.RGBA,gl.UNSIGNED_BYTE,X.cpu[L]);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MAG_FILTER,gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_S,gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_T,gl.REPEAT);
     { const ax=gl.getExtension('EXT_texture_filter_anisotropic'); if(ax) gl.texParameterf(gl.TEXTURE_2D_ARRAY,ax.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(16,gl.getParameter(ax.MAX_TEXTURE_MAX_ANISOTROPY_EXT))); }
-    gl.generateMipmap(gl.TEXTURE_2D_ARRAY); gl.deleteTexture(this.matT); this.matT=t; X.comp=false; },
+    gl.generateMipmap(gl.TEXTURE_2D_ARRAY); gl.deleteTexture(this.matT); this.matT=t; X.comp=false; }
   tc2D(lv,w,h){ const T=this.tc, t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); gl.texStorage2D(gl.TEXTURE_2D,lv.length,T.glf,w,h);
     lv.forEach((d,l)=>gl.compressedTexSubImage2D(gl.TEXTURE_2D,l,0,0,Math.max(1,w>>l),Math.max(1,h>>l),T.glf,d));
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE); return t; }
-});
+}
