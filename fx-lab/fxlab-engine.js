@@ -241,8 +241,12 @@ const GE_PVS=`#version 300 es
 const GE_CONIFERS=['Conifer','Pine (evergreen recursive)','Norway spruce (drop + climb)','Coast redwood','Wind-swept cypress'].filter(k=>DP.tree.TREE_PRESETS[k]);
 const GE_BROAD=Object.keys(DP.tree.TREE_PRESETS).filter(k=>!DP.tree.BUSH_PRESETS.includes(k)&&!GE_CONIFERS.includes(k));
 /* Predator Engine · camera · its settings groups for the panel (split out of the core's one list in v105; GameEngine.schema lists them in panel order, core/core2.js) */
+/* the lens presets (camera/pe_lens.js) */
+const GE_LENSES=['Normal','Fisheye','Anamorphic (2.39:1 letterbox)'];
+const GE_SENSORS=['Free (the Field of view slider)','Phone main camera (26 mm)','Full frame 24 mm','Full frame 35 mm','Full frame 50 mm','Full frame 85 mm','APS-C 35 mm','Super 35 cinema 40 mm'];
+const GE_SENSOR_DEF=[null,[12,26],[12,24],[12,35],[12,50],[12,85],[7.85,35],[6.95,40]];   /* half the sensor's height (mm), focal length (mm) */
 /* the "Camera" group of the panel */
-const GE_SET_CAMERA={ camMode:{v:GE_CAM[0],options:GE_CAM,label:'Camera mode (double-tap the view to switch)'}, flyDive:{v:true,label:'Fly camera can dive under water'}, camDist:[560,15,2400000,1,'Camera distance (m; pinch out as far as the whole planet)'], orbit:[.75,-3.14,3.14,.01,'Orbit (rad)'], pitch:[26,4,85,.5,'Pitch°'], tx:[10,-900,900,.5,'Target X (m)'], tz:[10,-900,900,.5,'Target Z (m)'], ty:[0,0,400,1,'Target height above the ground (m)'], fov:[50,25,90,1,'Field of view°'], autoOrbit:[.012,0,.3,.002,'Auto orbit (rad/s)'],
+const GE_SET_CAMERA={ camMode:{v:GE_CAM[0],options:GE_CAM,label:'Camera mode (double-tap the view to switch)'}, flyDive:{v:true,label:'Fly camera can dive under water'}, camDist:[560,15,2400000,1,'Camera distance (m; pinch out as far as the whole planet)'], orbit:[.75,-3.14,3.14,.01,'Orbit (rad)'], pitch:[26,4,85,.5,'Pitch°'], tx:[10,-900,900,.5,'Target X (m)'], tz:[10,-900,900,.5,'Target Z (m)'], ty:[0,0,400,1,'Target height above the ground (m)'], fov:[50,25,90,1,'Field of view°'], sensor:{v:GE_SENSORS[0],options:GE_SENSORS,label:'Camera and lens (sets the field of view the way that lens would)'}, lens:{v:GE_LENSES[0],options:GE_LENSES,label:'Lens look'}, headBob:[1,0,2,.05,'Walking camera: head bob and sway with the footsteps (\u00d7; first person)'], autoOrbit:[.012,0,.3,.002,'Auto orbit (rad/s)'],
       meshRes:{v:'Full (256)',options:['Full (256)','Half (128)'],label:'Terrain mesh',keep:true}, meshLod:{v:true,label:'Terrain detail levels (fewer triangles on flat and far ground; the shading keeps full detail; the water keeps every vertex)',keep:true}, meshErr:{v:3,min:.25,max:8,step:.25,label:'Terrain detail levels: largest shape error allowed (pixels; the per-pixel shading hides it)',when:P=>P.meshLod!==false,keep:true}, aa:{v:true,label:'Anti-aliasing (FXAA)',keep:true} };
 
 /* Predator Engine · core · the starting presets the panel offers (split out of the engine object in v105) */
@@ -447,7 +451,12 @@ GE_PROG.final=()=>geProgram(GE_HEAD+`in vec2 vUv; out vec4 o; ${FXR.glsl.cam} un
         vec3 uwDrops(vec2 uv,vec3 col,float sc,float seed){ vec2 asp=vec2(uAspect,1.), p=uv*asp*sc+vec2(0.,uTime*.02*sc/7.), id=floor(p), f=fract(p)-.5; vec3 h=fract(sin(vec3(id.x*71.3+id.y*17.9+seed)*vec3(12.9898,78.233,37.719))*43758.5453);
           if(h.z>uUW.w) return col; vec2 c=(h.xy-.5)*.5; float r=mix(.12,.3,h.x*h.y); vec2 q=(f-c)/r; float d2=dot(q,q); if(d2>=1.) return col;
           float z=sqrt(1.-d2); vec2 off=-q*(1.-z*.6)*r/(asp*sc)*1.6; vec3 dc=SW(uv+off)*(.78+.3*z)+vec3(1.)*pow(max(0.,1.-length(q-vec2(-.35,.4))*2.2),4.)*.6; return mix(col,dc,1.-smoothstep(.8,1.,d2)); }
-        void main(){ vec4 m=texture(uScene,vUv); m.a=Dn(vUv); float fd=m.a<5.5e4?max(uFogSky>.5?fadeK(m.a):0.,dfK(m.a)):1.; vec3 col=S(vUv);
+        uniform vec3 uFish;   /* the fisheye lens (camera/pe_lens.js): strength, half-diagonal angle of the view drawn, aspect */
+        vec2 geUvIn(){ return vUv; } vec2 vUvF;
+        /* an equidistant fisheye from the wider rectilinear view: the distance from the centre is the angle, so the middle is magnified and the corners squeezed (corners stay corners) */
+        vec2 geFish(vec2 uv){ if(uFish.x<=0.) return uv; vec2 d=(uv-.5)*vec2(uFish.z,1.); float R=length(vec2(uFish.z,1.))*.5, r=length(d); if(r<1e-5) return uv; float rs=tan(r/R*uFish.y)/tan(uFish.y)*R; return d*mix(1.,rs/r,uFish.x)/vec2(uFish.z,1.)+.5; }
+#define vUv vUvF
+void main(){ vUvF=geFish(geUvIn()); vec4 m=texture(uScene,vUv); m.a=Dn(vUv); float fd=m.a<5.5e4?max(uFogSky>.5?fadeK(m.a):0.,dfK(m.a)):1.; vec3 col=S(vUv);
           if(uSlab.w>.5){ vec3 nw=S(vUv+vec2(-1.,-1.)*uPx), ne=S(vUv+vec2(1.,-1.)*uPx), sw=S(vUv+vec2(-1.,1.)*uPx), se=S(vUv+vec2(1.,1.)*uPx);
             float a=Lm(nw), b=Lm(ne), c=Lm(sw), d=Lm(se), e=Lm(col), mn=min(e,min(min(a,b),min(c,d))), mx=max(e,max(max(a,b),max(c,d)));
             vec2 dir=vec2(-((a+b)-(c+d)),(a+c)-(b+d)); float rc=1./(min(abs(dir.x),abs(dir.y))+max((a+b+c+d)*.03125,1./128.)); dir=clamp(dir*rc,vec2(-8.),vec2(8.))*uPx;
@@ -836,7 +845,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='107';   /* stamped by tools/release.py */
+const PE_VERSION='108';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -1592,7 +1601,7 @@ Object.assign(GameEngine,{
     Object.assign(X,{LV,BL,UW,U,world}); },
   /* pass 'final pass' (renderer) */
   passFinal(X){ const {P,D,w,out,h,RF,sunC,eye,aspect,zoom,PN,cam,alt,volK,geoK,agl0,csR,ck,wk,fin,UW,g,scT}=X; const ocF=typeof OcSurf!=='undefined'&&X.geoOn&&OcSurf.active(P)?OcSurf.light(X.L,sunC,X.ambS):null;   /* under the FFT ocean the water's light is the sea demo's (water/ocean_surface.js) */ if(fin){ const FL=this.flareU(P,PN?PN.camB:cam,zoom,aspect,PN?[2.85,2.78,2.62]:sunC);
-      if(geoK!==1) this.lxOn=0; geUse(this.p.final,{...FXR.camU(eye,cam,zoom,aspect),...this.lxU(),uSkyTD:(()=>{ if(P.sky===GE_SKY[1]) return [0,0,0]; const k=this.skyTints(P); return [0,1,2].map(i=>(k[0][i]+k[1][i])*.5-1); })(),uScene:scT,uFl:FL.u,uFlC:FL.c,uCl:{tex:csR?CloudSurf.tHist[CloudSurf.hi]:RF.dummy2D().tex},uM:{tex:csR?csR.meter:RF.dummy2D().tex},uSky:csR?this.skyF:{tex:RF.dummy2D().tex},uLens:[P.dof,P.dofFocus,this.pcamPrev?P.motionBlur:0,P.chroma],uPRo:(this.pcamPrev||cam).ro,uPF:(this.pcamPrev||cam).f,uPR:(this.pcamPrev||cam).r,uPU:(this.pcamPrev||cam).u,uFade:csR?Math.max(P.fog,.12)*.0012*(1-geSS(1500,4000,alt)):0,uClK:[volK,PN?Math.max(6000,4*alt):1e9],uPx:[1/w,1/h],uSlab:[1340/ck,9340/ck,csR&&P.cloudRise?1:0,P.aa?1:0],...UW,...(ocF?{uUWc:ocF.uUWc,uUWs:ocF.uUWs,uUWr:ocF.uUWr}:{}),...this.oceanU(P),uWaveH:P.waveH*wk,uWaveL:P.waveL,uWind:P.wind*D,uTime:this.time,uSunC2:ocF?ocF.sun:sunC,uAnime:ocF?OcSurf.animeK:0,uInkFar:[this.uw&&this.uw.under?14:140,this.uw&&this.uw.under?45:420,.8*clamp(h/900,.45,1)],uUWb:Math.max(7,h*.028),uWT:this.T,uWW:this.W.read,uUWg:[this.S/GE_N,this.S*.5,GE_N,this.wStride],uOcOn:(typeof OcSurf!=='undefined'&&OcSurf.active(P))?1:0,...(()=>{ const k=typeof BoatWake!=='undefined'?BoatWake.uniforms():null; return {uWkT:{tex:k?k.tex:RF.dummy2D().tex},uWkR:k?k.rect:[0,0,1,0]}; })(),uAE:this.ae??1,uNight:csR?csR.night:0,uDeep:csR?csR.deep:0,uWB:csR?csR.wb:0,uDF:P.distFog>0?[(P.distFog+Math.max(agl0,0)*12)*.3,P.distFog+Math.max(agl0,0)*12]:[0,0],uFogSky:csR?1:0}); RF.bindCube(this.p.final,'uSkyCube',this.sky.tex,12); gl.activeTexture(gl.TEXTURE0); const TA=this.taaOn?this.taaInit(w,h):null; target(TA?TA.cur:out); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); if(TA) this.taaResolve(P,eye,cam,zoom,aspect,scT,out); if(fin) this.aeStep(P,out,this.lastDt||.016); } else pass(PP.blit,{uSrc:g.T[0]},out);
+      if(geoK!==1) this.lxOn=0; geUse(this.p.final,{...FXR.camU(eye,cam,zoom,aspect),...this.lxU(),uSkyTD:(()=>{ if(P.sky===GE_SKY[1]) return [0,0,0]; const k=this.skyTints(P); return [0,1,2].map(i=>(k[0][i]+k[1][i])*.5-1); })(),uScene:scT,uFl:FL.u,uFlC:FL.c,uCl:{tex:csR?CloudSurf.tHist[CloudSurf.hi]:RF.dummy2D().tex},uM:{tex:csR?csR.meter:RF.dummy2D().tex},uSky:csR?this.skyF:{tex:RF.dummy2D().tex},uLens:[P.dof,P.dofFocus,this.pcamPrev?P.motionBlur:0,P.chroma],uPRo:(this.pcamPrev||cam).ro,uPF:(this.pcamPrev||cam).f,uPR:(this.pcamPrev||cam).r,uPU:(this.pcamPrev||cam).u,uFade:csR?Math.max(P.fog,.12)*.0012*(1-geSS(1500,4000,alt)):0,uClK:[volK,PN?Math.max(6000,4*alt):1e9],uPx:[1/w,1/h],uSlab:[1340/ck,9340/ck,csR&&P.cloudRise?1:0,P.aa?1:0],...UW,...(ocF?{uUWc:ocF.uUWc,uUWs:ocF.uUWs,uUWr:ocF.uUWr}:{}),...this.oceanU(P),uWaveH:P.waveH*wk,uWaveL:P.waveL,uWind:P.wind*D,uTime:this.time,uFish:typeof Lens!=='undefined'?Lens.fish(P,aspect):[0,0,1],uSunC2:ocF?ocF.sun:sunC,uAnime:ocF?OcSurf.animeK:0,uInkFar:[this.uw&&this.uw.under?14:140,this.uw&&this.uw.under?45:420,.8*clamp(h/900,.45,1)],uUWb:Math.max(7,h*.028),uWT:this.T,uWW:this.W.read,uUWg:[this.S/GE_N,this.S*.5,GE_N,this.wStride],uOcOn:(typeof OcSurf!=='undefined'&&OcSurf.active(P))?1:0,...(()=>{ const k=typeof BoatWake!=='undefined'?BoatWake.uniforms():null; return {uWkT:{tex:k?k.tex:RF.dummy2D().tex},uWkR:k?k.rect:[0,0,1,0]}; })(),uAE:this.ae??1,uNight:csR?csR.night:0,uDeep:csR?csR.deep:0,uWB:csR?csR.wb:0,uDF:P.distFog>0?[(P.distFog+Math.max(agl0,0)*12)*.3,P.distFog+Math.max(agl0,0)*12]:[0,0],uFogSky:csR?1:0}); RF.bindCube(this.p.final,'uSkyCube',this.sky.tex,12); gl.activeTexture(gl.TEXTURE0); const TA=this.taaOn?this.taaInit(w,h):null; target(TA?TA.cur:out); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); if(TA) this.taaResolve(P,eye,cam,zoom,aspect,scT,out); if(fin) this.aeStep(P,out,this.lastDt||.016); } else pass(PP.blit,{uSrc:g.T[0]},out);
     this.pcamPrev={ro:eye.slice(),f:cam.f,r:cam.r,u:cam.u};
     this.pm('final pass'); }
 ,
@@ -1755,7 +1764,7 @@ Object.assign(GameEngine,{
     /* camera */
     const kP=geSS(600,4000,P.camDist)*(1-geSS(40000,90000,P.camDist)), a=P.orbit+this.ot, el=Math.max(P.pitch,P.pitch+(72-P.pitch)*kP)*D,   /* between ground and globe the camera is held looking down, so the hand-over at the horizon is not in view */ ta=[P.tx,Math.max(this.hAt(P.tx,P.tz),this.sea>-1e3?0:-1e4)+2,P.tz]; let eye=[ta[0]+Math.sin(a)*Math.cos(el)*P.camDist,ta[1]+Math.sin(el)*P.camDist,ta[2]+Math.cos(a)*Math.cos(el)*P.camDist];
     const gh=Math.max(this.hAt(eye[0],eye[2]),this.sea>-1e3?0:-1e4)+2.5; if(eye[1]<gh) eye[1]=gh; this.playCam(P,eye,ta);
-    const fov=P.fov*D, aspect=w/h, zoom=1/Math.tan(fov/2), PN=this.planetCam(P,eye,ta,a,el);   /* the same camera placed on the planet; null when the world is flat */
+    const fov=(typeof Lens!=='undefined'?Lens.fov(P):P.fov)*D, aspect=w/h, zoom=1/Math.tan(fov/2), PN=this.planetCam(P,eye,ta,a,el);   /* the same camera placed on the planet; null when the world is flat */
     let V, cam; if(PN){ V=M4.look(PN.eyeB,PN.taB,PN.upB); eye=PN.eye; cam=PN.cam; }   /* from here on eye and cam are in map coordinates (shading, culling, shadows); the view matrix is on the planet */
     else { V=M4.look(eye,ta,this.camUp||[0,1,0]); cam=this.camUp?(()=>{ const f=V3.nrm(V3.sub(ta,eye)), r=V3.nrm(V3.crs(f,this.camUp)); return {ro:eye,f,r,u:V3.crs(r,f)}; })():camBasis(eye,ta); }
     const alt=PN?PN.alt:0, Rp=PN?PN.R:0, volK=PN?1-geSS(Math.min(6000,.06*Rp),Math.min(15000,.15*Rp),alt):1, AT=PN?this.atmoParams(P):null, atmK=PN?geSS(.7*AT.HR,3*AT.HR,alt):0, geoOn=!PN||PN.dist0<Math.max(30000,this.S*25), geoK=!PN?1:!geoOn?0:PN.dist0<8000?1:.5;   /* geoK: 1 = the island's geometry covers it, .5 = drawn but small (the planet pass paints a copy under it), 0 = painted only */   /* high up: the cloud engine hands over to the planet's cloud layer, the sky to space, the island's geometry to its painted copy */
@@ -6469,6 +6478,42 @@ class SoundSystem extends PESystem { static key='sound'; static needs=[];
 }
 
 /* =====================================================================
+   Predator Engine · camera · the walking camera and the lens presets (camera/pe_lens.js): class CameraLens (Lens).
+   Walking camera: in first person the head bobs and sways with the stride, matched to the footsteps: it is lowest as a foot lands (the footstep event snaps the
+   stride to it), highest between steps, sways toward the foot carrying the weight and leans a little with it. The amount follows the walking speed; none while
+   standing, swimming or in the air. Setting: headBob (Camera group).
+   Lens presets (Camera group): lens = Normal, Fisheye (an equidistant fisheye drawn by the final pass from a wider view), Anamorphic (2.39:1 letterbox bars);
+   sensor = Free (the Field of view slider) or a camera and lens (phone 26 mm, full frame 24, 35, 50 and 85 mm, APS-C 35 mm, Super 35 cinema 40 mm), which sets the
+   field of view the way that lens would. Depth of field, motion blur and chromatic aberration are in the Lens (engine) group.
+     Lens.fov(P)      the vertical field of view in use (degrees)        Lens.fish(P,aspect)   the final pass's fisheye: [strength, half-diagonal angle]
+   Needs: nothing; it reaches the old engine object (R.engine) for the player camera and the screen effects, which have not moved to the standard form yet.
+   Cost: a few multiplies a frame; the fisheye is one extra texture coordinate in the final pass.
+   ===================================================================== */
+class CameraLens extends PESystem { static key='lens'; static needs=[];
+  constructor(){ super('camera.lens',{label:'Camera: walking bob and lens presets',file:'camera/pe_lens.js',groups:['Camera']}); this.bob={ph:0,side:1,t:-1,a:0,steps:0}; }
+  init(R){ this.R=R; const G=R.engine, L=this;
+    GE.on('footstep',()=>{ L.bob.ph=0; L.bob.side=-L.bob.side; L.bob.steps++; });   /* a foot lands: the head is at its lowest */
+    const pc=G.playCam; G.playCam=function(P,eye,ta){ pc.call(this,P,eye,ta); L.walk(this,P,eye,ta); };
+    Predator.step('camera.lens','lens presets: the letterbox for anamorphic',function(dt,t,P){ L.frame(this,P); },106);
+    R.commands.on('lens',(lens,sensor)=>GE.set(sensor?{lens,sensor}:{lens}),'lens Normal|Fisheye|Anamorphic [sensor]: the camera\'s lens presets');
+    GE.lens=()=>this.report(); }
+  fov(P){ let f=P.fov; const k=GE_SENSORS.indexOf(P.sensor); if(k>0){ const [hh,mm]=GE_SENSOR_DEF[k]; f=2*Math.atan(hh/mm)*180/Math.PI; } if(P.lens===GE_LENSES[1]) f=Math.min(f*1.7,150); return f; }
+  fish(P,aspect){ if(P.lens!==GE_LENSES[1]) return [0,0,1]; const t=Math.tan(this.fov(P)*Math.PI/360); return [1,Math.atan(t*Math.hypot(1,aspect)),aspect]; }
+  /* the anamorphic bars (the page's post pass draws them from the engine's screen effects; a car camera rig may ask for its own) */
+  frame(G,P){ if(P.camMode!==GE_CAM[4]) G.camFx=null; if(P.lens!==GE_LENSES[2]) return; const a=G.aspect||1, bars=Math.max(0,(1-a/2.39)/2);
+    G.camFx=Object.assign({blur:0,ca:0,vig:0,grain:0,flash:0},G.camFx||{}); G.camFx.bars=Math.max(G.camFx.bars||0,bars); }
+  walk(G,P,eye,ta){ const Y=G.ply, B=this.bob, k=P.headBob??1; if(!Y||!Y.on||Y.fly||!Y.fp||!(k>0)){ B.a=0; B.t=-1; return; }
+    const now=G.time, dt=B.t<0?0:Math.min(Math.max(now-B.t,0),.1); B.t=now; const v=Y.vel||[0,0,0], sp=Math.hypot(v[0],v[2]), ground=!Y.swim&&(!Y.ms||Y.ms.grounded!==false);
+    B.ph=(B.ph+dt*sp/(.6+.1*Math.min(sp,6)))%1;   /* a step is 0.6 m at a stroll, 1.2 m at a run */
+    const want=ground?k*Math.min(sp,7)/7*.06:0; B.a+=(want-B.a)*Math.min(1,dt*6); if(B.a<1e-4) return;
+    const c=Math.cos(2*Math.PI*B.ph), s=Math.sin(Math.PI*B.ph), dy=-B.a*(.5+.5*c), dx=B.a*.5*B.side*s;
+    let fx=ta[0]-eye[0], fz=ta[2]-eye[2]; const fl=Math.hypot(fx,fz)||1; fx/=fl; fz/=fl; const rx=-fz, rz=fx;   /* the view's right, level */
+    eye[0]+=rx*dx; eye[1]+=dy; eye[2]+=rz*dx; ta[0]+=rx*dx*.6; ta[1]+=dy*.8; ta[2]+=rz*dx*.6;   /* the target moves a little less: a slight nod and turn with the head */
+    const roll=.2*B.side*s*B.a; G.camUp=[rx*roll,1,rz*roll]; }
+  report(){ const P=state.game_engine.fx; return {fov:+this.fov(P).toFixed(1),lens:P.lens,sensor:P.sensor,bob:+this.bob.a.toFixed(3),steps:this.bob.steps}; }
+}
+
+/* =====================================================================
    Predator Engine · core · the command channel (core/pe_commands.js): class CommandSystem (Cmd). One way in for a script, another page, a tuning app or a live
    session to change the scene while it runs. Every system signs in its own commands in its init; every GE.* call is a command too (ge.<name>).
      Cmd.on(name, fn, help)        sign in a command (systems do this in init, through R.commands)
@@ -6535,6 +6580,7 @@ const Sea=Predator.make(SeaSim);            /* sea state and wave simulation */
 const Boat=Predator.make(SeaBoat);          /* the patrol boat */
 const BoatWake=Predator.make(SeaWake);      /* the wake behind the boat (a wave simulation in a window that follows it) */
 const OcSurf=Predator.make(OceanSurface);    /* the one sea surface (camera-following mesh, the sea demo's shading) */
+const Lens=Predator.make(CameraLens);        /* the walking camera and the lens presets */
 const SeaSprayFx=Predator.make(SeaSpray);   /* spray, splashes, marine snow and dive bubbles */
 Predator.wire(GameEngine);
 

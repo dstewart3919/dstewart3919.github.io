@@ -130,3 +130,14 @@ the rest of the Camera Systems Lab: game 3rd and 1st person cameras, six cinemat
 - `update(dt,C)` 
 - `hit(x)` 
 - `aim(on)` — GE.hit() a hit: shake and a red flash · GE.recoil() a sharp pitch kick · GE.aim(on) aim zoom on the game camer
+
+## `pe_lens.js` (4 KB)
+camera: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `fov(P)` 
+- `fish(P,aspect)` 
+- `frame(G,P)` 
+- `walk(G,P,eye,ta)` 
+- `report()` 
