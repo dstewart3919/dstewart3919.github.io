@@ -275,7 +275,7 @@ uniform vec4 u_baseColor;
 uniform float u_metal, u_rough, u_exposure, u_time, u_fog, u_ambient, u_objScale, u_water;
 uniform float u_normalStrength, u_specBoost, u_roughMul, u_texScale, u_normalScale, u_occStrength, u_alphaCut;
 uniform float u_hasUV, u_hasBase, u_hasNormal, u_hasMR, u_hasOcc, u_hasEmis, u_hasSpec, u_specGloss, u_hasRough;
-uniform float u_glass; uniform vec3 u_glassTint;
+uniform float u_glass; uniform vec3 u_glassTint; uniform float u_emisOnly;
 uniform float u_raw, u_hasProbe, u_probeLod, u_probeR, u_groundY; uniform vec3 u_probeC; uniform samplerCube u_probe;
 uniform float u_mAlbedo, u_mNormal, u_mSpec, u_mRough, u_mAO, u_mEmis, u_shadowOn, u_vcolAO;
 uniform int u_proc, u_skin;
@@ -656,6 +656,7 @@ void main(){
   } else if(u_skin==11){ // weight of the selected joint as a heat map (rigging)
     col=mix(vec3(0.05,0.07,0.22),heat(0.12+0.88*v_heat),smoothstep(0.0,0.02,v_heat)+0.25)*(0.4+0.6*nv); unlit=true; }
 
+  if(u_emisOnly>0.5){ o=vec4(min(emis*u_exposure*0.6,vec3(1.0)),1.0); return; } // bloom source: emissive light only, everything else black
   if(!unlit){
     float d=length(u_cam-v_wpos);
     col=mix(col,u_fogCol,1.0-exp(-d*u_fog));
@@ -877,5 +878,7 @@ void main(){
 <script src="lab-motion.js"></script>
 <script src="viewer.js"></script>
 <script src="lab-app.js"></script>
+<script src="lab-materials.js"></script>
+<script src="lab-fx.js"></script>
 </body>
 </html>
