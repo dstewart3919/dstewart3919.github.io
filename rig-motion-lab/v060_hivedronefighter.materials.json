@@ -1,0 +1,98 @@
+{
+ "model": "v060_hivedronefighter",
+ "status": "for when material support is added to the viewer",
+ "about": "One GLB material per slot, named by its stable ID (the same IDs on every vehicle). Each carries the sheet atlas (TEXCOORD_0), the normal map, the height map for parallax occlusion mapping (extras.parallax) and the emissive map (emissiveTexture/emissiveFactor, KHR_materials_emissive_strength); faces no sheet view sees squarely use a flat patch of their part colour in the atlas strip, so nothing is smeared.",
+ "parallax": {
+  "method": "parallax-texture-generator photo path (pbr.height_map): luminance band-pass + silhouette edge fall-off",
+  "depth": 0.003,
+  "units": "share of the atlas (UV)",
+  "whiteIsHigh": true
+ },
+ "textureDir": "textures/v060_hivedronefighter/",
+ "textures": {
+  "albedo": "albedo.webp",
+  "height": "height.webp",
+  "normal": "normal.webp",
+  "emissive": "emissive.webp",
+  "emissive_mask": "emissive_mask.png"
+ },
+ "atlas": {
+  "width": 1280,
+  "height": 1472,
+  "layout": "the five-view sheet itself, plus a strip of flat part colours at the bottom"
+ },
+ "emissiveCoverage": 0.0017,
+ "slots": [
+  {
+   "id": "MAT_V01_hull_paint",
+   "glbMaterial": "MAT_V01_hull_paint",
+   "triangles": 5416,
+   "description": "painted hull, armour, body panels (sheet colour where a view sees the face squarely, else the part colour)",
+   "pbr": {
+    "baseColorTexture": "albedo.webp",
+    "metallic": 0.25,
+    "roughness": 0.55,
+    "normalTexture": "normal.webp",
+    "heightTexture": "height.webp",
+    "parallaxDepth": 0.003,
+    "emissiveTexture": "emissive.webp",
+    "emissiveFactor": [
+     1,
+     1,
+     1
+    ],
+    "emissiveStrength": 3.0
+   }
+  },
+  {
+   "id": "MAT_V03_emissive",
+   "glbMaterial": "MAT_V03_emissive",
+   "triangles": 12,
+   "description": "lights, screens, energy cells, exhaust and thruster glow",
+   "pbr": {
+    "baseColorTexture": "albedo.webp",
+    "metallic": 0.0,
+    "roughness": 0.4,
+    "normalTexture": "normal.webp",
+    "heightTexture": "height.webp",
+    "parallaxDepth": 0.003,
+    "emissiveTexture": "emissive.webp",
+    "emissiveFactor": [
+     1,
+     1,
+     1
+    ],
+    "emissiveStrength": 3.0
+   }
+  }
+ ],
+ "sheet": "v060",
+ "name": "Hive Drone Fighter",
+ "category": "space-fighters",
+ "template": "tmpl_hull",
+ "measurements": {
+  "front_k": 0.867,
+  "deck_y": 5.95,
+  "slab_tris_raw": 149036,
+  "legs": [
+   {
+    "z": 4.47,
+    "len": 1.17,
+    "r": 0.262,
+    "yt": 0.21
+   },
+   {
+    "z": -2.57,
+    "len": 1.97,
+    "r": 0.307,
+    "yt": 0.24
+   },
+   {
+    "z": 0.96,
+    "len": 1.54,
+    "r": 0.297,
+    "yt": 0.28
+   }
+  ]
+ }
+}

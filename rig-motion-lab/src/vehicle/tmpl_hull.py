@@ -80,8 +80,71 @@ def _xwing(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW):
             parts.append(dict(name=kk, base={'type': 'mesh', 'key': kk}, bevel=dict(w=0.3 * tw, seg=1, angle=35), **PK))
         meas.setdefault('xwing_lobes', []).append(dict(z=round(zm, 2), upper=upper, pylon_rows=int(pr), chord_px=round(chord, 1)))
 
+def _tube(P, R, ns=10):
+    """swept circle along a polyline P (N,3) with radii R (N,): closed tube with end caps"""
+    P = np.asarray(P, float); N = len(P); V = []; F = []
+    u = None
+    for i in range(N):                                                                  # frame carried along the path (no twist)
+        d = P[min(i + 1, N - 1)] - P[max(i - 1, 0)]; d = d / max(np.linalg.norm(d), 1e-9)
+        if u is None: a = np.array([0, 1.0, 0]) if abs(d[1]) < 0.9 else np.array([1.0, 0, 0]); u = np.cross(d, a)
+        else: u = u - np.dot(u, d) * d
+        u /= max(np.linalg.norm(u), 1e-9); w = np.cross(d, u)
+        for k in range(ns): th = 2 * np.pi * k / ns; V.append(P[i] + R[i] * (np.cos(th) * u + np.sin(th) * w))
+    for i in range(N - 1):
+        for k in range(ns): a = i * ns + k; b = i * ns + (k + 1) % ns; F.append((a, b, b + ns, a + ns))
+    c0 = len(V); V += [list(P[0]), list(P[-1])]
+    for k in range(ns): F.append((c0, (k + 1) % ns, k, -1)); F.append((c0 + 1, (N - 1) * ns + k, (N - 1) * ns + (k + 1) % ns, -1))
+    return np.array(V, float), np.array(F, int)
+
+def _open_views(sh, spec):
+    """thin legs / claws / spikes off a body: open each listed view with a disc (they are cut from the body's outline), keep what was cut"""
+    cut = {}
+    for k, px in (spec.get('open_views') or {}).items():
+        V = sh.v[k]; m = (V['m'] > 0).astype(np.uint8); ke = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(px), int(px)))
+        mo = cv2.morphologyEx(m, cv2.MORPH_OPEN, ke); n, lb, st, _ = cv2.connectedComponentsWithStats(mo, 8)
+        if n > 1: mo = (lb == 1 + int(np.argmax(st[1:, 4]))).astype(np.uint8)
+        cut[k] = (m > 0) & ~(cv2.dilate(mo, np.ones((3, 3), np.uint8)) > 0); V['m_full'] = V['m'].copy(); V['m'] = mo * (V['m'].max() if V['m'].max() > 0 else 1)
+    return cut
+
+def _legs(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW):
+    """legs / claws: each thin plan piece cut off the body (open_views) becomes a tube from its root on the body (low on the flank) out
+    to its tip, which sits on the side view's lowest point at the tip's station (the ground for legs, the claw tip for claws); arched up"""
+    o = dict(spec['legs']) if isinstance(spec['legs'], dict) else {}; cut = spec.get('_cut', {}); r = sh.reg; L = r.L
+    if 'top' not in cut: meas['legs_fail'] = 'no cut'; return
+    S = sh.v['side']; Sf = (S.get('m_full', S['m']) > 0); T = sh.v['top']; yc_img = 0.5 * (T['y0'] + T['y1'])
+    m = cut['top'].astype(np.uint8); m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)); n, lb, st, _ = cv2.connectedComponentsWithStats(m, 8)
+    mn = o.get('min_px', 0.0025) * (T['x1'] - T['x0'] + 1) * (T['y1'] - T['y0'] + 1); kk = 0; info = []
+    for i in range(1, n):
+        if st[i, 4] < mn: continue
+        v_, c_ = np.nonzero(lb == i); z_, x_ = sh.top_m(c_, v_)
+        if o.get('one_side', True) and np.mean(x_) < 0: continue                     # build one side, mirror it
+        hw_ = np.interp(z_, Z, HW); dd = np.abs(x_) - hw_                              # root: the piece's pixels nearest the body outline
+        if o.get('front_root'): dd = -(z_)                                             # claws ahead of the nose: root at the rear-most pixels
+        j0 = np.argsort(dd)[:max(3, len(dd) // 20)]; P0 = np.array([np.mean(z_[j0]), np.mean(x_[j0])])
+        dist = np.hypot(z_ - P0[0], x_ - P0[1]); ln = float(dist.max())
+        if ln < o.get('min_len', 0.06) * L: continue
+        nseg = 8; pts = []; rad = []
+        for tq in np.linspace(0, 1, nseg + 1):
+            s_ = np.abs(dist - tq * ln) < max(0.6 * ln / nseg, 1.5 * r.st)
+            if not s_.any(): continue
+            zq, xq = float(np.mean(z_[s_])), float(np.mean(x_[s_])); pts.append((zq, xq))
+            wq = float(np.ptp(np.r_[zq, z_[s_]]) + np.ptp(np.r_[xq, x_[s_]])) * 0.5; rad.append(wq)
+        pts = np.array(pts); rad = np.clip(_sm(np.array(rad), 3, 1.0) * 0.5 * o.get('rk', 0.8), 0.004 * L, o.get('rmax', 0.03) * L)
+        zr, zt = pts[0, 0], pts[-1, 0]; yr_ = float(np.interp(zr, Z, BOT + o.get('root_h', 0.35) * (TOP - BOT)))
+        ct = int(round(r._len(S, zt, r.spx))); rows = np.nonzero(Sf[:, max(min(ct, Sf.shape[1] - 1), 0)])[0]
+        if o.get('ground'): rows = np.nonzero(Sf.any(1))[0]                            # legs: every foot on the ground line
+        yt_ = (sh.side_m(0, rows.max())[1] if len(rows) else 0.0) + rad[-1] + o.get('tip_dy', 0.0) * L
+        tq = np.linspace(0, 1, len(pts)); y_ = yr_ + (yt_ - yr_) * tq ** o.get('drop_pow', 1.6) + o.get('arch', 0.15) * ln * np.sin(np.pi * tq) * (1 - tq)
+        P3 = [(xq, yq, zq) for (zq, xq), yq in zip(pts, y_)]; P3[0] = (P3[0][0] - np.sign(P3[0][0]) * 0.5 * rad[0], P3[0][1], P3[0][2])
+        for sd in ((1, -1) if o.get('one_side', True) else (1,)):
+            k = 'leg%d%s' % (kk, 'r' if sd > 0 else 'l'); meshes[k] = _tube([(sd * abs(a) if o.get('one_side', True) else a, b, c) for a, b, c in P3], np.r_[rad[:-1], rad[-1] * o.get('tip_k', 0.5)], 10)
+            parts.append(dict(name=k, base={'type': 'mesh', 'key': k}, smooth=45, **PK))
+        info.append(dict(z=round(float(zr), 2), len=round(ln, 2), r=round(float(rad.mean()), 3), yt=round(float(yt_), 2))); kk += 1
+    meas['legs'] = info
+
 def _extras(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW):
     if spec.get('xwing'): _xwing(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW)
+    if spec.get('legs'): _legs(sh, spec, parts, meshes, meas, Z, TOP, BOT, HW)
     return parts, meshes, meas
 
 def _bridge(A, Z, a, b):
@@ -123,6 +186,7 @@ def _plan_slab(sh, spec, Z, TOP, BOT, HW, meas):
 
 def parts(sh, spec):
     if spec.get('symm', True): _symm(sh.v['top'])
+    if spec.get('open_views'): spec = dict(spec, _cut=_open_views(sh, spec))
     r = sh.reg; L = r.L; meas = {}
     # side: outer top / keel per column
     SV = sh.v['side']; Sm = SV['m'] > 0; sz, st, sb = [], [], []
