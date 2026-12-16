@@ -315,6 +315,10 @@
   "system": "water"
  },
  {
+  "file": "engine/water/sea_spray.js",
+  "system": "water"
+ },
+ {
   "file": "engine/assets/pe_assets.js",
   "system": "assets"
  },

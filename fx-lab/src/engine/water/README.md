@@ -98,7 +98,7 @@ water: the part of  that belongs to this system
 - `uniforms()` 
 - `report()` — what the ocean surface reads: (height, slope x, slope z, foam) and the window (x0, z0, size, on)
 
-## `ocean_surface.js` (33 KB)
+## `ocean_surface.js` (36 KB)
 water: the part of  that belongs to this system
 
 - `constructor()` 
@@ -113,5 +113,22 @@ water: the part of  that belongs to this system
 - `select(cam,VP,bendR,margin)` 
 - `blurOf(g,w,h)` 
 - `light(L,sunC,ambS)` — The light in and under the water, as the demo derives it from the sun and the sky (its computeLight). The demo
+- `draw(host,X)` 
+- `bed(host,X)` 
+- `report()` 
+
+## `sea_spray.js` (37 KB)
+water: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `dummy()` 
+- `alloc(W)` 
+- `free()` 
+- `clear()` 
+- `burst(p,dir,speed,rad,count,dur)` 
+- `slamSplash(B)` 
+- `splashFrame(dt,G,SP)` — Fills the splash uniforms for this frame and returns how many spawn attempts a second they ask for: attempts a
+- `step(dt,P)` 
 - `draw(host,X)` 
 - `report()` 

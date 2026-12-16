@@ -119,6 +119,19 @@ const GE_GRID=`
 const GE_SEAS=['Engine sea (analytic waves)','FFT ocean (sea state)'];
 const GE_POM=['Auto (the quality tier decides)','Occlusion (near)','Offset (one step)'], GE_NZ=['Auto','Texture (fast on GPUs)','Computed (fast on software renderers)'];
 const GE_PRINT_RES=['Phone (512 px over 12 m)','Normal (1024 px over 16 m)','High (2048 px over 24 m)'];   /* footprint map size and reach (ge_prints.js) */   /* the sea model (sea_fft.js has the FFT ocean) */
+/* Sunlight focused by the waves onto a point a given depth below the surface, for red, green and blue (the sea demo's caustics). A ray entering the water at surface point x
+   lands s * slope(x) to the side, so the light through a patch of surface is squeezed or spread by the determinant of 1 + s * (the surface's second derivatives), and
+   bright lines form where that nears zero. Only waves long enough to still be focusing at this depth draw the pattern: the mip levels do that filtering, which is why
+   the cells are hand-sized in the shallows and metres across on a deep bed. Needs uFG and uFL declared first (layers 1, 2 = slopes, 3, 4 = their second derivatives,
+   written by the wave simulation, water/sea_fft.js); sy = the height of the refracted sun direction. */
+const GE_CAUS=`
+#ifdef GE_FFTSEA
+  uniform vec4 uFCP;
+  vec3 geCaus(vec2 sp,float depth,float sy){ float s=.25*depth/max(sy,.2), lk=log2(uFCP.w/(s*uFCP.x)), l1=max(uFCP.y-lk,0.), l2=max(uFCP.z-lk,0.); bool fine=l2<5.5;
+    vec2 g=textureLod(uFG,vec3(sp/uFL.y,1.),l1).xy; if(fine) g+=textureLod(uFG,vec3(sp/uFL.z,2.),l2).xy; vec2 x=sp-s*g;
+    vec3 H=textureLod(uFG,vec3(x/uFL.y,3.),l1).xyz; if(fine) H+=textureLod(uFG,vec3(x/uFL.z,4.),l2).xyz;
+    vec3 sc=s*vec3(.9,1.,1.12), det=(1.+sc*H.x)*(1.+sc*H.y)-sc*sc*H.z*H.z, I=1./max(abs(det),vec3(.1)); return mix(vec3(1.),I*.8,exp(-depth*.018)); }
+#endif`;
 const GE_WAVES=`
   uniform float uWaveH,uWaveL,uWind;
 #ifdef GE_FFTSEA
@@ -228,7 +241,7 @@ const GameEngine={
     World:{ world:{v:GE_WORLDS[0],options:GE_WORLDS,label:'Starting world',rebuild:1}, seed:{v:7,min:1,max:99,step:1,label:'Seed',rebuild:1}, span:{v:900,min:200,max:1800,step:20,label:'World size (m)',rebuild:1},
       baseWater:{v:true,label:'Base is water (off = base is land)'}, oceanDepth:[32,2,120,.5,'Ocean floor depth (m)'] },
     /* the sea. With the FFT ocean on, this is what the sea demo offers: the sea state, where the wind comes from, the boat; the tier sets the quality. The run-up on the beach is this engine's own addition. */
-    Ocean:{ seaModel:{v:GE_SEAS[0],options:GE_SEAS,label:'Sea model (FFT ocean: the sea-state-ocean demo\'s water)'}, seaForce:{v:-1,min:-1,max:12,step:.1,label:'Sea state: Beaufort force 0 (calm) to 12 (hurricane); -1 = from the wind speed',when:P=>P.seaModel===GE_SEAS[1]}, windSpeed:[14,0,30,.5,'Wind speed (m/s): waves, whitecaps, drift'], wind:[40,-180,180,1,'Wind direction (deg)'], boat:{v:false,label:'Patrol boat on the sea (from sea-state-ocean; camera mode "Boat" drives it and turns it on too)'}, props:{v:true,label:'Sea stacks and floating buoys (from sea-state-ocean)'}, waveFloat:{v:true,label:'Shots, the player and cameras ride the waves (off: a flat sea level for the physics)'}, swash:[1,0,3,.05,'Swash and wave run-up on the beach (\u00d7)'],
+    Ocean:{ seaModel:{v:GE_SEAS[0],options:GE_SEAS,label:'Sea model (FFT ocean: the sea-state-ocean demo\'s water)'}, seaForce:{v:-1,min:-1,max:12,step:.1,label:'Sea state: Beaufort force 0 (calm) to 12 (hurricane); -1 = from the wind speed',when:P=>P.seaModel===GE_SEAS[1]}, windSpeed:[14,0,30,.5,'Wind speed (m/s): waves, whitecaps, drift'], wind:[40,-180,180,1,'Wind direction (deg)'], boat:{v:false,label:'Patrol boat on the sea (from sea-state-ocean; camera mode "Boat" drives it and turns it on too)'}, props:{v:true,label:'Sea stacks and floating buoys (from sea-state-ocean)'}, spray:{v:true,label:'Spray, splashes and under-water particles',when:P=>P.seaModel===GE_SEAS[1]}, waveFloat:{v:true,label:'Shots, the player and cameras ride the waves (off: a flat sea level for the physics)'}, swash:[1,0,3,.05,'Swash and wave run-up on the beach (\u00d7)'],
       waveH:{v:.3,min:0,max:2,step:.01,label:'Sea wave height at 10 m/s (m)',when:P=>P.seaModel!==GE_SEAS[1]}, waveL:{v:30,min:5,max:90,step:.5,label:'Sea wavelength (m)',when:P=>P.seaModel!==GE_SEAS[1]}, shoreFoam:{v:2,min:0,max:5,step:.05,label:'Shore foam and surf (\u00d7)',when:P=>P.seaModel!==GE_SEAS[1]}, planar:{v:true,label:'Planar reflection of land on the sea',keep:true,when:P=>P.seaModel!==GE_SEAS[1]} },
     Water:{ waterMode:{v:GE_WMODE[0],options:GE_WMODE,label:'Simulation'}, simSteps:{v:3,min:1,max:8,step:1,label:'Sim steps per frame',keep:true}, springRate:[.5,0,3,.01,'Spring flow (\u00d7)'], friction:[.5,0,4,.01,'Flow friction (\u00d7)'], evap:[0,0,5,.01,'Evaporation (\u00d7)'],
       bakeThr:[3,.2,40,.1,'Bake when change per step < (×0.01 mm)'], bakeAfter:[40,5,300,1,'Bake anyway after (s)'],
@@ -348,7 +361,7 @@ const GameEngine={
 #endif
         /* the sea surface exactly as the water mesh draws it: the waves at the mesh's own vertices (uUWg = cell size, half the map, N, stride), faded by the ocean mask and
            the depth there as the mesh's vertex shader fades them, blended across the cell. The waterline and the swimmer then agree with what is on screen. */
-        uniform sampler2D uWT,uWW; uniform vec4 uUWg; uniform float uOcOn;
+        uniform sampler2D uWT,uWW,uWkT; uniform vec4 uUWg,uWkR; uniform float uOcOn;
         float uwVert(ivec2 c){ vec2 x=(vec2(c)+.5)*uUWg.x-uUWg.y; vec4 t=texelFetch(uWT,c,0); float d=texelFetch(uWW,c,0).r, k=t.a*smoothstep(.3,4.,d); if(k<=0.) return 0.;
 #ifdef GE_FFTSEA
           vec3 lod=log2(max(vec3(uUWg.x*uUWg.w)/(uFL.xyz/uFL.w),vec3(1.))); vec2 u=x; for(int i=0;i<3;i++){ vec3 dd=textureLod(uFD,vec3(u/uFL.x,0.),lod.x).xyz+textureLod(uFD,vec3(u/uFL.y,1.),lod.y).xyz; u=x-dd.xz; } return geFD(u,lod).y*k;
@@ -360,7 +373,8 @@ const GameEngine={
 #ifdef GE_FFTSEA
           if(uOcOn>.5){ /* the ocean surface (water/ocean_surface.js): the sea's height over this point, as the sea demo's waterHeight finds it, dying down at the shore as the mesh's waves do; it carries on past the map */
             vec2 uv=x/(uUWg.y*2.)+.5, e=abs(uv-.5); float edge=smoothstep(.42,.5,max(e.x,e.y)), k=1.; if(edge<1.){ float d=max(textureLod(uWW,uv,0.).r,-textureLod(uWT,uv,0.).r); k=mix(smoothstep(.15,4.5,d),1.,edge); }
-            return uUW.y+geFH(x)*k*uUW.z; }
+            vec2 wu=(x-uWkR.xy)/uWkR.z; float wh=uWkR.w>.5&&wu.x>0.&&wu.y>0.&&wu.x<1.&&wu.y<1.?textureLod(uWkT,wu,0.).x:0.;   /* the boat's wake (water/sea_wake.js) */
+            return uUW.y+(geFH(x)+wh)*k*uUW.z; }
 #endif
           if(max(abs(x.x),abs(x.y))>uUWg.y) return uUW.y;   /* past the map the sea is the planet's flat surface */
           float st=uUWg.w, N=uUWg.z; vec2 u=(x+uUWg.y)/uUWg.x-.5, i0=floor(u/st)*st, f=clamp((u-i0)/st,0.,1.); ivec2 c=ivec2(clamp(i0,vec2(0.),vec2(N-1.))), e=ivec2(int(st));
@@ -486,16 +500,9 @@ const GameEngine={
       terrain:geProgram(GE_HEAD+`in vec3 vP; layout(location=0) out vec4 o0; ${GE_COMMON}
         uniform sampler2D uT,uW,uSh,uPlants,uPlants2; uniform vec4 uMA[${GE_NL}],uMB[${GE_NL}],uPal[${GE_NL}],uBrush; uniform vec4 uSw; uniform float uBeachH,uRockS,uSnowH,uBlend,uBlendN,uCaust,uWetI,uClipY; uniform float uOcOn;
 #ifdef GE_FFTSEA
-        uniform highp sampler2DArray uFG; uniform vec4 uFL,uFCP;
-        /* Sunlight focused by the waves onto a point a given depth below the surface, for red, green and blue (the sea demo's caustics). A ray entering the water at surface
-           point x lands s * slope(x) to the side, so the light through a patch of surface is squeezed or spread by the determinant of 1 + s * (the surface's second derivatives),
-           and bright lines form where that nears zero. Only waves long enough to still be focusing at this depth draw the pattern: the mip levels do that filtering, which is
-           why the cells are hand-sized in the shallows and metres across on a deep bed. uFG layers 1, 2 = slopes, 3, 4 = their second derivatives (hxx, hzz, hxz). */
-        vec3 geCaus(vec2 sp,float depth){ float s=.25*depth/max(uUWr.y,.2), lk=log2(uFCP.w/(s*uFCP.x)), l1=max(uFCP.y-lk,0.), l2=max(uFCP.z-lk,0.); bool fine=l2<5.5;
-          vec2 g=textureLod(uFG,vec3(sp/uFL.y,1.),l1).xy; if(fine) g+=textureLod(uFG,vec3(sp/uFL.z,2.),l2).xy; vec2 x=sp-s*g;
-          vec3 H=textureLod(uFG,vec3(x/uFL.y,3.),l1).xyz; if(fine) H+=textureLod(uFG,vec3(x/uFL.z,4.),l2).xyz;
-          vec3 sc=s*vec3(.9,1.,1.12), det=(1.+sc*H.x)*(1.+sc*H.y)-sc*sc*H.z*H.z, I=1./max(abs(det),vec3(.1)); return mix(vec3(1.),I*.8,exp(-depth*.018)); }
+        uniform highp sampler2DArray uFG; uniform vec4 uFL;
 #endif
+        ${GE_CAUS}
  uniform int uView,uSteep,uN,uClip;
         uniform sampler2DArray uMat,uMat2; uniform sampler2D uRel,uRelM,uMac; uniform vec3 uMacD; uniform int uBake; uniform float uHB,uBump,uLodD,uNrm,uPar,uPom,uUnder,uRelK,uRelO,uRelS; uniform vec3 uTS; float gH,gDist,gRo,gAo; vec3 gN,gE; vec2 gNx,gPo;${GE_PRINT_FS}${GE_NOISE_T}
         /* one tileable material per id (albedo + height in alpha). Rock is triplanar so cliffs do not stretch; a second, larger-scale sample and slow noise hide the repeat */
@@ -576,6 +583,13 @@ const GameEngine={
           /* relief from the blended height (derivative bump mapping), fading with distance */
           n=normalize(n+vec3(nf.x,0.,nf.y)*uNrm*(1.-smoothstep(uLodD*.6,uLodD+.01,dist)));   /* the material's normal map, laid on the ground plane */
           if(dist<uLodD){ vec3 dpx=dFdx(vP), dpy=dFdy(vP), r1v=cross(dpy,n), r2v=cross(n,dpx); float det=dot(dpx,r1v); if(abs(det)>1e-9) n=normalize(n-(r1v*dFdx(hf)+r2v*dFdy(hf))/det*uBump/(1.+dist*.03)); }
+          /* under the sea demo's ocean the bed is its sand: an even colour where the water is too deep for detail to show, ripples, grain and weed where it can
+             (its FS_OPAQUE); the beach's own ground keeps its look over the first 2 m of water, and steep ground keeps its rock */
+          if(uOcOn>.5&&du>.3){ float ks=smoothstep(.3,2.,du)*(1.-smoothstep(.35,.6,slope)), dw=smoothstep(-30.,-18.,-du); vec3 sa=vec3(.64,.57,.44)*.79;
+            if(dw>.01&&ks>0.){ float ph=dot(vP.xz,vec2(1.3,.45))*1.9+noise(vec3(vP.xz*.35,1.7))*5., rip=sin(ph)*.6+sin(ph*2.+1.3)*.25;
+              vec3 a2=vec3(.64,.57,.44)*(.65+.35*fbm(vec3(vP.xz*.08,3.1),3))*(.85+.3*noise(vec3(vP.xz*3.,5.2))); a2=mix(a2,vec3(.12,.16,.08),smoothstep(.6,.75,fbm(vec3(vP.xz*.05,7.3),3))*.7);
+              sa=mix(sa,a2,dw); n=normalize(n+vec3(1.3,0.,.45)*rip*.14*dw*ks); }
+            col=mix(col,sa,ks); }
           float wet=clamp(max(smoothstep(.04,.45,sh.r),step(.01,du))*uWetI,0.,1.);
           /* Swash zone: after each wave a sheet of water runs up the beach face (quick), then slides back as backwash (slower). How high it climbs is the wave run-up, set by wave
              height and wind (uSw.x). Waves come in at the wind's angle, so the sheet travels along the shore as it rises; each wave reaches a different height, which makes the cusps. */
@@ -588,18 +602,19 @@ const GameEngine={
             float front=swS*smoothstep(zf-.1-.25*uSw.x*up,zf,hsw);   /* the foamy leading edge */
             swF=clamp(front*(.45+.9*lace)+swS*(ph<.3?.22*lace:.5*smoothstep(.45,.8,strk)*(1.-up)*up*2.),0.,1.)*smoothstep(.02,.1,sh.g);
             wet=max(wet,max(swS,(1.-smoothstep(uSw.x*.75,uSw.x*1.35+.2,hsw+(nz-.5)*.3))*.9)); }
-          col*=1.-.42*wet; ro=mix(ro,.06,wet); if(swS>0.) col=mix(col,col*vec3(.72,.9,.94),swS*.6);
+          col*=1.-.42*wet*(1.-uOcOn*smoothstep(0.,.3,du)); ro=mix(ro,.06,wet); if(swS>0.) col=mix(col,col*vec3(.72,.9,.94),swS*.6);
           ${GE_PRINT_MAIN}int ci; float shd=geShadow(vP,n,ci)*prS, nl=max(dot(n,uSunL),0.); vec3 sun=uSunC*nl*shd+geSpot(vP,n);
-          vec3 ambK=vec3(1.);
+          vec3 ambK=vec3(1.), ambW=mix(uAmbG,uAmbS,n.y*.5+.5);
 #ifdef GE_FFTSEA
-          if(uOcOn>.5&&du>0.){ float sy=max(uUWr.y,.2); sun*=exp(-uUWs*du/sy)*mix(vec3(1.),geCaus(vP.xz+uUWr.xz*(du/sy),du),smoothstep(0.,.8,du)); ambK=exp(-uUWs*du*.5); }   /* under the ocean surface the bed is lit as the sea demo lights its bed: the sun dimmed by the water it came through and focused by the waves, the sky light fading with depth */
+          if(uOcOn>.5&&du>0.){ float sy=max(uUWr.y,.2), kw=smoothstep(0.,.3,du); sun*=exp(-uUWs*du/sy)*mix(vec3(1.),geCaus(vP.xz+uUWr.xz*(du/sy),du,sy),smoothstep(0.,.8,du));
+            ambW=mix(ambW,uUWc*1.4*(.5+.5*n.y)*exp(-uUWs*du*.5),kw); ambK=vec3(1.-kw); }   /* as the sea demo lights its bed: the light scattered in the water instead of the sky's, no glint */   /* under the ocean surface the bed is lit as the sea demo lights its bed: the sun dimmed by the water it came through and focused by the waves, the sky light fading with depth */
           else
 #endif
           if(uUW.x>.5&&du>0.) sun*=exp(-uUWs*du/max(uUWr.y,.2));   /* the water column dims the sun on the seabed (the view from above gets its absorption from the water shader) */
           if(du>.03&&uOcOn<.5){ vec2 cp=vP.xz*.55; float ca=noise(vec3(cp+uTime*.35,uTime*.5)), cb=noise(vec3(cp*1.7-uTime*.3+4.,uTime*.4)); sun*=1.+pow(max(1.-abs(ca-cb)*2.,0.),8.)*uCaust*3.*exp(-du*.2)*smoothstep(.03,.5,du); }
           float spec=pow(max(dot(n,normalize(uSunL-V)),0.),mix(12.,160.,1.-ro))*(1.-ro)*(1.-ro)*.6*nl*shd;   /* dry ground barely glints; wet ground shines */
           float t3=tx*3., ao=clamp(1.-((texture(uT,uc-vec2(t3,0.)).r+texture(uT,uc+vec2(t3,0.)).r+texture(uT,uc-vec2(0.,t3)).r+texture(uT,uc+vec2(0.,t3)).r)*.25-t.r)/(cell*3.)*1.5,.4,1.); ao*=mix(1.,rl.z,uRelO);
-          vec3 lit=col*(sun*mix(1.,ao,.35)+mix(uAmbG,uAmbS,n.y*.5+.5)*ao*ambK)+uSunC*spec*ambK; if(prW>0.) lit+=uAmbS*1.4*prW*(.03+.97*pow(1.-max(dot(n,-V),0.),5.));   /* water seeped into a print mirrors the sky */ bool fin=uView==0||uView==7;
+          vec3 lit=col*(sun*mix(1.,ao,.35)+ambW*ao)+uSunC*spec*ambK; if(prW>0.) lit+=uAmbS*1.4*prW*(.03+.97*pow(1.-max(dot(n,-V),0.),5.));   /* water seeped into a print mirrors the sky */ bool fin=uView==0||uView==7;
           if(swF>0.) lit=mix(lit,uSunC*(.25+.75*shd)*max(uSunL.y*.8+.2,0.)*.32+uAmbS*.9,swF);
           if(uView==7&&ci>=0) lit*=ci==0?vec3(1.,.5,.5):ci==1?vec3(.5,1.,.5):ci==2?vec3(.5,.6,1.):vec3(1.,1.,.4);
           if(!fin){ float lam=.45+.55*max(dot(n,normalize(vec3(.4,.8,.3))),0.); vec3 m=vec3(.3);
@@ -727,7 +742,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='103';   /* stamped by tools/release.py */
+const PE_VERSION='104';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -1473,7 +1488,7 @@ Object.assign(GameEngine,{
   passSetup(X){ const {P,D,RF,L,sunC,ambS,ambG,fogC,eye,fov,aspect,zoom,PN,cam,Rp,atmK,geoOn,VP,F,skyMode,csR,HW2,ck,cwind,wk,NC,csm,stride,view,fin,G0,plants,visM,SU,SM}=X; const bt=this.time-this.brush[2], ID4=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
     const lb=P.meshRes==='Half (128)'?1:0, LV=F.tlod!==false&&P.meshLod!==false&&geoOn?this.meshLod(P,eye,fov,lb):null, BL=LV?this.bk.lvU:ZBL; this.lvOn=!!LV;   /* terrain detail levels per bucket (null: one spacing for all) */
     const UW=this.uwU(P,eye), ocU=(typeof OcSurf!=='undefined'&&geoOn&&OcSurf.active(P))?OcSurf.light(L,sunC,ambS):{uOcOn:0};   /* the ocean surface on: every shader lights what is under water the sea demo's way */
-    const U={...G0(),...SU,...this.oceanU(P),...UW,...ocU,uSpM:SM||ID4,uSpSh:SM?1:0,uWx:{tex:csR?CloudSurf.tWeather:RF.dummy2D().tex},uCSp:[ck,P.cloudShadow,P.coverage],...this.cloudShadowU(P,csR,L,HW2,ck,cwind),uCSo:[cwind*Math.cos(.336),cwind*Math.sin(.336)],...this.mats(P),...FXR.csmU(this.atlas,{mats:this.shC,splits:csm.splits},NC,P.pcf,ID4),uLodD:F.shaderLod,uTS:this.texScale(P),uSw:[clamp((P.waveH*wk*1.7+.1+.12*wk)*P.swash,0,3.5),5+P.waveL/12,Math.cos(P.wind*D),Math.sin(P.wind*D)],uSh:this.Sh.read,uStride:{i:stride},uEye:eye,uCamF:cam.f,uCR:cam.r,uCU:cam.u,uAspect:aspect,uZoom:zoom,uSunL:L,uSunC:sunC,uAmbS:ambS,uAmbG:ambG,uFogC:fogC,uFog:P.fog*.0012*(1-atmK),uFogH:PN?P.hazeH:0,uBendR:Rp,
+    const U={...G0(),...SU,...this.oceanU(P),...UW,...ocU,uSpM:SM||ID4,uSpSh:SM?1:0,uWx:{tex:csR?CloudSurf.tWeather:RF.dummy2D().tex},uCSp:[ck,P.cloudShadow,P.coverage],...this.cloudShadowU(P,csR,L,HW2,ck,cwind),uCSo:[cwind*Math.cos(.336),cwind*Math.sin(.336)],...this.mats(P),...FXR.csmU(this.atlas,{mats:this.shC,splits:csm.splits},NC,P.pcf,ID4),uLodD:F.shaderLod,uTS:this.texScale(P),uSw:this.swashU(P,wk,D),uSh:this.Sh.read,uStride:{i:stride},uEye:eye,uCamF:cam.f,uCR:cam.r,uCU:cam.u,uAspect:aspect,uZoom:zoom,uSunL:L,uSunC:sunC,uAmbS:ambS,uAmbG:ambG,uFogC:fogC,uFog:P.fog*.0012*(1-atmK),uFogH:PN?P.hazeH:0,uBendR:Rp,
       uSea:0,uSeaOn:this.baseWater?1:0,uBias:P.bias,uExp:P.exposure,uSkyF:this.skyF,uSkyMode:{i:skyMode},uBeachH:P.beachH,uRockS:P.rockSlope,uRel:{tex:this.relT},uRelM:{tex:this.relMT},uRelK:P.relief,uRelO:P.occlusion,uRelS:P.scree,uSnowH:P.snowH,uBlend:P.blend,uBlendN:P.blendN,uSteep:{i:P.steepRock?1:0},uHB:P.texBlend,uBump:P.texBump,uNrm:P.texNormal,uPar:P.parallax,uWetI:P.wet,uCaust:P.caustics,
       uView:{i:view},uBrush:[this.brush[0],this.brush[1],P.brushR,clamp(1.6-bt,0,1)],uPlants:{tex:this.plT},uPlants2:{tex:this.plT2},uClip:{i:0},uClipY:0,uVP:VP,uBake:{i:0},uMac:{tex:RF.dummy2D().tex},uMacD:[0,1,0],uGB:[.35,0],...this.prU(P),uBL:{u4:BL},uNz:{tex:this.noiseTex(),d3:1},uUnder:this.uw&&this.uw.under?1:0,uPom:P.groundPom===GE_POM[2]?0:P.groundPom===GE_POM[1]?1:(F.pomOn?1:0)}; this.pomOn=!!U.uPom; this.swH=U.uSw[0];
     this.nzOn=P.groundNoise===GE_NZ[1]||(P.groundNoise!==GE_NZ[2]&&!this.softGL()); GE_VF=[U.uSpP&&U.uSpP[3]>0?'':'NOSPOT',csR?'':'NOCLOUDSH',U.uFD?'FFTSEA':'',U.uPr?'PRINTS':'',this.nzOn?'NZTEX':''].filter(Boolean).join(',');   /* features off for this whole frame: their code is compiled out (see geUse) */
@@ -1483,11 +1498,16 @@ Object.assign(GameEngine,{
     Object.assign(X,{LV,BL,UW,U,world}); },
   /* pass 'final pass' (renderer) */
   passFinal(X){ const {P,D,w,out,h,RF,sunC,eye,aspect,zoom,PN,cam,alt,volK,geoK,agl0,csR,ck,wk,fin,UW,g,scT}=X; if(fin){ const FL=this.flareU(P,PN?PN.camB:cam,zoom,aspect,PN?[2.85,2.78,2.62]:sunC);
-      if(geoK!==1) this.lxOn=0; geUse(this.p.final,{...FXR.camU(eye,cam,zoom,aspect),...this.lxU(),uSkyTD:(()=>{ if(P.sky===GE_SKY[1]) return [0,0,0]; const k=this.skyTints(P); return [0,1,2].map(i=>(k[0][i]+k[1][i])*.5-1); })(),uScene:scT,uFl:FL.u,uFlC:FL.c,uCl:{tex:csR?CloudSurf.tHist[CloudSurf.hi]:RF.dummy2D().tex},uM:{tex:csR?csR.meter:RF.dummy2D().tex},uSky:csR?this.skyF:{tex:RF.dummy2D().tex},uLens:[P.dof,P.dofFocus,this.pcamPrev?P.motionBlur:0,P.chroma],uPRo:(this.pcamPrev||cam).ro,uPF:(this.pcamPrev||cam).f,uPR:(this.pcamPrev||cam).r,uPU:(this.pcamPrev||cam).u,uFade:csR?Math.max(P.fog,.12)*.0012*(1-geSS(1500,4000,alt)):0,uClK:[volK,PN?Math.max(6000,4*alt):1e9],uPx:[1/w,1/h],uSlab:[1340/ck,9340/ck,csR&&P.cloudRise?1:0,P.aa?1:0],...UW,...this.oceanU(P),uWaveH:P.waveH*wk,uWaveL:P.waveL,uWind:P.wind*D,uTime:this.time,uSunC2:sunC,uUWb:Math.max(7,h*.028),uWT:this.T,uWW:this.W.read,uUWg:[this.S/GE_N,this.S*.5,GE_N,this.wStride],uOcOn:(typeof OcSurf!=='undefined'&&OcSurf.active(P))?1:0,uAE:this.ae??1,uNight:csR?csR.night:0,uDeep:csR?csR.deep:0,uWB:csR?csR.wb:0,uDF:P.distFog>0?[(P.distFog+Math.max(agl0,0)*12)*.3,P.distFog+Math.max(agl0,0)*12]:[0,0],uFogSky:csR?1:0}); RF.bindCube(this.p.final,'uSkyCube',this.sky.tex,12); gl.activeTexture(gl.TEXTURE0); const TA=this.taaOn?this.taaInit(w,h):null; target(TA?TA.cur:out); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); if(TA) this.taaResolve(P,eye,cam,zoom,aspect,scT,out); if(fin) this.aeStep(P,out,this.lastDt||.016); } else pass(PP.blit,{uSrc:g.T[0]},out);
+      if(geoK!==1) this.lxOn=0; geUse(this.p.final,{...FXR.camU(eye,cam,zoom,aspect),...this.lxU(),uSkyTD:(()=>{ if(P.sky===GE_SKY[1]) return [0,0,0]; const k=this.skyTints(P); return [0,1,2].map(i=>(k[0][i]+k[1][i])*.5-1); })(),uScene:scT,uFl:FL.u,uFlC:FL.c,uCl:{tex:csR?CloudSurf.tHist[CloudSurf.hi]:RF.dummy2D().tex},uM:{tex:csR?csR.meter:RF.dummy2D().tex},uSky:csR?this.skyF:{tex:RF.dummy2D().tex},uLens:[P.dof,P.dofFocus,this.pcamPrev?P.motionBlur:0,P.chroma],uPRo:(this.pcamPrev||cam).ro,uPF:(this.pcamPrev||cam).f,uPR:(this.pcamPrev||cam).r,uPU:(this.pcamPrev||cam).u,uFade:csR?Math.max(P.fog,.12)*.0012*(1-geSS(1500,4000,alt)):0,uClK:[volK,PN?Math.max(6000,4*alt):1e9],uPx:[1/w,1/h],uSlab:[1340/ck,9340/ck,csR&&P.cloudRise?1:0,P.aa?1:0],...UW,...this.oceanU(P),uWaveH:P.waveH*wk,uWaveL:P.waveL,uWind:P.wind*D,uTime:this.time,uSunC2:sunC,uUWb:Math.max(7,h*.028),uWT:this.T,uWW:this.W.read,uUWg:[this.S/GE_N,this.S*.5,GE_N,this.wStride],uOcOn:(typeof OcSurf!=='undefined'&&OcSurf.active(P))?1:0,...(()=>{ const k=typeof BoatWake!=='undefined'?BoatWake.uniforms():null; return {uWkT:{tex:k?k.tex:RF.dummy2D().tex},uWkR:k?k.rect:[0,0,1,0]}; })(),uAE:this.ae??1,uNight:csR?csR.night:0,uDeep:csR?csR.deep:0,uWB:csR?csR.wb:0,uDF:P.distFog>0?[(P.distFog+Math.max(agl0,0)*12)*.3,P.distFog+Math.max(agl0,0)*12]:[0,0],uFogSky:csR?1:0}); RF.bindCube(this.p.final,'uSkyCube',this.sky.tex,12); gl.activeTexture(gl.TEXTURE0); const TA=this.taaOn?this.taaInit(w,h):null; target(TA?TA.cur:out); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); if(TA) this.taaResolve(P,eye,cam,zoom,aspect,scT,out); if(fin) this.aeStep(P,out,this.lastDt||.016); } else pass(PP.blit,{uSrc:g.T[0]},out);
     this.pcamPrev={ro:eye.slice(),f:cam.f,r:cam.r,u:cam.u};
     this.pm('final pass'); }
+,
+  /* the run-up on the beach (the engine's own addition to the sea demo's ocean): how far up the sand it reaches and its period. Under the FFT ocean both come from the
+     sea state (a third of the significant wave height, the peak period); under the old sea, from its wave height and wavelength. */
+  swashU(P,wk,D){ const S=typeof Sea!=='undefined'&&Sea.sim&&Sea.sim.SP&&P.seaModel===GE_SEAS[1]?Sea.sim.SP:null;
+    const a=S?S.Hs*.4:P.waveH*wk*1.7, per=S?clamp(2*Math.PI/Math.max(S.wp,.05),4,14):5+P.waveL/12;
+    return [clamp((a+.1+.12*wk)*P.swash,0,3.5),per,Math.cos(P.wind*D),Math.sin(P.wind*D)]; }
 });
-
 /* Predator Engine · materials · from ge_render.js (split by system in v99) */
 Object.assign(GameEngine,{
   /* the 64^3 random lattice behind GE_NOISE_T (fixed seed, so the ground looks the same every time) */
@@ -1709,6 +1729,7 @@ Object.assign(GameEngine,{
   /* pass 'water, effect object' (water) */
   passWater(X){ const {P,w,h,RF,zoom,cam,geoOn,VP,fin,visM,U,usePl,g}=X; /* water: one mesh for sea, lakes, rivers and falls, drawn over a copy of the scene it refracts */
     gl.disable(gl.DEPTH_TEST); const ocOn=typeof OcSurf!=='undefined'&&geoOn&&OcSurf.active(P);   /* the FFT ocean: one camera-following sea surface (water/ocean_surface.js) */
+    if(fin&&ocOn&&geoOn) OcSurf.bed(this,X);   /* the sea bed past the map, into the scene the water refracts */
     if(fin){ pass(PP.blit,{uSrc:g.T[0]},this.fin); if(geoOn){ gl.enable(gl.DEPTH_TEST);
       geUse(this.p.water,{...U,uScene:g.T[0],uPl:{tex:this.pl.tex},uPlanar:usePl?1:0,uOcOn:ocOn?1:0,uRes:[w,h],uRefD:V3.nrm([cam.f[0]*zoom+cam.u[0]*.7,cam.f[1]*zoom+cam.u[1]*.7,cam.f[2]*zoom+cam.u[2]*.7]),uWCol:hex2lin(P.waterCol),uAbs:P.absorb,uFoamI:P.foam,uFoamV:P.foamSpeed,uRefr:P.refract,uStride:{i:this.wStride},uBL:{u4:ZBL},uFallM:{tex:this.fallMT&&P.falls!==false?this.fallMT:RF.dummy2D().tex}}); RF.bindCube(this.p.water,'uSkyCube',this.sky.tex,12);   /* uFallM: the waterfall cells (ge_falls.js) */
       target(this.fin); gl.bindVertexArray(emptyVAO); if(P.onWater!==false) this.gridDraw(this.wStride,visM,true); if(ocOn){ OcSurf.draw(this,X); target(this.fin); gl.enable(gl.DEPTH_TEST); } gl.bindVertexArray(quadVAO); if(P.onEffect!==false) this.orbDraw(P,U); this.wxDraw(P,U,VP); } gl.disable(gl.DEPTH_TEST); this.pm('water, effect object'); } }
@@ -2751,6 +2772,7 @@ const GE_BM_STD=[
   {name:'sea', mode:GE_CAM[0], at:'sea', turn:.4, view:{camDist:38,pitch:8}},
   {name:'sea fft', mode:GE_CAM[0], at:'sea', turn:.4, view:{camDist:38,pitch:8}, set:{seaModel:GE_SEAS[1],seaForce:5}},   /* the FFT ocean, so every release's picture check runs the wave simulation too (v100 shipped with it broken and no standard view showed it) */
   {name:'underwater', mode:GE_CAM[3], fly:{at:'sea',up:-3,turn:Math.PI,pitch:.05,speed:0}},
+  {name:'sea above', mode:GE_CAM[3], fly:{at:'sea',up:2.8,turn:Math.PI,pitch:-.09,speed:0,float:2.8}, set:{seaModel:GE_SEAS[1],seaForce:5}},   /* the sea demo's four views: Above, Waterline, Underwater, and the Boat camera mode */
   {name:'waterline', mode:GE_CAM[3], fly:{at:'sea',up:.15,turn:Math.PI,pitch:0,speed:0,float:.05}},
   {name:'waterfall', mode:GE_CAM[0], at:'falls', turn:0, view:{camDist:55,pitch:16}},
   {name:'forest', mode:GE_CAM[0], at:'forest', turn:.5, view:{camDist:34,pitch:12}},
@@ -3204,7 +3226,9 @@ Object.assign(GameEngine,{
       const tt=(y-(Ht-rim))/rim; if(tt>0) prof*=Math.sqrt(Math.max(0,1-tt**4)); if(j===ys.length-1) prof=0; const oy=Math.max(y,0);
       for(let i=0;i<=SEG;i++){ const a=(i%SEG)/SEG*Math.PI*2, ca=Math.cos(a), sa=Math.sin(a), n=F(ca*1.1+sd*7,y*.022+sd,sa*1.1-sd*3,5), ridge=Math.abs(F(ca*5.5+sd*2,y*.035,sa*5.5-sd,3)-.47)*2,
           fine=F(ca*9+sd,y*.3,sa*9,3), ledge=.03*Math.sin(y*1.35+n*9)*(.5+F(ca*2+sd,y*.05,sa*2,2)), r=prof*(.52+.95*n-.17*ridge+.08*fine+ledge); pos.push(cx+ca*r+lx*oy,y,cz+sa*r+lz*oy); } });
-    const RING=ys.length-1; for(let j=0;j<RING;j++) for(let i=0;i<SEG;i++){ const a=base+j*(SEG+1)+i, b=a+1, c=a+SEG+1, d=c+1; idx.push(a,c,b,b,c,d); } },
+    const RING=ys.length-1; for(let j=0;j<RING;j++) for(let i=0;i<SEG;i++){ const a=base+j*(SEG+1)+i, b=a+1, c=a+SEG+1, d=c+1; idx.push(a,c,b,b,c,d); }
+    /* the outline where the sea meets it: 16 radii round the row nearest sea level (what the spray's splashes start from, as the demo's ROCK_RING) */
+    let jw=0; ys.forEach((y,j)=>{ if(Math.abs(y)<Math.abs(ys[jw])) jw=j; }); const ring=[]; for(let k=0;k<16;k++){ const q=(base+jw*(SEG+1)+k*(SEG/16))*3; ring.push(Math.hypot(pos[q]-cx,pos[q+2]-cz)); } return ring; },
   propMesh(pos,idx,nor){ const P=new Float32Array(pos), I=new Uint32Array(idx); let N=nor?new Float32Array(nor):null;
     if(!N){ N=new Float32Array(P.length); for(let i=0;i<I.length;i+=3){ const a=I[i]*3, b=I[i+1]*3, c=I[i+2]*3, e1=[P[b]-P[a],P[b+1]-P[a+1],P[b+2]-P[a+2]], e2=[P[c]-P[a],P[c+1]-P[a+1],P[c+2]-P[a+2]], n=V3.crs(e1,e2); for(const v of [a,b,c]){ N[v]+=n[0]; N[v+1]+=n[1]; N[v+2]+=n[2]; } }
       for(let i=0;i<N.length;i+=3){ const l=Math.hypot(N[i],N[i+1],N[i+2])||1; N[i]/=l; N[i+1]/=l; N[i+2]/=l; } }
@@ -3215,7 +3239,7 @@ Object.assign(GameEngine,{
     for(let k=0;k<720&&rocks.length<GP_ROCKS.length;k++){ const a=k*2.39996, r=Hh*(.8+.15*((k*.618)%1)), x=Math.cos(a)*r, z=Math.sin(a)*r; if(Math.abs(x)>Hh*.95||Math.abs(z)>Hh*.95) continue;
       if(this.hAt(x,z)<-12&&far(rocks,x,z,90)) rocks.push([x,z]); }
     for(let k=0;k<720&&buoys.length<4;k++){ const a=k*2.39996+1., r=Hh*(.45+.4*((k*.381)%1)), x=Math.cos(a)*r, z=Math.sin(a)*r, d=-this.hAt(x,z); if(d>4&&d<25&&far(buoys,x,z,60)&&far(rocks,x,z,40)) buoys.push([x,z,k]); }
-    const pos=[], idx=[]; rocks.forEach((q,i)=>{ const [R,Ht,sd]=GP_ROCKS[i]; this.propRock(pos,idx,q[0],q[1],R,Ht,sd); });
+    const pos=[], idx=[]; rocks.forEach((q,i)=>{ const [R,Ht,sd]=GP_ROCKS[i]; q[2]=this.propRock(pos,idx,q[0],q[1],R,Ht,sd); });
     const prof=[[0,-1],[.45,-.96],[.78,-.75],[.9,-.35],[.9,.15],[.84,.2],[.8,.25],[.78,1.3],[.7,1.38],[.3,1.5],[.12,1.56],[.1,2.6],[.05,2.66],[.22,2.7],[.3,2.85],[.22,3],[.06,3.04],[.1,3.08],[.1,3.36],[.05,3.42],[0,3.44]], bp=[], bn=[], bi=[], seg=28, nP=prof.length;
     for(let j=0;j<nP;j++){ const [r,y]=prof[j], p0=prof[Math.max(0,j-1)], p1=prof[Math.min(nP-1,j+1)]; let tr=p1[0]-p0[0], ty=p1[1]-p0[1]; const tl=Math.hypot(tr,ty)||1; tr/=tl; ty/=tl;
       for(let i=0;i<=seg;i++){ const a=i/seg*Math.PI*2, ca=Math.cos(a), sa=Math.sin(a); bp.push(r*ca,y,r*sa); bn.push(ty*ca,-tr,ty*sa); } }
@@ -5513,7 +5537,7 @@ class OceanSurface extends PESystem {
   constructor(){ super('water.ocean',{label:'Water: ocean surface',file:'ocean_surface.js',groups:['Ocean'],isOn:P=>P.seaModel===GE_SEAS[1]});
     Object.assign(this,{prog:null,failed:'',vao:null,gridVbo:null,gridIbo:null,instVbo:null,gridM:0,gridCount:0,count:0,frame:0,drawn:false,
       inst:new Float32Array(OCEAN_MAXI*4),inst2:new Float32Array(OCEAN_MAXI*4),key:new Float32Array(OCEAN_MAXI),ord:new Uint32Array(OCEAN_MAXI),
-      ranges:Array.from({length:OCEAN_LEVELS},(_,l)=>OCEAN_R0*2**l),morph:new Float32Array(OCEAN_LEVELS*4),blur:null,pl:[],cam:[0,0,0],margin:4,bendR:0,boatInv:new Float32Array(16),dummy:null});
+      bedP:null,bedFailed:'',ranges:Array.from({length:OCEAN_LEVELS},(_,l)=>OCEAN_R0*2**l),morph:new Float32Array(OCEAN_LEVELS*4),blur:null,pl:[],cam:[0,0,0],margin:4,bendR:0,boatInv:new Float32Array(16),dummy:null});
     this.ranges.forEach((r,l)=>{ this.morph[l*4]=r*.7; this.morph[l*4+1]=r*.95; }); }
   init(R){ this.R=R; Predator.freshIf('water.ocean',()=>{ OcSurf.frame=0; }); GE.ocean=()=>OcSurf.report(); }
   /* the range the mesh covers: past it the planet pass paints the sea */
@@ -5581,10 +5605,631 @@ class OceanSurface extends PESystem {
     RF_bindOceanSky(host,X,this.prog);
     gl.bindVertexArray(this.vao); gl.drawElementsInstanced(gl.TRIANGLES,this.gridCount,gl.UNSIGNED_SHORT,0,this.count); gl.bindVertexArray(null);
     this.frame++; this.drawn=true; if(X.F) X.F.draws=(X.F.draws||0)+1; }
-  report(){ return {on:this.drawn,patches:this.count,triangles:this.count*this.gridCount/3,cells:this.gridM,failed:this.failed,reach:this.reach}; }
+  /* drawn by the water pass into the scene buffer before the water reads it */
+  bed(host,X){ if(!this.bedP&&!this.bedFailed){ try{ this.bedP=geProgram(OCEAN_BED_FS(),OCEAN_BED_VS); }catch(e){ this.bedFailed=String(e&&e.message||e).slice(0,600); if(typeof PELog!=='undefined') PELog.add('sea bed shader',this.bedFailed); } }
+    if(!this.bedP) return; const {g,U,VP,eye,zoom,aspect,cam}=X; target(g); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LESS); gl.disable(gl.BLEND);
+    geUse(this.bedP,{...U,uVP:VP,uEye:eye,uCf:cam.f,uCr:cam.r,uCu:cam.u,uZA:[zoom,aspect]}); gl.bindVertexArray(emptyVAO); gl.drawArrays(gl.TRIANGLES,0,3); gl.bindVertexArray(quadVAO); gl.disable(gl.DEPTH_TEST); }   /* the water pass's copy of the scene runs with the depth test off */
+  report(){ return {on:this.drawn,bed:!!this.bedP,patches:this.count,triangles:this.count*this.gridCount/3,cells:this.gridM,failed:this.failed,reach:this.reach}; }
 }
+/* The sea bed past the map's edge (the map's own bed is the terrain): a full-screen pass that finds where each downward ray meets a bed that carries the map's edge depth
+   on and slopes down to 50 m (as the demo's bed does) over 0.7 map widths, lit as the demo lights its sand: the sun dimmed by the water it came through and focused
+   by the waves, sky light fading with depth, ripples, grain and weed near the camera. It writes its distance and depth, so the ocean refracts it like any bed. */
+const OCEAN_BED_VS=`#version 300 es
+out vec2 vUv; void main(){ vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2)); vUv=p; gl_Position=vec4(p*2.-1.,0.,1.); }`;
+const OCEAN_BED_FS=()=>GE_HEAD+`in vec2 vUv; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${GE_CAUS} ${GE_BEND}
+  uniform sampler2D uT; uniform mat4 uVP; uniform vec3 uCf,uCr,uCu; uniform vec2 uZA;
+  float bedD(vec2 q){ vec2 uv=clamp(q/uS+.5,.002,.998); float d0=max(-textureLod(uT,uv,0.).r,.5), o=max(abs(q.x),abs(q.y))-uS*.5; return mix(d0,max(d0,50.),smoothstep(0.,uS*.7,o)); }
+  void main(){ vec3 rd=normalize(uCf*uZA.x+uCr*(vUv.x*2.-1.)*uZA.y+uCu*(vUv.y*2.-1.)); if(rd.y>-.002) discard;
+    float t=(uEye.y+bedD(uEye.xz))/(-rd.y); for(int i=0;i<3;i++){ vec3 q=uEye+rd*t; t=(uEye.y+bedD(q.xz))/(-rd.y); }
+    vec3 p=uEye+rd*t; float o=max(abs(p.x),abs(p.z))-uS*.5; if(t<=0.||o<-8.||o>uS*2.) discard;
+    vec4 cp=uVP*vec4(geBend(p),1.); gl_FragDepth=clamp(cp.z/cp.w*.5+.5,0.,1.);
+    float depth=max(-p.y,0.), dw=smoothstep(-30.,-18.,p.y)*(1.-smoothstep(150.,400.,t)); vec3 alb=vec3(.64,.57,.44)*.79, n=vec3(0.,1.,0.);
+    if(dw>.01){ float ph=dot(p.xz,vec2(1.3,.45))*1.9+noise(vec3(p.xz*.35,1.7))*5., rip=sin(ph)*.6+sin(ph*2.+1.3)*.25;
+      vec3 a2=vec3(.64,.57,.44)*(.65+.35*fbm(vec3(p.xz*.08,3.1),3))*(.85+.3*noise(vec3(p.xz*3.,5.2))); float weed=smoothstep(.6,.75,fbm(vec3(p.xz*.05,7.3),3));
+      a2=mix(a2,vec3(.12,.16,.08),weed*.7); alb=mix(alb,a2,dw); n=normalize(n+vec3(1.3,0.,.45)*rip*.14*dw); }
+    float sy=max(uUWr.y,.2); vec3 att=exp(-uUWs*depth/sy), c=vec3(1.);
+#ifdef GE_FFTSEA
+    c=mix(vec3(1.),geCaus(p.xz+uUWr.xz*(depth/sy),depth,sy),smoothstep(0.,.8,depth));
+#endif
+    vec3 amb=uUWc*1.4*(.5+.5*n.y)*exp(-uUWs*depth*.5), col=alb*(uSunC*max(dot(n,uUWr),0.)*att*c+amb);
+    o0=vec4(geFog(col*uExp,rd,t),min(t,4.9e4)); }`;
 /* the sky cube map goes on a high texture unit, clear of the units geUse hands out */
 function RF_bindOceanSky(host,X,prog){ X.RF.bindCube(prog,'uSkyCube',host.sky.tex,12); }
+
+/* =====================================================================
+   Predator Engine · water system · spray and under-water particles (water/sea_spray.js): class SeaSpray (SeaSprayFx). GENERATED by tools/mk_ocean.py from the
+   sea-state-ocean demo's shaders; the JS below them comes from tools/sea_spray.tail.js. One pool of GPU particles (a position and a velocity texture, 96 to 256 a side
+   by tier) that holds, as the demo's does: mist blown off breaking crests round the camera, the boat's bow sheets and jet wash, slam sheets and plumes, and splashes
+   where the waves drive hard into the sea stacks and the buoy (the water's speed into the rock face, from this frame's and last frame's waves). It sleeps when the sea
+   is calm and the boat idle. Under water: marine snow drifting round the camera, and a burst of bubbles when the camera dives.
+     SeaSprayFx.step(dt,P) · SeaSprayFx.draw(engine,X) (its own pass, after the water) · SeaSprayFx.report()
+   Needs: sea (waves, last frame's waves, sea state), boat, wake, ocean (the light in the water, the camera's planes), tiers. Only with the FFT ocean.
+   Budget: one update pass of W x W, one instanced draw of W x W quads (most culled in the vertex shader), 2,500 to 5,000 snow quads under water.
+   ===================================================================== */
+const SEAS_HEAD=`#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+precision highp sampler2DArray;
+`;
+const SEAS_UPD=SEAS_HEAD+`
+const float PI = 3.14159265359;
+float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+vec3 hash31(float p){ vec3 p3 = fract(vec3(p) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xxy + p3.yzz) * p3.zyx); }
+vec4 hash43(vec3 p){ vec4 p4 = fract(vec4(p.xyzx) * vec4(0.1031, 0.1030, 0.0973, 0.1099)); p4 += dot(p4, p4.wzxy + 33.33); return fract((p4.xxyz + p4.yzzw) * p4.zywx); }
+float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), u.x), mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), u.x), u.y); }
+float fbm(vec2 p, int oct){ float a = 0.5, s = 0.0; mat2 m = mat2(1.6, 1.2, -1.2, 1.6);
+  for (int i = 0; i < 6; i++){ if (i >= oct) break; s += a * vnoise(p); p = m * p; a *= 0.5; } return s; }
+vec2 envUV(vec3 d){ float az = atan(d.z, d.x); float el = asin(clamp(d.y, 0.0, 1.0)); return vec2(az * 0.15915494 + 0.5, sqrt(el * 0.63661977)); }
+float linDepth(float d, float n, float f){ float z = d * 2.0 - 1.0; return 2.0 * n * f / (f + n - z * (f - n)); }
+float hgPhase(float mu, float g){ float gg = g * g; return (1.0 - gg) / (4.0 * PI * pow(max(1.0 + gg - 2.0 * g * mu, 1e-4), 1.5)); }
+// Anime mode (0 = off, 1 = on, in between while it fades over).
+uniform float uAnime;
+// The light a white, matt surface facing up would send back: what the cel colours are painted in.
+vec3 celWhite(vec3 sunCol, vec3 amb, vec3 sunDir){ return sunCol * (max(sunDir.y, 0.0) * 0.75 + 0.1) / PI + amb * 0.95; }
+// Cel shading: keeps a colour's hue and snaps its brightness to a few flat steps, with a thin soft edge between
+// them. The steps are even to the eye (square-root spacing) and measured against ref, the brightness of white.
+vec3 celBands(vec3 c, float ref, float steps){
+  float l = max(max(c.r, c.g), max(c.b, 1e-6));
+  float x = sqrt(min(l / ref, 4.0)) * steps, f = fract(x);
+  float q = (floor(x) + smoothstep(0.4, 0.6, f)) / steps;
+  q = max(q, 0.45 / steps);
+  return c * (q * q * ref / l);
+}
+
+uniform highp sampler2DArray uDisp;
+uniform vec4 uL;
+vec3 dispAt(vec2 x, float lod){
+  return textureLod(uDisp, vec3(x / uL.x, 0.0), lod).xyz
+       + textureLod(uDisp, vec3(x / uL.y, 1.0), lod).xyz
+       + textureLod(uDisp, vec3(x / uL.z, 2.0), lod).xyz;
+}
+float waterHeight(vec2 x){
+  vec2 u = x;
+  for (int i = 0; i < 3; i++){
+    vec3 d = textureLod(uDisp, vec3(u / uL.x, 0.0), 0.0).xyz + textureLod(uDisp, vec3(u / uL.y, 1.0), 0.0).xyz;
+    u = x - d.xz;
+  }
+  return dispAt(u, 0.0).y;
+}
+uniform sampler2D uWakeTex;
+uniform vec4 uWakeRect;
+vec4 wakeAt(vec2 x){
+  vec2 uv = (x - uWakeRect.xy) / uWakeRect.z;
+  if (uWakeRect.w < 0.5 || uv.x <= 0.0 || uv.y <= 0.0 || uv.x >= 1.0 || uv.y >= 1.0) return vec4(0.0);
+  return textureLod(uWakeTex, uv, 0.0);
+}
+
+uniform sampler2D uPos;
+uniform sampler2D uVel;
+uniform highp sampler2DArray uDeriv;
+uniform vec3 uCam;
+uniform vec2 uFwdH;
+uniform float uSeed;
+uniform float uDt;
+uniform float uRate;
+uniform float uRadius;
+uniform float uJT;
+uniform float uJT1;
+uniform float uStrength;
+uniform vec2 uWindDir;
+uniform float uU;
+uniform float uBoatRate;
+uniform vec3 uBoatO;
+uniform vec3 uBoatF;
+uniform vec3 uBoatL;
+uniform vec3 uBoatV;
+uniform float uBoatSpeed;
+uniform float uBoatStern;
+uniform float uBoatThr;
+uniform highp sampler2DArray uDispPrev;   // last frame's waves: the difference gives the water's velocity
+uniform vec4 uRock[7];                    // xz: centre of each rock (last: the buoy), z: cumulative chance of being picked
+uniform float uRockR[112];                // each one's outline at the waterline, 16 radii
+uniform vec3 uSplash;                     // x: splash share of the spawn lottery, y: part of it that's bursts, z: impact speed that counts as hard (m/s)
+uniform vec4 uBurstA[4];                  // bursts raised by the boat: xyz centre, w cumulative chance
+uniform vec4 uBurstB[4];                  // xyz launch velocity, w radius of the patch they leave from
+layout(location = 0) out vec4 oP;
+layout(location = 1) out vec4 oV;
+vec3 dispPrevAt(vec2 x, float lod){
+  return textureLod(uDispPrev, vec3(x / uL.x, 0.0), lod).xyz
+       + textureLod(uDispPrev, vec3(x / uL.y, 1.0), lod).xyz
+       + textureLod(uDispPrev, vec3(x / uL.z, 2.0), lod).xyz;
+}
+void main(){
+  ivec2 id = ivec2(gl_FragCoord.xy);
+  vec4 P = texelFetch(uPos, id, 0);
+  vec4 V = texelFetch(uVel, id, 0);
+  vec3 wind = vec3(uWindDir.x, 0.0, uWindDir.y) * uU;
+  if (P.w <= 0.0) {
+    P = vec4(0.0);
+    vec4 r1 = hash43(vec3(vec2(id), uSeed));
+    if (r1.x < uBoatRate * uDt) {
+      vec4 r2 = hash43(vec3(vec2(id) + 5.17, uSeed + 9.3));
+      float sp = uBoatSpeed;
+      vec3 bp, vel;
+      if (r2.x < uBoatStern) {
+        float lx = (r2.y - 0.5) * 1.7;
+        bp = uBoatO - uBoatF * (4.2 + 0.6 * r2.z) + uBoatL * lx;
+        float sf = clamp(sp / 8.0, 0.15, 1.0);
+        vel = uBoatV * 0.6 - uBoatF * (0.6 + 2.2 * r2.z) * (0.3 + uBoatThr) * sf + uBoatL * lx * (0.6 + 0.8 * r2.w)
+            + vec3(0.0, (0.5 + 2.2 * r2.w * r2.w) * (0.3 + 0.9 * uBoatThr * sf + sp * 0.03), 0.0);
+      } else {
+        float side = fract(r2.x * 7.31) < 0.5 ? -1.0 : 1.0;
+        float lz = 3.9 - r2.y * 3.6;
+        float hb = 0.22 + 0.86 * (1.0 - smoothstep(1.0, 4.3, lz));
+        bp = uBoatO + uBoatF * lz + uBoatL * (side * (hb + 0.05));
+        vel = uBoatV * 0.78 + uBoatL * side * (1.2 + 2.2 * r2.z) * (0.3 + sp * 0.12)
+            + vec3(0.0, (0.8 + 2.6 * r2.w) * (0.25 + sp * 0.085), 0.0) - uBoatF * r2.z * sp * 0.12;
+      }
+      float wy = dispAt(bp.xz, 1.0).y + wakeAt(bp.xz).x;
+      P = vec4(bp.x, wy + 0.06, bp.z, 0.45 + 0.9 * fract(r1.w * 13.1));
+      V = vec4(vel, r1.w + 4.0);
+    } else if (r1.x < (uBoatRate + uSplash.x) * uDt) {
+      vec4 r2 = hash43(vec3(vec2(id) + 31.7, uSeed + 5.9));
+      vec4 r3 = hash43(vec3(vec2(id) + 3.3, uSeed + 21.4));
+      if (r2.x < uSplash.y) {
+        // a burst raised by the boat: a sheet of water leaving a small patch, fanned out around its launch velocity
+        int k = 3;
+        for (int i = 0; i < 4; i++) if (r2.y < uBurstA[i].w) { k = i; break; }
+        vec3 lv = uBurstB[k].xyz;
+        float spd = length(lv);
+        vec3 vel = lv * (0.35 + 0.95 * r2.z) + (r3.xyz - 0.5) * spd * 0.8;
+        vel.y = abs(vel.y) + 0.4;
+        vec2 dsk = (vec2(r2.w, r3.w) - 0.5) * 2.0 * uBurstB[k].w;
+        P = vec4(uBurstA[k].xyz + vec3(dsk.x, 0.05, dsk.y), 0.9 + 1.4 * fract(r1.w * 13.1));
+        V = vec4(vel, r1.w + 8.0);
+      } else {
+        // A point on a rock's waterline. How hard is the water driving into the rock there? The waves a frame ago
+        // and now give its velocity: the part heading into the rock face, plus half of any upward surge. Past the
+        // threshold it's a hard contact and throws spray up and outward, higher the harder it hits. So the splashes
+        // come with the crests, on the side the sea is running against, and grow with the sea state.
+        int k = 6;
+        for (int i = 0; i < 7; i++) if (r2.y < uRock[i].z) { k = i; break; }
+        float t = r2.z * 16.0;
+        int a = int(t) & 15;
+        float R = mix(uRockR[k * 16 + a], uRockR[k * 16 + ((a + 1) & 15)], fract(t));
+        float th = r2.z * 2.0 * PI;
+        vec2 nr = vec2(cos(th), sin(th));
+        vec2 q = uRock[k].xy + nr * (R + 0.1 + 0.5 * r2.w);
+        vec3 dn = dispAt(q, 1.0);
+        vec3 wv = (dn - dispPrevAt(q, 1.0)) / max(uDt, 0.004);
+        float imp = max(dot(wv.xz, -nr), 0.0) + 0.5 * max(wv.y, 0.0) - uSplash.z;
+        if (imp * 1.4 > r3.x) {
+          float up = min((2.2 + 4.0 * imp) * (0.5 + 0.9 * r3.y), 18.0);
+          vec3 vel = vec3(nr.x, 0.0, nr.y) * (0.5 + 1.8 * r3.z) + vec3(-nr.y, 0.0, nr.x) * (r3.w - 0.5) * 1.6 + vec3(0.0, up, 0.0);
+          P = vec4(q.x, dn.y + 0.1, q.y, 0.9 + 1.4 * fract(r1.w * 13.1));
+          V = vec4(vel, r1.w + 8.0);
+        }
+      }
+    } else if (r1.x < (uBoatRate + uSplash.x + uRate) * uDt) {
+      vec4 r2 = hash43(vec3(vec2(id) + 17.31, uSeed + 3.1));
+      float ang = r1.y < 0.8 ? (r2.x - 0.5) * 2.6 : (r2.x - 0.5) * 2.0 * PI;
+      float ca = cos(ang), sa = sin(ang);
+      vec2 dv = vec2(uFwdH.x * ca - uFwdH.y * sa, uFwdH.x * sa + uFwdH.y * ca);
+      vec2 u = uCam.xz + dv * mix(2.0, uRadius, r2.y);
+      vec4 a0 = textureLod(uDeriv, vec3(u / uL.x, 0.0), 0.0);
+      vec4 a1 = textureLod(uDeriv, vec3(u / uL.y, 1.0), 0.0);
+      float J0 = (1.0 + a0.z) * (1.0 + a0.w);
+      float J1 = (1.0 + a1.z) * (1.0 + a1.w);
+      float b = max(uJT - J0, 0.0) + 0.7 * max(uJT1 - J1, 0.0);
+      if (b > 0.0 && r1.z < b * 5.0) {
+        vec3 d = dispAt(u, 0.0);
+        vec2 sl = a0.xy + a1.xy;
+        vec3 nrm = normalize(vec3(-sl.x, 1.0, -sl.y));
+        float upv = (1.0 + 3.6 * r2.z) * (0.6 + 0.8 * min(b * 3.0, 1.5)) * uStrength;
+        vec3 vel = nrm * upv + wind * (0.15 + 0.25 * r2.w);
+        vel.xz += (r2.zw - 0.5) * 1.6;
+        P = vec4(u.x + d.x, d.y + 0.05, u.y + d.z, 1.2 + 2.0 * fract(r1.w * 13.1));
+        V = vec4(vel, r1.w);
+      }
+    }
+  } else {
+    vec3 vel = V.xyz;
+    bool sp = V.w >= 8.0, bt = !sp && V.w >= 4.0;
+    // splash water is mostly heavy drops that fall back; wind spray is mostly mist that drifts
+    float mist = fract((V.w - (sp ? 8.0 : bt ? 4.0 : 0.0)) * 7.3) * (sp ? 0.4 : bt ? 0.55 : 1.0);
+    float drag = sp ? 0.25 + 1.2 * mist : 0.6 + 2.6 * mist;
+    vel += (wind * 0.65 - vel) * (1.0 - exp(-drag * uDt));
+    vel.y -= 9.81 * uDt * (0.25 + 0.75 * (1.0 - mist));
+    P.xyz += vel * uDt;
+    P.w -= uDt;
+    float h = dispAt(P.xz, 1.0).y;
+    if (P.y < h - 0.25 && vel.y < 0.0) P.w = 0.0;
+    if (distance(P.xz, uCam.xz) > (sp ? 450.0 : uRadius * 1.6)) P.w = 0.0;
+    V.xyz = vel;
+  }
+  oP = P; oV = V;
+}`;
+const SEAS_VS=SEAS_HEAD+`
+const float PI = 3.14159265359;
+float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+vec3 hash31(float p){ vec3 p3 = fract(vec3(p) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xxy + p3.yzz) * p3.zyx); }
+vec4 hash43(vec3 p){ vec4 p4 = fract(vec4(p.xyzx) * vec4(0.1031, 0.1030, 0.0973, 0.1099)); p4 += dot(p4, p4.wzxy + 33.33); return fract((p4.xxyz + p4.yzzw) * p4.zywx); }
+float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), u.x), mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), u.x), u.y); }
+float fbm(vec2 p, int oct){ float a = 0.5, s = 0.0; mat2 m = mat2(1.6, 1.2, -1.2, 1.6);
+  for (int i = 0; i < 6; i++){ if (i >= oct) break; s += a * vnoise(p); p = m * p; a *= 0.5; } return s; }
+vec2 envUV(vec3 d){ float az = atan(d.z, d.x); float el = asin(clamp(d.y, 0.0, 1.0)); return vec2(az * 0.15915494 + 0.5, sqrt(el * 0.63661977)); }
+float linDepth(float d, float n, float f){ float z = d * 2.0 - 1.0; return 2.0 * n * f / (f + n - z * (f - n)); }
+float hgPhase(float mu, float g){ float gg = g * g; return (1.0 - gg) / (4.0 * PI * pow(max(1.0 + gg - 2.0 * g * mu, 1e-4), 1.5)); }
+// Anime mode (0 = off, 1 = on, in between while it fades over).
+uniform float uAnime;
+// The light a white, matt surface facing up would send back: what the cel colours are painted in.
+vec3 celWhite(vec3 sunCol, vec3 amb, vec3 sunDir){ return sunCol * (max(sunDir.y, 0.0) * 0.75 + 0.1) / PI + amb * 0.95; }
+// Cel shading: keeps a colour's hue and snaps its brightness to a few flat steps, with a thin soft edge between
+// them. The steps are even to the eye (square-root spacing) and measured against ref, the brightness of white.
+vec3 celBands(vec3 c, float ref, float steps){
+  float l = max(max(c.r, c.g), max(c.b, 1e-6));
+  float x = sqrt(min(l / ref, 4.0)) * steps, f = fract(x);
+  float q = (floor(x) + smoothstep(0.4, 0.6, f)) / steps;
+  q = max(q, 0.45 / steps);
+  return c * (q * q * ref / l);
+}
+
+uniform float uBendR;
+vec3 geBend(vec3 p){ if(uBendR<=0.) return p; float s=length(p.xz); if(s<1e-4) return p; float th=s/uBendR, hf=sin(th*.5), k=(uBendR+p.y)*sin(th)/s; return vec3(p.x*k,p.y*cos(th)-2.*uBendR*hf*hf,p.z*k); }
+uniform float uExpo;
+
+uniform sampler2D uPos;
+uniform sampler2D uVel;
+uniform int uW;
+uniform mat4 uVP;
+uniform vec3 uCam;
+uniform vec3 uRight;
+uniform vec3 uUp;
+uniform vec3 uSunDir;
+uniform vec3 uSunColor;
+uniform vec3 uAmb;
+uniform float uRadius;
+uniform vec2 uTan;
+out vec2 vC;
+out vec3 vCol;
+out float vA;
+void main(){
+  int id = gl_InstanceID;
+  ivec2 t = ivec2(id % uW, id / uW);
+  vec4 P = texelFetch(uPos, t, 0);
+  vec4 Vv = texelFetch(uVel, t, 0);
+  vec2 c = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0;
+  vC = c; vCol = vec3(0.0); vA = 0.0;
+  if (P.w <= 0.0) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; }
+  bool sp = Vv.w >= 8.0, bt = !sp && Vv.w >= 4.0;
+  float seed = Vv.w - (sp ? 8.0 : bt ? 4.0 : 0.0);
+  float life0 = sp ? 0.9 + 1.4 * fract(seed * 13.1) : bt ? 0.45 + 0.9 * fract(seed * 13.1) : 1.2 + 2.0 * fract(seed * 13.1);
+  float age = clamp(1.0 - P.w / life0, 0.0, 1.0);
+  float size = sp ? mix(0.35, 1.1, fract(seed * 7.7)) * (0.6 + 2.6 * age)
+             : bt ? mix(0.05, 0.18, fract(seed * 7.7)) * (0.7 + 1.8 * age) : mix(0.12, 0.5, fract(seed * 7.7)) * (0.6 + 2.6 * age);
+  vec3 vdir = normalize(P.xyz - uCam);
+  vec3 vp = Vv.xyz - vdir * dot(Vv.xyz, vdir);
+  float vl = length(vp);
+  vec3 ax = vl > 1e-3 ? vp / vl : uRight;
+  vec3 ay = normalize(cross(vdir, ax));
+  float st = 1.0 + min(vl * 0.12, 2.2) * (1.0 - age);
+  // anime draws spray as small flat drops that hold their size instead of spreading into mist
+  size *= mix(1.0, (sp ? 0.5 : 0.3) / (0.5 + 2.0 * age), uAnime);
+  vec3 wp = P.xyz + ax * (c.x * size * st) + ay * (c.y * size);
+  gl_Position = uVP * vec4(geBend(wp), 1.0);
+  float d = distance(P.xyz, uCam);
+  float a = sp ? smoothstep(0.0, 0.05, age) * pow(1.0 - age, 1.3) : smoothstep(0.0, 0.1, age) * (1.0 - age) * (1.0 - age);
+  float far = sp ? 300.0 : uRadius;   // a splash on a distant rock should still show
+  a *= 1.0 - smoothstep(far * 0.8, far * 1.3, d);
+  a *= smoothstep(0.4, 1.5, d);
+  // anime keeps about a third of the wind-blown mist, so the air doesn't fill with dots
+  if (!sp && !bt) a *= mix(1.0, step(fract(seed * 3.3), 0.35), uAnime);
+  // A droplet right at the lens becomes a faint blob covering much of the screen: it adds little but costs a lot
+  // of blended pixels, especially on phones. Fade it once it would span more than ~8% of the screen height.
+  a *= 1.0 - smoothstep(0.08, 0.2, size * st / (2.0 * d * uTan.y));
+  if (a <= 0.0) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; }
+  vA = a * (sp ? 0.62 : bt ? 0.36 : 0.3);
+  float ph = hgPhase(dot(normalize(P.xyz - uCam), uSunDir), 0.72);
+  vCol = uSunColor * (ph * 1.6 + 0.03) + uAmb * 0.85;
+  // thrown white water is dense enough to light up like foam from any side; wind mist only glows against the sun
+  if (sp) vCol = celWhite(uSunColor, uAmb, uSunDir) * 0.9 + uSunColor * ph * 0.6;
+  vCol *= uExpo;
+}`, SEAS_FS=SEAS_HEAD+`
+in vec2 vC;
+in vec3 vCol;
+in float vA;
+uniform float uAnime;
+out vec4 o;
+void main(){
+  float r = dot(vC, vC);
+  if (r > 1.0) discard;
+  float a = exp(-r * 3.2) * (1.0 - r) * vA;
+  // anime: flat white drops with a clean edge
+  if (uAnime > 0.0) a = mix(a, (1.0 - smoothstep(0.05, 0.09, r)) * min(vA * 2.4, 0.85), uAnime);
+  o = vec4(vCol * a, a);
+}`;
+const SEAS_SNOW_VS=SEAS_HEAD+`
+const float PI = 3.14159265359;
+float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+vec3 hash31(float p){ vec3 p3 = fract(vec3(p) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xxy + p3.yzz) * p3.zyx); }
+vec4 hash43(vec3 p){ vec4 p4 = fract(vec4(p.xyzx) * vec4(0.1031, 0.1030, 0.0973, 0.1099)); p4 += dot(p4, p4.wzxy + 33.33); return fract((p4.xxyz + p4.yzzw) * p4.zywx); }
+float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), u.x), mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), u.x), u.y); }
+float fbm(vec2 p, int oct){ float a = 0.5, s = 0.0; mat2 m = mat2(1.6, 1.2, -1.2, 1.6);
+  for (int i = 0; i < 6; i++){ if (i >= oct) break; s += a * vnoise(p); p = m * p; a *= 0.5; } return s; }
+vec2 envUV(vec3 d){ float az = atan(d.z, d.x); float el = asin(clamp(d.y, 0.0, 1.0)); return vec2(az * 0.15915494 + 0.5, sqrt(el * 0.63661977)); }
+float linDepth(float d, float n, float f){ float z = d * 2.0 - 1.0; return 2.0 * n * f / (f + n - z * (f - n)); }
+float hgPhase(float mu, float g){ float gg = g * g; return (1.0 - gg) / (4.0 * PI * pow(max(1.0 + gg - 2.0 * g * mu, 1e-4), 1.5)); }
+// Anime mode (0 = off, 1 = on, in between while it fades over).
+uniform float uAnime;
+// The light a white, matt surface facing up would send back: what the cel colours are painted in.
+vec3 celWhite(vec3 sunCol, vec3 amb, vec3 sunDir){ return sunCol * (max(sunDir.y, 0.0) * 0.75 + 0.1) / PI + amb * 0.95; }
+// Cel shading: keeps a colour's hue and snaps its brightness to a few flat steps, with a thin soft edge between
+// them. The steps are even to the eye (square-root spacing) and measured against ref, the brightness of white.
+vec3 celBands(vec3 c, float ref, float steps){
+  float l = max(max(c.r, c.g), max(c.b, 1e-6));
+  float x = sqrt(min(l / ref, 4.0)) * steps, f = fract(x);
+  float q = (floor(x) + smoothstep(0.4, 0.6, f)) / steps;
+  q = max(q, 0.45 / steps);
+  return c * (q * q * ref / l);
+}
+
+uniform highp sampler2DArray uDisp;
+uniform vec4 uL;
+vec3 dispAt(vec2 x, float lod){
+  return textureLod(uDisp, vec3(x / uL.x, 0.0), lod).xyz
+       + textureLod(uDisp, vec3(x / uL.y, 1.0), lod).xyz
+       + textureLod(uDisp, vec3(x / uL.z, 2.0), lod).xyz;
+}
+float waterHeight(vec2 x){
+  vec2 u = x;
+  for (int i = 0; i < 3; i++){
+    vec3 d = textureLod(uDisp, vec3(u / uL.x, 0.0), 0.0).xyz + textureLod(uDisp, vec3(u / uL.y, 1.0), 0.0).xyz;
+    u = x - d.xz;
+  }
+  return dispAt(u, 0.0).y;
+}
+uniform sampler2D uWakeTex;
+uniform vec4 uWakeRect;
+vec4 wakeAt(vec2 x){
+  vec2 uv = (x - uWakeRect.xy) / uWakeRect.z;
+  if (uWakeRect.w < 0.5 || uv.x <= 0.0 || uv.y <= 0.0 || uv.x >= 1.0 || uv.y >= 1.0) return vec4(0.0);
+  return textureLod(uWakeTex, uv, 0.0);
+}
+
+uniform vec3 uSigmaT;
+uniform vec3 uUwCol;
+uniform vec3 uSunRefr;
+uniform vec3 uSunColor;
+vec3 uwScatter(vec3 dir, float depth){
+  float up = smoothstep(-0.8, 1.0, dir.y);
+  vec3 c = uUwCol * (0.07 + 0.93 * up * up * sqrt(up));
+  c += uUwCol * hgPhase(dot(dir, uSunRefr), 0.72) * 3.0;
+  return c * exp(-uSigmaT * max(depth, 0.0) * 0.6);
+}
+
+uniform float uBendR;
+vec3 geBend(vec3 p){ if(uBendR<=0.) return p; float s=length(p.xz); if(s<1e-4) return p; float th=s/uBendR, hf=sin(th*.5), k=(uBendR+p.y)*sin(th)/s; return vec3(p.x*k,p.y*cos(th)-2.*uBendR*hf*hf,p.z*k); }
+uniform float uExpo;
+
+uniform mat4 uVP;
+uniform vec3 uCam;
+uniform vec3 uRight;
+uniform vec3 uUp;
+uniform float uTime;
+uniform float uPix;
+uniform vec3 uFwd;
+uniform float uLens;
+out vec2 vC;
+out vec3 vCol;
+void main(){
+  int id = gl_InstanceID;
+  vec3 h = hash31(float(id) * 1.618 + 0.5);
+  const float B = 18.0;
+  vec3 drift = vec3(0.04, -0.015, 0.025) * uTime;
+  vec3 p = uCam + (fract((h * B + drift - uCam) / B + 0.5) - 0.5) * B;
+  p += 0.08 * sin(uTime * vec3(0.7, 0.5, 0.9) + h * 40.0);
+  vec2 c = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0;
+  vC = c; vCol = vec3(0.0);
+  float d = distance(p, uCam);
+  float hw = dispAt(p.xz, 2.0).y;
+  if (p.y > hw - 0.1 || dot(p - uCam, uFwd) < uLens + 0.05) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; }
+  float sz = mix(0.004, 0.014, h.x * h.x);
+  float s = max(sz, d * uPix * 0.9);
+  float a = (sz / s) * (sz / s) * (1.0 - smoothstep(B * 0.25, B * 0.5, d));
+  vec3 wp = p + (uRight * c.x + uUp * c.y) * s;
+  gl_Position = uVP * vec4(geBend(wp), 1.0);
+  float dep = max(-p.y, 0.0);
+  vec3 lc = uUwCol * 3.0 + uSunColor * 0.05 * exp(-uSigmaT * dep);
+  vCol = lc * exp(-uSigmaT * d) * a * (0.5 + h.y);
+  vCol *= uExpo;
+}`, SEAS_SNOW_FS=SEAS_HEAD+`
+in vec2 vC;
+in vec3 vCol;
+out vec4 o;
+void main(){ float r = dot(vC, vC); if (r > 1.0) discard; o = vec4(vCol * (1.0 - r), 0.0); }`;
+const SEAS_BUB_VS=SEAS_HEAD+`
+const float PI = 3.14159265359;
+float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+vec3 hash31(float p){ vec3 p3 = fract(vec3(p) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xxy + p3.yzz) * p3.zyx); }
+vec4 hash43(vec3 p){ vec4 p4 = fract(vec4(p.xyzx) * vec4(0.1031, 0.1030, 0.0973, 0.1099)); p4 += dot(p4, p4.wzxy + 33.33); return fract((p4.xxyz + p4.yzzw) * p4.zywx); }
+float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), u.x), mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), u.x), u.y); }
+float fbm(vec2 p, int oct){ float a = 0.5, s = 0.0; mat2 m = mat2(1.6, 1.2, -1.2, 1.6);
+  for (int i = 0; i < 6; i++){ if (i >= oct) break; s += a * vnoise(p); p = m * p; a *= 0.5; } return s; }
+vec2 envUV(vec3 d){ float az = atan(d.z, d.x); float el = asin(clamp(d.y, 0.0, 1.0)); return vec2(az * 0.15915494 + 0.5, sqrt(el * 0.63661977)); }
+float linDepth(float d, float n, float f){ float z = d * 2.0 - 1.0; return 2.0 * n * f / (f + n - z * (f - n)); }
+float hgPhase(float mu, float g){ float gg = g * g; return (1.0 - gg) / (4.0 * PI * pow(max(1.0 + gg - 2.0 * g * mu, 1e-4), 1.5)); }
+// Anime mode (0 = off, 1 = on, in between while it fades over).
+uniform float uAnime;
+// The light a white, matt surface facing up would send back: what the cel colours are painted in.
+vec3 celWhite(vec3 sunCol, vec3 amb, vec3 sunDir){ return sunCol * (max(sunDir.y, 0.0) * 0.75 + 0.1) / PI + amb * 0.95; }
+// Cel shading: keeps a colour's hue and snaps its brightness to a few flat steps, with a thin soft edge between
+// them. The steps are even to the eye (square-root spacing) and measured against ref, the brightness of white.
+vec3 celBands(vec3 c, float ref, float steps){
+  float l = max(max(c.r, c.g), max(c.b, 1e-6));
+  float x = sqrt(min(l / ref, 4.0)) * steps, f = fract(x);
+  float q = (floor(x) + smoothstep(0.4, 0.6, f)) / steps;
+  q = max(q, 0.45 / steps);
+  return c * (q * q * ref / l);
+}
+
+uniform highp sampler2DArray uDisp;
+uniform vec4 uL;
+vec3 dispAt(vec2 x, float lod){
+  return textureLod(uDisp, vec3(x / uL.x, 0.0), lod).xyz
+       + textureLod(uDisp, vec3(x / uL.y, 1.0), lod).xyz
+       + textureLod(uDisp, vec3(x / uL.z, 2.0), lod).xyz;
+}
+float waterHeight(vec2 x){
+  vec2 u = x;
+  for (int i = 0; i < 3; i++){
+    vec3 d = textureLod(uDisp, vec3(u / uL.x, 0.0), 0.0).xyz + textureLod(uDisp, vec3(u / uL.y, 1.0), 0.0).xyz;
+    u = x - d.xz;
+  }
+  return dispAt(u, 0.0).y;
+}
+uniform sampler2D uWakeTex;
+uniform vec4 uWakeRect;
+vec4 wakeAt(vec2 x){
+  vec2 uv = (x - uWakeRect.xy) / uWakeRect.z;
+  if (uWakeRect.w < 0.5 || uv.x <= 0.0 || uv.y <= 0.0 || uv.x >= 1.0 || uv.y >= 1.0) return vec4(0.0);
+  return textureLod(uWakeTex, uv, 0.0);
+}
+
+uniform vec3 uSigmaT;
+uniform vec3 uUwCol;
+uniform vec3 uSunRefr;
+uniform vec3 uSunColor;
+vec3 uwScatter(vec3 dir, float depth){
+  float up = smoothstep(-0.8, 1.0, dir.y);
+  vec3 c = uUwCol * (0.07 + 0.93 * up * up * sqrt(up));
+  c += uUwCol * hgPhase(dot(dir, uSunRefr), 0.72) * 3.0;
+  return c * exp(-uSigmaT * max(depth, 0.0) * 0.6);
+}
+
+uniform float uBendR;
+vec3 geBend(vec3 p){ if(uBendR<=0.) return p; float s=length(p.xz); if(s<1e-4) return p; float th=s/uBendR, hf=sin(th*.5), k=(uBendR+p.y)*sin(th)/s; return vec3(p.x*k,p.y*cos(th)-2.*uBendR*hf*hf,p.z*k); }
+uniform float uExpo;
+
+uniform mat4 uVP;
+uniform vec3 uCam;
+uniform vec3 uRight;
+uniform vec3 uUp;
+uniform float uPix;
+uniform float uDiveAge;
+uniform vec3 uDivePos;
+uniform vec3 uDiveFwd;
+uniform vec3 uDiveRight;
+uniform vec3 uFwd;
+uniform float uLens;
+out vec2 vC;
+out vec3 vCol;
+void main(){
+  int id = gl_InstanceID;
+  vec3 h = hash31(float(id) * 3.17 + 1.3);
+  vec3 k = hash31(float(id) * 7.31 + 4.1);
+  vec2 c = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0;
+  vC = c; vCol = vec3(0.0);
+  float age = uDiveAge - h.x * 0.6;
+  if (age < 0.0 || age > 3.2) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; }
+  vec3 p0 = uDivePos + uDiveFwd * (1.0 + k.z * 1.9) + uDiveRight * (k.x - 0.5) * (0.6 + k.z * 1.8) + vec3(0.0, (k.y - 0.75) * 1.2, 0.0);
+  float spd = 0.3 + 0.6 * h.y;
+  vec3 p = p0 + vec3(0.0, spd * age + 0.25 * age * age, 0.0) + 0.05 * vec3(sin(age * 11.0 + h.z * 30.0), 0.0, cos(age * 8.0 + h.x * 20.0));
+  float hw = dispAt(p.xz, 1.5).y;
+  if (p.y > hw - 0.02 || dot(p - uCam, uFwd) < uLens + 0.05) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; }
+  float d = distance(p, uCam);
+  float sz = mix(0.003, 0.016, h.z * h.z);
+  float s = max(sz, d * uPix * 1.2);
+  vec3 wp = p + (uRight * c.x + uUp * c.y) * s;
+  gl_Position = uVP * vec4(geBend(wp), 1.0);
+  float a = 1.0 - smoothstep(2.4, 3.2, age);
+  vec3 lc = uUwCol * 6.0 + uSunColor * 0.04 * exp(-uSigmaT * max(-p.y, 0.0));
+  vCol = lc * (sz / s) * a * exp(-uSigmaT * d);
+  vCol *= uExpo;
+}`, SEAS_BUB_FS=SEAS_HEAD+`
+in vec2 vC;
+in vec3 vCol;
+out vec4 o;
+void main(){
+  float r = length(vC);
+  if (r > 1.0) discard;
+  float rim = smoothstep(0.6, 0.92, r) * (1.0 - smoothstep(0.92, 1.0, r));
+  float hl = 1.0 - smoothstep(0.0, 0.28, length(vC - vec2(-0.35, 0.38)));
+  o = vec4(vCol * (rim * 0.7 + hl * 1.4 + 0.05), 0.0);
+}`;
+/* the particle pool's side by tier (the demo's quality levels: low 96, medium 128, high 192, ultra 256) */
+const SEAS_W={'Extra Low':96,'Low':96,'Medium':128,'High':192,'Extra High':256,'Super':256};
+class SeaSpray extends PESystem {
+  static key='spray'; static needs=['sea','boat','wake','ocean','tiers'];
+  constructor(){ super('water.spray',{label:'Water: spray and under-water particles',file:'sea_spray.js',groups:['Ocean'],isOn:P=>P.seaModel===GE_SEAS[1]&&P.spray!==false});
+    Object.assign(this,{S:null,p:null,failed:'',live:-1e9,time:0,frame:0,bursts:[],rockCdf:new Float32Array(28),rockR:new Float32Array(112).fill(.95),burstA:new Float32Array(16),burstB:new Float32Array(16),
+      splashU:[0,0,.9],slamAt:-9,diveT:-99,divePos:[0,0,0],diveFwd:[0,0,1],diveRight:[1,0,0],wasUnder:false,drawn:0,zero:null}); }
+  init(R){ this.R=R;
+    Predator.step('water.spray','spray, splashes and their particles',function(dt,t,P){ SeaSprayFx.step(dt,P); },98);
+    Object.assign(GameEngine,{ passSpray(X){ SeaSprayFx.draw(this,X); } });
+    Predator.pass({fn:'passSpray',sys:'water.spray',label:'spray, under-water particles',reads:'P fin geoOn',makes:'',at:112});
+    Predator.freshIf('water.spray',()=>{ SeaSprayFx.clear(); });   /* a repeatable shot starts with no particles in the air */
+    GE.spray=()=>SeaSprayFx.report(); }
+  dummy(){ if(!this.zero){ const t=this.zero=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4)); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST); } return this.zero; }
+  /* two position and two velocity textures (32-bit: world positions), each pair one framebuffer with two targets */
+  alloc(W){ this.free();
+    if(!this.p){ try{ this.p={upd:program(SEAS_UPD),draw:program(SEAS_FS,SEAS_VS),snow:program(SEAS_SNOW_FS,SEAS_SNOW_VS),bub:program(SEAS_BUB_FS,SEAS_BUB_VS)}; }
+      catch(e){ this.failed=String(e&&e.message||e).slice(0,600); if(typeof PELog!=='undefined') PELog.add('spray shaders',this.failed); return; } }
+    const mk=()=>{ const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA32F,W,W); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE); return t; };
+    const pos=[mk(),mk()], vel=[mk(),mk()], fb=(a,b)=>{ const f=gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,a,0); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT1,gl.TEXTURE_2D,b,0);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1]); gl.viewport(0,0,W,W); gl.clearBufferfv(gl.COLOR,0,[0,0,0,0]); gl.clearBufferfv(gl.COLOR,1,[0,0,0,0]); return f; };
+    this.S={W,pos,vel,cur:0,fbo:[fb(pos[0],vel[0]),fb(pos[1],vel[1])]}; gl.bindFramebuffer(gl.FRAMEBUFFER,null); }
+  free(){ const S=this.S; if(!S) return; [...S.pos,...S.vel].forEach(t=>gl.deleteTexture(t)); S.fbo.forEach(f=>gl.deleteFramebuffer(f)); this.S=null; }
+  clear(){ const S=this.S; if(S){ for(const f of S.fbo){ gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.viewport(0,0,S.W,S.W); gl.clearBufferfv(gl.COLOR,0,[0,0,0,0]); gl.clearBufferfv(gl.COLOR,1,[0,0,0,0]); } gl.bindFramebuffer(gl.FRAMEBUFFER,null); }
+    this.bursts.length=0; this.live=-1e9; this.time=0; this.frame=0; this.slamAt=-9; this.diveT=-99; }
+  /* a burst raised by the boat: {p, v, rad, rate, t}; the update shader spawns from up to four at a time */
+  burst(p,dir,speed,rad,count,dur){ if(count<1) return; const l=Math.hypot(dir[0],dir[1],dir[2])||1; if(this.bursts.length>=4) this.bursts.shift(); this.bursts.push({p,v:[dir[0]/l*speed,dir[1]/l*speed,dir[2]/l*speed],rad,rate:count/dur,t:dur}); }
+  /* a hard landing throws a sheet of water out from each side of the bow and a plume ahead of it */
+  slamSplash(B){ if(B.slam<1.3||this.time-this.slamAt<.45) return; this.slamAt=this.time; const s=Math.min(B.slam,8), f=seabQrot(B.q,[0,0,1]), l=seabQrot(B.q,[1,0,0]), wy=B.wh.length?B.wh[0]:0;
+    for(const sd of [-1,1]){ const p=B.point([sd*.85,.2,1.9]); this.burst([p[0],Math.max(wy,p[1]-.3),p[2]],[sd*l[0]+.3*f[0]+.35*B.v[0]/(2+s),.85,sd*l[2]+.3*f[2]+.35*B.v[2]/(2+s)],2.6+1.25*s,1.1,60*s,.14); }
+    const pb=B.point([0,.3,3.9]); this.burst([pb[0],Math.max(wy,pb[1]-.3),pb[2]],[.5*f[0],1,.5*f[2]],3+1.4*s,.7,40*s,.14); }
+  /* Fills the splash uniforms for this frame and returns how many spawn attempts a second they ask for: attempts along each stack's waterline in proportion to its
+     girth, none when the sea is too slight to hit hard, few for stacks out of view, none past 380 m. The seventh slot is the nearest buoy. */
+  splashFrame(dt,G,SP){ const pr=G.props, rocks=pr&&G.baseWater&&G.curP&&G.curP.props!==false?pr.rocks:[], buoys=pr&&G.baseWater&&G.curP&&G.curP.props!==false?pr.buoys:[], eye=G.eye||[0,0,0], pl=this.R.ocean.pl||[];
+    const dens=90*clamp((SP.Hs-.7)/.5,0,1), list=[]; rocks.slice(0,6).forEach((q,i)=>list.push([q[0],q[1],GP_ROCKS[i][0],q[2]||null]));
+    let nb=null, nd=1e9; for(const b of buoys){ const d=Math.hypot(b[0]-eye[0],b[1]-eye[2]); if(d<nd){ nd=d; nb=b; } } if(nb) list.push([nb[0],nb[1],.95,null]);
+    const seen=r=>{ const rad=r[2]*1.6+12; for(const p of pl) if(p[0]*r[0]+p[1]*5+p[2]*r[1]+p[3]<-rad) return false; return true; };
+    let tot=0; const w=list.map(r=>{ const d=Math.hypot(r[0]-eye[0],r[1]-eye[2]), v=d<380?2*Math.PI*r[2]*dens*(seen(r)?1:.2):0; tot+=v; return v; });
+    this.rockR.fill(.95); let acc=0;
+    for(let i=0;i<7;i++){ const r=list[i]; if(!r){ this.rockCdf.set([0,-1e4,1,0],i*4); continue; } acc+=w[i]; this.rockCdf.set([r[0],r[1],tot>0?acc/tot:1,0],i*4); if(r[3]) this.rockR.set(r[3],i*16); }
+    for(let i=this.bursts.length-1;i>=0;i--) if(this.bursts[i].t<=0) this.bursts.splice(i,1);
+    let br=0; for(const b of this.bursts) br+=b.rate; acc=0; this.burstA.fill(1); this.burstB.fill(0);
+    this.bursts.forEach((b,i)=>{ acc+=b.rate; this.burstA.set([b.p[0],b.p[1],b.p[2],acc/br],i*4); this.burstB.set([b.v[0],b.v[1],b.v[2],b.rad],i*4); b.t-=dt; });
+    const pool=this.S.W*this.S.W*.9, rk=Math.min(tot,pool), all=rk+br; this.splashU[0]=all/pool; this.splashU[1]=all>0?br/all:0; return all; }
+  /* one step of the particles; nothing at all when the sea is calm, the boat idle and the last particle has fallen (they live at most 3.2 s) */
+  step(dt,P){ const sea=this.R.sea, O=sea.sim;
+    if(P.seaModel!==GE_SEAS[1]||!O||!O.SP||P.spray===false||!EXT_CBF||this.failed){ if(this.S&&P.seaModel!==GE_SEAS[1]) this.free(); return; }
+    const G=this.R.engine, SP=O.SP, B=this.R.boat, on=!!(B.on&&B.ready); this.time+=dt; this.frame++;
+    const W=SEAS_W[this.R.tiers.now]||128; if(!this.S||this.S.W!==W) this.alloc(W); if(!this.S) return;
+    /* bubbles when the camera goes under */
+    const uw=G.uw, under=!!(uw&&uw.under), c=G.cam; if(under&&!this.wasUnder){ this.diveT=this.time; this.divePos=(G.eye||[0,0,0]).slice(); if(c){ const hl=Math.hypot(c.f[0],c.f[2])||1; this.diveFwd=[c.f[0]/hl,0,c.f[2]/hl]; this.diveRight=[-c.f[2]/hl,0,c.f[0]/hl]; } } this.wasUnder=under;
+    if(dt<=0) return;
+    /* exact zeros when nothing is spraying, so the passes can switch off on a calm sea with the boat idle */
+    const bwet=on?Math.min(1,B.wet*20):0, bBow=on?260*clamp((B.speed-4)/8,0,1.5)*bwet+(B.slam>.05?380*Math.min(B.slam,4):0):0, thr=on&&Math.abs(B.throttle)>.03?Math.abs(B.throttle):0;
+    const bStern=on?B.sternWet*(110*thr*(1+.5*B.boost)*clamp(B.speed/7,.1,1)+6*Math.max(B.speed-.5,0)):0, bs=bBow+bStern, rate=SP.B<3?0:(SP.B-3)*.9;
+    if(on) this.slamSplash(B);
+    const splashN=this.splashFrame(dt,G,SP); if(rate>0||bs>0||splashN>0) this.live=this.time; if(this.time-this.live>=3.5) return;
+    const S=this.S, nx=1-S.cur, hl=c?Math.hypot(c.f[0],c.f[2])||1:1, wa=(P.wind||0)*Math.PI/180, wk=this.R.wake.uniforms(), bf=on?seabQrot(B.q,[0,0,1]):[0,0,1], bl=on?seabQrot(B.q,[1,0,0]):[1,0,0], pu=this.p.upd;
+    gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER,S.fbo[nx]); gl.viewport(0,0,S.W,S.W); gl.bindVertexArray(quadVAO);
+    geUse(pu,{uPos:{tex:S.pos[S.cur]},uVel:{tex:S.vel[S.cur]},uDisp:{tex:O.disp[O.cur],arr:1},uDispPrev:{tex:O.disp[1-O.cur],arr:1},uDeriv:{tex:O.deriv,arr:1},uWakeTex:{tex:wk?wk.tex:this.dummy()},uWakeRect:wk?wk.rect:[0,0,1,0],uL:[...GO_LC,O.N],
+      uCam:G.eye||[0,0,0],uFwdH:c?[c.f[0]/hl,c.f[2]/hl]:[0,1],uSeed:(this.frame%4096)+.37,uDt:dt,uRate:rate,uRadius:70,uJT:SP.foamC[0][0],uJT1:SP.foamC[1][0],uStrength:.6+.08*SP.B,uWindDir:[Math.cos(wa),Math.sin(wa)],uU:SP.U,
+      uBoatRate:bs/(S.W*S.W*.9),uBoatO:on?[B.M[12],B.M[13],B.M[14]]:[0,-1e4,0],uBoatF:bf,uBoatL:bl,uBoatV:on?B.v:[0,0,0],uBoatSpeed:on?B.speed:0,uBoatStern:bs>0?bStern/bs:0,uBoatThr:on?Math.abs(B.throttle):0,
+      uSplash:this.splashU,uRock:{v4:this.rockCdf},uBurstA:{v4:this.burstA},uBurstB:{v4:this.burstB}});
+    gl.uniform1fv(pu.u.uRockR,this.rockR); gl.drawArrays(gl.TRIANGLES,0,3); S.cur=nx; gl.bindFramebuffer(gl.FRAMEBUFFER,null); }
+  /* drawn after the water into the frame it was drawn into: spray blended over it (the distance in alpha kept), marine snow and bubbles added on under water */
+  draw(host,X){ const S=this.S, P=X.P; this.drawn=0; if(!S||!this.p||!host.fin||!X.geoOn||P.spray===false) return; const O=this.R.sea.sim; if(!O||!O.SP) return;
+    const uw=host.uw, under=!!(uw&&uw.mode), sprayOn=this.time-this.live<3.5, age=this.time-this.diveT; if(!sprayOn&&!under) return;
+    const {h,VP,eye,zoom,aspect,cam}=X, L=this.R.ocean.light(X.L,X.sunC,X.ambS);
+    const base={uVP:VP,uCam:eye,uRight:cam.r,uUp:cam.u,uFwd:cam.f,uSunDir:X.L,uSunColor:L.sun,uAmb:X.ambS,uTan:[aspect/zoom,1/zoom],uBendR:X.Rp||0,uExpo:P.exposure,uAnime:0,uRadius:70};
+    target(host.fin); gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND); gl.bindVertexArray(emptyVAO);
+    if(sprayOn){ gl.blendFuncSeparate(gl.ONE,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE); geUse(this.p.draw,{...base,uPos:{tex:S.pos[S.cur]},uVel:{tex:S.vel[S.cur]},uW:{i:S.W}}); gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,S.W*S.W); this.drawn+=S.W*S.W; }
+    if(under){ gl.blendFuncSeparate(gl.ONE,gl.ONE,gl.ZERO,gl.ONE); const n=GE_TIERS.indexOf(this.R.tiers.now)>=3?5000:2500;
+      const U2={...base,uTime:this.time,uPix:2/(zoom*h),uLens:.9,uL:[...GO_LC,O.N],uDisp:{tex:O.disp[O.cur],arr:1},uWakeTex:{tex:this.dummy()},uWakeRect:[0,0,1,0],uUwCol:L.uUWc,uSigmaT:L.uUWs,uSunRefr:L.uUWr};
+      geUse(this.p.snow,U2); gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,n); this.drawn+=n;
+      if(age<3.4){ geUse(this.p.bub,{...U2,uDiveAge:age,uDivePos:this.divePos,uDiveFwd:this.diveFwd,uDiveRight:this.diveRight}); gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,260); this.drawn+=260; } }
+    gl.disable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ZERO); gl.depthMask(true); gl.bindVertexArray(quadVAO); if(host.pm) host.pm('spray'); }
+  report(){ const S=this.S; return {on:!!S,pool:S?S.W*S.W:0,flying:this.time-this.live<3.5,drawn:this.drawn,bursts:this.bursts.length,splashShare:+this.splashU[0].toFixed(3),failed:this.failed}; }
+}
 
 /* =====================================================================
    Predator Engine · asset manager (assets/pe_assets.js): class AssetSystem (Assets). One place that fetches, unpacks and caches what the engine loads.
@@ -5676,5 +6321,6 @@ const Sea=Predator.make(SeaSim);            /* sea state and wave simulation */
 const Boat=Predator.make(SeaBoat);          /* the patrol boat */
 const BoatWake=Predator.make(SeaWake);      /* the wake behind the boat (a wave simulation in a window that follows it) */
 const OcSurf=Predator.make(OceanSurface);    /* the one sea surface (camera-following mesh, the sea demo's shading) */
+const SeaSprayFx=Predator.make(SeaSpray);   /* spray, splashes, marine snow and dive bubbles */
 Predator.wire(GameEngine);
 

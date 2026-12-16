@@ -6,7 +6,7 @@ Predator Engine system folder. Files in build order (engine/manifest.json). Gene
 sea stacks and floating buoys from sea-state-ocean (propsDraw), sea height for the physics (seaWave, seaProbe)
 
 - `propRock(pos,idx,cx,cz,R,Ht,sd)` 
-- `propMesh(pos,idx,nor)` 
+- `propMesh(pos,idx,nor)` — the outline where the sea meets it: 16 radii round the row nearest sea level (what the spray's splashes start 
 - `propsBuild(P)` 
 - `propsDraw(P,U,depth)` 
 - `seaWave(x,z)` — the sea's height at x,z for the physics (shots float, the player swims and bobs, cameras clear the waves): the

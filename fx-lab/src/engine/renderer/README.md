@@ -6,12 +6,13 @@ Predator Engine system folder. Files in build order (engine/manifest.json). Gene
 renderer: the part of ge_render.js that belongs to this system
 
 
-## `render2.js` (5 KB)
+## `render2.js` (6 KB)
 renderer: the part of ge_render.js that belongs to this system
 
 - `render(out,P,t)` 
 - `passSetup(X)` 
 - `passFinal(X)` 
+- `swashU(P,wk,D)` — the run-up on the beach (the engine's own addition to the sea demo's ocean): how far up the sand it reaches an
 
 ## `render3.js` (1 KB)
 renderer: the part of ge_render.js that belongs to this system
