@@ -22,7 +22,7 @@ camera bookmarks, standard views, named places, survey, GE.shots (the render far
 - `seed(n)` 
 - `_grab(o,n)` 
 
-## `play.js` (4 KB)
+## `play.js` (5 KB)
 camera: the part of new_effects67.js that belongs to this system
 
 - `playCycle(P)` 

@@ -7,11 +7,14 @@ const GameEngine={
       view:{v:GE_VIEWS[0],options:GE_VIEWS,label:'View'}, ioMap:{v:GE_IO[0],options:GE_IO,label:'Map for Import / Export'}, ioMax:[160,10,600,1,'Height image: white = m above base'] },
     World:{ world:{v:GE_WORLDS[0],options:GE_WORLDS,label:'Starting world',rebuild:1}, seed:{v:7,min:1,max:99,step:1,label:'Seed',rebuild:1}, span:{v:900,min:200,max:1800,step:20,label:'World size (m)',rebuild:1},
       baseWater:{v:true,label:'Base is water (off = base is land)'}, oceanDepth:[32,2,120,.5,'Ocean floor depth (m)'] },
+    /* the sea. With the FFT ocean on, this is what the sea demo offers: the sea state, where the wind comes from, the boat; the tier sets the quality. The run-up on the beach is this engine's own addition. */
+    Ocean:{ seaModel:{v:GE_SEAS[0],options:GE_SEAS,label:'Sea model (FFT ocean: the sea-state-ocean demo\'s water)'}, seaForce:{v:-1,min:-1,max:12,step:.1,label:'Sea state: Beaufort force 0 (calm) to 12 (hurricane); -1 = from the wind speed',when:P=>P.seaModel===GE_SEAS[1]}, windSpeed:[14,0,30,.5,'Wind speed (m/s): waves, whitecaps, drift'], wind:[40,-180,180,1,'Wind direction (deg)'], boat:{v:false,label:'Patrol boat on the sea (from sea-state-ocean; camera mode "Boat" drives it and turns it on too)'}, props:{v:true,label:'Sea stacks and floating buoys (from sea-state-ocean)'}, waveFloat:{v:true,label:'Shots, the player and cameras ride the waves (off: a flat sea level for the physics)'}, swash:[1,0,3,.05,'Swash and wave run-up on the beach (\u00d7)'],
+      waveH:{v:.3,min:0,max:2,step:.01,label:'Sea wave height at 10 m/s (m)',when:P=>P.seaModel!==GE_SEAS[1]}, waveL:{v:30,min:5,max:90,step:.5,label:'Sea wavelength (m)',when:P=>P.seaModel!==GE_SEAS[1]}, shoreFoam:{v:2,min:0,max:5,step:.05,label:'Shore foam and surf (\u00d7)',when:P=>P.seaModel!==GE_SEAS[1]}, planar:{v:true,label:'Planar reflection of land on the sea',keep:true,when:P=>P.seaModel!==GE_SEAS[1]} },
     Water:{ waterMode:{v:GE_WMODE[0],options:GE_WMODE,label:'Simulation'}, simSteps:{v:3,min:1,max:8,step:1,label:'Sim steps per frame',keep:true}, springRate:[.5,0,3,.01,'Spring flow (\u00d7)'], friction:[.5,0,4,.01,'Flow friction (\u00d7)'], evap:[0,0,5,.01,'Evaporation (\u00d7)'],
       bakeThr:[3,.2,40,.1,'Bake when change per step < (×0.01 mm)'], bakeAfter:[40,5,300,1,'Bake anyway after (s)'],
-      waterCol:'#0b7f90', absorb:[.2,.02,1.5,.01,'Depth absorption (per m of water)'], props:{v:true,label:'Sea stacks and floating buoys (from sea-state-ocean)'}, waveFloat:{v:true,label:'Shots, the player and cameras ride the waves (off: a flat sea level for the physics)'}, seaModel:{v:GE_SEAS[0],options:GE_SEAS,label:'Sea model (FFT ocean: three wave layers, sea state from the wind speed or the Sea state slider)'}, seaForce:{v:-1,min:-1,max:12,step:.1,label:'Sea state: Beaufort force 0 (calm) to 12 (hurricane); -1 = from the wind speed',when:P=>P.seaModel===GE_SEAS[1]}, boat:{v:false,label:'Patrol boat on the sea (from sea-state-ocean; camera mode "Boat" drives it and turns it on too)'}, fftRes:{v:'128 (phones)',options:['128 (phones)','256 (desktop)'],label:'FFT ocean: grid size',when:P=>P.seaModel===GE_SEAS[1]}, windSpeed:[14,0,30,.5,'Wind speed (m/s): waves, whitecaps, drift'], wind:[40,-180,180,1,'Wind direction (deg)'], waveH:{v:.3,min:0,max:2,step:.01,label:'Sea wave height at 10 m/s (m)',when:P=>P.seaModel!==GE_SEAS[1]}, waveL:{v:30,min:5,max:90,step:.5,label:'Sea wavelength (m)',when:P=>P.seaModel!==GE_SEAS[1]}, shoreFoam:[2,0,5,.05,'Shore foam and surf (\u00d7)'], swash:[1,0,3,.05,'Swash and wave run-up on the beach (\u00d7)'],
-      foam:[1,0,3,.01,'Foam (\u00d7)'], foamSpeed:[3.4,.3,10,.05,'Foam starts at speed (m/s)'], refract:[.03,0,.12,.002,'Refraction (screen fraction)'], caustics:[.6,0,2,.01,'Caustics (\u00d7)'], shoreW:[10,2,20,.5,'Shoreline width (cells)'],
-      planar:{v:true,label:'Planar reflection of land on the sea',keep:true} },
+      waterCol:'#0b7f90', shoreW:[10,2,20,.5,'Shoreline width (cells)'],
+      /* lakes, rivers and the old sea: how their water is shaded (the FFT ocean shades the sea as the demo does and reads none of these) */
+      absorb:[.2,.02,1.5,.01,'Depth absorption (per m of water)'], foam:[1,0,3,.01,'Foam (\u00d7)'], foamSpeed:[3.4,.3,10,.05,'Foam starts at speed (m/s)'], refract:[.03,0,.12,.002,'Refraction (screen fraction)'], caustics:{v:.6,min:0,max:2,step:.01,label:'Caustics (\u00d7)',when:P=>P.seaModel!==GE_SEAS[1]} },
     'Erosion & relief':{ erosion:{v:.35,min:0,max:1,step:.01,label:'Rain erosion (0 = the old soft hills)',rebuild:1}, thermal:{v:.4,min:0,max:1,step:.01,label:'Talus slides',rebuild:1}, talus:{v:38,min:25,max:50,step:1,label:'Angle loose rock rests at (deg)',rebuild:1},
       reliefRes:{v:'1024',options:['256','512','1024'],label:'Finest erosion grid (cells a side)',rebuild:1}, relief:[1,0,2,.01,'Fine relief in the shading (\u00d7)'], occlusion:[.8,0,1,.01,'Shade in hollows'], scree:[.6,0,1.5,.01,'Scree, worn rock and damp gullies'] },
     'Plants on the ground':{ treeSpread:{v:.6,min:0,max:1,step:.01,label:'Spread trees out (0 = dense forests)'}, groundBlend:[.35,0,1.5,.01,'Plants fade into the ground over (m)'], roots:{v:true,label:'Root flare under trees and bushes'}, rootSize:[1,.4,2.5,.01,'Root flare size'] },
@@ -125,7 +128,7 @@ const GameEngine={
 #endif
         /* the sea surface exactly as the water mesh draws it: the waves at the mesh's own vertices (uUWg = cell size, half the map, N, stride), faded by the ocean mask and
            the depth there as the mesh's vertex shader fades them, blended across the cell. The waterline and the swimmer then agree with what is on screen. */
-        uniform sampler2D uWT,uWW; uniform vec4 uUWg;
+        uniform sampler2D uWT,uWW; uniform vec4 uUWg; uniform float uOcOn;
         float uwVert(ivec2 c){ vec2 x=(vec2(c)+.5)*uUWg.x-uUWg.y; vec4 t=texelFetch(uWT,c,0); float d=texelFetch(uWW,c,0).r, k=t.a*smoothstep(.3,4.,d); if(k<=0.) return 0.;
 #ifdef GE_FFTSEA
           vec3 lod=log2(max(vec3(uUWg.x*uUWg.w)/(uFL.xyz/uFL.w),vec3(1.))); vec2 u=x; for(int i=0;i<3;i++){ vec3 dd=textureLod(uFD,vec3(u/uFL.x,0.),lod.x).xyz+textureLod(uFD,vec3(u/uFL.y,1.),lod.y).xyz; u=x-dd.xz; } return geFD(u,lod).y*k;
@@ -133,7 +136,13 @@ const GameEngine={
           vec2 g; float cr; return geWave(x,uTime,g,cr)*k;
 #endif
         }
-        float uwLevel(vec2 x){ if(max(abs(x.x),abs(x.y))>uUWg.y) return uUW.y;   /* past the map the sea is the planet's flat surface */
+        float uwLevel(vec2 x){
+#ifdef GE_FFTSEA
+          if(uOcOn>.5){ /* the ocean surface (water/ocean_surface.js): the sea's height over this point, as the sea demo's waterHeight finds it, dying down at the shore as the mesh's waves do; it carries on past the map */
+            vec2 uv=x/(uUWg.y*2.)+.5, e=abs(uv-.5); float edge=smoothstep(.42,.5,max(e.x,e.y)), k=1.; if(edge<1.){ float d=max(textureLod(uWW,uv,0.).r,-textureLod(uWT,uv,0.).r); k=mix(smoothstep(.15,4.5,d),1.,edge); }
+            return uUW.y+geFH(x)*k*uUW.z; }
+#endif
+          if(max(abs(x.x),abs(x.y))>uUWg.y) return uUW.y;   /* past the map the sea is the planet's flat surface */
           float st=uUWg.w, N=uUWg.z; vec2 u=(x+uUWg.y)/uUWg.x-.5, i0=floor(u/st)*st, f=clamp((u-i0)/st,0.,1.); ivec2 c=ivec2(clamp(i0,vec2(0.),vec2(N-1.))), e=ivec2(int(st));
           ivec2 c1=min(c+ivec2(e.x,0),ivec2(int(N)-1)), c2=min(c+ivec2(0,e.y),ivec2(int(N)-1)), c3=min(c+e,ivec2(int(N)-1));
           return uUW.y+mix(mix(uwVert(c),uwVert(c1),f.x),mix(uwVert(c2),uwVert(c3),f.x),f.y)*uUW.z; }

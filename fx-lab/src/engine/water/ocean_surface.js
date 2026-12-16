@@ -450,7 +450,7 @@ const OCEAN_LEVELS=12, OCEAN_R0=16, OCEAN_LEAF=4, OCEAN_MAXI=8192;
 const OCEAN_QUAL={'Extra Low':{M:16,ssr:[8,5,300,0]},'Low':{M:16,ssr:[8,5,300,0]},'Medium':{M:16,ssr:[10,5,500,0]},'High':{M:24,ssr:[18,5,800,1]},'Extra High':{M:32,ssr:[26,5,1200,1]},'Super':{M:32,ssr:[26,5,1200,1]}};
 class OceanSurface extends PESystem {
   static key='ocean'; static needs=['sea','boat','wake','tiers'];
-  constructor(){ super('water.ocean',{label:'Water: ocean surface',file:'ocean_surface.js',groups:['Water'],isOn:P=>P.seaModel===GE_SEAS[1]});
+  constructor(){ super('water.ocean',{label:'Water: ocean surface',file:'ocean_surface.js',groups:['Ocean'],isOn:P=>P.seaModel===GE_SEAS[1]});
     Object.assign(this,{prog:null,failed:'',vao:null,gridVbo:null,gridIbo:null,instVbo:null,gridM:0,gridCount:0,count:0,frame:0,drawn:false,
       inst:new Float32Array(OCEAN_MAXI*4),inst2:new Float32Array(OCEAN_MAXI*4),key:new Float32Array(OCEAN_MAXI),ord:new Uint32Array(OCEAN_MAXI),
       ranges:Array.from({length:OCEAN_LEVELS},(_,l)=>OCEAN_R0*2**l),morph:new Float32Array(OCEAN_LEVELS*4),blur:null,pl:[],cam:[0,0,0],margin:4,bendR:0,boatInv:new Float32Array(16),dummy:null});

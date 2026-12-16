@@ -20,7 +20,8 @@ const GE_BM_STD=[
   {name:'sea', mode:GE_CAM[0], at:'sea', turn:.4, view:{camDist:38,pitch:8}},
   {name:'sea fft', mode:GE_CAM[0], at:'sea', turn:.4, view:{camDist:38,pitch:8}, set:{seaModel:GE_SEAS[1],seaForce:5}},   /* the FFT ocean, so every release's picture check runs the wave simulation too (v100 shipped with it broken and no standard view showed it) */
   {name:'underwater', mode:GE_CAM[3], fly:{at:'sea',up:-3,turn:Math.PI,pitch:.05,speed:0}},
-  {name:'waterline', mode:GE_CAM[3], fly:{at:'sea',up:.15,turn:Math.PI,pitch:0,speed:0}},
+  {name:'waterline', mode:GE_CAM[3], fly:{at:'sea',up:.15,turn:Math.PI,pitch:0,speed:0,float:.05}},
+  {name:'waterfall', mode:GE_CAM[0], at:'falls', turn:0, view:{camDist:55,pitch:16}},
   {name:'forest', mode:GE_CAM[0], at:'forest', turn:.5, view:{camDist:34,pitch:12}},
   {name:'grass', mode:GE_CAM[0], at:'grass', turn:.9, view:{camDist:16,pitch:9}},
   {name:'flowers', mode:GE_CAM[0], at:'flowers', turn:2.2, view:{camDist:16,pitch:14}},
@@ -53,7 +54,7 @@ Object.assign(GameEngine,{
   bmTake(name){ const P=state.game_engine.fx, Y=this.ply, F=this.fly, mi=GE_CAM.indexOf(P.camMode), r=v=>+(+v).toFixed(3), wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
     const b={name:name||'View '+(this.bmUser().length+1),mode:P.camMode,view:{tx:r(P.tx),tz:r(P.tz),ty:r(P.ty||0),camDist:r(P.camDist),pitch:r(P.pitch),orbit:r(wrap(P.orbit+(this.ot||0))),fov:P.fov},hour:r(P.hour),weather:P.weather,tier:this.tierNow||null,t:r((this.time||0)%3600)};
     if((mi===1||mi===2)&&Y) b.player={pos:Y.pos.map(r),yaw:r(Y.yaw),pitch:r(Y.pitch),fpPitch:r(Y.fpPitch),camD:r(Y.camD)};
-    if(mi===3&&F) b.fly={pos:[r(F.x),r(F.y),r(F.z)],yaw:r(F.yaw),pitch:r(F.pitch),speed:r(F.speed)};
+    if(mi===3&&F) b.fly={pos:[r(F.x),r(F.y),r(F.z)],yaw:r(F.yaw),pitch:r(F.pitch),speed:r(F.speed)}; if(mi===3&&F&&F.float!=null) b.fly.float=F.float;
     return b; },
   /* A place named by what it is, found on the loaded world: {x,z,a}; a = the heading (as the orbit angle: sin a along x, cos a along z) that points out from the
      island's middle, or along the road. Found once per world. */
@@ -68,6 +69,7 @@ Object.assign(GameEngine,{
     else if(key==='forest') A=best(c=>dry(c)?trees(c):-1);
     else if(key==='grass') A=best(c=>dry(c)?near(PL2,0,c)-trees(c)*2:-1e9);
     else if(key==='flowers') A=best(c=>dry(c)?near(PL2,1,c)-trees(c):-1e9);
+    else if(key==='falls'){ const F=(this.falls||[]).slice().sort((a,b)=>b.h*b.w-a.h*a.w)[0]; A=F?{x:F.base[0],z:F.base[2],a:Math.atan2(F.dir[0],F.dir[1])}:best(c=>WD&&!(OC&&OC[c])&&HW[c]>1?WD[c*4]:-1); }   /* the biggest waterfall's foot, looking back up at it (no falls: the lake) */
     else if(key==='lake') A=best(c=>WD&&!(OC&&OC[c])&&HW[c]>1?WD[c*4]:-1);
     else if(key==='road'){ const r=this.roads&&this.roads[0]; if(r&&r.n>4){ const k=Math.floor(r.n/3), k2=Math.min(r.n-1,k+2); A={x:r.pts[k*3],z:r.pts[k*3+1],a:Math.atan2(r.pts[k2*3]-r.pts[k*3],r.pts[k2*3+1]-r.pts[k*3+1])}; } else { const s=this.playSpawnAt(); A={x:s[0],z:s[2],a:s[3]}; } }
     else if(key==='effect'){ const o=this.orb; A=o?{x:o.c[0],z:o.c[2],a:Math.atan2(o.c[0],o.c[2]),orb:o}:out(0,0); return A; }   /* the effect object can move: not kept */
@@ -85,7 +87,7 @@ Object.assign(GameEngine,{
     if(mi===1||mi===2){ const p=b.player||{}; let pos=p.pos, yaw=p.yaw; if(!pos){ const A=this.bmAnchor(p.at||b.at||'spawn'); pos=[A.x,Math.max(this.hAt(A.x,A.z),sea)+GP_HALF+GP_R+.3,A.z]; if(yaw==null) yaw=(p.at||b.at)==='road'?A.a+Math.PI:Math.atan2(A.x,A.z); }
       Y.pos=pos.slice(); Y.yaw=yaw??0; Y.pitch=p.pitch??.42; Y.fpPitch=p.fpPitch??0; Y.camD=p.camD??5.2; Y.vel=[0,0,0]; Y.ms=RP.createMotorState(); Y.spawned=true; Y.genN=this.genN; Y.depth=0; }
     if(mi===3){ const f=b.fly||{}; if(!this.fly) this.flyStart(); let pos=f.pos, yaw=f.yaw; if(!pos){ const A=this.bmAnchor(f.at||b.at||'spawn'); pos=[A.x,Math.max(this.hAt(A.x,A.z),sea)+(f.up??30),A.z]; if(yaw==null) yaw=A.a+(f.turn||0); }
-      Object.assign(this.fly,{x:pos[0],y:pos[1],z:pos[2],yaw:yaw??0,pitch:f.pitch??0,roll:0,yawV:0,pitchV:0,speed:f.speed??30}); }
+      Object.assign(this.fly,{x:pos[0],y:pos[1],z:pos[2],yaw:yaw??0,pitch:f.pitch??0,roll:0,yawV:0,pitchV:0,speed:f.speed??30,float:f.float??null}); }
     this.bmAt=b.name; return res; },
   /* n views spread evenly over the map (a Halton sequence), each one of four kinds in turn: close orbit, mid orbit, low flight, high orbit; times of day rotate too */
   bmSurvey(n=100,seed=1){ const H=(i,b)=>{ let f=1,r=0; while(i>0){ f/=b; r+=f*(i%b); i=Math.floor(i/b); } return r; }, S=this.S||1000, hours=[13.5,9,16.5,18.4,13.5,22.5,11,7.2], L=[];
