@@ -7,7 +7,7 @@ class OceanSurface extends PESystem {
   constructor(){ super('water.ocean',{label:'Water: ocean surface',file:'ocean_surface.js',groups:['Ocean'],isOn:P=>P.seaModel===GE_SEAS[1]});
     Object.assign(this,{prog:null,failed:'',vao:null,gridVbo:null,gridIbo:null,instVbo:null,gridM:0,gridCount:0,count:0,frame:0,drawn:false,
       inst:new Float32Array(OCEAN_MAXI*4),inst2:new Float32Array(OCEAN_MAXI*4),key:new Float32Array(OCEAN_MAXI),ord:new Uint32Array(OCEAN_MAXI),
-      ranges:Array.from({length:OCEAN_LEVELS},(_,l)=>OCEAN_R0*2**l),morph:new Float32Array(OCEAN_LEVELS*4),blur:null,pl:[],cam:[0,0,0],margin:4,bendR:0,boatInv:new Float32Array(16),dummy:null});
+      bedP:null,bedFailed:'',ranges:Array.from({length:OCEAN_LEVELS},(_,l)=>OCEAN_R0*2**l),morph:new Float32Array(OCEAN_LEVELS*4),blur:null,pl:[],cam:[0,0,0],margin:4,bendR:0,boatInv:new Float32Array(16),dummy:null});
     this.ranges.forEach((r,l)=>{ this.morph[l*4]=r*.7; this.morph[l*4+1]=r*.95; }); }
   init(R){ this.R=R; Predator.freshIf('water.ocean',()=>{ OcSurf.frame=0; }); GE.ocean=()=>OcSurf.report(); }
   /* the range the mesh covers: past it the planet pass paints the sea */
@@ -75,7 +75,33 @@ class OceanSurface extends PESystem {
     RF_bindOceanSky(host,X,this.prog);
     gl.bindVertexArray(this.vao); gl.drawElementsInstanced(gl.TRIANGLES,this.gridCount,gl.UNSIGNED_SHORT,0,this.count); gl.bindVertexArray(null);
     this.frame++; this.drawn=true; if(X.F) X.F.draws=(X.F.draws||0)+1; }
-  report(){ return {on:this.drawn,patches:this.count,triangles:this.count*this.gridCount/3,cells:this.gridM,failed:this.failed,reach:this.reach}; }
+  /* drawn by the water pass into the scene buffer before the water reads it */
+  bed(host,X){ if(!this.bedP&&!this.bedFailed){ try{ this.bedP=geProgram(OCEAN_BED_FS(),OCEAN_BED_VS); }catch(e){ this.bedFailed=String(e&&e.message||e).slice(0,600); if(typeof PELog!=='undefined') PELog.add('sea bed shader',this.bedFailed); } }
+    if(!this.bedP) return; const {g,U,VP,eye,zoom,aspect,cam}=X; target(g); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LESS); gl.disable(gl.BLEND);
+    geUse(this.bedP,{...U,uVP:VP,uEye:eye,uCf:cam.f,uCr:cam.r,uCu:cam.u,uZA:[zoom,aspect]}); gl.bindVertexArray(emptyVAO); gl.drawArrays(gl.TRIANGLES,0,3); gl.bindVertexArray(quadVAO); gl.disable(gl.DEPTH_TEST); }   /* the water pass's copy of the scene runs with the depth test off */
+  report(){ return {on:this.drawn,bed:!!this.bedP,patches:this.count,triangles:this.count*this.gridCount/3,cells:this.gridM,failed:this.failed,reach:this.reach}; }
 }
+/* The sea bed past the map's edge (the map's own bed is the terrain): a full-screen pass that finds where each downward ray meets a bed that carries the map's edge depth
+   on and slopes down to 50 m (as the demo's bed does) over 0.7 map widths, lit as the demo lights its sand: the sun dimmed by the water it came through and focused
+   by the waves, sky light fading with depth, ripples, grain and weed near the camera. It writes its distance and depth, so the ocean refracts it like any bed. */
+const OCEAN_BED_VS=`#version 300 es
+out vec2 vUv; void main(){ vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2)); vUv=p; gl_Position=vec4(p*2.-1.,0.,1.); }`;
+const OCEAN_BED_FS=()=>GE_HEAD+`in vec2 vUv; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${GE_CAUS} ${GE_BEND}
+  uniform sampler2D uT; uniform mat4 uVP; uniform vec3 uCf,uCr,uCu; uniform vec2 uZA;
+  float bedD(vec2 q){ vec2 uv=clamp(q/uS+.5,.002,.998); float d0=max(-textureLod(uT,uv,0.).r,.5), o=max(abs(q.x),abs(q.y))-uS*.5; return mix(d0,max(d0,50.),smoothstep(0.,uS*.7,o)); }
+  void main(){ vec3 rd=normalize(uCf*uZA.x+uCr*(vUv.x*2.-1.)*uZA.y+uCu*(vUv.y*2.-1.)); if(rd.y>-.002) discard;
+    float t=(uEye.y+bedD(uEye.xz))/(-rd.y); for(int i=0;i<3;i++){ vec3 q=uEye+rd*t; t=(uEye.y+bedD(q.xz))/(-rd.y); }
+    vec3 p=uEye+rd*t; float o=max(abs(p.x),abs(p.z))-uS*.5; if(t<=0.||o<-8.||o>uS*2.) discard;
+    vec4 cp=uVP*vec4(geBend(p),1.); gl_FragDepth=clamp(cp.z/cp.w*.5+.5,0.,1.);
+    float depth=max(-p.y,0.), dw=smoothstep(-30.,-18.,p.y)*(1.-smoothstep(150.,400.,t)); vec3 alb=vec3(.64,.57,.44)*.79, n=vec3(0.,1.,0.);
+    if(dw>.01){ float ph=dot(p.xz,vec2(1.3,.45))*1.9+noise(vec3(p.xz*.35,1.7))*5., rip=sin(ph)*.6+sin(ph*2.+1.3)*.25;
+      vec3 a2=vec3(.64,.57,.44)*(.65+.35*fbm(vec3(p.xz*.08,3.1),3))*(.85+.3*noise(vec3(p.xz*3.,5.2))); float weed=smoothstep(.6,.75,fbm(vec3(p.xz*.05,7.3),3));
+      a2=mix(a2,vec3(.12,.16,.08),weed*.7); alb=mix(alb,a2,dw); n=normalize(n+vec3(1.3,0.,.45)*rip*.14*dw); }
+    float sy=max(uUWr.y,.2); vec3 att=exp(-uUWs*depth/sy), c=vec3(1.);
+#ifdef GE_FFTSEA
+    c=mix(vec3(1.),geCaus(p.xz+uUWr.xz*(depth/sy),depth,sy),smoothstep(0.,.8,depth));
+#endif
+    vec3 amb=uUWc*1.4*(.5+.5*n.y)*exp(-uUWs*depth*.5), col=alb*(uSunC*max(dot(n,uUWr),0.)*att*c+amb);
+    o0=vec4(geFog(col*uExp,rd,t),min(t,4.9e4)); }`;
 /* the sky cube map goes on a high texture unit, clear of the units geUse hands out */
 function RF_bindOceanSky(host,X,prog){ X.RF.bindCube(prog,'uSkyCube',host.sky.tex,12); }
