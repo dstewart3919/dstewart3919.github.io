@@ -2,7 +2,7 @@
 cross-section shape (hull below the deck line, scaled into each station). Towers / bridges above the deck line become their own lofts."""
 import numpy as np, cv2
 from scipy.ndimage import median_filter
-from tmpl_jet3 import _blur, _symm, _runs
+from tmpl_jet3 import _blur, _symm, _runs, _slab
 
 def _sm(a, k=5, b=1.5): return _blur(median_filter(np.asarray(a, float), size=max(3, int(k) | 1), mode='nearest'), b)
 
@@ -34,6 +34,9 @@ def parts(sh, spec):
     F = sh.v['front']; Fm = F['m'] > 0; fy, fw = [], []
     for q in range(F['y0'], F['y1'] + 1):
         cc = np.nonzero(Fm[q])[0]
+        if spec.get('front_core') and len(cc) > 1:                                      # sails / fins beside the hull in the front view: only the run through the centre line
+            xc_ = int(round((F['x0'] + F['x1']) / 2)); rr_ = [w for w in _runs(Fm[q] > 0) if w[0] - 2 <= xc_ <= w[1] + 2]
+            cc = np.arange(rr_[0][0], rr_[0][1] + 1) if rr_ else cc[:0]
         if len(cc) > 1: fy.append(sh.front_m(0, q)[1]); fw.append(0.5 * abs(sh.front_m(cc.max(), 0)[0] - sh.front_m(cc.min(), 0)[0]))
     fy = np.array(fy); o = np.argsort(fy); fy = fy[o]; fw = _sm(np.array(fw)[o], 5, 1.0)
     fk = float(np.clip(np.ptp(st.max() - sb.min()) if False else (st.max() - sb.min()) / max(np.ptp(fy), 1e-6), 0.5, 2.0))   # front height onto the side height
@@ -44,6 +47,25 @@ def parts(sh, spec):
     # stations
     nz = spec.get('stations', 120); z0, z1 = max(sz.min(), pz.min()), min(sz.max(), pz.max()); uu = np.linspace(0, 1, nz)
     Z = z0 + (z1 - z0) * (0.5 - 0.5 * np.cos(np.pi * uu)); TOP = np.interp(Z, sz, st); BOT = np.interp(Z, sz, sb); HW = np.maximum(np.interp(Z, pz, pw), 0.004 * L)
+    sails = []
+    if spec.get('sail_u'):                                                              # solar sails / canted fins standing on the hull: bridge the top line under them, keep their side outline
+        a_, b_ = spec['sail_u']; m_ = (uu > a_) & (uu < b_); i0 = np.nonzero(m_)[0]
+        lo_, hi_ = max(i0[0] - 1, 0), min(i0[-1] + 1, nz - 1); TOPb = TOP.copy(); TOPb[m_] = np.interp(Z[m_], [Z[lo_], Z[hi_]], [TOP[lo_], TOP[hi_]])
+        if spec.get('sail_top') is not None: TOPb[m_] = np.minimum(TOPb[m_], BOT[m_] + spec['sail_top'] * (TOP[hi_] - BOT[hi_]))
+        P = np.zeros_like(Sm, np.uint8)
+        for c in range(SV['x0'], SV['x1'] + 1):
+            z_ = sh.side_m(c, 0)[0]
+            if not (Z[i0[0]] <= z_ <= Z[i0[-1]]): continue
+            yb_ = float(np.interp(z_, Z, TOPb)); rr = np.nonzero(Sm[:, c])[0]
+            for q in rr:
+                if sh.side_m(0, q)[1] > yb_ - 0.01 * L: P[q, c] = 1
+        P = cv2.morphologyEx(P, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8)); n_, l_, s_, _ = cv2.connectedComponentsWithStats(P, 8)
+        if n_ > 1:
+            pc = (l_ == 1 + int(np.argmax(s_[1:, 4]))).astype(np.uint8); cs, _ = cv2.findContours(pc, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+            ap = cv2.approxPolyDP(max(cs, key=cv2.contourArea), spec.get('sail_eps', 2.0), True)[:, 0, :]
+            sails = [sh.side_m(u_, v_) for u_, v_ in ap]; meas['sail_pts'] = len(sails)
+        TOP = TOPb
+        if spec.get('sail_hw', True): HW[m_] = np.minimum(HW[m_], np.interp(Z[m_], [Z[lo_], Z[hi_]], [HW[lo_], HW[hi_]]))   # the plan sees the sails as hull width: bridge it too
     HT = np.maximum(np.minimum(TOP, yd), BOT + 0.01 * L)
     ne = spec.get('ring_h', 14); eta = 0.5 - 0.5 * np.cos(np.pi * np.linspace(0, 1, ne)); sec = np.interp(fyh.min() + eta * np.ptp(fyh), fyh, fwh); sec = np.maximum(sec, 0.05)
     sec[0] = max(sec[0], 0.15); sec[-1] = max(sec[-1], 0.3)
@@ -53,13 +75,19 @@ def parts(sh, spec):
     meshes = {'hull': _loft(Z, rings, 2 * ne)}
     pk = dict(slot='MAT_V01_hull_paint', paint='project', best_facing=True, min_dot=0.3, erode=3, second_min=0.6, thr=dict(side=0.4, top=0.3, under=0.3, front=0.5, back=0.5))
     parts = [dict(name='hull', base={'type': 'mesh', 'key': 'hull'}, smooth=spec.get('smooth', 35), **pk)]
+    if sails:                                                                           # the sail pair: side outline, root on the hull's upper shoulder, canted out by sail_cant degrees
+        ys_ = np.array([y for _, y in sails]); y0_ = ys_.min(); zm_ = float(np.mean([z for z, _ in sails])); xr_ = spec.get('sail_root', 0.5) * float(np.interp(zm_, Z, HW))
+        ct_ = np.radians(spec.get('sail_cant', 40)); ts_ = spec.get('sail_t', 0.006) * L
+        for sd in (1, -1):                                    # the side view shows the sail's height foreshortened by cos(cant): stretch it back along the cant
+            k = 'sail%s' % ('r' if sd > 0 else 'l'); meshes[k] = _slab(sails, lambda z, y, o, sd=sd: (sd * (xr_ + np.tan(ct_) * (y - y0_)) + o, y, z), ts_)
+            parts.append(dict(name=k, base={'type': 'mesh', 'key': k}, bevel=dict(w=0.25 * ts_, seg=1, angle=35), **pk))
     # superstructure above the deck line
     up = TOP > yd + spec.get('sup_min', 0.012) * L; ks = 0
     for a, b in _runs(up):
         if b - a < 2: continue
         idx = np.arange(max(a - 1, 0), min(b + 1, nz - 1) + 1); base = yd - 0.01 * L; rs = []
         for i in idx:
-            t_ = max(TOP[i], base + 0.01 * L); ys = base + eta * (t_ - base); ws = np.minimum(np.interp(ys, fy, fw), 0.95 * HW[i]); ws = np.maximum(ws, 0.02 * HW[i] + 0.002 * L)
+            t_ = max(TOP[i], base + 0.01 * L); ys = base + eta * (t_ - base); ws = np.minimum(np.interp(ys, fy, fw), spec.get('sup_wmax', 0.95) * HW[i]) * np.linspace(1.0, spec.get('sup_taper', 1.0), len(ys)); ws = np.maximum(ws, 0.02 * HW[i] + 0.002 * L)
             if i in (idx[0], idx[-1]): ws = ws * 0.6
             rs.append([(x, y, Z[i]) for x, y in zip(ws, ys)] + [(-x, y, Z[i]) for x, y in zip(ws[::-1], ys[::-1])])
         k = 'sup%d' % ks; meshes[k] = _loft(Z[idx], rs, 2 * ne); parts.append(dict(name=k, base={'type': 'mesh', 'key': k}, smooth=spec.get('smooth', 35), **pk)); ks += 1

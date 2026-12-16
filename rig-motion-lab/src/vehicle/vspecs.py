@@ -14,4 +14,5 @@ VSPEC = {
     '_warships': dict(tris=40000, tubes=False, metal=0.2, rough=0.55),
     '_capital-ships': dict(auto_rot=True, tris=40000, tubes=False, metal=0.3, rough=0.5),
     'v050': dict(tmpl='tmpl_hull', auto_rot=True, seg2=False), 'v048': dict(tmpl='tmpl_hull', auto_rot=True, seg2=False), 'v051': dict(tmpl='tmpl_hull', auto_rot=True, seg2=False), 'v056': dict(tmpl='tmpl_hull', auto_rot=True, seg2=False),
+    'v098': dict(sail_u=(0.0, 0.55), sail_cant=40, sup_wmax=0.7, sup_taper=0.5, front_core=True),
 }
