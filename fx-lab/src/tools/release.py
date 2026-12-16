@@ -63,7 +63,7 @@ shutil.rmtree(os.path.join(SITE, 'fx-lab/src/engine'), ignore_errors=True); shut
 if os.path.exists(os.path.join(SITE, 'fx-lab/src/new_effects67.js')): os.remove(os.path.join(SITE, 'fx-lab/src/new_effects67.js'))   # the play layer now lives in the system folders
 for f in ['new_effects66.js', 'new_effects67.js', 'new_effects68.js', 'fxr_lib.js'] + (arg('--files', '') or '').split():
     if os.path.exists(os.path.join(ROOT, f)): shutil.copy(os.path.join(ROOT, f), os.path.join(SITE, 'fx-lab/src', os.path.basename(f)))
-for f in ['build.py', 'ge_index.py', 'ge_test.cjs', 'ge_server.cjs', 'ge.py', 'ge_diff.py', 'ge_find.py', 'release.py', 'ge_api.md', 'ge_farm.cjs', 'ge_farm_diff.py', 'ge_owners.cjs', 'ge_passes.cjs', 'ge_phone.cjs']:
+for f in ['build.py', 'ge_index.py', 'ge_test.cjs', 'ge_server.cjs', 'ge.py', 'ge_diff.py', 'ge_find.py', 'release.py', 'ge_api.md', 'ge_farm.cjs', 'ge_farm_diff.py', 'ge_owners.cjs', 'ge_passes.cjs', 'ge_phone.cjs', 'mk_ocean.py', 'ocean_surface.tail.js', 'sea_wake.tail.js']:
     if os.path.exists(os.path.join(HERE, f)): shutil.copy(os.path.join(HERE, f), os.path.join(SITE, 'fx-lab/src/tools'))
 # asset packs added since the last release (cv/ is large, so only files the site does not have yet are copied)
 for f in glob.glob(os.path.join(ROOT, 'cv', '**', '*'), recursive=True):

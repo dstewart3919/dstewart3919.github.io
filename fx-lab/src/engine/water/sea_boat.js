@@ -49,7 +49,7 @@ const SEAB_FS=()=>GE_HEAD+`in vec3 vW,vN,vOP,vON; in vec4 vCol,vDet; in vec2 vUV
 class SeaBoat extends PESystem { static key='boat'; static needs=['assets','models'];
   constructor(){ super('water.boat',{label:'Water: patrol boat',file:'sea_boat.js',groups:['Water'],isOn:P=>!!(P.boat||P.camMode===GE_CAM[5])});
     Object.assign(this,{ready:false,loading:false,failed:'',on:false,msg:'',prims:[],jets:[],cells:[],wh:[],beam:new Float32Array(16),
-      pos:[0,.25,0],q:[0,0,0,1],v:[0,0,0],w:[0,0,0],cg:[0,.55,0],mass:3000,I:[1,1,1],throttle:0,nozzle:0,boost:0,speed:0,draft:.3,flipT:0,slam:0,sternWet:0,wet:0,aground:0,
+      pos:[0,.25,0],q:[0,0,0,1],v:[0,0,0],w:[0,0,0],cg:[0,.55,0],mass:3000,I:[1,1,1],throttle:0,nozzle:0,boost:0,speed:0,draft:.3,pdraft:.3,flipT:0,slam:0,sternWet:0,wet:0,aground:0,
       M:new Float32Array(16),rot:new Float32Array(9),bones:new Float32Array(64),wl:[0,0,0,0],
       Tmax:18000,cFwd:70,cFwdL:300,cLat:4000,cLatL:1500,cYaw:38000,cYaw2:30000,cLift:61,liftX:2.2,cdamp:900,
       drive:{x:0,y:0,boost:0,brake:0},api:null,keys:new Set(),gen:-1,
@@ -92,6 +92,11 @@ class SeaBoat extends PESystem { static key='boat'; static needs=['assets','mode
       for(let t=0;t<HI.length;t+=3){ const a=HI[t]*3, b=HI[t+1]*3, c=HI[t+2]*3, ax=HP[a], az=HP[a+2], bx=HP[b], bz=HP[b+2], cx=HP[c], cz=HP[c+2], d=(bz-cz)*(ax-cx)+(cx-bx)*(az-cz); if(Math.abs(d)<1e-12) continue;
         const u=((bz-cz)*(px-cx)+(cx-bx)*(pz-cz))/d, v=((cz-az)*(px-cx)+(ax-cx)*(pz-cz))/d, w=1-u-v; if(u<-1e-6||v<-1e-6||w<-1e-6) continue; lo=Math.min(lo,u*HP[a+1]+v*HP[b+1]+w*HP[c+1]); }
       if(lo<.9) this.cells.push({x:px,z:pz,yb:lo,h:1-lo,A:cw*cl}); }
+    /* the hull's half-beam at 16 stations from stern to bow, below the sheer line: the ocean cuts the water out inside it and the wake presses with it */
+    for(let k=0;k<16;k++){ const zs=-4.15+8.65*k/15; let m=0;
+      for(let t=0;t<HI.length;t+=3) for(let e=0;e<3;e++){ const a=HI[t+e]*3, b=HI[t+(e+1)%3]*3, za=HP[a+2]-zs, zb=HP[b+2]-zs; if(za*zb>0||za===zb) continue;
+        const f=za/(za-zb), y=HP[a+1]+(HP[b+1]-HP[a+1])*f; if(y<.9) m=Math.max(m,Math.abs(HP[a]+(HP[b]-HP[a])*f)); }
+      this.beam[k]=m; }
     const D0=.3; let V0=0, Mz=0; for(const c of this.cells){ const s=c.A*clamp(D0-c.yb,0,c.h); V0+=s; Mz+=s*c.z; }
     this.mass=SEAB_RHO*V0; this.cg=[0,.55,Mz/V0]; const Lh=zMax-zMin, Bh=hbMax*2, Hh=1.4, m=this.mass; this.I=[m*(Lh*Lh+Hh*Hh)/12*.75,m*(Lh*Lh+Bh*Bh)/12*.75,m*(Bh*Bh+Hh*Hh)/12*.75]; this.wh=this.cells.map(()=>0); this.len=Lh; this.beamW=Bh; }
   /* ---------- where it starts: on the open sea off the island's shore, beam on to the land ---------- */
@@ -121,7 +126,7 @@ class SeaBoat extends PESystem { static key='boat'; static needs=['assets','mode
     for(let k=0;k<3;k++){ B.v[k]+=F[k]/B.mass*h; B.pos[k]+=B.v[k]*h; }
     const tb=seabQrot(qi,T), I=B.I, Iw=[I[0]*wb[0],I[1]*wb[1],I[2]*wb[2]], gy=[wb[1]*Iw[2]-wb[2]*Iw[1],wb[2]*Iw[0]-wb[0]*Iw[2],wb[0]*Iw[1]-wb[1]*Iw[0]]; for(let k=0;k<3;k++) wb[k]+=(tb[k]-gy[k])/I[k]*h;
     B.w=seabQrot(B.q,wb); const dq=seabQmul([B.w[0],B.w[1],B.w[2],0],B.q); B.q=seabQnorm([B.q[0]+.5*dq[0]*h,B.q[1]+.5*dq[1]*h,B.q[2]+.5*dq[2]*h,B.q[3]+.5*dq[3]*h]);
-    B.wet=wet; B.sternWet=stern; B.slam=Math.max(B.slam,slam); B.draft=clamp(keel,0,.7); B.aground=ground; }
+    B.wet=wet; B.sternWet=stern; B.slam=Math.max(B.slam,slam); B.draft=clamp(keel,0,.7); B.aground=ground; B.pdraft+=(Math.min(B.draft,.42)-B.pdraft)*Math.min(1,h*3);   /* the draft the wake presses with: eased, so a slam does not punch a hole in the wake */ }
   /* it bounces off the sea stacks and the buoys (circles in plan, as the example has them) */
   collide(host,P){ const B=this, S=host.props, obs=[]; if(S&&P.props!==false&&host.baseWater){ S.rocks.forEach((q,i)=>obs.push([q[0],q[1],GP_ROCKS[i][0]*1.05])); S.buoys.forEach(q=>obs.push([q[0],q[1],1])); } B.hit=0;
     for(const lp of [[0,.5,4.35],[0,.5,-4.05],[1.05,.6,.2],[-1.05,.6,.2],[.8,.6,2.6],[-.8,.6,2.6],[.95,.6,-3.5],[-.95,.6,-3.5]]){ const p=B.point(lp);

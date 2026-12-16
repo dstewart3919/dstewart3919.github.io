@@ -15,4 +15,6 @@ const Models=Predator.make(ModelSystem);    /* glTF reader, animation clips */
 const Sound=Predator.make(SoundSystem);     /* placeholder: the interface only */
 const Sea=Predator.make(SeaSim);            /* sea state and wave simulation */
 const Boat=Predator.make(SeaBoat);          /* the patrol boat */
+const BoatWake=Predator.make(SeaWake);      /* the wake behind the boat (a wave simulation in a window that follows it) */
+const OcSurf=Predator.make(OceanSurface);    /* the one sea surface (camera-following mesh, the sea demo's shading) */
 Predator.wire(GameEngine);

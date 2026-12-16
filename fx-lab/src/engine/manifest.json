@@ -307,6 +307,14 @@
   "system": "water"
  },
  {
+  "file": "engine/water/sea_wake.js",
+  "system": "water"
+ },
+ {
+  "file": "engine/water/ocean_surface.js",
+  "system": "water"
+ },
+ {
   "file": "engine/assets/pe_assets.js",
   "system": "assets"
  },
