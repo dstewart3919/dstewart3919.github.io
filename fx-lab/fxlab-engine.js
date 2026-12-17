@@ -305,7 +305,7 @@ const GE_SET_PLAYER_PHYSICS={ gravity:[18,1,40,.5,'Gravity (m/s\u00b2)'], shotSp
 const GE_GRADES=['None','Teal and orange','Warm film','Cool night','Bleach bypass','Sepia','Vivid'];
 const GE_CBLIND=['Off','Protanopia (red-weak)','Deuteranopia (green-weak)','Tritanopia (blue-weak)'];
 /* the "Lens (engine)" group of the panel */
-const GE_SET_LENS_ENGINE={ autoExp:{v:true,label:'Auto exposure (eases toward the scene\'s brightness, as sea-state-ocean does: a low sun no longer burns the sky and sea to white)',keep:true}, autoExpKey:{v:.28,min:.05,max:1.5,step:.01,label:'Auto exposure: key (higher = brighter)',when:P=>P.autoExp!==false}, taa:{v:true,label:'Temporal anti-aliasing (reuses the last frame: smooth edges, steady grass)'}, taaBlend:[.88,.5,.96,.01,'TAA: how much of the last frame is kept'], flare:{v:GE_FLARES[3],options:GE_FLARES,label:'Sun lens flare'}, flareI:[1,0,3,.05,'Flare strength (\u00d7)'], dof:[0,0,3,.05,'Depth of field (aperture; 0 = off)'], dofFocus:[0,0,2000,1,'Focus distance (m; 0 = whatever is at the centre)'], motionBlur:[0,0,1.5,.05,'Camera motion blur (shutter; 0 = off)'], chroma:[0,0,1,.01,'Chromatic aberration (0 = off)'], grade:{v:GE_GRADES[0],options:GE_GRADES,label:'Colour grade (a look-up table after tone mapping)'}, gradeK:{v:1,min:0,max:1,step:.05,label:'Colour grade strength',when:P=>P.grade!==GE_GRADES[0]}, cblind:{v:GE_CBLIND[0],options:GE_CBLIND,label:'Colour-blind help (moves colours that eye confuses into ones it sees)'},
+const GE_SET_LENS_ENGINE={ glCache:{v:true,label:'GL state cache: drop GL calls that change nothing (faster; off only to compare)'}, autoExp:{v:true,label:'Auto exposure (eases toward the scene\'s brightness, as sea-state-ocean does: a low sun no longer burns the sky and sea to white)',keep:true}, autoExpKey:{v:.28,min:.05,max:1.5,step:.01,label:'Auto exposure: key (higher = brighter)',when:P=>P.autoExp!==false}, taa:{v:true,label:'Temporal anti-aliasing (reuses the last frame: smooth edges, steady grass)'}, taaBlend:[.88,.5,.96,.01,'TAA: how much of the last frame is kept'], flare:{v:GE_FLARES[3],options:GE_FLARES,label:'Sun lens flare'}, flareI:[1,0,3,.05,'Flare strength (\u00d7)'], dof:[0,0,3,.05,'Depth of field (aperture; 0 = off)'], dofFocus:[0,0,2000,1,'Focus distance (m; 0 = whatever is at the centre)'], motionBlur:[0,0,1.5,.05,'Camera motion blur (shutter; 0 = off)'], chroma:[0,0,1,.01,'Chromatic aberration (0 = off)'], grade:{v:GE_GRADES[0],options:GE_GRADES,label:'Colour grade (a look-up table after tone mapping)'}, gradeK:{v:1,min:0,max:1,step:.05,label:'Colour grade strength',when:P=>P.grade!==GE_GRADES[0]}, cblind:{v:GE_CBLIND[0],options:GE_CBLIND,label:'Colour-blind help (moves colours that eye confuses into ones it sees)'},
       _note:'Bloom, HDR tone mapping (ACES, AgX, PBR Neutral), vignette and grain are in Post \u00b7 Lens and Post \u00b7 Color below. Anti-aliasing is in this panel (FXAA).' };
 
 /* Predator Engine · sky · its settings groups for the panel (split out of the core's one list in v105; GameEngine.schema lists them in panel order, core/core2.js) */
@@ -867,7 +867,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='117';   /* stamped by tools/release.py */
+const PE_VERSION='118';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -6616,6 +6616,67 @@ class CameraLens extends PESystem { static key='lens'; static needs=[];
 }
 
 /* =====================================================================
+   Predator Engine · renderer · GL state cache (renderer/pe_glstate.js): class GLStateCache (GLS).
+   Every pass sets the GL state it needs (blend, depth, cull, viewport, program, vertex array, framebuffer, textures, uniforms) without knowing what the pass
+   before it left. That keeps passes independent: a system can be changed, moved or switched off without breaking the next one. The cost is calls that change
+   nothing: about one call in eight per frame sets a value that is already set. This cache sits under all of them, on the page's one WebGL context: a call that
+   would set a value already in place is dropped before it reaches the driver, so passes stay independent and the redundant calls cost nothing.
+   Cached: enable/disable per capability; depth mask and function; cull face; front face; blend function and equation; colour mask; viewport; scissor; clear
+   colour; pixel store; the program; the vertex array; the draw and read framebuffers; the active texture unit and the texture bound on each unit; and uniform
+   values, per program, for scalars, vectors and 4x4 matrices of up to 64 numbers.
+   Safe by construction: it only ever skips a call whose value it saw set on the same context. Deleting a bound object clears it from the cache; relinking a
+   program forgets its uniforms; uniform locations are made unique per program and name, so two lookups of one uniform share one cache entry.
+     GLS.stats()       calls made and calls skipped since the last stats(), per frame
+     GLS.on(false)     switch it off (puts the context's own methods back); setting "glCache"
+   ===================================================================== */
+const GLS_CAPS=['enable','disable','depthMask','depthFunc','cullFace','frontFace','blendFunc','blendFuncSeparate','blendEquation','blendEquationSeparate','colorMask','viewport','scissor','clearColor','pixelStorei',
+  'useProgram','bindVertexArray','bindFramebuffer','activeTexture','bindTexture','deleteTexture','deleteFramebuffer','deleteVertexArray','linkProgram','deleteProgram','getUniformLocation',
+  'uniform1f','uniform1i','uniform1ui','uniform2f','uniform3f','uniform4f','uniform2i','uniform3i','uniform4i','uniform1fv','uniform2fv','uniform3fv','uniform4fv','uniform1iv','uniform2iv','uniform3iv','uniform4iv','uniformMatrix3fv','uniformMatrix4fv'];
+class GLStateCache extends PESystem { static key='glstate'; static needs=[];
+  constructor(){ super('renderer.glstate',{label:'GL state cache: drops calls that change nothing',file:'renderer/pe_glstate.js',groups:['Lens (engine)']}); this.ctx=null; this.orig=null; this.made=0; this.skip=0; this.f0=0; this.reset(); }
+  reset(){ this.cap={}; this.st={}; this.unit=undefined; this.tex={}; this.pl=new WeakMap(); this.fb={d:undefined,r:undefined}; this.prog=undefined; this.vao=undefined; this.uv=new WeakMap(); this.lp=new WeakMap(); this.locs=new WeakMap(); }
+  init(R){ const S=this; this.R=R; this.on(true);
+    Predator.step('renderer.glstate','GL state cache on or off',function(dt,t,P){ const want=P.glCache!==false; if(want!==!!S.orig) S.on(want); },9);
+    R.commands.on('glcache',v=>{ if(v!==undefined) GE.set({glCache:!/^(0|off|false)$/i.test(String(v))}); return S.stats(); },'glcache [on|off]: the GL state cache and how many calls it saves');
+    GE.glcache=()=>this.stats(); }
+  stats(){ const G=this.R&&this.R.engine, n=Math.max(1,(G&&G.frameN||0)-this.f0), r={on:!!this.orig,frames:n,callsPerFrame:Math.round(this.made/n),skippedPerFrame:Math.round(this.skip/n)}; this.made=this.skip=0; this.f0=G&&G.frameN||0; return r; }
+  on(want){ const g=typeof gl!=='undefined'?gl:null; if(!g) return;
+    if(!want){ if(this.orig){ for(const k in this.orig) delete g[k]; this.orig=null; } return; }   /* the methods were own properties on the context: deleting them brings back the prototype's */
+    if(this.orig) return; this.reset(); this.ctx=g; const o=this.orig={}, S=this; for(const k of GLS_CAPS) o[k]=g[k].bind(g);
+    const same=(a,b)=>{ if(a===undefined||a.length!==b.length) return false; for(let i=0;i<b.length;i++) if(a[i]!==b[i]) return false; return true; };
+    const st=(k,call)=>function(...a){ if(same(S.st[k],a)){ S.skip++; return; } S.st[k]=a; S.made++; return call(...a); };
+    g.enable=c=>{ if(S.cap[c]===true){ S.skip++; return; } S.cap[c]=true; S.made++; o.enable(c); };
+    g.disable=c=>{ if(S.cap[c]===false){ S.skip++; return; } S.cap[c]=false; S.made++; o.disable(c); };
+    for(const k of ['depthMask','depthFunc','cullFace','frontFace','colorMask','viewport','scissor','clearColor']) g[k]=st(k,o[k]);
+    g.blendFunc=(s,d)=>g.blendFuncSeparate(s,d,s,d); g.blendFuncSeparate=st('blend',o.blendFuncSeparate);
+    g.blendEquation=m=>g.blendEquationSeparate(m,m); g.blendEquationSeparate=st('beq',o.blendEquationSeparate);
+    g.pixelStorei=(p,v)=>{ const k='ps'+p; if(S.st[k]===v){ S.skip++; return; } S.st[k]=v; S.made++; o.pixelStorei(p,v); };
+    g.useProgram=p=>{ p=p||null; if(S.prog===p){ S.skip++; return; } S.prog=p; S.made++; o.useProgram(p); };
+    g.bindVertexArray=v=>{ v=v||null; if(S.vao===v){ S.skip++; return; } S.vao=v; S.made++; o.bindVertexArray(v); };
+    g.bindFramebuffer=(t,f)=>{ f=f||null; const d=t!==g.READ_FRAMEBUFFER, r=t!==g.DRAW_FRAMEBUFFER;
+      if((!d||S.fb.d===f)&&(!r||S.fb.r===f)){ S.skip++; return; } if(d) S.fb.d=f; if(r) S.fb.r=f; S.made++; o.bindFramebuffer(t,f); };
+    g.activeTexture=u=>{ if(S.unit===u){ S.skip++; return; } S.unit=u; S.made++; o.activeTexture(u); };
+    g.bindTexture=(t,x)=>{ x=x||null; if(S.unit===undefined){ S.made++; return o.bindTexture(t,x); } const m=S.tex[S.unit]||(S.tex[S.unit]={}); if(m[t]===x){ S.skip++; return; } m[t]=x; S.made++; o.bindTexture(t,x); };
+    g.deleteTexture=x=>{ for(const u in S.tex){ const m=S.tex[u]; for(const t in m) if(m[t]===x) m[t]=null; } o.deleteTexture(x); };
+    g.deleteFramebuffer=f=>{ if(S.fb.d===f) S.fb.d=null; if(S.fb.r===f) S.fb.r=null; o.deleteFramebuffer(f); };
+    g.deleteVertexArray=v=>{ if(S.vao===v) S.vao=null; o.deleteVertexArray(v); };
+    g.deleteProgram=p=>{ S.locs.delete(p); o.deleteProgram(p); };   /* a deleted program that is current stays in use until another is chosen: the cache keeps it */
+    g.linkProgram=p=>{ S.locs.delete(p); o.linkProgram(p); };       /* relinking resets the program's uniforms: its locations are looked up again, with empty caches */
+    g.getUniformLocation=(p,n)=>{ let m=S.locs.get(p); if(!m) S.locs.set(p,m=new Map()); if(m.has(n)) return m.get(n); const l=o.getUniformLocation(p,n); m.set(n,l); if(l){ S.lp.set(l,p); let q=S.pl.get(p); if(!q) S.pl.set(p,q=[]); q.push(l); } return l; };
+    const forget=()=>{ const q=S.prog&&S.pl.get(S.prog); if(q) for(const l of q) S.uv.delete(l); };   /* a location the cache never saw (looked up before it was on) sets a uniform of the current program: forget that program's values */
+    /* uniforms: the value set on a location is kept; the same value again is dropped. Only when the location's program is the current one (otherwise the call is a GL error and changes nothing) */
+    const uni=(k,vec)=>function(l,...a){ if(!l||S.lp.get(l)!==S.prog){ if(l&&!S.lp.has(l)) forget(); S.made++; return o[k](l,...a); }
+      let v; if(vec){ if(a.length!==1) { S.uv.delete(l); S.made++; return o[k](l,...a); } v=a[0]; if(!v||v.length>64){ S.uv.delete(l); S.made++; return o[k](l,...a); } } else v=a;
+      const c=S.uv.get(l); if(c&&same(c,v)){ S.skip++; return; } S.uv.set(l,Array.from(v)); S.made++; return o[k](l,...a); };
+    for(const k of ['uniform1f','uniform1i','uniform1ui','uniform2f','uniform3f','uniform4f','uniform2i','uniform3i','uniform4i']) g[k]=uni(k,false);
+    for(const k of ['uniform1fv','uniform2fv','uniform3fv','uniform4fv','uniform1iv','uniform2iv','uniform3iv','uniform4iv']) g[k]=uni(k,true);
+    /* matrices: the transpose flag sits between the location and the data, so they get their own small wrapper */
+    for(const k of ['uniformMatrix3fv','uniformMatrix4fv']) g[k]=(l,tr,v,...x)=>{ if(tr||x.length||!l||!v||v.length>64||S.lp.get(l)!==S.prog){ if(l){ S.uv.delete(l); if(!S.lp.has(l)) forget(); } S.made++; return o[k](l,tr,v,...x); }
+      const c=S.uv.get(l); if(c&&same(c,v)){ S.skip++; return; } S.uv.set(l,Array.from(v)); S.made++; return o[k](l,tr,v); };
+    if(g.canvas&&!this._lost){ this._lost=1; g.canvas.addEventListener('webglcontextrestored',()=>{ if(this.orig){ this.reset(); } }); } }
+}
+
+/* =====================================================================
    Predator Engine · renderer · colour grading and colour-blind help (renderer/pe_grade.js): class ColourGrade (Grade).
    A look-up table, baked once whenever the choice changes and applied by the page's post pass after tone mapping (as display colour, where a grade belongs):
    32 x 32 x 32 colours laid out as 32 slices side by side in one 1024 x 32 texture, read with smoothing inside a slice and blended between slices.
@@ -6802,6 +6863,7 @@ const Sea=Predator.make(SeaSim);            /* sea state and wave simulation */
 const Boat=Predator.make(SeaBoat);          /* the patrol boat */
 const BoatWake=Predator.make(SeaWake);      /* the wake behind the boat (a wave simulation in a window that follows it) */
 const OcSurf=Predator.make(OceanSurface);    /* the one sea surface (camera-following mesh, the sea demo's shading) */
+const GLS=Predator.make(GLStateCache);        /* the GL state cache under every pass: drops calls that change nothing */
 const Grade=Predator.make(ColourGrade);     /* colour grading and colour-blind help (a look-up table for the post pass) */
 const Planet=Predator.make(PlanetSystem);   /* the world on a sphere, the sea to the horizon, the view from space */
 const Lights=Predator.make(LightingSystem); /* the sun's shadows, the spot light, the pass profiler */
