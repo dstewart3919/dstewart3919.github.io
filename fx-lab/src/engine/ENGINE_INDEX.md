@@ -1068,7 +1068,7 @@ Top-level names: `OCEAN_BED_FS`, `OCEAN_BED_VS`, `OCEAN_FS`, `OCEAN_GLSL`, `OCEA
 - `bed(host,X)` 
 - `report()` 
 
-## `engine/water/sea_spray.js` — 37 KB
+## `engine/water/sea_spray.js` — 38 KB
 water: the part of  that belongs to this system
 
 Top-level names: `SEAS_BUB_VS`, `SEAS_HEAD`, `SEAS_SNOW_VS`, `SEAS_UPD`, `SEAS_VS`, `SEAS_W`
@@ -1082,6 +1082,8 @@ Top-level names: `SEAS_BUB_VS`, `SEAS_HEAD`, `SEAS_SNOW_VS`, `SEAS_UPD`, `SEAS_V
 - `burst(p,dir,speed,rad,count,dur)` 
 - `slamSplash(B)` 
 - `splashFrame(dt,G,SP)` — Fills the splash uniforms for this frame and returns how many spawn attempts a second they ask for: attempts a
+- `flat(P)` — v141: on the analytic sea there is no FFT simulation, so the particles read a flat sea at level 0 (zero textur
+- `sea(P)` 
 - `step(dt,P)` 
 - `draw(host,X)` 
 - `report()` 
