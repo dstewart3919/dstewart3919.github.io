@@ -78,3 +78,9 @@ Driven by `SYSTEMS.md`: the system with the most writes from outside first (terr
 - `living/` — the living ecosystem (`pe_fauna.js`, Fauna): birds or paper planes by day, bats at dusk and night by the forest, fish schools under the sea. Its panel group is Wildlife (`living/settings.js`).
 - `gui/pe_access.js` (Access) — text size of the panel and readouts (setting `uiText`, command `text`).
 - Ground colour variation (`macroVar`) and sun glints in sand and snow (`glints`) are in the terrain shader, set from the Mapping rules group.
+
+## Systems in several files (v117)
+A system spread over several files adds one part per file: `Predator.part('water',{fields:[...],methods:{...}})`. `main.js` makes it with `Predator.partClass(name,key)`.
+- The methods live on the system. The engine's old names forward to them from load (`Predator.forward`), so wrappers that other files put round a method at load keep working.
+- Inside a part, other methods are called through the engine (`this.G.name()`), so those wrappers are never skipped.
+- The fields that only this system writes are its own. A field written by several systems (`dT`, `dScatter`) stays on the engine object.

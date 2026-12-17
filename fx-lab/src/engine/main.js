@@ -35,4 +35,11 @@ const Fauna=Predator.make(FaunaSystem);     /* the living ecosystem: birds or pa
 const Access=Predator.make(AccessSystem);   /* accessibility: text size */
 const Lens=Predator.make(CameraLens);        /* the walking camera and the lens presets */
 const SeaSprayFx=Predator.make(SeaSpray);   /* spray, splashes, marine snow and dive bubbles */
+/* systems spread over several files: each file adds its part (Predator.part); the fields only that system writes live in it, the rest stay on the engine object */
+const WaterSys=Predator.make(Predator.partClass('water','water'));        /* lakes, rivers, falls, the under-water view, the sea probe */
+const TerrainSys=Predator.make(Predator.partClass('terrain','terrain'));  /* heights each frame, editing, relief, the baked ground */
+const RoadSys=Predator.make(Predator.partClass('roads','roads'));         /* roads: graded, meshed, drawn */
+const PhysicsSys=Predator.make(Predator.partClass('physics','physics'));  /* collision queries and moving objects */
+const CameraSys=Predator.make(Predator.partClass('camera','camera'));     /* bookmarks and named places (the rigs and fly camera are still old form) */
+const PlayerSys=Predator.make(Predator.partClass('player','player'));     /* the player: walk, swim, fly, shots */
 Predator.wire(GameEngine);

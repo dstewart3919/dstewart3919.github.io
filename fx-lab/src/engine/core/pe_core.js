@@ -13,11 +13,12 @@
      Predator.freshIf('lighting',fn)                     fn() forgets the system's frame-to-frame memory (history buffers, cached bands), for a repeatable shot
      Predator.keep('core',['time','frameN'])             engine fields saved before a repeatable shot and put back after it
      Predator.expose(engine,system,{old:'new'},{...})    old engine names kept working for a system that has moved its state into its own class
+     Predator.part('water',{fields,methods})           one file's share of a system spread over several files (made by partClass in main.js)
      Predator.report(P)                                  every system with its steps, jobs, passes, and (debug on) the time its steps and jobs took last frame
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='116';   /* stamped by tools/release.py */
+const PE_VERSION='117';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -40,11 +41,20 @@ class PECore {
   fresh(host){ for(const f of this.freshFns) f.fn.call(host); }
   /* The standard form (engine/README.md): engine/main.js makes every system in one list with make(), then wire() hands each one R (every system by its key, the
      scheduler, the old engine object, gl) in init(R). A system reaches the others only through R, so what it depends on is written in one place. */
+  /* a system spread over several files: each file adds its part, Predator.part('water',{fields:[...],methods:{...}}). make() puts the methods on the system;
+     wire() keeps the engine's old names working for them and for the fields (read and written through to the system). The fields start undefined, as before. */
+  part(sys,def){ const P=this.parts||(this.parts={}); (P[sys]||(P[sys]=[])).push(def); this.forward(sys,Object.fromEntries(Object.keys(def.methods).map(m=>[m,m]))); }
+  /* the class for a system made only of parts */
+  partClass(name,key){ return class extends PESystem { static key=key; static needs=[]; constructor(){ super(name,{}); } }; }
   make(Cls){ const s=new Cls(), old=this.systems.get(s.name);
+    for(const d of (this.parts&&this.parts[s.name])||[]) for(const [k,f] of Object.entries(d.methods)) s[k]=f;
     if(old&&old!==s){ /* steps or passes were signed in under this name before the system itself was made: they are its own */ s.steps.push(...old.steps); s.jobs.push(...old.jobs); s.passes.push(...old.passes); s.groups=[...new Set([...s.groups,...old.groups])];
+      if(s.label===s.name&&old.label) s.label=old.label; if(!s.file&&old.file) s.file=old.file; if(Object.prototype.hasOwnProperty.call(old,'isOn')&&s.isOn===PESystem.prototype.isOn) s.isOn=old.isOn;
       for(const L of [this.steps,this.jobs,this.passes,this.busyFns,this.freshFns]) for(const e of L) if(e.sys===old) e.sys=s; }
     this.systems.set(s.name,s); (this.made||(this.made=[])).push(s); return s; }
   wire(engine){ const R=this.R={core:this,engine,gl:typeof gl!=='undefined'?gl:null}; for(const s of this.made||[]) R[s.constructor.key||s.name]=s;
+    for(const s of this.made||[]){ const P=this.parts&&this.parts[s.name]; if(!P) continue; s.R=R; s.G=engine;
+      for(const d of P) this.expose(engine,s,Object.fromEntries((d.fields||[]).map(f=>[f,f])),Object.fromEntries(Object.keys(d.methods).map(m=>[m,m]))); }
     for(const s of this.made||[]){ for(const n of s.constructor.needs||[]) if(!R[n]) throw new Error('system '+s.name+' needs '+n+', which engine/main.js has not made'); if(s.init) s.init(R); } return R; }
   /* a system that keeps its own state: the engine's old names for its fields and methods go on working, read and written through to the system */
   expose(host,sys,fields={},methods={}){ for(const [old,now] of Object.entries(fields)) Object.defineProperty(host,old,{get(){ return sys[now]; },set(v){ sys[now]=v; },configurable:true,enumerable:true});
