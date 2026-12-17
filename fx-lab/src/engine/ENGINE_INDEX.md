@@ -389,17 +389,18 @@ core: the part of ge_render.js that belongs to this system
 - `dispose()` 
 - `frameSetup(X)` 
 
-## `engine/vegetation/render.js` — 2 KB
+## `engine/vegetation/render.js` — 4 KB
 vegetation: the part of ge_render.js that belongs to this system
 
 - `passCull(X)` 
+- `for(const s of V.sets)` 
 
 ## `engine/decals/render.js` — 0 KB
 decals: the part of ge_render.js that belongs to this system
 
 - `passFootprints(X)` 
 
-## `engine/lighting/render.js` — 2 KB
+## `engine/lighting/render.js` — 3 KB
 lighting: the part of ge_render.js that belongs to this system
 
 - `passShadows(X)` 
@@ -598,7 +599,7 @@ Top-level names: `GE_BM_STD`
 - `seed(n)` 
 - `_grab(o,n)` 
 
-## `engine/core/pe_log.js` — 11 KB
+## `engine/core/pe_log.js` — 12 KB
 crash and error log, the Report button and the device report (CrashLog)
 
 - `constructor()` 

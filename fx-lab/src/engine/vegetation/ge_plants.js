@@ -65,7 +65,7 @@ class VegetationSystem extends PESystem { static key='vegetation'; static needs=
         if(i<0||j<0||i>=N||j>=N) continue; if(HW[j*N+i]>eye[1]+dy*t+1){ hit=true; break; } }
       if(!hit) return false; } return true; }
   /* per frame: walk the chunks, drop what the camera cannot see, and sort the rest into near / far / shadow lists */
-  vegCull(P,eye,VP,F){ const V=this.G.veg, sets=V.sets; if(!V.ch||V.queue.length) return; const pl=FXR.planes(VP), st=F.st={chVis:0,chFr:0,chOcc:0,near:0,far:0,culled:0,sh:0}, b=F.bias, shD=P.shadowFar*.9;
+  vegCull(P,eye,VP,F){ const V=this.G.veg, sets=V.sets; if(!V.ch||V.queue.length) return; V.cullN=(V.cullN||0)+1; const pl=FXR.planes(VP), st=F.st={chVis:0,chFr:0,chOcc:0,near:0,far:0,culled:0,sh:0}, b=F.bias, shD=P.shadowFar*.9;
     const maxD=F.cull?[1e9,1e9,420*b+80,260*b+60,150*b+30,1e9]:[1e9,1e9,1e9,1e9,1e9,1e9], lodD=F.lod?[130*b,130*b,70*b,60*b,50*b,50*b]:[1e9,1e9,1e9,1e9,1e9,1e9], sprD=F.lod&&P.treeSprites?[240*b+50,240*b+50,130*b+40]:[1e9,1e9,1e9]; st.spr=0;
     for(const s of sets) for(const va of s.vars) for(const k of va.bk) k.n=0;
     for(let c=0;c<256;c++){ const a=V.ch[c]; if(!a.length) continue; const B=V.box[c], cx=Math.max(B[0],Math.min(eye[0],B[3]))-eye[0], cy=Math.max(B[1],Math.min(eye[1],B[4]))-eye[1], cz=Math.max(B[2],Math.min(eye[2],B[5]))-eye[2], cd=Math.hypot(cx,cy,cz);

@@ -307,7 +307,7 @@ const GE_SET_LIGHT_SHAFTS_AND_SPOT_LIGHTS={ lightPath:{v:GE_LIGHTPATH[0],options
       _note:'Light shafts from the Light Shafts example (screen-space, GPU Gems 3 ch.13) or after NVIDIA Volumetric Lighting (marches the sun shadow maps). The spot light comes from the Volumetric Spotlight example: in third or first person press Light (or L) to step through Flashlight, Volumetric beam and Gobo projector.' };
 
 /* the "Shadows" group of the panel */
-const GE_SET_SHADOWS={ cascades:{v:3,min:0,max:4,step:1,label:'Cascades (0 = off)',keep:true}, shadowFar:[520,60,1500,5,'Shadow distance (m)'], pcf:[1.3,.5,3,.05,'Shadow softness (texels)'], bias:[.3,0,1.5,.01,'Bias (m)'] };
+const GE_SET_SHADOWS={ shadowCull:{v:true,label:'Shadows: each cascade draws only the trees in its own box'}, cascades:{v:3,min:0,max:4,step:1,label:'Cascades (0 = off)',keep:true}, shadowFar:[520,60,1500,5,'Shadow distance (m)'], pcf:[1.3,.5,3,.05,'Shadow softness (texels)'], bias:[.3,0,1.5,.01,'Bias (m)'] };
 
 /* Predator Engine · materials · its settings groups for the panel (split out of the core's one list in v105; GameEngine.schema lists them in panel order, core/core2.js) */
 /* the "Mapping rules" group of the panel */
@@ -369,7 +369,7 @@ const GE_SET_CAR_AND_CAMERA_RIGS={ car:{v:false,label:'Car on the road (the Rig 
 /* Predator Engine · water · its settings groups for the panel (split out of the core's one list in v105; GameEngine.schema lists them in panel order, core/core2.js) */
 /* the "Ocean" group of the panel */
 const GE_SET_OCEAN={ seaModel:{v:GE_SEAS[0],options:GE_SEAS,label:'Sea model (FFT ocean: the sea-state-ocean demo\'s water)'}, seaForce:{v:-1,min:-1,max:12,step:.1,label:'Sea state: Beaufort force 0 (calm) to 12 (hurricane); -1 = from the wind speed',when:P=>P.seaModel===GE_SEAS[1]}, windSpeed:[14,0,30,.5,'Wind speed (m/s): waves, whitecaps, drift'], wind:[40,-180,180,1,'Wind direction (deg)'], boat:{v:false,label:'Patrol boat on the sea (from sea-state-ocean; camera mode "Boat" drives it and turns it on too)'}, props:{v:true,label:'Sea stacks and floating buoys (from sea-state-ocean)'}, spray:{v:true,label:'Spray, splashes and under-water particles',when:P=>P.seaModel===GE_SEAS[1]}, anime:{v:false,label:'Anime look (the sea demo\'s): flat bands, hard glints, ink outlines',when:P=>P.seaModel===GE_SEAS[1]}, waveFloat:{v:true,label:'Shots, the player and cameras ride the waves (off: a flat sea level for the physics)'}, swash:[1,0,3,.05,'Swash and wave run-up on the beach (\u00d7)'],
-      waveH:{v:.3,min:0,max:2,step:.01,label:'Sea wave height at 10 m/s (m)',when:P=>P.seaModel!==GE_SEAS[1]}, waveL:{v:30,min:5,max:90,step:.5,label:'Sea wavelength (m)',when:P=>P.seaModel!==GE_SEAS[1]}, shoreFoam:{v:2,min:0,max:5,step:.05,label:'Shore foam and surf (\u00d7)',when:P=>P.seaModel!==GE_SEAS[1]}, planar:{v:true,label:'Planar reflection of land on the sea',keep:true,when:P=>P.seaModel!==GE_SEAS[1]} };
+      waveH:{v:.3,min:0,max:2,step:.01,label:'Sea wave height at 10 m/s (m)',when:P=>P.seaModel!==GE_SEAS[1]}, waveL:{v:30,min:5,max:90,step:.5,label:'Sea wavelength (m)',when:P=>P.seaModel!==GE_SEAS[1]}, shoreFoam:{v:2,min:0,max:5,step:.05,label:'Shore foam and surf (\u00d7)',when:P=>P.seaModel!==GE_SEAS[1]}, planar:{v:true,label:'Planar reflection of land on the sea',keep:true,when:P=>P.seaModel!==GE_SEAS[1]}, mirrorCoarse:{v:true,label:'Sea mirror: the land in it with a coarser mesh (seen through waves)',when:P=>P.seaModel!==GE_SEAS[1]} };
 
 /* the "Water" group of the panel */
 const GE_SET_WATER={ waterMode:{v:GE_WMODE[0],options:GE_WMODE,label:'Simulation'}, simSteps:{v:3,min:1,max:8,step:1,label:'Sim steps per frame',keep:true}, springRate:[.5,0,3,.01,'Spring flow (\u00d7)'], friction:[.5,0,4,.01,'Flow friction (\u00d7)'], evap:[0,0,5,.01,'Evaporation (\u00d7)'],
@@ -902,7 +902,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='125';   /* stamped by tools/release.py */
+const PE_VERSION='126';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -1607,7 +1607,7 @@ class VegetationSystem extends PESystem { static key='vegetation'; static needs=
         if(i<0||j<0||i>=N||j>=N) continue; if(HW[j*N+i]>eye[1]+dy*t+1){ hit=true; break; } }
       if(!hit) return false; } return true; }
   /* per frame: walk the chunks, drop what the camera cannot see, and sort the rest into near / far / shadow lists */
-  vegCull(P,eye,VP,F){ const V=this.G.veg, sets=V.sets; if(!V.ch||V.queue.length) return; const pl=FXR.planes(VP), st=F.st={chVis:0,chFr:0,chOcc:0,near:0,far:0,culled:0,sh:0}, b=F.bias, shD=P.shadowFar*.9;
+  vegCull(P,eye,VP,F){ const V=this.G.veg, sets=V.sets; if(!V.ch||V.queue.length) return; V.cullN=(V.cullN||0)+1; const pl=FXR.planes(VP), st=F.st={chVis:0,chFr:0,chOcc:0,near:0,far:0,culled:0,sh:0}, b=F.bias, shD=P.shadowFar*.9;
     const maxD=F.cull?[1e9,1e9,420*b+80,260*b+60,150*b+30,1e9]:[1e9,1e9,1e9,1e9,1e9,1e9], lodD=F.lod?[130*b,130*b,70*b,60*b,50*b,50*b]:[1e9,1e9,1e9,1e9,1e9,1e9], sprD=F.lod&&P.treeSprites?[240*b+50,240*b+50,130*b+40]:[1e9,1e9,1e9]; st.spr=0;
     for(const s of sets) for(const va of s.vars) for(const k of va.bk) k.n=0;
     for(let c=0;c<256;c++){ const a=V.ch[c]; if(!a.length) continue; const B=V.box[c], cx=Math.max(B[0],Math.min(eye[0],B[3]))-eye[0], cy=Math.max(B[1],Math.min(eye[1],B[4]))-eye[1], cz=Math.max(B[2],Math.min(eye[2],B[5]))-eye[2], cd=Math.hypot(cx,cy,cz);
@@ -1676,7 +1676,7 @@ Object.assign(GameEngine,{
       uView:{i:view},uBrush:[this.brush[0],this.brush[1],P.brushR,clamp(1.6-bt,0,1)],uPlants:{tex:this.plT},uPlants2:{tex:this.plT2},uClip:{i:0},uClipY:0,uVP:VP,uBake:{i:0},uMac:{tex:RF.dummy2D().tex},uMacD:[0,1,0],uGB:[.35,0],...Predator.shared(this,X,3),uBL:{u4:BL},uNz:{tex:this.noiseTex(),d3:1},uUnder:this.uw&&this.uw.under?1:0,uPom:P.groundPom===GE_POM[2]?0:P.groundPom===GE_POM[1]?1:(F.pomOn?1:0)}; this.pomOn=!!U.uPom; this.swH=U.uSw[0];
     this.nzOn=P.groundNoise===GE_NZ[1]||(P.groundNoise!==GE_NZ[2]&&!this.softGL()); GE_VF=[U.uSpP&&U.uSpP[3]>0?'':'NOSPOT',csR?'':'NOCLOUDSH',this.nzOn?'NZTEX':'',...Predator.flags(this,U,X)].filter(Boolean).join(',');   /* features off for this whole frame: their code is compiled out (see geUse) */
     this.macTick(P,U,fin); this.wxApply(P,U);   /* weather: haze and a dimmer sun */
-    const world=(U2,refl)=>{ geUse(this.p.terrain,U2); gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT); gl.uniform1i(this.p.terrain.u.uMat,14); gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT2); gl.uniform1i(this.p.terrain.u.uMat2,13); gl.activeTexture(gl.TEXTURE0); gl.bindVertexArray(emptyVAO); if(P.onTerrain!==false){ const t=this.gridDraw(stride,refl?this.bucketsVis(FXR.planes(U2.uVP),2):visM,false,LV?this.p.terrain:null,LV); if(!refl) this.tTris=t; } gl.depthMask(true); if(fin) plants(false,U2,refl); };
+    const world=(U2,refl)=>{ geUse(this.p.terrain,U2); gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT); gl.uniform1i(this.p.terrain.u.uMat,14); gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT2); gl.uniform1i(this.p.terrain.u.uMat2,13); gl.activeTexture(gl.TEXTURE0); gl.bindVertexArray(emptyVAO); if(P.onTerrain!==false){ const t=this.gridDraw(refl&&P.mirrorCoarse!==false?Math.min(4,stride*2):stride,refl?this.bucketsVis(FXR.planes(U2.uVP),2):visM,false,LV&&!(refl&&P.mirrorCoarse!==false)?this.p.terrain:null,LV); if(!refl) this.tTris=t; } gl.depthMask(true); if(fin) plants(false,U2,refl); };
     this.pm('setup, ground bake');
     Object.assign(X,{LV,BL,UW,U,world}); },
   /* pass 'final pass' (renderer) */
@@ -1882,6 +1882,20 @@ Object.assign(GameEngine,{
     Object.assign(X,{NC,csm,stride,view,fin,G0,plants,visM,SU}); }
 });
 
+/* Per-cascade culling of the plants' shadow set (trees and bushes). Each sun cascade used to draw every shadow-casting plant in shadow range, so a tree near the camera
+   was drawn three times. Now each cascade gets only the plants inside its own box (sideways: the four side planes; along the light every caster is kept, so a tree
+   between the sun and the box still casts into it). The full list stays on the CPU; the GPU buffer holds the current cascade's share. pl = null puts the full list
+   back (the spot light's shadow uses it). Setting shadowCull. */
+function geVegShadowCull(G,pl){ const V=G.veg; if(!V||!V.sets) return 0; let kept=0;
+  for(const s of V.sets){ if(!s.shadow) continue; for(const va of s.vars){ const b=va.bk[2]; if(!b||!b.arr) continue; if(b.nAll===undefined||b.fresh!==V.cullN) { b.nAll=b.n; b.fresh=V.cullN; }
+      const n=b.nAll; if(!n) continue; let out=b.arr, m=n;
+      if(pl){ const C=va.shC&&va.shC.length>=b.arr.length?va.shC:(va.shC=new Float32Array(b.arr.length)), A=b.arr; m=0;
+        for(let i=0;i<n;i++){ const o=i*8, x=A[o], y=A[o+1], z=A[o+2], H=Math.max(2,A[o+4]*(va.h||8)), r=Math.max(2,H*.6); let inside=true;   /* the tree's box: its height up, 0.6 of it sideways */
+          for(let k=0;k<4;k++){ const p=pl[k], px=p[0]>0?x+r:x-r, py=p[1]>0?y+H:y-1, pz=p[2]>0?z+r:z-r; if(p[0]*px+p[1]*py+p[2]*pz+p[3]<0){ inside=false; break; } }
+          if(inside){ C.set(A.subarray(o,o+8),m*8); m++; } } out=C; }
+      gl.bindBuffer(gl.ARRAY_BUFFER,va.ib[2]); if(m) gl.bufferSubData(gl.ARRAY_BUFFER,0,out,0,m*8); b.n=m; kept+=m; } }
+  return kept; }
+
 /* Predator Engine · decals · from ge_render.js (split by system in v99) */
 Object.assign(GameEngine,{
   /* pass 'footprints' (decals) */
@@ -1895,9 +1909,10 @@ Object.assign(GameEngine,{
     gl.bindFramebuffer(gl.FRAMEBUFFER,this.atlas.fb); gl.viewport(0,0,2048,2048); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.enable(gl.SCISSOR_TEST); if(!this.shC) this.shC=[]; F.shDrawn=0; F.spSh=0;
     for(let i=0;i<NC&&geoOn;i++){ const iv=F.shInt[i]; if(this.shC[i]&&iv>1&&(this.frameN+i)%iv!==0) continue;   /* cached cascade: keep the matrix it was drawn with */
       this.shC[i]=csm.mats[i]; this.atlas.tile(i); gl.scissor((i%2)*1024,(i>>1)*1024,1024,1024); gl.clear(gl.DEPTH_BUFFER_BIT); const ss=F.stride>=2?4:2, M2=Math.floor((N-1)/ss);
-      geUse(this.p.tDepth,{...G0(),uVP:csm.mats[i],uStride:{i:ss},uBendR:0,uBL:{u4:ZBL}}); gl.bindVertexArray(emptyVAO); { const spl=FXR.planes(csm.mats[i]); this.gridDraw(ss,this.bucketsVis(spl,1)); plants(true,{uVP:csm.mats[i],uTime:this.time,uWindK:wk,uWind:P.wind*D},false); this.objDraw(true,{uVP:csm.mats[i]},spl); this.propsDraw(P,{uVP:csm.mats[i]},true); this.vehDraw(P,{uVP:csm.mats[i]},true,i); if(typeof Boat!=='undefined') Boat.draw(this,P,{uVP:csm.mats[i]},true,i); } F.shDrawn++; }
+      geUse(this.p.tDepth,{...G0(),uVP:csm.mats[i],uStride:{i:ss},uBendR:0,uBL:{u4:ZBL}}); gl.bindVertexArray(emptyVAO); { const spl=FXR.planes(csm.mats[i]); this.gridDraw(ss,this.bucketsVis(spl,1)); if(P.shadowCull!==false) F.shPl=(F.shPl||0)+geVegShadowCull(GameEngine,spl); plants(true,{uVP:csm.mats[i],uTime:this.time,uWindK:wk,uWind:P.wind*D},false); this.objDraw(true,{uVP:csm.mats[i]},spl); this.propsDraw(P,{uVP:csm.mats[i]},true); this.vehDraw(P,{uVP:csm.mats[i]},true,i); if(typeof Boat!=='undefined') Boat.draw(this,P,{uVP:csm.mats[i]},true,i); } F.shDrawn++; }
     /* the spot light's shadow: a perspective depth map from the light, in the atlas's fourth tile (free while the sun uses three cascades or fewer). Casters: the plants' shadow set
        and the objects (the ground only receives: it hardly ever stands between a hand-held light and what it lights, and it was half the cost). Kept for a frame when nothing has moved and the camera is still. */
+    if(P.shadowCull!==false&&F.shDrawn) geVegShadowCull(GameEngine,null);   /* the full shadow set back for the spot light and the next frame */
     let SM=null; if(SU.uSpP[3]>0&&P.spotShadow!==false&&NC<4&&geoOn){ const p=SU.uSpP, d=SU.uSpD, ang=Math.acos(d[3]), far=Math.min(90,(P.spotRange??45)*1.4), sig=[p[0],p[1],p[2],d[0],d[1],d[2]].map(v=>v.toFixed(3)).join();
       SM=M4.mul(M4.persp(Math.min(2.6,ang*2+.12),1,.12,far),M4.look([p[0],p[1],p[2]],[p[0]+d[0],p[1]+d[1],p[2]+d[2]],Math.abs(d[1])>.97?[1,0,0]:[0,1,0]));
       if(sig!==this.spSig||!F.still||this.frameN%2===0||(this.balls&&this.balls.length)){ this.spSig=sig; this.atlas.tile(3); gl.scissor(1024,1024,1024,1024); gl.clear(gl.DEPTH_BUFFER_BIT); const spl=FXR.planes(SM);
@@ -3153,6 +3168,8 @@ class CrashLog extends PESystem { static key='log'; static needs=[];
     out.push(`sky: ${P.sky} · sea: ${P.seaModel} · planet ${yes(P.planet)} · plants ${yes(P.plants)} · TAA ${yes(P.taa!==false)} · compressed textures ${yes(G.tx&&G.tx.comp)} · performance ${P.perf}`);
     out.push(`world: ${G.H?'built':'NOT BUILT'} · heights ${G.HW?lo.toFixed(0)+' to '+hi.toFixed(0)+' m':'none'} · size ${r(G.S)} m · water ${G.state||'?'} · still building: ${(G.busy?G.busy():[]).join(', ')||'nothing'}`);
     out.push(`frame ${G.frameN} · ${r(G.pf&&G.pf.fps)} fps · draw calls ${b.calls} · triangles ${b.tris} · textures ${b.texMB} MB`);
+    if(typeof FrameT!=='undefined') out.push(`frame time: ${FrameT.line()}`);   /* what limits the frame rate here (renderer/pe_frametime.js) */
+    if(typeof Costs!=='undefined'){ const C=Costs.last; out.push(C?`cost finder (frame ${C.baseMs} ms, ${C.baseFps} fps at ${C.screen.join('x')}, tier ${C.tier}): `+C.costs.map(c=>`${c.feature} ${c.ms} ms${c.note?' ('+c.note+')':''}`).join(' · '):'cost finder: not run yet (Tweak → Cost finder, keep the camera still about 40 s)'); }
     out.push(`terrain: geometry ${X.geoOn===undefined?'?':X.geoOn?'on':'OFF (island painted only)'} (cover ${X.geoK}) · final view ${yes(X.fin)} · pieces in view ${K.nVis}/256 · grid draws ${K.draws} · detail levels ${yes(G.lvOn)} · parallax ${yes(G.pomOn)} · noise texture ${yes(G.nzOn)} · shader flags ${typeof GE_VF!=='undefined'&&GE_VF||'none'}`);
     { const keep=gl.getParameter(gl.FRAMEBUFFER_BINDING), st=f=>{ if(!f||!f.fb) return 'none'; gl.bindFramebuffer(gl.FRAMEBUFFER,f.fb); const s=gl.checkFramebufferStatus(gl.FRAMEBUFFER); return (s===gl.FRAMEBUFFER_COMPLETE?'ok':'INCOMPLETE 0x'+s.toString(16))+' '+f.w+'x'+f.h; };
       out.push(`buffers: scene (32-bit float${typeof GE_F32LIN!=='undefined'&&!GE_F32LIN?', point-read':''}) ${st(G.g)} · final ${st(G.fin)} · sky ${st(G.skyF)} · mirror ${st(G.pl)} · output ${st(X.out)}`); gl.bindFramebuffer(gl.FRAMEBUFFER,keep); }
@@ -7085,14 +7102,14 @@ class ShaderPrewarm extends PESystem { static key='prewarm'; static needs=[];
    Predator Engine · renderer · cost finder (renderer/pe_costs.js): class CostFinder (Costs). What each feature costs on THIS device, with no GPU timer.
    Phones and consoles (Safari, Edge on Xbox) give no GPU timer, so the frame timer can only say "the GPU is the limit". The cost finder measures it the other
    way: it switches one feature off for a moment, measures the frame time, puts it back, and moves to the next. The difference is what that feature costs
-   here: in milliseconds and in frames per second. Run it with the camera still (it takes about forty seconds) — "costs" or the Cost finder button.
+   here: in milliseconds and in frames per second. Run it with the camera still (it takes about a minute) — "costs" or the Cost finder button.
    The list (GE_COST_LIST) holds the features that can be switched without rebuilding the world: clouds, shadows, the sea mirror, water, plants, light shafts,
    anti-aliasing (TAA), ground parallax, roads, objects, props, the waterfalls, wildlife, weather, the flare. Each is put back exactly as it was.
    Note: a browser shows frames only at the screen's refresh, so on a 60 Hz screen frame times come in steps of 16.7 ms; a saving smaller than a step can read 0.
    ===================================================================== */
-const GE_COST_LIST=[['clouds',{onClouds:false}],['shadows',{onShadows:false}],['sea mirror',{planar:false}],['water',{onWater:false}],['plants and grass',{onPlants:false}],['light shafts',{onShafts:false}],
+const GE_COST_LIST=[['clouds',{onClouds:false}],['shadows',{onShadows:false}],['sea mirror',{planar:false},P=>!P.planar||P.seaModel===GE_SEAS[1]],['water',{onWater:false}],['plants and grass',{onPlants:false}],['light shafts',{onShafts:false}],
   ['anti-aliasing (TAA)',{taa:false}],['ground parallax',{groundPom:'Offset (one step)'}],['roads',{onRoads:false}],['objects',{onObjects:false}],['sea stacks and buoys',{onProps:false}],['waterfalls',{onFalls:false}],
-  ['wildlife',{onWildlife:false}],['weather',{onWeather:false}],['lens flare',{onFlare:false}]];
+  ['wildlife',{onWildlife:false}],['weather',{onWeather:false},P=>!P.weather||P.weather==='Off'],['lens flare',{onFlare:false}]];
 class CostFinder extends PESystem { static key='costs'; static needs=['frametime'];
   constructor(){ super('renderer.costs',{label:'Cost finder: what each feature costs on this device',file:'renderer/pe_costs.js',groups:['Lens (engine)']}); this.run=null; this.last=null; }
   init(R){ this.R=R; const C=this, G=R.engine;
@@ -7106,17 +7123,17 @@ class CostFinder extends PESystem { static key='costs'; static needs=['frametime
   /* the time between frames, as the frame timer sees it */
   frame(G,P,dt){ const R=this.run; if(!R) return; const now=performance.now(), ms=R.t?now-R.t:0; R.t=now; if(!(ms>0&&ms<1500)) return; dt=ms/1000;   /* real time between frames (the step's dt is capped) */
     if(R.hold>0){ R.hold-=dt; return; }   /* wait for the shader pre-warm and the world to go quiet */
-    const settle=Math.max(6,Math.round(.35/Math.max(dt,.004))), meas=Math.max(12,Math.round(.8/Math.max(dt,.004)));
+    const settle=Math.max(8,Math.round(.4/Math.max(dt,.004))), meas=Math.max(30,Math.round(1.6/Math.max(dt,.004)));
     R.n++; if(R.n>settle) R.frames.push(ms); if(R.n<settle+meas) return;
-    const v=R.frames.slice().sort((a,b)=>a-b), med=v[v.length>>1]; R.n=0; R.frames=[];
+    const v=R.frames.slice().sort((a,b)=>a-b), cut=Math.floor(v.length*.1), mid=v.slice(cut,v.length-cut), med=mid.reduce((a,b)=>a+b,0)/Math.max(1,mid.length);   /* a trimmed mean: frames come in refresh steps, so many frames are averaged */ R.n=0; R.frames=[];
     if(R.phase==='base'){ R.base=med; this.next(R); return; }
     if(R.phase==='on'){ R.on=med; R.phase='off'; GE.set(GE_COST_LIST[R.i][1]); return; }   /* the frame with the feature, measured just before: a fair pair even if the device warms up */
     const name=GE_COST_LIST[R.i][0]; R.res.push({feature:name,ms:+(R.on-med).toFixed(1),fps:+(1000/med-1000/R.on).toFixed(1)}); GE.set(R.keep); this.next(R); }
   next(R){ R.i++; R.n=0; R.frames=[]; const P=R.P;
-    while(R.i<GE_COST_LIST.length){ const [name,off]=GE_COST_LIST[R.i]; const same=Object.keys(off).every(k=>P[k]===off[k]); if(!same) break; R.res.push({feature:name,ms:0,fps:0,note:'already off'}); R.i++; }
+    while(R.i<GE_COST_LIST.length){ const [name,off,isOff]=GE_COST_LIST[R.i]; const same=Object.keys(off).every(k=>P[k]===off[k])||(isOff&&isOff(P)); if(!same) break; R.res.push({feature:name,ms:0,fps:0,note:'already off'}); R.i++; }
     if(R.i>=GE_COST_LIST.length){ const out={device:navigator.userAgent.replace(/^Mozilla\/5.0 /,'').slice(0,80),screen:[gl.drawingBufferWidth,gl.drawingBufferHeight],tier:this.R.tiers&&this.R.tiers.now,
         baseMs:+R.base.toFixed(1),baseFps:+(1000/R.base).toFixed(1),costs:R.res.sort((a,b)=>b.ms-a.ms),frame:this.R.frametime.report()};
-      this.last=out; this.run=null; if(R.done) R.done(out); if(typeof PELog!=='undefined') PELog.add('cost finder',JSON.stringify(out.costs.slice(0,6))); return; }
+      this.last=out; this.run=null; if(R.done) R.done(out); return; }   /* the result is in the Report (core/pe_log.js) and on the HUD */
     const [name,off]=GE_COST_LIST[R.i]; R.keep=Object.fromEntries(Object.keys(off).map(k=>[k,P[k]])); R.phase='on'; }
   line(){ const R=this.run; if(R) return `cost finder: ${R.phase==='base'?'measuring the full frame':(R.phase==='on'?'with ':'without ')+GE_COST_LIST[R.i][0]} (${Math.max(0,R.i+1)}/${GE_COST_LIST.length}) — keep the camera still`;
     const L=this.last; if(!L) return ''; return 'costs here (ms of '+L.baseMs+'): '+L.costs.filter(c=>c.ms>.4).slice(0,6).map(c=>`${c.feature} ${c.ms}`).join(' · '); }
