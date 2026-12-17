@@ -50,6 +50,7 @@ const RoadSys=Predator.make(Predator.partClass('roads','roads'));         /* roa
 const PhysicsSys=Predator.make(Predator.partClass('physics','physics'));  /* collision queries and moving objects */
 const CameraSys=Predator.make(Predator.partClass('camera','camera'));     /* bookmarks and named places (the rigs and fly camera are still old form) */
 const PlayerSys=Predator.make(Predator.partClass('player','player'));
-const FxSys=Predator.make(Predator.partClass('effects','effects'));       /* the effect object (particles and screen-space effects to join it) */     /* the player: walk, swim, fly, shots */
+const FxSys=Predator.make(Predator.partClass('effects','effects'));
+const GuiSys=Predator.make(Predator.partClass('gui','gui'));              /* the read-out and the player overlay */       /* the effect object (particles and screen-space effects to join it) */     /* the player: walk, swim, fly, shots */
 Predator.wire(GameEngine);
 if(typeof GE!=='undefined') GE.uniforms=()=>Predator.uniformReport();   /* who gives which shared uniforms and shader flags */

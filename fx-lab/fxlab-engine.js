@@ -902,7 +902,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='131';   /* stamped by tools/release.py */
+const PE_VERSION='132';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -1967,12 +1967,13 @@ Object.assign(GameEngine,{
 });
 
 /* Predator Engine · gui · from ge_render.js (split by system in v99) */
-Object.assign(GameEngine,{
+/* the read-out after the passes (v132): a part of the gui system; its own state (stat, statT, planetInfo) lives in the system, everything else is reached through the engine (this.G) */
+Predator.part('gui',{fields:["stat", "statT", "planetInfo"],methods:{
   /* after the passes: the read-out (gui) */
-  frameEnd(X){ const {P,PN,alt,volK,geoOn,F,skyMode,NC}=X; this.pmEnd(); if(PE_DEBUG&&(this.time-(this.statT??-9)>.25||(this.prof&&this.prof.on))){ this.statT=this.time;   /* the read-out text: only with the debug switch on, rebuilt four times a second, not every frame */
-    const vc=this.veg.cnt; this.planetInfo=PN?`planet ${P.planetR} km, camera ${alt<2000?Math.round(alt)+' m':(alt/1000).toFixed(1)+' km'} up${geoOn?'':', island painted (too far for its geometry)'}${volK<1&&volK>0?', clouds handing over':''}`:''; this.stat=`water: ${this.state} \u00b7 ${this.simPasses} sim passes/frame \u00b7 ${this.veg.queue.length?'growing plants '+(this.veg.total-this.veg.queue.length)+'/'+this.veg.total:(vc[0]+vc[1])+' trees, '+vc[2]+' bushes, '+vc[3]+' sea plants, '+vc[4]+' grass clumps'} · ${NC} cascades · ${skyMode===0?'volumetric clouds':'skybox'}`; if(GE_WX[P.weather]) this.stat+=' || weather '+P.weather+' \u00b7 '+(this.wxN||0)+' particles'; if(this.prof&&this.prof.res) this.stat+=' || pass times (ms, '+this.prof.n+' frames): '+this.prof.res; if(P.perfHud&&F.st){ const t=F.st, w=F.why; this.stat+=` || perf ${P.perf.split(' ')[0]} ${Math.round(F.fps)} fps \u00b7 tier ${this.tierNow||'?'} \u00b7 frustum ${F.frustum?'on':'off'} \u00b7 occlusion ${w.occl||(F.occl?'on':'off')} \u00b7 depth pre-pass ${w.pre||(F.prepass?'on':'off')} \u00b7 sea mirror ${F.planar?'on':'off'} \u00b7 terrain mesh ${this.lvOn?'by detail level, '+Math.round((this.tTris||0)/1000)+'k triangles':'1/'+F.stride} \u00b7 ground parallax ${this.pomOn?'occlusion':'offset'}${this.nzOn?', noise texture':''} \u00b7 shadows ${F.shDrawn}/${NC} redrawn${this.spOn?(F.spSh?' + spot light':' + spot light (kept)'):''} \u00b7 clouds ${F.csSkip?'reused':'drawn'} \u00b7 detail ${Math.round(F.bias*100)}% | chunks ${t.chVis} seen, ${t.chFr} outside view, ${t.chOcc} hidden | plants ${t.near} near, ${t.far} far, ${t.spr||0} sprites, ${t.culled} skipped, ${F.draws} draws`; } } },
+  frameEnd(X){ const {P,PN,alt,volK,geoOn,F,skyMode,NC}=X; this.G.pmEnd(); if(PE_DEBUG&&(this.G.time-(this.statT??-9)>.25||(this.G.prof&&this.G.prof.on))){ this.statT=this.G.time;   /* the read-out text: only with the debug switch on, rebuilt four times a second, not every frame */
+    const vc=this.G.veg.cnt; this.planetInfo=PN?`planet ${P.planetR} km, camera ${alt<2000?Math.round(alt)+' m':(alt/1000).toFixed(1)+' km'} up${geoOn?'':', island painted (too far for its geometry)'}${volK<1&&volK>0?', clouds handing over':''}`:''; this.stat=`water: ${this.G.state} \u00b7 ${this.G.simPasses} sim passes/frame \u00b7 ${this.G.veg.queue.length?'growing plants '+(this.G.veg.total-this.G.veg.queue.length)+'/'+this.G.veg.total:(vc[0]+vc[1])+' trees, '+vc[2]+' bushes, '+vc[3]+' sea plants, '+vc[4]+' grass clumps'} · ${NC} cascades · ${skyMode===0?'volumetric clouds':'skybox'}`; if(GE_WX[P.weather]) this.stat+=' || weather '+P.weather+' \u00b7 '+(this.G.wxN||0)+' particles'; if(this.G.prof&&this.G.prof.res) this.stat+=' || pass times (ms, '+this.G.prof.n+' frames): '+this.G.prof.res; if(P.perfHud&&F.st){ const t=F.st, w=F.why; this.stat+=` || perf ${P.perf.split(' ')[0]} ${Math.round(F.fps)} fps \u00b7 tier ${this.G.tierNow||'?'} \u00b7 frustum ${F.frustum?'on':'off'} \u00b7 occlusion ${w.occl||(F.occl?'on':'off')} \u00b7 depth pre-pass ${w.pre||(F.prepass?'on':'off')} \u00b7 sea mirror ${F.planar?'on':'off'} \u00b7 terrain mesh ${this.G.lvOn?'by detail level, '+Math.round((this.G.tTris||0)/1000)+'k triangles':'1/'+F.stride} \u00b7 ground parallax ${this.G.pomOn?'occlusion':'offset'}${this.G.nzOn?', noise texture':''} \u00b7 shadows ${F.shDrawn}/${NC} redrawn${this.G.spOn?(F.spSh?' + spot light':' + spot light (kept)'):''} \u00b7 clouds ${F.csSkip?'reused':'drawn'} \u00b7 detail ${Math.round(F.bias*100)}% | chunks ${t.chVis} seen, ${t.chFr} outside view, ${t.chOcc} hidden | plants ${t.near} near, ${t.far} far, ${t.spr||0} sprites, ${t.culled} skipped, ${F.draws} draws`; } } },
   hud(){ return this.stat||''; }
-});
+}});
 
 /* Predator Engine · renderer · from ge_render.js (split by system in v99) */
 RenderLab.name='Render Lab (city sandbox)'; CATEGORIES['Light & Shadow'].push('renderlab');
@@ -4117,9 +4118,10 @@ Predator.part('physics',{fields:["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_v3"
 }});
 
 /* Predator Engine · gui · from new_effects67.js (split by system in v99) */
-Object.assign(GameEngine,{
+/* the player overlay (v132): a part of the gui system; its own state (_uiT) lives in the system, everything else is reached through the engine (this.G) */
+Predator.part('gui',{fields:["_uiT"],methods:{
   /* ---------- controls on screen ---------- */
-  playUI(on){ const old=document.getElementById('gePlayUI'); if(old) old.remove(); if(this._uiT){ clearInterval(this._uiT); this._uiT=0; } const Y=this.ply, fly=on==='fly'; Y.stick=[0,0]; Y.jump=Y.fire=Y.fast=Y.slow=false; if(!on) return;
+  playUI(on){ const old=document.getElementById('gePlayUI'); if(old) old.remove(); if(this._uiT){ clearInterval(this._uiT); this._uiT=0; } const Y=this.G.ply, fly=on==='fly'; Y.stick=[0,0]; Y.jump=Y.fire=Y.fast=Y.slow=false; if(!on) return;
     const root=document.createElement('div'); root.id='gePlayUI'; root.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:30;font:600 13px system-ui,-apple-system,sans-serif;color:#fff;user-select:none;-webkit-user-select:none';
     const mk=(css,label)=>{ const d=document.createElement('div'); d.style.cssText='position:absolute;pointer-events:auto;touch-action:none;display:flex;align-items:center;justify-content:center;border-radius:999px;background:rgba(18,20,26,.5);border:1px solid rgba(255,255,255,.22);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);'+css; if(label) d.textContent=label; root.appendChild(d); return d; };
     const pad=mk('left:22px;bottom:118px;width:124px;height:124px;'), nub=document.createElement('div'); nub.style.cssText='width:52px;height:52px;border-radius:50%;background:rgba(255,255,255,.3);border:1px solid rgba(255,255,255,.5);pointer-events:none'; pad.appendChild(nub);
@@ -4131,13 +4133,13 @@ Object.assign(GameEngine,{
     hold(mk('right:112px;bottom:112px;width:62px;height:62px;','Jump'),v=>{ Y.jump=v; });
     const run=mk('right:34px;bottom:208px;width:62px;height:62px;','Run'); run.addEventListener('pointerdown',e=>{ Y.run=!Y.run; run.style.background=Y.run?'rgba(255,122,26,.75)':'rgba(18,20,26,.5)'; e.preventDefault(); }); if(Y.run) run.style.background='rgba(255,122,26,.75)';
     const lb=mk('right:118px;bottom:190px;width:56px;height:56px;',GameEngine.spotLabel(state.game_engine.fx)); GameEngine.spotBtn=lb; lb.addEventListener('pointerdown',e=>{ e.preventDefault(); GameEngine.spotNext(state.game_engine.fx); }); }   /* the spot light: Off, Torch, Beam, Gobo */
-    const exit=mk('left:50%;top:58px;transform:translateX(-50%);padding:7px 14px;','Orbit camera'); exit.addEventListener('pointerdown',e=>{ e.preventDefault(); this.playToggle(state.game_engine.fx); });
+    const exit=mk('left:50%;top:58px;transform:translateX(-50%);padding:7px 14px;','Orbit camera'); exit.addEventListener('pointerdown',e=>{ e.preventDefault(); this.G.playToggle(state.game_engine.fx); });
     const tip=mk('left:50%;bottom:74px;transform:translateX(-50%);padding:5px 12px;border:none;background:rgba(18,20,26,.35);font-weight:500;font-size:11.5px;white-space:nowrap;pointer-events:none;',fly?'Drag or stick to steer · pinch for speed · double-tap: next mode':'Drag to look · stick to move · double-tap: next mode'); setTimeout(()=>tip.remove(),6000);
-    document.body.appendChild(root); this._uiT=setInterval(()=>{ if(typeof cur==='undefined'||cur!==GameEngine){ Y.on=false; Y.fly=false; Y.ui=''; this.camUp=null; this.playUI(false); } },600);
+    document.body.appendChild(root); this._uiT=setInterval(()=>{ if(typeof cur==='undefined'||cur!==GameEngine){ Y.on=false; Y.fly=false; Y.ui=''; this.G.camUp=null; this.G.playUI(false); } },600);
     if(!window.__geKeys){ window.__geKeys=1; const ok=e=>typeof cur!=='undefined'&&cur===GameEngine&&GameEngine.ply&&(GameEngine.ply.on||GameEngine.ply.fly)&&!/INPUT|SELECT|TEXTAREA/.test((e.target||{}).tagName||'');
       window.addEventListener('keydown',e=>{ if(!ok(e)) return; if(e.code==='Escape'){ GameEngine.playToggle(state.game_engine.fx); return; } if(e.code==='KeyL'){ GameEngine.spotNext(state.game_engine.fx); return; } GameEngine.ply.keys.add(e.code); if(e.code==='Space'||e.code.startsWith('Arrow')) e.preventDefault(); });
       window.addEventListener('keyup',e=>{ if(GameEngine.ply) GameEngine.ply.keys.delete(e.code); }); window.addEventListener('blur',()=>{ if(GameEngine.ply) GameEngine.ply.keys.clear(); }); } }
-});
+}});
 
 /* Predator Engine · player · from new_effects67.js (split by system in v99) */
 /* hooks into the engine: the play layer rides on its update, input, world generation and read-out */
@@ -7421,7 +7423,8 @@ const RoadSys=Predator.make(Predator.partClass('roads','roads'));         /* roa
 const PhysicsSys=Predator.make(Predator.partClass('physics','physics'));  /* collision queries and moving objects */
 const CameraSys=Predator.make(Predator.partClass('camera','camera'));     /* bookmarks and named places (the rigs and fly camera are still old form) */
 const PlayerSys=Predator.make(Predator.partClass('player','player'));
-const FxSys=Predator.make(Predator.partClass('effects','effects'));       /* the effect object (particles and screen-space effects to join it) */     /* the player: walk, swim, fly, shots */
+const FxSys=Predator.make(Predator.partClass('effects','effects'));
+const GuiSys=Predator.make(Predator.partClass('gui','gui'));              /* the read-out and the player overlay */       /* the effect object (particles and screen-space effects to join it) */     /* the player: walk, swim, fly, shots */
 Predator.wire(GameEngine);
 if(typeof GE!=='undefined') GE.uniforms=()=>Predator.uniformReport();   /* who gives which shared uniforms and shader flags */
 
