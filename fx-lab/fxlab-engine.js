@@ -184,7 +184,15 @@ const GE_SPOTS=['Off','Flashlight','Volumetric beam','Gobo projector'];
 const GE_GOBOS=['Leaves','Window','Fan'];
 /* the spot light, shared by every lit surface shader (appended to GE_COMMON; the passes that draw it are in ge_lights.js): uSpP = position, on | uSpD = direction, cos of the cone | uSpK = edge softness, pattern,
    pattern turn, tan of the cone | uSpC = colour x power */
+const GE_LAMP_MAX=8;
+const GE_LAMP_GLSL=`
+  uniform vec4 uLamp[${GE_LAMP_MAX*3}]; uniform int uLampN;
+  /* the local lights: per light, uLamp[3i] = position, reach; uLamp[3i+1] = colour x power; uLamp[3i+2] = spot direction, cos of the half angle (-2 = a point light) */
+  vec3 geLamps(vec3 p,vec3 n){ vec3 s=vec3(0.); for(int i=0;i<${GE_LAMP_MAX};i++){ if(i>=uLampN) break; vec4 a=uLamp[i*3]; vec3 d=a.xyz-p; float dd=dot(d,d); if(dd>a.w*a.w) continue;
+      float dl=sqrt(dd); vec3 L=d/dl; float nl=max(dot(n,L),0.); if(nl<=0.) continue; vec4 sd=uLamp[i*3+2]; float k=sd.w<-1.5?1.:smoothstep(sd.w,sd.w+(1.-sd.w)*.35,dot(-L,sd.xyz));
+      float fall=1.-smoothstep(a.w*.6,a.w,dl); s+=uLamp[i*3+1].rgb*nl*k*fall/(dd+.3); } return s; }`;
 const GE_SPOT_GLSL=`
+  ${GE_LAMP_GLSL}
   uniform vec4 uSpP,uSpD,uSpK; uniform vec3 uSpC; uniform mat4 uSpM; uniform float uSpSh;
   /* the spot light's shadow: a perspective depth map seen from the light, kept in the shadow atlas's fourth tile (uSpM = its matrix, uSpSh = drawn this frame).
      taps 4 = smooth edge for lit surfaces, 1 = one filtered read for the beam's steps */
@@ -200,13 +208,15 @@ const GE_SPOT_GLSL=`
     if(uSpK.y<2.5){ vec2 g=abs(fract(q*1.6+.5)-.5); return smoothstep(.04,.07,g.x)*smoothstep(.04,.07,g.y)*step(r,1.05); }
     float an=atan(q.y,q.x); return 1.-max(smoothstep(.3,.45,sin(an*3.))*step(r,.95),step(r,.1)); }
   /* light falling on a surface at p with normal n, with its shadow (the point is pushed out along the normal by a few shadow texels, which grow with distance) */
-  vec3 geSpot(vec3 p,vec3 n){
+  vec3 geSpot1(vec3 p,vec3 n){
 #ifdef GE_NOSPOT
     return vec3(0.);
 #endif
     if(uSpP.w<.5) return vec3(0.); vec3 d=uSpP.xyz-p; float dl=length(d); vec3 L=d/dl;
     float sp=smoothstep(uSpD.w,uSpD.w+uSpK.x,dot(-L,uSpD.xyz)), nl=max(dot(n,L),0.); if(sp*nl<=0.) return vec3(0.);
-    return uSpC*sp*nl*geGobo(-L)/(dl*dl+.3)*geSpotSh(p+n*(.025+.004*dl),4); }`;
+    return uSpC*sp*nl*geGobo(-L)/(dl*dl+.3)*geSpotSh(p+n*(.025+.004*dl),4); }
+  /* all the local light on a surface: the flashlight and the lamps (lighting/pe_lamps.js) */
+  vec3 geSpot(vec3 p,vec3 n){ return geSpot1(p,n)+geLamps(p,n); }`;
 
 const GE_COMMON=`
   ${GE_UW}
@@ -272,7 +282,7 @@ const GE_SET_TOOL={ uiText:[1,.7,2,.05,'Text size of the panel and readouts (\u0
 
 /* Predator Engine · lighting · its settings groups for the panel (split out of the core's one list in v105; GameEngine.schema lists them in panel order, core/core2.js) */
 /* the "Light shafts and spot lights" group of the panel */
-const GE_SET_LIGHT_SHAFTS_AND_SPOT_LIGHTS={ shafts:{v:GE_SHAFTS[2],options:GE_SHAFTS,label:'Sun light shafts'}, shaftI:[.8,0,4,.05,'Shafts: strength (\u00d7)'], shaftSteps:[16,6,32,1,'Shafts: march steps (volumetric)'],
+const GE_SET_LIGHT_SHAFTS_AND_SPOT_LIGHTS={ lamps:{v:true,label:'Local lights: car headlights, buoy lamps'}, lampPower:[1,0,4,.05,'Local lights: power (\u00d7)'], lampSprites:{v:true,label:'Local lights: a small glow on each light (shows in reflections)'}, shafts:{v:GE_SHAFTS[2],options:GE_SHAFTS,label:'Sun light shafts'}, shaftI:[.8,0,4,.05,'Shafts: strength (\u00d7)'], shaftSteps:[16,6,32,1,'Shafts: march steps (volumetric)'],
       shaftDist:[160,30,600,10,'Shafts: reach (m, volumetric)'], shaftG:[.72,0,.95,.01,'Shafts: forward scattering (g)'],
       spot:{v:GE_SPOTS[0],options:GE_SPOTS,label:'Player spot light (third and first person)'}, spotShadow:{v:true,label:'Spot light casts shadows (a depth map from the light; shares the sun shadow map, so up to 3 sun cascades)',when:P=>P.spot!=='Off'}, spotPower:[80,0,400,5,'Spot: power'], spotAngle:[1,.4,2.5,.05,'Spot: cone width (\u00d7)'],
       spotFog:[.5,0,3,.05,'Spot: dust in the beam'], spotDust:[.7,0,1,.01,'Spot: dust variation'], spotRange:[45,10,120,1,'Spot: beam reach (m)'],
@@ -867,7 +877,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='118';   /* stamped by tools/release.py */
+const PE_VERSION='119';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -1630,7 +1640,7 @@ Object.assign(GameEngine,{
   passSetup(X){ const {P,D,RF,L,sunC,ambS,ambG,fogC,eye,fov,aspect,zoom,PN,cam,Rp,atmK,geoOn,VP,F,skyMode,csR,HW2,ck,cwind,wk,NC,csm,stride,view,fin,G0,plants,visM,SU,SM}=X; const bt=this.time-this.brush[2], ID4=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
     const lb=P.meshRes==='Half (128)'?1:0, LV=F.tlod!==false&&P.meshLod!==false&&geoOn?this.meshLod(P,eye,fov,lb):null, BL=LV?this.bk.lvU:ZBL; this.lvOn=!!LV;   /* terrain detail levels per bucket (null: one spacing for all) */
     const UW=this.uwU(P,eye), ocU=(typeof OcSurf!=='undefined'&&geoOn&&OcSurf.active(P))?OcSurf.light(L,sunC,ambS):{uOcOn:0,uAnime:0};   /* the ocean surface on: every shader lights what is under water the sea demo's way */
-    const U={...G0(),...SU,...this.oceanU(P),...UW,...ocU,uSpM:SM||ID4,uSpSh:SM?1:0,uWx:{tex:csR?CloudSurf.tWeather:RF.dummy2D().tex},uCSp:[ck,P.cloudShadow,P.coverage],...this.cloudShadowU(P,csR,L,HW2,ck,cwind),uCSo:[cwind*Math.cos(.336),cwind*Math.sin(.336)],...this.mats(P),...FXR.csmU(this.atlas,{mats:this.shC,splits:csm.splits},NC,P.pcf,ID4),uLodD:F.shaderLod,uTS:this.texScale(P),uSw:this.swashU(P,wk,D),uSh:this.Sh.read,uStride:{i:stride},uEye:eye,uCamF:cam.f,uCR:cam.r,uCU:cam.u,uAspect:aspect,uZoom:zoom,uSunL:L,uSunC:sunC,uAmbS:ambS,uAmbG:ambG,uFogC:fogC,uFog:P.fog*.0012*(1-atmK),uFogH:PN?P.hazeH:0,uBendR:Rp,
+    const U={...G0(),...SU,...this.oceanU(P),...UW,...ocU,uSpM:SM||ID4,uSpSh:SM?1:0,...(typeof LightMgr!=='undefined'?LightMgr.u(this,P):{uLampN:{i:0}}),uWx:{tex:csR?CloudSurf.tWeather:RF.dummy2D().tex},uCSp:[ck,P.cloudShadow,P.coverage],...this.cloudShadowU(P,csR,L,HW2,ck,cwind),uCSo:[cwind*Math.cos(.336),cwind*Math.sin(.336)],...this.mats(P),...FXR.csmU(this.atlas,{mats:this.shC,splits:csm.splits},NC,P.pcf,ID4),uLodD:F.shaderLod,uTS:this.texScale(P),uSw:this.swashU(P,wk,D),uSh:this.Sh.read,uStride:{i:stride},uEye:eye,uCamF:cam.f,uCR:cam.r,uCU:cam.u,uAspect:aspect,uZoom:zoom,uSunL:L,uSunC:sunC,uAmbS:ambS,uAmbG:ambG,uFogC:fogC,uFog:P.fog*.0012*(1-atmK),uFogH:PN?P.hazeH:0,uBendR:Rp,
       uSea:0,uSeaOn:this.baseWater?1:0,uBias:P.bias,uExp:P.exposure,uSkyF:this.skyF,uSkyMode:{i:skyMode},uBeachH:P.beachH,uMacro:[P.macroVar??.5,P.glints??.6],uRockS:P.rockSlope,uRel:{tex:this.relT},uRelM:{tex:this.relMT},uRelK:P.relief,uRelO:P.occlusion,uRelS:P.scree,uSnowH:P.snowH,uBlend:P.blend,uBlendN:P.blendN,uSteep:{i:P.steepRock?1:0},uHB:P.texBlend,uBump:P.texBump,uNrm:P.texNormal,uPar:P.parallax,uWetI:P.wet,uCaust:P.caustics,
       uView:{i:view},uBrush:[this.brush[0],this.brush[1],P.brushR,clamp(1.6-bt,0,1)],uPlants:{tex:this.plT},uPlants2:{tex:this.plT2},uClip:{i:0},uClipY:0,uVP:VP,uBake:{i:0},uMac:{tex:RF.dummy2D().tex},uMacD:[0,1,0],uGB:[.35,0],...this.prU(P),uBL:{u4:BL},uNz:{tex:this.noiseTex(),d3:1},uUnder:this.uw&&this.uw.under?1:0,uPom:P.groundPom===GE_POM[2]?0:P.groundPom===GE_POM[1]?1:(F.pomOn?1:0)}; this.pomOn=!!U.uPom; this.swH=U.uSw[0];
     this.nzOn=P.groundNoise===GE_NZ[1]||(P.groundNoise!==GE_NZ[2]&&!this.softGL()); GE_VF=[U.uSpP&&U.uSpP[3]>0?'':'NOSPOT',csR?'':'NOCLOUDSH',U.uFD?'FFTSEA':'',U.uPr?'PRINTS':'',this.nzOn?'NZTEX':''].filter(Boolean).join(',');   /* features off for this whole frame: their code is compiled out (see geUse) */
@@ -6677,6 +6687,76 @@ class GLStateCache extends PESystem { static key='glstate'; static needs=[];
 }
 
 /* =====================================================================
+   Predator Engine · lighting · light manager (lighting/pe_lights.js): class LightManager (LightMgr). Every light that is not the sun, the moon or the flashlight.
+   Systems make lights here and never touch a shader:
+     const h=LightMgr.add({p:[x,y,z], c:[r,g,b], r:12})        a point light that stays until h.remove(); h.set({p:...}) moves or changes it
+     LightMgr.add({type:'spot', p, d:[dx,dy,dz], cone:.9, c, r})   a spot light (cone = cos of the half angle)
+     LightMgr.put('vehicles',[{...},{...}])                       lights that one system hands over again every frame (headlights)
+   Each light also has:  mode 'auto' (default) | 'deferred' | 'forward'     sprite: glow size in metres (0 = none; default .25 for lamps)
+   How a light is drawn (the hybrid):
+     forward:  the GE_LAMP_MAX lights that matter most to the view go to every lit surface through the shared uniforms (geSpot() adds them; GE_LAMP_GLSL in
+               core/core.js). Best for a few strong lights (headlights): exact on every surface, in reflections, under water.
+     deferred: lights drawn as screen passes over the scene buffer, each paying only for the pixels it reaches — for many small lights. Until the deferred pass is
+               in (next step on the checklist), 'deferred' and 'auto' lights share the forward slots, the strongest first.
+     sprite:   every light can draw a small glow where it is. The glow is drawn into the scene before the water, so the water's reflections and refraction show
+               it even for lights too many or too far to light the surfaces — the cheap way for thousands of lights to show in reflections.
+   Lights given now: the car's headlights (vehicles), the buoys' blinking lamps (props). Test: command "lights.test 40" scatters 40 coloured lamps round the camera,
+   "lights.test 0" takes them away. Settings: lamps, lampPower, lampSprites. Command: lights.
+   ===================================================================== */
+const GEL_SPR_VS=`#version 300 es
+  precision highp float; uniform mat4 uVP; uniform vec3 uCR,uCU; in vec4 aP; in vec4 aC; ${GE_BEND} out vec2 vQ; out vec3 vC; out vec3 vW;
+  void main(){ int v=gl_VertexID; vec2 q=vec2(v==1||v==4||v==5?1.:-1.,v==2||v==3||v==5?1.:-1.); vQ=q; vC=aC.rgb; vec3 w=aP.xyz+(uCR*q.x+uCU*q.y)*aP.w; vW=w; gl_Position=uVP*vec4(geBend(w),1.); }`;
+const GEL_SPR_FS=()=>GE_HEAD+`in vec2 vQ; in vec3 vC; in vec3 vW; layout(location=0) out vec4 o0; ${GE_COMMON}
+  void main(){ float r2=dot(vQ,vQ); if(r2>1.) discard; float k=exp(-r2*5.)+.25*exp(-r2*1.6); float dist=length(vW-uEye); o0=vec4(vC*k*uExp*exp(-uFog*dist),1.); }`;
+class LightManager extends PESystem { static key='lights'; static needs=[];
+  constructor(){ super('lighting.lights',{label:'Light manager: point and spot lights, glows',file:'lighting/pe_lights.js',groups:['Light shafts and spot lights'],isOn:P=>P.lamps!==false});
+    this.by=new Map(); this.kept=new Set(); this.arr=new Float32Array(GE_LAMP_MAX*12); this.n=0; this.cand=0; this.sprN=0; this.spr=null; this.prog=null; this.failed=''; this.test=[]; }
+  init(R){ this.R=R; const S=this;
+    Predator.step('lighting.lights','lights from the car and the buoys',function(dt,t,P){ S.gather(this,P); },108);
+    Object.assign(GameEngine,{ passLightSprites(X){ S.drawSprites(this,X); } });
+    Predator.pass({fn:'passLightSprites',sys:'lighting.lights',label:'light glows',reads:'P g geoOn',makes:'',at:106});
+    R.commands.on('lights',()=>this.report(),'the lights this frame: how many, which way drawn');
+    R.commands.on('lights.test',n=>this.testLights(+n||0),'lights.test <n>: scatter n coloured lamps round the camera (0 = take them away)');
+    GE.lights=()=>this.report(); }
+  add(def){ const L={type:'point',mode:'auto',sprite:.25,...def}, M=this; this.kept.add(L); return {light:L,set(o){ Object.assign(L,o); return this; },remove(){ M.kept.delete(L); }}; }
+  put(owner,list){ if(list&&list.length) this.by.set(owner,list); else this.by.delete(owner); }
+  testLights(n){ for(const h of this.test) h.remove(); this.test=[]; const G=this.R.engine, e=G.eye||[0,0,0];
+    for(let i=0;i<n;i++){ const a=i*2.39996, r=6+Math.sqrt(i)*7, x=e[0]+Math.cos(a)*r, z=e[2]+Math.sin(a)*r, h=G.hAt?G.hAt(x,z):0, hue=(i*.137)%1, c=[0,1,2].map(j=>.5+.5*Math.cos(6.2832*(hue+j/3)));
+      this.test.push(this.add({p:[x,Math.max(h,G.baseWater?0:-1e9)+1.2,z],c:c.map(v=>v*40),r:10,sprite:.6})); }
+    return {made:n}; }
+  /* the lights the systems here give each frame (a system can also call put() or add() itself) */
+  gather(G,P){ const dark=Math.max(0,Math.min(1,(.18-(G.sunEl??1))/.22)), k=P.lampPower??1, t=G.time||0;
+    const V=this.R.vehicles, C=V&&V.sim, car=V&&V.car;
+    if(C&&car&&C.f&&V.isOn(P)){ const f=C.f,u=C.u,l=C.l, base=[0,1,2].map(i=>C.pos[i]+f[i]*2.1+u[i]*.75), d=[0,1,2].map(i=>f[i]-u[i]*.08), pw=520*k*(.15+.85*dark);
+      this.put('vehicles',[-1,1].map(s=>({type:'spot',mode:'forward',p:[0,1,2].map(i=>base[i]+l[i]*.72*s),c:[pw,pw*.95,pw*.82],r:45,d,cone:Math.cos(.42),sprite:.18}))); } else this.put('vehicles',null);
+    const pr=this.R.props, st=pr&&pr.st;
+    if(st&&st.buoys&&st.buoys.length&&G.baseWater&&dark>0&&t%4<.35) this.put('props',st.buoys.map(b=>({p:[b[0],3.4,b[1]],c:[22*k*dark,20*k*dark,15*k*dark],r:14,sprite:.22}))); else this.put('props',null); }
+  each(f){ for(const L of this.by.values()) for(const l of L) f(l); for(const l of this.kept) f(l); }
+  /* the shared uniforms for this frame: the GE_LAMP_MAX lights that matter most to the camera (forward first, then the strongest of the rest) */
+  u(G,P){ if(P.lamps===false) return {uLampN:{i:0}}; const e=G.eye||[0,0,0], all=[];
+    this.each(l=>{ const dx=l.p[0]-e[0], dy=l.p[1]-e[1], dz=l.p[2]-e[2], dd=dx*dx+dy*dy+dz*dz, far=l.r+250; if(dd>far*far) return; all.push([(l.mode==='forward'?1e9:0)+(l.c[0]+l.c[1]+l.c[2])/(dd+l.r*l.r),l]); });
+    this.cand=all.length; if(!all.length){ this.n=0; return {uLampN:{i:0}}; }
+    all.sort((a,b)=>b[0]-a[0]); const n=this.n=Math.min(GE_LAMP_MAX,all.length), A=this.arr; A.fill(0);
+    for(let i=0;i<n;i++){ const l=all[i][1], o=i*12; A[o]=l.p[0]; A[o+1]=l.p[1]; A[o+2]=l.p[2]; A[o+3]=l.r; A[o+4]=l.c[0]; A[o+5]=l.c[1]; A[o+6]=l.c[2];
+      if(l.type==='spot'&&l.d){ const m=Math.hypot(l.d[0],l.d[1],l.d[2])||1; A[o+8]=l.d[0]/m; A[o+9]=l.d[1]/m; A[o+10]=l.d[2]/m; A[o+11]=l.cone??.9; } else A[o+11]=-2; }
+    return {uLamp:{v4:A},uLampN:{i:n}}; }
+  /* every light's glow, one instanced draw, added into the scene before the water (so reflections show it); the scene's distance channel is left as it is */
+  drawSprites(G,X){ const {P,g,geoOn,VP,U}=X; this.sprN=0; if(!geoOn||!g||P.lamps===false||P.lampSprites===false) return; const L=[]; this.each(l=>{ if(l.sprite>0) L.push(l); }); if(!L.length) return;
+    if(!this.prog&&!this.failed){ try{ this.prog=geProgram(GEL_SPR_FS(),GEL_SPR_VS); }catch(e){ this.failed=String(e&&e.message||e).slice(0,500); if(typeof PELog!=='undefined') PELog.add('light glow shader',this.failed); } }
+    if(!this.prog) return;
+    if(!this.spr){ const vao=gl.createVertexArray(), b=gl.createBuffer(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER,b);
+      for(const [i,o] of [[0,0],[1,16]]){ gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i,4,gl.FLOAT,false,32,o); gl.vertexAttribDivisor(i,1); } gl.bindVertexArray(null); this.spr={vao,b,cap:0,data:null}; }
+    const S=this.spr, n=L.length; if(n>S.cap){ S.cap=Math.max(64,n*2); S.data=new Float32Array(S.cap*8); }
+    const D=S.data, sk=P.lampSprites===undefined?1:+P.lampSprites||1; for(let i=0;i<n;i++){ const l=L[i], o=i*8, m=Math.max(l.c[0],l.c[1],l.c[2],1e-3), br=Math.min(4,Math.sqrt(m)*.12);
+      D[o]=l.p[0]; D[o+1]=l.p[1]; D[o+2]=l.p[2]; D[o+3]=l.sprite*sk; D[o+4]=l.c[0]/m*br; D[o+5]=l.c[1]/m*br; D[o+6]=l.c[2]/m*br; D[o+7]=1; }
+    gl.bindBuffer(gl.ARRAY_BUFFER,S.b); gl.bufferData(gl.ARRAY_BUFFER,D.subarray(0,n*8),gl.DYNAMIC_DRAW);
+    target(g); gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE); gl.colorMask(true,true,true,false);
+    geUse(this.prog,{...U,uVP:VP}); gl.bindVertexArray(S.vao); gl.drawArraysInstanced(gl.TRIANGLES,0,6,n);
+    gl.colorMask(true,true,true,true); gl.disable(gl.BLEND); gl.depthMask(true); gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(quadVAO); this.sprN=n; }
+  report(){ let kept=0; this.each(()=>kept++); return {owners:[...this.by.keys()],kept:this.kept.size,lights:kept,forward:this.n,candidates:this.cand,glows:this.sprN,deferred:'next step (shares the forward slots for now)'}; }
+}
+
+/* =====================================================================
    Predator Engine · renderer · colour grading and colour-blind help (renderer/pe_grade.js): class ColourGrade (Grade).
    A look-up table, baked once whenever the choice changes and applied by the page's post pass after tone mapping (as display colour, where a grade belongs):
    32 x 32 x 32 colours laid out as 32 slices side by side in one 1024 x 32 texture, read with smoothing inside a slice and blended between slices.
@@ -6864,6 +6944,7 @@ const Boat=Predator.make(SeaBoat);          /* the patrol boat */
 const BoatWake=Predator.make(SeaWake);      /* the wake behind the boat (a wave simulation in a window that follows it) */
 const OcSurf=Predator.make(OceanSurface);    /* the one sea surface (camera-following mesh, the sea demo's shading) */
 const GLS=Predator.make(GLStateCache);        /* the GL state cache under every pass: drops calls that change nothing */
+const LightMgr=Predator.make(LightManager);  /* the light manager: point and spot lights, forward or deferred, and their glows */
 const Grade=Predator.make(ColourGrade);     /* colour grading and colour-blind help (a look-up table for the post pass) */
 const Planet=Predator.make(PlanetSystem);   /* the world on a sphere, the sea to the horizon, the view from space */
 const Lights=Predator.make(LightingSystem); /* the sun's shadows, the spot light, the pass profiler */

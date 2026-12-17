@@ -447,6 +447,10 @@
   "system": "renderer"
  },
  {
+  "file": "engine/lighting/pe_lights.js",
+  "system": "lighting"
+ },
+ {
   "file": "engine/renderer/pe_grade.js",
   "system": "renderer"
  },
