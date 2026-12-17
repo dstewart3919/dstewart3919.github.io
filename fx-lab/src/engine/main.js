@@ -52,6 +52,7 @@ const CameraSys=Predator.make(Predator.partClass('camera','camera'));     /* boo
 const PlayerSys=Predator.make(Predator.partClass('player','player'));
 const FxSys=Predator.make(Predator.partClass('effects','effects'));
 const GuiSys=Predator.make(Predator.partClass('gui','gui'));
+const FrameSys=Predator.make(Predator.partClass('core.frame','frame'));    /* the frame's setup: buffers by size, camera and sun for the frame */
 const RenderSys=Predator.make(Predator.partClass('renderer','renderer')); /* the frame: setup, final pass, TAA, auto exposure (the pass list is the core's) */              /* the read-out and the player overlay */       /* the effect object (particles and screen-space effects to join it) */     /* the player: walk, swim, fly, shots */
 Predator.wire(GameEngine);
 if(typeof GE!=='undefined') GE.uniforms=()=>Predator.uniformReport();   /* who gives which shared uniforms and shader flags */
