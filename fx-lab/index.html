@@ -4958,7 +4958,7 @@ const SmokeBox = {
 
 </script>
 <script src="fxlab-lib.js?v=1b43928f"></script>
-<script src="fxlab-engine.js?v=a04b46fd"></script>
+<script src="fxlab-engine.js?v=ce87f119"></script>
 <script>
 /* =====================================================================
    REGISTRY + STATE
@@ -5157,7 +5157,8 @@ function drawFrame(dt,step){
     if(!lowF||lowF.w!==w||lowF.h!==h){ lowF&&lowF.dispose(); lowF=fbo(w,h); }
     cur.render(lowF,S.fx,simT); pass(PP.blit,{uSrc:lowF},scene);
   } else cur.render(scene,S.fx,simT);
-  runPost(S.post,simT,cur.light&&cur.light(S.fx));
+  if(cur.ownPost) cur.ownPost(scene,S.post,simT,cur.light&&cur.light(S.fx));   /* an effect with its own post chain (the game engine) finishes its own frame */
+  else runPost(S.post,simT,cur.light&&cur.light(S.fx));
 }
 function frame(now){
   const dt=Math.max(0,Math.min(.05,(now-last)/1000)); last=now; // a rAF stamp can precede the setup clock: never step backwards

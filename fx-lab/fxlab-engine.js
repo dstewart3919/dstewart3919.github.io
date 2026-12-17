@@ -376,7 +376,7 @@ const GE_SET_CAR_AND_CAMERA_RIGS={ car:{v:false,label:'Car on the road (the Rig 
 /* Predator Engine · water · its settings groups for the panel (split out of the core's one list in v105; GameEngine.schema lists them in panel order, core/core2.js) */
 /* the "Ocean" group of the panel */
 const GE_SET_OCEAN={ seaModel:{v:GE_SEAS[0],options:GE_SEAS,label:'Sea model (FFT ocean: the sea-state-ocean demo\'s water)'}, seaForce:{v:-1,min:-1,max:12,step:.1,label:'Sea state: Beaufort force 0 (calm) to 12 (hurricane); -1 = from the wind speed',when:P=>P.seaModel===GE_SEAS[1]}, windSpeed:[14,0,30,.5,'Wind speed (m/s): waves, whitecaps, drift'], wind:[40,-180,180,1,'Wind direction (deg)'], boat:{v:false,label:'Patrol boat on the sea (from sea-state-ocean; camera mode "Boat" drives it and turns it on too)'}, props:{v:true,label:'Sea stacks and floating buoys (from sea-state-ocean)'}, spray:{v:true,label:'Spray, splashes and under-water particles',when:P=>P.seaModel===GE_SEAS[1]}, anime:{v:false,label:'Anime look (the sea demo\'s): flat bands, hard glints, ink outlines',when:P=>P.seaModel===GE_SEAS[1]}, waveFloat:{v:true,label:'Shots, the player and cameras ride the waves (off: a flat sea level for the physics)'}, swash:[1,0,3,.05,'Swash and wave run-up on the beach (\u00d7)'],
-      waveH:{v:.3,min:0,max:2,step:.01,label:'Sea wave height at 10 m/s (m)',when:P=>P.seaModel!==GE_SEAS[1]}, waveL:{v:30,min:5,max:90,step:.5,label:'Sea wavelength (m)',when:P=>P.seaModel!==GE_SEAS[1]}, shoreFoam:{v:2,min:0,max:5,step:.05,label:'Shore foam and surf (\u00d7)',when:P=>P.seaModel!==GE_SEAS[1]}, planar:{v:true,label:'Planar reflection of land on the sea',keep:true,when:P=>P.seaModel!==GE_SEAS[1]}, mirrorCoarse:{v:true,label:'Sea mirror: the land in it with a coarser mesh (seen through waves)',when:P=>P.seaModel!==GE_SEAS[1]} };
+      waveH:{v:.3,min:0,max:2,step:.01,label:'Sea wave height at 10 m/s (m)',when:P=>P.seaModel!==GE_SEAS[1]}, waveL:{v:30,min:5,max:90,step:.5,label:'Sea wavelength (m)',when:P=>P.seaModel!==GE_SEAS[1]}, shoreFoam:{v:2,min:0,max:5,step:.05,label:'Shore foam and surf (\u00d7)',when:P=>P.seaModel!==GE_SEAS[1]}, planar:{v:true,label:'Planar reflection of land on the sea',keep:true,when:P=>P.seaModel!==GE_SEAS[1]}, mirrorCoarse:{v:true,label:'Sea mirror: the land in it with a coarser mesh (seen through waves)',when:P=>P.seaModel!==GE_SEAS[1]}, mirrorLod:{v:true,label:'Sea mirror: near trees and plants in it with their far mesh',when:P=>P.seaModel!==GE_SEAS[1]} };
 
 /* the "Water" group of the panel */
 const GE_SET_WATER={ waterMode:{v:GE_WMODE[0],options:GE_WMODE,label:'Simulation'}, simSteps:{v:3,min:1,max:8,step:1,label:'Sim steps per frame',keep:true}, springRate:[.5,0,3,.01,'Spring flow (\u00d7)'], friction:[.5,0,4,.01,'Flow friction (\u00d7)'], evap:[0,0,5,.01,'Evaporation (\u00d7)'],
@@ -914,7 +914,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='138';   /* stamped by tools/release.py */
+const PE_VERSION='139';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -976,7 +976,7 @@ Predator.system('core',{label:'Core: frame scheduler, clock, seeds',file:'pe_cor
 Predator.system('player',{label:'Player and character controller',file:'new_effects67.js',groups:['Player & physics'],isOn:P=>GE_CAM.indexOf(P.camMode)===1||GE_CAM.indexOf(P.camMode)===2});
 Predator.system('camera',{label:'Camera',file:'ge_bookmarks.js, new_effects67.js',groups:['Camera']});
 Predator.system('renderer',{label:'Renderer',file:'ge_render.js, ge_taa.js, ge_exposure.js',groups:['Lens (engine)']});
-Predator.system('effects',{label:'Effects and particles',file:'ge_orbfx.js',groups:['Effect object'],isOn:P=>typeof GE_ORBFX_OFF==='undefined'||P.orbFx!==GE_ORBFX_OFF});
+Predator.system('effects',{label:'Effects and particles',file:'ge_orbfx.js',groups:['Effect object'],isOn:P=>P.onEffect!==false&&(typeof GE_ORBFX_OFF==='undefined'||P.orbFx!==GE_ORBFX_OFF)});
 Predator.system('terrain',{label:'Terrain',file:'ge_world.js',groups:['Tool','World','Erosion & relief','Mapping rules','Climate']});
 Predator.system('water',{label:'Terrain: water, ice and lava',file:'ge_water.js, sea_state.js, sea_fft.js, ge_under.js',groups:['Water']});
 Predator.system('physics',{label:'Collision and physics',file:'new_effects66.js, new_effects67.js',groups:['Player & physics']});
@@ -1141,6 +1141,7 @@ Predator.step('core','clock',function(dt,t,P){ if(!this.H) this.build(P); this.t
    ===================================================================== */
 const GE_TIERS=['Extra Low','Low','Medium','High','Extra High','Super'], GE_TIER_OPTS=['Auto (from the device)',...GE_TIERS];
 /* one row per setting, one column per tier: Extra Low, Low, Medium, High, Extra High, Super */
+const GE_TIER_REV='139';   /* bump when a row is added or changed, so devices pick the new values up once */
 const GE_TIER_TABLE={
   cascades:     [1,2,3,3,4,4],
   planar:       [false,true,true,true,true,true],
@@ -1152,9 +1153,10 @@ const GE_TIER_TABLE={
   cloudQ:       ['Low','Low','Low','Medium','High','High'],
   meshRes:      ['Half (128)','Full (256)','Full (256)','Full (256)','Full (256)','Full (256)'],
   meshErr:      [5,4,3,2,1.5,1],
-  simSteps:     [2,2,3,3,4,4] };
+  simSteps:     [2,2,3,3,4,4],
+  macroNear:    [40,50,70,160,160,160] };   /* v139: where the baked ground takes over from the live blend (m). The live blend is the ground's dearest part on a phone: the iPhone report showed the land worth 25 fps */
 /* the director's two old frame-rate choices, now fixed per tier: plant and shader detail distance, and parallax occlusion on the ground */
-const GE_TIER_K={ bias:[.35,.5,1,1,1,1], pom:[false,false,true,true,true,true], path:['forward','forward','forward','deferred','deferred','deferred'] };
+const GE_TIER_K={ bias:[.35,.5,1,1,1,1], pom:[false,false,false,true,true,true], path:['forward','forward','forward','deferred','deferred','deferred'] };
 GameEngine.schema.Performance={ tier:{v:GE_TIER_OPTS[0],options:GE_TIER_OPTS,label:'Quality tier (picked once at load from the device; choose one to override)',keep:true}, ...GameEngine.schema.Performance };
 /* The tier system keeps its own state: the setting it last saw (sel), the tier in use (now), that tier's fixed choices (K) and the device snapshot.
    The engine's old names (tierNow, tierK, device, tierCheck...) read and write through to it (Predator.expose, below). */
@@ -1181,13 +1183,13 @@ class TierSystem extends PESystem { static key='tiers'; static needs=[];
   check(P){ if(P.tier===this.sel) return; const first=this.sel===undefined; this.sel=P.tier; if(!this.device) this.device=this.snap();
     const auto=!GE_TIERS.includes(P.tier), name=auto?this.pick(this.device):P.tier, i=GE_TIERS.indexOf(name);
     this.now=name; this.K={bias:GE_TIER_K.bias[i],pom:GE_TIER_K.pom[i],path:GE_TIER_K.path[i]};
-    let last=null; try{ last=localStorage.getItem('pe_tier'); }catch(e){}
+    let last=null; try{ last=localStorage.getItem('pe_tier'); }catch(e){} if(last&&last.split('|')[1]!==GE_TIER_REV) last=null; else if(last) last=last.split('|')[0];   /* the table changed since this device last saw it: apply it again once */
     const vals={}; if(!GE_POM.includes(P.groundPom)) vals.groundPom=GE_POM[0];   /* an old saved name for the parallax mode */
     if(!(first&&last===name)) for(const k in GE_TIER_TABLE) vals[k]=GE_TIER_TABLE[k][i];   /* the same tier as last time on this device: keep the tweaks made since */
     if(Object.keys(vals).length){
       if(first&&!GameEngine.H){ Object.assign(P,vals); if(typeof refresh==='function') refresh(Object.keys(vals)); if(typeof save==='function') save(); }   /* before the first build: nothing to rebuild yet */
       else GE.set(vals); }   /* later: the panel's own path, which rebuilds what needs it */
-    try{ localStorage.setItem('pe_tier',name); }catch(e){}
+    try{ localStorage.setItem('pe_tier',name+'|'+GE_TIER_REV); }catch(e){}
     GameEngine.events.emit('tier.change',{tier:name,auto,why:first?'load':'chosen',gpu:this.device.gpu}); }
   /* wired by engine/main.js once every system has been made (R: the systems by key, R.core the scheduler, R.engine the old engine object): old names, steps, passes, script calls */
   init(R){ this.R=R;
@@ -1582,7 +1584,7 @@ class VegetationSystem extends PESystem { static key='vegetation'; static needs=
     else { const gl2=this.G.veg.gl||[1,1]; const M={grass:DP.grass,aq:DP.aquatic,flower:DP.flower}[kind], PR=M.GRASS_PRESETS||M.AQUATIC_PRESETS||M.FLOWER_PRESETS, P0={...(PR[name]||Object.values(PR)[0]),seed}, Vs=(M.makeGrassVariants||M.makeAquaticVariants||M.makeVariants)(P0,V), bl=M.buildGrass||M.buildAquatic||M.buildFlower, l0=Math.max(0,lod-1);
       if(kind==='grass'){ for(const k of ['heightMin','heightMax']) if(P0[k]) P0[k]*=gl2[0]; if(P0.width) P0.width*=gl2[1]; if(P0.blades) P0.blades=Math.round(P0.blades*1.5); }   /* longer, wider, fuller blades than the library default */
       near=bl(P0,Vs[v],l0); far=l0>=2?near:bl(P0,Vs[v],l0+1); va.h=near.height||1; mk=(g,inst)=>[{...this.vegMesh(g,inst),mode:0,tex:null}]; }
-    va.draw=[mk(near,va.ib[0]),mk(far,va.ib[1]),mk(far,va.ib[2]),[]]; if(kind==='tree') this.vegSprite(va,far); }
+    va.draw=[mk(near,va.ib[0]),mk(far,va.ib[1]),mk(far,va.ib[2]),[]]; va.drawM=near===far?null:mk(far,va.ib[0]);   /* v139: the near plants drawn with the far mesh, for the sea mirror (a reflection never needs the near detail) */ if(kind==='tree') this.vegSprite(va,far); }
   /* a picture of the far mesh, drawn once from the side: beyond the far distance a tree is this picture on one upright quad turned to the camera (2 triangles, no wind) */
   vegSprite(va,g){ let r=.1; for(const m of [g.bark,g.leaves]) if(m&&m.position) for(let i=0;i<m.position.length;i+=3) r=Math.max(r,Math.abs(m.position[i]),Math.abs(m.position[i+2])); const h=(va.h||1)*1.03, W=128, HH=256;
     const tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,tex); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,W,HH,0,gl.RGBA,gl.UNSIGNED_BYTE,null); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR); gl.texParameterf(gl.TEXTURE_2D,gl.TEXTURE_MAX_LOD,3); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
@@ -1889,7 +1891,7 @@ Object.assign(GameEngine,{
     const NC=Math.round(P.cascades), csm=FXR.cascades({eye,cam,fov,aspect,near:1,far:P.shadowFar,count:NC,sunL:L,res:1024}), stride=Math.max(P.meshRes==='Half (128)'?2:1,F.stride), M=Math.floor((N-1)/stride), nV=M*M*6, view=GE_VIEWS.indexOf(P.view), fin=view===0||view===7;
     const G0=()=>({uT:this.T,uW:this.W.read,uN:{i:N},uS:this.S,uFar:PN?(this.uw&&this.uw.under?3:1):500,uTime:this.time,uWaveH:P.waveH*wk,uWaveL:P.waveL,uWind:P.wind*D,uWindK:wk,uShoreF:P.shoreFoam});
     const plants=(depth,U2,refl)=>{ if(!P.plants) return; const prog=depth?this.p.pDepth:this.p.plant; geUse(prog,U2); const u=prog.u;
-      for(const s of this.veg.sets){ if((depth&&!s.shadow)||(refl&&!s.refl)) continue; for(const va of s.vars) for(const li of depth?[2]:[0,1]){ const n=va.bk[li].n; if(!n) continue; gl.uniform1f(u.uWindK,li===0?wk:0);   /* only the near mesh sways */ for(const pt of va.draw[li]){ gl.uniform1i(u.uMode,pt.mode); if(pt.tex){ gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D,pt.tex); gl.uniform1i(u.uTex,15); }
+      for(const s of this.veg.sets){ if((depth&&!s.shadow)||(refl&&!s.refl)) continue; for(const va of s.vars) for(const li of depth?[2]:[0,1]){ const n=va.bk[li].n; if(!n) continue; gl.uniform1f(u.uWindK,li===0?wk:0);   /* only the near mesh sways */ for(const pt of refl&&li===0&&va.drawM&&P.mirrorLod!==false?va.drawM:va.draw[li]){ gl.uniform1i(u.uMode,pt.mode); if(pt.tex){ gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D,pt.tex); gl.uniform1i(u.uTex,15); }
             if(pt.mode===1&&!depth&&F.cull){ gl.enable(gl.CULL_FACE); gl.cullFace(refl?gl.FRONT:gl.BACK); } else gl.disable(gl.CULL_FACE);
             gl.bindVertexArray(pt.vao); gl.drawElementsInstanced(gl.TRIANGLES,pt.count,gl.UNSIGNED_INT,0,n); F.draws++; } } }
       if(!depth){ const sp=this.p.pSprite; let on=false; for(const s of this.veg.sets) for(const va of s.vars){ const n=va.bk[3]?va.bk[3].n:0; if(!n||!va.spr) continue; if(!on){ geUse(sp,U2); on=true; gl.disable(gl.CULL_FACE); }
@@ -2702,7 +2704,7 @@ class LightingSystem extends PESystem { static key='lighting'; static needs=[];
     this.spotVol=m>1?[1,(P.spotFog??.5)*.05*(m===3?.8:1),P.spotDust??.7,P.spotRange??45]:[0,0,0,0];
     return {uSpP:[...pos,1],uSpD:[...dir,Math.cos(ang)],uSpK:[(1-Math.cos(ang))*K[1],m===3?1+Math.max(0,GE_GOBOS.indexOf(P.gobo)):0,t*(P.goboSpin??.4),Math.tan(ang)],uSpC:[c[0]*pw,c[1]*pw,c[2]*pw]}; }
   /* screen place, strength and length of the light shafts from an effect object that asks for them (shafts:true in GE_ORBFX) */
-  obShaftU(P,eye,cam,zoom,aspect){ const o=this.G.orb, E=typeof GE_ORBFX!=='undefined'&&GE_ORBFX.find(e=>e.name===P.orbFx); if(!o||!E||!E.shafts) return [0,0,0,0]; const d=V3.sub(o.c,eye), z=V3.dot(d,cam.f); if(z<1) return [0,0,0,0];
+  obShaftU(P,eye,cam,zoom,aspect){ const o=this.G.orb, E=typeof GE_ORBFX!=='undefined'&&GE_ORBFX.find(e=>e.name===P.orbFx); if(!o||!E||!E.shafts||P.onEffect===false) return [0,0,0,0];   /* v139: the Effect object switch turns its light shafts off too */ const d=V3.sub(o.c,eye), z=V3.dot(d,cam.f); if(z<1) return [0,0,0,0];
     return [V3.dot(d,cam.r)/aspect/z*zoom*.5+.5,V3.dot(d,cam.u)/z*zoom*.5+.5,P.vlShaft??.45,P.vlLen??.7]; }
   /* timing each pass on the device itself (iPhone browsers have no GPU timer queries): while on, each mark waits for the GPU to finish (a 1-pixel read) and
      books the time since the last mark to its pass. It slows those frames, so it runs for 30 frames when asked, then shows the averages in the read-out. */
@@ -6965,7 +6967,7 @@ class LightManager extends PESystem { static key='lights'; static needs=[];
     const V=this.R.vehicles, C=V&&V.sim, car=V&&V.car;
     if(C&&car&&C.f&&V.isOn(P)){ const f=C.f,u=C.u,l=C.l, base=[0,1,2].map(i=>C.pos[i]+f[i]*2.1+u[i]*.75), d=[0,1,2].map(i=>f[i]-u[i]*.08), pw=520*k*(.15+.85*dark);
       this.put('vehicles',[-1,1].map(s=>({type:'spot',mode:'forward',p:[0,1,2].map(i=>base[i]+l[i]*.72*s),c:[pw,pw*.95,pw*.82],r:45,d,cone:Math.cos(.42),sprite:.18}))); } else this.put('vehicles',null);
-    const O=G.orb, ofx=P.orbFx; if(O&&O.c&&ofx&&ofx!==GE_ORBFX_OFF&&P.orbLight!==false){ const E=GE_ORBFX.find(e=>e.name===ofx), fiery=/fire|flame|lava|ember|plasma|torch|burn|inferno|magma|sun|spark|lightning|electric|arc/i.test(ofx);
+    const O=G.orb, ofx=P.orbFx; if(O&&O.c&&ofx&&ofx!==GE_ORBFX_OFF&&P.orbLight!==false&&P.onEffect!==false){ const E=GE_ORBFX.find(e=>e.name===ofx), fiery=/fire|flame|lava|ember|plasma|torch|burn|inferno|magma|sun|spark|lightning|electric|arc/i.test(ofx);
       if(E&&(E.blend==='add'||fiery)){ const c=hex2lin(P.orbColA||'#ffb070'), fl=fiery?.78+.22*Math.sin(t*17.3)*Math.sin(t*7.1+1.3)+.08*Math.sin(t*31.7):1, s=O.s||1, pw=40*s*(P.orbGlow??1)*fl*k*(.3+.7*dark);
         this.put('effects',[{p:O.c,c:[c[0]*pw,c[1]*pw,c[2]*pw],r:s*9+6,sprite:0}]); } else this.put('effects',null); } else this.put('effects',null);
     const pr=this.R.props, st=pr&&pr.st;
@@ -7176,7 +7178,7 @@ class SoundWorld extends PESystem { static key='soundworld'; static needs=['soun
     const V=this.R.vehicles, C=V&&V.sim; const carOn=!!(C&&V.car&&C.pos&&V.isOn(P)); this.keep('car',carOn,'engine',carOn?{at:C.pos,vel:C.vel||[0,0,0],r:160,gain:.75,rate:.55+Math.min(1.6,Math.abs(C.v||0)/38)}:{});
     const Bs=this.R.boat, B=Bs; const boatOn=!!(Bs&&Bs.on&&B&&B.pos); this.keep('boat',boatOn,'jet',boatOn?{at:B.pos,vel:B.v||[0,0,0],r:150,gain:.25+Math.min(.65,Math.abs(B.throttle||0)*.6),rate:.7+Math.min(.9,Math.abs(B.throttle||0)*.6+Math.hypot(...(B.v||[0,0,0]))/40)}:{});
     /* the effect object: fire crackles, electricity hums */
-    const O=G.orb, ofx=P.orbFx, live=!!(O&&O.c&&ofx&&ofx!==GE_ORBFX_OFF); const fire=live&&/fire|flame|lava|ember|torch|burn|inferno|magma/i.test(ofx), zap=live&&!fire&&/plasma|lightning|electric|arc|spark|tesla|energy/i.test(ofx), sz=O&&O.s||1;
+    const O=G.orb, ofx=P.orbFx, live=!!(O&&O.c&&ofx&&ofx!==GE_ORBFX_OFF&&P.onEffect!==false); const fire=live&&/fire|flame|lava|ember|torch|burn|inferno|magma/i.test(ofx), zap=live&&!fire&&/plasma|lightning|electric|arc|spark|tesla|energy/i.test(ofx), sz=O&&O.s||1;
     this.keep('fx_fire',fire,'crackle',fire?{at:O.c,r:Math.min(220,sz*6+40),gain:.8,noOcc:true}:{}); this.keep('fx_zap',zap,'hum',zap?{at:O.c,r:Math.min(180,sz*5+30),gain:.5,noOcc:true,rate:.95+.05*Math.sin(this.R.engine.time||0)}:{});
     /* life: chirps near the bird flocks, a buoy bell now and then */
     const F=this.R.fauna; this.chirpT-=dt; if(F&&F.out&&this.chirpT<=0){ this.chirpT=.6+Math.random()*1.4; const birds=F.out.filter(f=>f.kind===0); if(birds.length){ const f=birds[(Math.random()*birds.length)|0];
@@ -7231,7 +7233,7 @@ class ShaderPrewarm extends PESystem { static key='prewarm'; static needs=[];
    Predator Engine · renderer · cost finder (renderer/pe_costs.js): class CostFinder (Costs). What each feature costs on THIS device, with no GPU timer.
    Phones and consoles (Safari, Edge on Xbox) give no GPU timer, so the frame timer can only say "the GPU is the limit". The cost finder measures it the other
    way: it switches one feature off for a moment, measures the frame time, puts it back, and moves to the next. The difference is what that feature costs
-   here: in milliseconds and in frames per second. Run it with the camera still (it takes about a minute) — "costs" or the Cost finder button.
+   here: in milliseconds and in frames per second. Run it with the camera still (it takes two to three minutes: each feature is measured on, off, on, off) — "costs" or the Cost finder button.
    The list (GE_COST_LIST) holds the features that can be switched without rebuilding the world: clouds, shadows, the sea mirror, water, plants, light shafts,
    anti-aliasing (TAA), ground parallax, roads, objects, props, the waterfalls, wildlife, weather, the flare. Each is put back exactly as it was.
    Note: a browser shows frames only at the screen's refresh, so on a 60 Hz screen frame times come in steps of 16.7 ms; a saving smaller than a step can read 0.
@@ -7244,7 +7246,7 @@ class CostFinder extends PESystem { static key='costs'; static needs=['frametime
   init(R){ this.R=R; const C=this, G=R.engine;
     Predator.step('renderer.costs','cost finder: one feature off at a time, frame time measured',function(dt,t,P){ C.frame(this,P,dt); },-999);
     const h0=G.hud; G.hud=function(){ const s=h0.call(this); const l=C.line(); return l?(s?s+'\n':'')+l:s; };
-    R.commands.on('costs',()=>{ this.start(); return {started:true,features:GE_COST_LIST.length,seconds:'about '+Math.round(GE_COST_LIST.length*2.2+3)}; },'measure what each feature costs on this device (keep the camera still)');
+    R.commands.on('costs',()=>{ this.start(); return {started:true,features:GE_COST_LIST.length,seconds:'about '+Math.round(GE_COST_LIST.length*10.6+3)}; },'measure what each feature costs on this device (keep the camera still)');
     R.commands.on('costs.result',()=>this.last,'the last cost finder result');
     GE.costs=()=>new Promise(res=>{ this.start(res); });
     const d0=G.dispose; G.dispose=function(){ const R=C.run; if(R){ if(R.keep) GE.set(R.keep); C.run=null; } return d0.apply(this,arguments); };   /* leaving mid-run puts the feature back */ }
@@ -7252,23 +7254,113 @@ class CostFinder extends PESystem { static key='costs'; static needs=['frametime
   /* the time between frames, as the frame timer sees it */
   frame(G,P,dt){ const R=this.run; if(!R) return; const now=performance.now(), ms=R.t?now-R.t:0; R.t=now; if(!(ms>0&&ms<1500)) return; dt=ms/1000;   /* real time between frames (the step's dt is capped) */
     if(R.hold>0){ R.hold-=dt; return; }   /* wait for the shader pre-warm and the world to go quiet */
-    const settle=Math.max(8,Math.round(.4/Math.max(dt,.004))), meas=Math.max(30,Math.round(1.6/Math.max(dt,.004)));
+    const settle=Math.max(12,Math.round(1/Math.max(dt,.004))), meas=Math.max(30,Math.round(1.6/Math.max(dt,.004)));   /* v139: a full second to settle after each switch (a switch can compile a shader variant, a long stall on a phone) */
     R.n++; if(R.n>settle) R.frames.push(ms); if(R.n<settle+meas) return;
-    const v=R.frames.slice().sort((a,b)=>a-b), cut=Math.floor(v.length*.1), mid=v.slice(cut,v.length-cut), med=mid.reduce((a,b)=>a+b,0)/Math.max(1,mid.length);   /* a trimmed mean: frames come in refresh steps, so many frames are averaged */ R.n=0; R.frames=[];
+    const v=R.frames.slice().sort((a,b)=>a-b), cut=Math.floor(v.length*.25), mid=v.slice(cut,v.length-cut), med=mid.reduce((a,b)=>a+b,0)/Math.max(1,mid.length);   /* the mean of the middle half (v139; was the middle 80%): frames come in refresh steps, so many are averaged, and stalls are left out */ R.n=0; R.frames=[];
     if(R.phase==='base'){ R.base=med; this.next(R); return; }
     if(R.phase==='on'){ R.on=med; R.phase='off'; GE.set(GE_COST_LIST[R.i][1]); return; }   /* the frame with the feature, measured just before: a fair pair even if the device warms up */
-    const name=GE_COST_LIST[R.i][0]; R.res.push({feature:name,ms:+(R.on-med).toFixed(1),fps:+(1000/med-1000/R.on).toFixed(1)}); GE.set(R.keep); this.next(R); }
+    if(R.phase==='off'){ R.off=med; R.phase='on2'; GE.set(R.keep); return; }
+    if(R.phase==='on2'){ R.on2=med; R.phase='off2'; GE.set(GE_COST_LIST[R.i][1]); return; }
+    /* v139: two pairs, on-off-on-off, averaged; when the two disagree by more than half the frame-to-frame step the result is marked unsteady (a phone that changes clock speed) */
+    const name=GE_COST_LIST[R.i][0], a=R.on-R.off, b=R.on2-med, cms=(a+b)/2, onM=(R.on+R.on2)/2, offM=(R.off+med)/2, r={feature:name,ms:+cms.toFixed(1),fps:+(1000/offM-1000/onM).toFixed(1)};
+    if(Math.abs(a-b)>Math.max(2,Math.abs(cms))) r.note='unsteady ('+a.toFixed(1)+' then '+b.toFixed(1)+')'; R.res.push(r); GE.set(R.keep); this.next(R); }
   next(R){ R.i++; R.n=0; R.frames=[]; const P=R.P;
     while(R.i<GE_COST_LIST.length){ const [name,off,isOff]=GE_COST_LIST[R.i]; const same=Object.keys(off).every(k=>P[k]===off[k])||(isOff&&isOff(P)); if(!same) break; R.res.push({feature:name,ms:0,fps:0,note:'already off'}); R.i++; }
     if(R.i>=GE_COST_LIST.length){ const out={device:navigator.userAgent.replace(/^Mozilla\/5.0 /,'').slice(0,80),screen:[gl.drawingBufferWidth,gl.drawingBufferHeight],tier:this.R.tiers&&this.R.tiers.now,
         baseMs:+R.base.toFixed(1),baseFps:+(1000/R.base).toFixed(1),costs:R.res.sort((a,b)=>b.ms-a.ms),frame:this.R.frametime.report()};
       this.last=out; this.run=null; if(R.done) R.done(out); return; }   /* the result is in the Report (core/pe_log.js) and on the HUD */
     const [name,off]=GE_COST_LIST[R.i]; R.keep=Object.fromEntries(Object.keys(off).map(k=>[k,P[k]])); R.phase='on'; }
-  line(){ const R=this.run; if(R) return `cost finder: ${R.phase==='base'?'measuring the full frame':(R.phase==='on'?'with ':'without ')+GE_COST_LIST[R.i][0]} (${Math.max(0,R.i+1)}/${GE_COST_LIST.length}) — keep the camera still`;
+  line(){ const R=this.run; if(R) return `cost finder: ${R.phase==='base'?'measuring the full frame':(R.phase[0]==='o'&&R.phase[1]==='n'?'with ':'without ')+GE_COST_LIST[R.i][0]} (${Math.max(0,R.i+1)}/${GE_COST_LIST.length}) — keep the camera still`;
     const L=this.last; if(!L) return ''; return 'costs here (ms of '+L.baseMs+'): '+L.costs.filter(c=>c.ms>.4).slice(0,6).map(c=>`${c.feature} ${c.ms}`).join(' · '); }
 }
 /* the panel button (the results show on the HUD with Debug on, and in the report) */
-GameEngine.buttons.push([()=>typeof Costs!=='undefined'&&Costs.run?'Cost finder: measuring… keep still':'Cost finder: what each feature costs here',()=>{ if(typeof Costs==='undefined') return; Costs.start(); if(GameEngine.say) GameEngine.say('cost finder: keep the camera still for about half a minute; turn Debug on to see the result'); }]);
+GameEngine.buttons.push([()=>typeof Costs!=='undefined'&&Costs.run?'Cost finder: measuring… keep still':'Cost finder: what each feature costs here',()=>{ if(typeof Costs==='undefined') return; Costs.start(); if(GameEngine.say) GameEngine.say('cost finder: keep the camera still for two to three minutes; turn Debug on to see the result'); }]);
+
+/* =====================================================================
+   Predator Engine · renderer · the engine's own post chain (renderer/pe_post.js): class EnginePost (EPost). v139.
+   The page used to finish every engine frame with its own post chain (bloom, light rays, tone mapping, the colour controls, the camera's screen effects, the
+   colour grade). Now the engine owns that step: it starts as the page's code, copied (GEP_SRC), with its own bloom and ray buffers, and the page calls the engine's
+   post (GameEngine.ownPost) instead of its own whenever the engine is on screen. Changes to how the engine's picture is finished are made here, in the engine,
+   without touching the page or the 344 effects that share the page's chain. The settings are the page's Post panel (P = the effect's post settings).
+   ===================================================================== */
+class EnginePost extends PESystem { static key='post'; static needs=[];
+  constructor(){ super('renderer.post',{label:'Post chain: bloom, rays, tone mapping, colour, grade',file:'renderer/pe_post.js',groups:['Lens (engine)']}); this.pp=null; this.bL=[]; this.rF=null; this.w=0; this.h=0; }
+  init(R){ this.R=R; const S=this; GameEngine.ownPost=function(src,P,t,light){ S.run(src,P,t,light); };   /* the page calls this instead of its own chain while the engine is on screen */ }
+  progs(){ if(this.pp) return; this.pp={
+    pre:frag(`uniform sampler2D uSrc;uniform vec2 uTexel;uniform float uThresh,uKnee;
+      void main(){vec2 d=uTexel;vec3 c=(texture(uSrc,vUv-d).rgb+texture(uSrc,vUv+d).rgb+texture(uSrc,vUv+vec2(d.x,-d.y)).rgb+texture(uSrc,vUv+vec2(-d.x,d.y)).rgb)*.25;
+      float br=max(c.r,max(c.g,c.b));float s=clamp(br-uThresh+uKnee,0.,2.*uKnee);s=s*s/(4.*uKnee+1e-4);
+      o=vec4(c*max(s,br-uThresh)/max(br,1e-4),1);}`),
+    down:frag(`uniform sampler2D uSrc;uniform vec2 uTexel;
+      void main(){vec2 d=uTexel;o=vec4((texture(uSrc,vUv-d).rgb+texture(uSrc,vUv+d).rgb+texture(uSrc,vUv+vec2(d.x,-d.y)).rgb+texture(uSrc,vUv+vec2(-d.x,d.y)).rgb)*.25,1);}`),
+    up:frag(`uniform sampler2D uSrc;uniform vec2 uTexel;uniform float uR;
+      void main(){vec2 d=uTexel*uR;vec3 c=texture(uSrc,vUv).rgb*4.;
+      c+=(texture(uSrc,vUv+vec2(-d.x,0)).rgb+texture(uSrc,vUv+vec2(d.x,0)).rgb+texture(uSrc,vUv+vec2(0,-d.y)).rgb+texture(uSrc,vUv+vec2(0,d.y)).rgb)*2.;
+      c+=texture(uSrc,vUv-d).rgb+texture(uSrc,vUv+d).rgb+texture(uSrc,vUv+vec2(d.x,-d.y)).rgb+texture(uSrc,vUv+vec2(-d.x,d.y)).rgb;
+      o=vec4(c/16.,1);}`),
+    // GPU Gems 3, ch.13 — Volumetric Light Scattering as a Post-Process (Mitchell)
+    rays:frag(`uniform sampler2D uSrc;uniform vec2 uLight;uniform float uDensity,uDecay,uN,uFade;
+      /* uFade (an effect asks with rayFade): the march is never longer than 0.42 of the screen, so its steps stay close together; each pixel starts at its own
+         offset; and the rays fade out as the light leaves the frame. Without these a small bright highlight with the light far off screen was copied a few times in a row
+         towards the light (stepped ghost copies) instead of being smeared into a ray. */
+      void main(){vec2 uv=vUv;vec2 d=(uv-uLight)*uDensity;float k=1.;
+      if(uFade>.5){ d*=min(1.,.42/max(length(d),1e-4)); vec2 q=abs(uLight-.5); k=1.-smoothstep(.55,1.3,max(q.x,q.y)); if(k<=0.){ o=vec4(0.,0.,0.,1.); return; } }
+      vec2 dl=d/uN;float il=1.,sum=0.;vec3 acc=vec3(0);
+      if(uFade>.5) uv-=dl*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+      for(int i=0;i<128;i++){if(float(i)>=uN)break;uv-=dl;acc+=texture(uSrc,uv).rgb*il;sum+=il;il*=uDecay;}
+      o=vec4(acc/max(sum,1.)*2.*k,1);}`),
+    blit:frag(`uniform sampler2D uSrc;void main(){o=texture(uSrc,vUv);}`),
+    comp:frag(`vec3 agxTM(vec3 c){ const mat3 toR=mat3(vec3(.6274,.0691,.0164),vec3(.3293,.9195,.088),vec3(.0433,.0113,.8956)); const mat3 fromR=mat3(vec3(1.6605,-.1246,-.0182),vec3(-.5876,1.1329,-.1006),vec3(-.0728,-.0083,1.1187));
+ const mat3 ins=mat3(vec3(.856627153315983,.137318972929847,.11189821299995),vec3(.0951212405381588,.761241990602591,.0767994186031903),vec3(.0482516061458583,.101439036467562,.811302368396859));
+ const mat3 outs=mat3(vec3(1.1271005818144368,-.1413297634984383,-.14132976349843826),vec3(-.11060664309660323,1.157823702216272,-.11060664309660294),vec3(-.016493938717834573,-.016493938717834257,1.2519364065950405));
+ c=ins*(toR*c); c=clamp((log2(max(c,1e-10))+12.47393)/16.5,0.,1.); vec3 x2=c*c, x4=x2*x2; c=15.5*x4*x2-40.14*x4*c+31.96*x4-6.868*x2*c+.4298*x2+.1191*c-.00232;
+ c=pow(max(outs*c,0.),vec3(2.2)); return clamp(fromR*c,0.,1.); }
+uniform sampler2D uScene,uBloom,uRays;uniform int uTM;uniform float uExposure,uBloomI,uRaysI,uHaze,uHazeScale,uHazeSpeed,uTime,uVig,uGrain,uAspect,uHue,uSat,uCon,uVib,uSharp;uniform vec2 uTx;uniform vec3 uRayCol,uTint;uniform vec4 uCamFx,uCamFx2;uniform vec3 uFlashC; uniform sampler2D uLut; uniform float uLutK;
+      void main(){vec2 uv=vUv;
+       if(uHaze>0.){float m=clamp(dot(texture(uBloom,uv-vec2(0.,.05)).rgb,vec3(.3,.5,.2))*1.5,0.,1.);
+        vec3 q=vec3(uv.x*uAspect*uHazeScale,uv.y*uHazeScale-uTime*uHazeSpeed*2.,uTime*uHazeSpeed);
+        uv+=(vec2(noise(q),noise(q+vec3(13.1,7.7,3.3)))-.5)*uHaze*m;}
+       /* a camera's screen effects (an effect asks with cur.camFx; all zero otherwise): uCamFx = speed blur, colour fringe, vignette, grain; uCamFx2 = letterbox, hit flash */
+       vec2 cd=vUv-.5; float cr=length(cd*vec2(uAspect,1.)); vec3 c;
+       if(uCamFx.x+uCamFx.y>0.){ float k=uCamFx.x*.035*smoothstep(.05,.6,cr), ca=uCamFx.y*.006*cr; c=vec3(0.);
+        for(int i=0;i<10;i++){ vec2 o2=-cd*k*float(i)/9.; c+=vec3(texture(uScene,uv+o2+cd*ca).r,texture(uScene,uv+o2).g,texture(uScene,uv+o2-cd*ca).b); } c/=10.; }
+       else c=texture(uScene,uv).rgb;
+       c=(any(isnan(c))||any(isinf(c)))?vec3(0):min(c,vec3(1e3));
+       if(uCamFx.z+uCamFx.w+uCamFx2.y>0.){ c*=1.-uCamFx.z*smoothstep(.25,.95,cr); c=mix(c,uFlashC*1.4,uCamFx2.y*smoothstep(.15,.85,cr)*.8);
+        c+=(hash(vec3(gl_FragCoord.xy*1.37,fract(uTime*7.1)*100.+17.))-.5)*uCamFx.w*.06*(c+.05); c=max(c,0.); }
+       if(uSharp>0.){ // contrast-adaptive sharpening (CAS-style): cross taps, amount backs off near high local contrast
+        vec3 a=min(texture(uScene,uv-vec2(uTx.x,0)).rgb,vec3(1e3)), b=min(texture(uScene,uv+vec2(uTx.x,0)).rgb,vec3(1e3)), d=min(texture(uScene,uv-vec2(0,uTx.y)).rgb,vec3(1e3)), e=min(texture(uScene,uv+vec2(0,uTx.y)).rgb,vec3(1e3));
+        vec3 L=vec3(.299,.587,.114); float lc=dot(c,L), la=dot(a,L), lb=dot(b,L), ld=dot(d,L), le=dot(e,L);
+        float mn=min(lc,min(min(la,lb),min(ld,le))), mx=max(lc,max(max(la,lb),max(ld,le))); mn/=1.+mn; mx/=1.+mx;
+        float amp=sqrt(clamp(min(mn,1.-mx)/max(mx,1e-4),0.,1.)), w=-amp/mix(8.,4.,uSharp);
+        c=max((c+(a+b+d+e)*w)/(1.+4.*w),0.); } c+=texture(uBloom,uv).rgb*uBloomI+texture(uRays,vUv).rgb*uRaysI*uRayCol;
+       c=uTM==1?clamp(pbrNeutral(max(c*uExposure,0.)),0.,1.):uTM==2?clamp(c*uExposure,0.,1.):uTM==3?agxTM(max(c*uExposure,0.)):aces(c*uExposure);c=pow(c,vec3(1./2.2));
+       c=(c-.5)*uCon+.5; c=mix(vec3(dot(c,vec3(.299,.587,.114))),c,uSat);
+       if(uVib!=0.){ float s=max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b)); c=mix(vec3(dot(c,vec3(.299,.587,.114))),c,1.+uVib*(1.-s)*(uVib>0.?1.5:1.)); } if(uHue!=0.) c=hueShift(c,uHue); c*=uTint;
+       if(uLutK>0.){ vec3 g=clamp(c,0.,1.)*31.; float b=floor(g.b); vec2 o=vec2((g.r+.5)/1024.,(g.g+.5)/32.); c=mix(c,mix(texture(uLut,o+vec2(b/32.,0.)).rgb,texture(uLut,o+vec2(min(b+1.,31.)/32.,0.)).rgb,g.b-b),uLutK); }   /* a colour grade (GameEngine.grade, renderer/pe_grade.js) */
+       vec2 d=vUv-.5;c*=1.-uVig*dot(d,d)*2.;
+       c+=(hash(vec3(gl_FragCoord.xy,fract(uTime*7.)*100.))-.5)*uGrain;
+       if(abs(cd.y)>.5-uCamFx2.x) c=vec3(0.);
+       o=vec4(c,1);}`)
+  }; }
+  size(w,h){ if(w===this.w&&h===this.h&&this.rF) return; this.w=w; this.h=h; this.rF&&this.rF.dispose(); this.rF=fbo(Math.max(8,w>>1),Math.max(8,h>>1)); this.bL.forEach(f=>f.dispose()); this.bL=[];
+    let a=w>>1,b=h>>1; for(let i=0;i<6&&a>=8&&b>=8;i++){ this.bL.push(fbo(a,b)); a>>=1; b>>=1; } }
+  /* the page's runPost, with this engine's buffers (copied in v139) */
+  run(src,P,t,light){ this.progs(); this.size(src.w||rw,src.h||rh);
+  pass(this.pp.pre,{uSrc:src,uTexel:src.texel,uThresh:P.bloomThresh,uKnee:.5},this.bL[0]);
+  if(P.rays>0) pass(this.pp.rays,{uSrc:this.bL[0],uLight:light||[.5,.5],uDensity:P.rayDensity,uDecay:P.rayDecay,uN:P.raySamples,uFade:GameEngine.rayFade?1:0},this.rF);
+  else { target(this.rF); gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT); }
+  for(let i=1;i<this.bL.length;i++) pass(this.pp.down,{uSrc:this.bL[i-1],uTexel:this.bL[i-1].texel},this.bL[i]);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE);
+  for(let i=this.bL.length-2;i>=0;i--) pass(this.pp.up,{uSrc:this.bL[i+1],uTexel:this.bL[i+1].texel,uR:P.bloomRadius},this.bL[i]);
+  gl.disable(gl.BLEND);
+  pass(this.pp.comp,{uScene:src,uBloom:this.bL[0],uRays:this.rF,uTM:{i:Math.max(0,['ACES','PBR Neutral','None','AgX'].indexOf(P.tonemap||'ACES'))},uExposure:P.exposure,uBloomI:P.bloom/this.bL.length,uRaysI:P.rays,uRayCol:hex2lin(P.rayColor),
+    uHaze:P.haze,uHazeScale:P.hazeScale,uHazeSpeed:P.hazeSpeed,uTime:t,uVig:P.vignette,uGrain:P.grain,uAspect:this.w/this.h,
+    uHue:P.hue*Math.PI/180,uSat:P.saturation,uCon:P.contrast,uTint:hex2rgb(P.tint),uVib:P.vibrance||0,uSharp:P.sharpen||0,uTx:[1/this.w,1/this.h],
+    ...(cf=>({uCamFx:cf?[cf.blur||0,cf.ca||0,cf.vig||0,cf.grain||0]:[0,0,0,0],uCamFx2:cf?[cf.bars||0,cf.flash||0,0,0]:[0,0,0,0],uFlashC:cf&&cf.flashC||[1,1,1]}))(GameEngine.camFx),...(g=>g&&g.tex?{uLut:{tex:g.tex},uLutK:g.k}:{uLutK:0})(GameEngine.grade)},null);
+
+  }
+}
 
 /* =====================================================================
    Predator Engine · renderer · colour grading and colour-blind help (renderer/pe_grade.js): class ColourGrade (Grade).
@@ -7465,6 +7557,7 @@ const SndWorld=Predator.make(SoundWorld);   /* what the world sounds like: ambie
 const Prewarm=Predator.make(ShaderPrewarm);  /* shader feature copies compiled ahead, in parallel: no hitch when a feature turns on */
 const Costs=Predator.make(CostFinder);       /* what each feature costs on this device, measured by switching it off for a moment */
 const Ssao=Predator.make(SsaoSystem);        /* screen-space ambient occlusion (High tier and up) */
+const EPost=Predator.make(EnginePost);        /* the engine's own post chain (was the page's) */
 const Grade=Predator.make(ColourGrade);     /* colour grading and colour-blind help (a look-up table for the post pass) */
 const Planet=Predator.make(PlanetSystem);   /* the world on a sphere, the sea to the horizon, the view from space */
 const Lights=Predator.make(LightingSystem); /* the sun's shadows, the spot light, the pass profiler */

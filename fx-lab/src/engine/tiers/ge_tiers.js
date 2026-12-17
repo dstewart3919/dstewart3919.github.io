@@ -12,6 +12,7 @@
    ===================================================================== */
 const GE_TIERS=['Extra Low','Low','Medium','High','Extra High','Super'], GE_TIER_OPTS=['Auto (from the device)',...GE_TIERS];
 /* one row per setting, one column per tier: Extra Low, Low, Medium, High, Extra High, Super */
+const GE_TIER_REV='139';   /* bump when a row is added or changed, so devices pick the new values up once */
 const GE_TIER_TABLE={
   cascades:     [1,2,3,3,4,4],
   planar:       [false,true,true,true,true,true],
@@ -23,9 +24,10 @@ const GE_TIER_TABLE={
   cloudQ:       ['Low','Low','Low','Medium','High','High'],
   meshRes:      ['Half (128)','Full (256)','Full (256)','Full (256)','Full (256)','Full (256)'],
   meshErr:      [5,4,3,2,1.5,1],
-  simSteps:     [2,2,3,3,4,4] };
+  simSteps:     [2,2,3,3,4,4],
+  macroNear:    [40,50,70,160,160,160] };   /* v139: where the baked ground takes over from the live blend (m). The live blend is the ground's dearest part on a phone: the iPhone report showed the land worth 25 fps */
 /* the director's two old frame-rate choices, now fixed per tier: plant and shader detail distance, and parallax occlusion on the ground */
-const GE_TIER_K={ bias:[.35,.5,1,1,1,1], pom:[false,false,true,true,true,true], path:['forward','forward','forward','deferred','deferred','deferred'] };
+const GE_TIER_K={ bias:[.35,.5,1,1,1,1], pom:[false,false,false,true,true,true], path:['forward','forward','forward','deferred','deferred','deferred'] };
 GameEngine.schema.Performance={ tier:{v:GE_TIER_OPTS[0],options:GE_TIER_OPTS,label:'Quality tier (picked once at load from the device; choose one to override)',keep:true}, ...GameEngine.schema.Performance };
 /* The tier system keeps its own state: the setting it last saw (sel), the tier in use (now), that tier's fixed choices (K) and the device snapshot.
    The engine's old names (tierNow, tierK, device, tierCheck...) read and write through to it (Predator.expose, below). */
@@ -52,13 +54,13 @@ class TierSystem extends PESystem { static key='tiers'; static needs=[];
   check(P){ if(P.tier===this.sel) return; const first=this.sel===undefined; this.sel=P.tier; if(!this.device) this.device=this.snap();
     const auto=!GE_TIERS.includes(P.tier), name=auto?this.pick(this.device):P.tier, i=GE_TIERS.indexOf(name);
     this.now=name; this.K={bias:GE_TIER_K.bias[i],pom:GE_TIER_K.pom[i],path:GE_TIER_K.path[i]};
-    let last=null; try{ last=localStorage.getItem('pe_tier'); }catch(e){}
+    let last=null; try{ last=localStorage.getItem('pe_tier'); }catch(e){} if(last&&last.split('|')[1]!==GE_TIER_REV) last=null; else if(last) last=last.split('|')[0];   /* the table changed since this device last saw it: apply it again once */
     const vals={}; if(!GE_POM.includes(P.groundPom)) vals.groundPom=GE_POM[0];   /* an old saved name for the parallax mode */
     if(!(first&&last===name)) for(const k in GE_TIER_TABLE) vals[k]=GE_TIER_TABLE[k][i];   /* the same tier as last time on this device: keep the tweaks made since */
     if(Object.keys(vals).length){
       if(first&&!GameEngine.H){ Object.assign(P,vals); if(typeof refresh==='function') refresh(Object.keys(vals)); if(typeof save==='function') save(); }   /* before the first build: nothing to rebuild yet */
       else GE.set(vals); }   /* later: the panel's own path, which rebuilds what needs it */
-    try{ localStorage.setItem('pe_tier',name); }catch(e){}
+    try{ localStorage.setItem('pe_tier',name+'|'+GE_TIER_REV); }catch(e){}
     GameEngine.events.emit('tier.change',{tier:name,auto,why:first?'load':'chosen',gpu:this.device.gpu}); }
   /* wired by engine/main.js once every system has been made (R: the systems by key, R.core the scheduler, R.engine the old engine object): old names, steps, passes, script calls */
   init(R){ this.R=R;

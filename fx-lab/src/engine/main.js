@@ -27,6 +27,7 @@ const SndWorld=Predator.make(SoundWorld);   /* what the world sounds like: ambie
 const Prewarm=Predator.make(ShaderPrewarm);  /* shader feature copies compiled ahead, in parallel: no hitch when a feature turns on */
 const Costs=Predator.make(CostFinder);       /* what each feature costs on this device, measured by switching it off for a moment */
 const Ssao=Predator.make(SsaoSystem);        /* screen-space ambient occlusion (High tier and up) */
+const EPost=Predator.make(EnginePost);        /* the engine's own post chain (was the page's) */
 const Grade=Predator.make(ColourGrade);     /* colour grading and colour-blind help (a look-up table for the post pass) */
 const Planet=Predator.make(PlanetSystem);   /* the world on a sphere, the sea to the horizon, the view from space */
 const Lights=Predator.make(LightingSystem); /* the sun's shadows, the spot light, the pass profiler */
