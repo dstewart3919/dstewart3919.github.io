@@ -90,3 +90,5 @@ A system spread over several files adds one part per file: `Predator.part('water
 - camera: ge_cams.js (header) · rigs_lib.js · rigs_follow.js · rigs_track.js · rigs_director.js · rigs_system.js
 - core: core.js (header, GE_PROG) · core_lists.js · core_noise.js · core_shaders.js
 The build joins files in manifest order, so the split changes no code.
+- water: sea_boat.js · sea_boat_shaders.js · sea_boat_system.js; ge_falls.js · falls_shaders.js · falls_system.js (v137)
+- vehicles: ge_car.js · car_data.js · car_system.js; decals: ge_prints.js · prints_shaders.js · prints_system.js (v137)

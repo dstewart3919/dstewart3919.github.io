@@ -914,7 +914,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='136';   /* stamped by tools/release.py */
+const PE_VERSION='137';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -3598,6 +3598,8 @@ Predator.part('water',{fields:["wvG"],methods:{
    GPU work happens only on the frame a print is made or while it settles, and only over each print's own rectangle (one instanced draw for all of them,
    then one to copy the result back). Off: no map, no passes, and the shader code is compiled out.
    ===================================================================== */
+
+/* Predator Engine · footprints: sizes, materials and the stamp, relax and ground shader code (decals/prints_shaders.js, split out of decals/ge_prints.js in v137; the build joins the files in manifest order, so the code runs exactly as before) */
 const GE_PRINT_N=[512,1024,2048], GE_PRINT_L=[12,16,24], GE_PRINT_STEPS=[16,24,32];
 /* how each ground takes a print (after the sandbox's materials). depth: metres for a walking boot | rim: height of the pushed-up ring (x depth) | edge: softness of the
    outline (m) | tread: how much sole pattern is kept | kick: material thrown forward at push-off | lumpy: rim noise | tan: steepest wall that stands after settling
@@ -3690,6 +3692,8 @@ if(dist<uPrH.w&&prOcc(vP.xz)){ vec2 pq=(vP.xz-uPrO.xy)/uPrO.z; prK=(1.-smoothste
     if(Ln>.02&&top>hh){ float tm=(top-hh)/Ln, s=1., ts=.004; for(int i=0;i<10;i++){ if(ts>tm) break; float d=hh+Ln*ts-prH(hx+uSunL.xz*ts); if(d<0.){ s=0.; break; } s=min(s,12.*d/ts); ts+=max(.006,ts*.35); } prS=clamp(s,0.,1.); } } }
 #endif
 `;
+
+/* Predator Engine · footprints: the system (decals/prints_system.js, split out of decals/ge_prints.js in v137; the build joins the files in manifest order, so the code runs exactly as before) */
 class FootprintSystem extends PESystem { static key='prints'; static needs=[];
   constructor(){ super('decals',{label:'Decals and footprints',file:'decals/ge_prints.js',groups:[]}); this.st=null; this.on=false; this.progs=null; this.pn=[0,1,0]; }
   isOn(P){ return P.prints!==false&&P.onPrints!==false; }
@@ -3785,6 +3789,7 @@ class FootprintSystem extends PESystem { static key='prints'; static needs=[];
   uniforms(P){ const S=this.st; if(!S||!this.on) return {}; return {uPr:{tex:S.A.tex},uPrO:[S.ox,S.oz,S.L,S.tx],uPrH:[S.top,S.bot,GE_PRINT_STEPS[S.ri],S.L*.5+16],uPrM:{u4:S.occ}}; }
 }
 Predator.forward('decals',{prTick:'tick',prU:'uniforms',prGround:'ground',prFree:'free'});   /* the engine's old method names, usable from load (see Predator.forward) */
+
 
 
 /* Predator Engine · player · from new_effects67.js (split by system in v99) */
@@ -4255,6 +4260,8 @@ Predator.part('physics',{fields:["colCh"],methods:{
    Budget: 1 call (2 in the cockpit view) + 1 for the ramp, 1 per near shadow cascade (the two nearest); 132k triangles; 3.3 MB of vertices, 1.6 MB of
    indices, two 512² carbon textures (2.8 MB with mipmaps). Off (Car unticked and no car camera): nothing loads, nothing runs.
    ===================================================================== */
+
+/* Predator Engine · the car: the cars, driving constants, maths helpers and its vertex shader (vehicles/car_data.js, split out of vehicles/ge_car.js in v137; the build joins the files in manifest order, so the code runs exactly as before) */
 const GC_CARS=[{id:'supercar',name:'Silver supercar',src:'cv/cars/supercar.js',mb:2.2},{id:'hypercar',name:'Prototype hypercar',src:'cv/cars/hypercar.js',mb:2.3}];
 GE_NOCACHE.uCabin=1; GE_NOCACHE.uGlassA=1;   /* set directly with gl.uniform* inside one draw */
 const GC_G=9.81, GC_VTOP=56, GC_ALAT=11.5, GC_AACC=6, GC_ABRK=10, GC_RAMP=[10,1.6];   /* m/s², m/s; kicker length and lip height (m) */
@@ -4276,6 +4283,8 @@ const GEV_CAR_VS=`#version 300 es
   void main(){ int j=int(aJ.x+.5); mat4 M=uJ[j]; vec4 w=M*vec4(aP-uJB[j],1.); vW=w.xyz; vN=mat3(M)*aN; vB=aP; vBN=aN; vC=aC; vD=aD; vM=int(aJ.y+.5); vCab=(uCarInv*w).xyz;
     gl_Position=uVP*vec4(geBend(vW),1.); }`;
 
+
+/* Predator Engine · the car: the system (loading, rig, driving, drawing) (vehicles/car_system.js, split out of vehicles/ge_car.js in v137; the build joins the files in manifest order, so the code runs exactly as before) */
 class CarSystem extends PESystem { static key='vehicles'; static needs=[];
   constructor(){ super('vehicles',{label:'Vehicles',file:'vehicles/ge_car.js',groups:['Car and camera rigs']}); this.car=null; this.loading=null; this.msg=null; this.on=null; this.ramp=null; this.sim=null; this.vis=null; this.trk=null; this.trkSig=null; }
   isOn(P){ return !!(P.car||P.camMode===GE_CAM[4]); }
@@ -4446,6 +4455,7 @@ class CarSystem extends PESystem { static key='vehicles'; static needs=[];
   hud(){ const C=this.sim; if(this.msg) return this.msg; if(!this.on||!C) return ''; return `car: ${this.car.name} · ${Math.round(C.v*3.6)} km/h · lap ${C.lap+1} (${C.lapT.toFixed(1)} s, last ${C.lastLap?C.lastLap.toFixed(1):'–'} s) · ${C.air?'airborne':C.spin?'spinning':'on the road'} · track ${Math.round(this.trk.L)} m${this.trk.lip>=0?', kicker at '+Math.round(this.trk.lip)+' m':''} · ${Math.round(this.car.tris/1000)}k triangles`; }
 }
 Predator.forward('vehicles',{"carLoad": "load", "carBuild": "build", "carFree": "free", "carAttribs": "attribs", "carMetrics": "metrics", "carTrack": "track", "carSpeeds": "speeds", "carKicker": "kicker", "tf": "tf", "tYaw": "tYaw", "rampAt": "rampAt", "rampMesh": "rampMesh", "carReset": "reset", "carSpin": "spin", "carStep": "stepSim", "carPlace": "place", "carMats": "mats", "carUpdate": "update", "vehDraw": "draw", "carHud": "hud"});   /* the engine's old method names, usable from load (see Predator.forward) */
+
 
 /* =====================================================================
    Predator Engine · camera rigs (the camera system's first rigs as data, ported from the Camera Systems Lab). Every rig is a small object with its settings
@@ -4895,6 +4905,8 @@ Object.assign(GE,{
    Rebuilt when the water bakes (or every 4 s while it always simulates). Budget: 5 calls (curtain, plunge spray, lip drops, mist, rainbow),
    about 2k triangles per fall for the curtain, up to 4,800 particles; one 256² R8 mask (64 KB). Off: nothing is built or drawn.
    ===================================================================== */
+
+/* Predator Engine · waterfalls: styles, noise and the sheet and particle shaders (water/falls_shaders.js, split out of water/ge_falls.js in v137; the build joins the files in manifest order, so the code runs exactly as before) */
 const GF_STYLES=GE_FALL_STYLES;
 const GF_NOISE=`
   float fh12(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
@@ -4930,6 +4942,8 @@ const GF_PART_VS=`#version 300 es
       a=smoothstep(0.,.15,k)*(1.-smoothstep(.75,1.,k))*(1.-r3*.55); rd=.012*length(p-uEye)*mix(1.,1.6,r1)+.03; vW=p+(uCR*aC.x+uCU*aC.y)*rd; }
     vA=a; vC=aC; vS=aR.xy; gl_Position=uVP*vec4(geBend(vW),1.); }`;
 
+
+/* Predator Engine · waterfalls: the water system part, its steps and pass (water/falls_system.js, split out of water/ge_falls.js in v137; the build joins the files in manifest order, so the code runs exactly as before) */
 Predator.part('water',{fields:["fWD", "fallMT", "falls", "fallsKey", "fallsR", "fallsSig", "fallsT"],methods:{
   /* ---------- finding the falls in the baked water ---------- */
   fallsFind(P){ const N=GE_N, S=this.G.S, cs=S/N, HW=this.G.HW, WD=this.fWD||this.WD, OC=this.G.OC; if(!WD||!HW) return [];
@@ -5038,6 +5052,7 @@ Object.assign(GameEngine,{ passFalls(X){ const {P,geoOn,fin,U}=X; if(!geoOn||!fi
 Predator.pass({fn:'passFalls',sys:'water',label:'waterfalls',reads:'P geoOn fin U',makes:'',at:111});
 GE_NOCACHE.uMode=1; GE_NOCACHE.uBow=1; GE_NOCACHE.uMistA=1; GE_NOCACHE.uMistS=1;
 
+
 /* =====================================================================
    Predator Engine · water system · the patrol boat (sea_boat.js): class SeaBoat, a system that keeps its own state (Boat). Ported from sea-state-ocean.
    The patrol boat from the Rig & Motion Lab (cv/boats/patrol.js, the same packed glTF format as the cars), drawn with its own materials: the photo-textured deck,
@@ -5053,6 +5068,8 @@ GE_NOCACHE.uMode=1; GE_NOCACHE.uBow=1; GE_NOCACHE.uMistA=1; GE_NOCACHE.uMistS=1;
    Not here yet (next stages of the port): the wake and its foam (sea_wake.js), spray and splashes (sea_spray.js), the water clipped inside the hull.
    Budget: 7 draws (about 57,000 triangles) while the boat is in view, 2 more in each near shadow cascade; the physics is a few hundred multiplications a frame.
    ===================================================================== */
+
+/* Predator Engine · the patrol boat: constants, quaternion helpers and its shaders (water/sea_boat_shaders.js, split out of water/sea_boat.js in v137; the build joins the files in manifest order, so the code runs exactly as before) */
 const SEAB_RHO=1025, SEAB_G=9.81, SEAB_SRC='cv/boats/patrol.js';
 const seabQmul=(a,b)=>[a[3]*b[0]+a[0]*b[3]+a[1]*b[2]-a[2]*b[1],a[3]*b[1]-a[0]*b[2]+a[1]*b[3]+a[2]*b[0],a[3]*b[2]+a[0]*b[1]-a[1]*b[0]+a[2]*b[3],a[3]*b[3]-a[0]*b[0]-a[1]*b[1]-a[2]*b[2]], seabQconj=q=>[-q[0],-q[1],-q[2],q[3]];
 function seabQrot(q,v){ const x=q[0], y=q[1], z=q[2], w=q[3], tx=2*(y*v[2]-z*v[1]), ty=2*(z*v[0]-x*v[2]), tz=2*(x*v[1]-y*v[0]); return [v[0]+w*tx+y*tz-z*ty,v[1]+w*ty+z*tx-x*tz,v[2]+w*tz+x*ty-y*tx]; }
@@ -5088,6 +5105,8 @@ const SEAB_FS=()=>GE_HEAD+`in vec3 vW,vN,vOP,vON; in vec4 vCol,vDet; in vec2 vUV
     if(uAnime>0.){ vec3 W=geCelWhite(uSunC,uAmbS,uSunL); c=mix(c,geCelBands(min(c,vec3(3e4)),max(W.r,max(W.g,W.b)),4.),uAnime); }
     o0=vec4(geFog(min(c,vec3(3e4))*uExp,-V,dist),min(dist,4.9e4)); }`;
 
+
+/* Predator Engine · the patrol boat: the system (buoyancy, drive, collisions, controls), its pass and GE.boat (water/sea_boat_system.js, split out of water/sea_boat.js in v137; the build joins the files in manifest order, so the code runs exactly as before) */
 class SeaBoat extends PESystem { static key='boat'; static needs=['assets','models'];
   constructor(){ super('water.boat',{label:'Water: patrol boat',file:'sea_boat.js',groups:['Ocean'],isOn:P=>!!(P.boat||P.camMode===GE_CAM[5])});
     Object.assign(this,{ready:false,loading:false,failed:'',on:false,msg:'',prims:[],jets:[],cells:[],wh:[],beam:new Float32Array(16),
@@ -5257,6 +5276,7 @@ Object.assign(GE,{ /* GE.boat(): where the boat is and what it is doing · GE.bo
       up:+seabQrot(Boat.q,[0,1,0])[1].toFixed(3),massKg:Math.round(Boat.mass),columns:Boat.cells.length,triangles:Boat.tris||0,camera:Boat.camE.map(v=>+v.toFixed(2))}; } });
   }
 }
+
 
 /* =====================================================================
    Predator Engine · water system · the boat's wake (water/sea_wake.js): class SeaWake (BoatWake). GENERATED by tools/mk_ocean.py from the sea-state-ocean demo's wake

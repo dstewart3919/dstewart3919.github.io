@@ -363,6 +363,14 @@
   "system": "decals"
  },
  {
+  "file": "engine/decals/prints_shaders.js",
+  "system": "decals"
+ },
+ {
+  "file": "engine/decals/prints_system.js",
+  "system": "decals"
+ },
+ {
   "file": "engine/player/play.js",
   "system": "player",
   "from": "new_effects67.js"
@@ -427,6 +435,14 @@
   "system": "vehicles"
  },
  {
+  "file": "engine/vehicles/car_data.js",
+  "system": "vehicles"
+ },
+ {
+  "file": "engine/vehicles/car_system.js",
+  "system": "vehicles"
+ },
+ {
   "file": "engine/camera/ge_cams.js",
   "system": "camera"
  },
@@ -459,7 +475,23 @@
   "system": "water"
  },
  {
+  "file": "engine/water/falls_shaders.js",
+  "system": "water"
+ },
+ {
+  "file": "engine/water/falls_system.js",
+  "system": "water"
+ },
+ {
   "file": "engine/water/sea_boat.js",
+  "system": "water"
+ },
+ {
+  "file": "engine/water/sea_boat_shaders.js",
+  "system": "water"
+ },
+ {
+  "file": "engine/water/sea_boat_system.js",
   "system": "water"
  },
  {

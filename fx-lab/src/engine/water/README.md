@@ -68,8 +68,16 @@ water: the part of new_effects67.js that belongs to this system
 - `stillWaterAt(x,z)` 
 - `waterAt(x,z)` — height of the water surface over a spot, or -1e9 where it is dry
 
-## `ge_falls.js` (21 KB)
+## `ge_falls.js` (1 KB)
 waterfalls from the water simulation: lip detection, curtain mesh, spray, mist, rainbow, four styles
+
+
+## `falls_shaders.js` (4 KB)
+water: the part of  that belongs to this system
+
+
+## `falls_system.js` (15 KB)
+water: the part of  that belongs to this system
 
 - `fallsFind(P)` 
 - `fallsMesh(L)` 
@@ -78,10 +86,18 @@ waterfalls from the water simulation: lip detection, curtain mesh, spray, mist, 
 - `fallsDraw(P,U)` 
 - `fallsHud()` 
 
-## `sea_boat.js` (33 KB)
+## `sea_boat.js` (2 KB)
 water system: the patrol boat from sea-state-ocean (class SeaBoat, own state, `Boat`): model, cell buoyancy, drive, collisions, chase camera, phone controls; camera mode Boat
 
-- `constructor()` 
+
+## `sea_boat_shaders.js` (4 KB)
+water: the part of  that belongs to this system
+
+
+## `sea_boat_system.js` (26 KB)
+water: the part of  that belongs to this system
+
+- `constructor()` — Predator Engine · the patrol boat: the system (buoyancy, drive, collisions, controls), its pass and GE.boat (w
 - `load(host)` 
 - `build(buf)` 
 - `spawn(host)` 

@@ -699,13 +699,21 @@ water: the part of  that belongs to this system
 - `seaWave(x,z)` — the sea's height at x,z for the physics (shots float, the player swims and bobs, cameras clear the waves): the
 - `seaProbe(P,cx,cz)` 
 
-## `engine/decals/ge_prints.js` — 22 KB
+## `engine/decals/ge_prints.js` — 1 KB
 footprints from sand-snow-mud-sandbox: deformation map round the player (prTick, prFeet, prGround, prPush, prRun), terrain shader part GE_PRINT_FS / GE_PRINT_MAIN
+
+
+## `engine/decals/prints_shaders.js` — 10 KB
+decals: the part of  that belongs to this system
 
 Top-level names: `GE_PRINT_FS`, `GE_PRINT_ID`, `GE_PRINT_MAIN`, `GE_PRINT_MAT`, `GE_PRINT_N`, `GE_PRINT_RELAX`, `GE_PRINT_STAMP`, `GE_PRINT_VS`
 
 - `if(prK>.002)` 
-- `constructor()` 
+
+## `engine/decals/prints_system.js` — 11 KB
+decals: the part of  that belongs to this system
+
+- `constructor()` — Predator Engine · footprints: the system (decals/prints_system.js, split out of decals/ge_prints.js in v137; t
 - `isOn(P)` 
 - `init(R)` 
 - `alloc(ri)` 
@@ -815,12 +823,20 @@ collision: the part of new_effects67.js that belongs to this system
 - `trunkCollide(p,C)` 
 - `inBush(x,z)` 
 
-## `engine/vehicles/ge_car.js` — 28 KB
+## `engine/vehicles/ge_car.js` — 1 KB
 vehicles: the Rig & Motion Lab cars on the first closed road (carLoad, carTrack, carStep, carMats, vehDraw), kicker ramp
+
+
+## `engine/vehicles/car_data.js` — 2 KB
+vehicles: the part of  that belongs to this system
 
 Top-level names: `GC_CARS`, `GC_G`, `GEV_CAR_VS`, `GM`
 
-- `constructor()` 
+
+## `engine/vehicles/car_system.js` — 25 KB
+vehicles: the part of  that belongs to this system
+
+- `constructor()` — Predator Engine · the car: the system (loading, rig, driving, drawing) (vehicles/car_system.js, split out of v
 - `isOn(P)` 
 - `init(R)` 
 - `load(P)` 
@@ -962,10 +978,18 @@ Top-level names: `GG_IDS`, `GG_SPD`
 - `hit(x)` 
 - `aim(on)` — GE.hit() a hit: shake and a red flash · GE.recoil() a sharp pitch kick · GE.aim(on) aim zoom on the game camer
 
-## `engine/water/ge_falls.js` — 21 KB
+## `engine/water/ge_falls.js` — 1 KB
 waterfalls from the water simulation: lip detection, curtain mesh, spray, mist, rainbow, four styles
 
+
+## `engine/water/falls_shaders.js` — 4 KB
+water: the part of  that belongs to this system
+
 Top-level names: `GF_NOISE`, `GF_PART_VS`, `GF_SHEET_VS`, `GF_STYLES`
+
+
+## `engine/water/falls_system.js` — 15 KB
+water: the part of  that belongs to this system
 
 - `fallsFind(P)` 
 - `fallsMesh(L)` 
@@ -974,12 +998,20 @@ Top-level names: `GF_NOISE`, `GF_PART_VS`, `GF_SHEET_VS`, `GF_STYLES`
 - `fallsDraw(P,U)` 
 - `fallsHud()` 
 
-## `engine/water/sea_boat.js` — 33 KB
+## `engine/water/sea_boat.js` — 2 KB
 water system: the patrol boat from sea-state-ocean (class SeaBoat, own state, `Boat`): model, cell buoyancy, drive, collisions, chase camera, phone controls; camera mode Boat
+
+
+## `engine/water/sea_boat_shaders.js` — 4 KB
+water: the part of  that belongs to this system
 
 Top-level names: `SEAB_FS`, `SEAB_RHO`, `SEAB_VS`
 
-- `constructor()` 
+
+## `engine/water/sea_boat_system.js` — 26 KB
+water: the part of  that belongs to this system
+
+- `constructor()` — Predator Engine · the patrol boat: the system (buoyancy, drive, collisions, controls), its pass and GE.boat (w
 - `load(host)` 
 - `build(buf)` 
 - `spawn(host)` 

@@ -6,10 +6,18 @@ Predator Engine system folder. Files in build order (engine/manifest.json). Gene
 vehicles: the part of  that belongs to this system
 
 
-## `ge_car.js` (28 KB)
+## `ge_car.js` (1 KB)
 vehicles: the Rig & Motion Lab cars on the first closed road (carLoad, carTrack, carStep, carMats, vehDraw), kicker ramp
 
-- `constructor()` 
+
+## `car_data.js` (2 KB)
+vehicles: the part of  that belongs to this system
+
+
+## `car_system.js` (25 KB)
+vehicles: the part of  that belongs to this system
+
+- `constructor()` — Predator Engine · the car: the system (loading, rig, driving, drawing) (vehicles/car_system.js, split out of v
 - `isOn(P)` 
 - `init(R)` 
 - `load(P)` 

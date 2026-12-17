@@ -7,11 +7,19 @@ decals: the part of ge_render.js that belongs to this system
 
 - `passFootprints(X)` 
 
-## `ge_prints.js` (22 KB)
+## `ge_prints.js` (1 KB)
 footprints from sand-snow-mud-sandbox: deformation map round the player (prTick, prFeet, prGround, prPush, prRun), terrain shader part GE_PRINT_FS / GE_PRINT_MAIN
 
+
+## `prints_shaders.js` (10 KB)
+decals: the part of  that belongs to this system
+
 - `if(prK>.002)` 
-- `constructor()` 
+
+## `prints_system.js` (11 KB)
+decals: the part of  that belongs to this system
+
+- `constructor()` — Predator Engine · footprints: the system (decals/prints_system.js, split out of decals/ge_prints.js in v137; t
 - `isOn(P)` 
 - `init(R)` 
 - `alloc(ri)` 
