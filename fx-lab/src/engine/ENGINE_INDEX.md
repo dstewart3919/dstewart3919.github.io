@@ -165,13 +165,13 @@ roads: the part of  that belongs to this system
 vegetation: the part of  that belongs to this system
 
 
-## `engine/water/shaders.js` — 12 KB
+## `engine/water/shaders.js` — 13 KB
 water: the part of  that belongs to this system
 
 Top-level names: `GE_WAKE`, `GE_WVS`
 
 
-## `engine/core/pe_core.js` — 12 KB
+## `engine/core/pe_core.js` — 13 KB
 core: systems (PESystem), the step list, the job list, the pass list, busy / fresh / keep, report
 
 Top-level names: `PE_VERSION`, `Predator`
@@ -190,6 +190,8 @@ Top-level names: `PE_VERSION`, `Predator`
 - `step(sys,name,fn,at)` 
 - `job(sys,name,fn,at)` 
 - `pass(def)` 
+- `pauseIf(sys,fn)` — one update: every step in order. Timed per system only while the debug switch is on.
+- `paused(e,P)` — v140: a system's update steps are skipped while fn(P) says it is switched off (the debug boxes)
 - `update(host,dt,t,P)` 
 - `runJob(host,P)` 
 - `busyIf(sys,fn)` — at most one background job a frame: the first whose fn does some work. Its time goes to its own system, not to
@@ -218,7 +220,7 @@ the one shared spatial index (SpatialIndex): layers of boxes with a tree each; f
 - `report()` 
 - `init(R)` 
 
-## `engine/core/pe_switches.js` — 2 KB
+## `engine/core/pe_switches.js` — 3 KB
 system on / off switches (sysView), the sky colour controls
 
 Top-level names: `GE_SWITCH`
@@ -1254,6 +1256,7 @@ renderer: the part of  that belongs to this system
 - `init(R)` 
 - `progs()` 
 - `size(w,h)` 
+- `comp(src,P,t)` 
 - `run(src,P,t,light)` 
 
 ## `engine/renderer/pe_grade.js` — 4 KB

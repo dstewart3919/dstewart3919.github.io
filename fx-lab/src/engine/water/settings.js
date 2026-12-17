@@ -8,7 +8,7 @@ const GE_SET_WATER={ waterMode:{v:GE_WMODE[0],options:GE_WMODE,label:'Simulation
       bakeThr:[3,.2,40,.1,'Bake when change per step < (×0.01 mm)'], bakeAfter:[40,5,300,1,'Bake anyway after (s)'],
       waterCol:'#0b7f90', shoreW:[10,2,20,.5,'Shoreline width (cells)'],
       /* lakes, rivers and the old sea: how their water is shaded (the FFT ocean shades the sea as the demo does and reads none of these) */
-      absorb:[.2,.02,1.5,.01,'Depth absorption (per m of water)'], foam:[1,0,3,.01,'Foam (\u00d7)'], foamSpeed:[3.4,.3,10,.05,'Foam starts at speed (m/s)'], refract:[.03,0,.12,.002,'Refraction (screen fraction)'], caustics:{v:.6,min:0,max:2,step:.01,label:'Caustics (\u00d7)',when:P=>P.seaModel!==GE_SEAS[1]} };
+      absorb:[.2,.02,1.5,.01,'Depth absorption (per m of water)'], foam:[1,0,3,.01,'Foam (\u00d7)'], foamSpeed:[3.4,.3,10,.05,'Foam starts at speed (m/s)'], refract:[.03,0,.12,.002,'Refraction (screen fraction)'], caustics:{v:.6,min:0,max:2,step:.01,label:'Caustics (\u00d7)',when:P=>P.seaModel!==GE_SEAS[1]}, waterShafts:{v:true,label:'Light shafts in the water, seen from above'} };
 
 /* the "Waterfalls" group of the panel */
 const GE_SET_WATERFALLS={ falls:{v:true,label:'Waterfall curtains (found in the water simulation wherever a river drops over a cliff)'}, fallStyle:{v:GE_FALL_STYLES[0],options:GE_FALL_STYLES,label:'Water style (from the Waterfalls demo)',when:P=>P.falls!==false},

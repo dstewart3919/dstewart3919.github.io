@@ -21,7 +21,7 @@
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='139';   /* stamped by tools/release.py */
+const PE_VERSION='140';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -41,8 +41,11 @@ class PECore {
   job(sys,name,fn,at){ const s=this.system(sys); s.jobs.push(name); return this._add(this.jobs,{sys:s,name,fn,at:at??(this.jobs.length+1)*10}); }
   pass(def){ const s=this.system(def.sys); s.passes.push(def.label||def.fn); return this._add(this.passes,{...def,sys:s,at:def.at??(this.passes.length+1)*10}); }
   /* one update: every step in order. Timed per system only while the debug switch is on. */
-  update(host,dt,t,P){ if(typeof PE_DEBUG!=='undefined'&&PE_DEBUG){ for(const s of this.systems.values()) s.ms=0; for(const e of this.steps){ this.jobMs=0; const t0=performance.now(); e.fn.call(host,dt,t,P); e.sys.ms+=performance.now()-t0-this.jobMs; } }
-    else for(const e of this.steps) e.fn.call(host,dt,t,P); }
+  /* v140: a system's update steps are skipped while fn(P) says it is switched off (the debug boxes) */
+  pauseIf(sys,fn){ (this.pauses||(this.pauses={}))[sys]=fn; }
+  paused(e,P){ const f=this.pauses&&this.pauses[e.sys.name]; return !!(f&&f(P)); }
+  update(host,dt,t,P){ if(typeof PE_DEBUG!=='undefined'&&PE_DEBUG){ for(const s of this.systems.values()) s.ms=0; for(const e of this.steps){ if(this.paused(e,P)) continue; this.jobMs=0; const t0=performance.now(); e.fn.call(host,dt,t,P); e.sys.ms+=performance.now()-t0-this.jobMs; } }
+    else for(const e of this.steps){ if(!this.paused(e,P)) e.fn.call(host,dt,t,P); } }
   /* at most one background job a frame: the first whose fn does some work. Its time goes to its own system, not to the core. */
   runJob(host,P){ const dbg=typeof PE_DEBUG!=='undefined'&&PE_DEBUG; for(const j of this.jobs){ const t0=dbg?performance.now():0, did=j.fn.call(host,P); if(dbg){ const d=performance.now()-t0; j.sys.ms+=d; this.jobMs+=d; } if(did) return this.lastJob=j; } return this.lastJob=null; }
   busyIf(sys,fn){ this.busyFns.push({sys:this.system(sys),fn}); } freshIf(sys,fn){ this.freshFns.push({sys:this.system(sys),fn}); } keep(sys,names){ this.system(sys); this.kept.push(...names); }

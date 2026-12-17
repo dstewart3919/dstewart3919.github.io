@@ -98,6 +98,7 @@ renderer: the part of  that belongs to this system
 - `init(R)` 
 - `progs()` 
 - `size(w,h)` 
+- `comp(src,P,t)` 
 - `run(src,P,t,light)` 
 
 ## `pe_grade.js` (4 KB)
