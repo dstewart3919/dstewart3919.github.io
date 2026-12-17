@@ -99,8 +99,8 @@ void main(){
 const SEAW_QUAL={'Extra Low':{N:160,dx:.85,P:5,hz:30},'Low':{N:160,dx:.85,P:5,hz:30},'Medium':{N:192,dx:.72,P:5,hz:30},'High':{N:256,dx:.6,P:6,hz:60},'Extra High':{N:320,dx:.55,P:6,hz:60},'Super':{N:320,dx:.55,P:6,hz:60}};
 class SeaWake extends PESystem {
   static key='wake'; static needs=['boat','sea','tiers'];
-  constructor(){ super('water.wake',{label:'Water: boat wake',file:'sea_wake.js',groups:['Ocean'],isOn:P=>P.seaModel===GE_SEAS[1]&&!!(P.boat||P.camMode===GE_CAM[5])}); this.W=null; this.p=null; this.ran=0; }
-  init(R){ this.R=R; Predator.step('water.wake','the wake behind the boat',function(dt,t,P){ BoatWake.step(dt,P); },97);
+  constructor(){ super('water.wake',{label:'Water: boat wake',file:'sea_wake.js',groups:['Ocean'],isOn:P=>!!(P.boat||P.camMode===GE_CAM[5])}); this.W=null; this.p=null; this.ran=0; }
+  init(R){ this.R=R; Predator.uniforms(this.name,3,()=>this.shared()); Predator.step('water.wake','the wake behind the boat',function(dt,t,P){ BoatWake.step(dt,P); },97);
     Predator.freshIf('water.wake',()=>{ BoatWake.clear(); });   /* a repeatable shot starts from flat water */
     GE.wake=()=>BoatWake.report(); }
   /* Lattice kernel for G(k) = k^2/sqrt(k^2 + k0^2) * exp(-s k^2): deep-water dispersion (omega^2 = g|k|) for the short and middle wavelengths, rolling over to a finite
@@ -122,7 +122,7 @@ class SeaWake extends PESystem {
   free(){ const W=this.W; if(!W) return; [...W.st,W.der].forEach(t=>gl.deleteTexture(t)); [...W.fbo,W.derFbo].forEach(f=>gl.deleteFramebuffer(f)); this.W=null; }
   clear(){ const W=this.W; if(!W) return; for(const f of [...W.fbo,W.derFbo]){ gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.viewport(0,0,W.N,W.N); gl.clearBufferfv(gl.COLOR,0,[0,0,0,0]); } gl.bindFramebuffer(gl.FRAMEBUFFER,null); W.placed=false; W.acc=0; }
   /* iWave: dispersive surface waves in a window that follows the boat; the hull is a moving pressure patch. Up to 3 fixed steps a frame, then the slopes for the surface. */
-  step(dt,P){ const B=this.R.boat; if(!(P.seaModel===GE_SEAS[1]&&B.on&&B.ready)){ if(this.W) this.free(); return; }
+  step(dt,P){ const B=this.R.boat; if(!(B.on&&B.ready)){ if(this.W) this.free(); return; }
     const Q=SEAW_QUAL[this.R.tiers.now]||SEAW_QUAL.Medium; let W=this.W; if(!W||W.N!==Q.N||W.P!==Q.P||W.dx!==Q.dx) W=this.alloc(Q.N,Q.dx,Q.P);
     const f=seabQrot(B.q,[0,0,1]), fl=Math.hypot(f[0],f[2])||1, fx=f[0]/fl, fz=f[2]/fl, l=seabQrot(B.q,[1,0,0]), ll=Math.hypot(l[0],l[2])||1;
     const L=W.N*W.dx, ox=Math.round((B.pos[0]-fx*L*.2)/W.dx-W.N/2), oz=Math.round((B.pos[2]-fz*L*.2)/W.dx-W.N/2); if(!W.placed){ W.ox=ox; W.oz=oz; W.placed=true; }
@@ -137,6 +137,8 @@ class SeaWake extends PESystem {
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,W.der); gl.generateMipmap(gl.TEXTURE_2D); gl.bindTexture(gl.TEXTURE_2D,null); }
     gl.bindFramebuffer(gl.FRAMEBUFFER,null); }
   /* what the ocean surface reads: (height, slope x, slope z, foam) and the window (x0, z0, size, on) */
+  /* the shared uniforms: the engine sea's water pass reads the wake from U */
+  shared(){ const k=this.uniforms(); return {uWkT:{tex:k?k.tex:FXR.refl.dummy2D().tex},uWkR:k?k.rect:[0,0,1,0]}; }
   uniforms(){ const W=this.W; return W&&W.placed?{tex:W.der,rect:[W.ox*W.dx,W.oz*W.dx,W.N*W.dx,1]}:null; }
   report(){ const W=this.W; return W?{on:true,cells:W.N,cell:W.dx,window:+(W.N*W.dx).toFixed(1),steps:this.ran,at:[W.ox*W.dx,W.oz*W.dx]}:{on:false,steps:this.ran}; }
 }
