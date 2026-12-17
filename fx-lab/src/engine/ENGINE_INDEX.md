@@ -403,6 +403,8 @@ decals: the part of ge_render.js that belongs to this system
 ## `engine/lighting/render.js` — 3 KB
 lighting: the part of ge_render.js that belongs to this system
 
+Top-level names: `GE_ID4`
+
 - `passShadows(X)` 
 - `passShafts(X)` 
 

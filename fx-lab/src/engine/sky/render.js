@@ -27,3 +27,6 @@ class SkySystem extends PESystem { static key='sky'; static needs=[];
   light(){ if(!this.G.cam||!this.G.sunL) return [.5,.7]; if(this.G.pcam){ const b=this.G.pcam.camB, z=V3.dot(this.G.sunL,b.f); if(z<=.01) return [.5,-4]; return [V3.dot(this.G.sunL,b.r)/z*(this.G.zf||2)/(this.G.aspect||1)*.5+.5,V3.dot(this.G.sunL,b.u)/z*(this.G.zf||2)*.5+.5]; } const r=this.G.cam.ro; return camProject(this.G.cam,[r[0]+this.G.sunL[0]*1e5,r[1]+this.G.sunL[1]*1e5,r[2]+this.G.sunL[2]*1e5],this.G.zf||2); }
 }
 Predator.forward('sky',{"cloudShadowU": "cloudShadowU", "passClouds": "passClouds", "passSky": "passSky", "flareU": "flareU", "light": "light"});   /* the engine's old method names, usable from load (see Predator.forward) */
+
+/* the clouds' weather map and their shadows on the ground, in the shared uniforms (stage 2) */
+Predator.uniforms('sky',2,function(X){ const {P,csR,RF,L,HW2,ck,cwind}=X; return {uWx:{tex:csR?CloudSurf.tWeather:RF.dummy2D().tex},uCSp:[ck,P.cloudShadow,P.coverage],...this.cloudShadowU(P,csR,L,HW2,ck,cwind),uCSo:[cwind*Math.cos(.336),cwind*Math.sin(.336)]}; });

@@ -902,7 +902,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='127';   /* stamped by tools/release.py */
+const PE_VERSION='128';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -1671,7 +1671,7 @@ Object.assign(GameEngine,{
   passSetup(X){ const {P,D,RF,L,sunC,ambS,ambG,fogC,eye,fov,aspect,zoom,PN,cam,Rp,atmK,geoOn,VP,F,skyMode,csR,HW2,ck,cwind,wk,NC,csm,stride,view,fin,G0,plants,visM,SU,SM}=X; const bt=this.time-this.brush[2], ID4=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
     const lb=P.meshRes==='Half (128)'?1:0, LV=F.tlod!==false&&P.meshLod!==false&&geoOn?this.meshLod(P,eye,fov,lb):null, BL=LV?this.bk.lvU:ZBL; this.lvOn=!!LV;   /* terrain detail levels per bucket (null: one spacing for all) */
     const UW=this.uwU(P,eye), ocU=(typeof OcSurf!=='undefined'&&geoOn&&OcSurf.active(P))?OcSurf.light(L,sunC,ambS):{uOcOn:0,uAnime:0};   /* the ocean surface on: every shader lights what is under water the sea demo's way */
-    const U={...G0(),...SU,...Predator.shared(this,X,1),...UW,...ocU,uSpM:SM||ID4,uSpSh:SM?1:0,uLampN:{i:0},...Predator.shared(this,X,2),uWx:{tex:csR?CloudSurf.tWeather:RF.dummy2D().tex},uCSp:[ck,P.cloudShadow,P.coverage],...this.cloudShadowU(P,csR,L,HW2,ck,cwind),uCSo:[cwind*Math.cos(.336),cwind*Math.sin(.336)],...this.mats(P),...FXR.csmU(this.atlas,{mats:this.shC,splits:csm.splits},NC,P.pcf,ID4),uLodD:F.shaderLod,uTS:this.texScale(P),uSw:this.swashU(P,wk,D),uSh:this.Sh.read,uStride:{i:stride},uEye:eye,uCamF:cam.f,uCR:cam.r,uCU:cam.u,uAspect:aspect,uZoom:zoom,uSunL:L,uSunC:sunC,uAmbS:ambS,uAmbG:ambG,uFogC:fogC,uFog:P.fog*.0012*(1-atmK),uFogH:PN?P.hazeH:0,uBendR:Rp,
+    const U={...G0(),...SU,...Predator.shared(this,X,1),...UW,...ocU,uLampN:{i:0},...Predator.shared(this,X,2),uLodD:F.shaderLod,uTS:this.texScale(P),uSw:this.swashU(P,wk,D),uSh:this.Sh.read,uStride:{i:stride},uEye:eye,uCamF:cam.f,uCR:cam.r,uCU:cam.u,uAspect:aspect,uZoom:zoom,uSunL:L,uSunC:sunC,uAmbS:ambS,uAmbG:ambG,uFogC:fogC,uFog:P.fog*.0012*(1-atmK),uFogH:PN?P.hazeH:0,uBendR:Rp,
       uSea:0,uSeaOn:this.baseWater?1:0,uBias:P.bias,uExp:P.exposure,uSkyF:this.skyF,uSkyMode:{i:skyMode},uBeachH:P.beachH,uMacro:[P.macroVar??.5,P.glints??.6],uRockS:P.rockSlope,uRel:{tex:this.relT},uRelM:{tex:this.relMT},uRelK:P.relief,uRelO:P.occlusion,uRelS:P.scree,uSnowH:P.snowH,uBlend:P.blend,uBlendN:P.blendN,uSteep:{i:P.steepRock?1:0},uHB:P.texBlend,uBump:P.texBump,uNrm:P.texNormal,uPar:P.parallax,uWetI:P.wet,uCaust:P.caustics,
       uView:{i:view},uBrush:[this.brush[0],this.brush[1],P.brushR,clamp(1.6-bt,0,1)],uPlants:{tex:this.plT},uPlants2:{tex:this.plT2},uClip:{i:0},uClipY:0,uVP:VP,uBake:{i:0},uMac:{tex:RF.dummy2D().tex},uMacD:[0,1,0],uGB:[.35,0],...Predator.shared(this,X,3),uBL:{u4:BL},uNz:{tex:this.noiseTex(),d3:1},uUnder:this.uw&&this.uw.under?1:0,uPom:P.groundPom===GE_POM[2]?0:P.groundPom===GE_POM[1]?1:(F.pomOn?1:0)}; this.pomOn=!!U.uPom; this.swH=U.uSw[0];
     this.nzOn=P.groundNoise===GE_NZ[1]||(P.groundNoise!==GE_NZ[2]&&!this.softGL()); GE_VF=[U.uSpP&&U.uSpP[3]>0?'':'NOSPOT',csR?'':'NOCLOUDSH',this.nzOn?'NZTEX':'',...Predator.flags(this,U,X)].filter(Boolean).join(',');   /* features off for this whole frame: their code is compiled out (see geUse) */
@@ -1719,6 +1719,9 @@ Object.assign(GameEngine,{
       up(this.matT,b,job.id); up(this.matT2,b2,job.id); X.cpu=X.cpu||[]; X.cpu[job.id]=new Uint8Array(b.buffer.slice(0)); if(job.id===2) X.cpu[0]=X.cpu[2]; X.ver=(X.ver||0)+1;   /* kept for compression */ X.tile[job.id]=m.look.tile||1.5; X.depth[job.id]=m.look.depth||.05; X.fix[job.id]=(m.g<=3||GE_OBJ.includes(m.id))?1:0; if(job.id===2){ X.tile[0]=X.tile[2]; X.depth[0]=X.depth[2]; X.fix[0]=X.fix[2]; } }catch(e){ console.warn('texture',job.name,e); }
     return true; }
 });
+
+/* the ground layers' tiling, colours and roughness in the shared uniforms (stage 2) */
+Predator.uniforms('materials',2,function(X){ return this.mats(X.P); });
 
 /* Predator Engine · tiers · from ge_render.js (split by system in v99) */
 Object.assign(GameEngine,{
@@ -1774,6 +1777,9 @@ class SkySystem extends PESystem { static key='sky'; static needs=[];
   light(){ if(!this.G.cam||!this.G.sunL) return [.5,.7]; if(this.G.pcam){ const b=this.G.pcam.camB, z=V3.dot(this.G.sunL,b.f); if(z<=.01) return [.5,-4]; return [V3.dot(this.G.sunL,b.r)/z*(this.G.zf||2)/(this.G.aspect||1)*.5+.5,V3.dot(this.G.sunL,b.u)/z*(this.G.zf||2)*.5+.5]; } const r=this.G.cam.ro; return camProject(this.G.cam,[r[0]+this.G.sunL[0]*1e5,r[1]+this.G.sunL[1]*1e5,r[2]+this.G.sunL[2]*1e5],this.G.zf||2); }
 }
 Predator.forward('sky',{"cloudShadowU": "cloudShadowU", "passClouds": "passClouds", "passSky": "passSky", "flareU": "flareU", "light": "light"});   /* the engine's old method names, usable from load (see Predator.forward) */
+
+/* the clouds' weather map and their shadows on the ground, in the shared uniforms (stage 2) */
+Predator.uniforms('sky',2,function(X){ const {P,csR,RF,L,HW2,ck,cwind}=X; return {uWx:{tex:csR?CloudSurf.tWeather:RF.dummy2D().tex},uCSp:[ck,P.cloudShadow,P.coverage],...this.cloudShadowU(P,csR,L,HW2,ck,cwind),uCSo:[cwind*Math.cos(.336),cwind*Math.sin(.336)]}; });
 
 /* Predator Engine · terrain · from ge_render.js (split by system in v99) */
 Predator.part('terrain',{fields:["dClim", "dPl", "draft", "flatH", "pour", "rel", "relInfo", "roads"],methods:{
@@ -1923,6 +1929,10 @@ Object.assign(GameEngine,{
   passShafts(X){ const {P,w,h,eye,aspect,zoom,cam,geoK,fin,U}=X; if(fin){ if(geoK===1) this.lightsDraw(P,U,eye,cam,zoom,aspect,w,h);   /* light shafts and the spot light's beam */
       this.pm('light shafts, spot beam'); } }
 });
+
+/* the sun's shadow cascades and the spot light's shadow in the shared uniforms (stage 2) */
+const GE_ID4=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
+Predator.uniforms('lighting',2,function(X){ const {P,SM,csm,NC}=X, ID4=GE_ID4; return {uSpM:SM||ID4,uSpSh:SM?1:0,...FXR.csmU(this.atlas,{mats:this.shC,splits:csm.splits},NC,P.pcf,ID4)}; });
 
 /* Predator Engine · water · from ge_render.js (split by system in v99) */
 Predator.part('water',{fields:["plOK"],methods:{
