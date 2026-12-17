@@ -399,12 +399,17 @@ const GE_FLOCKS=['Birds','Paper planes'];
 /* the "Wildlife" group of the panel */
 const GE_SET_WILDLIFE={ wildlife:[1,0,2,.05,'Wildlife: birds by day, bats at dusk and at night, fish under the sea (×; 0 = none)'], flock:{v:GE_FLOCKS[0],options:GE_FLOCKS,label:'The flocks are'} };
 
+/* Predator Engine · sound · its settings group for the panel (GameEngine.schema lists them in panel order, core/core2.js) */
+/* the "Sound" group of the panel */
+const GE_SET_SOUND={ sound:{v:true,label:'Sound (starts at the first tap or key: browsers allow sound only after one)'}, soundVol:[.8,0,1,.01,'Sound: volume'], soundAmb:[1,0,2,.05,'Sound: ambience (wind, surf, rain, birds)'],
+  soundOcclusion:{v:true,label:'Sound: walls and ground muffle, trees soften'}, soundDoppler:{v:true,label:'Sound: Doppler shift for things that pass'} };
+
 /* Predator Engine · core · from ge_core.js (split by system in v99) */
 const GameEngine={
   id:'game_engine', name:'Game Engine', tag:'Terrain editor · hybrid water · volumetric clouds · cascaded shadows',
   blurb:'A small terrain editor built from FX Lab’s best parts. The world is a set of 2D maps you can paint, import and export: height, material ids, springs and plants. Set whether the base is water (an ocean floor at a depth you choose, land is whatever rises above sea level) or land. Water is one hybrid system: a shallow-water simulation fills lakes, runs rivers downhill and over waterfalls into the sea, then bakes to a flow map when it settles so it costs nothing until you edit again. Mapping rules pick materials (beach by the shore, rock on steep slopes, snow up high, wet sand and wet rock at the water’s edge) with blend zones and swappable texture sets. Pick a tool, then drag on the terrain; pinch or wheel to zoom.',
   schema:{
-    Tool:GE_SET_TOOL, World:GE_SET_WORLD, Ocean:GE_SET_OCEAN, Water:GE_SET_WATER, 'Erosion & relief':GE_SET_EROSION_RELIEF, 'Plants on the ground':GE_SET_PLANTS_ON_THE_GROUND, 'Effect object':GE_SET_EFFECT_OBJECT, 'Lens (engine)':GE_SET_LENS_ENGINE, 'Light shafts and spot lights':GE_SET_LIGHT_SHAFTS_AND_SPOT_LIGHTS, Planet:GE_SET_PLANET, 'Baked ground':GE_SET_BAKED_GROUND, 'Mapping rules':GE_SET_MAPPING_RULES, Climate:GE_SET_CLIMATE, Plants:GE_SET_PLANTS, 'Sky & light':GE_SET_SKY_LIGHT, Shadows:GE_SET_SHADOWS, 'Player & physics':GE_SET_PLAYER_PHYSICS, Performance:GE_SET_PERFORMANCE, 'Car and camera rigs':GE_SET_CAR_AND_CAMERA_RIGS, Waterfalls:GE_SET_WATERFALLS, Camera:GE_SET_CAMERA, Wildlife:GE_SET_WILDLIFE },
+    Tool:GE_SET_TOOL, World:GE_SET_WORLD, Ocean:GE_SET_OCEAN, Water:GE_SET_WATER, 'Erosion & relief':GE_SET_EROSION_RELIEF, 'Plants on the ground':GE_SET_PLANTS_ON_THE_GROUND, 'Effect object':GE_SET_EFFECT_OBJECT, 'Lens (engine)':GE_SET_LENS_ENGINE, 'Light shafts and spot lights':GE_SET_LIGHT_SHAFTS_AND_SPOT_LIGHTS, Planet:GE_SET_PLANET, 'Baked ground':GE_SET_BAKED_GROUND, 'Mapping rules':GE_SET_MAPPING_RULES, Climate:GE_SET_CLIMATE, Plants:GE_SET_PLANTS, 'Sky & light':GE_SET_SKY_LIGHT, Shadows:GE_SET_SHADOWS, 'Player & physics':GE_SET_PLAYER_PHYSICS, Performance:GE_SET_PERFORMANCE, 'Car and camera rigs':GE_SET_CAR_AND_CAMERA_RIGS, Waterfalls:GE_SET_WATERFALLS, Camera:GE_SET_CAMERA, Wildlife:GE_SET_WILDLIFE, Sound:GE_SET_SOUND },
   postDefaults:{bloom:.5,bloomThresh:1.35,rays:.15,raySamples:40,vignette:.15,sharpen:.25},
   presets:GE_PRESETS,
   buttons:[ ['Regenerate world',()=>{ GameEngine.regen=true; GameEngine.build(state.game_engine.fx); }], ['Settle water',()=>GameEngine.settle(state.game_engine.fx,500)], ['Drain water',()=>GameEngine.drain()], ['Next camera mode',()=>GameEngine.playCycle(state.game_engine.fx)], ['Next object effect',()=>GameEngine.orbNext(state.game_engine.fx,1)], ['Next spot light',()=>GameEngine.spotNext(state.game_engine.fx)], ['Time each pass (30 frames)',()=>GameEngine.profStart()], ['Clear shots',()=>{ GameEngine.balls=[]; }], ['Apply climate (materials + plants)',()=>GameEngine.applyClimate(state.game_engine.fx,true)],
@@ -893,7 +898,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='121';   /* stamped by tools/release.py */
+const PE_VERSION='122';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -1045,7 +1050,7 @@ Object.assign(GameEngine,{
 /* the debug switch (top left of the page, or GE.debug()): off, no debugging feature runs (read-outs, the event log, profiling read-out);
    error catching is not behind it. Remembered per browser. */
 let PE_DEBUG=(()=>{ try{ return localStorage.getItem('pe_debug')==='1'; }catch(e){ return false; } })();
-const GE_EVENTS=['footstep','impact','shot','splash','material.change','weather.change','time.change','state.change','entity.added','entity.removed','asset.loaded','tier.change','vehicle.jump','vehicle.land','vehicle.spin','vehicle.spinEnd','vehicle.lap','camera.cut'];
+const GE_EVENTS=['footstep','impact','shot','splash','material.change','weather.change','time.change','state.change','entity.added','entity.removed','asset.loaded','tier.change','vehicle.jump','vehicle.land','vehicle.spin','vehicle.spinEnd','vehicle.lap','camera.cut','boat.hit','asset.fetched','cmd.run'];
 class EventSystem extends PESystem { static key='events'; static needs=[];
   constructor(){ super('events',{label:'Event system',file:'events/ge_events.js'}); this.subs=new Map(); this.q=[]; this.log=[]; this.count={}; this.frame=0; this.warned=new Set(); this.W={}; }
   /* made first in engine/main.js, so every other system's init can subscribe through R.events (the old engine object keeps its name for it: GameEngine.events) */
@@ -4364,7 +4369,7 @@ class CarSystem extends PESystem { static key='vehicles'; static needs=[];
           vec3 c=alb*(1.-metal)*(uSunC*nl*sh+amb*ao)+uSunC*sh*nl*ggx(nh,a)*Fh/(4.*lh*lh)+env(R,rough)*Fr*ao*(.55+.45*sh);
           if(cc>0.){ float Fc=.04+.96*pow(1.-nv,5.); c=c*(1.-Fc*cc)+cc*(Fc*env(R,.06)*(.6+.4*sh)+uSunC*sh*nl*ggx(nh,.004)*.04/(4.*lh*lh)); }
           float al=1.; if(m==2){ float Fg=.06+.94*pow(1.-nv,5.); c=alb*.25*(uSunC*nl*sh*.3+amb)+env(R,.02)*Fg; al=uGlassA>0.?mix(uGlassA,1.,Fg):1.; }
-          c+=emis; o0=vec4(geFog(c*uExp,-V,dist),min(dist,4.9e4)); if(al<1.) o0=vec4(o0.rgb*al,al); }`,GEV_CAR_VS)));
+          c+=alb*(1.-metal)*geSpot(vW,n); geGB(n,alb*(1.-metal)+metal*.3); c+=emis; o0=vec4(geFog(c*uExp,-V,dist),min(dist,4.9e4)); if(al<1.) o0=vec4(o0.rgb*al,al); }`,GEV_CAR_VS)));
     const cab=!!(this.G.rigCur&&this.G.rigCur.interior), K=R.K, CI=GM.inv(R.Mc||GM.basis(C.l,C.u,C.f,C.pos));
     geUse(pr,depth?{uVP:U.uVP,uBendR:0,uCarInv:CI}:{...U,uCA:{tex:R.tA||FXR.refl.dummy2D().tex},uCN:{tex:R.tN||FXR.refl.dummy2D().tex},uBrake:C.brake,uCabin:cab?1:0,uCabMin:[-K.glassHalfW-.08,.2,K.glassZ0+.02],uCabMax:[K.glassHalfW+.08,K.glassY0+.14,K.glassZ1-.08],uGlassA:0,uCarInv:CI});
     if(!depth) FXR.refl.bindCube(pr,'uSkyCube',this.G.sky.tex,12);
@@ -5002,7 +5007,7 @@ const SEAB_FS=()=>GE_HEAD+`in vec3 vW,vN,vOP,vON; in vec4 vCol,vDet; in vec2 vUV
     vec3 spec=uSunC*sh*nl*ggx(nh,a)/(4.*lh*lh);
     if(uMat==8){ float Fg=.04+.96*pow(1.-nv,5.); vec3 refl=env(R,.02)*Fg+spec*Fg, body=(uSunC*nl*sh*.3+amb)*uTint; float al=clamp(uBaseCol.a+(1.-uBaseCol.a)*Fg+dot(refl,vec3(.2126,.7152,.0722))*.3,.04,1.);
       vec3 gc=min(refl+body*uBaseCol.a,vec3(3e4)); o0=vec4(geFog(gc*uExp,-V,dist)*al,al); return; }   /* tinted glass: mostly reflection, premultiplied */
-    vec3 c=alb*(1.-metal)*(uSunC*nl*sh+amb*ao)+env(R,rough)*Fr*ao*(.55+.45*sh)+spec*Fh+emis;
+    vec3 c=alb*(1.-metal)*(uSunC*nl*sh+amb*ao+geSpot(vW,n))+env(R,rough)*Fr*ao*(.55+.45*sh)+spec*Fh+emis; geGB(n,alb*(1.-metal)+metal*.3);
     if(uAnime>0.){ vec3 W=geCelWhite(uSunC,uAmbS,uSunL); c=mix(c,geCelBands(min(c,vec3(3e4)),max(W.r,max(W.g,W.b)),4.),uAnime); }
     o0=vec4(geFog(min(c,vec3(3e4))*uExp,-V,dist),min(dist,4.9e4)); }`;
 
@@ -6583,27 +6588,123 @@ class ModelSystem extends PESystem { static key='models'; static needs=[];
 }
 
 /* =====================================================================
-   Predator Engine · sound system (sound/pe_sound.js): class SoundSystem (Sound). A PLACEHOLDER: the interface the rest of the engine will call, with no audio behind it yet.
-   Every call is counted and remembered, so a system can be written against it today and heard when the mixer is built.
-     Sound.bank(name,src)                 declare a sound and where its file is
-     Sound.play(name,{at,gain,loop,bus})  start a sound, optionally at a place in the world -> an id
-     Sound.stop(id)                       stop one
-     Sound.listener(pos,forward,up)       where the ears are (the camera calls this each frame once sound exists)
-     Sound.bus(name,gain)                 a mix bus level (master, effects, ambience, music, voice)
-     Sound.report()                       what has been asked for
-   Needs: events (to follow vehicle.jump, vehicle.land, boat.hit and the like once sounds are assigned to them). Draws nothing, costs nothing.
-   To build (master checklist, Sound): the Web Audio graph, buses and snapshots, 3D panning and distance, material-driven footsteps and impacts, occlusion, streaming music.
+   Predator Engine · sound · the sound bank (sound/pe_sound_bank.js): SND_LIB, sounds made in code. No files to fetch: each sound is a short recipe that
+   fills an audio buffer once, the first time the mixer starts (about a third of a second of work in all). A recipe gets (data, rate, rnd) and fills data, a
+   Float32Array of the sound's length. Loops are made to join without a click. To add a sound: add a recipe here, then play it by name (Sound.play('name', ...)).
+   Recorded files can sit beside these later (Sound.bank(name, url)); the mixer treats both the same.
+     wind, surf, rain           ambience loops (noise shaped by filters and swells)
+     engine, jet                engine loops; the mixer bends their pitch with speed (and the Doppler shift)
+     step_grass, step_sand, step_hard, step_snow, step_water        footsteps by ground
+     thump, splash, shot, thunder, chirp, bell                       one-shots
    ===================================================================== */
-class SoundSystem extends PESystem { static key='sound'; static needs=[];
-  constructor(){ super('sound',{label:'Sound (placeholder: interface only)',file:'sound/pe_sound.js',isOn:()=>false}); this.banks=new Map(); this.live=new Map(); this.buses={master:1,effects:1,ambience:1,music:1,voice:1}; this.ears={pos:[0,0,0],forward:[0,0,1],up:[0,1,0]}; this.nextId=1; this.asked=0; this.muted=true; }
-  init(R){ this.R=R; Object.assign(GE,{ /* GE.sound(): what the placeholder sound system has been asked to play */ sound:()=>this.report() }); }
+const SND_LIB=(()=>{ const TAU=Math.PI*2;
+  /* a one-pole low-pass run in place: cut-off in Hz */
+  const lp=(d,rate,hz)=>{ const a=1-Math.exp(-TAU*hz/rate); let y=0; for(let i=0;i<d.length;i++){ y+=a*(d[i]-y); d[i]=y; } return d; };
+  const hp=(d,rate,hz)=>{ const a=Math.exp(-TAU*hz/rate); let y=0, x0=0; for(let i=0;i<d.length;i++){ const x=d[i]; y=a*(y+x-x0); x0=x; d[i]=y; } return d; };
+  const norm=(d,peak=.9)=>{ let m=0; for(const v of d) m=Math.max(m,Math.abs(v)); if(m>0) for(let i=0;i<d.length;i++) d[i]*=peak/m; return d; };
+  /* a loop: the last 0.25 s is faded into the first, so it joins without a click */
+  const loop=(d,rate)=>{ const n=Math.min(d.length>>2,rate*.25|0), L=d.length; for(let i=0;i<n;i++){ const k=i/n; d[i]=d[i]*k+d[L-n+i]*(1-k); } return d.subarray(0,L-n); };
+  const noise=(d,rnd)=>{ for(let i=0;i<d.length;i++) d[i]=rnd()*2-1; return d; };
+  const brown=(d,rnd)=>{ let y=0; for(let i=0;i<d.length;i++){ y=(y+(rnd()*2-1)*.06)*.996; d[i]=y; } return d; };
+  const env=(d,rate,a,dcy)=>{ for(let i=0;i<d.length;i++){ const t=i/rate; d[i]*=Math.min(1,t/a)*Math.exp(-t/dcy); } return d; };
+  const step=(lo,hi,dcy,crunch)=>(d,rate,rnd)=>{ noise(d,rnd); if(crunch) for(let i=0;i<d.length;i++) d[i]*=rnd()<crunch?2.5:.4; lp(d,rate,hi); hp(d,rate,lo); env(d,rate,.004,dcy); return norm(d,.8); };
+  return {
+    wind:{s:6,loop:true,make(d,rate,rnd){ brown(d,rnd); for(let i=0;i<d.length;i++){ const t=i/rate; d[i]*=.55+.45*Math.sin(t*.9+Math.sin(t*.37)*2.); } lp(d,rate,700); return norm(d,.7); }},
+    surf:{s:8,loop:true,make(d,rate,rnd){ noise(d,rnd); lp(d,rate,1400); hp(d,rate,60); for(let i=0;i<d.length;i++){ const t=i/rate, w=(t%4)/4, crash=Math.pow(Math.sin(Math.PI*Math.min(1,w*1.4)),3); d[i]*=.18+crash*.82; } return norm(d,.75); }},
+    rain:{s:4,loop:true,make(d,rate,rnd){ noise(d,rnd); for(let i=0;i<d.length;i++) if(rnd()<.0015) d[i]+=(rnd()<.5?-1:1)*4; hp(d,rate,900); lp(d,rate,7000); return norm(d,.5); }},
+    engine:{s:1,loop:true,make(d,rate,rnd){ const f=55; for(let i=0;i<d.length;i++){ const t=i/rate; let v=0; for(let h=1;h<=9;h++) v+=Math.sin(TAU*f*h*t+h*h*.7)/h*(h%2?1:.6); v+=Math.sin(TAU*f*.5*t)*.5; d[i]=Math.tanh(v*1.4)+(rnd()*2-1)*.08; } lp(d,rate,2200); return norm(d,.6); }},
+    jet:{s:2,loop:true,make(d,rate,rnd){ noise(d,rnd); lp(d,rate,2600); hp(d,rate,180); for(let i=0;i<d.length;i++){ const t=i/rate; d[i]=d[i]*.7+Math.sin(TAU*92*t)*.25+Math.sin(TAU*184*t)*.12; } return norm(d,.6); }},
+    step_grass:{s:.22,make:step(400,3500,.05,.15)}, step_sand:{s:.25,make:step(250,1800,.07,.05)}, step_hard:{s:.14,make:step(900,6000,.022,0)},
+    step_snow:{s:.3,make:step(300,2600,.09,.35)}, step_water:{s:.35,make(d,rate,rnd){ noise(d,rnd); lp(d,rate,1800); hp(d,rate,200); env(d,rate,.01,.09); for(let i=0;i<d.length;i++){ const t=i/rate; d[i]+=Math.sin(TAU*(500+900*t)*t)*Math.exp(-t*25)*.4; } return norm(d,.8); }},
+    thump:{s:.5,make(d,rate,rnd){ for(let i=0;i<d.length;i++){ const t=i/rate; d[i]=Math.sin(TAU*(70-40*t)*t)*Math.exp(-t*9)+(rnd()*2-1)*Math.exp(-t*40)*.5; } lp(d,rate,900); return norm(d,.9); }},
+    splash:{s:.9,make(d,rate,rnd){ noise(d,rnd); lp(d,rate,3000); hp(d,rate,150); env(d,rate,.01,.22); return norm(d,.85); }},
+    shot:{s:.35,make(d,rate,rnd){ for(let i=0;i<d.length;i++){ const t=i/rate; d[i]=Math.sin(TAU*(1400*Math.exp(-t*14)+120)*t)*Math.exp(-t*12)*.7+(rnd()*2-1)*Math.exp(-t*60)*.6; } return norm(d,.8); }},
+    thunder:{s:5,make(d,rate,rnd){ brown(d,rnd); for(let i=0;i<d.length;i++){ const t=i/rate; d[i]*=Math.min(1,t/.08)*Math.exp(-t/1.4)*(1+.8*Math.max(0,Math.sin(t*7.3+Math.sin(t*2.1)*3))); } lp(d,rate,320); return norm(d,.95); }},
+    chirp:{s:.6,make(d,rate,rnd){ for(let k=0;k<3;k++){ const t0=k*.17+rnd()*.03, f0=2600+rnd()*900; for(let i=t0*rate|0;i<Math.min(d.length,(t0+.09)*rate);i++){ const t=i/rate-t0; d[i]+=Math.sin(TAU*(f0+t*9000*(k%2?-1:1))*t)*Math.sin(Math.PI*t/.09); } } return norm(d,.5); }},
+    bell:{s:2.5,make(d,rate){ for(let i=0;i<d.length;i++){ const t=i/rate; d[i]=(Math.sin(TAU*520*t)+.6*Math.sin(TAU*520*2.76*t)*Math.exp(-t*2)+.4*Math.sin(TAU*520*5.4*t)*Math.exp(-t*4))*Math.exp(-t*1.6); } return norm(d,.7); }},
+  /* builds every buffer: one call, the first time the mixer starts */
+  build(ctx){ const out={}; let seed=1; const rnd=()=>{ seed=(seed*16807)%2147483647; return seed/2147483647; };
+    for(const [k,v] of Object.entries(this)){ if(typeof v!=='object'||!v.make) continue; const n=Math.max(1,Math.round(v.s*ctx.sampleRate)); let d=new Float32Array(n); d=v.make(d,ctx.sampleRate,rnd)||d; if(v.loop) d=loop(d,ctx.sampleRate);
+      const b=ctx.createBuffer(1,d.length,ctx.sampleRate); b.copyToChannel(d,0); out[k]={buf:b,loop:!!v.loop}; } return out; } };
+})();
+
+/* =====================================================================
+   Predator Engine · sound system (sound/pe_sound.js): class SoundSystem (Sound). The mixer: Web Audio, the camera as the listener, sounds in the world.
+     Sound.play(name,{at,r,gain,rate,loop,bus,vel,global,delay}) -> id     a sound from the bank (sound/pe_sound_bank.js, or a file given to Sound.bank)
+     Sound.set(id,{at,vel,gain,rate})     move or change a playing sound (loops are moved every frame by their owner)
+     Sound.stop(id)  Sound.bank(name,url)  Sound.bus(name,gain)  Sound.listener(pos,forward,up)
+     Sound.start()                        the browser lets sound start only after a tap or a key: the first one starts it (or the settings' Sound switch)
+     Sound.levels()  Sound.report()       what is playing, how loud, where, how muffled; GE.sound()
+     Sound.record(seconds)                a short clip of the picture with its sound (WebM) -> {url,bytes}; GE.clip(seconds)
+   Each sound in the world is a sphere: a place and a radius. Per frame, for each one:
+     past its radius   -> silent, and nothing else is worked out for it (early out)
+     inside            -> loudness falls with distance (1 - d/r, squared); left-right pan from the camera's right; the Doppler shift from how fast it and the
+                          camera close or open the gap (343 m/s); every 0.2 s one ray from the ears to it: the ground or a wall in the way muffles it hard
+                          (low-pass, quieter), trees and bushes on the way soften it a little.
+   Sounds with global:true (wind, rain) have no place: they are mixed straight in. Buses: master, effects, ambience, music, voice. Up to GE_SND_MAX voices;
+   one-shots free themselves when they end. Leaving the engine pauses the mixer. Settings: the Sound group. Which sounds play is sound/pe_sound_world.js.
+   ===================================================================== */
+const GE_SND_MAX=32;
+class SoundSystem extends PESystem { static key='sound'; static needs=['events'];
+  constructor(){ super('sound',{label:'Sound: mixer, listener, sounds in the world',file:'sound/pe_sound.js',groups:['Sound'],isOn:P=>P.sound!==false});
+    this.banks=new Map(); this.buf={}; this.ctx=null; this.v=new Map(); this.buses={master:1,effects:1,ambience:1,music:1,voice:1}; this.node={}; this.ears={pos:[0,0,0],forward:[0,0,-1],up:[0,1,0],right:[1,0,0],vel:[0,0,0]};
+    this.nextId=1; this.asked=0; this.paused=false; this.lastEye=null; this.t=0; this.err=''; }
+  init(R){ this.R=R; const S=this, G=R.engine;
+    const go=()=>{ const P=typeof state!=='undefined'&&state.game_engine?state.game_engine.fx:{}; if(P.sound!==false&&typeof cur!=='undefined'&&cur===GameEngine) S.start(); };
+    if(typeof window!=='undefined') for(const e of ['pointerdown','keydown','touchstart']) window.addEventListener(e,go,{passive:true});
+    Predator.step('sound','the mixer: listener, distance, pan, Doppler, muffling',function(dt,t,P){ S.frame(this,P,dt); },152);
+    const d0=G.dispose; G.dispose=function(){ S.pause(true); return d0.apply(this,arguments); };
+    Object.assign(GE,{ sound:()=>this.report(), clip:s=>this.record(s) });
+    R.commands.on('sound',()=>this.levels(),'what is playing: loudness, place, pan, muffling'); R.commands.on('sound.start',()=>{ this.start(); return this.report(); },'start the sound (the browser needs a tap or key first)'); }
+  start(){ if(this.ctx){ if(this.ctx.state!=='running') this.ctx.resume().catch(()=>{}); this.paused=false; return true; }
+    const AC=typeof window!=='undefined'&&(window.AudioContext||window.webkitAudioContext); if(!AC){ this.err='no Web Audio here'; return false; }
+    try{ const c=this.ctx=new AC(); const m=this.node.master=c.createGain(), an=this.node.an=c.createAnalyser(); an.fftSize=1024; m.connect(an); an.connect(c.destination);
+      for(const b of Object.keys(this.buses)) if(b!=='master'){ const g=this.node[b]=c.createGain(); g.gain.value=this.buses[b]; g.connect(m); }
+      const t0=performance.now(); this.buf=SND_LIB.build(c); this.buildMs=Math.round(performance.now()-t0);
+      for(const [n,b] of this.banks) if(b.src&&!this.buf[n]) fetch(b.src).then(r=>r.arrayBuffer()).then(a=>c.decodeAudioData(a)).then(d=>{ this.buf[n]={buf:d,loop:false}; }).catch(e=>{ b.err=String(e); });
+      if(c.state!=='running') c.resume().catch(()=>{}); return true; }catch(e){ this.err=String(e&&e.message||e); this.ctx=null; return false; } }
+  pause(on){ if(!this.ctx) return; this.paused=on; if(on) this.ctx.suspend().catch(()=>{}); else this.ctx.resume().catch(()=>{}); }
   bank(name,src){ this.banks.set(name,{src,plays:0}); return name; }
-  play(name,o={}){ this.asked++; const b=this.banks.get(name); if(b) b.plays++; const id=this.nextId++; if(o.loop) this.live.set(id,{name,at:o.at||null,gain:o.gain??1,bus:o.bus||'effects'}); return id; }
-  stop(id){ return this.live.delete(id); }
-  listener(pos,forward,up){ if(pos) this.ears.pos=pos; if(forward) this.ears.forward=forward; if(up) this.ears.up=up; }
-  bus(name,gain){ if(gain!=null) this.buses[name]=gain; return this.buses[name]; }
-  report(){ return {placeholder:true,asked:this.asked,looping:this.live.size,banks:[...this.banks].map(([n,b])=>({name:n,src:b.src,plays:b.plays})),buses:{...this.buses}}; }
+  bus(name,gain){ if(gain!=null){ this.buses[name]=gain; const n=name==='master'?this.node.master:this.node[name]; if(n) n.gain.value=gain; } return this.buses[name]; }
+  listener(pos,forward,up){ const E=this.ears; if(pos) E.pos=pos; if(forward) E.forward=forward; if(up) E.up=up; const f=E.forward,u=E.up; E.right=V3n([f[1]*u[2]-f[2]*u[1],f[2]*u[0]-f[0]*u[2],f[0]*u[1]-f[1]*u[0]]); }
+  play(name,o={}){ this.asked++; const b=this.banks.get(name); if(b) b.plays++; const id=this.nextId++, c=this.ctx, B=this.buf[name];
+    if(!c||!B||this.paused||c.state!=='running') return o.loop?this.v.set(id,{id,name,o,dead:true})&&id:id;   /* no sound yet: a loop is kept and made when the mixer runs */
+    if(this.v.size>=GE_SND_MAX&&!o.loop){ let worst=null; for(const x of this.v.values()) if(!x.loop&&(!worst||x.t0<worst.t0)) worst=x; if(worst) this.stop(worst.id); else return id; }
+    const s=c.createBufferSource(); s.buffer=B.buf; s.loop=!!(o.loop||B.loop&&o.loop!==false); const f=c.createBiquadFilter(); f.type='lowpass'; f.frequency.value=20000; const g=c.createGain(); g.gain.value=0;
+    const pn=c.createStereoPanner?c.createStereoPanner():null; s.connect(f); f.connect(g); if(pn){ g.connect(pn); pn.connect(this.node[o.bus||'effects']||this.node.effects); } else g.connect(this.node[o.bus||'effects']||this.node.effects);
+    const V={id,name,src:s,f,g,pn,loop:s.loop,p:o.at?o.at.slice():null,vel:o.vel||[0,0,0],r:o.r||40,gain:o.gain??1,rate:o.rate??1,global:!!o.global||!o.at,bus:o.bus||'effects',occ:0,soft:0,occT:0,t0:c.currentTime,o,att:0};
+    s.playbackRate.value=V.rate; this.mix(V,0,true); s.start(c.currentTime+(o.delay||0)); s.onended=()=>{ if(!V.loop) this.drop(V); }; this.v.set(id,V); return id; }
+  set(id,o){ const V=this.v.get(id); if(!V) return false; if(o.at) V.p=o.at.slice(); if(o.vel) V.vel=o.vel; if(o.gain!=null) V.gain=o.gain; if(o.rate!=null) V.rate=o.rate; return true; }
+  stop(id){ const V=this.v.get(id); if(!V) return false; if(V.src) try{ V.src.stop(); }catch(e){ } this.drop(V); return true; }
+  drop(V){ this.v.delete(V.id); try{ V.src&&V.src.disconnect(); V.f&&V.f.disconnect(); V.g&&V.g.disconnect(); V.pn&&V.pn.disconnect(); }catch(e){ } }
+  /* one ray from the ears to the sound: the ground (eight height samples along the line) and walls (the spatial index's objects) muffle hard; trunks and bushes a little */
+  occlude(V,P){ const G=this.R.engine, e=this.ears.pos, p=V.p; let hard=0, soft=0;
+    if(G.hAt) for(let i=1;i<8;i++){ const k=i/8, x=e[0]+(p[0]-e[0])*k, y=e[1]+(p[1]-e[1])*k, z=e[2]+(p[2]-e[2])*k; if(G.hAt(x,z)>y+.4){ hard=1; break; } }
+    const SP=this.R.spatial; if(SP&&!hard){ const d=[p[0]-e[0],p[1]-e[1],p[2]-e[2]], L=Math.hypot(...d)||1, dn=d.map(v=>v/L), out=this._ids||(this._ids=new Int32Array(64));
+      try{ if(SP.ray('object',e,dn,L,out)>0) hard=.8; soft=Math.min(.6,(SP.ray('trunk',e,dn,L,out)+SP.ray('bush',e,dn,L,out)*.5)*.12); }catch(err){ } }
+    V.occ=hard; V.soft=soft; }
+  mix(V,dt,now){ const c=this.ctx, E=this.ears, T=c.currentTime, tc=now?0:.06; let gain=V.gain, pan=0, rate=V.rate, cut=20000; const P=this.P||{};
+    if(!V.global&&V.p){ const dx=V.p[0]-E.pos[0], dy=V.p[1]-E.pos[1], dz=V.p[2]-E.pos[2], d=Math.hypot(dx,dy,dz);
+      if(d>V.r){ V.att=0; V.gainNow=0; V.g.gain.setTargetAtTime(0,T,tc+.01); return; }   /* past its radius: silent, nothing else worked out */
+      const a=1-d/V.r; gain*=a*a; V.att=a*a; const inv=1/Math.max(d,1e-3), ux=dx*inv, uy=dy*inv, uz=dz*inv; pan=(ux*E.right[0]+uy*E.right[1]+uz*E.right[2])*Math.min(1,d/2);
+      if(P.soundDoppler!==false){ const vs=-(V.vel[0]*ux+V.vel[1]*uy+V.vel[2]*uz), vl=E.vel[0]*ux+E.vel[1]*uy+E.vel[2]*uz; rate*=Math.max(.5,Math.min(2,(343+vl)/Math.max(50,343-vs))); }
+      if(P.soundOcclusion!==false){ V.occT-=dt; if(V.occT<=0){ V.occT=.2; this.occlude(V,P); } gain*=1-.55*V.occ; cut=(18000-17200*V.occ)*(1-V.soft*.7); } }
+    V.g.gain.setTargetAtTime(gain,T,tc+.01); if(V.pn) V.pn.pan.setTargetAtTime(Math.max(-1,Math.min(1,pan)),T,tc+.01); V.src.playbackRate.setTargetAtTime(rate,T,tc+.01); V.f.frequency.setTargetAtTime(cut,T,tc+.02); V.rateNow=rate; V.panNow=pan; V.gainNow=gain; }
+  frame(G,P,dt){ this.P=P; this.t+=dt; const c=this.ctx; if(!c) return; if(P.sound===false){ if(c.state==='running') this.pause(true); return; } if(this.paused) this.pause(false);
+    this.node.master.gain.value=(P.soundVol??.8); if(this.node.ambience) this.node.ambience.gain.value=(P.soundAmb??1);
+    const eye=G.eye||[0,0,0], cam=G.cam||{}; const vel=this.lastEye&&dt>0?[0,1,2].map(i=>(eye[i]-this.lastEye[i])/dt):[0,0,0]; this.lastEye=eye.slice(); this.ears.vel=vel.map(v=>Math.max(-200,Math.min(200,v)));
+    this.listener(eye,cam.f||(cam.r&&cam.u?[cam.u[1]*cam.r[2]-cam.u[2]*cam.r[1],cam.u[2]*cam.r[0]-cam.u[0]*cam.r[2],cam.u[0]*cam.r[1]-cam.u[1]*cam.r[0]]:null),cam.u||null); if(cam.r) this.ears.right=cam.r;
+    for(const V of [...this.v.values()]){ if(V.dead){ if(c.state==='running'){ this.v.delete(V.id); const id2=this.play(V.name,V.o); const N=this.v.get(id2); if(N){ this.v.delete(id2); N.id=V.id; this.v.set(V.id,N); } } continue; } this.mix(V,dt,false); } }
+  levels(){ let rms=-120; const an=this.node.an; if(an){ const d=new Float32Array(an.fftSize); an.getFloatTimeDomainData(d); let s=0; for(const x of d) s+=x*x; rms=+(10*Math.log10(s/d.length+1e-12)).toFixed(1); }
+    const r=v=>+(+v||0).toFixed(2); return {state:this.ctx?this.ctx.state:'not started (needs a tap or key)',masterDb:rms,voices:[...this.v.values()].map(V=>({name:V.name,at:V.p?V.p.map(Math.round):'global',r:V.r,gain:r(V.gainNow),pan:r(V.panNow),rate:r(V.rateNow),muffled:r(V.occ),softened:r(V.soft),dead:!!V.dead}))}; }
+  record(sec=3){ const c=this.ctx, cv=typeof canvas!=='undefined'?canvas:document.querySelector('canvas'); if(!cv||!cv.captureStream||typeof MediaRecorder==='undefined') return Promise.resolve({error:'recording is not available here'});
+    const vs=cv.captureStream(30), tracks=[...vs.getVideoTracks()]; if(c){ const d=this.node.rec||(this.node.rec=c.createMediaStreamDestination()); this.node.master.connect(d); tracks.push(...d.stream.getAudioTracks()); }
+    const ms=new MediaStream(tracks), type=['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'].find(t=>MediaRecorder.isTypeSupported(t))||'', rec=new MediaRecorder(ms,type?{mimeType:type}:{}), parts=[];
+    return new Promise(res=>{ rec.ondataavailable=e=>{ if(e.data&&e.data.size) parts.push(e.data); }; rec.onstop=()=>{ const b=new Blob(parts,{type:type||'video/webm'}); res({url:URL.createObjectURL(b),bytes:b.size,type:b.type,audio:!!c,seconds:sec}); };
+      rec.start(250); setTimeout(()=>rec.stop(),sec*1000); }); }
+  report(){ return {state:this.ctx?this.ctx.state:'not started',buildMs:this.buildMs,asked:this.asked,playing:this.v.size,sounds:Object.keys(this.buf).length||Object.keys(SND_LIB).filter(k=>SND_LIB[k]&&SND_LIB[k].make).length,banks:[...this.banks].map(([n,b])=>({name:n,src:b.src,plays:b.plays})),buses:{...this.buses},error:this.err||undefined}; }
 }
+function V3n(a){ const l=Math.hypot(a[0],a[1],a[2])||1; return [a[0]/l,a[1]/l,a[2]/l]; }
 
 /* =====================================================================
    Predator Engine · camera · the walking camera and the lens presets (camera/pe_lens.js): class CameraLens (Lens).
@@ -6876,6 +6977,51 @@ class FrameTimer extends PESystem { static key='frametime'; static needs=[];
 }
 
 /* =====================================================================
+   Predator Engine · sound · what the world sounds like (sound/pe_sound_world.js): class SoundWorld (SndWorld). Decides which sounds play; the mixer
+   (sound/pe_sound.js) places, pans, shifts and muffles them.
+     ambience   wind (no place; louder with the wind setting, storms and height), rain (no place; with rain and storms), surf at the nearest shore point (found by
+                a ring of height samples round the ears every half second; louder with the sea state)
+     engines    the car (pitch with its speed, a place and a velocity, so it Doppler-shifts as it passes) and the boat's jet (pitch with the throttle)
+     events     footsteps by ground (footstep: sand, grass, hard, snow, water), a car landing (vehicle.land), the boat hitting a rock (boat.hit), shots (shot)
+     life       chirps from the bird flocks by day (living/pe_fauna.js), a bell now and then from the buoys
+     weather    thunder after each lightning flash, late by its distance (343 m/s)
+   ===================================================================== */
+const GE_SND_STEPS=[[/sand|beach|dune/i,'step_sand'],[/snow|ice|glacier/i,'step_snow'],[/rock|stone|cliff|road|asphalt|paved|board|gravel|concrete|lava|basalt/i,'step_hard'],[/water|shallow|mud|swamp|marsh/i,'step_water']];
+class SoundWorld extends PESystem { static key='soundworld'; static needs=['sound','events'];
+  constructor(){ super('sound.world',{label:'Sounds of the world: ambience, engines, footsteps, life, thunder',file:'sound/pe_sound_world.js',groups:['Sound'],isOn:P=>P.sound!==false});
+    this.loops={}; this.shore=null; this.shoreT=0; this.chirpT=0; this.bellT=4; this.flash0=0; this.n={steps:0,thunder:0,chirps:0,impacts:0}; }
+  init(R){ this.R=R; const S=R.sound, W=this, E=R.events;
+    E.on('footstep',e=>{ if(!e||!e.at) return; const nm=String(e.layer||e.ground||''); let k='step_grass'; for(const [re,s] of GE_SND_STEPS) if(re.test(nm)){ k=s; break; }
+      const G=R.engine; if(G.baseWater&&e.at[1]<.05) k='step_water'; W.n.steps++; S.play(k,{at:e.at,r:30,gain:.55+Math.min(.4,(e.speed||0)*.05),rate:.9+Math.random()*.2}); });
+    E.on('vehicle.land',e=>{ W.n.impacts++; S.play('thump',{at:e.at,r:120,gain:Math.min(1,.3+(e.impact||1)*.08)}); });
+    E.on('boat.hit',e=>{ W.n.impacts++; S.play('splash',{at:e.at,r:140,gain:Math.min(1,.3+(e.speed||1)*.15)}); S.play('thump',{at:e.at,r:120,gain:.5,rate:.8}); });
+    E.on('shot',e=>{ S.play('shot',{at:e.origin,r:90,gain:.6,rate:.9+Math.random()*.2}); });
+    Predator.step('sound.world','sounds of the world: ambience, engines, life, thunder',function(dt,t,P){ W.frame(this,P,dt); },151);
+    R.commands.on('sound.world',()=>this.report(),'which world sounds are on'); }
+  /* a loop that one owner keeps: started once, moved each frame, stopped when its reason goes */
+  keep(key,on,name,o){ const S=this.R.sound, id=this.loops[key]; if(!on){ if(id){ S.stop(id); delete this.loops[key]; } return; } if(!id||!S.v.has(id)) this.loops[key]=S.play(name,{...o,loop:true}); else S.set(this.loops[key],o); }
+  findShore(G){ const e=G.eye||[0,0,0]; if(!G.baseWater||!G.hAt) return null; const inSea=G.hAt(e[0],e[2])<0; let best=null;
+    for(const r of [8,18,36,70,130,220]){ for(let i=0;i<24;i++){ const a=i/24*Math.PI*2, x=e[0]+Math.cos(a)*r, z=e[2]+Math.sin(a)*r; if((G.hAt(x,z)<0)!==inSea){ best=[x,0,z]; break; } } if(best) break; } return best; }
+  frame(G,P,dt){ const S=this.R.sound; if(!S.ctx||P.sound===false) return; const e=G.eye||[0,0,0], wx=String(P.weather||'Off'), storm=/Storm|Thunder|Hurricane/i.test(wx), rain=/Rain|Drizzle|Monsoon|Storm/i.test(wx);
+    /* ambience */
+    const wind=Math.min(1.2,((P.windSpeed??10)/25)+(storm?.5:0)+Math.max(0,e[1]-30)/400); this.keep('wind',wind>.03,'wind',{global:true,gain:wind*.5,bus:'ambience',rate:.85+wind*.25});
+    this.keep('rain',rain,'rain',{global:true,gain:storm?.8:.5,bus:'ambience'});
+    this.shoreT-=dt; if(this.shoreT<=0){ this.shoreT=.5; this.shore=this.findShore(G); }
+    const sea=P.seaForce>=0?Math.min(1,.25+P.seaForce/10):Math.min(1,.3+(P.waveH??.3)); this.keep('surf',!!this.shore,'surf',{at:this.shore||[0,0,0],r:240,gain:.9*sea,bus:'ambience'});
+    /* engines */
+    const V=this.R.vehicles, C=V&&V.sim; const carOn=!!(C&&V.car&&C.pos&&V.isOn(P)); this.keep('car',carOn,'engine',carOn?{at:C.pos,vel:C.vel||[0,0,0],r:160,gain:.75,rate:.55+Math.min(1.6,Math.abs(C.v||0)/38)}:{});
+    const Bs=this.R.boat, B=Bs; const boatOn=!!(Bs&&Bs.on&&B&&B.pos); this.keep('boat',boatOn,'jet',boatOn?{at:B.pos,vel:B.v||[0,0,0],r:150,gain:.25+Math.min(.65,Math.abs(B.throttle||0)*.6),rate:.7+Math.min(.9,Math.abs(B.throttle||0)*.6+Math.hypot(...(B.v||[0,0,0]))/40)}:{});
+    /* life: chirps near the bird flocks, a buoy bell now and then */
+    const F=this.R.fauna; this.chirpT-=dt; if(F&&F.out&&this.chirpT<=0){ this.chirpT=.6+Math.random()*1.4; const birds=F.out.filter(f=>f.kind===0); if(birds.length){ const f=birds[(Math.random()*birds.length)|0];
+        this.n.chirps++; S.play('chirp',{at:[f.c[0]+(Math.random()-.5)*f.c[3],f.c[1],f.c[2]+(Math.random()-.5)*f.c[3]],r:150,gain:.5,rate:.85+Math.random()*.35,bus:'ambience'}); } }
+    const pr=this.R.props, st=pr&&pr.st; this.bellT-=dt; if(st&&st.buoys&&this.bellT<=0){ this.bellT=6+Math.random()*6; let nb=null, nd=1e9; for(const b of st.buoys){ const d=Math.hypot(b[0]-e[0],b[1]-e[2]); if(d<nd){ nd=d; nb=b; } } if(nb&&nd<140) S.play('bell',{at:[nb[0],3,nb[1]],r:140,gain:.4,rate:.95+Math.random()*.1,bus:'ambience'}); }
+    /* thunder: each new flash, from somewhere 0.3 to 3 km off, late by its distance */
+    const Wx=this.R.weather, fl=Wx?Wx.flash||0:0; if(fl>.95&&this.flash0<.95){ const d=300+Math.random()*2700, a=Math.random()*Math.PI*2; this.n.thunder++;
+      S.play('thunder',{at:[e[0]+Math.cos(a)*d,e[1]+600,e[2]+Math.sin(a)*d],r:6000,gain:Math.min(1,1200/d),delay:d/343,rate:.8+Math.random()*.3,bus:'ambience'}); } this.flash0=fl; }
+  report(){ return {loops:Object.keys(this.loops),shore:this.shore?this.shore.map(Math.round):null,...this.n}; }
+}
+
+/* =====================================================================
    Predator Engine · renderer · colour grading and colour-blind help (renderer/pe_grade.js): class ColourGrade (Grade).
    A look-up table, baked once whenever the choice changes and applied by the page's post pass after tone mapping (as display colour, where a grade belongs):
    32 x 32 x 32 colours laid out as 32 slices side by side in one 1024 x 32 texture, read with smoothing inside a slice and blended between slices.
@@ -7057,7 +7203,7 @@ const Tiers=Predator.make(TierSystem);      /* quality tier and the device snaps
 const Spatial=Predator.make(SpatialIndex);  /* the shared spatial index (collision and culling queries) */
 const Assets=Predator.make(AssetSystem);    /* fetch, unpack, cache */
 const Models=Predator.make(ModelSystem);    /* glTF reader, animation clips */
-const Sound=Predator.make(SoundSystem);     /* placeholder: the interface only */
+const Sound=Predator.make(SoundSystem);     /* the mixer: Web Audio, the camera as listener, sounds in the world */
 const Sea=Predator.make(SeaSim);            /* sea state and wave simulation */
 const Boat=Predator.make(SeaBoat);          /* the patrol boat */
 const BoatWake=Predator.make(SeaWake);      /* the wake behind the boat (a wave simulation in a window that follows it) */
@@ -7066,6 +7212,7 @@ const GLS=Predator.make(GLStateCache);        /* the GL state cache under every 
 const LightMgr=Predator.make(LightManager);  /* the light manager: point and spot lights, forward or deferred, and their glows */
 const FrameT=Predator.make(FrameTimer);      /* what limits the frame rate: CPU, GPU or the screen's refresh */
 const Deferred=Predator.make(DeferredLights); /* deferred lights: normal and colour layers, each light drawn over the pixels it reaches */
+const SndWorld=Predator.make(SoundWorld);   /* what the world sounds like: ambience, engines, footsteps, life, thunder */
 const Grade=Predator.make(ColourGrade);     /* colour grading and colour-blind help (a look-up table for the post pass) */
 const Planet=Predator.make(PlanetSystem);   /* the world on a sphere, the sea to the horizon, the view from space */
 const Lights=Predator.make(LightingSystem); /* the sun's shadows, the spot light, the pass profiler */
