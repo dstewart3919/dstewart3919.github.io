@@ -517,7 +517,7 @@ void main(){
 const SEAS_W={'Extra Low':96,'Low':96,'Medium':128,'High':192,'Extra High':256,'Super':256};
 class SeaSpray extends PESystem {
   static key='spray'; static needs=['sea','boat','wake','ocean','tiers'];
-  constructor(){ super('water.spray',{label:'Water: spray and under-water particles',file:'sea_spray.js',groups:['Ocean'],isOn:P=>P.seaModel===GE_SEAS[1]&&P.spray!==false});
+  constructor(){ super('water.spray',{label:'Water: spray and under-water particles',file:'sea_spray.js',groups:['Ocean'],isOn:P=>P.spray!==false});
     Object.assign(this,{S:null,p:null,failed:'',live:-1e9,time:0,frame:0,bursts:[],rockCdf:new Float32Array(28),rockR:new Float32Array(112).fill(.95),burstA:new Float32Array(16),burstB:new Float32Array(16),
       splashU:[0,0,.9],slamAt:-9,diveT:-99,divePos:[0,0,0],diveFwd:[0,0,1],diveRight:[1,0,0],wasUnder:false,drawn:0,zero:null}); }
   init(R){ this.R=R;
@@ -559,8 +559,14 @@ class SeaSpray extends PESystem {
     this.bursts.forEach((b,i)=>{ acc+=b.rate; this.burstA.set([b.p[0],b.p[1],b.p[2],acc/br],i*4); this.burstB.set([b.v[0],b.v[1],b.v[2],b.rad],i*4); b.t-=dt; });
     const pool=this.S.W*this.S.W*.9, rk=Math.min(tot,pool), all=rk+br; this.splashU[0]=all/pool; this.splashU[1]=all>0?br/all:0; return all; }
   /* one step of the particles; nothing at all when the sea is calm, the boat idle and the last particle has fallen (they live at most 3.2 s) */
-  step(dt,P){ const sea=this.R.sea, O=sea.sim;
-    if(P.seaModel!==GE_SEAS[1]||!O||!O.SP||P.spray===false||!EXT_CBF||this.failed){ if(this.S&&P.seaModel!==GE_SEAS[1]) this.free(); return; }
+  /* v141: on the analytic sea there is no FFT simulation, so the particles read a flat sea at level 0 (zero textures) and a calm sea state: no whitecap spray, but the
+     boat's bow and stern spray, the splashes on rocks and bursts, and the bubbles when the camera dives all work as on the FFT ocean */
+  flat(P){ if(!this.flatT){ const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY,t); gl.texImage3D(gl.TEXTURE_2D_ARRAY,0,gl.RGBA8,1,1,6,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(24));
+      for(const k of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D_ARRAY,k,gl.NEAREST); this.flatT=t; }
+    const F=this.flatO||(this.flatO={N:1,cur:0,disp:[this.flatT,this.flatT],deriv:this.flatT,SP:{B:0,foamC:[[0],[0],[0]],U:5}}); F.SP.U=P.windSpeed??5; F.SP.Hs=(P.waveH??.3)*(P.windSpeed??10)/10*2.5; return F; }   /* a wave height for the rock splashes, from the analytic sea's own */
+  sea(P){ const O=this.R.sea.sim; return P.seaModel===GE_SEAS[1]?(O&&O.SP?O:null):(this.R.engine.baseWater?this.flat(P):null); }
+  step(dt,P){ const O=this.O=this.sea(P);
+    if(!O||P.spray===false||!EXT_CBF||this.failed){ if(this.S&&P.spray===false) this.free(); return; }
     const G=this.R.engine, SP=O.SP, B=this.R.boat, on=!!(B.on&&B.ready); this.time+=dt; this.frame++;
     const W=SEAS_W[this.R.tiers.now]||128; if(!this.S||this.S.W!==W) this.alloc(W); if(!this.S) return;
     /* bubbles when the camera goes under */
@@ -579,7 +585,7 @@ class SeaSpray extends PESystem {
       uSplash:this.splashU,uRock:{v4:this.rockCdf},uBurstA:{v4:this.burstA},uBurstB:{v4:this.burstB}});
     gl.uniform1fv(pu.u.uRockR,this.rockR); gl.drawArrays(gl.TRIANGLES,0,3); S.cur=nx; gl.bindFramebuffer(gl.FRAMEBUFFER,null); }
   /* drawn after the water into the frame it was drawn into: spray blended over it (the distance in alpha kept), marine snow and bubbles added on under water */
-  draw(host,X){ const S=this.S, P=X.P; this.drawn=0; if(!S||!this.p||!host.fin||!X.geoOn||P.spray===false) return; const O=this.R.sea.sim; if(!O||!O.SP) return;
+  draw(host,X){ const S=this.S, P=X.P; this.drawn=0; if(!S||!this.p||!host.fin||!X.geoOn||P.spray===false) return; const O=this.O; if(!O||!O.SP) return;
     const uw=host.uw, under=!!(uw&&uw.mode), sprayOn=this.time-this.live<3.5, age=this.time-this.diveT; if(!sprayOn&&!under) return;
     const {h,VP,eye,zoom,aspect,cam}=X, L=this.R.ocean.light(X.L,X.sunC,X.ambS);
     const base={uVP:VP,uCam:eye,uRight:cam.r,uUp:cam.u,uFwd:cam.f,uSunDir:X.L,uSunColor:L.sun,uAmb:X.ambS,uTan:[aspect/zoom,1/zoom],uBendR:X.Rp||0,uExpo:P.exposure,uAnime:this.R.ocean.animeK,uRadius:70};

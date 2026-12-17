@@ -148,7 +148,7 @@ water: the part of  that belongs to this system
 - `bed(host,X)` 
 - `report()` 
 
-## `sea_spray.js` (37 KB)
+## `sea_spray.js` (38 KB)
 water: the part of  that belongs to this system
 
 - `constructor()` 
@@ -160,6 +160,8 @@ water: the part of  that belongs to this system
 - `burst(p,dir,speed,rad,count,dur)` 
 - `slamSplash(B)` 
 - `splashFrame(dt,G,SP)` — Fills the splash uniforms for this frame and returns how many spawn attempts a second they ask for: attempts a
+- `flat(P)` — v141: on the analytic sea there is no FFT simulation, so the particles read a flat sea at level 0 (zero textur
+- `sea(P)` 
 - `step(dt,P)` 
 - `draw(host,X)` 
 - `report()` 
