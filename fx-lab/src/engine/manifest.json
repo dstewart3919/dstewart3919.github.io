@@ -463,6 +463,10 @@
   "system": "lighting"
  },
  {
+  "file": "engine/lighting/pe_ssao.js",
+  "system": "lighting"
+ },
+ {
   "file": "engine/renderer/pe_frametime.js",
   "system": "renderer"
  },

@@ -1101,6 +1101,16 @@ Top-level names: `GED_CMP`, `GED_FS`, `GED_VS`
 - `draw(G,X)` 
 - `report()` 
 
+## `engine/lighting/pe_ssao.js` — 5 KB
+lighting: the part of  that belongs to this system
+
+Top-level names: `GESAO_APPLY`, `GESAO_BLUR`, `GESAO_FS`, `GE_SSAO`
+
+- `constructor()` 
+- `want(P)` 
+- `init(R)` 
+- `draw(G,X)` 
+
 ## `engine/renderer/pe_frametime.js` — 4 KB
 renderer: the part of  that belongs to this system
 
@@ -1196,7 +1206,7 @@ core: the part of  that belongs to this system
 ## `engine/main.js` — 5 KB
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 
-Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Cmd`, `Costs`, `Deferred`, `Entities`, `Events`, `Fauna`, `FrameT`, `GLS`, `Grade`, `Input`, `Lens`, `LightMgr`, `Lights`, `Models`, `OcSurf`, `PELog`, `PhysicsSys`, `Planet`, `Plants`, `PlayerSys`, `Prewarm`, `Prints`, `Props`, `RoadSys`, `Sea`, `SeaSprayFx`, `SkySys`, `SndWorld`, `Sound`, `Spatial`, `TerrainSys`, `TexComp`, `Tiers`, `WaterSys`
+Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Cmd`, `Costs`, `Deferred`, `Entities`, `Events`, `Fauna`, `FrameT`, `GLS`, `Grade`, `Input`, `Lens`, `LightMgr`, `Lights`, `Models`, `OcSurf`, `PELog`, `PhysicsSys`, `Planet`, `Plants`, `PlayerSys`, `Prewarm`, `Prints`, `Props`, `RoadSys`, `Sea`, `SeaSprayFx`, `SkySys`, `SndWorld`, `Sound`, `Spatial`, `Ssao`, `TerrainSys`, `TexComp`, `Tiers`
 
 
 ## `new_effects68.js` — 7 KB

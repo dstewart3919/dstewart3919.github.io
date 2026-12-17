@@ -63,3 +63,11 @@ lighting: the part of  that belongs to this system
 - `rect(VP,l,out,o)` 
 - `draw(G,X)` 
 - `report()` 
+
+## `pe_ssao.js` (5 KB)
+lighting: the part of  that belongs to this system
+
+- `constructor()` 
+- `want(P)` 
+- `init(R)` 
+- `draw(G,X)` 
