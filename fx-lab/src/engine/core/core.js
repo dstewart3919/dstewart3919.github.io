@@ -184,7 +184,15 @@ const GE_SPOTS=['Off','Flashlight','Volumetric beam','Gobo projector'];
 const GE_GOBOS=['Leaves','Window','Fan'];
 /* the spot light, shared by every lit surface shader (appended to GE_COMMON; the passes that draw it are in ge_lights.js): uSpP = position, on | uSpD = direction, cos of the cone | uSpK = edge softness, pattern,
    pattern turn, tan of the cone | uSpC = colour x power */
+const GE_LAMP_MAX=8;
+const GE_LAMP_GLSL=`
+  uniform vec4 uLamp[${GE_LAMP_MAX*3}]; uniform int uLampN;
+  /* the local lights: per light, uLamp[3i] = position, reach; uLamp[3i+1] = colour x power; uLamp[3i+2] = spot direction, cos of the half angle (-2 = a point light) */
+  vec3 geLamps(vec3 p,vec3 n){ vec3 s=vec3(0.); for(int i=0;i<${GE_LAMP_MAX};i++){ if(i>=uLampN) break; vec4 a=uLamp[i*3]; vec3 d=a.xyz-p; float dd=dot(d,d); if(dd>a.w*a.w) continue;
+      float dl=sqrt(dd); vec3 L=d/dl; float nl=max(dot(n,L),0.); if(nl<=0.) continue; vec4 sd=uLamp[i*3+2]; float k=sd.w<-1.5?1.:smoothstep(sd.w,sd.w+(1.-sd.w)*.35,dot(-L,sd.xyz));
+      float fall=1.-smoothstep(a.w*.6,a.w,dl); s+=uLamp[i*3+1].rgb*nl*k*fall/(dd+.3); } return s; }`;
 const GE_SPOT_GLSL=`
+  ${GE_LAMP_GLSL}
   uniform vec4 uSpP,uSpD,uSpK; uniform vec3 uSpC; uniform mat4 uSpM; uniform float uSpSh;
   /* the spot light's shadow: a perspective depth map seen from the light, kept in the shadow atlas's fourth tile (uSpM = its matrix, uSpSh = drawn this frame).
      taps 4 = smooth edge for lit surfaces, 1 = one filtered read for the beam's steps */
@@ -200,13 +208,15 @@ const GE_SPOT_GLSL=`
     if(uSpK.y<2.5){ vec2 g=abs(fract(q*1.6+.5)-.5); return smoothstep(.04,.07,g.x)*smoothstep(.04,.07,g.y)*step(r,1.05); }
     float an=atan(q.y,q.x); return 1.-max(smoothstep(.3,.45,sin(an*3.))*step(r,.95),step(r,.1)); }
   /* light falling on a surface at p with normal n, with its shadow (the point is pushed out along the normal by a few shadow texels, which grow with distance) */
-  vec3 geSpot(vec3 p,vec3 n){
+  vec3 geSpot1(vec3 p,vec3 n){
 #ifdef GE_NOSPOT
     return vec3(0.);
 #endif
     if(uSpP.w<.5) return vec3(0.); vec3 d=uSpP.xyz-p; float dl=length(d); vec3 L=d/dl;
     float sp=smoothstep(uSpD.w,uSpD.w+uSpK.x,dot(-L,uSpD.xyz)), nl=max(dot(n,L),0.); if(sp*nl<=0.) return vec3(0.);
-    return uSpC*sp*nl*geGobo(-L)/(dl*dl+.3)*geSpotSh(p+n*(.025+.004*dl),4); }`;
+    return uSpC*sp*nl*geGobo(-L)/(dl*dl+.3)*geSpotSh(p+n*(.025+.004*dl),4); }
+  /* all the local light on a surface: the flashlight and the lamps (lighting/pe_lamps.js) */
+  vec3 geSpot(vec3 p,vec3 n){ return geSpot1(p,n)+geLamps(p,n); }`;
 
 const GE_COMMON=`
   ${GE_UW}

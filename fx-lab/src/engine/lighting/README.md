@@ -35,3 +35,17 @@ light shafts (screen-space and volumetric), player spot lights, atmospheric sky
 - `lightsDraw(P,U,eye,cam,zoom,aspect,w,h)` 
 - `lxU()` 
 - `atmSky(P,L,gnd)` 
+
+## `pe_lights.js` (8 KB)
+lighting: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `add(def)` 
+- `put(owner,list)` 
+- `testLights(n)` 
+- `gather(G,P)` 
+- `each(f)` 
+- `u(G,P)` 
+- `drawSprites(G,X)` 
+- `report()` 
