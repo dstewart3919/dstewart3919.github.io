@@ -41,10 +41,10 @@ temporal anti-aliasing: sub-pixel jitter, reprojected history, neighbourhood cla
 - `taaInit(w,h)` 
 - `taaResolve(P,eye,cam,zoom,aspect,scT,out)` 
 
-## `ge_exposure.js` (2 KB)
+## `ge_exposure.js` (3 KB)
 auto exposure: log-average brightness, async readback (aeStep)
 
-- `aeStep(P,src,dt)` 
+- `aeStep(P,src,dt)` — auto exposure (v133): a part of the renderer system; its own state (ae, aeJump, aeS) lives in the system, ever
 
 ## `pe_glstate.js` (8 KB)
 renderer: the part of  that belongs to this system

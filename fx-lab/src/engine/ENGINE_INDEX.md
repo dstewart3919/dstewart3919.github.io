@@ -637,10 +637,10 @@ Top-level names: `GO_FS`, `GO_HEAD`
 - `init(R)` 
 - `sea()` 
 
-## `engine/renderer/ge_exposure.js` — 2 KB
+## `engine/renderer/ge_exposure.js` — 3 KB
 auto exposure: log-average brightness, async readback (aeStep)
 
-- `aeStep(P,src,dt)` 
+- `aeStep(P,src,dt)` — auto exposure (v133): a part of the renderer system; its own state (ae, aeJump, aeS) lives in the system, ever
 
 ## `engine/water/ge_under.js` — 2 KB
 under water and the waterline: state, light under water (uwU), CPU wave height (waveJS)
@@ -1206,7 +1206,7 @@ core: the part of  that belongs to this system
 ## `engine/main.js` — 6 KB
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 
-Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Cmd`, `Costs`, `Deferred`, `Entities`, `Events`, `Fauna`, `FrameT`, `FxSys`, `GLS`, `Grade`, `GuiSys`, `Input`, `Lens`, `LightMgr`, `Lights`, `Models`, `OcSurf`, `PELog`, `PhysicsSys`, `Planet`, `Plants`, `PlayerSys`, `Prewarm`, `Prints`, `Props`, `RoadSys`, `Sea`, `SeaSprayFx`, `SkySys`, `SndWorld`, `Sound`, `Spatial`, `Ssao`, `TerrainSys`
+Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Cmd`, `Costs`, `Deferred`, `Entities`, `Events`, `Fauna`, `FrameT`, `FxSys`, `GLS`, `Grade`, `GuiSys`, `Input`, `Lens`, `LightMgr`, `Lights`, `Models`, `OcSurf`, `PELog`, `PhysicsSys`, `Planet`, `Plants`, `PlayerSys`, `Prewarm`, `Prints`, `Props`, `RenderSys`, `RoadSys`, `Sea`, `SeaSprayFx`, `SkySys`, `SndWorld`, `Sound`, `Spatial`, `Ssao`
 
 
 ## `new_effects68.js` — 7 KB
