@@ -5,6 +5,7 @@
                 a ring of height samples round the ears every half second; louder with the sea state)
      engines    the car (pitch with its speed, a place and a velocity, so it Doppler-shifts as it passes) and the boat's jet (pitch with the throttle)
      events     footsteps by ground (footstep: sand, grass, hard, snow, water), a car landing (vehicle.land), the boat hitting a rock (boat.hit), shots (shot)
+     effects    the effect object: fire crackles, electricity hums; shots knock on what they hit (impact)
      life       chirps from the bird flocks by day (living/pe_fauna.js), a bell now and then from the buoys
      weather    thunder after each lightning flash, late by its distance (343 m/s)
    ===================================================================== */
@@ -17,6 +18,7 @@ class SoundWorld extends PESystem { static key='soundworld'; static needs=['soun
       const G=R.engine; if(G.baseWater&&e.at[1]<.05) k='step_water'; W.n.steps++; S.play(k,{at:e.at,r:30,gain:.55+Math.min(.4,(e.speed||0)*.05),rate:.9+Math.random()*.2}); });
     E.on('vehicle.land',e=>{ W.n.impacts++; S.play('thump',{at:e.at,r:120,gain:Math.min(1,.3+(e.impact||1)*.08)}); });
     E.on('boat.hit',e=>{ W.n.impacts++; S.play('splash',{at:e.at,r:140,gain:Math.min(1,.3+(e.speed||1)*.15)}); S.play('thump',{at:e.at,r:120,gain:.5,rate:.8}); });
+    E.on('impact',e=>{ if(!e||!e.at) return; W.n.impacts++; const G=R.engine, gnd=G.hAt&&e.at[1]-G.hAt(e.at[0],e.at[2])<.6; S.play(gnd?'thump':'knock',{at:e.at,r:60,gain:Math.min(.9,.15+e.speed*.05),rate:gnd?1.4+Math.random()*.3:.9+Math.random()*.3}); });
     E.on('shot',e=>{ S.play('shot',{at:e.origin,r:90,gain:.6,rate:.9+Math.random()*.2}); });
     Predator.step('sound.world','sounds of the world: ambience, engines, life, thunder',function(dt,t,P){ W.frame(this,P,dt); },151);
     R.commands.on('sound.world',()=>this.report(),'which world sounds are on'); }
@@ -33,6 +35,9 @@ class SoundWorld extends PESystem { static key='soundworld'; static needs=['soun
     /* engines */
     const V=this.R.vehicles, C=V&&V.sim; const carOn=!!(C&&V.car&&C.pos&&V.isOn(P)); this.keep('car',carOn,'engine',carOn?{at:C.pos,vel:C.vel||[0,0,0],r:160,gain:.75,rate:.55+Math.min(1.6,Math.abs(C.v||0)/38)}:{});
     const Bs=this.R.boat, B=Bs; const boatOn=!!(Bs&&Bs.on&&B&&B.pos); this.keep('boat',boatOn,'jet',boatOn?{at:B.pos,vel:B.v||[0,0,0],r:150,gain:.25+Math.min(.65,Math.abs(B.throttle||0)*.6),rate:.7+Math.min(.9,Math.abs(B.throttle||0)*.6+Math.hypot(...(B.v||[0,0,0]))/40)}:{});
+    /* the effect object: fire crackles, electricity hums */
+    const O=G.orb, ofx=P.orbFx, live=!!(O&&O.c&&ofx&&ofx!==GE_ORBFX_OFF); const fire=live&&/fire|flame|lava|ember|torch|burn|inferno|magma/i.test(ofx), zap=live&&!fire&&/plasma|lightning|electric|arc|spark|tesla|energy/i.test(ofx), sz=O&&O.s||1;
+    this.keep('fx_fire',fire,'crackle',fire?{at:O.c,r:Math.min(220,sz*6+40),gain:.8,noOcc:true}:{}); this.keep('fx_zap',zap,'hum',zap?{at:O.c,r:Math.min(180,sz*5+30),gain:.5,noOcc:true,rate:.95+.05*Math.sin(this.R.engine.time||0)}:{});
     /* life: chirps near the bird flocks, a buoy bell now and then */
     const F=this.R.fauna; this.chirpT-=dt; if(F&&F.out&&this.chirpT<=0){ this.chirpT=.6+Math.random()*1.4; const birds=F.out.filter(f=>f.kind===0); if(birds.length){ const f=birds[(Math.random()*birds.length)|0];
         this.n.chirps++; S.play('chirp',{at:[f.c[0]+(Math.random()-.5)*f.c[3],f.c[1],f.c[2]+(Math.random()-.5)*f.c[3]],r:150,gain:.5,rate:.85+Math.random()*.35,bus:'ambience'}); } }
