@@ -1,17 +1,17 @@
 /* Predator Engine · water · from ge_render.js (split by system in v99) */
-Object.assign(GameEngine,{
+Predator.part('water',{fields:["plOK"],methods:{
   /* pass 'water reflection (planar)' (water) */
   passPlanar(X){ const {P,RF,eye,V,geoOn,Pm,F,fin,U,world}=X; /* planar reflection of the land on the sea: the world through a camera mirrored at sea level, clipped at the surface */
     const usePl=fin&&P.planar&&this.baseWater&&F.planar&&geoOn&&!(typeof OcSurf!=='undefined'&&OcSurf.active(P));   /* the ocean surface traces its own reflections */
-    if(usePl&&!(this.plOK&&!F.moving&&(this.frameN&1))){ this.plOK=true; const n=[0,1,0], Rm=RF.mirror(n,0), VR=M4.mul(V,Rm), PV=RF.oblique(Pm,RF.planeView(VR,n,[0,.02,0])); target(this.pl); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    if(usePl&&!(this.plOK&&!F.moving&&(this.G.frameN&1))){ this.plOK=true; const n=[0,1,0], Rm=RF.mirror(n,0), VR=M4.mul(V,Rm), PV=RF.oblique(Pm,RF.planeView(VR,n,[0,.02,0])); target(this.G.pl); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
       world({...U,uVP:M4.mul(PV,VR),uEye:RF.mirrorPoint(eye,n,0),uClip:{i:1},uClipY:.03,uBrush:[0,0,1,0],uPrH:[0,0,0,0],uPom:0},true); }
-    this.pm('water reflection (planar)');
+    this.G.pm('water reflection (planar)');
     Object.assign(X,{usePl}); },
   /* pass 'water, effect object' (water) */
   passWater(X){ const {P,w,h,RF,zoom,cam,geoOn,VP,fin,visM,U,usePl,g}=X; /* water: one mesh for sea, lakes, rivers and falls, drawn over a copy of the scene it refracts */
     gl.disable(gl.DEPTH_TEST); const ocOn=typeof OcSurf!=='undefined'&&geoOn&&OcSurf.active(P);   /* the FFT ocean: one camera-following sea surface (water/ocean_surface.js) */
-    if(fin&&ocOn&&geoOn) OcSurf.bed(this,X);   /* the sea bed past the map, into the scene the water refracts */
-    if(fin){ pass(PP.blit,{uSrc:g.T[0]},this.fin); if(geoOn){ gl.enable(gl.DEPTH_TEST);
-      geUse(this.p.water,{...U,uScene:g.T[0],uPl:{tex:this.pl.tex},uPlanar:usePl?1:0,uOcOn:ocOn?1:0,uRes:[w,h],uRefD:V3.nrm([cam.f[0]*zoom+cam.u[0]*.7,cam.f[1]*zoom+cam.u[1]*.7,cam.f[2]*zoom+cam.u[2]*.7]),uWCol:hex2lin(P.waterCol),uAbs:P.absorb,uFoamI:P.foam,uFoamV:P.foamSpeed,uRefr:P.refract,uStride:{i:this.wStride},uBL:{u4:ZBL},uFallM:{tex:this.fallMT&&P.falls!==false?this.fallMT:RF.dummy2D().tex}}); RF.bindCube(this.p.water,'uSkyCube',this.sky.tex,12);   /* uFallM: the waterfall cells (ge_falls.js) */
-      target(this.fin); gl.bindVertexArray(emptyVAO); if(P.onWater!==false) this.gridDraw(this.wStride,visM,true); if(ocOn){ OcSurf.draw(this,X); target(this.fin); gl.enable(gl.DEPTH_TEST); } gl.bindVertexArray(quadVAO); if(P.onEffect!==false) this.orbDraw(P,U); this.wxDraw(P,U,VP); } gl.disable(gl.DEPTH_TEST); this.pm('water, effect object'); } }
-});
+    if(fin&&ocOn&&geoOn) OcSurf.bed(this.G,X);   /* the sea bed past the map, into the scene the water refracts */
+    if(fin){ pass(PP.blit,{uSrc:g.T[0]},this.G.fin); if(geoOn){ gl.enable(gl.DEPTH_TEST);
+      geUse(this.G.p.water,{...U,uScene:g.T[0],uPl:{tex:this.G.pl.tex},uPlanar:usePl?1:0,uOcOn:ocOn?1:0,uRes:[w,h],uRefD:V3.nrm([cam.f[0]*zoom+cam.u[0]*.7,cam.f[1]*zoom+cam.u[1]*.7,cam.f[2]*zoom+cam.u[2]*.7]),uWCol:hex2lin(P.waterCol),uAbs:P.absorb,uFoamI:P.foam,uFoamV:P.foamSpeed,uRefr:P.refract,uStride:{i:this.G.wStride},uBL:{u4:ZBL},uFallM:{tex:this.fallMT&&P.falls!==false?this.fallMT:RF.dummy2D().tex}}); RF.bindCube(this.G.p.water,'uSkyCube',this.G.sky.tex,12);   /* uFallM: the waterfall cells (ge_falls.js) */
+      target(this.G.fin); gl.bindVertexArray(emptyVAO); if(P.onWater!==false) this.G.gridDraw(this.G.wStride,visM,true); if(ocOn){ OcSurf.draw(this.G,X); target(this.G.fin); gl.enable(gl.DEPTH_TEST); } gl.bindVertexArray(quadVAO); if(P.onEffect!==false) this.G.orbDraw(P,U); this.G.wxDraw(P,U,VP); } gl.disable(gl.DEPTH_TEST); this.G.pm('water, effect object'); } }
+}});

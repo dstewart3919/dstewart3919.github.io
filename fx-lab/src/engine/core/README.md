@@ -17,7 +17,7 @@ core: the part of ge_core.js that belongs to this system
 
 - `init()` 
 
-## `pe_core.js` (10 KB)
+## `pe_core.js` (11 KB)
 core: systems (PESystem), the step list, the job list, the pass list, busy / fresh / keep, report
 
 - `constructor(name,def={})` 
@@ -34,7 +34,9 @@ core: systems (PESystem), the step list, the job list, the pass list, busy / fre
 - `busyIf(sys,fn)` — at most one background job a frame: the first whose fn does some work. Its time goes to its own system, not to
 - `busy(host,P)` 
 - `fresh(host)` 
-- `make(Cls)` — The standard form (engine/README.md): engine/main.js makes every system in one list with make(), then wire() h
+- `part(sys,def)` — a system spread over several files: each file adds its part, Predator.part('water',{fields:[...],methods:{...}
+- `partClass(name,key)` 
+- `make(Cls)` — the class for a system made only of parts
 - `wire(engine)` 
 - `expose(host,sys,fields={},methods={})` 
 - `forward(sys,methods)` — at load, for each method a system took over: the engine's old name forwards to the system once it is made. Cod
@@ -92,6 +94,6 @@ core: the part of  that belongs to this system
 - `parse(line)` 
 - `report()` 
 
-## `main.js` (3 KB)
+## `main.js` (4 KB)
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 

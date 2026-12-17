@@ -149,7 +149,7 @@ water: the part of  that belongs to this system
 Top-level names: `GE_WVS`
 
 
-## `engine/core/pe_core.js` — 10 KB
+## `engine/core/pe_core.js` — 11 KB
 core: systems (PESystem), the step list, the job list, the pass list, busy / fresh / keep, report
 
 Top-level names: `PE_VERSION`, `Predator`
@@ -168,7 +168,9 @@ Top-level names: `PE_VERSION`, `Predator`
 - `busyIf(sys,fn)` — at most one background job a frame: the first whose fn does some work. Its time goes to its own system, not to
 - `busy(host,P)` 
 - `fresh(host)` 
-- `make(Cls)` — The standard form (engine/README.md): engine/main.js makes every system in one list with make(), then wire() h
+- `part(sys,def)` — a system spread over several files: each file adds its part, Predator.part('water',{fields:[...],methods:{...}
+- `partClass(name,key)` 
+- `make(Cls)` — the class for a system made only of parts
 - `wire(engine)` 
 - `expose(host,sys,fields={},methods={})` 
 - `forward(sys,methods)` — at load, for each method a system took over: the engine's old name forwards to the system once it is made. Cod
@@ -1064,10 +1066,10 @@ core: the part of  that belongs to this system
 - `parse(line)` 
 - `report()` 
 
-## `engine/main.js` — 3 KB
+## `engine/main.js` — 4 KB
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 
-Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `Cars`, `Cmd`, `Entities`, `Events`, `Fauna`, `Grade`, `Input`, `Lens`, `Lights`, `Models`, `OcSurf`, `PELog`, `Planet`, `Plants`, `Prints`, `Props`, `Sea`, `SeaSprayFx`, `SkySys`, `Sound`, `Spatial`, `TexComp`, `Tiers`, `Weather`
+Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Cmd`, `Entities`, `Events`, `Fauna`, `Grade`, `Input`, `Lens`, `Lights`, `Models`, `OcSurf`, `PELog`, `PhysicsSys`, `Planet`, `Plants`, `PlayerSys`, `Prints`, `Props`, `RoadSys`, `Sea`, `SeaSprayFx`, `SkySys`, `Sound`, `Spatial`, `TerrainSys`, `TexComp`, `Tiers`, `WaterSys`, `Weather`
 
 
 ## `new_effects68.js` — 7 KB

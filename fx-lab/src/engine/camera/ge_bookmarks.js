@@ -47,63 +47,63 @@ const GE_BM_STD=[
   {name:'map plants', mode:GE_CAM[0], view:{tx:0,tz:0,camDist:640,pitch:60,orbit:0}, set:{view:GE_VIEWS[6]}},
   {name:'map shadows', mode:GE_CAM[0], view:{tx:40,tz:-200,camDist:230,pitch:28,orbit:2.4}, set:{view:GE_VIEWS[7]}},
 ];
-Object.assign(GameEngine,{
+Predator.part('camera',{fields:["bmA", "bmAt", "bmL", "ot", "sayEl", "sayT"],methods:{
   bmUser(){ if(!this.bmL){ try{ this.bmL=JSON.parse(localStorage.getItem('pe_bookmarks')||'[]')||[]; }catch(e){ this.bmL=[]; } } return this.bmL; },
   bmStore(){ try{ localStorage.setItem('pe_bookmarks',JSON.stringify(this.bmL||[])); }catch(e){} },
-  bmFind(name){ if(name&&typeof name==='object') return name; const n=String(name).toLowerCase(); return this.bmUser().find(b=>String(b.name).toLowerCase()===n)||GE_BM_STD.find(b=>b.name===n)||null; },
+  bmFind(name){ if(name&&typeof name==='object') return name; const n=String(name).toLowerCase(); return this.G.bmUser().find(b=>String(b.name).toLowerCase()===n)||GE_BM_STD.find(b=>b.name===n)||null; },
   /* the view on screen, as a bookmark */
-  bmTake(name){ const P=state.game_engine.fx, Y=this.ply, F=this.fly, mi=GE_CAM.indexOf(P.camMode), r=v=>+(+v).toFixed(3), wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
-    const b={name:name||'View '+(this.bmUser().length+1),mode:P.camMode,view:{tx:r(P.tx),tz:r(P.tz),ty:r(P.ty||0),camDist:r(P.camDist),pitch:r(P.pitch),orbit:r(wrap(P.orbit+(this.ot||0))),fov:P.fov},hour:r(P.hour),weather:P.weather,tier:this.tierNow||null,t:r((this.time||0)%3600)};
+  bmTake(name){ const P=state.game_engine.fx, Y=this.G.ply, F=this.G.fly, mi=GE_CAM.indexOf(P.camMode), r=v=>+(+v).toFixed(3), wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+    const b={name:name||'View '+(this.G.bmUser().length+1),mode:P.camMode,view:{tx:r(P.tx),tz:r(P.tz),ty:r(P.ty||0),camDist:r(P.camDist),pitch:r(P.pitch),orbit:r(wrap(P.orbit+(this.ot||0))),fov:P.fov},hour:r(P.hour),weather:P.weather,tier:this.G.tierNow||null,t:r((this.G.time||0)%3600)};
     if((mi===1||mi===2)&&Y) b.player={pos:Y.pos.map(r),yaw:r(Y.yaw),pitch:r(Y.pitch),fpPitch:r(Y.fpPitch),camD:r(Y.camD)};
     if(mi===3&&F) b.fly={pos:[r(F.x),r(F.y),r(F.z)],yaw:r(F.yaw),pitch:r(F.pitch),speed:r(F.speed)}; if(mi===3&&F&&F.float!=null) b.fly.float=F.float;
     return b; },
   /* A place named by what it is, found on the loaded world: {x,z,a}; a = the heading (as the orbit angle: sin a along x, cos a along z) that points out from the
      island's middle, or along the road. Found once per world. */
-  bmAnchor(key){ const C=this.bmA&&this.bmA.gen===this.genN?this.bmA:(this.bmA={gen:this.genN}); if(C[key]) return C[key]; if(!this.HW) return {x:0,z:0,a:0};
-    const N=GE_N, S=this.S, HW=this.HW, PL=this.PL, PL2=this.PL2, OC=this.OC, WD=this.WD, out=(x,z)=>({x,z,a:Math.atan2(x,z)});
+  bmAnchor(key){ const C=this.bmA&&this.bmA.gen===this.G.genN?this.bmA:(this.bmA={gen:this.G.genN}); if(C[key]) return C[key]; if(!this.G.HW) return {x:0,z:0,a:0};
+    const N=GE_N, S=this.G.S, HW=this.G.HW, PL=this.G.PL, PL2=this.G.PL2, OC=this.G.OC, WD=this.G.WD, out=(x,z)=>({x,z,a:Math.atan2(x,z)});
     const best=score=>{ let b=-1e30, bi=N>>1, bj=N>>1; for(let j=8;j<N-8;j+=2) for(let i=8;i<N-8;i+=2){ const s=score(j*N+i); if(s>b){ b=s; bi=i; bj=j; } } return out(((bi+.5)/N-.5)*S,((bj+.5)/N-.5)*S); };
     const near=(A,o,c)=>A[c*4+o]+.5*(A[(c-4)*4+o]+A[(c+4)*4+o]+A[(c-4*N)*4+o]+A[(c+4*N)*4+o]), trees=c=>near(PL,0,c)+near(PL,1,c), dry=c=>HW[c]>2&&!(OC&&OC[c])&&!(WD&&WD[c*4]>.05);
     let A;
-    if(key==='spawn'){ const s=this.playSpawnAt(); A={x:s[0],z:s[2],a:s[3]}; }
-    else if(key==='shore'||key==='sea'){ const th=1.9, hs=S/2; let r=1; for(;r>.2;r-=.004) if(this.hAt(Math.cos(th)*r*hs,Math.sin(th)*r*hs)>.3) break; const d=r*hs+(key==='sea'?70:0); A=out(Math.cos(th)*d,Math.sin(th)*d); }
+    if(key==='spawn'){ const s=this.G.playSpawnAt(); A={x:s[0],z:s[2],a:s[3]}; }
+    else if(key==='shore'||key==='sea'){ const th=1.9, hs=S/2; let r=1; for(;r>.2;r-=.004) if(this.G.hAt(Math.cos(th)*r*hs,Math.sin(th)*r*hs)>.3) break; const d=r*hs+(key==='sea'?70:0); A=out(Math.cos(th)*d,Math.sin(th)*d); }
     else if(key==='peak') A=best(c=>HW[c]);
     else if(key==='forest') A=best(c=>dry(c)?trees(c):-1);
     else if(key==='grass') A=best(c=>dry(c)?near(PL2,0,c)-trees(c)*2:-1e9);
     else if(key==='flowers') A=best(c=>dry(c)?near(PL2,1,c)-trees(c):-1e9);
-    else if(key==='falls'){ const F=(this.falls||[]).slice().sort((a,b)=>b.h*b.w-a.h*a.w)[0]; A=F?{x:F.base[0],z:F.base[2],a:Math.atan2(F.dir[0],F.dir[1])}:best(c=>WD&&!(OC&&OC[c])&&HW[c]>1?WD[c*4]:-1); }   /* the biggest waterfall's foot, looking back up at it (no falls: the lake) */
+    else if(key==='falls'){ const F=(this.G.falls||[]).slice().sort((a,b)=>b.h*b.w-a.h*a.w)[0]; A=F?{x:F.base[0],z:F.base[2],a:Math.atan2(F.dir[0],F.dir[1])}:best(c=>WD&&!(OC&&OC[c])&&HW[c]>1?WD[c*4]:-1); }   /* the biggest waterfall's foot, looking back up at it (no falls: the lake) */
     else if(key==='lake') A=best(c=>WD&&!(OC&&OC[c])&&HW[c]>1?WD[c*4]:-1);
-    else if(key==='road'){ const r=this.roads&&this.roads[0]; if(r&&r.n>4){ const k=Math.floor(r.n/3), k2=Math.min(r.n-1,k+2); A={x:r.pts[k*3],z:r.pts[k*3+1],a:Math.atan2(r.pts[k2*3]-r.pts[k*3],r.pts[k2*3+1]-r.pts[k*3+1])}; } else { const s=this.playSpawnAt(); A={x:s[0],z:s[2],a:s[3]}; } }
-    else if(key==='effect'){ const o=this.orb; A=o?{x:o.c[0],z:o.c[2],a:Math.atan2(o.c[0],o.c[2]),orb:o}:out(0,0); return A; }   /* the effect object can move: not kept */
+    else if(key==='road'){ const r=this.G.roads&&this.G.roads[0]; if(r&&r.n>4){ const k=Math.floor(r.n/3), k2=Math.min(r.n-1,k+2); A={x:r.pts[k*3],z:r.pts[k*3+1],a:Math.atan2(r.pts[k2*3]-r.pts[k*3],r.pts[k2*3+1]-r.pts[k*3+1])}; } else { const s=this.G.playSpawnAt(); A={x:s[0],z:s[2],a:s[3]}; } }
+    else if(key==='effect'){ const o=this.G.orb; A=o?{x:o.c[0],z:o.c[2],a:Math.atan2(o.c[0],o.c[2]),orb:o}:out(0,0); return A; }   /* the effect object can move: not kept */
     else A=out(0,0);
     return C[key]=A; },
   /* go to a bookmark. o.base: settings put under the bookmark's own (the render farm's scene); o.tier===false leaves the quality tier alone. Returns what GE.set reported. */
-  bmApply(b,o={}){ const P=state.game_engine.fx, set={...(o.base||{})}, V={...(b.view||{})}, wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)), sea=this.baseWater?0:-1e9, lim=v=>clamp(v,-900,900);
-    if(b.at){ const A=this.bmAnchor(b.at); V.tx=lim(A.x); V.tz=lim(A.z); if(V.orbit==null) V.orbit=A.a+(b.turn||0);
-      if(A.orb){ V.ty=Math.max(0,A.orb.c[1]-Math.max(this.hAt(A.x,A.z),0)-2); if(V.camDist==null) V.camDist=A.orb.s*3.4; } else if(V.ty==null) V.ty=0; }
+  bmApply(b,o={}){ const P=state.game_engine.fx, set={...(o.base||{})}, V={...(b.view||{})}, wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)), sea=this.G.baseWater?0:-1e9, lim=v=>clamp(v,-900,900);
+    if(b.at){ const A=this.G.bmAnchor(b.at); V.tx=lim(A.x); V.tz=lim(A.z); if(V.orbit==null) V.orbit=A.a+(b.turn||0);
+      if(A.orb){ V.ty=Math.max(0,A.orb.c[1]-Math.max(this.G.hAt(A.x,A.z),0)-2); if(V.camDist==null) V.camDist=A.orb.s*3.4; } else if(V.ty==null) V.ty=0; }
     for(const k of ['tx','tz','ty','camDist','pitch','orbit','fov']) if(V[k]!=null) set[k]=k==='orbit'?+wrap(V[k]).toFixed(3):V[k];
-    if(b.mode) set.camMode=b.mode; if(b.hour!=null) set.hour=b.hour; if(b.weather) set.weather=b.weather; if(b.tier&&o.tier!==false&&b.tier!==this.tierNow) set.tier=b.tier;   /* the tier is only touched when the bookmark's is not the one in use: choosing a tier puts its table back over any tweaks */ Object.assign(set,b.set||{});
+    if(b.mode) set.camMode=b.mode; if(b.hour!=null) set.hour=b.hour; if(b.weather) set.weather=b.weather; if(b.tier&&o.tier!==false&&b.tier!==this.G.tierNow) set.tier=b.tier;   /* the tier is only touched when the bookmark's is not the one in use: choosing a tier puts its table back over any tweaks */ Object.assign(set,b.set||{});
     const diff={}; for(const k in set) if(P[k]!==set[k]) diff[k]=set[k];
     const res=Object.keys(diff).length?GE.set(diff):{set:[],unknown:[],fixed:{}};
-    this.ot=0; this.tierCheck(P); this.playSync(P); const Y=this.playInit(), mi=GE_CAM.indexOf(P.camMode);
-    if(mi===1||mi===2){ const p=b.player||{}; let pos=p.pos, yaw=p.yaw; if(!pos){ const A=this.bmAnchor(p.at||b.at||'spawn'); pos=[A.x,Math.max(this.hAt(A.x,A.z),sea)+GP_HALF+GP_R+.3,A.z]; if(yaw==null) yaw=(p.at||b.at)==='road'?A.a+Math.PI:Math.atan2(A.x,A.z); }
-      Y.pos=pos.slice(); Y.yaw=yaw??0; Y.pitch=p.pitch??.42; Y.fpPitch=p.fpPitch??0; Y.camD=p.camD??5.2; Y.vel=[0,0,0]; Y.ms=RP.createMotorState(); Y.spawned=true; Y.genN=this.genN; Y.depth=0; }
-    if(mi===3){ const f=b.fly||{}; if(!this.fly) this.flyStart(); let pos=f.pos, yaw=f.yaw; if(!pos){ const A=this.bmAnchor(f.at||b.at||'spawn'); pos=[A.x,Math.max(this.hAt(A.x,A.z),sea)+(f.up??30),A.z]; if(yaw==null) yaw=A.a+(f.turn||0); }
-      Object.assign(this.fly,{x:pos[0],y:pos[1],z:pos[2],yaw:yaw??0,pitch:f.pitch??0,roll:0,yawV:0,pitchV:0,speed:f.speed??30,float:f.float??null}); }
+    this.ot=0; this.G.tierCheck(P); this.G.playSync(P); const Y=this.G.playInit(), mi=GE_CAM.indexOf(P.camMode);
+    if(mi===1||mi===2){ const p=b.player||{}; let pos=p.pos, yaw=p.yaw; if(!pos){ const A=this.G.bmAnchor(p.at||b.at||'spawn'); pos=[A.x,Math.max(this.G.hAt(A.x,A.z),sea)+GP_HALF+GP_R+.3,A.z]; if(yaw==null) yaw=(p.at||b.at)==='road'?A.a+Math.PI:Math.atan2(A.x,A.z); }
+      Y.pos=pos.slice(); Y.yaw=yaw??0; Y.pitch=p.pitch??.42; Y.fpPitch=p.fpPitch??0; Y.camD=p.camD??5.2; Y.vel=[0,0,0]; Y.ms=RP.createMotorState(); Y.spawned=true; Y.genN=this.G.genN; Y.depth=0; }
+    if(mi===3){ const f=b.fly||{}; if(!this.G.fly) this.G.flyStart(); let pos=f.pos, yaw=f.yaw; if(!pos){ const A=this.G.bmAnchor(f.at||b.at||'spawn'); pos=[A.x,Math.max(this.G.hAt(A.x,A.z),sea)+(f.up??30),A.z]; if(yaw==null) yaw=A.a+(f.turn||0); }
+      Object.assign(this.G.fly,{x:pos[0],y:pos[1],z:pos[2],yaw:yaw??0,pitch:f.pitch??0,roll:0,yawV:0,pitchV:0,speed:f.speed??30,float:f.float??null}); }
     this.bmAt=b.name; return res; },
   /* n views spread evenly over the map (a Halton sequence), each one of four kinds in turn: close orbit, mid orbit, low flight, high orbit; times of day rotate too */
-  bmSurvey(n=100,seed=1){ const H=(i,b)=>{ let f=1,r=0; while(i>0){ f/=b; r+=f*(i%b); i=Math.floor(i/b); } return r; }, S=this.S||1000, hours=[13.5,9,16.5,18.4,13.5,22.5,11,7.2], L=[];
+  bmSurvey(n=100,seed=1){ const H=(i,b)=>{ let f=1,r=0; while(i>0){ f/=b; r+=f*(i%b); i=Math.floor(i/b); } return r; }, S=this.G.S||1000, hours=[13.5,9,16.5,18.4,13.5,22.5,11,7.2], L=[];
     for(let i=0;i<n;i++){ const k=i+1+seed*97, x=clamp((H(k,2)-.5)*S*.86,-900,900), z=clamp((H(k,3)-.5)*S*.86,-900,900), q=H(k,5), u=H(k,7), kind=i%4, hour=hours[(i>>2)%hours.length], name='survey '+String(i+1).padStart(3,'0');
       if(kind===0) L.push({name,mode:GE_CAM[0],view:{tx:x,tz:z,ty:0,camDist:Math.round(14+q*50),pitch:Math.round(6+u*22),orbit:+((q*2-1)*3.1).toFixed(2)},hour});
       else if(kind===1) L.push({name,mode:GE_CAM[0],view:{tx:x,tz:z,ty:0,camDist:Math.round(110+q*260),pitch:Math.round(14+u*30),orbit:+((u*2-1)*3.1).toFixed(2)},hour});
-      else if(kind===2) L.push({name,mode:GE_CAM[3],fly:{pos:[x,Math.max(this.hAt?this.hAt(x,z):0,0)+6+Math.round(q*40),z],yaw:+((u*2-1)*3.1).toFixed(2),pitch:+(-.05-q*.2).toFixed(2),speed:30},hour});
+      else if(kind===2) L.push({name,mode:GE_CAM[3],fly:{pos:[x,Math.max(this.G.hAt?this.G.hAt(x,z):0,0)+6+Math.round(q*40),z],yaw:+((u*2-1)*3.1).toFixed(2),pitch:+(-.05-q*.2).toFixed(2),speed:30},hour});
       else L.push({name,mode:GE_CAM[0],view:{tx:x*.4,tz:z*.4,ty:0,camDist:Math.round(420+q*500),pitch:Math.round(24+u*40),orbit:+((q*2-1)*3.1).toFixed(2)},hour}); }
     return L; },
   /* the buttons: save the view on screen, and step through the saved and standard views */
-  bmNext(d=1){ const L=[...this.bmUser(),...GE_BM_STD], i=L.findIndex(b=>b.name===this.bmAt), b=L[((i<0?(d>0?-1:0):i)+d+L.length)%L.length]; this.bmApply(b,{tier:false}); this.say(`view: ${b.name}`); return b; },
+  bmNext(d=1){ const L=[...this.G.bmUser(),...GE_BM_STD], i=L.findIndex(b=>b.name===this.bmAt), b=L[((i<0?(d>0?-1:0):i)+d+L.length)%L.length]; this.G.bmApply(b,{tier:false}); this.G.say(`view: ${b.name}`); return b; },
   /* a short message over the view, gone after two seconds */
   say(t){ if(typeof document==='undefined') return; let d=this.sayEl; if(!d){ d=this.sayEl=document.createElement('div'); d.style.cssText='position:fixed;left:50%;top:46px;transform:translateX(-50%);padding:6px 14px;border-radius:14px;background:rgba(18,20,26,.72);color:#fff;font:500 12.5px system-ui,sans-serif;z-index:60;pointer-events:none;transition:opacity .4s'; document.body.appendChild(d); }
     d.textContent=t; d.style.opacity=1; clearTimeout(this.sayT); this.sayT=setTimeout(()=>{ d.style.opacity=0; },1800); },
-});
+}});
 Object.assign(GE,{
   bookmark(name,v){ const G=GameEngine, L=G.bmUser(); if(v===null){ const i=L.findIndex(b=>b.name===name); if(i>=0){ L.splice(i,1); G.bmStore(); } return i>=0; }
     const b=G.bmTake(name), i=L.findIndex(q=>q.name===b.name); if(i>=0) L[i]=b; else L.push(b); G.bmStore(); G.bmAt=b.name; return b; },
