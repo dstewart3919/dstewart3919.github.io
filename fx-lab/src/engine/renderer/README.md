@@ -46,6 +46,15 @@ auto exposure: log-average brightness, async readback (aeStep)
 
 - `aeStep(P,src,dt)` 
 
+## `pe_glstate.js` (8 KB)
+renderer: the part of  that belongs to this system
+
+- `constructor()` 
+- `reset()` 
+- `init(R)` 
+- `stats()` 
+- `on(want)` 
+
 ## `pe_grade.js` (4 KB)
 renderer: the part of  that belongs to this system
 
