@@ -55,6 +55,20 @@ renderer: the part of  that belongs to this system
 - `stats()` 
 - `on(want)` 
 
+## `pe_frametime.js` (4 KB)
+renderer: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `start(G)` 
+- `prof(G)` 
+- `gpuBegin(G)` 
+- `end(G)` 
+- `poll()` 
+- `limit()` 
+- `line()` 
+- `report()` 
+
 ## `pe_grade.js` (4 KB)
 renderer: the part of  that belongs to this system
 
