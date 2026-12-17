@@ -475,6 +475,10 @@
   "system": "renderer"
  },
  {
+  "file": "engine/renderer/pe_costs.js",
+  "system": "renderer"
+ },
+ {
   "file": "engine/renderer/pe_grade.js",
   "system": "renderer"
  },
