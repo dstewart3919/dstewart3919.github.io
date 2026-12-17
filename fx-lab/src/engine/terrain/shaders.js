@@ -115,7 +115,7 @@ GE_PROG.terrain=()=>geProgram(GE_HEAD+`in vec3 vP; layout(location=0) out vec4 o
           col*=1.-.42*wet*(1.-uOcOn*smoothstep(0.,.3,du)); ro=mix(ro,.06,wet); if(swS>0.) col=mix(col,col*vec3(.72,.9,.94),swS*.6);
           if(uMacro.x>0.&&du<=.01){ float mv=noise(vec3(vP.xz*.0032,7.1))*.65+noise(vec3(vP.xz*.013,3.3))*.35, mh=noise(vec3(vP.xz*.0021,11.7));   /* the satellite look: wide patches of drier, greener, redder ground over the land */
             col*=max(vec3(.3),1.+uMacro.x*((mv-.5)*vec3(.55,.42,.3)+(mh-.5)*vec3(.12,-.2,.08))); }
-          ${GE_PRINT_MAIN}int ci; float shd=geShadow(vP,n,ci)*prS, nl=max(dot(n,uSunL),0.); vec3 sun=uSunC*nl*shd+geSpot(vP,n); geGB(n,col);
+          ${GE_PRINT_MAIN}int ci; float shd=geShadow(vP,n,ci)*prS, nl=max(dot(n,uSunL),0.); vec3 sun=uSunC*nl*shd+geSpot(vP,n); geGB2(n,col,ro);
           vec3 ambK=vec3(1.), ambW=mix(uAmbG,uAmbS,n.y*.5+.5);
 #ifdef GE_FFTSEA
           if(uOcOn>.5&&du>0.){ float sy=max(uUWr.y,.2), kw=smoothstep(0.,.3,du); vec3 cc=geCaus(vP.xz+uUWr.xz*(du/sy),du,sy); if(uAnime>0.) cc=mix(cc,uUnder>.5?vec3(.75)+2.*smoothstep(1.3,1.6,cc.g):mix(vec3(1.),cc,.3),uAnime); sun*=exp(-uUWs*du/sy)*mix(vec3(1.),cc,smoothstep(0.,.8,du));

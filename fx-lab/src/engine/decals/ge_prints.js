@@ -104,7 +104,7 @@ class FootprintSystem extends PESystem { static key='prints'; static needs=[];
   constructor(){ super('decals',{label:'Decals and footprints',file:'decals/ge_prints.js',groups:[]}); this.st=null; this.on=false; this.progs=null; this.pn=[0,1,0]; }
   isOn(P){ return P.prints!==false&&P.onPrints!==false; }
   /* the engine's old names go on working: the footprint pass calls prTick, the terrain pass reads prU, the API reads prS and prGround */
-  init(R){ this.R=R; this.G=R.engine; Predator.expose(this.G,this,{prS:'st',prOn:'on',prP:'progs'},{prTick:'tick',prU:'uniforms',prGround:'ground',prFree:'free'}); }
+  init(R){ this.R=R; this.G=R.engine; Predator.uniforms(this.name,3,X=>this.uniforms(X.P)); Predator.flag(this.name,U=>U.uPr?'PRINTS':''); Predator.expose(this.G,this,{prS:'st',prOn:'on',prP:'progs'},{prTick:'tick',prU:'uniforms',prGround:'ground',prFree:'free'}); }
   /* the map and its passes, made when the player first walks (nothing exists before) */
   alloc(ri){ const N=GE_PRINT_N[ri], L=GE_PRINT_L[ri], o={fmt:HALF,filter:gl.LINEAR};
     if(!this.progs) this.progs={ stamp:geProgram(GE_HEAD+GE_PRINT_STAMP,GE_PRINT_VS), relax:geProgram(GE_HEAD+GE_PRINT_RELAX,GE_PRINT_VS),

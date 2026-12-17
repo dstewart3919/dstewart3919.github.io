@@ -48,3 +48,4 @@ const PhysicsSys=Predator.make(Predator.partClass('physics','physics'));  /* col
 const CameraSys=Predator.make(Predator.partClass('camera','camera'));     /* bookmarks and named places (the rigs and fly camera are still old form) */
 const PlayerSys=Predator.make(Predator.partClass('player','player'));     /* the player: walk, swim, fly, shots */
 Predator.wire(GameEngine);
+if(typeof GE!=='undefined') GE.uniforms=()=>Predator.uniformReport();   /* who gives which shared uniforms and shader flags */

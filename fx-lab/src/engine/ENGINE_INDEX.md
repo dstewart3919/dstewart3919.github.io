@@ -155,7 +155,7 @@ water: the part of  that belongs to this system
 Top-level names: `GE_WVS`
 
 
-## `engine/core/pe_core.js` — 11 KB
+## `engine/core/pe_core.js` — 12 KB
 core: systems (PESystem), the step list, the job list, the pass list, busy / fresh / keep, report
 
 Top-level names: `PE_VERSION`, `Predator`
@@ -166,6 +166,11 @@ Top-level names: `PE_VERSION`, `Predator`
 - `constructor()` 
 - `system(name,def)` 
 - `_add(list,e)` 
+- `uniforms(sys,stage,fn)` 
+- `shared(host,X,stage)` — shared uniforms: each system hands over its own part of the block every pass reads; the renderer only merges t
+- `flag(sys,fn)` 
+- `flags(host,U,X)` 
+- `uniformReport()` 
 - `step(sys,name,fn,at)` 
 - `job(sys,name,fn,at)` 
 - `pass(def)` 
@@ -1015,7 +1020,7 @@ Top-level names: `SND_LIB`
 
 - `build(ctx)` 
 
-## `engine/sound/pe_sound.js` — 11 KB
+## `engine/sound/pe_sound.js` — 12 KB
 sound system PLACEHOLDER (class SoundSystem, `Sound`): the interface only, no audio yet
 
 Top-level names: `GE_SND_MAX`, `V3n`

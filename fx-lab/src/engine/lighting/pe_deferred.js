@@ -17,13 +17,14 @@ const GED_FS=()=>GE_HEAD+`flat in vec4 vL0; flat in vec4 vL1; flat in vec4 vL2; 
     vec2 sp=gl_FragCoord.xy/vec2(textureSize(uGC,0))*2.-1.; vec3 rd=normalize(uCamF*uZoom+uCR*sp.x*uAspect+uCU*sp.y), p=uEye+rd*dist, d=vL0.xyz-p; float dd=dot(d,d); if(dd>vL0.w*vL0.w) discard;
     vec3 n=geOctD(nn.xy), alb=texelFetch(uGA,px,0).rgb; alb*=alb; float dl=sqrt(dd); vec3 L=d/dl; float nl=max(dot(n,L),0.); if(nl<=0.) discard;
     float k=vL2.w<-1.5?1.:smoothstep(vL2.w,vL2.w+(1.-vL2.w)*.35,dot(-L,vL2.xyz)), fall=1.-smoothstep(vL0.w*.6,vL0.w,dl);
-    o0=vec4(alb*vL1.rgb*nl*k*fall/(dd+.3)*uExp*exp(-uFog*dist),1.); }`;
+    float ro=nn.b; vec3 H=normalize(L-rd); float spc=pow(max(dot(n,H),0.),mix(6.,240.,1.-ro))*(1.-ro)*(1.-ro)*(.25+.75*(1.-ro))*2.;   /* a highlight: sharp on smooth things (wet sand, the car), none on rough ground */
+    o0=vec4((alb*nl+spc*nl)*vL1.rgb*k*fall/(dd+.3)*uExp*exp(-uFog*dist),1.); }`;
 const GED_CMP=GE_HEAD+`in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uL; void main(){ o0=vec4(texture(uL,vUv).rgb,0.); }`;
 class DeferredLights extends PESystem { static key='deferred'; static needs=['lights','tiers'];
   constructor(){ super('lighting.deferred',{label:'Deferred lights: normal and colour layers, lights drawn over the pixels they reach',file:'lighting/pe_deferred.js',groups:['Light shafts and spot lights'],isOn:P=>P.lightPath!==GE_LIGHTPATH[1]});
     this.active=false; this.L=null; this.vao=null; this.buf=null; this.cap=0; this.data=null; this.n=0; this.px=0; this.prog=null; this.cmp=null; this.failed=''; }
   want(P){ const m=P.lightPath||GE_LIGHTPATH[0]; if(m===GE_LIGHTPATH[1]) return false; if(m===GE_LIGHTPATH[2]) return true; const t=this.R&&this.R.tiers&&this.R.tiers.now; return /High|Super/.test(t||''); }
-  init(R){ this.R=R; const D=this, G=R.engine;
+  init(R){ this.R=R; const D=this, G=R.engine; Predator.flag(this.name,()=>this.active?'GBUF':'');
     Predator.step('lighting.deferred','deferred lights on or off (rebuilds the scene buffer with its layers)',function(dt,t,P){ const w=D.want(P); if(w!==D.active){ D.active=w; this.ow=0; } },9);
     Object.assign(GameEngine,{ passGBClear(X){ D.clear(X); }, passGBOn(X){ D.layers(X.g,true); }, passGBOff(X){ D.layers(X.g,false); }, passDeferred(X){ D.draw(this,X); } });
     Predator.pass({fn:'passGBClear',sys:'lighting.deferred',label:'deferred: clear the normal and colour layers',reads:'g',makes:'',at:85});
