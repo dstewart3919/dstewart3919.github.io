@@ -99,6 +99,6 @@ core: the part of  that belongs to this system
 - `parse(line)` 
 - `report()` 
 
-## `main.js` (5 KB)
+## `main.js` (6 KB)
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 
