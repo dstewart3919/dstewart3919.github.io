@@ -188,9 +188,24 @@ const GE_LAMP_MAX=8;
 const GE_LAMP_GLSL=`
   uniform vec4 uLamp[${GE_LAMP_MAX*3}]; uniform int uLampN;
   /* the local lights: per light, uLamp[3i] = position, reach; uLamp[3i+1] = colour x power; uLamp[3i+2] = spot direction, cos of the half angle (-2 = a point light) */
-  vec3 geLamps(vec3 p,vec3 n){ vec3 s=vec3(0.); for(int i=0;i<${GE_LAMP_MAX};i++){ if(i>=uLampN) break; vec4 a=uLamp[i*3]; vec3 d=a.xyz-p; float dd=dot(d,d); if(dd>a.w*a.w) continue;
+  vec3 geLamps(vec3 p,vec3 n){ vec3 s=vec3(0.);
+#ifndef GE_NOLAMP
+    for(int i=0;i<${GE_LAMP_MAX};i++){ if(i>=uLampN) break; vec4 a=uLamp[i*3]; vec3 d=a.xyz-p; float dd=dot(d,d); if(dd>a.w*a.w) continue;
       float dl=sqrt(dd); vec3 L=d/dl; float nl=max(dot(n,L),0.); if(nl<=0.) continue; vec4 sd=uLamp[i*3+2]; float k=sd.w<-1.5?1.:smoothstep(sd.w,sd.w+(1.-sd.w)*.35,dot(-L,sd.xyz));
-      float fall=1.-smoothstep(a.w*.6,a.w,dl); s+=uLamp[i*3+1].rgb*nl*k*fall/(dd+.3); } return s; }`;
+      float fall=1.-smoothstep(a.w*.6,a.w,dl); s+=uLamp[i*3+1].rgb*nl*k*fall/(dd+.3); }
+#endif
+    return s; }
+  /* the deferred layers (lighting/pe_deferred.js): lit surfaces hand over their normal and colour with geGB(); only while GE_GBUF is on */
+#ifdef GE_GBUF
+  layout(location=1) out vec4 o1; layout(location=2) out vec4 o2;
+#endif
+  vec2 geOct(vec3 n){ n/=abs(n.x)+abs(n.y)+abs(n.z)+1e-6; vec2 p=n.z>=0.?n.xy:(1.-abs(n.yx))*vec2(n.x>=0.?1.:-1.,n.y>=0.?1.:-1.); return p*.5+.5; }
+  vec3 geOctD(vec2 e){ e=e*2.-1.; vec3 n=vec3(e,1.-abs(e.x)-abs(e.y)); float t=max(-n.z,0.); n.xy+=vec2(n.x>=0.?-t:t,n.y>=0.?-t:t); return normalize(n); }
+  void geGB(vec3 n,vec3 alb){
+#ifdef GE_GBUF
+    o1=vec4(geOct(normalize(n)),0.,1.); o2=vec4(sqrt(clamp(alb,0.,1.)),1.);
+#endif
+  }`;
 const GE_SPOT_GLSL=`
   ${GE_LAMP_GLSL}
   uniform vec4 uSpP,uSpD,uSpK; uniform vec3 uSpC; uniform mat4 uSpM; uniform float uSpSh;

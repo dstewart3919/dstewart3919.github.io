@@ -451,6 +451,10 @@
   "system": "lighting"
  },
  {
+  "file": "engine/lighting/pe_deferred.js",
+  "system": "lighting"
+ },
+ {
   "file": "engine/renderer/pe_frametime.js",
   "system": "renderer"
  },
