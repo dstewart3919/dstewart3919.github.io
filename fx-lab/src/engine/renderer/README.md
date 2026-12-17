@@ -81,6 +81,16 @@ renderer: the part of  that belongs to this system
 - `finish(f)` 
 - `report()` 
 
+## `pe_costs.js` (5 KB)
+renderer: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `start(done)` 
+- `frame(G,P,dt)` 
+- `next(R)` 
+- `line()` 
+
 ## `pe_grade.js` (4 KB)
 renderer: the part of  that belongs to this system
 

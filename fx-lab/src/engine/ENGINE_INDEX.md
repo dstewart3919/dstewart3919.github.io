@@ -1137,6 +1137,18 @@ Top-level names: `GE_PREWARM_FLAGS`
 - `finish(f)` 
 - `report()` 
 
+## `engine/renderer/pe_costs.js` — 5 KB
+renderer: the part of  that belongs to this system
+
+Top-level names: `GE_COST_LIST`
+
+- `constructor()` 
+- `init(R)` 
+- `start(done)` 
+- `frame(G,P,dt)` 
+- `next(R)` 
+- `line()` 
+
 ## `engine/renderer/pe_grade.js` — 4 KB
 renderer: the part of  that belongs to this system
 
@@ -1181,7 +1193,7 @@ core: the part of  that belongs to this system
 ## `engine/main.js` — 5 KB
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 
-Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Cmd`, `Deferred`, `Entities`, `Events`, `Fauna`, `FrameT`, `GLS`, `Grade`, `Input`, `Lens`, `LightMgr`, `Lights`, `Models`, `OcSurf`, `PELog`, `PhysicsSys`, `Planet`, `Plants`, `PlayerSys`, `Prewarm`, `Prints`, `Props`, `RoadSys`, `Sea`, `SeaSprayFx`, `SkySys`, `SndWorld`, `Sound`, `Spatial`, `TerrainSys`, `TexComp`, `Tiers`, `WaterSys`, `Weather`
+Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Cmd`, `Costs`, `Deferred`, `Entities`, `Events`, `Fauna`, `FrameT`, `GLS`, `Grade`, `Input`, `Lens`, `LightMgr`, `Lights`, `Models`, `OcSurf`, `PELog`, `PhysicsSys`, `Planet`, `Plants`, `PlayerSys`, `Prewarm`, `Prints`, `Props`, `RoadSys`, `Sea`, `SeaSprayFx`, `SkySys`, `SndWorld`, `Sound`, `Spatial`, `TerrainSys`, `TexComp`, `Tiers`, `WaterSys`
 
 
 ## `new_effects68.js` — 7 KB

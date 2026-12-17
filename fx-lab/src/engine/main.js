@@ -25,6 +25,7 @@ const FrameT=Predator.make(FrameTimer);      /* what limits the frame rate: CPU,
 const Deferred=Predator.make(DeferredLights); /* deferred lights: normal and colour layers, each light drawn over the pixels it reaches */
 const SndWorld=Predator.make(SoundWorld);   /* what the world sounds like: ambience, engines, footsteps, life, thunder */
 const Prewarm=Predator.make(ShaderPrewarm);  /* shader feature copies compiled ahead, in parallel: no hitch when a feature turns on */
+const Costs=Predator.make(CostFinder);       /* what each feature costs on this device, measured by switching it off for a moment */
 const Grade=Predator.make(ColourGrade);     /* colour grading and colour-blind help (a look-up table for the post pass) */
 const Planet=Predator.make(PlanetSystem);   /* the world on a sphere, the sea to the horizon, the view from space */
 const Lights=Predator.make(LightingSystem); /* the sun's shadows, the spot light, the pass profiler */

@@ -31,7 +31,7 @@ class FrameTimer extends PESystem { static key='frametime'; static needs=[];
     while(this.q.length){ const q=this.q[0]; if(!gl.getQueryParameter(q,gl.QUERY_RESULT_AVAILABLE)) break; const ns=gl.getQueryParameter(q,gl.QUERY_RESULT); gl.deleteQuery(q); this.q.shift();
       const ms=ns/1e6; this.gpu+=(ms-this.gpu)*(this.gpu?.1:1); } }
   limit(){ const f=this.dt||16.7, c=this.cpu, g=this.gpu, hz=1000/f;
-    if(this.ext&&g>f*.8) return 'GPU'; if(c>f*.8) return 'CPU'; if(!this.ext&&c<f*.5) return 'GPU or refresh (no GPU timer here)';
+    if(this.ext&&g>f*.8) return 'GPU'; if(c>f*.8) return 'CPU'; if(!this.ext&&c<f*.5) return f>20?'GPU (the CPU is idle most of the frame; no GPU timer here: the Cost finder says which feature)':'refresh (no GPU timer here)';
     if(Math.max(c,g)<f*.7) return f<18||Math.abs(hz-Math.round(hz/30)*30)<4?'refresh':'browser'; return 'CPU and GPU together'; }
   line(){ const r=v=>v.toFixed(1); return `frame ${r(this.dt)} ms · cpu ${r(this.cpu)} · gpu ${this.ext?r(this.gpu):'n/a'} → limited by ${this.limit()}`; }
   report(){ const r=v=>+v.toFixed(2); return {frameMs:r(this.dt),fps:r(1000/(this.dt||16.7)),cpuMs:r(this.cpu),gpuMs:this.ext?r(this.gpu):null,gpuTimer:!!this.ext,limit:this.limit()}; }

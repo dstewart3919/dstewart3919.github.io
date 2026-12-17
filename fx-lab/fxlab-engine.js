@@ -902,7 +902,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='124';   /* stamped by tools/release.py */
+const PE_VERSION='125';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -6991,7 +6991,7 @@ class FrameTimer extends PESystem { static key='frametime'; static needs=[];
     while(this.q.length){ const q=this.q[0]; if(!gl.getQueryParameter(q,gl.QUERY_RESULT_AVAILABLE)) break; const ns=gl.getQueryParameter(q,gl.QUERY_RESULT); gl.deleteQuery(q); this.q.shift();
       const ms=ns/1e6; this.gpu+=(ms-this.gpu)*(this.gpu?.1:1); } }
   limit(){ const f=this.dt||16.7, c=this.cpu, g=this.gpu, hz=1000/f;
-    if(this.ext&&g>f*.8) return 'GPU'; if(c>f*.8) return 'CPU'; if(!this.ext&&c<f*.5) return 'GPU or refresh (no GPU timer here)';
+    if(this.ext&&g>f*.8) return 'GPU'; if(c>f*.8) return 'CPU'; if(!this.ext&&c<f*.5) return f>20?'GPU (the CPU is idle most of the frame; no GPU timer here: the Cost finder says which feature)':'refresh (no GPU timer here)';
     if(Math.max(c,g)<f*.7) return f<18||Math.abs(hz-Math.round(hz/30)*30)<4?'refresh':'browser'; return 'CPU and GPU together'; }
   line(){ const r=v=>v.toFixed(1); return `frame ${r(this.dt)} ms · cpu ${r(this.cpu)} · gpu ${this.ext?r(this.gpu):'n/a'} → limited by ${this.limit()}`; }
   report(){ const r=v=>+v.toFixed(2); return {frameMs:r(this.dt),fps:r(1000/(this.dt||16.7)),cpuMs:r(this.cpu),gpuMs:this.ext?r(this.gpu):null,gpuTimer:!!this.ext,limit:this.limit()}; }
@@ -7080,6 +7080,49 @@ class ShaderPrewarm extends PESystem { static key='prewarm'; static needs=[];
     f.P.cache[f.K]={p:f.p,u}; this.done++; }
   report(){ return {programs:this.progs.length,queued:this.q.length,inFlight:this.fly.length,done:this.done,failed:this.failed,parallel:!!this.ext,flags:GE_VF}; }
 }
+
+/* =====================================================================
+   Predator Engine · renderer · cost finder (renderer/pe_costs.js): class CostFinder (Costs). What each feature costs on THIS device, with no GPU timer.
+   Phones and consoles (Safari, Edge on Xbox) give no GPU timer, so the frame timer can only say "the GPU is the limit". The cost finder measures it the other
+   way: it switches one feature off for a moment, measures the frame time, puts it back, and moves to the next. The difference is what that feature costs
+   here: in milliseconds and in frames per second. Run it with the camera still (it takes about forty seconds) — "costs" or the Cost finder button.
+   The list (GE_COST_LIST) holds the features that can be switched without rebuilding the world: clouds, shadows, the sea mirror, water, plants, light shafts,
+   anti-aliasing (TAA), ground parallax, roads, objects, props, the waterfalls, wildlife, weather, the flare. Each is put back exactly as it was.
+   Note: a browser shows frames only at the screen's refresh, so on a 60 Hz screen frame times come in steps of 16.7 ms; a saving smaller than a step can read 0.
+   ===================================================================== */
+const GE_COST_LIST=[['clouds',{onClouds:false}],['shadows',{onShadows:false}],['sea mirror',{planar:false}],['water',{onWater:false}],['plants and grass',{onPlants:false}],['light shafts',{onShafts:false}],
+  ['anti-aliasing (TAA)',{taa:false}],['ground parallax',{groundPom:'Offset (one step)'}],['roads',{onRoads:false}],['objects',{onObjects:false}],['sea stacks and buoys',{onProps:false}],['waterfalls',{onFalls:false}],
+  ['wildlife',{onWildlife:false}],['weather',{onWeather:false}],['lens flare',{onFlare:false}]];
+class CostFinder extends PESystem { static key='costs'; static needs=['frametime'];
+  constructor(){ super('renderer.costs',{label:'Cost finder: what each feature costs on this device',file:'renderer/pe_costs.js',groups:['Lens (engine)']}); this.run=null; this.last=null; }
+  init(R){ this.R=R; const C=this, G=R.engine;
+    Predator.step('renderer.costs','cost finder: one feature off at a time, frame time measured',function(dt,t,P){ C.frame(this,P,dt); },-999);
+    const h0=G.hud; G.hud=function(){ const s=h0.call(this); const l=C.line(); return l?(s?s+'\n':'')+l:s; };
+    R.commands.on('costs',()=>{ this.start(); return {started:true,features:GE_COST_LIST.length,seconds:'about '+Math.round(GE_COST_LIST.length*2.2+3)}; },'measure what each feature costs on this device (keep the camera still)');
+    R.commands.on('costs.result',()=>this.last,'the last cost finder result');
+    GE.costs=()=>new Promise(res=>{ this.start(res); });
+    const d0=G.dispose; G.dispose=function(){ const R=C.run; if(R){ if(R.keep) GE.set(R.keep); C.run=null; } return d0.apply(this,arguments); };   /* leaving mid-run puts the feature back */ }
+  start(done){ if(this.run) return; const P=typeof state!=='undefined'?state.game_engine.fx:{}; this.run={i:-1,phase:'base',n:0,frames:[],res:[],done,keep:null,P,hold:1.5}; }
+  /* the time between frames, as the frame timer sees it */
+  frame(G,P,dt){ const R=this.run; if(!R) return; const now=performance.now(), ms=R.t?now-R.t:0; R.t=now; if(!(ms>0&&ms<1500)) return; dt=ms/1000;   /* real time between frames (the step's dt is capped) */
+    if(R.hold>0){ R.hold-=dt; return; }   /* wait for the shader pre-warm and the world to go quiet */
+    const settle=Math.max(6,Math.round(.35/Math.max(dt,.004))), meas=Math.max(12,Math.round(.8/Math.max(dt,.004)));
+    R.n++; if(R.n>settle) R.frames.push(ms); if(R.n<settle+meas) return;
+    const v=R.frames.slice().sort((a,b)=>a-b), med=v[v.length>>1]; R.n=0; R.frames=[];
+    if(R.phase==='base'){ R.base=med; this.next(R); return; }
+    if(R.phase==='on'){ R.on=med; R.phase='off'; GE.set(GE_COST_LIST[R.i][1]); return; }   /* the frame with the feature, measured just before: a fair pair even if the device warms up */
+    const name=GE_COST_LIST[R.i][0]; R.res.push({feature:name,ms:+(R.on-med).toFixed(1),fps:+(1000/med-1000/R.on).toFixed(1)}); GE.set(R.keep); this.next(R); }
+  next(R){ R.i++; R.n=0; R.frames=[]; const P=R.P;
+    while(R.i<GE_COST_LIST.length){ const [name,off]=GE_COST_LIST[R.i]; const same=Object.keys(off).every(k=>P[k]===off[k]); if(!same) break; R.res.push({feature:name,ms:0,fps:0,note:'already off'}); R.i++; }
+    if(R.i>=GE_COST_LIST.length){ const out={device:navigator.userAgent.replace(/^Mozilla\/5.0 /,'').slice(0,80),screen:[gl.drawingBufferWidth,gl.drawingBufferHeight],tier:this.R.tiers&&this.R.tiers.now,
+        baseMs:+R.base.toFixed(1),baseFps:+(1000/R.base).toFixed(1),costs:R.res.sort((a,b)=>b.ms-a.ms),frame:this.R.frametime.report()};
+      this.last=out; this.run=null; if(R.done) R.done(out); if(typeof PELog!=='undefined') PELog.add('cost finder',JSON.stringify(out.costs.slice(0,6))); return; }
+    const [name,off]=GE_COST_LIST[R.i]; R.keep=Object.fromEntries(Object.keys(off).map(k=>[k,P[k]])); R.phase='on'; }
+  line(){ const R=this.run; if(R) return `cost finder: ${R.phase==='base'?'measuring the full frame':(R.phase==='on'?'with ':'without ')+GE_COST_LIST[R.i][0]} (${Math.max(0,R.i+1)}/${GE_COST_LIST.length}) — keep the camera still`;
+    const L=this.last; if(!L) return ''; return 'costs here (ms of '+L.baseMs+'): '+L.costs.filter(c=>c.ms>.4).slice(0,6).map(c=>`${c.feature} ${c.ms}`).join(' · '); }
+}
+/* the panel button (the results show on the HUD with Debug on, and in the report) */
+GameEngine.buttons.push([()=>typeof Costs!=='undefined'&&Costs.run?'Cost finder: measuring… keep still':'Cost finder: what each feature costs here',()=>{ if(typeof Costs==='undefined') return; Costs.start(); if(GameEngine.say) GameEngine.say('cost finder: keep the camera still for about half a minute; turn Debug on to see the result'); }]);
 
 /* =====================================================================
    Predator Engine · renderer · colour grading and colour-blind help (renderer/pe_grade.js): class ColourGrade (Grade).
@@ -7274,6 +7317,7 @@ const FrameT=Predator.make(FrameTimer);      /* what limits the frame rate: CPU,
 const Deferred=Predator.make(DeferredLights); /* deferred lights: normal and colour layers, each light drawn over the pixels it reaches */
 const SndWorld=Predator.make(SoundWorld);   /* what the world sounds like: ambience, engines, footsteps, life, thunder */
 const Prewarm=Predator.make(ShaderPrewarm);  /* shader feature copies compiled ahead, in parallel: no hitch when a feature turns on */
+const Costs=Predator.make(CostFinder);       /* what each feature costs on this device, measured by switching it off for a moment */
 const Grade=Predator.make(ColourGrade);     /* colour grading and colour-blind help (a look-up table for the post pass) */
 const Planet=Predator.make(PlanetSystem);   /* the world on a sphere, the sea to the horizon, the view from space */
 const Lights=Predator.make(LightingSystem); /* the sun's shadows, the spot light, the pass profiler */
