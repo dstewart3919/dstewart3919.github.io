@@ -1052,6 +1052,20 @@ Top-level names: `GEL_SPR_FS`, `GEL_SPR_VS`
 - `drawSprites(G,X)` 
 - `report()` 
 
+## `engine/renderer/pe_frametime.js` — 4 KB
+renderer: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `start(G)` 
+- `prof(G)` 
+- `gpuBegin(G)` 
+- `end(G)` 
+- `poll()` 
+- `limit()` 
+- `line()` 
+- `report()` 
+
 ## `engine/renderer/pe_grade.js` — 4 KB
 renderer: the part of  that belongs to this system
 
@@ -1096,7 +1110,7 @@ core: the part of  that belongs to this system
 ## `engine/main.js` — 5 KB
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 
-Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Cmd`, `Entities`, `Events`, `Fauna`, `GLS`, `Grade`, `Input`, `Lens`, `LightMgr`, `Lights`, `Models`, `OcSurf`, `PELog`, `PhysicsSys`, `Planet`, `Plants`, `PlayerSys`, `Prints`, `Props`, `RoadSys`, `Sea`, `SeaSprayFx`, `SkySys`, `Sound`, `Spatial`, `TerrainSys`, `TexComp`, `Tiers`, `WaterSys`, `Weather`
+Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Cmd`, `Entities`, `Events`, `Fauna`, `FrameT`, `GLS`, `Grade`, `Input`, `Lens`, `LightMgr`, `Lights`, `Models`, `OcSurf`, `PELog`, `PhysicsSys`, `Planet`, `Plants`, `PlayerSys`, `Prints`, `Props`, `RoadSys`, `Sea`, `SeaSprayFx`, `SkySys`, `Sound`, `Spatial`, `TerrainSys`, `TexComp`, `Tiers`, `WaterSys`, `Weather`
 
 
 ## `new_effects68.js` — 7 KB

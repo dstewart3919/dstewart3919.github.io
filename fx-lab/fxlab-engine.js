@@ -877,7 +877,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='119';   /* stamped by tools/release.py */
+const PE_VERSION='120';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -6757,6 +6757,45 @@ class LightManager extends PESystem { static key='lights'; static needs=[];
 }
 
 /* =====================================================================
+   Predator Engine · renderer · frame timer (renderer/pe_frametime.js): class FrameTimer (FrameT). Says what holds the frame rate back on this device.
+   Each frame it measures three times: the CPU time of the engine's frame (from the first step to the last pass: the JavaScript that updates the world and sends
+   the GL calls), the GPU time of the engine's passes (a GPU timer around all of them, read a few frames later, where the browser has the timer extension), and
+   the time between frames. Then it names the limit:
+     GPU        the GPU time is near the frame time: fewer pixels or cheaper passes help (render scale, tier); a faster CPU will not
+     CPU        the CPU time is near the frame time: fewer systems, objects or GL calls help; a faster graphics card will not
+     refresh    both are well under the frame time and the frame time is the screen's refresh: the browser shows one frame per refresh (60 Hz = 16.7 ms), so a faster
+                device cannot raise the frame rate; it can only take a higher tier at the same rate
+     browser    both are well under the frame time but frames still come slower than the refresh: the time goes outside the engine (the page's post chain, the
+                browser's compositor, or the browser giving the page only part of the device, as on a console)
+   Shown on the HUD's second line with Debug on; command "frametime"; GE.frametime(). The pass profiler (GE.profile) gives the per-pass split when needed.
+   ===================================================================== */
+class FrameTimer extends PESystem { static key='frametime'; static needs=[];
+  constructor(){ super('renderer.frametime',{label:'Frame timer: CPU, GPU, refresh — what limits the frame rate',file:'renderer/pe_frametime.js',groups:['Lens (engine)']});
+    this.t0=0; this.last=0; this.cpu=0; this.gpu=0; this.dt=0; this.q=[]; this.open=null; this.ext=undefined; this.n=0; }
+  init(R){ this.R=R; const F=this, G=R.engine;
+    Predator.step('renderer.frametime','frame timer: start',function(){ F.start(this); },-1000);
+    Object.assign(GameEngine,{ passFrameT0(){ F.gpuBegin(this); }, passFrameT1(){ F.end(this); } });
+    Predator.pass({fn:'passFrameT0',sys:'renderer.frametime',label:'frame timer: GPU start',reads:'',makes:'',at:1});
+    Predator.pass({fn:'passFrameT1',sys:'renderer.frametime',label:'frame timer: end',reads:'',makes:'',at:199});
+    const h0=G.hud; G.hud=function(){ const s=h0.call(this); return (s?s+'\n':'')+F.line(); };
+    R.commands.on('frametime',()=>this.report(),'CPU and GPU time per frame and what limits the frame rate'); GE.frametime=()=>this.report(); }
+  start(G){ const now=performance.now(); if(this.last){ const d=now-this.last; if(d<250) this.dt+=(d-this.dt)*(this.n++<4?1:.1); } this.last=now; this.t0=now; }
+  prof(G){ return !!(G.prof&&G.prof.on); }   /* the pass profiler times the passes itself; one GPU timer at a time */
+  gpuBegin(G){ if(this.ext===undefined) this.ext=gl.getExtension('EXT_disjoint_timer_query_webgl2')||null; this.poll();
+    if(!this.ext||this.open||this.prof(G)||this.q.length>4) return; const q=gl.createQuery(); gl.beginQuery(this.ext.TIME_ELAPSED_EXT,q); this.open=q; }
+  end(G){ if(this.open){ gl.endQuery(this.ext.TIME_ELAPSED_EXT); this.q.push(this.open); this.open=null; }
+    if(this.t0){ const c=performance.now()-this.t0; this.cpu+=(c-this.cpu)*(this.cpu?.1:1); } }
+  poll(){ const E=this.ext; if(!E) return; if(gl.getParameter(E.GPU_DISJOINT_EXT)){ for(const q of this.q) gl.deleteQuery(q); this.q=[]; return; }
+    while(this.q.length){ const q=this.q[0]; if(!gl.getQueryParameter(q,gl.QUERY_RESULT_AVAILABLE)) break; const ns=gl.getQueryParameter(q,gl.QUERY_RESULT); gl.deleteQuery(q); this.q.shift();
+      const ms=ns/1e6; this.gpu+=(ms-this.gpu)*(this.gpu?.1:1); } }
+  limit(){ const f=this.dt||16.7, c=this.cpu, g=this.gpu, hz=1000/f;
+    if(this.ext&&g>f*.8) return 'GPU'; if(c>f*.8) return 'CPU'; if(!this.ext&&c<f*.5) return 'GPU or refresh (no GPU timer here)';
+    if(Math.max(c,g)<f*.7) return f<18||Math.abs(hz-Math.round(hz/30)*30)<4?'refresh':'browser'; return 'CPU and GPU together'; }
+  line(){ const r=v=>v.toFixed(1); return `frame ${r(this.dt)} ms · cpu ${r(this.cpu)} · gpu ${this.ext?r(this.gpu):'n/a'} → limited by ${this.limit()}`; }
+  report(){ const r=v=>+v.toFixed(2); return {frameMs:r(this.dt),fps:r(1000/(this.dt||16.7)),cpuMs:r(this.cpu),gpuMs:this.ext?r(this.gpu):null,gpuTimer:!!this.ext,limit:this.limit()}; }
+}
+
+/* =====================================================================
    Predator Engine · renderer · colour grading and colour-blind help (renderer/pe_grade.js): class ColourGrade (Grade).
    A look-up table, baked once whenever the choice changes and applied by the page's post pass after tone mapping (as display colour, where a grade belongs):
    32 x 32 x 32 colours laid out as 32 slices side by side in one 1024 x 32 texture, read with smoothing inside a slice and blended between slices.
@@ -6945,6 +6984,7 @@ const BoatWake=Predator.make(SeaWake);      /* the wake behind the boat (a wave 
 const OcSurf=Predator.make(OceanSurface);    /* the one sea surface (camera-following mesh, the sea demo's shading) */
 const GLS=Predator.make(GLStateCache);        /* the GL state cache under every pass: drops calls that change nothing */
 const LightMgr=Predator.make(LightManager);  /* the light manager: point and spot lights, forward or deferred, and their glows */
+const FrameT=Predator.make(FrameTimer);      /* what limits the frame rate: CPU, GPU or the screen's refresh */
 const Grade=Predator.make(ColourGrade);     /* colour grading and colour-blind help (a look-up table for the post pass) */
 const Planet=Predator.make(PlanetSystem);   /* the world on a sphere, the sea to the horizon, the view from space */
 const Lights=Predator.make(LightingSystem); /* the sun's shadows, the spot light, the pass profiler */
