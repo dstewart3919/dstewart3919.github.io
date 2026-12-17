@@ -23,6 +23,8 @@ const GE_PROG={};
      maps with PCF (terrain + plants) · water: refraction with depth absorption, sky reflection, planar reflection of the
      land on the sea (FXR.refl), wind waves on the sea that calm in the shallows, flow-mapped ripples and foam, caustics.
    ===================================================================== */
+
+/* Predator Engine · the core: lists the engine shares (ground layers, tools, views, worlds, skies...) (core/core_lists.js, split out of core/core.js in v136; the build joins the files in manifest order, so the code runs exactly as before) */
 const GE_N=256;
 const GE_TOOLS=['Camera · orbit','Camera · pan','Raise','Lower','Smooth','Flatten','Paint material','Add water (pour)','Remove water','Add spring','Remove springs','Plant conifers','Plant broadleaf','Plant bushes','Plant sea plants','Erase plants','Plant grass','Plant flowers','Draw road','Erase road','Climate: warmer','Climate: cooler','Climate: wetter','Climate: drier'];
 /* the terrain's texture layers: [name, settings key, default texture, library groups offered, map colour, roughness]. 0-19 are ground (rules, biomes, paint), 20-23 are the road surfaces */
@@ -48,6 +50,8 @@ const GE_TX=g=>PTG.META.filter(m=>g.includes(m.g)||g.includes(m.id)).map(m=>m.na
 const GE_SLOTS=GE_LAYERS.map(l=>l[1]);
 /* library textures that show countable things (stones, pavers, leaves, prints): these are never enlarged with distance */
 const GE_OBJ=['grassrocks','mosscarpet','pebbles','gravel','melting','meadow','seaweed','sandprints','desertpave','scoria','rocky','treeroots','lilypads','duckweed','swamproots','reedbed','peatbog','ploughed','footpath','trampled','mud','ice','fracturedice','frozenleaves','snowprints','skitracks','seafloor','leaflitter','mulch','lava','crystals'];
+
+/* Predator Engine · the core: CPU noise and hash helpers (core/core_noise.js, split out of core/core.js in v136; the build joins the files in manifest order, so the code runs exactly as before) */
 const geSS=(a,b,x)=>{ const t=Math.min(1,Math.max(0,(x-a)/(b-a))); return t*t*(3-2*t); };
 const geH=(x,y,s)=>{ let n=Math.imul((x*374761393+y*668265263)^(s*1274126177),1103515245); n=(n^(n>>>15))>>>0; n=Math.imul(n,2246822519)>>>0; return ((n^(n>>>13))>>>0)/4294967296; };
 const geVN=(x,y,s)=>{ const xi=Math.floor(x), yi=Math.floor(y), fx=x-xi, fy=y-yi, u=fx*fx*(3-2*fx), v=fy*fy*(3-2*fy), a=geH(xi,yi,s), b=geH(xi+1,yi,s), c=geH(xi,yi+1,s), d=geH(xi+1,yi+1,s); return a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v; };
@@ -59,6 +63,8 @@ const geFbm=(x,y,s,o=5)=>{ let a=.5,t=0; for(let i=0;i<o;i++){ t+=a*geVN(x,y,s+i
      with #define GE_NOSPOT etc., so the switched-off code is not in the shader at all (compiled once, on first need);
    - cached uniforms: each program remembers what it was last sent and skips unchanged values, so the shared settings cost one call per
      program per change instead of one per draw. Uniforms that code also sets directly with gl.uniform* are listed in GE_NOCACHE. */
+
+/* Predator Engine · the core: shader programs, feature flags and the shared shader code (core/core_shaders.js, split out of core/core.js in v136; the build joins the files in manifest order, so the code runs exactly as before) */
 let GE_VF='';
 const GE_NOCACHE={uMode:1};
 function geProgram(fs,vs){ const P=vs===undefined?program(fs):program(fs,vs); P._src=[fs,vs===undefined?VS:vs]; P.cache={'':{p:P.p,u:P.u}}; P.vf=''; return P; }
@@ -266,6 +272,7 @@ const GE_PVS=`#version 300 es
     vW=aI0.xyz+lp; vN=R*aN; vC=aC; vUv=aUV; vH=lp.y; gl_Position=uVP*vec4(geBend(vW),1.); }`;
 const GE_CONIFERS=['Conifer','Pine (evergreen recursive)','Norway spruce (drop + climb)','Coast redwood','Wind-swept cypress'].filter(k=>DP.tree.TREE_PRESETS[k]);
 const GE_BROAD=Object.keys(DP.tree.TREE_PRESETS).filter(k=>!DP.tree.BUSH_PRESETS.includes(k)&&!GE_CONIFERS.includes(k));
+
 /* Predator Engine · camera · its settings groups for the panel (split out of the core's one list in v105; GameEngine.schema lists them in panel order, core/core2.js) */
 /* the lens presets (camera/pe_lens.js) */
 const GE_LENSES=['Normal','Fisheye','Anamorphic (2.39:1 letterbox)'];
@@ -907,7 +914,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='135';   /* stamped by tools/release.py */
+const PE_VERSION='136';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -2221,6 +2228,8 @@ CREDITS[0][1].push(['Game Engine planet','The flat world as a chart of a sphere 
    RULES   No latitude / longitude textures (they pinch at the poles): use 3D patterns in p, or a 2D pattern laid on from three sides. An angle round the axis is fine when the
            pattern repeats a whole number of times. One mesh, one call per pass. A program is compiled the first time its effect is shown, so unused effects cost nothing.
    ===================================================================== */
+
+/* Predator Engine · the effect object: shared shader code (GE_FOS_GLSL) and colour palettes (effects/orbfx_glsl.js, split out of effects/ge_orbfx.js in v136; the build joins the files in manifest order, so the code runs exactly as before) */
 const GE_ORBFX_OFF='Off (plain material)';
 /* Fire Orb Shield (new_effects37), shared by the two fire orbs: its flame layers, colour ramp (cool, mid, hot), soot pool, rim, crackles and halo, in the object's own space */
 const GE_FOS_GLSL=`
@@ -2258,6 +2267,8 @@ function geBolt(a,b,o){ const R=geRnd, add=(x,y)=>[x[0]+y[0],x[1]+y[1],x[2]+y[2]
       ns.push([p,m,w,it,t0,tm],[m,q,w,it,tm,t1]);
       if(g<o.gens-1&&R()<o.branch*(it>.5?.45:.2)){ const bd=V3.nrm(add(scl(V3.sub(m,p),1/(l*.5)),scl([R()-.5,R()-.5,R()-.5],.9))); ns.push([m,keep(add(m,scl(bd,l*o.blen*(1.5+R()*1.5)))),w*.55,it*.6,tm,Math.min(1,tm+.35)]); } }
     segs=ns; off*=.5; } return segs; }
+
+/* Predator Engine · the effect object: the effects themselves (GE_ORBFX), one recipe each (effects/orbfx_list.js, split out of effects/ge_orbfx.js in v136; the build joins the files in manifest order, so the code runs exactly as before) */
 const GE_ORBFX=[
   { name:'Chrome mirror (static cube map)', from:'FXR reflections (static cube map)', blend:'opaque', glsl:`
       vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 R=reflect(V,n); gEm=(R.y>0.?skyC(R,0.):skyC(vec3(R.x,-R.y,R.z),1.)*vec3(.3,.45,.55))*vec3(.94,.96,1.)+uSunC*pow(max(dot(R,uSunL),0.),700.)*10.;   /* below the horizon it sees the sea, which mirrors the sky */ return vec4(0.,0.,0.,1.); }` },
@@ -2470,6 +2481,8 @@ const GE_ORBFX=[
         gLit=fr; gEm=col*(1.-fr)*uK.x; return vec4(vec3(.15),1.); }` },
 ];
 /* each effect's own controls (after the original examples): shown in the panel only while that effect is on; up to four, passed as uK */
+
+/* Predator Engine · the effect object: controls (GE_ORBCTL) and the system part (effects/orbfx_system.js, split out of effects/ge_orbfx.js in v136; the build joins the files in manifest order, so the code runs exactly as before) */
 const GE_ORBCTL={
   'Plasma lightning':{ plRate:[1,0,4,.05,'Lightning: strikes (\u00d7)'], plInt:[1,0,3,.05,'Lightning: intensity (\u00d7)'], plWidth:[1,.3,3,.05,'Lightning: width (\u00d7)'] },
   'Vortex shield (ribbons)':{ vsSpin:[1.1,-4,4,.05,'Vortex: spin'], vsTwist:[2.2,0,6,.05,'Vortex: twist'], vsBands:[3,1,7,1,'Vortex: ribbons'], vsWarp:[1.2,0,3,.05,'Vortex: turbulence'] },
@@ -2590,6 +2603,7 @@ CREDITS[0][1].push(['Game Engine effect viewer','Surface versions of FX Lab effe
 Predator.step('effects','effect object',function(dt,t,P){ this.orbTick(dt,P); },90);
 Predator.keep('effects',['orbET','orbA','orbCT','orbS']);
 Predator.freshIf('effects',function(){ this.orbET=0; this.orbA=0; this.orbCT=0; this.orbS=null; });
+
 
 /* =====================================================================
    Game Engine · lights: sun light shafts, the player's spot lights, and the atmospheric sky.
@@ -4447,6 +4461,8 @@ Predator.forward('vehicles',{"carLoad": "load", "carBuild": "build", "carFree": 
                the waterfall flyby flies its own shots past every fall the water simulation made (ge_falls.js), as the Waterfalls demo does.
    Cuts publish camera.cut and restart temporal anti-aliasing. Budget: no draws; about 30 small updates a frame while the car cameras are on, none when off.
    ===================================================================== */
+
+/* Predator Engine · car camera rigs: maths helpers, the follow spring, the rig base class and the car-mounted rigs (camera/rigs_lib.js, split out of camera/ge_cams.js in v136; the build joins the files in manifest order, so the code runs exactly as before) */
 const GR_D2R=Math.PI/180, GR_UP=[0,1,0];
 const gr={ add:(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]], sub:(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]], mul:(a,k)=>[a[0]*k,a[1]*k,a[2]*k], ad:(a,b,k)=>[a[0]+b[0]*k,a[1]+b[1]*k,a[2]+b[2]*k],
   len:a=>Math.hypot(a[0],a[1],a[2]), nrm:a=>{ const l=Math.hypot(a[0],a[1],a[2])||1; return [a[0]/l,a[1]/l,a[2]/l]; }, crs:(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],
@@ -4491,6 +4507,8 @@ class GRMount extends GRRig{ constructor(m){ const [id,name,hint,p,r,fov,sh,ex]=
     if(v.gimbal>0){ const o={}; grLook(o,this.pos,gr.add(this.pos,this.f)); this.u=gr.nrm(gr.lerp(this.u,o.u,v.gimbal)); }
     const s=C.sim.v/56; grShake(this,(v.shake*(.05+.28*s*s)+C.jolt*1.2)*C.shakeK,C.t,23,this.id.length*3.1); this.fov=v.fov; } }
 
+
+/* Predator Engine · car camera rigs: the follow rigs (chase, loose, left behind, orbit, helicopter, drone) (camera/rigs_follow.js, split out of camera/ge_cams.js in v136; the build joins the files in manifest order, so the code runs exactly as before) */
 /* ---------- follow ---------- */
 class GRChase extends GRRig{ constructor(id,name,hint,d){ super(id,name,'Follow',hint,[GRP('dist','Distance',2,30,.1,d.dist,'m'),GRP('height','Height',.3,12,.05,d.h,'m'),GRP('lag','Stiffness',.5,12,.1,d.lag),
       GRP('yawLag','Swing follow',.3,10,.1,d.yawLag),GRP('ahead','Look ahead',0,20,.5,d.ahead,'m'),GRP('fov','Field of view',20,100,1,d.fov,'°'),GRP('speedFov','Speed widening',0,25,1,d.sf,'°'),GRP('shake','Shake',0,2,.05,d.shake)]);
@@ -4547,6 +4565,8 @@ class GRDrone extends GRRig{ constructor(){ super('drone','FPV drone','Follow','
     const r=gr.nrm(gr.crs(this.f,this.u)), tl=-v.tilt*GR_D2R*.3; this.f=gr.rot(this.f,r,tl); this.u=gr.rot(this.u,r,tl); this.u=gr.rot(this.u,this.f,-this.rollA);
     grShake(this,(.35+s.v/56)*C.shakeK,C.t,6,3.3); this.fov=v.fov; } }
 
+
+/* Predator Engine · car camera rigs: the track rigs (rail, trackside TV, dolly, top down, falls backdrop, waterfall flyby) (camera/rigs_track.js, split out of camera/ge_cams.js in v136; the build joins the files in manifest order, so the code runs exactly as before) */
 /* ---------- track ---------- */
 class GRRail extends GRRig{ constructor(){ super('rail','Fly on rail','Track','A flying camera on a rail round the circuit: leads, trails and swoops',[GRP('lead','Lead / trail swing',0,120,1,42,'m'),GRP('period','Swing period',4,40,.5,15,'s'),GRP('bias','Offset along rail',-80,80,1,6,'m'),GRP('frame','Car size in frame',.08,.9,.01,.3),GRP('lag','Smoothing',.5,8,.1,2.6)]);
     this.a=new GRFollow(); this.aim=[0,0,0]; this.fovS=40; this.du=0; this.duV=0; }
@@ -4594,6 +4614,8 @@ class GRFlyby extends GRRig{ constructor(){ super('flyby','Waterfall flyby','Aut
     else { const c=gr.ad(gr.ad(base,o,D*1.05),GR_UP,H*.5); a=gr.ad(c,sd,-H*.9); b=gr.ad(c,sd,H*.9); ta=mid; }
     this.pos=C.floor(gr.lerp(a,b,e),2.5); grLook(this,this.pos,ta); grShake(this,.12*C.shakeK,C.t,1.3,2.7); this.fov=v.fov; this.label=['Push in','Rise past the lip','Across the face'][sh]+' · fall '+(Math.floor(i/3)+1); } }
 
+
+/* Predator Engine · car camera rigs: the director, who cuts between them (camera/rigs_director.js, split out of camera/ge_cams.js in v136; the build joins the files in manifest order, so the code runs exactly as before) */
 /* ---------- the director ---------- */
 class GRDirector extends GRRig{ constructor(by){ super('director','Director','Auto','Cuts between all the cameras on its own: dolly on the straight, left behind for the jump, the falls backdrop near the falls',[GRP('shot','Shot length',2,12,.5,4.6,'s'),GRP('variety','Variety',0,1,.05,.7)]);
     this.by=by; this.sub=null; this.t=0; this.len=4; this.kind='director'; this.last=[]; }
@@ -4613,6 +4635,8 @@ class GRDirector extends GRRig{ constructor(by){ super('director','Director','Au
     const r=this.sub; this.pos=r.pos; this.f=r.f; this.u=r.u; this.fov=r.fov; this.interior=r.interior; this.label=r.name+(r.label?' · '+r.label:''); } }
 
 
+
+/* Predator Engine · car camera rigs: the camera system part, its steps and the car pass (camera/rigs_system.js, split out of camera/ge_cams.js in v136; the build joins the files in manifest order, so the code runs exactly as before) */
 /* the car camera rigs (v131): a part of the camera system; its own state (rigCur, rigs, rigEl, rigLabel, rigCtx, rigsReady, _rigSub, _joltSub) lives in the system, everything else is reached through the engine (this.G) */
 Predator.part("camera",{fields:["rigCur", "rigs", "rigEl", "rigLabel", "rigCtx", "rigsReady", "_rigSub", "_joltSub"],methods:{
   rigsBuild(){ const K=this.G.car.K, list=[]; for(const m of grMountDefs(K)) list.push(new GRMount(m));
@@ -4683,6 +4707,7 @@ Object.assign(GameEngine,{ passVehicles(X){ const {P,geoOn,fin,U,g}=X; if(!geoOn
   passRigStat(X){ if(this.stat&&this.stat!==this._statX){ const ex=[this.carHud(),this.rigHud(),this.fallsHud(),this.seaHud?this.seaHud():'',this.boatHud?this.boatHud():''].filter(Boolean); if(ex.length) this.stat+=' || '+ex.join(' \u00b7 '); this._statX=this.stat; } } });
 Predator.pass({fn:'passVehicles',sys:'vehicles',label:'car',reads:'P geoOn fin U g',makes:'',at:101});
 Predator.pass({fn:'passRigStat',sys:'gui',label:null,reads:'',makes:'',at:165});
+
 
 /* =====================================================================
    Predator Engine · game cameras, cinematic moves, shared shake and screen effects (the rest of the Camera Systems Lab: its gamecams.js and postfx.js)

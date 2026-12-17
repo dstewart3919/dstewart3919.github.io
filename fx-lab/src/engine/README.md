@@ -84,3 +84,9 @@ A system spread over several files adds one part per file: `Predator.part('water
 - The methods live on the system. The engine's old names forward to them from load (`Predator.forward`), so wrappers that other files put round a method at load keep working.
 - Inside a part, other methods are called through the engine (`this.G.name()`), so those wrappers are never skipped.
 - The fields that only this system writes are its own. A field written by several systems (`dT`, `dScatter`) stays on the engine object.
+
+## Split in v136 (one job per file)
+- effects: ge_orbfx.js (header) · orbfx_glsl.js (shared shader code, palettes) · orbfx_list.js (the 27 effects) · orbfx_system.js (controls, the system part)
+- camera: ge_cams.js (header) · rigs_lib.js · rigs_follow.js · rigs_track.js · rigs_director.js · rigs_system.js
+- core: core.js (header, GE_PROG) · core_lists.js · core_noise.js · core_shaders.js
+The build joins files in manifest order, so the split changes no code.

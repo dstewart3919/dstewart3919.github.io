@@ -36,12 +36,20 @@ camera: the part of new_effects67.js that belongs to this system
 - `playView(P)` 
 - `playCam(P,eye,ta)` 
 
-## `ge_cams.js` (38 KB)
+## `ge_cams.js` (1 KB)
 camera rigs from the Camera Systems Lab: mounts, follow, track and auto rigs, director, on-screen switcher; the Car cameras mode
+
+
+## `rigs_lib.js` (6 KB)
+camera: the part of  that belongs to this system
 
 - `snap(c,d)` — horizontal offsets from the car are sprung (so speed alone adds no lag); height is sprung in the world but tol
 - `go(C,d,w,z,wy,zy,dt)` 
 - `update(dt,C)` 
+
+## `rigs_follow.js` (9 KB)
+camera: the part of  that belongs to this system
+
 - `want(C)` 
 - `aimAt(C)` 
 - `reset(C)` 
@@ -62,6 +70,10 @@ camera rigs from the Camera Systems Lab: mounts, follow, track and auto rigs, di
 - `want(C)` 
 - `reset(C)` 
 - `update(dt,C)` 
+
+## `rigs_track.js` (7 KB)
+camera: the part of  that belongs to this system
+
 - `reset(C)` 
 - `update(dt,C)` 
 - `ds(C,i)` 
@@ -79,10 +91,18 @@ camera rigs from the Camera Systems Lab: mounts, follow, track and auto rigs, di
 - `update(dt,C)` 
 - `reset()` 
 - `update(dt,C)` 
+
+## `rigs_director.js` (2 KB)
+camera: the part of  that belongs to this system
+
 - `near(C,s0,a,b)` 
 - `choose(C,force)` 
 - `event(t)` 
 - `update(dt,C)` 
+
+## `rigs_system.js` (12 KB)
+camera: the part of  that belongs to this system
+
 - `rigsBuild()` — the car camera rigs (v131): a part of the camera system; its own state (rigCur, rigs, rigEl, rigLabel, rigCtx,
 - `rigsRemount()` 
 - `rigsTrack()` 

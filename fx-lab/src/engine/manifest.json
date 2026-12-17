@@ -5,6 +5,18 @@
   "from": "ge_core.js"
  },
  {
+  "file": "engine/core/core_lists.js",
+  "system": "core"
+ },
+ {
+  "file": "engine/core/core_noise.js",
+  "system": "core"
+ },
+ {
+  "file": "engine/core/core_shaders.js",
+  "system": "core"
+ },
+ {
   "file": "engine/camera/settings.js",
   "system": "camera"
  },
@@ -283,6 +295,18 @@
   "system": "effects"
  },
  {
+  "file": "engine/effects/orbfx_glsl.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/orbfx_list.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/orbfx_system.js",
+  "system": "effects"
+ },
+ {
   "file": "engine/lighting/ge_lights.js",
   "system": "lighting"
  },
@@ -404,6 +428,26 @@
  },
  {
   "file": "engine/camera/ge_cams.js",
+  "system": "camera"
+ },
+ {
+  "file": "engine/camera/rigs_lib.js",
+  "system": "camera"
+ },
+ {
+  "file": "engine/camera/rigs_follow.js",
+  "system": "camera"
+ },
+ {
+  "file": "engine/camera/rigs_track.js",
+  "system": "camera"
+ },
+ {
+  "file": "engine/camera/rigs_director.js",
+  "system": "camera"
+ },
+ {
+  "file": "engine/camera/rigs_system.js",
   "system": "camera"
  },
  {
