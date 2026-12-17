@@ -123,7 +123,8 @@ GE_PROG.terrain=()=>geProgram(GE_HEAD+`in vec3 vP; layout(location=0) out vec4 o
           else
 #endif
           if(uUW.x>.5&&du>0.) sun*=exp(-uUWs*du/max(uUWr.y,.2));   /* the water column dims the sun on the seabed (the view from above gets its absorption from the water shader) */
-          if(du>.03&&uOcOn<.5){ vec2 cp=vP.xz*.55; float ca=noise(vec3(cp+uTime*.35,uTime*.5)), cb=noise(vec3(cp*1.7-uTime*.3+4.,uTime*.4)); sun*=1.+pow(max(1.-abs(ca-cb)*2.,0.),8.)*uCaust*3.*exp(-du*.2)*smoothstep(.03,.5,du); }
+          if(du>.03&&uOcOn<.5){ vec2 cp=vP.xz*.55, cq=vP.xz*1.25+7.; float ca=noise(vec3(cp+uTime*.35,uTime*.5)), cb=noise(vec3(cp*1.7-uTime*.3+4.,uTime*.4)), cc=noise(vec3(cq-uTime*.4,uTime*.6)), cd=noise(vec3(cq*1.6+uTime*.3+2.,uTime*.5));
+            float c1=pow(max(1.-abs(ca-cb)*2.,0.),5.), c2=pow(max(1.-abs(cc-cd)*2.,0.),6.), fk=min(uCaust,2.)*exp(-du*.15)*smoothstep(.03,.4,du); sun*=1.+fk*(c1*2.6+c2*1.1-.35); }   /* the bed's caustics (lakes, rivers, the analytic sea): two scales of bright lines, a little darker between them. v139 made them wider and brighter: thin lines were lost under the lake's surface */
           { vec3 dn=fwidth(n); ro=min(1.,sqrt(ro*ro+min(2.*dot(dn,dn),.18))); }   /* specular anti-aliasing: a surface that turns within the pixel cannot glint sharper than that */
           float spec=pow(max(dot(n,normalize(uSunL-V)),0.),mix(12.,160.,1.-ro))*(1.-ro)*(1.-ro)*.6*nl*shd;   /* dry ground barely glints; wet ground shines */
           if(uMacro.y>0.&&du<=.01){ float gd=length(vP-uEye); if(gd<70.){ vec3 gc=floor(vP*24.); float gr=fract(sin(dot(gc,vec3(12.9898,78.233,37.719)))*43758.5453);   /* glints: a few grains in each patch face the sun just so */

@@ -48,7 +48,7 @@ GE_PROG.shore=()=>frag(`uniform sampler2D uT,uW,uSrcT; uniform vec2 uDir; unifor
 
 GE_PROG.water=()=>geProgram(GE_HEAD+`in vec3 vP; in vec2 vQ; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${GE_WAKE}
 ${GE_SEASUN}
-        uniform sampler2D uT,uW,uSh,uScene,uPl,uFallM; uniform samplerCube uSkyCube; uniform vec2 uRes; uniform vec3 uWCol; uniform float uAbs,uFoamI,uFoamV,uRefr,uPlanar,uWindK,uShoreF,uLodD,uOcOn; uniform vec3 uRefD;
+        uniform sampler2D uT,uW,uSh,uScene,uPl,uFallM; uniform samplerCube uSkyCube; uniform vec2 uRes; uniform vec3 uWCol; uniform float uCaust,uWShaft,uAbs,uFoamI,uFoamV,uRefr,uPlanar,uWindK,uShoreF,uLodD,uOcOn; uniform vec3 uRefD;
         vec3 skyRefl(vec3 R){ vec3 c=textureLod(uSkyCube,R,0.).rgb; if(uSkyMode==0){
             if(uRefD.y>.05){ float a=dot(texture(uSkyF,vec2(.5,.85)).rgb,vec3(.3,.6,.1)), b=dot(textureLod(uSkyCube,uRefD,3.).rgb,vec3(.3,.6,.1)); c*=clamp((a+.02)/(b+.02),.5,1.8); }
             float z=dot(R,uCamF); if(z>.05){ vec2 uv=vec2(dot(R,uCR)/uAspect,dot(R,uCU))/z*uZoom*.5+.5, e=smoothstep(0.,.22,uv)*smoothstep(1.,.78,uv); c=mix(c,texture(uSkyF,clamp(uv,0.,1.)).rgb,e.x*e.y); } } return c; }
@@ -76,6 +76,11 @@ ${GE_SEASUN}
             float k1=Hn*pow(clamp(dot(uSunL,V),0.,1.),4.)*pow(clamp(.5-.5*dot(uSunL,Nm),0.,1.),3.), k2=pow(clamp(dot(-V,Nm),0.,1.),2.);
             body=sc.rgb*T+(uWCol*(uSunC*(.25+.75*shd)*max(uSunL.y,0.)*.35+uAmbS*.6)+vec3(.022,.1,.08)*uSunC*shd*(k1*2.4+k2*.06+max(dot(n,uSunL),0.)*.03))*uExp*(1.-T.g); }   /* light through the crests (the example's subsurface term) */
 #endif
+          if(uWShaft>0.&&uCaust>0.&&uSunL.y>.05&&dist<160.){   /* v140: light shafts in the water seen from above: the light that came in through the moving caustic pattern, scattered back along this pixel's ray (lakes, rivers, the sea) */
+            float dm=min(thick,9.), acc=0., sy=max(uSunL.y,.2); vec3 rw=refract(V,n,.75);
+            for(int i=0;i<4;i++){ float s=(float(i)+.5)*.25*dm; vec3 p=vP+rw*s; float dep=max(vP.y-p.y,0.); vec2 q=(p.xz+uSunL.xz/sy*dep)*.3;
+              float c=pow(max(1.-abs(noise(vec3(q+uTime*.15,uTime*.3))-noise(vec3(q*1.6-uTime*.12+4.,uTime*.25)))*2.,0.),3.); acc+=c*exp(-(dep/sy+s)*uAbs*1.2); }
+            body+=uWCol*uSunC*uExp*shd*acc*dm*.012*min(uCaust,2.)*(1.-eK)*smoothstep(160.,60.,dist); }
           vec3 R=reflect(V,n); R.y=abs(R.y)+.02; R=normalize(R); vec3 refl=skyRefl(R);
           if(uPlanar>.5){ vec4 pr=textureLod(uPl,suv+n.xz*.04*fade,0.); refl=mix(refl,pr.rgb,smoothstep(.15,.85,pr.a)*t.a*smoothstep(1.5,.4,abs(vP.y-uSea))); }
           float F=(.02+.98*pow(1.-max(dot(n,-V),.06+.2*fade),5.))*.9;   /* the same rough-sea Fresnel the open sea beyond the map uses, so the two meet without a seam */

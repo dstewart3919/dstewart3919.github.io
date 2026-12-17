@@ -29,7 +29,7 @@ core: the part of ge_core.js that belongs to this system
 
 - `init()` 
 
-## `pe_core.js` (12 KB)
+## `pe_core.js` (13 KB)
 core: systems (PESystem), the step list, the job list, the pass list, busy / fresh / keep, report
 
 - `constructor(name,def={})` 
@@ -46,6 +46,8 @@ core: systems (PESystem), the step list, the job list, the pass list, busy / fre
 - `step(sys,name,fn,at)` 
 - `job(sys,name,fn,at)` 
 - `pass(def)` 
+- `pauseIf(sys,fn)` — one update: every step in order. Timed per system only while the debug switch is on.
+- `paused(e,P)` — v140: a system's update steps are skipped while fn(P) says it is switched off (the debug boxes)
 - `update(host,dt,t,P)` 
 - `runJob(host,P)` 
 - `busyIf(sys,fn)` — at most one background job a frame: the first whose fn does some work. Its time goes to its own system, not to
@@ -60,7 +62,7 @@ core: systems (PESystem), the step list, the job list, the pass list, busy / fre
 - `render(host,X)` 
 - `report(P)` 
 
-## `pe_switches.js` (2 KB)
+## `pe_switches.js` (3 KB)
 system on / off switches (sysView), the sky colour controls
 
 - `sysView(P)` 

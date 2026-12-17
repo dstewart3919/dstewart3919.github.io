@@ -67,8 +67,15 @@ uniform sampler2D uScene,uBloom,uRays;uniform int uTM;uniform float uExposure,uB
   }; }
   size(w,h){ if(w===this.w&&h===this.h&&this.rF) return; this.w=w; this.h=h; this.rF&&this.rF.dispose(); this.rF=fbo(Math.max(8,w>>1),Math.max(8,h>>1)); this.bL.forEach(f=>f.dispose()); this.bL=[];
     let a=w>>1,b=h>>1; for(let i=0;i<6&&a>=8&&b>=8;i++){ this.bL.push(fbo(a,b)); a>>=1; b>>=1; } }
+  comp(src,P,t){
+  pass(this.pp.comp,{uScene:src,uBloom:this.bL[0],uRays:this.rF,uTM:{i:Math.max(0,['ACES','PBR Neutral','None','AgX'].indexOf(P.tonemap||'ACES'))},uExposure:P.exposure,uBloomI:P.bloom/this.bL.length,uRaysI:P.rays,uRayCol:hex2lin(P.rayColor),
+    uHaze:P.haze,uHazeScale:P.hazeScale,uHazeSpeed:P.hazeSpeed,uTime:t,uVig:P.vignette,uGrain:P.grain,uAspect:this.w/this.h,
+    uHue:P.hue*Math.PI/180,uSat:P.saturation,uCon:P.contrast,uTint:hex2rgb(P.tint),uVib:P.vibrance||0,uSharp:P.sharpen||0,uTx:[1/this.w,1/this.h],
+    ...(cf=>({uCamFx:cf?[cf.blur||0,cf.ca||0,cf.vig||0,cf.grain||0]:[0,0,0,0],uCamFx2:cf?[cf.bars||0,cf.flash||0,0,0]:[0,0,0,0],uFlashC:cf&&cf.flashC||[1,1,1]}))(GameEngine.camFx),...(g=>g&&g.tex?{uLut:{tex:g.tex},uLutK:g.k}:{uLutK:0})(GameEngine.grade)},null); }
   /* the page's runPost, with this engine's buffers (copied in v139) */
   run(src,P,t,light){ this.progs(); this.size(src.w||rw,src.h||rh);
+    if(state.game_engine&&state.game_engine.fx.onPost===false){ for(const f of [this.bL[0],this.rF]){ target(f); gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT); } P={...P,bloom:0,rays:0}; light=null;   /* v140: the Post effects box off: no bloom or rays passes, just the tone mapping and colour */
+      return this.comp(src,P,t); }
   pass(this.pp.pre,{uSrc:src,uTexel:src.texel,uThresh:P.bloomThresh,uKnee:.5},this.bL[0]);
   if(P.rays>0) pass(this.pp.rays,{uSrc:this.bL[0],uLight:light||[.5,.5],uDensity:P.rayDensity,uDecay:P.rayDecay,uN:P.raySamples,uFade:GameEngine.rayFade?1:0},this.rF);
   else { target(this.rF); gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT); }
@@ -76,10 +83,7 @@ uniform sampler2D uScene,uBloom,uRays;uniform int uTM;uniform float uExposure,uB
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE);
   for(let i=this.bL.length-2;i>=0;i--) pass(this.pp.up,{uSrc:this.bL[i+1],uTexel:this.bL[i+1].texel,uR:P.bloomRadius},this.bL[i]);
   gl.disable(gl.BLEND);
-  pass(this.pp.comp,{uScene:src,uBloom:this.bL[0],uRays:this.rF,uTM:{i:Math.max(0,['ACES','PBR Neutral','None','AgX'].indexOf(P.tonemap||'ACES'))},uExposure:P.exposure,uBloomI:P.bloom/this.bL.length,uRaysI:P.rays,uRayCol:hex2lin(P.rayColor),
-    uHaze:P.haze,uHazeScale:P.hazeScale,uHazeSpeed:P.hazeSpeed,uTime:t,uVig:P.vignette,uGrain:P.grain,uAspect:this.w/this.h,
-    uHue:P.hue*Math.PI/180,uSat:P.saturation,uCon:P.contrast,uTint:hex2rgb(P.tint),uVib:P.vibrance||0,uSharp:P.sharpen||0,uTx:[1/this.w,1/this.h],
-    ...(cf=>({uCamFx:cf?[cf.blur||0,cf.ca||0,cf.vig||0,cf.grain||0]:[0,0,0,0],uCamFx2:cf?[cf.bars||0,cf.flash||0,0,0]:[0,0,0,0],uFlashC:cf&&cf.flashC||[1,1,1]}))(GameEngine.camFx),...(g=>g&&g.tex?{uLut:{tex:g.tex},uLutK:g.k}:{uLutK:0})(GameEngine.grade)},null);
+  this.comp(src,P,t);
 
   }
 }

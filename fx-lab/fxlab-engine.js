@@ -383,7 +383,7 @@ const GE_SET_WATER={ waterMode:{v:GE_WMODE[0],options:GE_WMODE,label:'Simulation
       bakeThr:[3,.2,40,.1,'Bake when change per step < (×0.01 mm)'], bakeAfter:[40,5,300,1,'Bake anyway after (s)'],
       waterCol:'#0b7f90', shoreW:[10,2,20,.5,'Shoreline width (cells)'],
       /* lakes, rivers and the old sea: how their water is shaded (the FFT ocean shades the sea as the demo does and reads none of these) */
-      absorb:[.2,.02,1.5,.01,'Depth absorption (per m of water)'], foam:[1,0,3,.01,'Foam (\u00d7)'], foamSpeed:[3.4,.3,10,.05,'Foam starts at speed (m/s)'], refract:[.03,0,.12,.002,'Refraction (screen fraction)'], caustics:{v:.6,min:0,max:2,step:.01,label:'Caustics (\u00d7)',when:P=>P.seaModel!==GE_SEAS[1]} };
+      absorb:[.2,.02,1.5,.01,'Depth absorption (per m of water)'], foam:[1,0,3,.01,'Foam (\u00d7)'], foamSpeed:[3.4,.3,10,.05,'Foam starts at speed (m/s)'], refract:[.03,0,.12,.002,'Refraction (screen fraction)'], caustics:{v:.6,min:0,max:2,step:.01,label:'Caustics (\u00d7)',when:P=>P.seaModel!==GE_SEAS[1]}, waterShafts:{v:true,label:'Light shafts in the water, seen from above'} };
 
 /* the "Waterfalls" group of the panel */
 const GE_SET_WATERFALLS={ falls:{v:true,label:'Waterfall curtains (found in the water simulation wherever a river drops over a cliff)'}, fallStyle:{v:GE_FALL_STYLES[0],options:GE_FALL_STYLES,label:'Water style (from the Waterfalls demo)',when:P=>P.falls!==false},
@@ -714,7 +714,8 @@ GE_PROG.terrain=()=>geProgram(GE_HEAD+`in vec3 vP; layout(location=0) out vec4 o
           else
 #endif
           if(uUW.x>.5&&du>0.) sun*=exp(-uUWs*du/max(uUWr.y,.2));   /* the water column dims the sun on the seabed (the view from above gets its absorption from the water shader) */
-          if(du>.03&&uOcOn<.5){ vec2 cp=vP.xz*.55; float ca=noise(vec3(cp+uTime*.35,uTime*.5)), cb=noise(vec3(cp*1.7-uTime*.3+4.,uTime*.4)); sun*=1.+pow(max(1.-abs(ca-cb)*2.,0.),8.)*uCaust*3.*exp(-du*.2)*smoothstep(.03,.5,du); }
+          if(du>.03&&uOcOn<.5){ vec2 cp=vP.xz*.55, cq=vP.xz*1.25+7.; float ca=noise(vec3(cp+uTime*.35,uTime*.5)), cb=noise(vec3(cp*1.7-uTime*.3+4.,uTime*.4)), cc=noise(vec3(cq-uTime*.4,uTime*.6)), cd=noise(vec3(cq*1.6+uTime*.3+2.,uTime*.5));
+            float c1=pow(max(1.-abs(ca-cb)*2.,0.),5.), c2=pow(max(1.-abs(cc-cd)*2.,0.),6.), fk=min(uCaust,2.)*exp(-du*.15)*smoothstep(.03,.4,du); sun*=1.+fk*(c1*2.6+c2*1.1-.35); }   /* the bed's caustics (lakes, rivers, the analytic sea): two scales of bright lines, a little darker between them. v139 made them wider and brighter: thin lines were lost under the lake's surface */
           { vec3 dn=fwidth(n); ro=min(1.,sqrt(ro*ro+min(2.*dot(dn,dn),.18))); }   /* specular anti-aliasing: a surface that turns within the pixel cannot glint sharper than that */
           float spec=pow(max(dot(n,normalize(uSunL-V)),0.),mix(12.,160.,1.-ro))*(1.-ro)*(1.-ro)*.6*nl*shd;   /* dry ground barely glints; wet ground shines */
           if(uMacro.y>0.&&du<=.01){ float gd=length(vP-uEye); if(gd<70.){ vec3 gc=floor(vP*24.); float gr=fract(sin(dot(gc,vec3(12.9898,78.233,37.719)))*43758.5453);   /* glints: a few grains in each patch face the sun just so */
@@ -832,7 +833,7 @@ GE_PROG.shore=()=>frag(`uniform sampler2D uT,uW,uSrcT; uniform vec2 uDir; unifor
 
 GE_PROG.water=()=>geProgram(GE_HEAD+`in vec3 vP; in vec2 vQ; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${GE_WAKE}
 ${GE_SEASUN}
-        uniform sampler2D uT,uW,uSh,uScene,uPl,uFallM; uniform samplerCube uSkyCube; uniform vec2 uRes; uniform vec3 uWCol; uniform float uAbs,uFoamI,uFoamV,uRefr,uPlanar,uWindK,uShoreF,uLodD,uOcOn; uniform vec3 uRefD;
+        uniform sampler2D uT,uW,uSh,uScene,uPl,uFallM; uniform samplerCube uSkyCube; uniform vec2 uRes; uniform vec3 uWCol; uniform float uCaust,uWShaft,uAbs,uFoamI,uFoamV,uRefr,uPlanar,uWindK,uShoreF,uLodD,uOcOn; uniform vec3 uRefD;
         vec3 skyRefl(vec3 R){ vec3 c=textureLod(uSkyCube,R,0.).rgb; if(uSkyMode==0){
             if(uRefD.y>.05){ float a=dot(texture(uSkyF,vec2(.5,.85)).rgb,vec3(.3,.6,.1)), b=dot(textureLod(uSkyCube,uRefD,3.).rgb,vec3(.3,.6,.1)); c*=clamp((a+.02)/(b+.02),.5,1.8); }
             float z=dot(R,uCamF); if(z>.05){ vec2 uv=vec2(dot(R,uCR)/uAspect,dot(R,uCU))/z*uZoom*.5+.5, e=smoothstep(0.,.22,uv)*smoothstep(1.,.78,uv); c=mix(c,texture(uSkyF,clamp(uv,0.,1.)).rgb,e.x*e.y); } } return c; }
@@ -860,6 +861,11 @@ ${GE_SEASUN}
             float k1=Hn*pow(clamp(dot(uSunL,V),0.,1.),4.)*pow(clamp(.5-.5*dot(uSunL,Nm),0.,1.),3.), k2=pow(clamp(dot(-V,Nm),0.,1.),2.);
             body=sc.rgb*T+(uWCol*(uSunC*(.25+.75*shd)*max(uSunL.y,0.)*.35+uAmbS*.6)+vec3(.022,.1,.08)*uSunC*shd*(k1*2.4+k2*.06+max(dot(n,uSunL),0.)*.03))*uExp*(1.-T.g); }   /* light through the crests (the example's subsurface term) */
 #endif
+          if(uWShaft>0.&&uCaust>0.&&uSunL.y>.05&&dist<160.){   /* v140: light shafts in the water seen from above: the light that came in through the moving caustic pattern, scattered back along this pixel's ray (lakes, rivers, the sea) */
+            float dm=min(thick,9.), acc=0., sy=max(uSunL.y,.2); vec3 rw=refract(V,n,.75);
+            for(int i=0;i<4;i++){ float s=(float(i)+.5)*.25*dm; vec3 p=vP+rw*s; float dep=max(vP.y-p.y,0.); vec2 q=(p.xz+uSunL.xz/sy*dep)*.3;
+              float c=pow(max(1.-abs(noise(vec3(q+uTime*.15,uTime*.3))-noise(vec3(q*1.6-uTime*.12+4.,uTime*.25)))*2.,0.),3.); acc+=c*exp(-(dep/sy+s)*uAbs*1.2); }
+            body+=uWCol*uSunC*uExp*shd*acc*dm*.012*min(uCaust,2.)*(1.-eK)*smoothstep(160.,60.,dist); }
           vec3 R=reflect(V,n); R.y=abs(R.y)+.02; R=normalize(R); vec3 refl=skyRefl(R);
           if(uPlanar>.5){ vec4 pr=textureLod(uPl,suv+n.xz*.04*fade,0.); refl=mix(refl,pr.rgb,smoothstep(.15,.85,pr.a)*t.a*smoothstep(1.5,.4,abs(vP.y-uSea))); }
           float F=(.02+.98*pow(1.-max(dot(n,-V),.06+.2*fade),5.))*.9;   /* the same rough-sea Fresnel the open sea beyond the map uses, so the two meet without a seam */
@@ -914,7 +920,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='139';   /* stamped by tools/release.py */
+const PE_VERSION='140';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -934,8 +940,11 @@ class PECore {
   job(sys,name,fn,at){ const s=this.system(sys); s.jobs.push(name); return this._add(this.jobs,{sys:s,name,fn,at:at??(this.jobs.length+1)*10}); }
   pass(def){ const s=this.system(def.sys); s.passes.push(def.label||def.fn); return this._add(this.passes,{...def,sys:s,at:def.at??(this.passes.length+1)*10}); }
   /* one update: every step in order. Timed per system only while the debug switch is on. */
-  update(host,dt,t,P){ if(typeof PE_DEBUG!=='undefined'&&PE_DEBUG){ for(const s of this.systems.values()) s.ms=0; for(const e of this.steps){ this.jobMs=0; const t0=performance.now(); e.fn.call(host,dt,t,P); e.sys.ms+=performance.now()-t0-this.jobMs; } }
-    else for(const e of this.steps) e.fn.call(host,dt,t,P); }
+  /* v140: a system's update steps are skipped while fn(P) says it is switched off (the debug boxes) */
+  pauseIf(sys,fn){ (this.pauses||(this.pauses={}))[sys]=fn; }
+  paused(e,P){ const f=this.pauses&&this.pauses[e.sys.name]; return !!(f&&f(P)); }
+  update(host,dt,t,P){ if(typeof PE_DEBUG!=='undefined'&&PE_DEBUG){ for(const s of this.systems.values()) s.ms=0; for(const e of this.steps){ if(this.paused(e,P)) continue; this.jobMs=0; const t0=performance.now(); e.fn.call(host,dt,t,P); e.sys.ms+=performance.now()-t0-this.jobMs; } }
+    else for(const e of this.steps){ if(!this.paused(e,P)) e.fn.call(host,dt,t,P); } }
   /* at most one background job a frame: the first whose fn does some work. Its time goes to its own system, not to the core. */
   runJob(host,P){ const dbg=typeof PE_DEBUG!=='undefined'&&PE_DEBUG; for(const j of this.jobs){ const t0=dbg?performance.now():0, did=j.fn.call(host,P); if(dbg){ const d=performance.now()-t0; j.sys.ms+=d; this.jobMs+=d; } if(did) return this.lastJob=j; } return this.lastJob=null; }
   busyIf(sys,fn){ this.busyFns.push({sys:this.system(sys),fn}); } freshIf(sys,fn){ this.freshFns.push({sys:this.system(sys),fn}); } keep(sys,names){ this.system(sys); this.kept.push(...names); }
@@ -1026,11 +1035,12 @@ class SpatialIndex extends PESystem { static key='spatial'; static needs=[];
    time. With every switch on, nothing here changes a pixel.
    How: once per frame the settings are looked at through sysView(P): a switched-off system reads as its own setting turned off (plants: off, weather: Off,
    shadows: 0 cascades, clouds: no cover ...). Systems with no setting of their own (terrain, roads, water, planet, objects, the effect object) are skipped
-   where they are drawn (the passes in ge_render.js ask P.onTerrain and so on). Simulation goes on underneath: switching back on shows the scene as it is now.
+   where they are drawn (the passes in ge_render.js ask P.onTerrain and so on). v140: a switched-off system's own update steps stop too (Predator.pauseIf, below), so
+   with every box off nothing of theirs runs; switching back on carries on from where it stopped.
    ===================================================================== */
 const GE_SWITCH=[['onTerrain','Terrain (the land)'],['onRoads','Roads'],['onWater','Water (sea, lakes, rivers)'],['onFalls','Waterfalls'],['onPlanet','Planet and space'],['onPlants','Plants'],['onProps','Rocks and props'],
   ['onObjects','Objects (shapes, shots, the player)'],['onEffect','Effect object'],['onCar','Car'],['onBoat','Boat'],['onPrints','Footprints'],['onClouds','Clouds (off = a clear sky)'],['onWeather','Weather'],['onShadows','Shadows'],
-  ['onShafts','Light shafts and spot lights'],['onFlare','Lens flare']];
+  ['onShafts','Light shafts and spot lights'],['onFlare','Lens flare'],['onWildlife','Birds, bats and fish'],['onPost','Post effects (bloom, light rays)']];   /* v140: wildlife and post effects get boxes too */
 GameEngine.schema={ 'Systems on / off (debugging)':Object.fromEntries(GE_SWITCH.map(([k,l])=>[k,{v:true,label:l}])), ...GameEngine.schema };
 Object.assign(GameEngine.schema['Sky & light'],{ skyTop:{type:'color',v:'#ffffff',label:'Sky colour: tint at the top'}, skyHorizon:{type:'color',v:'#ffffff',label:'Sky colour: tint at the horizon'}, skyGain:[1,0,3,.05,'Sky brightness (×)'] });
 Object.assign(GameEngine,{
@@ -1044,6 +1054,7 @@ Object.assign(GameEngine,{
   skyTints(P){ const g=P.skyGain??1, a=hex2lin(P.skyTop||'#ffffff'), b=hex2lin(P.skyHorizon||'#ffffff'); return [a.map(v=>v*g),b.map(v=>v*g)]; },
 });
 { const on=k=>P=>P[k]!==false;
+  for(const [s,k] of [['water','onWater'],['water.spray','onWater'],['water.wake','onWater'],['water.ocean','onWater'],['effects','onEffect'],['vehicles','onCar'],['water.boat','onBoat']]) Predator.pauseIf(s,P=>P[k]===false);
   Predator.system('terrain',{isOn:on('onTerrain')}); Predator.system('water',{isOn:on('onWater')});
 
  }
@@ -1778,7 +1789,7 @@ class SkySystem extends PESystem { static key='sky'; static needs=[];
   passClouds(X){ const {P,RF,sunUp,L,sunC,skyT,skyH,gnd,cloud,eye,fov,aspect,cam,volK,F}=X; /* sky: procedural cubemap (skybox, and reflection fallback); optional volumetric clouds drawn by the Cloud Lab engine */
     const envU={uSunL:L,uSunC:sunC,uSkyT:skyT,uSkyH:skyH,uGnd:gnd,uCloud:cloud,uNoCloud:P.onClouds===false?1:0,uEnv:{i:sunUp?0:2}}, sig=JSON.stringify(envU);
     if(P.sky===GE_SKY[2]) this.G.atmSky(P,L,gnd); else if(sig!==this.G.envSig){ this.G.envSig=sig; for(let i=0;i<6;i++){ const b=RF.faceBasis(i); pass(this.G.p.skyGen,{...envU,uRo:[0,0,0],uF:b.f,uR:b.r,uU:b.u,uAspect:1,uZoom:1},this.G.sky.faces[i]); } this.G.sky.mip(); }
-    let skyMode=1, csR=null; const HW2=Math.max(1800,this.G.S*2.5), ck=P.cloudScale*420/this.G.S,   /* the cloud layer keeps its height relative to the world, so a bigger island does not put the camera inside it */  cwind=this.G.time*30, wk=P.windSpeed/10; if(P.sky===GE_SKY[0]&&volK>.002){ if(!CloudLab3D._ready){ CloudLab3D.init(); CloudLab3D._ready=true; } CloudSurf.init();
+    let skyMode=1, csR=null; const HW2=Math.max(1800,this.G.S*2.5), ck=P.cloudScale*420/this.G.S,   /* the cloud layer keeps its height relative to the world, so a bigger island does not put the camera inside it */  cwind=this.G.time*30, wk=P.windSpeed/10; if(P.sky===GE_SKY[0]&&volK>.002&&P.onClouds!==false){   /* v140: Clouds off skips the cloud engine's march entirely (the clear cubemap sky instead) */ if(!CloudLab3D._ready){ CloudLab3D.init(); CloudLab3D._ready=true; } CloudSurf.init();
       if(CloudSurf.ok){ const skip=!!this.csR&&((F.cloudEvery>1&&this.G.frameN%F.cloudEvery!==0)||!!(this.G.uw&&this.G.uw.under&&this.G.uw.mode===1));   /* well under the water the sky is only a blur through the surface: the last clouds are reused */ F.csSkip=skip; const r=skip?this.csR:CloudSurf.render({x:eye[0]*ck,z:eye[2]*ck,alt:P.cloudRise?Math.max(eye[1],0)*ck+60:60+1150*(1-Math.exp(-Math.max(eye[1],0)*ck/1150)),B:{f:cam.f,r:cam.r,u:cam.u},fov:aspect>=1?fov:2*Math.atan(Math.tan(fov/2)*aspect)},{cov:P.coverage,hour:P.hour,ev:0,qv:{Low:0,Medium:1,High:2}[P.cloudQ]??0,layers:false,ground:0,time:this.G.time,wind:cwind,windDir:.336,dt:this.G.lastDt||.016,grade:false,teleport:!this.csWarm,temporalMin:.06,scale:0,steps:P.cloudMarch,shadow:(P.cloudShadow>0&&(this.G.frameN%6===0||P.dayRun||this.shSig!==(this.shSig=[P.hour,P.coverage,ck,HW2].join('|'))))?{res:384,half:HW2*ck,alt:60}:null,base:1400,top:9400,K:{},tint:{ground:[.18,.42,.55]}});
         this.csWarm=true; csR=this.csR=r; gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); if(!skip) pass(CloudLab3D.out,{uS:{tex:r.hdr},uM:{tex:r.meter},uMode:0,uNight:r.night,uDeep:r.deep,uWB:r.wb,uEV:0,uTM:0,uPE:1},this.G.skyF); skyMode=0; } }
     this.G.pm('clouds (volumetric sky)');
@@ -1973,7 +1984,7 @@ Predator.part('water',{fields:["plOK"],methods:{
     gl.disable(gl.DEPTH_TEST); const ocOn=typeof OcSurf!=='undefined'&&geoOn&&OcSurf.active(P);   /* the FFT ocean: one camera-following sea surface (water/ocean_surface.js) */
     if(fin&&ocOn&&geoOn) OcSurf.bed(this.G,X);   /* the sea bed past the map, into the scene the water refracts */
     if(fin){ pass(PP.blit,{uSrc:g.T[0]},this.G.fin); if(geoOn){ gl.enable(gl.DEPTH_TEST);
-      geUse(this.G.p.water,{...U,uScene:g.T[0],uPl:{tex:this.G.pl.tex},uPlanar:usePl?1:0,uOcOn:ocOn?1:0,uRes:[w,h],uRefD:V3.nrm([cam.f[0]*zoom+cam.u[0]*.7,cam.f[1]*zoom+cam.u[1]*.7,cam.f[2]*zoom+cam.u[2]*.7]),uWCol:hex2lin(P.waterCol),uAbs:P.absorb,uFoamI:P.foam,uFoamV:P.foamSpeed,uRefr:P.refract,uStride:{i:this.G.wStride},uBL:{u4:ZBL},uFallM:{tex:this.fallMT&&P.falls!==false?this.fallMT:RF.dummy2D().tex}}); RF.bindCube(this.G.p.water,'uSkyCube',this.G.sky.tex,12);   /* uFallM: the waterfall cells (ge_falls.js) */
+      geUse(this.G.p.water,{...U,uWShaft:P.waterShafts===false||P.onShafts===false?0:1,uScene:g.T[0],uPl:{tex:this.G.pl.tex},uPlanar:usePl?1:0,uOcOn:ocOn?1:0,uRes:[w,h],uRefD:V3.nrm([cam.f[0]*zoom+cam.u[0]*.7,cam.f[1]*zoom+cam.u[1]*.7,cam.f[2]*zoom+cam.u[2]*.7]),uWCol:hex2lin(P.waterCol),uAbs:P.absorb,uFoamI:P.foam,uFoamV:P.foamSpeed,uRefr:P.refract,uStride:{i:this.G.wStride},uBL:{u4:ZBL},uFallM:{tex:this.fallMT&&P.falls!==false?this.fallMT:RF.dummy2D().tex}}); RF.bindCube(this.G.p.water,'uSkyCube',this.G.sky.tex,12);   /* uFallM: the waterfall cells (ge_falls.js) */
       target(this.G.fin); gl.bindVertexArray(emptyVAO); if(P.onWater!==false) this.G.gridDraw(this.G.wStride,visM,true); if(ocOn){ OcSurf.draw(this.G,X); target(this.G.fin); gl.enable(gl.DEPTH_TEST); } gl.bindVertexArray(quadVAO); if(P.onEffect!==false) this.G.orbDraw(P,U); this.G.wxDraw(P,U,VP); } gl.disable(gl.DEPTH_TEST); this.G.pm('water, effect object'); } }
 }});
 
@@ -7345,8 +7356,15 @@ uniform sampler2D uScene,uBloom,uRays;uniform int uTM;uniform float uExposure,uB
   }; }
   size(w,h){ if(w===this.w&&h===this.h&&this.rF) return; this.w=w; this.h=h; this.rF&&this.rF.dispose(); this.rF=fbo(Math.max(8,w>>1),Math.max(8,h>>1)); this.bL.forEach(f=>f.dispose()); this.bL=[];
     let a=w>>1,b=h>>1; for(let i=0;i<6&&a>=8&&b>=8;i++){ this.bL.push(fbo(a,b)); a>>=1; b>>=1; } }
+  comp(src,P,t){
+  pass(this.pp.comp,{uScene:src,uBloom:this.bL[0],uRays:this.rF,uTM:{i:Math.max(0,['ACES','PBR Neutral','None','AgX'].indexOf(P.tonemap||'ACES'))},uExposure:P.exposure,uBloomI:P.bloom/this.bL.length,uRaysI:P.rays,uRayCol:hex2lin(P.rayColor),
+    uHaze:P.haze,uHazeScale:P.hazeScale,uHazeSpeed:P.hazeSpeed,uTime:t,uVig:P.vignette,uGrain:P.grain,uAspect:this.w/this.h,
+    uHue:P.hue*Math.PI/180,uSat:P.saturation,uCon:P.contrast,uTint:hex2rgb(P.tint),uVib:P.vibrance||0,uSharp:P.sharpen||0,uTx:[1/this.w,1/this.h],
+    ...(cf=>({uCamFx:cf?[cf.blur||0,cf.ca||0,cf.vig||0,cf.grain||0]:[0,0,0,0],uCamFx2:cf?[cf.bars||0,cf.flash||0,0,0]:[0,0,0,0],uFlashC:cf&&cf.flashC||[1,1,1]}))(GameEngine.camFx),...(g=>g&&g.tex?{uLut:{tex:g.tex},uLutK:g.k}:{uLutK:0})(GameEngine.grade)},null); }
   /* the page's runPost, with this engine's buffers (copied in v139) */
   run(src,P,t,light){ this.progs(); this.size(src.w||rw,src.h||rh);
+    if(state.game_engine&&state.game_engine.fx.onPost===false){ for(const f of [this.bL[0],this.rF]){ target(f); gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT); } P={...P,bloom:0,rays:0}; light=null;   /* v140: the Post effects box off: no bloom or rays passes, just the tone mapping and colour */
+      return this.comp(src,P,t); }
   pass(this.pp.pre,{uSrc:src,uTexel:src.texel,uThresh:P.bloomThresh,uKnee:.5},this.bL[0]);
   if(P.rays>0) pass(this.pp.rays,{uSrc:this.bL[0],uLight:light||[.5,.5],uDensity:P.rayDensity,uDecay:P.rayDecay,uN:P.raySamples,uFade:GameEngine.rayFade?1:0},this.rF);
   else { target(this.rF); gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT); }
@@ -7354,10 +7372,7 @@ uniform sampler2D uScene,uBloom,uRays;uniform int uTM;uniform float uExposure,uB
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE);
   for(let i=this.bL.length-2;i>=0;i--) pass(this.pp.up,{uSrc:this.bL[i+1],uTexel:this.bL[i+1].texel,uR:P.bloomRadius},this.bL[i]);
   gl.disable(gl.BLEND);
-  pass(this.pp.comp,{uScene:src,uBloom:this.bL[0],uRays:this.rF,uTM:{i:Math.max(0,['ACES','PBR Neutral','None','AgX'].indexOf(P.tonemap||'ACES'))},uExposure:P.exposure,uBloomI:P.bloom/this.bL.length,uRaysI:P.rays,uRayCol:hex2lin(P.rayColor),
-    uHaze:P.haze,uHazeScale:P.hazeScale,uHazeSpeed:P.hazeSpeed,uTime:t,uVig:P.vignette,uGrain:P.grain,uAspect:this.w/this.h,
-    uHue:P.hue*Math.PI/180,uSat:P.saturation,uCon:P.contrast,uTint:hex2rgb(P.tint),uVib:P.vibrance||0,uSharp:P.sharpen||0,uTx:[1/this.w,1/this.h],
-    ...(cf=>({uCamFx:cf?[cf.blur||0,cf.ca||0,cf.vig||0,cf.grain||0]:[0,0,0,0],uCamFx2:cf?[cf.bars||0,cf.flash||0,0,0]:[0,0,0,0],uFlashC:cf&&cf.flashC||[1,1,1]}))(GameEngine.camFx),...(g=>g&&g.tex?{uLut:{tex:g.tex},uLutK:g.k}:{uLutK:0})(GameEngine.grade)},null);
+  this.comp(src,P,t);
 
   }
 }
