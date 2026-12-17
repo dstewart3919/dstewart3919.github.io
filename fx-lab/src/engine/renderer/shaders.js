@@ -10,7 +10,7 @@ GE_PROG.final=()=>geProgram(GE_HEAD+`in vec2 vUv; out vec4 o; ${FXR.glsl.cam} un
 #ifdef GE_FFTSEA
           vec3 lod=log2(max(vec3(uUWg.x*uUWg.w)/(uFL.xyz/uFL.w),vec3(1.))); vec2 u=x; for(int i=0;i<3;i++){ vec3 dd=textureLod(uFD,vec3(u/uFL.x,0.),lod.x).xyz+textureLod(uFD,vec3(u/uFL.y,1.),lod.y).xyz; u=x-dd.xz; } return geFD(u,lod).y*k;
 #else
-          vec2 g; float cr; return geWave(x,uTime,g,cr)*k;
+          vec2 g; float cr; vec2 wu=(x-uWkR.xy)/uWkR.z; float wh=uWkR.w>.5&&wu.x>0.&&wu.y>0.&&wu.x<1.&&wu.y<1.?textureLod(uWkT,wu,0.).x:0.; return (geWave(x,uTime,g,cr)+wh)*k;   /* and the boat's wake */
 #endif
         }
         float uwLevel(vec2 x){

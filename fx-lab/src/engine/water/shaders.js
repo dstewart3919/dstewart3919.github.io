@@ -1,7 +1,9 @@
 /* Predator Engine · water · its core shader programs (split out of the core's init in v105). Each is built once, at the engine's init: GE_PROG.<name>() -> this.p.<name> */
+/* the boat's wake (water/sea_wake.js) on the engine sea: x = height, yz = slope, w = foam; zero outside its window */
+const GE_WAKE=`uniform sampler2D uWkT; uniform vec4 uWkR; vec4 geWk(vec2 x){ vec2 u=(x-uWkR.xy)/uWkR.z; if(uWkR.w<.5||u.x<=0.||u.y<=0.||u.x>=1.||u.y>=1.) return vec4(0.); return textureLod(uWkT,u,0.); }`;
 /* the water mesh's vertex shader */
 const GE_WVS=`#version 300 es
-      precision highp float; precision highp int; precision highp sampler2D; uniform sampler2D uT,uW; uniform mat4 uVP; uniform float uTime; ${GE_GRID} ${GE_WAVES} ${GE_BEND} out vec3 vP; out vec2 vQ;
+      precision highp float; precision highp int; precision highp sampler2D; uniform sampler2D uT,uW; uniform mat4 uVP; uniform float uTime; ${GE_GRID} ${GE_WAVES} ${GE_WAKE} ${GE_BEND} out vec3 vP; out vec2 vQ;
       void main(){ bool e; ivec2 c=geCell(e); vec4 t=texelFetch(uT,c,0); float d=texelFetch(uW,c,0).r, y;
         if(d>.01) y=t.r+d; else if(t.a>.5&&t.r<-.5) y=0.; /* open sea the simulation keeps dry (its outer rim): the sea is still there */ else { float s=0., k=0.; /* dry vertex: continue the neighbours' water level so the surface meets the bank at the true waterline */
           for(int i=0;i<4;i++){ ivec2 q=clamp(c+(i==0?ivec2(-1,0):i==1?ivec2(1,0):i==2?ivec2(0,-1):ivec2(0,1)),ivec2(0),ivec2(uN-1)); float dn=texelFetch(uW,q,0).r; if(dn>.01){ s+=texelFetch(uT,q,0).r+dn; k+=1.; } }
@@ -10,7 +12,7 @@ const GE_WVS=`#version 300 es
 #ifdef GE_FFTSEA
         if(!e){ float cs=uS/float(uN)*float(uStride); vec3 lod=log2(max(vec3(cs)/(uFL.xyz/uFL.w),vec3(1.))); vec3 fd=geFD(xz,lod)*t.a*smoothstep(.3,4.,d); xz+=fd.xz; y+=fd.y; }   /* choppy: the FFT moves the surface sideways too, filtered to the mesh's spacing */
 #else
-        if(!e) y+=geWave(xz,uTime,g,cr)*t.a*smoothstep(.3,4.,d);
+        if(!e) y+=geWave(xz,uTime,g,cr)*t.a*smoothstep(.3,4.,d)+geWk(xz).x;   /* and the boat's wake (on any water) */
 #endif
         vP=vec3(xz.x,y,xz.y); gl_Position=uVP*vec4(geBend(vP),1.); }`;
 
@@ -44,7 +46,7 @@ GE_PROG.shore=()=>frag(`uniform sampler2D uT,uW,uSrcT; uniform vec2 uDir; unifor
         void main(){ vec2 tx=uDir/vec2(textureSize(uW,0)), s=vec2(0.); float ws=0.; for(int i=-6;i<=6;i++){ vec2 uv=vUv+tx*float(i)*uRad/6., m; float k=exp(-float(i*i)*.09);
             if(uFirst==1){ float wet=smoothstep(.01,.05,texture(uW,uv).r); m=vec2(wet,wet*texture(uT,uv).a); } else m=texture(uSrcT,uv).rg; s+=m*k; ws+=k; } o=vec4(s/ws,0.,1.); }`);
 
-GE_PROG.water=()=>geProgram(GE_HEAD+`in vec3 vP; in vec2 vQ; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES}
+GE_PROG.water=()=>geProgram(GE_HEAD+`in vec3 vP; in vec2 vQ; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${GE_WAKE}
 ${GE_SEASUN}
         uniform sampler2D uT,uW,uSh,uScene,uPl,uFallM; uniform samplerCube uSkyCube; uniform vec2 uRes; uniform vec3 uWCol; uniform float uAbs,uFoamI,uFoamV,uRefr,uPlanar,uWindK,uShoreF,uLodD,uOcOn; uniform vec3 uRefD;
         vec3 skyRefl(vec3 R){ vec3 c=textureLod(uSkyCube,R,0.).rgb; if(uSkyMode==0){
@@ -63,6 +65,7 @@ ${GE_SEASUN}
           vec2 fl=w.gb+wdir*uWindK*1.3*t.a; float sp=length(w.gb), ph=uTime*.35, p0=fract(ph), p1=fract(ph+.5), bl=abs(p0-.5)*2.;
           vec2 rg=dist<uLodD*2.5?mix(ripG(vP.xz*.9-fl*p0*1.4),ripG(vP.xz*.9-fl*p1*1.4+3.7),bl)*(.25+.5*min(sp,3.))*.45:vec2(0.);
           vec3 n=normalize(mix(vec3(0.,1.,0.),ng,min(fade*1.5,1.))+vec3(-wg.x*oc-rg.x,0.,-wg.y*oc-rg.y)*fade);   /* far off, the mesh's own facets flatten out as the open sea's waves do, so the two match */
+          vec4 wkA=geWk(vQ); n=normalize(n+vec3(-wkA.y,0.,-wkA.z));   /* the wake's ripples and the boat's bow wave */
           float eK=smoothstep(.38,.49,max(abs(uv.x-.5),abs(uv.y-.5))); n=normalize(mix(n,normalize(vec3(-wg.x*fade,1.,-wg.y*fade)),eK));   /* toward the map's edge the water is shaded exactly as the open sea beyond it, so no square shows */
           vec2 ruv=suv+n.xz*uRefr*min(dW*2.,1.)*fade; vec4 sc=texture(uScene,ruv); if(sc.a<dist) sc=texture(uScene,suv);
           float thick=clamp(sc.a-dist,0.,60.)+400.*t.a*smoothstep(.4,.492,max(abs(uv.x-.5),abs(uv.y-.5))); vec3 T=exp(-thick*uAbs*vec3(1.,.22,.12));   /* toward the edge of the map the sea deepens to open ocean, the colour the planet's sea continues with */
@@ -93,6 +96,7 @@ ${GE_SEASUN}
           float pat=mix(foamPat(vP.xz*.55-fl*p0*1.2),foamPat(vP.xz*.55-fl*p1*1.2+2.1),bl);
           float streak=smoothstep(.25,.6,noise(vec3(vP.xz*2.5,vP.y*.6+uTime*3.)));
           float foam=clamp((fShore*(.45+.85*pat)+fFlow*mix(.35+.9*pat,.5+.6*streak,fall)+(cap*(.35+.9*foamPat(vP.xz*1.6-fl*p0))+wstr*pat))*uFoamI,0.,1.)*(1.-eK);
+          { float cw=clamp(wkA.w*2.2+.08,0.,1.6)*step(.004,wkA.w), pw=noise(vec3(vP.xz*.9,uTime*.2))*.6+noise(vec3(vP.xz*2.3+5.,uTime*.35))*.4; foam=max(foam,smoothstep(1.-cw,1.42-cw,pw+.1)*(1.-eK)); }   /* the wake's lacy foam trail, the FFT ocean's way: the cover thresholds a foam pattern */
           col=mix(col,(uSunC*(.25+.75*shd)*max(uSunL.y*.8+.2,0.)*.32+uAmbS*.9)*uExp,foam);
           bool und=uEye.y<vP.y-.01;
           if(und){   /* seen from below (sea-state-ocean's underside): the sky through Snell's window, total internal reflection outside it, foam as a pale underside */

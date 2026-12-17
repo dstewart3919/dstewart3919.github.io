@@ -149,10 +149,10 @@ roads: the part of  that belongs to this system
 vegetation: the part of  that belongs to this system
 
 
-## `engine/water/shaders.js` — 11 KB
+## `engine/water/shaders.js` — 12 KB
 water: the part of  that belongs to this system
 
-Top-level names: `GE_WVS`
+Top-level names: `GE_WAKE`, `GE_WVS`
 
 
 ## `engine/core/pe_core.js` — 12 KB
@@ -957,8 +957,9 @@ Top-level names: `SEAW_FS`, `SEAW_FSD`, `SEAW_QUAL`
 - `free()` 
 - `clear()` 
 - `step(dt,P)` 
-- `uniforms()` 
-- `report()` — what the ocean surface reads: (height, slope x, slope z, foam) and the window (x0, z0, size, on)
+- `shared()` — what the ocean surface reads: (height, slope x, slope z, foam) and the window (x0, z0, size, on)
+- `uniforms()` — the shared uniforms: the engine sea's water pass reads the wake from U
+- `report()` 
 
 ## `engine/water/ocean_surface.js` — 41 KB
 water: the part of  that belongs to this system

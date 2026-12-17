@@ -442,7 +442,7 @@ GE_PROG.final=()=>geProgram(GE_HEAD+`in vec2 vUv; out vec4 o; ${FXR.glsl.cam} un
 #ifdef GE_FFTSEA
           vec3 lod=log2(max(vec3(uUWg.x*uUWg.w)/(uFL.xyz/uFL.w),vec3(1.))); vec2 u=x; for(int i=0;i<3;i++){ vec3 dd=textureLod(uFD,vec3(u/uFL.x,0.),lod.x).xyz+textureLod(uFD,vec3(u/uFL.y,1.),lod.y).xyz; u=x-dd.xz; } return geFD(u,lod).y*k;
 #else
-          vec2 g; float cr; return geWave(x,uTime,g,cr)*k;
+          vec2 g; float cr; vec2 wu=(x-uWkR.xy)/uWkR.z; float wh=uWkR.w>.5&&wu.x>0.&&wu.y>0.&&wu.x<1.&&wu.y<1.?textureLod(uWkT,wu,0.).x:0.; return (geWave(x,uTime,g,cr)+wh)*k;   /* and the boat's wake */
 #endif
         }
         float uwLevel(vec2 x){
@@ -776,9 +776,11 @@ GE_PROG.plant=()=>geProgram(GE_HEAD+`in vec3 vW,vN,vC; in vec2 vUv; in float vH;
           vec3 c=alb*(uSunC*nl*sh+geSpot(vW,n)+mix(uAmbG,uAmbS,n.y*.5+.5)); geGB(n,alb); o0=vec4(geFog(c*uExp,(vW-uEye)/dist,dist),min(dist,4.9e4)); }`,GE_PVS);
 
 /* Predator Engine · water · its core shader programs (split out of the core's init in v105). Each is built once, at the engine's init: GE_PROG.<name>() -> this.p.<name> */
+/* the boat's wake (water/sea_wake.js) on the engine sea: x = height, yz = slope, w = foam; zero outside its window */
+const GE_WAKE=`uniform sampler2D uWkT; uniform vec4 uWkR; vec4 geWk(vec2 x){ vec2 u=(x-uWkR.xy)/uWkR.z; if(uWkR.w<.5||u.x<=0.||u.y<=0.||u.x>=1.||u.y>=1.) return vec4(0.); return textureLod(uWkT,u,0.); }`;
 /* the water mesh's vertex shader */
 const GE_WVS=`#version 300 es
-      precision highp float; precision highp int; precision highp sampler2D; uniform sampler2D uT,uW; uniform mat4 uVP; uniform float uTime; ${GE_GRID} ${GE_WAVES} ${GE_BEND} out vec3 vP; out vec2 vQ;
+      precision highp float; precision highp int; precision highp sampler2D; uniform sampler2D uT,uW; uniform mat4 uVP; uniform float uTime; ${GE_GRID} ${GE_WAVES} ${GE_WAKE} ${GE_BEND} out vec3 vP; out vec2 vQ;
       void main(){ bool e; ivec2 c=geCell(e); vec4 t=texelFetch(uT,c,0); float d=texelFetch(uW,c,0).r, y;
         if(d>.01) y=t.r+d; else if(t.a>.5&&t.r<-.5) y=0.; /* open sea the simulation keeps dry (its outer rim): the sea is still there */ else { float s=0., k=0.; /* dry vertex: continue the neighbours' water level so the surface meets the bank at the true waterline */
           for(int i=0;i<4;i++){ ivec2 q=clamp(c+(i==0?ivec2(-1,0):i==1?ivec2(1,0):i==2?ivec2(0,-1):ivec2(0,1)),ivec2(0),ivec2(uN-1)); float dn=texelFetch(uW,q,0).r; if(dn>.01){ s+=texelFetch(uT,q,0).r+dn; k+=1.; } }
@@ -787,7 +789,7 @@ const GE_WVS=`#version 300 es
 #ifdef GE_FFTSEA
         if(!e){ float cs=uS/float(uN)*float(uStride); vec3 lod=log2(max(vec3(cs)/(uFL.xyz/uFL.w),vec3(1.))); vec3 fd=geFD(xz,lod)*t.a*smoothstep(.3,4.,d); xz+=fd.xz; y+=fd.y; }   /* choppy: the FFT moves the surface sideways too, filtered to the mesh's spacing */
 #else
-        if(!e) y+=geWave(xz,uTime,g,cr)*t.a*smoothstep(.3,4.,d);
+        if(!e) y+=geWave(xz,uTime,g,cr)*t.a*smoothstep(.3,4.,d)+geWk(xz).x;   /* and the boat's wake (on any water) */
 #endif
         vP=vec3(xz.x,y,xz.y); gl_Position=uVP*vec4(geBend(vP),1.); }`;
 
@@ -821,7 +823,7 @@ GE_PROG.shore=()=>frag(`uniform sampler2D uT,uW,uSrcT; uniform vec2 uDir; unifor
         void main(){ vec2 tx=uDir/vec2(textureSize(uW,0)), s=vec2(0.); float ws=0.; for(int i=-6;i<=6;i++){ vec2 uv=vUv+tx*float(i)*uRad/6., m; float k=exp(-float(i*i)*.09);
             if(uFirst==1){ float wet=smoothstep(.01,.05,texture(uW,uv).r); m=vec2(wet,wet*texture(uT,uv).a); } else m=texture(uSrcT,uv).rg; s+=m*k; ws+=k; } o=vec4(s/ws,0.,1.); }`);
 
-GE_PROG.water=()=>geProgram(GE_HEAD+`in vec3 vP; in vec2 vQ; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES}
+GE_PROG.water=()=>geProgram(GE_HEAD+`in vec3 vP; in vec2 vQ; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${GE_WAKE}
 ${GE_SEASUN}
         uniform sampler2D uT,uW,uSh,uScene,uPl,uFallM; uniform samplerCube uSkyCube; uniform vec2 uRes; uniform vec3 uWCol; uniform float uAbs,uFoamI,uFoamV,uRefr,uPlanar,uWindK,uShoreF,uLodD,uOcOn; uniform vec3 uRefD;
         vec3 skyRefl(vec3 R){ vec3 c=textureLod(uSkyCube,R,0.).rgb; if(uSkyMode==0){
@@ -840,6 +842,7 @@ ${GE_SEASUN}
           vec2 fl=w.gb+wdir*uWindK*1.3*t.a; float sp=length(w.gb), ph=uTime*.35, p0=fract(ph), p1=fract(ph+.5), bl=abs(p0-.5)*2.;
           vec2 rg=dist<uLodD*2.5?mix(ripG(vP.xz*.9-fl*p0*1.4),ripG(vP.xz*.9-fl*p1*1.4+3.7),bl)*(.25+.5*min(sp,3.))*.45:vec2(0.);
           vec3 n=normalize(mix(vec3(0.,1.,0.),ng,min(fade*1.5,1.))+vec3(-wg.x*oc-rg.x,0.,-wg.y*oc-rg.y)*fade);   /* far off, the mesh's own facets flatten out as the open sea's waves do, so the two match */
+          vec4 wkA=geWk(vQ); n=normalize(n+vec3(-wkA.y,0.,-wkA.z));   /* the wake's ripples and the boat's bow wave */
           float eK=smoothstep(.38,.49,max(abs(uv.x-.5),abs(uv.y-.5))); n=normalize(mix(n,normalize(vec3(-wg.x*fade,1.,-wg.y*fade)),eK));   /* toward the map's edge the water is shaded exactly as the open sea beyond it, so no square shows */
           vec2 ruv=suv+n.xz*uRefr*min(dW*2.,1.)*fade; vec4 sc=texture(uScene,ruv); if(sc.a<dist) sc=texture(uScene,suv);
           float thick=clamp(sc.a-dist,0.,60.)+400.*t.a*smoothstep(.4,.492,max(abs(uv.x-.5),abs(uv.y-.5))); vec3 T=exp(-thick*uAbs*vec3(1.,.22,.12));   /* toward the edge of the map the sea deepens to open ocean, the colour the planet's sea continues with */
@@ -870,6 +873,7 @@ ${GE_SEASUN}
           float pat=mix(foamPat(vP.xz*.55-fl*p0*1.2),foamPat(vP.xz*.55-fl*p1*1.2+2.1),bl);
           float streak=smoothstep(.25,.6,noise(vec3(vP.xz*2.5,vP.y*.6+uTime*3.)));
           float foam=clamp((fShore*(.45+.85*pat)+fFlow*mix(.35+.9*pat,.5+.6*streak,fall)+(cap*(.35+.9*foamPat(vP.xz*1.6-fl*p0))+wstr*pat))*uFoamI,0.,1.)*(1.-eK);
+          { float cw=clamp(wkA.w*2.2+.08,0.,1.6)*step(.004,wkA.w), pw=noise(vec3(vP.xz*.9,uTime*.2))*.6+noise(vec3(vP.xz*2.3+5.,uTime*.35))*.4; foam=max(foam,smoothstep(1.-cw,1.42-cw,pw+.1)*(1.-eK)); }   /* the wake's lacy foam trail, the FFT ocean's way: the cover thresholds a foam pattern */
           col=mix(col,(uSunC*(.25+.75*shd)*max(uSunL.y*.8+.2,0.)*.32+uAmbS*.9)*uExp,foam);
           bool und=uEye.y<vP.y-.01;
           if(und){   /* seen from below (sea-state-ocean's underside): the sky through Snell's window, total internal reflection outside it, foam as a pale underside */
@@ -903,7 +907,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='134';   /* stamped by tools/release.py */
+const PE_VERSION='135';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -5330,8 +5334,8 @@ void main(){
 const SEAW_QUAL={'Extra Low':{N:160,dx:.85,P:5,hz:30},'Low':{N:160,dx:.85,P:5,hz:30},'Medium':{N:192,dx:.72,P:5,hz:30},'High':{N:256,dx:.6,P:6,hz:60},'Extra High':{N:320,dx:.55,P:6,hz:60},'Super':{N:320,dx:.55,P:6,hz:60}};
 class SeaWake extends PESystem {
   static key='wake'; static needs=['boat','sea','tiers'];
-  constructor(){ super('water.wake',{label:'Water: boat wake',file:'sea_wake.js',groups:['Ocean'],isOn:P=>P.seaModel===GE_SEAS[1]&&!!(P.boat||P.camMode===GE_CAM[5])}); this.W=null; this.p=null; this.ran=0; }
-  init(R){ this.R=R; Predator.step('water.wake','the wake behind the boat',function(dt,t,P){ BoatWake.step(dt,P); },97);
+  constructor(){ super('water.wake',{label:'Water: boat wake',file:'sea_wake.js',groups:['Ocean'],isOn:P=>!!(P.boat||P.camMode===GE_CAM[5])}); this.W=null; this.p=null; this.ran=0; }
+  init(R){ this.R=R; Predator.uniforms(this.name,3,()=>this.shared()); Predator.step('water.wake','the wake behind the boat',function(dt,t,P){ BoatWake.step(dt,P); },97);
     Predator.freshIf('water.wake',()=>{ BoatWake.clear(); });   /* a repeatable shot starts from flat water */
     GE.wake=()=>BoatWake.report(); }
   /* Lattice kernel for G(k) = k^2/sqrt(k^2 + k0^2) * exp(-s k^2): deep-water dispersion (omega^2 = g|k|) for the short and middle wavelengths, rolling over to a finite
@@ -5353,7 +5357,7 @@ class SeaWake extends PESystem {
   free(){ const W=this.W; if(!W) return; [...W.st,W.der].forEach(t=>gl.deleteTexture(t)); [...W.fbo,W.derFbo].forEach(f=>gl.deleteFramebuffer(f)); this.W=null; }
   clear(){ const W=this.W; if(!W) return; for(const f of [...W.fbo,W.derFbo]){ gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.viewport(0,0,W.N,W.N); gl.clearBufferfv(gl.COLOR,0,[0,0,0,0]); } gl.bindFramebuffer(gl.FRAMEBUFFER,null); W.placed=false; W.acc=0; }
   /* iWave: dispersive surface waves in a window that follows the boat; the hull is a moving pressure patch. Up to 3 fixed steps a frame, then the slopes for the surface. */
-  step(dt,P){ const B=this.R.boat; if(!(P.seaModel===GE_SEAS[1]&&B.on&&B.ready)){ if(this.W) this.free(); return; }
+  step(dt,P){ const B=this.R.boat; if(!(B.on&&B.ready)){ if(this.W) this.free(); return; }
     const Q=SEAW_QUAL[this.R.tiers.now]||SEAW_QUAL.Medium; let W=this.W; if(!W||W.N!==Q.N||W.P!==Q.P||W.dx!==Q.dx) W=this.alloc(Q.N,Q.dx,Q.P);
     const f=seabQrot(B.q,[0,0,1]), fl=Math.hypot(f[0],f[2])||1, fx=f[0]/fl, fz=f[2]/fl, l=seabQrot(B.q,[1,0,0]), ll=Math.hypot(l[0],l[2])||1;
     const L=W.N*W.dx, ox=Math.round((B.pos[0]-fx*L*.2)/W.dx-W.N/2), oz=Math.round((B.pos[2]-fz*L*.2)/W.dx-W.N/2); if(!W.placed){ W.ox=ox; W.oz=oz; W.placed=true; }
@@ -5368,6 +5372,8 @@ class SeaWake extends PESystem {
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,W.der); gl.generateMipmap(gl.TEXTURE_2D); gl.bindTexture(gl.TEXTURE_2D,null); }
     gl.bindFramebuffer(gl.FRAMEBUFFER,null); }
   /* what the ocean surface reads: (height, slope x, slope z, foam) and the window (x0, z0, size, on) */
+  /* the shared uniforms: the engine sea's water pass reads the wake from U */
+  shared(){ const k=this.uniforms(); return {uWkT:{tex:k?k.tex:FXR.refl.dummy2D().tex},uWkR:k?k.rect:[0,0,1,0]}; }
   uniforms(){ const W=this.W; return W&&W.placed?{tex:W.der,rect:[W.ox*W.dx,W.oz*W.dx,W.N*W.dx,1]}:null; }
   report(){ const W=this.W; return W?{on:true,cells:W.N,cell:W.dx,window:+(W.N*W.dx).toFixed(1),steps:this.ran,at:[W.ox*W.dx,W.oz*W.dx]}:{on:false,steps:this.ran}; }
 }

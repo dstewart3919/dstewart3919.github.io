@@ -6,7 +6,7 @@ Predator Engine system folder. Files in build order (engine/manifest.json). Gene
 water: the part of  that belongs to this system
 
 
-## `shaders.js` (11 KB)
+## `shaders.js` (12 KB)
 water: the part of  that belongs to this system
 
 
@@ -109,8 +109,9 @@ water: the part of  that belongs to this system
 - `free()` 
 - `clear()` 
 - `step(dt,P)` 
-- `uniforms()` 
-- `report()` — what the ocean surface reads: (height, slope x, slope z, foam) and the window (x0, z0, size, on)
+- `shared()` — what the ocean surface reads: (height, slope x, slope z, foam) and the window (x0, z0, size, on)
+- `uniforms()` — the shared uniforms: the engine sea's water pass reads the wake from U
+- `report()` 
 
 ## `ocean_surface.js` (41 KB)
 water: the part of  that belongs to this system
