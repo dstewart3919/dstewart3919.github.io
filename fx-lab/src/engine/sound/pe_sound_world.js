@@ -36,7 +36,7 @@ class SoundWorld extends PESystem { static key='soundworld'; static needs=['soun
     const V=this.R.vehicles, C=V&&V.sim; const carOn=!!(C&&V.car&&C.pos&&V.isOn(P)); this.keep('car',carOn,'engine',carOn?{at:C.pos,vel:C.vel||[0,0,0],r:160,gain:.75,rate:.55+Math.min(1.6,Math.abs(C.v||0)/38)}:{});
     const Bs=this.R.boat, B=Bs; const boatOn=!!(Bs&&Bs.on&&B&&B.pos); this.keep('boat',boatOn,'jet',boatOn?{at:B.pos,vel:B.v||[0,0,0],r:150,gain:.25+Math.min(.65,Math.abs(B.throttle||0)*.6),rate:.7+Math.min(.9,Math.abs(B.throttle||0)*.6+Math.hypot(...(B.v||[0,0,0]))/40)}:{});
     /* the effect object: fire crackles, electricity hums */
-    const O=G.orb, ofx=P.orbFx, live=!!(O&&O.c&&ofx&&ofx!==GE_ORBFX_OFF); const fire=live&&/fire|flame|lava|ember|torch|burn|inferno|magma/i.test(ofx), zap=live&&!fire&&/plasma|lightning|electric|arc|spark|tesla|energy/i.test(ofx), sz=O&&O.s||1;
+    const O=G.orb, ofx=P.orbFx, live=!!(O&&O.c&&ofx&&ofx!==GE_ORBFX_OFF&&P.onEffect!==false); const fire=live&&/fire|flame|lava|ember|torch|burn|inferno|magma/i.test(ofx), zap=live&&!fire&&/plasma|lightning|electric|arc|spark|tesla|energy/i.test(ofx), sz=O&&O.s||1;
     this.keep('fx_fire',fire,'crackle',fire?{at:O.c,r:Math.min(220,sz*6+40),gain:.8,noOcc:true}:{}); this.keep('fx_zap',zap,'hum',zap?{at:O.c,r:Math.min(180,sz*5+30),gain:.5,noOcc:true,rate:.95+.05*Math.sin(this.R.engine.time||0)}:{});
     /* life: chirps near the bird flocks, a buoy bell now and then */
     const F=this.R.fauna; this.chirpT-=dt; if(F&&F.out&&this.chirpT<=0){ this.chirpT=.6+Math.random()*1.4; const birds=F.out.filter(f=>f.kind===0); if(birds.length){ const f=birds[(Math.random()*birds.length)|0];

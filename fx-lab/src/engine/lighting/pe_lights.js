@@ -41,7 +41,7 @@ class LightManager extends PESystem { static key='lights'; static needs=[];
     const V=this.R.vehicles, C=V&&V.sim, car=V&&V.car;
     if(C&&car&&C.f&&V.isOn(P)){ const f=C.f,u=C.u,l=C.l, base=[0,1,2].map(i=>C.pos[i]+f[i]*2.1+u[i]*.75), d=[0,1,2].map(i=>f[i]-u[i]*.08), pw=520*k*(.15+.85*dark);
       this.put('vehicles',[-1,1].map(s=>({type:'spot',mode:'forward',p:[0,1,2].map(i=>base[i]+l[i]*.72*s),c:[pw,pw*.95,pw*.82],r:45,d,cone:Math.cos(.42),sprite:.18}))); } else this.put('vehicles',null);
-    const O=G.orb, ofx=P.orbFx; if(O&&O.c&&ofx&&ofx!==GE_ORBFX_OFF&&P.orbLight!==false){ const E=GE_ORBFX.find(e=>e.name===ofx), fiery=/fire|flame|lava|ember|plasma|torch|burn|inferno|magma|sun|spark|lightning|electric|arc/i.test(ofx);
+    const O=G.orb, ofx=P.orbFx; if(O&&O.c&&ofx&&ofx!==GE_ORBFX_OFF&&P.orbLight!==false&&P.onEffect!==false){ const E=GE_ORBFX.find(e=>e.name===ofx), fiery=/fire|flame|lava|ember|plasma|torch|burn|inferno|magma|sun|spark|lightning|electric|arc/i.test(ofx);
       if(E&&(E.blend==='add'||fiery)){ const c=hex2lin(P.orbColA||'#ffb070'), fl=fiery?.78+.22*Math.sin(t*17.3)*Math.sin(t*7.1+1.3)+.08*Math.sin(t*31.7):1, s=O.s||1, pw=40*s*(P.orbGlow??1)*fl*k*(.3+.7*dark);
         this.put('effects',[{p:O.c,c:[c[0]*pw,c[1]*pw,c[2]*pw],r:s*9+6,sprite:0}]); } else this.put('effects',null); } else this.put('effects',null);
     const pr=this.R.props, st=pr&&pr.st;

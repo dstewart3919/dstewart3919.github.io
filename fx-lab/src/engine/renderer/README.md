@@ -81,7 +81,7 @@ renderer: the part of  that belongs to this system
 - `finish(f)` 
 - `report()` 
 
-## `pe_costs.js` (5 KB)
+## `pe_costs.js` (6 KB)
 renderer: the part of  that belongs to this system
 
 - `constructor()` 
@@ -90,6 +90,15 @@ renderer: the part of  that belongs to this system
 - `frame(G,P,dt)` 
 - `next(R)` 
 - `line()` 
+
+## `pe_post.js` (9 KB)
+renderer: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `progs()` 
+- `size(w,h)` 
+- `run(src,P,t,light)` 
 
 ## `pe_grade.js` (4 KB)
 renderer: the part of  that belongs to this system
