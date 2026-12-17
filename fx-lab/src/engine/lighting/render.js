@@ -3,7 +3,16 @@ Object.assign(GameEngine,{
   /* pass 'sun shadow cascades' (lighting) */
   passShadows(X){ const {P,N,D,geoOn,F,wk,NC,csm,G0,plants,SU}=X; /* footprints: this frame's prints and their settling (ge_prints.js) */
     gl.bindFramebuffer(gl.FRAMEBUFFER,this.atlas.fb); gl.viewport(0,0,2048,2048); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.enable(gl.SCISSOR_TEST); if(!this.shC) this.shC=[]; F.shDrawn=0; F.spSh=0;
-    for(let i=0;i<NC&&geoOn;i++){ const iv=F.shInt[i]; if(this.shC[i]&&iv>1&&(this.frameN+i)%iv!==0) continue;   /* cached cascade: keep the matrix it was drawn with */
+    /* when a cascade is redrawn (setting shadowPolicy): the nearest one every frame, so the trees close by sway in the wind; the far ones stay baked until the sun
+       moves or the camera has gone a fifth of their reach from where they were drawn; while the camera moves fast (riding the car) even the nearest one stays baked,
+       until it too would no longer cover the view. Off: the performance director's fixed intervals, as before. */
+    const pol=P.shadowPolicy!==false, eye=X.eye||[0,0,0], Ls=X.L||[0,1,0], SS=this.shS||(this.shS=[]), le=this.shEye||eye, dtF=Math.max(this.lastDt||.016,.004);
+    const spd=Math.hypot(eye[0]-le[0],eye[1]-le[1],eye[2]-le[2])/dtF; this.shEye=eye.slice(); this.shSpd=spd; const fast=spd>(P.shadowFastV??20);
+    for(let i=0;i<NC&&geoOn;i++){ const iv=F.shInt[i];
+      if(pol&&this.shC[i]&&SS[i]){ const s=SS[i], moved=Math.hypot(eye[0]-s.e[0],eye[1]-s.e[1],eye[2]-s.e[2]), reach=(csm.splits[i]||200)*.2, sunMoved=1-(Ls[0]*s.L[0]+Ls[1]*s.L[1]+Ls[2]*s.L[2])>2e-6;
+        const must=moved>reach||sunMoved||(F.shForce&&F.shForce>0); if(!must&&!(i===0&&!fast)) { F.shBaked=(F.shBaked||0)+1; continue; } }
+      else if(this.shC[i]&&iv>1&&(this.frameN+i)%iv!==0) continue;   /* cached cascade: keep the matrix it was drawn with */
+      SS[i]={e:eye.slice(),L:[Ls[0],Ls[1],Ls[2]]};
       this.shC[i]=csm.mats[i]; this.atlas.tile(i); gl.scissor((i%2)*1024,(i>>1)*1024,1024,1024); gl.clear(gl.DEPTH_BUFFER_BIT); const ss=F.stride>=2?4:2, M2=Math.floor((N-1)/ss);
       geUse(this.p.tDepth,{...G0(),uVP:csm.mats[i],uStride:{i:ss},uBendR:0,uBL:{u4:ZBL}}); gl.bindVertexArray(emptyVAO); { const spl=FXR.planes(csm.mats[i]); this.gridDraw(ss,this.bucketsVis(spl,1)); if(P.shadowCull!==false) F.shPl=(F.shPl||0)+geVegShadowCull(GameEngine,spl); plants(true,{uVP:csm.mats[i],uTime:this.time,uWindK:wk,uWind:P.wind*D},false); this.objDraw(true,{uVP:csm.mats[i]},spl); this.propsDraw(P,{uVP:csm.mats[i]},true); this.vehDraw(P,{uVP:csm.mats[i]},true,i); if(typeof Boat!=='undefined') Boat.draw(this,P,{uVP:csm.mats[i]},true,i); } F.shDrawn++; }
     /* the spot light's shadow: a perspective depth map from the light, in the atlas's fourth tile (free while the sun uses three cascades or fewer). Casters: the plants' shadow set
