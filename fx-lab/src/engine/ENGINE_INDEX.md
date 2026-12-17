@@ -860,7 +860,7 @@ Top-level names: `GRP`, `GR_D2R`
 - `choose(C,force)` 
 - `event(t)` 
 - `update(dt,C)` 
-- `rigsBuild()` 
+- `rigsBuild()` — the car camera rigs (v131): a part of the camera system; its own state (rigCur, rigs, rigEl, rigLabel, rigCtx,
 - `rigsRemount()` 
 - `rigsTrack()` 
 - `rigsFalls()` 
