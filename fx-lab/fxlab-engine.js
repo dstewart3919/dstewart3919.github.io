@@ -902,7 +902,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='130';   /* stamped by tools/release.py */
+const PE_VERSION='131';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -4033,38 +4033,39 @@ class EntitySystem extends PESystem { static key='entities'; static needs=[];
 Predator.forward('entities',{"objSdf": "objSdf", "objBuild": "objBuild", "objUpdate": "objUpdate", "objDraw": "objDraw"});   /* the engine's old method names, usable from load (see Predator.forward) */
 
 /* Predator Engine · camera · from new_effects67.js (split by system in v99) */
-Object.assign(GameEngine,{
+/* camera modes and the free-flight camera (v131): a part of the camera system; its own state (fly, _n3) lives in the system, everything else is reached through the engine (this.G) */
+Predator.part("camera",{fields:["fly", "_n3"],methods:{
   /* camera modes: 0 orbit, 1 pill from behind, 2 through the pill's eyes, 3 free flight. A double tap steps to the next one. */
-  playCycle(P){ P.camMode=GE_CAM[(Math.max(0,GE_CAM.indexOf(P.camMode))+1)%GE_CAM.length]; this.playSync(P); if(typeof refresh==='function'){ refresh(['camMode']); save(); } },
-  playToggle(P){ P.camMode=P.camMode===GE_CAM[0]?GE_CAM[1]:GE_CAM[0]; this.playSync(P); if(typeof refresh==='function'){ refresh(['camMode']); save(); } },
+  playCycle(P){ P.camMode=GE_CAM[(Math.max(0,GE_CAM.indexOf(P.camMode))+1)%GE_CAM.length]; this.G.playSync(P); if(typeof refresh==='function'){ refresh(['camMode']); save(); } },
+  playToggle(P){ P.camMode=P.camMode===GE_CAM[0]?GE_CAM[1]:GE_CAM[0]; this.G.playSync(P); if(typeof refresh==='function'){ refresh(['camMode']); save(); } },
   /* Free flight, as in Cloud Lab 3D (after Cloud Surfing): always moving forward, a drag or the stick steers, pitch climbs and dives, the view banks into a turn.
      It starts from wherever the camera was looking. Speeds are in this world's metres, so the island is about half a minute across at the starting speed. */
-  flyStart(){ const e=this.eye||[0,80,this.S*.6], f=this.cam?this.cam.f:[0,-.2,-1], g=Math.max(this.hAt(e[0],e[2]),this.baseWater?0:-1e9)+3, o=this.fly;
+  flyStart(){ const e=this.G.eye||[0,80,this.G.S*.6], f=this.G.cam?this.G.cam.f:[0,-.2,-1], g=Math.max(this.G.hAt(e[0],e[2]),this.G.baseWater?0:-1e9)+3, o=this.fly;
     const low=e[1]<g+8;   /* leaving the pill: take off from just above the grass, nose a little up */
     this.fly={x:e[0],y:low?g+8:e[1],z:e[2],yaw:Math.atan2(f[0],f[2]),pitch:low?Math.max(.12,Math.asin(clamp(f[1],-1,1))):clamp(Math.asin(clamp(f[1],-1,1)),-1.2,1.2),roll:0,yawV:0,pitchV:0,speed:o?Math.min(o.speed,60):30}; },
-  flyStep(dt,P){ const F=this.fly, Y=this.ply, K=Y.keys; if(!F) return; dt=Math.min(dt,.05);
+  flyStep(dt,P){ const F=this.fly, Y=this.G.ply, K=Y.keys; if(!F) return; dt=Math.min(dt,.05);
     const kx=(K.has('KeyD')||K.has('ArrowRight')?1:0)-(K.has('KeyA')||K.has('ArrowLeft')?1:0)+Y.stick[0], ky=(K.has('ArrowUp')?1:0)-(K.has('ArrowDown')?1:0)+Y.stick[1]; F.yawV-=kx*dt*2.4; F.pitchV+=ky*dt*1.6;
     const thr=(Y.fast||K.has('KeyW')?1:0)-(Y.slow||K.has('KeyS')?1:0); if(thr) F.speed=clamp((F.speed+4)*Math.exp(thr*dt*1.2)-4,0,400);
     F.yaw+=F.yawV*dt; F.pitch=clamp(F.pitch+F.pitchV*dt,-1.45,1.45); F.roll+=((-F.yawV*.42)-F.roll)*Math.min(1,dt*2.5); const damp=Math.exp(-dt*3.2); F.yawV*=damp; F.pitchV*=damp;
-    const cp=Math.cos(F.pitch), lim=this.S*12; F.x=clamp(F.x+Math.sin(F.yaw)*cp*F.speed*dt,-lim,lim); F.y+=Math.sin(F.pitch)*F.speed*dt; F.z=clamp(F.z+Math.cos(F.yaw)*cp*F.speed*dt,-lim,lim);
+    const cp=Math.cos(F.pitch), lim=this.G.S*12; F.x=clamp(F.x+Math.sin(F.yaw)*cp*F.speed*dt,-lim,lim); F.y+=Math.sin(F.pitch)*F.speed*dt; F.z=clamp(F.z+Math.cos(F.yaw)*cp*F.speed*dt,-lim,lim);
     /* a floating camera (the waterline view): it rides the water at a set height above it, as the sea demo's waterline view does, until it is flown away */
-    if(F.float!=null){ if(F.speed>.5||Math.abs(ky)>.2) F.float=null; else { const lv=this.waterAt(F.x,F.z); if(lv>-1e6){ const snap=!!this.cap||(typeof FXHost!=='undefined'&&FXHost.held&&FXHost.held()); F.y=snap?lv+F.float:F.y+(lv+F.float-F.y)*(1-Math.exp(-dt*12)); } } }   /* a repeatable shot sits exactly at the float height (the eased height would depend on when earlier sea reads came back) */
-    const g=P.flyDive!==false?this.hAt(F.x,F.z)+1.5:Math.max(this.hAt(F.x,F.z),this.waterAt(F.x,F.z),this.baseWater?0:-1e9)+2; if(F.y<g){ F.y=g; if(F.pitch<0) F.pitch*=Math.exp(-dt*5); }   /* skims the ground and the sea instead of passing through */
+    if(F.float!=null){ if(F.speed>.5||Math.abs(ky)>.2) F.float=null; else { const lv=this.G.waterAt(F.x,F.z); if(lv>-1e6){ const snap=!!this.G.cap||(typeof FXHost!=='undefined'&&FXHost.held&&FXHost.held()); F.y=snap?lv+F.float:F.y+(lv+F.float-F.y)*(1-Math.exp(-dt*12)); } } }   /* a repeatable shot sits exactly at the float height (the eased height would depend on when earlier sea reads came back) */
+    const g=P.flyDive!==false?this.G.hAt(F.x,F.z)+1.5:Math.max(this.G.hAt(F.x,F.z),this.G.waterAt(F.x,F.z),this.G.baseWater?0:-1e9)+2; if(F.y<g){ F.y=g; if(F.pitch<0) F.pitch*=Math.exp(-dt*5); }   /* skims the ground and the sea instead of passing through */
     F.y=Math.min(F.y,P.planet?P.planetR*3000:9000); },
   /* in player mode the rest of the engine sees a short camera distance, so detail levels, depth range and mesh density follow the pill, not the orbit sliders */
-  playView(P){ const Y=this.ply; if(!Y||!(Y.on||Y.fly)) return P; const Q=Object.create(P);
-    if(Y.fly&&this.fly){ const F=this.fly, agl=F.y-Math.max(this.hAt(F.x,F.z),this.baseWater?0:-1e9); Q.camDist=clamp(agl*1.3+4,6,1e6); Q.pitch=clamp(-F.pitch*57.3,4,80); Q.tx=F.x; Q.tz=F.z; return Q; } Q.camDist=Y.fp?3:Y.camD+1; Q.pitch=Y.fp?clamp(-Y.fpPitch*57.3,4,80):clamp(Y.pitch*57.3,4,80); Q.tx=Y.pos[0]; Q.tz=Y.pos[2]; return Q; },
-  playCam(P,eye,ta){ const Y=this.ply; this.camUp=null; if(Y&&Y.fly&&this.fly){ const F=this.fly, cp=Math.cos(F.pitch), f=[Math.sin(F.yaw)*cp,Math.sin(F.pitch),Math.cos(F.yaw)*cp], rl=Math.hypot(f[0],f[2])||1e-6, r=[-f[2]/rl,0,f[0]/rl], u=[r[1]*f[2]-r[2]*f[1],r[2]*f[0]-r[0]*f[2],r[0]*f[1]-r[1]*f[0]], cb=Math.cos(F.roll), sb=Math.sin(F.roll);
-      eye[0]=F.x; eye[1]=F.y; eye[2]=F.z; ta[0]=F.x+f[0]; ta[1]=F.y+f[1]; ta[2]=F.z+f[2]; this.camUp=[u[0]*cb+r[0]*sb,u[1]*cb+r[1]*sb,u[2]*cb+r[2]*sb]; return; }   /* the up direction leans into the turn */
+  playView(P){ const Y=this.G.ply; if(!Y||!(Y.on||Y.fly)) return P; const Q=Object.create(P);
+    if(Y.fly&&this.fly){ const F=this.fly, agl=F.y-Math.max(this.G.hAt(F.x,F.z),this.G.baseWater?0:-1e9); Q.camDist=clamp(agl*1.3+4,6,1e6); Q.pitch=clamp(-F.pitch*57.3,4,80); Q.tx=F.x; Q.tz=F.z; return Q; } Q.camDist=Y.fp?3:Y.camD+1; Q.pitch=Y.fp?clamp(-Y.fpPitch*57.3,4,80):clamp(Y.pitch*57.3,4,80); Q.tx=Y.pos[0]; Q.tz=Y.pos[2]; return Q; },
+  playCam(P,eye,ta){ const Y=this.G.ply; this.G.camUp=null; if(Y&&Y.fly&&this.fly){ const F=this.fly, cp=Math.cos(F.pitch), f=[Math.sin(F.yaw)*cp,Math.sin(F.pitch),Math.cos(F.yaw)*cp], rl=Math.hypot(f[0],f[2])||1e-6, r=[-f[2]/rl,0,f[0]/rl], u=[r[1]*f[2]-r[2]*f[1],r[2]*f[0]-r[0]*f[2],r[0]*f[1]-r[1]*f[0]], cb=Math.cos(F.roll), sb=Math.sin(F.roll);
+      eye[0]=F.x; eye[1]=F.y; eye[2]=F.z; ta[0]=F.x+f[0]; ta[1]=F.y+f[1]; ta[2]=F.z+f[2]; this.G.camUp=[u[0]*cb+r[0]*sb,u[1]*cb+r[1]*sb,u[2]*cb+r[2]*sb]; return; }   /* the up direction leans into the turn */
     if(!Y||!Y.on) return; const p=Y.pos, fx=-Math.sin(Y.yaw), fz=-Math.cos(Y.yaw);
     if(Y.fp){ const ce=Math.cos(Y.fpPitch); eye[0]=p[0]+fx*.05; eye[1]=p[1]+GP_HALF+GP_R*.35; eye[2]=p[2]+fz*.05; ta[0]=eye[0]+fx*ce; ta[1]=eye[1]+Math.sin(Y.fpPitch); ta[2]=eye[2]+fz*ce; return; }
     const sp=Math.sin(Y.pitch), cp=Math.cos(Y.pitch), fy=p[1]+.55, N3=this._n3||(this._n3=[0,0,0]); let d=Y.camD; ta[0]=p[0]; ta[1]=fy; ta[2]=p[2];
-    for(let it=0;it<10&&d>.8;it++){ const ex=p[0]-fx*d*cp, ey=fy+d*sp, ez=p[2]-fz*d*cp; let ok=ey>Math.max(this.hAt(ex,ez),Y.swim&&Y.depth>.3?-1e9:this.waterAt(ex,ez))+.3;   /* pull in until the camera clears the ground, the water (unless the pill has dived: then it follows it under) and any object */
-      if(ok&&this.ob){ const O=this.ob, m=Spatial.box('object',[ex-.3,ey-.3,ez-.3],[ex+.3,ey+.3,ez+.3],O.ids); for(let q=0;q<m;q++) if(this.objSdf(O.list[O.ids[q]],ex,ey,ez,N3)<.3){ ok=false; break; } }
+    for(let it=0;it<10&&d>.8;it++){ const ex=p[0]-fx*d*cp, ey=fy+d*sp, ez=p[2]-fz*d*cp; let ok=ey>Math.max(this.G.hAt(ex,ez),Y.swim&&Y.depth>.3?-1e9:this.G.waterAt(ex,ez))+.3;   /* pull in until the camera clears the ground, the water (unless the pill has dived: then it follows it under) and any object */
+      if(ok&&this.G.ob){ const O=this.G.ob, m=Spatial.box('object',[ex-.3,ey-.3,ez-.3],[ex+.3,ey+.3,ez+.3],O.ids); for(let q=0;q<m;q++) if(this.G.objSdf(O.list[O.ids[q]],ex,ey,ez,N3)<.3){ ok=false; break; } }
       if(ok) break; d*=.8; }
     eye[0]=p[0]-fx*d*cp; eye[1]=fy+d*sp; eye[2]=p[2]-fz*d*cp;
-    if(Y.swim&&Y.depth>.3){ const w=this.waterAt(eye[0],eye[2]); if(p[1]+GP_HALF+GP_R<w-.25&&eye[1]>w-.45) eye[1]=Math.max(w-.45,this.hAt(eye[0],eye[2])+.3); } }
-});
+    if(Y.swim&&Y.depth>.3){ const w=this.G.waterAt(eye[0],eye[2]); if(p[1]+GP_HALF+GP_R<w-.25&&eye[1]>w-.45) eye[1]=Math.max(w-.45,this.G.hAt(eye[0],eye[2])+.3); } }
+}});
 
 /* Predator Engine · physics · from new_effects67.js (split by system in v99) */
 Predator.part('physics',{fields:["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_v3"],methods:{
@@ -4601,37 +4602,38 @@ class GRDirector extends GRRig{ constructor(by){ super('director','Director','Au
     const r=this.sub; this.pos=r.pos; this.f=r.f; this.u=r.u; this.fov=r.fov; this.interior=r.interior; this.label=r.name+(r.label?' · '+r.label:''); } }
 
 
-Object.assign(GameEngine,{
-  rigsBuild(){ const K=this.car.K, list=[]; for(const m of grMountDefs(K)) list.push(new GRMount(m));
+/* the car camera rigs (v131): a part of the camera system; its own state (rigCur, rigs, rigEl, rigLabel, rigCtx, rigsReady, _rigSub, _joltSub) lives in the system, everything else is reached through the engine (this.G) */
+Predator.part("camera",{fields:["rigCur", "rigs", "rigEl", "rigLabel", "rigCtx", "rigsReady", "_rigSub", "_joltSub"],methods:{
+  rigsBuild(){ const K=this.G.car.K, list=[]; for(const m of grMountDefs(K)) list.push(new GRMount(m));
     list.push(new GRChase('chase','Chase','The standard third-person spring arm',{dist:6.2,h:1.9,lag:4.2,yawLag:3.5,ahead:3,fov:62,sf:9,shake:.4}),new GRChase('chaseFar','Far chase','Further back and higher, steadier',{dist:12.5,h:3.8,lag:2.6,yawLag:2.2,ahead:6,fov:52,sf:5,shake:.25}));
     list.push(new GRLoose(),new GRLeft(),new GRDrone(),new GRHeli(),new GROrbit(),new GRRail(),new GRTV(),new GRDolly(),new GRTop(),new GRFallsTV(),new GRFlyby());
     const by={}; list.forEach(r=>by[r.id]=r); const d=new GRDirector(by); list.unshift(d); by.director=d; this.rigs={list,by};
-    const E=this.events; if(!this._rigSub){ this._rigSub=true; for(const [n,t] of [['vehicle.jump','jump'],['vehicle.land','land'],['vehicle.spin','spin'],['vehicle.spinEnd','spinEnd']]) E.on(n,()=>{ if(!this.rigs) return; for(const r of this.rigs.list) r.event(t); }); }
-    this.rigsTrack(); this.rigCur=null; },
-  rigsRemount(){ if(!this.rigs) return; for(const m of grMountDefs(this.car.K)){ const r=this.rigs.by[m[0]], fresh=new GRMount(m); r.def=fresh.def; r.params=fresh.params; Object.assign(r.v,fresh.def); } },
+    const E=this.G.events; if(!this._rigSub){ this._rigSub=true; for(const [n,t] of [['vehicle.jump','jump'],['vehicle.land','land'],['vehicle.spin','spin'],['vehicle.spinEnd','spinEnd']]) E.on(n,()=>{ if(!this.rigs) return; for(const r of this.rigs.list) r.event(t); }); }
+    this.G.rigsTrack(); this.rigCur=null; },
+  rigsRemount(){ if(!this.rigs) return; for(const m of grMountDefs(this.G.car.K)){ const r=this.rigs.by[m[0]], fresh=new GRMount(m); r.def=fresh.def; r.params=fresh.params; Object.assign(r.v,fresh.def); } },
   /* the track furniture: the flying camera's rail, TV towers on the outside of the bends, the dolly beside the longest straight, and for each fall the road's closest point */
-  rigsTrack(){ const T=this.trk; if(!T||!this.rigs) return; const n=T.n, w=k=>(k%n+n)%n; let cx=0, cz=0; for(let k=0;k<n;k++){ cx+=T.X[k]; cz+=T.Z[k]; } cx/=n; cz/=n;
+  rigsTrack(){ const T=this.G.trk; if(!T||!this.rigs) return; const n=T.n, w=k=>(k%n+n)%n; let cx=0, cz=0; for(let k=0;k<n;k++){ cx+=T.X[k]; cz+=T.Z[k]; } cx/=n; cz/=n;
     const side=k=>{ const a=T.yaw[k], lx=Math.cos(a), lz=-Math.sin(a); return (T.X[k]-cx)*lx+(T.Z[k]-cz)*lz>0?1:-1; };   /* +1: the car's left is the outside of the loop */
-    T.railAt=s=>{ const k=w(Math.round(s/T.DS)), a=this.tYaw(s), sg=side(k), lx=Math.cos(a)*sg, lz=-Math.sin(a)*sg, x=this.tf(T.X,s)+lx*15, z=this.tf(T.Z,s)+lz*15, y=this.tf(T.Y,s)+7+4*Math.sin(s/95); return [x,Math.max(y,this.camGround([x,0,z])+4),z]; };
+    T.railAt=s=>{ const k=w(Math.round(s/T.DS)), a=this.G.tYaw(s), sg=side(k), lx=Math.cos(a)*sg, lz=-Math.sin(a)*sg, x=this.G.tf(T.X,s)+lx*15, z=this.G.tf(T.Z,s)+lz*15, y=this.G.tf(T.Y,s)+7+4*Math.sin(s/95); return [x,Math.max(y,this.G.camGround([x,0,z])+4),z]; };
     T.tv=[]; const cnt=Math.max(5,Math.round(T.L/230)); for(let i=0;i<cnt;i++){ let k=Math.round(i*n/cnt); let bk=k, bv=0; for(let d=-25;d<=25;d++){ const q=w(k+d), c=Math.abs(T.kD[q]); if(c>bv){ bv=c; bk=q; } }   /* the tightest bend nearby */
-      const a=T.yaw[bk], sg=-(Math.sign(T.kD[bk])||1), lx=Math.cos(a)*sg, lz=-Math.sin(a)*sg; let x=T.X[bk]+lx*24, z=T.Z[bk]+lz*24; if(this.waterAt(x,z)>this.hAt(x,z)){ x=T.X[bk]-lx*20; z=T.Z[bk]-lz*20; }
-      T.tv.push({s:bk*T.DS,eye:[x,this.camGround([x,0,z])+9,z]}); } T.tv.sort((a,b)=>a.s-b.s);
+      const a=T.yaw[bk], sg=-(Math.sign(T.kD[bk])||1), lx=Math.cos(a)*sg, lz=-Math.sin(a)*sg; let x=T.X[bk]+lx*24, z=T.Z[bk]+lz*24; if(this.G.waterAt(x,z)>this.G.hAt(x,z)){ x=T.X[bk]-lx*20; z=T.Z[bk]-lz*20; }
+      T.tv.push({s:bk*T.DS,eye:[x,this.G.camGround([x,0,z])+9,z]}); } T.tv.sort((a,b)=>a.s-b.s);
     let bs=-1, bl=0; for(let k=0;k<n;k++){ let L=0; while(L<n&&Math.abs(T.kD[w(k+L)])<.004) L++; if(L>bl){ bl=L; bs=k; } }
     if(bl>30){ const k0=w(bs+4), k1=w(bs+bl-4), sg=-side(k0), a=T.yaw[k0], lx=Math.cos(a)*sg*5.6, lz=-Math.sin(a)*sg*5.6;   /* on the shoulder, clear of the plants */ T.dolly={s0:k0*T.DS,s1:(bs+bl-4)*T.DS,a:[T.X[k0]+lx,T.Y[k0],T.Z[k0]+lz],b:[T.X[k1]+lx,T.Y[k1],T.Z[k1]+lz]}; } else T.dolly=null;
-    this.rigsFalls(); },
-  rigsFalls(){ const T=this.trk; if(!T||!this.falls) return; for(const F of this.falls){ let bd=1e18, bk=0; for(let k=0;k<T.n;k++){ const d=(T.X[k]-F.base[0])**2+(T.Z[k]-F.base[2])**2; if(d<bd){ bd=d; bk=k; } }
+    this.G.rigsFalls(); },
+  rigsFalls(){ const T=this.G.trk; if(!T||!this.G.falls) return; for(const F of this.G.falls){ let bd=1e18, bk=0; for(let k=0;k<T.n;k++){ const d=(T.X[k]-F.base[0])**2+(T.Z[k]-F.base[2])**2; if(d<bd){ bd=d; bk=k; } }
       const away=[T.X[bk]-F.base[0],T.Z[bk]-F.base[2]], l=Math.hypot(away[0],away[1])||1; F.road=Math.sqrt(bd)<420?{s:bk*T.DS,p:[T.X[bk],T.Y[bk],T.Z[bk]],away:[away[0]/l,away[1]/l]}:null; } },
-  camGround(p){ return Math.max(this.hAt(p[0],p[2]),this.waterAt(p[0],p[2]),this.baseWater?0:-1e9); },
-  rigsUpdate(dt,P){ if(!this.carOn){ this.rigCur=null; return; } if(!this.rigs) this.rigsBuild(); const C=this.rigCtx||(this.rigCtx={}), S=this.carSim;
-    Object.assign(C,{rnd:()=>geRnd(),sim:S,T:this.trk,t:this.time,falls:this.falls,shakeK:P.rigShake??1,jolt:Math.max(0,(C.jolt||0)-dt*2.5),rail:s=>this.trk.railAt(s),ground:p=>this.camGround(p),floor:(p,h)=>{ const g=this.camGround(p)+h; if(p[1]<g) p[1]=g; return p; }});
-    if(!this._joltSub){ this._joltSub=true; this.events.on('vehicle.land',d=>{ if(this.rigCtx) this.rigCtx.jolt=Math.min(1.5,(d.impact||0)*.12); }); }
-    this.carMats(); C.body=this.car.body; this.rigs.by.director.v.shot=P.shotLen??4.6;
+  camGround(p){ return Math.max(this.G.hAt(p[0],p[2]),this.G.waterAt(p[0],p[2]),this.G.baseWater?0:-1e9); },
+  rigsUpdate(dt,P){ if(!this.G.carOn){ this.rigCur=null; return; } if(!this.rigs) this.G.rigsBuild(); const C=this.rigCtx||(this.rigCtx={}), S=this.G.carSim;
+    Object.assign(C,{rnd:()=>geRnd(),sim:S,T:this.G.trk,t:this.G.time,falls:this.G.falls,shakeK:P.rigShake??1,jolt:Math.max(0,(C.jolt||0)-dt*2.5),rail:s=>this.G.trk.railAt(s),ground:p=>this.G.camGround(p),floor:(p,h)=>{ const g=this.G.camGround(p)+h; if(p[1]<g) p[1]=g; return p; }});
+    if(!this._joltSub){ this._joltSub=true; this.G.events.on('vehicle.land',d=>{ if(this.rigCtx) this.rigCtx.jolt=Math.min(1.5,(d.impact||0)*.12); }); }
+    this.G.carMats(); C.body=this.G.car.body; this.rigs.by.director.v.shot=P.shotLen??4.6;
     if(!this.rigsReady){ this.rigsReady=true; for(const r of this.rigs.list) if(r.kind!=='director') r.reset(C); }
     for(const r of this.rigs.list) if(r.kind!=='director') r.update(dt,C); const d=this.rigs.by.director; d.update(dt,C);
-    const R=this.rigs.list[Math.max(0,GE_RIG_NAMES.indexOf(P.carRig))]||d; if(R!==this.rigCur){ if(R.kind!=='mount'&&R.kind!=='director') R.reset(C); this.rigCur=R; this.rigCutNow(R); }
-    if(R.cutNow||(R===d&&d.cutNow)){ R.cutNow=false; d.cutNow=false; this.rigCutNow(R); } this.rigLabel=R.label||R.name;
-    if(this.rigEl) this.rigUI(P); },
-  rigCutNow(R){ this.taaCut=true; this.events.emit('camera.cut',{rig:R.id,label:R.label||R.name}); },
+    const R=this.rigs.list[Math.max(0,GE_RIG_NAMES.indexOf(P.carRig))]||d; if(R!==this.rigCur){ if(R.kind!=='mount'&&R.kind!=='director') R.reset(C); this.rigCur=R; this.G.rigCutNow(R); }
+    if(R.cutNow||(R===d&&d.cutNow)){ R.cutNow=false; d.cutNow=false; this.G.rigCutNow(R); } this.rigLabel=R.label||R.name;
+    if(this.rigEl) this.G.rigUI(P); },
+  rigCutNow(R){ this.G.taaCut=true; this.G.events.emit('camera.cut',{rig:R.id,label:R.label||R.name}); },
   rigNext(P,d){ const i=GE_RIG_NAMES.indexOf(P.carRig); P.carRig=GE_RIG_NAMES[((i<0?0:i)+d+GE_RIG_NAMES.length)%GE_RIG_NAMES.length]; if(typeof refresh==='function'){ refresh(['carRig']); save(); } },
   /* the on-screen switcher in the car cameras mode: tally, camera number and name, hint; previous, next, director, spin out, back to orbit */
   rigOverlay(on){ const old=document.getElementById('geRigUI'); if(old) old.remove(); this.rigEl=null; if(!on) return; const P=state.game_engine.fx;
@@ -4641,15 +4643,15 @@ Object.assign(GameEngine,{
     head.innerHTML='<span style="width:10px;height:10px;border-radius:50%;background:#ff3b30;box-shadow:0 0 8px #ff3b30;flex:none"></span><span data-n style="background:#ff3b30;border-radius:3px;padding:0 5px;font-variant-numeric:tabular-nums"></span><span data-t style="overflow:hidden;text-overflow:ellipsis"></span>';
     root.appendChild(head); const hint=document.createElement('div'); hint.style.cssText='position:absolute;left:50%;top:94px;transform:translateX(-50%);font:500 12px system-ui,sans-serif;color:rgba(255,255,255,.85);text-shadow:0 1px 3px rgba(0,0,0,.7);white-space:nowrap;max-width:calc(100vw - 24px);overflow:hidden;text-overflow:ellipsis'; root.appendChild(hint);
     const btn=(css,label,fn)=>{ const b=document.createElement('button'); b.type='button'; b.textContent=label; b.style.cssText=pill+'color:#fff;font:600 13px system-ui,sans-serif;'+css; b.addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation(); fn(); }); root.appendChild(b); return b; };
-    btn('left:14px;bottom:118px;width:52px;height:52px;','◀',()=>this.rigNext(P,-1)); btn('left:74px;bottom:118px;width:52px;height:52px;','▶',()=>this.rigNext(P,1));
+    btn('left:14px;bottom:118px;width:52px;height:52px;','◀',()=>this.G.rigNext(P,-1)); btn('left:74px;bottom:118px;width:52px;height:52px;','▶',()=>this.G.rigNext(P,1));
     const dir=btn('right:14px;bottom:118px;height:46px;padding:0 16px;','Director',()=>{ P.carRig=GE_RIG_NAMES[0]; if(typeof refresh==='function'){ refresh(['carRig']); save(); } });
-    btn('right:14px;bottom:172px;height:46px;padding:0 16px;','Spin out',()=>this.carSpin());
-    btn('left:50%;top:14px;transform:translateX(-50%);padding:7px 14px;display:none;','Orbit camera',()=>{ P.camMode=GE_CAM[0]; this.playSync(P); if(typeof refresh==='function'){ refresh(['camMode']); save(); } });
+    btn('right:14px;bottom:172px;height:46px;padding:0 16px;','Spin out',()=>this.G.carSpin());
+    btn('left:50%;top:14px;transform:translateX(-50%);padding:7px 14px;display:none;','Orbit camera',()=>{ P.camMode=GE_CAM[0]; this.G.playSync(P); if(typeof refresh==='function'){ refresh(['camMode']); save(); } });
     this.rigEl={root,n:head.querySelector('[data-n]'),t:head.querySelector('[data-t]'),hint,dir,key:''}; document.body.appendChild(root); },
   rigUI(P){ const E=this.rigEl, i=Math.max(0,GE_RIG_NAMES.indexOf(P.carRig)), R=this.rigCur, D=R&&R.kind==='director'?R.sub:R, k=i+'|'+(R?this.rigLabel:'')+'|'+(D?D.id:''); if(!R||k===E.key) return; E.key=k;
     E.n.textContent='CAM '+String(i+1).padStart(2,'0'); E.t.textContent=R.kind==='director'?'Director · '+this.rigLabel:this.rigLabel; E.hint.textContent=(D&&D.hint)||''; E.dir.style.background=R.kind==='director'?'rgba(255,59,48,.75)':'rgba(14,15,18,.62)'; },
   rigHud(){ const R=this.rigCur; return R?'car camera: '+(R.kind==='director'?'director → ':'')+this.rigLabel+' · '+Math.round(R.fov)+'°':''; },
-});
+}});
 /* the engine's camera follows the live rig: playView reports a short camera distance round the car (detail levels, depth range); playCam places the eye, the aim and the roll */
 { const G=GameEngine, pv=G.playView, pc=G.playCam, ps=G.playSync, zm=G.zoom, ptr=G.pointer;
   G.playView=function(P){ if(P.camMode===GE_CAM[4]&&this.rigCur&&this.carOn){ const Q=Object.create(P), R=this.rigCur, C=this.carSim; Q.camDist=clamp(gr.len(gr.sub(R.pos,C.pos)),3,4000); Q.tx=C.pos[0]; Q.tz=C.pos[2]; Q.pitch=clamp(-Math.asin(clamp(R.f[1],-1,1))/GR_D2R,4,80); Q.fov=clamp(R.fov,3,120);
