@@ -189,7 +189,7 @@ class CarSystem extends PESystem { static key='vehicles'; static needs=[];
           vec3 c=alb*(1.-metal)*(uSunC*nl*sh+amb*ao)+uSunC*sh*nl*ggx(nh,a)*Fh/(4.*lh*lh)+env(R,rough)*Fr*ao*(.55+.45*sh);
           if(cc>0.){ float Fc=.04+.96*pow(1.-nv,5.); c=c*(1.-Fc*cc)+cc*(Fc*env(R,.06)*(.6+.4*sh)+uSunC*sh*nl*ggx(nh,.004)*.04/(4.*lh*lh)); }
           float al=1.; if(m==2){ float Fg=.06+.94*pow(1.-nv,5.); c=alb*.25*(uSunC*nl*sh*.3+amb)+env(R,.02)*Fg; al=uGlassA>0.?mix(uGlassA,1.,Fg):1.; }
-          c+=alb*(1.-metal)*geSpot(vW,n); geGB(n,alb*(1.-metal)+metal*.3); c+=emis; o0=vec4(geFog(c*uExp,-V,dist),min(dist,4.9e4)); if(al<1.) o0=vec4(o0.rgb*al,al); }`,GEV_CAR_VS)));
+          c+=alb*(1.-metal)*geSpot(vW,n); geGB2(n,alb*(1.-metal)+metal*.3,rough); c+=emis; o0=vec4(geFog(c*uExp,-V,dist),min(dist,4.9e4)); if(al<1.) o0=vec4(o0.rgb*al,al); }`,GEV_CAR_VS)));
     const cab=!!(this.G.rigCur&&this.G.rigCur.interior), K=R.K, CI=GM.inv(R.Mc||GM.basis(C.l,C.u,C.f,C.pos));
     geUse(pr,depth?{uVP:U.uVP,uBendR:0,uCarInv:CI}:{...U,uCA:{tex:R.tA||FXR.refl.dummy2D().tex},uCN:{tex:R.tN||FXR.refl.dummy2D().tex},uBrake:C.brake,uCabin:cab?1:0,uCabMin:[-K.glassHalfW-.08,.2,K.glassZ0+.02],uCabMax:[K.glassHalfW+.08,K.glassY0+.14,K.glassZ1-.08],uGlassA:0,uCarInv:CI});
     if(!depth) FXR.refl.bindCube(pr,'uSkyCube',this.G.sky.tex,12);

@@ -14,11 +14,14 @@
      Predator.keep('core',['time','frameN'])             engine fields saved before a repeatable shot and put back after it
      Predator.expose(engine,system,{old:'new'},{...})    old engine names kept working for a system that has moved its state into its own class
      Predator.part('water',{fields,methods})           one file's share of a system spread over several files (made by partClass in main.js)
+     Predator.uniforms('lights',2,X=>({...}))             the system's share of the shared uniform block U, built in passSetup at stage 1, 2 or 3 (its old place in U)
+     Predator.flag('lights',(U,X)=>'NOLAMP'|'')          a shader feature flag the system turns on for the frame (GE_VF: its code is compiled out or in)
+     Predator.uniformReport()                            which system gives which shared uniforms (GE.uniforms())
      Predator.report(P)                                  every system with its steps, jobs, passes, and (debug on) the time its steps and jobs took last frame
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='122';   /* stamped by tools/release.py */
+const PE_VERSION='123';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -28,6 +31,12 @@ class PECore {
   constructor(){ this.systems=new Map(); this.steps=[]; this.jobs=[]; this.passes=[]; this.busyFns=[]; this.freshFns=[]; this.kept=[]; this.lastJob=null; this.jobMs=0; }
   system(name,def){ let s=this.systems.get(name); if(!s){ s=def instanceof PESystem?def:new PESystem(name,def||{}); this.systems.set(name,s); } else if(def&&!(def instanceof PESystem)) s.declare(def); return s; }
   _add(list,e){ list.push(e); list.sort((a,b)=>a.at-b.at); return e; }
+  /* shared uniforms: each system hands over its own part of the block every pass reads; the renderer only merges them (stage = place in the block, later wins) */
+  uniforms(sys,stage,fn){ const u=(this.uni||(this.uni=[])); u.push({sys:this.system(sys),stage,fn,ks:new Set()}); u.sort((a,b)=>a.stage-b.stage); return fn; }
+  shared(host,X,stage){ const out={}; if(this.uni) for(const u of this.uni){ if(u.stage!==stage) continue; const r=u.fn.call(host,X); if(r){ Object.assign(out,r); for(const k in r) u.ks.add(k); } } return out; }
+  flag(sys,fn){ (this.flagFns||(this.flagFns=[])).push({sys:this.system(sys),fn}); return fn; }
+  flags(host,U,X){ const o=[]; if(this.flagFns) for(const f of this.flagFns){ const v=f.fn.call(host,U,X); if(v) o.push(v); } return o; }
+  uniformReport(){ return {uniforms:(this.uni||[]).map(u=>({system:u.sys.name,stage:u.stage,uniforms:[...u.ks]})),flags:(this.flagFns||[]).map(f=>f.sys.name)}; }
   step(sys,name,fn,at){ const s=this.system(sys); s.steps.push(name); return this._add(this.steps,{sys:s,name,fn,at:at??(this.steps.length+1)*10}); }
   job(sys,name,fn,at){ const s=this.system(sys); s.jobs.push(name); return this._add(this.jobs,{sys:s,name,fn,at:at??(this.jobs.length+1)*10}); }
   pass(def){ const s=this.system(def.sys); s.passes.push(def.label||def.fn); return this._add(this.passes,{...def,sys:s,at:def.at??(this.passes.length+1)*10}); }

@@ -201,11 +201,12 @@ const GE_LAMP_GLSL=`
 #endif
   vec2 geOct(vec3 n){ n/=abs(n.x)+abs(n.y)+abs(n.z)+1e-6; vec2 p=n.z>=0.?n.xy:(1.-abs(n.yx))*vec2(n.x>=0.?1.:-1.,n.y>=0.?1.:-1.); return p*.5+.5; }
   vec3 geOctD(vec2 e){ e=e*2.-1.; vec3 n=vec3(e,1.-abs(e.x)-abs(e.y)); float t=max(-n.z,0.); n.xy+=vec2(n.x>=0.?-t:t,n.y>=0.?-t:t); return normalize(n); }
-  void geGB(vec3 n,vec3 alb){
+  void geGB2(vec3 n,vec3 alb,float rough){
 #ifdef GE_GBUF
-    o1=vec4(geOct(normalize(n)),0.,1.); o2=vec4(sqrt(clamp(alb,0.,1.)),1.);
+    o1=vec4(geOct(normalize(n)),clamp(rough,0.,1.),1.); o2=vec4(sqrt(clamp(alb,0.,1.)),1.);
 #endif
-  }`;
+  }
+  void geGB(vec3 n,vec3 alb){ geGB2(n,alb,.85); }`;
 const GE_SPOT_GLSL=`
   ${GE_LAMP_GLSL}
   uniform vec4 uSpP,uSpD,uSpK; uniform vec3 uSpC; uniform mat4 uSpM; uniform float uSpSh;

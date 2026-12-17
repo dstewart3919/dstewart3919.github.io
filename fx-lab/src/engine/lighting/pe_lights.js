@@ -23,7 +23,7 @@ const GEL_SPR_FS=()=>GE_HEAD+`in vec2 vQ; in vec3 vC; in vec3 vW; layout(locatio
 class LightManager extends PESystem { static key='lights'; static needs=[];
   constructor(){ super('lighting.lights',{label:'Light manager: point and spot lights, glows',file:'lighting/pe_lights.js',groups:['Light shafts and spot lights'],isOn:P=>P.lamps!==false});
     this.by=new Map(); this.kept=new Set(); this.arr=new Float32Array(GE_LAMP_MAX*12); this.n=0; this.cand=0; this.sprN=0; this.spr=null; this.prog=null; this.failed=''; this.test=[]; }
-  init(R){ this.R=R; const S=this;
+  init(R){ this.R=R; const S=this; Predator.uniforms(this.name,2,X=>this.u(R.engine,X.P)); Predator.flag(this.name,U=>U.uLampN&&U.uLampN.i>0?'':'NOLAMP');
     Predator.step('lighting.lights','lights from the car and the buoys',function(dt,t,P){ S.gather(this,P); },108);
     Object.assign(GameEngine,{ passLightSprites(X){ S.drawSprites(this,X); } });
     Predator.pass({fn:'passLightSprites',sys:'lighting.lights',label:'light glows',reads:'P g geoOn',makes:'',at:106});

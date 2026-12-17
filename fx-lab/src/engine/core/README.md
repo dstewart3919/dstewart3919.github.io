@@ -17,7 +17,7 @@ core: the part of ge_core.js that belongs to this system
 
 - `init()` 
 
-## `pe_core.js` (11 KB)
+## `pe_core.js` (12 KB)
 core: systems (PESystem), the step list, the job list, the pass list, busy / fresh / keep, report
 
 - `constructor(name,def={})` 
@@ -26,6 +26,11 @@ core: systems (PESystem), the step list, the job list, the pass list, busy / fre
 - `constructor()` 
 - `system(name,def)` 
 - `_add(list,e)` 
+- `uniforms(sys,stage,fn)` 
+- `shared(host,X,stage)` — shared uniforms: each system hands over its own part of the block every pass reads; the renderer only merges t
+- `flag(sys,fn)` 
+- `flags(host,U,X)` 
+- `uniformReport()` 
 - `step(sys,name,fn,at)` 
 - `job(sys,name,fn,at)` 
 - `pass(def)` 
