@@ -84,7 +84,7 @@ class PropSystem extends PESystem { static key='props'; static needs=[];
           float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist; int ci; float sh=geShadow(vP,n,ci), nl=max(dot(n,uSunL),0.), depth=wl-vP.y, wet=1.-smoothstep(0.,1.8,-depth);
           vec3 sun=uSunC*nl*sh; if(depth>0.) sun*=exp(-uUWs*depth/max(uUWr.y,.2));   /* under the sea the sun dims with the water above */
           alb*=mix(1.,.6,wet*step(depth,0.)); vec3 dn=fwidth(n); gloss*=1.-clamp(2.*dot(dn,dn)/.18,0.,1.); vec3 H=normalize(uSunL-V); float sp=pow(max(dot(n,H),0.),mix(24.,90.,gloss))*(.03+.3*wet+.25*gloss);
-          vec3 c=alb*(sun+geSpot(vP,n)+mix(uAmbG,uAmbS,n.y*.5+.5))+uSunC*sp*nl*sh+emis;
+          vec3 c=alb*(sun+geSpot(vP,n)+mix(uAmbG,uAmbS,n.y*.5+.5))+uSunC*sp*nl*sh+emis; geGB(n,alb);
           if(uAnime>0.&&depth<=0.){ vec3 W=geCelWhite(uSunC,uAmbS,uSunL); c=mix(c,geCelBands(c,max(W.r,max(W.g,W.b)),5.),uAnime); }
           o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`,GE_PROP_VS)));
     const wk=(P.windSpeed??10)/10; geUse(pr,{...this.G.oceanU(P),uWaveH:P.waveH*wk,uWaveL:P.waveL,uWind:(P.wind||0)*Math.PI/180,...U,uTime:this.G.time||0,uBlink:(this.G.time||0)%4<.35?1:0});   /* the shadow pass passes only its matrix: the sea's own uniforms come first */ const bu=pr.u.uBuoy;

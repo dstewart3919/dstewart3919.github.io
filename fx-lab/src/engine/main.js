@@ -22,6 +22,7 @@ const OcSurf=Predator.make(OceanSurface);    /* the one sea surface (camera-foll
 const GLS=Predator.make(GLStateCache);        /* the GL state cache under every pass: drops calls that change nothing */
 const LightMgr=Predator.make(LightManager);  /* the light manager: point and spot lights, forward or deferred, and their glows */
 const FrameT=Predator.make(FrameTimer);      /* what limits the frame rate: CPU, GPU or the screen's refresh */
+const Deferred=Predator.make(DeferredLights); /* deferred lights: normal and colour layers, each light drawn over the pixels it reaches */
 const Grade=Predator.make(ColourGrade);     /* colour grading and colour-blind help (a look-up table for the post pass) */
 const Planet=Predator.make(PlanetSystem);   /* the world on a sphere, the sea to the horizon, the view from space */
 const Lights=Predator.make(LightingSystem); /* the sun's shadows, the spot light, the pass profiler */

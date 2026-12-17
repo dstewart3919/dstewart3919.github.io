@@ -36,10 +36,10 @@ gui: the part of  that belongs to this system
 Top-level names: `GE_SET_TOOL`
 
 
-## `engine/lighting/settings.js` — 1 KB
+## `engine/lighting/settings.js` — 2 KB
 lighting: the part of  that belongs to this system
 
-Top-level names: `GE_SET_LIGHT_SHAFTS_AND_SPOT_LIGHTS`, `GE_SET_SHADOWS`
+Top-level names: `GE_LIGHTPATH`, `GE_SET_LIGHT_SHAFTS_AND_SPOT_LIGHTS`, `GE_SET_SHADOWS`
 
 
 ## `engine/materials/settings.js` — 1 KB
@@ -1052,6 +1052,22 @@ Top-level names: `GEL_SPR_FS`, `GEL_SPR_VS`
 - `drawSprites(G,X)` 
 - `report()` 
 
+## `engine/lighting/pe_deferred.js` — 8 KB
+lighting: the part of  that belongs to this system
+
+Top-level names: `GED_CMP`, `GED_FS`, `GED_VS`
+
+- `constructor()` 
+- `want(P)` 
+- `init(R)` 
+- `formats()` 
+- `has(g)` — the scene buffer's layers: [colour+distance] or [colour+distance, normal, albedo] (core/render.js asks here wh
+- `clear(X)` 
+- `layers(g,on)` 
+- `rect(VP,l,out,o)` 
+- `draw(G,X)` 
+- `report()` 
+
 ## `engine/renderer/pe_frametime.js` — 4 KB
 renderer: the part of  that belongs to this system
 
@@ -1110,7 +1126,7 @@ core: the part of  that belongs to this system
 ## `engine/main.js` — 5 KB
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 
-Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Cmd`, `Entities`, `Events`, `Fauna`, `FrameT`, `GLS`, `Grade`, `Input`, `Lens`, `LightMgr`, `Lights`, `Models`, `OcSurf`, `PELog`, `PhysicsSys`, `Planet`, `Plants`, `PlayerSys`, `Prints`, `Props`, `RoadSys`, `Sea`, `SeaSprayFx`, `SkySys`, `Sound`, `Spatial`, `TerrainSys`, `TexComp`, `Tiers`, `WaterSys`, `Weather`
+Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Cmd`, `Deferred`, `Entities`, `Events`, `Fauna`, `FrameT`, `GLS`, `Grade`, `Input`, `Lens`, `LightMgr`, `Lights`, `Models`, `OcSurf`, `PELog`, `PhysicsSys`, `Planet`, `Plants`, `PlayerSys`, `Prints`, `Props`, `RoadSys`, `Sea`, `SeaSprayFx`, `SkySys`, `Sound`, `Spatial`, `TerrainSys`, `TexComp`, `Tiers`, `WaterSys`, `Weather`
 
 
 ## `new_effects68.js` — 7 KB

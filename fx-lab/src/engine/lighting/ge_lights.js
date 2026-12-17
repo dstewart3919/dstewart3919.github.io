@@ -17,7 +17,7 @@ class LightingSystem extends PESystem { static key='lighting'; static needs=[];
   init(R){ this.R=R; this.G=R.engine; Predator.expose(this.G,this,{"_pm66": "_pm66", "envSig": "envSig", "lx": "lx", "lxOn": "lxOn", "lxPx": "lxPx", "prof": "prof", "spotVol": "spotVol"},{"lightsInit": "lightsInit", "spotU": "spotU", "obShaftU": "obShaftU", "pmGq": "pmGq", "pmBegin": "pmBegin", "pmClose": "pmClose", "pmPoll": "pmPoll", "pm0": "pm0", "pmSync": "pmSync", "pm": "pm", "pmEnd": "pmEnd", "profStart": "profStart", "spotNext": "spotNext", "spotLabel": "spotLabel", "lightsDraw": "lightsDraw", "lxU": "lxU", "atmSky": "atmSky"}); }
   lightsInit(){ if(this.lx) return this.lx; const LX={};
     /* half-resolution pass: sun shafts (either way) plus the spot light's beam, already exposed, added over the scene afterwards */
-    LX.vol=geProgram(GE_HEAD+`in vec2 vUv; out vec4 o; ${GE_COMMON} uniform vec3 uRo,uF,uR,uU; vec3 rayDir(vec2 uv){ vec2 q=(uv*2.-1.)*vec2(uAspect,1.); return normalize(uF*uZoom+q.x*uR+q.y*uU); }
+    LX.vol=geProgram(GE_HEAD+`in vec2 vUv; layout(location=0) out vec4 o; ${GE_COMMON} uniform vec3 uRo,uF,uR,uU; vec3 rayDir(vec2 uv){ vec2 q=(uv*2.-1.)*vec2(uAspect,1.); return normalize(uF*uZoom+q.x*uR+q.y*uU); }
       uniform sampler2D uScene; uniform vec4 uSh,uSun2,uSpV,uOb; uniform float uG; uniform vec2 uJit;
       float ign(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }
       /* one shadow tap per step (the cascades' own 2x2 filter): the march averages many steps, so the 9-tap soft filter surfaces use is not needed here */

@@ -188,9 +188,24 @@ const GE_LAMP_MAX=8;
 const GE_LAMP_GLSL=`
   uniform vec4 uLamp[${GE_LAMP_MAX*3}]; uniform int uLampN;
   /* the local lights: per light, uLamp[3i] = position, reach; uLamp[3i+1] = colour x power; uLamp[3i+2] = spot direction, cos of the half angle (-2 = a point light) */
-  vec3 geLamps(vec3 p,vec3 n){ vec3 s=vec3(0.); for(int i=0;i<${GE_LAMP_MAX};i++){ if(i>=uLampN) break; vec4 a=uLamp[i*3]; vec3 d=a.xyz-p; float dd=dot(d,d); if(dd>a.w*a.w) continue;
+  vec3 geLamps(vec3 p,vec3 n){ vec3 s=vec3(0.);
+#ifndef GE_NOLAMP
+    for(int i=0;i<${GE_LAMP_MAX};i++){ if(i>=uLampN) break; vec4 a=uLamp[i*3]; vec3 d=a.xyz-p; float dd=dot(d,d); if(dd>a.w*a.w) continue;
       float dl=sqrt(dd); vec3 L=d/dl; float nl=max(dot(n,L),0.); if(nl<=0.) continue; vec4 sd=uLamp[i*3+2]; float k=sd.w<-1.5?1.:smoothstep(sd.w,sd.w+(1.-sd.w)*.35,dot(-L,sd.xyz));
-      float fall=1.-smoothstep(a.w*.6,a.w,dl); s+=uLamp[i*3+1].rgb*nl*k*fall/(dd+.3); } return s; }`;
+      float fall=1.-smoothstep(a.w*.6,a.w,dl); s+=uLamp[i*3+1].rgb*nl*k*fall/(dd+.3); }
+#endif
+    return s; }
+  /* the deferred layers (lighting/pe_deferred.js): lit surfaces hand over their normal and colour with geGB(); only while GE_GBUF is on */
+#ifdef GE_GBUF
+  layout(location=1) out vec4 o1; layout(location=2) out vec4 o2;
+#endif
+  vec2 geOct(vec3 n){ n/=abs(n.x)+abs(n.y)+abs(n.z)+1e-6; vec2 p=n.z>=0.?n.xy:(1.-abs(n.yx))*vec2(n.x>=0.?1.:-1.,n.y>=0.?1.:-1.); return p*.5+.5; }
+  vec3 geOctD(vec2 e){ e=e*2.-1.; vec3 n=vec3(e,1.-abs(e.x)-abs(e.y)); float t=max(-n.z,0.); n.xy+=vec2(n.x>=0.?-t:t,n.y>=0.?-t:t); return normalize(n); }
+  void geGB(vec3 n,vec3 alb){
+#ifdef GE_GBUF
+    o1=vec4(geOct(normalize(n)),0.,1.); o2=vec4(sqrt(clamp(alb,0.,1.)),1.);
+#endif
+  }`;
 const GE_SPOT_GLSL=`
   ${GE_LAMP_GLSL}
   uniform vec4 uSpP,uSpD,uSpK; uniform vec3 uSpC; uniform mat4 uSpM; uniform float uSpSh;
@@ -282,7 +297,8 @@ const GE_SET_TOOL={ uiText:[1,.7,2,.05,'Text size of the panel and readouts (\u0
 
 /* Predator Engine · lighting · its settings groups for the panel (split out of the core's one list in v105; GameEngine.schema lists them in panel order, core/core2.js) */
 /* the "Light shafts and spot lights" group of the panel */
-const GE_SET_LIGHT_SHAFTS_AND_SPOT_LIGHTS={ lamps:{v:true,label:'Local lights: car headlights, buoy lamps'}, lampPower:[1,0,4,.05,'Local lights: power (\u00d7)'], lampSprites:{v:true,label:'Local lights: a small glow on each light (shows in reflections)'}, shafts:{v:GE_SHAFTS[2],options:GE_SHAFTS,label:'Sun light shafts'}, shaftI:[.8,0,4,.05,'Shafts: strength (\u00d7)'], shaftSteps:[16,6,32,1,'Shafts: march steps (volumetric)'],
+const GE_LIGHTPATH=['Auto (deferred on High and up)','Forward only','Hybrid (deferred + forward)'];
+const GE_SET_LIGHT_SHAFTS_AND_SPOT_LIGHTS={ lightPath:{v:GE_LIGHTPATH[0],options:GE_LIGHTPATH,label:'Local lights: how they are drawn'}, lamps:{v:true,label:'Local lights: car headlights, buoy lamps'}, lampPower:[1,0,4,.05,'Local lights: power (\u00d7)'], lampSprites:{v:true,label:'Local lights: a small glow on each light (shows in reflections)'}, shafts:{v:GE_SHAFTS[2],options:GE_SHAFTS,label:'Sun light shafts'}, shaftI:[.8,0,4,.05,'Shafts: strength (\u00d7)'], shaftSteps:[16,6,32,1,'Shafts: march steps (volumetric)'],
       shaftDist:[160,30,600,10,'Shafts: reach (m, volumetric)'], shaftG:[.72,0,.95,.01,'Shafts: forward scattering (g)'],
       spot:{v:GE_SPOTS[0],options:GE_SPOTS,label:'Player spot light (third and first person)'}, spotShadow:{v:true,label:'Spot light casts shadows (a depth map from the light; shares the sun shadow map, so up to 3 sun cascades)',when:P=>P.spot!=='Off'}, spotPower:[80,0,400,5,'Spot: power'], spotAngle:[1,.4,2.5,.05,'Spot: cone width (\u00d7)'],
       spotFog:[.5,0,3,.05,'Spot: dust in the beam'], spotDust:[.7,0,1,.01,'Spot: dust variation'], spotRange:[45,10,120,1,'Spot: beam reach (m)'],
@@ -677,7 +693,7 @@ GE_PROG.terrain=()=>geProgram(GE_HEAD+`in vec3 vP; layout(location=0) out vec4 o
           col*=1.-.42*wet*(1.-uOcOn*smoothstep(0.,.3,du)); ro=mix(ro,.06,wet); if(swS>0.) col=mix(col,col*vec3(.72,.9,.94),swS*.6);
           if(uMacro.x>0.&&du<=.01){ float mv=noise(vec3(vP.xz*.0032,7.1))*.65+noise(vec3(vP.xz*.013,3.3))*.35, mh=noise(vec3(vP.xz*.0021,11.7));   /* the satellite look: wide patches of drier, greener, redder ground over the land */
             col*=max(vec3(.3),1.+uMacro.x*((mv-.5)*vec3(.55,.42,.3)+(mh-.5)*vec3(.12,-.2,.08))); }
-          ${GE_PRINT_MAIN}int ci; float shd=geShadow(vP,n,ci)*prS, nl=max(dot(n,uSunL),0.); vec3 sun=uSunC*nl*shd+geSpot(vP,n);
+          ${GE_PRINT_MAIN}int ci; float shd=geShadow(vP,n,ci)*prS, nl=max(dot(n,uSunL),0.); vec3 sun=uSunC*nl*shd+geSpot(vP,n); geGB(n,col);
           vec3 ambK=vec3(1.), ambW=mix(uAmbG,uAmbS,n.y*.5+.5);
 #ifdef GE_FFTSEA
           if(uOcOn>.5&&du>0.){ float sy=max(uUWr.y,.2), kw=smoothstep(0.,.3,du); vec3 cc=geCaus(vP.xz+uUWr.xz*(du/sy),du,sy); if(uAnime>0.) cc=mix(cc,uUnder>.5?vec3(.75)+2.*smoothstep(1.3,1.6,cc.g):mix(vec3(1.),cc,.3),uAnime); sun*=exp(-uUWs*du/sy)*mix(vec3(1.),cc,smoothstep(0.,.8,du));
@@ -723,7 +739,7 @@ GE_PROG.road=()=>geProgram(GE_HEAD+`in vec3 vP; in vec4 vU; in float vL,vF; layo
           float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist; int ci; float sh=geShadow(vP,n,ci), nl=max(dot(n,uSunL),0.), ro=m.b; vec3 alb=pow(t.rgb,vec3(2.2))*mix(1.,m.a,.6);
           { vec3 dn=fwidth(n); ro=min(1.,sqrt(ro*ro+min(2.*dot(dn,dn),.18))); }   /* specular anti-aliasing: a surface that turns within the pixel cannot glint sharper than that */
           float spec=pow(max(dot(n,normalize(uSunL-V)),0.),mix(12.,160.,1.-ro))*(1.-ro)*(1.-ro)*.6*nl*sh;
-          vec3 c=alb*(uSunC*nl*sh+geSpot(vP,n)+mix(uAmbG,uAmbS,n.y*.5+.5))+uSunC*spec; o0=vec4(geFog(c*uExp,V,dist),smoothstep(0.,.06,vU.x)*smoothstep(1.,.94,vU.x)*smoothstep(0.,1.,vF)); }`,`#version 300 es
+          vec3 c=alb*(uSunC*nl*sh+geSpot(vP,n)+mix(uAmbG,uAmbS,n.y*.5+.5))+uSunC*spec; geGB(n,alb); o0=vec4(geFog(c*uExp,V,dist),smoothstep(0.,.06,vU.x)*smoothstep(1.,.94,vU.x)*smoothstep(0.,1.,vF)); }`,`#version 300 es
         precision highp float; precision highp sampler2D; layout(location=0) in vec4 aP; layout(location=1) in vec4 aU; uniform sampler2D uT; uniform mat4 uVP; uniform float uS; uniform vec3 uEye; ${GE_BEND} out vec3 vP; out vec4 vU; out float vL,vF;
         /* the ground's height exactly as the terrain mesh draws it: the same two triangles per cell, not a smooth lookup. The ribbon then never dips under a triangle it lies on */
         float hT(vec2 xz){ float n=float(textureSize(uT,0).x); vec2 g=(xz/uS+.5)*n-.5; ivec2 c=ivec2(clamp(floor(g),0.,n-2.)); vec2 f=clamp(g-vec2(c),0.,1.);
@@ -739,7 +755,7 @@ GE_PROG.pBake=()=>geProgram(`#version 300 es
 
 GE_PROG.pSprite=()=>geProgram(GE_HEAD+`in vec3 vW; in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uTex; ${GE_COMMON}
         void main(){ vec4 t=texture(uTex,vUv); if(t.a<.45) discard; vec3 alb=t.rgb*t.rgb; float dist=length(vW-uEye); int ci; float sh=geShadow(vW,vec3(0.,1.,0.),ci);
-          vec3 c=alb*(uSunC*(.5+.3*max(uSunL.y,0.))*sh+geSpot(vW,normalize(uEye-vW))*.8+mix(uAmbG,uAmbS,.75)); o0=vec4(geFog(c*uExp,(vW-uEye)/dist,dist),min(dist,4.9e4)); }`,`#version 300 es
+          vec3 c=alb*(uSunC*(.5+.3*max(uSunL.y,0.))*sh+geSpot(vW,normalize(uEye-vW))*.8+mix(uAmbG,uAmbS,.75)); geGB(normalize(uEye-vW),alb); o0=vec4(geFog(c*uExp,(vW-uEye)/dist,dist),min(dist,4.9e4)); }`,`#version 300 es
         precision highp float; layout(location=0) in vec3 aP; layout(location=3) in vec2 aUV; layout(location=5) in vec4 aI0; layout(location=6) in vec4 aI1; uniform mat4 uVP; uniform vec3 uEye; uniform vec2 uSpr; ${GE_BEND} out vec3 vW; out vec2 vUv;
         void main(){ vec3 d=uEye-aI0.xyz; vec2 r=normalize(vec2(d.z,-d.x)+1e-5); vec3 p=aI0.xyz+vec3(r.x,0.,r.y)*(aP.x*uSpr.x*aI1.x)+vec3(0.,aP.y*uSpr.y*aI1.x,0.); vW=p; vUv=aUV; gl_Position=uVP*vec4(geBend(p),1.); }`);
 
@@ -751,7 +767,7 @@ GE_PROG.plant=()=>geProgram(GE_HEAD+`in vec3 vW,vN,vC; in vec2 vUv; in float vH;
           if(uGB.y>0.&&vH<uGB.x){ vec3 g=texture(uMac,vW.xz/uS+.5).rgb; float k=1.-smoothstep(0.,uGB.x,vH); alb=mix(alb,g*g,k*uGB.y)*(1.-.3*k*k); }
           vec3 n=normalize(vN); if(!gl_FrontFacing) n=-n; int ci; float sh=geShadow(vW,n,ci), dist=length(vW-uEye), nl=max(dot(n,uSunL),0.);
           if(uMode!=1) nl=nl*.7+.3*max(dot(-n,uSunL),0.)+.08;   /* leaves and blades let some light through */
-          vec3 c=alb*(uSunC*nl*sh+geSpot(vW,n)+mix(uAmbG,uAmbS,n.y*.5+.5)); o0=vec4(geFog(c*uExp,(vW-uEye)/dist,dist),min(dist,4.9e4)); }`,GE_PVS);
+          vec3 c=alb*(uSunC*nl*sh+geSpot(vW,n)+mix(uAmbG,uAmbS,n.y*.5+.5)); geGB(n,alb); o0=vec4(geFog(c*uExp,(vW-uEye)/dist,dist),min(dist,4.9e4)); }`,GE_PVS);
 
 /* Predator Engine · water · its core shader programs (split out of the core's init in v105). Each is built once, at the engine's init: GE_PROG.<name>() -> this.p.<name> */
 /* the water mesh's vertex shader */
@@ -877,7 +893,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='120';   /* stamped by tools/release.py */
+const PE_VERSION='121';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -1643,7 +1659,7 @@ Object.assign(GameEngine,{
     const U={...G0(),...SU,...this.oceanU(P),...UW,...ocU,uSpM:SM||ID4,uSpSh:SM?1:0,...(typeof LightMgr!=='undefined'?LightMgr.u(this,P):{uLampN:{i:0}}),uWx:{tex:csR?CloudSurf.tWeather:RF.dummy2D().tex},uCSp:[ck,P.cloudShadow,P.coverage],...this.cloudShadowU(P,csR,L,HW2,ck,cwind),uCSo:[cwind*Math.cos(.336),cwind*Math.sin(.336)],...this.mats(P),...FXR.csmU(this.atlas,{mats:this.shC,splits:csm.splits},NC,P.pcf,ID4),uLodD:F.shaderLod,uTS:this.texScale(P),uSw:this.swashU(P,wk,D),uSh:this.Sh.read,uStride:{i:stride},uEye:eye,uCamF:cam.f,uCR:cam.r,uCU:cam.u,uAspect:aspect,uZoom:zoom,uSunL:L,uSunC:sunC,uAmbS:ambS,uAmbG:ambG,uFogC:fogC,uFog:P.fog*.0012*(1-atmK),uFogH:PN?P.hazeH:0,uBendR:Rp,
       uSea:0,uSeaOn:this.baseWater?1:0,uBias:P.bias,uExp:P.exposure,uSkyF:this.skyF,uSkyMode:{i:skyMode},uBeachH:P.beachH,uMacro:[P.macroVar??.5,P.glints??.6],uRockS:P.rockSlope,uRel:{tex:this.relT},uRelM:{tex:this.relMT},uRelK:P.relief,uRelO:P.occlusion,uRelS:P.scree,uSnowH:P.snowH,uBlend:P.blend,uBlendN:P.blendN,uSteep:{i:P.steepRock?1:0},uHB:P.texBlend,uBump:P.texBump,uNrm:P.texNormal,uPar:P.parallax,uWetI:P.wet,uCaust:P.caustics,
       uView:{i:view},uBrush:[this.brush[0],this.brush[1],P.brushR,clamp(1.6-bt,0,1)],uPlants:{tex:this.plT},uPlants2:{tex:this.plT2},uClip:{i:0},uClipY:0,uVP:VP,uBake:{i:0},uMac:{tex:RF.dummy2D().tex},uMacD:[0,1,0],uGB:[.35,0],...this.prU(P),uBL:{u4:BL},uNz:{tex:this.noiseTex(),d3:1},uUnder:this.uw&&this.uw.under?1:0,uPom:P.groundPom===GE_POM[2]?0:P.groundPom===GE_POM[1]?1:(F.pomOn?1:0)}; this.pomOn=!!U.uPom; this.swH=U.uSw[0];
-    this.nzOn=P.groundNoise===GE_NZ[1]||(P.groundNoise!==GE_NZ[2]&&!this.softGL()); GE_VF=[U.uSpP&&U.uSpP[3]>0?'':'NOSPOT',csR?'':'NOCLOUDSH',U.uFD?'FFTSEA':'',U.uPr?'PRINTS':'',this.nzOn?'NZTEX':''].filter(Boolean).join(',');   /* features off for this whole frame: their code is compiled out (see geUse) */
+    this.nzOn=P.groundNoise===GE_NZ[1]||(P.groundNoise!==GE_NZ[2]&&!this.softGL()); GE_VF=[U.uSpP&&U.uSpP[3]>0?'':'NOSPOT',csR?'':'NOCLOUDSH',U.uFD?'FFTSEA':'',U.uPr?'PRINTS':'',this.nzOn?'NZTEX':'',U.uLampN&&U.uLampN.i>0?'':'NOLAMP',typeof Deferred!=='undefined'&&Deferred.active?'GBUF':''].filter(Boolean).join(',');   /* features off for this whole frame: their code is compiled out (see geUse) */
     this.macTick(P,U,fin); this.wxApply(P,U);   /* weather: haze and a dimmer sun */
     const world=(U2,refl)=>{ geUse(this.p.terrain,U2); gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT); gl.uniform1i(this.p.terrain.u.uMat,14); gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.matT2); gl.uniform1i(this.p.terrain.u.uMat2,13); gl.activeTexture(gl.TEXTURE0); gl.bindVertexArray(emptyVAO); if(P.onTerrain!==false){ const t=this.gridDraw(stride,refl?this.bucketsVis(FXR.planes(U2.uVP),2):visM,false,LV?this.p.terrain:null,LV); if(!refl) this.tTris=t; } gl.depthMask(true); if(fin) plants(false,U2,refl); };
     this.pm('setup, ground bake');
@@ -1808,7 +1824,7 @@ Predator.forward('input',{"pointer": "pointer", "pointerUp": "pointerUp"});   /*
 /* Predator Engine · core · from ge_render.js (split by system in v99) */
 Object.assign(GameEngine,{
   /* ---------- rendering ---------- */
-  sized(w,h){ if(this.ow===w&&this.oh===h) return; this.dispose(); this.g=FXR.gbuffer(w,h,[{fmt:FULL,filter:GE_F32LIN||FULL===HALF?gl.LINEAR:gl.NEAREST}]);   /* a 32-bit float texture cannot be smoothed on GPUs without OES_texture_float_linear (many phones): read with smoothing it comes back black, so there it is read point by point */ this.skyF=fbo(w,h); this.finT=fbo(w,h);
+  sized(w,h){ if(this.ow===w&&this.oh===h) return; this.dispose(); this.g=FXR.gbuffer(w,h,[{fmt:FULL,filter:GE_F32LIN||FULL===HALF?gl.LINEAR:gl.NEAREST},...(typeof Deferred!=='undefined'?Deferred.formats():[])]); if(this.g.T.length>1){ gl.bindFramebuffer(gl.FRAMEBUFFER,this.g.fb); gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.NONE,gl.NONE]); }   /* a 32-bit float texture cannot be smoothed on GPUs without OES_texture_float_linear (many phones): read with smoothing it comes back black, so there it is read point by point */ this.skyF=fbo(w,h); this.finT=fbo(w,h);
     const fb=gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,fb); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,this.finT.tex,0); gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,this.g.db); gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     this.fin={fb,w,h,tex:this.finT.tex}; this.pl=FXR.refl.planar(Math.max(8,w>>1),Math.max(8,h>>1)); this.plOK=false; this.ow=w; this.oh=h; },
   dispose(){ this.csR=null; for(const k of ['g','skyF','finT','pl']) if(this[k]){ this[k].dispose(); this[k]=null; } if(this.fin){ gl.deleteFramebuffer(this.fin.fb); this.fin=null; } this.ow=0; },
@@ -2545,7 +2561,7 @@ class LightingSystem extends PESystem { static key='lighting'; static needs=[];
   init(R){ this.R=R; this.G=R.engine; Predator.expose(this.G,this,{"_pm66": "_pm66", "envSig": "envSig", "lx": "lx", "lxOn": "lxOn", "lxPx": "lxPx", "prof": "prof", "spotVol": "spotVol"},{"lightsInit": "lightsInit", "spotU": "spotU", "obShaftU": "obShaftU", "pmGq": "pmGq", "pmBegin": "pmBegin", "pmClose": "pmClose", "pmPoll": "pmPoll", "pm0": "pm0", "pmSync": "pmSync", "pm": "pm", "pmEnd": "pmEnd", "profStart": "profStart", "spotNext": "spotNext", "spotLabel": "spotLabel", "lightsDraw": "lightsDraw", "lxU": "lxU", "atmSky": "atmSky"}); }
   lightsInit(){ if(this.lx) return this.lx; const LX={};
     /* half-resolution pass: sun shafts (either way) plus the spot light's beam, already exposed, added over the scene afterwards */
-    LX.vol=geProgram(GE_HEAD+`in vec2 vUv; out vec4 o; ${GE_COMMON} uniform vec3 uRo,uF,uR,uU; vec3 rayDir(vec2 uv){ vec2 q=(uv*2.-1.)*vec2(uAspect,1.); return normalize(uF*uZoom+q.x*uR+q.y*uU); }
+    LX.vol=geProgram(GE_HEAD+`in vec2 vUv; layout(location=0) out vec4 o; ${GE_COMMON} uniform vec3 uRo,uF,uR,uU; vec3 rayDir(vec2 uv){ vec2 q=(uv*2.-1.)*vec2(uAspect,1.); return normalize(uF*uZoom+q.x*uR+q.y*uU); }
       uniform sampler2D uScene; uniform vec4 uSh,uSun2,uSpV,uOb; uniform float uG; uniform vec2 uJit;
       float ign(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }
       /* one shadow tap per step (the cascades' own 2x2 filter): the march averages many steps, so the 9-tap soft filter surfaces use is not needed here */
@@ -3466,7 +3482,7 @@ class PropSystem extends PESystem { static key='props'; static needs=[];
           float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist; int ci; float sh=geShadow(vP,n,ci), nl=max(dot(n,uSunL),0.), depth=wl-vP.y, wet=1.-smoothstep(0.,1.8,-depth);
           vec3 sun=uSunC*nl*sh; if(depth>0.) sun*=exp(-uUWs*depth/max(uUWr.y,.2));   /* under the sea the sun dims with the water above */
           alb*=mix(1.,.6,wet*step(depth,0.)); vec3 dn=fwidth(n); gloss*=1.-clamp(2.*dot(dn,dn)/.18,0.,1.); vec3 H=normalize(uSunL-V); float sp=pow(max(dot(n,H),0.),mix(24.,90.,gloss))*(.03+.3*wet+.25*gloss);
-          vec3 c=alb*(sun+geSpot(vP,n)+mix(uAmbG,uAmbS,n.y*.5+.5))+uSunC*sp*nl*sh+emis;
+          vec3 c=alb*(sun+geSpot(vP,n)+mix(uAmbG,uAmbS,n.y*.5+.5))+uSunC*sp*nl*sh+emis; geGB(n,alb);
           if(uAnime>0.&&depth<=0.){ vec3 W=geCelWhite(uSunC,uAmbS,uSunL); c=mix(c,geCelBands(c,max(W.r,max(W.g,W.b)),5.),uAnime); }
           o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`,GE_PROP_VS)));
     const wk=(P.windSpeed??10)/10; geUse(pr,{...this.G.oceanU(P),uWaveH:P.waveH*wk,uWaveL:P.waveL,uWind:(P.wind||0)*Math.PI/180,...U,uTime:this.G.time||0,uBlink:(this.G.time||0)%4<.35?1:0});   /* the shadow pass passes only its matrix: the sea's own uniforms come first */ const bu=pr.u.uBuoy;
@@ -3788,7 +3804,7 @@ Predator.part('player',{fields:["_md", "balls", "camUp", "gIdx", "obSig", "ply",
         vec4 t=texture(uRoot,tile+clamp(uv,.004,.996)*.5); float e=.012; vec2 gq=vec2(rh(tile,uv+vec2(e,0.))-t.r,rh(tile,uv+vec2(0.,e))-t.r)*(.08/e), gw=vec2(gq.x*vT.x+gq.y*vT.y,-gq.x*vT.y+gq.y*vT.x); vec3 n=normalize(vec3(-gw.x,1.,-gw.y));
         vec3 g=uGB.y>0.?texture(uMac,vW.xz/uS+.5).rgb:vec3(.45,.4,.32); g*=g; float rootK=t.g*(vI.y>.5?.35:1.);   /* bushes: mostly soil and litter */
         vec3 alb=mix(g*.55,mix(vec3(.05,.034,.022),vec3(.13,.09,.06),t.r),rootK)*t.b; int ci; float sh=geShadow(vW,n,ci), nl=max(dot(n,uSunL),0.);
-        vec3 c=alb*(uSunC*nl*sh+geSpot(vW,n)+mix(uAmbG,uAmbS,n.y*.5+.5)); o0=vec4(geFog(c*uExp,V,dist),t.a*(1.-smoothstep(uFade*.75,uFade,dist))); }`,`#version 300 es
+        vec3 c=alb*(uSunC*nl*sh+geSpot(vW,n)+mix(uAmbG,uAmbS,n.y*.5+.5)); geGB(n,alb); o0=vec4(geFog(c*uExp,V,dist),t.a*(1.-smoothstep(uFade*.75,uFade,dist))); }`,`#version 300 es
       precision highp float; precision highp sampler2D; layout(location=0) in vec2 aP; layout(location=1) in vec4 i0; layout(location=2) in vec4 i1; uniform mat4 uVP; uniform sampler2D uT; uniform float uS; ${GE_BEND} out vec3 vW; out vec2 vUv,vT; out vec4 vI;
       void main(){ float c=cos(i0.w), s=sin(i0.w); vec2 xz=i0.xy+vec2(c*aP.x+s*aP.y,-s*aP.x+c*aP.y)*i0.z; vW=vec3(xz.x,texture(uT,xz/uS+.5).r+.05,xz.y); vUv=aP*.5+.5; vT=vec2(c,s); vI=i1; gl_Position=uVP*vec4(geBend(vW),1.); }`);
     this.rt={tex,vao,ib,ia,cap,prog,n:0}; },
@@ -3948,7 +3964,7 @@ class EntitySystem extends PESystem { static key='entities'; static needs=[];
           else { vec3 q=vL/vG, fw=fwidth(q), g=abs(fract(q)-.5); float far=clamp(max(fw.x,max(fw.y,fw.z))*2.,0.,1.), line=(1.-smoothstep(.0,1.5*max(fw.x,max(fw.y,fw.z))+.02,.5-max(g.x,max(g.y,g.z))))*(1.-far);
             float chk=mix(mod(floor(q.x)+floor(q.y)+floor(q.z),2.),.5,far); alb=vK.rgb*(.8+.2*chk)*(1.-.4*line); }
           int ci; float sh=geShadow(vW,n,ci), nl=max(dot(n,uSunL),0.), spec=pow(max(dot(n,normalize(uSunL-V)),0.),mix(12.,120.,1.-ro))*(1.-ro)*.5*nl*sh, rim=pow(1.-max(dot(n,-V),0.),3.)*.12;
-          vec3 c=alb*(uSunC*nl*sh+geSpot(vW,n)+mix(mix(uAmbG,uAmbS,n.y*.5+.5),textureLod(uSkyCube,n,6.).rgb*.9,.6))+uSunC*spec+uAmbS*rim*alb*2.+alb*glow;   /* light from the whole sky (its blurriest cube level), so objects are not black against a dusk sky */
+          vec3 c=alb*(uSunC*nl*sh+geSpot(vW,n)+mix(mix(uAmbG,uAmbS,n.y*.5+.5),textureLod(uSkyCube,n,6.).rgb*.9,.6))+uSunC*spec+uAmbS*rim*alb*2.+alb*glow; geGB(n,alb);   /* light from the whole sky (its blurriest cube level), so objects are not black against a dusk sky */
           /* mirror layer: the static sky cube map laid over the material. A rougher material reads a blurrier level of the cube; the layer is strongest at grazing angles */
           if(vE.x>0.){ vec3 R=reflect(V,n); float fr=.25+.75*pow(1.-max(dot(n,-V),0.),4.); c=mix(c,textureLod(uSkyCube,R,ro*5.).rgb*mix(vec3(1.),alb*3.,.35)+uSunC*pow(max(dot(R,uSunL),0.),300.)*4.*sh,clamp(vE.x*fr,0.,1.)); }
           o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`,VS);
@@ -6704,7 +6720,7 @@ class GLStateCache extends PESystem { static key='glstate'; static needs=[];
    "lights.test 0" takes them away. Settings: lamps, lampPower, lampSprites. Command: lights.
    ===================================================================== */
 const GEL_SPR_VS=`#version 300 es
-  precision highp float; uniform mat4 uVP; uniform vec3 uCR,uCU; in vec4 aP; in vec4 aC; ${GE_BEND} out vec2 vQ; out vec3 vC; out vec3 vW;
+  precision highp float; uniform mat4 uVP; uniform vec3 uCR,uCU; layout(location=0) in vec4 aP; layout(location=1) in vec4 aC; ${GE_BEND} out vec2 vQ; out vec3 vC; out vec3 vW;
   void main(){ int v=gl_VertexID; vec2 q=vec2(v==1||v==4||v==5?1.:-1.,v==2||v==3||v==5?1.:-1.); vQ=q; vC=aC.rgb; vec3 w=aP.xyz+(uCR*q.x+uCU*q.y)*aP.w; vW=w; gl_Position=uVP*vec4(geBend(w),1.); }`;
 const GEL_SPR_FS=()=>GE_HEAD+`in vec2 vQ; in vec3 vC; in vec3 vW; layout(location=0) out vec4 o0; ${GE_COMMON}
   void main(){ float r2=dot(vQ,vQ); if(r2>1.) discard; float k=exp(-r2*5.)+.25*exp(-r2*1.6); float dist=length(vW-uEye); o0=vec4(vC*k*uExp*exp(-uFog*dist),1.); }`;
@@ -6734,7 +6750,8 @@ class LightManager extends PESystem { static key='lights'; static needs=[];
   each(f){ for(const L of this.by.values()) for(const l of L) f(l); for(const l of this.kept) f(l); }
   /* the shared uniforms for this frame: the GE_LAMP_MAX lights that matter most to the camera (forward first, then the strongest of the rest) */
   u(G,P){ if(P.lamps===false) return {uLampN:{i:0}}; const e=G.eye||[0,0,0], all=[];
-    this.each(l=>{ const dx=l.p[0]-e[0], dy=l.p[1]-e[1], dz=l.p[2]-e[2], dd=dx*dx+dy*dy+dz*dz, far=l.r+250; if(dd>far*far) return; all.push([(l.mode==='forward'?1e9:0)+(l.c[0]+l.c[1]+l.c[2])/(dd+l.r*l.r),l]); });
+    const hyb=typeof Deferred!=='undefined'&&Deferred.active;
+    this.each(l=>{ if(hyb&&l.mode!=='forward') return; const dx=l.p[0]-e[0], dy=l.p[1]-e[1], dz=l.p[2]-e[2], dd=dx*dx+dy*dy+dz*dz, far=l.r+250; if(dd>far*far) return; all.push([(l.mode==='forward'?1e9:0)+(l.c[0]+l.c[1]+l.c[2])/(dd+l.r*l.r),l]); });
     this.cand=all.length; if(!all.length){ this.n=0; return {uLampN:{i:0}}; }
     all.sort((a,b)=>b[0]-a[0]); const n=this.n=Math.min(GE_LAMP_MAX,all.length), A=this.arr; A.fill(0);
     for(let i=0;i<n;i++){ const l=all[i][1], o=i*12; A[o]=l.p[0]; A[o+1]=l.p[1]; A[o+2]=l.p[2]; A[o+3]=l.r; A[o+4]=l.c[0]; A[o+5]=l.c[1]; A[o+6]=l.c[2];
@@ -6753,7 +6770,70 @@ class LightManager extends PESystem { static key='lights'; static needs=[];
     target(g); gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE); gl.colorMask(true,true,true,false);
     geUse(this.prog,{...U,uVP:VP}); gl.bindVertexArray(S.vao); gl.drawArraysInstanced(gl.TRIANGLES,0,6,n);
     gl.colorMask(true,true,true,true); gl.disable(gl.BLEND); gl.depthMask(true); gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(quadVAO); this.sprN=n; }
-  report(){ let kept=0; this.each(()=>kept++); return {owners:[...this.by.keys()],kept:this.kept.size,lights:kept,forward:this.n,candidates:this.cand,glows:this.sprN,deferred:'next step (shares the forward slots for now)'}; }
+  report(){ let kept=0; this.each(()=>kept++); return {owners:[...this.by.keys()],kept:this.kept.size,lights:kept,forward:this.n,candidates:this.cand,glows:this.sprN,deferred:typeof Deferred!=='undefined'?Deferred.report():null}; }
+}
+
+/* =====================================================================
+   Predator Engine · lighting · deferred lights (lighting/pe_deferred.js): class DeferredLights (Deferred). The deferred half of the hybrid renderer.
+   When it is on, the scene buffer gets two more layers: the surface normal (octahedral, 8 bits a side) and the surface colour (albedo), written by the lit
+   surfaces (terrain, roads, plants, placed objects, the player) through geGB() in the shared lighting code, only while the solid world is drawn (passes 99.5 to
+   102.5; every other pass writes the colour layer alone). After the solid world, each deferred light is drawn as a small screen rectangle over just the pixels
+   its sphere can reach: the pixel's position comes back from the scene's distance channel, its normal and colour from the two layers, and the light is added
+   into a light buffer; one full-screen add puts the light buffer into the scene, before the glows and the water, so reflections and refraction show it.
+   Cost: per light, only the pixels inside its sphere on screen. Hundreds of small lights cost about what one full-screen pass costs.
+   Which lights: every light whose mode is not 'forward' (LightMgr; 'auto' is the default). 'forward' lights (the car's headlights) keep the forward slots.
+   On: setting lightPath — Auto (on for the High tier and up: the phone tiers stay forward), Forward only, Hybrid. Command: deferred.
+   ===================================================================== */
+const GED_VS=`#version 300 es
+  precision highp float; layout(location=0) in vec4 aR; layout(location=1) in vec4 aL0; layout(location=2) in vec4 aL1; layout(location=3) in vec4 aL2; flat out vec4 vL0; flat out vec4 vL1; flat out vec4 vL2;
+  void main(){ int v=gl_VertexID; vec2 q=vec2(v==1||v==4||v==5?1.:0.,v==2||v==3||v==5?1.:0.); vL0=aL0; vL1=aL1; vL2=aL2; gl_Position=vec4(mix(aR.xy,aR.zw,q),0.,1.); }`;
+const GED_FS=()=>GE_HEAD+`flat in vec4 vL0; flat in vec4 vL1; flat in vec4 vL2; layout(location=0) out vec4 o0; ${GE_COMMON} uniform sampler2D uGC,uGN,uGA;
+  void main(){ ivec2 px=ivec2(gl_FragCoord.xy); float dist=texelFetch(uGC,px,0).a; if(dist>4.8e4) discard; vec4 nn=texelFetch(uGN,px,0); if(nn.a<.5) discard;
+    vec2 sp=gl_FragCoord.xy/vec2(textureSize(uGC,0))*2.-1.; vec3 rd=normalize(uCamF*uZoom+uCR*sp.x*uAspect+uCU*sp.y), p=uEye+rd*dist, d=vL0.xyz-p; float dd=dot(d,d); if(dd>vL0.w*vL0.w) discard;
+    vec3 n=geOctD(nn.xy), alb=texelFetch(uGA,px,0).rgb; alb*=alb; float dl=sqrt(dd); vec3 L=d/dl; float nl=max(dot(n,L),0.); if(nl<=0.) discard;
+    float k=vL2.w<-1.5?1.:smoothstep(vL2.w,vL2.w+(1.-vL2.w)*.35,dot(-L,vL2.xyz)), fall=1.-smoothstep(vL0.w*.6,vL0.w,dl);
+    o0=vec4(alb*vL1.rgb*nl*k*fall/(dd+.3)*uExp*exp(-uFog*dist),1.); }`;
+const GED_CMP=GE_HEAD+`in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uL; void main(){ o0=vec4(texture(uL,vUv).rgb,0.); }`;
+class DeferredLights extends PESystem { static key='deferred'; static needs=['lights','tiers'];
+  constructor(){ super('lighting.deferred',{label:'Deferred lights: normal and colour layers, lights drawn over the pixels they reach',file:'lighting/pe_deferred.js',groups:['Light shafts and spot lights'],isOn:P=>P.lightPath!==GE_LIGHTPATH[1]});
+    this.active=false; this.L=null; this.vao=null; this.buf=null; this.cap=0; this.data=null; this.n=0; this.px=0; this.prog=null; this.cmp=null; this.failed=''; }
+  want(P){ const m=P.lightPath||GE_LIGHTPATH[0]; if(m===GE_LIGHTPATH[1]) return false; if(m===GE_LIGHTPATH[2]) return true; const t=this.R&&this.R.tiers&&this.R.tiers.now; return /High|Super/.test(t||''); }
+  init(R){ this.R=R; const D=this, G=R.engine;
+    Predator.step('lighting.deferred','deferred lights on or off (rebuilds the scene buffer with its layers)',function(dt,t,P){ const w=D.want(P); if(w!==D.active){ D.active=w; this.ow=0; } },9);
+    Object.assign(GameEngine,{ passGBClear(X){ D.clear(X); }, passGBOn(X){ D.layers(X.g,true); }, passGBOff(X){ D.layers(X.g,false); }, passDeferred(X){ D.draw(this,X); } });
+    Predator.pass({fn:'passGBClear',sys:'lighting.deferred',label:'deferred: clear the normal and colour layers',reads:'g',makes:'',at:85});
+    Predator.pass({fn:'passGBOn',sys:'lighting.deferred',label:'deferred: solid world writes its layers',reads:'g',makes:'',at:99.5});
+    Predator.pass({fn:'passGBOff',sys:'lighting.deferred',label:'deferred: colour layer only',reads:'g',makes:'',at:102.5});
+    Predator.pass({fn:'passDeferred',sys:'lighting.deferred',label:'deferred lights',reads:'P g',makes:'',at:104});
+    R.commands.on('deferred',()=>this.report(),'deferred lights: on, how many drawn'); GE.deferred=()=>this.report(); }
+  /* the scene buffer's layers: [colour+distance] or [colour+distance, normal, albedo] (core/render.js asks here when it builds the buffer) */
+  formats(){ return this.active?[{internal:gl.RGBA8,type:gl.UNSIGNED_BYTE},{internal:gl.RGBA8,type:gl.UNSIGNED_BYTE}].map(f=>({fmt:f,filter:gl.NEAREST})):[]; }
+  has(g){ return this.active&&g&&g.T&&g.T.length>=3; }
+  clear(X){ const g=X.g; if(!this.has(g)) return; gl.bindFramebuffer(gl.FRAMEBUFFER,g.fb); gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1,gl.COLOR_ATTACHMENT2]);
+    const z=new Float32Array(4); gl.clearBufferfv(gl.COLOR,1,z); gl.clearBufferfv(gl.COLOR,2,z); gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.NONE,gl.NONE]); }
+  layers(g,on){ if(!this.has(g)) return; gl.bindFramebuffer(gl.FRAMEBUFFER,g.fb); gl.drawBuffers(on?[gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1,gl.COLOR_ATTACHMENT2]:[gl.COLOR_ATTACHMENT0,gl.NONE,gl.NONE]); }
+  /* each light's screen rectangle: the eight corners of the cube round its sphere, projected; a light round the camera covers the whole screen */
+  rect(VP,l,out,o){ let x0=1,y0=1,x1=-1,y1=-1; const r=l.r; for(let i=0;i<8;i++){ const x=l.p[0]+(i&1?r:-r), y=l.p[1]+(i&2?r:-r), z=l.p[2]+(i&4?r:-r);
+      const cx=VP[0]*x+VP[4]*y+VP[8]*z+VP[12], cy=VP[1]*x+VP[5]*y+VP[9]*z+VP[13], cw=VP[3]*x+VP[7]*y+VP[11]*z+VP[15]; if(cw<=.05){ x0=y0=-1; x1=y1=1; break; }
+      const nx=cx/cw, ny=cy/cw; if(nx<x0) x0=nx; if(nx>x1) x1=nx; if(ny<y0) y0=ny; if(ny>y1) y1=ny; }
+    x0=Math.max(-1,x0); y0=Math.max(-1,y0); x1=Math.min(1,x1); y1=Math.min(1,y1); if(x1<=x0||y1<=y0) return false; out[o]=x0; out[o+1]=y0; out[o+2]=x1; out[o+3]=y1; return (x1-x0)*(y1-y0)*.25; }
+  draw(G,X){ const {P,g,VP,U,geoOn}=X; this.n=0; this.px=0; if(!this.has(g)||!geoOn) return; const M=this.R.lights, L=[]; M.each(l=>{ if(l.mode!=='forward') L.push(l); }); if(!L.length) return;
+    if(!this.prog&&!this.failed){ try{ this.prog=geProgram(GED_FS(),GED_VS); this.cmp=geProgram(GED_CMP); }catch(e){ this.failed=String(e&&e.message||e).slice(0,500); if(typeof PELog!=='undefined') PELog.add('deferred light shader',this.failed); } }
+    if(!this.prog) return;
+    if(!this.vao){ this.vao=gl.createVertexArray(); this.buf=gl.createBuffer(); gl.bindVertexArray(this.vao); gl.bindBuffer(gl.ARRAY_BUFFER,this.buf);
+      for(let i=0;i<4;i++){ gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i,4,gl.FLOAT,false,64,i*16); gl.vertexAttribDivisor(i,1); } gl.bindVertexArray(null); }
+    if(L.length>this.cap){ this.cap=Math.max(64,L.length*2); this.data=new Float32Array(this.cap*16); }
+    const A=this.data, k=P.lampPower??1; let n=0, area=0;
+    for(const l of L){ const o=n*16, a=this.rect(VP,l,A,o); if(a===false) continue; area+=a; A[o+4]=l.p[0]; A[o+5]=l.p[1]; A[o+6]=l.p[2]; A[o+7]=l.r; A[o+8]=l.c[0]*k; A[o+9]=l.c[1]*k; A[o+10]=l.c[2]*k; A[o+11]=1;
+      if(l.type==='spot'&&l.d){ const m=Math.hypot(l.d[0],l.d[1],l.d[2])||1; A[o+12]=l.d[0]/m; A[o+13]=l.d[1]/m; A[o+14]=l.d[2]/m; A[o+15]=l.cone??.9; } else { A[o+12]=A[o+13]=A[o+14]=0; A[o+15]=-2; } n++; }
+    if(!n) return; this.n=n; this.px=area;
+    const w=g.w, h=g.h; if(!this.L||this.L.w!==w||this.L.h!==h){ if(this.L) this.L.dispose(); this.L=fbo(w,h,{fmt:HALF,filter:gl.NEAREST}); this.L.w=w; this.L.h=h; }
+    gl.bindBuffer(gl.ARRAY_BUFFER,this.buf); gl.bufferData(gl.ARRAY_BUFFER,A.subarray(0,n*16),gl.DYNAMIC_DRAW);
+    target(this.L); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE);
+    geUse(this.prog,{...U,uGC:{tex:g.T[0].tex},uGN:{tex:g.T[1].tex},uGA:{tex:g.T[2].tex}}); gl.bindVertexArray(this.vao); gl.drawArraysInstanced(gl.TRIANGLES,0,6,n);
+    target(g); this.layers(g,false); gl.colorMask(true,true,true,false); geUse(this.cmp,{uL:{tex:this.L.tex}}); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3);
+    gl.colorMask(true,true,true,true); gl.disable(gl.BLEND); gl.depthMask(true); if(G.pm) G.pm('deferred lights'); }
+  report(){ return {on:this.active,path:this.active?'hybrid: deferred + forward':'forward only',deferredLights:this.n,screenCover:+this.px.toFixed(2),failed:this.failed||undefined}; }
 }
 
 /* =====================================================================
@@ -6985,6 +7065,7 @@ const OcSurf=Predator.make(OceanSurface);    /* the one sea surface (camera-foll
 const GLS=Predator.make(GLStateCache);        /* the GL state cache under every pass: drops calls that change nothing */
 const LightMgr=Predator.make(LightManager);  /* the light manager: point and spot lights, forward or deferred, and their glows */
 const FrameT=Predator.make(FrameTimer);      /* what limits the frame rate: CPU, GPU or the screen's refresh */
+const Deferred=Predator.make(DeferredLights); /* deferred lights: normal and colour layers, each light drawn over the pixels it reaches */
 const Grade=Predator.make(ColourGrade);     /* colour grading and colour-blind help (a look-up table for the post pass) */
 const Planet=Predator.make(PlanetSystem);   /* the world on a sphere, the sea to the horizon, the view from space */
 const Lights=Predator.make(LightingSystem); /* the sun's shadows, the spot light, the pass profiler */
