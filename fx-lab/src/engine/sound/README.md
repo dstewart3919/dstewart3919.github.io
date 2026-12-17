@@ -6,7 +6,7 @@ Predator Engine system folder. Files in build order (engine/manifest.json). Gene
 sound: the part of  that belongs to this system
 
 
-## `pe_sound_bank.js` (5 KB)
+## `pe_sound_bank.js` (6 KB)
 sound: the part of  that belongs to this system
 
 - `build(ctx)` 
@@ -32,7 +32,7 @@ sound system PLACEHOLDER (class SoundSystem, `Sound`): the interface only, no au
 - `record(sec=3)` 
 - `report()` 
 
-## `pe_sound_world.js` (5 KB)
+## `pe_sound_world.js` (6 KB)
 sound: the part of  that belongs to this system
 
 - `constructor()` 

@@ -58,7 +58,7 @@ class SoundSystem extends PESystem { static key='sound'; static needs=['events']
       if(d>V.r){ V.att=0; V.gainNow=0; V.g.gain.setTargetAtTime(0,T,tc+.01); return; }   /* past its radius: silent, nothing else worked out */
       const a=1-d/V.r; gain*=a*a; V.att=a*a; const inv=1/Math.max(d,1e-3), ux=dx*inv, uy=dy*inv, uz=dz*inv; pan=(ux*E.right[0]+uy*E.right[1]+uz*E.right[2])*Math.min(1,d/2);
       if(P.soundDoppler!==false){ const vs=-(V.vel[0]*ux+V.vel[1]*uy+V.vel[2]*uz), vl=E.vel[0]*ux+E.vel[1]*uy+E.vel[2]*uz; rate*=Math.max(.5,Math.min(2,(343+vl)/Math.max(50,343-vs))); }
-      if(P.soundOcclusion!==false){ V.occT-=dt; if(V.occT<=0){ V.occT=.2; this.occlude(V,P); } gain*=1-.55*V.occ; cut=(18000-17200*V.occ)*(1-V.soft*.7); } }
+      if(P.soundOcclusion!==false&&!V.o.noOcc){ V.occT-=dt; if(V.occT<=0){ V.occT=.2; this.occlude(V,P); } gain*=1-.55*V.occ; cut=(18000-17200*V.occ)*(1-V.soft*.7); } }
     V.g.gain.setTargetAtTime(gain,T,tc+.01); if(V.pn){ if(V.h3){ if(V.p){ V.pn.positionX.setTargetAtTime(V.p[0],T,tc+.01); V.pn.positionY.setTargetAtTime(V.p[1],T,tc+.01); V.pn.positionZ.setTargetAtTime(V.p[2],T,tc+.01); } } else V.pn.pan.setTargetAtTime(Math.max(-1,Math.min(1,pan)),T,tc+.01); } V.src.playbackRate.setTargetAtTime(rate,T,tc+.01); V.f.frequency.setTargetAtTime(cut,T,tc+.02); V.rateNow=rate; V.panNow=pan; V.gainNow=gain; }
   frame(G,P,dt){ this.P=P; this.t+=dt; const c=this.ctx; if(!c) return; if(P.sound===false){ if(c.state==='running') this.pause(true); return; } if(this.paused) this.pause(false);
     this.node.master.gain.value=(P.soundVol??.8); if(this.node.ambience) this.node.ambience.gain.value=(P.soundAmb??1);

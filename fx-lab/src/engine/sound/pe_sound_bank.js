@@ -6,7 +6,8 @@
      wind, surf, rain           ambience loops (noise shaped by filters and swells)
      engine, jet                engine loops; the mixer bends their pitch with speed (and the Doppler shift)
      step_grass, step_sand, step_hard, step_snow, step_water        footsteps by ground
-     thump, splash, shot, thunder, chirp, bell                       one-shots
+     thump, splash, shot, thunder, chirp, bell, knock                one-shots
+     crackle, hum               the effect object's loops (fire, electricity)
    ===================================================================== */
 const SND_LIB=(()=>{ const TAU=Math.PI*2;
   /* a one-pole low-pass run in place: cut-off in Hz */
@@ -32,6 +33,9 @@ const SND_LIB=(()=>{ const TAU=Math.PI*2;
     shot:{s:.35,make(d,rate,rnd){ for(let i=0;i<d.length;i++){ const t=i/rate; d[i]=Math.sin(TAU*(1400*Math.exp(-t*14)+120)*t)*Math.exp(-t*12)*.7+(rnd()*2-1)*Math.exp(-t*60)*.6; } return norm(d,.8); }},
     thunder:{s:5,make(d,rate,rnd){ brown(d,rnd); for(let i=0;i<d.length;i++){ const t=i/rate; d[i]*=Math.min(1,t/.08)*Math.exp(-t/1.4)*(1+.8*Math.max(0,Math.sin(t*7.3+Math.sin(t*2.1)*3))); } lp(d,rate,320); return norm(d,.95); }},
     chirp:{s:.6,make(d,rate,rnd){ for(let k=0;k<3;k++){ const t0=k*.17+rnd()*.03, f0=2600+rnd()*900; for(let i=t0*rate|0;i<Math.min(d.length,(t0+.09)*rate);i++){ const t=i/rate-t0; d[i]+=Math.sin(TAU*(f0+t*9000*(k%2?-1:1))*t)*Math.sin(Math.PI*t/.09); } } return norm(d,.5); }},
+    crackle:{s:4,loop:true,make(d,rate,rnd){ noise(d,rnd); lp(d,rate,900); for(let i=0;i<d.length;i++) d[i]*=.12; for(let k=0;k<d.length/rate*38;k++){ const t0=(rnd()*d.length)|0, a=.3+rnd()*.9, L=(.002+rnd()*.012)*rate; for(let i=0;i<L&&t0+i<d.length;i++) d[t0+i]+=(rnd()*2-1)*a*Math.exp(-i/(L*.3)); } hp(d,rate,120); return norm(d,.7); }},
+    hum:{s:2,loop:true,make(d,rate,rnd){ for(let i=0;i<d.length;i++){ const t=i/rate; d[i]=Math.sin(TAU*60*t)*.5+Math.sin(TAU*120*t)*.35+Math.sin(TAU*180*t+1)*.2+(Math.sin(TAU*3.1*t)>.96?(rnd()*2-1)*.8:0)+(rnd()*2-1)*.05; } lp(d,rate,3000); return norm(d,.6); }},
+    knock:{s:.25,make(d,rate,rnd){ for(let i=0;i<d.length;i++){ const t=i/rate; d[i]=Math.sin(TAU*(260-120*t)*t)*Math.exp(-t*28)+(rnd()*2-1)*Math.exp(-t*90)*.6; } return norm(d,.8); }},
     bell:{s:2.5,make(d,rate){ for(let i=0;i<d.length;i++){ const t=i/rate; d[i]=(Math.sin(TAU*520*t)+.6*Math.sin(TAU*520*2.76*t)*Math.exp(-t*2)+.4*Math.sin(TAU*520*5.4*t)*Math.exp(-t*4))*Math.exp(-t*1.6); } return norm(d,.7); }},
   /* builds every buffer: one call, the first time the mixer starts */
   build(ctx){ const out={}; let seed=1; const rnd=()=>{ seed=(seed*16807)%2147483647; return seed/2147483647; };

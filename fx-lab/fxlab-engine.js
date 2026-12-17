@@ -902,7 +902,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='126';   /* stamped by tools/release.py */
+const PE_VERSION='127';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -4072,7 +4072,8 @@ Predator.part('physics',{fields:["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_v3"
     Y.shots++; this.G.balls.push(b); while(this.G.balls.length>GP_MAX) this.G.balls.shift(); this.G.events.emit('shot',{origin:b.p.slice(),dir:[dx,dy,dz],speed:P.shotSpeed,n:Y.shots}); },
   /* rigid spheres: gravity, air drag, buoyancy and water drag from physics-core; impulses with restitution and Coulomb friction against the ground, the objects, each other and the pill */
   ballsStep(P,dt){ const A=this.G.balls, n=A.length; if(!n) return; const O=this.G.ob, Y=this.G.ply, g={x:0,y:-P.gravity,z:0}, F=this._f3||(this._f3={x:0,y:0,z:0}), Cc=this._c3||(this._c3={x:0,y:0,z:0}), Vv=this._v3||(this._v3={x:0,y:0,z:0}), N3=this._n3||(this._n3=[0,0,0]), fluid=this._fl||(this._fl={surfaceY:0,density:RP.RHO_WATER,linearDamping:1.4,dragCd:RP.CD.sphere}), STILL={mass:Infinity,v:{x:0,y:0,z:0}};
-    const hit=(b,nx,ny,nz,e,mu,sv)=>{ const other=sv?{mass:Infinity,v:sv}:STILL, rv=(b.v[0]-(sv?sv.x:0))*nx+(b.v[1]-(sv?sv.y:0))*ny+(b.v[2]-(sv?sv.z:0))*nz, res=RP.resolveContact({mass:b.m,v:{x:b.v[0],y:b.v[1],z:b.v[2]}},other,{x:-nx,y:-ny,z:-nz},rv>-1.2?0:e,mu); b.v[0]=res.va.x; b.v[1]=res.va.y; b.v[2]=res.va.z; };
+    const hit=(b,nx,ny,nz,e,mu,sv)=>{ const other=sv?{mass:Infinity,v:sv}:STILL, rv=(b.v[0]-(sv?sv.x:0))*nx+(b.v[1]-(sv?sv.y:0))*ny+(b.v[2]-(sv?sv.z:0))*nz, res=RP.resolveContact({mass:b.m,v:{x:b.v[0],y:b.v[1],z:b.v[2]}},other,{x:-nx,y:-ny,z:-nz},rv>-1.2?0:e,mu); b.v[0]=res.va.x; b.v[1]=res.va.y; b.v[2]=res.va.z;
+      if(rv<-2.5){ const t=this.G.time||0; if(!(b.lastHit>t-.12)){ b.lastHit=t; this.G.events.emit('impact',{at:b.p.slice(),speed:+(-rv).toFixed(1),moving:!!sv}); } } };   /* sounds (sound/pe_sound_world.js) and effects follow it */
     for(let i=n-1;i>=0;i--){ const b=A[i], p=b.p, v=b.v, r=b.r; let gx=0, gy=0, gz=0;
       /* forces */
       RP.quadraticDragInto(F,{x:v[0],y:v[1],z:v[2]},RP.RHO_AIR,RP.CD.sphere,Math.PI*r*r); let ax=F.x/b.m, ay=F.y/b.m-P.gravity, az=F.z/b.m;
@@ -6622,7 +6623,8 @@ class ModelSystem extends PESystem { static key='models'; static needs=[];
      wind, surf, rain           ambience loops (noise shaped by filters and swells)
      engine, jet                engine loops; the mixer bends their pitch with speed (and the Doppler shift)
      step_grass, step_sand, step_hard, step_snow, step_water        footsteps by ground
-     thump, splash, shot, thunder, chirp, bell                       one-shots
+     thump, splash, shot, thunder, chirp, bell, knock                one-shots
+     crackle, hum               the effect object's loops (fire, electricity)
    ===================================================================== */
 const SND_LIB=(()=>{ const TAU=Math.PI*2;
   /* a one-pole low-pass run in place: cut-off in Hz */
@@ -6648,6 +6650,9 @@ const SND_LIB=(()=>{ const TAU=Math.PI*2;
     shot:{s:.35,make(d,rate,rnd){ for(let i=0;i<d.length;i++){ const t=i/rate; d[i]=Math.sin(TAU*(1400*Math.exp(-t*14)+120)*t)*Math.exp(-t*12)*.7+(rnd()*2-1)*Math.exp(-t*60)*.6; } return norm(d,.8); }},
     thunder:{s:5,make(d,rate,rnd){ brown(d,rnd); for(let i=0;i<d.length;i++){ const t=i/rate; d[i]*=Math.min(1,t/.08)*Math.exp(-t/1.4)*(1+.8*Math.max(0,Math.sin(t*7.3+Math.sin(t*2.1)*3))); } lp(d,rate,320); return norm(d,.95); }},
     chirp:{s:.6,make(d,rate,rnd){ for(let k=0;k<3;k++){ const t0=k*.17+rnd()*.03, f0=2600+rnd()*900; for(let i=t0*rate|0;i<Math.min(d.length,(t0+.09)*rate);i++){ const t=i/rate-t0; d[i]+=Math.sin(TAU*(f0+t*9000*(k%2?-1:1))*t)*Math.sin(Math.PI*t/.09); } } return norm(d,.5); }},
+    crackle:{s:4,loop:true,make(d,rate,rnd){ noise(d,rnd); lp(d,rate,900); for(let i=0;i<d.length;i++) d[i]*=.12; for(let k=0;k<d.length/rate*38;k++){ const t0=(rnd()*d.length)|0, a=.3+rnd()*.9, L=(.002+rnd()*.012)*rate; for(let i=0;i<L&&t0+i<d.length;i++) d[t0+i]+=(rnd()*2-1)*a*Math.exp(-i/(L*.3)); } hp(d,rate,120); return norm(d,.7); }},
+    hum:{s:2,loop:true,make(d,rate,rnd){ for(let i=0;i<d.length;i++){ const t=i/rate; d[i]=Math.sin(TAU*60*t)*.5+Math.sin(TAU*120*t)*.35+Math.sin(TAU*180*t+1)*.2+(Math.sin(TAU*3.1*t)>.96?(rnd()*2-1)*.8:0)+(rnd()*2-1)*.05; } lp(d,rate,3000); return norm(d,.6); }},
+    knock:{s:.25,make(d,rate,rnd){ for(let i=0;i<d.length;i++){ const t=i/rate; d[i]=Math.sin(TAU*(260-120*t)*t)*Math.exp(-t*28)+(rnd()*2-1)*Math.exp(-t*90)*.6; } return norm(d,.8); }},
     bell:{s:2.5,make(d,rate){ for(let i=0;i<d.length;i++){ const t=i/rate; d[i]=(Math.sin(TAU*520*t)+.6*Math.sin(TAU*520*2.76*t)*Math.exp(-t*2)+.4*Math.sin(TAU*520*5.4*t)*Math.exp(-t*4))*Math.exp(-t*1.6); } return norm(d,.7); }},
   /* builds every buffer: one call, the first time the mixer starts */
   build(ctx){ const out={}; let seed=1; const rnd=()=>{ seed=(seed*16807)%2147483647; return seed/2147483647; };
@@ -6715,7 +6720,7 @@ class SoundSystem extends PESystem { static key='sound'; static needs=['events']
       if(d>V.r){ V.att=0; V.gainNow=0; V.g.gain.setTargetAtTime(0,T,tc+.01); return; }   /* past its radius: silent, nothing else worked out */
       const a=1-d/V.r; gain*=a*a; V.att=a*a; const inv=1/Math.max(d,1e-3), ux=dx*inv, uy=dy*inv, uz=dz*inv; pan=(ux*E.right[0]+uy*E.right[1]+uz*E.right[2])*Math.min(1,d/2);
       if(P.soundDoppler!==false){ const vs=-(V.vel[0]*ux+V.vel[1]*uy+V.vel[2]*uz), vl=E.vel[0]*ux+E.vel[1]*uy+E.vel[2]*uz; rate*=Math.max(.5,Math.min(2,(343+vl)/Math.max(50,343-vs))); }
-      if(P.soundOcclusion!==false){ V.occT-=dt; if(V.occT<=0){ V.occT=.2; this.occlude(V,P); } gain*=1-.55*V.occ; cut=(18000-17200*V.occ)*(1-V.soft*.7); } }
+      if(P.soundOcclusion!==false&&!V.o.noOcc){ V.occT-=dt; if(V.occT<=0){ V.occT=.2; this.occlude(V,P); } gain*=1-.55*V.occ; cut=(18000-17200*V.occ)*(1-V.soft*.7); } }
     V.g.gain.setTargetAtTime(gain,T,tc+.01); if(V.pn){ if(V.h3){ if(V.p){ V.pn.positionX.setTargetAtTime(V.p[0],T,tc+.01); V.pn.positionY.setTargetAtTime(V.p[1],T,tc+.01); V.pn.positionZ.setTargetAtTime(V.p[2],T,tc+.01); } } else V.pn.pan.setTargetAtTime(Math.max(-1,Math.min(1,pan)),T,tc+.01); } V.src.playbackRate.setTargetAtTime(rate,T,tc+.01); V.f.frequency.setTargetAtTime(cut,T,tc+.02); V.rateNow=rate; V.panNow=pan; V.gainNow=gain; }
   frame(G,P,dt){ this.P=P; this.t+=dt; const c=this.ctx; if(!c) return; if(P.sound===false){ if(c.state==='running') this.pause(true); return; } if(this.paused) this.pause(false);
     this.node.master.gain.value=(P.soundVol??.8); if(this.node.ambience) this.node.ambience.gain.value=(P.soundAmb??1);
@@ -7021,6 +7026,7 @@ class FrameTimer extends PESystem { static key='frametime'; static needs=[];
                 a ring of height samples round the ears every half second; louder with the sea state)
      engines    the car (pitch with its speed, a place and a velocity, so it Doppler-shifts as it passes) and the boat's jet (pitch with the throttle)
      events     footsteps by ground (footstep: sand, grass, hard, snow, water), a car landing (vehicle.land), the boat hitting a rock (boat.hit), shots (shot)
+     effects    the effect object: fire crackles, electricity hums; shots knock on what they hit (impact)
      life       chirps from the bird flocks by day (living/pe_fauna.js), a bell now and then from the buoys
      weather    thunder after each lightning flash, late by its distance (343 m/s)
    ===================================================================== */
@@ -7033,6 +7039,7 @@ class SoundWorld extends PESystem { static key='soundworld'; static needs=['soun
       const G=R.engine; if(G.baseWater&&e.at[1]<.05) k='step_water'; W.n.steps++; S.play(k,{at:e.at,r:30,gain:.55+Math.min(.4,(e.speed||0)*.05),rate:.9+Math.random()*.2}); });
     E.on('vehicle.land',e=>{ W.n.impacts++; S.play('thump',{at:e.at,r:120,gain:Math.min(1,.3+(e.impact||1)*.08)}); });
     E.on('boat.hit',e=>{ W.n.impacts++; S.play('splash',{at:e.at,r:140,gain:Math.min(1,.3+(e.speed||1)*.15)}); S.play('thump',{at:e.at,r:120,gain:.5,rate:.8}); });
+    E.on('impact',e=>{ if(!e||!e.at) return; W.n.impacts++; const G=R.engine, gnd=G.hAt&&e.at[1]-G.hAt(e.at[0],e.at[2])<.6; S.play(gnd?'thump':'knock',{at:e.at,r:60,gain:Math.min(.9,.15+e.speed*.05),rate:gnd?1.4+Math.random()*.3:.9+Math.random()*.3}); });
     E.on('shot',e=>{ S.play('shot',{at:e.origin,r:90,gain:.6,rate:.9+Math.random()*.2}); });
     Predator.step('sound.world','sounds of the world: ambience, engines, life, thunder',function(dt,t,P){ W.frame(this,P,dt); },151);
     R.commands.on('sound.world',()=>this.report(),'which world sounds are on'); }
@@ -7049,6 +7056,9 @@ class SoundWorld extends PESystem { static key='soundworld'; static needs=['soun
     /* engines */
     const V=this.R.vehicles, C=V&&V.sim; const carOn=!!(C&&V.car&&C.pos&&V.isOn(P)); this.keep('car',carOn,'engine',carOn?{at:C.pos,vel:C.vel||[0,0,0],r:160,gain:.75,rate:.55+Math.min(1.6,Math.abs(C.v||0)/38)}:{});
     const Bs=this.R.boat, B=Bs; const boatOn=!!(Bs&&Bs.on&&B&&B.pos); this.keep('boat',boatOn,'jet',boatOn?{at:B.pos,vel:B.v||[0,0,0],r:150,gain:.25+Math.min(.65,Math.abs(B.throttle||0)*.6),rate:.7+Math.min(.9,Math.abs(B.throttle||0)*.6+Math.hypot(...(B.v||[0,0,0]))/40)}:{});
+    /* the effect object: fire crackles, electricity hums */
+    const O=G.orb, ofx=P.orbFx, live=!!(O&&O.c&&ofx&&ofx!==GE_ORBFX_OFF); const fire=live&&/fire|flame|lava|ember|torch|burn|inferno|magma/i.test(ofx), zap=live&&!fire&&/plasma|lightning|electric|arc|spark|tesla|energy/i.test(ofx), sz=O&&O.s||1;
+    this.keep('fx_fire',fire,'crackle',fire?{at:O.c,r:Math.min(220,sz*6+40),gain:.8,noOcc:true}:{}); this.keep('fx_zap',zap,'hum',zap?{at:O.c,r:Math.min(180,sz*5+30),gain:.5,noOcc:true,rate:.95+.05*Math.sin(this.R.engine.time||0)}:{});
     /* life: chirps near the bird flocks, a buoy bell now and then */
     const F=this.R.fauna; this.chirpT-=dt; if(F&&F.out&&this.chirpT<=0){ this.chirpT=.6+Math.random()*1.4; const birds=F.out.filter(f=>f.kind===0); if(birds.length){ const f=birds[(Math.random()*birds.length)|0];
         this.n.chirps++; S.play('chirp',{at:[f.c[0]+(Math.random()-.5)*f.c[3],f.c[1],f.c[2]+(Math.random()-.5)*f.c[3]],r:150,gain:.5,rate:.85+Math.random()*.35,bus:'ambience'}); } }
