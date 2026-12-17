@@ -114,6 +114,12 @@ living: the part of  that belongs to this system
 Top-level names: `GE_FLOCKS`, `GE_SET_WILDLIFE`
 
 
+## `engine/sound/settings.js` — 0 KB
+sound: the part of  that belongs to this system
+
+Top-level names: `GE_SET_SOUND`
+
+
 ## `engine/core/core2.js` — 4 KB
 core: the part of ge_core.js that belongs to this system
 
@@ -1002,16 +1008,34 @@ model system (class ModelSystem, `Models`): the one glTF reader (accessors, node
 - `init(R)` 
 - `glb(buf)` 
 
-## `engine/sound/pe_sound.js` — 2 KB
+## `engine/sound/pe_sound_bank.js` — 5 KB
+sound: the part of  that belongs to this system
+
+Top-level names: `SND_LIB`
+
+- `build(ctx)` 
+
+## `engine/sound/pe_sound.js` — 11 KB
 sound system PLACEHOLDER (class SoundSystem, `Sound`): the interface only, no audio yet
+
+Top-level names: `GE_SND_MAX`, `V3n`
 
 - `constructor()` 
 - `init(R)` 
+- `start()` 
+- `pause(on)` 
 - `bank(name,src)` 
-- `play(name,o={})` 
-- `stop(id)` 
-- `listener(pos,forward,up)` 
 - `bus(name,gain)` 
+- `listener(pos,forward,up)` 
+- `play(name,o={})` 
+- `set(id,o)` 
+- `stop(id)` 
+- `drop(V)` 
+- `occlude(V,P)` 
+- `mix(V,dt,now)` 
+- `frame(G,P,dt)` 
+- `levels()` 
+- `record(sec=3)` 
 - `report()` 
 
 ## `engine/camera/pe_lens.js` — 4 KB
@@ -1082,6 +1106,18 @@ renderer: the part of  that belongs to this system
 - `line()` 
 - `report()` 
 
+## `engine/sound/pe_sound_world.js` — 5 KB
+sound: the part of  that belongs to this system
+
+Top-level names: `GE_SND_STEPS`
+
+- `constructor()` 
+- `init(R)` 
+- `keep(key,on,name,o)` 
+- `findShore(G)` — a loop that one owner keeps: started once, moved each frame, stopped when its reason goes
+- `frame(G,P,dt)` 
+- `report()` 
+
 ## `engine/renderer/pe_grade.js` — 4 KB
 renderer: the part of  that belongs to this system
 
@@ -1126,7 +1162,7 @@ core: the part of  that belongs to this system
 ## `engine/main.js` — 5 KB
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 
-Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Cmd`, `Deferred`, `Entities`, `Events`, `Fauna`, `FrameT`, `GLS`, `Grade`, `Input`, `Lens`, `LightMgr`, `Lights`, `Models`, `OcSurf`, `PELog`, `PhysicsSys`, `Planet`, `Plants`, `PlayerSys`, `Prints`, `Props`, `RoadSys`, `Sea`, `SeaSprayFx`, `SkySys`, `Sound`, `Spatial`, `TerrainSys`, `TexComp`, `Tiers`, `WaterSys`, `Weather`
+Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Cmd`, `Deferred`, `Entities`, `Events`, `Fauna`, `FrameT`, `GLS`, `Grade`, `Input`, `Lens`, `LightMgr`, `Lights`, `Models`, `OcSurf`, `PELog`, `PhysicsSys`, `Planet`, `Plants`, `PlayerSys`, `Prints`, `Props`, `RoadSys`, `Sea`, `SeaSprayFx`, `SkySys`, `SndWorld`, `Sound`, `Spatial`, `TerrainSys`, `TexComp`, `Tiers`, `WaterSys`, `Weather`
 
 
 ## `new_effects68.js` — 7 KB

@@ -73,6 +73,10 @@
   "system": "living"
  },
  {
+  "file": "engine/sound/settings.js",
+  "system": "sound"
+ },
+ {
   "file": "engine/core/core2.js",
   "system": "core",
   "from": "ge_core.js"
@@ -435,6 +439,10 @@
   "system": "models"
  },
  {
+  "file": "engine/sound/pe_sound_bank.js",
+  "system": "sound"
+ },
+ {
   "file": "engine/sound/pe_sound.js",
   "system": "sound"
  },
@@ -457,6 +465,10 @@
  {
   "file": "engine/renderer/pe_frametime.js",
   "system": "renderer"
+ },
+ {
+  "file": "engine/sound/pe_sound_world.js",
+  "system": "sound"
  },
  {
   "file": "engine/renderer/pe_grade.js",
