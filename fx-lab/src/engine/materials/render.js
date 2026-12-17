@@ -26,3 +26,6 @@ Object.assign(GameEngine,{
       up(this.matT,b,job.id); up(this.matT2,b2,job.id); X.cpu=X.cpu||[]; X.cpu[job.id]=new Uint8Array(b.buffer.slice(0)); if(job.id===2) X.cpu[0]=X.cpu[2]; X.ver=(X.ver||0)+1;   /* kept for compression */ X.tile[job.id]=m.look.tile||1.5; X.depth[job.id]=m.look.depth||.05; X.fix[job.id]=(m.g<=3||GE_OBJ.includes(m.id))?1:0; if(job.id===2){ X.tile[0]=X.tile[2]; X.depth[0]=X.depth[2]; X.fix[0]=X.fix[2]; } }catch(e){ console.warn('texture',job.name,e); }
     return true; }
 });
+
+/* the ground layers' tiling, colours and roughness in the shared uniforms (stage 2) */
+Predator.uniforms('materials',2,function(X){ return this.mats(X.P); });

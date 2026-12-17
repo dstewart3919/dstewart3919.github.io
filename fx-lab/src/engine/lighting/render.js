@@ -19,3 +19,7 @@ Object.assign(GameEngine,{
   passShafts(X){ const {P,w,h,eye,aspect,zoom,cam,geoK,fin,U}=X; if(fin){ if(geoK===1) this.lightsDraw(P,U,eye,cam,zoom,aspect,w,h);   /* light shafts and the spot light's beam */
       this.pm('light shafts, spot beam'); } }
 });
+
+/* the sun's shadow cascades and the spot light's shadow in the shared uniforms (stage 2) */
+const GE_ID4=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
+Predator.uniforms('lighting',2,function(X){ const {P,SM,csm,NC}=X, ID4=GE_ID4; return {uSpM:SM||ID4,uSpSh:SM?1:0,...FXR.csmU(this.atlas,{mats:this.shC,splits:csm.splits},NC,P.pcf,ID4)}; });
