@@ -64,7 +64,7 @@ const GE_NOCACHE={uMode:1};
 function geProgram(fs,vs){ const P=vs===undefined?program(fs):program(fs,vs); P._src=[fs,vs===undefined?VS:vs]; P.cache={'':{p:P.p,u:P.u}}; P.vf=''; return P; }
 /* a program's variant key keeps only the flags its own source mentions, so turning a feature on recompiles just the programs that use it */
 function geVFKey(P){ if(P._vfIn!==GE_VF){ if(!P._fl){ P._fl=new Set(); for(const m of (P._src[0]+'\n'+(P._src[1]||'')).matchAll(/\bGE_([A-Z][A-Z0-9_]*)\b/g)) P._fl.add(m[1]); }
-    P._vfIn=GE_VF; P._vfK=GE_VF.split(',').filter(f=>f&&P._fl.has(f)).join(','); } return P._vfK; }
+    P._vfIn=GE_VF; P._vfK=GE_VF.split(',').filter(f=>f&&P._fl.has(f)).sort().join(','); } return P._vfK; }
 function geUse(P,uni){
   if(P._src){ const K=geVFKey(P); if(P.vf!==K){ let v=P.cache[K];
     if(!v){ const d=K.split(',').filter(Boolean).map(f=>'#define GE_'+f+'\n').join(''), ins=s=>/^#version[^\n]*\n/.test(s)?s.replace(/^(#version[^\n]*\n)/,'$1'+d):s;
@@ -332,7 +332,7 @@ const GE_SET_PLAYER_PHYSICS={ gravity:[18,1,40,.5,'Gravity (m/s\u00b2)'], shotSp
 const GE_GRADES=['None','Teal and orange','Warm film','Cool night','Bleach bypass','Sepia','Vivid'];
 const GE_CBLIND=['Off','Protanopia (red-weak)','Deuteranopia (green-weak)','Tritanopia (blue-weak)'];
 /* the "Lens (engine)" group of the panel */
-const GE_SET_LENS_ENGINE={ glCache:{v:true,label:'GL state cache: drop GL calls that change nothing (faster; off only to compare)'}, autoExp:{v:true,label:'Auto exposure (eases toward the scene\'s brightness, as sea-state-ocean does: a low sun no longer burns the sky and sea to white)',keep:true}, autoExpKey:{v:.28,min:.05,max:1.5,step:.01,label:'Auto exposure: key (higher = brighter)',when:P=>P.autoExp!==false}, taa:{v:true,label:'Temporal anti-aliasing (reuses the last frame: smooth edges, steady grass)'}, taaBlend:[.88,.5,.96,.01,'TAA: how much of the last frame is kept'], flare:{v:GE_FLARES[3],options:GE_FLARES,label:'Sun lens flare'}, flareI:[1,0,3,.05,'Flare strength (\u00d7)'], dof:[0,0,3,.05,'Depth of field (aperture; 0 = off)'], dofFocus:[0,0,2000,1,'Focus distance (m; 0 = whatever is at the centre)'], motionBlur:[0,0,1.5,.05,'Camera motion blur (shutter; 0 = off)'], chroma:[0,0,1,.01,'Chromatic aberration (0 = off)'], grade:{v:GE_GRADES[0],options:GE_GRADES,label:'Colour grade (a look-up table after tone mapping)'}, gradeK:{v:1,min:0,max:1,step:.05,label:'Colour grade strength',when:P=>P.grade!==GE_GRADES[0]}, cblind:{v:GE_CBLIND[0],options:GE_CBLIND,label:'Colour-blind help (moves colours that eye confuses into ones it sees)'},
+const GE_SET_LENS_ENGINE={ prewarm:{v:true,label:'Shader pre-warm: compile feature copies ahead (no hitch when a feature turns on)'}, tileHints:{v:true,label:'Tile hints: tell phone GPUs which buffers need not be kept'}, glCache:{v:true,label:'GL state cache: drop GL calls that change nothing (faster; off only to compare)'}, autoExp:{v:true,label:'Auto exposure (eases toward the scene\'s brightness, as sea-state-ocean does: a low sun no longer burns the sky and sea to white)',keep:true}, autoExpKey:{v:.28,min:.05,max:1.5,step:.01,label:'Auto exposure: key (higher = brighter)',when:P=>P.autoExp!==false}, taa:{v:true,label:'Temporal anti-aliasing (reuses the last frame: smooth edges, steady grass)'}, taaBlend:[.88,.5,.96,.01,'TAA: how much of the last frame is kept'], flare:{v:GE_FLARES[3],options:GE_FLARES,label:'Sun lens flare'}, flareI:[1,0,3,.05,'Flare strength (\u00d7)'], dof:[0,0,3,.05,'Depth of field (aperture; 0 = off)'], dofFocus:[0,0,2000,1,'Focus distance (m; 0 = whatever is at the centre)'], motionBlur:[0,0,1.5,.05,'Camera motion blur (shutter; 0 = off)'], chroma:[0,0,1,.01,'Chromatic aberration (0 = off)'], grade:{v:GE_GRADES[0],options:GE_GRADES,label:'Colour grade (a look-up table after tone mapping)'}, gradeK:{v:1,min:0,max:1,step:.05,label:'Colour grade strength',when:P=>P.grade!==GE_GRADES[0]}, cblind:{v:GE_CBLIND[0],options:GE_CBLIND,label:'Colour-blind help (moves colours that eye confuses into ones it sees)'},
       _note:'Bloom, HDR tone mapping (ACES, AgX, PBR Neutral), vignette and grain are in Post \u00b7 Lens and Post \u00b7 Color below. Anti-aliasing is in this panel (FXAA).' };
 
 /* Predator Engine · sky · its settings groups for the panel (split out of the core's one list in v105; GameEngine.schema lists them in panel order, core/core2.js) */
@@ -902,7 +902,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='123';   /* stamped by tools/release.py */
+const PE_VERSION='124';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -6777,8 +6777,12 @@ class GLStateCache extends PESystem { static key='glstate'; static needs=[];
   reset(){ this.cap={}; this.st={}; this.unit=undefined; this.tex={}; this.pl=new WeakMap(); this.fb={d:undefined,r:undefined}; this.prog=undefined; this.vao=undefined; this.uv=new WeakMap(); this.lp=new WeakMap(); this.locs=new WeakMap(); }
   init(R){ const S=this; this.R=R; this.on(true);
     Predator.step('renderer.glstate','GL state cache on or off',function(dt,t,P){ const want=P.glCache!==false; if(want!==!!S.orig) S.on(want); },9);
+    Object.assign(GameEngine,{ passTileHints(X){ S.hints(X); } });
+    Predator.pass({fn:'passTileHints',sys:'renderer.glstate',label:'tile hints: depth and the deferred layers are not kept',reads:'g',makes:'',at:995});
     R.commands.on('glcache',v=>{ if(v!==undefined) GE.set({glCache:!/^(0|off|false)$/i.test(String(v))}); return S.stats(); },'glcache [on|off]: the GL state cache and how many calls it saves');
     GE.glcache=()=>this.stats(); }
+  /* the scene's depth (cleared again next frame) and the deferred layers (cleared at pass 85) are not needed after the frame: invalidating them saves a phone GPU writing them to memory */
+  hints(X){ const g=X.g, P=X.P||{}; if(!g||!g.fb||P.tileHints===false||!gl.invalidateFramebuffer) return; gl.bindFramebuffer(gl.FRAMEBUFFER,g.fb); const a=[gl.DEPTH_ATTACHMENT]; if(g.T&&g.T.length>=3) a.push(gl.COLOR_ATTACHMENT1,gl.COLOR_ATTACHMENT2); gl.invalidateFramebuffer(gl.FRAMEBUFFER,a); this.hinted=(this.hinted||0)+1; }
   stats(){ const G=this.R&&this.R.engine, n=Math.max(1,(G&&G.frameN||0)-this.f0), r={on:!!this.orig,frames:n,callsPerFrame:Math.round(this.made/n),skippedPerFrame:Math.round(this.skip/n)}; this.made=this.skip=0; this.f0=G&&G.frameN||0; return r; }
   on(want){ const g=typeof gl!=='undefined'?gl:null; if(!g) return;
     if(!want){ if(this.orig){ for(const k in this.orig) delete g[k]; this.orig=null; } return; }   /* the methods were own properties on the context: deleting them brings back the prototype's */
@@ -6830,7 +6834,7 @@ class GLStateCache extends PESystem { static key='glstate'; static needs=[];
                in (next step on the checklist), 'deferred' and 'auto' lights share the forward slots, the strongest first.
      sprite:   every light can draw a small glow where it is. The glow is drawn into the scene before the water, so the water's reflections and refraction show
                it even for lights too many or too far to light the surfaces — the cheap way for thousands of lights to show in reflections.
-   Lights given now: the car's headlights (vehicles), the buoys' blinking lamps (props). Test: command "lights.test 40" scatters 40 coloured lamps round the camera,
+   Lights given now: the car's headlights (vehicles), the buoys' blinking lamps (props), the effect object when its effect gives light (fire flickers; setting orbLight). Test: command "lights.test 40" scatters 40 coloured lamps round the camera,
    "lights.test 0" takes them away. Settings: lamps, lampPower, lampSprites. Command: lights.
    ===================================================================== */
 const GEL_SPR_VS=`#version 300 es
@@ -6859,6 +6863,9 @@ class LightManager extends PESystem { static key='lights'; static needs=[];
     const V=this.R.vehicles, C=V&&V.sim, car=V&&V.car;
     if(C&&car&&C.f&&V.isOn(P)){ const f=C.f,u=C.u,l=C.l, base=[0,1,2].map(i=>C.pos[i]+f[i]*2.1+u[i]*.75), d=[0,1,2].map(i=>f[i]-u[i]*.08), pw=520*k*(.15+.85*dark);
       this.put('vehicles',[-1,1].map(s=>({type:'spot',mode:'forward',p:[0,1,2].map(i=>base[i]+l[i]*.72*s),c:[pw,pw*.95,pw*.82],r:45,d,cone:Math.cos(.42),sprite:.18}))); } else this.put('vehicles',null);
+    const O=G.orb, ofx=P.orbFx; if(O&&O.c&&ofx&&ofx!==GE_ORBFX_OFF&&P.orbLight!==false){ const E=GE_ORBFX.find(e=>e.name===ofx), fiery=/fire|flame|lava|ember|plasma|torch|burn|inferno|magma|sun|spark|lightning|electric|arc/i.test(ofx);
+      if(E&&(E.blend==='add'||fiery)){ const c=hex2lin(P.orbColA||'#ffb070'), fl=fiery?.78+.22*Math.sin(t*17.3)*Math.sin(t*7.1+1.3)+.08*Math.sin(t*31.7):1, s=O.s||1, pw=40*s*(P.orbGlow??1)*fl*k*(.3+.7*dark);
+        this.put('effects',[{p:O.c,c:[c[0]*pw,c[1]*pw,c[2]*pw],r:s*9+6,sprite:0}]); } else this.put('effects',null); } else this.put('effects',null);
     const pr=this.R.props, st=pr&&pr.st;
     if(st&&st.buoys&&st.buoys.length&&G.baseWater&&dark>0&&t%4<.35) this.put('props',st.buoys.map(b=>({p:[b[0],3.4,b[1]],c:[22*k*dark,20*k*dark,15*k*dark],r:14,sprite:.22}))); else this.put('props',null); }
   each(f){ for(const L of this.by.values()) for(const l of L) f(l); for(const l of this.kept) f(l); }
@@ -7033,6 +7040,45 @@ class SoundWorld extends PESystem { static key='soundworld'; static needs=['soun
     const Wx=this.R.weather, fl=Wx?Wx.flash||0:0; if(fl>.95&&this.flash0<.95){ const d=300+Math.random()*2700, a=Math.random()*Math.PI*2; this.n.thunder++;
       S.play('thunder',{at:[e[0]+Math.cos(a)*d,e[1]+600,e[2]+Math.sin(a)*d],r:6000,gain:Math.min(1,1200/d),delay:d/343,rate:.8+Math.random()*.3,bus:'ambience'}); } this.flash0=fl; }
   report(){ return {loops:Object.keys(this.loops),shore:this.shore?this.shore.map(Math.round):null,...this.n}; }
+}
+
+/* =====================================================================
+   Predator Engine · renderer · shader pre-warm (renderer/pe_prewarm.js): class ShaderPrewarm (Prewarm). No hitch the first time a feature turns on.
+   A program is compiled again, with some of its code left out, while a feature is off for the whole frame (GE_VF: NOSPOT, NOLAMP, GBUF, PRINTS ...). Turning
+   a feature on or off (the first lamp at dusk, the flashlight, the deferred layers) used to compile those copies on the spot, in the middle of a frame: a hitch.
+   This system compiles them ahead of time, while nothing else is going on: for every program it has seen, the copies one switch away from the current flags.
+   It uses the browser's parallel compile (KHR_parallel_shader_compile) where there is one: a copy is started, and only asked whether it linked once the driver
+   says it is done, a few frames later, so the frame never waits. Two copies are started per frame, at most eight in flight.
+   Copies are keyed with their flags in sorted order (geVFKey), so a copy made here is the one geUse picks later. Setting prewarm; command prewarm.
+   ===================================================================== */
+const GE_PREWARM_FLAGS=['NOLAMP','NOSPOT','GBUF','PRINTS'];
+class ShaderPrewarm extends PESystem { static key='prewarm'; static needs=[];
+  constructor(){ super('renderer.prewarm',{label:'Shader pre-warm: feature copies compiled ahead, in parallel',file:'renderer/pe_prewarm.js',groups:['Lens (engine)']});
+    this.progs=[]; this.q=[]; this.fly=[]; this.done=0; this.failed=0; this.seen=new Set(); this.ext=undefined; this.vf=null; this.wait=3; }
+  init(R){ this.R=R; const S=this; const g0=geProgram;
+    geProgram=function(fs,vs){ const P=g0(fs,vs); S.progs.push(P); return P; };   /* every program made from now on is known here */
+    Predator.step('renderer.prewarm','shader pre-warm: compile feature copies ahead',function(dt,t,P){ S.frame(this,P,dt); },990);
+    R.commands.on('prewarm',()=>this.report(),'shader copies compiled ahead: queued, in flight, done'); GE.prewarm=()=>this.report(); }
+  /* the flag sets one switch away from now (GBUF only where the deferred layers could come on) */
+  near(){ const cur=new Set(GE_VF.split(',').filter(Boolean)), out=[]; const D=this.R.deferred, gb=!!(D&&(D.active||/High|Super/.test(this.R.tiers&&this.R.tiers.now||'')));
+    for(const f of GE_PREWARM_FLAGS){ if(f==='GBUF'&&!gb) continue; const s=new Set(cur); if(s.has(f)) s.delete(f); else s.add(f); out.push(s); } return out; }
+  frame(G,P,dt){ if(P.prewarm===false||typeof GE_VF==='undefined') return; if(this.ext===undefined) this.ext=gl.getExtension('KHR_parallel_shader_compile')||null;
+    if(this.wait>0){ this.wait-=dt; return; }   /* not in the first seconds: the world is still being built */
+    if(GE_VF!==this.vf){ this.vf=GE_VF; const sets=this.near(); for(const P0 of this.progs){ if(!P0._src) continue; if(!P0._fl) geVFKey(P0);
+        for(const s of sets){ const K=[...s].filter(f=>P0._fl.has(f)).sort().join(','), id=P0.cache&&(P0.cache[K]?1:0); if(id||this.seen.has(P0)&&P0._pw&&P0._pw.has(K)) continue; (P0._pw||(P0._pw=new Set())).add(K); this.seen.add(P0); this.q.push({P:P0,K}); } } }
+    /* finish what the driver has done */
+    for(let i=this.fly.length-1;i>=0;i--){ const f=this.fly[i]; f.age++; const ready=this.ext?gl.getProgramParameter(f.p,this.ext.COMPLETION_STATUS_KHR):f.age>2; if(!ready) continue; this.fly.splice(i,1); this.finish(f); }
+    /* start up to two more */
+    for(let n=0;n<2&&this.q.length&&this.fly.length<8;n++){ const j=this.q.shift(); if(j.P.cache&&j.P.cache[j.K]) continue; this.begin(j); } }
+  begin(j){ const d=j.K.split(',').filter(Boolean).map(f=>'#define GE_'+f+'\n').join(''), ins=s=>/^#version[^\n]*\n/.test(s)?s.replace(/^(#version[^\n]*\n)/,'$1'+d):s;
+    const mk=(t,src)=>{ const s=gl.createShader(t); gl.shaderSource(s,ins(src)); gl.compileShader(s); return s; };
+    const vs=mk(gl.VERTEX_SHADER,j.P._src[1]), fs=mk(gl.FRAGMENT_SHADER,j.P._src[0]), p=gl.createProgram(); gl.attachShader(p,vs); gl.attachShader(p,fs); gl.bindAttribLocation(p,0,'aPos'); gl.bindAttribLocation(p,1,'aData'); gl.linkProgram(p);
+    this.fly.push({...j,p,vs,fs,age:0,t0:performance.now()}); }
+  finish(f){ const ok=gl.getProgramParameter(f.p,gl.LINK_STATUS); gl.deleteShader(f.vs); gl.deleteShader(f.fs);
+    if(!ok||(f.P.cache&&f.P.cache[f.K])){ if(!ok) this.failed++; gl.deleteProgram(f.p); return; }
+    const u={}, n=gl.getProgramParameter(f.p,gl.ACTIVE_UNIFORMS); for(let i=0;i<n;i++){ const inf=gl.getActiveUniform(f.p,i); u[inf.name.replace('[0]','')]=gl.getUniformLocation(f.p,inf.name); }
+    f.P.cache[f.K]={p:f.p,u}; this.done++; }
+  report(){ return {programs:this.progs.length,queued:this.q.length,inFlight:this.fly.length,done:this.done,failed:this.failed,parallel:!!this.ext,flags:GE_VF}; }
 }
 
 /* =====================================================================
@@ -7227,6 +7273,7 @@ const LightMgr=Predator.make(LightManager);  /* the light manager: point and spo
 const FrameT=Predator.make(FrameTimer);      /* what limits the frame rate: CPU, GPU or the screen's refresh */
 const Deferred=Predator.make(DeferredLights); /* deferred lights: normal and colour layers, each light drawn over the pixels it reaches */
 const SndWorld=Predator.make(SoundWorld);   /* what the world sounds like: ambience, engines, footsteps, life, thunder */
+const Prewarm=Predator.make(ShaderPrewarm);  /* shader feature copies compiled ahead, in parallel: no hitch when a feature turns on */
 const Grade=Predator.make(ColourGrade);     /* colour grading and colour-blind help (a look-up table for the post pass) */
 const Planet=Predator.make(PlanetSystem);   /* the world on a sphere, the sea to the horizon, the view from space */
 const Lights=Predator.make(LightingSystem); /* the sun's shadows, the spot light, the pass profiler */
