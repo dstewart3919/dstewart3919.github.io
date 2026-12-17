@@ -9,4 +9,4 @@ const GE_SET_LIGHT_SHAFTS_AND_SPOT_LIGHTS={ lightPath:{v:GE_LIGHTPATH[0],options
       _note:'Light shafts from the Light Shafts example (screen-space, GPU Gems 3 ch.13) or after NVIDIA Volumetric Lighting (marches the sun shadow maps). The spot light comes from the Volumetric Spotlight example: in third or first person press Light (or L) to step through Flashlight, Volumetric beam and Gobo projector.' };
 
 /* the "Shadows" group of the panel */
-const GE_SET_SHADOWS={ cascades:{v:3,min:0,max:4,step:1,label:'Cascades (0 = off)',keep:true}, shadowFar:[520,60,1500,5,'Shadow distance (m)'], pcf:[1.3,.5,3,.05,'Shadow softness (texels)'], bias:[.3,0,1.5,.01,'Bias (m)'] };
+const GE_SET_SHADOWS={ shadowCull:{v:true,label:'Shadows: each cascade draws only the trees in its own box'}, cascades:{v:3,min:0,max:4,step:1,label:'Cascades (0 = off)',keep:true}, shadowFar:[520,60,1500,5,'Shadow distance (m)'], pcf:[1.3,.5,3,.05,'Shadow softness (texels)'], bias:[.3,0,1.5,.01,'Bias (m)'] };

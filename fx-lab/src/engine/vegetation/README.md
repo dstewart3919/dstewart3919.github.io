@@ -25,7 +25,8 @@ plants: meshes, textures, sprites, scatter, culling
 - `vegOcc(eye,b)` 
 - `vegCull(P,eye,VP,F)` 
 
-## `render.js` (2 KB)
+## `render.js` (4 KB)
 vegetation: the part of ge_render.js that belongs to this system
 
 - `passCull(X)` 
+- `for(const s of V.sets)` 
