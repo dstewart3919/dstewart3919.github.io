@@ -6,10 +6,22 @@ Predator Engine system folder. Files in build order (engine/manifest.json). Gene
 effects: the part of  that belongs to this system
 
 
-## `ge_orbfx.js` (53 KB)
+## `ge_orbfx.js` (2 KB)
 effect sphere: registry of surface effects (GE_ORBFX) and its draw pass
 
+
+## `orbfx_glsl.js` (4 KB)
+effects: the part of  that belongs to this system
+
 - `for(let g=0;g<o.gens;g++)` 
+
+## `orbfx_list.js` (28 KB)
+effects: the part of  that belongs to this system
+
+
+## `orbfx_system.js` (18 KB)
+effects: the part of  that belongs to this system
+
 - `for(const E of GE_ORBFX)` 
 - `orbShape(k)` 
 - `orbProg(i)` 
