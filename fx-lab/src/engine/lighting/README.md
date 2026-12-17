@@ -6,7 +6,7 @@ Predator Engine system folder. Files in build order (engine/manifest.json). Gene
 lighting: the part of  that belongs to this system
 
 
-## `render.js` (3 KB)
+## `render.js` (4 KB)
 lighting: the part of ge_render.js that belongs to this system
 
 - `passShadows(X)` 

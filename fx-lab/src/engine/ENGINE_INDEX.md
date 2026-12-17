@@ -416,7 +416,7 @@ decals: the part of ge_render.js that belongs to this system
 
 - `passFootprints(X)` 
 
-## `engine/lighting/render.js` — 3 KB
+## `engine/lighting/render.js` — 4 KB
 lighting: the part of ge_render.js that belongs to this system
 
 Top-level names: `GE_ID4`
