@@ -36,7 +36,7 @@ light shafts (screen-space and volumetric), player spot lights, atmospheric sky
 - `lxU()` 
 - `atmSky(P,L,gnd)` 
 
-## `pe_lights.js` (8 KB)
+## `pe_lights.js` (9 KB)
 lighting: the part of  that belongs to this system
 
 - `constructor()` 

@@ -60,7 +60,7 @@ player: the part of  that belongs to this system
 Top-level names: `GE_SET_PLAYER_PHYSICS`
 
 
-## `engine/renderer/settings.js` — 1 KB
+## `engine/renderer/settings.js` — 2 KB
 renderer: the part of  that belongs to this system
 
 Top-level names: `GE_CBLIND`, `GE_GRADES`, `GE_SET_LENS_ENGINE`
@@ -1062,10 +1062,11 @@ Top-level names: `GLS_CAPS`
 - `constructor()` 
 - `reset()` 
 - `init(R)` 
-- `stats()` 
+- `hints(X)` 
+- `stats()` — the scene's depth (cleared again next frame) and the deferred layers (cleared at pass 85) are not needed after
 - `on(want)` 
 
-## `engine/lighting/pe_lights.js` — 8 KB
+## `engine/lighting/pe_lights.js` — 9 KB
 lighting: the part of  that belongs to this system
 
 Top-level names: `GEL_SPR_FS`, `GEL_SPR_VS`
@@ -1123,6 +1124,19 @@ Top-level names: `GE_SND_STEPS`
 - `frame(G,P,dt)` 
 - `report()` 
 
+## `engine/renderer/pe_prewarm.js` — 4 KB
+renderer: the part of  that belongs to this system
+
+Top-level names: `GE_PREWARM_FLAGS`
+
+- `constructor()` 
+- `init(R)` 
+- `near()` 
+- `frame(G,P,dt)` 
+- `begin(j)` — start up to two more
+- `finish(f)` 
+- `report()` 
+
 ## `engine/renderer/pe_grade.js` — 4 KB
 renderer: the part of  that belongs to this system
 
@@ -1167,7 +1181,7 @@ core: the part of  that belongs to this system
 ## `engine/main.js` — 5 KB
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 
-Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Cmd`, `Deferred`, `Entities`, `Events`, `Fauna`, `FrameT`, `GLS`, `Grade`, `Input`, `Lens`, `LightMgr`, `Lights`, `Models`, `OcSurf`, `PELog`, `PhysicsSys`, `Planet`, `Plants`, `PlayerSys`, `Prints`, `Props`, `RoadSys`, `Sea`, `SeaSprayFx`, `SkySys`, `SndWorld`, `Sound`, `Spatial`, `TerrainSys`, `TexComp`, `Tiers`, `WaterSys`, `Weather`
+Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Cmd`, `Deferred`, `Entities`, `Events`, `Fauna`, `FrameT`, `GLS`, `Grade`, `Input`, `Lens`, `LightMgr`, `Lights`, `Models`, `OcSurf`, `PELog`, `PhysicsSys`, `Planet`, `Plants`, `PlayerSys`, `Prewarm`, `Prints`, `Props`, `RoadSys`, `Sea`, `SeaSprayFx`, `SkySys`, `SndWorld`, `Sound`, `Spatial`, `TerrainSys`, `TexComp`, `Tiers`, `WaterSys`, `Weather`
 
 
 ## `new_effects68.js` — 7 KB

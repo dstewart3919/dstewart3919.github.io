@@ -20,8 +20,12 @@ class GLStateCache extends PESystem { static key='glstate'; static needs=[];
   reset(){ this.cap={}; this.st={}; this.unit=undefined; this.tex={}; this.pl=new WeakMap(); this.fb={d:undefined,r:undefined}; this.prog=undefined; this.vao=undefined; this.uv=new WeakMap(); this.lp=new WeakMap(); this.locs=new WeakMap(); }
   init(R){ const S=this; this.R=R; this.on(true);
     Predator.step('renderer.glstate','GL state cache on or off',function(dt,t,P){ const want=P.glCache!==false; if(want!==!!S.orig) S.on(want); },9);
+    Object.assign(GameEngine,{ passTileHints(X){ S.hints(X); } });
+    Predator.pass({fn:'passTileHints',sys:'renderer.glstate',label:'tile hints: depth and the deferred layers are not kept',reads:'g',makes:'',at:995});
     R.commands.on('glcache',v=>{ if(v!==undefined) GE.set({glCache:!/^(0|off|false)$/i.test(String(v))}); return S.stats(); },'glcache [on|off]: the GL state cache and how many calls it saves');
     GE.glcache=()=>this.stats(); }
+  /* the scene's depth (cleared again next frame) and the deferred layers (cleared at pass 85) are not needed after the frame: invalidating them saves a phone GPU writing them to memory */
+  hints(X){ const g=X.g, P=X.P||{}; if(!g||!g.fb||P.tileHints===false||!gl.invalidateFramebuffer) return; gl.bindFramebuffer(gl.FRAMEBUFFER,g.fb); const a=[gl.DEPTH_ATTACHMENT]; if(g.T&&g.T.length>=3) a.push(gl.COLOR_ATTACHMENT1,gl.COLOR_ATTACHMENT2); gl.invalidateFramebuffer(gl.FRAMEBUFFER,a); this.hinted=(this.hinted||0)+1; }
   stats(){ const G=this.R&&this.R.engine, n=Math.max(1,(G&&G.frameN||0)-this.f0), r={on:!!this.orig,frames:n,callsPerFrame:Math.round(this.made/n),skippedPerFrame:Math.round(this.skip/n)}; this.made=this.skip=0; this.f0=G&&G.frameN||0; return r; }
   on(want){ const g=typeof gl!=='undefined'?gl:null; if(!g) return;
     if(!want){ if(this.orig){ for(const k in this.orig) delete g[k]; this.orig=null; } return; }   /* the methods were own properties on the context: deleting them brings back the prototype's */
