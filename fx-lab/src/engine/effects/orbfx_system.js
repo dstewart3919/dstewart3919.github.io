@@ -4,6 +4,7 @@ const GE_ORBCTL={
   'Vortex shield (ribbons)':{ vsSpin:[1.1,-4,4,.05,'Vortex: spin'], vsTwist:[2.2,0,6,.05,'Vortex: twist'], vsBands:[3,1,7,1,'Vortex: ribbons'], vsWarp:[1.2,0,3,.05,'Vortex: turbulence'] },
   'Fire orb':{ foSpeed:[1.5,0,5,.05,'Fire orb: flame speed'], foHeat:[1.45,0,6,.05,'Fire orb: fire intensity'] },
   'Energy shield (hex cells)':{ esScale:[5,1,12,.1,'Shield: pattern scale'], esRim:[1.2,0,6,.05,'Shield: rim'], esScan:[.5,0,3,.05,'Shield: scan band'], esRate:[1.5,0,8,.1,'Shield: impacts per second'] },
+  'Magma (lit crust, glowing cracks)':{ lvCrust:[1,0,2,.01,'Lava: crust'], lvFlow:[1.4,0,4,.05,'Lava: flow speed'], lvHeat:[.95,.3,3,.01,'Lava: heat / glow'], lvPlate:[4,1,12,.1,'Lava: plate count'] },   /* v163: the Lava Flow port's own controls */
   'Magma (cracked plates)':{ mgCrack:[.09,.02,.3,.005,'Magma: crack width'], mgPulse:[1.6,0,6,.1,'Magma: pulse speed'], mgGlow:[1.5,0,4,.05,'Magma: crack glow'], mgSize:[3.2,1,8,.1,'Magma: plate count'] },
   'Volumetric light (core through a cage)':{ vlGlow:[1.6,0,5,.05,'Light: core brightness'], vlOpen:[.5,0,1,.01,'Light: cage openness'], vlShaft:[.45,0,3,.05,'Light: shaft strength'], vlLen:[.7,.1,1.5,.05,'Light: shaft length'] },
   'Dissolve (burn to ash)':{ dsSpeed:[.06,.01,.3,.005,'Dissolve: cycles per second'], dsEdge:[.06,.01,.2,.005,'Dissolve: burning edge width'] },
