@@ -8,7 +8,7 @@ Predator.part('water',{fields:["wvG"],methods:{
     /* the analytic sea as the mesh draws it: the waves at its vertices (ocean cells, faded with depth as the vertex shader fades them), blended across the cell */
     const N=GE_N, cs=this.G.S/N, st=this.G.wStride||1, u=(x+this.G.S*.5)/cs-.5, v=(z+this.G.S*.5)/cs-.5, i0=Math.floor(u/st)*st, j0=Math.floor(v/st)*st, fu=clamp((u-i0)/st,0,1), fv=clamp((v-j0)/st,0,1), WD=this.WD, t=this.G.time||0;
     const vert=(i,j)=>{ i=clamp(i,0,N-1); j=clamp(j,0,N-1); const c=j*N+i; if(!this.G.OC[c]) return 0; const dd=WD?WD[c*4]:4, kk=dd<=.3?0:dd>=4?1:(q=>q*q*(3-2*q))((dd-.3)/3.7); return kk?this.G.waveJS((i+.5)*cs-this.G.S*.5,(j+.5)*cs-this.G.S*.5,P,t)*kk:0; };
-    const a=vert(i0,j0), b=vert(i0+st,j0), c=vert(i0,j0+st), e=vert(i0+st,j0+st); return a+(b-a)*fu+(c-a)*fv+(a-b-c+e)*fu*fv; },
+    const a=vert(i0,j0), b=vert(i0+st,j0), c=vert(i0,j0+st), e=vert(i0+st,j0+st); return fu>=fv?a+(b-a)*fu+(e-b)*fv:a+(c-a)*fv+(e-c)*fu; },   /* v147: the same two triangles per cell as the water mesh (diagonal from the cell's corner to the opposite one), not a bilinear patch: the probe, the lens and the drawn surface now agree exactly */
   /* the FFT patch: 32 x 32 sea heights (2 m apart) round the player or the camera, computed on the GPU and read back without stalling */
   seaProbe(P,cx,cz){ const O=this.G.oc; if(!O||P.seaModel!==GE_SEAS[1]||!EXT_CBF) return; const n=32, cs=2;
     const W=this.wvG||(this.wvG={n,cs,fb:fbo(n,n,{fmt:FULL,filter:gl.NEAREST}),h:new Float32Array(n*n*4),pbo:gl.createBuffer(),sync:null,ok:false,

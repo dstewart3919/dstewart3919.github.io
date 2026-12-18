@@ -449,7 +449,7 @@ GE_PROG.final=()=>geProgram(GE_HEAD+`in vec2 vUv; out vec4 o; ${FXR.glsl.cam} un
 #ifdef GE_FFTSEA
           vec3 lod=log2(max(vec3(uUWg.x*uUWg.w)/(uFL.xyz/uFL.w),vec3(1.))); vec2 u=x; for(int i=0;i<3;i++){ vec3 dd=textureLod(uFD,vec3(u/uFL.x,0.),lod.x).xyz+textureLod(uFD,vec3(u/uFL.y,1.),lod.y).xyz; u=x-dd.xz; } return geFD(u,lod).y*k;
 #else
-          vec2 g; float cr; vec2 wu=(x-uWkR.xy)/uWkR.z; float wh=uWkR.w>.5&&wu.x>0.&&wu.y>0.&&wu.x<1.&&wu.y<1.?textureLod(uWkT,wu,0.).x:0.; return (geWave(x,uTime,g,cr)+wh)*k;   /* and the boat's wake */
+          vec2 g; float cr; vec2 wu=(x-uWkR.xy)/uWkR.z; float wh=uWkR.w>.5&&wu.x>0.&&wu.y>0.&&wu.x<1.&&wu.y<1.?textureLod(uWkT,wu,0.).x:0.; return geWave(x,uTime,g,cr)*k+wh;   /* and the boat's wake (v147: added unmasked, as the water mesh adds it) */
 #endif
         }
         float uwLevel(vec2 x){
@@ -462,7 +462,8 @@ GE_PROG.final=()=>geProgram(GE_HEAD+`in vec2 vUv; out vec4 o; ${FXR.glsl.cam} un
           if(max(abs(x.x),abs(x.y))>uUWg.y) return uUW.y;   /* past the map the sea is the planet's flat surface */
           float st=uUWg.w, N=uUWg.z; vec2 u=(x+uUWg.y)/uUWg.x-.5, i0=floor(u/st)*st, f=clamp((u-i0)/st,0.,1.); ivec2 c=ivec2(clamp(i0,vec2(0.),vec2(N-1.))), e=ivec2(int(st));
           ivec2 c1=min(c+ivec2(e.x,0),ivec2(int(N)-1)), c2=min(c+ivec2(0,e.y),ivec2(int(N)-1)), c3=min(c+e,ivec2(int(N)-1));
-          return uUW.y+mix(mix(uwVert(c),uwVert(c1),f.x),mix(uwVert(c2),uwVert(c3),f.x),f.y)*uUW.z; }
+          float a=uwVert(c), b=uwVert(c1), cc=uwVert(c2), d=uwVert(c3);   /* v147: the mesh's own two triangles per cell (diagonal corner to corner), not bilinear: the lens's waterline now meets the drawn surface exactly, no band where the cut surface shows the bed behind it */
+          return uUW.y+(f.x>=f.y?a+(b-a)*f.x+(d-b)*f.y:a+(cc-a)*f.y+(d-cc)*f.x)*uUW.z; }
         float uwCaus(vec2 sp,float dep){
 #ifdef GE_FFTSEA
           return textureLod(uFC,sp/uFL.y,clamp(log2(1.+dep*.35),0.,5.)).g;   /* the FFT ocean's own caustics map */
@@ -924,7 +925,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='146';   /* stamped by tools/release.py */
+const PE_VERSION='147';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -3606,7 +3607,7 @@ Predator.part('water',{fields:["wvG"],methods:{
     /* the analytic sea as the mesh draws it: the waves at its vertices (ocean cells, faded with depth as the vertex shader fades them), blended across the cell */
     const N=GE_N, cs=this.G.S/N, st=this.G.wStride||1, u=(x+this.G.S*.5)/cs-.5, v=(z+this.G.S*.5)/cs-.5, i0=Math.floor(u/st)*st, j0=Math.floor(v/st)*st, fu=clamp((u-i0)/st,0,1), fv=clamp((v-j0)/st,0,1), WD=this.WD, t=this.G.time||0;
     const vert=(i,j)=>{ i=clamp(i,0,N-1); j=clamp(j,0,N-1); const c=j*N+i; if(!this.G.OC[c]) return 0; const dd=WD?WD[c*4]:4, kk=dd<=.3?0:dd>=4?1:(q=>q*q*(3-2*q))((dd-.3)/3.7); return kk?this.G.waveJS((i+.5)*cs-this.G.S*.5,(j+.5)*cs-this.G.S*.5,P,t)*kk:0; };
-    const a=vert(i0,j0), b=vert(i0+st,j0), c=vert(i0,j0+st), e=vert(i0+st,j0+st); return a+(b-a)*fu+(c-a)*fv+(a-b-c+e)*fu*fv; },
+    const a=vert(i0,j0), b=vert(i0+st,j0), c=vert(i0,j0+st), e=vert(i0+st,j0+st); return fu>=fv?a+(b-a)*fu+(e-b)*fv:a+(c-a)*fv+(e-c)*fu; },   /* v147: the same two triangles per cell as the water mesh (diagonal from the cell's corner to the opposite one), not a bilinear patch: the probe, the lens and the drawn surface now agree exactly */
   /* the FFT patch: 32 x 32 sea heights (2 m apart) round the player or the camera, computed on the GPU and read back without stalling */
   seaProbe(P,cx,cz){ const O=this.G.oc; if(!O||P.seaModel!==GE_SEAS[1]||!EXT_CBF) return; const n=32, cs=2;
     const W=this.wvG||(this.wvG={n,cs,fb:fbo(n,n,{fmt:FULL,filter:gl.NEAREST}),h:new Float32Array(n*n*4),pbo:gl.createBuffer(),sync:null,ok:false,
