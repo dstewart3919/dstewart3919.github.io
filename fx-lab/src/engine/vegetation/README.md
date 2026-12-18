@@ -10,7 +10,7 @@ vegetation: the part of  that belongs to this system
 vegetation: the part of  that belongs to this system
 
 
-## `ge_plants.js` (21 KB)
+## `ge_plants.js` (23 KB)
 plants: meshes, textures, sprites, scatter, culling
 
 - `constructor()` — GAME ENGINE 4/5 — plants: meshes, textures, growth queue, sprites, scatter, occlusion and culling.
@@ -18,7 +18,8 @@ plants: meshes, textures, sprites, scatter, culling
 - `init(R)` 
 - `vegMesh(g,inst)` — ---------- plants from the maps ----------
 - `barkSet(p)` — v161: the bark's material set from DynamicPlants, made once per style and hue; its normal map and height go in
-- `barkNH(p)` 
+- `barkNH(p,M0)` 
+- `barkFull(p)` — v162: the full-resolution bark (512 x 1024, DynamicPlants' barkMapsFull) baked on the engine's worker pool, th
 - `vegTex(key,make,repeat)` 
 - `vegPlan(P)` 
 - `vegGrow(va,kind,name,seed,lod,v,V)` 
