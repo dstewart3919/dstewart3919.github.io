@@ -33,4 +33,4 @@ function geVegShadowCull(G,pl){ const V=G.veg; if(!V||!V.sets) return 0; let kep
   return kept; }
 
 /* v144: how strongly backlit leaves glow (setting leafGlow) */
-Predator.uniforms('vegetation',2,function(X){ return {uLeafT:X.P.plants?(X.P.leafGlow??.8):0}; });
+Predator.uniforms('vegetation',2,function(X){ return {uLeafT:X.P.plants?(X.P.leafGlow??.8):0,uPSpec:X.P.plantSpec??.6}; });

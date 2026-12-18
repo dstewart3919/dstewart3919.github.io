@@ -357,7 +357,7 @@ const GE_SET_PERFORMANCE={ perf:{v:'Auto (director)',options:['Auto (director)',
 
 /* Predator Engine · vegetation · its settings groups for the panel (split out of the core's one list in v105; GameEngine.schema lists them in panel order, core/core2.js) */
 /* the "Plants on the ground" group of the panel */
-const GE_SET_PLANTS_ON_THE_GROUND={ leafGlow:{v:.8,min:0,max:2,step:.05,label:'Backlit leaves glow (sun shining through)'}, treeSpread:{v:.6,min:0,max:1,step:.01,label:'Spread trees out (0 = dense forests)'}, groundBlend:[.35,0,1.5,.01,'Plants fade into the ground over (m)'], roots:{v:true,label:'Root flare under trees and bushes'}, rootSize:[1,.4,2.5,.01,'Root flare size'] };
+const GE_SET_PLANTS_ON_THE_GROUND={ plantSpec:{v:.6,min:0,max:2,step:.05,label:'Shine on grass and leaves (Phong highlight)'}, leafGlow:{v:.8,min:0,max:2,step:.05,label:'Backlit leaves glow (sun shining through)'}, treeSpread:{v:.6,min:0,max:1,step:.01,label:'Spread trees out (0 = dense forests)'}, groundBlend:[.35,0,1.5,.01,'Plants fade into the ground over (m)'], roots:{v:true,label:'Root flare under trees and bushes'}, rootSize:[1,.4,2.5,.01,'Root flare size'] };
 
 /* the "Plants" group of the panel */
 const GE_SET_PLANTS={ plants:{v:true,label:'Show plants'}, conifer:{v:GE_CONIFERS[0],options:GE_CONIFERS,label:'Conifer map grows'}, broadleaf:{v:'Broadleaf (oak)',options:GE_BROAD,label:'Broadleaf map grows'}, bush:{v:'Rounded shrub',options:DP.tree.BUSH_PRESETS,label:'Bush map grows'},
@@ -777,7 +777,7 @@ GE_PROG.pSprite=()=>geProgram(GE_HEAD+`in vec3 vW; in vec2 vUv; layout(location=
 
 GE_PROG.pDepth=()=>geProgram(GE_HEAD+`in vec2 vUv; uniform sampler2D uTex; uniform int uMode; void main(){ if(uMode==2&&texture(uTex,vUv).a<.4) discard; }`,GE_PVS);
 
-GE_PROG.plant=()=>geProgram(GE_HEAD+`in vec3 vW,vN,vC; in vec2 vUv; in float vH; layout(location=0) out vec4 o0; uniform sampler2D uTex,uMac; uniform vec2 uGB; uniform int uMode,uClip; uniform float uClipY,uLeafT,uGI; ${GE_COMMON}
+GE_PROG.plant=()=>geProgram(GE_HEAD+`in vec3 vW,vN,vC; in vec2 vUv; in float vH; layout(location=0) out vec4 o0; uniform sampler2D uTex,uMac; uniform vec2 uGB; uniform int uMode,uClip; uniform float uClipY,uLeafT,uGI,uPSpec; ${GE_COMMON}
         void main(){ if(uClip==1&&vW.y<uClipY) discard; vec3 alb=vC; if(uMode>0){ vec4 t=texture(uTex,vUv); if(uMode==2&&t.a<mix(.4,.1,smoothstep(30.,140.,length(vW-uEye)))) discard; alb*=pow(t.rgb,vec3(2.2)); }
           /* where a plant meets the ground it takes the ground's own colour (from the baked ground texture) and a little contact shade, so trunks and blades grow out of the land instead of cutting into it */
           if(uGB.y>0.&&vH<uGB.x){ vec3 g=texture(uMac,vW.xz/uS+.5).rgb; float k=1.-smoothstep(0.,uGB.x,vH); alb=mix(alb,g*g,k*uGB.y)*(1.-.3*k*k); }
@@ -785,6 +785,9 @@ GE_PROG.plant=()=>geProgram(GE_HEAD+`in vec3 vW,vN,vC; in vec2 vUv; in float vH;
           if(uMode!=1) nl=nl*.7+.3*max(dot(-n,uSunL),0.)+.08;   /* leaves and blades let some light through */
           vec3 gb=vec3(0.); if(uGI>0.&&uGB.y>0.){ vec3 mc=textureLod(uMac,vW.xz/uS+.5,4.).rgb; gb=mc*mc*uSunC*max(uSunL.y,0.)*uGI*.45; }   /* v146: one bounce off the ground below (trunks and the undersides of leaves) */
           vec3 c=alb*(uSunC*nl*sh+geSpot(vW,n)+mix(uAmbG+gb,uAmbS,n.y*.5+.5));
+          if(uMode!=1&&uPSpec>0.){ vec3 V=(uEye-vW)/dist, Hh=normalize(uSunL+V); float nh=max(dot(n,Hh),0.), fr=.04+.96*pow(1.-max(dot(n,V),0.),5.);
+            float ms=uMode==0?20.:36., sp=pow(nh,ms)*(ms+8.)/25.;   /* v148: Blinn-Phong highlight on blades and leaves (their waxy skin catches the sun); stronger at grazing angles */
+            c+=uSunC*sh*nl*sp*mix(.12,.6,fr)*uPSpec*vec3(1.,1.,.92)*(1.-smoothstep(60.,160.,dist)); }
           if(uMode!=1&&uLeafT>0.){ float bk=pow(max(dot((vW-uEye)/dist,uSunL),0.),3.)*(.35+.65*sh); c+=alb*vec3(1.05,1.25,.55)*uSunC*bk*uLeafT*1.6; }   /* v144: backlit leaves and blades glow, the sun shining through them (subsurface scattering); trunks do not */
           geGB(n,alb); o0=vec4(geFog(c*uExp,(vW-uEye)/dist,dist),min(dist,4.9e4)); }`,GE_PVS);
 
@@ -925,7 +928,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='147';   /* stamped by tools/release.py */
+const PE_VERSION='148';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -1935,7 +1938,7 @@ function geVegShadowCull(G,pl){ const V=G.veg; if(!V||!V.sets) return 0; let kep
   return kept; }
 
 /* v144: how strongly backlit leaves glow (setting leafGlow) */
-Predator.uniforms('vegetation',2,function(X){ return {uLeafT:X.P.plants?(X.P.leafGlow??.8):0}; });
+Predator.uniforms('vegetation',2,function(X){ return {uLeafT:X.P.plants?(X.P.leafGlow??.8):0,uPSpec:X.P.plantSpec??.6}; });
 
 /* Predator Engine · decals · from ge_render.js (split by system in v99) */
 Object.assign(GameEngine,{
@@ -3229,6 +3232,9 @@ class CrashLog extends PESystem { static key='log'; static needs=[];
     out.push(`device: ${d.gpu||'?'} · ${d.mobile?'phone or tablet':'desktop'}${d.software?' (software renderer)':''} · ${d.os||''} · screen ${d.screen?d.screen.join('x'):'?'} @${d.dpr} · memory ${d.mem||'?'} GB · cores ${d.cores||'?'}`);
     out.push(`canvas: ${gl.drawingBufferWidth}x${gl.drawingBufferHeight} · context ${gl.isContextLost()?'LOST':'ok'}`);
     out.push(`limits: textures per shader ${L.texUnits} · fragment uniforms ${L.fragUni} · vertex uniforms ${L.vertUni} · varyings ${L.vary} · max texture ${d.maxTex} · 3D ${L.tex3d} · layers ${L.layers} · targets ${L.drawBuf}`);
+    { const W=Predator.webgpu||(Predator.webgpu={state:typeof navigator!=='undefined'&&navigator.gpu?'checking':'no (not in this browser)'});
+      if(W.state==='checking'&&!W.asked){ W.asked=true; navigator.gpu.requestAdapter().then(a=>{ if(!a){ W.state='no (no adapter)'; return; } const f=a.features; W.state='yes'+(f&&f.has('shader-f16')?' · half precision (shader-f16) yes':' · half precision no')+(a.info&&a.info.vendor?' · '+a.info.vendor+' '+(a.info.architecture||''):''); }).catch(e=>{ W.state='no ('+String(e&&e.message||e).slice(0,60)+')'; }); }
+      out.push(`WebGPU: ${W.state}   (v148: Safari reports iOS 26 as 18.x in its user agent, so this line is the real check)`); }
     out.push(`extensions: float targets ${yes(E.floatRT)} · float filtering ${yes(E.floatLin)} · ETC2 ${yes(E.etc2)} · ASTC ${yes(E.astc)} · DXT ${yes(E.dxt)} · multi-draw ${yes(E.multiDraw)} · parallel compile ${yes(E.parallelCompile)} · GPU timer ${yes(E.timer)}`);
     out.push(`tier: ${G.tierNow} (setting: ${P.tier}) · path ${G.tierK?G.tierK.path:'?'} · debug ${typeof PE_DEBUG!=='undefined'&&PE_DEBUG?'on':'off'}`);
     out.push(`scene: ${P.world} · camera ${P.camMode} dist ${r(P.camDist)} pitch ${r(P.pitch)} target ${r(P.tx)},${r(P.tz)} · eye ${G.eye?G.eye.map(r).join(','):'?'} · hour ${P.hour!=null?(+P.hour).toFixed(1):'?'} · weather ${P.weather} · view ${P.view}`);
