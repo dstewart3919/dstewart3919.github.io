@@ -1185,6 +1185,18 @@ Top-level names: `GEL_SPR_FS`, `GEL_SPR_VS`
 - `drawSprites(G,X)` 
 - `report()` 
 
+## `engine/lighting/street_lamps.js` — 6 KB
+lighting: the part of  that belongs to this system
+
+Top-level names: `GESL_FS`, `GESL_VS`
+
+- `constructor()` 
+- `init(R)` 
+- `place(G,P)` 
+- `update(G,P,dt)` 
+- `upload()` 
+- `draw(G,X)` 
+
 ## `engine/lighting/pe_deferred.js` — 8 KB
 lighting: the part of  that belongs to this system
 
@@ -1316,7 +1328,7 @@ core: the part of  that belongs to this system
 ## `engine/main.js` — 6 KB
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 
-Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Cmd`, `Costs`, `Deferred`, `EPost`, `Entities`, `Events`, `FallLensFx`, `Fauna`, `FrameSys`, `FrameT`, `FxSys`, `GLS`, `Grade`, `GuiSys`, `Input`, `Lens`, `LightMgr`, `Lights`, `Models`, `OcSurf`, `PELog`, `PhysicsSys`, `Planet`, `Plants`, `PlayerSys`, `Prewarm`, `Prints`, `Props`, `RenderSys`, `RoadSys`, `Sea`, `SeaSprayFx`, `SkySys`, `SndWorld`
+Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Cmd`, `Costs`, `Deferred`, `EPost`, `Entities`, `Events`, `FallLensFx`, `Fauna`, `FrameSys`, `FrameT`, `FxSys`, `GLS`, `Grade`, `GuiSys`, `Input`, `Lamps`, `Lens`, `LightMgr`, `Lights`, `Models`, `OcSurf`, `PELog`, `PhysicsSys`, `Planet`, `Plants`, `PlayerSys`, `Prewarm`, `Prints`, `Props`, `RenderSys`, `RoadSys`, `Sea`, `SeaSprayFx`, `SkySys`
 
 
 ## `new_effects68.js` — 7 KB

@@ -539,6 +539,10 @@
   "system": "lighting"
  },
  {
+  "file": "engine/lighting/street_lamps.js",
+  "system": "lighting"
+ },
+ {
   "file": "engine/lighting/pe_deferred.js",
   "system": "lighting"
  },

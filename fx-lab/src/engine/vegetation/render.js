@@ -31,3 +31,6 @@ function geVegShadowCull(G,pl){ const V=G.veg; if(!V||!V.sets) return 0; let kep
           if(inside){ C.set(A.subarray(o,o+8),m*8); m++; } } out=C; }
       gl.bindBuffer(gl.ARRAY_BUFFER,va.ib[2]); if(m) gl.bufferSubData(gl.ARRAY_BUFFER,0,out,0,m*8); b.n=m; kept+=m; } }
   return kept; }
+
+/* v144: how strongly backlit leaves glow (setting leafGlow) */
+Predator.uniforms('vegetation',2,function(X){ return {uLeafT:X.P.plants?(X.P.leafGlow??.8):0}; });
