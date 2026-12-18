@@ -676,7 +676,7 @@ auto exposure: log-average brightness, async readback (aeStep)
 
 - `aeStep(P,src,dt)` — auto exposure (v133): a part of the renderer system; its own state (ae, aeJump, aeS) lives in the system, ever
 
-## `engine/water/ge_under.js` — 2 KB
+## `engine/water/ge_under.js` — 3 KB
 under water and the waterline: state, light under water (uwU), CPU wave height (waveJS)
 
 - `waveJS(x,z,P,t)` 

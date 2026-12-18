@@ -50,7 +50,7 @@ water system: the wave simulation (class SeaSim, own state, `Sea`): spectrum, mi
 - `init(R)` 
 - `sea()` 
 
-## `ge_under.js` (2 KB)
+## `ge_under.js` (3 KB)
 under water and the waterline: state, light under water (uwU), CPU wave height (waveJS)
 
 - `waveJS(x,z,P,t)` 

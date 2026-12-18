@@ -920,7 +920,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='141';   /* stamped by tools/release.py */
+const PE_VERSION='142';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -1696,8 +1696,8 @@ Predator.part('renderer',{fields:["nzOn", "pomOn", "swH", "lvOn", "tTris"],metho
   /* pass 'setup, ground bake' (renderer) */
   passSetup(X){ const {P,D,RF,L,sunC,ambS,ambG,fogC,eye,fov,aspect,zoom,PN,cam,Rp,atmK,geoOn,VP,F,skyMode,csR,HW2,ck,cwind,wk,NC,csm,stride,view,fin,G0,plants,visM,SU,SM}=X; const bt=this.G.time-this.G.brush[2], ID4=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
     const lb=P.meshRes==='Half (128)'?1:0, LV=F.tlod!==false&&P.meshLod!==false&&geoOn?this.G.meshLod(P,eye,fov,lb):null, BL=LV?this.G.bk.lvU:ZBL; this.lvOn=!!LV;   /* terrain detail levels per bucket (null: one spacing for all) */
-    const UW=this.G.uwU(P,eye), ocU=(typeof OcSurf!=='undefined'&&geoOn&&OcSurf.active(P))?OcSurf.light(L,sunC,ambS):{uOcOn:0,uAnime:0};   /* the ocean surface on: every shader lights what is under water the sea demo's way */
-    const U={...G0(),...SU,...Predator.shared(this.G,X,1),...UW,...ocU,uLampN:{i:0},...Predator.shared(this.G,X,2),uLodD:F.shaderLod,uTS:this.G.texScale(P),uSw:this.G.swashU(P,wk,D),uSh:this.G.Sh.read,uStride:{i:stride},uEye:eye,uCamF:cam.f,uCR:cam.r,uCU:cam.u,uAspect:aspect,uZoom:zoom,uSunL:L,uSunC:sunC,uAmbS:ambS,uAmbG:ambG,uFogC:fogC,uFog:P.fog*.0012*(1-atmK),uFogH:PN?P.hazeH:0,uBendR:Rp,
+    const UW=Predator.shared(this.G,X,1.5);   /* v142: the under-water state (water, water/ge_under.js) and the ocean surface's under-water light (water.ocean) are providers now */
+    const U={...G0(),...SU,...Predator.shared(this.G,X,1),...UW,uLampN:{i:0},...Predator.shared(this.G,X,2),uLodD:F.shaderLod,uTS:this.G.texScale(P),uSh:this.G.Sh.read,uStride:{i:stride},uEye:eye,uCamF:cam.f,uCR:cam.r,uCU:cam.u,uAspect:aspect,uZoom:zoom,uSunL:L,uSunC:sunC,uAmbS:ambS,uAmbG:ambG,uFogC:fogC,uFog:P.fog*.0012*(1-atmK),uFogH:PN?P.hazeH:0,uBendR:Rp,
       uSea:0,uSeaOn:this.G.baseWater?1:0,uBias:P.bias,uExp:P.exposure,uSkyF:this.G.skyF,uSkyMode:{i:skyMode},uBeachH:P.beachH,uMacro:[P.macroVar??.5,P.glints??.6],uRockS:P.rockSlope,uRel:{tex:this.G.relT},uRelM:{tex:this.G.relMT},uRelK:P.relief,uRelO:P.occlusion,uRelS:P.scree,uSnowH:P.snowH,uBlend:P.blend,uBlendN:P.blendN,uSteep:{i:P.steepRock?1:0},uHB:P.texBlend,uBump:P.texBump,uNrm:P.texNormal,uPar:P.parallax,uWetI:P.wet,uCaust:P.caustics,
       uView:{i:view},uBrush:[this.G.brush[0],this.G.brush[1],P.brushR,clamp(1.6-bt,0,1)],uPlants:{tex:this.G.plT},uPlants2:{tex:this.G.plT2},uClip:{i:0},uClipY:0,uVP:VP,uBake:{i:0},uMac:{tex:RF.dummy2D().tex},uMacD:[0,1,0],uGB:[.35,0],...Predator.shared(this.G,X,3),uBL:{u4:BL},uNz:{tex:this.G.noiseTex(),d3:1},uUnder:this.G.uw&&this.G.uw.under?1:0,uPom:P.groundPom===GE_POM[2]?0:P.groundPom===GE_POM[1]?1:(F.pomOn?1:0)}; this.pomOn=!!U.uPom; this.swH=U.uSw[0];
     this.nzOn=P.groundNoise===GE_NZ[1]||(P.groundNoise!==GE_NZ[2]&&!this.G.softGL()); GE_VF=[U.uSpP&&U.uSpP[3]>0?'':'NOSPOT',csR?'':'NOCLOUDSH',this.nzOn?'NZTEX':'',...Predator.flags(this.G,U,X)].filter(Boolean).join(',');   /* features off for this.G whole frame: their code is compiled out (see geUse) */
@@ -3484,6 +3484,11 @@ Predator.part('water',{fields:["uw"],methods:{
     const ce=Math.sqrt(Math.max(0,1-L[1]*L[1])), st=ce/1.333, ct=Math.sqrt(1-st*st), hl=Math.hypot(L[0],L[2])||1;
     return {uUW:[mode,lvl,k,wet*.85],uUWc:Lin.map((v,c)=>v*tint[c]),uUWs:[.3,.056,.043],uUWr:[L[0]/hl*st,ct,L[2]/hl*st]}; }
 }});
+
+/* v142: the under-water uniforms as a provider of the shared block (stage 1.5: after the sea's own, before the lamps), then the FFT ocean's under-water light, then the beach run-up */
+Predator.uniforms('water',1.5,function(X){ return this.uwU(X.P,X.eye); });
+Predator.uniforms('water.ocean',1.5,function(X){ const {P,L,sunC,ambS,geoOn}=X; return (typeof OcSurf!=='undefined'&&geoOn&&OcSurf.active(P))?OcSurf.light(L,sunC,ambS):{uOcOn:0,uAnime:0}; });
+Predator.uniforms('water',3,function(X){ return {uSw:this.swashU(X.P,X.wk,X.D)}; });
 
 /* =====================================================================
    Game Engine · sea props from sea-state-ocean (dstewart3919/sea-state-ocean). Its six sea stacks (lathe meshes shaped by layered noise: ledges, ridges, a lean, a
