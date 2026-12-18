@@ -6,7 +6,7 @@ Predator Engine system folder. Files in build order (engine/manifest.json). Gene
 tiers: the part of  that belongs to this system
 
 
-## `ge_tiers.js` (7 KB)
+## `ge_tiers.js` (8 KB)
 six quality tiers, the device snapshot, the tier tables
 
 - `constructor()` 

@@ -344,7 +344,7 @@ const GE_SET_LENS_ENGINE={ prewarm:{v:true,label:'Shader pre-warm: compile featu
 
 /* Predator Engine · sky · its settings groups for the panel (split out of the core's one list in v105; GameEngine.schema lists them in panel order, core/core2.js) */
 /* the "Sky & light" group of the panel */
-const GE_SET_SKY_LIGHT={ aurora:[.5,0,2,.05,'Aurora at night (\u00d7; 0 = off)'], sky:{v:GE_SKY[0],options:GE_SKY,label:'Sky',keep:true}, atmRayleigh:[1,0,5,.05,'Atmospheric sky: Rayleigh (blue)'], atmMie:[1,0,20,.1,'Atmospheric sky: Mie (haze)'], atmMieG:[.76,0,.99,.01,'Atmospheric sky: sun halo (g)'], atmSun:[9,1,40,.5,'Atmospheric sky: sun intensity'], cloudQ:{v:'Low',options:['Low','Medium','High'],label:'Cloud quality',keep:true}, cloudMarch:[.65,.4,1.5,.01,'Cloud detail (march steps)'], cloudRes:[0,0,1,.01,'Cloud resolution (share of the screen width; 0 = automatic)'], hour:[10.5,0,24,.05,'Time of day (h)'], dayRun:{v:false,label:'Let the day run'}, daySpeed:[.25,.01,3,.01,'Day speed (h/s)'],
+const GE_SET_SKY_LIGHT={ aurora:[.5,0,2,.05,'Aurora at night (\u00d7; 0 = off)'], sky:{v:GE_SKY[0],options:GE_SKY,label:'Sky',keep:true}, atmRayleigh:[1,0,5,.05,'Atmospheric sky: Rayleigh (blue)'], atmMie:[1,0,20,.1,'Atmospheric sky: Mie (haze)'], atmMieG:[.76,0,.99,.01,'Atmospheric sky: sun halo (g)'], atmSun:[9,1,40,.5,'Atmospheric sky: sun intensity'], cloudQ:{v:'Low',options:['Low','Medium','High'],label:'Cloud quality',keep:true}, cloudMarch:[.65,.4,1.5,.01,'Cloud detail (march steps)'], cloudRes:[0,0,1,.01,'Cloud resolution (share of the screen width; 0 = automatic)'], cloudChecker:{v:false,label:'Checkerboard clouds (half the cloud pixels marched each frame; phone tiers)'}, hour:[10.5,0,24,.05,'Time of day (h)'], dayRun:{v:false,label:'Let the day run'}, daySpeed:[.25,.01,3,.01,'Day speed (h/s)'],
       coverage:[.42,0,1,.01,'Cloud coverage (0\u20131)'], cloudScale:[8,1,16,.5,'Cloud scale (world size vs clouds)'], cloudShadow:[.7,0,1,.01,'Cloud shadows'], cloudRise:{v:true,label:'Let the camera rise through the clouds'}, distFog:[650,0,3000,10,'Distance fog near the ground (m; 0 = off)'], fog:[.35,0,3,.01,'Haze (\u00d7)'], exposure:[1,.2,3,.01,'Terrain exposure (\u00d7)'] };
 
 /* Predator Engine · terrain · its settings groups for the panel (split out of the core's one list in v105; GameEngine.schema lists them in panel order, core/core2.js) */
@@ -928,7 +928,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='153';   /* stamped by tools/release.py */
+const PE_VERSION='154';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -1160,7 +1160,7 @@ Predator.step('core','clock',function(dt,t,P){ if(!this.H) this.build(P); this.t
    ===================================================================== */
 const GE_TIERS=['Extra Low','Low','Medium','High','Extra High','Super'], GE_TIER_OPTS=['Auto (from the device)',...GE_TIERS];
 /* one row per setting, one column per tier: Extra Low, Low, Medium, High, Extra High, Super */
-const GE_TIER_REV='150';   /* bump when a row is added or changed, so devices pick the new values up once */
+const GE_TIER_REV='154';   /* bump when a row is added or changed, so devices pick the new values up once */
 const GE_TIER_TABLE={
   cascades:     [1,2,3,3,4,4],
   planar:       [false,true,true,true,true,true],
@@ -1175,7 +1175,8 @@ const GE_TIER_TABLE={
   simSteps:     [2,2,3,3,4,4],
   macroNear:    [40,50,70,160,160,160],
   cloudRes:     [.28,.32,.36,0,0,0],   /* v150: the cloud march's share of the screen's width (0 = from its own pixel budget, .44 at a phone's 645x1229). The iPhone report put the clouds at 15 ms of 40 */
-  cloudMarch:   [.5,.55,.55,.65,.65,.65] };   /* v139: where the baked ground takes over from the live blend (m). The live blend is the ground's dearest part on a phone: the iPhone report showed the land worth 25 fps */
+  cloudMarch:   [.5,.55,.55,.65,.65,.65],
+  cloudChecker: [true,true,true,false,false,false] };   /* v154: checkerboard clouds on the phone tiers: half the cloud pixels marched each frame, the rest filled from their neighbours and the last frame */   /* v139: where the baked ground takes over from the live blend (m). The live blend is the ground's dearest part on a phone: the iPhone report showed the land worth 25 fps */
 /* the director's two old frame-rate choices, now fixed per tier: plant and shader detail distance, and parallax occlusion on the ground */
 const GE_TIER_K={ bias:[.35,.5,1,1,1,1], pom:[false,false,false,true,true,true], path:['forward','forward','forward','deferred','deferred','deferred'] };
 GameEngine.schema.Performance={ tier:{v:GE_TIER_OPTS[0],options:GE_TIER_OPTS,label:'Quality tier (picked once at load from the device; choose one to override)',keep:true}, ...GameEngine.schema.Performance };
@@ -1800,7 +1801,7 @@ class SkySystem extends PESystem { static key='sky'; static needs=[];
     const envU={uSunL:L,uSunC:sunC,uSkyT:skyT,uSkyH:skyH,uGnd:gnd,uCloud:cloud,uNoCloud:P.onClouds===false?1:0,uEnv:{i:sunUp?0:2}}, sig=JSON.stringify(envU);
     if(P.sky===GE_SKY[2]) this.G.atmSky(P,L,gnd); else if(sig!==this.G.envSig){ this.G.envSig=sig; for(let i=0;i<6;i++){ const b=RF.faceBasis(i); pass(this.G.p.skyGen,{...envU,uRo:[0,0,0],uF:b.f,uR:b.r,uU:b.u,uAspect:1,uZoom:1},this.G.sky.faces[i]); } this.G.sky.mip(); }
     let skyMode=1, csR=null; const HW2=Math.max(1800,this.G.S*2.5), ck=P.cloudScale*420/this.G.S,   /* the cloud layer keeps its height relative to the world, so a bigger island does not put the camera inside it */  cwind=this.G.time*30, wk=P.windSpeed/10; if(P.sky===GE_SKY[0]&&volK>.002&&P.onClouds!==false){   /* v140: Clouds off skips the cloud engine's march entirely (the clear cubemap sky instead) */ if(!CloudLab3D._ready){ CloudLab3D.init(); CloudLab3D._ready=true; } CloudSurf.init();
-      if(CloudSurf.ok){ const skip=!!this.csR&&((F.cloudEvery>1&&this.G.frameN%F.cloudEvery!==0)||!!(this.G.uw&&this.G.uw.under&&this.G.uw.mode===1));   /* well under the water the sky is only a blur through the surface: the last clouds are reused */ F.csSkip=skip; const r=skip?this.csR:CloudSurf.render({x:eye[0]*ck,z:eye[2]*ck,alt:P.cloudRise?Math.max(eye[1],0)*ck+60:60+1150*(1-Math.exp(-Math.max(eye[1],0)*ck/1150)),B:{f:cam.f,r:cam.r,u:cam.u},fov:aspect>=1?fov:2*Math.atan(Math.tan(fov/2)*aspect)},{cov:P.coverage,hour:P.hour,ev:0,qv:{Low:0,Medium:1,High:2}[P.cloudQ]??0,layers:false,ground:0,time:this.G.time,wind:cwind,windDir:.336,dt:this.G.lastDt||.016,grade:false,teleport:!this.csWarm,temporalMin:.06,scale:P.cloudRes||0,steps:P.cloudMarch,shadow:(P.cloudShadow>0&&(this.G.frameN%6===0||P.dayRun||this.shSig!==(this.shSig=[P.hour,P.coverage,ck,HW2].join('|'))))?{res:384,half:HW2*ck,alt:60}:null,base:1400,top:9400,K:{},tint:{ground:[.18,.42,.55]}});
+      if(CloudSurf.ok){ const skip=!!this.csR&&((F.cloudEvery>1&&this.G.frameN%F.cloudEvery!==0)||!!(this.G.uw&&this.G.uw.under&&this.G.uw.mode===1));   /* well under the water the sky is only a blur through the surface: the last clouds are reused */ F.csSkip=skip; const r=skip?this.csR:CloudSurf.render({x:eye[0]*ck,z:eye[2]*ck,alt:P.cloudRise?Math.max(eye[1],0)*ck+60:60+1150*(1-Math.exp(-Math.max(eye[1],0)*ck/1150)),B:{f:cam.f,r:cam.r,u:cam.u},fov:aspect>=1?fov:2*Math.atan(Math.tan(fov/2)*aspect)},{cov:P.coverage,hour:P.hour,ev:0,qv:{Low:0,Medium:1,High:2}[P.cloudQ]??0,layers:false,ground:0,time:this.G.time,wind:cwind,windDir:.336,dt:this.G.lastDt||.016,grade:false,teleport:!this.csWarm,temporalMin:.06,scale:P.cloudRes||0,checker:P.cloudChecker===true,steps:P.cloudMarch,shadow:(P.cloudShadow>0&&(this.G.frameN%6===0||P.dayRun||this.shSig!==(this.shSig=[P.hour,P.coverage,ck,HW2].join('|'))))?{res:384,half:HW2*ck,alt:60}:null,base:1400,top:9400,K:{},tint:{ground:[.18,.42,.55]}});
         this.csWarm=true; csR=this.csR=r; gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); if(!skip) pass(CloudLab3D.out,{uS:{tex:r.hdr},uM:{tex:r.meter},uMode:0,uNight:r.night,uDeep:r.deep,uWB:r.wb,uEV:0,uTM:0,uPE:1},this.G.skyF); skyMode=0; } }
     this.G.pm('clouds (volumetric sky)');
     Object.assign(X,{skyMode,csR,HW2,ck,cwind,wk}); }

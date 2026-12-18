@@ -255,7 +255,7 @@ clock, seeded random numbers, busy(), repeatable frames (capBegin / capFrame / c
 - `capFrame()` 
 - `capEnd()` 
 
-## `engine/tiers/ge_tiers.js` — 7 KB
+## `engine/tiers/ge_tiers.js` — 8 KB
 six quality tiers, the device snapshot, the tier tables
 
 Top-level names: `GE_TIERS`, `GE_TIER_K`, `GE_TIER_REV`, `GE_TIER_TABLE`
