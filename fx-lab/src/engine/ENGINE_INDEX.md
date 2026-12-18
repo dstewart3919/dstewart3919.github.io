@@ -346,7 +346,7 @@ terrain compose, water simulation, bake, shore map, update()
 - `bake(why)` 
 - `shoreMap(P)` 
 
-## `engine/vegetation/ge_plants.js` — 18 KB
+## `engine/vegetation/ge_plants.js` — 20 KB
 plants: meshes, textures, sprites, scatter, culling
 
 - `constructor()` — GAME ENGINE 4/5 — plants: meshes, textures, growth queue, sprites, scatter, occlusion and culling.
