@@ -1000,6 +1000,17 @@ water: the part of  that belongs to this system
 - `fallsDraw(P,U)` 
 - `fallsHud()` 
 
+## `engine/water/fall_lens.js` — 4 KB
+water: the part of  that belongs to this system
+
+Top-level names: `GE_FALL_LENS`
+
+- `constructor()` 
+- `init(R)` 
+- `aim(G,P)` 
+- `update(G,P,dt)` 
+- `apply(src,t)` 
+
 ## `engine/water/sea_boat.js` — 2 KB
 water system: the patrol boat from sea-state-ocean (class SeaBoat, own state, `Boat`): model, cell buoyancy, drive, collisions, chase camera, phone controls; camera mode Boat
 
@@ -1305,7 +1316,7 @@ core: the part of  that belongs to this system
 ## `engine/main.js` — 6 KB
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 
-Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Cmd`, `Costs`, `Deferred`, `EPost`, `Entities`, `Events`, `Fauna`, `FrameSys`, `FrameT`, `FxSys`, `GLS`, `Grade`, `GuiSys`, `Input`, `Lens`, `LightMgr`, `Lights`, `Models`, `OcSurf`, `PELog`, `PhysicsSys`, `Planet`, `Plants`, `PlayerSys`, `Prewarm`, `Prints`, `Props`, `RenderSys`, `RoadSys`, `Sea`, `SeaSprayFx`, `SkySys`, `SndWorld`, `Sound`
+Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Cmd`, `Costs`, `Deferred`, `EPost`, `Entities`, `Events`, `FallLensFx`, `Fauna`, `FrameSys`, `FrameT`, `FxSys`, `GLS`, `Grade`, `GuiSys`, `Input`, `Lens`, `LightMgr`, `Lights`, `Models`, `OcSurf`, `PELog`, `PhysicsSys`, `Planet`, `Plants`, `PlayerSys`, `Prewarm`, `Prints`, `Props`, `RenderSys`, `RoadSys`, `Sea`, `SeaSprayFx`, `SkySys`, `SndWorld`
 
 
 ## `new_effects68.js` — 7 KB

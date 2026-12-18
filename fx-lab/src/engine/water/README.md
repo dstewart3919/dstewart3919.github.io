@@ -86,6 +86,15 @@ water: the part of  that belongs to this system
 - `fallsDraw(P,U)` 
 - `fallsHud()` 
 
+## `fall_lens.js` (4 KB)
+water: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `aim(G,P)` 
+- `update(G,P,dt)` 
+- `apply(src,t)` 
+
 ## `sea_boat.js` (2 KB)
 water system: the patrol boat from sea-state-ocean (class SeaBoat, own state, `Boat`): model, cell buoyancy, drive, collisions, chase camera, phone controls; camera mode Boat
 
