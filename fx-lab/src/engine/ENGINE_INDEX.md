@@ -161,7 +161,7 @@ Top-level names: `GE_TVS`
 roads: the part of  that belongs to this system
 
 
-## `engine/vegetation/shaders.js` — 3 KB
+## `engine/vegetation/shaders.js` — 4 KB
 vegetation: the part of  that belongs to this system
 
 

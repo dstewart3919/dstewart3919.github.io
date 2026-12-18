@@ -1,6 +1,6 @@
 /* Predator Engine · vegetation · its settings groups for the panel (split out of the core's one list in v105; GameEngine.schema lists them in panel order, core/core2.js) */
 /* the "Plants on the ground" group of the panel */
-const GE_SET_PLANTS_ON_THE_GROUND={ leafGlow:{v:.8,min:0,max:2,step:.05,label:'Backlit leaves glow (sun shining through)'}, treeSpread:{v:.6,min:0,max:1,step:.01,label:'Spread trees out (0 = dense forests)'}, groundBlend:[.35,0,1.5,.01,'Plants fade into the ground over (m)'], roots:{v:true,label:'Root flare under trees and bushes'}, rootSize:[1,.4,2.5,.01,'Root flare size'] };
+const GE_SET_PLANTS_ON_THE_GROUND={ plantSpec:{v:.6,min:0,max:2,step:.05,label:'Shine on grass and leaves (Phong highlight)'}, leafGlow:{v:.8,min:0,max:2,step:.05,label:'Backlit leaves glow (sun shining through)'}, treeSpread:{v:.6,min:0,max:1,step:.01,label:'Spread trees out (0 = dense forests)'}, groundBlend:[.35,0,1.5,.01,'Plants fade into the ground over (m)'], roots:{v:true,label:'Root flare under trees and bushes'}, rootSize:[1,.4,2.5,.01,'Root flare size'] };
 
 /* the "Plants" group of the panel */
 const GE_SET_PLANTS={ plants:{v:true,label:'Show plants'}, conifer:{v:GE_CONIFERS[0],options:GE_CONIFERS,label:'Conifer map grows'}, broadleaf:{v:'Broadleaf (oak)',options:GE_BROAD,label:'Broadleaf map grows'}, bush:{v:'Rounded shrub',options:DP.tree.BUSH_PRESETS,label:'Bush map grows'},
