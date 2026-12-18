@@ -4018,13 +4018,13 @@ const BlastFusion = blastFX('blastfusion','Fusion Beam',9,'Two signature beams c
 /* ---------- categories for the effect picker ---------- */
 const CATEGORIES={
   'Fire & Smoke':['spirit_trail','lava_fluid','neon_blast','lava_flow','fluid','smokebox','smokeshadows','opacitymap','softparticles','flame','particles','explosion','flamethrower','fireworks'],
-  'Light & Shadow':['glass_caustics','glow_cube','rays','spot','sky','lensflare','shadows','lasers','motionblur','screenspace'],
-  'Water & Weather':['caustics','ocean','fountain','blizzard','rainlens','meteors','gp_fluid','gp_water','gp_wind','gp_waves'],
+  'Light & Shadow':['glass_caustics','glow_cube','rays','spot','sky','lensflare','shadows','lasers','motionblur'],   /* v156: the Screen-Space Pack is off the menu (its passes live in the engine now); its link #screenspace still opens it */
+  'Water & Weather':['caustics','ocean','blizzard','meteors',   /* v156: Fountain moved to Spells; Rain on Lens is under Screen FX only */'gp_fluid','gp_water','gp_wind','gp_waves'],
   'Lightning & Energy':['chroma_lightning','neural_sphere','lightning','tesla','magneto','sparks','shockwave'],
   'Vortex & Cosmic':['portals','tornado','ptornado','helix','portal','aura','slashnado','attractor','galaxy','gp_protoplanet'],
   'Shields':['rune_shield','vortex_shield','fire_orb_shield','hexshield','ffwall','plasmadome','ward'],
   'Weapons':['bullet_trails','muzzle','slash','impacts','trails'],
-  'Spells':['wand_duel','fireball','missiles','nova','heal','poison','wisps','summon','meteorstrike','chainlight','channel','blink','timestop','buffs','arrows','impale','gravwell'],
+  'Spells':['wand_duel','fireball','missiles','nova','heal','poison','wisps','summon','meteorstrike','chainlight','fountain','channel','blink','timestop','buffs','arrows','impale','gravwell'],
   'three.quarks':['qk_explosion','qk_nuke','qk_acid','qk_muzzle','qk_trails','qk_turbulence','qk_shapes','qk_modes','qk_meshes','qk_follow','qk_leaves','qk_blackhole','qk_bulletmuzzle','qk_electricball','qk_energyrifle','qk_bigexplosion','qk_explosion2','qk_levelup','qk_pickup','qk_shipsmoke','qk_shiptrail','qk_toonexplosion','qk_toonprojectile','qk_blending','qk_sinwave','qk_sequencer','import_quarks'],
   'World Bending':['wb_stencil','wb_viewfinder','wb_parabox','wb_manifold','wb_rewind','wb_era','wb_lens','wb_cctv','portals'],
   'Photons 2':['ph_torch','ph_throwers','ph_sword'],
@@ -4957,8 +4957,8 @@ const SmokeBox = {
 
 
 </script>
-<script src="fxlab-lib.js?v=7c8b6fd5"></script>
-<script src="fxlab-engine.js?v=4230f651"></script>
+<script src="fxlab-lib.js?v=e5dc552f"></script>
+<script src="fxlab-engine.js?v=9f72ab8e"></script>
 <script>
 /* =====================================================================
    REGISTRY + STATE

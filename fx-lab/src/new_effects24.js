@@ -238,7 +238,7 @@ const NebBlade=nebulaFX({ id:'neb_blade', name:'Blade Arc', tag:'experiments/bla
   ribbon:true, build:()=>{ const e=nE([[1,1],[.008,.012]],[NI.Mass(1),NI.Life(.45,.6),NI.Radius(2,4)],[NB.Color('#ffffff','#39d8ff'),NB.Scale(1.5,0),NB.Alpha(1,0)],{renderer:'ribbon',ribbonW:14});
     const sw=swingArc(1.15,.4,150,0,0,145*Math.PI/180,-35*Math.PI/180); e.ebehs.push((em,dt)=>{ em._dt=dt; sw(em); }); return new NEB.System().add(e.emit()); },
   camDist:4.2, camHeight:0, orbit:0, autoOrbit:0, target:[0,0,0], groundY:-30, bgTop:'#04060c', bgBottom:'#0a1020', post:{bloom:1,bloomThresh:.5} });
-const NebMeteor=nebulaFX({ id:'neb_meteor', name:'Meteor Strike', tag:'experiments/meteor-strike · trail + impact children',
+const NebMeteor=nebulaFX({ id:'neb_meteor', name:'Meteor Strike (trail and impact)', tag:'experiments/meteor-strike · trail + impact children',
   blurb:'Meteors fall at an angle; each one carries a trail child emitter that follows it (inherit position: always) and detaches on death, and a death-triggered impact burst sprays an upward hemisphere of sparks where it lands.',
   build:()=>{ const trail=nE([[3,5],[.003,.006]],[NI.Mass(1),NI.Life(.35,.7),NI.Radius(7,14)],[NB.Alpha(.9,0),NB.Color('#ffbf5a','#7a1400'),NB.Scale(1,.2),NB.Force(0,.6,0)],{body:nbody('dot'),total:Infinity});
     const imp=nE([[44,64],[.01,.01]],[NI.Mass(1),NI.Life(.6,1.2),NI.Radius(6,15),NI.Velocity(NS(160,340),[0,1,0],88)],[NB.Alpha(1,0),NB.Color('#fff2a0','#ff3b00'),NB.Scale(1,.2),NB.Force(0,-2.4,0)],{trigger:'death',body:nbody('dot'),total:1});
@@ -270,7 +270,7 @@ const NebHier=nebulaFX({ id:'neb_hierarchy', name:'Emitter Hierarchy', tag:'expe
   build:()=>{ const sp=nE([[1,2],[.03,.06]],[NI.Mass(1),NI.Life(.35,.7),NI.Radius(3,6),NI.Velocity(16,[0,1,0],70)],[NB.Alpha(1,0),NB.Color('#ffffff','#ffd86b'),NB.Scale(1,.1)],{body:nbody('dot'),total:Infinity});
     return new NEB.System().add(nE([[3,5],[.02,.04]],[NI.Mass(1),NI.Life(1.6,2.6),NI.Radius(8,16),NI.Position(NZ.Sphere(45)),NI.Velocity(NS(90),[0,90,0],25)],[NB.Alpha(1,0),NB.Color('#7cffb0','#ffe68a'),NB.Scale(.7,1.5),NB.RandomDrift(18,8,18,.1),NB.Force(0,30,0)],{pos:[0,-120,0],body:nbody('dot'),children:[sp]}).emit()); },
   camDist:5.4, camHeight:.4, orbit:0, autoOrbit:.03, target:[0,.6,0], groundY:-1.3, bgTop:'#03060a', bgBottom:'#0a1410', ground:'#0a0e0c', post:{bloom:1,bloomThresh:.5} });
-const NebPortal=nebulaFX({ id:'neb_portal', name:'Vortex Portal', tag:'experiments/vortex-shader · flow-map portal + motes',
+const NebPortal=nebulaFX({ id:'neb_portal', name:'Vortex Portal (flow map)', tag:'experiments/vortex-shader · flow-map portal + motes',
   blurb:'A ground portal shaded with a baked vortex flow map (two phase-shifted fbm samples advected along the flow, cross-faded) inside a burning ring, with green motes and orange embers rising out of it on a shared vortex field.',
   build:()=>{ const s=new NEB.System(); [['#c8ffd6','#18ff5a',16],['#ffcc6a','#ff5a1a',4]].forEach(([a,b,r])=>s.add(nE([[r,r+4],[.004,.008]],[NI.Mass(1),NI.Life(2,3.2),NI.Radius(3,7),NI.Position(NZ.Disc(0,0,0,105)),NI.Velocity(130,[0,1,0],10)],[NB.Vortex([0,0,0],[0,1,0],380,220),NB.Color(a,b),NB.Alpha(.9,0),NB.Scale(1,.35)],{body:nbody('dot')}).emit())); return s; },
   sceneGLSL:`#define QKGROUND
