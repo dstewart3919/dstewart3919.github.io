@@ -1,11 +1,22 @@
 /* Predator Engine · terrain · from ge_render.js (split by system in v99) */
 Predator.part('terrain',{fields:["dClim", "dPl", "draft", "flatH", "pour", "rel", "relInfo", "roads"],methods:{
   /* ---------- editing ---------- */
+  /* v157: a building pad, levelled automatically. The ground within r takes one height (the mean of what was there, so cut and fill balance; or opts.y), eases back
+     into the land over another r with a smooth step, and the eased band is smoothed so no ridge runs round it. Plants on the pad are cleared, and the pad is kept
+     in G.pads for whatever is built on it. Tool "Building pad (auto level)", command pad x z r [y], GE.pad(x,z,r,{y}). */
+  pad(P,x,z,r,opts={}){ const N=GE_N, S=this.G.S, cell=S/N, H=this.G.H, ci=(x/S+.5)*N-.5, cj=(z/S+.5)*N-.5, R=r/cell, R2=2*R, base=this.G.HW&&this.G.H?this.G.HW[0]-this.G.H[0]:0;
+    let sum=0, n=0; for(let j=Math.max(2,Math.floor(cj-R));j<=Math.min(N-3,Math.ceil(cj+R));j++) for(let i=Math.max(2,Math.floor(ci-R));i<=Math.min(N-3,Math.ceil(ci+R));i++){ if(Math.hypot(i-ci,j-cj)<=R){ sum+=H[j*N+i]; n++; } }
+    if(!n) return null; const y=opts.y!=null?Math.max(0,opts.y-base):sum/n, band=[];
+    for(let j=Math.max(2,Math.floor(cj-R2));j<=Math.min(N-3,Math.ceil(cj+R2));j++) for(let i=Math.max(2,Math.floor(ci-R2));i<=Math.min(N-3,Math.ceil(ci+R2));i++){ const d=Math.hypot(i-ci,j-cj); if(d>R2) continue; const c=j*N+i, w=d<=R?1:1-geSS(R,R2,d);
+      H[c]+=(y-H[c])*w; if(d>R*.8) band.push(c); if(d<=R+.5){ for(let k=0;k<4;k++) this.G.PL[c*4+k]=0; for(let k=0;k<2;k++) this.G.PL2[c*4+k]=0; } }
+    for(let it=0;it<3;it++){ const B=band.map(c=>(H[c-1]+H[c+1]+H[c-N]+H[c+N])*.25); band.forEach((c,q)=>{ const d=Math.hypot(c%N-ci,((c/N)|0)-cj); if(d>R+.3) H[c]+=(B[q]-H[c])*.6; }); }
+    this.G.dT=true; this.dPl=true; this.G.dScatter=this.G.time+.35; const pd={x,z,r,y:base+y}; (this.G.pads||(this.G.pads=[])).push(pd); return pd; },
   hAt(x,z){ const N=GE_N, u=(x/this.G.S+.5)*N-.5, v=(z/this.G.S+.5)*N-.5, i=Math.max(0,Math.min(N-2,Math.floor(u))), j=Math.max(0,Math.min(N-2,Math.floor(v))), fx=clamp(u-i,0,1), fy=clamp(v-j,0,1), H=this.G.HW, a=H[j*N+i], b=H[j*N+i+1], c=H[(j+1)*N+i], d=H[(j+1)*N+i+1]; return a+(b-a)*fx+(c-a)*fy+(a-b-c+d)*fx*fy; },
   pick(e){ if(!this.G.cam) return null; const c=this.G.cam, x=(e.x*2-1)*this.G.aspect, y=e.y*2-1, z=this.G.zf, rd=V3.nrm([c.f[0]*z+c.r[0]*x+c.u[0]*y,c.f[1]*z+c.r[1]*x+c.u[1]*y,c.f[2]*z+c.r[2]*x+c.u[2]*y]), ro=this.G.eye; let t=1, pt=0;
     for(let k=0;k<500&&t<5000;k++){ if(ro[1]+rd[1]*t<this.G.hAt(ro[0]+rd[0]*t,ro[2]+rd[2]*t)){ let a=pt, b=t; for(let i=0;i<8;i++){ const m=(a+b)/2; if(ro[1]+rd[1]*m<this.G.hAt(ro[0]+rd[0]*m,ro[2]+rd[2]*m)) b=m; else a=m; }
         const px=ro[0]+rd[0]*b, pz=ro[2]+rd[2]*b; return Math.abs(px)<this.G.S/2&&Math.abs(pz)<this.G.S/2?{x:px,z:pz}:null; } pt=t; t+=Math.max(.8,t*.02); } return null; },
   dab(ti,hit,P,first){ const N=GE_N, S=this.G.S, cell=S/N, R=P.brushR/cell, ci=(hit.x/S+.5)*N-.5, cj=(hit.z/S+.5)*N-.5, s=P.brushS, H=this.G.H, mat=GE_MATS.indexOf(P.paintMat);
+    if(ti===24){ if(first) this.pad(P,hit.x,hit.z,Math.max(4,P.brushR)); return; }   /* v157: Building pad (auto level) */
     if(ti===18){ const d=this.draft; if(first||!d) this.draft={pts:[[hit.x,hit.z]]}; else { const l=d.pts[d.pts.length-1]; if(Math.hypot(hit.x-l[0],hit.z-l[1])>Math.max(4,P.roadW*.7)) d.pts.push([hit.x,hit.z]); } return; }
     if(ti===19){ const n0=this.roads.length; this.roads=this.roads.filter(r=>{ for(let k=0;k<r.n;k++) if(Math.hypot(r.pts[k*3]-hit.x,r.pts[k*3+1]-hit.z)<P.brushR) return false; return true; }); if(this.roads.length!==n0) this.G.roadMesh(); return; }
     if(ti===7||ti===8){ this.pour={x:hit.x,z:hit.z,r:Math.max(P.brushR*.6,cell*1.5),a:ti===7?s*2:-s*6,n:6}; this.G.wake(); return; }

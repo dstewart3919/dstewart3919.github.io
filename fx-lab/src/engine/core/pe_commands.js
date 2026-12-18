@@ -20,6 +20,7 @@ class CommandSystem extends PESystem {
     this.on('set',(k,v)=>typeof k==='object'?GE.set(k):GE.set({[k]:v}),'set key value, or set {key:value,...}: change settings live (numbers clamped, rebuilds when a setting needs one)');
     this.on('get',(...k)=>GE.get(k.length?k:undefined),'get key ...: current values (all when none)');
     this.on('goto',n=>GE.goto(n),'goto name: a bookmarked view');
+    this.on('pad',(x,z,r=12,y)=>GE.pad(+x,+z,+r,y==null?{}:{y:+y}),'pad x z [r] [y]: level a building pad (auto height = the mean of the ground there)');
     this.on('keys',(...w)=>GE.keys(w.join(' ')),'keys words: find settings by words');
     this.on('systems',()=>GE.systems(),'the engine\'s systems and the frame\'s order');
     this.on('switch',(name,on)=>{ const k='on'+String(name)[0].toUpperCase()+String(name).slice(1); return GE.set({[k]:on!==false&&on!=='off'&&on!==0}); },'switch system on|off: a system\'s debugging switch (terrain, water, plants, planet, boat...)');

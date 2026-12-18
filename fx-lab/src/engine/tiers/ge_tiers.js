@@ -12,7 +12,7 @@
    ===================================================================== */
 const GE_TIERS=['Extra Low','Low','Medium','High','Extra High','Super'], GE_TIER_OPTS=['Auto (from the device)',...GE_TIERS];
 /* one row per setting, one column per tier: Extra Low, Low, Medium, High, Extra High, Super */
-const GE_TIER_REV='154';   /* bump when a row is added or changed, so devices pick the new values up once */
+const GE_TIER_REV='157';   /* bump when a row is added or changed, so devices pick the new values up once */
 const GE_TIER_TABLE={
   cascades:     [1,2,3,3,4,4],
   planar:       [false,true,true,true,true,true],
@@ -23,7 +23,7 @@ const GE_TIER_TABLE={
   texRes:       ['256','256','256','512','512','512'],
   cloudQ:       ['Low','Low','Low','Medium','High','High'],
   meshRes:      ['Half (128)','Full (256)','Full (256)','Full (256)','Full (256)','Full (256)'],
-  meshErr:      [5,4,3,2,1.5,1],
+  meshErr:      [6.25,5,3.75,2.5,1.9,1.25],   /* v157: +25% allowed error on every tier, about 15% fewer land triangles at mid range (user request; measured 3 -> 3.75 on the mid view) */
   simSteps:     [2,2,3,3,4,4],
   macroNear:    [40,50,70,160,160,160],
   cloudRes:     [.28,.32,.36,0,0,0],   /* v150: the cloud march's share of the screen's width (0 = from its own pixel budget, .44 at a phone's 645x1229). The iPhone report put the clouds at 15 ms of 40 */

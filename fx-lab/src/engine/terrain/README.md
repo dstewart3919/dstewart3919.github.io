@@ -20,11 +20,12 @@ terrain: the part of ge_world.js that belongs to this system
 terrain: the part of ge_world.js that belongs to this system
 
 
-## `render.js` (7 KB)
+## `render.js` (9 KB)
 terrain: the part of ge_render.js that belongs to this system
 
+- `pad(P,x,z,r,opts={})` 
 - `hAt(x,z)` 
-- `pick(e)` — ---------- editing ----------
+- `pick(e)` 
 - `dab(ti,hit,P,first)` 
 - `exportMap(P)` 
 - `importMap(P)` 

@@ -381,11 +381,12 @@ sky: the part of ge_render.js that belongs to this system
 - `flareU(P,cb,zoom,aspect,sc)` 
 - `light()` 
 
-## `engine/terrain/render.js` — 7 KB
+## `engine/terrain/render.js` — 9 KB
 terrain: the part of ge_render.js that belongs to this system
 
+- `pad(P,x,z,r,opts={})` 
 - `hAt(x,z)` 
-- `pick(e)` — ---------- editing ----------
+- `pick(e)` 
 - `dab(ti,hit,P,first)` 
 - `exportMap(P)` 
 - `importMap(P)` 
@@ -609,7 +610,8 @@ Top-level names: `GE`
 - `near(p,r=10,layers)` 
 - `systems()` 
 - `on(name,fn)` 
-- `tier()` 
+- `pad(x,z,r=12,opts={})` 
+- `tier()` — v157: a building pad, levelled automatically (terrain/render.js pad)
 - `link()` 
 - `_fromLink()` 
 
