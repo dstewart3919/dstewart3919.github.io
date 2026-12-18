@@ -33,25 +33,28 @@ class GpuSpeedTest extends PESystem { static key='gpuTest'; static needs=[];
     const sh=(t,s)=>{ const o=g.createShader(t); g.shaderSource(o,s); g.compileShader(o); if(!g.getShaderParameter(o,g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(o)); return o; };
     const pr=g.createProgram(); g.attachShader(pr,sh(g.VERTEX_SHADER,'#version 300 es\nvoid main(){ vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.); gl_Position=vec4(p,0.,1.); }')); g.attachShader(pr,sh(g.FRAGMENT_SHADER,GPT_GLSL)); g.linkProgram(pr); if(!g.getProgramParameter(pr,g.LINK_STATUS)) throw new Error('link: '+g.getProgramInfoLog(pr)); g.useProgram(pr); this.stage='webgl2: drawing';
     const ut=g.getUniformLocation(pr,'uT'), tex=g.createTexture(); g.bindTexture(g.TEXTURE_2D,tex); g.texStorage2D(g.TEXTURE_2D,1,g.RGBA8,w,h); const fb=g.createFramebuffer(); g.bindFramebuffer(g.FRAMEBUFFER,fb); g.framebufferTexture2D(g.FRAMEBUFFER,g.COLOR_ATTACHMENT0,g.TEXTURE_2D,tex,0);
-    g.viewport(0,0,w,h); const px=new Uint8Array(4), out=[];
-    for(let it=0;it<R+3;it++){ const t0=performance.now(); for(let i=0;i<N;i++){ g.uniform1f(ut,it*.37+i); g.drawArrays(g.TRIANGLES,0,3); } g.readPixels(0,0,1,1,g.RGBA,g.UNSIGNED_BYTE,px); const ms=performance.now()-t0; if(it>=3) out.push(ms/N); await new Promise(r=>setTimeout(r,0)); }
-    const lose=g.getExtension('WEBGL_lose_context'); if(lose) lose.loseContext(); return this.med(out); }
+    g.viewport(0,0,w,h); g.enable(g.BLEND); g.blendFunc(g.ONE,g.ONE); const px=new Uint8Array(4);
+    /* v152: the draws are blended, so a tile-based GPU (every iPhone) cannot drop the ones hidden under the last; v149 drew them opaque and the iPhone shaded only
+       the top one, which made WebGL look five times faster than it is. The time per draw comes from two counts (n and 2), so the fixed cost of a round trip cancels */
+    const round=async(n,it)=>{ const t0=performance.now(); g.clearColor(0,0,0,1); g.clear(g.COLOR_BUFFER_BIT); for(let i=0;i<n;i++){ g.uniform1f(ut,it*.37+i); g.drawArrays(g.TRIANGLES,0,3); } g.readPixels(0,0,1,1,g.RGBA,g.UNSIGNED_BYTE,px); const ms=performance.now()-t0; await new Promise(r=>setTimeout(r,0)); return ms; };
+    const a=[], b=[]; for(let it=0;it<R+3;it++){ const x=await round(N,it), y=await round(2,it); if(it>=3){ a.push(x); b.push(y); } }
+    const lose=g.getExtension('WEBGL_lose_context'); if(lose) lose.loseContext(); return Math.max(.001,(this.med(a)-this.med(b))/(N-2)); }
   async gpu([w,h],R,N,f16){ const tag='webgpu '+(f16?'f16':'f32')+': '; this.stage=tag+'adapter'; const A=await navigator.gpu.requestAdapter(); if(!A) throw new Error('no adapter'); if(f16&&!(A.features&&A.features.has('shader-f16'))) return null;
     this.stage=tag+'device'; const D=await A.requestDevice(f16?{requiredFeatures:['shader-f16']}:{}); if(!D) throw new Error('no device'); let devErr=null; D.addEventListener&&D.addEventListener('uncapturederror',e=>{ devErr=e.error&&e.error.message||'GPU error'; });
     this.stage=tag+'shader'; const mod=D.createShaderModule({code:GPT_WGSL(f16)}); if(mod.getCompilationInfo){ const info=await mod.getCompilationInfo(); const err=(info.messages||[]).find(m=>m.type==='error'); if(err) throw new Error('shader: '+err.message+' (line '+err.lineNum+')'); }
     this.stage=tag+'pipeline'; const U=typeof GPUTextureUsage!=='undefined'?GPUTextureUsage.RENDER_ATTACHMENT:16, UB=typeof GPUBufferUsage!=='undefined'?GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST:72;
-    const pipe=D.createRenderPipeline({layout:'auto',vertex:{module:mod,entryPoint:'vs'},fragment:{module:mod,entryPoint:'fs',targets:[{format:'rgba8unorm'}]},primitive:{topology:'triangle-list'}});
+    const pipe=D.createRenderPipeline({layout:'auto',vertex:{module:mod,entryPoint:'vs'},fragment:{module:mod,entryPoint:'fs',targets:[{format:'rgba8unorm',blend:{color:{srcFactor:'one',dstFactor:'one',operation:'add'},alpha:{srcFactor:'one',dstFactor:'one',operation:'add'}}}]},primitive:{topology:'triangle-list'}});
     const tex=D.createTexture({size:[w,h],format:'rgba8unorm',usage:U}), view=tex.createView(), out=[];
     const ubs=[]; for(let i=0;i<N;i++){ const b=D.createBuffer({size:16,usage:UB}); ubs.push({b,g:D.createBindGroup({layout:pipe.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:b}}]})}); }
-    this.stage=tag+'drawing'; for(let it=0;it<R+3;it++){ for(let i=0;i<N;i++) D.queue.writeBuffer(ubs[i].b,0,new Float32Array([it*.37+i,0,0,0]));
-      const t0=performance.now(), E=D.createCommandEncoder();
-      for(let i=0;i<N;i++){ const P=E.beginRenderPass({colorAttachments:[{view,loadOp:'clear',storeOp:'store',clearValue:[0,0,0,1]}]}); P.setPipeline(pipe); P.setBindGroup(0,ubs[i].g); P.draw(3); P.end(); }
-      D.queue.submit([E.finish()]); await D.queue.onSubmittedWorkDone(); const ms=performance.now()-t0; if(it>=3) out.push(ms/N); }
-    if(devErr) throw new Error(devErr); D.destroy&&D.destroy(); return this.med(out); }
+    this.stage=tag+'drawing'; const round=async(n,it)=>{ for(let i=0;i<n;i++) D.queue.writeBuffer(ubs[i].b,0,new Float32Array([it*.37+i,0,0,0]));
+      const t0=performance.now(), E=D.createCommandEncoder(), P=E.beginRenderPass({colorAttachments:[{view,loadOp:'clear',storeOp:'store',clearValue:[0,0,0,1]}]}); P.setPipeline(pipe);
+      for(let i=0;i<n;i++){ P.setBindGroup(0,ubs[i].g); P.draw(3); } P.end(); D.queue.submit([E.finish()]); await D.queue.onSubmittedWorkDone(); return performance.now()-t0; };   /* v152: one pass, blended draws, as WebGL now does */
+    const a=[], b=[]; for(let it=0;it<R+3;it++){ const x=await round(N,it), y=await round(2,it); if(it>=3){ a.push(x); b.push(y); } } out.push(Math.max(.001,(this.med(a)-this.med(b))/(N-2)));
+    if(devErr) throw new Error(devErr); D.destroy&&D.destroy(); return out[0]; }
   /* v151: every error says where it happened (this.stage) and its first stack line, so a failure on a device can be read from the Report */
   err(e){ const m=String(e&&e.message||e), st=String(e&&e.stack||'').split('\n').find(l=>/pe_gpu_test|fxlab-engine|@/.test(l))||''; return (this.stage+': '+m+(st?' @ '+st.trim().slice(-60):'')).slice(0,220); }
   async run(){ if(this.running) return this.last; this.running=true; this.stage='start'; try{ return await this.run2(); }catch(e){ this.last={size:this.size(),fatal:this.err(e)}; return this.last; }finally{ this.running=false; if(typeof FXHost!=='undefined') FXHost.hold(false); } }
-  async run2(){ const sz=this.size(), R=9, N=6, res={size:sz,when:new Date().toISOString().slice(11,19)}; const held=typeof FXHost!=='undefined'&&FXHost.held(); if(typeof FXHost!=='undefined') FXHost.hold(true);
+  async run2(){ const sz=this.size(), R=9, N=12, res={size:sz,when:new Date().toISOString().slice(11,19)}; const held=typeof FXHost!=='undefined'&&FXHost.held(); if(typeof FXHost!=='undefined') FXHost.hold(true);
     try{ res.webgl2=await this.gl2(sz,R,N); }catch(e){ res.webgl2err=this.err(e); }
     if(typeof navigator!=='undefined'&&navigator.gpu){ try{ res.webgpu32=await this.gpu(sz,R,N,false); }catch(e){ res.webgpuErr=this.err(e); }
       try{ res.webgpu16=await this.gpu(sz,R,N,true); }catch(e){ res.webgpu16err=this.err(e); } } else res.webgpu='not in this browser';
