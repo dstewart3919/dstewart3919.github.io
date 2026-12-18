@@ -929,7 +929,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='159';   /* stamped by tools/release.py */
+const PE_VERSION='160';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -1303,7 +1303,31 @@ Predator.part('terrain',{fields:["_all", "_mk", "mac", "macDirty", "macN", "macS
 /* Predator Engine · core · from ge_world.js (split by system in v99) */
 Object.assign(GameEngine,{
    /* the strand and the shallows are smoothed flat: sand, not gullies */
-  build(P){ const sig=[P.world,P.seed,P.span].join('|'); if(sig!==this.genSig||this.regen||!this.H){ this.genSig=sig; this.regen=false; this.generate(P); } }
+  build(P){ const sig=[P.world,P.seed,P.span].join('|'); if(this.genJob){ this.genAgain=true; return; }   /* v160: a world is being built on a worker; the old one (or nothing) stays until it lands; a change meanwhile is built after it */
+    if(sig!==this.genSig||this.regen||!this.H){ this.genSig=sig; this.regen=false; if(!this.genOnWorker(P)) this.generate(P); } },
+  /* v160: world generation with its erosion on a worker thread (core/pe_workers.js). The generator is deterministic, so it runs twice:
+     1. up to the erosion only: the land as it stands then is handed to a worker, and the generator stops there; the engine's fields are put back as they were,
+        so nothing sees a half-built world;
+     2. when the worker's eroded land comes back, the generator runs again from the start, and at the erosion it takes the worker's result instead of eroding.
+     About half of building a world (the erosion) leaves the main thread, and the page keeps drawing meanwhile. The result is the same land, byte for byte.
+     Setting genWorker (on); without workers the world is built on the main thread as before. */
+  genOnWorker(P){ if(P.genWorker===false||typeof Workers==='undefined'||!Workers.ok()||!this.H||!this.HW||!this.WD) return false;   /* the first world of a session is built on the main thread: the rest of that first frame needs it (a rebuild keeps showing the old world meanwhile) */ const G=this, eh=G.erodeHi;
+    if(!G.genDef){ try{ const fn=f=>f.toString(), ter='{'+Object.entries(TER).map(([k,v])=>typeof v==='function'?(fn(v).startsWith(k+'(')?fn(v):k+':'+fn(v)):k+':'+JSON.stringify(v)).join(',')+'}';
+        const src=`(()=>{ const GE_N=${GE_N}; const geSS=${fn(geSS)}; const geH=${fn(geH)}; const geVN=${fn(geVN)}; const geFbm=${fn(geFbm)}; const TER=${ter};
+          const W={ ${fn(G.erode)}, ${fn(eh)} }; return d=>{ W.rel=null; W.erodeHi(d.P,d.E,d.seed,d.old,d.floor); return {E:d.E,rel:W.rel}; }; })()`;
+        Workers.define('worldErode',src); G.genDef=true; }catch(e){ G.genDef='failed: '+e.message; return false; } }
+    if(G.genDef!==true) return false;
+    const keep={}; for(const k of Object.keys(G)) keep[k]=G[k]; const macOk=G.mac?G.mac.ok:undefined; const STOP={}; let call=null;   /* the generator's wrapper also marks the baked ground stale (mac.ok): put that back too */
+    G.erodeHi=function(P2,E,seed,old,floor){ call={E:Float32Array.from(E),seed,old,floor}; throw STOP; };
+    try{ G.generate(P); }catch(e){ if(e!==STOP){ G.erodeHi=eh; for(const k of Object.keys(G)) if(!(k in keep)) delete G[k]; Object.assign(G,keep); return false; } }
+    G.erodeHi=eh; for(const k of Object.keys(G)) if(!(k in keep)) delete G[k]; for(const k in keep) if(G[k]!==keep[k]) G[k]=keep[k]; if(G.mac&&macOk!==undefined) G.mac.ok=macOk;
+    if(!call){ G.generate(P); return true; }   /* this world has no erosion step: it was built in full already, build it for real */
+    const Pw={erosion:P.erosion,reliefRes:P.reliefRes,span:P.span,talus:P.talus,thermal:P.thermal}, t0=performance.now(), sig=G.genSig;
+    const again=()=>{ if(G.genAgain){ G.genAgain=false; G.build(state.game_engine.fx); } };   /* a world asked for while this one was eroding is built now */
+    G.genJob=Workers.run('worldErode',{P:Pw,E:call.E,seed:call.seed,old:call.old,floor:call.floor},[call.E.buffer]).then(r=>{ G.genJob=null;
+        if(G.genSig===sig){ G.erodeHi=function(P2,E){ E.set(r.E); this.rel=r.rel; }; try{ G.generate(P); } finally{ G.erodeHi=eh; } G.genInfo={erosionOnWorker:Math.round(performance.now()-t0)}; G.dT=true; } again(); },
+      e=>{ G.genJob=null; G.genInfo={failed:String(e&&e.message||e)}; G.erodeHi=eh; G.generate(P); again(); });
+    return true; }
 });
 
 /* Predator Engine · worldgen · the world from a seed: heights, coast, rivers, materials and plants (split from ge_world.js in v99; erosion.js and climate.js beside it) */
@@ -1589,7 +1613,7 @@ Predator.step('terrain','compose heights',function(dt,t,P){ if(this.tSig!==(!!P.
 Predator.step('terrain','climate',function(dt,t,P){
     { const cs=[P.seaTemp,P.lapse,P.tempVar,P.rain,P.rainShadow,P.wind,P.beachH].join('|'); if(cs!==this.cSig){ if(this.cSig&&P.autoClimate){ this.dClim=this.time+.4; this.climPl=true; } this.cSig=cs; } }
     if(this.dClim&&this.time>this.dClim&&this.TMP){ this.dClim=0; this.applyClimate(P,!!this.climPl); this.climPl=false; } },50);
-Predator.busyIf('terrain',function(P){ return !this.H||!this.HW?'world':this.dT?'terrain':this.dClim?'climate':(+P.macroRes||0)&&(!(this.mac&&this.mac.ok)||this.macDirty)?'ground bake':null; });
+Predator.busyIf('terrain',function(P){ return this.genJob?'world (erosion on a worker)':!this.H||!this.HW?'world':this.dT?'terrain':this.dClim?'climate':(+P.macroRes||0)&&(!(this.mac&&this.mac.ok)||this.macDirty)?'ground bake':null; });
 
 /* GAME ENGINE 3/5 — terrain compose, water simulation, bake, shore map, and the per-frame update. */
 Predator.part('water',{fields:["WD", "bakeAtStep", "bakedWhy", "baseWater", "calm", "dShore", "live", "liveN", "liveT", "peakY", "sea", "shDirty", "tSig"],methods:{
