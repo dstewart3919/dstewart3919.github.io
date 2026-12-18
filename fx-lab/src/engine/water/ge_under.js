@@ -19,3 +19,8 @@ Predator.part('water',{fields:["uw"],methods:{
     const ce=Math.sqrt(Math.max(0,1-L[1]*L[1])), st=ce/1.333, ct=Math.sqrt(1-st*st), hl=Math.hypot(L[0],L[2])||1;
     return {uUW:[mode,lvl,k,wet*.85],uUWc:Lin.map((v,c)=>v*tint[c]),uUWs:[.3,.056,.043],uUWr:[L[0]/hl*st,ct,L[2]/hl*st]}; }
 }});
+
+/* v142: the under-water uniforms as a provider of the shared block (stage 1.5: after the sea's own, before the lamps), then the FFT ocean's under-water light, then the beach run-up */
+Predator.uniforms('water',1.5,function(X){ return this.uwU(X.P,X.eye); });
+Predator.uniforms('water.ocean',1.5,function(X){ const {P,L,sunC,ambS,geoOn}=X; return (typeof OcSurf!=='undefined'&&geoOn&&OcSurf.active(P))?OcSurf.light(L,sunC,ambS):{uOcOn:0,uAnime:0}; });
+Predator.uniforms('water',3,function(X){ return {uSw:this.swashU(X.P,X.wk,X.D)}; });
