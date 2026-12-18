@@ -204,5 +204,5 @@ const GE_PVS=`#version 300 es
     float ph=uTime*(1.1+.5*fract(aI1.w*7.3))+aI0.x*.21+aI0.z*.17, k=uWindK*aI1.y;
     lp.xz+=wd*((.6+sin(ph)+.4*sin(ph*2.3+1.7))*aW.a*.05*aI1.z+sin(ph*3.1+aW.b*6.283)*aW.g*.03*aI1.x)*k;
     vW=aI0.xyz+lp; vN=R*aN; vC=aC; vUv=aUV; vH=lp.y; gl_Position=uVP*vec4(geBend(vW),1.); }`;
-const GE_CONIFERS=['Conifer','Pine (evergreen recursive)','Norway spruce (drop + climb)','Coast redwood','Wind-swept cypress'].filter(k=>DP.tree.TREE_PRESETS[k]);
+const GE_CONIFERS=['Conifer',...Object.keys(DP.tree.TREE_PRESETS).filter(k=>k!=='Conifer'&&/conifer|pine|spruce|redwood|cypress|\bfir\b|cedar|larch|sequoia/i.test(k)&&!DP.tree.BUSH_PRESETS.includes(k))].filter(k=>DP.tree.TREE_PRESETS[k]);   /* v161: every conifer preset DynamicPlants has */
 const GE_BROAD=Object.keys(DP.tree.TREE_PRESETS).filter(k=>!DP.tree.BUSH_PRESETS.includes(k)&&!GE_CONIFERS.includes(k));

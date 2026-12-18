@@ -270,7 +270,7 @@ const GE_PVS=`#version 300 es
     float ph=uTime*(1.1+.5*fract(aI1.w*7.3))+aI0.x*.21+aI0.z*.17, k=uWindK*aI1.y;
     lp.xz+=wd*((.6+sin(ph)+.4*sin(ph*2.3+1.7))*aW.a*.05*aI1.z+sin(ph*3.1+aW.b*6.283)*aW.g*.03*aI1.x)*k;
     vW=aI0.xyz+lp; vN=R*aN; vC=aC; vUv=aUV; vH=lp.y; gl_Position=uVP*vec4(geBend(vW),1.); }`;
-const GE_CONIFERS=['Conifer','Pine (evergreen recursive)','Norway spruce (drop + climb)','Coast redwood','Wind-swept cypress'].filter(k=>DP.tree.TREE_PRESETS[k]);
+const GE_CONIFERS=['Conifer',...Object.keys(DP.tree.TREE_PRESETS).filter(k=>k!=='Conifer'&&/conifer|pine|spruce|redwood|cypress|\bfir\b|cedar|larch|sequoia/i.test(k)&&!DP.tree.BUSH_PRESETS.includes(k))].filter(k=>DP.tree.TREE_PRESETS[k]);   /* v161: every conifer preset DynamicPlants has */
 const GE_BROAD=Object.keys(DP.tree.TREE_PRESETS).filter(k=>!DP.tree.BUSH_PRESETS.includes(k)&&!GE_CONIFERS.includes(k));
 
 /* Predator Engine · camera · its settings groups for the panel (split out of the core's one list in v105; GameEngine.schema lists them in panel order, core/core2.js) */
@@ -355,10 +355,12 @@ const GE_SET_BAKED_GROUND={ macroRes:{v:'2048',options:['Off','1024','2048'],lab
 /* the "Performance" group of the panel */
 const GE_SET_PERFORMANCE={ perf:{v:'Auto (director)',options:['Auto (director)','All on','All off'],label:'Performance techniques',keep:true}, perfTarget:{v:25,min:15,max:120,step:5,label:'Target frame rate (the quality tiers are tuned to it; it no longer changes detail)',keep:true}, perfHud:{v:true,label:'Show what the director is doing',keep:true}, treeSprites:{v:true,label:'Far trees as flat sprites',keep:true}, groundNoise:{v:GE_NZ[0],options:GE_NZ,label:'Ground noise (the ground shader\'s colour drift and borders; Auto reads it from a small texture on a GPU and works it out on a software renderer)',keep:true} };
 
+/* v161: the species a map mixes in when plantMix is on (only those DynamicPlants has) */
+const GE_PLANT_MIX=(()=>{ const T=DP.tree.TREE_PRESETS, f=L=>L.filter(k=>T[k]); return { conifer:f(['Conifer','Pine (evergreen recursive)','Norway spruce (drop + climb)','Spruce (whorled)','Coast redwood']), broad:f(['Broadleaf (oak)','European beech','London plane','Autumn maple','Birch (tall)','Ash (recursive)','Aspen (recursive)','Linden (branch cards)']), bush:f(['Rounded shrub','Holly','Hydrangea','Flowering bush','Blueberry','Azalea','Juniper']) }; })();
 const GE_PLACE=['Fixed (baked: grows back in the same spot)','Random (new spots each time)'];   /* v159 */
 /* Predator Engine · vegetation · its settings groups for the panel (split out of the core's one list in v105; GameEngine.schema lists them in panel order, core/core2.js) */
 /* the "Plants on the ground" group of the panel */
-const GE_SET_PLANTS_ON_THE_GROUND={ plantSpec:{v:.6,min:0,max:2,step:.05,label:'Shine on grass and leaves (Phong highlight; 0 = the old look)'}, leafGlow:{v:.8,min:0,max:2,step:.05,label:'Backlit leaves glow (sun shining through)'}, treeSpread:{v:.6,min:0,max:1,step:.01,label:'Spread trees out (0 = dense forests)'}, plantRoom:{v:.85,min:0,max:1.5,step:.05,label:'Room between trees and bushes (1 = crowns just touch; 0 = no check)'}, bushCount:{v:.65,min:0,max:2,step:.05,label:'Bushes: how many (\u00d7)'}, plantPlacement:{v:GE_PLACE[0],options:GE_PLACE,label:'Plant spots: fixed (a destroyed plant grows back in the same spot) or random'}, groundBlend:[.35,0,1.5,.01,'Plants fade into the ground over (m)'], roots:{v:true,label:'Root flare under trees and bushes'}, rootSize:[1,.4,2.5,.01,'Root flare size'] };
+const GE_SET_PLANTS_ON_THE_GROUND={ plantSpec:{v:.6,min:0,max:2,step:.05,label:'Shine on grass and leaves (Phong highlight; 0 = the old look)'}, leafGlow:{v:.8,min:0,max:2,step:.05,label:'Backlit leaves glow (sun shining through)'}, treeSpread:{v:.6,min:0,max:1,step:.01,label:'Spread trees out (0 = dense forests)'}, plantMix:{v:true,label:'Mix several species in each forest and thicket (one per variant)'}, barkTile:{v:4,min:.2,max:8,step:.05,label:'Bark tile (m)'}, barkRelief:{v:1,min:0,max:2.5,step:.05,label:'Bark relief (parallax and normal map)'}, plantRoom:{v:.85,min:0,max:1.5,step:.05,label:'Room between trees and bushes (1 = crowns just touch; 0 = no check)'}, bushCount:{v:.65,min:0,max:2,step:.05,label:'Bushes: how many (\u00d7)'}, plantPlacement:{v:GE_PLACE[0],options:GE_PLACE,label:'Plant spots: fixed (a destroyed plant grows back in the same spot) or random'}, groundBlend:[.35,0,1.5,.01,'Plants fade into the ground over (m)'], roots:{v:true,label:'Root flare under trees and bushes'}, rootSize:[1,.4,2.5,.01,'Root flare size'] };
 
 /* the "Plants" group of the panel */
 const GE_SET_PLANTS={ plants:{v:true,label:'Show plants'}, conifer:{v:GE_CONIFERS[0],options:GE_CONIFERS,label:'Conifer map grows'}, broadleaf:{v:'Broadleaf (oak)',options:GE_BROAD,label:'Broadleaf map grows'}, bush:{v:'Rounded shrub',options:DP.tree.BUSH_PRESETS,label:'Bush map grows'},
@@ -778,11 +780,15 @@ GE_PROG.pSprite=()=>geProgram(GE_HEAD+`in vec3 vW; in vec2 vUv; layout(location=
 
 GE_PROG.pDepth=()=>geProgram(GE_HEAD+`in vec2 vUv; uniform sampler2D uTex; uniform int uMode; void main(){ if(uMode==2&&texture(uTex,vUv).a<.4) discard; }`,GE_PVS);
 
-GE_PROG.plant=()=>geProgram(GE_HEAD+`in vec3 vW,vN,vC; in vec2 vUv; in float vH; layout(location=0) out vec4 o0; uniform sampler2D uTex,uMac; uniform vec2 uGB; uniform int uMode,uClip; uniform float uClipY,uLeafT,uGI,uPSpec; ${GE_COMMON}
-        void main(){ if(uClip==1&&vW.y<uClipY) discard; vec3 alb=vC; if(uMode>0){ vec4 t=texture(uTex,vUv); if(uMode==2&&t.a<mix(.4,.1,smoothstep(30.,140.,length(vW-uEye)))) discard; alb*=pow(t.rgb,vec3(2.2)); }
+GE_PROG.plant=()=>geProgram(GE_HEAD+`in vec3 vW,vN,vC; in vec2 vUv; in float vH; layout(location=0) out vec4 o0; uniform sampler2D uTex,uMac; uniform vec2 uGB; uniform int uMode,uClip; uniform float uClipY,uLeafT,uGI,uPSpec,uBarkP; uniform sampler2D uTex2; ${GE_COMMON}
+        void main(){ if(uClip==1&&vW.y<uClipY) discard; vec2 uv=vUv; vec3 nG=normalize(vN); if(!gl_FrontFacing) nG=-nG; float dE=length(vW-uEye); mat3 TBN=mat3(1.); bool bk=uMode==1&&uBarkP>0.&&dE<45.;
+          if(bk){ vec3 dp1=dFdx(vW), dp2=dFdy(vW); vec2 du1=dFdx(vUv), du2=dFdy(vUv); vec3 a2=cross(dp2,nG), a1=cross(nG,dp1), T=a2*du1.x+a1*du2.x, B=a2*du1.y+a1*du2.y; float iv=inversesqrt(max(max(dot(T,T),dot(B,B)),1e-12)); TBN=mat3(T*iv,B*iv,nG);
+            vec3 Ve=normalize(uEye-vW), Vt=vec3(dot(Ve,TBN[0]),dot(Ve,TBN[1]),dot(Ve,nG)); float fd=1.-smoothstep(25.,45.,dE);
+            for(int i=0;i<2;i++){ float hh=texture(uTex2,uv).a; uv+=Vt.xy/max(Vt.z,.35)*(hh-.5)*.035*uBarkP*fd; } }   /* v161: bark parallax (DynamicPlants' bark height), two steps, fading out past 25 m */
+          vec3 alb=vC; if(uMode>0){ vec4 t=texture(uTex,uv); if(uMode==2&&t.a<mix(.4,.1,smoothstep(30.,140.,length(vW-uEye)))) discard; alb*=pow(t.rgb,vec3(2.2)); }
           /* where a plant meets the ground it takes the ground's own colour (from the baked ground texture) and a little contact shade, so trunks and blades grow out of the land instead of cutting into it */
           if(uGB.y>0.&&vH<uGB.x){ vec3 g=texture(uMac,vW.xz/uS+.5).rgb; float k=1.-smoothstep(0.,uGB.x,vH); alb=mix(alb,g*g,k*uGB.y)*(1.-.3*k*k); }
-          vec3 n=normalize(vN); if(!gl_FrontFacing) n=-n; int ci; float sh=geShadow(vW,n,ci), dist=length(vW-uEye), nl=max(dot(n,uSunL),0.);
+          vec3 n=nG; if(bk){ vec3 tn=texture(uTex2,uv).xyz*2.-1.; tn.xy*=uBarkP; n=normalize(mix(nG,normalize(TBN*tn),1.-smoothstep(25.,45.,dE))); } int ci; float sh=geShadow(vW,n,ci), dist=length(vW-uEye), nl=max(dot(n,uSunL),0.);
           if(uMode!=1) nl=nl*.7+.3*max(dot(-n,uSunL),0.)+.08;   /* leaves and blades let some light through */
           vec3 gb=vec3(0.); if(uGI>0.&&uGB.y>0.){ vec3 mc=textureLod(uMac,vW.xz/uS+.5,4.).rgb; gb=mc*mc*uSunC*max(uSunL.y,0.)*uGI*.45; }   /* v146: one bounce off the ground below (trunks and the undersides of leaves) */
           vec3 c=alb*(uSunC*nl*sh+geSpot(vW,n)+mix(uAmbG+gb,uAmbS,n.y*.5+.5));
@@ -929,7 +935,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='160';   /* stamped by tools/release.py */
+const PE_VERSION='161';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -1671,18 +1677,25 @@ class VegetationSystem extends PESystem { static key='vegetation'; static needs=
     att(3,g.uv&&g.uv.length===n*2?new Float32Array(g.uv):new Float32Array(n*2),2); att(4,g.wind&&g.wind.length===n*4?new Float32Array(g.wind):new Float32Array(n*4),4);
     gl.bindBuffer(gl.ARRAY_BUFFER,inst); for(const [loc,off] of [[5,0],[6,16]]){ gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,4,gl.FLOAT,false,32,off); gl.vertexAttribDivisor(loc,1); }
     const ib=gl.createBuffer(); bufs.push(ib); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(g.index),gl.STATIC_DRAW); gl.bindVertexArray(quadVAO); return {vao,bufs,count:g.index.length}; }
+  /* v161: the bark's material set from DynamicPlants, made once per style and hue; its normal map and height go into one texture (normal in rgb, height in a)
+     for the plant shader's bark parallax and relief */
+  barkSet(p){ const k=(p.barkStyle||'oak')+'|'+(p.barkHue??28), C=this.barkC||(this.barkC={}); return C[k]||(C[k]=DP.tex.barkMaps(p.barkStyle||'oak',p.barkHue??28)); }
+  barkNH(p){ const M=this.barkSet(p), w=M.normal.width, h=M.normal.height, c=document.createElement('canvas'); c.width=w; c.height=h; const g=c.getContext('2d');
+    g.drawImage(M.normal,0,0); const nd=g.getImageData(0,0,w,h), hc=document.createElement('canvas'); hc.width=w; hc.height=h; const hg=hc.getContext('2d'); hg.drawImage(M.height,0,0,w,h); const hd=hg.getImageData(0,0,w,h).data;
+    for(let i=0;i<w*h;i++) nd.data[i*4+3]=hd[i*4]; g.putImageData(nd,0,0); return c; }
   vegTex(key,make,repeat){ const T=this.G.veg.tex; if(T[key]) return T[key]; const cv=make(), t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,cv); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
     gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR); if(!repeat) gl.texParameterf(gl.TEXTURE_2D,gl.TEXTURE_MAX_LOD,3);
     const wr=repeat?gl.REPEAT:gl.CLAMP_TO_EDGE; gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,wr); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,wr); return T[key]=t; }
   vegPlan(P){ this.G.veg.gl=[P.grassLen,P.grassWid]; const lod={Low:3,Medium:2,High:1}[P.plantDetail]??2, V=Math.round(P.plantVariants), jobs=[];
     for(const s of this.G.veg.sets) for(const va of s.vars){ if(va.spr) gl.deleteTexture(va.spr.tex); va.ib.forEach(b=>gl.deleteBuffer(b)); for(const d of va.draw) for(const pt of d){ gl.deleteVertexArray(pt.vao); pt.bufs.forEach(b=>gl.deleteBuffer(b)); } }
     this.G.veg.sets=[['conifer',P.conifer,'tree',1],['broad',P.broadleaf,'tree',1],['bush',P.bush,'tree',1],['sea',P.seaPlant,'aq',0],['grass',P.grassType,'grass',0],['flower',P.flowerType,'flower',0]].map(([key,name,kind,big],si)=>{ const set={key,kind,shadow:big,refl:big,vars:[]};
-      for(let v=0;v<V;v++){ const va={ib:[gl.createBuffer(),gl.createBuffer(),gl.createBuffer(),gl.createBuffer()],draw:[[],[],[],[]],bk:[{n:0},{n:0},{n:0},{n:0}],cap:0,h:1}; set.vars.push(va); jobs.push(()=>{ try{ this.vegGrow(va,kind,name,P.plantSeed*37+si*11+v*101,si<2?({Medium:2,High:1,Ultra:0}[P.treeDetail]??0):lod,v,V); }catch(e){ console.warn('plant',name,e); } }); } return set; });
+      const mix=P.plantMix!==false?GE_PLANT_MIX[key]:null, nm=v=>{ if(!mix||!v) return name; const L=mix.filter(k=>k!==name); return L.length?L[(v-1+(P.plantSeed|0))%L.length]:name; };   /* v161: each map grows several species, one per variant (the picked one first) */
+      for(let v=0;v<V;v++){ const va={ib:[gl.createBuffer(),gl.createBuffer(),gl.createBuffer(),gl.createBuffer()],draw:[[],[],[],[]],bk:[{n:0},{n:0},{n:0},{n:0}],cap:0,h:1}; set.vars.push(va); jobs.push(()=>{ try{ this.vegGrow(va,kind,nm(v),P.plantSeed*37+si*11+v*101,si<2?({Medium:2,High:1,Ultra:0}[P.treeDetail]??0):lod,v,V); }catch(e){ console.warn('plant',name,e); } }); } return set; });
     this.G.veg.queue=jobs; this.G.veg.total=jobs.length; this.G.veg.cnt=[0,0,0,0,0]; this.G.veg.ch=null; }
   /* each variant is grown twice: a near mesh and a cheaper far mesh (level of detail); the far mesh also casts the shadows */
   vegGrow(va,kind,name,seed,lod,v,V){ let near, far, mk;
-    if(kind==='tree'){ const TP=DP.tree.TREE_PRESETS, p={...(TP[name]||TP['Broadleaf (oak)']),seed}; near=DP.tree.generateTree(p,lod); far=lod>=3?near:DP.tree.generateTree(p,3); va.h=near.height||1;
-      mk=(r,inst)=>{ const o=[{...this.vegMesh(r.bark,inst),mode:1,tex:this.vegTex('bark|'+(p.barkStyle||'oak')+'|'+(p.barkHue??28),()=>DP.tex.barkMaps(p.barkStyle||'oak',p.barkHue??28).albedo,true)}];
+    if(kind==='tree'){ const TP=DP.tree.TREE_PRESETS, p={...(TP[name]||TP['Broadleaf (oak)']),seed,barkTexWorld:state.game_engine.fx.barkTile??4};   /* v161: bark tile 4 m (DynamicPlants' Bark tile) */ near=DP.tree.generateTree(p,lod); far=lod>=3?near:DP.tree.generateTree(p,3); va.h=near.height||1;
+      mk=(r,inst)=>{ const o=[{...this.vegMesh(r.bark,inst),mode:1,tex:this.vegTex('bark|'+(p.barkStyle||'oak')+'|'+(p.barkHue??28),()=>this.barkSet(p).albedo,true),tex2:this.vegTex('barkN|'+(p.barkStyle||'oak')+'|'+(p.barkHue??28),()=>this.barkNH(p),true)}];
         if(r.leaves&&r.leaves.index.length) o.push({...this.vegMesh(r.leaves,inst),mode:2,tex:this.vegTex('leaf|'+[p.leafStyle,p.leafHue,p.flowerHue].join('|'),()=>DP.tex.leafAtlasCanvas(p.leafStyle||'broadleaf',p.leafHue??105,3,p.flowerHue??330,{}),false)}); return o; }; }
     else { const gl2=this.G.veg.gl||[1,1]; const M={grass:DP.grass,aq:DP.aquatic,flower:DP.flower}[kind], PR=M.GRASS_PRESETS||M.AQUATIC_PRESETS||M.FLOWER_PRESETS, P0={...(PR[name]||Object.values(PR)[0]),seed}, Vs=(M.makeGrassVariants||M.makeAquaticVariants||M.makeVariants)(P0,V), bl=M.buildGrass||M.buildAquatic||M.buildFlower, l0=Math.max(0,lod-1);
       if(kind==='grass'){ for(const k of ['heightMin','heightMax']) if(P0[k]) P0[k]*=gl2[0]; if(P0.width) P0.width*=gl2[1]; if(P0.blades) P0.blades=Math.round(P0.blades*1.5); }   /* longer, wider, fuller blades than the library default */
@@ -2017,7 +2030,7 @@ Object.assign(GameEngine,{
     const NC=Math.round(P.cascades), csm=FXR.cascades({eye,cam,fov,aspect,near:1,far:P.shadowFar,count:NC,sunL:L,res:1024}), stride=Math.max(P.meshRes==='Half (128)'?2:1,F.stride), M=Math.floor((N-1)/stride), nV=M*M*6, view=GE_VIEWS.indexOf(P.view), fin=view===0||view===7;
     const G0=()=>({uT:this.T,uW:this.W.read,uN:{i:N},uS:this.S,uFar:PN?(this.uw&&this.uw.under?3:1):500,uTime:this.time,uWaveH:P.waveH*wk,uWaveL:P.waveL,uWind:P.wind*D,uWindK:wk,uShoreF:P.shoreFoam});
     const plants=(depth,U2,refl)=>{ if(!P.plants) return; const prog=depth?this.p.pDepth:this.p.plant; geUse(prog,U2); const u=prog.u;
-      for(const s of this.veg.sets){ if((depth&&!s.shadow)||(refl&&!s.refl)) continue; for(const va of s.vars) for(const li of depth?[2]:[0,1]){ const n=va.bk[li].n; if(!n) continue; gl.uniform1f(u.uWindK,li===0?wk:0);   /* only the near mesh sways */ for(const pt of refl&&li===0&&va.drawM&&P.mirrorLod!==false?va.drawM:va.draw[li]){ gl.uniform1i(u.uMode,pt.mode); if(pt.tex){ gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D,pt.tex); gl.uniform1i(u.uTex,15); }
+      for(const s of this.veg.sets){ if((depth&&!s.shadow)||(refl&&!s.refl)) continue; for(const va of s.vars) for(const li of depth?[2]:[0,1]){ const n=va.bk[li].n; if(!n) continue; gl.uniform1f(u.uWindK,li===0?wk:0);   /* only the near mesh sways */ for(const pt of refl&&li===0&&va.drawM&&P.mirrorLod!==false?va.drawM:va.draw[li]){ gl.uniform1i(u.uMode,pt.mode); if(pt.tex){ gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D,pt.tex); gl.uniform1i(u.uTex,15); } if(!depth&&u.uBarkP){ if(pt.tex2){ gl.activeTexture(gl.TEXTURE12); gl.bindTexture(gl.TEXTURE_2D,pt.tex2); gl.uniform1i(u.uTex2,12); gl.uniform1f(u.uBarkP,P.barkRelief??1); } else gl.uniform1f(u.uBarkP,0); }
             if(pt.mode===1&&!depth&&F.cull){ gl.enable(gl.CULL_FACE); gl.cullFace(refl?gl.FRONT:gl.BACK); } else gl.disable(gl.CULL_FACE);
             gl.bindVertexArray(pt.vao); gl.drawElementsInstanced(gl.TRIANGLES,pt.count,gl.UNSIGNED_INT,0,n); F.draws++; } } }
       if(!depth){ const sp=this.p.pSprite; let on=false; for(const s of this.veg.sets) for(const va of s.vars){ const n=va.bk[3]?va.bk[3].n:0; if(!n||!va.spr) continue; if(!on){ geUse(sp,U2); on=true; gl.disable(gl.CULL_FACE); }

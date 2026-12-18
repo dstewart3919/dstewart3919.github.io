@@ -100,10 +100,10 @@ tiers: the part of  that belongs to this system
 Top-level names: `GE_SET_PERFORMANCE`
 
 
-## `engine/vegetation/settings.js` — 2 KB
+## `engine/vegetation/settings.js` — 3 KB
 vegetation: the part of  that belongs to this system
 
-Top-level names: `GE_SET_PLANTS`, `GE_SET_PLANTS_ON_THE_GROUND`
+Top-level names: `GE_PLACE`, `GE_PLANT_MIX`, `GE_SET_PLANTS`, `GE_SET_PLANTS_ON_THE_GROUND`
 
 
 ## `engine/vehicles/settings.js` — 1 KB
@@ -347,13 +347,15 @@ terrain compose, water simulation, bake, shore map, update()
 - `bake(why)` 
 - `shoreMap(P)` 
 
-## `engine/vegetation/ge_plants.js` — 20 KB
+## `engine/vegetation/ge_plants.js` — 21 KB
 plants: meshes, textures, sprites, scatter, culling
 
 - `constructor()` — GAME ENGINE 4/5 — plants: meshes, textures, growth queue, sprites, scatter, occlusion and culling.
 - `isOn(P)` 
 - `init(R)` 
 - `vegMesh(g,inst)` — ---------- plants from the maps ----------
+- `barkSet(p)` — v161: the bark's material set from DynamicPlants, made once per style and hue; its normal map and height go in
+- `barkNH(p)` 
 - `vegTex(key,make,repeat)` 
 - `vegPlan(P)` 
 - `vegGrow(va,kind,name,seed,lod,v,V)` 
