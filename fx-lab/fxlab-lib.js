@@ -347856,7 +347856,9 @@ float densAt(float C, vec2 xz, float h, float hf, bool high, float lod, float ts
   if(d > 0.) d *= conn(xz, h, hf, C, lod);
   return d > 0. ? erode(d, xz, h, hf, lod, ts) : 0.;
 }
+uniform float uChk;   // checkerboard (Predator Engine, v154): 0 = off; 1 or 2 = which half of the pixels is marched this frame, the other half is filled by the temporal pass
 void main(){
+  if(uChk > 0. && mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y) + uChk, 2.) < .5) discard;
   vec3 rd = normalize(uFwd + (vUv.x*2.-1.)*uTan.x*uRight + (vUv.y*2.-1.)*uTan.y*uUp);
   float a = RGM + uAlt, mu = rd.y, sxz = length(rd.xz);
   float FAR = 380000.;
@@ -348345,7 +348347,9 @@ float densAt(float C, vec2 xz, float h, float hf, bool high, float lod, float ts
   if(d > 0.) d *= conn(xz, h, hf, C, lod);
   return d > 0. ? erode(d, xz, h, hf, lod, ts) : 0.;
 }
+uniform float uChk;   // checkerboard (Predator Engine, v154): 0 = off; 1 or 2 = which half of the pixels is marched this frame, the other half is filled by the temporal pass
 void main(){
+  if(uChk > 0. && mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y) + uChk, 2.) < .5) discard;
   vec3 rd = normalize(uFwd + (vUv.x*2.-1.)*uTan.x*uRight + (vUv.y*2.-1.)*uTan.y*uUp);
   float a = RGM + uAlt, mu = rd.y, sxz = length(rd.xz);
   float FAR = 380000.;
@@ -348547,9 +348551,12 @@ void main(){
 const FS_TEMPORAL = HEAD + CRF + `
 in vec2 vUv; out vec4 o;
 uniform sampler2D uCur, uDep, uHist; uniform vec2 uPx;
-uniform vec3 uRight, uUp, uFwd, uPRight, uPUp, uPFwd, uDelta; uniform vec2 uTan; uniform float uReset, uBlend;
+uniform vec3 uRight, uUp, uFwd, uPRight, uPUp, uPFwd, uDelta; uniform vec2 uTan; uniform float uReset, uBlend, uChk;
 void main(){
   vec4 c = texture(uCur, vUv);
+  // checkerboard (v154): a pixel the march skipped this frame takes the mean of its four marched neighbours
+  bool skipped = uChk > 0. && mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y) + uChk, 2.) < .5;
+  if(skipped) c = (texture(uCur, vUv + vec2(uPx.x,0.)) + texture(uCur, vUv - vec2(uPx.x,0.)) + texture(uCur, vUv + vec2(0.,uPx.y)) + texture(uCur, vUv - vec2(0.,uPx.y)))*.25;
   vec4 mn = c, mx = c, m1 = c, m2 = c*c;
   // edge-aware 3x3 filter of the current (dithered) sample: weights fall off with transmittance and relative radiance
   // differences, so cloud silhouettes stay sharp while the per-pixel march jitter is averaged out
@@ -348561,7 +348568,7 @@ void main(){
   m1 /= 9.; m2 /= 9.; vec4 sd = sqrt(max(m2 - m1*m1, 0.));
   fs /= fw;
   vec4 lo = max(mn, m1 - sd*1.6) , hi = min(mx, m1 + sd*1.6);
-  float d = texture(uDep, vUv).r*1e3;
+  float d = (skipped ? .25*(texture(uDep, vUv + vec2(uPx.x,0.)).r + texture(uDep, vUv - vec2(uPx.x,0.)).r + texture(uDep, vUv + vec2(0.,uPx.y)).r + texture(uDep, vUv - vec2(0.,uPx.y)).r) : texture(uDep, vUv).r)*1e3;
   vec3 rd = normalize(uFwd + (vUv.x*2.-1.)*uTan.x*uRight + (vUv.y*2.-1.)*uTan.y*uUp);
   vec3 P = rd*d + uDelta;
   float z = dot(P, uPFwd);
@@ -349072,7 +349079,7 @@ const CloudSurf={
     if(o.cov!==this.skipCov||this.skipLayers!==V||this.skipKey!==this.shapeKey) this.buildSkip(o.cov,V,o);
     if(o.shadow&&V.PShadow&&V.PShadow.p){ const SH=o.shadow, PS=V.PShadow; if(!this.tSh){ this.tSh=this.hdr(SH.res,SH.res,gl.LINEAR); this.fSh=this.fbo(this.tSh); }
       this.use(PS); common(PS); gl.uniform4f(PS.u.uSM,csMod(o.wind*Math.cos(wd),M),csMod(o.wind*Math.sin(wd),M),SH.half,SH.alt); gl.uniform1f(PS.u.uSMr,SH.res); this.draw(this.fSh,SH.res,SH.res); this.shWind=o.wind; this.shOK=1; }
-    const PC=V.PCloud; this.use(PC); common(PC); gl.uniform1f(PC.u.uSkOK,this.skipOK); gl.uniform2f(PC.u.uJit,0,this.frame%64); gl.uniform1f(PC.u.uPxA,2*tan[1]/CH); gl.uniform1f(PC.u.uMB,qn('mb',.5)); gl.uniform1f(PC.u.uCL,qn('cl',2.5)); gl.uniform4f(PC.u.uCut,5000,25000,.12,6);
+    const PC=V.PCloud; this.use(PC); common(PC); gl.uniform1f(PC.u.uSkOK,this.skipOK); const chk=o.checker&&!this.reset?1+(this.frame&1):0; if(PC.u.uChk) gl.uniform1f(PC.u.uChk,chk); gl.uniform2f(PC.u.uJit,0,this.frame%64); gl.uniform1f(PC.u.uPxA,2*tan[1]/CH); gl.uniform1f(PC.u.uMB,qn('mb',.5)); gl.uniform1f(PC.u.uCL,qn('cl',2.5)); gl.uniform4f(PC.u.uCut,5000,25000,.12,6);
     gl.uniform1f(PC.u.uSt,TR.st); gl.uniform1f(PC.u.uFB,TR.fb/3); gl.uniform1f(PC.u.uMG2,6); gl.uniform4f(PC.u.uSO,5,10,0,1); gl.uniform1f(PC.u.uSB,2-Math.min(qv,1.5)/1.5); gl.uniform1f(PC.u.uTK,1); gl.uniform1f(PC.u.uPxC,2*tan[1]/H); gl.uniform1f(PC.u.uMD,.12);
     gl.uniform1f(PC.u.uLE,1.5*csSmooth(.2,.45,L[1])); gl.uniform1f(PC.u.uDG,3); gl.uniform1f(PC.u.uTN,1); gl.uniform1f(PC.u.uDGp,10); gl.uniform1f(PC.u.uOB,1); gl.uniform1f(PC.u.uPO,4); gl.uniform1f(PC.u.uBD,1);
     gl.uniform1f(PC.u.uFL,1+(.3-1)*csSmooth(.25,.75,L[1])); gl.uniform1f(PC.u.uAD,.5*csSmooth(.25,.75,L[1])); gl.uniform1f(PC.u.uAK,1+(.75-1)*csSmooth(.25,.75,L[1])); gl.uniform1f(PC.u.uCP,1); gl.uniform3f(PC.u.uMG,400,1500,.01);
@@ -349082,7 +349089,7 @@ const CloudSurf={
     const PT=this.PTemp; this.use(PT); bind(PT,'uCur',this.tCur); bind(PT,'uDep',this.tDep); bind(PT,'uHist',this.tHist[this.hi]);
     gl.uniform2f(PT.u.uPx,1/CW,1/CH); gl.uniform2fv(PT.u.uTan,tan); gl.uniform3fv(PT.u.uRight,B.r); gl.uniform3fv(PT.u.uUp,B.u); gl.uniform3fv(PT.u.uFwd,B.f);
     gl.uniform3fv(PT.u.uPRight,prev.B.r); gl.uniform3fv(PT.u.uPUp,prev.B.u); gl.uniform3fv(PT.u.uPFwd,prev.B.f); gl.uniform3f(PT.u.uDelta,cam.x-prev.x,cam.alt-prev.alt,cam.z-prev.z);
-    if(this.reset) this.accN=0; this.accN++; gl.uniform1f(PT.u.uBlend,Math.max(o.temporalMin,1/this.accN)); gl.uniform1f(PT.u.uReset,this.reset);
+    if(this.reset) this.accN=0; this.accN++; gl.uniform1f(PT.u.uBlend,Math.max(o.temporalMin,1/this.accN)); gl.uniform1f(PT.u.uReset,this.reset); if(PT.u.uChk) gl.uniform1f(PT.u.uChk,chk);
     this.hi^=1; this.draw(this.fHist[this.hi],CW,CH); this.reset=0;
     // composite: sky, ground, clouds (scene-linear HDR)
     this.use(PComp); common(PComp); bind(PComp,'uCloud',this.tHist[this.hi]);

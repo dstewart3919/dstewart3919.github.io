@@ -12,7 +12,7 @@
    ===================================================================== */
 const GE_TIERS=['Extra Low','Low','Medium','High','Extra High','Super'], GE_TIER_OPTS=['Auto (from the device)',...GE_TIERS];
 /* one row per setting, one column per tier: Extra Low, Low, Medium, High, Extra High, Super */
-const GE_TIER_REV='150';   /* bump when a row is added or changed, so devices pick the new values up once */
+const GE_TIER_REV='154';   /* bump when a row is added or changed, so devices pick the new values up once */
 const GE_TIER_TABLE={
   cascades:     [1,2,3,3,4,4],
   planar:       [false,true,true,true,true,true],
@@ -27,7 +27,8 @@ const GE_TIER_TABLE={
   simSteps:     [2,2,3,3,4,4],
   macroNear:    [40,50,70,160,160,160],
   cloudRes:     [.28,.32,.36,0,0,0],   /* v150: the cloud march's share of the screen's width (0 = from its own pixel budget, .44 at a phone's 645x1229). The iPhone report put the clouds at 15 ms of 40 */
-  cloudMarch:   [.5,.55,.55,.65,.65,.65] };   /* v139: where the baked ground takes over from the live blend (m). The live blend is the ground's dearest part on a phone: the iPhone report showed the land worth 25 fps */
+  cloudMarch:   [.5,.55,.55,.65,.65,.65],
+  cloudChecker: [true,true,true,false,false,false] };   /* v154: checkerboard clouds on the phone tiers: half the cloud pixels marched each frame, the rest filled from their neighbours and the last frame */   /* v139: where the baked ground takes over from the live blend (m). The live blend is the ground's dearest part on a phone: the iPhone report showed the land worth 25 fps */
 /* the director's two old frame-rate choices, now fixed per tier: plant and shader detail distance, and parallax occlusion on the ground */
 const GE_TIER_K={ bias:[.35,.5,1,1,1,1], pom:[false,false,false,true,true,true], path:['forward','forward','forward','deferred','deferred','deferred'] };
 GameEngine.schema.Performance={ tier:{v:GE_TIER_OPTS[0],options:GE_TIER_OPTS,label:'Quality tier (picked once at load from the device; choose one to override)',keep:true}, ...GameEngine.schema.Performance };
