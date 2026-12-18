@@ -32,3 +32,6 @@ Object.assign(GameEngine,{
 /* the sun's shadow cascades and the spot light's shadow in the shared uniforms (stage 2) */
 const GE_ID4=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
 Predator.uniforms('lighting',2,function(X){ const {P,SM,csm,NC}=X, ID4=GE_ID4; return {uSpM:SM||ID4,uSpSh:SM?1:0,...FXR.csmU(this.atlas,{mats:this.shC,splits:csm.splits},NC,P.pcf,ID4)}; });
+
+/* v146: one bounce of sunlight off the ground (setting groundBounce; 0 = off) */
+Predator.uniforms('lighting',2,function(X){ return {uGI:X.P.groundBounce??1}; });
