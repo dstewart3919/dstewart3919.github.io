@@ -26,7 +26,7 @@ const GE_PROG={};
 
 /* Predator Engine · the core: lists the engine shares (ground layers, tools, views, worlds, skies...) (core/core_lists.js, split out of core/core.js in v136; the build joins the files in manifest order, so the code runs exactly as before) */
 const GE_N=256;
-const GE_TOOLS=['Camera · orbit','Camera · pan','Raise','Lower','Smooth','Flatten','Paint material','Add water (pour)','Remove water','Add spring','Remove springs','Plant conifers','Plant broadleaf','Plant bushes','Plant sea plants','Erase plants','Plant grass','Plant flowers','Draw road','Erase road','Climate: warmer','Climate: cooler','Climate: wetter','Climate: drier'];
+const GE_TOOLS=['Camera · orbit','Camera · pan','Raise','Lower','Smooth','Flatten','Paint material','Add water (pour)','Remove water','Add spring','Remove springs','Plant conifers','Plant broadleaf','Plant bushes','Plant sea plants','Erase plants','Plant grass','Plant flowers','Draw road','Erase road','Climate: warmer','Climate: cooler','Climate: wetter','Climate: drier','Building pad (auto level)'];
 /* the terrain's texture layers: [name, settings key, default texture, library groups offered, map colour, roughness]. 0-19 are ground (rules, biomes, paint), 20-23 are the road surfaces */
 const GE_LAYERS=[['Auto (rules)',null,null,null,[20,20,20],.9],['Beach (soft sand)','beachSet','Wet beach',[6,'pebbles'],[230,210,140],.9,1.4,[1.16,1.12,1.02]],['Grass','grassSet','Lawn',[5,'mosscarpet'],[90,170,60],.9],['Forest floor','forestSet','Leaf litter',[10],[30,95,45],.9],
   ['Rock','rockSet','Cliff strata',[13],[135,135,140],.8],['Snow','snowSet','Fresh powder',[7,8],[240,245,250],.5],['Dirt / mud','dirtSet','Rocky soil',[4],[120,85,50],.85],['Seabed and waterline (ripple sand)','seabedSet','Sand ripples',[6,13,'pebbles'],[50,120,150],.8],
@@ -760,7 +760,7 @@ GE_PROG.road=()=>geProgram(GE_HEAD+`in vec3 vP; in vec4 vU; in float vL,vF; layo
         /* the ground's height exactly as the terrain mesh draws it: the same two triangles per cell, not a smooth lookup. The ribbon then never dips under a triangle it lies on */
         float hT(vec2 xz){ float n=float(textureSize(uT,0).x); vec2 g=(xz/uS+.5)*n-.5; ivec2 c=ivec2(clamp(floor(g),0.,n-2.)); vec2 f=clamp(g-vec2(c),0.,1.);
           float a=texelFetch(uT,c,0).r, b=texelFetch(uT,c+ivec2(1,0),0).r, d=texelFetch(uT,c+ivec2(1,1),0).r, e=texelFetch(uT,c+ivec2(0,1),0).r; return f.x>=f.y?a+(b-a)*f.x+(d-b)*f.y:a+(d-e)*f.x+(e-a)*f.y; }
-        void main(){ vec3 p=vec3(aP.x,max(hT(aP.xy),aP.z),aP.y); p.y+=.02+length(p-uEye)*.0015;   /* 2 cm (was 7): the land under a road now sits 4 cm below it (roadSeat), so the ribbon no longer has to be held clear of it, and low cameras are not left looking under its edge */ vP=p; vU=aU; vL=floor(aP.w); vF=fract(aP.w)/.49; gl_Position=uVP*vec4(geBend(p),1.); }`);
+        void main(){ float hg=hT(aP.xy); bool edge=aU.x<.01||aU.x>.99; vec3 p=vec3(aP.x,edge&&hg<aP.z&&hg>aP.z-1.6?hg:max(hg,aP.z),aP.y);   /* v157: where the land falls away below a road's edge (an embankment, a bend the 3.5 m grid can't follow) the edge comes down onto the land, so no gap shows under it; a drop of more than 1.6 m is a bridge and keeps its edge */ p.y+=.02+length(p-uEye)*.0015;   /* 2 cm (was 7): the land under a road now sits 4 cm below it (roadSeat), so the ribbon no longer has to be held clear of it, and low cameras are not left looking under its edge */ vP=p; vU=aU; vL=floor(aP.w); vF=fract(aP.w)/.49; gl_Position=uVP*vec4(geBend(p),1.); }`);
 
 /* Predator Engine · vegetation · its core shader programs (split out of the core's init in v105). Each is built once, at the engine's init: GE_PROG.<name>() -> this.p.<name> */
 GE_PROG.pBake=()=>geProgram(`#version 300 es
@@ -928,7 +928,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='156';   /* stamped by tools/release.py */
+const PE_VERSION='157';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -1160,7 +1160,7 @@ Predator.step('core','clock',function(dt,t,P){ if(!this.H) this.build(P); this.t
    ===================================================================== */
 const GE_TIERS=['Extra Low','Low','Medium','High','Extra High','Super'], GE_TIER_OPTS=['Auto (from the device)',...GE_TIERS];
 /* one row per setting, one column per tier: Extra Low, Low, Medium, High, Extra High, Super */
-const GE_TIER_REV='154';   /* bump when a row is added or changed, so devices pick the new values up once */
+const GE_TIER_REV='157';   /* bump when a row is added or changed, so devices pick the new values up once */
 const GE_TIER_TABLE={
   cascades:     [1,2,3,3,4,4],
   planar:       [false,true,true,true,true,true],
@@ -1171,7 +1171,7 @@ const GE_TIER_TABLE={
   texRes:       ['256','256','256','512','512','512'],
   cloudQ:       ['Low','Low','Low','Medium','High','High'],
   meshRes:      ['Half (128)','Full (256)','Full (256)','Full (256)','Full (256)','Full (256)'],
-  meshErr:      [5,4,3,2,1.5,1],
+  meshErr:      [6.25,5,3.75,2.5,1.9,1.25],   /* v157: +25% allowed error on every tier, about 15% fewer land triangles at mid range (user request; measured 3 -> 3.75 on the mid view) */
   simSteps:     [2,2,3,3,4,4],
   macroNear:    [40,50,70,160,160,160],
   cloudRes:     [.28,.32,.36,0,0,0],   /* v150: the cloud march's share of the screen's width (0 = from its own pixel budget, .44 at a phone's 645x1229). The iPhone report put the clouds at 15 ms of 40 */
@@ -1826,11 +1826,22 @@ Predator.uniforms('sky',2,function(X){ const {P,csR,RF,L,HW2,ck,cwind}=X; return
 /* Predator Engine · terrain · from ge_render.js (split by system in v99) */
 Predator.part('terrain',{fields:["dClim", "dPl", "draft", "flatH", "pour", "rel", "relInfo", "roads"],methods:{
   /* ---------- editing ---------- */
+  /* v157: a building pad, levelled automatically. The ground within r takes one height (the mean of what was there, so cut and fill balance; or opts.y), eases back
+     into the land over another r with a smooth step, and the eased band is smoothed so no ridge runs round it. Plants on the pad are cleared, and the pad is kept
+     in G.pads for whatever is built on it. Tool "Building pad (auto level)", command pad x z r [y], GE.pad(x,z,r,{y}). */
+  pad(P,x,z,r,opts={}){ const N=GE_N, S=this.G.S, cell=S/N, H=this.G.H, ci=(x/S+.5)*N-.5, cj=(z/S+.5)*N-.5, R=r/cell, R2=2*R, base=this.G.HW&&this.G.H?this.G.HW[0]-this.G.H[0]:0;
+    let sum=0, n=0; for(let j=Math.max(2,Math.floor(cj-R));j<=Math.min(N-3,Math.ceil(cj+R));j++) for(let i=Math.max(2,Math.floor(ci-R));i<=Math.min(N-3,Math.ceil(ci+R));i++){ if(Math.hypot(i-ci,j-cj)<=R){ sum+=H[j*N+i]; n++; } }
+    if(!n) return null; const y=opts.y!=null?Math.max(0,opts.y-base):sum/n, band=[];
+    for(let j=Math.max(2,Math.floor(cj-R2));j<=Math.min(N-3,Math.ceil(cj+R2));j++) for(let i=Math.max(2,Math.floor(ci-R2));i<=Math.min(N-3,Math.ceil(ci+R2));i++){ const d=Math.hypot(i-ci,j-cj); if(d>R2) continue; const c=j*N+i, w=d<=R?1:1-geSS(R,R2,d);
+      H[c]+=(y-H[c])*w; if(d>R*.8) band.push(c); if(d<=R+.5){ for(let k=0;k<4;k++) this.G.PL[c*4+k]=0; for(let k=0;k<2;k++) this.G.PL2[c*4+k]=0; } }
+    for(let it=0;it<3;it++){ const B=band.map(c=>(H[c-1]+H[c+1]+H[c-N]+H[c+N])*.25); band.forEach((c,q)=>{ const d=Math.hypot(c%N-ci,((c/N)|0)-cj); if(d>R+.3) H[c]+=(B[q]-H[c])*.6; }); }
+    this.G.dT=true; this.dPl=true; this.G.dScatter=this.G.time+.35; const pd={x,z,r,y:base+y}; (this.G.pads||(this.G.pads=[])).push(pd); return pd; },
   hAt(x,z){ const N=GE_N, u=(x/this.G.S+.5)*N-.5, v=(z/this.G.S+.5)*N-.5, i=Math.max(0,Math.min(N-2,Math.floor(u))), j=Math.max(0,Math.min(N-2,Math.floor(v))), fx=clamp(u-i,0,1), fy=clamp(v-j,0,1), H=this.G.HW, a=H[j*N+i], b=H[j*N+i+1], c=H[(j+1)*N+i], d=H[(j+1)*N+i+1]; return a+(b-a)*fx+(c-a)*fy+(a-b-c+d)*fx*fy; },
   pick(e){ if(!this.G.cam) return null; const c=this.G.cam, x=(e.x*2-1)*this.G.aspect, y=e.y*2-1, z=this.G.zf, rd=V3.nrm([c.f[0]*z+c.r[0]*x+c.u[0]*y,c.f[1]*z+c.r[1]*x+c.u[1]*y,c.f[2]*z+c.r[2]*x+c.u[2]*y]), ro=this.G.eye; let t=1, pt=0;
     for(let k=0;k<500&&t<5000;k++){ if(ro[1]+rd[1]*t<this.G.hAt(ro[0]+rd[0]*t,ro[2]+rd[2]*t)){ let a=pt, b=t; for(let i=0;i<8;i++){ const m=(a+b)/2; if(ro[1]+rd[1]*m<this.G.hAt(ro[0]+rd[0]*m,ro[2]+rd[2]*m)) b=m; else a=m; }
         const px=ro[0]+rd[0]*b, pz=ro[2]+rd[2]*b; return Math.abs(px)<this.G.S/2&&Math.abs(pz)<this.G.S/2?{x:px,z:pz}:null; } pt=t; t+=Math.max(.8,t*.02); } return null; },
   dab(ti,hit,P,first){ const N=GE_N, S=this.G.S, cell=S/N, R=P.brushR/cell, ci=(hit.x/S+.5)*N-.5, cj=(hit.z/S+.5)*N-.5, s=P.brushS, H=this.G.H, mat=GE_MATS.indexOf(P.paintMat);
+    if(ti===24){ if(first) this.pad(P,hit.x,hit.z,Math.max(4,P.brushR)); return; }   /* v157: Building pad (auto level) */
     if(ti===18){ const d=this.draft; if(first||!d) this.draft={pts:[[hit.x,hit.z]]}; else { const l=d.pts[d.pts.length-1]; if(Math.hypot(hit.x-l[0],hit.z-l[1])>Math.max(4,P.roadW*.7)) d.pts.push([hit.x,hit.z]); } return; }
     if(ti===19){ const n0=this.roads.length; this.roads=this.roads.filter(r=>{ for(let k=0;k<r.n;k++) if(Math.hypot(r.pts[k*3]-hit.x,r.pts[k*3+1]-hit.z)<P.brushR) return false; return true; }); if(this.roads.length!==n0) this.G.roadMesh(); return; }
     if(ti===7||ti===8){ this.pour={x:hit.x,z:hit.z,r:Math.max(P.brushR*.6,cell*1.5),a:ti===7?s*2:-s*6,n:6}; this.G.wake(); return; }
@@ -3058,6 +3069,8 @@ const GE={
       out.push(e); }); return out; },
   systems(){ const R=Predator.report(state.game_engine.fx); R.passes=Predator.passes.map(p=>({pass:p.label||p.fn,system:p.sys.name,reads:p.reads?p.reads.split(' '):[],makes:p.makes?p.makes.split(' '):[]})); R.busy=GameEngine.busy(); return R; },
   on(name,fn){ return GameEngine.events.on(name,fn); }, off(name,fn){ GameEngine.events.off(name,fn); },
+  /* v157: a building pad, levelled automatically (terrain/render.js pad) */
+  pad(x,z,r=12,opts={}){ const G=GameEngine; if(!G.H) return null; return G.pad(state.game_engine.fx,x,z,r,opts); },
   tier(){ const G=GameEngine, P=state.game_engine.fx, K=G.tierK||{}; return {tier:G.tierNow||null,setting:P.tier,autoPick:G.device?G.tierPick(G.device):null,path:K.path||null,detailBias:K.bias??null,groundParallax:K.pom==null?null:K.pom?'occlusion':'offset',device:G.device||null}; },
   link(){ const j=JSON.stringify(this.scene()), b=btoa(unescape(encodeURIComponent(j))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); return location.origin+location.pathname+location.search+'#game_engine&ge='+b; },
   _fromLink(){ const m=String(location.hash).match(/[&#]ge=([\w-]+)/); if(!m) return; try{ const b=m[1].replace(/-/g,'+').replace(/_/g,'/'); this.load(JSON.parse(decodeURIComponent(escape(atob(b))))); }catch(e){ console.warn('GE link',e); } }
@@ -7773,6 +7786,7 @@ class CommandSystem extends PESystem {
     this.on('set',(k,v)=>typeof k==='object'?GE.set(k):GE.set({[k]:v}),'set key value, or set {key:value,...}: change settings live (numbers clamped, rebuilds when a setting needs one)');
     this.on('get',(...k)=>GE.get(k.length?k:undefined),'get key ...: current values (all when none)');
     this.on('goto',n=>GE.goto(n),'goto name: a bookmarked view');
+    this.on('pad',(x,z,r=12,y)=>GE.pad(+x,+z,+r,y==null?{}:{y:+y}),'pad x z [r] [y]: level a building pad (auto height = the mean of the ground there)');
     this.on('keys',(...w)=>GE.keys(w.join(' ')),'keys words: find settings by words');
     this.on('systems',()=>GE.systems(),'the engine\'s systems and the frame\'s order');
     this.on('switch',(name,on)=>{ const k='on'+String(name)[0].toUpperCase()+String(name).slice(1); return GE.set({[k]:on!==false&&on!=='off'&&on!==0}); },'switch system on|off: a system\'s debugging switch (terrain, water, plants, planet, boat...)');

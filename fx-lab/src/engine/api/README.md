@@ -26,6 +26,7 @@ window.GE: keys, get, set, camera, objects, probe, profile, scene, load, link (s
 - `near(p,r=10,layers)` 
 - `systems()` 
 - `on(name,fn)` 
-- `tier()` 
+- `pad(x,z,r=12,opts={})` 
+- `tier()` — v157: a building pad, levelled automatically (terrain/render.js pad)
 - `link()` 
 - `_fromLink()` 
