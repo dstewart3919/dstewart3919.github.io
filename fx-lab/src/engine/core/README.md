@@ -62,6 +62,24 @@ core: systems (PESystem), the step list, the job list, the pass list, busy / fre
 - `render(host,X)` 
 - `report(P)` 
 
+## `pe_workers.js` (7 KB)
+core: the part of  that belongs to this system
+
+- `catch(err)` 
+- `constructor()` 
+- `init(R)` 
+- `size()` 
+- `ok()` 
+- `start()` 
+- `define(kind,src)` 
+- `run(kind,data,transfer)` 
+- `pump()` 
+- `back(w,m)` 
+- `tick(def)` 
+- `frame(G,P,dt)` — a worker system on its own fixed rate: input() makes the tick's data, the job runs on a worker, apply(result) 
+- `report()` 
+- `line()` 
+
 ## `pe_switches.js` (3 KB)
 system on / off switches (sysView), the sky colour controls
 

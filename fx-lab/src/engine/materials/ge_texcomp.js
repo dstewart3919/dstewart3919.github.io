@@ -79,9 +79,16 @@ class TexCompSystem extends PESystem { static key='texcomp'; static needs=[];
         let e=0, ea=0; for(let i=0;i<w*h;i++){ for(let c=0;c<3;c++) e+=Math.abs(got[i*4+c]-src[i*4+c]); ea+=Math.abs(got[i*4+3]-src[i*4+3]); } e/=w*h*3; ea/=w*h; gl.deleteTexture(t); f.dispose();
         T.test=(T.test||'')+name+' colour error '+e.toFixed(1)+', alpha error '+ea.toFixed(1)+'; ';
         if(gl.getError()===0&&e<10&&ea<8){ T.fmt=name; T.glf=glf; break; } } }catch(err){ T.test=(T.test||'')+'self-test failed: '+err; }
-    if(T.fmt){ T.w=new Worker(URL.createObjectURL(new Blob([GE_TC_WORKER],{type:'text/javascript'}))); T.w.onmessage=e=>{ const cb=T.cb[e.data.id]; delete T.cb[e.data.id]; if(cb) cb(e.data.res); }; }
+    if(T.fmt&&typeof Workers!=='undefined'&&Workers.ok()){   /* v158: the job runs on the shared worker pool (core/pe_workers.js), its layers split across the threads */
+      const src=GE_TC_WORKER.replace("onmessage=e=>{ const {id,layers,w,h,fmt,mips}=e.data, res=[];","return d=>{ const {layers,w,h,fmt,mips}=d, res=[];").replace("  postMessage({id,res},res.flat().map(a=>a.buffer)); };","  return res; };");
+      if(src.includes('return res; };')){ Workers.define('texcomp','(()=>{ '+src+' })()'); T.pool=true; } }
+    if(T.fmt&&!T.pool){ T.w=new Worker(URL.createObjectURL(new Blob([GE_TC_WORKER],{type:'text/javascript'}))); T.w.onmessage=e=>{ const cb=T.cb[e.data.id]; delete T.cb[e.data.id]; if(cb) cb(e.data.res); }; }
     return T; }
-  tcEncode(layers,w,h,mips,cb){ const T=this.tcInit(); if(!T.fmt) return false; const id=++T.n; T.cb[id]=cb; T.w.postMessage({id,layers,w,h,fmt:T.fmt,mips}); return true; }
+  tcEncode(layers,w,h,mips,cb){ const T=this.tcInit(); if(!T.fmt) return false;
+    if(T.pool){ const k=Math.max(1,Math.min(layers.length,Workers.size())), per=Math.ceil(layers.length/k), parts=[]; for(let i=0;i<layers.length;i+=per) parts.push(layers.slice(i,i+per));   /* one job per thread, layers in order */
+      Promise.all(parts.map(L=>Workers.run('texcomp',{layers:L,w,h,fmt:T.fmt,mips}))).then(rs=>cb([].concat(...rs)),e=>{ T.pool=false; T.test=(T.test||'')+'pool failed: '+e.message+'; '; T.w=new Worker(URL.createObjectURL(new Blob([GE_TC_WORKER],{type:'text/javascript'}))); T.w.onmessage=ev=>{ const c=T.cb[ev.data.id]; delete T.cb[ev.data.id]; if(c) c(ev.data.res); }; this.tcEncode(layers,w,h,mips,cb); });
+      return true; }
+    const id=++T.n; T.cb[id]=cb; T.w.postMessage({id,layers,w,h,fmt:T.fmt,mips}); return true; }
   /* a compressed 2D-array texture from the worker's levels (one list of mip levels per layer) */
   tcArray(res,w,h,aniso){ const T=this.tc, nl=res.length, lv=res[0].length, t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY,t); gl.texStorage3D(gl.TEXTURE_2D_ARRAY,lv,T.glf,w,h,nl);
     for(let l=0;l<lv;l++){ const W=Math.max(1,w>>l), H=Math.max(1,h>>l); for(let L=0;L<nl;L++) gl.compressedTexSubImage3D(gl.TEXTURE_2D_ARRAY,l,0,0,L,W,H,1,T.glf,res[L][l]); }
