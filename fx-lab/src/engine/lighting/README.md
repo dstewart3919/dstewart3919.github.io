@@ -50,6 +50,16 @@ lighting: the part of  that belongs to this system
 - `drawSprites(G,X)` 
 - `report()` 
 
+## `street_lamps.js` (6 KB)
+lighting: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `place(G,P)` 
+- `update(G,P,dt)` 
+- `upload()` 
+- `draw(G,X)` 
+
 ## `pe_deferred.js` (8 KB)
 lighting: the part of  that belongs to this system
 
