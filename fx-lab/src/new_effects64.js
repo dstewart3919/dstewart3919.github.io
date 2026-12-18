@@ -57,10 +57,822 @@ class Buf {
 }
 
 return { makeRng, shuffle, v3, Buf }; })();
+__M['core/ivy.js']=(()=>{
+// Ivy / climbing vines (v17): vines grow over a surface given as a function (u, y) → { pos, normal } — a trunk
+// (u = angle around it) or a wall (u = metres across). Each vine is a random walk upward that drifts sideways,
+// branches now and then and sheds short side shoots; leaves sit along the stems, pressed flat to the surface and
+// tilted up, larger low down (ivy's adult leaves) and smaller toward the growing tips. Pure JS.
+const { makeRng, v3 } = __M['core/rng.js'];
+
+/**
+ * surf(u, y) → { pos:[x,y,z], n:[x,y,z] } on the surface; opts: { seed, vines, height (m), y0, uSpan [u0,u1], uWrap
+ * (period for u, e.g. 2π), du (u units per metre sideways at y), density (leaves per metre of stem), leafSize, side
+ * (side shoots per metre), lod }
+ * Returns { stems: [{ pts, r }], leaves: [{ pos, n, up, size, v }] } — v = atlas variant 0..3.
+ */
+function growIvy(surf, o) {
+  const rng = makeRng((o.seed ?? 1) * 29 + 17), lod = o.lod ?? 0;
+  const stems = [], leaves = [];
+  const step = 0.08 * ([1, 1.6, 2.5][lod] ?? 2.5), dens = (o.density ?? 22) * ([1, 0.5, 0.25][lod] ?? 0.2);
+  const du = o.du || (() => 1);
+  const H = o.height ?? 3, y0 = o.y0 ?? 0;
+  const addLeaves = (pts, frac0) => {
+    let acc = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const L = v3.dist(pts[i - 1].pos, pts[i].pos); acc += L * dens;
+      while (acc >= 1) {
+        acc -= 1;
+        const q = pts[i], t = (q.y - y0) / Math.max(0.1, H), size = (o.leafSize ?? 0.16) * (1.15 - 0.5 * t) * rng.range(0.75, 1.2) * (frac0 ? 0.8 : 1);
+        const n = q.n, side = v3.norm(v3.cross([0, 1, 0], n)), sgn = rng() < 0.5 ? -1 : 1;
+        const up = v3.norm(v3.add(v3.add([0, 1, 0], v3.mul(side, sgn * rng.range(0.3, 1.1))), v3.mul(n, rng.range(0.3, 0.8))));
+        leaves.push({ pos: v3.add(v3.add(q.pos, v3.mul(n, 0.015 + rng() * 0.02)), v3.mul(side, sgn * size * 0.25)), n, up, size, v: Math.floor(rng() * 4) });
+      }
+    }
+  };
+  const walk = (u, y, len, r0, depth) => {
+    const pts = []; let drift = rng.signed() * 0.6;
+    for (let d = 0; d <= len && y <= y0 + H; d += step) {
+      const s = surf(u, y); pts.push({ pos: s.pos, n: s.n, y });
+      drift += rng.signed() * 0.5; drift *= 0.9;
+      const ang = Math.max(-1.3, Math.min(1.3, drift * 1.2)), dy = step * Math.cos(ang), dx = step * Math.sin(ang);
+      y += dy; u += dx * du(y);
+      if (o.uSpan && !o.uWrap) u = Math.max(o.uSpan[0], Math.min(o.uSpan[1], u));
+      if (depth < 2 && rng() < step * (o.branch ?? 0.35)) walk(u, y, len * rng.range(0.3, 0.7), r0 * 0.7, depth + 1);
+      if (rng() < step * (o.side ?? 1.2) * (lod ? 0.5 : 1)) { // short side shoot hugging the surface
+        const sp = []; let su = u, sy = y; const sd = rng() < 0.5 ? -1 : 1;
+        const sl = 4 + Math.floor(rng() * 4);
+        for (let k = 0; k < sl; k++) { const ss = surf(su, sy); sp.push({ pos: ss.pos, n: ss.n, y: sy }); su += sd * step * 0.9 * du(sy); if (o.uSpan && !o.uWrap) su = Math.max(o.uSpan[0], Math.min(o.uSpan[1], su)); sy += step * rng.range(-0.3, 0.5); }
+        stems.push({ pts: sp.map((q) => q.pos), r: r0 * 0.45 }); addLeaves(sp, true);
+      }
+    }
+    if (pts.length > 1) { stems.push({ pts: pts.map((q) => q.pos), r: r0 }); addLeaves(pts, false); }
+  };
+  const V = Math.max(1, Math.round((o.vines ?? 6) * (lod > 1 ? 0.6 : 1)));
+  for (let i = 0; i < V; i++) {
+    const u = o.uWrap ? (i / V) * o.uWrap + rng.signed() * 0.3 : (o.uSpan ? o.uSpan[0] + (o.uSpan[1] - o.uSpan[0]) * (i + rng()) / V : 0);
+    walk(u, y0 + rng() * 0.1, H * rng.range(0.55, 1.15) * 1.4, o.stemR ?? 0.012, 0);
+  }
+  return { stems, leaves };
+}
+
+// stems → tube polylines are meshed by the caller; leaves → quads (4 verts, 2 tris) into a mesh buffer object
+function ivyLeafQuads(out, leaves, H, phase = 0) {
+  for (const L of leaves) {
+    const up = L.up, n = L.n, right = v3.norm(v3.cross(up, n)), s = L.size, cu = (L.v % 2) * 0.5, cv = Math.floor(L.v / 2) * 0.5;
+    const nn = v3.norm(v3.add(n, v3.mul(up, 0.25)));
+    const base = out.vcount, root = v3.sub(L.pos, v3.mul(up, s * 0.15));
+    for (const [u, w] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+      const p = v3.add(v3.add(root, v3.mul(right, (u - 0.5) * s)), v3.mul(up, w * s));
+      out.pos.push(p[0], p[1], p[2]); out.nrm.push(nn[0], nn[1], nn[2]);
+      out.uv.push(cu + 0.008 + u * 0.484, cv + 0.008 + w * 0.484);
+      out.wind.push(1, 0.25, (phase + L.pos[0] * 0.37 + L.pos[1] * 0.11) % 1, 0); out.vcount++;
+    }
+    out.idx.push(base, base + 1, base + 2, base + 2, base + 1, base + 3);
+  }
+}
+
+return { growIvy, ivyLeafQuads }; })();
+__M['core/weberpenn.js']=(()=>{
+// Weber & Penn trees (v19, mode 'wp'), re-implemented from the paper: J. Weber & J. Penn, "Creation and Rendering of
+// Realistic Trees", SIGGRAPH 1995. No code from tree-gen / Modular Tree (GPL) is used; the species numbers are in
+// wpspecies.js. Each stem is a curve of `curveRes` segments with its own curvature (curve, or curve then curveBack
+// for S-shapes; negative curveV = helix), tapers (0–1 cone, 1–2 rounded tip, 2–3 periodic swelling) and can fork
+// (segSplits / baseSplits) into clones. Children leave at downAngle (or by position when downAngleV < 0), spiral by
+// `rotate` (negative = alternate), and their length follows the crown shape (8 envelopes) on the trunk or the
+// parent's remaining length higher up; radii follow ratio × length^ratioPower. Optional envelope pruning (pruneRatio).
+// Output = our node graph with explicit radii (n.r), stem ids (n.sid: which child continues a stem) and leaf counts
+// (n.leafN), so leaf cards, LODs, collars, density AO, collision and wind elements work unchanged.
+// Performance: branch counts below level 1 are × `wpDetail`, and leaves come from a card budget (`leafCards`): when the
+// tree "wants" more leaves than that, cards become sprigs of several leaves (bigger cards, same leaf size).
+const { makeRng, v3 } = __M['core/rng.js'];
+
+function shapeRatio(shape, r, W = {}) {
+  r = Math.max(0, Math.min(1, r));
+  switch (shape) {
+    case 0: return 0.2 + 0.8 * r; // conical
+    case 1: return 0.2 + 0.8 * Math.sin(Math.PI * r); // spherical
+    case 2: return 0.2 + 0.8 * Math.sin(0.5 * Math.PI * r); // hemispherical
+    case 3: return 1; // cylindrical
+    case 4: return 0.5 + 0.5 * r; // tapered cylindrical
+    case 5: return r <= 0.7 ? r / 0.7 : (1 - r) / 0.3; // flame
+    case 6: return 1 - 0.8 * r; // inverse conical
+    case 7: return r <= 0.7 ? 0.5 + 0.5 * r / 0.7 : 0.5 + 0.5 * (1 - r) / 0.3; // tend flame
+    case 8: { const pk = W.pruneWidthPeak ?? 0.5; return r <= 0 || r >= 1 ? 0 : r < pk ? Math.pow(r / pk, W.prunePowerLow ?? 0.5) : Math.pow((1 - r) / (1 - pk), W.prunePowerHigh ?? 0.5); } // envelope
+    default: return 1;
+  }
+}
+const WP_SHAPES = ['Conical', 'Spherical', 'Hemispherical', 'Cylindrical', 'Tapered cylindrical', 'Flame', 'Inverse conical', 'Tend flame', 'Envelope'];
+const WP_DEF = { levels: 3, ratio: 0.015, ratioPower: 1.2, flare: 0.6, baseSplits: 0, baseSize: [0.3, 0.02, 0.02, 0.02], downAngle: [0, 60, 45, 45], downAngleV: [0, -50, 10, 10], rotate: [0, 140, 140, 77], rotateV: [0, 0, 0, 0], branches: [1, 50, 30, 10], length: [1, 0.3, 0.6, 0], lengthV: [0, 0, 0, 0], taper: [1, 1, 1, 1], segSplits: [0, 0, 0, 0], splitAngle: [40, 0, 0, 0], splitAngleV: [5, 0, 0, 0], curveRes: [5, 5, 3, 1], curve: [0, -40, -40, 0], curveBack: [0, 0, 0, 0], curveV: [20, 50, 75, 0], radiusMod: [1, 1, 1, 1], leafBlosNum: 40, leafScale: 0.17, leafScaleX: 1, tropism: [0, 0, 0.5], pruneRatio: 0, pruneWidth: 0.5, gScale: 13, gScaleV: 3, shape: 7 };
+const D2R = Math.PI / 180;
+
+// performance: grow, and if the graph is over the node budget (`wpMaxNodes`), thin the side-branch levels and regrow
+function growWeberPenn(p) {
+  const target = p.wpMaxNodes ?? 5000;
+  let detail = p.wpDetail ?? 0.5, nodes = growWP(p, detail);
+  for (let t = 0; t < 6 && nodes.length > target * 1.15; t++) { detail *= Math.pow(target / nodes.length, 0.85); nodes = growWP(p, detail); }
+  nodes.wpLeaf.detail = +detail.toFixed(3);
+  return nodes;
+}
+function growWP(p, detail) {
+  const W = { ...WP_DEF, ...p.wp }, rng = makeRng(p.seed * 41 + 3);
+  const A = (k, l) => { const a = W[k] ?? WP_DEF[k]; return Array.isArray(a) ? (a[Math.min(3, l)] ?? 0) : a; };
+  const L0 = Math.max(1, Math.min(4, Math.round(p.wpLevels ?? W.levels))), age = p.age ?? 1;
+  // a 4-level tree's last level is tiny twigs: they become part of the leaf cards (leaves move one level in, times
+  // that level's branch count), which keeps the graph small and the crown full
+  const twigsToLeaves = L0 >= 4 && p.wpTwigLeaves !== false, levels = twigsToLeaves ? L0 - 1 : L0;
+  const scale = Math.max(0.5, (W.gScale + rng.signed() * W.gScaleV) * (p.wpScale ?? 1) * (0.25 + 0.75 * age));
+  const T = W.tropism || [0, 0, 0], trop = [T[0], T[2], T[1]]; // Blender z-up → y-up
+  const nodes = [{ pos: [0, 0, 0], parent: -1, children: [], r: 0, sid: 0, leafN: 0 }];
+  let sidN = 1;
+  const add = (pos, parent, r, sid) => { const i = nodes.length; nodes.push({ pos, parent, children: [], r, sid, leafN: 0 }); nodes[parent].children.push(i); return i; };
+  const trunkLen = scale * (A('length', 0) + rng.signed() * A('lengthV', 0)), baseLen = A('baseSize', 0) * scale;
+  const rTrunk = trunkLen * W.ratio * A('radiusMod', 0);
+  const queue = [], hosts = [];
+  const taperAt = (L, z, r0, len) => {
+    const tp = A('taper', L), unit = tp < 1 ? tp : tp < 2 ? 2 - tp : 0;
+    let rz = r0 * (1 - unit * z);
+    if (tp > 1) { // rounded tip / periodic swelling (paper, section 4.3)
+      const z2 = (1 - z) * len, depth = tp < 2 || rz === 0 ? 1 : tp - 2, z3 = tp < 2 ? z2 : Math.abs(z2 - 2 * rz * Math.round(z2 / (2 * rz || 1)));
+      if (tp < 2 || z3 < rz) rz = (1 - depth) * rz + depth * Math.sqrt(Math.max(0, rz * rz - (z3 - rz) * (z3 - rz)));
+    }
+    if (L === 0 && W.flare) { const y = Math.max(0, 1 - 8 * z); rz *= W.flare * (Math.pow(100, y) - 1) / 100 + 1; }
+    return Math.max(0.0015, rz);
+  };
+  const ortho = (d) => v3.perp(d);
+  // envelope test for pruning: is a point inside the crown envelope?
+  const inside = (q) => { const zr = (q[1] - baseLen) / Math.max(0.1, scale - baseLen); return Math.hypot(q[0], q[2]) / scale < W.pruneWidth * shapeRatio(8, zr, W) && zr <= 1; };
+  // stem spec: { node, d, x, len, r0, L, parentLen, offset, sid, seg0, splitErr, density, rot }
+  const stem = (s) => {
+    const L = s.L, twig = L >= 2 && L === levels - 1, res = Math.max(1, Math.min(twig ? 2 : 99, Math.round(A('curveRes', L)))), segL = s.len / res, cv = A('curveV', L), helix = cv < 0;
+    const cb = A('curveBack', L), cur = A('curve', L);
+    const base = L === 0 ? baseLen : A('baseSize', L) * s.len;
+    // children (stems of level L+1) as a density along the stem, so split clones share it
+    let density = s.density;
+    if (density === undefined) {
+      let n = 0;
+      if (L < levels - 1) {
+        if (L === 0) n = A('branches', 1) * Math.min(1, Math.sqrt(detail / 0.5));
+        else n = A('branches', L + 1) * (0.2 + 0.8 * (s.len / Math.max(1e-3, s.parentLen)) / Math.max(0.05, A('length', L))) * detail;
+        if (L === 0 && A('branches', 0) > 1) n /= A('branches', 0); // clumps (bamboo): share the count
+      }
+      density = n / Math.max(1e-3, s.len - base);
+    }
+    const sub = twig ? 1 : Math.max(1, Math.min(4, Math.ceil(density * segL / 2)));
+    let d = s.d, x = s.x, node = s.node, err = s.splitErr ?? 0, rot = s.rot ?? rng() * 360, alt = 1, childAcc = rng();
+    const axis0 = s.d, helixK = helix ? Math.abs(cv) * D2R : 0;
+    if (helix && s.seg0 === 0) d = v3.norm(v3.rot(axis0, ortho(axis0), helixK));
+    const isHost = L === levels - 1 && (W.leafBlosNum ?? 0) !== 0 && p.leaves !== false;
+    const hostCount = isHost ? Math.abs(W.leafBlosNum) * (L === 0 ? 1 : shapeRatio(4, s.offset / Math.max(1e-3, s.parentLen))) * (twigsToLeaves ? Math.max(1, A('branches', L0 - 1) * 0.35) : 1) : 0;
+    for (let i = s.seg0; i < res; i++) {
+      for (let k = 1; k <= sub; k++) {
+        const pos = v3.add(nodes[node].pos, v3.mul(d, segL / sub)); if (pos[1] < 0) pos[1] = 0;
+        const zt = (i + k / sub) / res, along = zt * s.len;
+        node = add(pos, node, taperAt(L, zt, s.r0, s.len), s.sid);
+        if (isHost) hosts.push([node, hostCount / (res * sub)]);
+        // children leaving this piece
+        if (along > base) {
+          childAcc += density * (segL / sub);
+          while (childAcc >= 1) {
+            childAcc -= 1;
+            const off = along - rng() * segL / sub, cl = L + 1;
+            const lmax = A('length', cl) + rng.signed() * A('lengthV', cl);
+            let len = L === 0 ? trunkLen * lmax * shapeRatio(W.shape, (trunkLen - off) / Math.max(0.1, trunkLen - baseLen), W) : lmax * (s.len - 0.6 * off);
+            if (len < 0.02) continue;
+            const dv = A('downAngleV', cl), da = (dv >= 0 ? A('downAngle', cl) + rng.signed() * dv : A('downAngle', cl) + dv * (1 - 2 * shapeRatio(0, (s.len - off) / Math.max(1e-3, s.len - base)))) * D2R;
+            const rv = A('rotate', cl);
+            rot += rv >= 0 ? rv + rng.signed() * A('rotateV', cl) : (alt = -alt) * (180 + rv) + 180 + rng.signed() * A('rotateV', cl);
+            const side = v3.rot(ortho(d), d, rot * D2R), ax = v3.norm(v3.cross(d, side));
+            let cd = v3.norm(v3.rot(d, ax, da));
+            if (L === 0 && W.pruneRatio > 0) { // envelope pruning: shorten until the tip is inside the crown
+              let pl = len; for (let t = 0; t < 10 && !inside(v3.add(pos, v3.mul(cd, pl))); t++) pl *= 0.82;
+              len = len + (pl - len) * W.pruneRatio;
+            }
+            const r0 = Math.min(nodes[node].r * 0.92, s.r0 * Math.pow(len / Math.max(1e-3, s.len), W.ratioPower) * A('radiusMod', cl));
+            if (cl < levels || isHost) queue.push({ node, d: cd, x: ax, len, r0, L: cl, parentLen: s.len, offset: off, sid: sidN++, seg0: 0 });
+          }
+        }
+      }
+      if (i === res - 1) break;
+      // curvature for the next segment (about the stem's own bend axis), random wander, helix, tropism
+      if (helix) d = v3.norm(v3.rot(d, axis0, (2 * Math.PI * 2) / res));
+      else {
+        const c = cb === 0 ? cur / res : i < res / 2 ? cur / (res / 2) : cb / (res / 2);
+        d = v3.norm(v3.rot(d, x, (c + rng.signed() * cv / res) * D2R));
+      }
+      if (L >= 1) d = v3.norm(v3.add(d, v3.mul(trop, (L >= 2 ? 1 : 0.5) / res)));
+      // splits (baseSplits on the trunk's first segment, segSplits with error carry elsewhere)
+      let ns = 0;
+      if (L === 0 && i === 0 && W.baseSplits > 0) ns = W.baseSplits;
+      else if (A('segSplits', L) > 0) { const f = A('segSplits', L) + err; ns = Math.round(f); err = f - ns; }
+      ns = Math.min(ns, 3);
+      if (ns > 0) {
+        const ang = (A('splitAngle', L) + rng.signed() * A('splitAngleV', L)) * D2R, az0 = rng() * Math.PI * 2;
+        for (let c = 0; c <= ns; c++) {
+          const sideC = v3.rot(ortho(d), d, az0 + (c * 2 * Math.PI) / (ns + 1)), axc = v3.norm(v3.cross(d, sideC)), dc = v3.norm(v3.rot(d, axc, ang * (L === 0 ? 0.6 : 1)));
+          if (c === 0) { d = dc; continue; }
+          queue.push({ node, d: dc, x: axc, len: s.len, r0: s.r0 * Math.pow(1 / (ns + 1), 0.5), L, parentLen: s.parentLen, offset: s.offset, sid: sidN++, seg0: i + 1, splitErr: err, density, rot: rot + 90 * c });
+        }
+        s.r0 *= Math.pow(1 / (ns + 1), 0.5);
+      }
+    }
+  };
+  // trunk(s): branches[0] > 1 = a clump of stems (bamboo)
+  const nT = Math.max(1, Math.round(A('branches', 0) * (A('branches', 0) > 1 ? detail : 1)));
+  for (let t = 0; t < nT; t++) {
+    const az = t * 2.39996 + rng() * 0.4, lean = nT > 1 ? rng.range(0.03, 0.18) : 0, rr = nT > 1 ? Math.sqrt(t / nT) * scale * 0.06 : 0;
+    const start = nT > 1 ? add([Math.cos(az) * rr, 0, Math.sin(az) * rr], 0, rTrunk * (nT > 1 ? 0.6 : 1), sidN) : 0;
+    const d = v3.norm([Math.cos(az) * Math.sin(lean), Math.cos(lean), Math.sin(az) * Math.sin(lean)]);
+    if (start === 0) { nodes[0].r = taperAt(0, 0, rTrunk, trunkLen); nodes[0].sid = sidN; }
+    queue.push({ node: start, d, x: ortho(d), len: trunkLen * (nT > 1 ? rng.range(0.6, 1) : 1), r0: rTrunk * (nT > 1 ? 0.6 : 1), L: 0, parentLen: trunkLen, offset: 0, sid: sidN++, seg0: 0 });
+  }
+  let guard = 0;
+  while (queue.length && nodes.length < 40000 && guard++ < 60000) stem(queue.shift());
+  // leaves: a card budget. A tree that wants more leaves gets sprig cards (several leaves each) instead of more cards
+  let want = 0; for (const [, c] of hosts) want += c;
+  const budget = p.leafCards ?? 2200, q = want > 0 ? Math.min(1, budget / want) : 1;
+  let acc = rng(); for (const [n, c] of hosts) { acc += c * q; const k = Math.floor(acc); acc -= k; nodes[n].leafN += k; if (nodes[n].leafN) nodes[n].leaf = true; }
+  const perCard = 1 / q;
+  nodes.wpLeaf = { perCard, sprig: perCard >= 1.8 ? Math.min(14, Math.round(perCard)) : 0, size: W.leafScale * (p.wpLeafScale ?? 1) * (perCard >= 1.8 ? Math.min(4.2, 0.9 + 0.6 * Math.sqrt(perCard)) : 1) * (0.5 + 0.5 * scale / Math.max(1, W.gScale)), aspect: perCard >= 1.8 ? 1 : Math.max(0.15, W.leafScaleX ?? 1), want: Math.round(want), cards: budget };
+  nodes.wpScale = scale;
+  return nodes;
+}
+
+return { shapeRatio, WP_SHAPES, WP_DEF, growWeberPenn }; })();
+__M['core/wpspecies.js']=(()=>{
+// Weber & Penn species tables (v19). Parameter values from Weber & Penn, "Creation and Rendering of Realistic Trees"
+// (SIGGRAPH 1995) and the species collection distributed with tree-gen (friggog/tree-gen). Only the numbers are used —
+// they are measurements of tree form — fed to our own generator (core/tree.js growWeberPenn). Keys are camelCased;
+// per-level arrays are [trunk, level 1, level 2, level 3]. Lengths are fractions; gScale is the tree height in metres.
+const WP_SPECIES = {
+  'Quaking aspen': { wp: {"shape":7,"gScale":13,"gScaleV":3,"levels":3,"ratio":0.015,"ratioPower":1.2,"flare":0.6,"baseSplits":0,"baseSize":[0.3,0.02,0.02,0.02],"downAngle":[0,60,60,45],"downAngleV":[0,-50,20,30],"rotate":[0,140,140,77],"rotateV":[0,0,0,0],"branches":[1,50,30,1],"length":[1,0.3,0.6,0],"lengthV":[0,0,0.1,0],"taper":[1,1,1,1],"segSplits":[0,0,0,0],"splitAngle":[40,0,0,0],"splitAngleV":[5,0,0,0],"curveRes":[5,5,5,0],"curve":[0,-40,-60,0],"curveBack":[0,0,0,0],"curveV":[20,100,100,0],"bendV":[0,50,0,0],"branchDist":[0,0,0,0],"leafBlosNum":40,"leafShape":3,"leafScale":0.17,"leafBend":0.6}, leafStyle: 'broadleaf', barkStyle: 'aspen', leafHue: 88, sprigShape: "round" },
+  'California black oak': { wp: {"shape":2,"gScale":10,"gScaleV":2,"levels":3,"ratio":0.018,"ratioPower":1.25,"flare":1.2,"baseSize":[0.05,0.02,0.02,0.02],"downAngle":[0,30,45,45],"downAngleV":[0,-30,10,10],"rotate":[0,80,140,140],"rotateV":[0,20,20,20],"branches":[1,30,120,0],"length":[1,0.8,0.3,0.4],"lengthV":[0,0.1,0.05,0],"taper":[0.95,1,1,1],"segSplits":[0.1,0.1,0.1,0],"splitAngle":[10,10,10,0],"splitAngleV":[0,10,10,0],"curveRes":[8,10,3,1],"curve":[0,40,0,0],"curveBack":[0,-70,0,0],"curveV":[90,150,-30,0],"bendV":[0,100,0,0],"leafBlosNum":45,"leafShape":6,"leafScale":0.2,"leafScaleX":0.66,"leafBend":0.3,"tropism":[0,0,0.8]}, leafStyle: 'broadleaf', barkStyle: 'oak', leafHue: 100, sprigShape: "ovate" },
+  'Black tupelo': { wp: {"shape":4,"gScale":23,"gScaleV":5,"levels":4,"ratio":0.015,"ratioPower":1.3,"flare":1,"baseSplits":0,"baseSize":[0.2,0.02,0.02,0.02],"downAngle":[0,60,40,45],"downAngleV":[0,-40,10,10],"rotate":[0,140,140,140],"rotateV":[0,60,50,0],"branches":[1,75,25,15],"length":[1,0.3,0.6,0.2],"lengthV":[0,0.05,0.1,0],"taper":[1,1,1,1],"segSplits":[0,0,0,0],"splitAngle":[0,0,0,0],"splitAngleV":[0,0,0,0],"curveRes":[10,10,10,1],"curve":[0,0,-10,0],"curveBack":[0,0,0,0],"curveV":[40,90,150,0],"bendV":[0,100,0,0],"branchDist":[0,0,0,0],"leafBlosNum":20,"leafShape":0,"leafScale":0.2,"leafScaleX":1,"leafBend":0.3}, leafStyle: 'broadleaf', barkStyle: 'oak', leafHue: 105, sprigShape: "elliptic" },
+  'Cambridge oak': { wp: {"shape":3,"gScale":20,"gScaleV":4,"levels":4,"ratio":0.03,"ratioPower":2,"flare":0.5,"baseSplits":1,"baseSize":[0.2,0,0,0],"downAngle":[0,60,60,45],"downAngleV":[0,-30,30,10],"rotate":[0,110,110,110],"rotateV":[0,50,50,0],"branches":[1,15,10,50],"length":[1,0.4,0.6,0.2],"lengthV":[0,0.1,0.1,0],"taper":[1,1,1,1],"segSplits":[0.5,0.5,0.2,0],"splitAngle":[50,50,50,0],"splitAngleV":[20,10,10,0],"curveRes":[10,10,10,3],"curve":[0,20,0,0],"curveBack":[0,0,0,0],"curveV":[100,400,500,100],"bendV":[100,100,30,0],"branchDist":[0,0,0,0],"leafBlosNum":15,"leafShape":7,"leafScale":0.13,"leafScaleX":1,"leafBend":0,"tropism":[0,0,0.5],"pruneRatio":1,"pruneWidth":0.6,"pruneWidthPeak":0.2,"prunePowerLow":0.1,"prunePowerHigh":0.5}, leafStyle: 'broadleaf', barkStyle: 'oak', leafHue: 98, sprigShape: "ovate" },
+  'Acer (maple)': { wp: {"shape":4,"gScale":10,"gScaleV":1,"levels":3,"ratio":0.025,"ratioPower":1.5,"flare":0.6,"baseSplits":-2,"baseSize":[0.1,0.4,0.02,0.02],"downAngle":[0,50,50,45],"downAngleV":[0,5,5,10],"rotate":[0,140,140,77],"rotateV":[0,0,0,0],"branches":[1,6,20,5],"length":[1,0.7,0.3,0],"lengthV":[0,0.05,0.05,0],"taper":[1,1,1,1],"segSplits":[1.5,1.5,0,0],"splitAngle":[50,50,0,0],"splitAngleV":[5,5,0,0],"curveRes":[6,5,3,0],"curve":[0,0,0,0],"curveBack":[0,0,0,0],"curveV":[200,100,100,0],"bendV":[0,50,0,0],"branchDist":[0,0,0,0],"leafBlosNum":30,"leafShape":5,"leafScale":0.2,"leafBend":0.3}, leafStyle: 'maple', barkStyle: 'beech', leafHue: 100, sprigShape: "round" },
+  'Apple': { wp: {"shape":2,"gScale":9,"gScaleV":2,"levels":3,"ratio":0.02,"ratioPower":1.5,"flare":0.9,"baseSplits":0,"baseSize":[0.15,0.02,0.02,0.02],"downAngle":[0,60,60,45],"downAngleV":[0,-30,20,30],"rotate":[0,140,140,77],"rotateV":[0,0,0,0],"branches":[1,35,25,10],"length":[1,0.5,0.4,0],"lengthV":[0,0,0.1,0],"taper":[1,1,1,1],"segSplits":[0,0.6,0,0],"splitAngle":[0,20,0,0],"splitAngleV":[0,10,0,0],"curveRes":[5,10,5,0],"curve":[0,-20,0,0],"curveBack":[0,0,0,0],"curveV":[70,140,100,0],"bendV":[0,50,0,0],"branchDist":[0,0,0,0],"leafBlosNum":50,"leafShape":8,"leafScale":0.17,"leafBend":0.5,"blossomRate":0.35,"blossomScale":0.08,"blossomShape":1,"tropism":[0,0,2]}, leafStyle: 'flowering', barkStyle: 'oak', leafHue: 108, sprigShape: "elliptic", flowerRatio: 0.25, flowerHue: 345 },
+  'Hill cherry': { wp: {"shape":2,"gScale":13,"gScaleV":3,"levels":3,"ratio":0.015,"ratioPower":1.3,"flare":0.6,"baseSplits":-2,"baseSize":[0.15,0.02,0.02,0.02],"downAngle":[0,70,60,45],"downAngleV":[0,10,20,30],"rotate":[0,140,140,77],"rotateV":[0,0,0,0],"branches":[1,25,18,10],"length":[0.8,0.5,0.6,0],"lengthV":[0,0,0.1,0],"taper":[1,1,1,1],"segSplits":[0.5,0.3,0,0],"splitAngle":[40,40,0,0],"splitAngleV":[5,5,0,0],"curveRes":[10,5,8,0],"curve":[30,-20,-40,0],"curveBack":[-40,40,0,0],"curveV":[150,150,150,0],"bendV":[150,150,250,0],"branchDist":[0,0,0,0],"leafBlosNum":25,"tropism":[0,0,-1],"blossomRate":1,"blossomScale":0.1,"blossomShape":1,"pruneRatio":1,"pruneWidth":0.7,"pruneWidthPeak":0.5,"prunePowerLow":0.2,"prunePowerHigh":0.5}, leafStyle: 'flowering', barkStyle: 'cherry', leafHue: 110, sprigShape: "elliptic", flowerRatio: 0.45, flowerHue: 335 },
+  'Sassafras': { wp: {"shape":2,"gScale":23,"gScaleV":7,"levels":4,"ratio":0.02,"ratioPower":1.3,"flare":0.5,"baseSplits":0,"baseSize":[0.2,0.02,0.02,0.02],"downAngle":[0,90,50,45],"downAngleV":[0,-10,10,10],"rotate":[0,140,140,140],"rotateV":[0,0,0,0],"branches":[1,20,20,30],"length":[1,0.4,0.7,0.4],"lengthV":[0,0,0,0],"taper":[1,1,1,1],"segSplits":[0,0,0,0],"splitAngle":[20,0,0,0],"splitAngleV":[5,0,0,0],"curveRes":[16,15,8,3],"curve":[0,-60,-40,0],"curveBack":[0,30,0,0],"curveV":[60,100,150,100],"leaves":15,"leafShape":0,"leafScale":0.25,"leafScaleX":0.7,"leafBend":0.3,"tropism":[0,0,0.5]}, leafStyle: 'maple', barkStyle: 'shagbark', leafHue: 95, sprigShape: "ovate" },
+  'Silver birch': { wp: {"shape":3,"gScale":20,"gScaleV":5,"levels":3,"ratio":0.015,"ratioPower":1.5,"flare":0.5,"baseSplits":0,"baseSize":[0.3,0.1,0.02,0.02],"downAngle":[0,50,40,45],"downAngleV":[0,-20,10,10],"rotate":[0,140,140,140],"rotateV":[0,60,50,0],"branches":[1,30,60,0],"length":[1,0.3,0.4,0],"lengthV":[0,0.05,0.2,0],"taper":[1,1,1,1],"segSplits":[0,0.3,0,0],"splitAngle":[15,10,0,0],"splitAngleV":[0,0,0,0],"curveRes":[10,10,10,0],"curve":[0,0,-10,0],"curveBack":[0,0,0,0],"curveV":[50,150,200,0],"bendV":[0,100,0,0],"branchDist":[0,0,0,0],"leafBlosNum":65,"leafShape":3,"leafScale":0.15,"leafScaleX":1,"leafBend":0.2,"tropism":[0,0,-2]}, leafStyle: 'broadleaf', barkStyle: 'birch', leafHue: 92, sprigShape: "ovate" },
+  'Lombardy poplar': { wp: {"shape":2,"gScale":25,"gScaleV":5,"levels":3,"ratio":0.015,"ratioPower":1.2,"flare":0.8,"baseSize":[0.01,0.1,0.02,0.02],"downAngle":[0,30,30,30],"downAngleV":[0,0,10,10],"rotate":[0,77,77,77],"rotateV":[0,15,15,15],"branches":[1,60,35,10],"length":[1,0.3,0.4,0],"lengthV":[0,0,0.1,0],"taper":[1,1,1,1],"curveRes":[1,3,3,1],"curve":[0,-20,-20,0],"curveBack":[0,0,0,0],"curveV":[0,0,40,0],"leaves":30,"leafShape":8,"leafScale":0.3,"leafScaleX":1,"leafBend":0.7,"tropism":[0,0,0.5]}, leafStyle: 'broadleaf', barkStyle: 'oak', leafHue: 96, sprigShape: "round" },
+  'Weeping willow': { wp: {"shape":4,"gScale":15,"gScaleV":3,"levels":4,"ratio":0.03,"ratioPower":1.2,"flare":0.75,"baseSplits":2,"baseSize":[0.05,0.3,0.05,0.05],"downAngle":[0,40,30,20],"downAngleV":[0,10,10,10],"rotate":[0,-120,-120,140],"rotateV":[0,30,30,0],"branches":[1,17,25,75],"length":[1,0.35,2.0,0.1],"lengthV":[0,0.1,0,0],"taper":[1,1,1,1],"segSplits":[0.2,0.2,0.1,0],"splitAngle":[40,30,45,0],"splitAngleV":[5,10,20,0],"curveRes":[8,16,12,2],"curve":[0,40,0,0],"curveBack":[25,0,0,0],"curveV":[90,200,0,0],"bendV":[0,160,0,0],"branchDist":[0,0,0,0],"radiusMod":[1,1,0.1,1],"leafBlosNum":20,"leafShape":0,"leafScale":0.13,"leafScaleX":0.2,"leafBend":0,"tropism":[0,0,-3],"pruneRatio":1,"pruneWidth":0.4,"pruneWidthPeak":0.6,"prunePowerLow":0.001,"prunePowerHigh":0.5}, leafStyle: 'willow', barkStyle: 'oak', leafHue: 85, sprigShape: "lance" },
+  'Weeping willow (paper original)': { wp: {"shape":3,"gScale":15,"gScaleV":5,"levels":4,"ratio":0.03,"ratioPower":2,"flare":0.75,"baseSplits":2,"baseSize":[0.05,0.3,0.05,0.05],"downAngle":[0,20,30,20],"downAngleV":[0,10,10,10],"rotate":[0,-120,-120,140],"rotateV":[0,30,30,0],"branches":[1,25,10,300],"length":[0.8,0.5,1.5,0.1],"lengthV":[0,0.1,0,0],"taper":[1,1,1,1],"segSplits":[0.1,0.2,0.2,0],"splitAngle":[3,30,45,0],"splitAngleV":[0,10,20,0],"curveRes":[8,16,12,1],"curve":[0,40,0,0],"curveBack":[20,80,0,0],"curveV":[120,90,0,0],"bendV":[0,0,0,0],"branchDist":[0,0,0,0],"radiusMod":[1,1,1,1],"leafBlosNum":15,"leafShape":0,"leafScale":0.12,"leafScaleX":0.2,"leafBend":0,"tropism":[0,0,-3],"pruneRatio":1,"pruneWidth":0.4,"pruneWidthPeak":0.6,"prunePowerLow":0.001,"prunePowerHigh":0.5}, leafStyle: 'willow', barkStyle: 'oak', leafHue: 82, sprigShape: "lance" },
+  'Balsam fir': { wp: {"shape":0,"gScale":12,"gScaleV":2,"levels":3,"ratio":0.015,"ratioPower":1.7,"flare":0.2,"baseSplits":0,"baseSize":[0.05,0.02,0.02,0.02],"downAngle":[0,50,60,45],"downAngleV":[0,-45,20,30],"rotate":[0,140,-125,-90],"rotateV":[0,0,20,20],"branches":[1,100,75,10],"length":[1,0.5,0.25,0],"lengthV":[0.2,0,0.1,0],"taper":[1,1,1,1],"segSplits":[0,0,0,0],"splitAngle":[0,0,0,0],"splitAngleV":[0,0,0,0],"curveRes":[5,5,2,0],"curve":[0,-40,0,0],"curveBack":[0,0,0,0],"curveV":[20,10,40,0],"bendV":[0,10,0,0],"branchDist":[0,0,0,0],"leafBlosNum":100,"leafShape":2,"leafScale":0.13,"leafScaleX":0.5,"leafBend":0}, leafStyle: 'needle', barkStyle: 'pine', leafHue: 140, sprigShape: "needle" },
+  'Douglas fir': { wp: {"shape":0,"gScale":40,"gScaleV":10,"levels":3,"ratio":0.015,"ratioPower":1.2,"flare":1.0,"baseSize":[0.2,0.1,0.02,0.02],"downAngle":[0,100,40,45],"downAngleV":[0,-40,10,10],"rotate":[0,140,140,140],"rotateV":[0,60,50,0],"branches":[1,250,30,0],"length":[1,0.13,0.4,0],"lengthV":[0,0,0.1,0],"taper":[1,1,1,1],"segSplits":[0,0.5,0,0],"splitAngle":[0,0,0,0],"splitAngleV":[0,0,0,0],"curveRes":[2,5,3,1],"curve":[0,-35,0,0],"curveBack":[0,0,0,0],"curveV":[0,90,150,0],"bendV":[0,50,0,0],"branchDist":[0,0,0,0],"leafBlosNum":100,"leafShape":2,"leafScale":0.15,"leafScaleX":0.3,"leafBend":0}, leafStyle: 'needle', barkStyle: 'redwood', leafHue: 138, sprigShape: "needle" },
+  'European larch': { wp: {"shape":0,"gScale":15,"gScaleV":7,"levels":3,"ratio":0.015,"ratioPower":1.3,"flare":0.3,"baseSize":[0.25,0.02,0.02,0.02],"downAngle":[0,60,70,30],"downAngleV":[0,-50,30,15],"rotate":[0,70,70,120],"rotateV":[0,30,30,30],"branches":[1,60,50,0],"length":[1,0.25,0.3,0],"lengthV":[0,0,0.1,0],"taper":[1,1,1,1],"segSplits":[0,0,0.15,0],"splitAngle":[0,0,40,0],"splitAngleV":[0,0,10,0],"curveRes":[20,17,7,1],"curve":[0,20,0,0],"curveBack":[0,-100,0,0],"curveV":[60,120,0,0],"leafBlosNum":200,"leafShape":2,"leafScale":0.07,"leafScaleX":0.5,"leafBend":0.1,"tropism":[0,0,-3.0]}, leafStyle: 'needle', barkStyle: 'pine', leafHue: 118, sprigShape: "needle" },
+  'Small pine': { wp: {"shape":0,"gScale":6,"gScaleV":0.5,"levels":2,"ratio":0.02,"ratioPower":1.3,"flare":0.3,"baseSize":[0.05,0.02,0.02,0.02],"downAngle":[0,30,30,0],"downAngleV":[0,-60,10,0],"rotate":[0,140,140,0],"rotateV":[0,30,20,0],"branches":[1,70,0,0],"length":[1,0.35,0,0],"lengthV":[0,0.05,0,0],"taper":[1,1,0,0],"segSplits":[0,2,0,0],"splitAngle":[0,-80,0,0],"splitAngleV":[0,-30,0,0],"curveRes":[5,6,0,0],"curve":[0,-20,0,0],"curveBack":[0,0,0,0],"curveV":[10,90,0,0],"bendV":[0,70,0,0],"branchDist":[0,3.5,0,0],"leafBlosNum":400,"leafShape":2,"leafScale":0.17,"leafScaleX":0.3,"leafBend":0,"tropism":[0,0,0]}, leafStyle: 'needle', barkStyle: 'pine', leafHue: 132, sprigShape: "needle" },
+  'Palm': { wp: {"shape":3,"gScale":14,"gScaleV":3,"levels":2,"ratio":0.015,"ratioPower":2,"flare":0.3,"baseSize":[0.95,0.02,0,0],"downAngle":[0,60,50,0],"downAngleV":[0,-80,-75,0],"rotate":[0,120,-120,0],"rotateV":[0,60,20,0],"branches":[1,25,0,0],"length":[1,0.3,0,0],"lengthV":[0,0.02,0,0],"taper":[2.15,1,0,0],"segSplits":[0,0,0,0],"splitAngle":[0,0,0,0],"splitAngleV":[0,0,0,0],"curveRes":[12,9,0,0],"curve":[20,40,0,0],"curveBack":[-10,0,0,0],"curveV":[10,20,0,0],"bendV":[0,0,0,0],"branchDist":[0,0,0,0],"leafBlosNum":150,"leafShape":10,"leafScale":0.8,"leafScaleX":0.12,"leafBend":0,"tropism":[0,0,-3]}, leafStyle: 'palm', barkStyle: 'palm', leafHue: 105, sprigShape: null },
+  'Fan palm': { wp: {"shape":3,"gScale":5,"gScaleV":2,"levels":2,"ratio":0.04,"ratioPower":1.3,"flare":0,"baseSize":[0.8,0,0,0],"downAngle":[0,20,-10,0],"downAngleV":[0,-60,10,0],"rotate":[0,160,260,0],"rotateV":[0,40,5,0],"branches":[1,50,0,0],"length":[1,0.25,0,0],"lengthV":[0,0.05,0,0],"taper":[2.1,1.4,0,0],"segSplits":[0,0,0,0],"splitAngle":[0,0,0,0],"splitAngleV":[0,0,0,0],"curveRes":[6,9,0,0],"curve":[10,50,0,0],"curveBack":[0,-5,0,0],"curveV":[40,30,0,0],"bendV":[0,0,0,0],"branchDist":[0,0,0,0],"leafBlosNum":-90,"leafShape":10,"leafScale":0.8,"leafScaleX":0.05,"leafBend":0,"tropism":[0,0,-1]}, leafStyle: 'palm', barkStyle: 'palm', leafHue: 100, sprigShape: null },
+  'Bamboo': { wp: {"shape":7,"gScale":10,"gScaleV":2,"levels":2,"ratio":0.005,"ratioPower":1,"flare":0,"baseSize":[0.4,0.4,0,0],"downAngle":[0,30,30,30],"downAngleV":[0,10,10,10],"rotate":[0,77,77,77],"rotateV":[0,30,0,0],"branches":[50,25,0,10],"length":[1,0.2,0,0],"lengthV":[0,0.05,0,0],"taper":[1,1,1,1],"segSplits":[0,0,0,0],"splitAngle":[0,0,0,0],"splitAngleV":[0,0,0,0],"curveRes":[10,5,0,1],"curve":[50,30,0,0],"curveBack":[0,0,0,0],"curveV":[70,0,0,0],"leaves":20,"leafShape":0,"leafScale":0.3,"leafScaleX":0.3,"leafBend":0.1,"tropism":[0,0,0]}, leafStyle: 'willow', barkStyle: 'smooth', leafHue: 95, sprigShape: "lance", barkHue: 48 },
+  'Sphere topiary': { wp: {"shape":3,"gScale":6,"gScaleV":0,"levels":3,"ratio":0.025,"ratioPower":1.5,"flare":0.6,"baseSplits":0,"baseSize":[0.5,0.02,0.02,0.02],"downAngle":[0,70,45,45],"downAngleV":[0,20,10,10],"rotate":[0,100,140,77],"rotateV":[0,0,0,0],"branches":[1,70,75,10],"length":[1,1,1,0],"lengthV":[0,0,0,0],"taper":[2,1,1,1],"segSplits":[0,0,0,0],"splitAngle":[40,0,0,0],"splitAngleV":[5,0,0,0],"curveRes":[5,5,3,1],"curve":[0,0,0,0],"curveBack":[0,0,0,0],"curveV":[-40,75,75,0],"bendV":[0,50,0,0],"branchDist":[0,0,0,0],"leafBlosNum":25,"leafShape":0,"leafScale":0.17,"leafScaleX":1,"leafBend":0.3,"tropism":[0,0,0],"pruneRatio":1,"pruneWidth":0.3,"pruneWidthPeak":0.5,"prunePowerLow":0.5,"prunePowerHigh":0.5}, leafStyle: 'small', barkStyle: 'smooth', leafHue: 118, sprigShape: "round" },
+};
+
+return { WP_SPECIES }; })();
+__M['core/procleaf.js']=(()=>{
+// Procedural leaves (v19), after Modular Tree's leaf generator (GPL — re-implemented from the published methods, no
+// code copied): the outline is a superformula (Gielis 2003) bent into a leaf — `m` folds, n1–n3 roundness, a pointed
+// tip and an optional heart-shaped base — then the margin is cut: serrate (forward-leaning saw teeth), dentate
+// (straight teeth), crenate (rounded scallops), doubly serrate, or lobed (deep rounded lobes). Veins are grown inside
+// the outline by 2D space colonisation (Runions et al. 2005, "Modeling and visualization of leaf venation patterns"):
+// auxin points scattered over the blade attract the vein tips; thickness follows the pipe model, so the midrib is
+// thickest. `curl` is painted (the tip rolls toward the viewer: shading only, cards stay flat for the engine).
+// Output is pure data in leaf space: base (petiole) at (0, 0), tip at (0, −1), width ≈ ±aspect/2. Cached per spec.
+const { makeRng } = __M['core/rng.js'];
+
+const LEAF_SHAPES = {
+  ovate: { m: 2, n1: 2.2, n2: 2, n3: 2, aspect: 0.55, tip: 0.5, base: 0, margin: 'entire', veins: 0.6 },
+  elliptic: { m: 2, n1: 2.6, n2: 2, n3: 2, aspect: 0.42, tip: 0.35, base: 0, margin: 'entire', veins: 0.6 },
+  oak: { m: 2, n1: 2, n2: 2, n3: 2, aspect: 0.55, tip: 0.1, base: 0.1, margin: 'lobed', lobes: 9, lobeDepth: 0.42, veins: 0.7 },
+  beech: { m: 2, n1: 2.4, n2: 2, n3: 2, aspect: 0.55, tip: 0.55, base: 0, margin: 'serrate', teeth: 14, toothDepth: 0.025, veins: 0.9 },
+  birch: { m: 2, n1: 1.8, n2: 2, n3: 2, aspect: 0.7, tip: 0.85, base: 0, margin: 'doubly', teeth: 22, toothDepth: 0.05, veins: 0.75 },
+  linden: { m: 2, n1: 1.7, n2: 2, n3: 2, aspect: 0.85, tip: 0.6, base: 0.45, margin: 'serrate', teeth: 30, toothDepth: 0.04, veins: 0.7 },
+  aspen: { m: 2, n1: 1.6, n2: 2, n3: 2, aspect: 0.95, tip: 0.3, base: 0.05, margin: 'crenate', teeth: 18, toothDepth: 0.06, veins: 0.6 },
+  poplar: { m: 2, n1: 1.4, n2: 1.6, n3: 2, aspect: 0.9, tip: 0.85, base: 0, margin: 'crenate', teeth: 26, toothDepth: 0.035, veins: 0.6 },
+  cherry: { m: 2, n1: 2.4, n2: 2, n3: 2, aspect: 0.45, tip: 0.8, base: 0, margin: 'serrate', teeth: 34, toothDepth: 0.03, veins: 0.7 },
+  chestnut: { m: 2, n1: 2.8, n2: 2, n3: 2, aspect: 0.3, tip: 0.8, base: 0, margin: 'serrate', teeth: 26, toothDepth: 0.07, veins: 1 },
+  elm: { m: 2, n1: 2.1, n2: 2, n3: 2, aspect: 0.55, tip: 0.65, base: 0.15, margin: 'doubly', teeth: 30, toothDepth: 0.05, veins: 1 },
+  holly: { m: 2, n1: 2.4, n2: 2, n3: 2, aspect: 0.55, tip: 0.6, base: 0, margin: 'spiny', teeth: 7, toothDepth: 0.09, veins: 0.4, curl: 0.3 },
+  sassafras: { m: 3, n1: 1.6, n2: 2.4, n3: 2.4, aspect: 0.85, tip: 0.2, base: 0, margin: 'lobed', lobes: 3, lobeDepth: 0.55, veins: 0.6 },
+  willow: { m: 2, n1: 3, n2: 2, n3: 2, aspect: 0.16, tip: 0.9, base: 0, margin: 'serrate', teeth: 40, toothDepth: 0.01, veins: 0.3 },
+  tupelo: { m: 2, n1: 2.8, n2: 2, n3: 2, aspect: 0.5, tip: 0.35, base: 0, margin: 'entire', veins: 0.6, curl: 0.15 },
+};
+
+const superformula = (t, m, n1, n2, n3) => { const a = Math.abs(Math.cos((m * t) / 4)), b = Math.abs(Math.sin((m * t) / 4)); return Math.pow(Math.pow(a, n2) + Math.pow(b, n3), -1 / n1); };
+const cache = new Map();
+function procLeaf(spec = LEAF_SHAPES.ovate, seed = 1) {
+  const key = JSON.stringify(spec) + '|' + seed;
+  if (cache.has(key)) return cache.get(key);
+  const S = { m: 2, n1: 2, n2: 2, n3: 2, aspect: 0.55, tip: 0.5, base: 0, margin: 'entire', teeth: 16, toothDepth: 0.04, lobes: 0, lobeDepth: 0, veins: 0.6, curl: 0, ...spec };
+  const rng = makeRng(seed * 7 + 1), N = 220, raw = [];
+  // outline in polar form around the blade's centre; t = 0 at the tip, π at the base
+  for (let i = 0; i < N; i++) {
+    const t = (i / N) * Math.PI * 2;
+    let r = superformula(t, S.m, S.n1, S.n2, S.n3);
+    const u = Math.abs(Math.atan2(Math.sin(t), Math.cos(t))) / Math.PI; // 0 tip … 1 base
+    if (S.lobes > 0 && S.margin === 'lobed') { const ph = Math.abs(Math.cos((S.lobes * Math.PI * u) / 2 + 0.2)); r *= 1 - S.lobeDepth * (1 - ph) * Math.sin(Math.PI * Math.min(1, u * 1.15)); }
+    raw.push([Math.sin(t) * r, -Math.cos(t) * r, u, t]);
+  }
+  // normalise: base at y = 0, tip at y = −1, width to aspect
+  let mnY = Infinity, mxY = -Infinity, mxX = 0;
+  for (const q of raw) { mnY = Math.min(mnY, q[1]); mxY = Math.max(mxY, q[1]); mxX = Math.max(mxX, Math.abs(q[0])); }
+  const H = mxY - mnY;
+  let pts = raw.map(([x, y, u, t]) => {
+    let yy = (y - mxY) / H, xx = (x / mxX) * S.aspect * 0.5; // yy: 0 base … −1 tip
+    const f = -yy; // 0 base … 1 tip
+    xx *= 1 - S.tip * Math.pow(Math.max(0, f - 0.45) / 0.55, 1.3) * 0.85; // acuminate tip
+    if (S.base > 0 && f < 0.3) yy -= S.base * 0.22 * Math.pow(Math.max(0, 1 - Math.abs(xx) / (S.aspect * 0.5)), 3); // heart notch: the middle of the base pulled up into the blade
+    return [xx, yy, u, t];
+  });
+  // margin teeth along the arc length (not near the petiole)
+  if (['serrate', 'dentate', 'crenate', 'doubly', 'spiny'].includes(S.margin)) {
+    let L = 0; const acc = [0]; for (let i = 1; i <= pts.length; i++) { L += Math.hypot(pts[i % N][0] - pts[i - 1][0], pts[i % N][1] - pts[i - 1][1]); acc.push(L); }
+    pts = pts.map((q, i) => {
+      const s = (acc[i] / L) * S.teeth * 2 % 1, side = q[0] >= 0 ? 1 : -1, f = -q[1];
+      let k;
+      if (S.margin === 'serrate') k = side > 0 ? s : 1 - s; // saw teeth leaning to the tip
+      else if (S.margin === 'dentate') k = 1 - Math.abs(2 * s - 1);
+      else if (S.margin === 'crenate') k = Math.sin(Math.PI * s);
+      else if (S.margin === 'doubly') { const s2 = (s * 3) % 1; k = 0.65 * (side > 0 ? s : 1 - s) + 0.35 * (side > 0 ? s2 : 1 - s2); }
+      else k = Math.pow(1 - Math.abs(2 * s - 1), 3) * 1.2; // spiny: sharp points
+      const amt = S.toothDepth * k * Math.min(1, f * 6) * Math.min(1, (1 - f) * 12);
+      const n = Math.hypot(q[0], q[1] + 0.5) || 1;
+      return [q[0] + (q[0] / n) * amt, q[1] + ((q[1] + 0.5) / n) * amt, q[2], q[3]];
+    });
+  }
+  const outline = pts.map((q) => [q[0], q[1]]);
+  // veins: space colonisation inside the outline
+  const inside = (x, y) => { let c = false; for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) { const [xi, yi] = outline[i], [xj, yj] = outline[j]; if (((yi > y) !== (yj > y)) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c; } return c; };
+  const aux = [], nA = Math.round(60 + 220 * S.veins);
+  for (let t = 0; aux.length < nA && t < nA * 20; t++) { const x = (rng() - 0.5) * S.aspect * 1.2, y = -rng(); if (inside(x, y)) aux.push([x, y]); }
+  const nodes = [{ x: 0, y: 0.02, p: -1 }]; for (let i = 1; i <= 6; i++) nodes.push({ x: 0, y: -i * 0.1, p: i - 1 }); // midrib seed
+  const step = 0.035, kill = 0.05, alive = aux.map(() => true);
+  for (let it = 0; it < 60; it++) {
+    const pull = new Map();
+    aux.forEach((a, k) => { if (!alive[k]) return; let b = -1, bd = 0.35; nodes.forEach((n, i) => { const d = Math.hypot(a[0] - n.x, a[1] - n.y); if (d < bd) { bd = d; b = i; } }); if (b < 0) return; const v = pull.get(b) || [0, 0]; v[0] += (a[0] - nodes[b].x) / bd; v[1] += (a[1] - nodes[b].y) / bd; pull.set(b, v); });
+    if (!pull.size) break;
+    for (const [i, v] of pull) { const l = Math.hypot(v[0], v[1]) || 1; nodes.push({ x: nodes[i].x + (v[0] / l) * step, y: nodes[i].y + (v[1] / l) * step, p: i }); }
+    aux.forEach((a, k) => { if (alive[k] && nodes.some((n) => Math.hypot(a[0] - n.x, a[1] - n.y) < kill)) alive[k] = false; });
+  }
+  // pipe-model widths (leaf count below each node)
+  const w = new Float32Array(nodes.length).fill(1); for (let i = nodes.length - 1; i > 0; i--) w[nodes[i].p] += w[i];
+  const veins = []; for (let i = 1; i < nodes.length; i++) { const n = nodes[i], q = nodes[n.p]; veins.push([q.x, q.y, n.x, n.y, Math.pow(w[i] / nodes.length, 0.45)]); }
+  const out = { outline, veins, aspect: S.aspect, curl: S.curl };
+  cache.set(key, out);
+  return out;
+}
+
+return { LEAF_SHAPES, procLeaf }; })();
+__M['core/limbweld.js']=(()=>{
+// Limb joints built as one surface (v19.11). After the technique in Modular Tree's ManifoldMesher (m_tree, GPL-3 —
+// re-implemented from the method, no code taken): instead of a limb tube poking into its parent, the parent tube
+// leaves out the block of quads the limb covers, the edge of that hole becomes the limb's first loop, and a band of
+// triangles joins it to the limb's own first ring. Nothing is cut or intersected, so the result is closed by
+// construction. A light smoothing pass across the band then rounds the joint into a fillet.
+//
+// Per limb, at build time only:
+//   planLimb   — where the limb leaves the parent's surface (12 lines along the limb's skin, marched out of the
+//                parent), giving the footprint's span along the parent and the rings the parent needs there
+//   insertRings— adds those rings to the parent before it is meshed (snapping to rings it already has)
+//   tryWeld    — after the parent is meshed: picks the quads (rows = the new rings, columns = the footprint's
+//                angles), checks the hole's edge winds once around the limb and lies behind the limb's first ring,
+//                and trims the limb to start just outside the parent. Any failed check keeps the old overlap+collar.
+//   bridgeWeld — hole edge → fillet row (a Bézier knee per limb side) → ring 0; trunk UVs up to the knee, limb
+//                UVs after it, so the one texture seam sits on the knee
+//   smoothWelds— light smoothing across the joint's layers, along the normal only (parent vertices only rise), then
+//                normals recomputed from faces around the joints
+const { v3 } = __M['core/rng.js'];
+
+const TAU = Math.PI * 2;
+const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+
+// rotation-minimising frames, exactly as tubeMesh builds its rings (ring vertex j sits at angle TAU*j/segs from N
+// toward B = T × N)
+function tubeFrames(pts) {
+  const n = pts.length, T = [], N = [], B = [];
+  for (let i = 0; i < n; i++) {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
+    T.push(v3.norm(v3.sub(b, a)));
+  }
+  let Nc = v3.perp(T[0]);
+  for (let i = 0; i < n; i++) {
+    if (i > 0) {
+      const ax = v3.cross(T[i - 1], T[i]);
+      const l = v3.len(ax);
+      if (l > 1e-6) Nc = v3.rot(Nc, v3.mul(ax, 1 / l), Math.atan2(l, v3.dot(T[i - 1], T[i])));
+      Nc = v3.norm(v3.sub(Nc, v3.mul(T[i], v3.dot(Nc, T[i]))));
+    }
+    N.push(Nc); B.push(v3.cross(T[i], Nc));
+  }
+  return { T, N, B };
+}
+
+const arcLen = (pts) => { const S = [0]; for (let i = 1; i < pts.length; i++) S.push(S[i - 1] + v3.dist(pts[i - 1], pts[i])); return S; };
+
+// closest point to X on polyline segments ia..ib-1 → { i, f, d, Q, s }
+function nearestSeg(pts, S, X, ia = 0, ib = pts.length - 1) {
+  let best = null;
+  for (let i = Math.max(0, ia); i < Math.min(pts.length - 1, ib); i++) {
+    const A = pts[i], AB = v3.sub(pts[i + 1], A), L2 = v3.dot(AB, AB);
+    const f = L2 > 1e-12 ? Math.max(0, Math.min(1, v3.dot(v3.sub(X, A), AB) / L2)) : 0;
+    const Q = v3.add(A, v3.mul(AB, f)), d = v3.dist(X, Q);
+    if (!best || d < best.d) best = { i, f, d, Q, s: S[i] + f * Math.sqrt(L2) };
+  }
+  return best;
+}
+// point at arc length t (clamped to the ends)
+function atArc(pts, S, t) {
+  let i = 0;
+  while (i < pts.length - 2 && S[i + 1] < t) i++;
+  const L = S[i + 1] - S[i], f = L > 1e-9 ? Math.max(0, Math.min(1, (t - S[i]) / L)) : 0;
+  return { i, f, P: v3.lerp(pts[i], pts[i + 1], f) };
+}
+// angle of X around the tube at a segment hit, in the tube's own ring frame
+function frameAngle(F, h, X) {
+  const N = v3.lerp(F.N[h.i], F.N[h.i + 1], h.f), B = v3.lerp(F.B[h.i], F.B[h.i + 1], h.f), q = v3.sub(X, h.Q);
+  return Math.atan2(v3.dot(q, B), v3.dot(q, N));
+}
+
+/**
+ * par = { pts, rad, S, F, shape(y, a) | null, segs } — the parent before its joint rings are added.
+ * wb  = { pts, rad } — the limb's centreline from the parent node, without a collar.
+ * → plan { rc, Rp, cross[{X, s, t}], tMax, wantLo, wantHi } or null (thin twig, fork, too shallow, near an end…)
+ */
+function planLimb(par, wb) {
+  if (!wb || wb.pts.length < 2) return null;
+  const PP = par.pts, PS = par.S, PR = par.rad, nP = PP.length;
+  if (nP < 2) return null;
+  const ks = arcLen(wb.pts), total = ks[ks.length - 1];
+  const h0 = nearestSeg(PP, PS, wb.pts[0]);
+  if (!h0) return null;
+  const Rp = PR[h0.i] + (PR[h0.i + 1] - PR[h0.i]) * h0.f;
+  const rAt = (t) => { const a = atArc(wb.pts, ks, t); return wb.rad[a.i] + (wb.rad[a.i + 1] - wb.rad[a.i]) * a.f; };
+  const rc = rAt(Math.min(total, Rp));
+  // forks (limb nearly as thick as the parent) and twigs much thinner than one parent quad keep the overlap
+  if (rc > 0.8 * Rp || rc < (par.minR ?? 0) || 2 * rc < (0.5 * TAU * Rp) / par.segs) return null;
+  const d0 = v3.norm(v3.sub(atArc(wb.pts, ks, Math.min(total, Rp + 2 * rc)).P, wb.pts[0]));
+  const Tp = v3.norm(v3.sub(PP[h0.i + 1], PP[h0.i]));
+  const ct = v3.dot(d0, Tp), st = Math.sqrt(Math.max(0, 1 - ct * ct));
+  if (st < 0.26) return null; // within ~15° of the parent: runs along inside it
+  const tLim = Math.min(total - 1.5 * rc, (1.8 * Rp) / st + 3 * rc);
+  if (tLim <= Rp * 0.5) return null;
+  const Wd = tLim + 2.5 * Rp;
+  let ia = h0.i, ib = h0.i + 1;
+  while (ia > 0 && PS[ia] > h0.s - Wd) ia--;
+  while (ib < nP - 1 && PS[ib] < h0.s + Wd) ib++;
+  const probe = (X) => {
+    const h = nearestSeg(PP, PS, X, ia, ib);
+    let R = PR[h.i] + (PR[h.i + 1] - PR[h.i]) * h.f;
+    if (par.shape) R *= par.shape(h.Q[1], frameAngle(par.F, h, X));
+    return { inside: h.d < R, h };
+  };
+  const Nc = v3.perp(d0), Bc = v3.cross(d0, Nc), K = 12, step = Math.min(rc, Rp) / 3, cross = [];
+  for (let k = 0; k < K; k++) {
+    const b = (TAU * k) / K, off = v3.add(v3.mul(Nc, rc * Math.cos(b)), v3.mul(Bc, rc * Math.sin(b)));
+    const X = (t) => v3.add(atArc(wb.pts, ks, t).P, off);
+    if (!probe(X(0)).inside) return null;
+    let prev = 0, hit = null;
+    for (let t = step; t <= tLim + 1e-9; t += step) {
+      if (!probe(X(t)).inside) {
+        let lo = prev, hi = t;
+        for (let q = 0; q < 7; q++) { const m = (lo + hi) / 2; if (probe(X(m)).inside) lo = m; else hi = m; }
+        const P = X(hi); hit = { X: P, s: probe(P).h.s, t: hi };
+        break;
+      }
+      prev = t;
+    }
+    if (!hit) return null;
+    cross.push(hit);
+  }
+  let sMin = Infinity, sMax = -Infinity, tMax = 0;
+  for (const c of cross) { sMin = Math.min(sMin, c.s); sMax = Math.max(sMax, c.s); tMax = Math.max(tMax, c.t); }
+  // margins: a broad flare under the limb, a tight crotch above it (the side the limb leans toward)
+  const up = ct > 0, mHi = (up ? 0.25 : 0.5) * rc, mLo = (up ? 0.5 : 0.25) * rc;
+  const sEnd = PS[nP - 1], lastL = sEnd - PS[nP - 2];
+  // how far a joint may reach for a ring the parent already has (saves adding one): wider where rings are sparse
+  const segAt = (x) => { let i = 0; while (i < nP - 2 && PS[i + 1] < x) i++; return PS[i + 1] - PS[i]; };
+  const xLo = Math.min(3 * rc, Math.max(1.2 * rc, 0.75 * segAt(sMin))), xHi = Math.min(3 * rc, Math.max(1.2 * rc, 0.75 * segAt(sMax)));
+  if (sMin - mLo - xLo <= PS[0] + 1e-3 || sMax + mHi + xHi >= sEnd - 0.3 * lastL) return null;
+  return {
+    rc, Rp, cross, tMax,
+    wantLo: { pref: sMin - mLo, lo: sMin - mLo - xLo, hi: sMin - 0.15 * rc },
+    wantHi: { pref: sMax + mHi, lo: sMax + 0.1 * rc, hi: sMax + mHi + xHi },
+  };
+}
+
+// how close a new ring may come to ring i: tubeMesh tilts a ring at a bend (central-difference tangent), so a new
+// ring nearer than ~ r·tan(bend) would cross it and fold the surface
+const foldGap = (pts, rad, i) => {
+  if (i <= 0 || i >= pts.length - 1) return 1e-3;
+  const c = v3.dot(v3.norm(v3.sub(pts[i], pts[i - 1])), v3.norm(v3.sub(pts[i + 1], pts[i])));
+  return rad[i] * Math.tan(Math.min(1.2, Math.acos(Math.max(-1, Math.min(1, c))))) * 1.2 + 1e-3;
+};
+
+// add rings at the wanted arc lengths: reuse a ring already inside a want's interval (or one another want added);
+// otherwise insert at the point of the interval nearest the preferred spot that keeps clear of bends; failing that,
+// snap to the nearest ring within one interval-width. → { pts, rad, attr, rings: [{ s, ring }] } in the wants' order
+// (ring −1: no usable ring)
+function insertRings(pts, rad, attr, wants) {
+  const S = arcLen(pts), cuts = [], res = new Array(wants.length), gap = S.map((_, i) => foldGap(pts, rad, i));
+  const order = wants.map((_, k) => k).sort((a, b) => wants[a].pref - wants[b].pref);
+  for (const k of order) {
+    const w = wants[k];
+    let best = -1, bd = Infinity;
+    for (let i = 0; i < S.length; i++) if (S[i] >= w.lo && S[i] <= w.hi && Math.abs(S[i] - w.pref) < bd) { bd = Math.abs(S[i] - w.pref); best = i; }
+    if (best >= 0) { res[k] = { s: S[best] }; continue; }
+    let c = cuts.find((x) => x >= w.lo && x <= w.hi);
+    if (c === undefined) {
+      // allowed = [lo, hi] minus each ring's fold gap: try pref, then the edges of the blocked spans
+      const ok = (x) => x >= w.lo && x <= w.hi && x > S[0] && x < S[S.length - 1] && S.every((s, i) => Math.abs(x - s) > gap[i]);
+      const cand = [w.pref, w.lo, w.hi];
+      for (let i = 0; i < S.length; i++) cand.push(S[i] - gap[i] - 1e-4, S[i] + gap[i] + 1e-4);
+      let bx, bdd = Infinity;
+      for (const x of cand) if (ok(x) && Math.abs(x - w.pref) < bdd) { bdd = Math.abs(x - w.pref); bx = x; }
+      if (bx !== undefined) { c = bx; cuts.push(c); }
+      else { // no clear spot: use the nearest ring if it is not far outside the interval
+        const span = w.hi - w.lo;
+        let bi = -1, bdist = Infinity;
+        for (let i = 0; i < S.length; i++) { const d = S[i] < w.lo ? w.lo - S[i] : S[i] > w.hi ? S[i] - w.hi : 0; if (d < bdist) { bdist = d; bi = i; } }
+        res[k] = bdist <= span ? { s: S[bi] } : { s: NaN };
+        continue;
+      }
+    }
+    res[k] = { s: c };
+  }
+  cuts.sort((a, b) => a - b);
+  const P2 = [pts[0]], R2 = [rad[0]], A2 = [attr[0]];
+  let ci = 0;
+  for (let i = 1; i < pts.length; i++) {
+    while (ci < cuts.length && cuts[ci] < S[i]) {
+      const L = S[i] - S[i - 1], f = L > 1e-9 ? (cuts[ci] - S[i - 1]) / L : 0;
+      if (f > 0 && f < 1) { P2.push(v3.lerp(pts[i - 1], pts[i], f)); R2.push(rad[i - 1] + (rad[i] - rad[i - 1]) * f); A2.push(attr[i - 1]); }
+      ci++;
+    }
+    P2.push(pts[i]); R2.push(rad[i]); A2.push(attr[i]);
+  }
+  const S2 = arcLen(P2);
+  for (const r of res) {
+    if (!Number.isFinite(r.s)) { r.ring = -1; continue; }
+    let bi = 0;
+    for (let i = 1; i < S2.length; i++) if (Math.abs(S2[i] - r.s) < Math.abs(S2[bi] - r.s)) bi = i;
+    r.ring = bi;
+  }
+  return { pts: P2, rad: R2, attr: A2, rings: res };
+}
+
+// the limb from arc length t0 on, with two short extra rings (so the fillet has close neighbours to bend over)
+function trimFrom(wb, ks, t0, rc) {
+  const tEnd = ks[ks.length - 1], ts = [t0], gap = ks.map((_, i) => foldGap(wb.pts, wb.rad, i));
+  const clear = (t) => ks.every((s, i) => i === 0 || i === ks.length - 1 || Math.abs(t - s) > gap[i]);
+  const nextOrig = (t) => ks.find((s) => s > t + 1e-6);
+  { const t = t0 + 0.6 * rc, nx = nextOrig(t0); if (nx !== undefined && t < nx - 0.25 * rc && t < tEnd - 0.5 * rc && clear(t)) ts.push(t); }
+  const pts = [], rad = [], attr = [];
+  for (const t of ts) { const a = atArc(wb.pts, ks, t); pts.push(a.P); rad.push(wb.rad[a.i] + (wb.rad[a.i + 1] - wb.rad[a.i]) * a.f); attr.push(wb.attr[a.i]); }
+  let tl = ts[ts.length - 1];
+  for (let i = 0; i < ks.length; i++) {
+    const last = i === ks.length - 1;
+    if ((ks[i] > tl + Math.max(0.15 * rc, gap[i]) && !last) || (last && ks[i] > tl + 1e-4)) { pts.push(wb.pts[i]); rad.push(wb.rad[i]); attr.push(wb.attr[i]); tl = ks[i]; }
+  }
+  return { pts, rad, attr };
+}
+
+/**
+ * P  = parent record { pts, S, F, segs, row, v0, idx0, n, claimed }, after it was meshed (PA = bark positions).
+ * pl = plan with ringLo / ringHi (ring indices after insertRings); wb = the limb without a collar.
+ * → { kid: {pts, rad, attr}, loop: [{v, a}], c0, T0, N0, B0, rc, dead: [index offsets] } or null
+ */
+function tryWeld(P, pl, wb, PA, segsC) {
+  const { segs, row, v0 } = P, D = TAU / segs;
+  if (pl.ringLo < 0 || pl.ringHi < 0) return null;
+  const i0 = Math.min(pl.ringLo, pl.ringHi), i1 = Math.max(pl.ringLo, pl.ringHi);
+  if (i1 - i0 < 1 || i1 > P.n - 1) return null;
+  // footprint angles in the parent's final ring frames
+  const ang = pl.cross.map((c) => frameAngle(P.F, nearestSeg(P.pts, P.S, c.X, i0 - 1, i1 + 1), c.X));
+  let sx = 0, sy = 0;
+  for (const a of ang) { sx += Math.cos(a); sy += Math.sin(a); }
+  const aE = Math.atan2(sy, sx);
+  let lo = Infinity, hi = -Infinity;
+  for (const a of ang) { const r = wrapA(a - aE); lo = Math.min(lo, r); hi = Math.max(hi, r); }
+  const mu = (0.3 * pl.rc) / pl.Rp;
+  const j0 = Math.floor((aE + lo - mu) / D), j1 = Math.ceil((aE + hi + mu) / D), k = j1 - j0;
+  if (k < 1 || k > segs - 2 || k * D > 2.7) return null;
+  const md = (j) => ((j % segs) + segs) % segs;
+  for (let i = i0; i < i1; i++) for (let j = j0; j < j1; j++) if (P.claimed[i * segs + md(j)]) return null;
+  const vid = (i, j) => v0 + i * row + md(j);
+  const loop = [], col = []; // col: the vertex's column unwrapped around the hole (for seam-free parent UVs)
+  for (let j = j0; j <= j1; j++) { loop.push(vid(i0, j)); col.push(j); }
+  for (let i = i0 + 1; i <= i1; i++) { loop.push(vid(i, j1)); col.push(j1); }
+  for (let j = j1 - 1; j >= j0; j--) { loop.push(vid(i1, j)); col.push(j); }
+  for (let i = i1 - 1; i > i0; i--) { loop.push(vid(i, j0)); col.push(j0); }
+  const LP = loop.map((v) => [PA[v * 3], PA[v * 3 + 1], PA[v * 3 + 2]]);
+  // the limb's own tube starts past its last exit from the parent and past every vertex of the hole's edge
+  const ks = arcLen(wb.pts), rc = pl.rc;
+  let t0 = pl.tMax + 0.4 * rc;
+  for (const q of LP) t0 = Math.max(t0, nearestSeg(wb.pts, ks, q).s + 0.3 * rc);
+  if (t0 > pl.tMax + 2.5 * rc || t0 > ks[ks.length - 1] - 1.5 * rc) return null;
+  const kid = trimFrom(wb, ks, t0, rc);
+  if (kid.pts.length < 2) return null;
+  const c0 = kid.pts[0], T0 = v3.norm(v3.sub(kid.pts[1], c0)), N0 = v3.perp(T0), B0 = v3.cross(T0, N0);
+  // the edge must wind once around the limb, strictly in order, all of it behind ring 0 and outside the limb
+  const psi = [];
+  for (const q of LP) {
+    const d = v3.sub(q, c0), ax = v3.dot(d, T0);
+    if (ax > -0.05 * rc) return null;
+    const pr = v3.sub(d, v3.mul(T0, ax));
+    if (v3.len(pr) < 0.6 * kid.rad[0]) return null;
+    psi.push(Math.atan2(v3.dot(pr, B0), v3.dot(pr, N0)));
+  }
+  let tot = 0;
+  const steps = psi.map((a, q) => { const s = wrapA(psi[(q + 1) % psi.length] - a); tot += s; return s; });
+  if (Math.abs(Math.abs(tot) - TAU) > 0.01) return null;
+  const dir = Math.sign(tot);
+  for (const s of steps) if (s * dir <= 1e-4) return null;
+  let L = loop.map((v, q) => ({ v, j: col[q], a: (psi[q] + TAU) % TAU }));
+  if (dir < 0) L.reverse();
+  let s0 = 0;
+  for (let q = 1; q < L.length; q++) if (L[q].a < L[s0].a) s0 = q;
+  L = [...L.slice(s0), ...L.slice(0, s0)];
+  for (let q = 1; q < L.length; q++) while (L[q].a <= L[q - 1].a) L[q].a += TAU;
+  // fillet row: for each edge vertex, a quadratic Bézier from it (on the parent) through the point where the limb's
+  // skin at that angle leaves the parent, to ring 0 — tangent to the parent at one end and to the limb at the other.
+  // Its point at ½ (the knee) is kept on or outside the parent, ahead of its edge vertex along the limb and behind
+  // ring 0, so the edge → row quads never fold.
+  const R0 = kid.rad[0], rAt = (t) => { const a = atArc(wb.pts, ks, t); return wb.rad[a.i] + (wb.rad[a.i + 1] - wb.rad[a.i]) * a.f; };
+  const probe = (X) => {
+    const h = nearestSeg(P.pts, P.S, X, i0 - 2, i1 + 2);
+    let R = P.rad[h.i] + (P.rad[h.i + 1] - P.rad[h.i]) * h.f;
+    if (P.shape) R *= P.shape(h.Q[1], frameAngle(P.F, h, X));
+    return { inside: h.d < R, h, R };
+  };
+  for (const e of L) {
+    const dir = v3.add(v3.mul(N0, Math.cos(e.a)), v3.mul(B0, Math.sin(e.a)));
+    const E = [PA[e.v * 3], PA[e.v * 3 + 1], PA[e.v * 3 + 2]], Q = v3.add(c0, v3.mul(dir, R0));
+    const X = (t) => v3.add(atArc(wb.pts, ks, t).P, v3.mul(dir, rAt(t)));
+    let F = null;
+    if (probe(X(0)).inside) {
+      let prev = 0;
+      for (let t = rc / 4; t <= t0 + 1e-9; t += rc / 4) {
+        if (!probe(X(t)).inside) { let lo = prev, hi = t; for (let q = 0; q < 6; q++) { const m = (lo + hi) / 2; if (probe(X(m)).inside) lo = m; else hi = m; } F = X(hi); break; }
+        prev = t;
+      }
+    }
+    if (!F) F = v3.lerp(E, Q, 0.5);
+    let A = v3.add(v3.add(v3.mul(E, 0.16), v3.mul(F, 0.48)), v3.mul(Q, 0.36)); // Bézier at 0.6: rounder row
+    const pr = probe(A);
+    if (pr.inside) A = v3.add(pr.h.Q, v3.mul(v3.norm(v3.sub(A, pr.h.Q)), pr.R + 0.03 * rc));
+    const eAx = v3.dot(v3.sub(E, c0), T0), lo = Math.min(eAx + 0.12 * rc, -0.1 * rc), ax = v3.dot(v3.sub(A, c0), T0);
+    if (ax < lo) A = v3.add(A, v3.mul(T0, lo - ax));
+    else if (ax > -0.08 * rc) A = v3.sub(A, v3.mul(T0, ax + 0.08 * rc));
+    e.A = A;
+  }
+  { // the row must wind once around the limb, in order; keep its actual angles for zipping to ring 0
+    let tot2 = 0;
+    const ang2 = L.map((e) => { const d = v3.sub(e.A, c0), pr = v3.sub(d, v3.mul(T0, v3.dot(d, T0))); return Math.atan2(v3.dot(pr, B0), v3.dot(pr, N0)); });
+    for (let q = 0; q < ang2.length; q++) { const st = wrapA(ang2[(q + 1) % ang2.length] - ang2[q]); if (st <= 1e-4) return null; tot2 += st; }
+    if (Math.abs(tot2 - TAU) > 0.01) return null;
+    L.forEach((e, q) => { e.ap = e.a + wrapA(ang2[q] - e.a); });
+    for (let q = 1; q < L.length; q++) if (L[q].ap <= L[q - 1].ap) return null;
+  }
+  // plan the row → ring 0 zip: shorter diagonal by angle, but every triangle must face away from the limb's axis (the knee row can
+  // bulge out where the hole's edge runs radially); take the other step when one would face in, give up if both do
+  const zip = [];
+  {
+    const M = L.length, Ar = L.map((e) => e.A), Aa = L.map((e) => e.ap);
+    Ar.push(L[0].A); Aa.push(L[0].ap + TAU);
+    const Qp = (j) => { const a = (TAU * j) / segsC; return v3.add(c0, v3.mul(v3.add(v3.mul(N0, Math.cos(a)), v3.mul(B0, Math.sin(a))), R0)); };
+    const faces = (a, b, c) => { const n = v3.cross(v3.sub(b, a), v3.sub(c, a)), m = v3.mul(v3.add(v3.add(a, b), c), 1 / 3), r = v3.sub(m, c0), rad = v3.sub(r, v3.mul(T0, v3.dot(r, T0))); return v3.dot(n, rad) > 1e-9 * rc * rc * rc; };
+    let k = 0, j = 0;
+    while (k < M || j < segsC) {
+      const okR = k < M && faces(Ar[k], Ar[k + 1], Qp(j)), okG = j < segsC && faces(Ar[k], Qp(j + 1), Qp(j));
+      const preferR = j >= segsC || (k < M && Aa[k + 1] - (TAU * j) / segsC <= (TAU * (j + 1)) / segsC - Aa[k]); // shorter diagonal
+      let stepR;
+      if (preferR) stepR = okR ? true : okG ? false : null;
+      else stepR = okG ? false : okR ? true : null;
+      if (stepR === null) return null;
+      zip.push(stepR ? 1 : 0);
+      if (stepR) k++; else j++;
+    }
+  }
+  const dead = [];
+  for (let i = i0; i < i1; i++) for (let j = j0; j < j1; j++) { P.claimed[i * segs + md(j)] = 1; dead.push(P.idx0 + (i * segs + md(j)) * 6); }
+  return { kid, loop: L, zip, c0, T0, N0, B0, rc, dead, P, i0, i1, aC: ((j0 + j1) / 2) * D };
+}
+
+// joint surface: hole edge → fillet row (quads) in the PARENT's UV space, so the parent's bark runs on over the
+// flatter part with no seam at the hole; fillet row → ring 0 (zipped) in the LIMB's UV space, so the limb's bark runs
+// down its steep part. The one seam is the fillet row (the joint's knee). Copies share position / normal / wind.
+// → { row: [canonical ids of the fillet row] }
+function bridgeWeld(out, W, childV0, uRepC, texWorld, canon) {
+  const { loop: L, P, aC, c0, T0 } = W, D = TAU / P.segs, uRepP = P.uRep;
+  const push = (q, nn, u, vv, wd, el, cn) => {
+    out.pos.push(q[0], q[1], q[2]); out.nrm.push(nn[0], nn[1], nn[2]); out.uv.push(u, vv);
+    out.wind.push(wd[0], wd[1], wd[2], 0); out.elem.push(el); canon.push(cn < 0 ? out.vcount : cn);
+    return out.vcount++;
+  };
+  const src = (v) => { const PA = out.pos.a, NA = out.nrm.a, WA = out.wind.a; return { q: [PA[v * 3], PA[v * 3 + 1], PA[v * 3 + 2]], n: [NA[v * 3], NA[v * 3 + 1], NA[v * 3 + 2]], w: [WA[v * 4], WA[v * 4 + 1], WA[v * 4 + 2]], e: out.elem.a[v] }; };
+  const M = L.length, uOf = (j) => (j * D / TAU) * uRepP;
+  const Ld = [], Ap = [], Ac = [];
+  for (const e of L) { const s0 = src(e.v); Ld.push(push(s0.q, s0.n, uOf(e.j), out.uv.a[e.v * 2 + 1], s0.w, s0.e, canon[e.v])); }
+  for (const e of L) { // fillet row, twice: parent UVs, limb UVs
+    const s0 = src(e.v), h = nearestSeg(P.pts, P.S, e.A, W.i0 - 2, W.i1 + 2);
+    const ap = push(e.A, s0.n, ((aC + wrapA(frameAngle(P.F, h, e.A) - aC)) / TAU) * uRepP, h.s / texWorld, s0.w, s0.e, -1);
+    Ap.push(ap);
+    Ac.push(push(e.A, s0.n, (e.ap / TAU) * uRepC, v3.dot(v3.sub(e.A, c0), T0) / texWorld, s0.w, s0.e, ap));
+  }
+  { const e = L[0], s0 = src(e.v); Ac.push(push(e.A, s0.n, ((e.ap + TAU) / TAU) * uRepC, v3.dot(v3.sub(e.A, c0), T0) / texWorld, s0.w, s0.e, Ap[0])); }
+  for (let k = 0; k < M; k++) { const a = Ld[k], b = Ld[(k + 1) % M], c = Ap[k], d = Ap[(k + 1) % M]; out.idx.push(a, b, c, b, d, c); }
+  // row → ring 0: the zip planned in tryWeld
+  let k = 0, j = 0;
+  for (const st of W.zip) {
+    if (st) { out.idx.push(Ac[k], Ac[k + 1], childV0 + j); k++; }
+    else { out.idx.push(Ac[k], childV0 + j + 1, childV0 + j); j++; }
+  }
+  return { row: Ap };
+}
+
+// wmap: canonical vertex → { w, lim, g }. g = layer id; a vertex only averages neighbours of other layers.
+function smoothWelds(out, canon, wmap, triEnd, iters = 3) {
+  if (!wmap.size) return;
+  const I = out.idx.a, P = out.pos.a, NA = out.nrm.a, vEnd = canon.length;
+  const nb = new Map();
+  const gather = () => {
+    for (const v of wmap.keys()) if (!nb.has(v)) nb.set(v, new Set());
+    for (const s of nb.values()) s.clear();
+    for (let t = 0; t < triEnd; t += 3) {
+      const a = canon[I[t]], b = canon[I[t + 1]], c = canon[I[t + 2]];
+      let s = nb.get(a); if (s) { s.add(b); s.add(c); }
+      s = nb.get(b); if (s) { s.add(c); s.add(a); }
+      s = nb.get(c); if (s) { s.add(a); s.add(b); }
+    }
+  };
+  gather();
+  // one ring of parent vertices around each hole joins in lightly
+  for (const [v, e] of [...wmap]) if (e.g % 8 === 0) for (const u of nb.get(v)) if (!wmap.has(u)) wmap.set(u, { w: 0.15, lim: e.lim, g: e.g + 7 });
+  gather();
+  const pos = new Map();
+  for (const v of wmap.keys()) pos.set(v, [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]]);
+  const at = (u) => pos.get(u) ?? [P[u * 3], P[u * 3 + 1], P[u * 3 + 2]];
+  const faceNormals = () => { // area-weighted, at the current positions, for the smoothed vertices
+    const acc = new Map();
+    for (const v of wmap.keys()) acc.set(v, [0, 0, 0]);
+    for (let t = 0; t < triEnd; t += 3) {
+      const a = canon[I[t]], b = canon[I[t + 1]], c = canon[I[t + 2]], sa = acc.get(a), sb = acc.get(b), sc = acc.get(c);
+      if (!sa && !sb && !sc) continue;
+      const n = v3.cross(v3.sub(at(b), at(a)), v3.sub(at(c), at(a)));
+      for (const s of [sa, sb, sc]) if (s) { s[0] += n[0]; s[1] += n[1]; s[2] += n[2]; }
+    }
+    for (const [v, s] of acc) acc.set(v, v3.norm(s));
+    return acc;
+  };
+  // each vertex moves only along its normal (no sliding across fins or rings); parent vertices only rise
+  for (let it = 0; it < iters; it++) {
+    const nrm = faceNormals(), nxt = [];
+    for (const [v, e] of wmap) {
+      const x = pos.get(v);
+      let sx = 0, sy = 0, sz = 0, sw = 0;
+      for (const u of nb.get(v)) {
+        const eu = wmap.get(u);
+        if (eu && eu.g === e.g) continue;
+        const y = at(u), w = 1 / Math.max(1e-6, v3.dist(x, y));
+        sx += y[0] * w; sy += y[1] * w; sz += y[2] * w; sw += w;
+      }
+      if (!sw) continue;
+      const n = nrm.get(v);
+      let d = ((sx / sw - x[0]) * n[0] + (sy / sw - x[1]) * n[1] + (sz / sw - x[2]) * n[2]) * e.w;
+      if (e.g % 8 === 0 || e.g % 8 === 7) d = Math.max(0, d);
+      d = Math.max(-e.lim, Math.min(e.lim, d));
+      nxt.push([v, v3.add(x, v3.mul(n, d))]);
+    }
+    for (const [v, x] of nxt) pos.set(v, x);
+  }
+  for (let v = 0; v < vEnd; v++) { const x = pos.get(canon[v]); if (x) { P[v * 3] = x[0]; P[v * 3 + 1] = x[1]; P[v * 3 + 2] = x[2]; } }
+  // normals from faces for everything that moved or touches something that moved
+  const acc = new Map();
+  for (const v of wmap.keys()) { acc.set(v, [0, 0, 0]); for (const u of nb.get(v)) acc.set(u, [0, 0, 0]); }
+  for (let t = 0; t < triEnd; t += 3) {
+    const ia = I[t], ib = I[t + 1], ic = I[t + 2], sa = acc.get(canon[ia]), sb = acc.get(canon[ib]), sc = acc.get(canon[ic]);
+    if (!sa && !sb && !sc) continue;
+    const ax = P[ia * 3], ay = P[ia * 3 + 1], az = P[ia * 3 + 2];
+    const ux = P[ib * 3] - ax, uy = P[ib * 3 + 1] - ay, uz = P[ib * 3 + 2] - az, wx = P[ic * 3] - ax, wy = P[ic * 3 + 1] - ay, wz = P[ic * 3 + 2] - az;
+    const n = [uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx];
+    for (const s of [sa, sb, sc]) if (s) { s[0] += n[0]; s[1] += n[1]; s[2] += n[2]; }
+  }
+  for (let v = 0; v < vEnd; v++) {
+    const s = acc.get(canon[v]);
+    if (!s) continue;
+    const l = Math.hypot(s[0], s[1], s[2]);
+    if (l > 1e-12) { NA[v * 3] = s[0] / l; NA[v * 3 + 1] = s[1] / l; NA[v * 3 + 2] = s[2] / l; }
+  }
+}
+
+return { tubeFrames, arcLen, planLimb, insertRings, tryWeld, bridgeWeld, smoothWelds }; })();
 __M['core/tree.js']=(()=>{
 // Tree & foliage generation: space colonization or 3D L-system -> node graph -> tube mesh + leaf cards.
 // Wind data is baked per vertex as vec4 (see WIND_ENCODING).
 const { makeRng, shuffle, v3, Buf } = __M['core/rng.js'];
+const { growIvy, ivyLeafQuads } = __M['core/ivy.js'];
+const { growWeberPenn, WP_DEF } = __M['core/weberpenn.js'];
+const { WP_SPECIES } = __M['core/wpspecies.js'];
+const { LEAF_SHAPES } = __M['core/procleaf.js'];
+const { tubeFrames, arcLen, planLimb, insertRings, tryWeld, bridgeWeld, smoothWelds } = __M['core/limbweld.js'];
 
 const WIND_ENCODING = {
   r: 'hierarchy level (0 trunk, 0.33 branch, 0.66 twig, 1.0 leaf card)',
@@ -242,6 +1054,7 @@ function growLSystem(p) {
 function computeRadii(nodes, p) {
   const r = new Float32Array(nodes.length);
   const e = p.pipeExp || 2.3;
+  if (nodes[0].r !== undefined) { for (let i = 0; i < nodes.length; i++) r[i] = Math.max(p.twigRadius * 0.5, nodes[i].r * (p.thickness ?? 1)); return r; } // explicit radii (Weber & Penn)
   for (let i = nodes.length - 1; i >= 0; i--) {
     const ch = nodes[i].children;
     if (!ch.length) r[i] = p.twigRadius;
@@ -265,6 +1078,7 @@ function buildChains(nodes, r) {
       if (!ch.length) break;
       let main = ch[0];
       for (const c of ch) if (r[c] > r[main]) main = c;
+      if (nodes[n].sid !== undefined) for (const c of ch) if (nodes[c].sid === nodes[n].sid) { main = c; break; } // W&P: the stem itself continues
       for (const c of ch) if (c !== main) stack.push({ start: c, level: nodes[c].stem ? level : level + 1, parentNode: n });
       n = main;
     }
@@ -273,50 +1087,58 @@ function buildChains(nodes, r) {
   return chains;
 }
 
-function tubeMesh(out, pts, rad, segs, ringAttr, uRep, texWorld) {
+// shape(i, ang) → radius multiplier for ring i at angle ang (thick trunks: buttress fins, fluting, twisted lobes,
+// burls). With a shape the normals come from the surface itself (central differences), not from the ring.
+function tubeMesh(out, pts, rad, segs, ringAttr, uRep, texWorld, shape = null) {
   const n = pts.length;
   if (n < 2) return;
-  const T = [];
-  for (let i = 0; i < n; i++) {
-    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
-    T.push(v3.norm(v3.sub(b, a)));
-  }
-  let N = v3.perp(T[0]);
+  const F = tubeFrames(pts);
   let vAcc = 0;
-  const base = out.vcount;
+  const base = out.vcount, row = segs + 1;
+  const P = [], D = [], V = [];
   for (let i = 0; i < n; i++) {
-    if (i > 0) {
-      const ax = v3.cross(T[i - 1], T[i]);
-      const l = v3.len(ax);
-      if (l > 1e-6) N = v3.rot(N, v3.mul(ax, 1 / l), Math.atan2(l, v3.dot(T[i - 1], T[i])));
-      N = v3.norm(v3.sub(N, v3.mul(T[i], v3.dot(N, T[i]))));
-      vAcc += v3.dist(pts[i], pts[i - 1]);
-    }
-    const B = v3.cross(T[i], N);
-    const [wr, wg, wb] = ringAttr(i);
+    if (i > 0) vAcc += v3.dist(pts[i], pts[i - 1]);
+    const N = F.N[i], B = F.B[i];
+    V.push(vAcc);
     for (let j = 0; j <= segs; j++) {
       const ang = (j / segs) * Math.PI * 2;
       const dir = v3.add(v3.mul(N, Math.cos(ang)), v3.mul(B, Math.sin(ang)));
-      const pp = v3.add(pts[i], v3.mul(dir, rad[i]));
+      const k = shape ? shape(i, ang) : 1;
+      P.push(v3.add(pts[i], v3.mul(dir, rad[i] * k))); D.push(dir);
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    const [wr, wg, wb] = ringAttr(i);
+    for (let j = 0; j <= segs; j++) {
+      const q = i * row + j, pp = P[q];
+      let nn = D[q];
+      if (shape) { // surface normal: around × along, kept on the outward side
+        const jl = j === 0 ? segs - 1 : j - 1, jr = j === segs ? 1 : j + 1;
+        const du = v3.sub(P[i * row + jr], P[i * row + jl]), dv = v3.sub(P[Math.min(n - 1, i + 1) * row + j], P[Math.max(0, i - 1) * row + j]);
+        const c = v3.cross(dv, du), l = v3.len(c);
+        if (l > 1e-9) { nn = v3.mul(c, 1 / l); if (v3.dot(nn, D[q]) < 0) nn = v3.mul(nn, -1); }
+      }
       out.pos.push(pp[0], pp[1], pp[2]);
-      out.nrm.push(dir[0], dir[1], dir[2]);
-      out.uv.push((j / segs) * uRep, vAcc / texWorld);
+      out.nrm.push(nn[0], nn[1], nn[2]);
+      out.uv.push((j / segs) * uRep, V[i] / texWorld);
       out.wind.push(wr, wg, wb, 0); // alpha filled later from height
       out.vcount++;
     }
   }
-  const row = segs + 1;
   for (let i = 0; i < n - 1; i++) for (let j = 0; j < segs; j++) {
     const a = base + i * row + j, b = a + 1, c = a + row, d = c + 1;
     out.idx.push(a, b, c, b, d, c);
   }
 }
 
-function newOut() { return { pos: new Buf(), nrm: new Buf(), uv: new Buf(), wind: new Buf(), idx: new Buf(Uint32Array), vcount: 0 }; }
+function newOut() { return { pos: new Buf(), nrm: new Buf(), uv: new Buf(), wind: new Buf(), idx: new Buf(Uint32Array), elem: new Buf(), vcount: 0 }; }
+// elem (v19): per-vertex branch element id (index into meshTree's `pivots`), for Pivot Painter-style wind export
+const fillElem = (o, id) => { while (o.elem.n < o.vcount) o.elem.push(id); };
 function finish(o, H) {
   const pos = o.pos.out(), wind = o.wind.out();
   for (let v = 0; v < o.vcount; v++) { const h = Math.max(0, pos[v * 3 + 1]) / H; wind[v * 4 + 3] = Math.min(1, h * h); }
-  return { position: pos, normal: o.nrm.out(), uv: o.uv.out(), wind, index: o.idx.out() };
+  fillElem(o, 0);
+  return { position: pos, normal: o.nrm.out(), uv: o.uv.out(), wind, index: o.idx.out(), elem: o.elem.out() };
 }
 
 /**
@@ -385,6 +1207,48 @@ function growRecursive(p) {
   }
   return nodes;
 }
+// Whorled spruce (mode 'whorl'), after SmartCore's TreeGrower (github.com/SamG-Coder/SmartCoreScene1, MIT):
+// one straight stem to the tip; whorls of boughs every ~0.4–0.56 m (scaled to the tree), long at the foot and
+// short at the top. Low boughs droop under their own weight and lift at the tip, high ones reach up. Each bough
+// carries short sprays slanting forward to either side and sprays hanging under it — a spruce's boughs are
+// curtains, not shelves. Output = our node graph, so pipe radii, needle cards, LODs and impostors all work.
+function growWhorl(p) {
+  const rng = makeRng(p.seed * 53 + 11), H = p.height ?? 12, S = p.spread ?? 5, k = H / 12;
+  const nodes = [{ pos: [0, 0, 0], parent: -1, children: [] }];
+  const add = (pos, parent) => { const i = nodes.length; nodes.push({ pos, parent, children: [] }); nodes[parent].children.push(i); return i; };
+  const top = [rng.signed() * 0.01 * H, H, rng.signed() * 0.01 * H], segs = Math.max(8, Math.round(H / 0.6)), stem = [0];
+  for (let i = 1; i <= segs; i++) stem.push(add(v3.mul(top, i / segs), stem[i - 1]));
+  const droopK = p.droop ?? 0.42, hang = p.hanging ?? 1, pieces = 4;
+  let turn = rng() * 6.283;
+  for (let up = 0.09 * H; up < 0.985 * H; up += rng.range(0.38, 0.56) * k * (p.whorlStep ?? 1)) {
+    const share = up / H, base = stem[Math.min(segs, Math.round(share * segs))], from = nodes[base].pos;
+    const length = 0.5 * S * Math.pow(1 - share, 0.8) * rng.range(0.86, 1.1) + 0.18 * k, boughs = share > 0.9 ? 4 : Math.round(p.boughs ?? 6);
+    turn += rng.range(0.3, 0.9);
+    for (let b = 0; b < boughs; b++) {
+      const hd = turn + (6.283 * (b + rng.range(-0.18, 0.18))) / boughs, out = [Math.cos(hd), 0, Math.sin(hd)];
+      const lift = 0.55 * share - 0.1, droop = droopK * (1 - 0.6 * share);
+      const at = (t) => v3.add(v3.add(from, v3.mul(out, length * t)), [0, length * (lift * t - droop * t * t + 0.22 * droop * t * t * t), 0]);
+      let prev = base;
+      for (let q = 1; q <= pieces; q++) {
+        const t0 = (q - 1) / pieces, a = at(t0), bpos = at(q / pieces), way = v3.norm(v3.sub(bpos, a)), side = v3.norm(v3.cross([0, 1, 0], way));
+        const i = add(bpos, prev), halfWide = (0.2 + 0.1 * (1 - share)) * k * (1 - 0.55 * t0);
+        for (let h = 0; h < Math.round(2 * hang); h++) { // hanging curtain
+          const down = v3.norm(v3.add(v3.add([0, -1, 0], v3.mul(way, rng.range(0.1, 0.5))), v3.mul(side, rng.range(-0.35, 0.35))));
+          const hl = rng.range(0.45, 0.95) * (0.45 + 0.75 * (1 - share)) * (1 - 0.4 * t0) * 0.5 * k;
+          add(v3.add(v3.add(v3.lerp(a, bpos, rng()), v3.mul(side, halfWide * rng.range(-0.8, 0.8))), v3.mul(down, hl)), i);
+        }
+        if (q > 1 || share < 0.7) for (const hand of [-1, 1]) { // sprays slanting forward to either side, hanging a little
+          const sw = v3.norm(v3.add(v3.add(v3.mul(way, 0.75), v3.mul(side, hand * 0.85)), [0, -rng.range(0.25, 0.6), 0]));
+          add(v3.add(a, v3.mul(sw, halfWide * rng.range(1.5, 2.3))), i);
+        }
+        prev = i;
+      }
+    }
+  }
+  for (let n = 0; n < 4; n++) add(v3.add(top, v3.mul(v3.norm(v3.add([0, 1, 0], v3.mul([rng.signed(), rng.signed(), rng.signed()], 0.35))), 0.4 * k)), stem[segs]); // leader sprays
+  return nodes;
+}
+
 // trellis lattice as bark-like geometry (rigid: zero wind weights)
 function trellisMesh(tr, lod = 0) {
   const P = [], N = [], U = [], W = [], C = [], I = [], r = tr.radius ?? 0.02, seg = lod >= 2 ? 4 : 6;
@@ -408,7 +1272,7 @@ function interpolateLeaves(L, amount, seed = 1) {
   for (let c = 0; c < nCards; c++) for (let v = 0; v < stride; v++) for (let q = 0; q < 3; q++) cen[c * 3 + q] += L.position[(c * stride + v) * 3 + q] / stride;
   const cell = 0.25, grid = new Map(), key = (x, y, z) => `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`;
   for (let c = 0; c < nCards; c++) { const k = key(cen[c * 3], cen[c * 3 + 1], cen[c * 3 + 2]); (grid.get(k) || grid.set(k, []).get(k)).push(c); }
-  const P = Array.from(L.position), N = Array.from(L.normal), U = Array.from(L.uv), W = Array.from(L.wind), Cc = Array.from(L.color), I = Array.from(L.index);
+  const P = Array.from(L.position), N = Array.from(L.normal), U = Array.from(L.uv), W = Array.from(L.wind), Cc = Array.from(L.color), I = Array.from(L.index), E = L.elem ? Array.from(L.elem) : null;
   for (let n = 0; n < add; n++) {
     const i = Math.floor(rng() * nCards), cx = cen[i * 3], cy = cen[i * 3 + 1], cz = cen[i * 3 + 2];
     let j = -1, bd = 1e9;
@@ -423,12 +1287,62 @@ function interpolateLeaves(L, amount, seed = 1) {
       U.push(U[(i * stride + v) * 2], U[(i * stride + v) * 2 + 1]);
       for (let q = 0; q < 4; q++) W.push(W[(i * stride + v) * 4 + q]);
       for (let q = 0; q < 3; q++) Cc.push(Cc[o + q] * 0.88); // interpolated leaves sit inside → a touch darker
+      if (E) E.push(E[i * stride + v]);
     }
     const first = Math.min(...Array.from({ length: ipc }, (_, k) => L.index[i * ipc + k]));
     for (let k = 0; k < ipc; k++) I.push(L.index[i * ipc + k] - first + base);
   }
-  return { ...L, position: new Float32Array(P), normal: new Float32Array(N), uv: new Float32Array(U), wind: new Float32Array(W), color: new Float32Array(Cc), index: new Uint32Array(I) };
+  return { ...L, position: new Float32Array(P), normal: new Float32Array(N), uv: new Float32Array(U), wind: new Float32Array(W), color: new Float32Array(Cc), index: new Uint32Array(I), ...(E ? { elem: new Float32Array(E) } : {}) };
 }
+const ss01 = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+// ---------- thick trunks (v16) ----------
+// p.trunk = { form: 'oak' | 'baobab' | 'buttress' | 'gnarled', radius (m), flare, lobes, depth, lobeH (m), twist,
+// lumps, limb, segs }. The trunk radius is set, not grown (the pipe model makes a thin trunk for a sparse crown):
+// a profile up the trunk (flared foot, bottle swell, taper) × a cross-section shape (root buttresses / plank fins,
+// twisting lobes and grooves, burls). Main limbs are thickened by `limb` toward their base, capped under the trunk.
+function trunkForm(tk, seed) {
+  if (!tk || !tk.form || tk.form === 'none') return null;
+  const rng = makeRng(seed * 97 + 5), R = tk.radius ?? 0.6, form = tk.form;
+  const n = Math.max(0, Math.round(tk.lobes ?? (form === 'buttress' ? 7 : form === 'gnarled' ? 4 : 5)));
+  const depth = tk.depth ?? (form === 'buttress' ? 2.4 : form === 'gnarled' ? 0.5 : form === 'oak' ? 0.55 : 0);
+  const lobeH = tk.lobeH ?? (form === 'buttress' ? 4.5 : 1.2), lumps = tk.lumps ?? 0.06, twist = tk.twist ?? 0, flare = tk.flare ?? 0.6;
+  const fins = [...Array(n)].map((_, k) => ({ a: (2 * Math.PI * (k + rng.range(-0.3, 0.3))) / Math.max(1, n), h: rng.range(0.55, 1.05), w: rng.range(0.7, 1.3), c: rng.range(-0.25, 0.25) }));
+  const ph = [rng() * 6.28, rng() * 6.28, rng() * 6.28, rng() * 6.28];
+  const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  // radius up the trunk (y: height, top: where the crown starts)
+  const radius = (y, top) => {
+    const tb = Math.max(0, y) / Math.max(0.5, top), foot = Math.pow(Math.max(0, 1 - y / Math.max(0.3, lobeH * 0.6)), 2);
+    let k = 1 + flare * foot;
+    if (form === 'baobab') k *= (0.72 + 0.48 * Math.pow(Math.sin(Math.PI * Math.min(1, 0.12 + tb * 0.92)), 0.7)) * (1 - 0.5 * sm(0.78, 1.05, tb));
+    else if (form === 'buttress') k *= 1 - 0.3 * sm(0, 1, tb);
+    else k *= 1 - 0.32 * sm(0, 1, tb);
+    return R * k;
+  };
+  // cross-section multiplier at height y, angle a
+  const shape = (y, a) => {
+    let k = 1;
+    if (form === 'buttress' || form === 'oak') for (const f of fins) {
+      const hh = f.h * lobeH, fall = Math.pow(Math.max(0, 1 - y / hh), form === 'buttress' ? 1.5 : 2.2);
+      if (fall <= 0) continue;
+      const d = wrap(a - f.a - f.c * Math.sin(y * 1.3)), g = Math.pow(Math.max(0, Math.cos(d)), form === 'buttress' ? 60 / f.w : 9 / f.w);
+      k += depth * f.h * fall * g;
+    }
+    if (form === 'gnarled' && n) { const t = Math.pow(0.5 + 0.5 * Math.cos(n * (a - twist * y) + ph[0]), 1.6); k *= 1 + depth * (t - 0.4) * (0.75 + 0.25 * Math.sin(y * 2.1 + ph[1])); }
+    if (form === 'baobab') k *= 1 + 0.05 * Math.cos(7 * a + ph[2] + 0.3 * y) + 0.03 * Math.cos(13 * a + ph[3]);
+    if (lumps) k *= 1 + lumps * (0.5 * Math.sin(3 * a + ph[0] + 1.7 * y) + 0.3 * Math.sin(5 * a + ph[1] - 2.3 * y) + 0.2 * Math.sin(2 * a + ph[2] + 0.9 * y));
+    return Math.max(0.35, k);
+  };
+  // hollow (v17): a cavity opening on one side (angle ph[3]), from 0.25 m up to 0.25 + hollow × 2.2 m: the wall dents
+  // deep inward and is darkened (COLOR_0), reading as a rotten-out hollow without changing the topology
+  const hol = tk.hollow ?? 0, hy0 = 0.25, hy1 = 0.25 + hol * 2.2;
+  const cavity = (y, a) => { if (hol <= 0 || y < hy0 - 0.2 || y > hy1 + 0.2) return 0; const d = Math.abs(wrap(a - ph[3])), ey = Math.abs((y - (hy0 + hy1) / 2) / ((hy1 - hy0) / 2 + 0.1)); return ss01(1, 0.75, Math.hypot(d / (0.45 + 0.35 * hol), ey)); };
+  const shape0 = shape;
+  const shapeH = (y, a) => shape0(y, a) * (1 - 0.82 * cavity(y, a));
+  const mean = form === 'buttress' ? 1 + depth * 0.12 : 1;
+  return { radius, shape: shapeH, cavity, limb: tk.limb ?? 1.6, limbFrac: tk.limbFrac ?? 0, segs: tk.segs ?? (form === 'buttress' ? 44 : 30), mean };
+}
+
 function meshTree(nodes, p, lod = 0) {
   const rng = makeRng(p.seed * 7 + 13);
   const r = computeRadii(nodes, p);
@@ -441,7 +1355,14 @@ function meshTree(nodes, p, lod = 0) {
 
   const segMul = [1, 0.6, 0.4, 0.3][lod] ?? 0.3;
   const simp = ((p.simplify || 4) * ([1, 2.5, 5, 8][lod] ?? 8) * Math.PI) / 180;
-  const cullR = p.twigRadius * ([0, 1.25, 2.0, 3.0][lod] ?? 3.0);
+  const cullR = p.twigRadius * ([p.cullTwigs ?? 0, 1.25, 2.0, 3.0][lod] ?? 3.0) * (p.canopy === 'clumps' || p.canopy === 'anime' ? 3 : 1); // clumped canopies hide the fine twigs
+  const tf = trunkForm(p.trunk, p.seed), finalR = new Float32Array(nodes.length);
+  // v17: deadwood (dead limbs broken off part-way: no leaves, grey wood, nothing beyond the break), bark darkening
+  // (hollows, dead wood) and the trunk's rings, kept for the ivy to climb on
+  const drng = makeRng(p.seed * 5 + 3), removed = new Uint8Array(nodes.length), dead = new Uint8Array(nodes.length);
+  const darkRanges = [], darkV = [];
+  let trunkRings = null;
+  const markSub = (n0) => { const st = [n0]; while (st.length) { const n = st.pop(); removed[n] = 1; for (const c of nodes[n].children) st.push(c); } };
   const rootR = r[0];
   const info = new Array(nodes.length); // {g, phase, level}
   const levelK = [0, 0.6, 0.3, 0.15];
@@ -450,7 +1371,39 @@ function meshTree(nodes, p, lod = 0) {
   let tris = 0, chainCount = 0;
   // chains are produced parent-first (stack pop order guarantees parent node info exists before child chain)
   chains.sort((a, b) => a.level - b.level);
-  for (const ch of chains) {
+  // v19: every chain is a wind element (Pivot Painter): pivot = where it leaves its parent, x = toward its tip,
+  // extent = its length, parent = the chain it grows from. Ids are fixed by the full chain list, so all LODs agree.
+  const nodeChain = new Int32Array(nodes.length).fill(-1);
+  chains.forEach((c, ci) => { for (const n of c.nodes) nodeChain[n] = ci; });
+  const pivots = chains.map((c, ci) => {
+    const ids = c.parentNode >= 0 ? [c.parentNode, ...c.nodes] : c.nodes, a = nodes[ids[0]].pos, b = nodes[ids[ids.length - 1]].pos;
+    let ext = 0; for (let i = 1; i < ids.length; i++) ext += v3.dist(nodes[ids[i]].pos, nodes[ids[i - 1]].pos);
+    const par = c.parentNode >= 0 ? nodeChain[c.parentNode] : -1;
+    return { pivot: a.slice(), x: ext > 1e-6 ? v3.norm(v3.sub(b, a)) : [0, 1, 0], extent: Math.max(1e-3, ext), parent: par < 0 ? ci : par, level: c.level };
+  });
+  const skeleton = [], cuts = []; // LOD-final centrelines (collision); sawn ends (props)
+  // density-AO occluders come from the growth graph, not this LOD's mesh, so every LOD gets the same shading:
+  // each wood segment (silhouette area 2r × length) and each leaf-bearing node (its expected leaf area at LOD0)
+  const aoSamples = [];
+  if ((p.aoMode ?? 'density') === 'density') {
+    const s0 = p.leafSize ?? 0.3, la = s0 * s0 * (p.leafAspect ?? 1) * (p.crossedCards ? 1.4 : 1) * 0.5;
+    for (let i = 1; i < nodes.length; i++) {
+      const n = nodes[i], q = nodes[n.parent].pos, rr = (r[i] + r[n.parent]) * 0.5 * (tf && nodeChain[i] >= 0 && chains[nodeChain[i]].level === 0 ? 2 : 1);
+      aoSamples.push((n.pos[0] + q[0]) / 2, (n.pos[1] + q[1]) / 2, (n.pos[2] + q[2]) / 2, 2 * rr * v3.dist(n.pos, q));
+      if (p.leaves && !n.stem && ((!n.children.length || n.leaf) || r[i] < p.leafMaxRadius) && !(p.cardsAtTips && n.children.length)) {
+        const k = Math.min(1, (p.leafDensity ?? 0.5) * (!n.children.length ? 1.6 : 1)) * (n.leafN ?? Math.max(1, Math.round(p.leavesPerNode || 1)));
+        aoSamples.push(n.pos[0], n.pos[1] + s0 * 0.4, n.pos[2], la * k);
+      }
+    }
+  }
+  // v19.11 joined limbs (limbweld.js): at LOD0–1 side limbs grow out of a hole left in the parent instead of
+  // overlapping it. Pass 1 prepares every chain's centreline as before; pass 2 meshes parent-first, so each parent
+  // gets the rings its limbs' joints need, and each limb is joined to a parent that is already meshed.
+  const weldOn = (p.weldLimbs ?? true) && lod <= 1;
+  const weldMinR = (p.weldMin ?? 1) * (lod === 0 ? Math.max(2 * p.twigRadius, 0.055 * rootR, 0.0018 * H) : Math.max(3.2 * p.twigRadius, 0.11 * rootR, 0.008 * H)); // joints worth their rings
+  const prep = new Array(chains.length);
+  for (let ci = 0; ci < chains.length; ci++) {
+    const ch = chains[ci];
     const par = ch.parentNode >= 0 ? info[ch.parentNode] : null;
     const gAttach = par ? par.g : 0;
     const phase = par ? (ch.level === 1 ? rng() : (par.phase + rng.signed() * 0.12 + 1) % 1) : 0;
@@ -465,6 +1418,13 @@ function meshTree(nodes, p, lod = 0) {
       info[id] = { g: ch.level === 0 ? 0 : Math.min(1, gAttach + t * k), phase, level: ch.level };
     });
     if (ch.level > 0 && r[ch.nodes[0]] < cullR) continue;
+    if (ch.parentNode >= 0 && (removed[ch.parentNode] || dead[ch.parentNode])) { for (const id of ch.nodes) markSub(id); continue; }
+    let isDead = false;
+    if ((p.deadwood ?? 0) > 0 && ch.level >= 1 && ch.level <= 2 && ch.parentNode > 0 && drng() < p.deadwood * (ch.level === 1 ? 1 : 0.6)) {
+      const cut = Math.max(1, Math.floor((ids.length - 1) * drng.range(0.25, 0.7)));
+      for (let i = cut + 1; i < ids.length; i++) markSub(ids[i]);
+      ids.length = cut + 1; for (let i = 1; i < ids.length; i++) dead[ids[i]] = 1; isDead = true;
+    }
     // simplify: keep ends, branching points, bends
     const keep = [];
     let skipped = 0;
@@ -478,26 +1438,145 @@ function meshTree(nodes, p, lod = 0) {
       const branching = nodes[id].children.length > 1;
       if (ang > simp || skipped >= (lod ? 8 : 4) || (branching && lod === 0) || (ch.level === 0 && nodes[id].pos[1] < H * 0.08)) { keep.push(i); skipped = 0; } else skipped++;
     }
-    const pts = [], rad = [], attr = [];
-    for (const i of keep) {
+    const trunk = tf && (ch.level === 0 || ch.parentNode === 0); // thick-trunk chains (incl. extra stems from the root)
+    let top = H; // where the crown starts on a trunk chain: its first branching node
+    if (trunk) for (const id of ch.nodes) if (nodes[id].children.length > 1 && nodes[id].pos[1] > 0.4) { top = nodes[id].pos[1]; break; }
+    let pts = [], rad = [], attr = [];
+    const parentR = ch.parentNode >= 0 ? (finalR[ch.parentNode] || r[ch.parentNode]) : 0;
+    keep.forEach((i, kk) => {
       const id = ids[i];
       let rr = (ch.parentNode >= 0 && i === 0) ? r[ch.nodes[0]] : r[id];
       const y = nodes[id].pos[1];
-      if (ch.level === 0) rr *= 1 + (p.flare || 0) * Math.pow(Math.max(0, 1 - y / (0.18 * H)), 2);
+      if (trunk) rr = Math.max(rr, y <= top ? tf.radius(y, top) : tf.radius(top, top) * Math.exp(-(y - top) / Math.max(0.6, 0.12 * H)));
+      else if (ch.level === 0) rr *= 1 + (p.flare || 0) * Math.pow(Math.max(0, 1 - y / (0.18 * H)), 2);
+      else if (tf && ch.parentNode >= 0) { // main limbs: thicker toward the base, never thicker than 0.8 × where they leave
+        const t = keep.length > 1 ? kk / (keep.length - 1) : 0;
+        const pr = parentR || rr;
+        rr *= 1 + (tf.limb - 1) * Math.pow(1 - t, 1.2) * (ch.level === 1 ? 1 : 0.45);
+        if (ch.level === 1 && tf.limbFrac) rr = Math.max(rr, tf.limbFrac * pr * Math.pow(1 - t, 1.3)); // limbs start as a share of the trunk
+        rr = Math.min(rr, 0.8 * pr);
+      }
+      if (!(ch.parentNode >= 0 && i === 0)) rr *= (ch.level === 0 || trunk) ? (p.trunkScale ?? 1) : Math.max(p.twigRadius / Math.max(1e-5, rr), (p.branchScale ?? 1) * (ch.level === 1 ? Math.sqrt(p.trunkScale ?? 1) : 1)); // v19 thickness controls (main limbs follow the trunk part-way)
+      if (!(ch.parentNode >= 0 && i === 0)) finalR[id] = rr; // the joint node belongs to the parent chain
       pts.push(nodes[id].pos);
       rad.push(rr);
       const inf = info[id] || { g: gAttach };
       attr.push([Math.min(ch.level, 3) / 3, inf.g, phase]);
+    });
+    // v17 limb collar: where a limb leaves a thicker parent it swells into it (bark collar), over extra rings near
+    // the joint, instead of poking out of the parent as a plain tube
+    // v19 smooth stems (AMD's Hermite-spline stems): where a chain turns more than 12° at a point, add Catmull-Rom
+    // points around it (2 per kinked segment at LOD0, 1 at LOD1) — gnarled limbs bend instead of kinking; straight
+    // stretches get nothing, so it costs little
+    if ((p.splineStems ?? (p.mode === 'rec' || p.mode === 'wp')) && lod === 0 && !trunk && ch.level <= 2 && pts.length > 2) {
+      const P2 = [pts[0]], R2 = [rad[0]], A2 = [attr[0]], nIns = 1;
+      const turn = (i) => i <= 0 || i >= pts.length - 1 ? 0 : Math.acos(Math.max(-1, Math.min(1, v3.dot(v3.norm(v3.sub(pts[i], pts[i - 1])), v3.norm(v3.sub(pts[i + 1], pts[i]))))));
+      for (let i = 0; i < pts.length - 1; i++) {
+        if (Math.max(turn(i), turn(i + 1)) > 0.45 && v3.dist(pts[i], pts[i + 1]) > 6 * rad[i]) { // only long, sharply bent pieces
+          const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
+          for (let k = 1; k <= nIns; k++) { const t = k / (nIns + 1), t2 = t * t, t3 = t2 * t; P2.push([0, 1, 2].map((c) => 0.5 * (2 * p1[c] + (-p0[c] + p2[c]) * t + (2 * p0[c] - 5 * p1[c] + 4 * p2[c] - p3[c]) * t2 + (-p0[c] + 3 * p1[c] - 3 * p2[c] + p3[c]) * t3))); R2.push(rad[i] + (rad[i + 1] - rad[i]) * t); A2.push(attr[i]); }
+        }
+        P2.push(pts[i + 1]); R2.push(rad[i + 1]); A2.push(attr[i + 1]);
+      }
+      pts = P2; rad = R2; attr = A2;
     }
-    if (ch.level === 0) { pts.unshift(v3.add(pts[0], [0, -0.08, 0])); rad.unshift(rad[0]); attr.unshift(attr[0]); }
-    rad[rad.length - 1] *= 0.35;
+    // the centreline a joined limb uses (no collar: the joint's band and smoothing take its place)
+    const wb = weldOn && !trunk && ch.parentNode > 0 && ch.level > 0 && pts.length > 1 ? { pts: pts.slice(), rad: rad.slice(), attr: attr.slice() } : null;
+    const collar = p.collar ?? 0.7;
+    if (!trunk && ch.parentNode >= 0 && collar > 0 && lod < 3 && rad.length > 1) {
+      const pr = parentR, rb = rad[Math.min(1, rad.length - 1)];
+      if (pr > rb * 1.25 && rb > p.twigRadius * 2.5) {
+        const reach = pr + 2.5 * rb, P2 = [pts[0]], R2 = [rad[0]], A2 = [attr[0]];
+        let d0 = 0;
+        for (let i = 1; i < pts.length; i++) {
+          const L = v3.dist(pts[i - 1], pts[i]);
+          if (d0 < reach) for (const D of [0.55 * pr, pr, pr + 0.6 * rb, pr + 1.4 * rb, reach]) { const t = (D - d0) / L; if (t > 0.02 && t < 0.98) { P2.push(v3.lerp(pts[i - 1], pts[i], t)); R2.push(rad[i - 1] + (rad[i] - rad[i - 1]) * t); A2.push(attr[i - 1]); } }
+          d0 += L; P2.push(pts[i]); R2.push(rad[i]); A2.push(attr[i]);
+        }
+        let d = 0;
+        for (let i = 0; i < P2.length; i++) {
+          if (i) d += v3.dist(P2[i - 1], P2[i]);
+          const w = 1 - ss01(pr * 0.9, reach, d), target = Math.min(0.92 * pr, R2[i] * (1 + collar * 1.3));
+          R2[i] += (Math.max(R2[i], target) - R2[i]) * w;
+        }
+        pts = P2; rad = R2; attr = A2;
+      }
+    }
+    if ((ch.level === 0 || trunk) && p.flatCut !== 'both') { pts.unshift(v3.add(pts[0], [0, trunk ? -0.25 : -0.08, 0])); rad.unshift(rad[0]); attr.unshift(attr[0]); }
+    if (!(p.flatCut && (ch.level === 0 || trunk || nodes[ch.nodes[ch.nodes.length - 1]].cut))) { rad[rad.length - 1] *= isDead ? 0.8 : 0.35; if (wb) wb.rad[wb.rad.length - 1] *= isDead ? 0.8 : 0.35; } // broken stubs end blunt (v19 props: sawn ends stay full)
+    if (trunk) { // finer rings up a shaped trunk (fins, lobes, swell need them)
+      const step = Math.max(0.06, Math.min(0.5, H / 70)) * ([1, 1.8, 3, 4][lod] ?? 4), P2 = [], R2 = [], A2 = [];
+      for (let i = 0; i < pts.length; i++) {
+        P2.push(pts[i]); R2.push(rad[i]); A2.push(attr[i]);
+        if (i === pts.length - 1) break;
+        const d = v3.dist(pts[i], pts[i + 1]), m = Math.floor(d / step);
+        for (let q = 1; q < m; q++) { const t = q / m; P2.push(v3.lerp(pts[i], pts[i + 1], t)); R2.push(rad[i] + (rad[i + 1] - rad[i]) * t); A2.push(attr[i]); }
+      }
+      pts = P2; rad = R2; attr = A2;
+    }
+    const dedupe = (o) => { const keepI = [0]; for (let i = 1; i < o.pts.length; i++) if (v3.dist(o.pts[i], o.pts[keepI[keepI.length - 1]]) > 1e-4) keepI.push(i); if (keepI.length < o.pts.length) { o.pts = keepI.map((i) => o.pts[i]); o.rad = keepI.map((i) => o.rad[i]); o.attr = keepI.map((i) => o.attr[i]); } return o; }; // no zero-length pieces (bad normals)
+    ({ pts, rad, attr } = dedupe({ pts, rad, attr }));
+    if (pts.length < 2) continue;
+    if (wb) dedupe(wb);
     const baseSegs = p.radialSegs || 10;
-    const segs = Math.max(3, Math.round(baseSegs * segMul * Math.pow(0.72, Math.min(ch.level, 4)) * Math.max(0.6, Math.min(1.4, Math.sqrt(rad[0] / Math.max(1e-4, rootR)) * 1.6))));
-    const uRep = Math.max(1, Math.round((2 * Math.PI * rad[0]) / texWorld * 2));
-    const before = bark.idx.n;
-    tubeMesh(bark, pts, rad, segs, (i) => attr[i], uRep, texWorld);
+    let segs = Math.max(3, Math.round(baseSegs * segMul * Math.pow(0.72, Math.min(ch.level, 4)) * Math.max(0.6, Math.min(1.4, Math.sqrt(rad[0] / Math.max(1e-4, rootR)) * 1.6))));
+    if (trunk) segs = Math.max(segs, Math.round(tf.segs * segMul));
+    const uRep = Math.max(1, Math.round((2 * Math.PI * rad[0] * (trunk ? tf.mean : 1)) / texWorld * 2));
+    prep[ci] = { pts, rad, attr, segs, uRep, trunk, isDead, wb: wb && wb.pts.length > 1 ? wb : null };
+  }
+  // ----- pass 2: mesh parent-first, joining limbs -----
+  const kidsOf = chains.map(() => []), plans = new Array(chains.length), recs = new Array(chains.length);
+  if (weldOn) chains.forEach((c, ci) => { if (prep[ci]?.wb) { const pc = nodeChain[c.parentNode]; if (pc >= 0 && prep[pc]) kidsOf[pc].push(ci); } });
+  const canon = [], wmap = new Map(), deadQuads = [], jointsAt = [];
+  let welded = 0;
+  for (let ci = 0; ci < chains.length; ci++) {
+    const pr = prep[ci];
+    if (!pr) continue;
+    const ch = chains[ci], { segs, uRep, trunk, isDead } = pr;
+    let { pts, rad, attr } = pr, weld = null;
+    if (plans[ci]) { const P = recs[nodeChain[ch.parentNode]]; if (P) weld = tryWeld(P, plans[ci], pr.wb, bark.pos.a, segs); if (weld) ({ pts, rad, attr } = weld.kid); }
+    const shapeY = trunk ? (y, a) => tf.shape(y, a) : null;
+    if (kidsOf[ci].length) { // plan this chain's limbs on it, and add the rings their joints need
+      const par = { pts, rad, S: arcLen(pts), F: tubeFrames(pts), shape: shapeY, segs, minR: weldMinR }, wants = [], owners = [];
+      for (const k of kidsOf[ci]) { const pl = planLimb(par, prep[k].wb); if (pl) { plans[k] = pl; wants.push(pl.wantLo, pl.wantHi); owners.push(k); } }
+      if (wants.length) { const ins = insertRings(pts, rad, attr, wants); ({ pts, rad, attr } = ins); owners.forEach((k, q) => { plans[k].ringLo = ins.rings[2 * q].ring; plans[k].ringHi = ins.rings[2 * q + 1].ring; }); }
+    }
+    const before = bark.idx.n, v0 = bark.vcount;
+    fillElem(bark, 0);
+    tubeMesh(bark, pts, rad, segs, (i) => attr[i], uRep, texWorld, trunk ? (i, a) => tf.shape(pts[i][1], a) : null);
+    fillElem(bark, ci);
+    if (weldOn) {
+      const row = segs + 1;
+      for (let v = v0; v < bark.vcount; v++) canon.push((v - v0) % row === segs ? v - segs : v); // a ring's last vertex repeats its first
+      if (kidsOf[ci].length) recs[ci] = { pts, rad, shape: shapeY, S: arcLen(pts), F: tubeFrames(pts), segs, row, uRep, v0, idx0: before, n: pts.length, claimed: new Uint8Array((pts.length - 1) * segs) };
+    }
+    if (weld) { // band from the parent's hole to ring 0; the joint's layers are smoothed once every chain is meshed
+      const vd0 = bark.vcount;
+      const bw = bridgeWeld(bark, weld, v0, uRep, texWorld, canon);
+      deadQuads.push(...weld.dead);
+      // light smoothing: edge, fillet row, ring 0 (+ ring 1 if close), and (in smoothWelds) one ring of the parent
+      const g = welded * 8, lim = 0.25 * weld.rc, S = arcLen(pts);
+      for (const e of weld.loop) wmap.set(canon[e.v], { w: 0.35, lim, g });
+      for (const v of bw.row) wmap.set(v, { w: 0.3, lim, g: g + 1 });
+      for (let i = 0; i < pts.length && S[i] <= 0.75 * weld.rc && i < 3; i++) for (let j = 0; j < segs; j++) wmap.set(v0 + i * (segs + 1) + j, { w: i === 0 ? 0.2 : 0.1, lim, g: g + 2 + i });
+      jointsAt.push({ c0: weld.c0, axis: weld.T0, rc: weld.rc, rp: plans[ci].Rp, elem: ci, dups: [vd0, bark.vcount] });
+      welded++;
+    }
+    skeleton.push({ level: ch.level, elem: ci, pts: pts.map((q) => q.slice()), rad: rad.map((x) => x * (trunk ? tf.mean : 1)), trunk: !!trunk, dead: isDead });
+    if (isDead) darkRanges.push([v0, bark.vcount]);
+    if (trunk && tf.cavity) for (let i = 0; i < pts.length; i++) for (let j = 0; j <= segs; j++) { const c = tf.cavity(pts[i][1], (j / segs) * Math.PI * 2); if (c > 0.02) darkV.push(v0 + i * (segs + 1) + j, c); }
+    if (ch.level === 0 && !trunkRings) trunkRings = { v0, segs, pts: pts.slice(), rad: rad.slice() };
+    if (p.flatCut && (ch.level === 0 || trunk || nodes[ch.nodes[ch.nodes.length - 1]].cut)) cuts.push({ v0, segs, n: pts.length, ends: ch.level === 0 && p.flatCut === 'both' ? [0, pts.length - 1] : [pts.length - 1] });
     tris += (bark.idx.n - before) / 3;
     chainCount++;
+  }
+  if (deadQuads.length) { // drop the parent quads under the joined limbs, then round the joints
+    const I = bark.idx.a, dead = new Uint8Array(bark.idx.n / 3);
+    for (const o of deadQuads) { dead[o / 3] = 1; dead[o / 3 + 1] = 1; }
+    let w = 0;
+    for (let t = 0; t < dead.length; t++) if (!dead[t]) { I[w++] = I[t * 3]; I[w++] = I[t * 3 + 1]; I[w++] = I[t * 3 + 2]; }
+    tris -= (bark.idx.n - w) / 3; bark.idx.n = w;
+    smoothWelds(bark, canon, wmap, bark.idx.n, p.weldSmooth ?? 2);
   }
 
   // ----- leaves: cards grow from twigs (phyllotaxis), atlas variants, optional hanging strands -----
@@ -516,22 +1595,24 @@ function meshTree(nodes, p, lod = 0) {
   if (p.leaves) {
     for (let i = 1; i < nodes.length; i++) {
       const n = nodes[i];
-      if (n.stem) continue;
+      if (n.stem || removed[i] || dead[i]) continue;
       const terminal = !n.children.length || n.leaf;
       const twig = r[i] < p.leafMaxRadius;
-      if (!(terminal || twig)) continue;
+      if (!(terminal || twig) || (p.cardsAtTips && !terminal)) continue;
       const par = nodes[n.parent] || n;
       const t = v3.norm(v3.sub(n.pos, par.pos));
       const out = v3.norm(v3.sub(n.pos, cc));
       const inf = info[i] || { g: 1, phase: rng() };
       const basePerp = v3.perp(t);
-      for (let k = 0; k < per; k++) {
+      const perN = n.leafN ?? per;
+      for (let k = 0; k < perN; k++) {
         if (rng() > p.leafDensity * densMul * (terminal ? 1.6 : 1)) continue;
         const s = p.leafSize * rng.range(0.75, 1.25) * sizeMul, w = s * aspect;
-        const side = v3.rot(basePerp, t, i * GOLD + (k * Math.PI * 2) / per + rng.signed() * 0.3);
+        const side = v3.rot(basePerp, t, i * GOLD + (k * Math.PI * 2) / perN + rng.signed() * 0.3);
         let up;
         if (p.leafHang) up = v3.norm(v3.add([0, -1, 0], v3.mul(side, 0.12 + rng() * 0.15)));
         else up = v3.norm(v3.add(v3.add(v3.mul(t, Math.cos(leafAng)), v3.mul(side, Math.sin(leafAng))), [rng.signed() * 0.15, -(p.leafDroop || 0) + rng.signed() * 0.1, rng.signed() * 0.15]));
+        if (p.cardOut) up = v3.norm(v3.lerp(up, v3.norm(v3.add(out, [0, 0.35, 0])), p.cardOut)); // branch cards: spread over the crown surface, pointing out
         const want = v3.norm(v3.lerp([0, 1, 0], out, 0.55));
         let right = v3.cross(up, want); if (v3.len(right) < 1e-3) right = v3.perp(up);
         right = v3.norm(v3.rot(v3.norm(right), up, rng.signed() * 0.5));
@@ -561,28 +1642,120 @@ function meshTree(nodes, p, lod = 0) {
             leaves.vcount++;
           }
           leaves.idx.push(base, base + 1, base + 2, base + 2, base + 1, base + 3);
+          fillElem(leaves, Math.max(0, nodeChain[i]));
           leafVar.push([rng.signed() * (p.leafTintVar ?? 0.25), rng.range(0.88, 1.08), flower]);
         }
         cards++;
       }
     }
   }
+  // ----- surface roots (v17; v19 branching, after MTree's RootsFunction): roots run out from the foot, half sunk
+  // and pulled to the ground, wandering, and split into thinner side roots (`rootSplits`), rigid -----
+  const nRoots = Math.round((p.roots ?? 0) * ([1, 0.75, 0.5, 0.5][lod] ?? 0.5));
+  if (nRoots > 0 && trunkRings) {
+    const rr0 = (tf ? tf.radius(0, H) : trunkRings.rad[1] || 0.1) * 0.42, reach = p.rootReach ?? 2.5, rrng = makeRng(p.seed * 11 + 9);
+    const splits = (p.rootSplits ?? 0.6) * (lod >= 2 ? 0.4 : 1), stepL = 0.25 * ([1, 1.6, 2.4, 3][lod] ?? 3);
+    const root = (start, a, len, R0, depth) => {
+      const n = Math.max(3, Math.round(len / stepL)), pts = [start], rad = [R0];
+      let ang = a, y = start[1];
+      for (let i = 1; i <= n; i++) {
+        const t = i / n, R = R0 * Math.pow(1 - t, 1.3) + 0.01;
+        ang += rrng.signed() * 0.14;
+        y += (R * 0.25 - y) * 0.45; // ground attraction: settle to a quarter of the radius above the soil (rest sunk)
+        const q = pts[i - 1], L = len / n;
+        pts.push([q[0] + Math.cos(ang) * L, y + 0.03 * Math.sin(t * 9 + depth * 2 + a), q[2] + Math.sin(ang) * L]); rad.push(R);
+        if (depth < 2 && i > 1 && i < n - 1 && rrng() < splits / n * 2.2) { // side root
+          const side = rrng() < 0.5 ? -1 : 1;
+          root(pts[i], ang + side * rrng.range(0.45, 0.95), len * (1 - t) * rrng.range(0.45, 0.75), R * 0.72, depth + 1);
+        }
+      }
+      const segs = Math.max(4, Math.round(10 * segMul * (depth ? 0.7 : 1)));
+      const b = bark.idx.n;
+      tubeMesh(bark, pts, rad, segs, () => [0, 0, 0], Math.max(1, Math.round((2 * Math.PI * R0) / texWorld * 2)), texWorld);
+      tris += (bark.idx.n - b) / 3;
+    };
+    for (let k = 0; k < nRoots; k++) {
+      const a0 = (2 * Math.PI * (k + rrng.range(-0.3, 0.3))) / nRoots, len = reach * rrng.range(0.6, 1.1);
+      root([Math.cos(a0) * rr0 * 0.3, rr0 * 0.6, Math.sin(a0) * rr0 * 0.3], a0, len + rr0 * 1.2, rr0, 0);
+    }
+  }
+  // ----- ivy climbing the trunk (v17): vines walk over the trunk's own surface rings -----
+  let ivyOut = null;
+  if (p.ivy?.on && trunkRings && lod < 3) {
+    const T = trunkRings, row = T.segs + 1, PA = bark.pos.a, NA = bark.nrm.a, nR = T.pts.length;
+    const surf = (u, y) => {
+      let i = 0; while (i < nR - 2 && T.pts[i + 1][1] < y) i++;
+      const y0 = T.pts[i][1], y1 = T.pts[i + 1][1], f = Math.max(0, Math.min(1, (y - y0) / Math.max(1e-4, y1 - y0)));
+      const at = (ri) => { const c = T.pts[ri]; let best = 0, bd = 9; for (let j = 0; j < T.segs; j++) { const q = (T.v0 + ri * row + j) * 3, d = Math.abs(Math.atan2(Math.sin(Math.atan2(PA[q + 2] - c[2], PA[q] - c[0]) - u), Math.cos(Math.atan2(PA[q + 2] - c[2], PA[q] - c[0]) - u))); if (d < bd) { bd = d; best = j; } } return (T.v0 + ri * row + best) * 3; };
+      const qa = at(i), qb = at(i + 1), pos = [0, 1, 2].map((k) => PA[qa + k] + (PA[qb + k] - PA[qa + k]) * f), n = v3.norm([0, 1, 2].map((k) => NA[qa + k] + (NA[qb + k] - NA[qa + k]) * f));
+      return { pos: v3.add(pos, v3.mul(n, 0.02)), n };
+    };
+    const topY = Math.min(T.pts[nR - 1][1], (p.ivy.height ?? 0.6) * H);
+    const iv = growIvy(surf, { seed: p.seed, vines: p.ivy.vines ?? 6, height: topY, y0: 0.02, uWrap: Math.PI * 2, du: (y) => 1 / Math.max(0.15, (tf ? tf.radius(y, H) : 0.3)), density: p.ivy.density ?? 22, leafSize: p.ivy.leafSize ?? 0.16, lod });
+    for (const st of iv.stems) { const b = bark.idx.n; tubeMesh(bark, st.pts, st.pts.map((_, k) => st.r * (1 - 0.6 * k / st.pts.length)), 4, () => [0, 0, 0], 1, texWorld); tris += (bark.idx.n - b) / 3; }
+    ivyOut = newOut(); ivyLeafQuads(ivyOut, iv.leaves, H, 0.3);
+  }
+  // v19 props: sawn ends get a flat cap (own part, ring texture): a fan over the end ring of the tube
+  let cut = null;
+  if (cuts.length) {
+    const PA = bark.pos.a, C = newOut();
+    for (const c of cuts) for (const e of c.ends) {
+      const row = c.segs + 1, ring = []; let cx = 0, cy = 0, cz = 0;
+      for (let j = 0; j < c.segs; j++) { const q = (c.v0 + e * row + j) * 3; ring.push([PA[q], PA[q + 1], PA[q + 2]]); cx += PA[q]; cy += PA[q + 1]; cz += PA[q + 2]; }
+      const cen = [cx / c.segs, cy / c.segs, cz / c.segs], a = ring[0], b = ring[Math.floor(c.segs / 4)];
+      let nrm = v3.norm(v3.cross(v3.sub(a, cen), v3.sub(b, cen))); const along = e === 0 ? -1 : 1, prev = (c.v0 + (e === 0 ? row : (e - 1) * row)) * 3;
+      if (v3.dot(nrm, v3.sub(cen, [PA[prev], PA[prev + 1], PA[prev + 2]])) < 0) nrm = v3.mul(nrm, -1);
+      let Rm = 0; for (const q of ring) Rm = Math.max(Rm, v3.dist(q, cen));
+      const ex = v3.norm(v3.sub(a, cen)), ey = v3.cross(nrm, ex), base = C.vcount;
+      const pushV = (q) => { C.pos.push(...q); C.nrm.push(...nrm); const d = v3.sub(q, cen); C.uv.push(0.5 + v3.dot(d, ex) / (2.1 * Rm), 0.5 + v3.dot(d, ey) / (2.1 * Rm)); C.wind.push(0, 0, 0, 0); C.vcount++; };
+      pushV(cen); for (const q of ring) pushV(q);
+      for (let j = 0; j < c.segs; j++) { const i0 = base + 1 + j, i1 = base + 1 + ((j + 1) % c.segs); if (along > 0) C.idx.push(base, i0, i1); else C.idx.push(base, i1, i0); }
+    }
+    cut = finish(C, H); cut.color = new Float32Array(cut.position.length).fill(1);
+    // wind order check: flip if the fan faces inward
+    for (let t = 0; t < cut.index.length; t += 3) { const [i, j, k] = [cut.index[t], cut.index[t + 1], cut.index[t + 2]], P = cut.position, pa = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]], fn = v3.cross(v3.sub([P[j * 3], P[j * 3 + 1], P[j * 3 + 2]], pa), v3.sub([P[k * 3], P[k * 3 + 1], P[k * 3 + 2]], pa)); if (v3.dot(fn, [cut.normal[i * 3], cut.normal[i * 3 + 1], cut.normal[i * 3 + 2]]) < 0) { cut.index[t + 1] = k; cut.index[t + 2] = j; } }
+  }
   const barkOut = finish(bark, H);
+  barkOut.dark = { ranges: darkRanges, verts: darkV };
   const leafOut = finish(leaves, H);
   leafOut.cardStride = stride;
-  bakeColors(barkOut, leafOut, leafVar, p, H);
+  bakeColors(barkOut, leafOut, leafVar, p, H, aoSamples);
   const fill = (p.leafFill ?? 0) * (lod === 0 ? 1 : lod === 1 ? 0.5 : 0);
   const leavesF = fill > 0 ? Object.assign(interpolateLeaves(leafOut, fill, p.seed), { cardStride: stride }) : leafOut;
   if (fill > 0) cards = Math.floor(leavesF.position.length / 3 / stride);
+  let ivy = null;
+  if (ivyOut && ivyOut.vcount) { ivy = finish(ivyOut, H); const n = ivy.position.length / 3, c = new Float32Array(n * 3), ir = makeRng(p.seed + 77); for (let q = 0; q < n / 4; q++) { const k = ir.range(0.72, 1.0), t = ir.signed() * 0.08; for (let v = 0; v < 4; v++) { const o = (q * 4 + v) * 3; c[o] = Math.min(1, k * (1 + t)); c[o + 1] = k; c[o + 2] = Math.min(1, k * (1 - t)); } } ivy.color = c; ivy.cardStride = 4; }
   return {
-    bark: barkOut, leaves: leavesF, height: H, crownCenter: cc,
-    stats: { nodes: nodes.length, chains: chainCount, barkTris: tris, leafCards: cards, leafTris: leaves.idx.n / 3 },
+    bark: barkOut, leaves: leavesF, height: H, crownCenter: cc, ivy, skeleton, pivots, cut, jointsAt,
+    stats: { nodes: nodes.length, chains: chainCount, barkTris: tris, joints: welded, leafCards: cards, leafTris: leaves.idx.n / 3 },
   };
 }
 
-// Baked vertex colour (COLOR_0): ambient occlusion from depth inside the crown + per-card tint variation.
-function bakeColors(bark, leaves, leafVar, p, H) {
-  const ao = p.ao ?? 0.75;
+// v19 density AO (after MTree's density ambient occlusion): occluders are point samples — every leaf card (weight =
+// its area) and every wood segment (weight = its silhouette area). A point's occlusion sums, over samples within R,
+// weight × clamp(n·dir + 0.5) × e^(−d / (R/2)) / d²: roughly the solid angle of what sits in front of its normal,
+// fading with distance. Real crotches, dense crown cores and the shade under big limbs, instead of an ellipsoid guess.
+function occlusionField(S, R, soft = 0.17) {
+  const s2 = soft * soft, cell = R, grid = new Map(), key = (i, j, k) => ((i * 73856093) ^ (j * 19349663) ^ (k * 83492791)) | 0, lam = R * 0.5, R2 = R * R;
+  for (let s = 0; s < S.length; s += 4) { const k = key(Math.floor(S[s] / cell), Math.floor(S[s + 1] / cell), Math.floor(S[s + 2] / cell)); let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(s); }
+  return (x, y, z, nx, ny, nz) => {
+    let occ = 0; const ci = Math.floor(x / cell), cj = Math.floor(y / cell), ck = Math.floor(z / cell);
+    for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) for (let dk = -1; dk <= 1; dk++) {
+      const a = grid.get(key(ci + di, cj + dj, ck + dk)); if (!a) continue;
+      for (let q = 0; q < a.length; q++) {
+        const s = a[q], dx = S[s] - x, dy = S[s + 1] - y, dz = S[s + 2] - z, d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 > R2 || d2 < 1e-6) continue;
+        const d = Math.sqrt(d2), c = (nx * dx + ny * dy + nz * dz) / d + 0.5;
+        if (c > 0) occ += S[s + 3] * Math.min(1.5, c) * Math.exp(-d / lam) / (d2 + s2);
+      }
+    }
+    return occ;
+  };
+}
+// Baked vertex colour (COLOR_0): ambient occlusion (density AO, v19; or depth inside the crown ellipsoid with
+// aoMode 'crown') + per-card tint variation.
+function bakeColors(bark, leaves, leafVar, p, H, woodSamples = []) {
+  const ao = p.ao ?? 0.75, dens = (p.aoMode ?? 'density') === 'density';
   const L = leaves.position;
   let mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < L.length; i += 3) for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], L[i + k]); mx[k] = Math.max(mx[k], L[i + k]); }
@@ -592,23 +1765,43 @@ function bakeColors(bark, leaves, leafVar, p, H) {
   const depth = (x, y, z) => Math.hypot((x - c[0]) / e[0], (y - c[1]) / e[1], (z - c[2]) / e[2]); // 0 centre .. ~1 crown surface
   const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   const lc = new Float32Array(L.length);
+  // density AO: occluder samples = leaf cards + wood; evaluated once per card (at its centre, its own card excluded)
+  let field = null, cardOcc = null;
+  const AOK = p.aoDensityK ?? 0.14;
+  if (dens && woodSamples.length) {
+    const LN = leaves.normal, nq = Math.floor(L.length / 12);
+    const R = Math.max(0.5, Math.min(3, 0.3 * (has ? Math.max(...e) : H * 0.4)));
+    field = occlusionField(woodSamples, R, Math.max(0.08, (p.leafSize ?? 0.3) * 0.6));
+    cardOcc = new Float32Array(nq);
+    for (let q = 0; q < nq; q++) { const o = q * 12; let nx = 0, ny = 0, nz = 0; for (let v = 0; v < 4; v++) { nx += LN[o + v * 3]; ny += LN[o + v * 3 + 1]; nz += LN[o + v * 3 + 2]; } const l = Math.hypot(nx, ny, nz) || 1; cardOcc[q] = Math.exp(-AOK * field((L[o] + L[o + 3] + L[o + 6] + L[o + 9]) / 4, (L[o + 1] + L[o + 4] + L[o + 7] + L[o + 10]) / 4, (L[o + 2] + L[o + 5] + L[o + 8] + L[o + 11]) / 4, nx / l, ny / l, nz / l)); }
+  }
   for (let v = 0; v < L.length / 3; v++) {
     const [tv, br, flower] = leafVar[Math.floor(v / 4)] || [0, 1, false];
-    let occ = 0.28 + 0.72 * sm(0.1, 1.0, depth(L[v * 3], L[v * 3 + 1], L[v * 3 + 2]));
+    let occ = field ? 0.15 + 0.85 * cardOcc[Math.floor(v / 4)] : 0.28 + 0.72 * sm(0.1, 1.0, depth(L[v * 3], L[v * 3 + 1], L[v * 3 + 2]));
     occ *= 0.85 + 0.15 * Math.min(1, L[v * 3 + 1] / H);
     const a = 1 - ao * (1 - occ) * (flower ? 0.5 : 1);
     const tint = flower ? [1, 1, 1] : [1 + 0.28 * tv, 1 + 0.1 * tv, 1 - 0.22 * tv];
     for (let k = 0; k < 3; k++) lc[v * 3 + k] = Math.min(1, a * br * tint[k]);
   }
   leaves.color = lc;
-  const B = bark.position, bc = new Float32Array(B.length);
+  const B = bark.position, BN = bark.normal, bc = new Float32Array(B.length), tv = p.barkTint ?? 0.5, alg = p.barkAlgae ?? 0.4;
   for (let v = 0; v < B.length / 3; v++) {
-    const y = B[v * 3 + 1];
-    let occ = has ? 0.45 + 0.55 * sm(0.2, 1.1, depth(B[v * 3], y, B[v * 3 + 2])) : 1;
-    if (has) occ = Math.max(occ, 1 - sm(mn[1] - 0.4, mn[1] + 0.3, y)); // trunk below the crown stays lit
+    const x = B[v * 3], y = B[v * 3 + 1], z = B[v * 3 + 2];
+    let occ;
+    if (field) occ = 0.3 + 0.7 * Math.exp(-AOK * field(x, y, z, BN[v * 3], BN[v * 3 + 1], BN[v * 3 + 2]));
+    else { occ = has ? 0.45 + 0.55 * sm(0.2, 1.1, depth(x, y, z)) : 1; if (has) occ = Math.max(occ, 1 - sm(mn[1] - 0.4, mn[1] + 0.3, y)); } // trunk below the crown stays lit
     occ *= 0.62 + 0.38 * Math.min(1, Math.max(0, y) / 0.35); // soil contact darkening
     const a = 1 - ao * (1 - occ);
-    bc[v * 3] = bc[v * 3 + 1] = bc[v * 3 + 2] = a;
+    // v16: large-scale tone variation across the wood (breaks up the bark tile's repetition on big trunks) and a
+    // green algae film low on the shaded (−z) side, darker and greener toward the ground
+    const n = 0.5 * Math.sin(x * 1.7 + y * 0.9 + 1.3) * Math.sin(z * 1.9 - y * 0.6 + 0.4) + 0.3 * Math.sin(x * 4.1 - z * 3.3 + y * 2.2) + 0.2 * Math.sin(y * 5.3 + x * 2.9);
+    const k = 1 - 0.18 * tv * n, g = alg * sm(1.8, 0.2, y) * sm(0.1, -0.7, BN ? BN[v * 3 + 2] : 0) * (0.6 + 0.4 * Math.sin(x * 3.1 + y * 2.3));
+    bc[v * 3] = Math.min(1, a * k * (1 - 0.32 * g)); bc[v * 3 + 1] = Math.min(1, a * k * (1 - 0.04 * g)); bc[v * 3 + 2] = Math.min(1, a * k * (1 - 0.42 * g));
+  }
+  if (bark.dark) { // dead wood: paler, greyer; hollows: dark
+    for (const [a, b] of bark.dark.ranges) for (let v = a; v < b; v++) { const m = (bc[v * 3] + bc[v * 3 + 1] + bc[v * 3 + 2]) / 3; bc[v * 3] = Math.min(1, m * 1.18); bc[v * 3 + 1] = Math.min(1, m * 1.15); bc[v * 3 + 2] = Math.min(1, m * 1.12); }
+    const D = bark.dark.verts; for (let i = 0; i < D.length; i += 2) { const v = D[i], k = 1 - 0.85 * D[i + 1]; bc[v * 3] *= k; bc[v * 3 + 1] *= k * 0.97; bc[v * 3 + 2] *= k * 0.95; }
+    delete bark.dark;
   }
   bark.color = bc;
 }
@@ -666,15 +1859,138 @@ Object.assign(TREE_PRESETS, {
   'Thorn scrub': B({ canopy: 'cards', seed: 64, attractors: 700, crownShape: 'umbrella', crownRadius: 1.0, crownHeight: 1.2, stems: 4, stemLean: 1.0, gnarl: 0.25, jitter: 0.5, leafSize: 0.34, leafDensity: 0.35, leavesPerNode: 1, leafHue: 78, barkStyle: 'oak', sprig: { n: 6, shape: 'bipinnate', len: 0.3, spread: 55 } }),
   'Creosote bush': B({ canopy: 'cards', seed: 65, attractors: 800, crownShape: 'dome', crownRadius: 0.9, crownHeight: 1.2, stems: 7, stemLean: 1.1, leafSize: 0.24, leafDensity: 0.45, leavesPerNode: 1, leafHue: 82, leafTintVar: 0.2, sprig: { n: 14, shape: 'elliptic', len: 0.12, spread: 50, flowers: { n: 4, size: 0.08, hue: 52 } } }),
 });
-const BUSH_PRESETS = ['Rounded shrub', 'Boxwood hedge', 'Flowering bush', 'Fern clump', 'Juniper', 'Hydrangea', 'Holly', 'Blueberry', 'Rose bush', 'Sage scrub', 'Azalea', 'Hazel', 'Salal', 'Rosemary', 'Thorn scrub', 'Creosote bush', 'EZ bush (recursive)', 'Climbing rose (trellis)'];
+// whorled spruce (SmartCore TreeGrower): stem + whorls of drooping boughs hung with curtains of needle sprays
+TREE_PRESETS['Spruce (whorled)'] = { ...TREE_PRESETS['Norway spruce (drop + climb)'], mode: 'whorl', seed: 17, height: 11, spread: 4.4, whorlStep: 1, boughs: 6, droop: 0.42, hanging: 1, leafSize: 0.55, leafDensity: 1, leafMaxRadius: 0.04, leavesPerNode: 3, leafAngle: 30, twigRadius: 0.005, simplify: 3, radialSegs: 6 };
+// ---- thick trunks (v16): recursive growth + a set trunk form (see trunkForm) ----
+const TK = (o) => R({ simplify: 2, radialSegs: 12, twigRadius: 0.014, pipeExp: 2.1, barkTexWorld: 2.2, ...o });
+Object.assign(TREE_PRESETS, {
+  'Ancient oak': TK({ seed: 71, lengths: [3.4, 7.5, 3.0, 1.1], children: [7, 7, 6], angles: [0, 64, 50, 45], starts: [0, 0.6, 0.25, 0.2], gnarls: [0.05, 0.1, 0.14, 0.16], sections: [8, 12, 6, 3], droop: 0.35, climb: 0.45, force: 0, trunk: { form: 'oak', radius: 0.8, flare: 0.9, lobes: 6, depth: 0.6, lobeH: 1.5, lumps: 0.09, limb: 2.4, limbFrac: 0.42 }, branch: { on: true, leaves: 48, twigs: 6 }, cardOut: 0.45, barkStyle: 'oak', leafStyle: 'broadleaf', leafHue: 100, leafSize: 1.45, leafDensity: 0.75, leavesPerNode: 2, leafMaxRadius: 0.04, leafTintVar: 0.3, crossedCards: false }),
+  'Baobab': TK({ seed: 73, lengths: [7.5, 2.8, 1.3, 0.45], children: [9, 4, 3], angles: [0, 58, 42, 40], starts: [0, 0.9, 0.2, 0.2], gnarls: [0.01, 0.12, 0.18, 0.2], sections: [10, 6, 4, 3], force: 0.012, trunk: { form: 'baobab', radius: 1.45, flare: 0.25, lumps: 0.05, limb: 2.8, limbFrac: 0.42 }, barkStyle: 'smooth', barkHue: 18, barkTexWorld: 3, leafStyle: 'broadleaf', leafHue: 92, leafSize: 0.38, leafDensity: 0.6, leavesPerNode: 2, leafMaxRadius: 0.035 }),
+  'Kapok (rainforest giant)': TK({ seed: 79, lengths: [24, 9, 3.4, 1.0], children: [7, 6, 5], angles: [0, 80, 55, 45], starts: [0, 0.82, 0.3, 0.2], gnarls: [0.008, 0.06, 0.12, 0.15], sections: [18, 10, 6, 3], droop: 0.25, climb: 0.35, force: 0, trunk: { form: 'buttress', radius: 1.25, flare: 0.3, lobes: 7, depth: 2.4, lobeH: 6, lumps: 0.03, limb: 2.0, limbFrac: 0.35 }, branch: { on: true, leaves: 44, twigs: 6 }, cardOut: 0.5, barkStyle: 'smooth', barkHue: 40, barkTexWorld: 2.6, leafStyle: 'broadleaf', leafHue: 108, leafSize: 1.9, leafDensity: 0.7, leavesPerNode: 2, leafMaxRadius: 0.045, crossedCards: false }),
+  'Old olive': TK({ seed: 83, stems: 2, stemSpread: 0.3, stemLean: 0.9, lean: 0.15, lengths: [2.4, 2.6, 1.3, 0.45], children: [5, 5, 4], angles: [0, 52, 45, 40], starts: [0, 0.5, 0.3, 0.2], gnarls: [0.14, 0.18, 0.2, 0.2], sections: [9, 8, 5, 3], trunk: { form: 'gnarled', radius: 0.4, flare: 0.6, lobes: 4, depth: 0.6, twist: 1.1, lumps: 0.12, limb: 1.9, limbFrac: 0.32 }, barkStyle: 'oak', barkHue: 34, barkTexWorld: 1.4, leafStyle: 'sage', leafHue: 85, leafTintVar: 0.1, leafSize: 0.34, leafDensity: 0.85, leavesPerNode: 2, leafMaxRadius: 0.026 }),
+  'Twisted juniper': TK({ seed: 89, lean: 0.3, forceDir: [1, 0.25, 0.1], force: 0.02, lengths: [3.2, 2.4, 1.0, 0.35], children: [7, 5, 3], angles: [0, 55, 48, 40], starts: [0, 0.35, 0.25, 0.2], gnarls: [0.12, 0.16, 0.18, 0.18], sections: [10, 7, 5, 3], trunk: { form: 'gnarled', radius: 0.34, flare: 0.5, lobes: 5, depth: 0.75, twist: 2.2, lumps: 0.1, limb: 1.8, limbFrac: 0.3 }, barkStyle: 'shagbark', barkHue: 22, barkTexWorld: 1.2, leafStyle: 'needle', leafHue: 150, leafSize: 0.34, leafDensity: 0.75, leafAngle: 22, leafAspect: 0.85, leafTintVar: 0.1, leafMaxRadius: 0.025 }),
+});
+// ---- full + fast (v16): leafy branch cards (one card = a painted branch) and clumped canopies ----
+const BR = { on: true, leaves: 44, twigs: 5 };
+Object.assign(TREE_PRESETS, {
+  'Oak (branch cards)': { ...TREE_PRESETS['Broadleaf (oak)'], seed: 9, branch: BR, crossedCards: false, leafSize: 1.1, leafDensity: 0.6, leavesPerNode: 1, cardOut: 0.45, normalBlend: 0.8 },
+  'Linden (branch cards)': R({ seed: 91, lengths: [5, 3.4, 1.5, 0.5], children: [10, 5, 4], angles: [0, 55, 48, 42], starts: [0, 0.3, 0.25, 0.2], gnarls: [0.02, 0.07, 0.11, 0.14], sections: [10, 8, 5, 3], force: 0.006, branch: { on: true, leaves: 36, twigs: 6 }, cardOut: 0.5, crossedCards: false, leafStyle: 'broadleaf', leafHue: 95, leafSize: 1.05, leafDensity: 0.7, leavesPerNode: 1, leafMaxRadius: 0.028, barkStyle: 'beech', barkHue: 22 }),
+  'Chestnut (clumped)': R({ seed: 93, canopy: 'clumps', lengths: [4, 4, 1.8, 0.6], children: [8, 6, 4], angles: [0, 55, 48, 42], starts: [0, 0.35, 0.25, 0.2], gnarls: [0.04, 0.09, 0.12, 0.15], sections: [10, 8, 5, 3], force: 0.004, branch: { on: true, leaves: 40, twigs: 5 }, leafStyle: 'broadleaf', leafHue: 102, leafSize: 0.5, leafDensity: 0.6, leafMaxRadius: 0.03, barkStyle: 'oak', clumpSize: 0 }),
+  'Elm (clumped)': R({ seed: 97, canopy: 'clumps', lengths: [3.2, 6, 2.2, 0.6], children: [5, 6, 4], angles: [0, 32, 45, 42], starts: [0, 0.8, 0.3, 0.2], gnarls: [0.03, 0.06, 0.12, 0.15], sections: [8, 10, 6, 3], force: 0.004, droop: 0.25, branch: { on: true, leaves: 40, twigs: 5 }, leafStyle: 'broadleaf', leafHue: 98, leafSize: 0.5, leafDensity: 0.6, leafMaxRadius: 0.03, barkStyle: 'oak', barkHue: 24 }),
+  // ---- anime (painted clumps) ----
+  'Anime oak': { ...TREE_PRESETS['Broadleaf (oak)'], seed: 15, canopy: 'anime', leafHue: 112, animeLight: 14, clumpSize: 1.5, clumpLump: 0.2 },
+  'Anime camphor (round)': R({ seed: 101, canopy: 'anime', clumpSize: 1.4, lengths: [3, 4.2, 1.8, 0.6], children: [7, 6, 4], angles: [0, 48, 45, 40], starts: [0, 0.45, 0.25, 0.2], gnarls: [0.05, 0.09, 0.12, 0.15], sections: [9, 8, 5, 3], force: 0.006, leafHue: 112, leafSize: 0.36, leafDensity: 0.6, barkStyle: 'smooth', barkHue: 24, animeSat: 0.6, trunk: { form: 'oak', radius: 0.42, flare: 0.7, lobes: 5, depth: 0.45, lobeH: 0.9, lumps: 0.05, limb: 1.8, limbFrac: 0.3 } }),
+  'Anime cherry blossom': R({ seed: 103, canopy: 'anime', clumpSize: 1.3, lengths: [2.4, 3.6, 1.6, 0.55], children: [6, 6, 4], angles: [0, 58, 48, 40], starts: [0, 0.5, 0.25, 0.2], gnarls: [0.06, 0.1, 0.13, 0.15], sections: [8, 8, 5, 3], force: -0.004, leafHue: 342, animeShadow: 28, animeLight: -14, animeSat: 0.5, animeLift: 2.1, leafSize: 0.32, leafDensity: 0.65, barkStyle: 'cherry', barkHue: 20, trunk: { form: 'gnarled', radius: 0.26, flare: 0.5, lobes: 3, depth: 0.3, twist: 0.6, lumps: 0.06, limb: 1.6, limbFrac: 0.3 } }),
+  'Anime spruce': { ...TREE_PRESETS['Spruce (whorled)'], seed: 21, canopy: 'anime', leafHue: 150, clumpSize: 1.3, clumpSquash: 0.5, animeShadow: 45, animeLight: 30, animeSat: 0.5 },
+});
+// v19: species presets use their own procedural leaf (core/procleaf.js)
+for (const [n, ln] of [['Broadleaf (oak)', 'oak'], ['European beech', 'beech'], ['Linden (branch cards)', 'linden'], ['Chestnut (clumped)', 'chestnut'], ['Elm (clumped)', 'elm'], ['Aspen (recursive)', 'aspen'], ['Birch (tall)', 'birch'], ['Shagbark hickory', 'elliptic'], ['Oak (branch cards)', 'oak'], ['Ancient oak', 'oak']]) Object.assign(TREE_PRESETS[n], { leafStyle: 'proc', leafShapeName: ln, leafShape: structuredClone(LEAF_SHAPES[ln]) });
+TREE_PRESETS['Anime round bush'] = { ...TREE_PRESETS['Rounded shrub'], seed: 17, canopy: 'anime', leafHue: 115, clumpSize: 0.55, animeSat: 0.6 };
+TREE_PRESETS['Anime azalea'] = { ...TREE_PRESETS['Azalea'], seed: 19, canopy: 'anime', leafHue: 328, clumpSize: 0.45, animeShadow: 26, animeLight: -12, animeSat: 0.5, animeLift: 2 };
+TREE_PRESETS['Ivy wall'] = { mode: 'wall', seed: 7, wallWidth: 3, wallHeight: 2.4, cover: 0.85, vines: 9, density: 40, leafSize: 0.19, side: 2.4, branch: 0.9, showWall: true, ivyHue: 118, impostor: false, ao: 0.75, leafStyle: 'ivy', leafHue: 118, barkStyle: 'smooth' };
+TREE_PRESETS['Ancient oak'] = { ...TREE_PRESETS['Ancient oak'], barkStyle: 'oak_thick', roots: 7, rootReach: 3, deadwood: 0.12, ivy: { on: true, height: 0.35, vines: 7, density: 22, leafSize: 0.16 }, trunk: { ...TREE_PRESETS['Ancient oak'].trunk, hollow: 0.55 } };
+TREE_PRESETS['Kapok (rainforest giant)'] = { ...TREE_PRESETS['Kapok (rainforest giant)'], roots: 6, rootReach: 5 };
+TREE_PRESETS['Old olive'] = { ...TREE_PRESETS['Old olive'], deadwood: 0.15, roots: 4, rootReach: 1.2, trunk: { ...TREE_PRESETS['Old olive'].trunk, hollow: 0.4 } };
+TREE_PRESETS['Dead snag'] = TK({ seed: 113, leaves: false, deadwood: 0.6, lengths: [6, 3.2, 1.4, 0.4], children: [7, 4, 3], angles: [0, 55, 45, 40], starts: [0, 0.45, 0.3, 0.2], gnarls: [0.04, 0.1, 0.14, 0.15], sections: [10, 7, 5, 3], trunk: { form: 'oak', radius: 0.45, flare: 0.6, lobes: 5, depth: 0.4, lobeH: 1, lumps: 0.08, limb: 1.8, limbFrac: 0.35, hollow: 0.7 }, roots: 5, rootReach: 1.6, barkStyle: 'shagbark', barkHue: 10, ivy: { on: true, height: 0.55, vines: 5, density: 20, leafSize: 0.15 } });
+// ---- Weber & Penn species (v19): the paper's generator with 20 species tables (core/wpspecies.js) ----
+const WP_PRESET_NAMES = [];
+// (needle species keep the needle-spray atlas and cross their cards; broadleaves become sprig cards past the budget)
+const WP_LEAF = { 'Quaking aspen': 'aspen', 'California black oak': 'oak', 'Black tupelo': 'tupelo', 'Cambridge oak': 'oak', Apple: 'elliptic', 'Hill cherry': 'cherry', Sassafras: 'sassafras', 'Silver birch': 'birch', 'Lombardy poplar': 'poplar', 'Weeping willow': 'willow', 'Weeping willow (paper original)': 'willow', Bamboo: 'willow', 'Sphere topiary': 'ovate' };
+for (const [name, sp] of Object.entries(WP_SPECIES)) {
+  const nm = `${name} (W&P)`; WP_PRESET_NAMES.push(nm);
+  const ln = WP_LEAF[name]; // v19: each broadleaf species gets its own procedural leaf (sprig cards of it)
+  TREE_PRESETS[nm] = { ...TREE_PRESETS['Broadleaf (oak)'], mode: 'wp', seed: 7, wp: { ...structuredClone(WP_DEF), ...structuredClone(sp.wp), leafBlosNum: sp.wp.leafBlosNum ?? sp.wp.leaves ?? WP_DEF.leafBlosNum }, wpDetail: 0.5, leafCards: 2600, wpScale: 1, wpLeafScale: 1.25, leafStyle: sp.leafStyle, barkStyle: sp.barkStyle, leafHue: sp.leafHue, sprigShape: sp.leafStyle === 'needle' ? null : ln ? 'proc' : sp.sprigShape, ...(ln ? { leafShapeName: ln, leafShape: structuredClone(LEAF_SHAPES[ln]), ...(sp.leafStyle !== 'flowering' ? { leafStyle: 'proc' } : {}) } : {}), leafDensity: 1, leavesPerNode: 1, leafMaxRadius: 0, twigRadius: 0.004, cullTwigs: 2.5, wpMaxNodes: 4500, radialSegs: 9, simplify: 3, barkTexWorld: 1.2, normalBlend: 0.7, leafAngle: 40, leafDroop: 0.1, leafHang: sp.leafStyle === 'willow' && !sp.barkHue, crossedCards: sp.leafStyle === 'needle', flowerRatio: sp.flowerRatio ?? 0, flowerHue: sp.flowerHue ?? 330, ...(sp.barkHue ? { barkHue: sp.barkHue } : {}) };
+}
+const BUSH_PRESETS = ['Rounded shrub', 'Boxwood hedge', 'Flowering bush', 'Fern clump', 'Juniper', 'Hydrangea', 'Holly', 'Blueberry', 'Rose bush', 'Sage scrub', 'Azalea', 'Hazel', 'Salal', 'Rosemary', 'Thorn scrub', 'Creosote bush', 'EZ bush (recursive)', 'Climbing rose (trellis)', 'Ivy wall', 'Anime round bush', 'Anime azalea'];
 
-// grow the branch graph of a tree preset (mode 'sc' | 'ls' | 'rec'; palms and succulents have their own builders)
+// ---- ivy wall (v17, Bushes → mode 'wall'): vines over a vertical wall plane (x across, y up, wall face at z = 0) ----
+function generateWallIvy(p, lod = 0) {
+  const W = p.wallWidth ?? 3, Hh = p.wallHeight ?? 2.4, bark = newOut(), leaves = newOut();
+  const iv = growIvy((u, y) => ({ pos: [u, y, 0.015], n: [0, 0, 1] }), { seed: p.seed, vines: p.vines ?? 7, height: Hh * (p.cover ?? 0.85), y0: 0.02, uSpan: [-W / 2, W / 2], density: p.density ?? 26, leafSize: p.leafSize ?? 0.15, side: p.side ?? 1.4, branch: p.branch ?? 0.5, lod });
+  for (const st of iv.stems) tubeMesh(bark, st.pts, st.pts.map((_, k) => st.r * (1 - 0.6 * k / st.pts.length)), 4, () => [0.5, 0.1, 0], 1, 0.3);
+  ivyLeafQuads(leaves, iv.leaves, Hh, 0.1);
+  const b = finish(bark, Hh), l = finish(leaves, Hh);
+  b.color = new Float32Array(b.position.length).fill(0.8);
+  const n = l.position.length / 3, c = new Float32Array(n * 3), ir = makeRng(p.seed + 77);
+  for (let q = 0; q < n / 4; q++) { const k = ir.range(0.7, 1.0), t = ir.signed() * 0.08; for (let v = 0; v < 4; v++) { const o = (q * 4 + v) * 3; c[o] = Math.min(1, k * (1 + t)); c[o + 1] = k; c[o + 2] = Math.min(1, k * (1 - t)); } }
+  l.color = c; l.cardStride = 4;
+  return { stems: b, leaves: l, height: Hh, stats: { vines: iv.stems.length, leafCards: n / 4, tris: (b.index.length + l.index.length) / 3 } };
+}
+// a simple stone wall behind the ivy (optional part): one box, vertex-coloured courses of stones
+function wallMesh(p) {
+  const W = p.wallWidth ?? 3, Hh = p.wallHeight ?? 2.4, D = 0.25, rng = makeRng(p.seed + 5), P = [], N = [], C = [], I = [], UV = [], WD = [];
+  const quad = (a, b, c, d, n, col) => { const o = P.length / 3; for (const q of [a, b, c, d]) { P.push(...q); N.push(...n); C.push(...col); UV.push(0, 0); WD.push(0, 0, 0, 0); } I.push(o, o + 1, o + 2, o + 2, o + 1, o + 3); };
+  const rows = Math.round(Hh / 0.3);
+  for (let r = 0; r < rows; r++) { let x = -W / 2; const y0 = (r / rows) * Hh, y1 = ((r + 1) / rows) * Hh; while (x < W / 2) { const w = Math.min(W / 2 - x, rng.range(0.35, 0.7)), k = rng.range(0.16, 0.27); quad([x, y0, 0], [x + w, y0, 0], [x, y1, 0], [x + w, y1, 0], [0, 0, 1], [k, k * 0.95, k * 0.86]); x += w; } }
+  const g = 0.2; quad([-W / 2, Hh, -D], [W / 2, Hh, -D], [-W / 2, Hh, 0], [W / 2, Hh, 0], [0, 1, 0], [g, g, g]);
+  quad([W / 2, 0, -D], [-W / 2, 0, -D], [W / 2, Hh, -D], [-W / 2, Hh, -D], [0, 0, -1], [g, g, g]);
+  quad([-W / 2, 0, -D], [-W / 2, 0, 0], [-W / 2, Hh, -D], [-W / 2, Hh, 0], [-1, 0, 0], [g, g, g]);
+  quad([W / 2, 0, 0], [W / 2, 0, -D], [W / 2, Hh, 0], [W / 2, Hh, -D], [1, 0, 0], [g, g, g]);
+  return { position: new Float32Array(P), normal: new Float32Array(N), color: new Float32Array(C), uv: new Float32Array(UV), wind: new Float32Array(WD), index: new Uint32Array(I) };
+}
+// grow the branch graph of a tree preset (mode 'sc' | 'ls' | 'rec' | 'whorl'; palms and succulents have their own builders)
 function growTree(p) {
-  return p.mode === 'ls' ? growLSystem(p) : p.mode === 'rec' ? growRecursive(p) : growSpaceColonization(p);
+  if (p.mode === 'wall') return null;
+  return p.mode === 'ls' ? growLSystem(p) : p.mode === 'rec' ? growRecursive(p) : p.mode === 'whorl' ? growWhorl(p) : p.mode === 'wp' ? growWeberPenn(p) : growSpaceColonization(p);
 }
 const generateTree = (p, lod = 0) => meshTree(growTree(p), p, lod);
 
-return { WIND_ENCODING, growSpaceColonization, growLSystem, trellisNearest, growRecursive, trellisMesh, interpolateLeaves, meshTree, TREE_PRESETS, BUSH_DEFAULTS, BUSH_PRESETS, growTree, generateTree }; })();
+// ---------- v19: flat shading (low-poly / PSX look): unweld so every triangle has its own face normal ----------
+function flatShade(g) {
+  const I = g.index, n = I.length, P = new Float32Array(n * 3), N = new Float32Array(n * 3), out = { position: P, normal: N, index: new Uint32Array(n).map((_, i) => i) };
+  for (const [k, w] of [['uv', 2], ['wind', 4], ['color', g.colorSize || 3], ['elem', 1]]) if (g[k]) { const A = new Float32Array(n * w); for (let i = 0; i < n; i++) for (let c = 0; c < w; c++) A[i * w + c] = g[k][I[i] * w + c]; out[k] = A; }
+  if (g.colorSize) out.colorSize = g.colorSize;
+  for (let t = 0; t < n; t += 3) {
+    for (let v = 0; v < 3; v++) for (let c = 0; c < 3; c++) P[(t + v) * 3 + c] = g.position[I[t + v] * 3 + c];
+    const a = [P[t * 3], P[t * 3 + 1], P[t * 3 + 2]], fn = v3.norm(v3.cross(v3.sub([P[t * 3 + 3], P[t * 3 + 4], P[t * 3 + 5]], a), v3.sub([P[t * 3 + 6], P[t * 3 + 7], P[t * 3 + 8]], a)));
+    for (let v = 0; v < 3; v++) N.set(fn, (t + v) * 3);
+  }
+  return { ...g, ...out, cardStride: g.cardStride };
+}
+// ---------- v19: age (0.15 sapling … 1 mature) as a parameter transform; season-free ----------
+function ageParams(p) {
+  const a = Math.max(0.1, Math.min(1, p.age ?? 1)); if (a >= 0.999) return p;
+  const q = structuredClone(p), k = 0.3 + 0.7 * a;
+  if (q.mode === 'rec') {
+    q.lengths = q.lengths.map((l, i) => l * (i === 0 ? k : 0.35 + 0.65 * a)); q.children = q.children.map((c, i) => Math.max(1, Math.round(c * (i === 0 ? 0.5 + 0.5 * a : 0.4 + 0.6 * a))));
+    if (a < 0.45) q.levels = Math.max(1, (q.levels ?? 3) - 1);
+    q.gnarls = q.gnarls.map((g) => g * (0.5 + 0.5 * a));
+  } else if (q.mode === 'sc') { q.crownRadius *= k; q.crownHeight *= k; q.trunkHeight *= k; q.attractors = Math.round(q.attractors * (0.35 + 0.65 * a)); q.influence *= 0.6 + 0.4 * a; }
+  else if (q.mode === 'whorl') { q.height *= k; q.spread *= k; }
+  if (q.trunk?.form && q.trunk.form !== 'none') q.trunk = { ...q.trunk, radius: q.trunk.radius * (0.2 + 0.8 * a * a), lobeH: (q.trunk.lobeH ?? 1.2) * k, hollow: a < 0.6 ? 0 : q.trunk.hollow };
+  if (a < 0.6) { q.deadwood = 0; q.roots = Math.round((q.roots ?? 0) * a); if (q.ivy) q.ivy = { ...q.ivy, on: false }; }
+  q.leafSize *= 0.75 + 0.25 * a;
+  return q;
+}
+// ---------- v19 props from any tree: a stump (trunk sawn at `cutHeight`) or a fallen log (trunk + broken limb stubs,
+// sawn at both ends), after Infinigen's deformed trees and Cosmo Tree Gen's stump roadmap ----------
+function propNodes(nodes, p) {
+  const r = computeRadii(nodes, p), out = [], H = nodes.reduce((m, n) => Math.max(m, n.pos[1]), 0.1);
+  const add = (pos, parent, rr, extra = {}) => { const i = out.length; out.push({ pos, parent, children: [], r: rr, ...extra }); if (parent >= 0) out[parent].children.push(i); return i; };
+  const next = (n) => { const ch = nodes[n].children; if (!ch.length) return -1; const s = ch.find((c) => nodes[c].sid !== undefined && nodes[c].sid === nodes[n].sid); if (s !== undefined) return s; let m = ch[0]; for (const c of ch) if (r[c] > r[m]) m = c; return m; };
+  const top = p.prop === 'stump' ? (p.cutHeight ?? 0.6) : Math.min(H * 0.8, p.logLength ?? 4);
+  let n = 0, cur = add(nodes[0].pos.slice(), -1, r[0], { sid: 1 });
+  while (true) {
+    const m = next(n); if (m < 0) break;
+    const a = nodes[n].pos, b = nodes[m].pos;
+    if (b[1] >= top) { const t = (top - a[1]) / Math.max(1e-4, b[1] - a[1]); add(v3.lerp(a, b, Math.max(0, Math.min(1, t))), cur, r[n] + (r[m] - r[n]) * t, { sid: 1 }); break; }
+    if (p.prop === 'log') for (const c of nodes[n].children) if (c !== m && r[c] > p.twigRadius * 3) { // broken limb stubs
+      const d = v3.norm(v3.sub(nodes[c].pos, a)), L = Math.min(0.5, 0.15 + 2.5 * r[c]);
+      const s0 = add(v3.add(a, v3.mul(d, r[n] * 0.6)), cur, r[c], { sid: 100 + c }); add(v3.add(a, v3.mul(d, r[n] * 0.6 + L)), s0, r[c] * 0.9, { sid: 100 + c, cut: true });
+    }
+    cur = add(b.slice(), cur, r[m], { sid: 1 }); n = m;
+  }
+  for (const q of out) q.leafN = 0;
+  return out;
+}
+// lay a log's geometry on the ground: trunk axis (y) → along x, sunk by a fifth of its radius
+function layDown(g, R) {
+  const P = g.position, N = g.normal, out = { ...g, position: new Float32Array(P.length), normal: N ? new Float32Array(N.length) : undefined, wind: g.wind ? new Float32Array(g.wind.length) : undefined };
+  for (let i = 0; i < P.length; i += 3) { out.position[i] = P[i + 1]; out.position[i + 1] = -P[i] + R * 0.8; out.position[i + 2] = P[i + 2]; if (N) { out.normal[i] = N[i + 1]; out.normal[i + 1] = -N[i]; out.normal[i + 2] = N[i + 2]; } }
+  return out;
+}
+
+return { WIND_ENCODING, growSpaceColonization, growLSystem, trellisNearest, growRecursive, growWhorl, trellisMesh, interpolateLeaves, meshTree, occlusionField, TREE_PRESETS, BUSH_DEFAULTS, WP_PRESET_NAMES, BUSH_PRESETS, generateWallIvy, wallMesh, growTree, generateTree, flatShade, ageParams, propNodes, layDown }; })();
 __M['core/mesh.js']=(()=>{
 // Mesh kit shared by the vertex-coloured generators (flowers, grass, underwater, succulents):
 // colour helpers (HSL -> linear RGB), the MeshB triangle builder and a parallel-transport tube.
@@ -918,7 +2234,9 @@ function scatterGrass(P, K) {
     const rr = rng(), ry = rng(), rs = rng(), rt = rng(), rv = rng(), rb = rng();
     if (!tile && x * x + z * z > R * R) continue;
     const [c, d] = nearest(x, z);
-    x += wrap(c.x - x) * pull; z += wrap(c.z - z) * pull;
+    // tussocks (SmartCore SmartGrass): a share of the clumps are fuller, longer and greener than the grass round them
+    const tus = (P.tussocks ?? 0) > 0 && ((c.dir * 7.1347) % 1) < P.tussocks ? 1 : 0;
+    x += wrap(c.x - x) * (pull + 0.35 * tus); z += wrap(c.z - z) * (pull + 0.35 * tus);
     if (tile) { x = ((x + R) % S + S) % S - R; z = ((z + R) % S + S) % S - R; }
     else { const rr2 = Math.hypot(x, z); if (rr2 > R) { x *= R / rr2; z *= R / rr2; } }
     const edge = Math.min(1, d / (cell * 0.75));
@@ -927,7 +2245,8 @@ function scatterGrass(P, K) {
     const base = lerp(P.scaleMin ?? 0.85, P.scaleMax ?? 1.15, lerp(rs, c.h, hv)) * (1 - hv * 0.35 * edge * edge);
     const yaw = c.dir + (ry * 2 - 1) * Math.PI * (1 - align);
     const tj = (rt * 2 - 1) * (P.tintJitter ?? 0.1) + c.tint * ct, b = 0.92 + 0.14 * rb;
-    out.push({ variant: rv < cv ? c.v : Math.floor(rr * K), x, z, yaw, scale: base * fade, tint: [b * (1 + tj), b * (1 + tj * 0.3), b * (1 - tj * 0.6)] });
+    const tg = tus ? [0.92, 1.06, 0.9] : [1, 1, 1], tsc = tus ? 1 + 0.4 * (1 - edge) : 1;
+    out.push({ variant: rv < cv ? c.v : Math.floor(rr * K), x, z, yaw, scale: base * fade * tsc, tint: [b * (1 + tj) * tg[0], b * (1 + tj * 0.3) * tg[1], b * (1 - tj * 0.6) * tg[2]] });
   }
   return out;
 }
@@ -943,13 +2262,13 @@ const gbase = { seed: 5, variants: 6, count: 220, patchRadius: 1.6, tileable: fa
 const GRASS_PRESETS = {
   'Lawn': { ...gbase, count: 420, patchRadius: 1.2, tileable: true, clumpCell: 0.25, clumpPull: 0.1, clumpAlign: 0.2, clumpHeight: 0.2, blades: 14, clumpRadius: 0.03, heightMin: 0.06, heightMax: 0.11, width: 0.004, bladeSegs: 3, bend: 0.25, lean: 0.1, fold: 0.4, spread: 18, translucency: 0.35, baseColor: { h: 105, s: 0.55, l: 0.2 }, tipColor: { h: 95, s: 0.6, l: 0.42 } },
   'Meadow grass': { ...gbase, blades: 18, clumpRadius: 0.05, heightMin: 0.25, heightMax: 0.5, width: 0.006, bend: 0.5, dryTips: 0.15, headType: 'seed', headRatio: 0.12, headLen: 0.05, headColor: { h: 38, s: 0.35, l: 0.6 }, translucency: 0.72, dew: 0.08, mixSpecies: 'Daisy', mixCount: 30 },
-  'Wild tall grass': { ...gbase, count: 160, patchRadius: 1.8, blades: 22, clumpRadius: 0.06, heightMin: 0.55, heightMax: 1.0, width: 0.007, bend: 0.75, spread: 30, lean: 0.5, dryTips: 0.3, headType: 'seed', headRatio: 0.15, stalkHeight: 1.2, headLen: 0.08, headColor: { h: 35, s: 0.3, l: 0.55 } },
+  'Wild tall grass': { ...gbase, tussocks: 0.3, count: 160, patchRadius: 1.8, blades: 22, clumpRadius: 0.06, heightMin: 0.55, heightMax: 1.0, width: 0.007, bend: 0.75, spread: 30, lean: 0.5, dryTips: 0.3, headType: 'seed', headRatio: 0.15, stalkHeight: 1.2, headLen: 0.08, headColor: { h: 35, s: 0.3, l: 0.55 } },
   'Golden field (Tsushima)': { ...gbase, count: 260, patchRadius: 2, clumpCell: 0.7, clumpPull: 0.35, clumpAlign: 0.85, clumpHeight: 0.55, clumpTint: 0.2, blades: 16, clumpRadius: 0.05, heightMin: 0.6, heightMax: 1.05, width: 0.008, bend: 0.85, lean: 0.7, sag: 1.2, spread: 18, fold: 0.8, dryTips: 0.45, headType: 'plume', headRatio: 0.08, stalkHeight: 1.12, headLen: 0.09, headWeight: 0.6, translucency: 0.5, baseColor: { h: 62, s: 0.4, l: 0.3 }, tipColor: { h: 46, s: 0.55, l: 0.62 }, dryColor: { h: 40, s: 0.5, l: 0.72 }, headColor: { h: 36, s: 0.35, l: 0.66 } },
   'Prairie': { ...gbase, count: 220, patchRadius: 1.8, clumpCell: 0.6, clumpAlign: 0.75, clumpHeight: 0.5, blades: 20, clumpRadius: 0.06, heightMin: 0.45, heightMax: 0.95, width: 0.006, bend: 0.9, lean: 0.6, dryTips: 0.55, headType: 'seed', headRatio: 0.18, headLen: 0.07, translucency: 0.42, headColor: { h: 40, s: 0.35, l: 0.82 }, baseColor: { h: 45, s: 0.45, l: 0.25 }, tipColor: { h: 48, s: 0.5, l: 0.6 }, dryColor: { h: 45, s: 0.55, l: 0.74 } },
   'Wheat field': { ...gbase, count: 200, patchRadius: 1.6, tileable: true, clumpCell: 0.8, clumpPull: 0.05, clumpAlign: 0.9, clumpHeight: 0.15, clumpVariant: 0.2, blades: 5, clumpRadius: 0.02, heightMin: 0.55, heightMax: 0.7, width: 0.008, bend: 0.15, lean: 0.2, spread: 8, twist: 0.4, headType: 'wheat', headRatio: 0.6, headWeight: 0.5, stalkHeight: 1.35, headLen: 0.08, awns: true, hueJitter: 3, translucency: 0.38, baseColor: { h: 48, s: 0.5, l: 0.42 }, tipColor: { h: 45, s: 0.6, l: 0.62 }, headColor: { h: 42, s: 0.65, l: 0.6 } },
   'Reeds & cattails': { ...gbase, count: 70, patchRadius: 1.4, clumpCell: 0.45, clumpPull: 0.5, clumpAlign: 0.3, blades: 14, clumpRadius: 0.08, heightMin: 1.1, heightMax: 1.7, width: 0.012, bend: 0.25, lean: 0.15, spread: 12, twist: 1.2, taper: 2.2, fold: 0.9, headType: 'cattail', headRatio: 0.2, stalkHeight: 1.05, headLen: 0.22, headWeight: 0.1, translucency: 0.45, dew: 0.15, baseColor: { h: 95, s: 0.45, l: 0.22 }, tipColor: { h: 80, s: 0.45, l: 0.42 }, headColor: { h: 25, s: 0.55, l: 0.22 } },
   'Savanna dry grass': { ...gbase, count: 200, patchRadius: 1.8, blades: 20, clumpRadius: 0.06, heightMin: 0.35, heightMax: 0.75, width: 0.005, bend: 0.65, spread: 35, dryTips: 0.8, headType: 'seed', headRatio: 0.1, translucency: 0.3, headColor: { h: 35, s: 0.4, l: 0.6 }, baseColor: { h: 70, s: 0.35, l: 0.32 }, tipColor: { h: 45, s: 0.45, l: 0.6 }, dryColor: { h: 40, s: 0.4, l: 0.7 } },
-  'Tundra (windswept)': { ...gbase, count: 380, patchRadius: 1.4, tileable: true, clumpCell: 0.3, clumpAlign: 0.95, clumpHeight: 0.4, blades: 16, clumpRadius: 0.04, heightMin: 0.06, heightMax: 0.16, width: 0.004, bladeSegs: 4, bend: 0.85, lean: 0.9, sag: 0.5, spread: 30, dryTips: 0.5, headType: 'seed', headRatio: 0.06, headLen: 0.02, translucency: 0.25, dew: 0.2, baseColor: { h: 100, s: 0.15, l: 0.25 }, tipColor: { h: 80, s: 0.15, l: 0.6 }, dryColor: { h: 60, s: 0.12, l: 0.78 }, headColor: { h: 60, s: 0.1, l: 0.85 } },
+  'Tundra (windswept)': { ...gbase, tussocks: 0.35, count: 380, patchRadius: 1.4, tileable: true, clumpCell: 0.3, clumpAlign: 0.95, clumpHeight: 0.4, blades: 16, clumpRadius: 0.04, heightMin: 0.06, heightMax: 0.16, width: 0.004, bladeSegs: 4, bend: 0.85, lean: 0.9, sag: 0.5, spread: 30, dryTips: 0.5, headType: 'seed', headRatio: 0.06, headLen: 0.02, translucency: 0.25, dew: 0.2, baseColor: { h: 100, s: 0.15, l: 0.25 }, tipColor: { h: 80, s: 0.15, l: 0.6 }, dryColor: { h: 60, s: 0.12, l: 0.78 }, headColor: { h: 60, s: 0.1, l: 0.85 } },
   'Tropical broadleaf': { ...gbase, count: 90, patchRadius: 1.4, clumpCell: 0.5, clumpPull: 0.45, blades: 10, clumpRadius: 0.06, heightMin: 0.35, heightMax: 0.7, width: 0.03, bladeSegs: 6, taper: 2.4, bend: 0.65, sag: 0.8, spread: 28, twist: 0.5, fold: 1, roundNormals: 0.8, translucency: 0.85, dew: 0.25, baseColor: { h: 140, s: 0.65, l: 0.17 }, tipColor: { h: 120, s: 0.6, l: 0.45 } },
   'Dewy morning meadow': { ...gbase, count: 240, clumpAlign: 0.4, blades: 18, clumpRadius: 0.05, heightMin: 0.2, heightMax: 0.42, width: 0.006, bend: 0.45, translucency: 1, dew: 1, headType: 'seed', headRatio: 0.06, headColor: { h: 200, s: 0.3, l: 0.85 }, baseColor: { h: 160, s: 0.45, l: 0.15 }, tipColor: { h: 150, s: 0.35, l: 0.55 } },
   'Pampas grass': { ...gbase, count: 12, patchRadius: 1.6, clumpCell: 0.8, clumpPull: 0.1, clumpAlign: 0.3, variants: 4, blades: 70, clumpRadius: 0.18, heightMin: 0.8, heightMax: 1.3, width: 0.01, bend: 1.1, lean: 0.2, spread: 45, dryTips: 0.2, headType: 'plume', headRatio: 0.12, headWeight: 0.5, stalkHeight: 1.9, headLen: 0.45, headColor: { h: 38, s: 0.35, l: 0.82 }, baseColor: { h: 95, s: 0.3, l: 0.26 }, tipColor: { h: 80, s: 0.3, l: 0.48 } },
@@ -1841,85 +3160,206 @@ function hueRotate(o, deg) {
 
 // ---------- bark (tile = 1 wide × 2 long) ----------
 // depth = relief as a fraction of the tile width: used for the normal map and as the parallax depth
-const BARK_DEPTH = { smooth: 0.012, beech: 0.015, birch: 0.02, aspen: 0.02, plane: 0.025, cherry: 0.025, eucalyptus: 0.025, palm: 0.05, pine: 0.07, oak: 0.08, mossy: 0.08, redwood: 0.08, shagbark: 0.09, cork: 0.1 };
+const BARK_DEPTH = { smooth: 0.012, beech: 0.015, birch: 0.02, aspen: 0.02, plane: 0.025, cherry: 0.025, eucalyptus: 0.025, palm: 0.05, pine: 0.05, oak_thick: 0.07, oak_anime: 0.08, oak: 0.08, mossy: 0.08, redwood: 0.08, shagbark: 0.09, cork: 0.1 };
 function barkTexel(style, seed = 1) {
   const s = seed * 7 + style.length * 131;
-  const lichen = (u, v, o, amt) => { const lc = amt * ss(0.55, 0.7, fbm(u, v, 6, 12, 4, s + 9)); mixv(o, 0.55, 0.62, 0.35, lc); o.h += 0.02 * lc; };
-  // vertical furrows (Parallax Texture Generator "Tree bark" oak): ridged value noise stretched along the trunk,
-  // two octaves, wobbled sideways so ridges wander and merge
-  const furrows = (u, v, k, along, depth) => {
-    const wu = u + 0.05 * (fbm(u, v, 2, 4, 3, s + 1) - 0.5), n = 0.7 * vn(wu * k, v * along, k, along, s + 2) + 0.3 * vn(wu * k * 2, v * along * 2, k * 2, along * 2, s + 3), rd = 1 - Math.abs(2 * n - 1);
-    return { rd, h: 0.25 + 0.6 * Math.pow(rd, 0.6) * depth + 0.25 * (1 - depth) };
+  // lichen (v16): crustose patches (pale grey-green with a brighter rim and speckles) plus small yellow-orange
+  // rosettes, only on raised bark (ridge tops / plates), never in the fissures
+  const LC = cells(9, 18, s + 41);
+  const lichen = (u, v, o, amt, top = 1) => {
+    if (amt <= 0) return;
+    const f = fbm(u, v, 6, 12, 4, s + 9), patch = ss(0.56, 0.64, f) * top, rim = ss(0.54, 0.57, f) * (1 - ss(0.6, 0.66, f));
+    const sp = nz(u, v, 160, 320, s + 10);
+    mixv(o, 0.6 + 0.08 * sp, 0.64 + 0.06 * sp, 0.52, patch * amt * (0.75 + 0.25 * sp)); mixv(o, 0.76, 0.78, 0.66, rim * amt * 0.6 * top);
+    vor(LC, u + 0.02 * (sp - 0.5), v); if (hash(VR.id, 7, s) < 0.1 * amt) { const d = ss(0.2 + 0.06 * sp, 0.06, VR.d1) * top; mixv(o, 0.78, 0.6, 0.22, d * 0.85); o.h += 0.01 * d; }
+    o.h += 0.012 * patch * amt; o.ro = mix(o.ro, 0.97, patch * amt);
+  };
+  // ---- furrowed barks (v16 rewrite): warped, stretched Voronoi plates with rounded shoulders, fissures whose
+  // width and depth vary plate by plate, fine cracks across the plates, fibrous striations along the trunk, warm
+  // inner-bark walls, weathered grey tops, grit and lichen. One model, tuned per species.
+  const furrowed = (P) => {
+    P = { rag: 0.03, ...P };
+    const C = cells(P.nx, P.ny, s + 3), C2 = cells(P.nx * 2, P.ny * 2, s + 5, 0.8);
+    return (u, v, o) => {
+      const wu = u + P.warp * (fbm(u, v, 3, 6, 3, s + 1) - 0.5), wv = v + P.warp * 0.6 * (fbm(u, v, 2, 4, 3, s + 2) - 0.5);
+      vor(C, wu, wv, 1, P.ax); const id = VR.id, e = (VR.d2 - VR.d1) * 0.5 + P.rag * (fbm(u, v, 16, 32, 2, s + 15) - 0.5), along = v * C.ny - VR.cy;
+      const wvar = 0.6 + 0.8 * fbm(u, v, 4, 8, 2, s + 4), w = P.w * wvar, cellDepth = 0.7 + 0.3 * hash(id, 3, s);
+      const fiss = 1 - ss(0, w, e), shoulder = Math.pow(ss(0, w * 3.2, e), 0.55);
+      vor(C2, wu + 0.013, wv, 1, P.ax * 1.3); const e2 = (VR.d2 - VR.d1) * 0.5, crack = (1 - ss(0, w * 0.45, e2)) * shoulder * P.crack;
+      const fib = vn(wu * P.fib, wv * 8, P.fib, 8, s + 6), fib2 = vn(wu * P.fib * 0.33, wv * 4, Math.round(P.fib * 0.33), 4, s + 7);
+      const tilt = (hash(id, 4, s) - 0.5) * along * P.tilt, grit = nz(u, v, 128, 256, s + 8);
+      let h = 0.12 + 0.66 * shoulder + 0.07 * tilt * shoulder + P.fibH * (0.65 * fib + 0.35 * fib2 - 0.5) * shoulder - 0.5 * fiss * cellDepth * P.depth - 0.12 * crack + 0.015 * (grit - 0.5);
+      if (P.terrace) h += P.terrace * Math.floor(3 * fbm(u, v, 6, 12, 2, s + 12) + hash(id, 9, s)) / 3 * shoulder; // pine: flaking layers
+      // colour: deep fissure → inner-bark wall → plate body → weathered top
+      const pv = hash(id, 1, s), t = 0.86 + 0.24 * fbm(u, v, 12, 24, 3, s + 11);
+      const B = P.body, T = P.top, W = P.wall;
+      rgb(o, B[0] * (0.88 + 0.24 * pv) * t, B[1] * (0.88 + 0.24 * pv) * t, B[2] * (0.88 + 0.24 * pv) * t);
+      mixv(o, T[0] * t, T[1] * t, T[2] * t, ss(0.45, 0.85, shoulder) * P.weather * (0.5 + 0.5 * fib2));
+      mixv(o, W[0], W[1], W[2], ss(0.15, 0.75, fiss));
+      mixv(o, 0.07, 0.05, 0.04, ss(0.55, 0.95, fiss) * cellDepth);
+      mixv(o, W[0] * 0.8, W[1] * 0.8, W[2] * 0.8, crack * 0.7);
+      shade(o, 0.82 + 0.3 * fib * shoulder + 0.08 * (grit - 0.5));
+      o.h = h; o.ro = mix(0.86, 0.98, fiss);
+      lichen(u, v, o, P.lichen, ss(0.5, 0.9, shoulder));
+      if (P.moss) { const m = ss(0.4, 0.6, fbm(u, v, 4, 8, 4, s + 13)) * (0.35 + 0.65 * fiss + 0.3 * (1 - shoulder)), lump = nz(u, v, 96, 192, s + 14); mixv(o, 0.17 * (0.7 + 0.5 * lump), 0.27 * (0.7 + 0.5 * lump), 0.08, m * P.moss); o.h += 0.07 * m * P.moss * (0.5 + 0.5 * lump); o.ro = mix(o.ro, 0.99, m); }
+    };
+  };
+  const smooth = (P) => (u, v, o) => { // smooth barks: mottled skin, soft horizontal wrinkles, lenticels, scars
+    const b = fbm(u, v, 3, 6, 5, s), m = fbm(u, v, 8, 16, 3, s + 1), t = 0.86 + 0.22 * b, c = P.col;
+    rgb(o, c[0] * t, c[1] * t, c[2] * t); mixv(o, P.mott[0], P.mott[1], P.mott[2], ss(0.5, 0.72, m) * P.mottA);
+    const wr = vn(u * 3 + 0.4 * fbm(u, v, 2, 4, 2, s + 2), v * P.wrinkle, 3, P.wrinkle, s + 3), crease = ss(0.62, 0.9, wr);
+    shade(o, 1 - 0.14 * crease);
+    let h = 0.55 + 0.05 * (b - 0.5) - 0.03 * crease + 0.012 * (nz(u, v, 128, 256, s + 4) - 0.5);
+    if (P.flute) { const fl = vn(u * P.flute, v * 3, P.flute, 3, s + 5); h += 0.03 * (fl - 0.5); shade(o, 0.95 + 0.1 * fl); }
+    const len = ss(P.lent, P.lent + 0.05, vn(u * P.lentU, v * P.lentV, P.lentU, P.lentV, s + 6)); mixv(o, P.lentC[0], P.lentC[1], P.lentC[2], len * 0.85); h += P.lentH * len;
+    o.h = h; o.ro = P.ro; lichen(u, v, o, P.lichen);
+  };
+  // ---- conifer bark (v19 rewrite): long, irregular vertical plates split by deep dark fissures; each plate is a stack
+  // of thin papery flakes (jigsaw scales) — some still grey-brown and weathered, some freshly exposed cinnamon-orange
+  // underneath — with curled light flake edges, shadow under each lip, and fine fibre along the trunk. Grey and
+  // scaly up close, orange-red patches from a distance, like Scots / ponderosa pine.
+  // ---- real oak (v19.6, from the user's photos): ridges of blocky, crumbly plates running up the trunk, separated by
+  // deep near-black crevices that meander and fork; the ridges are lumpy chunks (relief, not painted lines); light grey weathered faces
+  // with warm grey-brown, darker brown in the breaks, whitish lichen. `oak_thick` = an old trunk: more, narrower,
+  // interwoven ridges, shallower and paler.
+  const oakBark = (P) => {
+    const K = cells(Math.round(P.cols * P.bk[0]), Math.round(P.rows * P.bk[1]), s + 12, 0.95);
+    return (u, v, o) => {
+      const jg = 0.02 * (fbm(u, v, 30, 50, 2, s + 22) - 0.5), wu = u + 0.07 * (fbm(u, v, 3, 4, 3, s + 1) - 0.5) + jg, wv = v + 0.04 * (fbm(u, v, 2, 3, 3, s + 2) - 0.5);
+      const r1 = 1 - Math.abs(6 * (fbm(wu, wv, P.cols, P.rows, 3, s + 4) - 0.5)), r2 = (1 - Math.abs(6 * (fbm(wu + 0.2, wv, P.cols * 2, P.rows * 2, 2, s + 5) - 0.5))) * ss(0.4, 0.65, fbm(u, v, 4, 6, 2, s + 16));
+      const crev = Math.max(ss(0.66, 0.92, r1), 0.75 * ss(0.78, 0.97, r2)), side = Math.max(ss(0.3, 0.75, r1), 0.6 * ss(0.5, 0.85, r2));
+      // breaks across the ridges (blocks): short, slightly tilted horizontal cracks
+      vor(K, wu, wv, 1, 1); const lump = 1 - Math.min(1, VR.d1 * 1.4), seam = 1 - ss(0, 0.09, (VR.d2 - VR.d1) * 0.5); // crumbly chunks
+      const grain = nz(u, v, 128, 256, s + 8), speck = nz(u, v, 90, 180, s + 9), t = 0.88 + 0.2 * fbm(u, v, 10, 18, 3, s + 10);
+      o.h = 0.62 - 0.2 * side * P.depth - 0.4 * crev * P.depth + 0.1 * lump * P.chunk - 0.07 * seam * P.chunk * (1 - side) + 0.015 * (grain - 0.5);
+      const L = P.light;
+      rgb(o, 0.56 * L * t, 0.53 * L * t, 0.49 * L * t); // weathered grey faces
+      mixv(o, 0.44 * t, 0.36 * t, 0.29 * t, ss(0.45, 0.7, fbm(u, v, 5, 8, 3, s + 11)) * 0.6); // warm grey-brown patches
+      mixv(o, 0.72 * L, 0.71 * L, 0.68 * L, ss(0.6, 0.85, speck) * (1 - side) * 0.55); // pale lichen-white flecks
+      shade(o, (0.86 + 0.22 * lump) * (1 - 0.1 * seam * P.chunk * (1 - side)) * (0.94 + 0.12 * (grain - 0.5)));
+      mixv(o, 0.3, 0.24, 0.19, side * 0.7); // darker brown sides and breaks
+      mixv(o, 0.08, 0.06, 0.05, ss(0.4, 1, crev)); // near-black crevices
+      o.ro = mix(0.88, 0.98, crev);
+      lichen(u, v, o, 0.25, (1 - side));
+    };
+  };
+  const pineBark = () => (u, v, o) => {
+    // jagged warp (small, sharp) so every outline is ragged, not polygonal
+    const jg = 0.012 * (fbm(u, v, 40, 60, 2, s + 22) - 0.5), wu = u + 0.06 * (fbm(u, v, 4, 6, 3, s + 1) - 0.5) + jg, wv = v + 0.03 * (fbm(u, v, 3, 5, 3, s + 2) - 0.5) + jg * 0.6;
+    // open, meandering fissures running up the trunk (ridged noise, long along v), plus shorter side cracks
+    const c1 = 1 - Math.abs(6 * (fbm(wu, wv, 7, 3, 3, s + 4) - 0.5)), c2 = (1 - Math.abs(6 * (fbm(wu + 0.3, wv, 13, 7, 3, s + 5) - 0.5))) * ss(0.45, 0.65, fbm(u, v, 5, 8, 2, s + 16));
+    const fiss = Math.max(ss(0.87, 0.985, c1), 0.8 * ss(0.9, 0.99, c2)), near = Math.max(ss(0.55, 0.9, c1), 0.7 * ss(0.65, 0.92, c2));
+    // shingled flakes: contour layers of a noise field; each step is one flake with a curled light lip and a shadow
+    const L = (fbm(wu, wv, 9, 13, 4, s + 31) * 0.7 + 0.3 * fbm(wu, wv, 22, 18, 2, s + 32)) * 10;
+    const layer = Math.floor(L), fr = L - layer, lip = 1 - ss(0, 0.09, fr), under = ss(0.86, 1, fr);
+    const fibre = vn(wu * 70, wv * 6, 70, 6, s + 6), grain = nz(u, v, 128, 256, s + 8), speck = nz(u, v, 96, 192, s + 9);
+    const outer = ss(0.32, 0.58, 0.3 * hash(layer, 11, s) + 0.7 * fbm(u, v, 3, 5, 3, s + 11)); // 1 = weathered grey flake, 0 = exposed pink inner bark
+    o.h = 0.55 + 0.035 * (layer % 5) + 0.025 * fr + 0.01 * (fibre - 0.5) - 0.12 * near - 0.4 * fiss + 0.01 * (grain - 0.5);
+    const t = 0.9 + 0.18 * fbm(u, v, 10, 20, 3, s + 12);
+    rgb(o, 0.66 * t, 0.44 * t, 0.4 * t); // salmon-pink inner bark
+    mixv(o, 0.58 * t, 0.57 * t, 0.56 * t, outer); // silver-grey weathered flakes
+    mixv(o, 0.4, 0.4, 0.41, Math.max(outer * ss(0.55, 0.75, speck) * 0.55, near * 0.6)); // darker grey: mottling, and along the cracks
+    mixv(o, 0.74, 0.72, 0.69, lip * 0.5 * (1 - near)); // light curled flake edges
+    shade(o, 1 - 0.32 * under); // shadow under each lip
+    shade(o, 0.93 + 0.1 * fibre + 0.08 * (grain - 0.5));
+    mixv(o, 0.16, 0.15, 0.15, ss(0.05, 0.7, fiss)); mixv(o, 0.07, 0.065, 0.065, ss(0.6, 1, fiss)); // charcoal fissures
+    o.ro = mix(0.82, 0.96, fiss);
+    lichen(u, v, o, 0.15, outer * (1 - near));
+  };
+  // ---- cork oak (v19.1): one continuous spongy mass, not plates. Deep meandering crevices run mostly up the trunk
+  // (ridged noise stretched along it, strongly warped, at two scales so big ridges fork into smaller ones); the ridges
+  // are thick and rounded, built of crumbly ledges (fine contour layers) and pitted all over (small cells); tan to
+  // warm brown, greying on the tops, reddish-brown and then near-black down in the crevices.
+  const corkBark = () => {
+    const P = cells(22, 40, s + 5, 0.95), K = cells(9, 14, s + 12, 0.9);
+    return (u, v, o) => {
+      const wu = u + 0.16 * (fbm(u, v, 3, 4, 3, s + 1) - 0.5) + 0.05 * (fbm(u, v, 9, 12, 2, s + 2) - 0.5), wv = v + 0.08 * (fbm(u, v, 2, 3, 3, s + 3) - 0.5);
+      const r1 = Math.max(0, 1 - Math.abs(5.5 * (fbm(wu, wv, 4, 2, 3, s + 4) - 0.5))), r2 = Math.max(0, 1 - Math.abs(5 * (fbm(wu + 0.21, wv, 9, 4, 3, s + 6) - 0.5))); // ridges: 1 on the crest, 0 in the crevice
+      const ridge = Math.min(1, ss(0.0, 0.55, 1 - r1) * (1 - 0.75 * ss(0.3, 0.95, r2) * ss(0.2, 0.6, 1 - r1)));
+      const crev = 1 - ss(0.05, 0.4, ridge), top = ss(0.6, 0.95, ridge);
+      const L = (fbm(wu, wv, 5, 26, 3, s + 7) + 0.25 * wv * 0) * 8, fr = L - Math.floor(L), lip = 1 - ss(0, 0.14, fr), under = ss(0.8, 1, fr); // crumbly ledges
+      vor(P, wu, wv, 1, 1); const pit = ss(0.22, 0.05, VR.d1) * ss(0.55, 0.85, hash(VR.id, 3, s)); // spongy pits
+      vor(K, wu + 0.03 * (fbm(u, v, 12, 20, 2, s + 13) - 0.5), wv, 1, 1); const lump = Math.pow(1 - Math.min(1, VR.d1 * 1.6), 0.7), seam = 1 - ss(0, 0.07, (VR.d2 - VR.d1) * 0.5); // crumbly chunks on the ridges
+      const grain = nz(u, v, 128, 256, s + 8), blot = fbm(u, v, 3, 5, 3, s + 9);
+      o.h = 0.08 + 0.55 * Math.pow(ridge, 0.75) + 0.09 * lump * ridge - 0.05 * seam * ridge + 0.05 * (fr - 0.5) * ridge - 0.04 * pit * ridge + 0.02 * (grain - 0.5);
+      const t = 0.85 + 0.25 * fbm(u, v, 8, 14, 3, s + 10);
+      rgb(o, 0.6 * t, 0.49 * t, 0.37 * t); // tan cork
+      mixv(o, 0.47 * t, 0.33 * t, 0.22 * t, ss(0.4, 0.7, blot) * 0.6); // warmer brown patches
+      mixv(o, 0.6, 0.57, 0.52, top * ss(0.5, 0.7, fbm(u, v, 5, 8, 3, s + 11)) * 0.4); // weathered grey on the crests
+      mixv(o, 0.68, 0.57, 0.45, lip * ridge * 0.25); shade(o, 1 - 0.3 * under * ridge); // ledge lips and their shadows
+      shade(o, 1 - 0.35 * pit); shade(o, (0.92 + 0.12 * (grain - 0.5)) * (0.9 + 0.14 * lump) * (1 - 0.25 * seam * ridge));
+      mixv(o, 0.36, 0.21, 0.13, ss(0.05, 0.55, crev)); mixv(o, 0.07, 0.05, 0.04, ss(0.5, 0.95, crev));
+      o.ro = mix(0.9, 0.98, crev);
+      lichen(u, v, o, 0.18, top);
+    };
   };
   switch (style) {
-    case 'oak': case 'mossy': { const C = cells(6, 6, s + 3); return (u, v, o) => {
-      // long blocky ridges split by deep, wandering fissures: elongated Voronoi plates + the generator's ridged furrows
-      const { rd } = furrows(u, v, 8, 3, 1), wu = u + 0.03 * (fbm(u, v, 3, 6, 3, s + 6) - 0.5);
-      vor(C, wu, v, 1, 2.2); const e = (VR.d2 - VR.d1) * 0.5, blk = Math.pow(ss(0.05, 0.42, e + 0.12 * (rd - 0.5)), 0.7);
-      const h = 0.18 + 0.62 * blk + 0.12 * rd * blk + 0.04 * (vn(u * 48, v * 12, 48, 12, s + 7) - 0.5);
-      const t = 0.8 + 0.25 * fbm(u, v, 24, 48, 3, s + 4); rgb(o, 0.32 * t, 0.26 * t, 0.2 * t); mixv(o, 0.44 * t, 0.41 * t, 0.36 * t, ss(0.5, 0.9, blk) * 0.5 * (0.6 + 0.4 * hash(VR.id, 2, s))); // greyer plate tops
-      shade(o, 0.15 + 1 * h); o.h = h; o.ro = 0.92;
-      if (style === 'mossy') { const m = ss(0.42, 0.62, fbm(u, v, 4, 8, 4, s + 11)) * (0.4 + 0.6 * (1 - rd)), lump = nz(u, v, 96, 192, s + 12); mixv(o, 0.2 * (0.8 + 0.4 * lump), 0.32 * (0.8 + 0.4 * lump), 0.1, m); o.h += 0.08 * m * (0.6 + 0.4 * lump); o.ro = mix(o.ro, 0.98, m); }
-      else lichen(u, v, o, 0.12);
-    }; }
-    case 'pine': { const C = cells(5, 10, s + 3); return (u, v, o) => { // red plates between dark fissures
-      const { h: h0 } = furrows(u, v, 5, 4, 0.6); vor(C, u, v, 1, 3.5);
-      const h = mix(h0, 0.4 + 0.5 * ss(0.02, 0.1, (VR.d2 - VR.d1) * 0.5), 0.7), t = 0.8 + 0.25 * fbm(u, v, 24, 48, 3, s + 4), hr = hash(VR.id, 3, s);
-      rgb(o, (0.45 + 0.06 * hr) * t, (0.26 + 0.03 * hr) * t, 0.16 * t); shade(o, 0.3 + 0.85 * h); o.h = h + 0.03 * (fbm(u, v, 16, 32, 3, s + 6) - 0.5); o.ro = 0.9; lichen(u, v, o, 0.06);
-    }; }
-    case 'birch': case 'aspen': { const E = cells(3, 6, s + 8); return (u, v, o) => { // white skin, horizontal lenticels, dark patches / eye scars
-      const b = fbm(u, v, 4, 8, 4, s); if (style === 'birch') { rgb(o, 0.82 + 0.08 * b, 0.82 + 0.08 * b, (0.82 + 0.08 * b) * 0.97); } else rgb(o, (0.74 + 0.08 * b) * 0.97, 0.78 + 0.08 * b, (0.7 + 0.08 * b) * 0.92);
-      o.h = 0.6 + 0.05 * (b - 0.5); o.ro = 0.6;
-      const len = ss(style === 'birch' ? 0.88 : 0.92, 0.95, vn(u * 6, v * 180, 6, 180, s + 2)); shade(o, 1 - 0.7 * len); o.h -= 0.04 * len;
-      if (style === 'birch') { const pat = ss(0.62, 0.7, fbm(u, v, 3, 6, 5, s + 3)); mixv(o, 0.1, 0.1, 0.1, pat * 0.9); o.h -= 0.03 * pat; }
+    case 'oak': return oakBark({ cols: 7, rows: 2, depth: 1, chunk: 1, light: 1, bk: [1.3, 4.5] }); // v19.6 from the user's oak photo
+    case 'oak_thick': return oakBark({ cols: 13, rows: 3, depth: 0.75, chunk: 0.7, light: 1.0, bk: [1.6, 6] }); // v19.6 old thick oak: long narrow interwoven ridges, paler
+    case 'oak_anime': return furrowed({ nx: 7, ny: 5, ax: 3.4, warp: 0.07, w: 0.13, depth: 1, crack: 0.2, fib: 80, fibH: 0.14, tilt: 0.1, weather: 0.7, body: [0.3, 0.25, 0.2], top: [0.46, 0.43, 0.39], wall: [0.24, 0.15, 0.1], lichen: 0.55 });
+    case 'mossy': return furrowed({ nx: 7, ny: 5, ax: 3.4, warp: 0.07, w: 0.13, depth: 1, crack: 0.2, fib: 80, fibH: 0.14, tilt: 0.1, weather: 0.5, body: [0.27, 0.23, 0.18], top: [0.4, 0.39, 0.34], wall: [0.2, 0.14, 0.1], lichen: 0.3, moss: 0.95 });
+    case 'pine': return pineBark(); // v19 rewrite: flaky conifer plates (the v16 version read as paving stones)
+    case 'redwood': return furrowed({ nx: 12, ny: 3, ax: 7, warp: 0.07, w: 0.15, depth: 1, crack: 0.1, fib: 110, fibH: 0.22, tilt: 0.05, weather: 0.8, body: [0.47, 0.23, 0.14], top: [0.55, 0.44, 0.38], wall: [0.3, 0.13, 0.08], lichen: 0.1 });
+    case 'shagbark': return furrowed({ nx: 8, ny: 3, ax: 6.5, warp: 0.03, w: 0.07, depth: 0.95, crack: 0.25, fib: 90, fibH: 0.12, tilt: 0.45, weather: 0.75, body: [0.38, 0.35, 0.31], top: [0.55, 0.53, 0.49], wall: [0.16, 0.12, 0.1], lichen: 0.35 });
+    case 'cork': return corkBark(); // v19.1 rewrite: spongy corky ridges (the v16 version read as pebbles)
+    case 'birch': case 'aspen': { const E = cells(3, 6, s + 8), D = cells(2, 5, s + 9); return (u, v, o) => { // papery white skin, lenticel dashes, black patches / eye scars, peeling curls
+      const b = fbm(u, v, 4, 8, 4, s);
+      if (style === 'birch') rgb(o, 0.84 + 0.08 * b, 0.83 + 0.08 * b, (0.8 + 0.08 * b)); else rgb(o, (0.74 + 0.08 * b) * 0.98, 0.76 + 0.08 * b, (0.69 + 0.08 * b) * 0.93);
+      mixv(o, 0.78, 0.7, 0.55, ss(0.6, 0.8, fbm(u, v, 5, 10, 3, s + 4)) * 0.3); // creamy tint
+      o.h = 0.6 + 0.04 * (b - 0.5) + 0.01 * (nz(u, v, 128, 256, s + 5) - 0.5); o.ro = 0.62;
+      const lv = vn(u * 7, v * 190, 7, 190, s + 2), len = ss(style === 'birch' ? 0.86 : 0.9, 0.93, lv), core = ss(0.93, 0.96, lv);
+      mixv(o, 0.42, 0.33, 0.27, len * 0.75); mixv(o, 0.08, 0.07, 0.06, core); o.h -= 0.03 * len + 0.02 * core;
+      const pn = vn(u * 2, v * 34, 2, 34, s + 6) * 0.7 + 0.3 * vn(u * 6, v * 34, 6, 34, s + 16), peel = ss(0.74, 0.77, pn) * (1 - ss(0.8, 0.83, pn)); // curled horizontal strip edge
+      mixv(o, 0.72, 0.52, 0.36, peel * 0.55); o.h += 0.04 * peel;
+      if (style === 'birch') { const pat = ss(0.63, 0.7, fbm(u, v, 3, 6, 5, s + 3)); vor(D, u, v, 1.6, 1); const dia = ss(0.3, 0.15, VR.d1) * (hash(VR.id, 2, s) < 0.4 ? 1 : 0); const k = Math.max(pat, dia); mixv(o, 0.09, 0.08, 0.08, k * 0.92); o.h -= 0.04 * k; o.ro = mix(o.ro, 0.9, k); }
       else { vor(E, u, v, 2.2, 1); if (hash(VR.id, 5, s) < 0.45) { const eye = ss(0.3, 0.12, VR.d1); mixv(o, 0.1, 0.1, 0.09, eye); o.h -= 0.06 * eye; } }
+      lichen(u, v, o, 0.15);
     }; }
-    case 'beech': return (u, v, o) => { // smooth silver-grey with soft mottling
-      const b = fbm(u, v, 3, 6, 5, s), m = ss(0.55, 0.7, fbm(u, v, 8, 16, 3, s + 1)), t = 0.85 + 0.2 * b;
-      rgb(o, 0.58 * t, 0.58 * t, 0.56 * t); mixv(o, 0.42, 0.46, 0.4, m * 0.5);
-      const ring = ss(0.9, 0.97, vn(u * 2, v * 40, 2, 40, s + 2)); shade(o, 1 - 0.15 * ring);
-      o.h = 0.55 + 0.05 * (b - 0.5) - 0.02 * ring; o.ro = 0.7; lichen(u, v, o, 0.1);
-    };
-    case 'cherry': return (u, v, o) => { // glossy red-brown, wide horizontal lenticels, peeling bands
-      const t = 0.82 + 0.25 * fbm(u, v, 6, 12, 4, s); rgb(o, 0.36 * t, 0.17 * t, 0.13 * t); o.h = 0.5 + 0.04 * (t - 0.95); o.ro = 0.45;
-      const len = ss(0.8, 0.9, vn(u * 3, v * 110, 3, 110, s + 2)); mixv(o, 0.55, 0.42, 0.32, len * 0.85); o.h += 0.05 * len;
-      const band = ss(0.72, 0.82, vn(u * 1, v * 14, 1, 14, s + 3)); mixv(o, 0.5, 0.32, 0.26, band * 0.25); o.h += 0.04 * band;
-      const edge = ss(0.7, 0.72, vn(u * 1, v * 14, 1, 14, s + 3)) * (1 - band); shade(o, 1 - 0.2 * edge);
-    };
-    case 'plane': { const C = cells(4, 8, s + 3); const PAL = [[0.48, 0.47, 0.38], [0.78, 0.74, 0.6], [0.55, 0.5, 0.43], [0.62, 0.66, 0.5], [0.7, 0.68, 0.58]]; return (u, v, o) => { // camouflage of peeled plates
-      vor(C, u + 0.04 * (fbm(u, v, 3, 6, 3, s + 7) - 0.5), v + 0.04 * (fbm(u, v, 3, 6, 3, s + 8) - 0.5), 1, 1.2); const e = (VR.d2 - VR.d1) * 0.5, c = PAL[Math.floor(hash(VR.id, 1, s) * PAL.length)], t = 0.9 + 0.15 * fbm(u, v, 12, 24, 3, s + 4);
-      rgb(o, c[0] * t, c[1] * t, c[2] * t); const rim = ss(0.03, 0.0, e); shade(o, 1 - 0.15 * rim);
-      o.h = 0.5 + 0.08 * hash(VR.id, 2, s) + 0.04 * ss(0.0, 0.05, e) - 0.04 * rim; o.ro = 0.75;
-    }; }
-    case 'eucalyptus': return (u, v, o) => { // smooth, multicolour, vertical streaks and peeling strips
-      const a = fbm(u, v, 2, 4, 4, s), b = fbm(u, v, 3, 6, 4, s + 1);
-      rgb(o, 0.82, 0.78, 0.68); mixv(o, 0.6, 0.62, 0.6, ss(0.4, 0.6, a)); mixv(o, 0.75, 0.55, 0.45, ss(0.55, 0.7, b) * 0.8); mixv(o, 0.5, 0.56, 0.48, ss(0.6, 0.75, a * b * 2) * 0.6);
-      const streak = vn(u * 24, v * 3, 24, 3, s + 2); shade(o, 0.92 + 0.12 * streak);
-      const strip = ss(0.72, 0.8, vn(u * 4, v * 5, 4, 5, s + 3)); mixv(o, 0.62, 0.5, 0.4, strip * 0.7); o.h = 0.5 + 0.04 * (a - 0.5) + 0.06 * strip; o.ro = 0.55;
-    };
-    case 'redwood': return (u, v, o) => { // deep fibrous red ridges
-      const { rd, h: h0 } = furrows(u, v, 12, 4, 0.9), fib = vn(u * 64, v * 3, 64, 3, s + 7), h = h0 * (0.85 + 0.15 * fib);
-      const t = 0.8 + 0.25 * fbm(u, v, 24, 48, 3, s + 4); rgb(o, 0.46 * t, 0.22 * t, 0.14 * t); shade(o, 0.3 + 0.85 * h); o.h = h; o.ro = 0.95;
-      mixv(o, 0.3, 0.2, 0.16, (1 - rd) * 0.3);
-    };
-    case 'shagbark': { const C = cells(6, 4, s + 3); return (u, v, o) => { // long grey plates lifting at their ends
-      vor(C, u, v, 1, 6); const e = (VR.d2 - VR.d1) * 0.5, along = Math.abs(v * C.ny - VR.cy), lift = ss(0.6, 1.4, along);
-      const h = 0.2 + 0.5 * ss(0.02, 0.09, e) + 0.18 * lift * ss(0.02, 0.06, e), t = 0.8 + 0.25 * fbm(u, v, 20, 40, 3, s + 4);
-      rgb(o, 0.45 * t, 0.43 * t, 0.4 * t); shade(o, 0.3 + 0.85 * h); o.h = h + 0.03 * (vn(u * 40, v * 6, 40, 6, s + 5) - 0.5); o.ro = 0.92; lichen(u, v, o, 0.08);
-    }; }
-    case 'cork': { const C = cells(5, 8, s + 3); return (u, v, o) => { // thick blocks split by deep fissures
-      vor(C, u, v, 1, 1.4); const e = (VR.d2 - VR.d1) * 0.5 + 0.03 * (fbm(u, v, 12, 24, 3, s + 1) - 0.5), blk = ss(0.02, 0.12, e), t = 0.82 + 0.25 * fbm(u, v, 16, 32, 4, s + 4);
-      rgb(o, 0.6 * t, 0.55 * t, 0.48 * t); mixv(o, 0.25, 0.18, 0.13, 1 - blk); o.h = 0.15 + 0.75 * blk + 0.05 * (fbm(u, v, 24, 48, 3, s + 5) - 0.5); shade(o, 0.45 + 0.6 * o.h); o.ro = 0.95;
-    }; }
+    case 'beech': return smooth({ col: [0.58, 0.58, 0.55], mott: [0.43, 0.48, 0.4], mottA: 0.55, wrinkle: 36, lent: 2, lentU: 1, lentV: 1, lentC: [0, 0, 0], lentH: 0, ro: 0.7, lichen: 0.45 });
+    case 'cherry': return smooth({ col: [0.38, 0.18, 0.13], mott: [0.3, 0.2, 0.18], mottA: 0.5, wrinkle: 22, lent: 0.82, lentU: 3, lentV: 120, lentC: [0.58, 0.45, 0.35], lentH: 0.05, ro: 0.42, lichen: 0.1 });
+    case 'smooth': return smooth({ col: [0.47, 0.4, 0.33], mott: [0.55, 0.47, 0.42], mottA: 0.5, wrinkle: 28, flute: 14, lent: 0.9, lentU: 4, lentV: 70, lentC: [0.3, 0.25, 0.2], lentH: -0.02, ro: 0.78, lichen: 0.2 });
+    case 'plane': { // v19.4: London plane — a smooth skin shed in irregular rounded patches (camouflage): olive-grey
+      // base, then cream, yellow-green, khaki and grey patches laid over it with ragged edges, a thin raised lip on the
+      // newer patch and a faint shadow where it overlaps the older one
+      const PAL = [[0.44, 0.44, 0.33], [0.86, 0.81, 0.6], [0.66, 0.7, 0.54], [0.52, 0.48, 0.41], [0.76, 0.68, 0.5], [0.9, 0.87, 0.72], [0.58, 0.6, 0.45]];
+      return (u, v, o) => {
+        const jg = 0.01 * (fbm(u, v, 36, 56, 2, s + 22) - 0.5), wu = u + 0.08 * (fbm(u, v, 3, 5, 3, s + 7) - 0.5) + jg, wv = v + 0.06 * (fbm(u, v, 3, 5, 3, s + 8) - 0.5) + jg;
+        // camouflage: four independent patch fields laid one over another (older under, newer on top), so patches are
+        // big flat areas with ragged edges, not nested rings
+        const t = 0.93 + 0.1 * fbm(u, v, 12, 24, 3, s + 4); let lip = 0, shadow = 0, hh = 0;
+        rgb(o, PAL[0][0] * t, PAL[0][1] * t, PAL[0][2] * t);
+        for (let k = 0; k < 4; k++) {
+          const f = fbm(wu + 0.31 * k, wv + 0.17 * k, 3 + k, 5 + k, 4, s + 40 + k * 17), th = 0.47 + 0.035 * k, m = ss(th, th + 0.008, f), c = PAL[[3, 1, 2, 5][k]];
+          mixv(o, c[0] * t, c[1] * t, c[2] * t, m);
+          const band = ss(th - 0.02, th, f) * (1 - m); shadow = Math.max(shadow * (1 - m), band); lip = Math.max(lip * (1 - m), ss(th + 0.008, th + 0.004, f) * m); hh += 0.015 * m;
+        }
+        mixv(o, 0.9, 0.87, 0.76, lip * 0.4); shade(o, 1 - 0.2 * shadow);
+        mixv(o, 0.36, 0.35, 0.3, ss(0.6, 0.8, nz(u, v, 64, 128, s + 9)) * 0.12); // fine speckle
+        o.h = 0.5 + hh + 0.03 * lip - 0.025 * shadow + 0.006 * (nz(u, v, 128, 256, s + 5) - 0.5); o.ro = 0.7; lichen(u, v, o, 0.05);
+      };
+    }
+    case 'eucalyptus': { // v19.4: gum bark — satin-smooth, shed in long vertical strips: cream, pale grey, grey-green,
+      // salmon and tan bands with soft blended borders, darker thin edges where a strip is peeling (with a slight lift),
+      // fine vertical streaks
+      const PAL = [[0.86, 0.82, 0.72], [0.7, 0.71, 0.68], [0.6, 0.64, 0.55], [0.8, 0.6, 0.5], [0.68, 0.58, 0.46], [0.9, 0.86, 0.78]];
+      return (u, v, o) => {
+        const wu = u + 0.05 * (fbm(u, v, 3, 2, 3, s + 7) - 0.5) + 0.006 * (fbm(u, v, 30, 20, 2, s + 22) - 0.5);
+        const L = (fbm(wu, v, 6, 1, 4, s + 31) * 0.75 + 0.25 * fbm(wu, v, 14, 3, 2, s + 32)) * 8, layer = Math.floor(L), fr = L - layer;
+        const c = PAL[Math.floor(hash(layer, 1, s) * PAL.length)], cn = PAL[Math.floor(hash(layer + 1, 1, s) * PAL.length)], t = 0.94 + 0.1 * fbm(u, v, 8, 16, 3, s + 4);
+        rgb(o, c[0] * t, c[1] * t, c[2] * t); mixv(o, cn[0] * t, cn[1] * t, cn[2] * t, ss(0.55, 1, fr) * 0.5);
+        const peel = ss(0.55, 0.75, fbm(u, v, 3, 4, 2, s + 12)), edge = (1 - ss(0, 0.05, fr)) * peel, shadow = ss(0.93, 1, fr) * peel;
+        mixv(o, 0.42, 0.33, 0.27, edge * 0.6); shade(o, 1 - 0.2 * shadow);
+        const streak = vn(u * 40, v * 2, 40, 2, s + 2); shade(o, 0.95 + 0.08 * streak);
+        mixv(o, 0.45, 0.42, 0.38, ss(0.72, 0.85, nz(u, v, 48, 120, s + 9)) * 0.12); // sparse dark flecks
+        o.h = 0.5 + 0.015 * (layer % 3) + 0.04 * edge - 0.02 * shadow + 0.006 * (streak - 0.5); o.ro = 0.5;
+      };
+    }
     case 'palm': return (u, v, o) => { // fibrous trunk with leaf-scar rings
       const rv = v * 8 + 0.06 * (fbm(u, v, 2, 4, 3, s) - 0.5), fr = rv - Math.floor(rv), gap = Math.min(fr, 1 - fr), groove = 1 - ss(0, 0.07, gap), fib = vn(u * 40, v * 16, 40, 16, s + 2);
       const t = 0.8 + 0.2 * fbm(u, v, 8, 16, 3, s + 3); rgb(o, 0.5 * t, 0.44 * t, 0.36 * t); shade(o, 0.85 + 0.25 * fib); mixv(o, 0.25, 0.2, 0.16, groove * 0.7);
       o.h = 0.55 + 0.1 * fib - 0.35 * groove; o.ro = 0.9;
     };
-    default: return (u, v, o) => { // smooth
-      const b = fbm(u, v, 4, 8, 5, s), t = 0.85 + 0.25 * b; rgb(o, 0.45 * t, 0.38 * t, 0.3 * t);
-      const ring = ss(0.9, 0.97, vn(u * 2, v * 30, 2, 30, s + 2)); shade(o, 1 - 0.2 * ring); o.h = 0.5 + 0.05 * (b - 0.5) - 0.03 * ring; o.ro = 0.75;
-    };
+    default: return smooth({ col: [0.45, 0.38, 0.3], mott: [0.38, 0.33, 0.27], mottA: 0.4, wrinkle: 30, lent: 2, lentU: 1, lentV: 1, lentC: [0, 0, 0], lentH: 0, ro: 0.75, lichen: 0.1 });
   }
 }
 
@@ -1941,10 +3381,10 @@ function tuft(C, u, v, s, k) { // blades radiating from a Voronoi cell centre
 }
 function grassOver(o, u, v, s, Ls, cover, cg, ct, k) {
   if (cover <= 0.01) return 0; let best = 0, hr = 0;
-  for (let i = 0; i < Ls.length; i++) { const t = tuft(Ls[i], u, v, s + i * 17, k) * (1 - 0.12 * i); if (t > best) { best = t; hr = THR; } }
+  for (let i = 0; i < Ls.length; i++) { const t = tuft(Ls[i], u, v, s + i * 17, k) * (1 - 0.12 * i) * (hash(VR.id, 7, s + i) < cover * 1.15 ? 1 : 0); if (t > best) { best = t; hr = THR; } } // a tuft grows in a cell with chance ≈ cover
   const ug = cover * 0.7 * ss(0.2, 0.5, fbm(u, v, 6, 6, 3, s + 61)), gl = (cg[0] + cg[1] + cg[2]) / 3, fine = 0.8 + 0.4 * nz(u, v, 384, 384, s + 62);
   mixv(o, mix(cg[0], gl, 0.3) * 0.55 * fine, mix(cg[1], gl, 0.3) * 0.55 * fine, mix(cg[2], gl, 0.3) * 0.5 * fine, ug); // understorey
-  const g = best * cover; if (g < 0.02) return 0;
+  const g = best * Math.min(1, 0.4 + cover); if (g < 0.02) return 0;
   const tn = (0.72 + 0.5 * hr) * fine, cv = ss(0, 0.12, g);
   mixv(o, mix(cg[0], gl, 0.25) * tn, mix(cg[1], gl, 0.25) * tn, mix(cg[2], gl, 0.25) * tn, cv); mixc(o, ct, ss(0.55, 1, best) * 0.55 * cv);
   o.h = Math.max(o.h, 0.5 + 0.42 * g); o.ro = mix(o.ro, 0.8, cv); return g;
@@ -1954,31 +3394,124 @@ function pebbles(C, u, v, s, o, amt, sz) {
   const st = ss(0.04, sz, (VR.d2 - VR.d1) * 0.5); if (st <= 0) return;
   o.h += 0.08 * st; const sc = 0.35 + 0.25 * hash(VR.id, 5, s); mixv(o, sc * 1.02, sc, sc * 0.94, st); o.ro = mix(o.ro, 0.75, st);
 }
-const GROUND_STYLES = ['auto', 'lush', 'dry', 'moss', 'mud', 'soil'];
+// ---------- ground cover (SmartCore SmartGrass, github.com/SamG-Coder/SmartCoreScene1, MIT) ----------
+// Its colour table (materials.glsl / soils.glsl, linear albedo tuned against photographs) converted to sRGB,
+// and texel versions of what lies on and grows in a lawn besides grass: thatch, fallen leaves, bark mulch,
+// gravel and stones, weed rosettes, creeping groundcover with white flower heads.
+const S8 = (r, g, b) => [r, g, b].map((x) => Math.pow(x, 1 / 2.2));
+const SC = { strawPale: S8(0.78, 0.64, 0.41), strawGold: S8(0.58, 0.41, 0.195), strawGrey: S8(0.37, 0.31, 0.23), strawBrown: S8(0.25, 0.15, 0.07),
+  leafPale: S8(0.46, 0.35, 0.22), leafRed: S8(0.34, 0.19, 0.11), leafGrey: S8(0.3, 0.27, 0.22), barkPale: S8(0.26, 0.24, 0.21), barkDark: S8(0.07, 0.055, 0.045),
+  creepDeep: S8(0.06, 0.13, 0.04), creepBright: S8(0.13, 0.235, 0.065), flower: S8(0.72, 0.68, 0.74), weed: S8(0.07, 0.115, 0.055),
+  gravelOchre: S8(0.42, 0.28, 0.12), gravelGrey: S8(0.3, 0.29, 0.27), quartz: S8(0.48, 0.46, 0.42), stoneYellow: S8(0.44, 0.33, 0.17), stoneRust: S8(0.28, 0.16, 0.08) };
+// bare ground kinds: average colour (linear) → three-tone palette; crumbs = lumpiness, cracks = crust cracking
+const SOILS = { loam: [0.14, 0.118, 0.1055, 1, 0], crust: [0.235, 0.2, 0.15, 0.35, 1], sandy: [0.15, 0.143, 0.132, 0.55, 0], sand: [0.36, 0.317, 0.259, 0.15, 0], stone: [0.2, 0.19, 0.18, 0.8, 0], snow: [0.8, 0.83, 0.87, 0.1, 0], trodden: [0.215, 0.14, 0.072, 0.55, 0] };
+const soilPal = (k) => { const [r, g, b] = SOILS[k] || SOILS.loam; return [0.62, 1, 1.38].map((f) => S8(Math.min(1, r * f), Math.min(1, g * f), Math.min(1, b * f))); };
+function strawColour(pick) { const m = (a, b, t) => a.map((x, i) => mix(x, b[i], t)); return pick < 0.45 ? m(SC.strawPale, SC.strawGold, pick / 0.45) : pick < 0.82 ? m(SC.strawGold, SC.strawGrey, (pick - 0.45) / 0.37) : m(SC.strawGrey, SC.strawBrown, (pick - 0.82) / 0.18); }
+// thatch: strands lying combed one way, the combing turning every metre or so; drifts thick and thin.
+// Each strand is a long thin lens in a fine Voronoi cell, aimed along the local combing (tiles: all periodic).
+function thatch(o, u, v, s, amt, T1, T2) {
+  const drift = amt * ss(0.3, 0.7, fbm(u, v, 4, 4, 3, s + 201) + 0.25 * (amt - 0.5)); if (drift <= 0.02) return;
+  const comb = (fbm(u, v, 2, 2, 2, s + 202) - 0.5) * 2.2;
+  for (const [C, kk] of [[T1, 0], [T2, 1]]) {
+    const inl = lens(C, u, v, s + 203 + kk, drift * 1.4, 1.5, 0.07, 0.5, comb + (hash(Math.floor(u * C.nx), Math.floor(v * C.ny), s + 5) - 0.5) * 0.6); if (inl <= 0.01) continue;
+    const c = strawColour(0.6 * fbm(u, v, 6, 6, 2, s + 205) + 0.4 * hash(VR.id, 6, s + kk)); mixc(o, c, inl); o.h = Math.max(o.h, 0.47 + 0.05 * kk + 0.04 * inl); o.ro = mix(o.ro, 0.85, inl);
+  }
+}
+// one lens-shaped thing in each Voronoi cell (fallen leaf, bark chip): returns 0..1 inside, sets local coords
+function lens(C, u, v, s, amt, len, wid, pointy, angle = null) {
+  vor(C, u, v); const id = VR.id; if (hash(id, 11, s) > amt) return 0;
+  const ang = angle ?? hash(id, 12, s) * 6.283, dx = u * C.nx - VR.cx, dy = v * C.ny - VR.cy, x = dx * Math.cos(ang) + dy * Math.sin(ang), y = -dx * Math.sin(ang) + dy * Math.cos(ang), L = len * (0.7 + 0.5 * hash(id, 13, s));
+  if (Math.abs(x) >= L) return 0; const t = x / L, w = wid * L * Math.pow(1 - t * t, pointy); return 1 - ss(w * 0.75, w, Math.abs(y));
+}
+function fallenLeaves(o, u, v, s, amt, C1, C2) {
+  for (const [C, k] of [[C1, 0], [C2, 1]]) {
+    const inl = lens(C, u, v, s + 300 + k * 17, amt * ss(0.25, 0.6, fbm(u, v, 3, 3, 3, s + 301) + 0.3 * amt), 0.42, 0.22, 0.9); if (inl <= 0) continue;
+    const pick = hash(VR.id, 14, s + k), c = pick < 0.5 ? SC.leafPale : pick < 0.8 ? SC.leafRed : SC.leafGrey, mid = 1 - 0.25 * ss(0.03, 0, Math.abs(((v * C.ny - VR.cy) * Math.cos(hash(VR.id, 12, s + 300 + k * 17) * 6.283) - (u * C.nx - VR.cx) * Math.sin(hash(VR.id, 12, s + 300 + k * 17) * 6.283))));
+    mixv(o, c[0] * mid, c[1] * mid, c[2] * mid, inl); o.h = Math.max(o.h, 0.52 + 0.06 * k + 0.04 * hash(VR.id, 15, s)); o.ro = mix(o.ro, 0.8, inl);
+  }
+}
+function barkMulch(o, u, v, s, amt, C) {
+  const inl = lens(C, u, v, s + 400, amt, 0.48, 0.5, 0.35); if (inl <= 0) return;
+  const c = hash(VR.id, 16, s) < 0.6 ? SC.barkPale : SC.barkDark, g = 0.85 + 0.3 * vn(u * 300, v * 40, 300, 40, s + 401); mixv(o, c[0] * g, c[1] * g, c[2] * g, inl); o.h = Math.max(o.h, 0.5 + 0.08 * hash(VR.id, 17, s)); o.ro = mix(o.ro, 0.9, inl);
+}
+function stones(o, u, v, s, amt, C, small) {
+  vor(C, u, v); if (hash(VR.id, 21, s) > amt) return; const r = (VR.d2 - VR.d1) * 0.5, st = ss(0.02, small ? 0.16 : 0.22, r); if (st <= 0) return;
+  const pick = hash(VR.id, 22, s), c = small ? (pick < 0.6 ? SC.gravelOchre : SC.gravelGrey) : pick < 0.6 ? SC.quartz : pick < 0.85 ? SC.stoneYellow : SC.stoneRust, sh = 0.8 + 0.35 * Math.sqrt(st);
+  mixv(o, c[0] * sh, c[1] * sh, c[2] * sh, ss(0, 0.3, st)); o.h = Math.max(o.h, 0.45 + (small ? 0.06 : 0.14) * Math.sqrt(st)); o.ro = mix(o.ro, 0.7, st);
+}
+// weeds: flat rosettes of broad leaves, greyer and bluer than grass
+function weeds(o, u, v, s, amt, C) {
+  vor(C, u, v); if (hash(VR.id, 31, s) > amt * 0.6) return; const dx = u * C.nx - VR.cx, dy = v * C.ny - VR.cy, r = Math.hypot(dx, dy) / (0.35 + 0.15 * hash(VR.id, 32, s)), a = Math.atan2(dy, dx), n = 5 + Math.floor(hash(VR.id, 33, s) * 4);
+  const petal = Math.pow(Math.abs(Math.cos((a + hash(VR.id, 34, s) * 6.283) * n * 0.5)), 0.6), inl = (1 - ss(0.75 * petal, 0.95 * petal, r)) * ss(0, 0.08, petal); if (inl <= 0.01) return;
+  const t = 0.8 + 0.35 * (1 - r) * vn(u * 200, v * 200, 200, 200, s + 35); mixv(o, SC.weed[0] * t, SC.weed[1] * t, SC.weed[2] * t, inl); o.h = Math.max(o.h, 0.55 + 0.12 * (1 - r)); o.ro = mix(o.ro, 0.65, inl);
+}
+// creeping groundcover: a mat of small oval leaves, white flower heads standing out of it
+function creeper(o, u, v, s, amt, C, F) {
+  const mat = ss(0.45, 0.6, fbm(u, v, 5, 5, 3, s + 501) + 0.35 * (amt - 0.5)); if (mat <= 0.02) return;
+  const inl = lens(C, u, v, s + 502, 0.95, 0.42, 0.6, 0.5) * mat; if (inl > 0.01) { const k = hash(VR.id, 41, s), c = [0, 1, 2].map((i) => mix(SC.creepDeep[i], SC.creepBright[i], k)); mixc(o, c, inl); o.h = Math.max(o.h, 0.52 + 0.08 * inl); o.ro = mix(o.ro, 0.6, inl); }
+  vor(F, u, v); if (hash(VR.id, 42, s) < amt * 0.5 && mat > 0.3) { const f = ss(0.22, 0.12, VR.d1) * (0.6 + 0.4 * vn(u * 400, v * 400, 400, 400, s + 43)); if (f > 0.02) { mixc(o, SC.flower, f); o.h = Math.max(o.h, 0.62 + 0.1 * f); } }
+}
+function crustCracks(o, u, v, s, C) { vor(C, u, v); const e = (VR.d2 - VR.d1) * 0.5, crack = ss(0.04, 0.0, e); shade(o, 1 - 0.55 * crack); o.h -= 0.12 * crack; }
+
+const GROUND_STYLES = ['auto', 'lush', 'dry', 'moss', 'mud', 'soil', 'forest', 'crust', 'sand', 'snow'];
 // parallax depth per style (fraction of the tile)
-const GROUND_DEPTH = { auto: 0.05, lush: 0.04, dry: 0.05, moss: 0.06, mud: 0.04, soil: 0.04 };
-// cg / ct / dry: sRGB 0..1 grass, tip and dry colours; short: fine lawn tufts instead of meadow tufts
-function groundTexel({ style = 'auto', cg = [0.22, 0.32, 0.11], ct = [0.42, 0.5, 0.2], dry = [0.82, 0.74, 0.47], dryFrac = 0.2, cover = 0.85, short = false, seed = 1 } = {}) {
+const GROUND_DEPTH = { auto: 0.05, lush: 0.04, dry: 0.05, moss: 0.06, mud: 0.04, soil: 0.04, forest: 0.06, crust: 0.035, sand: 0.03, snow: 0.03 };
+// cg / ct / dry: sRGB 0..1 grass, tip and dry colours; short: fine lawn tuft scales instead of meadow tufts.
+// Ground cover amounts 0..1 (added to each style's own): thatch, leaves (fallen), stones (gravel + stones), weeds (weeds + creeper).
+function groundTexel({ style = 'auto', cg = [0.22, 0.32, 0.11], ct = [0.42, 0.5, 0.2], dry = [0.82, 0.74, 0.47], dryFrac = 0.2, cover = 0.85, short = false, seed = 1, thatch: th = 0, leaves = 0, stones: stn = 0, weeds: wd = 0 } = {}) {
   const s = seed * 13 + 5, k = short ? 9 : 7, L = short ? [cells(16, 16, s + 1, 1), cells(24, 24, s + 2, 1), cells(34, 34, s + 3, 1)] : [cells(8, 8, s + 1, 1), cells(12, 12, s + 2, 1), cells(17, 17, s + 3, 1)];
   const P = cells(40, 40, s + 6), M = cells(9, 9, s + 7);
+  const T1 = cells(70, 70, s + 17), T2 = cells(96, 96, s + 18), LV1 = cells(14, 14, s + 8), LV2 = cells(20, 20, s + 9), BK = cells(18, 18, s + 10), GR = cells(64, 64, s + 11), ST = cells(16, 16, s + 12), WD = cells(7, 7, s + 13), CR = cells(56, 56, s + 14), FL = cells(18, 18, s + 15), CK = cells(10, 10, s + 16);
   const dryMix = (c, t) => c.map((x, i) => mix(x, dry[i], t));
+  const cl01 = (x) => cl(x, 0, 1);
   if (style === 'moss') return (u, v, o) => { // moss carpet: domed cushions + a few stones
     vor(M, u, v); const e = (VR.d2 - VR.d1) * 0.5, hr = hash(VR.id, 1, s), dome = Math.sqrt(ss(0, 0.4, e)), fz = nz(u, v, 256, 256, s + 2), t = (0.65 + 0.45 * fz) * (0.75 + 0.3 * dome);
     rgb(o, mix(cg[0] * 0.9, cg[0] * 1.6 + 0.06, hr * 0.7) * t, mix(cg[1] * 1.1, cg[1] * 1.25, hr) * t, mix(cg[2] * 0.8, cg[2] * 1.2, hr) * t); o.h = 0.3 + 0.45 * dome + 0.05 * (fz - 0.5); o.ro = 0.9;
     pebbles(P, u, v, s + 4, o, 0.12, 0.25);
+    if (stn > 0) stones(o, u, v, s, cl01(stn), ST, false);
   };
-  const S = { auto: [dryFrac > 0.5 ? SOILC.tan : SOILC.brown, cover, dryFrac * 0.6, 0.15], lush: [SOILC.dark, Math.max(cover, 0.95), dryFrac * 0.15, 0.05], dry: [SOILC.tan, cover * 0.8, Math.max(0.7, dryFrac), 0.35],
-    mud: [SOILC.dark, cover * 0.4, dryFrac * 0.3, 0.1], soil: [SOILC.brown, cover * 0.15, Math.max(0.3, dryFrac), 0.6] }[style] || [SOILC.brown, cover, dryFrac * 0.6, 0.15];
-  const [pal, cov, dm, peb] = S, g0 = dryMix(cg, dm), t0 = dryMix(ct, dm);
+  // per style: [soil palette, grass cover, dryness, pebbles, thatch, leaves, mulch, stones, weeds, soil kind for cracks]
+  const S = { auto: [dryFrac > 0.5 ? SOILC.tan : SOILC.brown, cover, dryFrac * 0.6, 0.15, 0.2, 0, 0, 0, 0.1], lush: [SOILC.dark, Math.max(cover, 0.95), dryFrac * 0.15, 0.05, 0.1, 0, 0, 0, 0.05], dry: [SOILC.tan, cover * 0.8, Math.max(0.7, dryFrac), 0.35, 0.5, 0, 0, 0.15, 0.05],
+    mud: [SOILC.dark, cover * 0.4, dryFrac * 0.3, 0.1, 0.1, 0, 0, 0, 0], soil: [SOILC.brown, cover * 0.15, Math.max(0.3, dryFrac), 0.6, 0.1, 0, 0, 0.3, 0.1],
+    forest: [soilPal('loam'), cover * 0.25, dryFrac * 0.3, 0.05, 0.15, 0.85, 0.35, 0.05, 0.25], crust: [soilPal('crust'), cover * 0.25, Math.max(0.6, dryFrac), 0.2, 0.3, 0, 0, 0.25, 0.05],
+    sand: [soilPal('sand'), cover * 0.2, Math.max(0.5, dryFrac), 0.15, 0.1, 0, 0, 0.2, 0], snow: [soilPal('snow'), cover * 0.12, Math.max(0.5, dryFrac), 0, 0, 0, 0, 0, 0] }[style] || [SOILC.brown, cover, dryFrac * 0.6, 0.15, 0.2, 0, 0, 0, 0.1];
+  const [pal, cov, dm, peb, th0, lv0, mul0, st0, wd0] = S, g0 = dryMix(cg, dm), t0 = dryMix(ct, dm);
+  const aTh = cl01(th0 + th), aLv = cl01(lv0 + leaves), aSt = cl01(st0 + stn), aWd = cl01(wd0 + wd);
   return (u, v, o) => {
     soil(o, u, v, s, pal);
     if (style === 'mud') { const wet = ss(0.45, 0.6, fbm(u, v, 3, 3, 4, s + 8)); shade(o, 1 - 0.35 * wet); o.ro = mix(0.95, 0.35, wet); o.h -= 0.05 * wet; }
+    if (style === 'crust') crustCracks(o, u, v, s, CK);
+    if (style === 'snow') { o.ro = 0.6; o.h = 0.5 + 0.06 * (fbm(u, v, 6, 6, 4, s + 9) - 0.5); }
     pebbles(P, u, v, s, o, peb, 0.2);
+    if (aSt > 0) { stones(o, u, v, s, aSt, GR, true); stones(o, u, v, s + 1, aSt * 0.6, ST, false); }
+    if (aTh > 0) thatch(o, u, v, s, aTh, T1, T2);
+    if (mul0 > 0) barkMulch(o, u, v, s, mul0, BK);
+    if (aLv > 0) fallenLeaves(o, u, v, s, aLv, LV1, LV2);
     grassOver(o, u, v, s, L, cov * ss(0.15, 0.35, fbm(u, v, 8, 8, 3, s + 4) + 0.15), g0, t0, k);
+    if (aWd > 0) { creeper(o, u, v, s, aWd, CR, FL); weeds(o, u, v, s, aWd, WD); } // weeds and creepers crowd the grass out where they grow
   };
 }
 
-return { ss, cl, mix, hash, vn, nz, fbm, ridged, VR, cells, vor, rgb, shade, mixv, bake, normalsFromHeight, occlusion, hueRotate, BARK_DEPTH, barkTexel, GROUND_STYLES, GROUND_DEPTH, groundTexel }; })();
+// ---------- material arrays (v17: pure, so a Web Worker can build them) ----------
+// M = bake() result → RGBA byte arrays for albedo (hue-rotated, AO lightly multiplied in), normal, 16-bit height
+// packed into R (high) + G (low), AO and roughness, plus the float height for the 16-bit PNG.
+function materialArrays(M, depth, { hue = 0, aoMix = 0.45 } = {}) {
+  const { W, H, alb, h, ro } = M, n = W * H, ao = occlusion(h, W, H), o = { r: 0, g: 0, b: 0 };
+  const albedo = new Uint8ClampedArray(n * 4), height = new Uint8ClampedArray(n * 4), aoA = new Uint8ClampedArray(n * 4), rough = new Uint8ClampedArray(n * 4);
+  for (let i = 0; i < n; i++) {
+    o.r = alb[i * 3]; o.g = alb[i * 3 + 1]; o.b = alb[i * 3 + 2]; hueRotate(o, hue); const k = 1 - aoMix * (1 - ao[i]);
+    albedo[i * 4] = o.r * k * 255; albedo[i * 4 + 1] = o.g * k * 255; albedo[i * 4 + 2] = o.b * k * 255; albedo[i * 4 + 3] = 255;
+    const v = Math.round(h[i] * 65535); height[i * 4] = v >> 8; height[i * 4 + 1] = v & 255; height[i * 4 + 3] = 255;
+    aoA[i * 4] = aoA[i * 4 + 1] = aoA[i * 4 + 2] = ao[i] * 255; aoA[i * 4 + 3] = 255;
+    rough[i * 4] = rough[i * 4 + 1] = rough[i * 4 + 2] = ro[i] * 255; rough[i * 4 + 3] = 255;
+  }
+  return { W, H, depth, albedo, normal: normalsFromHeight(h, W, H, depth), height, ao: aoA, roughness: rough, h };
+}
+// bark tile sizes: quick (shown at once) and full (baked in the worker, swapped in when ready)
+const BARK_QUICK = [128, 256], BARK_FULL = [512, 1024];
+const barkArrays = (style, hue = 28, [W, H] = BARK_FULL, seed = 1) => materialArrays(bake(W, H, barkTexel(style, seed)), BARK_DEPTH[style] ?? 0.06, { hue: hue - 28 });
+
+return { ss, cl, mix, hash, vn, nz, fbm, ridged, VR, cells, vor, rgb, shade, mixv, bake, normalsFromHeight, occlusion, hueRotate, BARK_DEPTH, barkTexel, GROUND_STYLES, GROUND_DEPTH, groundTexel, materialArrays, BARK_QUICK, barkArrays }; })();
 __M['core/zip.js']=(()=>{
 // Minimal STORE (uncompressed) ZIP writer — no dependencies.
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
@@ -2036,8 +3569,28 @@ function png16(h, W, H) {
   const out = new Uint8Array(parts.reduce((s, q) => s + q.length, 0)); let o = 0; for (const q of parts) { out.set(q, o); o += q.length; }
   return out;
 }
+// 16-bit RGBA PNG (v19: Pivot Painter position texture). px: Uint16Array W × H × 4
+function png16rgba(px, W, H) { return pngRaw(W, H, 16, 6, (raw) => { const row = 1 + W * 8; for (let y = 0; y < H; y++) for (let x = 0; x < W * 4; x++) { const v = px[y * W * 4 + x], k = y * row + 1 + x * 2; raw[k] = v >> 8; raw[k + 1] = v & 255; } }, 1 + W * 8); }
+// 8-bit RGBA PNG (no canvas needed, no colour-space conversion)
+function png8rgba(px, W, H) { return pngRaw(W, H, 8, 6, (raw) => { const row = 1 + W * 4; for (let y = 0; y < H; y++) raw.set(px.subarray(y * W * 4, (y + 1) * W * 4), y * row + 1); }, 1 + W * 4); }
+function pngRaw(W, H, depth, type, fill, row) {
+  const raw = new Uint8Array(row * H); fill(raw);
+  const blocks = Math.max(1, Math.ceil(raw.length / 65535)), z = new Uint8Array(2 + raw.length + blocks * 5 + 4);
+  z[0] = 0x78; z[1] = 0x01; let p = 2, a = 1, b = 0;
+  for (let i = 0; i < blocks; i++) {
+    const len = Math.min(65535, raw.length - i * 65535); z[p++] = i === blocks - 1 ? 1 : 0; z[p++] = len & 255; z[p++] = len >> 8; z[p++] = ~len & 255; z[p++] = (~len >> 8) & 255;
+    z.set(raw.subarray(i * 65535, i * 65535 + len), p); p += len;
+  }
+  for (let i = 0; i < raw.length; i++) { a = (a + raw[i]) % 65521; b = (b + a) % 65521; }
+  z[p++] = b >>> 8; z[p++] = b & 255; z[p++] = a >>> 8; z[p++] = a & 255;
+  const chunk = (t, data) => { const c = new Uint8Array(12 + data.length), dv = new DataView(c.buffer); dv.setUint32(0, data.length); for (let i = 0; i < 4; i++) c[4 + i] = t.charCodeAt(i); c.set(data, 8); dv.setUint32(8 + data.length, crc32(c.subarray(4, 8 + data.length))); return c; };
+  const ihdr = new Uint8Array(13), dv = new DataView(ihdr.buffer); dv.setUint32(0, W); dv.setUint32(4, H); ihdr[8] = depth; ihdr[9] = type;
+  const parts = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', z.subarray(0, p)), chunk('IEND', new Uint8Array(0))];
+  const out = new Uint8Array(parts.reduce((s, q) => s + q.length, 0)); let o = 0; for (const q of parts) { out.set(q, o); o += q.length; }
+  return out;
+}
 
-return { png16 }; })();
+return { png16, png16rgba, png8rgba }; })();
 __M['textures.js']=(()=>{
 // Canvas textures: bark and grass-ground material sets (baked by core/texgen.js), leaf cards, UV checker.
 const { makeRng } = __M['core/rng.js'];
@@ -2045,8 +3598,9 @@ const { makeRng } = __M['core/rng.js'];
 const cv = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 const hsl = (h, s, l, a = 1) => `hsla(${h},${s}%,${l}%,${a})`;
 
-const { bake, normalsFromHeight, occlusion, hueRotate, barkTexel, groundTexel, BARK_DEPTH, GROUND_DEPTH, GROUND_STYLES } = __M['core/texgen.js'];
+const { bake, normalsFromHeight, occlusion, hueRotate, groundTexel, barkArrays, BARK_QUICK, BARK_DEPTH, GROUND_DEPTH, GROUND_STYLES } = __M['core/texgen.js'];
 const { png16 } = __M['core/png.js'];
+const { procLeaf, LEAF_SHAPES } = __M['core/procleaf.js'];
 
 
 // ---------- material sets (albedo + normal + 16-bit height + AO + roughness) ----------
@@ -2054,7 +3608,9 @@ const { png16 } = __M['core/png.js'];
 // ground tiles are 512². Heights are authored by the texel programs (not guessed from colour), normals come
 // from the same height (Sobel) at the same depth the parallax uses, and AO is darkened into the albedo a little
 // for engines without parallax.
-const BARK_STYLES = ['oak', 'pine', 'birch', 'aspen', 'beech', 'cherry', 'plane', 'eucalyptus', 'redwood', 'shagbark', 'cork', 'mossy', 'smooth', 'palm'];
+// labels for the Bark select (v19.6: the old oak texture lives on as 'anime oak')
+const BARK_LABELS = { oak: 'oak', oak_thick: 'thick oak', oak_anime: 'anime oak' };
+const BARK_STYLES = ['oak', 'oak_thick', 'oak_anime', 'pine', 'birch', 'aspen', 'beech', 'cherry', 'plane', 'eucalyptus', 'redwood', 'shagbark', 'cork', 'mossy', 'smooth', 'palm'];
 function canvasFrom(W, H, fill) { const c = cv(W, H), g = c.getContext('2d'), img = g.createImageData(W, H); fill(img.data); g.putImageData(img, 0, 0); return c; }
 function materialSet(M, depth, { hue = 0, aoMix = 0.45 } = {}) {
   const { W, H, alb, h, ro } = M, n = W * H, ao = occlusion(h, W, H), o = { r: 0, g: 0, b: 0 };
@@ -2064,12 +3620,56 @@ function materialSet(M, depth, { hue = 0, aoMix = 0.45 } = {}) {
   const grey = (a, k = 1) => canvasFrom(W, H, (d) => { for (let i = 0; i < n; i++) { d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = a[i] * k * 255; d[i * 4 + 3] = 255; } });
   return { albedo, normal, height, ao: grey(ao), roughness: grey(ro), height16: () => png16(h, W, H), depth, W, H };
 }
-const barkMaps = (style = 'oak', hue = 28, seed = 1) => materialSet(bake(256, 512, barkTexel(style, seed)), BARK_DEPTH[style] ?? 0.06, { hue: hue - 28 });
+// v17: bark is baked in two passes — a quick 128 × 256 set at once (barkMaps), then the full 512 × 1024 set in a
+// Web Worker (barkMapsFull → Promise), cached by style + hue. Without workers the full set bakes on an idle tick.
+const img = (W, H, a) => { const c = cv(W, H); c.getContext('2d').putImageData(new ImageData(a, W, H), 0, 0); return c; };
+function setFromArrays(A) { return { albedo: img(A.W, A.H, A.albedo), normal: img(A.W, A.H, A.normal), height: img(A.W, A.H, A.height), ao: img(A.W, A.H, A.ao), roughness: img(A.W, A.H, A.roughness), height16: () => png16(A.h, A.W, A.H), depth: A.depth, W: A.W, H: A.H }; }
+const barkMaps = (style = 'oak', hue = 28) => setFromArrays(barkArrays(style, hue, BARK_QUICK));
+const fullCache = new Map(); let worker = null, wid = 0; const waiting = new Map();
+function getWorker() {
+  if (worker !== null) return worker;
+  try { worker = (()=>{ throw new Error('no module worker in FX Lab'); })(); worker.onmessage = (e) => { const w = waiting.get(e.data.id); if (!w) return; waiting.delete(e.data.id); e.data.error ? w.rej(new Error(e.data.error)) : w.res(e.data.A); }; worker.onerror = () => { for (const w of waiting.values()) w.rej(new Error('worker failed')); waiting.clear(); worker = false; }; }
+  catch { worker = false; }
+  return worker;
+}
+function barkMapsFull(style = 'oak', hue = 28) {
+  const key = `${style}|${hue}`;
+  if (!fullCache.has(key)) {
+    const w = getWorker();
+    const viaIdle = () => new Promise((res) => setTimeout(() => res(barkArrays(style, hue)), 30));
+    const p = (w ? new Promise((res, rej) => { const id = ++wid; waiting.set(id, { res, rej }); w.postMessage({ id, style, hue }); }).catch(viaIdle) : viaIdle()).then(setFromArrays);
+    fullCache.set(key, p);
+  }
+  return fullCache.get(key);
+}
 // opts: { style, cg, ct, dry (sRGB 0..1 arrays), dryFrac, cover, short, seed } — see texgen groundTexel
 const groundMaps = (opts) => materialSet(bake(512, 512, groundTexel(opts)), GROUND_DEPTH[opts.style] ?? 0.05, { aoMix: 0.35 });
 // species colours are { h, s (0..1), l (0..1) } → sRGB 0..1
 function hslRgb({ h, s, l }) { const k = (n) => (n + h / 30) % 12, a = s * Math.min(l, 1 - l), f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)); return [f(0), f(8), f(4)]; }
 
+// v17 leaf maps from a leaf atlas: a normal map (each leaf domed from its outline, veins and midribs raised a
+// little, from the painted lightness) and a translucency map (thin blade = bright, veins and edges dimmer, empty =
+// black) for engines with subsurface / transmission. Same layout as the atlas.
+function leafMapsFrom(atlas) {
+  const W = atlas.width, H = atlas.height, d = atlas.getContext('2d').getImageData(0, 0, W, H).data, n = W * H;
+  const A = new Float32Array(n), Lu = new Float32Array(n);
+  for (let i = 0; i < n; i++) { A[i] = d[i * 4 + 3] / 255; Lu[i] = (0.3 * d[i * 4] + 0.59 * d[i * 4 + 1] + 0.11 * d[i * 4 + 2]) / 255; }
+  const blur = (a, r) => { const t = new Float32Array(n), b = new Float32Array(n), w = 2 * r + 1;
+    for (let y = 0; y < H; y++) { let s = 0; for (let k = -r; k <= r; k++) s += a[y * W + Math.min(W - 1, Math.max(0, k))]; for (let x = 0; x < W; x++) { t[y * W + x] = s / w; s += a[y * W + Math.min(W - 1, x + r + 1)] - a[y * W + Math.max(0, x - r)]; } }
+    for (let x = 0; x < W; x++) { let s = 0; for (let k = -r; k <= r; k++) s += t[Math.min(H - 1, Math.max(0, k)) * W + x]; for (let y = 0; y < H; y++) { b[y * W + x] = s / w; s += t[Math.min(H - 1, y + r + 1) * W + x] - t[Math.max(0, y - r) * W + x]; } }
+    return b; };
+  const r = Math.max(2, Math.round(W / 170)), dome = blur(blur(A, r), r), lb = blur(Lu, 1), hgt = new Float32Array(n);
+  for (let i = 0; i < n; i++) hgt[i] = A[i] > 0.02 ? 0.5 * Math.sqrt(dome[i]) + 0.35 * Math.max(0, Lu[i] - lb[i] + 0.02) : 0;
+  const normal = cv(W, H), tr = cv(W, H), gn = normal.getContext('2d'), gt = tr.getContext('2d');
+  const ni = gn.createImageData(W, H), ti = gt.createImageData(W, H), nm = normalsFromHeight(hgt, W, H, 0.012);
+  for (let i = 0; i < n; i++) {
+    ni.data[i * 4] = nm[i * 4]; ni.data[i * 4 + 1] = nm[i * 4 + 1]; ni.data[i * 4 + 2] = nm[i * 4 + 2]; ni.data[i * 4 + 3] = 255;
+    const v = A[i] > 0.5 ? 255 * Math.max(0, Math.min(1, 0.85 - 1.6 * Math.max(0, Lu[i] - lb[i]) - 0.35 * (1 - Math.sqrt(dome[i])))) : 0;
+    ti.data[i * 4] = ti.data[i * 4 + 1] = ti.data[i * 4 + 2] = v; ti.data[i * 4 + 3] = 255;
+  }
+  gn.putImageData(ni, 0, 0); gt.putImageData(ti, 0, 0);
+  return { normal, translucency: tr };
+}
 function checkerCanvas() {
   const c = cv(512, 512), g = c.getContext('2d');
   for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { g.fillStyle = (x + y) % 2 ? '#2b2f36' : '#d9dde3'; g.fillRect(x * 64, y * 64, 64, 64); }
@@ -2079,22 +3679,48 @@ function checkerCanvas() {
   return c;
 }
 
+const SHAPE_OF = (style) => ({ proc: 'proc', maple: 'maple', willow: 'lance', sage: 'lance', needle: 'needle', small: 'small', fern: 'lance', palm: 'lance' }[style] || 'ovate');
 // ======================= Foliage atlas (2x2 variants, 512px) =======================
 // UV cell v -> (v%2, floor(v/2)) * 0.5 with v=0 at the bottom of the image (CanvasTexture flipY).
 // Inside a cell the stem/attach point is at the bottom centre.
 function leafAtlasCanvas(style = 'broadleaf', hue = 105, seed = 3, flowerHue = 330, opts = {}) {
   const baseHue = hue;
-  const c = cv(512, 512), g = c.getContext('2d'), rng = makeRng(seed);
-  const cellOrigin = (v) => [(v % 2) * 256, (1 - Math.floor(v / 2)) * 256]; // canvas y: UV row 0 is the lower half
+  const S0 = opts.res || 1; // 2 = 1024² atlas (branch cards carry far more detail per card)
+  const c = cv(512 * S0, 512 * S0), g = c.getContext('2d'), rng = makeRng(seed);
+  const cellOrigin = (v) => [(v % 2) * 256 * S0, (1 - Math.floor(v / 2)) * 256 * S0]; // canvas y: UV row 0 is the lower half
+  // v16 leaf: two halves shaded differently (the blade folds along the midrib), lighter yellow-green toward the base,
+  // a darker rim, curved side veins, a soft sheen band and the odd brown blemish
   const leaf = (x, y, ang, len, wid, h, s, l, vein = true) => {
     g.save(); g.translate(x, y); g.rotate(ang);
-    const grd = g.createLinearGradient(-wid, 0, wid, 0);
-    grd.addColorStop(0, hsl(h + rng.signed() * 6, s, l - 9)); grd.addColorStop(0.5, hsl(h, s + 4, l + 7)); grd.addColorStop(1, hsl(h + rng.signed() * 6, s, l - 11));
-    g.fillStyle = grd; g.beginPath(); g.moveTo(0, 0);
-    g.bezierCurveTo(wid, -len * 0.22, wid * 0.95, -len * 0.72, 0, -len);
-    g.bezierCurveTo(-wid * 0.95, -len * 0.72, -wid, -len * 0.22, 0, 0); g.fill();
-    if (vein) { g.strokeStyle = hsl(h - 8, s * 0.6, l + 20, 0.55); g.lineWidth = 1.1; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -len * 0.95); g.stroke();
-      g.lineWidth = 0.6; for (let k = 1; k < 5; k++) { const yy = -len * k / 5.5; g.beginPath(); g.moveTo(0, yy); g.lineTo(wid * 0.6, yy - len * 0.08); g.moveTo(0, yy); g.lineTo(-wid * 0.6, yy - len * 0.08); g.stroke(); } }
+    const half = (sd, dl) => {
+      const grd = g.createLinearGradient(0, 0, 0, -len);
+      grd.addColorStop(0, hsl(h - 6, s, l + 6 + dl)); grd.addColorStop(0.55, hsl(h + rng.signed() * 5, s + 3, l + dl)); grd.addColorStop(1, hsl(h + 4, s, l - 6 + dl));
+      g.fillStyle = grd; g.beginPath(); g.moveTo(0, 0);
+      g.bezierCurveTo(sd * wid, -len * 0.22, sd * wid * 0.95, -len * 0.72, 0, -len); g.lineTo(0, 0); g.fill();
+    };
+    half(1, 4); half(-1, -5);
+    g.strokeStyle = hsl(h + 6, s, l - 14, 0.5); g.lineWidth = Math.max(0.6, wid * 0.06); g.beginPath(); g.moveTo(0, 0);
+    g.bezierCurveTo(wid, -len * 0.22, wid * 0.95, -len * 0.72, 0, -len); g.bezierCurveTo(-wid * 0.95, -len * 0.72, -wid, -len * 0.22, 0, 0); g.stroke();
+    if (vein) { g.strokeStyle = hsl(h - 14, s * 0.55, l + 24, 0.6); g.lineWidth = Math.max(0.8, wid * 0.07); g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -len * 0.95); g.stroke();
+      g.lineWidth = Math.max(0.5, wid * 0.035); g.strokeStyle = hsl(h - 10, s * 0.55, l + 16, 0.45);
+      for (let k = 1; k < 6; k++) { const yy = -len * k / 6.5; for (const sd of [1, -1]) { g.beginPath(); g.moveTo(0, yy); g.quadraticCurveTo(sd * wid * 0.35, yy - len * 0.05, sd * wid * 0.72, yy - len * 0.13); g.stroke(); } } }
+    if (wid > 6) { g.fillStyle = 'rgba(255,255,240,.07)'; g.beginPath(); g.ellipse(wid * 0.3, -len * 0.45, wid * 0.22, len * 0.28, 0.1, 0, 7); g.fill(); }
+    if (rng() < 0.08 && wid > 6) { g.fillStyle = hsl(32, 45, 30, 0.55); g.beginPath(); g.arc(rng.signed() * wid * 0.4, -len * rng.range(0.3, 0.8), wid * rng.range(0.08, 0.16), 0, 7); g.fill(); }
+    g.restore();
+  };
+  // v19 procedural leaf (core/procleaf.js): superformula outline + cut margin, grown veins, painted curl
+  const procDraw = (x, y, ang, len, spec, h, s, l, seedK = 1) => {
+    const P = procLeaf(spec, seedK), Lx = len;
+    g.save(); g.translate(x, y); g.rotate(ang); g.scale(Lx, Lx);
+    g.beginPath(); P.outline.forEach(([px, py], i) => (i ? g.lineTo(px, py) : g.moveTo(px, py))); g.closePath();
+    g.save(); g.clip();
+    const grd = g.createLinearGradient(0, 0, 0, -1); grd.addColorStop(0, hsl(h - 6, s, l + 7)); grd.addColorStop(0.6, hsl(h, s + 3, l)); grd.addColorStop(1, hsl(h + 4, s, l - 5));
+    g.fillStyle = grd; g.fillRect(-1, -1.1, 2, 1.2);
+    g.fillStyle = 'rgba(0,0,0,.10)'; g.fillRect(-1, -1.1, 1, 1.2); // folded: one half a little darker
+    if (P.curl) { const cg = g.createLinearGradient(0, -0.6, 0, -1); cg.addColorStop(0, 'rgba(0,0,0,0)'); cg.addColorStop(0.6, `rgba(255,255,230,${0.18 * P.curl})`); cg.addColorStop(1, `rgba(0,0,0,${0.35 * P.curl})`); g.fillStyle = cg; g.fillRect(-1, -1.1, 2, 0.6); }
+    for (const [x0, y0, x1, y1, w] of P.veins) { g.strokeStyle = hsl(h - 14, s * 0.55, l + 10 + 16 * w, 0.35 + 0.4 * w); g.lineWidth = Math.max(0.6 / Lx, 0.018 * w + 0.002); g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); }
+    g.restore();
+    g.strokeStyle = hsl(h + 6, s, l - 14, 0.55); g.lineWidth = Math.max(0.5 / Lx, 0.006); g.stroke();
     g.restore();
   };
   const twig = (x0, y0, x1, y1, w = 2.5, col = hsl(28, 30, 28)) => { g.strokeStyle = col; g.lineWidth = w; g.lineCap = 'round'; g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo((x0 + x1) / 2 + rng.signed() * 10, (y0 + y1) / 2, x1, y1); g.stroke(); };
@@ -2115,11 +3741,89 @@ function leafAtlasCanvas(style = 'broadleaf', hue = 105, seed = 3, flowerHue = 3
       g.fillStyle = hsl(48, 90, 60); g.beginPath(); g.arc(x, y, r * 0.22, 0, 7); g.fill();
     }
   };
+  // ---- clumped canopies (v16) ----
+  // opts.mass: one 512² TILEABLE sheet of overlapping leaves for the realistic clump shells (alpha-cut, a few gaps)
+  if (opts.mass) {
+    const shape = SHAPE_OF(style), items = [];
+    for (let i = 0; i < (shape === 'small' ? 1500 : shape === 'needle' ? 1100 : 620); i++) items.push({ x: rng() * 512, y: rng() * 512, ang: rng() * 6.283, k: rng.range(0.75, 1.2), z: rng() });
+    items.sort((a, b) => a.z - b.z);
+    for (const it of items) for (const ox of [-512, 0, 512]) for (const oy of [-512, 0, 512]) {
+      if (Math.abs(it.x + ox - 256) > 300 || Math.abs(it.y + oy - 256) > 300) continue;
+      const h = hue + rng.signed() * 7, l = 20 + it.z * 22, x = it.x + ox, y = it.y + oy;
+      if (shape === 'maple') maple(x, y, it.ang, 20 * it.k, h, l + 8);
+      else if (shape === 'needle') { g.strokeStyle = hsl(h, 40, l); g.lineWidth = 1.6; g.beginPath(); for (let n = 0; n < 7; n++) { const a = it.ang + rng.signed() * 0.6, L = 24 * it.k; g.moveTo(x, y); g.lineTo(x + Math.sin(a) * L, y - Math.cos(a) * L); } g.stroke(); }
+      else { const L = (shape === 'small' ? 16 : 34) * it.k, W = (shape === 'small' ? 6 : shape === 'lance' ? 5 : 12) * it.k; leaf(x, y, it.ang, L, W, h, 48, l, false); }
+    }
+    return c;
+  }
+  // opts.anime: cells 0–2 = white leaf-cluster silhouettes (pointed leaves fanning from the base, lighter toward the
+  // tips, a faint vein), cell 3 = solid white for the shells. All colour comes from COLOR_0 (the painted gradient).
+  if (opts.anime) {
+    for (let v = 0; v < 4; v++) {
+      const [ox, oy] = cellOrigin(v);
+      g.save(); g.beginPath(); g.rect(ox, oy, 256 * S0, 256 * S0); g.clip(); g.translate(ox, oy); g.scale(S0, S0);
+      if (v === 3) { g.fillStyle = '#ffffff'; g.fillRect(0, 0, 256, 256); g.restore(); continue; }
+      const n = [7, 9, 6][v];
+      for (let i = 0; i < n; i++) {
+        const t = n > 1 ? i / (n - 1) : 0.5, ang = (t - 0.5) * 2.3 + rng.signed() * 0.12, L = (150 + rng() * 80) * (1 - 0.35 * Math.abs(t - 0.5) * 2), W = 30 + rng() * 14;
+        g.save(); g.translate(128 + (t - 0.5) * 30, 252); g.rotate(ang);
+        const grd = g.createLinearGradient(0, 0, 0, -L); grd.addColorStop(0, '#c9c9c9'); grd.addColorStop(0.55, '#eeeeee'); grd.addColorStop(1, '#ffffff');
+        g.fillStyle = grd; g.beginPath(); g.moveTo(0, 0); g.bezierCurveTo(W, -L * 0.25, W * 0.9, -L * 0.7, 0, -L); g.bezierCurveTo(-W * 0.9, -L * 0.7, -W, -L * 0.25, 0, 0); g.fill();
+        g.strokeStyle = 'rgba(150,150,150,.45)'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, -L * 0.15); g.lineTo(0, -L * 0.8); g.stroke();
+        g.restore();
+      }
+      g.restore();
+    }
+    return c;
+  }
+  // ---- leafy branch card (v16): a branch with side twigs carrying 20–60 leaves of the style's shape, painted back
+  // to front with a soft contact shadow under each leaf and lighter leaves in front — one card reads as a full,
+  // deep piece of crown, so a tree needs far fewer cards (SpeedTree-style branch cards).
+  function branchCell(Bo, v) {
+    const shape = Bo.shape || SHAPE_OF(style), N = Math.round((Bo.leaves ?? 40) * (shape === 'small' ? 1.8 : 1)), tw = Math.max(2, Math.round(Bo.twigs ?? 5));
+    const flowers = v === 3 && (opts.blossom || ['flowering', 'holly', 'berry', 'hydrangea'].includes(style));
+    const bark = hsl(26, 26, 24), items = [], stems = [];
+    const path = (x0, y0, ang, len, bend) => (t) => { const a2 = ang + bend * t; return [x0 + Math.sin(ang) * len * t + Math.sin(a2) * len * t * 0.05, y0 - Math.cos(a2) * len * t]; };
+    const main = path(128 + rng.signed() * 6, 254, rng.signed() * 0.1, 205 + rng() * 25, rng.signed() * 0.3);
+    stems.push([main, 4.2, 1]);
+    for (let i = 0; i < tw; i++) { // side twigs, alternating, longer low down
+      const t = 0.18 + 0.7 * (i + rng() * 0.6) / tw, q = main(t), side = i % 2 ? 1 : -1;
+      stems.push([path(q[0], q[1], side * rng.range(0.55, 1.05), rng.range(70, 105) * (1 - 0.45 * t), rng.signed() * 0.6), 2.4 * (1 - 0.4 * t), 0.85]);
+    }
+    const per = N / stems.length;
+    for (const [f, , k] of stems) for (let i = 0; i < per; i++) {
+      const t = 0.2 + 0.8 * rng(), q = f(t), q2 = f(Math.min(1, t + 0.02)), dir = Math.atan2(q2[0] - q[0], q[1] - q2[1]);
+      const sp = rng.range(0.5, 1.15) * (rng() < 0.5 ? -1 : 1);
+      items.push({ x: q[0], y: q[1], ang: dir + sp, k: k * (1 - 0.3 * t) * rng.range(0.8, 1.15), z: rng() });
+    }
+    for (let i = 0; i < 3; i++) { const q = main(1); items.push({ x: q[0], y: q[1], ang: rng.signed() * 0.5, k: 0.9, z: 0.6 + rng() * 0.4 }); } // tip
+    items.sort((a, b) => a.z - b.z);
+    g.lineCap = 'round';
+    for (const [f, w] of stems) { g.strokeStyle = bark; g.lineWidth = w; g.beginPath(); for (let i = 0; i <= 12; i++) { const q = f(i / 12); if (i) g.lineTo(q[0], q[1]); else g.moveTo(q[0], q[1]); } g.stroke(); }
+    const draw = (it, shadow) => {
+      const h = hue + rng.signed() * 7, l = 24 + it.z * 18 + rng.signed() * 3, k = it.k;
+      if (shadow) { g.save(); g.globalAlpha = 0.28; g.translate(2.5, 3.5); }
+      if (shape === 'maple') maple(it.x, it.y, it.ang, 22 * k, shadow ? 0 : h, shadow ? 4 : l + 8);
+      else if (shape === 'needle') { g.save(); g.translate(it.x, it.y); g.rotate(it.ang); for (let n = 0; n < 9; n++) { const a = rng.signed() * 0.7, L = 26 * k * rng.range(0.7, 1.1); g.strokeStyle = shadow ? '#000' : hsl(h, 40, l - 2 + rng() * 8); g.lineWidth = 1.6; g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.sin(a) * L, -Math.cos(a) * L); g.stroke(); } g.restore(); }
+      else {
+        const L = (shape === 'small' ? 17 : shape === 'lance' ? 40 : 40) * k, W = (shape === 'small' ? 6.5 : shape === 'lance' ? 5.5 : 14) * k;
+        if (shadow) { g.fillStyle = '#000'; g.save(); g.translate(it.x, it.y); g.rotate(it.ang); g.beginPath(); g.moveTo(0, 0); g.bezierCurveTo(W, -L * 0.22, W * 0.95, -L * 0.72, 0, -L); g.bezierCurveTo(-W * 0.95, -L * 0.72, -W, -L * 0.22, 0, 0); g.fill(); g.restore(); }
+        else if (shape === 'proc') procDraw(it.x, it.y, it.ang, L * 1.05, opts.leafShape || LEAF_SHAPES.ovate, h, 50, l, 1 + (v % 2));
+        else leaf(it.x, it.y, it.ang, L, W, h, 50, l, shape === 'ovate' && k > 0.6);
+      }
+      if (shadow) g.restore();
+    };
+    for (const it of items) { draw(it, true); draw(it, false); }
+    if (flowers) for (let i = 0; i < 12; i++) { const it = items[Math.floor(rng() * items.length)], r = 9 + rng() * 6, fh = flowerHue + rng.signed() * 12;
+      for (let k = 0; k < 5; k++) { const a = (k / 5) * Math.PI * 2 + rng(); g.fillStyle = hsl(fh, 70, 70 + rng() * 12); g.beginPath(); g.ellipse(it.x + Math.cos(a) * r * 0.6, it.y - 10 + Math.sin(a) * r * 0.6, r * 0.55, r * 0.38, a, 0, 7); g.fill(); }
+      g.fillStyle = hsl(48, 90, 60); g.beginPath(); g.arc(it.x, it.y - 10, r * 0.22, 0, 7); g.fill(); }
+  }
   for (let v = 0; v < 4; v++) {
     hue = baseHue + (opts.hueOffsets?.[v] ?? 0);
     const [ox, oy] = cellOrigin(v);
-    g.save(); g.beginPath(); g.rect(ox, oy, 256, 256); g.clip(); g.translate(ox, oy);
+    g.save(); g.beginPath(); g.rect(ox, oy, 256 * S0, 256 * S0); g.clip(); g.translate(ox, oy); g.scale(S0, S0);
     const bx = 128, by = 254;
+    if (opts.branch) { branchCell(opts.branch, v); g.restore(); continue; }
     if (opts.blossom && v === 3) { twig(bx, by, bx, 120); flowerCluster(bx, 230); g.restore(); continue; }
     if (opts.sprig) { // leafy sprig (Arbor, João Paulo Furtado, MIT — re-implemented): twig + side shoots carrying n leaves
       const S = opts.sprig, n = S.n || 8, Lf = (S.len || 0.28) * 256, shape = S.shape || 'ovate';
@@ -2131,6 +3835,7 @@ function leafAtlasCanvas(style = 'broadleaf', hue = 105, seed = 3, flowerHue = 3
           for (let k = 1; k <= 7; k++) { const yy = -L * (0.12 + 0.82 * k / 7), pl = L * 0.22 * Math.sin(Math.PI * Math.pow(k / 8, 0.6)) + 3; for (const sd of [-1, 1]) { g.fillStyle = hsl(h + rng.signed() * 5, 52, l + rng() * 8); g.beginPath(); g.ellipse(sd * pl * 0.5, yy, pl * 0.5, pl * 0.16, sd * 0.35, 0, 7); g.fill(); } }
           g.restore(); return;
         }
+        if (shape === 'proc') { procDraw(x, y, ang, L, opts.leafShape, h, 55, l, 1 + (v % 2)); return; }
         leaf(x, y, ang, L, Math.max(1.2, L * wf), h, 55, l, shape !== 'needle' && shape !== 'lance');
       };
       const pts = [];
@@ -2155,6 +3860,27 @@ function leafAtlasCanvas(style = 'broadleaf', hue = 105, seed = 3, flowerHue = 3
       g.restore(); continue;
     }
     switch (style) {
+      case 'proc': { // v19: one procedural leaf per cell (four seeds: the margin and veins differ a little)
+        const sp = opts.leafShape || LEAF_SHAPES.ovate, L = 236 / Math.max(1, sp.aspect * 1.05);
+        twig(bx, by, bx, by - 14, 3);
+        procDraw(bx, by - 10, rng.signed() * 0.06, Math.min(236, L), sp, hue + rng.signed() * 6, 50, 34 + v * 3, v + 1);
+        break;
+      }
+      case 'ivy': { // v17: one ivy leaf per cell — 3–5 pointed lobes, glossy dark green, pale palmate veins
+        const lobes = [5, 3, 5, 3][v], R = 112, hh = hue + rng.signed() * 6, ll = 22 + v * 3;
+        g.save(); g.translate(bx, 236);
+        const pts = []; const spread = lobes === 5 ? [-1.45, -0.75, 0, 0.75, 1.45] : [-0.95, 0, 0.95], len = lobes === 5 ? [0.55, 0.85, 1, 0.85, 0.55] : [0.7, 1, 0.7];
+        g.beginPath(); g.moveTo(0, 0);
+        spread.forEach((a, k) => { const L = R * len[k], a0 = a - 0.32, a1 = a + 0.32; g.quadraticCurveTo(Math.sin(a0) * L * 0.55, -Math.cos(a0) * L * 0.55, Math.sin(a) * L, -Math.cos(a) * L); g.quadraticCurveTo(Math.sin(a1) * L * 0.55, -Math.cos(a1) * L * 0.55, Math.sin(a1) * L * 0.32, -Math.cos(a1) * L * 0.32); pts.push([Math.sin(a) * L, -Math.cos(a) * L]); });
+        g.closePath();
+        const grd = g.createRadialGradient(0, -R * 0.3, 4, 0, -R * 0.4, R); grd.addColorStop(0, hsl(hh - 4, 45, ll + 12)); grd.addColorStop(1, hsl(hh + 6, 50, ll - 4));
+        g.fillStyle = grd; g.fill(); g.strokeStyle = hsl(hh, 40, ll - 10, 0.7); g.lineWidth = 2; g.stroke();
+        g.strokeStyle = hsl(hh - 20, 25, ll + 34, 0.75); g.lineWidth = 2.2; for (const [x, y] of pts) { g.beginPath(); g.moveTo(0, -4); g.quadraticCurveTo(x * 0.3, y * 0.45, x * 0.85, y * 0.85); g.stroke(); }
+        g.fillStyle = 'rgba(255,255,255,.10)'; g.beginPath(); g.ellipse(-R * 0.15, -R * 0.45, R * 0.2, R * 0.12, -0.4, 0, 7); g.fill();
+        g.strokeStyle = hsl(30, 30, 30); g.lineWidth = 4; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, 18); g.stroke();
+        g.restore();
+        break;
+      }
       case 'palm': { // one long narrow leaflet, pre-widened (cards are ~0.16 aspect)
         const grd = g.createLinearGradient(0, 0, 256, 0); grd.addColorStop(0, hsl(hue, 45, 20 + v * 2)); grd.addColorStop(0.5, hsl(hue + 4, 50, 34 + v * 3)); grd.addColorStop(1, hsl(hue, 45, 18 + v * 2));
         g.fillStyle = grd; g.beginPath(); g.moveTo(bx, 254); g.bezierCurveTo(250, 200, 240, 60, bx, 2); g.bezierCurveTo(16, 60, 6, 200, bx, 254); g.fill();
@@ -2240,5 +3966,5 @@ function leafAtlasCanvas(style = 'broadleaf', hue = 105, seed = 3, flowerHue = 3
   return c;
 }
 
-return { BARK_DEPTH, GROUND_DEPTH, GROUND_STYLES, BARK_STYLES, barkMaps, groundMaps, hslRgb, checkerCanvas, leafAtlasCanvas }; })();
+return { BARK_DEPTH, GROUND_DEPTH, GROUND_STYLES, BARK_LABELS, BARK_STYLES, setFromArrays, barkMaps, barkMapsFull, groundMaps, hslRgb, leafMapsFrom, checkerCanvas, leafAtlasCanvas }; })();
 return { tree:__M['core/tree.js'], grass:__M['core/grass.js'], aquatic:__M['core/aquatic.js'], flower:__M['core/flower.js'], tex:__M['textures.js'] }; })();
