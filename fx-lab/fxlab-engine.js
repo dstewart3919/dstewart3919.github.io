@@ -928,7 +928,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='152';   /* stamped by tools/release.py */
+const PE_VERSION='153';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -3244,7 +3244,7 @@ class CrashLog extends PESystem { static key='log'; static needs=[];
     out.push(`world: ${G.H?'built':'NOT BUILT'} · heights ${G.HW?lo.toFixed(0)+' to '+hi.toFixed(0)+' m':'none'} · size ${r(G.S)} m · water ${G.state||'?'} · still building: ${(G.busy?G.busy():[]).join(', ')||'nothing'}`);
     out.push(`frame ${G.frameN} · ${r(G.pf&&G.pf.fps)} fps · draw calls ${b.calls} · triangles ${b.tris} · textures ${b.texMB} MB`);
     if(typeof FrameT!=='undefined') out.push(`frame time: ${FrameT.line()}`);   /* what limits the frame rate here (renderer/pe_frametime.js) */
-    if(typeof GpuTest!=='undefined') out.push('GPU speed test: '+GpuTest.line());
+    if(typeof GpuTest!=='undefined') out.push('GPU speed test: '+GpuTest.line()); if(typeof GpuTest!=='undefined'&&GpuTest.line2()) out.push('GPU speed test, draw calls: '+GpuTest.line2());
     if(typeof Costs!=='undefined'){ const C=Costs.last; out.push(C?`cost finder (frame ${C.baseMs} ms, ${C.baseFps} fps at ${C.screen.join('x')}, tier ${C.tier}): `+C.costs.map(c=>`${c.feature} ${c.ms} ms${c.note?' ('+c.note+')':''}`).join(' · '):'cost finder: not run yet (Tweak → Cost finder, keep the camera still about 40 s)'); }
     out.push(`terrain: geometry ${X.geoOn===undefined?'?':X.geoOn?'on':'OFF (island painted only)'} (cover ${X.geoK}) · final view ${yes(X.fin)} · pieces in view ${K.nVis}/256 · grid draws ${K.draws} · detail levels ${yes(G.lvOn)} · parallax ${yes(G.pomOn)} · noise texture ${yes(G.nzOn)} · shader flags ${typeof GE_VF!=='undefined'&&GE_VF||'none'}`);
     { const keep=gl.getParameter(gl.FRAMEBUFFER_BINDING), st=f=>{ if(!f||!f.fb) return 'none'; gl.bindFramebuffer(gl.FRAMEBUFFER,f.fb); const s=gl.checkFramebufferStatus(gl.FRAMEBUFFER); return (s===gl.FRAMEBUFFER_COMPLETE?'ok':'INCOMPLETE 0x'+s.toString(16))+' '+f.w+'x'+f.h; };
@@ -7493,11 +7493,42 @@ class GpuSpeedTest extends PESystem { static key='gpuTest'; static needs=[];
   /* v151: every error says where it happened (this.stage) and its first stack line, so a failure on a device can be read from the Report */
   err(e){ const m=String(e&&e.message||e), st=String(e&&e.stack||'').split('\n').find(l=>/pe_gpu_test|fxlab-engine|@/.test(l))||''; return (this.stage+': '+m+(st?' @ '+st.trim().slice(-60):'')).slice(0,220); }
   async run(){ if(this.running) return this.last; this.running=true; this.stage='start'; try{ return await this.run2(); }catch(e){ this.last={size:this.size(),fatal:this.err(e)}; return this.last; }finally{ this.running=false; if(typeof FXHost!=='undefined') FXHost.hold(false); } }
+  /* v153, test 2: MANY DRAWS. Where WebGPU is said to win is not the pixels but the cost of each draw call: the CPU work of setting state and issuing it, and
+     with render bundles (record the draws once, replay them every frame; the "snapshot rendering" that Babylon.js reports as up to 10x faster) almost none.
+     So: DN small quads, each its own draw call with its own place and colour (a uniform each), drawn one frame at a time to completion:
+       WebGL2: uniform4f + drawArrays per quad.  WebGPU: one uniform buffer, a dynamic offset per quad.  WebGPU bundle: the same draws recorded once and replayed.
+     Each gives the whole frame's time and the CPU's part of it (until the work is handed to the GPU), median of several frames. */
+  async drawsGL(DN,R){ this.stage='draws webgl2'; const cv=document.createElement('canvas'); cv.width=512; cv.height=512; const g=cv.getContext('webgl2',{antialias:false}); if(!g) return null;
+    const sh=(t,s)=>{ const o=g.createShader(t); g.shaderSource(o,s); g.compileShader(o); if(!g.getShaderParameter(o,g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(o)); return o; };
+    const pr=g.createProgram(); g.attachShader(pr,sh(g.VERTEX_SHADER,'#version 300 es\nuniform vec4 uO; out vec3 vC; void main(){ int v=gl_VertexID; vec2 q=vec2(v==1||v==4||v==5?1.:0.,v==2||v==3||v==5?1.:0.); vC=vec3(uO.w,fract(uO.w*7.),fract(uO.w*13.)); gl_Position=vec4(uO.xy+q*uO.z,0.,1.); }'));
+    g.attachShader(pr,sh(g.FRAGMENT_SHADER,'#version 300 es\nprecision highp float; in vec3 vC; out vec4 o; void main(){ o=vec4(vC,1.); }')); g.linkProgram(pr); g.useProgram(pr); const uo=g.getUniformLocation(pr,'uO');
+    const O=new Float32Array(DN*4); for(let i=0;i<DN;i++) O.set([(i%64)/32-1,Math.floor(i/64)%64/32-1,.03,(i*.618)%1],i*4); const px=new Uint8Array(4), tot=[], cpu=[];
+    for(let it=0;it<R+2;it++){ const t0=performance.now(); g.clearColor(0,0,0,1); g.clear(g.COLOR_BUFFER_BIT); for(let i=0;i<DN;i++){ g.uniform4f(uo,O[i*4],O[i*4+1],O[i*4+2],O[i*4+3]); g.drawArrays(g.TRIANGLES,0,6); }
+      const t1=performance.now(); g.readPixels(0,0,1,1,g.RGBA,g.UNSIGNED_BYTE,px); const t2=performance.now(); if(it>=2){ tot.push(t2-t0); cpu.push(t1-t0); } await new Promise(r=>setTimeout(r,0)); }
+    const lose=g.getExtension('WEBGL_lose_context'); if(lose) lose.loseContext(); return {ms:this.med(tot),cpu:this.med(cpu)}; }
+  async drawsGPU(DN,R,bundle){ const tag='draws webgpu'+(bundle?' bundle':''); this.stage=tag+': adapter'; const A=await navigator.gpu.requestAdapter(); if(!A) throw new Error('no adapter'); const D=await A.requestDevice();
+    const code=`struct O { o:vec4f }; @group(0) @binding(0) var<uniform> u:O; struct V { @builtin(position) p:vec4f, @location(0) c:vec3f };
+      @vertex fn vs(@builtin(vertex_index) v:u32)->V{ let x=select(0.,1.,v==1u||v==4u||v==5u); let y=select(0.,1.,v==2u||v==3u||v==5u); var r:V; r.p=vec4f(u.o.xy+vec2f(x,y)*u.o.z,0.,1.); r.c=vec3f(u.o.w,fract(u.o.w*7.),fract(u.o.w*13.)); return r; }
+      @fragment fn fs(i:V)->@location(0) vec4f{ return vec4f(i.c,1.); }`;
+    this.stage=tag+': pipeline'; const mod=D.createShaderModule({code}), bgl=D.createBindGroupLayout({entries:[{binding:0,visibility:1,buffer:{type:'uniform',hasDynamicOffset:true}}]});
+    const pipe=D.createRenderPipeline({layout:D.createPipelineLayout({bindGroupLayouts:[bgl]}),vertex:{module:mod,entryPoint:'vs'},fragment:{module:mod,entryPoint:'fs',targets:[{format:'rgba8unorm'}]},primitive:{topology:'triangle-list'}});
+    const ST=256, buf=D.createBuffer({size:DN*ST,usage:64|8}), Fd=new Float32Array(DN*ST/4); for(let i=0;i<DN;i++) Fd.set([(i%64)/32-1,Math.floor(i/64)%64/32-1,.03,(i*.618)%1],i*ST/4); D.queue.writeBuffer(buf,0,Fd);
+    const bg=D.createBindGroup({layout:bgl,entries:[{binding:0,resource:{buffer:buf,size:16}}]}), tex=D.createTexture({size:[512,512],format:'rgba8unorm',usage:16}), view=tex.createView();
+    const rec=P=>{ P.setPipeline(pipe); for(let i=0;i<DN;i++){ P.setBindGroup(0,bg,[i*ST]); P.draw(6); } };
+    let B=null; if(bundle){ const be=D.createRenderBundleEncoder({colorFormats:['rgba8unorm']}); rec(be); B=be.finish(); }
+    this.stage=tag+': drawing'; const tot=[], cpu=[];
+    for(let it=0;it<R+2;it++){ const t0=performance.now(), E=D.createCommandEncoder(), P=E.beginRenderPass({colorAttachments:[{view,loadOp:'clear',storeOp:'store',clearValue:[0,0,0,1]}]});
+      if(B) P.executeBundles([B]); else rec(P); P.end(); D.queue.submit([E.finish()]); const t1=performance.now(); await D.queue.onSubmittedWorkDone(); const t2=performance.now(); if(it>=2){ tot.push(t2-t0); cpu.push(t1-t0); } }
+    D.destroy&&D.destroy(); return {ms:this.med(tot),cpu:this.med(cpu)}; }
   async run2(){ const sz=this.size(), R=9, N=12, res={size:sz,when:new Date().toISOString().slice(11,19)}; const held=typeof FXHost!=='undefined'&&FXHost.held(); if(typeof FXHost!=='undefined') FXHost.hold(true);
     try{ res.webgl2=await this.gl2(sz,R,N); }catch(e){ res.webgl2err=this.err(e); }
     if(typeof navigator!=='undefined'&&navigator.gpu){ try{ res.webgpu32=await this.gpu(sz,R,N,false); }catch(e){ res.webgpuErr=this.err(e); }
       try{ res.webgpu16=await this.gpu(sz,R,N,true); }catch(e){ res.webgpu16err=this.err(e); } } else res.webgpu='not in this browser';
-    if(typeof FXHost!=='undefined'&&!held) FXHost.hold(false); this.last=res; if(GameEngine.say) GameEngine.say('GPU speed test: '+this.line()); return res; }
+    const DN=2000; res.dn=DN; try{ res.dGL=await this.drawsGL(DN,8); }catch(e){ res.dGLerr=this.err(e); }
+    if(typeof navigator!=='undefined'&&navigator.gpu){ try{ res.dGPU=await this.drawsGPU(DN,8,false); }catch(e){ res.dGPUerr=this.err(e); } try{ res.dB=await this.drawsGPU(DN,8,true); }catch(e){ res.dBerr=this.err(e); } }
+    if(typeof FXHost!=='undefined'&&!held) FXHost.hold(false); this.last=res; if(GameEngine.say) GameEngine.say('GPU speed test: '+this.line()+' | '+this.line2()); return res; }
+  line2(){ const L=this.last; if(!L||!L.dn) return ''; const f=d=>d?`${d.ms.toFixed(1)} ms (CPU ${d.cpu.toFixed(1)})`:'n/a', g=L.dGL&&L.dGL.ms, gain=d=>d&&g?` ${Math.abs(Math.round((1-d.ms/g)*100))}% ${d.ms<g?'faster':'slower'}`:'';
+    return `${L.dn} draw calls a frame: WebGL2 ${f(L.dGL)}${L.dGLerr?' ['+L.dGLerr+']':''} · WebGPU ${f(L.dGPU)}${gain(L.dGPU)}${L.dGPUerr?' ['+L.dGPUerr+']':''} · WebGPU render bundle ${f(L.dB)}${gain(L.dB)}${L.dBerr?' ['+L.dBerr+']':''}`; }
   line(){ const L=this.last; if(!L) return 'not run yet (Tweak → GPU speed test, about 10 s)'; if(L.fatal) return 'failed: '+L.fatal; const f=v=>v==null?'n/a':v.toFixed(2)+' ms', g=L.webgl2;
     const gain=v=>v&&g?` (${Math.abs(Math.round((1-v/g)*100))}% ${v<g?'faster':'slower'})`:'';
     return `ms per heavy full-screen pass at ${L.size.join('x')}: WebGL2 ${f(g)}${L.webgl2err?' ['+L.webgl2err+']':''} · WebGPU f32 ${L.webgpu||f(L.webgpu32)+gain(L.webgpu32)}${L.webgpuErr?' ['+L.webgpuErr+']':''} · WebGPU f16 ${L.webgpu?'n/a':f(L.webgpu16)+gain(L.webgpu16)}${L.webgpu16err?' ['+L.webgpu16err+']':''}`; }

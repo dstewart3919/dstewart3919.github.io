@@ -1274,7 +1274,7 @@ Top-level names: `GE_COST_LIST`
 - `next(R)` 
 - `line()` 
 
-## `engine/renderer/pe_gpu_test.js` — 9 KB
+## `engine/renderer/pe_gpu_test.js` — 15 KB
 renderer: the part of  that belongs to this system
 
 Top-level names: `GPT_GLSL`, `GPT_WGSL`
@@ -1285,6 +1285,7 @@ Top-level names: `GPT_GLSL`, `GPT_WGSL`
 - `size()` 
 - `med(v)` 
 - `err(e)` 
+- `line2()` 
 - `line()` 
 
 ## `engine/renderer/pe_post.js` — 9 KB
