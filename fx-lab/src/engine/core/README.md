@@ -97,10 +97,11 @@ clock, seeded random numbers, busy(), repeatable frames (capBegin / capFrame / c
 - `capFrame()` 
 - `capEnd()` 
 
-## `world.js` (1 KB)
+## `world.js` (3 KB)
 core: the part of ge_world.js that belongs to this system
 
 - `build(P)` 
+- `genOnWorker(P)` 
 
 ## `render.js` (5 KB)
 core: the part of ge_render.js that belongs to this system

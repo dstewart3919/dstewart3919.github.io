@@ -292,10 +292,11 @@ terrain: the part of ge_world.js that belongs to this system
 - `macTick(P,U,fin)` 
 - `macBake(P,U,res)` 
 
-## `engine/core/world.js` — 0 KB
+## `engine/core/world.js` — 3 KB
 core: the part of ge_world.js that belongs to this system
 
 - `build(P)` 
+- `genOnWorker(P)` 
 
 ## `engine/worldgen/generate.js` — 16 KB
 world generator: generate() builds a world from its settings (heights, rivers, coast, roads, plants maps); reliefBake()
