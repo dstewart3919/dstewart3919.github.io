@@ -15,9 +15,14 @@ class VegetationSystem extends PESystem { static key='vegetation'; static needs=
   /* v161: the bark's material set from DynamicPlants, made once per style and hue; its normal map and height go into one texture (normal in rgb, height in a)
      for the plant shader's bark parallax and relief */
   barkSet(p){ const k=(p.barkStyle||'oak')+'|'+(p.barkHue??28), C=this.barkC||(this.barkC={}); return C[k]||(C[k]=DP.tex.barkMaps(p.barkStyle||'oak',p.barkHue??28)); }
-  barkNH(p){ const M=this.barkSet(p), w=M.normal.width, h=M.normal.height, c=document.createElement('canvas'); c.width=w; c.height=h; const g=c.getContext('2d');
+  barkNH(p,M0){ const M=M0||this.barkSet(p), w=M.normal.width, h=M.normal.height, c=document.createElement('canvas'); c.width=w; c.height=h; const g=c.getContext('2d');
     g.drawImage(M.normal,0,0); const nd=g.getImageData(0,0,w,h), hc=document.createElement('canvas'); hc.width=w; hc.height=h; const hg=hc.getContext('2d'); hg.drawImage(M.height,0,0,w,h); const hd=hg.getImageData(0,0,w,h).data;
     for(let i=0;i<w*h;i++) nd.data[i*4+3]=hd[i*4]; g.putImageData(nd,0,0); return c; }
+  /* v162: the full-resolution bark (512 x 1024, DynamicPlants' barkMapsFull) baked on the engine's worker pool, then swapped into the same textures the quick set
+     made, so every tree using that bark sharpens at once. Setting barkFull (on). */
+  barkFull(p){ const k=(p.barkStyle||'oak')+'|'+(p.barkHue??28), D=this.barkF||(this.barkF={}); if(D[k]||state.game_engine.fx.barkFull===false||!DP.tex.barkMapsFull) return; D[k]=1;
+    DP.tex.barkMapsFull(p.barkStyle||'oak',p.barkHue??28).then(M=>{ const T=this.G.veg.tex, up=(t,cv)=>{ if(!t) return; gl.bindTexture(gl.TEXTURE_2D,t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,cv); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false); gl.generateMipmap(gl.TEXTURE_2D); };
+      up(T['bark|'+k],M.albedo); up(T['barkN|'+k],this.barkNH(p,M)); D[k]=2; }).catch(e=>{ D[k]='failed: '+e.message; }); }
   vegTex(key,make,repeat){ const T=this.G.veg.tex; if(T[key]) return T[key]; const cv=make(), t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,cv); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
     gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR); if(!repeat) gl.texParameterf(gl.TEXTURE_2D,gl.TEXTURE_MAX_LOD,3);
     const wr=repeat?gl.REPEAT:gl.CLAMP_TO_EDGE; gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,wr); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,wr); return T[key]=t; }
@@ -30,7 +35,7 @@ class VegetationSystem extends PESystem { static key='vegetation'; static needs=
   /* each variant is grown twice: a near mesh and a cheaper far mesh (level of detail); the far mesh also casts the shadows */
   vegGrow(va,kind,name,seed,lod,v,V){ let near, far, mk;
     if(kind==='tree'){ const TP=DP.tree.TREE_PRESETS, p={...(TP[name]||TP['Broadleaf (oak)']),seed,barkTexWorld:state.game_engine.fx.barkTile??4};   /* v161: bark tile 4 m (DynamicPlants' Bark tile) */ near=DP.tree.generateTree(p,lod); far=lod>=3?near:DP.tree.generateTree(p,3); va.h=near.height||1;
-      mk=(r,inst)=>{ const o=[{...this.vegMesh(r.bark,inst),mode:1,tex:this.vegTex('bark|'+(p.barkStyle||'oak')+'|'+(p.barkHue??28),()=>this.barkSet(p).albedo,true),tex2:this.vegTex('barkN|'+(p.barkStyle||'oak')+'|'+(p.barkHue??28),()=>this.barkNH(p),true)}];
+      mk=(r,inst)=>{ const o=[{...this.vegMesh(r.bark,inst),mode:1,tex:this.vegTex('bark|'+(p.barkStyle||'oak')+'|'+(p.barkHue??28),()=>this.barkSet(p).albedo,true),tex2:this.vegTex('barkN|'+(p.barkStyle||'oak')+'|'+(p.barkHue??28),()=>this.barkNH(p),true)}]; this.barkFull(p);
         if(r.leaves&&r.leaves.index.length) o.push({...this.vegMesh(r.leaves,inst),mode:2,tex:this.vegTex('leaf|'+[p.leafStyle,p.leafHue,p.flowerHue].join('|'),()=>DP.tex.leafAtlasCanvas(p.leafStyle||'broadleaf',p.leafHue??105,3,p.flowerHue??330,{}),false)}); return o; }; }
     else { const gl2=this.G.veg.gl||[1,1]; const M={grass:DP.grass,aq:DP.aquatic,flower:DP.flower}[kind], PR=M.GRASS_PRESETS||M.AQUATIC_PRESETS||M.FLOWER_PRESETS, P0={...(PR[name]||Object.values(PR)[0]),seed}, Vs=(M.makeGrassVariants||M.makeAquaticVariants||M.makeVariants)(P0,V), bl=M.buildGrass||M.buildAquatic||M.buildFlower, l0=Math.max(0,lod-1);
       if(kind==='grass'){ for(const k of ['heightMin','heightMax']) if(P0[k]) P0[k]*=gl2[0]; if(P0.width) P0.width*=gl2[1]; if(P0.blades) P0.blades=Math.round(P0.blades*1.5); }   /* longer, wider, fuller blades than the library default */
@@ -111,3 +116,8 @@ Predator.step('vegetation','place plants',function(dt,t,P){
     const psig=[P.plantDensity,P.grassFar,P.beachH,P.snowH,P.plantScale,P.treeSpread,P.treeDensity,P.treeSize].join('|'); if(psig!==this.pSig){ this.pSig=psig; this.dScatter=Math.min(this.dScatter??1e9,this.time+.3); }
     if(this.dScatter!=null&&this.time>=this.dScatter){ this.dScatter=null; this.scatter(P); } },80);
 Predator.busyIf('vegetation',function(P){ const V=this.veg; return V&&V.queue&&V.queue.length?'plants ('+V.queue.length+' left)':this.dScatter!=null?'placing plants':null; });
+
+/* v162: DynamicPlants' full-resolution bark worker, run on the engine's pool (core/pe_workers.js). Its own worker is an ES module, which this classic-script page
+   cannot start; the bundle (tools/mkplants.py) calls DP_BARK_WORKER() instead and gets this stand-in with the same postMessage / onmessage shape. */
+function DP_BARK_WORKER(){ if(typeof Workers==='undefined'||!Workers.ok()||typeof DP_BARK_SRC==='undefined') throw new Error('no worker pool');
+  Workers.define('dpBark',DP_BARK_SRC); const W={onmessage:null,onerror:null,postMessage(m){ Workers.run('dpBark',{style:m.style,hue:m.hue}).then(A=>{ if(W.onmessage) W.onmessage({data:{id:m.id,A}}); },e=>{ if(W.onmessage) W.onmessage({data:{id:m.id,error:String(e&&e.message||e)}}); }); }}; return W; }
