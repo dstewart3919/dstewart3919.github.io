@@ -13,12 +13,13 @@ GE_PROG.pSprite=()=>geProgram(GE_HEAD+`in vec3 vW; in vec2 vUv; layout(location=
 
 GE_PROG.pDepth=()=>geProgram(GE_HEAD+`in vec2 vUv; uniform sampler2D uTex; uniform int uMode; void main(){ if(uMode==2&&texture(uTex,vUv).a<.4) discard; }`,GE_PVS);
 
-GE_PROG.plant=()=>geProgram(GE_HEAD+`in vec3 vW,vN,vC; in vec2 vUv; in float vH; layout(location=0) out vec4 o0; uniform sampler2D uTex,uMac; uniform vec2 uGB; uniform int uMode,uClip; uniform float uClipY,uLeafT; ${GE_COMMON}
+GE_PROG.plant=()=>geProgram(GE_HEAD+`in vec3 vW,vN,vC; in vec2 vUv; in float vH; layout(location=0) out vec4 o0; uniform sampler2D uTex,uMac; uniform vec2 uGB; uniform int uMode,uClip; uniform float uClipY,uLeafT,uGI; ${GE_COMMON}
         void main(){ if(uClip==1&&vW.y<uClipY) discard; vec3 alb=vC; if(uMode>0){ vec4 t=texture(uTex,vUv); if(uMode==2&&t.a<mix(.4,.1,smoothstep(30.,140.,length(vW-uEye)))) discard; alb*=pow(t.rgb,vec3(2.2)); }
           /* where a plant meets the ground it takes the ground's own colour (from the baked ground texture) and a little contact shade, so trunks and blades grow out of the land instead of cutting into it */
           if(uGB.y>0.&&vH<uGB.x){ vec3 g=texture(uMac,vW.xz/uS+.5).rgb; float k=1.-smoothstep(0.,uGB.x,vH); alb=mix(alb,g*g,k*uGB.y)*(1.-.3*k*k); }
           vec3 n=normalize(vN); if(!gl_FrontFacing) n=-n; int ci; float sh=geShadow(vW,n,ci), dist=length(vW-uEye), nl=max(dot(n,uSunL),0.);
           if(uMode!=1) nl=nl*.7+.3*max(dot(-n,uSunL),0.)+.08;   /* leaves and blades let some light through */
-          vec3 c=alb*(uSunC*nl*sh+geSpot(vW,n)+mix(uAmbG,uAmbS,n.y*.5+.5));
+          vec3 gb=vec3(0.); if(uGI>0.&&uGB.y>0.){ vec3 mc=textureLod(uMac,vW.xz/uS+.5,4.).rgb; gb=mc*mc*uSunC*max(uSunL.y,0.)*uGI*.45; }   /* v146: one bounce off the ground below (trunks and the undersides of leaves) */
+          vec3 c=alb*(uSunC*nl*sh+geSpot(vW,n)+mix(uAmbG+gb,uAmbS,n.y*.5+.5));
           if(uMode!=1&&uLeafT>0.){ float bk=pow(max(dot((vW-uEye)/dist,uSunL),0.),3.)*(.35+.65*sh); c+=alb*vec3(1.05,1.25,.55)*uSunC*bk*uLeafT*1.6; }   /* v144: backlit leaves and blades glow, the sun shining through them (subsurface scattering); trunks do not */
           geGB(n,alb); o0=vec4(geFog(c*uExp,(vW-uEye)/dist,dist),min(dist,4.9e4)); }`,GE_PVS);
