@@ -567,6 +567,10 @@
   "system": "renderer"
  },
  {
+  "file": "engine/renderer/pe_gpu_test.js",
+  "system": "renderer"
+ },
+ {
   "file": "engine/renderer/pe_post.js",
   "system": "renderer"
  },
