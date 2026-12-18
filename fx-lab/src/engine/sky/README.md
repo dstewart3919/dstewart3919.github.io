@@ -10,7 +10,7 @@ sky: the part of  that belongs to this system
 sky: the part of  that belongs to this system
 
 
-## `render.js` (5 KB)
+## `render.js` (6 KB)
 sky: the part of ge_render.js that belongs to this system
 
 - `constructor()` — Predator Engine · sky · from ge_render.js (split by system in v99)

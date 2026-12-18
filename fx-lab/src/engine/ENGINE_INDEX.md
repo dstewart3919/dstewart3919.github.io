@@ -369,7 +369,7 @@ tiers: the part of ge_render.js that belongs to this system
 - `director(P,eye,cam)` 
 - `texScale(P)` 
 
-## `engine/sky/render.js` — 5 KB
+## `engine/sky/render.js` — 6 KB
 sky: the part of ge_render.js that belongs to this system
 
 - `constructor()` — Predator Engine · sky · from ge_render.js (split by system in v99)
