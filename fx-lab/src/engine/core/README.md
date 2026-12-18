@@ -91,7 +91,7 @@ core: the part of ge_render.js that belongs to this system
 - `dispose()` 
 - `frameSetup(X)` 
 
-## `pe_log.js` (12 KB)
+## `pe_log.js` (13 KB)
 crash and error log, the Report button and the device report (CrashLog)
 
 - `constructor()` 

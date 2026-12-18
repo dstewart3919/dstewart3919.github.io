@@ -635,7 +635,7 @@ Top-level names: `GE_BM_STD`
 - `seed(n)` 
 - `_grab(o,n)` 
 
-## `engine/core/pe_log.js` — 12 KB
+## `engine/core/pe_log.js` — 13 KB
 crash and error log, the Report button and the device report (CrashLog)
 
 - `constructor()` 
@@ -1274,6 +1274,18 @@ Top-level names: `GE_COST_LIST`
 - `next(R)` 
 - `line()` 
 
+## `engine/renderer/pe_gpu_test.js` — 7 KB
+renderer: the part of  that belongs to this system
+
+Top-level names: `GPT_GLSL`, `GPT_WGSL`
+
+- `for(var k=0;k<6;k++)` 
+- `constructor()` 
+- `init(R)` 
+- `size()` 
+- `med(v)` 
+- `line()` 
+
 ## `engine/renderer/pe_post.js` — 9 KB
 renderer: the part of  that belongs to this system
 
@@ -1328,7 +1340,7 @@ core: the part of  that belongs to this system
 ## `engine/main.js` — 6 KB
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 
-Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Cmd`, `Costs`, `Deferred`, `EPost`, `Entities`, `Events`, `FallLensFx`, `Fauna`, `FrameSys`, `FrameT`, `FxSys`, `GLS`, `Grade`, `GuiSys`, `Input`, `Lamps`, `Lens`, `LightMgr`, `Lights`, `Models`, `OcSurf`, `PELog`, `PhysicsSys`, `Planet`, `Plants`, `PlayerSys`, `Prewarm`, `Prints`, `Props`, `RenderSys`, `RoadSys`, `Sea`, `SeaSprayFx`, `SkySys`
+Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Cmd`, `Costs`, `Deferred`, `EPost`, `Entities`, `Events`, `FallLensFx`, `Fauna`, `FrameSys`, `FrameT`, `FxSys`, `GLS`, `GpuTest`, `Grade`, `GuiSys`, `Input`, `Lamps`, `Lens`, `LightMgr`, `Lights`, `Models`, `OcSurf`, `PELog`, `PhysicsSys`, `Planet`, `Plants`, `PlayerSys`, `Prewarm`, `Prints`, `Props`, `RenderSys`, `RoadSys`, `Sea`, `SeaSprayFx`
 
 
 ## `new_effects68.js` — 7 KB
