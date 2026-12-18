@@ -76,6 +76,7 @@ uniform sampler2D uScene,uBloom,uRays;uniform int uTM;uniform float uExposure,uB
   run(src,P,t,light){ this.progs(); this.size(src.w||rw,src.h||rh);
     if(state.game_engine&&state.game_engine.fx.onPost===false){ for(const f of [this.bL[0],this.rF]){ target(f); gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT); } P={...P,bloom:0,rays:0}; light=null;   /* v140: the Post effects box off: no bloom or rays passes, just the tone mapping and colour */
       return this.comp(src,P,t); }
+    for(const fx of GameEngine.screenFx||[]) if(fx.on()) src=fx.apply(src,t);   /* v143: full-screen effects before the bloom (water on the lens at a waterfall) */
   pass(this.pp.pre,{uSrc:src,uTexel:src.texel,uThresh:P.bloomThresh,uKnee:.5},this.bL[0]);
   if(P.rays>0) pass(this.pp.rays,{uSrc:this.bL[0],uLight:light||[.5,.5],uDensity:P.rayDensity,uDecay:P.rayDecay,uN:P.raySamples,uFade:GameEngine.rayFade?1:0},this.rF);
   else { target(this.rF); gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT); }
