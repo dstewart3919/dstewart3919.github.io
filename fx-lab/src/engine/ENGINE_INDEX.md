@@ -52,7 +52,7 @@ gui: the part of  that belongs to this system
 Top-level names: `GE_SET_TOOL`
 
 
-## `engine/lighting/settings.js` — 2 KB
+## `engine/lighting/settings.js` — 3 KB
 lighting: the part of  that belongs to this system
 
 Top-level names: `GE_LIGHTPATH`, `GE_SET_LIGHT_SHAFTS_AND_SPOT_LIGHTS`, `GE_SET_SHADOWS`
@@ -1213,7 +1213,7 @@ Top-level names: `GED_CMP`, `GED_FS`, `GED_VS`
 - `draw(G,X)` 
 - `report()` 
 
-## `engine/lighting/pe_ssao.js` — 5 KB
+## `engine/lighting/pe_ssao.js` — 6 KB
 lighting: the part of  that belongs to this system
 
 Top-level names: `GESAO_APPLY`, `GESAO_BLUR`, `GESAO_FS`, `GE_SSAO`
