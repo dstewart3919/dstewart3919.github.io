@@ -20,6 +20,7 @@ const Boat=Predator.make(SeaBoat);          /* the patrol boat */
 const BoatWake=Predator.make(SeaWake);      /* the wake behind the boat (a wave simulation in a window that follows it) */
 const OcSurf=Predator.make(OceanSurface);    /* the one sea surface (camera-following mesh, the sea demo's shading) */
 const GLS=Predator.make(GLStateCache);        /* the GL state cache under every pass: drops calls that change nothing */
+const Workers=Predator.make(WorkerPool);     /* worker threads by tier and the job system (v158) */
 const LightMgr=Predator.make(LightManager);
 const Lamps=Predator.make(StreetLamps);       /* street lamps along the roads, on at dusk (v144) */  /* the light manager: point and spot lights, forward or deferred, and their glows */
 const FrameT=Predator.make(FrameTimer);      /* what limits the frame rate: CPU, GPU or the screen's refresh */

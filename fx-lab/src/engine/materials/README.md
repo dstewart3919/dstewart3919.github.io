@@ -22,7 +22,7 @@ materials: the part of ge_render.js that belongs to this system
 materials: the part of ge_render.js that belongs to this system
 
 
-## `ge_texcomp.js` (13 KB)
+## `ge_texcomp.js` (14 KB)
 compressed textures: ETC2/EAC (phones) or DXT5 (desktop) encoded in a worker, proven by a decode self-test
 
 - `for(let flip=0;flip<2;flip++)` — ETC1-style colour half of an ETC2 block (individual or differential mode, never the ETC2-only modes) -> 8 byte

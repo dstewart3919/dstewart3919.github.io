@@ -206,6 +206,26 @@ Top-level names: `PE_VERSION`, `Predator`
 - `render(host,X)` 
 - `report(P)` 
 
+## `engine/core/pe_workers.js` — 7 KB
+core: the part of  that belongs to this system
+
+Top-level names: `PE_WORKER_BOOT`
+
+- `catch(err)` 
+- `constructor()` 
+- `init(R)` 
+- `size()` 
+- `ok()` 
+- `start()` 
+- `define(kind,src)` 
+- `run(kind,data,transfer)` 
+- `pump()` 
+- `back(w,m)` 
+- `tick(def)` 
+- `frame(G,P,dt)` — a worker system on its own fixed rate: input() makes the tick's data, the job runs on a worker, apply(result) 
+- `report()` 
+- `line()` 
+
 ## `engine/collision/pe_spatial.js` — 3 KB
 the one shared spatial index (SpatialIndex): layers of boxes with a tree each; frustum, box, ray and masked queries
 
@@ -565,7 +585,7 @@ temporal anti-aliasing: sub-pixel jitter, reprojected history, neighbourhood cla
 - `taaInit(w,h)` 
 - `taaResolve(P,eye,cam,zoom,aspect,scT,out)` 
 
-## `engine/materials/ge_texcomp.js` — 13 KB
+## `engine/materials/ge_texcomp.js` — 14 KB
 compressed textures: ETC2/EAC (phones) or DXT5 (desktop) encoded in a worker, proven by a decode self-test
 
 Top-level names: `EAC_T`, `ETC_T`, `GE_TC_WORKER`
