@@ -70,8 +70,20 @@ const GE_ORBFX=[
       S.nl=nl;
       for(const s of S.sparks){ const k=1-s.age/s.life; seg([s.p[0]-s.v[0]*.025,s.p[1]-s.v[1]*.025,s.p[2]-s.v[2]*.025],s.p,.0045,s.c,[1,1,1],k*2*I,false); } } },
   { name:'Magma (lit crust, glowing cracks)', from:'Lava Flow', blend:'opaque', glsl:`
-      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 q=p*3.; float cr=abs(fbm(q+fbm(q*1.7+t*.03,3),4)/.94-.5)*2., crack=1.-smoothstep(0.,.13+.05*sin(t*.7),cr);
-        gLit=1.; gEm=mix(vec3(2.4,.5,.05),vec3(3.4,1.7,.4),crack)*crack*(1.4+.5*sin(t*1.3+q.x*2.)); return vec4(vec3(.05,.045,.04)*(.6+.8*fbm(q*5.,3)),1.); }` },
+      /* ported from Lava Flow (new_effects30, LAVA_GLSL lava()): its crust is Voronoi plates carried by the flow, read twice at two phases of the flow and cross-faded (the
+         flow-map trick), cracks between plates glowing, a temperature that decides where the crust has set, its three-colour heat ramp, and bubbles that swell and pop in the
+         molten parts. On the object there is no fluid simulation: the flow turns round the vertical axis and the temperature is slow noise. uK: crust, flow, heat, plates */
+      vec3 lvRamp(float x){ x=clamp(x,0.,1.); vec3 cl=vec3(.042,.002,.0006), md=vec3(1.,.1,.005), ht=vec3(1.,.89,.43); return x<.5?mix(cl,md,x*2.):mix(md,ht,(x-.5)*2.); }
+      vec3 lvTurn(vec3 p,float a){ float c=cos(a), s=sin(a); return vec3(c*p.x+s*p.z,p.y,-s*p.x+c*p.z); }
+      vec4 lvCrust(vec3 p){ vec3 v=vor(p*uK.w); return vec4(1.-smoothstep(0.,.08,v.y),fbm(p*uK.w*3.+v.z*9.,2),v.z,0.); }
+      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ float sp=.06*uK.y, fa=fract(t*sp), wa=1.-abs(1.-2.*fa);
+        vec4 ca=lvCrust(lvTurn(p,fa*1.4)), cb=lvCrust(lvTurn(p,fract(fa+.5)*1.4+3.)), cr=mix(cb,ca,wa);
+        float T=clamp(fbm(p*1.4+vec3(0.,t*.03,0.),4)*1.6-.55,0.,1.), crust=clamp((.75-T)*1.8*uK.x+(cr.z-.5)*.4,0.,1.), heat=uK.z, solid=crust*(1.-cr.x);
+        vec3 molten=lvRamp(.45+T*.6)*heat*(1.2+.4*cr.y), plate=vec3(.05,.035,.03)*(.6+.8*cr.y);
+        vec3 em=molten*(1.-solid)+lvRamp(.3)*.12*heat*solid+lvRamp(.6+T*.4)*cr.x*crust*heat*1.4;
+        vec3 b=vor(lvTurn(p,fa*1.4)*9.); float ph=fract(t*.45+b.z*7.), br=.12+.25*ph;
+        em+=lvRamp(1.)*(smoothstep(br,br-.05,b.x)*step(ph,.9)*(1.-crust)*.6+exp(-pow((b.x-br-.04)/.02,2.))*step(.9,ph)*2.)*heat*T;   /* bubbles swell, then pop in a bright ring */
+        gLit=solid; gEm=em*.7; return vec4(plate,1.); }` },
   { name:'Reflect (glossy gradient)', from:'Reflect (Codevember 2022)', blend:'opaque', glsl:`
       vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 R=reflect(V,n); float g=toL(n).y*.5+.5; vec3 pal=mix(vec3(.95,.35,.55),vec3(.25,.45,1.),g); pal=mix(pal,vec3(1.,.8,.35),smoothstep(.6,1.,fres(n,V,1.5)));   /* gradient paint under a clear glossy coat */
         float F=.08+.92*fres(n,V,4.); gLit=.7; gEm=skyC(R,.5)*F*1.2+uSunC*pow(max(dot(R,uSunL),0.),400.)*3.; return vec4(pal,1.); }` },
