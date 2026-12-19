@@ -468,15 +468,63 @@ const GE_ORBFX=[
             if(fr2<0.||fr2>1.) continue; float alongS=ha<hb?s:1.-s; pl=max(pl,smoothstep(.15,0.,abs(alongS-fr2))); }
           col+=(lc*.12+mix(glow,hot,.5)*pl*uK.w*.6)*on; a=max(a,on*.8); }
         gEm=col/(1.+uDayB*dot(uAmbS,vec3(.2126,.7152,.0722))*(hi>=0?1.:0.)); return vec4(0.,0.,0.,a); }` },
-  { name:'Bolt (lightning in glass)', from:'Bolt (Codevember 2026)', blend:'alpha', glsl:`
-      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ float s=fract(t/uK.x), ch=smoothstep(0.,.25,s)*(1.-smoothstep(.3,.45,s)), fl=exp(-pow((s-.27)*30.,2.));   /* charge, strike, fade: every 4 s */
-        float f1=abs(noise(p*3.+vec3(0.,t*3.,0.))-.5), f2=abs(noise(p*5.-vec3(t*2.,0.,0.))-.5), arc=(exp(-f1*f1*3000.)+exp(-f2*f2*5000.)*.6)*max(ch,.2);
-        float F=.04+.96*fres(n,V,5.); gEm=mix(skyC(refract(V,n,.7),1.)*.9,skyC(reflect(V,n),0.),F)+vec3(.6,.7,1.6)*arc*3.+vec3(2.5,2.6,3.)*fl*1.5; return vec4(0.,0.,0.,.8+.2*fl); }` },
-  { name:'Plasma globe', from:'Plasma Globe, Plasma Dome', blend:'alpha', glsl:`
-      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 rd=toL(V), acc=vec3(0.); float tE=max(-2.*dot(p,rd),0.);   /* march the chord through the globe: filaments are zero-crossings of noise over direction, so they radiate from the core */
-        for(int i=1;i<=14;i++){ vec3 q=p+rd*tE*float(i)/15.; float r=length(q), f=abs(noise(q/max(r,1e-3)*3.5+vec3(0.,t*.8,t*.3)+r*.6)-.5);
-          acc+=vec3(1.,.35,1.6)*exp(-f*f*uK.x*1000.)*smoothstep(.12,.3,r)*(1.2-r)+vec3(1.6,.8,2.)*exp(-r*r*40.)*.15; }
-        float c=abs(noise(normalize(p)*3.5+vec3(0.,t*.8,t*.3)+.6)-.5); gEm=acc*.25+vec3(1.4,.6,2.)*exp(-c*c*1800.)*1.5+skyC(reflect(V,n),0.)*fres(n,V,4.)*.5; return vec4(0.,0.,0.,.85); }` },
+  { name:'Bolt (lightning in glass)', from:'Bolt (Codevember 2026 #21, Jaume Sanchez)', blend:'premul', glsl:`
+      /* ported from Bolt (new_effects45): a clear glass ball (refraction 1.5). Each object gets 12 s (Change every) and is struck 5 s before the end: for a second the
+         charge gathers and filaments arc over the glass as in a plasma ball, then the return stroke flashes white with a restrike or two inside a quarter second, and the
+         discharge is left frozen in the glass as a Lichtenberg figure running out from the strike point, white-hot, cooling to white fractures lit by the warm lamp
+         below (lamp .6). Here the figure is a branching tree (5 fronds splitting three times, grown along its paths) instead of the sketch's
+         space-colonisation growth. uK: change every (s), refraction, figure density, lamp */
+      vec3 btA[75], btB[75]; float btD[75];
+      void btTree(vec3 S,float cy){ for(int f=0;f<5;f++) for(int k=0;k<15;k++){ int id=f*15+k; float fk=float(id), lv=k<1?0.:k<3?1.:k<7?2.:3.;   /* 5 fronds, each splitting in two, three times */
+          vec3 rn=vec3(h31(vec3(fk,cy,1.)),h31(vec3(fk,cy,2.)),h31(vec3(fk,cy,3.)))-.5; vec3 a, d0; float dist;
+          if(k==0){ a=S; d0=normalize(-S*.9+rn*(1.1+uK.z*.6)); dist=0.; } else { int pi=f*15+(k-1)/2; a=btB[pi]; d0=normalize(normalize(btB[pi]-btA[pi])+rn*(.9+uK.z*.8)); dist=btD[pi]+length(btB[pi]-btA[pi]); }
+          float len=.42*pow(.66,lv)*(.7+.6*h31(vec3(fk,cy,4.))); vec3 b=a+d0*len; float lb=length(b); if(lb>.94) b*=.94/lb;
+          btA[id]=a; btB[id]=b; btD[id]=dist; } }
+      vec4 fx(vec3 p,vec3 n,vec3 V,float T){ vec3 ro,rd; gLit=0.; gEm=vec3(0.); if(!orbRay(V,ro,rd)) return vec4(0.);
+        float b=dot(ro,rd), h=b*b-dot(ro,ro)+.97*.97; if(h<0.) return vec4(0.); h=sqrt(h); float t0=max(-b-h,0.), t1=-b+h;
+        float per=max(uK.x,5.), cy=floor(T/per), lt=T-cy*per, ts=per-5., ds=lt-ts;   /* time since the strike (negative: before it) */
+        vec3 S=normalize(vec3(h31(vec3(cy,1.,1.))-.5,.6+.4*h31(vec3(cy,2.,1.)),h31(vec3(cy,3.,1.))-.5))*.97;   /* struck from above */
+        float charge=smoothstep(-1.,-.1,ds)*(1.-step(0.,ds)), flash=ds>=0.&&ds<.25?(exp(-ds*40.)+.6*exp(-pow((ds-.09)*90.,2.))+.4*exp(-pow((ds-.17)*90.,2.))):0.;
+        float grown=ds<0.?0.:min(2.2,ds*9.), cool=ds<0.?0.:clamp(ds/2.5,0.,1.);
+        vec3 col=vec3(0.), lampC=vec3(1.,.6,.3)*uK.w;
+        if(grown>0.){ btTree(S,cy); vec3 hot=mix(vec3(2.4,2.3,2.1)*3.,vec3(.85,.88,.95),cool);
+          for(int e=0;e<75;e++){ float lv=float(e%15<1?0:e%15<3?1:e%15<7?2:3); if(btD[e]>grown) continue; vec3 A=btA[e], ba=btB[e]-A, oa=ro-A; float bl=length(ba), bb=bl*bl, rb=dot(rd,ba), den=bb-rb*rb; if(den<1e-8) continue;
+            float s=clamp((dot(oa,ba)-dot(oa,rd)*rb)/den,0.,min(1.,(grown-btD[e])/bl)), tr=clamp(dot(A+ba*s-ro,rd),t0,t1); vec3 q=A+ba*s; float dd=length(ro+rd*tr-q), w=.007*pow(.75,lv);
+            col+=(hot+lampC*smoothstep(.3,-1.,q.y)*1.6*cool)*(exp(-dd*dd/(w*w))+exp(-dd/(w*6.))*.08)*(1.-lv*.15); } }   /* the Lichtenberg figure: white-hot as it runs out, then cool white fractures lit from below */
+        vec3 nn=normalize(ro+rd*t0);
+        if(charge>0.){ float f1=abs(noise(nn*3.+vec3(0.,T*3.,0.))-.5), f2=abs(noise(nn*5.-vec3(T*2.,0.,0.))-.5); col+=vec3(.6,.7,1.6)*(exp(-f1*f1*3000.)+exp(-f2*f2*5000.)*.6)*charge*2.5; }   /* arcs over the glass while the charge gathers */
+        col+=vec3(2.5,2.6,3.)*flash*2.;   /* the return stroke and its restrikes */
+        float F=.04+.96*pow(1.-max(dot(n,-V),0.),5.); vec3 rf=skyC(refract(V,n,1./uK.y),1.)*.9;
+        gEm=(mix(rf,skyC(reflect(V,n),0.),F)+col)/(1.+uDayB*dot(uAmbS,vec3(.2126,.7152,.0722))*.5); return vec4(0.,0.,0.,1.); }` },
+  { name:'Plasma globe', from:'Plasma Globe (acher249/codevember-2026 #21 Bolt, plasma)', blend:'premul', glsl:`
+      /* ported from Plasma Globe (new_effects59, its filaments.ts model): lasting filaments from the electrode (radius .085) to the glass (inner .972); each foot lives
+         2.5-10 s, rises with the hot gas and is pushed lazily aside, dies near the top and strikes again lower down; its line leaves the electrode, slerps over to the
+         foot and undulates (the sketch's wave(): two broad sines and a faint third), pinched at both ends; white-hot core, gas halo from inner to outer colour, splash
+         where it meets the glass, the gas glowing toward the middle, the electrode. Gas Classic. Here: one strand, no touch, no forked tips.
+         uK: storm, halo, core width, brightness */
+      vec3 pgIn=vec3(0.175,0.246,1.000), pgOut=vec3(1.000,0.040,0.456), pgCo=vec3(0.839,0.855,1.000);
+      float pgWave(vec3 s,float x,float t){ return sin(x*(2.+s.x*1.6)+t*(.45+s.y*.5)+s.z*6.28)*.65+sin(x*(4.4+s.y*2.2)-t*(.8+s.z*.6)+s.x*6.28)*.28+sin(x*(8.+s.z*3.)+t*(1.6+s.x)+s.y*6.28)*.05; }
+      vec3 pgSl(vec3 a,vec3 b,float t){ float c=clamp(dot(a,b),-1.,1.), th=acos(c)*t; vec3 r=normalize(b-a*c+1e-5); return a*cos(th)+r*sin(th); }
+      vec3 pgFoot(float f,float T,out float shown,out vec3 sd){ float sp=2.5+h31(vec3(f,1.,1.))*8., ph=h31(vec3(f,2.,1.))*sp, tc=T+ph, c=floor(tc/sp), u=fract(tc/sp);
+        float y0=mix(-.85,.45,h31(vec3(f,c,3.))), sp2=.35+uK.x*.7, y=min(y0+u*sp*.06*sp2,.95), a=h31(vec3(f,c,4.))*6.2832+sin(T*.3*sp2+f)*.15, r=sqrt(max(1.-y*y,0.));
+        shown=smoothstep(0.,.04,u)*(1.-smoothstep(.85,1.,u))*(1.-smoothstep(.8,.95,y)); sd=normalize(vec3(h31(vec3(f,c,5.)),h31(vec3(f,c,6.)),h31(vec3(f,c,7.)))-.5+1e-3);
+        return vec3(cos(a)*r,y,sin(a)*r); }
+      vec4 fx(vec3 p,vec3 n,vec3 V,float T){ vec3 ro,rd; gLit=0.; gEm=vec3(0.); if(!orbRay(V,ro,rd)) return vec4(0.);
+        float b=dot(ro,rd), h=b*b-dot(ro,ro)+1.; if(h<0.) return vec4(0.); h=sqrt(h); float t0=max(-b-h,0.), t1=-b+h, te=1e9;
+        { float be=dot(ro,rd), he=be*be-dot(ro,ro)+.085*.085; if(he>0.) te=-be-sqrt(he); }
+        vec3 col=vec3(0.); int cnt=int(40.*.62*(.5+uK.x*.5)); float cw=.006*uK.z, hw=.035*uK.y;
+        for(int f=0;f<40;f++){ if(f>=cnt) break; float ff=float(f), sh; vec3 sd, ft=pgFoot(ff,T,sh,sd); if(sh<=.01) continue; vec3 d0=normalize(ft+sd*.9), s3=vec3(h31(vec3(ff,8.,1.)),h31(vec3(ff,9.,1.)),h31(vec3(ff,10.,1.)));
+          vec3 prev=d0*.085; float best=9., bx=0.;
+          for(int k=1;k<=12;k++){ float x=float(k)/12.; vec3 dir=pgSl(d0,ft,smoothstep(0.,1.,x)); vec3 sd2=normalize(sd-dir*dot(sd,dir)), bn=cross(dir,sd2); float pin=sin(3.14159*x);
+            vec3 cur=dir*mix(.085,.972,x)+(sd2*pgWave(s3,x*3.,T)+bn*pgWave(s3.yzx,x*3.+1.7,T*1.1))*.09*pin;   /* the line, writhing, pinched at the ends */
+            vec3 ba=cur-prev, oa=ro-prev; float bb=dot(ba,ba), rb=dot(rd,ba), den=bb-rb*rb; if(den>1e-8){ float s=clamp((dot(oa,ba)-dot(oa,rd)*rb)/den,0.,1.), tr=clamp(dot(prev+ba*s-ro,rd),t0,min(t1,te)); float dd=length(ro+rd*tr-prev-ba*s); if(dd<best){ best=dd; bx=x; } }
+            prev=cur; }
+          vec3 hc=mix(pgIn,pgOut,smoothstep(.3,1.,bx)); col+=(hc*exp(-best*best/(hw*hw))*.35+mix(pgCo,hc,.25)*exp(-best*best/(cw*cw))*2.2)*sh;
+          vec3 nn=normalize(ro+rd*t1); float c=dot(nn,normalize(ft)); col+=mix(pgOut,pgCo,.3)*sh*(exp((c-1.)*600.)*1.4+exp((c-1.)*60.)*.12); }   /* the splash on the glass */
+        float tcn=-dot(ro,rd); vec3 pc=ro+rd*tcn; float dc=length(pc); col+=mix(pgIn,pgOut,.4)*.035/(dc*dc+.02)*smoothstep(1.,.2,dc);   /* the gas glowing toward the middle */
+        if(te<1e8){ vec3 en=normalize(ro+rd*te); float m=.6+.4*sin(en.x*23.+T*3.)*sin(en.y*19.-T*2.)*sin(en.z*21.); col=pgCo*(1.5+m)*1.4+pgIn*.8; }
+        vec3 nw=n; float fr=.04+.96*pow(1.-max(dot(nw,-V),0.),5.); col+=skyC(reflect(V,nw),0.)*fr*.6;
+        gEm=col*uK.w; return vec4(0.,0.,0.,clamp(fr*.6+.05,0.,1.)); }` },
   { name:'Fire orb shield (flames in glass)', from:'Fire Orb Shield', blend:'premul', pad:1.3, glsl:`${GE_FOS_GLSL}
       /* ported from Fire Orb Shield: three flame layers seen through the glass (the back wall, an inner shell and the front at grazing angles), a dark soot pool in the
          lower half with a glowing line where it meets the flames, the glass rim flickering with the flames, a key-light highlight, crackles that race over the glass,
@@ -606,5 +654,14 @@ const GE_ORBFX=[
         float f1=pow(max(sin(t*uK.x+id*60.),0.),30.), f2=pow(max(sin(t*uK.x+id2*60.),0.),30.), pulse=isN?0.:f2*smoothstep(.15,0.,abs(al-fract(t*1.5)))+f1*smoothstep(.15,0.,abs(1.-al-fract(t*1.5)));
         vec3 R=reflect(V,nw), alb=isN?vec3(.03,.035,.045):vec3(.2,.24,.3);
         gLit=0.; gEm=alb*(uSunC*max(dot(nw,uSunL),0.)+uAmbS*.6)+skyC(R,1.)*(.06+.94*fres(nw,V,4.))*.7+uSunC*pow(max(dot(R,uSunL),0.),150.)*1.5+vec3(.6,.85,1.6)*((isN?f1*3.:0.)+pulse*2.5); return vec4(0.,0.,0.,1.); }` },
+  { name:'Plasma globe (simple)', from:'Plasma Globe, Plasma Dome', blend:'alpha', glsl:`
+      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 rd=toL(V), acc=vec3(0.); float tE=max(-2.*dot(p,rd),0.);   /* march the chord through the globe: filaments are zero-crossings of noise over direction, so they radiate from the core */
+        for(int i=1;i<=14;i++){ vec3 q=p+rd*tE*float(i)/15.; float r=length(q), f=abs(noise(q/max(r,1e-3)*3.5+vec3(0.,t*.8,t*.3)+r*.6)-.5);
+          acc+=vec3(1.,.35,1.6)*exp(-f*f*uK.x*1000.)*smoothstep(.12,.3,r)*(1.2-r)+vec3(1.6,.8,2.)*exp(-r*r*40.)*.15; }
+        float c=abs(noise(normalize(p)*3.5+vec3(0.,t*.8,t*.3)+.6)-.5); gEm=acc*.25+vec3(1.4,.6,2.)*exp(-c*c*1800.)*1.5+skyC(reflect(V,n),0.)*fres(n,V,4.)*.5; return vec4(0.,0.,0.,.85); }` },
+  { name:'Bolt (simple, lightning in glass)', from:'Bolt (Codevember 2026)', blend:'alpha', glsl:`
+      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ float s=fract(t/uK.x), ch=smoothstep(0.,.25,s)*(1.-smoothstep(.3,.45,s)), fl=exp(-pow((s-.27)*30.,2.));   /* charge, strike, fade: every 4 s */
+        float f1=abs(noise(p*3.+vec3(0.,t*3.,0.))-.5), f2=abs(noise(p*5.-vec3(t*2.,0.,0.))-.5), arc=(exp(-f1*f1*3000.)+exp(-f2*f2*5000.)*.6)*max(ch,.2);
+        float F=.04+.96*fres(n,V,5.); gEm=mix(skyC(refract(V,n,.7),1.)*.9,skyC(reflect(V,n),0.),F)+vec3(.6,.7,1.6)*arc*3.+vec3(2.5,2.6,3.)*fl*1.5; return vec4(0.,0.,0.,.8+.2*fl); }` },
 ];
 /* each effect's own controls (after the original examples): shown in the panel only while that effect is on; up to four, passed as uK */
