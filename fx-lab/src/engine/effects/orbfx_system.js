@@ -18,13 +18,15 @@ const GE_ORBCTL={
   'Glass caustics (morphing)':{ gsCycle:[1,.1,4,.05,'Glass: morph speed'], gsIor:[1.45,1,2.2,.005,'Glass: index of refraction'], gsDisp:[.03,0,.12,.002,'Glass: dispersion'], gsAbs:[2.2,0,8,.05,'Glass: colour depth'] },   /* v167 */
   'Glow cube (popping tiles)':{ gcThr:[.56,.3,.8,.005,'Glow cube: threshold'], gcSpd:[.25,0,2,.01,'Glow cube: drift speed'], gcGlow:[5,0,15,.1,'Glow cube: glow'], gcFreq:[1.1,.2,4,.01,'Glow cube: cluster scale'] },   /* v167 */
   'Glow cube (simple, popping tiles)':{ gcPop:[.6,.3,.9,.01,'Glow cube: how few tiles pop'] },
-  'Tesseract (infinity mirror)':{ tsFade:[.7,.3,.95,.01,'Tesseract: mirror reflectivity'] },
+  'Tesseract (infinity mirror)':{ tsMirror:[.82,.6,.97,.01,'Tesseract: inner mirror'], tsBounce:[8,2,16,1,'Tesseract: bounces'], tsSpin:[.3,0,1,.01,'Tesseract: inside spin'], tsBright:[1,.3,2,.01,'Tesseract: brightness'] },   /* v168 */
+  'Tesseract (simple, infinity mirror)':{ tsFade:[.7,.3,.95,.01,'Tesseract: mirror reflectivity'] },
   'Neural sphere (firing nodes)':{ nsRate:[.8,.1,4,.05,'Neural: firing rate'] },
   'Fire orb shield (flames in glass)':{ fsSpeed:[1.5,0,5,.05,'Fire shield: flame speed'], fsHeat:[1.45,0,6,.05,'Fire shield: fire intensity'], fsSoot:[1,0,2,.01,'Fire shield: soot pool'], fsRim:[1,0,3,.05,'Fire shield: glass rim'] },
   'Shatter (high-speed burst)':{ shRate:[1,.2,3,.05,'Shatter: bursts per cycle (\u00d7)'] },
   'Gravity well (lensing void)':{ gwMass:[1,.3,2,.05,'Gravity well: mass'] },
   'Stencil worlds cube':{ swBright:[1,.2,2,.05,'Stencil cube: world brightness'] },
-  'Hollow (cut shells)':{ hwGlow:[1,0,3,.05,'Hollow: inner light'], hwCut:[.32,.1,.6,.01,'Hollow: window size'] },
+  'Hollow (cut shells)':{ hoTime:[12,1,30,.5,'Hollow: hollow time (s)'], hoStrut:[.2,.06,.45,.01,'Hollow: strut'], hoTrans:[.5,0,1,.01,'Hollow: translucency'], hoLamp:[1,0,2,.01,'Hollow: lamp'] },   /* v168 */
+  'Hollow (simple, cut shells)':{ hwGlow:[1,0,3,.05,'Hollow: inner light'], hwCut:[.32,.1,.6,.01,'Hollow: window size'] },
   'Fibonacci strands (torus)':{ fbCount:[1,.5,2,.05,'Fibonacci: strand count (\u00d7)'] },
   'Mirage card (holographic foil)':{ mgNm:[575,500,640,1,'Mirage: hologram colour (nm)'], mgBorder:[.08,.02,.2,.005,'Mirage: border'], mgBright:[1,.2,2,.05,'Mirage: brightness'] },
   'Melt (glossy drips)':{ mtSpeed:[1,0,4,.05,'Melt: drip speed'] },

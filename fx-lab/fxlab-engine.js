@@ -935,7 +935,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='167';   /* stamped by tools/release.py */
+const PE_VERSION='168';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -2738,19 +2738,46 @@ const GE_ORBFX=[
         for(int k=0;k<3;k++){ float ior=uK.y*(1.+(float(k)-1.)*uK.z); vec3 r2=refract(r1,nb,ior); if(dot(r2,r2)<.5) r2=reflect(r1,nb); vec3 rw=gsToW(r2); rw.y=abs(rw.y)*.7+.15; tc[k]=skyC(normalize(rw),.5)[k]*1.15; }   /* light through the glass from the bright surroundings, as the sketch's sunlit room */   /* each colour leaves at its own angle */
         vec3 ab=exp(-th*.5*uK.w*(1.-gsTint)); col+=tc*ab*(1.-F)+gsTint*.04;
         gEm=col/(1.+uDayB*dot(uAmbS,vec3(.2126,.7152,.0722))); return vec4(0.,0.,0.,1.); }` },
-  { name:'Tesseract (infinity mirror)', from:'Tesseract (Codevember)', blend:'opaque', shape:'cube', glsl:`
-      float e2(vec3 q){ vec3 e=uHalf-abs(q); return e.x+e.y+e.z-min(e.x,min(e.y,e.z))-max(e.x,max(e.y,e.z)); }   /* distance to the nearest edge on the face q lies on */
-      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 rd=toL(V), ro=clamp(p,-uHalf*.999,uHalf*.999), acc=vec3(0.); float w=1.;   /* any model is a window into a mirrored box its own size */
-        for(int b=0;b<6;b++){ vec3 tx=(sign(rd)*uHalf-ro)/rd; float tt=min(tx.x,min(tx.y,tx.z)); vec3 h=ro+rd*tt; float ed=e2(h);
-          acc+=w*(.5+.5*cos(6.2832*(float(b)*.13+t*.05+vec3(0.,.33,.67))))*exp(-ed*ed*1500.)*2.5; vec3 m=1.-step(vec3(tt+1e-4),tx); rd*=1.-2.*m; ro=h; w*=uK.x; }
-        float ed0=max(uHalf.x-abs(p.x),max(uHalf.y-abs(p.y),uHalf.z-abs(p.z)))<.01?e2(p):1.; gLit=.3; gEm=acc+vec3(2.4,2.,3.)*exp(-ed0*ed0*2500.)*1.5+skyC(reflect(V,n),1.)*fres(n,V,4.)*.5; return vec4(vec3(.02),1.); }` },
-  { name:'Hollow (cut shells)', from:'Hollow (Codevember)', blend:'opaque', twoSided:true, glsl:`
-      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ bool outer=uSide>.5; vec3 v=vor(p*2.2+3.7);
-        if(!outer){ float g=.55+.45*sqrt(max(.4-p.y*.8,0.)); gLit=.2; gEm=vec3(3.2,1.9,.9)*g*uK.x; return vec4(.9,.7,.5,1.); }   /* the lit volume inside, seen through the cuts */
-        if(v.x<uK.y) discard;   /* windows cut in the outer shell only */
-        float lines=0.; for(int i=0;i<5;i++){ vec3 ax=normalize(vec3(h31(vec3(i,1,1))-.5,h31(vec3(i,2,1))-.5,h31(vec3(i,3,1))-.5)); lines=max(lines,1.-smoothstep(.004,.012,abs(dot(p,ax)))); }   /* sketched construction lines */
-        float hatch=step(.5,fract((p.x+p.y)*70.))*.14*(1.-max(dot(n,uSunL),0.)), rim=1.-smoothstep(uK.y,uK.y+.05,v.x);
-        gLit=1.; gEm=vec3(2.8,1.6,.7)*rim*.6*uK.x; return vec4(vec3(.9,.89,.86)*(1.-.7*lines)*(1.-hatch),1.); }` },
+  { name:'Tesseract (infinity mirror)', from:'Tesseract (Codevember #8)', blend:'opaque', shape:'cube', glsl:`
+      /* ported from Tesseract (new_effects50): a box of two-way mirrors (inner mirror .82, see-through .25) with frosted light tubes along every edge and, inside, a
+         tesseract (16 corners, 32 edges, turning in 4D: inside size .5, inside spin .3) drawn in the same tubes; the ray bounces between the panes (each pane tilted a
+         little, the sketch's tilt .15) so the tubes repeat into the distance. White frosted tubes, solid pattern. Here: no room, haze or floor.
+         uK: inner mirror, bounces, inside spin, brightness */
+      float tsE(vec3 q){ vec3 e=uHalf-abs(q); return e.x+e.y+e.z-min(e.x,min(e.y,e.z))-max(e.x,max(e.y,e.z)); }   /* distance to the nearest edge of the face q is on */
+      vec3 tsV[16];
+      void tsBuild(float T){ float a=T*uK.z*.8, b=T*uK.z*.53, ca=cos(a), sa=sin(a), cb=cos(b), sb=sin(b); float k=min(uHalf.x,min(uHalf.y,uHalf.z))*.5*1.7;
+        for(int i=0;i<16;i++){ vec4 v=vec4((i&1)!=0?1.:-1.,(i&2)!=0?1.:-1.,(i&4)!=0?1.:-1.,(i&8)!=0?1.:-1.); v=vec4(ca*v.x-sa*v.w,v.y,v.z,sa*v.x+ca*v.w); v=vec4(v.x,cb*v.y-sb*v.z,sb*v.y+cb*v.z,v.w);   /* turning in xw and yz */
+          tsV[i]=v.xyz/(3.-v.w)*k; } }   /* seen from the 4th dimension */
+      float tsSeg(vec3 ro,vec3 rd,float tl,vec3 a,vec3 b,out float tr){ vec3 ba=b-a, oa=ro-a; float bb=dot(ba,ba), rb=dot(rd,ba), ob=dot(oa,ba), orr=dot(oa,rd), den=bb-rb*rb;
+        float s=clamp(den>1e-6?(ob*1.-orr*rb)/den:0.,0.,1.); tr=clamp(dot(a+ba*s-ro,rd),0.,tl); s=clamp(dot(ro+rd*tr-a,ba)/bb,0.,1.); return length(ro+rd*tr-a-ba*s); }   /* ray piece to edge */
+      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 rd=toL(V), ro=clamp(p,-uHalf*.999,uHalf*.999), acc=vec3(0.), tube=vec3(1.,.97,.92); float w=1., r=min(uHalf.x,min(uHalf.y,uHalf.z));
+        tsBuild(t); float tr0=r*.016, tri=r*.009; int nb=int(clamp(uK.y,2.,16.));
+        float e0=tsE(p); vec3 front=tube*smoothstep(tr0*1.4,tr0*.6,e0)*2.2;   /* the tubes on the outer edges */
+        if(e0>tr0){ vec3 tw=vec3(.25);   /* through the see-through pane */
+          for(int bnc=0;bnc<16;bnc++){ if(bnc>=nb) break; vec3 tx=(sign(rd)*uHalf-ro)/rd; float tt=min(tx.x,min(tx.y,tx.z)); vec3 h=ro+rd*tt;
+            float best=9., btr=0.;
+            for(int ax=0;ax<4;ax++) for(int i=0;i<16;i++){ int bit=1<<ax; if((i&bit)!=0) continue; float trr; float dd=tsSeg(ro,rd,tt,tsV[i],tsV[i|bit],trr); if(dd<best){ best=dd; btr=trr; } }
+            acc+=w*tube*(smoothstep(tri*1.3,tri*.5,best)*1.5+exp(-best/(r*.04))*.06);   /* the tesseract's tubes and their glow in the air */
+            if(best<tri*.6) break;   /* a tube is solid */
+            float ed=tsE(h); acc+=w*tube*(smoothstep(tr0*1.3,tr0*.5,ed)*1.6+exp(-ed/(r*.04))*.06); if(ed<tr0*.6) break;
+            vec3 m=1.-step(vec3(tt+1e-4),tx), fn=-sign(rd)*m; float fs=dot(fn,vec3(1.,2.,3.));
+            vec3 nn=normalize(fn+(vec3(h31(vec3(fs,1.,1.)),h31(vec3(fs,2.,1.)),h31(vec3(fs,3.,1.)))-.5)*.03);   /* each pane tilted a little */
+            rd=reflect(rd,nn); ro=h+nn*1e-4; w*=uK.x; }
+          acc*=tw; }
+        gLit=.15; gEm=(acc+front)*uK.w+skyC(reflect(V,n),1.)*fres(n,V,4.)*.6+skyC(reflect(V,n),2.)*.05; return vec4(vec3(.02),1.); }` },
+  { name:'Hollow (cut shells)', from:'Hollow (Codevember #7)', blend:'opaque', twoSided:true, glsl:`
+      /* ported from Hollow (new_effects50): a porcelain shell hollowed into about 240 rounded cells (variation .6, roundness .75) that open over the hollow time (12 s), leaving
+         struts (.2) between them; a warm lamp inside (2700 K, flicker .35) lights the inner wall and glows through the translucent shell (translucency .5), brightest
+         toward the hole rims. The cells are 3D cells cut through the surface. uK: hollow time (s), strut, translucency, lamp brightness */
+      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ bool outer=uSide>.5; vec3 v=vor(p*4.2+3.7); float ed=v.y*.5;   /* distance to the cell's edge */
+        float cyc=t/max(uK.x,1.), ph=fract(cyc), open=smoothstep(0.,.5,ph)*(1.-smoothstep(.96,1.,ph));   /* open over the hollow time, hold, close */
+        float lim=mix(.3,uK.y*.15,open*(1.-.6*.6*h31(vec3(v.z*31.,floor(cyc),2.))));   /* how far from the edge the hole starts, per cell */
+        if(ed>lim) discard;
+        float fl=1.-.35*.5*(noise(vec3(t*7.,0.,0.))+noise(vec3(t*13.,5.,0.)))+.12, lamp=uK.w*fl; vec3 warm=vec3(1.,.62,.3);
+        float rimk=smoothstep(lim-.04*.75,lim,ed);   /* the rounded lip of each hole */
+        if(!outer){ float g=1./(.35+dot(p,p)); gLit=.25; gEm=warm*lamp*g*1.6; return vec4(vec3(.96,.93,.88),1.); }   /* the inner wall, lit by the lamp */
+        float sub=uK.z*(.35+.9*rimk);   /* light through the porcelain, strongest at the thin rims */
+        gLit=1.-rimk*.3; gEm=warm*lamp*sub*.55+vec3(1.)*pow(rimk,3.)*max(dot(n,uSunL),0.)*.08; return vec4(vec3(.93,.92,.9)*(1.-.25*rimk),1.); }` },
   { name:'Fibonacci strands (torus)', from:'Fibonacci Strands (Generative 2026)', blend:'opaque', shape:'torus', glsl:`
       vec4 fx(vec3 p,vec3 n,vec3 V,float t){ float u=atan(p.z,p.x); vec2 q=vec2(length(p.xz)-.68,p.y); float v=atan(q.y,q.x), best=-1., ao=1., sid=0., pb=0.;
         for(int L=0;L<4;L++){ float N=(L==0?8.:L==1?13.:L==2?21.:34.)*uK.x, sg=L%2==0?1.:-1., a=(v+sg*(1.+float(L)*.5)*u+t*.04*sg)/6.2832*floor(N+.5), f=2.*fract(a)-1., pr=sqrt(max(1.-f*f,0.)), h=pr*(1.-float(L)*.16);   /* nested layers, wound both ways, in Fibonacci counts */
@@ -2876,6 +2903,19 @@ const GE_ORBFX=[
       vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 hue=.5+.5*cos(6.2832*(t*.03+vec3(0.,.33,.67))); float th=max(dot(n,-V),0.);
         vec3 rf=vec3(skyC(refract(V,n,.69),1.).r,skyC(refract(V,n,.68),1.).g,skyC(refract(V,n,.667),1.).b)*mix(vec3(1.),hue,.6+.3*th);
         float F=.04+.96*fres(n,V,5.), cs=pow(max(noise(p*6.+t*.3)*.5+noise(p*13.-t*.2)*.5,0.),4.)*6.; gEm=mix(rf*(1.+cs*hue),skyC(reflect(V,n),0.),F); return vec4(0.,0.,0.,.88); }` },
+  { name:'Tesseract (simple, infinity mirror)', from:'Tesseract (Codevember)', blend:'opaque', shape:'cube', glsl:`
+      float e2(vec3 q){ vec3 e=uHalf-abs(q); return e.x+e.y+e.z-min(e.x,min(e.y,e.z))-max(e.x,max(e.y,e.z)); }   /* distance to the nearest edge on the face q lies on */
+      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 rd=toL(V), ro=clamp(p,-uHalf*.999,uHalf*.999), acc=vec3(0.); float w=1.;   /* any model is a window into a mirrored box its own size */
+        for(int b=0;b<6;b++){ vec3 tx=(sign(rd)*uHalf-ro)/rd; float tt=min(tx.x,min(tx.y,tx.z)); vec3 h=ro+rd*tt; float ed=e2(h);
+          acc+=w*(.5+.5*cos(6.2832*(float(b)*.13+t*.05+vec3(0.,.33,.67))))*exp(-ed*ed*1500.)*2.5; vec3 m=1.-step(vec3(tt+1e-4),tx); rd*=1.-2.*m; ro=h; w*=uK.x; }
+        float ed0=max(uHalf.x-abs(p.x),max(uHalf.y-abs(p.y),uHalf.z-abs(p.z)))<.01?e2(p):1.; gLit=.3; gEm=acc+vec3(2.4,2.,3.)*exp(-ed0*ed0*2500.)*1.5+skyC(reflect(V,n),1.)*fres(n,V,4.)*.5; return vec4(vec3(.02),1.); }` },
+  { name:'Hollow (simple, cut shells)', from:'Hollow (Codevember)', blend:'opaque', twoSided:true, glsl:`
+      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ bool outer=uSide>.5; vec3 v=vor(p*2.2+3.7);
+        if(!outer){ float g=.55+.45*sqrt(max(.4-p.y*.8,0.)); gLit=.2; gEm=vec3(3.2,1.9,.9)*g*uK.x; return vec4(.9,.7,.5,1.); }   /* the lit volume inside, seen through the cuts */
+        if(v.x<uK.y) discard;   /* windows cut in the outer shell only */
+        float lines=0.; for(int i=0;i<5;i++){ vec3 ax=normalize(vec3(h31(vec3(i,1,1))-.5,h31(vec3(i,2,1))-.5,h31(vec3(i,3,1))-.5)); lines=max(lines,1.-smoothstep(.004,.012,abs(dot(p,ax)))); }   /* sketched construction lines */
+        float hatch=step(.5,fract((p.x+p.y)*70.))*.14*(1.-max(dot(n,uSunL),0.)), rim=1.-smoothstep(uK.y,uK.y+.05,v.x);
+        gLit=1.; gEm=vec3(2.8,1.6,.7)*rim*.6*uK.x; return vec4(vec3(.9,.89,.86)*(1.-.7*lines)*(1.-hatch),1.); }` },
 ];
 /* each effect's own controls (after the original examples): shown in the panel only while that effect is on; up to four, passed as uK */
 
@@ -2899,13 +2939,15 @@ const GE_ORBCTL={
   'Glass caustics (morphing)':{ gsCycle:[1,.1,4,.05,'Glass: morph speed'], gsIor:[1.45,1,2.2,.005,'Glass: index of refraction'], gsDisp:[.03,0,.12,.002,'Glass: dispersion'], gsAbs:[2.2,0,8,.05,'Glass: colour depth'] },   /* v167 */
   'Glow cube (popping tiles)':{ gcThr:[.56,.3,.8,.005,'Glow cube: threshold'], gcSpd:[.25,0,2,.01,'Glow cube: drift speed'], gcGlow:[5,0,15,.1,'Glow cube: glow'], gcFreq:[1.1,.2,4,.01,'Glow cube: cluster scale'] },   /* v167 */
   'Glow cube (simple, popping tiles)':{ gcPop:[.6,.3,.9,.01,'Glow cube: how few tiles pop'] },
-  'Tesseract (infinity mirror)':{ tsFade:[.7,.3,.95,.01,'Tesseract: mirror reflectivity'] },
+  'Tesseract (infinity mirror)':{ tsMirror:[.82,.6,.97,.01,'Tesseract: inner mirror'], tsBounce:[8,2,16,1,'Tesseract: bounces'], tsSpin:[.3,0,1,.01,'Tesseract: inside spin'], tsBright:[1,.3,2,.01,'Tesseract: brightness'] },   /* v168 */
+  'Tesseract (simple, infinity mirror)':{ tsFade:[.7,.3,.95,.01,'Tesseract: mirror reflectivity'] },
   'Neural sphere (firing nodes)':{ nsRate:[.8,.1,4,.05,'Neural: firing rate'] },
   'Fire orb shield (flames in glass)':{ fsSpeed:[1.5,0,5,.05,'Fire shield: flame speed'], fsHeat:[1.45,0,6,.05,'Fire shield: fire intensity'], fsSoot:[1,0,2,.01,'Fire shield: soot pool'], fsRim:[1,0,3,.05,'Fire shield: glass rim'] },
   'Shatter (high-speed burst)':{ shRate:[1,.2,3,.05,'Shatter: bursts per cycle (\u00d7)'] },
   'Gravity well (lensing void)':{ gwMass:[1,.3,2,.05,'Gravity well: mass'] },
   'Stencil worlds cube':{ swBright:[1,.2,2,.05,'Stencil cube: world brightness'] },
-  'Hollow (cut shells)':{ hwGlow:[1,0,3,.05,'Hollow: inner light'], hwCut:[.32,.1,.6,.01,'Hollow: window size'] },
+  'Hollow (cut shells)':{ hoTime:[12,1,30,.5,'Hollow: hollow time (s)'], hoStrut:[.2,.06,.45,.01,'Hollow: strut'], hoTrans:[.5,0,1,.01,'Hollow: translucency'], hoLamp:[1,0,2,.01,'Hollow: lamp'] },   /* v168 */
+  'Hollow (simple, cut shells)':{ hwGlow:[1,0,3,.05,'Hollow: inner light'], hwCut:[.32,.1,.6,.01,'Hollow: window size'] },
   'Fibonacci strands (torus)':{ fbCount:[1,.5,2,.05,'Fibonacci: strand count (\u00d7)'] },
   'Mirage card (holographic foil)':{ mgNm:[575,500,640,1,'Mirage: hologram colour (nm)'], mgBorder:[.08,.02,.2,.005,'Mirage: border'], mgBright:[1,.2,2,.05,'Mirage: brightness'] },
   'Melt (glossy drips)':{ mtSpeed:[1,0,4,.05,'Melt: drip speed'] },
