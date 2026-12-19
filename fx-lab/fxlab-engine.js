@@ -935,7 +935,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='165';   /* stamped by tools/release.py */
+const PE_VERSION='166';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -2640,18 +2640,57 @@ const GE_ORBFX=[
           col+=sh*(nc==1?vec3(1.):c==0?vec3(1.,0.,0.):c==1?vec3(0.,1.,0.):vec3(0.,0.,1.)); }
         if(!any) return vec4(0.);
         gEm=col*uK.w/(1.+uDayB*dot(uAmbS,vec3(.2126,.7152,.0722))); return vec4(0.,0.,0.,1.); }` },
-  { name:'Dissolve (burn to ash)', from:'Dissolve & Burn, Dissolve (Codevember)', blend:'opaque', twoSided:true, glsl:`
-      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ float th=max(fract(t*uK.x)*2.-1.,0.)*1.35-.15, k=fbm(p*2.5,4)*.55+(p.y*.5+.5)*.45-th; if(k<0.) discard;
-        float e=1.-smoothstep(0.,uK.y,k); gLit=1.-e; gEm=mix(vec3(4.,1.2,.2),vec3(5.,3.5,1.5),e*e)*e*2.+vec3(1.,.25,.03)*(1.-smoothstep(.06,.16,k))*.6;
-        return vec4(mix(vec3(.55,.5,.46)*(.7+.3*fbm(p*7.,3)),vec3(.08,.06,.05),1.-smoothstep(.06,.2,k)),1.); }` },
+  { name:'Dissolve (burn to ash)', from:'Dissolve & Burn; burn directions from Dissolve (Codevember #30)', blend:'opaque', twoSided:true, glsl:`
+      /* ported from Dissolve & Burn (index.html objectFX 'dissolve'): dis = mix(fbm(q*noise scale, 4), the height sweep, .5), the surface kept where dis > progress*1.1-.05,
+         progress ping-ponging .5-.5cos(t*speed); the plain surface lit, and within the edge width (.05) a glow from #ff6a10 to #fff0c0 (e squared) times the edge glow.
+         The sweep's direction is Codevember Dissolve's 'Dissolve mode': 0 from the top (Dissolve & Burn's), 1 from the bottom, 2 from the centre out, 3 windward (from the
+         side the wind blows on), 4 organic (noise only). uK: speed, noise scale, edge glow, mode */
+      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ int md=int(clamp(uK.w,0.,4.)+.5); float sw=md==0?1.-(p.y*.5+.5):md==1?p.y*.5+.5:md==2?length(p)/1.05:md==3?.5-.5*dot(normalize(p+1e-4),normalize(vec3(.8,.15,.6)))*length(p):.5;
+        float dis=mix(fbm(p*uK.y,4),clamp(sw,0.,1.),md==4?0.:.5), prog=.5-.5*cos(t*uK.x), dd=dis-(prog*1.1-.05); if(dd<0.) discard;
+        float e=1.-smoothstep(0.,.05,dd); vec3 ec=pow(mix(vec3(1.,.416,.063),vec3(1.,.941,.753),e*e),vec3(2.2));   /* the edge colours, sRGB to linear */
+        gLit=1.-e; gEm=ec*e*uK.z*1.4; return vec4(vec3(.55,.5,.46)*(.85+.15*fbm(p*7.,2)),1.); }` },
   { name:"Will-o'-the-wisp", from:"Will-o'-the-wisp (Codevember 2022)", blend:'add', glsl:`
       vec4 fx(vec3 p,vec3 n,vec3 V,float t){ float h=p.y*.5+.5, f=fbm(vec3(p.x*2.,p.y*2.-t*1.6,p.z*2.)+fbm(p*3.+t*.5,2)*.6,4), core=pow(max(dot(n,-V),0.),2.);
         float fl=smoothstep(.38,.8,f+(1.-h)*.45-.2)*core, sp=step(.985,h31(floor(p*30.+vec3(0.,-t*4.,0.))))*core;
         gEm=mix(vec3(.1,.45,1.6),vec3(.9,1.9,2.4),fl*fl)*fl*1.1+vec3(1.2,2.,2.6)*sp*1.6; return vec4(0.,0.,0.,clamp(max(fl,sp),0.,1.)); }` },
-  { name:'Pigment clouds', from:'Pigment Clouds (Codevember 2022)', blend:'alpha', glsl:`
-      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 q=p*1.6, w=vec3(fbm(q+t*.05,3),fbm(q+5.2-t*.04,3),fbm(q+9.1+t*.03,3)); float d=fbm(q+w*1.8+t*.03,4);
-        vec3 c=.5+.5*cos(6.2832*(w.x*1.6+w.y*.7+vec3(0.,.3,.6)+t*.01)); c*=c*1.3; float a=smoothstep(uK.x,uK.x+.34,d)*(.45+.55*pow(max(dot(n,-V),0.),.6));   /* saturated pigment, denser toward the middle */
-        gLit=.8; gEm=c*a*.35; return vec4(c,min(a*1.25,.95)); }` },
+  { name:'Pigment clouds', from:'Pigment Clouds (Codevember 2022 #7)', blend:'premul', glsl:`
+      /* ported from Pigment Clouds (new_effects53, codevember-2022/7/smoke.js): the sketch is a ball of opaque dots carried by curl noise. Each 20 s a palette is built:
+         one of its 8 lists, 3-6 colours picked along it, lightness capped at .5, sorted dark to light, the background its darkest at half saturation and lightness; the
+         palettes cross-fade over the 20 s. A dot takes the palette entry at .5+noise3d(time+origin*.5) (nearest), and a dot in shadow gets +.2 saturation, -.2 value and
+         goes halfway to the background. Here the dots are a ray-marched density carried by warped noise, shadowed by a short march toward the sun.
+         uK: density, flow speed, shadow, brightness */
+      const vec3 pgPal[64]=vec3[64](vec3(1.000,0.427,0.000),vec3(0.984,0.973,0.922),vec3(0.000,0.545,0.600),vec3(0.973,0.882,0.651),vec3(0.992,0.659,0.122),vec3(0.722,0.039,0.004),vec3(0.282,0.051,0.027),vec3(0.282,0.051,0.027),vec3(0.937,0.125,0.024),vec3(0.208,0.000,0.000),vec3(0.631,0.067,0.016),vec3(0.929,0.349,0.063),vec3(0.945,0.710,0.180),vec3(0.482,0.337,0.078),vec3(0.969,0.945,0.675),vec3(0.969,0.945,0.675),vec3(1.000,0.125,0.000),vec3(1.000,0.349,0.000),vec3(0.996,0.569,0.000),vec3(0.996,0.992,0.988),vec3(0.996,0.757,0.580),vec3(0.996,0.624,0.357),vec3(0.996,0.624,0.357),vec3(0.996,0.624,0.357),vec3(1.000,0.996,0.996),vec3(0.051,0.008,0.067),vec3(0.984,0.808,0.627),vec3(1.000,0.678,0.365),vec3(0.325,0.055,0.114),vec3(0.996,0.573,0.196),vec3(0.725,0.220,0.063),vec3(0.565,0.475,0.588),vec3(0.929,0.922,0.906),vec3(0.075,0.349,0.353),vec3(0.871,0.078,0.031),vec3(0.086,0.094,0.078),vec3(0.882,0.380,0.039),vec3(0.718,0.741,0.702),vec3(0.624,0.592,0.447),vec3(0.624,0.592,0.447),vec3(0.996,0.690,0.098),vec3(0.957,0.376,0.008),vec3(0.882,0.906,0.945),vec3(0.039,0.114,0.412),vec3(0.075,0.561,0.886),vec3(0.024,0.322,0.769),vec3(0.824,0.204,0.004),vec3(0.690,0.631,0.184),vec3(0.965,0.176,0.384),vec3(1.000,1.000,1.000),vec3(0.992,0.714,0.000),vec3(0.957,0.176,0.176),vec3(0.329,0.298,0.596),vec3(0.925,0.675,0.737),vec3(0.925,0.675,0.737),vec3(0.925,0.675,0.737),vec3(0.965,0.176,0.384),vec3(1.000,1.000,1.000),vec3(0.992,0.714,0.000),vec3(0.957,0.176,0.176),vec3(0.329,0.298,0.596),vec3(0.925,0.675,0.737),vec3(0.925,0.675,0.737),vec3(0.925,0.675,0.737));
+      const float pgLen[8]=float[8](7.,7.,6.,8.,7.,8.,6.,6.);
+      vec3 pgGrad(int pi,float x){ int n=int(pgLen[pi]); float f=clamp(x,0.,1.)*float(n)*.9999; int a=int(f), b=min(a+1,n-1); return mix(pgPal[pi*8+a],pgPal[pi*8+b],fract(f)); }   /* GradientLinear.getAt */
+      vec3 pgHsl(vec3 c){ float mx=max(c.r,max(c.g,c.b)), mn=min(c.r,min(c.g,c.b)), l=(mx+mn)*.5, d=mx-mn; if(d<1e-5) return vec3(0.,0.,l);
+        float s=l>.5?d/(2.-mx-mn):d/(mx+mn), h=mx==c.r?(c.g-c.b)/d+(c.g<c.b?6.:0.):mx==c.g?(c.b-c.r)/d+2.:(c.r-c.g)/d+4.; return vec3(h/6.,s,l); }
+      vec3 pgRgb(vec3 h){ vec3 k=clamp(abs(mod(h.x*6.+vec3(0.,4.,2.),6.)-3.)-1.,0.,1.); return h.z+h.y*(k-.5)*(1.-abs(2.*h.z-1.)); }
+      vec3 pgHsv2(vec3 c){ vec4 K=vec4(0.,-1./3.,2./3.,-1.), p=mix(vec4(c.bg,K.wz),vec4(c.gb,K.xy),step(c.b,c.g)), q=mix(vec4(p.xyw,c.r),vec4(c.r,p.yzx),step(p.x,c.r)); float d=q.x-min(q.w,q.y);
+        return vec3(abs(q.z+(q.w-q.y)/(6.*d+1e-10)),d/(q.x+1e-10),q.x); }
+      vec3 pgRgb2(vec3 c){ vec3 p=abs(fract(c.xxx+vec3(1.,2./3.,1./3.))*6.-3.); return c.z*mix(vec3(1.),clamp(p-1.,0.,1.),c.y); }
+      void pgBuild(float cy,out vec3 C[6],out int n,out vec3 bk){ int pi=int(h31(vec3(cy,1.,7.))*7.999); n=3+int(h31(vec3(cy,2.,7.))*3.999);   /* randomizePalette() */
+        for(int i=0;i<6;i++){ vec3 h=pgHsl(pgGrad(pi,h31(vec3(cy,float(i)+3.,7.)))); h.z=min(h.z,.5); C[i]=pgRgb(h); }
+        for(int i=0;i<6;i++) for(int j=0;j<5;j++){ if(j+1>=n) break; if(pgHsl(C[j]).z>pgHsl(C[j+1]).z){ vec3 x=C[j]; C[j]=C[j+1]; C[j+1]=x; } }   /* dark to light */
+        vec3 b=pgHsl(C[0]); b.yz*=.5; bk=pgRgb(b); }
+      vec3 pgPick(vec3 C[6],int n,float x){ int k=int(clamp(x,0.,.9999)*float(n)); vec3 c=C[0]; for(int i=1;i<6;i++) if(i==k) c=C[i]; return c; }
+      float pgD(vec3 x,float T){ vec3 w=vec3(fbm(x*1.2+vec3(0.,T*.05,0.),2),fbm(x*1.2+vec3(5.2,-T*.04,1.3),2),fbm(x*1.2+vec3(9.1,2.8,T*.03),2))-.5;   /* carried along, as the curl noise carries the dots */
+        float f=fbm(x*1.7+w*1.8+vec3(0.,T*.06,0.),4); return f+(.92-length(x))*.95-.88+uK.x*.25; }
+      vec3 pgW(vec3 v){ return v+2.*cross(uQ.xyz,cross(uQ.xyz,v)+uQ.w*v); }
+      vec4 fx(vec3 p,vec3 n,vec3 V,float T){ vec3 ro,rd; gLit=0.; gEm=vec3(0.); if(!orbRay(V,ro,rd)) return vec4(0.);
+        float b=dot(ro,rd), h=b*b-dot(ro,ro)+1.; if(h<0.) return vec4(0.); h=sqrt(h); float t=max(-b-h,0.), t1=-b+h, Tf=T*uK.y, d=-1.; bool hit=false;
+        for(int i=0;i<64;i++){ d=pgD(ro+rd*t,Tf); if(d>0.){ hit=true; break; } t+=max(.018,-d*.3); if(t>t1) break; }
+        if(!hit) return vec4(0.);
+        float ta=t-max(.018,-d*.3), tb=t; for(int i=0;i<4;i++){ float tm=.5*(ta+tb); if(pgD(ro+rd*tm,Tf)>0.) tb=tm; else ta=tm; } t=tb;   /* refine the edge */
+        vec3 x=ro+rd*t, Ls=toL(uSunL); float occ=0.;
+        for(int i=1;i<=6;i++) occ+=max(pgD(x+Ls*(.07*float(i)),Tf),0.);   /* dots between this one and the sun */
+        float lit=clamp(1.-occ*3.5,0.,1.); lit=mix(1.,lit,uK.z); if(dot(pgW(Ls),uSunL)<-2.) lit=0.;
+        float cyc=T/20., ci=floor(cyc), it=fract(cyc); vec3 A[6], B[6], bA, bB; int nA, nB; pgBuild(ci,A,nA,bA); pgBuild(ci+1.,B,nB,bB);
+        float cu=.5+(noise(vec3(T*.25)+x*3.)*2.-1.)*1.3;   /* .5+noise3d(time+origin*.5) */
+        vec3 col=mix(pgPick(A,nA,cu),pgPick(B,nB,cu),it), bk=mix(bA,bB,it);
+        vec3 hv=pgHsv2(col); hv.y+=.2*(1.-lit); hv.z-=.2*(1.-lit); col=mix(pgRgb2(clamp(hv,0.,1.)),bk,.5*(1.-lit));   /* the sketch's shadowed dot */
+        col=pow(col,vec3(2.2))*(.88+.24*h31(floor(x*70.)));   /* the dots: each a touch lighter or darker */
+        float day=dot(uSunC*max(uSunL.y,0.)*.35+uAmbS,vec3(.2126,.7152,.0722));   /* painted, but only as bright as the scene's light */
+        gEm=col*uK.w*clamp(day,.04,1.6)/(1.+uDayB*dot(uAmbS,vec3(.2126,.7152,.0722))); return vec4(0.,0.,0.,1.); }` },
   { name:'Glow cube (popping tiles)', from:'Glow Cube', blend:'opaque', shape:'cube', glsl:`
       vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 a=abs(toL(n)); vec2 uv=a.x>.5?p.yz:a.y>.5?p.xz:p.xy; vec2 f=fract(uv/.78*5.)-.5; vec3 cid=floor(p/.78*4.999)+.5;
         float pop=smoothstep(uK.x,uK.x+.1,noise(cid*.35+vec3(0.,0.,t*.25)))+step(.995,h31(cid+floor(t*3.))), bev=smoothstep(.5,.42,max(abs(f.x),abs(f.y)));
@@ -2782,6 +2821,14 @@ const GE_ORBFX=[
         float sh=r>.72?(r-.72)*4.:0.; vec3 b=.5+.5*cos(6.2832*(p.y*.6+t*.1+vec3(0.,.33,.67)));
         vec3 c=vec3(b.r*(.6+.4*sin(p.x*20.+sh*30.)),b.g,b.b*(.6+.4*sin(p.x*20.-sh*30.)))*(.8+.2*step(.5,fract(gl_FragCoord.y*.5)));
         float blk=step(.975,h31(vec3(floor(gl_FragCoord.xy/12.),floor(t*10.)))); gLit=.6; gEm=(vec3(c.r,0.,c.b)*sh*2.+vec3(0.,1.,.8)*blk)*1.5+c*fres(n,V,2.)*.8; return vec4(c,1.); }` },
+  { name:'Dissolve (simple, burn to ash)', from:'Dissolve & Burn, Dissolve (Codevember)', blend:'opaque', twoSided:true, glsl:`
+      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ float th=max(fract(t*uK.x)*2.-1.,0.)*1.35-.15, k=fbm(p*2.5,4)*.55+(p.y*.5+.5)*.45-th; if(k<0.) discard;
+        float e=1.-smoothstep(0.,uK.y,k); gLit=1.-e; gEm=mix(vec3(4.,1.2,.2),vec3(5.,3.5,1.5),e*e)*e*2.+vec3(1.,.25,.03)*(1.-smoothstep(.06,.16,k))*.6;
+        return vec4(mix(vec3(.55,.5,.46)*(.7+.3*fbm(p*7.,3)),vec3(.08,.06,.05),1.-smoothstep(.06,.2,k)),1.); }` },
+  { name:'Pigment clouds (simple)', from:'Pigment Clouds (Codevember 2022)', blend:'alpha', glsl:`
+      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 q=p*1.6, w=vec3(fbm(q+t*.05,3),fbm(q+5.2-t*.04,3),fbm(q+9.1+t*.03,3)); float d=fbm(q+w*1.8+t*.03,4);
+        vec3 c=.5+.5*cos(6.2832*(w.x*1.6+w.y*.7+vec3(0.,.3,.6)+t*.01)); c*=c*1.3; float a=smoothstep(uK.x,uK.x+.34,d)*(.45+.55*pow(max(dot(n,-V),0.),.6));   /* saturated pigment, denser toward the middle */
+        gLit=.8; gEm=c*a*.35; return vec4(c,min(a*1.25,.95)); }` },
 ];
 /* each effect's own controls (after the original examples): shown in the panel only while that effect is on; up to four, passed as uK */
 
@@ -2798,7 +2845,8 @@ const GE_ORBCTL={
   'Glitch art (torus knot)':{ glShape:[0,0,3,1,'Glitch: shape (0-1 knots, 2 sphere, 3 torus)'], glSplit:[1,0,1,1,'Glitch: RGB split (0 = one pass)'], glSpread:[1,0,4,.05,'Glitch: slice spread'], glBright:[1,0,2,.05,'Glitch: brightness'] },   /* v165 */
   'Volumetric light (core through a cage)':{ vlShape:[0,0,7,1,'Light: shape (0 torus, 1-7 knots)'], vlPow:[4,2,10,.1,'Light: matcap power'], vlHalo:[1,0,3,.05,'Light: glow in the air'], vlBright:[1,0,3,.05,'Light: brightness'] },   /* v165: the sketch port */
   'Volumetric light (simple, core through a cage)':{ vlGlow:[1.6,0,5,.05,'Light: core brightness'], vlOpen:[.5,0,1,.01,'Light: cage openness'], vlShaft:[.45,0,3,.05,'Light: shaft strength'], vlLen:[.7,.1,1.5,.05,'Light: shaft length'] },
-  'Dissolve (burn to ash)':{ dsSpeed:[.06,.01,.3,.005,'Dissolve: cycles per second'], dsEdge:[.06,.01,.2,.005,'Dissolve: burning edge width'] },
+  'Dissolve (burn to ash)':{ dsSpeed:[.6,.05,3,.01,'Dissolve: speed'], dsNoise:[2.5,.3,10,.05,'Dissolve: noise scale'], dsGlow:[1.8,0,12,.1,'Dissolve: edge glow'], dsMode:[0,0,4,1,'Dissolve: from (0 top, 1 bottom, 2 centre, 3 windward, 4 organic)'] },   /* v166 */
+  'Dissolve (simple, burn to ash)':{ dsSpeed:[.06,.01,.3,.005,'Dissolve: cycles per second'], dsEdge:[.06,.01,.2,.005,'Dissolve: burning edge width'] },
   'Plasma globe':{ pgSharp:[1.8,.3,5,.05,'Plasma: filament sharpness'] },
   'Bolt (lightning in glass)':{ btEvery:[4,1,12,.5,'Bolt: strike every (s)'] },
   'Glow cube (popping tiles)':{ gcPop:[.6,.3,.9,.01,'Glow cube: how few tiles pop'] },
@@ -2813,7 +2861,8 @@ const GE_ORBCTL={
   'Mirage card (holographic foil)':{ mgNm:[575,500,640,1,'Mirage: hologram colour (nm)'], mgBorder:[.08,.02,.2,.005,'Mirage: border'], mgBright:[1,.2,2,.05,'Mirage: brightness'] },
   'Melt (glossy drips)':{ mtSpeed:[1,0,4,.05,'Melt: drip speed'] },
   'Tension (clinging water)':{ tnDamp:[1,.2,3,.05,'Tension: how fast the ringing settles'] },
-  'Pigment clouds':{ pcDens:[.28,0,.6,.01,'Pigment: thinness'] } };
+  'Pigment clouds':{ pgDens:[.5,0,1.5,.01,'Pigment: density'], pgFlow:[1,0,4,.05,'Pigment: flow speed'], pgShadow:[1,0,1,.01,'Pigment: shadow'], pgBright:[1,0,3,.05,'Pigment: brightness'] },   /* v166 */
+  'Pigment clouds (simple)':{ pcDens:[.28,0,.6,.01,'Pigment: thinness'] } };
 { const G=GameEngine.schema['Effect object'];
   G.orbColA={type:'color',v:'#ffffff',label:'Glow colour (tints the light)'}; G.orbColB={type:'color',v:'#ffffff',label:'Surface colour (tints the material)'}; G.orbSpeed=[1,0,4,.05,'Effect speed (×)']; G.orbDay=[3,0,12,.1,'Glow boost in daylight (the examples are lit for a dark scene)'];
   for(const E of GE_ORBFX){ const C=GE_ORBCTL[E.name]; if(!C) continue; E.ctl=Object.keys(C); for(const k of E.ctl){ const d=C[k]; G[k]={v:d[0],min:d[1],max:d[2],step:d[3],label:d[4],when:P=>P.orbFx===E.name}; } } }
