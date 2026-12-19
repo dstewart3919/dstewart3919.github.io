@@ -935,7 +935,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='172';   /* stamped by tools/release.py */
+const PE_VERSION='173';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -2966,31 +2966,100 @@ const GE_ORBFX=[
          lower half with a glowing line where it meets the flames, the glass rim flickering with the flames, a key-light highlight, crackles that race over the glass,
          and a halo. Left out: the floor, its smoke ring, the embers and the cast and burn-out cycle, which belong to the example's stage. */
       vec4 fx(vec3 p,vec3 n,vec3 V,float T){ return foShield(V,T,uK.x,uK.y,uK.z,uK.w,1.); }` },
-  { name:'Shatter (high-speed burst)', from:'Shatter — High-Speed Burst', blend:'opaque', twoSided:true, glsl:`
-      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ float ph=fract(t*.12*uK.x), op=smoothstep(.15,.85,ph); vec3 v=vor(p*2.6+vec3(0.,0.,floor(t*.12*uK.x)*3.1));   /* pieces open along wandering cracks, then mend for the next burst */
-        float cw=.015+op*.22*(.6+.8*fbm(p*5.,2)); if(uSide>.5&&v.y<cw) discard;   /* the cracks, wider as it bursts: you see the filling through them */
-        if(uSide<.5){ gLit=.3; gEm=mix(vec3(3.,1.4,.4),vec3(1.2,.25,.06),op)*(1.2-op*.6); return vec4(.9,.6,.3,1.); }
-        float edge=1.-smoothstep(cw,cw+.05,v.y); gLit=1.; gEm=vec3(2.,.9,.3)*edge*(1.-op*.5)*1.5+skyC(reflect(V,n),1.)*fres(n,V,4.)*.5;   /* hot torn edges */
-        return vec4(mix(vec3(.75,.78,.82),vec3(.5,.55,.6),v.z)*(.85+.15*h31(vec3(v.z*99.))),1.); }` },
-  { name:'Gravity well (lensing void)', from:'Gravity Well', blend:'opaque', glsl:`
-      vec3 toW2(vec3 v){ return v+2.*cross(uQ.xyz,cross(uQ.xyz,v)+uQ.w*v); }
-      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 rd=toL(V); float b=length(cross(p,rd)), rh=.3*uK.x;   /* b: how close the line of sight passes the centre */
-        if(b<rh){ gLit=0.; gEm=vec3(0.); return vec4(0.,0.,0.,1.); }   /* the event horizon */
-        vec3 c=normalize(-(p-rd*dot(p,rd))); float bend=min(.25*uK.x/(b-rh*.8),2.5); vec3 d=normalize(rd+c*bend);   /* light bent toward the centre: the sky behind is warped into rings */
-        vec3 col=skyC(toW2(d),0.)*(1.-exp(-(b-rh)*12.));
-        float ty=-p.y/rd.y; if(ty>0.){ vec3 h=p+rd*ty; float r=length(h.xz); if(r>rh*1.4&&r<.95){ float a=atan(h.z,h.x)+t*1.2/r, sw=fbm(vec3(cos(a)*3.,r*9.,sin(a)*3.),3);   /* the accretion swarm, faster near the centre */
-          col+=mix(vec3(2.4,.9,.25),vec3(3.,2.,1.2),smoothstep(.6,.2,r))*smoothstep(.45,.8,sw)*smoothstep(.95,.7,r)*1.4; } }
+  { name:'Shatter (high-speed burst)', from:'Shatter (Codevember 2026 #2, Jaume Sanchez), subject Shell', blend:'premul', glsl:`
+      /* ported from Shatter (new_effects47): the surface torn along warped 3D Voronoi cracks into about 70 pieces with real thickness (.07), burst from one side, every
+         piece at start + velocity*t so the moment plays as a high-speed photograph run slowly; subject Shell: matte #e9e8e4 outside (roughness .55), #1b1b1e inside,
+         a lighter rim, a dark glossy core (#141416, roughness .35), chips flying out. Pieces fly straight out along their own direction (no tumble) and each burst
+         replays every burst length. uK: burst length (s), explosion (0 = playing, else fixed), spray, side (0 radial .. 1 side burst) */
+      vec3 shB; float shE, shCy;
+      vec3 shCell(vec3 u,out float edge,out float id){ vec3 q=u*2.25+(vec3(noise(u*3.+11.),noise(u*3.+23.),noise(u*3.+37.))-.5)*.5+shCy*7.13; vec3 v=vor(q); edge=v.y*.5/2.25; id=v.z; return q; }   /* warped cells */
+      float shOff(float id){ vec3 c=normalize(vec3(h31(vec3(id*91.,shCy,1.)),h31(vec3(id*37.,shCy,2.)),h31(vec3(id*53.,shCy,3.)))-.5); float side=mix(1.,pow(max(dot(c,shB)*.5+.5,0.),2.)*2.,uK.w);
+        return shE*(.04+.42*side*(.6+.8*h31(vec3(id,shCy,5.)))); }   /* how far this piece has flown */
+      float shMap(vec3 x,out int kind){ float r=length(x); vec3 u=x/max(r,1e-4); float edge, id; shCell(u,edge,id); float R=.58, th=.07*.6, d=shOff(id), gap=.006+shE*.035;
+        float rad=abs(r-(R+d-th*.5))-th*.5, side=(gap-edge)*r*.9; float sh=max(rad,side), core=length(x)-(R-th)*.92; kind=sh<core?0:1;
+        float ch=9.; if(uK.z>0.&&shE>.05){ for(int k=0;k<10;k++){ vec3 cd=normalize(vec3(h31(vec3(float(k),shCy,8.)),h31(vec3(float(k),shCy,9.)),h31(vec3(float(k),shCy,10.)))-.5+shB*uK.w*.6);
+            vec3 cp=cd*(R+shE*(.2+.6*h31(vec3(float(k),shCy,11.)))*1.3); ch=min(ch,length(x-cp)-.018*uK.z); } }   /* chips of shell flying out */
+        if(ch<min(sh,core)) kind=2; return min(min(sh,core),ch); }
+      vec3 shW(vec3 v){ return v+2.*cross(uQ.xyz,cross(uQ.xyz,v)+uQ.w*v); }
+      vec4 fx(vec3 p,vec3 n,vec3 V,float T){ vec3 ro,rd; gLit=0.; gEm=vec3(0.); if(!orbRay(V,ro,rd)) return vec4(0.);
+        float b=dot(ro,rd), h=b*b-dot(ro,ro)+1.; if(h<0.) return vec4(0.); h=sqrt(h); float t=max(-b-h,0.), t1=-b+h;
+        float pl=max(uK.x,1.), per=pl+2.; shCy=floor(T/per); float lt=T-shCy*per; shE=uK.y>0.?uK.y:smoothstep(0.,pl,lt)*(1.-smoothstep(pl+1.5,per,lt));   /* the burst, then intact again for the next */
+        shB=normalize(vec3(h31(vec3(shCy,1.,4.))-.5,h31(vec3(shCy,2.,4.))-.3,h31(vec3(shCy,3.,4.))-.5)); int kind=0; bool hit=false;
+        for(int i=0;i<110;i++){ float d=shMap(ro+rd*t,kind); if(d<.0012){ hit=true; break; } t+=clamp(d*.6,.002,.03); if(t>t1) break; }
+        if(!hit) return vec4(0.);
+        vec3 x=ro+rd*t; int kk; vec2 e=vec2(.0015,0.); float d0=shMap(x,kk); vec3 nl=normalize(vec3(shMap(x+e.xyy,kk),shMap(x+e.yxy,kk),shMap(x+e.yyx,kk))-d0), u=normalize(x), nw=shW(nl), vd=shW(rd);
+        float fu=dot(nl,u); vec3 alb; float rg; if(kind==1){ alb=vec3(.007); rg=.35; } else if(fu>.55||kind==2){ alb=vec3(.815,.807,.776); rg=.55; } else if(fu<-.55){ alb=vec3(.011); rg=.45; } else { alb=vec3(.815,.807,.776)*.35; rg=.5; }
+        int cc; vec3 wp=uC+shW(x)*uRad; float sh=geShadow(wp,nw,cc); vec3 R=reflect(vd,nw); float F=.04+.96*pow(1.-max(dot(nw,-vd),0.),5.);
+        vec3 col=alb*(uSunC*max(dot(nw,uSunL),0.)*sh+geSpot(wp,nw)+mix(uAmbG,uAmbS,nw.y*.5+.5))+skyC(R,rg*7.)*F+uSunC*pow(max(dot(R,uSunL),0.),mix(500.,20.,rg))*F*sh;
+        gEm=col/(1.+uDayB*dot(uAmbS,vec3(.2126,.7152,.0722))); return vec4(0.,0.,0.,1.); }` },
+  { name:'Gravity well (lensing void)', from:'Gravity Well (index.html particleFX gravwell)', blend:'premul', glsl:`
+      /* ported from Gravity Well: rays bend toward the orb by lensing*radius/max(miss distance, radius/2)*.6 (its bend()); inside the horizon black but for a sharp rim
+         (#c070ff, (b/r)^8), outside a rim band and a soft halo (its lensPost()); the particles are pulled in (pull 2) and swirled about a tilted axis (.2,1,.1) (swirl 2.5),
+         coloured by age #c070ff, #ff70c0, white, and swallowed at the horizon. The 65k particles are drawn here as streaks gathered along the ray; the edge fades out
+         where the bending is small so the scene shows through. uK: orb radius (x), lensing, swirl, particle brightness */
+      vec3 gwW(vec3 v){ return v+2.*cross(uQ.xyz,cross(uQ.xyz,v)+uQ.w*v); }
+      vec4 fx(vec3 p,vec3 n,vec3 V,float T){ vec3 ro,rd; gLit=0.; gEm=vec3(0.); if(!orbRay(V,ro,rd)) return vec4(0.);
+        vec3 rim=vec3(0.527,0.162,1.000), c0=vec3(0.527,0.162,1.000), c1=vec3(1.000,0.162,0.527); float OR=.14*uK.x;
+        float tc=dot(-ro,rd); vec3 cp=ro+rd*tc, v=-cp; float b=length(v); float la=tc>0.?b:1e9;
+        vec3 d=tc<0.?rd:normalize(rd+v/max(b,1e-4)*uK.y*OR/max(b,OR*.5)*.6);   /* bend() */
+        vec3 col; float a;
+        if(la<OR){ col=rim*pow(la/OR,8.)*2.; a=1.; }   /* the horizon */
+        else { a=clamp(uK.y*OR/max(la,1e-3)*.6*1.6-.05,0.,1.)*smoothstep(.9,.4,la); col=skyC(gwW(d),0.)*a+rim*exp(-pow((la-OR)/(OR*.12),2.))*1.5+rim*.15*exp(-(la-OR)/OR)*smoothstep(.9,.3,la); }   /* lensPost(); bent sky where it bends */
+        vec3 A=normalize(vec3(.2,1.,.1)); float h=b*b; float hb=dot(ro,rd); float hh=hb*hb-dot(ro,ro)+1.; vec3 sw=vec3(0.);
+        if(hh>0.){ hh=sqrt(hh); float t0=max(-hb-hh,0.), t1=-hb+hh; if(la<OR) t1=min(t1,tc-sqrt(max(OR*OR-la*la,0.))); float st=(t1-t0)/28.;
+          for(int i=0;i<28;i++){ vec3 q=ro+rd*(t0+st*(float(i)+.5)); float r=length(q); if(r<OR*1.05) continue; vec3 ax=normalize(cross(A,vec3(1.,0.,0.))), ay=cross(A,ax);
+            float ph=atan(dot(q,ay),dot(q,ax)), hz=dot(q,A), om=uK.z*.9/pow(r,1.5), age=clamp(1.-r,0.,1.);   /* faster close in, as the swirl term 1.5/sqrt(d) */
+            float n1=noise(vec3((ph-T*om)*6.,r*22.-T*2.*uK.y,hz*24.)), n2=noise(vec3((ph-T*om)*11.+3.,r*40.,hz*40.)); float sp=smoothstep(.8,.97,n1)*.5+smoothstep(.9,.99,n2);
+            vec3 cc=age<.5?mix(c0,c1,age*2.):mix(c1,vec3(1.),(age-.5)*2.); sw+=cc*sp*st*exp(-hz*hz*1.5)*smoothstep(1.,.8,r)*(1.+1./(r*4.)); } }   /* the swarm, coloured by age */
+        col+=sw*uK.w*.9; a=max(a,clamp(length(sw)*uK.w*2.,0.,1.));
+        gEm=col/(1.+uDayB*dot(uAmbS,vec3(.2126,.7152,.0722))*a); return vec4(0.,0.,0.,a); }` },
+  { name:'Stencil worlds cube', from:'Stencil Worlds Cube (new_effects29 WbStencil)', blend:'opaque', shape:'cube', glsl:`
+      /* ported from Stencil Worlds Cube: each face is a window into its own world, ray-marched inside the cube so the parallax is right as it turns: desert with dunes and
+         two pyramids (+x), ocean with ice floes (-x), deep space with a ringed planet and a moon (+z), a neon grid with a spinning torus and pillars (-z), a crystal cave
+         (top and bottom); each world its own sky, sun, soft shadows and ambient occlusion, its scene W() and shading wShade() as written; frame glow #cfe6ff on the edges.
+         uK: world brightness, frame glow, march steps (x80), stencil mask view (0/1) */
+      int gW, gM; float gT;
+      mat2 sRot(float a){ float c=cos(a), s=sin(a); return mat2(c,s,-s,c); }
+      float sTor(vec3 p,vec2 t){ return length(vec2(length(p.xz)-t.x,p.y))-t.y; }
+      float sBox(vec3 p,vec3 b){ vec3 q=abs(p)-b; return length(max(q,0.))+min(max(q.x,max(q.y,q.z)),0.); }
+      float sN3(vec3 p){ return noise(p); }
+      float sW(vec3 p){ float d=1e9; gM=0;
+        if(gW==0){ d=p.y+.72-.06*sin(p.x*5.+sin(p.z*3.))-.04*sN3(p*7.); gM=1; vec3 q=p-vec3(.15,-.72,-.15); float pyr=max(dot(vec3(abs(q.x),q.y,abs(q.z)),normalize(vec3(1,.75,1)))-.3,-q.y); if(pyr<d){ d=pyr; gM=2; }
+          vec3 q2=p-vec3(-.45,-.72,.35); float p2=max(dot(vec3(abs(q2.x),q2.y,abs(q2.z)),normalize(vec3(1,.75,1)))-.14,-q2.y); if(p2<d){ d=p2; gM=2; } }
+        else if(gW==1){ d=p.y+.5+.025*sin(p.x*9.+gT*2.)*sin(p.z*7.+gT*1.6); gM=3; float ice=length((p-vec3(-.15,-.5,.1))*vec3(1,1.6,1))-.32+.05*sN3(p*9.); if(ice<d){ d=ice; gM=4; }
+          float ice2=length((p-vec3(.45,-.5,-.35))*vec3(1,1.4,1))-.15; if(ice2<d){ d=ice2; gM=4; } }
+        else if(gW==2){ d=length(p)-.36; gM=5; vec3 q=p; q.xy*=sRot(.45); float ring=max(abs(q.y)-.006,abs(length(q.xz)-.6)-.13); if(ring<d){ d=ring; gM=6; } float moon=length(p-vec3(.55,.4,-.35))-.08; if(moon<d){ d=moon; gM=7; } }
+        else if(gW==3){ d=p.y+.8; gM=8; vec3 q=p-vec3(0,-.12,0); q.xz*=sRot(gT*.8); q.xy*=sRot(gT*.5); float tor=sTor(q,vec2(.33,.09)); if(tor<d){ d=tor; gM=9; }
+          float pil=sBox(vec3(abs(p.x)-.55,p.y+.5,abs(p.z)-.55),vec3(.06,.3,.06)); if(pil<d){ d=pil; gM=8; } }
+        else { d=p.y+.72+.1*sN3(p*5.); gM=10; for(int i=0;i<5;i++){ float a=float(i)*1.2566+.3; vec3 q=p-vec3(cos(a)*.38,-.72,sin(a)*.38); q.xy*=sRot(.25*sin(a*3.)); float cr=max(length(q.xz)-.08*(1.-q.y*1.5),abs(q.y-.28)-.3); if(cr<d){ d=cr; gM=11; } }
+          float big=max(length(p.xz)-.12*(1.-(p.y+.72)*.9),abs(p.y+.2)-.55); if(big<d){ d=big; gM=11; } }
+        return d; }
+      vec3 sNrm(vec3 p){ vec2 e=vec2(.002,0.); return normalize(vec3(sW(p+e.xyy)-sW(p-e.xyy),sW(p+e.yxy)-sW(p-e.yxy),sW(p+e.yyx)-sW(p-e.yyx))); }
+      float sAO(vec3 p,vec3 n){ float o=0.; for(int i=1;i<=4;i++){ float h=.04*float(i); o+=(h-sW(p+n*h))*(1./float(i)); } return clamp(1.-o*2.,0.,1.); }
+      float sSh(vec3 p,vec3 L){ float r=1., t=.02; for(int i=0;i<20;i++){ float d=sW(p+L*t); r=min(r,10.*d/t); t+=clamp(d,.02,.15); if(r<.01||t>2.5) break; } return clamp(r,0.,1.); }
+      vec3 sSky(vec3 rd){ if(gW==0) return mix(vec3(1.,.55,.25),vec3(.25,.45,.9),clamp(rd.y*1.4+.3,0.,1.))+vec3(1.,.8,.5)*pow(max(dot(rd,normalize(vec3(-.6,.25,.4))),0.),60.)*4.;
+        if(gW==1) return mix(vec3(.75,.88,1.),vec3(.15,.4,.85),clamp(rd.y*1.5+.2,0.,1.));
+        if(gW==2){ float s=step(.997,h31(floor(rd*180.))); return vec3(.005,.006,.02)+vec3(s)+vec3(.25,.1,.4)*pow(fbm(rd*3.,3),3.)*.6; }
+        if(gW==3) return mix(vec3(.9,.1,.6),vec3(.02,0.,.08),clamp(rd.y*3.+.2,0.,1.));
+        return mix(vec3(.12,.02,.25),vec3(0.,0.,.02),clamp(rd.y+.5,0.,1.)); }
+      vec3 sShade(vec3 p,vec3 n,vec3 rd,int m){ vec3 L=gW==0?normalize(vec3(-.6,.5,.4)):gW==2?normalize(vec3(-1.,.3,.4)):normalize(vec3(.4,.8,.3)); float dif=max(dot(n,L),0.), ao=sAO(p,n), sh=sSh(p+n*.01,L);
+        vec3 sk=sSky(n), alb=vec3(.5), em=vec3(0.); float sp=0.;
+        if(m==1) alb=vec3(.85,.62,.36); else if(m==2) alb=vec3(.8,.66,.42)*(.85+.15*step(.5,fract(p.y*28.)));
+        else if(m==3){ alb=vec3(.02,.12,.25); sp=1.; } else if(m==4) alb=vec3(.85,.95,1.);
+        else if(m==5) alb=mix(vec3(.75,.45,.25),vec3(.95,.85,.6),fbm(vec3(p.y*14.,p.x*2.,1.),3)); else if(m==6) alb=vec3(.8,.72,.55)*(.6+.4*sin(length(p.xz)*90.)); else if(m==7) alb=vec3(.6);
+        else if(m==8){ vec2 g=abs(fract(p.xz*8.)-.5); alb=vec3(.02,.01,.05); em=vec3(.9,.2,1.)*smoothstep(.45,.5,max(g.x,g.y))*1.5; } else if(m==9){ alb=vec3(.05); em=vec3(.2,1.,1.)*2.5; }
+        else if(m==10){ alb=vec3(.08,.06,.1); em=vec3(1.,.3,.05)*pow(sN3(p*14.),6.)*6.; } else if(m==11){ alb=vec3(.1,.3,.5); em=vec3(.3,.8,1.)*(.6+.6*pow(1.-abs(dot(n,rd)),2.)); }
+        vec3 c=alb*(dif*sh*(gW==2?1.6:1.2)+sk*.35*ao)+em; if(sp>0.){ vec3 h=normalize(L-rd); c+=pow(max(dot(n,h),0.),80.)*vec3(1.)+sSky(reflect(rd,n))*.3; } return c; }
+      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ gT=t; vec3 lo=p/uHalf, ld=normalize(toL(V)/uHalf), a=abs(lo); vec3 fn=a.x>a.y&&a.x>a.z?vec3(sign(lo.x),0,0):a.y>a.z?vec3(0,sign(lo.y),0):vec3(0,0,sign(lo.z));
+        gW=fn.x>.5?0:fn.x<-.5?1:fn.z>.5?2:fn.z<-.5?3:4;   /* the stencil value: the face this pixel looks through */
+        vec3 col;
+        if(uK.w>.5) col=gW==0?vec3(1,.5,.1):gW==1?vec3(.1,.5,1):gW==2?vec3(.5,.2,1):gW==3?vec3(1,.1,.6):vec3(.2,1,.6);
+        else { vec3 tx=(sign(ld)-lo)/ld; float tf=min(tx.x,min(tx.y,tx.z)), tt=.003; bool hit=false; int ns=int(80.*clamp(uK.z,.25,1.5));
+          for(int i=0;i<120;i++){ if(i>=ns) break; float d=sW(lo+ld*tt); if(d<.0015){ hit=true; break; } tt+=d; if(tt>tf) break; }
+          if(hit){ vec3 q=lo+ld*tt; sW(q); int m=gM; col=sShade(q,sNrm(q),ld,m); } else col=sSky(ld); }
+        vec2 e2=fn.x!=0.?a.yz:fn.y!=0.?a.xz:a.xy; float fr=smoothstep(.955,.985,max(e2.x,e2.y));
+        col=mix(col*uK.x,vec3(.604,.791,1.)*(.25+uK.y*1.4),fr);
         gLit=0.; gEm=col; return vec4(0.,0.,0.,1.); }` },
-  { name:'Stencil worlds cube', from:'Stencil Worlds Cube', blend:'opaque', shape:'cube', glsl:`
-      vec3 worldC(int w,vec3 d,float t){ float sky=d.y*.5+.5;   /* each face is a window into its own world */
-        if(w==0){ float du=.05*sin(d.x*9.+1.)+.03*sin(d.z*17.); return d.y<du-.05?vec3(.85,.6,.32)*(.7+.3*sin(d.x*40.+d.z*20.)):mix(vec3(1.,.75,.45),vec3(.35,.55,.9),sky)+vec3(3.,2.4,1.5)*pow(max(dot(d,normalize(vec3(.4,.25,.8))),0.),200.); }   /* desert */
-        if(w==1){ if(d.y<0.){ vec2 s=d.xz/(-d.y+.02); return vec3(.03,.18,.3)*(.8+.4*noise(vec3(s*3.,t)))+vec3(1.)*step(.97,noise(vec3(s*8.,t*2.))); } return mix(vec3(.75,.85,.95),vec3(.2,.45,.85),sky); }   /* ocean */
-        if(w==2) return vec3(.01,.01,.03)+vec3(1.)*step(.996,h31(floor(d*300.)))+vec3(.5,.2,.8)*smoothstep(.55,.9,fbm(d*3.,4))*.5;   /* deep space */
-        if(w==3){ if(d.y<-.02){ vec2 g=d.xz/(-d.y)*2.+vec2(0.,t); vec2 f=abs(fract(g)-.5); return vec3(.05,0.,.1)+vec3(1.,.2,.9)*smoothstep(.45,.5,max(f.x,f.y))*2.; } return mix(vec3(.9,.2,.5),vec3(.05,.02,.15),sky*1.5)+vec3(2.,1.,.3)*smoothstep(.2,.18,length(d.xy-vec2(0.,.15)))*step(.5,fract(d.y*30.)); }   /* neon grid */
-        vec3 v=vor(d*6.); return vec3(.05,.12,.25)*(.5+v.y*3.)+vec3(.4,.8,1.4)*(1.-smoothstep(0.,.05,v.y))*.6; }   /* crystal cave */
-      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 ln=toL(n), a=abs(ln); int w=a.x>.5?(ln.x>0.?0:1):a.y>.5?(ln.y>0.?2:2):(ln.z>0.?3:4);
-        vec3 col=worldC(w,toL(V),t); vec2 fp=a.x>.5?p.yz:a.y>.5?p.xz:p.xy; float fr=1.-smoothstep(.0,.03,uHalf.x-max(abs(fp.x),abs(fp.y)));   /* a thin frame on the cube's edges */
-        gLit=fr; gEm=col*(1.-fr)*uK.x; return vec4(vec3(.15),1.); }` },
 
   /* v164: the earlier simple versions of the re-ported effects, kept as options */
   { name:'Magma (simple, lit crust, glowing cracks)', from:'Lava Flow', blend:'opaque', glsl:`
@@ -3099,6 +3168,31 @@ const GE_ORBFX=[
       vec4 fx(vec3 p,vec3 n,vec3 V,float t){ float s=fract(t/uK.x), ch=smoothstep(0.,.25,s)*(1.-smoothstep(.3,.45,s)), fl=exp(-pow((s-.27)*30.,2.));   /* charge, strike, fade: every 4 s */
         float f1=abs(noise(p*3.+vec3(0.,t*3.,0.))-.5), f2=abs(noise(p*5.-vec3(t*2.,0.,0.))-.5), arc=(exp(-f1*f1*3000.)+exp(-f2*f2*5000.)*.6)*max(ch,.2);
         float F=.04+.96*fres(n,V,5.); gEm=mix(skyC(refract(V,n,.7),1.)*.9,skyC(reflect(V,n),0.),F)+vec3(.6,.7,1.6)*arc*3.+vec3(2.5,2.6,3.)*fl*1.5; return vec4(0.,0.,0.,.8+.2*fl); }` },
+  { name:'Shatter (simple, high-speed burst)', from:'Shatter — High-Speed Burst', blend:'opaque', twoSided:true, glsl:`
+      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ float ph=fract(t*.12*uK.x), op=smoothstep(.15,.85,ph); vec3 v=vor(p*2.6+vec3(0.,0.,floor(t*.12*uK.x)*3.1));   /* pieces open along wandering cracks, then mend for the next burst */
+        float cw=.015+op*.22*(.6+.8*fbm(p*5.,2)); if(uSide>.5&&v.y<cw) discard;   /* the cracks, wider as it bursts: you see the filling through them */
+        if(uSide<.5){ gLit=.3; gEm=mix(vec3(3.,1.4,.4),vec3(1.2,.25,.06),op)*(1.2-op*.6); return vec4(.9,.6,.3,1.); }
+        float edge=1.-smoothstep(cw,cw+.05,v.y); gLit=1.; gEm=vec3(2.,.9,.3)*edge*(1.-op*.5)*1.5+skyC(reflect(V,n),1.)*fres(n,V,4.)*.5;   /* hot torn edges */
+        return vec4(mix(vec3(.75,.78,.82),vec3(.5,.55,.6),v.z)*(.85+.15*h31(vec3(v.z*99.))),1.); }` },
+  { name:'Gravity well (simple, lensing void)', from:'Gravity Well', blend:'opaque', glsl:`
+      vec3 toW2(vec3 v){ return v+2.*cross(uQ.xyz,cross(uQ.xyz,v)+uQ.w*v); }
+      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 rd=toL(V); float b=length(cross(p,rd)), rh=.3*uK.x;   /* b: how close the line of sight passes the centre */
+        if(b<rh){ gLit=0.; gEm=vec3(0.); return vec4(0.,0.,0.,1.); }   /* the event horizon */
+        vec3 c=normalize(-(p-rd*dot(p,rd))); float bend=min(.25*uK.x/(b-rh*.8),2.5); vec3 d=normalize(rd+c*bend);   /* light bent toward the centre: the sky behind is warped into rings */
+        vec3 col=skyC(toW2(d),0.)*(1.-exp(-(b-rh)*12.));
+        float ty=-p.y/rd.y; if(ty>0.){ vec3 h=p+rd*ty; float r=length(h.xz); if(r>rh*1.4&&r<.95){ float a=atan(h.z,h.x)+t*1.2/r, sw=fbm(vec3(cos(a)*3.,r*9.,sin(a)*3.),3);   /* the accretion swarm, faster near the centre */
+          col+=mix(vec3(2.4,.9,.25),vec3(3.,2.,1.2),smoothstep(.6,.2,r))*smoothstep(.45,.8,sw)*smoothstep(.95,.7,r)*1.4; } }
+        gLit=0.; gEm=col; return vec4(0.,0.,0.,1.); }` },
+  { name:'Stencil worlds cube (simple)', from:'Stencil Worlds Cube', blend:'opaque', shape:'cube', glsl:`
+      vec3 worldC(int w,vec3 d,float t){ float sky=d.y*.5+.5;   /* each face is a window into its own world */
+        if(w==0){ float du=.05*sin(d.x*9.+1.)+.03*sin(d.z*17.); return d.y<du-.05?vec3(.85,.6,.32)*(.7+.3*sin(d.x*40.+d.z*20.)):mix(vec3(1.,.75,.45),vec3(.35,.55,.9),sky)+vec3(3.,2.4,1.5)*pow(max(dot(d,normalize(vec3(.4,.25,.8))),0.),200.); }   /* desert */
+        if(w==1){ if(d.y<0.){ vec2 s=d.xz/(-d.y+.02); return vec3(.03,.18,.3)*(.8+.4*noise(vec3(s*3.,t)))+vec3(1.)*step(.97,noise(vec3(s*8.,t*2.))); } return mix(vec3(.75,.85,.95),vec3(.2,.45,.85),sky); }   /* ocean */
+        if(w==2) return vec3(.01,.01,.03)+vec3(1.)*step(.996,h31(floor(d*300.)))+vec3(.5,.2,.8)*smoothstep(.55,.9,fbm(d*3.,4))*.5;   /* deep space */
+        if(w==3){ if(d.y<-.02){ vec2 g=d.xz/(-d.y)*2.+vec2(0.,t); vec2 f=abs(fract(g)-.5); return vec3(.05,0.,.1)+vec3(1.,.2,.9)*smoothstep(.45,.5,max(f.x,f.y))*2.; } return mix(vec3(.9,.2,.5),vec3(.05,.02,.15),sky*1.5)+vec3(2.,1.,.3)*smoothstep(.2,.18,length(d.xy-vec2(0.,.15)))*step(.5,fract(d.y*30.)); }   /* neon grid */
+        vec3 v=vor(d*6.); return vec3(.05,.12,.25)*(.5+v.y*3.)+vec3(.4,.8,1.4)*(1.-smoothstep(0.,.05,v.y))*.6; }   /* crystal cave */
+      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 ln=toL(n), a=abs(ln); int w=a.x>.5?(ln.x>0.?0:1):a.y>.5?(ln.y>0.?2:2):(ln.z>0.?3:4);
+        vec3 col=worldC(w,toL(V),t); vec2 fp=a.x>.5?p.yz:a.y>.5?p.xz:p.xy; float fr=1.-smoothstep(.0,.03,uHalf.x-max(abs(fp.x),abs(fp.y)));   /* a thin frame on the cube's edges */
+        gLit=fr; gEm=col*(1.-fr)*uK.x; return vec4(vec3(.15),1.); }` },
 ];
 /* each effect's own controls (after the original examples): shown in the panel only while that effect is on; up to four, passed as uK */
 
@@ -3129,9 +3223,12 @@ const GE_ORBCTL={
   'Neural sphere (firing nodes)':{ nsSparks:[2.2,0,12,.05,'Neural: sparks a second'], nsSpread:[.45,0,1,.01,'Neural: propagation'], nsBurst:[4,0,15,.1,'Neural: burst every (s, 0 off)'], nsGlow:[4,0,12,.1,'Neural: glow'] },   /* v171 */
   'Neural sphere (simple, firing nodes)':{ nsRate:[.8,.1,4,.05,'Neural: firing rate'] },
   'Fire orb shield (flames in glass)':{ fsSpeed:[1.5,0,5,.05,'Fire shield: flame speed'], fsHeat:[1.45,0,6,.05,'Fire shield: fire intensity'], fsSoot:[1,0,2,.01,'Fire shield: soot pool'], fsRim:[1,0,3,.05,'Fire shield: glass rim'] },
-  'Shatter (high-speed burst)':{ shRate:[1,.2,3,.05,'Shatter: bursts per cycle (\u00d7)'] },
-  'Gravity well (lensing void)':{ gwMass:[1,.3,2,.05,'Gravity well: mass'] },
-  'Stencil worlds cube':{ swBright:[1,.2,2,.05,'Stencil cube: world brightness'] },
+  'Shatter (high-speed burst)':{ shLen:[6,1,20,.5,'Shatter: burst length (s)'], shExp:[0,0,1,.01,'Shatter: explosion (0 = play)'], shSpray:[.7,0,1,.01,'Shatter: spray'], shSide:[1,0,1,.01,'Shatter: side burst (0 radial)'] },   /* v173 */
+  'Shatter (simple, high-speed burst)':{ shRate:[1,.2,3,.05,'Shatter: bursts per cycle (\u00d7)'] },
+  'Gravity well (lensing void)':{ gwOrb:[1,.3,2.5,.01,'Gravity well: orb radius'], gwLens:[.6,0,2,.01,'Gravity well: lensing'], gwSwirl:[2.5,0,8,.05,'Gravity well: swirl'], gwPart:[1,0,3,.05,'Gravity well: particles'] },   /* v173 */
+  'Gravity well (simple, lensing void)':{ gwMass:[1,.3,2,.05,'Gravity well: mass'] },
+  'Stencil worlds cube':{ swBright:[1,.2,2,.05,'Stencil cube: world brightness'], swFrame:[1,0,3,.01,'Stencil cube: frame glow'], swSteps:[1,.25,1.5,.05,'Stencil cube: march steps (\u00d780)'], swMask:[0,0,1,1,'Stencil cube: show the stencil mask'] },   /* v173 */
+  'Stencil worlds cube (simple)':{ swBright:[1,.2,2,.05,'Stencil cube: world brightness'] },
   'Hollow (cut shells)':{ hoTime:[12,1,30,.5,'Hollow: hollow time (s)'], hoStrut:[.2,.06,.45,.01,'Hollow: strut'], hoTrans:[.5,0,1,.01,'Hollow: translucency'], hoLamp:[1,0,2,.01,'Hollow: lamp'] },   /* v168 */
   'Hollow (simple, cut shells)':{ hwGlow:[1,0,3,.05,'Hollow: inner light'], hwCut:[.32,.1,.6,.01,'Hollow: window size'] },
   'Fibonacci strands (torus)':{ fbFreq:[1,0,3,.05,'Fibonacci: winding (\u00d7)'], fbSlide:[1,0,3,.05,'Fibonacci: slide speed'], fbLevels:[7,1,7,1,'Fibonacci: levels'], fbRough:[.1,0,1,.01,'Fibonacci: roughness'] },   /* v169 */
@@ -8115,8 +8212,9 @@ class GpuSpeedTest extends PESystem { static key='gpuTest'; static needs=[];
     const pr=g.createProgram(); g.attachShader(pr,sh(g.VERTEX_SHADER,'#version 300 es\nuniform vec4 uO; out vec3 vC; void main(){ int v=gl_VertexID; vec2 q=vec2(v==1||v==4||v==5?1.:0.,v==2||v==3||v==5?1.:0.); vC=vec3(uO.w,fract(uO.w*7.),fract(uO.w*13.)); gl_Position=vec4(uO.xy+q*uO.z,0.,1.); }'));
     g.attachShader(pr,sh(g.FRAGMENT_SHADER,'#version 300 es\nprecision highp float; in vec3 vC; out vec4 o; void main(){ o=vec4(vC,1.); }')); g.linkProgram(pr); g.useProgram(pr); const uo=g.getUniformLocation(pr,'uO');
     const O=new Float32Array(DN*4); for(let i=0;i<DN;i++) O.set([(i%64)/32-1,Math.floor(i/64)%64/32-1,.03,(i*.618)%1],i*4); const px=new Uint8Array(4), tot=[], cpu=[];
-    for(let it=0;it<R+2;it++){ const t0=performance.now(); g.clearColor(0,0,0,1); g.clear(g.COLOR_BUFFER_BIT); for(let i=0;i<DN;i++){ g.uniform4f(uo,O[i*4],O[i*4+1],O[i*4+2],O[i*4+3]); g.drawArrays(g.TRIANGLES,0,6); }
-      const t1=performance.now(); g.readPixels(0,0,1,1,g.RGBA,g.UNSIGNED_BYTE,px); const t2=performance.now(); if(it>=2){ tot.push(t2-t0); cpu.push(t1-t0); } await new Promise(r=>setTimeout(r,0)); }
+    /* v173: Safari rounds performance.now() to whole milliseconds, so one frame of ~1-2 ms read as 0, 1 or 2. Each sample now times K frames back to back and divides. */
+    const K=10; for(let it=0;it<R+2;it++){ const t0=performance.now(); for(let f=0;f<K;f++){ g.clearColor(0,0,0,1); g.clear(g.COLOR_BUFFER_BIT); for(let i=0;i<DN;i++){ g.uniform4f(uo,O[i*4],O[i*4+1],O[i*4+2],O[i*4+3]); g.drawArrays(g.TRIANGLES,0,6); } }
+      const t1=performance.now(); g.readPixels(0,0,1,1,g.RGBA,g.UNSIGNED_BYTE,px); const t2=performance.now(); if(it>=2){ tot.push((t2-t0)/K); cpu.push((t1-t0)/K); } await new Promise(r=>setTimeout(r,0)); }
     const lose=g.getExtension('WEBGL_lose_context'); if(lose) lose.loseContext(); return {ms:this.med(tot),cpu:this.med(cpu)}; }
   async drawsGPU(DN,R,bundle){ const tag='draws webgpu'+(bundle?' bundle':''); this.stage=tag+': adapter'; const A=await navigator.gpu.requestAdapter(); if(!A) throw new Error('no adapter'); const D=await A.requestDevice();
     const code=`struct O { o:vec4f }; @group(0) @binding(0) var<uniform> u:O; struct V { @builtin(position) p:vec4f, @location(0) c:vec3f };
@@ -8129,13 +8227,13 @@ class GpuSpeedTest extends PESystem { static key='gpuTest'; static needs=[];
     const rec=P=>{ P.setPipeline(pipe); for(let i=0;i<DN;i++){ P.setBindGroup(0,bg,[i*ST]); P.draw(6); } };
     let B=null; if(bundle){ const be=D.createRenderBundleEncoder({colorFormats:['rgba8unorm']}); rec(be); B=be.finish(); }
     this.stage=tag+': drawing'; const tot=[], cpu=[];
-    for(let it=0;it<R+2;it++){ const t0=performance.now(), E=D.createCommandEncoder(), P=E.beginRenderPass({colorAttachments:[{view,loadOp:'clear',storeOp:'store',clearValue:[0,0,0,1]}]});
-      if(B) P.executeBundles([B]); else rec(P); P.end(); D.queue.submit([E.finish()]); const t1=performance.now(); await D.queue.onSubmittedWorkDone(); const t2=performance.now(); if(it>=2){ tot.push(t2-t0); cpu.push(t1-t0); } }
+    const K=10; for(let it=0;it<R+2;it++){ const t0=performance.now(); for(let f=0;f<K;f++){ const E=D.createCommandEncoder(), P=E.beginRenderPass({colorAttachments:[{view,loadOp:'clear',storeOp:'store',clearValue:[0,0,0,1]}]});
+        if(B) P.executeBundles([B]); else rec(P); P.end(); D.queue.submit([E.finish()]); } const t1=performance.now(); await D.queue.onSubmittedWorkDone(); const t2=performance.now(); if(it>=2){ tot.push((t2-t0)/K); cpu.push((t1-t0)/K); } }   /* K frames a sample, as WebGL */
     D.destroy&&D.destroy(); return {ms:this.med(tot),cpu:this.med(cpu)}; }
   async compute(NS){ const S=new Float32Array(NS*4); for(let i=0;i<NS;i++) S.set([Math.sin(i*1.7)*400,Math.sin(i*.37)*40,Math.cos(i*1.13)*400,1+(i%7)],i*4);
     const PL=new Float32Array(24); for(let k=0;k<6;k++){ const a=k*1.047; PL.set([Math.cos(a)*.7,k===4?1:k===5?-1:.1,Math.sin(a)*.7,150],k*4); }
     const cpu=()=>{ const out=new Uint32Array(NS); let n=0; for(let i=0;i<NS;i++){ const x=S[i*4],y=S[i*4+1],z=S[i*4+2],r=S[i*4+3]; let ok=1; for(let k=0;k<6;k++){ if(PL[k*4]*x+PL[k*4+1]*y+PL[k*4+2]*z+PL[k*4+3]<-r){ ok=0; break; } } if(ok) out[n++]=i; } return n; };
-    const tc=[]; let nc=0; for(let it=0;it<7;it++){ const t0=performance.now(); nc=cpu(); tc.push(performance.now()-t0); await new Promise(r=>setTimeout(r,0)); }
+    const K=NS>200000?3:12, tc=[]; let nc=0; for(let it=0;it<7;it++){ const t0=performance.now(); for(let f=0;f<K;f++) nc=cpu(); tc.push((performance.now()-t0)/K); await new Promise(r=>setTimeout(r,0)); }   /* K runs a sample: Safari's timer is whole ms */
     const res={n:NS,cpu:this.med(tc.slice(2)),cpuVisible:nc}; if(typeof navigator==='undefined'||!navigator.gpu) return res;
     this.stage='compute: device'; const A=await navigator.gpu.requestAdapter(); if(!A) return res; const D=await A.requestDevice();
     const code=`struct P { p:array<vec4f,6> }; @group(0) @binding(0) var<storage,read> s:array<vec4f>; @group(0) @binding(1) var<uniform> pl:P; @group(0) @binding(2) var<storage,read_write> vis:array<u32>; @group(0) @binding(3) var<storage,read_write> cnt:atomic<u32>;
@@ -8144,9 +8242,10 @@ class GpuSpeedTest extends PESystem { static key='gpuTest'; static needs=[];
     const B=(size,usage)=>D.createBuffer({size,usage}), sb=B(S.byteLength,128|8), ub=B(96,64|8), vb=B(NS*4,128|4), cb=B(4,128|8|4), rb=B(4,1|8);
     D.queue.writeBuffer(sb,0,S); D.queue.writeBuffer(ub,0,PL); const bg=D.createBindGroup({layout:pipe.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:sb}},{binding:1,resource:{buffer:ub}},{binding:2,resource:{buffer:vb}},{binding:3,resource:{buffer:cb}}]});
     const zero=new Uint32Array([0]), tg=[], tr=[]; let ng=0; this.stage='compute: dispatch';
-    for(let it=0;it<7;it++){ D.queue.writeBuffer(cb,0,zero); let t0=performance.now(); const E=D.createCommandEncoder(), P=E.beginComputePass(); P.setPipeline(pipe); P.setBindGroup(0,bg); P.dispatchWorkgroups(Math.ceil(NS/64)); P.end();
-      D.queue.submit([E.finish()]); await D.queue.onSubmittedWorkDone(); const tg1=performance.now()-t0; t0=performance.now();
-      const E2=D.createCommandEncoder(); E2.copyBufferToBuffer(cb,0,rb,0,4); D.queue.submit([E2.finish()]); await rb.mapAsync(1); ng=new Uint32Array(rb.getMappedRange())[0]; rb.unmap(); tg.push(tg1); tr.push(tg1+performance.now()-t0); }
+    for(let it=0;it<7;it++){ let t0=performance.now(); for(let f=0;f<K;f++){ D.queue.writeBuffer(cb,0,zero); const E=D.createCommandEncoder(), P=E.beginComputePass(); P.setPipeline(pipe); P.setBindGroup(0,bg); P.dispatchWorkgroups(Math.ceil(NS/64)); P.end(); D.queue.submit([E.finish()]); }
+      await D.queue.onSubmittedWorkDone(); const tg1=(performance.now()-t0)/K; t0=performance.now();
+      for(let f=0;f<K;f++){ D.queue.writeBuffer(cb,0,zero); const E=D.createCommandEncoder(), P=E.beginComputePass(); P.setPipeline(pipe); P.setBindGroup(0,bg); P.dispatchWorkgroups(Math.ceil(NS/64)); P.end(); E.copyBufferToBuffer(cb,0,rb,0,4); D.queue.submit([E.finish()]); await rb.mapAsync(1); ng=new Uint32Array(rb.getMappedRange())[0]; rb.unmap(); }
+      tg.push(tg1); tr.push((performance.now()-t0)/K); }
     D.destroy&&D.destroy(); res.gpu=this.med(tg.slice(2)); res.gpuRead=this.med(tr.slice(2)); res.gpuVisible=ng; return res; }
   line3(){ const L=this.last; if(!L||!L.cmp) return L&&L.cmpErr?'compute: '+L.cmpErr:''; return [L.cmp,L.cmpBig].filter(Boolean).map(C=>this.cline(C)).join(' | '); }
   cline(C){ const f=v=>v==null?'n/a':v.toFixed(2)+' ms';
