@@ -16,7 +16,7 @@ const GE_WX={
   'Ash and fire':{kind:1,n:6000,box:22,fall:.7,wind:1.5,size:.03,len:0,  col:[.25,.22,.2,.8],  haze:5,sun:.55,fog:[.45,.3,.22],glow:.12} };
 const GE_WX_LIST=['Off',...Object.keys(GE_WX)], GE_WX_MODE=['Global','Regional (follows the clouds)'];
 GameEngine.schema.Weather={ weather:{v:'Off',options:GE_WX_LIST,label:'Weather'}, wxMode:{v:GE_WX_MODE[0],options:GE_WX_MODE,label:'Where it falls'},
-  wxDensity:[1,0,2.5,.05,'Amount (×)'], wxWind:[1,0,3,.05,'Wind (×)'], wxDir:[30,0,360,5,'Wind from (°)'], wxHaze:[1,0,3,.05,'Haze (×)'],
+  wxDensity:[1,0,2.5,.05,'Amount (×)'], wxWind:[1,0,3,.05,'Wind (×)'], wxWindSrc:{v:'Global wind',options:['Global wind','Own (Wind from angle)'],label:'Blows with'}, wxDir:[30,0,360,5,'Wind from (°)'], wxHaze:[1,0,3,.05,'Haze (×)'],
   _note:'After the Blizzard & Storms example. Global weather covers the world and dims the sun; Regional only falls under clouds and moves with them (use the volumetric cloud sky).' };
 class WeatherSystem extends PESystem { static key='weather'; static needs=[];
   constructor(){ super('weather',{label:'Weather',file:'weather/ge_weather.js',groups:['Weather']}); this.prog=null; this.flash=0; this.n=0; }
@@ -50,8 +50,8 @@ class WeatherSystem extends PESystem { static key='weather'; static needs=[];
     if(W.flash){ const dt=this.R.engine.lastDt||.016, f=this.flash=Math.max(0,this.flash-dt*4); if(geRnd()<dt*.15) this.flash=1;   /* storms: now and then the whole sky flashes */
       if(f>0&&U.uAmbS){ U.uAmbS=U.uAmbS.map(x=>x+f*1.5); U.uAmbG=U.uAmbG.map(x=>x+f*.8); } } }
   draw(P,U,VP){ const W=GE_WX[P.weather]; if(!W) return; const prog=this.program(), n=Math.min(14000,Math.round(W.n*(P.wxDensity??1))); if(n<1) return;
-    const a=(P.wxDir??30)*Math.PI/180, ws=W.wind*(P.wxWind??1);
-    geUse(prog,{...U,uVP:VP,uT:this.R.engine.time||0,uBox:W.box,uFall:W.fall,uSize:W.size,uLen:W.len,uGlow:W.glow||0,uWv:[-Math.sin(a)*ws,0,-Math.cos(a)*ws],uWCol:W.col,uKind:{i:W.kind},uReg:P.wxMode===GE_WX_MODE[1]?1:0});
+    const own=P.wxWindSrc==='Own (Wind from angle)', a=(P.wxDir??30)*Math.PI/180, ws=W.wind*(P.wxWind??1)*(own?1:Wind.now.gust);   /* v175: the global wind's direction and gusts, or its own angle */
+    geUse(prog,{...U,uVP:VP,uT:this.R.engine.time||0,uBox:W.box,uFall:W.fall,uSize:W.size,uLen:W.len,uGlow:W.glow||0,uWv:own?[-Math.sin(a)*ws,0,-Math.cos(a)*ws]:[Wind.now.x*ws,0,Wind.now.z*ws],uWCol:W.col,uKind:{i:W.kind},uReg:P.wxMode===GE_WX_MODE[1]?1:0});
     gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE);
     gl.bindVertexArray(emptyVAO); gl.drawArraysInstanced(gl.TRIANGLES,0,6,n); gl.disable(gl.BLEND); gl.depthMask(true); gl.bindVertexArray(quadVAO);
     this.n=n; }

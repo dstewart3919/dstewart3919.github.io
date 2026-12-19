@@ -126,6 +126,10 @@
   "system": "core"
  },
  {
+  "file": "engine/core/pe_wind.js",
+  "system": "core"
+ },
+ {
   "file": "engine/collision/pe_spatial.js",
   "system": "collision"
  },

@@ -6,7 +6,7 @@
    geometry this is an upper bound (a phone's tile GPU drops most of those), for see-through draws it is the real cost.
    Off-screen draws are not counted: a draw whose viewport is not the screen's shape (shadow maps, sky cube faces, bakes) is left out.
    Shown over the picture as a heat map: 1 blue, 2 cyan, 4 green, 8 yellow, 16 red, 32 and more white. The Report gets the mean and the worst pixel.
-   Programs not made with geProgram (the FX Lab library's own) are not counted. Command: overdraw [off|see|all].
+   Programs not made with geProgram are not counted, except the cloud layer's (CloudSurf.prog wraps its shaders too, v175). Command: overdraw [off|see|all].
    ===================================================================== */
 class OverdrawView extends PESystem { static key='overdraw'; static needs=[];
   constructor(){ super('renderer.overdraw',{label:'Overdraw view: how many times each pixel is shaded (debug)',file:'renderer/pe_overdraw.js',groups:['Lens (engine)']}); this.mode=0; this.fb=null; this.tex=null; this.W=0; this.H=0; this.frame=-1; this.inDup=false; this.stat=null; this.locs=new WeakMap(); }
