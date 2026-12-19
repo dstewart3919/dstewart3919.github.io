@@ -69,7 +69,7 @@ let GE_VF='';
 const GE_NOCACHE={uMode:1};
 /* v174: every engine fragment shader gets a hidden switch for the overdraw view (renderer/pe_overdraw.js): with uGE_OD set, the shader runs as it is (discards
    included) and then writes one count instead of its colour. A uniform branch at the very end: free when off. */
-function geODWrap(fs){ if(typeof fs!=='string'||!/void\s+main\s*\(\s*\)/.test(fs)) return fs; const m=fs.match(/layout\s*\(\s*location\s*=\s*0\s*\)\s*out\s+(?:(?:highp|mediump|lowp)\s+)?vec4\s+(\w+)/)||fs.match(/\bout\s+(?:(?:highp|mediump|lowp)\s+)?vec4\s+(\w+)\s*;/);
+function geODWrap(fs){ if(typeof fs!=='string'||fs.includes('uGE_OD')||!/void\s+main\s*\(\s*\)/.test(fs)) return fs; const m=fs.match(/layout\s*\(\s*location\s*=\s*0\s*\)\s*out\s+(?:(?:highp|mediump|lowp)\s+)?vec4\s+(\w+)/)||fs.match(/\bout\s+(?:(?:highp|mediump|lowp)\s+)?vec4\s+(\w+)\s*;/);
   if(!m) return fs; return fs.replace(/void\s+main\s*\(\s*\)/,'void main_od()')+`\nuniform float uGE_OD;\nvoid main(){ main_od(); if(uGE_OD>.5) ${m[1]}=vec4(1./255.); }`; }
 function geProgram(fs,vs){ fs=geODWrap(fs); const P=vs===undefined?program(fs):program(fs,vs); P._src=[fs,vs===undefined?VS:vs]; P.cache={'':{p:P.p,u:P.u}}; P.vf=''; return P; }
 /* a program's variant key keeps only the flags its own source mentions, so turning a feature on recompiles just the programs that use it */
@@ -388,7 +388,7 @@ const GE_SET_CAR_AND_CAMERA_RIGS={ car:{v:false,label:'Car on the road (the Rig 
 
 /* Predator Engine · water · its settings groups for the panel (split out of the core's one list in v105; GameEngine.schema lists them in panel order, core/core2.js) */
 /* the "Ocean" group of the panel */
-const GE_SET_OCEAN={ seaModel:{v:GE_SEAS[0],options:GE_SEAS,label:'Sea model (FFT ocean: the sea-state-ocean demo\'s water)'}, seaForce:{v:-1,min:-1,max:12,step:.1,label:'Sea state: Beaufort force 0 (calm) to 12 (hurricane); -1 = from the wind speed',when:P=>P.seaModel===GE_SEAS[1]}, windSpeed:[14,0,30,.5,'Wind speed (m/s): waves, whitecaps, drift'], wind:[40,-180,180,1,'Wind direction (deg)'], boat:{v:false,label:'Patrol boat on the sea (from sea-state-ocean; camera mode "Boat" drives it and turns it on too)'}, props:{v:true,label:'Sea stacks and floating buoys (from sea-state-ocean)'}, spray:{v:true,label:'Spray, splashes and under-water particles',when:P=>P.seaModel===GE_SEAS[1]}, anime:{v:false,label:'Anime look (the sea demo\'s): flat bands, hard glints, ink outlines',when:P=>P.seaModel===GE_SEAS[1]}, waveFloat:{v:true,label:'Shots, the player and cameras ride the waves (off: a flat sea level for the physics)'}, swash:[1,0,3,.05,'Swash and wave run-up on the beach (\u00d7)'],
+const GE_SET_OCEAN={ seaModel:{v:GE_SEAS[0],options:GE_SEAS,label:'Sea model (FFT ocean: the sea-state-ocean demo\'s water)'}, seaForce:{v:-1,min:-1,max:12,step:.1,label:'Sea state: Beaufort force 0 (calm) to 12 (hurricane); -1 = from the wind speed',when:P=>P.seaModel===GE_SEAS[1]}, windSpeed:[14,0,30,.5,'Wind speed (m/s): waves, whitecaps, drift'], wind:[40,-180,180,1,'Wind direction (deg)'], gustK:[.25,0,1,.01,'Gusts (0 = steady wind; read by clouds, weather, sea and plants)'], cloudWindSrc:{v:'Global wind',options:['Global wind','Own (old fixed drift)'],label:'Clouds drift with'}, cloudDrift:[1,0,4,.05,'Cloud drift speed (\u00d7 the wind)'], boat:{v:false,label:'Patrol boat on the sea (from sea-state-ocean; camera mode "Boat" drives it and turns it on too)'}, props:{v:true,label:'Sea stacks and floating buoys (from sea-state-ocean)'}, spray:{v:true,label:'Spray, splashes and under-water particles',when:P=>P.seaModel===GE_SEAS[1]}, anime:{v:false,label:'Anime look (the sea demo\'s): flat bands, hard glints, ink outlines',when:P=>P.seaModel===GE_SEAS[1]}, waveFloat:{v:true,label:'Shots, the player and cameras ride the waves (off: a flat sea level for the physics)'}, swash:[1,0,3,.05,'Swash and wave run-up on the beach (\u00d7)'],
       waveH:{v:.3,min:0,max:2,step:.01,label:'Sea wave height at 10 m/s (m)',when:P=>P.seaModel!==GE_SEAS[1]}, waveL:{v:30,min:5,max:90,step:.5,label:'Sea wavelength (m)',when:P=>P.seaModel!==GE_SEAS[1]}, shoreFoam:{v:2,min:0,max:5,step:.05,label:'Shore foam and surf (\u00d7)',when:P=>P.seaModel!==GE_SEAS[1]}, planar:{v:true,label:'Planar reflection of land on the sea',keep:true,when:P=>P.seaModel!==GE_SEAS[1]}, mirrorCoarse:{v:true,label:'Sea mirror: the land in it with a coarser mesh (seen through waves)',when:P=>P.seaModel!==GE_SEAS[1]}, mirrorLod:{v:true,label:'Sea mirror: near trees and plants in it with their far mesh',when:P=>P.seaModel!==GE_SEAS[1]} };
 
 /* the "Water" group of the panel */
@@ -945,7 +945,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='174';   /* stamped by tools/release.py */
+const PE_VERSION='175';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -1073,6 +1073,31 @@ class WorkerPool extends PESystem { static key='workers'; static needs=['tiers']
   report(){ return {threads:this.ws.length,planned:this.size(),cores:(typeof navigator!=='undefined'&&navigator.hardwareConcurrency)||null,jobsDone:this.done,failed:this.failed,queued:this.q.length,
     busy:this.ws.filter(w=>w.busy).length,msInWorkers:Math.round(this.ms),hot:this.hot,ticks:this.ticks.map(T=>({name:T.name,hz:T.hz,runs:T.runs,dropped:T.dropped,err:T.err})),broken:this.broken||undefined}; }
   line(){ const r=this.report(); return `workers: ${r.threads} running (tier wants ${r.planned}, ${r.cores||'?'} cores) · jobs ${r.jobsDone} done${r.failed?', '+r.failed+' failed':''}, ${r.queued} queued · ${r.msInWorkers} ms of work off the main thread · heat ${r.hot?'HOT (ticks at half rate)':'ok'}${r.ticks.length?' · ticks '+r.ticks.map(t=>`${t.name} ${t.runs} run, ${t.dropped} dropped`).join(', '):''}${r.broken?' · '+r.broken:''}`; }
+}
+
+/* =====================================================================
+   Predator Engine · core · one global wind (core/pe_wind.js): class WindField (Wind). v175.
+   Worked out once a frame and read by everything that moves with the air: the wind direction and speed settings (wind, windSpeed, in the Ocean group, which the
+   waves, the sea, foam drift and plant sway already used) plus gusts (gustK: slow swells of the speed, from two out-of-step waves of noise; 0 = steady).
+     Wind.now = { deg, speed, base, gust, x, z }   speed in m/s with the gust in it; x, z the unit direction the air moves toward (cos, sin of deg, as the sea uses)
+     Wind.cloudX       the clouds' drift so far, added up each frame (a change of speed never makes them jump)
+   Who reads it (each keeps its own old numbers as an option, setting in brackets):
+     clouds drift with it (cloudWindSrc: Global wind / Own: 30 units a second toward 0.336 rad, the old way)
+     weather blows with it (wxWindSrc: Global wind / Own: its 'Wind from' angle); its strength still comes from each weather's own wind times Wind (×)
+     plants, sea and foam: their wind strength (wk) now carries the gusts
+   Left for later: a moving gust map (gusts that differ place to place) and a wind-map skin on the globe.
+   ===================================================================== */
+class WindField extends PESystem { static key='wind'; static needs=[];
+  constructor(){ super('core.wind',{label:'One global wind: direction, speed and gusts, read by clouds, weather, sea and plants',file:'core/pe_wind.js',groups:['Ocean']}); this.now={deg:40,speed:14,base:14,gust:1,x:1,z:0}; this.cloudX=0; }
+  init(R){ const S=this; this.R=R;
+    Predator.step('core.wind','global wind: direction, speed, gusts, cloud drift',function(dt,t,P){ S.tick(Math.min(dt||0,.1),R.engine.time||0,P); },6);
+    GE.wind=()=>({...this.now,cloudX:+this.cloudX.toFixed(1)}); }
+  tick(dt,t,P){ const deg=P.wind??40, base=P.windSpeed??14, gk=P.gustK??.25, g=1+gk*(Math.sin(t*.21)*.5+Math.sin(t*.53+1.7)*.3+Math.sin(t*1.37+4.1)*.2)*Math.min(1,base/6);   /* gusts: three waves out of step */
+    const r=deg*Math.PI/180, sp=Math.max(0,base*g); this.now={deg,speed:sp,base,gust:g,x:Math.cos(r),z:Math.sin(r)};
+    this.cloudX+=dt*sp*3*(P.cloudDrift??1); }   /* 30 cloud units a second at 10 m/s, as before */
+  /* the old fixed drift, kept as an option */
+  cloudOwn(t){ return t*30; }
+  line(){ const w=this.now; return `wind: ${w.deg}° at ${w.speed.toFixed(1)} m/s (base ${w.base}, gust ×${w.gust.toFixed(2)}) · clouds ${state.game_engine&&state.game_engine.fx.cloudWindSrc==='Own (old fixed drift)'?'own drift':'with the wind'} · weather ${state.game_engine&&state.game_engine.fx.wxWindSrc==='Own (Wind from angle)'?'own angle':'with the wind'}`; }
 }
 
 /* =====================================================================
@@ -1926,8 +1951,8 @@ class SkySystem extends PESystem { static key='sky'; static needs=[];
       if(sigQ!==this.G.envSig){ const first=!this.G.envSig, step=P.dayRun&&!first; this.G.envSig=sigQ; this.G.envU=envU; this.G.envFace=step?(this.G.envFace??0):null;   /* a change during a round carries on round the faces with the new sky */
         if(!step){ for(let i=0;i<6;i++){ const b=RF.faceBasis(i); pass(this.G.p.skyGen,{...envU,uRo:[0,0,0],uF:b.f,uR:b.r,uU:b.u,uAspect:1,uZoom:1},this.G.sky.faces[i]); } this.G.sky.mip(); } }
       if(this.G.envFace!=null){ const i=this.G.envFace, b=RF.faceBasis(i); pass(this.G.p.skyGen,{...this.G.envU,uRo:[0,0,0],uF:b.f,uR:b.r,uU:b.u,uAspect:1,uZoom:1},this.G.sky.faces[i]); if(++this.G.envFace>=6){ this.G.envFace=null; this.G.sky.mip(); } } }
-    let skyMode=1, csR=null; const HW2=Math.max(1800,this.G.S*2.5), ck=P.cloudScale*420/this.G.S,   /* the cloud layer keeps its height relative to the world, so a bigger island does not put the camera inside it */  cwind=this.G.time*30, wk=P.windSpeed/10; if(P.sky===GE_SKY[0]&&volK>.002&&P.onClouds!==false){   /* v140: Clouds off skips the cloud engine's march entirely (the clear cubemap sky instead) */ if(!CloudLab3D._ready){ CloudLab3D.init(); CloudLab3D._ready=true; } CloudSurf.init();
-      if(CloudSurf.ok){ const skip=!!this.csR&&((F.cloudEvery>1&&this.G.frameN%F.cloudEvery!==0)||!!(this.G.uw&&this.G.uw.under&&this.G.uw.mode===1));   /* well under the water the sky is only a blur through the surface: the last clouds are reused */ F.csSkip=skip; const r=skip?this.csR:CloudSurf.render({x:eye[0]*ck,z:eye[2]*ck,alt:P.cloudRise?Math.max(eye[1],0)*ck+60:60+1150*(1-Math.exp(-Math.max(eye[1],0)*ck/1150)),B:{f:cam.f,r:cam.r,u:cam.u},fov:aspect>=1?fov:2*Math.atan(Math.tan(fov/2)*aspect)},{cov:P.coverage,hour:P.hour,ev:0,qv:{Low:0,Medium:1,High:2}[P.cloudQ]??0,layers:false,ground:0,time:this.G.time,wind:cwind,windDir:.336,dt:this.G.lastDt||.016,grade:false,teleport:!this.csWarm,temporalMin:.06,scale:P.cloudRes||0,checker:P.cloudChecker===true,half:P.halfClouds===true,steps:P.cloudMarch,shadow:(P.cloudShadow>0&&(this.G.frameN%6===0||P.dayRun||this.shSig!==(this.shSig=[P.hour,P.coverage,ck,HW2].join('|'))))?{res:384,half:HW2*ck,alt:60}:null,base:1400,top:9400,K:{},tint:{ground:[.18,.42,.55]}});
+    let skyMode=1, csR=null; const HW2=Math.max(1800,this.G.S*2.5), ck=P.cloudScale*420/this.G.S,   /* the cloud layer keeps its height relative to the world, so a bigger island does not put the camera inside it */  own=P.cloudWindSrc==='Own (old fixed drift)', cwind=own?Wind.cloudOwn(this.G.time):Wind.cloudX, wk=Wind.now.speed/10;   /* v175: the global wind, gusts included */ if(P.sky===GE_SKY[0]&&volK>.002&&P.onClouds!==false){   /* v140: Clouds off skips the cloud engine's march entirely (the clear cubemap sky instead) */ if(!CloudLab3D._ready){ CloudLab3D.init(); CloudLab3D._ready=true; } CloudSurf.init();
+      if(CloudSurf.ok){ const skip=!!this.csR&&((F.cloudEvery>1&&this.G.frameN%F.cloudEvery!==0)||!!(this.G.uw&&this.G.uw.under&&this.G.uw.mode===1));   /* well under the water the sky is only a blur through the surface: the last clouds are reused */ F.csSkip=skip; const r=skip?this.csR:CloudSurf.render({x:eye[0]*ck,z:eye[2]*ck,alt:P.cloudRise?Math.max(eye[1],0)*ck+60:60+1150*(1-Math.exp(-Math.max(eye[1],0)*ck/1150)),B:{f:cam.f,r:cam.r,u:cam.u},fov:aspect>=1?fov:2*Math.atan(Math.tan(fov/2)*aspect)},{cov:P.coverage,hour:P.hour,ev:0,qv:{Low:0,Medium:1,High:2}[P.cloudQ]??0,layers:false,ground:0,time:this.G.time,wind:cwind,windDir:own?.336:Wind.now.deg*Math.PI/180,dt:this.G.lastDt||.016,grade:false,teleport:!this.csWarm,temporalMin:.06,scale:P.cloudRes||0,checker:P.cloudChecker===true,half:P.halfClouds===true,steps:P.cloudMarch,shadow:(P.cloudShadow>0&&(this.G.frameN%6===0||P.dayRun||this.shSig!==(this.shSig=[P.hour,P.coverage,ck,HW2].join('|'))))?{res:384,half:HW2*ck,alt:60}:null,base:1400,top:9400,K:{},tint:{ground:[.18,.42,.55]}});
         this.csWarm=true; csR=this.csR=r; gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); if(!skip) pass(CloudLab3D.out,{uS:{tex:r.hdr},uM:{tex:r.meter},uMode:0,uNight:r.night,uDeep:r.deep,uWB:r.wb,uEV:0,uTM:0,uPE:1},this.G.skyF); skyMode=0; } }
     this.G.pm('clouds (volumetric sky)');
     Object.assign(X,{skyMode,csR,HW2,ck,cwind,wk}); }
@@ -3500,7 +3525,7 @@ const GE_WX={
   'Ash and fire':{kind:1,n:6000,box:22,fall:.7,wind:1.5,size:.03,len:0,  col:[.25,.22,.2,.8],  haze:5,sun:.55,fog:[.45,.3,.22],glow:.12} };
 const GE_WX_LIST=['Off',...Object.keys(GE_WX)], GE_WX_MODE=['Global','Regional (follows the clouds)'];
 GameEngine.schema.Weather={ weather:{v:'Off',options:GE_WX_LIST,label:'Weather'}, wxMode:{v:GE_WX_MODE[0],options:GE_WX_MODE,label:'Where it falls'},
-  wxDensity:[1,0,2.5,.05,'Amount (×)'], wxWind:[1,0,3,.05,'Wind (×)'], wxDir:[30,0,360,5,'Wind from (°)'], wxHaze:[1,0,3,.05,'Haze (×)'],
+  wxDensity:[1,0,2.5,.05,'Amount (×)'], wxWind:[1,0,3,.05,'Wind (×)'], wxWindSrc:{v:'Global wind',options:['Global wind','Own (Wind from angle)'],label:'Blows with'}, wxDir:[30,0,360,5,'Wind from (°)'], wxHaze:[1,0,3,.05,'Haze (×)'],
   _note:'After the Blizzard & Storms example. Global weather covers the world and dims the sun; Regional only falls under clouds and moves with them (use the volumetric cloud sky).' };
 class WeatherSystem extends PESystem { static key='weather'; static needs=[];
   constructor(){ super('weather',{label:'Weather',file:'weather/ge_weather.js',groups:['Weather']}); this.prog=null; this.flash=0; this.n=0; }
@@ -3534,8 +3559,8 @@ class WeatherSystem extends PESystem { static key='weather'; static needs=[];
     if(W.flash){ const dt=this.R.engine.lastDt||.016, f=this.flash=Math.max(0,this.flash-dt*4); if(geRnd()<dt*.15) this.flash=1;   /* storms: now and then the whole sky flashes */
       if(f>0&&U.uAmbS){ U.uAmbS=U.uAmbS.map(x=>x+f*1.5); U.uAmbG=U.uAmbG.map(x=>x+f*.8); } } }
   draw(P,U,VP){ const W=GE_WX[P.weather]; if(!W) return; const prog=this.program(), n=Math.min(14000,Math.round(W.n*(P.wxDensity??1))); if(n<1) return;
-    const a=(P.wxDir??30)*Math.PI/180, ws=W.wind*(P.wxWind??1);
-    geUse(prog,{...U,uVP:VP,uT:this.R.engine.time||0,uBox:W.box,uFall:W.fall,uSize:W.size,uLen:W.len,uGlow:W.glow||0,uWv:[-Math.sin(a)*ws,0,-Math.cos(a)*ws],uWCol:W.col,uKind:{i:W.kind},uReg:P.wxMode===GE_WX_MODE[1]?1:0});
+    const own=P.wxWindSrc==='Own (Wind from angle)', a=(P.wxDir??30)*Math.PI/180, ws=W.wind*(P.wxWind??1)*(own?1:Wind.now.gust);   /* v175: the global wind's direction and gusts, or its own angle */
+    geUse(prog,{...U,uVP:VP,uT:this.R.engine.time||0,uBox:W.box,uFall:W.fall,uSize:W.size,uLen:W.len,uGlow:W.glow||0,uWv:own?[-Math.sin(a)*ws,0,-Math.cos(a)*ws]:[Wind.now.x*ws,0,Wind.now.z*ws],uWCol:W.col,uKind:{i:W.kind},uReg:P.wxMode===GE_WX_MODE[1]?1:0});
     gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE);
     gl.bindVertexArray(emptyVAO); gl.drawArraysInstanced(gl.TRIANGLES,0,6,n); gl.disable(gl.BLEND); gl.depthMask(true); gl.bindVertexArray(quadVAO);
     this.n=n; }
@@ -3963,7 +3988,7 @@ class CrashLog extends PESystem { static key='log'; static needs=[];
     out.push(`frame ${G.frameN} · ${r(G.pf&&G.pf.fps)} fps · draw calls ${b.calls} · triangles ${b.tris} · textures ${b.texMB} MB`);
     if(typeof FrameT!=='undefined') out.push(`frame time: ${FrameT.line()}`);   /* what limits the frame rate here (renderer/pe_frametime.js) */
     if(typeof Workers!=='undefined') out.push(Workers.line());
-    if(typeof GpuTest!=='undefined') out.push('GPU speed test: '+GpuTest.line()); if(typeof GpuTest!=='undefined'&&GpuTest.line2()) out.push('GPU speed test, draw calls: '+GpuTest.line2()); if(typeof GpuTest!=='undefined'&&GpuTest.line3&&GpuTest.line3()) out.push('GPU speed test, '+GpuTest.line3()); if(typeof Overdraw!=='undefined'&&Overdraw.line()) out.push(Overdraw.line());
+    if(typeof GpuTest!=='undefined') out.push('GPU speed test: '+GpuTest.line()); if(typeof GpuTest!=='undefined'&&GpuTest.line2()) out.push('GPU speed test, draw calls: '+GpuTest.line2()); if(typeof GpuTest!=='undefined'&&GpuTest.line3&&GpuTest.line3()) out.push('GPU speed test, '+GpuTest.line3()); if(typeof Overdraw!=='undefined'&&Overdraw.line()) out.push(Overdraw.line()); if(typeof Wind!=='undefined') out.push(Wind.line());
     if(typeof Costs!=='undefined'){ const C=Costs.last; out.push(C?`cost finder (frame ${C.baseMs} ms, ${C.baseFps} fps at ${C.screen.join('x')}, tier ${C.tier}): `+C.costs.map(c=>`${c.feature} ${c.ms} ms${c.note?' ('+c.note+')':''}`).join(' · '):'cost finder: not run yet (Tweak → Cost finder, keep the camera still about 40 s)'); }
     out.push(`terrain: geometry ${X.geoOn===undefined?'?':X.geoOn?'on':'OFF (island painted only)'} (cover ${X.geoK}) · final view ${yes(X.fin)} · pieces in view ${K.nVis}/256 · grid draws ${K.draws} · detail levels ${yes(G.lvOn)} · parallax ${yes(G.pomOn)} · noise texture ${yes(G.nzOn)} · shader flags ${typeof GE_VF!=='undefined'&&GE_VF||'none'}`);
     { const keep=gl.getParameter(gl.FRAMEBUFFER_BINDING), st=f=>{ if(!f||!f.fb) return 'none'; gl.bindFramebuffer(gl.FRAMEBUFFER,f.fb); const s=gl.checkFramebufferStatus(gl.FRAMEBUFFER); return (s===gl.FRAMEBUFFER_COMPLETE?'ok':'INCOMPLETE 0x'+s.toString(16))+' '+f.w+'x'+f.h; };
@@ -4939,7 +4964,7 @@ Predator.part('gui',{fields:["_uiT"],methods:{
 /* hooks into the engine: the play layer rides on its update, input, world generation and read-out */
 /* Which controls show: a control that cannot do anything in the current mode is hidden (road settings without a road tool, brush settings with a camera tool, and so on).
    Rules are by setting name; the panel is re-checked when one of the settings they read changes or the panel is rebuilt. */
-const GE_WHEN={ wxMode:P=>P.weather!=='Off', wxDensity:P=>P.weather!=='Off', wxWind:P=>P.weather!=='Off', wxDir:P=>P.weather!=='Off', wxHaze:P=>P.weather!=='Off', shaftI:P=>P.shafts!==GE_SHAFTS[0], shaftG:P=>P.shafts!==GE_SHAFTS[0], shaftSteps:P=>P.shafts===GE_SHAFTS[2], shaftDist:P=>P.shafts===GE_SHAFTS[2],
+const GE_WHEN={ wxMode:P=>P.weather!=='Off', wxDensity:P=>P.weather!=='Off', wxWind:P=>P.weather!=='Off', wxDir:P=>P.weather!=='Off'&&P.wxWindSrc==='Own (Wind from angle)', wxWindSrc:P=>P.weather!=='Off', wxHaze:P=>P.weather!=='Off', shaftI:P=>P.shafts!==GE_SHAFTS[0], shaftG:P=>P.shafts!==GE_SHAFTS[0], shaftSteps:P=>P.shafts===GE_SHAFTS[2], shaftDist:P=>P.shafts===GE_SHAFTS[2],
   spotPower:P=>P.spot!==GE_SPOTS[0], spotAngle:P=>P.spot!==GE_SPOTS[0], spotFog:P=>GE_SPOTS.indexOf(P.spot)>1, spotDust:P=>GE_SPOTS.indexOf(P.spot)>1, spotRange:P=>GE_SPOTS.indexOf(P.spot)>1, gobo:P=>P.spot===GE_SPOTS[3], goboSpin:P=>P.spot===GE_SPOTS[3],
   atmRayleigh:P=>P.sky===GE_SKY[2], atmMie:P=>P.sky===GE_SKY[2], atmMieG:P=>P.sky===GE_SKY[2], atmSun:P=>P.sky===GE_SKY[2], brushR:P=>GE_TOOLS.indexOf(P.tool)>1, brushS:P=>GE_TOOLS.indexOf(P.tool)>1, paintMat:P=>P.tool==='Paint material', roadType:P=>/road/i.test(P.tool), roadW:P=>/road/i.test(P.tool),
   ioMax:P=>P.ioMap===GE_IO[0], daySpeed:P=>!!P.dayRun, macroNear:P=>P.macroRes!=='Off', rootSize:P=>!!P.roots, talus:P=>P.thermal>0&&P.erosion>0, thermal:P=>P.erosion>0, reliefRes:P=>P.erosion>0,
@@ -8294,7 +8319,7 @@ GameEngine.buttons.push([()=>typeof GpuTest!=='undefined'&&GpuTest.running?'GPU 
    geometry this is an upper bound (a phone's tile GPU drops most of those), for see-through draws it is the real cost.
    Off-screen draws are not counted: a draw whose viewport is not the screen's shape (shadow maps, sky cube faces, bakes) is left out.
    Shown over the picture as a heat map: 1 blue, 2 cyan, 4 green, 8 yellow, 16 red, 32 and more white. The Report gets the mean and the worst pixel.
-   Programs not made with geProgram (the FX Lab library's own) are not counted. Command: overdraw [off|see|all].
+   Programs not made with geProgram are not counted, except the cloud layer's (CloudSurf.prog wraps its shaders too, v175). Command: overdraw [off|see|all].
    ===================================================================== */
 class OverdrawView extends PESystem { static key='overdraw'; static needs=[];
   constructor(){ super('renderer.overdraw',{label:'Overdraw view: how many times each pixel is shaded (debug)',file:'renderer/pe_overdraw.js',groups:['Lens (engine)']}); this.mode=0; this.fb=null; this.tex=null; this.W=0; this.H=0; this.frame=-1; this.inDup=false; this.stat=null; this.locs=new WeakMap(); }
@@ -8628,6 +8653,7 @@ const Deferred=Predator.make(DeferredLights); /* deferred lights: normal and col
 const SndWorld=Predator.make(SoundWorld);   /* what the world sounds like: ambience, engines, footsteps, life, thunder */
 const Prewarm=Predator.make(ShaderPrewarm);  /* shader feature copies compiled ahead, in parallel: no hitch when a feature turns on */
 const Costs=Predator.make(CostFinder);       /* what each feature costs on this device, measured by switching it off for a moment */
+const Wind=Predator.make(WindField);    /* one global wind: clouds, weather, sea and plants (v175) */
 const GpuTest=Predator.make(GpuSpeedTest);    /* WebGL2 against WebGPU on this device, before any port (v149) */
 const Overdraw=Predator.make(OverdrawView);    /* heat map of how many times each pixel is shaded (v174) */
 const Ssao=Predator.make(SsaoSystem);        /* screen-space ambient occlusion (High tier and up) */

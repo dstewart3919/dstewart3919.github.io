@@ -80,6 +80,15 @@ core: the part of  that belongs to this system
 - `report()` 
 - `line()` 
 
+## `pe_wind.js` (2 KB)
+core: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `tick(dt,t,P)` 
+- `cloudOwn(t)` 
+- `line()` — the old fixed drift, kept as an option
+
 ## `pe_switches.js` (3 KB)
 system on / off switches (sysView), the sky colour controls
 

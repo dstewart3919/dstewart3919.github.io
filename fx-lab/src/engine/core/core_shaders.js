@@ -3,7 +3,7 @@ let GE_VF='';
 const GE_NOCACHE={uMode:1};
 /* v174: every engine fragment shader gets a hidden switch for the overdraw view (renderer/pe_overdraw.js): with uGE_OD set, the shader runs as it is (discards
    included) and then writes one count instead of its colour. A uniform branch at the very end: free when off. */
-function geODWrap(fs){ if(typeof fs!=='string'||!/void\s+main\s*\(\s*\)/.test(fs)) return fs; const m=fs.match(/layout\s*\(\s*location\s*=\s*0\s*\)\s*out\s+(?:(?:highp|mediump|lowp)\s+)?vec4\s+(\w+)/)||fs.match(/\bout\s+(?:(?:highp|mediump|lowp)\s+)?vec4\s+(\w+)\s*;/);
+function geODWrap(fs){ if(typeof fs!=='string'||fs.includes('uGE_OD')||!/void\s+main\s*\(\s*\)/.test(fs)) return fs; const m=fs.match(/layout\s*\(\s*location\s*=\s*0\s*\)\s*out\s+(?:(?:highp|mediump|lowp)\s+)?vec4\s+(\w+)/)||fs.match(/\bout\s+(?:(?:highp|mediump|lowp)\s+)?vec4\s+(\w+)\s*;/);
   if(!m) return fs; return fs.replace(/void\s+main\s*\(\s*\)/,'void main_od()')+`\nuniform float uGE_OD;\nvoid main(){ main_od(); if(uGE_OD>.5) ${m[1]}=vec4(1./255.); }`; }
 function geProgram(fs,vs){ fs=geODWrap(fs); const P=vs===undefined?program(fs):program(fs,vs); P._src=[fs,vs===undefined?VS:vs]; P.cache={'':{p:P.p,u:P.u}}; P.vf=''; return P; }
 /* a program's variant key keeps only the flags its own source mentions, so turning a feature on recompiles just the programs that use it */

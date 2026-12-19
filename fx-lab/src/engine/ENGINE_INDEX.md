@@ -226,6 +226,15 @@ Top-level names: `PE_WORKER_BOOT`
 - `report()` 
 - `line()` 
 
+## `engine/core/pe_wind.js` — 2 KB
+core: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `tick(dt,t,P)` 
+- `cloudOwn(t)` 
+- `line()` — the old fixed drift, kept as an option
+
 ## `engine/collision/pe_spatial.js` — 3 KB
 the one shared spatial index (SpatialIndex): layers of boxes with a tree each; frustum, box, ray and masked queries
 

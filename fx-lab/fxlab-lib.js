@@ -348974,7 +348974,7 @@ const CloudSurf={
     ['vec3 Ls = alb/PI*(','alb *= uGroundTint; vec3 Ls = alb/PI*(',0], ['vec3 gLand = alb/PI*(','alb *= uGroundTint; vec3 gLand = alb/PI*(',0],
     ['col = col*c.a + c.rgb;','col = col*c.a + c.rgb*uCloudTint + uFlashC*(1. - c.a)*(exp(-dot(vUv - uFlashP, vUv - uFlashP)*16.) + .12*exp(-dot(vUv - uFlashP, vUv - uFlashP)*2.));',0] ],
   patch(fs){ for(const [a,b,all] of this.PATCHES){ if(fs.includes(a)) fs=all?fs.replace(a,b):fs.split(a).join(b); } return fs; },
-  prog(fs){ fs=this.patch(fs); const G=this.G, p=gl.createProgram(); gl.attachShader(p,this.sh(gl.VERTEX_SHADER,G.VS)); gl.attachShader(p,this.sh(gl.FRAGMENT_SHADER,fs)); gl.linkProgram(p);
+  prog(fs){ fs=this.patch(fs); if(typeof geODWrap==='function') fs=geODWrap(fs);   /* v175: counted by the engine's overdraw view */ const G=this.G, p=gl.createProgram(); gl.attachShader(p,this.sh(gl.VERTEX_SHADER,G.VS)); gl.attachShader(p,this.sh(gl.FRAGMENT_SHADER,fs)); gl.linkProgram(p);
     if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw new Error('Cloud Surfing link: '+gl.getProgramInfoLog(p));
     const u={}, n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS); for(let i=0;i<n;i++){ const nm=gl.getActiveUniform(p,i).name.replace('[0]',''); u[nm]=gl.getUniformLocation(p,nm); } return {p,u}; },
   tex2D(w,h,ifmt,fmt,type,filter,wrap){ const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); gl.texImage2D(gl.TEXTURE_2D,0,ifmt,w,h,0,fmt,type,null);
