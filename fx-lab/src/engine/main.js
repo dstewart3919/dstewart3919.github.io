@@ -29,6 +29,7 @@ const SndWorld=Predator.make(SoundWorld);   /* what the world sounds like: ambie
 const Prewarm=Predator.make(ShaderPrewarm);  /* shader feature copies compiled ahead, in parallel: no hitch when a feature turns on */
 const Costs=Predator.make(CostFinder);       /* what each feature costs on this device, measured by switching it off for a moment */
 const GpuTest=Predator.make(GpuSpeedTest);    /* WebGL2 against WebGPU on this device, before any port (v149) */
+const Overdraw=Predator.make(OverdrawView);    /* heat map of how many times each pixel is shaded (v174) */
 const Ssao=Predator.make(SsaoSystem);        /* screen-space ambient occlusion (High tier and up) */
 const FallLensFx=Predator.make(FallLens);     /* water running over the lens inside a waterfall (v143) */
 const EPost=Predator.make(EnginePost);        /* the engine's own post chain (was the page's) */

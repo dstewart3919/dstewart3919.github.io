@@ -20,10 +20,10 @@ Top-level names: `GE_CARS`, `GE_IO`, `GE_LAYERS`, `GE_N`, `GE_NL`, `GE_OBJ`, `GE
 core: the part of  that belongs to this system
 
 
-## `engine/core/core_shaders.js` — 20 KB
+## `engine/core/core_shaders.js` — 22 KB
 core: the part of  that belongs to this system
 
-Top-level names: `GE_BEND`, `GE_BROAD`, `GE_CAUS`, `GE_CEL`, `GE_COMMON`, `GE_CONIFERS`, `GE_FLARES`, `GE_GOBOS`, `GE_GRID`, `GE_HEAD`, `GE_LAMP_GLSL`, `GE_LAMP_MAX`, `GE_NOCACHE`, `GE_NOISE_T`, `GE_ORB_SHAPES`, `GE_POM`, `GE_PRINT_RES`, `GE_PVS`, `GE_SEAS`, `GE_SEASUN`, `GE_SHAFTS`, `GE_SPOTS`, `GE_SPOT_GLSL`, `GE_UW`, `GE_WAVES`
+Top-level names: `GE_BEND`, `GE_BROAD`, `GE_CAUS`, `GE_CEL`, `GE_COMMON`, `GE_CONIFERS`, `GE_FLARES`, `GE_GOBOS`, `GE_GRID`, `GE_HALF_GROUPS`, `GE_HEAD`, `GE_LAMP_GLSL`, `GE_LAMP_MAX`, `GE_NOCACHE`, `GE_NOISE_T`, `GE_ORB_SHAPES`, `GE_POM`, `GE_PRINT_RES`, `GE_PVS`, `GE_SEAS`, `GE_SEASUN`, `GE_SHAFTS`, `GE_SPOTS`, `GE_SPOT_GLSL`, `GE_UW`, `GE_WAVES`
 
 - `if(P._src)` 
 - `for(const k in uni)` 
@@ -1319,6 +1319,17 @@ Top-level names: `GPT_GLSL`, `GPT_WGSL`
 - `line()` 
 - `line1()` 
 
+## `engine/renderer/pe_overdraw.js` — 8 KB
+renderer: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `free()` 
+- `target()` 
+- `dup(draw)` 
+- `show(X)` 
+- `line()` 
+
 ## `engine/renderer/pe_post.js` — 9 KB
 renderer: the part of  that belongs to this system
 
@@ -1370,10 +1381,10 @@ core: the part of  that belongs to this system
 - `parse(line)` 
 - `report()` 
 
-## `engine/main.js` — 6 KB
+## `engine/main.js` — 7 KB
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 
-Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Cmd`, `Costs`, `Deferred`, `EPost`, `Entities`, `Events`, `FallLensFx`, `Fauna`, `FrameSys`, `FrameT`, `FxSys`, `GLS`, `GpuTest`, `Grade`, `GuiSys`, `Input`, `Lamps`, `Lens`, `LightMgr`, `Lights`, `Models`, `OcSurf`, `PELog`, `PhysicsSys`, `Planet`, `Plants`, `PlayerSys`, `Prewarm`, `Prints`, `Props`, `RenderSys`, `RoadSys`, `Sea`, `SeaSprayFx`
+Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Cmd`, `Costs`, `Deferred`, `EPost`, `Entities`, `Events`, `FallLensFx`, `Fauna`, `FrameSys`, `FrameT`, `FxSys`, `GLS`, `GpuTest`, `Grade`, `GuiSys`, `Input`, `Lamps`, `Lens`, `LightMgr`, `Lights`, `Models`, `OcSurf`, `Overdraw`, `PELog`, `PhysicsSys`, `Planet`, `Plants`, `PlayerSys`, `Prewarm`, `Prints`, `Props`, `RenderSys`, `RoadSys`, `Sea`
 
 
 ## `new_effects68.js` — 7 KB

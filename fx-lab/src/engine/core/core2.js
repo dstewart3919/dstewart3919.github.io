@@ -10,7 +10,7 @@ const GameEngine={
     ['Random plants',()=>{ state.game_engine.fx.plantSeed=1+Math.floor(Math.random()*998); }], ['Import map',()=>GameEngine.importMap(state.game_engine.fx)], ['Export map',()=>GameEngine.exportMap(state.game_engine.fx)] ],
   init(){ const N=GE_N;
     /* every core shader program, built from the systems' own shader files (GE_PROG.<name>, filled by <system>/shaders.js) in this order */
-    this.p={}; for(const k of ['flux','depth','act','shore','skyGen','bgCube','bgTex','final','csBake','road','tDepth','terrain','water','pBake','pSprite','pDepth','plant']) this.p[k]=GE_PROG[k]();
+    this.p={}; for(const k of ['flux','depth','act','shore','skyGen','bgCube','bgTex','final','csBake','road','tDepth','terrain','water','pBake','pSprite','pDepth','plant']) { this.p[k]=GE_PROG[k](); this.p[k]._tag=k; }
     this.veg={sets:[],queue:[],total:0,sig:'',tex:{},cnt:[0,0,0,0,0,0]}; this.tx={res:0,sig:[],queue:[],tile:[],depth:[],fix:[]};
     this.T=fbo(N,N,{fmt:FULL,filter:gl.LINEAR}); this.W=dfbo(N,N,{fmt:FULL,filter:gl.LINEAR}); this.Fl=dfbo(N,N,{fmt:FULL,filter:gl.NEAREST}); this.Sh=dfbo(N,N,{filter:gl.LINEAR});
     this.A1=fbo(16,16,{fmt:FULL,filter:gl.NEAREST}); this.A2=fbo(1,1,{fmt:FULL,filter:gl.NEAREST});

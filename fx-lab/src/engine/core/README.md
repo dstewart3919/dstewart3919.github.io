@@ -14,7 +14,7 @@ core: the part of  that belongs to this system
 core: the part of  that belongs to this system
 
 
-## `core_shaders.js` (20 KB)
+## `core_shaders.js` (22 KB)
 core: the part of  that belongs to this system
 
 - `if(P._src)` 
@@ -132,6 +132,6 @@ core: the part of  that belongs to this system
 - `parse(line)` 
 - `report()` 
 
-## `main.js` (6 KB)
+## `main.js` (7 KB)
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 

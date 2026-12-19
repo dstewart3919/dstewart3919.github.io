@@ -106,6 +106,17 @@ renderer: the part of  that belongs to this system
 - `line()` 
 - `line1()` 
 
+## `pe_overdraw.js` (8 KB)
+renderer: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `free()` 
+- `target()` 
+- `dup(draw)` 
+- `show(X)` 
+- `line()` 
+
 ## `pe_post.js` (9 KB)
 renderer: the part of  that belongs to this system
 
