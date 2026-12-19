@@ -13,8 +13,10 @@ const GE_ORBCTL={
   'Volumetric light (simple, core through a cage)':{ vlGlow:[1.6,0,5,.05,'Light: core brightness'], vlOpen:[.5,0,1,.01,'Light: cage openness'], vlShaft:[.45,0,3,.05,'Light: shaft strength'], vlLen:[.7,.1,1.5,.05,'Light: shaft length'] },
   'Dissolve (burn to ash)':{ dsSpeed:[.6,.05,3,.01,'Dissolve: speed'], dsNoise:[2.5,.3,10,.05,'Dissolve: noise scale'], dsGlow:[1.8,0,12,.1,'Dissolve: edge glow'], dsMode:[0,0,4,1,'Dissolve: from (0 top, 1 bottom, 2 centre, 3 windward, 4 organic)'] },   /* v166 */
   'Dissolve (simple, burn to ash)':{ dsSpeed:[.06,.01,.3,.005,'Dissolve: cycles per second'], dsEdge:[.06,.01,.2,.005,'Dissolve: burning edge width'] },
-  'Plasma globe':{ pgSharp:[1.8,.3,5,.05,'Plasma: filament sharpness'] },
-  'Bolt (lightning in glass)':{ btEvery:[4,1,12,.5,'Bolt: strike every (s)'] },
+  'Plasma globe':{ plStorm:[.2,0,1,.01,'Plasma: storm'], plHalo:[1,.2,3,.01,'Plasma: halo'], plCore:[1,.3,3,.01,'Plasma: core width'], plBright:[1,.2,3,.01,'Plasma: brightness'] },   /* v172 */
+  'Plasma globe (simple)':{ pgSharp:[1.8,.3,5,.05,'Plasma: filament sharpness'] },
+  'Bolt (lightning in glass)':{ btChange:[12,5,60,1,'Bolt: change every (s)'], btIor:[1.5,1.1,2,.01,'Bolt: refraction'], btDens:[.5,0,1,.01,'Bolt: figure density'], btLamp:[.6,0,1,.01,'Bolt: lamp'] },   /* v172 */
+  'Bolt (simple, lightning in glass)':{ btEvery:[4,1,12,.5,'Bolt: strike every (s)'] },
   'Glass caustics (morphing)':{ gsCycle:[1,.1,4,.05,'Glass: morph speed'], gsIor:[1.45,1,2.2,.005,'Glass: index of refraction'], gsDisp:[.03,0,.12,.002,'Glass: dispersion'], gsAbs:[2.2,0,8,.05,'Glass: colour depth'] },   /* v167 */
   'Glow cube (popping tiles)':{ gcThr:[.56,.3,.8,.005,'Glow cube: threshold'], gcSpd:[.25,0,2,.01,'Glow cube: drift speed'], gcGlow:[5,0,15,.1,'Glow cube: glow'], gcFreq:[1.1,.2,4,.01,'Glow cube: cluster scale'] },   /* v167 */
   'Glow cube (simple, popping tiles)':{ gcPop:[.6,.3,.9,.01,'Glow cube: how few tiles pop'] },
