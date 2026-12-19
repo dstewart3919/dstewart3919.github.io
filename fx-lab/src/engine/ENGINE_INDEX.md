@@ -529,13 +529,13 @@ Top-level names: `GE_CL_PAL`, `GE_FOS_GLSL`, `GE_ORBFX_OFF`
 
 - `for(let g=0;g<o.gens;g++)` 
 
-## `engine/effects/orbfx_list.js` — 70 KB
+## `engine/effects/orbfx_list.js` — 76 KB
 effects: the part of  that belongs to this system
 
 Top-level names: `GE_ORBFX`
 
 
-## `engine/effects/orbfx_system.js` — 21 KB
+## `engine/effects/orbfx_system.js` — 22 KB
 effects: the part of  that belongs to this system
 
 Top-level names: `GE_ORBCTL`

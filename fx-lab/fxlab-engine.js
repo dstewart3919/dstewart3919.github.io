@@ -935,7 +935,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='169';   /* stamped by tools/release.py */
+const PE_VERSION='170';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -2833,23 +2833,44 @@ const GE_ORBFX=[
         float dsh=step(abs(fract(th/6.2832*floor((ri+1.)*11.))-.5),.3), bnd=1.-smoothstep(.2,.25,abs(rf-.5)), th2=h31(vec3(ri*1.37+3.1,1.,1.)), trk=th2<.35?0.:th2<.75?.6:2.;
         float rings=bnd*mix(trk,1.,dsh)*smoothstep(.12,.3,rr)*.45*.6;   /* the bowl of dashed rings, each turning its own way, each with its own track */
         gLit=.25; gEm=(holo*.8+wl(lam+ri*3.)*rings)*zone*uK.z+foil*.08; return vec4(vec3(.03,.03,.035),1.); }` },
-  { name:'Melt (glossy drips)', from:'Melt (Codevember)', blend:'opaque', glsl:`
-      float sm(float e,float x){ return smoothstep(e-.012,e+.012,x); }
-      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ float a=atan(p.z,p.x)*14./6.2832, id=floor(a), fk=fract(a)-.5, y0=.3+.12*noise(vec3(p.xz*2.,1.)), r1=h31(vec3(id,1.,7.)), r2=h31(vec3(id,2.,7.));
-        float tip=y0-(.25+.9*r1)*(.55+.45*sin(t*uK.x*(.4+r2)+r2*6.)), w=.2*(.6+.4*r2)*mix(1.,.45,clamp((y0-p.y)/max(y0-tip,.01),0.,1.));   /* drips run down from the coat, thinning, with a bead at the tip */
-        float drip=sm(abs(fk),w)*sm(tip,p.y)*sm(p.y,y0), bead=1.-sm(w*1.4+.04,length(vec2(fk*1.3,(p.y-tip)*2.2))), cov=max(max(sm(y0,p.y),drip),bead);
-        vec3 R=reflect(V,n); float F=.04+.96*fres(n,V,5.); gLit=1.; gEm=(skyC(R,.4)*mix(.25,1.,F)+uSunC*pow(max(dot(R,uSunL),0.),200.)*2.)*cov*.8;
-        return vec4(mix(vec3(.16,.15,.14)*(.7+.3*fbm(p*8.,3)),vec3(.85,.18,.3)*(.75+.25*fbm(p*3.+t*.1,2)),cov),1.); }` },
-  { name:'Tension (clinging water)', from:'Tension (Codevember)', blend:'opaque', glsl:`
+  { name:'Melt (glossy drips)', from:'Melt (Codevember #3)', blend:'opaque', glsl:`
+      /* ported from Melt (new_effects50): blobs of the body's own finish seep out, grow, sag and run downhill, leaving a wet trail behind that narrows toward its tail;
+         film thickness bends the surface and wets it (rougher dry, glossier wet); finishes Lacquer (default), Blueberry, Candy, Mercury, Wax as the sketch defines them
+         (colour, dry and wet roughness, metal, specular). The sketch simulates the blobs on the CPU; here up to 46 blobs move by formula, each restarting at its own time.
+         uK: amount, viscosity, drip length, finish (0-4) */
+      const vec3 mlC[5]=vec3[5](vec3(0.0033,0.0033,0.0037),vec3(0.0284,0.1144,0.3419),vec3(0.1946,0.0030,0.0060),vec3(0.6584,0.6584,0.6724),vec3(0.6724,0.5395,0.3325));
+      const vec4 mlF[5]=vec4[5](vec4(0.06,0.03,0,1.3),vec4(0.38,0.06,0,1.1),vec4(0.08,0.03,0,1.3),vec4(0.05,0.035,1,1),vec4(0.5,0.12,0,0.9));
+      vec3 mlDir(float k,float c){ return normalize(vec3(h31(vec3(k,c,1.))*2.-1.,h31(vec3(k,c,2.))*1.7-.7,h31(vec3(k,c,3.))*2.-1.)); }
+      float mlArc(vec3 q,vec3 a,vec3 b,out float u){ vec3 ab=b-a; float l2=max(dot(ab,ab),1e-6); u=clamp(dot(q-a,ab)/l2,0.,1.); vec3 c=normalize(a+ab*u); return length(q-c); }
+      float mlH(vec3 q,float T){ float h=0.; int nb=int(6.+uK.x*40.);
+        for(int k=0;k<46;k++){ if(k>=nb) break; float fk=float(k), per=9.+6.*h31(vec3(fk,9.,9.)), tk=T+h31(vec3(fk,8.,8.))*per, c=floor(tk/per), ag=fract(tk/per);
+          vec3 s0=mlDir(fk,c); float run=smoothstep(.15,1.,ag)*(.25+1.1*uK.z)*(1.15-uK.y), ang=min(run,acos(clamp(-s0.y,-1.,1.))-.05);
+          vec3 ax=normalize(cross(s0,vec3(0.,-1.,0.))+1e-4), s1=s0*cos(ang)+cross(ax,s0)*sin(ang);   /* rolled downhill along its great circle */
+          float r=(.07+.14*sqrt(smoothstep(0.,.3,ag)))*(.7+.6*h31(vec3(fk,4.,4.))), fade=1.-smoothstep(.85,1.,ag);
+          float db=length(q-s1); h=max(h,sqrt(max(1.-db*db/(r*r),0.))*r*.55*fade);   /* the blob, a dome */
+          float u, dt=mlArc(q,s0,s1,u), th=r*.35*(.35+.65*u), hw=r*.8*sqrt(.35+.65*u); h=max(h,sqrt(max(1.-dt*dt/(hw*hw),0.))*th*fade); }   /* its trail, thinner toward the tail */
+        return max(h,0.); }
+      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 q=normalize(p); float h=mlH(q,t); vec3 ln=toL(n), ta=normalize(cross(ln,vec3(.31,1.,.17))), tb=cross(ln,ta); float e=.012;
+        vec2 g=vec2(mlH(normalize(q+ta*e),t)-h,mlH(normalize(q+tb*e),t)-h)/e;
+        vec3 nl=normalize(ln-(ta*g.x+tb*g.y)*1.6), nw=n+2.*cross(uQ.xyz,cross(uQ.xyz,nl-ln)+uQ.w*(nl-ln));   /* the film bends the surface */
+        nw=normalize(nw); int fi=int(clamp(uK.w,0.,4.)+.5); vec3 bc=mlC[fi]; vec4 bf=mlF[fi]; float wet=smoothstep(0.,.006,h), rg=mix(bf.x,bf.y,wet)+.05*(noise(p*30.)-.5)*(1.-.6*wet);
+        vec3 R=reflect(V,nw); float F0=mix(.04*bf.w,1.,bf.z), F=F0+(1.-F0)*pow(1.-max(dot(nw,-V),0.),5.); vec3 sc=mix(vec3(1.),bc,bf.z);
+        float men=smoothstep(0.,.003,h)*(1.-smoothstep(.003,.018,h));   /* the meniscus where the film meets the dry body */
+        F=min(F+men*.35,1.); bc*=1.-men*.45; int cc; float sh=geShadow(vW,nw,cc);
+        vec3 dif=bc*(1.-F)*(1.-bf.z)*(uSunC*max(dot(nw,uSunL),0.)*sh+geSpot(vW,nw)+mix(uAmbG,uAmbS,nw.y*.5+.5));   /* lit with the bent normal, so the blobs show */
+        gLit=0.; gEm=(dif+skyC(R,rg*8.)*F*sc+uSunC*pow(max(dot(R,uSunL),0.),mix(900.,20.,rg))*F*sc*3.*sh)/(1.+uDayB*dot(uAmbS,vec3(.2126,.7152,.0722))); return vec4(0.,0.,0.,1.); }` },
+  { name:'Tension (clinging water)', from:'Tension (Codevember #14): water film, IOR, striped plastic finish, taps', blend:'opaque', glsl:`
       vec3 ry(vec3 q,float a){ float c=cos(a), s=sin(a); return vec3(c*q.x+s*q.z,q.y,-s*q.x+c*q.z); }
       float box(vec3 q){ vec3 b=abs(q)-vec3(.4); return length(max(b,0.))+min(max(b.x,max(b.y,b.z)),0.)-.08; }   /* the floating object inside the water */
-      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ float k=floor(t/3.), ag=fract(t/3.)*3.; vec3 tp=normalize(vec3(sin(k*12.9),cos(k*7.3),sin(k*4.1)));   /* a tap every 3 s rings the water */
+      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ float tper=10./max(uK.z,.1), k=floor(t/tper), ag=fract(t/tper)*tper;   /* random taps: the sketch's 2.5 per 10 s */ vec3 tp=normalize(vec3(sin(k*12.9),cos(k*7.3),sin(k*4.1)));   /* a tap every 3 s rings the water */
         float d=acos(clamp(dot(normalize(p),tp),-1.,1.)), rip=sin(d*28.-ag*9.)*exp(-ag*1.2*uK.x)*exp(-d*1.5); vec3 ln=toL(n); ln=normalize(ln+rip*.15*normalize(cross(ln,vec3(.3,1.,.2))));
-        vec3 rr=refract(toL(V),ln,.75), q=p; float tt=0., an=t*.2; bool hit=false;
+        vec3 rr=refract(toL(V),ln,1./uK.y), q=p;   /* the water's IOR (sketch 1.2) */ float tt=0., an=t*.2; bool hit=false;
         for(int i=0;i<28;i++){ q=p+rr*tt; float sd=box(ry(q,an)); if(sd<.003){ hit=true; break; } tt+=sd; if(tt>2.2) break; }
         vec3 L=toL(uSunL), inner=skyC(rr,1.)*vec3(.7,.85,.9);
         if(hit){ vec2 e=vec2(.003,0.); vec3 on=normalize(vec3(box(ry(q+e.xyy,an))-box(ry(q-e.xyy,an)),box(ry(q+e.yxy,an))-box(ry(q-e.yxy,an)),box(ry(q+e.yyx,an))-box(ry(q-e.yyx,an))));
-          inner=vec3(.9,.45,.12)*(uSunC*max(dot(on,L),0.)*.8+uAmbS*.6)*vec3(.75,.9,.95); }   /* seen through the water, tinted */
+          vec3 oq=ry(q,an); float sw=1.-smoothstep(-.03,.03,abs(fract(oq.y*6.*.5)-.5)-.25);   /* Striped plastic: square(s.y/2), #f2efe8 and #1d4f8f */
+          vec3 alb=mix(vec3(.887,.862,.807),vec3(.012,.078,.275),sw); vec3 hv=normalize(L-rr);
+          inner=(alb*(uSunC*max(dot(on,L),0.)*.8+uAmbS*.6)+uSunC*pow(max(dot(on,hv),0.),40.)*.15)*vec3(.85,.93,.97); }   /* seen through the water, a little tinted */   /* seen through the water, tinted */
         float F=.03+.97*fres(n,V,5.); gLit=0.; gEm=mix(inner,skyC(reflect(V,n),0.),F)+vec3(.8,.9,1.)*max(rip,0.)*.3+uSunC*pow(max(dot(reflect(V,n),uSunL),0.),300.)*3.; return vec4(0.,0.,0.,1.); }` },
   { name:'Neural sphere (firing nodes)', from:'Neural Sphere', blend:'opaque', twoSided:true, glsl:`
       vec3 toW(vec3 v){ return v+2.*cross(uQ.xyz,cross(uQ.xyz,v)+uQ.w*v); }
@@ -2971,6 +2992,24 @@ const GE_ORBFX=[
           float on=smoothstep(.012,-.004,g); holo+=wl(lam+float(k)*22.)*on*(1.-float(k)*.25); h+=on; }
         float rings=.25+.25*sin(length(uv*vec2(.62,1.))*90.+ang*30.);
         gLit=.25; gEm=(holo*1.6+wl(lam-40.)*rings*.25)*zone*uK.z+foil*.08; return vec4(vec3(.03,.03,.035),1.); }` },
+  { name:'Melt (simple, glossy drips)', from:'Melt (Codevember)', blend:'opaque', glsl:`
+      float sm(float e,float x){ return smoothstep(e-.012,e+.012,x); }
+      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ float a=atan(p.z,p.x)*14./6.2832, id=floor(a), fk=fract(a)-.5, y0=.3+.12*noise(vec3(p.xz*2.,1.)), r1=h31(vec3(id,1.,7.)), r2=h31(vec3(id,2.,7.));
+        float tip=y0-(.25+.9*r1)*(.55+.45*sin(t*uK.x*(.4+r2)+r2*6.)), w=.2*(.6+.4*r2)*mix(1.,.45,clamp((y0-p.y)/max(y0-tip,.01),0.,1.));   /* drips run down from the coat, thinning, with a bead at the tip */
+        float drip=sm(abs(fk),w)*sm(tip,p.y)*sm(p.y,y0), bead=1.-sm(w*1.4+.04,length(vec2(fk*1.3,(p.y-tip)*2.2))), cov=max(max(sm(y0,p.y),drip),bead);
+        vec3 R=reflect(V,n); float F=.04+.96*fres(n,V,5.); gLit=1.; gEm=(skyC(R,.4)*mix(.25,1.,F)+uSunC*pow(max(dot(R,uSunL),0.),200.)*2.)*cov*.8;
+        return vec4(mix(vec3(.16,.15,.14)*(.7+.3*fbm(p*8.,3)),vec3(.85,.18,.3)*(.75+.25*fbm(p*3.+t*.1,2)),cov),1.); }` },
+  { name:'Tension (simple, clinging water)', from:'Tension (Codevember)', blend:'opaque', glsl:`
+      vec3 ry(vec3 q,float a){ float c=cos(a), s=sin(a); return vec3(c*q.x+s*q.z,q.y,-s*q.x+c*q.z); }
+      float box(vec3 q){ vec3 b=abs(q)-vec3(.4); return length(max(b,0.))+min(max(b.x,max(b.y,b.z)),0.)-.08; }   /* the floating object inside the water */
+      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ float k=floor(t/3.), ag=fract(t/3.)*3.; vec3 tp=normalize(vec3(sin(k*12.9),cos(k*7.3),sin(k*4.1)));   /* a tap every 3 s rings the water */
+        float d=acos(clamp(dot(normalize(p),tp),-1.,1.)), rip=sin(d*28.-ag*9.)*exp(-ag*1.2*uK.x)*exp(-d*1.5); vec3 ln=toL(n); ln=normalize(ln+rip*.15*normalize(cross(ln,vec3(.3,1.,.2))));
+        vec3 rr=refract(toL(V),ln,.75), q=p; float tt=0., an=t*.2; bool hit=false;
+        for(int i=0;i<28;i++){ q=p+rr*tt; float sd=box(ry(q,an)); if(sd<.003){ hit=true; break; } tt+=sd; if(tt>2.2) break; }
+        vec3 L=toL(uSunL), inner=skyC(rr,1.)*vec3(.7,.85,.9);
+        if(hit){ vec2 e=vec2(.003,0.); vec3 on=normalize(vec3(box(ry(q+e.xyy,an))-box(ry(q-e.xyy,an)),box(ry(q+e.yxy,an))-box(ry(q-e.yxy,an)),box(ry(q+e.yyx,an))-box(ry(q-e.yyx,an))));
+          inner=vec3(.9,.45,.12)*(uSunC*max(dot(on,L),0.)*.8+uAmbS*.6)*vec3(.75,.9,.95); }   /* seen through the water, tinted */
+        float F=.03+.97*fres(n,V,5.); gLit=0.; gEm=mix(inner,skyC(reflect(V,n),0.),F)+vec3(.8,.9,1.)*max(rip,0.)*.3+uSunC*pow(max(dot(reflect(V,n),uSunL),0.),300.)*3.; return vec4(0.,0.,0.,1.); }` },
 ];
 /* each effect's own controls (after the original examples): shown in the panel only while that effect is on; up to four, passed as uK */
 
@@ -3007,8 +3046,10 @@ const GE_ORBCTL={
   'Fibonacci strands (simple, torus)':{ fbCount:[1,.5,2,.05,'Fibonacci: strand count (\u00d7)'] },
   'Mirage card (holographic foil)':{ mgNm:[575,500,640,1,'Mirage: hologram colour (nm)'], mgBorder:[.06,.02,.2,.005,'Mirage: border'], mgBright:[1,.2,2,.05,'Mirage: brightness'] },   /* v169: Bragg replay colour */
   'Mirage card (simple, holographic foil)':{ mgNm:[575,500,640,1,'Mirage: hologram colour (nm)'], mgBorder:[.08,.02,.2,.005,'Mirage: border'], mgBright:[1,.2,2,.05,'Mirage: brightness'] },
-  'Melt (glossy drips)':{ mtSpeed:[1,0,4,.05,'Melt: drip speed'] },
-  'Tension (clinging water)':{ tnDamp:[1,.2,3,.05,'Tension: how fast the ringing settles'] },
+  'Melt (glossy drips)':{ mlAmount:[.4,0,1,.01,'Melt: amount'], mlVisc:[.5,0,1,.01,'Melt: viscosity'], mlDrip:[.5,0,1,.01,'Melt: drip length'], mlFinish:[0,0,4,1,'Melt: finish (0 lacquer, 1 blueberry, 2 candy, 3 mercury, 4 wax)'] },   /* v170 */
+  'Melt (simple, glossy drips)':{ mtSpeed:[1,0,4,.05,'Melt: drip speed'] },
+  'Tension (clinging water)':{ tnDamp:[1,.2,3,.05,'Tension: how fast the ringing settles'], tnIor:[1.2,1,2,.01,'Tension: water IOR'], tnTaps:[2.5,0,8,.1,'Tension: random taps (per 10 s)'] },   /* v170 */
+  'Tension (simple, clinging water)':{ tnDamp:[1,.2,3,.05,'Tension: how fast the ringing settles'] },
   'Pigment clouds':{ pgDens:[.5,0,1.5,.01,'Pigment: density'], pgFlow:[1,0,4,.05,'Pigment: flow speed'], pgShadow:[1,0,1,.01,'Pigment: shadow'], pgBright:[1,0,3,.05,'Pigment: brightness'] },   /* v166 */
   'Pigment clouds (simple)':{ pcDens:[.28,0,.6,.01,'Pigment: thinness'] } };
 { const G=GameEngine.schema['Effect object'];

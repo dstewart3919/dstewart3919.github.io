@@ -31,8 +31,10 @@ const GE_ORBCTL={
   'Fibonacci strands (simple, torus)':{ fbCount:[1,.5,2,.05,'Fibonacci: strand count (\u00d7)'] },
   'Mirage card (holographic foil)':{ mgNm:[575,500,640,1,'Mirage: hologram colour (nm)'], mgBorder:[.06,.02,.2,.005,'Mirage: border'], mgBright:[1,.2,2,.05,'Mirage: brightness'] },   /* v169: Bragg replay colour */
   'Mirage card (simple, holographic foil)':{ mgNm:[575,500,640,1,'Mirage: hologram colour (nm)'], mgBorder:[.08,.02,.2,.005,'Mirage: border'], mgBright:[1,.2,2,.05,'Mirage: brightness'] },
-  'Melt (glossy drips)':{ mtSpeed:[1,0,4,.05,'Melt: drip speed'] },
-  'Tension (clinging water)':{ tnDamp:[1,.2,3,.05,'Tension: how fast the ringing settles'] },
+  'Melt (glossy drips)':{ mlAmount:[.4,0,1,.01,'Melt: amount'], mlVisc:[.5,0,1,.01,'Melt: viscosity'], mlDrip:[.5,0,1,.01,'Melt: drip length'], mlFinish:[0,0,4,1,'Melt: finish (0 lacquer, 1 blueberry, 2 candy, 3 mercury, 4 wax)'] },   /* v170 */
+  'Melt (simple, glossy drips)':{ mtSpeed:[1,0,4,.05,'Melt: drip speed'] },
+  'Tension (clinging water)':{ tnDamp:[1,.2,3,.05,'Tension: how fast the ringing settles'], tnIor:[1.2,1,2,.01,'Tension: water IOR'], tnTaps:[2.5,0,8,.1,'Tension: random taps (per 10 s)'] },   /* v170 */
+  'Tension (simple, clinging water)':{ tnDamp:[1,.2,3,.05,'Tension: how fast the ringing settles'] },
   'Pigment clouds':{ pgDens:[.5,0,1.5,.01,'Pigment: density'], pgFlow:[1,0,4,.05,'Pigment: flow speed'], pgShadow:[1,0,1,.01,'Pigment: shadow'], pgBright:[1,0,3,.05,'Pigment: brightness'] },   /* v166 */
   'Pigment clouds (simple)':{ pcDens:[.28,0,.6,.01,'Pigment: thinness'] } };
 { const G=GameEngine.schema['Effect object'];
