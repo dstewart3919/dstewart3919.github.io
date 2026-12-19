@@ -935,7 +935,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='163';   /* stamped by tools/release.py */
+const PE_VERSION='164';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -2520,13 +2520,70 @@ const GE_ORBFX=[
         vec3 b=vor(lvTurn(p,fa*1.4)*9.); float ph=fract(t*.45+b.z*7.), br=.12+.25*ph;
         em+=lvRamp(1.)*(smoothstep(br,br-.05,b.x)*step(ph,.9)*(1.-crust)*.6+exp(-pow((b.x-br-.04)/.02,2.))*step(.9,ph)*2.)*heat*T;   /* bubbles swell, then pop in a bright ring */
         gLit=solid; gEm=em*.7; return vec4(plate,1.); }` },
-  { name:'Reflect (glossy gradient)', from:'Reflect (Codevember 2022)', blend:'opaque', glsl:`
-      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 R=reflect(V,n); float g=toL(n).y*.5+.5; vec3 pal=mix(vec3(.95,.35,.55),vec3(.25,.45,1.),g); pal=mix(pal,vec3(1.,.8,.35),smoothstep(.6,1.,fres(n,V,1.5)));   /* gradient paint under a clear glossy coat */
-        float F=.08+.92*fres(n,V,4.); gLit=.7; gEm=skyC(R,.5)*F*1.2+uSunC*pow(max(dot(R,uSunL),0.),400.)*3.; return vec4(pal,1.); }` },
-  { name:'Magma (cracked plates)', from:'Magma (Codevember)', blend:'opaque', glsl:`
-      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 v=vor(p*uK.w); float crack=1.-smoothstep(0.,uK.x,v.y), pulse=.75+.25*sin(t*uK.y+v.z*6.28);
-        gLit=1.; gEm=(mix(vec3(3.,.6,.06),vec3(4.,2.,.5),crack*crack)*crack*1.5+vec3(1.2,.2,.02)*smoothstep(uK.x*2.8,0.,v.y)*.25)*pulse*uK.z;
-        return vec4(mix(vec3(.06,.05,.045),vec3(.16,.12,.1),fbm(p*9.,3))*(1.-.5*smoothstep(.2,0.,v.y)),1.); }` },
+  { name:'Reflect (glossy gradient)', from:'Reflect (Codevember 2022)', blend:'premul', glsl:`
+      /* ported from Reflect (new_effects53, codevember-2022/3/main.js): a clear glossy torus knot (radius .5, tube .075, p=2 q=3) cut by a plane through the centre, its other
+         half drawn as the mirror image across that plane, the plane turning to a new random direction every 10 s (eased in-out) while both halves take new colours from the
+         sketch's 'natural2' palette. Folding space across the plane is the same picture as the sketch's two clipped meshes, so it is ray-marched here.
+         uK: seconds per new mirror, spin speed, self shadow, reflections */
+      const vec3 rfPal[7]=vec3[7](vec3(.937,.125,.024),vec3(.208,0.,0.),vec3(.631,.067,.016),vec3(.929,.349,.063),vec3(.945,.71,.18),vec3(.482,.337,.078),vec3(.969,.945,.675));
+      vec3 rfGrad(float x){ float f=clamp(x,0.,1.)*6.9993; int a=int(f), b=min(a+1,6); return pow(mix(rfPal[a],rfPal[b],fract(f)),vec3(2.2)); }   /* GradientLinear.getAt */
+      vec3 rfRnd(float c){ return normalize(vec3(h31(vec3(c,1.,2.)),h31(vec3(c,5.,9.)),h31(vec3(c,7.,3.)))*2.-1.+1e-3); }
+      vec3 rfW(vec3 v){ return v+2.*cross(uQ.xyz,cross(uQ.xyz,v)+uQ.w*v); }   /* object space to world */
+      vec3 rfPl, rfOff; mat3 rfM;
+      float rfKnot(vec3 q){ float r=length(q.xy), a=atan(q.y,q.x), d=9.; vec2 w=vec2(r-.5,q.z);
+        for(int k=0;k<2;k++){ float b=1.5*(a+6.2832*float(k)); d=min(d,length(w-.25*vec2(cos(b),sin(b)))); } return d-.075; }   /* the knot passes each angle twice (p=2) */
+      float rfMap(vec3 p,out float side){ side=dot(p,rfPl)>=0.?0.:1.; if(side>.5) p=reflect(p,rfPl); return rfKnot((p/.8-rfOff)*rfM)*.8*.7; }
+      vec4 fx(vec3 p,vec3 n,vec3 V,float T){ vec3 ro,rd; gLit=0.; gEm=vec3(0.); if(!orbRay(V,ro,rd)) return vec4(0.);
+        float b=dot(ro,rd), h=b*b-dot(ro,ro)+1.; if(h<0.) return vec4(0.); h=sqrt(h); float t=max(-b-h,0.), t1=-b+h;
+        float cy=T/max(uK.x,.5), ci=floor(cy), f=fract(cy), e=f<.5?2.*f*f:1.-.5*(2.-2.*f)*(2.-2.*f);
+        rfPl=normalize(mix(rfRnd(ci),rfRnd(ci+1.),e)+1e-4); float S=T*uK.y; rfOff=vec3(cos(S),cos(S/1.1),cos(S/.9))*.25;
+        vec3 a=vec3(S/.9,S,S/.8), c=cos(a), s=sin(a); rfM=mat3(1.,0.,0.,0.,c.x,s.x,0.,-s.x,c.x)*mat3(c.y,0.,-s.y,0.,1.,0.,s.y,0.,c.y)*mat3(c.z,s.z,0.,-s.z,c.z,0.,0.,0.,1.);   /* three.js Euler XYZ */
+        vec3 cA=mix(rfGrad(h31(vec3(ci,3.,1.))),rfGrad(h31(vec3(ci+1.,3.,1.))),e), cB=mix(rfGrad(h31(vec3(ci,8.,4.))),rfGrad(h31(vec3(ci+1.,8.,4.))),e);
+        float side=0., s2; bool hit=false;
+        for(int i=0;i<80;i++){ float d=rfMap(ro+rd*t,side); if(d<.0012){ hit=true; break; } t+=d; if(t>t1) break; }
+        if(!hit) return vec4(0.);
+        vec3 q=ro+rd*t; vec2 k=vec2(.0015,0.); float d0=rfMap(q,s2);
+        vec3 nl=normalize(vec3(rfMap(q+k.xyy,s2),rfMap(q+k.yxy,s2),rfMap(q+k.yyx,s2))-d0);
+        vec3 Ls=toL(uSunL); float sh=1., st=.02;
+        for(int i=0;i<24;i++){ float d=rfMap(q+nl*.004+Ls*st,s2); sh=min(sh,12.*d/st); st+=clamp(d,.015,.12); if(sh<.01||st>2.2) break; }   /* soft shadow of the knot on itself */
+        sh=mix(1.,clamp(sh,0.,1.),uK.z);
+        vec3 nW=rfW(nl), vd=rfW(rd), R=reflect(vd,nW), wp=uC+rfW(q)*uRad; int cc; float es=geShadow(wp,nW,cc)*sh;
+        float F=.04+.96*pow(1.-max(dot(nW,-vd),0.),5.);   /* roughness 0, metalness 0: a clear coat over the colour */
+        vec3 col=side>.5?cB:cA, dif=col*(uSunC*max(dot(nW,uSunL),0.)*es+geSpot(wp,nW)+mix(uAmbG,uAmbS,nW.y*.5+.5)), spec=(skyC(R,0.)*F+uSunC*pow(max(dot(R,uSunL),0.),700.)*es*6.)*uK.w;
+        gEm=(dif*(1.-F)+spec)/(1.+uDayB*dot(uAmbS,vec3(.2126,.7152,.0722)));   /* a lit surface, so take back the glow boost the wrapper adds */
+        return vec4(0.,0.,0.,1.); }` },
+  { name:'Magma (cracked plates)', from:'Magma (Codevember #23), its Cracked Plates style', blend:'opaque', glsl:`
+      /* ported from Magma's Cracked Plates style (new_effects50: the MagmaTextureBaker 'uStyle == 0' branch and createMagmaMaterial): angular basalt slabs, each tilted its
+         own way, parted by hairline cracks that open into wide lava rivers with crust rafts floating in them; a deep red at the fissure walls rising to a hot core, its
+         blackbody ramp, blue-black basalt with the rim scorched, and the lava's flowing skin. Here the plates drift with slow noise instead of the sketch's fluid sim, and the
+         slab tilt bends the lighting normal instead of a baked height map. uK: crust, flow, heat, scale */
+      vec3 mpW(vec3 v){ return v+2.*cross(uQ.xyz,cross(uQ.xyz,v)+uQ.w*v); }
+      vec3 mpVor(vec3 x,out vec3 rc){ vec3 i=floor(x), f=fract(x), r1=vec3(0.), r2=vec3(1.); float d1=8., d2=8., id=0.;
+        for(int z=-1;z<=1;z++) for(int y=-1;y<=1;y++) for(int k=-1;k<=1;k++){ vec3 g=vec3(k,y,z), r=g+vec3(h31(i+g),h31(i+g+17.3),h31(i+g+41.9))-f; float d=dot(r,r);
+          if(d<d1){ d2=d1; r2=r1; d1=d; r1=r; id=h31(i+g+5.1); } else if(d<d2){ d2=d; r2=r; } }
+        rc=r1; return vec3(dot(.5*(r1+r2),normalize(r2-r1+1e-5)),0.,id); }   /* distance to the cell's edge, its centre, its id (voronoi3D) */
+      vec3 mpBB(float t){ float x=clamp(t,0.,1.38); vec3 c=mix(vec3(0.),vec3(.25,.006,0.),smoothstep(.05,.22,x)); c=mix(c,vec3(1.3,.11,0.),smoothstep(.2,.46,x));
+        c=mix(c,vec3(3.,1.28,0.),smoothstep(.44,.72,x)); c=mix(c,vec3(7.,3.8,.18),smoothstep(.66,.96,x)); return mix(c,vec3(16.,11.,2.6),smoothstep(.96,1.32,x)); }   /* blackbody() */
+      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ float fl=uK.y; vec3 ad=p+vec3(sin(t*.11+p.y*2.1),sin(t*.09+p.z*1.7),sin(t*.13+p.x*1.9))*.06*fl, q=ad*uK.w*2.;
+        vec3 jag=vec3(fbm(q*1.3,3),fbm(q*1.3+4.1,3),fbm(q*1.3+8.7,3))*.2-.1, rc, rs, r3;
+        vec3 v1=mpVor(q+jag,rc), v2=mpVor(q*2.7+jag*1.2+vec3(2.3,6.7,4.1),rs);
+        float open=smoothstep(-.25,.45,fbm(q*.55+3.3,3)*2.-1.), gap=mix(.075,.014,uK.x)*(.35+1.2*open+2.6*open*open*open);   /* hairlines over most of the rock, wide rivers where it opens up */
+        float across=clamp(1.-v1.x/gap,0.,1.), bevel=smoothstep(gap*.7,gap+.045,v1.x), shoulder=pow(bevel,.45);
+        float subCrack=(1.-smoothstep(0.,.014,v2.x))*bevel, subGlow=smoothstep(.1,.5,fbm(q*1.7+9.1,3)*2.-1.);
+        vec3 v3=mpVor(q*6.+jag*2.+vec3(5.1,1.7,8.3),r3); float raft=smoothstep(.035,.075,v3.x)*smoothstep(.45,.85,open)*smoothstep(.2,.55,across)*step(.35,fract(v3.z*5.7));
+        float wall=smoothstep(gap*.75,gap*1.05+.006,v1.x), crust=clamp(max(wall*(1.-subCrack*.5*subGlow),raft),0.,1.), molten=1.-crust;   /* the lava fills the gap; the bevel beyond it is the slab's shoulder (shading only) */
+        float heat=(.34+.5*pow(across,2.5))*step(.001,across)+(1.-bevel)*.1+subCrack*subGlow*.4; heat+=(1.-smoothstep(0.,gap*.35,v1.x))*(.3+.35*open); heat*=1.-raft;
+        float pid=mix(v1.z,v3.z,raft), hue=fbm(ad*3.+vec3(0.,-t*.12*fl,t*.05),3), skin=smoothstep(.5,.15,hue)*molten;   /* the lava's flowing skin */
+        float temp=heat*mix(.58,mix(.28,1.38,hue),molten)*(1.-skin*.55); temp=max(temp,smoothstep(0.,.5,molten)*.45*(1.-skin*.5));
+        temp+=smoothstep(.7,1.05,heat)*(.45+.5*hue)*molten*(1.-skin); temp*=mix(.32,1.24,uK.z);
+        vec3 tilt=normalize(vec3(h31(vec3(v1.z*91.7,1.,2.)),h31(vec3(v1.z*13.1,3.,5.)),h31(vec3(v1.z*47.3,7.,1.)))-.5), tw=mpW(tilt);
+        vec3 nn=normalize(n+(tw-n*dot(tw,n))*.45*shoulder*crust+(mpW(rs)-n*dot(mpW(rs),n))*.12*subCrack);   /* each slab tilted its own way */
+        float crest=smoothstep(.55,.92,.6+(v1.z-.5)*.16+dot(rc,tilt)*.2)*crust*.8;
+        vec3 alb=vec3(.011,.013,.018)*3.*(.72+.56*pid)+vec3(.054,.051,.051)*crest; alb*=mix(1.,.75,smoothstep(.16,.62,heat)*crust); alb=mix(alb,vec3(.012,.004,.002),molten);
+        int cc; float sh=geShadow(vW,nn,cc); vec3 L=uSunL, Rr=reflect(V,nn);
+        vec3 lit=alb*(uSunC*max(dot(nn,L),0.)*sh+geSpot(vW,nn)+mix(uAmbG,uAmbS,nn.y*.5+.5))+(uSunC*pow(max(dot(Rr,L),0.),40.)*sh*.12+skyC(Rr,3.)*.03)*crust;
+        vec3 em=mpBB(temp)*.55+vec3(1.2,.2,.01)*smoothstep(.1,.65,heat)*crust*uK.z*.5*shoulder;   /* lava light on the crack walls */
+        gLit=0.; gEm=em+lit/(1.+uDayB*dot(uAmbS,vec3(.2126,.7152,.0722))); return vec4(alb,1.); }` },
   { name:'Volumetric light (core through a cage)', from:'Volumetric Light (Codevember 2022)', blend:'opaque', shafts:true, glsl:`
       vec4 fx(vec3 p,vec3 n,vec3 V,float t){ float a=atan(p.z,p.x), op=uK.y, slat=smoothstep(.55-op*.45,.7-op*.45,abs(fract(a*1.5/3.14159+t*.04)-.5)*2.), lat=smoothstep(.0,.05,abs(fract(p.y*3.5+.5)-.5)-(.3-op*.25)), gap=slat*lat;
         float core=.85+.15*sin(t*2.3)+.1*noise(p*4.+t);   /* the light inside flickers a little */
@@ -2657,6 +2714,18 @@ const GE_ORBFX=[
       vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 ln=toL(n), a=abs(ln); int w=a.x>.5?(ln.x>0.?0:1):a.y>.5?(ln.y>0.?2:2):(ln.z>0.?3:4);
         vec3 col=worldC(w,toL(V),t); vec2 fp=a.x>.5?p.yz:a.y>.5?p.xz:p.xy; float fr=1.-smoothstep(.0,.03,uHalf.x-max(abs(fp.x),abs(fp.y)));   /* a thin frame on the cube's edges */
         gLit=fr; gEm=col*(1.-fr)*uK.x; return vec4(vec3(.15),1.); }` },
+
+  /* v164: the earlier simple versions of the re-ported effects, kept as options */
+  { name:'Magma (simple, lit crust, glowing cracks)', from:'Lava Flow', blend:'opaque', glsl:`
+      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 q=p*3.; float cr=abs(fbm(q+fbm(q*1.7+t*.03,3),4)/.94-.5)*2., crack=1.-smoothstep(0.,.13+.05*sin(t*.7),cr);
+        gLit=1.; gEm=mix(vec3(2.4,.5,.05),vec3(3.4,1.7,.4),crack)*crack*(1.4+.5*sin(t*1.3+q.x*2.)); return vec4(vec3(.05,.045,.04)*(.6+.8*fbm(q*5.,3)),1.); }` },
+  { name:'Reflect (simple)', from:'Reflect (Codevember 2022)', blend:'opaque', glsl:`
+      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 R=reflect(V,n); float g=toL(n).y*.5+.5; vec3 pal=mix(vec3(.95,.35,.55),vec3(.25,.45,1.),g); pal=mix(pal,vec3(1.,.8,.35),smoothstep(.6,1.,fres(n,V,1.5)));   /* gradient paint under a clear glossy coat */
+        float F=.08+.92*fres(n,V,4.); gLit=.7; gEm=skyC(R,.5)*F*1.2+uSunC*pow(max(dot(R,uSunL),0.),400.)*3.; return vec4(pal,1.); }` },
+  { name:'Magma (simple, cracked plates)', from:'Magma (Codevember)', blend:'opaque', glsl:`
+      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 v=vor(p*uK.w); float crack=1.-smoothstep(0.,uK.x,v.y), pulse=.75+.25*sin(t*uK.y+v.z*6.28);
+        gLit=1.; gEm=(mix(vec3(3.,.6,.06),vec3(4.,2.,.5),crack*crack)*crack*1.5+vec3(1.2,.2,.02)*smoothstep(uK.x*2.8,0.,v.y)*.25)*pulse*uK.z;
+        return vec4(mix(vec3(.06,.05,.045),vec3(.16,.12,.1),fbm(p*9.,3))*(1.-.5*smoothstep(.2,0.,v.y)),1.); }` },
 ];
 /* each effect's own controls (after the original examples): shown in the panel only while that effect is on; up to four, passed as uK */
 
@@ -2666,8 +2735,10 @@ const GE_ORBCTL={
   'Vortex shield (ribbons)':{ vsSpin:[1.1,-4,4,.05,'Vortex: spin'], vsTwist:[2.2,0,6,.05,'Vortex: twist'], vsBands:[3,1,7,1,'Vortex: ribbons'], vsWarp:[1.2,0,3,.05,'Vortex: turbulence'] },
   'Fire orb':{ foSpeed:[1.5,0,5,.05,'Fire orb: flame speed'], foHeat:[1.45,0,6,.05,'Fire orb: fire intensity'] },
   'Energy shield (hex cells)':{ esScale:[5,1,12,.1,'Shield: pattern scale'], esRim:[1.2,0,6,.05,'Shield: rim'], esScan:[.5,0,3,.05,'Shield: scan band'], esRate:[1.5,0,8,.1,'Shield: impacts per second'] },
+  'Reflect (glossy gradient)':{ rfCycle:[10,2,40,.5,'Reflect: seconds per new mirror'], rfSpeed:[1,0,3,.05,'Reflect: spin speed'], rfShadow:[1,0,1,.01,'Reflect: self shadow'], rfGloss:[1,0,2,.05,'Reflect: reflections'] },   /* v164 */
   'Magma (lit crust, glowing cracks)':{ lvCrust:[1,0,2,.01,'Lava: crust'], lvFlow:[1.4,0,4,.05,'Lava: flow speed'], lvHeat:[.95,.3,3,.01,'Lava: heat / glow'], lvPlate:[4,1,12,.1,'Lava: plate count'] },   /* v163: the Lava Flow port's own controls */
-  'Magma (cracked plates)':{ mgCrack:[.09,.02,.3,.005,'Magma: crack width'], mgPulse:[1.6,0,6,.1,'Magma: pulse speed'], mgGlow:[1.5,0,4,.05,'Magma: crack glow'], mgSize:[3.2,1,8,.1,'Magma: plate count'] },
+  'Magma (cracked plates)':{ mpCrust:[.84,0,1,.01,'Magma: crust'], mpFlow:[.35,0,2,.01,'Magma: fluid flow'], mpHeat:[.78,0,1.5,.01,'Magma: heat'], mpScale:[1.2,.7,2.5,.01,'Magma: scale'] },   /* v164: the Cracked Plates port */
+  'Magma (simple, cracked plates)':{ mgCrack:[.09,.02,.3,.005,'Magma: crack width'], mgPulse:[1.6,0,6,.1,'Magma: pulse speed'], mgGlow:[1.5,0,4,.05,'Magma: crack glow'], mgSize:[3.2,1,8,.1,'Magma: plate count'] },
   'Volumetric light (core through a cage)':{ vlGlow:[1.6,0,5,.05,'Light: core brightness'], vlOpen:[.5,0,1,.01,'Light: cage openness'], vlShaft:[.45,0,3,.05,'Light: shaft strength'], vlLen:[.7,.1,1.5,.05,'Light: shaft length'] },
   'Dissolve (burn to ash)':{ dsSpeed:[.06,.01,.3,.005,'Dissolve: cycles per second'], dsEdge:[.06,.01,.2,.005,'Dissolve: burning edge width'] },
   'Plasma globe':{ pgSharp:[1.8,.3,5,.05,'Plasma: filament sharpness'] },
