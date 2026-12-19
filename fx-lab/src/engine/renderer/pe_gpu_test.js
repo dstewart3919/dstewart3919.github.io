@@ -64,8 +64,9 @@ class GpuSpeedTest extends PESystem { static key='gpuTest'; static needs=[];
     const pr=g.createProgram(); g.attachShader(pr,sh(g.VERTEX_SHADER,'#version 300 es\nuniform vec4 uO; out vec3 vC; void main(){ int v=gl_VertexID; vec2 q=vec2(v==1||v==4||v==5?1.:0.,v==2||v==3||v==5?1.:0.); vC=vec3(uO.w,fract(uO.w*7.),fract(uO.w*13.)); gl_Position=vec4(uO.xy+q*uO.z,0.,1.); }'));
     g.attachShader(pr,sh(g.FRAGMENT_SHADER,'#version 300 es\nprecision highp float; in vec3 vC; out vec4 o; void main(){ o=vec4(vC,1.); }')); g.linkProgram(pr); g.useProgram(pr); const uo=g.getUniformLocation(pr,'uO');
     const O=new Float32Array(DN*4); for(let i=0;i<DN;i++) O.set([(i%64)/32-1,Math.floor(i/64)%64/32-1,.03,(i*.618)%1],i*4); const px=new Uint8Array(4), tot=[], cpu=[];
-    for(let it=0;it<R+2;it++){ const t0=performance.now(); g.clearColor(0,0,0,1); g.clear(g.COLOR_BUFFER_BIT); for(let i=0;i<DN;i++){ g.uniform4f(uo,O[i*4],O[i*4+1],O[i*4+2],O[i*4+3]); g.drawArrays(g.TRIANGLES,0,6); }
-      const t1=performance.now(); g.readPixels(0,0,1,1,g.RGBA,g.UNSIGNED_BYTE,px); const t2=performance.now(); if(it>=2){ tot.push(t2-t0); cpu.push(t1-t0); } await new Promise(r=>setTimeout(r,0)); }
+    /* v173: Safari rounds performance.now() to whole milliseconds, so one frame of ~1-2 ms read as 0, 1 or 2. Each sample now times K frames back to back and divides. */
+    const K=10; for(let it=0;it<R+2;it++){ const t0=performance.now(); for(let f=0;f<K;f++){ g.clearColor(0,0,0,1); g.clear(g.COLOR_BUFFER_BIT); for(let i=0;i<DN;i++){ g.uniform4f(uo,O[i*4],O[i*4+1],O[i*4+2],O[i*4+3]); g.drawArrays(g.TRIANGLES,0,6); } }
+      const t1=performance.now(); g.readPixels(0,0,1,1,g.RGBA,g.UNSIGNED_BYTE,px); const t2=performance.now(); if(it>=2){ tot.push((t2-t0)/K); cpu.push((t1-t0)/K); } await new Promise(r=>setTimeout(r,0)); }
     const lose=g.getExtension('WEBGL_lose_context'); if(lose) lose.loseContext(); return {ms:this.med(tot),cpu:this.med(cpu)}; }
   async drawsGPU(DN,R,bundle){ const tag='draws webgpu'+(bundle?' bundle':''); this.stage=tag+': adapter'; const A=await navigator.gpu.requestAdapter(); if(!A) throw new Error('no adapter'); const D=await A.requestDevice();
     const code=`struct O { o:vec4f }; @group(0) @binding(0) var<uniform> u:O; struct V { @builtin(position) p:vec4f, @location(0) c:vec3f };
@@ -78,13 +79,13 @@ class GpuSpeedTest extends PESystem { static key='gpuTest'; static needs=[];
     const rec=P=>{ P.setPipeline(pipe); for(let i=0;i<DN;i++){ P.setBindGroup(0,bg,[i*ST]); P.draw(6); } };
     let B=null; if(bundle){ const be=D.createRenderBundleEncoder({colorFormats:['rgba8unorm']}); rec(be); B=be.finish(); }
     this.stage=tag+': drawing'; const tot=[], cpu=[];
-    for(let it=0;it<R+2;it++){ const t0=performance.now(), E=D.createCommandEncoder(), P=E.beginRenderPass({colorAttachments:[{view,loadOp:'clear',storeOp:'store',clearValue:[0,0,0,1]}]});
-      if(B) P.executeBundles([B]); else rec(P); P.end(); D.queue.submit([E.finish()]); const t1=performance.now(); await D.queue.onSubmittedWorkDone(); const t2=performance.now(); if(it>=2){ tot.push(t2-t0); cpu.push(t1-t0); } }
+    const K=10; for(let it=0;it<R+2;it++){ const t0=performance.now(); for(let f=0;f<K;f++){ const E=D.createCommandEncoder(), P=E.beginRenderPass({colorAttachments:[{view,loadOp:'clear',storeOp:'store',clearValue:[0,0,0,1]}]});
+        if(B) P.executeBundles([B]); else rec(P); P.end(); D.queue.submit([E.finish()]); } const t1=performance.now(); await D.queue.onSubmittedWorkDone(); const t2=performance.now(); if(it>=2){ tot.push((t2-t0)/K); cpu.push((t1-t0)/K); } }   /* K frames a sample, as WebGL */
     D.destroy&&D.destroy(); return {ms:this.med(tot),cpu:this.med(cpu)}; }
   async compute(NS){ const S=new Float32Array(NS*4); for(let i=0;i<NS;i++) S.set([Math.sin(i*1.7)*400,Math.sin(i*.37)*40,Math.cos(i*1.13)*400,1+(i%7)],i*4);
     const PL=new Float32Array(24); for(let k=0;k<6;k++){ const a=k*1.047; PL.set([Math.cos(a)*.7,k===4?1:k===5?-1:.1,Math.sin(a)*.7,150],k*4); }
     const cpu=()=>{ const out=new Uint32Array(NS); let n=0; for(let i=0;i<NS;i++){ const x=S[i*4],y=S[i*4+1],z=S[i*4+2],r=S[i*4+3]; let ok=1; for(let k=0;k<6;k++){ if(PL[k*4]*x+PL[k*4+1]*y+PL[k*4+2]*z+PL[k*4+3]<-r){ ok=0; break; } } if(ok) out[n++]=i; } return n; };
-    const tc=[]; let nc=0; for(let it=0;it<7;it++){ const t0=performance.now(); nc=cpu(); tc.push(performance.now()-t0); await new Promise(r=>setTimeout(r,0)); }
+    const K=NS>200000?3:12, tc=[]; let nc=0; for(let it=0;it<7;it++){ const t0=performance.now(); for(let f=0;f<K;f++) nc=cpu(); tc.push((performance.now()-t0)/K); await new Promise(r=>setTimeout(r,0)); }   /* K runs a sample: Safari's timer is whole ms */
     const res={n:NS,cpu:this.med(tc.slice(2)),cpuVisible:nc}; if(typeof navigator==='undefined'||!navigator.gpu) return res;
     this.stage='compute: device'; const A=await navigator.gpu.requestAdapter(); if(!A) return res; const D=await A.requestDevice();
     const code=`struct P { p:array<vec4f,6> }; @group(0) @binding(0) var<storage,read> s:array<vec4f>; @group(0) @binding(1) var<uniform> pl:P; @group(0) @binding(2) var<storage,read_write> vis:array<u32>; @group(0) @binding(3) var<storage,read_write> cnt:atomic<u32>;
@@ -93,9 +94,10 @@ class GpuSpeedTest extends PESystem { static key='gpuTest'; static needs=[];
     const B=(size,usage)=>D.createBuffer({size,usage}), sb=B(S.byteLength,128|8), ub=B(96,64|8), vb=B(NS*4,128|4), cb=B(4,128|8|4), rb=B(4,1|8);
     D.queue.writeBuffer(sb,0,S); D.queue.writeBuffer(ub,0,PL); const bg=D.createBindGroup({layout:pipe.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:sb}},{binding:1,resource:{buffer:ub}},{binding:2,resource:{buffer:vb}},{binding:3,resource:{buffer:cb}}]});
     const zero=new Uint32Array([0]), tg=[], tr=[]; let ng=0; this.stage='compute: dispatch';
-    for(let it=0;it<7;it++){ D.queue.writeBuffer(cb,0,zero); let t0=performance.now(); const E=D.createCommandEncoder(), P=E.beginComputePass(); P.setPipeline(pipe); P.setBindGroup(0,bg); P.dispatchWorkgroups(Math.ceil(NS/64)); P.end();
-      D.queue.submit([E.finish()]); await D.queue.onSubmittedWorkDone(); const tg1=performance.now()-t0; t0=performance.now();
-      const E2=D.createCommandEncoder(); E2.copyBufferToBuffer(cb,0,rb,0,4); D.queue.submit([E2.finish()]); await rb.mapAsync(1); ng=new Uint32Array(rb.getMappedRange())[0]; rb.unmap(); tg.push(tg1); tr.push(tg1+performance.now()-t0); }
+    for(let it=0;it<7;it++){ let t0=performance.now(); for(let f=0;f<K;f++){ D.queue.writeBuffer(cb,0,zero); const E=D.createCommandEncoder(), P=E.beginComputePass(); P.setPipeline(pipe); P.setBindGroup(0,bg); P.dispatchWorkgroups(Math.ceil(NS/64)); P.end(); D.queue.submit([E.finish()]); }
+      await D.queue.onSubmittedWorkDone(); const tg1=(performance.now()-t0)/K; t0=performance.now();
+      for(let f=0;f<K;f++){ D.queue.writeBuffer(cb,0,zero); const E=D.createCommandEncoder(), P=E.beginComputePass(); P.setPipeline(pipe); P.setBindGroup(0,bg); P.dispatchWorkgroups(Math.ceil(NS/64)); P.end(); E.copyBufferToBuffer(cb,0,rb,0,4); D.queue.submit([E.finish()]); await rb.mapAsync(1); ng=new Uint32Array(rb.getMappedRange())[0]; rb.unmap(); }
+      tg.push(tg1); tr.push((performance.now()-t0)/K); }
     D.destroy&&D.destroy(); res.gpu=this.med(tg.slice(2)); res.gpuRead=this.med(tr.slice(2)); res.gpuVisible=ng; return res; }
   line3(){ const L=this.last; if(!L||!L.cmp) return L&&L.cmpErr?'compute: '+L.cmpErr:''; return [L.cmp,L.cmpBig].filter(Boolean).map(C=>this.cline(C)).join(' | '); }
   cline(C){ const f=v=>v==null?'n/a':v.toFixed(2)+' ms';
