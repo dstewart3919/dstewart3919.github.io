@@ -15,7 +15,9 @@ const GE_ORBCTL={
   'Dissolve (simple, burn to ash)':{ dsSpeed:[.06,.01,.3,.005,'Dissolve: cycles per second'], dsEdge:[.06,.01,.2,.005,'Dissolve: burning edge width'] },
   'Plasma globe':{ pgSharp:[1.8,.3,5,.05,'Plasma: filament sharpness'] },
   'Bolt (lightning in glass)':{ btEvery:[4,1,12,.5,'Bolt: strike every (s)'] },
-  'Glow cube (popping tiles)':{ gcPop:[.6,.3,.9,.01,'Glow cube: how few tiles pop'] },
+  'Glass caustics (morphing)':{ gsCycle:[1,.1,4,.05,'Glass: morph speed'], gsIor:[1.45,1,2.2,.005,'Glass: index of refraction'], gsDisp:[.03,0,.12,.002,'Glass: dispersion'], gsAbs:[2.2,0,8,.05,'Glass: colour depth'] },   /* v167 */
+  'Glow cube (popping tiles)':{ gcThr:[.56,.3,.8,.005,'Glow cube: threshold'], gcSpd:[.25,0,2,.01,'Glow cube: drift speed'], gcGlow:[5,0,15,.1,'Glow cube: glow'], gcFreq:[1.1,.2,4,.01,'Glow cube: cluster scale'] },   /* v167 */
+  'Glow cube (simple, popping tiles)':{ gcPop:[.6,.3,.9,.01,'Glow cube: how few tiles pop'] },
   'Tesseract (infinity mirror)':{ tsFade:[.7,.3,.95,.01,'Tesseract: mirror reflectivity'] },
   'Neural sphere (firing nodes)':{ nsRate:[.8,.1,4,.05,'Neural: firing rate'] },
   'Fire orb shield (flames in glass)':{ fsSpeed:[1.5,0,5,.05,'Fire shield: flame speed'], fsHeat:[1.45,0,6,.05,'Fire shield: fire intensity'], fsSoot:[1,0,2,.01,'Fire shield: soot pool'], fsRim:[1,0,3,.05,'Fire shield: glass rim'] },
