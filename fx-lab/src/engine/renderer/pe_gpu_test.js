@@ -29,9 +29,9 @@ class GpuSpeedTest extends PESystem { static key='gpuTest'; static needs=[];
     GE.gpuTest=()=>this.run(); }
   size(){ const w=typeof rw!=='undefined'?rw:640, h=typeof rh!=='undefined'?rh:960; return [Math.max(64,w),Math.max(64,h)]; }
   med(v){ v=v.slice().sort((a,b)=>a-b); return v[v.length>>1]; }
-  async gl2([w,h],R,N){ this.stage='webgl2: context'; const cv=document.createElement('canvas'); cv.width=w; cv.height=h; const g=cv.getContext('webgl2',{antialias:false}); if(!g) return null;
+  async gl2([w,h],R,N,half){ this.stage='webgl2'+(half?' mediump':'')+': context'; const cv=document.createElement('canvas'); cv.width=w; cv.height=h; const g=cv.getContext('webgl2',{antialias:false}); if(!g) return null;
     const sh=(t,s)=>{ const o=g.createShader(t); g.shaderSource(o,s); g.compileShader(o); if(!g.getShaderParameter(o,g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(o)); return o; };
-    const pr=g.createProgram(); g.attachShader(pr,sh(g.VERTEX_SHADER,'#version 300 es\nvoid main(){ vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.); gl_Position=vec4(p,0.,1.); }')); g.attachShader(pr,sh(g.FRAGMENT_SHADER,GPT_GLSL)); g.linkProgram(pr); if(!g.getProgramParameter(pr,g.LINK_STATUS)) throw new Error('link: '+g.getProgramInfoLog(pr)); g.useProgram(pr); this.stage='webgl2: drawing';
+    const pr=g.createProgram(); g.attachShader(pr,sh(g.VERTEX_SHADER,'#version 300 es\nvoid main(){ vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.); gl_Position=vec4(p,0.,1.); }')); g.attachShader(pr,sh(g.FRAGMENT_SHADER,half?GPT_GLSL.replace('precision highp float;','precision mediump float; uniform highp float uDummy;'):GPT_GLSL));   /* v176: mediump, to see whether Safari runs it in 16 bits as WebGPU's f16 does */ g.linkProgram(pr); if(!g.getProgramParameter(pr,g.LINK_STATUS)) throw new Error('link: '+g.getProgramInfoLog(pr)); g.useProgram(pr); this.stage='webgl2: drawing';
     const ut=g.getUniformLocation(pr,'uT'), tex=g.createTexture(); g.bindTexture(g.TEXTURE_2D,tex); g.texStorage2D(g.TEXTURE_2D,1,g.RGBA8,w,h); const fb=g.createFramebuffer(); g.bindFramebuffer(g.FRAMEBUFFER,fb); g.framebufferTexture2D(g.FRAMEBUFFER,g.COLOR_ATTACHMENT0,g.TEXTURE_2D,tex,0);
     g.viewport(0,0,w,h); g.enable(g.BLEND); g.blendFunc(g.ONE,g.ONE); const px=new Uint8Array(4);
     /* v152: the draws are blended, so a tile-based GPU (every iPhone) cannot drop the ones hidden under the last; v149 drew them opaque and the iPhone shaded only
@@ -105,13 +105,13 @@ class GpuSpeedTest extends PESystem { static key='gpuTest'; static needs=[];
   async run2(){ const sz=this.size(), R=9, N=12, res={size:sz,when:new Date().toISOString().slice(11,19)}; const held=typeof FXHost!=='undefined'&&FXHost.held(); if(typeof FXHost!=='undefined') FXHost.hold(true);
     /* v171: order-balanced. Back-to-back runs heat the phone and iOS slows the GPU, so whatever runs second looks worse. Each test now runs twice, in the order
        WebGL2, WebGPU f32, WebGPU f16 and then backwards, with a short rest between, and each result is the mean of its two runs (the spread is kept as 'heat'). */
-    const rest=()=>new Promise(r=>setTimeout(r,400)), hasG=typeof navigator!=='undefined'&&navigator.gpu, runs={gl:[],g32:[],g16:[]};
-    const one=async k=>{ try{ const v=k==='gl'?await this.gl2(sz,R,N):k==='g32'?await this.gpu(sz,R,N,false):await this.gpu(sz,R,N,true); if(v!=null) runs[k].push(v); }
-      catch(e){ if(k==='gl') res.webgl2err=this.err(e); else if(k==='g32') res.webgpuErr=this.err(e); else res.webgpu16err=this.err(e); } await rest(); };
-    const order=hasG?['gl','g32','g16']:['gl']; for(const k of order) await one(k); for(const k of order.slice().reverse()) await one(k);
+    const rest=()=>new Promise(r=>setTimeout(r,400)), hasG=typeof navigator!=='undefined'&&navigator.gpu, runs={gl:[],glh:[],g32:[],g16:[]};
+    const one=async k=>{ try{ const v=k==='gl'?await this.gl2(sz,R,N):k==='glh'?await this.gl2(sz,R,N,true):k==='g32'?await this.gpu(sz,R,N,false):await this.gpu(sz,R,N,true); if(v!=null) runs[k].push(v); }
+      catch(e){ if(k==='glh') res.webglhErr=this.err(e); else if(k==='gl') res.webgl2err=this.err(e); else if(k==='g32') res.webgpuErr=this.err(e); else res.webgpu16err=this.err(e); } await rest(); };
+    const order=hasG?['gl','glh','g32','g16']:['gl','glh']; for(const k of order) await one(k); for(const k of order.slice().reverse()) await one(k);
     const mean=v=>v.length?v.reduce((a,b)=>a+b,0)/v.length:null, spread=v=>v.length>1?Math.abs(v[0]-v[1])/Math.max(v[0],v[1]):0;
-    res.webgl2=mean(runs.gl); if(hasG){ res.webgpu32=mean(runs.g32); res.webgpu16=mean(runs.g16); } else res.webgpu='not in this browser';
-    res.heat=Math.round(100*Math.max(spread(runs.gl),spread(runs.g32),spread(runs.g16)));
+    res.webgl2=mean(runs.gl); res.webglh=mean(runs.glh); if(hasG){ res.webgpu32=mean(runs.g32); res.webgpu16=mean(runs.g16); } else res.webgpu='not in this browser';
+    res.heat=Math.round(100*Math.max(spread(runs.gl),spread(runs.glh),spread(runs.g32),spread(runs.g16)));
     /* v171, test 3: COMPUTE. Where WebGPU should win is work WebGL cannot do on the GPU at all: here, culling 65,536 spheres against a camera's 6 planes, on the
        CPU in JavaScript (as the engine culls now) against a WebGPU compute shader (workgroups of 64, inside iOS Safari's limits), with and without reading
        the result back. */
@@ -124,6 +124,6 @@ class GpuSpeedTest extends PESystem { static key='gpuTest'; static needs=[];
   line(){ const L=this.last; if(!L) return 'not run yet (Tweak → GPU speed test, about 20 s)'; if(L.fatal) return 'failed: '+L.fatal; return this.line1()+(L.heat!=null?` · order-balanced, the two runs differed by up to ${L.heat}% (heat)`:''); }
   line1(){ const L=this.last; const f=v=>v==null?'n/a':v.toFixed(2)+' ms', g=L.webgl2;
     const gain=v=>v&&g?` (${Math.abs(Math.round((1-v/g)*100))}% ${v<g?'faster':'slower'})`:'';
-    return `ms per heavy full-screen pass at ${L.size.join('x')}: WebGL2 ${f(g)}${L.webgl2err?' ['+L.webgl2err+']':''} · WebGPU f32 ${L.webgpu||f(L.webgpu32)+gain(L.webgpu32)}${L.webgpuErr?' ['+L.webgpuErr+']':''} · WebGPU f16 ${L.webgpu?'n/a':f(L.webgpu16)+gain(L.webgpu16)}${L.webgpu16err?' ['+L.webgpu16err+']':''}`; }
+    return `ms per heavy full-screen pass at ${L.size.join('x')}: WebGL2 ${f(g)}${L.webgl2err?' ['+L.webgl2err+']':''} · WebGL2 mediump ${f(L.webglh)}${gain(L.webglh)}${L.webglhErr?' ['+L.webglhErr+']':''} · WebGPU f32 ${L.webgpu||f(L.webgpu32)+gain(L.webgpu32)}${L.webgpuErr?' ['+L.webgpuErr+']':''} · WebGPU f16 ${L.webgpu?'n/a':f(L.webgpu16)+gain(L.webgpu16)}${L.webgpu16err?' ['+L.webgpu16err+']':''}`; }
 }
 GameEngine.buttons.push([()=>typeof GpuTest!=='undefined'&&GpuTest.running?'GPU speed test: measuring…':'GPU speed test: WebGL2 vs WebGPU',()=>{ if(typeof GpuTest!=='undefined') GpuTest.run(); }]);
