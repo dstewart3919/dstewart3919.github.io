@@ -15,11 +15,11 @@ effects: the part of  that belongs to this system
 
 - `for(let g=0;g<o.gens;g++)` 
 
-## `orbfx_list.js` (30 KB)
+## `orbfx_list.js` (38 KB)
 effects: the part of  that belongs to this system
 
 
-## `orbfx_system.js` (18 KB)
+## `orbfx_system.js` (19 KB)
 effects: the part of  that belongs to this system
 
 - `for(const E of GE_ORBFX)` 
