@@ -148,15 +148,62 @@ const GE_ORBFX=[
         vec3 lit=alb*(uSunC*max(dot(nn,L),0.)*sh+geSpot(vW,nn)+mix(uAmbG,uAmbS,nn.y*.5+.5))+(uSunC*pow(max(dot(Rr,L),0.),40.)*sh*.12+skyC(Rr,3.)*.03)*crust;
         vec3 em=mpBB(temp)*.55+vec3(1.2,.2,.01)*smoothstep(.1,.65,heat)*crust*uK.z*.5*shoulder;   /* lava light on the crack walls */
         gLit=0.; gEm=em+lit/(1.+uDayB*dot(uAmbS,vec3(.2126,.7152,.0722))); return vec4(alb,1.); }` },
-  { name:'Volumetric light (core through a cage)', from:'Volumetric Light (Codevember 2022)', blend:'opaque', shafts:true, glsl:`
-      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ float a=atan(p.z,p.x), op=uK.y, slat=smoothstep(.55-op*.45,.7-op*.45,abs(fract(a*1.5/3.14159+t*.04)-.5)*2.), lat=smoothstep(.0,.05,abs(fract(p.y*3.5+.5)-.5)-(.3-op*.25)), gap=slat*lat;
-        float core=.85+.15*sin(t*2.3)+.1*noise(p*4.+t);   /* the light inside flickers a little */
-        gLit=1.-gap; gEm=vec3(3.6,2.6,1.5)*gap*uK.x*core*(1.+.7*fres(n,V,2.)); return vec4(vec3(.035,.03,.028)*(.7+.3*fbm(p*12.,2)),1.); }` },
-  { name:'Glitch art (torus knot)', from:'Glitch Art (Generative 2023)', blend:'opaque', shape:'knot', glsl:`
-      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ float sl=floor(gl_FragCoord.y/7.), r=h31(vec3(sl,floor(t*6.),1.)); if(r>.94) discard;
-        float sh=r>.72?(r-.72)*4.:0.; vec3 b=.5+.5*cos(6.2832*(p.y*.6+t*.1+vec3(0.,.33,.67)));
-        vec3 c=vec3(b.r*(.6+.4*sin(p.x*20.+sh*30.)),b.g,b.b*(.6+.4*sin(p.x*20.-sh*30.)))*(.8+.2*step(.5,fract(gl_FragCoord.y*.5)));
-        float blk=step(.975,h31(vec3(floor(gl_FragCoord.xy/12.),floor(t*10.)))); gLit=.6; gEm=(vec3(c.r,0.,c.b)*sh*2.+vec3(0.,1.,.8)*blk)*1.5+c*fres(n,V,2.)*.8; return vec4(c,1.); }` },
+  { name:'Volumetric light (core through a cage)', from:'Volumetric Light (Codevember 2022 #1)', blend:'premul', glsl:`
+      /* ported from Volumetric Light (new_effects53, codevember-2022/1): a torus or one of its seven torus knots (radius 1, tube .4; torus tube .5), its surface the
+         sketch's animated cells (Worley over the knot's own uv, 4 cells, red green and blue each drifting at their own speed, raised to the 4th power, times 2) darkened by
+         a studio matcap raised to a power; the glow round it is the sketch's radial blur of the bare cell colours, gathered here along the ray through the air around it.
+         uK: shape (0 torus, 1-7 knots), matcap power, glow, brightness */
+      vec2 vlH(vec2 p){ return vec2(h31(vec3(p,1.)),h31(vec3(p,7.))); }
+      float vlCell(vec2 p){ float d=1e9; for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec2 tp=floor(p)+vec2(x,y), r=p-tp-vlH(mod(tp,4.)); d=min(d,dot(r,r)); } return sqrt(d); }   /* Cells(), tiling */
+      vec3 vlCol(vec2 uv,float t){ vec3 c=.5+.5*vec3(vlCell((uv+.9*t)*4.),vlCell((uv+1.1*t)*4.),vlCell((uv+.8*t)*4.)); return 2.*pow(c,vec3(4.)); }
+      vec3 vlW(vec3 v){ return v+2.*cross(uQ.xyz,cross(uQ.xyz,v)+uQ.w*v); }
+      float vlP, vlQ, vlA, vlR; mat3 vlM;
+      float vlMap(vec3 x,out vec2 uv){ const float sc=.62/1.9; vec3 q=vlM*x/sc; float r=length(q.xy), a=atan(q.y,q.x), bd=9.; vec2 w=vec2(r-1.,q.z); uv=vec2(0.);
+        for(int k=0;k<3;k++){ if(float(k)>=vlP) break; float u=a+6.2832*float(k), b=vlQ/vlP*u; vec2 e=w-vlA*vec2(cos(b),sin(b)); float d=length(e);
+          if(d<bd){ bd=d; uv=vec2(fract(u/(6.2832*vlP)),fract(atan(e.y,e.x)/6.2832)); } }   /* a (p,q) knot passes each angle round the axis p times */
+        return (bd-vlR)*sc*.6; }
+      vec4 fx(vec3 p,vec3 n,vec3 V,float T){ vec3 ro,rd; gLit=0.; gEm=vec3(0.); if(!orbRay(V,ro,rd)) return vec4(0.);
+        float b=dot(ro,rd), h=b*b-dot(ro,ro)+1.; if(h<0.) return vec4(0.); h=sqrt(h); float t0=max(-b-h,0.), t1=-b+h;
+        int sh=int(clamp(uK.x,0.,7.)+.5); vec2 pq=sh==0?vec2(1.,0.):sh==1?vec2(3.,1.):sh==2?vec2(3.,2.):sh==3?vec2(2.,1.):sh==4?vec2(2.,3.):sh==5?vec2(1.,2.):sh==6?vec2(1.,3.):vec2(1.,4.);
+        vlP=pq.x; vlQ=pq.y; vlA=sh==0?0.:.5; vlR=sh==0?.5:.4;
+        float ax=T*.1, ay=T*.066; vlM=mat3(1.,0.,0.,0.,cos(ax),sin(ax),0.,-sin(ax),cos(ax))*mat3(cos(ay),0.,-sin(ay),0.,1.,0.,sin(ay),0.,cos(ay));   /* the sketch's slow turn */
+        float ct=T*.1; vec2 uv; float t=t0, d=1.; bool hit=false;
+        for(int i=0;i<90;i++){ d=vlMap(ro+rd*t,uv); if(d<.001){ hit=true; break; } t+=d; if(t>t1) break; }
+        vec3 col=vec3(0.);
+        if(hit){ vec3 x=ro+rd*t; vec2 k=vec2(.001,0.), u2; float d0=vlMap(x,u2); vec3 nl=normalize(vec3(vlMap(x+k.xyy,u2),vlMap(x+k.yxy,u2),vlMap(x+k.yyx,u2))-d0), nW=vlW(nl);
+          float lum=clamp(.3+.7*max(dot(nW,normalize(-V+vec3(0.,.55,0.)+cross(V,vec3(0.,1.,0.))*.35)),0.),0.,1.);   /* the studio matcap: lit from the viewer's upper left, dark at the rim */
+          col=vlCol(uv,ct)*clamp(pow(lum,uK.y),0.,1.); }
+        if(uK.z>.01){ float te=hit?t:t1, st=(te-t0)/20., j=h31(vec3(gl_FragCoord.xy,fract(T)))*st; vec3 hl=vec3(0.);
+          for(int i=0;i<20;i++){ float s=t0+j+st*float(i); if(s>te) break; vec2 u3; vec3 sp=ro+rd*s; float dd=max(vlMap(sp,u3),0.); hl+=vlCol(u3,ct)*exp(-dd*14.)*st*smoothstep(1.,.55,length(sp)); }   /* light in the air near the surface: the radial blur's halo */
+          col+=hl*uK.z*1.6; }
+        gEm=col*uK.w; return vec4(0.,0.,0.,hit?1.:0.); }` },
+  { name:'Glitch art (torus knot)', from:'Glitch Art (Genuary 2023 #3)', blend:'premul', glsl:`
+      /* ported from Glitch Art (new_effects56, genuary-2023/3/object.js): the shape cut into 32 horizontal lines; for each colour channel on its own, runs of lines take
+         the same slice number (new runs about 6 times a second) and each slice is pushed by its own random, mostly sideways vector (new every frame, spread .01-.1); the
+         three channels are drawn apart and added, so they tear into red, green and blue. Studio shading as in the sketch: half-lit from the camera's upper right, a rim
+         term and a thin rim highlight. Ray-marched, one march per channel. uK: shape (0 knot 4,2  1 knot 2,4  2 sphere  3 torus), RGB split, spread, brightness */
+      float glR, glA, glT, glP, glQ; int glS; float glFo, glFr, glSp;
+      float glBase(vec3 q){ if(glS==2) return length(q)-.75; float r=length(q.xy), a=atan(q.y,q.x), bd=9.; vec2 w=vec2(r-glR,q.z);
+        for(int k=0;k<4;k++){ if(float(k)>=glP) break; float b=glQ/glP*(a+6.2832*float(k)); bd=min(bd,length(w-glA*vec2(cos(b),sin(b)))); } return bd-glT; }
+      vec3 glVec(float L,float ch){ float h1=h31(vec3(glFo,ch,1.)), h2=h31(vec3(glFo,ch,2.)), g=floor((L+h1*9.)/(1.+floor(h2*h2*12.)));   /* runs of lines share a slice */
+        float sl=floor(h31(vec3(g,glFo,ch+3.))*32.); return normalize(vec3(h31(vec3(sl,glFr,4.))*2.-1.,(h31(vec3(sl,glFr,5.))*2.-1.)*.1,h31(vec3(sl,glFr,6.))*2.-1.)+1e-4)*glSp; }
+      float glMap(vec3 p,float ch){ float L=clamp(floor((p.y*.85+1.)*16.),0.,31.); return glBase((p-glVec(L,ch))/.85)*.85*.8; }
+      float glMarch(vec3 ro,vec3 rd,float t0,float t1,float ch,out vec3 nrm){ float t=t0; nrm=vec3(0.);
+        for(int i=0;i<90;i++){ vec3 p=ro+rd*t; float d=glMap(p,ch); if(d<.001){ vec2 k=vec2(.0015,0.); nrm=normalize(vec3(glMap(p+k.xyy,ch),glMap(p+k.yxy,ch),glMap(p+k.yyx,ch))-d); return t; }
+          float by=(p.y*.85+1.)*16., nb=rd.y>0.?floor(by)+1.:ceil(by)-1., tb=abs(rd.y)>1e-4?abs((nb-by)/(16.*.85*rd.y))+2e-4:9.; t+=min(d,tb); if(t>t1) break; }   /* never step across a line edge */
+        return -1.; }
+      vec3 glW(vec3 v){ return v+2.*cross(uQ.xyz,cross(uQ.xyz,v)+uQ.w*v); }
+      vec4 fx(vec3 p,vec3 n,vec3 V,float T){ vec3 ro,rd; gLit=0.; gEm=vec3(0.); if(!orbRay(V,ro,rd)) return vec4(0.);
+        float b=dot(ro,rd), h=b*b-dot(ro,ro)+1.; if(h<0.) return vec4(0.); h=sqrt(h); float t0=max(-b-h,0.), t1=-b+h;
+        glS=int(clamp(uK.x,0.,3.)+.5); glR=.5; glA=glS==3?0.:.25; glT=glS==3?.2:.15; glP=glS==1?2.:glS==3?1.:4.; glQ=glS==1?4.:glS==3?0.:2.;
+        glFo=floor(T*6.); glFr=floor(T*60.); glSp=mix(.01,.1,h31(vec3(glFr,9.,9.)))*uK.z;
+        vec3 fw=V, rt=normalize(cross(fw,vec3(0.,1.,0.))+1e-5), up=cross(rt,fw), Lw=normalize(rt+up-fw);   /* the sketch's light, fixed to the camera */
+        vec3 col=vec3(0.); bool any=false; int nc=uK.y>.5?3:1;
+        for(int c=0;c<3;c++){ if(c>=nc) break; vec3 nl; float th=glMarch(ro,rd,t0,t1,float(c),nl); if(th<0.) continue; any=true;
+          vec3 nW=glW(nl); float rim=.2+.8*max(dot(nW,-V),0.); float sh=(.5+.5*max(dot(nW,Lw),0.))*rim; sh=.9*sh+.1*pow(rim,20.);
+          col+=sh*(nc==1?vec3(1.):c==0?vec3(1.,0.,0.):c==1?vec3(0.,1.,0.):vec3(0.,0.,1.)); }
+        if(!any) return vec4(0.);
+        gEm=col*uK.w/(1.+uDayB*dot(uAmbS,vec3(.2126,.7152,.0722))); return vec4(0.,0.,0.,1.); }` },
   { name:'Dissolve (burn to ash)', from:'Dissolve & Burn, Dissolve (Codevember)', blend:'opaque', twoSided:true, glsl:`
       vec4 fx(vec3 p,vec3 n,vec3 V,float t){ float th=max(fract(t*uK.x)*2.-1.,0.)*1.35-.15, k=fbm(p*2.5,4)*.55+(p.y*.5+.5)*.45-th; if(k<0.) discard;
         float e=1.-smoothstep(0.,uK.y,k); gLit=1.-e; gEm=mix(vec3(4.,1.2,.2),vec3(5.,3.5,1.5),e*e)*e*2.+vec3(1.,.25,.03)*(1.-smoothstep(.06,.16,k))*.6;
@@ -290,5 +337,14 @@ const GE_ORBFX=[
       vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 v=vor(p*uK.w); float crack=1.-smoothstep(0.,uK.x,v.y), pulse=.75+.25*sin(t*uK.y+v.z*6.28);
         gLit=1.; gEm=(mix(vec3(3.,.6,.06),vec3(4.,2.,.5),crack*crack)*crack*1.5+vec3(1.2,.2,.02)*smoothstep(uK.x*2.8,0.,v.y)*.25)*pulse*uK.z;
         return vec4(mix(vec3(.06,.05,.045),vec3(.16,.12,.1),fbm(p*9.,3))*(1.-.5*smoothstep(.2,0.,v.y)),1.); }` },
+  { name:'Volumetric light (simple, core through a cage)', from:'Volumetric Light (Codevember 2022)', blend:'opaque', shafts:true, glsl:`
+      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ float a=atan(p.z,p.x), op=uK.y, slat=smoothstep(.55-op*.45,.7-op*.45,abs(fract(a*1.5/3.14159+t*.04)-.5)*2.), lat=smoothstep(.0,.05,abs(fract(p.y*3.5+.5)-.5)-(.3-op*.25)), gap=slat*lat;
+        float core=.85+.15*sin(t*2.3)+.1*noise(p*4.+t);   /* the light inside flickers a little */
+        gLit=1.-gap; gEm=vec3(3.6,2.6,1.5)*gap*uK.x*core*(1.+.7*fres(n,V,2.)); return vec4(vec3(.035,.03,.028)*(.7+.3*fbm(p*12.,2)),1.); }` },
+  { name:'Glitch art (simple, torus knot)', from:'Glitch Art (Generative 2023)', blend:'opaque', shape:'knot', glsl:`
+      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ float sl=floor(gl_FragCoord.y/7.), r=h31(vec3(sl,floor(t*6.),1.)); if(r>.94) discard;
+        float sh=r>.72?(r-.72)*4.:0.; vec3 b=.5+.5*cos(6.2832*(p.y*.6+t*.1+vec3(0.,.33,.67)));
+        vec3 c=vec3(b.r*(.6+.4*sin(p.x*20.+sh*30.)),b.g,b.b*(.6+.4*sin(p.x*20.-sh*30.)))*(.8+.2*step(.5,fract(gl_FragCoord.y*.5)));
+        float blk=step(.975,h31(vec3(floor(gl_FragCoord.xy/12.),floor(t*10.)))); gLit=.6; gEm=(vec3(c.r,0.,c.b)*sh*2.+vec3(0.,1.,.8)*blk)*1.5+c*fres(n,V,2.)*.8; return vec4(c,1.); }` },
 ];
 /* each effect's own controls (after the original examples): shown in the panel only while that effect is on; up to four, passed as uK */
