@@ -27,8 +27,10 @@ const GE_ORBCTL={
   'Stencil worlds cube':{ swBright:[1,.2,2,.05,'Stencil cube: world brightness'] },
   'Hollow (cut shells)':{ hoTime:[12,1,30,.5,'Hollow: hollow time (s)'], hoStrut:[.2,.06,.45,.01,'Hollow: strut'], hoTrans:[.5,0,1,.01,'Hollow: translucency'], hoLamp:[1,0,2,.01,'Hollow: lamp'] },   /* v168 */
   'Hollow (simple, cut shells)':{ hwGlow:[1,0,3,.05,'Hollow: inner light'], hwCut:[.32,.1,.6,.01,'Hollow: window size'] },
-  'Fibonacci strands (torus)':{ fbCount:[1,.5,2,.05,'Fibonacci: strand count (\u00d7)'] },
-  'Mirage card (holographic foil)':{ mgNm:[575,500,640,1,'Mirage: hologram colour (nm)'], mgBorder:[.08,.02,.2,.005,'Mirage: border'], mgBright:[1,.2,2,.05,'Mirage: brightness'] },
+  'Fibonacci strands (torus)':{ fbFreq:[1,0,3,.05,'Fibonacci: winding (\u00d7)'], fbSlide:[1,0,3,.05,'Fibonacci: slide speed'], fbLevels:[7,1,7,1,'Fibonacci: levels'], fbRough:[.1,0,1,.01,'Fibonacci: roughness'] },   /* v169 */
+  'Fibonacci strands (simple, torus)':{ fbCount:[1,.5,2,.05,'Fibonacci: strand count (\u00d7)'] },
+  'Mirage card (holographic foil)':{ mgNm:[575,500,640,1,'Mirage: hologram colour (nm)'], mgBorder:[.06,.02,.2,.005,'Mirage: border'], mgBright:[1,.2,2,.05,'Mirage: brightness'] },   /* v169: Bragg replay colour */
+  'Mirage card (simple, holographic foil)':{ mgNm:[575,500,640,1,'Mirage: hologram colour (nm)'], mgBorder:[.08,.02,.2,.005,'Mirage: border'], mgBright:[1,.2,2,.05,'Mirage: brightness'] },
   'Melt (glossy drips)':{ mtSpeed:[1,0,4,.05,'Melt: drip speed'] },
   'Tension (clinging water)':{ tnDamp:[1,.2,3,.05,'Tension: how fast the ringing settles'] },
   'Pigment clouds':{ pgDens:[.5,0,1.5,.01,'Pigment: density'], pgFlow:[1,0,4,.05,'Pigment: flow speed'], pgShadow:[1,0,1,.01,'Pigment: shadow'], pgBright:[1,0,3,.05,'Pigment: brightness'] },   /* v166 */

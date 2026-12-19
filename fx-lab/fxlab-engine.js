@@ -935,7 +935,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='168';   /* stamped by tools/release.py */
+const PE_VERSION='169';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -2778,12 +2778,35 @@ const GE_ORBFX=[
         if(!outer){ float g=1./(.35+dot(p,p)); gLit=.25; gEm=warm*lamp*g*1.6; return vec4(vec3(.96,.93,.88),1.); }   /* the inner wall, lit by the lamp */
         float sub=uK.z*(.35+.9*rimk);   /* light through the porcelain, strongest at the thin rims */
         gLit=1.-rimk*.3; gEm=warm*lamp*sub*.55+vec3(1.)*pow(rimk,3.)*max(dot(n,uSunL),0.)*.08; return vec4(vec3(.93,.92,.9)*(1.-.25*rimk),1.); }` },
-  { name:'Fibonacci strands (torus)', from:'Fibonacci Strands (Generative 2026)', blend:'opaque', shape:'torus', glsl:`
-      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ float u=atan(p.z,p.x); vec2 q=vec2(length(p.xz)-.68,p.y); float v=atan(q.y,q.x), best=-1., ao=1., sid=0., pb=0.;
-        for(int L=0;L<4;L++){ float N=(L==0?8.:L==1?13.:L==2?21.:34.)*uK.x, sg=L%2==0?1.:-1., a=(v+sg*(1.+float(L)*.5)*u+t*.04*sg)/6.2832*floor(N+.5), f=2.*fract(a)-1., pr=sqrt(max(1.-f*f,0.)), h=pr*(1.-float(L)*.16);   /* nested layers, wound both ways, in Fibonacci counts */
-          if(h>best){ best=h; pb=pr; sid=floor(a)+float(L)*100.; } else ao*=1.-.4*smoothstep(best-.3,best,h); }   /* where strands cross, the lower ones fall into shadow */
-        gLit=1.; return vec4(mix(vec3(.93,.89,.82),vec3(.74,.82,.92),fract(sid*.618034))*ao*(.35+.65*pb),1.); }` },
-  { name:'Mirage card (holographic foil)', from:'Mirage (Codevember), the card only', blend:'opaque', shape:'card', sway:true, glsl:`
+  { name:'Fibonacci strands (torus)', from:'Fibonacci Strands (Genuary 2026 #3)', blend:'premul', glsl:`
+      /* ported from Fibonacci Strands (new_effects52): levels 1-7 hold fibonacci(i) = 1,2,3,5,8,13,21 strands. A strand is a flat loop (a torus .1/.05, 1.5 wide, scale .5)
+         laid along half of a unit circle (start 0, length .5), sliding round it from its own random offset at 1 radian a second, held off the circle by its level's
+         distance (each level .1 further out) at the angle startAngle + j/strands*2pi + a*frequency (1 to 2 by level); rainbow by level, metalness .7, roughness .1, lit
+         by the environment, with ambient occlusion. Ray-marched; each level tests only its nearest strands. uK: frequency (x), slide speed, levels, roughness */
+      const vec3 fbCol[7]=vec3[7](vec3(0.863,0.058,0.058),vec3(0.924,0.277,0.005),vec3(0.110,0.563,0.042),vec3(0.002,0.468,0.658),vec3(0.163,0.140,0.922),vec3(0.761,0.057,0.519),vec3(0.905,0.050,0.112));
+      float fbT; vec3 fbHitCol;
+      float fbMap(vec3 x,bool wantCol){ vec3 P=x*1.75; float a=atan(P.y,P.x), r=length(P.xy), dm=9.; int nl=int(clamp(uK.z,1.,7.)+.5);
+        for(int L=1;L<=7;L++){ if(L>nl) break; float fl=float(L), N=L==1?1.:L==2?2.:L==3?3.:L==4?5.:L==5?8.:L==6?13.:21., d=(fl-1.)*.1, fr=(1.+(fl-1.)/7.)*uK.x, sa=3.14159/N;
+          vec2 w0=vec2(r-1.,P.z); float base=sa+a*fr, ph=atan(w0.y,w0.x), jc=floor((ph-base)/(6.2832/N)+.5);
+          for(int k=-1;k<=1;k++){ float j=jc+float(k); if(N<2.5&&k!=0&&N<1.5) continue; float jj=mod(j,N), b=base+jj*6.2832/N; vec2 nb=vec2(cos(b),sin(b)), lt=vec2(-nb.y,nb.x), w=w0-d*nb;
+            float lat=dot(w,lt), th=dot(w,nb), off=h31(vec3(fl,jj,3.))*6.2832+fbT, as=mod(a-off,6.2832), ov=as<3.14159?0.:min(as-3.14159,6.2832-as)*(1.+d);   /* outside its half of the circle */
+            float dd=length(vec2(length(vec2(ov,lat*1.))-.075,th*1.5))/1.5-.025;   /* the loop's two rails and rounded ends */
+            if(dd<dm){ dm=dd; if(wantCol) fbHitCol=fbCol[L-1]; } } }
+        return dm/1.75*.8; }
+      vec3 fbW(vec3 v){ return v+2.*cross(uQ.xyz,cross(uQ.xyz,v)+uQ.w*v); }
+      vec4 fx(vec3 p,vec3 n,vec3 V,float T){ vec3 ro,rd; gLit=0.; gEm=vec3(0.); if(!orbRay(V,ro,rd)) return vec4(0.);
+        float b=dot(ro,rd), h=b*b-dot(ro,ro)+1.; if(h<0.) return vec4(0.); h=sqrt(h); float t=max(-b-h,0.), t1=-b+h; fbT=T*uK.y; bool hit=false;
+        for(int i=0;i<90;i++){ float d=fbMap(ro+rd*t,false); if(d<.0008){ hit=true; break; } t+=d; if(t>t1) break; }
+        if(!hit) return vec4(0.);
+        vec3 x=ro+rd*t; float d0=fbMap(x,true); vec3 alb=fbHitCol; vec2 k=vec2(.001,0.);
+        vec3 nl=normalize(vec3(fbMap(x+k.xyy,false),fbMap(x+k.yxy,false),fbMap(x+k.yyx,false))-d0), nW=fbW(nl), vd=fbW(rd);
+        float ao=1.; for(int i=1;i<=4;i++){ float hh=.012*float(i); ao-=(hh-fbMap(x+nl*hh,false))*(4.-float(i))*2.2; } ao=clamp(ao,.15,1.);   /* the sketch's ambient occlusion */
+        vec3 R=reflect(vd,nW); float F=.04+.96*pow(1.-max(dot(nW,-vd),0.),5.), met=.7; vec3 f0=mix(vec3(.04),alb,met);
+        int cc; vec3 wp=uC+fbW(x)*uRad; float sh=geShadow(wp,nW,cc);
+        vec3 dif=alb*(1.-met)*(uSunC*max(dot(nW,uSunL),0.)*sh+mix(uAmbG,uAmbS,nW.y*.5+.5));
+        vec3 spec=skyC(R,uK.w*6.)*mix(f0,vec3(1.),F)+uSunC*pow(max(dot(R,uSunL),0.),mix(400.,30.,uK.w))*f0*sh*2.;
+        gEm=(dif+spec)*ao/(1.+uDayB*dot(uAmbS,vec3(.2126,.7152,.0722))); return vec4(0.,0.,0.,1.); }` },
+  { name:'Mirage card (holographic foil)', from:'Mirage (Codevember #15), the card; colour by its Bragg replay', blend:'opaque', shape:'card', sway:true, glsl:`
       vec3 wl(float l){ return clamp(vec3(exp(-pow((l-605.)/48.,2.))+.35*exp(-pow((l-420.)/22.,2.)),exp(-pow((l-545.)/42.,2.)),exp(-pow((l-455.)/34.,2.))),0.,1.); }   /* a wavelength (nm) as a colour */
       float gear(vec2 q,float r,float k,float a){ float an=atan(q.y,q.x), l=length(q); return max(l-r*(1.+.12*smoothstep(-.2,.2,sin(an*k+a))),r*.38-l); }   /* a toothed ring */
       vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 ln=toL(n), lv=toL(V); vec2 uv=p.xy/vec2(.62,1.);
@@ -2792,13 +2815,24 @@ const GE_ORBFX=[
         vec3 Rf=reflect(lv,ln); float ang=dot(Rf.xy,vec2(.45,.9));
         vec3 foil=wl(430.+260.*fract(ang*1.3+dot(uv,vec2(.35,.6))*.8+length(uv)*.4))*(.6+.4*fres(n,V,1.));   /* the border: a diffraction grating, the colour turns with the tilt */
         if(!front||inner<.5){ float rings=.5+.5*sin(length(uv)*60.-ang*20.); gLit=.4; gEm=foil*(.5+.5*rings)*uK.z; return vec4(.08,.08,.09,1.); }
-        float zone=smoothstep(.15,.6,-lv.z), lam=uK.x+120.*ang, h=0.;   /* the hologram: gears at three depths behind the surface, seen with parallax, lit in one band of colour that slides with the angle */
+        /* the sketch's replay: fringes half way between the plate normal and a reference beam from the front and above, in gelatin (n 1.52); each light is mirrored toward
+           the eye brightest near the mirror direction, at lambda0 cos(theta) inside; the gelatin swelled unevenly (toward gold and red, more at the edges); grazing views
+           slide the colour and spread the layers; outside the 80 degree viewing zone it fades */
+        vec3 Np=vec3(0.,0.,1.), Bp=vec3(0.,1.,0.), Rp=normalize(Np+Bp), nf=normalize(Np+Rp), Ls=toL(uSunL), Ve=-lv; float n2=2.3104, cR=dot(Rp,nf), cosRec=sqrt(1.-(1.-cR*cR)/n2);
+        float lob=0., lb=0.; for(int li=0;li<2;li++){ vec3 Lq=li==0?Ls:normalize(vec3(0.,1.,.6)); float pw=li==0?max(dot(uSunC,vec3(.3)),.05):.35;
+          float lo=pw*(.15+.85*exp((dot(normalize(Lq+Ve),nf)-1.)/.3))*step(0.,dot(Lq,Np)), c=clamp(dot(Lq,nf),0.,1.); lb+=uK.x*sqrt(1.-(1.-c*c)/n2)/cosRec*lo; lob+=lo; }
+        float lamB=lob>1e-4?lb/lob:uK.x; vec2 sw2=p.xy*1.4; float swell=noise(vec3(sw2,1.3))*.65+noise(vec3(sw2*2.1+7.3,2.))*.35, rimS=smoothstep(.35,1.15,length(uv));
+        lamB*=1.+(.03+.12*swell+.1*rimS); if(lamB>600.) lamB=600.+48.*tanh((lamB-600.)/48.);
+        float graze=.8*(1.-smoothstep(.3,.95,-lv.z)); par*=1.+1.5*graze*graze;
+        float zone=1.-smoothstep(80.*.75,80.,degrees(acos(clamp(-lv.z,-1.,1.)))), lam=lamB-graze*60., h=0.;   /* the hologram: gears at three depths behind the surface, seen with parallax, lit in one band of colour that slides with the angle */
         vec3 holo=vec3(0.);
         for(int k=0;k<3;k++){ float z=.1+.14*float(k); vec2 q=uv*vec2(.62,1.)+par*z; float sp=(k%2==0?1.:-1.)*t*.5;
           float g=min(min(gear(q-vec2(-.18,.32),.2,12.,sp),gear(q-vec2(.17,.02),.16,10.,-sp*1.2+.3)),gear(q-vec2(-.06,-.36),.13,8.,sp*1.5));
-          float on=smoothstep(.012,-.004,g); holo+=wl(lam+float(k)*22.)*on*(1.-float(k)*.25); h+=on; }
-        float rings=.25+.25*sin(length(uv*vec2(.62,1.))*90.+ang*30.);
-        gLit=.25; gEm=(holo*1.6+wl(lam-40.)*rings*.25)*zone*uK.z+foil*.08; return vec4(vec3(.03,.03,.035),1.); }` },
+          float on=smoothstep(.012,-.004,g); holo+=wl(lam+(float(k)-1.)*35.)*on*(1.-float(k)*.25);   /* bandwidth 35 nm across the depth */ h+=on; }
+        vec2 pr=uv*vec2(.62,1.); float rr=length(pr), rc=rr*9./.62, ri=floor(rc), rf=fract(rc), od=mod(ri,2.), th=atan(pr.y,pr.x)+t*.05*(od*2.-1.)+ri*.37;
+        float dsh=step(abs(fract(th/6.2832*floor((ri+1.)*11.))-.5),.3), bnd=1.-smoothstep(.2,.25,abs(rf-.5)), th2=h31(vec3(ri*1.37+3.1,1.,1.)), trk=th2<.35?0.:th2<.75?.6:2.;
+        float rings=bnd*mix(trk,1.,dsh)*smoothstep(.12,.3,rr)*.45*.6;   /* the bowl of dashed rings, each turning its own way, each with its own track */
+        gLit=.25; gEm=(holo*.8+wl(lam+ri*3.)*rings)*zone*uK.z+foil*.08; return vec4(vec3(.03,.03,.035),1.); }` },
   { name:'Melt (glossy drips)', from:'Melt (Codevember)', blend:'opaque', glsl:`
       float sm(float e,float x){ return smoothstep(e-.012,e+.012,x); }
       vec4 fx(vec3 p,vec3 n,vec3 V,float t){ float a=atan(p.z,p.x)*14./6.2832, id=floor(a), fk=fract(a)-.5, y0=.3+.12*noise(vec3(p.xz*2.,1.)), r1=h31(vec3(id,1.,7.)), r2=h31(vec3(id,2.,7.));
@@ -2916,6 +2950,27 @@ const GE_ORBFX=[
         float lines=0.; for(int i=0;i<5;i++){ vec3 ax=normalize(vec3(h31(vec3(i,1,1))-.5,h31(vec3(i,2,1))-.5,h31(vec3(i,3,1))-.5)); lines=max(lines,1.-smoothstep(.004,.012,abs(dot(p,ax)))); }   /* sketched construction lines */
         float hatch=step(.5,fract((p.x+p.y)*70.))*.14*(1.-max(dot(n,uSunL),0.)), rim=1.-smoothstep(uK.y,uK.y+.05,v.x);
         gLit=1.; gEm=vec3(2.8,1.6,.7)*rim*.6*uK.x; return vec4(vec3(.9,.89,.86)*(1.-.7*lines)*(1.-hatch),1.); }` },
+  { name:'Fibonacci strands (simple, torus)', from:'Fibonacci Strands (Generative 2026)', blend:'opaque', shape:'torus', glsl:`
+      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ float u=atan(p.z,p.x); vec2 q=vec2(length(p.xz)-.68,p.y); float v=atan(q.y,q.x), best=-1., ao=1., sid=0., pb=0.;
+        for(int L=0;L<4;L++){ float N=(L==0?8.:L==1?13.:L==2?21.:34.)*uK.x, sg=L%2==0?1.:-1., a=(v+sg*(1.+float(L)*.5)*u+t*.04*sg)/6.2832*floor(N+.5), f=2.*fract(a)-1., pr=sqrt(max(1.-f*f,0.)), h=pr*(1.-float(L)*.16);   /* nested layers, wound both ways, in Fibonacci counts */
+          if(h>best){ best=h; pb=pr; sid=floor(a)+float(L)*100.; } else ao*=1.-.4*smoothstep(best-.3,best,h); }   /* where strands cross, the lower ones fall into shadow */
+        gLit=1.; return vec4(mix(vec3(.93,.89,.82),vec3(.74,.82,.92),fract(sid*.618034))*ao*(.35+.65*pb),1.); }` },
+  { name:'Mirage card (simple, holographic foil)', from:'Mirage (Codevember), the card only', blend:'opaque', shape:'card', sway:true, glsl:`
+      vec3 wl(float l){ return clamp(vec3(exp(-pow((l-605.)/48.,2.))+.35*exp(-pow((l-420.)/22.,2.)),exp(-pow((l-545.)/42.,2.)),exp(-pow((l-455.)/34.,2.))),0.,1.); }   /* a wavelength (nm) as a colour */
+      float gear(vec2 q,float r,float k,float a){ float an=atan(q.y,q.x), l=length(q); return max(l-r*(1.+.12*smoothstep(-.2,.2,sin(an*k+a))),r*.38-l); }   /* a toothed ring */
+      vec4 fx(vec3 p,vec3 n,vec3 V,float t){ vec3 ln=toL(n), lv=toL(V); vec2 uv=p.xy/vec2(.62,1.);
+        if(uHalf.z<.1&&abs(ln.z)<.5){ gLit=1.; return vec4(.75,.72,.68,1.); }   /* the card's edge */
+        bool front=ln.z>0.; vec2 par=lv.xy/max(abs(lv.z),.25); float bd=uK.y, inner=step(max(abs(uv.x),abs(uv.y)),1.-bd);
+        vec3 Rf=reflect(lv,ln); float ang=dot(Rf.xy,vec2(.45,.9));
+        vec3 foil=wl(430.+260.*fract(ang*1.3+dot(uv,vec2(.35,.6))*.8+length(uv)*.4))*(.6+.4*fres(n,V,1.));   /* the border: a diffraction grating, the colour turns with the tilt */
+        if(!front||inner<.5){ float rings=.5+.5*sin(length(uv)*60.-ang*20.); gLit=.4; gEm=foil*(.5+.5*rings)*uK.z; return vec4(.08,.08,.09,1.); }
+        float zone=smoothstep(.15,.6,-lv.z), lam=uK.x+120.*ang, h=0.;   /* the hologram: gears at three depths behind the surface, seen with parallax, lit in one band of colour that slides with the angle */
+        vec3 holo=vec3(0.);
+        for(int k=0;k<3;k++){ float z=.1+.14*float(k); vec2 q=uv*vec2(.62,1.)+par*z; float sp=(k%2==0?1.:-1.)*t*.5;
+          float g=min(min(gear(q-vec2(-.18,.32),.2,12.,sp),gear(q-vec2(.17,.02),.16,10.,-sp*1.2+.3)),gear(q-vec2(-.06,-.36),.13,8.,sp*1.5));
+          float on=smoothstep(.012,-.004,g); holo+=wl(lam+float(k)*22.)*on*(1.-float(k)*.25); h+=on; }
+        float rings=.25+.25*sin(length(uv*vec2(.62,1.))*90.+ang*30.);
+        gLit=.25; gEm=(holo*1.6+wl(lam-40.)*rings*.25)*zone*uK.z+foil*.08; return vec4(vec3(.03,.03,.035),1.); }` },
 ];
 /* each effect's own controls (after the original examples): shown in the panel only while that effect is on; up to four, passed as uK */
 
@@ -2948,8 +3003,10 @@ const GE_ORBCTL={
   'Stencil worlds cube':{ swBright:[1,.2,2,.05,'Stencil cube: world brightness'] },
   'Hollow (cut shells)':{ hoTime:[12,1,30,.5,'Hollow: hollow time (s)'], hoStrut:[.2,.06,.45,.01,'Hollow: strut'], hoTrans:[.5,0,1,.01,'Hollow: translucency'], hoLamp:[1,0,2,.01,'Hollow: lamp'] },   /* v168 */
   'Hollow (simple, cut shells)':{ hwGlow:[1,0,3,.05,'Hollow: inner light'], hwCut:[.32,.1,.6,.01,'Hollow: window size'] },
-  'Fibonacci strands (torus)':{ fbCount:[1,.5,2,.05,'Fibonacci: strand count (\u00d7)'] },
-  'Mirage card (holographic foil)':{ mgNm:[575,500,640,1,'Mirage: hologram colour (nm)'], mgBorder:[.08,.02,.2,.005,'Mirage: border'], mgBright:[1,.2,2,.05,'Mirage: brightness'] },
+  'Fibonacci strands (torus)':{ fbFreq:[1,0,3,.05,'Fibonacci: winding (\u00d7)'], fbSlide:[1,0,3,.05,'Fibonacci: slide speed'], fbLevels:[7,1,7,1,'Fibonacci: levels'], fbRough:[.1,0,1,.01,'Fibonacci: roughness'] },   /* v169 */
+  'Fibonacci strands (simple, torus)':{ fbCount:[1,.5,2,.05,'Fibonacci: strand count (\u00d7)'] },
+  'Mirage card (holographic foil)':{ mgNm:[575,500,640,1,'Mirage: hologram colour (nm)'], mgBorder:[.06,.02,.2,.005,'Mirage: border'], mgBright:[1,.2,2,.05,'Mirage: brightness'] },   /* v169: Bragg replay colour */
+  'Mirage card (simple, holographic foil)':{ mgNm:[575,500,640,1,'Mirage: hologram colour (nm)'], mgBorder:[.08,.02,.2,.005,'Mirage: border'], mgBright:[1,.2,2,.05,'Mirage: brightness'] },
   'Melt (glossy drips)':{ mtSpeed:[1,0,4,.05,'Melt: drip speed'] },
   'Tension (clinging water)':{ tnDamp:[1,.2,3,.05,'Tension: how fast the ringing settles'] },
   'Pigment clouds':{ pgDens:[.5,0,1.5,.01,'Pigment: density'], pgFlow:[1,0,4,.05,'Pigment: flow speed'], pgShadow:[1,0,1,.01,'Pigment: shadow'], pgBright:[1,0,3,.05,'Pigment: brightness'] },   /* v166 */
