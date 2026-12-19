@@ -8,7 +8,9 @@ const GE_ORBCTL={
   'Magma (lit crust, glowing cracks)':{ lvCrust:[1,0,2,.01,'Lava: crust'], lvFlow:[1.4,0,4,.05,'Lava: flow speed'], lvHeat:[.95,.3,3,.01,'Lava: heat / glow'], lvPlate:[4,1,12,.1,'Lava: plate count'] },   /* v163: the Lava Flow port's own controls */
   'Magma (cracked plates)':{ mpCrust:[.84,0,1,.01,'Magma: crust'], mpFlow:[.35,0,2,.01,'Magma: fluid flow'], mpHeat:[.78,0,1.5,.01,'Magma: heat'], mpScale:[1.2,.7,2.5,.01,'Magma: scale'] },   /* v164: the Cracked Plates port */
   'Magma (simple, cracked plates)':{ mgCrack:[.09,.02,.3,.005,'Magma: crack width'], mgPulse:[1.6,0,6,.1,'Magma: pulse speed'], mgGlow:[1.5,0,4,.05,'Magma: crack glow'], mgSize:[3.2,1,8,.1,'Magma: plate count'] },
-  'Volumetric light (core through a cage)':{ vlGlow:[1.6,0,5,.05,'Light: core brightness'], vlOpen:[.5,0,1,.01,'Light: cage openness'], vlShaft:[.45,0,3,.05,'Light: shaft strength'], vlLen:[.7,.1,1.5,.05,'Light: shaft length'] },
+  'Glitch art (torus knot)':{ glShape:[0,0,3,1,'Glitch: shape (0-1 knots, 2 sphere, 3 torus)'], glSplit:[1,0,1,1,'Glitch: RGB split (0 = one pass)'], glSpread:[1,0,4,.05,'Glitch: slice spread'], glBright:[1,0,2,.05,'Glitch: brightness'] },   /* v165 */
+  'Volumetric light (core through a cage)':{ vlShape:[0,0,7,1,'Light: shape (0 torus, 1-7 knots)'], vlPow:[4,2,10,.1,'Light: matcap power'], vlHalo:[1,0,3,.05,'Light: glow in the air'], vlBright:[1,0,3,.05,'Light: brightness'] },   /* v165: the sketch port */
+  'Volumetric light (simple, core through a cage)':{ vlGlow:[1.6,0,5,.05,'Light: core brightness'], vlOpen:[.5,0,1,.01,'Light: cage openness'], vlShaft:[.45,0,3,.05,'Light: shaft strength'], vlLen:[.7,.1,1.5,.05,'Light: shaft length'] },
   'Dissolve (burn to ash)':{ dsSpeed:[.06,.01,.3,.005,'Dissolve: cycles per second'], dsEdge:[.06,.01,.2,.005,'Dissolve: burning edge width'] },
   'Plasma globe':{ pgSharp:[1.8,.3,5,.05,'Plasma: filament sharpness'] },
   'Bolt (lightning in glass)':{ btEvery:[4,1,12,.5,'Bolt: strike every (s)'] },
