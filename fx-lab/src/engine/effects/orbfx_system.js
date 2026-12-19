@@ -20,7 +20,8 @@ const GE_ORBCTL={
   'Glow cube (simple, popping tiles)':{ gcPop:[.6,.3,.9,.01,'Glow cube: how few tiles pop'] },
   'Tesseract (infinity mirror)':{ tsMirror:[.82,.6,.97,.01,'Tesseract: inner mirror'], tsBounce:[8,2,16,1,'Tesseract: bounces'], tsSpin:[.3,0,1,.01,'Tesseract: inside spin'], tsBright:[1,.3,2,.01,'Tesseract: brightness'] },   /* v168 */
   'Tesseract (simple, infinity mirror)':{ tsFade:[.7,.3,.95,.01,'Tesseract: mirror reflectivity'] },
-  'Neural sphere (firing nodes)':{ nsRate:[.8,.1,4,.05,'Neural: firing rate'] },
+  'Neural sphere (firing nodes)':{ nsSparks:[2.2,0,12,.05,'Neural: sparks a second'], nsSpread:[.45,0,1,.01,'Neural: propagation'], nsBurst:[4,0,15,.1,'Neural: burst every (s, 0 off)'], nsGlow:[4,0,12,.1,'Neural: glow'] },   /* v171 */
+  'Neural sphere (simple, firing nodes)':{ nsRate:[.8,.1,4,.05,'Neural: firing rate'] },
   'Fire orb shield (flames in glass)':{ fsSpeed:[1.5,0,5,.05,'Fire shield: flame speed'], fsHeat:[1.45,0,6,.05,'Fire shield: fire intensity'], fsSoot:[1,0,2,.01,'Fire shield: soot pool'], fsRim:[1,0,3,.05,'Fire shield: glass rim'] },
   'Shatter (high-speed burst)':{ shRate:[1,.2,3,.05,'Shatter: bursts per cycle (\u00d7)'] },
   'Gravity well (lensing void)':{ gwMass:[1,.3,2,.05,'Gravity well: mass'] },

@@ -91,7 +91,7 @@ renderer: the part of  that belongs to this system
 - `next(R)` 
 - `line()` 
 
-## `pe_gpu_test.js` (15 KB)
+## `pe_gpu_test.js` (20 KB)
 renderer: the part of  that belongs to this system
 
 - `for(var k=0;k<6;k++)` 
@@ -100,8 +100,11 @@ renderer: the part of  that belongs to this system
 - `size()` 
 - `med(v)` 
 - `err(e)` 
+- `line3()` 
+- `cline(C)` 
 - `line2()` 
 - `line()` 
+- `line1()` 
 
 ## `pe_post.js` (9 KB)
 renderer: the part of  that belongs to this system

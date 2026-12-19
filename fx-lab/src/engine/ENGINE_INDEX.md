@@ -529,7 +529,7 @@ Top-level names: `GE_CL_PAL`, `GE_FOS_GLSL`, `GE_ORBFX_OFF`
 
 - `for(let g=0;g<o.gens;g++)` 
 
-## `engine/effects/orbfx_list.js` — 76 KB
+## `engine/effects/orbfx_list.js` — 91 KB
 effects: the part of  that belongs to this system
 
 Top-level names: `GE_ORBFX`
@@ -1302,7 +1302,7 @@ Top-level names: `GE_COST_LIST`
 - `next(R)` 
 - `line()` 
 
-## `engine/renderer/pe_gpu_test.js` — 15 KB
+## `engine/renderer/pe_gpu_test.js` — 20 KB
 renderer: the part of  that belongs to this system
 
 Top-level names: `GPT_GLSL`, `GPT_WGSL`
@@ -1313,8 +1313,11 @@ Top-level names: `GPT_GLSL`, `GPT_WGSL`
 - `size()` 
 - `med(v)` 
 - `err(e)` 
+- `line3()` 
+- `cline(C)` 
 - `line2()` 
 - `line()` 
+- `line1()` 
 
 ## `engine/renderer/pe_post.js` — 9 KB
 renderer: the part of  that belongs to this system
