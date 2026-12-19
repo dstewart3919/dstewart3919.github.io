@@ -575,6 +575,10 @@
   "system": "renderer"
  },
  {
+  "file": "engine/renderer/pe_overdraw.js",
+  "system": "renderer"
+ },
+ {
   "file": "engine/renderer/pe_post.js",
   "system": "renderer"
  },

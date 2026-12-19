@@ -1722,12 +1722,14 @@ const CloudSurf={
     for(const t of [this.tGI,this.tGH]){ gl.bindTexture(gl.TEXTURE_2D,t); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([20,40,80,255])); }
     gl.bindVertexArray(quadVAO); },
   // the two cloud models: one layer (default) or 'Cloud layers' (an extra altostratus deck); compiled on first use
-  variant(layers){ if(this.V[layers]) return this.V[layers]; const G=CS_GLSL(1,layers), V={};
+  /* v175: half=true builds the march with mediump floats (16-bit on phones: the same half-precision gain WebGPU's f16 gives) */
+  variant(layers,half){ const key=(layers?1:0)+(half?'h':''); if(this.V[key]) return this.V[key]; const G0=CS_GLSL(1,layers), V={}, hp=t=>half&&typeof t==='string'?t.replace('precision highp float;','precision mediump float;').replace(/\buniform\s+(float|vec2|vec3|vec4|mat2|mat3|mat4)\b/g,'uniform highp $1'):t;
+    const G={}; for(const k in G0) G[k]=typeof G0[k]==='function'?(...a)=>hp(G0[k](...a)):hp(G0[k]);
     V.PSkip0=this.prog(layers?G.FS_SKIP0:G.FS_SKIP00); V.PSkipD=this.prog(layers?G.FS_SKIPD:G.FS_SKIPD0); V.PCloud=this.prog((layers?G.FS_CLOUD:G.FS_CLOUD0)(128));
     /* shadow map: the cloud model's own sun-visibility column, drawn from above over a square of ground (see render, o.shadow) */
     try{ V.PShadow=this.prog((layers?G.FS_SKIP0:G.FS_SKIP00).replace(/out vec4 o;\s*void main\(\)\{[\s\S]*$/,'out vec4 o; uniform vec4 uSM; uniform float uSMr;\nvoid main(){ vec2 xz=uSM.xy+(gl_FragCoord.xy/uSMr*2.-1.)*uSM.z; o=vec4(colShadow(xz,uSM.w,max(uSun.y,.12))); }')); }catch(e){ V.PShadow=null; }
     V.PCompI=this.prog(G.FS_COMPOSITE.replace('#define GIMG 0','#define GIMG 1')); V.PCompC=this.prog(G.FS_COMPOSITE.replace('#define GIMG 1','#define GIMG 0'));
-    V.ALV=[layers?1:0,0,.065]; return this.V[layers]=V; },
+    V.ALV=[layers?1:0,0,.065]; return this.V[key]=V; },
   loadGround(gi){ if(this.gLoading===gi||this.gLoaded===gi) return; this.gLoading=gi;
     const files=[`cv/cs/ground${gi}_c.jpg`,`cv/cs/ground${gi}_h.jpg`];
     Promise.all([this.tGI,this.tGH].map((t,k)=>new Promise((res,rej)=>{ const im=new Image(); im.onerror=()=>rej(new Error('ground image')); im.onload=()=>{
@@ -1759,7 +1761,7 @@ const CloudSurf={
     for(let i=0;i<6;i++){ bw=Math.max(2,bw>>1); bh=Math.max(2,bh>>1); const t=this.hdr(bw,bh); this.bloom.push({t,f:this.fbo(t),w:bw,h:bh}); }
     this.tLdr=this.tex2D(W,H,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,gl.LINEAR,[gl.CLAMP_TO_EDGE,gl.CLAMP_TO_EDGE]); this.fLdr=this.fbo(this.tLdr); this.reset=1; },
   // one frame. cam: {x,z,alt,B:{f,r,u},fov}; o: {cov,hour,ev,qv,layers,ground,time,wind,dt,scale}
-  render(cam,o){ const qn=CS_QN, G=this.G, V=this.variant(!!o.layers), TR=csTier(Math.min(o.qv,2)), qv=o.qv; const STEPS=128; if(o.steps) TR.it=Math.round(TR.it*o.steps);
+  render(cam,o){ const qn=CS_QN, G=this.G, V=this.variant(!!o.layers,!!o.half), TR=csTier(Math.min(o.qv,2)), qv=o.qv; const STEPS=128; if(o.steps) TR.it=Math.round(TR.it*o.steps);
     gl.bindVertexArray(emptyVAO); gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
     this.resize(rw,rh,qv,o.scale); const W=this.W, H=this.H, CW=this.CW, CH=this.CH, B=cam.B, DEG=Math.PI/180; this.frame++;
     const GSEL=o.ground; if(GSEL>0) this.loadGround(GSEL-1); const gImg=GSEL>0&&this.gLoaded===GSEL-1; const PComp=gImg?V.PCompI:V.PCompC; const GI=Math.max(0,GSEL-1);

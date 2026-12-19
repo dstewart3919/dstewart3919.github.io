@@ -1,14 +1,24 @@
 /* Predator Engine · the core: shader programs, feature flags and the shared shader code (core/core_shaders.js, split out of core/core.js in v136; the build joins the files in manifest order, so the code runs exactly as before) */
 let GE_VF='';
 const GE_NOCACHE={uMode:1};
-function geProgram(fs,vs){ const P=vs===undefined?program(fs):program(fs,vs); P._src=[fs,vs===undefined?VS:vs]; P.cache={'':{p:P.p,u:P.u}}; P.vf=''; return P; }
+/* v174: every engine fragment shader gets a hidden switch for the overdraw view (renderer/pe_overdraw.js): with uGE_OD set, the shader runs as it is (discards
+   included) and then writes one count instead of its colour. A uniform branch at the very end: free when off. */
+function geODWrap(fs){ if(typeof fs!=='string'||!/void\s+main\s*\(\s*\)/.test(fs)) return fs; const m=fs.match(/layout\s*\(\s*location\s*=\s*0\s*\)\s*out\s+(?:(?:highp|mediump|lowp)\s+)?vec4\s+(\w+)/)||fs.match(/\bout\s+(?:(?:highp|mediump|lowp)\s+)?vec4\s+(\w+)\s*;/);
+  if(!m) return fs; return fs.replace(/void\s+main\s*\(\s*\)/,'void main_od()')+`\nuniform float uGE_OD;\nvoid main(){ main_od(); if(uGE_OD>.5) ${m[1]}=vec4(1./255.); }`; }
+function geProgram(fs,vs){ fs=geODWrap(fs); const P=vs===undefined?program(fs):program(fs,vs); P._src=[fs,vs===undefined?VS:vs]; P.cache={'':{p:P.p,u:P.u}}; P.vf=''; return P; }
 /* a program's variant key keeps only the flags its own source mentions, so turning a feature on recompiles just the programs that use it */
+/* v175: half precision per system (settings halfGround, halfPlants, halfWater, halfPost; clouds are in sky/render.js): a program whose tag is in an enabled group
+   gets its own variant with mediump floats. Off by default; positions far from the origin lose detail in 16 bits, so it is an option to try on a phone. */
+const GE_HALF_GROUPS={ terrain:'halfGround', tDepth:'halfGround', road:'halfGround', plant:'halfPlants', pSprite:'halfPlants', water:'halfWater', final:'halfPost' };
+let GE_HALF={};
+function geHalfSrc(fs){ return fs.replace('precision highp float;','precision mediump float;').replace(/\buniform\s+(float|vec2|vec3|vec4|mat2|mat3|mat4)\b/g,'uniform highp $1'); }   /* the math in 16 bits; uniforms stay 32 (they must match the vertex shader's) */
+function geHalfOn(P){ const g=P._tag&&GE_HALF_GROUPS[P._tag]; return !!(g&&GE_HALF[g]); }
 function geVFKey(P){ if(P._vfIn!==GE_VF){ if(!P._fl){ P._fl=new Set(); for(const m of (P._src[0]+'\n'+(P._src[1]||'')).matchAll(/\bGE_([A-Z][A-Z0-9_]*)\b/g)) P._fl.add(m[1]); }
     P._vfIn=GE_VF; P._vfK=GE_VF.split(',').filter(f=>f&&P._fl.has(f)).sort().join(','); } return P._vfK; }
 function geUse(P,uni){
-  if(P._src){ const K=geVFKey(P); if(P.vf!==K){ let v=P.cache[K];
-    if(!v){ const d=K.split(',').filter(Boolean).map(f=>'#define GE_'+f+'\n').join(''), ins=s=>/^#version[^\n]*\n/.test(s)?s.replace(/^(#version[^\n]*\n)/,'$1'+d):s;
-      try{ const q=program(ins(P._src[0]),ins(P._src[1])); v=P.cache[K]={p:q.p,u:q.u}; }catch(e){ console.warn('shader variant',K,e); if(typeof PELog!=='undefined') PELog.add('shader variant','['+(K||'none')+'] '+String(e&&e.message||e).slice(0,400)); v=P.cache[K]=P.cache['']; } }
+  if(P._src){ const K=geVFKey(P)+(geHalfOn(P)?'|HALF':''); if(P.vf!==K){ let v=P.cache[K];
+    if(!v){ const half=K.endsWith('|HALF'), d=K.replace('|HALF','').split(',').filter(Boolean).map(f=>'#define GE_'+f+'\n').join(''), ins=s=>/^#version[^\n]*\n/.test(s)?s.replace(/^(#version[^\n]*\n)/,'$1'+d):s;
+      try{ const q=program(half?geHalfSrc(ins(P._src[0])):ins(P._src[0]),ins(P._src[1])); v=P.cache[K]={p:q.p,u:q.u}; }catch(e){ console.warn('shader variant',K,e); if(typeof PELog!=='undefined') PELog.add('shader variant','['+(K||'none')+'] '+String(e&&e.message||e).slice(0,400)); v=P.cache[K]=P.cache['']; } }
     P.p=v.p; P.u=v.u; P.vf=K; } }
   gl.useProgram(P.p); const L=P.u, C=L.__c||(L.__c={}); let unit=0;
   for(const k in uni){ const loc=L[k]; if(loc==null||k==='__c') continue; const v=uni[k];
