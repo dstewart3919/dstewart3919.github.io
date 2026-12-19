@@ -11,7 +11,8 @@ const GE_ORBCTL={
   'Glitch art (torus knot)':{ glShape:[0,0,3,1,'Glitch: shape (0-1 knots, 2 sphere, 3 torus)'], glSplit:[1,0,1,1,'Glitch: RGB split (0 = one pass)'], glSpread:[1,0,4,.05,'Glitch: slice spread'], glBright:[1,0,2,.05,'Glitch: brightness'] },   /* v165 */
   'Volumetric light (core through a cage)':{ vlShape:[0,0,7,1,'Light: shape (0 torus, 1-7 knots)'], vlPow:[4,2,10,.1,'Light: matcap power'], vlHalo:[1,0,3,.05,'Light: glow in the air'], vlBright:[1,0,3,.05,'Light: brightness'] },   /* v165: the sketch port */
   'Volumetric light (simple, core through a cage)':{ vlGlow:[1.6,0,5,.05,'Light: core brightness'], vlOpen:[.5,0,1,.01,'Light: cage openness'], vlShaft:[.45,0,3,.05,'Light: shaft strength'], vlLen:[.7,.1,1.5,.05,'Light: shaft length'] },
-  'Dissolve (burn to ash)':{ dsSpeed:[.06,.01,.3,.005,'Dissolve: cycles per second'], dsEdge:[.06,.01,.2,.005,'Dissolve: burning edge width'] },
+  'Dissolve (burn to ash)':{ dsSpeed:[.6,.05,3,.01,'Dissolve: speed'], dsNoise:[2.5,.3,10,.05,'Dissolve: noise scale'], dsGlow:[1.8,0,12,.1,'Dissolve: edge glow'], dsMode:[0,0,4,1,'Dissolve: from (0 top, 1 bottom, 2 centre, 3 windward, 4 organic)'] },   /* v166 */
+  'Dissolve (simple, burn to ash)':{ dsSpeed:[.06,.01,.3,.005,'Dissolve: cycles per second'], dsEdge:[.06,.01,.2,.005,'Dissolve: burning edge width'] },
   'Plasma globe':{ pgSharp:[1.8,.3,5,.05,'Plasma: filament sharpness'] },
   'Bolt (lightning in glass)':{ btEvery:[4,1,12,.5,'Bolt: strike every (s)'] },
   'Glow cube (popping tiles)':{ gcPop:[.6,.3,.9,.01,'Glow cube: how few tiles pop'] },
@@ -26,7 +27,8 @@ const GE_ORBCTL={
   'Mirage card (holographic foil)':{ mgNm:[575,500,640,1,'Mirage: hologram colour (nm)'], mgBorder:[.08,.02,.2,.005,'Mirage: border'], mgBright:[1,.2,2,.05,'Mirage: brightness'] },
   'Melt (glossy drips)':{ mtSpeed:[1,0,4,.05,'Melt: drip speed'] },
   'Tension (clinging water)':{ tnDamp:[1,.2,3,.05,'Tension: how fast the ringing settles'] },
-  'Pigment clouds':{ pcDens:[.28,0,.6,.01,'Pigment: thinness'] } };
+  'Pigment clouds':{ pgDens:[.5,0,1.5,.01,'Pigment: density'], pgFlow:[1,0,4,.05,'Pigment: flow speed'], pgShadow:[1,0,1,.01,'Pigment: shadow'], pgBright:[1,0,3,.05,'Pigment: brightness'] },   /* v166 */
+  'Pigment clouds (simple)':{ pcDens:[.28,0,.6,.01,'Pigment: thinness'] } };
 { const G=GameEngine.schema['Effect object'];
   G.orbColA={type:'color',v:'#ffffff',label:'Glow colour (tints the light)'}; G.orbColB={type:'color',v:'#ffffff',label:'Surface colour (tints the material)'}; G.orbSpeed=[1,0,4,.05,'Effect speed (×)']; G.orbDay=[3,0,12,.1,'Glow boost in daylight (the examples are lit for a dark scene)'];
   for(const E of GE_ORBFX){ const C=GE_ORBCTL[E.name]; if(!C) continue; E.ctl=Object.keys(C); for(const k of E.ctl){ const d=C[k]; G[k]={v:d[0],min:d[1],max:d[2],step:d[3],label:d[4],when:P=>P.orbFx===E.name}; } } }
