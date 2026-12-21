@@ -1339,6 +1339,22 @@ renderer: the part of  that belongs to this system
 - `show(X)` 
 - `line()` 
 
+## `engine/renderer/pe_webgpu.js` — 10 KB
+renderer: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `close(why)` 
+- `bridge(name,w,h)` 
+- `drop(b)` 
+- `view(b)` 
+- `probe(b)` 
+- `pull(b,force)` 
+- `test(t)` 
+- `showTest(X)` 
+- `status()` 
+- `line()` 
+
 ## `engine/renderer/pe_post.js` — 9 KB
 renderer: the part of  that belongs to this system
 
@@ -1393,7 +1409,7 @@ core: the part of  that belongs to this system
 ## `engine/main.js` — 7 KB
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 
-Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Cmd`, `Costs`, `Deferred`, `EPost`, `Entities`, `Events`, `FallLensFx`, `Fauna`, `FrameSys`, `FrameT`, `FxSys`, `GLS`, `GpuTest`, `Grade`, `GuiSys`, `Input`, `Lamps`, `Lens`, `LightMgr`, `Lights`, `Models`, `OcSurf`, `Overdraw`, `PELog`, `PhysicsSys`, `Planet`, `Plants`, `PlayerSys`, `Prewarm`, `Prints`, `Props`, `RenderSys`, `RoadSys`, `Sea`
+Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Cmd`, `Costs`, `Deferred`, `EPost`, `Entities`, `Events`, `FallLensFx`, `Fauna`, `FrameSys`, `FrameT`, `FxSys`, `GLS`, `GpuTest`, `Grade`, `GuiSys`, `Input`, `Lamps`, `Lens`, `LightMgr`, `Lights`, `Models`, `OcSurf`, `Overdraw`, `PEGPU`, `PELog`, `PhysicsSys`, `Planet`, `Plants`, `PlayerSys`, `Prewarm`, `Prints`, `Props`, `RenderSys`, `RoadSys`
 
 
 ## `new_effects68.js` — 7 KB
