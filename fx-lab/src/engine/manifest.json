@@ -250,9 +250,17 @@
   "from": "ge_render.js"
  },
  {
+  "file": "engine/vegetation/ge_grass_gpu.js",
+  "system": "vegetation"
+ },
+ {
   "file": "engine/vegetation/render.js",
   "system": "vegetation",
   "from": "ge_render.js"
+ },
+ {
+  "file": "engine/vegetation/tree_draw.js",
+  "system": "vegetation"
  },
  {
   "file": "engine/decals/render.js",
@@ -395,6 +403,10 @@
   "system": "rocks"
  },
  {
+  "file": "engine/vegetation/falling_leaves.js",
+  "system": "vegetation"
+ },
+ {
   "file": "engine/props/props_map.js",
   "system": "props"
  },
@@ -405,6 +417,18 @@
  {
   "file": "engine/rocks/piece_contacts.js",
   "system": "rocks"
+ },
+ {
+  "file": "engine/worldgen/stream_gen.js",
+  "system": "worldgen"
+ },
+ {
+  "file": "engine/terrain/stream.js",
+  "system": "terrain"
+ },
+ {
+  "file": "engine/terrain/stream_render.js",
+  "system": "terrain"
  },
  {
   "file": "engine/terrain/destruct.js",

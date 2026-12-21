@@ -102,7 +102,7 @@ Predator.part('player',{fields:["_md", "balls", "camUp", "gIdx", "obSig", "ply",
     for(let k=0;k<n;k++){ p[0]+=d.x/n; p[1]+=d.y/n; p[2]+=d.z/n; this.G.playCollide(p,C); }
     if(pre.snap&&ms.grounded&&!Y.swim){ const foot=p[1]-GP_HALF-GP_R, h=this.G.hAt(p[0],p[2]), gap=foot-h; if(gap>0&&gap<.28){ p[1]-=gap; const N3=this.G.nAt(p[0],p[2],this.G._n3); C.push({normal:{x:N3[0],y:N3[1],z:N3[2]},friction:this.G.gripAt(p[0],p[2]),restitution:0}); } }   /* stay on the ground going downhill */
     const out=RP.motorPostStep(ms,C,d,{x:p[0]-x0,y:p[1]-y0,z:p[2]-z0},cfg,dt); p[0]=x0+out.x+pre.carry.x; p[1]=y0+out.y+pre.carry.y; p[2]=z0+out.z+pre.carry.z; this.G.playCollide(p,null);
-    const lim=this.G.S*.75; p[0]=clamp(p[0],-lim,lim); p[2]=clamp(p[2],-lim,lim); Y.vel[0]=(p[0]-x0)/dt; Y.vel[1]=(p[1]-y0)/dt; Y.vel[2]=(p[2]-z0)/dt; if(p[1]<-120) this.G.playRespawn();
+    const lim=this.G.S*(this.G.streamLim||.75); p[0]=clamp(p[0],-lim,lim); p[2]=clamp(p[2],-lim,lim); Y.vel[0]=(p[0]-x0)/dt; Y.vel[1]=(p[1]-y0)/dt; Y.vel[2]=(p[2]-z0)/dt; if(p[1]<-120) this.G.playRespawn();
     Y.shootT-=dt; if((Y.fire||K.has('KeyF')||K.has('KeyE'))&&Y.shootT<=0){ this.G.playShoot(P); Y.shootT=.22; } },
   playUpdate(dt,P){ const Y=this.G.playInit(); this.G.playSync(P); const sig=(P.floaters?1:0)+'|'+this.G.genN+'|'+(this.G.bendR||0)+'|'+P.objFloatingStatic+P.objFloatingCollide+P.objFloatingShadow;   /* v180: the object-flag settings rebuild them too */ if(sig!==this.obSig&&this.G.HW){ this.obSig=sig; this.G.objBuild(P); }
     if(Y.fly) this.G.flyStep(dt,P);

@@ -32,6 +32,63 @@ terrain: the part of ge_render.js that belongs to this system
 - `importR16(P,U)` — A 16-bit raw height map (.r16: square, little-endian, the format terrain tools such as Terrabanana export). Wh
 - `passWorld(X)` 
 
+## `stream.js` (23 KB)
+terrain: the part of  that belongs to this system
+
+- `constructor()` 
+- `isOn(P)` 
+- `init(R)` 
+- `b(k)` 
+- `n(k)` — ---------- the chunk lattice ----------
+- `kOfCell(g)` 
+- `kOf(x)` 
+- `inGrid(cx,cz)` 
+- `key(cx,cz)` 
+- `hAt(x,z)` 
+- `edges()` 
+- `genBase()` 
+- `rules(P)` 
+- `job(cx,cz)` 
+- `ckey(cx,cz)` 
+- `update(dt,P)` 
+- `load(res,P)` 
+- `clearAll()` — a built chunk: its arrays kept for hAt and the instance lists, its heights on the GPU (stream_render.js)
+- `rebuildSet(P)` 
+- `collideSphere(x,y,z,rad,N)` 
+- `mats(P)` 
+- `go(cx,cz)` 
+- `seams()` 
+- `report()` 
+- `line()` 
+- `chunkGet(k,P)` 
+- `chunkPut(k,e,P)` 
+- `chunkDisk(k,P)` 
+- `chunkStat()` 
+
+## `stream_render.js` (23 KB)
+terrain: the part of  that belongs to this system
+
+- `prog(k)` 
+- `upload(c)` 
+- `free(c)` 
+- `grid(s,nx,nz)` 
+- `lod(c,eye,base,k)` 
+- `box(c,R)` 
+- `nbr(c,dx,dz,base)` 
+- `ground(p,list,R)` 
+- `draw(X)` 
+- `drawDepth(P,U)` 
+- `rockMesh(kind,v,g)` 
+- `rmFree(m)` 
+- `chunkRocks(c,P,V)` — every loaded chunk's rocks: one instance list grouped by shape, and the collision list
+- `instRocks(P)` 
+- `drawRocks(U,depth,pl)` 
+- `pvao(pt)` 
+- `chunkTrees(c,P,V,vid,vs)` — one chunk's trees, made once per chunk (and again if the plants are regrown or resized): split into 8 x 8 tile
+- `instPlants(P,eye)` 
+- `drawPlants(P,U,depth,eye)` 
+- `instFree()` 
+
 ## `destruct.js` (18 KB)
 terrain: the part of  that belongs to this system
 

@@ -75,3 +75,8 @@ worldgen: the part of  that belongs to this system
 - `step(dt,P)` 
 - `report()` 
 - `line()` 
+
+## `stream_gen.js` (9 KB)
+worldgen: the part of  that belongs to this system
+
+- `for(let j=0;j<Hn;j++)` 
