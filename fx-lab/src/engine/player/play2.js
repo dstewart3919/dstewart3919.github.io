@@ -104,7 +104,7 @@ Predator.part('player',{fields:["_md", "balls", "camUp", "gIdx", "obSig", "ply",
     const out=RP.motorPostStep(ms,C,d,{x:p[0]-x0,y:p[1]-y0,z:p[2]-z0},cfg,dt); p[0]=x0+out.x+pre.carry.x; p[1]=y0+out.y+pre.carry.y; p[2]=z0+out.z+pre.carry.z; this.G.playCollide(p,null);
     const lim=this.G.S*.75; p[0]=clamp(p[0],-lim,lim); p[2]=clamp(p[2],-lim,lim); Y.vel[0]=(p[0]-x0)/dt; Y.vel[1]=(p[1]-y0)/dt; Y.vel[2]=(p[2]-z0)/dt; if(p[1]<-120) this.G.playRespawn();
     Y.shootT-=dt; if((Y.fire||K.has('KeyF')||K.has('KeyE'))&&Y.shootT<=0){ this.G.playShoot(P); Y.shootT=.22; } },
-  playUpdate(dt,P){ const Y=this.G.playInit(); this.G.playSync(P); const sig=(P.floaters?1:0)+'|'+this.G.genN+'|'+(this.G.bendR||0); if(sig!==this.obSig&&this.G.HW){ this.obSig=sig; this.G.objBuild(P); }
+  playUpdate(dt,P){ const Y=this.G.playInit(); this.G.playSync(P); const sig=(P.floaters?1:0)+'|'+this.G.genN+'|'+(this.G.bendR||0)+'|'+P.objFloatingStatic+P.objFloatingCollide+P.objFloatingShadow;   /* v180: the object-flag settings rebuild them too */ if(sig!==this.obSig&&this.G.HW){ this.obSig=sig; this.G.objBuild(P); }
     if(Y.fly) this.G.flyStep(dt,P);
     Y.acc=Math.min(Y.acc+dt,4*GP_H); while(Y.acc>=GP_H){ Y.acc-=GP_H; this.G.objUpdate((this.ptime=(this.ptime||0)+GP_H)); if(Y.on) this.G.playStep(P,GP_H); this.G.ballsStep(P,GP_H); } },
   /* pinch or wheel: in player mode it moves the chase camera in and out, and all the way in is first person */

@@ -10,11 +10,11 @@ terrain: the part of  that belongs to this system
 terrain: the part of  that belongs to this system
 
 
-## `world.js` (3 KB)
+## `world.js` (4 KB)
 terrain: the part of ge_world.js that belongs to this system
 
 - `macTick(P,U,fin)` 
-- `macBake(P,U,res)` 
+- `macBake(P,U,res,box)` 
 
 ## `world2.js` (1 KB)
 terrain: the part of ge_world.js that belongs to this system
@@ -31,6 +31,26 @@ terrain: the part of ge_render.js that belongs to this system
 - `importMap(P)` 
 - `importR16(P,U)` — A 16-bit raw height map (.r16: square, little-endian, the format terrain tools such as Terrabanana export). Wh
 - `passWorld(X)` 
+
+## `destruct.js` (17 KB)
+terrain: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `P()` 
+- `aim(r)` 
+- `snapTake()` 
+- `changed(x0,z0,x1,z1,o={})` 
+- `crater(x,z,r,o={})` 
+- `dig(x,z,o={})` 
+- `debris(x,z,r,mat,n,force)` 
+- `tick(dt,P)` 
+- `key()` 
+- `save()` — ---------- keep / restore ----------
+- `load()` 
+- `restore()` 
+- `report()` 
+- `line()` 
 
 ## `play.js` (3 KB)
 terrain: the part of new_effects67.js that belongs to this system

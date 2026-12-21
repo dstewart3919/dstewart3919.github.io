@@ -6,7 +6,7 @@ Predator Engine system folder. Files in build order (engine/manifest.json). Gene
 worldgen: the part of  that belongs to this system
 
 
-## `generate.js` (16 KB)
+## `generate.js` (22 KB)
 world generator: generate() builds a world from its settings (heights, rivers, coast, roads, plants maps); reliefBake()
 
 - `generate(P)` — Predator Engine · worldgen · the world from a seed: heights, coast, rivers, materials and plants (split from g
@@ -17,6 +17,7 @@ worldgen: the part of  that belongs to this system
 
 - `erode(E,size,seed,count)` 
 - `coastFinish(P)` — The waterline: after erosion, banks and road works, the ground within a few metres of sea level is relaxed int
+- `erodeStep(P,E,seed,old,floor)` — v180: the generator's erosion step goes through the world cache (worldgen/world_cache.js): the same land and s
 - `erodeHi(P,E,seed,old,floor)` 
 
 ## `climate.js` (4 KB)
@@ -25,3 +26,30 @@ worldgen: the part of  that belongs to this system
 - `climate(P)` — Two maps, kept in the spare channels of the ground-plants texture: temperature (falls with height, warm and co
 - `biomes(P,plants)` 
 - `applyClimate(P,plants)` 
+
+## `world_cache.js` (8 KB)
+worldgen: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `mode(P)` 
+- `on(P)` 
+- `diskOn(P)` 
+- `hash(A)` 
+- `ekey(P,E,seed,old,floor)` 
+- `has(k,P)` 
+- `get(k)` 
+- `put(k,e,P)` 
+- `bytes(e)` 
+- `erode(G,P,E,seed,old,floor)` 
+- `bakeKey(G,P)` 
+- `bakeGet(ck,P)` — the relief bake
+- `bakeHit(ck,ms)` 
+- `bakePut(ck,b,ms,P)` 
+- `idb()` 
+- `diskLater(k,P)` 
+- `diskPut(k,e)` — written a moment later, so the bake made in the same build goes into the same record
+- `diskGet(k,P)` 
+- `clear()` 
+- `report()` 
+- `line()` 

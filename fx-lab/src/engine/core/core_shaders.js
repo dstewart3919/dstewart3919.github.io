@@ -200,7 +200,22 @@ const GE_COMMON=`
     if(uCsU.w>.5){ vec2 q=(p.xz-uSunL.xz*(max(p.y,0.)/max(uSunL.y,.12)))*uCsU.x+uCsU.yz+.5, e=smoothstep(0.,.06,q)*smoothstep(1.,.94,q); return 1.-uCSp.y*(1.-texture(uCsT,q).r)*e.x*e.y; }
     vec2 xz=uCSo+p.xz*uCSp.x+uSunL.xz*((3800.-p.y*uCSp.x)/max(uSunL.y,.18)); vec4 w=textureLod(uWx,xz/120000.,0.);
     float cd=clamp((w.r-(1.02-uCSp.z*1.05))*4.5,0.,1.), tw=smoothstep(.03,.5,clamp(w.g*(.35+uCSp.z*1.3),0.,1.)); return 1.-uCSp.y*max(cd,tw); }
-  float geShadow(vec3 p,vec3 n,out int ci){ return fxrCSM(p+n*uBias,n,uEye,uCamF,ci)*geCloudSh(p); }
+#ifdef GE_HZSH
+  /* horizon-map shadow (lighting/ge_horizon.js): the land's horizon angle in 8 directions per texel (sqrt-encoded, 0-3 left half, 4-7 right half); the sun is hidden
+     when its elevation is below the horizon toward its azimuth (interpolated between the two nearest directions), with a soft edge (uHzP: world size, soft edge rad, blend-in, strength) */
+  uniform sampler2D uHzT; uniform vec4 uHzP;
+  float geHorizon(vec3 p){ vec2 uv=p.xz/uHzP.x+.5; if(any(lessThan(uv,vec2(0)))||any(greaterThan(uv,vec2(1)))) return 1.;
+    vec2 hs=.5/vec2(textureSize(uHzT,0).y); uv=clamp(uv,hs,1.-hs); vec4 a=texture(uHzT,vec2(uv.x*.5,uv.y)), b=texture(uHzT,vec2(uv.x*.5+.5,uv.y));
+    float hz[8]=float[8](a.x,a.y,a.z,a.w,b.x,b.y,b.z,b.w), f=fract(atan(uSunL.z,uSunL.x)/6.2831853)*8.; int k0=int(f)%8; float w=fract(f), e0=hz[k0], e1=hz[(k0+1)%8];
+    float ha=mix(e0*e0,e1*e1,w)*1.5707963, el=asin(clamp(uSunL.y,-1.,1.));
+    return mix(1.,smoothstep(ha-uHzP.y,ha+uHzP.y,el),uHzP.w); }
+#endif
+  float geShadow(vec3 p,vec3 n,out int ci){ float s=fxrCSM(p+n*uBias,n,uEye,uCamF,ci);
+#ifdef GE_HZSH
+    if(uNC>0){ float vd=dot(p-uEye,uCamF), far=uSplit[uNC-1], st=mix(far,uNC>1?uSplit[uNC-2]:0.,uHzP.z), t=ci<0?1.:clamp((vd-st)/max(far-st,1e-3),0.,1.);   /* beyond the last drawn cascade, blended in over its far part */
+      if(t>0.) s=min(s,mix(1.,geHorizon(p),t)); }
+#endif
+    return s*geCloudSh(p); }
   /* haze colour: the sky at the horizon in this pixel's direction (read from the sky image when the cloud engine drew it) */
   /* The haze is thickest at sea level and thins with height (uFogH = the height over which it falls to about a third), so a view down from high up is not buried in it. */
   vec3 geFog(vec3 c,vec3 rd,float dist){ float od=uFog*dist; if(uFogH>0.){ float y0=max(uEye.y,0.), y1=max(uEye.y+rd.y*dist,0.), dy=y1-y0; od*=abs(dy)>1.?uFogH*(exp(-y0/uFogH)-exp(-y1/uFogH))/dy:exp(-y0/uFogH); }

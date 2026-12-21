@@ -20,7 +20,7 @@ Top-level names: `GE_CARS`, `GE_IO`, `GE_LAYERS`, `GE_N`, `GE_NL`, `GE_OBJ`, `GE
 core: the part of  that belongs to this system
 
 
-## `engine/core/core_shaders.js` — 22 KB
+## `engine/core/core_shaders.js` — 23 KB
 core: the part of  that belongs to this system
 
 Top-level names: `GE_BEND`, `GE_BROAD`, `GE_CAUS`, `GE_CEL`, `GE_COMMON`, `GE_CONIFERS`, `GE_FLARES`, `GE_GOBOS`, `GE_GRID`, `GE_HALF_GROUPS`, `GE_HEAD`, `GE_LAMP_GLSL`, `GE_LAMP_MAX`, `GE_NOCACHE`, `GE_NOISE_T`, `GE_ORB_SHAPES`, `GE_POM`, `GE_PRINT_RES`, `GE_PVS`, `GE_SEAS`, `GE_SEASUN`, `GE_SHAFTS`, `GE_SPOTS`, `GE_SPOT_GLSL`, `GE_UW`, `GE_WAVES`
@@ -34,7 +34,7 @@ camera: the part of  that belongs to this system
 Top-level names: `GE_LENSES`, `GE_SENSORS`, `GE_SENSOR_DEF`, `GE_SET_CAMERA`
 
 
-## `engine/core/presets.js` — 3 KB
+## `engine/core/presets.js` — 5 KB
 core: the part of  that belongs to this system
 
 Top-level names: `GE_PRESETS`
@@ -296,19 +296,21 @@ Top-level names: `GE_TIERS`, `GE_TIER_K`, `GE_TIER_REV`, `GE_TIER_TABLE`
 - `check(P)` 
 - `init(R)` 
 
-## `engine/terrain/world.js` — 3 KB
+## `engine/terrain/world.js` — 4 KB
 terrain: the part of ge_world.js that belongs to this system
 
 - `macTick(P,U,fin)` 
-- `macBake(P,U,res)` 
+- `macBake(P,U,res,box)` 
 
-## `engine/core/world.js` — 3 KB
+## `engine/core/world.js` — 5 KB
 core: the part of ge_world.js that belongs to this system
 
 - `build(P)` 
 - `genOnWorker(P)` 
+- `genDry(P)` — the dry run: the generator up to its erosion step only; the land it has then (and the step's arguments) comes 
+- `genFromDisk(P)` — v180: no worker, world cache "Memory + disk": the disk is read before the world is built on the main thread (t
 
-## `engine/worldgen/generate.js` — 16 KB
+## `engine/worldgen/generate.js` — 22 KB
 world generator: generate() builds a world from its settings (heights, rivers, coast, roads, plants maps); reliefBake()
 
 - `generate(P)` — Predator Engine · worldgen · the world from a seed: heights, coast, rivers, materials and plants (split from g
@@ -319,6 +321,7 @@ worldgen: the part of  that belongs to this system
 
 - `erode(E,size,seed,count)` 
 - `coastFinish(P)` — The waterline: after erosion, banks and road works, the ground within a few metres of sea level is relaxed int
+- `erodeStep(P,E,seed,old,floor)` — v180: the generator's erosion step goes through the world cache (worldgen/world_cache.js): the same land and s
 - `erodeHi(P,E,seed,old,floor)` 
 
 ## `engine/worldgen/climate.js` — 4 KB
@@ -327,6 +330,35 @@ worldgen: the part of  that belongs to this system
 - `climate(P)` — Two maps, kept in the spare channels of the ground-plants texture: temperature (falls with height, warm and co
 - `biomes(P,plants)` 
 - `applyClimate(P,plants)` 
+
+## `engine/worldgen/world_cache.js` — 8 KB
+worldgen: the part of  that belongs to this system
+
+Top-level names: `GE_WC_MODES`
+
+- `constructor()` 
+- `init(R)` 
+- `mode(P)` 
+- `on(P)` 
+- `diskOn(P)` 
+- `hash(A)` 
+- `ekey(P,E,seed,old,floor)` 
+- `has(k,P)` 
+- `get(k)` 
+- `put(k,e,P)` 
+- `bytes(e)` 
+- `erode(G,P,E,seed,old,floor)` 
+- `bakeKey(G,P)` 
+- `bakeGet(ck,P)` — the relief bake
+- `bakeHit(ck,ms)` 
+- `bakePut(ck,b,ms,P)` 
+- `idb()` 
+- `diskLater(k,P)` 
+- `diskPut(k,e)` — written a moment later, so the bake made in the same build goes into the same record
+- `diskGet(k,P)` 
+- `clear()` 
+- `report()` 
+- `line()` 
 
 ## `engine/roads/roads.js` — 13 KB
 roads: the part of  that belongs to this system
@@ -720,7 +752,22 @@ under water and the waterline: state, light under water (uwU), CPU wave height (
 - `waveJS(x,z,P,t)` 
 - `uwU(P,eye)` 
 
-## `engine/props/ge_props.js` — 11 KB
+## `engine/core/pe_objects.js` — 5 KB
+core: the part of  that belongs to this system
+
+Top-level names: `GE_OBJ_KINDS`, `ObjFlags`
+
+- `constructor()` 
+- `kind(name,o)` 
+- `forced(name,flag,P)` 
+- `apply(name,rec,P)` 
+- `split(list)` 
+- `counts()` 
+- `line()` 
+- `report()` 
+- `for(const [k,label] of GE_OBJ_KINDS)` — settings: one row per kind and flag; "As placed" is today's behaviour
+
+## `engine/props/ge_props.js` — 13 KB
 sea stacks and floating buoys from sea-state-ocean (propsDraw), sea height for the physics (seaWave, seaProbe)
 
 Top-level names: `GE_PROP_VS`, `GP_ROCKS`
@@ -731,7 +778,117 @@ Top-level names: `GE_PROP_VS`, `GP_ROCKS`
 - `rock(pos,idx,cx,cz,R,Ht,sd)` 
 - `mesh(pos,idx,nor)` — the outline where the sea meets it: 16 radii round the row nearest sea level (what the spray's splashes start 
 - `build(P)` 
+- `flags(P)` 
+- `collideSphere(x,y,z,rad,N)` 
 - `draw(P,U,depth)` 
+
+## `engine/rocks/rock_core.js` — 101 KB
+rocks: the part of  that belongs to this system
+
+Top-level names: `ATLAS_PAD`, `B`, `BUSH_DEFAULTS`, `BUSH_PRESETS`, `CRYSTAL_FORMS`, `DIRS`, `FACES`, `GEM_CUTS`, `R`, `RockGen`, `STRIDE`, `TR`, `TREE_PRESETS`, `TRI`, `TYPES`, `WIND_ENCODING`
+
+
+## `engine/rocks/ge_rocks.js` — 24 KB
+rocks: the part of  that belongs to this system
+
+Top-level names: `GE_ROCK_COL`, `GE_ROCK_I`, `GE_ROCK_MIX`, `GE_ROCK_RULE`, `GE_ROCK_VS`
+
+- `constructor()` 
+- `isOn(P)` 
+- `init(R)` 
+- `signature(P)` 
+- `mesh(pos,nor,col,idx)` 
+- `free(m)` 
+- `merge(recs,P,cnt)` 
+- `build(P)` 
+- `collideSphere(x,y,z,rad,N)` 
+- `smash(P)` 
+- `pieceM(p)` 
+- `stepPieces(dt,P)` 
+- `clearPieces()` 
+- `ensure(P)` 
+- `draw(P,U,depth)` 
+- `terrainBox(x0,z0,x1,z1,clear)` — the land changed inside a box at run time (GameEngine.terrainChanged): the rocks are placed again on the new g
+- `meshFor(P)` 
+- `report()` — the static rocks as plain arrays (pos, nor, col, idx, ver) for the WebGPU engine, built here when needed since
+- `line()` 
+
+## `engine/terrain/destruct.js` — 17 KB
+terrain: the part of  that belongs to this system
+
+Top-level names: `GE_CRATER_GROUND`
+
+- `constructor()` 
+- `init(R)` 
+- `P()` 
+- `aim(r)` 
+- `snapTake()` 
+- `changed(x0,z0,x1,z1,o={})` 
+- `crater(x,z,r,o={})` 
+- `dig(x,z,o={})` 
+- `debris(x,z,r,mat,n,force)` 
+- `tick(dt,P)` 
+- `key()` 
+- `save()` — ---------- keep / restore ----------
+- `load()` 
+- `restore()` 
+- `report()` 
+- `line()` 
+
+## `engine/nav/ge_nav.js` — 24 KB
+nav: the part of  that belongs to this system
+
+Top-level names: `GE_NAV_COL`, `GE_NAV_FS`, `GE_NAV_T`, `GE_NAV_VS`
+
+- `constructor()` 
+- `isOn(P)` 
+- `init(R)` 
+- `command(a,r=[])` 
+- `signature(P)` 
+- `ref(o)` 
+- `alloc(n)` 
+- `update(dt,P)` 
+- `buildAll(P)` 
+- `bandSums(b,out)` — height and material checksums per 16 x 16 block of height cells: an edit that skipped the contract still rebui
+- `checkBand()` 
+- `rebuildBox(P,x0,z0,x1,z1)` — every cell whose centre lies in the box (plus one cell, for the slopes): ground first, then what stands on it.
+- `obstacles(P,i0,j0,i1,j1)` 
+- `counts()` 
+- `idx(x,z)` 
+- `ok(c)` — --- queries --------------------------------------------------------------------------------------------------
+- `cell(x,z)` 
+- `nearest(c,R=14)` 
+- `path(ax,az,bx,bz)` 
+- `keep(r)` 
+- `pull(cells)` 
+- `follow(P)` 
+- `mapTex()` 
+- `vao(D,key,pos,col,idx)` 
+- `mapMesh()` 
+- `pathMesh()` 
+- `draw(G,X)` 
+- `report()` 
+- `line()` 
+
+## `engine/lighting/ge_horizon.js` — 10 KB
+lighting: the part of  that belongs to this system
+
+Top-level names: `GE_HZ_DIRS`, `GE_HZ_MODES`
+
+- `constructor()` 
+- `isOn(P)` 
+- `init(R)` 
+- `mode(P)` 
+- `drawn(P,NC)` 
+- `active(P,X)` — how many sun cascades are really drawn (the far one is left out in Replace mode, when there are two or more)
+- `uniforms(X)` 
+- `checksum(H)` 
+- `upkeep(P,dt)` — a full checksum of the heights (every 30 frames; ~0.1 ms)
+- `dirty(x0,z0,x1,z1)` 
+- `bake(box,budget=1e9)` 
+- `angleAt(x,z,az)` 
+- `report()` 
+- `line()` 
 
 ## `engine/water/sea_probe.js` — 4 KB
 water: the part of  that belongs to this system
@@ -808,10 +965,10 @@ water: the part of new_effects67.js that belongs to this system
 - `stillWaterAt(x,z)` 
 - `waterAt(x,z)` — height of the water surface over a spot, or -1e9 where it is dry
 
-## `engine/entities/play.js` — 14 KB
+## `engine/entities/play.js` — 15 KB
 entities: the part of new_effects67.js that belongs to this system
 
-- `constructor()` — Predator Engine · entities · from new_effects67.js (split by system in v99)
+- `constructor()` 
 - `isOn(P)` 
 - `init(R)` 
 - `objSdf(o,x,y,z,n)` 
@@ -829,10 +986,12 @@ camera: the part of new_effects67.js that belongs to this system
 - `playView(P)` 
 - `playCam(P,eye,ta)` 
 
-## `engine/collision/physics.js` — 8 KB
+## `engine/collision/physics.js` — 9 KB
 collision: the part of new_effects67.js that belongs to this system
 
-- `playCollide(pos,C)` — Predator Engine · physics · from new_effects67.js (split by system in v99)
+Top-level names: `GE_COLLIDERS`
+
+- `playCollide(pos,C)` 
 - `playShoot(P)` 
 - `ballsStep(P,dt)` 
 
@@ -1275,7 +1434,7 @@ renderer: the part of  that belongs to this system
 - `line()` 
 - `report()` 
 
-## `engine/sound/pe_sound_world.js` — 6 KB
+## `engine/sound/pe_sound_world.js` — 7 KB
 sound: the part of  that belongs to this system
 
 Top-level names: `GE_SND_STEPS`
@@ -1286,6 +1445,24 @@ Top-level names: `GE_SND_STEPS`
 - `findShore(G)` — a loop that one owner keeps: started once, moved each frame, stopped when its reason goes
 - `frame(G,P,dt)` 
 - `report()` 
+
+## `engine/sound/pe_steps.js` — 12 KB
+sound: the part of  that belongs to this system
+
+Top-level names: `GE_STEP_GROUND`, `GE_STEP_KINDS`, `GE_STEP_LAYER`, `GE_STEP_SND`
+
+- `constructor()` 
+- `init(R)` 
+- `P()` 
+- `owns(what)` 
+- `kindAt(x,y,z,code,ground,obj)` 
+- `roadAt(x,z)` 
+- `objUnder(x,y,z)` 
+- `step(e)` 
+- `impact(e)` 
+- `stride(dt,P)` 
+- `report()` 
+- `line()` 
 
 ## `engine/renderer/pe_prewarm.js` — 4 KB
 renderer: the part of  that belongs to this system
@@ -1410,7 +1587,7 @@ core: the part of  that belongs to this system
 ## `engine/main.js` — 7 KB
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 
-Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Cmd`, `Costs`, `Deferred`, `EPost`, `Entities`, `Events`, `FallLensFx`, `Fauna`, `FrameSys`, `FrameT`, `FxSys`, `GLS`, `GpuTest`, `Grade`, `GuiSys`, `Input`, `Lamps`, `Lens`, `LightMgr`, `Lights`, `Models`, `OcSurf`, `Overdraw`, `PEGPU`, `PELog`, `PhysicsSys`, `Planet`, `Plants`, `PlayerSys`, `Prewarm`, `Prints`, `Props`, `RenderSys`, `RoadSys`
+Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Cmd`, `Costs`, `Deferred`, `Destruct`, `EPost`, `Entities`, `Events`, `FallLensFx`, `Fauna`, `FrameSys`, `FrameT`, `FxSys`, `GLS`, `GpuTest`, `Grade`, `GuiSys`, `Horizon`, `Input`, `Lamps`, `Lens`, `LightMgr`, `Lights`, `Models`, `Nav`, `OcSurf`, `Overdraw`, `PEGPU`, `PELog`, `PhysicsSys`, `Planet`, `Plants`, `PlayerSys`, `Prewarm`, `Prints`
 
 
 ## `new_effects68.js` — 7 KB

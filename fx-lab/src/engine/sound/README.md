@@ -32,7 +32,7 @@ sound system PLACEHOLDER (class SoundSystem, `Sound`): the interface only, no au
 - `record(sec=3)` 
 - `report()` 
 
-## `pe_sound_world.js` (6 KB)
+## `pe_sound_world.js` (7 KB)
 sound: the part of  that belongs to this system
 
 - `constructor()` 
@@ -41,3 +41,19 @@ sound: the part of  that belongs to this system
 - `findShore(G)` — a loop that one owner keeps: started once, moved each frame, stopped when its reason goes
 - `frame(G,P,dt)` 
 - `report()` 
+
+## `pe_steps.js` (12 KB)
+sound: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `P()` 
+- `owns(what)` 
+- `kindAt(x,y,z,code,ground,obj)` 
+- `roadAt(x,z)` 
+- `objUnder(x,y,z)` 
+- `step(e)` 
+- `impact(e)` 
+- `stride(dt,P)` 
+- `report()` 
+- `line()` 

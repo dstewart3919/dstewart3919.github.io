@@ -1,9 +1,11 @@
-/* Predator Engine · entities · from new_effects67.js (split by system in v99) */
+/* Predator Engine · entities · from new_effects67.js (split by system in v99).
+   v180: every floating object carries the shared object flags (core/pe_objects.js): static if it neither turns nor bobs (then it is never updated again), else
+   dynamic; collidable (physics passes through it when off); casts a shadow (the shadow passes skip it when off). The Floating objects settings can force them. */
 class EntitySystem extends PESystem { static key='entities'; static needs=[];
   constructor(){ super('entities',{label:'Entities and scenes',file:'entities/play.js',groups:[]}); this.gm=null; this.ob=null; this.orb=null; }
   isOn(P){ return P.onObjects!==false; }
   /* the engine's old names go on working: they read and call through to this system */
-  init(R){ this.R=R; this.G=R.engine; Predator.expose(this.G,this,{"gm": "gm", "ob": "ob", "orb": "orb"},{"objSdf": "objSdf", "objBuild": "objBuild", "objUpdate": "objUpdate", "objDraw": "objDraw"}); }
+  init(R){ this.R=R; this.G=R.engine; Predator.expose(this.G,this,{"gm": "gm", "ob": "ob", "orb": "orb"},{"objSdf": "objSdf", "objBuild": "objBuild", "objUpdate": "objUpdate", "objDraw": "objDraw"}); ObjFlags.kind('floating',{label:'Floating objects',defaults:{static:false,collide:true,castShadow:true},list:()=>this.ob?this.ob.list:[]}); }
   /* signed distance from a point to a floating object; the outward normal is written to n */
   objSdf(o,x,y,z,n){ const dx=x-o.c[0], dy=y-o.c[1], dz=z-o.c[2], R=o.R, lx=R[0]*dx+R[3]*dy+R[6]*dz, ly=R[1]*dx+R[4]*dy+R[7]*dz, lz=R[2]*dx+R[5]*dy+R[8]*dz; let d, nx=0, ny=0, nz=0;
     if(o.k===0){ const l=Math.hypot(lx,ly,lz)||1e-9; d=l-o.s; nx=lx/l; ny=ly/l; nz=lz/l; }
@@ -16,7 +18,7 @@ class EntitySystem extends PESystem { static key='entities'; static needs=[];
   objBuild(P){ const S=this.G.S, k=S/900, L=[], sp=this.G.playSpawnAt(), fx=-Math.sin(sp[3]), fz=-Math.cos(sp[3]), rx=Math.cos(sp[3]), rz=-Math.sin(sp[3]), gy=(x,z)=>Math.max(this.G.hAt(x,z),this.G.baseWater?0:-1e9);
     const add=(kind,x,y,z,s,o={})=>{ const h=kind===1?(o.h||[s,s,s]):null, r=kind===2?s*.22:0, br=kind===0?s:kind===1?Math.hypot(h[0],h[1],h[2]):s+r;
       const mat=o.mat??GP_MATS[L.length%GP_MATS.length], c3=o.col||GP_COL[L.length%GP_COL.length];
-      L.push({k:kind,x,y0:y,z,s,r,h,br,tilt:o.tilt||0,w:o.w||0,ph:o.ph||0,bob:o.bob||0,bw:o.bw||.5,col:[c3[0],c3[1],c3[2],mat+(o.glow||0)],grid:o.tile||clamp(s*.9,1.4,34),mu:o.mu??.8,e:o.e??.2,c:[x,y,z],R:new Float32Array(9),vb:0,mir:o.mir||0,fx:!!o.fx}); };
+      L.push({k:kind,x,y0:y,z,s,r,h,br,tilt:o.tilt||0,w:o.w||0,ph:o.ph||0,bob:o.bob||0,bw:o.bw||.5,col:[c3[0],c3[1],c3[2],mat+(o.glow||0)],grid:o.tile||clamp(s*.9,1.4,34),mu:o.mu??.8,e:o.e??.2,c:[x,y,z],R:new Float32Array(9),vb:0,mir:o.mir||0,fx:!!o.fx}); const rec=L[L.length-1]; rec.static=!(rec.w||rec.bob); ObjFlags.apply('floating',rec,P); };   /* the object flags: one that neither turns nor bobs is static */
     if(P.floaters){
       /* three giants, each about a third of the island across */
       add(2,600*k,186*k,40*k,150*k,{tilt:Math.PI/2,w:.05,col:[.95,.6,.3],mat:18,tile:30*k});
@@ -48,7 +50,7 @@ class EntitySystem extends PESystem { static key='entities'; static needs=[];
         const big=nv>65535, eb=gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,eb); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,big?new Uint32Array(g.I):new Uint16Array(g.I),gl.STATIC_DRAW); gl.bindVertexArray(quadVAO); return {vao,ib,ia,cap,n:0,count:g.I.length,type:big?gl.UNSIGNED_INT:gl.UNSIGNED_SHORT}; };
       const cap=(()=>{ const P_=[],N_=[],I=[], nu=24, nv=8; for(let half=0;half<2;half++) for(let j=0;j<=nv;j++) for(let i=0;i<=nu;i++){ const t=(half+j/nv)*Math.PI/2, a=i/nu*Math.PI*2, n=[Math.sin(t)*Math.cos(a),Math.cos(t),Math.sin(t)*Math.sin(a)]; N_.push(...n); P_.push(n[0]*GP_R,n[1]*GP_R+(half?-GP_HALF:GP_HALF),n[2]*GP_R); }
         const rows=2*(nv+1); for(let j=0;j<rows-1;j++) for(let i=0;i<nu;i++){ const a=j*(nu+1)+i, b=a+nu+1; I.push(a,b,a+1,a+1,b,b+1); } return {P:P_,N:N_,I}; })();
-      this.gm={sph:mk(FXR.geo.sph(96,64),48),ball:mk(FXR.geo.sph(24,16),GP_MAX),box:mk(FXR.geo.box(),64),tor:mk(FXR.geo.torus(1,.22,96,28),48),cap:mk(cap,2)};
+      this.gm={sph:mk(FXR.geo.sph(96,64),48),ball:mk(FXR.geo.sph(24,16),GP_MAX+GP_DEBRIS_MAX),box:mk(FXR.geo.box(),64),tor:mk(FXR.geo.torus(1,.22,96,28),48),cap:mk(cap,2)};
       const VS=`#version 300 es
         precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec4 iC; layout(location=3) in vec4 iQ; layout(location=4) in vec4 iS; layout(location=5) in vec4 iK; layout(location=6) in vec4 iE;
         uniform mat4 uVP; ${GE_BEND} out vec3 vW,vN,vL,vM; out vec4 vK; flat out vec4 vQ,vE; out float vG; vec3 rot(vec4 q,vec3 v){ return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v); }
@@ -77,15 +79,15 @@ class EntitySystem extends PESystem { static key='entities'; static needs=[];
           o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`,VS);
       this.G.p.objD=geProgram(`#version 300 es
         precision highp float; out vec4 o; void main(){ o=vec4(0.); }`,VS); } }
-  objUpdate(t){ const O=this.ob; if(!O) return; for(const o of O.list){ const a=o.ph+o.w*t, c=Math.cos(a), s=Math.sin(a), ct=Math.cos(o.tilt), st=Math.sin(o.tilt), R=o.R;
+  objUpdate(t){ const O=this.ob; if(!O) return; for(const o of O.list){ if(o.static&&o.q) continue;   /* static: placed once, never moved again */ const a=o.ph+o.w*t, c=Math.cos(a), s=Math.sin(a), ct=Math.cos(o.tilt), st=Math.sin(o.tilt), R=o.R;
       R[0]=c; R[1]=s*st; R[2]=s*ct; R[3]=0; R[4]=ct; R[5]=-st; R[6]=-s; R[7]=c*st; R[8]=c*ct; o.c[1]=o.y0+o.bob*Math.sin(o.bw*t+o.ph); o.vb=o.bob*o.bw*Math.cos(o.bw*t+o.ph);
       const ch=Math.cos(a*.5), sh=Math.sin(a*.5), cx=Math.cos(o.tilt*.5), sx=Math.sin(o.tilt*.5), Q=o.q||(o.q=[0,0,0,1]); Q[0]=ch*sx; Q[1]=sh*cx; Q[2]=-sh*sx; Q[3]=ch*cx; } }
   objDraw(depth,U,pl){ const O=this.ob, Y=this.G.ply, G=this.gm; if(!O||!G) return; const balls=this.G.balls||[], pill=Y&&Y.on&&(depth||!Y.fp), n=Spatial.frustum('object',pl,O.ids); if(!n&&!balls.length&&!pill) return;
     for(const k in G) G[k].n=0;
     const add=(m,c,q,sx,sy,sz,off,col,grid,mir)=>{ if(m.n>=m.cap) return; const A=m.ia, o=m.n++*20; A[o+16]=mir||0; A[o+17]=A[o+18]=A[o+19]=0; A[o]=c[0]; A[o+1]=c[1]; A[o+2]=c[2]; A[o+3]=grid; A[o+4]=q[0]; A[o+5]=q[1]; A[o+6]=q[2]; A[o+7]=q[3]; A[o+8]=sx; A[o+9]=sy; A[o+10]=sz; A[o+11]=off; A[o+12]=col[0]; A[o+13]=col[1]; A[o+14]=col[2]; A[o+15]=col[3]??-1; };
-    for(let q=0;q<n;q++){ const o=O.list[O.ids[q]]; if(o.fx&&!depth&&P_orbOn(this.G)) continue;   /* the effect sphere is drawn by its own pass */
+    for(let q=0;q<n;q++){ const o=O.list[O.ids[q]]; if(o.fx&&!depth&&P_orbOn(this.G)) continue; if(depth&&o.castShadow===false) continue;   /* the shadow passes skip non-casters */   /* the effect sphere is drawn by its own pass */
       if(o.k===0) add(G.sph,o.c,o.q,2*o.s,2*o.s,2*o.s,-.5,o.col,o.grid,o.mir); else if(o.k===1) add(G.box,o.c,o.q,2*o.h[0],2*o.h[1],2*o.h[2],-.5,o.col,o.grid,o.mir); else add(G.tor,o.c,o.q,o.s,o.s,o.s,0,o.col,o.grid,o.mir); }
-    for(const b of balls) add(G.ball,b.p,b.q,2*b.r,2*b.r,2*b.r,-.5,b.col,Math.max(b.r*1.6,.5));
+    for(const b of balls) if(b.hs) add(G.box,b.p,b.q,2*b.hs[0],2*b.hs[1],2*b.hs[2],-.5,b.col,Math.max(b.r*1.6,.5)); else add(G.ball,b.p,b.q,2*b.r,2*b.r,2*b.r,-.5,b.col,Math.max(b.r*1.6,.5));   /* crater debris: boxes */
     if(pill){ const s=Math.sin(Y.yaw), c=Math.cos(Y.yaw), Q=Y.Q||(Y.Q=[0,0,0,1]); Q[1]=Math.sin(Y.yaw*.5); Q[3]=Math.cos(Y.yaw*.5); add(G.cap,Y.pos,Q,1,1,1,0,[1,.48,.1,-1],.4);
       if(!depth) add(G.box,[Y.pos[0]-s*(GP_R-.02),Y.pos[1]+.22,Y.pos[2]-c*(GP_R-.02)],Q,.4,.16,.1,-.5,[.05,.06,.08,-1],9); }   /* a dark visor shows which way the pill faces */
     const pr=depth?this.G.p.objD:this.G.p.obj; geUse(pr,U);

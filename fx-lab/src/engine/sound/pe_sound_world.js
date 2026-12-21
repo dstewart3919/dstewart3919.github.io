@@ -4,7 +4,7 @@
      ambience   wind (no place; louder with the wind setting, storms and height), rain (no place; with rain and storms), surf at the nearest shore point (found by
                 a ring of height samples round the ears every half second; louder with the sea state)
      engines    the car (pitch with its speed, a place and a velocity, so it Doppler-shifts as it passes) and the boat's jet (pitch with the throttle)
-     events     footsteps by ground (footstep: sand, grass, hard, snow, water), a car landing (vehicle.land), the boat hitting a rock (boat.hit), shots (shot)
+     events     footsteps by ground (footstep: sand, grass, hard, snow, water; the old rules, a setting: by material is sound/pe_steps.js), a car landing (vehicle.land), the boat hitting a rock (boat.hit), shots (shot)
      effects    the effect object: fire crackles, electricity hums; shots knock on what they hit (impact)
      life       chirps from the bird flocks by day (living/pe_fauna.js), a bell now and then from the buoys
      weather    thunder after each lightning flash, late by its distance (343 m/s)
@@ -14,11 +14,12 @@ class SoundWorld extends PESystem { static key='soundworld'; static needs=['soun
   constructor(){ super('sound.world',{label:'Sounds of the world: ambience, engines, footsteps, life, thunder',file:'sound/pe_sound_world.js',groups:['Sound'],isOn:P=>P.sound!==false});
     this.loops={}; this.shore=null; this.shoreT=0; this.chirpT=0; this.bellT=4; this.flash0=0; this.n={steps:0,thunder:0,chirps:0,impacts:0}; }
   init(R){ this.R=R; const S=R.sound, W=this, E=R.events;
-    E.on('footstep',e=>{ if(!e||!e.at) return; const nm=String(e.layer||e.ground||''); let k='step_grass'; for(const [re,s] of GE_SND_STEPS) if(re.test(nm)){ k=s; break; }
+    E.on('footstep',e=>{ if(!e||!e.at) return; if(typeof StepSnd!=='undefined'&&StepSnd.owns('step')) return;   /* footsteps by material (sound/pe_steps.js) unless set to the old rules */
+      const nm=String(e.layer||e.ground||''); let k='step_grass'; for(const [re,s] of GE_SND_STEPS) if(re.test(nm)){ k=s; break; }
       const G=R.engine; if(G.baseWater&&e.at[1]<.05) k='step_water'; W.n.steps++; S.play(k,{at:e.at,r:30,gain:.55+Math.min(.4,(e.speed||0)*.05),rate:.9+Math.random()*.2}); });
     E.on('vehicle.land',e=>{ W.n.impacts++; S.play('thump',{at:e.at,r:120,gain:Math.min(1,.3+(e.impact||1)*.08)}); });
     E.on('boat.hit',e=>{ W.n.impacts++; S.play('splash',{at:e.at,r:140,gain:Math.min(1,.3+(e.speed||1)*.15)}); S.play('thump',{at:e.at,r:120,gain:.5,rate:.8}); });
-    E.on('impact',e=>{ if(!e||!e.at) return; W.n.impacts++; const G=R.engine, gnd=G.hAt&&e.at[1]-G.hAt(e.at[0],e.at[2])<.6; S.play(gnd?'thump':'knock',{at:e.at,r:60,gain:Math.min(.9,.15+e.speed*.05),rate:gnd?1.4+Math.random()*.3:.9+Math.random()*.3}); });
+    E.on('impact',e=>{ if(!e||!e.at) return; if(typeof StepSnd!=='undefined'&&StepSnd.owns('impact')) return; W.n.impacts++; const G=R.engine, gnd=G.hAt&&e.at[1]-G.hAt(e.at[0],e.at[2])<.6; S.play(gnd?'thump':'knock',{at:e.at,r:60,gain:Math.min(.9,.15+e.speed*.05),rate:gnd?1.4+Math.random()*.3:.9+Math.random()*.3}); });
     E.on('shot',e=>{ S.play('shot',{at:e.origin,r:90,gain:.6,rate:.9+Math.random()*.2}); });
     Predator.step('sound.world','sounds of the world: ambience, engines, life, thunder',function(dt,t,P){ W.frame(this,P,dt); },151);
     R.commands.on('sound.world',()=>this.report(),'which world sounds are on'); }

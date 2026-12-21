@@ -19,6 +19,9 @@ Object.assign(GameEngine,{
   /* The land is worn on a grid four times finer than the one the engine simulates and draws (1024 against 256). The finer grid is rained on and its loose slopes slide (TER, after the
      order of work in Terrabanana); its average goes back to the 256 grid, and what the 256 grid cannot hold is kept as a relief map: the extra slope for the shading, shade in hollows,
      and where ground was worn, laid down or drained. E = heights in metres on the 256 grid (changed in place); old = drops for the old soft erosion when the new one is off. */
+  /* v180: the generator's erosion step goes through the world cache (worldgen/world_cache.js): the same land and settings a second time get the stored result.
+     erodeHi below stays the plain work (it is also the code sent to the worker) */
+  erodeStep(P,E,seed,old,floor){ if(typeof WorldCache!=='undefined') return WorldCache.erode(this,P,E,seed,old,floor); this.erodeHi(P,E,seed,old,floor); },
   erodeHi(P,E,seed,old,floor){ const N=GE_N; if(!(P.erosion>0)){ if(old) this.erode(E,P.span,seed,old); return; }
     const t0=performance.now(), n=+P.reliefRes||1024; let h=Float32Array.from(E), m=N, wear=new Float32Array(N*N), dep=new Float32Array(N*N), drops=0, lo=1e30, top=-1e30; for(let c=0;c<h.length;c++){ const e=h[c]; if(e<lo) lo=e; if(e>top) top=e; }
     /* the same rain at each scale in turn, so the land drains the way real ground does: valleys on the 256 grid, gullies running into them on the 512, rills on the 1024 */
