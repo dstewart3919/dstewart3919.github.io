@@ -122,7 +122,7 @@ core: the part of ge_render.js that belongs to this system
 - `dispose()` 
 - `frameSetup(X)` 
 
-## `pe_log.js` (15 KB)
+## `pe_log.js` (16 KB)
 crash and error log, the Report button and the device report (CrashLog)
 
 - `constructor()` 
@@ -147,6 +147,45 @@ core: the part of  that belongs to this system
 - `report()` 
 - `for(const [k,label] of GE_OBJ_KINDS)` — settings: one row per kind and flag; "As placed" is today's behaviour
 
+## `pe_fsm.js` (5 KB)
+core: the part of  that belongs to this system
+
+- `constructor(name,def={})` 
+- `add(name,s={})` 
+- `has(name)` 
+- `is(...names)` 
+- `can(to)` 
+- `go(to,data,o={})` — may the machine move from the current state to `to`? (a state without a `to` list may go anywhere; '*' in the 
+- `send(ev,data)` 
+- `update(dt,...a)` 
+- `onChange(fn)` 
+- `report()` 
+- `constructor(target,def={})` 
+- `add(name,s={})` 
+- `play(clip,fade)` 
+- `update(dt,input)` 
+- `report()` 
+
+## `pe_gamestate.js` (10 KB)
+core: the part of  that belongs to this system
+
+- `constructor()` 
+- `toString()` 
+- `is(...n)` — the old engine field GameEngine.state was the water read-out's text; as text this object still gives it
+- `go(to,data)` 
+- `pause()` 
+- `resume()` 
+- `toggle()` 
+- `holdOn()` 
+- `holdOff()` 
+- `ready(P)` 
+- `stops(e,P)` 
+- `init(R)` 
+- `keys()` 
+- `paint(P)` 
+- `report()` 
+- `line()` 
+
 ## `pe_commands.js` (5 KB)
 core: the part of  that belongs to this system
 
@@ -157,6 +196,6 @@ core: the part of  that belongs to this system
 - `parse(line)` 
 - `report()` 
 
-## `main.js` (10 KB)
+## `main.js` (11 KB)
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 

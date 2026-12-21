@@ -439,6 +439,10 @@
   "system": "terrain"
  },
  {
+  "file": "engine/interiors/ge_interiors.js",
+  "system": "interiors"
+ },
+ {
   "file": "engine/terrain/detail_mesh.js",
   "system": "terrain"
  },
@@ -522,6 +526,18 @@
   "file": "engine/entities/play.js",
   "system": "entities",
   "from": "new_effects67.js"
+ },
+ {
+  "file": "engine/core/pe_fsm.js",
+  "system": "core"
+ },
+ {
+  "file": "engine/core/pe_gamestate.js",
+  "system": "core"
+ },
+ {
+  "file": "engine/entities/pe_entity_mgr.js",
+  "system": "entities"
  },
  {
   "file": "engine/camera/play.js",
@@ -644,6 +660,30 @@
  },
  {
   "file": "engine/models/pe_models.js",
+  "system": "models"
+ },
+ {
+  "file": "engine/assets/pe_textures.js",
+  "system": "assets"
+ },
+ {
+  "file": "engine/assets/pe_targets.js",
+  "system": "assets"
+ },
+ {
+  "file": "engine/assets/pe_shader_mgr.js",
+  "system": "assets"
+ },
+ {
+  "file": "engine/assets/pe_material_mgr.js",
+  "system": "assets"
+ },
+ {
+  "file": "engine/models/pe_anim.js",
+  "system": "models"
+ },
+ {
+  "file": "engine/models/anim_test.js",
   "system": "models"
  },
  {

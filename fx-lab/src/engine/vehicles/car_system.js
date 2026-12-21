@@ -31,7 +31,7 @@ class CarSystem extends PESystem { static key='vehicles'; static needs=[];
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ibo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,I,gl.STATIC_DRAW); gl.bindVertexArray(quadVAO);
     /* the carbon weave (the model's own twill images) */
     const img=n=>{ const k=J.images.findIndex(m=>m.name===n); if(k<0) return null; const im=J.images[k], bv=J.bufferViews[im.bufferView], o=bv.byteOffset||0; return new Blob([G.bin.slice(o,o+bv.byteLength)],{type:im.mimeType}); };
-    const tex=async(n)=>{ const b=img(n); if(!b) return null; const bm=await createImageBitmap(b,{colorSpaceConversion:'none'}), t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,bm);
+    const tex=async(n)=>{ const b=img(n); if(!b) return null; const bm=await Assets.bitmap(b,null,{colorSpaceConversion:'none'}), t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,bm);
       gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT); gl.bindTexture(gl.TEXTURE_2D,null); return t; };
     const C={id:def.id,name:def.name,vao,bufs:[vbo,ibo],nOp:op.length,nGl:gi.length,tris:I.length/3,tA:await tex('carbon_detail'),tN:await tex('carbon_normal'),jName,jT,jPar,jB,jBf:new Float32Array(33)};
     jB.forEach((b,k)=>C.jBf.set(b,k*3)); C.K=this.metrics(all,gl_,mir,jName,jT,jB); return C; }

@@ -860,11 +860,11 @@ const EFKP=(()=>{ let prom=null, H=null, B=null, ok=false; const img={}, meshes=
   const b64=s=>{ const bin=atob(s), u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i); return u; };
   async function gunzip(u8){ const ds=new DecompressionStream('gzip'); return new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(ds)).arrayBuffer()); }
   /* 'A|' textures are white sprites whose content is all alpha: shipped as grayscale, rebuilt to RGBA(255,255,255,g) */
-  function loadImg(url){ return new Promise(res=>{ const A=url.startsWith('A|'); const im=new Image();
-    im.onload=()=>{ if(!A) return res(im); const c=document.createElement('canvas'); c.width=im.naturalWidth; c.height=im.naturalHeight; const x=c.getContext('2d'); x.drawImage(im,0,0);
+  function loadImg(url){ return new Promise(res=>{ const A=url.startsWith('A|');
+    const ld=im=>{ if(!A) return res(im); const c=document.createElement('canvas'); c.width=im.naturalWidth; c.height=im.naturalHeight; const x=c.getContext('2d'); x.drawImage(im,0,0);
       const s=x.getImageData(0,0,c.width,c.height).data, d=new Uint8Array(s.length); for(let i=0;i<s.length;i+=4){ d[i]=d[i+1]=d[i+2]=255; d[i+3]=s[i]; } res({width:c.width,height:c.height,data:d}); };
-    im.onerror=()=>res(null); im.src=A?url.slice(2):url; }); }
-  function load(){ if(prom) return prom; prom=(async()=>{ const raw=await gunzip(b64(EFK_PACK)); const dv=new DataView(raw.buffer,raw.byteOffset,raw.byteLength); const hl=dv.getUint32(4,true);
+    if(typeof Assets!=='undefined'&&Assets.image) Assets.image(A?url.slice(2):url).then(ld,()=>res(null)); else { const im=new Image(); im.onload=()=>ld(im); im.onerror=()=>res(null); im.src=A?url.slice(2):url; } }); }   /* each picture decoded once by the engine's asset manager */
+  function load(){ if(prom) return prom; prom=(async()=>{ const raw=typeof Assets!=='undefined'&&Assets.inflate?await Assets.inflate('effekseer:pack',EFK_PACK,'gzip'):await gunzip(b64(EFK_PACK)); const dv=new DataView(raw.buffer,raw.byteOffset,raw.byteLength); const hl=dv.getUint32(4,true);
       H=JSON.parse(new TextDecoder().decode(raw.subarray(8,8+hl))); let o=8+hl; o+=(4-o%4)%4; B=new Uint8Array(raw.buffer.slice(raw.byteOffset+o)); EFK_SH=H.sh;
       await Promise.all(Object.entries(EFK_TEX).map(async([k,u])=>{ img[k]=await loadImg(u); })); ok=true; })().catch(e=>{ console.warn('Effekseer pack',e); }); return prom; }
   function mesh(id){ if(meshes[id]) return meshes[id]; const M=H.meshes[id], vc=M.vc; const view=(r,T)=>new T(B.buffer,r[0],r[1]/T.BYTES_PER_ELEMENT);

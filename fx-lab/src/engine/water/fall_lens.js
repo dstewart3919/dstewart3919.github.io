@@ -38,6 +38,6 @@ class FallLens extends PESystem { static key='fallLens'; static needs=[];
       const b=F.base, dB=Math.hypot(e[0]-b[0],e[1]-b[1],e[2]-b[2]), m=.45*(1-geSS(F.w*.4+3,F.w*.8+10,dB)); if(m>best){ best=m; sheet=0; } }
     return [best*(P.fallLensK??1),sheet]; }
   update(G,P,dt){ const [a,s]=this.aim(G,P), r=Math.min(1,(dt||.016)*(a>this.k?5:2.2)); this.k+=(a-this.k)*r; this.sheet+=(s-this.sheet)*Math.min(1,(dt||.016)*3); if(this.k<.004) this.k=0; }
-  apply(src,t){ if(!this.p) this.p=frag(GE_FALL_LENS); if(!this.f||this.f.w!==src.w||this.f.h!==src.h){ this.f&&this.f.dispose(); this.f=fbo(src.w,src.h); }
+  apply(src,t){ if(!this.p) this.p=frag(GE_FALL_LENS); if(!this.f||this.f.w!==src.w||this.f.h!==src.h){ this.f&&this.f.dispose(); this.f=geRT(src.w,src.h); }
     pass(this.p,{uSrc:src,uT:t,uK:Math.min(this.k,1.2),uA:src.w/src.h,uSheet:this.sheet},this.f); return this.f; }
 }

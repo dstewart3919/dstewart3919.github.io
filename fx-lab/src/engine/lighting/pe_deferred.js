@@ -54,7 +54,7 @@ class DeferredLights extends PESystem { static key='deferred'; static needs=['li
     for(const l of L){ const o=n*16, a=this.rect(VP,l,A,o); if(a===false) continue; area+=a; A[o+4]=l.p[0]; A[o+5]=l.p[1]; A[o+6]=l.p[2]; A[o+7]=l.r; A[o+8]=l.c[0]*k; A[o+9]=l.c[1]*k; A[o+10]=l.c[2]*k; A[o+11]=M.both(l)?1:0;
       if(l.type==='spot'&&l.d){ const m=Math.hypot(l.d[0],l.d[1],l.d[2])||1; A[o+12]=l.d[0]/m; A[o+13]=l.d[1]/m; A[o+14]=l.d[2]/m; A[o+15]=l.cone??.9; } else { A[o+12]=A[o+13]=A[o+14]=0; A[o+15]=-2; } n++; }
     if(!n) return; this.n=n; this.px=area;
-    const w=g.w, h=g.h; if(!this.L||this.L.w!==w||this.L.h!==h){ if(this.L) this.L.dispose(); this.L=fbo(w,h,{fmt:HALF,filter:gl.NEAREST}); this.L.w=w; this.L.h=h; }
+    const w=g.w, h=g.h; if(!this.L||this.L.w!==w||this.L.h!==h){ if(this.L) this.L.dispose(); this.L=geRT(w,h,{fmt:HALF,filter:gl.NEAREST}); this.L.w=w; this.L.h=h; }
     gl.bindBuffer(gl.ARRAY_BUFFER,this.buf); gl.bufferData(gl.ARRAY_BUFFER,A.subarray(0,n*16),gl.DYNAMIC_DRAW);
     target(this.L); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE);
     geUse(this.prog,{...U,uGC:{tex:g.T[0].tex},uGN:{tex:g.T[1].tex},uGA:{tex:g.T[2].tex}}); gl.bindVertexArray(this.vao); gl.drawArraysInstanced(gl.TRIANGLES,0,6,n); gePA('deferred lights: the lights (instanced)');

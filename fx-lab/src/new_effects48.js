@@ -140,7 +140,7 @@ const resolveURL=u=>{ if(typeof u!=='string'||/^(\w+:|\/)/.test(u)) return u; co
 const PACKS=new Set(), packCache=new Map();
 const b64bytes=t=>{ const b=atob(t), u8=new Uint8Array(b.length); for(let i=0;i<b.length;i++) u8[i]=b.charCodeAt(i); return u8; };
 async function fromPack(url){ const m=/\/cv\/(([^\/?#]+)\/[^?#]*)/.exec(url); if(!m||!PACKS.has(m[2])) return null; const base=url.slice(0,m.index)+'/cv/';
-  let p=packCache.get(m[2]); if(!p){ p=fetch(base+m[2]+'.pack.json').then(r=>r.json()); packCache.set(m[2],p); } const pk=await p, e=pk[decodeURIComponent(m[1])]; if(!e) return null;
+  let p=packCache.get(m[2]); if(!p){ p=typeof Assets!=='undefined'&&Assets.json?Assets.json(base+m[2]+'.pack.json','effect bundle'):fetch(base+m[2]+'.pack.json').then(r=>r.json()); packCache.set(m[2],p); } const pk=await p, e=pk[decodeURIComponent(m[1])]; if(!e) return null;
   const u8=b64bytes(e.slice(2)); return e[0]==='z'?new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip')),{status:200}):new Response(u8,{status:200}); }
 async function cvFetch(u,o){ let url=u instanceof URL?u.href:(typeof Request!=='undefined'&&u instanceof Request)?u.url:u; url=resolveURL(url);
   if(typeof url==='string'){ const abs=new URL(url,document.baseURI).href, r=await fromPack(abs); if(r) return r; } return fetch(url,o); }

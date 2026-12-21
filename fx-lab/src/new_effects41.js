@@ -490,7 +490,7 @@ const TPR={
     gl.bindTexture(gl.TEXTURE_2D,t); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([0,0,0,0]));
     if(name==='__circle'||name==='__white'){ const cv=document.createElement('canvas'), S=cv.width=cv.height=name==='__white'?1:64, g=cv.getContext('2d'); g.fillStyle='white';
       if(name==='__white') g.fillRect(0,0,1,1); else { g.beginPath(); g.arc(32,32,30,0,2*Math.PI,false); g.fill(); } up(cv); }
-    else { const im=new Image(); im.onload=()=>up(im); im.src=TP_TEX[name]; }
+    else if(typeof Assets!=='undefined'&&Assets.image) Assets.image(TP_TEX[name]).then(up,()=>{}); else { const im=new Image(); im.onload=()=>up(im); im.src=TP_TEX[name]; }
     return rec; },
   blend(r){ const b=r.blending, tr=r.transparent!==false;
     if(b==='THREE.AdditiveBlending'){ gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA,gl.ONE); }
