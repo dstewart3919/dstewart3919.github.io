@@ -13,6 +13,18 @@
   "system": "core"
  },
  {
+  "file": "engine/lighting/light_glsl.js",
+  "system": "lighting"
+ },
+ {
+  "file": "engine/lighting/ge_probes_glsl.js",
+  "system": "lighting"
+ },
+ {
+  "file": "engine/lighting/ge_shadowfx_glsl.js",
+  "system": "lighting"
+ },
+ {
   "file": "engine/core/core_shaders.js",
   "system": "core"
  },
@@ -174,6 +186,10 @@
  },
  {
   "file": "engine/worldgen/world_cache.js",
+  "system": "worldgen"
+ },
+ {
+  "file": "engine/worldgen/terrain_rules.js",
   "system": "worldgen"
  },
  {
@@ -379,7 +395,27 @@
   "system": "rocks"
  },
  {
+  "file": "engine/props/props_map.js",
+  "system": "props"
+ },
+ {
+  "file": "engine/rocks/ground_contact.js",
+  "system": "rocks"
+ },
+ {
+  "file": "engine/rocks/piece_contacts.js",
+  "system": "rocks"
+ },
+ {
   "file": "engine/terrain/destruct.js",
+  "system": "terrain"
+ },
+ {
+  "file": "engine/terrain/holes.js",
+  "system": "terrain"
+ },
+ {
+  "file": "engine/terrain/detail_mesh.js",
   "system": "terrain"
  },
  {
@@ -387,8 +423,32 @@
   "system": "nav"
  },
  {
+  "file": "engine/nav/nav_dynamic.js",
+  "system": "nav"
+ },
+ {
   "file": "engine/lighting/ge_horizon.js",
   "system": "lighting"
+ },
+ {
+  "file": "engine/lighting/ge_probes.js",
+  "system": "lighting"
+ },
+ {
+  "file": "engine/terrain/terrain_fixes.js",
+  "system": "terrain"
+ },
+ {
+  "file": "engine/lighting/ge_shadowfx.js",
+  "system": "lighting"
+ },
+ {
+  "file": "engine/lighting/ge_shaftmedium.js",
+  "system": "lighting"
+ },
+ {
+  "file": "engine/water/ge_bedshadow.js",
+  "system": "water"
  },
  {
   "file": "engine/water/sea_probe.js",
@@ -405,6 +465,14 @@
  {
   "file": "engine/decals/prints_system.js",
   "system": "decals"
+ },
+ {
+  "file": "engine/groundstate/gs_shaders.js",
+  "system": "groundstate"
+ },
+ {
+  "file": "engine/groundstate/gs_system.js",
+  "system": "groundstate"
  },
  {
   "file": "engine/player/play.js",
@@ -583,6 +651,14 @@
   "system": "lighting"
  },
  {
+  "file": "engine/lighting/pe_clusters.js",
+  "system": "lighting"
+ },
+ {
+  "file": "engine/lighting/pe_lightmap.js",
+  "system": "lighting"
+ },
+ {
   "file": "engine/lighting/pe_ssao.js",
   "system": "lighting"
  },
@@ -619,7 +695,19 @@
   "system": "renderer"
  },
  {
+  "file": "engine/renderer/pe_emissive.js",
+  "system": "renderer"
+ },
+ {
+  "file": "engine/materials/pe_emissive_mat.js",
+  "system": "materials"
+ },
+ {
   "file": "engine/renderer/pe_post.js",
+  "system": "renderer"
+ },
+ {
+  "file": "engine/renderer/pe_post_audit.js",
   "system": "renderer"
  },
  {

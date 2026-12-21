@@ -53,3 +53,25 @@ worldgen: the part of  that belongs to this system
 - `clear()` 
 - `report()` 
 - `line()` 
+
+## `terrain_rules.js` (18 KB)
+worldgen: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `tex()` 
+- `landSig()` 
+- `buildCliff(P)` 
+- `cliffAt(x,z)` 
+- `rockSlope(x,z,sl)` 
+- `ring(P,rr,M,hs)` — ---------- world build hooks ----------
+- `afterBake(P)` 
+- `biomes(P,plants)` — the climate's biomes (climate.js) end here: the erosion and cliff rules on the cells the climate owns. Skipped
+- `pass(P,plants)` 
+- `measureRing(P)` 
+- `dab(ti,hit,P)` 
+- `season(P,t)` 
+- `tintOf(ph,k)` 
+- `step(dt,P)` 
+- `report()` 
+- `line()` 

@@ -16,7 +16,7 @@ Predator.part("camera",{fields:["fly", "_n3"],methods:{
     const cp=Math.cos(F.pitch), lim=this.G.S*12; F.x=clamp(F.x+Math.sin(F.yaw)*cp*F.speed*dt,-lim,lim); F.y+=Math.sin(F.pitch)*F.speed*dt; F.z=clamp(F.z+Math.cos(F.yaw)*cp*F.speed*dt,-lim,lim);
     /* a floating camera (the waterline view): it rides the water at a set height above it, as the sea demo's waterline view does, until it is flown away */
     if(F.float!=null){ if(F.speed>.5||Math.abs(ky)>.2) F.float=null; else { const lv=this.G.waterAt(F.x,F.z); if(lv>-1e6){ const snap=!!this.G.cap||(typeof FXHost!=='undefined'&&FXHost.held&&FXHost.held()); F.y=snap?lv+F.float:F.y+(lv+F.float-F.y)*(1-Math.exp(-dt*12)); } } }   /* a repeatable shot sits exactly at the float height (the eased height would depend on when earlier sea reads came back) */
-    const g=P.flyDive!==false?this.G.hAt(F.x,F.z)+1.5:Math.max(this.G.hAt(F.x,F.z),this.G.waterAt(F.x,F.z),this.G.baseWater?0:-1e9)+2; if(F.y<g){ F.y=g; if(F.pitch<0) F.pitch*=Math.exp(-dt*5); }   /* skims the ground and the sea instead of passing through */
+    const g=P.flyDive!==false?(typeof Holes!=='undefined'?Holes.ground(F.x,F.y,F.z,this.G.hAt(F.x,F.z)):this.G.hAt(F.x,F.z))+1.5:Math.max(this.G.hAt(F.x,F.z),this.G.waterAt(F.x,F.z),this.G.baseWater?0:-1e9)+2; if(F.y<g){ F.y=g; if(F.pitch<0) F.pitch*=Math.exp(-dt*5); }   /* skims the ground and the sea instead of passing through */
     F.y=Math.min(F.y,P.planet?P.planetR*3000:9000); },
   /* in player mode the rest of the engine sees a short camera distance, so detail levels, depth range and mesh density follow the pill, not the orbit sliders */
   playView(P){ const Y=this.G.ply; if(!Y||!(Y.on||Y.fly)) return P; const Q=Object.create(P);
@@ -26,7 +26,7 @@ Predator.part("camera",{fields:["fly", "_n3"],methods:{
     if(!Y||!Y.on) return; const p=Y.pos, fx=-Math.sin(Y.yaw), fz=-Math.cos(Y.yaw);
     if(Y.fp){ const ce=Math.cos(Y.fpPitch); eye[0]=p[0]+fx*.05; eye[1]=p[1]+GP_HALF+GP_R*.35; eye[2]=p[2]+fz*.05; ta[0]=eye[0]+fx*ce; ta[1]=eye[1]+Math.sin(Y.fpPitch); ta[2]=eye[2]+fz*ce; return; }
     const sp=Math.sin(Y.pitch), cp=Math.cos(Y.pitch), fy=p[1]+.55, N3=this._n3||(this._n3=[0,0,0]); let d=Y.camD; ta[0]=p[0]; ta[1]=fy; ta[2]=p[2];
-    for(let it=0;it<10&&d>.8;it++){ const ex=p[0]-fx*d*cp, ey=fy+d*sp, ez=p[2]-fz*d*cp; let ok=ey>Math.max(this.G.hAt(ex,ez),Y.swim&&Y.depth>.3?-1e9:this.G.waterAt(ex,ez))+.3;   /* pull in until the camera clears the ground, the water (unless the pill has dived: then it follows it under) and any object */
+    for(let it=0;it<10&&d>.8;it++){ const ex=p[0]-fx*d*cp, ey=fy+d*sp, ez=p[2]-fz*d*cp; let ok=ey>Math.max(typeof Holes!=='undefined'?Holes.ground(ex,ey,ez,this.G.hAt(ex,ez)):this.G.hAt(ex,ez),Y.swim&&Y.depth>.3?-1e9:this.G.waterAt(ex,ez))+.3;   /* pull in until the camera clears the ground, the water (unless the pill has dived: then it follows it under) and any object */
       if(ok&&this.G.ob){ const O=this.G.ob, m=Spatial.box('object',[ex-.3,ey-.3,ez-.3],[ex+.3,ey+.3,ez+.3],O.ids); for(let q=0;q<m;q++) if(this.G.objSdf(O.list[O.ids[q]],ex,ey,ez,N3)<.3){ ok=false; break; } }
       if(ok) break; d*=.8; }
     eye[0]=p[0]-fx*d*cp; eye[1]=fy+d*sp; eye[2]=p[2]-fz*d*cp;

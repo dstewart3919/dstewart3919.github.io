@@ -31,6 +31,7 @@ const GE_PRINT_STAMP=`out vec4 o; uniform sampler2D uPrev; uniform vec4 sA[16],s
       float u=p.x/S, v=p.y/S, lug; if(v>-.12){ float t=fract(v*13.+abs(u)*5.); lug=smoothstep(.12,.22,t)*smoothstep(.62,.52,t); } else { float t=fract(v*11.); lug=smoothstep(.15,.25,t)*smoothstep(.65,.55,t); }
       float w=.82+.18*max(exp(-pow((v+.31)/.12,2.)),exp(-pow((v-.12)/.14,2.)));   /* heel strike and push-off press deepest */
       return vec2(d,w*(1.-treadK*.45*(1.-lug))); }
+    if(type>=3){ float r=length(q), R=.5*S; if(type>=4) r*=1.+.4*(vnoise(q/S*5.+side*3.)-.5); return vec2(r-R,type==3?sqrt(max(0.,1.-r*r/(R*R))):1.); }   /* v181 unified stamps: 3 droplet (round dent), 4 crater chunk, 5 wet or scorch spot (ragged round) */
     vec2 p=vec2(q.x*side,q.y); float pad=sdE(p,vec2(0.,-.16)*S,vec2(.3,.25)*S);   /* paw: pad, four toes */
     float toes=min(min(sdE(p,vec2(.33,.14)*S,vec2(.11,.14)*S),sdE(p,vec2(-.33,.14)*S,vec2(.11,.14)*S)),min(sdE(p,vec2(.12,.33)*S,vec2(.11,.14)*S),sdE(p,vec2(-.12,.33)*S,vec2(.11,.14)*S)));
     float d=min(pad,toes); return vec2(d,(d==pad?.9:1.)*(.75+.25*smoothstep(0.,-.06*S,d))); }
@@ -38,12 +39,28 @@ const GE_PRINT_STAMP=`out vec4 o; uniform sampler2D uPrev; uniform vec4 sA[16],s
     for(int i=0;i<16;i++){ if(i>=uCount) break; vec4 A=sA[i], B=sB[i], C=sC[i]; int type=int(B.x+.5); vec2 d=p-A.xy; float S=A.w, depth=B.y;
       if(dot(d,d)>pow(S*.75+depth*2.+.06,2.)) continue;
       float ca=cos(A.z), sa=sin(A.z); vec2 q=vec2(d.x*ca-d.y*sa,d.x*sa+d.y*ca);   /* x = across the line of travel, y = forward */
+#ifdef GS_UNI
+      if(type>=3){ vec2 sh3=shape(type,q,S,A.z,0.); float es3=max(C.y,tx*.6), m3=smoothstep(es3,-es3*.5,sh3.x), wv=B.z;   /* unified stamp map (groundstate/): sB.z = wetness it leaves (-1..0 = scorch) */
+        if(type==3){ v.r=mix(v.r,min(v.r,-depth*sh3.y),m3); if(sh3.x>0.){ float x3=sh3.x/max(tx*1.5,.25*S); v.r+=C.x*depth*smoothstep(0.,.3,x3)*(1.-smoothstep(.3,1.3,x3)); } }
+        if(type==4){ float l1=vnoise(p*min(40.,.25/tx)+A.z), l2=vnoise(p*min(110.,.6/tx)-A.z); v.r=mix(v.r,v.r*.3+((l1-.45)*1.6+(l2-.5)*.7)*depth,m3*.85); v.g*=1.-m3; }   /* churned, lumpy ground */
+        if(type==5&&wv>0.) m3*=smoothstep(.3,.6,vnoise(p*min(45.,.5/tx)+A.z*7.));   /* spray lands in specks */
+        if(wv>0.) v.b=max(v.b,wv*m3); else if(wv<0.) v.b=min(v.b,wv*m3*(.75+.5*vnoise(p*min(20.,.2/tx))));
+        continue; }
+#endif
       vec2 sh=shape(type,q,S,B.z,C.z); float es=max(C.y,tx*.6), mask=smoothstep(es,-es*.5,sh.x);
       v.r=mix(v.r,min(v.r,-depth*sh.y),mask);   /* a press never lifts ground that is already deeper */
-      v.g=max(v.g,mask); v.b*=1.-mask; v.a*=1.-mask;
+      v.g=max(v.g,mask); v.a*=1.-mask;
+#ifndef GS_UNI
+      v.b*=1.-mask;
+#endif
       if(sh.x>0.){ float wf=type==0?1.:(type==1?.38:.6), x=sh.x/max(tx*1.2,.9*depth+.06*S*wf), rp=smoothstep(0.,.3,x)*(1.-smoothstep(.3,1.3,x));   /* the ring of displaced ground */
         float lump=mix(1.,.5+vnoise(p*min(90.,.4/tx)),B.w), kick=type>0?1.+C.w*2.*smoothstep(.25*S,.55*S,q.y)*vnoise(p*min(150.,.6/tx)):1.;
-        float rh=C.x*depth*rp*lump*kick*(1.-v.g), add=max(0.,rh-v.b); v.r+=add; v.b+=add; } }   /* rims from overlapping prints do not stack */
+        float rh=C.x*depth*rp*lump*kick*(1.-v.g);
+#ifdef GS_UNI
+        float add=max(0.,rh-max(v.r,0.)); v.r+=add; } }   /* unified map: b holds wetness, so a rim only tops up to its own height */
+#else
+        float add=max(0.,rh-v.b); v.r+=add; v.b+=add; } }   /* rims from overlapping prints do not stack */
+#endif
     o=v; }`;
 /* settling: walls steeper than the ground can hold slump onto their neighbours (material is conserved); water seeps into prints deeper than about a centimetre */
 const GE_PRINT_RELAX=`out vec4 o; uniform sampler2D uPrev; uniform vec4 uRx;   /* steepest step between texels (m), rate, seep this pass, slump on/off */
@@ -60,7 +77,7 @@ const GE_PRINT_RELAX=`out vec4 o; uniform sampler2D uPrev; uniform vec4 uRx;   /
    layer (m), most march steps, fade distance (m) | uPrM = 32 x 32 bits: cells that hold a print (one cell either side), so bare ground skips all of it */
 const GE_PRINT_FS=`
 #ifdef GE_PRINTS
-uniform sampler2D uPr; uniform vec4 uPrO,uPrH; uniform uvec4 uPrM[8]; float prK=0.;
+uniform sampler2D uPr; uniform vec4 uPrO,uPrH; uniform uvec4 uPrM[8]; uniform float uPrU; float prK=0.;   /* uPrU 1: the unified stamp map (b = wetness, below 0 scorch) */
 float prH(vec2 xz){ return textureLod(uPr,(xz-uPrO.xy)/uPrO.z+.5,0.).r*prK; }
 bool prOcc(vec2 xz){ vec2 q=((xz-uPrO.xy)/uPrO.z+.5)*32.; if(q.x<0.||q.y<0.||q.x>=32.||q.y>=32.) return false; ivec2 c=ivec2(q); uint w=uPrM[c.y>>2][c.y&3]; return ((w>>uint(c.x))&1u)!=0u; }
 #endif
@@ -85,6 +102,7 @@ if(dist<uPrH.w&&prOcc(vP.xz)){ vec2 pq=(vP.xz-uPrO.xy)/uPrO.z; prK=(1.-smoothste
     float comp=clamp(dv.g,0.,1.)*prK, dp=smoothstep(0.,mix(.03,.09,snw),-dv.r);   /* pressed ground: packed (and on a wet shore, squeezed wet); deeper: damper sand, wetter mud, blue snow */
     col*=mix(vec3(1.),mix(mix(vec3(.84,.8,.76),vec3(.72,.68,.64),wet),vec3(.8,.86,.97),snw),comp)*mix(vec3(1.),mix(vec3(.72,.65,.58),vec3(.6,.8,1.),snw),dp)*clamp(1.+9.*(dv.r-dc),.45,1.);
     ro=mix(ro,mix(mix(.85,.4,snw),.3,wet),comp);
+    if(uPrU>.5){ float sw=clamp(dv.b,0.,1.)*prK*(1.-wet), sc=clamp(-dv.b,0.,1.)*prK; col*=(1.-.42*sw)*mix(vec3(1.),vec3(.2,.18,.17),sc); ro=mix(mix(ro,.12,sw),.95,sc); wet=max(wet,sw); }   /* stamped wetness (droplets, spray) and scorch */
     float wl=-.016+.01*dv.a; prW=smoothstep(.1,.5,dv.a)*smoothstep(0.,.002,wl-dv.r)*prK;
     if(prW>0.){ n=normalize(mix(n,gN,prW*.92)); ro=mix(ro,.03,prW); col=mix(col,col*.55,prW); }
     float hh=th*vy, Ln=uSunL.y-dot(g,uSunL.xz);

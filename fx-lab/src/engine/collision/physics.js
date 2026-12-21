@@ -1,10 +1,10 @@
 /* Predator Engine · physics · from new_effects67.js (split by system in v99). v180: objects whose collide flag is off are passed through; rocks and sea stacks
    that are collidable push the player and shots out (GE_COLLIDERS: each returns a system with colN and collideSphere(x,y,z,r,N)). */
-const GE_COLLIDERS=[()=>typeof Rocks!=='undefined'?Rocks:null,()=>typeof Props!=='undefined'?Props:null];
+const GE_COLLIDERS=[()=>typeof Rocks!=='undefined'?Rocks:null,()=>typeof Props!=='undefined'?Props:null,()=>typeof Holes!=='undefined'?Holes:null];   /* Holes: the walls of caves and shafts (terrain/holes.js) */
 Predator.part('physics',{fields:["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_v3"],methods:{
   playCollide(pos,C){ const O=this.G.ob, N3=this._n3||(this._n3=[0,0,0]), Y=this.G.ply; Y.swim=false; this.G.trunkCollide(pos,C);
     for(let it=0;it<3;it++){ let any=false; for(let s=0;s<3;s++){ const oy=(s-1)*GP_HALF; let x=pos[0], y=pos[1]+oy, z=pos[2];
-        let h=this.G.hAt(x,z), ws=this.G.waterAt(x,z); if(s===0&&ws-1.1>h){ const dp=Y.depth||0, st=dp>0?this.G.stillWaterAt(x,z):ws, gap=y-GP_R-(st+(ws-st)*Math.exp(-dp*.7)-1.1-dp); Y.swim=true;   /* deep water carries the pill chest-deep: it swims; diving lowers that level (and the waves fade with depth) */
+        let h=typeof Holes!=='undefined'?Holes.ground(x,y,z,this.G.hAt(x,z)):this.G.hAt(x,z), ws=this.G.waterAt(x,z); if(s===0&&ws-1.1>h){ const dp=Y.depth||0, st=dp>0?this.G.stillWaterAt(x,z):ws, gap=y-GP_R-(st+(ws-st)*Math.exp(-dp*.7)-1.1-dp); Y.swim=true;   /* deep water carries the pill chest-deep: it swims; diving lowers that level (and the waves fade with depth) */
           if(gap<0||(dp>0&&gap<.3&&Y.vel[1]<.5)){ pos[1]-=gap; if(gap<0) any=true; if(C) C.push({normal:{x:0,y:1,z:0},friction:.6,restitution:0}); } }   /* held to the level as it sinks while diving */
         else if(y-GP_R<h+.05){ this.G.nAt(x,z,N3); const pen=GP_R-(y-h)*N3[1]; if(pen>0){ pos[0]+=N3[0]*pen; pos[1]+=N3[1]*pen; pos[2]+=N3[2]*pen; any=true; if(C) C.push({normal:{x:N3[0],y:N3[1],z:N3[2]},friction:this.G.gripAt(x,z),restitution:0}); } }
         if(O&&O.list.length){ x=pos[0]; y=pos[1]+oy; z=pos[2]; const m=Spatial.box('object',[x-GP_R,y-GP_R,z-GP_R],[x+GP_R,y+GP_R,z+GP_R],O.ids);
@@ -28,7 +28,7 @@ Predator.part('physics',{fields:["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_v3"
       v[0]+=ax*dt; v[1]+=ay*dt; v[2]+=az*dt; const sp=Math.hypot(v[0],v[1],v[2]), cap=r*.9/dt; if(sp>cap){ const k=cap/sp; v[0]*=k; v[1]*=k; v[2]*=k; }   /* never more than a radius a step, so nothing is tunnelled */
       p[0]+=v[0]*dt; p[1]+=v[1]*dt; p[2]+=v[2]*dt;
       /* ground */
-      const h=this.G.hAt(p[0],p[2]); if(p[1]-r<h+.02){ this.G.nAt(p[0],p[2],N3); const pen=r-(p[1]-h)*N3[1]; if(pen>0){ p[0]+=N3[0]*pen; p[1]+=N3[1]*pen; p[2]+=N3[2]*pen; const id=this.G.ID[this.G.cellAt(p[0],p[2])]; hit(b,N3[0],N3[1],N3[2],P.shotBounce*(id===0||id===1||id===24||id===5?.35:1),id===15?.03:.6); gx=N3[0]; gy=N3[1]; gz=N3[2]; } }
+      const h=typeof Holes!=='undefined'?Holes.ground(p[0],p[1],p[2],this.G.hAt(p[0],p[2])):this.G.hAt(p[0],p[2]); if(p[1]-r<h+.02){ this.G.nAt(p[0],p[2],N3); const pen=r-(p[1]-h)*N3[1]; if(pen>0){ p[0]+=N3[0]*pen; p[1]+=N3[1]*pen; p[2]+=N3[2]*pen; const id=this.G.ID[this.G.cellAt(p[0],p[2])]; hit(b,N3[0],N3[1],N3[2],P.shotBounce*(id===0||id===1||id===24||id===5?.35:1),id===15?.03:.6); gx=N3[0]; gy=N3[1]; gz=N3[2]; } }
       /* trees: a trunk bounces the ball; the leafy crown and bushes take its speed */
       this.G.colNear(p[0],p[2],(t,x,z,rr,th)=>{ const gy=this.G.hAt(x,z); if(p[1]<gy-r||p[1]>gy+th) return; const dx=p[0]-x, dz=p[2]-z, d=Math.hypot(dx,dz);
         if(t===0){ if(p[1]<gy+th*.45){ const R=rr+r; if(d<R&&d>1e-4){ const nx=dx/d, nz=dz/d; p[0]=x+nx*R; p[2]=z+nz*R; hit(b,nx,0,nz,P.shotBounce*.6,.5); } } else if(d<th*.32){ v[0]*=.92; v[1]*=.95; v[2]*=.92; } }

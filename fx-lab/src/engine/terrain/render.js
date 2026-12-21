@@ -21,6 +21,7 @@ Predator.part('terrain',{fields:["dClim", "dPl", "draft", "flatH", "pour", "rel"
     if(ti===19){ const n0=this.roads.length; this.roads=this.roads.filter(r=>{ for(let k=0;k<r.n;k++) if(Math.hypot(r.pts[k*3]-hit.x,r.pts[k*3+1]-hit.z)<P.brushR) return false; return true; }); if(this.roads.length!==n0) this.G.roadMesh(); return; }
     if(ti===7||ti===8){ this.pour={x:hit.x,z:hit.z,r:Math.max(P.brushR*.6,cell*1.5),a:ti===7?s*2:-s*6,n:6}; this.G.wake(); return; }
     if(ti===5&&first) this.flatH=H[clamp(Math.round(cj),0,N-1)*N+clamp(Math.round(ci),0,N-1)];
+    if(this.G.wgDab&&this.G.wgDab(ti,hit,P)){ this.dClim=this.G.time+.25; return; }   /* climate brushes: paint a temperature or moisture, clear painting (worldgen/terrain_rules.js) */
     const rr=ti===9?1.6:R;
     for(let j=Math.max(2,Math.floor(cj-rr));j<=Math.min(N-3,Math.ceil(cj+rr));j++) for(let i=Math.max(2,Math.floor(ci-rr));i<=Math.min(N-3,Math.ceil(ci+rr));i++){ const d=Math.hypot(i-ci,j-cj)/rr; if(d>1) continue; const c=j*N+i, f=(1-d*d)*(1-d*d);
       if(ti===2) H[c]=Math.min(600,H[c]+s*.6*f); else if(ti===3) H[c]=Math.max(0,H[c]-s*.6*f);
@@ -52,6 +53,6 @@ Predator.part('terrain',{fields:["dClim", "dPl", "draft", "flatH", "pour", "rel"
   /* pass 'terrain, plants, objects' (terrain) */
   passWorld(X){ const {P,PN,Rp,geoOn,VP,F,stride,fin,G0,visM,LV,BL,U,world,g}=X; target(g); gl.enable(gl.DEPTH_TEST); if(!PN) gl.clear(gl.DEPTH_BUFFER_BIT);
     if(F.prepass&&geoOn&&P.onTerrain!==false){ gl.colorMask(false,false,false,false); geUse(this.G.p.tDepth,{...G0(),uVP:VP,uStride:{i:stride},uBendR:Rp,uBL:{u4:BL}}); gl.bindVertexArray(emptyVAO); this.G.gridDraw(stride,visM,false,LV?this.G.p.tDepth:null,LV); gl.colorMask(true,true,true,true); gl.depthMask(false); }   /* depth first: the heavy terrain shader then runs once per visible pixel */
-    if(geoOn){ world(U,false); if(fin){ if(P.onRoads!==false) this.G.drawRoads(U); this.G.rootsDraw(P,U); if(P.onObjects!==false) this.G.objDraw(false,U,FXR.planes(VP)); this.G.propsDraw(P,U,false); this.G.rocksDraw(P,U,false); } }
+    if(geoOn){ world(U,false); if(typeof geHoleDraw==='function') geHoleDraw(P,U,X,false); if(fin){ if(P.onRoads!==false) this.G.drawRoads(U); this.G.rootsDraw(P,U); if(P.onObjects!==false) this.G.objDraw(false,U,FXR.planes(VP)); this.G.propsDraw(P,U,false); this.G.rocksDraw(P,U,false); } }
     this.G.pm('terrain, plants, objects'); }
 }});

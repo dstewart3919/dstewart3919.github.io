@@ -6,7 +6,7 @@ Predator Engine system folder. Files in build order (engine/manifest.json). Gene
 rocks: the part of  that belongs to this system
 
 
-## `ge_rocks.js` (24 KB)
+## `ge_rocks.js` (25 KB)
 rocks: the part of  that belongs to this system
 
 - `constructor()` 
@@ -27,4 +27,23 @@ rocks: the part of  that belongs to this system
 - `terrainBox(x0,z0,x1,z1,clear)` — the land changed inside a box at run time (GameEngine.terrainChanged): the rocks are placed again on the new g
 - `meshFor(P)` 
 - `report()` — the static rocks as plain arrays (pos, nor, col, idx, ver) for the WebGPU engine, built here when needed since
+- `line()` 
+
+## `ground_contact.js` (5 KB)
+rocks: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `u(U,kind,P)` 
+- `report()` 
+- `line()` 
+
+## `piece_contacts.js` (5 KB)
+rocks: the part of  that belongs to this system
+
+- `on(P)` 
+- `rad(b,P)` 
+- `step(Rk,h,P)` 
+- `player(Rk,o,P)` 
+- `sphere(Rk,x,y,z,rad,N)` — for Rocks.collideSphere: how deep a sphere is in the pieces, and the way out. The player's pill (radius GP_R) 
 - `line()` 

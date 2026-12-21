@@ -22,7 +22,7 @@
                     water, bounce, friction against ground, trees, objects and the pill), drawn by the objects' instanced box. Dynamic and collidable.
      keep/restore   setting "When the world is built again": restore (default: a rebuilt world comes back untouched) or keep (the craters are saved in this
                     browser for that world and made again after it is built). crater restore / GE.terrainRestore() puts the land back now.
-   Not done: true holes (openings in the mesh). The ground is one height per grid point (GE_N = 256 over the world, about 3.5 m apart on the usual island),
+   True holes: terrain/holes.js (setting Punch through, command punch). The ground is one height per grid point (GE_N = 256 over the world, about 3.5 m apart on the usual island),
    so a crater smaller than about two grid steps cannot be shaped; the radius has a floor at 1.2 grid steps.
    ===================================================================== */
 const GE_CRATER_GROUND=['Dirt / mud','Scree / gravel','Volcanic','Keep the ground'], GE_DESTRUCT_KEEP=['Restore on reload','Keep changes (saved in this browser)'];
@@ -92,6 +92,8 @@ class DestructSystem extends PESystem { static key='destruct'; static needs=[];
       if(rho<(o.plantR??1.2)){ for(let k=0;k<4;k++) G.PL[c*4+k]=0; G.PL2[c*4]=0; G.PL2[c*4+1]=0; } }
     const tEdit=performance.now()-t0, clr={x,z,r:r*(o.plantR??1.2)}; G.terrainClear.push({x,z,r:r*1.1});
     const ch=this.changed(x-R2-cell,z-R2-cell,x+R2+cell,z+R2+cell,{clear:clr});
+    if(typeof Holes!=='undefined'&&(o.punch??(P.craterPunch&&o.kind!=='d'))) Holes.punch(x,z,r,o);   /* Punch through: the crater breaks into a shaft (terrain/holes.js) */
+    if(typeof GroundState!=='undefined') GroundState.crater(x,z,r);   /* v181: the blast dries the ground and clears snow; crater detail in the stamp map */
     const tD=performance.now(), nd=o.replay?0:o.debris??Math.round(P.debrisCount??8); if(nd>0&&P.destructDebris!==false) this.debris(x,z,r,mat,nd,o.force?1:P.debrisForce??1); const tDeb=performance.now()-tD;
     if(!o.replay){ this.ops.push({k:o.kind||'c',x:+x.toFixed(2),z:+z.toFixed(2),r:+r.toFixed(2),d:+depth.toFixed(2),m:+rim.toFixed(2)}); this.save(); }
     const ms=performance.now()-t0; if(o.kind==='d') this.stat.digs++; else this.stat.craters++; this.stat.ms+=ms; this.stat.lastMs=+ms.toFixed(2); this.stat.maxMs=Math.max(this.stat.maxMs,+ms.toFixed(2));
@@ -121,7 +123,7 @@ class DestructSystem extends PESystem { static key='destruct'; static needs=[];
     G.H.set(s.H); G.ID.set(s.ID); G.PL.set(s.PL); G.PL2.set(s.PL2); if(s.BIO&&G.BIO) G.BIO.set(s.BIO); (G.roads||[]).forEach((r,i)=>{ if(s.roads[i]&&s.roads[i].length===r.pts.length) r.pts.set?r.pts.set(s.roads[i]):s.roads[i].forEach((v,k)=>r.pts[k]=v); });
     this.snap=null; G.composeT(P); G.dPl=true; G.dScatter=G.time+.1; if(G.roads&&G.roads.length) G.roadMesh(); if(typeof Rocks!=='undefined') Rocks.sig=''; G.terrainVer=(G.terrainVer||0)+1;
     if(G.events) G.events.emit('terrainChanged',{x0:-G.S/2,z0:-G.S/2,x1:G.S/2,z1:G.S/2}); return {restored:true}; }
-  report(){ const s=this.stat; return {...s,avgMs:s.craters+s.digs?+(s.ms/(s.craters+s.digs)).toFixed(2):0,debris:(this.G.balls||[]).filter(b=>b.debris).length,kept:this.ops.length,terrainVer:this.G.terrainVer,holes:'not done: the ground is a height map, no openings'}; }
+  report(){ const s=this.stat; return {...s,avgMs:s.craters+s.digs?+(s.ms/(s.craters+s.digs)).toFixed(2):0,debris:(this.G.balls||[]).filter(b=>b.debris).length,kept:this.ops.length,terrainVer:this.G.terrainVer,holes:typeof Holes!=='undefined'?Holes.report():'none'}; }
   line(){ const s=this.stat, n=s.craters+s.digs; return n?`destructible ground: ${s.craters} craters, ${s.digs} digs · ${(s.ms/n).toFixed(1)} ms each (most ${s.maxMs} ms) · ${(this.G.balls||[]).filter(b=>b.debris).length} debris flying · ${this.ops.length} changes kept`:'destructible ground: no craters yet'; }
 }
 GameEngine.schema.Destructible={ destruct:{v:true,label:'Destructible terrain (craters, digging)'}, craterSize:[10,4,40,.5,'Crater radius (m)'], craterDepth:[.45,.05,1,.01,'Crater depth (\u00d7 radius)'],

@@ -74,7 +74,8 @@ class NavSystem extends PESystem { static key='nav'; static needs=['events','spa
     for(let t=b*16;t<b*16+16;t++) if(Math.abs(s[t]-this.tileSum[t])>1e-3){ const tx=t&15; this.queue.push([-S/2+tx*w,-S/2+b*w,-S/2+(tx+1)*w,-S/2+(b+1)*w]); this.tileSum[t]=s[t]; } }
   /* every cell whose centre lies in the box (plus one cell, for the slopes): ground first, then what stands on it. Heights once per cell (straight from the
      height map when the grid matches it), slopes from the neighbours */
-  rebuildBox(P,x0,z0,x1,z1){ const g=this.g, G=this.G, n=g.n, cs=g.cs, S=G.S, Hh=S/2, sea=!!G.baseWater, N=GE_N, HW=G.HW, same=n===N;
+  rebuildBox(P,x0,z0,x1,z1){ if(this.dynClear) this.dynClear();   /* v181: the moving obstacles give their cells back first (nav/nav_dynamic.js) */
+    const g=this.g, G=this.G, n=g.n, cs=g.cs, S=G.S, Hh=S/2, sea=!!G.baseWater, N=GE_N, HW=G.HW, same=n===N;
     const i0=Math.max(0,Math.floor((x0+Hh)/cs)-1), i1=Math.min(n-1,Math.ceil((x1+Hh)/cs)+1), j0=Math.max(0,Math.floor((z0+Hh)/cs)-1), j1=Math.min(n-1,Math.ceil((z1+Hh)/cs)+1);
     const maxS=Math.tan((P.navMaxSlope??38)*Math.PI/180), sW=P.navSlopeCost??3, road=P.navRoad??.6, swim=P.navWater==='Swim (costly)', ID=G.ID, WD=G.WD, OC=G.OC, RM=G.RM, gnd=g.gnd;
     for(let j=Math.max(0,j0-1);j<=Math.min(n-1,j1+1);j++) for(let i=Math.max(0,i0-1);i<=Math.min(n-1,i1+1);i++) gnd[j*n+i]=same?HW[j*N+i]:G.hAt((i+.5)*cs-Hh,(j+.5)*cs-Hh);
@@ -101,7 +102,8 @@ class NavSystem extends PESystem { static key='nav'; static needs=['events','spa
     const lay=(name,fn)=>{ const L=SP.L.get(name); if(!L||!L.n||!L.tree) return; if(L.ids.length<L.n) L.ids=new Int32Array(L.n); const k=SP.box(name,mn,mx,L.ids); for(let q=0;q<k;q++) fn(L.ids[q],L); };
     lay('trunk',(id,L)=>{ const I=L.items, o=id*4; disk(I[o],I[o+1],I[o+2],I[o+2]>cs*.35?0:.8); });
     lay('bush',(id,L)=>{ const I=L.items, o=id*4; disk(I[o],I[o+1],I[o+2]*.7,.9); });
-    lay('object',(id,L)=>{ const B=L.B, o=id*6, x=(B[o]+B[o+3])/2, z=(B[o+2]+B[o+5])/2, r=Math.min(B[o+3]-B[o],B[o+5]-B[o+2])/2, gy=G.hAt(x,z);
+    lay('object',(id,L)=>{ if(this.dynClear&&P.navDynamic!==false&&L.items&&L.items[id]&&L.items[id].static===false) return;   /* v181: a moving object is stamped where it is now (nav/nav_dynamic.js) */
+      const B=L.B, o=id*6, x=(B[o]+B[o+3])/2, z=(B[o+2]+B[o+5])/2, r=Math.min(B[o+3]-B[o],B[o+5]-B[o+2])/2, gy=G.hAt(x,z);
       if(B[o+1]<gy+1.8&&B[o+4]>gy-.5&&r<60) disk(x,z,r,0); }); }   /* only what you would walk into: its bottom below head height */
   counts(){ const g=this.g, c=new Array(7).fill(0); for(let q=0;q<g.type.length;q++) c[g.type[q]]++; const M=g.type.length, pc=v=>+(100*v/M).toFixed(1);
     Object.assign(this.stat,{grid:g.n,cell:+g.cs.toFixed(2),walkPct:pc(c[0]+c[1]+c[2]),roadPct:pc(c[1]),wadePct:pc(c[2]),waterPct:pc(c[3]),steepPct:pc(c[4]),blockedPct:pc(c[5]),cells:c}); }
