@@ -20,7 +20,7 @@ const GE_STREAM_GRIDS=['Single map (as before)','3 x 3 chunks','5 x 5 chunks','7
 /* the systems that read the map and only know the centre chunk (listed in the Report) */
 const GE_STREAM_CENTRE_ONLY=['water simulation (lakes, rivers, falls, swash; the open sea past the map is the planet\'s sea)','erosion and relief bake','climate and biome maps (chunks take the centre\'s commonest ground per height band)',
   'roads and bridges','nav grid','props and the props map','ground plants (grass, flowers) and sea plants','ground state (wetness, snow)','holes and caves','destructible ground and terrain editing','light map, horizon map, probes','footprints','groundcover culling buckets'];
-class WorldStreamSystem extends PESystem { static key='worldStream'; static needs=[];
+class WorldStreamSystem extends PESystem { static key='worldStream'; static needs=['terrain','water'];
   constructor(){ super('terrain.stream',{label:'World streaming: terrain chunks load and unload round the player',file:'terrain/stream.js, terrain/stream_render.js, worldgen/stream_gen.js',groups:['World streaming']});
     this.on=false; this.chunks=new Map(); this.data=new Map(); this.flight=new Map(); this.ready=[]; this.sig=''; this.eSig=''; this.eT=0; this.hx=0; this.half=0; this.pc=[0,0];
     this.colN=0; this.rockList=[]; this.st={loads:0,unloads:0,gen:[],up:[],upMax:0,hits:0,misses:0,disk:0,sync:0,hitch:0,frameMax:0,errors:0,lastErr:''}; this.dirtySet=true; this.diskTried=new Set(); this.slice=null; }
@@ -43,37 +43,37 @@ class WorldStreamSystem extends PESystem { static key='worldStream'; static need
   b(k){ return k>=1?k*GE_N-1:k*GE_N; }
   n(k){ return k===0?GE_N-1:GE_N; }
   kOfCell(g){ const N=GE_N; return g>=N-1?Math.floor((g+1)/N):g<0?Math.floor(g/N):0; }   /* the chunk a cell (g .. g+1) belongs to */
-  kOf(x){ return this.kOfCell(Math.floor((x/this.G.S+.5)*GE_N-.5)); }
+  kOf(x){ return this.kOfCell(Math.floor((x/this.R.terrain.size+.5)*GE_N-.5)); }
   inGrid(cx,cz){ return Math.max(Math.abs(cx),Math.abs(cz))<=this.half; }
   key(cx,cz){ return cx+','+cz; }
   /* the height at x, z outside the centre map: the loaded chunk under it, bilinear (as the mesh), or the generator's own numbers */
-  hAt(x,z){ const N=GE_N, S=this.G.S, u=(x/S+.5)*N-.5, v=(z/S+.5)*N-.5, gi=Math.floor(u), gj=Math.floor(v), fx=u-gi, fz=v-gj, cx=this.kOfCell(gi), cz=this.kOfCell(gj);
+  hAt(x,z){ const N=GE_N, S=this.R.terrain.size, u=(x/S+.5)*N-.5, v=(z/S+.5)*N-.5, gi=Math.floor(u), gj=Math.floor(v), fx=u-gi, fz=v-gj, cx=this.kOfCell(gi), cz=this.kOfCell(gj);
     const c=this.chunks.get(this.key(cx,cz)); let a,b,d,e;
     if(c&&c.H){ const W=c.nx+3, i=gi-this.b(cx)+1, j=gj-this.b(cz)+1, o=j*W+i, H=c.H; a=H[o]; b=H[o+1]; d=H[o+W]; e=H[o+W+1]; }
     else { const B=this.genBase(); a=GE_STREAM_GEN.F(B,gi,gj); b=GE_STREAM_GEN.F(B,gi+1,gj); d=GE_STREAM_GEN.F(B,gi,gj+1); e=GE_STREAM_GEN.F(B,gi+1,gj+1); this.st.sync++; }
     return a+(b-a)*fx+(d-a)*fz+(a-b-d+e)*fx*fz; }
   /* ---------- what the generator needs ---------- */
-  edges(){ const N=GE_N, H=this.G.HW, row=j=>H.slice(j*N,j*N+N), col=i=>{ const o=new Float32Array(N); for(let j=0;j<N;j++) o[j]=H[j*N+i]; return o; };
+  edges(){ const N=GE_N, H=this.R.terrain.heights, row=j=>H.slice(j*N,j*N+N), col=i=>{ const o=new Float32Array(N); for(let j=0;j<N;j++) o[j]=H[j*N+i]; return o; };
     return {t0:row(0),t1:row(1),b0:row(N-1),b1:row(N-2),l0:col(0),l1:col(1),r0:col(N-1),r1:col(N-2)}; }
-  genBase(){ if(!this.base){ const P=this.WP||this.P; this.base={N:GE_N,S:this.G.S,seed:P.seed|0,st:geStreamStyle(P),E:this.E}; } return this.base; }
+  genBase(){ if(!this.base){ const P=this.WP||this.P; this.base={N:GE_N,S:this.R.terrain.size,seed:P.seed|0,st:geStreamStyle(P),E:this.E}; } return this.base; }
   rules(P){ if(P.rocks===false||typeof GE_ROCK_MIX==='undefined') return []; const mix=GE_ROCK_MIX[P.rockMix]||GE_ROCK_MIX['Natural mix'];
     return [...new Set(mix)].filter(k=>GE_ROCK_RULE[k]).map(k=>{ const r=GE_ROCK_RULE[k]; return {k,h0:r.h[0],h1:r.h[1],s0:r.s[0],s1:r.s[1],w:r.w,n:mix.filter(m=>m===k).length,sz0:r.sz[0],sz1:r.sz[1]}; }); }
   job(cx,cz){ const P=this.P, B=this.genBase(); return {...B,E:Math.max(Math.abs(cx),Math.abs(cz))<=1?this.E:null,cx,cz,plants:(P.plants===false?0:(P.streamPlants??1)*(P.plantDensity??1)),rocks:(P.rocks===false?0:(P.streamRocks??1)*(P.rockAmount??1)),rules:this.rulesNow,hmax:this.hmax,rockSeed:P.rockSeed??1}; }
   ckey(cx,cz){ return 'sc|'+GE_STREAM_GENV+'|'+this.sig+'|'+(Math.max(Math.abs(cx),Math.abs(cz))<=1?this.eSig:'-')+'|'+cx+','+cz; }
   /* ---------- each frame ---------- */
   update(dt,P){ const G=this.G, t0=performance.now(); this.P=P; const gi=GE_STREAM_GRIDS.indexOf(P.worldGrid);
-    if(gi<=0||!G.HW){ if(this.on) this.clearAll(); this.on=false; G.streamLim=0; return; }
+    if(gi<=0||!this.R.terrain.heights){ if(this.on) this.clearAll(); this.on=false; G.streamLim=0; return; }
     if(G.genJob) return;   /* a world is being built: keep what is loaded until it is done */
     /* the world the centre map was built from (a world, seed or depth set but not built yet does not count until it is) */
-    if(!this.wP) this.wP={world:P.world,seed:P.seed,oceanDepth:P.oceanDepth,baseWater:!!G.baseWater};
+    if(!this.wP) this.wP={world:P.world,seed:P.seed,oceanDepth:P.oceanDepth,baseWater:!!this.R.water.seaBase};
     const WP=this.WP={...P,...this.wP};
-    const sig=[WP.seed,WP.world,G.S,WP.oceanDepth,WP.baseWater?1:0,P.beachH,P.snowH,P.plants===false?0:(P.streamPlants??1)*(P.plantDensity??1),P.rocks===false?0:(P.streamRocks??1)*(P.rockAmount??1),P.rockMix,P.rockSeed,G.genN].join('|');
-    if(sig!==this.sig){ this.clearAll(); this.sig=sig; this.base=null; this.eSig=''; this.mats(WP); this.rulesNow=this.rules(P); let hm=1; for(let i=0;i<G.HW.length;i++) if(G.HW[i]>hm) hm=G.HW[i]; this.hmax=hm; }
-    if(!this.eSig||G.time-this.eT>.5){ this.eT=G.time; const E=this.edges(), WC=typeof WorldCache!=='undefined'?WorldCache:null, h=WC?['t0','b0','l0','r0','t1','b1','l1','r1'].map(k=>WC.hash(E[k])).join(''):String(Math.random());
+    const sig=[WP.seed,WP.world,this.R.terrain.size,WP.oceanDepth,WP.baseWater?1:0,P.beachH,P.snowH,P.plants===false?0:(P.streamPlants??1)*(P.plantDensity??1),P.rocks===false?0:(P.streamRocks??1)*(P.rockAmount??1),P.rockMix,P.rockSeed,G.genN].join('|');
+    if(sig!==this.sig){ this.clearAll(); this.sig=sig; this.base=null; this.eSig=''; this.mats(WP); this.rulesNow=this.rules(P); let hm=1; for(let i=0;i<this.R.terrain.heights.length;i++) if(this.R.terrain.heights[i]>hm) hm=this.R.terrain.heights[i]; this.hmax=hm; }
+    if(!this.eSig||this.R.core.time-this.eT>.5){ this.eT=this.R.core.time; const E=this.edges(), WC=typeof WorldCache!=='undefined'?WorldCache:null, h=WC?['t0','b0','l0','r0','t1','b1','l1','r1'].map(k=>WC.hash(E[k])).join(''):String(Math.random());
       if(h!==this.eSig){ if(this.eSig){ for(const [k,c] of this.chunks) if(Math.max(Math.abs(c.cx),Math.abs(c.cz))<=1){ this.free(c); this.chunks.delete(k); this.dirtySet=true; } this.ready=this.ready.filter(r=>Math.max(Math.abs(r.cx),Math.abs(r.cz))>1); }
         this.eSig=h; this.E=E; this.base=null; } }
     const ph=this.st.ph||(this.st.ph={}), mark=(k,t)=>{ const d=performance.now()-t; if(d>(ph[k]||0)) ph[k]=+d.toFixed(2); return performance.now(); }; let tp=mark('setup',t0);
-    this.on=true; const S=G.S; this.hx=S/2-S/GE_N/2; this.half=gi===4?Math.max(2,Math.round(P.streamMaxR??16)):gi; G.streamLim=(this.half+.45);
+    this.on=true; const S=this.R.terrain.size; this.hx=S/2-S/GE_N/2; this.half=gi===4?Math.max(2,Math.round(P.streamMaxR??16)):gi; G.streamLim=(this.half+.45);
     /* where the player is */
     const Y=G.ply, mi=GE_CAM.indexOf(P.camMode), f=Y&&Y.on?Y.pos:(mi===0?[P.tx||0,0,P.tz||0]:(G.eye||[0,0,0])), pcx=this.kOf(f[0]), pcz=this.kOf(f[2]); this.pc=[pcx,pcz]; this.focus=f;
     const ring=Math.max(1,Math.round(P.streamRing??1)), want=[];
@@ -105,7 +105,7 @@ class WorldStreamSystem extends PESystem { static key='worldStream'; static need
     tp=mark('upload',tp); if(this.dirtySet){ this.dirtySet=false; this.rebuildSet(P); } tp=mark('rocks',tp);
     const ms=performance.now()-t0; this.st.frameMax=Math.max(this.st.frameMax,ms); if(ms>8) this.st.hitch++; }
   /* a built chunk: its arrays kept for hAt and the instance lists, its heights on the GPU (stream_render.js) */
-  load(res,P){ const c={cx:res.cx,cz:res.cz,nx:res.nx,nz:res.nz,x0:res.x0,z0:res.z0,H:res.H,T:res.T,K:res.K,mn:res.mn,mx:res.mx}; c.cell=this.G.S/GE_N; c.x1=c.x0+c.nx*c.cell; c.z1=c.z0+c.nz*c.cell; this.upload(c); return c; }
+  load(res,P){ const c={cx:res.cx,cz:res.cz,nx:res.nx,nz:res.nz,x0:res.x0,z0:res.z0,H:res.H,T:res.T,K:res.K,mn:res.mn,mx:res.mx}; c.cell=this.R.terrain.size/GE_N; c.x1=c.x0+c.nx*c.cell; c.z1=c.z0+c.nz*c.cell; this.upload(c); return c; }
   clearAll(){ for(const c of this.chunks.values()) this.free(c); this.chunks.clear(); this.ready=[]; this.flight.clear(); this.slice=null; this.dirtySet=true; this.colN=0; this.rockList=[]; this.instFree&&this.instFree(); }
   /* the rocks on the loaded chunks: the collision list (and the instance list, stream_render.js) */
   rebuildSet(P){ this.instRocks&&this.instRocks(P); let n=0; for(const c of this.chunks.values()) n+=c.rockN||0; this.colN=n; this.rockList=null; this.plantsDirty=true; }
@@ -118,15 +118,15 @@ class WorldStreamSystem extends PESystem { static key='worldStream'; static need
           let nx=ex/r.hr, ny=ey/r.vr, nz=ez/r.hr; const nl=Math.hypot(nx,ny,nz)||1; best=-d; N[0]=nx/nl; N[1]=ny/nl; N[2]=nz/nl; } } }
     return best; }
   /* the centre map's commonest ground per height band, so the chunks wear the same ground as the island (sea bed, shore, low, high, steep) */
-  mats(P){ const G=this.G, N=GE_N, ID=G.ID, H=G.HW, bh=P.beachH??4.5, st=geStreamStyle(P), cell=G.S/N, cnt=[0,1,2,3,4].map(()=>new Float32Array(GE_NL)), def=[7,1,2,st.kind==='desert'?14:3,4];
+  mats(P){ const G=this.G, N=GE_N, ID=G.ID, H=this.R.terrain.heights, bh=P.beachH??4.5, st=geStreamStyle(P), cell=this.R.terrain.size/N, cnt=[0,1,2,3,4].map(()=>new Float32Array(GE_NL)), def=[7,1,2,st.kind==='desert'?14:3,4];
     if(ID&&H) for(let j=1;j<N-1;j++) for(let i=1;i<N-1;i++){ const c=j*N+i, m=ID[c]; if(!m||m>=19&&m<=23) continue; const y=H[c], gx=(H[c+1]-H[c-1])/(2*cell), gz=(H[c+N]-H[c-N])/(2*cell), sl=1-1/Math.sqrt(1+gx*gx+gz*gz);
       const bnd=sl>(P.rockSlope??.36)?4:y<-.5?0:y<bh+1?1:y<st.coniferH?2:3; cnt[bnd][m]++; }
     this.ids5=cnt.map((a,q)=>{ let best=def[q], bv=0; for(let m=1;m<GE_NL;m++) if(a[m]>bv){ bv=a[m]; best=m; } return bv>20?best:def[q]; }); }
   /* ---------- tools for testing ---------- */
-  go(cx,cz){ const G=this.G, P=state.game_engine.fx, N=GE_N, S=G.S, cell=S/N, b=this.b(cx), bz=this.b(cz), x=((b+.5)/N-.5)*S+this.n(cx)*cell/2, z=((bz+.5)/N-.5)*S+this.n(cz)*cell/2, y=G.hAt(x,z);
+  go(cx,cz){ const G=this.G, P=state.game_engine.fx, N=GE_N, S=this.R.terrain.size, cell=S/N, b=this.b(cx), bz=this.b(cz), x=((b+.5)/N-.5)*S+this.n(cx)*cell/2, z=((bz+.5)/N-.5)*S+this.n(cz)*cell/2, y=this.R.terrain.heightAt(x,z);
     const Y=G.ply; if(Y&&Y.on){ Y.pos=[x,Math.max(y,0)+1.5,z]; Y.vel=[0,0,0]; } else { P.tx=x; P.tz=z; } return {chunk:[cx,cz],at:[+x.toFixed(1),+y.toFixed(1),+z.toFixed(1)],player:!!(Y&&Y.on)}; }
   /* every border two loaded chunks share (and each chunk's border with the centre map): the largest difference in height */
-  seams(){ const out={pairs:0,samples:0,maxDiff:0,centreEdges:0,centreMax:0,worst:null}, N=GE_N, HW=this.G.HW;
+  seams(){ const out={pairs:0,samples:0,maxDiff:0,centreEdges:0,centreMax:0,worst:null}, N=GE_N, HW=this.R.terrain.heights;
     const at=(c,i,j)=>c.H[(j+1)*(c.nx+3)+i+1];
     for(const c of this.chunks.values()){ for(const [dx,dz] of [[1,0],[0,1]]){ const o=this.chunks.get(this.key(c.cx+dx,c.cz+dz)); if(!o) continue; out.pairs++;
         const n=dx?c.nz:c.nx; for(let k=0;k<=n;k++){ const a=dx?at(c,c.nx,k):at(c,k,c.nz), b=dx?at(o,0,k):at(o,k,0), d=Math.abs(a-b); out.samples++; if(d>out.maxDiff){ out.maxDiff=d; out.worst=[c.cx,c.cz,dx,dz,k]; } } }

@@ -1,5 +1,5 @@
 /* Predator Engine · the car: the system (loading, rig, driving, drawing) (vehicles/car_system.js, split out of vehicles/ge_car.js in v137; the build joins the files in manifest order, so the code runs exactly as before) */
-class CarSystem extends PESystem { static key='vehicles'; static needs=[];
+class CarSystem extends PESystem { static key='vehicles'; static needs=['terrain'];
   constructor(){ super('vehicles',{label:'Vehicles',file:'vehicles/ge_car.js',groups:['Car and camera rigs']}); this.car=null; this.loading=null; this.msg=null; this.on=null; this.ramp=null; this.sim=null; this.vis=null; this.trk=null; this.trkSig=null; }
   isOn(P){ return !!(P.car||P.camMode===GE_CAM[4]); }
   /* the engine's old names go on working: they read and call through to this system */
@@ -67,7 +67,7 @@ class CarSystem extends PESystem { static key='vehicles'; static needs=[];
   /* the kicker: the fastest point that has a straight, level run-up and a clear landing (no climb, no water) */
   kicker(T){ const n=T.n, w=k=>(k%n+n)%n; let best=-1, bv=0;
     for(const lim of [.0045,.008,.013]){ for(let k=0;k<n;k++){ let ok=true; for(let d=-36;d<=30&&ok;d++){ const q=w(k+d); if(Math.abs(T.kD[q])>lim) ok=false; if(d>0&&T.Y[q]>T.Y[k]+1.5) ok=false; if(d>-8&&d<4&&Math.abs(T.sl[q])>.07) ok=false; }
-        if(!ok||T.v[k]<26) continue; const x=T.X[k], z=T.Z[k]; if(this.G.waterAt(x,z)>this.G.hAt(x,z)+.05||T.Y[k]<1.5) continue; if(T.v[k]>bv){ bv=T.v[k]; best=k; } } if(best>=0) break; }
+        if(!ok||T.v[k]<26) continue; const x=T.X[k], z=T.Z[k]; if(this.G.waterAt(x,z)>this.R.terrain.heightAt(x,z)+.05||T.Y[k]<1.5) continue; if(T.v[k]>bv){ bv=T.v[k]; best=k; } } if(best>=0) break; }
     T.lip=best>=0?best*T.DS:-1; }
   tf(A,s,T=this.trk){ const u=((s%T.L)+T.L)%T.L/T.DS, i=Math.floor(u), f=u-i, a=A[i%T.n], b=A[(i+1)%T.n]; return a+(b-a)*f; }
   tYaw(s,T=this.trk){ const u=((s%T.L)+T.L)%T.L/T.DS, i=Math.floor(u), f=u-i, a=T.yaw[i%T.n], b=T.yaw[(i+1)%T.n]; return a+gcWrap(b-a)*f; }

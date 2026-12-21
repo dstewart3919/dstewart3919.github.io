@@ -120,7 +120,7 @@ class AnimSystem extends PESystem { static key='anim'; static needs=['models'];
   bones(m,si){ const J=m.joints[si], n=J.length/16; if(this.mode==='Uniform array'&&n<=32) return null; let t=m.boneTex[si];
     if(!t){ t=m.boneTex[si]=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,n*4,1,0,gl.RGBA,gl.FLOAT,J); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
       if(typeof TexMgr!=='undefined') TexMgr.tag(t,'animation bones'); m.upF=-1; }
-    const f=this.G.frameN; if(m.upF!==f||m.dirty){ m.upF=f; m.dirty=false; gl.bindTexture(gl.TEXTURE_2D,t); gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,n*4,1,gl.RGBA,gl.FLOAT,J); this.uploads++; } return t; }
+    const f=this.R.core.frameN; if(m.upF!==f||m.dirty){ m.upF=f; m.dirty=false; gl.bindTexture(gl.TEXTURE_2D,t); gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,n*4,1,gl.RGBA,gl.FLOAT,J); this.uploads++; } return t; }
   /* ---------- drawing any glTF ---------- */
   drawable(M){ const J=M.json, items=[]; let tris=0; const GLT=Models.GL;
     (J.nodes||[]).forEach((n,ni)=>{ if(n.mesh===undefined) return; for(const pr of J.meshes[n.mesh].primitives){ if((pr.mode??4)!==4) continue; const at=pr.attributes, vao=gl.createVertexArray(), bufs=[]; gl.bindVertexArray(vao);

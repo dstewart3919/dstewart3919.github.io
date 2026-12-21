@@ -1,7 +1,7 @@
 /* Predator Engine · terrain · from new_effects67.js (split by system in v99) */
 Predator.part('terrain',{fields:["bk", "bkDirty"],methods:{
   /* ---------- buckets ---------- */
-  bucketsBuild(){ const N=GE_N, S=this.G.S, HW=this.G.HW, OC=this.G.OC, WD=this.G.WD, V=this.G.veg, sea=this.G.baseWater, B=new Float32Array(256*6), wet=new Uint8Array(256);
+  bucketsBuild(){ const N=GE_N, S=this.G.S, HW=this.G.HW, OC=this.G.OC, WD=this.G.WD, V=this.G.veg, sea=this.R.water.seaBase, B=new Float32Array(256*6), wet=new Uint8Array(256);
     for(let cz=0;cz<16;cz++) for(let cx=0;cx<16;cx++){ const c=cz*16+cx, i1=Math.min(N-1,cx*16+16), j1=Math.min(N-1,cz*16+16); let lo=1e9, hi=-1e9, w=0;
       for(let j=cz*16;j<=j1;j++) for(let i=cx*16;i<=i1;i++){ const k=j*N+i, h=HW[k]; if(h<lo) lo=h; if(h>hi) hi=h; if(!w&&((sea&&OC[k])||(WD?WD[k*4]>.01:true))) w=1; }
       let x0=((cx*16+.5)/N-.5)*S, x1=((i1+.5)/N-.5)*S, z0=((cz*16+.5)/N-.5)*S, z1=((j1+.5)/N-.5)*S, y0=lo-1, y1=hi+3; if(sea) y1=Math.max(y1,3);

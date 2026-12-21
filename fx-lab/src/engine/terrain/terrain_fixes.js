@@ -33,7 +33,7 @@ const GE_SHG=['Coarse grid, both sides (as before)','Coarse grid, side away from
 const GE_FSHEET=['Each column on its own (as before)','One sheet (columns kept together)'];
 const GE_BWALK=['Filled causeway (as before)','Deck over the water (ground left alone)'];
 function geTfP(){ return typeof state!=='undefined'&&state.game_engine&&state.game_engine.fx||{}; }
-class TerrainFixSystem extends PESystem { static key='terrainfix'; static needs=[];
+class TerrainFixSystem extends PESystem { static key='terrainfix'; static needs=['terrain'];
   constructor(){ super('terrain.fixes',{label:'Terrain fixes: shadow triangles, waterfall sheet and cliff water, rock banks, boardwalk, crater lake',file:'terrain/terrain_fixes.js',groups:['Terrain fixes']}); this.stat={sh:'',fallRows:0,banks:0,bwSkip:0}; this.fsSig=null; }
   init(R){ this.R=R; const G=this.G=R.engine, S=this;
     /* the land's part of a shadow cascade (called by passShadows in place of its gridDraw) */
@@ -71,16 +71,16 @@ class TerrainFixSystem extends PESystem { static key='terrainfix'; static needs=
       /* push a point out from the rock while the ground still falls away in front of it (the cliff face); where it rises instead the water has
          landed (the floor of the pool, the far bank): {q, push, landed}. The old mesh kept pushing up to 32 m there, out across the pool */
       const clear=(u,r,push)=>{ let q=at(u,r,push);
-        for(let s=0;s<80;s++){ const h=G.hAt(q[0],q[2]); if(q[1]>=h+.5+.03*q[3]) return {q,push,landed:false}; const q2=at(u,r,push+.4); if(G.hAt(q2[0],q2[2])>h-.02) return {q,push,landed:true}; push+=.4; q=q2; }
+        for(let s=0;s<80;s++){ const h=this.R.terrain.heightAt(q[0],q[2]); if(q[1]>=h+.5+.03*q[3]) return {q,push,landed:false}; const q2=at(u,r,push+.4); if(this.R.terrain.heightAt(q2[0],q2[2])>h-.02) return {q,push,landed:true}; push+=.4; q=q2; }
         return {q,push,landed:false}; };
-      const end=q=>q[1]<Math.max(G.hAt(q[0],q[2]),G.waterAt(q[0],q[2]))-.6;
+      const end=q=>q[1]<Math.max(this.R.terrain.heightAt(q[0],q[2]),G.waterAt(q[0],q[2]))-.6;
       /* pass 1: the push each column needs, row by row (as the old mesh found it, up to where its water lands); the row takes the largest */
       for(let i=0;i<=K;i++){ const u=i/K; let push=0, r=0;
         for(;r<=MR;r++){ const c=clear(u,r,push); if(c.landed&&r>2) break; push=c.push; PU[r]=Math.max(PU[r],push); if(end(c.q)&&r>2) break; } }
       for(let r=1;r<=MR;r++) PU[r]=Math.max(PU[r],PU[r-1]);   /* the sheet only moves outward as it falls */
       /* pass 2: the sheet; a column ends where its water lands or goes under */
       const rowsOf=[]; for(let i=0;i<=K;i++){ const u=i/K, out=[];
-        for(let r=0;r<=MR;r++){ const c=clear(u,r,PU[r]), q=c.q, gy=Math.max(G.hAt(q[0],q[2]),G.waterAt(q[0],q[2]));
+        for(let r=0;r<=MR;r++){ const c=clear(u,r,PU[r]), q=c.q, gy=Math.max(this.R.terrain.heightAt(q[0],q[2]),G.waterAt(q[0],q[2]));
           if((c.landed||q[1]<gy-.6)&&r>2){ out.push([q[0],Math.min(q[1],gy-.6),q[2],q[3]]); break; } out.push(q); }
         rowsOf.push(out); }
       rowsOf.forEach((rw,i)=>{ const u=i/K; rw.forEach((q,r)=>{ const a=rw[Math.max(0,r-1)], b=rw[Math.min(rw.length-1,r+1)], n=gr.nrm(gr.crs([px,0,pz],[b[0]-a[0],b[1]-a[1],b[2]-a[2]]));

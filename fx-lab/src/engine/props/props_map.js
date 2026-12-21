@@ -63,7 +63,7 @@ const GEPM_FS=()=>GE_HEAD+`in vec3 vP; in vec3 vN; in vec3 vL; in vec3 vLN; in v
     vec3 c=alb*(uSunC*nl*sh+geSpot(vP,n)+mix(uAmbG,uAmbS,n.y*.5+.5))+uSunC*pow(max(dot(n,H),0.),pw)*spec*nl*sh; geGB(n,alb);
     if(uAnime>0.){ vec3 W=geCelWhite(uSunC,uAmbS,uSunL); c=mix(c,geCelBands(c,max(W.r,max(W.g,W.b)),5.),uAnime); }
     o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`;
-class PropsMapSystem extends PESystem { static key='propsMap'; static needs=[];
+class PropsMapSystem extends PESystem { static key='propsMap'; static needs=['terrain','water'];
   constructor(){ super('props.map',{label:'Props map: benches, lamps, guard rails, buildings painted on the land',file:'props/props_map.js',groups:['Props map'],isOn:P=>P.pmOn!==false});
     this.M=null; this.plRef=null; this.dirtyT=0; this.sig=''; this.baseSig=''; this.reseed=0; this.recs=[]; this.lamps=[]; this.lampSig=''; this.kinds=[null,null,null];
     this.colN=0; this.ids=new Int32Array(64); this.stat={}; this.prog=null; this.progD=null; this.failed=''; this.levelled=new Set(); this.ver=0; }
@@ -83,18 +83,18 @@ class PropsMapSystem extends PESystem { static key='propsMap'; static needs=[];
   ensureMap(){ const G=this.G, N=GE_N; if(!G.PL) return null; if(!this.M||this.M.length!==N*N*4||this.plRef!==G.PL){ this.M=new Uint8Array(N*N*4); this.plRef=G.PL; this.levelled.clear(); this.dirtyT=0; } return this.M; }
   /* the brush (the terrain editor calls this first for every dab): true when the tool is one of ours */
   dab(tool,hit,P,first){ const t=GEPM_TOOLS.indexOf(tool); if(t<0) return false; this.paint(t<4?GEPM_KINDS[t]:'erase',hit.x,hit.z,P.brushR,P.brushS); return true; }
-  paint(kind,x,z,r=14,s=1){ const M=this.ensureMap(); if(!M) return 'no world yet'; const G=this.G, N=GE_N, cell=G.S/N, R=Math.max(.6,r/cell), ci=(x/G.S+.5)*N-.5, cj=(z/G.S+.5)*N-.5, ch=GEPM_KINDS.indexOf(kind); let n=0;
+  paint(kind,x,z,r=14,s=1){ const M=this.ensureMap(); if(!M) return 'no world yet'; const G=this.G, N=GE_N, cell=this.R.terrain.size/N, R=Math.max(.6,r/cell), ci=(x/this.R.terrain.size+.5)*N-.5, cj=(z/this.R.terrain.size+.5)*N-.5, ch=GEPM_KINDS.indexOf(kind); let n=0;
     for(let j=Math.max(0,Math.floor(cj-R));j<=Math.min(N-1,Math.ceil(cj+R));j++) for(let i=Math.max(0,Math.floor(ci-R));i<=Math.min(N-1,Math.ceil(ci+R));i++){ const d=Math.hypot(i-ci,j-cj)/R; if(d>1) continue; const f=(1-d*d)*(1-d*d), c=(j*N+i)*4;
       if(ch<0){ for(let k=0;k<4;k++) M[c+k]=Math.max(0,M[c+k]-f*s*120); } else M[c+ch]=Math.min(255,M[c+ch]+f*s*70); n++; }
     this.ver++; this.dirtyT=performance.now()/1000+.35; return n; }
   clear(kind){ const M=this.ensureMap(); if(!M) return; const ch=GEPM_KINDS.indexOf(kind); if(ch<0) M.fill(0); else for(let i=ch;i<M.length;i+=4) M[i]=0; this.ver++; this.dirtyT=0; }
   reroll(){ this.reseed++; this.sig=''; return 'props drawn again'+(this.P&&this.P.pmPlacement!=='Random'?' (Placement is Fixed: set it to Random to see a change)':''); }
-  val(x,z,ch){ const N=GE_N, i=clamp(Math.floor((x/this.G.S+.5)*N),0,N-1), j=clamp(Math.floor((z/this.G.S+.5)*N),0,N-1); return this.M[(j*N+i)*4+ch]/255; }
+  val(x,z,ch){ const N=GE_N, i=clamp(Math.floor((x/this.R.terrain.size+.5)*N),0,N-1), j=clamp(Math.floor((z/this.R.terrain.size+.5)*N),0,N-1); return this.M[(j*N+i)*4+ch]/255; }
   /* what the placement depends on: the land (a sample of heights), roads, pads, the map and the settings */
-  signature(P){ const G=this.G, H=G.HW; if(!H) return ''; let s=0; for(let i=0;i<64;i++) s+=H[(i*1021)%H.length]*(i+1);
+  signature(P){ const G=this.G, H=this.R.terrain.heights; if(!H) return ''; let s=0; for(let i=0;i<64;i++) s+=H[(i*1021)%H.length]*(i+1);
     const rd=(G.roads||[]).map(r=>r.n+':'+r.type+':'+(r.pts[0]|0)).join(','), pads=(G.pads||[]).map(p=>(p.x|0)+','+(p.z|0)+','+(p.r|0)).join(';');
-    return [G.S,H.length,s.toFixed(2),rd,pads,P.pmPlacement,P.pmSeed,P.pmBenchSpace,P.pmLampSpace,P.pmBuildSpace,P.pmMaxSlope,P.pmFaceReach,P.pmRails,P.pmRailDrop,P.pmPadBuildings,P.pmBuildLevel].join('|'); }
-  update(P){ this.P=P; ObjFlags.P=ObjFlags.P||P; const G=this.G; if(P.pmOn===false||!G.HW||!G.PL){ if(this.recs.length){ this.recs=[]; this.lamps=[]; this.upload(); this.fileIndex(); this.lampsChanged(); } return; }
+    return [this.R.terrain.size,H.length,s.toFixed(2),rd,pads,P.pmPlacement,P.pmSeed,P.pmBenchSpace,P.pmLampSpace,P.pmBuildSpace,P.pmMaxSlope,P.pmFaceReach,P.pmRails,P.pmRailDrop,P.pmPadBuildings,P.pmBuildLevel].join('|'); }
+  update(P){ this.P=P; ObjFlags.P=ObjFlags.P||P; const G=this.G; if(P.pmOn===false||!this.R.terrain.heights||!G.PL){ if(this.recs.length){ this.recs=[]; this.lamps=[]; this.upload(); this.fileIndex(); this.lampsChanged(); } return; }
     if(!this.ensureMap()) return; if(performance.now()/1000<this.dirtyT) return;   /* wait for the brush to rest */
     const base=this.signature(P); if(base!==this.baseSig){ if(this.baseSig&&P.pmPlacement==='Random') this.reseed++; this.baseSig=base; }
     const sig=base+'|'+this.ver+'|'+this.reseed+'|'+['Static','Collide','Shadow'].map(f=>['Benches','Rails','Buildings','Lamps'].map(k=>P['obj'+k+f]).join()).join();
@@ -107,9 +107,9 @@ class PropsMapSystem extends PESystem { static key='propsMap'; static needs=[];
     const near=(x,z,reach)=>{ let best=null, bd=reach; const c=Math.ceil(reach/16); for(let a=-c;a<=c;a++) for(let b=-c;b<=c;b++){ const l=B.get(key(x+a*16,z+b*16)); if(!l) continue;
       for(const q of l){ const d=Math.hypot(q.x-x,q.z-z)-q.hw; if(d<bd){ bd=d; best=q; } } } return best?{q:best,d:bd}:null; };
     return {pts,near}; }
-  place(P){ const G=this.G, S=G.S, Hh=S*.5, N=GE_N, t0=performance.now(), seed=(P.pmSeed??1)*131+(P.pmPlacement==='Random'?this.reseed*7919:0), rnd=(i,j,k)=>gpHash3(i+seed,j-seed,k*31+7);
-    const e=S/N, grad=(x,z)=>{ const a=(G.hAt(x+e,z)-G.hAt(x-e,z))/(2*e), b=(G.hAt(x,z+e)-G.hAt(x,z-e))/(2*e); return [a,b]; }, slope=(x,z)=>Math.hypot(...grad(x,z));
-    const wet=(x,z,h)=>(G.baseWater&&h<.5)||(G.WD&&G.cellAt&&G.WD[G.cellAt(x,z)*4]>.05), pads=G.pads||[], onPad=(x,z,m)=>pads.some(p=>Math.hypot(p.x-x,p.z-z)<(p.r||8)+m);
+  place(P){ const G=this.G, S=this.R.terrain.size, Hh=S*.5, N=GE_N, t0=performance.now(), seed=(P.pmSeed??1)*131+(P.pmPlacement==='Random'?this.reseed*7919:0), rnd=(i,j,k)=>gpHash3(i+seed,j-seed,k*31+7);
+    const e=S/N, grad=(x,z)=>{ const a=(this.R.terrain.heightAt(x+e,z)-this.R.terrain.heightAt(x-e,z))/(2*e), b=(this.R.terrain.heightAt(x,z+e)-this.R.terrain.heightAt(x,z-e))/(2*e); return [a,b]; }, slope=(x,z)=>Math.hypot(...grad(x,z));
+    const wet=(x,z,h)=>(this.R.water.seaBase&&h<.5)||(G.WD&&G.cellAt&&G.WD[G.cellAt(x,z)*4]>.05), pads=G.pads||[], onPad=(x,z,m)=>pads.some(p=>Math.hypot(p.x-x,p.z-z)<(p.r||8)+m);
     const RI=this.roadIndex(), maxS=P.pmMaxSlope??.35, reach=P.pmFaceReach??40, recs=[], lamps=[], taken=[], free=(x,z,r,kind)=>taken.every(t=>Math.hypot(t[0]-x,t[1]-z)>=(t[3]===kind?Math.max(r,t[2]):t[3]==='building'?t[2]:kind==='building'?r:1.5));   /* the spacing holds within a kind; other props keep 1.5 m (buildings their size) */
     const face=(x,z,i,j)=>{ const n=RI.near(x,z,reach); if(n){ const dx=n.q.x-x, dz=n.q.z-z, L=Math.hypot(dx,dz)||1; return {yaw:Math.atan2(dx/L,dz/L),d:[dx/L,dz/L],road:n}; }
       const g=grad(x,z), gl=Math.hypot(g[0],g[1]); if(gl>.02) return {yaw:Math.atan2(-g[0]/gl,-g[1]/gl),d:[-g[0]/gl,-g[1]/gl],road:null}; const a=rnd(i,j,9)*6.2832; return {yaw:a,d:[Math.sin(a),Math.cos(a)],road:null}; };
@@ -120,15 +120,15 @@ class PropsMapSystem extends PESystem { static key='propsMap'; static needs=[];
     const bld=(x,z,y,r,i,j,pad)=>{ const f=face(x,z,i,j), hut=r<5, w=Math.min(16,Math.max(3.2,r*1.25*(.85+.25*rnd(i,j,21)))), d=Math.min(12,Math.max(3,w*(.65+.25*rnd(i,j,22))));
       const rec={kind:'building',x,z,y,yaw:f.yaw,w,d,h:hut?2.2:2.8+(w>10&&rnd(i,j,23)<.5?2.6:0),rh:hut?Math.min(w,d)*.55:Math.min(w,d)*.32,wall:Math.floor(rnd(i,j,24)*4),roof:Math.floor(rnd(i,j,25)*3),hut,pad:!!pad};
       rec.hx=w/2+.1; rec.hz=d/2+.1; rec.y0=y-1; rec.y1=y+rec.h+rec.rh*.6; recs.push(ObjFlags.apply('buildings',rec,P)); taken.push([x,z,Math.hypot(w,d)*.5+1,'building']); };
-    if(P.pmPadBuildings!==false) pads.forEach((p,k)=>{ if((p.r||0)<2.5) return; const x=p.x, z=p.z, y=p.y??G.hAt(x,z); if(wet(x,z,y)) return; bld(x,z,y,p.r,k,-k-7,p); });
+    if(P.pmPadBuildings!==false) pads.forEach((p,k)=>{ if((p.r||0)<2.5) return; const x=p.x, z=p.z, y=p.y??this.R.terrain.heightAt(x,z); if(wet(x,z,y)) return; bld(x,z,y,p.r,k,-k-7,p); });
     let level=0; const bs=Math.max(8,P.pmBuildSpace??18);
-    grid(3,bs,(x,z,i,j)=>{ const h=G.hAt(x,z), r=Math.max(4,bs*.32); if(wet(x,z,h)||onPad(x,z,r*.5)) return; const n=RI.near(x,z,r+2); if(n&&n.d<r+1) return; if(!free(x,z,r+1,'building')) return;
+    grid(3,bs,(x,z,i,j)=>{ const h=this.R.terrain.heightAt(x,z), r=Math.max(4,bs*.32); if(wet(x,z,h)||onPad(x,z,r*.5)) return; const n=RI.near(x,z,r+2); if(n&&n.d<r+1) return; if(!free(x,z,r+1,'building')) return;
       if(P.pmBuildLevel!==false&&typeof G.pad==='function'){ const k=Math.round(x)+','+Math.round(z); if(this.levelled.has(k)) return; this.levelled.add(k);
         const pd=G.pad(P,x,z,r); if(pd){ pd.byProps=true; level++; if(typeof G.terrainChanged==='function') G.terrainChanged(x-r*2,z-r*2,x+r*2,z+r*2); } return; }   /* levelled now: built on the pad next round */
-      if(slope(x,z)>.6) return; let lo=h; for(const [a,b] of [[-r,-r],[r,-r],[-r,r],[r,r]]) lo=Math.min(lo,G.hAt(x+a*.6,z+b*.6)); bld(x,z,lo,r,i,j,null); });
+      if(slope(x,z)>.6) return; let lo=h; for(const [a,b] of [[-r,-r],[r,-r],[-r,r],[r,r]]) lo=Math.min(lo,this.R.terrain.heightAt(x+a*.6,z+b*.6)); bld(x,z,lo,r,i,j,null); });
     if(level){ this.sig=""; this.dirtyT=performance.now()/1000+.2; }   /* the land moved under the new pads: place again on it in a moment */
     /* benches and lamps */
-    const why={tried:0,water:0,steep:0,pad:0,road:0,spacing:0}, spot=(kind,ch,sp,clear,fn)=>grid(ch,sp,(x,z,i,j)=>{ const h=G.hAt(x,z); why.tried++; if(wet(x,z,h)){ why.water++; return; } if(slope(x,z)>maxS){ why.steep++; return; } if(onPad(x,z,1)){ why.pad++; return; } const n=RI.near(x,z,clear+2); if(n&&n.d<clear){ why.road++; return; } if(!free(x,z,sp*.6,kind)){ why.spacing++; return; } fn(x,z,h,i,j); taken.push([x,z,sp*.6,kind]); });
+    const why={tried:0,water:0,steep:0,pad:0,road:0,spacing:0}, spot=(kind,ch,sp,clear,fn)=>grid(ch,sp,(x,z,i,j)=>{ const h=this.R.terrain.heightAt(x,z); why.tried++; if(wet(x,z,h)){ why.water++; return; } if(slope(x,z)>maxS){ why.steep++; return; } if(onPad(x,z,1)){ why.pad++; return; } const n=RI.near(x,z,clear+2); if(n&&n.d<clear){ why.road++; return; } if(!free(x,z,sp*.6,kind)){ why.spacing++; return; } fn(x,z,h,i,j); taken.push([x,z,sp*.6,kind]); });
     spot('bench',0,Math.max(3,P.pmBenchSpace??8),.9,(x,z,h,i,j)=>{ const f=face(x,z,i,j), rec={kind:'bench',x,z,y:h-.03,yaw:f.yaw,hx:.85,hz:.3,y0:h,y1:h+.95}; recs.push(ObjFlags.apply('benches',rec,P)); });
     spot('lamp',1,Math.max(6,P.pmLampSpace??22),.8,(x,z,h,i,j)=>{ const f=face(x,z,i,j); lamps.push({p:[x,h-.05,z],d:f.d,th:.02+.1*rnd(i,j,30),on:0,map:true}); });
     /* guard rails: along the roads where the ground falls away (or the edge is painted), 4 m pieces; painted ground away from roads gets a contour fence */
@@ -137,12 +137,12 @@ class PropsMapSystem extends PESystem { static key='propsMap'; static needs=[];
     if(rm!=='Off') for(const r of G.roads||[]){ const p=r.pts, off=r.w/2+.45;
       for(const sd of [-1,1]){ let prev=null;
         for(let k=0;k<r.n;k+=2){ const a=Math.max(0,k-1), b=Math.min(r.n-1,k+1), dx=p[b*3]-p[a*3], dz=p[b*3+1]-p[a*3+1], L=Math.hypot(dx,dz)||1, nx=-dz/L*sd, nz=dx/L*sd;
-          const ex=p[k*3]+nx*off, ez=p[k*3+1]+nz*off, ey=p[k*3+2], out=G.hAt(ex+nx*3,ez+nz*3), painted=this.val(ex,ez,2)>.25;
-          const want=(rm!=='Painted only'&&r.type!==2&&ey-out>drop&&!(G.baseWater&&ey<1))||painted;
+          const ex=p[k*3]+nx*off, ez=p[k*3+1]+nz*off, ey=p[k*3+2], out=this.R.terrain.heightAt(ex+nx*3,ez+nz*3), painted=this.val(ex,ez,2)>.25;
+          const want=(rm!=='Painted only'&&r.type!==2&&ey-out>drop&&!(this.R.water.seaBase&&ey<1))||painted;
           const cur=want?[ex,ey,ez]:null; if(cur&&prev) piece(prev[0],prev[1],prev[2],cur[0],cur[1],cur[2]); prev=cur; } } }
-    if(rm!=='Off') grid(2,4,(x,z,i,j)=>{ const n=RI.near(x,z,8); if(n) return; const h=G.hAt(x,z); if(wet(x,z,h)||onPad(x,z,1)) return; const g=grad(x,z), gl=Math.hypot(g[0],g[1]);
+    if(rm!=='Off') grid(2,4,(x,z,i,j)=>{ const n=RI.near(x,z,8); if(n) return; const h=this.R.terrain.heightAt(x,z); if(wet(x,z,h)||onPad(x,z,1)) return; const g=grad(x,z), gl=Math.hypot(g[0],g[1]);
       let tx=1, tz=0; if(gl>.01){ tx=-g[1]/gl; tz=g[0]/gl; } else { const a=Math.round(rnd(i,j,40)*2)*Math.PI/2; tx=Math.cos(a); tz=Math.sin(a); }
-      const ax=x-tx*2, az=z-tz*2, bx=x+tx*2, bz=z+tz*2; piece(ax,G.hAt(ax,az)-.02,az,bx,G.hAt(bx,bz)-.02,bz); });
+      const ax=x-tx*2, az=z-tz*2, bx=x+tx*2, bz=z+tz*2; piece(ax,this.R.terrain.heightAt(ax,az)-.02,az,bx,this.R.terrain.heightAt(bx,bz)-.02,bz); });
     /* lamps: every lamp post (road and painted) gets the flags; the street lamp system draws and lights them */
     this.recs=recs; this.lamps=lamps; this.upload(); this.fileIndex(); this.lampsChanged();
     const by={}; for(const r of recs) by[r.kind]=(by[r.kind]||0)+1;

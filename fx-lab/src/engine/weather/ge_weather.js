@@ -51,7 +51,7 @@ class WeatherSystem extends PESystem { static key='weather'; static needs=[];
       if(f>0&&U.uAmbS){ U.uAmbS=U.uAmbS.map(x=>x+f*1.5); U.uAmbG=U.uAmbG.map(x=>x+f*.8); } } }
   draw(P,U,VP){ const W=GE_WX[P.weather]; if(!W) return; const prog=this.program(), n=Math.min(14000,Math.round(W.n*(P.wxDensity??1))); if(n<1) return;
     const own=P.wxWindSrc==='Own (Wind from angle)', a=(P.wxDir??30)*Math.PI/180, ws=W.wind*(P.wxWind??1)*(own?1:Wind.now.gust);   /* v175: the global wind's direction and gusts, or its own angle */
-    geUse(prog,{...U,uVP:VP,uT:this.R.engine.time||0,uBox:W.box,uFall:W.fall,uSize:W.size,uLen:W.len,uGlow:W.glow||0,uWv:own?[-Math.sin(a)*ws,0,-Math.cos(a)*ws]:[Wind.now.x*ws,0,Wind.now.z*ws],uWCol:W.col,uKind:{i:W.kind},uReg:P.wxMode===GE_WX_MODE[1]?1:0});
+    geUse(prog,{...U,uVP:VP,uT:this.R.core.time||0,uBox:W.box,uFall:W.fall,uSize:W.size,uLen:W.len,uGlow:W.glow||0,uWv:own?[-Math.sin(a)*ws,0,-Math.cos(a)*ws]:[Wind.now.x*ws,0,Wind.now.z*ws],uWCol:W.col,uKind:{i:W.kind},uReg:P.wxMode===GE_WX_MODE[1]?1:0});
     gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE);
     gl.bindVertexArray(emptyVAO); gl.drawArraysInstanced(gl.TRIANGLES,0,6,n); gl.disable(gl.BLEND); gl.depthMask(true); gl.bindVertexArray(quadVAO);
     this.n=n; }

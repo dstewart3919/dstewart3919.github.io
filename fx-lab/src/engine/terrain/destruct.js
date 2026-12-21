@@ -26,14 +26,14 @@
    so a crater smaller than about two grid steps cannot be shaped; the radius has a floor at 1.2 grid steps.
    ===================================================================== */
 const GE_CRATER_GROUND=['Dirt / mud','Scree / gravel','Volcanic','Keep the ground'], GE_DESTRUCT_KEEP=['Restore on reload','Keep changes (saved in this browser)'];
-class DestructSystem extends PESystem { static key='destruct'; static needs=[];
+class DestructSystem extends PESystem { static key='destruct'; static needs=['terrain','water'];
   constructor(){ super('terrain.destruct',{label:'Destructible terrain: craters, digging, debris',file:'terrain/destruct.js',groups:['Destructible']}); this.stat={craters:0,digs:0,changes:0,ms:0,maxMs:0,lastMs:0,parts:null}; this.ops=[]; this.snap=null; this.genN=undefined; this.shotT=-9; }
   init(R){ this.R=R; const G=this.G=R.engine, S=this; G.terrainVer=G.terrainVer||0; G.terrainClear=G.terrainClear||[];
     Predator.expose(G,this,{},{terrainChanged:'changed',crater:'crater',dig:'dig',terrainRestore:'restore'});
     R.commands.on('crater',(a,b,c)=>{ if(a==='restore') return S.restore(); const r=a!=null&&a!==''?+a:undefined, at=b!=null&&c!=null?{x:+b,z:+c}:S.aim(r||10); return at?S.crater(at.x,at.z,r):null; },'crater [r] [x z]: an explosion where you look (or at x z): a bowl with a rim, debris thrown out; crater restore puts the land back');
     R.commands.on('dig',(a,b)=>{ const at=a!=null&&b!=null?{x:+a,z:+b}:S.aim(3); return at?S.dig(at.x,at.z):null; },'dig [x z]: dig a little hole where you look (or at x z)');
     GE.crater=(x,z,r,o)=>S.crater(x,z,r,o); GE.dig=(x,z)=>S.dig(x,z); GE.terrainRestore=()=>S.restore(); GE.destruct=()=>S.report();
-    if(G.events) G.events.on('impact',e=>{ const P=state.game_engine.fx; if(!P.shotCraters||P.destruct===false||e.debris||e.moving||e.speed<8||G.time-S.shotT<.4) return; S.shotT=G.time; S.crater(e.at[0],e.at[2],Math.max(4,(P.craterSize||10)*.45)); });
+    if(G.events) G.events.on('impact',e=>{ const P=state.game_engine.fx; if(!P.shotCraters||P.destruct===false||e.debris||e.moving||e.speed<8||this.R.core.time-S.shotT<.4) return; S.shotT=this.R.core.time; S.crater(e.at[0],e.at[2],Math.max(4,(P.craterSize||10)*.45)); });
     Predator.step('terrain.destruct','destructible ground: a new world, debris lifetime',function(dt,t,P){ S.tick(dt,P); },25); }
   P(){ return state.game_engine.fx; }
   /* where a command acts: in front of the player, else the middle of the view, else the orbit target */
@@ -42,9 +42,9 @@ class DestructSystem extends PESystem { static key='destruct'; static needs=[];
   /* the land as it was before the first change, so it can be put back */
   snapTake(){ const G=this.G; if(this.snap) return; this.snap={H:Float32Array.from(G.H),ID:Uint8Array.from(G.ID),PL:Uint8Array.from(G.PL),PL2:Uint8Array.from(G.PL2),BIO:G.BIO?G.BIO.slice():null,roads:(G.roads||[]).map(r=>r.pts.slice())}; }
   /* ---------- the shared contract ---------- */
-  changed(x0,z0,x1,z1,o={}){ const G=this.G; if(!G.H||!G.HW||!G.T||!G.Tbuf) return null; const t0=performance.now(), N=GE_N, S=G.S, P=this.P(), tm={};
+  changed(x0,z0,x1,z1,o={}){ const G=this.G; if(!G.H||!this.R.terrain.heights||!G.T||!G.Tbuf) return null; const t0=performance.now(), N=GE_N, S=this.R.terrain.size, P=this.P(), tm={};
     const cx=v=>(v/S+.5)*N-.5, i0=clamp(Math.floor(cx(Math.min(x0,x1)))-1,0,N-1), i1=clamp(Math.ceil(cx(Math.max(x0,x1)))+1,0,N-1), j0=clamp(Math.floor(cx(Math.min(z0,z1)))-1,0,N-1), j1=clamp(Math.ceil(cx(Math.max(z0,z1)))+1,0,N-1);
-    const bx0=((i0+.5)/N-.5)*S, bx1=((i1+.5)/N-.5)*S, bz0=((j0+.5)/N-.5)*S, bz1=((j1+.5)/N-.5)*S, w=i1-i0+1, h=j1-j0+1, base=G.baseWater?-(P.oceanDepth||0):0, H=G.H, HW=G.HW, T=G.Tbuf;
+    const bx0=((i0+.5)/N-.5)*S, bx1=((i1+.5)/N-.5)*S, bz0=((j0+.5)/N-.5)*S, bz1=((j1+.5)/N-.5)*S, w=i1-i0+1, h=j1-j0+1, base=this.R.water.seaBase?-(P.oceanDepth||0):0, H=G.H, HW=this.R.terrain.heights, T=G.Tbuf;
     /* heights and the height texture, the box only (the same rule as composeT) */
     let pk=G.peakY??-1e9; const sub=new Float32Array(w*h*4), pl=new Uint8Array(w*h*4), pl2=new Uint8Array(w*h*4);
     for(let j=j0;j<=j1;j++) for(let i=i0;i<=i1;i++){ const c=j*N+i, edge=i<2||j<2||i>N-3||j>N-3, k=((j-j0)*w+i-i0)*4;
@@ -61,7 +61,7 @@ class DestructSystem extends PESystem { static key='destruct'; static needs=[];
     let pRm=0, pMv=0; const V=G.veg; if(V&&V.ch&&V.box&&!(V.queue&&V.queue.length)){ const ch=V.ch.slice(), off=[.1,.1,.1,.02,.03,.03];
       for(let cj=j0>>4;cj<=j1>>4;cj++) for(let ci=i0>>4;ci<=i1>>4;ci++){ const c=cj*16+ci, a=ch[c]; if(!a||!a.length) continue; const out=[]; let ch2=false;
         for(let q=0;q+9<a.length;q+=10){ const x=a[q], z=a[q+2]; if(x<bx0||x>bx1||z<bz0||z>bz1){ for(let m=0;m<10;m++) out.push(a[q+m]); continue; }
-          if(inClear(x,z)){ pRm++; ch2=true; continue; } const y=G.hAt(x,z)-(off[a[q+8]|0]??.1); if(Math.abs(y-a[q+1])>.005){ pMv++; ch2=true; }
+          if(inClear(x,z)){ pRm++; ch2=true; continue; } const y=this.R.terrain.heightAt(x,z)-(off[a[q+8]|0]??.1); if(Math.abs(y-a[q+1])>.005){ pMv++; ch2=true; }
           for(let m=0;m<10;m++) out.push(m===1?y:a[q+m]); }
         if(ch2) ch[c]=new Float32Array(out);
         let mn=1e9, mx=-1e9; for(let j=cj*16;j<cj*16+16;j+=3) for(let i=ci*16;i<ci*16+16;i+=3){ const v=HW[j*N+i]; if(v<mn) mn=v; if(v>mx) mx=v; }
@@ -71,18 +71,18 @@ class DestructSystem extends PESystem { static key='destruct'; static needs=[];
     tm.plants=performance.now()-t0-tm.tex;
     /* rocks, roads */
     const rk=typeof Rocks!=='undefined'&&Rocks.terrainBox?Rocks.terrainBox(bx0,bz0,bx1,bz1,clear):null;
-    let rd=0; if(G.roads&&G.roads.length){ for(const r of G.roads){ const p=r.pts; for(let k=0;k<r.n;k++){ const x=p[k*3], z=p[k*3+1]; if(x<bx0-2||x>bx1+2||z<bz0-2||z>bz1+2) continue; const y=G.hAt(x,z)+GE_ROAD_SINK; if(Math.abs(y-p[k*3+2])>.005){ p[k*3+2]=y; rd++; } } } if(rd) G.roadMesh(); }
+    let rd=0; if(G.roads&&G.roads.length){ for(const r of G.roads){ const p=r.pts; for(let k=0;k<r.n;k++){ const x=p[k*3], z=p[k*3+1]; if(x<bx0-2||x>bx1+2||z<bz0-2||z>bz1+2) continue; const y=this.R.terrain.heightAt(x,z)+GE_ROAD_SINK; if(Math.abs(y-p[k*3+2])>.005){ p[k*3+2]=y; rd++; } } } if(rd) G.roadMesh(); }
     tm.rocksRoads=performance.now()-t0-tm.tex-tm.plants;
     /* the baked ground, the box only; water and shore only if there is water near */
     const mb=G.macBox; G.macBox=mb?[Math.min(mb[0],bx0),Math.min(mb[1],bz0),Math.max(mb[2],bx1),Math.max(mb[3],bz1)]:[bx0,bz0,bx1,bz1];
-    let wet=false; for(let j=Math.max(0,j0-3);j<=Math.min(N-1,j1+3)&&!wet;j++) for(let i=Math.max(0,i0-3);i<=Math.min(N-1,i1+3);i++){ const c=j*N+i; if((G.baseWater&&G.OC[c])||(G.WD&&G.WD[c*4]>.01)){ wet=true; break; } }
+    let wet=false; for(let j=Math.max(0,j0-3);j<=Math.min(N-1,j1+3)&&!wet;j++) for(let i=Math.max(0,i0-3);i<=Math.min(N-1,i1+3);i++){ const c=j*N+i; if((this.R.water.seaBase&&G.OC[c])||(G.WD&&G.WD[c*4]>.01)){ wet=true; break; } }
     if(wet){ G.wake(); G.dShore=true; }
     G.shDirty=true; G.bkDirty=true; G.terrainVer=(G.terrainVer||0)+1; this.stat.changes++;
     if(G.events) G.events.emit('terrainChanged',{x0:bx0,z0:bz0,x1:bx1,z1:bz1});
     const ms=performance.now()-t0; tm.total=ms; return {cells:w*h,box:[bx0,bz0,bx1,bz1],plantsRemoved:pRm,plantsMoved:pMv,rocks:rk,roadPoints:rd,water:wet,ms:+ms.toFixed(2),parts:Object.fromEntries(Object.entries(tm).map(([k,v])=>[k,+v.toFixed(2)]))}; }
   /* ---------- an explosion ---------- */
-  crater(x,z,r,o={}){ const G=this.G, P=this.P(); if(!G.H||!G.HW) return null; if(P.destruct===false&&!o.force) return {off:'Destructible terrain is off (setting)'};
-    const t0=performance.now(), N=GE_N, S=G.S, cell=S/N; x=+x; z=+z; if(!isFinite(x)||!isFinite(z)) return null;
+  crater(x,z,r,o={}){ const G=this.G, P=this.P(); if(!G.H||!this.R.terrain.heights) return null; if(P.destruct===false&&!o.force) return {off:'Destructible terrain is off (setting)'};
+    const t0=performance.now(), N=GE_N, S=this.R.terrain.size, cell=S/N; x=+x; z=+z; if(!isFinite(x)||!isFinite(z)) return null;
     r=Math.max(cell*1.2,+(r??P.craterSize??10)||10); const depth=o.depth??r*(P.craterDepth??.45), rim=o.rim??r*(P.craterRim??.12), out=1.8, R2=r*out*1.2, H=G.H, ci=(x/S+.5)*N-.5, cj=(z/S+.5)*N-.5, Rc=R2/cell, sd=o.seed??(Math.abs(Math.round(x*3.1+z*7.3))%997);
     const mat=(o.ground??P.craterGround)==='Keep the ground'?-1:Math.max(0,GE_MATS.indexOf(o.ground??P.craterGround??'Dirt / mud')); this.snapTake();
     let cells=0; for(let j=Math.max(2,Math.floor(cj-Rc));j<=Math.min(N-3,Math.ceil(cj+Rc));j++) for(let i=Math.max(2,Math.floor(ci-Rc));i<=Math.min(N-3,Math.ceil(ci+Rc));i++){
@@ -100,29 +100,29 @@ class DestructSystem extends PESystem { static key='destruct'; static needs=[];
     this.stat.parts={edit:+tEdit.toFixed(2),...(ch?ch.parts:{}),debris:+tDeb.toFixed(2)};
     return {x,z,r:+r.toFixed(2),depth:+depth.toFixed(2),rim:+rim.toFixed(2),cells,ms:+ms.toFixed(2),...(ch?{plantsRemoved:ch.plantsRemoved,plantsMoved:ch.plantsMoved,rocks:ch.rocks,roadPoints:ch.roadPoints,water:ch.water,parts:this.stat.parts}:{})}; }
   /* a shovel: a small lowering, no rim, a couple of clods */
-  dig(x,z,o={}){ const P=this.P(), cell=this.G.S/GE_N; return this.crater(x,z,Math.max(cell*1.2,P.digSize??4),{depth:P.digDepth??.6,rim:0,wobble:.1,debris:o.replay?0:2,kind:'d',matR:.7,plantR:.9,...o}); }
+  dig(x,z,o={}){ const P=this.P(), cell=this.R.terrain.size/GE_N; return this.crater(x,z,Math.max(cell*1.2,P.digSize??4),{depth:P.digDepth??.6,rim:0,wobble:.1,debris:o.replay?0:2,kind:'d',matR:.7,plantR:.9,...o}); }
   /* ---------- debris through the physics ---------- */
   debris(x,z,r,mat,n,force){ const G=this.G, P=this.P(); if(!G.balls) G.balls=[]; const m=mat>0?mat:Math.max(0,GE_MATS.indexOf('Rock')), pal=(typeof GE_PAL!=='undefined'&&GE_PAL[m])||[110,100,90], k=Math.sqrt(r/8)*force;
     for(let q=0;q<n;q++){ const a=Math.random()*6.2832, el=.55+Math.random()*.75, sp=(5+Math.random()*6)*k, dir=[Math.cos(a)*Math.cos(el),Math.sin(el),Math.sin(a)*Math.cos(el)], s=clamp(r*(.035+.05*Math.random()),.12,1.4);
       const hs=[s*(.7+.6*Math.random()),s*(.45+.4*Math.random()),s*(.7+.6*Math.random())], rr=(hs[0]+hs[1]+hs[2])/3, sx=x+dir[0]*r*.25, sz=z+dir[2]*r*.25, sh=.75+.4*Math.random();
-      G.balls.push({p:[sx,G.hAt(sx,sz)+rr+.4,sz],v:[dir[0]*sp,dir[1]*sp,dir[2]*sp],w:[(Math.random()-.5)*12,(Math.random()-.5)*12,(Math.random()-.5)*12],q:[0,0,0,1],R:new Float32Array([1,0,0,0,1,0,0,0,1]),
-        r:rr,m:RP.massOf(2000,8*hs[0]*hs[1]*hs[2]),col:[pal[0]/255*sh,pal[1]/255*sh,pal[2]/255*sh,m+.05],air:true,debris:true,hs,born:G.time||0}); }
+      G.balls.push({p:[sx,this.R.terrain.heightAt(sx,sz)+rr+.4,sz],v:[dir[0]*sp,dir[1]*sp,dir[2]*sp],w:[(Math.random()-.5)*12,(Math.random()-.5)*12,(Math.random()-.5)*12],q:[0,0,0,1],R:new Float32Array([1,0,0,0,1,0,0,0,1]),
+        r:rr,m:RP.massOf(2000,8*hs[0]*hs[1]*hs[2]),col:[pal[0]/255*sh,pal[1]/255*sh,pal[2]/255*sh,m+.05],air:true,debris:true,hs,born:this.R.core.time||0}); }
     let nd=G.balls.filter(b=>b.debris).length; while(nd>GP_DEBRIS_MAX){ G.balls.splice(G.balls.findIndex(b=>b.debris),1); nd--; } }
   tick(dt,P){ const G=this.G;
     /* a new world: the old changes no longer apply; kept changes are made again for this world */
-    if(G.genN!==this.genN&&!G.genJob&&G.H&&G.HW){ this.genN=G.genN; this.snap=null; this.ops=[]; G.terrainClear=[]; if(G.balls) G.balls=G.balls.filter(b=>!b.debris);
+    if(G.genN!==this.genN&&!G.genJob&&G.H&&this.R.terrain.heights){ this.genN=G.genN; this.snap=null; this.ops=[]; G.terrainClear=[]; if(G.balls) G.balls=G.balls.filter(b=>!b.debris);
       if(P.destructKeep===GE_DESTRUCT_KEEP[1]){ const L=this.load(); for(const op of L) this.crater(op.x,op.z,op.r,{depth:op.d,rim:op.m,replay:true,force:true,kind:op.k,...(op.k==='d'?{wobble:.1,matR:.7,plantR:.9}:{})}); this.ops=L; } }
     const A=G.balls; if(!A||!A.length) return; const life=P.debrisLife??15;
-    for(let i=A.length-1;i>=0;i--){ const b=A[i]; if(!b.debris) continue; if(life>0&&(G.time||0)-b.born>life){ A.splice(i,1); continue; }
-      if(b.p[1]-b.r<G.hAt(b.p[0],b.p[2])+.08){ const kk=Math.exp(-4*dt); b.v[0]*=kk; b.v[2]*=kk; } } }   /* a chunk is not a ball: on the ground it stops instead of rolling on */
+    for(let i=A.length-1;i>=0;i--){ const b=A[i]; if(!b.debris) continue; if(life>0&&(this.R.core.time||0)-b.born>life){ A.splice(i,1); continue; }
+      if(b.p[1]-b.r<this.R.terrain.heightAt(b.p[0],b.p[2])+.08){ const kk=Math.exp(-4*dt); b.v[0]*=kk; b.v[2]*=kk; } } }   /* a chunk is not a ball: on the ground it stops instead of rolling on */
   /* ---------- keep / restore ---------- */
   key(){ return 'pe_destruct|'+(this.G.genSig||''); }
   save(){ const P=this.P(); if(P.destructKeep!==GE_DESTRUCT_KEEP[1]) return; try{ localStorage.setItem(this.key(),JSON.stringify(this.ops.slice(-200))); }catch(e){} }
   load(){ try{ const v=JSON.parse(localStorage.getItem(this.key())||'[]'); return Array.isArray(v)?v.filter(o=>o&&isFinite(o.x)&&isFinite(o.z)&&isFinite(o.r)):[]; }catch(e){ return []; } }
   restore(){ const G=this.G, s=this.snap, P=this.P(); try{ localStorage.removeItem(this.key()); }catch(e){} this.ops=[]; G.terrainClear=[]; if(G.balls) G.balls=G.balls.filter(b=>!b.debris); if(!s) return {restored:false,why:'nothing was changed'};
     G.H.set(s.H); G.ID.set(s.ID); G.PL.set(s.PL); G.PL2.set(s.PL2); if(s.BIO&&G.BIO) G.BIO.set(s.BIO); (G.roads||[]).forEach((r,i)=>{ if(s.roads[i]&&s.roads[i].length===r.pts.length) r.pts.set?r.pts.set(s.roads[i]):s.roads[i].forEach((v,k)=>r.pts[k]=v); });
-    this.snap=null; G.composeT(P); G.dPl=true; G.dScatter=G.time+.1; if(G.roads&&G.roads.length) G.roadMesh(); if(typeof Rocks!=='undefined') Rocks.sig=''; G.terrainVer=(G.terrainVer||0)+1;
-    if(G.events) G.events.emit('terrainChanged',{x0:-G.S/2,z0:-G.S/2,x1:G.S/2,z1:G.S/2}); return {restored:true}; }
+    this.snap=null; G.composeT(P); G.dPl=true; G.dScatter=this.R.core.time+.1; if(G.roads&&G.roads.length) G.roadMesh(); if(typeof Rocks!=='undefined') Rocks.sig=''; G.terrainVer=(G.terrainVer||0)+1;
+    if(G.events) G.events.emit('terrainChanged',{x0:-this.R.terrain.size/2,z0:-this.R.terrain.size/2,x1:this.R.terrain.size/2,z1:this.R.terrain.size/2}); return {restored:true}; }
   report(){ const s=this.stat; return {...s,avgMs:s.craters+s.digs?+(s.ms/(s.craters+s.digs)).toFixed(2):0,debris:(this.G.balls||[]).filter(b=>b.debris).length,kept:this.ops.length,terrainVer:this.G.terrainVer,holes:typeof Holes!=='undefined'?Holes.report():'none'}; }
   line(){ const s=this.stat, n=s.craters+s.digs; return n?`destructible ground: ${s.craters} craters, ${s.digs} digs · ${(s.ms/n).toFixed(1)} ms each (most ${s.maxMs} ms) · ${(this.G.balls||[]).filter(b=>b.debris).length} debris flying · ${this.ops.length} changes kept`:'destructible ground: no craters yet'; }
 }

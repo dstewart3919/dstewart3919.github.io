@@ -134,6 +134,10 @@
   "system": "core"
  },
  {
+  "file": "engine/core/pe_iface.js",
+  "system": "core"
+ },
+ {
   "file": "engine/core/pe_workers.js",
   "system": "core"
  },
@@ -789,6 +793,14 @@
  {
   "file": "engine/core/pe_commands.js",
   "system": "core"
+ },
+ {
+  "file": "engine/terrain/terrain_iface.js",
+  "system": "terrain"
+ },
+ {
+  "file": "engine/water/water_iface.js",
+  "system": "water"
  },
  {
   "file": "engine/main.js",

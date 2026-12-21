@@ -1,7 +1,7 @@
 /* GAME ENGINE 3/5 — terrain compose, water simulation, bake, shore map, and the per-frame update. */
 Predator.part('water',{fields:["WD", "bakeAtStep", "bakedWhy", "baseWater", "calm", "dShore", "live", "liveN", "liveT", "peakY", "sea", "shDirty", "tSig"],methods:{
   /* world heights = base + height map; sea = cells below sea level connected to the map edge */
-  composeT(P){ const N=GE_N, bw=!!P.baseWater, base=bw?-P.oceanDepth:0, HW=this.G.HW, H=this.G.H, T=this.G.Tbuf, OC=this.G.OC; this.baseWater=bw; this.sea=bw?0:-1e4; this.tSig=bw+'|'+P.oceanDepth;
+  composeT(P){ const N=GE_N, bw=!!P.baseWater, base=bw?-P.oceanDepth:0, HW=this.R.terrain.heights, H=this.G.H, T=this.G.Tbuf, OC=this.G.OC; this.baseWater=bw; this.sea=bw?0:-1e4; this.tSig=bw+'|'+P.oceanDepth;
     for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const c=j*N+i; HW[c]=base+((i<2||j<2||i>N-3||j>N-3)?0:H[c]); }
     OC.fill(0); if(bw){ const st=[]; const push=c=>{ if(!OC[c]&&HW[c]<0){ OC[c]=1; st.push(c); } };
       for(let k=0;k<N;k++){ push(k); push((N-1)*N+k); push(k*N); push(k*N+N-1); }
@@ -15,9 +15,9 @@ Predator.part('water',{fields:["WD", "bakeAtStep", "bakedWhy", "baseWater", "cal
      ends on a different step on every device). Used by the render farm so two runs draw the same rivers. n = 0 goes back to the usual rule. */
   waterFixed(n){ this.bakeAtStep=n|0; if(!this.G.H||!this.G.W0) return; if(n){ this.G.waterStart(); this.G.wake(); this.dShore=true; } },
   /* ---------- water ---------- */
-  step(P,dt){ const N=GE_N, U={uT:this.G.T,uN:{i:N},uL:this.G.S/N,uDt:dt,uSea:this.sea,uOpen:{i:this.baseWater?0:1}}, pr=this.G.pour&&this.G.pour.n>0?this.G.pour:null; gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
+  step(P,dt){ const N=GE_N, U={uT:this.G.T,uN:{i:N},uL:this.R.terrain.size/N,uDt:dt,uSea:this.sea,uOpen:{i:this.baseWater?0:1}}, pr=this.G.pour&&this.G.pour.n>0?this.G.pour:null; gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
     pass(this.G.p.flux,{...U,uW:this.G.W.read,uFl:this.G.Fl.read,uDamp:Math.max(0,1-dt*P.friction)},this.G.Fl.write); this.G.Fl.swap();
-    pass(this.G.p.depth,{...U,uW:this.G.W.read,uFl:this.G.Fl.read,uSrc:P.springRate,uEvap:P.evap*.01,uFoamV:P.foamSpeed,uS:this.G.S,uPour:pr?[pr.x,pr.z,pr.r,pr.a]:[0,0,1,0]},this.G.W.write); this.G.W.swap(); },
+    pass(this.G.p.depth,{...U,uW:this.G.W.read,uFl:this.G.Fl.read,uSrc:P.springRate,uEvap:P.evap*.01,uFoamV:P.foamSpeed,uS:this.R.terrain.size,uPour:pr?[pr.x,pr.z,pr.r,pr.a]:[0,0,1,0]},this.G.W.write); this.G.W.swap(); },
   settle(P,n){ if(!this.G.H) return; for(let i=0;i<n;i++) this.G.step(P,.08); this.dShore=true; this.G.wake(); },
   drain(){ for(const f of [this.G.W.read,this.G.W.write,this.G.Fl.read,this.G.Fl.write]){ target(f); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); } this.G.wake(); this.dShore=true; },
   activity(){ pass(this.G.p.act,{uA:this.G.W.read,uB:this.G.W.write,uT:this.G.T,uMode:{i:0}},this.G.A1); pass(this.G.p.act,{uA:this.G.A1,uB:this.G.A1,uT:this.G.T,uMode:{i:1}},this.G.A2);

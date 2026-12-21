@@ -22,7 +22,7 @@ const GE_BEDSH_GLSL=`
     return s; }
 #endif
 `;
-class SeaBedShadowSystem extends PESystem { static key='bedShadow'; static needs=[];
+class SeaBedShadowSystem extends PESystem { static key='bedShadow'; static needs=['terrain'];
   constructor(){ super('water.bedShadow',{label:'Shadows on the sea bed past the map',file:'water/ge_bedshadow.js',groups:['Sea bed shadows']}); this.on=false; this.march=false; }
   isOn(P){ return this.mode(P)>0; }
   mode(P){ const i=GE_BEDSH.indexOf(P&&P.bedShadow); return i<0?1:i; }
@@ -31,7 +31,7 @@ class SeaBedShadowSystem extends PESystem { static key='bedShadow'; static needs
     Predator.uniforms('water.bedShadow',2,X=>this.uniforms(X));
     R.commands.on('bedshadow',()=>({mode:GE_BEDSH[this.mode(state.game_engine.fx)],on:this.on,march:this.march}),'sea bed past the map: shadow mode, island march'); }
   active(P){ const m=this.mode(P); this.on=m>0&&P.onShadows!==false; this.march=this.on&&(m===2||(typeof Horizon!=='undefined'&&Horizon.mode(P)!=='Off')); return this.on; }
-  uniforms(X){ const P=X.P; if(!this.active(P)) return null; let hm=60; const H=this.G.HW; if(H){ if(this.hSrc!==H||!this.hMax||(this.G.frameN|0)%300===0){ let m=0; for(let i=0;i<H.length;i+=7) if(H[i]>m) m=H[i]; this.hMax=m; this.hSrc=H; } hm=this.hMax; }
+  uniforms(X){ const P=X.P; if(!this.active(P)) return null; let hm=60; const H=this.R.terrain.heights; if(H){ if(this.hSrc!==H||!this.hMax||(this.R.core.frameN|0)%300===0){ let m=0; for(let i=0;i<H.length;i+=7) if(H[i]>m) m=H[i]; this.hMax=m; this.hSrc=H; } hm=this.hMax; }
     return {uBedK:[this.march?1:0,P.bedSteps??16,hm+2,.012]}; }
   line(){ const P=state.game_engine.fx; return `sea bed shadows: ${GE_BEDSH[this.mode(P)]}${this.on?(this.march?' · island march on':' · cascades and clouds'):' · off'}`; }
 }

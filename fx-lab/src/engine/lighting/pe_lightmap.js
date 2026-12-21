@@ -11,7 +11,7 @@
    cheap height checksum as a safety net), or the lamps change — they switch on one by one at dusk, so while they warm up it rebakes at most 4 times a second.
    The map lives in the light texture shared with the clustered lights (lighting/pe_clusters.js: rows 0..255). Command: lightmap.
    ===================================================================== */
-class LightBaker extends PESystem { static key='lightMap'; static needs=['lights','clusters'];
+class LightBaker extends PESystem { static key='lightMap'; static needs=['lights','clusters','terrain'];
   constructor(){ super('lighting.lightMap',{label:'Baked light map: lamps that never move drawn once over the ground, with land shadows',file:'lighting/pe_lightmap.js',groups:['Light shafts and spot lights'],isOn:P=>P.lamps!==false&&P.lightModes!==GE_LIGHTMODES[1]});
     this.on=false; this.n=0; this.win=null; this.H=null; this.out=null; this.sig=''; this.hSig=''; this.hDirty=true; this.lastT=-1e9; this.stat={bakes:0,ms:0,lights:0,texels:0,why:''}; this.frame=0; }
   init(R){ this.R=R; const G=this.G=R.engine, S=this;
@@ -26,8 +26,8 @@ class LightBaker extends PESystem { static key='lightMap'; static needs=['lights
   sources(){ const M=this.R.lights, out=[]; for(const L of M.statics.values()) for(const l of L) out.push(l); for(const l of M.kept) if(M.bakeOf(l)!=='realtime') out.push(l); return out; }
   signature(L){ let s=0, i=0; const q=v=>Math.round(Math.log2(Math.max(v,0)+1)*8); for(const l of L){ i++; s+=(l.p[0]*1.31+l.p[1]*7.7+l.p[2]*2.17+l.r*3.3+(q(l.c[0])*5+q(l.c[1])*11+q(l.c[2])*17)+(l.type==='spot'?(l.d[0]*3+l.d[2]*5+(l.cone??.9)*7):0))*((i%97)+1); }
     return L.length+':'+s.toFixed(1); }
-  heightSig(){ const H=this.G.HW; if(!H) return ''; let s=0; for(let i=0;i<64;i++) s+=H[(i*1021)%H.length]*(i+1); return this.G.S+'|'+H.length+'|'+s.toFixed(2); }
-  upkeep(P){ const G=this.G; this.on=P.lamps!==false&&P.lightModes!==GE_LIGHTMODES[1]&&!!G.hAt&&!!G.HW; if(!this.on) return;
+  heightSig(){ const H=this.R.terrain.heights; if(!H) return ''; let s=0; for(let i=0;i<64;i++) s+=H[(i*1021)%H.length]*(i+1); return this.R.terrain.size+'|'+H.length+'|'+s.toFixed(2); }
+  upkeep(P){ const G=this.G; this.on=P.lamps!==false&&P.lightModes!==GE_LIGHTMODES[1]&&!!G.hAt&&!!this.R.terrain.heights; if(!this.on) return;
     if(++this.frame%60===0){ const h=this.heightSig(); if(h!==this.hSig){ this.hSig=h; this.hDirty=true; } }
     const e=G.eye||[0,0,0], size=P.lightMapSize??384, W=this.win; let why='';
     if(!W||W.size!==size||Math.hypot(e[0]-W.cx,e[2]-W.cz)>size*.2) why='camera'; else if(this.hDirty) why='land';
@@ -37,7 +37,7 @@ class LightBaker extends PESystem { static key='lightMap'; static needs=['lights
     if(!L.length&&why!=='land'){ this.sig=sig; this.n=0; if(why==='camera') this.win=null; return; }   /* nothing to bake: the map is off (no texture read) */
     this.sig=sig; this.lastT=now; this.bake(P,L,e,size,why); }
   /* heights at the texel centres of the square (cached until it moves or the land changes) */
-  heights(W){ const G=this.G, H=this.H||(this.H=new Float32Array(256*256)), ts=W.size/256, N=GE_N, S=G.S, HW=G.HW;   /* the same bilinear read as G.hAt, inlined */
+  heights(W){ const G=this.G, H=this.H||(this.H=new Float32Array(256*256)), ts=W.size/256, N=GE_N, S=this.R.terrain.size, HW=this.R.terrain.heights;   /* the same bilinear read as G.hAt, inlined */
     for(let j=0;j<256;j++){ const v=((W.z0+(j+.5)*ts)/S+.5)*N-.5, jj=Math.max(0,Math.min(N-2,Math.floor(v))), fy=Math.min(1,Math.max(0,v-jj));
       for(let i=0;i<256;i++){ const u=((W.x0+(i+.5)*ts)/S+.5)*N-.5, ii=Math.max(0,Math.min(N-2,Math.floor(u))), fx=Math.min(1,Math.max(0,u-ii)), o=jj*N+ii, a=HW[o], b=HW[o+1], c=HW[o+N], d=HW[o+N+1];
         H[j*256+i]=a+(b-a)*fx+(c-a)*fy+(a-b-c+d)*fx*fy; } } }
@@ -46,7 +46,7 @@ class LightBaker extends PESystem { static key='lightMap'; static needs=['lights
     const W=this.win; if(moved||this.hDirty||!this.H){ this.heights(W); this.hDirty=false; this.hSig=this.heightSig(); }
     const H=this.H, O=this.out||(this.out=new Float32Array(256*256*4)), inv=1/ts, sh=P.lightMapShadow!==false;
     for(let i=0,k=0;i<65536;i++,k+=4){ O[k]=O[k+1]=O[k+2]=0; O[k+3]=H[i]; }
-    const hgt=(x,z)=>{ const u=(x-W.x0)*inv-.5, v=(z-W.z0)*inv-.5; if(u<0||v<0||u>=255||v>=255) return G.hAt(x,z); const i=u|0, j=v|0, fu=u-i, fv=v-j, o=j*256+i;
+    const hgt=(x,z)=>{ const u=(x-W.x0)*inv-.5, v=(z-W.z0)*inv-.5; if(u<0||v<0||u>=255||v>=255) return this.R.terrain.heightAt(x,z); const i=u|0, j=v|0, fu=u-i, fv=v-j, o=j*256+i;
       return (H[o]*(1-fu)+H[o+1]*fu)*(1-fv)+(H[o+256]*(1-fu)+H[o+257]*fu)*fv; };
     let nL=0, tex=0;
     for(const l of L){ const r=l.r, lx=l.p[0], ly=l.p[1], lz=l.p[2]; const i0=Math.max(1,Math.floor((lx-r-W.x0)*inv)), i1=Math.min(254,Math.ceil((lx+r-W.x0)*inv)), j0=Math.max(1,Math.floor((lz-r-W.z0)*inv)), j1=Math.min(254,Math.ceil((lz+r-W.z0)*inv));

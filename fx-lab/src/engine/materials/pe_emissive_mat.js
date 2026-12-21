@@ -88,7 +88,7 @@ class EmissiveMaterials extends PESystem { static key='emissiveMat'; static need
   constructor(){ super('materials.emissive',{label:'Emissive materials: a colour x strength (x map) that lights the surface and feeds the emissive layer',file:'materials/pe_emissive_mat.js',groups:['Glow (emissive materials)']});
     this.over={}; this.tex=new Map(); this.white=null; this.on={rocks:false,props:false,ground:false}; this.P=null; }
   init(R){ this.R=R; const S=this, G=R.engine; GameEngine.emMat=this;
-    Predator.step(this.name,'which materials glow this frame',(dt,t,P)=>{ S.P=P; S.t=G.time||0; S.on.rocks=S.rockMode(P)!==GE_EM_ROCK[0]||/Glowing crystals/.test(P.rockMix||''); S.on.props=S.propSpec(P)!=null; S.on.ground=S.groundOn(P); S.on.glint=P.glintEm===true&&(P.glintEmK??1)>0;
+    Predator.step(this.name,'which materials glow this frame',(dt,t,P)=>{ S.P=P; S.t=this.R.core.time||0; S.on.rocks=S.rockMode(P)!==GE_EM_ROCK[0]||/Glowing crystals/.test(P.rockMix||''); S.on.props=S.propSpec(P)!=null; S.on.ground=S.groundOn(P); S.on.glint=P.glintEm===true&&(P.glintEmK??1)>0;
       for(const [k,on,nm] of [['rock',S.on.rocks,'rocks'],['prop',S.on.props,'sea stacks'],['terrain',S.on.ground||S.on.glint,'ground'],['water',S.on.glint,'sea glint']]) if(G.p&&G.p[k]){ G.p[k]._em=on; G.p[k]._tag=nm; }
       if(typeof OcSurf!=='undefined'&&OcSurf.prog){ OcSurf.prog._em=S.on.glint; OcSurf.prog._tag='ocean glint'; } },9);   /* off: their emissive slot stays off (no cost, the old picture) */
     Predator.flag(this.name,()=>(this.on.ground||this.on.glint)&&typeof Emissive!=='undefined'&&Emissive.active?'GEM':'');

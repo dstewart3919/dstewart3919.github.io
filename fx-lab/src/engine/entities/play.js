@@ -1,7 +1,7 @@
 /* Predator Engine · entities · from new_effects67.js (split by system in v99).
    v180: every floating object carries the shared object flags (core/pe_objects.js): static if it neither turns nor bobs (then it is never updated again), else
    dynamic; collidable (physics passes through it when off); casts a shadow (the shadow passes skip it when off). The Floating objects settings can force them. */
-class EntitySystem extends PESystem { static key='entities'; static needs=[];
+class EntitySystem extends PESystem { static key='entities'; static needs=['terrain','water'];
   constructor(){ super('entities',{label:'Entities and scenes',file:'entities/play.js',groups:[]}); this.gm=null; this.ob=null; this.orb=null; }
   isOn(P){ return P.onObjects!==false; }
   /* the engine's old names go on working: they read and call through to this system */
@@ -15,7 +15,7 @@ class EntitySystem extends PESystem { static key='entities'; static needs=[];
     n[0]=R[0]*nx+R[1]*ny+R[2]*nz; n[1]=R[3]*nx+R[4]*ny+R[5]*nz; n[2]=R[6]*nx+R[7]*ny+R[8]*nz; return d; }
 
   /* ---------- floating objects ---------- */
-  objBuild(P){ const S=this.G.S, k=S/900, L=[], sp=this.G.playSpawnAt(), fx=-Math.sin(sp[3]), fz=-Math.cos(sp[3]), rx=Math.cos(sp[3]), rz=-Math.sin(sp[3]), gy=(x,z)=>Math.max(this.G.hAt(x,z),this.G.baseWater?0:-1e9);
+  objBuild(P){ const S=this.R.terrain.size, k=S/900, L=[], sp=this.G.playSpawnAt(), fx=-Math.sin(sp[3]), fz=-Math.cos(sp[3]), rx=Math.cos(sp[3]), rz=-Math.sin(sp[3]), gy=(x,z)=>Math.max(this.R.terrain.heightAt(x,z),this.R.water.seaBase?0:-1e9);
     const add=(kind,x,y,z,s,o={})=>{ const h=kind===1?(o.h||[s,s,s]):null, r=kind===2?s*.22:0, br=kind===0?s:kind===1?Math.hypot(h[0],h[1],h[2]):s+r;
       const mat=o.mat??GP_MATS[L.length%GP_MATS.length], c3=o.col||GP_COL[L.length%GP_COL.length];
       L.push({k:kind,x,y0:y,z,s,r,h,br,tilt:o.tilt||0,w:o.w||0,ph:o.ph||0,bob:o.bob||0,bw:o.bw||.5,col:[c3[0],c3[1],c3[2],mat+(o.glow||0)],grid:o.tile||clamp(s*.9,1.4,34),mu:o.mu??.8,e:o.e??.2,c:[x,y,z],R:new Float32Array(9),vb:0,mir:o.mir||0,fx:!!o.fx}); const rec=L[L.length-1]; rec.static=!(rec.w||rec.bob); ObjFlags.apply('floating',rec,P); };   /* the object flags: one that neither turns nor bobs is static */
@@ -40,7 +40,7 @@ class EntitySystem extends PESystem { static key='entities'; static needs=[];
     for(const u of (this.G.userObjs||[])) add(u.kind,u.x,gy(u.x,u.z)+u.height,u.z,u.s,u.o||{});   /* objects added through GE.addObject */
     this.orb=L.find(o=>o.fx)||null;
     const n=L.length, B=new Float32Array(Math.max(1,n)*6); const BR=this.G.bendR||0; L.forEach((o,i)=>{ const b=o.br+.5, rm=Math.hypot(o.x,o.z)+b, dp=BR?rm*rm/(2*BR)*1.1:0; B.set([o.x-b,o.y0-b-o.bob-dp,o.z-b,o.x+b,o.y0+b+o.bob,o.z+b],i*6); });
-    Spatial.set('object',B,n,L); this.ob={list:L,B,ids:new Int32Array(n+2)}; this.objUpdate(this.G.time||0);
+    Spatial.set('object',B,n,L); this.ob={list:L,B,ids:new Int32Array(n+2)}; this.objUpdate(this.R.core.time||0);
     if(!this.gm){
       /* One vertex buffer per shape, shared by every copy of it. Each copy is 16 floats in an instance buffer (centre + grid size, rotation as a quaternion, scale + lift, colour + glow),
          so all the spheres go out in one draw call, all the boxes in one, all the rings in one, all the shots in one. */

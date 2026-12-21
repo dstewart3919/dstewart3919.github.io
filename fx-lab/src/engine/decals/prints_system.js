@@ -1,5 +1,5 @@
 /* Predator Engine · footprints: the system (decals/prints_system.js, split out of decals/ge_prints.js in v137; the build joins the files in manifest order, so the code runs exactly as before) */
-class FootprintSystem extends PESystem { static key='prints'; static needs=[];
+class FootprintSystem extends PESystem { static key='prints'; static needs=['terrain','water'];
   constructor(){ super('decals',{label:'Decals and footprints',file:'decals/ge_prints.js',groups:[]}); this.st=null; this.on=false; this.progs=null; this.pn=[0,1,0]; }
   isOn(P){ return P.prints!==false&&P.onPrints!==false; }
   /* the engine's old names go on working: the footprint pass calls prTick, the terrain pass reads prU, the API reads prS and prGround */
@@ -33,7 +33,7 @@ class FootprintSystem extends PESystem { static key='prints'; static needs=[];
     const o=S.occ, w=new Uint32Array(32); for(let r=0;r<32;r++){ const s=r+sz; if(s<0||s>31) continue; const b=o[s]; w[r]=sx>=32||sx<=-32?0:sx>=0?b>>>sx:(b<<-sx)>>>0; } S.occ=w;
  }
   /* what the ground under a foot does with it (GE_PRINT_MAT), or null where it takes no print */
-  ground(P,x,z){ const M=GE_PRINT_MAT, c=this.G.cellAt(x,z), id=this.G.ID?this.G.ID[c]:0, h=this.G.hAt(x,z), sea=!!this.G.baseWater, du=this.G.WD?this.G.WD[c*4]:0;
+  ground(P,x,z){ const M=GE_PRINT_MAT, c=this.G.cellAt(x,z), id=this.G.ID?this.G.ID[c]:0, h=this.R.terrain.heightAt(x,z), sea=!!this.R.water.seaBase, du=this.G.WD?this.G.WD[c*4]:0;
     if(du>.02||(sea&&h<-.05)) return M.seabed;   /* under the sea or a stream: a firm wet bed; nothing seeps in, it is under water already */
     const gs=typeof GroundState!=='undefined'?GroundState.printGround(P,x,z):undefined; if(gs!==undefined) return gs;   /* v181: snow lying from a snowfall (groundstate/) */
     const rain=P.weather==='Rain'||P.weather==='Storm'||(typeof GroundState!=='undefined'&&GroundState.wetAt(x,z)>.5), swash=sea&&h<(this.G.swH??.5)*1.15+.35, k=GE_PRINT_ID[id], bh=P.beachH??4.5;   /* swash: as high as the waves run up the beach */
@@ -48,7 +48,7 @@ class FootprintSystem extends PESystem { static key='prints'; static needs=[];
       case 'soil': return rain?M.mud:M.dirt; case 'grass': return rain?M.wetGrass:M.grass; case undefined: return null; default: return M[k]||null; } }
   /* fresh water within two cells (a river or lake bank) */
   fresh(x,z){ const N=GE_N, WD=this.G.WD, OC=this.G.OC; if(!WD) return false; const c=this.G.cellAt(x,z), i=c%N, j=(c-i)/N;
-    for(let b=-2;b<=2;b++) for(let a=-2;a<=2;a++){ const u=i+a, v=j+b; if(u<0||v<0||u>=N||v>=N) continue; const q=v*N+u; if(WD[q*4]>.05&&!(this.G.baseWater&&OC&&OC[q])) return true; } return false; }
+    for(let b=-2;b<=2;b++) for(let a=-2;a<=2;a++){ const u=i+a, v=j+b; if(u<0||v<0||u>=N||v>=N) continue; const q=v*N+u; if(WD[q*4]>.05&&!(this.R.water.seaBase&&OC&&OC[q])) return true; } return false; }
   /* one print: queued for this frame's stamp pass; its cells are marked so the terrain shader looks there; prints that settle keep their rectangle a while */
   rect(x,z,R,pad){ const S=this.st, N=S.N, tx=S.tx, i0=Math.floor((x-R-S.ox)/tx+N/2)-pad, i1=Math.ceil((x+R-S.ox)/tx+N/2)+pad, j0=Math.floor((z-R-S.oz)/tx+N/2)-pad, j1=Math.ceil((z+R-S.oz)/tx+N/2)+pad;
     return i1<=0||j1<=0||i0>=N||j0>=N?null:[Math.max(0,i0),Math.max(0,j0),Math.min(N,i1),Math.min(N,j1)]; }   /* a print's rectangle in map texels, for the current window */
@@ -60,11 +60,11 @@ class FootprintSystem extends PESystem { static key='prints'; static needs=[];
     if(m.settle>0){ S.act.push({m,t:m.settle,x,z,R}); if(S.act.length>32) S.act.shift(); } }
   /* a boot print beside the line of travel (left and right in turn), turned out a little, its depth from the ground and the pace */
   foot(P,x,z,fx,fz,side,mul){ const s=.29, g=.2*s*side, px=x+fz*g, pz=z-fx*g, m=this.ground(P,px,pz), id=this.G.ID?this.G.ID[this.G.cellAt(px,pz)]:0, Y=this.G.ply;
-    this.G.events.emit('footstep',{at:[+px.toFixed(2),+this.G.hAt(px,pz).toFixed(2),+pz.toFixed(2)],code:id,layer:GE_MATS[id]||'Auto',ground:m?m.name:null,speed:Y?+Math.hypot(Y.vel[0],Y.vel[2]).toFixed(2):0});   /* every stride, on any ground (a print is made or not); sound will pick the footstep by this material code. Strides are found by the footprint system, so this needs footprints on */
+    this.G.events.emit('footstep',{at:[+px.toFixed(2),+this.R.terrain.heightAt(px,pz).toFixed(2),+pz.toFixed(2)],code:id,layer:GE_MATS[id]||'Auto',ground:m?m.name:null,speed:Y?+Math.hypot(Y.vel[0],Y.vel[2]).toFixed(2):0});   /* every stride, on any ground (a print is made or not); sound will pick the footstep by this material code. Strides are found by the footprint system, so this needs footprints on */
     if(!m) return;
     this.push(px,pz,Math.atan2(fx,fz)+side*.07+(geRnd()-.5)*.06,s,1,m.depth*(P.printDepth??1)*mul*(.9+.2*geRnd()),side,m); }
   /* the player's feet: a print every stride along the ground walked (longer strides when running), both feet on landing from a fall; none while swimming or off the ground */
-  feet(P,dt){ const S=this.st, Y=this.G.ply, p=Y.pos, ms=Y.ms, foot=p[1]-GP_HALF-GP_R, h=this.G.hAt(p[0],p[2]), fx=-Math.sin(Y.yaw), fz=-Math.cos(Y.yaw);
+  feet(P,dt){ const S=this.st, Y=this.G.ply, p=Y.pos, ms=Y.ms, foot=p[1]-GP_HALF-GP_R, h=this.R.terrain.heightAt(p[0],p[2]), fx=-Math.sin(Y.yaw), fz=-Math.cos(Y.yaw);
     const down=!!(ms&&ms.grounded)&&!Y.swim&&foot-h<.15;
     if(!down){ if(S.lx!=null) S.air=true; S.lx=null; S.vy=Y.vel[1]; return; }
     if(S.lx==null){ S.lx=p[0]; S.lz=p[2]; S.acc=.3; if(S.air&&S.vy<-4){ const k=clamp(-S.vy/8,1,1.8); this.foot(P,p[0],p[2],fx,fz,1,k); this.foot(P,p[0],p[2],fx,fz,-1,k); } S.air=false; return; }
@@ -74,7 +74,7 @@ class FootprintSystem extends PESystem { static key='prints'; static needs=[];
     S.acc+=rem; S.lx=p[0]; S.lz=p[2]; }
   /* balls on soft ground: a dent where they land, a groove while they roll */
   shots(P){ const A=this.G.balls, S=this.st; if(!A||!A.length||!S) return; let k=0;
-    for(const b of A){ const p=b.p, r=b.r, h=this.G.hAt(p[0],p[2]); if(p[1]-r>h+.04){ b.prL=null; continue; }
+    for(const b of A){ const p=b.p, r=b.r, h=this.R.terrain.heightAt(p[0],p[2]); if(p[1]-r>h+.04){ b.prL=null; continue; }
       if(Math.abs(p[0]-S.ox)>S.L*.5||Math.abs(p[2]-S.oz)>S.L*.5) continue; const m=this.ground(P,p[0],p[2]); if(!m) { b.prL=null; continue; }
       const w=Math.min(2*r*.7,1.2), dep=m.depth*(P.printDepth??1)*clamp(r/.3,.3,1.4)*.6;
       if(!b.prL){ b.prL=[p[0],p[2]]; this.push(p[0],p[2],0,w,0,dep*clamp(-b.v[1]/6,.6,1.6),1,m); k++; continue; }

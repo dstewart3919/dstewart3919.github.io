@@ -11,8 +11,8 @@ Predator.part('water',{fields:["uw"],methods:{
   uwU(P,eye){ const S=this.uw||(this.uw={under:false,wetT:-99}), lvl=this.G.stillWaterAt?this.G.stillWaterAt(eye[0],eye[2]):this.G.waterAt(eye[0],eye[2]); if(!(lvl>-1e6)){ S.under=false; S.mode=0; return {uUW:[0,0,0,0]}; }
     const sea=!!(this.baseWater&&lvl===0), fft=P.seaModel===GE_SEAS[1]&&this.G.oc&&this.G.oc.SP, k=sea?1:0, wk=(P.windSpeed??10)/10, amp=k*(fft?this.G.oc.SP.Hs*.9:P.waveH*wk*1.7);
     const hc=lvl+(k&&this.G.seaWave?this.G.seaWave(eye[0],eye[2]):0), under=S.under?eye[1]<hc+.08:eye[1]<hc-.6;   /* with a little hysteresis, as the example has */
-    if(S.under&&!under) S.wetT=this.G.time; S.under=under;
-    const near=Math.abs(eye[1]-lvl)<amp+1.3, wet=under?0:clamp(1-(this.G.time-S.wetT)/5,0,1), mode=near?2:under?1:0; S.mode=mode;
+    if(S.under&&!under) S.wetT=this.R.core.time; S.under=under;
+    const near=Math.abs(eye[1]-lvl)<amp+1.3, wet=under?0:clamp(1-(this.R.core.time-S.wetT)/5,0,1), mode=near?2:under?1:0; S.mode=mode;
     if(!mode&&!wet) return {uUW:[0,lvl,k,0]};
     /* the light under water (the example's computeLight, scaled to this engine's sun) */
     const L=this.G.sunL||[0,1,0], sc=this.G.sunCol||[1,1,1], am=this.G.ambS||[.3,.4,.6], sinEl=Math.max(L[1],.02), Lin=[0,1,2].map(c=>sc[c]*sinEl*.5+am[c]*1.2), tint=[.03,.25,.32];

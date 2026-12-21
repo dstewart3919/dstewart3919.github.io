@@ -9,7 +9,7 @@
    are pushed out of a cylinder (a stack: as wide as it is at the sea; a buoy: 0.9 m, to 3.4 m above the sea); Sea props: cast shadows Off keeps them out of the shadow passes.
    ===================================================================== */
 const GP_ROCKS=[[9,26,1.3],[13,46,2.1],[20,58,3.7],[8,16,4.2],[4.5,1.4,5.9],[5.5,34,6.6]];   /* radius, height, seed (the example's ROCKS) */
-function gpHash3(x,y,z){ let h=Math.imul(x|0,374761393)^Math.imul(y|0,668265263)^Math.imul(z|0,1440662683); h=Math.imul(h^(h>>>13),1274126177); h^=h>>>16; return (h>>>0)/4294967296; }
+/* gpHash3 (an integer hash to [0,1)) moved to core/core_noise.js in v183: rocks and others use it without needing the props system */
 function gpVn3(x,y,z){ const xi=Math.floor(x), yi=Math.floor(y), zi=Math.floor(z), xf=x-xi, yf=y-yi, zf=z-zi, u=xf*xf*(3-2*xf), v=yf*yf*(3-2*yf), w=zf*zf*(3-2*zf), l=(a,b,t)=>a+(b-a)*t, H=gpHash3;
   return l(l(l(H(xi,yi,zi),H(xi+1,yi,zi),u),l(H(xi,yi+1,zi),H(xi+1,yi+1,zi),u),v),l(l(H(xi,yi,zi+1),H(xi+1,yi,zi+1),u),l(H(xi,yi+1,zi+1),H(xi+1,yi+1,zi+1),u),v),w); }
 function gpFbm3(x,y,z,o){ let s=0,a=.5; for(let i=0;i<o;i++){ s+=a*gpVn3(x,y,z); x=x*2.03+11.3; y=y*2.03+7.1; z=z*2.03+3.7; a*=.5; } return s; }
@@ -28,7 +28,7 @@ const GE_PROP_VS=`#version 300 es
       vec3 up=normalize(vec3(-(hx1-hx0)/2.2*.8,1.,-(hz1-hz0)/2.2*.8)), rt=normalize(cross(up,vec3(0.,0.,1.))), fw=cross(rt,up); float hy=uBuoy.y+(h0*2.+hx1+hx0+hz1+hz0)/6.-.1;
       p=rt*aP.x+up*aP.y+fw*aP.z+vec3(c.x,hy,c.y); n=rt*aN.x+up*aN.y+fw*aN.z; }
     vP=p; vN=n; vL=aP; gl_Position=uVP*vec4(geBend(p),1.); }`;
-class PropSystem extends PESystem { static key='props'; static needs=[];
+class PropSystem extends PESystem { static key='props'; static needs=['terrain','water'];
   constructor(){ super('props',{label:'Rocks and props',file:'props/ge_props.js',groups:[]}); this.st=null; this.sig=null; }
   isOn(P){ return P.props!==false&&P.onProps!==false; }
   /* the engine's old names go on working: they read and call through to this system */
@@ -51,10 +51,10 @@ class PropSystem extends PESystem { static key='props'; static needs=[];
     const vao=gl.createVertexArray(); gl.bindVertexArray(vao); const add=(d,loc)=>{ const b=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,b); gl.bufferData(gl.ARRAY_BUFFER,d,gl.STATIC_DRAW); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,3,gl.FLOAT,false,0,0); };
     add(P,0); add(N,1); const ib=gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,I,gl.STATIC_DRAW); gl.bindVertexArray(quadVAO); return {vao,n:I.length}; }
   /* where they go: stacks in water at least 12 m deep inside the map (so the island's water mesh refracts over them), buoys in 4-25 m of water off the coast */
-  build(P){ const Hh=this.G.S*.5, rocks=[], buoys=[], far=(L,x,z,m)=>L.every(q=>Math.hypot(q[0]-x,q[1]-z)>m);
+  build(P){ const Hh=this.R.terrain.size*.5, rocks=[], buoys=[], far=(L,x,z,m)=>L.every(q=>Math.hypot(q[0]-x,q[1]-z)>m);
     for(let k=0;k<720&&rocks.length<GP_ROCKS.length;k++){ const a=k*2.39996, r=Hh*(.8+.15*((k*.618)%1)), x=Math.cos(a)*r, z=Math.sin(a)*r; if(Math.abs(x)>Hh*.95||Math.abs(z)>Hh*.95) continue;
-      if(this.G.hAt(x,z)<-12&&far(rocks,x,z,90)) rocks.push([x,z]); }
-    for(let k=0;k<720&&buoys.length<4;k++){ const a=k*2.39996+1., r=Hh*(.45+.4*((k*.381)%1)), x=Math.cos(a)*r, z=Math.sin(a)*r, d=-this.G.hAt(x,z); if(d>4&&d<25&&far(buoys,x,z,60)&&far(rocks,x,z,40)) buoys.push([x,z,k]); }
+      if(this.R.terrain.heightAt(x,z)<-12&&far(rocks,x,z,90)) rocks.push([x,z]); }
+    for(let k=0;k<720&&buoys.length<4;k++){ const a=k*2.39996+1., r=Hh*(.45+.4*((k*.381)%1)), x=Math.cos(a)*r, z=Math.sin(a)*r, d=-this.R.terrain.heightAt(x,z); if(d>4&&d<25&&far(buoys,x,z,60)&&far(rocks,x,z,40)) buoys.push([x,z,k]); }
     const pos=[], idx=[]; rocks.forEach((q,i)=>{ const [R,Ht,sd]=GP_ROCKS[i]; q[2]=this.rock(pos,idx,q[0],q[1],R,Ht,sd); });
     const prof=[[0,-1],[.45,-.96],[.78,-.75],[.9,-.35],[.9,.15],[.84,.2],[.8,.25],[.78,1.3],[.7,1.38],[.3,1.5],[.12,1.56],[.1,2.6],[.05,2.66],[.22,2.7],[.3,2.85],[.22,3],[.06,3.04],[.1,3.08],[.1,3.36],[.05,3.42],[0,3.44]], bp=[], bn=[], bi=[], seg=28, nP=prof.length;
     for(let j=0;j<nP;j++){ const [r,y]=prof[j], p0=prof[Math.max(0,j-1)], p1=prof[Math.min(nP-1,j+1)]; let tr=p1[0]-p0[0], ty=p1[1]-p0[1]; const tl=Math.hypot(tr,ty)||1; tr/=tl; ty/=tl;
@@ -70,7 +70,7 @@ class PropSystem extends PESystem { static key='props'; static needs=[];
     Spatial.set('prop',B,C.length,C); this.colN=C.length; this.ids=new Int32Array(C.length+2); this.stackShadow=this.recs.some(r=>r.name==='sea stack'&&r.castShadow); this.flagSig=['Collide','Shadow'].map(f=>P['objProps'+f]).join(); }
   collideSphere(x,y,z,rad,N){ if(!this.colN) return 0; const L=Spatial.layer('prop'), k=Spatial.box('prop',[x-rad,y-rad,z-rad],[x+rad,y+rad,z+rad],this.ids); let best=0;
     for(let q=0;q<k;q++){ const r=L.items[this.ids[q]]; if(y-rad>r.top) continue; const dx=x-r.x, dz=z-r.z, d=Math.hypot(dx,dz)||1e-6, pen=r.r+rad-d; if(pen>best){ best=pen; N[0]=dx/d; N[1]=0; N[2]=dz/d; } } return best; }
-  draw(P,U,depth){ if(P.props===false||!this.G.baseWater) return; const sig=this.G.S+':'+(this.G.HW?this.G.HW.length:0)+':'+(this.G.veg&&this.G.veg.sig);
+  draw(P,U,depth){ if(P.props===false||!this.R.water.seaBase) return; const sig=this.R.terrain.size+':'+(this.R.terrain.heights?this.R.terrain.heights.length:0)+':'+(this.G.veg&&this.G.veg.sig);
     if(!this.st||this.sig!==sig){ this.sig=sig; this.build(P); } const S=this.st; if(!S||(!S.rock&&!S.buoys.length)) return;
     if(this.flagSig!==['Collide','Shadow'].map(f=>P['objProps'+f]).join()) this.flags(P);
     const pr=depth?(this.G.p.propD||(this.G.p.propD=geProgram(GE_HEAD+`out vec4 o; void main(){ o=vec4(0.); }`,GE_PROP_VS))):(this.G.p.prop||(this.G.p.prop=geProgram(GE_HEAD+`in vec3 vP,vN,vL; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${GE_CEL} ${GE_EMIT_GLSL} ${GE_EM_GLSL}
@@ -101,7 +101,7 @@ class PropSystem extends PESystem { static key='props'; static needs=[];
           if(uAnime>0.&&depth<=0.){ vec3 W=geCelWhite(uSunC,uAmbS,uSunL); c=mix(c,geCelBands(c,max(W.r,max(W.g,W.b)),5.),uAnime); }
           geEm(geFog(emis*uExp,V,dist)-geFog(vec3(0.),V,dist),1.);   /* v181: the stack's glow and the buoy's lamp into the emissive layer (only while Glow: sea stacks is on) */
           o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`,GE_PROP_VS)));
-    const wk=(P.windSpeed??10)/10; geUse(pr,{...this.G.oceanU(P),uWaveH:P.waveH*wk,uWaveL:P.waveL,uWind:(P.wind||0)*Math.PI/180,...U,uTime:this.G.time||0,uBlink:(this.G.time||0)%4<.35?1:0,...(!depth&&typeof EmMat!=='undefined'?EmMat.u('props'):{})});   /* the shadow pass passes only its matrix: the sea's own uniforms come first */ const bu=pr.u.uBuoy;
+    const wk=(P.windSpeed??10)/10; geUse(pr,{...this.G.oceanU(P),uWaveH:P.waveH*wk,uWaveL:P.waveL,uWind:(P.wind||0)*Math.PI/180,...U,uTime:this.R.core.time||0,uBlink:(this.R.core.time||0)%4<.35?1:0,...(!depth&&typeof EmMat!=='undefined'?EmMat.u('props'):{})});   /* the shadow pass passes only its matrix: the sea's own uniforms come first */ const bu=pr.u.uBuoy;
     if(S.rock&&!(depth&&this.stackShadow===false)){ gl.uniform4f(bu,0,0,0,0); gl.bindVertexArray(S.rock.vao); gl.drawElements(gl.TRIANGLES,S.rock.n,gl.UNSIGNED_INT,0); }
     gl.bindVertexArray(S.buoy.vao); const nr=S.rocks.length; for(let i=0;i<S.buoys.length;i++){ const b=S.buoys[i]; if(depth&&this.recs&&this.recs[nr+i]&&!this.recs[nr+i].castShadow) continue; gl.uniform4f(bu,b[0],0,b[1],1); gl.drawElements(gl.TRIANGLES,S.buoy.n,gl.UNSIGNED_INT,0); }
     gl.bindVertexArray(quadVAO); }

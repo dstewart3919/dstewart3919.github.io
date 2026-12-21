@@ -32,7 +32,7 @@ class OverdrawView extends PESystem { static key='overdraw'; static needs=[];
     const vp=gl.getParameter(gl.VIEWPORT), bw=gl.drawingBufferWidth, bh=gl.drawingBufferHeight; if(!vp[2]||!vp[3]||Math.abs(vp[2]/vp[3]-bw/bh)>.02*bw/bh) return;   /* off-screen: shadow maps, cube faces, bakes */
     const blend=gl.isEnabled(gl.BLEND); if(this.mode===1&&!blend) return; this.inDup=true;
     const rfb=gl.getParameter(gl.READ_FRAMEBUFFER_BINDING), fb=gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING);
-    const G=GameEngine; if(G.frameN!==this.frame){ this.frame=G.frameN; this.target(); gl.bindFramebuffer(gl.FRAMEBUFFER,this.fb); gl.viewport(0,0,this.W,this.H); gl.colorMask(true,true,true,true); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); }
+    const G=GameEngine; if(this.R.core.frameN!==this.frame){ this.frame=this.R.core.frameN; this.target(); gl.bindFramebuffer(gl.FRAMEBUFFER,this.fb); gl.viewport(0,0,this.W,this.H); gl.colorMask(true,true,true,true); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); }
     const sF=gl.getParameter(gl.BLEND_SRC_RGB), dF=gl.getParameter(gl.BLEND_DST_RGB), sA=gl.getParameter(gl.BLEND_SRC_ALPHA), dA=gl.getParameter(gl.BLEND_DST_ALPHA), eq=gl.getParameter(gl.BLEND_EQUATION_RGB), eqA=gl.getParameter(gl.BLEND_EQUATION_ALPHA),
       dt=gl.isEnabled(gl.DEPTH_TEST), dm=gl.getParameter(gl.DEPTH_WRITEMASK), cm=gl.getParameter(gl.COLOR_WRITEMASK);
     try{ gl.uniform1f(loc,1); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,this.fb); gl.viewport(0,0,this.W,this.H); gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE,gl.ONE); gl.disable(gl.DEPTH_TEST); gl.depthMask(false);

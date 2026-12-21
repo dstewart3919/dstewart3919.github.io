@@ -34,7 +34,7 @@ const GE_STEP_SND={rock:'step_hard'};   /* kinds that play a sound under another
     step_ice:{s:.2,make(d,r,rnd){ base(d,r,rnd,1500,9000,.001,.02,.1); tone(d,r,2400,2100,.04,.25); return norm(d,.75); }},              /* a hard, glassy tick */
     step_metal:{s:.4,make(d,r,rnd){ base(d,r,rnd,600,7000,.001,.015,0); for(const [f,g,k] of [[523,.6,.25],[1290,.4,.12],[2170,.25,.07]]) tone(d,r,f,f,k,g); return norm(d,.75); }} });   /* a ringing plate */
 })();
-class StepSoundSystem extends PESystem { static key='steps'; static needs=['sound','events'];
+class StepSoundSystem extends PESystem { static key='steps'; static needs=['sound','events','terrain','water'];
   constructor(){ super('sound.steps',{label:'Footsteps and impacts by material',file:'sound/pe_steps.js',groups:['Footsteps'],isOn:P=>P.sound!==false&&P.stepSound!=='Off'});
     this.n={}; this.log=[]; this.own={lx:null,acc:0,side:1,air:false,vy:0}; this.made=0; this.impacts=0; this.from={prints:0,own:0}; }
   init(R){ this.R=R; this.G=R.engine; const E=R.events;
@@ -47,7 +47,7 @@ class StepSoundSystem extends PESystem { static key='steps'; static needs=['soun
   /* the kind for a spot: the object under the foot first, then water over the ground, then the ground's material id, then its print ground */
   kindAt(x,y,z,code,ground,obj){ const G=this.G;
     if(obj) return {kind:obj.kind,by:obj.by};
-    const ws=G.stillWaterAt?G.stillWaterAt(x,z):-1e9, h=G.hAt(x,z); if(ws-h>.05||(G.baseWater&&h<-.05)) return {kind:'water',by:'water over the ground'};
+    const ws=G.stillWaterAt?G.stillWaterAt(x,z):-1e9, h=this.R.terrain.heightAt(x,z); if(ws-h>.05||(this.R.water.seaBase&&h<-.05)) return {kind:'water',by:'water over the ground'};
     const rd=this.roadAt(x,z); if(rd) return rd;
     if(code==null&&G.ID&&G.cellAt) code=G.ID[G.cellAt(x,z)]; if(ground===undefined&&G.prGround) try{ const m=G.prGround(this.P(),x,z); ground=m?m.name:null; }catch(e){ ground=null; }
     let k=GE_STEP_LAYER[code|0]; const gk=ground?GE_STEP_GROUND[ground]:null;
@@ -57,7 +57,7 @@ class StepSoundSystem extends PESystem { static key='steps'; static needs=['soun
   /* a road under the foot: the road mask (the ground under a road mesh is painted dirt or scree), then the nearest road's surface: asphalt, dirt track, boardwalk, gravel */
   roadAt(x,z){ const G=this.G, RM=G.RM; if(!RM||!G.cellAt||!RM[G.cellAt(x,z)]||!G.roads) return null; let best=null, bd=1e9;
     for(const r of G.roads){ const p=r.pts; if(!p) continue; for(let k=0;k<r.n;k++){ const d=Math.hypot(p[k*3]-x,p[k*3+1]-z)-r.w/2; if(d<bd){ bd=d; best=r; } } }
-    if(!best||bd>G.S/GE_N*2) return null; const kind=['pavement','dirt','wood','gravel'][best.type]||'pavement'; return {kind,by:'road: '+(GE_ROADS[best.type]||'?')}; }
+    if(!best||bd>this.R.terrain.size/GE_N*2) return null; const kind=['pavement','dirt','wood','gravel'][best.type]||'pavement'; return {kind,by:'road: '+(GE_ROADS[best.type]||'?')}; }
   /* what solid thing is right under a point: a placed object (its material id) or a rock-smasher rock */
   objUnder(x,y,z){ const SP=this.R.spatial, L=SP&&SP.L.get('object'); if(L&&L.n&&L.tree){ if(L.ids.length<L.n) L.ids=new Int32Array(L.n); const k=SP.box('object',[x-.3,y-1.2,z-.3],[x+.3,y+.2,z+.3],L.ids);
       for(let q=0;q<k;q++){ const o=L.items&&L.items[L.ids[q]]; if(!o) continue; const m=o.mat; const kind=m>=0&&GE_STEP_LAYER[m]?GE_STEP_LAYER[m]:'metal'; return {kind,by:'object, material '+(m>=0?m:'plain colour')}; } }
@@ -66,18 +66,18 @@ class StepSoundSystem extends PESystem { static key='steps'; static needs=['soun
   step(e){ if(!e||!e.at) return; const P=this.P(); if(P.sound===false||P.stepSound==='Off'||!this.owns('step')) return;
     const [x,y,z]=e.at, r=e.obj?{kind:e.obj.kind,by:e.obj.by}:this.kindAt(x,y,z,e.code,e.ground===undefined?undefined:e.ground,null); const k=r.kind;
     this.n[k]=(this.n[k]||0)+1; this.made++; if(e.own) this.from.own++; else this.from.prints++;
-    this.log.push({t:+(this.G.time||0).toFixed(2),kind:k,by:r.by,code:e.code,ground:e.ground,at:[Math.round(x),Math.round(z)]}); if(this.log.length>64) this.log.shift();
+    this.log.push({t:+(this.R.core.time||0).toFixed(2),kind:k,by:r.by,code:e.code,ground:e.ground,at:[Math.round(x),Math.round(z)]}); if(this.log.length>64) this.log.shift();
     const S=this.R.sound, nm=GE_STEP_SND[k]||'step_'+k; S.play(nm,{at:e.at,r:30,gain:(P.stepVol??1)*(.55+Math.min(.4,(e.speed||0)*.05)),rate:.9+Math.random()*.2}); }
-  impact(e){ if(!e||!e.at) return; const P=this.P(); if(P.sound===false||!this.owns('impact')) return; const G=this.G, [x,y,z]=e.at, nearG=G.hAt&&y-G.hAt(x,z)<.8;
+  impact(e){ if(!e||!e.at) return; const P=this.P(); if(P.sound===false||!this.owns('impact')) return; const G=this.G, [x,y,z]=e.at, nearG=G.hAt&&y-this.R.terrain.heightAt(x,z)<.8;
     const o=nearG?null:this.objUnder(x,y+.6,z), r=o?{kind:o.kind,by:o.by}:nearG?this.kindAt(x,y,z):{kind:'rock',by:'in the air'}; this.impacts++; this.n['impact:'+r.kind]=(this.n['impact:'+r.kind]||0)+1;
     const S=this.R.sound, sp=+e.speed||1, g=Math.min(1,.2+sp*.06); S.play(GE_STEP_SND[r.kind]||'step_'+r.kind,{at:e.at,r:60,gain:g,rate:.65+Math.random()*.15}); S.play(nearG?'thump':'knock',{at:e.at,r:60,gain:g*.6,rate:nearG?1.4:1}); }
   /* strides where the footprint system makes none: footprints off, or the player stands on something that is not the ground */
   stride(dt,P){ const G=this.G, Y=G.ply, O=this.own; if(!Y||!Y.on||P.stepSound==='Off'||typeof GP_HALF==='undefined'){ O.lx=null; return; }
-    const p=Y.pos, foot=p[1]-GP_HALF-GP_R, h=G.hAt(p[0],p[2]), prints=P.prints!==false&&P.onPrints!==false&&(typeof EXT_CBF==='undefined'||!!EXT_CBF), onTop=foot-h>=.15;
+    const p=Y.pos, foot=p[1]-GP_HALF-GP_R, h=this.R.terrain.heightAt(p[0],p[2]), prints=P.prints!==false&&P.onPrints!==false&&(typeof EXT_CBF==='undefined'||!!EXT_CBF), onTop=foot-h>=.15;
     const down=!!(Y.ms&&Y.ms.grounded)&&!Y.swim&&(onTop||!prints);
     if(!down){ if(O.lx!=null) O.air=true; O.lx=null; O.vy=Y.vel[1]; return; }
     const obj=onTop?this.objUnder(p[0],foot,p[2])||{kind:'rock',by:'on something solid'}:null, fx=-Math.sin(Y.yaw), fz=-Math.cos(Y.yaw);
-    const say=(x,z,side)=>{ const g=.06*side, px=x+fz*g, pz=z-fx*g, id=G.ID&&G.cellAt?G.ID[G.cellAt(px,pz)]:0; this.G.events.emit('footstep',{at:[+px.toFixed(2),+(onTop?foot:G.hAt(px,pz)).toFixed(2),+pz.toFixed(2)],code:onTop?(obj.mat??id):id,layer:GE_MATS[id]||'Auto',ground:onTop?null:undefined,obj,own:true,speed:+Math.hypot(Y.vel[0],Y.vel[2]).toFixed(2)}); };
+    const say=(x,z,side)=>{ const g=.06*side, px=x+fz*g, pz=z-fx*g, id=G.ID&&G.cellAt?G.ID[G.cellAt(px,pz)]:0; this.G.events.emit('footstep',{at:[+px.toFixed(2),+(onTop?foot:this.R.terrain.heightAt(px,pz)).toFixed(2),+pz.toFixed(2)],code:onTop?(obj.mat??id):id,layer:GE_MATS[id]||'Auto',ground:onTop?null:undefined,obj,own:true,speed:+Math.hypot(Y.vel[0],Y.vel[2]).toFixed(2)}); };
     if(O.lx==null){ O.lx=p[0]; O.lz=p[2]; O.acc=.3; if(O.air&&O.vy<-4){ say(p[0],p[2],1); say(p[0],p[2],-1); } O.air=false; return; }
     const dx=p[0]-O.lx, dz=p[2]-O.lz, d=Math.hypot(dx,dz); if(d<1e-4) return; if(d>4){ O.lx=p[0]; O.lz=p[2]; return; }
     const sp=Math.hypot(Y.vel[0],Y.vel[2]), step=clamp(.62+(sp-1.4)*.09,.62,1.05), ux=dx/d, uz=dz/d; let x=O.lx, z=O.lz, rem=d;

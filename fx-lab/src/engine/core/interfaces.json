@@ -1,0 +1,10063 @@
+{
+ "totals": {
+  "systems": 90,
+  "classes": 80,
+  "engine": 1112,
+  "engineW": 143,
+  "state": 18,
+  "glob": 261,
+  "undeclared": 94
+ },
+ "top": [
+  {
+   "name": "p",
+   "owner": "core",
+   "n": 67,
+   "w": 19,
+   "by": {
+    "terrain": 3,
+    "roads": 1,
+    "water": 12,
+    "vegetation": 1,
+    "renderer": 6,
+    "sky": 6,
+    "vegetation.grass": 1,
+    "props": 4,
+    "terrain.rocks": 4,
+    "vegetation.leaves": 4,
+    "terrain.holes": 4,
+    "terrain.detailmesh": 9,
+    "entities": 4,
+    "vehicles": 4,
+    "materials.emissive": 4
+   }
+  },
+  {
+   "name": "ply",
+   "owner": "player",
+   "n": 34,
+   "w": 0,
+   "by": {
+    "vegetation.grass": 3,
+    "gui": 9,
+    "planet": 1,
+    "lighting": 1,
+    "camera": 4,
+    "terrain.stream": 2,
+    "terrain.destruct": 1,
+    "ai.nav": 2,
+    "ai.navDyn": 1,
+    "decals": 3,
+    "groundstate": 2,
+    "entities": 1,
+    "core.gamestate": 1,
+    "physics": 2,
+    "sound.steps": 1
+   }
+  },
+  {
+   "name": "events",
+   "owner": "events",
+   "n": 33,
+   "w": 0,
+   "by": {
+    "tiers": 1,
+    "vegetation.grass": 2,
+    "camera": 3,
+    "terrain.destruct": 6,
+    "terrain.holes": 2,
+    "lighting.horizon": 3,
+    "lighting.probes": 3,
+    "decals": 1,
+    "groundstate": 1,
+    "physics": 2,
+    "vehicles": 2,
+    "assets": 1,
+    "lighting.lightMap": 3,
+    "sound.steps": 1,
+    "commands": 2
+   }
+  },
+  {
+   "name": "veg",
+   "owner": "vegetation",
+   "n": 29,
+   "w": 0,
+   "by": {
+    "terrain": 1,
+    "core.frame": 2,
+    "vegetation.grass": 4,
+    "vegetation.treedraw": 4,
+    "gui": 5,
+    "props": 2,
+    "vegetation.leaves": 2,
+    "terrain.destruct": 1,
+    "ai.nav": 2,
+    "player": 1,
+    "physics": 5
+   }
+  },
+  {
+   "name": "roads",
+   "owner": "terrain",
+   "n": 26,
+   "w": 0,
+   "by": {
+    "worldgen.rules": 3,
+    "roads": 4,
+    "camera": 2,
+    "props.map": 3,
+    "terrain.destruct": 7,
+    "player": 2,
+    "vehicles": 3,
+    "sound.steps": 2
+   }
+  },
+  {
+   "name": "H",
+   "owner": "terrain",
+   "n": 25,
+   "w": 0,
+   "by": {
+    "tiers": 1,
+    "worldgen.rules": 6,
+    "roads": 2,
+    "water": 4,
+    "input": 1,
+    "core.frame": 1,
+    "log": 1,
+    "terrain.destruct": 7,
+    "core.gamestate": 1,
+    "vehicles": 1
+   }
+  },
+  {
+   "name": "eye",
+   "owner": "core.frame",
+   "n": 25,
+   "w": 0,
+   "by": {
+    "terrain": 1,
+    "vegetation.grass": 3,
+    "vegetation.treedraw": 1,
+    "camera": 1,
+    "log": 2,
+    "terrain.rocks": 1,
+    "vegetation.leaves": 2,
+    "terrain.stream": 1,
+    "world.interiors": 3,
+    "terrain.detailmesh": 2,
+    "player": 2,
+    "entities.manager": 1,
+    "water.spray": 2,
+    "models.animtest": 1,
+    "lighting.lights": 1,
+    "lighting.lightMap": 1
+   }
+  },
+  {
+   "name": "balls",
+   "owner": "player",
+   "n": 24,
+   "w": 3,
+   "by": {
+    "vegetation.grass": 2,
+    "terrain.destruct": 15,
+    "decals": 1,
+    "entities": 1,
+    "physics": 5
+   }
+  },
+  {
+   "name": "ID",
+   "owner": "terrain",
+   "n": 23,
+   "w": 1,
+   "by": {
+    "worldgen.rules": 1,
+    "roads": 1,
+    "water": 1,
+    "vegetation": 2,
+    "vegetation.grass": 1,
+    "terrain.stream": 1,
+    "terrain.destruct": 4,
+    "ai.nav": 2,
+    "decals": 4,
+    "player": 1,
+    "physics": 1,
+    "sound.steps": 4
+   }
+  },
+  {
+   "name": "genN",
+   "owner": "player",
+   "n": 19,
+   "w": 0,
+   "by": {
+    "water": 2,
+    "vegetation.grass": 2,
+    "camera": 3,
+    "terrain.stream": 1,
+    "terrain.destruct": 2,
+    "terrain.holes": 2,
+    "ai.nav": 1,
+    "decals": 2,
+    "groundstate": 3,
+    "vehicles": 1
+   }
+  },
+  {
+   "name": "cam",
+   "owner": "core.frame",
+   "n": 17,
+   "w": 0,
+   "by": {
+    "terrain": 2,
+    "vegetation": 1,
+    "sky": 3,
+    "input": 2,
+    "vegetation.grass": 2,
+    "camera": 2,
+    "world.interiors": 2,
+    "water.spray": 1,
+    "models.animtest": 2
+   }
+  },
+  {
+   "name": "PL2",
+   "owner": "terrain",
+   "n": 17,
+   "w": 4,
+   "by": {
+    "worldgen.rules": 1,
+    "roads": 1,
+    "vegetation": 2,
+    "camera": 1,
+    "terrain.destruct": 7,
+    "terrain.holes": 3,
+    "groundstate": 2
+   }
+  },
+  {
+   "name": "cellAt",
+   "owner": "terrain",
+   "n": 17,
+   "w": 0,
+   "by": {
+    "water": 2,
+    "props.map": 2,
+    "ai.nav": 1,
+    "decals": 3,
+    "groundstate": 1,
+    "player": 1,
+    "physics": 1,
+    "sound.steps": 6
+   }
+  },
+  {
+   "name": "sunL",
+   "owner": "core.frame",
+   "n": 16,
+   "w": 0,
+   "by": {
+    "water": 3,
+    "sky": 8,
+    "planet": 1,
+    "lighting": 2,
+    "groundstate": 2
+   }
+  },
+  {
+   "name": "W",
+   "owner": "vegetation",
+   "n": 15,
+   "w": 0,
+   "by": {
+    "water": 14,
+    "renderer": 1
+   }
+  },
+  {
+   "name": "PL",
+   "owner": "terrain",
+   "n": 14,
+   "w": 2,
+   "by": {
+    "worldgen.rules": 1,
+    "roads": 1,
+    "vegetation": 1,
+    "camera": 1,
+    "props.map": 4,
+    "terrain.destruct": 4,
+    "terrain.holes": 2
+   }
+  },
+  {
+   "name": "T",
+   "owner": "vegetation",
+   "n": 14,
+   "w": 0,
+   "by": {
+    "water": 7,
+    "renderer": 1,
+    "vegetation.grass": 2,
+    "terrain.destruct": 2,
+    "terrain.holes": 1,
+    "terrain.detailmesh": 1
+   }
+  },
+  {
+   "name": "sky",
+   "owner": "core",
+   "n": 14,
+   "w": 0,
+   "by": {
+    "water": 2,
+    "renderer": 1,
+    "sky": 4,
+    "core.frame": 1,
+    "planet": 1,
+    "effects": 1,
+    "lighting": 2,
+    "entities": 1,
+    "vehicles": 1
+   }
+  },
+  {
+   "name": "waterAt",
+   "owner": "water",
+   "n": 13,
+   "w": 0,
+   "by": {
+    "camera": 6,
+    "terrain.holes": 2,
+    "terrain.fixes": 2,
+    "physics": 2,
+    "vehicles": 1
+   }
+  },
+  {
+   "name": "WD",
+   "owner": "water",
+   "n": 12,
+   "w": 0,
+   "by": {
+    "terrain": 1,
+    "vegetation": 1,
+    "camera": 1,
+    "props.map": 2,
+    "terrain.destruct": 2,
+    "ai.nav": 1,
+    "decals": 3,
+    "groundstate": 1
+   }
+  },
+  {
+   "name": "OC",
+   "owner": "terrain",
+   "n": 12,
+   "w": 0,
+   "by": {
+    "worldgen.rules": 2,
+    "water": 5,
+    "vegetation": 1,
+    "camera": 1,
+    "terrain.destruct": 1,
+    "ai.nav": 1,
+    "decals": 1
+   }
+  },
+  {
+   "name": "terrainClear",
+   "owner": "engine",
+   "n": 12,
+   "w": 5,
+   "by": {
+    "terrain.rocks": 1,
+    "terrain.destruct": 5,
+    "terrain.holes": 3,
+    "world.interiors": 3
+   }
+  },
+  {
+   "name": "pads",
+   "owner": "engine",
+   "n": 11,
+   "w": 1,
+   "by": {
+    "terrain": 2,
+    "terrain.rocks": 2,
+    "props.map": 2,
+    "world.interiors": 5
+   }
+  },
+  {
+   "name": "uw",
+   "owner": "water",
+   "n": 11,
+   "w": 0,
+   "by": {
+    "renderer": 6,
+    "sky": 3,
+    "lighting.shaftMedium": 1,
+    "water.spray": 1
+   }
+  },
+  {
+   "name": "hAt",
+   "owner": "terrain",
+   "n": 11,
+   "w": 1,
+   "by": {
+    "camera": 1,
+    "terrain.stream": 2,
+    "ai.nav": 1,
+    "models.animtest": 2,
+    "sound": 1,
+    "lighting.lights": 1,
+    "lighting.lightMap": 1,
+    "sound.world": 1,
+    "sound.steps": 1
+   }
+  },
+  {
+   "name": "dScatter",
+   "owner": "vegetation",
+   "n": 10,
+   "w": 8,
+   "by": {
+    "terrain": 4,
+    "water": 1,
+    "input": 4,
+    "terrain.destruct": 1
+   }
+  },
+  {
+   "name": "propsDraw",
+   "owner": "props",
+   "n": 9,
+   "w": 4,
+   "by": {
+    "terrain": 1,
+    "props.map": 2,
+    "terrain.stream": 2,
+    "world.interiors": 2,
+    "models.animtest": 2
+   }
+  },
+  {
+   "name": "TO",
+   "owner": "terrain",
+   "n": 9,
+   "w": 2,
+   "by": {
+    "worldgen.rules": 9
+   }
+  },
+  {
+   "name": "terrainChanged",
+   "owner": "terrain.destruct",
+   "n": 9,
+   "w": 0,
+   "by": {
+    "props.map": 2,
+    "terrain.holes": 4,
+    "world.interiors": 2,
+    "ai.nav": 1
+   }
+  },
+  {
+   "name": "matT",
+   "owner": "materials",
+   "n": 8,
+   "w": 0,
+   "by": {
+    "terrain": 3,
+    "roads": 1,
+    "renderer": 1,
+    "terrain.detailmesh": 1,
+    "entities": 2
+   }
+  },
+  {
+   "name": "BIO",
+   "owner": "terrain",
+   "n": 8,
+   "w": 1,
+   "by": {
+    "worldgen.rules": 1,
+    "roads": 1,
+    "terrain.destruct": 6
+   }
+  },
+  {
+   "name": "Fl",
+   "owner": "core",
+   "n": 8,
+   "w": 0,
+   "by": {
+    "water": 8
+   }
+  },
+  {
+   "name": "camUp",
+   "owner": "player",
+   "n": 8,
+   "w": 4,
+   "by": {
+    "core.frame": 3,
+    "gui": 1,
+    "planet": 1,
+    "camera": 2,
+    "world.interiors": 1
+   }
+  },
+  {
+   "name": "prof",
+   "owner": "lighting",
+   "n": 8,
+   "w": 0,
+   "by": {
+    "vegetation.grass": 2,
+    "gui": 6
+   }
+  },
+  {
+   "name": "playSync",
+   "owner": "player",
+   "n": 8,
+   "w": 2,
+   "by": {
+    "camera": 6,
+    "water.boat": 2
+   }
+  },
+  {
+   "name": "stillWaterAt",
+   "owner": "water",
+   "n": 8,
+   "w": 0,
+   "by": {
+    "ai.nav": 4,
+    "player": 1,
+    "physics": 1,
+    "sound.steps": 2
+   }
+  },
+  {
+   "name": "matT2",
+   "owner": "engine",
+   "n": 7,
+   "w": 0,
+   "by": {
+    "terrain": 1,
+    "roads": 2,
+    "renderer": 1,
+    "terrain.detailmesh": 1,
+    "entities": 2
+   }
+  },
+  {
+   "name": "pm",
+   "owner": "lighting",
+   "n": 7,
+   "w": 0,
+   "by": {
+    "terrain": 1,
+    "water": 2,
+    "renderer": 2,
+    "sky": 2
+   }
+  },
+  {
+   "name": "WO",
+   "owner": "terrain",
+   "n": 7,
+   "w": 2,
+   "by": {
+    "worldgen.rules": 7
+   }
+  },
+  {
+   "name": "sea",
+   "owner": "water",
+   "n": 7,
+   "w": 0,
+   "by": {
+    "vegetation": 1,
+    "core.frame": 2,
+    "vegetation.leaves": 2,
+    "lighting.probes": 2
+   }
+  },
+  {
+   "name": "playCam",
+   "owner": "camera",
+   "n": 7,
+   "w": 3,
+   "by": {
+    "core.frame": 1,
+    "world.interiors": 2,
+    "water.boat": 2,
+    "camera.lens": 2
+   }
+  },
+  {
+   "name": "terrainVer",
+   "owner": "engine",
+   "n": 7,
+   "w": 3,
+   "by": {
+    "terrain.destruct": 7
+   }
+  },
+  {
+   "name": "SRC",
+   "owner": "engine",
+   "n": 6,
+   "w": 3,
+   "by": {
+    "terrain": 4,
+    "water": 1,
+    "terrain.destruct": 1
+   }
+  },
+  {
+   "name": "pf",
+   "owner": "tiers",
+   "n": 6,
+   "w": 0,
+   "by": {
+    "terrain": 2,
+    "core.frame": 2,
+    "log": 2
+   }
+  },
+  {
+   "name": "Sh",
+   "owner": "core",
+   "n": 6,
+   "w": 0,
+   "by": {
+    "water": 5,
+    "renderer": 1
+   }
+  },
+  {
+   "name": "shDirty",
+   "owner": "water",
+   "n": 6,
+   "w": 6,
+   "by": {
+    "vegetation": 1,
+    "terrain.rocks": 1,
+    "terrain.destruct": 1,
+    "terrain.holes": 3
+   }
+  },
+  {
+   "name": "bk",
+   "owner": "terrain",
+   "n": 6,
+   "w": 0,
+   "by": {
+    "vegetation": 2,
+    "renderer": 1,
+    "log": 1,
+    "player": 2
+   }
+  },
+  {
+   "name": "lastDt",
+   "owner": "core",
+   "n": 6,
+   "w": 0,
+   "by": {
+    "renderer": 1,
+    "sky": 1,
+    "effects": 3,
+    "weather": 1
+   }
+  },
+  {
+   "name": "envFace",
+   "owner": "engine",
+   "n": 6,
+   "w": 3,
+   "by": {
+    "sky": 6
+   }
+  },
+  {
+   "name": "spotBtn",
+   "owner": "engine",
+   "n": 6,
+   "w": 3,
+   "by": {
+    "gui": 1,
+    "lighting": 5
+   }
+  },
+  {
+   "name": "falls",
+   "owner": "water",
+   "n": 6,
+   "w": 0,
+   "by": {
+    "camera": 4,
+    "groundstate": 2
+   }
+  },
+  {
+   "name": "streamLim",
+   "owner": "engine",
+   "n": 6,
+   "w": 2,
+   "by": {
+    "camera": 1,
+    "terrain.stream": 2,
+    "player": 1,
+    "physics": 2
+   }
+  },
+  {
+   "name": "dispose",
+   "owner": "core.frame",
+   "n": 6,
+   "w": 3,
+   "by": {
+    "sound": 2,
+    "renderer.costs": 2,
+    "gui.access": 2
+   }
+  },
+  {
+   "name": "bendR",
+   "owner": "planet",
+   "n": 5,
+   "w": 0,
+   "by": {
+    "terrain": 1,
+    "vegetation.grass": 2,
+    "player": 1,
+    "entities": 1
+   }
+  },
+  {
+   "name": "cap",
+   "owner": "core",
+   "n": 5,
+   "w": 0,
+   "by": {
+    "water": 1,
+    "renderer": 1,
+    "camera": 2,
+    "core.gamestate": 1
+   }
+  },
+  {
+   "name": "busy",
+   "owner": "core",
+   "n": 5,
+   "w": 0,
+   "by": {
+    "camera": 1,
+    "log": 2,
+    "core.gamestate": 2
+   }
+  },
+  {
+   "name": "ob",
+   "owner": "entities",
+   "n": 5,
+   "w": 0,
+   "by": {
+    "camera": 2,
+    "ai.navDyn": 1,
+    "physics": 2
+   }
+  },
+  {
+   "name": "swH",
+   "owner": "renderer",
+   "n": 5,
+   "w": 0,
+   "by": {
+    "decals": 3,
+    "groundstate": 2
+   }
+  },
+  {
+   "name": "gridDraw",
+   "owner": "player",
+   "n": 4,
+   "w": 0,
+   "by": {
+    "terrain": 2,
+    "water": 1,
+    "renderer": 1
+   }
+  },
+  {
+   "name": "aspect",
+   "owner": "core.frame",
+   "n": 4,
+   "w": 0,
+   "by": {
+    "terrain": 1,
+    "sky": 1,
+    "input": 2
+   }
+  }
+ ],
+ "systems": [
+  {
+   "name": "core.workers",
+   "key": "workers",
+   "global": "Workers",
+   "kind": "class",
+   "files": [
+    "engine/core/pe_workers.js"
+   ],
+   "needs": [
+    "tiers"
+   ],
+   "uses": [
+    "commands",
+    "tiers"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "size",
+     "ok",
+     "start",
+     "define",
+     "run",
+     "pump",
+     "back",
+     "tick",
+     "frame",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {},
+    "state": {
+     "tiers.now": 1
+    },
+    "global": {}
+   },
+   "counts": {
+    "engine": 0,
+    "state": 1,
+    "global": 0
+   }
+  },
+  {
+   "name": "core.wind",
+   "key": "wind",
+   "global": "Wind",
+   "kind": "class",
+   "files": [
+    "engine/core/pe_wind.js"
+   ],
+   "needs": [],
+   "uses": [],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "tick",
+     "cloudOwn",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "core": [
+      [
+       "time",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 1,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "spatial",
+   "key": "spatial",
+   "global": "Spatial",
+   "kind": "class",
+   "files": [
+    "engine/collision/pe_spatial.js"
+   ],
+   "needs": [],
+   "uses": [],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "layer",
+     "mask",
+     "set",
+     "frustum",
+     "box",
+     "ray",
+     "query",
+     "report"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {},
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 0,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "events",
+   "key": "events",
+   "global": "Events",
+   "kind": "class",
+   "files": [
+    "engine/events/ge_events.js"
+   ],
+   "needs": [],
+   "uses": [
+    "core"
+   ],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "on",
+     "off",
+     "emit",
+     "flush",
+     "deliver",
+     "known",
+     "recent",
+     "watch"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {},
+    "state": {},
+    "global": {
+     "PELog.badge": 1
+    }
+   },
+   "counts": {
+    "engine": 0,
+    "state": 0,
+    "global": 1
+   }
+  },
+  {
+   "name": "tiers",
+   "key": "tiers",
+   "global": "Tiers",
+   "kind": "class",
+   "files": [
+    "engine/tiers/ge_tiers.js"
+   ],
+   "needs": [],
+   "uses": [],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "snap",
+     "pick",
+     "check"
+    ],
+    "iface": [],
+    "engineNames": [
+     "tierSel",
+     "tierNow",
+     "tierK",
+     "device",
+     "tierCheck()",
+     "tierPick()",
+     "deviceSnap()"
+    ]
+   },
+   "settings": [
+    "Performance"
+   ],
+   "reaches": {
+    "engine": {
+     "terrain": [
+      [
+       "H",
+       1
+      ]
+     ],
+     "events": [
+      [
+       "events",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 2,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "terrain",
+   "key": "terrain",
+   "global": "TerrainSys",
+   "kind": "parts",
+   "files": [
+    "engine/terrain/world.js",
+    "engine/terrain/render.js",
+    "engine/terrain/play.js"
+   ],
+   "needs": [],
+   "uses": [
+    "core",
+    "water"
+   ],
+   "undeclared": [
+    "water"
+   ],
+   "provides": {
+    "methods": [
+     "macTick",
+     "macBake",
+     "pad",
+     "hAt",
+     "pick",
+     "dab",
+     "exportMap",
+     "importMap",
+     "importR16",
+     "passWorld",
+     "bucketsBuild",
+     "bucketsVis",
+     "cellAt"
+    ],
+    "iface": [
+     "heightAt()",
+     "size",
+     "heights"
+    ],
+    "engineNames": [
+     "_all",
+     "_mk",
+     "mac",
+     "macBox",
+     "macBoxN",
+     "macDirty",
+     "macN",
+     "macSig",
+     "macT",
+     "macTick()",
+     "macBake()",
+     "dClim",
+     "dPl",
+     "draft",
+     "flatH",
+     "pour",
+     "rel",
+     "relInfo",
+     "roads",
+     "pad()",
+     "hAt()",
+     "pick()",
+     "dab()",
+     "exportMap()",
+     "importMap()",
+     "importR16()",
+     "passWorld()",
+     "bk",
+     "bkDirty",
+     "bucketsBuild()",
+     "bucketsVis()",
+     "cellAt()"
+    ]
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "input": [
+      [
+       "ptrDown",
+       1
+      ]
+     ],
+     "engine": [
+      [
+       "SRC (write)",
+       3
+      ],
+      [
+       "ptrT",
+       1
+      ],
+      [
+       "matT2",
+       1
+      ],
+      [
+       "pads",
+       1
+      ],
+      [
+       "pads (write)",
+       1
+      ],
+      [
+       "SRC",
+       1
+      ]
+     ],
+     "water": [
+      [
+       "composeT",
+       2
+      ],
+      [
+       "live",
+       1
+      ],
+      [
+       "wake",
+       1
+      ],
+      [
+       "WD",
+       1
+      ]
+     ],
+     "materials": [
+      [
+       "matT",
+       3
+      ],
+      [
+       "texBusyT",
+       2
+      ]
+     ],
+     "core": [
+      [
+       "p",
+       3
+      ]
+     ],
+     "player": [
+      [
+       "gridDraw",
+       2
+      ],
+      [
+       "reliefBake",
+       2
+      ],
+      [
+       "rootsDraw",
+       1
+      ]
+     ],
+     "vegetation": [
+      [
+       "dScatter (write)",
+       4
+      ],
+      [
+       "veg",
+       1
+      ]
+     ],
+     "core.frame": [
+      [
+       "cam",
+       2
+      ],
+      [
+       "aspect",
+       1
+      ],
+      [
+       "zf",
+       1
+      ],
+      [
+       "eye",
+       1
+      ]
+     ],
+     "roads": [
+      [
+       "roadMesh",
+       1
+      ],
+      [
+       "drawRoads",
+       1
+      ],
+      [
+       "RM",
+       1
+      ]
+     ],
+     "worldgen.rules": [
+      [
+       "wgDab",
+       2
+      ]
+     ],
+     "entities": [
+      [
+       "objDraw",
+       1
+      ]
+     ],
+     "props": [
+      [
+       "propsDraw",
+       1
+      ]
+     ],
+     "terrain.rocks": [
+      [
+       "rocksDraw",
+       1
+      ]
+     ],
+     "lighting": [
+      [
+       "pm",
+       1
+      ]
+     ],
+     "planet": [
+      [
+       "bendR",
+       1
+      ]
+     ],
+     "tiers": [
+      [
+       "pf",
+       2
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "LeafFall.draw": 1,
+     "Spatial.set": 1,
+     "Spatial.frustum": 1,
+     "Spatial.layer": 1
+    }
+   },
+   "counts": {
+    "engine": 49,
+    "state": 0,
+    "global": 4
+   }
+  },
+  {
+   "name": "worldgen.cache",
+   "key": "worldCache",
+   "global": "WorldCache",
+   "kind": "class",
+   "files": [
+    "engine/worldgen/world_cache.js"
+   ],
+   "needs": [],
+   "uses": [
+    "commands"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "mode",
+     "on",
+     "diskOn",
+     "hash",
+     "ekey",
+     "has",
+     "get",
+     "put",
+     "bytes",
+     "erode",
+     "bakeKey",
+     "bakeGet",
+     "bakeHit",
+     "bakePut",
+     "idb",
+     "diskLater",
+     "diskPut",
+     "diskGet",
+     "clear",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [
+    "World"
+   ],
+   "reaches": {
+    "engine": {},
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 0,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "worldgen.rules",
+   "key": "worldRules",
+   "global": "WorldRules",
+   "kind": "class",
+   "files": [
+    "engine/worldgen/terrain_rules.js"
+   ],
+   "needs": [
+    "terrain",
+    "water"
+   ],
+   "uses": [
+    "commands",
+    "events",
+    "terrain",
+    "water",
+    "core"
+   ],
+   "undeclared": [
+    "commands",
+    "events"
+   ],
+   "provides": {
+    "methods": [
+     "tex",
+     "landSig",
+     "buildCliff",
+     "cliffAt",
+     "rockSlope",
+     "ring",
+     "afterBake",
+     "biomes",
+     "pass",
+     "measureRing",
+     "dab",
+     "season",
+     "tintOf",
+     "step",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": [
+     "seasonT",
+     "CLIFF",
+     "wgRing()",
+     "wgAfterBake()",
+     "wgBiomes()",
+     "wgDab()",
+     "rockSlope()",
+     "cliffAt()"
+    ]
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "terrain": [
+      [
+       "TO",
+       7
+      ],
+      [
+       "H",
+       6
+      ],
+      [
+       "WO",
+       5
+      ],
+      [
+       "TMP",
+       4
+      ],
+      [
+       "roads",
+       3
+      ],
+      [
+       "RC",
+       2
+      ],
+      [
+       "OC",
+       2
+      ],
+      [
+       "TO (write)",
+       2
+      ],
+      [
+       "WO (write)",
+       2
+      ],
+      [
+       "dPl (write)",
+       1
+      ],
+      [
+       "ID",
+       1
+      ],
+      [
+       "PL",
+       1
+      ],
+      [
+       "PL2",
+       1
+      ],
+      [
+       "BIO",
+       1
+      ],
+      [
+       "WET",
+       1
+      ],
+      [
+       "applyClimate",
+       1
+      ]
+     ],
+     "roads": [
+      [
+       "roadVerge",
+       1
+      ]
+     ],
+     "water": [
+      [
+       "composeT",
+       1
+      ]
+     ],
+     "engine": [
+      [
+       "relLow",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "Rocks.sig": 2
+    }
+   },
+   "counts": {
+    "engine": 43,
+    "state": 0,
+    "global": 2
+   }
+  },
+  {
+   "name": "roads",
+   "key": "roads",
+   "global": "RoadSys",
+   "kind": "parts",
+   "files": [
+    "engine/roads/roads.js"
+   ],
+   "needs": [],
+   "uses": [
+    "terrain",
+    "water",
+    "n",
+    "vao"
+   ],
+   "undeclared": [
+    "terrain",
+    "water"
+   ],
+   "provides": {
+    "methods": [
+     "roadAdd",
+     "roadNear",
+     "roadGrade",
+     "roadSeat",
+     "roadVerge",
+     "roadMesh",
+     "drawRoads"
+    ],
+    "iface": [],
+    "engineNames": [
+     "RM",
+     "bridges",
+     "road",
+     "roadSeated",
+     "roadAdd()",
+     "roadNear()",
+     "roadGrade()",
+     "roadSeat()",
+     "roadVerge()",
+     "roadMesh()",
+     "drawRoads()"
+    ]
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "terrain": [
+      [
+       "roads",
+       4
+      ],
+      [
+       "RD",
+       2
+      ],
+      [
+       "H",
+       2
+      ],
+      [
+       "PL",
+       1
+      ],
+      [
+       "PL2",
+       1
+      ],
+      [
+       "ID",
+       1
+      ],
+      [
+       "BIO",
+       1
+      ]
+     ],
+     "engine": [
+      [
+       "bwPiles",
+       2
+      ],
+      [
+       "matT2",
+       2
+      ],
+      [
+       "roadDepthPass",
+       2
+      ]
+     ],
+     "core": [
+      [
+       "p",
+       1
+      ]
+     ],
+     "materials": [
+      [
+       "matT",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "GroundContact.u": 1
+    }
+   },
+   "counts": {
+    "engine": 20,
+    "state": 0,
+    "global": 1
+   }
+  },
+  {
+   "name": "water",
+   "key": "water",
+   "global": "WaterSys",
+   "kind": "parts",
+   "files": [
+    "engine/water/ge_water.js",
+    "engine/water/render.js",
+    "engine/water/ge_under.js",
+    "engine/water/sea_probe.js",
+    "engine/water/play.js",
+    "engine/water/falls_system.js"
+   ],
+   "needs": [],
+   "uses": [
+    "terrain",
+    "core",
+    "bufs",
+    "n",
+    "tris",
+    "vao",
+    "np",
+    "pvao",
+    "emit",
+    "lipE"
+   ],
+   "undeclared": [
+    "terrain"
+   ],
+   "provides": {
+    "methods": [
+     "composeT",
+     "wake",
+     "waterStart",
+     "waterFixed",
+     "step",
+     "settle",
+     "drain",
+     "activity",
+     "bake",
+     "shoreMap",
+     "passPlanar",
+     "passWater",
+     "waveJS",
+     "uwU",
+     "seaWave",
+     "seaProbe",
+     "stillWaterAt",
+     "waterAt",
+     "fallsFind",
+     "fallsMesh",
+     "fallsBuild",
+     "fallsUpdate",
+     "fallsDraw",
+     "fallsHud"
+    ],
+    "iface": [
+     "seaBase"
+    ],
+    "engineNames": [
+     "WD",
+     "bakeAtStep",
+     "bakedWhy",
+     "baseWater",
+     "calm",
+     "dShore",
+     "live",
+     "liveN",
+     "liveT",
+     "peakY",
+     "sea",
+     "shDirty",
+     "tSig",
+     "composeT()",
+     "wake()",
+     "waterStart()",
+     "waterFixed()",
+     "step()",
+     "settle()",
+     "drain()",
+     "activity()",
+     "bake()",
+     "shoreMap()",
+     "plOK",
+     "passPlanar()",
+     "passWater()",
+     "uw",
+     "waveJS()",
+     "uwU()",
+     "wvG",
+     "seaWave()",
+     "seaProbe()",
+     "stillWaterAt()",
+     "waterAt()",
+     "fWD",
+     "fallMT",
+     "falls",
+     "fallsKey",
+     "fallsR",
+     "fallsSig",
+     "fallsT",
+     "fallsFind()",
+     "fallsMesh()",
+     "fallsBuild()",
+     "fallsUpdate()",
+     "fallsDraw()",
+     "fallsHud()"
+    ]
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "terrain": [
+      [
+       "OC",
+       5
+      ],
+      [
+       "H",
+       4
+      ],
+      [
+       "pour",
+       3
+      ],
+      [
+       "cellAt",
+       2
+      ],
+      [
+       "ID",
+       1
+      ],
+      [
+       "dT (write)",
+       1
+      ]
+     ],
+     "core": [
+      [
+       "p",
+       10
+      ],
+      [
+       "Fl",
+       8
+      ],
+      [
+       "Sh",
+       5
+      ],
+      [
+       "A1",
+       3
+      ],
+      [
+       "A2",
+       2
+      ],
+      [
+       "sky",
+       2
+      ],
+      [
+       "p (write)",
+       2
+      ],
+      [
+       "Tbuf",
+       1
+      ],
+      [
+       "cap",
+       1
+      ]
+     ],
+     "engine": [
+      [
+       "W0",
+       3
+      ],
+      [
+       "fallsMeshAlt",
+       2
+      ],
+      [
+       "SRC",
+       1
+      ]
+     ],
+     "vegetation": [
+      [
+       "W",
+       14
+      ],
+      [
+       "T",
+       7
+      ],
+      [
+       "wStride",
+       3
+      ],
+      [
+       "dScatter (write)",
+       1
+      ],
+      [
+       "curP",
+       1
+      ]
+     ],
+     "lighting": [
+      [
+       "pm",
+       2
+      ]
+     ],
+     "player": [
+      [
+       "genN",
+       2
+      ],
+      [
+       "gridDraw",
+       1
+      ]
+     ],
+     "effects": [
+      [
+       "orbDraw",
+       1
+      ]
+     ],
+     "weather": [
+      [
+       "wxDraw",
+       1
+      ]
+     ],
+     "water.sea": [
+      [
+       "oc",
+       4
+      ]
+     ],
+     "core.frame": [
+      [
+       "sunL",
+       3
+      ],
+      [
+       "sunCol",
+       1
+      ],
+      [
+       "ambS",
+       1
+      ],
+      [
+       "ow",
+       1
+      ],
+      [
+       "oh",
+       1
+      ],
+      [
+       "g",
+       1
+      ]
+     ],
+     "camera": [
+      [
+       "rigs",
+       1
+      ],
+      [
+       "rigsFalls",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "OcSurf.active": 3,
+     "OcSurf.bed": 1,
+     "OcSurf.draw": 1,
+     "Emissive.off": 1,
+     "OcSurf.light": 1
+    }
+   },
+   "counts": {
+    "engine": 103,
+    "state": 0,
+    "global": 7
+   }
+  },
+  {
+   "name": "vegetation",
+   "key": "vegetation",
+   "global": "Plants",
+   "kind": "class",
+   "files": [
+    "engine/vegetation/ge_plants.js"
+   ],
+   "needs": [
+    "terrain"
+   ],
+   "uses": [
+    "terrain",
+    "core"
+   ],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "isOn",
+     "vegMesh",
+     "barkSet",
+     "barkNH",
+     "barkFull",
+     "vegTex",
+     "vegPlan",
+     "vegGrow",
+     "vegSprite",
+     "scatter",
+     "vegOcc",
+     "vegCull"
+    ],
+    "iface": [],
+    "engineNames": [
+     "treeM",
+     "vegMesh()",
+     "vegTex()",
+     "vegPlan()",
+     "vegGrow()",
+     "vegSprite()",
+     "scatter()",
+     "vegOcc()",
+     "vegCull()"
+    ]
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "core": [
+      [
+       "p",
+       1
+      ]
+     ],
+     "water": [
+      [
+       "WD",
+       1
+      ],
+      [
+       "sea",
+       1
+      ],
+      [
+       "shDirty (write)",
+       1
+      ]
+     ],
+     "terrain": [
+      [
+       "PL2",
+       2
+      ],
+      [
+       "bk",
+       2
+      ],
+      [
+       "ID",
+       2
+      ],
+      [
+       "PL",
+       1
+      ],
+      [
+       "OC",
+       1
+      ]
+     ],
+     "core.frame": [
+      [
+       "cam",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "GrassGPU.take": 1,
+     "Workers.ok": 1,
+     "Workers.define": 1,
+     "Workers.run": 1
+    }
+   },
+   "counts": {
+    "engine": 13,
+    "state": 0,
+    "global": 4
+   }
+  },
+  {
+   "name": "renderer",
+   "key": "renderer",
+   "global": "RenderSys",
+   "kind": "parts",
+   "files": [
+    "engine/renderer/render2.js",
+    "engine/renderer/ge_taa.js",
+    "engine/renderer/ge_exposure.js"
+   ],
+   "needs": [],
+   "uses": [
+    "core",
+    "water",
+    "terrain"
+   ],
+   "undeclared": [
+    "water",
+    "terrain"
+   ],
+   "provides": {
+    "methods": [
+     "render",
+     "passSetup",
+     "passFinal",
+     "swashU",
+     "taaJitter",
+     "taaInit",
+     "taaDirect",
+     "taaResolve",
+     "aeStep"
+    ],
+    "iface": [],
+    "engineNames": [
+     "nzOn",
+     "pomOn",
+     "swH",
+     "lvOn",
+     "tTris",
+     "render()",
+     "passSetup()",
+     "passFinal()",
+     "swashU()",
+     "taa",
+     "taaJ",
+     "taaJitter()",
+     "taaInit()",
+     "taaDirect()",
+     "taaResolve()",
+     "ae",
+     "aeJump",
+     "aeS",
+     "aeStep()"
+    ]
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "input": [
+      [
+       "brush",
+       3
+      ]
+     ],
+     "player": [
+      [
+       "meshLod",
+       1
+      ],
+      [
+       "gridDraw",
+       1
+      ]
+     ],
+     "terrain": [
+      [
+       "bk",
+       1
+      ],
+      [
+       "macTick",
+       1
+      ],
+      [
+       "bucketsVis",
+       1
+      ]
+     ],
+     "tiers": [
+      [
+       "texScale",
+       1
+      ]
+     ],
+     "core": [
+      [
+       "p",
+       6
+      ],
+      [
+       "Sh",
+       1
+      ],
+      [
+       "skyTints",
+       1
+      ],
+      [
+       "sky",
+       1
+      ],
+      [
+       "lastDt",
+       1
+      ],
+      [
+       "cap",
+       1
+      ]
+     ],
+     "engine": [
+      [
+       "relT",
+       1
+      ],
+      [
+       "relMT",
+       1
+      ],
+      [
+       "matT2",
+       1
+      ],
+      [
+       "taaCut",
+       1
+      ],
+      [
+       "taaCut (write)",
+       1
+      ]
+     ],
+     "vegetation": [
+      [
+       "plT",
+       1
+      ],
+      [
+       "plT2",
+       1
+      ],
+      [
+       "T",
+       1
+      ],
+      [
+       "W",
+       1
+      ],
+      [
+       "wStride",
+       1
+      ]
+     ],
+     "materials": [
+      [
+       "noiseTex",
+       1
+      ],
+      [
+       "softGL",
+       1
+      ],
+      [
+       "matT",
+       1
+      ]
+     ],
+     "water": [
+      [
+       "uw",
+       6
+      ]
+     ],
+     "weather": [
+      [
+       "wxApply",
+       1
+      ]
+     ],
+     "lighting": [
+      [
+       "pm",
+       2
+      ],
+      [
+       "lxOn (write)",
+       1
+      ],
+      [
+       "lxU",
+       1
+      ]
+     ],
+     "sky": [
+      [
+       "flareU",
+       1
+      ]
+     ],
+     "core.frame": [
+      [
+       "taaOn",
+       2
+      ],
+      [
+       "skyF",
+       1
+      ],
+      [
+       "sunEl",
+       1
+      ]
+     ],
+     "water.sea": [
+      [
+       "oceanU",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "OcSurf.active": 2,
+     "OcSurf.light": 1,
+     "Lens.fish": 1,
+     "OcSurf.animeK": 1,
+     "BoatWake.uniforms": 1,
+     "Sea.sim": 3
+    }
+   },
+   "counts": {
+    "engine": 50,
+    "state": 0,
+    "global": 9
+   }
+  },
+  {
+   "name": "sky",
+   "key": "sky",
+   "global": "SkySys",
+   "kind": "class",
+   "files": [
+    "engine/sky/render.js"
+   ],
+   "needs": [
+    "terrain"
+   ],
+   "uses": [
+    "terrain",
+    "core"
+   ],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "isOn",
+     "cloudShadowU",
+     "passClouds",
+     "passSky",
+     "flareU",
+     "light"
+    ],
+    "iface": [],
+    "engineNames": [
+     "csR",
+     "csWarm",
+     "cshSig",
+     "cshT",
+     "shSig",
+     "cloudShadowU()",
+     "passClouds()",
+     "passSky()",
+     "flareU()",
+     "light()"
+    ]
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "core": [
+      [
+       "p",
+       6
+      ],
+      [
+       "sky",
+       4
+      ],
+      [
+       "lastDt",
+       1
+      ]
+     ],
+     "lighting": [
+      [
+       "envSig",
+       2
+      ],
+      [
+       "pm",
+       2
+      ],
+      [
+       "atmSky",
+       1
+      ],
+      [
+       "envSig (write)",
+       1
+      ]
+     ],
+     "engine": [
+      [
+       "envFace (write)",
+       3
+      ],
+      [
+       "envFace",
+       3
+      ],
+      [
+       "envU (write)",
+       1
+      ],
+      [
+       "envU",
+       1
+      ]
+     ],
+     "water": [
+      [
+       "uw",
+       3
+      ]
+     ],
+     "core.frame": [
+      [
+       "sunL",
+       8
+      ],
+      [
+       "cam",
+       3
+      ],
+      [
+       "zf",
+       3
+      ],
+      [
+       "aspect",
+       1
+      ]
+     ],
+     "planet": [
+      [
+       "pcam",
+       2
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "Wind.cloudOwn": 1,
+     "Wind.cloudX": 1,
+     "Wind.now": 2
+    }
+   },
+   "counts": {
+    "engine": 45,
+    "state": 0,
+    "global": 4
+   }
+  },
+  {
+   "name": "input",
+   "key": "input",
+   "global": "Input",
+   "kind": "class",
+   "files": [
+    "engine/input/render.js"
+   ],
+   "needs": [],
+   "uses": [
+    "core"
+   ],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "pointer",
+     "pointerUp"
+    ],
+    "iface": [],
+    "engineNames": [
+     "brush",
+     "pointer()",
+     "pointerUp()"
+    ]
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "core.frame": [
+      [
+       "cam",
+       2
+      ],
+      [
+       "aspect",
+       2
+      ]
+     ],
+     "camera": [
+      [
+       "ot",
+       1
+      ]
+     ],
+     "terrain": [
+      [
+       "draft",
+       2
+      ],
+      [
+       "pick",
+       1
+      ],
+      [
+       "dab",
+       1
+      ],
+      [
+       "draft (write)",
+       1
+      ],
+      [
+       "H",
+       1
+      ],
+      [
+       "dT (write)",
+       1
+      ],
+      [
+       "dPl (write)",
+       1
+      ]
+     ],
+     "roads": [
+      [
+       "roadAdd",
+       1
+      ],
+      [
+       "roadMesh",
+       1
+      ]
+     ],
+     "vegetation": [
+      [
+       "dScatter (write)",
+       2
+      ],
+      [
+       "dScatter",
+       2
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "PropsMap.dab": 1
+    }
+   },
+   "counts": {
+    "engine": 19,
+    "state": 0,
+    "global": 1
+   }
+  },
+  {
+   "name": "core.frame",
+   "key": "frame",
+   "global": "FrameSys",
+   "kind": "parts",
+   "files": [
+    "engine/core/render.js"
+   ],
+   "needs": [],
+   "uses": [
+    "terrain",
+    "water"
+   ],
+   "undeclared": [
+    "terrain",
+    "water"
+   ],
+   "provides": {
+    "methods": [
+     "sized",
+     "dispose",
+     "frameSetup"
+    ],
+    "iface": [],
+    "engineNames": [
+     "_linkDone",
+     "ambS",
+     "aspect",
+     "cam",
+     "csR",
+     "eye",
+     "fin",
+     "finT",
+     "g",
+     "oh",
+     "ow",
+     "pl",
+     "sunCol",
+     "sunEl",
+     "sunL",
+     "taaOn",
+     "zf",
+     "skyF",
+     "sized()",
+     "dispose()",
+     "frameSetup()"
+    ]
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "water": [
+      [
+       "sea",
+       2
+      ],
+      [
+       "plOK (write)",
+       1
+      ]
+     ],
+     "lighting": [
+      [
+       "pm0",
+       1
+      ],
+      [
+       "atlas",
+       1
+      ]
+     ],
+     "vegetation": [
+      [
+       "veg",
+       2
+      ]
+     ],
+     "terrain": [
+      [
+       "H",
+       1
+      ]
+     ],
+     "core": [
+      [
+       "build",
+       1
+      ],
+      [
+       "sysView",
+       1
+      ],
+      [
+       "skyTints",
+       1
+      ],
+      [
+       "sky",
+       1
+      ]
+     ],
+     "camera": [
+      [
+       "playView",
+       1
+      ],
+      [
+       "ot",
+       1
+      ],
+      [
+       "playCam",
+       1
+      ],
+      [
+       "zNear",
+       1
+      ]
+     ],
+     "tiers": [
+      [
+       "pf",
+       2
+      ],
+      [
+       "director",
+       1
+      ]
+     ],
+     "planet": [
+      [
+       "planetCam",
+       1
+      ],
+      [
+       "atmoParams",
+       1
+      ]
+     ],
+     "player": [
+      [
+       "camUp",
+       3
+      ]
+     ],
+     "renderer": [
+      [
+       "taaJitter",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "Deferred.formats": 1,
+     "Lens.fov": 1
+    }
+   },
+   "counts": {
+    "engine": 25,
+    "state": 0,
+    "global": 2
+   }
+  },
+  {
+   "name": "vegetation.grass",
+   "key": "grassgpu",
+   "global": "GrassGPU",
+   "kind": "class",
+   "files": [
+    "engine/vegetation/ge_grass_gpu.js"
+   ],
+   "needs": [
+    "terrain"
+   ],
+   "uses": [
+    "commands",
+    "terrain"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "isOn",
+     "gpuOn",
+     "ready",
+     "pyr",
+     "bind4",
+     "mask",
+     "poll",
+     "count",
+     "take",
+     "build",
+     "owns",
+     "prog",
+     "vao",
+     "draw",
+     "press",
+     "caps",
+     "trStep",
+     "tq0",
+     "tq1",
+     "tqPoll",
+     "bench",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [
+    "Grass"
+   ],
+   "reaches": {
+    "engine": {
+     "player": [
+      [
+       "ply",
+       3
+      ],
+      [
+       "balls",
+       2
+      ],
+      [
+       "genN",
+       2
+      ]
+     ],
+     "core.frame": [
+      [
+       "eye",
+       3
+      ],
+      [
+       "cam",
+       2
+      ]
+     ],
+     "events": [
+      [
+       "events",
+       2
+      ]
+     ],
+     "terrain": [
+      [
+       "ID",
+       1
+      ]
+     ],
+     "vegetation": [
+      [
+       "veg",
+       4
+      ],
+      [
+       "T",
+       2
+      ],
+      [
+       "vegCull (write)",
+       2
+      ],
+      [
+       "vegCull",
+       1
+      ]
+     ],
+     "planet": [
+      [
+       "bendR",
+       2
+      ]
+     ],
+     "core": [
+      [
+       "p",
+       1
+      ]
+     ],
+     "vehicles": [
+      [
+       "carSim",
+       2
+      ],
+      [
+       "carOn",
+       1
+      ]
+     ],
+     "lighting": [
+      [
+       "prof",
+       2
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "PELog.add": 2,
+     "Plants.treeM": 1,
+     "Prints.on": 1,
+     "Prints.st": 2,
+     "Boat.on": 1,
+     "Boat.pos": 2,
+     "Boat.q": 1,
+     "Rocks.pieces": 2
+    }
+   },
+   "counts": {
+    "engine": 32,
+    "state": 0,
+    "global": 12
+   }
+  },
+  {
+   "name": "vegetation.treedraw",
+   "key": "treedraw",
+   "global": "TreeDraw",
+   "kind": "class",
+   "files": [
+    "engine/vegetation/tree_draw.js"
+   ],
+   "needs": [
+    "vegetation"
+   ],
+   "uses": [
+    "commands"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "on1",
+     "onImp",
+     "rec",
+     "live",
+     "work",
+     "sweep",
+     "freeOne",
+     "freeImp",
+     "mesh",
+     "merge",
+     "srcTex",
+     "blitLayer",
+     "array",
+     "fill",
+     "barkState",
+     "refresh",
+     "texId",
+     "progs",
+     "bake",
+     "band",
+     "draw",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "vegetation": [
+      [
+       "veg",
+       4
+      ]
+     ],
+     "engine": [
+      [
+       "vegetation",
+       2
+      ]
+     ],
+     "core.frame": [
+      [
+       "eye",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "Plants.barkF": 1
+    }
+   },
+   "counts": {
+    "engine": 7,
+    "state": 0,
+    "global": 1
+   }
+  },
+  {
+   "name": "gui",
+   "key": "gui",
+   "global": "GuiSys",
+   "kind": "parts",
+   "files": [
+    "engine/gui/render.js",
+    "engine/gui/play.js"
+   ],
+   "needs": [],
+   "uses": [
+    "core"
+   ],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "frameEnd",
+     "hud",
+     "playUI"
+    ],
+    "iface": [],
+    "engineNames": [
+     "stat",
+     "statT",
+     "planetInfo",
+     "frameEnd()",
+     "hud()",
+     "_uiT",
+     "playUI()"
+    ]
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "lighting": [
+      [
+       "prof",
+       6
+      ],
+      [
+       "spotNext",
+       2
+      ],
+      [
+       "pmEnd",
+       1
+      ],
+      [
+       "spOn",
+       1
+      ],
+      [
+       "spotLabel",
+       1
+      ]
+     ],
+     "vegetation": [
+      [
+       "veg",
+       5
+      ]
+     ],
+     "water": [
+      [
+       "state",
+       1
+      ],
+      [
+       "simPasses",
+       1
+      ]
+     ],
+     "weather": [
+      [
+       "wxN",
+       1
+      ]
+     ],
+     "tiers": [
+      [
+       "tierNow",
+       1
+      ]
+     ],
+     "renderer": [
+      [
+       "lvOn",
+       1
+      ],
+      [
+       "tTris",
+       1
+      ],
+      [
+       "pomOn",
+       1
+      ],
+      [
+       "nzOn",
+       1
+      ]
+     ],
+     "player": [
+      [
+       "ply",
+       9
+      ],
+      [
+       "camUp (write)",
+       1
+      ]
+     ],
+     "engine": [
+      [
+       "spotBtn (write)",
+       1
+      ]
+     ],
+     "camera": [
+      [
+       "playToggle",
+       2
+      ]
+     ]
+    },
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 37,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "planet",
+   "key": "planet",
+   "global": "Planet",
+   "kind": "class",
+   "files": [
+    "engine/planet/ge_planet.js"
+   ],
+   "needs": [
+    "terrain",
+    "water"
+   ],
+   "uses": [
+    "terrain",
+    "water",
+    "core"
+   ],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "isOn",
+     "cam",
+     "build",
+     "atmoParams",
+     "bake",
+     "draw",
+     "atmoDraw"
+    ],
+    "iface": [],
+    "engineNames": [
+     "pcam",
+     "bendR",
+     "pn",
+     "planetCam()",
+     "planetInit()",
+     "atmoParams()",
+     "planetBake()",
+     "planetDraw()",
+     "atmoDraw()"
+    ]
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "terrain": [
+      [
+       "bkDirty (write)",
+       2
+      ],
+      [
+       "mac",
+       2
+      ]
+     ],
+     "player": [
+      [
+       "obSig (write)",
+       2
+      ],
+      [
+       "ply",
+       1
+      ],
+      [
+       "camUp",
+       1
+      ]
+     ],
+     "engine": [
+      [
+       "rigFree",
+       1
+      ]
+     ],
+     "core.frame": [
+      [
+       "pl",
+       1
+      ],
+      [
+       "sunL",
+       1
+      ]
+     ],
+     "core": [
+      [
+       "sky",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "OcSurf.active": 1,
+     "OcSurf.reach": 1
+    }
+   },
+   "counts": {
+    "engine": 12,
+    "state": 0,
+    "global": 2
+   }
+  },
+  {
+   "name": "effects",
+   "key": "effects",
+   "global": "FxSys",
+   "kind": "parts",
+   "files": [
+    "engine/effects/orbfx_system.js"
+   ],
+   "needs": [],
+   "uses": [
+    "core"
+   ],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "orbShape",
+     "orbProg",
+     "orbDraw",
+     "orbStrips",
+     "orbNext",
+     "orbTick"
+    ],
+    "iface": [],
+    "engineNames": [
+     "orbS",
+     "orbCT",
+     "orbG",
+     "orbLast",
+     "orbET",
+     "orbA",
+     "_pm",
+     "orbShape()",
+     "orbProg()",
+     "orbDraw()",
+     "orbStrips()",
+     "orbNext()",
+     "orbTick()"
+    ]
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "entities": [
+      [
+       "orb",
+       1
+      ]
+     ],
+     "core": [
+      [
+       "lastDt",
+       3
+      ],
+      [
+       "sky",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 5,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "lighting",
+   "key": "lighting",
+   "global": "Lights",
+   "kind": "class",
+   "files": [
+    "engine/lighting/ge_lights.js"
+   ],
+   "needs": [],
+   "uses": [
+    "core",
+    "on",
+    "gq",
+    "t0",
+    "px",
+    "acc",
+    "f",
+    "n",
+    "res"
+   ],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "isOn",
+     "lightsInit",
+     "spotU",
+     "obShaftU",
+     "pmGq",
+     "pmBegin",
+     "pmClose",
+     "pmPoll",
+     "pm0",
+     "pmSync",
+     "pm",
+     "pmEnd",
+     "profStart",
+     "spotNext",
+     "spotLabel",
+     "lightsDraw",
+     "lxU",
+     "atmSky"
+    ],
+    "iface": [],
+    "engineNames": [
+     "_pm66",
+     "envSig",
+     "lx",
+     "lxOn",
+     "lxPx",
+     "prof",
+     "spotVol",
+     "lightsInit()",
+     "spotU()",
+     "obShaftU()",
+     "pmGq()",
+     "pmBegin()",
+     "pmClose()",
+     "pmPoll()",
+     "pm0()",
+     "pmSync()",
+     "pm()",
+     "pmEnd()",
+     "profStart()",
+     "spotNext()",
+     "spotLabel()",
+     "lightsDraw()",
+     "lxU()",
+     "atmSky()"
+    ]
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "engine": [
+      [
+       "spotBtn",
+       3
+      ],
+      [
+       "spotBtn (write)",
+       2
+      ]
+     ],
+     "player": [
+      [
+       "ply",
+       1
+      ]
+     ],
+     "entities": [
+      [
+       "orb",
+       1
+      ]
+     ],
+     "core.frame": [
+      [
+       "sunL",
+       2
+      ],
+      [
+       "fin",
+       1
+      ],
+      [
+       "taaOn",
+       1
+      ]
+     ],
+     "core": [
+      [
+       "sky",
+       2
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "ShaftMedium.under": 1
+    }
+   },
+   "counts": {
+    "engine": 13,
+    "state": 0,
+    "global": 1
+   }
+  },
+  {
+   "name": "weather",
+   "key": "weather",
+   "global": "Weather",
+   "kind": "class",
+   "files": [
+    "engine/weather/ge_weather.js"
+   ],
+   "needs": [],
+   "uses": [
+    "core"
+   ],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "isOn",
+     "program",
+     "apply",
+     "draw"
+    ],
+    "iface": [],
+    "engineNames": [
+     "wxFlash",
+     "wxN",
+     "wxApply()",
+     "wxDraw()"
+    ]
+   },
+   "settings": [
+    "Weather"
+   ],
+   "reaches": {
+    "engine": {
+     "core": [
+      [
+       "lastDt",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "Wind.now": 3
+    }
+   },
+   "counts": {
+    "engine": 1,
+    "state": 0,
+    "global": 3
+   }
+  },
+  {
+   "name": "materials",
+   "key": "texcomp",
+   "global": "TexComp",
+   "kind": "class",
+   "files": [
+    "engine/materials/ge_texcomp.js"
+   ],
+   "needs": [],
+   "uses": [],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "tcInit",
+     "tcEncode",
+     "tcArray",
+     "texCompress",
+     "texUncompress",
+     "tc2D"
+    ],
+    "iface": [],
+    "engineNames": [
+     "matT",
+     "tc",
+     "tcInit()",
+     "tcEncode()",
+     "tcArray()",
+     "texCompress()",
+     "texUncompress()",
+     "tc2D()"
+    ]
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {},
+    "state": {},
+    "global": {
+     "Workers.ok": 1,
+     "Workers.define": 1,
+     "Workers.size": 1,
+     "Workers.run": 1
+    }
+   },
+   "counts": {
+    "engine": 0,
+    "state": 0,
+    "global": 4
+   }
+  },
+  {
+   "name": "camera",
+   "key": "camera",
+   "global": "CameraSys",
+   "kind": "parts",
+   "files": [
+    "engine/camera/ge_bookmarks.js",
+    "engine/camera/play.js",
+    "engine/camera/rigs_system.js"
+   ],
+   "needs": [],
+   "uses": [
+    "core",
+    "terrain",
+    "water",
+    "kind",
+    "reset",
+    "cutNow",
+    "label",
+    "name",
+    "id",
+    "sub",
+    "fov",
+    "pos",
+    "f",
+    "interior",
+    "u"
+   ],
+   "undeclared": [
+    "terrain",
+    "water"
+   ],
+   "provides": {
+    "methods": [
+     "bmUser",
+     "bmStore",
+     "bmFind",
+     "bmTake",
+     "bmAnchor",
+     "bmApply",
+     "bmSurvey",
+     "bmNext",
+     "say",
+     "playCycle",
+     "playToggle",
+     "flyStart",
+     "flyStep",
+     "playView",
+     "playCam",
+     "rigsBuild",
+     "rigsRemount",
+     "rigsTrack",
+     "rigsFalls",
+     "camGround",
+     "rigsUpdate",
+     "rigCutNow",
+     "rigNext",
+     "rigOverlay",
+     "rigUI",
+     "rigHud"
+    ],
+    "iface": [],
+    "engineNames": [
+     "bmA",
+     "bmAt",
+     "bmL",
+     "ot",
+     "sayEl",
+     "sayT",
+     "bmUser()",
+     "bmStore()",
+     "bmFind()",
+     "bmTake()",
+     "bmAnchor()",
+     "bmApply()",
+     "bmSurvey()",
+     "bmNext()",
+     "say()",
+     "fly",
+     "_n3",
+     "playCycle()",
+     "playToggle()",
+     "flyStart()",
+     "flyStep()",
+     "playView()",
+     "playCam()",
+     "rigCur",
+     "rigs",
+     "rigEl",
+     "rigLabel",
+     "rigCtx",
+     "rigsReady",
+     "_rigSub",
+     "_joltSub",
+     "rigsBuild()",
+     "rigsRemount()",
+     "rigsTrack()",
+     "rigsFalls()",
+     "camGround()",
+     "rigsUpdate()",
+     "rigCutNow()",
+     "rigNext()",
+     "rigOverlay()",
+     "rigUI()",
+     "rigHud()"
+    ]
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "player": [
+      [
+       "playSync",
+       5
+      ],
+      [
+       "ply",
+       4
+      ],
+      [
+       "genN",
+       3
+      ],
+      [
+       "playSpawnAt",
+       2
+      ],
+      [
+       "camUp (write)",
+       2
+      ],
+      [
+       "playInit",
+       1
+      ],
+      [
+       "zoom",
+       1
+      ],
+      [
+       "playSync (write)",
+       1
+      ],
+      [
+       "zoom (write)",
+       1
+      ]
+     ],
+     "tiers": [
+      [
+       "tierNow",
+       2
+      ],
+      [
+       "tierCheck",
+       1
+      ]
+     ],
+     "terrain": [
+      [
+       "roads",
+       2
+      ],
+      [
+       "PL",
+       1
+      ],
+      [
+       "PL2",
+       1
+      ],
+      [
+       "OC",
+       1
+      ],
+      [
+       "hAt",
+       1
+      ]
+     ],
+     "water": [
+      [
+       "waterAt",
+       6
+      ],
+      [
+       "falls",
+       4
+      ],
+      [
+       "WD",
+       1
+      ],
+      [
+       "bakeAtStep",
+       1
+      ],
+      [
+       "waterFixed",
+       1
+      ]
+     ],
+     "entities": [
+      [
+       "ob",
+       2
+      ],
+      [
+       "orb",
+       1
+      ],
+      [
+       "objSdf",
+       1
+      ]
+     ],
+     "core": [
+      [
+       "capFrame",
+       3
+      ],
+      [
+       "cap",
+       2
+      ],
+      [
+       "busy",
+       1
+      ],
+      [
+       "seed",
+       1
+      ],
+      [
+       "capBegin",
+       1
+      ],
+      [
+       "capEnd",
+       1
+      ]
+     ],
+     "engine": [
+      [
+       "shotBusy (write)",
+       2
+      ],
+      [
+       "shotBusy",
+       1
+      ],
+      [
+       "buttons",
+       1
+      ],
+      [
+       "streamLim",
+       1
+      ],
+      [
+       "taaCut (write)",
+       1
+      ]
+     ],
+     "gui": [
+      [
+       "statT (write)",
+       1
+      ],
+      [
+       "stat",
+       1
+      ]
+     ],
+     "core.frame": [
+      [
+       "cam",
+       2
+      ],
+      [
+       "eye",
+       1
+      ]
+     ],
+     "vehicles": [
+      [
+       "trk",
+       4
+      ],
+      [
+       "car",
+       3
+      ],
+      [
+       "tf",
+       3
+      ],
+      [
+       "tYaw",
+       1
+      ],
+      [
+       "carOn",
+       1
+      ],
+      [
+       "carSim",
+       1
+      ],
+      [
+       "carMats",
+       1
+      ],
+      [
+       "carSpin",
+       1
+      ]
+     ],
+     "events": [
+      [
+       "events",
+       3
+      ]
+     ],
+     "input": [
+      [
+       "pointer",
+       1
+      ],
+      [
+       "pointer (write)",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "Holes.ground": 2,
+     "Spatial.box": 1
+    }
+   },
+   "counts": {
+    "engine": 86,
+    "state": 0,
+    "global": 3
+   }
+  },
+  {
+   "name": "log",
+   "key": "log",
+   "global": "PELog",
+   "kind": "class",
+   "files": [
+    "engine/core/pe_log.js"
+   ],
+   "needs": [
+    "terrain"
+   ],
+   "uses": [
+    "terrain",
+    "core"
+   ],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "add",
+     "clear",
+     "hook",
+     "badge",
+     "text",
+     "show"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "tiers": [
+      [
+       "tierK",
+       2
+      ],
+      [
+       "pf",
+       2
+      ],
+      [
+       "device",
+       1
+      ],
+      [
+       "tierNow",
+       1
+      ]
+     ],
+     "terrain": [
+      [
+       "bk",
+       1
+      ],
+      [
+       "H",
+       1
+      ]
+     ],
+     "player": [
+      [
+       "budget",
+       1
+      ]
+     ],
+     "core.frame": [
+      [
+       "eye",
+       2
+      ],
+      [
+       "g",
+       1
+      ],
+      [
+       "fin",
+       1
+      ],
+      [
+       "skyF",
+       1
+      ],
+      [
+       "pl",
+       1
+      ]
+     ],
+     "materials": [
+      [
+       "tx",
+       2
+      ]
+     ],
+     "water": [
+      [
+       "state",
+       1
+      ]
+     ],
+     "core": [
+      [
+       "busy",
+       2
+      ]
+     ],
+     "renderer": [
+      [
+       "lvOn",
+       1
+      ],
+      [
+       "pomOn",
+       1
+      ],
+      [
+       "nzOn",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "Tiers.snap": 1,
+     "FrameT.line": 1,
+     "Workers.line": 1,
+     "PropsMap.line": 1,
+     "EntityMgr.line": 1,
+     "GameStates.line": 1,
+     "GpuTest.line": 1,
+     "GpuTest.line2": 2,
+     "GpuTest.line3": 3,
+     "Overdraw.line": 2,
+     "Wind.line": 1,
+     "Rocks.line": 1,
+     "TreeDraw.line": 1,
+     "GroundContact.line": 1,
+     "Emissive.line": 1,
+     "Destruct.line": 1,
+     "Nav.line": 1,
+     "NavDyn.line": 1,
+     "StepSnd.line": 1,
+     "Horizon.line": 1,
+     "WorldCache.line": 1,
+     "PEGPU.line": 1,
+     "WorldRules.line": 1,
+     "Holes.line": 1,
+     "DetailMesh.line": 1,
+     "PostAudit.line": 1,
+     "EmMat.line": 1,
+     "Probes.line": 1,
+     "TerrainFix.line": 1,
+     "Clusters.line": 1,
+     "LightMap.line": 1,
+     "GroundState.line": 1,
+     "ShadowFilter.line": 1,
+     "ShaftMedium.line": 1,
+     "BedShadow.line": 1,
+     "GrassGPU.line": 1,
+     "LeafFall.line": 1,
+     "WorldStream.line": 1,
+     "Assets.line": 2,
+     "TexMgr.line": 1,
+     "RTMgr.line": 1,
+     "ShaderMgr.line": 1,
+     "MatMgr.line": 1,
+     "Anims.line": 1,
+     "AnimTest.line": 2,
+     "Interiors.line": 1,
+     "Costs.last": 1
+    }
+   },
+   "counts": {
+    "engine": 23,
+    "state": 0,
+    "global": 53
+   }
+  },
+  {
+   "name": "water.sea",
+   "key": "sea",
+   "global": "Sea",
+   "kind": "class",
+   "files": [
+    "engine/water/sea_fft.js"
+   ],
+   "needs": [
+    "tiers"
+   ],
+   "uses": [
+    "tiers",
+    "sync",
+    "pbo",
+    "data",
+    "fbo",
+    "commands"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "aniso",
+     "setAniso",
+     "alloc",
+     "free",
+     "step",
+     "watch",
+     "check",
+     "uniforms",
+     "hud"
+    ],
+    "iface": [],
+    "engineNames": [
+     "oc",
+     "oceanStep()",
+     "oceanU()",
+     "oceanFree()",
+     "seaHud()"
+    ]
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "engine": [
+      [
+       "oceanB (write)",
+       1
+      ]
+     ]
+    },
+    "state": {
+     "tiers.now": 1
+    },
+    "global": {
+     "Tiers.device": 2,
+     "Tiers.now": 1,
+     "PELog.add": 1
+    }
+   },
+   "counts": {
+    "engine": 1,
+    "state": 1,
+    "global": 4
+   }
+  },
+  {
+   "name": "props",
+   "key": "props",
+   "global": "Props",
+   "kind": "class",
+   "files": [
+    "engine/props/ge_props.js"
+   ],
+   "needs": [
+    "terrain",
+    "water"
+   ],
+   "uses": [
+    "terrain",
+    "water",
+    "core"
+   ],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "isOn",
+     "rock",
+     "mesh",
+     "build",
+     "flags",
+     "collideSphere",
+     "draw"
+    ],
+    "iface": [],
+    "engineNames": [
+     "props",
+     "propSig",
+     "propRock()",
+     "propMesh()",
+     "propsBuild()",
+     "propsDraw()"
+    ]
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "vegetation": [
+      [
+       "veg",
+       2
+      ]
+     ],
+     "core": [
+      [
+       "p",
+       2
+      ],
+      [
+       "p (write)",
+       2
+      ]
+     ],
+     "water.sea": [
+      [
+       "oceanU",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "Spatial.set": 1,
+     "Spatial.layer": 1,
+     "Spatial.box": 1,
+     "EmMat.u": 1
+    }
+   },
+   "counts": {
+    "engine": 7,
+    "state": 0,
+    "global": 4
+   }
+  },
+  {
+   "name": "terrain.rocks",
+   "key": "rocks",
+   "global": "Rocks",
+   "kind": "class",
+   "files": [
+    "engine/rocks/ge_rocks.js"
+   ],
+   "needs": [
+    "terrain",
+    "spatial"
+   ],
+   "uses": [
+    "commands",
+    "terrain",
+    "spatial"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "isOn",
+     "signature",
+     "mesh",
+     "free",
+     "disposeGL",
+     "merge",
+     "build",
+     "collideSphere",
+     "smash",
+     "pieceM",
+     "stepPieces",
+     "clearPieces",
+     "ensure",
+     "draw",
+     "terrainBox",
+     "meshFor",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": [
+     "rocksDraw()"
+    ]
+   },
+   "settings": [
+    "Rocks"
+   ],
+   "reaches": {
+    "engine": {
+     "engine": [
+      [
+       "pads",
+       2
+      ],
+      [
+       "terrainClear",
+       1
+      ]
+     ],
+     "worldgen.rules": [
+      [
+       "rockSlope",
+       2
+      ]
+     ],
+     "core.frame": [
+      [
+       "eye",
+       1
+      ]
+     ],
+     "water": [
+      [
+       "shDirty (write)",
+       1
+      ]
+     ],
+     "core": [
+      [
+       "p",
+       2
+      ],
+      [
+       "p (write)",
+       2
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "MatMgr.rgb": 1,
+     "EmMat.rockGlow": 1,
+     "EmMat.rockSig": 1,
+     "GroundContact.u": 1,
+     "EmMat.u": 1
+    }
+   },
+   "counts": {
+    "engine": 11,
+    "state": 0,
+    "global": 5
+   }
+  },
+  {
+   "name": "vegetation.leaves",
+   "key": "leaves",
+   "global": "LeafFall",
+   "kind": "class",
+   "files": [
+    "engine/vegetation/falling_leaves.js"
+   ],
+   "needs": [
+    "terrain",
+    "water"
+   ],
+   "uses": [
+    "commands",
+    "terrain",
+    "water",
+    "core"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "rnd",
+     "isOn",
+     "hsl",
+     "specOf",
+     "gather",
+     "grow",
+     "season",
+     "spawn",
+     "ground",
+     "land",
+     "burst",
+     "pick",
+     "step",
+     "mesh",
+     "upload",
+     "program",
+     "draw",
+     "count",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": [
+     "leavesDraw()"
+    ]
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "vegetation": [
+      [
+       "veg",
+       2
+      ]
+     ],
+     "water": [
+      [
+       "sea",
+       2
+      ]
+     ],
+     "core.frame": [
+      [
+       "eye",
+       2
+      ]
+     ],
+     "core": [
+      [
+       "p",
+       2
+      ],
+      [
+       "p (write)",
+       2
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "WorldRules.ph": 2,
+     "Wind.now": 2,
+     "Assets.image": 2,
+     "WorldRules.tint": 2
+    }
+   },
+   "counts": {
+    "engine": 10,
+    "state": 0,
+    "global": 8
+   }
+  },
+  {
+   "name": "props.map",
+   "key": "propsMap",
+   "global": "PropsMap",
+   "kind": "class",
+   "files": [
+    "engine/props/props_map.js"
+   ],
+   "needs": [
+    "terrain",
+    "water"
+   ],
+   "uses": [
+    "commands",
+    "terrain",
+    "water"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "ensureMap",
+     "dab",
+     "paint",
+     "clear",
+     "reroll",
+     "val",
+     "signature",
+     "update",
+     "roadIndex",
+     "place",
+     "addLamps",
+     "lampsChanged",
+     "upload",
+     "fileIndex",
+     "collideSphere",
+     "draw",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": [
+     "PMAP"
+    ]
+   },
+   "settings": [
+    "Objects"
+   ],
+   "reaches": {
+    "engine": {
+     "props": [
+      [
+       "propsDraw",
+       1
+      ],
+      [
+       "propsDraw (write)",
+       1
+      ]
+     ],
+     "terrain": [
+      [
+       "PL",
+       4
+      ],
+      [
+       "roads",
+       3
+      ],
+      [
+       "cellAt",
+       2
+      ],
+      [
+       "pad",
+       2
+      ]
+     ],
+     "engine": [
+      [
+       "pads",
+       2
+      ]
+     ],
+     "water": [
+      [
+       "WD",
+       2
+      ]
+     ],
+     "terrain.destruct": [
+      [
+       "terrainChanged",
+       2
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "Lamps.list": 3,
+     "Lamps.sig": 1,
+     "Spatial.set": 1,
+     "Spatial.layer": 1,
+     "Spatial.box": 1,
+     "PELog.add": 1
+    }
+   },
+   "counts": {
+    "engine": 19,
+    "state": 0,
+    "global": 8
+   }
+  },
+  {
+   "name": "terrain.groundContact",
+   "key": "groundContact",
+   "global": "GroundContact",
+   "kind": "class",
+   "files": [
+    "engine/rocks/ground_contact.js"
+   ],
+   "needs": [],
+   "uses": [
+    "commands"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "u",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {},
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 0,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "terrain.stream",
+   "key": "worldStream",
+   "global": "WorldStream",
+   "kind": "class",
+   "files": [
+    "engine/terrain/stream.js"
+   ],
+   "needs": [
+    "terrain",
+    "water"
+   ],
+   "uses": [
+    "commands",
+    "terrain",
+    "water",
+    "core"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "isOn",
+     "b",
+     "n",
+     "kOfCell",
+     "kOf",
+     "inGrid",
+     "key",
+     "hAt",
+     "edges",
+     "genBase",
+     "rules",
+     "job",
+     "ckey",
+     "update",
+     "load",
+     "clearAll",
+     "rebuildSet",
+     "collideSphere",
+     "mats",
+     "go",
+     "seams",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "player": [
+      [
+       "ply",
+       2
+      ],
+      [
+       "generate",
+       1
+      ],
+      [
+       "generate (write)",
+       1
+      ],
+      [
+       "genN",
+       1
+      ]
+     ],
+     "terrain": [
+      [
+       "hAt",
+       1
+      ],
+      [
+       "hAt (write)",
+       1
+      ],
+      [
+       "genJob",
+       1
+      ],
+      [
+       "ID",
+       1
+      ]
+     ],
+     "engine": [
+      [
+       "streamLim (write)",
+       2
+      ],
+      [
+       "passStream (write)",
+       1
+      ]
+     ],
+     "props": [
+      [
+       "propsDraw",
+       1
+      ],
+      [
+       "propsDraw (write)",
+       1
+      ]
+     ],
+     "core.frame": [
+      [
+       "eye",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "Workers.define": 1,
+     "Workers.ok": 1,
+     "WorldCache.chunkStat": 2
+    }
+   },
+   "counts": {
+    "engine": 15,
+    "state": 0,
+    "global": 4
+   }
+  },
+  {
+   "name": "terrain.destruct",
+   "key": "destruct",
+   "global": "Destruct",
+   "kind": "class",
+   "files": [
+    "engine/terrain/destruct.js"
+   ],
+   "needs": [
+    "terrain",
+    "water"
+   ],
+   "uses": [
+    "commands",
+    "core",
+    "terrain",
+    "water"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "P",
+     "aim",
+     "snapTake",
+     "changed",
+     "crater",
+     "dig",
+     "debris",
+     "tick",
+     "key",
+     "save",
+     "load",
+     "restore",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": [
+     "terrainChanged()",
+     "crater()",
+     "dig()",
+     "terrainRestore()"
+    ]
+   },
+   "settings": [
+    "Destructible"
+   ],
+   "reaches": {
+    "engine": {
+     "engine": [
+      [
+       "terrainVer",
+       4
+      ],
+      [
+       "terrainVer (write)",
+       3
+      ],
+      [
+       "terrainClear (write)",
+       3
+      ],
+      [
+       "terrainClear",
+       2
+      ],
+      [
+       "SRC",
+       1
+      ]
+     ],
+     "events": [
+      [
+       "events",
+       6
+      ]
+     ],
+     "player": [
+      [
+       "balls",
+       12
+      ],
+      [
+       "balls (write)",
+       3
+      ],
+      [
+       "genN",
+       2
+      ],
+      [
+       "ply",
+       1
+      ]
+     ],
+     "terrain": [
+      [
+       "H",
+       7
+      ],
+      [
+       "roads",
+       7
+      ],
+      [
+       "PL2",
+       5
+      ],
+      [
+       "BIO",
+       5
+      ],
+      [
+       "ID",
+       3
+      ],
+      [
+       "PL",
+       3
+      ],
+      [
+       "pick",
+       2
+      ],
+      [
+       "PL2 (write)",
+       2
+      ],
+      [
+       "macBox",
+       1
+      ],
+      [
+       "macBox (write)",
+       1
+      ],
+      [
+       "OC",
+       1
+      ],
+      [
+       "bkDirty (write)",
+       1
+      ],
+      [
+       "ID (write)",
+       1
+      ],
+      [
+       "BIO (write)",
+       1
+      ],
+      [
+       "PL (write)",
+       1
+      ],
+      [
+       "genJob",
+       1
+      ],
+      [
+       "dPl (write)",
+       1
+      ]
+     ],
+     "vegetation": [
+      [
+       "T",
+       2
+      ],
+      [
+       "plT",
+       2
+      ],
+      [
+       "plT2",
+       2
+      ],
+      [
+       "veg",
+       1
+      ],
+      [
+       "dScatter (write)",
+       1
+      ]
+     ],
+     "core": [
+      [
+       "Tbuf",
+       2
+      ],
+      [
+       "genSig",
+       1
+      ]
+     ],
+     "water": [
+      [
+       "WD",
+       2
+      ],
+      [
+       "peakY",
+       1
+      ],
+      [
+       "peakY (write)",
+       1
+      ],
+      [
+       "wake",
+       1
+      ],
+      [
+       "dShore (write)",
+       1
+      ],
+      [
+       "shDirty (write)",
+       1
+      ],
+      [
+       "composeT",
+       1
+      ]
+     ],
+     "roads": [
+      [
+       "roadMesh",
+       2
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "Rocks.terrainBox": 2,
+     "Holes.punch": 1,
+     "GroundState.crater": 1,
+     "Rocks.sig": 1,
+     "Holes.report": 1
+    }
+   },
+   "counts": {
+    "engine": 101,
+    "state": 0,
+    "global": 6
+   }
+  },
+  {
+   "name": "terrain.holes",
+   "key": "holes",
+   "global": "Holes",
+   "kind": "class",
+   "files": [
+    "engine/terrain/holes.js"
+   ],
+   "needs": [
+    "terrain",
+    "water"
+   ],
+   "uses": [
+    "commands",
+    "terrain",
+    "list",
+    "variants",
+    "water"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "P",
+     "on",
+     "tick",
+     "sdShape",
+     "sd",
+     "grad",
+     "meshH",
+     "maskAt",
+     "inCave",
+     "ground",
+     "collideSphere",
+     "boxOf",
+     "add",
+     "packCv",
+     "clear",
+     "ensureTex",
+     "upload",
+     "maskBox",
+     "uniG0",
+     "tube",
+     "mesh",
+     "free",
+     "prog",
+     "draw",
+     "rockPrep",
+     "rockClip",
+     "slopeAt",
+     "cave",
+     "punch",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [
+    "Holes",
+    "Destructible"
+   ],
+   "reaches": {
+    "engine": {
+     "events": [
+      [
+       "events",
+       2
+      ]
+     ],
+     "player": [
+      [
+       "genN",
+       2
+      ]
+     ],
+     "terrain": [
+      [
+       "PL2 (write)",
+       2
+      ],
+      [
+       "genJob",
+       1
+      ],
+      [
+       "PL",
+       1
+      ],
+      [
+       "PL (write)",
+       1
+      ],
+      [
+       "PL2",
+       1
+      ]
+     ],
+     "terrain.destruct": [
+      [
+       "terrainChanged",
+       4
+      ]
+     ],
+     "engine": [
+      [
+       "terrainClear",
+       2
+      ],
+      [
+       "terrainClear (write)",
+       1
+      ]
+     ],
+     "water": [
+      [
+       "shDirty (write)",
+       3
+      ],
+      [
+       "waterAt",
+       2
+      ]
+     ],
+     "core": [
+      [
+       "p",
+       2
+      ],
+      [
+       "p (write)",
+       2
+      ]
+     ],
+     "vegetation": [
+      [
+       "T",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "Destruct.aim": 2,
+     "Destruct.crater": 1,
+     "DetailMesh.active": 1,
+     "Rocks.sig": 3,
+     "Rocks._holeWrap": 2,
+     "Rocks.collideSphere": 3,
+     "DetailMesh.square": 1,
+     "DetailMesh.draw": 1
+    }
+   },
+   "counts": {
+    "engine": 27,
+    "state": 0,
+    "global": 14
+   }
+  },
+  {
+   "name": "world.interiors",
+   "key": "interiors",
+   "global": "Interiors",
+   "kind": "class",
+   "files": [
+    "engine/interiors/ge_interiors.js"
+   ],
+   "needs": [
+    "terrain"
+   ],
+   "uses": [
+    "commands",
+    "terrain"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "fresh",
+     "isOn",
+     "P",
+     "command",
+     "place",
+     "floor",
+     "toW",
+     "toL",
+     "boxes",
+     "build",
+     "free",
+     "update",
+     "wrapCam",
+     "wrap",
+     "clearScene",
+     "scissor",
+     "narrow",
+     "rect",
+     "bent",
+     "frame",
+     "uniforms",
+     "prog",
+     "draw",
+     "drawDepth",
+     "collideSphere",
+     "measure",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [
+    "Interiors"
+   ],
+   "reaches": {
+    "engine": {
+     "props": [
+      [
+       "propsDraw",
+       1
+      ],
+      [
+       "propsDraw (write)",
+       1
+      ]
+     ],
+     "core.frame": [
+      [
+       "eye",
+       3
+      ],
+      [
+       "cam",
+       2
+      ]
+     ],
+     "terrain": [
+      [
+       "pad",
+       2
+      ],
+      [
+       "passWorld",
+       1
+      ],
+      [
+       "passWorld (write)",
+       1
+      ]
+     ],
+     "engine": [
+      [
+       "pads",
+       5
+      ],
+      [
+       "terrainClear",
+       2
+      ],
+      [
+       "terrainClear (write)",
+       1
+      ]
+     ],
+     "terrain.destruct": [
+      [
+       "terrainChanged",
+       2
+      ]
+     ],
+     "camera": [
+      [
+       "playCam",
+       1
+      ],
+      [
+       "playCam (write)",
+       1
+      ]
+     ],
+     "player": [
+      [
+       "camUp (write)",
+       1
+      ]
+     ],
+     "sky": [
+      [
+       "passClouds",
+       1
+      ],
+      [
+       "passClouds (write)",
+       1
+      ]
+     ],
+     "vegetation": [
+      [
+       "passCull",
+       1
+      ],
+      [
+       "passCull (write)",
+       1
+      ]
+     ],
+     "lighting": [
+      [
+       "passShadows",
+       1
+      ],
+      [
+       "passShadows (write)",
+       1
+      ]
+     ],
+     "renderer": [
+      [
+       "ae",
+       2
+      ],
+      [
+       "aeStep",
+       1
+      ],
+      [
+       "aeStep (write)",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "Rocks.sig": 1,
+     "Wind.cloudOwn": 1,
+     "Wind.cloudX": 1,
+     "Wind.now": 1,
+     "PELog.add": 1
+    }
+   },
+   "counts": {
+    "engine": 34,
+    "state": 0,
+    "global": 5
+   }
+  },
+  {
+   "name": "terrain.detailmesh",
+   "key": "detailmesh",
+   "global": "DetailMesh",
+   "kind": "class",
+   "files": [
+    "engine/terrain/detail_mesh.js"
+   ],
+   "needs": [
+    "terrain",
+    "water"
+   ],
+   "uses": [
+    "commands",
+    "terrain",
+    "water"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "P",
+     "capture",
+     "dAt",
+     "place",
+     "square",
+     "ensureGrid",
+     "prog",
+     "draw",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [
+    "TerrainDetail"
+   ],
+   "reaches": {
+    "engine": {
+     "player": [
+      [
+       "reliefBake",
+       1
+      ],
+      [
+       "reliefBake (write)",
+       1
+      ]
+     ],
+     "terrain": [
+      [
+       "RD",
+       1
+      ]
+     ],
+     "core.frame": [
+      [
+       "eye",
+       2
+      ]
+     ],
+     "core": [
+      [
+       "p",
+       6
+      ],
+      [
+       "p (write)",
+       3
+      ]
+     ],
+     "vegetation": [
+      [
+       "T",
+       1
+      ]
+     ],
+     "materials": [
+      [
+       "matT",
+       1
+      ]
+     ],
+     "engine": [
+      [
+       "matT2",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 17,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "ai.nav",
+   "key": "nav",
+   "global": "Nav",
+   "kind": "class",
+   "files": [
+    "engine/nav/ge_nav.js"
+   ],
+   "needs": [
+    "events",
+    "spatial",
+    "terrain",
+    "water"
+   ],
+   "uses": [
+    "events",
+    "commands",
+    "core",
+    "rocks",
+    "props",
+    "spatial",
+    "terrain",
+    "water"
+   ],
+   "undeclared": [
+    "commands",
+    "rocks",
+    "props"
+   ],
+   "provides": {
+    "methods": [
+     "isOn",
+     "command",
+     "signature",
+     "ref",
+     "alloc",
+     "update",
+     "buildAll",
+     "bandSums",
+     "checkBand",
+     "rebuildBox",
+     "obstacles",
+     "counts",
+     "idx",
+     "ok",
+     "cell",
+     "nearest",
+     "path",
+     "keep",
+     "pull",
+     "follow",
+     "mapTex",
+     "disposeGL",
+     "vao",
+     "mapMesh",
+     "pathMesh",
+     "draw",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": [
+     "navPath()",
+     "navCell()"
+    ]
+   },
+   "settings": [
+    "Navigation"
+   ],
+   "reaches": {
+    "engine": {
+     "player": [
+      [
+       "ply",
+       2
+      ],
+      [
+       "genN",
+       1
+      ]
+     ],
+     "vegetation": [
+      [
+       "veg",
+       2
+      ]
+     ],
+     "terrain": [
+      [
+       "ID",
+       2
+      ],
+      [
+       "hAt",
+       1
+      ],
+      [
+       "OC",
+       1
+      ],
+      [
+       "cellAt",
+       1
+      ]
+     ],
+     "water": [
+      [
+       "stillWaterAt",
+       4
+      ],
+      [
+       "WD",
+       1
+      ]
+     ],
+     "roads": [
+      [
+       "RM",
+       1
+      ]
+     ],
+     "terrain.destruct": [
+      [
+       "terrainChanged",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 17,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "ai.navDyn",
+   "key": "navDyn",
+   "global": "NavDyn",
+   "kind": "class",
+   "files": [
+    "engine/nav/nav_dynamic.js"
+   ],
+   "needs": [
+    "nav",
+    "terrain"
+   ],
+   "uses": [
+    "nav",
+    "commands",
+    "terrain",
+    "rocks",
+    "vehicles"
+   ],
+   "undeclared": [
+    "commands",
+    "rocks",
+    "vehicles"
+   ],
+   "provides": {
+    "methods": [
+     "on",
+     "clear",
+     "update",
+     "disk",
+     "take",
+     "replan",
+     "cellDyn",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [
+    "Navigation"
+   ],
+   "reaches": {
+    "engine": {
+     "engine": [
+      [
+       "navMovers",
+       3
+      ],
+      [
+       "navMovers (write)",
+       1
+      ]
+     ],
+     "entities": [
+      [
+       "ob",
+       1
+      ]
+     ],
+     "player": [
+      [
+       "ply",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 6,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "lighting.horizon",
+   "key": "horizon",
+   "global": "Horizon",
+   "kind": "class",
+   "files": [
+    "engine/lighting/ge_horizon.js"
+   ],
+   "needs": [
+    "terrain"
+   ],
+   "uses": [
+    "commands",
+    "terrain"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "isOn",
+     "mode",
+     "drawn",
+     "active",
+     "uniforms",
+     "checksum",
+     "upkeep",
+     "dirty",
+     "bake",
+     "angleAt",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "events": [
+      [
+       "events",
+       3
+      ]
+     ]
+    },
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 3,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "lighting.probes",
+   "key": "probes",
+   "global": "Probes",
+   "kind": "class",
+   "files": [
+    "engine/lighting/ge_probes.js"
+   ],
+   "needs": [
+    "terrain",
+    "water"
+   ],
+   "uses": [
+    "commands",
+    "terrain",
+    "water"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "mode",
+     "indoor",
+     "want",
+     "isOn",
+     "uniforms",
+     "changed",
+     "dirty",
+     "sig",
+     "upkeep",
+     "alloc",
+     "memory",
+     "hAt",
+     "seaY",
+     "startGeo",
+     "boxesNear",
+     "geometry",
+     "normals",
+     "albedo",
+     "readMac",
+     "startLight",
+     "sky",
+     "lighting",
+     "upload",
+     "at",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "events": [
+      [
+       "events",
+       3
+      ]
+     ],
+     "water": [
+      [
+       "sea",
+       2
+      ],
+      [
+       "peakY",
+       1
+      ]
+     ],
+     "terrain": [
+      [
+       "mac",
+       1
+      ],
+      [
+       "macN",
+       1
+      ],
+      [
+       "macBoxN",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "Spatial.layer": 2,
+     "Spatial.box": 1
+    }
+   },
+   "counts": {
+    "engine": 9,
+    "state": 0,
+    "global": 3
+   }
+  },
+  {
+   "name": "terrain.fixes",
+   "key": "terrainfix",
+   "global": "TerrainFix",
+   "kind": "class",
+   "files": [
+    "engine/terrain/terrain_fixes.js"
+   ],
+   "needs": [
+    "terrain"
+   ],
+   "uses": [
+    "n",
+    "commands",
+    "terrain"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "fallsSheet",
+     "bankFn",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "engine": [
+      [
+       "shGroundDraw (write)",
+       1
+      ],
+      [
+       "fallsMeshAlt (write)",
+       1
+      ],
+      [
+       "rockBankFn (write)",
+       1
+      ],
+      [
+       "bwPiles (write)",
+       1
+      ],
+      [
+       "roadDepthPass (write)",
+       1
+      ],
+      [
+       "craterSpring (write)",
+       1
+      ],
+      [
+       "craterFix (write)",
+       1
+      ]
+     ],
+     "water": [
+      [
+       "waterAt",
+       2
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "WaterSys.fallsKey": 1
+    }
+   },
+   "counts": {
+    "engine": 9,
+    "state": 0,
+    "global": 1
+   }
+  },
+  {
+   "name": "lighting.shadowFilter",
+   "key": "shadowFilter",
+   "global": "ShadowFilter",
+   "kind": "class",
+   "files": [
+    "engine/lighting/ge_shadowfx.js"
+   ],
+   "needs": [],
+   "uses": [
+    "commands",
+    "fb"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "isOn",
+     "mode",
+     "ensureRaw",
+     "ensureVsm",
+     "progs",
+     "dirty",
+     "draw",
+     "orb",
+     "uniforms",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "entities": [
+      [
+       "orb",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "PELog.add": 1,
+     "Horizon.drawn": 1
+    }
+   },
+   "counts": {
+    "engine": 1,
+    "state": 0,
+    "global": 2
+   }
+  },
+  {
+   "name": "lighting.shaftMedium",
+   "key": "shaftMedium",
+   "global": "ShaftMedium",
+   "kind": "class",
+   "files": [
+    "engine/lighting/ge_shaftmedium.js"
+   ],
+   "needs": [],
+   "uses": [
+    "commands"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "isOn",
+     "mode",
+     "uniforms",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "water": [
+      [
+       "uw",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 1,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "water.bedShadow",
+   "key": "bedShadow",
+   "global": "BedShadow",
+   "kind": "class",
+   "files": [
+    "engine/water/ge_bedshadow.js"
+   ],
+   "needs": [
+    "terrain"
+   ],
+   "uses": [
+    "commands",
+    "terrain",
+    "core"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "isOn",
+     "mode",
+     "active",
+     "uniforms",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {},
+    "state": {},
+    "global": {
+     "Horizon.mode": 1
+    }
+   },
+   "counts": {
+    "engine": 0,
+    "state": 0,
+    "global": 1
+   }
+  },
+  {
+   "name": "decals",
+   "key": "prints",
+   "global": "Prints",
+   "kind": "class",
+   "files": [
+    "engine/decals/prints_system.js"
+   ],
+   "needs": [
+    "terrain",
+    "water"
+   ],
+   "uses": [
+    "terrain",
+    "water",
+    "fill",
+    "set"
+   ],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "isOn",
+     "alloc",
+     "free",
+     "tick",
+     "centre",
+     "ground",
+     "fresh",
+     "rect",
+     "push",
+     "foot",
+     "feet",
+     "shots",
+     "run",
+     "uniforms"
+    ],
+    "iface": [],
+    "engineNames": [
+     "prS",
+     "prOn",
+     "prP",
+     "prTick()",
+     "prU()",
+     "prGround()",
+     "prFree()"
+    ]
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "player": [
+      [
+       "ply",
+       3
+      ],
+      [
+       "genN",
+       2
+      ],
+      [
+       "nAt",
+       1
+      ],
+      [
+       "balls",
+       1
+      ]
+     ],
+     "terrain": [
+      [
+       "ID",
+       4
+      ],
+      [
+       "cellAt",
+       3
+      ],
+      [
+       "OC",
+       1
+      ]
+     ],
+     "water": [
+      [
+       "WD",
+       3
+      ]
+     ],
+     "renderer": [
+      [
+       "swH",
+       3
+      ]
+     ],
+     "events": [
+      [
+       "events",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "GroundState.printGround": 1,
+     "GroundState.wetAt": 1
+    }
+   },
+   "counts": {
+    "engine": 22,
+    "state": 0,
+    "global": 2
+   }
+  },
+  {
+   "name": "groundstate",
+   "key": "groundstate",
+   "global": "GroundState",
+   "kind": "class",
+   "files": [
+    "engine/groundstate/gs_system.js"
+   ],
+   "needs": [
+    "terrain",
+    "water"
+   ],
+   "uses": [
+    "commands",
+    "terrain",
+    "water",
+    "core",
+    "fill",
+    "set"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "isOn",
+     "P",
+     "unified",
+     "alloc",
+     "free",
+     "slopes",
+     "kinds",
+     "tick",
+     "sim",
+     "fallCells",
+     "advance",
+     "at",
+     "wetAt",
+     "snowAt",
+     "wetBlob",
+     "fill",
+     "crater",
+     "uniforms",
+     "stampFocus",
+     "printGround",
+     "rnd",
+     "stamps",
+     "sprayAt",
+     "dry",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "events": [
+      [
+       "events",
+       1
+      ]
+     ],
+     "player": [
+      [
+       "genN",
+       3
+      ],
+      [
+       "ply",
+       2
+      ],
+      [
+       "nAt",
+       1
+      ]
+     ],
+     "terrain": [
+      [
+       "SD",
+       4
+      ],
+      [
+       "PL2",
+       2
+      ],
+      [
+       "genJob",
+       1
+      ],
+      [
+       "cellAt",
+       1
+      ]
+     ],
+     "water": [
+      [
+       "falls",
+       2
+      ],
+      [
+       "WD",
+       1
+      ]
+     ],
+     "core.frame": [
+      [
+       "sunL",
+       2
+      ]
+     ],
+     "renderer": [
+      [
+       "swH",
+       2
+      ]
+     ]
+    },
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 22,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "player",
+   "key": "player",
+   "global": "PlayerSys",
+   "kind": "parts",
+   "files": [
+    "engine/player/play2.js"
+   ],
+   "needs": [],
+   "uses": [
+    "terrain",
+    "ia",
+    "cap",
+    "n",
+    "prog",
+    "tex",
+    "ib",
+    "vao",
+    "water"
+   ],
+   "undeclared": [
+    "terrain",
+    "water"
+   ],
+   "provides": {
+    "methods": [
+     "gridIdx",
+     "gridDraw",
+     "meshLod",
+     "nAt",
+     "gripAt",
+     "rootsInit",
+     "rootsDraw",
+     "playInit",
+     "playSpawnAt",
+     "playRespawn",
+     "playSync",
+     "diveMax",
+     "playStep",
+     "playUpdate",
+     "zoom"
+    ],
+    "iface": [],
+    "engineNames": [
+     "_md",
+     "balls",
+     "camUp",
+     "gIdx",
+     "obSig",
+     "ply",
+     "ptime",
+     "rt",
+     "gridIdx()",
+     "gridDraw()",
+     "meshLod()",
+     "nAt()",
+     "gripAt()",
+     "rootsInit()",
+     "rootsDraw()",
+     "playInit()",
+     "playSpawnAt()",
+     "playRespawn()",
+     "playSync()",
+     "diveMax()",
+     "playStep()",
+     "playUpdate()",
+     "zoom()"
+    ]
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "terrain": [
+      [
+       "bk",
+       2
+      ],
+      [
+       "roads",
+       2
+      ],
+      [
+       "ID",
+       1
+      ],
+      [
+       "cellAt",
+       1
+      ]
+     ],
+     "water": [
+      [
+       "live",
+       1
+      ],
+      [
+       "stillWaterAt",
+       1
+      ]
+     ],
+     "vegetation": [
+      [
+       "veg",
+       1
+      ]
+     ],
+     "core.frame": [
+      [
+       "eye",
+       2
+      ]
+     ],
+     "camera": [
+      [
+       "fly",
+       2
+      ],
+      [
+       "flyStart",
+       1
+      ],
+      [
+       "flyStep",
+       1
+      ],
+      [
+       "fly (write)",
+       1
+      ]
+     ],
+     "gui": [
+      [
+       "playUI",
+       1
+      ]
+     ],
+     "physics": [
+      [
+       "playCollide",
+       2
+      ],
+      [
+       "inBush",
+       1
+      ],
+      [
+       "_n3",
+       1
+      ],
+      [
+       "playShoot",
+       1
+      ],
+      [
+       "ballsStep",
+       1
+      ]
+     ],
+     "engine": [
+      [
+       "streamLim",
+       1
+      ]
+     ],
+     "planet": [
+      [
+       "bendR",
+       1
+      ]
+     ],
+     "entities": [
+      [
+       "objBuild",
+       1
+      ],
+      [
+       "objUpdate",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 27,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "entities",
+   "key": "entities",
+   "global": "Entities",
+   "kind": "class",
+   "files": [
+    "engine/entities/play.js"
+   ],
+   "needs": [
+    "terrain",
+    "water"
+   ],
+   "uses": [
+    "terrain",
+    "water",
+    "core"
+   ],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "isOn",
+     "objSdf",
+     "objBuild",
+     "objUpdate",
+     "objDraw"
+    ],
+    "iface": [],
+    "engineNames": [
+     "gm",
+     "ob",
+     "orb",
+     "objSdf()",
+     "objBuild()",
+     "objUpdate()",
+     "objDraw()"
+    ]
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "player": [
+      [
+       "playSpawnAt",
+       1
+      ],
+      [
+       "ply",
+       1
+      ],
+      [
+       "balls",
+       1
+      ]
+     ],
+     "engine": [
+      [
+       "matT2",
+       2
+      ],
+      [
+       "userObjs",
+       1
+      ]
+     ],
+     "planet": [
+      [
+       "bendR",
+       1
+      ]
+     ],
+     "core": [
+      [
+       "p (write)",
+       2
+      ],
+      [
+       "p",
+       2
+      ],
+      [
+       "sky",
+       1
+      ]
+     ],
+     "materials": [
+      [
+       "matT",
+       2
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "Spatial.set": 1,
+     "Spatial.frustum": 1,
+     "GroundContact.u": 1
+    }
+   },
+   "counts": {
+    "engine": 14,
+    "state": 0,
+    "global": 3
+   }
+  },
+  {
+   "name": "core.gamestate",
+   "key": "gamestate",
+   "global": "GameStates",
+   "kind": "class",
+   "files": [
+    "engine/core/pe_gamestate.js"
+   ],
+   "needs": [
+    "events",
+    "terrain"
+   ],
+   "uses": [
+    "terrain",
+    "core",
+    "events",
+    "commands"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "toString",
+     "is",
+     "go",
+     "pause",
+     "resume",
+     "toggle",
+     "holdOn",
+     "holdOff",
+     "ready",
+     "stops",
+     "keys",
+     "paint",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [
+    "GameStates"
+   ],
+   "reaches": {
+    "engine": {
+     "terrain": [
+      [
+       "H",
+       1
+      ]
+     ],
+     "core": [
+      [
+       "busy",
+       2
+      ],
+      [
+       "cap",
+       1
+      ]
+     ],
+     "engine": [
+      [
+       "fsm",
+       1
+      ]
+     ],
+     "player": [
+      [
+       "ply",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "WaterSys.state": 1
+    }
+   },
+   "counts": {
+    "engine": 6,
+    "state": 0,
+    "global": 1
+   }
+  },
+  {
+   "name": "entities.manager",
+   "key": "entityMgr",
+   "global": "EntityMgr",
+   "kind": "class",
+   "files": [
+    "engine/entities/pe_entity_mgr.js"
+   ],
+   "needs": [
+    "spatial"
+   ],
+   "uses": [
+    "spatial",
+    "events",
+    "core",
+    "commands"
+   ],
+   "undeclared": [
+    "events",
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "isOn",
+     "source",
+     "make",
+     "read",
+     "flags",
+     "syncSource",
+     "sync",
+     "fileIndex",
+     "query",
+     "cull",
+     "add",
+     "move",
+     "remove",
+     "get",
+     "byKind",
+     "all",
+     "counts",
+     "info",
+     "report",
+     "line",
+     "sources"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [
+    "Entities"
+   ],
+   "reaches": {
+    "engine": {
+     "core.frame": [
+      [
+       "eye",
+       1
+      ]
+     ],
+     "engine": [
+      [
+       "passEntCull (write)",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 2,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "physics",
+   "key": "physics",
+   "global": "PhysicsSys",
+   "kind": "parts",
+   "files": [
+    "engine/collision/physics.js",
+    "engine/collision/physics2.js"
+   ],
+   "needs": [],
+   "uses": [
+    "terrain",
+    "core"
+   ],
+   "undeclared": [
+    "terrain"
+   ],
+   "provides": {
+    "methods": [
+     "playCollide",
+     "playShoot",
+     "ballsStep",
+     "colBuild",
+     "colNear",
+     "trunkCollide",
+     "inBush"
+    ],
+    "iface": [],
+    "engineNames": [
+     "_bb",
+     "_bi",
+     "_c3",
+     "_f3",
+     "_fl",
+     "_n3",
+     "_v3",
+     "playCollide()",
+     "playShoot()",
+     "ballsStep()",
+     "colCh",
+     "colOn",
+     "colStat",
+     "colBuild()",
+     "colNear()",
+     "trunkCollide()",
+     "inBush()"
+    ]
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "entities": [
+      [
+       "ob",
+       2
+      ],
+      [
+       "objSdf",
+       2
+      ]
+     ],
+     "player": [
+      [
+       "balls",
+       5
+      ],
+      [
+       "ply",
+       2
+      ],
+      [
+       "nAt",
+       2
+      ],
+      [
+       "gripAt",
+       1
+      ],
+      [
+       "playInit",
+       1
+      ]
+     ],
+     "water": [
+      [
+       "waterAt",
+       2
+      ],
+      [
+       "stillWaterAt",
+       1
+      ]
+     ],
+     "events": [
+      [
+       "events",
+       2
+      ]
+     ],
+     "terrain": [
+      [
+       "ID",
+       1
+      ],
+      [
+       "cellAt",
+       1
+      ]
+     ],
+     "engine": [
+      [
+       "streamLim",
+       2
+      ]
+     ],
+     "vegetation": [
+      [
+       "veg",
+       5
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "Holes.ground": 2,
+     "Spatial.box": 4,
+     "Spatial.layer": 2,
+     "Spatial.set": 3
+    }
+   },
+   "counts": {
+    "engine": 29,
+    "state": 0,
+    "global": 11
+   }
+  },
+  {
+   "name": "vehicles",
+   "key": "vehicles",
+   "global": "Cars",
+   "kind": "class",
+   "files": [
+    "engine/vehicles/car_system.js"
+   ],
+   "needs": [
+    "terrain"
+   ],
+   "uses": [
+    "terrain",
+    "_t",
+    "_s",
+    "Jm",
+    "jName",
+    "jT",
+    "jPar",
+    "W",
+    "Mc",
+    "body",
+    "jB",
+    "K",
+    "tA",
+    "tN",
+    "jBf",
+    "vao",
+    "nOp",
+    "nGl"
+   ],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "isOn",
+     "load",
+     "free",
+     "build",
+     "attribs",
+     "metrics",
+     "track",
+     "speeds",
+     "kicker",
+     "tf",
+     "tYaw",
+     "rampAt",
+     "rampMesh",
+     "reset",
+     "spin",
+     "stepSim",
+     "place",
+     "mats",
+     "update",
+     "draw",
+     "hud"
+    ],
+    "iface": [],
+    "engineNames": [
+     "car",
+     "carLoading",
+     "carMsg",
+     "carOn",
+     "carRamp",
+     "carSim",
+     "carVis",
+     "trk",
+     "trkSig",
+     "carLoad()",
+     "carBuild()",
+     "carFree()",
+     "carAttribs()",
+     "carMetrics()",
+     "carTrack()",
+     "carSpeeds()",
+     "carKicker()",
+     "tf()",
+     "tYaw()",
+     "rampAt()",
+     "rampMesh()",
+     "carReset()",
+     "carSpin()",
+     "carStep()",
+     "carPlace()",
+     "carMats()",
+     "carUpdate()",
+     "vehDraw()",
+     "carHud()"
+    ]
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "camera": [
+      [
+       "rigs",
+       2
+      ],
+      [
+       "rigCur",
+       2
+      ],
+      [
+       "rigsRemount",
+       1
+      ],
+      [
+       "rigsTrack",
+       1
+      ]
+     ],
+     "events": [
+      [
+       "events",
+       2
+      ]
+     ],
+     "terrain": [
+      [
+       "roads",
+       3
+      ],
+      [
+       "H",
+       1
+      ]
+     ],
+     "water": [
+      [
+       "waterAt",
+       1
+      ]
+     ],
+     "player": [
+      [
+       "genN",
+       1
+      ]
+     ],
+     "engine": [
+      [
+       "roadSig",
+       1
+      ]
+     ],
+     "core": [
+      [
+       "p",
+       2
+      ],
+      [
+       "p (write)",
+       2
+      ],
+      [
+       "sky",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "Assets.packed": 1,
+     "Models.glb": 1,
+     "Assets.bitmap": 1
+    }
+   },
+   "counts": {
+    "engine": 20,
+    "state": 0,
+    "global": 3
+   }
+  },
+  {
+   "name": "water.fallLens",
+   "key": "fallLens",
+   "global": "FallLensFx",
+   "kind": "class",
+   "files": [
+    "engine/water/fall_lens.js"
+   ],
+   "needs": [],
+   "uses": [
+    "commands"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "aim",
+     "update",
+     "apply"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "engine": [
+      [
+       "screenFx",
+       1
+      ],
+      [
+       "screenFx (write)",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 2,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "water.boat",
+   "key": "boat",
+   "global": "Boat",
+   "kind": "class",
+   "files": [
+    "engine/water/sea_boat_system.js"
+   ],
+   "needs": [
+    "assets",
+    "models"
+   ],
+   "uses": [
+    "assets",
+    "models",
+    "commands"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "load",
+     "build",
+     "spawn",
+     "point",
+     "vel",
+     "substep",
+     "collide",
+     "matrices",
+     "update",
+     "chase",
+     "draw",
+     "overlay",
+     "uiTick",
+     "hud"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "camera": [
+      [
+       "playView",
+       1
+      ],
+      [
+       "playCam",
+       1
+      ],
+      [
+       "playView (write)",
+       1
+      ],
+      [
+       "playCam (write)",
+       1
+      ]
+     ],
+     "player": [
+      [
+       "playSync",
+       1
+      ],
+      [
+       "zoom",
+       1
+      ],
+      [
+       "playSync (write)",
+       1
+      ],
+      [
+       "zoom (write)",
+       1
+      ]
+     ],
+     "input": [
+      [
+       "pointer",
+       1
+      ],
+      [
+       "pointer (write)",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "PELog.add": 1
+    }
+   },
+   "counts": {
+    "engine": 10,
+    "state": 0,
+    "global": 1
+   }
+  },
+  {
+   "name": "water.wake",
+   "key": "wake",
+   "global": "BoatWake",
+   "kind": "class",
+   "files": [
+    "engine/water/sea_wake.js"
+   ],
+   "needs": [
+    "boat",
+    "sea",
+    "tiers"
+   ],
+   "uses": [
+    "sea",
+    "boat",
+    "tiers"
+   ],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "kernel",
+     "alloc",
+     "free",
+     "clear",
+     "step",
+     "shared",
+     "uniforms",
+     "report"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {},
+    "state": {
+     "water.sea.safe": 2,
+     "tiers.now": 1
+    },
+    "global": {}
+   },
+   "counts": {
+    "engine": 0,
+    "state": 3,
+    "global": 0
+   }
+  },
+  {
+   "name": "water.ocean",
+   "key": "ocean",
+   "global": "OcSurf",
+   "kind": "class",
+   "files": [
+    "engine/water/ocean_surface.js"
+   ],
+   "needs": [
+    "sea",
+    "boat",
+    "wake",
+    "tiers"
+   ],
+   "uses": [
+    "commands",
+    "sea",
+    "boat",
+    "tiers",
+    "wake"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "active",
+     "grid",
+     "seen",
+     "d2",
+     "addQ",
+     "addN",
+     "node",
+     "select",
+     "blurOf",
+     "light",
+     "draw",
+     "bed",
+     "report"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "vegetation": [
+      [
+       "curP",
+       2
+      ]
+     ]
+    },
+    "state": {
+     "water.sea.sim": 1,
+     "tiers.now": 1
+    },
+    "global": {
+     "PELog.add": 2
+    }
+   },
+   "counts": {
+    "engine": 2,
+    "state": 2,
+    "global": 2
+   }
+  },
+  {
+   "name": "water.spray",
+   "key": "spray",
+   "global": "SeaSprayFx",
+   "kind": "class",
+   "files": [
+    "engine/water/sea_spray.js"
+   ],
+   "needs": [
+    "sea",
+    "boat",
+    "wake",
+    "ocean",
+    "tiers",
+    "water"
+   ],
+   "uses": [
+    "ocean",
+    "sea",
+    "water",
+    "boat",
+    "tiers",
+    "wake"
+   ],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "dummy",
+     "alloc",
+     "free",
+     "clear",
+     "burst",
+     "slamSplash",
+     "splashFrame",
+     "flat",
+     "sea",
+     "step",
+     "draw",
+     "report"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "water": [
+      [
+       "uw",
+       1
+      ]
+     ],
+     "core.frame": [
+      [
+       "eye",
+       2
+      ],
+      [
+       "cam",
+       1
+      ]
+     ]
+    },
+    "state": {
+     "water.ocean.pl": 1,
+     "water.sea.sim": 1,
+     "tiers.now": 2,
+     "water.ocean.animeK": 1
+    },
+    "global": {
+     "PELog.add": 1
+    }
+   },
+   "counts": {
+    "engine": 4,
+    "state": 5,
+    "global": 1
+   }
+  },
+  {
+   "name": "assets",
+   "key": "assets",
+   "global": "Assets",
+   "kind": "class",
+   "files": [
+    "engine/assets/pe_assets.js"
+   ],
+   "needs": [],
+   "uses": [
+    "core",
+    "commands",
+    "models"
+   ],
+   "undeclared": [
+    "commands",
+    "models"
+   ],
+   "provides": {
+    "methods": [
+     "groundPack",
+     "say",
+     "load",
+     "fetchKind",
+     "readText",
+     "decodeImage",
+     "packed",
+     "model",
+     "json",
+     "image",
+     "inflate",
+     "bitmap",
+     "acquire",
+     "release",
+     "drop",
+     "sweep",
+     "pack",
+     "progress",
+     "bundles",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [
+    "Resources"
+   ],
+   "reaches": {
+    "engine": {
+     "events": [
+      [
+       "events",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "TexMgr.tag": 2
+    }
+   },
+   "counts": {
+    "engine": 1,
+    "state": 0,
+    "global": 2
+   }
+  },
+  {
+   "name": "models",
+   "key": "models",
+   "global": "Models",
+   "kind": "class",
+   "files": [
+    "engine/models/pe_models.js"
+   ],
+   "needs": [],
+   "uses": [],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "glb"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {},
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 0,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "assets.textures",
+   "key": "textures",
+   "global": "TexMgr",
+   "kind": "class",
+   "files": [
+    "engine/assets/pe_textures.js"
+   ],
+   "needs": [],
+   "uses": [
+    "commands"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "bytesOf",
+     "get",
+     "groupKey",
+     "settle",
+     "drop",
+     "bound",
+     "sized",
+     "hook",
+     "create",
+     "free",
+     "tag",
+     "stats",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [
+    "Resources"
+   ],
+   "reaches": {
+    "engine": {},
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 0,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "assets.targets",
+   "key": "targets",
+   "global": "RTMgr",
+   "kind": "class",
+   "files": [
+    "engine/assets/pe_targets.js"
+   ],
+   "needs": [],
+   "uses": [
+    "commands"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "fmtOf",
+     "sizeOf",
+     "hook",
+     "seen",
+     "key",
+     "get",
+     "release",
+     "trim",
+     "step",
+     "stats",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [
+    "Resources"
+   ],
+   "reaches": {
+    "engine": {},
+    "state": {},
+    "global": {
+     "TexMgr.bytesOf": 1,
+     "TexMgr.tag": 1
+    }
+   },
+   "counts": {
+    "engine": 0,
+    "state": 0,
+    "global": 2
+   }
+  },
+  {
+   "name": "assets.shaders",
+   "key": "shaders",
+   "global": "ShaderMgr",
+   "kind": "class",
+   "files": [
+    "engine/assets/pe_shader_mgr.js"
+   ],
+   "needs": [],
+   "uses": [
+    "commands"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "hook",
+     "get",
+     "use",
+     "copies",
+     "list",
+     "stats",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {},
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 0,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "assets.materials",
+   "key": "matMgr",
+   "global": "MatMgr",
+   "kind": "class",
+   "files": [
+    "engine/assets/pe_material_mgr.js"
+   ],
+   "needs": [],
+   "uses": [
+    "commands"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "rocks",
+     "define",
+     "set",
+     "touch",
+     "get",
+     "has",
+     "list",
+     "rgb",
+     "use",
+     "emissive",
+     "uniforms",
+     "apply",
+     "stats",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "player": [
+      [
+       "obSig (write)",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "Rocks.sig": 1,
+     "EmMat.spec": 1
+    }
+   },
+   "counts": {
+    "engine": 1,
+    "state": 0,
+    "global": 2
+   }
+  },
+  {
+   "name": "models.anim",
+   "key": "anim",
+   "global": "Anims",
+   "kind": "class",
+   "files": [
+    "engine/models/pe_anim.js"
+   ],
+   "needs": [
+    "models"
+   ],
+   "uses": [
+    "commands",
+    "core"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "cmd",
+     "rig",
+     "sample",
+     "mixer",
+     "add",
+     "get",
+     "bones",
+     "drawable",
+     "progs",
+     "draw",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [
+    "Resources"
+   ],
+   "reaches": {
+    "engine": {},
+    "state": {},
+    "global": {
+     "TexMgr.tag": 1,
+     "Models.GL": 1,
+     "PELog.add": 1,
+     "MatMgr.uniforms": 1
+    }
+   },
+   "counts": {
+    "engine": 0,
+    "state": 0,
+    "global": 4
+   }
+  },
+  {
+   "name": "models.animtest",
+   "key": "animTest",
+   "global": "AnimTest",
+   "kind": "class",
+   "files": [
+    "engine/models/anim_test.js"
+   ],
+   "needs": [
+    "anim",
+    "models",
+    "terrain"
+   ],
+   "uses": [
+    "commands",
+    "terrain",
+    "assets"
+   ],
+   "undeclared": [
+    "commands",
+    "assets"
+   ],
+   "provides": {
+    "methods": [
+     "cmd",
+     "spot",
+     "add",
+     "draw",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "props": [
+      [
+       "propsDraw",
+       1
+      ],
+      [
+       "propsDraw (write)",
+       1
+      ]
+     ],
+     "terrain": [
+      [
+       "hAt",
+       2
+      ]
+     ],
+     "core.frame": [
+      [
+       "cam",
+       2
+      ],
+      [
+       "eye",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "Anims.rig": 1,
+     "Anims.drawable": 1,
+     "Anims.add": 1,
+     "Anims.mixer": 1,
+     "Models.glb": 1,
+     "Anims.draw": 1
+    }
+   },
+   "counts": {
+    "engine": 7,
+    "state": 0,
+    "global": 6
+   }
+  },
+  {
+   "name": "sound",
+   "key": "sound",
+   "global": "Sound",
+   "kind": "class",
+   "files": [
+    "engine/sound/pe_sound.js"
+   ],
+   "needs": [
+    "events",
+    "terrain"
+   ],
+   "uses": [
+    "commands",
+    "terrain",
+    "spatial",
+    "tiers"
+   ],
+   "undeclared": [
+    "commands",
+    "spatial",
+    "tiers"
+   ],
+   "provides": {
+    "methods": [
+     "start",
+     "pause",
+     "bank",
+     "bus",
+     "listener",
+     "play",
+     "set",
+     "stop",
+     "drop",
+     "occlude",
+     "mix",
+     "frame",
+     "levels",
+     "record",
+     "report"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "core.frame": [
+      [
+       "dispose",
+       1
+      ],
+      [
+       "dispose (write)",
+       1
+      ]
+     ],
+     "terrain": [
+      [
+       "hAt",
+       1
+      ]
+     ]
+    },
+    "state": {
+     "tiers.now": 1
+    },
+    "global": {}
+   },
+   "counts": {
+    "engine": 3,
+    "state": 1,
+    "global": 0
+   }
+  },
+  {
+   "name": "camera.lens",
+   "key": "lens",
+   "global": "Lens",
+   "kind": "class",
+   "files": [
+    "engine/camera/pe_lens.js"
+   ],
+   "needs": [],
+   "uses": [
+    "commands"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "fov",
+     "fish",
+     "frame",
+     "walk",
+     "report"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "camera": [
+      [
+       "playCam",
+       1
+      ],
+      [
+       "playCam (write)",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 2,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "renderer.glstate",
+   "key": "glstate",
+   "global": "GLS",
+   "kind": "class",
+   "files": [
+    "engine/renderer/pe_glstate.js"
+   ],
+   "needs": [],
+   "uses": [
+    "commands"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "reset",
+     "hints",
+     "stats",
+     "on"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {},
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 0,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "lighting.lights",
+   "key": "lights",
+   "global": "LightMgr",
+   "kind": "class",
+   "files": [
+    "engine/lighting/pe_lights.js"
+   ],
+   "needs": [
+    "terrain",
+    "water"
+   ],
+   "uses": [
+    "commands",
+    "terrain",
+    "water",
+    "vehicles",
+    "props"
+   ],
+   "undeclared": [
+    "commands",
+    "vehicles",
+    "props"
+   ],
+   "provides": {
+    "methods": [
+     "add",
+     "put",
+     "bakeLights",
+     "bakeOf",
+     "live",
+     "both",
+     "testLights",
+     "gather",
+     "each",
+     "u",
+     "drawSprites",
+     "report"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "core.frame": [
+      [
+       "eye",
+       1
+      ]
+     ],
+     "terrain": [
+      [
+       "hAt",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "LightMap.on": 1,
+     "Deferred.active": 1,
+     "PELog.add": 1,
+     "Clusters.report": 1,
+     "LightMap.report": 1,
+     "Deferred.report": 1
+    }
+   },
+   "counts": {
+    "engine": 2,
+    "state": 0,
+    "global": 6
+   }
+  },
+  {
+   "name": "lighting.streetLamps",
+   "key": "streetLamps",
+   "global": "Lamps",
+   "kind": "class",
+   "files": [
+    "engine/lighting/street_lamps.js"
+   ],
+   "needs": [
+    "lights"
+   ],
+   "uses": [
+    "commands",
+    "lights"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "place",
+     "update",
+     "upload",
+     "draw"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {},
+    "state": {},
+    "global": {
+     "PropsMap.addLamps": 1,
+     "PELog.add": 1
+    }
+   },
+   "counts": {
+    "engine": 0,
+    "state": 0,
+    "global": 2
+   }
+  },
+  {
+   "name": "lighting.deferred",
+   "key": "deferred",
+   "global": "Deferred",
+   "kind": "class",
+   "files": [
+    "engine/lighting/pe_deferred.js"
+   ],
+   "needs": [
+    "lights",
+    "tiers"
+   ],
+   "uses": [
+    "tiers",
+    "commands",
+    "lights"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "want",
+     "formats",
+     "has",
+     "clear",
+     "layers",
+     "rect",
+     "draw",
+     "report"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {},
+    "state": {
+     "tiers.now": 1
+    },
+    "global": {
+     "PELog.add": 1,
+     "Ssao.takeL": 2
+    }
+   },
+   "counts": {
+    "engine": 0,
+    "state": 1,
+    "global": 3
+   }
+  },
+  {
+   "name": "lighting.clusters",
+   "key": "clusters",
+   "global": "Clusters",
+   "kind": "class",
+   "files": [
+    "engine/lighting/pe_clusters.js"
+   ],
+   "needs": [
+    "lights"
+   ],
+   "uses": [
+    "commands",
+    "lights"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "want",
+     "texture",
+     "build",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {},
+    "state": {},
+    "global": {
+     "LightMap.has": 1
+    }
+   },
+   "counts": {
+    "engine": 0,
+    "state": 0,
+    "global": 1
+   }
+  },
+  {
+   "name": "lighting.lightMap",
+   "key": "lightMap",
+   "global": "LightMap",
+   "kind": "class",
+   "files": [
+    "engine/lighting/pe_lightmap.js"
+   ],
+   "needs": [
+    "lights",
+    "clusters",
+    "terrain"
+   ],
+   "uses": [
+    "commands",
+    "lights",
+    "terrain"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "has",
+     "sources",
+     "signature",
+     "heightSig",
+     "upkeep",
+     "heights",
+     "bake",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "events": [
+      [
+       "events",
+       3
+      ]
+     ],
+     "terrain": [
+      [
+       "hAt",
+       1
+      ]
+     ],
+     "core.frame": [
+      [
+       "eye",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "Clusters.texture": 1
+    }
+   },
+   "counts": {
+    "engine": 5,
+    "state": 0,
+    "global": 1
+   }
+  },
+  {
+   "name": "lighting.ssao",
+   "key": "ssao",
+   "global": "Ssao",
+   "kind": "class",
+   "files": [
+    "engine/lighting/pe_ssao.js"
+   ],
+   "needs": [
+    "tiers"
+   ],
+   "uses": [
+    "tiers",
+    "commands"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "want",
+     "takeL",
+     "draw"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {},
+    "state": {
+     "tiers.now": 1
+    },
+    "global": {
+     "PELog.add": 1
+    }
+   },
+   "counts": {
+    "engine": 0,
+    "state": 1,
+    "global": 1
+   }
+  },
+  {
+   "name": "renderer.frametime",
+   "key": "frametime",
+   "global": "FrameT",
+   "kind": "class",
+   "files": [
+    "engine/renderer/pe_frametime.js"
+   ],
+   "needs": [],
+   "uses": [
+    "commands"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "start",
+     "prof",
+     "gpuBegin",
+     "end",
+     "poll",
+     "limit",
+     "line",
+     "report"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "gui": [
+      [
+       "hud",
+       1
+      ],
+      [
+       "hud (write)",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 2,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "sound.world",
+   "key": "soundworld",
+   "global": "SndWorld",
+   "kind": "class",
+   "files": [
+    "engine/sound/pe_sound_world.js"
+   ],
+   "needs": [
+    "sound",
+    "events",
+    "water",
+    "terrain"
+   ],
+   "uses": [
+    "sound",
+    "events",
+    "water",
+    "terrain",
+    "commands",
+    "vehicles",
+    "boat",
+    "core",
+    "fauna",
+    "props",
+    "weather"
+   ],
+   "undeclared": [
+    "commands",
+    "vehicles",
+    "boat",
+    "fauna",
+    "props",
+    "weather"
+   ],
+   "provides": {
+    "methods": [
+     "keep",
+     "findShore",
+     "frame",
+     "report"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "terrain": [
+      [
+       "hAt",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "StepSnd.owns": 2
+    }
+   },
+   "counts": {
+    "engine": 1,
+    "state": 0,
+    "global": 2
+   }
+  },
+  {
+   "name": "sound.steps",
+   "key": "steps",
+   "global": "StepSnd",
+   "kind": "class",
+   "files": [
+    "engine/sound/pe_steps.js"
+   ],
+   "needs": [
+    "sound",
+    "events",
+    "terrain",
+    "water"
+   ],
+   "uses": [
+    "events",
+    "commands",
+    "terrain",
+    "water",
+    "spatial",
+    "rocks",
+    "core",
+    "sound"
+   ],
+   "undeclared": [
+    "commands",
+    "spatial",
+    "rocks"
+   ],
+   "provides": {
+    "methods": [
+     "P",
+     "owns",
+     "kindAt",
+     "roadAt",
+     "objUnder",
+     "step",
+     "impact",
+     "stride",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [
+    "Footsteps"
+   ],
+   "reaches": {
+    "engine": {
+     "water": [
+      [
+       "stillWaterAt",
+       2
+      ]
+     ],
+     "terrain": [
+      [
+       "cellAt",
+       6
+      ],
+      [
+       "ID",
+       4
+      ],
+      [
+       "roads",
+       2
+      ],
+      [
+       "hAt",
+       1
+      ]
+     ],
+     "decals": [
+      [
+       "prGround",
+       2
+      ]
+     ],
+     "roads": [
+      [
+       "RM",
+       1
+      ]
+     ],
+     "player": [
+      [
+       "ply",
+       1
+      ]
+     ],
+     "events": [
+      [
+       "events",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 20,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "renderer.prewarm",
+   "key": "prewarm",
+   "global": "Prewarm",
+   "kind": "class",
+   "files": [
+    "engine/renderer/pe_prewarm.js"
+   ],
+   "needs": [],
+   "uses": [
+    "commands",
+    "deferred",
+    "tiers"
+   ],
+   "undeclared": [
+    "commands",
+    "deferred",
+    "tiers"
+   ],
+   "provides": {
+    "methods": [
+     "near",
+     "frame",
+     "begin",
+     "finish",
+     "report"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {},
+    "state": {
+     "tiers.now": 1
+    },
+    "global": {}
+   },
+   "counts": {
+    "engine": 0,
+    "state": 1,
+    "global": 0
+   }
+  },
+  {
+   "name": "renderer.costs",
+   "key": "costs",
+   "global": "Costs",
+   "kind": "class",
+   "files": [
+    "engine/renderer/pe_costs.js"
+   ],
+   "needs": [
+    "frametime"
+   ],
+   "uses": [
+    "commands",
+    "keep",
+    "t",
+    "hold",
+    "n",
+    "frames",
+    "phase",
+    "base",
+    "on",
+    "i",
+    "off",
+    "on2",
+    "res",
+    "P",
+    "tiers",
+    "frametime",
+    "done"
+   ],
+   "undeclared": [
+    "commands",
+    "tiers"
+   ],
+   "provides": {
+    "methods": [
+     "start",
+     "frame",
+     "next",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "gui": [
+      [
+       "hud",
+       1
+      ],
+      [
+       "hud (write)",
+       1
+      ]
+     ],
+     "core.frame": [
+      [
+       "dispose",
+       1
+      ],
+      [
+       "dispose (write)",
+       1
+      ]
+     ],
+     "engine": [
+      [
+       "buttons",
+       1
+      ]
+     ],
+     "camera": [
+      [
+       "say",
+       2
+      ]
+     ]
+    },
+    "state": {
+     "tiers.now": 1
+    },
+    "global": {}
+   },
+   "counts": {
+    "engine": 7,
+    "state": 1,
+    "global": 0
+   }
+  },
+  {
+   "name": "renderer.gpuTest",
+   "key": "gpuTest",
+   "global": "GpuTest",
+   "kind": "class",
+   "files": [
+    "engine/renderer/pe_gpu_test.js"
+   ],
+   "needs": [],
+   "uses": [
+    "commands"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "size",
+     "med",
+     "gl2",
+     "gpu",
+     "err",
+     "run",
+     "drawsGL",
+     "drawsGPU",
+     "compute",
+     "line3",
+     "cline",
+     "run2",
+     "line2",
+     "line",
+     "line1"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "camera": [
+      [
+       "say",
+       2
+      ]
+     ],
+     "engine": [
+      [
+       "buttons",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 3,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "renderer.overdraw",
+   "key": "overdraw",
+   "global": "Overdraw",
+   "kind": "class",
+   "files": [
+    "engine/renderer/pe_overdraw.js"
+   ],
+   "needs": [],
+   "uses": [
+    "commands",
+    "core"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "free",
+     "target",
+     "dup",
+     "show",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {},
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 0,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "renderer.webgpu",
+   "key": "webgpu",
+   "global": "PEGPU",
+   "kind": "class",
+   "files": [
+    "engine/renderer/pe_webgpu.js"
+   ],
+   "needs": [],
+   "uses": [
+    "commands"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "open",
+     "close",
+     "bridge",
+     "drop",
+     "view",
+     "probe",
+     "pull",
+     "test",
+     "showTest",
+     "status",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {},
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 0,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "renderer.emissive",
+   "key": "emissive",
+   "global": "Emissive",
+   "kind": "class",
+   "files": [
+    "engine/renderer/pe_emissive.js"
+   ],
+   "needs": [],
+   "uses": [
+    "commands"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "want",
+     "clear",
+     "bufs",
+     "sync",
+     "off",
+     "tag",
+     "tex",
+     "mode",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "engine": [
+      [
+       "emissive (write)",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 1,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "materials.emissive",
+   "key": "emissiveMat",
+   "global": "EmMat",
+   "kind": "class",
+   "files": [
+    "engine/materials/pe_emissive_mat.js"
+   ],
+   "needs": [],
+   "uses": [
+    "core",
+    "commands"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "spec",
+     "custom",
+     "rockMode",
+     "rockSpec",
+     "propSpec",
+     "rockGlow",
+     "rockSig",
+     "u",
+     "groundMode",
+     "groundOn",
+     "groundU",
+     "set",
+     "whiteTex",
+     "image",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [
+    "Rocks"
+   ],
+   "reaches": {
+    "engine": {
+     "engine": [
+      [
+       "emMat (write)",
+       1
+      ]
+     ],
+     "core": [
+      [
+       "p",
+       2
+      ],
+      [
+       "p (write)",
+       2
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "OcSurf.prog": 3,
+     "Emissive.active": 1,
+     "Rocks.sig": 1,
+     "PELog.add": 1,
+     "Rocks.list": 1
+    }
+   },
+   "counts": {
+    "engine": 5,
+    "state": 0,
+    "global": 7
+   }
+  },
+  {
+   "name": "renderer.post",
+   "key": "post",
+   "global": "EPost",
+   "kind": "class",
+   "files": [
+    "engine/renderer/pe_post.js"
+   ],
+   "needs": [],
+   "uses": [],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "progs",
+     "size",
+     "comp",
+     "run"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "renderer": [
+      [
+       "ownPost (write)",
+       1
+      ]
+     ],
+     "camera": [
+      [
+       "camFx",
+       1
+      ]
+     ],
+     "engine": [
+      [
+       "grade",
+       1
+      ],
+      [
+       "screenFx",
+       1
+      ],
+      [
+       "rayFade",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "FallLensFx.k": 1,
+     "FallLensFx.sheet": 1,
+     "Emissive.tex": 1,
+     "Emissive.mode": 1
+    }
+   },
+   "counts": {
+    "engine": 5,
+    "state": 0,
+    "global": 4
+   }
+  },
+  {
+   "name": "renderer.postAudit",
+   "key": "postAudit",
+   "global": "PostAudit",
+   "kind": "class",
+   "files": [
+    "engine/renderer/pe_post_audit.js"
+   ],
+   "needs": [],
+   "uses": [
+    "commands"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "sync",
+     "lap",
+     "wrap",
+     "frame",
+     "run",
+     "bench",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "engine": [
+      [
+       "audit (write)",
+       1
+      ],
+      [
+       "audit",
+       1
+      ]
+     ],
+     "renderer": [
+      [
+       "taa",
+       2
+      ],
+      [
+       "ownPost",
+       1
+      ],
+      [
+       "ownPost (write)",
+       1
+      ],
+      [
+       "taaResolve",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {
+     "Ssao.p": 1,
+     "Ssao.want": 1,
+     "Ssao.pendL": 2,
+     "Ssao.draw": 2,
+     "FallLensFx.k": 3,
+     "FallLensFx.sheet": 3,
+     "EPost.run": 2
+    }
+   },
+   "counts": {
+    "engine": 7,
+    "state": 0,
+    "global": 14
+   }
+  },
+  {
+   "name": "renderer.grade",
+   "key": "grade",
+   "global": "Grade",
+   "kind": "class",
+   "files": [
+    "engine/renderer/pe_grade.js"
+   ],
+   "needs": [],
+   "uses": [
+    "commands"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "frame",
+     "look",
+     "shift",
+     "bake"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "engine": [
+      [
+       "grade",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 1,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "living.fauna",
+   "key": "fauna",
+   "global": "Fauna",
+   "kind": "class",
+   "files": [
+    "engine/living/pe_fauna.js"
+   ],
+   "needs": [
+    "tiers"
+   ],
+   "uses": [
+    "commands",
+    "tiers"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "plan",
+     "draw",
+     "report"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {},
+    "state": {
+     "tiers.now": 1
+    },
+    "global": {
+     "PELog.add": 1
+    }
+   },
+   "counts": {
+    "engine": 0,
+    "state": 1,
+    "global": 1
+   }
+  },
+  {
+   "name": "gui.access",
+   "key": "access",
+   "global": "Access",
+   "kind": "class",
+   "files": [
+    "engine/gui/pe_access.js"
+   ],
+   "needs": [],
+   "uses": [
+    "commands"
+   ],
+   "undeclared": [
+    "commands"
+   ],
+   "provides": {
+    "methods": [
+     "frame",
+     "apply"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "core.frame": [
+      [
+       "dispose",
+       1
+      ],
+      [
+       "dispose (write)",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 2,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "commands",
+   "key": "commands",
+   "global": "Cmd",
+   "kind": "class",
+   "files": [
+    "engine/core/pe_commands.js"
+   ],
+   "needs": [],
+   "uses": [],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "on",
+     "list",
+     "parse",
+     "run",
+     "answer",
+     "report"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [],
+   "reaches": {
+    "engine": {
+     "events": [
+      [
+       "events",
+       2
+      ]
+     ],
+     "engine": [
+      [
+       "dbg",
+       1
+      ]
+     ]
+    },
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 3,
+    "state": 0,
+    "global": 0
+   }
+  }
+ ],
+ "frame": {
+  "makes": {
+   "LV": {
+    "renderer": 1
+   },
+   "BL": {
+    "renderer": 1
+   },
+   "UW": {
+    "renderer": 1
+   },
+   "U": {
+    "renderer": 1
+   },
+   "world": {
+    "renderer": 1
+   },
+   "res": {
+    "materials": 1
+   },
+   "sig": {
+    "materials": 1
+   },
+   "queue": {
+    "materials": 2
+   },
+   "cpu": {
+    "materials": 2
+   },
+   "comp": {
+    "materials": 3
+   },
+   "ver": {
+    "materials": 2
+   },
+   "skyMode": {
+    "sky": 1,
+    "world.interiors": 1
+   },
+   "csR": {
+    "sky": 1,
+    "world.interiors": 1
+   },
+   "HW2": {
+    "sky": 1,
+    "world.interiors": 1
+   },
+   "ck": {
+    "sky": 1,
+    "world.interiors": 1
+   },
+   "cwind": {
+    "sky": 1,
+    "world.interiors": 1
+   },
+   "wk": {
+    "sky": 1,
+    "world.interiors": 1
+   },
+   "P": {
+    "core.frame": 1
+   },
+   "N": {
+    "core.frame": 1
+   },
+   "D": {
+    "core.frame": 1
+   },
+   "w": {
+    "core.frame": 1
+   },
+   "h": {
+    "core.frame": 1
+   },
+   "RF": {
+    "core.frame": 1
+   },
+   "sunUp": {
+    "core.frame": 1
+   },
+   "L": {
+    "core.frame": 1
+   },
+   "sunC": {
+    "core.frame": 1
+   },
+   "skyT": {
+    "core.frame": 1
+   },
+   "skyH": {
+    "core.frame": 1
+   },
+   "gnd": {
+    "core.frame": 1
+   },
+   "cloud": {
+    "core.frame": 1
+   },
+   "ambS": {
+    "core.frame": 1
+   },
+   "ambG": {
+    "core.frame": 1
+   },
+   "fogC": {
+    "core.frame": 1
+   },
+   "eye": {
+    "core.frame": 1
+   },
+   "fov": {
+    "core.frame": 1
+   },
+   "aspect": {
+    "core.frame": 1
+   },
+   "zoom": {
+    "core.frame": 1
+   },
+   "PN": {
+    "core.frame": 1
+   },
+   "V": {
+    "core.frame": 1
+   },
+   "cam": {
+    "core.frame": 1
+   },
+   "alt": {
+    "core.frame": 1
+   },
+   "Rp": {
+    "core.frame": 1
+   },
+   "volK": {
+    "core.frame": 1
+   },
+   "atmK": {
+    "core.frame": 1
+   },
+   "geoOn": {
+    "core.frame": 1
+   },
+   "geoK": {
+    "core.frame": 1
+   },
+   "agl0": {
+    "core.frame": 1
+   },
+   "Pm": {
+    "core.frame": 1
+   },
+   "VP": {
+    "core.frame": 1,
+    "world.interiors": 2
+   },
+   "F": {
+    "core.frame": 1
+   },
+   "buf": {
+    "core.frame": 1
+   },
+   "NC": {
+    "vegetation": 1
+   },
+   "csm": {
+    "vegetation": 1
+   },
+   "stride": {
+    "vegetation": 1
+   },
+   "view": {
+    "vegetation": 1
+   },
+   "fin": {
+    "vegetation": 1
+   },
+   "G0": {
+    "vegetation": 1
+   },
+   "plants": {
+    "vegetation": 1
+   },
+   "visM": {
+    "vegetation": 1
+   },
+   "SU": {
+    "vegetation": 1
+   },
+   "SM": {
+    "lighting": 1,
+    "world.interiors": 1
+   },
+   "usePl": {
+    "water": 1,
+    "world.interiors": 1
+   },
+   "g": {
+    "planet": 1
+   },
+   "scT": {
+    "planet": 1
+   },
+   "busy": {
+    "materials": 3
+   },
+   "asleep": {
+    "rocks": 2
+   },
+   "still": {
+    "rocks": 2
+   },
+   "age": {
+    "rocks": 2
+   },
+   "ents": {
+    "entities.manager": 1
+   }
+  },
+  "reads": {
+   "P": {
+    "worldgen.rules": 4,
+    "renderer": 2,
+    "materials": 1,
+    "sky": 2,
+    "terrain": 2,
+    "core.frame": 1,
+    "vegetation": 4,
+    "decals": 2,
+    "lighting": 4,
+    "water": 6,
+    "planet": 2,
+    "gui": 1,
+    "water.sea": 1,
+    "world.interiors": 7,
+    "ai.nav": 1,
+    "lighting.horizon": 2,
+    "lighting.probes": 2,
+    "terrain.fixes": 1,
+    "lighting.shadowFilter": 2,
+    "lighting.shaftMedium": 1,
+    "water.bedShadow": 2,
+    "groundstate": 1,
+    "entities.manager": 1,
+    "camera": 1,
+    "water.boat": 1,
+    "water.ocean": 1,
+    "water.spray": 1,
+    "renderer.glstate": 1,
+    "lighting.lights": 2,
+    "lighting.streetLamps": 1,
+    "lighting.deferred": 1,
+    "lighting.clusters": 1,
+    "lighting.ssao": 2,
+    "renderer.postAudit": 1,
+    "living.fauna": 1
+   },
+   "D": {
+    "renderer": 2,
+    "vegetation": 1,
+    "lighting": 1,
+    "water": 1
+   },
+   "RF": {
+    "renderer": 2,
+    "sky": 3,
+    "water": 2,
+    "water.ocean": 1
+   },
+   "L": {
+    "renderer": 2,
+    "sky": 2,
+    "vegetation": 1,
+    "lighting": 1,
+    "water": 1,
+    "lighting.probes": 6,
+    "water.ocean": 1,
+    "water.spray": 2
+   },
+   "sunC": {
+    "renderer": 2,
+    "sky": 1,
+    "water": 1,
+    "lighting.probes": 5,
+    "water.ocean": 1,
+    "water.spray": 1
+   },
+   "ambS": {
+    "renderer": 2,
+    "water": 1,
+    "world.interiors": 1,
+    "lighting.probes": 9,
+    "water.ocean": 1,
+    "water.spray": 2
+   },
+   "ambG": {
+    "renderer": 1,
+    "lighting.probes": 7
+   },
+   "fogC": {
+    "renderer": 1
+   },
+   "eye": {
+    "renderer": 2,
+    "sky": 2,
+    "vegetation": 1,
+    "lighting": 2,
+    "water": 2,
+    "terrain": 1,
+    "world.interiors": 1,
+    "ai.nav": 1,
+    "water.ocean": 2,
+    "water.spray": 1,
+    "lighting.clusters": 1,
+    "renderer.postAudit": 1
+   },
+   "fov": {
+    "renderer": 1,
+    "sky": 1,
+    "vegetation": 1
+   },
+   "aspect": {
+    "renderer": 2,
+    "sky": 2,
+    "vegetation": 1,
+    "lighting": 1,
+    "planet": 2,
+    "water.ocean": 2,
+    "water.spray": 1,
+    "lighting.clusters": 1,
+    "renderer.postAudit": 1
+   },
+   "zoom": {
+    "renderer": 2,
+    "sky": 1,
+    "lighting": 1,
+    "water": 1,
+    "planet": 3,
+    "water.ocean": 2,
+    "water.spray": 1,
+    "lighting.clusters": 1,
+    "renderer.postAudit": 1
+   },
+   "PN": {
+    "renderer": 2,
+    "sky": 1,
+    "terrain": 1,
+    "vegetation": 1,
+    "planet": 2,
+    "gui": 1,
+    "world.interiors": 2,
+    "water.ocean": 1
+   },
+   "cam": {
+    "renderer": 2,
+    "sky": 2,
+    "vegetation": 1,
+    "lighting": 1,
+    "water": 1,
+    "planet": 1,
+    "water.ocean": 1,
+    "water.spray": 1,
+    "lighting.clusters": 1,
+    "renderer.postAudit": 1
+   },
+   "Rp": {
+    "renderer": 1,
+    "terrain": 2,
+    "water.ocean": 1,
+    "water.spray": 1
+   },
+   "atmK": {
+    "renderer": 1,
+    "planet": 4
+   },
+   "geoOn": {
+    "renderer": 2,
+    "terrain": 2,
+    "vegetation": 1,
+    "lighting": 1,
+    "water": 4,
+    "gui": 1,
+    "log": 2,
+    "world.interiors": 2,
+    "ai.nav": 1,
+    "lighting.shadowFilter": 1,
+    "camera": 1,
+    "water.boat": 1,
+    "water.spray": 1,
+    "lighting.lights": 1,
+    "lighting.streetLamps": 1,
+    "lighting.deferred": 1,
+    "lighting.ssao": 2,
+    "renderer.postAudit": 1,
+    "living.fauna": 1
+   },
+   "VP": {
+    "renderer": 1,
+    "terrain": 2,
+    "vegetation": 1,
+    "water": 1,
+    "world.interiors": 4,
+    "ai.nav": 1,
+    "entities.manager": 2,
+    "water.ocean": 2,
+    "water.spray": 1,
+    "lighting.lights": 1,
+    "lighting.streetLamps": 1,
+    "lighting.deferred": 1,
+    "living.fauna": 1
+   },
+   "F": {
+    "renderer": 1,
+    "sky": 1,
+    "terrain": 1,
+    "vegetation": 1,
+    "lighting": 1,
+    "water": 1,
+    "gui": 1,
+    "lighting.shadowFilter": 1,
+    "water.ocean": 3
+   },
+   "skyMode": {
+    "renderer": 1,
+    "sky": 1,
+    "gui": 1
+   },
+   "csR": {
+    "renderer": 2,
+    "sky": 1,
+    "planet": 1
+   },
+   "HW2": {
+    "renderer": 1,
+    "sky": 1
+   },
+   "ck": {
+    "renderer": 2,
+    "sky": 1,
+    "planet": 1
+   },
+   "cwind": {
+    "renderer": 1,
+    "sky": 1
+   },
+   "wk": {
+    "renderer": 2,
+    "vegetation": 1,
+    "lighting": 1,
+    "planet": 2,
+    "water": 1
+   },
+   "NC": {
+    "renderer": 1,
+    "lighting": 4,
+    "gui": 1,
+    "lighting.horizon": 2,
+    "lighting.shadowFilter": 2
+   },
+   "csm": {
+    "renderer": 1,
+    "lighting": 2
+   },
+   "stride": {
+    "renderer": 1,
+    "terrain": 2
+   },
+   "view": {
+    "renderer": 1
+   },
+   "fin": {
+    "renderer": 2,
+    "terrain": 2,
+    "lighting": 1,
+    "water": 3,
+    "planet": 1,
+    "log": 1,
+    "camera": 1,
+    "water.boat": 1,
+    "water.ocean": 1
+   },
+   "G0": {
+    "renderer": 1,
+    "terrain": 1,
+    "lighting": 1
+   },
+   "plants": {
+    "renderer": 1,
+    "lighting": 1
+   },
+   "visM": {
+    "renderer": 1,
+    "terrain": 1,
+    "water": 1
+   },
+   "SU": {
+    "renderer": 1,
+    "lighting": 1
+   },
+   "SM": {
+    "renderer": 1,
+    "lighting": 1,
+    "world.interiors": 1
+   },
+   "buf": {
+    "renderer": 1,
+    "sky": 3,
+    "core.frame": 1,
+    "water": 5,
+    "renderer.emissive": 2
+   },
+   "w": {
+    "renderer": 1,
+    "lighting": 1,
+    "water": 1,
+    "world.interiors": 1,
+    "water.ocean": 1
+   },
+   "out": {
+    "renderer": 1,
+    "core.frame": 1,
+    "log": 2,
+    "renderer.overdraw": 1,
+    "renderer.webgpu": 1,
+    "renderer.postAudit": 2
+   },
+   "h": {
+    "renderer": 1,
+    "lighting": 1,
+    "water": 1,
+    "world.interiors": 1,
+    "water.ocean": 1,
+    "water.spray": 1
+   },
+   "alt": {
+    "renderer": 1,
+    "planet": 2,
+    "gui": 1
+   },
+   "volK": {
+    "renderer": 1,
+    "sky": 1,
+    "planet": 2,
+    "gui": 1
+   },
+   "geoK": {
+    "renderer": 1,
+    "lighting": 1,
+    "planet": 1,
+    "log": 1
+   },
+   "agl0": {
+    "renderer": 1
+   },
+   "UW": {
+    "renderer": 1
+   },
+   "g": {
+    "renderer": 1,
+    "sky": 1,
+    "terrain": 3,
+    "water": 1,
+    "planet": 1,
+    "log": 9,
+    "world.interiors": 4,
+    "ai.nav": 1,
+    "camera": 1,
+    "water.boat": 1,
+    "water.ocean": 2,
+    "renderer.glstate": 1,
+    "lighting.lights": 1,
+    "lighting.streetLamps": 1,
+    "lighting.deferred": 4,
+    "lighting.ssao": 2,
+    "renderer.emissive": 1,
+    "renderer.postAudit": 2,
+    "living.fauna": 1
+   },
+   "scT": {
+    "renderer": 1,
+    "log": 1,
+    "renderer.postAudit": 2
+   },
+   "res": {
+    "materials": 5,
+    "assets": 3
+   },
+   "sig": {
+    "materials": 3
+   },
+   "queue": {
+    "materials": 10,
+    "assets": 2
+   },
+   "cpu": {
+    "materials": 11
+   },
+   "comp": {
+    "materials": 7
+   },
+   "ver": {
+    "materials": 5
+   },
+   "tile": {
+    "materials": 3
+   },
+   "depth": {
+    "materials": 3
+   },
+   "fix": {
+    "materials": 3
+   },
+   "sunUp": {
+    "sky": 1,
+    "lighting.probes": 3
+   },
+   "skyT": {
+    "sky": 1,
+    "lighting.probes": 3
+   },
+   "skyH": {
+    "sky": 1,
+    "lighting.probes": 4
+   },
+   "gnd": {
+    "sky": 1
+   },
+   "cloud": {
+    "sky": 1
+   },
+   "LV": {
+    "terrain": 1
+   },
+   "BL": {
+    "terrain": 1
+   },
+   "U": {
+    "terrain": 2,
+    "lighting": 1,
+    "water": 3,
+    "planet": 1,
+    "world.interiors": 1,
+    "ai.nav": 1,
+    "camera": 1,
+    "water.boat": 1,
+    "water.ocean": 2,
+    "lighting.lights": 1,
+    "lighting.streetLamps": 1,
+    "lighting.deferred": 1,
+    "lighting.ssao": 1,
+    "living.fauna": 1
+   },
+   "world": {
+    "terrain": 1,
+    "water": 1
+   },
+   "N": {
+    "vegetation": 1,
+    "lighting": 1
+   },
+   "V": {
+    "water": 1,
+    "water.ocean": 1
+   },
+   "Pm": {
+    "water": 1
+   },
+   "usePl": {
+    "water": 1,
+    "planet": 2,
+    "world.interiors": 1
+   },
+   "busy": {
+    "materials": 5
+   },
+   "R": {
+    "planet": 3
+   },
+   "eyeB": {
+    "planet": 2
+   },
+   "camB": {
+    "planet": 6
+   },
+   "clFar": {
+    "planet": 1
+   },
+   "geo": {
+    "planet": 2
+   },
+   "shellH": {
+    "planet": 1
+   },
+   "bandK": {
+    "planet": 1
+   },
+   "refD": {
+    "planet": 1
+   },
+   "asleep": {
+    "rocks": 4
+   },
+   "still": {
+    "rocks": 2
+   },
+   "age": {
+    "rocks": 2
+   },
+   "length": {
+    "terrain": 1
+   },
+   "map": {
+    "terrain": 2
+   },
+   "gb": {
+    "lighting.probes": 1
+   },
+   "ents": {
+    "entities.manager": 1
+   },
+   "P0": {
+    "player": 1
+   },
+   "B": {
+    "assets.textures": 1
+   },
+   "C": {
+    "assets.textures": 9
+   },
+   "KIND": {
+    "assets.textures": 3
+   }
+  },
+  "passes": [
+   {
+    "reads": "",
+    "makes": "",
+    "at": null,
+    "file": "engine/renderer/render4.js"
+   },
+   {
+    "sys": "renderer",
+    "fn": "statsBegin",
+    "label": null,
+    "reads": "",
+    "makes": "",
+    "at": 0,
+    "file": "engine/player/play4.js"
+   },
+   {
+    "sys": "renderer.frametime",
+    "fn": "passFrameT0",
+    "label": "frame timer: GPU start",
+    "reads": "",
+    "makes": "",
+    "at": 1,
+    "file": "engine/renderer/pe_frametime.js"
+   },
+   {
+    "sys": null,
+    "fn": "passInteriorState",
+    "label": "interiors: inside or out, the doorway on screen",
+    "reads": "P eye VP w h PN geoOn",
+    "makes": "",
+    "at": 15,
+    "file": "engine/interiors/ge_interiors.js"
+   },
+   {
+    "sys": "lighting.shadowFilter",
+    "fn": "passShadowFilter",
+    "label": "shadow filter maps",
+    "reads": "P F geoOn NC",
+    "makes": "",
+    "at": 55,
+    "file": "engine/lighting/ge_shadowfx.js"
+   },
+   {
+    "sys": null,
+    "fn": "passEmClear",
+    "label": "emissive layer: attach and clear",
+    "reads": "g fin",
+    "makes": "",
+    "at": 84,
+    "file": "engine/renderer/pe_emissive.js"
+   },
+   {
+    "sys": "lighting.deferred",
+    "fn": "passGBClear",
+    "label": "deferred: clear the normal and colour layers",
+    "reads": "g",
+    "makes": "",
+    "at": 85,
+    "file": "engine/lighting/pe_deferred.js"
+   },
+   {
+    "sys": "lighting.deferred",
+    "fn": "passGBOn",
+    "label": "deferred: solid world writes its layers",
+    "reads": "g",
+    "makes": "",
+    "at": 99.5,
+    "file": "engine/lighting/pe_deferred.js"
+   },
+   {
+    "sys": null,
+    "fn": "passStream",
+    "label": "streamed chunks (ground, rocks, trees)",
+    "reads": "P geoOn fin U VP eye g stride",
+    "makes": "",
+    "at": 100.5,
+    "file": "engine/terrain/stream.js"
+   },
+   {
+    "sys": "lighting.streetLamps",
+    "fn": "passStreetLamps",
+    "label": "street lamps",
+    "reads": "P g geoOn VP U",
+    "makes": "",
+    "at": 100.6,
+    "file": "engine/lighting/street_lamps.js"
+   },
+   {
+    "sys": "vehicles",
+    "fn": "passVehicles",
+    "label": "car",
+    "reads": "P geoOn fin U g",
+    "makes": "",
+    "at": 101,
+    "file": "engine/camera/rigs_system.js"
+   },
+   {
+    "sys": "water.boat",
+    "fn": "passBoat",
+    "label": "boat",
+    "reads": "P geoOn fin U g",
+    "makes": "",
+    "at": 102,
+    "file": "engine/water/sea_boat_system.js"
+   },
+   {
+    "sys": "lighting.deferred",
+    "fn": "passGBOff",
+    "label": "deferred: colour layer only",
+    "reads": "g",
+    "makes": "",
+    "at": 102.5,
+    "file": "engine/lighting/pe_deferred.js"
+   },
+   {
+    "sys": "lighting.deferred",
+    "fn": "passDeferred",
+    "label": "deferred lights",
+    "reads": "P g",
+    "makes": "",
+    "at": 104,
+    "file": "engine/lighting/pe_deferred.js"
+   },
+   {
+    "sys": "living.fauna",
+    "fn": "passFauna",
+    "label": "birds, bats, fish",
+    "reads": "P g geoOn",
+    "makes": "",
+    "at": 105,
+    "file": "engine/living/pe_fauna.js"
+   },
+   {
+    "sys": "lighting.ssao",
+    "fn": "passSsao",
+    "label": "ambient occlusion",
+    "reads": "P g geoOn U",
+    "makes": "",
+    "at": 105.5,
+    "file": "engine/lighting/pe_ssao.js"
+   },
+   {
+    "sys": "lighting.lights",
+    "fn": "passLightSprites",
+    "label": "light glows",
+    "reads": "P g geoOn",
+    "makes": "",
+    "at": 106,
+    "file": "engine/lighting/pe_lights.js"
+   },
+   {
+    "sys": "ai.nav",
+    "fn": "passNav",
+    "label": "navigation debug overlay",
+    "reads": "P g geoOn VP U",
+    "makes": "",
+    "at": 106.5,
+    "file": "engine/nav/ge_nav.js"
+   },
+   {
+    "sys": "water",
+    "fn": "passFalls",
+    "label": "waterfalls",
+    "reads": "P geoOn fin U",
+    "makes": "",
+    "at": 111,
+    "file": "engine/water/falls_system.js"
+   },
+   {
+    "sys": "water.spray",
+    "fn": "passSpray",
+    "label": "spray, under-water particles",
+    "reads": "P fin geoOn",
+    "makes": "",
+    "at": 112,
+    "file": "engine/water/sea_spray.js"
+   },
+   {
+    "sys": "gui",
+    "fn": "passRigStat",
+    "label": null,
+    "reads": "",
+    "makes": "",
+    "at": 165,
+    "file": "engine/camera/rigs_system.js"
+   },
+   {
+    "sys": "renderer.frametime",
+    "fn": "passFrameT1",
+    "label": "frame timer: end",
+    "reads": "",
+    "makes": "",
+    "at": 199,
+    "file": "engine/renderer/pe_frametime.js"
+   },
+   {
+    "sys": "renderer.glstate",
+    "fn": "passTileHints",
+    "label": "tile hints: depth and the deferred layers are not kept",
+    "reads": "g",
+    "makes": "",
+    "at": 995,
+    "file": "engine/renderer/pe_glstate.js"
+   },
+   {
+    "sys": "renderer.overdraw",
+    "fn": "passOverdraw",
+    "label": "overdraw view (debug)",
+    "reads": "out",
+    "makes": "",
+    "at": 997,
+    "file": "engine/renderer/pe_overdraw.js"
+   },
+   {
+    "sys": "renderer.webgpu",
+    "fn": "passWebGPUTest",
+    "label": "WebGPU bridge test (debug)",
+    "reads": "out",
+    "makes": "",
+    "at": 998,
+    "file": "engine/renderer/pe_webgpu.js"
+   },
+   {
+    "sys": "renderer",
+    "fn": "statsEnd",
+    "label": null,
+    "reads": "P0",
+    "makes": "",
+    "at": 1000,
+    "file": "engine/player/play4.js"
+   },
+   {
+    "sys": null,
+    "fn": "passEmOff",
+    "label": "emissive layer: slot off",
+    "reads": "",
+    "makes": "",
+    "at": "at",
+    "file": "engine/renderer/pe_emissive.js"
+   }
+  ]
+ }
+}

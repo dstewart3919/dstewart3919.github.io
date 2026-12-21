@@ -9,7 +9,7 @@
 /* temporal anti-aliasing (v133): a part of the renderer system; its own state (taa, taaJ) lives in the system, everything else is reached through the engine (this.G) */
 Predator.part('renderer',{fields:["taa", "taaJ"],methods:{
   /* the sub-pixel nudge for this.G frame, in clip space (added to the projection's third column) */
-  taaJitter(Pm,w,h){ if(!this.G.taaOn){ this.taaJ=[0,0]; return Pm; } const H=(i,b)=>{ let f=1,r=0; while(i>0){ f/=b; r+=f*(i%b); i=Math.floor(i/b); } return r; }, k=(this.G.frameN|0)%8+1,
+  taaJitter(Pm,w,h){ if(!this.G.taaOn){ this.taaJ=[0,0]; return Pm; } const H=(i,b)=>{ let f=1,r=0; while(i>0){ f/=b; r+=f*(i%b); i=Math.floor(i/b); } return r; }, k=(this.R.core.frameN|0)%8+1,
       jx=(H(k,2)-.5)*2/w, jy=(H(k,3)-.5)*2/h, P=Pm.slice(); P[8]+=jx; P[9]+=jy; this.taaJ=[jx,jy]; return P; },
   taaInit(w,h){ const T=this.taa||(this.taa={});
     if(!T.prog) T.prog=geProgram(T.src=GE_HEAD+`in vec2 vUv; out vec4 o; ${FXR.glsl.cam} uniform sampler2D uCur,uHist,uScene; uniform vec3 uPRo,uPF,uPR,uPU; uniform vec2 uPx; uniform float uBlend;

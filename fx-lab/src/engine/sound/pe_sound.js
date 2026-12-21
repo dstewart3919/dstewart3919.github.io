@@ -15,7 +15,7 @@
    one-shots free themselves when they end. Leaving the engine pauses the mixer. Settings: the Sound group. Which sounds play is sound/pe_sound_world.js.
    ===================================================================== */
 const GE_SND_MAX=32;
-class SoundSystem extends PESystem { static key='sound'; static needs=['events'];
+class SoundSystem extends PESystem { static key='sound'; static needs=['events','terrain'];
   constructor(){ super('sound',{label:'Sound: mixer, listener, sounds in the world',file:'sound/pe_sound.js',groups:['Sound'],isOn:P=>P.sound!==false});
     this.banks=new Map(); this.buf={}; this.ctx=null; this.v=new Map(); this.buses={master:1,effects:1,ambience:1,music:1,voice:1}; this.node={}; this.ears={pos:[0,0,0],forward:[0,0,-1],up:[0,1,0],right:[1,0,0],vel:[0,0,0]};
     this.nextId=1; this.asked=0; this.paused=false; this.lastEye=null; this.t=0; this.err=''; }
@@ -49,7 +49,7 @@ class SoundSystem extends PESystem { static key='sound'; static needs=['events']
   drop(V){ this.v.delete(V.id); try{ V.src&&V.src.disconnect(); V.f&&V.f.disconnect(); V.g&&V.g.disconnect(); V.pn&&V.pn.disconnect(); }catch(e){ } }
   /* one ray from the ears to the sound: the ground (eight height samples along the line) and walls (the spatial index's objects) muffle hard; trunks and bushes a little */
   occlude(V,P){ const G=this.R.engine, e=this.ears.pos, p=V.p; let hard=0, soft=0;
-    if(G.hAt) for(let i=1;i<8;i++){ const k=i/8, x=e[0]+(p[0]-e[0])*k, y=e[1]+(p[1]-e[1])*k, z=e[2]+(p[2]-e[2])*k; if(G.hAt(x,z)>y+.4){ hard=1; break; } }
+    if(G.hAt) for(let i=1;i<8;i++){ const k=i/8, x=e[0]+(p[0]-e[0])*k, y=e[1]+(p[1]-e[1])*k, z=e[2]+(p[2]-e[2])*k; if(this.R.terrain.heightAt(x,z)>y+.4){ hard=1; break; } }
     const SP=this.R.spatial; if(SP&&!hard){ const d=[p[0]-e[0],p[1]-e[1],p[2]-e[2]], L=Math.hypot(...d)||1, dn=d.map(v=>v/L), out=this._ids||(this._ids=new Int32Array(64));
       try{ if(SP.ray('object',e,dn,L,out)>0) hard=.8; soft=Math.min(.6,(SP.ray('trunk',e,dn,L,out)+SP.ray('bush',e,dn,L,out)*.5)*.12); }catch(err){ } }
     V.occ=hard; V.soft=soft; }

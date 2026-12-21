@@ -10,3 +10,5 @@ const geFbm=(x,y,s,o=5)=>{ let a=.5,t=0; for(let i=0;i<o;i++){ t+=a*geVN(x,y,s+i
      with #define GE_NOSPOT etc., so the switched-off code is not in the shader at all (compiled once, on first need);
    - cached uniforms: each program remembers what it was last sent and skips unchanged values, so the shared settings cost one call per
      program per change instead of one per draw. Uniforms that code also sets directly with gl.uniform* are listed in GE_NOCACHE. */
+/* an integer hash of three ints to [0,1) (was in props/ge_props.js; moved here in v183 so systems that use it need only the core) */
+function gpHash3(x,y,z){ let h=Math.imul(x|0,374761393)^Math.imul(y|0,668265263)^Math.imul(z|0,1440662683); h=Math.imul(h^(h>>>13),1274126177); h^=h>>>16; return (h>>>0)/4294967296; }

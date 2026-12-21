@@ -21,7 +21,7 @@
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='182';   /* stamped by tools/release.py */
+const PE_VERSION='183';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -67,7 +67,8 @@ class PECore {
   wire(engine){ const R=this.R={core:this,engine,gl:typeof gl!=='undefined'?gl:null}; for(const s of this.made||[]) R[s.constructor.key||s.name]=s;
     for(const s of this.made||[]){ const P=this.parts&&this.parts[s.name]; if(!P) continue; s.R=R; s.G=engine;
       for(const d of P) this.expose(engine,s,Object.fromEntries((d.fields||[]).map(f=>[f,f])),Object.fromEntries(Object.keys(d.methods).map(m=>[m,m]))); }
-    for(const s of this.made||[]){ for(const n of s.constructor.needs||[]) if(!R[n]) throw new Error('system '+s.name+' needs '+n+', which engine/main.js has not made'); if(s.init) s.init(R); } return R; }
+    if(this.wireHook) this.wireHook(R);   /* v183: interfaces (Predator.iface), owned registrations, the reach check (core/pe_iface.js) */
+    for(const s of this.made||[]){ for(const n of s.constructor.needs||[]) if(!R[n]) throw new Error('system '+s.name+' needs '+n+', which engine/main.js has not made'); this.owner=s; try{ if(s.init) s.init(this.rFor?this.rFor(s,R):R); } finally{ this.owner=null; } } return R; }
   /* a system that keeps its own state: the engine's old names for its fields and methods go on working, read and written through to the system */
   expose(host,sys,fields={},methods={}){ for(const [old,now] of Object.entries(fields)) Object.defineProperty(host,old,{get(){ return sys[now]; },set(v){ sys[now]=v; },configurable:true,enumerable:true});
     for(const [old,now] of Object.entries(methods)) if(!Object.prototype.hasOwnProperty.call(host,old)) host[old]=(...a)=>sys[now](...a); }   /* a forwarder (or a wrapper put round it at load) is already there: keep it */

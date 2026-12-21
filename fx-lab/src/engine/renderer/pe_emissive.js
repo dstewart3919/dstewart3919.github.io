@@ -32,7 +32,7 @@ class EmissiveLayer extends PESystem { static key='emissive'; static needs=[];
     Predator.pass({fn:'passEmClear',sys:this.name,label:'emissive layer: attach and clear',reads:'g fin',makes:'',at:84});
     GameEngine.emissive=this; R.commands.on('emissive',()=>this.report(),'emissive layer: on, size, which draws wrote to it'); GE.emissive=()=>this.report(); }
   /* the layer attached as colour target 3 of the scene buffer and the finish buffer (they share one depth buffer and one size) */
-  clear(X){ const g=X.g||this.G.g, fin=this.G.fin; this.off(); this.draws=0; this.srcs.clear(); if(!this.active||!g){ this.live=false; return; }
+  clear(X){ const g=X.g||X.buf.scene, fin=X.buf.fin; this.off(); this.draws=0; this.srcs.clear(); if(!this.active||!g){ this.live=false; return; }
     const w=g.w, h=g.h; if(!this.T||this.w!==w||this.h!==h){ if(this.T) this.T.dispose(); this.T=geRT(w,h,{fmt:HALF,filter:gl.LINEAR}); this.w=w; this.h=h; this.att.clear(); }
     for(const f of [g,fin]){ if(!f||!f.fb) continue; if(!this.att.has(f.fb)){ gl.bindFramebuffer(gl.FRAMEBUFFER,f.fb); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT3,gl.TEXTURE_2D,this.T.tex,0); this.att.add(f.fb); } }
     if(this.att.size>8){ this.att=new Set([g.fb,fin&&fin.fb].filter(Boolean)); }

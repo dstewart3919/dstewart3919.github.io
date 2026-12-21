@@ -1,5 +1,5 @@
 /* GAME ENGINE 4/5 — plants: meshes, textures, growth queue, sprites, scatter, occlusion and culling. */
-class VegetationSystem extends PESystem { static key='vegetation'; static needs=[];
+class VegetationSystem extends PESystem { static key='vegetation'; static needs=['terrain'];
   constructor(){ super('vegetation',{label:'Vegetation',file:'vegetation/ge_plants.js',groups:['Plants','Plants on the ground']}); this.treeM=null; }
   isOn(P){ return P.plants!==false&&P.onPlants!==false; }
   /* the engine's old names go on working: they read and call through to this system */
@@ -51,7 +51,7 @@ class VegetationSystem extends PESystem { static key='vegetation'; static needs=
     gl.activeTexture(gl.TEXTURE0); gl.bindVertexArray(quadVAO); gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.deleteFramebuffer(fb); gl.deleteRenderbuffer(rb); gl.disable(gl.DEPTH_TEST); gl.clearColor(0,0,0,0); gl.bindTexture(gl.TEXTURE_2D,tex); gl.generateMipmap(gl.TEXTURE_2D);
     va.spr={tex,r,h}; va.draw[3]=[{...this.vegMesh({position:[-1,0,0,1,0,0,1,1,0,-1,1,0],normal:[0,0,1,0,0,1,0,0,1,0,0,1],uv:[0,0,1,0,1,1,0,1],index:[0,1,2,0,2,3]},va.ib[3]),mode:3,tex}]; }
   /* place the grown variants from the plant maps into a uniform grid of 16 x 16 chunks (the spatial partition: one bucket list serves frustum, distance and occlusion tests) */
-  scatter(P){ const sets=this.G.veg.sets; if(!sets.length||this.G.veg.queue.length) return; const N=GE_N, S=this.G.S, cell=S/N, HW=this.G.HW, WD=this.G.WD, PL=this.G.PL, sea=this.G.sea, K=[1.05,.95,.6,.35], thin=[1,1,1,1], sum=[0,0,0,0], capN=[2200,2200,2600,600], V=sets[0].vars.length, cnt=[0,0,0,0,0,0], GM=new Uint8Array(N*N), FM=new Uint8Array(N*N), CH=Array.from({length:256},()=>[]), cap=sets.map(s=>s.vars.map(()=>0));
+  scatter(P){ const sets=this.G.veg.sets; if(!sets.length||this.G.veg.queue.length) return; const N=GE_N, S=this.R.terrain.size, cell=S/N, HW=this.R.terrain.heights, WD=this.G.WD, PL=this.G.PL, sea=this.G.sea, K=[1.05,.95,.6,.35], thin=[1,1,1,1], sum=[0,0,0,0], capN=[2200,2200,2600,600], V=sets[0].vars.length, cnt=[0,0,0,0,0,0], GM=new Uint8Array(N*N), FM=new Uint8Array(N*N), CH=Array.from({length:256},()=>[]), cap=sets.map(s=>s.vars.map(()=>0));
     const put=(k,va,i,j,x,y,z,rot,sc,wind,sz)=>{ const hp=sets[k].vars[va].h; CH[(j>>4)*16+(i>>4)].push(x,y,z,rot,sc,wind,hp*sc,sz,k,va); cap[k][va]++; cnt[k]++; };
     /* Spread: trees follow a flattened version of the density map (thin forests lose less than thick ones gain) and never stand in two neighbouring cells, so the same number of trees covers more land with less crown overlap */
     /* v159: placement. Fixed (the default): every spot comes from a hash of its cell, so a plant that is cut down or destroyed grows back in the same place.
@@ -78,7 +78,7 @@ class VegetationSystem extends PESystem { static key='vegetation'; static needs=
     this.G.veg.ch=CH.map(a=>new Float32Array(a)); this.G.veg.box=box; this.G.veg.occ=new Uint8Array(256); this.G.veg.cnt=cnt; this.G.shDirty=true;
     sets.forEach((s,si)=>s.vars.forEach((va,vi)=>{ va.cap=cap[si][vi]; va.bk.forEach((b,q)=>{ b.arr=new Float32Array(Math.max(1,va.cap)*8); b.n=0; gl.bindBuffer(gl.ARRAY_BUFFER,va.ib[q]); gl.bufferData(gl.ARRAY_BUFFER,b.arr.byteLength,gl.DYNAMIC_DRAW); }); })); }
   /* is a chunk hidden behind terrain? rays from the eye to the top of its box, walked across the height map */
-  vegOcc(eye,b){ const N=GE_N, S=this.G.S, HW=this.G.HW, ty=b[4]+.5, P5=[(b[0]+b[3])/2,(b[2]+b[5])/2,b[0],b[2],b[3],b[2],b[0],b[5],b[3],b[5]];
+  vegOcc(eye,b){ const N=GE_N, S=this.R.terrain.size, HW=this.R.terrain.heights, ty=b[4]+.5, P5=[(b[0]+b[3])/2,(b[2]+b[5])/2,b[0],b[2],b[3],b[2],b[0],b[5],b[3],b[5]];
     for(let q=0;q<10;q+=2){ const dx=P5[q]-eye[0], dz=P5[q+1]-eye[2], dy=ty-eye[1], len=Math.hypot(dx,dz), n=Math.min(64,Math.ceil(len/(S/N*2))); if(n<8) return false; let hit=false;
       for(let k=1;k<n;k++){ const t=k/n; if(t>.88) break; const i=Math.floor(((eye[0]+dx*t)/S+.5)*N), j=Math.floor(((eye[2]+dz*t)/S+.5)*N); const x=eye[0]+dx*t, z=eye[2]+dz*t; if(x>b[0]-3&&x<b[3]+3&&z>b[2]-3&&z<b[5]+3) break;   /* reached the chunk: its own hill does not hide it */
         if(i<0||j<0||i>=N||j>=N) continue; if(HW[j*N+i]>eye[1]+dy*t+1){ hit=true; break; } }
@@ -89,21 +89,21 @@ class VegetationSystem extends PESystem { static key='vegetation'; static needs=
     for(const s of sets) for(const va of s.vars) for(const k of va.bk) k.n=0;
     for(let c=0;c<256;c++){ const a=V.ch[c]; if(!a.length) continue; const B=V.box[c], cx=Math.max(B[0],Math.min(eye[0],B[3]))-eye[0], cy=Math.max(B[1],Math.min(eye[1],B[4]))-eye[1], cz=Math.max(B[2],Math.min(eye[2],B[5]))-eye[2], cd=Math.hypot(cx,cy,cz);
       let vis=true; if(F.frustum&&(this.G.bk?!this.G.bk.vis[c]:!FXR.boxVisible(pl,B,[B[3],B[4],B[5]]))){ vis=false; st.chFr++; }
-      else if(F.occl){ if((c+this.G.frameN)%3===0) V.occ[c]=this.vegOcc(eye,B)?1:0; if(V.occ[c]){ vis=false; st.chOcc++; } }
+      else if(F.occl){ if((c+this.R.core.frameN)%3===0) V.occ[c]=this.vegOcc(eye,B)?1:0; if(V.occ[c]){ vis=false; st.chOcc++; } }
       const shIn=cd<shD; if(vis) st.chVis++; if(!vis&&!shIn){ st.culled+=a.length/10; continue; }
       for(let q=0;q<a.length;q+=10){ const k=a[q+8], va=sets[k].vars[a[q+9]], d=Math.hypot(a[q]-eye[0],a[q+1]-eye[1],a[q+2]-eye[2]);
         if(vis&&d<maxD[k]){ const fd=maxD[k]>1e8?1:Math.min(1,(maxD[k]-d)/(maxD[k]*.2)), li=d<lodD[k]?0:(k<3&&va.spr&&d>sprD[k])?3:1, bk=va.bk[li], o=bk.n*8, A=bk.arr; A[o]=a[q]; A[o+1]=a[q+1]; A[o+2]=a[q+2]; A[o+3]=a[q+3]; A[o+4]=a[q+4]*fd; A[o+5]=a[q+5]; A[o+6]=a[q+6]*fd; A[o+7]=a[q+7]; bk.n++; if(li===0) st.near++; else if(li===3) st.spr++; else st.far++; } else st.culled++;
         if(shIn&&sets[k].shadow&&d<shD&&d<maxD[k]&&d<Math.max(220,(sprD[k]||1e9)*1.4)){ const bk=va.bk[2], o=bk.n*8, A=bk.arr; for(let m=0;m<8;m++) A[o+m]=a[q+m]; bk.n++; st.sh++; } } }
     /* near field: blades of grass and flowers are placed on the fly in a disc round the camera, from the ground-plant map */
-    if(V.gm&&sets[5]&&!(typeof GrassGPU!=='undefined'&&GrassGPU.take(P,eye,VP,F))){ const N=GE_N, S=this.G.S, cell=S/N, R=F.cull?P.grassRange*(.5+.5*b):P.grassRange;
-      if(eye[1]-this.G.hAt(eye[0],eye[2])<R*1.3){ const ci=Math.floor((eye[0]/S+.5)*N), cj=Math.floor((eye[2]/S+.5)*N), rc=Math.ceil(R/cell), f=this.G.cam.f, nG=P.grassClumps, Vn=sets[4].vars.length, ka=clamp(cell*cell/2.7,1,6);   /* clumps per cell follow the cell's area, so a bigger world keeps the same meadow */
+    if(V.gm&&sets[5]&&!(typeof GrassGPU!=='undefined'&&GrassGPU.take(P,eye,VP,F))){ const N=GE_N, S=this.R.terrain.size, cell=S/N, R=F.cull?P.grassRange*(.5+.5*b):P.grassRange;
+      if(eye[1]-this.R.terrain.heightAt(eye[0],eye[2])<R*1.3){ const ci=Math.floor((eye[0]/S+.5)*N), cj=Math.floor((eye[2]/S+.5)*N), rc=Math.ceil(R/cell), f=this.G.cam.f, nG=P.grassClumps, Vn=sets[4].vars.length, ka=clamp(cell*cell/2.7,1,6);   /* clumps per cell follow the cell's area, so a bigger world keeps the same meadow */
         const add=(k,i,j,q,x0,z0,fd,s0,s1,li)=>{ const va=sets[k].vars[Math.min(Vn-1,Math.floor(geH(i,j,300+q+k)*Vn))], bk=va.bk[li]; if((bk.n+1)*8>bk.arr.length) return; const sz=geH(i,j,310+q+k), x=x0+(geH(i,j,320+q+k)-.5)*cell, z=z0+(geH(i,j,330+q+k)-.5)*cell, sc=(s0+s1*sz)*P.plantScale*fd, o=bk.n*8, A=bk.arr;
-          A[o]=x; A[o+1]=this.G.hAt(x,z)-.03; A[o+2]=z; A[o+3]=sz*6.28; A[o+4]=sc; A[o+5]=1.5; A[o+6]=va.h*sc; A[o+7]=sz; bk.n++; if(li) st.far++; else st.near++; };
+          A[o]=x; A[o+1]=this.R.terrain.heightAt(x,z)-.03; A[o+2]=z; A[o+3]=sz*6.28; A[o+4]=sc; A[o+5]=1.5; A[o+6]=va.h*sc; A[o+7]=sz; bk.n++; if(li) st.far++; else st.near++; };
         for(let j=Math.max(2,cj-rc);j<=Math.min(N-3,cj+rc);j++) for(let i=Math.max(2,ci-rc);i<=Math.min(N-3,ci+rc);i++){ const c=j*N+i, gd=V.gm[c], fl=V.fm[c]; if(!gd&&!fl) continue; if((this.G.ID&&this.G.ID[c]===17)||(this.treeM&&this.treeM[c])) continue;   /* none on the road surface or at a tree's foot */
-          const x0=((i+.5)/N-.5)*S, z0=((j+.5)/N-.5)*S, dx=x0-eye[0], dz=z0-eye[2], d=Math.hypot(dx,this.G.HW[c]-eye[1],dz); if(d>R||dx*f[0]+dz*f[2]<-6) continue; const fd=Math.min(1,(R-d)/(R*.3)), close=d<R*.2, kd=close?4:Math.max(.3,1-(d-R*.2)/(R*.8)*.7), nf0=nG*ka*kd*gd/255, n=Math.floor(nf0)+(geH(i,j,402)<nf0%1?1:0), wb=close?1:Math.min(1.25,1/Math.sqrt(kd));   /* thick close to the camera with the detailed mesh; further out fewer clumps, a little larger, so the meadow still reads as full */
+          const x0=((i+.5)/N-.5)*S, z0=((j+.5)/N-.5)*S, dx=x0-eye[0], dz=z0-eye[2], d=Math.hypot(dx,this.R.terrain.heights[c]-eye[1],dz); if(d>R||dx*f[0]+dz*f[2]<-6) continue; const fd=Math.min(1,(R-d)/(R*.3)), close=d<R*.2, kd=close?4:Math.max(.3,1-(d-R*.2)/(R*.8)*.7), nf0=nG*ka*kd*gd/255, n=Math.floor(nf0)+(geH(i,j,402)<nf0%1?1:0), wb=close?1:Math.min(1.25,1/Math.sqrt(kd));   /* thick close to the camera with the detailed mesh; further out fewer clumps, a little larger, so the meadow still reads as full */
           for(let q=0;q<n;q++) add(4,i,j,q,x0,z0,fd*wb,1.3,.9,close?0:1); if(fl){ const ef=fl/255*.6*P.flowerDensity*ka, nf=Math.floor(ef)+(geH(i,j,400)<ef%1?1:0); for(let q=0;q<nf;q++) add(5,i,j,40+q,x0,z0,fd,1.4,.9,close?0:1); } } } }
     for(const s of sets) for(const va of s.vars) va.bk.forEach((k,q)=>{ if(k.n){ gl.bindBuffer(gl.ARRAY_BUFFER,va.ib[q]); gl.bufferSubData(gl.ARRAY_BUFFER,0,k.arr,0,k.n*8); } });
-    if(F.auto&&F.occl){ F.occLow=st.chOcc?0:F.occLow+1; if(F.occLow>90){ F.occOff=this.G.frameN+240; F.occLow=0; } } }
+    if(F.auto&&F.occl){ F.occLow=st.chOcc?0:F.occLow+1; if(F.occLow>90){ F.occOff=this.R.core.frameN+240; F.occLow=0; } } }
 }
 Predator.forward('vegetation',{"vegMesh": "vegMesh", "vegTex": "vegTex", "vegPlan": "vegPlan", "vegGrow": "vegGrow", "vegSprite": "vegSprite", "scatter": "scatter", "vegOcc": "vegOcc", "vegCull": "vegCull"});   /* the engine's old method names, usable from load (see Predator.forward) */
 /* vegetation's update steps: upload the plant maps and plan the plant types when they changed; place the plants when placing is due.

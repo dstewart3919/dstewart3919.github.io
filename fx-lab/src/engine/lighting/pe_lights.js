@@ -27,7 +27,7 @@ const GEL_SPR_VS=`#version 300 es
   void main(){ int v=gl_VertexID; vec2 q=vec2(v==1||v==4||v==5?1.:-1.,v==2||v==3||v==5?1.:-1.); vQ=q; vC=aC.rgb; vec3 w=aP.xyz+(uCR*q.x+uCU*q.y)*aP.w; vW=w; gl_Position=uVP*vec4(geBend(w),1.); }`;
 const GEL_SPR_FS=()=>GE_HEAD+`in vec2 vQ; in vec3 vC; in vec3 vW; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_EMIT_GLSL}
   void main(){ float r2=dot(vQ,vQ); if(r2>1.) discard; float k=exp(-r2*5.)+.25*exp(-r2*1.6); float dist=length(vW-uEye); o0=vec4(vC*k*uExp*exp(-uFog*dist),1.); geEm(o0.rgb,1.); }`;
-class LightManager extends PESystem { static key='lights'; static needs=[];
+class LightManager extends PESystem { static key='lights'; static needs=['terrain','water'];
   constructor(){ super('lighting.lights',{label:'Light manager: point and spot lights, glows',file:'lighting/pe_lights.js',groups:['Light shafts and spot lights'],isOn:P=>P.lamps!==false});
     this.by=new Map(); this.kept=new Set(); this.statics=new Map(); this.P=null; this.arr=new Float32Array(GE_LAMP_MAX*12); this.n=0; this.cand=0; this.sprN=0; this.spr=null; this.prog=null; this.failed=''; this.test=[]; }
   init(R){ this.R=R; const S=this; Predator.uniforms(this.name,2,X=>this.u(R.engine,X.P)); Predator.flag(this.name,U=>U.uLampN&&U.uLampN.i>0?'':'NOLAMP');
@@ -47,8 +47,8 @@ class LightManager extends PESystem { static key='lights'; static needs=[];
   live(l){ return this.bakeOf(l)!=='baked'; }   /* drawn in real time (forward slots, clusters, deferred) */
   both(l){ return this.bakeOf(l)==='both'; }
   testLights(n,mode){ for(const h of this.test) h.remove(); this.test=[]; const G=this.R.engine, e=G.eye||[0,0,0], bake=/^(baked|both|realtime)$/.test(mode)?mode:'realtime';
-    for(let i=0;i<n;i++){ const a=i*2.39996, r=6+Math.sqrt(i)*7, x=e[0]+Math.cos(a)*r, z=e[2]+Math.sin(a)*r, h=G.hAt?G.hAt(x,z):0, hue=(i*.137)%1, c=[0,1,2].map(j=>.5+.5*Math.cos(6.2832*(hue+j/3)));
-      this.test.push(this.add({p:[x,Math.max(h,G.baseWater?0:-1e9)+1.2,z],c:c.map(v=>v*40),r:10,sprite:.6,bake})); }
+    for(let i=0;i<n;i++){ const a=i*2.39996, r=6+Math.sqrt(i)*7, x=e[0]+Math.cos(a)*r, z=e[2]+Math.sin(a)*r, h=G.hAt?this.R.terrain.heightAt(x,z):0, hue=(i*.137)%1, c=[0,1,2].map(j=>.5+.5*Math.cos(6.2832*(hue+j/3)));
+      this.test.push(this.add({p:[x,Math.max(h,this.R.water.seaBase?0:-1e9)+1.2,z],c:c.map(v=>v*40),r:10,sprite:.6,bake})); }
     return {made:n,mode:bake}; }
   /* the lights the systems here give each frame (a system can also call put() or add() itself) */
   gather(G,P){ this.P=P; const dark=Math.max(0,Math.min(1,(.18-(G.sunEl??1))/.22)), k=P.lampPower??1, t=G.time||0;

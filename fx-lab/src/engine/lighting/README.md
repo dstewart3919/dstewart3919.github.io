@@ -66,7 +66,7 @@ lighting: the part of  that belongs to this system
 - `report()` 
 - `line()` 
 
-## `ge_probes.js` (23 KB)
+## `ge_probes.js` (24 KB)
 lighting: the part of  that belongs to this system
 
 - `constructor()` 

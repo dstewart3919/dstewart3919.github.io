@@ -43,7 +43,7 @@ function geAnimTestGLB(){ const bin=[], views=[], accs=[]; let len=0;
   const out=new Uint8Array(12+8+js.length+8+len), dv=new DataView(out.buffer); dv.setUint32(0,0x46546C67,true); dv.setUint32(4,2,true); dv.setUint32(8,out.length,true);
   dv.setUint32(12,js.length,true); dv.setUint32(16,0x4E4F534A,true); out.set(js,20); const o=20+js.length; dv.setUint32(o,len,true); dv.setUint32(o+4,0x004E4942,true); let q=o+8; for(const b of bin){ out.set(b,q); q+=b.byteLength; }
   return out.buffer; }
-class AnimTestSystem extends PESystem { static key='animTest'; static needs=['anim','models'];
+class AnimTestSystem extends PESystem { static key='animTest'; static needs=['anim','models','terrain'];
   constructor(){ super('models.animtest',{label:'Animation test: the built-in glTF, the car and the boat playing their clips',file:'models/anim_test.js',groups:['Resources']}); this.on=false; this.models=[]; this.cycle=true; this.calls=0; this.msg=''; }
   init(R){ this.R=R; this.G=R.engine; const S=this;
     R.commands.on('animtest',a=>this.cmd(a),'animtest [on|off|test|car|boat|cycle|at <x> <z>|play <clip> [fade]]: put models that play their glTF clips in front of the camera'); GE.animTest=a=>this.cmd(a);
@@ -56,8 +56,8 @@ class AnimTestSystem extends PESystem { static key='animTest'; static needs=['an
     if(w[0]==='at'){ this.anchor={x:+w[1]||0,z:+w[2]||0}; w[0]='on'; }   /* animtest at x z: stand there instead of in front of the camera */
     this.on=true; const want=w[0]==='on'?['test','car']:[w[0]]; for(const k of want) this.add(k); return this.report(); }
   /* where to stand: on the ground in front of the camera, side by side */
-  spot(k){ if(this.anchor){ const A=this.anchor, off={test:-2.5,car:2.5,boat:9}[k]??0, x=A.x+off, z=A.z, G=this.G; return {x,z,y:Math.max(G.hAt?G.hAt(x,z):0,0),yaw:0,dist:0}; }
-    const G=this.G, e=G.eye||[0,20,0], f=G.cam&&G.cam.f||[0,0,1], L=Math.hypot(f[0],f[2])||1, fx=f[0]/L, fz=f[2]/L, off={test:-3,car:3,boat:9}[k]??0, h=(x,z)=>G.hAt?G.hAt(x,z):0;
+  spot(k){ if(this.anchor){ const A=this.anchor, off={test:-2.5,car:2.5,boat:9}[k]??0, x=A.x+off, z=A.z, G=this.G; return {x,z,y:Math.max(G.hAt?this.R.terrain.heightAt(x,z):0,0),yaw:0,dist:0}; }
+    const G=this.G, e=G.eye||[0,20,0], f=G.cam&&G.cam.f||[0,0,1], L=Math.hypot(f[0],f[2])||1, fx=f[0]/L, fz=f[2]/L, off={test:-3,car:3,boat:9}[k]??0, h=(x,z)=>G.hAt?this.R.terrain.heightAt(x,z):0;
     let dist=k==='boat'?22:13; if(k!=='boat') for(let d=dist;d<90;d+=4){ const x=e[0]+fx*d, z=e[2]+fz*d; if(h(x,z)>.5){ dist=d; break; } }   /* the first dry ground ahead (the boat stays on the water) */
     if(this.models.length&&k!=='boat') dist=this.models[0].dist||dist;   /* side by side with the first one */
     const x=e[0]+fx*dist-fz*off, z=e[2]+fz*dist+fx*off; return {x,z,y:Math.max(h(x,z),0),yaw:Math.atan2(-fx,-fz),dist}; }

@@ -28,7 +28,8 @@ nav: the part of  that belongs to this system
 - `pull(cells)` 
 - `follow(P)` 
 - `mapTex()` 
-- `vao(D,key,pos,col,idx)` 
+- `disposeGL()` 
+- `vao(D,key,pos,col,idx)` — dispose (reload): the debug overlay's texture and meshes
 - `mapMesh()` 
 - `pathMesh()` 
 - `draw(G,X)` 

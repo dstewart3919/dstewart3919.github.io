@@ -177,3 +177,8 @@ terrain: the part of new_effects67.js that belongs to this system
 - `bucketsBuild()` 
 - `bucketsVis(pl,slot)` 
 - `cellAt(x,z)` 
+
+## `terrain_iface.js` (1 KB)
+terrain: the part of  that belongs to this system
+
+- `heightAt(x,z)` 
