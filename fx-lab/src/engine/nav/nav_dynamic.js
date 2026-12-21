@@ -13,7 +13,7 @@
    Cost: a few hundred small disks a few times a second; the overlay texture is redrawn only when it is shown.
    Report line: NavDyn.line(). Command: navdyn.
    ===================================================================== */
-class NavDynamicSystem extends PESystem { static key='navDyn'; static needs=['nav'];
+class NavDynamicSystem extends PESystem { static key='navDyn'; static needs=['nav','terrain'];
   constructor(){ super('ai.navDyn',{label:'Navigation: moving obstacles as temporary cells',file:'nav/nav_dynamic.js',groups:['Navigation']});
     this.cells=[]; this.cost=[]; this.type=[]; this.g=null; this.mark=null; this.gen=1; this.t=0; this.stat={movers:0,cells:0,ms:0,updates:0,replans:0,byKind:{}}; }
   init(R){ this.R=R; this.G=R.engine; const N=R.nav; this.N=N; N.dynClear=()=>this.clear();
@@ -29,10 +29,10 @@ class NavDynamicSystem extends PESystem { static key='navDyn'; static needs=['na
     if(!this.on(P)){ if(this.cells.length){ this.clear(); N.dbg.dirty=true; } return; }
     if(this.t<1/Math.max(.5,P.navDynHz??4)) return; this.t=0; const t0=performance.now();
     const had=this.clear(); this.g=g; if(!this.mark||this.mark.length!==g.type.length) this.mark=new Uint32Array(g.type.length);
-    const by={}, clr=P.navClear??.35, G=this.G, H=v=>G.hAt(v[0],v[2]); let movers=0;
+    const by={}, clr=P.navClear??.35, G=this.G, H=v=>this.R.terrain.heightAt(v[0],v[2]); let movers=0;
     const stamp=(kind,x,z,r,add)=>{ movers++; by[kind]=(by[kind]||0)+1; this.disk(x,z,r,add,clr); };
-    const Rk=this.R.rocks; if(Rk&&Rk.pieces) for(const p of Rk.pieces){ if(p.collide===false) continue; const b=p.body, r=b._r||b.req||.2; if(b.pos[1]-r>G.hAt(b.pos[0],b.pos[2])+1.8) continue; stamp('piece',b.pos[0],b.pos[2],r,r<.35?.6:0); }
-    const O=G.ob; if(O&&O.list) for(const o of O.list){ if(o.static!==false||o.collide===false) continue; const c=o.c, hr=o.k===0?o.s:o.k===1?Math.hypot(o.h[0],o.h[2]):o.s+(o.r||0), gy=G.hAt(c[0],c[2]);
+    const Rk=this.R.rocks; if(Rk&&Rk.pieces) for(const p of Rk.pieces){ if(p.collide===false) continue; const b=p.body, r=b._r||b.req||.2; if(b.pos[1]-r>this.R.terrain.heightAt(b.pos[0],b.pos[2])+1.8) continue; stamp('piece',b.pos[0],b.pos[2],r,r<.35?.6:0); }
+    const O=G.ob; if(O&&O.list) for(const o of O.list){ if(o.static!==false||o.collide===false) continue; const c=o.c, hr=o.k===0?o.s:o.k===1?Math.hypot(o.h[0],o.h[2]):o.s+(o.r||0), gy=this.R.terrain.heightAt(c[0],c[2]);
       if(c[1]-o.br<gy+1.8&&c[1]+o.br>gy-.5&&hr<60) stamp('object',c[0],c[2],hr,0); }
     const Car=this.R.vehicles; if(Car&&Car.on&&Car.sim&&Car.sim.pos&&P.navDynCar!==false){ const c=Car.sim.pos; if(Math.abs(c[1]-H(c))<3) stamp('car',c[0],c[2],2.3,0); }
     for(const f of GameEngine.navMovers){ let L=null; try{ L=f(P); }catch(e){} if(L) for(const m of L) if(m&&isFinite(m.x)) stamp(m.kind||'other',m.x,m.z,m.r||.5,m.add||0); }
@@ -40,7 +40,7 @@ class NavDynamicSystem extends PESystem { static key='navDyn'; static needs=['na
     if(N.walk&&this.cells.length) this.replan(P);
     Object.assign(this.stat,{movers,cells:this.cells.length,ms:+(performance.now()-t0).toFixed(2),updates:this.stat.updates+1,byKind:by}); }
   /* one obstacle: cells whose centre is within its radius plus the clearance; a thing smaller than a cell adds cost to its own cell */
-  disk(x,z,r,add,clr){ const N=this.N, g=N.g, n=g.n, cs=g.cs, Hh=this.G.S/2, R=r+clr, a0=Math.max(1,Math.floor((x-R+Hh)/cs)), a1=Math.min(n-2,Math.floor((x+R+Hh)/cs)), b0=Math.max(1,Math.floor((z-R+Hh)/cs)), b1=Math.min(n-2,Math.floor((z+R+Hh)/cs));
+  disk(x,z,r,add,clr){ const N=this.N, g=N.g, n=g.n, cs=g.cs, Hh=this.R.terrain.size/2, R=r+clr, a0=Math.max(1,Math.floor((x-R+Hh)/cs)), a1=Math.min(n-2,Math.floor((x+R+Hh)/cs)), b0=Math.max(1,Math.floor((z-R+Hh)/cs)), b1=Math.min(n-2,Math.floor((z+R+Hh)/cs));
     let hit=false; for(let b=b0;b<=b1;b++) for(let a=a0;a<=a1;a++){ const cx=(a+.5)*cs-Hh, cz=(b+.5)*cs-Hh; if(Math.hypot(cx-x,cz-z)>=R) continue; this.take(b*n+a,add); hit=true; }
     if(!hit){ const a=Math.floor((x+Hh)/cs), b=Math.floor((z+Hh)/cs); if(a>0&&b>0&&a<n-1&&b<n-1) this.take(b*n+a,add>0?add:.8); } }
   take(c,add){ const g=this.N.g, t=g.type[c]; if(t>=GE_NAV_T.water&&t!==GE_NAV_T.blocked) return; if(t===GE_NAV_T.blocked&&this.mark[c]!==this.gen) return;   /* only open cells, or ones taken this update */

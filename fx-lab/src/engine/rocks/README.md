@@ -6,7 +6,7 @@ Predator Engine system folder. Files in build order (engine/manifest.json). Gene
 rocks: the part of  that belongs to this system
 
 
-## `ge_rocks.js` (25 KB)
+## `ge_rocks.js` (26 KB)
 rocks: the part of  that belongs to this system
 
 - `constructor()` 
@@ -15,6 +15,7 @@ rocks: the part of  that belongs to this system
 - `signature(P)` 
 - `mesh(pos,nor,col,idx)` 
 - `free(m)` 
+- `disposeGL()` 
 - `merge(recs,P,cnt)` 
 - `build(P)` 
 - `collideSphere(x,y,z,rad,N)` 

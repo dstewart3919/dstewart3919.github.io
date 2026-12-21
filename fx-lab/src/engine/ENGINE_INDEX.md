@@ -189,7 +189,7 @@ water: the part of  that belongs to this system
 Top-level names: `GE_WAKE`, `GE_WVS`
 
 
-## `engine/core/pe_core.js` — 13 KB
+## `engine/core/pe_core.js` — 14 KB
 core: systems (PESystem), the step list, the job list, the pass list, busy / fresh / keep, report
 
 Top-level names: `PE_VERSION`, `Predator`
@@ -224,6 +224,22 @@ Top-level names: `PE_VERSION`, `Predator`
 - `renderGpu(host,X)` — v178: two engines, one world. In WebGPU mode (the tab Game Engine (WebGPU), PE_API 'gpu') the shared frameSetu
 - `render(host,X)` 
 - `report(P)` 
+
+## `engine/core/pe_iface.js` — 16 KB
+core: the part of  that belongs to this system
+
+Top-level names: `PE_CHECK`
+
+- `for(const {key,def} of this.ifaces||[])` — ---------- wire: interfaces on, registrations tracked, the reach check (called by Predator.wire before any ini
+- `if(!this._tracked)` — registrations noted against the system whose init (or reload) is running
+- `if(R.commands)` 
+- `if(typeof GE!=='undefined')` 
+- `for(const s of this.made||[])` — what each system states and (check on) what it touched
+- `for(const r of s._regs||[])` — ---------- dispose: everything a system signed in, out again ----------
+- `for(let i=0;i<files.length;i++)` — the file field names the files from the engine folder (rocks/ge_rocks.js) or only by name (pe_spatial.js): the
+- `for(const f of files)` 
+- `catch(e)` 
+- `for(const list of ['steps','jobs','passes'])` 
 
 ## `engine/core/pe_workers.js` — 7 KB
 core: the part of  that belongs to this system
@@ -511,7 +527,7 @@ input: the part of ge_render.js that belongs to this system
 - `pointer(e,P)` — the engine's old names go on working: they read and call through to this system
 - `pointerUp()` 
 
-## `engine/core/render.js` — 5 KB
+## `engine/core/render.js` — 6 KB
 core: the part of ge_render.js that belongs to this system
 
 - `sized(w,h)` 
@@ -893,7 +909,7 @@ rocks: the part of  that belongs to this system
 Top-level names: `ATLAS_PAD`, `B`, `BUSH_DEFAULTS`, `BUSH_PRESETS`, `CRYSTAL_FORMS`, `DIRS`, `FACES`, `GEM_CUTS`, `R`, `RockGen`, `STRIDE`, `TR`, `TREE_PRESETS`, `TRI`, `TYPES`, `WIND_ENCODING`
 
 
-## `engine/rocks/ge_rocks.js` — 25 KB
+## `engine/rocks/ge_rocks.js` — 26 KB
 rocks: the part of  that belongs to this system
 
 Top-level names: `GE_ROCK_COL`, `GE_ROCK_I`, `GE_ROCK_MIX`, `GE_ROCK_RULE`, `GE_ROCK_VS`
@@ -904,6 +920,7 @@ Top-level names: `GE_ROCK_COL`, `GE_ROCK_I`, `GE_ROCK_MIX`, `GE_ROCK_RULE`, `GE_
 - `signature(P)` 
 - `mesh(pos,nor,col,idx)` 
 - `free(m)` 
+- `disposeGL()` 
 - `merge(recs,P,cnt)` 
 - `build(P)` 
 - `collideSphere(x,y,z,rad,N)` 
@@ -1206,7 +1223,8 @@ Top-level names: `GE_NAV_COL`, `GE_NAV_FS`, `GE_NAV_T`, `GE_NAV_VS`
 - `pull(cells)` 
 - `follow(P)` 
 - `mapTex()` 
-- `vao(D,key,pos,col,idx)` 
+- `disposeGL()` 
+- `vao(D,key,pos,col,idx)` — dispose (reload): the debug overlay's texture and meshes
 - `mapMesh()` 
 - `pathMesh()` 
 - `draw(G,X)` 
@@ -1248,7 +1266,7 @@ Top-level names: `GE_HZ_DIRS`, `GE_HZ_MODES`
 - `report()` 
 - `line()` 
 
-## `engine/lighting/ge_probes.js` — 23 KB
+## `engine/lighting/ge_probes.js` — 24 KB
 lighting: the part of  that belongs to this system
 
 Top-level names: `GE_LP_ALB`, `GE_LP_INDOOR`, `GE_LP_M`, `GE_LP_MODES`, `GE_LP_OFF`, `GE_LP_SKY`
@@ -1742,7 +1760,7 @@ water: the part of  that belongs to this system
 Top-level names: `GF_NOISE`, `GF_PART_VS`, `GF_SHEET_VS`, `GF_STYLES`
 
 
-## `engine/water/falls_system.js` — 15 KB
+## `engine/water/falls_system.js` — 16 KB
 water: the part of  that belongs to this system
 
 - `fallsFind(P)` 
@@ -2347,6 +2365,15 @@ core: the part of  that belongs to this system
 - `list(words)` 
 - `parse(line)` 
 - `report()` 
+
+## `engine/terrain/terrain_iface.js` — 1 KB
+terrain: the part of  that belongs to this system
+
+- `heightAt(x,z)` 
+
+## `engine/water/water_iface.js` — 0 KB
+water: the part of  that belongs to this system
+
 
 ## `engine/main.js` — 11 KB
 the one place systems are made and wired: make every system, then init(R) each with references to the others

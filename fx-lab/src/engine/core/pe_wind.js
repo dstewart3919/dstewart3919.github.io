@@ -10,7 +10,7 @@
      plants, sea and foam: their wind strength (wk) now carries the gusts
    Left for later: a moving gust map (gusts that differ place to place) and a wind-map skin on the globe.
    ===================================================================== */
-class WindField extends PESystem { static key='wind'; static needs=[];
+class WindField extends PESystem { static key='wind'; static needs=[]; static persist=['cloudX'];   /* the clouds' drift is kept across reload */
   constructor(){ super('core.wind',{label:'One global wind: direction, speed and gusts, read by clouds, weather, sea and plants',file:'core/pe_wind.js',groups:['Ocean']}); this.now={deg:40,speed:14,base:14,gust:1,x:1,z:0}; this.cloudX=0; }
   init(R){ const S=this; this.R=R;
     Predator.step('core.wind','global wind: direction, speed, gusts, cloud drift',function(dt,t,P){ S.tick(Math.min(dt||0,.1),R.engine.time||0,P); },6);

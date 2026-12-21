@@ -516,7 +516,7 @@ void main(){
 /* the particle pool's side by tier (the demo's quality levels: low 96, medium 128, high 192, ultra 256) */
 const SEAS_W={'Extra Low':96,'Low':96,'Medium':128,'High':192,'Extra High':256,'Super':256};
 class SeaSpray extends PESystem {
-  static key='spray'; static needs=['sea','boat','wake','ocean','tiers'];
+  static key='spray'; static needs=['sea','boat','wake','ocean','tiers','water'];
   constructor(){ super('water.spray',{label:'Water: spray and under-water particles',file:'sea_spray.js',groups:['Ocean'],isOn:P=>P.spray!==false});
     Object.assign(this,{S:null,p:null,failed:'',live:-1e9,time:0,frame:0,bursts:[],rockCdf:new Float32Array(28),rockR:new Float32Array(112).fill(.95),burstA:new Float32Array(16),burstB:new Float32Array(16),
       splashU:[0,0,.9],slamAt:-9,diveT:-99,divePos:[0,0,0],diveFwd:[0,0,1],diveRight:[1,0,0],wasUnder:false,drawn:0,zero:null}); }
@@ -564,7 +564,7 @@ class SeaSpray extends PESystem {
   flat(P){ if(!this.flatT){ const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY,t); gl.texImage3D(gl.TEXTURE_2D_ARRAY,0,gl.RGBA8,1,1,6,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(24));
       for(const k of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D_ARRAY,k,gl.NEAREST); this.flatT=t; }
     const F=this.flatO||(this.flatO={N:1,cur:0,disp:[this.flatT,this.flatT],deriv:this.flatT,SP:{B:0,foamC:[[0],[0],[0]],U:5}}); F.SP.U=P.windSpeed??5; F.SP.Hs=(P.waveH??.3)*(P.windSpeed??10)/10*2.5; return F; }   /* a wave height for the rock splashes, from the analytic sea's own */
-  sea(P){ const O=this.R.sea.sim; return P.seaModel===GE_SEAS[1]?(O&&O.SP?O:null):(this.R.engine.baseWater?this.flat(P):null); }
+  sea(P){ const O=this.R.sea.sim; return P.seaModel===GE_SEAS[1]?(O&&O.SP?O:null):(this.R.water.seaBase?this.flat(P):null); }
   step(dt,P){ const O=this.O=this.sea(P);
     if(!O||P.spray===false||!EXT_CBF||this.failed){ if(this.S&&P.spray===false) this.free(); return; }
     const G=this.R.engine, SP=O.SP, B=this.R.boat, on=!!(B.on&&B.ready); this.time+=dt; this.frame++;

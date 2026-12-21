@@ -2,12 +2,12 @@
 Predator.part('water',{fields:["wvG"],methods:{
   /* the sea's height at x,z for the physics (shots float, the player swims and bobs, cameras clear the waves): the analytic waves directly, or for the FFT ocean a 64 m
      patch round the player read back from the GPU a frame later; faded out in the shallows as the water shader fades the waves */
-  seaWave(x,z){ const P=this.G.curP; if(!P||P.waveFloat===false) return 0; const d=-this.G.hAt(x,z); if(d<=.3) return 0; const k=d>=4?1:(t=>t*t*(3-2*t))((d-.3)/3.7);
+  seaWave(x,z){ const P=this.G.curP; if(!P||P.waveFloat===false) return 0; const d=-this.R.terrain.heightAt(x,z); if(d<=.3) return 0; const k=d>=4?1:(t=>t*t*(3-2*t))((d-.3)/3.7);
     if(P.seaModel===GE_SEAS[1]){ const W=this.wvG; if(!W||!W.ok) return 0; const u=(x-W.x0)/W.cs, v=(z-W.z0)/W.cs, n=W.n; if(!(u>=0&&v>=0&&u<n-1&&v<n-1)) return 0;
       const i=Math.floor(u), j=Math.floor(v), fu=u-i, fv=v-j, h=W.h, a=h[(j*n+i)*4], b=h[(j*n+i+1)*4], c=h[((j+1)*n+i)*4], e=h[((j+1)*n+i+1)*4]; return (a+(b-a)*fu+(c-a)*fv+(a-b-c+e)*fu*fv)*k; }
     /* the analytic sea as the mesh draws it: the waves at its vertices (ocean cells, faded with depth as the vertex shader fades them), blended across the cell */
-    const N=GE_N, cs=this.G.S/N, st=this.G.wStride||1, u=(x+this.G.S*.5)/cs-.5, v=(z+this.G.S*.5)/cs-.5, i0=Math.floor(u/st)*st, j0=Math.floor(v/st)*st, fu=clamp((u-i0)/st,0,1), fv=clamp((v-j0)/st,0,1), WD=this.WD, t=this.G.time||0;
-    const vert=(i,j)=>{ i=clamp(i,0,N-1); j=clamp(j,0,N-1); const c=j*N+i; if(!this.G.OC[c]) return 0; const dd=WD?WD[c*4]:4, kk=dd<=.3?0:dd>=4?1:(q=>q*q*(3-2*q))((dd-.3)/3.7); return kk?this.G.waveJS((i+.5)*cs-this.G.S*.5,(j+.5)*cs-this.G.S*.5,P,t)*kk:0; };
+    const N=GE_N, cs=this.R.terrain.size/N, st=this.G.wStride||1, u=(x+this.R.terrain.size*.5)/cs-.5, v=(z+this.R.terrain.size*.5)/cs-.5, i0=Math.floor(u/st)*st, j0=Math.floor(v/st)*st, fu=clamp((u-i0)/st,0,1), fv=clamp((v-j0)/st,0,1), WD=this.WD, t=this.R.core.time||0;
+    const vert=(i,j)=>{ i=clamp(i,0,N-1); j=clamp(j,0,N-1); const c=j*N+i; if(!this.G.OC[c]) return 0; const dd=WD?WD[c*4]:4, kk=dd<=.3?0:dd>=4?1:(q=>q*q*(3-2*q))((dd-.3)/3.7); return kk?this.G.waveJS((i+.5)*cs-this.R.terrain.size*.5,(j+.5)*cs-this.R.terrain.size*.5,P,t)*kk:0; };
     const a=vert(i0,j0), b=vert(i0+st,j0), c=vert(i0,j0+st), e=vert(i0+st,j0+st); return fu>=fv?a+(b-a)*fu+(e-b)*fv:a+(c-a)*fv+(e-c)*fu; },   /* v147: the same two triangles per cell as the water mesh (diagonal from the cell's corner to the opposite one), not a bilinear patch: the probe, the lens and the drawn surface now agree exactly */
   /* the FFT patch: 32 x 32 sea heights (2 m apart) round the player or the camera, computed on the GPU and read back without stalling */
   seaProbe(P,cx,cz){ const O=this.G.oc; if(!O||P.seaModel!==GE_SEAS[1]||!EXT_CBF) return; const n=32, cs=2;

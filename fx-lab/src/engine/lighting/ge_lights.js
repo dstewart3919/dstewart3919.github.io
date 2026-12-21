@@ -90,7 +90,7 @@ class LightingSystem extends PESystem { static key='lighting'; static needs=[];
     const fp=Y.fp, el=fp?Y.fpPitch-.04:Math.max(-.6,Math.min(.5,.42-Y.pitch*.75))-.28, ce=Math.cos(el), dir=[-Math.sin(Y.yaw)*ce,Math.sin(el),-Math.cos(Y.yaw)*ce], rt=[Math.cos(Y.yaw),0,-Math.sin(Y.yaw)],
       H=typeof GP_HALF!=='undefined'?GP_HALF:.48, R=typeof GP_R!=='undefined'?GP_R:.35, p=Y.pos, up=fp?H+R*.35-.22:H*.7, sd=fp?.28:.38, fw=fp?.15:.45,
       pos=[p[0]+rt[0]*sd+dir[0]*fw,p[1]+up+dir[1]*fw,p[2]+rt[2]*sd+dir[2]*fw],
-      K=[[20,.35,'#ffe6c4'],[15,.22,'#fff0d8'],[22,.05,'#fffaf0']][m-1], ang=K[0]*(P.spotAngle??1)*Math.PI/180, c=hex2lin(K[2]), pw=P.spotPower??80, t=(this.G.time||0);
+      K=[[20,.35,'#ffe6c4'],[15,.22,'#fff0d8'],[22,.05,'#fffaf0']][m-1], ang=K[0]*(P.spotAngle??1)*Math.PI/180, c=hex2lin(K[2]), pw=P.spotPower??80, t=(this.R.core.time||0);
     this.spotVol=m>1?[1,(P.spotFog??.5)*.05*(m===3?.8:1),P.spotDust??.7,P.spotRange??45]:[0,0,0,0];
     return {uSpP:[...pos,1],uSpD:[...dir,Math.cos(ang)],uSpK:[(1-Math.cos(ang))*K[1],m===3?1+Math.max(0,GE_GOBOS.indexOf(P.gobo)):0,t*(P.goboSpin??.4),Math.tan(ang)],uSpC:[c[0]*pw,c[1]*pw,c[2]*pw]}; }
   /* screen place, strength and length of the light shafts from an effect object that asks for them (shafts:true in GE_ORBFX) */
@@ -123,7 +123,7 @@ class LightingSystem extends PESystem { static key='lighting'; static needs=[];
     const LX=this.lightsInit(), hw=Math.max(8,w>>2), hh=Math.max(8,h>>2);   /* quarter resolution (1/16 of the pixels): shafts and beams are soft, the final pass upsamples by depth */ if(!LX.half||LX.half.w!==hw||LX.half.h!==hh){ if(LX.half){ LX.half.dispose(); LX.half2.dispose(); } LX.half=fbo(hw,hh); LX.half2=fbo(hw,hh); LX.half.w=hw; LX.half.h=hh; }
     let sun2=[0,0,0,.05]; const L=this.G.sunL||[0,1,0];
     if(sm===1){ const z=V3.dot(L,cam.f); if(z>.05){ const u=V3.dot(L,cam.r)/aspect/z*zoom*.5+.5, v=V3.dot(L,cam.u)/z*zoom*.5+.5, e=Math.min(u+.3,1.3-u,v+.3,1.3-v); sun2=[u,v,Math.max(0,Math.min(1,e/.3))*Math.min(1,z*4),.11]; } }
-    pass(LX.vol,{...U,...FXR.camU(eye,cam,zoom,aspect),uScene:{tex:this.G.fin.tex},uSh:[sm<1?0:sm,P.shaftI??1,sm===2?(P.shaftSteps??16):40,P.shaftDist??160],uSun2:sun2,uSpV:spOn?sv:[0,0,0,0],uOb:ob,uJit:this.G.taaOn?[((this.G.frameN|0)%8)*7.13,((this.G.frameN|0)%8)*3.71]:[0,0],   /* with TAA the noise moves every frame and the blend averages it */uG:P.shaftG??.6},LX.half);
+    pass(LX.vol,{...U,...FXR.camU(eye,cam,zoom,aspect),uScene:{tex:this.G.fin.tex},uSh:[sm<1?0:sm,P.shaftI??1,sm===2?(P.shaftSteps??16):40,P.shaftDist??160],uSun2:sun2,uSpV:spOn?sv:[0,0,0,0],uOb:ob,uJit:this.G.taaOn?[((this.R.core.frameN|0)%8)*7.13,((this.R.core.frameN|0)%8)*3.71]:[0,0],   /* with TAA the noise moves every frame and the blend averages it */uG:P.shaftG??.6},LX.half);
     pass(LX.blur,{uL:{tex:LX.half.tex},uPx:[1/hw,1/hh]},LX.half2); this.lxOn=1; this.lxPx=[1/hw,1/hh]; }
   lxU(){ return this.lxOn?{uLx:{tex:this.lx.half2.tex},uLxK:[typeof ShaftMedium!=='undefined'&&ShaftMedium.under?2:1,...this.lxPx]}:{uLx:{tex:FXR.refl.dummy2D().tex},uLxK:[0,0,0]}; }
 

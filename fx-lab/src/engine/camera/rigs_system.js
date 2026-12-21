@@ -13,16 +13,16 @@ Predator.part("camera",{fields:["rigCur", "rigs", "rigEl", "rigLabel", "rigCtx",
     const side=k=>{ const a=T.yaw[k], lx=Math.cos(a), lz=-Math.sin(a); return (T.X[k]-cx)*lx+(T.Z[k]-cz)*lz>0?1:-1; };   /* +1: the car's left is the outside of the loop */
     T.railAt=s=>{ const k=w(Math.round(s/T.DS)), a=this.G.tYaw(s), sg=side(k), lx=Math.cos(a)*sg, lz=-Math.sin(a)*sg, x=this.G.tf(T.X,s)+lx*15, z=this.G.tf(T.Z,s)+lz*15, y=this.G.tf(T.Y,s)+7+4*Math.sin(s/95); return [x,Math.max(y,this.G.camGround([x,0,z])+4),z]; };
     T.tv=[]; const cnt=Math.max(5,Math.round(T.L/230)); for(let i=0;i<cnt;i++){ let k=Math.round(i*n/cnt); let bk=k, bv=0; for(let d=-25;d<=25;d++){ const q=w(k+d), c=Math.abs(T.kD[q]); if(c>bv){ bv=c; bk=q; } }   /* the tightest bend nearby */
-      const a=T.yaw[bk], sg=-(Math.sign(T.kD[bk])||1), lx=Math.cos(a)*sg, lz=-Math.sin(a)*sg; let x=T.X[bk]+lx*24, z=T.Z[bk]+lz*24; if(this.G.waterAt(x,z)>this.G.hAt(x,z)){ x=T.X[bk]-lx*20; z=T.Z[bk]-lz*20; }
+      const a=T.yaw[bk], sg=-(Math.sign(T.kD[bk])||1), lx=Math.cos(a)*sg, lz=-Math.sin(a)*sg; let x=T.X[bk]+lx*24, z=T.Z[bk]+lz*24; if(this.G.waterAt(x,z)>this.R.terrain.heightAt(x,z)){ x=T.X[bk]-lx*20; z=T.Z[bk]-lz*20; }
       T.tv.push({s:bk*T.DS,eye:[x,this.G.camGround([x,0,z])+9,z]}); } T.tv.sort((a,b)=>a.s-b.s);
     let bs=-1, bl=0; for(let k=0;k<n;k++){ let L=0; while(L<n&&Math.abs(T.kD[w(k+L)])<.004) L++; if(L>bl){ bl=L; bs=k; } }
     if(bl>30){ const k0=w(bs+4), k1=w(bs+bl-4), sg=-side(k0), a=T.yaw[k0], lx=Math.cos(a)*sg*5.6, lz=-Math.sin(a)*sg*5.6;   /* on the shoulder, clear of the plants */ T.dolly={s0:k0*T.DS,s1:(bs+bl-4)*T.DS,a:[T.X[k0]+lx,T.Y[k0],T.Z[k0]+lz],b:[T.X[k1]+lx,T.Y[k1],T.Z[k1]+lz]}; } else T.dolly=null;
     this.G.rigsFalls(); },
   rigsFalls(){ const T=this.G.trk; if(!T||!this.G.falls) return; for(const F of this.G.falls){ let bd=1e18, bk=0; for(let k=0;k<T.n;k++){ const d=(T.X[k]-F.base[0])**2+(T.Z[k]-F.base[2])**2; if(d<bd){ bd=d; bk=k; } }
       const away=[T.X[bk]-F.base[0],T.Z[bk]-F.base[2]], l=Math.hypot(away[0],away[1])||1; F.road=Math.sqrt(bd)<420?{s:bk*T.DS,p:[T.X[bk],T.Y[bk],T.Z[bk]],away:[away[0]/l,away[1]/l]}:null; } },
-  camGround(p){ return Math.max(this.G.hAt(p[0],p[2]),this.G.waterAt(p[0],p[2]),this.G.baseWater?0:-1e9); },
+  camGround(p){ return Math.max(this.R.terrain.heightAt(p[0],p[2]),this.G.waterAt(p[0],p[2]),this.R.water.seaBase?0:-1e9); },
   rigsUpdate(dt,P){ if(!this.G.carOn){ this.rigCur=null; return; } if(!this.rigs) this.G.rigsBuild(); const C=this.rigCtx||(this.rigCtx={}), S=this.G.carSim;
-    Object.assign(C,{rnd:()=>geRnd(),sim:S,T:this.G.trk,t:this.G.time,falls:this.G.falls,shakeK:P.rigShake??1,jolt:Math.max(0,(C.jolt||0)-dt*2.5),rail:s=>this.G.trk.railAt(s),ground:p=>this.G.camGround(p),floor:(p,h)=>{ const g=this.G.camGround(p)+h; if(p[1]<g) p[1]=g; return p; }});
+    Object.assign(C,{rnd:()=>geRnd(),sim:S,T:this.G.trk,t:this.R.core.time,falls:this.G.falls,shakeK:P.rigShake??1,jolt:Math.max(0,(C.jolt||0)-dt*2.5),rail:s=>this.G.trk.railAt(s),ground:p=>this.G.camGround(p),floor:(p,h)=>{ const g=this.G.camGround(p)+h; if(p[1]<g) p[1]=g; return p; }});
     if(!this._joltSub){ this._joltSub=true; this.G.events.on('vehicle.land',d=>{ if(this.rigCtx) this.rigCtx.jolt=Math.min(1.5,(d.impact||0)*.12); }); }
     this.G.carMats(); C.body=this.G.car.body; this.rigs.by.director.v.shot=P.shotLen??4.6;
     if(!this.rigsReady){ this.rigsReady=true; for(const r of this.rigs.list) if(r.kind!=='director') r.reset(C); }

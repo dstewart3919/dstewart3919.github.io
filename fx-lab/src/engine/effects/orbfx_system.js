@@ -94,7 +94,7 @@ Predator.part('effects',{fields:['orbS','orbCT','orbG','orbLast','orbET','orbA',
         l*=uPad; vL=l; vW=uC+rot(uQ,l)*uRad;   /* uPad > 1: the mesh is drawn larger than the object, for halos and lensing outside its edge */ vN=rot(uQ,nn); gl_Position=uVP*vec4(geBend(vW),1.); }`); },
   /* drawn after the water, into the finished scene: see-through effects then sit over whatever is behind them, sea included */
   orbDraw(P,U){ const o=this.G.orb, i=GE_ORBFX.findIndex(e=>e.name===P.orbFx); if(!o||i<0) return; if(this.orbLast!==P.orbFx){ if(this.orbLast!==undefined&&P.orbShape!==GE_ORB_SHAPES[0]){ P.orbShape=GE_ORB_SHAPES[0]; if(typeof refresh==='function'){ refresh(['orbShape']); save(); } } this.orbLast=P.orbFx; }   /* a new effect starts on its own model */
-    const E=GE_ORBFX[i], ET=(this.orbET=(this.orbET||0)+(this.G.lastDt||.016)*(P.orbSpeed??1)), sk=['','sphere','cube','torus'][Math.max(0,GE_ORB_SHAPES.indexOf(P.orbShape))]||E.shape||'sphere', G=this.G.orbShape(sk), pr=this.G.orbProg(i), sp=P.orbSpin??1, T=this.G.time||0;
+    const E=GE_ORBFX[i], ET=(this.orbET=(this.orbET||0)+(this.G.lastDt||.016)*(P.orbSpeed??1)), sk=['','sphere','cube','torus'][Math.max(0,GE_ORB_SHAPES.indexOf(P.orbShape))]||E.shape||'sphere', G=this.G.orbShape(sk), pr=this.G.orbProg(i), sp=P.orbSpin??1, T=this.R.core.time||0;
     const a=(this.orbA=(this.orbA||0)+(this.G.lastDt||.016)*.07*sp)*1, opq=E.blend==='opaque', yaw=E.sway?a*.3+.7*Math.sin(T*.4):a, tl=E.sway?.3*Math.sin(T*.7):0,
       cy=Math.cos(yaw*.5), sy=Math.sin(yaw*.5), cx=Math.cos(tl*.5), sx=Math.sin(tl*.5), q=[cy*sx,sy*cx,-sy*sx,cy*cx];   /* turn about up, then (the card) a tilt about its own x */
     const K=(E.ctl||[]).map(k=>+(P[k]??GE_ORBCTL[E.name][k][0])); while(K.length<4) K.push(1);

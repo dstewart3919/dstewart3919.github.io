@@ -1,7 +1,7 @@
 /* Predator Engine · waterfalls: the water system part, its steps and pass (water/falls_system.js, split out of water/ge_falls.js in v137; the build joins the files in manifest order, so the code runs exactly as before) */
 Predator.part('water',{fields:["fWD", "fallMT", "falls", "fallsKey", "fallsR", "fallsSig", "fallsT"],methods:{
   /* ---------- finding the falls in the baked water ---------- */
-  fallsFind(P){ const N=GE_N, S=this.G.S, cs=S/N, HW=this.G.HW, WD=this.fWD||this.WD, OC=this.G.OC; if(!WD||!HW) return [];
+  fallsFind(P){ const N=GE_N, S=this.R.terrain.size, cs=S/N, HW=this.R.terrain.heights, WD=this.fWD||this.WD, OC=this.G.OC; if(!WD||!HW) return [];
     const M=new Uint8Array(N*N), DX=new Float32Array(N*N), DZ=new Float32Array(N*N), nb=[[1,0],[-1,0],[0,1],[0,-1]];
     for(let j=2;j<N-2;j++) for(let i=2;i<N-2;i++){ const c=j*N+i, d=WD[c*4]; if(d<.02||(this.baseWater&&OC[c])) continue; let dx=0, dz=0, best=0;
       for(const [a,b] of nb){ const n=c+b*N+a, gd=HW[c]-HW[n]; if(gd>4.5&&HW[c]+d>HW[n]+WD[n*4]+3){ dx+=a*gd; dz+=b*gd; best=Math.max(best,gd); } }
@@ -14,8 +14,8 @@ Predator.part('water',{fields:["fWD", "fallMT", "falls", "fallsKey", "fallsR", "
       const tops=g.filter(c=>HW[c]+WD[c*4]>top-3); let lx=0, lz=0; for(const c of tops){ lx+=X(c%N); lz+=X((c/N)|0); flow+=WD[c*4]*Math.min(12,Math.hypot(WD[c*4+1],WD[c*4+2]))*cs; sp+=Math.hypot(WD[c*4+1],WD[c*4+2]); } lx/=tops.length; lz/=tops.length; sp/=tops.length;
       let p0=1e9, p1=-1e9; for(const c of g){ const pp=(X(c%N)-lx)*-dz+(X((c/N)|0)-lz)*dx; p0=Math.min(p0,pp); p1=Math.max(p1,pp); } let w=Math.max(4,p1-p0+cs*.9), mid=(p0+p1)/2; lx+=-dz*mid; lz+=dx*mid;
       /* the lip: walk back upstream to the last point still near the top, then downstream to where the ground stops falling (the pool) */
-      let ax=lx, az=lz; for(let k=0;k<12;k++){ const h=this.G.hAt(ax+dx*.5,az+dz*.5); if(h<top-1.2) break; ax+=dx*.5; az+=dz*.5; }
-      let bx=ax, bz=az, bh=this.G.hAt(ax,az); for(let k=0;k<160;k++){ const nx=bx+dx*.5, nz=bz+dz*.5, nh=this.G.hAt(nx,nz); bx=nx; bz=nz; if(bh-nh<.18&&bh<top-4) break; bh=nh; }
+      let ax=lx, az=lz; for(let k=0;k<12;k++){ const h=this.R.terrain.heightAt(ax+dx*.5,az+dz*.5); if(h<top-1.2) break; ax+=dx*.5; az+=dz*.5; }
+      let bx=ax, bz=az, bh=this.R.terrain.heightAt(ax,az); for(let k=0;k<160;k++){ const nx=bx+dx*.5, nz=bz+dz*.5, nh=this.R.terrain.heightAt(nx,nz); bx=nx; bz=nz; if(bh-nh<.18&&bh<top-4) break; bh=nh; }
       const base=[bx,Math.max(bh,this.G.waterAt(bx,bz)),bz], H=top-base[1]; if(H<6) continue;
       falls.push({lip:[ax,top,az],base,dir:[dx,dz],w,h:H,flow,v0:clamp(sp*.45,1.6,5.5),cells:g}); }
     /* one fall per cliff: merge falls whose lips are close */
@@ -27,8 +27,8 @@ Predator.part('water',{fields:["fWD", "fallMT", "falls", "fallsKey", "fallsR", "
       for(let i=0;i<=K;i++){ const u=i/K; let push=0; const rows=[];
         for(let r=0;r<=MR;r++){ const t=tEnd*Math.pow(r/MR,1.35), fall=.5*g*t*t; const fl=1+.18*Math.min(1,fall/F.h), ox=px*(u-.5)*F.w*fl, oz=pz*(u-.5)*F.w*fl;
           let out=F.v0*t+push, x=F.lip[0]+dx*out+ox, z=F.lip[2]+dz*out+oz, y=F.lip[1]+.05-fall;
-          for(let s=0;s<80;s++){ const gh=this.G.hAt(x,z); if(y>=gh+.5+.03*fall) break; push+=.4; out+=.4; x+=dx*.4; z+=dz*.4; }
-          const gy=Math.max(this.G.hAt(x,z),this.G.waterAt(x,z)); if(y<gy-.6&&r>2){ rows.push([x,gy-.6,z,fall]); break; } rows.push([x,y,z,fall]); }
+          for(let s=0;s<80;s++){ const gh=this.R.terrain.heightAt(x,z); if(y>=gh+.5+.03*fall) break; push+=.4; out+=.4; x+=dx*.4; z+=dz*.4; }
+          const gy=Math.max(this.R.terrain.heightAt(x,z),this.G.waterAt(x,z)); if(y<gy-.6&&r>2){ rows.push([x,gy-.6,z,fall]); break; } rows.push([x,y,z,fall]); }
         rows.forEach((q,r)=>{ const a=rows[Math.max(0,r-1)], b=rows[Math.min(rows.length-1,r+1)], tx=b[0]-a[0], ty=b[1]-a[1], tz=b[2]-a[2], n=gr.nrm(gr.crs([px,0,pz],[tx,ty,tz]));   /* outward, away from the rock */
           V.push(q[0],q[1],q[2],n[0],n[1],n[2],u,r/MR,q[3],(u-.5)*F.w,fi,F.h,F.w,clamp(F.flow/6,.45,1)); });
         F._cols=F._cols||[]; F._cols[i]=rows.length; }
@@ -36,9 +36,9 @@ Predator.part('water',{fields:["fWD", "fallMT", "falls", "fallsKey", "fallsR", "
       base+=F._cols.reduce((s,v)=>s+v,0); delete F._cols; });
     return {V:new Float32Array(V),I:new Uint32Array(I)}; },
   fallsBuild(P){ const R=this.fallsR||(this.fallsR={}); for(const k of ['vao','pvao']) if(R[k]){ gl.deleteVertexArray(R[k]); R[k]=null; } for(const b of R.bufs||[]) gl.deleteBuffer(b); R.bufs=[];
-    const L=this.falls=this.G.fallsFind(P); this.fallsSig=this.G.genN+'|'+(this.bakedWhy||'')+'|'+this.G.frameN;
+    const L=this.falls=this.G.fallsFind(P); this.fallsSig=this.G.genN+'|'+(this.bakedWhy||'')+'|'+this.R.core.frameN;
     /* the mask: the water shader hides its film on these cells (the curtain is drawn there) */
-    const N=GE_N, MK=new Uint8Array(N*N), HW=this.G.HW; for(const F of L) for(const c of F.cells){ MK[c]=255; }
+    const N=GE_N, MK=new Uint8Array(N*N), HW=this.R.terrain.heights; for(const F of L) for(const c of F.cells){ MK[c]=255; }
     /* and the steep cells round them (a cell on either side of each fall), where the film would show as a sliver beside the curtain */
     for(const F of L) for(const c of F.cells){ const i=c%N, j=(c/N)|0; for(let b=-2;b<=2;b++) for(let a=-2;a<=2;a++){ const n=(j+b)*N+i+a; if(n<0||n>=N*N||MK[n]) continue; const g=Math.max(Math.abs(HW[n]-HW[n+1]||0),Math.abs(HW[n]-HW[n-1]||0),Math.abs(HW[n]-HW[n+N]||0),Math.abs(HW[n]-HW[n-N]||0)); if(g>2.5) MK[n]=255; } }
     if(!this.fallMT){ this.fallMT=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,this.fallMT); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE); }
@@ -56,7 +56,7 @@ Predator.part('water',{fields:["fWD", "fallMT", "falls", "fallsKey", "fallsR", "
   /* per frame (from update): rebuild after the water bakes, or every 4 s while it always simulates */
   fallsUpdate(P){ if(P.falls===false){ if(this.falls&&this.falls.length){ this.falls=[]; this.fallsR&&(this.fallsR.n=0); this.fallsKey=''; } return; } if(!this.G.H) return;
     const live=GE_WMODE.indexOf(P.waterMode)===1, key=this.G.genN+'|'+(this.bakedWhy||'')+'|'+(this.G.bakeN||0)+'|'+(this.live?'L':'B');
-    if(live){ if(this.G.time-(this.fallsT||-99)>4){ this.fallsT=this.G.time; const N=GE_N; if(!this.fWD) this.fWD=new Float32Array(N*N*4); gl.bindFramebuffer(gl.FRAMEBUFFER,this.G.W.read.fb); gl.readPixels(0,0,N,N,gl.RGBA,gl.FLOAT,this.fWD); this.G.fallsBuild(P); } return; }
+    if(live){ if(this.R.core.time-(this.fallsT||-99)>4){ this.fallsT=this.R.core.time; const N=GE_N; if(!this.fWD) this.fWD=new Float32Array(N*N*4); gl.bindFramebuffer(gl.FRAMEBUFFER,this.G.W.read.fb); gl.readPixels(0,0,N,N,gl.RGBA,gl.FLOAT,this.fWD); this.G.fallsBuild(P); } return; }
     this.fWD=null; if(this.live||!this.WD) return; if(key!==this.fallsKey){ this.fallsKey=key; this.G.fallsBuild(P); } },
   fallsDraw(P,U){ const R=this.fallsR; if(P.falls===false||!R||!R.n) return; const L=this.falls, st=Math.max(0,GF_STYLES.indexOf(P.fallStyle)), D=Math.PI/180;
     gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE); gl.disable(gl.CULL_FACE);   /* premultiplied colour; the distance in alpha is kept */
@@ -75,7 +75,7 @@ Predator.part('water',{fields:["fWD", "fallMT", "falls", "fallsKey", "fallsR", "
             c=mix(c,vec3(1.),step(hb,2.2+.8*fvn(vec2(lx*.9,fy*.3)))); col=c*(uSunC*.42*mix(.7,1.,step(.15,dot(n,uSunL)+.35))*sv+uAmbS*1.3+uAmbG*.4); }
           if(SI) col=mix(col,white*1.05,.55); if(GL){ col=col*.3+vec3(.22,1.,.92)*(.35+2.2*val*val)*(.55+.45*aer)*1.6; }
           o0=vec4(geFog(col*uExp,V,dist)*a,a); }`,GF_SHEET_VS));
-    geUse(sp,{...U,uStyle:st,uTime:this.G.time}); FXR.refl.bindCube(sp,'uSkyCube',this.G.sky.tex,12); gl.bindVertexArray(R.vao); gl.drawElementsInstanced(gl.TRIANGLES,R.n,gl.UNSIGNED_INT,0,2);
+    geUse(sp,{...U,uStyle:st,uTime:this.R.core.time}); FXR.refl.bindCube(sp,'uSkyCube',this.G.sky.tex,12); gl.bindVertexArray(R.vao); gl.drawElementsInstanced(gl.TRIANGLES,R.n,gl.UNSIGNED_INT,0,2);
     /* spray, lip drops, mist and the rainbow: one instanced call each */
     const pp=this.G.p.fPart||(this.G.p.fPart=geProgram(GE_HEAD+`in vec2 vC,vS; in float vA; in vec3 vW; layout(location=0) out vec4 o0; ${GE_COMMON} ${GF_NOISE}
         uniform float uMode,uStyle,uBow; uniform sampler2D uScene; uniform vec2 uRes;
@@ -91,7 +91,7 @@ Predator.part('water',{fields:["fWD", "fallMT", "falls", "fallsKey", "fallsR", "
             vec3 c=hue((1.-clamp(b1,0.,1.))*.78)*w1+hue((1.-clamp(b2,0.,1.))*.78)*w2; int ci; float sv=.45+.55*geShadow(vW,vec3(0.,1.,0.),ci); a=vA*smoothstep(1.,.2,length(vC))*uBow*sv/(1.+dist/25.)*step(dist,sc);
             if(a*(w1+w2)<.002) discard; o0=vec4(uSunC*mix(c,vec3(dot(c,vec3(.33))),.15)*.18*a*uExp,0.); return; }
           if(a<.003) discard; o0=vec4(geFog(col*uExp,V,dist)*a,a*.8); }`,GF_PART_VS));
-    const wk=P.windSpeed/10, base={...U,uStyle:st,uTime:this.G.time,uEmit:null,uEmitN:L.length,uWind:[P.wind*D,Math.min(3,wk*1.2)],uRes:[this.G.ow,this.G.oh],uScene:this.G.g.T[0],uSize:st===1?.09:.055};
+    const wk=P.windSpeed/10, base={...U,uStyle:st,uTime:this.R.core.time,uEmit:null,uEmitN:L.length,uWind:[P.wind*D,Math.min(3,wk*1.2)],uRes:[this.G.ow,this.G.oh],uScene:this.G.g.T[0],uSize:st===1?.09:.055};
     const N=R.np, nf=L.length; geUse(pp,base); gl.uniform4fv(pp.u.uEmit,R.emit); gl.uniform4fv(pp.u.uLip,R.lipE); gl.bindVertexArray(R.pvao); const k=P.fallSpray??1;
     const draw=(mode,n)=>{ n=Math.min(N,Math.round(n)); if(n<1) return; gl.uniform1f(pp.u.uMode,mode); gl.drawElementsInstanced(gl.TRIANGLES,6,gl.UNSIGNED_SHORT,0,n); };
     draw(0,nf*240*k); draw(1,nf*90*k); gl.uniform1f(pp.u.uMistA,.32*(P.fallMist??1)); gl.uniform1f(pp.u.uMistS,1.1); draw(2,nf*46*(P.fallMist??1));

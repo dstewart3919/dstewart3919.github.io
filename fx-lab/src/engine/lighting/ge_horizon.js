@@ -13,7 +13,7 @@
 const GE_HZ_MODES=['Off','Beyond cascades','Replace far cascade'];
 const GE_HZ_DIRS=8;
 function geHzP(){ return typeof state!=='undefined'&&state.game_engine&&state.game_engine.fx||{}; }
-class HorizonShadowSystem extends PESystem { static key='horizon'; static needs=[];
+class HorizonShadowSystem extends PESystem { static key='horizon'; static needs=['terrain'];
   constructor(){ super('lighting.horizon',{label:'Horizon-map shadows: far land shading from a baked horizon map',file:'lighting/ge_horizon.js',groups:['Horizon shadows']});
     this.tex=null; this.data=null; this.sig=''; this.sum=null; this.pend=null; this.settle=0; this.job=null; this.stat={bakes:0,ms:0,texels:0,partial:0}; this.frame=0; }
   isOn(P){ return P.hzShadow&&P.hzShadow!=='Off'; }
@@ -29,14 +29,14 @@ class HorizonShadowSystem extends PESystem { static key='horizon'; static needs=
   drawn(P,NC){ return this.mode(P)==='Replace far cascade'&&NC>=2?NC-1:NC; }
   active(P,X){ if(!P||this.mode(P)==='Off'||!this.tex) return false; const NC=X&&X.NC!=null?X.NC:Math.round(P.cascades||0); return NC>0; }
   uniforms(X){ const P=X.P; if(!this.active(P,X)) return null; const soft=(P.hzSoft??1.5)*Math.PI/180;
-    return {uHzT:{tex:this.tex},uHzP:[this.G.S,soft,P.hzFade??.2,P.hzStrength??1]}; }
+    return {uHzT:{tex:this.tex},uHzP:[this.R.terrain.size,soft,P.hzFade??.2,P.hzStrength??1]}; }
   /* a full checksum of the heights (every 30 frames; ~0.1 ms) */
   checksum(H){ let s=0, s2=0; for(let i=0;i<H.length;i+=1){ s+=H[i]; s2+=H[i]*((i&255)+1); } return s.toFixed(3)+':'+s2.toFixed(2); }
-  upkeep(P,dt){ const G=this.G, H=G.HW; if(!H||this.mode(P)==='Off'&&!this.tex&&!this.job) return; const now=performance.now(), fr=this.lastT?Math.min(now-this.lastT,400):16; this.lastT=now;
+  upkeep(P,dt){ const G=this.G, H=this.R.terrain.heights; if(!H||this.mode(P)==='Off'&&!this.tex&&!this.job) return; const now=performance.now(), fr=this.lastT?Math.min(now-this.lastT,400):16; this.lastT=now;
     const budget=Math.max(P.hzBudget??6,fr*.25);   /* at least a quarter of a slow frame (wall clock), so a slow device still finishes in a few dozen frames */
     if(this.job){ this.bake(null,budget); return; }   /* a bake in progress: a few milliseconds of it each frame */
-    if(!this.tex){ this.sum=this.checksum(H); this.sig=G.S+'|'+H.length; this.bake(null,budget); return; }
-    if(++this.frame%30===0){ const s=this.checksum(H), sg=G.S+'|'+H.length; if(sg!==this.sig||s!==this.sum&&!this.pend){ this.sum=s; this.sig=sg; this.pend='all'; this.settle=performance.now()+500; } }
+    if(!this.tex){ this.sum=this.checksum(H); this.sig=this.R.terrain.size+'|'+H.length; this.bake(null,budget); return; }
+    if(++this.frame%30===0){ const s=this.checksum(H), sg=this.R.terrain.size+'|'+H.length; if(sg!==this.sig||s!==this.sum&&!this.pend){ this.sum=s; this.sig=sg; this.pend='all'; this.settle=performance.now()+500; } }
     if(this.pend&&performance.now()>=this.settle){ const b=this.pend; this.pend=null; this.sum=this.checksum(H); this.bake(b==='all'?null:b,budget); } }
   /* the land changed inside a world box: queue a partial bake (boxes merge until it runs) */
   dirty(x0,z0,x1,z1){ if(![x0,z0,x1,z1].every(Number.isFinite)){ this.pend='all'; this.settle=performance.now()+250; return; }
@@ -47,7 +47,7 @@ class HorizonShadowSystem extends PESystem { static key='horizon'; static needs=
      a ray stops once even the map's highest point could no longer rise above what it found).
      Stored as sqrt(angle / 90 degrees) so low suns (sunset) get the finest steps. box = null bakes everything; a world box re-marches only the rays that cross it.
      Spread over frames: each call works for at most budget ms (setting hzBudget) a row at a time; the texture is uploaded once the bake is finished. */
-  bake(box,budget=1e9){ const G=this.G, H=G.HW, N=GE_N, S=G.S, ts=S/N, t0=performance.now(); if(!H) return true;
+  bake(box,budget=1e9){ const G=this.G, H=this.R.terrain.heights, N=GE_N, S=this.R.terrain.size, ts=S/N, t0=performance.now(); if(!H) return true;
     if(!this.data) this.data=new Uint8Array(N*2*N*4);
     let J=this.job; if(!J){ let hmax=-1e9; for(let q=0;q<H.length;q++) if(H[q]>hmax) hmax=H[q];
       const steps=[]; for(let t=1;t<=8;t++) steps.push(t); for(let t=8*1.12;t<N*1.5;t*=1.12) steps.push(t);
@@ -74,7 +74,7 @@ class HorizonShadowSystem extends PESystem { static key='horizon'; static needs=
     gl.bindTexture(gl.TEXTURE_2D,null); this.job=null;
     this.stat={bakes:this.stat.bakes+1,ms:Math.round(J.ms*10)/10,frames:J.frames,texels:J.cnt,partial:bx?this.stat.partial+1:this.stat.partial,last:bx?'partial':'full'}; return true; }
   /* the horizon angle (degrees) the bake found at a world point, toward the sun's azimuth (for tests): CPU copy of the shader's lookup */
-  angleAt(x,z,az){ const N=GE_N, S=this.G.S, D=this.data; if(!D) return null; const i=Math.max(0,Math.min(N-1,Math.round((x/S+.5)*N-.5))), j=Math.max(0,Math.min(N-1,Math.round((z/S+.5)*N-.5)));
+  angleAt(x,z,az){ const N=GE_N, S=this.R.terrain.size, D=this.data; if(!D) return null; const i=Math.max(0,Math.min(N-1,Math.round((x/S+.5)*N-.5))), j=Math.max(0,Math.min(N-1,Math.round((z/S+.5)*N-.5)));
     const f=((az/(2*Math.PI))%1+1)%1*GE_HZ_DIRS, k0=Math.floor(f)%GE_HZ_DIRS, k1=(k0+1)%GE_HZ_DIRS, w=f-Math.floor(f), g=k=>{ const v=D[(j*N*2+(k>>2)*N+i)*4+(k&3)]/255; return v*v*90; };
     return g(k0)*(1-w)+g(k1)*w; }
   report(){ const P=geHzP(); return {mode:this.mode(P),dirs:GE_HZ_DIRS,size:GE_N*2+'x'+GE_N+' RGBA8',...this.stat,soft:P.hzSoft,fade:P.hzFade,strength:P.hzStrength}; }

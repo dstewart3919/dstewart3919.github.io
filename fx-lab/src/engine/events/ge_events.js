@@ -24,11 +24,11 @@
    error catching is not behind it. Remembered per browser. */
 let PE_DEBUG=(()=>{ try{ return localStorage.getItem('pe_debug')==='1'; }catch(e){ return false; } })();
 const GE_EVENTS=['footstep','impact','shot','splash','material.change','weather.change','time.change','state.change','entity.added','entity.removed','asset.loaded','tier.change','vehicle.jump','vehicle.land','vehicle.spin','vehicle.spinEnd','vehicle.lap','camera.cut','boat.hit','asset.fetched','cmd.run','terrainChanged'];
-class EventSystem extends PESystem { static key='events'; static needs=[];
+class EventSystem extends PESystem { static key='events'; static needs=[]; static persist=['subs','q','log','count','warned','W','frame'];   /* kept across reload <system> (core/pe_iface.js) */
   constructor(){ super('events',{label:'Event system',file:'events/ge_events.js'}); this.subs=new Map(); this.q=[]; this.log=[]; this.count={}; this.frame=0; this.warned=new Set(); this.W={}; }
   /* made first in engine/main.js, so every other system's init can subscribe through R.events (the old engine object keeps its name for it: GameEngine.events) */
   init(R){ this.R=R; const G=R.engine; G.events=this;
-    R.core.step('events','watch and hand out',(dt,t,P)=>{ this.watch(P,G); this.flush(G.frameN); },120); }
+    R.core.step('events','watch and hand out',(dt,t,P)=>{ this.watch(P,G); this.flush(this.R.core.frameN); },120); }
   on(name,fn){ this.known(name); let a=this.subs.get(name); if(!a) this.subs.set(name,a=[]); a.push(fn); return ()=>this.off(name,fn); }
   off(name,fn){ const a=this.subs.get(name); if(a){ const i=a.indexOf(fn); if(i>=0) a.splice(i,1); } }
   emit(name,data,o){ this.known(name); const e={name,frame:this.frame,data:data||{}}; if(o&&o.now) this.deliver(e); else this.q.push(e); }

@@ -15,7 +15,7 @@
      Spatial.report()                        each layer: how many boxes, tree nodes, how often it was rebuilt and asked
    Sound, streaming, AI and water spray will file and ask here as they are built; a new kind of thing is a new layer, not a new structure.
    ===================================================================== */
-class SpatialIndex extends PESystem { static key='spatial'; static needs=[];
+class SpatialIndex extends PESystem { static key='spatial'; static needs=[]; static persist=['L','asked'];   /* the layers others filed are kept across reload */
   constructor(){ super('spatial',{label:'Spatial index',file:'pe_spatial.js'}); this.L=new Map(); this.asked=0; }
   layer(name){ let l=this.L.get(name); if(!l){ l={name,bit:1<<this.L.size,n:0,B:null,tree:null,items:null,built:0,asked:0,ids:new Int32Array(64)}; this.L.set(name,l); } return l; }
   mask(...names){ let m=0; for(const n of names) m|=this.layer(n).bit; return m; }

@@ -25,7 +25,7 @@ const GE_LP_ALB=['Baked ground colour','From height and slope'];
 const GE_LP_M=128;              /* the land's grid for the bounce (cells per side) */
 const GE_LP_SKY=65535, GE_LP_SEA=65534, GE_LP_BOX=65533;
 function geLpP(){ return typeof state!=='undefined'&&state.game_engine&&state.game_engine.fx||{}; }
-class LightProbeSystem extends PESystem { static key='probes'; static needs=[];
+class LightProbeSystem extends PESystem { static key='probes'; static needs=['terrain','water'];
   constructor(){ super('lighting.probes',{label:'Light probes: sky light and one bounce off the ground, baked when the sun moves',file:'lighting/ge_probes.js',groups:['Light probes']});
     this.tex=null; this.cfg=''; this.gjob=null; this.ljob=null; this.pend=null; this.settle=0; this.frame=0; this.lit=null; this.X0=null; this.relight=false; this.ready=false;
     this.stat={geo:0,geoMs:0,geoFrames:0,geoPartial:0,light:0,lightMs:0,lightFrames:0,rays:0}; }
@@ -56,18 +56,18 @@ class LightProbeSystem extends PESystem { static key='probes'; static needs=[];
     if(this.pend==='all'); else if(this.pend) this.pend=[Math.min(this.pend[0],b[0]),Math.min(this.pend[1],b[1]),Math.max(this.pend[2],b[2]),Math.max(this.pend[3],b[3])]; else this.pend=b;
     this.settle=performance.now()+300; }
   /* a cheap fingerprint of the land and of the boxes that block the sky */
-  sig(P){ const H=this.G.HW; let s=0; for(let i=0;i<997;i++) s+=H[(i*6553)%H.length]*(i%7+1); let b='';
+  sig(P){ const H=this.R.terrain.heights; let s=0; for(let i=0;i<997;i++) s+=H[(i*6553)%H.length]*(i%7+1); let b='';
     if(P.probeObjects!==false&&typeof Spatial!=='undefined') for(const n of ['object','rock']){ const l=Spatial.layer(n); b+='|'+n+l.n+':'+l.built; }
     return s.toFixed(2)+b; }
-  upkeep(P){ const G=this.G, H=G.HW; if(!H||!this.want(P)) return; const now=performance.now(), fr=this.lastT?Math.min(now-this.lastT,400):16; this.lastT=now;
-    const budget=Math.max(P.probeBudget??4,fr*.2), NX=+P.probeRes||64, D=+P.probeDirs||64, cfg=[NX,D,G.S,H.length,P.probeObjects!==false].join('|');
+  upkeep(P){ const G=this.G, H=this.R.terrain.heights; if(!H||!this.want(P)) return; const now=performance.now(), fr=this.lastT?Math.min(now-this.lastT,400):16; this.lastT=now;
+    const budget=Math.max(P.probeBudget??4,fr*.2), NX=+P.probeRes||64, D=+P.probeDirs||64, cfg=[NX,D,this.R.terrain.size,H.length,P.probeObjects!==false].join('|');
     if(cfg!==this.cfg){ this.alloc(NX,D); this.cfg=cfg; this.sigV=this.sig(P); this.gjob=null; this.ljob=null; this.pend=null; this.startGeo(null); }
     if(this.gjob){ this.geometry(budget,P); return; }
     if(++this.frame%60===0){ const s=this.sig(P); if(s!==this.sigV&&!this.pend){ this.sigV=s; this.pend='all'; this.settle=now+600; } }
     if(this.pend&&now>=this.settle){ const b=this.pend; this.pend=null; this.sigV=this.sig(P); this.startGeo(b==='all'?null:b); this.geometry(budget,P); return; }
     if(this.ljob){ this.lighting(budget,P); return; }
     if((this.relight||!this.ready)&&this.X0){ this.relight=false; this.startLight(); this.lighting(budget,P); } }
-  alloc(NX,D){ const NL=GE_LP_OFF.length, NP=NX*NX*NL, M=GE_LP_M; this.NX=NX; this.D=D; this.NP=NP; this.S=this.G.S;
+  alloc(NX,D){ const NL=GE_LP_OFF.length, NP=NX*NX*NL, M=GE_LP_M; this.NX=NX; this.D=D; this.NP=NP; this.S=this.R.terrain.size;
     this.hit=new Uint16Array(NP*D); this.vis=new Float32Array(NP); this.base=new Float32Array(NX*NX); this.out=new Float32Array(4*NX*NX*NL*4);
     this.cN=new Float32Array(M*M*3); this.alb=new Float32Array(M*M*3); this.sh=new Float32Array(M*M); this.rad=new Float32Array(M*M*3); this.albSrc='';
     const dirs=this.dirs=new Float32Array(D*3), ga=Math.PI*(3-Math.sqrt(5));   /* evenly spread directions (a Fibonacci sphere) */
@@ -75,11 +75,11 @@ class LightProbeSystem extends PESystem { static key='probes'; static needs=[];
     if(this.tex){ gl.deleteTexture(this.tex); this.tex=null; } this.ready=false; this.lit=null; }
   memory(){ return this.hit?(this.hit.byteLength+this.vis.byteLength+this.base.byteLength+this.out.byteLength+this.cN.byteLength*10/3+this.dirs.byteLength):0; }
   /* the height at a world point (bilinear over the height map, the texel centres as the horizon map has them) */
-  hAt(x,z){ const H=this.G.HW, N=GE_N, S=this.S; let u=(x/S+.5)*N-.5, v=(z/S+.5)*N-.5; u=u<0?0:u>N-1.001?N-1.001:u; v=v<0?0:v>N-1.001?N-1.001:v;
+  hAt(x,z){ const H=this.R.terrain.heights, N=GE_N, S=this.S; let u=(x/S+.5)*N-.5, v=(z/S+.5)*N-.5; u=u<0?0:u>N-1.001?N-1.001:u; v=v<0?0:v>N-1.001?N-1.001:v;
     const i=u|0, j=v|0, fx=u-i, fy=v-j, a=H[j*N+i], b=H[j*N+i+1], c=H[(j+1)*N+i], d=H[(j+1)*N+i+1]; return a+(b-a)*fx+(c-a)*fy+(a-b-c+d)*fx*fy; }
-  seaY(){ const G=this.G; return G.baseWater&&G.sea>-1e3?G.sea:-1e9; }
+  seaY(){ const G=this.G; return this.R.water.seaBase&&G.sea>-1e3?G.sea:-1e9; }
   /* ---------- the shape: for each probe and direction, what the direction hits ---------- */
-  startGeo(box){ const H=this.G.HW; let hmax=-1e9; for(let q=0;q<H.length;q++) if(H[q]>hmax) hmax=H[q]; const NX=this.NX, S=this.S, sea=this.seaY();
+  startGeo(box){ const H=this.R.terrain.heights; let hmax=-1e9; for(let q=0;q<H.length;q++) if(H[q]>hmax) hmax=H[q]; const NX=this.NX, S=this.S, sea=this.seaY();
     for(let j=0;j<NX;j++) for(let i=0;i<NX;i++){ const x=((i+.5)/NX-.5)*S, z=((j+.5)/NX-.5)*S; this.base[j*NX+i]=Math.max(this.hAt(x,z),sea); }
     let bx=null; if(box){ const m=60; bx=[box[0]-m,box[1]-m,box[2]+m,box[3]+m]; }
     this.gjob={q:0,bx,hmax,sea,t0:performance.now(),ms:0,frames:0,rays:0}; }
@@ -87,7 +87,7 @@ class LightProbeSystem extends PESystem { static key='probes'; static needs=[];
   boxesNear(x,y0,y1,z,R){ const out=this._bl||(this._bl=[]); out.length=0; if(typeof Spatial==='undefined') return out;
     for(const n of ['object','rock']){ const l=Spatial.layer(n); if(!l.n||!l.B) continue; if(!this._ids||this._ids.length<l.n) this._ids=new Int32Array(Math.max(64,l.n)); const k=Spatial.box(n,[x-R,y0-R,z-R],[x+R,y1+R,z+R],this._ids);
       for(let q=0;q<k;q++){ const o=this._ids[q]*6, B=l.B; out.push([B[o],B[o+1],B[o+2],B[o+3],B[o+4],B[o+5],n==='rock'?1:0]); } } return out; }
-  geometry(budget,P){ const J=this.gjob, t0=performance.now(), NX=this.NX, NL=GE_LP_OFF.length, D=this.D, S=this.S, dirs=this.dirs, M=GE_LP_M, hit=this.hit, H=this.G.HW, N=GE_N;
+  geometry(budget,P){ const J=this.gjob, t0=performance.now(), NX=this.NX, NL=GE_LP_OFF.length, D=this.D, S=this.S, dirs=this.dirs, M=GE_LP_M, hit=this.hit, H=this.R.terrain.heights, N=GE_N;
     const hmax=J.hmax, sea=J.sea, R=60, useBox=P.probeObjects!==false, Lr=S*.9;
     const hB=(x,z)=>{ let u=(x/S+.5)*N-.5, v=(z/S+.5)*N-.5; const i=u|0, j=v|0, fx=u-i, fy=v-j, a=H[j*N+i], b=H[j*N+i+1], c=H[(j+1)*N+i], d=H[(j+1)*N+i+1]; return a+(b-a)*fx+(c-a)*fy+(a-b-c+d)*fx*fy; };
     const lim=S*.5-S/N*1.01;
@@ -142,7 +142,7 @@ class LightProbeSystem extends PESystem { static key='probes'; static needs=[];
   sky(X,dx,dy,dz){ const up=Math.pow(Math.max(dy,0),1.333), g=X.sunUp?Math.pow(Math.max(dx*X.L[0]+dy*X.L[1]+dz*X.L[2],0),8)*.05:0, o=[0,0,0];
     for(let c=0;c<3;c++) o[c]=(X.skyH[c]+(X.skyT[c]-X.skyH[c])*up)*1.1+.004+X.sunC[c]*g; return o; }
   lighting(budget,P){ const J=this.ljob, X=J.X, t0=performance.now(), M=GE_LP_M, S=this.S, L=X.L;
-    if(J.ph===0){ this.albedo(P); J.hmax=-1e9; const H=this.G.HW; for(let q=0;q<H.length;q++) if(H[q]>J.hmax) J.hmax=H[q]; J.ph=1; J.q=0; }
+    if(J.ph===0){ this.albedo(P); J.hmax=-1e9; const H=this.R.terrain.heights; for(let q=0;q<H.length;q++) if(H[q]>J.hmax) J.hmax=H[q]; J.ph=1; J.q=0; }
     if(J.ph===1){ /* the land's shadow from the sun, cell by cell (a march toward the sun, steps growing) */
       for(;J.q<M*M;J.q++){ if((J.q&63)===0&&performance.now()-t0>budget) break; const q=J.q;
         if(!X.sunUp||L[1]<=0){ this.sh[q]=0; continue; } const i=q%M, j=(q/M)|0, x=((i+.5)/M-.5)*S, z=((j+.5)/M-.5)*S, y=this.hAt(x,z)+.5; let t=S/M*.7, s=1;

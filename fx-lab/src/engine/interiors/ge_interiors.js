@@ -57,7 +57,7 @@ const GE_INT_FS=()=>GE_HEAD+`in vec3 vP; in vec3 vN; in float vM; layout(locatio
     if(uAnime>0.){ vec3 W=geCelWhite(uSunC,uAmbS,uSunL); c=mix(c,geCelBands(c,max(W.r,max(W.g,W.b)),5.),uAnime); }
     geEm(geFog(em*uExp,V,dist)-geFog(vec3(0.),V,dist),m==6?1.:0.);
     o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`;
-class InteriorSystem extends PESystem { static key='interiors'; static needs=[];
+class InteriorSystem extends PESystem { static key='interiors'; static needs=['terrain'];
   constructor(){ super('world.interiors',{label:'Interiors: rooms with doorways, portal culling, interior light',file:'interiors/ge_interiors.js',groups:['Interiors']});
     this.rooms=[]; this.colN=0; this.prg=null; this.prgD=null; this.failed=''; this.wrapped=false; this.st=this.fresh(); this.k=0; this.cam=null; this.walk=null; this.stat={placed:0}; this.hist=[]; }
   fresh(){ return {room:null,mode:'outside',portal:null,rect:null,cull:false,skipped:0,innerDrawn:0,innerCulled:0,calls:0}; }
@@ -79,7 +79,7 @@ class InteriorSystem extends PESystem { static key='interiors'; static needs=[];
     if(a==null||a===''){ if(!this.rooms.length&&G.eye&&G.cam){ const f=G.cam.f, l=Math.hypot(f[0],f[2])||1; return this.place(G.eye[0]+f[0]/l*12,G.eye[2]+f[2]/l*12,Math.atan2(-f[0],-f[2])*180/Math.PI); } return this.report(); }
     return this.place(+a,+b,c==null?0:+c); }
   /* a room: boxes in its own frame (x across, z from back to the door, y up from the floor), turned by yaw and moved to x, z */
-  place(x,z,yawDeg=0){ const G=this.G, P=this.P(); if(!G.HW) return 'no world yet'; if(!Number.isFinite(x)||!Number.isFinite(z)) return 'interior x z [yaw]';
+  place(x,z,yawDeg=0){ const G=this.G, P=this.P(); if(!this.R.terrain.heights) return 'no world yet'; if(!Number.isFinite(x)||!Number.isFinite(z)) return 'interior x z [yaw]';
     const W=P.intW??6, Dp=P.intD??5, Hh=P.intH??2.8, t=.25, dw=1.1, dh=2.15, yaw=yawDeg*Math.PI/180, r={id:this.rooms.length+1,x,z,yaw,W,D:Dp,H:Hh,t,dw,dh,dx:-W*.18,y:0,ver:0,vao:null};
     const R0=Math.hypot(W,Dp)*.5+t+1;
     if(P.intLevel!==false&&typeof G.pad==='function'){ const n0=(G.pads||[]).length, pd=G.pad(P,x,z,R0); if(pd&&G.pads&&G.pads.length>n0) G.pads.splice(G.pads.indexOf(pd),1);   /* levelled, but kept out of the props map (no house on it) */
@@ -87,7 +87,7 @@ class InteriorSystem extends PESystem { static key='interiors'; static needs=[];
     G.terrainClear=G.terrainClear||[]; G.terrainClear.push({x,z,r:R0}); if(typeof Rocks!=='undefined') Rocks.sig='';   /* no rocks inside */
     r.floorT=performance.now()+400; r.floorN=0; this.rooms.push(r); this.floor(r); this.build(r); return {room:r.id,at:[+x.toFixed(1),+r.y.toFixed(2),+z.toFixed(1)],yaw:yawDeg,size:[W,Dp,Hh],door:'on the +z side (local), '+dw+' x '+dh+' m'}; }
   /* the floor sits just above the highest ground under the room (checked again once the levelled ground has settled) */
-  floor(r){ const G=this.G; let hi=-1e9; for(let i=-2;i<=2;i++) for(let j=-2;j<=2;j++){ const w=this.toW(r,i/2*(r.W/2+r.t),j/2*(r.D/2+r.t)); hi=Math.max(hi,G.hAt(w[0],w[2])); } const y=hi+.12, ch=Math.abs(y-r.y)>.02; r.y=y; return ch; }
+  floor(r){ const G=this.G; let hi=-1e9; for(let i=-2;i<=2;i++) for(let j=-2;j<=2;j++){ const w=this.toW(r,i/2*(r.W/2+r.t),j/2*(r.D/2+r.t)); hi=Math.max(hi,this.R.terrain.heightAt(w[0],w[2])); } const y=hi+.12, ch=Math.abs(y-r.y)>.02; r.y=y; return ch; }
   toW(r,lx,lz,ly=0){ const c=Math.cos(r.yaw), s=Math.sin(r.yaw); return [r.x+c*lx+s*lz,r.y+ly,r.z-s*lx+c*lz]; }
   toL(r,x,y,z){ const c=Math.cos(r.yaw), s=Math.sin(r.yaw), dx=x-r.x, dz=z-r.z; return [c*dx-s*dz,y-r.y,s*dx+c*dz]; }
   boxes(r){ const {W,D,H,t,dw,dh,dx}=r, w=W/2, d=D/2, B=[], add=(a,b,kind,col=true)=>B.push({a,b,kind,col});

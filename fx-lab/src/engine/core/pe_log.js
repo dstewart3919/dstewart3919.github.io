@@ -8,7 +8,7 @@
      GE.report()        the report as text (asks the next frames to check each pass; call again a second later for the pass lines)
      GE.crashes()       the recorded errors          GE.crashClear()   forget them
    ===================================================================== */
-class CrashLog extends PESystem { static key='log'; static needs=[];
+class CrashLog extends PESystem { static key='log'; static needs=['terrain'];
   constructor(){ super('log',{label:'Crash and error log, device report',file:'pe_log.js'}); this.list=[]; try{ this.list=JSON.parse(localStorage.getItem('pe_crash')||'[]')||[]; }catch(e){} this.old=this.list.length; this.hook(); }
   add(kind,msg,more){ try{ const G=typeof GameEngine!=='undefined'?GameEngine:{}, m=String(msg).slice(0,700), last=this.list[this.list.length-1];
       if(last&&last.kind===kind&&last.msg===m){ last.n=(last.n||1)+1; last.at=new Date().toISOString(); }
@@ -27,7 +27,7 @@ class CrashLog extends PESystem { static key='log'; static needs=[];
     if(!b){ b=this.btn=document.createElement('button'); b.id='peRep'; b.style.cssText='margin:0 6px 0 2px;padding:3px 9px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(18,20,26,.55);color:#fff;font:600 11px system-ui,sans-serif;pointer-events:auto'; b.onclick=()=>this.show(); const lab=top.querySelector('.dbg'); top.insertBefore(b,lab?lab.nextSibling:top.firstChild); }
     const n=this.list.length, dbg=typeof PE_DEBUG!=='undefined'&&PE_DEBUG; b.style.display=dbg||n?'':'none'; b.textContent=n?`Report (${n})`:'Report'; b.style.borderColor=n?'#ff6b5e':'rgba(255,255,255,.25)'; }
   text(){ const G=GameEngine, P=state.game_engine&&state.game_engine.fx||{}, d=G.device||(typeof Tiers!=='undefined'?Tiers.snap():{}), X=Predator.lastX||{}, L=d.lim||{}, E=d.ext||{}, yes=v=>v?'yes':'no', K=G.bk||{}, b=G.budget||{}, r=v=>v==null?'?':Math.round(v), out=[];
-    let lo=1e9, hi=-1e9; if(G.HW) for(let i=0;i<G.HW.length;i+=7){ const v=G.HW[i]; if(v<lo) lo=v; if(v>hi) hi=v; }
+    let lo=1e9, hi=-1e9; if(this.R.terrain.heights) for(let i=0;i<this.R.terrain.heights.length;i+=7){ const v=this.R.terrain.heights[i]; if(v<lo) lo=v; if(v>hi) hi=v; }
     out.push(`Predator Engine report · v${PE_VERSION} · ${new Date().toISOString().slice(0,16)}Z`);
     out.push(`device: ${d.gpu||'?'} · ${d.mobile?'phone or tablet':'desktop'}${d.software?' (software renderer)':''} · ${d.os||''} · screen ${d.screen?d.screen.join('x'):'?'} @${d.dpr} · memory ${d.mem||'?'} GB · cores ${d.cores||'?'}`);
     out.push(`canvas: ${gl.drawingBufferWidth}x${gl.drawingBufferHeight} · context ${gl.isContextLost()?'LOST':'ok'}`);
@@ -41,8 +41,8 @@ class CrashLog extends PESystem { static key='log'; static needs=[];
     out.push(`tier: ${G.tierNow} (setting: ${P.tier}) · path ${G.tierK?G.tierK.path:'?'} · debug ${typeof PE_DEBUG!=='undefined'&&PE_DEBUG?'on':'off'}`);
     out.push(`scene: ${P.world} · camera ${P.camMode} dist ${r(P.camDist)} pitch ${r(P.pitch)} target ${r(P.tx)},${r(P.tz)} · eye ${G.eye?G.eye.map(r).join(','):'?'} · hour ${P.hour!=null?(+P.hour).toFixed(1):'?'} · weather ${P.weather} · view ${P.view}`);
     out.push(`sky: ${P.sky} · sea: ${P.seaModel} · planet ${yes(P.planet)} · plants ${yes(P.plants)} · TAA ${yes(P.taa!==false)} · compressed textures ${yes(G.tx&&G.tx.comp)} · performance ${P.perf}`);
-    out.push(`world: ${G.H?'built':'NOT BUILT'} · heights ${G.HW?lo.toFixed(0)+' to '+hi.toFixed(0)+' m':'none'} · size ${r(G.S)} m · water ${G.state||'?'} · still building: ${(G.busy?G.busy():[]).join(', ')||'nothing'}`);
-    out.push(`frame ${G.frameN} · ${r(G.pf&&G.pf.fps)} fps · draw calls ${b.calls} · triangles ${b.tris} · textures ${b.texMB} MB`);
+    out.push(`world: ${G.H?'built':'NOT BUILT'} · heights ${this.R.terrain.heights?lo.toFixed(0)+' to '+hi.toFixed(0)+' m':'none'} · size ${r(this.R.terrain.size)} m · water ${G.state||'?'} · still building: ${(G.busy?G.busy():[]).join(', ')||'nothing'}`);
+    out.push(`frame ${this.R.core.frameN} · ${r(G.pf&&G.pf.fps)} fps · draw calls ${b.calls} · triangles ${b.tris} · textures ${b.texMB} MB`);
     if(typeof FrameT!=='undefined') out.push(`frame time: ${FrameT.line()}`);   /* what limits the frame rate here (renderer/pe_frametime.js) */
     if(typeof Workers!=='undefined') out.push(Workers.line());
     if(typeof PropsMap!=='undefined') out.push(PropsMap.line());   /* v181: the props map */

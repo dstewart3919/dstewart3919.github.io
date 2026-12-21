@@ -29,7 +29,7 @@ core: the part of ge_core.js that belongs to this system
 
 - `init()` 
 
-## `pe_core.js` (13 KB)
+## `pe_core.js` (14 KB)
 core: systems (PESystem), the step list, the job list, the pass list, busy / fresh / keep, report
 
 - `constructor(name,def={})` 
@@ -62,6 +62,20 @@ core: systems (PESystem), the step list, the job list, the pass list, busy / fre
 - `renderGpu(host,X)` — v178: two engines, one world. In WebGPU mode (the tab Game Engine (WebGPU), PE_API 'gpu') the shared frameSetu
 - `render(host,X)` 
 - `report(P)` 
+
+## `pe_iface.js` (16 KB)
+core: the part of  that belongs to this system
+
+- `for(const {key,def} of this.ifaces||[])` — ---------- wire: interfaces on, registrations tracked, the reach check (called by Predator.wire before any ini
+- `if(!this._tracked)` — registrations noted against the system whose init (or reload) is running
+- `if(R.commands)` 
+- `if(typeof GE!=='undefined')` 
+- `for(const s of this.made||[])` — what each system states and (check on) what it touched
+- `for(const r of s._regs||[])` — ---------- dispose: everything a system signed in, out again ----------
+- `for(let i=0;i<files.length;i++)` — the file field names the files from the engine folder (rocks/ge_rocks.js) or only by name (pe_spatial.js): the
+- `for(const f of files)` 
+- `catch(e)` 
+- `for(const list of ['steps','jobs','passes'])` 
 
 ## `pe_workers.js` (7 KB)
 core: the part of  that belongs to this system
@@ -115,7 +129,7 @@ core: the part of ge_world.js that belongs to this system
 - `genDry(P)` — the dry run: the generator up to its erosion step only; the land it has then (and the step's arguments) comes 
 - `genFromDisk(P)` — v180: no worker, world cache "Memory + disk": the disk is read before the world is built on the main thread (t
 
-## `render.js` (5 KB)
+## `render.js` (6 KB)
 core: the part of ge_render.js that belongs to this system
 
 - `sized(w,h)` 

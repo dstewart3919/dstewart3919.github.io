@@ -63,6 +63,8 @@ const geFbm=(x,y,s,o=5)=>{ let a=.5,t=0; for(let i=0;i<o;i++){ t+=a*geVN(x,y,s+i
      with #define GE_NOSPOT etc., so the switched-off code is not in the shader at all (compiled once, on first need);
    - cached uniforms: each program remembers what it was last sent and skips unchanged values, so the shared settings cost one call per
      program per change instead of one per draw. Uniforms that code also sets directly with gl.uniform* are listed in GE_NOCACHE. */
+/* an integer hash of three ints to [0,1) (was in props/ge_props.js; moved here in v183 so systems that use it need only the core) */
+function gpHash3(x,y,z){ let h=Math.imul(x|0,374761393)^Math.imul(y|0,668265263)^Math.imul(z|0,1440662683); h=Math.imul(h^(h>>>13),1274126177); h^=h>>>16; return (h>>>0)/4294967296; }
 
 /* =====================================================================
    Predator Engine · lighting · shared shader code for clustered lights and the baked light map (lighting/light_glsl.js). Built before core/core_shaders.js,
@@ -1141,7 +1143,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='182';   /* stamped by tools/release.py */
+const PE_VERSION='183';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -1187,7 +1189,8 @@ class PECore {
   wire(engine){ const R=this.R={core:this,engine,gl:typeof gl!=='undefined'?gl:null}; for(const s of this.made||[]) R[s.constructor.key||s.name]=s;
     for(const s of this.made||[]){ const P=this.parts&&this.parts[s.name]; if(!P) continue; s.R=R; s.G=engine;
       for(const d of P) this.expose(engine,s,Object.fromEntries((d.fields||[]).map(f=>[f,f])),Object.fromEntries(Object.keys(d.methods).map(m=>[m,m]))); }
-    for(const s of this.made||[]){ for(const n of s.constructor.needs||[]) if(!R[n]) throw new Error('system '+s.name+' needs '+n+', which engine/main.js has not made'); if(s.init) s.init(R); } return R; }
+    if(this.wireHook) this.wireHook(R);   /* v183: interfaces (Predator.iface), owned registrations, the reach check (core/pe_iface.js) */
+    for(const s of this.made||[]){ for(const n of s.constructor.needs||[]) if(!R[n]) throw new Error('system '+s.name+' needs '+n+', which engine/main.js has not made'); this.owner=s; try{ if(s.init) s.init(this.rFor?this.rFor(s,R):R); } finally{ this.owner=null; } } return R; }
   /* a system that keeps its own state: the engine's old names for its fields and methods go on working, read and written through to the system */
   expose(host,sys,fields={},methods={}){ for(const [old,now] of Object.entries(fields)) Object.defineProperty(host,old,{get(){ return sys[now]; },set(v){ sys[now]=v; },configurable:true,enumerable:true});
     for(const [old,now] of Object.entries(methods)) if(!Object.prototype.hasOwnProperty.call(host,old)) host[old]=(...a)=>sys[now](...a); }   /* a forwarder (or a wrapper put round it at load) is already there: keep it */
@@ -1220,6 +1223,123 @@ Predator.system('gui',{label:'GUI',file:'new_effects67.js'});
 /* the engine's update is the core's step list; the frame's one background job runs between world upkeep and plant placing, where it always has */
 GameEngine.update=function(dt,t,P){ Predator.update(this,dt,t,P); };
 Predator.step('core','one background job',function(dt,t,P){ Predator.runJob(this,P); },70);
+
+/* =====================================================================
+   Predator Engine · core · interfaces, the reach check, dispose and live reload (core/pe_iface.js). v183.
+   A system talks to the rest through a stated interface, so it can be lifted into another project, built and tested alone, and swapped while the scene runs.
+     provides   its key in R and its methods; small read-only views of state it owns that others need often: Predator.iface(key,{...}) puts them on the system
+                (R.terrain.heightAt(x,z), R.terrain.size, R.terrain.heights, R.water.seaBase); the core's clock is R.core.time and R.core.frameN
+     needs      static needs=[...]; Predator.wire stops the load when one is missing
+     frame      what a pass needs from the frame (camera, sun, matrices, buffers, shadow map, culling results) comes in the frame context X; Predator.frame() is the
+                last frame's X between frames; Predator.frameDoc says what each field is and who puts it there (engine/core/INTERFACES.md has the table)
+   What is still reached past the interfaces is listed by tools/pe_interfaces.cjs (static scan, engine/core/INTERFACES.md) and, while the scene runs, by the reach
+   check: put ?pecheck before the # in the address (split/index.html?pecheck#game_engine) or set localStorage.peCheck='1'; each system's init is then handed a recording R whose engine is a
+   proxy, and the command `interfaces` (GE.interfaces()) lists, per system, the R keys it used that it did not declare and the engine names it touched,
+   with who owns each. Off (the default) nothing is wrapped: R and the engine object are the real ones.
+   Registrations are owned: while a system's init runs (and while its file is evaluated again by reload) the steps, jobs, passes, busy and fresh hooks,
+   pauses, shared uniforms, shader flags, commands, event subscriptions and object-flag kinds it signs in are noted against it. dispose() (the default on
+   every system) takes them all out again, plus anything signed in under its name, then calls the system's own disposeGL() (its meshes and textures) and
+   deletes the shader programs it names in static programs=[...] (keys of the engine's program cache), so they are compiled again from the new text.
+   Live reload: `reload <system>` (GE.reload(name)) fetches the system's source files again (its file field, from engine/ next to the page: the split build
+   serves them from the same folder; the dev server, tools/ge_server.cjs, and python's http.server from the build folder both do), compiles them first
+   (a syntax error changes nothing), disposes the old instance, runs the file again in its own scope (its constants and class are new; the page's are left),
+   makes the new instance, keeps the old object (so the global, R.<key> and every forwarder keep pointing at it) and gives it the new class, copies the fields
+   in static persist=[...], and runs init with the same R. Steps and passes go back to their old places in the frame. Settings are in the settings state
+   and are kept as they are. A top-level let in the file (page state such as PE_DEBUG) stays the page's one variable. Limits: code in other files that copied one
+   of the file's constants or functions keeps the old one; a constructor that hooks the outside world with its own `this` (wrapping gl, as the texture
+   manager does) is not supported; systems made of parts (old form) are not reloaded. Works for: events, wind, spatial, rocks, nav (and other classes
+   whose init is their only hook-up).
+   ===================================================================== */
+PECore.prototype.iface=function(key,def){ (this.ifaces||(this.ifaces=[])).push({key,def}); return def; };
+PECore.prototype.frame=function(){ return this.lastX||null; };
+/* the core's own interface: the clock */
+Object.defineProperties(PECore.prototype,{ time:{get(){ return this.R.engine.time; },configurable:true}, frameN:{get(){ return this.R.engine.frameN; },configurable:true} });
+/* the frame context X: each field, what it is, and the pass that puts it there (core.frame unless said) */
+PECore.prototype.frameDoc={
+  out:'the target to draw the finished frame into {w,h,fb}', P:'the settings for this frame (switched-off systems and the play view applied)', t:'the page clock (s)', P0:'the settings as the page gave them',
+  N:'height-map cells per side (GE_N)', D:'degrees to radians', w:'render width (px, after dynamic resolution)', h:'render height (px)', RF:'the reflection helpers (FXR.refl)',
+  sunUp:'the sun is above the horizon', L:'the light direction (sun, or moon at night)', sunC:'sun colour', skyT:'sky colour at the top', skyH:'sky colour at the horizon', gnd:'ground bounce colour', cloud:'cloud colour',
+  ambS:'sky ambient', ambG:'ground ambient', fogC:'fog colour', eye:'camera position (map coordinates)', fov:'field of view (rad)', aspect:'width / height', zoom:'1 / tan(fov/2)',
+  PN:'the camera on the planet (null when the world is flat)', V:'view matrix', cam:'camera basis {ro,f,r,u}', alt:'height above the planet', Rp:'planet radius', volK:'volumetric clouds share (1 low, 0 in space)',
+  atmK:'atmosphere share', geoOn:'the island geometry is drawn', geoK:'1 geometry, .5 geometry over its painted copy, 0 painted only', agl0:'camera height above the ground', Pm:'projection (jittered by TAA)', VP:'view-projection',
+  F:'the director\'s frame budget: what to draw at what detail this frame, the culling counters (draws)',
+  SM:'shadow maps: the cascades and their matrices (lighting)', skyMode:'0 cloud engine, 1 skybox (sky)', csR:'the cloud engine\'s result (sky)', HW2:'heights for the sky pass (sky)', ck:'cloud cover (sky)', cwind:'cloud wind (sky)', wk:'wind (sky)',
+  NC:'plant culling: the visible cells this frame (vegetation)', csm:'cascade matrices for the plant shadows (vegetation)', stride:'plant instance stride (vegetation)', view:'the map view in use (vegetation)',
+  usePl:'the planar reflection is used this frame (water)', LV:'live water on (renderer)', BL:'the blend state (renderer)', UW:'the camera is under water (renderer)', U:'the shared uniform block every scene shader reads (renderer, from Predator.uniforms)',
+  buf:'the frame\'s shared buffers {scene (colour, depth, deferred layers), sky (the sky/cloud target), fin (the final target), mirror (the planar reflection), atlas (the shadow atlas: sun cascades and the spot tile), env (the sky cube)} (core.frame, after sizing)',
+  ents:'the entity lists {visible, near, updates} (entities.manager, the entity culling pass)', SU:'the spot light\'s uniforms (lighting)',
+  world:'the solid world pass list (renderer)', g:'the scene buffer: colour, depth and the deferred layers (planet may put the planet\'s own)', scT:'the planet\'s scattering texture (planet)' };
+/* ---------- wire: interfaces on, registrations tracked, the reach check (called by Predator.wire before any init) ---------- */
+PECore.prototype.wireHook=function(R){ const C=this;
+  for(const {key,def} of this.ifaces||[]){ const T=R[key]; if(!T) throw new Error('interface for '+key+': no system with that key');
+    for(const n of Object.getOwnPropertyNames(def)){ if(n in T) throw new Error('interface '+key+'.'+n+' clashes with a name the system has'); const d=Object.getOwnPropertyDescriptor(def,n); d.enumerable=false; d.configurable=true; Object.defineProperty(T,n,d); (T.provides||(T.provides=[])).push(n); } }
+  /* registrations noted against the system whose init (or reload) is running */
+  const note=(kind,e,undo)=>{ const o=C.owner; if(o) (o._regs||(o._regs=[])).push({kind,e,undo}); return e; };
+  if(!this._tracked){ this._tracked=true;
+    for(const [m,list] of [['step','steps'],['job','jobs'],['pass','passes']]){ const f=this[m]; this[m]=function(...a){ const e=f.apply(this,a); return note(list,e); }; }
+    for(const [m,list] of [['busyIf','busyFns'],['freshIf','freshFns']]){ const f=this[m]; this[m]=function(...a){ f.apply(this,a); note(list,this[list][this[list].length-1]); }; }
+    const fu=this.uniforms; this.uniforms=function(...a){ const r=fu.apply(this,a); note('uni',this.uni.find(u=>u.fn===r)); return r; };
+    const ff=this.flag; this.flag=function(...a){ const r=ff.apply(this,a); note('flagFns',this.flagFns[this.flagFns.length-1]); return r; };
+    const fp=this.pauseIf; this.pauseIf=function(sys,fn){ fp.call(this,sys,fn); note('pause',sys,()=>{ if(this.pauses[sys]===fn) delete this.pauses[sys]; }); };
+    const fx=this.expose; this.expose=function(host,sys,fields={},methods={}){ const ow=this.exposedBy||(this.exposedBy={}); for(const k of Object.keys(fields).concat(Object.keys(methods))) ow[k]=sys&&sys.name; return fx.call(this,host,sys,fields,methods); };
+    if(R.commands){ const on=R.commands.on; R.commands.on=function(name,fn,help){ const off=on.call(this,name,fn,help); note('cmd',name,()=>{ const c=this.cmds.get(name); if(c&&c.fn===fn) this.cmds.delete(name); }); return off; }; }
+    if(R.events){ const on=R.events.on; R.events.on=function(name,fn){ const off=on.call(this,name,fn); note('event',name,off); return off; }; }
+    if(typeof ObjFlags!=='undefined'&&ObjFlags.kind){ const k0=ObjFlags.kind; ObjFlags.kind=function(name,def){ const r=k0.call(this,name,def); const rec=this.kinds&&this.kinds.get&&this.kinds.get(name); note('objflags',name,()=>{ if(this.kinds.get(name)===rec) this.kinds.delete(name); }); return r; }; } }
+  this.check=PE_CHECK; this.reach={};
+  if(R.commands){ R.commands.on('interfaces',w=>C.interfaces(w),'interfaces [system]: each system\'s needs, interface and (with ?pecheck) what it touched past them while running'); R.commands.on('reload',n=>C.reload(n),'reload system: fetch the system\'s source again and swap it in while the scene runs (its settings and kept state stay)'); }
+  if(typeof GE!=='undefined'){ GE.interfaces=w=>C.interfaces(w); GE.reload=n=>C.reload(n); }
+};
+const PE_CHECK=(()=>{ try{ return /[?&#]pecheck\b/.test(location.href)||localStorage.getItem('peCheck')==='1'; }catch(e){ return false; } })();
+/* the R one system's init is handed: the real one, or (reach check on) a recording copy */
+PECore.prototype.rFor=function(s,R){ if(!this.check) return R; const me=s.name, rec=this.reach[me]||(this.reach[me]={eng:{},r:{}}), bound=new WeakMap(), eng=R.engine;
+  const ep=new Proxy(eng,{ get(t,k){ const v=t[k]; if(typeof k==='string') rec.eng[k]=(rec.eng[k]||0)+1; if(typeof v==='function'){ let b=bound.get(v); if(!b){ b=v.bind(t); bound.set(v,b); } return b; } return v; },
+    set(t,k,v){ if(typeof k==='string') rec.eng[k+' (write)']=(rec.eng[k+' (write)']||0)+1; t[k]=v; return true; } });
+  return new Proxy(R,{ get(t,k){ if(k==='engine') return ep; if(typeof k==='string') rec.r[k]=(rec.r[k]||0)+1; return t[k]; } }); };
+/* what each system states and (check on) what it touched */
+PECore.prototype.interfaces=function(only){ const out=[], ow=this.exposedBy||{};
+  for(const s of this.made||[]){ if(only&&s.name!==only&&s.constructor.key!==only) continue; const key=s.constructor.key||s.name, rec=this.reach[s.name], needs=s.constructor.needs||[];
+    const e={system:s.name,key,needs,provides:{methods:Object.getOwnPropertyNames(Object.getPrototypeOf(s)).filter(n=>n!=='constructor'&&n[0]!=='_'),iface:s.provides||[]}};
+    if(rec){ e.undeclared=Object.keys(rec.r).filter(k=>!needs.includes(k)&&!['core','engine','gl',key].includes(k)&&this.R[k]&&this.R[k]!==s);
+      const r={}; for(const [k,n] of Object.entries(rec.eng)){ const b=k.replace(/ \(write\)$/,''); const o=ow[b]||'engine'; if(o===s.name) continue; (r[o]||(r[o]={}))[k]=n; } e.reaches=r; e.reachCount=Object.values(r).reduce((a,o)=>a+Object.values(o).reduce((x,y)=>x+y,0),0); }
+    out.push(e); }
+  return {check:!!this.check,how:this.check?'recorded while running':'add ?pecheck to the address to record what each system touches; engine/core/INTERFACES.md has the static list',systems:out}; };
+/* ---------- dispose: everything a system signed in, out again ---------- */
+PECore.prototype.unregister=function(s){ const gone={steps:[],jobs:[],passes:[]}, rm=(list,e)=>{ const L=this[list]; if(!L) return; const i=L.indexOf(e); if(i>=0){ if(gone[list]) gone[list].push({e,i,at:e.at}); L.splice(i,1); } };
+  for(const r of s._regs||[]){ if(r.undo) r.undo(); else if(r.kind==='uni'){ const i=this.uni.indexOf(r.e); if(i>=0) this.uni.splice(i,1); } else rm(r.kind,r.e); }
+  for(const list of ['steps','jobs','passes','busyFns','freshFns','flagFns','uni']) if(this[list]) for(const e of this[list].slice()) if(e.sys===s) rm(list,e);
+  if(this.pauses) delete this.pauses[s.name]; s._regs=[]; s.steps=[]; s.jobs=[]; s.passes=[]; return gone; };
+PESystem.prototype.dispose=function(){ const gone=Predator.unregister(this); if(typeof this.disposeGL==='function') try{ this.disposeGL(); }catch(e){ console.warn('disposeGL',this.name,e); }
+  const G=typeof GameEngine!=='undefined'?GameEngine:null; for(const k of this.constructor.programs||[]){ const p=G&&G.p&&G.p[k]; if(!p) continue; const done=new Set(); for(const c of [p,...Object.values(p.cache||{})]) if(c&&c.p&&!done.has(c.p)){ done.add(c.p); gl.deleteProgram(c.p); } delete G.p[k]; }
+  return gone; };
+/* ---------- live reload ---------- */
+PECore.prototype.srcBase=function(){ if(this._srcBase) return this._srcBase; try{ return /\/split\/[^/]*$/.test(location.pathname)?'../engine/':'engine/'; }catch(e){ return 'engine/'; } };   /* the published site keeps the sources under src/engine/: found on the first reload */
+PECore.prototype.find=function(n){ for(const s of this.made||[]) if(s.name===n||s.constructor.key===n||s.constructor.name===n) return s; if(typeof window!=='undefined'&&window[n] instanceof PESystem) return window[n]; try{ const g=(0,eval)(n); if(g instanceof PESystem) return g; }catch(e){} return null; };
+PECore.prototype.reload=async function(name){ const s=this.find(name); if(!s) return {error:'no system "'+name+'"'}; const Old=s.constructor, cls=Old.name;
+  if(Old===PESystem||!/^class /.test(Function.prototype.toString.call(Old))||(this.parts&&this.parts[s.name])) return {error:s.name+' is made of parts (old form): reload works on system classes'};
+  const files=String(s.file||'').split(/\s*,\s*/).filter(Boolean).map(f=>f.replace(/^engine\//,'')); if(!files.length) return {error:s.name+' names no file'};
+  const t0=performance.now(); let src='';
+  /* the file field names the files from the engine folder (rocks/ge_rocks.js) or only by name (pe_spatial.js): the manifest says where they are */
+  if(!this.manifest) for(const base of [this.srcBase(),'src/engine/']){ try{ const m=await fetch(base+'manifest.json?r='+Date.now(),{cache:'no-store'}); if(m.ok){ this.manifest=(await m.json()).map(e=>e.file.replace(/^engine\//,'')); this._srcBase=base; break; } }catch(e){} }
+  for(let i=0;i<files.length;i++){ const f=files[i], hit=this.manifest&&(this.manifest.find(m=>m===f)||this.manifest.find(m=>m.endsWith('/'+f))); if(hit) files[i]=hit; }
+  for(const f of files){ const r=await fetch(this.srcBase()+f+'?r='+Date.now(),{cache:'no-store'}); if(!r.ok) return {error:'fetch '+f+': '+r.status}; src+=await r.text()+'\n'; }
+  /* a file's top-level let is page state (a switch, a counter): it stays the page's one variable, not a fresh copy inside the new code; consts, functions and
+     classes are code and come from the new text */
+  const shared=[]; src=src.replace(/^let\s+([A-Za-z_$][\w$]*)\s*=/gm,(m,n)=>{ let g=false; try{ g=(0,eval)('typeof '+n)!=='undefined'; }catch(e){} if(!g) return m; shared.push(n); return 'if(0) '+n+'='; });
+  let run; try{ run=new Function(src+'\n;return typeof '+cls+'!=="undefined"?'+cls+':undefined;'); }catch(e){ return {error:'compile: '+e.message,changed:false}; }   /* compiled before anything is touched */
+  const keep={}; for(const k of Old.persist||[]) keep[k]=s[k];
+  const before={steps:this.steps.filter(e=>e.sys===s).length,passes:this.passes.filter(e=>e.sys===s).length};
+  const gone=s.dispose(); this.owner=s; let Cls, err=null;
+  try{ Cls=run(); if(typeof Cls!=='function') throw new Error('the file did not define '+cls);
+    const fresh=new Cls(); for(const k of Object.keys(s)) delete s[k]; Object.assign(s,fresh); Object.setPrototypeOf(s,Cls.prototype); for(const k of Cls.persist||Old.persist||[]) if(k in keep) s[k]=keep[k];
+    if(s.init) s.init(this.rFor(s,this.R)); }
+  catch(e){ err=e; } finally{ this.owner=null; }
+  /* steps and passes back in their old places in the frame */
+  for(const list of ['steps','jobs','passes']){ const old=gone[list]; if(!old||!old.length) continue; const L=this[list], idx=new Map(L.map((e,i)=>[e,i]));
+    for(const e of L) if(e.sys===s){ const o=old.find(x=>x.e.sys===s&&(x.e.name??x.e.label??x.e.fn)===(e.name??e.label??e.fn)&&!x.used); if(o){ o.used=true; e.at=o.at; idx.set(e,o.i-.5); } }
+    L.sort((a,b)=>a.at-b.at||idx.get(a)-idx.get(b)); }
+  const after={steps:this.steps.filter(e=>e.sys===s).length,passes:this.passes.filter(e=>e.sys===s).length};
+  if(typeof GameEngine!=='undefined'&&GameEngine.events) GameEngine.events.emit('system.reloaded',{name:s.name,ok:!err});
+  return err?{error:'reload '+s.name+': '+(err&&err.message||err),files}:{reloaded:s.name,files,bytes:src.length,shared,ms:Math.round(performance.now()-t0),kept:Object.keys(keep),before,after}; };
 
 /* =====================================================================
    Predator Engine · core · worker threads and the job system (core/pe_workers.js): class WorkerPool (Workers). v158.
@@ -1289,7 +1409,7 @@ class WorkerPool extends PESystem { static key='workers'; static needs=['tiers']
      plants, sea and foam: their wind strength (wk) now carries the gusts
    Left for later: a moving gust map (gusts that differ place to place) and a wind-map skin on the globe.
    ===================================================================== */
-class WindField extends PESystem { static key='wind'; static needs=[];
+class WindField extends PESystem { static key='wind'; static needs=[]; static persist=['cloudX'];   /* the clouds' drift is kept across reload */
   constructor(){ super('core.wind',{label:'One global wind: direction, speed and gusts, read by clouds, weather, sea and plants',file:'core/pe_wind.js',groups:['Ocean']}); this.now={deg:40,speed:14,base:14,gust:1,x:1,z:0}; this.cloudX=0; }
   init(R){ const S=this; this.R=R;
     Predator.step('core.wind','global wind: direction, speed, gusts, cloud drift',function(dt,t,P){ S.tick(Math.min(dt||0,.1),R.engine.time||0,P); },6);
@@ -1319,7 +1439,7 @@ class WindField extends PESystem { static key='wind'; static needs=[];
      Spatial.report()                        each layer: how many boxes, tree nodes, how often it was rebuilt and asked
    Sound, streaming, AI and water spray will file and ask here as they are built; a new kind of thing is a new layer, not a new structure.
    ===================================================================== */
-class SpatialIndex extends PESystem { static key='spatial'; static needs=[];
+class SpatialIndex extends PESystem { static key='spatial'; static needs=[]; static persist=['L','asked'];   /* the layers others filed are kept across reload */
   constructor(){ super('spatial',{label:'Spatial index',file:'pe_spatial.js'}); this.L=new Map(); this.asked=0; }
   layer(name){ let l=this.L.get(name); if(!l){ l={name,bit:1<<this.L.size,n:0,B:null,tree:null,items:null,built:0,asked:0,ids:new Int32Array(64)}; this.L.set(name,l); } return l; }
   mask(...names){ let m=0; for(const n of names) m|=this.layer(n).bit; return m; }
@@ -1393,11 +1513,11 @@ Object.assign(GameEngine,{
    error catching is not behind it. Remembered per browser. */
 let PE_DEBUG=(()=>{ try{ return localStorage.getItem('pe_debug')==='1'; }catch(e){ return false; } })();
 const GE_EVENTS=['footstep','impact','shot','splash','material.change','weather.change','time.change','state.change','entity.added','entity.removed','asset.loaded','tier.change','vehicle.jump','vehicle.land','vehicle.spin','vehicle.spinEnd','vehicle.lap','camera.cut','boat.hit','asset.fetched','cmd.run','terrainChanged'];
-class EventSystem extends PESystem { static key='events'; static needs=[];
+class EventSystem extends PESystem { static key='events'; static needs=[]; static persist=['subs','q','log','count','warned','W','frame'];   /* kept across reload <system> (core/pe_iface.js) */
   constructor(){ super('events',{label:'Event system',file:'events/ge_events.js'}); this.subs=new Map(); this.q=[]; this.log=[]; this.count={}; this.frame=0; this.warned=new Set(); this.W={}; }
   /* made first in engine/main.js, so every other system's init can subscribe through R.events (the old engine object keeps its name for it: GameEngine.events) */
   init(R){ this.R=R; const G=R.engine; G.events=this;
-    R.core.step('events','watch and hand out',(dt,t,P)=>{ this.watch(P,G); this.flush(G.frameN); },120); }
+    R.core.step('events','watch and hand out',(dt,t,P)=>{ this.watch(P,G); this.flush(this.R.core.frameN); },120); }
   on(name,fn){ this.known(name); let a=this.subs.get(name); if(!a) this.subs.set(name,a=[]); a.push(fn); return ()=>this.off(name,fn); }
   off(name,fn){ const a=this.subs.get(name); if(a){ const i=a.indexOf(fn); if(i>=0) a.splice(i,1); } }
   emit(name,data,o){ this.known(name); const e={name,frame:this.frame,data:data||{}}; if(o&&o.now) this.deliver(e); else this.q.push(e); }
@@ -1527,10 +1647,10 @@ Predator.part('terrain',{fields:["_all", "_mk", "mac", "macBox", "macBoxN", "mac
      camera and wasted far away. So the whole world's blended ground is drawn once from above into one texture with mipmaps; beyond "Baked ground takes over" the terrain reads that.
      It is redrawn only when something that decides the ground changes: the land, a painted id, a texture, a rule, the shoreline. */
   macTick(P,U,fin){ const res=+P.macroRes||0; if(!res){ if(this.mac){ gl.deleteTexture(this.mac.tex); gl.deleteFramebuffer(this.mac.fb); this.mac=null; } return; }
-    const ks=this._mk||(this._mk=Object.keys(this.G.schema['Mapping rules']).concat(['relief','scree','baseWater','oceanDepth','texRes'])), sig=(this.G.frameN|0)%8&&this.macSig?this.macSig:res+'|'+ks.map(k=>P[k]).join('|'); if(sig!==this.macSig){ this.macSig=sig; this.macDirty=true; }   /* the settings are compared every 8th frame, not every frame */
-    const busy=!!this.G.ptrDown&&this.G.time-(this.G.ptrT||0)<1.5&&GE_TOOLS.indexOf(P.tool)>1, gap=this.G.time-(this.macT??-99);
-    if((this.macDirty||!this.mac||this.mac.res!==res)&&!busy&&gap>(this.G.live?4:.5)&&this.G.time-(this.G.texBusyT??-99)>.5&&this.G.matT){ this.G.macBake(P,U,res); this.macDirty=false; this.macBox=null; this.macT=this.G.time; this.macN=(this.macN||0)+1; }
-    else if(this.macBox&&this.mac&&this.mac.ok&&!busy&&this.G.time-(this.G.texBusyT??-99)>.5&&this.G.matT){ this.G.macBake(P,U,res,this.macBox); this.macBox=null; this.macBoxN=(this.macBoxN||0)+1; }   /* a run-time change to the land (terrainChanged): only its box is drawn again */
+    const ks=this._mk||(this._mk=Object.keys(this.G.schema['Mapping rules']).concat(['relief','scree','baseWater','oceanDepth','texRes'])), sig=(this.R.core.frameN|0)%8&&this.macSig?this.macSig:res+'|'+ks.map(k=>P[k]).join('|'); if(sig!==this.macSig){ this.macSig=sig; this.macDirty=true; }   /* the settings are compared every 8th frame, not every frame */
+    const busy=!!this.G.ptrDown&&this.R.core.time-(this.G.ptrT||0)<1.5&&GE_TOOLS.indexOf(P.tool)>1, gap=this.R.core.time-(this.macT??-99);
+    if((this.macDirty||!this.mac||this.mac.res!==res)&&!busy&&gap>(this.G.live?4:.5)&&this.R.core.time-(this.G.texBusyT??-99)>.5&&this.G.matT){ this.G.macBake(P,U,res); this.macDirty=false; this.macBox=null; this.macT=this.R.core.time; this.macN=(this.macN||0)+1; }
+    else if(this.macBox&&this.mac&&this.mac.ok&&!busy&&this.R.core.time-(this.G.texBusyT??-99)>.5&&this.G.matT){ this.G.macBake(P,U,res,this.macBox); this.macBox=null; this.macBoxN=(this.macBoxN||0)+1; }   /* a run-time change to the land (terrainChanged): only its box is drawn again */
     if(this.mac&&this.mac.ok){ U.uMac={tex:this.mac.tex}; U.uMacD=[P.macroNear,P.macroNear*1.7,fin&&!busy?1:0]; U.uGB=[Math.max(P.groundBlend,.01),P.groundBlend>0?.85:0]; } },
   macBake(P,U,res,box){ gl.activeTexture(gl.TEXTURE0);
     if(!this.mac||this.mac.res!==res){ if(this.mac){ gl.deleteTexture(this.mac.tex); gl.deleteFramebuffer(this.mac.fb); } const tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,tex); gl.texStorage2D(gl.TEXTURE_2D,Math.log2(res)+1,gl.RGBA8,res,res);
@@ -1933,7 +2053,7 @@ Object.assign(GameEngine.schema.World,{ worldCache:{v:GE_WC_MODES[1],options:GE_
 GE_TOOLS.push('Climate: paint temperature','Climate: paint moisture','Climate: clear painting');
 GE_VIEWS.push('Cliff map (cliffs, overhang lips, feet, ridges)');
 const GE_SEASONS=['Off','Spring','Summer','Autumn','Winter','Cycle (slow)'];
-class WorldRulesSystem extends PESystem { static key='worldRules'; static needs=[];
+class WorldRulesSystem extends PESystem { static key='worldRules'; static needs=['terrain','water'];
   constructor(){ super('worldgen.rules',{label:'Terrain rules: beach profile, cliff map, erosion ground, climate brushes, seasons',file:'worldgen/terrain_rules.js',groups:['Terrain rules']});
     this.cliff=null; this.seasonT=0; this.tint=[1,1,1,0]; this.stat={}; this.ringStat=null; this.hSig=''; this.applied=0; this.plT=0; this.sigs=''; this.cliffTex=null; this.H=null; }
   init(R){ this.R=R; this.G=R.engine;
@@ -1949,8 +2069,8 @@ class WorldRulesSystem extends PESystem { static key='worldRules'; static needs=
   tex(){ if(!this.cliffTex){ const t=this.cliffTex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4)); }
     return this.cliffTex; }
-  landSig(){ const H=this.G.HW; if(!H) return ''; let s=0; for(let i=0;i<512;i++) s+=H[(i*1021+7)%H.length]*(i%13+1); return H.length+'|'+s.toFixed(3)+'|'+this.G.S; }
-  buildCliff(P){ const G=this.G, N=GE_N, HW=G.HW; if(!HW) return; const t0=performance.now(), cell=G.S/N, thr=P.cliffSlope??1.2, n2=N*N;
+  landSig(){ const H=this.R.terrain.heights; if(!H) return ''; let s=0; for(let i=0;i<512;i++) s+=H[(i*1021+7)%H.length]*(i%13+1); return H.length+'|'+s.toFixed(3)+'|'+this.R.terrain.size; }
+  buildCliff(P){ const G=this.G, N=GE_N, HW=this.R.terrain.heights; if(!HW) return; const t0=performance.now(), cell=this.R.terrain.size/N, thr=P.cliffSlope??1.2, n2=N*N;
     const C=this.cliff&&this.cliff.cliff.length===n2?this.cliff:{cliff:new Float32Array(n2),over:new Float32Array(n2),foot:new Float32Array(n2),ridge:new Float32Array(n2),slope:new Float32Array(n2)};
     const {cliff,over,foot,ridge,slope}=C; cliff.fill(0); over.fill(0); foot.fill(0); ridge.fill(0); slope.fill(0); const D=[[1,0,1],[-1,0,1],[0,1,1],[0,-1,1],[1,1,1.414],[-1,1,1.414],[1,-1,1.414],[-1,-1,1.414]];
     for(let j=2;j<N-2;j++) for(let i=2;i<N-2;i++){ const c=j*N+i, h=HW[c]; let sm=0; for(const d of D){ const g=Math.abs(h-HW[c+d[1]*N+d[0]])/(d[2]*cell); if(g>sm) sm=g; }   /* the steepest step to a neighbour: a cliff one or two cells wide still shows */
@@ -1965,13 +2085,13 @@ class WorldRulesSystem extends PESystem { static key='worldRules'; static needs=
     const T=new Uint8Array(n2*4); let nc=0, no=0, nf=0; for(let c=0;c<n2;c++){ T[c*4]=cliff[c]*255; T[c*4+1]=over[c]*255; T[c*4+2]=foot[c]*255; T[c*4+3]=ridge[c]*255; if(cliff[c]>.5) nc++; if(over[c]>.5) no++; if(foot[c]>.5) nf++; }
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,this.tex()); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,N,N,0,gl.RGBA,gl.UNSIGNED_BYTE,T);
     this.cliff=C; this.hSig=this.landSig(); this.stat.cliff={cells:nc,overhang:no,feet:nf,pct:+(100*nc/n2).toFixed(2),ms:+(performance.now()-t0).toFixed(1)}; this.nBuild=(this.nBuild||0)+1; }
-  cliffAt(x,z){ const C=this.cliff; if(!C) return 0; const N=GE_N, i=clamp(Math.round((x/this.G.S+.5)*N-.5),0,N-1), j=clamp(Math.round((z/this.G.S+.5)*N-.5),0,N-1); return C.cliff[j*N+i]; }
+  cliffAt(x,z){ const C=this.cliff; if(!C) return 0; const N=GE_N, i=clamp(Math.round((x/this.R.terrain.size+.5)*N-.5),0,N-1), j=clamp(Math.round((z/this.R.terrain.size+.5)*N-.5),0,N-1); return C.cliff[j*N+i]; }
   /* the rocks' slope: on the cliff map's cliffs the ground counts as a wall, so the cliff and mountain-slab rocks stand there (setting Rocks on cliffs) */
   rockSlope(x,z,sl){ const P=this.P; if(!P||!P.cliffRocks||!this.cliff) return sl; const k=this.cliffAt(x,z); return k>.5?Math.max(sl,.6+.4*k):sl; }
   /* ---------- world build hooks ---------- */
   /* the ring road (generate.js): rr = radius of each of M points (fraction of the half span hs), moved inland where it is too near the swash */
   ring(P,rr,M,hs){ const mode=P.ringClear||'With a steeper beach'; this.ringStat=null; if(!P.baseWater||mode==='Off'||(mode==='With a steeper beach'&&!(P.beachSteep>0))) return; const G=this.G, clr=P.roadSwashClear??22, half=3.75, top=3.5*1.35+.2+.8, need=(clr+half)/hs, st=.002; let moved=0, maxIn=0;
-    const h=(th,r)=>G.hAt(Math.cos(th)*r*hs,Math.sin(th)*r*hs);
+    const h=(th,r)=>this.R.terrain.heightAt(Math.cos(th)*r*hs,Math.sin(th)*r*hs);
     for(let a=0;a<M;a++){ const th=a/M*6.2832, r0=rr[a]; let r=r0, rw=r0; while(rw<1&&h(th,rw)>=.3) rw+=st;   /* the waterline straight out to sea */
       if(rw<1&&rw-r<need) r=rw-need;
       for(let k=0;k<200&&r>.15&&h(th,r+half/hs)<top;k++) r-=st;   /* the seaward edge above the highest run-up */
@@ -1979,14 +2099,14 @@ class WorldRulesSystem extends PESystem { static key='worldRules'; static needs=
     if(moved){ for(let k=0;k<3;k++){ const q=rr.slice(); for(let a=0;a<M;a++) rr[a]=Math.min(q[a],(q[(a+M-1)%M]+q[a]*2+q[(a+1)%M])/4); } }   /* smoothed, never back toward the sea */
     this.ringStat={moved,of:M,maxInland:+maxIn.toFixed(1),clear:clr}; }
   afterBake(P){ const G=this.G; this.P=P; this.H=G.H; this.buildCliff(P); this.measureRing(P);
-    if(G.baseWater){ const HW=G.HW, bh=P.beachH??4.5; let n=0; for(let c=0;c<HW.length;c++) if(HW[c]>0&&HW[c]<bh&&!(G.RC&&G.RC[c]>.3)) n++; this.beachArea=Math.round(n*(G.S/GE_N)**2); } else this.beachArea=null;   /* land between the sea and the top of the sand (m²): a steeper beach makes less */
+    if(this.R.water.seaBase){ const HW=this.R.terrain.heights, bh=P.beachH??4.5; let n=0; for(let c=0;c<HW.length;c++) if(HW[c]>0&&HW[c]<bh&&!(G.RC&&G.RC[c]>.3)) n++; this.beachArea=Math.round(n*(this.R.terrain.size/GE_N)**2); } else this.beachArea=null;   /* land between the sea and the top of the sand (m²): a steeper beach makes less */
     if((P.eroBiome||0)>0||P.cliffMat){ this.pass(P,true); for(const r of G.roads) G.roadVerge(P,r); G.composeT(P); G.dPl=true; } }
   /* the climate's biomes (climate.js) end here: the erosion and cliff rules on the cells the climate owns. Skipped while a new world is still being built
      (its relief maps are not made yet: afterBake runs the rules then) */
   biomes(P,plants){ const G=this.G; if(G.TO){ this.TOs=Float32Array.from(G.TO); this.WOs=Float32Array.from(G.WO); }   /* the painted offsets the climate maps were just made with: the brushes aim from them */
     if(this.H!==G.H||!G.H) return; if(this.hSig!==this.landSig()) this.buildCliff(P); this.pass(P,plants); }
   pass(P,plants){ const G=this.G, k=P.eroBiome||0, cm=!!P.cliffMat, C=this.cliff; this.stat.ground=null; if((!k&&!cm)||!C) return;
-    const N=GE_N, HW=G.HW, ID=G.ID, PL=G.PL, PL2=G.PL2, BIO=G.BIO, RL=G.relLow, s=P.seed||1, sea=G.baseWater, bh=sea?(P.beachH??4.5):0, cold=new Set([5,12,13,15,18]), rich={9:2,14:9,2:3};
+    const N=GE_N, HW=this.R.terrain.heights, ID=G.ID, PL=G.PL, PL2=G.PL2, BIO=G.BIO, RL=G.relLow, s=P.seed||1, sea=this.R.water.seaBase, bh=sea?(P.beachH??4.5):0, cold=new Set([5,12,13,15,18]), rich={9:2,14:9,2:3};
     let nS=0, nR=0, nD=0, nC=0;
     for(let j=3;j<N-3;j++) for(let i=3;i<N-3;i++){ const c=j*N+i; if(!BIO[c]) continue; const e=HW[c]; if(sea&&e<bh+.5) continue; const jt=geH(i,j,s+91), cl=C.cliff[c];
       if(cm&&cl>.5+.2*(jt-.5)){ ID[c]=4; nC++; if(plants){ PL[c*4]*=.1; PL[c*4+1]*=.1; PL[c*4+2]*=.2; PL2[c*4]*=.15; PL2[c*4+1]=0; } continue; }   /* cliff rock */
@@ -2001,13 +2121,13 @@ class WorldRulesSystem extends PESystem { static key='worldRules'; static needs=
         if(plants){ PL2[c*4]=PL2[c*4]+(255-PL2[c*4])*a*.7; PL[c*4+2]=PL[c*4+2]+(190-PL[c*4+2])*Math.max(0,a-.2)*.6; PL[c*4+1]=PL[c*4+1]+(200-PL[c*4+1])*Math.max(0,a-.45)*.5; } } }
     this.stat.ground={scree:nS,ridgeRock:nR,drainage:nD,cliffRock:nC,amount:k}; this.applied++; }
   /* the ring road's clearance as built: lowest edge height and nearest open sea along it */
-  measureRing(P){ const G=this.G, r=G.roads&&G.roads[0]; if(!r||P.world!==GE_WORLDS[0]||!P.baseWater||!G.OC){ this.ringBuilt=null; return; } const N=GE_N, S=G.S, cell=S/N, OC=G.OC; let mnH=1e9, mnD=1e9;
-    for(let k=0;k<r.n;k+=3){ const x=r.pts[k*3], z=r.pts[k*3+1]; mnH=Math.min(mnH,G.hAt(x,z)); const ci=Math.round((x/S+.5)*N-.5), cj=Math.round((z/S+.5)*N-.5), R=Math.ceil(70/cell);
+  measureRing(P){ const G=this.G, r=G.roads&&G.roads[0]; if(!r||P.world!==GE_WORLDS[0]||!P.baseWater||!G.OC){ this.ringBuilt=null; return; } const N=GE_N, S=this.R.terrain.size, cell=S/N, OC=G.OC; let mnH=1e9, mnD=1e9;
+    for(let k=0;k<r.n;k+=3){ const x=r.pts[k*3], z=r.pts[k*3+1]; mnH=Math.min(mnH,this.R.terrain.heightAt(x,z)); const ci=Math.round((x/S+.5)*N-.5), cj=Math.round((z/S+.5)*N-.5), R=Math.ceil(70/cell);
       for(let b=-R;b<=R;b++) for(let a=-R;a<=R;a++){ const i=ci+a, j=cj+b; if(i<0||j<0||i>=N||j>=N||!OC[j*N+i]) continue; const d=Math.hypot(a,b)*cell; if(d<mnD) mnD=d; } }
     this.ringBuilt={minHeight:+mnH.toFixed(2),nearestSea:mnD>1e8?'>70':+mnD.toFixed(1)}; }
   /* ---------- climate brushes (terrain/render.js dab asks first) ---------- */
   dab(ti,hit,P){ const name=GE_TOOLS[ti], m=name==='Climate: paint temperature'?1:name==='Climate: paint moisture'?2:name==='Climate: clear painting'?3:0; if(!m) return false; const G=this.G;
-    if(!G.TO||!G.TMP) return true; const N=GE_N, S=G.S, cell=S/N, R=P.brushR/cell, ci=(hit.x/S+.5)*N-.5, cj=(hit.z/S+.5)*N-.5, s=P.brushS, TOs=this.TOs&&this.TOs.length===G.TO.length?this.TOs:null, WOs=this.WOs&&this.WOs.length===G.WO.length?this.WOs:null;
+    if(!G.TO||!G.TMP) return true; const N=GE_N, S=this.R.terrain.size, cell=S/N, R=P.brushR/cell, ci=(hit.x/S+.5)*N-.5, cj=(hit.z/S+.5)*N-.5, s=P.brushS, TOs=this.TOs&&this.TOs.length===G.TO.length?this.TOs:null, WOs=this.WOs&&this.WOs.length===G.WO.length?this.WOs:null;
     for(let j=Math.max(2,Math.floor(cj-R));j<=Math.min(N-3,Math.ceil(cj+R));j++) for(let i=Math.max(2,Math.floor(ci-R));i<=Math.min(N-3,Math.ceil(ci+R));i++){ const d=Math.hypot(i-ci,j-cj)/R; if(d>1) continue; const c=j*N+i, f=(1-d*d)*(1-d*d), q=Math.min(1,f*s*.35);
       if(m===1){ const want=(P.paintTemp??10)-(G.TMP[c]-(TOs?TOs[c]:G.TO[c])); G.TO[c]=clamp(G.TO[c]+(want-G.TO[c])*q,-60,60); }   /* pull the painted offset toward the one that gives the brush's temperature (the climate map is only remade after the stroke) */
       else if(m===2){ const want=(P.paintWet??.5)-(G.WET[c]-(WOs?WOs[c]:G.WO[c])); G.WO[c]=clamp(G.WO[c]+(want-G.WO[c])*q,-1,1); }
@@ -2021,15 +2141,15 @@ class WorldRulesSystem extends PESystem { static key='worldRules'; static needs=
     const W=(c,w)=>Math.max(0,1-Math.abs(((ph-c+1.5)%1)-.5)/w), au=W(.5,.18), wi=W(.75,.14), sp=W(0,.15), su=W(.25,.15);   /* autumn gold, winter dull, spring fresh, late summer dry */
     const col=[1,1,1].map((_,i)=>[1.9,1.2,.35][i]*au+[1.05,1,.8][i]*wi+[.8,1.35,.55][i]*sp+[1.25,1.25,.6][i]*su), tw=au+wi+sp+su; if(tw<1e-3) return [1,1,1,0];
     return [col[0]/tw,col[1]/tw,col[2]/tw,clamp((au*.8+wi*.55+sp*.3+su*.25)*k,0,1)]; }
-  step(dt,P){ const G=this.G; this.P=P; if(!G.HW) return;
-    if(this.H===G.H&&this.hSig&&this.hSig!==this.landSig()&&(G.time-(this.lastSigT||0))>1){ this.lastSigT=G.time; this.buildCliff(P); }   /* the land changed (editor, craters): the cliff map follows */
+  step(dt,P){ const G=this.G; this.P=P; if(!this.R.terrain.heights) return;
+    if(this.H===G.H&&this.hSig&&this.hSig!==this.landSig()&&(this.R.core.time-(this.lastSigT||0))>1){ this.lastSigT=this.R.core.time; this.buildCliff(P); }   /* the land changed (editor, craters): the cliff map follows */
     else if(this.H===G.H&&!this.hSig) this.buildCliff(P);
-    const se=this.season(P,G.time), Tq=Math.round(se.T*2)/2; this.tint=this.tintOf(se.ph,P.seasonTint??1); this.ph=se.ph;
+    const se=this.season(P,this.R.core.time), Tq=Math.round(se.T*2)/2; this.tint=this.tintOf(se.ph,P.seasonTint??1); this.ph=se.ph;
     const sig=[P.eroBiome||0,!!P.cliffMat,P.cliffSlope??1.2].join('|');
-    if(sig!==this.sigs){ const first=!this.sigs; this.sigs=sig; if(!first&&this.H===G.H){ this.cliffDirty=true; this.reT=G.time+.4; this.rePl=true; } }
+    if(sig!==this.sigs){ const first=!this.sigs; this.sigs=sig; if(!first&&this.H===G.H){ this.cliffDirty=true; this.reT=this.R.core.time+.4; this.rePl=true; } }
     if(!!P.cliffRocks!==this.cr){ const first=this.cr===undefined; this.cr=!!P.cliffRocks; if(!first&&typeof Rocks!=='undefined') Rocks.sig=''; }
-    if(Tq!==this.seasonT){ const big=Math.abs(Tq-(this.plT??0))>=3||P.season!=='Cycle (slow)'; this.seasonT=Tq; if(G.TMP){ this.reT=Math.min(this.reT||1e9,G.time+(P.season==='Cycle (slow)'?0:.3)); if(big){ this.rePl=true; this.plT=Tq; } } }
-    if(this.reT&&G.time>this.reT&&G.TMP){ this.reT=0; if(this.cliffDirty){ this.cliffDirty=false; this.buildCliff(P); if(typeof Rocks!=='undefined'&&P.cliffRocks) Rocks.sig=''; } G.applyClimate(P,!!this.rePl); this.rePl=false; this.nApply=(this.nApply||0)+1; } }
+    if(Tq!==this.seasonT){ const big=Math.abs(Tq-(this.plT??0))>=3||P.season!=='Cycle (slow)'; this.seasonT=Tq; if(G.TMP){ this.reT=Math.min(this.reT||1e9,this.R.core.time+(P.season==='Cycle (slow)'?0:.3)); if(big){ this.rePl=true; this.plT=Tq; } } }
+    if(this.reT&&this.R.core.time>this.reT&&G.TMP){ this.reT=0; if(this.cliffDirty){ this.cliffDirty=false; this.buildCliff(P); if(typeof Rocks!=='undefined'&&P.cliffRocks) Rocks.sig=''; } G.applyClimate(P,!!this.rePl); this.rePl=false; this.nApply=(this.nApply||0)+1; } }
   report(){ const P=this.P||{}; return {cliff:this.stat.cliff,ground:this.stat.ground,ringRoad:{moved:this.ringStat,asBuilt:this.ringBuilt},beachSteep:P.beachSteep||0,beachArea:this.beachArea,season:{name:P.season||'Off',shiftC:this.seasonT,phase:this.ph,tint:this.tint.map(v=>+v.toFixed(2))},
     climatePainted:this.painted||0,cliffBuilds:this.nBuild||0,climateApplied:this.nApply||0}; }
   line(){ const c=this.stat.cliff, g=this.stat.ground, r=this.ringStat, b=this.ringBuilt, P=this.P||{};
@@ -2067,9 +2187,9 @@ Predator.part('roads',{fields:["RM", "bridges", "road", "roadSeated"],methods:{
         if(!moved) break; any=true; }
       if(any) out=measure(closed?[...out,out[0]]:out); }
     if(closed) out.push(out[0]);   /* close the loop exactly */
-    const n=out.length; if(n<3) return; let y=out.map(p=>this.G.hAt(p[0],p[1])); const lo=minY!=null?minY:(this.G.baseWater?1.3:-1e9), win=Math.max(2,Math.round(28/ds));
+    const n=out.length; if(n<3) return; let y=out.map(p=>this.R.terrain.heightAt(p[0],p[1])); const lo=minY!=null?minY:(this.R.water.seaBase?1.3:-1e9), win=Math.max(2,Math.round(28/ds));
     /* where the line crosses a river the deck runs level from bank to bank, so the water passes under it and never over it */
-    const N=GE_N, S=this.G.S, RD=this.G.RD, inR=out.map(p=>{ if(!RD) return false; const i=clamp(Math.floor((p[0]/S+.5)*N),0,N-1), j=clamp(Math.floor((p[1]/S+.5)*N),0,N-1); return RD[j*N+i]<4.2; });
+    const N=GE_N, S=this.R.terrain.size, RD=this.G.RD, inR=out.map(p=>{ if(!RD) return false; const i=clamp(Math.floor((p[0]/S+.5)*N),0,N-1), j=clamp(Math.floor((p[1]/S+.5)*N),0,N-1); return RD[j*N+i]<4.2; });
     const span=()=>{ for(let k=0;k<n;k++) if(inR[k]){ let a=k-1, b=k; while(b<n&&inR[b]) b++; if(a>=0&&b<n){ const top=Math.max(y[a],y[b]); for(let m=k;m<b;m++) y[m]=Math.max(y[m],top+.25); (this.bridges=this.bridges||[]).push([out[(k+b)>>1][0],out[(k+b)>>1][1]]); } k=b; } };
     span(); for(let it=0;it<4;it++){ const o=y.slice(); for(let k=0;k<n;k++){ let t=0, m=0; for(let d=-win;d<=win;d++){ const kk=closed?((k+d)%(n-1)+(n-1))%(n-1):clamp(k+d,0,n-1); t+=o[kk]; m++; } y[k]=t/m; } }
     span();
@@ -2079,24 +2199,24 @@ Predator.part('roads',{fields:["RM", "bridges", "road", "roadSeated"],methods:{
     y=y.map(v=>Math.max(v,lo)); const r={pts:new Float32Array(n*3),n,type,w,closed:!!closed}; for(let k=0;k<n;k++){ r.pts[k*3]=out[k][0]; r.pts[k*3+1]=out[k][1]; r.pts[k*3+2]=y[k]; }
     this.G.roads.push(r); this.G.roadGrade(P,r); this.G.roadSeat(P); this.G.roadVerge(P,r); },
   /* nearest road sample to every cell near the road: calls f(cell, distance in half-widths, sample) */
-  roadNear(r,reach,f){ const N=GE_N, S=this.G.S, cell=S/N, hw=r.w/2, R=reach*hw, pts=r.pts; let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9; for(let k=0;k<r.n;k++){ x0=Math.min(x0,pts[k*3]); x1=Math.max(x1,pts[k*3]); z0=Math.min(z0,pts[k*3+1]); z1=Math.max(z1,pts[k*3+1]); }
+  roadNear(r,reach,f){ const N=GE_N, S=this.R.terrain.size, cell=S/N, hw=r.w/2, R=reach*hw, pts=r.pts; let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9; for(let k=0;k<r.n;k++){ x0=Math.min(x0,pts[k*3]); x1=Math.max(x1,pts[k*3]); z0=Math.min(z0,pts[k*3+1]); z1=Math.max(z1,pts[k*3+1]); }
     const i0=Math.max(2,Math.floor(((x0-R)/S+.5)*N)), i1=Math.min(N-3,Math.ceil(((x1+R)/S+.5)*N)), j0=Math.max(2,Math.floor(((z0-R)/S+.5)*N)), j1=Math.min(N-3,Math.ceil(((z1+R)/S+.5)*N)), st=Math.max(1,Math.floor(cell/2/2));
     for(let j=j0;j<=j1;j++) for(let i=i0;i<=i1;i++){ const x=((i+.5)/N-.5)*S, z=((j+.5)/N-.5)*S; let bd=1e18, bk=0; for(let k=0;k<r.n;k+=st){ const dx=x-pts[k*3], dz=z-pts[k*3+1], d=dx*dx+dz*dz; if(d<bd){ bd=d; bk=k; } }
         const dn=Math.sqrt(bd)/hw; if(dn<reach) f(j*N+i,dn,bk); } },
   /* the bed is flat across the road and well past its edges, eases back into the land over several road-widths, and that whole strip is then smoothed so no bump or gully runs up to the road */
-  roadGrade(P,r){ const base=this.G.baseWater?-P.oceanDepth:0, H=this.G.H, HW=this.G.HW, RD=this.G.RD, N=GE_N, wide=Math.max(1,(this.G.S/N)/(r.w/2)), cells=[], wts=[];
-    const RM=this.RM||(this.RM=new Uint8Array(N*N)), pt=r.pts, S=this.G.S;
+  roadGrade(P,r){ const base=this.R.water.seaBase?-P.oceanDepth:0, H=this.G.H, HW=this.R.terrain.heights, RD=this.G.RD, N=GE_N, wide=Math.max(1,(this.R.terrain.size/N)/(r.w/2)), cells=[], wts=[];
+    const RM=this.RM||(this.RM=new Uint8Array(N*N)), pt=r.pts, S=this.R.terrain.size;
     /* The ground is brought up (or cut down) to the road itself: each cell takes the road's height at the nearest point ON the line, measured along the segment it falls beside,
        so the land under the ribbon is the same sloping plane as the ribbon and not a flight of steps. Cells that carry the road are marked (RM) so later passes leave them alone. */
     this.G.roadNear(r,9*wide,(c,dn,k)=>{ if(RD&&RD[c]<2.6) return; const ci=c%N, cj=(c/N)|0, x=((ci+.5)/N-.5)*S, z=((cj+.5)/N-.5)*S; let y=pt[k*3+2], bd=1e18;
       for(let a=k-1;a<=k;a++){ const b=a+1; if(a<0||b>=r.n) continue; const ax=pt[a*3], az=pt[a*3+1], ex=pt[b*3]-ax, ez=pt[b*3+1]-az, t=clamp(((x-ax)*ex+(z-az)*ez)/Math.max(ex*ex+ez*ez,1e-9),0,1), dx=x-ax-ex*t, dz=z-az-ez*t, d2=dx*dx+dz*dz; if(d2<bd){ bd=d2; y=pt[a*3+2]+(pt[b*3+2]-pt[a*3+2])*t; } }
-      if(y<.6&&this.G.baseWater) return; if(r.type===2&&this.G.bwPiles&&this.G.bwPiles(P,HW[c],y)) return; if(dn<2.4*wide) RM[c]=1; const w=1-geSS(2.4*wide,7*wide,dn); if(w>0){ H[c]=Math.max(0,H[c]+(y-HW[c])*w); HW[c]=base+H[c]; } cells.push(c); wts.push((1-geSS(2.4*wide,9*wide,dn))*geSS(2.4*wide,3.4*wide,dn)); });
+      if(y<.6&&this.R.water.seaBase) return; if(r.type===2&&this.G.bwPiles&&this.G.bwPiles(P,HW[c],y)) return; if(dn<2.4*wide) RM[c]=1; const w=1-geSS(2.4*wide,7*wide,dn); if(w>0){ H[c]=Math.max(0,H[c]+(y-HW[c])*w); HW[c]=base+H[c]; } cells.push(c); wts.push((1-geSS(2.4*wide,9*wide,dn))*geSS(2.4*wide,3.4*wide,dn)); });
     for(let it=0;it<5;it++){ const B=cells.map(c=>(H[c-1]+H[c+1]+H[c-N]+H[c+N])*.25); for(let q=0;q<cells.length;q++){ const c=cells[q]; H[c]+=(B[q]-H[c])*.7*wts[q]; HW[c]=base+H[c]; } } },
   /* The land never stands above a road. For every stretch of every road, the cells under it and a cell and a half to each side are held at or below the road's own
      height there, less GE_ROAD_SINK. Where two stretches at different heights lie close together (a hairpin on a slope, a bridge's ramp, two roads meeting) the cell takes
      the lower one, so the lower road is never buried and the upper one overhangs. Run for all roads each time one is added: it only ever lowers, so the order does not matter.
      Without this the ground took the height of whichever stretch was nearest, and stood up to 1 m above the road's edge on tight bends (the car then sank into the road). */
-  roadSeat(P){ const base=this.G.baseWater?-P.oceanDepth:0, H=this.G.H, HW=this.G.HW, N=GE_N, S=this.G.S, cell=S/N, RM=this.RM||(this.RM=new Uint8Array(N*N)); let n=0, deep=0;
+  roadSeat(P){ const base=this.R.water.seaBase?-P.oceanDepth:0, H=this.G.H, HW=this.R.terrain.heights, N=GE_N, S=this.R.terrain.size, cell=S/N, RM=this.RM||(this.RM=new Uint8Array(N*N)); let n=0, deep=0;
     for(const r of this.G.roads){ const pt=r.pts, reach=r.w/2+cell*1.5;
       for(let a=0;a<r.n-1;a++){ const ax=pt[a*3], az=pt[a*3+1], ay=pt[a*3+2], ex=pt[a*3+3]-ax, ez=pt[a*3+4]-az, ey=pt[a*3+5]-ay, L2=ex*ex+ez*ez; if(L2<1e-6) continue; const L=Math.sqrt(L2);
         const i0=Math.max(2,Math.floor(((Math.min(ax,ax+ex)-reach)/S+.5)*N)), i1=Math.min(N-3,Math.ceil(((Math.max(ax,ax+ex)+reach)/S+.5)*N)), j0=Math.max(2,Math.floor(((Math.min(az,az+ez)-reach)/S+.5)*N)), j1=Math.min(N-3,Math.ceil(((Math.max(az,az+ez)+reach)/S+.5)*N));
@@ -2107,12 +2227,12 @@ Predator.part('roads',{fields:["RM", "bridges", "road", "roadSeated"],methods:{
      nothing under a boardwalk), bare of plants. Then a shoulder one cell wide: dirt where the land is green or wooded, with a little thin grass and no trees, bushes or
      flowers; sand, rock, snow, ice and lava keep their own ground there, so on a beach the bed's stones thin out into the sand. Past the shoulder, flowers are sown and the
      trees thinned, as before. The ground shader blends each band into the next with the materials' own height maps (parallax textures), so stones sit proud of the dirt. */
-  roadVerge(P,r){ const PL=this.G.PL, PL2=this.G.PL2, ID=this.G.ID, BIO=this.G.BIO, HW=this.G.HW, wide=Math.max(1,(this.G.S/GE_N)/(r.w/2)), fw=9/(r.w/2), wet=this.G.baseWater?.4:-1e9, KEEP=GE_ROAD_KEEP;
+  roadVerge(P,r){ const PL=this.G.PL, PL2=this.G.PL2, ID=this.G.ID, BIO=this.G.BIO, HW=this.R.terrain.heights, wide=Math.max(1,(this.R.terrain.size/GE_N)/(r.w/2)), fw=9/(r.w/2), wet=this.R.water.seaBase?.4:-1e9, KEEP=GE_ROAD_KEEP;
     this.G.roadNear(r,1.4*wide+fw,(c,dn,k)=>{ if(HW[c]<wet) return;
-      if(dn<1.25*wide){ PL[c*4]=PL[c*4+1]=PL[c*4+2]=0; PL2[c*4]=PL2[c*4+1]=0; if(r.type!==2){ const sand=ID[c]===0&&this.G.baseWater&&HW[c]<(P.beachH??0)+.6; ID[c]=r.type===1?6:sand?25:17; BIO[c]=0; } }   /* on a beach the bed is darker shore stone, so it shows against the pale sand */
+      if(dn<1.25*wide){ PL[c*4]=PL[c*4+1]=PL[c*4+2]=0; PL2[c*4]=PL2[c*4+1]=0; if(r.type!==2){ const sand=ID[c]===0&&this.R.water.seaBase&&HW[c]<(P.beachH??0)+.6; ID[c]=r.type===1?6:sand?25:17; BIO[c]=0; } }   /* on a beach the bed is darker shore stone, so it shows against the pale sand */
       else if(dn<2.2*wide){ PL[c*4]=PL[c*4+1]=PL[c*4+2]=0; PL2[c*4+1]=0; PL2[c*4]=Math.floor(PL2[c*4]*.3);
         /* ground left to the rules (id 0) is sand below the beach line and snow near the snow line: those keep their own ground too */
-        const auto=ID[c]===0, beach=auto&&this.G.baseWater&&HW[c]<(P.beachH??0)+.6, snow=auto&&HW[c]>(P.snowH??1e9)-3; if(r.type!==2&&!KEEP.has(ID[c])&&ID[c]!==17&&!beach&&!snow) ID[c]=6; }
+        const auto=ID[c]===0, beach=auto&&this.R.water.seaBase&&HW[c]<(P.beachH??0)+.6, snow=auto&&HW[c]>(P.snowH??1e9)-3; if(r.type!==2&&!KEEP.has(ID[c])&&ID[c]!==17&&!beach&&!snow) ID[c]=6; }
       else if(ID[c]!==14&&ID[c]!==5&&ID[c]!==15&&ID[c]!==19){ PL2[c*4+1]=Math.max(PL2[c*4+1],150+Math.floor(105*geH(c%GE_N,(c/GE_N)|0,3))); PL[c*4]*=.35; PL[c*4+1]*=.35; } }); },
   roadMesh(){ if(this.road){ gl.deleteVertexArray(this.road.vao); gl.deleteBuffer(this.road.vb); gl.deleteBuffer(this.road.ib); this.road=null; } const V=[], I=[]; let base=0;
     /* where two roads meet or cross, the lesser one (dirt under gravel under boardwalk under asphalt) dissolves into the other, and the better road is drawn on top */
@@ -2142,7 +2262,7 @@ Predator.busyIf('terrain',function(P){ return this.genJob?'world (erosion on a w
 /* GAME ENGINE 3/5 — terrain compose, water simulation, bake, shore map, and the per-frame update. */
 Predator.part('water',{fields:["WD", "bakeAtStep", "bakedWhy", "baseWater", "calm", "dShore", "live", "liveN", "liveT", "peakY", "sea", "shDirty", "tSig"],methods:{
   /* world heights = base + height map; sea = cells below sea level connected to the map edge */
-  composeT(P){ const N=GE_N, bw=!!P.baseWater, base=bw?-P.oceanDepth:0, HW=this.G.HW, H=this.G.H, T=this.G.Tbuf, OC=this.G.OC; this.baseWater=bw; this.sea=bw?0:-1e4; this.tSig=bw+'|'+P.oceanDepth;
+  composeT(P){ const N=GE_N, bw=!!P.baseWater, base=bw?-P.oceanDepth:0, HW=this.R.terrain.heights, H=this.G.H, T=this.G.Tbuf, OC=this.G.OC; this.baseWater=bw; this.sea=bw?0:-1e4; this.tSig=bw+'|'+P.oceanDepth;
     for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const c=j*N+i; HW[c]=base+((i<2||j<2||i>N-3||j>N-3)?0:H[c]); }
     OC.fill(0); if(bw){ const st=[]; const push=c=>{ if(!OC[c]&&HW[c]<0){ OC[c]=1; st.push(c); } };
       for(let k=0;k<N;k++){ push(k); push((N-1)*N+k); push(k*N); push(k*N+N-1); }
@@ -2156,9 +2276,9 @@ Predator.part('water',{fields:["WD", "bakeAtStep", "bakedWhy", "baseWater", "cal
      ends on a different step on every device). Used by the render farm so two runs draw the same rivers. n = 0 goes back to the usual rule. */
   waterFixed(n){ this.bakeAtStep=n|0; if(!this.G.H||!this.G.W0) return; if(n){ this.G.waterStart(); this.G.wake(); this.dShore=true; } },
   /* ---------- water ---------- */
-  step(P,dt){ const N=GE_N, U={uT:this.G.T,uN:{i:N},uL:this.G.S/N,uDt:dt,uSea:this.sea,uOpen:{i:this.baseWater?0:1}}, pr=this.G.pour&&this.G.pour.n>0?this.G.pour:null; gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
+  step(P,dt){ const N=GE_N, U={uT:this.G.T,uN:{i:N},uL:this.R.terrain.size/N,uDt:dt,uSea:this.sea,uOpen:{i:this.baseWater?0:1}}, pr=this.G.pour&&this.G.pour.n>0?this.G.pour:null; gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
     pass(this.G.p.flux,{...U,uW:this.G.W.read,uFl:this.G.Fl.read,uDamp:Math.max(0,1-dt*P.friction)},this.G.Fl.write); this.G.Fl.swap();
-    pass(this.G.p.depth,{...U,uW:this.G.W.read,uFl:this.G.Fl.read,uSrc:P.springRate,uEvap:P.evap*.01,uFoamV:P.foamSpeed,uS:this.G.S,uPour:pr?[pr.x,pr.z,pr.r,pr.a]:[0,0,1,0]},this.G.W.write); this.G.W.swap(); },
+    pass(this.G.p.depth,{...U,uW:this.G.W.read,uFl:this.G.Fl.read,uSrc:P.springRate,uEvap:P.evap*.01,uFoamV:P.foamSpeed,uS:this.R.terrain.size,uPour:pr?[pr.x,pr.z,pr.r,pr.a]:[0,0,1,0]},this.G.W.write); this.G.W.swap(); },
   settle(P,n){ if(!this.G.H) return; for(let i=0;i<n;i++) this.G.step(P,.08); this.dShore=true; this.G.wake(); },
   drain(){ for(const f of [this.G.W.read,this.G.W.write,this.G.Fl.read,this.G.Fl.write]){ target(f); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); } this.G.wake(); this.dShore=true; },
   activity(){ pass(this.G.p.act,{uA:this.G.W.read,uB:this.G.W.write,uT:this.G.T,uMode:{i:0}},this.G.A1); pass(this.G.p.act,{uA:this.G.A1,uB:this.G.A1,uT:this.G.T,uMode:{i:1}},this.G.A2);
@@ -2182,7 +2302,7 @@ Predator.busyIf('water',function(P){ return GE_WMODE.indexOf(P.waterMode)===0&&t
 Predator.freshIf('water',function(){ this.plOK=false; });   /* the mirror is drawn again on the first frame */
 
 /* GAME ENGINE 4/5 — plants: meshes, textures, growth queue, sprites, scatter, occlusion and culling. */
-class VegetationSystem extends PESystem { static key='vegetation'; static needs=[];
+class VegetationSystem extends PESystem { static key='vegetation'; static needs=['terrain'];
   constructor(){ super('vegetation',{label:'Vegetation',file:'vegetation/ge_plants.js',groups:['Plants','Plants on the ground']}); this.treeM=null; }
   isOn(P){ return P.plants!==false&&P.onPlants!==false; }
   /* the engine's old names go on working: they read and call through to this system */
@@ -2234,7 +2354,7 @@ class VegetationSystem extends PESystem { static key='vegetation'; static needs=
     gl.activeTexture(gl.TEXTURE0); gl.bindVertexArray(quadVAO); gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.deleteFramebuffer(fb); gl.deleteRenderbuffer(rb); gl.disable(gl.DEPTH_TEST); gl.clearColor(0,0,0,0); gl.bindTexture(gl.TEXTURE_2D,tex); gl.generateMipmap(gl.TEXTURE_2D);
     va.spr={tex,r,h}; va.draw[3]=[{...this.vegMesh({position:[-1,0,0,1,0,0,1,1,0,-1,1,0],normal:[0,0,1,0,0,1,0,0,1,0,0,1],uv:[0,0,1,0,1,1,0,1],index:[0,1,2,0,2,3]},va.ib[3]),mode:3,tex}]; }
   /* place the grown variants from the plant maps into a uniform grid of 16 x 16 chunks (the spatial partition: one bucket list serves frustum, distance and occlusion tests) */
-  scatter(P){ const sets=this.G.veg.sets; if(!sets.length||this.G.veg.queue.length) return; const N=GE_N, S=this.G.S, cell=S/N, HW=this.G.HW, WD=this.G.WD, PL=this.G.PL, sea=this.G.sea, K=[1.05,.95,.6,.35], thin=[1,1,1,1], sum=[0,0,0,0], capN=[2200,2200,2600,600], V=sets[0].vars.length, cnt=[0,0,0,0,0,0], GM=new Uint8Array(N*N), FM=new Uint8Array(N*N), CH=Array.from({length:256},()=>[]), cap=sets.map(s=>s.vars.map(()=>0));
+  scatter(P){ const sets=this.G.veg.sets; if(!sets.length||this.G.veg.queue.length) return; const N=GE_N, S=this.R.terrain.size, cell=S/N, HW=this.R.terrain.heights, WD=this.G.WD, PL=this.G.PL, sea=this.G.sea, K=[1.05,.95,.6,.35], thin=[1,1,1,1], sum=[0,0,0,0], capN=[2200,2200,2600,600], V=sets[0].vars.length, cnt=[0,0,0,0,0,0], GM=new Uint8Array(N*N), FM=new Uint8Array(N*N), CH=Array.from({length:256},()=>[]), cap=sets.map(s=>s.vars.map(()=>0));
     const put=(k,va,i,j,x,y,z,rot,sc,wind,sz)=>{ const hp=sets[k].vars[va].h; CH[(j>>4)*16+(i>>4)].push(x,y,z,rot,sc,wind,hp*sc,sz,k,va); cap[k][va]++; cnt[k]++; };
     /* Spread: trees follow a flattened version of the density map (thin forests lose less than thick ones gain) and never stand in two neighbouring cells, so the same number of trees covers more land with less crown overlap */
     /* v159: placement. Fixed (the default): every spot comes from a hash of its cell, so a plant that is cut down or destroyed grows back in the same place.
@@ -2261,7 +2381,7 @@ class VegetationSystem extends PESystem { static key='vegetation'; static needs=
     this.G.veg.ch=CH.map(a=>new Float32Array(a)); this.G.veg.box=box; this.G.veg.occ=new Uint8Array(256); this.G.veg.cnt=cnt; this.G.shDirty=true;
     sets.forEach((s,si)=>s.vars.forEach((va,vi)=>{ va.cap=cap[si][vi]; va.bk.forEach((b,q)=>{ b.arr=new Float32Array(Math.max(1,va.cap)*8); b.n=0; gl.bindBuffer(gl.ARRAY_BUFFER,va.ib[q]); gl.bufferData(gl.ARRAY_BUFFER,b.arr.byteLength,gl.DYNAMIC_DRAW); }); })); }
   /* is a chunk hidden behind terrain? rays from the eye to the top of its box, walked across the height map */
-  vegOcc(eye,b){ const N=GE_N, S=this.G.S, HW=this.G.HW, ty=b[4]+.5, P5=[(b[0]+b[3])/2,(b[2]+b[5])/2,b[0],b[2],b[3],b[2],b[0],b[5],b[3],b[5]];
+  vegOcc(eye,b){ const N=GE_N, S=this.R.terrain.size, HW=this.R.terrain.heights, ty=b[4]+.5, P5=[(b[0]+b[3])/2,(b[2]+b[5])/2,b[0],b[2],b[3],b[2],b[0],b[5],b[3],b[5]];
     for(let q=0;q<10;q+=2){ const dx=P5[q]-eye[0], dz=P5[q+1]-eye[2], dy=ty-eye[1], len=Math.hypot(dx,dz), n=Math.min(64,Math.ceil(len/(S/N*2))); if(n<8) return false; let hit=false;
       for(let k=1;k<n;k++){ const t=k/n; if(t>.88) break; const i=Math.floor(((eye[0]+dx*t)/S+.5)*N), j=Math.floor(((eye[2]+dz*t)/S+.5)*N); const x=eye[0]+dx*t, z=eye[2]+dz*t; if(x>b[0]-3&&x<b[3]+3&&z>b[2]-3&&z<b[5]+3) break;   /* reached the chunk: its own hill does not hide it */
         if(i<0||j<0||i>=N||j>=N) continue; if(HW[j*N+i]>eye[1]+dy*t+1){ hit=true; break; } }
@@ -2272,21 +2392,21 @@ class VegetationSystem extends PESystem { static key='vegetation'; static needs=
     for(const s of sets) for(const va of s.vars) for(const k of va.bk) k.n=0;
     for(let c=0;c<256;c++){ const a=V.ch[c]; if(!a.length) continue; const B=V.box[c], cx=Math.max(B[0],Math.min(eye[0],B[3]))-eye[0], cy=Math.max(B[1],Math.min(eye[1],B[4]))-eye[1], cz=Math.max(B[2],Math.min(eye[2],B[5]))-eye[2], cd=Math.hypot(cx,cy,cz);
       let vis=true; if(F.frustum&&(this.G.bk?!this.G.bk.vis[c]:!FXR.boxVisible(pl,B,[B[3],B[4],B[5]]))){ vis=false; st.chFr++; }
-      else if(F.occl){ if((c+this.G.frameN)%3===0) V.occ[c]=this.vegOcc(eye,B)?1:0; if(V.occ[c]){ vis=false; st.chOcc++; } }
+      else if(F.occl){ if((c+this.R.core.frameN)%3===0) V.occ[c]=this.vegOcc(eye,B)?1:0; if(V.occ[c]){ vis=false; st.chOcc++; } }
       const shIn=cd<shD; if(vis) st.chVis++; if(!vis&&!shIn){ st.culled+=a.length/10; continue; }
       for(let q=0;q<a.length;q+=10){ const k=a[q+8], va=sets[k].vars[a[q+9]], d=Math.hypot(a[q]-eye[0],a[q+1]-eye[1],a[q+2]-eye[2]);
         if(vis&&d<maxD[k]){ const fd=maxD[k]>1e8?1:Math.min(1,(maxD[k]-d)/(maxD[k]*.2)), li=d<lodD[k]?0:(k<3&&va.spr&&d>sprD[k])?3:1, bk=va.bk[li], o=bk.n*8, A=bk.arr; A[o]=a[q]; A[o+1]=a[q+1]; A[o+2]=a[q+2]; A[o+3]=a[q+3]; A[o+4]=a[q+4]*fd; A[o+5]=a[q+5]; A[o+6]=a[q+6]*fd; A[o+7]=a[q+7]; bk.n++; if(li===0) st.near++; else if(li===3) st.spr++; else st.far++; } else st.culled++;
         if(shIn&&sets[k].shadow&&d<shD&&d<maxD[k]&&d<Math.max(220,(sprD[k]||1e9)*1.4)){ const bk=va.bk[2], o=bk.n*8, A=bk.arr; for(let m=0;m<8;m++) A[o+m]=a[q+m]; bk.n++; st.sh++; } } }
     /* near field: blades of grass and flowers are placed on the fly in a disc round the camera, from the ground-plant map */
-    if(V.gm&&sets[5]&&!(typeof GrassGPU!=='undefined'&&GrassGPU.take(P,eye,VP,F))){ const N=GE_N, S=this.G.S, cell=S/N, R=F.cull?P.grassRange*(.5+.5*b):P.grassRange;
-      if(eye[1]-this.G.hAt(eye[0],eye[2])<R*1.3){ const ci=Math.floor((eye[0]/S+.5)*N), cj=Math.floor((eye[2]/S+.5)*N), rc=Math.ceil(R/cell), f=this.G.cam.f, nG=P.grassClumps, Vn=sets[4].vars.length, ka=clamp(cell*cell/2.7,1,6);   /* clumps per cell follow the cell's area, so a bigger world keeps the same meadow */
+    if(V.gm&&sets[5]&&!(typeof GrassGPU!=='undefined'&&GrassGPU.take(P,eye,VP,F))){ const N=GE_N, S=this.R.terrain.size, cell=S/N, R=F.cull?P.grassRange*(.5+.5*b):P.grassRange;
+      if(eye[1]-this.R.terrain.heightAt(eye[0],eye[2])<R*1.3){ const ci=Math.floor((eye[0]/S+.5)*N), cj=Math.floor((eye[2]/S+.5)*N), rc=Math.ceil(R/cell), f=this.G.cam.f, nG=P.grassClumps, Vn=sets[4].vars.length, ka=clamp(cell*cell/2.7,1,6);   /* clumps per cell follow the cell's area, so a bigger world keeps the same meadow */
         const add=(k,i,j,q,x0,z0,fd,s0,s1,li)=>{ const va=sets[k].vars[Math.min(Vn-1,Math.floor(geH(i,j,300+q+k)*Vn))], bk=va.bk[li]; if((bk.n+1)*8>bk.arr.length) return; const sz=geH(i,j,310+q+k), x=x0+(geH(i,j,320+q+k)-.5)*cell, z=z0+(geH(i,j,330+q+k)-.5)*cell, sc=(s0+s1*sz)*P.plantScale*fd, o=bk.n*8, A=bk.arr;
-          A[o]=x; A[o+1]=this.G.hAt(x,z)-.03; A[o+2]=z; A[o+3]=sz*6.28; A[o+4]=sc; A[o+5]=1.5; A[o+6]=va.h*sc; A[o+7]=sz; bk.n++; if(li) st.far++; else st.near++; };
+          A[o]=x; A[o+1]=this.R.terrain.heightAt(x,z)-.03; A[o+2]=z; A[o+3]=sz*6.28; A[o+4]=sc; A[o+5]=1.5; A[o+6]=va.h*sc; A[o+7]=sz; bk.n++; if(li) st.far++; else st.near++; };
         for(let j=Math.max(2,cj-rc);j<=Math.min(N-3,cj+rc);j++) for(let i=Math.max(2,ci-rc);i<=Math.min(N-3,ci+rc);i++){ const c=j*N+i, gd=V.gm[c], fl=V.fm[c]; if(!gd&&!fl) continue; if((this.G.ID&&this.G.ID[c]===17)||(this.treeM&&this.treeM[c])) continue;   /* none on the road surface or at a tree's foot */
-          const x0=((i+.5)/N-.5)*S, z0=((j+.5)/N-.5)*S, dx=x0-eye[0], dz=z0-eye[2], d=Math.hypot(dx,this.G.HW[c]-eye[1],dz); if(d>R||dx*f[0]+dz*f[2]<-6) continue; const fd=Math.min(1,(R-d)/(R*.3)), close=d<R*.2, kd=close?4:Math.max(.3,1-(d-R*.2)/(R*.8)*.7), nf0=nG*ka*kd*gd/255, n=Math.floor(nf0)+(geH(i,j,402)<nf0%1?1:0), wb=close?1:Math.min(1.25,1/Math.sqrt(kd));   /* thick close to the camera with the detailed mesh; further out fewer clumps, a little larger, so the meadow still reads as full */
+          const x0=((i+.5)/N-.5)*S, z0=((j+.5)/N-.5)*S, dx=x0-eye[0], dz=z0-eye[2], d=Math.hypot(dx,this.R.terrain.heights[c]-eye[1],dz); if(d>R||dx*f[0]+dz*f[2]<-6) continue; const fd=Math.min(1,(R-d)/(R*.3)), close=d<R*.2, kd=close?4:Math.max(.3,1-(d-R*.2)/(R*.8)*.7), nf0=nG*ka*kd*gd/255, n=Math.floor(nf0)+(geH(i,j,402)<nf0%1?1:0), wb=close?1:Math.min(1.25,1/Math.sqrt(kd));   /* thick close to the camera with the detailed mesh; further out fewer clumps, a little larger, so the meadow still reads as full */
           for(let q=0;q<n;q++) add(4,i,j,q,x0,z0,fd*wb,1.3,.9,close?0:1); if(fl){ const ef=fl/255*.6*P.flowerDensity*ka, nf=Math.floor(ef)+(geH(i,j,400)<ef%1?1:0); for(let q=0;q<nf;q++) add(5,i,j,40+q,x0,z0,fd,1.4,.9,close?0:1); } } } }
     for(const s of sets) for(const va of s.vars) va.bk.forEach((k,q)=>{ if(k.n){ gl.bindBuffer(gl.ARRAY_BUFFER,va.ib[q]); gl.bufferSubData(gl.ARRAY_BUFFER,0,k.arr,0,k.n*8); } });
-    if(F.auto&&F.occl){ F.occLow=st.chOcc?0:F.occLow+1; if(F.occLow>90){ F.occOff=this.G.frameN+240; F.occLow=0; } } }
+    if(F.auto&&F.occl){ F.occLow=st.chOcc?0:F.occLow+1; if(F.occLow>90){ F.occOff=this.R.core.frameN+240; F.occLow=0; } } }
 }
 Predator.forward('vegetation',{"vegMesh": "vegMesh", "vegTex": "vegTex", "vegPlan": "vegPlan", "vegGrow": "vegGrow", "vegSprite": "vegSprite", "scatter": "scatter", "vegOcc": "vegOcc", "vegCull": "vegCull"});   /* the engine's old method names, usable from load (see Predator.forward) */
 /* vegetation's update steps: upload the plant maps and plan the plant types when they changed; place the plants when placing is due.
@@ -2334,11 +2454,11 @@ Predator.part('renderer',{fields:["nzOn", "pomOn", "swH", "lvOn", "tTris"],metho
   /* one frame: the core runs the pass list (GE_PASSES, plus any pass another file signed in), all sharing the frame context X */
   render(out,P,t){ Predator.render(this.G,{out,P,t,P0:P}); },
   /* pass 'setup, ground bake' (renderer) */
-  passSetup(X){ const {P,D,RF,L,sunC,ambS,ambG,fogC,eye,fov,aspect,zoom,PN,cam,Rp,atmK,geoOn,VP,F,skyMode,csR,HW2,ck,cwind,wk,NC,csm,stride,view,fin,G0,plants,visM,SU,SM}=X; const bt=this.G.time-this.G.brush[2], ID4=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
+  passSetup(X){ const {P,D,RF,L,sunC,ambS,ambG,fogC,eye,fov,aspect,zoom,PN,cam,Rp,atmK,geoOn,VP,F,skyMode,csR,HW2,ck,cwind,wk,NC,csm,stride,view,fin,G0,plants,visM,SU,SM}=X; const bt=this.R.core.time-this.G.brush[2], ID4=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
     const lb=P.meshRes==='Half (128)'?1:0, LV=F.tlod!==false&&P.meshLod!==false&&geoOn?this.G.meshLod(P,eye,fov,lb):null, BL=LV?this.G.bk.lvU:ZBL; this.lvOn=!!LV;   /* terrain detail levels per bucket (null: one spacing for all) */
     const UW=Predator.shared(this.G,X,1.5);   /* v142: the under-water state (water, water/ge_under.js) and the ocean surface's under-water light (water.ocean) are providers now */
     const U={...G0(),...SU,...Predator.shared(this.G,X,1),...UW,uLampN:{i:0},...Predator.shared(this.G,X,2),uLodD:F.shaderLod,uTS:this.G.texScale(P),uSh:this.G.Sh.read,uStride:{i:stride},uEye:eye,uCamF:cam.f,uCR:cam.r,uCU:cam.u,uAspect:aspect,uZoom:zoom,uSunL:L,uSunC:sunC,uAmbS:ambS,uAmbG:ambG,uFogC:fogC,uFog:P.fog*.0012*(1-atmK),uFogH:PN?P.hazeH:0,uBendR:Rp,
-      uSea:0,uSeaOn:this.G.baseWater?1:0,uBias:P.bias,uExp:P.exposure,uSkyF:this.G.skyF,uSkyMode:{i:skyMode},uBeachH:P.beachH,uMacro:[P.macroVar??.5,P.glints??.6],uRockS:P.rockSlope,uRel:{tex:this.G.relT},uRelM:{tex:this.G.relMT},uRelK:P.relief,uRelO:P.occlusion,uRelS:P.scree,uSnowH:P.snowH,uBlend:P.blend,uBlendN:P.blendN,uSteep:{i:P.steepRock?1:0},uHB:P.texBlend,uBump:P.texBump,uNrm:P.texNormal,uPar:P.parallax,uWetI:P.wet,uCaust:P.caustics,
+      uSea:0,uSeaOn:this.R.water.seaBase?1:0,uBias:P.bias,uExp:P.exposure,uSkyF:X.buf.sky,uSkyMode:{i:skyMode},uBeachH:P.beachH,uMacro:[P.macroVar??.5,P.glints??.6],uRockS:P.rockSlope,uRel:{tex:this.G.relT},uRelM:{tex:this.G.relMT},uRelK:P.relief,uRelO:P.occlusion,uRelS:P.scree,uSnowH:P.snowH,uBlend:P.blend,uBlendN:P.blendN,uSteep:{i:P.steepRock?1:0},uHB:P.texBlend,uBump:P.texBump,uNrm:P.texNormal,uPar:P.parallax,uWetI:P.wet,uCaust:P.caustics,
       uView:{i:view},uBrush:[this.G.brush[0],this.G.brush[1],P.brushR,clamp(1.6-bt,0,1)],uPlants:{tex:this.G.plT},uPlants2:{tex:this.G.plT2},uClip:{i:0},uClipY:0,uVP:VP,uBake:{i:0},uMac:{tex:RF.dummy2D().tex},uMacD:[0,1,0],uGB:[.35,0],...Predator.shared(this.G,X,3),uBL:{u4:BL},uNz:{tex:this.G.noiseTex(),d3:1},uUnder:this.G.uw&&this.G.uw.under?1:0,uPom:P.groundPom===GE_POM[2]?0:P.groundPom===GE_POM[1]?1:(F.pomOn?1:0)}; this.pomOn=!!U.uPom; this.swH=U.uSw[0];
     this.nzOn=P.groundNoise===GE_NZ[1]||(P.groundNoise!==GE_NZ[2]&&!this.G.softGL()); GE_VF=[U.uSpP&&U.uSpP[3]>0?'':'NOSPOT',csR?'':'NOCLOUDSH',this.nzOn?'NZTEX':'',...Predator.flags(this.G,U,X)].filter(Boolean).join(',');   /* features off for this.G whole frame: their code is compiled out (see geUse) */
     this.G.macTick(P,U,fin); this.G.wxApply(P,U);   /* weather: haze and a dimmer sun */
@@ -2347,7 +2467,7 @@ Predator.part('renderer',{fields:["nzOn", "pomOn", "swH", "lvOn", "tTris"],metho
     Object.assign(X,{LV,BL,UW,U,world}); },
   /* pass 'final pass' (renderer) */
   passFinal(X){ const {P,D,w,out,h,RF,sunC,eye,aspect,zoom,PN,cam,alt,volK,geoK,agl0,csR,ck,wk,fin,UW,g,scT}=X; const ocF=typeof OcSurf!=='undefined'&&X.geoOn&&OcSurf.active(P)?OcSurf.light(X.L,sunC,X.ambS):null;   /* under the FFT ocean the water's light is the sea demo's (water/ocean_surface.js) */ if(fin){ const FL=this.G.flareU(P,PN?PN.camB:cam,zoom,aspect,PN?[2.85,2.78,2.62]:sunC);
-      if(geoK!==1) this.G.lxOn=0; geUse(this.G.p.final,{...FXR.camU(eye,cam,zoom,aspect),...this.G.lxU(),uSkyTD:(()=>{ if(P.sky===GE_SKY[1]) return [0,0,0]; const k=this.G.skyTints(P); return [0,1,2].map(i=>(k[0][i]+k[1][i])*.5-1); })(),uScene:scT,uFl:FL.u,uFlC:FL.c,uCl:{tex:csR?CloudSurf.tHist[CloudSurf.hi]:RF.dummy2D().tex},uM:{tex:csR?csR.meter:RF.dummy2D().tex},uSky:csR?this.G.skyF:{tex:RF.dummy2D().tex},uLens:[P.dof,P.dofFocus,this.G.pcamPrev?P.motionBlur:0,P.chroma],uPRo:(this.G.pcamPrev||cam).ro,uPF:(this.G.pcamPrev||cam).f,uPR:(this.G.pcamPrev||cam).r,uPU:(this.G.pcamPrev||cam).u,uFade:csR?Math.max(P.fog,.12)*.0012*(1-geSS(1500,4000,alt)):0,uClK:[volK,PN?Math.max(6000,4*alt):1e9],uPx:[1/w,1/h],uSlab:[1340/ck,9340/ck,csR&&P.cloudRise?1:0,P.aa?1:0],...UW,...(ocF?{uUWc:ocF.uUWc,uUWs:ocF.uUWs,uUWr:ocF.uUWr}:{}),...this.G.oceanU(P),uWaveH:P.waveH*wk,uWaveL:P.waveL,uWind:P.wind*D,uTime:this.G.time,uFish:typeof Lens!=='undefined'?Lens.fish(P,aspect):[0,0,1],uAur:[(P.aurora??0)*clamp((-.04-(this.G.sunEl??1))/.14,0,1),this.G.time],uSunC2:ocF?ocF.sun:sunC,uAnime:ocF?OcSurf.animeK:0,uInkFar:[this.G.uw&&this.G.uw.under?14:140,this.G.uw&&this.G.uw.under?45:420,.8*clamp(h/900,.45,1)],uUWb:Math.max(7,h*.028),uWT:this.G.T,uWW:this.G.W.read,uUWg:[this.G.S/GE_N,this.G.S*.5,GE_N,this.G.wStride],uOcOn:(typeof OcSurf!=='undefined'&&OcSurf.active(P))?1:0,...(()=>{ const k=typeof BoatWake!=='undefined'?BoatWake.uniforms():null; return {uWkT:{tex:k?k.tex:RF.dummy2D().tex},uWkR:k?k.rect:[0,0,1,0]}; })(),uAE:this.G.ae??1,uNight:csR?csR.night:0,uDeep:csR?csR.deep:0,uWB:csR?csR.wb:0,uDF:P.distFog>0?[(P.distFog+Math.max(agl0,0)*12)*.3,P.distFog+Math.max(agl0,0)*12]:[0,0],uFogSky:csR?1:0}); RF.bindCube(this.G.p.final,'uSkyCube',this.G.sky.tex,12); gl.activeTexture(gl.TEXTURE0); const TA=this.G.taaOn?this.G.taaInit(w,h):null; target(TA?TA.cur:out); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); if(TA) this.G.taaResolve(P,eye,cam,zoom,aspect,scT,out); if(fin) this.G.aeStep(P,out,this.G.lastDt||.016); } else pass(PP.blit,{uSrc:g.T[0]},out);
+      if(geoK!==1) this.G.lxOn=0; geUse(this.G.p.final,{...FXR.camU(eye,cam,zoom,aspect),...this.G.lxU(),uSkyTD:(()=>{ if(P.sky===GE_SKY[1]) return [0,0,0]; const k=this.G.skyTints(P); return [0,1,2].map(i=>(k[0][i]+k[1][i])*.5-1); })(),uScene:scT,uFl:FL.u,uFlC:FL.c,uCl:{tex:csR?CloudSurf.tHist[CloudSurf.hi]:RF.dummy2D().tex},uM:{tex:csR?csR.meter:RF.dummy2D().tex},uSky:csR?this.G.skyF:{tex:RF.dummy2D().tex},uLens:[P.dof,P.dofFocus,this.G.pcamPrev?P.motionBlur:0,P.chroma],uPRo:(this.G.pcamPrev||cam).ro,uPF:(this.G.pcamPrev||cam).f,uPR:(this.G.pcamPrev||cam).r,uPU:(this.G.pcamPrev||cam).u,uFade:csR?Math.max(P.fog,.12)*.0012*(1-geSS(1500,4000,alt)):0,uClK:[volK,PN?Math.max(6000,4*alt):1e9],uPx:[1/w,1/h],uSlab:[1340/ck,9340/ck,csR&&P.cloudRise?1:0,P.aa?1:0],...UW,...(ocF?{uUWc:ocF.uUWc,uUWs:ocF.uUWs,uUWr:ocF.uUWr}:{}),...this.G.oceanU(P),uWaveH:P.waveH*wk,uWaveL:P.waveL,uWind:P.wind*D,uTime:this.R.core.time,uFish:typeof Lens!=='undefined'?Lens.fish(P,aspect):[0,0,1],uAur:[(P.aurora??0)*clamp((-.04-(this.G.sunEl??1))/.14,0,1),this.R.core.time],uSunC2:ocF?ocF.sun:sunC,uAnime:ocF?OcSurf.animeK:0,uInkFar:[this.G.uw&&this.G.uw.under?14:140,this.G.uw&&this.G.uw.under?45:420,.8*clamp(h/900,.45,1)],uUWb:Math.max(7,h*.028),uWT:this.G.T,uWW:this.G.W.read,uUWg:[this.R.terrain.size/GE_N,this.R.terrain.size*.5,GE_N,this.G.wStride],uOcOn:(typeof OcSurf!=='undefined'&&OcSurf.active(P))?1:0,...(()=>{ const k=typeof BoatWake!=='undefined'?BoatWake.uniforms():null; return {uWkT:{tex:k?k.tex:RF.dummy2D().tex},uWkR:k?k.rect:[0,0,1,0]}; })(),uAE:this.G.ae??1,uNight:csR?csR.night:0,uDeep:csR?csR.deep:0,uWB:csR?csR.wb:0,uDF:P.distFog>0?[(P.distFog+Math.max(agl0,0)*12)*.3,P.distFog+Math.max(agl0,0)*12]:[0,0],uFogSky:csR?1:0}); RF.bindCube(this.G.p.final,'uSkyCube',this.G.sky.tex,12); gl.activeTexture(gl.TEXTURE0); const TA=this.G.taaOn?this.G.taaInit(w,h):null; target(TA?TA.cur:out); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); if(TA) this.G.taaResolve(P,eye,cam,zoom,aspect,scT,out); if(fin) this.G.aeStep(P,out,this.G.lastDt||.016); } else pass(PP.blit,{uSrc:g.T[0]},out);
     this.G.pcamPrev={ro:eye.slice(),f:cam.f,r:cam.r,u:cam.u};
     this.G.pm('final pass'); }
 ,
@@ -2415,7 +2535,7 @@ Object.assign(GameEngine,{
 });
 
 /* Predator Engine · sky · from ge_render.js (split by system in v99) */
-class SkySystem extends PESystem { static key='sky'; static needs=[];
+class SkySystem extends PESystem { static key='sky'; static needs=['terrain'];
   constructor(){ super('sky',{label:'Sky, atmosphere and clouds',file:'sky/render.js',groups:['Sky & light']}); this.csR=null; this.csWarm=null; this.cshSig=null; this.cshT=null; this.shSig=null; }
   isOn(P){ return P.onClouds!==false; }
   /* the engine's old names go on working: they read and call through to this system */
@@ -2434,13 +2554,13 @@ class SkySystem extends PESystem { static key='sky'; static needs=[];
       if(sigQ!==this.G.envSig){ const first=!this.G.envSig, step=P.dayRun&&!first; this.G.envSig=sigQ; this.G.envU=envU; this.G.envFace=step?(this.G.envFace??0):null;   /* a change during a round carries on round the faces with the new sky */
         if(!step){ for(let i=0;i<6;i++){ const b=RF.faceBasis(i); pass(this.G.p.skyGen,{...envU,uRo:[0,0,0],uF:b.f,uR:b.r,uU:b.u,uAspect:1,uZoom:1},this.G.sky.faces[i]); } this.G.sky.mip(); } }
       if(this.G.envFace!=null){ const i=this.G.envFace, b=RF.faceBasis(i); pass(this.G.p.skyGen,{...this.G.envU,uRo:[0,0,0],uF:b.f,uR:b.r,uU:b.u,uAspect:1,uZoom:1},this.G.sky.faces[i]); if(++this.G.envFace>=6){ this.G.envFace=null; this.G.sky.mip(); } } }
-    let skyMode=1, csR=null; const HW2=Math.max(1800,this.G.S*2.5), ck=P.cloudScale*420/this.G.S,   /* the cloud layer keeps its height relative to the world, so a bigger island does not put the camera inside it */  own=P.cloudWindSrc==='Own (old fixed drift)', cwind=own?Wind.cloudOwn(this.G.time):Wind.cloudX, wk=Wind.now.speed/10;   /* v175: the global wind, gusts included */ if(P.sky===GE_SKY[0]&&volK>.002&&P.onClouds!==false){   /* v140: Clouds off skips the cloud engine's march entirely (the clear cubemap sky instead) */ if(!CloudLab3D._ready){ CloudLab3D.init(); CloudLab3D._ready=true; } CloudSurf.init();
-      if(CloudSurf.ok){ const skip=!!this.csR&&((F.cloudEvery>1&&this.G.frameN%F.cloudEvery!==0)||!!(this.G.uw&&this.G.uw.under&&this.G.uw.mode===1));   /* well under the water the sky is only a blur through the surface: the last clouds are reused */ F.csSkip=skip; const r=skip?this.csR:CloudSurf.render({x:eye[0]*ck,z:eye[2]*ck,alt:P.cloudRise?Math.max(eye[1],0)*ck+60:60+1150*(1-Math.exp(-Math.max(eye[1],0)*ck/1150)),B:{f:cam.f,r:cam.r,u:cam.u},fov:aspect>=1?fov:2*Math.atan(Math.tan(fov/2)*aspect)},{cov:P.coverage,hour:P.hour,ev:0,qv:{Low:0,Medium:1,High:2}[P.cloudQ]??0,layers:false,ground:0,time:this.G.time,wind:cwind,windDir:own?.336:Wind.now.deg*Math.PI/180,dt:this.G.lastDt||.016,grade:false,teleport:!this.csWarm,temporalMin:.06,scale:P.cloudRes||0,checker:P.cloudChecker===true,half:P.halfClouds===true,steps:P.cloudMarch,shadow:(P.cloudShadow>0&&(this.G.frameN%6===0||P.dayRun||this.shSig!==(this.shSig=[P.hour,P.coverage,ck,HW2].join('|'))))?{res:384,half:HW2*ck,alt:60}:null,base:1400,top:9400,K:{},tint:{ground:[.18,.42,.55]}});
-        this.csWarm=true; csR=this.csR=r; gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); if(!skip) pass(CloudLab3D.out,{uS:{tex:r.hdr},uM:{tex:r.meter},uMode:0,uNight:r.night,uDeep:r.deep,uWB:r.wb,uEV:0,uTM:0,uPE:1},this.G.skyF); skyMode=0; } }
+    let skyMode=1, csR=null; const HW2=Math.max(1800,this.R.terrain.size*2.5), ck=P.cloudScale*420/this.R.terrain.size,   /* the cloud layer keeps its height relative to the world, so a bigger island does not put the camera inside it */  own=P.cloudWindSrc==='Own (old fixed drift)', cwind=own?Wind.cloudOwn(this.R.core.time):Wind.cloudX, wk=Wind.now.speed/10;   /* v175: the global wind, gusts included */ if(P.sky===GE_SKY[0]&&volK>.002&&P.onClouds!==false){   /* v140: Clouds off skips the cloud engine's march entirely (the clear cubemap sky instead) */ if(!CloudLab3D._ready){ CloudLab3D.init(); CloudLab3D._ready=true; } CloudSurf.init();
+      if(CloudSurf.ok){ const skip=!!this.csR&&((F.cloudEvery>1&&this.R.core.frameN%F.cloudEvery!==0)||!!(this.G.uw&&this.G.uw.under&&this.G.uw.mode===1));   /* well under the water the sky is only a blur through the surface: the last clouds are reused */ F.csSkip=skip; const r=skip?this.csR:CloudSurf.render({x:eye[0]*ck,z:eye[2]*ck,alt:P.cloudRise?Math.max(eye[1],0)*ck+60:60+1150*(1-Math.exp(-Math.max(eye[1],0)*ck/1150)),B:{f:cam.f,r:cam.r,u:cam.u},fov:aspect>=1?fov:2*Math.atan(Math.tan(fov/2)*aspect)},{cov:P.coverage,hour:P.hour,ev:0,qv:{Low:0,Medium:1,High:2}[P.cloudQ]??0,layers:false,ground:0,time:this.R.core.time,wind:cwind,windDir:own?.336:Wind.now.deg*Math.PI/180,dt:this.G.lastDt||.016,grade:false,teleport:!this.csWarm,temporalMin:.06,scale:P.cloudRes||0,checker:P.cloudChecker===true,half:P.halfClouds===true,steps:P.cloudMarch,shadow:(P.cloudShadow>0&&(this.R.core.frameN%6===0||P.dayRun||this.shSig!==(this.shSig=[P.hour,P.coverage,ck,HW2].join('|'))))?{res:384,half:HW2*ck,alt:60}:null,base:1400,top:9400,K:{},tint:{ground:[.18,.42,.55]}});
+        this.csWarm=true; csR=this.csR=r; gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); if(!skip) pass(CloudLab3D.out,{uS:{tex:r.hdr},uM:{tex:r.meter},uMode:0,uNight:r.night,uDeep:r.deep,uWB:r.wb,uEV:0,uTM:0,uPE:1},X.buf.sky); skyMode=0; } }
     this.G.pm('clouds (volumetric sky)');
     Object.assign(X,{skyMode,csR,HW2,ck,cwind,wk}); }
   /* pass 'sky' (sky) */
-  passSky(X){ const {RF,eye,aspect,zoom,PN,cam,skyMode,g}=X; if(!PN){ if(skyMode===0) pass(this.G.p.bgTex,{uS:this.G.skyF},g); else { geUse(this.G.p.bgCube,FXR.camU(eye,cam,zoom,aspect)); RF.bindCube(this.G.p.bgCube,'uSkyCube',this.G.sky.tex,8); target(g); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); } }
+  passSky(X){ const {RF,eye,aspect,zoom,PN,cam,skyMode,g}=X; if(!PN){ if(skyMode===0) pass(this.G.p.bgTex,{uS:X.buf.sky},g); else { geUse(this.G.p.bgCube,FXR.camU(eye,cam,zoom,aspect)); RF.bindCube(this.G.p.bgCube,'uSkyCube',X.buf.env.tex,8); target(g); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); } }
     this.G.pm('sky'); }
   /* where the sun is on screen, for the lens flare (and the god rays): on the planet the view is the planet camera's */
   flareU(P,cb,zoom,aspect,sc){ const L=this.G.sunL||[0,1,0], z=V3.dot(L,cb.f), st=Math.max(0,GE_FLARES.indexOf(P.flare)), m=Math.max(sc[0],sc[1],sc[2],1e-3);
@@ -2464,7 +2584,7 @@ Predator.part('terrain',{fields:["dClim", "dPl", "draft", "flatH", "pour", "rel"
     for(let j=Math.max(2,Math.floor(cj-R2));j<=Math.min(N-3,Math.ceil(cj+R2));j++) for(let i=Math.max(2,Math.floor(ci-R2));i<=Math.min(N-3,Math.ceil(ci+R2));i++){ const d=Math.hypot(i-ci,j-cj); if(d>R2) continue; const c=j*N+i, w=d<=R?1:1-geSS(R,R2,d);
       H[c]+=(y-H[c])*w; if(d>R*.8) band.push(c); if(d<=R+.5){ for(let k=0;k<4;k++) this.G.PL[c*4+k]=0; for(let k=0;k<2;k++) this.G.PL2[c*4+k]=0; } }
     for(let it=0;it<3;it++){ const B=band.map(c=>(H[c-1]+H[c+1]+H[c-N]+H[c+N])*.25); band.forEach((c,q)=>{ const d=Math.hypot(c%N-ci,((c/N)|0)-cj); if(d>R+.3) H[c]+=(B[q]-H[c])*.6; }); }
-    this.G.dT=true; this.dPl=true; this.G.dScatter=this.G.time+.35; const pd={x,z,r,y:base+y}; (this.G.pads||(this.G.pads=[])).push(pd); return pd; },
+    this.G.dT=true; this.dPl=true; this.G.dScatter=this.R.core.time+.35; const pd={x,z,r,y:base+y}; (this.G.pads||(this.G.pads=[])).push(pd); return pd; },
   hAt(x,z){ const N=GE_N, u=(x/this.G.S+.5)*N-.5, v=(z/this.G.S+.5)*N-.5, i=Math.max(0,Math.min(N-2,Math.floor(u))), j=Math.max(0,Math.min(N-2,Math.floor(v))), fx=clamp(u-i,0,1), fy=clamp(v-j,0,1), H=this.G.HW, a=H[j*N+i], b=H[j*N+i+1], c=H[(j+1)*N+i], d=H[(j+1)*N+i+1]; return a+(b-a)*fx+(c-a)*fy+(a-b-c+d)*fx*fy; },
   pick(e){ if(!this.G.cam) return null; const c=this.G.cam, x=(e.x*2-1)*this.G.aspect, y=e.y*2-1, z=this.G.zf, rd=V3.nrm([c.f[0]*z+c.r[0]*x+c.u[0]*y,c.f[1]*z+c.r[1]*x+c.u[1]*y,c.f[2]*z+c.r[2]*x+c.u[2]*y]), ro=this.G.eye; let t=1, pt=0;
     for(let k=0;k<500&&t<5000;k++){ if(ro[1]+rd[1]*t<this.G.hAt(ro[0]+rd[0]*t,ro[2]+rd[2]*t)){ let a=pt, b=t; for(let i=0;i<8;i++){ const m=(a+b)/2; if(ro[1]+rd[1]*m<this.G.hAt(ro[0]+rd[0]*m,ro[2]+rd[2]*m)) b=m; else a=m; }
@@ -2475,15 +2595,15 @@ Predator.part('terrain',{fields:["dClim", "dPl", "draft", "flatH", "pour", "rel"
     if(ti===19){ const n0=this.roads.length; this.roads=this.roads.filter(r=>{ for(let k=0;k<r.n;k++) if(Math.hypot(r.pts[k*3]-hit.x,r.pts[k*3+1]-hit.z)<P.brushR) return false; return true; }); if(this.roads.length!==n0) this.G.roadMesh(); return; }
     if(ti===7||ti===8){ this.pour={x:hit.x,z:hit.z,r:Math.max(P.brushR*.6,cell*1.5),a:ti===7?s*2:-s*6,n:6}; this.G.wake(); return; }
     if(ti===5&&first) this.flatH=H[clamp(Math.round(cj),0,N-1)*N+clamp(Math.round(ci),0,N-1)];
-    if(this.G.wgDab&&this.G.wgDab(ti,hit,P)){ this.dClim=this.G.time+.25; return; }   /* climate brushes: paint a temperature or moisture, clear painting (worldgen/terrain_rules.js) */
+    if(this.G.wgDab&&this.G.wgDab(ti,hit,P)){ this.dClim=this.R.core.time+.25; return; }   /* climate brushes: paint a temperature or moisture, clear painting (worldgen/terrain_rules.js) */
     const rr=ti===9?1.6:R;
     for(let j=Math.max(2,Math.floor(cj-rr));j<=Math.min(N-3,Math.ceil(cj+rr));j++) for(let i=Math.max(2,Math.floor(ci-rr));i<=Math.min(N-3,Math.ceil(ci+rr));i++){ const d=Math.hypot(i-ci,j-cj)/rr; if(d>1) continue; const c=j*N+i, f=(1-d*d)*(1-d*d);
       if(ti===2) H[c]=Math.min(600,H[c]+s*.6*f); else if(ti===3) H[c]=Math.max(0,H[c]-s*.6*f);
       else if(ti===4) H[c]+=((H[c-1]+H[c+1]+H[c-N]+H[c+N])/4-H[c])*Math.min(1,f*s*.6); else if(ti===5) H[c]+=(this.flatH-H[c])*Math.min(1,f*s*.4);
       else if(ti===6){ if(d<.85+.3*(geH(i,j,5)-.5)){ this.G.ID[c]=mat; this.G.BIO[c]=0; } } else if(ti===20||ti===21) this.G.TO[c]+=(ti===20?1:-1)*f*s*1.2; else if(ti===22||ti===23) this.G.WO[c]=clamp(this.G.WO[c]+(ti===22?1:-1)*f*s*.05,-1,1); else if(ti===9) this.G.SRC[c]=1; else if(ti===10) this.G.SRC[c]=0;
       else if(ti>=11&&ti<=14){ const k=c*4+ti-11; this.G.PL[k]=Math.min(255,this.G.PL[k]+f*s*70); } else if(ti===15){ for(let k=0;k<4;k++){ this.G.PL[c*4+k]=Math.max(0,this.G.PL[c*4+k]-f*s*120); if(k<2) this.G.PL2[c*4+k]=Math.max(0,this.G.PL2[c*4+k]-f*s*120); } } else if(ti===16||ti===17){ const k=c*4+ti-16; this.G.PL2[k]=Math.min(255,this.G.PL2[k]+f*s*70); } }
-    if(ti>=20){ this.dClim=this.G.time+.25; return; }
-    if(ti>=11){ this.dPl=true; this.G.dScatter=this.G.time+.35; } else { this.G.dT=true; } },
+    if(ti>=20){ this.dClim=this.R.core.time+.25; return; }
+    if(ti>=11){ this.dPl=true; this.G.dScatter=this.R.core.time+.35; } else { this.G.dT=true; } },
   /* ---------- map images ---------- */
   exportMap(P){ if(!this.G.H) return; const N=GE_N, cv=document.createElement('canvas'); cv.width=cv.height=N; const cx=cv.getContext('2d'), im=cx.createImageData(N,N), k=GE_IO.indexOf(P.ioMap);
     for(let i=0;i<N*N;i++){ let r,g,b; if(k===0) r=g=b=Math.round(clamp(this.G.H[i]/P.ioMax,0,1)*255); else if(k===1) [r,g,b]=GE_PAL[this.G.ID[i]]; else if(k===2){ r=this.G.PL[i*4]; g=this.G.PL[i*4+1]; b=this.G.PL[i*4+2]; } else if(k===3) r=g=b=this.G.PL[i*4+3]; else if(k===5){ r=this.G.PL2[i*4]; g=this.G.PL2[i*4+1]; b=0; } else r=g=b=this.G.SRC[i]>0?255:0;
@@ -2496,14 +2616,14 @@ Predator.part('terrain',{fields:["dClim", "dPl", "draft", "flatH", "pour", "rel"
           if(k===0) this.G.H[i]=(r*.299+g*.587+b*.114)/255*P.ioMax; else if(k===1){ let best=0, bd=1e9; GE_PAL.forEach((p,q)=>{ const dd=(p[0]-r)*(p[0]-r)+(p[1]-g)*(p[1]-g)+(p[2]-b)*(p[2]-b); if(dd<bd){ bd=dd; best=q; } }); this.G.ID[i]=best; }
           else if(k===2){ this.G.PL[i*4]=r; this.G.PL[i*4+1]=g; this.G.PL[i*4+2]=b; } else if(k===3) this.G.PL[i*4+3]=r; else if(k===5){ this.G.PL2[i*4]=r; this.G.PL2[i*4+1]=g; } else this.G.SRC[i]=r>127?1:0; }
         if(k===0){ this.G.composeT(P); this.rel=null; this.G.reliefBake(P); }   /* a new height map: the old world's fine relief no longer fits */
-        this.G.dT=true; this.dPl=true; this.G.dScatter=this.G.time+.3; }; img.src=URL.createObjectURL(f); }; inp.click(); },
+        this.G.dT=true; this.dPl=true; this.G.dScatter=this.R.core.time+.3; }; img.src=URL.createObjectURL(f); }; inp.click(); },
   /* A 16-bit raw height map (.r16: square, little-endian, the format terrain tools such as Terrabanana export). White = the "Height image" slider in metres above the base.
      The file's own detail is kept: the 256 grid takes its average, the relief map takes the rest. */
   importR16(P,U){ const N=GE_N, m=Math.round(Math.sqrt(U.length)); if(m<16||m*m!==U.length){ this.relInfo='that .r16 file is not a square 16-bit height map'; return; }
     const n=+P.reliefRes||1024, F=new Float32Array(m*m), k=P.ioMax/65535; for(let i=0;i<F.length;i++) F[i]=U[i]*k;
     const hi=m===n?F:(m>n&&m%n===0?TER.shrink(F,m,n):TER.resize(F,m,n)), low=TER.shrink(hi,n,N), base=P.baseWater?-P.oceanDepth:0; this.G.H.set(low); this.G.composeT(P);
     for(let i=0;i<hi.length;i++) hi[i]+=base; this.rel={n,hi,low:Float32Array.from(this.G.HW),wear:new Float32Array(n*n),dep:new Float32Array(n*n),drops:0,ms:0}; this.G.reliefBake(P); this.relInfo=`relief from ${m}\u00b2 height file`;
-    this.G.dT=true; this.dPl=true; this.G.dScatter=this.G.time+.3; },
+    this.G.dT=true; this.dPl=true; this.G.dScatter=this.R.core.time+.3; },
   /* pass 'terrain, plants, objects' (terrain) */
   passWorld(X){ const {P,PN,Rp,geoOn,VP,F,stride,fin,G0,visM,LV,BL,U,world,g}=X; target(g); gl.enable(gl.DEPTH_TEST); if(!PN) gl.clear(gl.DEPTH_BUFFER_BIT);
     if(F.prepass&&geoOn&&P.onTerrain!==false){ gl.colorMask(false,false,false,false); geUse(this.G.p.tDepth,{...G0(),uVP:VP,uStride:{i:stride},uBendR:Rp,uBL:{u4:BL}}); gl.bindVertexArray(emptyVAO); this.G.gridDraw(stride,visM,false,LV?this.G.p.tDepth:null,LV); gl.colorMask(true,true,true,true); gl.depthMask(false); }   /* depth first: the heavy terrain shader then runs once per visible pixel */
@@ -2519,11 +2639,11 @@ class InputSystem extends PESystem { static key='input'; static needs=[];
   pointer(e,P){ const ti=GE_TOOLS.indexOf(P.tool);
     if(ti===0){ let o=P.orbit-e.dx*3; if(o>3.14) o-=6.28; if(o<-3.14) o+=6.28; P.orbit=o; P.pitch=clamp(P.pitch-e.dy*60,4,85); return ['orbit','pitch']; }
     if(ti===1){ if(!this.G.cam) return; const k=P.camDist*1.1, r=this.G.cam.r, a=P.orbit+this.G.ot, fx=-Math.sin(a), fz=-Math.cos(a); P.tx=clamp(P.tx-(r[0]*e.dx*this.G.aspect+fx*e.dy)*k,-900,900); P.tz=clamp(P.tz-(r[2]*e.dx*this.G.aspect+fz*e.dy)*k,-900,900); return ['tx','tz']; }
-    const hit=this.G.pick(e); if(!hit) return; this.brush=[hit.x,hit.z,this.G.time];
+    const hit=this.G.pick(e); if(!hit) return; this.brush=[hit.x,hit.z,this.R.core.time];
     if(typeof PropsMap!=='undefined'&&PropsMap.dab(P.tool,hit,P,!!e.first)) return [];   /* v181: the props map's paint tools (props/props_map.js) */
     this.G.dab(ti,hit,P,!!e.first); return []; }
-  pointerUp(){ if(this.G.draft){ const d=this.G.draft, P=state.game_engine.fx; this.G.draft=null; if(d.pts.length>1&&this.G.H){ this.G.roadAdd(P,d.pts,Math.max(0,GE_ROADS.indexOf(P.roadType)),P.roadW,false); this.G.roadMesh(); this.G.dT=true; this.G.dPl=true; this.G.dScatter=this.G.time+.2; } }
-    if(this.G.dScatter!=null) this.G.dScatter=Math.min(this.G.dScatter,this.G.time+.05); }
+  pointerUp(){ if(this.G.draft){ const d=this.G.draft, P=state.game_engine.fx; this.G.draft=null; if(d.pts.length>1&&this.G.H){ this.G.roadAdd(P,d.pts,Math.max(0,GE_ROADS.indexOf(P.roadType)),P.roadW,false); this.G.roadMesh(); this.G.dT=true; this.G.dPl=true; this.G.dScatter=this.R.core.time+.2; } }
+    if(this.G.dScatter!=null) this.G.dScatter=Math.min(this.G.dScatter,this.R.core.time+.05); }
 }
 Predator.forward('input',{"pointer": "pointer", "pointerUp": "pointerUp"});   /* the engine's old method names, usable from load (see Predator.forward) */
 
@@ -2543,15 +2663,16 @@ Predator.part('core.frame',{fields:["_linkDone", "ambS", "aspect", "cam", "csR",
     const skyK=this.G.skyTints(P), skyT=mix3([.002,.004,.012],[.1,.24,.62],day).map((v,i)=>v*skyK[0][i]), skyH=mix3(mix3([.018,.022,.045],[.55,.68,.88],day),[.95,.5,.28],dusk*.75).map((v,i)=>v*skyK[1][i]),   /* the sky's colour controls tint the top and the horizon (and so the sky light and the fog) */ gnd=mix3([.01,.01,.012],[.1,.1,.09],day), cloud=mix3(mix3([.03,.035,.06],[1.1,1.1,1.15],day),[1,.6,.45],dusk*.7);
     const ambS=mix3(skyT,skyH,.4).map(v=>v*1.1+.004), ambG=gnd.map(v=>v*1.6+.002), fogC=mix3(skyH,skyT,.2); this.ambS=ambS;
     /* camera */
-    const kP=geSS(600,4000,P.camDist)*(1-geSS(40000,90000,P.camDist)), a=P.orbit+this.G.ot, el=Math.max(P.pitch,P.pitch+(72-P.pitch)*kP)*D,   /* between ground and globe the camera is held looking down, so the hand-over at the horizon is not in view */ ta=[P.tx,Math.max(this.G.hAt(P.tx,P.tz),this.G.sea>-1e3?0:-1e4)+2,P.tz]; let eye=[ta[0]+Math.sin(a)*Math.cos(el)*P.camDist,ta[1]+Math.sin(el)*P.camDist,ta[2]+Math.cos(a)*Math.cos(el)*P.camDist];
-    const gh=Math.max(this.G.hAt(eye[0],eye[2]),this.G.sea>-1e3?0:-1e4)+2.5; if(eye[1]<gh) eye[1]=gh; this.G.playCam(P,eye,ta);
+    const kP=geSS(600,4000,P.camDist)*(1-geSS(40000,90000,P.camDist)), a=P.orbit+this.G.ot, el=Math.max(P.pitch,P.pitch+(72-P.pitch)*kP)*D,   /* between ground and globe the camera is held looking down, so the hand-over at the horizon is not in view */ ta=[P.tx,Math.max(this.R.terrain.heightAt(P.tx,P.tz),this.G.sea>-1e3?0:-1e4)+2,P.tz]; let eye=[ta[0]+Math.sin(a)*Math.cos(el)*P.camDist,ta[1]+Math.sin(el)*P.camDist,ta[2]+Math.cos(a)*Math.cos(el)*P.camDist];
+    const gh=Math.max(this.R.terrain.heightAt(eye[0],eye[2]),this.G.sea>-1e3?0:-1e4)+2.5; if(eye[1]<gh) eye[1]=gh; this.G.playCam(P,eye,ta);
     const fov=(typeof Lens!=='undefined'?Lens.fov(P):P.fov)*D, aspect=w/h, zoom=1/Math.tan(fov/2), PN=this.G.planetCam(P,eye,ta,a,el);   /* the same camera placed on the planet; null when the world is flat */
     let V, cam; if(PN){ V=M4.look(PN.eyeB,PN.taB,PN.upB); eye=PN.eye; cam=PN.cam; }   /* from here on eye and cam are in map coordinates (shading, culling, shadows); the view matrix is on the planet */
     else { V=M4.look(eye,ta,this.G.camUp||[0,1,0]); cam=this.G.camUp?(()=>{ const f=V3.nrm(V3.sub(ta,eye)), r=V3.nrm(V3.crs(f,this.G.camUp)); return {ro:eye,f,r,u:V3.crs(r,f)}; })():camBasis(eye,ta); }
-    const alt=PN?PN.alt:0, Rp=PN?PN.R:0, volK=PN?1-geSS(Math.min(6000,.06*Rp),Math.min(15000,.15*Rp),alt):1, AT=PN?this.G.atmoParams(P):null, atmK=PN?geSS(.7*AT.HR,3*AT.HR,alt):0, geoOn=!PN||PN.dist0<Math.max(30000,this.G.S*25), geoK=!PN?1:!geoOn?0:PN.dist0<8000?1:.5;   /* geoK: 1 = the island's geometry covers it, .5 = drawn but small (the planet pass paints a copy under it), 0 = painted only */   /* high up: the cloud engine hands over to the planet's cloud layer, the sky to space, the island's geometry to its painted copy */
-    const agl0=eye[1]-Math.max(this.G.hAt(eye[0],eye[2]),this.G.baseWater?0:-1e4), zn=this.G.zNear||clamp(Math.min(agl0,P.camDist)*.06,.3,30),   /* rigs on the car ask for a closer near plane */ zf=Math.max((P.sky===GE_SKY[0]&&CloudSurf.ok)?Math.min(250000,5.6/(Math.max(P.fog,.12)*.0012)+4000):250000,PN&&geoOn?PN.dist0+this.G.S*2:0),   /* far enough to hold the whole island however far back the camera is (otherwise it is clipped away) */ Pm=this.G.taaJitter(M4.persp(fov,aspect,zn,zf),w,h), VP=M4.mul(Pm,V); this.cam=cam; this.eye=eye; this.zf=zoom; this.aspect=aspect; this.sunL=L; const F=this.G.director(P,eye,cam); F.draws=0;
+    const alt=PN?PN.alt:0, Rp=PN?PN.R:0, volK=PN?1-geSS(Math.min(6000,.06*Rp),Math.min(15000,.15*Rp),alt):1, AT=PN?this.G.atmoParams(P):null, atmK=PN?geSS(.7*AT.HR,3*AT.HR,alt):0, geoOn=!PN||PN.dist0<Math.max(30000,this.R.terrain.size*25), geoK=!PN?1:!geoOn?0:PN.dist0<8000?1:.5;   /* geoK: 1 = the island's geometry covers it, .5 = drawn but small (the planet pass paints a copy under it), 0 = painted only */   /* high up: the cloud engine hands over to the planet's cloud layer, the sky to space, the island's geometry to its painted copy */
+    const agl0=eye[1]-Math.max(this.R.terrain.heightAt(eye[0],eye[2]),this.R.water.seaBase?0:-1e4), zn=this.G.zNear||clamp(Math.min(agl0,P.camDist)*.06,.3,30),   /* rigs on the car ask for a closer near plane */ zf=Math.max((P.sky===GE_SKY[0]&&CloudSurf.ok)?Math.min(250000,5.6/(Math.max(P.fog,.12)*.0012)+4000):250000,PN&&geoOn?PN.dist0+this.R.terrain.size*2:0),   /* far enough to hold the whole island however far back the camera is (otherwise it is clipped away) */ Pm=this.G.taaJitter(M4.persp(fov,aspect,zn,zf),w,h), VP=M4.mul(Pm,V); this.cam=cam; this.eye=eye; this.zf=zoom; this.aspect=aspect; this.sunL=L; const F=this.G.director(P,eye,cam); F.draws=0;
     gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
-    Object.assign(X,{P,N,D,w,h,RF,sunUp,L,sunC,skyT,skyH,gnd,cloud,ambS,ambG,fogC,eye,fov,aspect,zoom,PN,V,cam,alt,Rp,volK,atmK,geoOn,geoK,agl0,Pm,VP,F}); }
+    Object.assign(X,{P,N,D,w,h,RF,sunUp,L,sunC,skyT,skyH,gnd,cloud,ambS,ambG,fogC,eye,fov,aspect,zoom,PN,V,cam,alt,Rp,volK,atmK,geoOn,geoK,agl0,Pm,VP,F});
+    X.buf={scene:this.g,sky:this.skyF,fin:this.fin,mirror:this.pl,atlas:this.G.atlas,env:this.G.sky}; }   /* v183: the frame's shared buffers, handed out through X (core/pe_iface.js, frameDoc) */
 }});
 
 /* =====================================================================
@@ -2649,7 +2770,7 @@ const GE_GG_PVS=`#version 300 es
       float ns=dot(nn.xz,dir); vec2 np=nn.xz-dir*ns; float n2=ns*cs+nn.y*sn; nn=vec3(np.x+dir.x*n2,nn.y*cs-ns*sn,np.y+dir.y*n2); }
     vW=aI0.xyz+lp; vN=nn; vC=aC; vUv=aUV; vH=lp.y; gl_Position=uVP*vec4(geBend(vW),1.); }`;
 
-class GrassGPUSystem extends PESystem { static key='grassgpu'; static needs=[];
+class GrassGPUSystem extends PESystem { static key='grassgpu'; static needs=['terrain'];
   constructor(){ super('vegetation.grass',{label:'Grass on the GPU, trampled grass',file:'vegetation/ge_grass_gpu.js',groups:['Grass']});
     this.ok=null; this.err=''; this.W=0; this.top=0; this.tex=[]; this.fbs=[]; this.bufs=null; this.cnt=new Int32Array(16); this.tot=new Int32Array(16); this.have=false; this.pend=[]; this.pbo=[];
     this.vaos=[]; this.setsRef=null; this.mT=null; this.mKey=null; this.mDirty=true; this.live=false; this.cullN=-1; this.U={}; this.tr=null; this.q=[]; this.trN=0; this.lastP=null;
@@ -2690,7 +2811,7 @@ class GrassGPUSystem extends PESystem { static key='grassgpu'; static needs=[];
       const a=new Uint32Array(16); gl.bindBuffer(gl.PIXEL_PACK_BUFFER,e.b); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER,0,a); gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null); this.tot.set(a); this.have=true; } }
   /* setting grassCount "CPU": the same per-cell rules in JavaScript, counts only (no clump is placed here, no hash per clump), so the draw count is exact this
      frame and nothing is read back. A few cells on a boundary can round the other way on the GPU, hence the small margin the caller adds. */
-  count(P,eye,R,W,C0,pl,cull,BR,Vn,cell){ const G=this.G, N=GE_N, S=G.S, HW=G.HW, ID=G.ID, M=this.mA, T=this.tot, ka=clamp(cell*cell/2.7,1,6), f=G.cam.f, nG=P.grassClumps, fD=P.flowerDensity; T.fill(0);
+  count(P,eye,R,W,C0,pl,cull,BR,Vn,cell){ const G=this.G, N=GE_N, S=this.R.terrain.size, HW=this.R.terrain.heights, ID=G.ID, M=this.mA, T=this.tot, ka=clamp(cell*cell/2.7,1,6), f=G.cam.f, nG=P.grassClumps, fD=P.flowerDensity; T.fill(0);
     for(let ty=0;ty<W;ty++){ const j=C0[1]+ty; if(j<2||j>N-3) continue; for(let tx=0;tx<W;tx++){ const i=C0[0]+tx; if(i<2||i>N-3) continue; const c=j*N+i, gd=M[c*2], fl=M[c*2+1]; if(!gd&&!fl) continue; if(ID&&ID[c]===17) continue;
       const x0=((i+.5)/N-.5)*S, z0=((j+.5)/N-.5)*S, dx=x0-eye[0], dz=z0-eye[2], h=HW[c], d=Math.hypot(dx,h-eye[1],dz); if(d>R||dx*f[0]+dz*f[2]<-6) continue;
       if(cull){ const r=cell*.75+2.2+(BR>0?(dx*dx+dz*dz)/(2*BR):0); let out=false; for(let k=0;k<4;k++){ const p=pl[k]; if(p[0]*x0+p[1]*(h+.8)+p[2]*z0+p[3]<-r){ out=true; break; } } if(out) continue; }
@@ -2700,8 +2821,8 @@ class GrassGPUSystem extends PESystem { static key='grassgpu'; static needs=[];
   /* called by vegCull in place of the CPU loop; true = the GPU took the near field this frame */
   take(P,eye,VP,F){ if(!this.gpuOn(P)||!this.ready()) { this.live=false; return false; } const t0=performance.now(); try{ this.build(P,eye,VP,F); }catch(e){ this.ok=false; this.live=false; this.err=String(e&&e.message||e).slice(0,300); console.warn('grass GPU',e); return false; }
     const dt=performance.now()-t0; this.st.buildMs+=dt; this.st.frames++; if(this.bm&&this.bm.q) this.bm.take=(this.bm.take||0)+dt; return true; }
-  build(P,eye,VP,F){ const G=this.G, V=G.veg, N=GE_N, S=G.S, cell=S/N, b=F.bias, R=F.cull?P.grassRange*(.5+.5*b):P.grassRange, Vn=Math.min(4,V.sets[4].vars.length);
-    this.cullN=V.cullN; this.live=true; this.Vn=Vn; const Tp=performance.now(); this.poll(); this.st.pollMs=(this.st.pollMs||0)+performance.now()-Tp; const gate=eye[1]-G.hAt(eye[0],eye[2])<R*1.3; this.st.gate=gate; if(!gate||!G.T){ this.cnt.fill(0); return; }
+  build(P,eye,VP,F){ const G=this.G, V=G.veg, N=GE_N, S=this.R.terrain.size, cell=S/N, b=F.bias, R=F.cull?P.grassRange*(.5+.5*b):P.grassRange, Vn=Math.min(4,V.sets[4].vars.length);
+    this.cullN=V.cullN; this.live=true; this.Vn=Vn; const Tp=performance.now(); this.poll(); this.st.pollMs=(this.st.pollMs||0)+performance.now()-Tp; const gate=eye[1]-this.R.terrain.heightAt(eye[0],eye[2])<R*1.3; this.st.gate=gate; if(!gate||!G.T){ this.cnt.fill(0); return; }
     this.mask(V); if(!this.bufs) this.bufs=GE_GG_CAP.map(()=>[0,1,2,3].map(()=>null));
     const rc=Math.ceil(R/cell); let W=8; while(W<2*rc+2) W*=2; this.pyr(W); this.st.W=W;
     const ci=Math.floor((eye[0]/S+.5)*N), cj=Math.floor((eye[2]/S+.5)*N), f=G.cam.f, fl=Math.hypot(f[0],f[2])||1, cull=P.grassCull!==false?1:0, BR=G.bendR>0?G.bendR:0, pl=FXR.planes(VP).slice(0,4).map(p=>{ const l=Math.hypot(p[0],p[1],p[2])||1; return [p[0]/l,p[1]/l,p[2]/l,p[3]/l]; });
@@ -2750,7 +2871,7 @@ class GrassGPUSystem extends PESystem { static key='grassgpu'; static needs=[];
   press(x,z,r,s){ this.q.push([x,z,x,z,r||1,s??1,1,0]); if(this.q.length>16) this.q.shift(); }
   caps(P){ const G=this.G, L=[], tr=this.tr, cx=tr.cx, cz=tr.cz, hs=tr.size*.5+3;
     const add=(ax,az,bx,bz,r,s,dx,dz,y)=>{ const m=hs+r; if(Math.max(ax,bx)<cx-m||Math.min(ax,bx)>cx+m||Math.max(az,bz)<cz-m||Math.min(az,bz)>cz+m) return;
-      if(y!=null&&y-G.hAt((ax+bx)/2,(az+bz)/2)>r+.5) return; const l=Math.hypot(dx,dz); L.push([ax,az,bx,bz,r,s,l>1e-4?dx/l:1,l>1e-4?dz/l:0,Math.hypot((ax+bx)/2-cx,(az+bz)/2-cz)]); };
+      if(y!=null&&y-this.R.terrain.heightAt((ax+bx)/2,(az+bz)/2)>r+.5) return; const l=Math.hypot(dx,dz); L.push([ax,az,bx,bz,r,s,l>1e-4?dx/l:1,l>1e-4?dz/l:0,Math.hypot((ax+bx)/2-cx,(az+bz)/2-cz)]); };
     const Y=G.ply; if(Y&&Y.on){ const p=Y.pos, o=this.lastP&&Math.hypot(p[0]-this.lastP[0],p[2]-this.lastP[1])<3?this.lastP:[p[0],p[2]]; add(o[0],o[1],p[0],p[2],.45,1,(Y.vel&&Y.vel[0])||p[0]-o[0],(Y.vel&&Y.vel[2])||p[2]-o[1],p[1]-(typeof GP_HALF!=='undefined'?GP_HALF+GP_R:.8)); this.lastP=[p[0],p[2]]; } else this.lastP=null;
     if(G.carOn&&G.carSim){ const C=G.carSim, p=C.pos, f=C.f||[0,0,1]; if(p) add(p[0]-f[0]*2,p[2]-f[2]*2,p[0]+f[0]*2,p[2]+f[2]*2,1.1,1,f[0],f[2],C.air?p[1]+3:p[1]); }
     if(typeof Boat!=='undefined'&&Boat.on&&Boat.pos){ const p=Boat.pos, q=Boat.q||[0,0,0,1], yw=2*Math.atan2(q[1],q[3]), fx=Math.sin(yw), fz=Math.cos(yw); add(p[0]-fx*3,p[2]-fz*3,p[0]+fx*3,p[2]+fz*3,1.6,1,fx,fz,p[1]-.5); }
@@ -2758,7 +2879,7 @@ class GrassGPUSystem extends PESystem { static key='grassgpu'; static needs=[];
     if(G.balls) for(const b of G.balls){ if(!b.p) continue; const r=b.hs?Math.max(b.hs[0],b.hs[2]):(b.r||.2); add(b.p[0],b.p[2],b.p[0],b.p[2],Math.max(.25,r*1.3),1,b.v?b.v[0]:0,b.v?b.v[2]:0,b.p[1]-r); }
     for(const c of this.q) add(...c.slice(0,8)); this.q.length=0;
     L.sort((a,b)=>a[8]-b[8]); return L.slice(0,32); }
-  trStep(dt,P){ if(P.trample===false||P.plants===false||!EXT_CBF){ if(this.tr){ this.tr.m.dispose(); this.tr=null; } return; } const G=this.G; if(!G.veg||!G.HW||!G.eye) return;
+  trStep(dt,P){ if(P.trample===false||P.plants===false||!EXT_CBF){ if(this.tr){ this.tr.m.dispose(); this.tr=null; } return; } const G=this.G; if(!G.veg||!this.R.terrain.heights||!G.eye) return;
     const res=+(P.trampleRes||128)||128, size=P.trampleSize??48; let tr=this.tr; if(tr&&(tr.res!==res||tr.size!==size||tr.gen!==G.genN)){ tr.m.dispose(); tr=this.tr=null; }
     if(!tr){ if(!this.pTr) this.pTr=program(GE_GG_TRAMPLE,VS); tr=this.tr={m:dfbo(res,res,{fmt:HALF,filter:gl.LINEAR}),res,size,ox:NaN,oz:0,cx:0,cz:0,gen:G.genN,n:0}; }
     const Y=G.ply, f=Y&&Y.on?Y.pos:G.eye, tx=size/res; tr.cx=f[0]; tr.cz=f[2]; const nx=Math.round(f[0]/tx)*tx, nz=Math.round(f[2]/tx)*tx, sx=Number.isFinite(tr.ox)?nx-tr.ox:1e6, sz=Number.isFinite(tr.ox)?nz-tr.oz:1e6;
@@ -3101,7 +3222,7 @@ Predator.part('water',{fields:["plOK"],methods:{
   /* pass 'water reflection (planar)' (water) */
   passPlanar(X){ const {P,RF,eye,V,geoOn,Pm,F,fin,U,world}=X; /* planar reflection of the land on the sea: the world through a camera mirrored at sea level, clipped at the surface */
     const usePl=fin&&P.planar&&this.baseWater&&F.planar&&geoOn&&!(typeof OcSurf!=='undefined'&&OcSurf.active(P));   /* the ocean surface traces its own reflections */
-    if(usePl&&!(this.plOK&&!F.moving&&(this.G.frameN&1))){ this.plOK=true; const n=[0,1,0], Rm=RF.mirror(n,0), VR=M4.mul(V,Rm), PV=RF.oblique(Pm,RF.planeView(VR,n,[0,.02,0])); target(this.G.pl); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    if(usePl&&!(this.plOK&&!F.moving&&(this.R.core.frameN&1))){ this.plOK=true; const n=[0,1,0], Rm=RF.mirror(n,0), VR=M4.mul(V,Rm), PV=RF.oblique(Pm,RF.planeView(VR,n,[0,.02,0])); target(X.buf.mirror); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
       world({...U,uVP:M4.mul(PV,VR),uEye:RF.mirrorPoint(eye,n,0),uClip:{i:1},uClipY:.03,uBrush:[0,0,1,0],uPrH:[0,0,0,0],uPom:0},true); }
     this.G.pm('water reflection (planar)');
     Object.assign(X,{usePl}); },
@@ -3109,9 +3230,9 @@ Predator.part('water',{fields:["plOK"],methods:{
   passWater(X){ const {P,w,h,RF,zoom,cam,geoOn,VP,fin,visM,U,usePl,g}=X; /* water: one mesh for sea, lakes, rivers and falls, drawn over a copy of the scene it refracts */
     gl.disable(gl.DEPTH_TEST); const ocOn=typeof OcSurf!=='undefined'&&geoOn&&OcSurf.active(P);   /* the FFT ocean: one camera-following sea surface (water/ocean_surface.js) */
     if(fin&&ocOn&&geoOn) OcSurf.bed(this.G,X);   /* the sea bed past the map, into the scene the water refracts */
-    if(fin){ pass(PP.blit,{uSrc:g.T[0]},this.G.fin); if(geoOn){ gl.enable(gl.DEPTH_TEST);
-      geUse(this.G.p.water,{...U,uWShaft:P.waterShafts===false||P.onShafts===false?0:1,uScene:g.T[0],uPl:{tex:this.G.pl.tex},uPlanar:usePl?1:0,uOcOn:ocOn?1:0,uRes:[w,h],uRefD:V3.nrm([cam.f[0]*zoom+cam.u[0]*.7,cam.f[1]*zoom+cam.u[1]*.7,cam.f[2]*zoom+cam.u[2]*.7]),uWCol:hex2lin(P.waterCol),uAbs:P.absorb,uFoamI:P.foam,uFoamV:P.foamSpeed,uRefr:P.refract,uStride:{i:this.G.wStride},uBL:{u4:ZBL},uFallM:{tex:this.fallMT&&P.falls!==false?this.fallMT:RF.dummy2D().tex}}); RF.bindCube(this.G.p.water,'uSkyCube',this.G.sky.tex,12);   /* uFallM: the waterfall cells (ge_falls.js) */
-      target(this.G.fin); gl.bindVertexArray(emptyVAO); if(P.onWater!==false) this.G.gridDraw(this.G.wStride,visM,true); if(ocOn){ OcSurf.draw(this.G,X); target(this.G.fin); gl.enable(gl.DEPTH_TEST); } gl.bindVertexArray(quadVAO); if(P.onEffect!==false) this.G.orbDraw(P,U); if(typeof Emissive!=='undefined') Emissive.off(); this.G.wxDraw(P,U,VP);   /* v180: the emissive slot off before draws that do not write it */ } gl.disable(gl.DEPTH_TEST); this.G.pm('water, effect object'); } }
+    if(fin){ pass(PP.blit,{uSrc:g.T[0]},X.buf.fin); if(geoOn){ gl.enable(gl.DEPTH_TEST);
+      geUse(this.G.p.water,{...U,uWShaft:P.waterShafts===false||P.onShafts===false?0:1,uScene:g.T[0],uPl:{tex:X.buf.mirror.tex},uPlanar:usePl?1:0,uOcOn:ocOn?1:0,uRes:[w,h],uRefD:V3.nrm([cam.f[0]*zoom+cam.u[0]*.7,cam.f[1]*zoom+cam.u[1]*.7,cam.f[2]*zoom+cam.u[2]*.7]),uWCol:hex2lin(P.waterCol),uAbs:P.absorb,uFoamI:P.foam,uFoamV:P.foamSpeed,uRefr:P.refract,uStride:{i:this.G.wStride},uBL:{u4:ZBL},uFallM:{tex:this.fallMT&&P.falls!==false?this.fallMT:RF.dummy2D().tex}}); RF.bindCube(this.G.p.water,'uSkyCube',this.G.sky.tex,12);   /* uFallM: the waterfall cells (ge_falls.js) */
+      target(X.buf.fin); gl.bindVertexArray(emptyVAO); if(P.onWater!==false) this.G.gridDraw(this.G.wStride,visM,true); if(ocOn){ OcSurf.draw(this.G,X); target(X.buf.fin); gl.enable(gl.DEPTH_TEST); } gl.bindVertexArray(quadVAO); if(P.onEffect!==false) this.G.orbDraw(P,U); if(typeof Emissive!=='undefined') Emissive.off(); this.G.wxDraw(P,U,VP);   /* v180: the emissive slot off before draws that do not write it */ } gl.disable(gl.DEPTH_TEST); this.G.pm('water, effect object'); } }
 }});
 
 /* Predator Engine · planet · from ge_render.js (split by system in v99) */
@@ -3132,7 +3253,7 @@ Object.assign(GameEngine,{
 /* the read-out after the passes (v132): a part of the gui system; its own state (stat, statT, planetInfo) lives in the system, everything else is reached through the engine (this.G) */
 Predator.part('gui',{fields:["stat", "statT", "planetInfo"],methods:{
   /* after the passes: the read-out (gui) */
-  frameEnd(X){ const {P,PN,alt,volK,geoOn,F,skyMode,NC}=X; this.G.pmEnd(); if(PE_DEBUG&&(this.G.time-(this.statT??-9)>.25||(this.G.prof&&this.G.prof.on))){ this.statT=this.G.time;   /* the read-out text: only with the debug switch on, rebuilt four times a second, not every frame */
+  frameEnd(X){ const {P,PN,alt,volK,geoOn,F,skyMode,NC}=X; this.G.pmEnd(); if(PE_DEBUG&&(this.R.core.time-(this.statT??-9)>.25||(this.G.prof&&this.G.prof.on))){ this.statT=this.R.core.time;   /* the read-out text: only with the debug switch on, rebuilt four times a second, not every frame */
     const vc=this.G.veg.cnt; this.planetInfo=PN?`planet ${P.planetR} km, camera ${alt<2000?Math.round(alt)+' m':(alt/1000).toFixed(1)+' km'} up${geoOn?'':', island painted (too far for its geometry)'}${volK<1&&volK>0?', clouds handing over':''}`:''; this.stat=`water: ${this.G.state} \u00b7 ${this.G.simPasses} sim passes/frame \u00b7 ${this.G.veg.queue.length?'growing plants '+(this.G.veg.total-this.G.veg.queue.length)+'/'+this.G.veg.total:(vc[0]+vc[1])+' trees, '+vc[2]+' bushes, '+vc[3]+' sea plants, '+vc[4]+' grass clumps'} · ${NC} cascades · ${skyMode===0?'volumetric clouds':'skybox'}`; if(GE_WX[P.weather]) this.stat+=' || weather '+P.weather+' \u00b7 '+(this.G.wxN||0)+' particles'; if(this.G.prof&&this.G.prof.res) this.stat+=' || pass times (ms, '+this.G.prof.n+' frames): '+this.G.prof.res; if(P.perfHud&&F.st){ const t=F.st, w=F.why; this.stat+=` || perf ${P.perf.split(' ')[0]} ${Math.round(F.fps)} fps \u00b7 tier ${this.G.tierNow||'?'} \u00b7 frustum ${F.frustum?'on':'off'} \u00b7 occlusion ${w.occl||(F.occl?'on':'off')} \u00b7 depth pre-pass ${w.pre||(F.prepass?'on':'off')} \u00b7 sea mirror ${F.planar?'on':'off'} \u00b7 terrain mesh ${this.G.lvOn?'by detail level, '+Math.round((this.G.tTris||0)/1000)+'k triangles':'1/'+F.stride} \u00b7 ground parallax ${this.G.pomOn?'occlusion':'offset'}${this.G.nzOn?', noise texture':''} \u00b7 shadows ${F.shDrawn}/${NC} redrawn${this.G.spOn?(F.spSh?' + spot light':' + spot light (kept)'):''} \u00b7 clouds ${F.csSkip?'reused':'drawn'} \u00b7 detail ${Math.round(F.bias*100)}% | chunks ${t.chVis} seen, ${t.chFr} outside view, ${t.chOcc} hidden | plants ${t.near} near, ${t.far} far, ${t.spr||0} sprites, ${t.culled} skipped, ${F.draws} draws`; } } },
   hud(){ return this.stat||''; }
 }});
@@ -3179,7 +3300,7 @@ const GPL={
   rot(q,v,R,sg=1){ const s=Math.hypot(q[0],q[2]); if(!R||s<1e-9) return [v[0],v[1],v[2]]; const th=sg*s/R, c=Math.cos(th), sn=Math.sin(th), dx=q[0]/s, dz=q[2]/s, a=v[0]*dx+v[2]*dz, b=v[1], a2=a*c+b*sn, b2=-a*sn+b*c; return [v[0]+(a2-a)*dx,b2,v[2]+(a2-a)*dz]; },
   rotInv(q,v,R){ return GPL.rot(q,v,R,-1); }
 };
-class PlanetSystem extends PESystem { static key='planet'; static needs=[];
+class PlanetSystem extends PESystem { static key='planet'; static needs=['terrain','water'];
   constructor(){ super('planet',{label:'Planet and space',file:'planet/ge_planet.js',groups:['Planet']}); this.res=null; this.pcam=null; this.bendR=null; }
   isOn(P){ return P.planet!==false&&P.onPlanet!==false; }
   /* the engine's old names go on working: they read and call through to this system */
@@ -3190,8 +3311,8 @@ class PlanetSystem extends PESystem { static key='planet'; static needs=[];
     const R=P.planetR*1000; if(R!==this.bendR){ this.bendR=R; this.G.bkDirty=true; this.G.obSig=''; }
     const Y=this.G.ply, free=(Y&&(Y.on||Y.fly))||this.G.rigFree; let eyeB, taB, upB;   /* rigFree: a car camera rig places the eye (ge_cams.js) */
     if(free){ eyeB=GPL.bend(eye,R); taB=GPL.bend(ta,R); upB=GPL.rot(eye,this.G.camUp||[0,1,0],R); }
-    else { const tf=[P.tx,Math.max(this.G.hAt(P.tx,P.tz),this.G.baseWater?0:-1e4)+2+(P.ty||0),P.tz], T=GPL.bend(tf,R), d=P.camDist, ob=GPL.rot(tf,[Math.sin(a)*Math.cos(el)*d,Math.sin(el)*d,Math.cos(a)*Math.cos(el)*d],R); eyeB=[T[0]+ob[0],T[1]+ob[1],T[2]+ob[2]];
-      const eF=GPL.unbend(eyeB,R), g=Math.max(this.G.hAt(eF[0],eF[2]),this.G.baseWater?0:-1e4)+2.5; if(eF[1]<g){ eF[1]=g; eyeB=GPL.bend(eF,R); }
+    else { const tf=[P.tx,Math.max(this.R.terrain.heightAt(P.tx,P.tz),this.R.water.seaBase?0:-1e4)+2+(P.ty||0),P.tz], T=GPL.bend(tf,R), d=P.camDist, ob=GPL.rot(tf,[Math.sin(a)*Math.cos(el)*d,Math.sin(el)*d,Math.cos(a)*Math.cos(el)*d],R); eyeB=[T[0]+ob[0],T[1]+ob[1],T[2]+ob[2]];
+      const eF=GPL.unbend(eyeB,R), g=Math.max(this.R.terrain.heightAt(eF[0],eF[2]),this.R.water.seaBase?0:-1e4)+2.5; if(eF[1]<g){ eF[1]=g; eyeB=GPL.bend(eF,R); }
       const k=geSS(.4*R,2.5*R,d); taB=[T[0]*(1-k),T[1]+(-R-T[1])*k,T[2]*(1-k)]; upB=GPL.rot(tf,[0,1,0],R);
       const f0=V3.nrm(V3.sub(taB,eyeB)); if(Math.abs(V3.dot(f0,upB))>.995) upB=GPL.rot(tf,[-Math.sin(a),0,-Math.cos(a)],R); }
     const f=V3.nrm(V3.sub(taB,eyeB)), r=V3.nrm(V3.crs(f,upB)), u=V3.crs(r,f), eF=GPL.unbend(eyeB,R);
@@ -3338,16 +3459,16 @@ class PlanetSystem extends PESystem { static key='planet'; static needs=[];
     this.res={gen,lut,prog,atmo,land:cube8(512),cloud:cube8(512),trans:fbo(256,64,{fmt:FULL,filter:gl.LINEAR}),sig:'',lsig:''}; }
   /* the planet's air, in world units: Rayleigh scale height tied to the cloud layer's scale (Earth's 8 km in the cloud engine's metres), Mie 0.15 of that, the top at 8 heights.
      Scattering strengths are Earth's, scaled so that the air's total thickness (optical depth) is Earth's too: the colours come out the same at any size. */
-  atmoParams(P){ const HR=8000/(P.cloudScale*420/this.G.S)*(P.atmoScale??1), k=8000/HR; return {HR,HM:HR*.15,Ht:HR*8,BR:[5.8e-6*k,13.5e-6*k,33.1e-6*k],BM:21e-6*k,I:8}; }
-  bake(P,R){ const N=this.res, A=this.atmoParams(P), sig=[P.planetSeed,R,this.G.S,this.G.baseWater].join('|'), ls=[R,A.HR].join('|'); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
+  atmoParams(P){ const HR=8000/(P.cloudScale*420/this.R.terrain.size)*(P.atmoScale??1), k=8000/HR; return {HR,HM:HR*.15,Ht:HR*8,BR:[5.8e-6*k,13.5e-6*k,33.1e-6*k],BM:21e-6*k,I:8}; }
+  bake(P,R){ const N=this.res, A=this.atmoParams(P), sig=[P.planetSeed,R,this.R.terrain.size,this.R.water.seaBase].join('|'), ls=[R,A.HR].join('|'); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
     if(ls!==N.lsig){ N.lsig=ls; pass(N.lut,{uAtm:[A.HR,A.HM,A.Ht,A.I],uBR:A.BR,uBM:A.BM,uPR:R},N.trans); }
     if(sig===N.sig) return; N.sig=sig;
-    for(const [cube,mode] of [[N.land,0],[N.cloud,1]]){ for(let i=0;i<6;i++){ const b=FXR.refl.faceBasis(i); pass(N.gen,{uF:b.f,uR:b.r,uU:b.u,uIsl:[0,.342,.94],uSeed:P.planetSeed*3.17,uNearR:7*this.G.S/R,uLandW:this.G.baseWater?0:1,uMode:mode},cube.faces[i]); } cube.mip(); }
+    for(const [cube,mode] of [[N.land,0],[N.cloud,1]]){ for(let i=0;i<6;i++){ const b=FXR.refl.faceBasis(i); pass(N.gen,{uF:b.f,uR:b.r,uU:b.u,uIsl:[0,.342,.94],uSeed:P.planetSeed*3.17,uNearR:7*this.R.terrain.size/R,uLandW:this.R.water.seaBase?0:1,uMode:mode},cube.faces[i]); } cube.mip(); }
     N.bakes=(N.bakes||0)+1; }
   /* the background of the frame: sky, the sea and the planet. X = this frame's planet camera and fades. */
   draw(P,U,X,g){ this.build(); this.bake(P,X.R); const N=this.res, RF=FXR.refl, A=this.atmoParams(P), sp=P.cloudSpeedP??1;
     geUse(N.prog,{...U,uRoB0:X.eyeB,uFB:X.camB.f,uRB:X.camB.r,uUB:X.camB.u,uPR:X.R,uH:X.alt,uClK:X.volK,uClFar:X.clFar,uGeo:X.geo,uOcR:(typeof OcSurf!=='undefined'&&X.geo>.75&&OcSurf.active(P))?OcSurf.reach:0,uMacOn:this.G.mac&&this.G.mac.ok?1:0,uShellH:X.shellH,uBandK:X.bandK,uAtmK:X.atmK,
-      uPlanar:X.usePl?1:0,uPl:{tex:this.G.pl.tex},uRes:[g.w,g.h],uRefD:X.refD,uWCol:hex2lin(P.waterCol),uWindK:X.wk,uDrift:this.G.time*.0012*sp,uCT:this.G.time*.025*sp,uCSpan:.07,uTrans:N.trans,uAtm:[A.HR,A.HM,A.Ht,A.I],uSunSpace:[2.85,2.78,2.62]});
+      uPlanar:X.usePl?1:0,uPl:{tex:this.G.pl.tex},uRes:[g.w,g.h],uRefD:X.refD,uWCol:hex2lin(P.waterCol),uWindK:X.wk,uDrift:this.R.core.time*.0012*sp,uCT:this.R.core.time*.025*sp,uCSpan:.07,uTrans:N.trans,uAtm:[A.HR,A.HM,A.Ht,A.I],uSunSpace:[2.85,2.78,2.62]});
     RF.bindCube(N.prog,'uSkyCube',this.G.sky.tex,12); RF.bindCube(N.prog,'uCubeA',N.land.tex,10); RF.bindCube(N.prog,'uCubeB',N.cloud.tex,11); gl.activeTexture(gl.TEXTURE0);
     target(g); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.ALWAYS); gl.depthMask(true); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); gl.depthFunc(gl.LEQUAL); gl.disable(gl.DEPTH_TEST); }
   /* the air over everything already drawn (island geometry included, so it and the planet around it get the same haze); returns the texture that holds the result */
@@ -4274,7 +4395,7 @@ Predator.part('effects',{fields:['orbS','orbCT','orbG','orbLast','orbET','orbA',
         l*=uPad; vL=l; vW=uC+rot(uQ,l)*uRad;   /* uPad > 1: the mesh is drawn larger than the object, for halos and lensing outside its edge */ vN=rot(uQ,nn); gl_Position=uVP*vec4(geBend(vW),1.); }`); },
   /* drawn after the water, into the finished scene: see-through effects then sit over whatever is behind them, sea included */
   orbDraw(P,U){ const o=this.G.orb, i=GE_ORBFX.findIndex(e=>e.name===P.orbFx); if(!o||i<0) return; if(this.orbLast!==P.orbFx){ if(this.orbLast!==undefined&&P.orbShape!==GE_ORB_SHAPES[0]){ P.orbShape=GE_ORB_SHAPES[0]; if(typeof refresh==='function'){ refresh(['orbShape']); save(); } } this.orbLast=P.orbFx; }   /* a new effect starts on its own model */
-    const E=GE_ORBFX[i], ET=(this.orbET=(this.orbET||0)+(this.G.lastDt||.016)*(P.orbSpeed??1)), sk=['','sphere','cube','torus'][Math.max(0,GE_ORB_SHAPES.indexOf(P.orbShape))]||E.shape||'sphere', G=this.G.orbShape(sk), pr=this.G.orbProg(i), sp=P.orbSpin??1, T=this.G.time||0;
+    const E=GE_ORBFX[i], ET=(this.orbET=(this.orbET||0)+(this.G.lastDt||.016)*(P.orbSpeed??1)), sk=['','sphere','cube','torus'][Math.max(0,GE_ORB_SHAPES.indexOf(P.orbShape))]||E.shape||'sphere', G=this.G.orbShape(sk), pr=this.G.orbProg(i), sp=P.orbSpin??1, T=this.R.core.time||0;
     const a=(this.orbA=(this.orbA||0)+(this.G.lastDt||.016)*.07*sp)*1, opq=E.blend==='opaque', yaw=E.sway?a*.3+.7*Math.sin(T*.4):a, tl=E.sway?.3*Math.sin(T*.7):0,
       cy=Math.cos(yaw*.5), sy=Math.sin(yaw*.5), cx=Math.cos(tl*.5), sx=Math.sin(tl*.5), q=[cy*sx,sy*cx,-sy*sx,cy*cx];   /* turn about up, then (the card) a tilt about its own x */
     const K=(E.ctl||[]).map(k=>+(P[k]??GE_ORBCTL[E.name][k][0])); while(K.length<4) K.push(1);
@@ -4414,7 +4535,7 @@ class LightingSystem extends PESystem { static key='lighting'; static needs=[];
     const fp=Y.fp, el=fp?Y.fpPitch-.04:Math.max(-.6,Math.min(.5,.42-Y.pitch*.75))-.28, ce=Math.cos(el), dir=[-Math.sin(Y.yaw)*ce,Math.sin(el),-Math.cos(Y.yaw)*ce], rt=[Math.cos(Y.yaw),0,-Math.sin(Y.yaw)],
       H=typeof GP_HALF!=='undefined'?GP_HALF:.48, R=typeof GP_R!=='undefined'?GP_R:.35, p=Y.pos, up=fp?H+R*.35-.22:H*.7, sd=fp?.28:.38, fw=fp?.15:.45,
       pos=[p[0]+rt[0]*sd+dir[0]*fw,p[1]+up+dir[1]*fw,p[2]+rt[2]*sd+dir[2]*fw],
-      K=[[20,.35,'#ffe6c4'],[15,.22,'#fff0d8'],[22,.05,'#fffaf0']][m-1], ang=K[0]*(P.spotAngle??1)*Math.PI/180, c=hex2lin(K[2]), pw=P.spotPower??80, t=(this.G.time||0);
+      K=[[20,.35,'#ffe6c4'],[15,.22,'#fff0d8'],[22,.05,'#fffaf0']][m-1], ang=K[0]*(P.spotAngle??1)*Math.PI/180, c=hex2lin(K[2]), pw=P.spotPower??80, t=(this.R.core.time||0);
     this.spotVol=m>1?[1,(P.spotFog??.5)*.05*(m===3?.8:1),P.spotDust??.7,P.spotRange??45]:[0,0,0,0];
     return {uSpP:[...pos,1],uSpD:[...dir,Math.cos(ang)],uSpK:[(1-Math.cos(ang))*K[1],m===3?1+Math.max(0,GE_GOBOS.indexOf(P.gobo)):0,t*(P.goboSpin??.4),Math.tan(ang)],uSpC:[c[0]*pw,c[1]*pw,c[2]*pw]}; }
   /* screen place, strength and length of the light shafts from an effect object that asks for them (shafts:true in GE_ORBFX) */
@@ -4447,7 +4568,7 @@ class LightingSystem extends PESystem { static key='lighting'; static needs=[];
     const LX=this.lightsInit(), hw=Math.max(8,w>>2), hh=Math.max(8,h>>2);   /* quarter resolution (1/16 of the pixels): shafts and beams are soft, the final pass upsamples by depth */ if(!LX.half||LX.half.w!==hw||LX.half.h!==hh){ if(LX.half){ LX.half.dispose(); LX.half2.dispose(); } LX.half=fbo(hw,hh); LX.half2=fbo(hw,hh); LX.half.w=hw; LX.half.h=hh; }
     let sun2=[0,0,0,.05]; const L=this.G.sunL||[0,1,0];
     if(sm===1){ const z=V3.dot(L,cam.f); if(z>.05){ const u=V3.dot(L,cam.r)/aspect/z*zoom*.5+.5, v=V3.dot(L,cam.u)/z*zoom*.5+.5, e=Math.min(u+.3,1.3-u,v+.3,1.3-v); sun2=[u,v,Math.max(0,Math.min(1,e/.3))*Math.min(1,z*4),.11]; } }
-    pass(LX.vol,{...U,...FXR.camU(eye,cam,zoom,aspect),uScene:{tex:this.G.fin.tex},uSh:[sm<1?0:sm,P.shaftI??1,sm===2?(P.shaftSteps??16):40,P.shaftDist??160],uSun2:sun2,uSpV:spOn?sv:[0,0,0,0],uOb:ob,uJit:this.G.taaOn?[((this.G.frameN|0)%8)*7.13,((this.G.frameN|0)%8)*3.71]:[0,0],   /* with TAA the noise moves every frame and the blend averages it */uG:P.shaftG??.6},LX.half);
+    pass(LX.vol,{...U,...FXR.camU(eye,cam,zoom,aspect),uScene:{tex:this.G.fin.tex},uSh:[sm<1?0:sm,P.shaftI??1,sm===2?(P.shaftSteps??16):40,P.shaftDist??160],uSun2:sun2,uSpV:spOn?sv:[0,0,0,0],uOb:ob,uJit:this.G.taaOn?[((this.R.core.frameN|0)%8)*7.13,((this.R.core.frameN|0)%8)*3.71]:[0,0],   /* with TAA the noise moves every frame and the blend averages it */uG:P.shaftG??.6},LX.half);
     pass(LX.blur,{uL:{tex:LX.half.tex},uPx:[1/hw,1/hh]},LX.half2); this.lxOn=1; this.lxPx=[1/hw,1/hh]; }
   lxU(){ return this.lxOn?{uLx:{tex:this.lx.half2.tex},uLxK:[typeof ShaftMedium!=='undefined'&&ShaftMedium.under?2:1,...this.lxPx]}:{uLx:{tex:FXR.refl.dummy2D().tex},uLxK:[0,0,0]}; }
 
@@ -4515,7 +4636,7 @@ class WeatherSystem extends PESystem { static key='weather'; static needs=[];
       if(f>0&&U.uAmbS){ U.uAmbS=U.uAmbS.map(x=>x+f*1.5); U.uAmbG=U.uAmbG.map(x=>x+f*.8); } } }
   draw(P,U,VP){ const W=GE_WX[P.weather]; if(!W) return; const prog=this.program(), n=Math.min(14000,Math.round(W.n*(P.wxDensity??1))); if(n<1) return;
     const own=P.wxWindSrc==='Own (Wind from angle)', a=(P.wxDir??30)*Math.PI/180, ws=W.wind*(P.wxWind??1)*(own?1:Wind.now.gust);   /* v175: the global wind's direction and gusts, or its own angle */
-    geUse(prog,{...U,uVP:VP,uT:this.R.engine.time||0,uBox:W.box,uFall:W.fall,uSize:W.size,uLen:W.len,uGlow:W.glow||0,uWv:own?[-Math.sin(a)*ws,0,-Math.cos(a)*ws]:[Wind.now.x*ws,0,Wind.now.z*ws],uWCol:W.col,uKind:{i:W.kind},uReg:P.wxMode===GE_WX_MODE[1]?1:0});
+    geUse(prog,{...U,uVP:VP,uT:this.R.core.time||0,uBox:W.box,uFall:W.fall,uSize:W.size,uLen:W.len,uGlow:W.glow||0,uWv:own?[-Math.sin(a)*ws,0,-Math.cos(a)*ws]:[Wind.now.x*ws,0,Wind.now.z*ws],uWCol:W.col,uKind:{i:W.kind},uReg:P.wxMode===GE_WX_MODE[1]?1:0});
     gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE);
     gl.bindVertexArray(emptyVAO); gl.drawArraysInstanced(gl.TRIANGLES,0,6,n); gl.disable(gl.BLEND); gl.depthMask(true); gl.bindVertexArray(quadVAO);
     this.n=n; }
@@ -4533,7 +4654,7 @@ class WeatherSystem extends PESystem { static key='weather'; static needs=[];
 /* temporal anti-aliasing (v133): a part of the renderer system; its own state (taa, taaJ) lives in the system, everything else is reached through the engine (this.G) */
 Predator.part('renderer',{fields:["taa", "taaJ"],methods:{
   /* the sub-pixel nudge for this.G frame, in clip space (added to the projection's third column) */
-  taaJitter(Pm,w,h){ if(!this.G.taaOn){ this.taaJ=[0,0]; return Pm; } const H=(i,b)=>{ let f=1,r=0; while(i>0){ f/=b; r+=f*(i%b); i=Math.floor(i/b); } return r; }, k=(this.G.frameN|0)%8+1,
+  taaJitter(Pm,w,h){ if(!this.G.taaOn){ this.taaJ=[0,0]; return Pm; } const H=(i,b)=>{ let f=1,r=0; while(i>0){ f/=b; r+=f*(i%b); i=Math.floor(i/b); } return r; }, k=(this.R.core.frameN|0)%8+1,
       jx=(H(k,2)-.5)*2/w, jy=(H(k,3)-.5)*2/h, P=Pm.slice(); P[8]+=jx; P[9]+=jy; this.taaJ=[jx,jy]; return P; },
   taaInit(w,h){ const T=this.taa||(this.taa={});
     if(!T.prog) T.prog=geProgram(T.src=GE_HEAD+`in vec2 vUv; out vec4 o; ${FXR.glsl.cam} uniform sampler2D uCur,uHist,uScene; uniform vec3 uPRo,uPF,uPR,uPU; uniform vec2 uPx; uniform float uBlend;
@@ -4819,19 +4940,19 @@ Predator.part('camera',{fields:["bmA", "bmAt", "bmL", "ot", "sayEl", "sayT"],met
   bmFind(name){ if(name&&typeof name==='object') return name; const n=String(name).toLowerCase(); return this.G.bmUser().find(b=>String(b.name).toLowerCase()===n)||GE_BM_STD.find(b=>b.name===n)||null; },
   /* the view on screen, as a bookmark */
   bmTake(name){ const P=state.game_engine.fx, Y=this.G.ply, F=this.G.fly, mi=GE_CAM.indexOf(P.camMode), r=v=>+(+v).toFixed(3), wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
-    const b={name:name||'View '+(this.G.bmUser().length+1),mode:P.camMode,view:{tx:r(P.tx),tz:r(P.tz),ty:r(P.ty||0),camDist:r(P.camDist),pitch:r(P.pitch),orbit:r(wrap(P.orbit+(this.ot||0))),fov:P.fov},hour:r(P.hour),weather:P.weather,tier:this.G.tierNow||null,t:r((this.G.time||0)%3600)};
+    const b={name:name||'View '+(this.G.bmUser().length+1),mode:P.camMode,view:{tx:r(P.tx),tz:r(P.tz),ty:r(P.ty||0),camDist:r(P.camDist),pitch:r(P.pitch),orbit:r(wrap(P.orbit+(this.ot||0))),fov:P.fov},hour:r(P.hour),weather:P.weather,tier:this.G.tierNow||null,t:r((this.R.core.time||0)%3600)};
     if((mi===1||mi===2)&&Y) b.player={pos:Y.pos.map(r),yaw:r(Y.yaw),pitch:r(Y.pitch),fpPitch:r(Y.fpPitch),camD:r(Y.camD)};
     if(mi===3&&F) b.fly={pos:[r(F.x),r(F.y),r(F.z)],yaw:r(F.yaw),pitch:r(F.pitch),speed:r(F.speed)}; if(mi===3&&F&&F.float!=null) b.fly.float=F.float;
     return b; },
   /* A place named by what it is, found on the loaded world: {x,z,a}; a = the heading (as the orbit angle: sin a along x, cos a along z) that points out from the
      island's middle, or along the road. Found once per world. */
-  bmAnchor(key){ const C=this.bmA&&this.bmA.gen===this.G.genN?this.bmA:(this.bmA={gen:this.G.genN}); if(C[key]) return C[key]; if(!this.G.HW) return {x:0,z:0,a:0};
-    const N=GE_N, S=this.G.S, HW=this.G.HW, PL=this.G.PL, PL2=this.G.PL2, OC=this.G.OC, WD=this.G.WD, out=(x,z)=>({x,z,a:Math.atan2(x,z)});
+  bmAnchor(key){ const C=this.bmA&&this.bmA.gen===this.G.genN?this.bmA:(this.bmA={gen:this.G.genN}); if(C[key]) return C[key]; if(!this.R.terrain.heights) return {x:0,z:0,a:0};
+    const N=GE_N, S=this.R.terrain.size, HW=this.R.terrain.heights, PL=this.G.PL, PL2=this.G.PL2, OC=this.G.OC, WD=this.G.WD, out=(x,z)=>({x,z,a:Math.atan2(x,z)});
     const best=score=>{ let b=-1e30, bi=N>>1, bj=N>>1; for(let j=8;j<N-8;j+=2) for(let i=8;i<N-8;i+=2){ const s=score(j*N+i); if(s>b){ b=s; bi=i; bj=j; } } return out(((bi+.5)/N-.5)*S,((bj+.5)/N-.5)*S); };
     const near=(A,o,c)=>A[c*4+o]+.5*(A[(c-4)*4+o]+A[(c+4)*4+o]+A[(c-4*N)*4+o]+A[(c+4*N)*4+o]), trees=c=>near(PL,0,c)+near(PL,1,c), dry=c=>HW[c]>2&&!(OC&&OC[c])&&!(WD&&WD[c*4]>.05);
     let A;
     if(key==='spawn'){ const s=this.G.playSpawnAt(); A={x:s[0],z:s[2],a:s[3]}; }
-    else if(key==='shore'||key==='sea'){ const th=1.9, hs=S/2; let r=1; for(;r>.2;r-=.004) if(this.G.hAt(Math.cos(th)*r*hs,Math.sin(th)*r*hs)>.3) break; const d=r*hs+(key==='sea'?70:0); A=out(Math.cos(th)*d,Math.sin(th)*d); }
+    else if(key==='shore'||key==='sea'){ const th=1.9, hs=S/2; let r=1; for(;r>.2;r-=.004) if(this.R.terrain.heightAt(Math.cos(th)*r*hs,Math.sin(th)*r*hs)>.3) break; const d=r*hs+(key==='sea'?70:0); A=out(Math.cos(th)*d,Math.sin(th)*d); }
     else if(key==='peak') A=best(c=>HW[c]);
     else if(key==='forest') A=best(c=>dry(c)?trees(c):-1);
     else if(key==='grass') A=best(c=>dry(c)?near(PL2,0,c)-trees(c)*2:-1e9);
@@ -4843,25 +4964,25 @@ Predator.part('camera',{fields:["bmA", "bmAt", "bmL", "ot", "sayEl", "sayT"],met
     else A=out(0,0);
     return C[key]=A; },
   /* go to a bookmark. o.base: settings put under the bookmark's own (the render farm's scene); o.tier===false leaves the quality tier alone. Returns what GE.set reported. */
-  bmApply(b,o={}){ const P=state.game_engine.fx, set={...(o.base||{})}, V={...(b.view||{})}, wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)), sea=this.G.baseWater?0:-1e9, lim=v=>clamp(v,-900,900);
+  bmApply(b,o={}){ const P=state.game_engine.fx, set={...(o.base||{})}, V={...(b.view||{})}, wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)), sea=this.R.water.seaBase?0:-1e9, lim=v=>clamp(v,-900,900);
     if(b.at){ const A=this.G.bmAnchor(b.at); V.tx=lim(A.x); V.tz=lim(A.z); if(V.orbit==null) V.orbit=A.a+(b.turn||0);
-      if(A.orb){ V.ty=Math.max(0,A.orb.c[1]-Math.max(this.G.hAt(A.x,A.z),0)-2); if(V.camDist==null) V.camDist=A.orb.s*3.4; } else if(V.ty==null) V.ty=0; }
+      if(A.orb){ V.ty=Math.max(0,A.orb.c[1]-Math.max(this.R.terrain.heightAt(A.x,A.z),0)-2); if(V.camDist==null) V.camDist=A.orb.s*3.4; } else if(V.ty==null) V.ty=0; }
     for(const k of ['tx','tz','ty','camDist','pitch','orbit','fov']) if(V[k]!=null) set[k]=k==='orbit'?+wrap(V[k]).toFixed(3):V[k];
     if(b.mode) set.camMode=b.mode; if(b.hour!=null) set.hour=b.hour; if(b.weather) set.weather=b.weather; if(b.tier&&o.tier!==false&&b.tier!==this.G.tierNow) set.tier=b.tier;   /* the tier is only touched when the bookmark's is not the one in use: choosing a tier puts its table back over any tweaks */ Object.assign(set,b.set||{});
     const diff={}; for(const k in set) if(P[k]!==set[k]) diff[k]=set[k];
     const res=Object.keys(diff).length?GE.set(diff):{set:[],unknown:[],fixed:{}};
     this.ot=0; this.G.tierCheck(P); this.G.playSync(P); const Y=this.G.playInit(), mi=GE_CAM.indexOf(P.camMode);
-    if(mi===1||mi===2){ const p=b.player||{}; let pos=p.pos, yaw=p.yaw; if(!pos){ const A=this.G.bmAnchor(p.at||b.at||'spawn'); pos=[A.x,Math.max(this.G.hAt(A.x,A.z),sea)+GP_HALF+GP_R+.3,A.z]; if(yaw==null) yaw=(p.at||b.at)==='road'?A.a+Math.PI:Math.atan2(A.x,A.z); }
+    if(mi===1||mi===2){ const p=b.player||{}; let pos=p.pos, yaw=p.yaw; if(!pos){ const A=this.G.bmAnchor(p.at||b.at||'spawn'); pos=[A.x,Math.max(this.R.terrain.heightAt(A.x,A.z),sea)+GP_HALF+GP_R+.3,A.z]; if(yaw==null) yaw=(p.at||b.at)==='road'?A.a+Math.PI:Math.atan2(A.x,A.z); }
       Y.pos=pos.slice(); Y.yaw=yaw??0; Y.pitch=p.pitch??.42; Y.fpPitch=p.fpPitch??0; Y.camD=p.camD??5.2; Y.vel=[0,0,0]; Y.ms=RP.createMotorState(); Y.spawned=true; Y.genN=this.G.genN; Y.depth=0; }
-    if(mi===3){ const f=b.fly||{}; if(!this.G.fly) this.G.flyStart(); let pos=f.pos, yaw=f.yaw; if(!pos){ const A=this.G.bmAnchor(f.at||b.at||'spawn'); pos=[A.x,Math.max(this.G.hAt(A.x,A.z),sea)+(f.up??30),A.z]; if(yaw==null) yaw=A.a+(f.turn||0); }
+    if(mi===3){ const f=b.fly||{}; if(!this.G.fly) this.G.flyStart(); let pos=f.pos, yaw=f.yaw; if(!pos){ const A=this.G.bmAnchor(f.at||b.at||'spawn'); pos=[A.x,Math.max(this.R.terrain.heightAt(A.x,A.z),sea)+(f.up??30),A.z]; if(yaw==null) yaw=A.a+(f.turn||0); }
       Object.assign(this.G.fly,{x:pos[0],y:pos[1],z:pos[2],yaw:yaw??0,pitch:f.pitch??0,roll:0,yawV:0,pitchV:0,speed:f.speed??30,float:f.float??null}); }
     this.bmAt=b.name; return res; },
   /* n views spread evenly over the map (a Halton sequence), each one of four kinds in turn: close orbit, mid orbit, low flight, high orbit; times of day rotate too */
-  bmSurvey(n=100,seed=1){ const H=(i,b)=>{ let f=1,r=0; while(i>0){ f/=b; r+=f*(i%b); i=Math.floor(i/b); } return r; }, S=this.G.S||1000, hours=[13.5,9,16.5,18.4,13.5,22.5,11,7.2], L=[];
+  bmSurvey(n=100,seed=1){ const H=(i,b)=>{ let f=1,r=0; while(i>0){ f/=b; r+=f*(i%b); i=Math.floor(i/b); } return r; }, S=this.R.terrain.size||1000, hours=[13.5,9,16.5,18.4,13.5,22.5,11,7.2], L=[];
     for(let i=0;i<n;i++){ const k=i+1+seed*97, x=clamp((H(k,2)-.5)*S*.86,-900,900), z=clamp((H(k,3)-.5)*S*.86,-900,900), q=H(k,5), u=H(k,7), kind=i%4, hour=hours[(i>>2)%hours.length], name='survey '+String(i+1).padStart(3,'0');
       if(kind===0) L.push({name,mode:GE_CAM[0],view:{tx:x,tz:z,ty:0,camDist:Math.round(14+q*50),pitch:Math.round(6+u*22),orbit:+((q*2-1)*3.1).toFixed(2)},hour});
       else if(kind===1) L.push({name,mode:GE_CAM[0],view:{tx:x,tz:z,ty:0,camDist:Math.round(110+q*260),pitch:Math.round(14+u*30),orbit:+((u*2-1)*3.1).toFixed(2)},hour});
-      else if(kind===2) L.push({name,mode:GE_CAM[3],fly:{pos:[x,Math.max(this.G.hAt?this.G.hAt(x,z):0,0)+6+Math.round(q*40),z],yaw:+((u*2-1)*3.1).toFixed(2),pitch:+(-.05-q*.2).toFixed(2),speed:30},hour});
+      else if(kind===2) L.push({name,mode:GE_CAM[3],fly:{pos:[x,Math.max(this.G.hAt?this.R.terrain.heightAt(x,z):0,0)+6+Math.round(q*40),z],yaw:+((u*2-1)*3.1).toFixed(2),pitch:+(-.05-q*.2).toFixed(2),speed:30},hour});
       else L.push({name,mode:GE_CAM[0],view:{tx:x*.4,tz:z*.4,ty:0,camDist:Math.round(420+q*500),pitch:Math.round(24+u*40),orbit:+((q*2-1)*3.1).toFixed(2)},hour}); }
     return L; },
   /* the buttons: save the view on screen, and step through the saved and standard views */
@@ -4916,7 +5037,7 @@ GameEngine.buttons.push(['Save this view (bookmark)',()=>{ const b=GE.bookmark()
      GE.report()        the report as text (asks the next frames to check each pass; call again a second later for the pass lines)
      GE.crashes()       the recorded errors          GE.crashClear()   forget them
    ===================================================================== */
-class CrashLog extends PESystem { static key='log'; static needs=[];
+class CrashLog extends PESystem { static key='log'; static needs=['terrain'];
   constructor(){ super('log',{label:'Crash and error log, device report',file:'pe_log.js'}); this.list=[]; try{ this.list=JSON.parse(localStorage.getItem('pe_crash')||'[]')||[]; }catch(e){} this.old=this.list.length; this.hook(); }
   add(kind,msg,more){ try{ const G=typeof GameEngine!=='undefined'?GameEngine:{}, m=String(msg).slice(0,700), last=this.list[this.list.length-1];
       if(last&&last.kind===kind&&last.msg===m){ last.n=(last.n||1)+1; last.at=new Date().toISOString(); }
@@ -4935,7 +5056,7 @@ class CrashLog extends PESystem { static key='log'; static needs=[];
     if(!b){ b=this.btn=document.createElement('button'); b.id='peRep'; b.style.cssText='margin:0 6px 0 2px;padding:3px 9px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(18,20,26,.55);color:#fff;font:600 11px system-ui,sans-serif;pointer-events:auto'; b.onclick=()=>this.show(); const lab=top.querySelector('.dbg'); top.insertBefore(b,lab?lab.nextSibling:top.firstChild); }
     const n=this.list.length, dbg=typeof PE_DEBUG!=='undefined'&&PE_DEBUG; b.style.display=dbg||n?'':'none'; b.textContent=n?`Report (${n})`:'Report'; b.style.borderColor=n?'#ff6b5e':'rgba(255,255,255,.25)'; }
   text(){ const G=GameEngine, P=state.game_engine&&state.game_engine.fx||{}, d=G.device||(typeof Tiers!=='undefined'?Tiers.snap():{}), X=Predator.lastX||{}, L=d.lim||{}, E=d.ext||{}, yes=v=>v?'yes':'no', K=G.bk||{}, b=G.budget||{}, r=v=>v==null?'?':Math.round(v), out=[];
-    let lo=1e9, hi=-1e9; if(G.HW) for(let i=0;i<G.HW.length;i+=7){ const v=G.HW[i]; if(v<lo) lo=v; if(v>hi) hi=v; }
+    let lo=1e9, hi=-1e9; if(this.R.terrain.heights) for(let i=0;i<this.R.terrain.heights.length;i+=7){ const v=this.R.terrain.heights[i]; if(v<lo) lo=v; if(v>hi) hi=v; }
     out.push(`Predator Engine report · v${PE_VERSION} · ${new Date().toISOString().slice(0,16)}Z`);
     out.push(`device: ${d.gpu||'?'} · ${d.mobile?'phone or tablet':'desktop'}${d.software?' (software renderer)':''} · ${d.os||''} · screen ${d.screen?d.screen.join('x'):'?'} @${d.dpr} · memory ${d.mem||'?'} GB · cores ${d.cores||'?'}`);
     out.push(`canvas: ${gl.drawingBufferWidth}x${gl.drawingBufferHeight} · context ${gl.isContextLost()?'LOST':'ok'}`);
@@ -4949,8 +5070,8 @@ class CrashLog extends PESystem { static key='log'; static needs=[];
     out.push(`tier: ${G.tierNow} (setting: ${P.tier}) · path ${G.tierK?G.tierK.path:'?'} · debug ${typeof PE_DEBUG!=='undefined'&&PE_DEBUG?'on':'off'}`);
     out.push(`scene: ${P.world} · camera ${P.camMode} dist ${r(P.camDist)} pitch ${r(P.pitch)} target ${r(P.tx)},${r(P.tz)} · eye ${G.eye?G.eye.map(r).join(','):'?'} · hour ${P.hour!=null?(+P.hour).toFixed(1):'?'} · weather ${P.weather} · view ${P.view}`);
     out.push(`sky: ${P.sky} · sea: ${P.seaModel} · planet ${yes(P.planet)} · plants ${yes(P.plants)} · TAA ${yes(P.taa!==false)} · compressed textures ${yes(G.tx&&G.tx.comp)} · performance ${P.perf}`);
-    out.push(`world: ${G.H?'built':'NOT BUILT'} · heights ${G.HW?lo.toFixed(0)+' to '+hi.toFixed(0)+' m':'none'} · size ${r(G.S)} m · water ${G.state||'?'} · still building: ${(G.busy?G.busy():[]).join(', ')||'nothing'}`);
-    out.push(`frame ${G.frameN} · ${r(G.pf&&G.pf.fps)} fps · draw calls ${b.calls} · triangles ${b.tris} · textures ${b.texMB} MB`);
+    out.push(`world: ${G.H?'built':'NOT BUILT'} · heights ${this.R.terrain.heights?lo.toFixed(0)+' to '+hi.toFixed(0)+' m':'none'} · size ${r(this.R.terrain.size)} m · water ${G.state||'?'} · still building: ${(G.busy?G.busy():[]).join(', ')||'nothing'}`);
+    out.push(`frame ${this.R.core.frameN} · ${r(G.pf&&G.pf.fps)} fps · draw calls ${b.calls} · triangles ${b.tris} · textures ${b.texMB} MB`);
     if(typeof FrameT!=='undefined') out.push(`frame time: ${FrameT.line()}`);   /* what limits the frame rate here (renderer/pe_frametime.js) */
     if(typeof Workers!=='undefined') out.push(Workers.line());
     if(typeof PropsMap!=='undefined') out.push(PropsMap.line());   /* v181: the props map */
@@ -5209,8 +5330,8 @@ Predator.part('water',{fields:["uw"],methods:{
   uwU(P,eye){ const S=this.uw||(this.uw={under:false,wetT:-99}), lvl=this.G.stillWaterAt?this.G.stillWaterAt(eye[0],eye[2]):this.G.waterAt(eye[0],eye[2]); if(!(lvl>-1e6)){ S.under=false; S.mode=0; return {uUW:[0,0,0,0]}; }
     const sea=!!(this.baseWater&&lvl===0), fft=P.seaModel===GE_SEAS[1]&&this.G.oc&&this.G.oc.SP, k=sea?1:0, wk=(P.windSpeed??10)/10, amp=k*(fft?this.G.oc.SP.Hs*.9:P.waveH*wk*1.7);
     const hc=lvl+(k&&this.G.seaWave?this.G.seaWave(eye[0],eye[2]):0), under=S.under?eye[1]<hc+.08:eye[1]<hc-.6;   /* with a little hysteresis, as the example has */
-    if(S.under&&!under) S.wetT=this.G.time; S.under=under;
-    const near=Math.abs(eye[1]-lvl)<amp+1.3, wet=under?0:clamp(1-(this.G.time-S.wetT)/5,0,1), mode=near?2:under?1:0; S.mode=mode;
+    if(S.under&&!under) S.wetT=this.R.core.time; S.under=under;
+    const near=Math.abs(eye[1]-lvl)<amp+1.3, wet=under?0:clamp(1-(this.R.core.time-S.wetT)/5,0,1), mode=near?2:under?1:0; S.mode=mode;
     if(!mode&&!wet) return {uUW:[0,lvl,k,0]};
     /* the light under water (the example's computeLight, scaled to this engine's sun) */
     const L=this.G.sunL||[0,1,0], sc=this.G.sunCol||[1,1,1], am=this.G.ambS||[.3,.4,.6], sinEl=Math.max(L[1],.02), Lin=[0,1,2].map(c=>sc[c]*sinEl*.5+am[c]*1.2), tint=[.03,.25,.32];
@@ -5284,7 +5405,7 @@ GameEngine.schema.Objects=(()=>{ const S={}, fixed={plants:['static','castShadow
    are pushed out of a cylinder (a stack: as wide as it is at the sea; a buoy: 0.9 m, to 3.4 m above the sea); Sea props: cast shadows Off keeps them out of the shadow passes.
    ===================================================================== */
 const GP_ROCKS=[[9,26,1.3],[13,46,2.1],[20,58,3.7],[8,16,4.2],[4.5,1.4,5.9],[5.5,34,6.6]];   /* radius, height, seed (the example's ROCKS) */
-function gpHash3(x,y,z){ let h=Math.imul(x|0,374761393)^Math.imul(y|0,668265263)^Math.imul(z|0,1440662683); h=Math.imul(h^(h>>>13),1274126177); h^=h>>>16; return (h>>>0)/4294967296; }
+/* gpHash3 (an integer hash to [0,1)) moved to core/core_noise.js in v183: rocks and others use it without needing the props system */
 function gpVn3(x,y,z){ const xi=Math.floor(x), yi=Math.floor(y), zi=Math.floor(z), xf=x-xi, yf=y-yi, zf=z-zi, u=xf*xf*(3-2*xf), v=yf*yf*(3-2*yf), w=zf*zf*(3-2*zf), l=(a,b,t)=>a+(b-a)*t, H=gpHash3;
   return l(l(l(H(xi,yi,zi),H(xi+1,yi,zi),u),l(H(xi,yi+1,zi),H(xi+1,yi+1,zi),u),v),l(l(H(xi,yi,zi+1),H(xi+1,yi,zi+1),u),l(H(xi,yi+1,zi+1),H(xi+1,yi+1,zi+1),u),v),w); }
 function gpFbm3(x,y,z,o){ let s=0,a=.5; for(let i=0;i<o;i++){ s+=a*gpVn3(x,y,z); x=x*2.03+11.3; y=y*2.03+7.1; z=z*2.03+3.7; a*=.5; } return s; }
@@ -5303,7 +5424,7 @@ const GE_PROP_VS=`#version 300 es
       vec3 up=normalize(vec3(-(hx1-hx0)/2.2*.8,1.,-(hz1-hz0)/2.2*.8)), rt=normalize(cross(up,vec3(0.,0.,1.))), fw=cross(rt,up); float hy=uBuoy.y+(h0*2.+hx1+hx0+hz1+hz0)/6.-.1;
       p=rt*aP.x+up*aP.y+fw*aP.z+vec3(c.x,hy,c.y); n=rt*aN.x+up*aN.y+fw*aN.z; }
     vP=p; vN=n; vL=aP; gl_Position=uVP*vec4(geBend(p),1.); }`;
-class PropSystem extends PESystem { static key='props'; static needs=[];
+class PropSystem extends PESystem { static key='props'; static needs=['terrain','water'];
   constructor(){ super('props',{label:'Rocks and props',file:'props/ge_props.js',groups:[]}); this.st=null; this.sig=null; }
   isOn(P){ return P.props!==false&&P.onProps!==false; }
   /* the engine's old names go on working: they read and call through to this system */
@@ -5326,10 +5447,10 @@ class PropSystem extends PESystem { static key='props'; static needs=[];
     const vao=gl.createVertexArray(); gl.bindVertexArray(vao); const add=(d,loc)=>{ const b=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,b); gl.bufferData(gl.ARRAY_BUFFER,d,gl.STATIC_DRAW); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,3,gl.FLOAT,false,0,0); };
     add(P,0); add(N,1); const ib=gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,I,gl.STATIC_DRAW); gl.bindVertexArray(quadVAO); return {vao,n:I.length}; }
   /* where they go: stacks in water at least 12 m deep inside the map (so the island's water mesh refracts over them), buoys in 4-25 m of water off the coast */
-  build(P){ const Hh=this.G.S*.5, rocks=[], buoys=[], far=(L,x,z,m)=>L.every(q=>Math.hypot(q[0]-x,q[1]-z)>m);
+  build(P){ const Hh=this.R.terrain.size*.5, rocks=[], buoys=[], far=(L,x,z,m)=>L.every(q=>Math.hypot(q[0]-x,q[1]-z)>m);
     for(let k=0;k<720&&rocks.length<GP_ROCKS.length;k++){ const a=k*2.39996, r=Hh*(.8+.15*((k*.618)%1)), x=Math.cos(a)*r, z=Math.sin(a)*r; if(Math.abs(x)>Hh*.95||Math.abs(z)>Hh*.95) continue;
-      if(this.G.hAt(x,z)<-12&&far(rocks,x,z,90)) rocks.push([x,z]); }
-    for(let k=0;k<720&&buoys.length<4;k++){ const a=k*2.39996+1., r=Hh*(.45+.4*((k*.381)%1)), x=Math.cos(a)*r, z=Math.sin(a)*r, d=-this.G.hAt(x,z); if(d>4&&d<25&&far(buoys,x,z,60)&&far(rocks,x,z,40)) buoys.push([x,z,k]); }
+      if(this.R.terrain.heightAt(x,z)<-12&&far(rocks,x,z,90)) rocks.push([x,z]); }
+    for(let k=0;k<720&&buoys.length<4;k++){ const a=k*2.39996+1., r=Hh*(.45+.4*((k*.381)%1)), x=Math.cos(a)*r, z=Math.sin(a)*r, d=-this.R.terrain.heightAt(x,z); if(d>4&&d<25&&far(buoys,x,z,60)&&far(rocks,x,z,40)) buoys.push([x,z,k]); }
     const pos=[], idx=[]; rocks.forEach((q,i)=>{ const [R,Ht,sd]=GP_ROCKS[i]; q[2]=this.rock(pos,idx,q[0],q[1],R,Ht,sd); });
     const prof=[[0,-1],[.45,-.96],[.78,-.75],[.9,-.35],[.9,.15],[.84,.2],[.8,.25],[.78,1.3],[.7,1.38],[.3,1.5],[.12,1.56],[.1,2.6],[.05,2.66],[.22,2.7],[.3,2.85],[.22,3],[.06,3.04],[.1,3.08],[.1,3.36],[.05,3.42],[0,3.44]], bp=[], bn=[], bi=[], seg=28, nP=prof.length;
     for(let j=0;j<nP;j++){ const [r,y]=prof[j], p0=prof[Math.max(0,j-1)], p1=prof[Math.min(nP-1,j+1)]; let tr=p1[0]-p0[0], ty=p1[1]-p0[1]; const tl=Math.hypot(tr,ty)||1; tr/=tl; ty/=tl;
@@ -5345,7 +5466,7 @@ class PropSystem extends PESystem { static key='props'; static needs=[];
     Spatial.set('prop',B,C.length,C); this.colN=C.length; this.ids=new Int32Array(C.length+2); this.stackShadow=this.recs.some(r=>r.name==='sea stack'&&r.castShadow); this.flagSig=['Collide','Shadow'].map(f=>P['objProps'+f]).join(); }
   collideSphere(x,y,z,rad,N){ if(!this.colN) return 0; const L=Spatial.layer('prop'), k=Spatial.box('prop',[x-rad,y-rad,z-rad],[x+rad,y+rad,z+rad],this.ids); let best=0;
     for(let q=0;q<k;q++){ const r=L.items[this.ids[q]]; if(y-rad>r.top) continue; const dx=x-r.x, dz=z-r.z, d=Math.hypot(dx,dz)||1e-6, pen=r.r+rad-d; if(pen>best){ best=pen; N[0]=dx/d; N[1]=0; N[2]=dz/d; } } return best; }
-  draw(P,U,depth){ if(P.props===false||!this.G.baseWater) return; const sig=this.G.S+':'+(this.G.HW?this.G.HW.length:0)+':'+(this.G.veg&&this.G.veg.sig);
+  draw(P,U,depth){ if(P.props===false||!this.R.water.seaBase) return; const sig=this.R.terrain.size+':'+(this.R.terrain.heights?this.R.terrain.heights.length:0)+':'+(this.G.veg&&this.G.veg.sig);
     if(!this.st||this.sig!==sig){ this.sig=sig; this.build(P); } const S=this.st; if(!S||(!S.rock&&!S.buoys.length)) return;
     if(this.flagSig!==['Collide','Shadow'].map(f=>P['objProps'+f]).join()) this.flags(P);
     const pr=depth?(this.G.p.propD||(this.G.p.propD=geProgram(GE_HEAD+`out vec4 o; void main(){ o=vec4(0.); }`,GE_PROP_VS))):(this.G.p.prop||(this.G.p.prop=geProgram(GE_HEAD+`in vec3 vP,vN,vL; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${GE_CEL} ${GE_EMIT_GLSL} ${GE_EM_GLSL}
@@ -5376,7 +5497,7 @@ class PropSystem extends PESystem { static key='props'; static needs=[];
           if(uAnime>0.&&depth<=0.){ vec3 W=geCelWhite(uSunC,uAmbS,uSunL); c=mix(c,geCelBands(c,max(W.r,max(W.g,W.b)),5.),uAnime); }
           geEm(geFog(emis*uExp,V,dist)-geFog(vec3(0.),V,dist),1.);   /* v181: the stack's glow and the buoy's lamp into the emissive layer (only while Glow: sea stacks is on) */
           o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`,GE_PROP_VS)));
-    const wk=(P.windSpeed??10)/10; geUse(pr,{...this.G.oceanU(P),uWaveH:P.waveH*wk,uWaveL:P.waveL,uWind:(P.wind||0)*Math.PI/180,...U,uTime:this.G.time||0,uBlink:(this.G.time||0)%4<.35?1:0,...(!depth&&typeof EmMat!=='undefined'?EmMat.u('props'):{})});   /* the shadow pass passes only its matrix: the sea's own uniforms come first */ const bu=pr.u.uBuoy;
+    const wk=(P.windSpeed??10)/10; geUse(pr,{...this.G.oceanU(P),uWaveH:P.waveH*wk,uWaveL:P.waveL,uWind:(P.wind||0)*Math.PI/180,...U,uTime:this.R.core.time||0,uBlink:(this.R.core.time||0)%4<.35?1:0,...(!depth&&typeof EmMat!=='undefined'?EmMat.u('props'):{})});   /* the shadow pass passes only its matrix: the sea's own uniforms come first */ const bu=pr.u.uBuoy;
     if(S.rock&&!(depth&&this.stackShadow===false)){ gl.uniform4f(bu,0,0,0,0); gl.bindVertexArray(S.rock.vao); gl.drawElements(gl.TRIANGLES,S.rock.n,gl.UNSIGNED_INT,0); }
     gl.bindVertexArray(S.buoy.vao); const nr=S.rocks.length; for(let i=0;i<S.buoys.length;i++){ const b=S.buoys[i]; if(depth&&this.recs&&this.recs[nr+i]&&!this.recs[nr+i].castShadow) continue; gl.uniform4f(bu,b[0],0,b[1],1); gl.drawElements(gl.TRIANGLES,S.buoy.n,gl.UNSIGNED_INT,0); }
     gl.bindVertexArray(quadVAO); }
@@ -6650,7 +6771,7 @@ const GE_ROCK_VS=`#version 300 es
   precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec4 aC; uniform mat4 uVP, uM; uniform vec4 uTint; ${GE_BEND} out vec3 vP,vN; out vec4 vC;
   void main(){ vP=(uM*vec4(aP,1.)).xyz; vN=mat3(uM)*aN; vC=vec4(aC.rgb*uTint.rgb,aC.a+uTint.a-1.); gl_Position=uVP*vec4(geBend(vP),1.); }`;
 const GE_ROCK_I=new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
-class RockSystem extends PESystem { static key='rocks'; static needs=[];
+class RockSystem extends PESystem { static key='rocks'; static needs=['terrain','spatial']; static persist=['reseed']; static programs=['rock','rockD'];   /* reload: the Random seed is kept; the two shader programs are compiled again */
   constructor(){ super('terrain.rocks',{label:'Rocks from rock-smasher, part of terrain generation',file:'rocks/ge_rocks.js',groups:['Rocks']}); this.st=null; this.sig=''; this.baseSig=''; this.list=[]; this.stat={}; this.smashed=new Set(); this.pieces=[]; this.vm=null; this.colN=0; this.ids=new Int32Array(64); this.smashN=0; }
   isOn(P){ return P.rocks!==false; }
   init(R){ this.R=R; this.G=R.engine; Predator.expose(this.G,this,{},{rocksDraw:'draw'});
@@ -6659,23 +6780,25 @@ class RockSystem extends PESystem { static key='rocks'; static needs=[];
     ObjFlags.kind('rocks',{label:'Rocks',defaults:{static:true,collide:true,castShadow:true},list:()=>this.list.concat(this.pieces)});
     Predator.step('terrain.rocks','rock pieces fall and come to rest; the object-flag settings are read',(dt,t,P)=>{ this.P=P; ObjFlags.P=P; if(this.pieces.length) this.stepPieces(dt,P); }); }
   /* the world's fingerprint: rebuild when the land or the rock settings change */
-  signature(P){ const H=this.G.HW; if(!H) return ''; let s=0; for(let i=0;i<64;i++) s+=H[(i*1021)%H.length]*(i+1);
-    return [this.G.S,H.length,s.toFixed(2),P.rockMix,P.rockAmount,P.rockDetail,P.rockPlacement,P.rockSeed,P.rockCut,P.rockBuffer,P.rockSink,(this.G.pads||[]).length].join('|'); }
+  signature(P){ const H=this.R.terrain.heights; if(!H) return ''; let s=0; for(let i=0;i<64;i++) s+=H[(i*1021)%H.length]*(i+1);
+    return [this.R.terrain.size,H.length,s.toFixed(2),P.rockMix,P.rockAmount,P.rockDetail,P.rockPlacement,P.rockSeed,P.rockCut,P.rockBuffer,P.rockSink,(this.G.pads||[]).length].join('|'); }
   /* a mesh: positions, normals, colours (rgb + kind) and an optional index */
   mesh(pos,nor,col,idx){ const vao=gl.createVertexArray(), bufs=[]; gl.bindVertexArray(vao); const add=(d,loc,n)=>{ const b=gl.createBuffer(); bufs.push(b); gl.bindBuffer(gl.ARRAY_BUFFER,b); gl.bufferData(gl.ARRAY_BUFFER,d,gl.STATIC_DRAW); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,n,gl.FLOAT,false,0,0); };
     add(pos instanceof Float32Array?pos:new Float32Array(pos),0,3); add(nor instanceof Float32Array?nor:new Float32Array(nor),1,3); add(col instanceof Float32Array?col:new Float32Array(col),2,4);
     if(idx){ const ib=gl.createBuffer(); bufs.push(ib); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,idx instanceof Uint32Array?idx:new Uint32Array(idx),gl.STATIC_DRAW); }
     gl.bindVertexArray(quadVAO); return {vao,bufs,n:idx?idx.length:pos.length/3,indexed:!!idx}; }
   free(m){ if(!m) return; gl.deleteVertexArray(m.vao); for(const b of m.bufs) gl.deleteBuffer(b); }
+  /* dispose (reload): every mesh it made: the merged static rocks, the shapes of dynamic rocks, the pieces (the default dispose then takes out its steps, commands and programs) */
+  disposeGL(){ if(this.st){ this.free(this.st.cast); this.free(this.st.noCast); } if(this.vm) for(const k in this.vm) for(const m of this.vm[k]) this.free(m); for(const p of this.pieces) this.free(p.mesh); this.st=null; this.vm=null; this.pieces=[]; }
   /* static rocks merged into one mesh, the triangles wholly under the ground cut out */
   merge(recs,P,cnt){ const G=this.G, pos=[], nor=[], col=[], idx=[], buf=P.rockBuffer??.05, cut=P.rockCut!==false;
     for(const r of recs){ const g=this.variants[r.kind][r.v], s=r.size, c=Math.cos(r.yaw), sn=Math.sin(r.yaw), base=pos.length/3, cc=r.col;
       for(let v=0;v<g.position.length;v+=3){ const lx=g.position[v]*s, ly=g.position[v+1]*s, lz=g.position[v+2]*s, nx=g.normal[v], ny=g.normal[v+1], nz=g.normal[v+2];
         pos.push(r.x+c*lx+sn*lz,r.ty+ly,r.z-sn*lx+c*lz); nor.push(c*nx+sn*nz,ny,-sn*nx+c*nz); col.push(cc[0],cc[1],cc[2],r.ki+(r.glow||0)); }
-      const under=v=>{ const q=(base+v)*3; return pos[q+1]<G.hAt(pos[q],pos[q+2])-buf; };
+      const under=v=>{ const q=(base+v)*3; return pos[q+1]<this.R.terrain.heightAt(pos[q],pos[q+2])-buf; };
       for(let t=0;t<g.index.length;t+=3){ const a=g.index[t], b=g.index[t+1], d=g.index[t+2]; cnt.in++; if(cut&&under(a)&&under(b)&&under(d)) continue; if(typeof geRockClip==='function'&&geRockClip(r,pos,base+a,base+b,base+d)) continue; idx.push(base+a,base+b,base+d); cnt.out++; } }
     if(!idx.length) return null; const m=this.mesh(pos,nor,col,idx); m.arr={pos,nor,col,idx}; return m; }
-  build(P){ const G=this.G, Hh=G.S*.5, N=GE_N, H=G.HW; let hmax=1; for(let i=0;i<H.length;i++) if(H[i]>hmax) hmax=H[i];
+  build(P){ const G=this.G, Hh=this.R.terrain.size*.5, N=GE_N, H=this.R.terrain.heights; let hmax=1; for(let i=0;i<H.length;i++) if(H[i]>hmax) hmax=H[i];
     const mix=GE_ROCK_MIX[P.rockMix]||GE_ROCK_MIX['Natural mix'], kinds=[...new Set(mix)], det=Math.round(P.rockDetail??10), so=P.rockPlacement==='Random'?(this.reseed||0)*7919:0, seed=(P.rockSeed??1)*131+so;
     const t0=performance.now(), variants={}, vsig=[seed,det,P.rockMix].join('|');
     if(this.vsig===vsig&&this.variants) Object.assign(variants,this.variants);   /* a rebuild after a smash keeps the shapes */
@@ -6684,12 +6807,12 @@ class RockSystem extends PESystem { static key='rocks'; static needs=[];
         let hr=0; for(let q=0;q<g.position.length;q+=3) hr=Math.max(hr,Math.hypot(g.position[q],g.position[q+2])); g.hr=hr; variants[k].push(g); } }
     if(this.vsig!==vsig&&this.vm){ for(const k in this.vm) for(const m of this.vm[k]) this.free(m); this.vm=null; }
     this.variants=variants; this.vsig=vsig;
-    const tGen=performance.now()-t0, slopeAt=(x,z)=>{ const e=G.S/N, a=G.hAt(x+e,z)-G.hAt(x-e,z), b=G.hAt(x,z+e)-G.hAt(x,z-e); return 1-1/Math.sqrt(1+(a*a+b*b)/(4*e*e)); };
+    const tGen=performance.now()-t0, slopeAt=(x,z)=>{ const e=this.R.terrain.size/N, a=this.R.terrain.heightAt(x+e,z)-this.R.terrain.heightAt(x-e,z), b=this.R.terrain.heightAt(x,z+e)-this.R.terrain.heightAt(x,z-e); return 1-1/Math.sqrt(1+(a*a+b*b)/(4*e*e)); };
     const clr=G.terrainClear||[], pads=G.pads||[], onPad=(x,z)=>pads.some(p=>Math.hypot(p.x-x,p.z-z)<(p.r||8)+2), KI=Object.keys(GE_ROCK_COL);
     /* candidates on a jittered grid, each kind by its rules; the spacing sets how many */
-    const amt=P.rockAmount??1, step=Math.max(4,G.S/(42*Math.sqrt(Math.max(amt,.05)))), list=[], rnd=(i,j,k)=>gpHash3(i+seed,j-seed,k);
+    const amt=P.rockAmount??1, step=Math.max(4,this.R.terrain.size/(42*Math.sqrt(Math.max(amt,.05)))), list=[], rnd=(i,j,k)=>gpHash3(i+seed,j-seed,k);
     for(let gx=-Hh;gx<Hh;gx+=step) for(let gz=-Hh;gz<Hh;gz+=step){ const i=Math.round(gx/step), j=Math.round(gz/step), x=gx+(rnd(i,j,1)-.5)*step, z=gz+(rnd(i,j,2)-.5)*step;
-      const y=G.hAt(x,z); if(y<.15||Math.abs(x)>Hh*.97||Math.abs(z)>Hh*.97) continue; const hf=y/hmax, sl=G.rockSlope?G.rockSlope(x,z,slopeAt(x,z)):slopeAt(x,z);
+      const y=this.R.terrain.heightAt(x,z); if(y<.15||Math.abs(x)>Hh*.97||Math.abs(z)>Hh*.97) continue; const hf=y/hmax, sl=G.rockSlope?G.rockSlope(x,z,slopeAt(x,z)):slopeAt(x,z);
       const ok=kinds.filter(k=>{ const r=GE_ROCK_RULE[k]; return r&&hf>=r.h[0]&&hf<=r.h[1]&&sl>=r.s[0]&&sl<=r.s[1]; }); if(!ok.length) continue;
       let tw=0; const ws=ok.map(k=>tw+=GE_ROCK_RULE[k].w*mix.filter(m=>m===k).length); const pick=rnd(i,j,3)*tw, k=ok[ws.findIndex(w=>w>=pick)]; const r=GE_ROCK_RULE[k];
       if(rnd(i,j,4)>Math.min(1,.55*r.w+.1)) continue; if(onPad(x,z)) continue; if(clr.length&&clr.some(c=>Math.hypot(c.x-x,c.z-z)<c.r)) continue;   /* blasted out (terrain/destruct.js) */
@@ -6711,13 +6834,13 @@ class RockSystem extends PESystem { static key='rocks'; static needs=[];
     if(sp.dyn.length&&!this.vm){ this.vm={}; for(const k in variants) this.vm[k]=variants[k].map(g=>{ const col=new Float32Array(g.position.length/3*4).fill(1); return this.mesh(g.position,g.normal,col,g.index); }); }
     /* collision: collidable rocks in the spatial index */
     const C=list.filter(r=>r.collide&&!r.smashed), B=new Float32Array(Math.max(1,C.length)*6); C.forEach((r,i)=>B.set([r.x-r.hr,r.cy-r.vr,r.z-r.hr,r.x+r.hr,r.cy+r.vr,r.z+r.hr],i*6));
-    Spatial.set('rock',B,C.length,C); this.colN=C.length; if(this.ids.length<C.length+2) this.ids=new Int32Array(C.length+2);
+    this.R.spatial.set('rock',B,C.length,C); this.colN=C.length; if(this.ids.length<C.length+2) this.ids=new Int32Array(C.length+2);
     const live=list.filter(r=>!r.smashed), byKind={}; for(const r of live) byKind[r.kind]=(byKind[r.kind]||0)+1;
     this.stat={placed:live.length,static:live.filter(r=>r.static).length,dynamic:live.filter(r=>!r.static).length,collidable:C.length,shadow:live.filter(r=>r.castShadow).length,smashed:list.length-live.length,byKind,variants:Object.values(variants).reduce((a,v)=>a+v.length,0),
       tris:cnt.out,cut:cnt.in-cnt.out,cutPct:cnt.in?Math.round(100*(cnt.in-cnt.out)/cnt.in):0,genMs:Math.round(tGen),buildMs:Math.round(performance.now()-t0)}; }
   /* push a sphere out of the collidable rocks: returns how deep it went in (0: clear) and the way out in N */
   collideSphere(x,y,z,rad,N){ let best=typeof GE_PIECE_HIT!=='undefined'?GE_PIECE_HIT.sphere(this,x,y,z,rad,N):0;   /* v181: the smashed pieces first (rocks/piece_contacts.js) */
-    if(!this.colN) return best; const L=Spatial.layer('rock'), k=Spatial.box('rock',[x-rad,y-rad,z-rad],[x+rad,y+rad,z+rad],this.ids);
+    if(!this.colN) return best; const L=this.R.spatial.layer('rock'), k=this.R.spatial.box('rock',[x-rad,y-rad,z-rad],[x+rad,y+rad,z+rad],this.ids);
     for(let q=0;q<k;q++){ const r=L.items[this.ids[q]], ex=(x-r.x)/r.hr, ey=(y-r.cy)/r.vr, ez=(z-r.z)/r.hr, l=Math.hypot(ex,ey,ez)||1e-6, d=(l-1)*Math.min(r.hr,r.vr)-rad; if(d>=0||-d<=best) continue;
       let nx=ex/r.hr, ny=ey/r.vr, nz=ez/r.hr; const nl=Math.hypot(nx,ny,nz)||1; best=-d; N[0]=nx/nl; N[1]=ny/nl; N[2]=nz/nl; }
     return best; }
@@ -6743,14 +6866,14 @@ class RockSystem extends PESystem { static key='rocks'; static needs=[];
     M[8]=2*(x*z+y*w); M[9]=2*(y*z-x*w); M[10]=1-2*(x*x+y*y); M[11]=0; M[12]=b[0]; M[13]=b[1]; M[14]=b[2]; M[15]=1; p.x=b[0]; p.z=b[2]; }
   /* the pieces fall: RockGen's bodies rest on the plane y = 0, so each is stepped in the frame of the ground under it */
   stepPieces(dt,P){ const G=this.G, d=Math.min(dt,.1), n=Math.max(1,Math.ceil(d*60)), h=d/n, g=P.gravity??9.81; let awake=0;   /* steps of at most 1/60 s; a slow frame catches up to 0.1 s */
-    for(let k=0;k<n;k++){ for(const p of this.pieces){ const b=p.body; if(b.asleep) continue; b.pos[1]-=G.hAt(b.pos[0],b.pos[2]); RockGen.stepBodies([b],h,g); b.pos[1]+=G.hAt(b.pos[0],b.pos[2]); }
+    for(let k=0;k<n;k++){ for(const p of this.pieces){ const b=p.body; if(b.asleep) continue; b.pos[1]-=this.R.terrain.heightAt(b.pos[0],b.pos[2]); RockGen.stepBodies([b],h,g); b.pos[1]+=this.R.terrain.heightAt(b.pos[0],b.pos[2]); }
       if(typeof GE_PIECE_HIT!=='undefined') GE_PIECE_HIT.step(this,h,P); }   /* v181: pieces against each other and the player (rocks/piece_contacts.js) */
     for(const p of this.pieces) if(!p.body.asleep){ awake++; this.pieceM(p); } this.awake=awake; if(awake) G.shDirty=true; }
   clearPieces(){ for(const p of this.pieces) this.free(p.mesh); this.pieces=[]; }
   ensure(P){ const base=this.signature(P);
     if(base!==this.baseSig&&this.landOnly){ this.baseSig=base; this.landOnly=false; } if(base!==this.baseSig){ if(this.baseSig&&P.rockPlacement==='Random') this.reseed=(this.reseed||0)+1; else if(!this.baseSig&&P.rockPlacement==='Random') this.reseed=1; this.baseSig=base; this.smashed.clear(); this.clearPieces(); }
     const sig=base+'|'+this.smashed.size+'|'+['Static','Collide','Shadow'].map(f=>P['objRocks'+f]).join()+(typeof EmMat!=='undefined'?'|'+EmMat.rockSig(P):''); if(sig!==this.sig){ this.sig=sig; this.build(P); } }
-  draw(P,U,depth){ if(P.rocks===false||!this.G.HW||typeof RockGen==='undefined') return; this.ensure(P); const S=this.st; if(!S) return;
+  draw(P,U,depth){ if(P.rocks===false||!this.R.terrain.heights||typeof RockGen==='undefined') return; this.ensure(P); const S=this.st; if(!S) return;
     const pr=depth?(this.G.p.rockD||(this.G.p.rockD=geProgram(GE_HEAD+`out vec4 o; void main(){ o=vec4(0.); }`,GE_ROCK_VS))):(this.G.p.rock||(this.G.p.rock=geProgram(GE_HEAD+GE_LM_ON+`in vec3 vP,vN; in vec4 vC; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_CEL} ${GE_GC_GLSL} ${GE_EMIT_GLSL} ${GE_EM_GLSL} ${typeof GE_HOLE_ROCKD!=='undefined'?GE_HOLE_ROCKD:''}
         float h13(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
         float vn3(vec3 p){ vec3 i=floor(p), f=fract(p), u=f*f*(3.-2.*f); return mix(mix(mix(h13(i),h13(i+vec3(1,0,0)),u.x),mix(h13(i+vec3(0,1,0)),h13(i+vec3(1,1,0)),u.x),u.y),mix(mix(h13(i+vec3(0,0,1)),h13(i+vec3(1,0,1)),u.x),mix(h13(i+vec3(0,1,1)),h13(i+vec3(1,1,1)),u.x),u.y),u.z); }
@@ -6777,7 +6900,7 @@ ${GE_GS_ROCK_B}
      Random seed and the smashed rocks; rocks inside a cleared circle (a crater, G.terrainClear) are left out. The shapes are kept, so only placement and merging run. */
   terrainBox(x0,z0,x1,z1,clear){ if(!this.st) return null; const n=this.list.filter(r=>!r.smashed&&r.x>=x0&&r.x<=x1&&r.z>=z0&&r.z<=z1).length; if(!n) return {moved:0}; this.landOnly=true; this.sig=''; this.relaid=(this.relaid||0)+1; return {rebuilt:true,inBox:n}; }
   /* the static rocks as plain arrays (pos, nor, col, idx, ver) for the WebGPU engine, built here when needed since the WebGL draw does not run in that mode */
-  meshFor(P){ if(P.rocks===false||!this.G.HW||typeof RockGen==='undefined') return null; this.ensure(P); return this.gpuMesh&&this.gpuMesh.idx.length?this.gpuMesh:null; }
+  meshFor(P){ if(P.rocks===false||!this.R.terrain.heights||typeof RockGen==='undefined') return null; this.ensure(P); return this.gpuMesh&&this.gpuMesh.idx.length?this.gpuMesh:null; }
   report(){ return {...this.stat,pieces:this.pieces.length,piecesAwake:this.awake||0,calls:this.calls,flags:'static: merged (casters in one draw, non-casters in another), cut below the ground; dynamic: drawn one by one; collidable: spatial layer rock; pieces: dynamic, '+(typeof GE_PIECE_HIT!=='undefined'&&GE_PIECE_HIT.on(this.P)?'collide with each other and the player ('+GE_PIECE_HIT.line()+')':'ground only')}; }
   line(){ const s=this.stat; return s.placed!==undefined?`rocks: ${s.placed} placed (${s.static} static merged, ${s.dynamic} dynamic, ${s.collidable} collidable, ${s.shadow} cast shadows) · ${s.smashed} smashed into ${this.pieces.length} pieces (${this.awake||0} moving) · ${s.variants} shapes · ${s.tris} triangles drawn, ${s.cut} cut below the ground (${s.cutPct}%) · built in ${s.buildMs} ms`:'rocks: not built yet'; }
 }
@@ -6816,7 +6939,7 @@ const GE_FLEAF_VS=`#version 300 es
   layout(location=3) in vec4 aI0; layout(location=4) in vec4 aI1; layout(location=5) in vec4 aI2; uniform mat4 uVP; ${GE_BEND} out vec3 vP,vN,vC; out vec2 vUv;
   vec3 qr(vec4 q,vec3 v){ return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v); }
   void main(){ vec3 p=aI0.xyz+qr(aI1,aP*aI0.w); vP=p; vN=qr(aI1,aN); vC=aI2.rgb; vUv=aUV; gl_Position=uVP*vec4(geBend(p),1.); }`;
-class FallingLeafSystem extends PESystem { static key='leaves'; static needs=[];
+class FallingLeafSystem extends PESystem { static key='leaves'; static needs=['terrain','water'];
   constructor(){ super('vegetation.leaves',{label:'Falling leaves off the trees near the camera, carried by the wind',file:'vegetation/falling_leaves.js',groups:['Falling leaves']});
     this.cap=0; this.n=0; this.D=null; this.C=null; this.I=null; this.trees=[]; this.tw=0; this.tT=-1e9; this.tEye=[0,-1e9,0]; this.acc=0; this.spec={}; this.ms=0; this.drawMs=0; this.calls=0; this.emitted=0; this.landed=0; this.lifted=0; this.rate=0; this.tex=null; this.texOk=false; this.warm=false; this.rs=12345; }
   /* its own random numbers, so the engine's shared sequence (geRnd) is not moved by the leaves */
@@ -6830,7 +6953,7 @@ class FallingLeafSystem extends PESystem { static key='leaves'; static needs=[];
   hsl(h,s,l){ const k=n=>(n+h/30)%12, a=s*Math.min(l,1-l), f=n=>l-a*Math.max(-1,Math.min(k(n)-3,9-k(n),1)); return [f(0),f(8),f(4)].map(c=>Math.pow(c,2.2)); }
   specOf(name){ if(this.spec[name]) return this.spec[name]; const T=(typeof DP!=='undefined'&&DP.tree&&DP.tree.TREE_PRESETS)||{}, p=T[name]||{}, st=p.leafStyle||'broadleaf';
     return this.spec[name]={w:st==='needle'?0:1,col:this.hsl(p.leafHue??105,.55,.36),style:st}; }
-  gather(P,eye,cam){ cam=cam||eye; const G=this.G, V=G.veg; this.trees=[]; this.tw=0; if(!V||!V.ch||!V.sets||!V.sets.length) return; const S=G.S, R=P.leafRange??35, cs=S/16, CR=[.24,.34,.5], names=[P.conifer,P.broadleaf,P.bush], L=[];
+  gather(P,eye,cam){ cam=cam||eye; const G=this.G, V=G.veg; this.trees=[]; this.tw=0; if(!V||!V.ch||!V.sets||!V.sets.length) return; const S=this.R.terrain.size, R=P.leafRange??35, cs=S/16, CR=[.24,.34,.5], names=[P.conifer,P.broadleaf,P.bush], L=[];
     const i0=Math.max(0,Math.floor((eye[0]-R)/cs+8)), i1=Math.min(15,Math.floor((eye[0]+R)/cs+8)), j0=Math.max(0,Math.floor((eye[2]-R)/cs+8)), j1=Math.min(15,Math.floor((eye[2]+R)/cs+8));
     for(let cj=j0;cj<=j1;cj++) for(let ci=i0;ci<=i1;ci++){ const a=V.ch[cj*16+ci]; if(!a) continue;
       for(let q=0;q<a.length;q+=10){ const k=a[q+8]; if(k>2) continue; const h=a[q+6], dx=a[q]-eye[0], dy=a[q+1]+h*.6-eye[1], dz=a[q+2]-eye[2], d=Math.hypot(dx,dy,dz); if(d>R+h*.5) continue;
@@ -6854,28 +6977,28 @@ class FallingLeafSystem extends PESystem { static key='leaves'; static needs=[];
     if(se.au>0&&r()<se.au*.85){ const A=GE_FLEAF_AUT[Math.floor(r()*GE_FLEAF_AUT.length)], m=.6+.4*r(); col=col.map((v,j)=>v+(A[j]*(.8+.4*r())-v)*m); }   /* autumn: gold, orange, red, brown */
     c[q]=col[0]; c[q+1]=col[1]; c[q+2]=col[2]; this.emitted++;
     if(state===1) this.land(i,0); return i; }
-  ground(x,z){ const G=this.G, g=G.hAt(x,z), sea=G.baseWater&&G.sea>-1e3?G.sea:-1e9; return g>=sea?{y:g,water:false}:{y:sea,water:true}; }
+  ground(x,z){ const G=this.G, g=this.R.terrain.heightAt(x,z), sea=this.R.water.seaBase&&G.sea>-1e3?G.sea:-1e9; return g>=sea?{y:g,water:false}:{y:sea,water:true}; }
   land(i,lift){ const o=i*GE_FLEAF_F, D=this.D, r=()=>this.rnd(), G=this.G, x=D[o], z=D[o+2], gr=this.ground(x,z), e=Math.max(.05,D[o+17]*((this.P&&this.P.leafSize)??.28)*.5);
-    const sl=gr.water?0:Math.max(Math.abs(G.hAt(x+e,z)-G.hAt(x-e,z)),Math.abs(G.hAt(x,z+e)-G.hAt(x,z-e)))*.5;
+    const sl=gr.water?0:Math.max(Math.abs(this.R.terrain.heightAt(x+e,z)-this.R.terrain.heightAt(x-e,z)),Math.abs(this.R.terrain.heightAt(x,z+e)-this.R.terrain.heightAt(x,z-e)))*.5;
     D[o+1]=gr.y+(gr.water?.01:.025+sl); D[o+3]=D[o+4]=D[o+5]=0; D[o+15]=gr.water?2:1; D[o+16]=0;
     const y=r()*6.2832, tl=(r()-.5)*.25+(r()<.4?Math.PI:0), cy=Math.cos(y/2), sy=Math.sin(y/2), cx=Math.cos(tl/2), sx=Math.sin(tl/2);   /* lies flat: a turn about y, a slight tilt, face up or down */
     D[o+6]=cy*sx; D[o+7]=sy*cx; D[o+8]=-sy*sx; D[o+9]=cy*cx; this.landed++; }
   burst(n){ const P=this.P||{}; if(!this.isOn(P)) return 'falling leaves are off (setting Falling leaves: amount)'; if(!this.trees.length) this.gather(P,this.G.eye||[0,0,0]); if(!this.trees.length) return 'no leafy trees in range';
     for(let k=0;k<n;k++){ this.spawn(this.pick(),P,0); } return {added:n,leaves:this.n}; }
   pick(){ let w=this.rnd()*this.tw; for(const t of this.trees){ w-=t.w; if(w<=0) return t; } return this.trees[this.trees.length-1]; }
-  step(dt,P){ this.P=P; const G=this.G, A=GE_FLEAF_AMT[P.leaves]||[0,0]; if(!A[0]||!G.HW){ this.n=0; this.warm=false; return; } dt=Math.min(dt||0,.1); if(dt<=0) return; const t0=performance.now();
-    const V=G.veg; if(G.HW!==this.hw||(V&&V.ch)!==this.ch){ this.hw=G.HW; this.ch=V&&V.ch; this.n=0; this.trees=[]; this.tT=-1e9; this.warm=false; }   /* a new world or new plants: start again */
+  step(dt,P){ this.P=P; const G=this.G, A=GE_FLEAF_AMT[P.leaves]||[0,0]; if(!A[0]||!this.R.terrain.heights){ this.n=0; this.warm=false; return; } dt=Math.min(dt||0,.1); if(dt<=0) return; const t0=performance.now();
+    const V=G.veg; if(this.R.terrain.heights!==this.hw||(V&&V.ch)!==this.ch){ this.hw=this.R.terrain.heights; this.ch=V&&V.ch; this.n=0; this.trees=[]; this.tT=-1e9; this.warm=false; }   /* a new world or new plants: start again */
     const eye=G.eye||[P.tx||0,10,P.tz||0], mv=Math.hypot(eye[0]-this.tEye[0],eye[1]-this.tEye[1],eye[2]-this.tEye[2]);
     const W=typeof Wind!=='undefined'?Wind.now:{x:1,z:0,speed:0,gust:1}, K=P.leafWindK??.25, ws=W.speed*K, se=this.season(), fl=P.leafFlutter??1;
-    if(G.time-this.tT>2||(G.time-this.tT>.5&&mv>3)){ this.tT=G.time; this.tEye=eye.slice(); const up=Math.min((P.leafRange??35)*.7,ws*8);   /* the trees upwind of the camera: their leaves blow past it */
+    if(this.R.core.time-this.tT>2||(this.R.core.time-this.tT>.5&&mv>3)){ this.tT=this.R.core.time; this.tEye=eye.slice(); const up=Math.min((P.leafRange??35)*.7,ws*8);   /* the trees upwind of the camera: their leaves blow past it */
       this.gather(P,[eye[0]-W.x*up,eye[1],eye[2]-W.z*up],eye); }
     const gf=(.6+.4*Math.min(2.5,ws/2))*(1+(P.leafGust??1)*6*Math.max(0,W.gust-1)); this.rate=this.tw*A[0]*se.f*gf;
     if(this.trees.length&&!this.warm){ this.warm=true; const fall=6, rest=P.leafRest??14, nr=Math.min(A[1]*.6,Math.round(this.rate*rest*.8)), nf=Math.min(A[1]*.3,Math.round(this.rate*fall));   /* as if it had been going on: some already down, some on the way */
       for(let k=0;k<nr;k++){ const t=this.pick(), i=this.spawn(t,P,0), o=i*GE_FLEAF_F, dr=ws*this.rnd()*t.h*.5/1.4; this.D[o]+=W.x*dr; this.D[o+2]+=W.z*dr; this.land(i,0); this.D[o+16]=this.rnd()*this.D[o+18]; }   /* resting where the wind took them */ for(let k=0;k<nf;k++){ const t=this.pick(); this.spawn(t,P,0,t.y+t.h*this.rnd()*.9+.3); } }
     if(this.trees.length){ this.acc+=this.rate*dt; while(this.acc>=1){ this.acc-=1; if(this.n<A[1]) this.spawn(this.pick(),P,0); } } else this.acc=0;
-    const D=this.D, n0=this.n, R2=Math.pow((P.leafRange??35)*1.8,2), sx=-W.z, sz=W.x, tm=G.time, lift=P.leafLift!==false&&ws>3.5&&W.gust>1.05, lp=dt*.12*(W.gust-1)*Math.min(3,ws/3.5);
+    const D=this.D, n0=this.n, R2=Math.pow((P.leafRange??35)*1.8,2), sx=-W.z, sz=W.x, tm=this.R.core.time, lift=P.leafLift!==false&&ws>3.5&&W.gust>1.05, lp=dt*.12*(W.gust-1)*Math.min(3,ws/3.5);
     for(let i=0;i<this.n;i++){ const o=i*GE_FLEAF_F; let dead=false; const st=D[o+15];
-      if(st===0){ const gy=this.G.hAt(D[o],D[o+2]), agl=D[o+1]-gy, sh=.35+.65*Math.min(1,Math.max(0,agl/8)), ph=D[o+14];
+      if(st===0){ const gy=this.R.terrain.heightAt(D[o],D[o+2]), agl=D[o+1]-gy, sh=.35+.65*Math.min(1,Math.max(0,agl/8)), ph=D[o+14];
         const ax=W.x*ws*sh+Math.sin(tm*.7+ph*3)*.45*(.3+ws*.15), az=W.z*ws*sh+Math.cos(tm*.9+ph*5)*.45*(.3+ws*.15), kd=Math.min(1,dt*1.2);
         D[o+3]+=(ax-D[o+3])*kd; D[o+5]+=(az-D[o+5])*kd;
         const qx=D[o+6], qz=D[o+8], ny=Math.abs(1-2*(qx*qx+qz*qz)), vt=-(.8+1.4*(1-ny))*(.85+.3*Math.sin(ph*7))+Math.max(0,W.gust-1)*K*2.5*sh;   /* flat falls slowly, edge-on fast; a gust holds it up */
@@ -6903,7 +7026,7 @@ class FallingLeafSystem extends PESystem { static key='leaves'; static needs=[];
     if(typeof QK_TEX!=='undefined'&&QK_TEX.leaf){ const ld=im=>{ gl.bindTexture(gl.TEXTURE_2D,this.tex); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,im); gl.generateMipmap(gl.TEXTURE_2D);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE); this.texOk=true; }; if(typeof Assets!=='undefined'&&Assets.image) Assets.image(QK_TEX.leaf).then(ld,()=>{}); else { const im=new Image(); im.onload=()=>ld(im); im.src=QK_TEX.leaf; } } }
   /* the leaves' place, size, turn and colour into the instance buffer (once a frame, before the first draw) */
-  upload(P){ if(this.upF===this.G.frameN) return; this.upF=this.G.frameN; const D=this.D, C=this.C, I=this.I, ls=P.leafSize??.28;
+  upload(P){ if(this.upF===this.R.core.frameN) return; this.upF=this.R.core.frameN; const D=this.D, C=this.C, I=this.I, ls=P.leafSize??.28;
     for(let i=0;i<this.n;i++){ const o=i*GE_FLEAF_F, u=i*12, st=D[o+15]; let s=D[o+17]*ls; if(st) s*=Math.min(1,Math.max(0,(D[o+18]+1.5-D[o+16])/1.5));   /* resting leaves shrink away at the end */
       I[u]=D[o]; I[u+1]=D[o+1]; I[u+2]=D[o+2]; I[u+3]=s; I[u+4]=D[o+6]; I[u+5]=D[o+7]; I[u+6]=D[o+8]; I[u+7]=D[o+9]; I[u+8]=C[i*3]; I[u+9]=C[i*3+1]; I[u+10]=C[i*3+2]; I[u+11]=1; }
     gl.bindBuffer(gl.ARRAY_BUFFER,this.ib); if(this.ibCap!==this.cap){ gl.bufferData(gl.ARRAY_BUFFER,this.I.byteLength,gl.DYNAMIC_DRAW); this.ibCap=this.cap; } gl.bufferSubData(gl.ARRAY_BUFFER,0,I,0,this.n*12); }
@@ -7004,7 +7127,7 @@ const GEPM_FS=()=>GE_HEAD+`in vec3 vP; in vec3 vN; in vec3 vL; in vec3 vLN; in v
     vec3 c=alb*(uSunC*nl*sh+geSpot(vP,n)+mix(uAmbG,uAmbS,n.y*.5+.5))+uSunC*pow(max(dot(n,H),0.),pw)*spec*nl*sh; geGB(n,alb);
     if(uAnime>0.){ vec3 W=geCelWhite(uSunC,uAmbS,uSunL); c=mix(c,geCelBands(c,max(W.r,max(W.g,W.b)),5.),uAnime); }
     o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`;
-class PropsMapSystem extends PESystem { static key='propsMap'; static needs=[];
+class PropsMapSystem extends PESystem { static key='propsMap'; static needs=['terrain','water'];
   constructor(){ super('props.map',{label:'Props map: benches, lamps, guard rails, buildings painted on the land',file:'props/props_map.js',groups:['Props map'],isOn:P=>P.pmOn!==false});
     this.M=null; this.plRef=null; this.dirtyT=0; this.sig=''; this.baseSig=''; this.reseed=0; this.recs=[]; this.lamps=[]; this.lampSig=''; this.kinds=[null,null,null];
     this.colN=0; this.ids=new Int32Array(64); this.stat={}; this.prog=null; this.progD=null; this.failed=''; this.levelled=new Set(); this.ver=0; }
@@ -7024,18 +7147,18 @@ class PropsMapSystem extends PESystem { static key='propsMap'; static needs=[];
   ensureMap(){ const G=this.G, N=GE_N; if(!G.PL) return null; if(!this.M||this.M.length!==N*N*4||this.plRef!==G.PL){ this.M=new Uint8Array(N*N*4); this.plRef=G.PL; this.levelled.clear(); this.dirtyT=0; } return this.M; }
   /* the brush (the terrain editor calls this first for every dab): true when the tool is one of ours */
   dab(tool,hit,P,first){ const t=GEPM_TOOLS.indexOf(tool); if(t<0) return false; this.paint(t<4?GEPM_KINDS[t]:'erase',hit.x,hit.z,P.brushR,P.brushS); return true; }
-  paint(kind,x,z,r=14,s=1){ const M=this.ensureMap(); if(!M) return 'no world yet'; const G=this.G, N=GE_N, cell=G.S/N, R=Math.max(.6,r/cell), ci=(x/G.S+.5)*N-.5, cj=(z/G.S+.5)*N-.5, ch=GEPM_KINDS.indexOf(kind); let n=0;
+  paint(kind,x,z,r=14,s=1){ const M=this.ensureMap(); if(!M) return 'no world yet'; const G=this.G, N=GE_N, cell=this.R.terrain.size/N, R=Math.max(.6,r/cell), ci=(x/this.R.terrain.size+.5)*N-.5, cj=(z/this.R.terrain.size+.5)*N-.5, ch=GEPM_KINDS.indexOf(kind); let n=0;
     for(let j=Math.max(0,Math.floor(cj-R));j<=Math.min(N-1,Math.ceil(cj+R));j++) for(let i=Math.max(0,Math.floor(ci-R));i<=Math.min(N-1,Math.ceil(ci+R));i++){ const d=Math.hypot(i-ci,j-cj)/R; if(d>1) continue; const f=(1-d*d)*(1-d*d), c=(j*N+i)*4;
       if(ch<0){ for(let k=0;k<4;k++) M[c+k]=Math.max(0,M[c+k]-f*s*120); } else M[c+ch]=Math.min(255,M[c+ch]+f*s*70); n++; }
     this.ver++; this.dirtyT=performance.now()/1000+.35; return n; }
   clear(kind){ const M=this.ensureMap(); if(!M) return; const ch=GEPM_KINDS.indexOf(kind); if(ch<0) M.fill(0); else for(let i=ch;i<M.length;i+=4) M[i]=0; this.ver++; this.dirtyT=0; }
   reroll(){ this.reseed++; this.sig=''; return 'props drawn again'+(this.P&&this.P.pmPlacement!=='Random'?' (Placement is Fixed: set it to Random to see a change)':''); }
-  val(x,z,ch){ const N=GE_N, i=clamp(Math.floor((x/this.G.S+.5)*N),0,N-1), j=clamp(Math.floor((z/this.G.S+.5)*N),0,N-1); return this.M[(j*N+i)*4+ch]/255; }
+  val(x,z,ch){ const N=GE_N, i=clamp(Math.floor((x/this.R.terrain.size+.5)*N),0,N-1), j=clamp(Math.floor((z/this.R.terrain.size+.5)*N),0,N-1); return this.M[(j*N+i)*4+ch]/255; }
   /* what the placement depends on: the land (a sample of heights), roads, pads, the map and the settings */
-  signature(P){ const G=this.G, H=G.HW; if(!H) return ''; let s=0; for(let i=0;i<64;i++) s+=H[(i*1021)%H.length]*(i+1);
+  signature(P){ const G=this.G, H=this.R.terrain.heights; if(!H) return ''; let s=0; for(let i=0;i<64;i++) s+=H[(i*1021)%H.length]*(i+1);
     const rd=(G.roads||[]).map(r=>r.n+':'+r.type+':'+(r.pts[0]|0)).join(','), pads=(G.pads||[]).map(p=>(p.x|0)+','+(p.z|0)+','+(p.r|0)).join(';');
-    return [G.S,H.length,s.toFixed(2),rd,pads,P.pmPlacement,P.pmSeed,P.pmBenchSpace,P.pmLampSpace,P.pmBuildSpace,P.pmMaxSlope,P.pmFaceReach,P.pmRails,P.pmRailDrop,P.pmPadBuildings,P.pmBuildLevel].join('|'); }
-  update(P){ this.P=P; ObjFlags.P=ObjFlags.P||P; const G=this.G; if(P.pmOn===false||!G.HW||!G.PL){ if(this.recs.length){ this.recs=[]; this.lamps=[]; this.upload(); this.fileIndex(); this.lampsChanged(); } return; }
+    return [this.R.terrain.size,H.length,s.toFixed(2),rd,pads,P.pmPlacement,P.pmSeed,P.pmBenchSpace,P.pmLampSpace,P.pmBuildSpace,P.pmMaxSlope,P.pmFaceReach,P.pmRails,P.pmRailDrop,P.pmPadBuildings,P.pmBuildLevel].join('|'); }
+  update(P){ this.P=P; ObjFlags.P=ObjFlags.P||P; const G=this.G; if(P.pmOn===false||!this.R.terrain.heights||!G.PL){ if(this.recs.length){ this.recs=[]; this.lamps=[]; this.upload(); this.fileIndex(); this.lampsChanged(); } return; }
     if(!this.ensureMap()) return; if(performance.now()/1000<this.dirtyT) return;   /* wait for the brush to rest */
     const base=this.signature(P); if(base!==this.baseSig){ if(this.baseSig&&P.pmPlacement==='Random') this.reseed++; this.baseSig=base; }
     const sig=base+'|'+this.ver+'|'+this.reseed+'|'+['Static','Collide','Shadow'].map(f=>['Benches','Rails','Buildings','Lamps'].map(k=>P['obj'+k+f]).join()).join();
@@ -7048,9 +7171,9 @@ class PropsMapSystem extends PESystem { static key='propsMap'; static needs=[];
     const near=(x,z,reach)=>{ let best=null, bd=reach; const c=Math.ceil(reach/16); for(let a=-c;a<=c;a++) for(let b=-c;b<=c;b++){ const l=B.get(key(x+a*16,z+b*16)); if(!l) continue;
       for(const q of l){ const d=Math.hypot(q.x-x,q.z-z)-q.hw; if(d<bd){ bd=d; best=q; } } } return best?{q:best,d:bd}:null; };
     return {pts,near}; }
-  place(P){ const G=this.G, S=G.S, Hh=S*.5, N=GE_N, t0=performance.now(), seed=(P.pmSeed??1)*131+(P.pmPlacement==='Random'?this.reseed*7919:0), rnd=(i,j,k)=>gpHash3(i+seed,j-seed,k*31+7);
-    const e=S/N, grad=(x,z)=>{ const a=(G.hAt(x+e,z)-G.hAt(x-e,z))/(2*e), b=(G.hAt(x,z+e)-G.hAt(x,z-e))/(2*e); return [a,b]; }, slope=(x,z)=>Math.hypot(...grad(x,z));
-    const wet=(x,z,h)=>(G.baseWater&&h<.5)||(G.WD&&G.cellAt&&G.WD[G.cellAt(x,z)*4]>.05), pads=G.pads||[], onPad=(x,z,m)=>pads.some(p=>Math.hypot(p.x-x,p.z-z)<(p.r||8)+m);
+  place(P){ const G=this.G, S=this.R.terrain.size, Hh=S*.5, N=GE_N, t0=performance.now(), seed=(P.pmSeed??1)*131+(P.pmPlacement==='Random'?this.reseed*7919:0), rnd=(i,j,k)=>gpHash3(i+seed,j-seed,k*31+7);
+    const e=S/N, grad=(x,z)=>{ const a=(this.R.terrain.heightAt(x+e,z)-this.R.terrain.heightAt(x-e,z))/(2*e), b=(this.R.terrain.heightAt(x,z+e)-this.R.terrain.heightAt(x,z-e))/(2*e); return [a,b]; }, slope=(x,z)=>Math.hypot(...grad(x,z));
+    const wet=(x,z,h)=>(this.R.water.seaBase&&h<.5)||(G.WD&&G.cellAt&&G.WD[G.cellAt(x,z)*4]>.05), pads=G.pads||[], onPad=(x,z,m)=>pads.some(p=>Math.hypot(p.x-x,p.z-z)<(p.r||8)+m);
     const RI=this.roadIndex(), maxS=P.pmMaxSlope??.35, reach=P.pmFaceReach??40, recs=[], lamps=[], taken=[], free=(x,z,r,kind)=>taken.every(t=>Math.hypot(t[0]-x,t[1]-z)>=(t[3]===kind?Math.max(r,t[2]):t[3]==='building'?t[2]:kind==='building'?r:1.5));   /* the spacing holds within a kind; other props keep 1.5 m (buildings their size) */
     const face=(x,z,i,j)=>{ const n=RI.near(x,z,reach); if(n){ const dx=n.q.x-x, dz=n.q.z-z, L=Math.hypot(dx,dz)||1; return {yaw:Math.atan2(dx/L,dz/L),d:[dx/L,dz/L],road:n}; }
       const g=grad(x,z), gl=Math.hypot(g[0],g[1]); if(gl>.02) return {yaw:Math.atan2(-g[0]/gl,-g[1]/gl),d:[-g[0]/gl,-g[1]/gl],road:null}; const a=rnd(i,j,9)*6.2832; return {yaw:a,d:[Math.sin(a),Math.cos(a)],road:null}; };
@@ -7061,15 +7184,15 @@ class PropsMapSystem extends PESystem { static key='propsMap'; static needs=[];
     const bld=(x,z,y,r,i,j,pad)=>{ const f=face(x,z,i,j), hut=r<5, w=Math.min(16,Math.max(3.2,r*1.25*(.85+.25*rnd(i,j,21)))), d=Math.min(12,Math.max(3,w*(.65+.25*rnd(i,j,22))));
       const rec={kind:'building',x,z,y,yaw:f.yaw,w,d,h:hut?2.2:2.8+(w>10&&rnd(i,j,23)<.5?2.6:0),rh:hut?Math.min(w,d)*.55:Math.min(w,d)*.32,wall:Math.floor(rnd(i,j,24)*4),roof:Math.floor(rnd(i,j,25)*3),hut,pad:!!pad};
       rec.hx=w/2+.1; rec.hz=d/2+.1; rec.y0=y-1; rec.y1=y+rec.h+rec.rh*.6; recs.push(ObjFlags.apply('buildings',rec,P)); taken.push([x,z,Math.hypot(w,d)*.5+1,'building']); };
-    if(P.pmPadBuildings!==false) pads.forEach((p,k)=>{ if((p.r||0)<2.5) return; const x=p.x, z=p.z, y=p.y??G.hAt(x,z); if(wet(x,z,y)) return; bld(x,z,y,p.r,k,-k-7,p); });
+    if(P.pmPadBuildings!==false) pads.forEach((p,k)=>{ if((p.r||0)<2.5) return; const x=p.x, z=p.z, y=p.y??this.R.terrain.heightAt(x,z); if(wet(x,z,y)) return; bld(x,z,y,p.r,k,-k-7,p); });
     let level=0; const bs=Math.max(8,P.pmBuildSpace??18);
-    grid(3,bs,(x,z,i,j)=>{ const h=G.hAt(x,z), r=Math.max(4,bs*.32); if(wet(x,z,h)||onPad(x,z,r*.5)) return; const n=RI.near(x,z,r+2); if(n&&n.d<r+1) return; if(!free(x,z,r+1,'building')) return;
+    grid(3,bs,(x,z,i,j)=>{ const h=this.R.terrain.heightAt(x,z), r=Math.max(4,bs*.32); if(wet(x,z,h)||onPad(x,z,r*.5)) return; const n=RI.near(x,z,r+2); if(n&&n.d<r+1) return; if(!free(x,z,r+1,'building')) return;
       if(P.pmBuildLevel!==false&&typeof G.pad==='function'){ const k=Math.round(x)+','+Math.round(z); if(this.levelled.has(k)) return; this.levelled.add(k);
         const pd=G.pad(P,x,z,r); if(pd){ pd.byProps=true; level++; if(typeof G.terrainChanged==='function') G.terrainChanged(x-r*2,z-r*2,x+r*2,z+r*2); } return; }   /* levelled now: built on the pad next round */
-      if(slope(x,z)>.6) return; let lo=h; for(const [a,b] of [[-r,-r],[r,-r],[-r,r],[r,r]]) lo=Math.min(lo,G.hAt(x+a*.6,z+b*.6)); bld(x,z,lo,r,i,j,null); });
+      if(slope(x,z)>.6) return; let lo=h; for(const [a,b] of [[-r,-r],[r,-r],[-r,r],[r,r]]) lo=Math.min(lo,this.R.terrain.heightAt(x+a*.6,z+b*.6)); bld(x,z,lo,r,i,j,null); });
     if(level){ this.sig=""; this.dirtyT=performance.now()/1000+.2; }   /* the land moved under the new pads: place again on it in a moment */
     /* benches and lamps */
-    const why={tried:0,water:0,steep:0,pad:0,road:0,spacing:0}, spot=(kind,ch,sp,clear,fn)=>grid(ch,sp,(x,z,i,j)=>{ const h=G.hAt(x,z); why.tried++; if(wet(x,z,h)){ why.water++; return; } if(slope(x,z)>maxS){ why.steep++; return; } if(onPad(x,z,1)){ why.pad++; return; } const n=RI.near(x,z,clear+2); if(n&&n.d<clear){ why.road++; return; } if(!free(x,z,sp*.6,kind)){ why.spacing++; return; } fn(x,z,h,i,j); taken.push([x,z,sp*.6,kind]); });
+    const why={tried:0,water:0,steep:0,pad:0,road:0,spacing:0}, spot=(kind,ch,sp,clear,fn)=>grid(ch,sp,(x,z,i,j)=>{ const h=this.R.terrain.heightAt(x,z); why.tried++; if(wet(x,z,h)){ why.water++; return; } if(slope(x,z)>maxS){ why.steep++; return; } if(onPad(x,z,1)){ why.pad++; return; } const n=RI.near(x,z,clear+2); if(n&&n.d<clear){ why.road++; return; } if(!free(x,z,sp*.6,kind)){ why.spacing++; return; } fn(x,z,h,i,j); taken.push([x,z,sp*.6,kind]); });
     spot('bench',0,Math.max(3,P.pmBenchSpace??8),.9,(x,z,h,i,j)=>{ const f=face(x,z,i,j), rec={kind:'bench',x,z,y:h-.03,yaw:f.yaw,hx:.85,hz:.3,y0:h,y1:h+.95}; recs.push(ObjFlags.apply('benches',rec,P)); });
     spot('lamp',1,Math.max(6,P.pmLampSpace??22),.8,(x,z,h,i,j)=>{ const f=face(x,z,i,j); lamps.push({p:[x,h-.05,z],d:f.d,th:.02+.1*rnd(i,j,30),on:0,map:true}); });
     /* guard rails: along the roads where the ground falls away (or the edge is painted), 4 m pieces; painted ground away from roads gets a contour fence */
@@ -7078,12 +7201,12 @@ class PropsMapSystem extends PESystem { static key='propsMap'; static needs=[];
     if(rm!=='Off') for(const r of G.roads||[]){ const p=r.pts, off=r.w/2+.45;
       for(const sd of [-1,1]){ let prev=null;
         for(let k=0;k<r.n;k+=2){ const a=Math.max(0,k-1), b=Math.min(r.n-1,k+1), dx=p[b*3]-p[a*3], dz=p[b*3+1]-p[a*3+1], L=Math.hypot(dx,dz)||1, nx=-dz/L*sd, nz=dx/L*sd;
-          const ex=p[k*3]+nx*off, ez=p[k*3+1]+nz*off, ey=p[k*3+2], out=G.hAt(ex+nx*3,ez+nz*3), painted=this.val(ex,ez,2)>.25;
-          const want=(rm!=='Painted only'&&r.type!==2&&ey-out>drop&&!(G.baseWater&&ey<1))||painted;
+          const ex=p[k*3]+nx*off, ez=p[k*3+1]+nz*off, ey=p[k*3+2], out=this.R.terrain.heightAt(ex+nx*3,ez+nz*3), painted=this.val(ex,ez,2)>.25;
+          const want=(rm!=='Painted only'&&r.type!==2&&ey-out>drop&&!(this.R.water.seaBase&&ey<1))||painted;
           const cur=want?[ex,ey,ez]:null; if(cur&&prev) piece(prev[0],prev[1],prev[2],cur[0],cur[1],cur[2]); prev=cur; } } }
-    if(rm!=='Off') grid(2,4,(x,z,i,j)=>{ const n=RI.near(x,z,8); if(n) return; const h=G.hAt(x,z); if(wet(x,z,h)||onPad(x,z,1)) return; const g=grad(x,z), gl=Math.hypot(g[0],g[1]);
+    if(rm!=='Off') grid(2,4,(x,z,i,j)=>{ const n=RI.near(x,z,8); if(n) return; const h=this.R.terrain.heightAt(x,z); if(wet(x,z,h)||onPad(x,z,1)) return; const g=grad(x,z), gl=Math.hypot(g[0],g[1]);
       let tx=1, tz=0; if(gl>.01){ tx=-g[1]/gl; tz=g[0]/gl; } else { const a=Math.round(rnd(i,j,40)*2)*Math.PI/2; tx=Math.cos(a); tz=Math.sin(a); }
-      const ax=x-tx*2, az=z-tz*2, bx=x+tx*2, bz=z+tz*2; piece(ax,G.hAt(ax,az)-.02,az,bx,G.hAt(bx,bz)-.02,bz); });
+      const ax=x-tx*2, az=z-tz*2, bx=x+tx*2, bz=z+tz*2; piece(ax,this.R.terrain.heightAt(ax,az)-.02,az,bx,this.R.terrain.heightAt(bx,bz)-.02,bz); });
     /* lamps: every lamp post (road and painted) gets the flags; the street lamp system draws and lights them */
     this.recs=recs; this.lamps=lamps; this.upload(); this.fileIndex(); this.lampsChanged();
     const by={}; for(const r of recs) by[r.kind]=(by[r.kind]||0)+1;
@@ -7332,7 +7455,7 @@ const GE_STREAM_GRIDS=['Single map (as before)','3 x 3 chunks','5 x 5 chunks','7
 /* the systems that read the map and only know the centre chunk (listed in the Report) */
 const GE_STREAM_CENTRE_ONLY=['water simulation (lakes, rivers, falls, swash; the open sea past the map is the planet\'s sea)','erosion and relief bake','climate and biome maps (chunks take the centre\'s commonest ground per height band)',
   'roads and bridges','nav grid','props and the props map','ground plants (grass, flowers) and sea plants','ground state (wetness, snow)','holes and caves','destructible ground and terrain editing','light map, horizon map, probes','footprints','groundcover culling buckets'];
-class WorldStreamSystem extends PESystem { static key='worldStream'; static needs=[];
+class WorldStreamSystem extends PESystem { static key='worldStream'; static needs=['terrain','water'];
   constructor(){ super('terrain.stream',{label:'World streaming: terrain chunks load and unload round the player',file:'terrain/stream.js, terrain/stream_render.js, worldgen/stream_gen.js',groups:['World streaming']});
     this.on=false; this.chunks=new Map(); this.data=new Map(); this.flight=new Map(); this.ready=[]; this.sig=''; this.eSig=''; this.eT=0; this.hx=0; this.half=0; this.pc=[0,0];
     this.colN=0; this.rockList=[]; this.st={loads:0,unloads:0,gen:[],up:[],upMax:0,hits:0,misses:0,disk:0,sync:0,hitch:0,frameMax:0,errors:0,lastErr:''}; this.dirtySet=true; this.diskTried=new Set(); this.slice=null; }
@@ -7355,37 +7478,37 @@ class WorldStreamSystem extends PESystem { static key='worldStream'; static need
   b(k){ return k>=1?k*GE_N-1:k*GE_N; }
   n(k){ return k===0?GE_N-1:GE_N; }
   kOfCell(g){ const N=GE_N; return g>=N-1?Math.floor((g+1)/N):g<0?Math.floor(g/N):0; }   /* the chunk a cell (g .. g+1) belongs to */
-  kOf(x){ return this.kOfCell(Math.floor((x/this.G.S+.5)*GE_N-.5)); }
+  kOf(x){ return this.kOfCell(Math.floor((x/this.R.terrain.size+.5)*GE_N-.5)); }
   inGrid(cx,cz){ return Math.max(Math.abs(cx),Math.abs(cz))<=this.half; }
   key(cx,cz){ return cx+','+cz; }
   /* the height at x, z outside the centre map: the loaded chunk under it, bilinear (as the mesh), or the generator's own numbers */
-  hAt(x,z){ const N=GE_N, S=this.G.S, u=(x/S+.5)*N-.5, v=(z/S+.5)*N-.5, gi=Math.floor(u), gj=Math.floor(v), fx=u-gi, fz=v-gj, cx=this.kOfCell(gi), cz=this.kOfCell(gj);
+  hAt(x,z){ const N=GE_N, S=this.R.terrain.size, u=(x/S+.5)*N-.5, v=(z/S+.5)*N-.5, gi=Math.floor(u), gj=Math.floor(v), fx=u-gi, fz=v-gj, cx=this.kOfCell(gi), cz=this.kOfCell(gj);
     const c=this.chunks.get(this.key(cx,cz)); let a,b,d,e;
     if(c&&c.H){ const W=c.nx+3, i=gi-this.b(cx)+1, j=gj-this.b(cz)+1, o=j*W+i, H=c.H; a=H[o]; b=H[o+1]; d=H[o+W]; e=H[o+W+1]; }
     else { const B=this.genBase(); a=GE_STREAM_GEN.F(B,gi,gj); b=GE_STREAM_GEN.F(B,gi+1,gj); d=GE_STREAM_GEN.F(B,gi,gj+1); e=GE_STREAM_GEN.F(B,gi+1,gj+1); this.st.sync++; }
     return a+(b-a)*fx+(d-a)*fz+(a-b-d+e)*fx*fz; }
   /* ---------- what the generator needs ---------- */
-  edges(){ const N=GE_N, H=this.G.HW, row=j=>H.slice(j*N,j*N+N), col=i=>{ const o=new Float32Array(N); for(let j=0;j<N;j++) o[j]=H[j*N+i]; return o; };
+  edges(){ const N=GE_N, H=this.R.terrain.heights, row=j=>H.slice(j*N,j*N+N), col=i=>{ const o=new Float32Array(N); for(let j=0;j<N;j++) o[j]=H[j*N+i]; return o; };
     return {t0:row(0),t1:row(1),b0:row(N-1),b1:row(N-2),l0:col(0),l1:col(1),r0:col(N-1),r1:col(N-2)}; }
-  genBase(){ if(!this.base){ const P=this.WP||this.P; this.base={N:GE_N,S:this.G.S,seed:P.seed|0,st:geStreamStyle(P),E:this.E}; } return this.base; }
+  genBase(){ if(!this.base){ const P=this.WP||this.P; this.base={N:GE_N,S:this.R.terrain.size,seed:P.seed|0,st:geStreamStyle(P),E:this.E}; } return this.base; }
   rules(P){ if(P.rocks===false||typeof GE_ROCK_MIX==='undefined') return []; const mix=GE_ROCK_MIX[P.rockMix]||GE_ROCK_MIX['Natural mix'];
     return [...new Set(mix)].filter(k=>GE_ROCK_RULE[k]).map(k=>{ const r=GE_ROCK_RULE[k]; return {k,h0:r.h[0],h1:r.h[1],s0:r.s[0],s1:r.s[1],w:r.w,n:mix.filter(m=>m===k).length,sz0:r.sz[0],sz1:r.sz[1]}; }); }
   job(cx,cz){ const P=this.P, B=this.genBase(); return {...B,E:Math.max(Math.abs(cx),Math.abs(cz))<=1?this.E:null,cx,cz,plants:(P.plants===false?0:(P.streamPlants??1)*(P.plantDensity??1)),rocks:(P.rocks===false?0:(P.streamRocks??1)*(P.rockAmount??1)),rules:this.rulesNow,hmax:this.hmax,rockSeed:P.rockSeed??1}; }
   ckey(cx,cz){ return 'sc|'+GE_STREAM_GENV+'|'+this.sig+'|'+(Math.max(Math.abs(cx),Math.abs(cz))<=1?this.eSig:'-')+'|'+cx+','+cz; }
   /* ---------- each frame ---------- */
   update(dt,P){ const G=this.G, t0=performance.now(); this.P=P; const gi=GE_STREAM_GRIDS.indexOf(P.worldGrid);
-    if(gi<=0||!G.HW){ if(this.on) this.clearAll(); this.on=false; G.streamLim=0; return; }
+    if(gi<=0||!this.R.terrain.heights){ if(this.on) this.clearAll(); this.on=false; G.streamLim=0; return; }
     if(G.genJob) return;   /* a world is being built: keep what is loaded until it is done */
     /* the world the centre map was built from (a world, seed or depth set but not built yet does not count until it is) */
-    if(!this.wP) this.wP={world:P.world,seed:P.seed,oceanDepth:P.oceanDepth,baseWater:!!G.baseWater};
+    if(!this.wP) this.wP={world:P.world,seed:P.seed,oceanDepth:P.oceanDepth,baseWater:!!this.R.water.seaBase};
     const WP=this.WP={...P,...this.wP};
-    const sig=[WP.seed,WP.world,G.S,WP.oceanDepth,WP.baseWater?1:0,P.beachH,P.snowH,P.plants===false?0:(P.streamPlants??1)*(P.plantDensity??1),P.rocks===false?0:(P.streamRocks??1)*(P.rockAmount??1),P.rockMix,P.rockSeed,G.genN].join('|');
-    if(sig!==this.sig){ this.clearAll(); this.sig=sig; this.base=null; this.eSig=''; this.mats(WP); this.rulesNow=this.rules(P); let hm=1; for(let i=0;i<G.HW.length;i++) if(G.HW[i]>hm) hm=G.HW[i]; this.hmax=hm; }
-    if(!this.eSig||G.time-this.eT>.5){ this.eT=G.time; const E=this.edges(), WC=typeof WorldCache!=='undefined'?WorldCache:null, h=WC?['t0','b0','l0','r0','t1','b1','l1','r1'].map(k=>WC.hash(E[k])).join(''):String(Math.random());
+    const sig=[WP.seed,WP.world,this.R.terrain.size,WP.oceanDepth,WP.baseWater?1:0,P.beachH,P.snowH,P.plants===false?0:(P.streamPlants??1)*(P.plantDensity??1),P.rocks===false?0:(P.streamRocks??1)*(P.rockAmount??1),P.rockMix,P.rockSeed,G.genN].join('|');
+    if(sig!==this.sig){ this.clearAll(); this.sig=sig; this.base=null; this.eSig=''; this.mats(WP); this.rulesNow=this.rules(P); let hm=1; for(let i=0;i<this.R.terrain.heights.length;i++) if(this.R.terrain.heights[i]>hm) hm=this.R.terrain.heights[i]; this.hmax=hm; }
+    if(!this.eSig||this.R.core.time-this.eT>.5){ this.eT=this.R.core.time; const E=this.edges(), WC=typeof WorldCache!=='undefined'?WorldCache:null, h=WC?['t0','b0','l0','r0','t1','b1','l1','r1'].map(k=>WC.hash(E[k])).join(''):String(Math.random());
       if(h!==this.eSig){ if(this.eSig){ for(const [k,c] of this.chunks) if(Math.max(Math.abs(c.cx),Math.abs(c.cz))<=1){ this.free(c); this.chunks.delete(k); this.dirtySet=true; } this.ready=this.ready.filter(r=>Math.max(Math.abs(r.cx),Math.abs(r.cz))>1); }
         this.eSig=h; this.E=E; this.base=null; } }
     const ph=this.st.ph||(this.st.ph={}), mark=(k,t)=>{ const d=performance.now()-t; if(d>(ph[k]||0)) ph[k]=+d.toFixed(2); return performance.now(); }; let tp=mark('setup',t0);
-    this.on=true; const S=G.S; this.hx=S/2-S/GE_N/2; this.half=gi===4?Math.max(2,Math.round(P.streamMaxR??16)):gi; G.streamLim=(this.half+.45);
+    this.on=true; const S=this.R.terrain.size; this.hx=S/2-S/GE_N/2; this.half=gi===4?Math.max(2,Math.round(P.streamMaxR??16)):gi; G.streamLim=(this.half+.45);
     /* where the player is */
     const Y=G.ply, mi=GE_CAM.indexOf(P.camMode), f=Y&&Y.on?Y.pos:(mi===0?[P.tx||0,0,P.tz||0]:(G.eye||[0,0,0])), pcx=this.kOf(f[0]), pcz=this.kOf(f[2]); this.pc=[pcx,pcz]; this.focus=f;
     const ring=Math.max(1,Math.round(P.streamRing??1)), want=[];
@@ -7417,7 +7540,7 @@ class WorldStreamSystem extends PESystem { static key='worldStream'; static need
     tp=mark('upload',tp); if(this.dirtySet){ this.dirtySet=false; this.rebuildSet(P); } tp=mark('rocks',tp);
     const ms=performance.now()-t0; this.st.frameMax=Math.max(this.st.frameMax,ms); if(ms>8) this.st.hitch++; }
   /* a built chunk: its arrays kept for hAt and the instance lists, its heights on the GPU (stream_render.js) */
-  load(res,P){ const c={cx:res.cx,cz:res.cz,nx:res.nx,nz:res.nz,x0:res.x0,z0:res.z0,H:res.H,T:res.T,K:res.K,mn:res.mn,mx:res.mx}; c.cell=this.G.S/GE_N; c.x1=c.x0+c.nx*c.cell; c.z1=c.z0+c.nz*c.cell; this.upload(c); return c; }
+  load(res,P){ const c={cx:res.cx,cz:res.cz,nx:res.nx,nz:res.nz,x0:res.x0,z0:res.z0,H:res.H,T:res.T,K:res.K,mn:res.mn,mx:res.mx}; c.cell=this.R.terrain.size/GE_N; c.x1=c.x0+c.nx*c.cell; c.z1=c.z0+c.nz*c.cell; this.upload(c); return c; }
   clearAll(){ for(const c of this.chunks.values()) this.free(c); this.chunks.clear(); this.ready=[]; this.flight.clear(); this.slice=null; this.dirtySet=true; this.colN=0; this.rockList=[]; this.instFree&&this.instFree(); }
   /* the rocks on the loaded chunks: the collision list (and the instance list, stream_render.js) */
   rebuildSet(P){ this.instRocks&&this.instRocks(P); let n=0; for(const c of this.chunks.values()) n+=c.rockN||0; this.colN=n; this.rockList=null; this.plantsDirty=true; }
@@ -7430,15 +7553,15 @@ class WorldStreamSystem extends PESystem { static key='worldStream'; static need
           let nx=ex/r.hr, ny=ey/r.vr, nz=ez/r.hr; const nl=Math.hypot(nx,ny,nz)||1; best=-d; N[0]=nx/nl; N[1]=ny/nl; N[2]=nz/nl; } } }
     return best; }
   /* the centre map's commonest ground per height band, so the chunks wear the same ground as the island (sea bed, shore, low, high, steep) */
-  mats(P){ const G=this.G, N=GE_N, ID=G.ID, H=G.HW, bh=P.beachH??4.5, st=geStreamStyle(P), cell=G.S/N, cnt=[0,1,2,3,4].map(()=>new Float32Array(GE_NL)), def=[7,1,2,st.kind==='desert'?14:3,4];
+  mats(P){ const G=this.G, N=GE_N, ID=G.ID, H=this.R.terrain.heights, bh=P.beachH??4.5, st=geStreamStyle(P), cell=this.R.terrain.size/N, cnt=[0,1,2,3,4].map(()=>new Float32Array(GE_NL)), def=[7,1,2,st.kind==='desert'?14:3,4];
     if(ID&&H) for(let j=1;j<N-1;j++) for(let i=1;i<N-1;i++){ const c=j*N+i, m=ID[c]; if(!m||m>=19&&m<=23) continue; const y=H[c], gx=(H[c+1]-H[c-1])/(2*cell), gz=(H[c+N]-H[c-N])/(2*cell), sl=1-1/Math.sqrt(1+gx*gx+gz*gz);
       const bnd=sl>(P.rockSlope??.36)?4:y<-.5?0:y<bh+1?1:y<st.coniferH?2:3; cnt[bnd][m]++; }
     this.ids5=cnt.map((a,q)=>{ let best=def[q], bv=0; for(let m=1;m<GE_NL;m++) if(a[m]>bv){ bv=a[m]; best=m; } return bv>20?best:def[q]; }); }
   /* ---------- tools for testing ---------- */
-  go(cx,cz){ const G=this.G, P=state.game_engine.fx, N=GE_N, S=G.S, cell=S/N, b=this.b(cx), bz=this.b(cz), x=((b+.5)/N-.5)*S+this.n(cx)*cell/2, z=((bz+.5)/N-.5)*S+this.n(cz)*cell/2, y=G.hAt(x,z);
+  go(cx,cz){ const G=this.G, P=state.game_engine.fx, N=GE_N, S=this.R.terrain.size, cell=S/N, b=this.b(cx), bz=this.b(cz), x=((b+.5)/N-.5)*S+this.n(cx)*cell/2, z=((bz+.5)/N-.5)*S+this.n(cz)*cell/2, y=this.R.terrain.heightAt(x,z);
     const Y=G.ply; if(Y&&Y.on){ Y.pos=[x,Math.max(y,0)+1.5,z]; Y.vel=[0,0,0]; } else { P.tx=x; P.tz=z; } return {chunk:[cx,cz],at:[+x.toFixed(1),+y.toFixed(1),+z.toFixed(1)],player:!!(Y&&Y.on)}; }
   /* every border two loaded chunks share (and each chunk's border with the centre map): the largest difference in height */
-  seams(){ const out={pairs:0,samples:0,maxDiff:0,centreEdges:0,centreMax:0,worst:null}, N=GE_N, HW=this.G.HW;
+  seams(){ const out={pairs:0,samples:0,maxDiff:0,centreEdges:0,centreMax:0,worst:null}, N=GE_N, HW=this.R.terrain.heights;
     const at=(c,i,j)=>c.H[(j+1)*(c.nx+3)+i+1];
     for(const c of this.chunks.values()){ for(const [dx,dz] of [[1,0],[0,1]]){ const o=this.chunks.get(this.key(c.cx+dx,c.cz+dz)); if(!o) continue; out.pairs++;
         const n=dx?c.nz:c.nx; for(let k=0;k<=n;k++){ const a=dx?at(c,c.nx,k):at(c,k,c.nz), b=dx?at(o,0,k):at(o,k,0), d=Math.abs(a-b); out.samples++; if(d>out.maxDiff){ out.maxDiff=d; out.worst=[c.cx,c.cz,dx,dz,k]; } } }
@@ -7672,14 +7795,14 @@ Object.assign(WorldStreamSystem.prototype,{
    so a crater smaller than about two grid steps cannot be shaped; the radius has a floor at 1.2 grid steps.
    ===================================================================== */
 const GE_CRATER_GROUND=['Dirt / mud','Scree / gravel','Volcanic','Keep the ground'], GE_DESTRUCT_KEEP=['Restore on reload','Keep changes (saved in this browser)'];
-class DestructSystem extends PESystem { static key='destruct'; static needs=[];
+class DestructSystem extends PESystem { static key='destruct'; static needs=['terrain','water'];
   constructor(){ super('terrain.destruct',{label:'Destructible terrain: craters, digging, debris',file:'terrain/destruct.js',groups:['Destructible']}); this.stat={craters:0,digs:0,changes:0,ms:0,maxMs:0,lastMs:0,parts:null}; this.ops=[]; this.snap=null; this.genN=undefined; this.shotT=-9; }
   init(R){ this.R=R; const G=this.G=R.engine, S=this; G.terrainVer=G.terrainVer||0; G.terrainClear=G.terrainClear||[];
     Predator.expose(G,this,{},{terrainChanged:'changed',crater:'crater',dig:'dig',terrainRestore:'restore'});
     R.commands.on('crater',(a,b,c)=>{ if(a==='restore') return S.restore(); const r=a!=null&&a!==''?+a:undefined, at=b!=null&&c!=null?{x:+b,z:+c}:S.aim(r||10); return at?S.crater(at.x,at.z,r):null; },'crater [r] [x z]: an explosion where you look (or at x z): a bowl with a rim, debris thrown out; crater restore puts the land back');
     R.commands.on('dig',(a,b)=>{ const at=a!=null&&b!=null?{x:+a,z:+b}:S.aim(3); return at?S.dig(at.x,at.z):null; },'dig [x z]: dig a little hole where you look (or at x z)');
     GE.crater=(x,z,r,o)=>S.crater(x,z,r,o); GE.dig=(x,z)=>S.dig(x,z); GE.terrainRestore=()=>S.restore(); GE.destruct=()=>S.report();
-    if(G.events) G.events.on('impact',e=>{ const P=state.game_engine.fx; if(!P.shotCraters||P.destruct===false||e.debris||e.moving||e.speed<8||G.time-S.shotT<.4) return; S.shotT=G.time; S.crater(e.at[0],e.at[2],Math.max(4,(P.craterSize||10)*.45)); });
+    if(G.events) G.events.on('impact',e=>{ const P=state.game_engine.fx; if(!P.shotCraters||P.destruct===false||e.debris||e.moving||e.speed<8||this.R.core.time-S.shotT<.4) return; S.shotT=this.R.core.time; S.crater(e.at[0],e.at[2],Math.max(4,(P.craterSize||10)*.45)); });
     Predator.step('terrain.destruct','destructible ground: a new world, debris lifetime',function(dt,t,P){ S.tick(dt,P); },25); }
   P(){ return state.game_engine.fx; }
   /* where a command acts: in front of the player, else the middle of the view, else the orbit target */
@@ -7688,9 +7811,9 @@ class DestructSystem extends PESystem { static key='destruct'; static needs=[];
   /* the land as it was before the first change, so it can be put back */
   snapTake(){ const G=this.G; if(this.snap) return; this.snap={H:Float32Array.from(G.H),ID:Uint8Array.from(G.ID),PL:Uint8Array.from(G.PL),PL2:Uint8Array.from(G.PL2),BIO:G.BIO?G.BIO.slice():null,roads:(G.roads||[]).map(r=>r.pts.slice())}; }
   /* ---------- the shared contract ---------- */
-  changed(x0,z0,x1,z1,o={}){ const G=this.G; if(!G.H||!G.HW||!G.T||!G.Tbuf) return null; const t0=performance.now(), N=GE_N, S=G.S, P=this.P(), tm={};
+  changed(x0,z0,x1,z1,o={}){ const G=this.G; if(!G.H||!this.R.terrain.heights||!G.T||!G.Tbuf) return null; const t0=performance.now(), N=GE_N, S=this.R.terrain.size, P=this.P(), tm={};
     const cx=v=>(v/S+.5)*N-.5, i0=clamp(Math.floor(cx(Math.min(x0,x1)))-1,0,N-1), i1=clamp(Math.ceil(cx(Math.max(x0,x1)))+1,0,N-1), j0=clamp(Math.floor(cx(Math.min(z0,z1)))-1,0,N-1), j1=clamp(Math.ceil(cx(Math.max(z0,z1)))+1,0,N-1);
-    const bx0=((i0+.5)/N-.5)*S, bx1=((i1+.5)/N-.5)*S, bz0=((j0+.5)/N-.5)*S, bz1=((j1+.5)/N-.5)*S, w=i1-i0+1, h=j1-j0+1, base=G.baseWater?-(P.oceanDepth||0):0, H=G.H, HW=G.HW, T=G.Tbuf;
+    const bx0=((i0+.5)/N-.5)*S, bx1=((i1+.5)/N-.5)*S, bz0=((j0+.5)/N-.5)*S, bz1=((j1+.5)/N-.5)*S, w=i1-i0+1, h=j1-j0+1, base=this.R.water.seaBase?-(P.oceanDepth||0):0, H=G.H, HW=this.R.terrain.heights, T=G.Tbuf;
     /* heights and the height texture, the box only (the same rule as composeT) */
     let pk=G.peakY??-1e9; const sub=new Float32Array(w*h*4), pl=new Uint8Array(w*h*4), pl2=new Uint8Array(w*h*4);
     for(let j=j0;j<=j1;j++) for(let i=i0;i<=i1;i++){ const c=j*N+i, edge=i<2||j<2||i>N-3||j>N-3, k=((j-j0)*w+i-i0)*4;
@@ -7707,7 +7830,7 @@ class DestructSystem extends PESystem { static key='destruct'; static needs=[];
     let pRm=0, pMv=0; const V=G.veg; if(V&&V.ch&&V.box&&!(V.queue&&V.queue.length)){ const ch=V.ch.slice(), off=[.1,.1,.1,.02,.03,.03];
       for(let cj=j0>>4;cj<=j1>>4;cj++) for(let ci=i0>>4;ci<=i1>>4;ci++){ const c=cj*16+ci, a=ch[c]; if(!a||!a.length) continue; const out=[]; let ch2=false;
         for(let q=0;q+9<a.length;q+=10){ const x=a[q], z=a[q+2]; if(x<bx0||x>bx1||z<bz0||z>bz1){ for(let m=0;m<10;m++) out.push(a[q+m]); continue; }
-          if(inClear(x,z)){ pRm++; ch2=true; continue; } const y=G.hAt(x,z)-(off[a[q+8]|0]??.1); if(Math.abs(y-a[q+1])>.005){ pMv++; ch2=true; }
+          if(inClear(x,z)){ pRm++; ch2=true; continue; } const y=this.R.terrain.heightAt(x,z)-(off[a[q+8]|0]??.1); if(Math.abs(y-a[q+1])>.005){ pMv++; ch2=true; }
           for(let m=0;m<10;m++) out.push(m===1?y:a[q+m]); }
         if(ch2) ch[c]=new Float32Array(out);
         let mn=1e9, mx=-1e9; for(let j=cj*16;j<cj*16+16;j+=3) for(let i=ci*16;i<ci*16+16;i+=3){ const v=HW[j*N+i]; if(v<mn) mn=v; if(v>mx) mx=v; }
@@ -7717,18 +7840,18 @@ class DestructSystem extends PESystem { static key='destruct'; static needs=[];
     tm.plants=performance.now()-t0-tm.tex;
     /* rocks, roads */
     const rk=typeof Rocks!=='undefined'&&Rocks.terrainBox?Rocks.terrainBox(bx0,bz0,bx1,bz1,clear):null;
-    let rd=0; if(G.roads&&G.roads.length){ for(const r of G.roads){ const p=r.pts; for(let k=0;k<r.n;k++){ const x=p[k*3], z=p[k*3+1]; if(x<bx0-2||x>bx1+2||z<bz0-2||z>bz1+2) continue; const y=G.hAt(x,z)+GE_ROAD_SINK; if(Math.abs(y-p[k*3+2])>.005){ p[k*3+2]=y; rd++; } } } if(rd) G.roadMesh(); }
+    let rd=0; if(G.roads&&G.roads.length){ for(const r of G.roads){ const p=r.pts; for(let k=0;k<r.n;k++){ const x=p[k*3], z=p[k*3+1]; if(x<bx0-2||x>bx1+2||z<bz0-2||z>bz1+2) continue; const y=this.R.terrain.heightAt(x,z)+GE_ROAD_SINK; if(Math.abs(y-p[k*3+2])>.005){ p[k*3+2]=y; rd++; } } } if(rd) G.roadMesh(); }
     tm.rocksRoads=performance.now()-t0-tm.tex-tm.plants;
     /* the baked ground, the box only; water and shore only if there is water near */
     const mb=G.macBox; G.macBox=mb?[Math.min(mb[0],bx0),Math.min(mb[1],bz0),Math.max(mb[2],bx1),Math.max(mb[3],bz1)]:[bx0,bz0,bx1,bz1];
-    let wet=false; for(let j=Math.max(0,j0-3);j<=Math.min(N-1,j1+3)&&!wet;j++) for(let i=Math.max(0,i0-3);i<=Math.min(N-1,i1+3);i++){ const c=j*N+i; if((G.baseWater&&G.OC[c])||(G.WD&&G.WD[c*4]>.01)){ wet=true; break; } }
+    let wet=false; for(let j=Math.max(0,j0-3);j<=Math.min(N-1,j1+3)&&!wet;j++) for(let i=Math.max(0,i0-3);i<=Math.min(N-1,i1+3);i++){ const c=j*N+i; if((this.R.water.seaBase&&G.OC[c])||(G.WD&&G.WD[c*4]>.01)){ wet=true; break; } }
     if(wet){ G.wake(); G.dShore=true; }
     G.shDirty=true; G.bkDirty=true; G.terrainVer=(G.terrainVer||0)+1; this.stat.changes++;
     if(G.events) G.events.emit('terrainChanged',{x0:bx0,z0:bz0,x1:bx1,z1:bz1});
     const ms=performance.now()-t0; tm.total=ms; return {cells:w*h,box:[bx0,bz0,bx1,bz1],plantsRemoved:pRm,plantsMoved:pMv,rocks:rk,roadPoints:rd,water:wet,ms:+ms.toFixed(2),parts:Object.fromEntries(Object.entries(tm).map(([k,v])=>[k,+v.toFixed(2)]))}; }
   /* ---------- an explosion ---------- */
-  crater(x,z,r,o={}){ const G=this.G, P=this.P(); if(!G.H||!G.HW) return null; if(P.destruct===false&&!o.force) return {off:'Destructible terrain is off (setting)'};
-    const t0=performance.now(), N=GE_N, S=G.S, cell=S/N; x=+x; z=+z; if(!isFinite(x)||!isFinite(z)) return null;
+  crater(x,z,r,o={}){ const G=this.G, P=this.P(); if(!G.H||!this.R.terrain.heights) return null; if(P.destruct===false&&!o.force) return {off:'Destructible terrain is off (setting)'};
+    const t0=performance.now(), N=GE_N, S=this.R.terrain.size, cell=S/N; x=+x; z=+z; if(!isFinite(x)||!isFinite(z)) return null;
     r=Math.max(cell*1.2,+(r??P.craterSize??10)||10); const depth=o.depth??r*(P.craterDepth??.45), rim=o.rim??r*(P.craterRim??.12), out=1.8, R2=r*out*1.2, H=G.H, ci=(x/S+.5)*N-.5, cj=(z/S+.5)*N-.5, Rc=R2/cell, sd=o.seed??(Math.abs(Math.round(x*3.1+z*7.3))%997);
     const mat=(o.ground??P.craterGround)==='Keep the ground'?-1:Math.max(0,GE_MATS.indexOf(o.ground??P.craterGround??'Dirt / mud')); this.snapTake();
     let cells=0; for(let j=Math.max(2,Math.floor(cj-Rc));j<=Math.min(N-3,Math.ceil(cj+Rc));j++) for(let i=Math.max(2,Math.floor(ci-Rc));i<=Math.min(N-3,Math.ceil(ci+Rc));i++){
@@ -7746,29 +7869,29 @@ class DestructSystem extends PESystem { static key='destruct'; static needs=[];
     this.stat.parts={edit:+tEdit.toFixed(2),...(ch?ch.parts:{}),debris:+tDeb.toFixed(2)};
     return {x,z,r:+r.toFixed(2),depth:+depth.toFixed(2),rim:+rim.toFixed(2),cells,ms:+ms.toFixed(2),...(ch?{plantsRemoved:ch.plantsRemoved,plantsMoved:ch.plantsMoved,rocks:ch.rocks,roadPoints:ch.roadPoints,water:ch.water,parts:this.stat.parts}:{})}; }
   /* a shovel: a small lowering, no rim, a couple of clods */
-  dig(x,z,o={}){ const P=this.P(), cell=this.G.S/GE_N; return this.crater(x,z,Math.max(cell*1.2,P.digSize??4),{depth:P.digDepth??.6,rim:0,wobble:.1,debris:o.replay?0:2,kind:'d',matR:.7,plantR:.9,...o}); }
+  dig(x,z,o={}){ const P=this.P(), cell=this.R.terrain.size/GE_N; return this.crater(x,z,Math.max(cell*1.2,P.digSize??4),{depth:P.digDepth??.6,rim:0,wobble:.1,debris:o.replay?0:2,kind:'d',matR:.7,plantR:.9,...o}); }
   /* ---------- debris through the physics ---------- */
   debris(x,z,r,mat,n,force){ const G=this.G, P=this.P(); if(!G.balls) G.balls=[]; const m=mat>0?mat:Math.max(0,GE_MATS.indexOf('Rock')), pal=(typeof GE_PAL!=='undefined'&&GE_PAL[m])||[110,100,90], k=Math.sqrt(r/8)*force;
     for(let q=0;q<n;q++){ const a=Math.random()*6.2832, el=.55+Math.random()*.75, sp=(5+Math.random()*6)*k, dir=[Math.cos(a)*Math.cos(el),Math.sin(el),Math.sin(a)*Math.cos(el)], s=clamp(r*(.035+.05*Math.random()),.12,1.4);
       const hs=[s*(.7+.6*Math.random()),s*(.45+.4*Math.random()),s*(.7+.6*Math.random())], rr=(hs[0]+hs[1]+hs[2])/3, sx=x+dir[0]*r*.25, sz=z+dir[2]*r*.25, sh=.75+.4*Math.random();
-      G.balls.push({p:[sx,G.hAt(sx,sz)+rr+.4,sz],v:[dir[0]*sp,dir[1]*sp,dir[2]*sp],w:[(Math.random()-.5)*12,(Math.random()-.5)*12,(Math.random()-.5)*12],q:[0,0,0,1],R:new Float32Array([1,0,0,0,1,0,0,0,1]),
-        r:rr,m:RP.massOf(2000,8*hs[0]*hs[1]*hs[2]),col:[pal[0]/255*sh,pal[1]/255*sh,pal[2]/255*sh,m+.05],air:true,debris:true,hs,born:G.time||0}); }
+      G.balls.push({p:[sx,this.R.terrain.heightAt(sx,sz)+rr+.4,sz],v:[dir[0]*sp,dir[1]*sp,dir[2]*sp],w:[(Math.random()-.5)*12,(Math.random()-.5)*12,(Math.random()-.5)*12],q:[0,0,0,1],R:new Float32Array([1,0,0,0,1,0,0,0,1]),
+        r:rr,m:RP.massOf(2000,8*hs[0]*hs[1]*hs[2]),col:[pal[0]/255*sh,pal[1]/255*sh,pal[2]/255*sh,m+.05],air:true,debris:true,hs,born:this.R.core.time||0}); }
     let nd=G.balls.filter(b=>b.debris).length; while(nd>GP_DEBRIS_MAX){ G.balls.splice(G.balls.findIndex(b=>b.debris),1); nd--; } }
   tick(dt,P){ const G=this.G;
     /* a new world: the old changes no longer apply; kept changes are made again for this world */
-    if(G.genN!==this.genN&&!G.genJob&&G.H&&G.HW){ this.genN=G.genN; this.snap=null; this.ops=[]; G.terrainClear=[]; if(G.balls) G.balls=G.balls.filter(b=>!b.debris);
+    if(G.genN!==this.genN&&!G.genJob&&G.H&&this.R.terrain.heights){ this.genN=G.genN; this.snap=null; this.ops=[]; G.terrainClear=[]; if(G.balls) G.balls=G.balls.filter(b=>!b.debris);
       if(P.destructKeep===GE_DESTRUCT_KEEP[1]){ const L=this.load(); for(const op of L) this.crater(op.x,op.z,op.r,{depth:op.d,rim:op.m,replay:true,force:true,kind:op.k,...(op.k==='d'?{wobble:.1,matR:.7,plantR:.9}:{})}); this.ops=L; } }
     const A=G.balls; if(!A||!A.length) return; const life=P.debrisLife??15;
-    for(let i=A.length-1;i>=0;i--){ const b=A[i]; if(!b.debris) continue; if(life>0&&(G.time||0)-b.born>life){ A.splice(i,1); continue; }
-      if(b.p[1]-b.r<G.hAt(b.p[0],b.p[2])+.08){ const kk=Math.exp(-4*dt); b.v[0]*=kk; b.v[2]*=kk; } } }   /* a chunk is not a ball: on the ground it stops instead of rolling on */
+    for(let i=A.length-1;i>=0;i--){ const b=A[i]; if(!b.debris) continue; if(life>0&&(this.R.core.time||0)-b.born>life){ A.splice(i,1); continue; }
+      if(b.p[1]-b.r<this.R.terrain.heightAt(b.p[0],b.p[2])+.08){ const kk=Math.exp(-4*dt); b.v[0]*=kk; b.v[2]*=kk; } } }   /* a chunk is not a ball: on the ground it stops instead of rolling on */
   /* ---------- keep / restore ---------- */
   key(){ return 'pe_destruct|'+(this.G.genSig||''); }
   save(){ const P=this.P(); if(P.destructKeep!==GE_DESTRUCT_KEEP[1]) return; try{ localStorage.setItem(this.key(),JSON.stringify(this.ops.slice(-200))); }catch(e){} }
   load(){ try{ const v=JSON.parse(localStorage.getItem(this.key())||'[]'); return Array.isArray(v)?v.filter(o=>o&&isFinite(o.x)&&isFinite(o.z)&&isFinite(o.r)):[]; }catch(e){ return []; } }
   restore(){ const G=this.G, s=this.snap, P=this.P(); try{ localStorage.removeItem(this.key()); }catch(e){} this.ops=[]; G.terrainClear=[]; if(G.balls) G.balls=G.balls.filter(b=>!b.debris); if(!s) return {restored:false,why:'nothing was changed'};
     G.H.set(s.H); G.ID.set(s.ID); G.PL.set(s.PL); G.PL2.set(s.PL2); if(s.BIO&&G.BIO) G.BIO.set(s.BIO); (G.roads||[]).forEach((r,i)=>{ if(s.roads[i]&&s.roads[i].length===r.pts.length) r.pts.set?r.pts.set(s.roads[i]):s.roads[i].forEach((v,k)=>r.pts[k]=v); });
-    this.snap=null; G.composeT(P); G.dPl=true; G.dScatter=G.time+.1; if(G.roads&&G.roads.length) G.roadMesh(); if(typeof Rocks!=='undefined') Rocks.sig=''; G.terrainVer=(G.terrainVer||0)+1;
-    if(G.events) G.events.emit('terrainChanged',{x0:-G.S/2,z0:-G.S/2,x1:G.S/2,z1:G.S/2}); return {restored:true}; }
+    this.snap=null; G.composeT(P); G.dPl=true; G.dScatter=this.R.core.time+.1; if(G.roads&&G.roads.length) G.roadMesh(); if(typeof Rocks!=='undefined') Rocks.sig=''; G.terrainVer=(G.terrainVer||0)+1;
+    if(G.events) G.events.emit('terrainChanged',{x0:-this.R.terrain.size/2,z0:-this.R.terrain.size/2,x1:this.R.terrain.size/2,z1:this.R.terrain.size/2}); return {restored:true}; }
   report(){ const s=this.stat; return {...s,avgMs:s.craters+s.digs?+(s.ms/(s.craters+s.digs)).toFixed(2):0,debris:(this.G.balls||[]).filter(b=>b.debris).length,kept:this.ops.length,terrainVer:this.G.terrainVer,holes:typeof Holes!=='undefined'?Holes.report():'none'}; }
   line(){ const s=this.stat, n=s.craters+s.digs; return n?`destructible ground: ${s.craters} craters, ${s.digs} digs · ${(s.ms/n).toFixed(1)} ms each (most ${s.maxMs} ms) · ${(this.G.balls||[]).filter(b=>b.debris).length} debris flying · ${this.ops.length} changes kept`:'destructible ground: no craters yet'; }
 }
@@ -7861,7 +7984,7 @@ function geHoleDraw(P,U,X,depth,stride){ if(typeof Holes!=='undefined') Holes.dr
 /* static rock merge: true cuts this triangle (inside a cave, or inside another rock) */
 function geRockClip(r,pos,a,b,c){ return typeof Holes!=='undefined'&&Holes.rockClip(r,pos,a,b,c); }
 
-class HoleSystem extends PESystem { static key='holes'; static needs=[];
+class HoleSystem extends PESystem { static key='holes'; static needs=['terrain','water'];
   constructor(){ super('terrain.holes',{label:'Holes and caves: openings in the ground, cave tubes, collision, rock clipping',file:'terrain/holes.js',groups:['Holes']});
     this.shapes=[]; this.mask=null; this.tex=null; this.cv=new Float32Array(GE_HOLE_SEGS*4); this.cvN=0; this.genN=undefined; this.stat={maskMs:0,meshMs:0,holeTexels:0,rockCut:0,rockOverlapCut:0,calls:0}; this.ver=0; this._g=[0,0,0]; this.rkSig=''; }
   get n(){ return this.shapes.length; }
@@ -7879,7 +8002,7 @@ class HoleSystem extends PESystem { static key='holes'; static needs=[];
     if(G.events) G.events.on('terrainChanged',e=>{ if(!S.shapes.length||S.busy) return; const d=e.data||e; if(S.shapes.some(s=>s.box[0]<d.x1&&s.box[2]>d.x0&&s.box[1]<d.z1&&s.box[3]>d.z0)) S.maskBox(d.x0,d.z0,d.x1,d.z1); });
     Predator.step('terrain.holes','openings: a new world clears them; collidable rocks are not felt inside a cave',function(dt,t,P){ S.tick(P); },26); }
   tick(P){ const G=this.G;
-    if(G.genN!==this.genN&&!G.genJob&&G.HW){ this.genN=G.genN; if(this.shapes.length) this.clear(true); }
+    if(G.genN!==this.genN&&!G.genJob&&this.R.terrain.heights){ this.genN=G.genN; if(this.shapes.length) this.clear(true); }
     /* rocks: rebuilt when the overlap setting changes; their collision is skipped inside a cave */
     const rs=(P.rockOverlap||GE_ROCK_OVERLAP[1])+'|'+(P.rockCaveClip!==false)+'|'+this.ver; if(rs!==this.rkSig){ const first=!this.rkSig; this.rkSig=rs; if(!first&&typeof Rocks!=='undefined') Rocks.sig=''; }
     if(typeof Rocks!=='undefined'&&!Rocks._holeWrap&&Rocks.collideSphere){ const f=Rocks.collideSphere.bind(Rocks), S=this; Rocks._holeWrap=true; Rocks.collideSphere=function(x,y,z,rad,N){ return S.inCave(x,y,z)?0:f(x,y,z,rad,N); }; } }
@@ -7889,23 +8012,23 @@ class HoleSystem extends PESystem { static key='holes'; static needs=[];
   sd(x,y,z){ let d=1e9; for(const s of this.shapes){ const B=s.box; if(x<B[0]-2||x>B[2]+2||z<B[1]-2||z>B[3]+2||y<B[4]-2||y>B[5]+2) continue; const e=this.sdShape(s,x,y,z); if(e<d) d=e; } return d; }
   grad(x,y,z,o){ const e=.05; o[0]=this.sd(x+e,y,z)-this.sd(x-e,y,z); o[1]=this.sd(x,y+e,z)-this.sd(x,y-e,z); o[2]=this.sd(x,y,z+e)-this.sd(x,y,z-e); const l=Math.hypot(o[0],o[1],o[2])||1; o[0]/=l; o[1]/=l; o[2]/=l; return o; }
   /* the ground's height as the terrain mesh draws it (the same triangles as GE_HOLE_HT) */
-  meshH(x,z){ const N=GE_N, H=this.G.HW, u=(x/this.G.S+.5)*N-.5, v=(z/this.G.S+.5)*N-.5, i=clamp(Math.floor(u),0,N-2), j=clamp(Math.floor(v),0,N-2), fx=clamp(u-i,0,1), fy=clamp(v-j,0,1), a=H[j*N+i], b=H[j*N+i+1], c=H[(j+1)*N+i], d=H[(j+1)*N+i+1];
+  meshH(x,z){ const N=GE_N, H=this.R.terrain.heights, u=(x/this.R.terrain.size+.5)*N-.5, v=(z/this.R.terrain.size+.5)*N-.5, i=clamp(Math.floor(u),0,N-2), j=clamp(Math.floor(v),0,N-2), fx=clamp(u-i,0,1), fy=clamp(v-j,0,1), a=H[j*N+i], b=H[j*N+i+1], c=H[(j+1)*N+i], d=H[(j+1)*N+i+1];
     return fx>fy?a+(b-a)*fx+(d-b)*fy:a+(d-c)*fx+(c-a)*fy; }
-  maskAt(x,z){ const M=this.mask; if(!M) return 0; const S=this.G.S, R=GE_HOLE_RES, i=clamp(Math.floor((x/S+.5)*R),0,R-1), j=clamp(Math.floor((z/S+.5)*R),0,R-1); return M[j*R+i]; }
+  maskAt(x,z){ const M=this.mask; if(!M) return 0; const S=this.R.terrain.size, R=GE_HOLE_RES, i=clamp(Math.floor((x/S+.5)*R),0,R-1), j=clamp(Math.floor((z/S+.5)*R),0,R-1); return M[j*R+i]; }
   /* a point in the open space of a cave or shaft (under the ground or in a hole) */
-  inCave(x,y,z){ if(!this.on()) return false; const d=this.sd(x,y,z); if(d>=0) return false; return this.maskAt(x,z)>127||y<this.G.hAt(x,z)+.5; }
+  inCave(x,y,z){ if(!this.on()) return false; const d=this.sd(x,y,z); if(d>=0) return false; return this.maskAt(x,z)>127||y<this.R.terrain.heightAt(x,z)+.5; }
   /* ---------- collision ---------- */
   /* the ground for a sphere at (x,y,z): none inside a hole or a cave (the tube's wall holds it), else the height map's */
   ground(x,y,z,h){ if(!this.shapes.length||this.P().holes===false) return h; if(this.maskAt(x,z)>127) return -1e9; return y<h+.5&&this.sd(x,y,z)<0?-1e9:h; }
   /* keep a sphere inside a tube wherever the tube's wall is under the ground; returns how far it went in and the way out in N */
   collideSphere(x,y,z,rad,N){ if(!this.on()) return 0; const d=this.sd(x,y,z); if(d<=-rad||d>rad*2) return 0; const G=this.G;
-    if(d>=0&&!(this.maskAt(x,z)>127||y<G.hAt(x,z))) return 0;   /* outside the tube: in the open air (or in solid ground, which the height map handles) */
-    const g=this.grad(x,y,z,this._g), wx=x-g[0]*d, wy=y-g[1]*d, wz=z-g[2]*d; if(wy>G.hAt(wx,wz)+(this.P().holeLip??.15)) return 0;   /* that part of the wall is above the ground: cut away */
+    if(d>=0&&!(this.maskAt(x,z)>127||y<this.R.terrain.heightAt(x,z))) return 0;   /* outside the tube: in the open air (or in solid ground, which the height map handles) */
+    const g=this.grad(x,y,z,this._g), wx=x-g[0]*d, wy=y-g[1]*d, wz=z-g[2]*d; if(wy>this.R.terrain.heightAt(wx,wz)+(this.P().holeLip??.15)) return 0;   /* that part of the wall is above the ground: cut away */
     N[0]=-g[0]; N[1]=-g[1]; N[2]=-g[2]; return d+rad; }
   /* ---------- shapes ---------- */
   boxOf(pts){ const B=[1e9,1e9,1e9,-1e9,-1e9,-1e9]; for(const p of pts){ B[0]=Math.min(B[0],p.x-p.r); B[1]=Math.min(B[1],p.z-p.r); B[2]=Math.max(B[2],p.x+p.r); B[3]=Math.max(B[3],p.z+p.r); B[4]=Math.min(B[4],p.y-p.r); B[5]=Math.max(B[5],p.y+p.r); }
     return [B[0],B[1],B[2],B[3],B[4],B[5]]; }
-  add(kind,pts,o={}){ const G=this.G; if(!G.HW) return null; const s={kind,pts,box:this.boxOf(pts),seed:this.shapes.length*7+3}; this.shapes.push(s); while(this.shapes.length>32){ const old=this.shapes.shift(); if(old.mesh) this.free(old.mesh); }
+  add(kind,pts,o={}){ const G=this.G; if(!this.R.terrain.heights) return null; const s={kind,pts,box:this.boxOf(pts),seed:this.shapes.length*7+3}; this.shapes.push(s); while(this.shapes.length>32){ const old=this.shapes.shift(); if(old.mesh) this.free(old.mesh); }
     const t0=performance.now(); s.mesh=this.tube(s); this.stat.meshMs=+(performance.now()-t0).toFixed(2); this.packCv(); this.ver++;
     const B=s.box; this.busy=true; try{ this.maskBox(B[0]-2,B[1]-2,B[2]+2,B[3]+2,true);
       if(o.clear!==false&&G.terrainChanged){ const c=o.clear||{x:pts[0].x,z:pts[0].z,r:pts[0].r*1.6}; G.terrainClear=G.terrainClear||[]; G.terrainClear.push(c); G.terrainChanged(B[0]-2,B[1]-2,B[2]+2,B[3]+2,{clear:c}); } }
@@ -7925,14 +8048,14 @@ class HoleSystem extends PESystem { static key='holes'; static needs=[];
   upload(i0,j0,w,h){ if(!this.tex) return; const R=GE_HOLE_RES, sub=new Uint8Array(w*h); for(let j=0;j<h;j++) sub.set(this.mask.subarray((j0+j)*R+i0,(j0+j)*R+i0+w),j*w);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,this.tex); gl.pixelStorei(gl.UNPACK_ALIGNMENT,1); gl.texSubImage2D(gl.TEXTURE_2D,0,i0,j0,w,h,gl.RED,gl.UNSIGNED_BYTE,sub); gl.pixelStorei(gl.UNPACK_ALIGNMENT,4); }
   /* a texel is a hole where the ground's surface lies inside a shape by more than the shrink; plants over a new hole are cleared */
-  maskBox(x0,z0,x1,z1,clearPlants){ const G=this.G; if(!G.HW) return; this.ensureTex(); const t0=performance.now(), S=G.S, R=GE_HOLE_RES, M=this.mask, tx=v=>(v/S+.5)*R;
+  maskBox(x0,z0,x1,z1,clearPlants){ const G=this.G; if(!this.R.terrain.heights) return; this.ensureTex(); const t0=performance.now(), S=this.R.terrain.size, R=GE_HOLE_RES, M=this.mask, tx=v=>(v/S+.5)*R;
     const i0=clamp(Math.floor(tx(x0)),0,R-1), i1=clamp(Math.ceil(tx(x1)),0,R-1), j0=clamp(Math.floor(tx(z0)),0,R-1), j1=clamp(Math.ceil(tx(z1)),0,R-1), shrink=.12, N=GE_N, cl=new Set();
     let cnt=0; for(let j=j0;j<=j1;j++) for(let i=i0;i<=i1;i++){ const x=((i+.5)/R-.5)*S, z=((j+.5)/R-.5)*S, h=this.meshH(x,z), v=this.sd(x,h,z)<-shrink?255:0, k=j*R+i; M[k]=v;
       if(v){ cnt++; if(clearPlants){ const ci=clamp(Math.round((x/S+.5)*N-.5),0,N-1), cj=clamp(Math.round((z/S+.5)*N-.5),0,N-1); for(let b=-1;b<=1;b++) for(let a=-1;a<=1;a++) cl.add(clamp(cj+b,0,N-1)*N+clamp(ci+a,0,N-1)); } } }
     if(clearPlants&&G.PL) for(const c of cl){ for(let k=0;k<4;k++) G.PL[c*4+k]=0; if(G.PL2){ G.PL2[c*4]=0; G.PL2[c*4+1]=0; } }
     this.upload(i0,j0,i1-i0+1,j1-j0+1); let tot=0; for(let k=0;k<M.length;k+=7) if(M[k]) tot++; this.stat.holeTexels=tot*7; this.stat.boxTexels=cnt; this.stat.maskMs=+(performance.now()-t0).toFixed(2); G.shDirty=true; }
   uniG0(){ const P=this.P(), dm=typeof DetailMesh!=='undefined'?DetailMesh.square():null, U=this._u||(this._u={uHole:{tex:null},uHoleS:0,uDP:new Float32Array(4)});
-    if(!this.tex) this.ensureTex(); U.uHole.tex=this.tex; U.uHoleS=1/(this.G.S||1); if(dm) U.uDP.set(dm); else U.uDP.fill(0); return U; }
+    if(!this.tex) this.ensureTex(); U.uHole.tex=this.tex; U.uHoleS=1/(this.R.terrain.size||1); if(dm) U.uDP.set(dm); else U.uDP.fill(0); return U; }
   /* ---------- the tube mesh ---------- */
   tube(s){ const p=s.pts, pos=[], nor=[], idx=[], NS=24, sd=s.seed, add=(x,y,z,nx,ny,nz)=>{ pos.push(x,y,z); nor.push(nx,ny,nz); }, rings=[];
     const sub=(a,b)=>[a.x-b.x,a.y-b.y,a.z-b.z], nrm=v=>{ const l=Math.hypot(v[0],v[1],v[2])||1; return [v[0]/l,v[1]/l,v[2]/l]; }, cr=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
@@ -7978,7 +8101,7 @@ class HoleSystem extends PESystem { static key='holes'; static needs=[];
         if(uAnime>0.){ vec3 W=geCelWhite(uSunC,uAmbS,uSunL); c=mix(c,geCelBands(c,max(W.r,max(W.g,W.b)),5.),uAnime); }
         o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`,GE_CAVE_VS)); }
   draw(P,U,X,depth){ if(!this.on()) return; const pr=this.prog(depth), G=this.G, lip=P.holeLip??.15;
-    geUse(pr,depth?{uVP:U.uVP,uT:G.T,uHoleS:1/G.S,uCvLip:lip,uBendR:0}:{...U,uHoleS:1/G.S,uCvLip:lip}); gl.disable(gl.CULL_FACE); let calls=0;
+    geUse(pr,depth?{uVP:U.uVP,uT:G.T,uHoleS:1/this.R.terrain.size,uCvLip:lip,uBendR:0}:{...U,uHoleS:1/this.R.terrain.size,uCvLip:lip}); gl.disable(gl.CULL_FACE); let calls=0;
     const pl=depth?null:FXR.planes(U.uVP);
     for(const s of this.shapes){ if(!s.mesh) continue; if(pl){ const B=s.box; let out=false; for(const q of pl){ const px=q[0]>0?B[2]:B[0], py=q[1]>0?B[5]:B[4], pz=q[2]>0?B[3]:B[1]; if(q[0]*px+q[1]*py+q[2]*pz+q[3]<0){ out=true; break; } } if(out) continue; }
       gl.bindVertexArray(s.mesh.vao); gl.drawElements(gl.TRIANGLES,s.mesh.n,gl.UNSIGNED_INT,0); calls++; }
@@ -7996,19 +8119,19 @@ class HoleSystem extends PESystem { static key='holes'; static needs=[];
     this.stat.rockCut=0; this.stat.rockOverlapCut=0; this.stat.rockPrepMs=+(performance.now()-t0).toFixed(1); this.stat.rockNear=live.filter(q=>q._nb||q._cv).length; return this._rp={key,ver:this.ver}; }
   rockClip(r,pos,a,b,c){ if(!this.rockPrep(r)||(!r._nb&&!r._cv)) return false; const A=a*3, B=b*3, C=c*3;
     if(r._nb) for(const o of r._nb){ const ins=q=>{ const dx=pos[q]-o.x, dy=pos[q+1]-o.cy, dz=pos[q+2]-o.z; return dx*dx+dy*dy+dz*dz<o._rin*o._rin; }; if(ins(A)&&ins(B)&&ins(C)){ this.stat.rockOverlapCut++; return true; } }
-    if(r._cv){ const G=this.G, ins=q=>{ const x=pos[q], y=pos[q+1], z=pos[q+2]; if(y>G.hAt(x,z)) return false; for(const s of r._cv) if(this.sdShape(s,x,y,z)<-.05) return true; return false; }; if(ins(A)&&ins(B)&&ins(C)){ this.stat.rockCut++; return true; } }
+    if(r._cv){ const G=this.G, ins=q=>{ const x=pos[q], y=pos[q+1], z=pos[q+2]; if(y>this.R.terrain.heightAt(x,z)) return false; for(const s of r._cv) if(this.sdShape(s,x,y,z)<-.05) return true; return false; }; if(ins(A)&&ins(B)&&ins(C)){ this.stat.rockCut++; return true; } }
     return false; }
   /* ---------- making openings ---------- */
-  slopeAt(x,z){ const G=this.G, e=2, a=(G.hAt(x+e,z)-G.hAt(x-e,z))/(2*e), b=(G.hAt(x,z+e)-G.hAt(x,z-e))/(2*e); return [a,b,Math.hypot(a,b)]; }
+  slopeAt(x,z){ const G=this.G, e=2, a=(this.R.terrain.heightAt(x+e,z)-this.R.terrain.heightAt(x-e,z))/(2*e), b=(this.R.terrain.heightAt(x,z+e)-this.R.terrain.heightAt(x,z-e))/(2*e); return [a,b,Math.hypot(a,b)]; }
   /* a cave: from the steepest hillside near (x,z), straight into the hill, gently down, ending in a wider chamber */
-  cave(x,z,o={}){ const G=this.G, P=this.P(); if(!G.HW) return null; if(P.holes===false) return {off:'Holes and caves are off (setting)'}; if(x==null||z==null||!isFinite(x)||!isFinite(z)){ const at=typeof Destruct!=='undefined'?Destruct.aim(12):{x:0,z:0}; if(!at) return null; x=at.x; z=at.z; }
-    const t0=performance.now(), r=Math.max(1.2,+(o.r??P.caveR??3.2)||3.2), len=o.len??P.caveLen??30, sea=G.baseWater?0:-1e9, Hh=G.S*.5-r*4-len;
-    const wet=(px,pz)=>G.waterAt&&G.waterAt(px,pz)>G.hAt(px,pz)+.03; let best=null; for(let rad=0;rad<=90&&!(best&&best.s>.5&&best.s<1.05);rad+=6){ const nk=rad?Math.max(8,Math.round(rad/2)):1; for(let k=0;k<nk;k++){ const a=k/nk*6.2832, px=x+Math.cos(a)*rad, pz=z+Math.sin(a)*rad;
-        if(Math.abs(px)>Hh||Math.abs(pz)>Hh) continue; const h=G.hAt(px,pz); if(h<sea+r+1.5) continue; const [gx,gz,s]=this.slopeAt(px,pz); if(s<.3||s>1.4) continue;   /* 17 to 55 degrees: on a cliff the opening would be a sliver of the height map */
+  cave(x,z,o={}){ const G=this.G, P=this.P(); if(!this.R.terrain.heights) return null; if(P.holes===false) return {off:'Holes and caves are off (setting)'}; if(x==null||z==null||!isFinite(x)||!isFinite(z)){ const at=typeof Destruct!=='undefined'?Destruct.aim(12):{x:0,z:0}; if(!at) return null; x=at.x; z=at.z; }
+    const t0=performance.now(), r=Math.max(1.2,+(o.r??P.caveR??3.2)||3.2), len=o.len??P.caveLen??30, sea=this.R.water.seaBase?0:-1e9, Hh=this.R.terrain.size*.5-r*4-len;
+    const wet=(px,pz)=>G.waterAt&&G.waterAt(px,pz)>this.R.terrain.heightAt(px,pz)+.03; let best=null; for(let rad=0;rad<=90&&!(best&&best.s>.5&&best.s<1.05);rad+=6){ const nk=rad?Math.max(8,Math.round(rad/2)):1; for(let k=0;k<nk;k++){ const a=k/nk*6.2832, px=x+Math.cos(a)*rad, pz=z+Math.sin(a)*rad;
+        if(Math.abs(px)>Hh||Math.abs(pz)>Hh) continue; const h=this.R.terrain.heightAt(px,pz); if(h<sea+r+1.5) continue; const [gx,gz,s]=this.slopeAt(px,pz); if(s<.3||s>1.4) continue;   /* 17 to 55 degrees: on a cliff the opening would be a sliver of the height map */
         const ux=gx/s, uz=gz/s; if(wet(px,pz)||wet(px-ux*r*2.5,pz-uz*r*2.5)||wet(px-ux*r*5,pz-uz*r*5)||wet(px+ux*len*.5,pz+uz*len*.5)) continue;   /* not into a river bank or a lake shore */
-        const ahead=G.hAt(px+ux*len*.6,pz+uz*len*.6)-h, sc=1-Math.abs(s-.75)+Math.min(ahead/len,1)*.6-rad*.002; if(!best||sc>best.sc) best={x:px,z:pz,ux,uz,s,sc,h}; } }
+        const ahead=this.R.terrain.heightAt(px+ux*len*.6,pz+uz*len*.6)-h, sc=1-Math.abs(s-.75)+Math.min(ahead/len,1)*.6-rad*.002; if(!best||sc>best.sc) best={x:px,z:pz,ux,uz,s,sc,h}; } }
     if(!best) return {made:false,why:'no dry hillside steep enough within 90 m (slope over about 17 degrees, above the sea, away from water)'};
-    const {ux,uz}=best, px=-uz, pz=ux, ey=best.h+r*.3, wig=(gpHash3(best.x,best.z,5)-.5)*len*.25, floorMin=(G.baseWater?0:-1e9)+.6;
+    const {ux,uz}=best, px=-uz, pz=ux, ey=best.h+r*.3, wig=(gpHash3(best.x,best.z,5)-.5)*len*.25, floorMin=(this.R.water.seaBase?0:-1e9)+.6;
     const pt=(f,side,dy,rr)=>({x:best.x+ux*len*f+px*side,z:best.z+uz*len*f+pz*side,y:Math.max(ey-dy,floorMin+rr),r:rr});
     const pts=[pt(-r*1.4/len,0,0,r),pt(0,0,0,r),pt(.35,wig*.5,len*.04,r*.95),pt(.7,wig,len*.08,r*1.05),pt(1,wig*.6,len*.1,r*1.75)];
     const s=this.add('cave',pts,{clear:{x:best.x,z:best.z,r:r*1.9}}); if(!s) return null;
@@ -8016,7 +8139,7 @@ class HoleSystem extends PESystem { static key='holes'; static needs=[];
       tris:s.mesh.tris,holeTexels:this.stat.boxTexels,ms:+(performance.now()-t0).toFixed(1),maskMs:this.stat.maskMs,meshMs:this.stat.meshMs}; }
   /* a punch-through crater: an upright shaft under the crater's floor, with a rounded bottom */
   punch(x,z,r,o={}){ const G=this.G, P=this.P(); if(P.holes===false) return null; const rr=Math.max(1,r*(P.punchR??.45)), dep=o.punchDepth??P.punchDepth??12; let lo=1e9, hi=-1e9;
-    for(let k=0;k<12;k++){ const a=k/12*6.2832, h=G.hAt(x+Math.cos(a)*rr,z+Math.sin(a)*rr); lo=Math.min(lo,h); hi=Math.max(hi,h); } lo=Math.min(lo,G.hAt(x,z)); hi=Math.max(hi,G.hAt(x,z));
+    for(let k=0;k<12;k++){ const a=k/12*6.2832, h=this.R.terrain.heightAt(x+Math.cos(a)*rr,z+Math.sin(a)*rr); lo=Math.min(lo,h); hi=Math.max(hi,h); } lo=Math.min(lo,this.R.terrain.heightAt(x,z)); hi=Math.max(hi,this.R.terrain.heightAt(x,z));
     const s=this.add('shaft',[{x,y:hi+rr+1,z,r:rr},{x,y:lo-dep,z,r:rr}],{clear:false}); return s?{shaft:true,r:+rr.toFixed(2),depth:dep,tris:s.mesh.tris,holeTexels:this.stat.boxTexels,maskMs:this.stat.maskMs}:null; }
   report(){ return {on:this.P().holes!==false,caves:this.shapes.filter(s=>s.kind==='cave').length,shafts:this.shapes.filter(s=>s.kind==='shaft').length,holeTexels:this.stat.holeTexels,maskRes:GE_HOLE_RES,
     shaderPoints:this.cvN,tris:this.shapes.reduce((a,s)=>a+(s.mesh?s.mesh.tris:0),0),calls:this.stat.calls,maskMs:this.stat.maskMs,meshMs:this.stat.meshMs,rockTrisCutInCaves:this.stat.rockCut,rockTrisCutOverlap:this.stat.rockOverlapCut,rocksNearCaveOrOverlap:this.stat.rockNear||0,rockPrepMs:this.stat.rockPrepMs||0}; }
@@ -8086,7 +8209,7 @@ const GE_INT_FS=()=>GE_HEAD+`in vec3 vP; in vec3 vN; in float vM; layout(locatio
     if(uAnime>0.){ vec3 W=geCelWhite(uSunC,uAmbS,uSunL); c=mix(c,geCelBands(c,max(W.r,max(W.g,W.b)),5.),uAnime); }
     geEm(geFog(em*uExp,V,dist)-geFog(vec3(0.),V,dist),m==6?1.:0.);
     o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`;
-class InteriorSystem extends PESystem { static key='interiors'; static needs=[];
+class InteriorSystem extends PESystem { static key='interiors'; static needs=['terrain'];
   constructor(){ super('world.interiors',{label:'Interiors: rooms with doorways, portal culling, interior light',file:'interiors/ge_interiors.js',groups:['Interiors']});
     this.rooms=[]; this.colN=0; this.prg=null; this.prgD=null; this.failed=''; this.wrapped=false; this.st=this.fresh(); this.k=0; this.cam=null; this.walk=null; this.stat={placed:0}; this.hist=[]; }
   fresh(){ return {room:null,mode:'outside',portal:null,rect:null,cull:false,skipped:0,innerDrawn:0,innerCulled:0,calls:0}; }
@@ -8108,7 +8231,7 @@ class InteriorSystem extends PESystem { static key='interiors'; static needs=[];
     if(a==null||a===''){ if(!this.rooms.length&&G.eye&&G.cam){ const f=G.cam.f, l=Math.hypot(f[0],f[2])||1; return this.place(G.eye[0]+f[0]/l*12,G.eye[2]+f[2]/l*12,Math.atan2(-f[0],-f[2])*180/Math.PI); } return this.report(); }
     return this.place(+a,+b,c==null?0:+c); }
   /* a room: boxes in its own frame (x across, z from back to the door, y up from the floor), turned by yaw and moved to x, z */
-  place(x,z,yawDeg=0){ const G=this.G, P=this.P(); if(!G.HW) return 'no world yet'; if(!Number.isFinite(x)||!Number.isFinite(z)) return 'interior x z [yaw]';
+  place(x,z,yawDeg=0){ const G=this.G, P=this.P(); if(!this.R.terrain.heights) return 'no world yet'; if(!Number.isFinite(x)||!Number.isFinite(z)) return 'interior x z [yaw]';
     const W=P.intW??6, Dp=P.intD??5, Hh=P.intH??2.8, t=.25, dw=1.1, dh=2.15, yaw=yawDeg*Math.PI/180, r={id:this.rooms.length+1,x,z,yaw,W,D:Dp,H:Hh,t,dw,dh,dx:-W*.18,y:0,ver:0,vao:null};
     const R0=Math.hypot(W,Dp)*.5+t+1;
     if(P.intLevel!==false&&typeof G.pad==='function'){ const n0=(G.pads||[]).length, pd=G.pad(P,x,z,R0); if(pd&&G.pads&&G.pads.length>n0) G.pads.splice(G.pads.indexOf(pd),1);   /* levelled, but kept out of the props map (no house on it) */
@@ -8116,7 +8239,7 @@ class InteriorSystem extends PESystem { static key='interiors'; static needs=[];
     G.terrainClear=G.terrainClear||[]; G.terrainClear.push({x,z,r:R0}); if(typeof Rocks!=='undefined') Rocks.sig='';   /* no rocks inside */
     r.floorT=performance.now()+400; r.floorN=0; this.rooms.push(r); this.floor(r); this.build(r); return {room:r.id,at:[+x.toFixed(1),+r.y.toFixed(2),+z.toFixed(1)],yaw:yawDeg,size:[W,Dp,Hh],door:'on the +z side (local), '+dw+' x '+dh+' m'}; }
   /* the floor sits just above the highest ground under the room (checked again once the levelled ground has settled) */
-  floor(r){ const G=this.G; let hi=-1e9; for(let i=-2;i<=2;i++) for(let j=-2;j<=2;j++){ const w=this.toW(r,i/2*(r.W/2+r.t),j/2*(r.D/2+r.t)); hi=Math.max(hi,G.hAt(w[0],w[2])); } const y=hi+.12, ch=Math.abs(y-r.y)>.02; r.y=y; return ch; }
+  floor(r){ const G=this.G; let hi=-1e9; for(let i=-2;i<=2;i++) for(let j=-2;j<=2;j++){ const w=this.toW(r,i/2*(r.W/2+r.t),j/2*(r.D/2+r.t)); hi=Math.max(hi,this.R.terrain.heightAt(w[0],w[2])); } const y=hi+.12, ch=Math.abs(y-r.y)>.02; r.y=y; return ch; }
   toW(r,lx,lz,ly=0){ const c=Math.cos(r.yaw), s=Math.sin(r.yaw); return [r.x+c*lx+s*lz,r.y+ly,r.z-s*lx+c*lz]; }
   toL(r,x,y,z){ const c=Math.cos(r.yaw), s=Math.sin(r.yaw), dx=x-r.x, dz=z-r.z; return [c*dx-s*dz,y-r.y,s*dx+c*dz]; }
   boxes(r){ const {W,D,H,t,dw,dh,dx}=r, w=W/2, d=D/2, B=[], add=(a,b,kind,col=true)=>B.push({a,b,kind,col});
@@ -8271,7 +8394,7 @@ const GE_DETAIL_VS=`#version 300 es
     float h=f.x>f.y?a+(bb-a)*f.x+(d-bb)*f.y:a+(d-c)*f.x+(c-a)*f.y;   /* the terrain mesh's own triangle (diagonal from (i,j) to (i+1,j+1)) */
     float e=float(min(min(g.x,M-g.x),min(g.y,M-g.y)))*uDO.z, w=smoothstep(0.,uDK.y,e);
     h+=texture(uDet,xz/uS+.5).r*uDK.x*w; vP=vec3(xz.x,h,xz.y); gl_Position=uVP*vec4(geBend(vP),1.); }`;
-class DetailMeshSystem extends PESystem { static key='detailmesh'; static needs=[];
+class DetailMeshSystem extends PESystem { static key='detailmesh'; static needs=['terrain','water'];
   constructor(){ super('terrain.detailmesh',{label:'Near-camera detail mesh: the fine relief as geometry',file:'terrain/detail_mesh.js',groups:['TerrainDetail']});
     this.tex=null; this.D=null; this.n=0; this.sq=null; this.grid=null; this.stat={bakes:0,bakeMs:0,range:[0,0],tris:0,calls:0,size:0}; }
   P(){ return state.game_engine.fx; }
@@ -8283,18 +8406,18 @@ class DetailMeshSystem extends PESystem { static key='detailmesh'; static needs=
     Predator.step('terrain.detailmesh','detail mesh: the square round the camera',function(dt,t,P){ S.place(P); },27); }
   /* the detail height from the erosion's fine height map: what the 256 grid does not hold */
   capture(rel,P){ const t0=performance.now(), G=this.G, n=rel.n, hi=rel.hi, low=rel.low, N=GE_N; if(!hi||!low||hi.length!==n*n) return;
-    const RD=G.RD, HW=G.HW, bw=G.baseWater, bh=P.beachH??2, Mk=new Float32Array(N*N); for(let c=0;c<N*N;c++) Mk[c]=(RD?geSS(1.1,2.6,RD[c]):1)*(bw&&HW?geSS(bh+1.5,bh+8,HW[c]):1);
+    const RD=G.RD, HW=this.R.terrain.heights, bw=this.R.water.seaBase, bh=P.beachH??2, Mk=new Float32Array(N*N); for(let c=0;c<N*N;c++) Mk[c]=(RD?geSS(1.1,2.6,RD[c]):1)*(bw&&HW?geSS(bh+1.5,bh+8,HW[c]):1);
     const D=new Float32Array(n*n), bil=(A,u,v)=>{ const i=clamp(Math.floor(u),0,N-2), j=clamp(Math.floor(v),0,N-2), fx=clamp(u-i,0,1), fy=clamp(v-j,0,1), a=A[j*N+i], b=A[j*N+i+1], c=A[(j+1)*N+i], d=A[(j+1)*N+i+1]; return a+(b-a)*fx+(c-a)*fy+(a-b-c+d)*fx*fy; };
     let lo=0, hm=0; for(let y=0;y<n;y++){ const v=(y+.5)/n*N-.5; for(let x=0;x<n;x++){ const u=(x+.5)/n*N-.5, k=y*n+x, d=clamp((hi[k]-bil(low,u,v))*bil(Mk,u,v),-6,6); D[k]=d; if(d<lo) lo=d; if(d>hm) hm=d; } }
     gl.activeTexture(gl.TEXTURE0); if(!this.tex){ this.tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,this.tex); for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D,k,v); }
     gl.bindTexture(gl.TEXTURE_2D,this.tex); gl.texImage2D(gl.TEXTURE_2D,0,gl.R16F,n,n,0,gl.RED,gl.FLOAT,D); this.D=D; this.n=n;
     this.stat.bakes++; this.stat.bakeMs=Math.round(performance.now()-t0); this.stat.range=[+lo.toFixed(2),+hm.toFixed(2)]; }
   /* detail height at a world point (metres), for anything on the CPU that wants it */
-  dAt(x,z){ if(!this.D) return 0; const n=this.n, S=this.G.S, i=clamp(Math.round((x/S+.5)*n-.5),0,n-1), j=clamp(Math.round((z/S+.5)*n-.5),0,n-1); return this.D[j*n+i]; }
+  dAt(x,z){ if(!this.D) return 0; const n=this.n, S=this.R.terrain.size, i=clamp(Math.round((x/S+.5)*n-.5),0,n-1), j=clamp(Math.round((z/S+.5)*n-.5),0,n-1); return this.D[j*n+i]; }
   /* the square: K cells wide, snapped to every fourth grid point round the camera */
-  place(P){ if(!this.active||!this.G.eye){ this.sq=null; return; } const G=this.G, N=GE_N, S=G.S, cell=S/N, K=Math.max(4,Math.round((P.detailCells??12)/4)*4), sub=Math.max(2,Math.round(P.detailSub??8)), e=G.eye;
+  place(P){ if(!this.active||!this.G.eye){ this.sq=null; return; } const G=this.G, N=GE_N, S=this.R.terrain.size, cell=S/N, K=Math.max(4,Math.round((P.detailCells??12)/4)*4), sub=Math.max(2,Math.round(P.detailSub??8)), e=G.eye;
     const u=(e[0]/S+.5)*N-.5, v=(e[2]/S+.5)*N-.5, ci=clamp(Math.round(u/4)*4-K/2,4,N-5-K), cj=clamp(Math.round(v/4)*4-K/2,4,N-5-K), x0=((ci+.5)/N-.5)*S, z0=((cj+.5)/N-.5)*S, hs=K*cell*.5;
-    if(e[1]-G.hAt(e[0],e[2])>K*cell*1.5){ this.sq=null; return; }   /* high above the ground the detail cannot be seen: no patch */
+    if(e[1]-this.R.terrain.heightAt(e[0],e[2])>K*cell*1.5){ this.sq=null; return; }   /* high above the ground the detail cannot be seen: no patch */
     this.sq={x0,z0,step:cell/sub,M:K*sub,K,sub,dp:[x0+hs,z0+hs,hs-1e-3,1]}; }
   square(){ return this.sq?this.sq.dp:null; }
   ensureGrid(M){ if(this.grid&&this.grid.M===M) return this.grid; if(this.grid){ gl.deleteVertexArray(this.grid.vao); gl.deleteBuffer(this.grid.ib); }
@@ -8311,12 +8434,12 @@ class DetailMeshSystem extends PESystem { static key='detailmesh'; static needs=
     return G.p.dm; }
   draw(P,U,X,depth,stride){ const q=this.sq; if(!q||!this.active) return; const pr=this.prog(depth); if(!pr) return; const G=this.G, g=this.ensureGrid(q.M), mode=P.detailMode;
     const base={uDO:[q.x0,q.z0,q.step,q.M],uDK:[P.detailK??1,P.detailFade??6,0,0]};
-    if(depth) geUse(pr,{...(typeof geHoleU==='function'?geHoleU():{}),uT:G.T,uN:{i:GE_N},uS:G.S,uVP:U.uVP,uStride:{i:stride||1},uBL:{u4:ZBL},uBendR:0,...base});
+    if(depth) geUse(pr,{...(typeof geHoleU==='function'?geHoleU():{}),uT:G.T,uN:{i:GE_N},uS:this.R.terrain.size,uVP:U.uVP,uStride:{i:stride||1},uBL:{u4:ZBL},uBendR:0,...base});
     else { geUse(pr,{...U,...base,...(mode===GE_DETAIL_MODES[1]?{uPar:0,uPom:0}:{})}); gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D_ARRAY,G.matT); gl.uniform1i(pr.u.uMat,14); gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D_ARRAY,G.matT2); gl.uniform1i(pr.u.uMat2,13); }
     gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D,this.tex); gl.uniform1i(pr.u.uDet,15); gl.activeTexture(gl.TEXTURE0);   /* its own unit: the shared block's textures fill the low units and the materials sit on 13 and 14 */
-    gl.bindVertexArray(g.vao); gl.drawElements(gl.TRIANGLES,g.n,gl.UNSIGNED_INT,0); gl.bindVertexArray(quadVAO); if(!depth){ this.stat.tris=g.n/3; this.stat.calls++; this.stat.size=+(q.K*G.S/GE_N).toFixed(1); } }
+    gl.bindVertexArray(g.vao); gl.drawElements(gl.TRIANGLES,g.n,gl.UNSIGNED_INT,0); gl.bindVertexArray(quadVAO); if(!depth){ this.stat.tris=g.n/3; this.stat.calls++; this.stat.size=+(q.K*this.R.terrain.size/GE_N).toFixed(1); } }
   report(){ const P=this.P(), q=this.sq; return {mode:P.detailMode||GE_DETAIL_MODES[0],active:this.active,reliefRes:this.n,detailRange:this.stat.range,bakeMs:this.stat.bakeMs,bakes:this.stat.bakes,
-    patch:q?{cells:q.K,sub:q.sub,metres:+(q.K*this.G.S/GE_N).toFixed(1),step:+q.step.toFixed(3),tris:q.M*q.M*2}:null}; }
+    patch:q?{cells:q.K,sub:q.sub,metres:+(q.K*this.R.terrain.size/GE_N).toFixed(1),step:+q.step.toFixed(3),tris:q.M*q.M*2}:null}; }
   line(){ const r=this.report(); return `detail mesh: ${r.mode}${r.active&&r.patch?` · ${r.patch.metres} m square, ${r.patch.tris} triangles, ${r.patch.step} m step`:''} · relief ${r.reliefRes}\u00b2, detail ${r.detailRange[0]}..${r.detailRange[1]} m (${r.bakeMs} ms)`; }
 }
 GameEngine.schema.TerrainDetail={ detailMode:{v:GE_DETAIL_MODES[0],options:GE_DETAIL_MODES,label:'Fine relief near the camera'}, detailCells:[12,4,32,4,'Detail mesh size (grid cells)'], detailSub:[8,2,16,1,'Detail mesh subdivisions per cell'],
@@ -8358,7 +8481,7 @@ const GE_NAV_FS=`#version 300 es
   void main(){ if(uMode<.5){ o=vC; return; }   /* the path ribbon: its own colour */
     vec2 uv=(vP.xz/uGrid.x+.5); vec4 c=texture(uMap,uv); vec2 f=fract(uv*uGrid.y), w=fwidth(uv*uGrid.y); float line=1.-min(1.,min(min(f.x,1.-f.x)/max(w.x,1e-4),min(f.y,1.-f.y)/max(w.y,1e-4)));
     o=vec4(c.rgb*(1.-.35*line),c.a*uGrid.z); }`;
-class NavSystem extends PESystem { static key='nav'; static needs=['events','spatial'];
+class NavSystem extends PESystem { static key='nav'; static needs=['events','spatial','terrain','water']; static persist=['walk','last'];   /* reload keeps a path being walked */
   constructor(){ super('ai.nav',{label:'Navigation: walkable map and paths',file:'nav/ge_nav.js',groups:['Navigation']});
     this.g=null; this.sig=''; this.tileSum=null; this.queue=[]; this.stat={}; this.last=null; this.walk=null; this.dbg={dirty:true}; this.nLocal=0; this.nFull=0; }
   isOn(P){ return P.nav!==false; }
@@ -8374,36 +8497,36 @@ class NavSystem extends PESystem { static key='nav'; static needs=['events','spa
   command(a,r=[]){ const n=r.map(Number);
     if(a==='path'){ const p=this.path(n[0],n[1],n[2],n[3]); return {...p,points:p.points&&p.points.length>24?[...p.points.slice(0,12),'...',...p.points.slice(-12)]:p.points}; }
     if(a==='walk'){ if(r[0]==='stop'){ this.walk=null; return 'stopped'; } const Y=this.G.ply; if(!Y||!Y.on) return {error:'no player: switch the camera to a player mode first'};
-      const p=this.path(Y.pos[0],Y.pos[2],n[0],n[1]); if(!p.ok) return p; this.walk={pts:p.points,i:1,t0:this.G.time||0}; return {walking:p.points.length,length:p.length}; }
+      const p=this.path(Y.pos[0],Y.pos[2],n[0],n[1]); if(!p.ok) return p; this.walk={pts:p.points,i:1,t0:this.R.core.time||0}; return {walking:p.points.length,length:p.length}; }
     if(a==='rebuild'){ this.sig=''; return 'rebuilding'; }
     return this.report(); }
   /* --- building -------------------------------------------------------------------------------------------------- */
   signature(P){ const G=this.G, Rk=this.R.rocks, Pr=this.R.props, SP=this.R.spatial; const lay=n=>{ const l=SP.L.get(n); return l?l.built+':'+l.n:'-'; };
-    return [G.genN,G.S,P.navRes,P.navMaxSlope,P.navSlopeCost,P.navWater,P.navRoad,P.navClear,this.ref(Rk&&Rk.list),this.ref(this.G.veg&&this.G.veg.ch),Pr&&Pr.st&&Pr.st.rocks?Pr.st.rocks.length:'-',lay('object'),lay('trunk'),lay('bush')].join('|'); }
+    return [G.genN,this.R.terrain.size,P.navRes,P.navMaxSlope,P.navSlopeCost,P.navWater,P.navRoad,P.navClear,this.ref(Rk&&Rk.list),this.ref(this.G.veg&&this.G.veg.ch),Pr&&Pr.st&&Pr.st.rocks?Pr.st.rocks.length:'-',lay('object'),lay('trunk'),lay('bush')].join('|'); }
   ref(o){ if(!o) return '-'; const M=this.refs||(this.refs=new WeakMap()); if(!M.has(o)) M.set(o,(this.refN=(this.refN||0)+1)); return M.get(o); }   /* a number per object: a new rock list or plant set changes the signature */
-  alloc(n){ const M=n*n; return {n,cs:this.G.S/n,type:new Uint8Array(M),cost:new Float32Array(M),hgt:new Float32Array(M),gnd:new Float32Array(M),
+  alloc(n){ const M=n*n; return {n,cs:this.R.terrain.size/n,type:new Uint8Array(M),cost:new Float32Array(M),hgt:new Float32Array(M),gnd:new Float32Array(M),
       gS:new Float32Array(M),par:new Int32Array(M),stamp:new Uint32Array(M),closed:new Uint32Array(M),run:0,heap:new Int32Array(M+1),hf:new Float32Array(M+1)}; }
-  update(dt,P){ const G=this.G; if(P.nav===false||!G.HW||!G.hAt) return;
+  update(dt,P){ const G=this.G; if(P.nav===false||!this.R.terrain.heights||!G.hAt) return;
     const sig=this.signature(P); if(sig!==this.sig){ this.sig=sig; this.buildAll(P); return; }
     this.checkBand(); 
     if(this.queue.length){ const t0=performance.now(); let k=0; while(this.queue.length&&performance.now()-t0<6){ const b=this.queue.shift(); this.rebuildBox(P,b[0],b[1],b[2],b[3]); k++; }
       if(k){ this.nLocal+=k; this.stat.localMs=+(performance.now()-t0).toFixed(2); this.counts(); this.dbg.dirty=true; } }
     if(this.walk) this.follow(P); }
-  buildAll(P){ const t0=performance.now(), n=Math.round(+P.navRes||256); if(!this.g||this.g.n!==n) this.g=this.alloc(n); else this.g.cs=this.G.S/n;
+  buildAll(P){ const t0=performance.now(), n=Math.round(+P.navRes||256); if(!this.g||this.g.n!==n) this.g=this.alloc(n); else this.g.cs=this.R.terrain.size/n;
     this.queue.length=0; this.rebuildBox(P,-1e9,-1e9,1e9,1e9); this.tileSum=new Float64Array(256); for(let b=0;b<16;b++) this.bandSums(b,this.tileSum); this.nFull++;
     this.stat.buildMs=+(performance.now()-t0).toFixed(1); this.counts(); this.dbg.dirty=true; this.last=null; }
   /* height and material checksums per 16 x 16 block of height cells: an edit that skipped the contract still rebuilds the blocks it touched.
      One band of 16 blocks is checked each frame (4096 cells), so the whole map is looked at every 16 frames */
-  bandSums(b,out){ const H=this.G.HW, I=this.G.ID, N=GE_N; for(let t=0;t<16;t++) out[b*16+t]=0; for(let j=b*16;j<b*16+16;j++) for(let i=0;i<N;i++){ const c=j*N+i; out[b*16+(i>>4)]+=H[c]*(1+(c&7))+(I?I[c]*.37:0); } }
-  checkBand(){ if(!this.tileSum) return; const b=this.band=((this.band||0)+1)&15, s=this.tmpSum||(this.tmpSum=new Float64Array(256)), S=this.G.S, w=S/16; this.bandSums(b,s);
+  bandSums(b,out){ const H=this.R.terrain.heights, I=this.G.ID, N=GE_N; for(let t=0;t<16;t++) out[b*16+t]=0; for(let j=b*16;j<b*16+16;j++) for(let i=0;i<N;i++){ const c=j*N+i; out[b*16+(i>>4)]+=H[c]*(1+(c&7))+(I?I[c]*.37:0); } }
+  checkBand(){ if(!this.tileSum) return; const b=this.band=((this.band||0)+1)&15, s=this.tmpSum||(this.tmpSum=new Float64Array(256)), S=this.R.terrain.size, w=S/16; this.bandSums(b,s);
     for(let t=b*16;t<b*16+16;t++) if(Math.abs(s[t]-this.tileSum[t])>1e-3){ const tx=t&15; this.queue.push([-S/2+tx*w,-S/2+b*w,-S/2+(tx+1)*w,-S/2+(b+1)*w]); this.tileSum[t]=s[t]; } }
   /* every cell whose centre lies in the box (plus one cell, for the slopes): ground first, then what stands on it. Heights once per cell (straight from the
      height map when the grid matches it), slopes from the neighbours */
   rebuildBox(P,x0,z0,x1,z1){ if(this.dynClear) this.dynClear();   /* v181: the moving obstacles give their cells back first (nav/nav_dynamic.js) */
-    const g=this.g, G=this.G, n=g.n, cs=g.cs, S=G.S, Hh=S/2, sea=!!G.baseWater, N=GE_N, HW=G.HW, same=n===N;
+    const g=this.g, G=this.G, n=g.n, cs=g.cs, S=this.R.terrain.size, Hh=S/2, sea=!!this.R.water.seaBase, N=GE_N, HW=this.R.terrain.heights, same=n===N;
     const i0=Math.max(0,Math.floor((x0+Hh)/cs)-1), i1=Math.min(n-1,Math.ceil((x1+Hh)/cs)+1), j0=Math.max(0,Math.floor((z0+Hh)/cs)-1), j1=Math.min(n-1,Math.ceil((z1+Hh)/cs)+1);
     const maxS=Math.tan((P.navMaxSlope??38)*Math.PI/180), sW=P.navSlopeCost??3, road=P.navRoad??.6, swim=P.navWater==='Swim (costly)', ID=G.ID, WD=G.WD, OC=G.OC, RM=G.RM, gnd=g.gnd;
-    for(let j=Math.max(0,j0-1);j<=Math.min(n-1,j1+1);j++) for(let i=Math.max(0,i0-1);i<=Math.min(n-1,i1+1);i++) gnd[j*n+i]=same?HW[j*N+i]:G.hAt((i+.5)*cs-Hh,(j+.5)*cs-Hh);
+    for(let j=Math.max(0,j0-1);j<=Math.min(n-1,j1+1);j++) for(let i=Math.max(0,i0-1);i<=Math.min(n-1,i1+1);i++) gnd[j*n+i]=same?HW[j*N+i]:this.R.terrain.heightAt((i+.5)*cs-Hh,(j+.5)*cs-Hh);
     for(let j=j0;j<=j1;j++) for(let i=i0;i<=i1;i++){ const c=j*n+i, x=(i+.5)*cs-Hh, z=(j+.5)*cs-Hh, h=gnd[c]; g.hgt[c]=h;
       if(i===0||j===0||i===n-1||j===n-1){ g.type[c]=GE_NAV_T.edge; g.cost[c]=1e9; continue; }
       const gx=(gnd[c+1]-gnd[c-1])/(2*cs), gz=(gnd[c+n]-gnd[c-n])/(2*cs), sl=Math.hypot(gx,gz), hc=same?j*N+i:G.cellAt(x,z);
@@ -8415,7 +8538,7 @@ class NavSystem extends PESystem { static key='nav'; static needs=['events','spa
       g.type[c]=t; g.cost[c]=cost; }
     const tO=performance.now(); this.obstacles(P,i0,j0,i1,j1); this.stat.obstacleMs=+(performance.now()-tO).toFixed(1); }
   /* what stands on the ground: blocks a cell (its centre within the thing's radius plus the walker's clearance) or adds cost */
-  obstacles(P,i0,j0,i1,j1){ const g=this.g, G=this.G, n=g.n, cs=g.cs, Hh=G.S/2, clr=P.navClear??.35, bx0=i0*cs-Hh, bx1=(i1+1)*cs-Hh, bz0=j0*cs-Hh, bz1=(j1+1)*cs-Hh;
+  obstacles(P,i0,j0,i1,j1){ const g=this.g, G=this.G, n=g.n, cs=g.cs, Hh=this.R.terrain.size/2, clr=P.navClear??.35, bx0=i0*cs-Hh, bx1=(i1+1)*cs-Hh, bz0=j0*cs-Hh, bz1=(j1+1)*cs-Hh;
     const disk=(x,z,r,add)=>{ if(x+r+cs<bx0||x-r-cs>bx1||z+r+cs<bz0||z-r-cs>bz1) return;
       const R=r+clr, a0=Math.max(i0,Math.floor((x-R+Hh)/cs)), a1=Math.min(i1,Math.floor((x+R+Hh)/cs)), b0=Math.max(j0,Math.floor((z-R+Hh)/cs)), b1=Math.min(j1,Math.floor((z+R+Hh)/cs)); let hit=false;
       for(let b=b0;b<=b1;b++) for(let a=a0;a<=a1;a++){ const c=b*n+a, t=g.type[c]; if(t>=GE_NAV_T.water&&t!==GE_NAV_T.water) continue; const cx=(a+.5)*cs-Hh, cz=(b+.5)*cs-Hh;
@@ -8428,19 +8551,19 @@ class NavSystem extends PESystem { static key='nav'; static needs=['events','spa
     lay('trunk',(id,L)=>{ const I=L.items, o=id*4; disk(I[o],I[o+1],I[o+2],I[o+2]>cs*.35?0:.8); });
     lay('bush',(id,L)=>{ const I=L.items, o=id*4; disk(I[o],I[o+1],I[o+2]*.7,.9); });
     lay('object',(id,L)=>{ if(this.dynClear&&P.navDynamic!==false&&L.items&&L.items[id]&&L.items[id].static===false) return;   /* v181: a moving object is stamped where it is now (nav/nav_dynamic.js) */
-      const B=L.B, o=id*6, x=(B[o]+B[o+3])/2, z=(B[o+2]+B[o+5])/2, r=Math.min(B[o+3]-B[o],B[o+5]-B[o+2])/2, gy=G.hAt(x,z);
+      const B=L.B, o=id*6, x=(B[o]+B[o+3])/2, z=(B[o+2]+B[o+5])/2, r=Math.min(B[o+3]-B[o],B[o+5]-B[o+2])/2, gy=this.R.terrain.heightAt(x,z);
       if(B[o+1]<gy+1.8&&B[o+4]>gy-.5&&r<60) disk(x,z,r,0); }); }   /* only what you would walk into: its bottom below head height */
   counts(){ const g=this.g, c=new Array(7).fill(0); for(let q=0;q<g.type.length;q++) c[g.type[q]]++; const M=g.type.length, pc=v=>+(100*v/M).toFixed(1);
     Object.assign(this.stat,{grid:g.n,cell:+g.cs.toFixed(2),walkPct:pc(c[0]+c[1]+c[2]),roadPct:pc(c[1]),wadePct:pc(c[2]),waterPct:pc(c[3]),steepPct:pc(c[4]),blockedPct:pc(c[5]),cells:c}); }
   /* --- queries ------------------------------------------------------------------------------------------------------ */
-  idx(x,z){ const g=this.g, Hh=this.G.S/2, n=g.n; return clamp(Math.floor((z+Hh)/g.cs),0,n-1)*n+clamp(Math.floor((x+Hh)/g.cs),0,n-1); }
+  idx(x,z){ const g=this.g, Hh=this.R.terrain.size/2, n=g.n; return clamp(Math.floor((z+Hh)/g.cs),0,n-1)*n+clamp(Math.floor((x+Hh)/g.cs),0,n-1); }
   ok(c){ return this.g.cost[c]<1e8; }
   cell(x,z){ if(!this.g) return null; const c=this.idx(x,z); return {type:GE_NAV_NAMES[this.g.type[c]],cost:+this.g.cost[c].toFixed(2),walkable:this.ok(c),i:c%this.g.n,j:(c/this.g.n)|0}; }
   nearest(c,R=14){ if(this.ok(c)) return c; const g=this.g, n=g.n, ci=c%n, cj=(c-ci)/n; for(let r=1;r<=R;r++){ let best=-1, bd=1e9;
       for(let b=-r;b<=r;b++) for(let a=-r;a<=r;a++){ if(Math.max(Math.abs(a),Math.abs(b))!==r) continue; const i=ci+a, j=cj+b; if(i<0||j<0||i>=n||j>=n) continue; const q=j*n+i; if(this.ok(q)){ const d=a*a+b*b; if(d<bd){ bd=d; best=q; } } }
       if(best>=0) return best; } return -1; }
   path(ax,az,bx,bz){ const t0=performance.now(), P=typeof state!=='undefined'&&state.game_engine?state.game_engine.fx:{};
-    if(!this.g) return {ok:false,error:'the navigation map is not built yet'}; const g=this.g, n=g.n, cs=g.cs, Hh=this.G.S/2;
+    if(!this.g) return {ok:false,error:'the navigation map is not built yet'}; const g=this.g, n=g.n, cs=g.cs, Hh=this.R.terrain.size/2;
     const s=this.nearest(this.idx(ax,az)), e=this.nearest(this.idx(bx,bz)); if(s<0||e<0) return this.keep({ok:false,error:'no open ground near '+(s<0?'the start':'the end'),ms:+(performance.now()-t0).toFixed(2)});
     const run=++g.run, H=g.heap, F=g.hf, gS=g.gS, par=g.par, st=g.stamp, cl=g.closed, cost=g.cost, hg=g.hgt, ei=e%n, ej=(e-ei)/n, climb=(P.navClimb??.6)/cs, wH=P.navHeur??1;
     const minC=Math.min(1,P.navRoad??.6)*.999; const hfn=q=>{ const i=q%n, j=(q-i)/n, dx=Math.abs(i-ei), dz=Math.abs(j-ej); return (Math.max(dx,dz)+.41421*Math.min(dx,dz))*minC*wH; };
@@ -8455,7 +8578,7 @@ class NavSystem extends PESystem { static key='nav'; static needs=['events','spa
     if(!found) return this.keep({ok:false,error:'no way through (water, steep ground or blocked)',searched,ms:+(performance.now()-t0).toFixed(2)});
     let cells=[]; for(let q=e;q>=0;q=par[q]) cells.push(q); cells.reverse(); const raw=cells.length;
     if(P.navSmooth!==false) cells=this.pull(cells);
-    const pts=cells.map((q,k)=>{ let x=(q%n+.5)*cs-Hh, z=(((q/n)|0)+.5)*cs-Hh; if(k===0){ x=ax; z=az; } if(k===cells.length-1&&q===this.idx(bx,bz)){ x=bx; z=bz; } return [+x.toFixed(2),+this.G.hAt(x,z).toFixed(2),+z.toFixed(2)]; });
+    const pts=cells.map((q,k)=>{ let x=(q%n+.5)*cs-Hh, z=(((q/n)|0)+.5)*cs-Hh; if(k===0){ x=ax; z=az; } if(k===cells.length-1&&q===this.idx(bx,bz)){ x=bx; z=bz; } return [+x.toFixed(2),+this.R.terrain.heightAt(x,z).toFixed(2),+z.toFixed(2)]; });
     if(s!==this.idx(ax,az)) pts[0]=[(s%n+.5)*cs-Hh,hg[s],((s/n)|0)*cs+cs*.5-Hh].map(v=>+v.toFixed(2));
     let len=0; for(let k=1;k<pts.length;k++) len+=Math.hypot(pts[k][0]-pts[k-1][0],pts[k][2]-pts[k-1][2]);
     return this.keep({ok:true,points:pts,length:+len.toFixed(1),cost:+gS[e].toFixed(1),rawCells:raw,searched,ms:+(performance.now()-t0).toFixed(2)}); }
@@ -8470,7 +8593,7 @@ class NavSystem extends PESystem { static key='nav'; static needs=['events','spa
   /* nav walk: the player is steered along the path (the stick forward, turned to the next point) */
   follow(P){ const W=this.walk, Y=this.G.ply; if(!Y||!Y.on){ this.walk=null; return; } const p=W.pts[W.i]; if(!p){ Y.stick=[0,0]; this.walk=null; return; }
     const dx=p[0]-Y.pos[0], dz=p[2]-Y.pos[2], d=Math.hypot(dx,dz); if(d<1.2){ W.i++; if(W.i>=W.pts.length){ Y.stick=[0,0]; this.walk=null; } return; }
-    Y.yaw=Math.atan2(-dx,-dz); Y.stick=[0,1]; if((this.G.time||0)-W.t0>600){ Y.stick=[0,0]; this.walk=null; } }
+    Y.yaw=Math.atan2(-dx,-dz); Y.stick=[0,1]; if((this.R.core.time||0)-W.t0>600){ Y.stick=[0,0]; this.walk=null; } }
   /* --- debug overlay ------------------------------------------------------------------------------------------------- */
   mapTex(){ const g=this.g, n=g.n, D=this.dbg, px=new Uint8Array(n*n*4);
     for(let c=0;c<n*n;c++){ const t=g.type[c]; let col=GE_NAV_COL[t], a=150; if(t===GE_NAV_T.walk){ const k=clamp((g.cost[c]-1)/3,0,1); col=[60+170*k,200-80*k,80-50*k]; a=110+80*k; } if(t===GE_NAV_T.edge) a=60;
@@ -8478,19 +8601,21 @@ class NavSystem extends PESystem { static key='nav'; static needs=['events','spa
     if(!D.tex||D.texN!==n){ if(D.tex) gl.deleteTexture(D.tex); D.tex=gl.createTexture(); D.texN=n; gl.bindTexture(gl.TEXTURE_2D,D.tex); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,n,n,0,gl.RGBA,gl.UNSIGNED_BYTE,px);
       for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.NEAREST],[gl.TEXTURE_MAG_FILTER,gl.NEAREST],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D,k,v); }
     else { gl.bindTexture(gl.TEXTURE_2D,D.tex); gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,n,n,gl.RGBA,gl.UNSIGNED_BYTE,px); } }
+  /* dispose (reload): the debug overlay's texture and meshes */
+  disposeGL(){ const D=this.dbg||{}; if(D.tex) gl.deleteTexture(D.tex); if(D.prog&&D.prog.p) gl.deleteProgram(D.prog.p); for(const k in D) if(D[k]&&D[k].vao) gl.deleteVertexArray(D[k].vao); this.dbg={dirty:true}; }
   vao(D,key,pos,col,idx){ if(D[key]) gl.deleteVertexArray(D[key].vao); const vao=gl.createVertexArray(); gl.bindVertexArray(vao);
     const add=(d,loc,k)=>{ const b=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,b); gl.bufferData(gl.ARRAY_BUFFER,d,gl.STATIC_DRAW); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,k,gl.FLOAT,false,0,0); };
     add(pos,0,3); if(col) add(col,1,4); else { gl.disableVertexAttribArray(1); gl.vertexAttrib4f(1,1,1,1,1); } const ib=gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,idx,gl.STATIC_DRAW);
     gl.bindVertexArray(quadVAO); D[key]={vao,n:idx.length}; }
   /* the map mesh: (M+1)^2 corners over the land, lifted a little over the ground or the water surface */
-  mapMesh(){ const G=this.G, M=Math.min(this.g.n,256), S=G.S, Hh=S/2, D=this.dbg, pos=new Float32Array((M+1)*(M+1)*3), idx=new Uint32Array(M*M*6), sea=!!G.baseWater;
-    for(let j=0;j<=M;j++) for(let i=0;i<=M;i++){ const x=-Hh+i*S/M, z=-Hh+j*S/M, h=G.hAt(x,z), w=G.stillWaterAt?G.stillWaterAt(x,z):-1e9, y=Math.max(h,w,sea?0:-1e9)+.3, o=(j*(M+1)+i)*3; pos[o]=x; pos[o+1]=y; pos[o+2]=z; }
+  mapMesh(){ const G=this.G, M=Math.min(this.g.n,256), S=this.R.terrain.size, Hh=S/2, D=this.dbg, pos=new Float32Array((M+1)*(M+1)*3), idx=new Uint32Array(M*M*6), sea=!!this.R.water.seaBase;
+    for(let j=0;j<=M;j++) for(let i=0;i<=M;i++){ const x=-Hh+i*S/M, z=-Hh+j*S/M, h=this.R.terrain.heightAt(x,z), w=G.stillWaterAt?G.stillWaterAt(x,z):-1e9, y=Math.max(h,w,sea?0:-1e9)+.3, o=(j*(M+1)+i)*3; pos[o]=x; pos[o+1]=y; pos[o+2]=z; }
     let k=0; for(let j=0;j<M;j++) for(let i=0;i<M;i++){ const a=j*(M+1)+i, b=a+1, c=a+M+1, d=c+1; idx.set([a,c,b,b,c,d],k); k+=6; } this.vao(D,'map',pos,null,idx); }
   pathMesh(){ const D=this.dbg, L=this.last, G=this.G; if(!L||!L.ok){ if(D.path){ gl.deleteVertexArray(D.path.vao); D.path=null; } return; }
     const pts=[]; for(let k=0;k<L.points.length-1;k++){ const a=L.points[k], b=L.points[k+1], d=Math.hypot(b[0]-a[0],b[2]-a[2]), m=Math.max(1,Math.ceil(d/2)); for(let s=0;s<m;s++){ const t=s/m; pts.push([a[0]+(b[0]-a[0])*t,a[2]+(b[2]-a[2])*t]); } }
-    const e=L.points[L.points.length-1]; pts.push([e[0],e[2]]); const pos=[], col=[], idx=[], sea=!!G.baseWater;
+    const e=L.points[L.points.length-1]; pts.push([e[0],e[2]]); const pos=[], col=[], idx=[], sea=!!this.R.water.seaBase;
     pts.forEach((p,k)=>{ const q=pts[Math.min(k+1,pts.length-1)], o=pts[Math.max(k-1,0)], dx=q[0]-o[0], dz=q[1]-o[1], l=Math.hypot(dx,dz)||1, nx=-dz/l, nz=dx/l, ws=G.stillWaterAt?G.stillWaterAt(p[0],p[1]):-1e9;
-      const y=Math.max(G.hAt(p[0],p[1]),ws,sea?0:-1e9)+.45, f=k/(pts.length-1); pos.push(p[0],y,p[1],p[0],y,p[1]); col.push(nx,nz,1,f,nx,nz,-1,f);   /* both edges at the centre line: the vertex shader spreads them by the distance */
+      const y=Math.max(this.R.terrain.heightAt(p[0],p[1]),ws,sea?0:-1e9)+.45, f=k/(pts.length-1); pos.push(p[0],y,p[1],p[0],y,p[1]); col.push(nx,nz,1,f,nx,nz,-1,f);   /* both edges at the centre line: the vertex shader spreads them by the distance */
       if(k<pts.length-1){ const a=k*2; idx.push(a,a+1,a+2,a+1,a+3,a+2); } });
     this.vao(D,'path',new Float32Array(pos),new Float32Array(col),new Uint32Array(idx)); }
   draw(G,X){ const {P,g,geoOn,VP,U}=X, mode=P.navOverlay||'Off'; if(mode==='Off'||!geoOn||!g||!this.g||P.nav===false) return; const D=this.dbg, showMap=/map/i.test(mode), showPath=/path/i.test(mode);
@@ -8499,8 +8624,8 @@ class NavSystem extends PESystem { static key='nav'; static needs=['events','spa
     if(showPath&&(D.pathDirty||D.pathFor!==this.last)){ this.pathMesh(); D.pathDirty=false; D.pathFor=this.last; }
     target(g); gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA); gl.colorMask(true,true,true,false);
     gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-2,-8);
-    const base={uVP:VP,uEye:G.eye||[0,0,0],uBendR:U&&U.uBendR!==undefined?U.uBendR:(G.bendR||0)};
-    if(showMap&&D.map){ geUse(D.prog,{...base,uMap:{tex:D.tex},uGrid:[G.S,this.g.n,P.navAlpha??.8,0],uMode:1}); gl.bindVertexArray(D.map.vao); gl.drawElements(gl.TRIANGLES,D.map.n,gl.UNSIGNED_INT,0); }
+    const base={uVP:VP,uEye:X.eye||[0,0,0],uBendR:U&&U.uBendR!==undefined?U.uBendR:(G.bendR||0)};
+    if(showMap&&D.map){ geUse(D.prog,{...base,uMap:{tex:D.tex},uGrid:[this.R.terrain.size,this.g.n,P.navAlpha??.8,0],uMode:1}); gl.bindVertexArray(D.map.vao); gl.drawElements(gl.TRIANGLES,D.map.n,gl.UNSIGNED_INT,0); }
     if(showPath&&D.path){ gl.disable(gl.DEPTH_TEST); geUse(D.prog,{...base,uMode:0}); gl.bindVertexArray(D.path.vao); gl.drawElements(gl.TRIANGLES,D.path.n,gl.UNSIGNED_INT,0); }   /* the path shows through hills */
     gl.bindVertexArray(quadVAO); gl.disable(gl.POLYGON_OFFSET_FILL); gl.colorMask(true,true,true,true); gl.disable(gl.BLEND); gl.depthMask(true); gl.enable(gl.DEPTH_TEST); if(G.pm) G.pm('navigation overlay'); }
   report(){ return {...this.stat,fullBuilds:this.nFull,localRebuilds:this.nLocal,walking:!!this.walk,contract:typeof GameEngine.terrainChanged==='function'?'GameEngine.terrainChanged (event terrainChanged)':'not in this build: the tile check catches edits'}; }
@@ -8528,7 +8653,7 @@ GameEngine.schema.Navigation={ nav:{v:true,label:'Navigation map (paths for AI a
    Cost: a few hundred small disks a few times a second; the overlay texture is redrawn only when it is shown.
    Report line: NavDyn.line(). Command: navdyn.
    ===================================================================== */
-class NavDynamicSystem extends PESystem { static key='navDyn'; static needs=['nav'];
+class NavDynamicSystem extends PESystem { static key='navDyn'; static needs=['nav','terrain'];
   constructor(){ super('ai.navDyn',{label:'Navigation: moving obstacles as temporary cells',file:'nav/nav_dynamic.js',groups:['Navigation']});
     this.cells=[]; this.cost=[]; this.type=[]; this.g=null; this.mark=null; this.gen=1; this.t=0; this.stat={movers:0,cells:0,ms:0,updates:0,replans:0,byKind:{}}; }
   init(R){ this.R=R; this.G=R.engine; const N=R.nav; this.N=N; N.dynClear=()=>this.clear();
@@ -8544,10 +8669,10 @@ class NavDynamicSystem extends PESystem { static key='navDyn'; static needs=['na
     if(!this.on(P)){ if(this.cells.length){ this.clear(); N.dbg.dirty=true; } return; }
     if(this.t<1/Math.max(.5,P.navDynHz??4)) return; this.t=0; const t0=performance.now();
     const had=this.clear(); this.g=g; if(!this.mark||this.mark.length!==g.type.length) this.mark=new Uint32Array(g.type.length);
-    const by={}, clr=P.navClear??.35, G=this.G, H=v=>G.hAt(v[0],v[2]); let movers=0;
+    const by={}, clr=P.navClear??.35, G=this.G, H=v=>this.R.terrain.heightAt(v[0],v[2]); let movers=0;
     const stamp=(kind,x,z,r,add)=>{ movers++; by[kind]=(by[kind]||0)+1; this.disk(x,z,r,add,clr); };
-    const Rk=this.R.rocks; if(Rk&&Rk.pieces) for(const p of Rk.pieces){ if(p.collide===false) continue; const b=p.body, r=b._r||b.req||.2; if(b.pos[1]-r>G.hAt(b.pos[0],b.pos[2])+1.8) continue; stamp('piece',b.pos[0],b.pos[2],r,r<.35?.6:0); }
-    const O=G.ob; if(O&&O.list) for(const o of O.list){ if(o.static!==false||o.collide===false) continue; const c=o.c, hr=o.k===0?o.s:o.k===1?Math.hypot(o.h[0],o.h[2]):o.s+(o.r||0), gy=G.hAt(c[0],c[2]);
+    const Rk=this.R.rocks; if(Rk&&Rk.pieces) for(const p of Rk.pieces){ if(p.collide===false) continue; const b=p.body, r=b._r||b.req||.2; if(b.pos[1]-r>this.R.terrain.heightAt(b.pos[0],b.pos[2])+1.8) continue; stamp('piece',b.pos[0],b.pos[2],r,r<.35?.6:0); }
+    const O=G.ob; if(O&&O.list) for(const o of O.list){ if(o.static!==false||o.collide===false) continue; const c=o.c, hr=o.k===0?o.s:o.k===1?Math.hypot(o.h[0],o.h[2]):o.s+(o.r||0), gy=this.R.terrain.heightAt(c[0],c[2]);
       if(c[1]-o.br<gy+1.8&&c[1]+o.br>gy-.5&&hr<60) stamp('object',c[0],c[2],hr,0); }
     const Car=this.R.vehicles; if(Car&&Car.on&&Car.sim&&Car.sim.pos&&P.navDynCar!==false){ const c=Car.sim.pos; if(Math.abs(c[1]-H(c))<3) stamp('car',c[0],c[2],2.3,0); }
     for(const f of GameEngine.navMovers){ let L=null; try{ L=f(P); }catch(e){} if(L) for(const m of L) if(m&&isFinite(m.x)) stamp(m.kind||'other',m.x,m.z,m.r||.5,m.add||0); }
@@ -8555,7 +8680,7 @@ class NavDynamicSystem extends PESystem { static key='navDyn'; static needs=['na
     if(N.walk&&this.cells.length) this.replan(P);
     Object.assign(this.stat,{movers,cells:this.cells.length,ms:+(performance.now()-t0).toFixed(2),updates:this.stat.updates+1,byKind:by}); }
   /* one obstacle: cells whose centre is within its radius plus the clearance; a thing smaller than a cell adds cost to its own cell */
-  disk(x,z,r,add,clr){ const N=this.N, g=N.g, n=g.n, cs=g.cs, Hh=this.G.S/2, R=r+clr, a0=Math.max(1,Math.floor((x-R+Hh)/cs)), a1=Math.min(n-2,Math.floor((x+R+Hh)/cs)), b0=Math.max(1,Math.floor((z-R+Hh)/cs)), b1=Math.min(n-2,Math.floor((z+R+Hh)/cs));
+  disk(x,z,r,add,clr){ const N=this.N, g=N.g, n=g.n, cs=g.cs, Hh=this.R.terrain.size/2, R=r+clr, a0=Math.max(1,Math.floor((x-R+Hh)/cs)), a1=Math.min(n-2,Math.floor((x+R+Hh)/cs)), b0=Math.max(1,Math.floor((z-R+Hh)/cs)), b1=Math.min(n-2,Math.floor((z+R+Hh)/cs));
     let hit=false; for(let b=b0;b<=b1;b++) for(let a=a0;a<=a1;a++){ const cx=(a+.5)*cs-Hh, cz=(b+.5)*cs-Hh; if(Math.hypot(cx-x,cz-z)>=R) continue; this.take(b*n+a,add); hit=true; }
     if(!hit){ const a=Math.floor((x+Hh)/cs), b=Math.floor((z+Hh)/cs); if(a>0&&b>0&&a<n-1&&b<n-1) this.take(b*n+a,add>0?add:.8); } }
   take(c,add){ const g=this.N.g, t=g.type[c]; if(t>=GE_NAV_T.water&&t!==GE_NAV_T.blocked) return; if(t===GE_NAV_T.blocked&&this.mark[c]!==this.gen) return;   /* only open cells, or ones taken this update */
@@ -8588,7 +8713,7 @@ Object.assign(GameEngine.schema.Navigation,{ navDynamic:{v:true,label:'Navigatio
 const GE_HZ_MODES=['Off','Beyond cascades','Replace far cascade'];
 const GE_HZ_DIRS=8;
 function geHzP(){ return typeof state!=='undefined'&&state.game_engine&&state.game_engine.fx||{}; }
-class HorizonShadowSystem extends PESystem { static key='horizon'; static needs=[];
+class HorizonShadowSystem extends PESystem { static key='horizon'; static needs=['terrain'];
   constructor(){ super('lighting.horizon',{label:'Horizon-map shadows: far land shading from a baked horizon map',file:'lighting/ge_horizon.js',groups:['Horizon shadows']});
     this.tex=null; this.data=null; this.sig=''; this.sum=null; this.pend=null; this.settle=0; this.job=null; this.stat={bakes:0,ms:0,texels:0,partial:0}; this.frame=0; }
   isOn(P){ return P.hzShadow&&P.hzShadow!=='Off'; }
@@ -8604,14 +8729,14 @@ class HorizonShadowSystem extends PESystem { static key='horizon'; static needs=
   drawn(P,NC){ return this.mode(P)==='Replace far cascade'&&NC>=2?NC-1:NC; }
   active(P,X){ if(!P||this.mode(P)==='Off'||!this.tex) return false; const NC=X&&X.NC!=null?X.NC:Math.round(P.cascades||0); return NC>0; }
   uniforms(X){ const P=X.P; if(!this.active(P,X)) return null; const soft=(P.hzSoft??1.5)*Math.PI/180;
-    return {uHzT:{tex:this.tex},uHzP:[this.G.S,soft,P.hzFade??.2,P.hzStrength??1]}; }
+    return {uHzT:{tex:this.tex},uHzP:[this.R.terrain.size,soft,P.hzFade??.2,P.hzStrength??1]}; }
   /* a full checksum of the heights (every 30 frames; ~0.1 ms) */
   checksum(H){ let s=0, s2=0; for(let i=0;i<H.length;i+=1){ s+=H[i]; s2+=H[i]*((i&255)+1); } return s.toFixed(3)+':'+s2.toFixed(2); }
-  upkeep(P,dt){ const G=this.G, H=G.HW; if(!H||this.mode(P)==='Off'&&!this.tex&&!this.job) return; const now=performance.now(), fr=this.lastT?Math.min(now-this.lastT,400):16; this.lastT=now;
+  upkeep(P,dt){ const G=this.G, H=this.R.terrain.heights; if(!H||this.mode(P)==='Off'&&!this.tex&&!this.job) return; const now=performance.now(), fr=this.lastT?Math.min(now-this.lastT,400):16; this.lastT=now;
     const budget=Math.max(P.hzBudget??6,fr*.25);   /* at least a quarter of a slow frame (wall clock), so a slow device still finishes in a few dozen frames */
     if(this.job){ this.bake(null,budget); return; }   /* a bake in progress: a few milliseconds of it each frame */
-    if(!this.tex){ this.sum=this.checksum(H); this.sig=G.S+'|'+H.length; this.bake(null,budget); return; }
-    if(++this.frame%30===0){ const s=this.checksum(H), sg=G.S+'|'+H.length; if(sg!==this.sig||s!==this.sum&&!this.pend){ this.sum=s; this.sig=sg; this.pend='all'; this.settle=performance.now()+500; } }
+    if(!this.tex){ this.sum=this.checksum(H); this.sig=this.R.terrain.size+'|'+H.length; this.bake(null,budget); return; }
+    if(++this.frame%30===0){ const s=this.checksum(H), sg=this.R.terrain.size+'|'+H.length; if(sg!==this.sig||s!==this.sum&&!this.pend){ this.sum=s; this.sig=sg; this.pend='all'; this.settle=performance.now()+500; } }
     if(this.pend&&performance.now()>=this.settle){ const b=this.pend; this.pend=null; this.sum=this.checksum(H); this.bake(b==='all'?null:b,budget); } }
   /* the land changed inside a world box: queue a partial bake (boxes merge until it runs) */
   dirty(x0,z0,x1,z1){ if(![x0,z0,x1,z1].every(Number.isFinite)){ this.pend='all'; this.settle=performance.now()+250; return; }
@@ -8622,7 +8747,7 @@ class HorizonShadowSystem extends PESystem { static key='horizon'; static needs=
      a ray stops once even the map's highest point could no longer rise above what it found).
      Stored as sqrt(angle / 90 degrees) so low suns (sunset) get the finest steps. box = null bakes everything; a world box re-marches only the rays that cross it.
      Spread over frames: each call works for at most budget ms (setting hzBudget) a row at a time; the texture is uploaded once the bake is finished. */
-  bake(box,budget=1e9){ const G=this.G, H=G.HW, N=GE_N, S=G.S, ts=S/N, t0=performance.now(); if(!H) return true;
+  bake(box,budget=1e9){ const G=this.G, H=this.R.terrain.heights, N=GE_N, S=this.R.terrain.size, ts=S/N, t0=performance.now(); if(!H) return true;
     if(!this.data) this.data=new Uint8Array(N*2*N*4);
     let J=this.job; if(!J){ let hmax=-1e9; for(let q=0;q<H.length;q++) if(H[q]>hmax) hmax=H[q];
       const steps=[]; for(let t=1;t<=8;t++) steps.push(t); for(let t=8*1.12;t<N*1.5;t*=1.12) steps.push(t);
@@ -8649,7 +8774,7 @@ class HorizonShadowSystem extends PESystem { static key='horizon'; static needs=
     gl.bindTexture(gl.TEXTURE_2D,null); this.job=null;
     this.stat={bakes:this.stat.bakes+1,ms:Math.round(J.ms*10)/10,frames:J.frames,texels:J.cnt,partial:bx?this.stat.partial+1:this.stat.partial,last:bx?'partial':'full'}; return true; }
   /* the horizon angle (degrees) the bake found at a world point, toward the sun's azimuth (for tests): CPU copy of the shader's lookup */
-  angleAt(x,z,az){ const N=GE_N, S=this.G.S, D=this.data; if(!D) return null; const i=Math.max(0,Math.min(N-1,Math.round((x/S+.5)*N-.5))), j=Math.max(0,Math.min(N-1,Math.round((z/S+.5)*N-.5)));
+  angleAt(x,z,az){ const N=GE_N, S=this.R.terrain.size, D=this.data; if(!D) return null; const i=Math.max(0,Math.min(N-1,Math.round((x/S+.5)*N-.5))), j=Math.max(0,Math.min(N-1,Math.round((z/S+.5)*N-.5)));
     const f=((az/(2*Math.PI))%1+1)%1*GE_HZ_DIRS, k0=Math.floor(f)%GE_HZ_DIRS, k1=(k0+1)%GE_HZ_DIRS, w=f-Math.floor(f), g=k=>{ const v=D[(j*N*2+(k>>2)*N+i)*4+(k&3)]/255; return v*v*90; };
     return g(k0)*(1-w)+g(k1)*w; }
   report(){ const P=geHzP(); return {mode:this.mode(P),dirs:GE_HZ_DIRS,size:GE_N*2+'x'+GE_N+' RGBA8',...this.stat,soft:P.hzSoft,fade:P.hzFade,strength:P.hzStrength}; }
@@ -8686,7 +8811,7 @@ const GE_LP_ALB=['Baked ground colour','From height and slope'];
 const GE_LP_M=128;              /* the land's grid for the bounce (cells per side) */
 const GE_LP_SKY=65535, GE_LP_SEA=65534, GE_LP_BOX=65533;
 function geLpP(){ return typeof state!=='undefined'&&state.game_engine&&state.game_engine.fx||{}; }
-class LightProbeSystem extends PESystem { static key='probes'; static needs=[];
+class LightProbeSystem extends PESystem { static key='probes'; static needs=['terrain','water'];
   constructor(){ super('lighting.probes',{label:'Light probes: sky light and one bounce off the ground, baked when the sun moves',file:'lighting/ge_probes.js',groups:['Light probes']});
     this.tex=null; this.cfg=''; this.gjob=null; this.ljob=null; this.pend=null; this.settle=0; this.frame=0; this.lit=null; this.X0=null; this.relight=false; this.ready=false;
     this.stat={geo:0,geoMs:0,geoFrames:0,geoPartial:0,light:0,lightMs:0,lightFrames:0,rays:0}; }
@@ -8717,18 +8842,18 @@ class LightProbeSystem extends PESystem { static key='probes'; static needs=[];
     if(this.pend==='all'); else if(this.pend) this.pend=[Math.min(this.pend[0],b[0]),Math.min(this.pend[1],b[1]),Math.max(this.pend[2],b[2]),Math.max(this.pend[3],b[3])]; else this.pend=b;
     this.settle=performance.now()+300; }
   /* a cheap fingerprint of the land and of the boxes that block the sky */
-  sig(P){ const H=this.G.HW; let s=0; for(let i=0;i<997;i++) s+=H[(i*6553)%H.length]*(i%7+1); let b='';
+  sig(P){ const H=this.R.terrain.heights; let s=0; for(let i=0;i<997;i++) s+=H[(i*6553)%H.length]*(i%7+1); let b='';
     if(P.probeObjects!==false&&typeof Spatial!=='undefined') for(const n of ['object','rock']){ const l=Spatial.layer(n); b+='|'+n+l.n+':'+l.built; }
     return s.toFixed(2)+b; }
-  upkeep(P){ const G=this.G, H=G.HW; if(!H||!this.want(P)) return; const now=performance.now(), fr=this.lastT?Math.min(now-this.lastT,400):16; this.lastT=now;
-    const budget=Math.max(P.probeBudget??4,fr*.2), NX=+P.probeRes||64, D=+P.probeDirs||64, cfg=[NX,D,G.S,H.length,P.probeObjects!==false].join('|');
+  upkeep(P){ const G=this.G, H=this.R.terrain.heights; if(!H||!this.want(P)) return; const now=performance.now(), fr=this.lastT?Math.min(now-this.lastT,400):16; this.lastT=now;
+    const budget=Math.max(P.probeBudget??4,fr*.2), NX=+P.probeRes||64, D=+P.probeDirs||64, cfg=[NX,D,this.R.terrain.size,H.length,P.probeObjects!==false].join('|');
     if(cfg!==this.cfg){ this.alloc(NX,D); this.cfg=cfg; this.sigV=this.sig(P); this.gjob=null; this.ljob=null; this.pend=null; this.startGeo(null); }
     if(this.gjob){ this.geometry(budget,P); return; }
     if(++this.frame%60===0){ const s=this.sig(P); if(s!==this.sigV&&!this.pend){ this.sigV=s; this.pend='all'; this.settle=now+600; } }
     if(this.pend&&now>=this.settle){ const b=this.pend; this.pend=null; this.sigV=this.sig(P); this.startGeo(b==='all'?null:b); this.geometry(budget,P); return; }
     if(this.ljob){ this.lighting(budget,P); return; }
     if((this.relight||!this.ready)&&this.X0){ this.relight=false; this.startLight(); this.lighting(budget,P); } }
-  alloc(NX,D){ const NL=GE_LP_OFF.length, NP=NX*NX*NL, M=GE_LP_M; this.NX=NX; this.D=D; this.NP=NP; this.S=this.G.S;
+  alloc(NX,D){ const NL=GE_LP_OFF.length, NP=NX*NX*NL, M=GE_LP_M; this.NX=NX; this.D=D; this.NP=NP; this.S=this.R.terrain.size;
     this.hit=new Uint16Array(NP*D); this.vis=new Float32Array(NP); this.base=new Float32Array(NX*NX); this.out=new Float32Array(4*NX*NX*NL*4);
     this.cN=new Float32Array(M*M*3); this.alb=new Float32Array(M*M*3); this.sh=new Float32Array(M*M); this.rad=new Float32Array(M*M*3); this.albSrc='';
     const dirs=this.dirs=new Float32Array(D*3), ga=Math.PI*(3-Math.sqrt(5));   /* evenly spread directions (a Fibonacci sphere) */
@@ -8736,11 +8861,11 @@ class LightProbeSystem extends PESystem { static key='probes'; static needs=[];
     if(this.tex){ gl.deleteTexture(this.tex); this.tex=null; } this.ready=false; this.lit=null; }
   memory(){ return this.hit?(this.hit.byteLength+this.vis.byteLength+this.base.byteLength+this.out.byteLength+this.cN.byteLength*10/3+this.dirs.byteLength):0; }
   /* the height at a world point (bilinear over the height map, the texel centres as the horizon map has them) */
-  hAt(x,z){ const H=this.G.HW, N=GE_N, S=this.S; let u=(x/S+.5)*N-.5, v=(z/S+.5)*N-.5; u=u<0?0:u>N-1.001?N-1.001:u; v=v<0?0:v>N-1.001?N-1.001:v;
+  hAt(x,z){ const H=this.R.terrain.heights, N=GE_N, S=this.S; let u=(x/S+.5)*N-.5, v=(z/S+.5)*N-.5; u=u<0?0:u>N-1.001?N-1.001:u; v=v<0?0:v>N-1.001?N-1.001:v;
     const i=u|0, j=v|0, fx=u-i, fy=v-j, a=H[j*N+i], b=H[j*N+i+1], c=H[(j+1)*N+i], d=H[(j+1)*N+i+1]; return a+(b-a)*fx+(c-a)*fy+(a-b-c+d)*fx*fy; }
-  seaY(){ const G=this.G; return G.baseWater&&G.sea>-1e3?G.sea:-1e9; }
+  seaY(){ const G=this.G; return this.R.water.seaBase&&G.sea>-1e3?G.sea:-1e9; }
   /* ---------- the shape: for each probe and direction, what the direction hits ---------- */
-  startGeo(box){ const H=this.G.HW; let hmax=-1e9; for(let q=0;q<H.length;q++) if(H[q]>hmax) hmax=H[q]; const NX=this.NX, S=this.S, sea=this.seaY();
+  startGeo(box){ const H=this.R.terrain.heights; let hmax=-1e9; for(let q=0;q<H.length;q++) if(H[q]>hmax) hmax=H[q]; const NX=this.NX, S=this.S, sea=this.seaY();
     for(let j=0;j<NX;j++) for(let i=0;i<NX;i++){ const x=((i+.5)/NX-.5)*S, z=((j+.5)/NX-.5)*S; this.base[j*NX+i]=Math.max(this.hAt(x,z),sea); }
     let bx=null; if(box){ const m=60; bx=[box[0]-m,box[1]-m,box[2]+m,box[3]+m]; }
     this.gjob={q:0,bx,hmax,sea,t0:performance.now(),ms:0,frames:0,rays:0}; }
@@ -8748,7 +8873,7 @@ class LightProbeSystem extends PESystem { static key='probes'; static needs=[];
   boxesNear(x,y0,y1,z,R){ const out=this._bl||(this._bl=[]); out.length=0; if(typeof Spatial==='undefined') return out;
     for(const n of ['object','rock']){ const l=Spatial.layer(n); if(!l.n||!l.B) continue; if(!this._ids||this._ids.length<l.n) this._ids=new Int32Array(Math.max(64,l.n)); const k=Spatial.box(n,[x-R,y0-R,z-R],[x+R,y1+R,z+R],this._ids);
       for(let q=0;q<k;q++){ const o=this._ids[q]*6, B=l.B; out.push([B[o],B[o+1],B[o+2],B[o+3],B[o+4],B[o+5],n==='rock'?1:0]); } } return out; }
-  geometry(budget,P){ const J=this.gjob, t0=performance.now(), NX=this.NX, NL=GE_LP_OFF.length, D=this.D, S=this.S, dirs=this.dirs, M=GE_LP_M, hit=this.hit, H=this.G.HW, N=GE_N;
+  geometry(budget,P){ const J=this.gjob, t0=performance.now(), NX=this.NX, NL=GE_LP_OFF.length, D=this.D, S=this.S, dirs=this.dirs, M=GE_LP_M, hit=this.hit, H=this.R.terrain.heights, N=GE_N;
     const hmax=J.hmax, sea=J.sea, R=60, useBox=P.probeObjects!==false, Lr=S*.9;
     const hB=(x,z)=>{ let u=(x/S+.5)*N-.5, v=(z/S+.5)*N-.5; const i=u|0, j=v|0, fx=u-i, fy=v-j, a=H[j*N+i], b=H[j*N+i+1], c=H[(j+1)*N+i], d=H[(j+1)*N+i+1]; return a+(b-a)*fx+(c-a)*fy+(a-b-c+d)*fx*fy; };
     const lim=S*.5-S/N*1.01;
@@ -8803,7 +8928,7 @@ class LightProbeSystem extends PESystem { static key='probes'; static needs=[];
   sky(X,dx,dy,dz){ const up=Math.pow(Math.max(dy,0),1.333), g=X.sunUp?Math.pow(Math.max(dx*X.L[0]+dy*X.L[1]+dz*X.L[2],0),8)*.05:0, o=[0,0,0];
     for(let c=0;c<3;c++) o[c]=(X.skyH[c]+(X.skyT[c]-X.skyH[c])*up)*1.1+.004+X.sunC[c]*g; return o; }
   lighting(budget,P){ const J=this.ljob, X=J.X, t0=performance.now(), M=GE_LP_M, S=this.S, L=X.L;
-    if(J.ph===0){ this.albedo(P); J.hmax=-1e9; const H=this.G.HW; for(let q=0;q<H.length;q++) if(H[q]>J.hmax) J.hmax=H[q]; J.ph=1; J.q=0; }
+    if(J.ph===0){ this.albedo(P); J.hmax=-1e9; const H=this.R.terrain.heights; for(let q=0;q<H.length;q++) if(H[q]>J.hmax) J.hmax=H[q]; J.ph=1; J.q=0; }
     if(J.ph===1){ /* the land's shadow from the sun, cell by cell (a march toward the sun, steps growing) */
       for(;J.q<M*M;J.q++){ if((J.q&63)===0&&performance.now()-t0>budget) break; const q=J.q;
         if(!X.sunUp||L[1]<=0){ this.sh[q]=0; continue; } const i=q%M, j=(q/M)|0, x=((i+.5)/M-.5)*S, z=((j+.5)/M-.5)*S, y=this.hAt(x,z)+.5; let t=S/M*.7, s=1;
@@ -8892,7 +9017,7 @@ const GE_SHG=['Coarse grid, both sides (as before)','Coarse grid, side away from
 const GE_FSHEET=['Each column on its own (as before)','One sheet (columns kept together)'];
 const GE_BWALK=['Filled causeway (as before)','Deck over the water (ground left alone)'];
 function geTfP(){ return typeof state!=='undefined'&&state.game_engine&&state.game_engine.fx||{}; }
-class TerrainFixSystem extends PESystem { static key='terrainfix'; static needs=[];
+class TerrainFixSystem extends PESystem { static key='terrainfix'; static needs=['terrain'];
   constructor(){ super('terrain.fixes',{label:'Terrain fixes: shadow triangles, waterfall sheet and cliff water, rock banks, boardwalk, crater lake',file:'terrain/terrain_fixes.js',groups:['Terrain fixes']}); this.stat={sh:'',fallRows:0,banks:0,bwSkip:0}; this.fsSig=null; }
   init(R){ this.R=R; const G=this.G=R.engine, S=this;
     /* the land's part of a shadow cascade (called by passShadows in place of its gridDraw) */
@@ -8930,16 +9055,16 @@ class TerrainFixSystem extends PESystem { static key='terrainfix'; static needs=
       /* push a point out from the rock while the ground still falls away in front of it (the cliff face); where it rises instead the water has
          landed (the floor of the pool, the far bank): {q, push, landed}. The old mesh kept pushing up to 32 m there, out across the pool */
       const clear=(u,r,push)=>{ let q=at(u,r,push);
-        for(let s=0;s<80;s++){ const h=G.hAt(q[0],q[2]); if(q[1]>=h+.5+.03*q[3]) return {q,push,landed:false}; const q2=at(u,r,push+.4); if(G.hAt(q2[0],q2[2])>h-.02) return {q,push,landed:true}; push+=.4; q=q2; }
+        for(let s=0;s<80;s++){ const h=this.R.terrain.heightAt(q[0],q[2]); if(q[1]>=h+.5+.03*q[3]) return {q,push,landed:false}; const q2=at(u,r,push+.4); if(this.R.terrain.heightAt(q2[0],q2[2])>h-.02) return {q,push,landed:true}; push+=.4; q=q2; }
         return {q,push,landed:false}; };
-      const end=q=>q[1]<Math.max(G.hAt(q[0],q[2]),G.waterAt(q[0],q[2]))-.6;
+      const end=q=>q[1]<Math.max(this.R.terrain.heightAt(q[0],q[2]),G.waterAt(q[0],q[2]))-.6;
       /* pass 1: the push each column needs, row by row (as the old mesh found it, up to where its water lands); the row takes the largest */
       for(let i=0;i<=K;i++){ const u=i/K; let push=0, r=0;
         for(;r<=MR;r++){ const c=clear(u,r,push); if(c.landed&&r>2) break; push=c.push; PU[r]=Math.max(PU[r],push); if(end(c.q)&&r>2) break; } }
       for(let r=1;r<=MR;r++) PU[r]=Math.max(PU[r],PU[r-1]);   /* the sheet only moves outward as it falls */
       /* pass 2: the sheet; a column ends where its water lands or goes under */
       const rowsOf=[]; for(let i=0;i<=K;i++){ const u=i/K, out=[];
-        for(let r=0;r<=MR;r++){ const c=clear(u,r,PU[r]), q=c.q, gy=Math.max(G.hAt(q[0],q[2]),G.waterAt(q[0],q[2]));
+        for(let r=0;r<=MR;r++){ const c=clear(u,r,PU[r]), q=c.q, gy=Math.max(this.R.terrain.heightAt(q[0],q[2]),G.waterAt(q[0],q[2]));
           if((c.landed||q[1]<gy-.6)&&r>2){ out.push([q[0],Math.min(q[1],gy-.6),q[2],q[3]]); break; } out.push(q); }
         rowsOf.push(out); }
       rowsOf.forEach((rw,i)=>{ const u=i/K; rw.forEach((q,r)=>{ const a=rw[Math.max(0,r-1)], b=rw[Math.min(rw.length-1,r+1)], n=gr.nrm(gr.crs([px,0,pz],[b[0]-a[0],b[1]-a[1],b[2]-a[2]]));
@@ -9126,7 +9251,7 @@ const GE_BEDSH_GLSL=`
     return s; }
 #endif
 `;
-class SeaBedShadowSystem extends PESystem { static key='bedShadow'; static needs=[];
+class SeaBedShadowSystem extends PESystem { static key='bedShadow'; static needs=['terrain'];
   constructor(){ super('water.bedShadow',{label:'Shadows on the sea bed past the map',file:'water/ge_bedshadow.js',groups:['Sea bed shadows']}); this.on=false; this.march=false; }
   isOn(P){ return this.mode(P)>0; }
   mode(P){ const i=GE_BEDSH.indexOf(P&&P.bedShadow); return i<0?1:i; }
@@ -9135,7 +9260,7 @@ class SeaBedShadowSystem extends PESystem { static key='bedShadow'; static needs
     Predator.uniforms('water.bedShadow',2,X=>this.uniforms(X));
     R.commands.on('bedshadow',()=>({mode:GE_BEDSH[this.mode(state.game_engine.fx)],on:this.on,march:this.march}),'sea bed past the map: shadow mode, island march'); }
   active(P){ const m=this.mode(P); this.on=m>0&&P.onShadows!==false; this.march=this.on&&(m===2||(typeof Horizon!=='undefined'&&Horizon.mode(P)!=='Off')); return this.on; }
-  uniforms(X){ const P=X.P; if(!this.active(P)) return null; let hm=60; const H=this.G.HW; if(H){ if(this.hSrc!==H||!this.hMax||(this.G.frameN|0)%300===0){ let m=0; for(let i=0;i<H.length;i+=7) if(H[i]>m) m=H[i]; this.hMax=m; this.hSrc=H; } hm=this.hMax; }
+  uniforms(X){ const P=X.P; if(!this.active(P)) return null; let hm=60; const H=this.R.terrain.heights; if(H){ if(this.hSrc!==H||!this.hMax||(this.R.core.frameN|0)%300===0){ let m=0; for(let i=0;i<H.length;i+=7) if(H[i]>m) m=H[i]; this.hMax=m; this.hSrc=H; } hm=this.hMax; }
     return {uBedK:[this.march?1:0,P.bedSteps??16,hm+2,.012]}; }
   line(){ const P=state.game_engine.fx; return `sea bed shadows: ${GE_BEDSH[this.mode(P)]}${this.on?(this.march?' · island march on':' · cascades and clouds'):' · off'}`; }
 }
@@ -9147,12 +9272,12 @@ GameEngine.schema['Sea bed shadows']={ bedShadow:{v:GE_BEDSH[0],options:GE_BEDSH
 Predator.part('water',{fields:["wvG"],methods:{
   /* the sea's height at x,z for the physics (shots float, the player swims and bobs, cameras clear the waves): the analytic waves directly, or for the FFT ocean a 64 m
      patch round the player read back from the GPU a frame later; faded out in the shallows as the water shader fades the waves */
-  seaWave(x,z){ const P=this.G.curP; if(!P||P.waveFloat===false) return 0; const d=-this.G.hAt(x,z); if(d<=.3) return 0; const k=d>=4?1:(t=>t*t*(3-2*t))((d-.3)/3.7);
+  seaWave(x,z){ const P=this.G.curP; if(!P||P.waveFloat===false) return 0; const d=-this.R.terrain.heightAt(x,z); if(d<=.3) return 0; const k=d>=4?1:(t=>t*t*(3-2*t))((d-.3)/3.7);
     if(P.seaModel===GE_SEAS[1]){ const W=this.wvG; if(!W||!W.ok) return 0; const u=(x-W.x0)/W.cs, v=(z-W.z0)/W.cs, n=W.n; if(!(u>=0&&v>=0&&u<n-1&&v<n-1)) return 0;
       const i=Math.floor(u), j=Math.floor(v), fu=u-i, fv=v-j, h=W.h, a=h[(j*n+i)*4], b=h[(j*n+i+1)*4], c=h[((j+1)*n+i)*4], e=h[((j+1)*n+i+1)*4]; return (a+(b-a)*fu+(c-a)*fv+(a-b-c+e)*fu*fv)*k; }
     /* the analytic sea as the mesh draws it: the waves at its vertices (ocean cells, faded with depth as the vertex shader fades them), blended across the cell */
-    const N=GE_N, cs=this.G.S/N, st=this.G.wStride||1, u=(x+this.G.S*.5)/cs-.5, v=(z+this.G.S*.5)/cs-.5, i0=Math.floor(u/st)*st, j0=Math.floor(v/st)*st, fu=clamp((u-i0)/st,0,1), fv=clamp((v-j0)/st,0,1), WD=this.WD, t=this.G.time||0;
-    const vert=(i,j)=>{ i=clamp(i,0,N-1); j=clamp(j,0,N-1); const c=j*N+i; if(!this.G.OC[c]) return 0; const dd=WD?WD[c*4]:4, kk=dd<=.3?0:dd>=4?1:(q=>q*q*(3-2*q))((dd-.3)/3.7); return kk?this.G.waveJS((i+.5)*cs-this.G.S*.5,(j+.5)*cs-this.G.S*.5,P,t)*kk:0; };
+    const N=GE_N, cs=this.R.terrain.size/N, st=this.G.wStride||1, u=(x+this.R.terrain.size*.5)/cs-.5, v=(z+this.R.terrain.size*.5)/cs-.5, i0=Math.floor(u/st)*st, j0=Math.floor(v/st)*st, fu=clamp((u-i0)/st,0,1), fv=clamp((v-j0)/st,0,1), WD=this.WD, t=this.R.core.time||0;
+    const vert=(i,j)=>{ i=clamp(i,0,N-1); j=clamp(j,0,N-1); const c=j*N+i; if(!this.G.OC[c]) return 0; const dd=WD?WD[c*4]:4, kk=dd<=.3?0:dd>=4?1:(q=>q*q*(3-2*q))((dd-.3)/3.7); return kk?this.G.waveJS((i+.5)*cs-this.R.terrain.size*.5,(j+.5)*cs-this.R.terrain.size*.5,P,t)*kk:0; };
     const a=vert(i0,j0), b=vert(i0+st,j0), c=vert(i0,j0+st), e=vert(i0+st,j0+st); return fu>=fv?a+(b-a)*fu+(e-b)*fv:a+(c-a)*fv+(e-c)*fu; },   /* v147: the same two triangles per cell as the water mesh (diagonal from the cell's corner to the opposite one), not a bilinear patch: the probe, the lens and the drawn surface now agree exactly */
   /* the FFT patch: 32 x 32 sea heights (2 m apart) round the player or the camera, computed on the GPU and read back without stalling */
   seaProbe(P,cx,cz){ const O=this.G.oc; if(!O||P.seaModel!==GE_SEAS[1]||!EXT_CBF) return; const n=32, cs=2;
@@ -9296,7 +9421,7 @@ if(dist<uPrH.w&&prOcc(vP.xz)){ vec2 pq=(vP.xz-uPrO.xy)/uPrO.z; prK=(1.-smoothste
 `;
 
 /* Predator Engine · footprints: the system (decals/prints_system.js, split out of decals/ge_prints.js in v137; the build joins the files in manifest order, so the code runs exactly as before) */
-class FootprintSystem extends PESystem { static key='prints'; static needs=[];
+class FootprintSystem extends PESystem { static key='prints'; static needs=['terrain','water'];
   constructor(){ super('decals',{label:'Decals and footprints',file:'decals/ge_prints.js',groups:[]}); this.st=null; this.on=false; this.progs=null; this.pn=[0,1,0]; }
   isOn(P){ return P.prints!==false&&P.onPrints!==false; }
   /* the engine's old names go on working: the footprint pass calls prTick, the terrain pass reads prU, the API reads prS and prGround */
@@ -9330,7 +9455,7 @@ class FootprintSystem extends PESystem { static key='prints'; static needs=[];
     const o=S.occ, w=new Uint32Array(32); for(let r=0;r<32;r++){ const s=r+sz; if(s<0||s>31) continue; const b=o[s]; w[r]=sx>=32||sx<=-32?0:sx>=0?b>>>sx:(b<<-sx)>>>0; } S.occ=w;
  }
   /* what the ground under a foot does with it (GE_PRINT_MAT), or null where it takes no print */
-  ground(P,x,z){ const M=GE_PRINT_MAT, c=this.G.cellAt(x,z), id=this.G.ID?this.G.ID[c]:0, h=this.G.hAt(x,z), sea=!!this.G.baseWater, du=this.G.WD?this.G.WD[c*4]:0;
+  ground(P,x,z){ const M=GE_PRINT_MAT, c=this.G.cellAt(x,z), id=this.G.ID?this.G.ID[c]:0, h=this.R.terrain.heightAt(x,z), sea=!!this.R.water.seaBase, du=this.G.WD?this.G.WD[c*4]:0;
     if(du>.02||(sea&&h<-.05)) return M.seabed;   /* under the sea or a stream: a firm wet bed; nothing seeps in, it is under water already */
     const gs=typeof GroundState!=='undefined'?GroundState.printGround(P,x,z):undefined; if(gs!==undefined) return gs;   /* v181: snow lying from a snowfall (groundstate/) */
     const rain=P.weather==='Rain'||P.weather==='Storm'||(typeof GroundState!=='undefined'&&GroundState.wetAt(x,z)>.5), swash=sea&&h<(this.G.swH??.5)*1.15+.35, k=GE_PRINT_ID[id], bh=P.beachH??4.5;   /* swash: as high as the waves run up the beach */
@@ -9345,7 +9470,7 @@ class FootprintSystem extends PESystem { static key='prints'; static needs=[];
       case 'soil': return rain?M.mud:M.dirt; case 'grass': return rain?M.wetGrass:M.grass; case undefined: return null; default: return M[k]||null; } }
   /* fresh water within two cells (a river or lake bank) */
   fresh(x,z){ const N=GE_N, WD=this.G.WD, OC=this.G.OC; if(!WD) return false; const c=this.G.cellAt(x,z), i=c%N, j=(c-i)/N;
-    for(let b=-2;b<=2;b++) for(let a=-2;a<=2;a++){ const u=i+a, v=j+b; if(u<0||v<0||u>=N||v>=N) continue; const q=v*N+u; if(WD[q*4]>.05&&!(this.G.baseWater&&OC&&OC[q])) return true; } return false; }
+    for(let b=-2;b<=2;b++) for(let a=-2;a<=2;a++){ const u=i+a, v=j+b; if(u<0||v<0||u>=N||v>=N) continue; const q=v*N+u; if(WD[q*4]>.05&&!(this.R.water.seaBase&&OC&&OC[q])) return true; } return false; }
   /* one print: queued for this frame's stamp pass; its cells are marked so the terrain shader looks there; prints that settle keep their rectangle a while */
   rect(x,z,R,pad){ const S=this.st, N=S.N, tx=S.tx, i0=Math.floor((x-R-S.ox)/tx+N/2)-pad, i1=Math.ceil((x+R-S.ox)/tx+N/2)+pad, j0=Math.floor((z-R-S.oz)/tx+N/2)-pad, j1=Math.ceil((z+R-S.oz)/tx+N/2)+pad;
     return i1<=0||j1<=0||i0>=N||j0>=N?null:[Math.max(0,i0),Math.max(0,j0),Math.min(N,i1),Math.min(N,j1)]; }   /* a print's rectangle in map texels, for the current window */
@@ -9357,11 +9482,11 @@ class FootprintSystem extends PESystem { static key='prints'; static needs=[];
     if(m.settle>0){ S.act.push({m,t:m.settle,x,z,R}); if(S.act.length>32) S.act.shift(); } }
   /* a boot print beside the line of travel (left and right in turn), turned out a little, its depth from the ground and the pace */
   foot(P,x,z,fx,fz,side,mul){ const s=.29, g=.2*s*side, px=x+fz*g, pz=z-fx*g, m=this.ground(P,px,pz), id=this.G.ID?this.G.ID[this.G.cellAt(px,pz)]:0, Y=this.G.ply;
-    this.G.events.emit('footstep',{at:[+px.toFixed(2),+this.G.hAt(px,pz).toFixed(2),+pz.toFixed(2)],code:id,layer:GE_MATS[id]||'Auto',ground:m?m.name:null,speed:Y?+Math.hypot(Y.vel[0],Y.vel[2]).toFixed(2):0});   /* every stride, on any ground (a print is made or not); sound will pick the footstep by this material code. Strides are found by the footprint system, so this needs footprints on */
+    this.G.events.emit('footstep',{at:[+px.toFixed(2),+this.R.terrain.heightAt(px,pz).toFixed(2),+pz.toFixed(2)],code:id,layer:GE_MATS[id]||'Auto',ground:m?m.name:null,speed:Y?+Math.hypot(Y.vel[0],Y.vel[2]).toFixed(2):0});   /* every stride, on any ground (a print is made or not); sound will pick the footstep by this material code. Strides are found by the footprint system, so this needs footprints on */
     if(!m) return;
     this.push(px,pz,Math.atan2(fx,fz)+side*.07+(geRnd()-.5)*.06,s,1,m.depth*(P.printDepth??1)*mul*(.9+.2*geRnd()),side,m); }
   /* the player's feet: a print every stride along the ground walked (longer strides when running), both feet on landing from a fall; none while swimming or off the ground */
-  feet(P,dt){ const S=this.st, Y=this.G.ply, p=Y.pos, ms=Y.ms, foot=p[1]-GP_HALF-GP_R, h=this.G.hAt(p[0],p[2]), fx=-Math.sin(Y.yaw), fz=-Math.cos(Y.yaw);
+  feet(P,dt){ const S=this.st, Y=this.G.ply, p=Y.pos, ms=Y.ms, foot=p[1]-GP_HALF-GP_R, h=this.R.terrain.heightAt(p[0],p[2]), fx=-Math.sin(Y.yaw), fz=-Math.cos(Y.yaw);
     const down=!!(ms&&ms.grounded)&&!Y.swim&&foot-h<.15;
     if(!down){ if(S.lx!=null) S.air=true; S.lx=null; S.vy=Y.vel[1]; return; }
     if(S.lx==null){ S.lx=p[0]; S.lz=p[2]; S.acc=.3; if(S.air&&S.vy<-4){ const k=clamp(-S.vy/8,1,1.8); this.foot(P,p[0],p[2],fx,fz,1,k); this.foot(P,p[0],p[2],fx,fz,-1,k); } S.air=false; return; }
@@ -9371,7 +9496,7 @@ class FootprintSystem extends PESystem { static key='prints'; static needs=[];
     S.acc+=rem; S.lx=p[0]; S.lz=p[2]; }
   /* balls on soft ground: a dent where they land, a groove while they roll */
   shots(P){ const A=this.G.balls, S=this.st; if(!A||!A.length||!S) return; let k=0;
-    for(const b of A){ const p=b.p, r=b.r, h=this.G.hAt(p[0],p[2]); if(p[1]-r>h+.04){ b.prL=null; continue; }
+    for(const b of A){ const p=b.p, r=b.r, h=this.R.terrain.heightAt(p[0],p[2]); if(p[1]-r>h+.04){ b.prL=null; continue; }
       if(Math.abs(p[0]-S.ox)>S.L*.5||Math.abs(p[2]-S.oz)>S.L*.5) continue; const m=this.ground(P,p[0],p[2]); if(!m) { b.prL=null; continue; }
       const w=Math.min(2*r*.7,1.2), dep=m.depth*(P.printDepth??1)*clamp(r/.3,.3,1.4)*.6;
       if(!b.prL){ b.prL=[p[0],p[2]]; this.push(p[0],p[2],0,w,0,dep*clamp(-b.v[1]/6,.6,1.6),1,m); k++; continue; }
@@ -9450,7 +9575,7 @@ const GE_GS_DRY=`out vec4 o; uniform sampler2D uPrev; uniform float uD; void mai
    Commands: groundstate, wetness [v], snowcover [m]. GE.groundState(). Off: no map, the shader parts are skipped (uGsOn 0).
    ===================================================================== */
 const GE_GS_STAMP=['Unified stamp map','Footprints only (v84)'];
-class GroundStateSystem extends PESystem { static key='groundstate'; static needs=[];
+class GroundStateSystem extends PESystem { static key='groundstate'; static needs=['terrain','water'];
   constructor(){ super('groundstate',{label:'Ground state: wetness, snow, one stamp map',file:'groundstate/gs_system.js',groups:['Ground state']});
     this.W=null; this.SN=null; this.SL=null; this.buf=null; this.tex=null; this.gen=undefined; this.acc=0; this.any=false; this.dirty=false; this.craters=[]; this.splash=[]; this.pend=null;
     this.drop=0; this.prog=null; this.dryT=0; this.win=null; this.mats=new Map(); this.st={ticks:0,simMs:0,upMs:0,lastMs:0,maxMs:0,frames:0,drops:0,spray:0,chunks:0,dries:0,splashes:0,maxWet:0,maxSnow:0}; }
@@ -9473,19 +9598,19 @@ class GroundStateSystem extends PESystem { static key='groundstate'; static need
   free(){ if(this.tex) gl.deleteTexture(this.tex); this.tex=null; this.W=null; this.SN=null; this.any=false; }
   /* per world (and after the land changes): slope, warmth (climate map, C), the land cells (the open sea is always wet, never snowy: set once) and the coast cells
      (spray and swash reach them, so they are updated even when the weather leaves the rest of the island alone) */
-  slopes(){ const G=this.G, N=GE_N, HW=G.HW, cell=G.S/N, SL=this.SL=new Float32Array(N*N), T=this.T=new Float32Array(N*N), PL2=G.PL2, SD=G.SD, sea=!!G.baseWater, land=[], coast=[];
+  slopes(){ const G=this.G, N=GE_N, HW=this.R.terrain.heights, cell=this.R.terrain.size/N, SL=this.SL=new Float32Array(N*N), T=this.T=new Float32Array(N*N), PL2=G.PL2, SD=G.SD, sea=!!this.R.water.seaBase, land=[], coast=[];
     for(let c=0;c<N*N;c++){ const i=c%N, j=(c-i)/N; if(i>0&&j>0&&i<N-1&&j<N-1){ const gx=(HW[c+1]-HW[c-1])/(2*cell), gz=(HW[c+N]-HW[c-N])/(2*cell); SL[c]=1-1/Math.sqrt(1+gx*gx+gz*gz); }
       T[c]=PL2?PL2[c*4+2]/255*55-15:10; if(sea&&HW[c]<0){ this.W[c]=1; this.SN[c]=0; this.buf[c*4]=255; this.buf[c*4+1]=0; continue; } land.push(c); if(sea&&SD&&SD[c]<8&&HW[c]<8) coast.push(c); }
     this.land=Int32Array.from(land); this.coast=Int32Array.from(coast); this.full=true; this.dirty=true; }
   kinds(P){ const w=P.weather, d=P.wxDensity??1, reg=P.wxMode===GE_WX_MODE[1]?.5:1;   /* regional weather falls on part of the island: counted at half */
     return {rain:({Rain:1,Storm:1.6,Hail:.4})[w]*d*reg||0, snow:({Snow:1,Blizzard:1.8})[w]*d*reg||0, sun:(GE_WX[w]?GE_WX[w].sun:1)}; }
-  tick(dt,P){ const G=this.G; if(P.groundState===false){ if(this.W) this.free(); return; } if(!G.HW||G.genJob) return;
+  tick(dt,P){ const G=this.G; if(P.groundState===false){ if(this.W) this.free(); return; } if(!this.R.terrain.heights||G.genJob) return;
     if(!this.W||this.gen!==G.genN) this.alloc(); if(!this.SL) this.slopes();
     this.acc+=Math.min(dt,.25); const step=1/clamp(P.gsRate??5,1,30); if(this.acc<step) return; const t0=performance.now(); this.sim(P,this.acc); this.acc=0;
     const t1=performance.now(); if(this.dirty){ gl.bindTexture(gl.TEXTURE_2D,this.tex); gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,GE_N,GE_N,gl.RGBA,gl.UNSIGNED_BYTE,this.buf); this.dirty=false; }
     const t2=performance.now(), s=this.st; s.ticks++; s.simMs+=t1-t0; s.upMs+=t2-t1; s.lastMs=+(t2-t0).toFixed(2); s.maxMs=Math.max(s.maxMs,s.lastMs); }
   /* one update of every cell: wet, dry, snow, melt; then the bytes for the texture (only marked dirty when one changed) */
-  sim(P,dt){ const G=this.G, N=GE_N, HW=G.HW, WD=G.WD, PL2=G.PL2, SD=G.SD, sea=!!G.baseWater, W=this.W, SN=this.SN, SL=this.SL, B=this.buf, K=this.kinds(P), sunUp=Math.max(0,(G.sunL||[0,1,0])[1])*K.sun;
+  sim(P,dt){ const G=this.G, N=GE_N, HW=this.R.terrain.heights, WD=G.WD, PL2=G.PL2, SD=G.SD, sea=!!this.R.water.seaBase, W=this.W, SN=this.SN, SL=this.SL, B=this.buf, K=this.kinds(P), sunUp=Math.max(0,(G.sunL||[0,1,0])[1])*K.sun;
     const sdF=c=>SD?SD[c]:99, swH=sea?(G.swH??.5):0, spK=.03*Math.max(0,swH-.6)*(P.gsSpray??1), swRun=swH*1.35+.2, spTop=swRun+1+swH*1.5, kSp=(P.gsSpray??1), wetR=dt*.05*K.rain*(P.gsWetRate??1), snowR=dt*.0015*K.snow*(P.gsSnowRate??1), dryK=dt*(P.gsDryRate??1), meltK=dt*(P.gsMelt??1), SM=.5;
     const rain=K.rain, snow=K.snow, sunM=.0012*sunUp, dryB=.003+.01*sunUp, fall=this.fallCells(P), TT=this.T, full=this.full||rain>0||snow>0, L=full?this.land:this.coast; let mw=0, ms=0, ch=false, sw=0, ss=0, rest=false;
     for(let q=0;q<L.length;q++){ const c=L[q], h=HW[c]; let w=W[c], s=SN[c], sx=false;
@@ -9502,24 +9627,24 @@ class GroundStateSystem extends PESystem { static key='groundstate'; static need
     if(ch) this.dirty=true; if(full) this.full=rest||rain>0||snow>0;   /* once the island inland is dry and bare, only the coast is updated until the weather changes */
     this.any=mw>.004||ms>.002||this.anyFall; this.anyFall=!!fall; const st=this.st; st.cells=L.length; st.full=full; if(full){ st.maxWet=+mw.toFixed(3); st.maxSnow=+ms.toFixed(3); st.meanWet=+(sw/L.length).toFixed(3); st.meanSnow=+(ss/L.length).toFixed(4); } }
   /* cells round each waterfall's pool, with how hard the spray lands there (made again when the falls change) */
-  fallCells(P){ const L=this.G.falls; if(!L||!L.length||P.falls===false) return null; if(this.fallsL===L) return this.fallC; const N=GE_N, S=this.G.S, cell=S/N, out=new Map();
+  fallCells(P){ const L=this.G.falls; if(!L||!L.length||P.falls===false) return null; if(this.fallsL===L) return this.fallC; const N=GE_N, S=this.R.terrain.size, cell=S/N, out=new Map();
     for(const F of L){ const R=Math.max(6,F.w*.6+F.h*.4), ci=(F.base[0]/S+.5)*N-.5, cj=(F.base[2]/S+.5)*N-.5, r=R/cell;
       for(let j=Math.max(0,Math.floor(cj-r));j<=Math.min(N-1,Math.ceil(cj+r));j++) for(let i=Math.max(0,Math.floor(ci-r));i<=Math.min(N-1,Math.ceil(ci+r));i++){ const d=Math.hypot(i-ci,j-cj)/r; if(d<1){ const c=j*N+i; out.set(c,Math.max(out.get(c)||0,1-d)); } } }
     this.fallsL=L; return this.fallC=[...out]; }
-  advance(sec){ const P=this.P(), G=this.G; if(!G.HW) return {why:'no world yet'}; if(!this.W||this.gen!==G.genN) this.alloc(); if(!this.SL) this.slopes();
+  advance(sec){ const P=this.P(), G=this.G; if(!this.R.terrain.heights) return {why:'no world yet'}; if(!this.W||this.gen!==G.genN) this.alloc(); if(!this.SL) this.slopes();
     const n=Math.min(3000,Math.ceil(Math.max(0,sec)/.2)); for(let i=0;i<n;i++) this.sim(P,.2); gl.bindTexture(gl.TEXTURE_2D,this.tex); gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,GE_N,GE_N,gl.RGBA,gl.UNSIGNED_BYTE,this.buf); this.dirty=false; return this.report(); }
   /* the CPU side reads the same map (bilinear, by cell centres) */
-  at(A,x,z){ if(!A) return 0; const N=GE_N, u=(x/this.G.S+.5)*N-.5, v=(z/this.G.S+.5)*N-.5, i=clamp(Math.floor(u),0,N-2), j=clamp(Math.floor(v),0,N-2), fx=clamp(u-i,0,1), fy=clamp(v-j,0,1), c=j*N+i;
+  at(A,x,z){ if(!A) return 0; const N=GE_N, u=(x/this.R.terrain.size+.5)*N-.5, v=(z/this.R.terrain.size+.5)*N-.5, i=clamp(Math.floor(u),0,N-2), j=clamp(Math.floor(v),0,N-2), fx=clamp(u-i,0,1), fy=clamp(v-j,0,1), c=j*N+i;
     return (A[c]*(1-fx)+A[c+1]*fx)*(1-fy)+(A[c+N]*(1-fx)+A[c+N+1]*fx)*fy; }
   wetAt(x,z){ return this.at(this.W,x,z); }
   snowAt(x,z){ return this.at(this.SN,x,z); }
-  wetBlob(at,r,v){ if(!this.W||!at) return; const N=GE_N, S=this.G.S, cell=S/N, ci=(at[0]/S+.5)*N-.5, cj=(at[2]/S+.5)*N-.5, rr=Math.max(r/cell,.8);
+  wetBlob(at,r,v){ if(!this.W||!at) return; const N=GE_N, S=this.R.terrain.size, cell=S/N, ci=(at[0]/S+.5)*N-.5, cj=(at[2]/S+.5)*N-.5, rr=Math.max(r/cell,.8);
     for(let j=Math.max(0,Math.floor(cj-rr));j<=Math.min(N-1,Math.ceil(cj+rr));j++) for(let i=Math.max(0,Math.floor(ci-rr));i<=Math.min(N-1,Math.ceil(ci+rr));i++){ const d=Math.hypot(i-ci,j-cj)/rr; if(d<1){ const c=j*N+i; this.W[c]=Math.max(this.W[c],v*(1-d*d)); } }
     this.full=true; this.st.splashes++; this.splash.push({x:at[0],z:at[2],r}); if(this.splash.length>16) this.splash.shift(); this.acc=1; }
-  fill(w,s){ const P=this.P(); if(!this.W){ if(!this.G.HW) return {why:'no world yet'}; this.alloc(); } if(!this.SL) this.slopes(); const N=GE_N, HW=this.G.HW, sea=!!this.G.baseWater;
+  fill(w,s){ const P=this.P(); if(!this.W){ if(!this.R.terrain.heights) return {why:'no world yet'}; this.alloc(); } if(!this.SL) this.slopes(); const N=GE_N, HW=this.R.terrain.heights, sea=!!this.R.water.seaBase;
     for(let c=0;c<N*N;c++){ if(sea&&HW[c]<0) continue; if(w!=null) this.W[c]=clamp(w,0,1); if(s!=null&&this.SL[c]<.6) this.SN[c]=clamp(s,0,.5); } this.acc=1; this.full=true; return this.report(); }
   /* destructible ground: the blast dries the ground and throws off the snow; its small detail goes in the stamp map */
-  crater(x,z,r){ if(this.W){ const N=GE_N, S=this.G.S, cell=S/N, ci=(x/S+.5)*N-.5, cj=(z/S+.5)*N-.5, rr=r*1.2/cell;
+  crater(x,z,r){ if(this.W){ const N=GE_N, S=this.R.terrain.size, cell=S/N, ci=(x/S+.5)*N-.5, cj=(z/S+.5)*N-.5, rr=r*1.2/cell;
       for(let j=Math.max(0,Math.floor(cj-rr));j<=Math.min(N-1,Math.ceil(cj+rr));j++) for(let i=Math.max(0,Math.floor(ci-rr));i<=Math.min(N-1,Math.ceil(ci+rr));i++){ if(Math.hypot(i-ci,j-cj)<rr){ const c=j*N+i; this.W[c]=0; this.SN[c]=0; } } this.acc=1; this.full=true; }
     const P=this.P(); if(P.gsCraterDetail===false) return; this.craters.push({x,z,r,seed:(Math.abs(Math.round(x*13.1+z*7.7))%9973)+1,done:false}); if(this.craters.length>24) this.craters.shift(); this.pend=[x,z]; }
   /* uGsOn 0: the shader parts are skipped. uGs is always bound (a 1 x 1 texture before there is a map), so no sampler is left on a unit another type uses */
@@ -9533,7 +9658,7 @@ class GroundStateSystem extends PESystem { static key='groundstate'; static need
     const n=this.G.nAt(x,z,this.pn||(this.pn=[0,1,0])); if(1-n[1]>(P.rockSlope??.36)+.03) return undefined;
     const q=Math.round(clamp(d*.8,.012,.16)*100); let m=this.mats.get(q); if(!m){ m={...GE_PRINT_MAT.snow,depth:q/100,name:'snow'}; this.mats.set(q,m); } return m; }
   rnd(a,b){ const s=Math.sin(a*127.1+b*311.7)*43758.5453; return s-Math.floor(s); }
-  stamps(F,P,dt){ const S=F.st; if(!S) return; const G=this.G, Y=G.ply, cx=S.ox, cz=S.oz, L=S.L, K=this.kinds(P), now=G.time||0, st=this.st; st.frames++;
+  stamps(F,P,dt){ const S=F.st; if(!S) return; const G=this.G, Y=G.ply, cx=S.ox, cz=S.oz, L=S.L, K=this.kinds(P), now=this.R.core.time||0, st=this.st; st.frames++;
     const fx=Y&&Y.on?Y.pos[0]:cx, fz=Y&&Y.on?Y.pos[2]:cz, M={rim:.3,edge:.002,tread:0,kick:0,lumpy:0,settle:0,name:'stamp'}, MC={...M,rim:1.4};   /* MC: crater chunks stand up to ~1.2x their depth (push sizes the march by rim)  */
     /* craters: chunks and a scorch, for the part of each crater the window did not already hold */
     const pw=this.win, inPrev=(x,z,R)=>pw&&pw.gen===S&&Math.abs(x-pw.x)<pw.L*.5-R&&Math.abs(z-pw.z)<pw.L*.5-R;
@@ -9548,7 +9673,7 @@ class GroundStateSystem extends PESystem { static key='groundstate'; static need
         F.push(x,z,Math.random()*6.28,.02+.035*Math.random(),3,(m===GE_PRINT_MAT.snow||m.name==='snow'?.012:.003)+.004*Math.random(),.9,M); st.drops++; S.wetT=now+60; } }
     else this.drop=0;
     /* spray: the band above the swash (by the waves' height) and round waterfall pools, in specks */
-    const sea=!!G.baseWater, swH=sea?(G.swH??.5):0, kSp=P.gsSpray??1; if(kSp>0){ const nTry=Math.min(6,Math.ceil(dt*30*kSp));
+    const sea=!!this.R.water.seaBase, swH=sea?(G.swH??.5):0, kSp=P.gsSpray??1; if(kSp>0){ const nTry=Math.min(6,Math.ceil(dt*30*kSp));
       for(let i=0;i<nTry;i++){ const a=Math.random()*6.2832, r=Math.sqrt(Math.random())*9, x=fx+Math.cos(a)*r, z=fz+Math.sin(a)*r, w=this.sprayAt(x,z,swH); if(w<=0||Math.random()>w*dt*20) continue;
         F.push(x,z,Math.random()*6.28,.15+.4*Math.random(),5,0,.85,M); st.spray++; S.wetT=now+60; } }
     /* splashes and boat hits: a wet patch */
@@ -9556,7 +9681,7 @@ class GroundStateSystem extends PESystem { static key='groundstate'; static need
     /* stamped wetness dries (not while it rains): one small pass over the stamped area, four times a second */
     if(S.wetT>now&&K.rain===0&&now-this.dryT>.25){ const d=(now-this.dryT)*.02*(P.gsDryRate??1)*(1+2*Math.max(0,(G.sunL||[0,1,0])[1])); this.dryT=now; this.dry(F,S,Math.min(d,.5)); }
     else if(K.rain>0) this.dryT=now; }
-  sprayAt(x,z,swH){ const G=this.G; let w=0; if(swH>.15&&G.SD){ const N=GE_N, c=G.cellAt(x,z), h=G.hAt(x,z), run=swH*1.35+.2; if(G.SD[c]<8&&h>run*.85&&h<run+1+swH*1.5) w=Math.min(1,(swH-.15)*.8); }
+  sprayAt(x,z,swH){ const G=this.G; let w=0; if(swH>.15&&G.SD){ const N=GE_N, c=G.cellAt(x,z), h=this.R.terrain.heightAt(x,z), run=swH*1.35+.2; if(G.SD[c]<8&&h>run*.85&&h<run+1+swH*1.5) w=Math.min(1,(swH-.15)*.8); }
     const L=G.falls; if(L) for(const F of L){ const R=Math.max(6,F.w*.6+F.h*.4), d=Math.hypot(x-F.base[0],z-F.base[2]); if(d<R) w=Math.max(w,1-d/R); } return w; }
   dry(F,S,d){ const o=S.occ; let r0=32,r1=-1,bits=0; for(let r=0;r<32;r++) if(o[r]){ r0=Math.min(r0,r); r1=r; bits|=o[r]; } if(r1<0) return;
     let c0=0; while(c0<32&&!((bits>>>c0)&1)) c0++; let c1=31; while(c1>0&&!((bits>>>c1)&1)) c1--; const k=S.N/32, rect=[c0*k,r0*k,(c1+1)*k,(r1+1)*k];
@@ -9625,7 +9750,7 @@ Predator.part('player',{fields:["_md", "balls", "camUp", "gIdx", "obSig", "ply",
     gl.bindVertexArray(emptyVAO); if(wetOnly) K.nWet=n; return tris; },
   /* terrain detail level per bucket: the coarsest spacing whose largest height error (worked out in bucketsBuild) stays under meshErr pixels at the bucket's nearest
      distance from the eye. Flat ground and far ground get few triangles; slopes near the camera keep every one. The outer ring (the skirt) stays at the base level. */
-  meshLod(P,eye,fov,base){ const K=this.G.bk; if(!K||!K.err) return null; const lv=K.lv||(K.lv=new Uint8Array(256)), U4=K.lvU||(K.lvU=new Uint32Array(64)), N=GE_N, S=this.G.S, cs=S/N,
+  meshLod(P,eye,fov,base){ const K=this.G.bk; if(!K||!K.err) return null; const lv=K.lv||(K.lv=new Uint8Array(256)), U4=K.lvU||(K.lvU=new Uint32Array(64)), N=GE_N, S=this.R.terrain.size, cs=S/N,
       pxA=2*Math.tan(fov*.5)/Math.max(1,gl.drawingBufferHeight), tau=P.meshErr??1; U4.fill(0);
     for(let b=0;b<256;b++){ const bx=b&15, bz=b>>4; let L=base;
       if(bx>0&&bx<15&&bz>0&&bz<15){ const x0=((bx*16+.5)/N-.5)*S, z0=((bz*16+.5)/N-.5)*S, x1=x0+16*cs, z1=z0+16*cs, y0=K.lo[b], y1=K.hi[b];
@@ -9635,7 +9760,7 @@ Predator.part('player',{fields:["_md", "balls", "camUp", "gIdx", "obSig", "ply",
     K.lvBase=base; return lv; },
 
   /* ---------- world queries for physics ---------- */
-  nAt(x,z,o){ const d=this.G.S/GE_N, nx=this.G.hAt(x-d,z)-this.G.hAt(x+d,z), nz=this.G.hAt(x,z-d)-this.G.hAt(x,z+d), l=Math.hypot(nx,2*d,nz); o[0]=nx/l; o[1]=2*d/l; o[2]=nz/l; return o; },
+  nAt(x,z,o){ const d=this.R.terrain.size/GE_N, nx=this.R.terrain.heightAt(x-d,z)-this.R.terrain.heightAt(x+d,z), nz=this.R.terrain.heightAt(x,z-d)-this.R.terrain.heightAt(x,z+d), l=Math.hypot(nx,2*d,nz); o[0]=nx/l; o[1]=2*d/l; o[2]=nz/l; return o; },
   gripAt(x,z){ const g=GP_GRIP[this.G.ID[this.G.cellAt(x,z)]]; return g===undefined?.9:g; },
 
   /* ---------- root flares ---------- */
@@ -9674,8 +9799,8 @@ Predator.part('player',{fields:["_md", "balls", "camUp", "gIdx", "obSig", "ply",
   /* ---------- player ---------- */
   playInit(){ if(!this.ply) this.ply={on:false,fp:false,pos:[0,0,0],vel:[0,0,0],yaw:0,pitch:.42,fpPitch:0,camD:5.2,ms:RP.createMotorState(),cfg:{...RP.DEFAULT_MOTOR},inp:{moveX:0,moveZ:0,yaw:0,sprint:false,jump:false},keys:new Set(),stick:[0,0],run:false,jump:false,fire:false,acc:0,shootT:0,shots:0,swim:false,depth:0}; if(!this.balls) this.balls=[]; return this.ply; },
   /* where the player starts: on the ring road, facing the mountain; without a road, the nearest dry land to the middle */
-  playSpawnAt(){ const r=this.G.roads&&this.G.roads[0]; let x=0, z=0; if(r){ x=r.pts[0]; z=r.pts[1]; } else { const N=GE_N; let best=1e9; for(let j=8;j<N-8;j+=4) for(let i=8;i<N-8;i+=4){ const h=this.G.HW[j*N+i]; if(h>1.5&&h<60){ const px=((i+.5)/N-.5)*this.G.S, pz=((j+.5)/N-.5)*this.G.S, d=Math.hypot(px,pz); if(d<best){ best=d; x=px; z=pz; } } } }
-    return [x,Math.max(this.G.hAt(x,z),this.G.baseWater?0:-1e9)+GP_HALF+GP_R+.3,z,Math.atan2(x,z)]; },
+  playSpawnAt(){ const r=this.G.roads&&this.G.roads[0]; let x=0, z=0; if(r){ x=r.pts[0]; z=r.pts[1]; } else { const N=GE_N; let best=1e9; for(let j=8;j<N-8;j+=4) for(let i=8;i<N-8;i+=4){ const h=this.R.terrain.heights[j*N+i]; if(h>1.5&&h<60){ const px=((i+.5)/N-.5)*this.R.terrain.size, pz=((j+.5)/N-.5)*this.R.terrain.size, d=Math.hypot(px,pz); if(d<best){ best=d; x=px; z=pz; } } } }
+    return [x,Math.max(this.R.terrain.heightAt(x,z),this.R.water.seaBase?0:-1e9)+GP_HALF+GP_R+.3,z,Math.atan2(x,z)]; },
   playRespawn(){ const Y=this.G.playInit(), s=this.G.playSpawnAt(); Y.pos=[s[0],s[1],s[2]]; Y.yaw=s[3]; Y.ms=RP.createMotorState(); Y.vel=[0,0,0]; },
   playSync(P){ const Y=this.G.playInit(), mi=GE_CAM.indexOf(P.camMode), player=mi===1||mi===2, fly=mi===3;
     if(fly&&!Y.fly){ this.G.flyStart(); Y.fly=true; } else if(!fly&&Y.fly){ Y.fly=false; this.camUp=null; }
@@ -9684,7 +9809,7 @@ Predator.part('player',{fields:["_md", "balls", "camUp", "gIdx", "obSig", "ply",
     const ui=player?'play':fly?'fly':''; if(ui!==(Y.ui||'')){ Y.ui=ui; this.G.playUI(ui); } },   /* the pill is under: keep the camera under the surface with it, not skimming the waves */
   /* push the pill (three spheres up its axis) out of the ground and out of any object it touches; what it touched goes to the motor as contacts */
   /* the deepest the swim level may go here: the bottom of the pill stays just above the bed */
-  diveMax(x,z){ return Math.max(0,this.G.stillWaterAt(x,z)-1.1-this.G.hAt(x,z)-.05); },
+  diveMax(x,z){ return Math.max(0,this.G.stillWaterAt(x,z)-1.1-this.R.terrain.heightAt(x,z)-.05); },
   /* one fixed step of the Roll Pit motor: input and gravity in, move and slide here, contact rules out, then ride whatever floor is moving */
   playStep(P,dt){ const Y=this.ply, ms=Y.ms, cfg=Y.cfg, K=Y.keys, inp=Y.inp; cfg.gravity=P.gravity; cfg.walkSpeed=Y.swim?3.2:6.4; cfg.runSpeed=Y.swim?4.6:10;
     inp.moveX=clamp(Y.stick[0]+(K.has('KeyD')||K.has('ArrowRight')?1:0)-(K.has('KeyA')||K.has('ArrowLeft')?1:0),-1,1); inp.moveZ=clamp(Y.stick[1]+(K.has('KeyW')||K.has('ArrowUp')?1:0)-(K.has('KeyS')||K.has('ArrowDown')?1:0),-1,1);
@@ -9700,11 +9825,11 @@ Predator.part('player',{fields:["_md", "balls", "camUp", "gIdx", "obSig", "ply",
     else Y.depth=0;
     const pre=RP.motorPreStep(ms,inp,cfg,dt), d=pre.desired, p=Y.pos, x0=p[0], y0=p[1], z0=p[2], C=[], n=Math.max(1,Math.ceil(Math.hypot(d.x,d.y,d.z)/(GP_R*.5)));
     for(let k=0;k<n;k++){ p[0]+=d.x/n; p[1]+=d.y/n; p[2]+=d.z/n; this.G.playCollide(p,C); }
-    if(pre.snap&&ms.grounded&&!Y.swim){ const foot=p[1]-GP_HALF-GP_R, h=this.G.hAt(p[0],p[2]), gap=foot-h; if(gap>0&&gap<.28){ p[1]-=gap; const N3=this.G.nAt(p[0],p[2],this.G._n3); C.push({normal:{x:N3[0],y:N3[1],z:N3[2]},friction:this.G.gripAt(p[0],p[2]),restitution:0}); } }   /* stay on the ground going downhill */
+    if(pre.snap&&ms.grounded&&!Y.swim){ const foot=p[1]-GP_HALF-GP_R, h=this.R.terrain.heightAt(p[0],p[2]), gap=foot-h; if(gap>0&&gap<.28){ p[1]-=gap; const N3=this.G.nAt(p[0],p[2],this.G._n3); C.push({normal:{x:N3[0],y:N3[1],z:N3[2]},friction:this.G.gripAt(p[0],p[2]),restitution:0}); } }   /* stay on the ground going downhill */
     const out=RP.motorPostStep(ms,C,d,{x:p[0]-x0,y:p[1]-y0,z:p[2]-z0},cfg,dt); p[0]=x0+out.x+pre.carry.x; p[1]=y0+out.y+pre.carry.y; p[2]=z0+out.z+pre.carry.z; this.G.playCollide(p,null);
-    const lim=this.G.S*(this.G.streamLim||.75); p[0]=clamp(p[0],-lim,lim); p[2]=clamp(p[2],-lim,lim); Y.vel[0]=(p[0]-x0)/dt; Y.vel[1]=(p[1]-y0)/dt; Y.vel[2]=(p[2]-z0)/dt; if(p[1]<-120) this.G.playRespawn();
+    const lim=this.R.terrain.size*(this.G.streamLim||.75); p[0]=clamp(p[0],-lim,lim); p[2]=clamp(p[2],-lim,lim); Y.vel[0]=(p[0]-x0)/dt; Y.vel[1]=(p[1]-y0)/dt; Y.vel[2]=(p[2]-z0)/dt; if(p[1]<-120) this.G.playRespawn();
     Y.shootT-=dt; if((Y.fire||K.has('KeyF')||K.has('KeyE'))&&Y.shootT<=0){ this.G.playShoot(P); Y.shootT=.22; } },
-  playUpdate(dt,P){ const Y=this.G.playInit(); this.G.playSync(P); const sig=(P.floaters?1:0)+'|'+this.G.genN+'|'+(this.G.bendR||0)+'|'+P.objFloatingStatic+P.objFloatingCollide+P.objFloatingShadow;   /* v180: the object-flag settings rebuild them too */ if(sig!==this.obSig&&this.G.HW){ this.obSig=sig; this.G.objBuild(P); }
+  playUpdate(dt,P){ const Y=this.G.playInit(); this.G.playSync(P); const sig=(P.floaters?1:0)+'|'+this.G.genN+'|'+(this.G.bendR||0)+'|'+P.objFloatingStatic+P.objFloatingCollide+P.objFloatingShadow;   /* v180: the object-flag settings rebuild them too */ if(sig!==this.obSig&&this.R.terrain.heights){ this.obSig=sig; this.G.objBuild(P); }
     if(Y.fly) this.G.flyStep(dt,P);
     Y.acc=Math.min(Y.acc+dt,4*GP_H); while(Y.acc>=GP_H){ Y.acc-=GP_H; this.G.objUpdate((this.ptime=(this.ptime||0)+GP_H)); if(Y.on) this.G.playStep(P,GP_H); this.G.ballsStep(P,GP_H); } },
   /* pinch or wheel: in player mode it moves the chase camera in and out, and all the way in is first person */
@@ -9716,7 +9841,7 @@ Predator.part('player',{fields:["_md", "balls", "camUp", "gIdx", "obSig", "ply",
 /* Predator Engine · terrain · from new_effects67.js (split by system in v99) */
 Predator.part('terrain',{fields:["bk", "bkDirty"],methods:{
   /* ---------- buckets ---------- */
-  bucketsBuild(){ const N=GE_N, S=this.G.S, HW=this.G.HW, OC=this.G.OC, WD=this.G.WD, V=this.G.veg, sea=this.G.baseWater, B=new Float32Array(256*6), wet=new Uint8Array(256);
+  bucketsBuild(){ const N=GE_N, S=this.G.S, HW=this.G.HW, OC=this.G.OC, WD=this.G.WD, V=this.G.veg, sea=this.R.water.seaBase, B=new Float32Array(256*6), wet=new Uint8Array(256);
     for(let cz=0;cz<16;cz++) for(let cx=0;cx<16;cx++){ const c=cz*16+cx, i1=Math.min(N-1,cx*16+16), j1=Math.min(N-1,cz*16+16); let lo=1e9, hi=-1e9, w=0;
       for(let j=cz*16;j<=j1;j++) for(let i=cx*16;i<=i1;i++){ const k=j*N+i, h=HW[k]; if(h<lo) lo=h; if(h>hi) hi=h; if(!w&&((sea&&OC[k])||(WD?WD[k*4]>.01:true))) w=1; }
       let x0=((cx*16+.5)/N-.5)*S, x1=((i1+.5)/N-.5)*S, z0=((cz*16+.5)/N-.5)*S, z1=((j1+.5)/N-.5)*S, y0=lo-1, y1=hi+3; if(sea) y1=Math.max(y1,3);
@@ -9742,14 +9867,14 @@ Predator.part('terrain',{fields:["bk", "bkDirty"],methods:{
 /* Predator Engine · water · from new_effects67.js (split by system in v99) */
 Predator.part('water',{fields:[],methods:{
   /* height of the water surface over a spot, or -1e9 where it is dry */
-  stillWaterAt(x,z){ const c=this.G.cellAt(x,z); if(this.baseWater&&this.G.OC[c]) return 0; const WD=this.WD; return WD&&WD[c*4]>.05?this.G.HW[c]+WD[c*4]:-1e9; },   /* the water level without the sea's waves */
-  waterAt(x,z){ const c=this.G.cellAt(x,z); if(this.baseWater&&this.G.OC[c]) return this.G.seaWave?this.G.seaWave(x,z):0;   /* the open sea moves with its waves (ge_props.js) */ const WD=this.WD; return WD&&WD[c*4]>.05?this.G.HW[c]+WD[c*4]:-1e9; }
+  stillWaterAt(x,z){ const c=this.G.cellAt(x,z); if(this.baseWater&&this.G.OC[c]) return 0; const WD=this.WD; return WD&&WD[c*4]>.05?this.R.terrain.heights[c]+WD[c*4]:-1e9; },   /* the water level without the sea's waves */
+  waterAt(x,z){ const c=this.G.cellAt(x,z); if(this.baseWater&&this.G.OC[c]) return this.G.seaWave?this.G.seaWave(x,z):0;   /* the open sea moves with its waves (ge_props.js) */ const WD=this.WD; return WD&&WD[c*4]>.05?this.R.terrain.heights[c]+WD[c*4]:-1e9; }
 }});
 
 /* Predator Engine · entities · from new_effects67.js (split by system in v99).
    v180: every floating object carries the shared object flags (core/pe_objects.js): static if it neither turns nor bobs (then it is never updated again), else
    dynamic; collidable (physics passes through it when off); casts a shadow (the shadow passes skip it when off). The Floating objects settings can force them. */
-class EntitySystem extends PESystem { static key='entities'; static needs=[];
+class EntitySystem extends PESystem { static key='entities'; static needs=['terrain','water'];
   constructor(){ super('entities',{label:'Entities and scenes',file:'entities/play.js',groups:[]}); this.gm=null; this.ob=null; this.orb=null; }
   isOn(P){ return P.onObjects!==false; }
   /* the engine's old names go on working: they read and call through to this system */
@@ -9763,7 +9888,7 @@ class EntitySystem extends PESystem { static key='entities'; static needs=[];
     n[0]=R[0]*nx+R[1]*ny+R[2]*nz; n[1]=R[3]*nx+R[4]*ny+R[5]*nz; n[2]=R[6]*nx+R[7]*ny+R[8]*nz; return d; }
 
   /* ---------- floating objects ---------- */
-  objBuild(P){ const S=this.G.S, k=S/900, L=[], sp=this.G.playSpawnAt(), fx=-Math.sin(sp[3]), fz=-Math.cos(sp[3]), rx=Math.cos(sp[3]), rz=-Math.sin(sp[3]), gy=(x,z)=>Math.max(this.G.hAt(x,z),this.G.baseWater?0:-1e9);
+  objBuild(P){ const S=this.R.terrain.size, k=S/900, L=[], sp=this.G.playSpawnAt(), fx=-Math.sin(sp[3]), fz=-Math.cos(sp[3]), rx=Math.cos(sp[3]), rz=-Math.sin(sp[3]), gy=(x,z)=>Math.max(this.R.terrain.heightAt(x,z),this.R.water.seaBase?0:-1e9);
     const add=(kind,x,y,z,s,o={})=>{ const h=kind===1?(o.h||[s,s,s]):null, r=kind===2?s*.22:0, br=kind===0?s:kind===1?Math.hypot(h[0],h[1],h[2]):s+r;
       const mat=o.mat??GP_MATS[L.length%GP_MATS.length], c3=o.col||GP_COL[L.length%GP_COL.length];
       L.push({k:kind,x,y0:y,z,s,r,h,br,tilt:o.tilt||0,w:o.w||0,ph:o.ph||0,bob:o.bob||0,bw:o.bw||.5,col:[c3[0],c3[1],c3[2],mat+(o.glow||0)],grid:o.tile||clamp(s*.9,1.4,34),mu:o.mu??.8,e:o.e??.2,c:[x,y,z],R:new Float32Array(9),vb:0,mir:o.mir||0,fx:!!o.fx}); const rec=L[L.length-1]; rec.static=!(rec.w||rec.bob); ObjFlags.apply('floating',rec,P); };   /* the object flags: one that neither turns nor bobs is static */
@@ -9788,7 +9913,7 @@ class EntitySystem extends PESystem { static key='entities'; static needs=[];
     for(const u of (this.G.userObjs||[])) add(u.kind,u.x,gy(u.x,u.z)+u.height,u.z,u.s,u.o||{});   /* objects added through GE.addObject */
     this.orb=L.find(o=>o.fx)||null;
     const n=L.length, B=new Float32Array(Math.max(1,n)*6); const BR=this.G.bendR||0; L.forEach((o,i)=>{ const b=o.br+.5, rm=Math.hypot(o.x,o.z)+b, dp=BR?rm*rm/(2*BR)*1.1:0; B.set([o.x-b,o.y0-b-o.bob-dp,o.z-b,o.x+b,o.y0+b+o.bob,o.z+b],i*6); });
-    Spatial.set('object',B,n,L); this.ob={list:L,B,ids:new Int32Array(n+2)}; this.objUpdate(this.G.time||0);
+    Spatial.set('object',B,n,L); this.ob={list:L,B,ids:new Int32Array(n+2)}; this.objUpdate(this.R.core.time||0);
     if(!this.gm){
       /* One vertex buffer per shape, shared by every copy of it. Each copy is 16 floats in an instance buffer (centre + grid size, rotation as a quaternion, scale + lift, colour + glow),
          so all the spheres go out in one draw call, all the boxes in one, all the rings in one, all the shots in one. */
@@ -9928,7 +10053,7 @@ GameEngine.schema.GameStates={
   gsHold:{v:'Simulation',options:['Simulation','Everything but drawing'],label:'Pause holds (Everything also stops sound, lights and bakes)'},
   _note:'Game states: loading, menu, play, pause. Pause holds the simulation and keeps drawing, with the camera free. Keys: P, Escape, Enter. GameEngine.state.go(\'pause\').'
 };
-class GameStateSystem extends PESystem { static key='gamestate'; static needs=['events'];
+class GameStateSystem extends PESystem { static key='gamestate'; static needs=['events','terrain'];
   constructor(){ super('core.gamestate',{label:'Game states: loading, menu, play, pause',file:'core/pe_gamestate.js',groups:['GameStates']});
     this.hold=false; this.frozenT=0; this.stopped=0; this.badge=null; this.badgeTxt=''; this.readyT=0;
     const self=this;
@@ -9949,7 +10074,7 @@ class GameStateSystem extends PESystem { static key='gamestate'; static needs=['
   holdOn(){ if(this.hold) return; this.hold=true; this.frozenT=typeof FXHost!=='undefined'?FXHost.clock():0; }
   holdOff(){ this.hold=false; }
   /* the world is built and nothing is still being made (or 12 s have passed since it was built) */
-  ready(P){ const G=this.G; if(!G||!G.H||!G.HW) return false; const now=performance.now(); if(!this.readyT) this.readyT=now; if(now-this.readyT>12000) return true;
+  ready(P){ const G=this.G; if(!G||!G.H||!this.R.terrain.heights) return false; const now=performance.now(); if(!this.readyT) this.readyT=now; if(now-this.readyT>12000) return true;
     try{ return (G.busy?G.busy(P):[]).length===0; }catch(e){ return true; } }
   /* is this update step held while paused? */
   stops(e,P){ if(P&&P.gsHold==='Everything but drawing') return !/^(camera|gui|events|tiers|renderer|core\.gamestate)/.test(e.sys.name)||(e.sys.name==='core'&&e.name==='clock');
@@ -10073,7 +10198,7 @@ class EntityManager extends PESystem { static key='entityMgr'; static needs=['sp
     return `entities: ${this.stat.length+this.dyn.length} (${this.stat.length} static, ${this.dyn.length} dynamic) · update list ${this.updates.length} (animated ${this.nAnim}, near ${this.near.length}) · in view ${this.visible.length} · index rebuilt ${this.rebuilt}x · ${parts||'none yet'}`; }
   init(R){ this.R=R; const G=this.G=R.engine, self=this; this.sources(G);
     R.core.step(this.name,'entity register: sources, update list',function(dt,t,P){ if(P.entMgr===false) return; const t0=performance.now(); self.sync(dt,P); self.syncMs=performance.now()-t0; self.frames++; },118);
-    GameEngine.passEntCull=function(X){ self.cull(X); };
+    GameEngine.passEntCull=function(X){ self.cull(X); X.ents={visible:self.visible,near:self.near,updates:self.updates}; };   /* v183: the entity lists in the frame context */
     R.core.pass({fn:'passEntCull',sys:this.name,label:'entity culling lists',reads:'P VP',makes:'',at:15});
     R.commands.on('entities',(kind)=>this.report(kind),'entities [kind]: counts by kind, the update and in-view lists, and the entities (all, or one kind)');
     if(typeof GE!=='undefined') GE.entities=(kind)=>this.report(kind); }
@@ -10117,31 +10242,31 @@ Predator.part("camera",{fields:["fly", "_n3"],methods:{
   playToggle(P){ P.camMode=P.camMode===GE_CAM[0]?GE_CAM[1]:GE_CAM[0]; this.G.playSync(P); if(typeof refresh==='function'){ refresh(['camMode']); save(); } },
   /* Free flight, as in Cloud Lab 3D (after Cloud Surfing): always moving forward, a drag or the stick steers, pitch climbs and dives, the view banks into a turn.
      It starts from wherever the camera was looking. Speeds are in this world's metres, so the island is about half a minute across at the starting speed. */
-  flyStart(){ const e=this.G.eye||[0,80,this.G.S*.6], f=this.G.cam?this.G.cam.f:[0,-.2,-1], g=Math.max(this.G.hAt(e[0],e[2]),this.G.baseWater?0:-1e9)+3, o=this.fly;
+  flyStart(){ const e=this.G.eye||[0,80,this.R.terrain.size*.6], f=this.G.cam?this.G.cam.f:[0,-.2,-1], g=Math.max(this.R.terrain.heightAt(e[0],e[2]),this.R.water.seaBase?0:-1e9)+3, o=this.fly;
     const low=e[1]<g+8;   /* leaving the pill: take off from just above the grass, nose a little up */
     this.fly={x:e[0],y:low?g+8:e[1],z:e[2],yaw:Math.atan2(f[0],f[2]),pitch:low?Math.max(.12,Math.asin(clamp(f[1],-1,1))):clamp(Math.asin(clamp(f[1],-1,1)),-1.2,1.2),roll:0,yawV:0,pitchV:0,speed:o?Math.min(o.speed,60):30}; },
   flyStep(dt,P){ const F=this.fly, Y=this.G.ply, K=Y.keys; if(!F) return; dt=Math.min(dt,.05);
     const kx=(K.has('KeyD')||K.has('ArrowRight')?1:0)-(K.has('KeyA')||K.has('ArrowLeft')?1:0)+Y.stick[0], ky=(K.has('ArrowUp')?1:0)-(K.has('ArrowDown')?1:0)+Y.stick[1]; F.yawV-=kx*dt*2.4; F.pitchV+=ky*dt*1.6;
     const thr=(Y.fast||K.has('KeyW')?1:0)-(Y.slow||K.has('KeyS')?1:0); if(thr) F.speed=clamp((F.speed+4)*Math.exp(thr*dt*1.2)-4,0,400);
     F.yaw+=F.yawV*dt; F.pitch=clamp(F.pitch+F.pitchV*dt,-1.45,1.45); F.roll+=((-F.yawV*.42)-F.roll)*Math.min(1,dt*2.5); const damp=Math.exp(-dt*3.2); F.yawV*=damp; F.pitchV*=damp;
-    const cp=Math.cos(F.pitch), lim=this.G.S*Math.max(12,this.G.streamLim||0); F.x=clamp(F.x+Math.sin(F.yaw)*cp*F.speed*dt,-lim,lim); F.y+=Math.sin(F.pitch)*F.speed*dt; F.z=clamp(F.z+Math.cos(F.yaw)*cp*F.speed*dt,-lim,lim);
+    const cp=Math.cos(F.pitch), lim=this.R.terrain.size*Math.max(12,this.G.streamLim||0); F.x=clamp(F.x+Math.sin(F.yaw)*cp*F.speed*dt,-lim,lim); F.y+=Math.sin(F.pitch)*F.speed*dt; F.z=clamp(F.z+Math.cos(F.yaw)*cp*F.speed*dt,-lim,lim);
     /* a floating camera (the waterline view): it rides the water at a set height above it, as the sea demo's waterline view does, until it is flown away */
     if(F.float!=null){ if(F.speed>.5||Math.abs(ky)>.2) F.float=null; else { const lv=this.G.waterAt(F.x,F.z); if(lv>-1e6){ const snap=!!this.G.cap||(typeof FXHost!=='undefined'&&FXHost.held&&FXHost.held()); F.y=snap?lv+F.float:F.y+(lv+F.float-F.y)*(1-Math.exp(-dt*12)); } } }   /* a repeatable shot sits exactly at the float height (the eased height would depend on when earlier sea reads came back) */
-    const g=P.flyDive!==false?(typeof Holes!=='undefined'?Holes.ground(F.x,F.y,F.z,this.G.hAt(F.x,F.z)):this.G.hAt(F.x,F.z))+1.5:Math.max(this.G.hAt(F.x,F.z),this.G.waterAt(F.x,F.z),this.G.baseWater?0:-1e9)+2; if(F.y<g){ F.y=g; if(F.pitch<0) F.pitch*=Math.exp(-dt*5); }   /* skims the ground and the sea instead of passing through */
+    const g=P.flyDive!==false?(typeof Holes!=='undefined'?Holes.ground(F.x,F.y,F.z,this.R.terrain.heightAt(F.x,F.z)):this.R.terrain.heightAt(F.x,F.z))+1.5:Math.max(this.R.terrain.heightAt(F.x,F.z),this.G.waterAt(F.x,F.z),this.R.water.seaBase?0:-1e9)+2; if(F.y<g){ F.y=g; if(F.pitch<0) F.pitch*=Math.exp(-dt*5); }   /* skims the ground and the sea instead of passing through */
     F.y=Math.min(F.y,P.planet?P.planetR*3000:9000); },
   /* in player mode the rest of the engine sees a short camera distance, so detail levels, depth range and mesh density follow the pill, not the orbit sliders */
   playView(P){ const Y=this.G.ply; if(!Y||!(Y.on||Y.fly)) return P; const Q=Object.create(P);
-    if(Y.fly&&this.fly){ const F=this.fly, agl=F.y-Math.max(this.G.hAt(F.x,F.z),this.G.baseWater?0:-1e9); Q.camDist=clamp(agl*1.3+4,6,1e6); Q.pitch=clamp(-F.pitch*57.3,4,80); Q.tx=F.x; Q.tz=F.z; return Q; } Q.camDist=Y.fp?3:Y.camD+1; Q.pitch=Y.fp?clamp(-Y.fpPitch*57.3,4,80):clamp(Y.pitch*57.3,4,80); Q.tx=Y.pos[0]; Q.tz=Y.pos[2]; return Q; },
+    if(Y.fly&&this.fly){ const F=this.fly, agl=F.y-Math.max(this.R.terrain.heightAt(F.x,F.z),this.R.water.seaBase?0:-1e9); Q.camDist=clamp(agl*1.3+4,6,1e6); Q.pitch=clamp(-F.pitch*57.3,4,80); Q.tx=F.x; Q.tz=F.z; return Q; } Q.camDist=Y.fp?3:Y.camD+1; Q.pitch=Y.fp?clamp(-Y.fpPitch*57.3,4,80):clamp(Y.pitch*57.3,4,80); Q.tx=Y.pos[0]; Q.tz=Y.pos[2]; return Q; },
   playCam(P,eye,ta){ const Y=this.G.ply; this.G.camUp=null; if(Y&&Y.fly&&this.fly){ const F=this.fly, cp=Math.cos(F.pitch), f=[Math.sin(F.yaw)*cp,Math.sin(F.pitch),Math.cos(F.yaw)*cp], rl=Math.hypot(f[0],f[2])||1e-6, r=[-f[2]/rl,0,f[0]/rl], u=[r[1]*f[2]-r[2]*f[1],r[2]*f[0]-r[0]*f[2],r[0]*f[1]-r[1]*f[0]], cb=Math.cos(F.roll), sb=Math.sin(F.roll);
       eye[0]=F.x; eye[1]=F.y; eye[2]=F.z; ta[0]=F.x+f[0]; ta[1]=F.y+f[1]; ta[2]=F.z+f[2]; this.G.camUp=[u[0]*cb+r[0]*sb,u[1]*cb+r[1]*sb,u[2]*cb+r[2]*sb]; return; }   /* the up direction leans into the turn */
     if(!Y||!Y.on) return; const p=Y.pos, fx=-Math.sin(Y.yaw), fz=-Math.cos(Y.yaw);
     if(Y.fp){ const ce=Math.cos(Y.fpPitch); eye[0]=p[0]+fx*.05; eye[1]=p[1]+GP_HALF+GP_R*.35; eye[2]=p[2]+fz*.05; ta[0]=eye[0]+fx*ce; ta[1]=eye[1]+Math.sin(Y.fpPitch); ta[2]=eye[2]+fz*ce; return; }
     const sp=Math.sin(Y.pitch), cp=Math.cos(Y.pitch), fy=p[1]+.55, N3=this._n3||(this._n3=[0,0,0]); let d=Y.camD; ta[0]=p[0]; ta[1]=fy; ta[2]=p[2];
-    for(let it=0;it<10&&d>.8;it++){ const ex=p[0]-fx*d*cp, ey=fy+d*sp, ez=p[2]-fz*d*cp; let ok=ey>Math.max(typeof Holes!=='undefined'?Holes.ground(ex,ey,ez,this.G.hAt(ex,ez)):this.G.hAt(ex,ez),Y.swim&&Y.depth>.3?-1e9:this.G.waterAt(ex,ez))+.3;   /* pull in until the camera clears the ground, the water (unless the pill has dived: then it follows it under) and any object */
+    for(let it=0;it<10&&d>.8;it++){ const ex=p[0]-fx*d*cp, ey=fy+d*sp, ez=p[2]-fz*d*cp; let ok=ey>Math.max(typeof Holes!=='undefined'?Holes.ground(ex,ey,ez,this.R.terrain.heightAt(ex,ez)):this.R.terrain.heightAt(ex,ez),Y.swim&&Y.depth>.3?-1e9:this.G.waterAt(ex,ez))+.3;   /* pull in until the camera clears the ground, the water (unless the pill has dived: then it follows it under) and any object */
       if(ok&&this.G.ob){ const O=this.G.ob, m=Spatial.box('object',[ex-.3,ey-.3,ez-.3],[ex+.3,ey+.3,ez+.3],O.ids); for(let q=0;q<m;q++) if(this.G.objSdf(O.list[O.ids[q]],ex,ey,ez,N3)<.3){ ok=false; break; } }
       if(ok) break; d*=.8; }
     eye[0]=p[0]-fx*d*cp; eye[1]=fy+d*sp; eye[2]=p[2]-fz*d*cp;
-    if(Y.swim&&Y.depth>.3){ const w=this.G.waterAt(eye[0],eye[2]); if(p[1]+GP_HALF+GP_R<w-.25&&eye[1]>w-.45) eye[1]=Math.max(w-.45,this.G.hAt(eye[0],eye[2])+.3); } }
+    if(Y.swim&&Y.depth>.3){ const w=this.G.waterAt(eye[0],eye[2]); if(p[1]+GP_HALF+GP_R<w-.25&&eye[1]>w-.45) eye[1]=Math.max(w-.45,this.R.terrain.heightAt(eye[0],eye[2])+.3); } }
 }});
 
 /* Predator Engine · physics · from new_effects67.js (split by system in v99). v180: objects whose collide flag is off are passed through; rocks and sea stacks
@@ -10150,7 +10275,7 @@ const GE_COLLIDERS=[()=>typeof Rocks!=='undefined'?Rocks:null,()=>typeof Props!=
 Predator.part('physics',{fields:["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_v3"],methods:{
   playCollide(pos,C){ const O=this.G.ob, N3=this._n3||(this._n3=[0,0,0]), Y=this.G.ply; Y.swim=false; this.G.trunkCollide(pos,C);
     for(let it=0;it<3;it++){ let any=false; for(let s=0;s<3;s++){ const oy=(s-1)*GP_HALF; let x=pos[0], y=pos[1]+oy, z=pos[2];
-        let h=typeof Holes!=='undefined'?Holes.ground(x,y,z,this.G.hAt(x,z)):this.G.hAt(x,z), ws=this.G.waterAt(x,z); if(s===0&&ws-1.1>h){ const dp=Y.depth||0, st=dp>0?this.G.stillWaterAt(x,z):ws, gap=y-GP_R-(st+(ws-st)*Math.exp(-dp*.7)-1.1-dp); Y.swim=true;   /* deep water carries the pill chest-deep: it swims; diving lowers that level (and the waves fade with depth) */
+        let h=typeof Holes!=='undefined'?Holes.ground(x,y,z,this.R.terrain.heightAt(x,z)):this.R.terrain.heightAt(x,z), ws=this.G.waterAt(x,z); if(s===0&&ws-1.1>h){ const dp=Y.depth||0, st=dp>0?this.G.stillWaterAt(x,z):ws, gap=y-GP_R-(st+(ws-st)*Math.exp(-dp*.7)-1.1-dp); Y.swim=true;   /* deep water carries the pill chest-deep: it swims; diving lowers that level (and the waves fade with depth) */
           if(gap<0||(dp>0&&gap<.3&&Y.vel[1]<.5)){ pos[1]-=gap; if(gap<0) any=true; if(C) C.push({normal:{x:0,y:1,z:0},friction:.6,restitution:0}); } }   /* held to the level as it sinks while diving */
         else if(y-GP_R<h+.05){ this.G.nAt(x,z,N3); const pen=GP_R-(y-h)*N3[1]; if(pen>0){ pos[0]+=N3[0]*pen; pos[1]+=N3[1]*pen; pos[2]+=N3[2]*pen; any=true; if(C) C.push({normal:{x:N3[0],y:N3[1],z:N3[2]},friction:this.G.gripAt(x,z),restitution:0}); } }
         if(O&&O.list.length){ x=pos[0]; y=pos[1]+oy; z=pos[2]; const m=Spatial.box('object',[x-GP_R,y-GP_R,z-GP_R],[x+GP_R,y+GP_R,z+GP_R],O.ids);
@@ -10166,7 +10291,7 @@ Predator.part('physics',{fields:["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_v3"
   /* rigid spheres: gravity, air drag, buoyancy and water drag from physics-core; impulses with restitution and Coulomb friction against the ground, the objects, each other and the pill */
   ballsStep(P,dt){ const A=this.G.balls, n=A.length; if(!n) return; const O=this.G.ob, Y=this.G.ply, g={x:0,y:-P.gravity,z:0}, F=this._f3||(this._f3={x:0,y:0,z:0}), Cc=this._c3||(this._c3={x:0,y:0,z:0}), Vv=this._v3||(this._v3={x:0,y:0,z:0}), N3=this._n3||(this._n3=[0,0,0]), fluid=this._fl||(this._fl={surfaceY:0,density:RP.RHO_WATER,linearDamping:1.4,dragCd:RP.CD.sphere}), STILL={mass:Infinity,v:{x:0,y:0,z:0}};
     const hit=(b,nx,ny,nz,e,mu,sv)=>{ const other=sv?{mass:Infinity,v:sv}:STILL, rv=(b.v[0]-(sv?sv.x:0))*nx+(b.v[1]-(sv?sv.y:0))*ny+(b.v[2]-(sv?sv.z:0))*nz, res=RP.resolveContact({mass:b.m,v:{x:b.v[0],y:b.v[1],z:b.v[2]}},other,{x:-nx,y:-ny,z:-nz},rv>-1.2?0:e,mu); b.v[0]=res.va.x; b.v[1]=res.va.y; b.v[2]=res.va.z;
-      if(rv<-2.5){ const t=this.G.time||0; if(!(b.lastHit>t-.12)){ b.lastHit=t; this.G.events.emit('impact',{at:b.p.slice(),speed:+(-rv).toFixed(1),moving:!!sv,debris:!!b.debris}); } } };   /* sounds (sound/pe_sound_world.js) and effects follow it */
+      if(rv<-2.5){ const t=this.R.core.time||0; if(!(b.lastHit>t-.12)){ b.lastHit=t; this.G.events.emit('impact',{at:b.p.slice(),speed:+(-rv).toFixed(1),moving:!!sv,debris:!!b.debris}); } } };   /* sounds (sound/pe_sound_world.js) and effects follow it */
     for(let i=n-1;i>=0;i--){ const b=A[i], p=b.p, v=b.v, r=b.r; let gx=0, gy=0, gz=0;
       /* forces */
       RP.quadraticDragInto(F,{x:v[0],y:v[1],z:v[2]},RP.RHO_AIR,RP.CD.sphere,Math.PI*r*r); let ax=F.x/b.m, ay=F.y/b.m-P.gravity, az=F.z/b.m;
@@ -10174,9 +10299,9 @@ Predator.part('physics',{fields:["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_v3"
       v[0]+=ax*dt; v[1]+=ay*dt; v[2]+=az*dt; const sp=Math.hypot(v[0],v[1],v[2]), cap=r*.9/dt; if(sp>cap){ const k=cap/sp; v[0]*=k; v[1]*=k; v[2]*=k; }   /* never more than a radius a step, so nothing is tunnelled */
       p[0]+=v[0]*dt; p[1]+=v[1]*dt; p[2]+=v[2]*dt;
       /* ground */
-      const h=typeof Holes!=='undefined'?Holes.ground(p[0],p[1],p[2],this.G.hAt(p[0],p[2])):this.G.hAt(p[0],p[2]); if(p[1]-r<h+.02){ this.G.nAt(p[0],p[2],N3); const pen=r-(p[1]-h)*N3[1]; if(pen>0){ p[0]+=N3[0]*pen; p[1]+=N3[1]*pen; p[2]+=N3[2]*pen; const id=this.G.ID[this.G.cellAt(p[0],p[2])]; hit(b,N3[0],N3[1],N3[2],P.shotBounce*(id===0||id===1||id===24||id===5?.35:1),id===15?.03:.6); gx=N3[0]; gy=N3[1]; gz=N3[2]; } }
+      const h=typeof Holes!=='undefined'?Holes.ground(p[0],p[1],p[2],this.R.terrain.heightAt(p[0],p[2])):this.R.terrain.heightAt(p[0],p[2]); if(p[1]-r<h+.02){ this.G.nAt(p[0],p[2],N3); const pen=r-(p[1]-h)*N3[1]; if(pen>0){ p[0]+=N3[0]*pen; p[1]+=N3[1]*pen; p[2]+=N3[2]*pen; const id=this.G.ID[this.G.cellAt(p[0],p[2])]; hit(b,N3[0],N3[1],N3[2],P.shotBounce*(id===0||id===1||id===24||id===5?.35:1),id===15?.03:.6); gx=N3[0]; gy=N3[1]; gz=N3[2]; } }
       /* trees: a trunk bounces the ball; the leafy crown and bushes take its speed */
-      this.G.colNear(p[0],p[2],(t,x,z,rr,th)=>{ const gy=this.G.hAt(x,z); if(p[1]<gy-r||p[1]>gy+th) return; const dx=p[0]-x, dz=p[2]-z, d=Math.hypot(dx,dz);
+      this.G.colNear(p[0],p[2],(t,x,z,rr,th)=>{ const gy=this.R.terrain.heightAt(x,z); if(p[1]<gy-r||p[1]>gy+th) return; const dx=p[0]-x, dz=p[2]-z, d=Math.hypot(dx,dz);
         if(t===0){ if(p[1]<gy+th*.45){ const R=rr+r; if(d<R&&d>1e-4){ const nx=dx/d, nz=dz/d; p[0]=x+nx*R; p[2]=z+nz*R; hit(b,nx,0,nz,P.shotBounce*.6,.5); } } else if(d<th*.32){ v[0]*=.92; v[1]*=.95; v[2]*=.92; } }
         else if(d<rr+r){ v[0]*=.9; v[1]*=.93; v[2]*=.9; } });
       /* floating objects, found through their tree */
@@ -10189,7 +10314,7 @@ Predator.part('physics',{fields:["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_v3"
       /* rolling: on a surface the spin follows the slide-free rule, and rolling resistance slows it */
       if(gy>0){ const k=Math.exp(-.35*dt); v[0]*=k; v[2]*=k; const w=RP.rollingAngularVelocity({x:v[0],y:v[1],z:v[2]},r,{x:gx,y:gy,z:gz}); b.w[0]=w.x; b.w[1]=w.y; b.w[2]=w.z; }
       const q=b.q, wx=b.w[0]*dt*.5, wy=b.w[1]*dt*.5, wz=b.w[2]*dt*.5, qx=q[0]+wx*q[3]+wy*q[2]-wz*q[1], qy=q[1]+wy*q[3]+wz*q[0]-wx*q[2], qz=q[2]+wz*q[3]+wx*q[1]-wy*q[0], qw=q[3]-wx*q[0]-wy*q[1]-wz*q[2], ql=Math.hypot(qx,qy,qz,qw)||1; q[0]=qx/ql; q[1]=qy/ql; q[2]=qz/ql; q[3]=qw/ql;
-      if(p[1]<-150||Math.abs(p[0])>this.G.S*(2+(this.G.streamLim||0))||Math.abs(p[2])>this.G.S*(2+(this.G.streamLim||0))) A.splice(i,1); }
+      if(p[1]<-150||Math.abs(p[0])>this.R.terrain.size*(2+(this.G.streamLim||0))||Math.abs(p[2])>this.R.terrain.size*(2+(this.G.streamLim||0))) A.splice(i,1); }
     /* shot against shot: pairs come from a small tree rebuilt each step */
     const m=A.length; if(m||Spatial.layer('shot').n){ const B=this._bb&&this._bb.length>=m*6?this._bb:(this._bb=new Float32Array((GP_MAX+GP_DEBRIS_MAX)*6)), ids=this._bi||(this._bi=new Int32Array(GP_MAX+GP_DEBRIS_MAX+2)); for(let i=0;i<m;i++){ const b=A[i]; B[i*6]=b.p[0]-b.r; B[i*6+1]=b.p[1]-b.r; B[i*6+2]=b.p[2]-b.r; B[i*6+3]=b.p[0]+b.r; B[i*6+4]=b.p[1]+b.r; B[i*6+5]=b.p[2]+b.r; }
       Spatial.set('shot',B,m,A);   /* the moving layer of the spatial index: anything may ask what shots are near */
@@ -10342,7 +10467,7 @@ const GEV_CAR_VS=`#version 300 es
 
 
 /* Predator Engine · the car: the system (loading, rig, driving, drawing) (vehicles/car_system.js, split out of vehicles/ge_car.js in v137; the build joins the files in manifest order, so the code runs exactly as before) */
-class CarSystem extends PESystem { static key='vehicles'; static needs=[];
+class CarSystem extends PESystem { static key='vehicles'; static needs=['terrain'];
   constructor(){ super('vehicles',{label:'Vehicles',file:'vehicles/ge_car.js',groups:['Car and camera rigs']}); this.car=null; this.loading=null; this.msg=null; this.on=null; this.ramp=null; this.sim=null; this.vis=null; this.trk=null; this.trkSig=null; }
   isOn(P){ return !!(P.car||P.camMode===GE_CAM[4]); }
   /* the engine's old names go on working: they read and call through to this system */
@@ -10410,7 +10535,7 @@ class CarSystem extends PESystem { static key='vehicles'; static needs=[];
   /* the kicker: the fastest point that has a straight, level run-up and a clear landing (no climb, no water) */
   kicker(T){ const n=T.n, w=k=>(k%n+n)%n; let best=-1, bv=0;
     for(const lim of [.0045,.008,.013]){ for(let k=0;k<n;k++){ let ok=true; for(let d=-36;d<=30&&ok;d++){ const q=w(k+d); if(Math.abs(T.kD[q])>lim) ok=false; if(d>0&&T.Y[q]>T.Y[k]+1.5) ok=false; if(d>-8&&d<4&&Math.abs(T.sl[q])>.07) ok=false; }
-        if(!ok||T.v[k]<26) continue; const x=T.X[k], z=T.Z[k]; if(this.G.waterAt(x,z)>this.G.hAt(x,z)+.05||T.Y[k]<1.5) continue; if(T.v[k]>bv){ bv=T.v[k]; best=k; } } if(best>=0) break; }
+        if(!ok||T.v[k]<26) continue; const x=T.X[k], z=T.Z[k]; if(this.G.waterAt(x,z)>this.R.terrain.heightAt(x,z)+.05||T.Y[k]<1.5) continue; if(T.v[k]>bv){ bv=T.v[k]; best=k; } } if(best>=0) break; }
     T.lip=best>=0?best*T.DS:-1; }
   tf(A,s,T=this.trk){ const u=((s%T.L)+T.L)%T.L/T.DS, i=Math.floor(u), f=u-i, a=A[i%T.n], b=A[(i+1)%T.n]; return a+(b-a)*f; }
   tYaw(s,T=this.trk){ const u=((s%T.L)+T.L)%T.L/T.DS, i=Math.floor(u), f=u-i, a=T.yaw[i%T.n], b=T.yaw[(i+1)%T.n]; return a+gcWrap(b-a)*f; }
@@ -10718,16 +10843,16 @@ Predator.part("camera",{fields:["rigCur", "rigs", "rigEl", "rigLabel", "rigCtx",
     const side=k=>{ const a=T.yaw[k], lx=Math.cos(a), lz=-Math.sin(a); return (T.X[k]-cx)*lx+(T.Z[k]-cz)*lz>0?1:-1; };   /* +1: the car's left is the outside of the loop */
     T.railAt=s=>{ const k=w(Math.round(s/T.DS)), a=this.G.tYaw(s), sg=side(k), lx=Math.cos(a)*sg, lz=-Math.sin(a)*sg, x=this.G.tf(T.X,s)+lx*15, z=this.G.tf(T.Z,s)+lz*15, y=this.G.tf(T.Y,s)+7+4*Math.sin(s/95); return [x,Math.max(y,this.G.camGround([x,0,z])+4),z]; };
     T.tv=[]; const cnt=Math.max(5,Math.round(T.L/230)); for(let i=0;i<cnt;i++){ let k=Math.round(i*n/cnt); let bk=k, bv=0; for(let d=-25;d<=25;d++){ const q=w(k+d), c=Math.abs(T.kD[q]); if(c>bv){ bv=c; bk=q; } }   /* the tightest bend nearby */
-      const a=T.yaw[bk], sg=-(Math.sign(T.kD[bk])||1), lx=Math.cos(a)*sg, lz=-Math.sin(a)*sg; let x=T.X[bk]+lx*24, z=T.Z[bk]+lz*24; if(this.G.waterAt(x,z)>this.G.hAt(x,z)){ x=T.X[bk]-lx*20; z=T.Z[bk]-lz*20; }
+      const a=T.yaw[bk], sg=-(Math.sign(T.kD[bk])||1), lx=Math.cos(a)*sg, lz=-Math.sin(a)*sg; let x=T.X[bk]+lx*24, z=T.Z[bk]+lz*24; if(this.G.waterAt(x,z)>this.R.terrain.heightAt(x,z)){ x=T.X[bk]-lx*20; z=T.Z[bk]-lz*20; }
       T.tv.push({s:bk*T.DS,eye:[x,this.G.camGround([x,0,z])+9,z]}); } T.tv.sort((a,b)=>a.s-b.s);
     let bs=-1, bl=0; for(let k=0;k<n;k++){ let L=0; while(L<n&&Math.abs(T.kD[w(k+L)])<.004) L++; if(L>bl){ bl=L; bs=k; } }
     if(bl>30){ const k0=w(bs+4), k1=w(bs+bl-4), sg=-side(k0), a=T.yaw[k0], lx=Math.cos(a)*sg*5.6, lz=-Math.sin(a)*sg*5.6;   /* on the shoulder, clear of the plants */ T.dolly={s0:k0*T.DS,s1:(bs+bl-4)*T.DS,a:[T.X[k0]+lx,T.Y[k0],T.Z[k0]+lz],b:[T.X[k1]+lx,T.Y[k1],T.Z[k1]+lz]}; } else T.dolly=null;
     this.G.rigsFalls(); },
   rigsFalls(){ const T=this.G.trk; if(!T||!this.G.falls) return; for(const F of this.G.falls){ let bd=1e18, bk=0; for(let k=0;k<T.n;k++){ const d=(T.X[k]-F.base[0])**2+(T.Z[k]-F.base[2])**2; if(d<bd){ bd=d; bk=k; } }
       const away=[T.X[bk]-F.base[0],T.Z[bk]-F.base[2]], l=Math.hypot(away[0],away[1])||1; F.road=Math.sqrt(bd)<420?{s:bk*T.DS,p:[T.X[bk],T.Y[bk],T.Z[bk]],away:[away[0]/l,away[1]/l]}:null; } },
-  camGround(p){ return Math.max(this.G.hAt(p[0],p[2]),this.G.waterAt(p[0],p[2]),this.G.baseWater?0:-1e9); },
+  camGround(p){ return Math.max(this.R.terrain.heightAt(p[0],p[2]),this.G.waterAt(p[0],p[2]),this.R.water.seaBase?0:-1e9); },
   rigsUpdate(dt,P){ if(!this.G.carOn){ this.rigCur=null; return; } if(!this.rigs) this.G.rigsBuild(); const C=this.rigCtx||(this.rigCtx={}), S=this.G.carSim;
-    Object.assign(C,{rnd:()=>geRnd(),sim:S,T:this.G.trk,t:this.G.time,falls:this.G.falls,shakeK:P.rigShake??1,jolt:Math.max(0,(C.jolt||0)-dt*2.5),rail:s=>this.G.trk.railAt(s),ground:p=>this.G.camGround(p),floor:(p,h)=>{ const g=this.G.camGround(p)+h; if(p[1]<g) p[1]=g; return p; }});
+    Object.assign(C,{rnd:()=>geRnd(),sim:S,T:this.G.trk,t:this.R.core.time,falls:this.G.falls,shakeK:P.rigShake??1,jolt:Math.max(0,(C.jolt||0)-dt*2.5),rail:s=>this.G.trk.railAt(s),ground:p=>this.G.camGround(p),floor:(p,h)=>{ const g=this.G.camGround(p)+h; if(p[1]<g) p[1]=g; return p; }});
     if(!this._joltSub){ this._joltSub=true; this.G.events.on('vehicle.land',d=>{ if(this.rigCtx) this.rigCtx.jolt=Math.min(1.5,(d.impact||0)*.12); }); }
     this.G.carMats(); C.body=this.G.car.body; this.rigs.by.director.v.shot=P.shotLen??4.6;
     if(!this.rigsReady){ this.rigsReady=true; for(const r of this.rigs.list) if(r.kind!=='director') r.reset(C); }
@@ -11003,7 +11128,7 @@ const GF_PART_VS=`#version 300 es
 /* Predator Engine · waterfalls: the water system part, its steps and pass (water/falls_system.js, split out of water/ge_falls.js in v137; the build joins the files in manifest order, so the code runs exactly as before) */
 Predator.part('water',{fields:["fWD", "fallMT", "falls", "fallsKey", "fallsR", "fallsSig", "fallsT"],methods:{
   /* ---------- finding the falls in the baked water ---------- */
-  fallsFind(P){ const N=GE_N, S=this.G.S, cs=S/N, HW=this.G.HW, WD=this.fWD||this.WD, OC=this.G.OC; if(!WD||!HW) return [];
+  fallsFind(P){ const N=GE_N, S=this.R.terrain.size, cs=S/N, HW=this.R.terrain.heights, WD=this.fWD||this.WD, OC=this.G.OC; if(!WD||!HW) return [];
     const M=new Uint8Array(N*N), DX=new Float32Array(N*N), DZ=new Float32Array(N*N), nb=[[1,0],[-1,0],[0,1],[0,-1]];
     for(let j=2;j<N-2;j++) for(let i=2;i<N-2;i++){ const c=j*N+i, d=WD[c*4]; if(d<.02||(this.baseWater&&OC[c])) continue; let dx=0, dz=0, best=0;
       for(const [a,b] of nb){ const n=c+b*N+a, gd=HW[c]-HW[n]; if(gd>4.5&&HW[c]+d>HW[n]+WD[n*4]+3){ dx+=a*gd; dz+=b*gd; best=Math.max(best,gd); } }
@@ -11016,8 +11141,8 @@ Predator.part('water',{fields:["fWD", "fallMT", "falls", "fallsKey", "fallsR", "
       const tops=g.filter(c=>HW[c]+WD[c*4]>top-3); let lx=0, lz=0; for(const c of tops){ lx+=X(c%N); lz+=X((c/N)|0); flow+=WD[c*4]*Math.min(12,Math.hypot(WD[c*4+1],WD[c*4+2]))*cs; sp+=Math.hypot(WD[c*4+1],WD[c*4+2]); } lx/=tops.length; lz/=tops.length; sp/=tops.length;
       let p0=1e9, p1=-1e9; for(const c of g){ const pp=(X(c%N)-lx)*-dz+(X((c/N)|0)-lz)*dx; p0=Math.min(p0,pp); p1=Math.max(p1,pp); } let w=Math.max(4,p1-p0+cs*.9), mid=(p0+p1)/2; lx+=-dz*mid; lz+=dx*mid;
       /* the lip: walk back upstream to the last point still near the top, then downstream to where the ground stops falling (the pool) */
-      let ax=lx, az=lz; for(let k=0;k<12;k++){ const h=this.G.hAt(ax+dx*.5,az+dz*.5); if(h<top-1.2) break; ax+=dx*.5; az+=dz*.5; }
-      let bx=ax, bz=az, bh=this.G.hAt(ax,az); for(let k=0;k<160;k++){ const nx=bx+dx*.5, nz=bz+dz*.5, nh=this.G.hAt(nx,nz); bx=nx; bz=nz; if(bh-nh<.18&&bh<top-4) break; bh=nh; }
+      let ax=lx, az=lz; for(let k=0;k<12;k++){ const h=this.R.terrain.heightAt(ax+dx*.5,az+dz*.5); if(h<top-1.2) break; ax+=dx*.5; az+=dz*.5; }
+      let bx=ax, bz=az, bh=this.R.terrain.heightAt(ax,az); for(let k=0;k<160;k++){ const nx=bx+dx*.5, nz=bz+dz*.5, nh=this.R.terrain.heightAt(nx,nz); bx=nx; bz=nz; if(bh-nh<.18&&bh<top-4) break; bh=nh; }
       const base=[bx,Math.max(bh,this.G.waterAt(bx,bz)),bz], H=top-base[1]; if(H<6) continue;
       falls.push({lip:[ax,top,az],base,dir:[dx,dz],w,h:H,flow,v0:clamp(sp*.45,1.6,5.5),cells:g}); }
     /* one fall per cliff: merge falls whose lips are close */
@@ -11029,8 +11154,8 @@ Predator.part('water',{fields:["fWD", "fallMT", "falls", "fallsKey", "fallsR", "
       for(let i=0;i<=K;i++){ const u=i/K; let push=0; const rows=[];
         for(let r=0;r<=MR;r++){ const t=tEnd*Math.pow(r/MR,1.35), fall=.5*g*t*t; const fl=1+.18*Math.min(1,fall/F.h), ox=px*(u-.5)*F.w*fl, oz=pz*(u-.5)*F.w*fl;
           let out=F.v0*t+push, x=F.lip[0]+dx*out+ox, z=F.lip[2]+dz*out+oz, y=F.lip[1]+.05-fall;
-          for(let s=0;s<80;s++){ const gh=this.G.hAt(x,z); if(y>=gh+.5+.03*fall) break; push+=.4; out+=.4; x+=dx*.4; z+=dz*.4; }
-          const gy=Math.max(this.G.hAt(x,z),this.G.waterAt(x,z)); if(y<gy-.6&&r>2){ rows.push([x,gy-.6,z,fall]); break; } rows.push([x,y,z,fall]); }
+          for(let s=0;s<80;s++){ const gh=this.R.terrain.heightAt(x,z); if(y>=gh+.5+.03*fall) break; push+=.4; out+=.4; x+=dx*.4; z+=dz*.4; }
+          const gy=Math.max(this.R.terrain.heightAt(x,z),this.G.waterAt(x,z)); if(y<gy-.6&&r>2){ rows.push([x,gy-.6,z,fall]); break; } rows.push([x,y,z,fall]); }
         rows.forEach((q,r)=>{ const a=rows[Math.max(0,r-1)], b=rows[Math.min(rows.length-1,r+1)], tx=b[0]-a[0], ty=b[1]-a[1], tz=b[2]-a[2], n=gr.nrm(gr.crs([px,0,pz],[tx,ty,tz]));   /* outward, away from the rock */
           V.push(q[0],q[1],q[2],n[0],n[1],n[2],u,r/MR,q[3],(u-.5)*F.w,fi,F.h,F.w,clamp(F.flow/6,.45,1)); });
         F._cols=F._cols||[]; F._cols[i]=rows.length; }
@@ -11038,9 +11163,9 @@ Predator.part('water',{fields:["fWD", "fallMT", "falls", "fallsKey", "fallsR", "
       base+=F._cols.reduce((s,v)=>s+v,0); delete F._cols; });
     return {V:new Float32Array(V),I:new Uint32Array(I)}; },
   fallsBuild(P){ const R=this.fallsR||(this.fallsR={}); for(const k of ['vao','pvao']) if(R[k]){ gl.deleteVertexArray(R[k]); R[k]=null; } for(const b of R.bufs||[]) gl.deleteBuffer(b); R.bufs=[];
-    const L=this.falls=this.G.fallsFind(P); this.fallsSig=this.G.genN+'|'+(this.bakedWhy||'')+'|'+this.G.frameN;
+    const L=this.falls=this.G.fallsFind(P); this.fallsSig=this.G.genN+'|'+(this.bakedWhy||'')+'|'+this.R.core.frameN;
     /* the mask: the water shader hides its film on these cells (the curtain is drawn there) */
-    const N=GE_N, MK=new Uint8Array(N*N), HW=this.G.HW; for(const F of L) for(const c of F.cells){ MK[c]=255; }
+    const N=GE_N, MK=new Uint8Array(N*N), HW=this.R.terrain.heights; for(const F of L) for(const c of F.cells){ MK[c]=255; }
     /* and the steep cells round them (a cell on either side of each fall), where the film would show as a sliver beside the curtain */
     for(const F of L) for(const c of F.cells){ const i=c%N, j=(c/N)|0; for(let b=-2;b<=2;b++) for(let a=-2;a<=2;a++){ const n=(j+b)*N+i+a; if(n<0||n>=N*N||MK[n]) continue; const g=Math.max(Math.abs(HW[n]-HW[n+1]||0),Math.abs(HW[n]-HW[n-1]||0),Math.abs(HW[n]-HW[n+N]||0),Math.abs(HW[n]-HW[n-N]||0)); if(g>2.5) MK[n]=255; } }
     if(!this.fallMT){ this.fallMT=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,this.fallMT); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE); }
@@ -11058,7 +11183,7 @@ Predator.part('water',{fields:["fWD", "fallMT", "falls", "fallsKey", "fallsR", "
   /* per frame (from update): rebuild after the water bakes, or every 4 s while it always simulates */
   fallsUpdate(P){ if(P.falls===false){ if(this.falls&&this.falls.length){ this.falls=[]; this.fallsR&&(this.fallsR.n=0); this.fallsKey=''; } return; } if(!this.G.H) return;
     const live=GE_WMODE.indexOf(P.waterMode)===1, key=this.G.genN+'|'+(this.bakedWhy||'')+'|'+(this.G.bakeN||0)+'|'+(this.live?'L':'B');
-    if(live){ if(this.G.time-(this.fallsT||-99)>4){ this.fallsT=this.G.time; const N=GE_N; if(!this.fWD) this.fWD=new Float32Array(N*N*4); gl.bindFramebuffer(gl.FRAMEBUFFER,this.G.W.read.fb); gl.readPixels(0,0,N,N,gl.RGBA,gl.FLOAT,this.fWD); this.G.fallsBuild(P); } return; }
+    if(live){ if(this.R.core.time-(this.fallsT||-99)>4){ this.fallsT=this.R.core.time; const N=GE_N; if(!this.fWD) this.fWD=new Float32Array(N*N*4); gl.bindFramebuffer(gl.FRAMEBUFFER,this.G.W.read.fb); gl.readPixels(0,0,N,N,gl.RGBA,gl.FLOAT,this.fWD); this.G.fallsBuild(P); } return; }
     this.fWD=null; if(this.live||!this.WD) return; if(key!==this.fallsKey){ this.fallsKey=key; this.G.fallsBuild(P); } },
   fallsDraw(P,U){ const R=this.fallsR; if(P.falls===false||!R||!R.n) return; const L=this.falls, st=Math.max(0,GF_STYLES.indexOf(P.fallStyle)), D=Math.PI/180;
     gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE); gl.disable(gl.CULL_FACE);   /* premultiplied colour; the distance in alpha is kept */
@@ -11077,7 +11202,7 @@ Predator.part('water',{fields:["fWD", "fallMT", "falls", "fallsKey", "fallsR", "
             c=mix(c,vec3(1.),step(hb,2.2+.8*fvn(vec2(lx*.9,fy*.3)))); col=c*(uSunC*.42*mix(.7,1.,step(.15,dot(n,uSunL)+.35))*sv+uAmbS*1.3+uAmbG*.4); }
           if(SI) col=mix(col,white*1.05,.55); if(GL){ col=col*.3+vec3(.22,1.,.92)*(.35+2.2*val*val)*(.55+.45*aer)*1.6; }
           o0=vec4(geFog(col*uExp,V,dist)*a,a); }`,GF_SHEET_VS));
-    geUse(sp,{...U,uStyle:st,uTime:this.G.time}); FXR.refl.bindCube(sp,'uSkyCube',this.G.sky.tex,12); gl.bindVertexArray(R.vao); gl.drawElementsInstanced(gl.TRIANGLES,R.n,gl.UNSIGNED_INT,0,2);
+    geUse(sp,{...U,uStyle:st,uTime:this.R.core.time}); FXR.refl.bindCube(sp,'uSkyCube',this.G.sky.tex,12); gl.bindVertexArray(R.vao); gl.drawElementsInstanced(gl.TRIANGLES,R.n,gl.UNSIGNED_INT,0,2);
     /* spray, lip drops, mist and the rainbow: one instanced call each */
     const pp=this.G.p.fPart||(this.G.p.fPart=geProgram(GE_HEAD+`in vec2 vC,vS; in float vA; in vec3 vW; layout(location=0) out vec4 o0; ${GE_COMMON} ${GF_NOISE}
         uniform float uMode,uStyle,uBow; uniform sampler2D uScene; uniform vec2 uRes;
@@ -11093,7 +11218,7 @@ Predator.part('water',{fields:["fWD", "fallMT", "falls", "fallsKey", "fallsR", "
             vec3 c=hue((1.-clamp(b1,0.,1.))*.78)*w1+hue((1.-clamp(b2,0.,1.))*.78)*w2; int ci; float sv=.45+.55*geShadow(vW,vec3(0.,1.,0.),ci); a=vA*smoothstep(1.,.2,length(vC))*uBow*sv/(1.+dist/25.)*step(dist,sc);
             if(a*(w1+w2)<.002) discard; o0=vec4(uSunC*mix(c,vec3(dot(c,vec3(.33))),.15)*.18*a*uExp,0.); return; }
           if(a<.003) discard; o0=vec4(geFog(col*uExp,V,dist)*a,a*.8); }`,GF_PART_VS));
-    const wk=P.windSpeed/10, base={...U,uStyle:st,uTime:this.G.time,uEmit:null,uEmitN:L.length,uWind:[P.wind*D,Math.min(3,wk*1.2)],uRes:[this.G.ow,this.G.oh],uScene:this.G.g.T[0],uSize:st===1?.09:.055};
+    const wk=P.windSpeed/10, base={...U,uStyle:st,uTime:this.R.core.time,uEmit:null,uEmitN:L.length,uWind:[P.wind*D,Math.min(3,wk*1.2)],uRes:[this.G.ow,this.G.oh],uScene:this.G.g.T[0],uSize:st===1?.09:.055};
     const N=R.np, nf=L.length; geUse(pp,base); gl.uniform4fv(pp.u.uEmit,R.emit); gl.uniform4fv(pp.u.uLip,R.lipE); gl.bindVertexArray(R.pvao); const k=P.fallSpray??1;
     const draw=(mode,n)=>{ n=Math.min(N,Math.round(n)); if(n<1) return; gl.uniform1f(pp.u.uMode,mode); gl.drawElementsInstanced(gl.TRIANGLES,6,gl.UNSIGNED_SHORT,0,n); };
     draw(0,nf*240*k); draw(1,nf*90*k); gl.uniform1f(pp.u.uMistA,.32*(P.fallMist??1)); gl.uniform1f(pp.u.uMistS,1.1); draw(2,nf*46*(P.fallMist??1));
@@ -12667,7 +12792,7 @@ void main(){
 /* the particle pool's side by tier (the demo's quality levels: low 96, medium 128, high 192, ultra 256) */
 const SEAS_W={'Extra Low':96,'Low':96,'Medium':128,'High':192,'Extra High':256,'Super':256};
 class SeaSpray extends PESystem {
-  static key='spray'; static needs=['sea','boat','wake','ocean','tiers'];
+  static key='spray'; static needs=['sea','boat','wake','ocean','tiers','water'];
   constructor(){ super('water.spray',{label:'Water: spray and under-water particles',file:'sea_spray.js',groups:['Ocean'],isOn:P=>P.spray!==false});
     Object.assign(this,{S:null,p:null,failed:'',live:-1e9,time:0,frame:0,bursts:[],rockCdf:new Float32Array(28),rockR:new Float32Array(112).fill(.95),burstA:new Float32Array(16),burstB:new Float32Array(16),
       splashU:[0,0,.9],slamAt:-9,diveT:-99,divePos:[0,0,0],diveFwd:[0,0,1],diveRight:[1,0,0],wasUnder:false,drawn:0,zero:null}); }
@@ -12715,7 +12840,7 @@ class SeaSpray extends PESystem {
   flat(P){ if(!this.flatT){ const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY,t); gl.texImage3D(gl.TEXTURE_2D_ARRAY,0,gl.RGBA8,1,1,6,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(24));
       for(const k of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D_ARRAY,k,gl.NEAREST); this.flatT=t; }
     const F=this.flatO||(this.flatO={N:1,cur:0,disp:[this.flatT,this.flatT],deriv:this.flatT,SP:{B:0,foamC:[[0],[0],[0]],U:5}}); F.SP.U=P.windSpeed??5; F.SP.Hs=(P.waveH??.3)*(P.windSpeed??10)/10*2.5; return F; }   /* a wave height for the rock splashes, from the analytic sea's own */
-  sea(P){ const O=this.R.sea.sim; return P.seaModel===GE_SEAS[1]?(O&&O.SP?O:null):(this.R.engine.baseWater?this.flat(P):null); }
+  sea(P){ const O=this.R.sea.sim; return P.seaModel===GE_SEAS[1]?(O&&O.SP?O:null):(this.R.water.seaBase?this.flat(P):null); }
   step(dt,P){ const O=this.O=this.sea(P);
     if(!O||P.spray===false||!EXT_CBF||this.failed){ if(this.S&&P.spray===false) this.free(); return; }
     const G=this.R.engine, SP=O.SP, B=this.R.boat, on=!!(B.on&&B.ready); this.time+=dt; this.frame++;
@@ -13193,7 +13318,7 @@ class AnimSystem extends PESystem { static key='anim'; static needs=['models'];
   bones(m,si){ const J=m.joints[si], n=J.length/16; if(this.mode==='Uniform array'&&n<=32) return null; let t=m.boneTex[si];
     if(!t){ t=m.boneTex[si]=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,n*4,1,0,gl.RGBA,gl.FLOAT,J); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
       if(typeof TexMgr!=='undefined') TexMgr.tag(t,'animation bones'); m.upF=-1; }
-    const f=this.G.frameN; if(m.upF!==f||m.dirty){ m.upF=f; m.dirty=false; gl.bindTexture(gl.TEXTURE_2D,t); gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,n*4,1,gl.RGBA,gl.FLOAT,J); this.uploads++; } return t; }
+    const f=this.R.core.frameN; if(m.upF!==f||m.dirty){ m.upF=f; m.dirty=false; gl.bindTexture(gl.TEXTURE_2D,t); gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,n*4,1,gl.RGBA,gl.FLOAT,J); this.uploads++; } return t; }
   /* ---------- drawing any glTF ---------- */
   drawable(M){ const J=M.json, items=[]; let tris=0; const GLT=Models.GL;
     (J.nodes||[]).forEach((n,ni)=>{ if(n.mesh===undefined) return; for(const pr of J.meshes[n.mesh].primitives){ if((pr.mode??4)!==4) continue; const at=pr.attributes, vao=gl.createVertexArray(), bufs=[]; gl.bindVertexArray(vao);
@@ -13268,7 +13393,7 @@ function geAnimTestGLB(){ const bin=[], views=[], accs=[]; let len=0;
   const out=new Uint8Array(12+8+js.length+8+len), dv=new DataView(out.buffer); dv.setUint32(0,0x46546C67,true); dv.setUint32(4,2,true); dv.setUint32(8,out.length,true);
   dv.setUint32(12,js.length,true); dv.setUint32(16,0x4E4F534A,true); out.set(js,20); const o=20+js.length; dv.setUint32(o,len,true); dv.setUint32(o+4,0x004E4942,true); let q=o+8; for(const b of bin){ out.set(b,q); q+=b.byteLength; }
   return out.buffer; }
-class AnimTestSystem extends PESystem { static key='animTest'; static needs=['anim','models'];
+class AnimTestSystem extends PESystem { static key='animTest'; static needs=['anim','models','terrain'];
   constructor(){ super('models.animtest',{label:'Animation test: the built-in glTF, the car and the boat playing their clips',file:'models/anim_test.js',groups:['Resources']}); this.on=false; this.models=[]; this.cycle=true; this.calls=0; this.msg=''; }
   init(R){ this.R=R; this.G=R.engine; const S=this;
     R.commands.on('animtest',a=>this.cmd(a),'animtest [on|off|test|car|boat|cycle|at <x> <z>|play <clip> [fade]]: put models that play their glTF clips in front of the camera'); GE.animTest=a=>this.cmd(a);
@@ -13281,8 +13406,8 @@ class AnimTestSystem extends PESystem { static key='animTest'; static needs=['an
     if(w[0]==='at'){ this.anchor={x:+w[1]||0,z:+w[2]||0}; w[0]='on'; }   /* animtest at x z: stand there instead of in front of the camera */
     this.on=true; const want=w[0]==='on'?['test','car']:[w[0]]; for(const k of want) this.add(k); return this.report(); }
   /* where to stand: on the ground in front of the camera, side by side */
-  spot(k){ if(this.anchor){ const A=this.anchor, off={test:-2.5,car:2.5,boat:9}[k]??0, x=A.x+off, z=A.z, G=this.G; return {x,z,y:Math.max(G.hAt?G.hAt(x,z):0,0),yaw:0,dist:0}; }
-    const G=this.G, e=G.eye||[0,20,0], f=G.cam&&G.cam.f||[0,0,1], L=Math.hypot(f[0],f[2])||1, fx=f[0]/L, fz=f[2]/L, off={test:-3,car:3,boat:9}[k]??0, h=(x,z)=>G.hAt?G.hAt(x,z):0;
+  spot(k){ if(this.anchor){ const A=this.anchor, off={test:-2.5,car:2.5,boat:9}[k]??0, x=A.x+off, z=A.z, G=this.G; return {x,z,y:Math.max(G.hAt?this.R.terrain.heightAt(x,z):0,0),yaw:0,dist:0}; }
+    const G=this.G, e=G.eye||[0,20,0], f=G.cam&&G.cam.f||[0,0,1], L=Math.hypot(f[0],f[2])||1, fx=f[0]/L, fz=f[2]/L, off={test:-3,car:3,boat:9}[k]??0, h=(x,z)=>G.hAt?this.R.terrain.heightAt(x,z):0;
     let dist=k==='boat'?22:13; if(k!=='boat') for(let d=dist;d<90;d+=4){ const x=e[0]+fx*d, z=e[2]+fz*d; if(h(x,z)>.5){ dist=d; break; } }   /* the first dry ground ahead (the boat stays on the water) */
     if(this.models.length&&k!=='boat') dist=this.models[0].dist||dist;   /* side by side with the first one */
     const x=e[0]+fx*dist-fz*off, z=e[2]+fz*dist+fx*off; return {x,z,y:Math.max(h(x,z),0),yaw:Math.atan2(-fx,-fz),dist}; }
@@ -13361,7 +13486,7 @@ const SND_LIB=(()=>{ const TAU=Math.PI*2;
    one-shots free themselves when they end. Leaving the engine pauses the mixer. Settings: the Sound group. Which sounds play is sound/pe_sound_world.js.
    ===================================================================== */
 const GE_SND_MAX=32;
-class SoundSystem extends PESystem { static key='sound'; static needs=['events'];
+class SoundSystem extends PESystem { static key='sound'; static needs=['events','terrain'];
   constructor(){ super('sound',{label:'Sound: mixer, listener, sounds in the world',file:'sound/pe_sound.js',groups:['Sound'],isOn:P=>P.sound!==false});
     this.banks=new Map(); this.buf={}; this.ctx=null; this.v=new Map(); this.buses={master:1,effects:1,ambience:1,music:1,voice:1}; this.node={}; this.ears={pos:[0,0,0],forward:[0,0,-1],up:[0,1,0],right:[1,0,0],vel:[0,0,0]};
     this.nextId=1; this.asked=0; this.paused=false; this.lastEye=null; this.t=0; this.err=''; }
@@ -13395,7 +13520,7 @@ class SoundSystem extends PESystem { static key='sound'; static needs=['events']
   drop(V){ this.v.delete(V.id); try{ V.src&&V.src.disconnect(); V.f&&V.f.disconnect(); V.g&&V.g.disconnect(); V.pn&&V.pn.disconnect(); }catch(e){ } }
   /* one ray from the ears to the sound: the ground (eight height samples along the line) and walls (the spatial index's objects) muffle hard; trunks and bushes a little */
   occlude(V,P){ const G=this.R.engine, e=this.ears.pos, p=V.p; let hard=0, soft=0;
-    if(G.hAt) for(let i=1;i<8;i++){ const k=i/8, x=e[0]+(p[0]-e[0])*k, y=e[1]+(p[1]-e[1])*k, z=e[2]+(p[2]-e[2])*k; if(G.hAt(x,z)>y+.4){ hard=1; break; } }
+    if(G.hAt) for(let i=1;i<8;i++){ const k=i/8, x=e[0]+(p[0]-e[0])*k, y=e[1]+(p[1]-e[1])*k, z=e[2]+(p[2]-e[2])*k; if(this.R.terrain.heightAt(x,z)>y+.4){ hard=1; break; } }
     const SP=this.R.spatial; if(SP&&!hard){ const d=[p[0]-e[0],p[1]-e[1],p[2]-e[2]], L=Math.hypot(...d)||1, dn=d.map(v=>v/L), out=this._ids||(this._ids=new Int32Array(64));
       try{ if(SP.ray('object',e,dn,L,out)>0) hard=.8; soft=Math.min(.6,(SP.ray('trunk',e,dn,L,out)+SP.ray('bush',e,dn,L,out)*.5)*.12); }catch(err){ } }
     V.occ=hard; V.soft=soft; }
@@ -13555,7 +13680,7 @@ const GEL_SPR_VS=`#version 300 es
   void main(){ int v=gl_VertexID; vec2 q=vec2(v==1||v==4||v==5?1.:-1.,v==2||v==3||v==5?1.:-1.); vQ=q; vC=aC.rgb; vec3 w=aP.xyz+(uCR*q.x+uCU*q.y)*aP.w; vW=w; gl_Position=uVP*vec4(geBend(w),1.); }`;
 const GEL_SPR_FS=()=>GE_HEAD+`in vec2 vQ; in vec3 vC; in vec3 vW; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_EMIT_GLSL}
   void main(){ float r2=dot(vQ,vQ); if(r2>1.) discard; float k=exp(-r2*5.)+.25*exp(-r2*1.6); float dist=length(vW-uEye); o0=vec4(vC*k*uExp*exp(-uFog*dist),1.); geEm(o0.rgb,1.); }`;
-class LightManager extends PESystem { static key='lights'; static needs=[];
+class LightManager extends PESystem { static key='lights'; static needs=['terrain','water'];
   constructor(){ super('lighting.lights',{label:'Light manager: point and spot lights, glows',file:'lighting/pe_lights.js',groups:['Light shafts and spot lights'],isOn:P=>P.lamps!==false});
     this.by=new Map(); this.kept=new Set(); this.statics=new Map(); this.P=null; this.arr=new Float32Array(GE_LAMP_MAX*12); this.n=0; this.cand=0; this.sprN=0; this.spr=null; this.prog=null; this.failed=''; this.test=[]; }
   init(R){ this.R=R; const S=this; Predator.uniforms(this.name,2,X=>this.u(R.engine,X.P)); Predator.flag(this.name,U=>U.uLampN&&U.uLampN.i>0?'':'NOLAMP');
@@ -13575,8 +13700,8 @@ class LightManager extends PESystem { static key='lights'; static needs=[];
   live(l){ return this.bakeOf(l)!=='baked'; }   /* drawn in real time (forward slots, clusters, deferred) */
   both(l){ return this.bakeOf(l)==='both'; }
   testLights(n,mode){ for(const h of this.test) h.remove(); this.test=[]; const G=this.R.engine, e=G.eye||[0,0,0], bake=/^(baked|both|realtime)$/.test(mode)?mode:'realtime';
-    for(let i=0;i<n;i++){ const a=i*2.39996, r=6+Math.sqrt(i)*7, x=e[0]+Math.cos(a)*r, z=e[2]+Math.sin(a)*r, h=G.hAt?G.hAt(x,z):0, hue=(i*.137)%1, c=[0,1,2].map(j=>.5+.5*Math.cos(6.2832*(hue+j/3)));
-      this.test.push(this.add({p:[x,Math.max(h,G.baseWater?0:-1e9)+1.2,z],c:c.map(v=>v*40),r:10,sprite:.6,bake})); }
+    for(let i=0;i<n;i++){ const a=i*2.39996, r=6+Math.sqrt(i)*7, x=e[0]+Math.cos(a)*r, z=e[2]+Math.sin(a)*r, h=G.hAt?this.R.terrain.heightAt(x,z):0, hue=(i*.137)%1, c=[0,1,2].map(j=>.5+.5*Math.cos(6.2832*(hue+j/3)));
+      this.test.push(this.add({p:[x,Math.max(h,this.R.water.seaBase?0:-1e9)+1.2,z],c:c.map(v=>v*40),r:10,sprite:.6,bake})); }
     return {made:n,mode:bake}; }
   /* the lights the systems here give each frame (a system can also call put() or add() itself) */
   gather(G,P){ this.P=P; const dark=Math.max(0,Math.min(1,(.18-(G.sunEl??1))/.22)), k=P.lampPower??1, t=G.time||0;
@@ -13826,7 +13951,7 @@ class ClusteredLights extends PESystem { static key='clusters'; static needs=['l
    cheap height checksum as a safety net), or the lamps change — they switch on one by one at dusk, so while they warm up it rebakes at most 4 times a second.
    The map lives in the light texture shared with the clustered lights (lighting/pe_clusters.js: rows 0..255). Command: lightmap.
    ===================================================================== */
-class LightBaker extends PESystem { static key='lightMap'; static needs=['lights','clusters'];
+class LightBaker extends PESystem { static key='lightMap'; static needs=['lights','clusters','terrain'];
   constructor(){ super('lighting.lightMap',{label:'Baked light map: lamps that never move drawn once over the ground, with land shadows',file:'lighting/pe_lightmap.js',groups:['Light shafts and spot lights'],isOn:P=>P.lamps!==false&&P.lightModes!==GE_LIGHTMODES[1]});
     this.on=false; this.n=0; this.win=null; this.H=null; this.out=null; this.sig=''; this.hSig=''; this.hDirty=true; this.lastT=-1e9; this.stat={bakes:0,ms:0,lights:0,texels:0,why:''}; this.frame=0; }
   init(R){ this.R=R; const G=this.G=R.engine, S=this;
@@ -13841,8 +13966,8 @@ class LightBaker extends PESystem { static key='lightMap'; static needs=['lights
   sources(){ const M=this.R.lights, out=[]; for(const L of M.statics.values()) for(const l of L) out.push(l); for(const l of M.kept) if(M.bakeOf(l)!=='realtime') out.push(l); return out; }
   signature(L){ let s=0, i=0; const q=v=>Math.round(Math.log2(Math.max(v,0)+1)*8); for(const l of L){ i++; s+=(l.p[0]*1.31+l.p[1]*7.7+l.p[2]*2.17+l.r*3.3+(q(l.c[0])*5+q(l.c[1])*11+q(l.c[2])*17)+(l.type==='spot'?(l.d[0]*3+l.d[2]*5+(l.cone??.9)*7):0))*((i%97)+1); }
     return L.length+':'+s.toFixed(1); }
-  heightSig(){ const H=this.G.HW; if(!H) return ''; let s=0; for(let i=0;i<64;i++) s+=H[(i*1021)%H.length]*(i+1); return this.G.S+'|'+H.length+'|'+s.toFixed(2); }
-  upkeep(P){ const G=this.G; this.on=P.lamps!==false&&P.lightModes!==GE_LIGHTMODES[1]&&!!G.hAt&&!!G.HW; if(!this.on) return;
+  heightSig(){ const H=this.R.terrain.heights; if(!H) return ''; let s=0; for(let i=0;i<64;i++) s+=H[(i*1021)%H.length]*(i+1); return this.R.terrain.size+'|'+H.length+'|'+s.toFixed(2); }
+  upkeep(P){ const G=this.G; this.on=P.lamps!==false&&P.lightModes!==GE_LIGHTMODES[1]&&!!G.hAt&&!!this.R.terrain.heights; if(!this.on) return;
     if(++this.frame%60===0){ const h=this.heightSig(); if(h!==this.hSig){ this.hSig=h; this.hDirty=true; } }
     const e=G.eye||[0,0,0], size=P.lightMapSize??384, W=this.win; let why='';
     if(!W||W.size!==size||Math.hypot(e[0]-W.cx,e[2]-W.cz)>size*.2) why='camera'; else if(this.hDirty) why='land';
@@ -13852,7 +13977,7 @@ class LightBaker extends PESystem { static key='lightMap'; static needs=['lights
     if(!L.length&&why!=='land'){ this.sig=sig; this.n=0; if(why==='camera') this.win=null; return; }   /* nothing to bake: the map is off (no texture read) */
     this.sig=sig; this.lastT=now; this.bake(P,L,e,size,why); }
   /* heights at the texel centres of the square (cached until it moves or the land changes) */
-  heights(W){ const G=this.G, H=this.H||(this.H=new Float32Array(256*256)), ts=W.size/256, N=GE_N, S=G.S, HW=G.HW;   /* the same bilinear read as G.hAt, inlined */
+  heights(W){ const G=this.G, H=this.H||(this.H=new Float32Array(256*256)), ts=W.size/256, N=GE_N, S=this.R.terrain.size, HW=this.R.terrain.heights;   /* the same bilinear read as G.hAt, inlined */
     for(let j=0;j<256;j++){ const v=((W.z0+(j+.5)*ts)/S+.5)*N-.5, jj=Math.max(0,Math.min(N-2,Math.floor(v))), fy=Math.min(1,Math.max(0,v-jj));
       for(let i=0;i<256;i++){ const u=((W.x0+(i+.5)*ts)/S+.5)*N-.5, ii=Math.max(0,Math.min(N-2,Math.floor(u))), fx=Math.min(1,Math.max(0,u-ii)), o=jj*N+ii, a=HW[o], b=HW[o+1], c=HW[o+N], d=HW[o+N+1];
         H[j*256+i]=a+(b-a)*fx+(c-a)*fy+(a-b-c+d)*fx*fy; } } }
@@ -13861,7 +13986,7 @@ class LightBaker extends PESystem { static key='lightMap'; static needs=['lights
     const W=this.win; if(moved||this.hDirty||!this.H){ this.heights(W); this.hDirty=false; this.hSig=this.heightSig(); }
     const H=this.H, O=this.out||(this.out=new Float32Array(256*256*4)), inv=1/ts, sh=P.lightMapShadow!==false;
     for(let i=0,k=0;i<65536;i++,k+=4){ O[k]=O[k+1]=O[k+2]=0; O[k+3]=H[i]; }
-    const hgt=(x,z)=>{ const u=(x-W.x0)*inv-.5, v=(z-W.z0)*inv-.5; if(u<0||v<0||u>=255||v>=255) return G.hAt(x,z); const i=u|0, j=v|0, fu=u-i, fv=v-j, o=j*256+i;
+    const hgt=(x,z)=>{ const u=(x-W.x0)*inv-.5, v=(z-W.z0)*inv-.5; if(u<0||v<0||u>=255||v>=255) return this.R.terrain.heightAt(x,z); const i=u|0, j=v|0, fu=u-i, fv=v-j, o=j*256+i;
       return (H[o]*(1-fu)+H[o+1]*fu)*(1-fv)+(H[o+256]*(1-fu)+H[o+257]*fu)*fv; };
     let nL=0, tex=0;
     for(const l of L){ const r=l.r, lx=l.p[0], ly=l.p[1], lz=l.p[2]; const i0=Math.max(1,Math.floor((lx-r-W.x0)*inv)), i1=Math.min(254,Math.ceil((lx+r-W.x0)*inv)), j0=Math.max(1,Math.floor((lz-r-W.z0)*inv)), j1=Math.min(254,Math.ceil((lz+r-W.z0)*inv));
@@ -13980,16 +14105,16 @@ class FrameTimer extends PESystem { static key='frametime'; static needs=[];
      weather    thunder after each lightning flash, late by its distance (343 m/s)
    ===================================================================== */
 const GE_SND_STEPS=[[/sand|beach|dune/i,'step_sand'],[/snow|ice|glacier/i,'step_snow'],[/rock|stone|cliff|road|asphalt|paved|board|gravel|concrete|lava|basalt/i,'step_hard'],[/water|shallow|mud|swamp|marsh/i,'step_water']];
-class SoundWorld extends PESystem { static key='soundworld'; static needs=['sound','events'];
+class SoundWorld extends PESystem { static key='soundworld'; static needs=['sound','events','water','terrain'];
   constructor(){ super('sound.world',{label:'Sounds of the world: ambience, engines, footsteps, life, thunder',file:'sound/pe_sound_world.js',groups:['Sound'],isOn:P=>P.sound!==false});
     this.loops={}; this.shore=null; this.shoreT=0; this.chirpT=0; this.bellT=4; this.flash0=0; this.n={steps:0,thunder:0,chirps:0,impacts:0}; }
   init(R){ this.R=R; const S=R.sound, W=this, E=R.events;
     E.on('footstep',e=>{ if(!e||!e.at) return; if(typeof StepSnd!=='undefined'&&StepSnd.owns('step')) return;   /* footsteps by material (sound/pe_steps.js) unless set to the old rules */
       const nm=String(e.layer||e.ground||''); let k='step_grass'; for(const [re,s] of GE_SND_STEPS) if(re.test(nm)){ k=s; break; }
-      const G=R.engine; if(G.baseWater&&e.at[1]<.05) k='step_water'; W.n.steps++; S.play(k,{at:e.at,r:30,gain:.55+Math.min(.4,(e.speed||0)*.05),rate:.9+Math.random()*.2}); });
+      const G=R.engine; if(this.R.water.seaBase&&e.at[1]<.05) k='step_water'; W.n.steps++; S.play(k,{at:e.at,r:30,gain:.55+Math.min(.4,(e.speed||0)*.05),rate:.9+Math.random()*.2}); });
     E.on('vehicle.land',e=>{ W.n.impacts++; S.play('thump',{at:e.at,r:120,gain:Math.min(1,.3+(e.impact||1)*.08)}); });
     E.on('boat.hit',e=>{ W.n.impacts++; S.play('splash',{at:e.at,r:140,gain:Math.min(1,.3+(e.speed||1)*.15)}); S.play('thump',{at:e.at,r:120,gain:.5,rate:.8}); });
-    E.on('impact',e=>{ if(!e||!e.at) return; if(typeof StepSnd!=='undefined'&&StepSnd.owns('impact')) return; W.n.impacts++; const G=R.engine, gnd=G.hAt&&e.at[1]-G.hAt(e.at[0],e.at[2])<.6; S.play(gnd?'thump':'knock',{at:e.at,r:60,gain:Math.min(.9,.15+e.speed*.05),rate:gnd?1.4+Math.random()*.3:.9+Math.random()*.3}); });
+    E.on('impact',e=>{ if(!e||!e.at) return; if(typeof StepSnd!=='undefined'&&StepSnd.owns('impact')) return; W.n.impacts++; const G=R.engine, gnd=G.hAt&&e.at[1]-this.R.terrain.heightAt(e.at[0],e.at[2])<.6; S.play(gnd?'thump':'knock',{at:e.at,r:60,gain:Math.min(.9,.15+e.speed*.05),rate:gnd?1.4+Math.random()*.3:.9+Math.random()*.3}); });
     E.on('shot',e=>{ S.play('shot',{at:e.origin,r:90,gain:.6,rate:.9+Math.random()*.2}); });
     Predator.step('sound.world','sounds of the world: ambience, engines, life, thunder',function(dt,t,P){ W.frame(this,P,dt); },151);
     R.commands.on('sound.world',()=>this.report(),'which world sounds are on'); }
@@ -14008,7 +14133,7 @@ class SoundWorld extends PESystem { static key='soundworld'; static needs=['soun
     const Bs=this.R.boat, B=Bs; const boatOn=!!(Bs&&Bs.on&&B&&B.pos); this.keep('boat',boatOn,'jet',boatOn?{at:B.pos,vel:B.v||[0,0,0],r:150,gain:.25+Math.min(.65,Math.abs(B.throttle||0)*.6),rate:.7+Math.min(.9,Math.abs(B.throttle||0)*.6+Math.hypot(...(B.v||[0,0,0]))/40)}:{});
     /* the effect object: fire crackles, electricity hums */
     const O=G.orb, ofx=P.orbFx, live=!!(O&&O.c&&ofx&&ofx!==GE_ORBFX_OFF&&P.onEffect!==false); const fire=live&&/fire|flame|lava|ember|torch|burn|inferno|magma/i.test(ofx), zap=live&&!fire&&/plasma|lightning|electric|arc|spark|tesla|energy/i.test(ofx), sz=O&&O.s||1;
-    this.keep('fx_fire',fire,'crackle',fire?{at:O.c,r:Math.min(220,sz*6+40),gain:.8,noOcc:true}:{}); this.keep('fx_zap',zap,'hum',zap?{at:O.c,r:Math.min(180,sz*5+30),gain:.5,noOcc:true,rate:.95+.05*Math.sin(this.R.engine.time||0)}:{});
+    this.keep('fx_fire',fire,'crackle',fire?{at:O.c,r:Math.min(220,sz*6+40),gain:.8,noOcc:true}:{}); this.keep('fx_zap',zap,'hum',zap?{at:O.c,r:Math.min(180,sz*5+30),gain:.5,noOcc:true,rate:.95+.05*Math.sin(this.R.core.time||0)}:{});
     /* life: chirps near the bird flocks, a buoy bell now and then */
     const F=this.R.fauna; this.chirpT-=dt; if(F&&F.out&&this.chirpT<=0){ this.chirpT=.6+Math.random()*1.4; const birds=F.out.filter(f=>f.kind===0); if(birds.length){ const f=birds[(Math.random()*birds.length)|0];
         this.n.chirps++; S.play('chirp',{at:[f.c[0]+(Math.random()-.5)*f.c[3],f.c[1],f.c[2]+(Math.random()-.5)*f.c[3]],r:150,gain:.5,rate:.85+Math.random()*.35,bus:'ambience'}); } }
@@ -14055,7 +14180,7 @@ const GE_STEP_SND={rock:'step_hard'};   /* kinds that play a sound under another
     step_ice:{s:.2,make(d,r,rnd){ base(d,r,rnd,1500,9000,.001,.02,.1); tone(d,r,2400,2100,.04,.25); return norm(d,.75); }},              /* a hard, glassy tick */
     step_metal:{s:.4,make(d,r,rnd){ base(d,r,rnd,600,7000,.001,.015,0); for(const [f,g,k] of [[523,.6,.25],[1290,.4,.12],[2170,.25,.07]]) tone(d,r,f,f,k,g); return norm(d,.75); }} });   /* a ringing plate */
 })();
-class StepSoundSystem extends PESystem { static key='steps'; static needs=['sound','events'];
+class StepSoundSystem extends PESystem { static key='steps'; static needs=['sound','events','terrain','water'];
   constructor(){ super('sound.steps',{label:'Footsteps and impacts by material',file:'sound/pe_steps.js',groups:['Footsteps'],isOn:P=>P.sound!==false&&P.stepSound!=='Off'});
     this.n={}; this.log=[]; this.own={lx:null,acc:0,side:1,air:false,vy:0}; this.made=0; this.impacts=0; this.from={prints:0,own:0}; }
   init(R){ this.R=R; this.G=R.engine; const E=R.events;
@@ -14068,7 +14193,7 @@ class StepSoundSystem extends PESystem { static key='steps'; static needs=['soun
   /* the kind for a spot: the object under the foot first, then water over the ground, then the ground's material id, then its print ground */
   kindAt(x,y,z,code,ground,obj){ const G=this.G;
     if(obj) return {kind:obj.kind,by:obj.by};
-    const ws=G.stillWaterAt?G.stillWaterAt(x,z):-1e9, h=G.hAt(x,z); if(ws-h>.05||(G.baseWater&&h<-.05)) return {kind:'water',by:'water over the ground'};
+    const ws=G.stillWaterAt?G.stillWaterAt(x,z):-1e9, h=this.R.terrain.heightAt(x,z); if(ws-h>.05||(this.R.water.seaBase&&h<-.05)) return {kind:'water',by:'water over the ground'};
     const rd=this.roadAt(x,z); if(rd) return rd;
     if(code==null&&G.ID&&G.cellAt) code=G.ID[G.cellAt(x,z)]; if(ground===undefined&&G.prGround) try{ const m=G.prGround(this.P(),x,z); ground=m?m.name:null; }catch(e){ ground=null; }
     let k=GE_STEP_LAYER[code|0]; const gk=ground?GE_STEP_GROUND[ground]:null;
@@ -14078,7 +14203,7 @@ class StepSoundSystem extends PESystem { static key='steps'; static needs=['soun
   /* a road under the foot: the road mask (the ground under a road mesh is painted dirt or scree), then the nearest road's surface: asphalt, dirt track, boardwalk, gravel */
   roadAt(x,z){ const G=this.G, RM=G.RM; if(!RM||!G.cellAt||!RM[G.cellAt(x,z)]||!G.roads) return null; let best=null, bd=1e9;
     for(const r of G.roads){ const p=r.pts; if(!p) continue; for(let k=0;k<r.n;k++){ const d=Math.hypot(p[k*3]-x,p[k*3+1]-z)-r.w/2; if(d<bd){ bd=d; best=r; } } }
-    if(!best||bd>G.S/GE_N*2) return null; const kind=['pavement','dirt','wood','gravel'][best.type]||'pavement'; return {kind,by:'road: '+(GE_ROADS[best.type]||'?')}; }
+    if(!best||bd>this.R.terrain.size/GE_N*2) return null; const kind=['pavement','dirt','wood','gravel'][best.type]||'pavement'; return {kind,by:'road: '+(GE_ROADS[best.type]||'?')}; }
   /* what solid thing is right under a point: a placed object (its material id) or a rock-smasher rock */
   objUnder(x,y,z){ const SP=this.R.spatial, L=SP&&SP.L.get('object'); if(L&&L.n&&L.tree){ if(L.ids.length<L.n) L.ids=new Int32Array(L.n); const k=SP.box('object',[x-.3,y-1.2,z-.3],[x+.3,y+.2,z+.3],L.ids);
       for(let q=0;q<k;q++){ const o=L.items&&L.items[L.ids[q]]; if(!o) continue; const m=o.mat; const kind=m>=0&&GE_STEP_LAYER[m]?GE_STEP_LAYER[m]:'metal'; return {kind,by:'object, material '+(m>=0?m:'plain colour')}; } }
@@ -14087,18 +14212,18 @@ class StepSoundSystem extends PESystem { static key='steps'; static needs=['soun
   step(e){ if(!e||!e.at) return; const P=this.P(); if(P.sound===false||P.stepSound==='Off'||!this.owns('step')) return;
     const [x,y,z]=e.at, r=e.obj?{kind:e.obj.kind,by:e.obj.by}:this.kindAt(x,y,z,e.code,e.ground===undefined?undefined:e.ground,null); const k=r.kind;
     this.n[k]=(this.n[k]||0)+1; this.made++; if(e.own) this.from.own++; else this.from.prints++;
-    this.log.push({t:+(this.G.time||0).toFixed(2),kind:k,by:r.by,code:e.code,ground:e.ground,at:[Math.round(x),Math.round(z)]}); if(this.log.length>64) this.log.shift();
+    this.log.push({t:+(this.R.core.time||0).toFixed(2),kind:k,by:r.by,code:e.code,ground:e.ground,at:[Math.round(x),Math.round(z)]}); if(this.log.length>64) this.log.shift();
     const S=this.R.sound, nm=GE_STEP_SND[k]||'step_'+k; S.play(nm,{at:e.at,r:30,gain:(P.stepVol??1)*(.55+Math.min(.4,(e.speed||0)*.05)),rate:.9+Math.random()*.2}); }
-  impact(e){ if(!e||!e.at) return; const P=this.P(); if(P.sound===false||!this.owns('impact')) return; const G=this.G, [x,y,z]=e.at, nearG=G.hAt&&y-G.hAt(x,z)<.8;
+  impact(e){ if(!e||!e.at) return; const P=this.P(); if(P.sound===false||!this.owns('impact')) return; const G=this.G, [x,y,z]=e.at, nearG=G.hAt&&y-this.R.terrain.heightAt(x,z)<.8;
     const o=nearG?null:this.objUnder(x,y+.6,z), r=o?{kind:o.kind,by:o.by}:nearG?this.kindAt(x,y,z):{kind:'rock',by:'in the air'}; this.impacts++; this.n['impact:'+r.kind]=(this.n['impact:'+r.kind]||0)+1;
     const S=this.R.sound, sp=+e.speed||1, g=Math.min(1,.2+sp*.06); S.play(GE_STEP_SND[r.kind]||'step_'+r.kind,{at:e.at,r:60,gain:g,rate:.65+Math.random()*.15}); S.play(nearG?'thump':'knock',{at:e.at,r:60,gain:g*.6,rate:nearG?1.4:1}); }
   /* strides where the footprint system makes none: footprints off, or the player stands on something that is not the ground */
   stride(dt,P){ const G=this.G, Y=G.ply, O=this.own; if(!Y||!Y.on||P.stepSound==='Off'||typeof GP_HALF==='undefined'){ O.lx=null; return; }
-    const p=Y.pos, foot=p[1]-GP_HALF-GP_R, h=G.hAt(p[0],p[2]), prints=P.prints!==false&&P.onPrints!==false&&(typeof EXT_CBF==='undefined'||!!EXT_CBF), onTop=foot-h>=.15;
+    const p=Y.pos, foot=p[1]-GP_HALF-GP_R, h=this.R.terrain.heightAt(p[0],p[2]), prints=P.prints!==false&&P.onPrints!==false&&(typeof EXT_CBF==='undefined'||!!EXT_CBF), onTop=foot-h>=.15;
     const down=!!(Y.ms&&Y.ms.grounded)&&!Y.swim&&(onTop||!prints);
     if(!down){ if(O.lx!=null) O.air=true; O.lx=null; O.vy=Y.vel[1]; return; }
     const obj=onTop?this.objUnder(p[0],foot,p[2])||{kind:'rock',by:'on something solid'}:null, fx=-Math.sin(Y.yaw), fz=-Math.cos(Y.yaw);
-    const say=(x,z,side)=>{ const g=.06*side, px=x+fz*g, pz=z-fx*g, id=G.ID&&G.cellAt?G.ID[G.cellAt(px,pz)]:0; this.G.events.emit('footstep',{at:[+px.toFixed(2),+(onTop?foot:G.hAt(px,pz)).toFixed(2),+pz.toFixed(2)],code:onTop?(obj.mat??id):id,layer:GE_MATS[id]||'Auto',ground:onTop?null:undefined,obj,own:true,speed:+Math.hypot(Y.vel[0],Y.vel[2]).toFixed(2)}); };
+    const say=(x,z,side)=>{ const g=.06*side, px=x+fz*g, pz=z-fx*g, id=G.ID&&G.cellAt?G.ID[G.cellAt(px,pz)]:0; this.G.events.emit('footstep',{at:[+px.toFixed(2),+(onTop?foot:this.R.terrain.heightAt(px,pz)).toFixed(2),+pz.toFixed(2)],code:onTop?(obj.mat??id):id,layer:GE_MATS[id]||'Auto',ground:onTop?null:undefined,obj,own:true,speed:+Math.hypot(Y.vel[0],Y.vel[2]).toFixed(2)}); };
     if(O.lx==null){ O.lx=p[0]; O.lz=p[2]; O.acc=.3; if(O.air&&O.vy<-4){ say(p[0],p[2],1); say(p[0],p[2],-1); } O.air=false; return; }
     const dx=p[0]-O.lx, dz=p[2]-O.lz, d=Math.hypot(dx,dz); if(d<1e-4) return; if(d>4){ O.lx=p[0]; O.lz=p[2]; return; }
     const sp=Math.hypot(Y.vel[0],Y.vel[2]), step=clamp(.62+(sp-1.4)*.09,.62,1.05), ux=dx/d, uz=dz/d; let x=O.lx, z=O.lz, rem=d;
@@ -14361,7 +14486,7 @@ class OverdrawView extends PESystem { static key='overdraw'; static needs=[];
     const vp=gl.getParameter(gl.VIEWPORT), bw=gl.drawingBufferWidth, bh=gl.drawingBufferHeight; if(!vp[2]||!vp[3]||Math.abs(vp[2]/vp[3]-bw/bh)>.02*bw/bh) return;   /* off-screen: shadow maps, cube faces, bakes */
     const blend=gl.isEnabled(gl.BLEND); if(this.mode===1&&!blend) return; this.inDup=true;
     const rfb=gl.getParameter(gl.READ_FRAMEBUFFER_BINDING), fb=gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING);
-    const G=GameEngine; if(G.frameN!==this.frame){ this.frame=G.frameN; this.target(); gl.bindFramebuffer(gl.FRAMEBUFFER,this.fb); gl.viewport(0,0,this.W,this.H); gl.colorMask(true,true,true,true); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); }
+    const G=GameEngine; if(this.R.core.frameN!==this.frame){ this.frame=this.R.core.frameN; this.target(); gl.bindFramebuffer(gl.FRAMEBUFFER,this.fb); gl.viewport(0,0,this.W,this.H); gl.colorMask(true,true,true,true); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); }
     const sF=gl.getParameter(gl.BLEND_SRC_RGB), dF=gl.getParameter(gl.BLEND_DST_RGB), sA=gl.getParameter(gl.BLEND_SRC_ALPHA), dA=gl.getParameter(gl.BLEND_DST_ALPHA), eq=gl.getParameter(gl.BLEND_EQUATION_RGB), eqA=gl.getParameter(gl.BLEND_EQUATION_ALPHA),
       dt=gl.isEnabled(gl.DEPTH_TEST), dm=gl.getParameter(gl.DEPTH_WRITEMASK), cm=gl.getParameter(gl.COLOR_WRITEMASK);
     try{ gl.uniform1f(loc,1); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,this.fb); gl.viewport(0,0,this.W,this.H); gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE,gl.ONE); gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
@@ -14493,7 +14618,7 @@ class EmissiveLayer extends PESystem { static key='emissive'; static needs=[];
     Predator.pass({fn:'passEmClear',sys:this.name,label:'emissive layer: attach and clear',reads:'g fin',makes:'',at:84});
     GameEngine.emissive=this; R.commands.on('emissive',()=>this.report(),'emissive layer: on, size, which draws wrote to it'); GE.emissive=()=>this.report(); }
   /* the layer attached as colour target 3 of the scene buffer and the finish buffer (they share one depth buffer and one size) */
-  clear(X){ const g=X.g||this.G.g, fin=this.G.fin; this.off(); this.draws=0; this.srcs.clear(); if(!this.active||!g){ this.live=false; return; }
+  clear(X){ const g=X.g||X.buf.scene, fin=X.buf.fin; this.off(); this.draws=0; this.srcs.clear(); if(!this.active||!g){ this.live=false; return; }
     const w=g.w, h=g.h; if(!this.T||this.w!==w||this.h!==h){ if(this.T) this.T.dispose(); this.T=geRT(w,h,{fmt:HALF,filter:gl.LINEAR}); this.w=w; this.h=h; this.att.clear(); }
     for(const f of [g,fin]){ if(!f||!f.fb) continue; if(!this.att.has(f.fb)){ gl.bindFramebuffer(gl.FRAMEBUFFER,f.fb); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT3,gl.TEXTURE_2D,this.T.tex,0); this.att.add(f.fb); } }
     if(this.att.size>8){ this.att=new Set([g.fb,fin&&fin.fb].filter(Boolean)); }
@@ -14605,7 +14730,7 @@ class EmissiveMaterials extends PESystem { static key='emissiveMat'; static need
   constructor(){ super('materials.emissive',{label:'Emissive materials: a colour x strength (x map) that lights the surface and feeds the emissive layer',file:'materials/pe_emissive_mat.js',groups:['Glow (emissive materials)']});
     this.over={}; this.tex=new Map(); this.white=null; this.on={rocks:false,props:false,ground:false}; this.P=null; }
   init(R){ this.R=R; const S=this, G=R.engine; GameEngine.emMat=this;
-    Predator.step(this.name,'which materials glow this frame',(dt,t,P)=>{ S.P=P; S.t=G.time||0; S.on.rocks=S.rockMode(P)!==GE_EM_ROCK[0]||/Glowing crystals/.test(P.rockMix||''); S.on.props=S.propSpec(P)!=null; S.on.ground=S.groundOn(P); S.on.glint=P.glintEm===true&&(P.glintEmK??1)>0;
+    Predator.step(this.name,'which materials glow this frame',(dt,t,P)=>{ S.P=P; S.t=this.R.core.time||0; S.on.rocks=S.rockMode(P)!==GE_EM_ROCK[0]||/Glowing crystals/.test(P.rockMix||''); S.on.props=S.propSpec(P)!=null; S.on.ground=S.groundOn(P); S.on.glint=P.glintEm===true&&(P.glintEmK??1)>0;
       for(const [k,on,nm] of [['rock',S.on.rocks,'rocks'],['prop',S.on.props,'sea stacks'],['terrain',S.on.ground||S.on.glint,'ground'],['water',S.on.glint,'sea glint']]) if(G.p&&G.p[k]){ G.p[k]._em=on; G.p[k]._tag=nm; }
       if(typeof OcSurf!=='undefined'&&OcSurf.prog){ OcSurf.prog._em=S.on.glint; OcSurf.prog._tag='ocean glint'; } },9);   /* off: their emissive slot stays off (no cost, the old picture) */
     Predator.flag(this.name,()=>(this.on.ground||this.on.glint)&&typeof Emissive!=='undefined'&&Emissive.active?'GEM':'');
@@ -15004,6 +15129,28 @@ class CommandSystem extends PESystem {
     catch(e){ r={predator:'result',id:d.id,ok:false,error:String(e&&e.message||e)}; } send(r); }
   report(){ return {commands:this.cmds.size,runs:this.runs,last:this.last,tabs:!!this.bc}; }
 }
+
+/* =====================================================================
+   Predator Engine · terrain · the terrain's interface (terrain/terrain_iface.js). v183.
+   What other systems read from the land, through R.terrain instead of the engine object (so a system that needs only these can run on any height field,
+   for example a flat one in a test build, tools/build_one.py):
+     R.terrain.heightAt(x,z)   ground height at a world point (the engine's hAt, including a streamed world's chunks when streaming is on)
+     R.terrain.size            the map's side in metres (the engine's S)
+     R.terrain.heights         the height map, GE_N x GE_N floats, row by row (the engine's HW)
+   They read the engine's current values each time, so nothing changes when they are used in place of the old names.
+   ===================================================================== */
+Predator.iface('terrain',{
+  heightAt(x,z){ return this.G.hAt(x,z); },
+  get size(){ return this.G.S; },
+  get heights(){ return this.G.HW; } });
+
+/* =====================================================================
+   Predator Engine · water · the water's interface (water/water_iface.js). v183.
+   What other systems read from the water, through R.water instead of the engine object:
+     R.water.seaBase   the base of the map is sea (true) or land (false): the engine's baseWater
+   ===================================================================== */
+Predator.iface('water',{
+  get seaBase(){ return this.baseWater; } });
 
 /* =====================================================================
    Predator Engine · main (engine/main.js): the one place systems are made and wired. Last file of the build.

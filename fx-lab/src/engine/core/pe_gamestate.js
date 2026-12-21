@@ -22,7 +22,7 @@ GameEngine.schema.GameStates={
   gsHold:{v:'Simulation',options:['Simulation','Everything but drawing'],label:'Pause holds (Everything also stops sound, lights and bakes)'},
   _note:'Game states: loading, menu, play, pause. Pause holds the simulation and keeps drawing, with the camera free. Keys: P, Escape, Enter. GameEngine.state.go(\'pause\').'
 };
-class GameStateSystem extends PESystem { static key='gamestate'; static needs=['events'];
+class GameStateSystem extends PESystem { static key='gamestate'; static needs=['events','terrain'];
   constructor(){ super('core.gamestate',{label:'Game states: loading, menu, play, pause',file:'core/pe_gamestate.js',groups:['GameStates']});
     this.hold=false; this.frozenT=0; this.stopped=0; this.badge=null; this.badgeTxt=''; this.readyT=0;
     const self=this;
@@ -43,7 +43,7 @@ class GameStateSystem extends PESystem { static key='gamestate'; static needs=['
   holdOn(){ if(this.hold) return; this.hold=true; this.frozenT=typeof FXHost!=='undefined'?FXHost.clock():0; }
   holdOff(){ this.hold=false; }
   /* the world is built and nothing is still being made (or 12 s have passed since it was built) */
-  ready(P){ const G=this.G; if(!G||!G.H||!G.HW) return false; const now=performance.now(); if(!this.readyT) this.readyT=now; if(now-this.readyT>12000) return true;
+  ready(P){ const G=this.G; if(!G||!G.H||!this.R.terrain.heights) return false; const now=performance.now(); if(!this.readyT) this.readyT=now; if(now-this.readyT>12000) return true;
     try{ return (G.busy?G.busy(P):[]).length===0; }catch(e){ return true; } }
   /* is this update step held while paused? */
   stops(e,P){ if(P&&P.gsHold==='Everything but drawing') return !/^(camera|gui|events|tiers|renderer|core\.gamestate)/.test(e.sys.name)||(e.sys.name==='core'&&e.name==='clock');

@@ -81,7 +81,7 @@ class EntityManager extends PESystem { static key='entityMgr'; static needs=['sp
     return `entities: ${this.stat.length+this.dyn.length} (${this.stat.length} static, ${this.dyn.length} dynamic) · update list ${this.updates.length} (animated ${this.nAnim}, near ${this.near.length}) · in view ${this.visible.length} · index rebuilt ${this.rebuilt}x · ${parts||'none yet'}`; }
   init(R){ this.R=R; const G=this.G=R.engine, self=this; this.sources(G);
     R.core.step(this.name,'entity register: sources, update list',function(dt,t,P){ if(P.entMgr===false) return; const t0=performance.now(); self.sync(dt,P); self.syncMs=performance.now()-t0; self.frames++; },118);
-    GameEngine.passEntCull=function(X){ self.cull(X); };
+    GameEngine.passEntCull=function(X){ self.cull(X); X.ents={visible:self.visible,near:self.near,updates:self.updates}; };   /* v183: the entity lists in the frame context */
     R.core.pass({fn:'passEntCull',sys:this.name,label:'entity culling lists',reads:'P VP',makes:'',at:15});
     R.commands.on('entities',(kind)=>this.report(kind),'entities [kind]: counts by kind, the update and in-view lists, and the entities (all, or one kind)');
     if(typeof GE!=='undefined') GE.entities=(kind)=>this.report(kind); }
