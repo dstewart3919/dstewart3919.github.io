@@ -518,11 +518,73 @@ core: the part of ge_render.js that belongs to this system
 - `dispose()` 
 - `frameSetup(X)` 
 
-## `engine/vegetation/render.js` — 4 KB
+## `engine/vegetation/ge_grass_gpu.js` — 36 KB
+vegetation: the part of  that belongs to this system
+
+Top-level names: `GE_GG_BASE`, `GE_GG_CAP`, `GE_GG_COMMON`, `GE_GG_GATHER`, `GE_GG_PVS`, `GE_GG_RED`, `GE_GG_TF`, `GE_GG_TRAMPLE`, `GE_GRASS_COUNT`, `GE_GRASS_PLACE`
+
+- `constructor()` 
+- `isOn(P)` 
+- `init(R)` 
+- `gpuOn(P)` 
+- `ready()` — ---------- placement ----------
+- `pyr(W)` 
+- `bind4(L)` 
+- `mask(V)` 
+- `poll()` 
+- `count(P,eye,R,W,C0,pl,cull,BR,Vn,cell)` — setting grassCount "CPU": the same per-cell rules in JavaScript, counts only (no clump is placed here, no hash
+- `take(P,eye,VP,F)` 
+- `build(P,eye,VP,F)` 
+- `owns(s,depth,refl)` 
+- `prog()` — ---------- drawing (vegetation/render.js hands the grass and flower sets here) ----------
+- `vao(pt,B)` 
+- `draw(U2,wk,F)` 
+- `press(x,z,r,s)` 
+- `caps(P)` — ---------- trampling ----------
+- `trStep(dt,P)` 
+- `tq0()` 
+- `tq1(o,lab)` — ---------- timing and the report ----------
+- `tqPoll()` 
+- `bench(n)` 
+- `report()` 
+- `line()` 
+
+## `engine/vegetation/render.js` — 5 KB
 vegetation: the part of ge_render.js that belongs to this system
 
 - `passCull(X)` 
 - `for(const s of V.sets)` 
+
+## `engine/vegetation/tree_draw.js` — 30 KB
+vegetation: the part of  that belongs to this system
+
+Top-level names: `GE_TD_DITHER`, `GE_TD_FAR`, `GE_TD_OCT`, `GE_TD_OCT_GLSL`, `GE_TD_VS`
+
+- `constructor()` 
+- `init(R)` 
+- `on1(P)` 
+- `onImp(P)` 
+- `rec(va)` 
+- `live()` 
+- `work(P)` 
+- `sweep()` 
+- `freeOne(r)` 
+- `freeImp(r)` 
+- `mesh(r0,inst)` 
+- `merge(va,r)` 
+- `srcTex(va)` 
+- `blitLayer(src,dst,layer,S,sz)` — ---------- the texture array: bark colour, bark normal + height, leaves; copied on the GPU from the textures t
+- `array(va,r)` 
+- `fill(A,T,S,full)` 
+- `barkState(k)` 
+- `refresh(r)` 
+- `texId(t)` 
+- `progs()` 
+- `bake(va,r,P)` 
+- `band(P,F)` — ---------- per frame: the crossfade band (after the culling filled the buckets) ----------
+- `draw(depth,U2,refl,wk,P,F)` 
+- `report()` 
+- `line()` 
 
 ## `engine/decals/render.js` — 0 KB
 decals: the part of ge_render.js that belongs to this system
@@ -856,6 +918,34 @@ Top-level names: `GE_ROCK_COL`, `GE_ROCK_I`, `GE_ROCK_MIX`, `GE_ROCK_RULE`, `GE_
 - `report()` — the static rocks as plain arrays (pos, nor, col, idx, ver) for the WebGPU engine, built here when needed since
 - `line()` 
 
+## `engine/vegetation/falling_leaves.js` — 20 KB
+vegetation: the part of  that belongs to this system
+
+Top-level names: `GE_FLEAF_AMT`, `GE_FLEAF_AUT`, `GE_FLEAF_F`, `GE_FLEAF_VS`
+
+- `constructor()` 
+- `rnd()` 
+- `isOn(P)` — its own random numbers, so the engine's shared sequence (geRnd) is not moved by the leaves
+- `init(R)` 
+- `hsl(h,s,l)` 
+- `specOf(name)` — ---------- trees and their leaf colours ----------
+- `gather(P,eye,cam)` 
+- `grow(n)` 
+- `season()` 
+- `spawn(t,P,state,y0)` 
+- `ground(x,z)` 
+- `land(i,lift)` 
+- `burst(n)` 
+- `pick()` 
+- `step(dt,P)` 
+- `mesh()` 
+- `upload(P)` 
+- `program(depth)` 
+- `draw(P,U,depth)` 
+- `count()` 
+- `report()` 
+- `line()` 
+
 ## `engine/props/props_map.js` — 27 KB
 props: the part of  that belongs to this system
 
@@ -904,6 +994,74 @@ Top-level names: `GE_PIECE_HIT`
 - `player(Rk,o,P)` 
 - `sphere(Rk,x,y,z,rad,N)` — for Rocks.collideSphere: how deep a sphere is in the pieces, and the way out. The player's pill (radius GP_R) 
 - `line()` 
+
+## `engine/worldgen/stream_gen.js` — 9 KB
+worldgen: the part of  that belongs to this system
+
+Top-level names: `GE_STREAM_GEN`
+
+- `for(let j=0;j<Hn;j++)` 
+
+## `engine/terrain/stream.js` — 23 KB
+terrain: the part of  that belongs to this system
+
+Top-level names: `GE_STREAM_CENTRE_ONLY`, `GE_STREAM_GRIDS`
+
+- `constructor()` 
+- `isOn(P)` 
+- `init(R)` 
+- `b(k)` 
+- `n(k)` — ---------- the chunk lattice ----------
+- `kOfCell(g)` 
+- `kOf(x)` 
+- `inGrid(cx,cz)` 
+- `key(cx,cz)` 
+- `hAt(x,z)` 
+- `edges()` 
+- `genBase()` 
+- `rules(P)` 
+- `job(cx,cz)` 
+- `ckey(cx,cz)` 
+- `update(dt,P)` 
+- `load(res,P)` 
+- `clearAll()` — a built chunk: its arrays kept for hAt and the instance lists, its heights on the GPU (stream_render.js)
+- `rebuildSet(P)` 
+- `collideSphere(x,y,z,rad,N)` 
+- `mats(P)` 
+- `go(cx,cz)` 
+- `seams()` 
+- `report()` 
+- `line()` 
+- `chunkGet(k,P)` 
+- `chunkPut(k,e,P)` 
+- `chunkDisk(k,P)` 
+- `chunkStat()` 
+
+## `engine/terrain/stream_render.js` — 23 KB
+terrain: the part of  that belongs to this system
+
+Top-level names: `GE_STREAM_DFS`, `GE_STREAM_FS`, `GE_STREAM_RFS`, `GE_STREAM_RVS`, `GE_STREAM_VS`
+
+- `prog(k)` 
+- `upload(c)` 
+- `free(c)` 
+- `grid(s,nx,nz)` 
+- `lod(c,eye,base,k)` 
+- `box(c,R)` 
+- `nbr(c,dx,dz,base)` 
+- `ground(p,list,R)` 
+- `draw(X)` 
+- `drawDepth(P,U)` 
+- `rockMesh(kind,v,g)` 
+- `rmFree(m)` 
+- `chunkRocks(c,P,V)` — every loaded chunk's rocks: one instance list grouped by shape, and the collision list
+- `instRocks(P)` 
+- `drawRocks(U,depth,pl)` 
+- `pvao(pt)` 
+- `chunkTrees(c,P,V,vid,vs)` — one chunk's trees, made once per chunk (and again if the plants are regrown or resized): split into 8 x 8 tile
+- `instPlants(P,eye)` 
+- `drawPlants(P,U,depth,eye)` 
+- `instFree()` 
 
 ## `engine/terrain/destruct.js` — 18 KB
 terrain: the part of  that belongs to this system
@@ -1968,7 +2126,7 @@ core: the part of  that belongs to this system
 ## `engine/main.js` — 10 KB
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 
-Top-level names: `Access`, `Assets`, `BedShadow`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Clusters`, `Cmd`, `Costs`, `Deferred`, `Destruct`, `DetailMesh`, `EPost`, `EmMat`, `Emissive`, `Entities`, `Events`, `FallLensFx`, `Fauna`, `FrameSys`, `FrameT`, `FxSys`, `GLS`, `GpuTest`, `Grade`, `GroundContact`, `GroundState`, `GuiSys`, `Holes`, `Horizon`, `Input`, `Lamps`, `Lens`, `LightMap`, `LightMgr`, `Lights`, `Models`, `Nav`, `NavDyn`
+Top-level names: `Access`, `Assets`, `BedShadow`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Clusters`, `Cmd`, `Costs`, `Deferred`, `Destruct`, `DetailMesh`, `EPost`, `EmMat`, `Emissive`, `Entities`, `Events`, `FallLensFx`, `Fauna`, `FrameSys`, `FrameT`, `FxSys`, `GLS`, `GpuTest`, `Grade`, `GrassGPU`, `GroundContact`, `GroundState`, `GuiSys`, `Holes`, `Horizon`, `Input`, `Lamps`, `LeafFall`, `Lens`, `LightMap`, `LightMgr`, `Lights`, `Models`
 
 
 ## `new_effects68.js` — 7 KB

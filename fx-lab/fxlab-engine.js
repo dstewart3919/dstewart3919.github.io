@@ -1141,7 +1141,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='180';   /* stamped by tools/release.py */
+const PE_VERSION='181';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -2216,8 +2216,8 @@ class VegetationSystem extends PESystem { static key='vegetation'; static needs=
       for(let v=0;v<V;v++){ const va={ib:[gl.createBuffer(),gl.createBuffer(),gl.createBuffer(),gl.createBuffer()],draw:[[],[],[],[]],bk:[{n:0},{n:0},{n:0},{n:0}],cap:0,h:1}; set.vars.push(va); jobs.push(()=>{ try{ this.vegGrow(va,kind,nm(v),P.plantSeed*37+si*11+v*101,si<2?({Medium:2,High:1,Ultra:0}[P.treeDetail]??0):lod,v,V); }catch(e){ console.warn('plant',name,e); } }); } return set; });
     this.G.veg.queue=jobs; this.G.veg.total=jobs.length; this.G.veg.cnt=[0,0,0,0,0]; this.G.veg.ch=null; }
   /* each variant is grown twice: a near mesh and a cheaper far mesh (level of detail); the far mesh also casts the shadows */
-  vegGrow(va,kind,name,seed,lod,v,V){ let near, far, mk;
-    if(kind==='tree'){ const TP=DP.tree.TREE_PRESETS, p={...(TP[name]||TP['Broadleaf (oak)']),seed,barkTexWorld:state.game_engine.fx.barkTile??4};   /* v161: bark tile 4 m (DynamicPlants' Bark tile) */ near=DP.tree.generateTree(p,lod); far=lod>=3?near:DP.tree.generateTree(p,3); va.h=near.height||1;
+  vegGrow(va,kind,name,seed,lod,v,V){ let near, far, mk; va.sp=name;   /* v182: the species, read by the falling leaves */
+    if(kind==='tree'){ const TP=DP.tree.TREE_PRESETS, p={...(TP[name]||TP['Broadleaf (oak)']),seed,barkTexWorld:state.game_engine.fx.barkTile??4};   /* v161: bark tile 4 m (DynamicPlants' Bark tile) */ near=DP.tree.generateTree(p,lod); far=lod>=3?near:DP.tree.generateTree(p,3); va.h=near.height||1; va.src={near,far,p};   /* v181: kept until vegetation/tree_draw.js merges bark and leaves into one mesh */
       mk=(r,inst)=>{ const o=[{...this.vegMesh(r.bark,inst),mode:1,tex:this.vegTex('bark|'+(p.barkStyle||'oak')+'|'+(p.barkHue??28),()=>this.barkSet(p).albedo,true),tex2:this.vegTex('barkN|'+(p.barkStyle||'oak')+'|'+(p.barkHue??28),()=>this.barkNH(p),true)}]; this.barkFull(p);
         if(r.leaves&&r.leaves.index.length) o.push({...this.vegMesh(r.leaves,inst),mode:2,tex:this.vegTex('leaf|'+[p.leafStyle,p.leafHue,p.flowerHue].join('|'),()=>DP.tex.leafAtlasCanvas(p.leafStyle||'broadleaf',p.leafHue??105,3,p.flowerHue??330,{}),false)}); return o; }; }
     else { const gl2=this.G.veg.gl||[1,1]; const M={grass:DP.grass,aq:DP.aquatic,flower:DP.flower}[kind], PR=M.GRASS_PRESETS||M.AQUATIC_PRESETS||M.FLOWER_PRESETS, P0={...(PR[name]||Object.values(PR)[0]),seed}, Vs=(M.makeGrassVariants||M.makeAquaticVariants||M.makeVariants)(P0,V), bl=M.buildGrass||M.buildAquatic||M.buildFlower, l0=Math.max(0,lod-1);
@@ -2278,7 +2278,7 @@ class VegetationSystem extends PESystem { static key='vegetation'; static needs=
         if(vis&&d<maxD[k]){ const fd=maxD[k]>1e8?1:Math.min(1,(maxD[k]-d)/(maxD[k]*.2)), li=d<lodD[k]?0:(k<3&&va.spr&&d>sprD[k])?3:1, bk=va.bk[li], o=bk.n*8, A=bk.arr; A[o]=a[q]; A[o+1]=a[q+1]; A[o+2]=a[q+2]; A[o+3]=a[q+3]; A[o+4]=a[q+4]*fd; A[o+5]=a[q+5]; A[o+6]=a[q+6]*fd; A[o+7]=a[q+7]; bk.n++; if(li===0) st.near++; else if(li===3) st.spr++; else st.far++; } else st.culled++;
         if(shIn&&sets[k].shadow&&d<shD&&d<maxD[k]&&d<Math.max(220,(sprD[k]||1e9)*1.4)){ const bk=va.bk[2], o=bk.n*8, A=bk.arr; for(let m=0;m<8;m++) A[o+m]=a[q+m]; bk.n++; st.sh++; } } }
     /* near field: blades of grass and flowers are placed on the fly in a disc round the camera, from the ground-plant map */
-    if(V.gm&&sets[5]){ const N=GE_N, S=this.G.S, cell=S/N, R=F.cull?P.grassRange*(.5+.5*b):P.grassRange;
+    if(V.gm&&sets[5]&&!(typeof GrassGPU!=='undefined'&&GrassGPU.take(P,eye,VP,F))){ const N=GE_N, S=this.G.S, cell=S/N, R=F.cull?P.grassRange*(.5+.5*b):P.grassRange;
       if(eye[1]-this.G.hAt(eye[0],eye[2])<R*1.3){ const ci=Math.floor((eye[0]/S+.5)*N), cj=Math.floor((eye[2]/S+.5)*N), rc=Math.ceil(R/cell), f=this.G.cam.f, nG=P.grassClumps, Vn=sets[4].vars.length, ka=clamp(cell*cell/2.7,1,6);   /* clumps per cell follow the cell's area, so a bigger world keeps the same meadow */
         const add=(k,i,j,q,x0,z0,fd,s0,s1,li)=>{ const va=sets[k].vars[Math.min(Vn-1,Math.floor(geH(i,j,300+q+k)*Vn))], bk=va.bk[li]; if((bk.n+1)*8>bk.arr.length) return; const sz=geH(i,j,310+q+k), x=x0+(geH(i,j,320+q+k)-.5)*cell, z=z0+(geH(i,j,330+q+k)-.5)*cell, sc=(s0+s1*sz)*P.plantScale*fd, o=bk.n*8, A=bk.arr;
           A[o]=x; A[o+1]=this.G.hAt(x,z)-.03; A[o+2]=z; A[o+3]=sz*6.28; A[o+4]=sc; A[o+5]=1.5; A[o+6]=va.h*sc; A[o+7]=sz; bk.n++; if(li) st.far++; else st.near++; };
@@ -2507,7 +2507,7 @@ Predator.part('terrain',{fields:["dClim", "dPl", "draft", "flatH", "pour", "rel"
   /* pass 'terrain, plants, objects' (terrain) */
   passWorld(X){ const {P,PN,Rp,geoOn,VP,F,stride,fin,G0,visM,LV,BL,U,world,g}=X; target(g); gl.enable(gl.DEPTH_TEST); if(!PN) gl.clear(gl.DEPTH_BUFFER_BIT);
     if(F.prepass&&geoOn&&P.onTerrain!==false){ gl.colorMask(false,false,false,false); geUse(this.G.p.tDepth,{...G0(),uVP:VP,uStride:{i:stride},uBendR:Rp,uBL:{u4:BL}}); gl.bindVertexArray(emptyVAO); this.G.gridDraw(stride,visM,false,LV?this.G.p.tDepth:null,LV); gl.colorMask(true,true,true,true); gl.depthMask(false); }   /* depth first: the heavy terrain shader then runs once per visible pixel */
-    if(geoOn){ world(U,false); if(typeof geHoleDraw==='function') geHoleDraw(P,U,X,false); if(fin){ if(P.onRoads!==false) this.G.drawRoads(U); this.G.rootsDraw(P,U); if(P.onObjects!==false) this.G.objDraw(false,U,FXR.planes(VP)); this.G.propsDraw(P,U,false); this.G.rocksDraw(P,U,false); } }
+    if(geoOn){ world(U,false); if(typeof geHoleDraw==='function') geHoleDraw(P,U,X,false); if(fin){ if(P.onRoads!==false) this.G.drawRoads(U); this.G.rootsDraw(P,U); if(P.onObjects!==false) this.G.objDraw(false,U,FXR.planes(VP)); this.G.propsDraw(P,U,false); this.G.rocksDraw(P,U,false); if(typeof LeafFall!=='undefined') LeafFall.draw(P,U,false); } }
     this.G.pm('terrain, plants, objects'); }
 }});
 
@@ -2554,17 +2554,265 @@ Predator.part('core.frame',{fields:["_linkDone", "ambS", "aspect", "cam", "csR",
     Object.assign(X,{P,N,D,w,h,RF,sunUp,L,sunC,skyT,skyH,gnd,cloud,ambS,ambG,fogC,eye,fov,aspect,zoom,PN,V,cam,alt,Rp,volK,atmK,geoOn,geoK,agl0,Pm,VP,F}); }
 }});
 
+/* =====================================================================
+   Predator Engine · vegetation · grass on the GPU and trampled grass (vegetation/ge_grass_gpu.js): class GrassGPUSystem (GrassGPU). v181.
+   The near field of grass clumps and flowers (the disc round the camera that ge_plants.js used to fill in JavaScript every frame) is built on the graphics card.
+     placement    "GPU" (default): the same rules as the CPU path, run per cell of a camera-following grid in shaders. One full-screen pass writes how many
+                  clumps each cell grows (grass near, grass far, flowers near, flowers far; one channel per variant) from the ground-plant map, the height map,
+                  the road id, the distance and falloff, the backward cut and (new, setting grassCull) the view frustum. A histogram pyramid (2 x 2 sums down to
+                  one texel, one RGBA32UI texture per level) turns those counts into running totals; a transform-feedback pass then walks the pyramid once per output slot
+                  and writes a packed instance buffer (no gaps) in the exact layout the plant shader reads. WebGL2 cannot take a draw's instance count from a
+                  GPU buffer, so the count comes from the CPU (setting grassCount): "CPU count" (default) runs the same per-cell rules in JavaScript for the
+                  totals only (about a thousand cells, no per-clump work), exact in the same frame; "GPU read-back" reads the pyramid's four totals through a
+                  pixel-pack buffer and a fence every grassReadEvery frames, a few frames late, and draws them plus a 10 % margin. Slots past the true total are
+                  written as zero-size clumps that make no pixels.
+                  "CPU (v180)": the old loop in vegCull, unchanged.
+     trampling    setting trample: a small map (RGBA16F, trampleRes squared over trampleSize metres) follows the player. Each frame one pass shifts it with the
+                  player, lets it recover (trampleRecover seconds) and presses capsules into it: the player (swept from last frame), the car, the boat, rock
+                  pieces, shots and crater debris. The grass vertex shader reads it at the clump's root and tilts the clump away (trampleBend), also reading
+                  the footprint map (decals/) so grass in a footprint lies down. Push more with GrassGPU.press(x,z,r) or the command trample.
+   Draws: the grass and flower sets are drawn here (one hook in vegetation/render.js) whenever either feature is on; otherwise the old path draws them.
+   Commands: grass (report), grassbench [frames] (CPU and GPU time, both paths), trample [r]. GE.grass(), GE.grassBench(n).
+   ===================================================================== */
+const GE_GRASS_PLACE=['GPU (built on the graphics card each frame)','CPU (placed in JavaScript each frame, v180)'];
+const GE_GRASS_COUNT=['GPU read-back (a few frames late, 10 % margin)','CPU count per cell (exact this frame, no read-back)'];
+const GE_GG_CAP=[24000,48000,4000,8000];   /* most instances per group (grass near, grass far, flowers near, flowers far), shared by the variants */
+const GE_GG_COMMON=`
+  uniform highp sampler2D uT, uM; uniform int uN, uVn; uniform float uS, uR, uNG, uKa, uFD, uPS; uniform vec3 uEye; uniform vec2 uF; uniform ivec2 uC0;
+  uint ggH(int x,int y,int s){ uint n=(uint(x)*374761393u+uint(y)*668265263u)^(uint(s)*1274126177u); n*=1103515245u; n^=n>>15u; n*=2246822519u; n^=n>>13u; return n; }
+  float ggF(int x,int y,int s){ return float(ggH(x,y,s)>>8u)/16777216.; }   /* geH (core_noise.js): the same 32-bit hash; its top 24 bits, so the float is exact */
+  float ggHt(ivec2 c){ return texelFetch(uT,c,0).r; }
+  float ggHAt(vec2 xz){ float N=float(uN), u=(xz.x/uS+.5)*N-.5, v=(xz.y/uS+.5)*N-.5; int i=clamp(int(floor(u)),0,uN-2), j=clamp(int(floor(v)),0,uN-2); float fx=clamp(u-float(i),0.,1.), fy=clamp(v-float(j),0.,1.);
+    float a=ggHt(ivec2(i,j)), b=ggHt(ivec2(i+1,j)), c=ggHt(ivec2(i,j+1)), d=ggHt(ivec2(i+1,j+1)); return a+(b-a)*fx+(c-a)*fy+(a-b-c+d)*fx*fy; }   /* the engine's hAt */
+  /* one cell, the CPU loop's rules: x = fade, y = falloff kd, z = clump widening, w = 1 when close; n = grass clumps, nf = flowers */
+  bool ggCell(ivec2 c,out vec4 k,out float n,out float nf){ k=vec4(0.); n=0.; nf=0.; if(c.x<2||c.y<2||c.x>uN-3||c.y>uN-3) return false;
+    vec2 m=floor(texelFetch(uM,c,0).rg*255.+.5); if(m.x==0.&&m.y==0.) return false; vec4 t=texelFetch(uT,c,0); if(abs(t.g-17.)<.5) return false;   /* none on the road surface */
+    vec2 p0=((vec2(c)+.5)/float(uN)-.5)*uS, d2=p0-uEye.xz; float d=length(vec3(d2.x,t.r-uEye.y,d2.y)); if(d>uR||dot(d2,uF)<-6.) return false;
+    float fd=min(1.,(uR-d)/(uR*.3)); bool close=d<uR*.2; float kd=close?4.:max(.3,1.-(d-uR*.2)/(uR*.8)*.7), nf0=uNG*uKa*kd*m.x/255.;
+    n=floor(nf0)+(ggF(c.x,c.y,402)<fract(nf0)?1.:0.); float ef=m.y/255.*.6*uFD*uKa; nf=floor(ef)+(ggF(c.x,c.y,400)<fract(ef)?1.:0.);
+    k=vec4(fd,kd,close?1.:min(1.25,1./sqrt(kd)),close?1.:0.); return true; }`;
+/* pass 1: counts per cell (four targets, one channel per variant: slot q belongs to variant q mod Vn) */
+const GE_GG_BASE=`#version 300 es
+  precision highp float; precision highp int; ${GE_GG_COMMON}
+  uniform vec4 uPl[4]; uniform float uCull, uBR;
+  layout(location=0) out uvec4 o0; layout(location=1) out uvec4 o1; layout(location=2) out uvec4 o2; layout(location=3) out uvec4 o3;
+  uvec4 perVar(float n){ uvec4 r=uvec4(0u); uint N=uint(n), V=uint(uVn); for(int v=0;v<4;v++){ uint u=uint(v); if(v<uVn&&N>u) r[v]=(N-1u-u)/V+1u; } return r; }
+  void main(){ o0=uvec4(0u); o1=uvec4(0u); o2=uvec4(0u); o3=uvec4(0u); ivec2 c=uC0+ivec2(gl_FragCoord.xy); vec4 k; float n,nf; if(!ggCell(c,k,n,nf)) return;
+    if(uCull>0.){ float cell=uS/float(uN); vec3 ce=vec3(((vec2(c)+.5)/float(uN)-.5)*uS,ggHt(c)+.8).xzy; vec2 dd=ce.xz-uEye.xz; float r=cell*.75+2.2+(uBR>0.?dot(dd,dd)/(2.*uBR):0.); for(int i=0;i<4;i++) if(dot(uPl[i].xyz,ce)+uPl[i].w<-r) return; }
+    uvec4 g=perVar(n), f=perVar(nf); if(k.w>0.){ o0=g; o2=f; } else { o1=g; o3=f; } }`;
+/* pass 2..: the histogram pyramid, four levels at once */
+const GE_GG_RED=`#version 300 es
+  precision highp float; precision highp int; precision highp usampler2D; uniform usampler2D u0,u1,u2,u3;
+  layout(location=0) out uvec4 o0; layout(location=1) out uvec4 o1; layout(location=2) out uvec4 o2; layout(location=3) out uvec4 o3;
+  uvec4 S4(usampler2D s){ ivec2 p=ivec2(gl_FragCoord.xy)*2; return texelFetch(s,p,0)+texelFetch(s,p+ivec2(1,0),0)+texelFetch(s,p+ivec2(0,1),0)+texelFetch(s,p+ivec2(1,1),0); }
+  void main(){ o0=S4(u0); o1=S4(u1); o2=S4(u2); o3=S4(u3); }`;
+/* the four totals side by side in one 4 x 1 row, so they come back in one read */
+const GE_GG_GATHER=`#version 300 es
+  precision highp float; precision highp int; precision highp usampler2D; uniform usampler2D u0,u1,u2,u3; out uvec4 o;
+  void main(){ int x=int(gl_FragCoord.x); o=x==0?texelFetch(u0,ivec2(0),0):x==1?texelFetch(u1,ivec2(0),0):x==2?texelFetch(u2,ivec2(0),0):texelFetch(u3,ivec2(0),0); }`;
+/* pass 3: one vertex per output slot walks down the pyramid to its cell and writes the instance (transform feedback, rasterizer off) */
+const GE_GG_TF=`#version 300 es
+  precision highp float; precision highp int; precision highp usampler2D; ${GE_GG_COMMON}
+  uniform usampler2D uL0,uL1,uL2,uL3,uL4,uL5,uL6,uL7,uL8,uL9; uniform int uTop, uCh, uKind; uniform float uVH; out vec4 vI0, vI1;
+  uint lv(int L,ivec2 p){ uvec4 v=L==0?texelFetch(uL0,p,0):L==1?texelFetch(uL1,p,0):L==2?texelFetch(uL2,p,0):L==3?texelFetch(uL3,p,0):L==4?texelFetch(uL4,p,0):L==5?texelFetch(uL5,p,0):L==6?texelFetch(uL6,p,0):L==7?texelFetch(uL7,p,0):L==8?texelFetch(uL8,p,0):texelFetch(uL9,p,0); return v[uCh]; }   /* one texture per level: the sampler is picked by branch (GLSL ES 3.00 cannot index a sampler array by a loop variable) */
+  void main(){ gl_Position=vec4(0.); gl_PointSize=1.; vI0=vec4(0.,-1e4,0.,0.); vI1=vec4(0.); uint k=uint(gl_VertexID); if(k>=lv(uTop,ivec2(0))) return;
+    ivec2 p=ivec2(0); for(int L=uTop-1;L>=0;L--){ p*=2; uint a=lv(L,p); if(k<a) continue; k-=a; a=lv(L,p+ivec2(1,0)); if(k<a){ p.x++; continue; } k-=a;
+      a=lv(L,p+ivec2(0,1)); if(k<a){ p.y++; continue; } k-=a; p+=ivec2(1); }
+    ivec2 c=uC0+p; vec4 g; float n,nf; if(!ggCell(c,g,n,nf)) return; int q=int(k)*uVn+uCh, K=uKind==0?4:5, qq=uKind==0?q:40+q;
+    float cell=uS/float(uN), sz=ggF(c.x,c.y,310+qq+K), x=((float(c.x)+.5)/float(uN)-.5)*uS+(ggF(c.x,c.y,320+qq+K)-.5)*cell, z=((float(c.y)+.5)/float(uN)-.5)*uS+(ggF(c.x,c.y,330+qq+K)-.5)*cell;
+    float sc=uKind==0?(1.3+.9*sz)*uPS*g.x*g.z:(1.4+.9*sz)*uPS*g.x; vI0=vec4(x,ggHAt(vec2(x,z))-.03,z,sz*6.28); vI1=vec4(sc,1.5,uVH*sc,sz); }`;
+/* the trample map: shift with the player, recover, press the capsules (a = ends in x z, b = radius, strength, motion direction) */
+const GE_GG_TRAMPLE=`#version 300 es
+  precision highp float; precision highp int; in vec2 vUv; out vec4 o; uniform sampler2D uPrev; uniform vec4 uWin, uA[32], uB[32]; uniform vec2 uShift; uniform float uDecay; uniform int uCount;
+  void main(){ vec2 uv=gl_FragCoord.xy/uWin.w, p=uWin.xy+(uv-.5)*uWin.z, ou=uv+uShift/uWin.z; vec2 v=vec2(0.);
+    if(ou.x>0.&&ou.y>0.&&ou.x<1.&&ou.y<1.) v=texture(uPrev,ou).xy*uDecay;
+    for(int i=0;i<32;i++){ if(i>=uCount) break; vec2 a=uA[i].xy, ab=uA[i].zw-a; float t=clamp(dot(p-a,ab)/max(dot(ab,ab),1e-6),0.,1.); vec2 d=p-(a+ab*t); float L=length(d), r=uB[i].x;
+      float k=(1.-smoothstep(r*.55,r*1.6,L))*uB[i].y; if(k<=0.) continue; vec2 dir=L>1e-3?d/L:uB[i].zw; dir=normalize(mix(uB[i].zw+dir*.01,dir,smoothstep(0.,r*.5,L))+1e-5);
+      vec2 pu=dir*k; if(dot(pu,pu)>dot(v,v)) v=mix(v,pu,.8); }
+    o=vec4(v,0.,1.); }`;
+/* the plant vertex shader (GE_PVS) with the trample bend: the clump turns about its root, away from what pressed it, and sways less */
+const GE_GG_PVS=`#version 300 es
+  precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aC; layout(location=3) in vec2 aUV; layout(location=4) in vec4 aW; layout(location=5) in vec4 aI0; layout(location=6) in vec4 aI1;
+  uniform mat4 uVP; uniform float uTime,uWindK,uWind; ${GE_BEND} out vec3 vW,vN,vC; out vec2 vUv; out float vH;
+  uniform sampler2D uTrM, uTrP; uniform vec4 uTrO, uTrPO, uTrK;   /* trample map window x z size, on | footprint map window x z size, on | bend, -, -, - */
+  vec2 ggTrample(vec2 xz){ vec2 b=vec2(0.); if(uTrO.w>0.){ vec2 uv=(xz-uTrO.xy)/uTrO.z+.5; float e=smoothstep(0.,.06,min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y))); if(e>0.) b=textureLod(uTrM,uv,0.).xy*e; }
+    if(uTrPO.w>0.){ vec2 uv=(xz-uTrPO.xy)/uTrPO.z+.5; if(uv.x>0.&&uv.y>0.&&uv.x<1.&&uv.y<1.){ float h=textureLod(uTrP,uv,0.).r, dn=smoothstep(.015,.05,-h);
+        if(dn>0.){ float e=.12/uTrPO.z; vec2 g=vec2(textureLod(uTrP,uv+vec2(e,0.),0.).r-textureLod(uTrP,uv-vec2(e,0.),0.).r,textureLod(uTrP,uv+vec2(0.,e),0.).r-textureLod(uTrP,uv-vec2(0.,e),0.).r);
+          b+=(dot(g,g)>1e-10?normalize(g):vec2(.7071))*dn*.9; } } }   /* a footprint: lie down away from its deepest point */
+    return b; }
+  void main(){ float c=cos(aI0.w), s=sin(aI0.w); mat3 R=mat3(c,0.,-s, 0.,1.,0., s,0.,c); vec3 lp=R*(aP*aI1.x), nn=R*aN; vec2 wd=vec2(cos(uWind),sin(uWind));
+    vec2 tb=ggTrample(aI0.xz); float ta=min(length(tb),1.);
+    float ph=uTime*(1.1+.5*fract(aI1.w*7.3))+aI0.x*.21+aI0.z*.17, k=uWindK*aI1.y*(1.-.85*ta);
+    lp.xz+=wd*((.6+sin(ph)+.4*sin(ph*2.3+1.7))*aW.a*.05*aI1.z+sin(ph*3.1+aW.b*6.283)*aW.g*.03*aI1.x)*k;
+    if(ta>.003){ vec2 dir=tb/max(length(tb),1e-5); float hr=clamp(lp.y/max(aI1.z,.05),0.,1.), th=min(1.45,ta*uTrK.x*1.25*(.55+.45*hr)), cs=cos(th), sn=sin(th);
+      float sd=dot(lp.xz,dir); vec2 pp=lp.xz-dir*sd; float s2=sd*cs+lp.y*sn, y2=lp.y*cs-sd*sn; lp=vec3(pp.x+dir.x*s2,max(y2,.03*lp.y),pp.y+dir.y*s2);
+      float ns=dot(nn.xz,dir); vec2 np=nn.xz-dir*ns; float n2=ns*cs+nn.y*sn; nn=vec3(np.x+dir.x*n2,nn.y*cs-ns*sn,np.y+dir.y*n2); }
+    vW=aI0.xyz+lp; vN=nn; vC=aC; vUv=aUV; vH=lp.y; gl_Position=uVP*vec4(geBend(vW),1.); }`;
+
+class GrassGPUSystem extends PESystem { static key='grassgpu'; static needs=[];
+  constructor(){ super('vegetation.grass',{label:'Grass on the GPU, trampled grass',file:'vegetation/ge_grass_gpu.js',groups:['Grass']});
+    this.ok=null; this.err=''; this.W=0; this.top=0; this.tex=[]; this.fbs=[]; this.bufs=null; this.cnt=new Int32Array(16); this.tot=new Int32Array(16); this.have=false; this.pend=[]; this.pbo=[];
+    this.vaos=[]; this.setsRef=null; this.mT=null; this.mKey=null; this.mDirty=true; this.live=false; this.cullN=-1; this.U={}; this.tr=null; this.q=[]; this.trN=0; this.lastP=null;
+    this.st={frames:0,buildMs:0,gate:true,W:0,cells:0}; this.bm=null; }
+  isOn(P){ return P.plants!==false&&(P.grassPlace!==GE_GRASS_PLACE[1]||P.trample!==false); }
+  init(R){ this.R=R; this.G=R.engine; const G=this.G;
+    R.commands.on('grass',()=>this.report(),'grass: where the near grass is placed (GPU or CPU), instances, the trample map'); GE.grass=()=>this.report();
+    R.commands.on('grassbench',n=>this.bench(+n||40),'grassbench [frames]: CPU and GPU time of near-grass placement and drawing, GPU path against the CPU path'); GE.grassBench=n=>this.bench(n||40);
+    R.commands.on('trample',r=>{ const Y=G.ply, p=Y&&Y.on?Y.pos:G.eye; if(!p) return 'no camera'; this.press(p[0],p[2],+r||3,1); return {pressed:[+p[0].toFixed(1),+p[2].toFixed(1)],r:+r||3}; },'trample [r]: press the grass flat round the player (radius r m)');
+    if(G.events) G.events.on('terrainChanged',()=>{ this.mDirty=true; });
+    Predator.step('vegetation.grass','trample map: follow the player, recover, press what passes',(dt,t,P)=>this.trStep(dt,P),85); }
+  /* ---------- placement ---------- */
+  gpuOn(P){ return P.grassPlace!==GE_GRASS_PLACE[1]&&this.ok!==false; }
+  ready(){ if(this.ok!==null) return this.ok; try{
+      this.pB=program(GE_GG_BASE,VS); this.pR=program(GE_GG_RED,VS); this.pG=program(GE_GG_GATHER,VS);
+      this.gT=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,this.gT); gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA32UI,4,1); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+      this.gF=gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,this.gF); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,this.gT,0); gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+      const vs=compile(gl.VERTEX_SHADER,GE_GG_TF), fs=compile(gl.FRAGMENT_SHADER,'#version 300 es\nprecision mediump float; out vec4 o; void main(){ o=vec4(0.); }'), p=gl.createProgram();
+      gl.attachShader(p,vs); gl.attachShader(p,fs); gl.transformFeedbackVaryings(p,['vI0','vI1'],gl.INTERLEAVED_ATTRIBS); gl.linkProgram(p);
+      if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw new Error('grass TF link: '+gl.getProgramInfoLog(p));
+      const u={}, n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS); for(let i=0;i<n;i++){ const a=gl.getActiveUniform(p,i); u[a.name.replace('[0]','')]=gl.getUniformLocation(p,a.name); } this.pT={p,u}; gl.useProgram(p); for(let L=0;L<10;L++) gl.uniform1i(u['uL'+L],2+L);
+      this.tfo=gl.createTransformFeedback(); for(let i=0;i<3;i++){ const b=gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER,b); gl.bufferData(gl.PIXEL_PACK_BUFFER,64,gl.STREAM_READ); this.pbo.push(b); } gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);
+      this.ok=true; }catch(e){ this.ok=false; this.err=String(e&&e.message||e).slice(0,300); console.warn('grass on the GPU off:',e); if(typeof PELog!=='undefined'&&PELog.add) PELog.add('grass GPU',this.err); } return this.ok; }
+  /* the pyramid: four RGBA32UI textures with all their levels; one framebuffer per level with the four as targets */
+  pyr(W){ if(this.W===W) return; for(const T of this.tex) for(const t of T) gl.deleteTexture(t); for(const f of this.fbs) gl.deleteFramebuffer(f); this.tex=[]; this.fbs=[]; const top=Math.round(Math.log2(W));
+    if(top>9) throw new Error('grass grid too large ('+W+')');
+    for(let i=0;i<4;i++){ const T=[]; for(let L=0;L<=top;L++){ const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA32UI,W>>L,W>>L); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST); T.push(t); } this.tex.push(T); }
+    for(let L=0;L<=top;L++){ const f=gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,f); for(let i=0;i<4;i++) gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0+i,gl.TEXTURE_2D,this.tex[i][L],0); gl.drawBuffers([0,1,2,3].map(i=>gl.COLOR_ATTACHMENT0+i)); this.fbs.push(f); }
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null); this.W=W; this.top=top; }
+  bind4(L){ for(let i=0;i<4;i++){ gl.activeTexture(gl.TEXTURE0+i); gl.bindTexture(gl.TEXTURE_2D,this.tex[i][L]); } }
+  /* the ground-plant mask the CPU loop reads (V.gm grass, V.fm flowers; none at a tree's foot), as an RG8 texture; again after the plants are placed or the ground changes */
+  mask(V){ const k=V.gm; if(this.mT&&this.mKey===k&&!this.mDirty) return; const N=GE_N, a=new Uint8Array(N*N*2), TM=typeof Plants!=='undefined'&&Plants.treeM;
+    for(let c=0;c<N*N;c++){ if(TM&&TM[c]) continue; a[c*2]=V.gm[c]; a[c*2+1]=V.fm[c]; }
+    if(!this.mT){ this.mT=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,this.mT); gl.texStorage2D(gl.TEXTURE_2D,1,gl.RG8,N,N); for(const [p,v] of [[gl.TEXTURE_MIN_FILTER,gl.NEAREST],[gl.TEXTURE_MAG_FILTER,gl.NEAREST],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D,p,v); }
+    gl.bindTexture(gl.TEXTURE_2D,this.mT); gl.pixelStorei(gl.UNPACK_ALIGNMENT,1); gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,N,N,gl.RG,gl.UNSIGNED_BYTE,a); gl.pixelStorei(gl.UNPACK_ALIGNMENT,4); this.mA=a; this.mKey=k; this.mDirty=false; }
+  /* the four totals from a frame or two ago, when the GPU has them ready (never waits) */
+  poll(){ while(this.pend.length){ const e=this.pend[0], s=gl.getSyncParameter(e.sync,gl.SYNC_STATUS); if(s!==gl.SIGNALED) break; this.pend.shift(); gl.deleteSync(e.sync);
+      const a=new Uint32Array(16); gl.bindBuffer(gl.PIXEL_PACK_BUFFER,e.b); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER,0,a); gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null); this.tot.set(a); this.have=true; } }
+  /* setting grassCount "CPU": the same per-cell rules in JavaScript, counts only (no clump is placed here, no hash per clump), so the draw count is exact this
+     frame and nothing is read back. A few cells on a boundary can round the other way on the GPU, hence the small margin the caller adds. */
+  count(P,eye,R,W,C0,pl,cull,BR,Vn,cell){ const G=this.G, N=GE_N, S=G.S, HW=G.HW, ID=G.ID, M=this.mA, T=this.tot, ka=clamp(cell*cell/2.7,1,6), f=G.cam.f, nG=P.grassClumps, fD=P.flowerDensity; T.fill(0);
+    for(let ty=0;ty<W;ty++){ const j=C0[1]+ty; if(j<2||j>N-3) continue; for(let tx=0;tx<W;tx++){ const i=C0[0]+tx; if(i<2||i>N-3) continue; const c=j*N+i, gd=M[c*2], fl=M[c*2+1]; if(!gd&&!fl) continue; if(ID&&ID[c]===17) continue;
+      const x0=((i+.5)/N-.5)*S, z0=((j+.5)/N-.5)*S, dx=x0-eye[0], dz=z0-eye[2], h=HW[c], d=Math.hypot(dx,h-eye[1],dz); if(d>R||dx*f[0]+dz*f[2]<-6) continue;
+      if(cull){ const r=cell*.75+2.2+(BR>0?(dx*dx+dz*dz)/(2*BR):0); let out=false; for(let k=0;k<4;k++){ const p=pl[k]; if(p[0]*x0+p[1]*(h+.8)+p[2]*z0+p[3]<-r){ out=true; break; } } if(out) continue; }
+      const close=d<R*.2, kd=close?4:Math.max(.3,1-(d-R*.2)/(R*.8)*.7), nf0=nG*ka*kd*gd/255, n=Math.floor(nf0)+(geH(i,j,402)<nf0%1?1:0), ef=fl/255*.6*fD*ka, nf=Math.floor(ef)+(geH(i,j,400)<ef%1?1:0), g=close?0:4;
+      for(let v=0;v<Vn;v++){ if(n>v) T[g+v]+=Math.floor((n-1-v)/Vn)+1; if(nf>v) T[8+g+v]+=Math.floor((nf-1-v)/Vn)+1; } } }
+    this.have=true; }
+  /* called by vegCull in place of the CPU loop; true = the GPU took the near field this frame */
+  take(P,eye,VP,F){ if(!this.gpuOn(P)||!this.ready()) { this.live=false; return false; } const t0=performance.now(); try{ this.build(P,eye,VP,F); }catch(e){ this.ok=false; this.live=false; this.err=String(e&&e.message||e).slice(0,300); console.warn('grass GPU',e); return false; }
+    const dt=performance.now()-t0; this.st.buildMs+=dt; this.st.frames++; if(this.bm&&this.bm.q) this.bm.take=(this.bm.take||0)+dt; return true; }
+  build(P,eye,VP,F){ const G=this.G, V=G.veg, N=GE_N, S=G.S, cell=S/N, b=F.bias, R=F.cull?P.grassRange*(.5+.5*b):P.grassRange, Vn=Math.min(4,V.sets[4].vars.length);
+    this.cullN=V.cullN; this.live=true; this.Vn=Vn; const Tp=performance.now(); this.poll(); this.st.pollMs=(this.st.pollMs||0)+performance.now()-Tp; const gate=eye[1]-G.hAt(eye[0],eye[2])<R*1.3; this.st.gate=gate; if(!gate||!G.T){ this.cnt.fill(0); return; }
+    this.mask(V); if(!this.bufs) this.bufs=GE_GG_CAP.map(()=>[0,1,2,3].map(()=>null));
+    const rc=Math.ceil(R/cell); let W=8; while(W<2*rc+2) W*=2; this.pyr(W); this.st.W=W;
+    const ci=Math.floor((eye[0]/S+.5)*N), cj=Math.floor((eye[2]/S+.5)*N), f=G.cam.f, fl=Math.hypot(f[0],f[2])||1, cull=P.grassCull!==false?1:0, BR=G.bendR>0?G.bendR:0, pl=FXR.planes(VP).slice(0,4).map(p=>{ const l=Math.hypot(p[0],p[1],p[2])||1; return [p[0]/l,p[1]/l,p[2]/l,p[3]/l]; });
+    const C={uN:N,uVn:Vn,uS:S,uR:R,uNG:P.grassClumps,uKa:clamp(cell*cell/2.7,1,6),uFD:P.flowerDensity,uPS:P.plantScale,uEye:eye,uF:[f[0],f[2]],uC0:[ci-W/2,cj-W/2]};
+    const setC=pr=>{ const u=pr.u; gl.uniform1i(u.uN,N); gl.uniform1i(u.uVn,Vn); gl.uniform1f(u.uS,S); gl.uniform1f(u.uR,R); gl.uniform1f(u.uNG,C.uNG); gl.uniform1f(u.uKa,C.uKa); gl.uniform1f(u.uFD,C.uFD); gl.uniform1f(u.uPS,C.uPS);
+      gl.uniform3fv(u.uEye,eye); gl.uniform2fv(u.uF,C.uF); gl.uniform2iv(u.uC0,C.uC0); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,G.T.tex); gl.uniform1i(u.uT,0); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,this.mT); gl.uniform1i(u.uM,1); };
+    for(const c of ['BLEND','DEPTH_TEST','SCISSOR_TEST','CULL_FACE']) gl.disable(gl[c]); gl.bindVertexArray(quadVAO);
+    /* counts per cell */
+    gl.bindFramebuffer(gl.FRAMEBUFFER,this.fbs[0]); gl.viewport(0,0,W,W); gl.useProgram(this.pB.p); setC(this.pB); gl.uniform4fv(this.pB.u.uPl,pl.flat()); gl.uniform1f(this.pB.u.uCull,cull); gl.uniform1f(this.pB.u.uBR,BR); gl.drawArrays(gl.TRIANGLES,0,3);
+    /* the pyramid */
+    gl.useProgram(this.pR.p); for(let i=0;i<4;i++) gl.uniform1i(this.pR.u['u'+i],i);
+    for(let L=1;L<=this.top;L++){ this.bind4(L-1); gl.bindFramebuffer(gl.FRAMEBUFFER,this.fbs[L]); const w=W>>L; gl.viewport(0,0,w,w); gl.drawArrays(gl.TRIANGLES,0,3); }
+    /* the four totals into a pixel-pack buffer, read back later */
+    const cpuCount=P.grassCount===GE_GRASS_COUNT[1]; if(cpuCount) this.count(P,eye,R,W,C.uC0,pl,cull,BR,Vn,cell);
+    const tr0=performance.now(), every=Math.max(1,Math.round(P.grassReadEvery??4)); if(!cpuCount&&this.pend.length<3&&(this.rbN=(this.rbN||0)+1)%every===0){ this.bind4(this.top); gl.useProgram(this.pG.p); for(let i=0;i<4;i++) gl.uniform1i(this.pG.u['u'+i],i); gl.bindFramebuffer(gl.FRAMEBUFFER,this.gF); gl.viewport(0,0,4,1); gl.drawArrays(gl.TRIANGLES,0,3);
+      const pb=this.pbo[this.trN++%3]; gl.bindBuffer(gl.PIXEL_PACK_BUFFER,pb); gl.readPixels(0,0,4,1,gl.RGBA_INTEGER,gl.UNSIGNED_INT,0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null); this.pend.push({b:pb,sync:gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0)}); gl.flush(); }
+    this.st.rbMs=(this.st.rbMs||0)+performance.now()-tr0;
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    /* the packed instances */
+    const T=this.pT, u=T.u; gl.useProgram(T.p); setC(T); gl.uniform1i(u.uTop,this.top); gl.bindVertexArray(emptyVAO); gl.bindBuffer(gl.ARRAY_BUFFER,null);
+    gl.enable(gl.RASTERIZER_DISCARD); gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK,this.tfo); let inst=0;
+    for(let g=0;g<4;g++){ const kind=g>>1, cap=Math.ceil(GE_GG_CAP[g]/Vn); for(let L=0;L<10;L++){ gl.activeTexture(gl.TEXTURE2+L); gl.bindTexture(gl.TEXTURE_2D,this.tex[g][Math.min(L,this.top)]); } gl.uniform1i(u.uKind,kind);
+      for(let v=0;v<4;v++){ const i=g*4+v; if(v>=Vn){ this.cnt[i]=0; continue; } const n=cpuCount?Math.min(cap,this.tot[i]?this.tot[i]+Math.max(8,Math.ceil(this.tot[i]*.02)):0):this.have?Math.min(cap,Math.ceil(this.tot[i]*1.1)+(this.tot[i]?16:0)):cap>>2; this.cnt[i]=n; if(!n) continue;
+        let B=this.bufs[g][v]; if(!B||B.cap<cap){ if(B) gl.deleteBuffer(B.b); B=this.bufs[g][v]={b:gl.createBuffer(),cap}; gl.bindBuffer(gl.ARRAY_BUFFER,B.b); gl.bufferData(gl.ARRAY_BUFFER,cap*32,gl.DYNAMIC_COPY); gl.bindBuffer(gl.ARRAY_BUFFER,null); }
+        gl.uniform1i(u.uCh,v); gl.uniform1f(u.uVH,V.sets[4+kind].vars[v].h||1); gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER,0,B.b); gl.beginTransformFeedback(gl.POINTS); gl.drawArrays(gl.POINTS,0,n); gl.endTransformFeedback(); inst+=n; } }
+    gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER,0,null); gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK,null); gl.disable(gl.RASTERIZER_DISCARD); gl.bindVertexArray(quadVAO);
+    for(let i=0;i<12;i++){ gl.activeTexture(gl.TEXTURE0+i); gl.bindTexture(gl.TEXTURE_2D,null); } gl.activeTexture(gl.TEXTURE0);   /* no integer texture left on a unit another pass might read */
+    const st=F.st; if(st&&this.have){ for(let v=0;v<Vn;v++){ st.near+=this.tot[v]+this.tot[8+v]; st.far+=this.tot[4+v]+this.tot[12+v]; } } this.st.slots=inst; }
+  /* ---------- drawing (vegetation/render.js hands the grass and flower sets here) ---------- */
+  owns(s,depth,refl){ const P=state.game_engine.fx; return !depth&&!refl&&(s.kind==='grass'||s.kind==='flower')&&(this.gpuOn(P)||P.trample!==false||!!this.bm); }
+  prog(){ if(this.pP) return this.pP; const base=this.G.p.plant; this.pP=geProgram(base._src[0],GE_GG_PVS); this.pP._tag='plant'; return this.pP; }
+  vao(pt,B){ const M=pt.gg||(pt.gg=new Map()); let v=M.get(B); if(v) return v; v=gl.createVertexArray(); gl.bindVertexArray(v); const bf=pt.bufs;
+    [3,3,3,2,4].forEach((n,l)=>{ gl.bindBuffer(gl.ARRAY_BUFFER,bf[l]); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l,n,gl.FLOAT,false,0,0); });
+    gl.bindBuffer(gl.ARRAY_BUFFER,B); for(const [l,o] of [[5,0],[6,16]]){ gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l,4,gl.FLOAT,false,32,o); gl.vertexAttribDivisor(l,1); }
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,bf[5]); gl.bindVertexArray(quadVAO); M.set(B,v); this.vaos.push(v); return v; }
+  draw(U2,wk,F){ const G=this.G, V=G.veg, P=state.game_engine.fx; if(!V||!V.sets||V.sets.length<6) return;
+    if(V.sets!==this.setsRef){ for(const v of this.vaos) gl.deleteVertexArray(v); this.vaos=[]; this.setsRef=V.sets; }
+    const t0=this.bm&&this.bm.q?this.tq0():null, pr=this.prog(), U=this.U, tr=this.tr&&P.trample!==false?this.tr:null, PS=typeof Prints!=='undefined'&&Prints.on&&Prints.st&&P.trample!==false?Prints.st:null, dm=FXR.refl.dummy2D().tex;
+    for(const k in U) delete U[k]; Object.assign(U,U2); U.uTrM={tex:tr?tr.m.read.tex:dm}; U.uTrP={tex:PS?PS.A.tex:dm}; U.uTrO=tr?[tr.ox,tr.oz,tr.size,1]:[0,0,1,0]; U.uTrPO=PS?[PS.ox,PS.oz,PS.L,1]:[0,0,1,0]; U.uTrK=[P.trampleBend??1,0,0,0];
+    geUse(pr,U); const u=pr.u; gl.disable(gl.CULL_FACE); gl.uniform1i(u.uMode,0); if(u.uBarkP) gl.uniform1f(u.uBarkP,0); const gpu=this.live&&this.cullN===V.cullN&&this.gpuOn(P);
+    for(let kind=0;kind<2;kind++){ const s=V.sets[4+kind]; s.vars.forEach((va,v)=>{ for(let li=0;li<2;li++){ const n=va.bk[li].n, m=gpu&&v<4?this.cnt[(kind*2+li)*4+v]:0; if(!n&&!m) continue; gl.uniform1f(u.uWindK,li===0?wk:0);   /* only the near mesh sways, as before */
+        for(const pt of va.draw[li]){ if(n){ gl.bindVertexArray(pt.vao); gl.drawElementsInstanced(gl.TRIANGLES,pt.count,gl.UNSIGNED_INT,0,n); F.draws++; }
+          if(m){ const B=this.bufs[kind*2+li][v]; if(B){ gl.bindVertexArray(this.vao(pt,B.b)); gl.drawElementsInstanced(gl.TRIANGLES,pt.count,gl.UNSIGNED_INT,0,m); F.draws++; } } } } }); }
+    gl.bindVertexArray(quadVAO); if(t0) this.tq1(t0,'draw'); }
+  /* ---------- trampling ---------- */
+  press(x,z,r,s){ this.q.push([x,z,x,z,r||1,s??1,1,0]); if(this.q.length>16) this.q.shift(); }
+  caps(P){ const G=this.G, L=[], tr=this.tr, cx=tr.cx, cz=tr.cz, hs=tr.size*.5+3;
+    const add=(ax,az,bx,bz,r,s,dx,dz,y)=>{ const m=hs+r; if(Math.max(ax,bx)<cx-m||Math.min(ax,bx)>cx+m||Math.max(az,bz)<cz-m||Math.min(az,bz)>cz+m) return;
+      if(y!=null&&y-G.hAt((ax+bx)/2,(az+bz)/2)>r+.5) return; const l=Math.hypot(dx,dz); L.push([ax,az,bx,bz,r,s,l>1e-4?dx/l:1,l>1e-4?dz/l:0,Math.hypot((ax+bx)/2-cx,(az+bz)/2-cz)]); };
+    const Y=G.ply; if(Y&&Y.on){ const p=Y.pos, o=this.lastP&&Math.hypot(p[0]-this.lastP[0],p[2]-this.lastP[1])<3?this.lastP:[p[0],p[2]]; add(o[0],o[1],p[0],p[2],.45,1,(Y.vel&&Y.vel[0])||p[0]-o[0],(Y.vel&&Y.vel[2])||p[2]-o[1],p[1]-(typeof GP_HALF!=='undefined'?GP_HALF+GP_R:.8)); this.lastP=[p[0],p[2]]; } else this.lastP=null;
+    if(G.carOn&&G.carSim){ const C=G.carSim, p=C.pos, f=C.f||[0,0,1]; if(p) add(p[0]-f[0]*2,p[2]-f[2]*2,p[0]+f[0]*2,p[2]+f[2]*2,1.1,1,f[0],f[2],C.air?p[1]+3:p[1]); }
+    if(typeof Boat!=='undefined'&&Boat.on&&Boat.pos){ const p=Boat.pos, q=Boat.q||[0,0,0,1], yw=2*Math.atan2(q[1],q[3]), fx=Math.sin(yw), fz=Math.cos(yw); add(p[0]-fx*3,p[2]-fz*3,p[0]+fx*3,p[2]+fz*3,1.6,1,fx,fz,p[1]-.5); }
+    if(typeof Rocks!=='undefined'&&Rocks.pieces) for(const pc of Rocks.pieces){ const b=pc.body; if(!b) continue; const r=Math.max(.2,(b.rad||.4)*.8); add(b.pos[0],b.pos[2],b.pos[0],b.pos[2],r,1,b.vel?b.vel[0]:0,b.vel?b.vel[2]:0,b.pos[1]-r); }
+    if(G.balls) for(const b of G.balls){ if(!b.p) continue; const r=b.hs?Math.max(b.hs[0],b.hs[2]):(b.r||.2); add(b.p[0],b.p[2],b.p[0],b.p[2],Math.max(.25,r*1.3),1,b.v?b.v[0]:0,b.v?b.v[2]:0,b.p[1]-r); }
+    for(const c of this.q) add(...c.slice(0,8)); this.q.length=0;
+    L.sort((a,b)=>a[8]-b[8]); return L.slice(0,32); }
+  trStep(dt,P){ if(P.trample===false||P.plants===false||!EXT_CBF){ if(this.tr){ this.tr.m.dispose(); this.tr=null; } return; } const G=this.G; if(!G.veg||!G.HW||!G.eye) return;
+    const res=+(P.trampleRes||128)||128, size=P.trampleSize??48; let tr=this.tr; if(tr&&(tr.res!==res||tr.size!==size||tr.gen!==G.genN)){ tr.m.dispose(); tr=this.tr=null; }
+    if(!tr){ if(!this.pTr) this.pTr=program(GE_GG_TRAMPLE,VS); tr=this.tr={m:dfbo(res,res,{fmt:HALF,filter:gl.LINEAR}),res,size,ox:NaN,oz:0,cx:0,cz:0,gen:G.genN,n:0}; }
+    const Y=G.ply, f=Y&&Y.on?Y.pos:G.eye, tx=size/res; tr.cx=f[0]; tr.cz=f[2]; const nx=Math.round(f[0]/tx)*tx, nz=Math.round(f[2]/tx)*tx, sx=Number.isFinite(tr.ox)?nx-tr.ox:1e6, sz=Number.isFinite(tr.ox)?nz-tr.oz:1e6;
+    const L=this.caps(P); tr.n=L.length; const A=new Float32Array(128), B=new Float32Array(128); L.forEach((c,i)=>{ A.set(c.slice(0,4),i*4); B.set([c[4],c[5],c[6],c[7]],i*4); });
+    for(const c of ['BLEND','DEPTH_TEST','SCISSOR_TEST','CULL_FACE']) gl.disable(gl[c]);
+    pass(this.pTr,{uPrev:{tex:tr.m.read.tex},uWin:[nx,nz,size,res],uShift:[sx,sz],uDecay:Math.exp(-3*Math.min(dt,.1)/Math.max(.1,P.trampleRecover??8)),uCount:{i:L.length},uA:{v4:A},uB:{v4:B}},tr.m.write); tr.m.swap(); tr.ox=nx; tr.oz=nz;
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null); }
+  /* ---------- timing and the report ---------- */
+  tq0(){ const B=this.bm; if(!B.ext) return {t:performance.now()}; const q=gl.createQuery(); gl.beginQuery(B.ext.TIME_ELAPSED_EXT,q); return {t:performance.now(),q}; }
+  tq1(o,lab){ const B=this.bm, ms=performance.now()-o.t; B.cpu[lab]=(B.cpu[lab]||0)+ms; if(o.q){ gl.endQuery(B.ext.TIME_ELAPSED_EXT); B.qs.push({q:o.q,lab}); } }
+  tqPoll(){ const B=this.bm; for(let i=B.qs.length-1;i>=0;i--){ const e=B.qs[i]; if(!gl.getQueryParameter(e.q,gl.QUERY_RESULT_AVAILABLE)) continue; B.gpu[e.lab]=(B.gpu[e.lab]||0)+gl.getQueryParameter(e.q,gl.QUERY_RESULT)/1e6; B.gn[e.lab]=(B.gn[e.lab]||0)+1; gl.deleteQuery(e.q); B.qs.splice(i,1); } }
+  /* grassbench: the CPU path, the GPU path and the GPU path with the count read-back paused, interleaved (2 frames to settle, then 4 timed, in turn) so the
+     other load on the machine falls on all three alike. Times: CPU ms of vegCull (the whole plant cull; its chunk part is the same in every mode), GPU ms of
+     vegCull (the placement passes) and of the grass draws (timer queries where the browser has them; else only CPU times are given). */
+  bench(n){ const G=this.G, P=state.game_engine.fx; if(this.bm) return 'already running'; if(G.prof&&G.prof.on) return 'the pass profiler is running';
+    const ext=gl.getExtension('EXT_disjoint_timer_query_webgl2'), keep={cnt:P.grassCount,place:P.grassPlace,trample:P.trample,re:P.grassReadEvery,gc:P.grassClumps,fd:P.flowerDensity}, self=this, orig=G.vegCull, FT=typeof FrameT!=='undefined'?FrameT:null, fp=FT&&FT.prof;
+    const names=['cpu','gpu','gpuNoReadback','noNearGrass','gpuCpuCount'], M=names.map(()=>({ext,cpu:{},gpu:{},gn:{},qs:[],q:false,cull:0,f:0,inst:0,slots:0})), rounds=Math.max(1,Math.ceil(n/4));
+    if(FT) FT.prof=()=>true;   /* the frame timer's own GPU query would overlap ours: paused while the bench runs */
+    G.vegCull=function(...a){ const B=self.bm; if(!B||!B.q) return orig.apply(this,a); const t=performance.now(), o=self.tq0(); const r=orig.apply(this,a); self.tq1(o,'cull'); B.cull+=performance.now()-t; return r; };
+    return new Promise(res=>{ let r=0, mi=0, f=0; const set=()=>{ P.grassPlace=mi===0||mi===3?GE_GRASS_PLACE[1]:GE_GRASS_PLACE[0]; P.trample=false; P.grassReadEvery=mi===2?1e9:keep.re; P.grassCount=GE_GRASS_COUNT[mi===4?1:0]; P.grassClumps=mi===3?0:keep.gc; P.flowerDensity=mi===3?0:keep.fd; self.bm=M[mi]; self.bm.q=false; f=0; };
+      set(); const tick=()=>{ const B=self.bm; for(const m of M) if(m.qs.length){ self.bm=m; self.tqPoll(); } self.bm=B; f++;
+        if(B.q){ B.f++; const V=G.veg; B.inst+=mi===1||mi===2||mi===4?Array.from(self.tot).reduce((a,b)=>a+b,0)+[4,5].reduce((a,s)=>a+V.sets[s].vars.reduce((x,va)=>x+va.bk[0].n+va.bk[1].n,0),0):[4,5].reduce((a,s)=>a+V.sets[s].vars.reduce((x,va)=>x+va.bk[0].n+va.bk[1].n,0),0); B.slots+=mi===1||mi===2||mi===4?self.st.slots||0:0; }
+        if(f===2) B.q=true; if(f>=6){ B.q=false; mi=(mi+1)%5; if(mi===0) r++; if(r<rounds){ set(); requestAnimationFrame(tick); return; }
+          let w=0; const fin=()=>{ let left=0; for(const m of M){ self.bm=m; self.tqPoll(); left+=m.qs.length; } if(left&&w++<60) return requestAnimationFrame(fin);
+            const out={}; M.forEach((B,i)=>{ const fr=Math.max(1,B.f); out[names[i]]={frames:B.f,cpuMsVegCull:+(B.cull/fr).toFixed(3),gpuMsVegCull:B.gn.cull?+(B.gpu.cull/B.gn.cull).toFixed(3):null,gpuMsGrassDraw:B.gn.draw?+(B.gpu.draw/B.gn.draw).toFixed(3):null,
+              cpuMsIssueDraw:+((B.cpu.draw||0)/fr).toFixed(3),cpuMsGpuPlacementCalls:B.take?+(B.take/fr).toFixed(3):undefined,clumpsAndFlowers:Math.round(B.inst/fr),slotsWritten:i===1||i===2||i===4?Math.round(B.slots/fr):undefined}; });
+            G.vegCull=orig; if(FT) FT.prof=fp; P.grassReadEvery=keep.re; P.grassCount=keep.cnt; P.grassClumps=keep.gc; P.flowerDensity=keep.fd; P.grassPlace=keep.place; P.trample=keep.trample; self.bm=null; out.timerQueries=!!ext;
+            out.note='interleaved; clumpsAndFlowers counts everything drawn in the grass and flower sets (the far chunks from scatter too); gpuNoReadback = the GPU path with the count read-back paused; noNearGrass = the CPU path with no near grass or flowers (vegCull\'s chunk part alone); gpuCpuCount = the GPU path with the draw count from the per-cell count in JavaScript'; self.lastBench=out; res(out); }; fin(); return; }
+        requestAnimationFrame(tick); }; requestAnimationFrame(tick); }); }
+  report(){ const P=state.game_engine.fx, t=Array.from(this.tot), sum=a=>a.reduce((x,y)=>x+y,0);
+    return {placement:this.gpuOn(P)?'GPU ('+(P.grassCount===GE_GRASS_COUNT[1]?'count on the CPU':'count read back')+')':'CPU'+(this.ok===false?' (GPU failed: '+this.err+')':''),grid:this.st.W+' x '+this.st.W+' cells',grassNear:sum(t.slice(0,4)),grassFar:sum(t.slice(4,8)),flowersNear:sum(t.slice(8,12)),flowersFar:sum(t.slice(12,16)),
+      slotsWritten:this.st.slots||0,buildMsCpu:this.st.frames?+(this.st.buildMs/this.st.frames).toFixed(3):0,readbackMsCpu:this.st.frames?+(((this.st.rbMs||0)+(this.st.pollMs||0))/this.st.frames).toFixed(3):0,trample:this.tr?{size:this.tr.size,res:this.tr.res,capsules:this.tr.n}:'off',lastBench:this.lastBench||null}; }
+  line(){ const r=this.report(); return `grass: near field on the ${r.placement} · ${r.grassNear+r.grassFar} clumps, ${r.flowersNear+r.flowersFar} flowers (${r.slotsWritten} slots) · grid ${r.grid} · ${r.buildMsCpu} ms CPU to issue · trample ${this.tr?this.tr.size+' m, '+this.tr.res+'², '+this.tr.n+' capsules':'off'}`; }
+}
+GameEngine.schema.Grass={ grassPlace:{v:GE_GRASS_PLACE[0],options:GE_GRASS_PLACE,label:'Grass and flowers near the camera: placed on the GPU or on the CPU (the old path)'},
+  grassCull:{v:true,label:'GPU grass: skip cells outside the view'}, grassCount:{v:GE_GRASS_COUNT[1],options:GE_GRASS_COUNT,label:'GPU grass: where the draw count comes from (WebGL2 has no indirect draw)'}, grassReadEvery:[4,1,16,1,'GPU grass: frames between reading the clump totals back (the draw count; a 10 % margin covers the frames between)'],
+  trample:{v:true,label:'Grass bends away from the player, car, boat, rock pieces, balls and footprints'}, trampleBend:[1,0,2,.05,'Trampled grass: how far it bends (\u00d7)'],
+  trampleRecover:[8,.5,60,.5,'Trampled grass: seconds to stand up again'], trampleSize:[48,16,128,1,'Trample map: size round the player (m)'], trampleRes:{v:'128',options:['64','128','256'],label:'Trample map: resolution (texels)'},
+  _note:'The near grass and flowers are built on the graphics card (a count pass, a histogram pyramid and a transform-feedback pass write a packed instance buffer); CPU keeps the old JavaScript loop. Trampling: a map round the player that things passing press flat; the grass recovers over time.' };
+
 /* Predator Engine · vegetation · from ge_render.js (split by system in v99) */
 Object.assign(GameEngine,{
   /* pass 'culling, sea sim' (vegetation) */
   passCull(X){ const {P,N,D,L,eye,fov,aspect,PN,cam,geoOn,VP,F,wk}=X; /* cascaded shadow maps: terrain + plants */
     const NC=Math.round(P.cascades), csm=FXR.cascades({eye,cam,fov,aspect,near:1,far:P.shadowFar,count:NC,sunL:L,res:1024}), stride=Math.max(P.meshRes==='Half (128)'?2:1,F.stride), M=Math.floor((N-1)/stride), nV=M*M*6, view=GE_VIEWS.indexOf(P.view), fin=view===0||view===7;
     const G0=()=>({uT:this.T,uW:this.W.read,uN:{i:N},uS:this.S,uFar:PN?(this.uw&&this.uw.under?3:1):500,uTime:this.time,uWaveH:P.waveH*wk,uWaveL:P.waveL,uWind:P.wind*D,uWindK:wk,uShoreF:P.shoreFoam,...(typeof geHoleU==='function'?geHoleU():null)});
-    const plants=(depth,U2,refl)=>{ if(!P.plants) return; const prog=depth?this.p.pDepth:this.p.plant; geUse(prog,U2); const u=prog.u;
-      for(const s of this.veg.sets){ if((depth&&!s.shadow)||(refl&&!s.refl)) continue; for(const va of s.vars) for(const li of depth?[2]:[0,1]){ const n=va.bk[li].n; if(!n) continue; gl.uniform1f(u.uWindK,li===0?wk:0);   /* only the near mesh sways */ for(const pt of refl&&li===0&&va.drawM&&P.mirrorLod!==false?va.drawM:va.draw[li]){ gl.uniform1i(u.uMode,pt.mode); if(pt.tex){ gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D,pt.tex); gl.uniform1i(u.uTex,15); } if(!depth&&u.uBarkP){ if(pt.tex2){ gl.activeTexture(gl.TEXTURE12); gl.bindTexture(gl.TEXTURE_2D,pt.tex2); gl.uniform1i(u.uTex2,12); gl.uniform1f(u.uBarkP,P.barkRelief??1); } else gl.uniform1f(u.uBarkP,0); }
+    const plants=(depth,U2,refl)=>{ if(!P.plants) return; const TD=typeof TreeDraw!=='undefined'?TreeDraw.draw(depth,U2,refl,wk,P,F):null;   /* v181: trees in one draw each and octahedral impostors (vegetation/tree_draw.js); it returns the variants it drew */
+      const prog=depth?this.p.pDepth:this.p.plant; geUse(prog,U2); const u=prog.u;
+      const GG=typeof GrassGPU!=='undefined'?GrassGPU:null;   /* v181: grass and flowers drawn by vegetation/ge_grass_gpu.js when GPU placement or trampling is on */
+      for(const s of this.veg.sets){ if((depth&&!s.shadow)||(refl&&!s.refl)||(GG&&GG.owns(s,depth,refl))) continue; for(const va of s.vars) for(const li of depth?[2]:[0,1]){ const n=va.bk[li].n; if(!n||(TD&&TD.m.has(va))) continue; gl.uniform1f(u.uWindK,li===0?wk:0);   /* only the near mesh sways */ for(const pt of refl&&li===0&&va.drawM&&P.mirrorLod!==false?va.drawM:va.draw[li]){ gl.uniform1i(u.uMode,pt.mode); if(pt.tex){ gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D,pt.tex); gl.uniform1i(u.uTex,15); } if(!depth&&u.uBarkP){ if(pt.tex2){ gl.activeTexture(gl.TEXTURE12); gl.bindTexture(gl.TEXTURE_2D,pt.tex2); gl.uniform1i(u.uTex2,12); gl.uniform1f(u.uBarkP,P.barkRelief??1); } else gl.uniform1f(u.uBarkP,0); }
             if(pt.mode===1&&!depth&&F.cull){ gl.enable(gl.CULL_FACE); gl.cullFace(refl?gl.FRONT:gl.BACK); } else gl.disable(gl.CULL_FACE);
             gl.bindVertexArray(pt.vao); gl.drawElementsInstanced(gl.TRIANGLES,pt.count,gl.UNSIGNED_INT,0,n); F.draws++; } } }
-      if(!depth){ const sp=this.p.pSprite; let on=false; for(const s of this.veg.sets) for(const va of s.vars){ const n=va.bk[3]?va.bk[3].n:0; if(!n||!va.spr) continue; if(!on){ geUse(sp,U2); on=true; gl.disable(gl.CULL_FACE); }
+      if(GG&&!depth&&!refl&&GG.owns(this.veg.sets[4]||{},depth,refl)) GG.draw(U2,wk,F);
+      if(!depth){ const sp=this.p.pSprite; let on=false; for(const s of this.veg.sets) for(const va of s.vars){ const n=va.bk[3]?va.bk[3].n:0; if(!n||!va.spr||(TD&&TD.s.has(va))) continue; if(!on){ geUse(sp,U2); on=true; gl.disable(gl.CULL_FACE); }
           gl.uniform2f(sp.u.uSpr,va.spr.r,va.spr.h); gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D,va.spr.tex); gl.uniform1i(sp.u.uTex,15); gl.bindVertexArray(va.draw[3][0].vao); gl.drawElementsInstanced(gl.TRIANGLES,6,gl.UNSIGNED_INT,0,n); F.draws++; } }
       gl.disable(gl.CULL_FACE); gl.bindVertexArray(quadVAO); gl.activeTexture(gl.TEXTURE0); };
     const visM=this.bucketsVis(FXR.planes(VP),0);   /* which of the 256 ground buckets the camera can see: terrain, water and plants all use it */
@@ -2591,6 +2839,219 @@ function geVegShadowCull(G,pl){ const V=G.veg; if(!V||!V.sets) return 0; let kep
 /* v144: how strongly backlit leaves glow (setting leafGlow) */
 Predator.uniforms('vegetation',2,function(X){ return {uLeafT:X.P.plants?(X.P.leafGlow??.8):0,uPSpec:X.P.plantSpec??.6}; });
 
+/* =====================================================================
+   Predator Engine · vegetation · how trees and bushes are drawn (vegetation/tree_draw.js): class TreeDrawSystem (TreeDraw). v181.
+   Two things, both only drawing: the plant placement and the plant record (the 10 numbers per plant, the 8 per instance) are not touched.
+   One draw per tree (setting treeOne, on): every tree variant's bark and leaves are merged into one mesh whose vertices carry a layer number, and its bark colour,
+     bark normal + height and leaf atlas are copied into one texture array of three 512 x 512 layers (shared by variants with the same bark and leaves). So a tree
+     variant is one draw call per level of detail instead of two, in the colour, mirror and shadow passes alike. The full-resolution bark (barkFull) is copied in
+     when its worker finishes. Off = the old path: bark and leaves drawn separately from their own textures.
+   Far trees (setting treeFar): octahedral impostors (the default) or the old flat sprites. An impostor is the far mesh baked from 64 directions (8 x 8, setting
+     impFrames) spread over a hemi-octahedron (or a full one) into two atlases: albedo + alpha, and normal (octahedral, object space) + depth + leaf flag. At draw
+     time one camera-facing quad per tree finds the three baked views nearest the view direction, projects its pixels into each (so they line up) and blends
+     them, then lights the result like the plant shader: sun with the cascaded shadows, spot light, sky and ground light, backlit leaves, the season tint, fog.
+     Near the sprite distance a band (setting impFade) crossfades: the mesh dithers out while the impostor dithers in, with the same screen pattern, so nothing pops.
+   Everything is made lazily (a background job, one variant per frame) and freed when the plants are grown again. Until a variant is ready the old path draws it.
+   Report line: TreeDraw.line(); command 'trees' (GE.trees()).
+   ===================================================================== */
+const GE_TD_FAR=['Octahedral impostors (any angle, lit, blended)','Flat sprites (one view: the old look)'];
+const GE_TD_OCT=['Hemi-octahedral (views from above and the side: twice the detail)','Full octahedral (views from below too)'];
+GameEngine.schema['Tree drawing']={ treeOne:{v:true,label:'Each tree in one draw call (bark and leaves in one texture array; off = the old two draws)'},
+  treeFar:{v:GE_TD_FAR[0],options:GE_TD_FAR,label:'Far trees (shown past the sprite distance when "Far trees as flat sprites" is on)'},
+  impFrames:{v:8,min:4,max:16,step:1,label:'Impostor views per side (8 = 64 baked views)'}, impRes:{v:64,min:32,max:128,step:32,label:'Impostor view size (pixels)'},
+  impLayout:{v:GE_TD_OCT[0],options:GE_TD_OCT,label:'Impostor view layout'}, impBlend:{v:true,label:'Blend the three nearest views (off = the nearest view only)'},
+  impFade:[.15,0,.5,.01,'Mesh to impostor crossfade band (part of the sprite distance)'] };
+
+/* octahedral maps. View directions (uOctFull 0 = hemisphere, 1 = full sphere) and normals (always the full sphere). The bake and the draw use the same functions. */
+const GE_TD_OCT_GLSL=`
+  uniform int uOctFull;
+  vec2 tdOctF(vec3 d){ d/=abs(d.x)+abs(d.y)+abs(d.z); vec2 p=d.xz; if(d.y<0.) p=(1.-abs(p.yx))*vec2(p.x>=0.?1.:-1.,p.y>=0.?1.:-1.); return p; }
+  vec3 tdOctFi(vec2 o){ vec3 d=vec3(o.x,1.-abs(o.x)-abs(o.y),o.y); if(d.y<0.){ vec2 p=(1.-abs(d.zx))*vec2(d.x>=0.?1.:-1.,d.z>=0.?1.:-1.); d.x=p.x; d.z=p.y; } return normalize(d); }
+  vec2 tdEnc(vec3 d){ if(uOctFull==1) return tdOctF(d); d/=abs(d.x)+abs(d.y)+abs(d.z); return vec2(d.x+d.z,d.x-d.z); }
+  vec3 tdDec(vec2 o){ if(uOctFull==1) return tdOctFi(o); vec2 p=vec2(o.x+o.y,o.x-o.y)*.5; return normalize(vec3(p.x,max(1.-abs(p.x)-abs(p.y),0.),p.y)); }
+  void tdBasis(vec3 d,out vec3 r,out vec3 u){ vec3 up=abs(d.y)>.999?vec3(0.,0.,1.):vec3(0.,1.,0.); r=normalize(cross(up,d)); u=cross(d,r); }
+  /* each view is framed to the tree's bounding cylinder (radius r, half height hh) as seen from d: r across, hh*cos(elevation) + r*sin(elevation) up, so a tall
+     narrow tree fills its view instead of sitting in the middle of a square sized to its bounding sphere */
+  vec2 tdExt(vec3 d,float r,float hh){ return vec2(r,hh*sqrt(max(1.-d.y*d.y,0.))+r*abs(d.y)); }`;
+/* the crossfade's screen pattern (interleaved gradient noise): the mesh keeps the pixels below the fade, the impostor the others */
+const GE_TD_DITHER=`float tdDither(){ return fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))); }`;
+
+/* the merged tree mesh: GE_PVS (the plant vertex shader) plus a layer number per vertex (1 bark, 2 leaves) and the distance of the instance, for the crossfade */
+const GE_TD_VS=`#version 300 es
+  precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aC; layout(location=3) in vec2 aUV; layout(location=4) in vec4 aW; layout(location=5) in vec4 aI0; layout(location=6) in vec4 aI1; layout(location=7) in float aL;
+  uniform mat4 uVP; uniform float uTime,uWindK,uWind; uniform vec3 uEye; ${GE_BEND} out vec3 vW,vN,vC; out vec2 vUv; out float vH,vDI; flat out int vMode;
+  void main(){ float c=cos(aI0.w), s=sin(aI0.w); mat3 R=mat3(c,0.,-s, 0.,1.,0., s,0.,c); vec3 lp=R*(aP*aI1.x); vec2 wd=vec2(cos(uWind),sin(uWind));
+    float ph=uTime*(1.1+.5*fract(aI1.w*7.3))+aI0.x*.21+aI0.z*.17, k=uWindK*aI1.y;
+    lp.xz+=wd*((.6+sin(ph)+.4*sin(ph*2.3+1.7))*aW.a*.05*aI1.z+sin(ph*3.1+aW.b*6.283)*aW.g*.03*aI1.x)*k;
+    vW=aI0.xyz+lp; vN=R*aN; vC=aC; vUv=aUV; vH=lp.y; vMode=int(aL+.5); vDI=length(aI0.xyz-uEye); gl_Position=uVP*vec4(geBend(vW),1.); }`;
+
+class TreeDrawSystem extends PESystem { static key='treedraw'; static needs=['vegetation'];
+  constructor(){ super('vegetation.treedraw',{label:'Trees: one draw call each, octahedral impostors',file:'vegetation/tree_draw.js',groups:['Tree drawing']});
+    this.res=new Map(); this.arr={}; this.st={merged:0,arrays:0,imps:0,bakeMs:0,bakeN:0,impBytes:0,arrBytes:0,meshBytes:0,band:0,drawsOne:0,drawsImp:0}; this.impSig=''; this.cullSeen=-1; this.xf=[0,0,0]; this.sweepN=0; }
+  init(R){ this.R=R; this.G=R.engine;
+    R.commands.on('trees',()=>this.report(),'trees: how trees are drawn (one draw each, impostors), bake time and memory'); GE.trees=()=>this.report();
+    Predator.job('vegetation.treedraw','tree meshes merged, texture arrays and impostors made',P=>this.work(P),25); }
+  on1(P){ return P.treeOne!==false; }
+  onImp(P){ return P.treeFar!==GE_TD_FAR[1]; }
+  rec(va){ let r=this.res.get(va); if(!r) this.res.set(va,r={}); return r; }
+  live(){ const L=new Set(), V=this.G.veg; if(V&&V.sets) for(const s of V.sets) if(s.kind==='tree') for(const va of s.vars) L.add(va); return L; }
+
+  /* ---------- the background job: one piece of work per frame ---------- */
+  work(P){ const V=this.G.veg; if(!V||!V.sets||!P.plants) return false; if(V.queue&&V.queue.length) return false;   /* wait until the plants are grown */
+    if((++this.sweepN)%120===0) this.sweep();
+    const sig=[P.impFrames,P.impRes,P.impLayout].join('|'); if(sig!==this.impSig){ this.impSig=sig; for(const r of this.res.values()) this.freeImp(r); }
+    for(const s of V.sets){ if(s.kind!=='tree') continue; for(const va of s.vars){ const r=this.rec(va);
+      if(!r.one&&va.src){ this.merge(va,r); return true; }
+      if(this.on1(P)&&r.one&&!r.arrK){ this.array(va,r); return true; }
+      if(r.arrK&&this.refresh(r)) return true;
+      if(this.onImp(P)&&!r.imp&&va.spr&&va.draw[1]&&va.draw[1].length){ this.bake(va,r,P); return true; } } }
+    return false; }
+  /* free what belongs to variants that were grown away (vegPlan makes new ones) */
+  sweep(){ const L=this.live(); for(const [va,r] of this.res) if(!L.has(va)){ this.freeOne(r); this.freeImp(r); this.res.delete(va); }
+    const used=new Set(); for(const r of this.res.values()) if(r.arrK) used.add(r.arrK); for(const k in this.arr) if(!used.has(k)){ gl.deleteTexture(this.arr[k].tex); this.st.arrBytes-=this.arr[k].bytes; delete this.arr[k]; this.st.arrays--; } }
+  freeOne(r){ if(!r.one) return; for(const L of [...r.one.d,r.one.dM]) if(L){ gl.deleteVertexArray(L.vao); L.bufs.forEach(b=>gl.deleteBuffer(b)); } this.st.meshBytes-=r.one.bytes; r.one=null; this.st.merged--; }
+  freeImp(r){ if(!r.imp) return; gl.deleteTexture(r.imp.a); gl.deleteTexture(r.imp.n); gl.deleteVertexArray(r.imp.vao); gl.deleteBuffer(r.imp.qb); this.st.impBytes-=r.imp.bytes; r.imp=null; this.st.imps--; }
+
+  /* ---------- one mesh per tree: bark + leaves in one vertex set, layer number per vertex ---------- */
+  mesh(r0,inst){ const parts=[[r0.bark,1],[r0.leaves,2]].filter(([g])=>g&&g.position&&g.index&&g.index.length); let nv=0, ni=0; for(const [g] of parts){ nv+=g.position.length/3; ni+=g.index.length; }
+    const P=new Float32Array(nv*3), N=new Float32Array(nv*3), C=new Float32Array(nv*3).fill(1), U=new Float32Array(nv*2), W=new Float32Array(nv*4), L=new Float32Array(nv), I=new Uint32Array(ni); let v0=0, i0=0;
+    for(const [g,l] of parts){ const n=g.position.length/3; P.set(g.position,v0*3); N.set(g.normal,v0*3); if(g.color&&g.color.length===n*3) C.set(g.color,v0*3); if(g.uv&&g.uv.length===n*2) U.set(g.uv,v0*2); if(g.wind&&g.wind.length===n*4) W.set(g.wind,v0*4); L.fill(l,v0,v0+n);
+      for(let k=0;k<g.index.length;k++) I[i0+k]=g.index[k]+v0; v0+=n; i0+=g.index.length; }
+    const vao=gl.createVertexArray(), bufs=[]; gl.bindVertexArray(vao);
+    const att=(loc,arr,size)=>{ const b=gl.createBuffer(); bufs.push(b); gl.bindBuffer(gl.ARRAY_BUFFER,b); gl.bufferData(gl.ARRAY_BUFFER,arr,gl.STATIC_DRAW); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,size,gl.FLOAT,false,0,0); };
+    att(0,P,3); att(1,N,3); att(2,C,3); att(3,U,2); att(4,W,4); att(7,L,1);
+    gl.bindBuffer(gl.ARRAY_BUFFER,inst); for(const [loc,off] of [[5,0],[6,16]]){ gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,4,gl.FLOAT,false,32,off); gl.vertexAttribDivisor(loc,1); }
+    const ib=gl.createBuffer(); bufs.push(ib); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,I,gl.STATIC_DRAW); gl.bindVertexArray(quadVAO);
+    return {vao,bufs,count:ni,bytes:nv*64+ni*4}; }
+  merge(va,r){ const {near,far,p}=va.src; va.src=null;   /* the grown geometry is only kept until it is merged */
+    const d0=this.mesh(near,va.ib[0]), d1=this.mesh(far,va.ib[1]), d2=this.mesh(far,va.ib[2]), dM=near===far?null:this.mesh(far,va.ib[0]);
+    let rad=.1, y0=1e9, y1=-1e9; for(const g of [far.bark,far.leaves]) if(g&&g.position) for(let i=0;i<g.position.length;i+=3){ const x=g.position[i], y=g.position[i+1], z=g.position[i+2]; rad=Math.max(rad,Math.hypot(x,z)); y0=Math.min(y0,y); y1=Math.max(y1,y); }
+    r.bb={rad,y0:Math.min(y0,0),y1:Math.max(y1,.1)};   /* the far mesh's bounding cylinder, for framing the impostor views */
+    r.one={d:[d0,d1,d2],dM,bytes:d0.bytes+d1.bytes+d2.bytes+(dM?dM.bytes:0)}; r.bk=(p.barkStyle||'oak')+'|'+(p.barkHue??28); this.st.merged++; this.st.meshBytes+=r.one.bytes; }
+  /* ---------- the texture array: bark colour, bark normal + height, leaves; copied on the GPU from the textures the old path made ---------- */
+  srcTex(va){ const L=va.draw[0]||[], b=L.find(t=>t.mode===1), l=L.find(t=>t.mode===2); return {bark:b&&b.tex,barkN:b&&b.tex2,leaf:l&&l.tex}; }
+  blitLayer(src,dst,layer,S,sz){ if(!src) return; const rf=gl.createFramebuffer(), df=gl.createFramebuffer(); gl.bindFramebuffer(gl.READ_FRAMEBUFFER,rf); gl.framebufferTexture2D(gl.READ_FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,src,0);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,df); gl.framebufferTextureLayer(gl.DRAW_FRAMEBUFFER,gl.COLOR_ATTACHMENT0,dst,0,layer);
+    gl.blitFramebuffer(0,0,sz[0],sz[1],0,0,S,S,gl.COLOR_BUFFER_BIT,gl.LINEAR);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER,null); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,null); gl.deleteFramebuffer(rf); gl.deleteFramebuffer(df); }
+  array(va,r){ const T=this.srcTex(va), key=r.bk+'#'+(T.leaf?this.texId(T.leaf):'none'); r.arrK=key; if(this.arr[key]) return;
+    const S=512, tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY,tex); gl.texStorage3D(gl.TEXTURE_2D_ARRAY,10,gl.RGBA8,S,S,3);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MAG_FILTER,gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_S,gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_T,gl.REPEAT);
+    const A=this.arr[key]={tex,bytes:Math.round(S*S*4*3*4/3),full:this.barkState(r.bk)}; this.fill(A,T,S,A.full); this.st.arrays++; this.st.arrBytes+=A.bytes; }
+  /* source sizes (WebGL2 cannot ask a texture its size): the quick bark is 128 x 256, the full bark 512 x 1024 (DynamicPlants), the leaf atlas 512 x 512 */
+  fill(A,T,S,full){ const sc=gl.isEnabled(gl.SCISSOR_TEST), bz=full?[512,1024]:[128,256]; gl.disable(gl.SCISSOR_TEST); this.blitLayer(T.bark,A.tex,0,S,bz); this.blitLayer(T.barkN,A.tex,1,S,bz); this.blitLayer(T.leaf,A.tex,2,S,[512,512]); if(sc) gl.enable(gl.SCISSOR_TEST);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY,A.tex); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); gl.bindTexture(gl.TEXTURE_2D_ARRAY,null); }
+  barkState(k){ const D=this.G.vegetation&&this.G.vegetation.barkF||(typeof Plants!=='undefined'&&Plants.barkF)||{}; return D[k]===2; }
+  /* the full bark finished on its worker after the array was made: copy it in again (the old textures were swapped in place) */
+  refresh(r){ const A=this.arr[r.arrK]; if(!A||A.full||!this.barkState(r.bk)) return false; A.full=true; let va=null; for(const [v,q] of this.res) if(q===r){ va=v; break; } if(!va) return false;
+    this.fill(A,this.srcTex(va),512,true); return true; }
+  texId(t){ const M=this.tid||(this.tid=new Map()); if(!M.has(t)) M.set(t,M.size+1); return M.get(t); }
+
+  /* ---------- the impostor bake ---------- */
+  progs(){ if(this.pr) return this.pr; const G=this.G;
+    const bake=geProgram(`#version 300 es
+        precision highp float; precision highp int; precision highp sampler2D; in vec3 vN,vC; in vec2 vUv; layout(location=0) out vec4 o0; layout(location=1) out vec4 o1; uniform sampler2D uTex; uniform int uMode; uniform vec2 uFr,uNf; ${GE_TD_OCT_GLSL} in float vZ;
+        void main(){ vec3 alb=vC; if(uMode>0){ vec4 t=texture(uTex,vUv); if(uMode==2&&t.a<.35) discard; alb*=pow(t.rgb,vec3(2.2)); }
+          vec3 d=tdDec(uFr/(uNf.x-1.)*2.-1.), n=normalize(vN); if(dot(n,d)<0.) n=-n;   /* the side facing the view (leaves are two-sided cards) */
+          o0=vec4(sqrt(clamp(alb,0.,1.)),1.); o1=vec4(tdOctF(n)*.5+.5,vZ*.5+.5,uMode==2?1.:0.); }`,`#version 300 es
+        precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aC; layout(location=3) in vec2 aUV; uniform vec2 uFr,uNf; uniform vec4 uRC; ${GE_TD_OCT_GLSL} out vec3 vN,vC; out vec2 vUv; out float vZ;
+        void main(){ vec3 d=tdDec(uFr/(uNf.x-1.)*2.-1.), r, u; tdBasis(d,r,u); vec2 e=tdExt(d,uRC.x,uRC.z); vec3 q=aP-vec3(0.,uRC.y,0.); vN=aN; vC=aC; vUv=aUV; vZ=dot(q,d)/uRC.w;   /* uRC: radius, centre height, half height, bounding sphere */
+          gl_Position=vec4(dot(q,r)/e.x,dot(q,u)/e.y,-vZ,1.); }`);
+    /* impostor draw: one camera-facing quad per tree, three baked views blended */
+    const imp=geProgram(GE_HEAD+GE_LM_ON+`in vec3 vW; in vec2 vUA,vUB,vUC; flat in vec2 vFA,vFB,vFC; flat in vec3 vWt; flat in vec2 vRot; in float vDI; flat in float vSc; layout(location=0) out vec4 o0;
+        uniform sampler2D uImA,uImN; uniform vec4 uImp; uniform vec2 uImpH; uniform vec3 uXF; uniform float uLeafT; uniform vec4 uSeas; ${GE_COMMON} ${GE_TD_OCT_GLSL} ${GE_TD_DITHER}
+        vec2 tdZ;
+        void tdTap(vec2 uv,vec2 fr,float w,inout vec4 A,inout vec3 Nn){ float e=.5/uImp.w; vec2 t=(fr+clamp(uv,e,1.-e))/uImp.z; vec4 a=texture(uImA,t), n=texture(uImN,t);   /* sampled always (implicit mips need uniform flow); outside its view a tap weighs 0 */
+          float k=w*a.a*step(e,min(uv.x,uv.y))*step(max(uv.x,uv.y),1.-e); A+=vec4(a.rgb*k,k); Nn+=tdOctFi(n.xy*2.-1.)*k; tdZ+=n.zw*k; }
+        void main(){ geLmIn=1.; if(uXF.z>0.&&tdDither()>=smoothstep(uXF.x,uXF.y,vDI)) discard;   /* the crossfade band: dithers in as the mesh dithers out */
+          vec2 g1=dFdx(vUA)*uImp.w, g2=dFdy(vUA)*uImp.w; float lod=max(.5*log2(max(max(dot(g1,g1),dot(g2,g2)),1e-8)),0.);   /* how far down the mips this pixel reads */
+          tdZ=vec2(0.); vec4 A=vec4(0.); vec3 Nn=vec3(0.); tdTap(vUA,vFA,vWt.x,A,Nn); tdTap(vUB,vFB,vWt.y,A,Nn); tdTap(vUC,vFC,vWt.z,A,Nn);
+          float a=A.w/max(vWt.x+vWt.y+vWt.z,1e-4)*(1.+.4*lod); if(a<.45) discard;   /* the mips average leaf coverage away: lift alpha with the mip level so far crowns stay as full as the mesh */ vec3 alb=A.rgb/A.w; alb*=alb; vec3 no=normalize(Nn+vec3(0.,1e-4,0.)); vec2 zl=tdZ/A.w;
+          vec3 n=vec3(vRot.x*no.x+vRot.y*no.z,no.y,-vRot.y*no.x+vRot.x*no.z), Vd=normalize(uEye-vW), pW=vW+Vd*(zl.x*2.-1.)*uImpH.y*vSc; float leaf=step(.5,zl.y);
+          if(uSeas.a>0.&&leaf>0.){ float lm=dot(alb,vec3(.3,.59,.11)); alb=mix(alb,lm*uSeas.rgb,uSeas.a*smoothstep(0.,.2,(alb.g-max(alb.r,alb.b)*.8)/max(alb.g,1e-3))); }
+          float dist=length(pW-uEye); int ci; float sh=geShadow(pW,n,ci), nl=max(dot(n,uSunL),0.); if(leaf>0.) nl=nl*.7+.3*max(dot(-n,uSunL),0.)+.08;
+          vec3 c=alb*(uSunC*nl*sh+geSpot(pW,n)+mix(uAmbG,uAmbS,n.y*.5+.5));
+          if(uLeafT>0.&&leaf>0.){ float bk=pow(max(dot((pW-uEye)/dist,uSunL),0.),3.)*(.35+.65*sh); c+=alb*vec3(1.05,1.25,.55)*uSunC*bk*uLeafT*1.6; }
+          geGB(n,alb); o0=vec4(geFog(c*uExp,(pW-uEye)/dist,dist),min(dist,4.9e4)); }`,`#version 300 es
+        precision highp float; layout(location=0) in vec2 aQ; layout(location=5) in vec4 aI0; layout(location=6) in vec4 aI1; uniform mat4 uVP; uniform vec3 uEye; uniform vec4 uImp; uniform vec2 uImpH; uniform int uImpBlend; ${GE_BEND} ${GE_TD_OCT_GLSL}
+        out vec3 vW; out vec2 vUA,vUB,vUC; flat out vec2 vFA,vFB,vFC; flat out vec3 vWt; flat out vec2 vRot; out float vDI; flat out float vSc;
+        vec2 tdUV(vec2 fr,vec3 Po,vec3 rd){ vec3 d=tdDec(fr/(uImp.z-1.)*2.-1.), r, u; tdBasis(d,r,u); vec2 e=tdExt(d,uImp.x,uImpH.x); float den=dot(rd,d); den=abs(den)<1e-4?1e-4:den; vec3 X=Po-rd*(dot(Po,d)/den); return vec2(dot(X,r),dot(X,u))/e*.5+.5; }
+        void main(){ float sc=max(aI1.x,1e-4), c=cos(aI0.w), s=sin(aI0.w); vec3 C=aI0.xyz+vec3(0.,uImp.y*sc,0.), V=uEye-C; float dl=length(V); V=dl>1e-4?V/dl:vec3(0.,0.,1.);
+          vec3 up=abs(V.y)>.999?vec3(0.,0.,1.):vec3(0.,1.,0.), bx=normalize(cross(up,V)), by=cross(V,bx); vec2 ex=tdExt(V,uImp.x,uImpH.x)*1.03; vec3 W=C+(bx*aQ.x*ex.x+by*aQ.y*ex.y)*sc;   /* the quad covers the tree's cylinder from this side, no more */
+          mat3 Ri=transpose(mat3(c,0.,-s, 0.,1.,0., s,0.,c)); vec3 Vo=Ri*V, Po=Ri*(W-C)/sc, rd=Po-Ri*(uEye-C)/sc; if(uOctFull==0){ Vo.y=max(Vo.y,0.); Vo=normalize(Vo+vec3(0.,1e-5,0.)); }
+          float N=uImp.z; vec2 gp=(tdEnc(Vo)*.5+.5)*(N-1.), b=clamp(floor(gp),0.,N-2.), f=clamp(gp-b,0.,1.);
+          if(f.x+f.y<=1.){ vFA=b; vFB=b+vec2(1.,0.); vFC=b+vec2(0.,1.); vWt=vec3(1.-f.x-f.y,f.x,f.y); } else { vFA=b+1.; vFB=b+vec2(1.,0.); vFC=b+vec2(0.,1.); vWt=vec3(f.x+f.y-1.,1.-f.y,1.-f.x); }
+          if(uImpBlend==0){ vec2 m=vWt.x>=vWt.y&&vWt.x>=vWt.z?vFA:vWt.y>=vWt.z?vFB:vFC; vFA=vFB=vFC=m; vWt=vec3(1.,0.,0.); }
+          vUA=tdUV(vFA,Po,rd); vUB=tdUV(vFB,Po,rd); vUC=tdUV(vFC,Po,rd); vRot=vec2(c,s); vSc=sc; vDI=length(aI0.xyz-uEye); vW=W; gl_Position=uVP*vec4(geBend(W),1.); }`);
+    /* the merged mesh, colour and shadow programs */
+    const one=geProgram(GE_HEAD+GE_LM_ON+`in vec3 vW,vN,vC; in vec2 vUv; in float vH,vDI; flat in int vMode; layout(location=0) out vec4 o0; uniform highp sampler2DArray uArr; uniform sampler2D uMac; uniform vec2 uGB; uniform int uClip; uniform float uClipY,uLeafT,uGI,uPSpec,uBarkP; uniform vec3 uXF; ${GE_COMMON} ${GE_TD_DITHER}
+        uniform vec4 uSeas;
+        void main(){ geLmIn=1.; if(uClip==1&&vW.y<uClipY) discard; if(uXF.z>0.&&tdDither()<smoothstep(uXF.x,uXF.y,vDI)) discard;   /* the crossfade band: the mesh dithers out */
+          vec2 uv=vUv; vec2 g1=dFdx(vUv)*512., g2=dFdy(vUv)*512.; float lodL=min(3.,.5*log2(max(max(dot(g1,g1),dot(g2,g2)),1e-8)));   /* the leaf layer stops at mip 3 (as the old leaf texture) */
+          vec3 nG=normalize(vN); if(!gl_FrontFacing) nG=-nG; float dE=length(vW-uEye); mat3 TBN=mat3(1.); bool bk=vMode==1&&uBarkP>0.&&dE<45.;
+          if(bk){ vec3 dp1=dFdx(vW), dp2=dFdy(vW); vec2 du1=dFdx(vUv), du2=dFdy(vUv); vec3 a2=cross(dp2,nG), a1=cross(nG,dp1), T=a2*du1.x+a1*du2.x, B=a2*du1.y+a1*du2.y; float iv=inversesqrt(max(max(dot(T,T),dot(B,B)),1e-12)); TBN=mat3(T*iv,B*iv,nG);
+            vec3 Ve=normalize(uEye-vW), Vt=vec3(dot(Ve,TBN[0]),dot(Ve,TBN[1]),dot(Ve,nG)); float fd=1.-smoothstep(25.,45.,dE);
+            for(int i=0;i<2;i++){ float hh=texture(uArr,vec3(uv,1.)).a; uv+=Vt.xy/max(Vt.z,.35)*(hh-.5)*.035*uBarkP*fd; } }
+          vec3 alb=vC; if(vMode==1){ alb*=pow(texture(uArr,vec3(uv,0.)).rgb,vec3(2.2)); } else if(vMode==2){ vec4 t=textureLod(uArr,vec3(uv,2.),lodL); if(t.a<mix(.4,.1,smoothstep(30.,140.,dE))) discard; alb*=pow(t.rgb,vec3(2.2)); }
+          if(vMode!=1&&uSeas.a>0.){ float lm=dot(alb,vec3(.3,.59,.11)); alb=mix(alb,lm*uSeas.rgb,uSeas.a*smoothstep(0.,.2,(alb.g-max(alb.r,alb.b)*.8)/max(alb.g,1e-3))); }
+          if(uGB.y>0.&&vH<uGB.x){ vec3 g=texture(uMac,vW.xz/uS+.5).rgb; float k=1.-smoothstep(0.,uGB.x,vH); alb=mix(alb,g*g,k*uGB.y)*(1.-.3*k*k); }
+          vec3 n=nG; if(bk){ vec3 tn=texture(uArr,vec3(uv,1.)).xyz*2.-1.; tn.xy*=uBarkP; n=normalize(mix(nG,normalize(TBN*tn),1.-smoothstep(25.,45.,dE))); } int ci; float sh=geShadow(vW,n,ci), dist=length(vW-uEye), nl=max(dot(n,uSunL),0.);
+          if(vMode!=1) nl=nl*.7+.3*max(dot(-n,uSunL),0.)+.08;
+          vec3 gb=vec3(0.); if(uGI>0.&&uGB.y>0.){ vec3 mc=textureLod(uMac,vW.xz/uS+.5,4.).rgb; gb=mc*mc*uSunC*max(uSunL.y,0.)*uGI*.45; }
+          vec3 c=alb*(uSunC*nl*sh+geSpot(vW,n)+mix(uAmbG+gb,uAmbS,n.y*.5+.5));
+          if(vMode!=1&&uPSpec>0.){ vec3 V=(uEye-vW)/dist, Hh=normalize(uSunL+V); float nh=max(dot(n,Hh),0.), fr=.04+.96*pow(1.-max(dot(n,V),0.),5.); float ms=36., sp=pow(nh,ms)*(ms+8.)/25.;
+            c+=uSunC*sh*nl*sp*mix(.12,.6,fr)*uPSpec*vec3(1.,1.,.92)*(1.-smoothstep(60.,160.,dist)); }
+          if(vMode!=1&&uLeafT>0.){ float bl=pow(max(dot((vW-uEye)/dist,uSunL),0.),3.)*(.35+.65*sh); c+=alb*vec3(1.05,1.25,.55)*uSunC*bl*uLeafT*1.6; }
+          geGB(n,alb); o0=vec4(geFog(c*uExp,(vW-uEye)/dist,dist),min(dist,4.9e4)); }`,GE_TD_VS);
+    const oneD=geProgram(GE_HEAD+`in vec2 vUv; flat in int vMode; uniform highp sampler2DArray uArr; void main(){ if(vMode==2&&texture(uArr,vec3(vUv,2.)).a<.4) discard; }`,GE_TD_VS);
+    return this.pr={bake,imp,one,oneD}; }
+  bake(va,r,P){ const t0=performance.now(), N=Math.round(P.impFrames||8), cell=Math.round(P.impRes||64), W=N*cell, full=P.impLayout===GE_TD_OCT[1]?1:0, B=r.bb||{rad:va.spr.r*1.42,y0:0,y1:va.spr.h}, rad=B.rad*1.02, hh=(B.y1-B.y0)*.51, cy=(B.y0+B.y1)*.5, R=Math.hypot(rad,hh), pr=this.progs().bake;
+    const mk=()=>{ const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); gl.texStorage2D(gl.TEXTURE_2D,Math.max(1,Math.floor(Math.log2(cell))-1),gl.RGBA8,W,W); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE); return t; };
+    const ta=mk(), tn=mk(), fb=gl.createFramebuffer(), rb=gl.createRenderbuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,fb); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,ta,0); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT1,gl.TEXTURE_2D,tn,0);
+    gl.bindRenderbuffer(gl.RENDERBUFFER,rb); gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,W,W); gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,rb); gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1]);
+    gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.viewport(0,0,W,W);
+    gl.clearBufferfv(gl.COLOR,0,[.07,.13,.04,0]); gl.clearBufferfv(gl.COLOR,1,[.5,.5,.5,0]); gl.clearBufferfi(gl.DEPTH_STENCIL,0,1,0);
+    geUse(pr,{uNf:[N,0],uRC:{v4:[rad,cy,hh,R]},uOctFull:{i:full}}); let tris=0;
+    for(let j=0;j<N;j++) for(let i=0;i<N;i++){ gl.viewport(i*cell,j*cell,cell,cell); gl.uniform2f(pr.u.uFr,i,j);
+      for(const pt of va.draw[1]){ gl.uniform1i(pr.u.uMode,pt.mode); if(pt.tex){ gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D,pt.tex); gl.uniform1i(pr.u.uTex,15); } gl.bindVertexArray(pt.vao); gl.drawElementsInstanced(gl.TRIANGLES,pt.count,gl.UNSIGNED_INT,0,1); tris+=pt.count/3; } }
+    gl.activeTexture(gl.TEXTURE0); gl.bindVertexArray(quadVAO); gl.drawBuffers([gl.COLOR_ATTACHMENT0]); gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.deleteFramebuffer(fb); gl.deleteRenderbuffer(rb); gl.disable(gl.DEPTH_TEST);
+    for(const t of [ta,tn]){ gl.bindTexture(gl.TEXTURE_2D,t); gl.generateMipmap(gl.TEXTURE_2D); } gl.bindTexture(gl.TEXTURE_2D,null);
+    const vao=gl.createVertexArray(), qb=gl.createBuffer(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER,qb); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,1,1,-1,-1,1,1,-1,1]),gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+    gl.bindBuffer(gl.ARRAY_BUFFER,va.ib[3]); for(const [loc,off] of [[5,0],[6,16]]){ gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,4,gl.FLOAT,false,32,off); gl.vertexAttribDivisor(loc,1); } gl.bindVertexArray(quadVAO);
+    let bytes=0; for(let m=0,s=W;m<Math.max(1,Math.floor(Math.log2(cell))-1);m++,s>>=1) bytes+=s*s*4*2;
+    r.imp={a:ta,n:tn,vao,qb,R,rad,hh,cy,N,cell,full,bytes}; const ms=performance.now()-t0; this.st.imps++; this.st.impBytes+=bytes; this.st.bakeMs+=ms; this.st.bakeN++; this.st.bakeTris=(this.st.bakeTris||0)+tris; this.st.lastBake=Math.round(ms*10)/10; }
+
+  /* ---------- per frame: the crossfade band (after the culling filled the buckets) ---------- */
+  /* the sprite distance as vegCull works it out (vegetation/ge_plants.js): trees 240*bias+50, bushes 130*bias+40, only with level of detail and "Far trees as flat sprites" */
+  band(P,F){ const V=this.G.veg; if(V.cullN===this.cullSeen) return; this.cullSeen=V.cullN; this.xf=[]; this.st.band=0; if(!this.onImp(P)||!F.lod||!P.treeSprites) return; const b=F.bias, eye=this.G.eye||[0,0,0], fade=P.impFade??.15; if(fade<=0) return;
+    V.sets.forEach((s,k)=>{ if(s.kind!=='tree'||k>2) return; const sprD=k<2?240*b+50:130*b+40, d0=sprD*(1-fade); this.xf[k]=[d0,sprD];
+      for(const va of s.vars){ const r=this.res.get(va); if(!r||!r.imp||!va.bk[3]||!va.bk[3].arr) continue; const T=va.bk[3], A=T.arr; let n=T.n;
+        for(const li of [0,1]){ const S=va.bk[li], B=S.arr; for(let i=0;i<S.n;i++){ const o=i*8, dx=B[o]-eye[0], dy=B[o+1]-eye[1], dz=B[o+2]-eye[2], d2=dx*dx+dy*dy+dz*dz; if(d2<d0*d0) continue; if((n+1)*8>A.length) break; A.set(B.subarray(o,o+8),n*8); n++; } }
+        if(n>T.n){ this.st.band+=n-T.n; T.n=n; gl.bindBuffer(gl.ARRAY_BUFFER,va.ib[3]); gl.bufferSubData(gl.ARRAY_BUFFER,0,A,0,n*8); } } }); }
+  /* ---------- drawing, called from the plants closure (vegetation/render.js) before its own loop; returns the variants it drew, which that loop skips ---------- */
+  draw(depth,U2,refl,wk,P,F){ this.F=F;   /* the frame's director record, kept for GE.trees and tests */ const V=this.G.veg; if(!V||!V.sets||(V.queue&&V.queue.length)) return null; const m=new Set(), sp=new Set(), one=this.on1(P), imp=this.onImp(P); if(!one&&!imp) return null;
+    if(!depth) this.band(P,F); const pr=this.pr; if(!pr) { this.progs(); }
+    if(one){ const prog=depth?this.pr.oneD:this.pr.one; let used=false;
+      V.sets.forEach((s,k)=>{ if(s.kind!=='tree'||(depth&&!s.shadow)||(refl&&!s.refl)) return; const xf=!depth&&this.xf[k]?[this.xf[k][0],this.xf[k][1],1]:[0,0,0];
+        for(const va of s.vars){ const r=this.res.get(va); if(!r||!r.one||!r.arrK||!this.arr[r.arrK]) continue; m.add(va);
+          for(const li of depth?[2]:[0,1]){ const n=va.bk[li].n; if(!n) continue; const L=refl&&li===0&&r.one.dM&&P.mirrorLod!==false?r.one.dM:r.one.d[li];
+            if(!used){ geUse(prog,U2); used=true; gl.disable(gl.CULL_FACE); } const u=prog.u; if(u.uWindK) gl.uniform1f(u.uWindK,li===0?wk:0); if(u.uXF) gl.uniform3fv(u.uXF,xf); if(u.uBarkP) gl.uniform1f(u.uBarkP,P.barkRelief??1);
+            gl.activeTexture(gl.TEXTURE12); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.arr[r.arrK].tex); gl.uniform1i(u.uArr,12);
+            gl.bindVertexArray(L.vao); gl.drawElementsInstanced(gl.TRIANGLES,L.count,gl.UNSIGNED_INT,0,n); F.draws++; this.st.drawsOne++; } } }); }
+    if(!depth&&imp&&F.lod&&P.treeSprites){ const prog=this.pr.imp; let used=false;
+      V.sets.forEach((s,k)=>{ if(s.kind!=='tree') return; const xf=this.xf[k]?[this.xf[k][0],this.xf[k][1],1]:[0,0,0];
+        for(const va of s.vars){ const r=this.res.get(va); if(!r||!r.imp||!va.spr) continue; sp.add(va); const n=va.bk[3]?va.bk[3].n:0; if(!n) continue; const I=r.imp;
+          if(!used){ geUse(prog,U2); used=true; gl.disable(gl.CULL_FACE); } const u=prog.u; gl.uniform4f(u.uImp,I.rad,I.cy,I.N,I.cell); gl.uniform2f(u.uImpH,I.hh,I.R); gl.uniform1i(u.uOctFull,I.full); gl.uniform1i(u.uImpBlend,P.impBlend===false?0:1); gl.uniform3fv(u.uXF,xf);
+          gl.activeTexture(gl.TEXTURE12); gl.bindTexture(gl.TEXTURE_2D,I.a); gl.uniform1i(u.uImA,12); gl.activeTexture(gl.TEXTURE11); gl.bindTexture(gl.TEXTURE_2D,I.n); gl.uniform1i(u.uImN,11);
+          gl.bindVertexArray(I.vao); gl.drawArraysInstanced(gl.TRIANGLES,0,6,n); F.draws++; this.st.drawsImp++; } }); }
+    gl.bindVertexArray(quadVAO); gl.activeTexture(gl.TEXTURE0); return {m,s:sp}; }
+
+  report(){ const s=this.st, P=state.game_engine&&state.game_engine.fx||{}; return {oneDraw:this.on1(P),far:this.onImp(P)?'octahedral impostors':'flat sprites',merged:s.merged,arrays:s.arrays,impostors:s.imps,
+    bakeMsTotal:Math.round(s.bakeMs),bakeMsEach:s.bakeN?Math.round(s.bakeMs/s.bakeN*10)/10:0,bakeTris:s.bakeTris||0,impostorMB:+(s.impBytes/1048576).toFixed(2),arrayMB:+(s.arrBytes/1048576).toFixed(2),meshMB:+(s.meshBytes/1048576).toFixed(2),bandInstances:s.band}; }
+  line(){ const r=this.report(); return `trees: ${r.oneDraw?'one draw per variant':'bark and leaves drawn apart'} (${r.merged} merged meshes ${r.meshMB} MB, ${r.arrays} texture arrays ${r.arrayMB} MB) · far: ${r.far}, ${r.impostors} baked in ${r.bakeMsTotal} ms (${r.bakeMsEach} ms each), ${r.impostorMB} MB · ${r.bandInstances} in the crossfade band`; }
+}
+
 /* Predator Engine · decals · from ge_render.js (split by system in v99) */
 Object.assign(GameEngine,{
   /* pass 'footprints' (decals) */
@@ -2613,7 +3074,7 @@ Object.assign(GameEngine,{
       else if(this.shC[i]&&iv>1&&(this.frameN+i)%iv!==0) continue;   /* cached cascade: keep the matrix it was drawn with */
       SS[i]={e:eye.slice(),L:[Ls[0],Ls[1],Ls[2]]};
       this.shC[i]=csm.mats[i]; this.atlas.tile(i); gl.scissor((i%2)*1024,(i>>1)*1024,1024,1024); gl.clear(gl.DEPTH_BUFFER_BIT); const ss=F.stride>=2?4:2, M2=Math.floor((N-1)/ss);
-      geUse(this.p.tDepth,{...G0(),uVP:csm.mats[i],uStride:{i:ss},uBendR:0,uBL:{u4:ZBL}}); gl.bindVertexArray(emptyVAO); { const spl=FXR.planes(csm.mats[i]); if(this.shGroundDraw) this.shGroundDraw(P,ss,this.bucketsVis(spl,1),this.p.tDepth); else this.gridDraw(ss,this.bucketsVis(spl,1)); if(P.shadowCull!==false) F.shPl=(F.shPl||0)+geVegShadowCull(GameEngine,spl); plants(true,{uVP:csm.mats[i],uTime:this.time,uWindK:wk,uWind:P.wind*D},false); this.objDraw(true,{uVP:csm.mats[i]},spl); this.propsDraw(P,{uVP:csm.mats[i]},true); this.rocksDraw(P,{uVP:csm.mats[i]},true); if(typeof geHoleDraw==='function') geHoleDraw(P,{uVP:csm.mats[i]},null,true,ss); this.vehDraw(P,{uVP:csm.mats[i]},true,i); if(typeof Boat!=='undefined') Boat.draw(this,P,{uVP:csm.mats[i]},true,i); } F.shDrawn++; }
+      geUse(this.p.tDepth,{...G0(),uVP:csm.mats[i],uStride:{i:ss},uBendR:0,uBL:{u4:ZBL}}); gl.bindVertexArray(emptyVAO); { const spl=FXR.planes(csm.mats[i]); if(this.shGroundDraw) this.shGroundDraw(P,ss,this.bucketsVis(spl,1),this.p.tDepth); else this.gridDraw(ss,this.bucketsVis(spl,1)); if(P.shadowCull!==false) F.shPl=(F.shPl||0)+geVegShadowCull(GameEngine,spl); plants(true,{uVP:csm.mats[i],uTime:this.time,uWindK:wk,uWind:P.wind*D},false); this.objDraw(true,{uVP:csm.mats[i]},spl); this.propsDraw(P,{uVP:csm.mats[i]},true); this.rocksDraw(P,{uVP:csm.mats[i]},true); if(typeof LeafFall!=='undefined') LeafFall.draw(P,{uVP:csm.mats[i]},true); if(typeof geHoleDraw==='function') geHoleDraw(P,{uVP:csm.mats[i]},null,true,ss); this.vehDraw(P,{uVP:csm.mats[i]},true,i); if(typeof Boat!=='undefined') Boat.draw(this,P,{uVP:csm.mats[i]},true,i); } F.shDrawn++; }
     /* the spot light's shadow: a perspective depth map from the light, in the atlas's fourth tile (free while the sun uses three cascades or fewer). Casters: the plants' shadow set
        and the objects (the ground only receives: it hardly ever stands between a hand-held light and what it lights, and it was half the cost). Kept for a frame when nothing has moved and the camera is still. */
     if(P.shadowCull!==false&&F.shDrawn) geVegShadowCull(GameEngine,null);   /* the full shadow set back for the spot light and the next frame */
@@ -4493,7 +4954,7 @@ class CrashLog extends PESystem { static key='log'; static needs=[];
     if(typeof FrameT!=='undefined') out.push(`frame time: ${FrameT.line()}`);   /* what limits the frame rate here (renderer/pe_frametime.js) */
     if(typeof Workers!=='undefined') out.push(Workers.line());
     if(typeof PropsMap!=='undefined') out.push(PropsMap.line());   /* v181: the props map */
-    if(typeof GpuTest!=='undefined') out.push('GPU speed test: '+GpuTest.line()); if(typeof GpuTest!=='undefined'&&GpuTest.line2()) out.push('GPU speed test, draw calls: '+GpuTest.line2()); if(typeof GpuTest!=='undefined'&&GpuTest.line3&&GpuTest.line3()) out.push('GPU speed test, '+GpuTest.line3()); if(typeof Overdraw!=='undefined'&&Overdraw.line()) out.push(Overdraw.line()); if(typeof Wind!=='undefined') out.push(Wind.line()); if(typeof Rocks!=='undefined') out.push(Rocks.line()); if(typeof GroundContact!=='undefined') out.push(GroundContact.line()); if(typeof Emissive!=='undefined') out.push(Emissive.line()); if(typeof Destruct!=='undefined') out.push(Destruct.line()); if(typeof Nav!=='undefined') out.push(Nav.line()); if(typeof NavDyn!=='undefined') out.push(NavDyn.line()); if(typeof StepSnd!=='undefined') out.push(StepSnd.line()); if(typeof Horizon!=='undefined') out.push(Horizon.line()); if(typeof WorldCache!=='undefined') out.push(WorldCache.line()); if(typeof ObjFlags!=='undefined') out.push(ObjFlags.line()); if(typeof PEGPU!=='undefined') out.push(PEGPU.line()); if(typeof PE_API!=='undefined') out.push('engine: '+(PE_API==='gpu'?'WebGPU (engine-gpu/)':'WebGL (engine/)')+(typeof GpuEngine!=='undefined'?' · '+GpuEngine.line():'')); if(typeof WorldRules!=='undefined') out.push(WorldRules.line()); if(typeof Holes!=='undefined') out.push(Holes.line()); if(typeof DetailMesh!=='undefined') out.push(DetailMesh.line()); if(typeof PostAudit!=='undefined') out.push(PostAudit.line()); if(typeof EmMat!=='undefined') out.push(EmMat.line()); if(typeof Probes!=='undefined') out.push(Probes.line()); if(typeof TerrainFix!=='undefined') out.push(TerrainFix.line()); if(typeof Clusters!=='undefined') out.push(Clusters.line()); if(typeof LightMap!=='undefined') out.push(LightMap.line()); if(typeof GroundState!=='undefined') out.push(GroundState.line()); if(typeof ShadowFilter!=='undefined') out.push(ShadowFilter.line()); if(typeof ShaftMedium!=='undefined') out.push(ShaftMedium.line()); if(typeof BedShadow!=='undefined') out.push(BedShadow.line());
+    if(typeof GpuTest!=='undefined') out.push('GPU speed test: '+GpuTest.line()); if(typeof GpuTest!=='undefined'&&GpuTest.line2()) out.push('GPU speed test, draw calls: '+GpuTest.line2()); if(typeof GpuTest!=='undefined'&&GpuTest.line3&&GpuTest.line3()) out.push('GPU speed test, '+GpuTest.line3()); if(typeof Overdraw!=='undefined'&&Overdraw.line()) out.push(Overdraw.line()); if(typeof Wind!=='undefined') out.push(Wind.line()); if(typeof Rocks!=='undefined') out.push(Rocks.line()); if(typeof TreeDraw!=='undefined') out.push(TreeDraw.line()); if(typeof GroundContact!=='undefined') out.push(GroundContact.line()); if(typeof Emissive!=='undefined') out.push(Emissive.line()); if(typeof Destruct!=='undefined') out.push(Destruct.line()); if(typeof Nav!=='undefined') out.push(Nav.line()); if(typeof NavDyn!=='undefined') out.push(NavDyn.line()); if(typeof StepSnd!=='undefined') out.push(StepSnd.line()); if(typeof Horizon!=='undefined') out.push(Horizon.line()); if(typeof WorldCache!=='undefined') out.push(WorldCache.line()); if(typeof ObjFlags!=='undefined') out.push(ObjFlags.line()); if(typeof PEGPU!=='undefined') out.push(PEGPU.line()); if(typeof PE_API!=='undefined') out.push('engine: '+(PE_API==='gpu'?'WebGPU (engine-gpu/)':'WebGL (engine/)')+(typeof GpuEngine!=='undefined'?' · '+GpuEngine.line():'')); if(typeof WorldRules!=='undefined') out.push(WorldRules.line()); if(typeof Holes!=='undefined') out.push(Holes.line()); if(typeof DetailMesh!=='undefined') out.push(DetailMesh.line()); if(typeof PostAudit!=='undefined') out.push(PostAudit.line()); if(typeof EmMat!=='undefined') out.push(EmMat.line()); if(typeof Probes!=='undefined') out.push(Probes.line()); if(typeof TerrainFix!=='undefined') out.push(TerrainFix.line()); if(typeof Clusters!=='undefined') out.push(Clusters.line()); if(typeof LightMap!=='undefined') out.push(LightMap.line()); if(typeof GroundState!=='undefined') out.push(GroundState.line()); if(typeof ShadowFilter!=='undefined') out.push(ShadowFilter.line()); if(typeof ShaftMedium!=='undefined') out.push(ShaftMedium.line()); if(typeof BedShadow!=='undefined') out.push(BedShadow.line()); if(typeof GrassGPU!=='undefined') out.push(GrassGPU.line()); if(typeof LeafFall!=='undefined') out.push(LeafFall.line()); if(typeof WorldStream!=='undefined') out.push(WorldStream.line());
     if(typeof Costs!=='undefined'){ const C=Costs.last; out.push(C?`cost finder (frame ${C.baseMs} ms, ${C.baseFps} fps at ${C.screen.join('x')}, tier ${C.tier}): `+C.costs.map(c=>`${c.feature} ${c.ms} ms${c.note?' ('+c.note+')':''}`).join(' · '):'cost finder: not run yet (Tweak → Cost finder, keep the camera still about 40 s)'); }
     out.push(`terrain: geometry ${X.geoOn===undefined?'?':X.geoOn?'on':'OFF (island painted only)'} (cover ${X.geoK}) · final view ${yes(X.fin)} · pieces in view ${K.nVis}/256 · grid draws ${K.draws} · detail levels ${yes(G.lvOn)} · parallax ${yes(G.pomOn)} · noise texture ${yes(G.nzOn)} · shader flags ${typeof GE_VF!=='undefined'&&GE_VF||'none'}`);
     { const keep=gl.getParameter(gl.FRAMEBUFFER_BINDING), st=f=>{ if(!f||!f.fb) return 'none'; gl.bindFramebuffer(gl.FRAMEBUFFER,f.fb); const s=gl.checkFramebufferStatus(gl.FRAMEBUFFER); return (s===gl.FRAMEBUFFER_COMPLETE?'ok':'INCOMPLETE 0x'+s.toString(16))+' '+f.w+'x'+f.h; };
@@ -6324,6 +6785,158 @@ GameEngine.schema.Rocks={ rocks:{v:true,label:'Rocks (rock-smasher)'}, rockMix:{
   _note:'Rocks from rock-smasher (dstewart3919/rock-smasher), placed as part of terrain generation. Static rocks are merged into one mesh and drawn in one call; what sits below the ground is cut out. smash breaks the nearest rock into pieces that fall and rest.' };
 
 /* =====================================================================
+   Predator Engine · vegetation · falling leaves (vegetation/falling_leaves.js): class FallingLeafSystem (LeafFall). v182.
+   After three.quarks' alpha-test leaves demo (FX Lab effect qk_leaves, new_effects17.js): its leaf mesh (leave.glb, QK_LEAF) and leaf texture (QK_TEX.leaf),
+   opaque, alpha-tested, tumbling in 3D. Here the leaves come off the real trees round the camera instead of a box in the sky.
+   What it does each frame:
+     trees      every half second the trees and bushes within the range are read from the vegetation system's chunks (G.veg.ch: place, height, size,
+                species). Each species gives its leaf colour (DynamicPlants' leafHue, as the tree's leaf atlas paints it); conifers drop none, bushes fewer.
+     how many   a rate per tree from the amount setting, times the season (WorldRules' phase: many more in autumn, few in winter and spring) and the wind
+                (Wind.now: a stronger wind and every gust shake loose more). Capped per amount.
+     a leaf     starts in the crown, is carried by the global wind (Wind.now, with gusts; less near the ground, where it is sheltered) plus a little
+                turbulence of its own; it falls slowly when flat and fast when edge-on, swings side to side (flutter) and tumbles about its own axis.
+     landing    on the ground it lies flat (a random turn, face up or down, lifted by the local slope) and rests for a while, then shrinks away; on the sea it
+                floats and drifts. A strong gust may lift a resting leaf again (setting).
+     colour     the tree's leaf colour, a little brown for some (old leaves), in autumn many turn gold, orange, red or brown; the season tint (uSeas, the same
+                formula the plants use) on top, so a fallen leaf matches its tree.
+   Drawing: all leaves are one instanced draw (position, size, turn as a quaternion, colour per leaf) in the opaque world pass beside the rocks: lit by the sun
+   (with its shadows, light through the leaf from behind), the sky light, the spot light, fog and the cel look; they write the deferred layers. They cast no
+   shadow unless the setting asks (then one more instanced draw per shadow cascade).
+   Simulation is on the CPU (a few hundred to a few thousand leaves, well under a millisecond); every leaf is uploaded in one buffer each frame.
+   Settings: group Falling leaves (Off = the old look). Command: leaves (numbers), leafburst [n] (n leaves off the trees near the camera now).
+   ===================================================================== */
+const GE_FLEAF_AMT={ 'Off':[0,0], 'Gentle':[.025,300], 'Moderate':[.08,900], 'Heavy':[.25,2000], 'Storm of leaves':[.7,4000] };   /* leaves a second per tree, most at once */
+const GE_FLEAF_AUT=[[.8,.22,.02],[.85,.55,.04],[.62,.05,.02],[.32,.15,.05],[.7,.38,.06]];   /* autumn colours (linear): orange, gold, red, brown, ochre */
+const GE_FLEAF_F=20;   /* floats per leaf: p3 v3 q4 axis3 w phase state t size(x setting) rest freq */
+const GE_FLEAF_VS=`#version 300 es
+  precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec2 aUV;
+  layout(location=3) in vec4 aI0; layout(location=4) in vec4 aI1; layout(location=5) in vec4 aI2; uniform mat4 uVP; ${GE_BEND} out vec3 vP,vN,vC; out vec2 vUv;
+  vec3 qr(vec4 q,vec3 v){ return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v); }
+  void main(){ vec3 p=aI0.xyz+qr(aI1,aP*aI0.w); vP=p; vN=qr(aI1,aN); vC=aI2.rgb; vUv=aUV; gl_Position=uVP*vec4(geBend(p),1.); }`;
+class FallingLeafSystem extends PESystem { static key='leaves'; static needs=[];
+  constructor(){ super('vegetation.leaves',{label:'Falling leaves off the trees near the camera, carried by the wind',file:'vegetation/falling_leaves.js',groups:['Falling leaves']});
+    this.cap=0; this.n=0; this.D=null; this.C=null; this.I=null; this.trees=[]; this.tw=0; this.tT=-1e9; this.tEye=[0,-1e9,0]; this.acc=0; this.spec={}; this.ms=0; this.drawMs=0; this.calls=0; this.emitted=0; this.landed=0; this.lifted=0; this.rate=0; this.tex=null; this.texOk=false; this.warm=false; this.rs=12345; }
+  /* its own random numbers, so the engine's shared sequence (geRnd) is not moved by the leaves */
+  rnd(){ let t=this.rs=(this.rs+0x6D2B79F5)|0; t=Math.imul(t^(t>>>15),t|1); t^=t+Math.imul(t^(t>>>7),t|61); return ((t^(t>>>14))>>>0)/4294967296; }
+  isOn(P){ return !!(GE_FLEAF_AMT[P.leaves]||[0])[0]; }
+  init(R){ this.R=R; this.G=R.engine; Predator.expose(this.G,this,{},{leavesDraw:'draw'});
+    R.commands.on('leaves',()=>this.report(),'leaves: falling leaves in numbers (how many falling, resting, rate, cost)'); GE.leaves=()=>this.report();
+    R.commands.on('leafburst',n=>this.burst(+n||200),'leafburst [n]: n leaves come off the trees near the camera at once'); GE.leafburst=n=>this.burst(n||200);
+    Predator.step('vegetation.leaves','falling leaves: off the trees, with the wind, onto the ground',(dt,t,P)=>this.step(dt,P),85); }
+  /* ---------- trees and their leaf colours ---------- */
+  hsl(h,s,l){ const k=n=>(n+h/30)%12, a=s*Math.min(l,1-l), f=n=>l-a*Math.max(-1,Math.min(k(n)-3,9-k(n),1)); return [f(0),f(8),f(4)].map(c=>Math.pow(c,2.2)); }
+  specOf(name){ if(this.spec[name]) return this.spec[name]; const T=(typeof DP!=='undefined'&&DP.tree&&DP.tree.TREE_PRESETS)||{}, p=T[name]||{}, st=p.leafStyle||'broadleaf';
+    return this.spec[name]={w:st==='needle'?0:1,col:this.hsl(p.leafHue??105,.55,.36),style:st}; }
+  gather(P,eye,cam){ cam=cam||eye; const G=this.G, V=G.veg; this.trees=[]; this.tw=0; if(!V||!V.ch||!V.sets||!V.sets.length) return; const S=G.S, R=P.leafRange??35, cs=S/16, CR=[.24,.34,.5], names=[P.conifer,P.broadleaf,P.bush], L=[];
+    const i0=Math.max(0,Math.floor((eye[0]-R)/cs+8)), i1=Math.min(15,Math.floor((eye[0]+R)/cs+8)), j0=Math.max(0,Math.floor((eye[2]-R)/cs+8)), j1=Math.min(15,Math.floor((eye[2]+R)/cs+8));
+    for(let cj=j0;cj<=j1;cj++) for(let ci=i0;ci<=i1;ci++){ const a=V.ch[cj*16+ci]; if(!a) continue;
+      for(let q=0;q<a.length;q+=10){ const k=a[q+8]; if(k>2) continue; const h=a[q+6], dx=a[q]-eye[0], dy=a[q+1]+h*.6-eye[1], dz=a[q+2]-eye[2], d=Math.hypot(dx,dy,dz); if(d>R+h*.5) continue;
+        const va=V.sets[k].vars[a[q+9]], sp=this.specOf((va&&va.sp)||names[k]); if(!sp.w) continue; const dc=Math.hypot(a[q]-cam[0],a[q+2]-cam[2])/(R*.5), w=sp.w*(k===2?.35:1)*Math.min(2,Math.max(.3,h/8))/(1+dc*dc);   /* trees close to the camera count most: their leaves are the ones seen */
+        L.push({x:a[q],y:a[q+1],z:a[q+2],h,r:h*CR[k],k,col:sp.col,w,d}); } }
+    L.sort((a,b)=>a.d-b.d); if(L.length>96) L.length=96; for(const t of L) this.tw+=t.w; this.trees=L; }
+  /* ---------- the leaves ---------- */
+  grow(n){ if(n<=this.cap) return; const c=Math.max(n,Math.ceil(this.cap*1.5),256), D=new Float32Array(c*GE_FLEAF_F), C=new Float32Array(c*3); if(this.D){ D.set(this.D); C.set(this.C); }
+    this.D=D; this.C=C; this.I=new Float32Array(c*12); this.cap=c; if(this.ib){ gl.bindBuffer(gl.ARRAY_BUFFER,this.ib); gl.bufferData(gl.ARRAY_BUFFER,this.I.byteLength,gl.DYNAMIC_DRAW); } }
+  season(){ const ph=typeof WorldRules!=='undefined'&&WorldRules.ph!=null?WorldRules.ph:-1; if(ph<0) return {f:1,au:0};
+    const W=(c,w)=>Math.max(0,1-Math.abs(((ph-c+1.5)%1)-.5)/w), au=W(.5,.18), wi=W(.75,.14), sp=W(0,.15), su=W(.25,.15), tw=au+wi+sp+su||1, P=this.P||{};
+    return {f:((P.leafAutumn??5)*au+.3*wi+.4*sp+.8*su)/tw,au:au/tw}; }
+  /* one leaf off tree t; state 0 falling (at height y0 if given), 1 resting on the ground */
+  spawn(t,P,state,y0){ if(this.n>=this.cap) this.grow(this.n+1); const i=this.n++, o=i*GE_FLEAF_F, D=this.D, r=()=>this.rnd(), a=r()*6.2832, rr=Math.sqrt(r())*t.r*.85;
+    const k0=t.k===2?.2:.4, x=t.x+Math.cos(a)*rr, z=t.z+Math.sin(a)*rr; D[o]=x; D[o+2]=z; D[o+1]=y0!=null?y0:t.y+t.h*(k0+(.92-k0)*r());
+    D[o+3]=D[o+4]=D[o+5]=0; const ax=[r()-.5,r()-.5,r()-.5], al=Math.hypot(...ax)||1; D[o+10]=ax[0]/al; D[o+11]=ax[1]/al; D[o+12]=ax[2]/al;
+    const u=r()*6.2832, v=Math.acos(2*r()-1), w0=r()*6.2832; D[o+6]=Math.sin(v)*Math.cos(u)*Math.sin(w0); D[o+7]=Math.cos(v)*Math.sin(w0); D[o+8]=Math.sin(v)*Math.sin(u)*Math.sin(w0); D[o+9]=Math.cos(w0);
+    D[o+13]=.6+2*r(); D[o+14]=r()*6.2832; D[o+15]=0; D[o+16]=0; D[o+17]=.75+.5*r(); D[o+18]=(P.leafRest??14)*(.6+.8*r()); D[o+19]=1.5+2.5*r();
+    const c=this.C, se=this.season(), q=i*3; let col=t.col.map(v=>v*(.8+.4*r()));
+    if(r()<.18) col=col.map((v,j)=>v+([.2,.12,.05][j]-v)*(.3+.4*r()));   /* old leaves: browner */
+    if(se.au>0&&r()<se.au*.85){ const A=GE_FLEAF_AUT[Math.floor(r()*GE_FLEAF_AUT.length)], m=.6+.4*r(); col=col.map((v,j)=>v+(A[j]*(.8+.4*r())-v)*m); }   /* autumn: gold, orange, red, brown */
+    c[q]=col[0]; c[q+1]=col[1]; c[q+2]=col[2]; this.emitted++;
+    if(state===1) this.land(i,0); return i; }
+  ground(x,z){ const G=this.G, g=G.hAt(x,z), sea=G.baseWater&&G.sea>-1e3?G.sea:-1e9; return g>=sea?{y:g,water:false}:{y:sea,water:true}; }
+  land(i,lift){ const o=i*GE_FLEAF_F, D=this.D, r=()=>this.rnd(), G=this.G, x=D[o], z=D[o+2], gr=this.ground(x,z), e=Math.max(.05,D[o+17]*((this.P&&this.P.leafSize)??.28)*.5);
+    const sl=gr.water?0:Math.max(Math.abs(G.hAt(x+e,z)-G.hAt(x-e,z)),Math.abs(G.hAt(x,z+e)-G.hAt(x,z-e)))*.5;
+    D[o+1]=gr.y+(gr.water?.01:.025+sl); D[o+3]=D[o+4]=D[o+5]=0; D[o+15]=gr.water?2:1; D[o+16]=0;
+    const y=r()*6.2832, tl=(r()-.5)*.25+(r()<.4?Math.PI:0), cy=Math.cos(y/2), sy=Math.sin(y/2), cx=Math.cos(tl/2), sx=Math.sin(tl/2);   /* lies flat: a turn about y, a slight tilt, face up or down */
+    D[o+6]=cy*sx; D[o+7]=sy*cx; D[o+8]=-sy*sx; D[o+9]=cy*cx; this.landed++; }
+  burst(n){ const P=this.P||{}; if(!this.isOn(P)) return 'falling leaves are off (setting Falling leaves: amount)'; if(!this.trees.length) this.gather(P,this.G.eye||[0,0,0]); if(!this.trees.length) return 'no leafy trees in range';
+    for(let k=0;k<n;k++){ this.spawn(this.pick(),P,0); } return {added:n,leaves:this.n}; }
+  pick(){ let w=this.rnd()*this.tw; for(const t of this.trees){ w-=t.w; if(w<=0) return t; } return this.trees[this.trees.length-1]; }
+  step(dt,P){ this.P=P; const G=this.G, A=GE_FLEAF_AMT[P.leaves]||[0,0]; if(!A[0]||!G.HW){ this.n=0; this.warm=false; return; } dt=Math.min(dt||0,.1); if(dt<=0) return; const t0=performance.now();
+    const V=G.veg; if(G.HW!==this.hw||(V&&V.ch)!==this.ch){ this.hw=G.HW; this.ch=V&&V.ch; this.n=0; this.trees=[]; this.tT=-1e9; this.warm=false; }   /* a new world or new plants: start again */
+    const eye=G.eye||[P.tx||0,10,P.tz||0], mv=Math.hypot(eye[0]-this.tEye[0],eye[1]-this.tEye[1],eye[2]-this.tEye[2]);
+    const W=typeof Wind!=='undefined'?Wind.now:{x:1,z:0,speed:0,gust:1}, K=P.leafWindK??.25, ws=W.speed*K, se=this.season(), fl=P.leafFlutter??1;
+    if(G.time-this.tT>2||(G.time-this.tT>.5&&mv>3)){ this.tT=G.time; this.tEye=eye.slice(); const up=Math.min((P.leafRange??35)*.7,ws*8);   /* the trees upwind of the camera: their leaves blow past it */
+      this.gather(P,[eye[0]-W.x*up,eye[1],eye[2]-W.z*up],eye); }
+    const gf=(.6+.4*Math.min(2.5,ws/2))*(1+(P.leafGust??1)*6*Math.max(0,W.gust-1)); this.rate=this.tw*A[0]*se.f*gf;
+    if(this.trees.length&&!this.warm){ this.warm=true; const fall=6, rest=P.leafRest??14, nr=Math.min(A[1]*.6,Math.round(this.rate*rest*.8)), nf=Math.min(A[1]*.3,Math.round(this.rate*fall));   /* as if it had been going on: some already down, some on the way */
+      for(let k=0;k<nr;k++){ const t=this.pick(), i=this.spawn(t,P,0), o=i*GE_FLEAF_F, dr=ws*this.rnd()*t.h*.5/1.4; this.D[o]+=W.x*dr; this.D[o+2]+=W.z*dr; this.land(i,0); this.D[o+16]=this.rnd()*this.D[o+18]; }   /* resting where the wind took them */ for(let k=0;k<nf;k++){ const t=this.pick(); this.spawn(t,P,0,t.y+t.h*this.rnd()*.9+.3); } }
+    if(this.trees.length){ this.acc+=this.rate*dt; while(this.acc>=1){ this.acc-=1; if(this.n<A[1]) this.spawn(this.pick(),P,0); } } else this.acc=0;
+    const D=this.D, n0=this.n, R2=Math.pow((P.leafRange??35)*1.8,2), sx=-W.z, sz=W.x, tm=G.time, lift=P.leafLift!==false&&ws>3.5&&W.gust>1.05, lp=dt*.12*(W.gust-1)*Math.min(3,ws/3.5);
+    for(let i=0;i<this.n;i++){ const o=i*GE_FLEAF_F; let dead=false; const st=D[o+15];
+      if(st===0){ const gy=this.G.hAt(D[o],D[o+2]), agl=D[o+1]-gy, sh=.35+.65*Math.min(1,Math.max(0,agl/8)), ph=D[o+14];
+        const ax=W.x*ws*sh+Math.sin(tm*.7+ph*3)*.45*(.3+ws*.15), az=W.z*ws*sh+Math.cos(tm*.9+ph*5)*.45*(.3+ws*.15), kd=Math.min(1,dt*1.2);
+        D[o+3]+=(ax-D[o+3])*kd; D[o+5]+=(az-D[o+5])*kd;
+        const qx=D[o+6], qz=D[o+8], ny=Math.abs(1-2*(qx*qx+qz*qz)), vt=-(.8+1.4*(1-ny))*(.85+.3*Math.sin(ph*7))+Math.max(0,W.gust-1)*K*2.5*sh;   /* flat falls slowly, edge-on fast; a gust holds it up */
+        D[o+4]+=(vt-D[o+4])*Math.min(1,dt*2.5);
+        const sw=fl*.9*Math.cos(tm*D[o+19]+ph)*ny;   /* flutter: swings side to side while it lies flat in the air */
+        D[o]+=(D[o+3]+sx*sw)*dt; D[o+1]+=D[o+4]*dt; D[o+2]+=(D[o+5]+sz*sw)*dt;
+        const an=D[o+13]*fl*(1+.25*ws)*dt*.5, s=Math.sin(an), c=Math.cos(an), bx=D[o+10]*s, by=D[o+11]*s, bz=D[o+12]*s, qw=D[o+9], qy=D[o+7];   /* tumbles: q = q * (axis, angle) */
+        let nx=qw*bx+qx*c+qy*bz-qz*by, nY=qw*by-qx*bz+qy*c+qz*bx, nz=qw*bz+qx*by-qy*bx+qz*c, nw=qw*c-qx*bx-qy*by-qz*bz; const ql=1/Math.hypot(nx,nY,nz,nw);
+        D[o+6]=nx*ql; D[o+7]=nY*ql; D[o+8]=nz*ql; D[o+9]=nw*ql;
+        const gr=this.ground(D[o],D[o+2]); if(D[o+1]<=gr.y+.03) this.land(i,0); }
+      else { D[o+16]+=dt; if(st===2){ D[o]+=W.x*ws*.12*dt; D[o+2]+=W.z*ws*.12*dt; const g=this.ground(D[o],D[o+2]); if(!g.water) D[o+15]=1; else D[o+1]=g.y+.01; }   /* afloat: drifts */
+        if(D[o+16]>D[o+18]+1.5) dead=true;
+        else if(lift&&st===1&&this.rnd()<lp){ D[o+15]=0; D[o+4]=1+1.5*this.rnd(); D[o+1]+=.05; this.lifted++; } }   /* a strong gust lifts it again */
+      const dx=D[o]-eye[0], dz=D[o+2]-eye[2]; if(dx*dx+dz*dz>R2) dead=true;
+      if(dead){ const l=(--this.n)*GE_FLEAF_F; if(l!==o){ D.copyWithin(o,l,l+GE_FLEAF_F); this.C.copyWithin(i*3,this.n*3,this.n*3+3); } i--; } }
+    this.ms=this.ms*.9+(performance.now()-t0)*.1; }
+  /* ---------- drawing ---------- */
+  mesh(){ if(this.vao) return; const M=typeof QK_LEAF!=='undefined'?QK_LEAF:{pos:[-.5,0,.25,.5,0,.25,.5,0,-.25,-.5,0,-.25],nor:[0,1,0,0,1,0,0,1,0,0,1,0],uv:[0,0,1,0,1,1,0,1],index:[0,1,2,0,2,3]};
+    this.vao=gl.createVertexArray(); gl.bindVertexArray(this.vao); this.bufs=[]; const add=(d,loc,n)=>{ const b=gl.createBuffer(); this.bufs.push(b); gl.bindBuffer(gl.ARRAY_BUFFER,b); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(d),gl.STATIC_DRAW); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,n,gl.FLOAT,false,0,0); };
+    add(M.pos,0,3); add(M.nor,1,3); add(M.uv,2,2); this.ib=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,this.ib); gl.bufferData(gl.ARRAY_BUFFER,Math.max(1,this.cap)*48,gl.DYNAMIC_DRAW);
+    for(let k=0;k<3;k++){ gl.enableVertexAttribArray(3+k); gl.vertexAttribPointer(3+k,4,gl.FLOAT,false,48,k*16); gl.vertexAttribDivisor(3+k,1); }
+    const ix=gl.createBuffer(); this.bufs.push(ix); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ix); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(M.index),gl.STATIC_DRAW); this.nIdx=M.index.length; gl.bindVertexArray(quadVAO);
+    /* the leaf texture from three.quarks' leave.glb (in the FX Lab library); until it loads (or without the library) a leaf outline is drawn in the shader */
+    this.tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,this.tex); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([120,160,70,255]));
+    if(typeof QK_TEX!=='undefined'&&QK_TEX.leaf){ const im=new Image(); im.onload=()=>{ gl.bindTexture(gl.TEXTURE_2D,this.tex); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,im); gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE); this.texOk=true; }; im.src=QK_TEX.leaf; } }
+  /* the leaves' place, size, turn and colour into the instance buffer (once a frame, before the first draw) */
+  upload(P){ if(this.upF===this.G.frameN) return; this.upF=this.G.frameN; const D=this.D, C=this.C, I=this.I, ls=P.leafSize??.28;
+    for(let i=0;i<this.n;i++){ const o=i*GE_FLEAF_F, u=i*12, st=D[o+15]; let s=D[o+17]*ls; if(st) s*=Math.min(1,Math.max(0,(D[o+18]+1.5-D[o+16])/1.5));   /* resting leaves shrink away at the end */
+      I[u]=D[o]; I[u+1]=D[o+1]; I[u+2]=D[o+2]; I[u+3]=s; I[u+4]=D[o+6]; I[u+5]=D[o+7]; I[u+6]=D[o+8]; I[u+7]=D[o+9]; I[u+8]=C[i*3]; I[u+9]=C[i*3+1]; I[u+10]=C[i*3+2]; I[u+11]=1; }
+    gl.bindBuffer(gl.ARRAY_BUFFER,this.ib); if(this.ibCap!==this.cap){ gl.bufferData(gl.ARRAY_BUFFER,this.I.byteLength,gl.DYNAMIC_DRAW); this.ibCap=this.cap; } gl.bufferSubData(gl.ARRAY_BUFFER,0,I,0,this.n*12); }
+  program(depth){ const G=this.G;
+    if(depth) return G.p.leafD||(G.p.leafD=geProgram(GE_HEAD+`in vec3 vP,vN,vC; in vec2 vUv; uniform sampler2D uLeafTex; uniform float uLeafT; out vec4 o; void main(){ float a=uLeafT>.5?texture(uLeafTex,vUv).a:1.-smoothstep(.85,1.,length((vUv-.5)*vec2(2.,2.))); if(a<.5) discard; o=vec4(0.); }`,GE_FLEAF_VS));
+    return G.p.leaf||(G.p.leaf=geProgram(GE_HEAD+GE_LM_ON+`in vec3 vP,vN,vC; in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uLeafTex; uniform float uLeafT; uniform vec4 uLeafSeas; ${GE_COMMON} ${GE_CEL}
+      void main(){ geLmIn=1.; vec3 alb=vC; float dist=length(vP-uEye);
+        if(uLeafT>.5){ vec4 t=texture(uLeafTex,vUv); if(t.a<mix(.5,.2,smoothstep(8.,40.,dist))) discard; vec3 l=pow(t.rgb,vec3(2.2)); alb*=clamp(dot(l,vec3(.3,.59,.11))/.17,.45,1.7); }   /* the texture's veins and shading over the tree's colour */
+        else { vec2 q=(vUv-.5)*vec2(2.,2.); if(abs(q.y)>(1.-q.x*q.x)*.9||abs(q.x)>.98) discard; }   /* no texture: a leaf outline */
+        if(uLeafSeas.a>0.){ float lm=dot(alb,vec3(.3,.59,.11)); alb=mix(alb,lm*uLeafSeas.rgb,uLeafSeas.a*smoothstep(0.,.2,(alb.g-max(alb.r,alb.b)*.8)/max(alb.g,1e-3))); }   /* the season's tint, as on the plants */
+        vec3 n=normalize(vN); if(!gl_FrontFacing) n=-n; vec3 V=(vP-uEye)/dist; int ci; float sh=geShadow(vP,n,ci), nl=max(dot(n,uSunL),0.)*.7+.3*max(dot(-n,uSunL),0.)+.08;   /* light through the leaf */
+        vec3 c=alb*(uSunC*nl*sh+geSpot(vP,n)+mix(uAmbG,uAmbS,n.y*.5+.5));
+        c+=alb*vec3(1.05,1.2,.6)*uSunC*pow(max(dot(V,uSunL),0.),3.)*(.35+.65*sh)*.8;   /* backlit by the sun */
+        geGB(n,alb);
+        if(uAnime>0.){ vec3 W=geCelWhite(uSunC,uAmbS,uSunL); c=mix(c,geCelBands(c,max(W.r,max(W.g,W.b)),5.),uAnime); }
+        o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`,GE_FLEAF_VS)); }
+  draw(P,U,depth){ if(!this.n||!this.isOn(P)||(depth&&!P.leafShadow)) return; const t0=performance.now(); this.mesh(); this.upload(P);
+    const pr=this.program(depth), seas=typeof WorldRules!=='undefined'&&WorldRules.tint?WorldRules.tint:[1,1,1,0];
+    geUse(pr,{...U,uLeafTex:{tex:this.tex},uLeafT:this.texOk?1:0,uLeafSeas:seas});
+    const cull=gl.isEnabled(gl.CULL_FACE), dm=gl.getParameter(gl.DEPTH_WRITEMASK); if(cull) gl.disable(gl.CULL_FACE); if(!dm) gl.depthMask(true);
+    gl.bindVertexArray(this.vao); gl.drawElementsInstanced(gl.TRIANGLES,this.nIdx,gl.UNSIGNED_SHORT,0,this.n); gl.bindVertexArray(quadVAO);
+    if(cull) gl.enable(gl.CULL_FACE); if(!dm) gl.depthMask(false);
+    if(!depth){ this.calls=1; this.drawMs=this.drawMs*.9+(performance.now()-t0)*.1; } }
+  count(){ let f=0, r=0, w=0; for(let i=0;i<this.n;i++){ const s=this.D[i*GE_FLEAF_F+15]; if(s===0) f++; else if(s===1) r++; else w++; } return {falling:f,resting:r,afloat:w}; }
+  report(){ const P=this.P||{}, c=this.count(); return {amount:P.leaves,leaves:this.n,...c,trees:this.trees.length,perSecond:+this.rate.toFixed(2),season:+this.season().f.toFixed(2),wind:typeof Wind!=='undefined'?+(Wind.now.speed*(P.leafWindK??.25)).toFixed(2):0,
+    emitted:this.emitted,landed:this.landed,liftedByGusts:this.lifted,texture:this.texOk?'three.quarks leaf':'outline',draws:this.calls,triangles:this.n*(this.nIdx||0)/3,cpuMs:+this.ms.toFixed(3),drawMs:+this.drawMs.toFixed(3),shadows:!!P.leafShadow}; }
+  line(){ const P=this.P||{}; if(!this.isOn(P)) return 'falling leaves: off'; const c=this.count();
+    return `falling leaves: ${P.leaves} · ${this.n} leaves (${c.falling} falling, ${c.resting} resting, ${c.afloat} afloat) off ${this.trees.length} trees · ${this.rate.toFixed(1)}/s (season ×${this.season().f.toFixed(1)}) · 1 instanced draw${P.leafShadow?' + shadows':''} · sim ${this.ms.toFixed(2)} ms, draw ${this.drawMs.toFixed(2)} ms (CPU)`; }
+}
+GameEngine.schema['Falling leaves']={ leaves:{v:'Gentle',options:Object.keys(GE_FLEAF_AMT),label:'Falling leaves (Off = the old look)'},
+  leafRange:[35,10,120,1,'Off trees within (m)'], leafSize:[.28,.04,1,.01,'Leaf size (m)'], leafWindK:[.25,0,1.5,.05,'Carried by the wind (\u00d7 global wind)'],
+  leafGust:[1,0,4,.1,'Gusts shake more loose (\u00d7)'], leafAutumn:[5,1,15,.5,'Autumn: how many more (\u00d7)'], leafFlutter:[1,0,3,.05,'Flutter and tumble (\u00d7)'],
+  leafRest:[14,0,120,1,'Rest on the ground (s)'], leafLift:{v:true,label:'Strong gusts lift resting leaves'}, leafShadow:{v:false,label:'Leaves cast shadows'},
+  _note:'After three.quarks\' falling leaves (alpha-test demo): leaves come off the trees near the camera, coloured by the tree and the season, carried by the global wind and its gusts, tumbling, and rest on the ground for a while. One instanced draw.' };
+
+/* =====================================================================
    Predator Engine · props · the props map (props/props_map.js): class PropsMapSystem (PropsMap). v181.
    A painting map like the plant and climate maps: one byte per grid cell for each of four kinds of prop, painted with the terrain editor's brush
    (tools "Paint props: benches / lamps / guard rails / buildings" and "Erase props", added to the v43 editor's tool list). The value is how likely a prop of
@@ -6615,6 +7228,418 @@ const GE_PIECE_HIT={
 };
 Object.assign(GameEngine.schema.Rocks,{ rockPieceHit:{v:true,label:'Smash: pieces collide with each other and the player (off: the ground only)'},
   rockPieceSize:[.45,0,1,.01,'Smash: piece contact size (0 = by volume, 1 = farthest point)'], rockPlayerMass:[80,10,400,1,'Smash: the player\u2019s mass against pieces (kg)'] });
+
+/* =====================================================================
+   Predator Engine · worldgen · the chunk generator for world streaming (worldgen/stream_gen.js). v181.
+   One function, GE_STREAM_GEN(d), builds one chunk of a world bigger than one map: its heights, where its trees and bushes stand and where its rocks lie.
+   It is self-contained (no engine names inside), so the same source runs on a worker thread (job kind 'streamChunk', core/pe_workers.js) and on the main
+   thread (when there are no workers, and for heights asked for before a chunk has loaded): the two give the same numbers bit for bit.
+   The lattice: every chunk lies on the centre map's own grid, cell = S / N, global sample gi at x = ((gi + .5) / N - .5) * S. Chunk k along an axis runs
+   from sample b(k) = k*N - 1 (k >= 1) or k*N (k <= 0) for N cells (the centre's row of chunks, k = 0, has the centre's N - 1 cells), so neighbouring chunks
+   share their border samples and chunk 1 starts on the centre map's last sample. The heights are one continuous function of the global sample (seeded value
+   noise in world metres, shaped per world type), so two chunks always agree on their shared border. Near the centre map the function eases from the centre's
+   own border heights (passed in as its two outer rows on each side) to the open land over a band, so the centre map and its ring meet without a step.
+   Output: H, the heights with a one-sample apron on every side ((nx+3) x (nz+3), world metres, sea level 0), so normals at the border match the neighbour's;
+   T, trees and bushes (x, y, z, turn, size 0-1, set 0 conifer / 1 broadleaf / 2 bush, variant pick 0-1); K, rocks (x, y, z, turn, size 0-1, rule index,
+   variant 0/1, sink 0-1); min and max height and the ms it took.
+   GE_STREAM_GEN.F(d, gi, gj) gives one height on the lattice (the same function), for heights asked for outside the loaded chunks.
+   ===================================================================== */
+const GE_STREAM_GEN=function(d){
+  const N=d.N, S=d.S, s=d.seed|0, st=d.st, D=st.D, cell=S/N, t0=(typeof performance!=='undefined'?performance.now():Date.now());
+  const hs=(i,j,k)=>{ let h=(Math.imul(i|0,374761393)+Math.imul(j|0,668265263)+Math.imul(k|0,1442695041))|0; h=Math.imul(h^(h>>>13),1274126177); h^=h>>>16; return (h>>>0)/4294967296; };
+  const vn=(x,z,k)=>{ const i=Math.floor(x), j=Math.floor(z), fx=x-i, fz=z-j, u=fx*fx*(3-2*fx), v=fz*fz*(3-2*fz), a=hs(i,j,k), b=hs(i+1,j,k), c=hs(i,j+1,k), e=hs(i+1,j+1,k); return a+(b-a)*u+(c-a)*v+(a-b-c+e)*u*v; };
+  const fbm=(x,z,k,o)=>{ let t=0, a=.5, n=0; for(let q=0;q<o;q++){ t+=a*vn(x,z,k+q*31); n+=a; x=x*2.03+17.1; z=z*2.03+5.3; a*=.5; } return t/n; };
+  const ss=(a,b,x)=>{ const t=Math.min(Math.max((x-a)/(b-a),0),1); return t*t*(3-2*t); };
+  const rid=(x,z,k,o)=>1-Math.abs(2*fbm(x,z,k,o)-1);
+  /* the open land as a function of world metres, by world type */
+  const open=(x,z)=>{ const k=st.kind;
+    if(k==='blank') return st.water?-D:0;
+    if(k==='desert'){ const ang=.5+(s%5)*.22, ca=Math.cos(ang), sa=Math.sin(ang), swell=14+9*(fbm(x/700+2,z/700+5,s,4)-.5), wq=(x*ca+z*sa)/S*2+.18*(fbm(x/450+11,z/450+3,s+1,3)-.5);
+      const ph=wq*9+2.5*fbm(x/820+7,z/820+1,s+2,3), f=ph-Math.floor(ph); let dd=f<.78?f/.78:(1-f)/.22; dd=dd*dd*(3-2*dd);
+      const field=ss(.36,.62,fbm(x/600+20,z/600+9,s+3,4)), dune=dd*(4+5*fbm(x/180+1,z/180+4,s+4,3))*field, m=fbm(x/430+7,z/430+3,s+11,4)+.12*fbm(x/130+5,z/130+2,s+12,2)-.06;
+      const t1=ss(.54,.565,m), t2=ss(.62,.635,m), mesa=t1*(26+10*fbm(x/300+4,z/300+6,s+13,2))+t2*13; return Math.max(0,swell+mesa+dune*(1-t1)+(fbm(x/32,z/32,s+9,2)-.5)*.8); }
+    if(k==='valley'){ const r=rid(x/900+3,z/900+8,s+5,4), hl=fbm(x/650+1,z/650+7,s+2,4); return Math.max(0,6+40*Math.max(hl-.38,0)+55*r*r*ss(.45,.7,hl)+(fbm(x/45,z/45,s+9,3)-.5)*3); }
+    /* water worlds: deep sea with islands of their own (archipelago more, swamp low and flat, dead flesh lumpy) */
+    const f=1/(S*1.15), m=fbm(x*f+11.3,z*f+4.7,s+101,4)+.12*(fbm(x/260+3,z/260+9,s+102,3)-.5), thr=k==='arch'?.5:k==='swamp'?.47:.56, t=(m-thr)/(1-thr)*2.4;
+    const bed=(fbm(x/90+2,z/90+6,s+103,3)-.5)*4;
+    if(t<=0) return -D*ss(0,.35,-t)+bed*ss(0,.2,-t);
+    if(k==='swamp') return Math.min(t*20,1)*(1.2+2.2*fbm(x/160+3,z/160+8,s+5,4)+5*ss(.62,.8,fbm(x/420+9,z/420+4,s+6,4)));
+    if(k==='flesh'){ const b=fbm(x/120+5,z/120+3,s+7,4), v1=Math.pow(rid(x/260+11,z/260+7,s+3,4),9); return Math.min(t*12,1)*(3+26*b*b+5*v1)+t*4; }
+    const r=rid(x/480+3,z/480+1,s+5,5);
+    return t*11+Math.pow(t,1.3)*(14+55*r*r)+(fbm(x/40,z/40,s+9,3)-.5)*3*Math.min(t*4,1); };
+  /* the centre map's border heights: the outer two rows on each side (t = row 0, b = row N-1, l = column 0, r = column N-1; *1 = one in) */
+  const E=d.E, cH=(gi,gj)=>{ if(!E) return st.water?-D:0; if(gj===0) return E.t0[gi]; if(gj===N-1) return E.b0[gi]; if(gi===0) return E.l0[gj]; if(gi===N-1) return E.r0[gj];
+    if(gj===1) return E.t1[gi]; if(gj===N-2) return E.b1[gi]; if(gi===1) return E.l1[gj]; return E.r1[gj]; };
+  const band=S*.3;
+  const F=(gi,gj)=>{ if(gi>=0&&gi<N&&gj>=0&&gj<N) return cH(gi,gj);   /* inside the centre map (only the apron reaches it): its own heights */
+    const x=((gi+.5)/N-.5)*S, z=((gj+.5)/N-.5)*S, ci=Math.min(Math.max(gi,0),N-1), cj=Math.min(Math.max(gj,0),N-1), ox=(gi-ci)*cell, oz=(gj-cj)*cell, dist=Math.hypot(ox,oz), w=ss(0,band,dist), o0=open(x,z), o=st.water?o0:Math.max(0,o0);
+    return w>=1?o:cH(ci,cj)*(1-w)+o*w; };
+  if(d.one) return F(d.gi,d.gj);
+  /* the work as a generator that pauses after every row: a worker runs it straight through, the main thread a few ms a frame */
+  const job=function*(){
+  const cx=d.cx, cz=d.cz, b=q=>q>=1?q*N-1:q*N, bx=b(cx), bz=b(cz), nx=cx===0?N-1:N, nz=cz===0?N-1:N, W=nx+3, Hn=nz+3, H=new Float32Array(W*Hn); let mn=1e9, mx=-1e9;
+  for(let j=0;j<Hn;j++){ for(let i=0;i<W;i++){ const h=F(bx-1+i,bz-1+j); H[j*W+i]=h; if(i>0&&j>0&&i<W-1&&j<Hn-1){ if(h<mn) mn=h; if(h>mx) mx=h; } } yield 0; }
+  const x0=((bx+.5)/N-.5)*S, z0=((bz+.5)/N-.5)*S, x1=x0+nx*cell, z1=z0+nz*cell;
+  /* height and slope on the chunk (bilinear, as the mesh and GameEngine.hAt read it) */
+  const hAt=(x,z)=>{ const u=Math.min(Math.max((x-x0)/cell,0),nx-1e-4), v=Math.min(Math.max((z-z0)/cell,0),nz-1e-4), i=Math.floor(u), j=Math.floor(v), fx=u-i, fz=v-j, o=(j+1)*W+i+1, a=H[o], bb=H[o+1], c=H[o+W], e=H[o+W+1]; return a+(bb-a)*fx+(c-a)*fz+(a-bb-c+e)*fx*fz; };
+  const slope=(x,z)=>{ const a=hAt(x+cell,z)-hAt(x-cell,z), c=hAt(x,z+cell)-hAt(x,z-cell); return 1-1/Math.sqrt(1+(a*a+c*c)/(4*cell*cell)); };
+  /* trees and bushes: a jittered grid in world metres (a point belongs to the chunk its position falls in, so borders neither double nor miss) */
+  const T=[], tk=st.tree*d.plants, sp=Math.max(5,10/Math.sqrt(Math.max(tk,.02)));
+  if(tk>0) for(let cj=Math.floor(z0/sp);cj<=Math.floor(z1/sp);cj++){ yield 0; for(let ci=Math.floor(x0/sp);ci<=Math.floor(x1/sp);ci++){ const x=(ci+hs(ci,cj,s+201))*sp, z=(cj+hs(ci,cj,s+202))*sp;
+    if(x<x0||x>=x1||z<z0||z>=z1) continue; const y=hAt(x,z); if(y<st.beachH+1.2||y>st.treeH) continue; const sl=slope(x,z); if(sl>.42) continue;
+    const forest=ss(.36,.62,fbm(x/350+4,z/350+9,s+7,3)), p=Math.min(1,(.08+.92*forest)*Math.min(tk,1.6)*(1-sl*1.6)); if(hs(ci,cj,s+203)>p) continue;
+    const r=hs(ci,cj,s+204), set=y>st.coniferH?(r<.85?0:2):(r<st.broadK?1:r<st.broadK+.12?0:2);
+    T.push(x,y,z,hs(ci,cj,s+205)*6.2832,hs(ci,cj,s+206),set,hs(ci,cj,s+207)); } }
+  /* rocks: the rock system's own rules (height above the sea as a share of the world's highest point, slope, how common, size) on its own jittered grid */
+  const K=[], R=d.rules||[], ra=d.rocks, step=ra>0?Math.max(4,S/(42*Math.sqrt(Math.max(ra,.05)))):0, hmax=Math.max(d.hmax||1,1), rs=(d.rockSeed|0)*131;
+  if(step&&R.length) for(let gz=Math.floor(z0/step);gz<=Math.floor(z1/step);gz++){ yield 0; for(let gx=Math.floor(x0/step);gx<=Math.floor(x1/step);gx++){
+    const x=(gx+hs(gx,gz,rs+1))*step, z=(gz+hs(gx,gz,rs+2))*step; if(x<x0||x>=x1||z<z0||z>=z1) continue; const y=hAt(x,z); if(y<.15) continue;
+    const hf=y/hmax, sl=slope(x,z); let tw=0; const ok=[]; for(let q=0;q<R.length;q++){ const u=R[q]; if(hf>=u.h0&&hf<=u.h1&&sl>=u.s0&&sl<=u.s1){ tw+=u.w*u.n; ok.push(q,tw); } } if(!ok.length) continue;
+    const pk=hs(gx,gz,rs+3)*tw; let q=ok[0]; for(let m=0;m<ok.length;m+=2) if(ok[m+1]>=pk){ q=ok[m]; break; } if(hs(gx,gz,rs+4)>Math.min(1,.55*R[q].w+.1)) continue;
+    K.push(x,y,z,hs(gx,gz,rs+6)*6.2832,hs(gx,gz,rs+5),q,hs(gx,gz,rs+8)<.5?0:1,hs(gx,gz,rs+7)); } }
+  return {cx,cz,nx,nz,x0,z0,H,T:new Float32Array(T),K:new Float32Array(K),mn,mx,ms:(typeof performance!=='undefined'?performance.now():Date.now())-t0}; };
+  if(d.iter) return job();
+  const it=job(); let r=it.next(); while(!r.done) r=it.next(); return r.value; };
+/* one height on the lattice, for a place no loaded chunk covers yet (the same function the chunks are built from) */
+GE_STREAM_GEN.F=(d,gi,gj)=>GE_STREAM_GEN({...d,one:true,gi,gj});
+/* the world type's shape for the generator, from the settings */
+function geStreamStyle(P){ const wi=GE_WORLDS.indexOf(P.world), kind=['isl','valley','arch','blank','isl','desert','swamp','flesh'][wi<0?0:wi]||'isl', water=!!P.baseWater;
+  const T={isl:[1,.7,45],valley:[1.1,.75,60],arch:[1,.7,40],blank:[0,.7,40],desert:[.06,0,999],swamp:[.9,.8,999],flesh:[.25,.3,999]}[kind];
+  return {kind,water,D:P.oceanDepth??32,beachH:P.beachH??4.5,tree:T[0],broadK:T[1],coniferH:T[2],treeH:Math.max(40,(P.snowH??95)*.95)}; }
+
+/* =====================================================================
+   Predator Engine · terrain · world streaming (terrain/stream.js): class WorldStreamSystem (WorldStream). v181.
+   Worlds bigger than one map. Setting "World size" (group World streaming): Single map (default: the world exactly as before, this system does nothing),
+   3 x 3, 5 x 5 or 7 x 7 chunks, or Endless. The centre chunk is today's map, built and drawn by every system as before; the chunks round it come from the
+   chunk generator (worldgen/stream_gen.js): deterministic from the seed and the chunk's coordinates, on the centre map's own grid, continuous across
+   borders (the same height function everywhere) and eased into the centre map's own border, so nothing steps or cracks where two chunks meet.
+   Each frame (one update step): the chunks within "Chunks loaded round the player" of the player's chunk (the camera's when there is no player) are asked
+   for, nearest first; each is taken from the world cache (worldgen/world_cache.js, chunk part: memory, and disk when the cache is Memory + disk) or built
+   on a worker thread (job 'streamChunk'), at most two at a time; a finished chunk is put on the GPU at most one a frame, so loading never stalls a frame
+   for long. Chunks more than one ring past that are unloaded (their GPU data freed; the built data stays in the cache, so walking back is quick).
+   Height everywhere: GameEngine.hAt reads the loaded chunk under a point outside the centre map (or works the height out from the generator if that chunk
+   has not loaded yet), so the physics, the cameras, the player, shots, footsteps and anything else that asks hAt get the right ground on every chunk.
+   Rocks on the chunks collide (each chunk keeps its own 24 m collision grid; one of GE_COLLIDERS). The player and the fly camera may go as far as the world reaches.
+   Drawing (terrain/stream_render.js): the chunks' ground, their rocks and their trees and bushes, in the world pass and in the sun's shadow cascades.
+   Precision: the engine is a chart of a planet centred on the island (positions are absolute, the planet bends what is far off), so Endless has a
+   radius limit (setting; the default keeps positions within 16 km, where 32-bit floats still hold millimetres). See the Report for what stays centre-only.
+   Commands: stream (report), streamseams (checks every shared border), streamgo cx cz (puts the player or the camera in a chunk). GE.stream(), GE.streamSeams().
+   ===================================================================== */
+const GE_STREAM_GRIDS=['Single map (as before)','3 x 3 chunks','5 x 5 chunks','7 x 7 chunks','Endless (ring round the player)'], GE_STREAM_GENV=1;
+/* the systems that read the map and only know the centre chunk (listed in the Report) */
+const GE_STREAM_CENTRE_ONLY=['water simulation (lakes, rivers, falls, swash; the open sea past the map is the planet\'s sea)','erosion and relief bake','climate and biome maps (chunks take the centre\'s commonest ground per height band)',
+  'roads and bridges','nav grid','props and the props map','ground plants (grass, flowers) and sea plants','ground state (wetness, snow)','holes and caves','destructible ground and terrain editing','light map, horizon map, probes','footprints','groundcover culling buckets'];
+class WorldStreamSystem extends PESystem { static key='worldStream'; static needs=[];
+  constructor(){ super('terrain.stream',{label:'World streaming: terrain chunks load and unload round the player',file:'terrain/stream.js, terrain/stream_render.js, worldgen/stream_gen.js',groups:['World streaming']});
+    this.on=false; this.chunks=new Map(); this.data=new Map(); this.flight=new Map(); this.ready=[]; this.sig=''; this.eSig=''; this.eT=0; this.hx=0; this.half=0; this.pc=[0,0];
+    this.colN=0; this.rockList=[]; this.st={loads:0,unloads:0,gen:[],up:[],upMax:0,hits:0,misses:0,disk:0,sync:0,hitch:0,frameMax:0,errors:0,lastErr:''}; this.dirtySet=true; this.diskTried=new Set(); this.slice=null; }
+  isOn(P){ return GE_STREAM_GRIDS.indexOf(P.worldGrid)>0; }
+  init(R){ this.R=R; const S=this, G=this.G=R.engine;
+    if(typeof Workers!=='undefined') Workers.define('streamChunk',GE_STREAM_GEN.toString());
+    /* heights outside the centre map come from the chunks */
+    const gen=G.generate; G.generate=function(P){ const r=gen.apply(this,arguments); S.wP={world:P.world,seed:P.seed,oceanDepth:P.oceanDepth,baseWater:!!this.baseWater}; return r; };   /* the world the centre map was built from */
+    const base=GameEngine.hAt; GameEngine.hAt=function(x,z){ if(S.on){ const e=S.hx; if(x<-e||x>e||z<-e||z>e) return S.hAt(x,z); } return base.call(this,x,z); };
+    if(typeof GE_COLLIDERS!=='undefined') GE_COLLIDERS.push(()=>S.on?S:null);
+    Predator.step(this.name,'chunks loaded and unloaded round the player',(dt,t,P)=>S.update(dt,P),66);
+    GameEngine.passStream=function(X){ S.draw(X); };
+    Predator.pass({fn:'passStream',sys:this.name,label:'streamed chunks (ground, rocks, trees)',reads:'P geoOn fin U VP eye g stride',makes:'',at:100.5});
+    const prev=G.propsDraw; G.propsDraw=function(P,U,depth){ if(prev) prev.call(this,P,U,depth); if(depth) S.drawDepth(P,U); };   /* the sun's cascades call propsDraw for every caster set */
+    R.commands.on('stream',()=>this.report(),'stream: world streaming: chunks loaded, in flight, load times, memory, cache');
+    R.commands.on('streamseams',()=>this.seams(),'streamseams: compare the heights on every border two loaded chunks (or a chunk and the centre map) share');
+    R.commands.on('streamgo',(cx,cz)=>this.go(+cx||0,+cz||0),'streamgo cx cz: put the player (or the camera) in the middle of chunk cx, cz');
+    if(typeof GE!=='undefined'){ GE.stream=()=>this.report(); GE.streamSeams=()=>this.seams(); GE.streamGo=(a,b)=>this.go(a,b); } }
+  /* ---------- the chunk lattice ---------- */
+  b(k){ return k>=1?k*GE_N-1:k*GE_N; }
+  n(k){ return k===0?GE_N-1:GE_N; }
+  kOfCell(g){ const N=GE_N; return g>=N-1?Math.floor((g+1)/N):g<0?Math.floor(g/N):0; }   /* the chunk a cell (g .. g+1) belongs to */
+  kOf(x){ return this.kOfCell(Math.floor((x/this.G.S+.5)*GE_N-.5)); }
+  inGrid(cx,cz){ return Math.max(Math.abs(cx),Math.abs(cz))<=this.half; }
+  key(cx,cz){ return cx+','+cz; }
+  /* the height at x, z outside the centre map: the loaded chunk under it, bilinear (as the mesh), or the generator's own numbers */
+  hAt(x,z){ const N=GE_N, S=this.G.S, u=(x/S+.5)*N-.5, v=(z/S+.5)*N-.5, gi=Math.floor(u), gj=Math.floor(v), fx=u-gi, fz=v-gj, cx=this.kOfCell(gi), cz=this.kOfCell(gj);
+    const c=this.chunks.get(this.key(cx,cz)); let a,b,d,e;
+    if(c&&c.H){ const W=c.nx+3, i=gi-this.b(cx)+1, j=gj-this.b(cz)+1, o=j*W+i, H=c.H; a=H[o]; b=H[o+1]; d=H[o+W]; e=H[o+W+1]; }
+    else { const B=this.genBase(); a=GE_STREAM_GEN.F(B,gi,gj); b=GE_STREAM_GEN.F(B,gi+1,gj); d=GE_STREAM_GEN.F(B,gi,gj+1); e=GE_STREAM_GEN.F(B,gi+1,gj+1); this.st.sync++; }
+    return a+(b-a)*fx+(d-a)*fz+(a-b-d+e)*fx*fz; }
+  /* ---------- what the generator needs ---------- */
+  edges(){ const N=GE_N, H=this.G.HW, row=j=>H.slice(j*N,j*N+N), col=i=>{ const o=new Float32Array(N); for(let j=0;j<N;j++) o[j]=H[j*N+i]; return o; };
+    return {t0:row(0),t1:row(1),b0:row(N-1),b1:row(N-2),l0:col(0),l1:col(1),r0:col(N-1),r1:col(N-2)}; }
+  genBase(){ if(!this.base){ const P=this.WP||this.P; this.base={N:GE_N,S:this.G.S,seed:P.seed|0,st:geStreamStyle(P),E:this.E}; } return this.base; }
+  rules(P){ if(P.rocks===false||typeof GE_ROCK_MIX==='undefined') return []; const mix=GE_ROCK_MIX[P.rockMix]||GE_ROCK_MIX['Natural mix'];
+    return [...new Set(mix)].filter(k=>GE_ROCK_RULE[k]).map(k=>{ const r=GE_ROCK_RULE[k]; return {k,h0:r.h[0],h1:r.h[1],s0:r.s[0],s1:r.s[1],w:r.w,n:mix.filter(m=>m===k).length,sz0:r.sz[0],sz1:r.sz[1]}; }); }
+  job(cx,cz){ const P=this.P, B=this.genBase(); return {...B,E:Math.max(Math.abs(cx),Math.abs(cz))<=1?this.E:null,cx,cz,plants:(P.plants===false?0:(P.streamPlants??1)*(P.plantDensity??1)),rocks:(P.rocks===false?0:(P.streamRocks??1)*(P.rockAmount??1)),rules:this.rulesNow,hmax:this.hmax,rockSeed:P.rockSeed??1}; }
+  ckey(cx,cz){ return 'sc|'+GE_STREAM_GENV+'|'+this.sig+'|'+(Math.max(Math.abs(cx),Math.abs(cz))<=1?this.eSig:'-')+'|'+cx+','+cz; }
+  /* ---------- each frame ---------- */
+  update(dt,P){ const G=this.G, t0=performance.now(); this.P=P; const gi=GE_STREAM_GRIDS.indexOf(P.worldGrid);
+    if(gi<=0||!G.HW){ if(this.on) this.clearAll(); this.on=false; G.streamLim=0; return; }
+    if(G.genJob) return;   /* a world is being built: keep what is loaded until it is done */
+    /* the world the centre map was built from (a world, seed or depth set but not built yet does not count until it is) */
+    if(!this.wP) this.wP={world:P.world,seed:P.seed,oceanDepth:P.oceanDepth,baseWater:!!G.baseWater};
+    const WP=this.WP={...P,...this.wP};
+    const sig=[WP.seed,WP.world,G.S,WP.oceanDepth,WP.baseWater?1:0,P.beachH,P.snowH,P.plants===false?0:(P.streamPlants??1)*(P.plantDensity??1),P.rocks===false?0:(P.streamRocks??1)*(P.rockAmount??1),P.rockMix,P.rockSeed,G.genN].join('|');
+    if(sig!==this.sig){ this.clearAll(); this.sig=sig; this.base=null; this.eSig=''; this.mats(WP); this.rulesNow=this.rules(P); let hm=1; for(let i=0;i<G.HW.length;i++) if(G.HW[i]>hm) hm=G.HW[i]; this.hmax=hm; }
+    if(!this.eSig||G.time-this.eT>.5){ this.eT=G.time; const E=this.edges(), WC=typeof WorldCache!=='undefined'?WorldCache:null, h=WC?['t0','b0','l0','r0','t1','b1','l1','r1'].map(k=>WC.hash(E[k])).join(''):String(Math.random());
+      if(h!==this.eSig){ if(this.eSig){ for(const [k,c] of this.chunks) if(Math.max(Math.abs(c.cx),Math.abs(c.cz))<=1){ this.free(c); this.chunks.delete(k); this.dirtySet=true; } this.ready=this.ready.filter(r=>Math.max(Math.abs(r.cx),Math.abs(r.cz))>1); }
+        this.eSig=h; this.E=E; this.base=null; } }
+    const ph=this.st.ph||(this.st.ph={}), mark=(k,t)=>{ const d=performance.now()-t; if(d>(ph[k]||0)) ph[k]=+d.toFixed(2); return performance.now(); }; let tp=mark('setup',t0);
+    this.on=true; const S=G.S; this.hx=S/2-S/GE_N/2; this.half=gi===4?Math.max(2,Math.round(P.streamMaxR??16)):gi; G.streamLim=(this.half+.45);
+    /* where the player is */
+    const Y=G.ply, mi=GE_CAM.indexOf(P.camMode), f=Y&&Y.on?Y.pos:(mi===0?[P.tx||0,0,P.tz||0]:(G.eye||[0,0,0])), pcx=this.kOf(f[0]), pcz=this.kOf(f[2]); this.pc=[pcx,pcz]; this.focus=f;
+    const ring=Math.max(1,Math.round(P.streamRing??1)), want=[];
+    for(let dz=-ring;dz<=ring;dz++) for(let dx=-ring;dx<=ring;dx++){ const cx=pcx+dx, cz=pcz+dz; if((cx||cz)&&this.inGrid(cx,cz)) want.push([cx,cz,dx*dx+dz*dz]); }
+    want.sort((a,b)=>a[2]-b[2]);
+    /* unload what is well behind */
+    for(const [k,c] of this.chunks) if(Math.max(Math.abs(c.cx-pcx),Math.abs(c.cz-pcz))>ring+1||!this.inGrid(c.cx,c.cz)){ this.free(c); this.chunks.delete(k); this.st.unloads++; this.dirtySet=true; }
+    /* ask for what is missing: the cache first; then an idle worker thread (at most two chunks out at once); when every worker is busy with other jobs
+       (or there are none), one chunk at a time is built here a few ms a frame (setting "main-thread budget"), so loading never stalls a frame */
+    const W=typeof Workers!=='undefined'&&P.streamWorker!==false&&Workers.ok()?Workers:null, idle=()=>W&&(!W.ws.length||(W.ws.some(w=>!w.busy)&&!W.q.length));
+    for(const [cx,cz] of want){ const k=this.key(cx,cz); if(this.chunks.has(k)||this.flight.has(k)||this.ready.some(r=>r.k===k)||(this.slice&&this.slice.k===k)) continue;
+      const ck=this.ckey(cx,cz), WC=typeof WorldCache!=='undefined'?WorldCache:null, hit=WC&&WC.chunkGet?WC.chunkGet(ck,P):null;
+      if(hit){ this.st.hits++; this.ready.push({k,ck,cx,cz,res:hit,t:performance.now(),gen:0,from:'cache'}); continue; }
+      if(WC&&WC.chunkDisk&&WC.diskOn(P)&&!this.diskTried.has(ck)){ this.diskTried.add(ck); this.flight.set(k,performance.now()); WC.chunkDisk(ck,P).then(e=>{ this.flight.delete(k); if(e){ this.st.disk++; this.ready.push({k,ck,cx,cz,res:e,t:performance.now(),gen:0,from:'disk'}); } }); continue; }
+      const sg=this.sig, tq=performance.now();
+      if(this.flight.size<2&&idle()){ this.flight.set(k,tq); W.run('streamChunk',this.job(cx,cz)).then(res=>{ this.flight.delete(k); if(sg!==this.sig) return; this.st.misses++; this.ready.push({k,ck,cx,cz,res,t:tq,gen:res.ms,from:'worker'}); },e=>{ this.flight.delete(k); this.st.errors++; this.st.lastErr=String(e&&e.message||e); }); continue; }
+      if(!this.slice) this.slice={k,ck,cx,cz,t:tq,ms:0,it:GE_STREAM_GEN({...this.job(cx,cz),iter:true}),sig:sg};
+      break; }
+    tp=mark('ask',tp);
+    /* the chunk being built here: a slice of it this frame */
+    const L=this.slice; if(L){ if(L.sig!==this.sig) this.slice=null; else { const t1=performance.now(), bud=Math.max(.5,P.streamBudget??3); let r=L.it.next(); while(!r.done&&performance.now()-t1<bud) r=L.it.next(); L.ms+=performance.now()-t1;
+        if(r.done){ this.slice=null; this.st.misses++; this.st.slices=(this.st.slices||0)+1; r.value.ms=L.ms; this.ready.push({k:L.k,ck:L.ck,cx:L.cx,cz:L.cz,res:r.value,t:L.t,gen:L.ms,from:'main thread, '+bud+' ms a frame'}); } } }
+    tp=mark('slice',tp);
+    /* one finished chunk onto the GPU this frame (the nearest first) */
+    if(this.ready.length){ this.ready.sort((a,b)=>((a.cx-pcx)**2+(a.cz-pcz)**2)-((b.cx-pcx)**2+(b.cz-pcz)**2)); const r=this.ready.shift();
+      if(this.inGrid(r.cx,r.cz)&&Math.max(Math.abs(r.cx-pcx),Math.abs(r.cz-pcz))<=ring+1&&!this.chunks.has(r.k)){ const tu=performance.now(); const c=this.load(r.res,P); this.chunks.set(r.k,c); c.from=r.from;
+        if(r.from==='worker'||r.from.startsWith('main thread')){ const WC=typeof WorldCache!=='undefined'?WorldCache:null; if(WC&&WC.chunkPut) WC.chunkPut(r.ck,r.res,P); }
+        const up=performance.now()-tu; c.upMs=up; c.genMs=r.gen; c.waitMs=tu-r.t; this.st.loads++; this.st.up.push(up); if(r.gen) this.st.gen.push(r.gen); if(this.st.up.length>64) this.st.up.shift(); if(this.st.gen.length>64) this.st.gen.shift(); this.st.upMax=Math.max(this.st.upMax,up); this.dirtySet=true; } }
+    tp=mark('upload',tp); if(this.dirtySet){ this.dirtySet=false; this.rebuildSet(P); } tp=mark('rocks',tp);
+    const ms=performance.now()-t0; this.st.frameMax=Math.max(this.st.frameMax,ms); if(ms>8) this.st.hitch++; }
+  /* a built chunk: its arrays kept for hAt and the instance lists, its heights on the GPU (stream_render.js) */
+  load(res,P){ const c={cx:res.cx,cz:res.cz,nx:res.nx,nz:res.nz,x0:res.x0,z0:res.z0,H:res.H,T:res.T,K:res.K,mn:res.mn,mx:res.mx}; c.cell=this.G.S/GE_N; c.x1=c.x0+c.nx*c.cell; c.z1=c.z0+c.nz*c.cell; this.upload(c); return c; }
+  clearAll(){ for(const c of this.chunks.values()) this.free(c); this.chunks.clear(); this.ready=[]; this.flight.clear(); this.slice=null; this.dirtySet=true; this.colN=0; this.rockList=[]; this.instFree&&this.instFree(); }
+  /* the rocks on the loaded chunks: the collision list (and the instance list, stream_render.js) */
+  rebuildSet(P){ this.instRocks&&this.instRocks(P); let n=0; for(const c of this.chunks.values()) n+=c.rockN||0; this.colN=n; this.rockList=null; this.plantsDirty=true; }
+  /* one of GE_COLLIDERS: push a sphere out of the chunks' rocks (the same ellipsoid as the centre's rocks), through each chunk's own grid */
+  collideSphere(x,y,z,rad,N){ if(!this.colN) return 0; let best=0; const seen=this.seen||(this.seen=new Set()); seen.clear();
+    const ka=this.kOf(x-rad), kb=this.kOf(x+rad), za=this.kOf(z-rad), zb=this.kOf(z+rad);
+    for(let cz=za;cz<=zb;cz++) for(let cx=ka;cx<=kb;cx++){ const c=this.chunks.get(this.key(cx,cz)); if(!c||!c.rgrid) continue;
+      for(let gz=Math.floor((z-rad)/24);gz<=Math.floor((z+rad)/24);gz++) for(let gx=Math.floor((x-rad)/24);gx<=Math.floor((x+rad)/24);gx++){ const L=c.rgrid.get(gx*65536+gz); if(!L) continue;
+        for(const r of L){ if(seen.has(r)) continue; seen.add(r); const ex=(x-r.x)/r.hr, ey=(y-r.cy)/r.vr, ez=(z-r.z)/r.hr, l=Math.hypot(ex,ey,ez)||1e-6, d=(l-1)*Math.min(r.hr,r.vr)-rad; if(d>=0||-d<=best) continue;
+          let nx=ex/r.hr, ny=ey/r.vr, nz=ez/r.hr; const nl=Math.hypot(nx,ny,nz)||1; best=-d; N[0]=nx/nl; N[1]=ny/nl; N[2]=nz/nl; } } }
+    return best; }
+  /* the centre map's commonest ground per height band, so the chunks wear the same ground as the island (sea bed, shore, low, high, steep) */
+  mats(P){ const G=this.G, N=GE_N, ID=G.ID, H=G.HW, bh=P.beachH??4.5, st=geStreamStyle(P), cell=G.S/N, cnt=[0,1,2,3,4].map(()=>new Float32Array(GE_NL)), def=[7,1,2,st.kind==='desert'?14:3,4];
+    if(ID&&H) for(let j=1;j<N-1;j++) for(let i=1;i<N-1;i++){ const c=j*N+i, m=ID[c]; if(!m||m>=19&&m<=23) continue; const y=H[c], gx=(H[c+1]-H[c-1])/(2*cell), gz=(H[c+N]-H[c-N])/(2*cell), sl=1-1/Math.sqrt(1+gx*gx+gz*gz);
+      const bnd=sl>(P.rockSlope??.36)?4:y<-.5?0:y<bh+1?1:y<st.coniferH?2:3; cnt[bnd][m]++; }
+    this.ids5=cnt.map((a,q)=>{ let best=def[q], bv=0; for(let m=1;m<GE_NL;m++) if(a[m]>bv){ bv=a[m]; best=m; } return bv>20?best:def[q]; }); }
+  /* ---------- tools for testing ---------- */
+  go(cx,cz){ const G=this.G, P=state.game_engine.fx, N=GE_N, S=G.S, cell=S/N, b=this.b(cx), bz=this.b(cz), x=((b+.5)/N-.5)*S+this.n(cx)*cell/2, z=((bz+.5)/N-.5)*S+this.n(cz)*cell/2, y=G.hAt(x,z);
+    const Y=G.ply; if(Y&&Y.on){ Y.pos=[x,Math.max(y,0)+1.5,z]; Y.vel=[0,0,0]; } else { P.tx=x; P.tz=z; } return {chunk:[cx,cz],at:[+x.toFixed(1),+y.toFixed(1),+z.toFixed(1)],player:!!(Y&&Y.on)}; }
+  /* every border two loaded chunks share (and each chunk's border with the centre map): the largest difference in height */
+  seams(){ const out={pairs:0,samples:0,maxDiff:0,centreEdges:0,centreMax:0,worst:null}, N=GE_N, HW=this.G.HW;
+    const at=(c,i,j)=>c.H[(j+1)*(c.nx+3)+i+1];
+    for(const c of this.chunks.values()){ for(const [dx,dz] of [[1,0],[0,1]]){ const o=this.chunks.get(this.key(c.cx+dx,c.cz+dz)); if(!o) continue; out.pairs++;
+        const n=dx?c.nz:c.nx; for(let k=0;k<=n;k++){ const a=dx?at(c,c.nx,k):at(c,k,c.nz), b=dx?at(o,0,k):at(o,k,0), d=Math.abs(a-b); out.samples++; if(d>out.maxDiff){ out.maxDiff=d; out.worst=[c.cx,c.cz,dx,dz,k]; } } }
+      /* against the centre map: the chunk's samples that lie on the centre's border */
+      for(let j=0;j<=c.nz;j++) for(let i=0;i<=c.nx;i++){ const gi=this.b(c.cx)+i, gj=this.b(c.cz)+j; if(gi<0||gj<0||gi>N-1||gj>N-1) continue; const d=Math.abs(at(c,i,j)-HW[gj*N+gi]); out.centreEdges++; out.centreMax=Math.max(out.centreMax,d); } }
+    out.maxDiff=+out.maxDiff.toFixed(6); out.centreMax=+out.centreMax.toFixed(6); return out; }
+  report(){ const avg=a=>a.length?Math.round(a.reduce((x,y)=>x+y,0)/a.length*10)/10:0, s=this.st; let cpu=0, gpu=0, trees=0, rocks=0;
+    for(const c of this.chunks.values()){ cpu+=c.H.byteLength+c.T.byteLength+c.K.byteLength; gpu+=c.H.byteLength; trees+=c.T.length/7; rocks+=c.K.length/8; }
+    gpu+=this.gpuInstBytes||0; const WC=typeof WorldCache!=='undefined'&&WorldCache.chunkStat?WorldCache.chunkStat():null;
+    return {on:this.on,grid:this.on?state.game_engine.fx.worldGrid:GE_STREAM_GRIDS[0],playerChunk:this.pc,loaded:this.chunks.size,chunks:[...this.chunks.values()].map(c=>({c:[c.cx,c.cz],from:c.from,genMs:Math.round(c.genMs||0),uploadMs:+(c.upMs||0).toFixed(2),waitMs:Math.round(c.waitMs||0),lod:c.stride||0})),
+      inFlight:this.flight.size,buildingHere:this.slice?this.slice.k:null,slicedBuilds:s.slices||0,waiting:this.ready.length,loads:s.loads,unloads:s.unloads,genMsAvg:avg(s.gen),uploadMsAvg:avg(s.up),uploadMsMax:+s.upMax.toFixed(2),stepMsMax:+s.frameMax.toFixed(2),stepPhasesMaxMs:s.ph,framesOver8ms:s.hitch,treeSortMsMax:+(s.plantMs||0).toFixed(2),treeSortMsLast:+(s.plantLast||0).toFixed(2),
+      cache:{hits:s.hits,misses:s.misses,disk:s.disk,...(WC||{})},syncHeights:s.sync,trees,rocks,rocksCollidable:this.colN,draws:this.draws||0,tris:this.tris||0,cpuMB:+(cpu/1048576).toFixed(2),gpuMB:+(gpu/1048576).toFixed(2),errors:s.errors,lastErr:s.lastErr||undefined,
+      grounds:this.ids5?this.ids5.map(m=>GE_MATS[m]):null,centreOnly:GE_STREAM_CENTRE_ONLY}; }
+  line(){ if(!this.on) return 'world streaming: off (single map, as before)'; const r=this.report();
+    return `world streaming (${r.grid}): player in chunk ${r.playerChunk.join(',')} · ${r.loaded} chunks loaded, ${r.inFlight} building, ${r.waiting} waiting · ${r.loads} loads, ${r.unloads} unloads · build ${r.genMsAvg} ms avg (worker), upload ${r.uploadMsAvg} ms avg / ${r.uploadMsMax} max · step max ${r.stepMsMax} ms, ${r.framesOver8ms} frames over 8 ms, tree sort max ${r.treeSortMsMax} ms · cache ${r.cache.hits} hits / ${r.cache.misses} built${r.cache.disk?' / '+r.cache.disk+' from disk':''} · ${r.trees} trees, ${r.rocks} rocks (${r.rocksCollidable} collide) · ${r.draws} draws · CPU ${r.cpuMB} MB, GPU ${r.gpuMB} MB${r.errors?' · errors '+r.errors+': '+r.lastErr:''} · centre chunk only: ${GE_STREAM_CENTRE_ONLY.map(s=>s.split(' (')[0]).join(', ')}`; }
+}
+/* the world cache's chunk part: built chunks by key, the one used longest ago dropped first (setting "World streaming: chunks kept in the cache"); on disk too
+   when the cache is Memory + disk (their own index, at most 64 there) */
+Object.assign(WorldCacheSystem.prototype,{
+  chunkGet(k,P){ if(!this.on(P)) return null; const M=this.cmem||(this.cmem=new Map()), e=M.get(k); if(e){ M.delete(k); M.set(k,e); this.chits=(this.chits||0)+1; } return e||null; },
+  chunkPut(k,e,P){ if(!this.on(P)) return; const M=this.cmem||(this.cmem=new Map()); M.delete(k); M.set(k,e); const n=Math.max(4,Math.round(P.streamCacheN??40)); while(M.size>n) M.delete(M.keys().next().value);
+    if(this.diskOn(P)) this.idb().then(db=>{ const tx=db.transaction('w','readwrite'), st=tx.objectStore('w'), ix=st.get('_cindex');
+      ix.onsuccess=()=>{ const I=ix.result||{}; I[k]=Date.now(); const ks=Object.keys(I).sort((a,b)=>I[a]-I[b]); while(ks.length>64){ const o=ks.shift(); delete I[o]; st.delete(o); } st.put(e,k); st.put(I,'_cindex'); }; }).catch(()=>{}); },
+  chunkDisk(k,P){ return this.idb().then(db=>new Promise(ok=>{ const r=db.transaction('w').objectStore('w').get(k); r.onsuccess=()=>ok(r.result&&r.result.H?r.result:null); r.onerror=()=>ok(null); })).catch(()=>null).then(e=>{ if(e){ const M=this.cmem||(this.cmem=new Map()); M.set(k,e); } return e; }); },
+  chunkStat(){ let b=0; const M=this.cmem||new Map(); for(const e of M.values()) b+=e.H.byteLength+e.T.byteLength+e.K.byteLength; return {chunksInCache:M.size,cacheMB:+(b/1048576).toFixed(2)}; }
+});
+GameEngine.schema['World streaming']={ worldGrid:{v:GE_STREAM_GRIDS[0],options:GE_STREAM_GRIDS,label:'World size: one map, or a grid of chunks (each the size of the map) streamed round the player'},
+  streamRing:[1,1,3,1,'Chunks loaded round the player (1 = the 3 x 3 round it)'], streamMaxR:[16,2,40,1,'Endless: how many chunks out it may go (precision: keep within about 16 km)'],
+  streamLod:[1,.25,4,.05,'Chunk ground detail distance (\u00d7)'], streamBlend:[90,0,400,5,'Ground colour eased from the centre map\'s border over (m)'], streamBlendIn:[24,0,64,1,'... taking the colour this many cells inside the map\'s border'], streamPlants:[1,0,3,.05,'Trees and bushes on the chunks (\u00d7)'], streamPlantFar:[1400,200,4000,50,'Trees on the chunks: drawn out to (m)'],
+  streamRocks:[1,0,3,.05,'Rocks on the chunks (\u00d7)'], streamWorker:{v:true,label:'Build chunks on worker threads'}, streamCacheN:[40,4,200,1,'Chunks kept in the world cache (about 0.3 MB each)'], streamBudget:[3,.5,12,.5,'Main-thread budget when the workers are busy (ms a frame)'],
+  _note:'Single map keeps the world exactly as before. With a grid the centre chunk is the map; the chunks round it are generated from the seed (seamless, eased into the map\'s border), loaded round the player and unloaded behind. Report line: world streaming.' };
+
+/* =====================================================================
+   Predator Engine · terrain · drawing the streamed chunks (terrain/stream_render.js): part of WorldStreamSystem (terrain/stream.js). v181.
+   Ground: each chunk's heights are one float texture (with a one-sample apron, so normals match across borders). One grid mesh is made from gl_VertexID for
+   each spacing (1, 2, 4, 8, 16 cells) and chunk shape, through an index buffer, so a chunk is one draw. The spacing follows the distance to the camera
+   (setting "Chunk ground detail distance"). Where a chunk meets a coarser neighbour, its border points that the neighbour does not have are moved onto the
+   neighbour's border line (no T-junctions, no cracks); every chunk also hangs a short skirt from its border, which covers what is left against the centre
+   map's own detail levels. Ground colour: the engine's ground texture layers (the same array the island uses), chosen per pixel by height and slope from
+   the centre map's commonest ground per band (sea bed, shore, low, high, steep), snow above the snow line; next to the centre map the
+   ground takes the map's own baked ground colour from just inside its border and eases into the chunk's own (settings "Ground colour eased ..."); with the engine's sun, cascaded shadows, spot
+   light, sky light, fog, cel look and the deferred layers. Culled by the view and drawn in the sun's shadow cascades within the shadow distance.
+   Rocks: the rock system's own shapes (its variants), instanced: one draw per shape for every loaded chunk, colours as the rock system's.
+   Trees and bushes: the vegetation system's grown variants, instanced from the chunks' lists (its far mesh near the camera, its picture further out,
+   its far mesh in the shadow cascades), re-sorted only when the camera has moved 8 m or the loaded set changed.
+   ===================================================================== */
+const GE_STREAM_VS=`#version 300 es
+  precision highp float; precision highp int; precision highp sampler2D; uniform sampler2D uHt; uniform mat4 uVP; uniform vec4 uC,uG,uNS; ${GE_BEND} out vec3 vP,vN;
+  /* uC: x0, z0 of sample 0, cell, skirt depth. uG: cells across x, z, this draw's spacing. uNS: the spacing of the neighbour on -x, +x, -z, +z (0 = none) */
+  int nx,nz; float hF(int i,int j){ return texelFetch(uHt,ivec2(clamp(i,-1,nx+1)+1,clamp(j,-1,nz+1)+1),0).r; }
+  float snapE(int k,int n,int ns,bool alongX,int other){ int k0=(k/ns)*ns; if(k0==k) return alongX?hF(k,other):hF(other,k); int k1=min(k0+ns,n); float t=float(k-k0)/float(k1-k0);
+    return alongX?mix(hF(k0,other),hF(k1,other),t):mix(hF(other,k0),hF(other,k1),t); }
+  void main(){ nx=int(uG.x); nz=int(uG.y); int s=int(uG.z), V=(nx+1)*(nz+1), id=gl_VertexID, i, j; bool sk=id>=V;
+    if(!sk){ i=id%(nx+1); j=id/(nx+1); } else { int p=id-V; if(p<nx){ i=p; j=0; } else if(p<nx+nz){ i=nx; j=p-nx; } else if(p<2*nx+nz){ i=nx-(p-nx-nz); j=nz; } else { i=0; j=nz-(p-2*nx-nz); } }
+    float h=hF(i,j); ivec4 ns=ivec4(uNS);
+    if(j==0&&ns.z>s) h=snapE(i,nx,ns.z,true,0); else if(j==nz&&ns.w>s) h=snapE(i,nx,ns.w,true,nz);
+    if(i==0&&ns.x>s) h=snapE(j,nz,ns.x,false,0); else if(i==nx&&ns.y>s) h=snapE(j,nz,ns.y,false,nx);
+    vN=normalize(vec3(hF(i-1,j)-hF(i+1,j),2.*uC.z,hF(i,j-1)-hF(i,j+1)));
+    if(sk) h-=uC.w; vP=vec3(uC.x+float(i)*uC.z,h,uC.y+float(j)*uC.z); gl_Position=uVP*vec4(geBend(vP),1.); }`;
+const GE_STREAM_FS=()=>GE_HEAD+GE_LM_ON+`in vec3 vP,vN; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_CEL}
+  uniform highp sampler2DArray uMat; uniform vec4 uMA[${GE_NL}],uMB[${GE_NL}]; uniform vec3 uTS; uniform vec4 uSI; uniform vec4 uSB; uniform float uBeachH,uSnowH,uRockS; uniform sampler2D uMac; uniform vec4 uSM;
+  /* one ground layer, two scales cross-faded so the repeat does not show */
+  vec3 lay(int id,vec3 p,float dist){ float L=float(id), sc=uMB[id].a*mix(1.,uTS.x,uMB[id].y); vec2 q=p.xz*sc, q2=mat2(.8,.6,-.6,.8)*p.xz*sc*.27+.37;
+    vec4 a=texture(uMat,vec3(q,L)), b=texture(uMat,vec3(q2,L)); float w=.35+.3*noise(vec3(p.xz*.02,L)); vec3 c=pow(mix(a.rgb,b.rgb,w),vec3(2.2));
+    return c*(.8+.4*fbm(vec3(p.xz*.012,L*3.7),3))*uMA[id].rgb; }
+  void main(){ geLmIn=1.; vec3 n=normalize(vN); float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist;
+    float slope=1.-n.y, y=vP.y, nz=fbm(vec3(vP.xz*.05,7.),3)-.5;
+    /* height bands: sea bed, shore, low, high; steep ground is rock; snow above the snow line */
+    int b0=int(uSI.x), b1=int(uSI.y), b2=int(uSI.z), b3=int(uSI.w), br=int(uSB.x);
+    float wS=smoothstep(-1.5,-.2,y+nz*2.), wL=smoothstep(uBeachH+.5,uBeachH+2.5,y+nz*3.), wH=smoothstep(uSB.y-8.,uSB.y+8.,y+nz*14.), wR=smoothstep(uRockS-.06,uRockS+.08,slope+nz*.12), wN=smoothstep(uSnowH-6.,uSnowH+6.,y+nz*20.)*(1.-smoothstep(.55,.75,slope));
+    vec3 alb=lay(b0,vP,dist); if(wS>0.) alb=mix(alb,lay(b1,vP,dist),wS); if(wL>0.) alb=mix(alb,lay(b2,vP,dist),wL); if(wH>0.) alb=mix(alb,lay(b3,vP,dist),wH); if(wR>0.) alb=mix(alb,lay(br,vP,dist),wR); if(wN>0.) alb=mix(alb,lay(5,vP,dist),wN);
+    /* next to the centre map: its own baked ground colour a little inside its nearest border point (uSM.z: the map's outermost strip is sea bed or shore on most worlds), fading into the chunk's ground over uSM.y metres */
+    if(uSM.x>.5){ vec2 hs=vec2(uS*.5), o=max(abs(vP.xz)-hs,0.); float od=length(o); if(od<uSM.y){ vec2 e=vec2(uSM.z); vec4 mc=textureLod(uMac,clamp(vP.xz/uS+.5,e,1.-e),3.); alb=mix(mc.rgb*mc.rgb,alb,smoothstep(0.,uSM.y,od)); } }
+    int ci; float sh=geShadow(vP,n,ci), nl=max(dot(n,uSunL),0.);
+    vec3 c=alb*(uSunC*nl*sh+geSpot(vP,n)+mix(uAmbG,uAmbS,n.y*.5+.5)); geGB(n,alb);
+    if(uAnime>0.){ vec3 W=geCelWhite(uSunC,uAmbS,uSunL); c=mix(c,geCelBands(c,max(W.r,max(W.g,W.b)),5.),uAnime); }
+    o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`;
+const GE_STREAM_RVS=`#version 300 es
+  precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec4 aI0; layout(location=3) in vec4 aI1; uniform mat4 uVP; ${GE_BEND} out vec3 vP,vN,vC;
+  void main(){ float c=cos(aI0.w), s=sin(aI0.w); vec3 l=aP*aI1.x; vP=aI0.xyz+vec3(c*l.x+s*l.z,l.y,-s*l.x+c*l.z); vN=vec3(c*aN.x+s*aN.z,aN.y,-s*aN.x+c*aN.z); vC=aI1.yzw; gl_Position=uVP*vec4(geBend(vP),1.); }`;
+const GE_STREAM_RFS=()=>GE_HEAD+GE_LM_ON+`in vec3 vP,vN,vC; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_CEL}
+  float h13(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
+  float vn3(vec3 p){ vec3 i=floor(p), f=fract(p), u=f*f*(3.-2.*f); return mix(mix(mix(h13(i),h13(i+vec3(1,0,0)),u.x),mix(h13(i+vec3(0,1,0)),h13(i+vec3(1,1,0)),u.x),u.y),mix(mix(h13(i+vec3(0,0,1)),h13(i+vec3(1,0,1)),u.x),mix(h13(i+vec3(0,1,1)),h13(i+vec3(1,1,1)),u.x),u.y),u.z); }
+  void main(){ geLmIn=1.; vec3 n=normalize(vN); float f=vn3(vP*1.7)*.6+vn3(vP*4.1)*.4, strata=vn3(vec3(vP.x*.6,vP.y*5.,vP.z*.6)); vec3 alb=vC*(.7+.6*f)*(.85+.3*strata);
+    alb=mix(alb,vec3(.09,.13,.05),smoothstep(.7,.95,n.y)*.35*smoothstep(.4,.7,vn3(vP*.7)));
+    float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist, H=normalize(uSunL-V); int ci; float sh=geShadow(vP,n,ci), nl=max(dot(n,uSunL),0.), sp=pow(max(dot(n,H),0.),40.)*.06;
+    vec3 c=alb*(uSunC*nl*sh+geSpot(vP,n)+mix(uAmbG,uAmbS,n.y*.5+.5))+uSunC*sp*nl*sh; geGB(n,alb);
+    if(uAnime>0.){ vec3 W=geCelWhite(uSunC,uAmbS,uSunL); c=mix(c,geCelBands(c,max(W.r,max(W.g,W.b)),5.),uAnime); }
+    o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`;
+const GE_STREAM_DFS=`#version 300 es
+  precision highp float; out vec4 o; void main(){ o=vec4(0.); }`;
+Object.assign(WorldStreamSystem.prototype,{
+  prog(k){ const p=this.G.p; if(k==='t') return p.streamT||(p.streamT=geProgram(GE_STREAM_FS(),GE_STREAM_VS)); if(k==='td') return p.streamTD||(p.streamTD=geProgram(GE_STREAM_DFS,GE_STREAM_VS));
+    if(k==='r') return p.streamR||(p.streamR=geProgram(GE_STREAM_RFS(),GE_STREAM_RVS)); return p.streamRD||(p.streamRD=geProgram(GE_STREAM_DFS,GE_STREAM_RVS)); },
+  /* the heights of one chunk onto the GPU */
+  upload(c){ const t=gl.createTexture(); gl.activeTexture(gl.TEXTURE11); gl.bindTexture(gl.TEXTURE_2D,t); gl.pixelStorei(gl.UNPACK_ALIGNMENT,4);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.R32F,c.nx+3,c.nz+3,0,gl.RED,gl.FLOAT,c.H); for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.NEAREST],[gl.TEXTURE_MAG_FILTER,gl.NEAREST],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D,k,v);
+    gl.activeTexture(gl.TEXTURE0); c.tex=t; },
+  free(c){ if(c.tex){ gl.deleteTexture(c.tex); c.tex=null; } },
+  /* the index buffer for one spacing and one chunk shape: the grid points used at that spacing (the last row and column always), and the skirt */
+  grid(s,nx,nz){ const K=this.grids||(this.grids={}), k=s+'|'+nx+'|'+nz; if(K[k]) return K[k];
+    const L=n=>{ const a=[]; for(let q=0;q<n;q+=s) a.push(q); a.push(n); return a; }, X=L(nx), Z=L(nz), V=(nx+1)*(nz+1), id=(i,j)=>j*(nx+1)+i, I=[];
+    for(let b=0;b<Z.length-1;b++) for(let a=0;a<X.length-1;a++){ const p=id(X[a],Z[b]), q=id(X[a+1],Z[b]), r=id(X[a],Z[b+1]), t=id(X[a+1],Z[b+1]); I.push(p,r,q,q,r,t); }
+    const per=(i,j)=>j===0&&i<nx?i:i===nx&&j<nz?nx+j:j===nz&&i>0?nx+nz+(nx-i):2*nx+nz+(nz-j), sk=(i,j)=>V+per(i,j);
+    const edge=(pts)=>{ for(let q=0;q<pts.length-1;q++){ const [i0,j0]=pts[q], [i1,j1]=pts[q+1], a=id(i0,j0), b=id(i1,j1), c=sk(i0,j0), d=sk(i1,j1); I.push(a,c,b,b,c,d); } };
+    edge(X.map(i=>[i,0])); edge(Z.map(j=>[nx,j])); edge(X.map(i=>[i,nz]).reverse()); edge(Z.map(j=>[0,j]).reverse());
+    const vao=gl.createVertexArray(); gl.bindVertexArray(vao); const ib=gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(I),gl.STATIC_DRAW); gl.bindVertexArray(quadVAO);
+    return K[k]={vao,n:I.length}; },
+  /* spacing by distance from the eye (2D distance to the chunk's box) */
+  lod(c,eye,base,k){ const dx=Math.max(c.x0-eye[0],0,eye[0]-c.x1), dz=Math.max(c.z0-eye[2],0,eye[2]-c.z1), d=Math.hypot(dx,dz,Math.max(0,eye[1]-c.mx)*.5)/Math.max(k,.05);
+    const s=d<160?1:d<420?2:d<1000?4:d<2200?8:16; return Math.max(s,base); },
+  box(c,R){ const r=Math.max(Math.hypot(c.x0,c.z0),Math.hypot(c.x1,c.z0),Math.hypot(c.x0,c.z1),Math.hypot(c.x1,c.z1)), drop=R>0?r*r/(2*R):0; return [[c.x0,c.mn-drop-12,c.z0],[c.x1,c.mx+2,c.z1]]; },
+  nbr(c,dx,dz,base){ const cx=c.cx+dx, cz=c.cz+dz; if(!cx&&!cz) return base; const o=this.chunks.get(this.key(cx,cz)); return o&&o.stride?o.stride:0; },
+  /* draw the chunks' ground with program p (uniforms already set); returns triangles */
+  ground(p,list,R){ const u=p.u; let tris=0; gl.activeTexture(gl.TEXTURE11); if(u.uHt!=null) gl.uniform1i(u.uHt,11);
+    for(const c of list){ const s=c.drawS, g=this.grid(s,c.nx,c.nz); gl.bindTexture(gl.TEXTURE_2D,c.tex); gl.uniform4f(u.uC,c.x0,c.z0,c.cell,c.cell*s*1.5+2); gl.uniform4f(u.uG,c.nx,c.nz,s,0);
+      gl.uniform4f(u.uNS,c.ns[0],c.ns[1],c.ns[2],c.ns[3]); gl.bindVertexArray(g.vao); gl.drawElements(gl.TRIANGLES,g.n,gl.UNSIGNED_INT,0); tris+=g.n/3; this.draws++; }
+    gl.activeTexture(gl.TEXTURE0); gl.bindVertexArray(quadVAO); return tris; },
+  /* the world pass */
+  draw(X){ this.draws=0; if(!this.on||!X.geoOn||!X.fin||!this.chunks.size) return; const P=X.P, G=this.G, U=X.U, eye=X.eye, pl=FXR.planes(X.VP), R=X.Rp||0, base=Math.max(1,X.stride||1), k=P.streamLod??1, list=[];
+    for(const c of this.chunks.values()){ if(!c.tex) continue; c.stride=this.lod(c,eye,base,k); }
+    for(const c of this.chunks.values()){ if(!c.tex) continue; c.ns=[this.nbr(c,-1,0,base),this.nbr(c,1,0,base),this.nbr(c,0,-1,base),this.nbr(c,0,1,base)]; const B=this.box(c,R); if(!FXR.boxVisible(pl,B[0],B[1])) continue; c.drawS=c.stride; list.push(c); }
+    if(typeof target==='function'&&X.g) target(X.g); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.CULL_FACE);
+    if(list.length){ const p=this.prog('t'); geUse(p,{...U,uSI:this.ids5.slice(0,4),uSB:[this.ids5[4],geStreamStyle(this.WP||P).coniferH,0,0],uBeachH:P.beachH??4.5,uSnowH:P.snowH??95,uRockS:P.rockSlope??.36,uSM:[G.mac&&G.mac.ok&&U.uMac?1:0,P.streamBlend??90,(P.streamBlendIn??24)/GE_N,0]});
+      gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D_ARRAY,G.matT); if(p.u.uMat!=null) gl.uniform1i(p.u.uMat,14); this.tris=this.ground(p,list,R); }
+    this.drawRocks(U,false,pl); this.drawPlants(P,U,false,eye); gl.bindVertexArray(quadVAO); },
+  /* the sun's shadow cascades: ground within the shadow distance, rocks, trees */
+  drawDepth(P,U){ if(!this.on||!this.chunks.size||!U||!U.uVP) return; const eye=this.G.eye||[0,0,0], far=P.shadowFar??520, pl=FXR.planes(U.uVP), list=[];
+    for(const c of this.chunks.values()){ if(!c.tex) continue; const dx=Math.max(c.x0-eye[0],0,eye[0]-c.x1), dz=Math.max(c.z0-eye[2],0,eye[2]-c.z1); if(Math.hypot(dx,dz)>far) continue;
+      const B=this.box(c,0); if(!FXR.boxVisible(pl,B[0],B[1])) continue; c.drawS=Math.max(2,(c.stride||2)*2); c.ns=[0,0,0,0]; list.push(c); }
+    if(list.length){ const p=this.prog('td'); geUse(p,{uVP:U.uVP,uBendR:0}); this.ground(p,list,0); }
+    this.drawRocks({uVP:U.uVP,uBendR:0},true,pl); this.drawPlants(P,{uVP:U.uVP,uTime:this.G.time,uWindK:0,uWind:U.uWind||0,uBendR:0},true,eye); gl.bindVertexArray(quadVAO); },
+  /* ---------- rocks: the rock system's shapes, instanced ---------- */
+  rockMesh(kind,v,g){ const M=this.rm||(this.rm={}), k=kind+'|'+v; if(M[k]&&M[k].g===g) return M[k]; if(M[k]) this.rmFree(M[k]);
+    const vao=gl.createVertexArray(), bufs=[]; gl.bindVertexArray(vao); const add=(d,loc,n)=>{ const b=gl.createBuffer(); bufs.push(b); gl.bindBuffer(gl.ARRAY_BUFFER,b); gl.bufferData(gl.ARRAY_BUFFER,d,gl.STATIC_DRAW); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,n,gl.FLOAT,false,0,0); };
+    add(new Float32Array(g.position),0,3); add(new Float32Array(g.normal),1,3); const ib=gl.createBuffer(); bufs.push(ib); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(g.index),gl.STATIC_DRAW);
+    for(const loc of [2,3]) gl.enableVertexAttribArray(loc); gl.bindVertexArray(quadVAO); return M[k]={vao,bufs,n:g.index.length,g}; },
+  rmFree(m){ gl.deleteVertexArray(m.vao); m.bufs.forEach(b=>gl.deleteBuffer(b)); },
+  /* every loaded chunk's rocks: one instance list grouped by shape, and the collision list */
+  /* one chunk's rocks as records (made once, when it loads or the rock shapes change) */
+  chunkRocks(c,P,V){ const out=[], R=this.rulesNow||[], sinkK=P.rockSink??.25, coll=typeof ObjFlags==='undefined'||ObjFlags.forced('rocks','collide',P)!==false, K=c.K, TY={};
+    for(let o=0;o<K.length;o+=8){ const u=R[K[o+5]]; if(!u) continue; const g=V[u.k]&&V[u.k][K[o+6]]; if(!g) continue; const T=TY[u.k]||(TY[u.k]=RockGen.TYPES.find(t=>t.id===u.k)); if(!T) continue;
+      const x=K[o], y=K[o+1], z=K[o+2], size=T.size*(u.sz0+(u.sz1-u.sz0)*K[o+4]), sink=sinkK*(.6+.8*K[o+7]), ty=y-g.minY*size-sink*g.height*size, cc=GE_ROCK_COL[u.k]||[.3,.3,.3], tint=.85+.3*gpHash3(x*3,z*3,9);
+      out.push({kind:u.k,v:K[o+6],x,z,y,ty,yaw:K[o+3],size,col:[cc[0]*tint,cc[1]*tint,cc[2]*tint],cy:ty+(g.minY+g.height*.5)*size,hr:Math.max(.05,g.hr*size*.8),vr:Math.max(.05,g.height*size*.5),collide:coll}); }
+    /* the chunk's own collision grid (24 m cells): a sphere tests only the rocks in the cells it touches */
+    const grid=new Map(); for(const r of out){ if(!r.collide) continue; const x0=Math.floor((r.x-r.hr)/24), x1=Math.floor((r.x+r.hr)/24), z0=Math.floor((r.z-r.hr)/24), z1=Math.floor((r.z+r.hr)/24);
+      for(let gz=z0;gz<=z1;gz++) for(let gx=x0;gx<=x1;gx++){ const k=gx*65536+gz; let L=grid.get(k); if(!L) grid.set(k,L=[]); L.push(r); } }
+    c.rocks=out; c.rgrid=grid; c.rockN=out.filter(r=>r.collide).length; c.rockV=V; c.rockSig=this.sig+'|'+sinkK+'|'+coll; return out; },
+  /* every loaded chunk's rocks: one instance list grouped by shape, and the collision list */
+  instRocks(P){ const out=[], V=typeof Rocks!=='undefined'?Rocks.variants:null; this.rockList=out; this.rockGroups=[]; this.rockVs=V;
+    if(!V||P.rocks===false||typeof RockGen==='undefined') return; const by={}, sinkK=P.rockSink??.25, coll=typeof ObjFlags==='undefined'||ObjFlags.forced('rocks','collide',P)!==false;
+    let made=0; for(const c of this.chunks.values()){ const fresh=c.rocks&&c.rockV===V&&c.rockSig===this.sig+'|'+sinkK+'|'+coll; if(!fresh&&made++) { this.dirtySet=true; continue; } const L=fresh?c.rocks:this.chunkRocks(c,P,V); for(const r of L){ out.push(r); (by[r.kind+'|'+r.v]||(by[r.kind+'|'+r.v]=[])).push(r); } }
+    const n=out.length, A=new Float32Array(Math.max(1,n)*8); let i=0;
+    for(const key in by){ const L=by[key], [kind,v]=key.split('|'), g=V[kind][+v]; this.rockGroups.push({kind,v:+v,g,off:i,n:L.length}); for(const r of L){ const o=i*8; A[o]=r.x; A[o+1]=r.ty; A[o+2]=r.z; A[o+3]=r.yaw; A[o+4]=r.size; A[o+5]=r.col[0]; A[o+6]=r.col[1]; A[o+7]=r.col[2]; i++; } }
+    if(!this.rockBuf) this.rockBuf=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,this.rockBuf); gl.bufferData(gl.ARRAY_BUFFER,A,gl.STATIC_DRAW); this.rockBytes=A.byteLength; this.rockVs=V; },
+  drawRocks(U,depth,pl){ if(!depth&&typeof Rocks!=='undefined'&&Rocks.variants!==this.rockVs&&this.chunks.size) this.dirtySet=true; const Gs=this.rockGroups; if(!Gs||!Gs.length) return; const p=this.prog(depth?'rd':'r'); geUse(p,U);
+    for(const q of Gs){ const m=this.rockMesh(q.kind,q.v,q.g); gl.bindVertexArray(m.vao); gl.bindBuffer(gl.ARRAY_BUFFER,this.rockBuf);
+      gl.vertexAttribPointer(2,4,gl.FLOAT,false,32,q.off*32); gl.vertexAttribDivisor(2,1); gl.vertexAttribPointer(3,4,gl.FLOAT,false,32,q.off*32+16); gl.vertexAttribDivisor(3,1);
+      gl.drawElementsInstanced(gl.TRIANGLES,m.n,gl.UNSIGNED_INT,0,q.n); this.draws++; }
+    gl.bindVertexArray(quadVAO); },
+  /* ---------- trees and bushes: the vegetation system's variants, instanced ---------- */
+  pvao(pt){ const M=this.pv||(this.pv=new Map()); let v=M.get(pt); if(v) return v; const vao=gl.createVertexArray(); gl.bindVertexArray(vao); const sz=[3,3,3,2,4];
+    for(let a=0;a<5;a++){ gl.bindBuffer(gl.ARRAY_BUFFER,pt.bufs[a]); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a,sz[a],gl.FLOAT,false,0,0); }
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,pt.bufs[5]); for(const loc of [5,6]) gl.enableVertexAttribArray(loc); gl.bindVertexArray(quadVAO); M.set(pt,vao); return vao; },
+  /* sort the chunks' trees into near (far mesh), far (picture) and shadow lists */
+  /* one chunk's trees, made once per chunk (and again if the plants are regrown or resized): split into 8 x 8 tiles, each tile's instances already
+     packed per variant (x, y, z, turn | size, wind, height, seed), so the per-move sort only picks tiles by distance and copies whole runs */
+  chunkTrees(c,P,V,vid,vs){ const T=c.T, n=T.length/7, nt=8, nv=vs.length, tw=(c.x1-c.x0)/nt, td=(c.z1-c.z0)/nt, sc0=P.plantScale??1.3, key=new Int32Array(n), cnt=new Int32Array(nt*nt*nv+1);
+    /* counting sort by (tile, variant) into one array for the whole chunk; each tile's runs are views into it */
+    for(let q=0;q<n;q++){ const o=q*7, k=T[o+5], set=V.sets[k]; key[q]=-1; if(!set||!set.vars.length) continue; const va=set.vars[Math.min(set.vars.length-1,Math.floor(T[o+6]*set.vars.length))]; if(!va.draw||!va.draw[1]||!va.draw[1].length) continue;
+      const ti=Math.min(nt-1,Math.floor((T[o]-c.x0)/tw))+nt*Math.min(nt-1,Math.floor((T[o+2]-c.z0)/td)); key[q]=ti*nv+vid.get(va); cnt[key[q]+1]++; }
+    for(let i=1;i<cnt.length;i++) cnt[i]+=cnt[i-1]; const at=cnt.slice(0,-1), A=new Float32Array(Math.max(1,cnt[cnt.length-1])*8);
+    for(let q=0;q<n;q++){ const kk=key[q]; if(kk<0) continue; const o=q*7, v=kk%nv, va=vs[v].va, sc=(.75+.55*T[o+4])*sc0*(vs[v].k===2?.8:1), w=at[kk]++*8; A[w]=T[o]; A[w+1]=T[o+1]; A[w+2]=T[o+2]; A[w+3]=T[o+3]; A[w+4]=sc; A[w+5]=1; A[w+6]=(va.h||1)*sc; A[w+7]=T[o+6]; }
+    const tiles=[]; for(let ti=0;ti<nt*nt;ti++){ const runs=[]; for(let v=0;v<nv;v++){ const k=ti*nv+v, a0=cnt[k], a1=cnt[k+1]; if(a1>a0) runs.push({v,A:A.subarray(a0*8,a1*8)}); }
+      if(runs.length){ const x0=c.x0+(ti%nt)*tw, z0=c.z0+Math.floor(ti/nt)*td; tiles.push({x0,z0,x1:x0+tw,z1:z0+td,runs}); } }
+    c.tiles=tiles; c.tileSig=this.treeSig; return tiles; },
+  /* the trees on the loaded chunks into near (far mesh), far (picture) and shadow lists, tile by tile */
+  instPlants(P,eye){ const V=this.G.veg; if(!V||!V.sets||V.queue&&V.queue.length) return false; const meshD=Math.min(320,(P.streamPlantFar??1400)*.25)*(P.streamLod??1), sprD=P.streamPlantFar??1400, shD=Math.min(P.shadowFar??520,240);
+    if(this.vegSets!==V.sets){ this.vegSets=V.sets; this.vs=[]; this.vid=new Map(); for(let k=0;k<3&&k<V.sets.length;k++) V.sets[k].vars.forEach((va,vi)=>{ this.vid.set(va,this.vs.length); this.vs.push({k,vi,va}); }); }
+    const vs=this.vs, vid=this.vid, nv=vs.length, grown=vs.filter(q=>q.va.draw&&q.va.draw[1]&&q.va.draw[1].length).length; this.treeSig=[P.plantScale,grown,nv].join('|');
+    const pick=[[],[],[]], cnt=new Int32Array(nv*3); let made=0; this.plantsMore=false;
+    for(const c of this.chunks.values()){ if(!c.T||!c.T.length) continue; const dx=Math.max(c.x0-eye[0],0,eye[0]-c.x1), dz=Math.max(c.z0-eye[2],0,eye[2]-c.z1); if(Math.hypot(dx,dz)>sprD) continue;
+      const fresh=c.tiles&&c.tileSig===this.treeSig; if(!fresh&&made++){ this.plantsMore=true; continue; } const tiles=fresh?c.tiles:this.chunkTrees(c,P,V,vid,vs);
+      for(const t of tiles){ const d=Math.hypot(Math.max(t.x0-eye[0],0,eye[0]-t.x1),Math.max(t.z0-eye[2],0,eye[2]-t.z1)); if(d>sprD) continue;
+        for(const r of t.runs){ const va=vs[r.v].va, li=d<meshD||!va.spr?0:1; pick[li].push(r); cnt[r.v*3+li]+=r.A.length/8; if(d<shD){ pick[2].push(r); cnt[r.v*3+2]+=r.A.length/8; } } } }
+    this.pl=[]; let bytes=0; const B=this.pBuf||(this.pBuf=[gl.createBuffer(),gl.createBuffer(),gl.createBuffer()]);
+    for(let li=0;li<3;li++){ let n=0; const L=[], at=new Int32Array(nv); for(let v=0;v<nv;v++){ const m=cnt[v*3+li]; at[v]=n; if(m) L.push({va:vs[v].va,off:n,n:m}); n+=m; }
+      const A=new Float32Array(Math.max(1,n)*8); for(const r of pick[li]){ A.set(r.A,at[r.v]*8); at[r.v]+=r.A.length/8; }
+      gl.bindBuffer(gl.ARRAY_BUFFER,B[li]); gl.bufferData(gl.ARRAY_BUFFER,A,gl.DYNAMIC_DRAW); bytes+=A.byteLength; this.pl.push(L); }
+    this.plantN=[0,1,2].map(li=>this.pl[li].reduce((a,q)=>a+q.n,0)); this.gpuInstBytes=bytes+(this.rockBytes||0); return true; },
+  drawPlants(P,U,depth,eye){ if(P.plants===false||P.onPlants===false) return; const G=this.G;
+    if(!depth){ const e=this.pEye; if(this.plantsDirty||!e||Math.hypot(eye[0]-e[0],eye[2]-e[2])>8||this.vegQ!==(G.veg&&G.veg.sets)){ if(this.vegQ!==(G.veg&&G.veg.sets)&&this.pv){ for(const v of this.pv.values()) gl.deleteVertexArray(v); this.pv.clear(); } const t0=performance.now(), ok=this.instPlants(P,eye), ms=performance.now()-t0; this.st.plantMs=Math.max(this.st.plantMs||0,ms); this.st.plantLast=ms; if(ok){ this.plantsDirty=!!this.plantsMore; this.pEye=eye.slice(); this.vegQ=G.veg.sets; } } }
+    if(!this.pl) return; const run=(prog,li,lod)=>{ const L=this.pl[li]; if(!L.length) return; geUse(prog,U); const u=prog.u; if(u.uWindK!=null) gl.uniform1f(u.uWindK,0);
+      for(const q of L){ const parts=lod===3?(q.va.draw[3]||[]):q.va.draw[lod]; if(!parts) continue; if(lod===3&&q.va.spr){ gl.uniform2f(u.uSpr,q.va.spr.r,q.va.spr.h); }
+        for(const pt of parts){ if(!pt||!pt.bufs) continue; if(u.uMode!=null&&lod!==3) gl.uniform1i(u.uMode,pt.mode); if(pt.tex){ gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D,pt.tex); gl.uniform1i(u.uTex,15); }
+          if(!depth&&u.uBarkP!=null){ if(pt.tex2){ gl.activeTexture(gl.TEXTURE12); gl.bindTexture(gl.TEXTURE_2D,pt.tex2); gl.uniform1i(u.uTex2,12); gl.uniform1f(u.uBarkP,P.barkRelief??1); } else gl.uniform1f(u.uBarkP,0); }
+          gl.bindVertexArray(this.pvao(pt)); gl.bindBuffer(gl.ARRAY_BUFFER,this.pBuf[li]); gl.vertexAttribPointer(5,4,gl.FLOAT,false,32,q.off*32); gl.vertexAttribDivisor(5,1); gl.vertexAttribPointer(6,4,gl.FLOAT,false,32,q.off*32+16); gl.vertexAttribDivisor(6,1);
+          gl.drawElementsInstanced(gl.TRIANGLES,pt.count,gl.UNSIGNED_INT,0,q.n); this.draws++; } }
+      gl.activeTexture(gl.TEXTURE0); gl.bindVertexArray(quadVAO); };
+    gl.disable(gl.CULL_FACE);
+    if(depth){ if(G.p.pDepth) run(G.p.pDepth,2,2); return; }
+    if(G.p.plant) run(G.p.plant,0,1); if(G.p.pSprite) run(G.p.pSprite,1,3); },
+  instFree(){ this.pl=null; this.rockGroups=[]; this.plantsDirty=true; }
+});
 
 /* =====================================================================
    Predator Engine · terrain · destructible ground (terrain/destruct.js): class DestructSystem (Destruct).
@@ -8457,7 +9482,7 @@ Predator.part('player',{fields:["_md", "balls", "camUp", "gIdx", "obSig", "ply",
     for(let k=0;k<n;k++){ p[0]+=d.x/n; p[1]+=d.y/n; p[2]+=d.z/n; this.G.playCollide(p,C); }
     if(pre.snap&&ms.grounded&&!Y.swim){ const foot=p[1]-GP_HALF-GP_R, h=this.G.hAt(p[0],p[2]), gap=foot-h; if(gap>0&&gap<.28){ p[1]-=gap; const N3=this.G.nAt(p[0],p[2],this.G._n3); C.push({normal:{x:N3[0],y:N3[1],z:N3[2]},friction:this.G.gripAt(p[0],p[2]),restitution:0}); } }   /* stay on the ground going downhill */
     const out=RP.motorPostStep(ms,C,d,{x:p[0]-x0,y:p[1]-y0,z:p[2]-z0},cfg,dt); p[0]=x0+out.x+pre.carry.x; p[1]=y0+out.y+pre.carry.y; p[2]=z0+out.z+pre.carry.z; this.G.playCollide(p,null);
-    const lim=this.G.S*.75; p[0]=clamp(p[0],-lim,lim); p[2]=clamp(p[2],-lim,lim); Y.vel[0]=(p[0]-x0)/dt; Y.vel[1]=(p[1]-y0)/dt; Y.vel[2]=(p[2]-z0)/dt; if(p[1]<-120) this.G.playRespawn();
+    const lim=this.G.S*(this.G.streamLim||.75); p[0]=clamp(p[0],-lim,lim); p[2]=clamp(p[2],-lim,lim); Y.vel[0]=(p[0]-x0)/dt; Y.vel[1]=(p[1]-y0)/dt; Y.vel[2]=(p[2]-z0)/dt; if(p[1]<-120) this.G.playRespawn();
     Y.shootT-=dt; if((Y.fire||K.has('KeyF')||K.has('KeyE'))&&Y.shootT<=0){ this.G.playShoot(P); Y.shootT=.22; } },
   playUpdate(dt,P){ const Y=this.G.playInit(); this.G.playSync(P); const sig=(P.floaters?1:0)+'|'+this.G.genN+'|'+(this.G.bendR||0)+'|'+P.objFloatingStatic+P.objFloatingCollide+P.objFloatingShadow;   /* v180: the object-flag settings rebuild them too */ if(sig!==this.obSig&&this.G.HW){ this.obSig=sig; this.G.objBuild(P); }
     if(Y.fly) this.G.flyStep(dt,P);
@@ -8617,7 +9642,7 @@ Predator.part("camera",{fields:["fly", "_n3"],methods:{
     const kx=(K.has('KeyD')||K.has('ArrowRight')?1:0)-(K.has('KeyA')||K.has('ArrowLeft')?1:0)+Y.stick[0], ky=(K.has('ArrowUp')?1:0)-(K.has('ArrowDown')?1:0)+Y.stick[1]; F.yawV-=kx*dt*2.4; F.pitchV+=ky*dt*1.6;
     const thr=(Y.fast||K.has('KeyW')?1:0)-(Y.slow||K.has('KeyS')?1:0); if(thr) F.speed=clamp((F.speed+4)*Math.exp(thr*dt*1.2)-4,0,400);
     F.yaw+=F.yawV*dt; F.pitch=clamp(F.pitch+F.pitchV*dt,-1.45,1.45); F.roll+=((-F.yawV*.42)-F.roll)*Math.min(1,dt*2.5); const damp=Math.exp(-dt*3.2); F.yawV*=damp; F.pitchV*=damp;
-    const cp=Math.cos(F.pitch), lim=this.G.S*12; F.x=clamp(F.x+Math.sin(F.yaw)*cp*F.speed*dt,-lim,lim); F.y+=Math.sin(F.pitch)*F.speed*dt; F.z=clamp(F.z+Math.cos(F.yaw)*cp*F.speed*dt,-lim,lim);
+    const cp=Math.cos(F.pitch), lim=this.G.S*Math.max(12,this.G.streamLim||0); F.x=clamp(F.x+Math.sin(F.yaw)*cp*F.speed*dt,-lim,lim); F.y+=Math.sin(F.pitch)*F.speed*dt; F.z=clamp(F.z+Math.cos(F.yaw)*cp*F.speed*dt,-lim,lim);
     /* a floating camera (the waterline view): it rides the water at a set height above it, as the sea demo's waterline view does, until it is flown away */
     if(F.float!=null){ if(F.speed>.5||Math.abs(ky)>.2) F.float=null; else { const lv=this.G.waterAt(F.x,F.z); if(lv>-1e6){ const snap=!!this.G.cap||(typeof FXHost!=='undefined'&&FXHost.held&&FXHost.held()); F.y=snap?lv+F.float:F.y+(lv+F.float-F.y)*(1-Math.exp(-dt*12)); } } }   /* a repeatable shot sits exactly at the float height (the eased height would depend on when earlier sea reads came back) */
     const g=P.flyDive!==false?(typeof Holes!=='undefined'?Holes.ground(F.x,F.y,F.z,this.G.hAt(F.x,F.z)):this.G.hAt(F.x,F.z))+1.5:Math.max(this.G.hAt(F.x,F.z),this.G.waterAt(F.x,F.z),this.G.baseWater?0:-1e9)+2; if(F.y<g){ F.y=g; if(F.pitch<0) F.pitch*=Math.exp(-dt*5); }   /* skims the ground and the sea instead of passing through */
@@ -8682,7 +9707,7 @@ Predator.part('physics',{fields:["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_v3"
       /* rolling: on a surface the spin follows the slide-free rule, and rolling resistance slows it */
       if(gy>0){ const k=Math.exp(-.35*dt); v[0]*=k; v[2]*=k; const w=RP.rollingAngularVelocity({x:v[0],y:v[1],z:v[2]},r,{x:gx,y:gy,z:gz}); b.w[0]=w.x; b.w[1]=w.y; b.w[2]=w.z; }
       const q=b.q, wx=b.w[0]*dt*.5, wy=b.w[1]*dt*.5, wz=b.w[2]*dt*.5, qx=q[0]+wx*q[3]+wy*q[2]-wz*q[1], qy=q[1]+wy*q[3]+wz*q[0]-wx*q[2], qz=q[2]+wz*q[3]+wx*q[1]-wy*q[0], qw=q[3]-wx*q[0]-wy*q[1]-wz*q[2], ql=Math.hypot(qx,qy,qz,qw)||1; q[0]=qx/ql; q[1]=qy/ql; q[2]=qz/ql; q[3]=qw/ql;
-      if(p[1]<-150||Math.abs(p[0])>this.G.S*2||Math.abs(p[2])>this.G.S*2) A.splice(i,1); }
+      if(p[1]<-150||Math.abs(p[0])>this.G.S*(2+(this.G.streamLim||0))||Math.abs(p[2])>this.G.S*(2+(this.G.streamLim||0))) A.splice(i,1); }
     /* shot against shot: pairs come from a small tree rebuilt each step */
     const m=A.length; if(m||Spatial.layer('shot').n){ const B=this._bb&&this._bb.length>=m*6?this._bb:(this._bb=new Float32Array((GP_MAX+GP_DEBRIS_MAX)*6)), ids=this._bi||(this._bi=new Int32Array(GP_MAX+GP_DEBRIS_MAX+2)); for(let i=0;i<m;i++){ const b=A[i]; B[i*6]=b.p[0]-b.r; B[i*6+1]=b.p[1]-b.r; B[i*6+2]=b.p[2]-b.r; B[i*6+3]=b.p[0]+b.r; B[i*6+4]=b.p[1]+b.r; B[i*6+5]=b.p[2]+b.r; }
       Spatial.set('shot',B,m,A);   /* the moving layer of the spatial index: anything may ask what shots are near */
@@ -13040,6 +14065,8 @@ const Grade=Predator.make(ColourGrade);     /* colour grading and colour-blind h
 const Planet=Predator.make(PlanetSystem);   /* the world on a sphere, the sea to the horizon, the view from space */
 const Lights=Predator.make(LightingSystem); /* the sun's shadows, the spot light, the pass profiler */
 const Plants=Predator.make(VegetationSystem); /* trees, bushes, grass: meshes, sprites, scattering, culling */
+const TreeDraw=Predator.make(TreeDrawSystem); /* v181: each tree in one draw call; octahedral impostors for far trees (vegetation/tree_draw.js) */
+const GrassGPU=Predator.make(GrassGPUSystem); /* v181: the near grass and flowers built on the GPU; trampled grass (vegetation/ge_grass_gpu.js) */
 const TexComp=Predator.make(TexCompSystem); /* texture compression and the material texture arrays */
 const Entities=Predator.make(EntitySystem); /* placed objects: build, update, draw */
 const Input=Predator.make(InputSystem);     /* pointer painting and the brush */
@@ -13057,6 +14084,8 @@ const Emissive=Predator.make(EmissiveLayer); /* v180: one emissive layer for eve
 const EmMat=Predator.make(EmissiveMaterials);  /* v181: emissive materials (rocks, sea stacks, ground layers) into the emissive layer */
 const PostAudit=Predator.make(PostAuditSystem); /* v181: time every blur and combine pass; the merge switches */
 const Rocks=Predator.make(RockSystem);     /* rocks from rock-smasher, part of terrain generation (v179) */
+const LeafFall=Predator.make(FallingLeafSystem); /* v182: falling leaves off the trees near the camera, with the wind (vegetation/falling_leaves.js) */
+const WorldStream=Predator.make(WorldStreamSystem); /* v181: worlds bigger than one map: terrain chunks streamed round the player (terrain/stream.js) */
 const PropsMap=Predator.make(PropsMapSystem); /* v181: the props map: benches, lamps, guard rails, buildings painted on the land (props/props_map.js) */
 const GroundContact=Predator.make(GroundContactSystem); /* v181: rocks, objects and road edges fade into the ground where they meet it */
 const WorldRules=Predator.make(WorldRulesSystem); /* beach profile, cliff map, erosion-aware ground, climate brushes and seasons (worldgen/terrain_rules.js) */

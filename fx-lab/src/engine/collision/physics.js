@@ -43,7 +43,7 @@ Predator.part('physics',{fields:["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_v3"
       /* rolling: on a surface the spin follows the slide-free rule, and rolling resistance slows it */
       if(gy>0){ const k=Math.exp(-.35*dt); v[0]*=k; v[2]*=k; const w=RP.rollingAngularVelocity({x:v[0],y:v[1],z:v[2]},r,{x:gx,y:gy,z:gz}); b.w[0]=w.x; b.w[1]=w.y; b.w[2]=w.z; }
       const q=b.q, wx=b.w[0]*dt*.5, wy=b.w[1]*dt*.5, wz=b.w[2]*dt*.5, qx=q[0]+wx*q[3]+wy*q[2]-wz*q[1], qy=q[1]+wy*q[3]+wz*q[0]-wx*q[2], qz=q[2]+wz*q[3]+wx*q[1]-wy*q[0], qw=q[3]-wx*q[0]-wy*q[1]-wz*q[2], ql=Math.hypot(qx,qy,qz,qw)||1; q[0]=qx/ql; q[1]=qy/ql; q[2]=qz/ql; q[3]=qw/ql;
-      if(p[1]<-150||Math.abs(p[0])>this.G.S*2||Math.abs(p[2])>this.G.S*2) A.splice(i,1); }
+      if(p[1]<-150||Math.abs(p[0])>this.G.S*(2+(this.G.streamLim||0))||Math.abs(p[2])>this.G.S*(2+(this.G.streamLim||0))) A.splice(i,1); }
     /* shot against shot: pairs come from a small tree rebuilt each step */
     const m=A.length; if(m||Spatial.layer('shot').n){ const B=this._bb&&this._bb.length>=m*6?this._bb:(this._bb=new Float32Array((GP_MAX+GP_DEBRIS_MAX)*6)), ids=this._bi||(this._bi=new Int32Array(GP_MAX+GP_DEBRIS_MAX+2)); for(let i=0;i<m;i++){ const b=A[i]; B[i*6]=b.p[0]-b.r; B[i*6+1]=b.p[1]-b.r; B[i*6+2]=b.p[2]-b.r; B[i*6+3]=b.p[0]+b.r; B[i*6+4]=b.p[1]+b.r; B[i*6+5]=b.p[2]+b.r; }
       Spatial.set('shot',B,m,A);   /* the moving layer of the spatial index: anything may ask what shots are near */
