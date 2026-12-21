@@ -1,7 +1,7 @@
 /* Predator Engine · lighting · from ge_render.js (split by system in v99) */
 Object.assign(GameEngine,{
   /* pass 'sun shadow cascades' (lighting) */
-  passShadows(X){ const {P,N,D,geoOn,F,wk,NC,csm,G0,plants,SU}=X; /* footprints: this frame's prints and their settling (ge_prints.js) */
+  passShadows(X){ const {P,N,D,geoOn,F,wk,csm,G0,plants,SU}=X, NC=typeof Horizon!=='undefined'?Horizon.drawn(P,X.NC):X.NC;   /* Replace far cascade (lighting/ge_horizon.js): the far one is not drawn */ /* footprints: this frame's prints and their settling (ge_prints.js) */
     gl.bindFramebuffer(gl.FRAMEBUFFER,this.atlas.fb); gl.viewport(0,0,2048,2048); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.enable(gl.SCISSOR_TEST); if(!this.shC) this.shC=[]; F.shDrawn=0; F.spSh=0;
     /* when a cascade is redrawn (setting shadowPolicy): the nearest one every frame, so the trees close by sway in the wind; the far ones stay baked until the sun
        moves or the camera has gone a fifth of their reach from where they were drawn; while the camera moves fast (riding the car) even the nearest one stays baked,
@@ -14,7 +14,7 @@ Object.assign(GameEngine,{
       else if(this.shC[i]&&iv>1&&(this.frameN+i)%iv!==0) continue;   /* cached cascade: keep the matrix it was drawn with */
       SS[i]={e:eye.slice(),L:[Ls[0],Ls[1],Ls[2]]};
       this.shC[i]=csm.mats[i]; this.atlas.tile(i); gl.scissor((i%2)*1024,(i>>1)*1024,1024,1024); gl.clear(gl.DEPTH_BUFFER_BIT); const ss=F.stride>=2?4:2, M2=Math.floor((N-1)/ss);
-      geUse(this.p.tDepth,{...G0(),uVP:csm.mats[i],uStride:{i:ss},uBendR:0,uBL:{u4:ZBL}}); gl.bindVertexArray(emptyVAO); { const spl=FXR.planes(csm.mats[i]); this.gridDraw(ss,this.bucketsVis(spl,1)); if(P.shadowCull!==false) F.shPl=(F.shPl||0)+geVegShadowCull(GameEngine,spl); plants(true,{uVP:csm.mats[i],uTime:this.time,uWindK:wk,uWind:P.wind*D},false); this.objDraw(true,{uVP:csm.mats[i]},spl); this.propsDraw(P,{uVP:csm.mats[i]},true); this.vehDraw(P,{uVP:csm.mats[i]},true,i); if(typeof Boat!=='undefined') Boat.draw(this,P,{uVP:csm.mats[i]},true,i); } F.shDrawn++; }
+      geUse(this.p.tDepth,{...G0(),uVP:csm.mats[i],uStride:{i:ss},uBendR:0,uBL:{u4:ZBL}}); gl.bindVertexArray(emptyVAO); { const spl=FXR.planes(csm.mats[i]); this.gridDraw(ss,this.bucketsVis(spl,1)); if(P.shadowCull!==false) F.shPl=(F.shPl||0)+geVegShadowCull(GameEngine,spl); plants(true,{uVP:csm.mats[i],uTime:this.time,uWindK:wk,uWind:P.wind*D},false); this.objDraw(true,{uVP:csm.mats[i]},spl); this.propsDraw(P,{uVP:csm.mats[i]},true); this.rocksDraw(P,{uVP:csm.mats[i]},true); this.vehDraw(P,{uVP:csm.mats[i]},true,i); if(typeof Boat!=='undefined') Boat.draw(this,P,{uVP:csm.mats[i]},true,i); } F.shDrawn++; }
     /* the spot light's shadow: a perspective depth map from the light, in the atlas's fourth tile (free while the sun uses three cascades or fewer). Casters: the plants' shadow set
        and the objects (the ground only receives: it hardly ever stands between a hand-held light and what it lights, and it was half the cost). Kept for a frame when nothing has moved and the camera is still. */
     if(P.shadowCull!==false&&F.shDrawn) geVegShadowCull(GameEngine,null);   /* the full shadow set back for the spot light and the next frame */
@@ -31,7 +31,7 @@ Object.assign(GameEngine,{
 
 /* the sun's shadow cascades and the spot light's shadow in the shared uniforms (stage 2) */
 const GE_ID4=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
-Predator.uniforms('lighting',2,function(X){ const {P,SM,csm,NC}=X, ID4=GE_ID4; return {uSpM:SM||ID4,uSpSh:SM?1:0,...FXR.csmU(this.atlas,{mats:this.shC,splits:csm.splits},NC,P.pcf,ID4)}; });
+Predator.uniforms('lighting',2,function(X){ const {P,SM,csm}=X, NC=typeof Horizon!=='undefined'?Horizon.drawn(P,X.NC):X.NC, ID4=GE_ID4; return {uSpM:SM||ID4,uSpSh:SM?1:0,...FXR.csmU(this.atlas,{mats:this.shC,splits:csm.splits},NC,P.pcf,ID4)}; });
 
 /* v146: one bounce of sunlight off the ground (setting groundBounce; 0 = off) */
 Predator.uniforms('lighting',2,function(X){ return {uGI:X.P.groundBounce??1}; });

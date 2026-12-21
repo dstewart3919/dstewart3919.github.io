@@ -16,7 +16,7 @@
    - Variety comes from a small set of generated variants (a few trees per type, not a new tree per tree), each variant instanced.
    - Static geometry of one kind is merged into one buffer (roads); grids are drawn as runs (terrain and water buckets).
    - A new feature that draws one call per object does not ship: give it an instance buffer first. */
-const GP_R=.34, GP_HALF=.48, GP_MAX=20, GP_H=1/60;
+const GP_R=.34, GP_HALF=.48, GP_MAX=20, GP_H=1/60, GP_DEBRIS_MAX=24;   /* debris from craters (terrain/destruct.js) rides with the shots, counted apart: shots never push it out, nor it them */
 const GP_COL=[[.95,.35,.12],[.15,.55,.95],[.95,.8,.15],[.3,.8,.35],[.75,.3,.85],[.92,.92,.95]];
 const P_orbOn=G=>{ const P=typeof state!=='undefined'&&state.game_engine?state.game_engine.fx:null; return !!(P&&P.orbFx&&P.orbFx!==GE_ORBFX_OFF); };
 const GP_MATS=[4,18,25,14,17,15];   /* materials for the objects, by terrain layer id: rock, volcanic, shore rock, desert, scree, ice */

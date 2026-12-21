@@ -4,6 +4,9 @@
    the sea height at the buoy and at four points 1.1 m round it (no inertia, nearly free). Both work with either sea model. Shaded like the example (rock strata,
    green tops, a dark wet band at the waterline; red and white buoy with a blinking lamp) under the engine's sun, shadows, spot light, fog and underwater light.
    They cast shadows. Placed once per world, where the water is deep enough.
+   v180: each stack and buoy carries the shared object flags (core/pe_objects.js): stacks static (one merged mesh), buoys dynamic (they ride the sea, drawn one by
+   one); neither collides by default (as before); the setting Sea props: collidable files them in the spatial index (layer 'prop') and the player and shots
+   are pushed out of a cylinder (a stack: as wide as it is at the sea; a buoy: 0.9 m, to 3.4 m above the sea); Sea props: cast shadows Off keeps them out of the shadow passes.
    ===================================================================== */
 const GP_ROCKS=[[9,26,1.3],[13,46,2.1],[20,58,3.7],[8,16,4.2],[4.5,1.4,5.9],[5.5,34,6.6]];   /* radius, height, seed (the example's ROCKS) */
 function gpHash3(x,y,z){ let h=Math.imul(x|0,374761393)^Math.imul(y|0,668265263)^Math.imul(z|0,1440662683); h=Math.imul(h^(h>>>13),1274126177); h^=h>>>16; return (h>>>0)/4294967296; }
@@ -29,7 +32,8 @@ class PropSystem extends PESystem { static key='props'; static needs=[];
   constructor(){ super('props',{label:'Rocks and props',file:'props/ge_props.js',groups:[]}); this.st=null; this.sig=null; }
   isOn(P){ return P.props!==false&&P.onProps!==false; }
   /* the engine's old names go on working: they read and call through to this system */
-  init(R){ this.R=R; this.G=R.engine; Predator.expose(this.G,this,{"props": "st", "propSig": "sig"},{"propRock": "rock", "propMesh": "mesh", "propsBuild": "build", "propsDraw": "draw"}); }
+  init(R){ this.R=R; this.G=R.engine; Predator.expose(this.G,this,{"props": "st", "propSig": "sig"},{"propRock": "rock", "propMesh": "mesh", "propsBuild": "build", "propsDraw": "draw"});
+    this.colN=0; this.recs=[]; ObjFlags.kind('props',{label:'Sea props',defaults:{static:true,collide:false,castShadow:true},fixed:['static'],list:()=>this.recs}); }
   /* the example's stack: rings up a noisy profile, flaring below the sea, leaning a little, with a rounded top */
   rock(pos,idx,cx,cz,R,Ht,sd){ const SEG=80, y0=-46, rim=Math.min(3,Math.max(.8,Ht*.16)), ys=[], base=pos.length/3, F=gpFbm3;
     for(let j=0;j<=54;j++) ys.push(y0+(Ht-rim-y0)*(j/54)); for(let j=1;j<=10;j++) ys.push(Ht-rim+rim*(j/10));
@@ -57,9 +61,18 @@ class PropSystem extends PESystem { static key='props'; static needs=[];
       for(let i=0;i<=seg;i++){ const a=i/seg*Math.PI*2, ca=Math.cos(a), sa=Math.sin(a); bp.push(r*ca,y,r*sa); bn.push(ty*ca,-tr,ty*sa); } }
     for(let j=0;j<nP-1;j++) for(let i=0;i<seg;i++){ const a=j*(seg+1)+i, b=a+1, c=a+seg+1, d=c+1; bi.push(a,c,b,b,c,d); }
     if(this.st){ for(const m of [this.st.rock,this.st.buoy]) if(m) gl.deleteVertexArray(m.vao); }
-    this.st={rocks,buoys,rock:rocks.length?this.mesh(pos,idx):null,buoy:this.mesh(bp,bi,bn),sig:this.sig}; }
+    this.st={rocks,buoys,rock:rocks.length?this.mesh(pos,idx):null,buoy:this.mesh(bp,bi,bn),sig:this.sig}; this.flags(P); }
+  /* the object flags of every stack and buoy, and the collidable ones in the spatial index (layer 'prop'): a cylinder (a stack as wide as it is at the sea) */
+  flags(P){ const S=this.st; if(!S) return; this.recs=[...S.rocks.map((q,i)=>{ const ring=q[2]||[1], rr=ring.reduce((a,b)=>a+b,0)/ring.length;
+      return ObjFlags.apply('props',{name:'sea stack',x:q[0],z:q[1],r:rr,top:GP_ROCKS[i][1],static:true,collide:false,castShadow:true},P); }),
+      ...S.buoys.map(b=>ObjFlags.apply('props',{name:'buoy',x:b[0],z:b[1],r:.9,top:3.4,static:false,collide:false,castShadow:true},P))];
+    const C=this.recs.filter(r=>r.collide), B=new Float32Array(Math.max(1,C.length)*6); C.forEach((r,i)=>B.set([r.x-r.r,-60,r.z-r.r,r.x+r.r,r.top,r.z+r.r],i*6));
+    Spatial.set('prop',B,C.length,C); this.colN=C.length; this.ids=new Int32Array(C.length+2); this.stackShadow=this.recs.some(r=>r.name==='sea stack'&&r.castShadow); this.flagSig=['Collide','Shadow'].map(f=>P['objProps'+f]).join(); }
+  collideSphere(x,y,z,rad,N){ if(!this.colN) return 0; const L=Spatial.layer('prop'), k=Spatial.box('prop',[x-rad,y-rad,z-rad],[x+rad,y+rad,z+rad],this.ids); let best=0;
+    for(let q=0;q<k;q++){ const r=L.items[this.ids[q]]; if(y-rad>r.top) continue; const dx=x-r.x, dz=z-r.z, d=Math.hypot(dx,dz)||1e-6, pen=r.r+rad-d; if(pen>best){ best=pen; N[0]=dx/d; N[1]=0; N[2]=dz/d; } } return best; }
   draw(P,U,depth){ if(P.props===false||!this.G.baseWater) return; const sig=this.G.S+':'+(this.G.HW?this.G.HW.length:0)+':'+(this.G.veg&&this.G.veg.sig);
     if(!this.st||this.sig!==sig){ this.sig=sig; this.build(P); } const S=this.st; if(!S||(!S.rock&&!S.buoys.length)) return;
+    if(this.flagSig!==['Collide','Shadow'].map(f=>P['objProps'+f]).join()) this.flags(P);
     const pr=depth?(this.G.p.propD||(this.G.p.propD=geProgram(GE_HEAD+`out vec4 o; void main(){ o=vec4(0.); }`,GE_PROP_VS))):(this.G.p.prop||(this.G.p.prop=geProgram(GE_HEAD+`in vec3 vP,vN,vL; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${GE_CEL}
         uniform vec4 uBuoy; uniform float uBlink;
         float h13(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
@@ -88,8 +101,8 @@ class PropSystem extends PESystem { static key='props'; static needs=[];
           if(uAnime>0.&&depth<=0.){ vec3 W=geCelWhite(uSunC,uAmbS,uSunL); c=mix(c,geCelBands(c,max(W.r,max(W.g,W.b)),5.),uAnime); }
           o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`,GE_PROP_VS)));
     const wk=(P.windSpeed??10)/10; geUse(pr,{...this.G.oceanU(P),uWaveH:P.waveH*wk,uWaveL:P.waveL,uWind:(P.wind||0)*Math.PI/180,...U,uTime:this.G.time||0,uBlink:(this.G.time||0)%4<.35?1:0});   /* the shadow pass passes only its matrix: the sea's own uniforms come first */ const bu=pr.u.uBuoy;
-    if(S.rock){ gl.uniform4f(bu,0,0,0,0); gl.bindVertexArray(S.rock.vao); gl.drawElements(gl.TRIANGLES,S.rock.n,gl.UNSIGNED_INT,0); }
-    gl.bindVertexArray(S.buoy.vao); for(const b of S.buoys){ gl.uniform4f(bu,b[0],0,b[1],1); gl.drawElements(gl.TRIANGLES,S.buoy.n,gl.UNSIGNED_INT,0); }
+    if(S.rock&&!(depth&&this.stackShadow===false)){ gl.uniform4f(bu,0,0,0,0); gl.bindVertexArray(S.rock.vao); gl.drawElements(gl.TRIANGLES,S.rock.n,gl.UNSIGNED_INT,0); }
+    gl.bindVertexArray(S.buoy.vao); const nr=S.rocks.length; for(let i=0;i<S.buoys.length;i++){ const b=S.buoys[i]; if(depth&&this.recs&&this.recs[nr+i]&&!this.recs[nr+i].castShadow) continue; gl.uniform4f(bu,b[0],0,b[1],1); gl.drawElements(gl.TRIANGLES,S.buoy.n,gl.UNSIGNED_INT,0); }
     gl.bindVertexArray(quadVAO); }
 }
 Predator.forward('props',{"propRock": "rock", "propMesh": "mesh", "propsBuild": "build", "propsDraw": "draw"});   /* the engine's old method names, usable from load (see Predator.forward) */

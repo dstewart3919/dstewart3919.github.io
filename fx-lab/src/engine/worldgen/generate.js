@@ -17,7 +17,7 @@ Object.assign(GameEngine,{
             ms=Math.exp(-((u-Lc[0])*(u-Lc[0])+(v-Lc[1])*(v-Lc[1]))/.15), hl=Math.exp(-((u-HL[0])*(u-HL[0])+(v-HL[1])*(v-HL[1]))/.06), sb=.88*Math.exp(-((u-SW[0])*(u-SW[0])+(v-SW[1])*(v-SW[1]))/.022);
           e=t*6+Math.pow(t,1.15)*(20*rg+peak*ms*(.5+.62*rg*rg)+34*hl*(.45+.6*rg))+(geFbm(u*9,v*9,s+9,3)-.5)*3*t; e=e*(1-sb)+3.4*sb; }
         E[j*N+i]=e; }
-      this.erodeHi(P,E,s,24000,3);
+      this.erodeStep(P,E,s,24000,3);
       const RC=this.RC=new Float32Array(N*N);
       for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const u=U(i), v=U(j), c=j*N+i, e0=E[c]; let e=shelf(e0);
         /* a real shore is either a smooth beach or a low, nearly vertical rock face: stretches of this coast (chosen by a slow noise round the island, never the marsh) get the rock bank */
@@ -33,10 +33,10 @@ Object.assign(GameEngine,{
       this.isl={Lc,rl,ang};
     } else if(wi===1){ for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const u=U(i), v=U(j), xc=.25*Math.sin(v*2.6+s), dxx=Math.abs(u-xc), hv=30-(v+1)*10-9*geSS(.08,.1,v);
         let e=hv+Math.pow(dxx,1.5)*95+(geFbm(u*4,v*4,s,5)-.5)*12*geSS(.05,.4,dxx)-1.8*(1-geSS(0,.035,dxx)); e*=geSS(1,.84,Math.max(Math.abs(u),Math.abs(v))); E[j*N+i]=e; H[j*N+i]=Math.max(0,e); RD[j*N+i]=dxx/.03; if(dxx<.03&&Math.abs(v)<.8) W0[(j*N+i)*4]=.3; }
-      if(P.erosion>0){ const E0=Float32Array.from(E); this.erodeHi(P,E,s,0,-1e30); for(let c=0;c<N*N;c++){ const k=geSS(1.3,3.5,RD[c]); E[c]=E0[c]+(E[c]-E0[c])*k; H[c]=Math.max(0,E[c]); } }
+      if(P.erosion>0){ const E0=Float32Array.from(E); this.erodeStep(P,E,s,0,-1e30); for(let c=0;c<N*N;c++){ const k=geSS(1.3,3.5,RD[c]); E[c]=E0[c]+(E[c]-E0[c])*k; H[c]=Math.max(0,E[c]); } }
       spring(.25*Math.sin(-.86*2.6+s),-.86,2.2);
     } else if(wi===2){ for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const u=U(i), v=U(j); let e=(geFbm(u*2.2+3,v*2.2+8,s,5)-.5)*150*geSS(1,.7,Math.hypot(u,v))-10; e=e<0?Math.max(-D,e*D/22):e*.9+(geFbm(u*8,v*8,s+4,3)-.5)*3; E[j*N+i]=e; }
-      this.erodeHi(P,E,s,18000,3); for(let c=0;c<N*N;c++){ E[c]=shelf(E[c]); H[c]=Math.max(0,E[c]+D); }
+      this.erodeStep(P,E,s,18000,3); for(let c=0;c<N*N;c++){ E[c]=shelf(E[c]); H[c]=Math.max(0,E[c]+D); }
     } else if(wi===4){
       /* Falls circuit (for the racer and the waterfalls): a horseshoe of cliffs round a basin lake in the north, three rivers running off the plateau over
          the rim, and rolling lowland to the south for the road. The land is shaped and eroded first; the basin, the cliff, the lake and the channels are cut
@@ -46,7 +46,7 @@ Object.assign(GameEngine,{
       for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const u=U(i), v=U(j), r=Math.hypot(u*.93,v*.9)*(1+.16*(geFbm(u*1.5+5,v*1.5+3,s,4)-.5)), t=1-ss(.72,.98,r);
         const land=-3+15*Math.pow(t,.6)+5*(geFbm(u*2.4+1,v*2.4+7,s+2,4)-.5)*t+1.5*(geFbm(u*9,v*9,s+9,3)-.5)*t, band=(1-ss(-.26,.05,v))*ss(0,.25,t), plat=58+9*(geFbm(u*2+11,v*2+3,s+5,4)-.5)+6*ss(-.3,-.75,v);
         E[j*N+i]=r>=.98?-3-(D-3)*ss(.98,1.15,r):land+(Math.max(land,plat*Math.min(1,t*3))-land)*band; }
-      this.erodeHi(P,E,s,22000,3);
+      this.erodeStep(P,E,s,22000,3);
       const ang=[235,270,305].map(a=>a*Math.PI/180), lipH=[];
       /* the basin: inside the rim the ground drops to the lake's shore; the step is one or two cells wide, so it stands as a cliff */
       for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const u=U(i), v=U(j), c=j*N+i, dx=u-B[0], dz=v-B[1], dB=Math.hypot(dx,dz), th=Math.atan2(dz,dx), R=rim(th);
@@ -67,6 +67,49 @@ Object.assign(GameEngine,{
       chan(t=>{ const m=Math.sin(t*6+s)*.05*Math.sqrt(t); return [B[0]+.02+m+t*.07,B[1]+rl-.01+t*(.98-B[1]-rl)]; },t=>LK-.9-t*(LK+1.5),.01,.25);
       for(let c=0;c<N*N;c++){ const e=E[c]>-8&&E[c]<10?shelf(E[c]):E[c]; E[c]=e; H[c]=Math.max(0,e+D); }
       this.fc={B,rb,rl,rim,ang,LK};
+    } else if(wi===5){
+      /* v180 Desert (base is land): rolling sand with fields of dunes (a gentle windward side and a steep slip face, crests across the wind), flat-topped mesas
+         and buttes with a second terrace, and one oasis pool fed by a spring. Only the mesas keep the rain's gullies: the dunes stay crisp */
+      const ang=.5+(s%5)*.22, ca=Math.cos(ang), sa=Math.sin(ang), O=[-.22+.08*Math.sin(s),.28+.06*Math.cos(s*1.7)], ro=.06, MS=new Float32Array(N*N);
+      for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const u=U(i), v=U(j), c=j*N+i, dO=Math.hypot(u-O[0],v-O[1]);
+        const swell=14+9*(geFbm(u*1.3+2,v*1.3+5,s,4)-.5), wq=u*ca+v*sa+.18*(geFbm(u*2+11,v*2+3,s+1,3)-.5), ph=wq*9+2.5*geFbm(u*1.1+7,v*1.1+1,s+2,3), f=ph-Math.floor(ph);
+        let d=f<.78?f/.78:(1-f)/.22; d=d*d*(3-2*d);   /* windward ramp, then the slip face */
+        const field=geSS(.36,.62,geFbm(u*1.5+20,v*1.5+9,s+3,4)), dune=d*(4+5*geFbm(u*5+1,v*5+4,s+4,3))*field;
+        const m=geFbm(u*2.1+7,v*2.1+3,s+11,4)+.12*geFbm(u*7+5,v*7+2,s+12,2)-.06, keep=geSS(ro*1.4,ro*3.2,dO), t1=geSS(.54,.565,m)*keep, t2=geSS(.62,.635,m)*keep, mesa=t1*(26+10*geFbm(u*3+4,v*3+6,s+13,2))+t2*13;
+        let e=swell+mesa+dune*(1-t1)+(geFbm(u*14,v*14,s+9,2)-.5)*.8; MS[c]=geSS(.49,.54,m)*keep;
+        if(dO<ro*2.2){ const q=Math.min(dO/ro,1), bowl=6.2-4.2*(1-q*q), k=geSS(ro*.9,ro*2.2,dO); e=bowl*(1-k)+e*k; }
+        e*=geSS(1,.86,Math.max(Math.abs(u),Math.abs(v))); E[c]=e; }
+      if(P.erosion>0){ const E0=Float32Array.from(E); this.erodeStep(P,E,s,0,-1e30); for(let c=0;c<N*N;c++){ const k=.15+.85*MS[c]; E[c]=E0[c]+(E[c]-E0[c])*k; } }
+      for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const c=j*N+i, dO=Math.hypot(U(i)-O[0],U(j)-O[1]); if(dO<ro*1.15&&E[c]<5.6) W0[c*4]=5.6-E[c]; H[c]=Math.max(0,E[c]); }
+      spring(O[0],O[1],1.6); this.oasis=O;
+    } else if(wi===6){
+      /* v180 Swamp (base is water): a wide, low, wet island barely above the sea, hummocks and a few higher wooded islands, many standing pools,
+         and creeks winding out to the coast. The low ground is not eroded (the erosion floor is above it) */
+      for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const u=U(i), v=U(j), r=Math.hypot(u,v)*(1+.45*(geFbm(u*1.6+5,v*1.6+3,s,4)-.5))-.05*(geFbm(u*6+1,v*6+8,s+2,3)-.44), t=geSS(.96,.62,r);
+        const land=3.7+1.5*(geFbm(u*4+3,v*4+8,s+5,4)-.4)+.5*(geFbm(u*16,v*16,s+7,2)-.5)+7*geSS(.6,.8,geFbm(u*2.3+9,v*2.3+4,s+6,4));
+        E[j*N+i]=t>0?land*t+(-2.5)*(1-t):-2.5-(D-2.5)*geSS(1,1.3,r); }
+      this.erodeStep(P,E,s,6000,4.6);
+      const ang0=(s%6)*1.05;
+      for(let q=0;q<3;q++){ const a=ang0+q*2.1, st=[Math.cos(a)*.12,Math.sin(a)*.12], dx=Math.cos(a+.3), dz=Math.sin(a+.3);
+        carve(t=>{ const m=Math.sin(t*9+q*2+s)*.06*Math.sqrt(t); return [st[0]+dx*t*.9-dz*m,st[1]+dz*t*.9+dx*m]; },t=>3.3-t*4.6,.012,t=>false,.25); spring(st[0],st[1],1.4); }
+      for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const u=U(i), v=U(j), c=j*N+i; let e=E[c];
+        if(e>3.4&&e<5.2&&RD[c]>2.5){ const pk=geFbm(u*15,v*15,s+44,3); if(pk<.4){ e-=.7*geSS(.4,.3,pk); W0[c*4]=Math.max(W0[c*4],.35); } }   /* standing pools */
+        E[c]=e; H[c]=Math.max(0,e+D); }
+    } else if(wi===7){
+      /* v180 Dead flesh (base is water): an island of swollen mounds (a sum of soft lumps) bound by raised veins and wrinkled skin, with dark pools
+         in sunken bowls. Its colours come from the "Dead flesh" preset's ground textures, sky tints, fog and water colour */
+      let rs=(s*7919+17)>>>0; const rnd=()=>{ rs=(Math.imul(rs,1664525)+1013904223)>>>0; return rs/4294967296; }, B=[];
+      for(let k=0;k<38;k++){ const a=rnd()*6.2832, rr=Math.sqrt(rnd())*.7; B.push([Math.cos(a)*rr,Math.sin(a)*rr,.05+rnd()*.11,7+rnd()*22]); }
+      const PO=[]; for(let k=0;k<4;k++){ const a=rnd()*6.2832, rr=.15+rnd()*.45; PO.push([Math.cos(a)*rr,Math.sin(a)*rr,.035+rnd()*.025]); }
+      for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const u=U(i), v=U(j), r=Math.hypot(u,v)*(1+.35*(geFbm(u*1.8+5,v*1.8+3,s,4)-.5)), t=geSS(.95,.7,r);
+        let bl=0; for(const b of B){ const dd=((u-b[0])*(u-b[0])+(v-b[1])*(v-b[1]))/(b[2]*b[2]); if(dd<9) bl+=b[3]*Math.exp(-dd); }
+        const wu=u+.15*(geFbm(u*2+31,v*2+17,s+21,3)-.5), wv=v+.15*(geFbm(u*2+3,v*2+41,s+22,3)-.5), v1=Math.pow(1-Math.abs(2*geFbm(wu*3.2+11,wv*3.2+7,s+3,4)-1),9), v2=Math.pow(1-Math.abs(2*geFbm(wu*7.5+2,wv*7.5+9,s+5,3)-1),12);
+        const land=3+bl*(.85+.3*geFbm(u*3,v*3,s+8,3))+5*v1+2.2*v2+1.6*(geFbm(u*13,v*13,s+9,3)-.5);
+        E[j*N+i]=t>0?land*t-6*(1-t):-6-(D-6)*geSS(.95,1.25,r); }
+      this.erodeStep(P,E,s,14000,3);
+      for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const u=U(i), v=U(j), c=j*N+i; let e=shelf(E[c]);
+        for(const p of PO){ const dp=Math.hypot(u-p[0],v-p[1]); if(dp<p[2]*1.8){ const lv=6; if(dp<p[2]){ e=lv-.8-3.2*(1-(dp/p[2])*(dp/p[2])); W0[c*4]=Math.max(W0[c*4],lv-.4-e); } else { const k=geSS(p[2],p[2]*1.8,dp); e=(lv+1.2)*(1-k)+Math.max(e,lv+1.2)*k; } } }
+        E[c]=e; H[c]=Math.max(0,e+D); }
     } else { E.fill(-D); }
     /* starting materials and plants: the climate maps decide (temperature falls with height, rain follows the sea, rivers and the wind), exactly as "Apply climate" does later */
     this.RD=RD; this.BIO=new Uint8Array(N*N).fill(1); this.TO=new Float32Array(N*N); this.WO=new Float32Array(N*N); this.TMP=new Float32Array(N*N); this.WET=new Float32Array(N*N); this.roads=[]; this.bridges=[]; this.draft=null; this.RM=null;
@@ -100,20 +143,24 @@ Object.assign(GameEngine,{
   reliefBake(P){ const N=GE_N, r=this.rel; gl.activeTexture(gl.TEXTURE0);
     if(!this.relT){ const mk=()=>{ const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE); return t; }; this.relT=mk(); this.relMT=mk(); }
     if(!r){ gl.bindTexture(gl.TEXTURE_2D,this.relT); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA16F,1,1,0,gl.RGBA,gl.FLOAT,new Float32Array([0,0,1,1])); gl.bindTexture(gl.TEXTURE_2D,this.relMT); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([0,0,0,255])); this.relInfo=''; this.relLow=null; return; }
-    const t0=performance.now(), n=r.n, cell=P.span/n, cl=P.span/N, hi=r.hi, low=r.low, HW=this.HW, RD=this.RD, bw=this.baseWater, bh=P.beachH, Bx=new Float32Array(N*N), Bz=new Float32Array(N*N), Mk=new Float32Array(N*N);
+    const t0=performance.now(), n=r.n, WC=typeof WorldCache!=='undefined'?WorldCache:null, ck=WC?WC.bakeKey(this,P):null, hit=ck?WC.bakeGet(ck,P):null; let G, M;   /* v180: the same land a second time: the bake comes from the world cache */
+    if(hit){ G=hit.G; M=hit.M; } else {
+    const cell=P.span/n, cl=P.span/N, hi=r.hi, low=r.low, HW=this.HW, RD=this.RD, bw=this.baseWater, bh=P.beachH, Bx=new Float32Array(N*N), Bz=new Float32Array(N*N), Mk=new Float32Array(N*N);
     /* the slope the shader already reads from the 256 grid, so the relief map holds only what is missing from it */
     for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const c=j*N+i, e=HW[c]; Bx[c]=(low[j*N+Math.min(i+1,N-1)]-low[j*N+Math.max(i-1,0)])/(2*cl); Bz[c]=(low[Math.min(j+1,N-1)*N+i]-low[Math.max(j-1,0)*N+i])/(2*cl);
       Mk[c]=(RD?geSS(1.1,2.6,RD[c]):1)*(bw?geSS(bh+1.5,bh+8,e):1); }
     const bx=TER.resize(Bx,N,n), bz=TER.resize(Bz,N,n), mk=TER.resize(TER.blur(Mk,N,1.2),N,n), acc=TER.flow(TER.blur(hi,n,1),n), ao=TER.occl(hi,n,cell), wb=TER.blur(r.wear,n,1.5), db=TER.blur(r.dep,n,1.5),
-      kw=1/Math.max(TER.pct(wb,.995,11),1e-6), kd=1/Math.max(TER.pct(db,.995,11),1e-6), kf=1/Math.log(n*n*.02), G=new Float32Array(n*n*4), M=new Uint8Array(n*n*4);
+      kw=1/Math.max(TER.pct(wb,.995,11),1e-6), kd=1/Math.max(TER.pct(db,.995,11),1e-6), kf=1/Math.log(n*n*.02); G=new Float32Array(n*n*4); M=new Uint8Array(n*n*4);
     for(let y=0;y<n;y++){ const ym=Math.max(y-1,0), yp=Math.min(y+1,n-1); for(let x=0;x<n;x++){ const c=y*n+x, xm=Math.max(x-1,0), xp=Math.min(x+1,n-1), m=mk[c];
         G[c*4]=clamp(((hi[y*n+xp]-hi[y*n+xm])/((xp-xm)*cell)-bx[c])*m,-4,4); G[c*4+1]=clamp(((hi[yp*n+x]-hi[ym*n+x])/((yp-ym)*cell)-bz[c])*m,-4,4); G[c*4+2]=1-(1-ao[c])*m; G[c*4+3]=1;
-        M[c*4]=Math.min(wb[c]*kw,1)*m*255; M[c*4+1]=Math.min(db[c]*kd,1)*m*255; M[c*4+2]=clamp(Math.log(acc[c])*kf,0,1)*m*255; M[c*4+3]=255; } }
+        M[c*4]=Math.min(wb[c]*kw,1)*m*255; M[c*4+1]=Math.min(db[c]*kd,1)*m*255; M[c*4+2]=clamp(Math.log(acc[c])*kf,0,1)*m*255; M[c*4+3]=255; } } }
     /* the slope map's smaller copies are averaged here (a float texture cannot always make its own) */
     gl.bindTexture(gl.TEXTURE_2D,this.relT); for(let w=n, D=G, lv=0;;lv++){ gl.texImage2D(gl.TEXTURE_2D,lv,gl.RGBA16F,w,w,0,gl.RGBA,gl.FLOAT,D); if(w===1) break; const h2=w>>1, D2=new Float32Array(h2*h2*4);
       for(let y=0;y<h2;y++) for(let x=0;x<h2;x++){ const a=(2*y*w+2*x)*4, b=a+w*4, o=(y*h2+x)*4; for(let q=0;q<4;q++) D2[o+q]=(D[a+q]+D[a+4+q]+D[b+q]+D[b+4+q])*.25; } D=D2; w=h2; }
     gl.bindTexture(gl.TEXTURE_2D,this.relMT); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,n,n,0,gl.RGBA,gl.UNSIGNED_BYTE,M); gl.generateMipmap(gl.TEXTURE_2D);
     const sm=(A,ch)=>{ const o=new Float32Array(N*N), f=n/N; for(let j=0;j<N;j++) for(let i=0;i<N;i++){ let s=0; for(let b=0;b<f;b++) for(let a=0;a<f;a++) s+=A[((j*f+b)*n+i*f+a)*4+ch]; o[j*N+i]=s/(f*f*255); } return o; };
-    this.relLow={wear:sm(M,0),dep:sm(M,1),flow:sm(M,2)};   /* the same maps on the 256 grid, for rules that run on the CPU */
-    this.relInfo=`erosion ${n}\u00b2, ${Math.round(r.drops/1000)}k drops, ${Math.round(r.ms+performance.now()-t0)} ms`; this.rel=null; }
+    this.relLow=hit?hit.relLow:{wear:sm(M,0),dep:sm(M,1),flow:sm(M,2)};   /* the same maps on the 256 grid, for rules that run on the CPU */
+    this.relInfo=hit?hit.info+' (from the world cache)':`erosion ${n}\u00b2, ${Math.round(r.drops/1000)}k drops, ${Math.round(r.ms+performance.now()-t0)} ms`;
+    if(ck){ if(hit) WC.bakeHit(ck,performance.now()-t0); else WC.bakePut(ck,{G,M,relLow:this.relLow,info:this.relInfo},performance.now()-t0,P); }
+    this.rel=null; this.wcKey=null; }
 });

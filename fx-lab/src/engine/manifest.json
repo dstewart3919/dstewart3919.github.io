@@ -173,6 +173,10 @@
   "system": "worldgen"
  },
  {
+  "file": "engine/worldgen/world_cache.js",
+  "system": "worldgen"
+ },
+ {
   "file": "engine/roads/roads.js",
   "system": "roads"
  },
@@ -359,8 +363,32 @@
   "system": "water"
  },
  {
+  "file": "engine/core/pe_objects.js",
+  "system": "core"
+ },
+ {
   "file": "engine/props/ge_props.js",
   "system": "props"
+ },
+ {
+  "file": "engine/rocks/rock_core.js",
+  "system": "rocks"
+ },
+ {
+  "file": "engine/rocks/ge_rocks.js",
+  "system": "rocks"
+ },
+ {
+  "file": "engine/terrain/destruct.js",
+  "system": "terrain"
+ },
+ {
+  "file": "engine/nav/ge_nav.js",
+  "system": "nav"
+ },
+ {
+  "file": "engine/lighting/ge_horizon.js",
+  "system": "lighting"
  },
  {
   "file": "engine/water/sea_probe.js",
@@ -564,6 +592,10 @@
  },
  {
   "file": "engine/sound/pe_sound_world.js",
+  "system": "sound"
+ },
+ {
+  "file": "engine/sound/pe_steps.js",
   "system": "sound"
  },
  {

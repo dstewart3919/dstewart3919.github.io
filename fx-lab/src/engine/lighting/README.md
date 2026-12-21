@@ -36,6 +36,24 @@ light shafts (screen-space and volumetric), player spot lights, atmospheric sky
 - `lxU()` 
 - `atmSky(P,L,gnd)` 
 
+## `ge_horizon.js` (10 KB)
+lighting: the part of  that belongs to this system
+
+- `constructor()` 
+- `isOn(P)` 
+- `init(R)` 
+- `mode(P)` 
+- `drawn(P,NC)` 
+- `active(P,X)` — how many sun cascades are really drawn (the far one is left out in Replace mode, when there are two or more)
+- `uniforms(X)` 
+- `checksum(H)` 
+- `upkeep(P,dt)` — a full checksum of the heights (every 30 frames; ~0.1 ms)
+- `dirty(x0,z0,x1,z1)` 
+- `bake(box,budget=1e9)` 
+- `angleAt(x,z,az)` 
+- `report()` 
+- `line()` 
+
 ## `pe_lights.js` (9 KB)
 lighting: the part of  that belongs to this system
 

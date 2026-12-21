@@ -41,7 +41,7 @@ const GE_NL=GE_LAYERS.length, GE_MATS=GE_LAYERS.map(l=>l[0]), GE_ROADS=['Asphalt
 const GE_CARS=['Silver supercar','Prototype hypercar'], GE_FALL_STYLES=['Natural','Anime','Silky','Glow'];
 const GE_RIG_NAMES=['Director','Bumper','Splitter','Hood','Cockpit','Roof','Side \u00b7 forward','Side \u00b7 back','Mirror','Wheel','Rear','Wing','Front pole','Tail pole','Chase','Far chase','Loose chase','Left behind','FPV drone','Helicopter','Orbit','Fly on rail','Trackside TV','Dolly rail','Top down','Falls backdrop','Waterfall flyby','3rd person (game)','1st person (game)','Crane (jib)','Whip pan','Dolly zoom (vertigo)','Bullet time','Tracking car','Flyover reveal'];
 const GE_VIEWS=['Final','Height map','Material map','Water depth','Flow speed + foam','Shoreline','Plants map','Shadow cascades','Temperature map','Moisture map','Erosion maps (wear, deposit, flow)','Occlusion'];
-const GE_WORLDS=['Island: ocean, waterfall, streams','River valley (land base)','Archipelago','Blank','Falls circuit: race track and waterfalls'];
+const GE_WORLDS=['Island: ocean, waterfall, streams','River valley (land base)','Archipelago','Blank','Falls circuit: race track and waterfalls','Desert: dunes, mesas and an oasis','Swamp: bayou, pools and creeks','Dead flesh: veined mounds and blood pools'];   /* v180: the last three, with their quick-terrain presets (core/presets.js) */
 const GE_SKY=['Volumetric clouds (Cloud Lab engine)','Skybox (procedural, fast)','Atmospheric (GPU Gems 2, scattering)'];
 const GE_WMODE=['Hybrid (simulate, then bake)','Always simulate','Frozen'];
 const GE_IO=['Height (grey)','Materials (colour ids)','Plants (R conifer · G broadleaf · B bush)','Sea plants (grey)','Springs (grey)','Ground plants (R grass · G flowers)'];
@@ -266,7 +266,22 @@ const GE_COMMON=`
     if(uCsU.w>.5){ vec2 q=(p.xz-uSunL.xz*(max(p.y,0.)/max(uSunL.y,.12)))*uCsU.x+uCsU.yz+.5, e=smoothstep(0.,.06,q)*smoothstep(1.,.94,q); return 1.-uCSp.y*(1.-texture(uCsT,q).r)*e.x*e.y; }
     vec2 xz=uCSo+p.xz*uCSp.x+uSunL.xz*((3800.-p.y*uCSp.x)/max(uSunL.y,.18)); vec4 w=textureLod(uWx,xz/120000.,0.);
     float cd=clamp((w.r-(1.02-uCSp.z*1.05))*4.5,0.,1.), tw=smoothstep(.03,.5,clamp(w.g*(.35+uCSp.z*1.3),0.,1.)); return 1.-uCSp.y*max(cd,tw); }
-  float geShadow(vec3 p,vec3 n,out int ci){ return fxrCSM(p+n*uBias,n,uEye,uCamF,ci)*geCloudSh(p); }
+#ifdef GE_HZSH
+  /* horizon-map shadow (lighting/ge_horizon.js): the land's horizon angle in 8 directions per texel (sqrt-encoded, 0-3 left half, 4-7 right half); the sun is hidden
+     when its elevation is below the horizon toward its azimuth (interpolated between the two nearest directions), with a soft edge (uHzP: world size, soft edge rad, blend-in, strength) */
+  uniform sampler2D uHzT; uniform vec4 uHzP;
+  float geHorizon(vec3 p){ vec2 uv=p.xz/uHzP.x+.5; if(any(lessThan(uv,vec2(0)))||any(greaterThan(uv,vec2(1)))) return 1.;
+    vec2 hs=.5/vec2(textureSize(uHzT,0).y); uv=clamp(uv,hs,1.-hs); vec4 a=texture(uHzT,vec2(uv.x*.5,uv.y)), b=texture(uHzT,vec2(uv.x*.5+.5,uv.y));
+    float hz[8]=float[8](a.x,a.y,a.z,a.w,b.x,b.y,b.z,b.w), f=fract(atan(uSunL.z,uSunL.x)/6.2831853)*8.; int k0=int(f)%8; float w=fract(f), e0=hz[k0], e1=hz[(k0+1)%8];
+    float ha=mix(e0*e0,e1*e1,w)*1.5707963, el=asin(clamp(uSunL.y,-1.,1.));
+    return mix(1.,smoothstep(ha-uHzP.y,ha+uHzP.y,el),uHzP.w); }
+#endif
+  float geShadow(vec3 p,vec3 n,out int ci){ float s=fxrCSM(p+n*uBias,n,uEye,uCamF,ci);
+#ifdef GE_HZSH
+    if(uNC>0){ float vd=dot(p-uEye,uCamF), far=uSplit[uNC-1], st=mix(far,uNC>1?uSplit[uNC-2]:0.,uHzP.z), t=ci<0?1.:clamp((vd-st)/max(far-st,1e-3),0.,1.);   /* beyond the last drawn cascade, blended in over its far part */
+      if(t>0.) s=min(s,mix(1.,geHorizon(p),t)); }
+#endif
+    return s*geCloudSh(p); }
   /* haze colour: the sky at the horizon in this pixel's direction (read from the sky image when the cloud engine drew it) */
   /* The haze is thickest at sea level and thins with height (uFogH = the height over which it falls to about a third), so a view down from high up is not buried in it. */
   vec3 geFog(vec3 c,vec3 rd,float dist){ float od=uFog*dist; if(uFogH>0.){ float y0=max(uEye.y,0.), y1=max(uEye.y+rd.y*dist,0.), dy=y1-y0; od*=abs(dy)>1.?uFogH*(exp(-y0/uFogH)-exp(-y1/uFogH))/dy:exp(-y0/uFogH); }
@@ -296,7 +311,22 @@ const GE_SET_CAMERA={ camMode:{v:GE_CAM[0],options:GE_CAM,label:'Camera mode (do
 const GE_PRESETS={ 'Island demo: ocean, waterfall, streams':{}, 'Racer and waterfalls (car cameras, director)':{world:GE_WORLDS[4],baseWater:true,car:true,camMode:GE_CAM[4],carRig:GE_RIG_NAMES[0],autoOrbit:0}, 'Racer: waterfall flyby':{world:GE_WORLDS[4],baseWater:true,car:true,camMode:GE_CAM[4],carRig:'Waterfall flyby',autoOrbit:0},
     'Boat: drive the patrol boat':{boat:true,camMode:GE_CAM[5],autoOrbit:0}, 'Boat on the FFT ocean, Force 5':{boat:true,camMode:GE_CAM[5],autoOrbit:0,seaModel:GE_SEAS[1],seaForce:5}, 'Racer: loose chase':{world:GE_WORLDS[4],baseWater:true,car:true,camMode:GE_CAM[4],carRig:'Loose chase',autoOrbit:0}, 'Racer: game 3rd person (drag to look)':{world:GE_WORLDS[4],baseWater:true,car:true,camMode:GE_CAM[4],carRig:'3rd person (game)',autoOrbit:0}, 'Racer: bullet time':{world:GE_WORLDS[4],baseWater:true,car:true,camMode:GE_CAM[4],carRig:'Bullet time',autoOrbit:0}, 'Racer on the island ring road':{world:GE_WORLDS[0],car:true,camMode:GE_CAM[4],carRig:GE_RIG_NAMES[0],autoOrbit:0}, 'Waterfalls: anime':{fallStyle:'Anime'}, 'Waterfalls: silky':{fallStyle:'Silky'}, 'Waterfalls: glow (night)':{fallStyle:'Glow',hour:21.5}, 'Waterfall close-up':{camDist:170,tx:78,tz:52,orbit:2.2,pitch:14,autoOrbit:0}, 'Stream to the sea':{camDist:190,tx:238,tz:-290,orbit:1.3,pitch:20,autoOrbit:0}, 'Ring road and flowers':{camDist:110,tx:250,tz:150,orbit:.4,pitch:16,autoOrbit:0}, 'Marsh':{camDist:160,tx:-160,tz:200,orbit:-.6,pitch:20,autoOrbit:0},
     'Sculpt: raise land':{tool:GE_TOOLS[2],autoOrbit:0}, 'Paint: add a spring':{tool:GE_TOOLS[9],autoOrbit:0},
-    'River valley (base is land)':{world:GE_WORLDS[1],baseWater:false,camDist:300,pitch:28,tx:0,tz:0}, 'Archipelago':{world:GE_WORLDS[2],camDist:330,pitch:30,tx:0,tz:0}, 'Blank ocean (sculpt your own)':{world:GE_WORLDS[3],tool:GE_TOOLS[2],autoOrbit:0,tx:0,tz:0,brushR:40,brushS:2.5},
+    'River valley (base is land)':{world:GE_WORLDS[1],baseWater:false,camDist:300,pitch:28,tx:0,tz:0}, 'Archipelago':{world:GE_WORLDS[2],camDist:330,pitch:30,tx:0,tz:0},
+    /* v180 quick terrains: each sets the world's shape, its climate and biomes, the ground textures, the water colour, the sky and fog tint, and how many plants and rocks.
+       Dead flesh needs no textures of its own: dark red and purple library textures, purple-red sky tints (which also tint the ambient light), red fog, murky water */
+    'Quick terrain: all desert':{world:GE_WORLDS[5],baseWater:false,erosion:.3,camDist:330,pitch:24,orbit:.8,tx:0,tz:0, seaTemp:36,lapse:.15,tempVar:3,rain:0,rainShadow:.5,
+      desertSet:'Desert dunes',dryGrassSet:'Dry grassland',grassSet:'Dry grassland',meadowSet:'Dry grassland',duneSet:'Desert dunes',beachSet:'Desert dunes',seabedSet:'Sand ripples',rockSet:'Cliff strata',screeSet:'Desert pavement',dirtSet:'Red clay',
+      rockSlope:.55,macroVar:.8,glints:1.2, waterCol:'#1f9e94', skyTop:'#fff0d8',skyHorizon:'#ffd6a0',fog:.55,hazeH:400,
+      plantDensity:.35,treeDensity:.1,bushCount:.4,bush:'Creosote bush',grassType:'Savanna dry grass',grassClumps:2,flowerDensity:.1, rockMix:'Spires and hoodoos',rockAmount:1.8},
+    'Quick terrain: swamp':{world:GE_WORLDS[6],baseWater:true,beachH:.3,erosion:.25,camDist:250,pitch:22,orbit:.5,tx:0,tz:0, seaTemp:25,lapse:.3,tempVar:2,rain:.95,
+      swampSet:'Peat bog',jungleSet:'Duckweed pond',grassSet:'Moss carpet',forestSet:'Swamp roots',meadowSet:'Reed bed',duneSet:'Reed bed',dirtSet:'Trampled mud',beachSet:'Trampled mud',wetSet:'Trampled mud',seabedSet:'Trampled mud',
+      waterCol:'#3d4a24',absorb:.9,caustics:.1,windSpeed:3, skyTop:'#c9d4c2',skyHorizon:'#b8c4a0',fog:1.3,hazeH:180,
+      broadleaf:'Weeping willow',bush:'Fern clump',grassType:'Reeds & cattails',plantDensity:1.2,treeDensity:.45,grassClumps:5,flowerDensity:.3, rockMix:'Boulders',rockAmount:.35},
+    'Quick terrain: dead flesh':{world:GE_WORLDS[7],baseWater:true,erosion:.4,camDist:300,pitch:24,orbit:.6,tx:0,tz:0, seaTemp:18,lapse:.3,rain:.5,
+      grassSet:'Alien flesh',meadowSet:'Dragon scales',forestSet:'Trampled mud',dryGrassSet:'Red clay',jungleSet:'Red clay',swampSet:'Trampled mud',tundraSet:'Red clay',taigaSet:'Trampled mud',desertSet:'Red clay',duneSet:'Alien flesh',
+      snowSet:'Alien flesh',iceSet:'Alien flesh',farmSet:'Red clay',beachSet:'Dried mud',wetSet:'Trampled mud',seabedSet:'Trampled mud',dirtSet:'Red clay',rockSet:'Volcanic scoria',screeSet:'Volcanic scoria',shoreRockSet:'Volcanic scoria',lavaSet:'Volcanic scoria',
+      macroVar:1.2, waterCol:'#3a0d0d',absorb:1.3,caustics:0,foam:.4,windSpeed:4, skyTop:'#4a2050',skyHorizon:'#a02828',skyGain:.6,fog:1.3,hazeH:350,hour:17.8,exposure:.85,autoExpKey:.15,
+      plantDensity:.25,treeDensity:.15,bushCount:.3,bush:'Thorn scrub',grassType:'Tundra (windswept)',grassClumps:1,grassFar:.2,flowerDensity:0, rockMix:'Natural mix',rockAmount:.6}, 'Blank ocean (sculpt your own)':{world:GE_WORLDS[3],tool:GE_TOOLS[2],autoOrbit:0,tx:0,tz:0,brushR:40,brushS:2.5},
     'Blank land (sculpt your own)':{world:GE_WORLDS[3],baseWater:false,tool:GE_TOOLS[2],autoOrbit:0,tx:0,tz:0,brushR:40,brushS:2.5},
     'Textures: tropical':{beachSet:'Sand ripples',grassSet:'Lawn',forestSet:'Leaf litter',rockSet:'Mossy cliff',waterCol:'#10a0a8'}, 'Textures: volcanic':{beachSet:'Desert pavement',grassSet:'Moss carpet',rockSet:'Volcanic scoria',forestSet:'Pine needles',dirtSet:'Dried mud'},
     'Textures: arid':{beachSet:'Desert dunes',grassSet:'Dry grassland',rockSet:'Cliff strata',dirtSet:'Red clay'}, 'Textures: alpine (low snow line)':{snowH:38,rockSet:'Granite rock face',grassSet:'Patchy grass',forestSet:'Pine needles',snowSet:'Wind-carved snow'},
@@ -945,7 +975,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='178';   /* stamped by tools/release.py */
+const PE_VERSION='179';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -1191,11 +1221,12 @@ Object.assign(GameEngine,{
      tier.change     {tier, auto, why, gpu}
      vehicle.jump    {at, speed}   vehicle.land {at, airtime, height, impact}   vehicle.spin {at, speed}   vehicle.spinEnd {at}   vehicle.lap {lap, time}
      camera.cut      {rig, label}   a car camera rig cut (ge_cams.js)
+     terrainChanged  {x0, z0, x1, z1}   the height map changed inside this world box at run time (GameEngine.terrainChanged, terrain/destruct.js)
    ===================================================================== */
 /* the debug switch (top left of the page, or GE.debug()): off, no debugging feature runs (read-outs, the event log, profiling read-out);
    error catching is not behind it. Remembered per browser. */
 let PE_DEBUG=(()=>{ try{ return localStorage.getItem('pe_debug')==='1'; }catch(e){ return false; } })();
-const GE_EVENTS=['footstep','impact','shot','splash','material.change','weather.change','time.change','state.change','entity.added','entity.removed','asset.loaded','tier.change','vehicle.jump','vehicle.land','vehicle.spin','vehicle.spinEnd','vehicle.lap','camera.cut','boat.hit','asset.fetched','cmd.run'];
+const GE_EVENTS=['footstep','impact','shot','splash','material.change','weather.change','time.change','state.change','entity.added','entity.removed','asset.loaded','tier.change','vehicle.jump','vehicle.land','vehicle.spin','vehicle.spinEnd','vehicle.lap','camera.cut','boat.hit','asset.fetched','cmd.run','terrainChanged'];
 class EventSystem extends PESystem { static key='events'; static needs=[];
   constructor(){ super('events',{label:'Event system',file:'events/ge_events.js'}); this.subs=new Map(); this.q=[]; this.log=[]; this.count={}; this.frame=0; this.warned=new Set(); this.W={}; }
   /* made first in engine/main.js, so every other system's init can subscribe through R.events (the old engine object keeps its name for it: GameEngine.events) */
@@ -1325,25 +1356,28 @@ Predator.step('tiers','tier check',function(dt,t,P){ Tiers.check(P); },10);
 }
 
 /* Predator Engine · terrain · the baked ground: the whole world's blended ground drawn once from above, for the distance (split from ge_world.js in v99; erosion and climate moved to worldgen, roads to roads, in v112) */
-Predator.part('terrain',{fields:["_all", "_mk", "mac", "macDirty", "macN", "macSig", "macT"],methods:{
+Predator.part('terrain',{fields:["_all", "_mk", "mac", "macBox", "macBoxN", "macDirty", "macN", "macSig", "macT"],methods:{
   /* The ground's colour is decided by maps (material ids, climate, slope, height, the erosion maps) and blended per pixel from up to several textures. That is worth doing near the
      camera and wasted far away. So the whole world's blended ground is drawn once from above into one texture with mipmaps; beyond "Baked ground takes over" the terrain reads that.
      It is redrawn only when something that decides the ground changes: the land, a painted id, a texture, a rule, the shoreline. */
   macTick(P,U,fin){ const res=+P.macroRes||0; if(!res){ if(this.mac){ gl.deleteTexture(this.mac.tex); gl.deleteFramebuffer(this.mac.fb); this.mac=null; } return; }
     const ks=this._mk||(this._mk=Object.keys(this.G.schema['Mapping rules']).concat(['relief','scree','baseWater','oceanDepth','texRes'])), sig=(this.G.frameN|0)%8&&this.macSig?this.macSig:res+'|'+ks.map(k=>P[k]).join('|'); if(sig!==this.macSig){ this.macSig=sig; this.macDirty=true; }   /* the settings are compared every 8th frame, not every frame */
     const busy=!!this.G.ptrDown&&this.G.time-(this.G.ptrT||0)<1.5&&GE_TOOLS.indexOf(P.tool)>1, gap=this.G.time-(this.macT??-99);
-    if((this.macDirty||!this.mac||this.mac.res!==res)&&!busy&&gap>(this.G.live?4:.5)&&this.G.time-(this.G.texBusyT??-99)>.5&&this.G.matT){ this.G.macBake(P,U,res); this.macDirty=false; this.macT=this.G.time; this.macN=(this.macN||0)+1; }
+    if((this.macDirty||!this.mac||this.mac.res!==res)&&!busy&&gap>(this.G.live?4:.5)&&this.G.time-(this.G.texBusyT??-99)>.5&&this.G.matT){ this.G.macBake(P,U,res); this.macDirty=false; this.macBox=null; this.macT=this.G.time; this.macN=(this.macN||0)+1; }
+    else if(this.macBox&&this.mac&&this.mac.ok&&!busy&&this.G.time-(this.G.texBusyT??-99)>.5&&this.G.matT){ this.G.macBake(P,U,res,this.macBox); this.macBox=null; this.macBoxN=(this.macBoxN||0)+1; }   /* a run-time change to the land (terrainChanged): only its box is drawn again */
     if(this.mac&&this.mac.ok){ U.uMac={tex:this.mac.tex}; U.uMacD=[P.macroNear,P.macroNear*1.7,fin&&!busy?1:0]; U.uGB=[Math.max(P.groundBlend,.01),P.groundBlend>0?.85:0]; } },
-  macBake(P,U,res){ gl.activeTexture(gl.TEXTURE0);
+  macBake(P,U,res,box){ gl.activeTexture(gl.TEXTURE0);
     if(!this.mac||this.mac.res!==res){ if(this.mac){ gl.deleteTexture(this.mac.tex); gl.deleteFramebuffer(this.mac.fb); } const tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,tex); gl.texStorage2D(gl.TEXTURE_2D,Math.log2(res)+1,gl.RGBA8,res,res);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
       const fb=gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,fb); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0); this.mac={tex,fb,res,ok:false}; }
     const S=this.G.S, t=this.G.p.terrain, all=this._all||(this._all=new Uint8Array(256).fill(1));
-    gl.bindFramebuffer(gl.FRAMEBUFFER,this.mac.fb); gl.viewport(0,0,res,res); gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); gl.disable(gl.SCISSOR_TEST); gl.colorMask(true,true,true,true); gl.clearColor(.3,.3,.3,.9); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,this.mac.fb); gl.viewport(0,0,res,res); gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); gl.disable(gl.SCISSOR_TEST); gl.colorMask(true,true,true,true);
+    if(box){ const S=this.G.S, px=v=>(v/S+.5)*res, x0=Math.max(0,Math.floor(px(box[0]))-2), y0=Math.max(0,Math.floor(px(box[1]))-2), x1=Math.min(res,Math.ceil(px(box[2]))+2), y1=Math.min(res,Math.ceil(px(box[3]))+2); gl.enable(gl.SCISSOR_TEST); gl.scissor(x0,y0,Math.max(1,x1-x0),Math.max(1,y1-y0)); }   /* a box: only its pixels are drawn again, the rest kept */
+    else { gl.clearColor(.3,.3,.3,.9); gl.clear(gl.COLOR_BUFFER_BIT); }
     /* straight down, the world square filling the texture; the far tile size, no close-up detail */
     geUse(t,{...U,uVP:new Float32Array([2/S,0,0,0, 0,0,-1e-5,0, 0,2/S,0,0, 0,0,0,1]),uEye:[0,3e4,0],uTS:[.15,.15,0],uMacD:[0,1,0],uBake:{i:1},uClip:{i:0},uView:{i:0},uBrush:[0,0,1,0],uStride:{i:1},uLodD:0,uBendR:0,uFar:1,uBL:{u4:ZBL}});
     gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.G.matT); gl.uniform1i(t.u.uMat,14); gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.G.matT2); gl.uniform1i(t.u.uMat2,13); gl.activeTexture(gl.TEXTURE0);
-    gl.bindVertexArray(emptyVAO); if(!this.bk) this.G.bucketsBuild(); this.G.gridDraw(1,all); gl.bindVertexArray(quadVAO);
+    gl.bindVertexArray(emptyVAO); if(!this.bk) this.G.bucketsBuild(); this.G.gridDraw(1,all); gl.bindVertexArray(quadVAO); if(box) gl.disable(gl.SCISSOR_TEST);
     gl.bindTexture(gl.TEXTURE_2D,this.mac.tex); gl.generateMipmap(gl.TEXTURE_2D); gl.bindFramebuffer(gl.FRAMEBUFFER,null); this.mac.ok=true; },
 }});
 
@@ -1351,7 +1385,7 @@ Predator.part('terrain',{fields:["_all", "_mk", "mac", "macDirty", "macN", "macS
 Object.assign(GameEngine,{
    /* the strand and the shallows are smoothed flat: sand, not gullies */
   build(P){ const sig=[P.world,P.seed,P.span].join('|'); if(this.genJob){ this.genAgain=true; return; }   /* v160: a world is being built on a worker; the old one (or nothing) stays until it lands; a change meanwhile is built after it */
-    if(sig!==this.genSig||this.regen||!this.H){ this.genSig=sig; this.regen=false; if(!this.genOnWorker(P)) this.generate(P); } },
+    if(sig!==this.genSig||this.regen||!this.H){ this.genSig=sig; this.regen=false; if(!this.genOnWorker(P)&&!this.genFromDisk(P)) this.generate(P); } },
   /* v160: world generation with its erosion on a worker thread (core/pe_workers.js). The generator is deterministic, so it runs twice:
      1. up to the erosion only: the land as it stands then is handed to a worker, and the generator stops there; the engine's fields are put back as they were,
         so nothing sees a half-built world;
@@ -1364,16 +1398,33 @@ Object.assign(GameEngine,{
           const W={ ${fn(G.erode)}, ${fn(eh)} }; return d=>{ W.rel=null; W.erodeHi(d.P,d.E,d.seed,d.old,d.floor); return {E:d.E,rel:W.rel}; }; })()`;
         Workers.define('worldErode',src); G.genDef=true; }catch(e){ G.genDef='failed: '+e.message; return false; } }
     if(G.genDef!==true) return false;
-    const keep={}; for(const k of Object.keys(G)) keep[k]=G[k]; const macOk=G.mac?G.mac.ok:undefined; const STOP={}; let call=null;   /* the generator's wrapper also marks the baked ground stale (mac.ok): put that back too */
-    G.erodeHi=function(P2,E,seed,old,floor){ call={E:Float32Array.from(E),seed,old,floor}; throw STOP; };
-    try{ G.generate(P); }catch(e){ if(e!==STOP){ G.erodeHi=eh; for(const k of Object.keys(G)) if(!(k in keep)) delete G[k]; Object.assign(G,keep); return false; } }
-    G.erodeHi=eh; for(const k of Object.keys(G)) if(!(k in keep)) delete G[k]; for(const k in keep) if(G[k]!==keep[k]) G[k]=keep[k]; if(G.mac&&macOk!==undefined) G.mac.ok=macOk;
+    const call=G.genDry(P); if(call===false) return false;
     if(!call){ G.generate(P); return true; }   /* this world has no erosion step: it was built in full already, build it for real */
+    /* v180: the world cache. In memory: built at once from it, no worker. On disk (Memory + disk): read first; a hit is built from it, a miss goes to the worker */
+    const WC=typeof WorldCache!=='undefined'?WorldCache:null, ck=WC?WC.ekey(P,call.E,call.seed,call.old,call.floor):null;
+    if(ck&&WC.has(ck,P)){ G.generate(P); return true; }
     const Pw={erosion:P.erosion,reliefRes:P.reliefRes,span:P.span,talus:P.talus,thermal:P.thermal}, t0=performance.now(), sig=G.genSig;
     const again=()=>{ if(G.genAgain){ G.genAgain=false; G.build(state.game_engine.fx); } };   /* a world asked for while this one was eroding is built now */
-    G.genJob=Workers.run('worldErode',{P:Pw,E:call.E,seed:call.seed,old:call.old,floor:call.floor},[call.E.buffer]).then(r=>{ G.genJob=null;
-        if(G.genSig===sig){ G.erodeHi=function(P2,E){ E.set(r.E); this.rel=r.rel; }; try{ G.generate(P); } finally{ G.erodeHi=eh; } G.genInfo={erosionOnWorker:Math.round(performance.now()-t0)}; G.dT=true; } again(); },
+    const work=()=>Workers.run('worldErode',{P:Pw,E:call.E,seed:call.seed,old:call.old,floor:call.floor},[call.E.buffer]).then(r=>{ G.genJob=null;
+        if(G.genSig===sig){ G.erodeHi=function(P2,E){ E.set(r.E); this.rel=r.rel; }; G.wcWorkMs=performance.now()-t0; try{ G.generate(P); } finally{ G.erodeHi=eh; G.wcWorkMs=0; } G.genInfo={erosionOnWorker:Math.round(performance.now()-t0)}; G.dT=true; } again(); },
       e=>{ G.genJob=null; G.genInfo={failed:String(e&&e.message||e)}; G.erodeHi=eh; G.generate(P); again(); });
+    if(ck&&WC.diskOn(P)) G.genJob=WC.diskGet(ck,P).then(hit=>{ if(!hit) return work(); G.genJob=null; if(G.genSig===sig){ G.generate(P); G.genInfo={fromDisk:Math.round(performance.now()-t0)}; G.dT=true; } again(); });
+    else G.genJob=work();
+    return true; },
+  /* the dry run: the generator up to its erosion step only; the land it has then (and the step's arguments) comes back, and every engine field is put back as it was,
+     so nothing sees a half-built world. null = this world has no erosion step (it was built in full, then put back); false = the generator failed */
+  genDry(P){ const G=this, keep={}; for(const k of Object.keys(G)) keep[k]=G[k]; const macOk=G.mac?G.mac.ok:undefined; const STOP={}; let call=null;   /* the generator's wrapper also marks the baked ground stale (mac.ok): put that back too */
+    const es=G.erodeStep;   /* v180: the dry run stops at the erosion step (which would otherwise take a cached result and carry on) */
+    G.erodeStep=function(P2,E,seed,old,floor){ call={E:Float32Array.from(E),seed,old,floor}; throw STOP; };
+    try{ G.generate(P); }catch(e){ if(e!==STOP){ G.erodeStep=es; for(const k of Object.keys(G)) if(!(k in keep)) delete G[k]; Object.assign(G,keep); return false; } }
+    G.erodeStep=es; for(const k of Object.keys(G)) if(!(k in keep)) delete G[k]; for(const k in keep) if(G[k]!==keep[k]) G[k]=keep[k]; if(G.mac&&macOk!==undefined) G.mac.ok=macOk;
+    return call; },
+  /* v180: no worker, world cache "Memory + disk": the disk is read before the world is built on the main thread (the old world stays meanwhile).
+     Not for the first world of a session, which is needed at once */
+  genFromDisk(P){ const G=this, WC=typeof WorldCache!=='undefined'?WorldCache:null; if(!WC||!WC.diskOn(P)||!G.H||!G.HW) return false;
+    const call=G.genDry(P); if(!call) return false; const ck=WC.ekey(P,call.E,call.seed,call.old,call.floor); if(WC.has(ck,P)) return false;   /* in memory: the normal build takes it */
+    const sig=G.genSig, t0=performance.now();
+    G.genJob=WC.diskGet(ck,P).then(hit=>{ G.genJob=null; if(G.genSig===sig){ G.generate(P); G.genInfo=hit?{fromDisk:Math.round(performance.now()-t0)}:{diskMiss:true}; G.dT=true; } if(G.genAgain){ G.genAgain=false; G.build(state.game_engine.fx); } });
     return true; }
 });
 
@@ -1396,7 +1447,7 @@ Object.assign(GameEngine,{
             ms=Math.exp(-((u-Lc[0])*(u-Lc[0])+(v-Lc[1])*(v-Lc[1]))/.15), hl=Math.exp(-((u-HL[0])*(u-HL[0])+(v-HL[1])*(v-HL[1]))/.06), sb=.88*Math.exp(-((u-SW[0])*(u-SW[0])+(v-SW[1])*(v-SW[1]))/.022);
           e=t*6+Math.pow(t,1.15)*(20*rg+peak*ms*(.5+.62*rg*rg)+34*hl*(.45+.6*rg))+(geFbm(u*9,v*9,s+9,3)-.5)*3*t; e=e*(1-sb)+3.4*sb; }
         E[j*N+i]=e; }
-      this.erodeHi(P,E,s,24000,3);
+      this.erodeStep(P,E,s,24000,3);
       const RC=this.RC=new Float32Array(N*N);
       for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const u=U(i), v=U(j), c=j*N+i, e0=E[c]; let e=shelf(e0);
         /* a real shore is either a smooth beach or a low, nearly vertical rock face: stretches of this coast (chosen by a slow noise round the island, never the marsh) get the rock bank */
@@ -1412,10 +1463,10 @@ Object.assign(GameEngine,{
       this.isl={Lc,rl,ang};
     } else if(wi===1){ for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const u=U(i), v=U(j), xc=.25*Math.sin(v*2.6+s), dxx=Math.abs(u-xc), hv=30-(v+1)*10-9*geSS(.08,.1,v);
         let e=hv+Math.pow(dxx,1.5)*95+(geFbm(u*4,v*4,s,5)-.5)*12*geSS(.05,.4,dxx)-1.8*(1-geSS(0,.035,dxx)); e*=geSS(1,.84,Math.max(Math.abs(u),Math.abs(v))); E[j*N+i]=e; H[j*N+i]=Math.max(0,e); RD[j*N+i]=dxx/.03; if(dxx<.03&&Math.abs(v)<.8) W0[(j*N+i)*4]=.3; }
-      if(P.erosion>0){ const E0=Float32Array.from(E); this.erodeHi(P,E,s,0,-1e30); for(let c=0;c<N*N;c++){ const k=geSS(1.3,3.5,RD[c]); E[c]=E0[c]+(E[c]-E0[c])*k; H[c]=Math.max(0,E[c]); } }
+      if(P.erosion>0){ const E0=Float32Array.from(E); this.erodeStep(P,E,s,0,-1e30); for(let c=0;c<N*N;c++){ const k=geSS(1.3,3.5,RD[c]); E[c]=E0[c]+(E[c]-E0[c])*k; H[c]=Math.max(0,E[c]); } }
       spring(.25*Math.sin(-.86*2.6+s),-.86,2.2);
     } else if(wi===2){ for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const u=U(i), v=U(j); let e=(geFbm(u*2.2+3,v*2.2+8,s,5)-.5)*150*geSS(1,.7,Math.hypot(u,v))-10; e=e<0?Math.max(-D,e*D/22):e*.9+(geFbm(u*8,v*8,s+4,3)-.5)*3; E[j*N+i]=e; }
-      this.erodeHi(P,E,s,18000,3); for(let c=0;c<N*N;c++){ E[c]=shelf(E[c]); H[c]=Math.max(0,E[c]+D); }
+      this.erodeStep(P,E,s,18000,3); for(let c=0;c<N*N;c++){ E[c]=shelf(E[c]); H[c]=Math.max(0,E[c]+D); }
     } else if(wi===4){
       /* Falls circuit (for the racer and the waterfalls): a horseshoe of cliffs round a basin lake in the north, three rivers running off the plateau over
          the rim, and rolling lowland to the south for the road. The land is shaped and eroded first; the basin, the cliff, the lake and the channels are cut
@@ -1425,7 +1476,7 @@ Object.assign(GameEngine,{
       for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const u=U(i), v=U(j), r=Math.hypot(u*.93,v*.9)*(1+.16*(geFbm(u*1.5+5,v*1.5+3,s,4)-.5)), t=1-ss(.72,.98,r);
         const land=-3+15*Math.pow(t,.6)+5*(geFbm(u*2.4+1,v*2.4+7,s+2,4)-.5)*t+1.5*(geFbm(u*9,v*9,s+9,3)-.5)*t, band=(1-ss(-.26,.05,v))*ss(0,.25,t), plat=58+9*(geFbm(u*2+11,v*2+3,s+5,4)-.5)+6*ss(-.3,-.75,v);
         E[j*N+i]=r>=.98?-3-(D-3)*ss(.98,1.15,r):land+(Math.max(land,plat*Math.min(1,t*3))-land)*band; }
-      this.erodeHi(P,E,s,22000,3);
+      this.erodeStep(P,E,s,22000,3);
       const ang=[235,270,305].map(a=>a*Math.PI/180), lipH=[];
       /* the basin: inside the rim the ground drops to the lake's shore; the step is one or two cells wide, so it stands as a cliff */
       for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const u=U(i), v=U(j), c=j*N+i, dx=u-B[0], dz=v-B[1], dB=Math.hypot(dx,dz), th=Math.atan2(dz,dx), R=rim(th);
@@ -1446,6 +1497,49 @@ Object.assign(GameEngine,{
       chan(t=>{ const m=Math.sin(t*6+s)*.05*Math.sqrt(t); return [B[0]+.02+m+t*.07,B[1]+rl-.01+t*(.98-B[1]-rl)]; },t=>LK-.9-t*(LK+1.5),.01,.25);
       for(let c=0;c<N*N;c++){ const e=E[c]>-8&&E[c]<10?shelf(E[c]):E[c]; E[c]=e; H[c]=Math.max(0,e+D); }
       this.fc={B,rb,rl,rim,ang,LK};
+    } else if(wi===5){
+      /* v180 Desert (base is land): rolling sand with fields of dunes (a gentle windward side and a steep slip face, crests across the wind), flat-topped mesas
+         and buttes with a second terrace, and one oasis pool fed by a spring. Only the mesas keep the rain's gullies: the dunes stay crisp */
+      const ang=.5+(s%5)*.22, ca=Math.cos(ang), sa=Math.sin(ang), O=[-.22+.08*Math.sin(s),.28+.06*Math.cos(s*1.7)], ro=.06, MS=new Float32Array(N*N);
+      for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const u=U(i), v=U(j), c=j*N+i, dO=Math.hypot(u-O[0],v-O[1]);
+        const swell=14+9*(geFbm(u*1.3+2,v*1.3+5,s,4)-.5), wq=u*ca+v*sa+.18*(geFbm(u*2+11,v*2+3,s+1,3)-.5), ph=wq*9+2.5*geFbm(u*1.1+7,v*1.1+1,s+2,3), f=ph-Math.floor(ph);
+        let d=f<.78?f/.78:(1-f)/.22; d=d*d*(3-2*d);   /* windward ramp, then the slip face */
+        const field=geSS(.36,.62,geFbm(u*1.5+20,v*1.5+9,s+3,4)), dune=d*(4+5*geFbm(u*5+1,v*5+4,s+4,3))*field;
+        const m=geFbm(u*2.1+7,v*2.1+3,s+11,4)+.12*geFbm(u*7+5,v*7+2,s+12,2)-.06, keep=geSS(ro*1.4,ro*3.2,dO), t1=geSS(.54,.565,m)*keep, t2=geSS(.62,.635,m)*keep, mesa=t1*(26+10*geFbm(u*3+4,v*3+6,s+13,2))+t2*13;
+        let e=swell+mesa+dune*(1-t1)+(geFbm(u*14,v*14,s+9,2)-.5)*.8; MS[c]=geSS(.49,.54,m)*keep;
+        if(dO<ro*2.2){ const q=Math.min(dO/ro,1), bowl=6.2-4.2*(1-q*q), k=geSS(ro*.9,ro*2.2,dO); e=bowl*(1-k)+e*k; }
+        e*=geSS(1,.86,Math.max(Math.abs(u),Math.abs(v))); E[c]=e; }
+      if(P.erosion>0){ const E0=Float32Array.from(E); this.erodeStep(P,E,s,0,-1e30); for(let c=0;c<N*N;c++){ const k=.15+.85*MS[c]; E[c]=E0[c]+(E[c]-E0[c])*k; } }
+      for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const c=j*N+i, dO=Math.hypot(U(i)-O[0],U(j)-O[1]); if(dO<ro*1.15&&E[c]<5.6) W0[c*4]=5.6-E[c]; H[c]=Math.max(0,E[c]); }
+      spring(O[0],O[1],1.6); this.oasis=O;
+    } else if(wi===6){
+      /* v180 Swamp (base is water): a wide, low, wet island barely above the sea, hummocks and a few higher wooded islands, many standing pools,
+         and creeks winding out to the coast. The low ground is not eroded (the erosion floor is above it) */
+      for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const u=U(i), v=U(j), r=Math.hypot(u,v)*(1+.45*(geFbm(u*1.6+5,v*1.6+3,s,4)-.5))-.05*(geFbm(u*6+1,v*6+8,s+2,3)-.44), t=geSS(.96,.62,r);
+        const land=3.7+1.5*(geFbm(u*4+3,v*4+8,s+5,4)-.4)+.5*(geFbm(u*16,v*16,s+7,2)-.5)+7*geSS(.6,.8,geFbm(u*2.3+9,v*2.3+4,s+6,4));
+        E[j*N+i]=t>0?land*t+(-2.5)*(1-t):-2.5-(D-2.5)*geSS(1,1.3,r); }
+      this.erodeStep(P,E,s,6000,4.6);
+      const ang0=(s%6)*1.05;
+      for(let q=0;q<3;q++){ const a=ang0+q*2.1, st=[Math.cos(a)*.12,Math.sin(a)*.12], dx=Math.cos(a+.3), dz=Math.sin(a+.3);
+        carve(t=>{ const m=Math.sin(t*9+q*2+s)*.06*Math.sqrt(t); return [st[0]+dx*t*.9-dz*m,st[1]+dz*t*.9+dx*m]; },t=>3.3-t*4.6,.012,t=>false,.25); spring(st[0],st[1],1.4); }
+      for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const u=U(i), v=U(j), c=j*N+i; let e=E[c];
+        if(e>3.4&&e<5.2&&RD[c]>2.5){ const pk=geFbm(u*15,v*15,s+44,3); if(pk<.4){ e-=.7*geSS(.4,.3,pk); W0[c*4]=Math.max(W0[c*4],.35); } }   /* standing pools */
+        E[c]=e; H[c]=Math.max(0,e+D); }
+    } else if(wi===7){
+      /* v180 Dead flesh (base is water): an island of swollen mounds (a sum of soft lumps) bound by raised veins and wrinkled skin, with dark pools
+         in sunken bowls. Its colours come from the "Dead flesh" preset's ground textures, sky tints, fog and water colour */
+      let rs=(s*7919+17)>>>0; const rnd=()=>{ rs=(Math.imul(rs,1664525)+1013904223)>>>0; return rs/4294967296; }, B=[];
+      for(let k=0;k<38;k++){ const a=rnd()*6.2832, rr=Math.sqrt(rnd())*.7; B.push([Math.cos(a)*rr,Math.sin(a)*rr,.05+rnd()*.11,7+rnd()*22]); }
+      const PO=[]; for(let k=0;k<4;k++){ const a=rnd()*6.2832, rr=.15+rnd()*.45; PO.push([Math.cos(a)*rr,Math.sin(a)*rr,.035+rnd()*.025]); }
+      for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const u=U(i), v=U(j), r=Math.hypot(u,v)*(1+.35*(geFbm(u*1.8+5,v*1.8+3,s,4)-.5)), t=geSS(.95,.7,r);
+        let bl=0; for(const b of B){ const dd=((u-b[0])*(u-b[0])+(v-b[1])*(v-b[1]))/(b[2]*b[2]); if(dd<9) bl+=b[3]*Math.exp(-dd); }
+        const wu=u+.15*(geFbm(u*2+31,v*2+17,s+21,3)-.5), wv=v+.15*(geFbm(u*2+3,v*2+41,s+22,3)-.5), v1=Math.pow(1-Math.abs(2*geFbm(wu*3.2+11,wv*3.2+7,s+3,4)-1),9), v2=Math.pow(1-Math.abs(2*geFbm(wu*7.5+2,wv*7.5+9,s+5,3)-1),12);
+        const land=3+bl*(.85+.3*geFbm(u*3,v*3,s+8,3))+5*v1+2.2*v2+1.6*(geFbm(u*13,v*13,s+9,3)-.5);
+        E[j*N+i]=t>0?land*t-6*(1-t):-6-(D-6)*geSS(.95,1.25,r); }
+      this.erodeStep(P,E,s,14000,3);
+      for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const u=U(i), v=U(j), c=j*N+i; let e=shelf(E[c]);
+        for(const p of PO){ const dp=Math.hypot(u-p[0],v-p[1]); if(dp<p[2]*1.8){ const lv=6; if(dp<p[2]){ e=lv-.8-3.2*(1-(dp/p[2])*(dp/p[2])); W0[c*4]=Math.max(W0[c*4],lv-.4-e); } else { const k=geSS(p[2],p[2]*1.8,dp); e=(lv+1.2)*(1-k)+Math.max(e,lv+1.2)*k; } } }
+        E[c]=e; H[c]=Math.max(0,e+D); }
     } else { E.fill(-D); }
     /* starting materials and plants: the climate maps decide (temperature falls with height, rain follows the sea, rivers and the wind), exactly as "Apply climate" does later */
     this.RD=RD; this.BIO=new Uint8Array(N*N).fill(1); this.TO=new Float32Array(N*N); this.WO=new Float32Array(N*N); this.TMP=new Float32Array(N*N); this.WET=new Float32Array(N*N); this.roads=[]; this.bridges=[]; this.draft=null; this.RM=null;
@@ -1479,22 +1573,26 @@ Object.assign(GameEngine,{
   reliefBake(P){ const N=GE_N, r=this.rel; gl.activeTexture(gl.TEXTURE0);
     if(!this.relT){ const mk=()=>{ const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE); return t; }; this.relT=mk(); this.relMT=mk(); }
     if(!r){ gl.bindTexture(gl.TEXTURE_2D,this.relT); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA16F,1,1,0,gl.RGBA,gl.FLOAT,new Float32Array([0,0,1,1])); gl.bindTexture(gl.TEXTURE_2D,this.relMT); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([0,0,0,255])); this.relInfo=''; this.relLow=null; return; }
-    const t0=performance.now(), n=r.n, cell=P.span/n, cl=P.span/N, hi=r.hi, low=r.low, HW=this.HW, RD=this.RD, bw=this.baseWater, bh=P.beachH, Bx=new Float32Array(N*N), Bz=new Float32Array(N*N), Mk=new Float32Array(N*N);
+    const t0=performance.now(), n=r.n, WC=typeof WorldCache!=='undefined'?WorldCache:null, ck=WC?WC.bakeKey(this,P):null, hit=ck?WC.bakeGet(ck,P):null; let G, M;   /* v180: the same land a second time: the bake comes from the world cache */
+    if(hit){ G=hit.G; M=hit.M; } else {
+    const cell=P.span/n, cl=P.span/N, hi=r.hi, low=r.low, HW=this.HW, RD=this.RD, bw=this.baseWater, bh=P.beachH, Bx=new Float32Array(N*N), Bz=new Float32Array(N*N), Mk=new Float32Array(N*N);
     /* the slope the shader already reads from the 256 grid, so the relief map holds only what is missing from it */
     for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const c=j*N+i, e=HW[c]; Bx[c]=(low[j*N+Math.min(i+1,N-1)]-low[j*N+Math.max(i-1,0)])/(2*cl); Bz[c]=(low[Math.min(j+1,N-1)*N+i]-low[Math.max(j-1,0)*N+i])/(2*cl);
       Mk[c]=(RD?geSS(1.1,2.6,RD[c]):1)*(bw?geSS(bh+1.5,bh+8,e):1); }
     const bx=TER.resize(Bx,N,n), bz=TER.resize(Bz,N,n), mk=TER.resize(TER.blur(Mk,N,1.2),N,n), acc=TER.flow(TER.blur(hi,n,1),n), ao=TER.occl(hi,n,cell), wb=TER.blur(r.wear,n,1.5), db=TER.blur(r.dep,n,1.5),
-      kw=1/Math.max(TER.pct(wb,.995,11),1e-6), kd=1/Math.max(TER.pct(db,.995,11),1e-6), kf=1/Math.log(n*n*.02), G=new Float32Array(n*n*4), M=new Uint8Array(n*n*4);
+      kw=1/Math.max(TER.pct(wb,.995,11),1e-6), kd=1/Math.max(TER.pct(db,.995,11),1e-6), kf=1/Math.log(n*n*.02); G=new Float32Array(n*n*4); M=new Uint8Array(n*n*4);
     for(let y=0;y<n;y++){ const ym=Math.max(y-1,0), yp=Math.min(y+1,n-1); for(let x=0;x<n;x++){ const c=y*n+x, xm=Math.max(x-1,0), xp=Math.min(x+1,n-1), m=mk[c];
         G[c*4]=clamp(((hi[y*n+xp]-hi[y*n+xm])/((xp-xm)*cell)-bx[c])*m,-4,4); G[c*4+1]=clamp(((hi[yp*n+x]-hi[ym*n+x])/((yp-ym)*cell)-bz[c])*m,-4,4); G[c*4+2]=1-(1-ao[c])*m; G[c*4+3]=1;
-        M[c*4]=Math.min(wb[c]*kw,1)*m*255; M[c*4+1]=Math.min(db[c]*kd,1)*m*255; M[c*4+2]=clamp(Math.log(acc[c])*kf,0,1)*m*255; M[c*4+3]=255; } }
+        M[c*4]=Math.min(wb[c]*kw,1)*m*255; M[c*4+1]=Math.min(db[c]*kd,1)*m*255; M[c*4+2]=clamp(Math.log(acc[c])*kf,0,1)*m*255; M[c*4+3]=255; } } }
     /* the slope map's smaller copies are averaged here (a float texture cannot always make its own) */
     gl.bindTexture(gl.TEXTURE_2D,this.relT); for(let w=n, D=G, lv=0;;lv++){ gl.texImage2D(gl.TEXTURE_2D,lv,gl.RGBA16F,w,w,0,gl.RGBA,gl.FLOAT,D); if(w===1) break; const h2=w>>1, D2=new Float32Array(h2*h2*4);
       for(let y=0;y<h2;y++) for(let x=0;x<h2;x++){ const a=(2*y*w+2*x)*4, b=a+w*4, o=(y*h2+x)*4; for(let q=0;q<4;q++) D2[o+q]=(D[a+q]+D[a+4+q]+D[b+q]+D[b+4+q])*.25; } D=D2; w=h2; }
     gl.bindTexture(gl.TEXTURE_2D,this.relMT); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,n,n,0,gl.RGBA,gl.UNSIGNED_BYTE,M); gl.generateMipmap(gl.TEXTURE_2D);
     const sm=(A,ch)=>{ const o=new Float32Array(N*N), f=n/N; for(let j=0;j<N;j++) for(let i=0;i<N;i++){ let s=0; for(let b=0;b<f;b++) for(let a=0;a<f;a++) s+=A[((j*f+b)*n+i*f+a)*4+ch]; o[j*N+i]=s/(f*f*255); } return o; };
-    this.relLow={wear:sm(M,0),dep:sm(M,1),flow:sm(M,2)};   /* the same maps on the 256 grid, for rules that run on the CPU */
-    this.relInfo=`erosion ${n}\u00b2, ${Math.round(r.drops/1000)}k drops, ${Math.round(r.ms+performance.now()-t0)} ms`; this.rel=null; }
+    this.relLow=hit?hit.relLow:{wear:sm(M,0),dep:sm(M,1),flow:sm(M,2)};   /* the same maps on the 256 grid, for rules that run on the CPU */
+    this.relInfo=hit?hit.info+' (from the world cache)':`erosion ${n}\u00b2, ${Math.round(r.drops/1000)}k drops, ${Math.round(r.ms+performance.now()-t0)} ms`;
+    if(ck){ if(hit) WC.bakeHit(ck,performance.now()-t0); else WC.bakePut(ck,{G,M,relLow:this.relLow,info:this.relInfo},performance.now()-t0,P); }
+    this.rel=null; this.wcKey=null; }
 });
 
 /* Predator Engine · worldgen · erosion: rain droplets cut gullies and drop silt; the coast is finished; the fine erosion pass (moved here from terrain in v112) */
@@ -1518,6 +1616,9 @@ Object.assign(GameEngine,{
   /* The land is worn on a grid four times finer than the one the engine simulates and draws (1024 against 256). The finer grid is rained on and its loose slopes slide (TER, after the
      order of work in Terrabanana); its average goes back to the 256 grid, and what the 256 grid cannot hold is kept as a relief map: the extra slope for the shading, shade in hollows,
      and where ground was worn, laid down or drained. E = heights in metres on the 256 grid (changed in place); old = drops for the old soft erosion when the new one is off. */
+  /* v180: the generator's erosion step goes through the world cache (worldgen/world_cache.js): the same land and settings a second time get the stored result.
+     erodeHi below stays the plain work (it is also the code sent to the worker) */
+  erodeStep(P,E,seed,old,floor){ if(typeof WorldCache!=='undefined') return WorldCache.erode(this,P,E,seed,old,floor); this.erodeHi(P,E,seed,old,floor); },
   erodeHi(P,E,seed,old,floor){ const N=GE_N; if(!(P.erosion>0)){ if(old) this.erode(E,P.span,seed,old); return; }
     const t0=performance.now(), n=+P.reliefRes||1024; let h=Float32Array.from(E), m=N, wear=new Float32Array(N*N), dep=new Float32Array(N*N), drops=0, lo=1e30, top=-1e30; for(let c=0;c<h.length;c++){ const e=h[c]; if(e<lo) lo=e; if(e>top) top=e; }
     /* the same rain at each scale in turn, so the land drains the way real ground does: valleys on the 256 grid, gullies running into them on the 512, rills on the 1024 */
@@ -1565,6 +1666,79 @@ Object.assign(GameEngine,{
     if(plants) for(const r of this.roads) this.roadVerge(P,r); },
   applyClimate(P,plants){ if(!this.H||!this.TMP) return; this.climate(P); this.biomes(P,plants); this.dT=true; this.dPl=true; if(plants) this.dScatter=this.time+.2; },
 });
+
+/* =====================================================================
+   Predator Engine · worldgen · the world cache (worldgen/world_cache.js): class WorldCacheSystem (WorldCache). v180.
+   Building a world takes seconds, and most of that is the erosion and the relief bake. The generator gives the same world every time for the same seed and
+   settings, so this cache keeps what those two steps made and hands it back when the same world is built again, instead of working it out again.
+     erosion  key = a fingerprint of the land just before the erosion (so the world, its seed, size and ocean depth are all in it) plus every setting the
+              erosion reads. Holds the eroded heights and the fine relief grids.
+     bake     key = the erosion key plus a fingerprint of the finished land and the river map, and the beach settings. Holds the two relief textures' data
+              and their 256 copies. One bake is kept with each erosion entry.
+   Setting "World cache" (World group): Off (always build), Memory (default: the last few worlds; the one used longest ago goes first), Memory + disk (also
+   in IndexedDB, so a world is still there after a reload. A disk read happens before the worker erodes, so a disk hit skips the worker too; the first world
+   of a session, and worlds built without the worker, use the memory part only, because they are built at once). "World cache: worlds in memory" sets how many.
+   The Report says hit or miss for the last build, the ms it saved, and the totals.
+     WorldCache.erode(G,P,E,seed,old,floor)   the generator's erosion step, through the cache (GameEngine.erodeStep calls it)
+     WorldCache.ekey / has / diskOn / diskGet  used by the worker path (core/world.js) before it sends the land to the worker
+     WorldCache.bakeKey / bakeGet / bakePut / bakeHit   used by GameEngine.reliefBake
+     WorldCache.clear()  empties memory and disk. Command: worldcache [clear]
+   ===================================================================== */
+const GE_WC_MODES=['Off','Memory','Memory + disk'], GE_WC_DB='pe-worldcache', GE_WC_DISK_MAX=6;
+class WorldCacheSystem extends PESystem { static key='worldCache'; static needs=[];
+  constructor(){ super('worldgen.cache',{label:'World cache: a world built again comes from memory or disk',file:'worldgen/world_cache.js',groups:['World']});
+    this.mem=new Map(); this.hits=0; this.misses=0; this.savedTotal=0; this.last=null; this.dbp=null; this.disk={reads:0,hits:0,writes:0,err:''}; }
+  init(R){ this.R=R; this.G=R.engine;
+    R.commands.on('worldcache',a=>{ if(a==='clear') this.clear(); return this.report(); },'worldcache [clear]: world cache hits, misses and ms saved; clear empties memory and disk');
+    if(typeof GE!=='undefined') GE.worldCache=a=>{ if(a==='clear') this.clear(); return this.report(); }; }
+  mode(P){ return (P&&P.worldCache)||GE_WC_MODES[1]; }
+  on(P){ return this.mode(P)!==GE_WC_MODES[0]; }
+  diskOn(P){ return this.mode(P)===GE_WC_MODES[2]&&typeof indexedDB!=='undefined'; }
+  /* two 32-bit hashes over the raw bytes (FNV-1a and a multiply-xorshift), so two different lands practically never share a key */
+  hash(A){ if(!A) return '-'; const u=new Uint32Array(A.buffer,A.byteOffset,A.byteLength>>2); let a=2166136261, b=0x9e3779b9^u.length;
+    for(let i=0;i<u.length;i++){ const x=u[i]; a=Math.imul(a^x,16777619); b=Math.imul(b^x^(b>>>15),0x2c1b3c6d); } return (a>>>0).toString(36)+(b>>>0).toString(36); }
+  ekey(P,E,seed,old,floor){ return 'e'+this.hash(E)+'|'+[seed,old,floor,P.erosion,P.reliefRes,P.talus,P.thermal,P.span].join('|'); }
+  has(k,P){ return this.on(P)&&this.mem.has(k); }
+  get(k){ const e=this.mem.get(k); if(e){ this.mem.delete(k); this.mem.set(k,e); } return e||null; }   /* touched: now the most recently used */
+  put(k,e,P){ this.mem.delete(k); this.mem.set(k,e); const n=Math.max(1,Math.round(P.worldCacheN??3)); while(this.mem.size>n) this.mem.delete(this.mem.keys().next().value); }
+  bytes(e){ let b=0; const add=a=>{ if(a&&a.byteLength) b+=a.byteLength; }; add(e.E); if(e.rel) for(const k of ['hi','low','wear','dep']) add(e.rel[k]);
+    if(e.bake){ add(e.bake.G); add(e.bake.M); for(const k in e.bake.relLow||{}) add(e.bake.relLow[k]); } return b; }
+  /* the erosion step through the cache */
+  erode(G,P,E,seed,old,floor){ const t0=performance.now(), k=this.ekey(P,E,seed,old,floor); G.wcKey=k;
+    if(this.on(P)){ const e=this.get(k); if(e){ E.set(e.E); G.rel=e.rel?{...e.rel}:null; const lk=performance.now()-t0; this.last={t:Date.now(),erosion:'hit',bake:e.rel?'?':'none',saved:e.ms-lk,lookup:lk}; this.hits++; this.savedTotal+=e.ms-lk; return; } }
+    G.erodeHi(P,E,seed,old,floor); const ms=Math.max(performance.now()-t0,G.rel&&G.rel.ms||0,G.wcWorkMs||0);
+    this.last={t:Date.now(),erosion:this.on(P)?'miss':'off',bake:G.rel?'?':'none',saved:0,lookup:0,cost:ms};
+    if(!this.on(P)) return; this.misses++;
+    this.put(k,{E:Float32Array.from(E),rel:G.rel?{...G.rel}:null,ms,bake:null},P); this.diskLater(k,P); }
+  /* the relief bake */
+  bakeKey(G,P){ if(!G.wcKey||!this.on(P)) return null; return {ek:G.wcKey,bk:this.hash(G.HW)+this.hash(G.RD)+'|'+P.beachH+'|'+(G.baseWater?1:0)}; }
+  bakeGet(ck,P){ const e=this.mem.get(ck.ek); return e&&e.bake&&e.bake.key===ck.bk?e.bake:null; }
+  bakeHit(ck,ms){ const e=this.mem.get(ck.ek), s=e&&e.bake?e.bake.ms-ms:0; if(this.last){ this.last.bake='hit'; this.last.saved+=s; this.last.lookup+=ms; } this.savedTotal+=s; }
+  bakePut(ck,b,ms,P){ const e=this.mem.get(ck.ek); if(this.last) this.last.bake='miss'; if(!e) return; e.bake={key:ck.bk,...b,ms}; this.diskLater(ck.ek,P); }
+  /* ---------- disk (IndexedDB) ---------- */
+  idb(){ if(!this.dbp) this.dbp=new Promise((ok,no)=>{ try{ const q=indexedDB.open(GE_WC_DB,1); q.onupgradeneeded=()=>q.result.createObjectStore('w'); q.onsuccess=()=>ok(q.result); q.onerror=()=>no(q.error); }catch(e){ no(e); } });
+    return this.dbp; }
+  /* written a moment later, so the bake made in the same build goes into the same record */
+  diskLater(k,P){ if(!this.diskOn(P)) return; clearTimeout(this.dT); this.dT=setTimeout(()=>{ const e=this.mem.get(k); if(e) this.diskPut(k,e); },400); }
+  diskPut(k,e){ this.idb().then(db=>{ const tx=db.transaction('w','readwrite'), st=tx.objectStore('w'), ix=st.get('_index');
+      ix.onsuccess=()=>{ const I=ix.result||{}; I[k]=Date.now(); const ks=Object.keys(I).sort((a,b)=>I[a]-I[b]); while(ks.length>GE_WC_DISK_MAX){ const o=ks.shift(); delete I[o]; st.delete(o); }
+        st.put({E:e.E,rel:e.rel,ms:e.ms,bake:e.bake},k); st.put(I,'_index'); };
+      tx.oncomplete=()=>this.disk.writes++; tx.onerror=()=>this.disk.err=String(tx.error&&tx.error.message||tx.error); })
+      .catch(err=>this.disk.err=String(err&&err.message||err)); }
+  /* never rejects: a miss or an error gives null. A hit is put into memory, so the build that follows takes it from there */
+  diskGet(k,P){ this.disk.reads++; return this.idb().then(db=>new Promise(ok=>{ const r=db.transaction('w').objectStore('w').get(k); r.onsuccess=()=>ok(r.result||null); r.onerror=()=>ok(null); }))
+      .catch(err=>{ this.disk.err=String(err&&err.message||err); return null; }).then(e=>{ if(e&&e.E){ this.disk.hits++; this.put(k,e,P); return e; } return null; }); }
+  clear(){ this.mem.clear(); this.hits=this.misses=0; this.savedTotal=0; this.last=null;
+    if(this.dbp||typeof indexedDB!=='undefined') this.idb().then(db=>db.transaction('w','readwrite').objectStore('w').clear()).catch(()=>{}); }
+  report(){ let b=0; for(const e of this.mem.values()) b+=this.bytes(e); const L=this.last;
+    return {mode:this.mode(state.game_engine&&state.game_engine.fx),last:L?{erosion:L.erosion,bake:L.bake,savedMs:Math.round(L.saved),lookupMs:Math.round(L.lookup),costMs:L.cost?Math.round(L.cost):undefined}:null,
+      hits:this.hits,misses:this.misses,savedTotalMs:Math.round(this.savedTotal),worlds:this.mem.size,mb:Math.round(b/1048576),disk:{...this.disk}}; }
+  line(){ const r=this.report(), L=r.last; if(r.mode===GE_WC_MODES[0]) return 'world cache: off (every world is built in full)';
+    return `world cache (${r.mode}): last build ${L?`erosion ${L.erosion}, bake ${L.bake}, `+(L.erosion==='hit'?`saved ${L.savedMs} ms (lookup ${L.lookupMs} ms)`:`built in ${L.costMs} ms`):'none yet'} · ${r.hits} hits, ${r.misses} misses, ${r.savedTotalMs} ms saved in all · ${r.worlds} worlds in memory (${r.mb} MB)`+
+      (r.mode===GE_WC_MODES[2]?` · disk: ${r.disk.hits}/${r.disk.reads} reads hit, ${r.disk.writes} writes${r.disk.err?', error: '+r.disk.err:''}`:''); }
+}
+Object.assign(GameEngine.schema.World,{ worldCache:{v:GE_WC_MODES[1],options:GE_WC_MODES,label:'World cache: a world built again (same seed and settings) reuses its heights and baked maps',keep:true},
+  worldCacheN:{v:3,min:1,max:8,step:1,label:'World cache: worlds kept in memory (about 35 MB each at the finest erosion grid)',keep:true} });
 
 /* =====================================================================
    Predator Engine · roads (roads/roads.js). A road is a line drawn on the map: smoothed, graded, the ground cut and filled under it, its verges
@@ -2029,7 +2203,7 @@ Predator.part('terrain',{fields:["dClim", "dPl", "draft", "flatH", "pour", "rel"
   /* pass 'terrain, plants, objects' (terrain) */
   passWorld(X){ const {P,PN,Rp,geoOn,VP,F,stride,fin,G0,visM,LV,BL,U,world,g}=X; target(g); gl.enable(gl.DEPTH_TEST); if(!PN) gl.clear(gl.DEPTH_BUFFER_BIT);
     if(F.prepass&&geoOn&&P.onTerrain!==false){ gl.colorMask(false,false,false,false); geUse(this.G.p.tDepth,{...G0(),uVP:VP,uStride:{i:stride},uBendR:Rp,uBL:{u4:BL}}); gl.bindVertexArray(emptyVAO); this.G.gridDraw(stride,visM,false,LV?this.G.p.tDepth:null,LV); gl.colorMask(true,true,true,true); gl.depthMask(false); }   /* depth first: the heavy terrain shader then runs once per visible pixel */
-    if(geoOn){ world(U,false); if(fin){ if(P.onRoads!==false) this.G.drawRoads(U); this.G.rootsDraw(P,U); if(P.onObjects!==false) this.G.objDraw(false,U,FXR.planes(VP)); this.G.propsDraw(P,U,false); } }
+    if(geoOn){ world(U,false); if(fin){ if(P.onRoads!==false) this.G.drawRoads(U); this.G.rootsDraw(P,U); if(P.onObjects!==false) this.G.objDraw(false,U,FXR.planes(VP)); this.G.propsDraw(P,U,false); this.G.rocksDraw(P,U,false); } }
     this.G.pm('terrain, plants, objects'); }
 }});
 
@@ -2120,7 +2294,7 @@ Object.assign(GameEngine,{
 /* Predator Engine · lighting · from ge_render.js (split by system in v99) */
 Object.assign(GameEngine,{
   /* pass 'sun shadow cascades' (lighting) */
-  passShadows(X){ const {P,N,D,geoOn,F,wk,NC,csm,G0,plants,SU}=X; /* footprints: this frame's prints and their settling (ge_prints.js) */
+  passShadows(X){ const {P,N,D,geoOn,F,wk,csm,G0,plants,SU}=X, NC=typeof Horizon!=='undefined'?Horizon.drawn(P,X.NC):X.NC;   /* Replace far cascade (lighting/ge_horizon.js): the far one is not drawn */ /* footprints: this frame's prints and their settling (ge_prints.js) */
     gl.bindFramebuffer(gl.FRAMEBUFFER,this.atlas.fb); gl.viewport(0,0,2048,2048); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.enable(gl.SCISSOR_TEST); if(!this.shC) this.shC=[]; F.shDrawn=0; F.spSh=0;
     /* when a cascade is redrawn (setting shadowPolicy): the nearest one every frame, so the trees close by sway in the wind; the far ones stay baked until the sun
        moves or the camera has gone a fifth of their reach from where they were drawn; while the camera moves fast (riding the car) even the nearest one stays baked,
@@ -2133,7 +2307,7 @@ Object.assign(GameEngine,{
       else if(this.shC[i]&&iv>1&&(this.frameN+i)%iv!==0) continue;   /* cached cascade: keep the matrix it was drawn with */
       SS[i]={e:eye.slice(),L:[Ls[0],Ls[1],Ls[2]]};
       this.shC[i]=csm.mats[i]; this.atlas.tile(i); gl.scissor((i%2)*1024,(i>>1)*1024,1024,1024); gl.clear(gl.DEPTH_BUFFER_BIT); const ss=F.stride>=2?4:2, M2=Math.floor((N-1)/ss);
-      geUse(this.p.tDepth,{...G0(),uVP:csm.mats[i],uStride:{i:ss},uBendR:0,uBL:{u4:ZBL}}); gl.bindVertexArray(emptyVAO); { const spl=FXR.planes(csm.mats[i]); this.gridDraw(ss,this.bucketsVis(spl,1)); if(P.shadowCull!==false) F.shPl=(F.shPl||0)+geVegShadowCull(GameEngine,spl); plants(true,{uVP:csm.mats[i],uTime:this.time,uWindK:wk,uWind:P.wind*D},false); this.objDraw(true,{uVP:csm.mats[i]},spl); this.propsDraw(P,{uVP:csm.mats[i]},true); this.vehDraw(P,{uVP:csm.mats[i]},true,i); if(typeof Boat!=='undefined') Boat.draw(this,P,{uVP:csm.mats[i]},true,i); } F.shDrawn++; }
+      geUse(this.p.tDepth,{...G0(),uVP:csm.mats[i],uStride:{i:ss},uBendR:0,uBL:{u4:ZBL}}); gl.bindVertexArray(emptyVAO); { const spl=FXR.planes(csm.mats[i]); this.gridDraw(ss,this.bucketsVis(spl,1)); if(P.shadowCull!==false) F.shPl=(F.shPl||0)+geVegShadowCull(GameEngine,spl); plants(true,{uVP:csm.mats[i],uTime:this.time,uWindK:wk,uWind:P.wind*D},false); this.objDraw(true,{uVP:csm.mats[i]},spl); this.propsDraw(P,{uVP:csm.mats[i]},true); this.rocksDraw(P,{uVP:csm.mats[i]},true); this.vehDraw(P,{uVP:csm.mats[i]},true,i); if(typeof Boat!=='undefined') Boat.draw(this,P,{uVP:csm.mats[i]},true,i); } F.shDrawn++; }
     /* the spot light's shadow: a perspective depth map from the light, in the atlas's fourth tile (free while the sun uses three cascades or fewer). Casters: the plants' shadow set
        and the objects (the ground only receives: it hardly ever stands between a hand-held light and what it lights, and it was half the cost). Kept for a frame when nothing has moved and the camera is still. */
     if(P.shadowCull!==false&&F.shDrawn) geVegShadowCull(GameEngine,null);   /* the full shadow set back for the spot light and the next frame */
@@ -2150,7 +2324,7 @@ Object.assign(GameEngine,{
 
 /* the sun's shadow cascades and the spot light's shadow in the shared uniforms (stage 2) */
 const GE_ID4=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
-Predator.uniforms('lighting',2,function(X){ const {P,SM,csm,NC}=X, ID4=GE_ID4; return {uSpM:SM||ID4,uSpSh:SM?1:0,...FXR.csmU(this.atlas,{mats:this.shC,splits:csm.splits},NC,P.pcf,ID4)}; });
+Predator.uniforms('lighting',2,function(X){ const {P,SM,csm}=X, NC=typeof Horizon!=='undefined'?Horizon.drawn(P,X.NC):X.NC, ID4=GE_ID4; return {uSpM:SM||ID4,uSpSh:SM?1:0,...FXR.csmU(this.atlas,{mats:this.shC,splits:csm.splits},NC,P.pcf,ID4)}; });
 
 /* v146: one bounce of sunlight off the ground (setting groundBounce; 0 = off) */
 Predator.uniforms('lighting',2,function(X){ return {uGI:X.P.groundBounce??1}; });
@@ -3994,7 +4168,7 @@ class CrashLog extends PESystem { static key='log'; static needs=[];
     out.push(`frame ${G.frameN} · ${r(G.pf&&G.pf.fps)} fps · draw calls ${b.calls} · triangles ${b.tris} · textures ${b.texMB} MB`);
     if(typeof FrameT!=='undefined') out.push(`frame time: ${FrameT.line()}`);   /* what limits the frame rate here (renderer/pe_frametime.js) */
     if(typeof Workers!=='undefined') out.push(Workers.line());
-    if(typeof GpuTest!=='undefined') out.push('GPU speed test: '+GpuTest.line()); if(typeof GpuTest!=='undefined'&&GpuTest.line2()) out.push('GPU speed test, draw calls: '+GpuTest.line2()); if(typeof GpuTest!=='undefined'&&GpuTest.line3&&GpuTest.line3()) out.push('GPU speed test, '+GpuTest.line3()); if(typeof Overdraw!=='undefined'&&Overdraw.line()) out.push(Overdraw.line()); if(typeof Wind!=='undefined') out.push(Wind.line()); if(typeof PEGPU!=='undefined') out.push(PEGPU.line()); if(typeof PE_API!=='undefined') out.push('engine: '+(PE_API==='gpu'?'WebGPU (engine-gpu/)':'WebGL (engine/)')+(typeof GpuEngine!=='undefined'?' · '+GpuEngine.line():''));
+    if(typeof GpuTest!=='undefined') out.push('GPU speed test: '+GpuTest.line()); if(typeof GpuTest!=='undefined'&&GpuTest.line2()) out.push('GPU speed test, draw calls: '+GpuTest.line2()); if(typeof GpuTest!=='undefined'&&GpuTest.line3&&GpuTest.line3()) out.push('GPU speed test, '+GpuTest.line3()); if(typeof Overdraw!=='undefined'&&Overdraw.line()) out.push(Overdraw.line()); if(typeof Wind!=='undefined') out.push(Wind.line()); if(typeof Rocks!=='undefined') out.push(Rocks.line()); if(typeof Destruct!=='undefined') out.push(Destruct.line()); if(typeof Nav!=='undefined') out.push(Nav.line()); if(typeof StepSnd!=='undefined') out.push(StepSnd.line()); if(typeof Horizon!=='undefined') out.push(Horizon.line()); if(typeof WorldCache!=='undefined') out.push(WorldCache.line()); if(typeof ObjFlags!=='undefined') out.push(ObjFlags.line()); if(typeof PEGPU!=='undefined') out.push(PEGPU.line()); if(typeof PE_API!=='undefined') out.push('engine: '+(PE_API==='gpu'?'WebGPU (engine-gpu/)':'WebGL (engine/)')+(typeof GpuEngine!=='undefined'?' · '+GpuEngine.line():''));
     if(typeof Costs!=='undefined'){ const C=Costs.last; out.push(C?`cost finder (frame ${C.baseMs} ms, ${C.baseFps} fps at ${C.screen.join('x')}, tier ${C.tier}): `+C.costs.map(c=>`${c.feature} ${c.ms} ms${c.note?' ('+c.note+')':''}`).join(' · '):'cost finder: not run yet (Tweak → Cost finder, keep the camera still about 40 s)'); }
     out.push(`terrain: geometry ${X.geoOn===undefined?'?':X.geoOn?'on':'OFF (island painted only)'} (cover ${X.geoK}) · final view ${yes(X.fin)} · pieces in view ${K.nVis}/256 · grid draws ${K.draws} · detail levels ${yes(G.lvOn)} · parallax ${yes(G.pomOn)} · noise texture ${yes(G.nzOn)} · shader flags ${typeof GE_VF!=='undefined'&&GE_VF||'none'}`);
     { const keep=gl.getParameter(gl.FRAMEBUFFER_BINDING), st=f=>{ if(!f||!f.fb) return 'none'; gl.bindFramebuffer(gl.FRAMEBUFFER,f.fb); const s=gl.checkFramebufferStatus(gl.FRAMEBUFFER); return (s===gl.FRAMEBUFFER_COMPLETE?'ok':'INCOMPLETE 0x'+s.toString(16))+' '+f.w+'x'+f.h; };
@@ -4261,11 +4435,64 @@ Predator.uniforms('water.ocean',1.5,function(X){ const {P,L,sunC,ambS,geoOn}=X; 
 Predator.uniforms('water',3,function(X){ return {uSw:this.swashU(X.P,X.wk,X.D)}; });
 
 /* =====================================================================
+   Predator Engine · object flags (core/pe_objects.js): class ObjectFlags, one shared instance ObjFlags. v180.
+   Every placed object carries the same small record of flags, whatever system owns it:
+     static      true: it never moves, so its owner may merge it with others into one mesh and one draw; false: dynamic, drawn on its own so it can move
+     collide     true: filed in the spatial index (Spatial) for collision; false: the player, shots and pieces pass through it
+     castShadow  true: drawn in the shadow passes; false: the shadow passes skip it (it still receives shadows)
+   Each kind of object (rocks, sea props, floating objects, plants) signs in here with its label, the flags it has always had (today's behaviour) and a way to
+   count its records. A setting per kind and flag can force it: "As placed" keeps what the owner decided for each object, the other choices force every object of
+   that kind. Flags that make no sense for a kind (plants are always static) are fixed and have no setting.
+   Calls:
+     ObjFlags.kind(name,{label,defaults,fixed,list,counts})   sign in a kind; list() returns its records, or counts() returns {n,static,dynamic,collide,cast}
+     ObjFlags.apply(name,rec,P)    rec keeps its own flags (or takes the kind's defaults), then the settings force them; returns rec
+     ObjFlags.split(list)          {stat,statNoShadow,dyn}: the records sorted for the passes (merged casters, merged non-casters, drawn one by one)
+     ObjFlags.counts()             per kind and in all: how many, static, dynamic, collidable, shadow casters
+     ObjFlags.line()               the Report line
+   ===================================================================== */
+const GE_OBJ_KINDS=[['rocks','Rocks'],['props','Sea props (stacks, buoys)'],['floating','Floating objects'],['plants','Plants (trees, bushes)']];
+class ObjectFlags {
+  constructor(){ this.kinds=new Map(); }
+  static key(kind,flag){ return 'obj'+kind[0].toUpperCase()+kind.slice(1)+{static:'Static',collide:'Collide',castShadow:'Shadow'}[flag]; }
+  kind(name,o){ this.kinds.set(name,{name,label:o.label||name,defaults:{static:true,collide:true,castShadow:true,...(o.defaults||{})},fixed:o.fixed||[],list:o.list||null,counts:o.counts||null}); }
+  /* the setting's answer for one flag of a kind: undefined (as placed), true or false */
+  forced(name,flag,P){ const k=this.kinds.get(name); if(k&&k.fixed.includes(flag)) return undefined; const v=P&&P[ObjectFlags.key(name,flag)];
+    if(!v||v==='As placed') return undefined; return flag==='static'?v==='All static':v==='On'; }
+  apply(name,rec,P){ const k=this.kinds.get(name), d=k?k.defaults:{static:true,collide:true,castShadow:true};
+    for(const f of ['static','collide','castShadow']){ if(rec[f]===undefined) rec[f]=d[f]; const v=this.forced(name,f,P); if(v!==undefined) rec[f]=v; } return rec; }
+  split(list){ const stat=[], statNoShadow=[], dyn=[]; for(const r of list){ if(r.smashed) continue; if(!r.static) dyn.push(r); else if(r.castShadow===false) statNoShadow.push(r); else stat.push(r); } return {stat,statNoShadow,dyn}; }
+  counts(){ const all={n:0,static:0,dynamic:0,collide:0,cast:0}, by={};
+    for(const k of this.kinds.values()){ let c={n:0,static:0,dynamic:0,collide:0,cast:0};
+      if(k.counts) c={...c,...k.counts()}; else if(k.list) for(const r of (k.list()||[])){ if(r.smashed) continue; c.n++; r.static?c.static++:c.dynamic++; if(r.collide) c.collide++; if(r.castShadow!==false) c.cast++; }
+      by[k.name]=c; for(const f in all) all[f]+=c[f]||0; }
+    return {all,by}; }
+  line(){ const {all,by}=this.counts(), parts=Object.entries(by).filter(([,c])=>c.n).map(([k,c])=>`${k} ${c.n} (${c.static}s/${c.dynamic}d/${c.collide}c/${c.cast}sh)`);
+    return `objects: ${all.n} (${all.static} static, ${all.dynamic} dynamic, ${all.collide} collidable, ${all.cast} cast shadows) · ${parts.join(' · ')||'none placed yet'}`; }
+  report(){ return this.counts(); }
+}
+const ObjFlags=new ObjectFlags();
+/* plants keep no record per plant (they are packed in the vegetation chunks), so they sign in with counts: every plant static and casting; trees and bushes
+   collidable (layers trunk and bush, collision/physics2.js) unless the setting is Off */
+ObjFlags.kind('plants',{label:'Plants',defaults:{static:true,collide:true,castShadow:true},fixed:['static','castShadow'],counts:()=>{ const ch=GameEngine.veg&&GameEngine.veg.ch; let n=0, tb=0;
+  if(ch) for(const a of ch) for(let q=0;q+9<a.length;q+=10){ n++; if(a[q+8]<3) tb++; } const on=ObjFlags.forced('plants','collide',ObjFlags.P)!==false; return {n,static:n,dynamic:0,collide:on?tb:0,cast:n}; }});
+/* settings: one row per kind and flag; "As placed" is today's behaviour */
+GameEngine.schema.Objects=(()=>{ const S={}, fixed={plants:['static','castShadow'],props:['static']};
+  for(const [k,label] of GE_OBJ_KINDS){ const fx=fixed[k]||[];
+    if(!fx.includes('static')) S[ObjectFlags.key(k,'static')]={v:'As placed',options:['As placed','All static','All dynamic'],label:label+': static or dynamic'};
+    if(!fx.includes('collide')) S[ObjectFlags.key(k,'collide')]={v:'As placed',options:['As placed','On','Off'],label:label+': collidable'};
+    if(!fx.includes('castShadow')) S[ObjectFlags.key(k,'castShadow')]={v:'As placed',options:['As placed','On','Off'],label:label+': cast shadows'}; }
+  S._note='Every object is static or dynamic, collidable or not, and casts a shadow or not. Static objects are merged into one draw; dynamic ones are drawn on their own. "As placed" keeps what each system decided.';
+  return S; })();
+
+/* =====================================================================
    Game Engine · sea props from sea-state-ocean (dstewart3919/sea-state-ocean). Its six sea stacks (lathe meshes shaped by layered noise: ledges, ridges, a lean, a
    rounded top) stand in the island's deep water, and its buoys float near the coast the way the example floats its buoy: in the vertex shader, lifted and tilted from
    the sea height at the buoy and at four points 1.1 m round it (no inertia, nearly free). Both work with either sea model. Shaded like the example (rock strata,
    green tops, a dark wet band at the waterline; red and white buoy with a blinking lamp) under the engine's sun, shadows, spot light, fog and underwater light.
    They cast shadows. Placed once per world, where the water is deep enough.
+   v180: each stack and buoy carries the shared object flags (core/pe_objects.js): stacks static (one merged mesh), buoys dynamic (they ride the sea, drawn one by
+   one); neither collides by default (as before); the setting Sea props: collidable files them in the spatial index (layer 'prop') and the player and shots
+   are pushed out of a cylinder (a stack: as wide as it is at the sea; a buoy: 0.9 m, to 3.4 m above the sea); Sea props: cast shadows Off keeps them out of the shadow passes.
    ===================================================================== */
 const GP_ROCKS=[[9,26,1.3],[13,46,2.1],[20,58,3.7],[8,16,4.2],[4.5,1.4,5.9],[5.5,34,6.6]];   /* radius, height, seed (the example's ROCKS) */
 function gpHash3(x,y,z){ let h=Math.imul(x|0,374761393)^Math.imul(y|0,668265263)^Math.imul(z|0,1440662683); h=Math.imul(h^(h>>>13),1274126177); h^=h>>>16; return (h>>>0)/4294967296; }
@@ -4291,7 +4518,8 @@ class PropSystem extends PESystem { static key='props'; static needs=[];
   constructor(){ super('props',{label:'Rocks and props',file:'props/ge_props.js',groups:[]}); this.st=null; this.sig=null; }
   isOn(P){ return P.props!==false&&P.onProps!==false; }
   /* the engine's old names go on working: they read and call through to this system */
-  init(R){ this.R=R; this.G=R.engine; Predator.expose(this.G,this,{"props": "st", "propSig": "sig"},{"propRock": "rock", "propMesh": "mesh", "propsBuild": "build", "propsDraw": "draw"}); }
+  init(R){ this.R=R; this.G=R.engine; Predator.expose(this.G,this,{"props": "st", "propSig": "sig"},{"propRock": "rock", "propMesh": "mesh", "propsBuild": "build", "propsDraw": "draw"});
+    this.colN=0; this.recs=[]; ObjFlags.kind('props',{label:'Sea props',defaults:{static:true,collide:false,castShadow:true},fixed:['static'],list:()=>this.recs}); }
   /* the example's stack: rings up a noisy profile, flaring below the sea, leaning a little, with a rounded top */
   rock(pos,idx,cx,cz,R,Ht,sd){ const SEG=80, y0=-46, rim=Math.min(3,Math.max(.8,Ht*.16)), ys=[], base=pos.length/3, F=gpFbm3;
     for(let j=0;j<=54;j++) ys.push(y0+(Ht-rim-y0)*(j/54)); for(let j=1;j<=10;j++) ys.push(Ht-rim+rim*(j/10));
@@ -4319,9 +4547,18 @@ class PropSystem extends PESystem { static key='props'; static needs=[];
       for(let i=0;i<=seg;i++){ const a=i/seg*Math.PI*2, ca=Math.cos(a), sa=Math.sin(a); bp.push(r*ca,y,r*sa); bn.push(ty*ca,-tr,ty*sa); } }
     for(let j=0;j<nP-1;j++) for(let i=0;i<seg;i++){ const a=j*(seg+1)+i, b=a+1, c=a+seg+1, d=c+1; bi.push(a,c,b,b,c,d); }
     if(this.st){ for(const m of [this.st.rock,this.st.buoy]) if(m) gl.deleteVertexArray(m.vao); }
-    this.st={rocks,buoys,rock:rocks.length?this.mesh(pos,idx):null,buoy:this.mesh(bp,bi,bn),sig:this.sig}; }
+    this.st={rocks,buoys,rock:rocks.length?this.mesh(pos,idx):null,buoy:this.mesh(bp,bi,bn),sig:this.sig}; this.flags(P); }
+  /* the object flags of every stack and buoy, and the collidable ones in the spatial index (layer 'prop'): a cylinder (a stack as wide as it is at the sea) */
+  flags(P){ const S=this.st; if(!S) return; this.recs=[...S.rocks.map((q,i)=>{ const ring=q[2]||[1], rr=ring.reduce((a,b)=>a+b,0)/ring.length;
+      return ObjFlags.apply('props',{name:'sea stack',x:q[0],z:q[1],r:rr,top:GP_ROCKS[i][1],static:true,collide:false,castShadow:true},P); }),
+      ...S.buoys.map(b=>ObjFlags.apply('props',{name:'buoy',x:b[0],z:b[1],r:.9,top:3.4,static:false,collide:false,castShadow:true},P))];
+    const C=this.recs.filter(r=>r.collide), B=new Float32Array(Math.max(1,C.length)*6); C.forEach((r,i)=>B.set([r.x-r.r,-60,r.z-r.r,r.x+r.r,r.top,r.z+r.r],i*6));
+    Spatial.set('prop',B,C.length,C); this.colN=C.length; this.ids=new Int32Array(C.length+2); this.stackShadow=this.recs.some(r=>r.name==='sea stack'&&r.castShadow); this.flagSig=['Collide','Shadow'].map(f=>P['objProps'+f]).join(); }
+  collideSphere(x,y,z,rad,N){ if(!this.colN) return 0; const L=Spatial.layer('prop'), k=Spatial.box('prop',[x-rad,y-rad,z-rad],[x+rad,y+rad,z+rad],this.ids); let best=0;
+    for(let q=0;q<k;q++){ const r=L.items[this.ids[q]]; if(y-rad>r.top) continue; const dx=x-r.x, dz=z-r.z, d=Math.hypot(dx,dz)||1e-6, pen=r.r+rad-d; if(pen>best){ best=pen; N[0]=dx/d; N[1]=0; N[2]=dz/d; } } return best; }
   draw(P,U,depth){ if(P.props===false||!this.G.baseWater) return; const sig=this.G.S+':'+(this.G.HW?this.G.HW.length:0)+':'+(this.G.veg&&this.G.veg.sig);
     if(!this.st||this.sig!==sig){ this.sig=sig; this.build(P); } const S=this.st; if(!S||(!S.rock&&!S.buoys.length)) return;
+    if(this.flagSig!==['Collide','Shadow'].map(f=>P['objProps'+f]).join()) this.flags(P);
     const pr=depth?(this.G.p.propD||(this.G.p.propD=geProgram(GE_HEAD+`out vec4 o; void main(){ o=vec4(0.); }`,GE_PROP_VS))):(this.G.p.prop||(this.G.p.prop=geProgram(GE_HEAD+`in vec3 vP,vN,vL; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${GE_CEL}
         uniform vec4 uBuoy; uniform float uBlink;
         float h13(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
@@ -4350,11 +4587,1813 @@ class PropSystem extends PESystem { static key='props'; static needs=[];
           if(uAnime>0.&&depth<=0.){ vec3 W=geCelWhite(uSunC,uAmbS,uSunL); c=mix(c,geCelBands(c,max(W.r,max(W.g,W.b)),5.),uAnime); }
           o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`,GE_PROP_VS)));
     const wk=(P.windSpeed??10)/10; geUse(pr,{...this.G.oceanU(P),uWaveH:P.waveH*wk,uWaveL:P.waveL,uWind:(P.wind||0)*Math.PI/180,...U,uTime:this.G.time||0,uBlink:(this.G.time||0)%4<.35?1:0});   /* the shadow pass passes only its matrix: the sea's own uniforms come first */ const bu=pr.u.uBuoy;
-    if(S.rock){ gl.uniform4f(bu,0,0,0,0); gl.bindVertexArray(S.rock.vao); gl.drawElements(gl.TRIANGLES,S.rock.n,gl.UNSIGNED_INT,0); }
-    gl.bindVertexArray(S.buoy.vao); for(const b of S.buoys){ gl.uniform4f(bu,b[0],0,b[1],1); gl.drawElements(gl.TRIANGLES,S.buoy.n,gl.UNSIGNED_INT,0); }
+    if(S.rock&&!(depth&&this.stackShadow===false)){ gl.uniform4f(bu,0,0,0,0); gl.bindVertexArray(S.rock.vao); gl.drawElements(gl.TRIANGLES,S.rock.n,gl.UNSIGNED_INT,0); }
+    gl.bindVertexArray(S.buoy.vao); const nr=S.rocks.length; for(let i=0;i<S.buoys.length;i++){ const b=S.buoys[i]; if(depth&&this.recs&&this.recs[nr+i]&&!this.recs[nr+i].castShadow) continue; gl.uniform4f(bu,b[0],0,b[1],1); gl.drawElements(gl.TRIANGLES,S.buoy.n,gl.UNSIGNED_INT,0); }
     gl.bindVertexArray(quadVAO); }
 }
 Predator.forward('props',{"propRock": "rock", "propMesh": "mesh", "propsBuild": "build", "propsDraw": "draw"});   /* the engine's old method names, usable from load (see Predator.forward) */
+
+/* =====================================================================
+   Predator Engine · rocks · rock core from rock-smasher (github.com/dstewart3919/rock-smasher, js/rock.js), bundled by tools/mkrocks.py. Do not edit: rebuild it.
+   The rock generator itself, unchanged: rock forms (boulder, slab, cliff, canyon, spire, hoodoo, arch, fang, mountain slab), crystal formations and cut gems, the
+   cube-sphere mesh with its own normals, triangle soups, plane clipping with capped cuts, Voronoi fracture, crack growth and the rigid bodies, with the seeded
+   random numbers and the recursive branch grower it borrows from DynamicPlants (rng.js, tree.js). All inside one closure, RockGen, so nothing clashes with the
+   plants' own copy of those helpers. RockGen.TYPES is the example's rock type table (shape numbers and materials by name).
+   ===================================================================== */
+const RockGen=(()=>{
+const coarse=false;   /* the example sets this on slow devices; the engine chooses its own detail */
+// Deterministic PRNG (mulberry32) + small vector helpers shared by the core modules.
+function makeRng(seed = 1) {
+  let a = (seed >>> 0) || 1;
+  const next = () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  next.range = (lo, hi) => lo + (hi - lo) * next();
+  next.signed = () => next() * 2 - 1;
+  next.unitVec = () => {
+    const z = next.signed(), t = next() * Math.PI * 2, r = Math.sqrt(1 - z * z);
+    return [r * Math.cos(t), z, r * Math.sin(t)];
+  };
+  return next;
+}
+
+// in-place Fisher–Yates shuffle driven by a seeded rng. (Never sort with a random comparator: how often V8 calls
+// it varies between runs, which made recursive trees differ from one build to the next.)
+function shuffle(a, rng) {
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; }
+  return a;
+}
+const v3 = {
+  add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]],
+  sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
+  mul: (a, s) => [a[0] * s, a[1] * s, a[2] * s],
+  dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+  cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+  len: (a) => Math.hypot(a[0], a[1], a[2]),
+  norm: (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; },
+  lerp: (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t],
+  dist: (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]),
+  // rotate vector v around unit axis k by angle (Rodrigues)
+  rot: (v, k, ang) => {
+    const c = Math.cos(ang), s = Math.sin(ang), d = k[0] * v[0] + k[1] * v[1] + k[2] * v[2];
+    const cr = [k[1] * v[2] - k[2] * v[1], k[2] * v[0] - k[0] * v[2], k[0] * v[1] - k[1] * v[0]];
+    return [v[0] * c + cr[0] * s + k[0] * d * (1 - c), v[1] * c + cr[1] * s + k[1] * d * (1 - c), v[2] * c + cr[2] * s + k[2] * d * (1 - c)];
+  },
+  perp: (t) => { // any unit vector perpendicular to t
+    const a = Math.abs(t[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+    const c = [t[1] * a[2] - t[2] * a[1], t[2] * a[0] - t[0] * a[2], t[0] * a[1] - t[1] * a[0]];
+    const l = Math.hypot(c[0], c[1], c[2]) || 1; return [c[0] / l, c[1] / l, c[2] / l];
+  },
+};
+
+// Growable typed buffer writer
+class Buf {
+  constructor(ctor = Float32Array, cap = 1024) { this.C = ctor; this.a = new ctor(cap); this.n = 0; }
+  push(...vals) { for (const v of vals) { if (this.n >= this.a.length) { const b = new this.C(this.a.length * 2); b.set(this.a); this.a = b; } this.a[this.n++] = v; } }
+  out() { return this.a.slice(0, this.n); }
+}
+
+// Tree & foliage generation: space colonization or 3D L-system -> node graph -> tube mesh + leaf cards.
+// Wind data is baked per vertex as vec4 (see WIND_ENCODING).
+
+const WIND_ENCODING = {
+  r: 'hierarchy level (0 trunk, 0.33 branch, 0.66 twig, 1.0 leaf card)',
+  g: 'secondary/branch bend weight, accumulated down the hierarchy (0 at trunk, ~1 at twig tips)',
+  b: 'phase offset 0..1 (per branch, inherited + jittered by children/leaves)',
+  a: 'primary/trunk bend weight = (height / treeHeight)^2',
+};
+
+// ---------- Growth: space colonization ----------
+function sampleCrown(p, rng) {
+  const R = p.crownRadius, Hh = p.crownHeight;
+  for (let tries = 0; tries < 200; tries++) {
+    let x = rng.signed(), y = rng.signed(), z = rng.signed();
+    let ok = false;
+    const rr = x * x + y * y + z * z;
+    switch (p.crownShape) {
+      case 'cone': { const t = (y + 1) / 2; ok = x * x + z * z <= (1 - t) * (1 - t); break; }
+      case 'column': ok = x * x + z * z <= 1; break;
+      case 'umbrella': ok = rr <= 1 && y > -0.15; break;
+      case 'heart': { const t = (y + 1) / 2; const w = Math.sin(Math.PI * Math.pow(t, 0.7)); ok = x * x + z * z <= w * w; break; }
+      case 'box': ok = x ** 4 + y ** 4 + z ** 4 <= 1; break; // rounded box (hedges)
+      case 'dome': ok = rr <= 1 && y > -0.45; break; // low wide mound (bushes)
+      default: ok = rr <= 1;
+    }
+    if (!ok) continue;
+    if (p.hollow > 0 && rr < p.hollow * p.hollow && !['cone', 'column', 'box'].includes(p.crownShape)) continue;
+    return [x * R, p.trunkHeight + (y + 1) * 0.5 * Hh, z * R];
+  }
+  return [0, p.trunkHeight + Hh * 0.5, 0];
+}
+
+function growSpaceColonization(p) {
+  const rng = makeRng(p.seed);
+  const nodes = [];
+  const di = p.influence, dk = p.kill, step = p.step;
+  const cell = di;
+  const grid = new Map();
+  const key = (x, y, z) => `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`;
+  const add = (pos, parent) => {
+    const i = nodes.length;
+    nodes.push({ pos, parent, children: [] });
+    if (parent >= 0) nodes[parent].children.push(i);
+    const k = key(pos[0], pos[1], pos[2]);
+    let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(i);
+    return i;
+  };
+  const near = (pos, cb) => {
+    const cx = Math.floor(pos[0] / cell), cy = Math.floor(pos[1] / cell), cz = Math.floor(pos[2] / cell);
+    for (let x = cx - 1; x <= cx + 1; x++) for (let y = cy - 1; y <= cy + 1; y++) for (let z = cz - 1; z <= cz + 1; z++) {
+      const a = grid.get(`${x},${y},${z}`); if (a) for (const i of a) cb(i);
+    }
+  };
+
+  const attr = [];
+  for (let i = 0; i < p.attractors; i++) attr.push(sampleCrown(p, rng));
+  let alive = attr.map(() => true);
+
+  // trunk(s): one stem, or a multi-stem clump fanning out from a hidden root (bushes)
+  const wob = p.trunkWobble ?? 0.05;
+  const anyNear = (pos) => attr.some((a, i) => alive[i] && v3.dist(a, pos) < di);
+  const stems = Math.max(1, Math.round(p.stems || 1));
+  const lean = p.lean || 0, gnarl = p.gnarl || 0, ph1 = rng() * 6.28, ph2 = rng() * 6.28;
+  const growStem = (start, outward, spreadLean) => {
+    let cur = start, guard = 0;
+    const tH = p.trunkHeight * (stems > 1 ? rng.range(0.6, 1.1) : 1);
+    while ((nodes[cur].pos[1] < tH || !anyNear(nodes[cur].pos)) && guard++ < 400) {
+      const pp = nodes[cur].pos, t = Math.min(1, pp[1] / Math.max(0.05, tH));
+      const d = v3.norm([
+        rng.signed() * wob + outward[0] * spreadLean * (1 - t) + lean * (1 - t * 0.7) + gnarl * Math.sin(pp[1] * 2.7 + ph1),
+        1,
+        rng.signed() * wob + outward[1] * spreadLean * (1 - t) + gnarl * Math.cos(pp[1] * 2.1 + ph2),
+      ]);
+      cur = add(v3.add(pp, v3.mul(d, step)), cur);
+      nodes[cur].stem = true;
+    }
+  };
+  const root = add([0, stems > 1 ? -0.02 : 0, 0], -1); nodes[root].stem = true;
+  if (stems === 1) growStem(root, [0, 0], 0);
+  else for (let s = 0; s < stems; s++) {
+    const a = (s / stems) * Math.PI * 2 + rng.signed() * 0.4, rad = (p.stemSpread ?? 0.12) * rng.range(0.4, 1);
+    const b = add([Math.cos(a) * rad, 0, Math.sin(a) * rad], root); nodes[b].stem = true;
+    growStem(b, [Math.cos(a), Math.sin(a)], p.stemLean ?? 0.6);
+  }
+
+  const trop = [0, p.tropism, 0];
+  let stale = 0;
+  for (let iter = 0; iter < p.maxIter; iter++) {
+    const acc = new Map();
+    for (let a = 0; a < attr.length; a++) {
+      if (!alive[a]) continue;
+      const ap = attr[a];
+      let best = -1, bd = di;
+      near(ap, (i) => { const d = v3.dist(ap, nodes[i].pos); if (d < bd) { bd = d; best = i; } });
+      if (best < 0) continue;
+      const dir = v3.norm(v3.sub(ap, nodes[best].pos));
+      const e = acc.get(best);
+      if (e) { e[0] += dir[0]; e[1] += dir[1]; e[2] += dir[2]; } else acc.set(best, dir.slice());
+    }
+    if (acc.size === 0) break;
+    const fresh = [];
+    for (const [ni, sum] of acc) {
+      if (v3.len(sum) < 1e-5) continue;
+      let dir = v3.norm(sum);
+      dir = v3.norm(v3.add(v3.add(dir, trop), v3.mul(rng.unitVec(), p.jitter)));
+      const np = v3.add(nodes[ni].pos, v3.mul(dir, step));
+      if (nodes[ni].children.some((c) => v3.dist(nodes[c].pos, np) < step * 0.35)) continue;
+      if (np[1] < 0.05) continue;
+      fresh.push(add(np, ni));
+      if (nodes.length > p.maxNodes) break;
+    }
+    if (!fresh.length || nodes.length > p.maxNodes) break;
+    let killed = 0;
+    for (let a = 0; a < attr.length; a++) {
+      if (!alive[a]) continue;
+      for (const f of fresh) if (v3.dist(attr[a], nodes[f].pos) < dk) { alive[a] = false; killed++; break; }
+    }
+    stale = killed ? 0 : stale + 1;
+    if (stale > 12) break;
+  }
+  return nodes;
+}
+
+// ---------- Growth: 3D L-system (turtle) ----------
+function growLSystem(p) {
+  const rng = makeRng(p.seed);
+  const rules = {};
+  for (const line of String(p.rules).split(/[\n;]+/)) {
+    const m = line.trim().match(/^(\S)\s*(?:=|->|→)\s*(.*)$/);
+    if (m) rules[m[1]] = m[2].replace(/\s+/g, '');
+  }
+  let s = String(p.axiom).replace(/\s+/g, '');
+  for (let i = 0; i < p.iterations; i++) {
+    let o = '';
+    for (const ch of s) { o += rules[ch] ?? ch; if (o.length > 400000) break; }
+    s = o;
+    if (s.length > 400000) break;
+  }
+  const d = (p.angle * Math.PI) / 180;
+  const nodes = [{ pos: [0, 0, 0], parent: -1, children: [] }];
+  let st = { pos: [0, 0, 0], H: [0, 1, 0], L: [1, 0, 0], U: [0, 0, -1], node: 0, len: p.stepLen };
+  const stack = [];
+  const jit = ((p.jitter || 0) * Math.PI) / 180;
+  const trop = p.tropism || 0;
+  const turn = (a, axis, others) => others.map((k) => { st[k] = v3.rot(st[k], st[axis], a); });
+  for (const ch of s) {
+    switch (ch) {
+      case 'F': case 'G': case 'S': {
+        if (ch === 'S' && !p.drawS) break;
+        if (jit) { const ax = rng.unitVec(); st.H = v3.norm(v3.rot(st.H, ax, rng.signed() * jit)); }
+        if (trop) st.H = v3.norm(v3.add(st.H, [0, trop, 0]));
+        st.L = v3.norm(v3.sub(st.L, v3.mul(st.H, v3.dot(st.L, st.H))));
+        st.U = v3.cross(st.H, st.L);
+        st.pos = v3.add(st.pos, v3.mul(st.H, st.len));
+        if (st.pos[1] < 0) st.pos[1] = 0;
+        const i = nodes.length;
+        nodes.push({ pos: st.pos.slice(), parent: st.node, children: [] });
+        nodes[st.node].children.push(i);
+        st.node = i;
+        break;
+      }
+      case '+': turn(d, 'U', ['H', 'L']); break;
+      case '-': turn(-d, 'U', ['H', 'L']); break;
+      case '&': turn(d, 'L', ['H', 'U']); break;
+      case '^': turn(-d, 'L', ['H', 'U']); break;
+      case '\\': turn(d, 'H', ['L', 'U']); break;
+      case '/': turn(-d, 'H', ['L', 'U']); break;
+      case '|': turn(Math.PI, 'U', ['H', 'L']); break;
+      case '[': stack.push({ ...st, pos: st.pos.slice() }); st.len *= p.lengthDecay; break;
+      case ']': if (stack.length) st = stack.pop(); break;
+      case 'L': nodes[st.node].leaf = true; break;
+      default: break;
+    }
+    if (nodes.length > (p.maxNodes || 60000)) break;
+  }
+  return nodes;
+}
+
+// ---------- Meshing ----------
+function computeRadii(nodes, p) {
+  const r = new Float32Array(nodes.length);
+  const e = p.pipeExp || 2.3;
+  for (let i = nodes.length - 1; i >= 0; i--) {
+    const ch = nodes[i].children;
+    if (!ch.length) r[i] = p.twigRadius;
+    else { let s = 0; for (const c of ch) s += Math.pow(r[c], e); r[i] = Math.max(p.twigRadius, Math.pow(s, 1 / e)); }
+  }
+  // optional global thickness scale
+  if (p.thickness && p.thickness !== 1) for (let i = 0; i < r.length; i++) r[i] = p.twigRadius + (r[i] - p.twigRadius) * p.thickness;
+  return r;
+}
+
+function buildChains(nodes, r) {
+  const chains = [];
+  const stack = [{ start: 0, level: 0, parentNode: -1 }];
+  while (stack.length) {
+    const { start, level, parentNode } = stack.pop();
+    const list = [];
+    let n = start;
+    for (;;) {
+      list.push(n);
+      const ch = nodes[n].children;
+      if (!ch.length) break;
+      let main = ch[0];
+      for (const c of ch) if (r[c] > r[main]) main = c;
+      for (const c of ch) if (c !== main) stack.push({ start: c, level: nodes[c].stem ? level : level + 1, parentNode: n });
+      n = main;
+    }
+    chains.push({ nodes: list, level, parentNode });
+  }
+  return chains;
+}
+
+function tubeMesh(out, pts, rad, segs, ringAttr, uRep, texWorld) {
+  const n = pts.length;
+  if (n < 2) return;
+  const T = [];
+  for (let i = 0; i < n; i++) {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
+    T.push(v3.norm(v3.sub(b, a)));
+  }
+  let N = v3.perp(T[0]);
+  let vAcc = 0;
+  const base = out.vcount;
+  for (let i = 0; i < n; i++) {
+    if (i > 0) {
+      const ax = v3.cross(T[i - 1], T[i]);
+      const l = v3.len(ax);
+      if (l > 1e-6) N = v3.rot(N, v3.mul(ax, 1 / l), Math.atan2(l, v3.dot(T[i - 1], T[i])));
+      N = v3.norm(v3.sub(N, v3.mul(T[i], v3.dot(N, T[i]))));
+      vAcc += v3.dist(pts[i], pts[i - 1]);
+    }
+    const B = v3.cross(T[i], N);
+    const [wr, wg, wb] = ringAttr(i);
+    for (let j = 0; j <= segs; j++) {
+      const ang = (j / segs) * Math.PI * 2;
+      const dir = v3.add(v3.mul(N, Math.cos(ang)), v3.mul(B, Math.sin(ang)));
+      const pp = v3.add(pts[i], v3.mul(dir, rad[i]));
+      out.pos.push(pp[0], pp[1], pp[2]);
+      out.nrm.push(dir[0], dir[1], dir[2]);
+      out.uv.push((j / segs) * uRep, vAcc / texWorld);
+      out.wind.push(wr, wg, wb, 0); // alpha filled later from height
+      out.vcount++;
+    }
+  }
+  const row = segs + 1;
+  for (let i = 0; i < n - 1; i++) for (let j = 0; j < segs; j++) {
+    const a = base + i * row + j, b = a + 1, c = a + row, d = c + 1;
+    out.idx.push(a, b, c, b, d, c);
+  }
+}
+
+function newOut() { return { pos: new Buf(), nrm: new Buf(), uv: new Buf(), wind: new Buf(), idx: new Buf(Uint32Array), vcount: 0 }; }
+function finish(o, H) {
+  const pos = o.pos.out(), wind = o.wind.out();
+  for (let v = 0; v < o.vcount; v++) { const h = Math.max(0, pos[v * 3 + 1]) / H; wind[v * 4 + 3] = Math.min(1, h * h); }
+  return { position: pos, normal: o.nrm.out(), uv: o.uv.out(), wind, index: o.idx.out() };
+}
+
+/**
+ * nodes -> { bark, leaves, stats }. lod: 0..2 reduces radial segments, simplifies chains, culls twigs, thins leaf cards.
+ */
+// ---------- recursive branching (EZ-Tree, dgreenheck, MIT — re-implemented) ----------
+// Each level spawns `children` branches stratified along its parent from `start`, at `angle` from the parent,
+// with radial slots shuffled so height and azimuth are uncorrelated. Sections drift by `gnarl` (stronger on thin
+// wood), bend toward a growth `force` (phototropism / wind-swept / weeping with negative strength), and can be
+// pulled onto a `trellis` grid (espalier). Deciduous: each branch continues from its tip as the next level;
+// evergreen: no terminal shoot and child length shrinks toward the top (conical). Output = our node graph, so
+// pipe-model radii, leaf cards, puffing, LODs and impostors all work unchanged.
+function trellisNearest(tr, q) {
+  const x0 = -tr.width / 2, x1 = tr.width / 2, y0 = 0, y1 = tr.height;
+  const cx = Math.max(x0, Math.min(x1, q[0])), cy = Math.max(y0, Math.min(y1, q[1]));
+  const hy = Math.min(y1, Math.max(y0, Math.round(cy / tr.spacing) * tr.spacing));
+  const vx = Math.min(x1, Math.max(x0, x0 + Math.round((cx - x0) / tr.spacing) * tr.spacing));
+  const a = [cx, hy, tr.z], b = [vx, cy, tr.z];
+  return v3.dist(q, a) < v3.dist(q, b) ? a : b;
+}
+function growRecursive(p) {
+  const rng = makeRng(p.seed * 31 + 7);
+  const L = Math.max(0, Math.min(4, Math.round(p.levels ?? 3)));
+  const len = p.lengths || [4, 2.5, 1.2, 0.4], kids = p.children || [7, 6, 4], ang = p.angles || [0, 60, 50, 45];
+  const start = p.starts || [0, 0.35, 0.25, 0.2], gn = p.gnarls || [0.04, 0.08, 0.12, 0.15], secs = p.sections || [10, 7, 5, 3];
+  const ever = p.treeType === 'evergreen', fdir = v3.norm(p.forceDir || [0, 1, 0]), fs = p.force ?? 0;
+  const tr = p.trellis?.on ? p.trellis : null;
+  const nodes = [{ pos: [0, 0, 0], parent: -1, children: [] }];
+  const add = (pos, parent) => { const i = nodes.length; nodes.push({ pos, parent, children: [] }); nodes[parent].children.push(i); return i; };
+  const rotTo = (d, target, step) => { const ax = v3.cross(d, target), s = v3.len(ax); if (s < 1e-6) return d; const full = Math.atan2(s, v3.dot(d, target)); return v3.norm(v3.rot(d, v3.mul(ax, 1 / s), Math.max(-full, Math.min(full, step)))); };
+  const queue = [];
+  const stems = Math.max(1, Math.round(p.stems ?? 1));
+  for (let s = 0; s < stems; s++) {
+    const az = s * 2.39996 + rng() * 0.5, spread = stems > 1 ? (p.stemSpread ?? 0.1) : 0;
+    const base = stems > 1 ? add([Math.cos(az) * spread, 0, Math.sin(az) * spread], 0) : 0;
+    const lean = (p.lean ?? 0) + (stems > 1 ? (p.stemLean ?? 0.5) * 0.5 : 0);
+    queue.push({ node: base, dir: v3.norm([Math.cos(az) * Math.sin(lean), Math.cos(lean), Math.sin(az) * Math.sin(lean)]), length: len[0] * rng.range(0.85, 1.1), level: 0, rel: 1 });
+  }
+  let guard = 0;
+  while (queue.length && nodes.length < 24000 && guard++ < 20000) {
+    const b = queue.shift(), n = Math.max(2, Math.round(secs[Math.min(3, b.level)])), sl = b.length / n;
+    let d = b.dir, node = b.node; const sec = [{ node, dir: d }];
+    for (let i = 1; i <= n; i++) {
+      const t = i / n, rr = b.rel * (1 - 0.7 * t); // relative radius proxy (thin wood bends more)
+      const pos = v3.add(nodes[node].pos, v3.mul(d, sl));
+      if (pos[1] < 0) pos[1] = 0;
+      node = add(pos, node); sec.push({ node, dir: d });
+      const g = gn[Math.min(3, b.level)] * Math.max(1, 1 / Math.sqrt(Math.max(0.05, rr)));
+      d = v3.norm(v3.rot(d, v3.norm(v3.rot(v3.perp(d), d, rng() * 6.283)), rng.signed() * g));
+      if (fs) d = rotTo(d, fs > 0 ? fdir : v3.mul(fdir, -1), Math.abs(fs) / Math.max(0.08, rr) * 0.6);
+      if (b.level > 0 && (p.droop || p.climb)) { d = rotTo(d, [0, -1, 0], (p.droop ?? 0) * b.level * 0.06); d = rotTo(d, [0, 1, 0], (p.climb ?? 0) * t * t * 0.25); } // proctree: branches drop, tips climb back up
+      if (tr) { const q = trellisNearest(tr, pos), dist = v3.dist(q, pos); if (dist > 1e-3 && dist < tr.maxDist) d = rotTo(d, v3.norm(v3.sub(q, pos)), tr.strength * (1 - dist / tr.maxDist) / Math.max(0.08, rr));
+        if (tr.flatten) { const zz = d[2] * (1 - tr.flatten) + (tr.z + 0.06 - pos[2]) * tr.flatten * 0.8; d = v3.norm([d[0], d[1], zz]); } } // espalier: also train shoots into the trellis plane
+    }
+    if (b.level >= L) continue;
+    const lv = b.level + 1, cnt = Math.max(0, Math.round(kids[Math.min(2, b.level)] * (b.level === 0 ? 1 : rng.range(0.8, 1.2))));
+    const st = start[Math.min(3, lv)], slots = shuffle([...Array(cnt).keys()], rng), off = rng();
+    for (let k = 0; k < cnt; k++) {
+      const tpos = st + ((k + rng()) / cnt) * (1 - st), si = Math.min(sec.length - 1, Math.max(1, Math.round(tpos * (sec.length - 1))));
+      const pd = sec[si].dir, az = 2 * Math.PI * (off + (slots[k] + rng.signed() * 0.5) / cnt);
+      const side = v3.norm(v3.rot(v3.perp(pd), pd, az)), a = (ang[Math.min(3, lv)] * Math.PI) / 180 * rng.range(0.85, 1.15);
+      const cd = v3.norm(v3.add(v3.mul(pd, Math.cos(a)), v3.mul(side, Math.sin(a))));
+      queue.push({ node: sec[si].node, dir: cd, length: len[Math.min(3, lv)] * rng.range(0.8, 1.15) * (ever ? Math.max(0.15, 1 - tpos) : 1), level: lv, rel: b.rel * 0.6 * (1 - 0.7 * tpos) });
+    }
+    if (!ever) queue.push({ node: sec[sec.length - 1].node, dir: sec[sec.length - 1].dir, length: len[Math.min(3, lv)] * 0.8, level: lv, rel: b.rel * 0.3 });
+  }
+  return nodes;
+}
+// trellis lattice as bark-like geometry (rigid: zero wind weights)
+function trellisMesh(tr, lod = 0) {
+  const P = [], N = [], U = [], W = [], C = [], I = [], r = tr.radius ?? 0.02, seg = lod >= 2 ? 4 : 6;
+  const bar = (a, b) => {
+    const d = v3.norm(v3.sub(b, a)), e1 = v3.perp(d), e2 = v3.cross(d, e1), base = P.length / 3, Lb = v3.dist(a, b);
+    for (const [q, v] of [[a, 0], [b, 1]]) for (let j = 0; j <= seg; j++) { const t = (j / seg) * Math.PI * 2, n = v3.add(v3.mul(e1, Math.cos(t)), v3.mul(e2, Math.sin(t))); const pp = v3.add(q, v3.mul(n, r)); P.push(...pp); N.push(...n); U.push(j / seg, v * Lb); W.push(0, 0, 0, 0); C.push(0.55, 0.38, 0.24); }
+    for (let j = 0; j < seg; j++) { const a0 = base + j, b0 = base + j + 1, c0 = base + seg + 1 + j, d0 = c0 + 1; I.push(a0, b0, c0, b0, d0, c0); }
+  };
+  for (let y = 0; y <= tr.height + 1e-6; y += tr.spacing) bar([-tr.width / 2, y, tr.z], [tr.width / 2, y, tr.z]);
+  for (let x = -tr.width / 2; x <= tr.width / 2 + 1e-6; x += tr.spacing) bar([x, 0, tr.z], [x, tr.height, tr.z]);
+  return { position: new Float32Array(P), normal: new Float32Array(N), uv: new Float32Array(U), wind: new Float32Array(W), color: new Float32Array(C), index: new Uint32Array(I) };
+}
+
+// godot-vegetator idea: "interpolate" extra leaves between neighbouring leaf cards, so a sparse branch structure
+// still gets a dense, continuous canopy. Copies a card, moves it to a midpoint between it and a nearby card, spins it.
+function interpolateLeaves(L, amount, seed = 1) {
+  const stride = L.cardStride || 4, nCards = Math.floor(L.position.length / 3 / stride);
+  if (!nCards || amount <= 0) return L;
+  const ipc = Math.round(L.index.length / nCards), add = Math.round(nCards * amount), rng = makeRng(seed * 97 + 3);
+  const cen = new Float32Array(nCards * 3);
+  for (let c = 0; c < nCards; c++) for (let v = 0; v < stride; v++) for (let q = 0; q < 3; q++) cen[c * 3 + q] += L.position[(c * stride + v) * 3 + q] / stride;
+  const cell = 0.25, grid = new Map(), key = (x, y, z) => `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`;
+  for (let c = 0; c < nCards; c++) { const k = key(cen[c * 3], cen[c * 3 + 1], cen[c * 3 + 2]); (grid.get(k) || grid.set(k, []).get(k)).push(c); }
+  const P = Array.from(L.position), N = Array.from(L.normal), U = Array.from(L.uv), W = Array.from(L.wind), Cc = Array.from(L.color), I = Array.from(L.index);
+  for (let n = 0; n < add; n++) {
+    const i = Math.floor(rng() * nCards), cx = cen[i * 3], cy = cen[i * 3 + 1], cz = cen[i * 3 + 2];
+    let j = -1, bd = 1e9;
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) for (const c of grid.get(`${Math.floor(cx / cell) + dx},${Math.floor(cy / cell) + dy},${Math.floor(cz / cell) + dz}`) || []) { if (c === i) continue; const d = (cen[c * 3] - cx) ** 2 + (cen[c * 3 + 1] - cy) ** 2 + (cen[c * 3 + 2] - cz) ** 2; if (d < bd && rng() < 0.7) { bd = d; j = c; } }
+    if (j < 0) continue;
+    const t = rng.range(0.35, 0.65), tx = (cen[j * 3] - cx) * t, ty = (cen[j * 3 + 1] - cy) * t, tz = (cen[j * 3 + 2] - cz) * t;
+    const ang = rng.signed() * Math.PI, ca = Math.cos(ang), sa = Math.sin(ang), sc = rng.range(0.8, 1.05), base = P.length / 3;
+    for (let v = 0; v < stride; v++) {
+      const o = (i * stride + v) * 3, lx = (P[o] - cx) * sc, ly = (P[o + 1] - cy) * sc, lz = (P[o + 2] - cz) * sc;
+      P.push(cx + tx + lx * ca + lz * sa, cy + ty + ly, cz + tz - lx * sa + lz * ca);
+      N.push(N[o] * ca + N[o + 2] * sa, N[o + 1], -N[o] * sa + N[o + 2] * ca);
+      U.push(U[(i * stride + v) * 2], U[(i * stride + v) * 2 + 1]);
+      for (let q = 0; q < 4; q++) W.push(W[(i * stride + v) * 4 + q]);
+      for (let q = 0; q < 3; q++) Cc.push(Cc[o + q] * 0.88); // interpolated leaves sit inside → a touch darker
+    }
+    const first = Math.min(...Array.from({ length: ipc }, (_, k) => L.index[i * ipc + k]));
+    for (let k = 0; k < ipc; k++) I.push(L.index[i * ipc + k] - first + base);
+  }
+  return { ...L, position: new Float32Array(P), normal: new Float32Array(N), uv: new Float32Array(U), wind: new Float32Array(W), color: new Float32Array(Cc), index: new Uint32Array(I) };
+}
+function meshTree(nodes, p, lod = 0) {
+  const rng = makeRng(p.seed * 7 + 13);
+  const r = computeRadii(nodes, p);
+  const chains = buildChains(nodes, r);
+  let H = 0.01; for (const n of nodes) H = Math.max(H, n.pos[1]);
+  // crown centre for spherical leaf normals
+  let cc = [0, 0, 0], cn = 0;
+  for (const n of nodes) if (!n.children.length) { cc = v3.add(cc, n.pos); cn++; }
+  cc = cn ? v3.mul(cc, 1 / cn) : [0, H * 0.6, 0];
+
+  const segMul = [1, 0.6, 0.4, 0.3][lod] ?? 0.3;
+  const simp = ((p.simplify || 4) * ([1, 2.5, 5, 8][lod] ?? 8) * Math.PI) / 180;
+  const cullR = p.twigRadius * ([0, 1.25, 2.0, 3.0][lod] ?? 3.0);
+  const rootR = r[0];
+  const info = new Array(nodes.length); // {g, phase, level}
+  const levelK = [0, 0.6, 0.3, 0.15];
+  const texWorld = p.barkTexWorld || 1;
+  const bark = newOut();
+  let tris = 0, chainCount = 0;
+  // chains are produced parent-first (stack pop order guarantees parent node info exists before child chain)
+  chains.sort((a, b) => a.level - b.level);
+  for (const ch of chains) {
+    const par = ch.parentNode >= 0 ? info[ch.parentNode] : null;
+    const gAttach = par ? par.g : 0;
+    const phase = par ? (ch.level === 1 ? rng() : (par.phase + rng.signed() * 0.12 + 1) % 1) : 0;
+    // chain length
+    const ids = ch.parentNode >= 0 ? [ch.parentNode, ...ch.nodes] : ch.nodes;
+    let total = 0; const cum = [0];
+    for (let i = 1; i < ids.length; i++) { total += v3.dist(nodes[ids[i]].pos, nodes[ids[i - 1]].pos); cum.push(total); }
+    const k = levelK[Math.min(ch.level, 3)];
+    ids.forEach((id, i) => {
+      if (ch.parentNode >= 0 && i === 0) return;
+      const t = total > 0 ? cum[i] / total : 0;
+      info[id] = { g: ch.level === 0 ? 0 : Math.min(1, gAttach + t * k), phase, level: ch.level };
+    });
+    if (ch.level > 0 && r[ch.nodes[0]] < cullR) continue;
+    // simplify: keep ends, branching points, bends
+    const keep = [];
+    let skipped = 0;
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i];
+      if (i === 0 || i === ids.length - 1) { keep.push(i); continue; }
+      const dir = v3.norm(v3.sub(nodes[ids[i + 1]].pos, nodes[id].pos));
+      const prevKept = nodes[ids[keep[keep.length - 1]]].pos;
+      const dPrev = v3.norm(v3.sub(nodes[id].pos, prevKept));
+      const ang = Math.acos(Math.max(-1, Math.min(1, v3.dot(dir, dPrev))));
+      const branching = nodes[id].children.length > 1;
+      if (ang > simp || skipped >= (lod ? 8 : 4) || (branching && lod === 0) || (ch.level === 0 && nodes[id].pos[1] < H * 0.08)) { keep.push(i); skipped = 0; } else skipped++;
+    }
+    const pts = [], rad = [], attr = [];
+    for (const i of keep) {
+      const id = ids[i];
+      let rr = (ch.parentNode >= 0 && i === 0) ? r[ch.nodes[0]] : r[id];
+      const y = nodes[id].pos[1];
+      if (ch.level === 0) rr *= 1 + (p.flare || 0) * Math.pow(Math.max(0, 1 - y / (0.18 * H)), 2);
+      pts.push(nodes[id].pos);
+      rad.push(rr);
+      const inf = info[id] || { g: gAttach };
+      attr.push([Math.min(ch.level, 3) / 3, inf.g, phase]);
+    }
+    if (ch.level === 0) { pts.unshift(v3.add(pts[0], [0, -0.08, 0])); rad.unshift(rad[0]); attr.unshift(attr[0]); }
+    rad[rad.length - 1] *= 0.35;
+    const baseSegs = p.radialSegs || 10;
+    const segs = Math.max(3, Math.round(baseSegs * segMul * Math.pow(0.72, Math.min(ch.level, 4)) * Math.max(0.6, Math.min(1.4, Math.sqrt(rad[0] / Math.max(1e-4, rootR)) * 1.6))));
+    const uRep = Math.max(1, Math.round((2 * Math.PI * rad[0]) / texWorld * 2));
+    const before = bark.idx.n;
+    tubeMesh(bark, pts, rad, segs, (i) => attr[i], uRep, texWorld);
+    tris += (bark.idx.n - before) / 3;
+    chainCount++;
+  }
+
+  // ----- leaves: cards grow from twigs (phyllotaxis), atlas variants, optional hanging strands -----
+  const leaves = newOut();
+  const leafVar = []; // per card: tint factor, isFlower
+  let cards = 0;
+  const densMul = [1, 0.5, 0.25, 0.12][lod] ?? 0.12;
+  const sizeMul = 1 / Math.sqrt(densMul) * (lod ? 0.85 : 1);
+  const crossed = p.crossedCards && lod < 2;
+  const stride = crossed ? 8 : 4;
+  const per = Math.max(1, Math.round(p.leavesPerNode || 1));
+  const GOLD = (137.508 * Math.PI) / 180;
+  const leafAng = ((p.leafAngle ?? 50) * Math.PI) / 180;
+  const aspect = p.leafAspect ?? 1;
+  const cell = (v) => [(v % 2) * 0.5, Math.floor(v / 2) * 0.5];
+  if (p.leaves) {
+    for (let i = 1; i < nodes.length; i++) {
+      const n = nodes[i];
+      if (n.stem) continue;
+      const terminal = !n.children.length || n.leaf;
+      const twig = r[i] < p.leafMaxRadius;
+      if (!(terminal || twig)) continue;
+      const par = nodes[n.parent] || n;
+      const t = v3.norm(v3.sub(n.pos, par.pos));
+      const out = v3.norm(v3.sub(n.pos, cc));
+      const inf = info[i] || { g: 1, phase: rng() };
+      const basePerp = v3.perp(t);
+      for (let k = 0; k < per; k++) {
+        if (rng() > p.leafDensity * densMul * (terminal ? 1.6 : 1)) continue;
+        const s = p.leafSize * rng.range(0.75, 1.25) * sizeMul, w = s * aspect;
+        const side = v3.rot(basePerp, t, i * GOLD + (k * Math.PI * 2) / per + rng.signed() * 0.3);
+        let up;
+        if (p.leafHang) up = v3.norm(v3.add([0, -1, 0], v3.mul(side, 0.12 + rng() * 0.15)));
+        else up = v3.norm(v3.add(v3.add(v3.mul(t, Math.cos(leafAng)), v3.mul(side, Math.sin(leafAng))), [rng.signed() * 0.15, -(p.leafDroop || 0) + rng.signed() * 0.1, rng.signed() * 0.15]));
+        const want = v3.norm(v3.lerp([0, 1, 0], out, 0.55));
+        let right = v3.cross(up, want); if (v3.len(right) < 1e-3) right = v3.perp(up);
+        right = v3.norm(v3.rot(v3.norm(right), up, rng.signed() * 0.5));
+        const quads = crossed ? [right, v3.norm(v3.cross(up, right))] : [right];
+        const flower = (p.flowerRatio || 0) > 0 && rng() < p.flowerRatio;
+        const variant = flower ? 3 : Math.floor(rng() * ((p.flowerRatio || 0) > 0 ? 3 : 4));
+        const [cu, cv] = cell(variant);
+        const ph = (inf.phase + rng() * 0.1) % 1;
+        const base0 = v3.add(n.pos, v3.mul(up, s * 0.04));
+        for (const rt of quads) {
+          let fn = v3.cross(rt, up);
+          if (v3.dot(fn, want) < 0) fn = v3.mul(fn, -1);
+          const base = leaves.vcount;
+          const corners = [
+            [v3.add(base0, v3.mul(rt, -w / 2)), 0, 0],
+            [v3.add(base0, v3.mul(rt, w / 2)), 1, 0],
+            [v3.add(v3.add(base0, v3.mul(rt, -w / 2)), v3.mul(up, s)), 0, 1],
+            [v3.add(v3.add(base0, v3.mul(rt, w / 2)), v3.mul(up, s)), 1, 1],
+          ];
+          for (const [cp, u, vv] of corners) {
+            const sn = v3.norm(v3.sub(cp, cc));
+            const nn = v3.norm(v3.lerp(fn, sn, p.normalBlend ?? 0.7));
+            leaves.pos.push(cp[0], cp[1], cp[2]);
+            leaves.nrm.push(nn[0], nn[1], nn[2]);
+            leaves.uv.push(cu + 0.008 + u * 0.484, cv + 0.008 + vv * 0.484);
+            leaves.wind.push(1, inf.g, ph, 0);
+            leaves.vcount++;
+          }
+          leaves.idx.push(base, base + 1, base + 2, base + 2, base + 1, base + 3);
+          leafVar.push([rng.signed() * (p.leafTintVar ?? 0.25), rng.range(0.88, 1.08), flower]);
+        }
+        cards++;
+      }
+    }
+  }
+  const barkOut = finish(bark, H);
+  const leafOut = finish(leaves, H);
+  leafOut.cardStride = stride;
+  bakeColors(barkOut, leafOut, leafVar, p, H);
+  const fill = (p.leafFill ?? 0) * (lod === 0 ? 1 : lod === 1 ? 0.5 : 0);
+  const leavesF = fill > 0 ? Object.assign(interpolateLeaves(leafOut, fill, p.seed), { cardStride: stride }) : leafOut;
+  if (fill > 0) cards = Math.floor(leavesF.position.length / 3 / stride);
+  return {
+    bark: barkOut, leaves: leavesF, height: H, crownCenter: cc,
+    stats: { nodes: nodes.length, chains: chainCount, barkTris: tris, leafCards: cards, leafTris: leaves.idx.n / 3 },
+  };
+}
+
+// Baked vertex colour (COLOR_0): ambient occlusion from depth inside the crown + per-card tint variation.
+function bakeColors(bark, leaves, leafVar, p, H) {
+  const ao = p.ao ?? 0.75;
+  const L = leaves.position;
+  let mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < L.length; i += 3) for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], L[i + k]); mx[k] = Math.max(mx[k], L[i + k]); }
+  const has = L.length > 0;
+  const c = has ? mn.map((v, k) => (v + mx[k]) / 2) : [0, H * 0.6, 0];
+  const e = has ? mn.map((v, k) => Math.max(0.05, (mx[k] - v) / 2)) : [1, 1, 1];
+  const depth = (x, y, z) => Math.hypot((x - c[0]) / e[0], (y - c[1]) / e[1], (z - c[2]) / e[2]); // 0 centre .. ~1 crown surface
+  const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const lc = new Float32Array(L.length);
+  for (let v = 0; v < L.length / 3; v++) {
+    const [tv, br, flower] = leafVar[Math.floor(v / 4)] || [0, 1, false];
+    let occ = 0.28 + 0.72 * sm(0.1, 1.0, depth(L[v * 3], L[v * 3 + 1], L[v * 3 + 2]));
+    occ *= 0.85 + 0.15 * Math.min(1, L[v * 3 + 1] / H);
+    const a = 1 - ao * (1 - occ) * (flower ? 0.5 : 1);
+    const tint = flower ? [1, 1, 1] : [1 + 0.28 * tv, 1 + 0.1 * tv, 1 - 0.22 * tv];
+    for (let k = 0; k < 3; k++) lc[v * 3 + k] = Math.min(1, a * br * tint[k]);
+  }
+  leaves.color = lc;
+  const B = bark.position, bc = new Float32Array(B.length);
+  for (let v = 0; v < B.length / 3; v++) {
+    const y = B[v * 3 + 1];
+    let occ = has ? 0.45 + 0.55 * sm(0.2, 1.1, depth(B[v * 3], y, B[v * 3 + 2])) : 1;
+    if (has) occ = Math.max(occ, 1 - sm(mn[1] - 0.4, mn[1] + 0.3, y)); // trunk below the crown stays lit
+    occ *= 0.62 + 0.38 * Math.min(1, Math.max(0, y) / 0.35); // soil contact darkening
+    const a = 1 - ao * (1 - occ);
+    bc[v * 3] = bc[v * 3 + 1] = bc[v * 3 + 2] = a;
+  }
+  bark.color = bc;
+}
+
+const TREE_PRESETS = {
+  // ---- trees ----
+  'Broadleaf (oak)': { mode: 'sc', seed: 7, attractors: 1400, crownShape: 'ellipsoid', crownRadius: 3.2, crownHeight: 4.2, hollow: 0.45, trunkHeight: 2.2, influence: 1.6, kill: 0.42, step: 0.2, tropism: 0.02, jitter: 0.2, twigRadius: 0.012, thickness: 1.0, flare: 0.8, radialSegs: 12, leaves: true, crossedCards: true, normalBlend: 0.75, simplify: 4, maxIter: 220, maxNodes: 9000, pipeExp: 2.3, barkTexWorld: 1, ao: 0.75, leafTintVar: 0.25, leavesPerNode: 2, leafAngle: 50, leafAspect: 1, lean: 0, stems: 1, leafSize: 0.36, leafDensity: 0.5, leafMaxRadius: 0.03, leafDroop: 0.1, gnarl: 0.12, leafStyle: 'broadleaf', barkStyle: 'oak', leafHue: 105 },
+  'Autumn maple': { mode: 'sc', seed: 31, attractors: 1300, crownShape: 'ellipsoid', crownRadius: 2.8, crownHeight: 4.4, hollow: 0.4, trunkHeight: 2, influence: 1.5, kill: 0.4, step: 0.2, tropism: 0.03, jitter: 0.22, twigRadius: 0.012, thickness: 1.0, flare: 0.8, radialSegs: 12, leaves: true, crossedCards: true, normalBlend: 0.75, simplify: 4, maxIter: 220, maxNodes: 9000, pipeExp: 2.3, barkTexWorld: 1, ao: 0.75, leavesPerNode: 2, leafAngle: 50, leafAspect: 1, lean: 0, gnarl: 0, stems: 1, leafSize: 0.34, leafDensity: 0.5, leafMaxRadius: 0.03, leafDroop: 0.05, leafTintVar: 0.9, leafStyle: 'maple', barkStyle: 'oak', leafHue: 24 },
+  'Birch (tall)': { mode: 'sc', seed: 21, attractors: 900, crownShape: 'heart', crownRadius: 1.7, crownHeight: 5.5, hollow: 0.3, trunkHeight: 3.2, influence: 1.3, kill: 0.36, step: 0.18, tropism: -0.06, jitter: 0.25, leaves: true, crossedCards: true, normalBlend: 0.75, simplify: 4, maxIter: 220, maxNodes: 9000, barkTexWorld: 1, ao: 0.75, leafTintVar: 0.25, leavesPerNode: 2, leafAngle: 50, leafAspect: 1, gnarl: 0, stems: 1, twigRadius: 0.008, thickness: 0.8, flare: 0.4, radialSegs: 10, leafSize: 0.24, leafDensity: 0.55, leafMaxRadius: 0.022, leafDroop: 0.35, pipeExp: 2.5, lean: 0.12, leafStyle: 'broadleaf', barkStyle: 'birch', leafHue: 95 },
+  'Weeping willow': { mode: 'sc', seed: 12, attractors: 1100, crownShape: 'umbrella', crownRadius: 3, crownHeight: 3.2, hollow: 0.5, trunkHeight: 2.4, influence: 1.5, kill: 0.4, step: 0.2, tropism: -0.1, jitter: 0.2, twigRadius: 0.012, thickness: 1.0, radialSegs: 12, leaves: true, crossedCards: true, simplify: 4, maxIter: 220, maxNodes: 9000, pipeExp: 2.3, barkTexWorld: 1, ao: 0.75, leafTintVar: 0.25, leafAngle: 50, lean: 0, stems: 1, leafSize: 1.1, leafDensity: 0.55, leafMaxRadius: 0.03, leafHang: true, leafAspect: 0.32, leavesPerNode: 2, normalBlend: 0.85, gnarl: 0.18, flare: 1, leafStyle: 'willow', barkStyle: 'oak', leafHue: 88 },
+  'Conifer': { mode: 'sc', seed: 3, attractors: 1600, crownShape: 'cone', crownRadius: 2.2, crownHeight: 7, hollow: 0, trunkHeight: 0.8, influence: 1.1, kill: 0.3, step: 0.16, tropism: -0.12, jitter: 0.12, leaves: true, crossedCards: true, simplify: 4, barkTexWorld: 1, ao: 0.75, leavesPerNode: 2, lean: 0, gnarl: 0, stems: 1, twigRadius: 0.008, thickness: 1.2, flare: 0.5, radialSegs: 10, leafSize: 0.5, leafDensity: 0.7, leafMaxRadius: 0.025, leafDroop: 0.35, leafAngle: 20, leafAspect: 0.85, normalBlend: 0.8, maxIter: 300, maxNodes: 12000, pipeExp: 2.2, leafStyle: 'needle', barkStyle: 'pine', leafHue: 130, leafTintVar: 0.12 },
+  'L-system: ABOP tree': { mode: 'ls', seed: 5, axiom: 'FFFA', rules: 'A=[&FL!A]/////[&FL!A]///////[&FL!A]\nF=S/////F\nS=F', iterations: 6, angle: 22.5, stepLen: 0.2, lengthDecay: 0.86, jitter: 6, tropism: -0.03, thickness: 1.0, leaves: true, crossedCards: true, normalBlend: 0.75, maxIter: 220, barkTexWorld: 1, ao: 0.75, leafTintVar: 0.25, leavesPerNode: 2, leafAngle: 50, leafAspect: 1, lean: 0, gnarl: 0, stems: 1, twigRadius: 0.01, flare: 0.6, radialSegs: 10, leafSize: 0.32, leafDensity: 0.55, leafMaxRadius: 0.03, leafDroop: 0.15, simplify: 3, pipeExp: 2.2, maxNodes: 60000, leafStyle: 'broadleaf', barkStyle: 'oak', leafHue: 110 },
+  // ---- bushes ----
+  'Rounded shrub': { mode: 'sc', seed: 11, attractors: 900, crownShape: 'dome', crownRadius: 1.1, crownHeight: 1.5, hollow: 0.45, trunkHeight: 0.12, influence: 0.8, kill: 0.2, step: 0.08, tropism: 0.02, jitter: 0.3, thickness: 1.0, leaves: true, crossedCards: true, normalBlend: 0.75, maxIter: 220, pipeExp: 2.3, ao: 0.75, leafTintVar: 0.25, leavesPerNode: 2, leafAngle: 50, leafAspect: 1, lean: 0, gnarl: 0, twigRadius: 0.005, flare: 0.1, radialSegs: 7, simplify: 5, maxNodes: 9000, barkTexWorld: 0.4, leafSize: 0.2, leafDensity: 0.65, leafMaxRadius: 0.018, leafDroop: 0.05, stems: 5, stemSpread: 0.12, stemLean: 0.9, leafStyle: 'broadleaf', barkStyle: 'smooth', leafHue: 115 },
+  'Boxwood hedge': { mode: 'sc', seed: 4, attractors: 1500, crownShape: 'box', crownRadius: 0.9, crownHeight: 1.2, hollow: 0, trunkHeight: 0.08, influence: 0.6, kill: 0.16, step: 0.07, tropism: 0.0, jitter: 0.35, thickness: 1.0, leaves: true, crossedCards: true, maxIter: 220, pipeExp: 2.3, ao: 0.75, leafAngle: 50, leafAspect: 1, lean: 0, gnarl: 0, twigRadius: 0.004, flare: 0.05, radialSegs: 6, simplify: 6, maxNodes: 12000, barkTexWorld: 0.3, leafSize: 0.13, leafDensity: 0.75, leafMaxRadius: 0.014, leavesPerNode: 3, normalBlend: 0.85, stems: 6, stemSpread: 0.25, stemLean: 0.5, leafStyle: 'small', barkStyle: 'smooth', leafHue: 120, leafTintVar: 0.15 },
+  'Flowering bush': { mode: 'sc', seed: 19, attractors: 900, crownShape: 'dome', crownRadius: 1, crownHeight: 1.4, hollow: 0.4, trunkHeight: 0.1, influence: 0.8, kill: 0.2, step: 0.08, tropism: 0.03, jitter: 0.3, thickness: 1.0, leaves: true, crossedCards: true, normalBlend: 0.75, maxIter: 220, pipeExp: 2.3, ao: 0.75, leafTintVar: 0.25, leavesPerNode: 2, leafAngle: 50, leafAspect: 1, lean: 0, gnarl: 0, twigRadius: 0.005, flare: 0.1, radialSegs: 7, simplify: 5, maxNodes: 9000, barkTexWorld: 0.4, leafSize: 0.22, leafDensity: 0.6, leafMaxRadius: 0.018, stems: 4, stemSpread: 0.1, stemLean: 0.8, flowerRatio: 0.3, leafStyle: 'flowering', barkStyle: 'smooth', leafHue: 110, flowerHue: 330 },
+  'Fern clump': { mode: 'ls', seed: 2, axiom: '[&&X]/////[&&X]/////[&&&X]/////[&&X]/////[&&X]/////[&X]', rules: 'X=F+[[X]-X]-F[-FX]+X\nF=FF', iterations: 4, angle: 25, stepLen: 0.045, lengthDecay: 0.95, jitter: 5, tropism: 0.015, thickness: 1.0, leaves: true, maxIter: 220, ao: 0.75, lean: 0, gnarl: 0, stems: 1, twigRadius: 0.003, flare: 0, radialSegs: 5, leafSize: 0.13, leafDensity: 0.55, leafMaxRadius: 0.008, crossedCards: false, normalBlend: 0.5, leafAngle: 70, leafAspect: 0.8, leavesPerNode: 2, simplify: 6, pipeExp: 2.4, barkTexWorld: 0.3, maxNodes: 60000, leafStyle: 'fern', barkStyle: 'smooth', leafHue: 105, leafTintVar: 0.15 },
+};
+// bushes: every bush defaults to a short trunk (multi-stem clump from the ground)
+const BUSH_DEFAULTS = { mode: 'sc', trunkHeight: 0.1, stems: 5, stemSpread: 0.12, stemLean: 0.8, twigRadius: 0.005, flare: 0.1, radialSegs: 7, simplify: 5, maxNodes: 9000, barkTexWorld: 0.4, barkStyle: 'smooth', hollow: 0.4, influence: 0.8, kill: 0.2, step: 0.08, jitter: 0.3, tropism: 0.02 };
+const B = (o) => ({ ...TREE_PRESETS['Rounded shrub'], ...BUSH_DEFAULTS, ...o });
+Object.assign(TREE_PRESETS, {
+  'Juniper': B({ seed: 41, attractors: 1200, crownShape: 'dome', crownRadius: 1.3, crownHeight: 1.1, hollow: 0.2, stems: 7, stemLean: 1.2, tropism: -0.02, leafStyle: 'needle', leafHue: 150, leafSize: 0.3, leafDensity: 0.75, leafAngle: 20, leafAspect: 0.85, leafTintVar: 0.1, leafMaxRadius: 0.018, barkStyle: 'pine' }),
+  'Hydrangea': B({ seed: 23, attractors: 900, crownShape: 'dome', crownRadius: 1.0, crownHeight: 1.2, stems: 8, leafStyle: 'hydrangea', leafHue: 112, leafSize: 0.3, leafDensity: 0.5, leafMaxRadius: 0.02, flowerRatio: 0.28, flowerHue: 215 }),
+  'Holly': B({ seed: 8, attractors: 1100, crownShape: 'cone', crownRadius: 0.9, crownHeight: 1.8, hollow: 0, stems: 3, stemLean: 0.3, leafStyle: 'holly', leafHue: 125, leafSize: 0.2, leafDensity: 0.7, leafMaxRadius: 0.016, flowerRatio: 0.15, flowerHue: 358, leafTintVar: 0.1 }),
+  'Blueberry': B({ seed: 15, attractors: 800, crownShape: 'dome', crownRadius: 0.8, crownHeight: 0.9, stems: 6, gnarl: 0.15, leafStyle: 'berry', leafHue: 105, leafSize: 0.18, leafDensity: 0.6, leafMaxRadius: 0.014, flowerRatio: 0.22, flowerHue: 228 }),
+  'Rose bush': B({ seed: 27, attractors: 850, crownShape: 'umbrella', crownRadius: 1.1, crownHeight: 1.3, stems: 6, stemLean: 1.5, tropism: -0.06, leafStyle: 'flowering', leafHue: 115, leafSize: 0.2, leafDensity: 0.55, leafMaxRadius: 0.016, flowerRatio: 0.3, flowerHue: 352 }),
+  'Sage scrub': B({ seed: 33, attractors: 700, crownShape: 'dome', crownRadius: 1.2, crownHeight: 0.8, hollow: 0.3, stems: 9, stemLean: 1.4, gnarl: 0.3, barkStyle: 'oak', leafStyle: 'sage', leafHue: 95, leafSize: 0.22, leafDensity: 0.6, leafMaxRadius: 0.016, leafTintVar: 0.12, ao: 0.6 }),
+  'Azalea': B({ seed: 52, attractors: 1000, crownShape: 'dome', crownRadius: 0.9, crownHeight: 1.0, hollow: 0.35, stems: 6, leafStyle: 'flowering', leafHue: 118, leafSize: 0.17, leafDensity: 0.7, leafMaxRadius: 0.015, leavesPerNode: 3, flowerRatio: 0.5, flowerHue: 318 }),
+});
+// ---- recursive-branching presets (EZ-Tree model) ----
+const R = (o) => ({ ...TREE_PRESETS['Broadleaf (oak)'], mode: 'rec', treeType: 'deciduous', levels: 3, stems: 1, lean: 0, forceDir: [0, 1, 0], force: 0.01, trellis: { on: false }, simplify: 2, ...o });
+const TR = (o) => ({ on: true, show: true, flatten: 0.6, z: -0.12, width: 3.2, height: 2.6, spacing: 0.5, strength: 0.07, maxDist: 1.4, radius: 0.018, ...o });
+Object.assign(TREE_PRESETS, {
+  'Ash (recursive)': R({ seed: 12, lengths: [4.5, 3.0, 1.3, 0.45], children: [8, 5, 4], angles: [0, 55, 50, 40], starts: [0, 0.45, 0.3, 0.2], gnarls: [0.03, 0.08, 0.12, 0.15], sections: [10, 7, 5, 3], leafSize: 0.32, leafDensity: 0.55, leafMaxRadius: 0.028 }),
+  'Aspen (recursive)': R({ seed: 5, lengths: [8, 2.0, 0.9, 0.3], children: [16, 4, 3], angles: [0, 40, 45, 40], starts: [0, 0.5, 0.25, 0.2], gnarls: [0.02, 0.1, 0.14, 0.15], sections: [14, 6, 4, 3], barkStyle: 'aspen', leafHue: 85, leafSize: 0.26, leafMaxRadius: 0.024, pipeExp: 2.5 }),
+  'Pine (evergreen recursive)': R({ seed: 9, treeType: 'evergreen', levels: 2, lengths: [9, 3.2, 0.7], children: [44, 7], angles: [0, 100, 45], starts: [0, 0.25, 0.1], gnarls: [0.015, 0.05, 0.1], sections: [16, 6, 3], force: -0.004, leafStyle: 'needle', barkStyle: 'pine', leafHue: 140, leafSize: 0.34, leafDensity: 0.7, leafAngle: 25, leafMaxRadius: 0.03, leafTintVar: 0.12 }),
+  'Norway spruce (drop + climb)': R({ seed: 31, treeType: 'evergreen', levels: 2, lengths: [10, 3.4, 0.8], children: [48, 8], angles: [0, 95, 50], starts: [0, 0.2, 0.15], gnarls: [0.01, 0.04, 0.1], sections: [16, 8, 3], force: 0, droop: 0.9, climb: 0.8, leafStyle: 'needle', barkStyle: 'pine', leafHue: 135, leafSize: 0.34, leafDensity: 0.7, leafAngle: 25, leafMaxRadius: 0.03, leafTintVar: 0.12 }),
+  'Coast redwood': R({ seed: 41, treeType: 'evergreen', levels: 2, lengths: [16, 3.0, 0.7], children: [60, 6], angles: [0, 95, 45], starts: [0, 0.35, 0.15], gnarls: [0.01, 0.05, 0.1], sections: [20, 6, 3], droop: 0.4, climb: 0.3, barkStyle: 'redwood', leafStyle: 'needle', leafHue: 128, leafSize: 0.4, leafDensity: 0.6, leafAngle: 25, leafMaxRadius: 0.035, pipeExp: 2.0, twigRadius: 0.014 }),
+  'Eucalyptus': R({ seed: 43, lengths: [7, 3.5, 1.4, 0.5], children: [7, 4, 4], angles: [0, 35, 45, 40], starts: [0, 0.5, 0.3, 0.2], gnarls: [0.05, 0.1, 0.12, 0.15], sections: [12, 7, 5, 3], force: 0.008, barkStyle: 'eucalyptus', leafStyle: 'willow', leafHue: 150, leafTintVar: 0.2, leafSize: 0.3, leafDensity: 0.45, leafMaxRadius: 0.025 }),
+  'London plane': R({ seed: 47, lengths: [5, 3.6, 1.6, 0.5], children: [7, 5, 4], angles: [0, 50, 48, 40], starts: [0, 0.4, 0.3, 0.2], gnarls: [0.04, 0.09, 0.12, 0.15], sections: [10, 8, 5, 3], force: 0.01, barkStyle: 'plane', leafStyle: 'maple', leafHue: 95, leafSize: 0.38, leafDensity: 0.5, leafMaxRadius: 0.03 }),
+  'European beech': R({ seed: 53, lengths: [5.5, 3.2, 1.4, 0.5], children: [9, 5, 4], angles: [0, 50, 45, 45], starts: [0, 0.35, 0.25, 0.2], gnarls: [0.02, 0.06, 0.1, 0.12], sections: [10, 8, 5, 3], force: 0.004, droop: 0.25, barkStyle: 'beech', leafStyle: 'broadleaf', leafHue: 100, leafSize: 0.28, leafDensity: 0.6, leafMaxRadius: 0.026 }),
+  'Cork oak': R({ seed: 59, lengths: [3, 3.2, 1.5, 0.45], children: [6, 5, 4], angles: [0, 60, 55, 45], starts: [0, 0.6, 0.3, 0.2], gnarls: [0.08, 0.14, 0.16, 0.16], sections: [8, 8, 5, 3], force: 0.006, barkStyle: 'cork', leafStyle: 'small', leafHue: 112, leafSize: 0.24, leafDensity: 0.6, leafMaxRadius: 0.024, pipeExp: 2.1 }),
+  'Shagbark hickory': R({ seed: 61, lengths: [6.5, 3.0, 1.3, 0.45], children: [8, 5, 4], angles: [0, 45, 45, 40], starts: [0, 0.45, 0.3, 0.2], gnarls: [0.03, 0.08, 0.12, 0.14], sections: [12, 7, 5, 3], force: 0.01, barkStyle: 'shagbark', leafStyle: 'broadleaf', leafHue: 90, leafSize: 0.32, leafDensity: 0.5, leafMaxRadius: 0.028 }),
+  'Wind-swept cypress': R({ seed: 17, lengths: [4, 2.4, 1.0, 0.35], children: [9, 5, 3], angles: [0, 45, 45, 40], starts: [0, 0.3, 0.2, 0.2], gnarls: [0.06, 0.12, 0.15, 0.15], sections: [10, 7, 5, 3], forceDir: [1, 0.15, 0.2], force: 0.03, lean: 0.25, leafStyle: 'needle', barkStyle: 'pine', leafHue: 135, leafSize: 0.3, leafDensity: 0.7, leafAngle: 25 }),
+  'Weeping cherry (recursive)': R({ seed: 23, barkStyle: 'cherry', lengths: [2.6, 2.6, 1.6, 0.6], children: [7, 6, 5], angles: [0, 50, 40, 30], starts: [0, 0.5, 0.2, 0.2], gnarls: [0.04, 0.08, 0.1, 0.1], sections: [8, 8, 7, 4], force: -0.035, leafStyle: 'flowering', flowerRatio: 0.55, flowerHue: 335, leafHue: 110, leafSize: 0.26, barkHue: 28 }),
+  'Espalier pear (trellis)': R({ seed: 4, lengths: [2.4, 1.6, 0.6, 0.25], children: [9, 4, 3], angles: [0, 72, 60, 50], starts: [0, 0.2, 0.2, 0.2], gnarls: [0.02, 0.04, 0.1, 0.12], sections: [10, 9, 5, 3], force: 0, trellis: TR({}), leafSize: 0.22, leafDensity: 0.6, leafMaxRadius: 0.02, twigRadius: 0.008 }),
+  // ---- bushes on the recursive model ----
+  'EZ bush (recursive)': R({ ...BUSH_DEFAULTS, mode: 'rec', canopy: 'cards', leafFill: 0.4, seed: 8, stems: 5, stemSpread: 0.1, stemLean: 0.7, lengths: [0.9, 0.7, 0.35, 0.12], children: [4, 3, 2], angles: [0, 35, 55, 50], starts: [0, 0.3, 0.25, 0.2], gnarls: [0.06, 0.1, 0.14, 0.15], sections: [6, 5, 4, 3], force: 0.006, leafSize: 0.18, leafDensity: 0.7, leafMaxRadius: 0.016, leavesPerNode: 2, sprig: { n: 7, shape: 'ovate', len: 0.3 } }),
+  'Climbing rose (trellis)': R({ ...BUSH_DEFAULTS, mode: 'rec', canopy: 'cards', seed: 14, stems: 3, stemSpread: 0.08, stemLean: 0.25, lengths: [1.6, 0.8, 0.35, 0.12], children: [6, 4, 3], angles: [0, 55, 50, 45], starts: [0, 0.2, 0.2, 0.2], gnarls: [0.05, 0.08, 0.12, 0.12], sections: [9, 6, 4, 3], force: 0, trellis: TR({ width: 1.6, height: 2.0, spacing: 0.4, z: -0.1, strength: 0.09, maxDist: 1.0, radius: 0.012 }), leafStyle: 'flowering', flowerRatio: 0.4, flowerHue: 350, leafSize: 0.15, leafDensity: 0.65, leafMaxRadius: 0.012 }),
+  // ---- Arbor shrubs: multi-stem clumps with sprig cards (one card = a twig of 6–16 leaves) ----
+  'Hazel': B({ canopy: 'cards', leafFill: 0.35, seed: 61, attractors: 900, crownShape: 'ellipsoid', crownRadius: 0.9, crownHeight: 1.6, stems: 6, stemLean: 0.9, leafSize: 0.4, leafDensity: 0.35, leavesPerNode: 1, leafHue: 95, sprig: { n: 7, shape: 'ovate', len: 0.32, spread: 55 } }),
+  'Salal': B({ canopy: 'cards', seed: 62, attractors: 800, crownShape: 'dome', crownRadius: 0.8, crownHeight: 1.0, stems: 5, leafSize: 0.28, leafDensity: 0.4, leavesPerNode: 1, leafHue: 118, sprig: { n: 8, shape: 'ovate', len: 0.3, spread: 55 } }),
+  'Rosemary': B({ canopy: 'cards', seed: 63, attractors: 900, crownShape: 'ellipsoid', crownRadius: 0.55, crownHeight: 0.85, stems: 8, stemLean: 0.5, tropism: 0.05, leafSize: 0.22, leafDensity: 0.45, leavesPerNode: 1, leafHue: 120, leafTintVar: 0.1, sprig: { n: 16, shape: 'lance', len: 0.16, spread: 45, opposite: true, flowers: { n: 6, size: 0.08, hue: 230 } } }),
+  'Thorn scrub': B({ canopy: 'cards', seed: 64, attractors: 700, crownShape: 'umbrella', crownRadius: 1.0, crownHeight: 1.2, stems: 4, stemLean: 1.0, gnarl: 0.25, jitter: 0.5, leafSize: 0.34, leafDensity: 0.35, leavesPerNode: 1, leafHue: 78, barkStyle: 'oak', sprig: { n: 6, shape: 'bipinnate', len: 0.3, spread: 55 } }),
+  'Creosote bush': B({ canopy: 'cards', seed: 65, attractors: 800, crownShape: 'dome', crownRadius: 0.9, crownHeight: 1.2, stems: 7, stemLean: 1.1, leafSize: 0.24, leafDensity: 0.45, leavesPerNode: 1, leafHue: 82, leafTintVar: 0.2, sprig: { n: 14, shape: 'elliptic', len: 0.12, spread: 50, flowers: { n: 4, size: 0.08, hue: 52 } } }),
+});
+const BUSH_PRESETS = ['Rounded shrub', 'Boxwood hedge', 'Flowering bush', 'Fern clump', 'Juniper', 'Hydrangea', 'Holly', 'Blueberry', 'Rose bush', 'Sage scrub', 'Azalea', 'Hazel', 'Salal', 'Rosemary', 'Thorn scrub', 'Creosote bush', 'EZ bush (recursive)', 'Climbing rose (trellis)'];
+
+// grow the branch graph of a tree preset (mode 'sc' | 'ls' | 'rec'; palms and succulents have their own builders)
+function growTree(p) {
+  return p.mode === 'ls' ? growLSystem(p) : p.mode === 'rec' ? growRecursive(p) : growSpaceColonization(p);
+}
+const generateTree = (p, lod = 0) => meshTree(growTree(p), p, lod);
+
+// Rock core: procedural rock mesh, fractal crack growth, Voronoi fracture and simple rigid bodies.
+// Pure JS (no three.js, no DOM). Reuses the seeded rng and the recursive branch grower from DynamicPlants.
+
+const STRIDE = 12;           // triangle soup vertex: px py pz  nx ny nz  u v  inner  qx qy qz   (inner: 0 outer, .5 rock matrix under crystals, 1 fracture face)
+// q is the vertex's position on the undeformed, star-shaped rock. Cracks live in a cube map looked up by q's direction.
+const TRI = STRIDE * 3;
+
+/* ---------- 3D value noise ---------- */
+function h3(x, y, z, s) { let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(z, 1274126177) + Math.imul(s, 1442695041)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967296; }
+function vn3(x, y, z, s) {
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z), fx = x - xi, fy = y - yi, fz = z - zi;
+  const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy), w = fz * fz * (3 - 2 * fz);
+  const L = (a, b, t) => a + (b - a) * t;
+  return L(L(L(h3(xi, yi, zi, s), h3(xi + 1, yi, zi, s), u), L(h3(xi, yi + 1, zi, s), h3(xi + 1, yi + 1, zi, s), u), v),
+    L(L(h3(xi, yi, zi + 1, s), h3(xi + 1, yi, zi + 1, s), u), L(h3(xi, yi + 1, zi + 1, s), h3(xi + 1, yi + 1, zi + 1, s), u), v), w);
+}
+function fbm3(x, y, z, o, s) { let a = .5, t = 0, n = 0; for (let i = 0; i < o; i++) { t += a * vn3(x, y, z, s + i * 131); n += a; a *= .5; x *= 2.03; y *= 2.03; z *= 2.03; } return t / n; }
+const ss01 = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * .25; };
+
+/* ---------- rock shape: a lumpy sphere chiselled by random planes, then roughened ----------
+   The surface is r(direction) from the centre, so the rock is star-shaped: every surface point is
+   identified by its direction. Cracks (a cube map) and the texture atlas both rely on that. */
+function makeShape(P) {
+  if (CRYSTAL_FORMS.includes(P.form)) return makeCrystals(P);
+  const rng = makeRng((P.seed | 0) * 7919 + 13), planes = [];
+  const nF = Math.round(P.facets);
+  for (let i = 0; i < nF; i++) { const n = rng.unitVec(); planes.push([n[0], n[1], n[2], 1 - P.cut * rng.range(.12, .6)]); }
+  const k = .02 + .3 * (1 - P.sharp), s = P.seed | 0;
+  const sx = 1 + P.elong, sy = 1 - .6 * P.flat;
+  const radius = (x, y, z) => {
+    let r = 1 + P.lumps * 1.1 * (fbm3(x * 1.4 + 9.1, y * 1.4 + 3.7, z * 1.4 + 5.3, 3, s) - .5);
+    for (const p of planes) { const d = x * p[0] + y * p[1] + z * p[2]; if (d > .05) r = smin(r, Math.min(3, p[3] / d), k); }
+    r *= 1 + P.rough * (.45 * (fbm3(x * 4.2, y * 4.2, z * 4.2, 4, s + 50) - .5) + .12 * (fbm3(x * 15, y * 15, z * 15, 2, s + 90) - .5));
+    return r;
+  };
+  // param(d): the star-shaped rock (every surface point is identified by its direction; cracks and the atlas rely on that)
+  // point(d): the same point after the form's bend / taper, so arches and spires keep sphere topology
+  const F = P.form || 'boulder', cv = P.curve ?? 1, mixf = (a, b, t) => a + (b - a) * t;
+  const PS = { boulder: [sx, sy, 1], slab: [1.25 * sx, .42 * sy / cv, 1.1], cliff: [3, 2.1 * cv, .7], canyon: [3.3, 2.5 * cv, .62], tilted: [2.6 * sx, .42, 1.9], spire: [.7, 2.6 * cv, .7], hoodoo: [.8, 2.1 * cv, .8], arch: [3, .62, .72], horn: [.62, 2.6, .62] }[F] || [sx, sy, 1];
+  // walls are squared off (a superellipsoid) so they read as a block of bedrock rather than a pebble
+  const box = { cliff: 6, canyon: 7, tilted: 5 }[F] || 0;
+  const param = (d) => { let r = radius(d[0], d[1], d[2]); if (box) r *= Math.min(1.75, 1 / Math.pow(Math.abs(d[0]) ** box + Math.abs(d[1]) ** box + Math.abs(d[2]) ** box, 1 / box)); return [d[0] * r * PS[0], d[1] * r * PS[1], d[2] * r * PS[2]]; };
+  const deform = (q) => {
+    if (F === 'cliff' || F === 'canyon') {
+      // a wall of rock: stepped strata ledges and rain gullies on the front face, leaning back, with a talus foot
+      const t = q[1] / PS[1], fr = Math.max(0, q[2] / PS[2]), bands = F === 'canyon' ? 7 : 4;
+      const u = (t + 1) * bands + .6 * (vn3(q[0] * 1.3, q[1] * .4, 3.1, s + 7) - .5), fl = u - Math.floor(u), stair = Math.floor(u) + ss01(F === 'canyon' ? .82 : .7, 1, fl);
+      const ledge = (F === 'canyon' ? .42 : .34) * PS[2] * (stair - u + .5) * (.6 + .8 * vn3(q[0] * .9, Math.floor(u), 1.7, s + 8));
+      const gully = (F === 'canyon' ? .2 : .3) * PS[2] * ss01(.55, .9, vn3(q[0] * 2.6 + .8 * vn3(q[1], 0, 0, s + 9), q[1] * .25, 5.3, s + 10));
+      const foot = 1 + .55 * ss01(-.55, -1, t), lean = -.16 * (t + 1) * PS[2];
+      return [q[0] * (1 + .08 * ss01(-.6, -1, t)), q[1], (q[2] + fr * (ledge - gully)) * (q[2] > 0 ? foot : 1) + lean];
+    }
+    if (F === 'tilted') {
+      // a tabular slab broken off a mountainside: stepped bedding on its top, tipped up and twisted
+      const top = Math.max(0, q[1] / PS[1]), u = q[2] / PS[2] * 2.5 + .5 * (vn3(q[0] * 1.2, 0, 2.2, s + 11) - .5), fl = u - Math.floor(u);
+      const y = q[1] + top * .5 * PS[1] * (Math.floor(u) + ss01(.75, 1, fl) - u), a = .42 * cv, b = .14 * cv, c = Math.cos(a), sn = Math.sin(a);
+      const y1 = y * c - q[2] * sn, z1 = y * sn + q[2] * c;
+      return [q[0] * Math.cos(b) - y1 * Math.sin(b), q[0] * Math.sin(b) + y1 * Math.cos(b), z1];
+    }
+    if (F === 'spire') { const t = Math.min(1, Math.max(0, q[1] / (2 * PS[1]) + .5)), f = mixf(1.5, .38, Math.pow(t, 1.15)); return [q[0] * f + .3 * t * t, q[1], q[2] * f]; }
+    if (F === 'hoodoo') { const t = Math.min(1, Math.max(0, q[1] / (2 * PS[1]) + .5)), f = .95 - .5 * Math.exp(-(((t - .45) / .2) ** 2)) + .55 * Math.exp(-(((t - .82) / .13) ** 2)); return [q[0] * f, q[1], q[2] * f]; }
+    if (F === 'arch') { const Rc = PS[0] / Math.min(2.2, 1.72 * cv), th = q[0] / Rc, rr = Rc + q[1]; return [rr * Math.sin(th), rr * Math.cos(th), q[2]]; }
+    if (F === 'horn') { const t = Math.min(1, Math.max(0, q[1] / (2 * PS[1]) + .5)), f = mixf(1.5, .22, t), Rc = PS[1] / Math.min(1.5, .62 * cv), th = (q[1] + PS[1]) / Rc, rr = Rc - q[0] * f; return [Rc - rr * Math.cos(th), rr * Math.sin(th), q[2] * f]; }
+    return q;
+  };
+  const point = (d) => deform(param(d));
+  return { radius, point, param };
+}
+
+/* ---------- crystal formations ----------
+   Each crystal is a convex body (a hexagonal prism with a pyramid tip, or a cube) that contains the centre.
+   A union of convex bodies that all contain the centre is star-shaped, so the surface along direction d is
+   simply the farthest exit point over all bodies: exact flat facets with no mesh booleans. */
+const CRYSTAL_FORMS = ['cluster', 'point', 'druze', 'burst', 'cubic', 'geode'];
+const exitDist = (planes, d) => { let t = 1e9; for (const p of planes) { const k = p[0] * d[0] + p[1] * d[1] + p[2] * d[2]; if (k > 1e-6) { const q = p[3] / k; if (q < t) t = q; } } return t; };
+function prism(a, w, L, T, back, c, twist) {
+  let u = v3.perp(a); const v0 = v3.cross(a, u); u = v3.add(v3.mul(u, Math.cos(twist)), v3.mul(v0, Math.sin(twist))); const v = v3.cross(a, u), pl = [];
+  const tl = Math.hypot(T, w), apex = v3.add(c, v3.mul(a, L));
+  for (let k = 0; k < 6; k++) {
+    const th = k * Math.PI / 3, n = v3.add(v3.mul(u, Math.cos(th)), v3.mul(v, Math.sin(th)));
+    pl.push([n[0], n[1], n[2], w + v3.dot(n, c)]);
+    const N = v3.add(v3.mul(n, T / tl), v3.mul(a, w / tl)); pl.push([N[0], N[1], N[2], v3.dot(N, apex)]);
+  }
+  pl.push([-a[0], -a[1], -a[2], back]); return pl;
+}
+function cube(R, h, c) { const pl = []; for (const e of R) for (const sg of [1, -1]) { const n = v3.mul(e, sg); pl.push([n[0], n[1], n[2], h + v3.dot(n, c)]); } return pl; }
+/* split geode half: a rough rock with a flat top and a hemispherical cavity lined with faceted crystal points.
+   The centre sits deep below the cavity, so every ray from it crosses the lining once: still star-shaped. */
+function makeGeode(P) {
+  const rng = makeRng((P.seed | 0) * 7919 + 41), s = P.seed | 0, cv = P.curve ?? 1, D = .55, rc = .44 * (.85 + .3 * (1 - P.flat)), ro = .85, fy = .88, cosC = D / Math.hypot(D, rc);
+  const seeds = [], N = 120 + Math.round(P.facets) * 12, rho = 1.35 * Math.sqrt(2 * Math.PI * (1 - cosC) / (Math.PI * N)), up = [0, 1, 0];
+  for (let i = 0; i < N; i++) {
+    const c = Math.acos(1 - rng() * (1 - cosC)), ph = 6.2832 * rng(), d = [Math.sin(c) * Math.cos(ph), Math.cos(c), Math.sin(c) * Math.sin(ph)];
+    const u = v3.norm(v3.perp(d)), v = v3.cross(d, u), tw = rng() * 1.05;
+    seeds.push({ d, u: v3.add(v3.mul(u, Math.cos(tw)), v3.mul(v, Math.sin(tw))), v: v3.add(v3.mul(v, Math.cos(tw)), v3.mul(u, -Math.sin(tw))), r: rho * rng.range(.7, 1.3), h: (.025 + .05 * cv * rng()) * (1 - .5 * P.cut * rng()) * (.5 + P.sharp) });
+  }
+  const C60 = Math.cos(Math.PI / 3), S60 = Math.sin(Math.PI / 3);
+  const bump = (d) => { let b = 0; for (const q of seeds) { const k = d[0] * q.d[0] + d[1] * q.d[1] + d[2] * q.d[2]; if (k < .97) continue; const x = v3.dot(d, q.u), y = v3.dot(d, q.v), hx = Math.max(Math.abs(x), Math.abs(x * C60 + y * S60), Math.abs(x * C60 - y * S60)) / S60, t = q.h * (1 - hx / q.r); if (t > b) b = t; } return b; };
+  const outer = (d) => { let r = ro / Math.sqrt(d[0] * d[0] + (d[1] / fy) ** 2 + d[2] * d[2]) * (1 + P.lumps * .8 * (fbm3(d[0] * 2 + 3, d[1] * 2 + 1, d[2] * 2 + 7, 3, s) - .5) + P.rough * .25 * (fbm3(d[0] * 9, d[1] * 9, d[2] * 9, 2, s + 4) - .5)); if (d[1] > 1e-4) r = Math.min(r, D / d[1]); return r; };
+  const bowl = (d) => { if (d[1] <= 0) return -1; const b = D * d[1], disc = b * b - (D * D - rc * rc); if (disc <= 0) return -1; const t = b - Math.sqrt(disc); return t > 0 && t * d[1] <= D + 1e-6 ? t : -1; };
+  const param = (d) => { const t = bowl(d), r = t > 0 ? t + bump(d) : outer(d); return [d[0] * r, d[1] * r, d[2] * r]; };
+  return { radius: () => 1, point: param, param, isMatrix: (d) => bowl(d) < 0 };
+}
+function makeCrystals(P) {
+  if (P.form === 'geode') return makeGeode(P);
+  const rng = makeRng((P.seed | 0) * 7919 + 29), F = P.form, s = P.seed | 0, cv = P.curve ?? 1, cnt = Math.max(1, Math.round(P.facets)), bodies = [], up = [0, 1, 0];
+  const cone = (ax, ang) => { const t = ang * Math.sqrt(rng()), ph = 6.2832 * rng(), u = v3.perp(ax), w = v3.cross(ax, u); return v3.norm(v3.add(v3.mul(ax, Math.cos(t)), v3.mul(v3.add(v3.mul(u, Math.cos(ph)), v3.mul(w, Math.sin(ph))), Math.sin(t)))); };
+  const lat = (a, w) => { const u = v3.perp(a), v = v3.cross(a, u), r = w * .6 * Math.sqrt(rng()), ph = 6.2832 * rng(); return v3.add(v3.mul(u, r * Math.cos(ph)), v3.mul(v, r * Math.sin(ph))); };
+  const crystal = (a, w, L) => { const T = w * (.6 + 2.6 * P.sharp) * rng.range(.7, 1.3); bodies.push(prism(a, w, Math.max(L, T * 1.2), T, w * 1.5, lat(a, w), rng() * 6.28)); };
+  let r0 = .3, fy = .6, cut = 9;
+  if (F === 'cluster') {
+    const spread = .35 + 1.05 * P.flat;
+    for (let i = 0; i < cnt; i++) { const L = cv * (.55 + .5 * rng()) * (1 - .6 * P.cut * rng()), w = (.05 + .1 * P.elong) * rng.range(.65, 1.35); crystal(cone(up, spread), w, L); }
+  } else if (F === 'point') {
+    r0 = .22; crystal(cone(up, .12), .16 + .12 * P.elong, 1.45 * cv);
+    for (let i = 1; i < cnt; i++) crystal(cone(up, .5 + .8 * P.flat), (.04 + .07 * P.elong) * rng.range(.6, 1.3), cv * rng.range(.3, .75) * (1 - .5 * P.cut * rng()));
+  } else if (F === 'druze') {
+    r0 = .8; fy = .8; cut = .42;   // the cut sits high so the flat face is broad and sees the centre at a steep angle
+    // crystals lining the cut face: each long enough to poke just through the flat top, wherever it points
+    for (let i = 0; i < cnt * 12 + 40; i++) { const a = cone(up, .9 + .12 * P.flat), cs = Math.max(a[1], .55); crystal(a, (.03 + .04 * P.elong) * rng.range(.7, 1.3), (cut + (.04 + .1 * cv * rng()) * (1 - .4 * P.cut * rng())) / cs); }
+  } else if (F === 'burst') {
+    r0 = .14; fy = 1;
+    for (let i = 0; i < cnt * 2 + 6; i++) crystal(rng.unitVec(), (.025 + .045 * P.elong) * rng.range(.7, 1.3), cv * .95 * (1 - .55 * P.cut * rng()));
+  } else if (F === 'cubic') {
+    r0 = .2;
+    for (let i = 0; i < Math.min(16, 2 + Math.round(cnt / 2)); i++) {
+      const tw = (1 - P.sharp) * Math.PI, ax = rng.unitVec(), ang = tw * rng.signed(), q = (x) => { const c = Math.cos(ang), sn = Math.sin(ang), d = v3.dot(ax, x); return v3.add(v3.add(v3.mul(x, c), v3.mul(v3.cross(ax, x), sn)), v3.mul(ax, d * (1 - c))); };
+      const h = cv * (.16 + .2 * rng()) * (1 + .5 * P.elong), c = v3.mul(rng.unitVec(), h * .8 * Math.sqrt(rng()));
+      c[1] = Math.abs(c[1]) * (1 - P.flat) + h * .3; bodies.push(cube([q([1, 0, 0]), q([0, 1, 0]), q([0, 0, 1])], h, c));
+    }
+  }
+  const lumps = P.lumps, base = (d) => {
+    let r = r0 / Math.sqrt(d[0] * d[0] + (d[1] / fy) ** 2 + d[2] * d[2]) * (1 + lumps * .9 * (fbm3(d[0] * 2 + 3, d[1] * 2 + 1, d[2] * 2 + 7, 3, s) - .5) + P.rough * .2 * (fbm3(d[0] * 9, d[1] * 9, d[2] * 9, 2, s + 4) - .5));
+    if (d[1] > 1e-4) r = Math.min(r, cut / d[1]); return r;
+  };
+  const crys = (d) => { let r = 0; for (const b of bodies) { const t = exitDist(b, d); if (t > r) r = t; } return r; };
+  const param = (d) => { const r = Math.max(base(d), crys(d)); return [d[0] * r, d[1] * r, d[2] * r]; };
+  return { radius: () => 1, point: param, param, isMatrix: (d) => base(d) >= crys(d) };
+}
+
+const FACES = [(a, b) => [1, b, -a], (a, b) => [-1, b, a], (a, b) => [a, 1, -b], (a, b) => [a, -1, b], (a, b) => [a, b, 1], (a, b) => [-a, b, -1]];
+const ATLAS_PAD = .02;
+/* ---------- cut gems: one convex solid made of facet planes, built as an exact low-poly mesh ----------
+   Every facet plane becomes one flat polygon of the solid.
+   Facets are described as tiers: a plane at horizontal angle th that passes radius R0 at height y0 and R1 at y1. */
+const GEM_CUTS = { brilliant: 'Round brilliant', emerald: 'Emerald cut', hexagon: 'Hexagon', longhex: 'Long hexagon', trillion: 'Trillion', pentagon: 'Pentagon', pyramid: 'Pyramid' };
+function gemPlanes(P) {
+  const cut = P.gemcut || 'brilliant', t = P.table ?? .55, hc = P.crown ?? .3, pd = P.pav ?? .85, g = .05, pl = [];
+  const tier = (th, y0, R0, y1, R1) => { const k = (R0 - R1) / (y1 - y0), n = [Math.cos(th), k, Math.sin(th)], l = Math.hypot(n[0], n[1], n[2]); pl.push([n[0] / l, n[1] / l, n[2] / l, (R0 + k * y0) / l]); };
+  const ring = (N, rot, R = 1) => Array.from({ length: N }, (_, i) => [rot + i * 2 * Math.PI / N, R]);
+  let girdle, crownSteps = 1, pavSteps = 1, keel = 0, apexTop = false;
+  if (cut === 'brilliant') {
+    const main = ring(8, Math.PI / 8), half = ring(16, 0);
+    for (const [th] of ring(16, 0)) tier(th, 0, 1, g, 1);
+    for (const [th] of main) tier(th, g, 1.0, hc, t);                 // bezel facets
+    for (const [th] of half) tier(th, g, 1.0, hc * .55, (1 + t) * .5 + .04);   // upper girdle facets
+    for (const [th] of ring(8, Math.PI / 8)) tier(th, hc * .55, 1, hc, t * .92);   // star facets
+    pl.push([0, 1, 0, hc]);
+    for (const [th] of main) tier(th, 0, 1, -pd, 0);                  // pavilion mains to a point
+    for (const [th] of half) tier(th, 0, 1.0, -pd * .55, .5);         // lower girdle facets
+    return pl;
+  }
+  if (cut === 'emerald') { girdle = [...ring(4, 0), ...ring(4, Math.PI / 4, 1.22)]; crownSteps = 3; pavSteps = 3; keel = .12; }
+  else if (cut === 'hexagon' || cut === 'longhex') girdle = ring(6, 0);
+  else if (cut === 'pentagon') girdle = ring(5, -Math.PI / 2);
+  else if (cut === 'trillion') girdle = [...ring(3, -Math.PI / 2), ...ring(3, Math.PI / 2, 1.75)];
+  else if (cut === 'pyramid') { girdle = ring(4, Math.PI / 4); apexTop = true; }
+  for (const [th, R] of girdle) {
+    tier(th, -g, R, g, R);
+    if (apexTop) { tier(th, g, R, hc * 3.2, 0); continue; }
+    for (let i = 0; i < crownSteps; i++) { const a = i / crownSteps, b = (i + 1) / crownSteps; tier(th, g + (hc - g) * a, R * (1 - (1 - t) * a), g + (hc - g) * b, R * (1 - (1 - t) * b)); }
+    for (let i = 0; i < pavSteps; i++) { const a = i / pavSteps, b = (i + 1) / pavSteps, f = (x) => R * (1 - (1 - keel) * Math.pow(x, pavSteps > 1 ? .8 : 1)); tier(th, -g - (pd - g) * a, f(a), -g - (pd - g) * b, f(b)); }
+  }
+  if (!apexTop) pl.push([0, 1, 0, hc]);
+  pl.push([0, -1, 0, apexTop ? g * 4 : pd]);
+  return pl;
+}
+// each facet is its plane's polygon clipped by every other plane (Sutherland-Hodgman), fan-triangulated: an exact, clean mesh
+function polyhedronSoup(planes) {
+  const tris = [];
+  for (let i = 0; i < planes.length; i++) {
+    const n = planes[i].slice(0, 3), c = v3.mul(n, planes[i][3]), u = v3.norm(v3.perp(n)), w = v3.cross(n, u), B = 20;
+    let poly = [[-B, -B], [B, -B], [B, B], [-B, B]].map(([a, b]) => v3.add(c, v3.add(v3.mul(u, a), v3.mul(w, b))));
+    for (let j = 0; j < planes.length && poly.length >= 3; j++) {
+      if (j === i) continue; const pj = planes[j], out = [], dist = (p) => p[0] * pj[0] + p[1] * pj[1] + p[2] * pj[2] - pj[3];
+      for (let k = 0; k < poly.length; k++) {
+        const A = poly[k], Bp = poly[(k + 1) % poly.length], da = dist(A), db = dist(Bp);
+        if (da <= 1e-9) out.push(A); if ((da <= 1e-9) !== (db <= 1e-9)) out.push(v3.lerp(A, Bp, da / (da - db)));
+      }
+      poly = out;
+    }
+    if (poly.length < 3) continue;
+    let area = 0; for (let k = 1; k + 1 < poly.length; k++) area += v3.len(v3.cross(v3.sub(poly[k], poly[0]), v3.sub(poly[k + 1], poly[0])));
+    if (area < 1e-8) continue;
+    poly = poly.filter((p, k) => v3.len(v3.sub(p, poly[(k + 1) % poly.length])) > 1e-7);   // clipping can leave doubled points
+    for (let k = 1; k + 1 < poly.length; k++) { if (v3.len(v3.cross(v3.sub(poly[k], poly[0]), v3.sub(poly[k + 1], poly[0]))) > 1e-10) tris.push([poly[0], poly[k], poly[k + 1], n]); }
+  }
+  const s = new Float32Array(tris.length * 3 * STRIDE); let o = 0;
+  for (const [a, b, d, n] of tris) for (const p of [a, b, d]) { s.set([p[0], p[1], p[2], n[0], n[1], n[2], 0, 0, 0, p[0], p[1], p[2]], o); o += STRIDE; }
+  return { soup: s, nTri: tris.length };
+}
+function makeGem(P) {
+  const L = P.glen || (P.gemcut === 'longhex' ? 2.2 : P.gemcut === 'emerald' ? 1.4 : 1);   // 0 = the cut's own proportions
+  const m = polyhedronSoup(gemPlanes(P).map((p) => { const n = [p[0] / L, p[1], p[2]], l = Math.hypot(n[0], n[1], n[2]); return [n[0] / l, n[1] / l, n[2] / l, p[3] / l]; }));
+  const s = m.soup, nV = m.nTri * 3, lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+  for (let i = 0; i < nV; i++) for (let c = 0; c < 3; c++) { const x = s[i * STRIDE + c]; if (x < lo[c]) lo[c] = x; if (x > hi[c]) hi[c] = x; }
+  const ext = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]), k = P.size / ext, mid = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2], E = ext * k * .5 + 1e-6;
+  const position = new Float32Array(nV * 3), normal = new Float32Array(nV * 3), param = new Float32Array(nV * 3), uv = new Float32Array(nV * 2), index = new Uint32Array(nV), matrix = new Float32Array(nV);
+  for (let t = 0; t < m.nTri; t++) {
+    const o = t * 3 * STRIDE, n = [s[o + 3], s[o + 4], s[o + 5]], ax = [Math.abs(n[0]), Math.abs(n[1]), Math.abs(n[2])];
+    // flat facets get a box projection into the atlas: one cell per dominant direction (convex, so no overlaps within a cell)
+    const d = ax[0] >= ax[1] && ax[0] >= ax[2] ? 0 : ax[1] >= ax[2] ? 1 : 2, f = d * 2 + (n[d] < 0 ? 1 : 0), cx = [0, 1, 2, 0, 1, 2][f], cy = f < 3 ? 0 : 1;
+    for (let v = 0; v < 3; v++) {
+      const i = t * 3 + v, q = o + v * STRIDE, p = [(s[q] - mid[0]) * k, (s[q + 1] - mid[1]) * k, (s[q + 2] - mid[2]) * k];
+      position.set(p, i * 3); param.set(p, i * 3); normal.set(n, i * 3); index[i] = i;
+      const a = d === 0 ? [p[2], p[1]] : d === 1 ? [p[0], p[2]] : [p[0], p[1]];
+      uv[i * 2] = (cx + ATLAS_PAD + (.5 + a[0] / (2 * E)) * (1 - 2 * ATLAS_PAD)) / 3; uv[i * 2 + 1] = (cy + ATLAS_PAD + (.5 + a[1] / (2 * E)) * (1 - 2 * ATLAS_PAD)) / 2;
+    }
+  }
+  return { position, normal, param, uv, index, matrix, minY: (lo[1] - mid[1]) * k, height: (hi[1] - lo[1]) * k, maxR: ext * k * .6 };
+}
+
+/* indexed cube-sphere mesh with atlas UVs (3 x 2 cells, one per cube face). P.size = the rock's largest dimension. */
+function generateRock(P) {
+  if (P.form === 'gem') return makeGem(P);
+  const n = Math.max(4, Math.round(P.detail)), shape = makeShape(P), per = (n + 1) * (n + 1), V = per * 6;
+  const matrix = new Float32Array(V), position = new Float32Array(V * 3), normal = new Float32Array(V * 3), param = new Float32Array(V * 3), uv = new Float32Array(V * 2), index = new Uint32Array(6 * n * n * 6);
+  const e = .6 * (Math.PI / 2) / n;   // normal probe matched to the grid, so detail finer than the mesh cannot flip normals
+  let ii = 0; const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+  for (let f = 0; f < 6; f++) {
+    const cx = f % 3, cy = (f / 3) | 0;
+    for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
+      const a = Math.tan((i / n * 2 - 1) * Math.PI / 4), b = Math.tan((j / n * 2 - 1) * Math.PI / 4);
+      const d = v3.norm(FACES[f](a, b)), p = shape.point(d), k = f * per + j * (n + 1) + i;
+      const t1 = v3.perp(d), t2 = v3.cross(d, t1);
+      const du = v3.sub(shape.point(v3.norm(v3.add(d, v3.mul(t1, e)))), shape.point(v3.norm(v3.sub(d, v3.mul(t1, e)))));
+      const dv = v3.sub(shape.point(v3.norm(v3.add(d, v3.mul(t2, e)))), shape.point(v3.norm(v3.sub(d, v3.mul(t2, e)))));
+      position.set(p, k * 3); normal.set(v3.norm(v3.cross(du, dv)), k * 3); param.set(shape.param(d), k * 3); if (shape.isMatrix) matrix[k] = shape.isMatrix(d) ? 1 : 0;
+      uv[k * 2] = (cx + ATLAS_PAD + (i / n) * (1 - 2 * ATLAS_PAD)) / 3; uv[k * 2 + 1] = (cy + ATLAS_PAD + (j / n) * (1 - 2 * ATLAS_PAD)) / 2;
+      for (let c = 0; c < 3; c++) { if (p[c] < lo[c]) lo[c] = p[c]; if (p[c] > hi[c]) hi[c] = p[c]; }
+    }
+    // winding: make the face's middle triangle agree with the surface normal, then keep that order for the whole face
+    const o = f * per, m0 = o + (n >> 1) * (n + 1) + (n >> 1), at = (k) => [position[k * 3], position[k * 3 + 1], position[k * 3 + 2]], A = at(m0), B = at(m0 + 1), C = at(m0 + n + 1);
+    const flip = v3.dot(v3.cross(v3.sub(B, A), v3.sub(C, A)), [normal[m0 * 3], normal[m0 * 3 + 1], normal[m0 * 3 + 2]]) < 0;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const a = o + j * (n + 1) + i, b = a + 1, c = a + n + 1, d = c + 1;
+      if (flip) { index[ii++] = a; index[ii++] = c; index[ii++] = b; index[ii++] = b; index[ii++] = c; index[ii++] = d; }
+      else { index[ii++] = a; index[ii++] = b; index[ii++] = c; index[ii++] = b; index[ii++] = d; index[ii++] = c; }
+    }
+  }
+  // centre on the bounding box and scale so the largest dimension is P.size
+  const ext = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]), k = P.size / ext, mid = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
+  for (let i = 0; i < V; i++) for (let c = 0; c < 3; c++) { position[i * 3 + c] = (position[i * 3 + c] - mid[c]) * k; param[i * 3 + c] *= k; }
+  return { position, normal, param, uv, index, matrix, minY: (lo[1] - mid[1]) * k, height: (hi[1] - lo[1]) * k, maxR: ext * k * .6 };
+}
+function toSoup(g) {
+  const nTri = g.index.length / 3, s = new Float32Array(nTri * TRI);
+  for (let i = 0; i < g.index.length; i++) { const v = g.index[i], o = i * STRIDE; s[o] = g.position[v * 3]; s[o + 1] = g.position[v * 3 + 1]; s[o + 2] = g.position[v * 3 + 2]; s[o + 3] = g.normal[v * 3]; s[o + 4] = g.normal[v * 3 + 1]; s[o + 5] = g.normal[v * 3 + 2]; s[o + 6] = g.uv[v * 2]; s[o + 7] = g.uv[v * 2 + 1]; s[o + 8] = g.matrix[v] * .5; s[o + 9] = g.param[v * 3]; s[o + 10] = g.param[v * 3 + 1]; s[o + 11] = g.param[v * 3 + 2]; }
+  return { soup: s, nTri };
+}
+
+/* ---------- fracture: clip a closed triangle soup by a plane and cap the cut ---------- */
+// keeps the side n.p <= d. Returns the same object when nothing is cut away, null when nothing is left.
+function clipSoup(m, nx, ny, nz, d) {
+  const src = m.soup, nTri = m.nTri, nV = nTri * 3, dist = new Float32Array(nV); let pos = 0, neg = 0;
+  for (let i = 0; i < nV; i++) { const o = i * STRIDE, t = src[o] * nx + src[o + 1] * ny + src[o + 2] * nz - d; dist[i] = t; if (t > 1e-7) pos++; else neg++; }
+  if (!pos) return m; if (!neg) return null;
+  let out = new Float32Array(Math.min(nTri * 3, nTri + 4096) * TRI), on = 0; const edges = [];
+  const need = (k) => { if (on + k > out.length) { const b = new Float32Array(Math.max(out.length * 2, on + k)); b.set(out); out = b; } };
+  const P = [new Float32Array(STRIDE), new Float32Array(STRIDE), new Float32Array(STRIDE), new Float32Array(STRIDE)];
+  for (let t = 0; t < nTri; t++) {
+    const b = t * 3, d0 = dist[b], d1 = dist[b + 1], d2 = dist[b + 2];
+    const in0 = d0 <= 1e-7, in1 = d1 <= 1e-7, in2 = d2 <= 1e-7;
+    if (in0 && in1 && in2) { need(TRI); out.set(src.subarray(t * TRI, t * TRI + TRI), on); on += TRI; continue; }
+    if (!in0 && !in1 && !in2) continue;
+    let np = 0;
+    for (let e = 0; e < 3; e++) {
+      const i0 = b + e, i1 = b + (e + 1) % 3, da = dist[i0], db = dist[i1], ia = da <= 1e-7, ib = db <= 1e-7, oa = i0 * STRIDE, ob = i1 * STRIDE;
+      if (ia) { P[np].set(src.subarray(oa, oa + STRIDE)); np++; }
+      if (ia !== ib) { const k = da / (da - db), q = P[np]; for (let c = 0; c < STRIDE; c++) q[c] = src[oa + c] + (src[ob + c] - src[oa + c]) * k; edges.push(q[0], q[1], q[2], q[9], q[10], q[11]); np++; }
+    }
+    need(TRI * 2);
+    out.set(P[0], on); out.set(P[1], on + STRIDE); out.set(P[2], on + 2 * STRIDE); on += TRI;
+    if (np === 4) { out.set(P[0], on); out.set(P[2], on + STRIDE); out.set(P[3], on + 2 * STRIDE); on += TRI; }
+  }
+  // cap each cut loop with a fan from its length-weighted centre. Loops are found by joining edges that share an
+  // end point, so a cut through two separate limbs (an arch) gets two caps instead of a web between them.
+  const ne = edges.length / 12;
+  if (ne >= 3) {
+    const par = new Int32Array(ne * 2), ids = new Map(); let nid = 0;
+    const find = (x) => { while (par[x] !== x) { par[x] = par[par[x]]; x = par[x]; } return x; };
+    const idOf = (o) => { const key = Math.round(edges[o] * 2e4) + ',' + Math.round(edges[o + 1] * 2e4) + ',' + Math.round(edges[o + 2] * 2e4); let i = ids.get(key); if (i === undefined) { i = nid++; par[i] = i; ids.set(key, i); } return i; };
+    const ea = new Int32Array(ne);
+    for (let i = 0; i < ne; i++) { const a = idOf(i * 12), b = idOf(i * 12 + 6); ea[i] = a; par[find(a)] = find(b); }
+    const loops = new Map();
+    for (let i = 0; i < ne; i++) { const r = find(ea[i]); let L = loops.get(r); if (!L) loops.set(r, L = { c: [0, 0, 0, 0, 0, 0], W: 0, e: [] }); const o = i * 12, l = Math.hypot(edges[o + 6] - edges[o], edges[o + 7] - edges[o + 1], edges[o + 8] - edges[o + 2]); for (let c = 0; c < 6; c++) L.c[c] += (edges[o + c] + edges[o + 6 + c]) * l; L.W += 2 * l; L.e.push(i); }
+    for (const L of loops.values()) {
+      if (L.e.length < 3 || L.W <= 0) continue; const C = L.c.map((x) => x / L.W); need(L.e.length * TRI);
+      for (const i of L.e) {
+        const o = i * 12; let A = edges.slice(o, o + 6), B = edges.slice(o + 6, o + 12);
+        const ux = A[0] - C[0], uy = A[1] - C[1], uz = A[2] - C[2], wx = B[0] - C[0], wy = B[1] - C[1], wz = B[2] - C[2];
+        const s = (uy * wz - uz * wy) * nx + (uz * wx - ux * wz) * ny + (ux * wy - uy * wx) * nz;
+        if (Math.abs(s) < 1e-12) continue;
+        if (s < 0) { const q = A; A = B; B = q; }
+        for (const p of [C, A, B]) { out[on] = p[0]; out[on + 1] = p[1]; out[on + 2] = p[2]; out[on + 3] = nx; out[on + 4] = ny; out[on + 5] = nz; out[on + 6] = 0; out[on + 7] = 0; out[on + 8] = 1; out[on + 9] = p[3]; out[on + 10] = p[4]; out[on + 11] = p[5]; on += STRIDE; }
+      }
+    }
+  }
+  if (!on) return null;
+  return { soup: out.slice(0, on), nTri: on / TRI };
+}
+/* split a soup into its connected parts (a Voronoi cell can cut an arch into two separate lumps) */
+function splitParts(m) {
+  const nV = m.nTri * 3, s = m.soup, ids = new Map(), vid = new Int32Array(nV), par = []; 
+  for (let i = 0; i < nV; i++) { const o = i * STRIDE, key = Math.round(s[o] * 2e4) + ',' + Math.round(s[o + 1] * 2e4) + ',' + Math.round(s[o + 2] * 2e4); let k = ids.get(key); if (k === undefined) { k = par.length; par.push(k); ids.set(key, k); } vid[i] = k; }
+  const find = (x) => { while (par[x] !== x) { par[x] = par[par[x]]; x = par[x]; } return x; };
+  for (let t = 0; t < m.nTri; t++) { const a = find(vid[t * 3]); par[find(vid[t * 3 + 1])] = a; par[find(vid[t * 3 + 2])] = a; }
+  const groups = new Map(); for (let t = 0; t < m.nTri; t++) { const r = find(vid[t * 3]); let g = groups.get(r); if (!g) groups.set(r, g = []); g.push(t); }
+  if (groups.size === 1) return [m];
+  return [...groups.values()].map((g) => { const o = new Float32Array(g.length * TRI); g.forEach((t, j) => o.set(s.subarray(t * TRI, t * TRI + TRI), j * TRI)); return { soup: o, nTri: g.length }; });
+}
+/* Voronoi cells of `sites`, each intersected with the mesh */
+function fracture(m, sites) {
+  const cells = [];
+  for (let i = 0; i < sites.length; i++) {
+    let c = m; const a = sites[i];
+    for (let j = 0; j < sites.length && c; j++) {
+      if (j === i) continue; const b = sites[j], n = v3.sub(b, a), l = v3.len(n); if (l < 1e-6) continue;
+      c = clipSoup(c, n[0] / l, n[1] / l, n[2] / l, (v3.dot(b, b) - v3.dot(a, a)) / (2 * l));
+    }
+    if (c) for (const part of splitParts(c)) if (part.nTri >= 4) cells.push(part);
+  }
+  return cells;
+}
+
+const DIRS = (() => { const d = []; for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) if (x || y || z) d.push(v3.norm([x, y, z])); const r = makeRng(5); for (let i = 0; i < 22; i++) d.push(r.unitVec()); return d; })();
+/* volume, centre of mass, size and ground-contact points of a closed soup */
+function measure(m) {
+  const s = m.soup; let vol = 0, cx = 0, cy = 0, cz = 0;
+  for (let t = 0; t < m.nTri; t++) {
+    const o = t * TRI, p = o + STRIDE, r = p + STRIDE, ax = s[o], ay = s[o + 1], az = s[o + 2], bx = s[p], by = s[p + 1], bz = s[p + 2], qx = s[r], qy = s[r + 1], qz = s[r + 2];
+    const v = (ax * (by * qz - bz * qy) + ay * (bz * qx - bx * qz) + az * (bx * qy - by * qx)) / 6;
+    vol += v; cx += v * (ax + bx + qx) * .25; cy += v * (ay + by + qy) * .25; cz += v * (az + bz + qz) * .25;
+  }
+  let com;
+  if (Math.abs(vol) > 1e-12) com = [cx / vol, cy / vol, cz / vol];
+  else { com = [0, 0, 0]; for (let i = 0; i < m.nTri * 3; i++) { com[0] += s[i * STRIDE]; com[1] += s[i * STRIDE + 1]; com[2] += s[i * STRIDE + 2]; } com = v3.mul(com, 1 / (m.nTri * 3)); }
+  const best = DIRS.map(() => -1e9), bi = DIRS.map(() => 0); let rad = 0;
+  for (let i = 0; i < m.nTri * 3; i++) {
+    const o = i * STRIDE, x = s[o] - com[0], y = s[o + 1] - com[1], z = s[o + 2] - com[2]; rad = Math.max(rad, x * x + y * y + z * z);
+    for (let k = 0; k < DIRS.length; k++) { const d = x * DIRS[k][0] + y * DIRS[k][1] + z * DIRS[k][2]; if (d > best[k]) { best[k] = d; bi[k] = i; } }
+  }
+  const supports = [...new Set(bi)].map((i) => [s[i * STRIDE] - com[0], s[i * STRIDE + 1] - com[1], s[i * STRIDE + 2] - com[2]]);
+  vol = Math.abs(vol);
+  return { vol, com, rad: Math.sqrt(rad), req: Math.cbrt(Math.max(vol, 1e-9) * .2387), supports, kdop: Float32Array.from(best) };
+}
+/* fracture sites inside a piece: most cluster round the hit so shards are small there and big far away */
+function pickSites(m, com, hit, count, seed, focus = .6) {
+  const rng = makeRng(seed), sites = [];
+  for (let i = 0; i < count; i++) {
+    const o = Math.floor(rng() * m.nTri * 3) * STRIDE, t = Math.cbrt(rng()) * .85;
+    let q = [com[0] + (m.soup[o] - com[0]) * t, com[1] + (m.soup[o + 1] - com[1]) * t, com[2] + (m.soup[o + 2] - com[2]) * t];
+    if (i === 0) q = v3.lerp(hit, com, .12); else if (rng() < focus) q = v3.lerp(hit, q, rng.range(.15, .5));
+    sites.push(q);
+  }
+  return sites;
+}
+
+/* ---------- cracks: a flattened recursive branch fractal (DynamicPlants' growRecursive) ---------- */
+// returns 2D segments [ax, ay, bx, by, width 0..1] radiating from the origin, in units of `reach`
+function growCrack(seed, reach, arms = 5) {
+  const nodes = growRecursive({ seed, levels: 2, stems: arms, stemSpread: reach * .01, lean: Math.PI / 2, stemLean: 0, treeType: 'deciduous', force: 0,
+    lengths: [reach * .55, reach * .34, reach * .2, reach * .1], children: [3, 2, 1], angles: [0, 48, 42, 40], starts: [0, .25, .2, .2], gnarls: [.2, .3, .38, .4], sections: [7, 5, 3, 2] });
+  const desc = new Float32Array(nodes.length).fill(1);
+  for (let i = nodes.length - 1; i > 0; i--) if (nodes[i].parent >= 0) desc[nodes[i].parent] += desc[i];
+  let top = 1; for (const c of nodes[0].children) top = Math.max(top, desc[c]);
+  const segs = [];
+  for (let i = 1; i < nodes.length; i++) { const n = nodes[i], p = nodes[n.parent]; segs.push([p.pos[0], p.pos[2], n.pos[0], n.pos[2], Math.min(1, .22 + .78 * Math.sqrt(desc[i] / top))]); }
+  return segs;
+}
+// direction -> cube map face and texel coordinates (WebGL cube map convention)
+function cubeST(x, y, z) {
+  const ax = Math.abs(x), ay = Math.abs(y), az = Math.abs(z); let f, sc, tc, ma;
+  if (ax >= ay && ax >= az) { ma = ax; if (x > 0) { f = 0; sc = -z; tc = -y; } else { f = 1; sc = z; tc = -y; } }
+  else if (ay >= az) { ma = ay; if (y > 0) { f = 2; sc = x; tc = z; } else { f = 3; sc = x; tc = -z; } }
+  else { ma = az; if (z > 0) { f = 4; sc = x; tc = -y; } else { f = 5; sc = -x; tc = -y; } }
+  return [f, (sc / ma + 1) * .5, (tc / ma + 1) * .5];
+}
+/* draw crack segments into the 6 faces (Uint8Array N*N each) of the damage cube map, round `hit` (rock space) */
+function stampCracks(faces, N, hit, segs, widthPx, strength, ch = 0, stride = 1) {
+  const dir = v3.norm(hit), T = v3.perp(dir), B = v3.cross(dir, T), R = v3.len(hit), texel = R * 2 / N;
+  for (const sg of segs) {
+    const len = Math.hypot(sg[2] - sg[0], sg[3] - sg[1]), steps = Math.max(1, Math.ceil(len / (texel * .5))), rad = Math.max(.6, widthPx * sg[4]), ir = Math.ceil(rad + 1);
+    for (let k = 0; k <= steps; k++) {
+      const t = k / steps, x = sg[0] + (sg[2] - sg[0]) * t, y = sg[1] + (sg[3] - sg[1]) * t;
+      const [f, s, tt] = cubeST(hit[0] + T[0] * x + B[0] * y, hit[1] + T[1] * x + B[1] * y, hit[2] + T[2] * x + B[2] * y);
+      const px = s * N - .5, py = tt * N - .5, x0 = Math.round(px), y0 = Math.round(py), F = faces[f];
+      for (let j = -ir; j <= ir; j++) for (let i = -ir; i <= ir; i++) {
+        const X = x0 + i, Y = y0 + j; if (X < 0 || Y < 0 || X >= N || Y >= N) continue;
+        const d = Math.hypot(X - px, Y - py) / rad; if (d >= 1.4) continue;
+        const v = strength * 255 * Math.max(0, 1 - d * d * .51) | 0, o = (Y * N + X) * stride + ch; if (v > F[o]) F[o] = v;
+      }
+    }
+  }
+}
+
+/* ---------- rigid bodies: scalar inertia, contact points against the ground plane y = 0 ---------- */
+const qrot = (q, v) => { const [x, y, z, w] = q, tx = 2 * (y * v[2] - z * v[1]), ty = 2 * (z * v[0] - x * v[2]), tz = 2 * (x * v[1] - y * v[0]); return [v[0] + w * tx + y * tz - z * ty, v[1] + w * ty + z * tx - x * tz, v[2] + w * tz + x * ty - y * tx]; };
+const quatRotate = qrot;
+function makeBody(meas, pos, q, density = 2600) {
+  const mass = Math.max(meas.vol, 1e-7) * density;
+  return { pos: pos.slice(), q: q.slice(), vel: [0, 0, 0], om: [0, 0, 0], invM: 1 / mass, invI: 1 / (.4 * mass * meas.req * meas.req), mass, req: meas.req, rad: meas.rad, supports: meas.supports, kdop: meas.kdop, asleep: false, still: 0 };
+}
+function applyImpulse(b, at, J) {
+  if (b.anchored) return;   // part of the mountain: does not move
+  const r = v3.sub(at, b.pos), t = v3.cross(r, J);
+  b.vel = v3.add(b.vel, v3.mul(J, b.invM)); b.om = v3.add(b.om, v3.mul(t, b.invI)); b.asleep = false; b.still = 0; b.age = 0;
+}
+function stepBodies(bodies, dt, g = 9.81) {
+  for (const b of bodies) {
+    if (b.asleep) continue;
+    b.vel[1] -= g * dt;
+    let touching = false, pen = 0;
+    const rw = b.supports.map((r) => qrot(b.q, r));
+    // ground contacts. Friction acts on every contact, not only ones moving into the ground, and is
+    // limited by the rock's weight shared over its contacts, so a resting rock grips instead of sliding.
+    const cts = []; for (const r of rw) { const y = b.pos[1] + r[1]; if (y < .004) touching = true; if (y < .002) cts.push(r); if (y < 0 && -y > pen) pen = -y; }
+    const support = cts.length ? g * dt / (b.invM * cts.length) : 0, MU = .8;
+    for (let pass = 0; pass < 2; pass++) for (const r of cts) {
+      const vx = b.vel[0] + b.om[1] * r[2] - b.om[2] * r[1], vy = b.vel[1] + b.om[2] * r[0] - b.om[0] * r[2], vz = b.vel[2] + b.om[0] * r[1] - b.om[1] * r[0];
+      let jn = 0;
+      if (vy < 0 && b.pos[1] + r[1] < 0) { jn = -(1 + (vy < -1.2 ? .22 : 0)) * vy / (b.invM + b.invI * (r[0] * r[0] + r[2] * r[2])); b.vel[1] += jn * b.invM; b.om[0] += -r[2] * jn * b.invI; b.om[2] += r[0] * jn * b.invI; }
+      const vt = Math.hypot(vx, vz); if (vt < 1e-6) continue;
+      const tx = vx / vt, tz = vz / vt, cxr = [r[1] * tz, r[2] * tx - r[0] * tz, -r[1] * tx];
+      const jt = Math.min(MU * Math.max(jn, support) / (pass + 1), vt / (b.invM + b.invI * (cxr[0] * cxr[0] + cxr[1] * cxr[1] + cxr[2] * cxr[2])));
+      b.vel[0] -= tx * jt * b.invM; b.vel[2] -= tz * jt * b.invM; b.om[0] -= cxr[0] * jt * b.invI; b.om[1] -= cxr[1] * jt * b.invI; b.om[2] -= cxr[2] * jt * b.invI;
+    }
+    if (b.touched) { touching = true; b.touched = false; }   // resting on another piece counts as support
+    b.pos[0] += b.vel[0] * dt; b.pos[1] += b.vel[1] * dt + pen * .4; b.pos[2] += b.vel[2] * dt;
+    const [ox, oy, oz] = b.om, [x, y, z, w] = b.q, h = .5 * dt;
+    let q = [x + h * (ox * w + oy * z - oz * y), y + h * (oy * w + oz * x - ox * z), z + h * (oz * w + ox * y - oy * x), w - h * (ox * x + oy * y + oz * z)];
+    const l = Math.hypot(q[0], q[1], q[2], q[3]) || 1; b.q = [q[0] / l, q[1] / l, q[2] / l, q[3] / l];
+    // slow pieces in contact lose energy fast (rolling and scraping friction), so small nudges die out
+    const sv0 = v3.len(b.vel), settle = touching && sv0 < .6 ? 1 - Math.min(.5, (4 + 6 * (b.age > 3)) * dt) : 1;
+    const kd = (1 - .15 * dt) * settle, ka = (1 - (touching ? 5 : .4) * dt) * settle;
+    b.vel[0] *= kd; b.vel[2] *= kd; if (settle < 1 && b.vel[1] > 0) b.vel[1] *= settle; b.om[0] *= ka; b.om[1] *= ka; b.om[2] *= ka;
+    const sv = v3.len(b.vel), so = v3.len(b.om); b.age = (b.age || 0) + dt;
+    if ((b.age > 6 && sv < .8 && b.pos[1] < b.rad * 2) || (b.age > 3.5 && touching && sv < .4 && so < 2.5)) { b.asleep = true; b.vel = [0, 0, 0]; b.om = [0, 0, 0]; continue; }   // stop endless jitter
+    if (touching && ((sv < .3 && so < 1.5) || (sv < .5 && so < 2.5 && (b.slow = (b.slow || 0) + dt) > 1.2))) { b.still += dt; if (b.still > .35) { b.slow = 0; b.asleep = true; b.vel = [0, 0, 0]; b.om = [0, 0, 0]; } } else if (sv > .3 || so > 1.5) b.still = 0;   // a brief loss of contact while resting doesn't reset the timer
+  }
+  // piece against piece: each body's hull is a 48-plane k-DOP (its support distance along fixed directions).
+  // A support point of one body inside the other's k-DOP is a contact on the shallowest plane.
+  const frame = new Map(), F = (b) => { let f = frame.get(b); if (!f) { f = { n: DIRS.map((d) => qrot(b.q, d)), p: b.supports.map((r) => qrot(b.q, r)) }; frame.set(b, f); } return f; };
+  const inv = (b) => (b.anchored ? 0 : b.invM), invI = (b) => (b.anchored ? 0 : b.invI);
+  const contact = (A, B) => {
+    const fa = F(A), fb = F(B);
+    for (const r of fa.p) {
+      const px = A.pos[0] + r[0], py = A.pos[1] + r[1], pz = A.pos[2] + r[2], qx = px - B.pos[0], qy = py - B.pos[1], qz = pz - B.pos[2];
+      let pen = 1e9, kn = -1;
+      for (let k = 0; k < fb.n.length; k++) { const n = fb.n[k], d = B.kdop[k] - (n[0] * qx + n[1] * qy + n[2] * qz); if (d < 0) { kn = -1; break; } if (d < pen) { pen = d; kn = k; } }
+      if (kn < 0) continue;
+      A.touched = B.touched = true;
+      const n = fb.n[kn], rb = [qx, qy, qz];
+      const va = v3.add(A.vel, v3.cross(A.om, r)), vb = v3.add(B.vel, v3.cross(B.om, rb)), rv = v3.sub(va, vb), vn = v3.dot(rv, n);
+      // a sleeping piece acts as solid ground unless something really hits it, so slight overlaps never wake a pile
+      if (vn < -.9) { for (const X of [A, B]) if (X.asleep) { X.asleep = false; X.still = 0; X.age = 0; } }
+      const wa = A.asleep ? 0 : inv(A), wb = B.asleep ? 0 : inv(B), ia = A.asleep ? 0 : invI(A), ib = B.asleep ? 0 : invI(B), ws = wa + wb; if (!ws) continue;
+      const ra = v3.cross(r, n), rbn = v3.cross(rb, n);
+      if (vn < 0) {
+        const jn = -(1 + (vn < -1.5 ? .2 : 0)) * vn / (ws + ia * v3.dot(ra, ra) + ib * v3.dot(rbn, rbn)), J = v3.mul(n, jn);
+        const vt = v3.sub(rv, v3.mul(n, vn)), lt = v3.len(vt), Jt = lt > 1e-5 ? v3.mul(vt, -Math.min(.6 * jn, lt / (ws + 1e-9) * .5) / lt) : [0, 0, 0], JJ = v3.add(J, Jt);
+        if (wa) { A.vel = v3.add(A.vel, v3.mul(JJ, wa)); A.om = v3.add(A.om, v3.mul(v3.cross(r, JJ), ia)); }
+        if (wb) { B.vel = v3.sub(B.vel, v3.mul(JJ, wb)); B.om = v3.sub(B.om, v3.mul(v3.cross(rb, JJ), ib)); }
+      }
+      // separate overlaps gently, ignoring the first few mm (hulls are approximate), so resting pieces don't keep shoving each other
+      const push = Math.max(0, Math.min(pen, .05) - .004) * .2 / ws;
+      if (push > 0) { if (wa) A.pos = v3.add(A.pos, v3.mul(n, push * wa)); if (wb) B.pos = v3.sub(B.pos, v3.mul(n, push * wb)); }
+    }
+  };
+  for (let i = 0; i < bodies.length; i++) for (let j = i + 1; j < bodies.length; j++) {
+    const a = bodies[i], b = bodies[j]; if ((a.asleep || a.anchored) && (b.asleep || b.anchored)) continue; if (a.grace > 0 || b.grace > 0) continue;
+    const dx = b.pos[0] - a.pos[0], dy = b.pos[1] - a.pos[1], dz = b.pos[2] - a.pos[2], rr = a.rad + b.rad; if (dx * dx + dy * dy + dz * dz > rr * rr) continue;
+    contact(a, b); contact(b, a);
+  }
+  for (const b of bodies) if (b.grace > 0) b.grace -= dt;
+}
+
+const TYPES = [
+  { id: 'boulder', name: 'Rocky boulder', form: 'boulder', size: 1.2, shape: { facets: 10, cut: .55, sharp: .7, lumps: .35, rough: .45, elong: .25, flat: .2 }, mats: ['bgranite', 'bbasalt', 'blime', 'bmoss', 'rockface'] },
+  { id: 'pebble', name: 'Smooth pebble', form: 'boulder', size: .4, shape: { facets: 0, cut: .3, sharp: .2, lumps: .16, rough: .03, elong: .4, flat: .5 }, mats: ['briver'] },
+  { id: 'smooth', name: 'Smooth rock', form: 'boulder', size: 1, shape: { facets: 5, cut: .35, sharp: .05, lumps: .32, rough: .08, elong: .25, flat: .25 }, mats: ['briver', 'blime', 'bsand'] },
+  { id: 'marble', name: 'Smooth marble', form: 'boulder', size: .9, shape: { facets: 4, cut: .3, sharp: .05, lumps: .2, rough: .02, elong: .2, flat: .2 }, mats: ['marble', 'travertine', 'granite'] },
+  { id: 'gold', name: 'Gold nugget', form: 'boulder', size: .35, shape: { facets: 3, cut: .4, sharp: .05, lumps: .85, rough: .3, elong: .35, flat: .3 }, mats: ['bgold'] },
+  { id: 'obsidian', name: 'Obsidian shard', form: 'boulder', size: .8, shape: { facets: 18, cut: .85, sharp: 1, lumps: .1, rough: .02, elong: .5, flat: .3 }, mats: ['bobsid'] },
+  { id: 'arch', name: 'Stone arch', form: 'arch', size: 2.2, shape: { facets: 6, cut: .4, sharp: .4, lumps: .45, rough: .4, elong: 0, flat: 0 }, mats: ['bsand', 'blime', 'bgranite'] },
+  { id: 'spire', name: 'Rock spire', form: 'spire', size: 2, shape: { facets: 9, cut: .5, sharp: .7, lumps: .4, rough: .45, elong: 0, flat: 0 }, mats: ['bbasalt', 'bgranite', 'bsand'] },
+  { id: 'hoodoo', name: 'Hoodoo', form: 'hoodoo', size: 2, shape: { facets: 4, cut: .3, sharp: .3, lumps: .4, rough: .4, elong: 0, flat: 0 }, mats: ['bsand', 'blime'] },
+  { id: 'slab', name: 'Slate slab', form: 'slab', size: 1.4, shape: { facets: 12, cut: .5, sharp: .9, lumps: .15, rough: .2, elong: .3, flat: .2 }, mats: ['bslate', 'bsand'] },
+  { id: 'cliff', name: 'Cliff face', form: 'cliff', size: 5, shape: { facets: 6, cut: .35, sharp: .8, lumps: .3, rough: .5, elong: 0, flat: 0 }, mats: ['rockface', 'bgranite', 'cliff', 'bbasalt', 'mossycliff'] },
+  { id: 'canyon', name: 'Canyon wall', form: 'canyon', size: 6, shape: { facets: 4, cut: .3, sharp: .6, lumps: .3, rough: .45, elong: 0, flat: 0 }, mats: ['bsand', 'cliff', 'blime'], par: { bsand: { tone: 'banded', layers: 14, warp: .15 } } },
+  { id: 'mtslab', name: 'Mountain slab', form: 'tilted', size: 4.5, shape: { facets: 10, cut: .45, sharp: .9, lumps: .2, rough: .35, elong: .2, flat: 0 }, mats: ['bslate', 'bgranite', 'rockface'] },
+  { id: 'fang', name: 'Curved fang', form: 'horn', size: 1.8, shape: { facets: 8, cut: .45, sharp: .8, lumps: .25, rough: .3, elong: 0, flat: 0 }, mats: ['bbasalt', 'bobsid', 'bgranite'] },
+  { id: 'gem', name: 'Cut gem', form: 'gem', gemcut: 'brilliant', size: .5, density: 3900, shape: {}, mats: ['bgem'], par: { bgem: { tone: 'ruby', silk: 0, inclusions: .05, zoning: .2 } } },
+  { id: 'diamond', name: 'Diamond', form: 'gem', gemcut: 'brilliant', size: .45, density: 3500, shape: {}, mats: ['bgem'], par: { bgem: { tone: 'diamond', silk: 0, inclusions: 0, zoning: 0 } } },
+  { id: 'emeraldcut', name: 'Emerald cut', form: 'gem', gemcut: 'emerald', size: .55, density: 2700, shape: {}, mats: ['bgem'], par: { bgem: { tone: 'emerald', silk: 0, inclusions: .04, zoning: .15 } } },
+  { id: 'gemhex', name: 'Hexagon gem', form: 'gem', gemcut: 'hexagon', size: .5, density: 4000, shape: {}, mats: ['bgem'], par: { bgem: { tone: 'sapphire', silk: 0, inclusions: .03, zoning: .25 } } },
+  { id: 'shale', name: 'Shale', form: 'slab', size: 1.3, shape: { facets: 10, cut: .45, sharp: .85, lumps: .2, rough: .35, elong: .35, flat: .3 }, mats: ['bshale'] },
+  { id: 'gneiss', name: 'Gneiss', form: 'boulder', size: 1.2, shape: { facets: 8, cut: .45, sharp: .55, lumps: .35, rough: .35, elong: .3, flat: .2 }, mats: ['bgneiss'] },
+  { id: 'schist', name: 'Schist', form: 'slab', size: 1.2, shape: { facets: 9, cut: .45, sharp: .7, lumps: .3, rough: .45, elong: .25, flat: .15 }, mats: ['bschist'] },
+  { id: 'conglom', name: 'Conglomerate', form: 'boulder', size: 1.1, shape: { facets: 5, cut: .35, sharp: .35, lumps: .45, rough: .5, elong: .25, flat: .25 }, mats: ['bconglom'] },
+  { id: 'breccia', name: 'Breccia', form: 'boulder', size: 1.1, shape: { facets: 12, cut: .55, sharp: .8, lumps: .3, rough: .4, elong: .2, flat: .2 }, mats: ['bbreccia'] },
+  { id: 'pumice', name: 'Pumice', form: 'boulder', size: .6, density: 650, shape: { facets: 3, cut: .3, sharp: .2, lumps: .55, rough: .55, elong: .35, flat: .25 }, mats: ['bpumice'] },
+  { id: 'tuff', name: 'Tuff hoodoo', form: 'hoodoo', size: 2.2, density: 1600, shape: { facets: 4, cut: .3, sharp: .3, lumps: .45, rough: .45, elong: 0, flat: 0 }, mats: ['btuff'] },
+  { id: 'diorite', name: 'Diorite', form: 'boulder', size: 1.1, shape: { facets: 7, cut: .4, sharp: .5, lumps: .35, rough: .3, elong: .25, flat: .2 }, mats: ['bdiorite'] },
+  { id: 'quartzite', name: 'Quartzite', form: 'boulder', size: 1, shape: { facets: 11, cut: .55, sharp: .75, lumps: .25, rough: .2, elong: .2, flat: .2 }, mats: ['bquartzite'] },
+  { id: 'serpentine', name: 'Serpentinite', form: 'boulder', size: .9, shape: { facets: 4, cut: .3, sharp: .2, lumps: .35, rough: .1, elong: .3, flat: .25 }, mats: ['bserp'] },
+  { id: 'amcluster', name: 'Amethyst cluster', form: 'cluster', size: .8, detail: 64, matrix: [.34, .31, .3], shape: { facets: 11, cut: .45, sharp: .55, lumps: .35, rough: .3, elong: .45, flat: .35 }, mats: ['bamethyst'] },
+  { id: 'qzcluster', name: 'Quartz cluster', form: 'cluster', size: .9, detail: 64, matrix: [.42, .38, .34], shape: { facets: 14, cut: .5, sharp: .7, lumps: .3, rough: .3, elong: .35, flat: .55 }, mats: ['bquartz'] },
+  { id: 'qzpoint', name: 'Quartz point', form: 'point', size: .7, detail: 64, matrix: [.4, .37, .33], shape: { facets: 5, cut: .4, sharp: .7, lumps: .2, rough: .2, elong: .5, flat: .3 }, mats: ['bquartz'], par: { bquartz: { tone: 'smoky' } } },
+  { id: 'crystal', name: 'Crystal geode', form: 'druze', size: .7, detail: 72, matrix: [.52, .49, .45], shape: { facets: 10, cut: .3, sharp: .6, lumps: .4, rough: .35, elong: .4, flat: .3 }, mats: ['bamethyst', 'bquartz', 'crystals'] },
+  { id: 'emerald', name: 'Emerald columns', form: 'point', size: .6, detail: 64, matrix: [.36, .34, .31], shape: { facets: 6, cut: .3, sharp: .08, lumps: .25, rough: .2, elong: .7, flat: .4 }, mats: ['bberyl'] },
+  { id: 'selenite', name: 'Selenite burst', form: 'burst', size: .9, detail: 64, matrix: [.6, .56, .5], shape: { facets: 12, cut: .5, sharp: .25, lumps: .2, rough: .2, elong: .35, flat: 0 }, mats: ['bselenite'] },
+  { id: 'gemcluster', name: 'Gem crystals', form: 'cluster', size: .5, detail: 64, matrix: [.3, .28, .27], shape: { facets: 7, cut: .4, sharp: .9, lumps: .3, rough: .3, elong: .7, flat: .5 }, mats: ['bgem'] },
+  { id: 'fluorite', name: 'Fluorite cubes', form: 'cubic', size: .6, detail: 64, matrix: [.35, .33, .3], shape: { facets: 10, cut: .3, sharp: .2, lumps: .3, rough: .2, elong: .2, flat: .4 }, mats: ['bfluorite'] },
+  { id: 'pyrite', name: 'Pyrite cubes', form: 'cubic', size: .45, detail: 64, matrix: [.3, .29, .27], shape: { facets: 12, cut: .3, sharp: .92, lumps: .3, rough: .2, elong: .1, flat: .5 }, mats: ['bpyrite'] },
+  { id: 'bismuth', name: 'Bismuth crystal', form: 'cubic', size: .5, detail: 64, matrix: [.45, .45, .46], shape: { facets: 10, cut: .3, sharp: 1, lumps: .2, rough: .1, elong: .3, flat: .2 }, mats: ['bbismuth'] },
+  { id: 'longqz', name: 'Long quartz crystals', form: 'cluster', size: 1.1, detail: 72, matrix: [.4, .37, .33], shape: { facets: 9, cut: .35, sharp: .6, lumps: .3, rough: .25, elong: .08, flat: .2 }, curve: 2.1, mats: ['bquartz'], par: { bquartz: { tone: 'clear', lines: .7 } } },
+  { id: 'wand', name: 'Crystal wand', form: 'point', size: 1, detail: 72, matrix: [.38, .35, .32], shape: { facets: 3, cut: .3, sharp: .8, lumps: .15, rough: .15, elong: .15, flat: .2 }, curve: 2.3, mats: ['bquartz', 'bamethyst'], par: { bquartz: { tone: 'smoky' } } },
+  { id: 'tourmaline', name: 'Tourmaline needles', form: 'cluster', size: 1, detail: 72, matrix: [.62, .6, .56], shape: { facets: 14, cut: .45, sharp: .08, lumps: .3, rough: .2, elong: .03, flat: .3 }, curve: 2.2, mats: ['btourm'] },
+  { id: 'stibnite', name: 'Stibnite spray', form: 'cluster', size: 1, detail: 72, matrix: [.36, .34, .32], shape: { facets: 18, cut: .5, sharp: .2, lumps: .3, rough: .2, elong: 0, flat: .9 }, curve: 2.2, mats: ['bstib'] },
+  { id: 'geode', name: 'Split geode', form: 'geode', size: .7, detail: coarse ? 70 : 96, matrix: [.5, .47, .42], shape: { facets: 10, cut: .3, sharp: .6, lumps: .35, rough: .35, elong: .4, flat: .3 }, mats: ['bamethyst', 'bquartz', 'bfluorite'] },
+  { id: 'glowcrystal', name: 'Glowing crystals', form: 'cluster', size: .9, detail: 64, matrix: [.2, .2, .22], glow: 1.1, shape: { facets: 12, cut: .5, sharp: .6, lumps: .35, rough: .3, elong: .4, flat: .45 }, mats: ['bberyl', 'bamethyst', 'bquartz'], par: { bquartz: { tone: 'clear', milky: .15 }, bberyl: { tone: 'aqua', jardin: .1 } } },
+  { id: 'lava', name: 'Lava rock', form: 'boulder', size: 1, shape: { facets: 4, cut: .4, sharp: .3, lumps: .7, rough: .6, elong: .2, flat: .25 }, mats: ['bmagma', 'lava', 'scoria'] },
+  { id: 'magma', name: 'Magma boulder', form: 'boulder', size: 1.3, shape: { facets: 5, cut: .4, sharp: .4, lumps: .5, rough: .45, elong: .2, flat: .2 }, mats: ['bmagma'], par: { bmagma: { glow: .75 } } },
+  { id: 'lavabomb', name: 'Lava bomb', form: 'boulder', size: .7, shape: { facets: 0, cut: .3, sharp: .2, lumps: .45, rough: .35, elong: .8, flat: .25 }, mats: ['bmagma', 'bveins'], par: { bmagma: { heat: 'yellow', plates: 10 } } },
+  { id: 'magmavein', name: 'Magma-veined rock', form: 'boulder', size: 1.1, shape: { facets: 12, cut: .55, sharp: .8, lumps: .3, rough: .35, elong: .2, flat: .2 }, mats: ['bveins'] },
+  { id: 'lavaflow', name: 'Lava flow slab', form: 'slab', size: 1.8, shape: { facets: 4, cut: .3, sharp: .3, lumps: .35, rough: .4, elong: .3, flat: .1 }, mats: ['lava'], par: { lava: { style: 'flow', glow: .6 } } },
+  { id: 'volcanic', name: 'Volcanic cliff', form: 'cliff', size: 5, shape: { facets: 6, cut: .35, sharp: .8, lumps: .3, rough: .5, elong: 0, flat: 0 }, mats: ['bveins', 'bmagma'] },
+  { id: 'ice', name: 'Ice block', form: 'boulder', size: 1, shape: { facets: 16, cut: .7, sharp: .95, lumps: .1, rough: .05, elong: .2, flat: .15 }, mats: ['bclear', 'glacier', 'fracturedice'] },
+  { id: 'iceberg', name: 'Iceberg chunk', form: 'boulder', size: 1.6, shape: { facets: 12, cut: .6, sharp: .7, lumps: .4, rough: .15, elong: .3, flat: .1 }, mats: ['bglacier'] },
+  { id: 'icicle', name: 'Icicle', form: 'spire', size: 1.4, shape: { facets: 3, cut: .2, sharp: .3, lumps: .15, rough: .08, elong: 0, flat: 0 }, mats: ['bclear'], par: { bclear: { tint: 'clear', frost: .1 } } },
+  { id: 'iceshard', name: 'Ice shard', form: 'boulder', size: .9, shape: { facets: 20, cut: .85, sharp: 1, lumps: .05, rough: .02, elong: .6, flat: .3 }, mats: ['bclear', 'fracturedice'] },
+  { id: 'icesheet', name: 'Lake ice slab', form: 'slab', size: 1.6, shape: { facets: 10, cut: .5, sharp: .95, lumps: .05, rough: .02, elong: .3, flat: .2 }, mats: ['bfrost', 'bclear'] },
+  { id: 'icecliff', name: 'Ice cliff', form: 'cliff', size: 5, shape: { facets: 8, cut: .4, sharp: .8, lumps: .25, rough: .25, elong: 0, flat: 0 }, mats: ['bglacier'] },
+];
+
+return { generateRock, toSoup, clipSoup, splitParts, fracture, measure, pickSites, growCrack, makeBody, applyImpulse, stepBodies, quatRotate, makeRng, v3, STRIDE, CRYSTAL_FORMS, GEM_CUTS, TYPES };
+})();
+
+/* =====================================================================
+   Predator Engine · rocks · rocks on the land (rocks/ge_rocks.js): class RockSystem (Rocks). v179, flags and smashing v180.
+   The rock-smasher generator (rocks/rock_core.js, RockGen) as a system of its own beside the plants: part of terrain generation, run when the world is built
+   (or changed), never mixed into the plant code.
+   What it does each build:
+     variants   a few rocks of each type in the mix are generated (RockGen.generateRock: the example's shape numbers for that type, its own seed, detail from the setting)
+     placement  candidate spots on a jittered grid over the island, each type by its own rules from height and slope: boulders and gneiss on slopes, slabs and
+                shale on gentle high ground, spires and hoodoos rarely on high flat ground, pebbles and smooth rocks by the shore, mountain slabs and cliff faces on
+                steep ground; never in the sea or on a building pad; a random turn, size and how deep it sits (Placement Fixed keeps them where they are, Random
+                draws again, as the plants)
+     flags      every rock carries the shared object flags (core/pe_objects.js, ObjFlags): static or dynamic, collidable or not, casts a shadow or not; the
+                Objects settings can force them. Static rocks are merged into one mesh per shadow flag (casters, non-casters), each drawn in a single call, and
+                while they are merged each triangle that lies wholly below the ground by more than the buffer is cut out. Dynamic rocks are drawn one by one,
+                uncut, from one shared mesh per shape with their own matrix, so they can move. The shadow passes draw only the casters.
+     collision  collidable rocks are filed in the spatial index, layer 'rock' (one box each); the player and shots are pushed out of an ellipsoid round each rock.
+   Smashing (command smash, setting Rocks: smashing): the rock nearest the camera turns dynamic and breaks. Its mesh is cut into Voronoi cells round a hit point on
+   the side facing the camera (RockGen.pickSites, fracture, which splits cells into their separate parts), each piece becomes a rigid body (measure, makeBody)
+   thrown out from the hit (applyImpulse) and falls and comes to rest (stepBodies, against the ground under each piece). The fresh broken faces are lighter.
+   The static mesh is rebuilt without the smashed rock. Pieces stay until the world changes, oldest first past the piece limit.
+   Shading: the example's stone colours per type, strata and a bump from noise, the engine's sun, shadows, spot light, sky light, fog and cel look; the deferred
+   layers too. Not yet: the example's parallax materials and cracks, pieces colliding with each other or the player. The WebGPU engine draws the static rocks from the same
+   merged arrays (meshFor), in one draw; dynamic rocks and pieces are WebGL only so far.
+   ===================================================================== */
+const GE_ROCK_MIX={ 'Natural mix':['boulder','boulder','gneiss','slab','shale','pebble','smooth','mtslab','spire','hoodoo'], 'Boulders':['boulder','gneiss','diorite','breccia'],
+  'Slabs and shale':['slab','shale','schist','mtslab'], 'Spires and hoodoos':['spire','hoodoo','tuff','fang'], 'Pebbles':['pebble','smooth','pebble'] };
+/* where each type may stand: height above the sea (fraction of the island's highest point), slope (0 flat .. 1 wall), how common, size range (x its size) */
+const GE_ROCK_RULE={ boulder:{h:[.02,.9],s:[.12,.6],w:1,sz:[.7,1.6]}, gneiss:{h:[.05,.9],s:[.12,.55],w:.6,sz:[.7,1.4]}, diorite:{h:[.05,.9],s:[.1,.55],w:.5,sz:[.7,1.4]}, breccia:{h:[.05,.9],s:[.12,.6],w:.5,sz:[.7,1.3]},
+  slab:{h:[.15,.95],s:[.05,.35],w:.7,sz:[.8,1.5]}, shale:{h:[.1,.9],s:[.05,.4],w:.6,sz:[.8,1.4]}, schist:{h:[.1,.9],s:[.05,.4],w:.5,sz:[.8,1.4]},
+  spire:{h:[.45,1],s:[0,.35],w:.15,sz:[.8,1.6]}, hoodoo:{h:[.35,1],s:[0,.3],w:.15,sz:[.8,1.5]}, tuff:{h:[.35,1],s:[0,.3],w:.15,sz:[.8,1.4]}, fang:{h:[.3,1],s:[.1,.5],w:.2,sz:[.8,1.4]},
+  pebble:{h:[0,.06],s:[0,.25],w:1.2,sz:[.6,1.4]}, smooth:{h:[0,.1],s:[0,.3],w:.8,sz:[.6,1.3]}, mtslab:{h:[.2,1],s:[.5,1],w:.4,sz:[.8,1.5]}, cliff:{h:[.2,1],s:[.6,1],w:.2,sz:[.7,1.2]} };
+/* the example's stone colours, by its main material for each type (linear rgb) */
+const GE_ROCK_COL={ boulder:[.30,.29,.27], gneiss:[.36,.33,.30], diorite:[.42,.42,.40], breccia:[.34,.27,.22], slab:[.20,.21,.22], shale:[.17,.17,.18], schist:[.27,.27,.25],
+  spire:[.17,.16,.16], hoodoo:[.55,.36,.22], tuff:[.52,.45,.36], fang:[.12,.11,.11], pebble:[.38,.36,.33], smooth:[.42,.40,.36], mtslab:[.22,.22,.23], cliff:[.30,.28,.26] };
+const GE_ROCK_VS=`#version 300 es
+  precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec4 aC; uniform mat4 uVP, uM; uniform vec4 uTint; ${GE_BEND} out vec3 vP,vN; out vec4 vC;
+  void main(){ vP=(uM*vec4(aP,1.)).xyz; vN=mat3(uM)*aN; vC=vec4(aC.rgb*uTint.rgb,aC.a); gl_Position=uVP*vec4(geBend(vP),1.); }`;
+const GE_ROCK_I=new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
+class RockSystem extends PESystem { static key='rocks'; static needs=[];
+  constructor(){ super('terrain.rocks',{label:'Rocks from rock-smasher, part of terrain generation',file:'rocks/ge_rocks.js',groups:['Rocks']}); this.st=null; this.sig=''; this.baseSig=''; this.list=[]; this.stat={}; this.smashed=new Set(); this.pieces=[]; this.vm=null; this.colN=0; this.ids=new Int32Array(64); this.smashN=0; }
+  isOn(P){ return P.rocks!==false; }
+  init(R){ this.R=R; this.G=R.engine; Predator.expose(this.G,this,{},{rocksDraw:'draw'});
+    R.commands.on('rocks',()=>this.report(),'rocks: how many, which kinds, how much was cut below the ground'); GE.rocks=()=>this.report();
+    R.commands.on('smash',()=>this.smash(),'smash: break the rock nearest the camera into pieces that fall and come to rest (setting Rocks: smashing)'); GE.smash=()=>this.smash();
+    ObjFlags.kind('rocks',{label:'Rocks',defaults:{static:true,collide:true,castShadow:true},list:()=>this.list.concat(this.pieces)});
+    Predator.step('terrain.rocks','rock pieces fall and come to rest; the object-flag settings are read',(dt,t,P)=>{ this.P=P; ObjFlags.P=P; if(this.pieces.length) this.stepPieces(dt,P); }); }
+  /* the world's fingerprint: rebuild when the land or the rock settings change */
+  signature(P){ const H=this.G.HW; if(!H) return ''; let s=0; for(let i=0;i<64;i++) s+=H[(i*1021)%H.length]*(i+1);
+    return [this.G.S,H.length,s.toFixed(2),P.rockMix,P.rockAmount,P.rockDetail,P.rockPlacement,P.rockSeed,P.rockCut,P.rockBuffer,P.rockSink,(this.G.pads||[]).length].join('|'); }
+  /* a mesh: positions, normals, colours (rgb + kind) and an optional index */
+  mesh(pos,nor,col,idx){ const vao=gl.createVertexArray(), bufs=[]; gl.bindVertexArray(vao); const add=(d,loc,n)=>{ const b=gl.createBuffer(); bufs.push(b); gl.bindBuffer(gl.ARRAY_BUFFER,b); gl.bufferData(gl.ARRAY_BUFFER,d,gl.STATIC_DRAW); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,n,gl.FLOAT,false,0,0); };
+    add(pos instanceof Float32Array?pos:new Float32Array(pos),0,3); add(nor instanceof Float32Array?nor:new Float32Array(nor),1,3); add(col instanceof Float32Array?col:new Float32Array(col),2,4);
+    if(idx){ const ib=gl.createBuffer(); bufs.push(ib); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,idx instanceof Uint32Array?idx:new Uint32Array(idx),gl.STATIC_DRAW); }
+    gl.bindVertexArray(quadVAO); return {vao,bufs,n:idx?idx.length:pos.length/3,indexed:!!idx}; }
+  free(m){ if(!m) return; gl.deleteVertexArray(m.vao); for(const b of m.bufs) gl.deleteBuffer(b); }
+  /* static rocks merged into one mesh, the triangles wholly under the ground cut out */
+  merge(recs,P,cnt){ const G=this.G, pos=[], nor=[], col=[], idx=[], buf=P.rockBuffer??.05, cut=P.rockCut!==false;
+    for(const r of recs){ const g=this.variants[r.kind][r.v], s=r.size, c=Math.cos(r.yaw), sn=Math.sin(r.yaw), base=pos.length/3, cc=r.col;
+      for(let v=0;v<g.position.length;v+=3){ const lx=g.position[v]*s, ly=g.position[v+1]*s, lz=g.position[v+2]*s, nx=g.normal[v], ny=g.normal[v+1], nz=g.normal[v+2];
+        pos.push(r.x+c*lx+sn*lz,r.ty+ly,r.z-sn*lx+c*lz); nor.push(c*nx+sn*nz,ny,-sn*nx+c*nz); col.push(cc[0],cc[1],cc[2],r.ki); }
+      const under=v=>{ const q=(base+v)*3; return pos[q+1]<G.hAt(pos[q],pos[q+2])-buf; };
+      for(let t=0;t<g.index.length;t+=3){ const a=g.index[t], b=g.index[t+1], d=g.index[t+2]; cnt.in++; if(cut&&under(a)&&under(b)&&under(d)) continue; idx.push(base+a,base+b,base+d); cnt.out++; } }
+    if(!idx.length) return null; const m=this.mesh(pos,nor,col,idx); m.arr={pos,nor,col,idx}; return m; }
+  build(P){ const G=this.G, Hh=G.S*.5, N=GE_N, H=G.HW; let hmax=1; for(let i=0;i<H.length;i++) if(H[i]>hmax) hmax=H[i];
+    const mix=GE_ROCK_MIX[P.rockMix]||GE_ROCK_MIX['Natural mix'], kinds=[...new Set(mix)], det=Math.round(P.rockDetail??10), so=P.rockPlacement==='Random'?(this.reseed||0)*7919:0, seed=(P.rockSeed??1)*131+so;
+    const t0=performance.now(), variants={}, vsig=[seed,det,P.rockMix].join('|');
+    if(this.vsig===vsig&&this.variants) Object.assign(variants,this.variants);   /* a rebuild after a smash keeps the shapes */
+    else for(const k of kinds){ const T=RockGen.TYPES.find(t=>t.id===k); if(!T) continue; variants[k]=[];
+      for(let v=0;v<2;v++){ const g=RockGen.generateRock({...T.shape,form:T.form,size:1,seed:seed+v*977+k.length*31,detail:k==='pebble'||k==='smooth'?Math.max(4,Math.round(det*.5)):det,curve:1,gemcut:'brilliant'});
+        let hr=0; for(let q=0;q<g.position.length;q+=3) hr=Math.max(hr,Math.hypot(g.position[q],g.position[q+2])); g.hr=hr; variants[k].push(g); } }
+    if(this.vsig!==vsig&&this.vm){ for(const k in this.vm) for(const m of this.vm[k]) this.free(m); this.vm=null; }
+    this.variants=variants; this.vsig=vsig;
+    const tGen=performance.now()-t0, slopeAt=(x,z)=>{ const e=G.S/N, a=G.hAt(x+e,z)-G.hAt(x-e,z), b=G.hAt(x,z+e)-G.hAt(x,z-e); return 1-1/Math.sqrt(1+(a*a+b*b)/(4*e*e)); };
+    const clr=G.terrainClear||[], pads=G.pads||[], onPad=(x,z)=>pads.some(p=>Math.hypot(p.x-x,p.z-z)<(p.r||8)+2), KI=Object.keys(GE_ROCK_COL);
+    /* candidates on a jittered grid, each kind by its rules; the spacing sets how many */
+    const amt=P.rockAmount??1, step=Math.max(4,G.S/(42*Math.sqrt(Math.max(amt,.05)))), list=[], rnd=(i,j,k)=>gpHash3(i+seed,j-seed,k);
+    for(let gx=-Hh;gx<Hh;gx+=step) for(let gz=-Hh;gz<Hh;gz+=step){ const i=Math.round(gx/step), j=Math.round(gz/step), x=gx+(rnd(i,j,1)-.5)*step, z=gz+(rnd(i,j,2)-.5)*step;
+      const y=G.hAt(x,z); if(y<.15||Math.abs(x)>Hh*.97||Math.abs(z)>Hh*.97) continue; const hf=y/hmax, sl=slopeAt(x,z);
+      const ok=kinds.filter(k=>{ const r=GE_ROCK_RULE[k]; return r&&hf>=r.h[0]&&hf<=r.h[1]&&sl>=r.s[0]&&sl<=r.s[1]; }); if(!ok.length) continue;
+      let tw=0; const ws=ok.map(k=>tw+=GE_ROCK_RULE[k].w*mix.filter(m=>m===k).length); const pick=rnd(i,j,3)*tw, k=ok[ws.findIndex(w=>w>=pick)]; const r=GE_ROCK_RULE[k];
+      if(rnd(i,j,4)>Math.min(1,.55*r.w+.1)) continue; if(onPad(x,z)) continue; if(clr.length&&clr.some(c=>Math.hypot(c.x-x,c.z-z)<c.r)) continue;   /* blasted out (terrain/destruct.js) */
+      const T=RockGen.TYPES.find(t=>t.id===k), size=T.size*(r.sz[0]+(r.sz[1]-r.sz[0])*rnd(i,j,5));
+      const rec={kind:k,x,z,y,yaw:rnd(i,j,6)*6.2832,size,sink:(P.rockSink??.25)*(.6+.8*rnd(i,j,7)),v:rnd(i,j,8)<.5?0:1,static:true,collide:true,castShadow:true};
+      const g=variants[k][rec.v], s=size, cc=GE_ROCK_COL[k]||[.3,.3,.3], tint=.85+.3*gpHash3(x*3,z*3,9), c=Math.cos(rec.yaw), sn=Math.sin(rec.yaw);
+      rec.ty=y-g.minY*s-rec.sink*g.height*s; rec.col=[cc[0]*tint,cc[1]*tint,cc[2]*tint]; rec.ki=KI.indexOf(k);
+      rec.cy=rec.ty+(g.minY+g.height*.5)*s; rec.hr=Math.max(.05,g.hr*s*.8); rec.vr=Math.max(.05,g.height*s*.5);   /* the collision ellipsoid */
+      rec.M=new Float32Array([c*s,0,-sn*s,0, 0,s,0,0, sn*s,0,c*s,0, x,rec.ty,z,1]);
+      rec.key=x.toFixed(2)+','+z.toFixed(2); if(this.smashed.has(rec.key)) rec.smashed=true;
+      list.push(ObjFlags.apply('rocks',rec,P)); }
+    /* the passes: static casters merged, static non-casters merged, dynamic drawn one by one */
+    const sp=ObjFlags.split(list), cnt={in:0,out:0};
+    if(this.st){ this.free(this.st.cast); this.free(this.st.noCast); }
+    this.list=list; this.st={cast:this.merge(sp.stat,P,cnt),noCast:this.merge(sp.statNoShadow,P,cnt),dyn:sp.dyn};
+    { const ms=[this.st.cast,this.st.noCast].filter(Boolean), nv=ms.reduce((a,m)=>a+m.arr.pos.length/3,0), ni=ms.reduce((a,m)=>a+m.arr.idx.length,0), A={pos:new Float32Array(nv*3),nor:new Float32Array(nv*3),col:new Float32Array(nv*4),idx:new Uint32Array(ni),ver:(this.gpuMesh?this.gpuMesh.ver:0)+1}; let v0=0, i0=0;
+      for(const m of ms){ A.pos.set(m.arr.pos,v0*3); A.nor.set(m.arr.nor,v0*3); A.col.set(m.arr.col,v0*4); for(let i=0;i<m.arr.idx.length;i++) A.idx[i0+i]=m.arr.idx[i]+v0; v0+=m.arr.pos.length/3; i0+=m.arr.idx.length; m.arr=null; }
+      this.gpuMesh=A; }   /* every static rock as plain arrays for the WebGPU engine (it uploads them once per build) */
+    if(sp.dyn.length&&!this.vm){ this.vm={}; for(const k in variants) this.vm[k]=variants[k].map(g=>{ const col=new Float32Array(g.position.length/3*4).fill(1); return this.mesh(g.position,g.normal,col,g.index); }); }
+    /* collision: collidable rocks in the spatial index */
+    const C=list.filter(r=>r.collide&&!r.smashed), B=new Float32Array(Math.max(1,C.length)*6); C.forEach((r,i)=>B.set([r.x-r.hr,r.cy-r.vr,r.z-r.hr,r.x+r.hr,r.cy+r.vr,r.z+r.hr],i*6));
+    Spatial.set('rock',B,C.length,C); this.colN=C.length; if(this.ids.length<C.length+2) this.ids=new Int32Array(C.length+2);
+    const live=list.filter(r=>!r.smashed), byKind={}; for(const r of live) byKind[r.kind]=(byKind[r.kind]||0)+1;
+    this.stat={placed:live.length,static:live.filter(r=>r.static).length,dynamic:live.filter(r=>!r.static).length,collidable:C.length,shadow:live.filter(r=>r.castShadow).length,smashed:list.length-live.length,byKind,variants:Object.values(variants).reduce((a,v)=>a+v.length,0),
+      tris:cnt.out,cut:cnt.in-cnt.out,cutPct:cnt.in?Math.round(100*(cnt.in-cnt.out)/cnt.in):0,genMs:Math.round(tGen),buildMs:Math.round(performance.now()-t0)}; }
+  /* push a sphere out of the collidable rocks: returns how deep it went in (0: clear) and the way out in N */
+  collideSphere(x,y,z,rad,N){ if(!this.colN) return 0; const L=Spatial.layer('rock'), k=Spatial.box('rock',[x-rad,y-rad,z-rad],[x+rad,y+rad,z+rad],this.ids); let best=0;
+    for(let q=0;q<k;q++){ const r=L.items[this.ids[q]], ex=(x-r.x)/r.hr, ey=(y-r.cy)/r.vr, ez=(z-r.z)/r.hr, l=Math.hypot(ex,ey,ez)||1e-6, d=(l-1)*Math.min(r.hr,r.vr)-rad; if(d>=0||-d<=best) continue;
+      let nx=ex/r.hr, ny=ey/r.vr, nz=ez/r.hr; const nl=Math.hypot(nx,ny,nz)||1; best=-d; N[0]=nx/nl; N[1]=ny/nl; N[2]=nz/nl; }
+    return best; }
+  /* break the rock nearest the camera: Voronoi pieces as rigid bodies */
+  smash(P){ P=P||this.P||{}; if(P.rockSmash===false) return 'smashing is off (setting Rocks: smashing)'; if(typeof RockGen==='undefined'||!this.list.length) return 'no rocks yet'; const G=this.G, e=G.eye||[0,0,0];
+    let r=null, bd=1e18; for(const q of this.list){ if(q.smashed) continue; const d=(q.x-e[0])**2+(q.cy-e[1])**2+(q.z-e[2])**2; if(d<bd){ bd=d; r=q; } } if(!r) return 'no rock left to smash';
+    const t0=performance.now(), g=this.variants[r.kind][r.v], s=r.size, c=Math.cos(r.yaw), sn=Math.sin(r.yaw), ST=RockGen.STRIDE, m=RockGen.toSoup(g), S=m.soup;
+    for(let o=0;o<S.length;o+=ST){ const lx=S[o]*s, ly=S[o+1]*s, lz=S[o+2]*s, nx=S[o+3], nz=S[o+5]; S[o]=c*lx+sn*lz; S[o+1]=ly; S[o+2]=-sn*lx+c*lz; S[o+3]=c*nx+sn*nz; S[o+5]=-sn*nx+c*nz; }   /* the rock's size and turn, centred on its foot */
+    const ms=RockGen.measure(m), com=ms.com; let dx=e[0]-(r.x+com[0]), dy=e[1]-(r.ty+com[1]), dz=e[2]-(r.z+com[2]); const dl=Math.hypot(dx,dy,dz)||1; dx/=dl; dy/=dl; dz/=dl;
+    const hit=[com[0]+dx*ms.rad*.45,com[1]+dy*ms.rad*.45,com[2]+dz*ms.rad*.45], cells=RockGen.fracture(m,RockGen.pickSites(m,com,hit,Math.max(2,Math.round(P.rockPieces??8)),++this.smashN*7+13));
+    const force=P.rockSmashForce??4, added=[];
+    for(const cell of cells){ const pm=RockGen.measure(cell); if(pm.vol<1e-6) continue; const C=pm.com, cs=cell.soup, nv=cell.nTri*3, pos=new Float32Array(nv*3), nor=new Float32Array(nv*3), col=new Float32Array(nv*4);
+      for(let i=0;i<nv;i++){ const o=i*ST, inner=cs[o+8]>.75, k=inner?1.45:1; pos[i*3]=cs[o]-C[0]; pos[i*3+1]=cs[o+1]-C[1]; pos[i*3+2]=cs[o+2]-C[2]; nor[i*3]=cs[o+3]; nor[i*3+1]=cs[o+4]; nor[i*3+2]=cs[o+5];
+        col[i*4]=r.col[0]*k; col[i*4+1]=r.col[1]*k; col[i*4+2]=r.col[2]*k; col[i*4+3]=r.ki; }
+      const b=RockGen.makeBody(pm,[r.x+C[0],r.ty+C[1],r.z+C[2]],[0,0,0,1]); let ox=C[0]-hit[0], oy=C[1]-hit[1], oz=C[2]-hit[2]; const ol=Math.hypot(ox,oy,oz)||1;
+      const sp=force*(.6+.8*gpHash3(this.smashN,added.length,3)); RockGen.applyImpulse(b,[b.pos[0]-ox*.3,b.pos[1]-oy*.3,b.pos[2]-oz*.3],[(ox/ol-dx*.5)*sp*b.mass,(Math.max(0,oy/ol)+.8)*sp*b.mass,(oz/ol-dz*.5)*sp*b.mass]);
+      added.push({kind:r.kind,piece:true,from:r.key,static:false,collide:false,castShadow:r.castShadow,body:b,mesh:this.mesh(pos,nor,col,null),M:new Float32Array(16),x:b.pos[0],z:b.pos[2]}); }
+    r.smashed=true; this.smashed.add(r.key); this.pieces.push(...added); this.sig='';   /* the static mesh is rebuilt without it on the next draw */
+    const max=Math.round(P.rockPiecesMax??80); while(this.pieces.length>max) this.free(this.pieces.shift().mesh);
+    for(const p of added) this.pieceM(p);
+    return {smashed:r.kind,at:[+r.x.toFixed(1),+r.y.toFixed(1),+r.z.toFixed(1)],distance:+Math.sqrt(bd).toFixed(1),pieces:added.length,ms:Math.round(performance.now()-t0),totalPieces:this.pieces.length}; }
+  pieceM(p){ const [x,y,z,w]=p.body.q, M=p.M, b=p.body.pos; M[0]=1-2*(y*y+z*z); M[1]=2*(x*y+z*w); M[2]=2*(x*z-y*w); M[3]=0; M[4]=2*(x*y-z*w); M[5]=1-2*(x*x+z*z); M[6]=2*(y*z+x*w); M[7]=0;
+    M[8]=2*(x*z+y*w); M[9]=2*(y*z-x*w); M[10]=1-2*(x*x+y*y); M[11]=0; M[12]=b[0]; M[13]=b[1]; M[14]=b[2]; M[15]=1; p.x=b[0]; p.z=b[2]; }
+  /* the pieces fall: RockGen's bodies rest on the plane y = 0, so each is stepped in the frame of the ground under it */
+  stepPieces(dt,P){ const G=this.G, d=Math.min(dt,.1), n=Math.max(1,Math.ceil(d*60)), h=d/n, g=P.gravity??9.81; let awake=0;   /* steps of at most 1/60 s; a slow frame catches up to 0.1 s */
+    for(let k=0;k<n;k++) for(const p of this.pieces){ const b=p.body; if(b.asleep) continue; b.pos[1]-=G.hAt(b.pos[0],b.pos[2]); RockGen.stepBodies([b],h,g); b.pos[1]+=G.hAt(b.pos[0],b.pos[2]); }
+    for(const p of this.pieces) if(!p.body.asleep){ awake++; this.pieceM(p); } this.awake=awake; if(awake) G.shDirty=true; }
+  clearPieces(){ for(const p of this.pieces) this.free(p.mesh); this.pieces=[]; }
+  ensure(P){ const base=this.signature(P);
+    if(base!==this.baseSig&&this.landOnly){ this.baseSig=base; this.landOnly=false; } if(base!==this.baseSig){ if(this.baseSig&&P.rockPlacement==='Random') this.reseed=(this.reseed||0)+1; else if(!this.baseSig&&P.rockPlacement==='Random') this.reseed=1; this.baseSig=base; this.smashed.clear(); this.clearPieces(); }
+    const sig=base+'|'+this.smashed.size+'|'+['Static','Collide','Shadow'].map(f=>P['objRocks'+f]).join(); if(sig!==this.sig){ this.sig=sig; this.build(P); } }
+  draw(P,U,depth){ if(P.rocks===false||!this.G.HW||typeof RockGen==='undefined') return; this.ensure(P); const S=this.st; if(!S) return;
+    const pr=depth?(this.G.p.rockD||(this.G.p.rockD=geProgram(GE_HEAD+`out vec4 o; void main(){ o=vec4(0.); }`,GE_ROCK_VS))):(this.G.p.rock||(this.G.p.rock=geProgram(GE_HEAD+`in vec3 vP,vN; in vec4 vC; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_CEL}
+        float h13(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
+        float vn3(vec3 p){ vec3 i=floor(p), f=fract(p), u=f*f*(3.-2.*f); return mix(mix(mix(h13(i),h13(i+vec3(1,0,0)),u.x),mix(h13(i+vec3(0,1,0)),h13(i+vec3(1,1,0)),u.x),u.y),mix(mix(h13(i+vec3(0,0,1)),h13(i+vec3(1,0,1)),u.x),mix(h13(i+vec3(0,1,1)),h13(i+vec3(1,1,1)),u.x),u.y),u.z); }
+        float fbm3(vec3 p){ float s=0., a=.5; for(int i=0;i<4;i++){ s+=a*vn3(p); p=p*2.03+17.1; a*=.5; } return s; }
+        void main(){ vec3 n=normalize(vN); float f=fbm3(vP*1.7), strata=vn3(vec3(vP.x*.6,vP.y*5.,vP.z*.6)); vec3 alb=vC.rgb*(.7+.6*f)*(.85+.3*strata);
+          float e=.06, b0=fbm3(vP*4.); vec3 gr=vec3(fbm3((vP+vec3(e,0.,0.))*4.)-b0,fbm3((vP+vec3(0.,e,0.))*4.)-b0,fbm3((vP+vec3(0.,0.,e))*4.)-b0)/e; n=normalize(n-(gr-n*dot(gr,n))*.12);   /* the stone's bumps */
+          alb=mix(alb,vec3(.09,.13,.05),smoothstep(.7,.95,n.y)*.35*smoothstep(.4,.7,vn3(vP*.7)));   /* a little moss on top */
+          float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist, H=normalize(uSunL-V); int ci; float sh=geShadow(vP,n,ci), nl=max(dot(n,uSunL),0.), sp=pow(max(dot(n,H),0.),40.)*.06;
+          vec3 c=alb*(uSunC*nl*sh+geSpot(vP,n)+mix(uAmbG,uAmbS,n.y*.5+.5))+uSunC*sp*nl*sh; geGB(n,alb);
+          if(uAnime>0.){ vec3 W=geCelWhite(uSunC,uAmbS,uSunL); c=mix(c,geCelBands(c,max(W.r,max(W.g,W.b)),5.),uAnime); }
+          o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`,GE_ROCK_VS)));
+    geUse(pr,{...U}); const uM=pr.u.uM, uT=pr.u.uTint, one=(M,t)=>{ gl.uniformMatrix4fv(uM,false,M); if(uT!=null) gl.uniform4f(uT,t?t[0]:1,t?t[1]:1,t?t[2]:1,1); }, go=m=>{ gl.bindVertexArray(m.vao); m.indexed?gl.drawElements(gl.TRIANGLES,m.n,gl.UNSIGNED_INT,0):gl.drawArrays(gl.TRIANGLES,0,m.n); };
+    one(GE_ROCK_I,null); let calls=0;
+    if(S.cast){ go(S.cast); calls++; } if(S.noCast&&!depth){ go(S.noCast); calls++; }   /* every static rock: one draw per shadow flag; the shadow pass skips the non-casters */
+    if(this.vm) for(const r of S.dyn){ if(depth&&!r.castShadow) continue; one(r.M,r.col); go(this.vm[r.kind][r.v]); calls++; }   /* dynamic rocks: one by one */
+    for(const p of this.pieces){ if(depth&&!p.castShadow) continue; one(p.M,null); go(p.mesh); calls++; }   /* the pieces of smashed rocks */
+    gl.bindVertexArray(quadVAO); if(!depth) this.calls=calls; }
+  /* the land changed inside a box at run time (GameEngine.terrainChanged): the rocks are placed again on the new ground on the next draw, keeping the
+     Random seed and the smashed rocks; rocks inside a cleared circle (a crater, G.terrainClear) are left out. The shapes are kept, so only placement and merging run. */
+  terrainBox(x0,z0,x1,z1,clear){ if(!this.st) return null; const n=this.list.filter(r=>!r.smashed&&r.x>=x0&&r.x<=x1&&r.z>=z0&&r.z<=z1).length; if(!n) return {moved:0}; this.landOnly=true; this.sig=''; this.relaid=(this.relaid||0)+1; return {rebuilt:true,inBox:n}; }
+  /* the static rocks as plain arrays (pos, nor, col, idx, ver) for the WebGPU engine, built here when needed since the WebGL draw does not run in that mode */
+  meshFor(P){ if(P.rocks===false||!this.G.HW||typeof RockGen==='undefined') return null; this.ensure(P); return this.gpuMesh&&this.gpuMesh.idx.length?this.gpuMesh:null; }
+  report(){ return {...this.stat,pieces:this.pieces.length,piecesAwake:this.awake||0,calls:this.calls,flags:'static: merged (casters in one draw, non-casters in another), cut below the ground; dynamic: drawn one by one; collidable: spatial layer rock; pieces: dynamic, ground only'}; }
+  line(){ const s=this.stat; return s.placed!==undefined?`rocks: ${s.placed} placed (${s.static} static merged, ${s.dynamic} dynamic, ${s.collidable} collidable, ${s.shadow} cast shadows) · ${s.smashed} smashed into ${this.pieces.length} pieces (${this.awake||0} moving) · ${s.variants} shapes · ${s.tris} triangles drawn, ${s.cut} cut below the ground (${s.cutPct}%) · built in ${s.buildMs} ms`:'rocks: not built yet'; }
+}
+GameEngine.schema.Rocks={ rocks:{v:true,label:'Rocks (rock-smasher)'}, rockMix:{v:'Natural mix',options:Object.keys(GE_ROCK_MIX),label:'Kinds of rock'}, rockAmount:[1,0,3,.05,'Amount (\u00d7)'],
+  rockPlacement:{v:'Fixed',options:['Fixed','Random'],label:'Placement (Fixed keeps them where they are)'}, rockSeed:[1,1,99,1,'Seed'], rockDetail:[10,4,40,1,'Detail (mesh resolution)'], rockSink:[.25,0,.6,.01,'How deep they sit'],
+  rockCut:{v:true,label:'Static rocks: cut the triangles below the ground'}, rockBuffer:[.05,0,.5,.01,'Cut buffer (m)'],
+  rockSmash:{v:true,label:'Smashing (command smash breaks the nearest rock)'}, rockPieces:[8,2,24,1,'Smash: pieces per rock'], rockSmashForce:[4,0,15,.1,'Smash: how hard (m/s)'], rockPiecesMax:[80,8,400,1,'Smash: most pieces kept'],
+  _note:'Rocks from rock-smasher (dstewart3919/rock-smasher), placed as part of terrain generation. Static rocks are merged into one mesh and drawn in one call; what sits below the ground is cut out. smash breaks the nearest rock into pieces that fall and rest.' };
+
+/* =====================================================================
+   Predator Engine · terrain · destructible ground (terrain/destruct.js): class DestructSystem (Destruct).
+   Explosions and digging change the height map while playing.
+     GameEngine.terrainChanged(x0,z0,x1,z1,opts)   the shared contract: call it after changing the height map (G.H, the editable map) inside a world-space box.
+                    It refreshes only that box where it can:
+                      heights       G.HW and the height texture (G.T) are rebuilt for the box's cells only and sent with one texSubImage2D of the box,
+                                    so the terrain mesh, its normals and the material ids (read from that texture in the shaders) follow at once
+                      plant maps    the plant density maps are sent for the box only (texSubImage2D)
+                      plants        trees, bushes and far grass in the box are set on the new ground; those inside opts.clear circles are removed;
+                                    the near grass (placed round the camera every frame) follows the ground and the cleared density map by itself
+                      rocks         rocks in the box are set on the new ground (their part of the merged mesh moved in place); those in opts.clear go
+                      roads         road points in the box are laid on the new ground and the road mesh is rebuilt (only when a road is in the box)
+                      ground bake   the baked distant ground is redrawn inside the box only (scissored), not the whole world
+                      water, shore  woken and redrawn only when there is water near the box
+                      shadows, culling boxes, collision   marked stale (cheap); collision reads the height map directly
+                    opts.hw: the caller wrote G.HW instead of G.H (H is brought in line).  It raises GameEngine.terrainVer and emits the event
+                    'terrainChanged' {x0,z0,x1,z1}.
+     crater         an explosion: a bowl (radius, depth) with a raised rim that eases back into the land, a little uneven all round; the bowl's ground becomes
+                    the chosen material, plants and rocks in it are gone, chunks of debris are thrown out. Command crater [r] [x z], GE.crater(x,z,r,{depth,rim}).
+     dig            a shovel: a small lowering where you stand (or where you look), a couple of clods. Command dig [x z], GE.dig(x,z).
+     debris         boxes thrown out by the blast, run by the engine's own physics (the shots' rigid-body solver in collision/physics.js: gravity, drag,
+                    water, bounce, friction against ground, trees, objects and the pill), drawn by the objects' instanced box. Dynamic and collidable.
+     keep/restore   setting "When the world is built again": restore (default: a rebuilt world comes back untouched) or keep (the craters are saved in this
+                    browser for that world and made again after it is built). crater restore / GE.terrainRestore() puts the land back now.
+   Not done: true holes (openings in the mesh). The ground is one height per grid point (GE_N = 256 over the world, about 3.5 m apart on the usual island),
+   so a crater smaller than about two grid steps cannot be shaped; the radius has a floor at 1.2 grid steps.
+   ===================================================================== */
+const GE_CRATER_GROUND=['Dirt / mud','Scree / gravel','Volcanic','Keep the ground'], GE_DESTRUCT_KEEP=['Restore on reload','Keep changes (saved in this browser)'];
+class DestructSystem extends PESystem { static key='destruct'; static needs=[];
+  constructor(){ super('terrain.destruct',{label:'Destructible terrain: craters, digging, debris',file:'terrain/destruct.js',groups:['Destructible']}); this.stat={craters:0,digs:0,changes:0,ms:0,maxMs:0,lastMs:0,parts:null}; this.ops=[]; this.snap=null; this.genN=undefined; this.shotT=-9; }
+  init(R){ this.R=R; const G=this.G=R.engine, S=this; G.terrainVer=G.terrainVer||0; G.terrainClear=G.terrainClear||[];
+    Predator.expose(G,this,{},{terrainChanged:'changed',crater:'crater',dig:'dig',terrainRestore:'restore'});
+    R.commands.on('crater',(a,b,c)=>{ if(a==='restore') return S.restore(); const r=a!=null&&a!==''?+a:undefined, at=b!=null&&c!=null?{x:+b,z:+c}:S.aim(r||10); return at?S.crater(at.x,at.z,r):null; },'crater [r] [x z]: an explosion where you look (or at x z): a bowl with a rim, debris thrown out; crater restore puts the land back');
+    R.commands.on('dig',(a,b)=>{ const at=a!=null&&b!=null?{x:+a,z:+b}:S.aim(3); return at?S.dig(at.x,at.z):null; },'dig [x z]: dig a little hole where you look (or at x z)');
+    GE.crater=(x,z,r,o)=>S.crater(x,z,r,o); GE.dig=(x,z)=>S.dig(x,z); GE.terrainRestore=()=>S.restore(); GE.destruct=()=>S.report();
+    if(G.events) G.events.on('impact',e=>{ const P=state.game_engine.fx; if(!P.shotCraters||P.destruct===false||e.debris||e.moving||e.speed<8||G.time-S.shotT<.4) return; S.shotT=G.time; S.crater(e.at[0],e.at[2],Math.max(4,(P.craterSize||10)*.45)); });
+    Predator.step('terrain.destruct','destructible ground: a new world, debris lifetime',function(dt,t,P){ S.tick(dt,P); },25); }
+  P(){ return state.game_engine.fx; }
+  /* where a command acts: in front of the player, else the middle of the view, else the orbit target */
+  aim(r){ const G=this.G, Y=G.ply; if(Y&&Y.on){ const f=(r||6)*1.6+3; return {x:Y.pos[0]-Math.sin(Y.yaw)*f,z:Y.pos[2]-Math.cos(Y.yaw)*f}; }
+    const hit=G.pick&&G.pick({x:.5,y:.5}); if(hit) return hit; const P=this.P(); return {x:P.tx||0,z:P.tz||0}; }
+  /* the land as it was before the first change, so it can be put back */
+  snapTake(){ const G=this.G; if(this.snap) return; this.snap={H:Float32Array.from(G.H),ID:Uint8Array.from(G.ID),PL:Uint8Array.from(G.PL),PL2:Uint8Array.from(G.PL2),BIO:G.BIO?G.BIO.slice():null,roads:(G.roads||[]).map(r=>r.pts.slice())}; }
+  /* ---------- the shared contract ---------- */
+  changed(x0,z0,x1,z1,o={}){ const G=this.G; if(!G.H||!G.HW||!G.T||!G.Tbuf) return null; const t0=performance.now(), N=GE_N, S=G.S, P=this.P(), tm={};
+    const cx=v=>(v/S+.5)*N-.5, i0=clamp(Math.floor(cx(Math.min(x0,x1)))-1,0,N-1), i1=clamp(Math.ceil(cx(Math.max(x0,x1)))+1,0,N-1), j0=clamp(Math.floor(cx(Math.min(z0,z1)))-1,0,N-1), j1=clamp(Math.ceil(cx(Math.max(z0,z1)))+1,0,N-1);
+    const bx0=((i0+.5)/N-.5)*S, bx1=((i1+.5)/N-.5)*S, bz0=((j0+.5)/N-.5)*S, bz1=((j1+.5)/N-.5)*S, w=i1-i0+1, h=j1-j0+1, base=G.baseWater?-(P.oceanDepth||0):0, H=G.H, HW=G.HW, T=G.Tbuf;
+    /* heights and the height texture, the box only (the same rule as composeT) */
+    let pk=G.peakY??-1e9; const sub=new Float32Array(w*h*4), pl=new Uint8Array(w*h*4), pl2=new Uint8Array(w*h*4);
+    for(let j=j0;j<=j1;j++) for(let i=i0;i<=i1;i++){ const c=j*N+i, edge=i<2||j<2||i>N-3||j>N-3, k=((j-j0)*w+i-i0)*4;
+      if(o.hw&&!edge) H[c]=Math.max(0,HW[c]-base); HW[c]=base+(edge?0:H[c]); if(HW[c]>pk) pk=HW[c];
+      T[c*4]=HW[c]; T[c*4+1]=G.ID[c]; T[c*4+2]=G.SRC[c]; sub[k]=T[c*4]; sub[k+1]=T[c*4+1]; sub[k+2]=T[c*4+2]; sub[k+3]=T[c*4+3];
+      for(let q=0;q<4;q++){ pl[k+q]=G.PL[c*4+q]; pl2[k+q]=G.PL2[c*4+q]; } }
+    G.peakY=pk; gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D,G.T.tex); gl.texSubImage2D(gl.TEXTURE_2D,0,i0,j0,w,h,gl.RGBA,FULL.type,FULL.type===gl.FLOAT?sub:GP.toHalf(sub));
+    if(G.plT){ gl.bindTexture(gl.TEXTURE_2D,G.plT); gl.texSubImage2D(gl.TEXTURE_2D,0,i0,j0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pl); }
+    if(G.plT2){ gl.bindTexture(gl.TEXTURE_2D,G.plT2); gl.texSubImage2D(gl.TEXTURE_2D,0,i0,j0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pl2); }
+    tm.tex=performance.now()-t0;
+    const clear=o.clear?(Array.isArray(o.clear)?o.clear:[o.clear]):null, inClear=(x,z)=>!!clear&&clear.some(c=>(x-c.x)*(x-c.x)+(z-c.z)*(z-c.z)<c.r*c.r);
+    /* plants: the chunks the box touches */
+    let pRm=0, pMv=0; const V=G.veg; if(V&&V.ch&&V.box&&!(V.queue&&V.queue.length)){ const ch=V.ch.slice(), off=[.1,.1,.1,.02,.03,.03];
+      for(let cj=j0>>4;cj<=j1>>4;cj++) for(let ci=i0>>4;ci<=i1>>4;ci++){ const c=cj*16+ci, a=ch[c]; if(!a||!a.length) continue; const out=[]; let ch2=false;
+        for(let q=0;q+9<a.length;q+=10){ const x=a[q], z=a[q+2]; if(x<bx0||x>bx1||z<bz0||z>bz1){ for(let m=0;m<10;m++) out.push(a[q+m]); continue; }
+          if(inClear(x,z)){ pRm++; ch2=true; continue; } const y=G.hAt(x,z)-(off[a[q+8]|0]??.1); if(Math.abs(y-a[q+1])>.005){ pMv++; ch2=true; }
+          for(let m=0;m<10;m++) out.push(m===1?y:a[q+m]); }
+        if(ch2) ch[c]=new Float32Array(out);
+        let mn=1e9, mx=-1e9; for(let j=cj*16;j<cj*16+16;j+=3) for(let i=ci*16;i<ci*16+16;i+=3){ const v=HW[j*N+i]; if(v<mn) mn=v; if(v>mx) mx=v; }
+        const B=V.box[c]; if(B){ B[1]=Math.min(B[1],mn-1); B[4]=Math.max(B[4],mx+1); } }
+      V.ch=ch;   /* a new outer list: the trunk and bush collision is filed again from it (colNear) */
+      if(V.gm&&V.fm) for(let j=j0;j<=j1;j++) for(let i=i0;i<=i1;i++){ const c=j*N+i; V.gm[c]=Math.min(V.gm[c],G.PL2[c*4]); V.fm[c]=Math.min(V.fm[c],G.PL2[c*4+1]); } }
+    tm.plants=performance.now()-t0-tm.tex;
+    /* rocks, roads */
+    const rk=typeof Rocks!=='undefined'&&Rocks.terrainBox?Rocks.terrainBox(bx0,bz0,bx1,bz1,clear):null;
+    let rd=0; if(G.roads&&G.roads.length){ for(const r of G.roads){ const p=r.pts; for(let k=0;k<r.n;k++){ const x=p[k*3], z=p[k*3+1]; if(x<bx0-2||x>bx1+2||z<bz0-2||z>bz1+2) continue; const y=G.hAt(x,z)+GE_ROAD_SINK; if(Math.abs(y-p[k*3+2])>.005){ p[k*3+2]=y; rd++; } } } if(rd) G.roadMesh(); }
+    tm.rocksRoads=performance.now()-t0-tm.tex-tm.plants;
+    /* the baked ground, the box only; water and shore only if there is water near */
+    const mb=G.macBox; G.macBox=mb?[Math.min(mb[0],bx0),Math.min(mb[1],bz0),Math.max(mb[2],bx1),Math.max(mb[3],bz1)]:[bx0,bz0,bx1,bz1];
+    let wet=false; for(let j=Math.max(0,j0-3);j<=Math.min(N-1,j1+3)&&!wet;j++) for(let i=Math.max(0,i0-3);i<=Math.min(N-1,i1+3);i++){ const c=j*N+i; if((G.baseWater&&G.OC[c])||(G.WD&&G.WD[c*4]>.01)){ wet=true; break; } }
+    if(wet){ G.wake(); G.dShore=true; }
+    G.shDirty=true; G.bkDirty=true; G.terrainVer=(G.terrainVer||0)+1; this.stat.changes++;
+    if(G.events) G.events.emit('terrainChanged',{x0:bx0,z0:bz0,x1:bx1,z1:bz1});
+    const ms=performance.now()-t0; tm.total=ms; return {cells:w*h,box:[bx0,bz0,bx1,bz1],plantsRemoved:pRm,plantsMoved:pMv,rocks:rk,roadPoints:rd,water:wet,ms:+ms.toFixed(2),parts:Object.fromEntries(Object.entries(tm).map(([k,v])=>[k,+v.toFixed(2)]))}; }
+  /* ---------- an explosion ---------- */
+  crater(x,z,r,o={}){ const G=this.G, P=this.P(); if(!G.H||!G.HW) return null; if(P.destruct===false&&!o.force) return {off:'Destructible terrain is off (setting)'};
+    const t0=performance.now(), N=GE_N, S=G.S, cell=S/N; x=+x; z=+z; if(!isFinite(x)||!isFinite(z)) return null;
+    r=Math.max(cell*1.2,+(r??P.craterSize??10)||10); const depth=o.depth??r*(P.craterDepth??.45), rim=o.rim??r*(P.craterRim??.12), out=1.8, R2=r*out*1.2, H=G.H, ci=(x/S+.5)*N-.5, cj=(z/S+.5)*N-.5, Rc=R2/cell, sd=o.seed??(Math.abs(Math.round(x*3.1+z*7.3))%997);
+    const mat=(o.ground??P.craterGround)==='Keep the ground'?-1:Math.max(0,GE_MATS.indexOf(o.ground??P.craterGround??'Dirt / mud')); this.snapTake();
+    let cells=0; for(let j=Math.max(2,Math.floor(cj-Rc));j<=Math.min(N-3,Math.ceil(cj+Rc));j++) for(let i=Math.max(2,Math.floor(ci-Rc));i<=Math.min(N-3,Math.ceil(ci+Rc));i++){
+      const dx=(i-ci)*cell, dz=(j-cj)*cell, d=Math.hypot(dx,dz), an=Math.atan2(dz,dx), wob=1+(o.wobble??.28)*(gpVn3(Math.cos(an)*1.6+sd,Math.sin(an)*1.6,sd*.37)-.5), rho=d/(r*wob); if(rho>=out) continue;
+      const dh=rho<1?-depth+(depth+rim)*rho*rho:rim*(1-geSS(1,out,rho)), c=j*N+i; H[c]=Math.max(0,H[c]+dh); cells++;
+      if(mat>=0&&rho<(o.matR??.95)){ G.ID[c]=mat; if(G.BIO) G.BIO[c]=0; }
+      if(rho<(o.plantR??1.2)){ for(let k=0;k<4;k++) G.PL[c*4+k]=0; G.PL2[c*4]=0; G.PL2[c*4+1]=0; } }
+    const tEdit=performance.now()-t0, clr={x,z,r:r*(o.plantR??1.2)}; G.terrainClear.push({x,z,r:r*1.1});
+    const ch=this.changed(x-R2-cell,z-R2-cell,x+R2+cell,z+R2+cell,{clear:clr});
+    const tD=performance.now(), nd=o.replay?0:o.debris??Math.round(P.debrisCount??8); if(nd>0&&P.destructDebris!==false) this.debris(x,z,r,mat,nd,o.force?1:P.debrisForce??1); const tDeb=performance.now()-tD;
+    if(!o.replay){ this.ops.push({k:o.kind||'c',x:+x.toFixed(2),z:+z.toFixed(2),r:+r.toFixed(2),d:+depth.toFixed(2),m:+rim.toFixed(2)}); this.save(); }
+    const ms=performance.now()-t0; if(o.kind==='d') this.stat.digs++; else this.stat.craters++; this.stat.ms+=ms; this.stat.lastMs=+ms.toFixed(2); this.stat.maxMs=Math.max(this.stat.maxMs,+ms.toFixed(2));
+    this.stat.parts={edit:+tEdit.toFixed(2),...(ch?ch.parts:{}),debris:+tDeb.toFixed(2)};
+    return {x,z,r:+r.toFixed(2),depth:+depth.toFixed(2),rim:+rim.toFixed(2),cells,ms:+ms.toFixed(2),...(ch?{plantsRemoved:ch.plantsRemoved,plantsMoved:ch.plantsMoved,rocks:ch.rocks,roadPoints:ch.roadPoints,water:ch.water,parts:this.stat.parts}:{})}; }
+  /* a shovel: a small lowering, no rim, a couple of clods */
+  dig(x,z,o={}){ const P=this.P(), cell=this.G.S/GE_N; return this.crater(x,z,Math.max(cell*1.2,P.digSize??4),{depth:P.digDepth??.6,rim:0,wobble:.1,debris:o.replay?0:2,kind:'d',matR:.7,plantR:.9,...o}); }
+  /* ---------- debris through the physics ---------- */
+  debris(x,z,r,mat,n,force){ const G=this.G, P=this.P(); if(!G.balls) G.balls=[]; const m=mat>0?mat:Math.max(0,GE_MATS.indexOf('Rock')), pal=(typeof GE_PAL!=='undefined'&&GE_PAL[m])||[110,100,90], k=Math.sqrt(r/8)*force;
+    for(let q=0;q<n;q++){ const a=Math.random()*6.2832, el=.55+Math.random()*.75, sp=(5+Math.random()*6)*k, dir=[Math.cos(a)*Math.cos(el),Math.sin(el),Math.sin(a)*Math.cos(el)], s=clamp(r*(.035+.05*Math.random()),.12,1.4);
+      const hs=[s*(.7+.6*Math.random()),s*(.45+.4*Math.random()),s*(.7+.6*Math.random())], rr=(hs[0]+hs[1]+hs[2])/3, sx=x+dir[0]*r*.25, sz=z+dir[2]*r*.25, sh=.75+.4*Math.random();
+      G.balls.push({p:[sx,G.hAt(sx,sz)+rr+.4,sz],v:[dir[0]*sp,dir[1]*sp,dir[2]*sp],w:[(Math.random()-.5)*12,(Math.random()-.5)*12,(Math.random()-.5)*12],q:[0,0,0,1],R:new Float32Array([1,0,0,0,1,0,0,0,1]),
+        r:rr,m:RP.massOf(2000,8*hs[0]*hs[1]*hs[2]),col:[pal[0]/255*sh,pal[1]/255*sh,pal[2]/255*sh,m+.05],air:true,debris:true,hs,born:G.time||0}); }
+    let nd=G.balls.filter(b=>b.debris).length; while(nd>GP_DEBRIS_MAX){ G.balls.splice(G.balls.findIndex(b=>b.debris),1); nd--; } }
+  tick(dt,P){ const G=this.G;
+    /* a new world: the old changes no longer apply; kept changes are made again for this world */
+    if(G.genN!==this.genN&&!G.genJob&&G.H&&G.HW){ this.genN=G.genN; this.snap=null; this.ops=[]; G.terrainClear=[]; if(G.balls) G.balls=G.balls.filter(b=>!b.debris);
+      if(P.destructKeep===GE_DESTRUCT_KEEP[1]){ const L=this.load(); for(const op of L) this.crater(op.x,op.z,op.r,{depth:op.d,rim:op.m,replay:true,force:true,kind:op.k,...(op.k==='d'?{wobble:.1,matR:.7,plantR:.9}:{})}); this.ops=L; } }
+    const A=G.balls; if(!A||!A.length) return; const life=P.debrisLife??15;
+    for(let i=A.length-1;i>=0;i--){ const b=A[i]; if(!b.debris) continue; if(life>0&&(G.time||0)-b.born>life){ A.splice(i,1); continue; }
+      if(b.p[1]-b.r<G.hAt(b.p[0],b.p[2])+.08){ const kk=Math.exp(-4*dt); b.v[0]*=kk; b.v[2]*=kk; } } }   /* a chunk is not a ball: on the ground it stops instead of rolling on */
+  /* ---------- keep / restore ---------- */
+  key(){ return 'pe_destruct|'+(this.G.genSig||''); }
+  save(){ const P=this.P(); if(P.destructKeep!==GE_DESTRUCT_KEEP[1]) return; try{ localStorage.setItem(this.key(),JSON.stringify(this.ops.slice(-200))); }catch(e){} }
+  load(){ try{ const v=JSON.parse(localStorage.getItem(this.key())||'[]'); return Array.isArray(v)?v.filter(o=>o&&isFinite(o.x)&&isFinite(o.z)&&isFinite(o.r)):[]; }catch(e){ return []; } }
+  restore(){ const G=this.G, s=this.snap, P=this.P(); try{ localStorage.removeItem(this.key()); }catch(e){} this.ops=[]; G.terrainClear=[]; if(G.balls) G.balls=G.balls.filter(b=>!b.debris); if(!s) return {restored:false,why:'nothing was changed'};
+    G.H.set(s.H); G.ID.set(s.ID); G.PL.set(s.PL); G.PL2.set(s.PL2); if(s.BIO&&G.BIO) G.BIO.set(s.BIO); (G.roads||[]).forEach((r,i)=>{ if(s.roads[i]&&s.roads[i].length===r.pts.length) r.pts.set?r.pts.set(s.roads[i]):s.roads[i].forEach((v,k)=>r.pts[k]=v); });
+    this.snap=null; G.composeT(P); G.dPl=true; G.dScatter=G.time+.1; if(G.roads&&G.roads.length) G.roadMesh(); if(typeof Rocks!=='undefined') Rocks.sig=''; G.terrainVer=(G.terrainVer||0)+1;
+    if(G.events) G.events.emit('terrainChanged',{x0:-G.S/2,z0:-G.S/2,x1:G.S/2,z1:G.S/2}); return {restored:true}; }
+  report(){ const s=this.stat; return {...s,avgMs:s.craters+s.digs?+(s.ms/(s.craters+s.digs)).toFixed(2):0,debris:(this.G.balls||[]).filter(b=>b.debris).length,kept:this.ops.length,terrainVer:this.G.terrainVer,holes:'not done: the ground is a height map, no openings'}; }
+  line(){ const s=this.stat, n=s.craters+s.digs; return n?`destructible ground: ${s.craters} craters, ${s.digs} digs · ${(s.ms/n).toFixed(1)} ms each (most ${s.maxMs} ms) · ${(this.G.balls||[]).filter(b=>b.debris).length} debris flying · ${this.ops.length} changes kept`:'destructible ground: no craters yet'; }
+}
+GameEngine.schema.Destructible={ destruct:{v:true,label:'Destructible terrain (craters, digging)'}, craterSize:[10,4,40,.5,'Crater radius (m)'], craterDepth:[.45,.05,1,.01,'Crater depth (\u00d7 radius)'],
+  craterRim:[.12,0,.4,.01,'Rim height (\u00d7 radius)'], craterGround:{v:'Dirt / mud',options:GE_CRATER_GROUND,label:'Ground left in a crater'}, digSize:[4,2,12,.5,'Dig radius (m)'], digDepth:[.6,.1,3,.05,'Dig depth (m)'],
+  destructDebris:{v:true,label:'Debris (thrown out, with physics)'}, debrisCount:[8,0,24,1,'Debris chunks per crater'], debrisForce:[1,0,3,.05,'Debris throw (\u00d7)'], debrisLife:[15,0,120,1,'Debris lasts (s, 0 = until replaced)'],
+  shotCraters:{v:false,label:'Shots blast small craters'}, destructKeep:{v:GE_DESTRUCT_KEEP[0],options:GE_DESTRUCT_KEEP,label:'When the world is built again'},
+  _note:'Explosions and digging change the land while playing: commands crater [r] and dig, GE.crater(x,z,r), GE.dig(x,z). Only the changed part of the land is refreshed. Keep changes saves the craters in this browser and makes them again when the same world is built.' };
+
+/* =====================================================================
+   Predator Engine · navigation (nav/ge_nav.js): class NavSystem (Nav). v180.
+   A walking map of the island for paths, built from the land and what stands on it, the way a person on foot would see it:
+     grid       one cell per height cell by default (Navigation: grid size 128, 256 or 512 a side). Each cell is one of
+                  walk     open ground; its cost grows with the slope (squared, up to the steepest walkable slope)
+                  road     a road (the road mask under a road mesh, or a painted road surface, material 20-23): cheaper than open ground, so paths keep to roads
+                  wade     shallow water (a stream, the swash): walkable, slower
+                  water    water deep enough to swim (more than 1.1 m, where the player starts to swim): blocked, or a costly swim (setting)
+                  steep    steeper than the walkable slope: blocked
+                  blocked  under something solid: a collidable rock (rock-smasher), a sea stack, a placed or floating object low enough to walk into,
+                           a trunk thick enough to fill the cell. Thinner trunks and bushes only add cost (you go round or push through).
+                  edge     the outer rim of the map
+     sources    heights and material ids (GameEngine.HW, .ID), still water (stillWaterAt), rocks (Rocks.list, the collidable ones), sea stacks (props),
+                and the spatial index's layers: 'object', 'trunk', 'bush' (Spatial.box), so anything filed there later counts too.
+     rebuilt    all of it when the world is made again or the nav settings, rocks, plants or objects change; only the box that changed when the height map
+                changes at run time: the 'terrainChanged' event (GameEngine.terrainChanged, the shared contract) and, as a safety net, a cheap check of the
+                height map in 16 x 16 tiles twice a second (brush edits, roads), so an edit anywhere rebuilds just its tiles.
+     paths      GameEngine.navPath(ax,az,bx,bz) -> {ok, points:[[x,y,z]...], length, cost, searched, ms}: A* over the grid, eight neighbours, no cutting
+                corners past a blocked cell, uphill climbing costs extra; an end on a blocked cell moves to the nearest open one; the path is pulled
+                straight where the line of sight is clear (setting). GameEngine.navCell(x,z) says what one spot is.
+     debug      setting "Navigation: draw on the ground": the walkable map (green open ground fading to orange with cost, blue water, red steep, purple
+                blocked, grey road, cyan wading), the last path (a yellow ribbon), or both; one translucent mesh over the land, one draw.
+   Commands: nav (stats), nav path ax az bx bz, nav walk bx bz (the player follows a path there; nav walk stop). Report line: Nav.line().
+   ===================================================================== */
+const GE_NAV_T={walk:0,road:1,wade:2,water:3,steep:4,blocked:5,edge:6}, GE_NAV_NAMES=Object.keys(GE_NAV_T);
+const GE_NAV_COL=[[60,200,80],[170,170,185],[80,220,235],[40,90,230],[230,50,40],[190,60,220],[30,30,30]];
+const GE_NAV_VS=`#version 300 es
+  precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec4 aC; uniform mat4 uVP; uniform vec3 uEye; uniform float uMode; ${GE_BEND} out vec3 vP; out vec4 vC;
+  void main(){ vec3 p=aP; vC=aC; if(uMode<.5){ float w=max(.7,length(aP-uEye)*.005); p.xz+=aC.xy*aC.z*w; vC=vec4(1.,.85-.45*aC.w,.1+.2*aC.w,.95); }   /* the path ribbon: as wide as a few pixels at any distance */
+    vP=p; gl_Position=uVP*vec4(geBend(p),1.); }`;
+const GE_NAV_FS=`#version 300 es
+  precision highp float; precision highp sampler2D; in vec3 vP; in vec4 vC; uniform sampler2D uMap; uniform vec4 uGrid; uniform float uMode; out vec4 o;
+  void main(){ if(uMode<.5){ o=vC; return; }   /* the path ribbon: its own colour */
+    vec2 uv=(vP.xz/uGrid.x+.5); vec4 c=texture(uMap,uv); vec2 f=fract(uv*uGrid.y), w=fwidth(uv*uGrid.y); float line=1.-min(1.,min(min(f.x,1.-f.x)/max(w.x,1e-4),min(f.y,1.-f.y)/max(w.y,1e-4)));
+    o=vec4(c.rgb*(1.-.35*line),c.a*uGrid.z); }`;
+class NavSystem extends PESystem { static key='nav'; static needs=['events','spatial'];
+  constructor(){ super('ai.nav',{label:'Navigation: walkable map and paths',file:'nav/ge_nav.js',groups:['Navigation']});
+    this.g=null; this.sig=''; this.tileSum=null; this.queue=[]; this.stat={}; this.last=null; this.walk=null; this.dbg={dirty:true}; this.nLocal=0; this.nFull=0; }
+  isOn(P){ return P.nav!==false; }
+  init(R){ this.R=R; this.G=R.engine; const N=this;
+    if(typeof GE_EVENTS!=='undefined'&&!GE_EVENTS.includes('terrainChanged')) GE_EVENTS.push('terrainChanged');   /* the destructible-terrain contract's event (it may come from another system) */
+    R.events.on('terrainChanged',e=>{ if(e&&isFinite(e.x0)) this.queue.push([e.x0,e.z0,e.x1,e.z1]); });
+    Predator.expose(this.G,this,{},{navPath:'path',navCell:'cell'});
+    Predator.step('ai.nav','navigation: build, local rebuilds, path following',(dt,t,P)=>this.update(dt,P),96);
+    Object.assign(GameEngine,{ passNav(X){ N.draw(this,X); } });
+    Predator.pass({fn:'passNav',sys:'ai.nav',label:'navigation debug overlay',reads:'P g geoOn VP U',makes:'',at:106.5});
+    R.commands.on('nav',(a,...r)=>this.command(a,r),'navigation: stats | nav path ax az bx bz | nav walk bx bz (the player follows the path) | nav walk stop | nav rebuild');
+    if(typeof GE!=='undefined') GE.nav=(a,...r)=>this.command(a,r); }
+  command(a,r=[]){ const n=r.map(Number);
+    if(a==='path'){ const p=this.path(n[0],n[1],n[2],n[3]); return {...p,points:p.points&&p.points.length>24?[...p.points.slice(0,12),'...',...p.points.slice(-12)]:p.points}; }
+    if(a==='walk'){ if(r[0]==='stop'){ this.walk=null; return 'stopped'; } const Y=this.G.ply; if(!Y||!Y.on) return {error:'no player: switch the camera to a player mode first'};
+      const p=this.path(Y.pos[0],Y.pos[2],n[0],n[1]); if(!p.ok) return p; this.walk={pts:p.points,i:1,t0:this.G.time||0}; return {walking:p.points.length,length:p.length}; }
+    if(a==='rebuild'){ this.sig=''; return 'rebuilding'; }
+    return this.report(); }
+  /* --- building -------------------------------------------------------------------------------------------------- */
+  signature(P){ const G=this.G, Rk=this.R.rocks, Pr=this.R.props, SP=this.R.spatial; const lay=n=>{ const l=SP.L.get(n); return l?l.built+':'+l.n:'-'; };
+    return [G.genN,G.S,P.navRes,P.navMaxSlope,P.navSlopeCost,P.navWater,P.navRoad,P.navClear,this.ref(Rk&&Rk.list),this.ref(this.G.veg&&this.G.veg.ch),Pr&&Pr.st&&Pr.st.rocks?Pr.st.rocks.length:'-',lay('object'),lay('trunk'),lay('bush')].join('|'); }
+  ref(o){ if(!o) return '-'; const M=this.refs||(this.refs=new WeakMap()); if(!M.has(o)) M.set(o,(this.refN=(this.refN||0)+1)); return M.get(o); }   /* a number per object: a new rock list or plant set changes the signature */
+  alloc(n){ const M=n*n; return {n,cs:this.G.S/n,type:new Uint8Array(M),cost:new Float32Array(M),hgt:new Float32Array(M),gnd:new Float32Array(M),
+      gS:new Float32Array(M),par:new Int32Array(M),stamp:new Uint32Array(M),closed:new Uint32Array(M),run:0,heap:new Int32Array(M+1),hf:new Float32Array(M+1)}; }
+  update(dt,P){ const G=this.G; if(P.nav===false||!G.HW||!G.hAt) return;
+    const sig=this.signature(P); if(sig!==this.sig){ this.sig=sig; this.buildAll(P); return; }
+    this.checkBand(); 
+    if(this.queue.length){ const t0=performance.now(); let k=0; while(this.queue.length&&performance.now()-t0<6){ const b=this.queue.shift(); this.rebuildBox(P,b[0],b[1],b[2],b[3]); k++; }
+      if(k){ this.nLocal+=k; this.stat.localMs=+(performance.now()-t0).toFixed(2); this.counts(); this.dbg.dirty=true; } }
+    if(this.walk) this.follow(P); }
+  buildAll(P){ const t0=performance.now(), n=Math.round(+P.navRes||256); if(!this.g||this.g.n!==n) this.g=this.alloc(n); else this.g.cs=this.G.S/n;
+    this.queue.length=0; this.rebuildBox(P,-1e9,-1e9,1e9,1e9); this.tileSum=new Float64Array(256); for(let b=0;b<16;b++) this.bandSums(b,this.tileSum); this.nFull++;
+    this.stat.buildMs=+(performance.now()-t0).toFixed(1); this.counts(); this.dbg.dirty=true; this.last=null; }
+  /* height and material checksums per 16 x 16 block of height cells: an edit that skipped the contract still rebuilds the blocks it touched.
+     One band of 16 blocks is checked each frame (4096 cells), so the whole map is looked at every 16 frames */
+  bandSums(b,out){ const H=this.G.HW, I=this.G.ID, N=GE_N; for(let t=0;t<16;t++) out[b*16+t]=0; for(let j=b*16;j<b*16+16;j++) for(let i=0;i<N;i++){ const c=j*N+i; out[b*16+(i>>4)]+=H[c]*(1+(c&7))+(I?I[c]*.37:0); } }
+  checkBand(){ if(!this.tileSum) return; const b=this.band=((this.band||0)+1)&15, s=this.tmpSum||(this.tmpSum=new Float64Array(256)), S=this.G.S, w=S/16; this.bandSums(b,s);
+    for(let t=b*16;t<b*16+16;t++) if(Math.abs(s[t]-this.tileSum[t])>1e-3){ const tx=t&15; this.queue.push([-S/2+tx*w,-S/2+b*w,-S/2+(tx+1)*w,-S/2+(b+1)*w]); this.tileSum[t]=s[t]; } }
+  /* every cell whose centre lies in the box (plus one cell, for the slopes): ground first, then what stands on it. Heights once per cell (straight from the
+     height map when the grid matches it), slopes from the neighbours */
+  rebuildBox(P,x0,z0,x1,z1){ const g=this.g, G=this.G, n=g.n, cs=g.cs, S=G.S, Hh=S/2, sea=!!G.baseWater, N=GE_N, HW=G.HW, same=n===N;
+    const i0=Math.max(0,Math.floor((x0+Hh)/cs)-1), i1=Math.min(n-1,Math.ceil((x1+Hh)/cs)+1), j0=Math.max(0,Math.floor((z0+Hh)/cs)-1), j1=Math.min(n-1,Math.ceil((z1+Hh)/cs)+1);
+    const maxS=Math.tan((P.navMaxSlope??38)*Math.PI/180), sW=P.navSlopeCost??3, road=P.navRoad??.6, swim=P.navWater==='Swim (costly)', ID=G.ID, WD=G.WD, OC=G.OC, RM=G.RM, gnd=g.gnd;
+    for(let j=Math.max(0,j0-1);j<=Math.min(n-1,j1+1);j++) for(let i=Math.max(0,i0-1);i<=Math.min(n-1,i1+1);i++) gnd[j*n+i]=same?HW[j*N+i]:G.hAt((i+.5)*cs-Hh,(j+.5)*cs-Hh);
+    for(let j=j0;j<=j1;j++) for(let i=i0;i<=i1;i++){ const c=j*n+i, x=(i+.5)*cs-Hh, z=(j+.5)*cs-Hh, h=gnd[c]; g.hgt[c]=h;
+      if(i===0||j===0||i===n-1||j===n-1){ g.type[c]=GE_NAV_T.edge; g.cost[c]=1e9; continue; }
+      const gx=(gnd[c+1]-gnd[c-1])/(2*cs), gz=(gnd[c+n]-gnd[c-n])/(2*cs), sl=Math.hypot(gx,gz), hc=same?j*N+i:G.cellAt(x,z);
+      let ws=sea&&OC&&OC[hc]?0:WD&&WD[hc*4]>.05?HW[hc]+WD[hc*4]:-1e9; if(sea&&h<0) ws=Math.max(ws,0); const dep=ws-h;   /* the still water level (stillWaterAt, inlined) */
+      if(dep>1.1){ g.type[c]=GE_NAV_T.water; g.cost[c]=swim?8:1e9; g.hgt[c]=ws; continue; }
+      if(sl>maxS){ g.type[c]=GE_NAV_T.steep; g.cost[c]=1e9; continue; }
+      const m=ID?ID[hc]:0, k=sl/maxS; let cost=1+sW*k*k, t=GE_NAV_T.walk;
+      if(dep>.05){ t=GE_NAV_T.wade; cost+=1.5+dep*2; g.hgt[c]=ws; } else if((m>=20&&m<=23)||(RM&&RM[hc])){ t=GE_NAV_T.road; cost*=road; }   /* a road: painted, or the road mask under a road mesh */
+      g.type[c]=t; g.cost[c]=cost; }
+    const tO=performance.now(); this.obstacles(P,i0,j0,i1,j1); this.stat.obstacleMs=+(performance.now()-tO).toFixed(1); }
+  /* what stands on the ground: blocks a cell (its centre within the thing's radius plus the walker's clearance) or adds cost */
+  obstacles(P,i0,j0,i1,j1){ const g=this.g, G=this.G, n=g.n, cs=g.cs, Hh=G.S/2, clr=P.navClear??.35, bx0=i0*cs-Hh, bx1=(i1+1)*cs-Hh, bz0=j0*cs-Hh, bz1=(j1+1)*cs-Hh;
+    const disk=(x,z,r,add)=>{ if(x+r+cs<bx0||x-r-cs>bx1||z+r+cs<bz0||z-r-cs>bz1) return;
+      const R=r+clr, a0=Math.max(i0,Math.floor((x-R+Hh)/cs)), a1=Math.min(i1,Math.floor((x+R+Hh)/cs)), b0=Math.max(j0,Math.floor((z-R+Hh)/cs)), b1=Math.min(j1,Math.floor((z+R+Hh)/cs)); let hit=false;
+      for(let b=b0;b<=b1;b++) for(let a=a0;a<=a1;a++){ const c=b*n+a, t=g.type[c]; if(t>=GE_NAV_T.water&&t!==GE_NAV_T.water) continue; const cx=(a+.5)*cs-Hh, cz=(b+.5)*cs-Hh;
+        if(Math.hypot(cx-x,cz-z)<R){ if(add>0) g.cost[c]+=add; else { g.type[c]=GE_NAV_T.blocked; g.cost[c]=1e9; } hit=true; } }
+      if(!hit){ const a=Math.floor((x+Hh)/cs), b=Math.floor((z+Hh)/cs); if(a>=i0&&a<=i1&&b>=j0&&b<=j1){ const c=b*n+a; if(g.type[c]<GE_NAV_T.water) g.cost[c]+=add>0?add:.8; } } };   /* smaller than a cell: you go round it inside the cell */
+    const Rk=this.R.rocks; if(Rk&&Rk.list) for(const r of Rk.list){ if(!r.collide) continue; const rad=r.size*.5; if(rad<.35) disk(r.x,r.z,rad,.4); else disk(r.x,r.z,rad,0); }
+    const Pr=this.R.props; if(Pr&&Pr.st&&Pr.st.rocks&&typeof GP_ROCKS!=='undefined') Pr.st.rocks.forEach((q,k)=>{ if(GP_ROCKS[k]) disk(q[0],q[1],GP_ROCKS[k][0],0); });
+    const SP=this.R.spatial, mn=[bx0-8,-1e6,bz0-8], mx=[bx1+8,1e6,bz1+8];
+    const lay=(name,fn)=>{ const L=SP.L.get(name); if(!L||!L.n||!L.tree) return; if(L.ids.length<L.n) L.ids=new Int32Array(L.n); const k=SP.box(name,mn,mx,L.ids); for(let q=0;q<k;q++) fn(L.ids[q],L); };
+    lay('trunk',(id,L)=>{ const I=L.items, o=id*4; disk(I[o],I[o+1],I[o+2],I[o+2]>cs*.35?0:.8); });
+    lay('bush',(id,L)=>{ const I=L.items, o=id*4; disk(I[o],I[o+1],I[o+2]*.7,.9); });
+    lay('object',(id,L)=>{ const B=L.B, o=id*6, x=(B[o]+B[o+3])/2, z=(B[o+2]+B[o+5])/2, r=Math.min(B[o+3]-B[o],B[o+5]-B[o+2])/2, gy=G.hAt(x,z);
+      if(B[o+1]<gy+1.8&&B[o+4]>gy-.5&&r<60) disk(x,z,r,0); }); }   /* only what you would walk into: its bottom below head height */
+  counts(){ const g=this.g, c=new Array(7).fill(0); for(let q=0;q<g.type.length;q++) c[g.type[q]]++; const M=g.type.length, pc=v=>+(100*v/M).toFixed(1);
+    Object.assign(this.stat,{grid:g.n,cell:+g.cs.toFixed(2),walkPct:pc(c[0]+c[1]+c[2]),roadPct:pc(c[1]),wadePct:pc(c[2]),waterPct:pc(c[3]),steepPct:pc(c[4]),blockedPct:pc(c[5]),cells:c}); }
+  /* --- queries ------------------------------------------------------------------------------------------------------ */
+  idx(x,z){ const g=this.g, Hh=this.G.S/2, n=g.n; return clamp(Math.floor((z+Hh)/g.cs),0,n-1)*n+clamp(Math.floor((x+Hh)/g.cs),0,n-1); }
+  ok(c){ return this.g.cost[c]<1e8; }
+  cell(x,z){ if(!this.g) return null; const c=this.idx(x,z); return {type:GE_NAV_NAMES[this.g.type[c]],cost:+this.g.cost[c].toFixed(2),walkable:this.ok(c),i:c%this.g.n,j:(c/this.g.n)|0}; }
+  nearest(c,R=14){ if(this.ok(c)) return c; const g=this.g, n=g.n, ci=c%n, cj=(c-ci)/n; for(let r=1;r<=R;r++){ let best=-1, bd=1e9;
+      for(let b=-r;b<=r;b++) for(let a=-r;a<=r;a++){ if(Math.max(Math.abs(a),Math.abs(b))!==r) continue; const i=ci+a, j=cj+b; if(i<0||j<0||i>=n||j>=n) continue; const q=j*n+i; if(this.ok(q)){ const d=a*a+b*b; if(d<bd){ bd=d; best=q; } } }
+      if(best>=0) return best; } return -1; }
+  path(ax,az,bx,bz){ const t0=performance.now(), P=typeof state!=='undefined'&&state.game_engine?state.game_engine.fx:{};
+    if(!this.g) return {ok:false,error:'the navigation map is not built yet'}; const g=this.g, n=g.n, cs=g.cs, Hh=this.G.S/2;
+    const s=this.nearest(this.idx(ax,az)), e=this.nearest(this.idx(bx,bz)); if(s<0||e<0) return this.keep({ok:false,error:'no open ground near '+(s<0?'the start':'the end'),ms:+(performance.now()-t0).toFixed(2)});
+    const run=++g.run, H=g.heap, F=g.hf, gS=g.gS, par=g.par, st=g.stamp, cl=g.closed, cost=g.cost, hg=g.hgt, ei=e%n, ej=(e-ei)/n, climb=(P.navClimb??.6)/cs, wH=P.navHeur??1;
+    const minC=Math.min(1,P.navRoad??.6)*.999; const hfn=q=>{ const i=q%n, j=(q-i)/n, dx=Math.abs(i-ei), dz=Math.abs(j-ej); return (Math.max(dx,dz)+.41421*Math.min(dx,dz))*minC*wH; };
+    let hn=0; const push=(q,f)=>{ let k=++hn; while(k>1){ const p=k>>1; if(F[p]<=f) break; H[k]=H[p]; F[k]=F[p]; k=p; } H[k]=q; F[k]=f; };
+    const pop=()=>{ const top=H[1], q=H[hn], f=F[hn]; hn--; let k=1; for(;;){ let c=k*2; if(c>hn) break; if(c<hn&&F[c+1]<F[c]) c++; if(F[c]>=f) break; H[k]=H[c]; F[k]=F[c]; k=c; } H[k]=q; F[k]=f; return top; };
+    gS[s]=0; par[s]=-1; st[s]=run; push(s,hfn(s)); let searched=0, found=false; const DX=[1,-1,0,0,1,1,-1,-1], DZ=[0,0,1,-1,1,-1,1,-1];
+    while(hn>0){ const q=pop(); if(cl[q]===run) continue; cl[q]=run; searched++; if(q===e){ found=true; break; } const qi=q%n, qj=(q-qi)/n;
+      for(let d=0;d<8;d++){ const i=qi+DX[d], j=qj+DZ[d]; if(i<0||j<0||i>=n||j>=n) continue; const r=j*n+i; if(cl[r]===run||cost[r]>=1e8) continue;
+        if(d>=4&&(cost[qj*n+i]>=1e8||cost[j*n+qi]>=1e8)) continue;   /* no cutting a blocked corner */
+        const L=d>=4?1.41421:1, up=Math.max(0,hg[r]-hg[q]), w=gS[q]+L*(cost[q]+cost[r])*.5+up*climb;
+        if(st[r]!==run||w<gS[r]){ st[r]=run; gS[r]=w; par[r]=q; push(r,w+hfn(r)); } } }
+    if(!found) return this.keep({ok:false,error:'no way through (water, steep ground or blocked)',searched,ms:+(performance.now()-t0).toFixed(2)});
+    let cells=[]; for(let q=e;q>=0;q=par[q]) cells.push(q); cells.reverse(); const raw=cells.length;
+    if(P.navSmooth!==false) cells=this.pull(cells);
+    const pts=cells.map((q,k)=>{ let x=(q%n+.5)*cs-Hh, z=(((q/n)|0)+.5)*cs-Hh; if(k===0){ x=ax; z=az; } if(k===cells.length-1&&q===this.idx(bx,bz)){ x=bx; z=bz; } return [+x.toFixed(2),+this.G.hAt(x,z).toFixed(2),+z.toFixed(2)]; });
+    if(s!==this.idx(ax,az)) pts[0]=[(s%n+.5)*cs-Hh,hg[s],((s/n)|0)*cs+cs*.5-Hh].map(v=>+v.toFixed(2));
+    let len=0; for(let k=1;k<pts.length;k++) len+=Math.hypot(pts[k][0]-pts[k-1][0],pts[k][2]-pts[k-1][2]);
+    return this.keep({ok:true,points:pts,length:+len.toFixed(1),cost:+gS[e].toFixed(1),rawCells:raw,searched,ms:+(performance.now()-t0).toFixed(2)}); }
+  keep(r){ this.last=r; this.stat.lastPath=r.ok?`${Math.round(r.length)} m, ${r.points.length} points, ${r.searched} cells searched in ${r.ms} ms`:r.error; this.dbg.pathDirty=true; return r; }
+  /* string pulling: drop a corner when the straight line from the last kept point to the next one only crosses open cells no dearer than the way it replaces */
+  pull(cells){ const g=this.g, n=g.n, out=[cells[0]]; let a=0;
+    const clear=(p,q)=>{ const pi=p%n, pj=(p-pi)/n, qi=q%n, qj=(q-qi)/n, steps=Math.max(Math.abs(qi-pi),Math.abs(qj-pj))*2; let worst=0;
+      for(let s=1;s<steps;s++){ const t=s/steps, i=Math.round(pi+(qi-pi)*t), j=Math.round(pj+(qj-pj)*t), c=j*n+i; if(g.cost[c]>=1e8) return false; worst=Math.max(worst,g.cost[c]); }
+      return worst<=Math.max(g.cost[p],g.cost[q])*1.6+.5; };
+    for(let k=2;k<cells.length;k++) if(!clear(cells[a],cells[k])){ out.push(cells[k-1]); a=k-1; }
+    out.push(cells[cells.length-1]); return out; }
+  /* nav walk: the player is steered along the path (the stick forward, turned to the next point) */
+  follow(P){ const W=this.walk, Y=this.G.ply; if(!Y||!Y.on){ this.walk=null; return; } const p=W.pts[W.i]; if(!p){ Y.stick=[0,0]; this.walk=null; return; }
+    const dx=p[0]-Y.pos[0], dz=p[2]-Y.pos[2], d=Math.hypot(dx,dz); if(d<1.2){ W.i++; if(W.i>=W.pts.length){ Y.stick=[0,0]; this.walk=null; } return; }
+    Y.yaw=Math.atan2(-dx,-dz); Y.stick=[0,1]; if((this.G.time||0)-W.t0>600){ Y.stick=[0,0]; this.walk=null; } }
+  /* --- debug overlay ------------------------------------------------------------------------------------------------- */
+  mapTex(){ const g=this.g, n=g.n, D=this.dbg, px=new Uint8Array(n*n*4);
+    for(let c=0;c<n*n;c++){ const t=g.type[c]; let col=GE_NAV_COL[t], a=150; if(t===GE_NAV_T.walk){ const k=clamp((g.cost[c]-1)/3,0,1); col=[60+170*k,200-80*k,80-50*k]; a=110+80*k; } if(t===GE_NAV_T.edge) a=60;
+      px[c*4]=col[0]; px[c*4+1]=col[1]; px[c*4+2]=col[2]; px[c*4+3]=a; }
+    if(!D.tex||D.texN!==n){ if(D.tex) gl.deleteTexture(D.tex); D.tex=gl.createTexture(); D.texN=n; gl.bindTexture(gl.TEXTURE_2D,D.tex); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,n,n,0,gl.RGBA,gl.UNSIGNED_BYTE,px);
+      for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.NEAREST],[gl.TEXTURE_MAG_FILTER,gl.NEAREST],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D,k,v); }
+    else { gl.bindTexture(gl.TEXTURE_2D,D.tex); gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,n,n,gl.RGBA,gl.UNSIGNED_BYTE,px); } }
+  vao(D,key,pos,col,idx){ if(D[key]) gl.deleteVertexArray(D[key].vao); const vao=gl.createVertexArray(); gl.bindVertexArray(vao);
+    const add=(d,loc,k)=>{ const b=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,b); gl.bufferData(gl.ARRAY_BUFFER,d,gl.STATIC_DRAW); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,k,gl.FLOAT,false,0,0); };
+    add(pos,0,3); if(col) add(col,1,4); else { gl.disableVertexAttribArray(1); gl.vertexAttrib4f(1,1,1,1,1); } const ib=gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,idx,gl.STATIC_DRAW);
+    gl.bindVertexArray(quadVAO); D[key]={vao,n:idx.length}; }
+  /* the map mesh: (M+1)^2 corners over the land, lifted a little over the ground or the water surface */
+  mapMesh(){ const G=this.G, M=Math.min(this.g.n,256), S=G.S, Hh=S/2, D=this.dbg, pos=new Float32Array((M+1)*(M+1)*3), idx=new Uint32Array(M*M*6), sea=!!G.baseWater;
+    for(let j=0;j<=M;j++) for(let i=0;i<=M;i++){ const x=-Hh+i*S/M, z=-Hh+j*S/M, h=G.hAt(x,z), w=G.stillWaterAt?G.stillWaterAt(x,z):-1e9, y=Math.max(h,w,sea?0:-1e9)+.3, o=(j*(M+1)+i)*3; pos[o]=x; pos[o+1]=y; pos[o+2]=z; }
+    let k=0; for(let j=0;j<M;j++) for(let i=0;i<M;i++){ const a=j*(M+1)+i, b=a+1, c=a+M+1, d=c+1; idx.set([a,c,b,b,c,d],k); k+=6; } this.vao(D,'map',pos,null,idx); }
+  pathMesh(){ const D=this.dbg, L=this.last, G=this.G; if(!L||!L.ok){ if(D.path){ gl.deleteVertexArray(D.path.vao); D.path=null; } return; }
+    const pts=[]; for(let k=0;k<L.points.length-1;k++){ const a=L.points[k], b=L.points[k+1], d=Math.hypot(b[0]-a[0],b[2]-a[2]), m=Math.max(1,Math.ceil(d/2)); for(let s=0;s<m;s++){ const t=s/m; pts.push([a[0]+(b[0]-a[0])*t,a[2]+(b[2]-a[2])*t]); } }
+    const e=L.points[L.points.length-1]; pts.push([e[0],e[2]]); const pos=[], col=[], idx=[], sea=!!G.baseWater;
+    pts.forEach((p,k)=>{ const q=pts[Math.min(k+1,pts.length-1)], o=pts[Math.max(k-1,0)], dx=q[0]-o[0], dz=q[1]-o[1], l=Math.hypot(dx,dz)||1, nx=-dz/l, nz=dx/l, ws=G.stillWaterAt?G.stillWaterAt(p[0],p[1]):-1e9;
+      const y=Math.max(G.hAt(p[0],p[1]),ws,sea?0:-1e9)+.45, f=k/(pts.length-1); pos.push(p[0],y,p[1],p[0],y,p[1]); col.push(nx,nz,1,f,nx,nz,-1,f);   /* both edges at the centre line: the vertex shader spreads them by the distance */
+      if(k<pts.length-1){ const a=k*2; idx.push(a,a+1,a+2,a+1,a+3,a+2); } });
+    this.vao(D,'path',new Float32Array(pos),new Float32Array(col),new Uint32Array(idx)); }
+  draw(G,X){ const {P,g,geoOn,VP,U}=X, mode=P.navOverlay||'Off'; if(mode==='Off'||!geoOn||!g||!this.g||P.nav===false) return; const D=this.dbg, showMap=/map/i.test(mode), showPath=/path/i.test(mode);
+    if(!D.prog) D.prog=geProgram(GE_NAV_FS,GE_NAV_VS);
+    if(showMap&&(D.dirty||!D.map)){ this.mapTex(); this.mapMesh(); D.dirty=false; }
+    if(showPath&&(D.pathDirty||D.pathFor!==this.last)){ this.pathMesh(); D.pathDirty=false; D.pathFor=this.last; }
+    target(g); gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA); gl.colorMask(true,true,true,false);
+    gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-2,-8);
+    const base={uVP:VP,uEye:G.eye||[0,0,0],uBendR:U&&U.uBendR!==undefined?U.uBendR:(G.bendR||0)};
+    if(showMap&&D.map){ geUse(D.prog,{...base,uMap:{tex:D.tex},uGrid:[G.S,this.g.n,P.navAlpha??.8,0],uMode:1}); gl.bindVertexArray(D.map.vao); gl.drawElements(gl.TRIANGLES,D.map.n,gl.UNSIGNED_INT,0); }
+    if(showPath&&D.path){ gl.disable(gl.DEPTH_TEST); geUse(D.prog,{...base,uMode:0}); gl.bindVertexArray(D.path.vao); gl.drawElements(gl.TRIANGLES,D.path.n,gl.UNSIGNED_INT,0); }   /* the path shows through hills */
+    gl.bindVertexArray(quadVAO); gl.disable(gl.POLYGON_OFFSET_FILL); gl.colorMask(true,true,true,true); gl.disable(gl.BLEND); gl.depthMask(true); gl.enable(gl.DEPTH_TEST); if(G.pm) G.pm('navigation overlay'); }
+  report(){ return {...this.stat,fullBuilds:this.nFull,localRebuilds:this.nLocal,walking:!!this.walk,contract:typeof GameEngine.terrainChanged==='function'?'GameEngine.terrainChanged (event terrainChanged)':'not in this build: the tile check catches edits'}; }
+  line(){ const s=this.stat; return s.grid?`nav: ${s.grid}x${s.grid} grid (${s.cell} m cells) · walkable ${s.walkPct}% (road ${s.roadPct}%, wading ${s.wadePct}%) · water ${s.waterPct}% · steep ${s.steepPct}% · blocked ${s.blockedPct}% · built in ${s.buildMs} ms · ${this.nLocal} local rebuilds${s.localMs!=null?' (last '+s.localMs+' ms)':''} · last path: ${s.lastPath||'none'}`:'nav: not built yet'; }
+}
+GameEngine.schema.Navigation={ nav:{v:true,label:'Navigation map (paths for AI and nav walk)'}, navRes:{v:'256',options:['128','256','512'],label:'Navigation: grid size (cells a side)'},
+  navMaxSlope:[38,10,70,1,'Navigation: steepest walkable slope (\u00b0)'], navSlopeCost:[3,0,10,.1,'Navigation: slope cost (\u00d7)'], navClimb:[.6,0,4,.05,'Navigation: uphill cost per metre climbed'],
+  navRoad:[.6,.2,1,.05,'Navigation: road cost (\u00d7; lower keeps paths on roads)'], navWater:{v:'Blocked',options:['Blocked','Swim (costly)'],label:'Navigation: deep water'},
+  navClear:[.35,0,2,.05,'Navigation: clearance round obstacles (m)'], navSmooth:{v:true,label:'Navigation: pull paths straight where the way is clear'}, navHeur:[1,1,3,.05,'Navigation: search greed (1 = shortest path, more = faster search)'],
+  navOverlay:{v:'Off',options:['Off','Walkable map','Path','Map and path'],label:'Navigation: draw on the ground (debug)'}, navAlpha:[.8,.1,1,.05,'Navigation: overlay opacity'],
+  _note:'A walking map built from heights, slopes, water, rocks, plants and objects; rebuilt locally when the land changes. GameEngine.navPath(ax,az,bx,bz) finds a path (A*); command: nav.' };
+
+/* =====================================================================
+   Predator Engine · lighting · horizon-map shadows for the far land (lighting/ge_horizon.js): class HorizonShadowSystem (Horizon).
+   What it does: once per world it walks the height map from every texel in 8 directions and keeps, for each, how high the land rises against the sky
+   in that direction (the horizon's elevation angle). The angles go in one small texture (512 x 256 RGBA8: directions 0-3 in the left half, 4-7 in the right).
+   Lit shaders (geShadow in core/core_shaders.js) then shade a point by asking: is the sun lower than the horizon in the sun's direction? Between two of the
+   8 directions the angle is interpolated, and the edge is soft (setting). Only the land casts these shadows (no trees or objects), so they are used far away:
+     Off                  as before: nothing beyond the last shadow cascade (default: today's look)
+     Beyond cascades      the cascades as before, and the horizon map beyond the last one (far mountains shade the far valleys at sunset)
+     Replace far cascade  the farthest cascade is not drawn (one shadow pass fewer) and the horizon map takes over from where it began
+   Rebaked when the land changes: on the 'terrainChanged' event (only the texels whose rays cross the changed box), or when a full checksum of the height
+   map changes (a new world, or an edit made without the event), once the edit has settled. The bake is spread over frames (a few ms each). Command horizon; GE.horizon(); a line in the Report.
+   ===================================================================== */
+const GE_HZ_MODES=['Off','Beyond cascades','Replace far cascade'];
+const GE_HZ_DIRS=8;
+function geHzP(){ return typeof state!=='undefined'&&state.game_engine&&state.game_engine.fx||{}; }
+class HorizonShadowSystem extends PESystem { static key='horizon'; static needs=[];
+  constructor(){ super('lighting.horizon',{label:'Horizon-map shadows: far land shading from a baked horizon map',file:'lighting/ge_horizon.js',groups:['Horizon shadows']});
+    this.tex=null; this.data=null; this.sig=''; this.sum=null; this.pend=null; this.settle=0; this.job=null; this.stat={bakes:0,ms:0,texels:0,partial:0}; this.frame=0; }
+  isOn(P){ return P.hzShadow&&P.hzShadow!=='Off'; }
+  init(R){ this.R=R; const G=this.G=R.engine, S=this;
+    Predator.step('lighting.horizon','horizon map: bake when the land changes',function(dt,t,P){ S.upkeep(P,dt); },905);
+    Predator.flag('lighting.horizon',(U,X)=>S.active(X&&X.P||geHzP(),X)?'HZSH':'');
+    Predator.uniforms('lighting.horizon',2,X=>S.uniforms(X));
+    if(typeof GE_EVENTS!=='undefined'&&!GE_EVENTS.includes('terrainChanged')) GE_EVENTS.push('terrainChanged');   /* the destructible-terrain contract; known, so no warning */
+    if(G.events&&typeof G.events.on==='function') G.events.on('terrainChanged',e=>{ const d=e&&e.data||e||{}; S.dirty(d.x0,d.z0,d.x1,d.z1); });
+    R.commands.on('horizon',()=>this.report(),'horizon-map shadows: mode, bakes, bake time'); GE.horizon=()=>this.report(); }
+  mode(P){ const m=P&&P.hzShadow; return GE_HZ_MODES.indexOf(m)>0?m:'Off'; }
+  /* how many sun cascades are really drawn (the far one is left out in Replace mode, when there are two or more) */
+  drawn(P,NC){ return this.mode(P)==='Replace far cascade'&&NC>=2?NC-1:NC; }
+  active(P,X){ if(!P||this.mode(P)==='Off'||!this.tex) return false; const NC=X&&X.NC!=null?X.NC:Math.round(P.cascades||0); return NC>0; }
+  uniforms(X){ const P=X.P; if(!this.active(P,X)) return null; const soft=(P.hzSoft??1.5)*Math.PI/180;
+    return {uHzT:{tex:this.tex},uHzP:[this.G.S,soft,P.hzFade??.2,P.hzStrength??1]}; }
+  /* a full checksum of the heights (every 30 frames; ~0.1 ms) */
+  checksum(H){ let s=0, s2=0; for(let i=0;i<H.length;i+=1){ s+=H[i]; s2+=H[i]*((i&255)+1); } return s.toFixed(3)+':'+s2.toFixed(2); }
+  upkeep(P,dt){ const G=this.G, H=G.HW; if(!H||this.mode(P)==='Off'&&!this.tex&&!this.job) return; const now=performance.now(), fr=this.lastT?Math.min(now-this.lastT,400):16; this.lastT=now;
+    const budget=Math.max(P.hzBudget??6,fr*.25);   /* at least a quarter of a slow frame (wall clock), so a slow device still finishes in a few dozen frames */
+    if(this.job){ this.bake(null,budget); return; }   /* a bake in progress: a few milliseconds of it each frame */
+    if(!this.tex){ this.sum=this.checksum(H); this.sig=G.S+'|'+H.length; this.bake(null,budget); return; }
+    if(++this.frame%30===0){ const s=this.checksum(H), sg=G.S+'|'+H.length; if(sg!==this.sig||s!==this.sum&&!this.pend){ this.sum=s; this.sig=sg; this.pend='all'; this.settle=performance.now()+500; } }
+    if(this.pend&&performance.now()>=this.settle){ const b=this.pend; this.pend=null; this.sum=this.checksum(H); this.bake(b==='all'?null:b,budget); } }
+  /* the land changed inside a world box: queue a partial bake (boxes merge until it runs) */
+  dirty(x0,z0,x1,z1){ if(![x0,z0,x1,z1].every(Number.isFinite)){ this.pend='all'; this.settle=performance.now()+250; return; }
+    const b=[Math.min(x0,x1),Math.min(z0,z1),Math.max(x0,x1),Math.max(z0,z1)];
+    if(this.pend==='all'); else if(this.pend) this.pend=[Math.min(this.pend[0],b[0]),Math.min(this.pend[1],b[1]),Math.max(this.pend[2],b[2]),Math.max(this.pend[3],b[3])]; else this.pend=b;
+    this.settle=performance.now()+250; }   /* wall-clock wait (the step's dt can be 0 while the world is paused) */
+  /* bake: for each texel and direction, the steepest rise of the land along the ray (texel steps 1..8, then growing by 12% to 1.5 map widths;
+     a ray stops once even the map's highest point could no longer rise above what it found).
+     Stored as sqrt(angle / 90 degrees) so low suns (sunset) get the finest steps. box = null bakes everything; a world box re-marches only the rays that cross it.
+     Spread over frames: each call works for at most budget ms (setting hzBudget) a row at a time; the texture is uploaded once the bake is finished. */
+  bake(box,budget=1e9){ const G=this.G, H=G.HW, N=GE_N, S=G.S, ts=S/N, t0=performance.now(); if(!H) return true;
+    if(!this.data) this.data=new Uint8Array(N*2*N*4);
+    let J=this.job; if(!J){ let hmax=-1e9; for(let q=0;q<H.length;q++) if(H[q]>hmax) hmax=H[q];
+      const steps=[]; for(let t=1;t<=8;t++) steps.push(t); for(let t=8*1.12;t<N*1.5;t*=1.12) steps.push(t);
+      let bx=null; if(box){ const m=2; bx=[(box[0]/S+.5)*N-.5-m,(box[1]/S+.5)*N-.5-m,(box[2]/S+.5)*N-.5+m,(box[3]/S+.5)*N-.5+m]; }
+      J=this.job={bx,hmax,steps,row:0,cnt:0,rj0:N,rj1:-1,ms:0,frames:0}; }
+    const D=this.data, steps=J.steps, bx=J.bx, hmax=J.hmax, Lr=N*1.5;
+    const hAt=(u,v)=>{ const i=Math.floor(u), j=Math.floor(v), fx=u-i, fy=v-j, a=H[j*N+i], b=H[j*N+i+1], c=H[(j+1)*N+i], d=H[(j+1)*N+i+1]; return a+(b-a)*fx+(c-a)*fy+(a-b-c+d)*fx*fy; };
+    for(;J.row<GE_HZ_DIRS*N;J.row++){ if(performance.now()-t0>budget) break; const k=Math.floor(J.row/N), j=J.row%N, a=k*2*Math.PI/GE_HZ_DIRS, du=Math.cos(a), dv=Math.sin(a), half=k>>2, ch=k&3;
+      for(let i=0;i<N;i++){
+        if(bx){ /* does the ray from (i,j) along (du,dv), length Lr, cross the box? (slab test) */
+          let t0b=0, t1b=Lr; if(Math.abs(du)<1e-6){ if(i<bx[0]||i>bx[2]) continue; } else { let p=(bx[0]-i)/du, q=(bx[2]-i)/du; if(p>q){ const s=p; p=q; q=s; } t0b=Math.max(t0b,p); t1b=Math.min(t1b,q); }
+          if(Math.abs(dv)<1e-6){ if(j<bx[1]||j>bx[3]) continue; } else { let p=(bx[1]-j)/dv, q=(bx[3]-j)/dv; if(p>q){ const s=p; p=q; q=s; } t0b=Math.max(t0b,p); t1b=Math.min(t1b,q); }
+          if(t0b>t1b) continue; if(j<J.rj0) J.rj0=j; if(j>J.rj1) J.rj1=j; }
+        const h0=H[j*N+i], up=hmax-h0; let best=0;
+        for(let s=0;s<steps.length;s++){ const t=steps[s]*ts; if(up<=best*t) break;   /* even the highest point of the map this far away would not rise above the horizon found */
+          const u=i+du*steps[s], v=j+dv*steps[s]; if(u<0||v<0||u>N-1.001||v>N-1.001) break; const tn=(hAt(u,v)-h0)/t; if(tn>best) best=tn; }
+        const ang=Math.atan(best)/(Math.PI/2); D[(j*N*2+half*N+i)*4+ch]=Math.round(Math.sqrt(ang)*255); J.cnt++; } }
+    J.ms+=performance.now()-t0; J.frames++; if(J.row<GE_HZ_DIRS*N) return false;
+    if(!this.tex){ this.tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,this.tex); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,N*2,N,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+      for(const [k,v] of [['TEXTURE_MIN_FILTER',gl.LINEAR],['TEXTURE_MAG_FILTER',gl.LINEAR],['TEXTURE_WRAP_S',gl.CLAMP_TO_EDGE],['TEXTURE_WRAP_T',gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D,gl[k],v); }
+    gl.bindTexture(gl.TEXTURE_2D,this.tex); gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+    if(!bx) gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,N*2,N,gl.RGBA,gl.UNSIGNED_BYTE,D);
+    else if(J.rj1>=0){ /* only the rows that changed (both halves) */ const rows=D.subarray(J.rj0*N*2*4,(J.rj1+1)*N*2*4); gl.texSubImage2D(gl.TEXTURE_2D,0,0,J.rj0,N*2,J.rj1-J.rj0+1,gl.RGBA,gl.UNSIGNED_BYTE,rows); }
+    gl.bindTexture(gl.TEXTURE_2D,null); this.job=null;
+    this.stat={bakes:this.stat.bakes+1,ms:Math.round(J.ms*10)/10,frames:J.frames,texels:J.cnt,partial:bx?this.stat.partial+1:this.stat.partial,last:bx?'partial':'full'}; return true; }
+  /* the horizon angle (degrees) the bake found at a world point, toward the sun's azimuth (for tests): CPU copy of the shader's lookup */
+  angleAt(x,z,az){ const N=GE_N, S=this.G.S, D=this.data; if(!D) return null; const i=Math.max(0,Math.min(N-1,Math.round((x/S+.5)*N-.5))), j=Math.max(0,Math.min(N-1,Math.round((z/S+.5)*N-.5)));
+    const f=((az/(2*Math.PI))%1+1)%1*GE_HZ_DIRS, k0=Math.floor(f)%GE_HZ_DIRS, k1=(k0+1)%GE_HZ_DIRS, w=f-Math.floor(f), g=k=>{ const v=D[(j*N*2+(k>>2)*N+i)*4+(k&3)]/255; return v*v*90; };
+    return g(k0)*(1-w)+g(k1)*w; }
+  report(){ const P=geHzP(); return {mode:this.mode(P),dirs:GE_HZ_DIRS,size:GE_N*2+'x'+GE_N+' RGBA8',...this.stat,soft:P.hzSoft,fade:P.hzFade,strength:P.hzStrength}; }
+  line(){ const P=geHzP(), s=this.stat; return `horizon shadows: ${this.mode(P)} · ${GE_HZ_DIRS} directions in ${GE_N*2}x${GE_N} RGBA8 · ${s.bakes} bakes (${s.partial} partial), last ${s.last||'-'}: ${s.ms} ms of work over ${s.frames||0} frames`; }
+}
+GameEngine.schema['Horizon shadows']={ hzShadow:{v:'Off',options:GE_HZ_MODES,label:'Far land shadows from a baked horizon map (Replace far cascade: one shadow pass fewer)'},
+  hzSoft:[1.5,.1,6,.1,'Horizon shadow: soft edge (degrees)'], hzFade:[.2,0,.6,.01,'Horizon shadow: blend-in over the last cascade (fraction of its depth)'], hzStrength:[1,0,1,.05,'Horizon shadow: strength'], hzBudget:[6,1,50,1,'Horizon map bake: milliseconds of work per frame (spread over frames, no hitch)'],
+  _note:'For each texel of the height map, how high the land rises toward the sky in 8 directions, baked once per world (and again where the land changes). The sun is hidden when it is lower than that horizon. Only the land casts these shadows.' };
 
 /* Predator Engine · water · the sea's height for physics: seaWave(x,z) and the read-back patch round the player (seaProbe). Moved out of props/ge_props.js in v113. */
 Predator.part('water',{fields:["wvG"],methods:{
@@ -4607,7 +6646,7 @@ Predator.forward('decals',{prTick:'tick',prU:'uniforms',prGround:'ground',prFree
    - Variety comes from a small set of generated variants (a few trees per type, not a new tree per tree), each variant instanced.
    - Static geometry of one kind is merged into one buffer (roads); grids are drawn as runs (terrain and water buckets).
    - A new feature that draws one call per object does not ship: give it an instance buffer first. */
-const GP_R=.34, GP_HALF=.48, GP_MAX=20, GP_H=1/60;
+const GP_R=.34, GP_HALF=.48, GP_MAX=20, GP_H=1/60, GP_DEBRIS_MAX=24;   /* debris from craters (terrain/destruct.js) rides with the shots, counted apart: shots never push it out, nor it them */
 const GP_COL=[[.95,.35,.12],[.15,.55,.95],[.95,.8,.15],[.3,.8,.35],[.75,.3,.85],[.92,.92,.95]];
 const P_orbOn=G=>{ const P=typeof state!=='undefined'&&state.game_engine?state.game_engine.fx:null; return !!(P&&P.orbFx&&P.orbFx!==GE_ORBFX_OFF); };
 const GP_MATS=[4,18,25,14,17,15];   /* materials for the objects, by terrain layer id: rock, volcanic, shore rock, desert, scree, ice */
@@ -4718,7 +6757,7 @@ Predator.part('player',{fields:["_md", "balls", "camUp", "gIdx", "obSig", "ply",
     const out=RP.motorPostStep(ms,C,d,{x:p[0]-x0,y:p[1]-y0,z:p[2]-z0},cfg,dt); p[0]=x0+out.x+pre.carry.x; p[1]=y0+out.y+pre.carry.y; p[2]=z0+out.z+pre.carry.z; this.G.playCollide(p,null);
     const lim=this.G.S*.75; p[0]=clamp(p[0],-lim,lim); p[2]=clamp(p[2],-lim,lim); Y.vel[0]=(p[0]-x0)/dt; Y.vel[1]=(p[1]-y0)/dt; Y.vel[2]=(p[2]-z0)/dt; if(p[1]<-120) this.G.playRespawn();
     Y.shootT-=dt; if((Y.fire||K.has('KeyF')||K.has('KeyE'))&&Y.shootT<=0){ this.G.playShoot(P); Y.shootT=.22; } },
-  playUpdate(dt,P){ const Y=this.G.playInit(); this.G.playSync(P); const sig=(P.floaters?1:0)+'|'+this.G.genN+'|'+(this.G.bendR||0); if(sig!==this.obSig&&this.G.HW){ this.obSig=sig; this.G.objBuild(P); }
+  playUpdate(dt,P){ const Y=this.G.playInit(); this.G.playSync(P); const sig=(P.floaters?1:0)+'|'+this.G.genN+'|'+(this.G.bendR||0)+'|'+P.objFloatingStatic+P.objFloatingCollide+P.objFloatingShadow;   /* v180: the object-flag settings rebuild them too */ if(sig!==this.obSig&&this.G.HW){ this.obSig=sig; this.G.objBuild(P); }
     if(Y.fly) this.G.flyStep(dt,P);
     Y.acc=Math.min(Y.acc+dt,4*GP_H); while(Y.acc>=GP_H){ Y.acc-=GP_H; this.G.objUpdate((this.ptime=(this.ptime||0)+GP_H)); if(Y.on) this.G.playStep(P,GP_H); this.G.ballsStep(P,GP_H); } },
   /* pinch or wheel: in player mode it moves the chase camera in and out, and all the way in is first person */
@@ -4760,12 +6799,14 @@ Predator.part('water',{fields:[],methods:{
   waterAt(x,z){ const c=this.G.cellAt(x,z); if(this.baseWater&&this.G.OC[c]) return this.G.seaWave?this.G.seaWave(x,z):0;   /* the open sea moves with its waves (ge_props.js) */ const WD=this.WD; return WD&&WD[c*4]>.05?this.G.HW[c]+WD[c*4]:-1e9; }
 }});
 
-/* Predator Engine · entities · from new_effects67.js (split by system in v99) */
+/* Predator Engine · entities · from new_effects67.js (split by system in v99).
+   v180: every floating object carries the shared object flags (core/pe_objects.js): static if it neither turns nor bobs (then it is never updated again), else
+   dynamic; collidable (physics passes through it when off); casts a shadow (the shadow passes skip it when off). The Floating objects settings can force them. */
 class EntitySystem extends PESystem { static key='entities'; static needs=[];
   constructor(){ super('entities',{label:'Entities and scenes',file:'entities/play.js',groups:[]}); this.gm=null; this.ob=null; this.orb=null; }
   isOn(P){ return P.onObjects!==false; }
   /* the engine's old names go on working: they read and call through to this system */
-  init(R){ this.R=R; this.G=R.engine; Predator.expose(this.G,this,{"gm": "gm", "ob": "ob", "orb": "orb"},{"objSdf": "objSdf", "objBuild": "objBuild", "objUpdate": "objUpdate", "objDraw": "objDraw"}); }
+  init(R){ this.R=R; this.G=R.engine; Predator.expose(this.G,this,{"gm": "gm", "ob": "ob", "orb": "orb"},{"objSdf": "objSdf", "objBuild": "objBuild", "objUpdate": "objUpdate", "objDraw": "objDraw"}); ObjFlags.kind('floating',{label:'Floating objects',defaults:{static:false,collide:true,castShadow:true},list:()=>this.ob?this.ob.list:[]}); }
   /* signed distance from a point to a floating object; the outward normal is written to n */
   objSdf(o,x,y,z,n){ const dx=x-o.c[0], dy=y-o.c[1], dz=z-o.c[2], R=o.R, lx=R[0]*dx+R[3]*dy+R[6]*dz, ly=R[1]*dx+R[4]*dy+R[7]*dz, lz=R[2]*dx+R[5]*dy+R[8]*dz; let d, nx=0, ny=0, nz=0;
     if(o.k===0){ const l=Math.hypot(lx,ly,lz)||1e-9; d=l-o.s; nx=lx/l; ny=ly/l; nz=lz/l; }
@@ -4778,7 +6819,7 @@ class EntitySystem extends PESystem { static key='entities'; static needs=[];
   objBuild(P){ const S=this.G.S, k=S/900, L=[], sp=this.G.playSpawnAt(), fx=-Math.sin(sp[3]), fz=-Math.cos(sp[3]), rx=Math.cos(sp[3]), rz=-Math.sin(sp[3]), gy=(x,z)=>Math.max(this.G.hAt(x,z),this.G.baseWater?0:-1e9);
     const add=(kind,x,y,z,s,o={})=>{ const h=kind===1?(o.h||[s,s,s]):null, r=kind===2?s*.22:0, br=kind===0?s:kind===1?Math.hypot(h[0],h[1],h[2]):s+r;
       const mat=o.mat??GP_MATS[L.length%GP_MATS.length], c3=o.col||GP_COL[L.length%GP_COL.length];
-      L.push({k:kind,x,y0:y,z,s,r,h,br,tilt:o.tilt||0,w:o.w||0,ph:o.ph||0,bob:o.bob||0,bw:o.bw||.5,col:[c3[0],c3[1],c3[2],mat+(o.glow||0)],grid:o.tile||clamp(s*.9,1.4,34),mu:o.mu??.8,e:o.e??.2,c:[x,y,z],R:new Float32Array(9),vb:0,mir:o.mir||0,fx:!!o.fx}); };
+      L.push({k:kind,x,y0:y,z,s,r,h,br,tilt:o.tilt||0,w:o.w||0,ph:o.ph||0,bob:o.bob||0,bw:o.bw||.5,col:[c3[0],c3[1],c3[2],mat+(o.glow||0)],grid:o.tile||clamp(s*.9,1.4,34),mu:o.mu??.8,e:o.e??.2,c:[x,y,z],R:new Float32Array(9),vb:0,mir:o.mir||0,fx:!!o.fx}); const rec=L[L.length-1]; rec.static=!(rec.w||rec.bob); ObjFlags.apply('floating',rec,P); };   /* the object flags: one that neither turns nor bobs is static */
     if(P.floaters){
       /* three giants, each about a third of the island across */
       add(2,600*k,186*k,40*k,150*k,{tilt:Math.PI/2,w:.05,col:[.95,.6,.3],mat:18,tile:30*k});
@@ -4810,7 +6851,7 @@ class EntitySystem extends PESystem { static key='entities'; static needs=[];
         const big=nv>65535, eb=gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,eb); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,big?new Uint32Array(g.I):new Uint16Array(g.I),gl.STATIC_DRAW); gl.bindVertexArray(quadVAO); return {vao,ib,ia,cap,n:0,count:g.I.length,type:big?gl.UNSIGNED_INT:gl.UNSIGNED_SHORT}; };
       const cap=(()=>{ const P_=[],N_=[],I=[], nu=24, nv=8; for(let half=0;half<2;half++) for(let j=0;j<=nv;j++) for(let i=0;i<=nu;i++){ const t=(half+j/nv)*Math.PI/2, a=i/nu*Math.PI*2, n=[Math.sin(t)*Math.cos(a),Math.cos(t),Math.sin(t)*Math.sin(a)]; N_.push(...n); P_.push(n[0]*GP_R,n[1]*GP_R+(half?-GP_HALF:GP_HALF),n[2]*GP_R); }
         const rows=2*(nv+1); for(let j=0;j<rows-1;j++) for(let i=0;i<nu;i++){ const a=j*(nu+1)+i, b=a+nu+1; I.push(a,b,a+1,a+1,b,b+1); } return {P:P_,N:N_,I}; })();
-      this.gm={sph:mk(FXR.geo.sph(96,64),48),ball:mk(FXR.geo.sph(24,16),GP_MAX),box:mk(FXR.geo.box(),64),tor:mk(FXR.geo.torus(1,.22,96,28),48),cap:mk(cap,2)};
+      this.gm={sph:mk(FXR.geo.sph(96,64),48),ball:mk(FXR.geo.sph(24,16),GP_MAX+GP_DEBRIS_MAX),box:mk(FXR.geo.box(),64),tor:mk(FXR.geo.torus(1,.22,96,28),48),cap:mk(cap,2)};
       const VS=`#version 300 es
         precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec4 iC; layout(location=3) in vec4 iQ; layout(location=4) in vec4 iS; layout(location=5) in vec4 iK; layout(location=6) in vec4 iE;
         uniform mat4 uVP; ${GE_BEND} out vec3 vW,vN,vL,vM; out vec4 vK; flat out vec4 vQ,vE; out float vG; vec3 rot(vec4 q,vec3 v){ return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v); }
@@ -4839,15 +6880,15 @@ class EntitySystem extends PESystem { static key='entities'; static needs=[];
           o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`,VS);
       this.G.p.objD=geProgram(`#version 300 es
         precision highp float; out vec4 o; void main(){ o=vec4(0.); }`,VS); } }
-  objUpdate(t){ const O=this.ob; if(!O) return; for(const o of O.list){ const a=o.ph+o.w*t, c=Math.cos(a), s=Math.sin(a), ct=Math.cos(o.tilt), st=Math.sin(o.tilt), R=o.R;
+  objUpdate(t){ const O=this.ob; if(!O) return; for(const o of O.list){ if(o.static&&o.q) continue;   /* static: placed once, never moved again */ const a=o.ph+o.w*t, c=Math.cos(a), s=Math.sin(a), ct=Math.cos(o.tilt), st=Math.sin(o.tilt), R=o.R;
       R[0]=c; R[1]=s*st; R[2]=s*ct; R[3]=0; R[4]=ct; R[5]=-st; R[6]=-s; R[7]=c*st; R[8]=c*ct; o.c[1]=o.y0+o.bob*Math.sin(o.bw*t+o.ph); o.vb=o.bob*o.bw*Math.cos(o.bw*t+o.ph);
       const ch=Math.cos(a*.5), sh=Math.sin(a*.5), cx=Math.cos(o.tilt*.5), sx=Math.sin(o.tilt*.5), Q=o.q||(o.q=[0,0,0,1]); Q[0]=ch*sx; Q[1]=sh*cx; Q[2]=-sh*sx; Q[3]=ch*cx; } }
   objDraw(depth,U,pl){ const O=this.ob, Y=this.G.ply, G=this.gm; if(!O||!G) return; const balls=this.G.balls||[], pill=Y&&Y.on&&(depth||!Y.fp), n=Spatial.frustum('object',pl,O.ids); if(!n&&!balls.length&&!pill) return;
     for(const k in G) G[k].n=0;
     const add=(m,c,q,sx,sy,sz,off,col,grid,mir)=>{ if(m.n>=m.cap) return; const A=m.ia, o=m.n++*20; A[o+16]=mir||0; A[o+17]=A[o+18]=A[o+19]=0; A[o]=c[0]; A[o+1]=c[1]; A[o+2]=c[2]; A[o+3]=grid; A[o+4]=q[0]; A[o+5]=q[1]; A[o+6]=q[2]; A[o+7]=q[3]; A[o+8]=sx; A[o+9]=sy; A[o+10]=sz; A[o+11]=off; A[o+12]=col[0]; A[o+13]=col[1]; A[o+14]=col[2]; A[o+15]=col[3]??-1; };
-    for(let q=0;q<n;q++){ const o=O.list[O.ids[q]]; if(o.fx&&!depth&&P_orbOn(this.G)) continue;   /* the effect sphere is drawn by its own pass */
+    for(let q=0;q<n;q++){ const o=O.list[O.ids[q]]; if(o.fx&&!depth&&P_orbOn(this.G)) continue; if(depth&&o.castShadow===false) continue;   /* the shadow passes skip non-casters */   /* the effect sphere is drawn by its own pass */
       if(o.k===0) add(G.sph,o.c,o.q,2*o.s,2*o.s,2*o.s,-.5,o.col,o.grid,o.mir); else if(o.k===1) add(G.box,o.c,o.q,2*o.h[0],2*o.h[1],2*o.h[2],-.5,o.col,o.grid,o.mir); else add(G.tor,o.c,o.q,o.s,o.s,o.s,0,o.col,o.grid,o.mir); }
-    for(const b of balls) add(G.ball,b.p,b.q,2*b.r,2*b.r,2*b.r,-.5,b.col,Math.max(b.r*1.6,.5));
+    for(const b of balls) if(b.hs) add(G.box,b.p,b.q,2*b.hs[0],2*b.hs[1],2*b.hs[2],-.5,b.col,Math.max(b.r*1.6,.5)); else add(G.ball,b.p,b.q,2*b.r,2*b.r,2*b.r,-.5,b.col,Math.max(b.r*1.6,.5));   /* crater debris: boxes */
     if(pill){ const s=Math.sin(Y.yaw), c=Math.cos(Y.yaw), Q=Y.Q||(Y.Q=[0,0,0,1]); Q[1]=Math.sin(Y.yaw*.5); Q[3]=Math.cos(Y.yaw*.5); add(G.cap,Y.pos,Q,1,1,1,0,[1,.48,.1,-1],.4);
       if(!depth) add(G.box,[Y.pos[0]-s*(GP_R-.02),Y.pos[1]+.22,Y.pos[2]-c*(GP_R-.02)],Q,.4,.16,.1,-.5,[.05,.06,.08,-1],9); }   /* a dark visor shows which way the pill faces */
     const pr=depth?this.G.p.objD:this.G.p.obj; geUse(pr,U);
@@ -4893,7 +6934,9 @@ Predator.part("camera",{fields:["fly", "_n3"],methods:{
     if(Y.swim&&Y.depth>.3){ const w=this.G.waterAt(eye[0],eye[2]); if(p[1]+GP_HALF+GP_R<w-.25&&eye[1]>w-.45) eye[1]=Math.max(w-.45,this.G.hAt(eye[0],eye[2])+.3); } }
 }});
 
-/* Predator Engine · physics · from new_effects67.js (split by system in v99) */
+/* Predator Engine · physics · from new_effects67.js (split by system in v99). v180: objects whose collide flag is off are passed through; rocks and sea stacks
+   that are collidable push the player and shots out (GE_COLLIDERS: each returns a system with colN and collideSphere(x,y,z,r,N)). */
+const GE_COLLIDERS=[()=>typeof Rocks!=='undefined'?Rocks:null,()=>typeof Props!=='undefined'?Props:null];
 Predator.part('physics',{fields:["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_v3"],methods:{
   playCollide(pos,C){ const O=this.G.ob, N3=this._n3||(this._n3=[0,0,0]), Y=this.G.ply; Y.swim=false; this.G.trunkCollide(pos,C);
     for(let it=0;it<3;it++){ let any=false; for(let s=0;s<3;s++){ const oy=(s-1)*GP_HALF; let x=pos[0], y=pos[1]+oy, z=pos[2];
@@ -4901,17 +6944,19 @@ Predator.part('physics',{fields:["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_v3"
           if(gap<0||(dp>0&&gap<.3&&Y.vel[1]<.5)){ pos[1]-=gap; if(gap<0) any=true; if(C) C.push({normal:{x:0,y:1,z:0},friction:.6,restitution:0}); } }   /* held to the level as it sinks while diving */
         else if(y-GP_R<h+.05){ this.G.nAt(x,z,N3); const pen=GP_R-(y-h)*N3[1]; if(pen>0){ pos[0]+=N3[0]*pen; pos[1]+=N3[1]*pen; pos[2]+=N3[2]*pen; any=true; if(C) C.push({normal:{x:N3[0],y:N3[1],z:N3[2]},friction:this.G.gripAt(x,z),restitution:0}); } }
         if(O&&O.list.length){ x=pos[0]; y=pos[1]+oy; z=pos[2]; const m=Spatial.box('object',[x-GP_R,y-GP_R,z-GP_R],[x+GP_R,y+GP_R,z+GP_R],O.ids);
-          for(let q=0;q<m;q++){ const o=O.list[O.ids[q]], d=this.G.objSdf(o,pos[0],pos[1]+oy,pos[2],N3)-GP_R; if(d<0){ pos[0]-=N3[0]*d; pos[1]-=N3[1]*d; pos[2]-=N3[2]*d; any=true;
-              if(C){ const rx=pos[0]-o.c[0], rz=pos[2]-o.c[2]; C.push({normal:{x:N3[0],y:N3[1],z:N3[2]},friction:o.mu,restitution:o.e,surfaceVelocity:{x:o.w*rz,y:o.vb,z:-o.w*rx}}); } } } } }
+          for(let q=0;q<m;q++){ const o=O.list[O.ids[q]]; if(o.collide===false) continue; const d=this.G.objSdf(o,pos[0],pos[1]+oy,pos[2],N3)-GP_R; if(d<0){ pos[0]-=N3[0]*d; pos[1]-=N3[1]*d; pos[2]-=N3[2]*d; any=true;
+              if(C){ const rx=pos[0]-o.c[0], rz=pos[2]-o.c[2]; C.push({normal:{x:N3[0],y:N3[1],z:N3[2]},friction:o.mu,restitution:o.e,surfaceVelocity:{x:o.w*rz,y:o.vb,z:-o.w*rx}}); } } } }
+        /* collidable rocks and sea stacks (their flag, core/pe_objects.js): pushed out of each one's shape */
+        for(const K of GE_COLLIDERS){ const S=K(); if(!S||!S.colN) continue; const pen=S.collideSphere(pos[0],pos[1]+oy,pos[2],GP_R,N3); if(pen>0){ pos[0]+=N3[0]*pen; pos[1]+=N3[1]*pen; pos[2]+=N3[2]*pen; any=true; if(C) C.push({normal:{x:N3[0],y:N3[1],z:N3[2]},friction:.7,restitution:0}); } } }
       if(!any) break; } },
   /* a shot leaves the pill along the view; the twenty-first shot replaces the oldest */
   playShoot(P){ const Y=this.G.playInit(), el=Y.fp?Y.fpPitch:clamp(.42-Y.pitch*.75,-.5,.75), ce=Math.cos(el), dx=-Math.sin(Y.yaw)*ce, dy=Math.sin(el), dz=-Math.cos(Y.yaw)*ce, r=P.shotSize, m=RP.massOf(300,RP.sphereVolume(r)), o=GP_R+r+.25;
     const b={p:[Y.pos[0]+dx*o,Y.pos[1]+.3+dy*o,Y.pos[2]+dz*o],v:[dx*P.shotSpeed+Y.vel[0]*.5,dy*P.shotSpeed+Math.max(0,Y.vel[1])*.5,dz*P.shotSpeed+Y.vel[2]*.5],w:[0,0,0],q:[0,0,0,1],R:new Float32Array([1,0,0,0,1,0,0,0,1]),r,m,col:GP_COL[Y.shots%GP_COL.length].concat(GP_MATS[Y.shots%GP_MATS.length]+.05),air:true};
-    Y.shots++; this.G.balls.push(b); while(this.G.balls.length>GP_MAX) this.G.balls.shift(); this.G.events.emit('shot',{origin:b.p.slice(),dir:[dx,dy,dz],speed:P.shotSpeed,n:Y.shots}); },
+    Y.shots++; this.G.balls.push(b); while(this.G.balls.filter(o=>!o.debris).length>GP_MAX) this.G.balls.splice(this.G.balls.findIndex(o=>!o.debris),1); this.G.events.emit('shot',{origin:b.p.slice(),dir:[dx,dy,dz],speed:P.shotSpeed,n:Y.shots}); },
   /* rigid spheres: gravity, air drag, buoyancy and water drag from physics-core; impulses with restitution and Coulomb friction against the ground, the objects, each other and the pill */
   ballsStep(P,dt){ const A=this.G.balls, n=A.length; if(!n) return; const O=this.G.ob, Y=this.G.ply, g={x:0,y:-P.gravity,z:0}, F=this._f3||(this._f3={x:0,y:0,z:0}), Cc=this._c3||(this._c3={x:0,y:0,z:0}), Vv=this._v3||(this._v3={x:0,y:0,z:0}), N3=this._n3||(this._n3=[0,0,0]), fluid=this._fl||(this._fl={surfaceY:0,density:RP.RHO_WATER,linearDamping:1.4,dragCd:RP.CD.sphere}), STILL={mass:Infinity,v:{x:0,y:0,z:0}};
     const hit=(b,nx,ny,nz,e,mu,sv)=>{ const other=sv?{mass:Infinity,v:sv}:STILL, rv=(b.v[0]-(sv?sv.x:0))*nx+(b.v[1]-(sv?sv.y:0))*ny+(b.v[2]-(sv?sv.z:0))*nz, res=RP.resolveContact({mass:b.m,v:{x:b.v[0],y:b.v[1],z:b.v[2]}},other,{x:-nx,y:-ny,z:-nz},rv>-1.2?0:e,mu); b.v[0]=res.va.x; b.v[1]=res.va.y; b.v[2]=res.va.z;
-      if(rv<-2.5){ const t=this.G.time||0; if(!(b.lastHit>t-.12)){ b.lastHit=t; this.G.events.emit('impact',{at:b.p.slice(),speed:+(-rv).toFixed(1),moving:!!sv}); } } };   /* sounds (sound/pe_sound_world.js) and effects follow it */
+      if(rv<-2.5){ const t=this.G.time||0; if(!(b.lastHit>t-.12)){ b.lastHit=t; this.G.events.emit('impact',{at:b.p.slice(),speed:+(-rv).toFixed(1),moving:!!sv,debris:!!b.debris}); } } };   /* sounds (sound/pe_sound_world.js) and effects follow it */
     for(let i=n-1;i>=0;i--){ const b=A[i], p=b.p, v=b.v, r=b.r; let gx=0, gy=0, gz=0;
       /* forces */
       RP.quadraticDragInto(F,{x:v[0],y:v[1],z:v[2]},RP.RHO_AIR,RP.CD.sphere,Math.PI*r*r); let ax=F.x/b.m, ay=F.y/b.m-P.gravity, az=F.z/b.m;
@@ -4925,8 +6970,10 @@ Predator.part('physics',{fields:["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_v3"
         if(t===0){ if(p[1]<gy+th*.45){ const R=rr+r; if(d<R&&d>1e-4){ const nx=dx/d, nz=dz/d; p[0]=x+nx*R; p[2]=z+nz*R; hit(b,nx,0,nz,P.shotBounce*.6,.5); } } else if(d<th*.32){ v[0]*=.92; v[1]*=.95; v[2]*=.92; } }
         else if(d<rr+r){ v[0]*=.9; v[1]*=.93; v[2]*=.9; } });
       /* floating objects, found through their tree */
-      if(O&&O.list.length){ const m=Spatial.box('object',[p[0]-r,p[1]-r,p[2]-r],[p[0]+r,p[1]+r,p[2]+r],O.ids); for(let q=0;q<m;q++){ const o=O.list[O.ids[q]], d=this.G.objSdf(o,p[0],p[1],p[2],N3)-r; if(d<0){ p[0]-=N3[0]*d; p[1]-=N3[1]*d; p[2]-=N3[2]*d;
+      if(O&&O.list.length){ const m=Spatial.box('object',[p[0]-r,p[1]-r,p[2]-r],[p[0]+r,p[1]+r,p[2]+r],O.ids); for(let q=0;q<m;q++){ const o=O.list[O.ids[q]]; if(o.collide===false) continue; const d=this.G.objSdf(o,p[0],p[1],p[2],N3)-r; if(d<0){ p[0]-=N3[0]*d; p[1]-=N3[1]*d; p[2]-=N3[2]*d;
             const rx=p[0]-o.c[0], rz=p[2]-o.c[2]; hit(b,N3[0],N3[1],N3[2],Math.max(P.shotBounce,o.e),o.mu,{x:o.w*rz,y:o.vb,z:-o.w*rx}); if(N3[1]>.5){ gx=N3[0]; gy=N3[1]; gz=N3[2]; } } } }
+      /* collidable rocks and sea stacks */
+      for(const K of GE_COLLIDERS){ const S=K(); if(!S||!S.colN) continue; const pen=S.collideSphere(p[0],p[1],p[2],r,N3); if(pen>0){ p[0]+=N3[0]*pen; p[1]+=N3[1]*pen; p[2]+=N3[2]*pen; hit(b,N3[0],N3[1],N3[2],P.shotBounce*.7,.6); if(N3[1]>.5){ gx=N3[0]; gy=N3[1]; gz=N3[2]; } } }
       /* the pill kicks shots out of its way */
       if(Y&&Y.on){ const cy=clamp(p[1],Y.pos[1]-GP_HALF,Y.pos[1]+GP_HALF), dx=p[0]-Y.pos[0], dy=p[1]-cy, dz=p[2]-Y.pos[2], l=Math.hypot(dx,dy,dz), d=l-r-GP_R; if(d<0&&l>1e-6){ const nx=dx/l, ny=dy/l, nz=dz/l; p[0]-=nx*d; p[1]-=ny*d; p[2]-=nz*d; hit(b,nx,ny,nz,.3,.4,{x:Y.vel[0],y:Y.vel[1],z:Y.vel[2]}); } }
       /* rolling: on a surface the spin follows the slide-free rule, and rolling resistance slows it */
@@ -4934,7 +6981,7 @@ Predator.part('physics',{fields:["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_v3"
       const q=b.q, wx=b.w[0]*dt*.5, wy=b.w[1]*dt*.5, wz=b.w[2]*dt*.5, qx=q[0]+wx*q[3]+wy*q[2]-wz*q[1], qy=q[1]+wy*q[3]+wz*q[0]-wx*q[2], qz=q[2]+wz*q[3]+wx*q[1]-wy*q[0], qw=q[3]-wx*q[0]-wy*q[1]-wz*q[2], ql=Math.hypot(qx,qy,qz,qw)||1; q[0]=qx/ql; q[1]=qy/ql; q[2]=qz/ql; q[3]=qw/ql;
       if(p[1]<-150||Math.abs(p[0])>this.G.S*2||Math.abs(p[2])>this.G.S*2) A.splice(i,1); }
     /* shot against shot: pairs come from a small tree rebuilt each step */
-    const m=A.length; if(m||Spatial.layer('shot').n){ const B=this._bb&&this._bb.length>=m*6?this._bb:(this._bb=new Float32Array(GP_MAX*6)), ids=this._bi||(this._bi=new Int32Array(GP_MAX+2)); for(let i=0;i<m;i++){ const b=A[i]; B[i*6]=b.p[0]-b.r; B[i*6+1]=b.p[1]-b.r; B[i*6+2]=b.p[2]-b.r; B[i*6+3]=b.p[0]+b.r; B[i*6+4]=b.p[1]+b.r; B[i*6+5]=b.p[2]+b.r; }
+    const m=A.length; if(m||Spatial.layer('shot').n){ const B=this._bb&&this._bb.length>=m*6?this._bb:(this._bb=new Float32Array((GP_MAX+GP_DEBRIS_MAX)*6)), ids=this._bi||(this._bi=new Int32Array(GP_MAX+GP_DEBRIS_MAX+2)); for(let i=0;i<m;i++){ const b=A[i]; B[i*6]=b.p[0]-b.r; B[i*6+1]=b.p[1]-b.r; B[i*6+2]=b.p[2]-b.r; B[i*6+3]=b.p[0]+b.r; B[i*6+4]=b.p[1]+b.r; B[i*6+5]=b.p[2]+b.r; }
       Spatial.set('shot',B,m,A);   /* the moving layer of the spatial index: anything may ask what shots are near */
       if(m>1) for(let i=0;i<m;i++){ const a=A[i], k=Spatial.box('shot',[B[i*6],B[i*6+1],B[i*6+2]],[B[i*6+3],B[i*6+4],B[i*6+5]],ids); for(let q=0;q<k;q++){ const j=ids[q]; if(j<=i) continue; const b=A[j], dx=b.p[0]-a.p[0], dy=b.p[1]-a.p[1], dz=b.p[2]-a.p[2], l=Math.hypot(dx,dy,dz), d=l-a.r-b.r; if(d>=0||l<1e-6) continue;
             const nx=dx/l, ny=dy/l, nz=dz/l, ka=b.m/(a.m+b.m), kb=1-ka; a.p[0]+=nx*d*ka; a.p[1]+=ny*d*ka; a.p[2]+=nz*d*ka; b.p[0]-=nx*d*kb; b.p[1]-=ny*d*kb; b.p[2]-=nz*d*kb;
@@ -5030,15 +7077,18 @@ CREDITS[0][1].push(['Game Engine player and physics','The pill, its character mo
 /* Predator Engine · physics · from new_effects67.js (split by system in v99) */
 /* collisions with plants: a tree's trunk is a hard cylinder (about 3% of its height, at least 22 cm); a bush is a soft disc that only slows the player.
    Kept in a 4 m grid, built with the plants, so a step checks a handful of nearby stems. */
-Predator.part('physics',{fields:["colCh"],methods:{
+/* v180: plants carry the shared object flags (core/pe_objects.js) as a kind: always static, collidable unless the setting Plants: collidable is Off */
+function geColPlants(){ return typeof ObjFlags==='undefined'||ObjFlags.forced('plants','collide',ObjFlags.P)!==false; }
+Predator.part('physics',{fields:["colCh","colOn","colStat"],methods:{
   /* Plants you can bump into are filed in the spatial index from the plant chunks (also after a cached load): layer 'trunk' (hard) and layer 'bush' (soft).
      One box per plant, as wide as its trunk or bush and as tall as the world: height is the caller's own test. Items are x, z, radius, height. */
-  colBuild(){ const ch=this.G.veg&&this.G.veg.ch; if(!ch) return; let nt=0, nb=0; for(const a of ch) for(let q=0;q+9<a.length;q+=10){ const k=a[q+8]; if(k<2) nt++; else if(k<3) nb++; }
+  colBuild(){ const ch=this.G.veg&&this.G.veg.ch; if(!ch) return; let nt=0, nb=0, na=0; for(const a of ch) for(let q=0;q+9<a.length;q+=10){ const k=a[q+8]; na++; if(k<2) nt++; else if(k<3) nb++; }
+    const on=this.colOn=geColPlants(); this.colStat={n:na,trees:nt,bushes:nb,collide:on?nt+nb:0}; if(!on){ nt=0; nb=0; }   /* v180: the plants' collide flag (setting Plants: collidable) */
     const mk=n=>({B:new Float32Array(Math.max(1,n)*6),I:new Float32Array(Math.max(1,n)*4),n:0}), T=mk(nt), U=mk(nb);
-    for(const a of ch) for(let q=0;q+9<a.length;q+=10){ const k=a[q+8]; if(k>=3) continue; const x=a[q], z=a[q+2], h=a[q+6], r=k<2?Math.max(.22,h*.03):Math.max(.45,h*.42), L=k<2?T:U, i=L.n++; L.B.set([x-r,-1e5,z-r,x+r,1e5,z+r],i*6); L.I.set([x,z,r,h],i*4); }
+    for(const a of ch) for(let q=0;q+9<a.length;q+=10){ const k=a[q+8]; if(k>=3||!on) continue; const x=a[q], z=a[q+2], h=a[q+6], r=k<2?Math.max(.22,h*.03):Math.max(.45,h*.42), L=k<2?T:U, i=L.n++; L.B.set([x-r,-1e5,z-r,x+r,1e5,z+r],i*6); L.I.set([x,z,r,h],i*4); }
     Spatial.set('trunk',T.B,T.n,T.I); Spatial.set('bush',U.B,U.n,U.I); this.colCh=ch; },
   /* every trunk (type 0) and bush (type 1) within reach of x, z: f(type, x, z, radius, height) */
-  colNear(x,z,f,reach=4){ if(this.G.veg&&this.G.veg.ch&&this.colCh!==this.G.veg.ch) this.G.colBuild(); if(!this.colCh) return; const mn=[x-reach,-1,z-reach], mx=[x+reach,1,z+reach];
+  colNear(x,z,f,reach=4){ if(this.G.veg&&this.G.veg.ch&&(this.colCh!==this.G.veg.ch||this.colOn!==geColPlants())) this.G.colBuild(); if(!this.colCh) return; const mn=[x-reach,-1,z-reach], mx=[x+reach,1,z+reach];
     for(let t=0;t<2;t++){ const L=Spatial.layer(t?'bush':'trunk'); if(!L.n) continue; if(L.ids.length<L.n) L.ids=new Int32Array(L.n); const I=L.items, k=Spatial.box(L.name,mn,mx,L.ids); for(let q=0;q<k;q++){ const o=L.ids[q]*4; f(t,I[o],I[o+1],I[o+2],I[o+3]); } } },
   trunkCollide(p,C){ this.G.colNear(p[0],p[2],(t,x,z,r)=>{ if(t!==0) return; const dx=p[0]-x, dz=p[2]-z, d=Math.hypot(dx,dz), R=r+GP_R; if(d<R&&d>1e-4){ const nx=dx/d, nz=dz/d; p[0]=x+nx*R; p[2]=z+nz*R; if(C) C.push({normal:{x:nx,y:0,z:nz},friction:.3,restitution:0}); } }); },
   inBush(x,z){ let b=false; this.G.colNear(x,z,(t,bx,bz,r)=>{ if(t===1&&!b&&Math.hypot(x-bx,z-bz)<r+GP_R*.5) b=true; }); return b; }
@@ -8057,7 +10107,7 @@ class FrameTimer extends PESystem { static key='frametime'; static needs=[];
      ambience   wind (no place; louder with the wind setting, storms and height), rain (no place; with rain and storms), surf at the nearest shore point (found by
                 a ring of height samples round the ears every half second; louder with the sea state)
      engines    the car (pitch with its speed, a place and a velocity, so it Doppler-shifts as it passes) and the boat's jet (pitch with the throttle)
-     events     footsteps by ground (footstep: sand, grass, hard, snow, water), a car landing (vehicle.land), the boat hitting a rock (boat.hit), shots (shot)
+     events     footsteps by ground (footstep: sand, grass, hard, snow, water; the old rules, a setting: by material is sound/pe_steps.js), a car landing (vehicle.land), the boat hitting a rock (boat.hit), shots (shot)
      effects    the effect object: fire crackles, electricity hums; shots knock on what they hit (impact)
      life       chirps from the bird flocks by day (living/pe_fauna.js), a bell now and then from the buoys
      weather    thunder after each lightning flash, late by its distance (343 m/s)
@@ -8067,11 +10117,12 @@ class SoundWorld extends PESystem { static key='soundworld'; static needs=['soun
   constructor(){ super('sound.world',{label:'Sounds of the world: ambience, engines, footsteps, life, thunder',file:'sound/pe_sound_world.js',groups:['Sound'],isOn:P=>P.sound!==false});
     this.loops={}; this.shore=null; this.shoreT=0; this.chirpT=0; this.bellT=4; this.flash0=0; this.n={steps:0,thunder:0,chirps:0,impacts:0}; }
   init(R){ this.R=R; const S=R.sound, W=this, E=R.events;
-    E.on('footstep',e=>{ if(!e||!e.at) return; const nm=String(e.layer||e.ground||''); let k='step_grass'; for(const [re,s] of GE_SND_STEPS) if(re.test(nm)){ k=s; break; }
+    E.on('footstep',e=>{ if(!e||!e.at) return; if(typeof StepSnd!=='undefined'&&StepSnd.owns('step')) return;   /* footsteps by material (sound/pe_steps.js) unless set to the old rules */
+      const nm=String(e.layer||e.ground||''); let k='step_grass'; for(const [re,s] of GE_SND_STEPS) if(re.test(nm)){ k=s; break; }
       const G=R.engine; if(G.baseWater&&e.at[1]<.05) k='step_water'; W.n.steps++; S.play(k,{at:e.at,r:30,gain:.55+Math.min(.4,(e.speed||0)*.05),rate:.9+Math.random()*.2}); });
     E.on('vehicle.land',e=>{ W.n.impacts++; S.play('thump',{at:e.at,r:120,gain:Math.min(1,.3+(e.impact||1)*.08)}); });
     E.on('boat.hit',e=>{ W.n.impacts++; S.play('splash',{at:e.at,r:140,gain:Math.min(1,.3+(e.speed||1)*.15)}); S.play('thump',{at:e.at,r:120,gain:.5,rate:.8}); });
-    E.on('impact',e=>{ if(!e||!e.at) return; W.n.impacts++; const G=R.engine, gnd=G.hAt&&e.at[1]-G.hAt(e.at[0],e.at[2])<.6; S.play(gnd?'thump':'knock',{at:e.at,r:60,gain:Math.min(.9,.15+e.speed*.05),rate:gnd?1.4+Math.random()*.3:.9+Math.random()*.3}); });
+    E.on('impact',e=>{ if(!e||!e.at) return; if(typeof StepSnd!=='undefined'&&StepSnd.owns('impact')) return; W.n.impacts++; const G=R.engine, gnd=G.hAt&&e.at[1]-G.hAt(e.at[0],e.at[2])<.6; S.play(gnd?'thump':'knock',{at:e.at,r:60,gain:Math.min(.9,.15+e.speed*.05),rate:gnd?1.4+Math.random()*.3:.9+Math.random()*.3}); });
     E.on('shot',e=>{ S.play('shot',{at:e.origin,r:90,gain:.6,rate:.9+Math.random()*.2}); });
     Predator.step('sound.world','sounds of the world: ambience, engines, life, thunder',function(dt,t,P){ W.frame(this,P,dt); },151);
     R.commands.on('sound.world',()=>this.report(),'which world sounds are on'); }
@@ -8100,6 +10151,98 @@ class SoundWorld extends PESystem { static key='soundworld'; static needs=['soun
       S.play('thunder',{at:[e[0]+Math.cos(a)*d,e[1]+600,e[2]+Math.sin(a)*d],r:6000,gain:Math.min(1,1200/d),delay:d/343,rate:.8+Math.random()*.3,bus:'ambience'}); } this.flash0=fl; }
   report(){ return {loops:Object.keys(this.loops),shore:this.shore?this.shore.map(Math.round):null,...this.n}; }
 }
+
+/* =====================================================================
+   Predator Engine · sound · footsteps and impacts by material (sound/pe_steps.js): class StepSoundSystem (StepSnd). v180.
+   Each footstep (the 'footstep' event: the footprint system finds the strides and says the terrain's material id under the foot and what a print there
+   is made of) picks a step sound by material: dirt, grass, sand, pavement, snow, mud, water, rock, gravel, wood, ice, metal.
+     a road        the road mask under the foot and the nearest road's surface (asphalt = pavement, dirt track, boardwalk = wood, gravel)
+     the ground    the material id (GE_LAYERS) under the foot -> a kind (GE_STEP_LAYER); on Auto ground (id 0) the print ground decides (sand, snow, mud, grass,
+                   none = bare rock); a soft ground turned to mud (rain, a river bank) sounds as mud; water over the foot (a stream, the swash) as water
+     an object     standing on a placed object: its material id (the same layer ids: GE.addObject material) picks it; on a rock-smasher rock: rock
+     strides       the footprint system's strides, as before; when footprints are off, or the player walks on an object or a rock (no print there), this
+                   system finds the strides itself, the same way, and says the same 'footstep' event (so the head bob follows it too)
+     impacts       the 'impact' event (a ball hitting something): the material under or near it picks a layer played over the old thump or knock
+   Sounds are made in code like the rest of the bank (added to SND_LIB here: step_dirt, step_pavement, step_mud, step_gravel, step_wood, step_ice,
+   step_metal; grass, sand, snow, water and hard (rock) were there). The mixer muffles them behind the ground and walls (Sound: occlusion), as every sound.
+   Settings (Footsteps): footsteps by material, by ground name (the old five) or off; impacts by material or the old thump/knock; loudness.
+   Command: steps (counts by kind, the last steps with what decided each). Report line: StepSnd.line().
+   ===================================================================== */
+const GE_STEP_KINDS=['dirt','grass','sand','pavement','snow','mud','water','rock','gravel','wood','ice','metal'];
+/* material id (GE_LAYERS order) -> step kind; null = decided by the print ground (Auto) */
+const GE_STEP_LAYER=[null,'sand','grass','dirt','rock','snow','dirt','sand','grass','grass','grass','mud','dirt','dirt','sand','ice','sand','gravel','gravel','dirt','pavement','dirt','wood','gravel','sand','rock'];
+const GE_STEP_GROUND={sand:'sand',dune:'sand',wetSand:'sand',shore:'sand',seabed:'sand',snow:'snow',mud:'mud',swamp:'mud',dirt:'dirt',grass:'grass',wetGrass:'grass',litter:'dirt'};
+const GE_STEP_SND={rock:'step_hard'};   /* kinds that play a sound under another name */
+/* the new step sounds, made like the bank's own (noise, filtered, a short envelope; a few with a ring or a squelch) */
+(()=>{ if(typeof SND_LIB==='undefined') return; const TAU=Math.PI*2;
+  const lp=(d,r,hz)=>{ const a=1-Math.exp(-TAU*hz/r); let y=0; for(let i=0;i<d.length;i++){ y+=a*(d[i]-y); d[i]=y; } }, hp=(d,r,hz)=>{ const a=Math.exp(-TAU*hz/r); let y=0, x0=0; for(let i=0;i<d.length;i++){ const x=d[i]; y=a*(y+x-x0); x0=x; d[i]=y; } };
+  const norm=(d,pk)=>{ let m=0; for(const v of d) m=Math.max(m,Math.abs(v)); if(m>0) for(let i=0;i<d.length;i++) d[i]*=pk/m; return d; };
+  const base=(d,r,rnd,lo,hi,a,dcy,crunch)=>{ for(let i=0;i<d.length;i++) d[i]=(rnd()*2-1)*(crunch&&rnd()<crunch?2.5:crunch?.4:1); lp(d,r,hi); hp(d,r,lo); for(let i=0;i<d.length;i++){ const t=i/r; d[i]*=Math.min(1,t/a)*Math.exp(-t/dcy); } };
+  const tone=(d,r,f0,f1,dcy,g)=>{ for(let i=0;i<d.length;i++){ const t=i/r; d[i]+=Math.sin(TAU*(f0+(f1-f0)*Math.min(1,t*8))*t)*Math.exp(-t/dcy)*g; } };
+  Object.assign(SND_LIB,{
+    step_dirt:{s:.2,make(d,r,rnd){ base(d,r,rnd,180,2200,.005,.045,.2); tone(d,r,110,70,.03,.35); return norm(d,.8); }},                 /* a soft thud with a little grit */
+    step_pavement:{s:.16,make(d,r,rnd){ base(d,r,rnd,1200,8000,.002,.018,0); tone(d,r,180,120,.015,.25); return norm(d,.8); }},          /* a sharp heel click */
+    step_mud:{s:.34,make(d,r,rnd){ base(d,r,rnd,120,1200,.012,.08,0); for(let i=0;i<d.length;i++){ const t=i/r; d[i]+=Math.sin(TAU*(260-500*t)*t)*Math.exp(-Math.pow((t-.12)/.05,2))*.6; } return norm(d,.8); }},   /* a squelch: the foot pulled out */
+    step_gravel:{s:.26,make(d,r,rnd){ base(d,r,rnd,700,6500,.004,.07,.45); return norm(d,.8); }},                                         /* many small stones */
+    step_wood:{s:.22,make(d,r,rnd){ base(d,r,rnd,300,3500,.002,.03,0); tone(d,r,190,170,.06,.7); tone(d,r,420,400,.03,.3); return norm(d,.8); }},   /* a hollow board */
+    step_ice:{s:.2,make(d,r,rnd){ base(d,r,rnd,1500,9000,.001,.02,.1); tone(d,r,2400,2100,.04,.25); return norm(d,.75); }},              /* a hard, glassy tick */
+    step_metal:{s:.4,make(d,r,rnd){ base(d,r,rnd,600,7000,.001,.015,0); for(const [f,g,k] of [[523,.6,.25],[1290,.4,.12],[2170,.25,.07]]) tone(d,r,f,f,k,g); return norm(d,.75); }} });   /* a ringing plate */
+})();
+class StepSoundSystem extends PESystem { static key='steps'; static needs=['sound','events'];
+  constructor(){ super('sound.steps',{label:'Footsteps and impacts by material',file:'sound/pe_steps.js',groups:['Footsteps'],isOn:P=>P.sound!==false&&P.stepSound!=='Off'});
+    this.n={}; this.log=[]; this.own={lx:null,acc:0,side:1,air:false,vy:0}; this.made=0; this.impacts=0; this.from={prints:0,own:0}; }
+  init(R){ this.R=R; this.G=R.engine; const E=R.events;
+    E.on('footstep',e=>this.step(e)); E.on('impact',e=>this.impact(e));
+    Predator.step('sound.steps','footsteps where the footprint system makes none (prints off, on objects and rocks)',(dt,t,P)=>this.stride(dt,P),101);
+    R.commands.on('steps',()=>this.report(),'footsteps by material: counts by kind and the last steps (what decided each)'); if(typeof GE!=='undefined') GE.steps=()=>this.report(); }
+  P(){ return typeof state!=='undefined'&&state.game_engine?state.game_engine.fx:{}; }
+  /* whether this system plays the footsteps (and impacts) instead of the old rules in sound/pe_sound_world.js */
+  owns(what){ const P=this.P(); return what==='impact'?P.impactSound!=='Thump or knock (old)':P.stepSound!=='By ground name (old)'; }
+  /* the kind for a spot: the object under the foot first, then water over the ground, then the ground's material id, then its print ground */
+  kindAt(x,y,z,code,ground,obj){ const G=this.G;
+    if(obj) return {kind:obj.kind,by:obj.by};
+    const ws=G.stillWaterAt?G.stillWaterAt(x,z):-1e9, h=G.hAt(x,z); if(ws-h>.05||(G.baseWater&&h<-.05)) return {kind:'water',by:'water over the ground'};
+    const rd=this.roadAt(x,z); if(rd) return rd;
+    if(code==null&&G.ID&&G.cellAt) code=G.ID[G.cellAt(x,z)]; if(ground===undefined&&G.prGround) try{ const m=G.prGround(this.P(),x,z); ground=m?m.name:null; }catch(e){ ground=null; }
+    let k=GE_STEP_LAYER[code|0]; const gk=ground?GE_STEP_GROUND[ground]:null;
+    if(!k) return {kind:gk||'rock',by:gk?'Auto ground: '+ground:'Auto ground: bare rock'};
+    if(gk==='mud'&&(k==='dirt'||k==='grass')) return {kind:'mud',by:'material '+code+' turned to mud'};
+    return {kind:k,by:'material '+code+' ('+(GE_MATS[code]||'?')+')'}; }
+  /* a road under the foot: the road mask (the ground under a road mesh is painted dirt or scree), then the nearest road's surface: asphalt, dirt track, boardwalk, gravel */
+  roadAt(x,z){ const G=this.G, RM=G.RM; if(!RM||!G.cellAt||!RM[G.cellAt(x,z)]||!G.roads) return null; let best=null, bd=1e9;
+    for(const r of G.roads){ const p=r.pts; if(!p) continue; for(let k=0;k<r.n;k++){ const d=Math.hypot(p[k*3]-x,p[k*3+1]-z)-r.w/2; if(d<bd){ bd=d; best=r; } } }
+    if(!best||bd>G.S/GE_N*2) return null; const kind=['pavement','dirt','wood','gravel'][best.type]||'pavement'; return {kind,by:'road: '+(GE_ROADS[best.type]||'?')}; }
+  /* what solid thing is right under a point: a placed object (its material id) or a rock-smasher rock */
+  objUnder(x,y,z){ const SP=this.R.spatial, L=SP&&SP.L.get('object'); if(L&&L.n&&L.tree){ if(L.ids.length<L.n) L.ids=new Int32Array(L.n); const k=SP.box('object',[x-.3,y-1.2,z-.3],[x+.3,y+.2,z+.3],L.ids);
+      for(let q=0;q<k;q++){ const o=L.items&&L.items[L.ids[q]]; if(!o) continue; const m=o.mat; const kind=m>=0&&GE_STEP_LAYER[m]?GE_STEP_LAYER[m]:'metal'; return {kind,by:'object, material '+(m>=0?m:'plain colour')}; } }
+    const Rk=this.R.rocks; if(Rk&&Rk.list) for(const r of Rk.list){ if(Math.abs(r.x-x)<r.size&&Math.abs(r.z-z)<r.size&&Math.hypot(r.x-x,r.z-z)<r.size*.6) return {kind:'rock',by:'rock-smasher '+r.kind}; }
+    return null; }
+  step(e){ if(!e||!e.at) return; const P=this.P(); if(P.sound===false||P.stepSound==='Off'||!this.owns('step')) return;
+    const [x,y,z]=e.at, r=e.obj?{kind:e.obj.kind,by:e.obj.by}:this.kindAt(x,y,z,e.code,e.ground===undefined?undefined:e.ground,null); const k=r.kind;
+    this.n[k]=(this.n[k]||0)+1; this.made++; if(e.own) this.from.own++; else this.from.prints++;
+    this.log.push({t:+(this.G.time||0).toFixed(2),kind:k,by:r.by,code:e.code,ground:e.ground,at:[Math.round(x),Math.round(z)]}); if(this.log.length>64) this.log.shift();
+    const S=this.R.sound, nm=GE_STEP_SND[k]||'step_'+k; S.play(nm,{at:e.at,r:30,gain:(P.stepVol??1)*(.55+Math.min(.4,(e.speed||0)*.05)),rate:.9+Math.random()*.2}); }
+  impact(e){ if(!e||!e.at) return; const P=this.P(); if(P.sound===false||!this.owns('impact')) return; const G=this.G, [x,y,z]=e.at, nearG=G.hAt&&y-G.hAt(x,z)<.8;
+    const o=nearG?null:this.objUnder(x,y+.6,z), r=o?{kind:o.kind,by:o.by}:nearG?this.kindAt(x,y,z):{kind:'rock',by:'in the air'}; this.impacts++; this.n['impact:'+r.kind]=(this.n['impact:'+r.kind]||0)+1;
+    const S=this.R.sound, sp=+e.speed||1, g=Math.min(1,.2+sp*.06); S.play(GE_STEP_SND[r.kind]||'step_'+r.kind,{at:e.at,r:60,gain:g,rate:.65+Math.random()*.15}); S.play(nearG?'thump':'knock',{at:e.at,r:60,gain:g*.6,rate:nearG?1.4:1}); }
+  /* strides where the footprint system makes none: footprints off, or the player stands on something that is not the ground */
+  stride(dt,P){ const G=this.G, Y=G.ply, O=this.own; if(!Y||!Y.on||P.stepSound==='Off'||typeof GP_HALF==='undefined'){ O.lx=null; return; }
+    const p=Y.pos, foot=p[1]-GP_HALF-GP_R, h=G.hAt(p[0],p[2]), prints=P.prints!==false&&P.onPrints!==false&&(typeof EXT_CBF==='undefined'||!!EXT_CBF), onTop=foot-h>=.15;
+    const down=!!(Y.ms&&Y.ms.grounded)&&!Y.swim&&(onTop||!prints);
+    if(!down){ if(O.lx!=null) O.air=true; O.lx=null; O.vy=Y.vel[1]; return; }
+    const obj=onTop?this.objUnder(p[0],foot,p[2])||{kind:'rock',by:'on something solid'}:null, fx=-Math.sin(Y.yaw), fz=-Math.cos(Y.yaw);
+    const say=(x,z,side)=>{ const g=.06*side, px=x+fz*g, pz=z-fx*g, id=G.ID&&G.cellAt?G.ID[G.cellAt(px,pz)]:0; this.G.events.emit('footstep',{at:[+px.toFixed(2),+(onTop?foot:G.hAt(px,pz)).toFixed(2),+pz.toFixed(2)],code:onTop?(obj.mat??id):id,layer:GE_MATS[id]||'Auto',ground:onTop?null:undefined,obj,own:true,speed:+Math.hypot(Y.vel[0],Y.vel[2]).toFixed(2)}); };
+    if(O.lx==null){ O.lx=p[0]; O.lz=p[2]; O.acc=.3; if(O.air&&O.vy<-4){ say(p[0],p[2],1); say(p[0],p[2],-1); } O.air=false; return; }
+    const dx=p[0]-O.lx, dz=p[2]-O.lz, d=Math.hypot(dx,dz); if(d<1e-4) return; if(d>4){ O.lx=p[0]; O.lz=p[2]; return; }
+    const sp=Math.hypot(Y.vel[0],Y.vel[2]), step=clamp(.62+(sp-1.4)*.09,.62,1.05), ux=dx/d, uz=dz/d; let x=O.lx, z=O.lz, rem=d;
+    while(O.acc+rem>=step){ const need=step-O.acc; x+=ux*need; z+=uz*need; rem-=need; O.acc=0; say(x,z,O.side); O.side=-O.side; }
+    O.acc+=rem; O.lx=p[0]; O.lz=p[2]; }
+  report(){ return {mode:this.P().stepSound||'By material',impacts:this.P().impactSound||'By material',steps:this.made,from:this.from,byKind:this.n,last:this.log.slice(-12)}; }
+  line(){ const k=Object.entries(this.n).filter(([a])=>!a.startsWith('impact')).map(([a,b])=>a+' '+b).join(', '); return `footsteps: ${this.made} by material (${k||'none yet'}) · ${this.from.prints} strides from footprints, ${this.from.own} found here · ${this.impacts} impacts`; }
+}
+GameEngine.schema.Footsteps={ stepSound:{v:'By material',options:['By material','By ground name (old)','Off'],label:'Footsteps: sound by material (12 kinds), by ground name (the old 5), or off'},
+  impactSound:{v:'By material',options:['By material','Thump or knock (old)'],label:'Impacts: a material layer over the thump, or the old thump/knock'}, stepVol:[1,0,2,.05,'Footsteps: loudness (\u00d7)'],
+  _note:'Footsteps and impacts pick their sound from the material id under the foot (dirt, grass, sand, pavement, snow, mud, water, rock, gravel, wood, ice, metal) or the object stood on. Command: steps.' };
 
 /* =====================================================================
    Predator Engine · renderer · shader pre-warm (renderer/pe_prewarm.js): class ShaderPrewarm (Prewarm). No hitch the first time a feature turns on.
@@ -8753,7 +10896,13 @@ const Entities=Predator.make(EntitySystem); /* placed objects: build, update, dr
 const Input=Predator.make(InputSystem);     /* pointer painting and the brush */
 const SkySys=Predator.make(SkySystem);     /* sky and clouds passes, cloud shadows, lens flares, the frame's light */
 const Cars=Predator.make(CarSystem);       /* the car: model, physics, ramps and the race track */
-const Props=Predator.make(PropSystem);     /* the sea stacks and the buoys */
+const Props=Predator.make(PropSystem);
+const WorldCache=Predator.make(WorldCacheSystem); /* v180: the world cache: a world built again reuses its erosion and relief bake (worldgen/world_cache.js) */
+const Horizon=Predator.make(HorizonShadowSystem); /* far land shadows from a baked horizon map (beyond or in place of the far cascade) */
+const Rocks=Predator.make(RockSystem);     /* rocks from rock-smasher, part of terrain generation (v179) */
+const Destruct=Predator.make(DestructSystem); /* destructible ground: craters, digging, debris; GameEngine.terrainChanged */     /* the sea stacks and the buoys */
+const Nav=Predator.make(NavSystem);         /* the walking map and A* paths (v180) */
+const StepSnd=Predator.make(StepSoundSystem); /* footsteps and impacts by material (v180) */
 const Prints=Predator.make(FootprintSystem); /* footprints, landings and rolling balls pressed into soft ground */
 const Weather=Predator.make(WeatherSystem); /* rain, snow, hail, sand, ash: falling particles, haze and storm flashes */
 const Fauna=Predator.make(FaunaSystem);     /* the living ecosystem: birds or paper planes, bats, fish */

@@ -14,13 +14,13 @@ core: the part of  that belongs to this system
 core: the part of  that belongs to this system
 
 
-## `core_shaders.js` (22 KB)
+## `core_shaders.js` (23 KB)
 core: the part of  that belongs to this system
 
 - `if(P._src)` 
 - `for(const k in uni)` 
 
-## `presets.js` (3 KB)
+## `presets.js` (5 KB)
 core: the part of  that belongs to this system
 
 
@@ -107,11 +107,13 @@ clock, seeded random numbers, busy(), repeatable frames (capBegin / capFrame / c
 - `capFrame()` 
 - `capEnd()` 
 
-## `world.js` (3 KB)
+## `world.js` (5 KB)
 core: the part of ge_world.js that belongs to this system
 
 - `build(P)` 
 - `genOnWorker(P)` 
+- `genDry(P)` — the dry run: the generator up to its erosion step only; the land it has then (and the step's arguments) comes 
+- `genFromDisk(P)` — v180: no worker, world cache "Memory + disk": the disk is read before the world is built on the main thread (t
 
 ## `render.js` (5 KB)
 core: the part of ge_render.js that belongs to this system
@@ -131,6 +133,19 @@ crash and error log, the Report button and the device report (CrashLog)
 - `text()` 
 - `show()` 
 - `init(R)` 
+
+## `pe_objects.js` (5 KB)
+core: the part of  that belongs to this system
+
+- `constructor()` 
+- `kind(name,o)` 
+- `forced(name,flag,P)` 
+- `apply(name,rec,P)` 
+- `split(list)` 
+- `counts()` 
+- `line()` 
+- `report()` 
+- `for(const [k,label] of GE_OBJ_KINDS)` — settings: one row per kind and flag; "As placed" is today's behaviour
 
 ## `pe_commands.js` (5 KB)
 core: the part of  that belongs to this system
