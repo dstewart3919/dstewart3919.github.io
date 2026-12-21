@@ -188,6 +188,11 @@ class InteriorSystem extends PESystem { static key='interiors'; static needs=['t
   drawDepth(P,U){ if(!this.rooms.length||P.intOn===false||!this.prog()) return; geUse(this.prgD,{...U}); gl.disable(gl.CULL_FACE);
     for(const r of this.rooms){ if(!r.vao) continue; gl.bindVertexArray(r.vao); gl.drawArrays(gl.TRIANGLES,0,r.nI+r.nJ+r.nO); } gl.bindVertexArray(quadVAO); }
   /* push a sphere out of the rooms' solid boxes (in each room's own frame): how deep it went in, and the way out in N */
+  /* v184: a body deep inside a room (inside its walls and more than a step from the doorway) collides with the room alone: the rocks, props, caves and streamed
+     chunks outside are not tested at all (setting intCollide). Returns this system then, else null. */
+  only(x,y,z){ if(!this.rooms.length||this.P().intCollide===false) return null; for(const r of this.rooms){ const L=this.toL(r,x,y,z), lx=L[0], ly=L[1], lz=L[2];
+      if(Math.abs(lx)<r.W/2-.05&&Math.abs(lz)<r.D/2-.05&&ly>-.5&&ly<r.H){ if(Math.abs(lx-r.dx)<r.dw/2+.6&&lz>r.D/2-1.2) return null;   /* by the doorway: the outside still counts */ this.colSkip=(this.colSkip||0)+1; return this; } }
+    return null; }
   collideSphere(x,y,z,rad,N){ let best=0;
     for(const r of this.rooms){ if(!r.boxes) continue; const L=this.toL(r,x,y,z); if(Math.abs(L[0])>r.W/2+r.t+rad+1||Math.abs(L[2])>r.D/2+r.t+rad+1||L[1]<-1-rad||L[1]>r.H+r.t+rad) continue;
       const c=Math.cos(r.yaw), s=Math.sin(r.yaw);
@@ -202,9 +207,9 @@ class InteriorSystem extends PESystem { static key='interiors'; static needs=['t
       done({mode:this.st.mode,portal:this.st.portal,skipped:this.st.skipped,calls:ps.reduce((a,q)=>a+q.calls,0),tris:ps.reduce((a,q)=>a+q.tris,0),passes:Object.fromEntries(ps.map(q=>[q.name,q.calls+' / '+q.tris]))}); }; poll(); }); }
   report(){ const s=this.st, P=this.P(); return {rooms:this.rooms.map(r=>({id:r.id,at:[+r.x.toFixed(1),+r.y.toFixed(2),+r.z.toFixed(1)],yaw:+(r.yaw*180/Math.PI).toFixed(1),size:[r.W,r.D,r.H],tris:r.tris,faces:{inner:r.nI/6,jamb:r.nJ/6,outer:r.nO/6},insideSeen:this.st.room===r&&this.st.mode!=='outside'?'camera in it':r.view?'through the door':'culled'})),
       mode:s.mode,room:s.room?s.room.id:null,portal:s.portal,rect:s.rect?s.rect.map(v=>+v.toFixed(3)):null,culling:P.intCull||GE_INT_CULL[0],passesSkipped:s.skipped,roomDraws:s.calls,insideK:+this.k.toFixed(3),exposure:+(this.G.ae??1).toFixed(3),colliders:this.colN,camera:this.cam?(this.cam.walk?'walk':'test'):'engine'}; }
-  line(){ const s=this.st; if(!this.rooms.length) return 'interiors: no room (command interior x z)'; return `interiors: ${this.rooms.length} room(s) · camera ${s.mode}${s.room?' room '+s.room.id:''} · door ${s.portal||'-'}${s.rect?' ['+s.rect.map(v=>v.toFixed(2)).join(',')+']':''} · ${s.skipped} outside passes skipped · ${s.calls} room draws (${s.innerDrawn} insides drawn, ${s.innerCulled} culled) · exposure ${(this.G.ae??1).toFixed(2)}`; }
+  line(){ const s=this.st; if(!this.rooms.length) return 'interiors: no room (command interior x z)'; return `interiors: ${this.rooms.length} room(s) · ${this.colSkip||0} outside collision tests skipped · camera ${s.mode}${s.room?' room '+s.room.id:''} · door ${s.portal||'-'}${s.rect?' ['+s.rect.map(v=>v.toFixed(2)).join(',')+']':''} · ${s.skipped} outside passes skipped · ${s.calls} room draws (${s.innerDrawn} insides drawn, ${s.innerCulled} culled) · exposure ${(this.G.ae??1).toFixed(2)}`; }
 }
-GameEngine.schema.Interiors={ intOn:{v:true,label:'Interiors: draw the rooms (command interior x z places a test room with a door)'},
+GameEngine.schema.Interiors={ intCollide:{v:true,label:'Deep inside a room: collide with the room only (nothing outside is tested)'}, intOn:{v:true,label:'Interiors: draw the rooms (command interior x z places a test room with a door)'},
   intCull:{v:GE_INT_CULL[0],options:GE_INT_CULL,label:'Culling: inside, the outside only through the door; outside, the inside only through the door'},
   intScissor:{v:true,label:'Portal culling: scissor the outside (inside) or the inside (outside) to the doorway\'s rectangle on screen'},
   intNarrow:{v:true,label:'Portal culling: narrow the culling frustum to the doorway (fewer terrain pieces and plants)'},

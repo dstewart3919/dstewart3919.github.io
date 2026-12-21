@@ -1143,7 +1143,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='183';   /* stamped by tools/release.py */
+const PE_VERSION='184';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -8340,6 +8340,11 @@ class InteriorSystem extends PESystem { static key='interiors'; static needs=['t
   drawDepth(P,U){ if(!this.rooms.length||P.intOn===false||!this.prog()) return; geUse(this.prgD,{...U}); gl.disable(gl.CULL_FACE);
     for(const r of this.rooms){ if(!r.vao) continue; gl.bindVertexArray(r.vao); gl.drawArrays(gl.TRIANGLES,0,r.nI+r.nJ+r.nO); } gl.bindVertexArray(quadVAO); }
   /* push a sphere out of the rooms' solid boxes (in each room's own frame): how deep it went in, and the way out in N */
+  /* v184: a body deep inside a room (inside its walls and more than a step from the doorway) collides with the room alone: the rocks, props, caves and streamed
+     chunks outside are not tested at all (setting intCollide). Returns this system then, else null. */
+  only(x,y,z){ if(!this.rooms.length||this.P().intCollide===false) return null; for(const r of this.rooms){ const L=this.toL(r,x,y,z), lx=L[0], ly=L[1], lz=L[2];
+      if(Math.abs(lx)<r.W/2-.05&&Math.abs(lz)<r.D/2-.05&&ly>-.5&&ly<r.H){ if(Math.abs(lx-r.dx)<r.dw/2+.6&&lz>r.D/2-1.2) return null;   /* by the doorway: the outside still counts */ this.colSkip=(this.colSkip||0)+1; return this; } }
+    return null; }
   collideSphere(x,y,z,rad,N){ let best=0;
     for(const r of this.rooms){ if(!r.boxes) continue; const L=this.toL(r,x,y,z); if(Math.abs(L[0])>r.W/2+r.t+rad+1||Math.abs(L[2])>r.D/2+r.t+rad+1||L[1]<-1-rad||L[1]>r.H+r.t+rad) continue;
       const c=Math.cos(r.yaw), s=Math.sin(r.yaw);
@@ -8354,9 +8359,9 @@ class InteriorSystem extends PESystem { static key='interiors'; static needs=['t
       done({mode:this.st.mode,portal:this.st.portal,skipped:this.st.skipped,calls:ps.reduce((a,q)=>a+q.calls,0),tris:ps.reduce((a,q)=>a+q.tris,0),passes:Object.fromEntries(ps.map(q=>[q.name,q.calls+' / '+q.tris]))}); }; poll(); }); }
   report(){ const s=this.st, P=this.P(); return {rooms:this.rooms.map(r=>({id:r.id,at:[+r.x.toFixed(1),+r.y.toFixed(2),+r.z.toFixed(1)],yaw:+(r.yaw*180/Math.PI).toFixed(1),size:[r.W,r.D,r.H],tris:r.tris,faces:{inner:r.nI/6,jamb:r.nJ/6,outer:r.nO/6},insideSeen:this.st.room===r&&this.st.mode!=='outside'?'camera in it':r.view?'through the door':'culled'})),
       mode:s.mode,room:s.room?s.room.id:null,portal:s.portal,rect:s.rect?s.rect.map(v=>+v.toFixed(3)):null,culling:P.intCull||GE_INT_CULL[0],passesSkipped:s.skipped,roomDraws:s.calls,insideK:+this.k.toFixed(3),exposure:+(this.G.ae??1).toFixed(3),colliders:this.colN,camera:this.cam?(this.cam.walk?'walk':'test'):'engine'}; }
-  line(){ const s=this.st; if(!this.rooms.length) return 'interiors: no room (command interior x z)'; return `interiors: ${this.rooms.length} room(s) · camera ${s.mode}${s.room?' room '+s.room.id:''} · door ${s.portal||'-'}${s.rect?' ['+s.rect.map(v=>v.toFixed(2)).join(',')+']':''} · ${s.skipped} outside passes skipped · ${s.calls} room draws (${s.innerDrawn} insides drawn, ${s.innerCulled} culled) · exposure ${(this.G.ae??1).toFixed(2)}`; }
+  line(){ const s=this.st; if(!this.rooms.length) return 'interiors: no room (command interior x z)'; return `interiors: ${this.rooms.length} room(s) · ${this.colSkip||0} outside collision tests skipped · camera ${s.mode}${s.room?' room '+s.room.id:''} · door ${s.portal||'-'}${s.rect?' ['+s.rect.map(v=>v.toFixed(2)).join(',')+']':''} · ${s.skipped} outside passes skipped · ${s.calls} room draws (${s.innerDrawn} insides drawn, ${s.innerCulled} culled) · exposure ${(this.G.ae??1).toFixed(2)}`; }
 }
-GameEngine.schema.Interiors={ intOn:{v:true,label:'Interiors: draw the rooms (command interior x z places a test room with a door)'},
+GameEngine.schema.Interiors={ intCollide:{v:true,label:'Deep inside a room: collide with the room only (nothing outside is tested)'}, intOn:{v:true,label:'Interiors: draw the rooms (command interior x z places a test room with a door)'},
   intCull:{v:GE_INT_CULL[0],options:GE_INT_CULL,label:'Culling: inside, the outside only through the door; outside, the inside only through the door'},
   intScissor:{v:true,label:'Portal culling: scissor the outside (inside) or the inside (outside) to the doorway\'s rectangle on screen'},
   intNarrow:{v:true,label:'Portal culling: narrow the culling frustum to the doorway (fewer terrain pieces and plants)'},
@@ -10282,7 +10287,7 @@ Predator.part('physics',{fields:["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_v3"
           for(let q=0;q<m;q++){ const o=O.list[O.ids[q]]; if(o.collide===false) continue; const d=this.G.objSdf(o,pos[0],pos[1]+oy,pos[2],N3)-GP_R; if(d<0){ pos[0]-=N3[0]*d; pos[1]-=N3[1]*d; pos[2]-=N3[2]*d; any=true;
               if(C){ const rx=pos[0]-o.c[0], rz=pos[2]-o.c[2]; C.push({normal:{x:N3[0],y:N3[1],z:N3[2]},friction:o.mu,restitution:o.e,surfaceVelocity:{x:o.w*rz,y:o.vb,z:-o.w*rx}}); } } } }
         /* collidable rocks and sea stacks (their flag, core/pe_objects.js): pushed out of each one's shape */
-        for(const K of GE_COLLIDERS){ const S=K(); if(!S||!S.colN) continue; const pen=S.collideSphere(pos[0],pos[1]+oy,pos[2],GP_R,N3); if(pen>0){ pos[0]+=N3[0]*pen; pos[1]+=N3[1]*pen; pos[2]+=N3[2]*pen; any=true; if(C) C.push({normal:{x:N3[0],y:N3[1],z:N3[2]},friction:.7,restitution:0}); } } }
+        const IO=typeof Interiors!=='undefined'&&Interiors.only?Interiors.only(pos[0],pos[1]+oy,pos[2]):null;   /* v184: deep inside a room only the room collides */ for(const K of GE_COLLIDERS){ const S=K(); if(!S||!S.colN||(IO&&S!==IO)) continue; const pen=S.collideSphere(pos[0],pos[1]+oy,pos[2],GP_R,N3); if(pen>0){ pos[0]+=N3[0]*pen; pos[1]+=N3[1]*pen; pos[2]+=N3[2]*pen; any=true; if(C) C.push({normal:{x:N3[0],y:N3[1],z:N3[2]},friction:.7,restitution:0}); } } }
       if(!any) break; } },
   /* a shot leaves the pill along the view; the twenty-first shot replaces the oldest */
   playShoot(P){ const Y=this.G.playInit(), el=Y.fp?Y.fpPitch:clamp(.42-Y.pitch*.75,-.5,.75), ce=Math.cos(el), dx=-Math.sin(Y.yaw)*ce, dy=Math.sin(el), dz=-Math.cos(Y.yaw)*ce, r=P.shotSize, m=RP.massOf(300,RP.sphereVolume(r)), o=GP_R+r+.25;
@@ -10308,7 +10313,7 @@ Predator.part('physics',{fields:["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_v3"
       if(O&&O.list.length){ const m=Spatial.box('object',[p[0]-r,p[1]-r,p[2]-r],[p[0]+r,p[1]+r,p[2]+r],O.ids); for(let q=0;q<m;q++){ const o=O.list[O.ids[q]]; if(o.collide===false) continue; const d=this.G.objSdf(o,p[0],p[1],p[2],N3)-r; if(d<0){ p[0]-=N3[0]*d; p[1]-=N3[1]*d; p[2]-=N3[2]*d;
             const rx=p[0]-o.c[0], rz=p[2]-o.c[2]; hit(b,N3[0],N3[1],N3[2],Math.max(P.shotBounce,o.e),o.mu,{x:o.w*rz,y:o.vb,z:-o.w*rx}); if(N3[1]>.5){ gx=N3[0]; gy=N3[1]; gz=N3[2]; } } } }
       /* collidable rocks and sea stacks */
-      for(const K of GE_COLLIDERS){ const S=K(); if(!S||!S.colN) continue; const pen=S.collideSphere(p[0],p[1],p[2],r,N3); if(pen>0){ p[0]+=N3[0]*pen; p[1]+=N3[1]*pen; p[2]+=N3[2]*pen; hit(b,N3[0],N3[1],N3[2],P.shotBounce*.7,.6); if(N3[1]>.5){ gx=N3[0]; gy=N3[1]; gz=N3[2]; } } }
+      const IO=typeof Interiors!=='undefined'&&Interiors.only?Interiors.only(p[0],p[1],p[2]):null; for(const K of GE_COLLIDERS){ const S=K(); if(!S||!S.colN||(IO&&S!==IO)) continue; const pen=S.collideSphere(p[0],p[1],p[2],r,N3); if(pen>0){ p[0]+=N3[0]*pen; p[1]+=N3[1]*pen; p[2]+=N3[2]*pen; hit(b,N3[0],N3[1],N3[2],P.shotBounce*.7,.6); if(N3[1]>.5){ gx=N3[0]; gy=N3[1]; gz=N3[2]; } } }
       /* the pill kicks shots out of its way */
       if(Y&&Y.on){ const cy=clamp(p[1],Y.pos[1]-GP_HALF,Y.pos[1]+GP_HALF), dx=p[0]-Y.pos[0], dy=p[1]-cy, dz=p[2]-Y.pos[2], l=Math.hypot(dx,dy,dz), d=l-r-GP_R; if(d<0&&l>1e-6){ const nx=dx/l, ny=dy/l, nz=dz/l; p[0]-=nx*d; p[1]-=ny*d; p[2]-=nz*d; hit(b,nx,ny,nz,.3,.4,{x:Y.vel[0],y:Y.vel[1],z:Y.vel[2]}); } }
       /* rolling: on a surface the spin follows the slide-free rule, and rolling resistance slows it */

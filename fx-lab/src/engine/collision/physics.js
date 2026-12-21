@@ -11,7 +11,7 @@ Predator.part('physics',{fields:["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_v3"
           for(let q=0;q<m;q++){ const o=O.list[O.ids[q]]; if(o.collide===false) continue; const d=this.G.objSdf(o,pos[0],pos[1]+oy,pos[2],N3)-GP_R; if(d<0){ pos[0]-=N3[0]*d; pos[1]-=N3[1]*d; pos[2]-=N3[2]*d; any=true;
               if(C){ const rx=pos[0]-o.c[0], rz=pos[2]-o.c[2]; C.push({normal:{x:N3[0],y:N3[1],z:N3[2]},friction:o.mu,restitution:o.e,surfaceVelocity:{x:o.w*rz,y:o.vb,z:-o.w*rx}}); } } } }
         /* collidable rocks and sea stacks (their flag, core/pe_objects.js): pushed out of each one's shape */
-        for(const K of GE_COLLIDERS){ const S=K(); if(!S||!S.colN) continue; const pen=S.collideSphere(pos[0],pos[1]+oy,pos[2],GP_R,N3); if(pen>0){ pos[0]+=N3[0]*pen; pos[1]+=N3[1]*pen; pos[2]+=N3[2]*pen; any=true; if(C) C.push({normal:{x:N3[0],y:N3[1],z:N3[2]},friction:.7,restitution:0}); } } }
+        const IO=typeof Interiors!=='undefined'&&Interiors.only?Interiors.only(pos[0],pos[1]+oy,pos[2]):null;   /* v184: deep inside a room only the room collides */ for(const K of GE_COLLIDERS){ const S=K(); if(!S||!S.colN||(IO&&S!==IO)) continue; const pen=S.collideSphere(pos[0],pos[1]+oy,pos[2],GP_R,N3); if(pen>0){ pos[0]+=N3[0]*pen; pos[1]+=N3[1]*pen; pos[2]+=N3[2]*pen; any=true; if(C) C.push({normal:{x:N3[0],y:N3[1],z:N3[2]},friction:.7,restitution:0}); } } }
       if(!any) break; } },
   /* a shot leaves the pill along the view; the twenty-first shot replaces the oldest */
   playShoot(P){ const Y=this.G.playInit(), el=Y.fp?Y.fpPitch:clamp(.42-Y.pitch*.75,-.5,.75), ce=Math.cos(el), dx=-Math.sin(Y.yaw)*ce, dy=Math.sin(el), dz=-Math.cos(Y.yaw)*ce, r=P.shotSize, m=RP.massOf(300,RP.sphereVolume(r)), o=GP_R+r+.25;
@@ -37,7 +37,7 @@ Predator.part('physics',{fields:["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_v3"
       if(O&&O.list.length){ const m=Spatial.box('object',[p[0]-r,p[1]-r,p[2]-r],[p[0]+r,p[1]+r,p[2]+r],O.ids); for(let q=0;q<m;q++){ const o=O.list[O.ids[q]]; if(o.collide===false) continue; const d=this.G.objSdf(o,p[0],p[1],p[2],N3)-r; if(d<0){ p[0]-=N3[0]*d; p[1]-=N3[1]*d; p[2]-=N3[2]*d;
             const rx=p[0]-o.c[0], rz=p[2]-o.c[2]; hit(b,N3[0],N3[1],N3[2],Math.max(P.shotBounce,o.e),o.mu,{x:o.w*rz,y:o.vb,z:-o.w*rx}); if(N3[1]>.5){ gx=N3[0]; gy=N3[1]; gz=N3[2]; } } } }
       /* collidable rocks and sea stacks */
-      for(const K of GE_COLLIDERS){ const S=K(); if(!S||!S.colN) continue; const pen=S.collideSphere(p[0],p[1],p[2],r,N3); if(pen>0){ p[0]+=N3[0]*pen; p[1]+=N3[1]*pen; p[2]+=N3[2]*pen; hit(b,N3[0],N3[1],N3[2],P.shotBounce*.7,.6); if(N3[1]>.5){ gx=N3[0]; gy=N3[1]; gz=N3[2]; } } }
+      const IO=typeof Interiors!=='undefined'&&Interiors.only?Interiors.only(p[0],p[1],p[2]):null; for(const K of GE_COLLIDERS){ const S=K(); if(!S||!S.colN||(IO&&S!==IO)) continue; const pen=S.collideSphere(p[0],p[1],p[2],r,N3); if(pen>0){ p[0]+=N3[0]*pen; p[1]+=N3[1]*pen; p[2]+=N3[2]*pen; hit(b,N3[0],N3[1],N3[2],P.shotBounce*.7,.6); if(N3[1]>.5){ gx=N3[0]; gy=N3[1]; gz=N3[2]; } } }
       /* the pill kicks shots out of its way */
       if(Y&&Y.on){ const cy=clamp(p[1],Y.pos[1]-GP_HALF,Y.pos[1]+GP_HALF), dx=p[0]-Y.pos[0], dy=p[1]-cy, dz=p[2]-Y.pos[2], l=Math.hypot(dx,dy,dz), d=l-r-GP_R; if(d<0&&l>1e-6){ const nx=dx/l, ny=dy/l, nz=dz/l; p[0]-=nx*d; p[1]-=ny*d; p[2]-=nz*d; hit(b,nx,ny,nz,.3,.4,{x:Y.vel[0],y:Y.vel[1],z:Y.vel[2]}); } }
       /* rolling: on a surface the spin follows the slide-free rule, and rolling resistance slows it */
