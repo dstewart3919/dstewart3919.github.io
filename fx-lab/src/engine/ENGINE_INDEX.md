@@ -203,6 +203,7 @@ Top-level names: `PE_VERSION`, `Predator`
 - `wire(engine)` 
 - `expose(host,sys,fields={},methods={})` 
 - `forward(sys,methods)` — at load, for each method a system took over: the engine's old name forwards to the system once it is made. Cod
+- `renderGpu(host,X)` — v178: two engines, one world. In WebGPU mode (the tab Game Engine (WebGPU), PE_API 'gpu') the shared frameSetu
 - `render(host,X)` 
 - `report(P)` 
 
@@ -672,7 +673,7 @@ Top-level names: `GE_BM_STD`
 - `seed(n)` 
 - `_grab(o,n)` 
 
-## `engine/core/pe_log.js` — 13 KB
+## `engine/core/pe_log.js` — 14 KB
 crash and error log, the Report button and the device report (CrashLog)
 
 - `constructor()` 

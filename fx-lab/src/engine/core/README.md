@@ -59,6 +59,7 @@ core: systems (PESystem), the step list, the job list, the pass list, busy / fre
 - `wire(engine)` 
 - `expose(host,sys,fields={},methods={})` 
 - `forward(sys,methods)` — at load, for each method a system took over: the engine's old name forwards to the system once it is made. Cod
+- `renderGpu(host,X)` — v178: two engines, one world. In WebGPU mode (the tab Game Engine (WebGPU), PE_API 'gpu') the shared frameSetu
 - `render(host,X)` 
 - `report(P)` 
 
@@ -119,7 +120,7 @@ core: the part of ge_render.js that belongs to this system
 - `dispose()` 
 - `frameSetup(X)` 
 
-## `pe_log.js` (13 KB)
+## `pe_log.js` (14 KB)
 crash and error log, the Report button and the device report (CrashLog)
 
 - `constructor()` 

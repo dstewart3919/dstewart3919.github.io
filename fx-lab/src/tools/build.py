@@ -7,7 +7,8 @@ lib_part=''.join(open(f'/home/claude/fxlab/new_effects{n}.js').read()+'\n' for n
 import json as _json
 # the engine: every file in engine/manifest.json, in order (one folder per system since v99; tools/ge_split.cjs made the layout)
 eng_part=''.join(open('/home/claude/fxlab/'+m['file']).read()+'\n' for m in _json.load(open('/home/claude/fxlab/engine/manifest.json')))
-tail=lib_part+eng_part
+gpu_part=''.join(open('/home/claude/fxlab/'+m['file']).read()+'\n' for m in _json.load(open('/home/claude/fxlab/engine-gpu/manifest.json')))   # v178: the WebGPU engine, its own file in the split build
+tail=lib_part+eng_part+gpu_part
 h=h[:a]+tail+h[b:]
 a=h.index(M+'FXR — shared render library'); b=h.index(M+'EFFECT 1 — Fluid')
 h=h[:a]+open('/home/claude/fxlab/fxr_lib.js').read()+'\n'+h[b:]
@@ -18,10 +19,11 @@ open('/home/claude/fxlab/index.html','w').write(h)
 import os
 import hashlib
 hv=lambda t: hashlib.md5(t.encode()).hexdigest()[:8]   # in the address, so a new version is never served from an old cache
-hs=h.replace(lib_part+eng_part,'\n</script>\n<script src="fxlab-lib.js?v=%s"></script>\n<script src="fxlab-engine.js?v=%s"></script>\n<script>\n'%(hv(lib_part),hv(eng_part)),1)
+hs=h.replace(lib_part+eng_part+gpu_part,'\n</script>\n<script src="fxlab-lib.js?v=%s"></script>\n<script src="fxlab-engine.js?v=%s"></script>\n<script>\n'%(hv(lib_part),hv(eng_part)),1)
 assert hs!=h
+hs=hs.replace('__GPUV__',hv(gpu_part))
 os.makedirs('/home/claude/fxlab/split',exist_ok=True)
-open('/home/claude/fxlab/split/index.html','w').write(hs); open('/home/claude/fxlab/split/fxlab-lib.js','w').write(lib_part); open('/home/claude/fxlab/split/fxlab-engine.js','w').write(eng_part)
+open('/home/claude/fxlab/split/index.html','w').write(hs); open('/home/claude/fxlab/split/fxlab-lib.js','w').write(lib_part); open('/home/claude/fxlab/split/fxlab-engine.js','w').write(eng_part); open('/home/claude/fxlab/split/fxlab-engine-gpu.js','w').write(gpu_part)
 import re
 for n in ['FXR','SmokeShadows','Electrocute','HolyHeal','ScreenSpace','RenderLab']:
     print(n, len(re.findall(r'\nconst '+n+r'\s*=',h)))

@@ -52,14 +52,15 @@ if '--no-test' not in sys.argv:
 # 3. site repo: branch, copy, commit, push, PR, merge
 br = 'fx-lab-v' + ver
 sh('git fetch -q origin && git checkout -q main && git reset -q --hard origin/main && (git branch -D %s >/dev/null 2>&1 || true) && git checkout -q -b %s' % (br, br), cwd=SITE)
-for f in ['index.html', 'fxlab-lib.js', 'fxlab-engine.js']: shutil.copy(os.path.join(ROOT, 'split', f), os.path.join(SITE, 'fx-lab', f))   # the split build (see build.py)
+for f in ['index.html', 'fxlab-lib.js', 'fxlab-engine.js', 'fxlab-engine-gpu.js']: shutil.copy(os.path.join(ROOT, 'split', f), os.path.join(SITE, 'fx-lab', f))   # the split build (see build.py)
 # which split files changed since the last artifact publish: only those need publishing
 import hashlib
 PUB = os.path.join(HERE, '.published.json'); last = json.load(open(PUB)) if os.path.exists(PUB) else {}
-now = {f: hashlib.md5(open(os.path.join(ROOT, 'split', f), 'rb').read()).hexdigest() for f in ['index.html', 'fxlab-lib.js', 'fxlab-engine.js']}
+now = {f: hashlib.md5(open(os.path.join(ROOT, 'split', f), 'rb').read()).hexdigest() for f in ['index.html', 'fxlab-lib.js', 'fxlab-engine.js', 'fxlab-engine-gpu.js']}
 changed = [f for f in now if last.get(f) != now[f]]; json.dump(now, open(PUB, 'w'))
 for d in ['fx-lab/src/engine', 'fx-lab/src/tools']: os.makedirs(os.path.join(SITE, d), exist_ok=True)
-shutil.rmtree(os.path.join(SITE, 'fx-lab/src/engine'), ignore_errors=True); shutil.copytree(os.path.join(ROOT, 'engine'), os.path.join(SITE, 'fx-lab/src/engine'))   # one folder per system since v99
+shutil.rmtree(os.path.join(SITE, 'fx-lab/src/engine'), ignore_errors=True); shutil.copytree(os.path.join(ROOT, 'engine'), os.path.join(SITE, 'fx-lab/src/engine'))
+shutil.rmtree(os.path.join(SITE, 'fx-lab/src/engine-gpu'), ignore_errors=True); shutil.copytree(os.path.join(ROOT, 'engine-gpu'), os.path.join(SITE, 'fx-lab/src/engine-gpu'))   # v178: the WebGPU engine   # one folder per system since v99
 if os.path.exists(os.path.join(SITE, 'fx-lab/src/new_effects67.js')): os.remove(os.path.join(SITE, 'fx-lab/src/new_effects67.js'))   # the play layer now lives in the system folders
 for f in ['new_effects66.js', 'new_effects67.js', 'new_effects68.js', 'fxr_lib.js'] + (arg('--files', '') or '').split():
     if os.path.exists(os.path.join(ROOT, f)): shutil.copy(os.path.join(ROOT, f), os.path.join(SITE, 'fx-lab/src', os.path.basename(f)))
