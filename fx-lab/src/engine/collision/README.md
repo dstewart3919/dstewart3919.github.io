@@ -16,7 +16,7 @@ the one shared spatial index (SpatialIndex): layers of boxes with a tree each; f
 - `report()` 
 - `init(R)` 
 
-## `physics.js` (9 KB)
+## `physics.js` (10 KB)
 collision: the part of new_effects67.js that belongs to this system
 
 - `playCollide(pos,C)` 

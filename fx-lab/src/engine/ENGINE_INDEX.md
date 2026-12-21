@@ -1141,7 +1141,7 @@ Top-level names: `GE_CAVE_VS`, `GE_HOLE_DECL`, `GE_HOLE_DEPTH`, `GE_HOLE_HT`, `G
 - `report()` 
 - `line()` 
 
-## `engine/interiors/ge_interiors.js` — 29 KB
+## `engine/interiors/ge_interiors.js` — 30 KB
 interiors: the part of  that belongs to this system
 
 Top-level names: `GE_INT_CULL`, `GE_INT_FS`, `GE_INT_OUT`, `GE_INT_SH`, `GE_INT_VS`
@@ -1172,6 +1172,7 @@ Top-level names: `GE_INT_CULL`, `GE_INT_FS`, `GE_INT_OUT`, `GE_INT_SH`, `GE_INT_
 - `prog()` 
 - `draw(X,mode)` 
 - `drawDepth(P,U)` 
+- `only(x,y,z)` — v184: a body deep inside a room (inside its walls and more than a step from the doorway) collides with the roo
 - `collideSphere(x,y,z,rad,N)` 
 - `measure()` 
 - `report()` 
@@ -1559,7 +1560,7 @@ camera: the part of new_effects67.js that belongs to this system
 - `playView(P)` 
 - `playCam(P,eye,ta)` 
 
-## `engine/collision/physics.js` — 9 KB
+## `engine/collision/physics.js` — 10 KB
 collision: the part of new_effects67.js that belongs to this system
 
 Top-level names: `GE_COLLIDERS`
