@@ -945,7 +945,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='177';   /* stamped by tools/release.py */
+const PE_VERSION='178';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -999,7 +999,13 @@ class PECore {
      (const sct=G.scatter; G.scatter=function(P){ sct.call(this,P); ... }) keeps working; expose() then leaves that name alone. */
   forward(sys,methods){ const self=this; for(const [old,now] of Object.entries(methods)) GameEngine[old]=function(...a){ const s=self.systems.get(sys); return s[now](...a); }; }
   /* glCheck > 0 (the report asked): that many frames, note for each pass its draw calls, triangles and any GL error straight after it */
-  render(host,X){ this.lastX=X; if(this.glCheck>0){ this.glCheck--; const log=[]; while(gl.getError()); for(const p of this.passes){ const K=gl.__ge, c0=K?K.c:0, t0=K?K.t:0; host[p.fn](X); const K2=gl.__ge, e=gl.getError(); log.push({name:p.label||p.fn,calls:Math.max(0,(K2?K2.c:0)-c0),tris:Math.max(0,(K2?K2.t:0)-t0),err:e,px:this.probe?this.probe(host,X,p):null}); } this.passLog=log; return; }
+  /* v178: two engines, one world. In WebGPU mode (the tab Game Engine (WebGPU), PE_API 'gpu') the shared frameSetup runs (simulation, camera, light), the WebGPU
+     engine (engine-gpu/) draws, and the shared frameEnd runs; until it is loaded and running, or where there is no WebGPU, the WebGL passes draw as usual. */
+  renderGpu(host,X){ host.frameSetup(X); const E=typeof GpuEngine!=='undefined'?GpuEngine:null;
+    if(!E){ if(typeof PE_loadGpu==='function') PE_loadGpu(); } else if(!E.ready&&!E.opening&&E.why==='not started') E.start();
+    if(E&&E.draw(host,X)){ host.frameEnd(X); return; } if(E) E.show(false);
+    for(const p of this.passes) if(p.fn!=='frameSetup') host[p.fn](X); }
+  render(host,X){ this.lastX=X; if(typeof PE_API!=='undefined'&&PE_API==='gpu') return this.renderGpu(host,X); if(typeof GpuEngine!=='undefined'&&GpuEngine.cv&&GpuEngine.cv.style.display!=='none') GpuEngine.show(false); if(this.glCheck>0){ this.glCheck--; const log=[]; while(gl.getError()); for(const p of this.passes){ const K=gl.__ge, c0=K?K.c:0, t0=K?K.t:0; host[p.fn](X); const K2=gl.__ge, e=gl.getError(); log.push({name:p.label||p.fn,calls:Math.max(0,(K2?K2.c:0)-c0),tris:Math.max(0,(K2?K2.t:0)-t0),err:e,px:this.probe?this.probe(host,X,p):null}); } this.passLog=log; return; }
     for(const p of this.passes) host[p.fn](X); }
   report(P){ const out=[]; for(const s of this.systems.values()) out.push({system:s.name,label:s.label,file:s.file,on:!!s.isOn(P),ownState:s.constructor!==PESystem,settings:s.groups,tierSettings:s.tier,steps:s.steps,jobs:s.jobs,passes:s.passes,stepMs:+s.ms.toFixed(2)});
     return {systems:out,order:{update:this.steps.map(e=>e.sys.name+': '+e.name),jobs:this.jobs.map(e=>e.sys.name+': '+e.name),render:this.passes.map(p=>p.sys.name+': '+(p.label||p.fn))},lastJob:this.lastJob?this.lastJob.sys.name+': '+this.lastJob.name:null}; }
@@ -3988,7 +3994,7 @@ class CrashLog extends PESystem { static key='log'; static needs=[];
     out.push(`frame ${G.frameN} · ${r(G.pf&&G.pf.fps)} fps · draw calls ${b.calls} · triangles ${b.tris} · textures ${b.texMB} MB`);
     if(typeof FrameT!=='undefined') out.push(`frame time: ${FrameT.line()}`);   /* what limits the frame rate here (renderer/pe_frametime.js) */
     if(typeof Workers!=='undefined') out.push(Workers.line());
-    if(typeof GpuTest!=='undefined') out.push('GPU speed test: '+GpuTest.line()); if(typeof GpuTest!=='undefined'&&GpuTest.line2()) out.push('GPU speed test, draw calls: '+GpuTest.line2()); if(typeof GpuTest!=='undefined'&&GpuTest.line3&&GpuTest.line3()) out.push('GPU speed test, '+GpuTest.line3()); if(typeof Overdraw!=='undefined'&&Overdraw.line()) out.push(Overdraw.line()); if(typeof Wind!=='undefined') out.push(Wind.line()); if(typeof PEGPU!=='undefined') out.push(PEGPU.line());
+    if(typeof GpuTest!=='undefined') out.push('GPU speed test: '+GpuTest.line()); if(typeof GpuTest!=='undefined'&&GpuTest.line2()) out.push('GPU speed test, draw calls: '+GpuTest.line2()); if(typeof GpuTest!=='undefined'&&GpuTest.line3&&GpuTest.line3()) out.push('GPU speed test, '+GpuTest.line3()); if(typeof Overdraw!=='undefined'&&Overdraw.line()) out.push(Overdraw.line()); if(typeof Wind!=='undefined') out.push(Wind.line()); if(typeof PEGPU!=='undefined') out.push(PEGPU.line()); if(typeof PE_API!=='undefined') out.push('engine: '+(PE_API==='gpu'?'WebGPU (engine-gpu/)':'WebGL (engine/)')+(typeof GpuEngine!=='undefined'?' · '+GpuEngine.line():''));
     if(typeof Costs!=='undefined'){ const C=Costs.last; out.push(C?`cost finder (frame ${C.baseMs} ms, ${C.baseFps} fps at ${C.screen.join('x')}, tier ${C.tier}): `+C.costs.map(c=>`${c.feature} ${c.ms} ms${c.note?' ('+c.note+')':''}`).join(' · '):'cost finder: not run yet (Tweak → Cost finder, keep the camera still about 40 s)'); }
     out.push(`terrain: geometry ${X.geoOn===undefined?'?':X.geoOn?'on':'OFF (island painted only)'} (cover ${X.geoK}) · final view ${yes(X.fin)} · pieces in view ${K.nVis}/256 · grid draws ${K.draws} · detail levels ${yes(G.lvOn)} · parallax ${yes(G.pomOn)} · noise texture ${yes(G.nzOn)} · shader flags ${typeof GE_VF!=='undefined'&&GE_VF||'none'}`);
     { const keep=gl.getParameter(gl.FRAMEBUFFER_BINDING), st=f=>{ if(!f||!f.fb) return 'none'; gl.bindFramebuffer(gl.FRAMEBUFFER,f.fb); const s=gl.checkFramebufferStatus(gl.FRAMEBUFFER); return (s===gl.FRAMEBUFFER_COMPLETE?'ok':'INCOMPLETE 0x'+s.toString(16))+' '+f.w+'x'+f.h; };

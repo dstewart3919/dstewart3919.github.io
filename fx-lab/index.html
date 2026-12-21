@@ -4958,7 +4958,7 @@ const SmokeBox = {
 
 </script>
 <script src="fxlab-lib.js?v=18d524bc"></script>
-<script src="fxlab-engine.js?v=7b27ad5d"></script>
+<script src="fxlab-engine.js?v=fe02feb6"></script>
 <script>
 /* =====================================================================
    REGISTRY + STATE
@@ -4988,8 +4988,12 @@ let saveT=0; function save(){ if(typeof EMBED!=='undefined'&&EMBED) return; clea
 
 // retired ids (merged tools) → [tool id, preset name]; old links open the tool on the matching preset
 function aliasOf(h){ const a=(typeof FX_ALIAS!=='undefined')&&FX_ALIAS[h]; if(a&&EFFECTS.some(e=>e.id===a[0])){ history.replaceState(null,'','#'+a[0]); return a; } return null; }
+/* v178: two engines. #game_engine_gpu opens the Game Engine drawn by the WebGPU engine (engine-gpu/, its own file, loaded on first use); #game_engine the WebGL one. */
+let PE_API=location.hash.slice(1)==='game_engine_gpu'?'gpu':'gl';
+function fxHashId(h){ if(h==='game_engine_gpu'){ PE_API='gpu'; return 'game_engine'; } if(h==='game_engine') PE_API='gl'; return h; }
+function PE_loadGpu(){ if(typeof GpuEngine!=='undefined'||PE_loadGpu.p) return; PE_loadGpu.p=1; const sc=document.createElement('script'); sc.src='fxlab-engine-gpu.js?v=f7fe6ace'; document.head.append(sc); }
 const bootAlias=aliasOf(location.hash.slice(1));
-let cur=EFFECTS.find(e=>e.id===location.hash.slice(1))||EFFECTS[0];
+let cur=EFFECTS.find(e=>e.id===fxHashId(location.hash.slice(1)))||EFFECTS[0];
 // dev: ?set=key:value,key:value overrides the current effect's params (handy for testing)
 try{ const st=new URLSearchParams(location.search).get('set'); if(st) st.split(',').forEach(kv=>{ const [k,v]=kv.split(':'); if(k in cur.defs) state[cur.id].fx[k]=isNaN(+v)?v:+v; }); }catch(e){}
 const EMBED=new URLSearchParams(location.search).has('embed'); if(EMBED) applyEmbed();
@@ -5082,14 +5086,14 @@ function drawChips(){
   const c=$('#chips'); c.innerHTML='';
   // top-level mode switch: Effects (the individual examples) | Render Lab (engine techniques)
   const lab=cur.id==='game_engine', mode=el('div','modesw');
-  [['Effects',!lab,()=>{ location.hash=lastFx; }],['Game Engine',lab,()=>{ location.hash='game_engine'; }]].forEach(([n,on,f])=>{ const b=el('button','chip'+(on?' on':''),n); b.onclick=f; mode.append(b); });
+  [['Effects',!lab,()=>{ location.hash=lastFx; }],['Game Engine',lab&&PE_API!=='gpu',()=>{ location.hash='game_engine'; }],['WebGPU Engine',lab&&PE_API==='gpu',()=>{ location.hash='game_engine_gpu'; }]].forEach(([n,on,f])=>{ const b=el('button','chip'+(on?' on':''),n); b.onclick=f; mode.append(b); });
   c.append(mode); if(lab) return; lastFx=cur.id;
   if(!curCat||!(CATEGORIES[curCat]||curCat==='Other')||catOf(cur.id)!==curCat&&!c.dataset.keep) curCat=catOf(cur.id);
   const sel=el('select','chip catsel'); [...Object.keys(CATEGORIES),'Other'].forEach(k=>{ const n=k==='Other'?EFFECTS.filter(e=>catOf(e.id)==='Other'&&e.id!=='game_engine').length:CATEGORIES[k].length; if(n) sel.append(new Option(`${k} (${n})`,k)); });
   sel.value=curCat; sel.onchange=()=>{ curCat=sel.value; c.dataset.keep='1'; drawChips(); delete c.dataset.keep; }; c.append(sel);
   EFFECTS.filter(fx=>catOf(fx.id)===curCat&&fx.id!=='game_engine').forEach(fx=>{ const b=el('button','chip'+(fx===cur?' on':''),fx.name); b.onclick=()=>{ location.hash=fx.id; }; c.append(b); });
 }
-window.addEventListener('hashchange',()=>{ const al=aliasOf(location.hash.slice(1)); const fx=EFFECTS.find(e=>e.id===location.hash.slice(1)); if(fx&&fx!==cur) switchTo(fx); if(al&&cur.presets&&cur.presets[al[1]]) applyPreset(cur.presets[al[1]]); });
+window.addEventListener('hashchange',()=>{ const al=aliasOf(location.hash.slice(1)); const api0=PE_API, fx=EFFECTS.find(e=>e.id===fxHashId(location.hash.slice(1))); if(fx&&fx.id!=='game_engine'&&typeof GpuEngine!=='undefined') GpuEngine.show(false); if(fx&&fx!==cur) switchTo(fx); else if(PE_API!==api0) drawChips(); if(al&&cur.presets&&cur.presets[al[1]]) applyPreset(cur.presets[al[1]]); });
 
 /* JSON modal */
 const modal=$('#modal'), ta=$('#json'), msg=$('#mMsg');
