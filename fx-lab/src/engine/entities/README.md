@@ -12,3 +12,30 @@ entities: the part of new_effects67.js that belongs to this system
 - `objBuild(P)` 
 - `objUpdate(t)` 
 - `objDraw(depth,U,pl)` 
+
+## `pe_entity_mgr.js` (15 KB)
+entities: the part of  that belongs to this system
+
+- `constructor()` 
+- `isOn(P)` 
+- `source(kind,def)` — a kind of record that lives in another system. list() returns its records (an array, or nothing); pos(rec,out)
+- `make(kind,rec,s)` 
+- `read(e)` 
+- `flags(e)` 
+- `syncSource(s)` 
+- `sync(dt,P)` 
+- `fileIndex()` 
+- `query(mn,mx)` 
+- `cull(X)` 
+- `add(kind,o={})` 
+- `move(id,pos)` 
+- `remove(id)` 
+- `get(id)` 
+- `byKind(kind)` 
+- `all()` 
+- `counts()` 
+- `info(e)` 
+- `report(kind)` 
+- `line()` 
+- `init(R)` 
+- `sources(G)` 

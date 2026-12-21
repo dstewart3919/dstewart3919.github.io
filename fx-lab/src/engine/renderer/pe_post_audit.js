@@ -52,7 +52,7 @@ class PostAuditSystem extends PESystem { static key='postAudit'; static needs=[]
     const time=(f)=>{ this.sync(); const t0=performance.now(); for(let i=0;i<n;i++) f(); this.sync(); return (performance.now()-t0)/n; };
     const pair=(name,old,neu)=>{ const a=[],b=[]; for(let r=0;r<2;r++){ a.push(time(old)); b.push(time(neu)); } out[name]={old:+Math.min(...a).toFixed(3),merged:+Math.min(...b).toFixed(3)}; };
     if(G.taa&&G.taa.cur&&X.out&&X.scT){ const run=v=>()=>{ const P={...P0,taaDirect:v}; G.taaResolve(P,X.eye,X.cam,X.zoom,X.aspect,X.scT,X.out); }; pair('TAA resolve (+copy)',run(GE_PA_TAA[0]),run(GE_PA_TAA[1])); }
-    if(typeof Ssao!=='undefined'&&Ssao.p&&X.g&&X.geoOn&&Ssao.want(P0)){ const g=X.g; if(!this.bL||this.bL.w!==g.w||this.bL.h!==g.h){ if(this.bL) this.bL.dispose(); this.bL=fbo(g.w,g.h,{fmt:HALF,filter:gl.NEAREST}); }
+    if(typeof Ssao!=='undefined'&&Ssao.p&&X.g&&X.geoOn&&Ssao.want(P0)){ const g=X.g; if(!this.bL||this.bL.w!==g.w||this.bL.h!==g.h){ if(this.bL) this.bL.dispose(); this.bL=geRT(g.w,g.h,{fmt:HALF,filter:gl.NEAREST}); }
       const cmp=this.cmpP||(this.cmpP=geProgram(GED_CMP)), L=this.bL;
       const old=()=>{ Ssao.pendL=null; target(g); if(g.T.length>=3) gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.NONE,gl.NONE]); gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE); gl.colorMask(true,true,true,false); geUse(cmp,{uL:{tex:L.tex}}); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); gl.colorMask(true,true,true,true); gl.disable(gl.BLEND); Ssao.draw(G,X); };
       const neu=()=>{ Ssao.pendL=L; Ssao.draw(G,X); }; pair('deferred compose + occlusion apply (with the occlusion and its blur)',old,neu); gl.enable(gl.DEPTH_TEST); }

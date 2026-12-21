@@ -1141,7 +1141,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='181';   /* stamped by tools/release.py */
+const PE_VERSION='182';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -4543,7 +4543,7 @@ Predator.part('renderer',{fields:["taa", "taaJ"],methods:{
         float d=texelFetch(uScene,ivec2(vUv*vec2(textureSize(uScene,0))),0).a; vec3 wp=uRo+rayDir(vUv)*min(d,5e4), q=wp-uPRo; float z=dot(q,uPF);   /* where this.G pixel was last frame */
         vec2 pu=vec2(dot(q,uPR)/uAspect,dot(q,uPU))/max(z,1e-3)*uZoom*.5+.5; float ok=step(0.,z)*step(0.,pu.x)*step(pu.x,1.)*step(0.,pu.y)*step(pu.y,1.);
         vec3 h=clamp(tm(texture(uHist,pu).rgb),mn,mx); o=vec4(itm(mix(c,h,uBlend*ok)),1.); }`);
-    if(!T.cur||T.w!==w||T.h!==h){ for(const k of ['cur','a','b']) if(T[k]) T[k].dispose(); T.cur=fbo(w,h); T.a=fbo(w,h); T.b=fbo(w,h); T.w=w; T.h=h; T.valid=false; }
+    if(!T.cur||T.w!==w||T.h!==h){ for(const k of ['cur','a','b']) if(T[k]) T[k].dispose(); T.cur=geRT(w,h); T.a=geRT(w,h); T.b=geRT(w,h); T.w=w; T.h=h; T.valid=false; }
     return T; },
   /* v181: the resolve with two colour targets, the history (T.b) and the picture (out), so the copy pass is not needed; same numbers in both. False: the old way. */
   taaDirect(P,T,out,TU){ if((P.taaDirect||GE_PA_TAA[1])===GE_PA_TAA[0]||!out||!out.tex||out.w!==T.w||out.h!==T.h||T.direct===false) return false;
@@ -4732,7 +4732,7 @@ const GE={
     if(o.target){ set.tx=o.target[0]; set.tz=o.target[1]; } if(o.height!=null) set.ty=o.height; if(o.dist!=null) set.camDist=o.dist; if(o.pitch!=null) set.pitch=o.pitch; if(o.orbit!=null) set.orbit=o.orbit;
     if(Object.keys(set).length) this.set(set); const G=GameEngine;
     if(o.at&&/fly/i.test(P.camMode)){ const put=(n)=>{ const F=G.fly; if(!F){ if(n>0) requestAnimationFrame(()=>put(n-1)); return; } F.x=o.at[0]; F.y=o.at[1]; F.z=o.at[2]; if(o.yaw!=null) F.yaw=o.yaw; if(o.pitchRad!=null) F.pitch=o.pitchRad; if(o.speed!=null) F.speed=o.speed; F.yawV=F.pitchV=0; }; put(90); }   /* fly camera: position (m), yaw and pitch (rad), speed (m/s) */ return {mode:P.camMode,target:[P.tx,P.tz],height:P.ty,dist:P.camDist,pitch:P.pitch,orbit:P.orbit,eye:G.eye&&G.eye.map(v=>+v.toFixed(2)),forward:G.cam&&G.cam.f.map(v=>+v.toFixed(3))}; },
-  addObject(o={}){ const G=GameEngine, kind={sphere:0,ball:0,box:1,cube:1,ring:2,torus:2}[o.kind||'sphere']??0, at=o.at||[0,0], s=o.size||2;
+  addObject(o={}){ if(typeof MatMgr!=='undefined'&&typeof o.material==='string') o=MatMgr.apply(o); const G=GameEngine, kind={sphere:0,ball:0,box:1,cube:1,ring:2,torus:2}[o.kind||'sphere']??0, at=o.at||[0,0], s=o.size||2;
     (G.userObjs||(G.userObjs=[])).push({kind,x:at[0],z:at[1],height:o.height??s+2,s,o:{col:o.color,mat:o.material??(o.color?-1:undefined),mir:o.mirror,w:o.spin,tilt:o.tilt,bob:o.bob,h:kind===1?(o.half||[s,s,s]):undefined,glow:o.glow}});
     G.obSig=null; const id=G.userObjs.length-1; G.events.emit('entity.added',{id,kind:['sphere','box','ring'][kind]}); return id; },
   objects(){ return (GameEngine.userObjs||[]).map((u,i)=>({i,kind:['sphere','box','ring'][u.kind],at:[u.x,u.z],height:u.height,size:u.s})); },
@@ -4954,7 +4954,10 @@ class CrashLog extends PESystem { static key='log'; static needs=[];
     if(typeof FrameT!=='undefined') out.push(`frame time: ${FrameT.line()}`);   /* what limits the frame rate here (renderer/pe_frametime.js) */
     if(typeof Workers!=='undefined') out.push(Workers.line());
     if(typeof PropsMap!=='undefined') out.push(PropsMap.line());   /* v181: the props map */
+    if(typeof EntityMgr!=='undefined') out.push(EntityMgr.line()); if(typeof GameStates!=='undefined') out.push(GameStates.line());   /* the entity register and the game state */
     if(typeof GpuTest!=='undefined') out.push('GPU speed test: '+GpuTest.line()); if(typeof GpuTest!=='undefined'&&GpuTest.line2()) out.push('GPU speed test, draw calls: '+GpuTest.line2()); if(typeof GpuTest!=='undefined'&&GpuTest.line3&&GpuTest.line3()) out.push('GPU speed test, '+GpuTest.line3()); if(typeof Overdraw!=='undefined'&&Overdraw.line()) out.push(Overdraw.line()); if(typeof Wind!=='undefined') out.push(Wind.line()); if(typeof Rocks!=='undefined') out.push(Rocks.line()); if(typeof TreeDraw!=='undefined') out.push(TreeDraw.line()); if(typeof GroundContact!=='undefined') out.push(GroundContact.line()); if(typeof Emissive!=='undefined') out.push(Emissive.line()); if(typeof Destruct!=='undefined') out.push(Destruct.line()); if(typeof Nav!=='undefined') out.push(Nav.line()); if(typeof NavDyn!=='undefined') out.push(NavDyn.line()); if(typeof StepSnd!=='undefined') out.push(StepSnd.line()); if(typeof Horizon!=='undefined') out.push(Horizon.line()); if(typeof WorldCache!=='undefined') out.push(WorldCache.line()); if(typeof ObjFlags!=='undefined') out.push(ObjFlags.line()); if(typeof PEGPU!=='undefined') out.push(PEGPU.line()); if(typeof PE_API!=='undefined') out.push('engine: '+(PE_API==='gpu'?'WebGPU (engine-gpu/)':'WebGL (engine/)')+(typeof GpuEngine!=='undefined'?' · '+GpuEngine.line():'')); if(typeof WorldRules!=='undefined') out.push(WorldRules.line()); if(typeof Holes!=='undefined') out.push(Holes.line()); if(typeof DetailMesh!=='undefined') out.push(DetailMesh.line()); if(typeof PostAudit!=='undefined') out.push(PostAudit.line()); if(typeof EmMat!=='undefined') out.push(EmMat.line()); if(typeof Probes!=='undefined') out.push(Probes.line()); if(typeof TerrainFix!=='undefined') out.push(TerrainFix.line()); if(typeof Clusters!=='undefined') out.push(Clusters.line()); if(typeof LightMap!=='undefined') out.push(LightMap.line()); if(typeof GroundState!=='undefined') out.push(GroundState.line()); if(typeof ShadowFilter!=='undefined') out.push(ShadowFilter.line()); if(typeof ShaftMedium!=='undefined') out.push(ShaftMedium.line()); if(typeof BedShadow!=='undefined') out.push(BedShadow.line()); if(typeof GrassGPU!=='undefined') out.push(GrassGPU.line()); if(typeof LeafFall!=='undefined') out.push(LeafFall.line()); if(typeof WorldStream!=='undefined') out.push(WorldStream.line());
+    if(typeof Assets!=='undefined'&&Assets.line) out.push(Assets.line()); if(typeof TexMgr!=='undefined') out.push(TexMgr.line()); if(typeof RTMgr!=='undefined') out.push(RTMgr.line()); if(typeof ShaderMgr!=='undefined') out.push(ShaderMgr.line()); if(typeof MatMgr!=='undefined') out.push(MatMgr.line()); if(typeof Anims!=='undefined') out.push(Anims.line()); if(typeof AnimTest!=='undefined'&&AnimTest.line()) out.push(AnimTest.line());   /* the resource managers (assets/, models/pe_anim.js) */
+    if(typeof Interiors!=='undefined') out.push(Interiors.line());
     if(typeof Costs!=='undefined'){ const C=Costs.last; out.push(C?`cost finder (frame ${C.baseMs} ms, ${C.baseFps} fps at ${C.screen.join('x')}, tier ${C.tier}): `+C.costs.map(c=>`${c.feature} ${c.ms} ms${c.note?' ('+c.note+')':''}`).join(' · '):'cost finder: not run yet (Tweak → Cost finder, keep the camera still about 40 s)'); }
     out.push(`terrain: geometry ${X.geoOn===undefined?'?':X.geoOn?'on':'OFF (island painted only)'} (cover ${X.geoK}) · final view ${yes(X.fin)} · pieces in view ${K.nVis}/256 · grid draws ${K.draws} · detail levels ${yes(G.lvOn)} · parallax ${yes(G.pomOn)} · noise texture ${yes(G.nzOn)} · shader flags ${typeof GE_VF!=='undefined'&&GE_VF||'none'}`);
     { const keep=gl.getParameter(gl.FRAMEBUFFER_BINDING), st=f=>{ if(!f||!f.fb) return 'none'; gl.bindFramebuffer(gl.FRAMEBUFFER,f.fb); const s=gl.checkFramebufferStatus(gl.FRAMEBUFFER); return (s===gl.FRAMEBUFFER_COMPLETE?'ok':'INCOMPLETE 0x'+s.toString(16))+' '+f.w+'x'+f.h; };
@@ -6692,7 +6695,7 @@ class RockSystem extends PESystem { static key='rocks'; static needs=[];
       if(rnd(i,j,4)>Math.min(1,.55*r.w+.1)) continue; if(onPad(x,z)) continue; if(clr.length&&clr.some(c=>Math.hypot(c.x-x,c.z-z)<c.r)) continue;   /* blasted out (terrain/destruct.js) */
       const T=RockGen.TYPES.find(t=>t.id===k), size=T.size*(r.sz[0]+(r.sz[1]-r.sz[0])*rnd(i,j,5));
       const rec={kind:k,x,z,y,yaw:rnd(i,j,6)*6.2832,size,sink:(P.rockSink??.25)*(.6+.8*rnd(i,j,7)),v:rnd(i,j,8)<.5?0:1,static:true,collide:true,castShadow:true};
-      const g=variants[k][rec.v], s=size, cc=GE_ROCK_COL[k]||[.3,.3,.3], tint=.85+.3*gpHash3(x*3,z*3,9), c=Math.cos(rec.yaw), sn=Math.sin(rec.yaw);
+      const g=variants[k][rec.v], s=size, cc=(typeof MatMgr!=='undefined'?MatMgr.rgb('rock.'+k,GE_ROCK_COL[k]):GE_ROCK_COL[k])||[.3,.3,.3], tint=.85+.3*gpHash3(x*3,z*3,9), c=Math.cos(rec.yaw), sn=Math.sin(rec.yaw);
       rec.ty=y-g.minY*s-rec.sink*g.height*s; rec.col=[cc[0]*tint,cc[1]*tint,cc[2]*tint]; rec.ki=KI.indexOf(k); rec.glow=typeof EmMat!=='undefined'?EmMat.rockGlow(rec,P):0;
       rec.cy=rec.ty+(g.minY+g.height*.5)*s; rec.hr=Math.max(.05,g.hr*s*.8); rec.vr=Math.max(.05,g.height*s*.5);   /* the collision ellipsoid */
       rec.M=new Float32Array([c*s,0,-sn*s,0, 0,s,0,0, sn*s,0,c*s,0, x,rec.ty,z,1]);
@@ -6897,8 +6900,8 @@ class FallingLeafSystem extends PESystem { static key='leaves'; static needs=[];
     const ix=gl.createBuffer(); this.bufs.push(ix); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ix); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(M.index),gl.STATIC_DRAW); this.nIdx=M.index.length; gl.bindVertexArray(quadVAO);
     /* the leaf texture from three.quarks' leave.glb (in the FX Lab library); until it loads (or without the library) a leaf outline is drawn in the shader */
     this.tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,this.tex); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([120,160,70,255]));
-    if(typeof QK_TEX!=='undefined'&&QK_TEX.leaf){ const im=new Image(); im.onload=()=>{ gl.bindTexture(gl.TEXTURE_2D,this.tex); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,im); gl.generateMipmap(gl.TEXTURE_2D);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE); this.texOk=true; }; im.src=QK_TEX.leaf; } }
+    if(typeof QK_TEX!=='undefined'&&QK_TEX.leaf){ const ld=im=>{ gl.bindTexture(gl.TEXTURE_2D,this.tex); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,im); gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE); this.texOk=true; }; if(typeof Assets!=='undefined'&&Assets.image) Assets.image(QK_TEX.leaf).then(ld,()=>{}); else { const im=new Image(); im.onload=()=>ld(im); im.src=QK_TEX.leaf; } } }
   /* the leaves' place, size, turn and colour into the instance buffer (once a frame, before the first draw) */
   upload(P){ if(this.upF===this.G.frameN) return; this.upF=this.G.frameN; const D=this.D, C=this.C, I=this.I, ls=P.leafSize??.28;
     for(let i=0;i<this.n;i++){ const o=i*GE_FLEAF_F, u=i*12, st=D[o+15]; let s=D[o+17]*ls; if(st) s*=Math.min(1,Math.max(0,(D[o+18]+1.5-D[o+16])/1.5));   /* resting leaves shrink away at the end */
@@ -7578,7 +7581,7 @@ Object.assign(WorldStreamSystem.prototype,{
   /* one chunk's rocks as records (made once, when it loads or the rock shapes change) */
   chunkRocks(c,P,V){ const out=[], R=this.rulesNow||[], sinkK=P.rockSink??.25, coll=typeof ObjFlags==='undefined'||ObjFlags.forced('rocks','collide',P)!==false, K=c.K, TY={};
     for(let o=0;o<K.length;o+=8){ const u=R[K[o+5]]; if(!u) continue; const g=V[u.k]&&V[u.k][K[o+6]]; if(!g) continue; const T=TY[u.k]||(TY[u.k]=RockGen.TYPES.find(t=>t.id===u.k)); if(!T) continue;
-      const x=K[o], y=K[o+1], z=K[o+2], size=T.size*(u.sz0+(u.sz1-u.sz0)*K[o+4]), sink=sinkK*(.6+.8*K[o+7]), ty=y-g.minY*size-sink*g.height*size, cc=GE_ROCK_COL[u.k]||[.3,.3,.3], tint=.85+.3*gpHash3(x*3,z*3,9);
+      const x=K[o], y=K[o+1], z=K[o+2], size=T.size*(u.sz0+(u.sz1-u.sz0)*K[o+4]), sink=sinkK*(.6+.8*K[o+7]), ty=y-g.minY*size-sink*g.height*size, cc=(typeof MatMgr!=='undefined'?MatMgr.rgb('rock.'+u.k,GE_ROCK_COL[u.k]):GE_ROCK_COL[u.k])||[.3,.3,.3], tint=.85+.3*gpHash3(x*3,z*3,9);
       out.push({kind:u.k,v:K[o+6],x,z,y,ty,yaw:K[o+3],size,col:[cc[0]*tint,cc[1]*tint,cc[2]*tint],cy:ty+(g.minY+g.height*.5)*size,hr:Math.max(.05,g.hr*size*.8),vr:Math.max(.05,g.height*size*.5),collide:coll}); }
     /* the chunk's own collision grid (24 m cells): a sphere tests only the rocks in the cells it touches */
     const grid=new Map(); for(const r of out){ if(!r.collide) continue; const x0=Math.floor((r.x-r.hr)/24), x1=Math.floor((r.x+r.hr)/24), z0=Math.floor((r.z-r.hr)/24), z1=Math.floor((r.z+r.hr)/24);
@@ -8023,6 +8026,223 @@ GameEngine.schema.Holes={ holes:{v:true,label:'Holes and caves (openings in the 
   holeLip:[.15,0,1,.05,'Cave mouth lip (m)'], rockOverlap:{v:GE_ROCK_OVERLAP[1],options:GE_ROCK_OVERLAP,label:'Rocks where they overlap'}, rockCaveClip:{v:true,label:'Rocks clipped by caves'},
   _note:'True openings: command cave carves a cave into the nearest hillside, punch (or Destructible terrain: Punch through) opens a shaft under a crater. The ground is cut by a hole mask, the cave is a tube drawn and collided where it is under the ground. Rocks inside a cave or hidden inside another rock are cut.' };
 if(GameEngine.schema.Destructible) Object.assign(GameEngine.schema.Destructible,{ craterPunch:{v:false,label:'Punch through (craters open a hole into a shaft)'}, punchDepth:[12,2,60,1,'Punch-through: shaft depth (m)'], punchR:[.45,.2,.9,.01,'Punch-through: shaft radius (\u00d7 crater radius)'] });
+
+/* =====================================================================
+   Predator Engine · interiors · rooms you can walk into, with portal culling (interiors/ge_interiors.js): class InteriorSystem (Interiors). v182.
+   What it does, in plain words:
+     rooms      a test room with a door, placed by the command `interior x z [yaw]` (or in front of the camera): a floor, four thick walls with a doorway,
+                a flat roof, a table, a cabinet and a ceiling lamp. The ground under it is levelled first with the pad tool (setting), the pad is kept out of
+                the props map (so no house is put on it) and rocks are cleared from it. Walls, roof, floor and furniture collide (one of GE_COLLIDERS).
+     faces      every face of the room's boxes is filed as inner (seen from inside), jamb (the doorway's sides, seen from both) or outer (the shell), in one
+                buffer in that order, so each case is a single draw: inside = inner + jamb, outside = jamb + outer, the inside seen through the door = inner.
+     portals    the doorway is a portal (a quad). Each frame its four corners are projected (clipped at the near plane) to a rectangle on screen.
+       inside   the camera in the room: the outside is culled except what is seen through the door. No door on screen: the clouds (last ones kept), the sky,
+                the terrain, plants, roads, objects, rocks, the streamed chunks, street lamps, the car, the boat, birds, water, falls, spray, light shafts and
+                the planar reflection are all skipped, and the sun's shadow cascades stay as baked (setting). Door on screen: the culling frustum is narrowed
+                to the door's rectangle (fewer terrain pieces and plants pass), and the sky and the world pass are scissored to it.
+       outside  the room's inside is culled unless the door faces the camera and is on screen; then it is drawn scissored to the door's rectangle.
+       doorway  standing in the doorway both are drawn in full, so walking through the door never pops.
+     light      the inner faces are lit by the interior, not the sky: the ceiling lamp (colour, brightness), the fill light of the light probes' interior hand-off
+                (Light probes settings: interior colour x brightness, dimmed at night), the sky seen through the doorway (its size and angle), the sun only where its
+                ray passes through the doorway (worked out exactly, times the shadow cascades, into which the shell is drawn), the flashlight and the lamps.
+                The shell outside is lit like the other buildings. While inside, auto exposure may open up further (setting), easing in and out as you walk through.
+   Commands: interior [x z [yaw]] | interior clear | interior cam x y z yaw pitch | interior cam off | interior walk [seconds] | interior measure (one frame's draw
+   calls and triangles per pass) | interior (report).
+   GE.interiors(); a line in the Report. Settings group Interiors. With no room placed nothing here runs (every wrapper passes straight through).
+   ===================================================================== */
+const GE_INT_CULL=['Portal culling (outside seen only through the door)','Draw everything (no culling)'];
+const GE_INT_SH=['Keep the sun shadows baked while inside','Draw the sun shadows as usual'];
+/* the passes that draw the outside world and make nothing later passes need: skipped inside when no door is on screen */
+const GE_INT_OUT=['passSky','passPlanar','passStream','passStreetLamps','passVehicles','passBoat','passFauna','passLightSprites','passWater','passFalls','passSpray','passShafts'];
+const GE_INT_VS=`#version 300 es
+  precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in float aM; uniform mat4 uVP; ${GE_BEND}
+  out vec3 vP; out vec3 vN; out float vM; void main(){ vP=aP; vN=aN; vM=aM; gl_Position=uVP*vec4(geBend(aP),1.); }`;
+const GE_INT_FS=()=>GE_HEAD+`in vec3 vP; in vec3 vN; in float vM; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_CEL} ${GE_EMIT_GLSL}
+  uniform vec4 uIrL,uIrDc,uIrDr,uIrDn,uIrK; uniform vec3 uIrLC,uIrFill,uIrX,uIrZ;
+  float irH(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+  void main(){ vec3 n=normalize(vN); int m=int(vM+.5); vec3 alb=vec3(.6); float spec=.03, pw=20.; vec2 lp=vec2(dot(vP,uIrX),dot(vP,uIrZ));   /* lp: the room's own x and z */
+    if(m==0) alb=vec3(.74,.70,.62)*(.96+.04*irH(floor(vP.xz*9.)+floor(vP.y*9.)));                       /* plaster */
+    else if(m==1){ float row=floor(vP.y*3.3), b=max(step(.93,fract(vP.y*3.3)),step(.95,fract((lp.x+lp.y)*1.2+row*.5))); alb=vec3(.56,.50,.42)*(.9+.2*irH(vec2(row,floor((lp.x+lp.y)*1.2+row*.5))))*(1.-.3*b); }   /* stone blocks */
+    else if(m==2){ float pl=floor(lp.y*5.), g=fract(lp.y*5.); alb=vec3(.42,.27,.15)*(.75+.4*irH(vec2(pl,floor(lp.x*.8+irH(vec2(pl,3.))*5.))))*(1.-.5*step(.95,g)); spec=.12; pw=40.; }   /* wooden floor boards */
+    else if(m==3) alb=vec3(.80,.78,.74);                                                                   /* ceiling */
+    else if(m==4) alb=vec3(.24,.22,.21)*(.9+.1*irH(floor(vP.xz*2.)));                                     /* roof */
+    else if(m==5){ alb=vec3(.36,.22,.12)*(.85+.15*sin(lp.x*40.+sin(lp.y*7.)*2.)); spec=.15; pw=50.; }       /* furniture wood */
+    else if(m==6) alb=vec3(1.);                                                                            /* the lamp's shade */
+    else if(m==7) alb=vec3(.30,.20,.12);                                                                   /* door frame */
+    float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist, H=normalize(uSunL-V); int ci; float sh=geShadow(vP,n,ci), nl=max(dot(n,uSunL),0.); vec3 c, em=vec3(0.);
+    if(m==1||m==4){ c=alb*(uSunC*nl*sh+geSpot(vP,n)+mix(uAmbG,uAmbS,n.y*.5+.5))+uSunC*pow(max(dot(n,H),0.),pw)*spec*nl*sh; }   /* the shell: lit like the other buildings */
+    else {
+      vec3 D=uIrDc.xyz, Dn=uIrDn.xyz, Dr=uIrDr.xyz; float out_=step(-.02,dot(vP-D,Dn));   /* in front of the doorway's middle plane: outside light */
+      float pass=m==7?1.:out_; if(pass<.5){ float dn=dot(uSunL,Dn); if(dn>1e-3){ vec3 q=vP+uSunL*(dot(D-vP,Dn)/dn); float u=abs(dot(q-D,Dr));   /* the sun's ray through the doorway */
+          pass=(1.-smoothstep(uIrDc.w-.04,uIrDc.w+.04,u))*smoothstep(uIrDr.w-.04,uIrDr.w+.04,q.y)*(1.-smoothstep(uIrDn.w-.04,uIrDn.w+.04,q.y)); } }
+      vec3 dv=D-vP; float l=max(length(dv),.05); dv/=l; float A=uIrDc.w*2.*(uIrDn.w-uIrDr.w);
+      float ff=mix(A*max(dot(n,dv),0.)*max(dot(dv,Dn),0.)/(3.1416*l*l+A),.5+.5*n.y,out_);   /* how much of the sky the doorway shows this point */
+      vec3 skyL=mix(uAmbG,uAmbS,.7)*ff*uIrK.y*2.2, bounce=(uSunC*max(dot(uSunL,Dn),0.)*max(uSunL.y,0.)*.025+mix(uAmbG,uAmbS,.6)*.03)*A*uIrK.y;   /* the sky through the door; light bounced in off the sunny ground */
+      vec3 Lv=uIrL.xyz-vP; float l2=dot(Lv,Lv), lk=uIrL.w*uIrK.x; vec3 lamp=uIrLC*lk*(max(dot(n,Lv*inversesqrt(l2)),0.)/(l2+.3)+.02+.03*step(2.5,float(m))*step(float(m),3.5));
+      vec3 fill=uIrFill*uIrK.z*(.7+.3*(n.y*.5+.5)), loc=geSpot(vP,n)-geAmbD(vP,n);   /* the probes' interior light as fill; the flashlight and lamps without the probes' sky change */
+      c=alb*(uSunC*nl*sh*pass+skyL+bounce+lamp+fill+loc)+uSunC*pow(max(dot(n,H),0.),pw)*spec*nl*sh*pass+uIrLC*lk*pow(max(dot(reflect(V,n),normalize(Lv)),0.),pw)*spec*.3/(l2+.3);
+      if(m==6){ em=uIrLC*lk*.9; c=em; } }
+    geGB(n,alb);
+    if(uAnime>0.){ vec3 W=geCelWhite(uSunC,uAmbS,uSunL); c=mix(c,geCelBands(c,max(W.r,max(W.g,W.b)),5.),uAnime); }
+    geEm(geFog(em*uExp,V,dist)-geFog(vec3(0.),V,dist),m==6?1.:0.);
+    o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`;
+class InteriorSystem extends PESystem { static key='interiors'; static needs=[];
+  constructor(){ super('world.interiors',{label:'Interiors: rooms with doorways, portal culling, interior light',file:'interiors/ge_interiors.js',groups:['Interiors']});
+    this.rooms=[]; this.colN=0; this.prg=null; this.prgD=null; this.failed=''; this.wrapped=false; this.st=this.fresh(); this.k=0; this.cam=null; this.walk=null; this.stat={placed:0}; this.hist=[]; }
+  fresh(){ return {room:null,mode:'outside',portal:null,rect:null,cull:false,skipped:0,innerDrawn:0,innerCulled:0,calls:0}; }
+  isOn(P){ return this.rooms.length>0&&P.intOn!==false; }
+  init(R){ this.R=R; const G=this.G=R.engine, S=this;
+    if(typeof GE_COLLIDERS!=='undefined') GE_COLLIDERS.push(()=>S.rooms.length?S:null);   /* walls, roof, floor and furniture push the player and shots out */
+    const prev=G.propsDraw; G.propsDraw=function(P,U,depth){ if(prev) prev.call(this,P,U,depth); if(depth) S.drawDepth(P,U); };   /* the shell into the sun's cascades */
+    Object.assign(GameEngine,{ passInteriorState(X){ S.frame(X); } });
+    Predator.pass({fn:'passInteriorState',sys:this.name,label:'interiors: inside or out, the doorway on screen',reads:'P eye VP w h PN geoOn',makes:'',at:15});
+    Predator.step(this.name,'interiors: the test camera, the walk, the floor height after levelling',(dt,t,P)=>S.update(dt,P),109);
+    R.commands.on('interior',(a,b,c,d,e,f)=>S.command(a,b,c,d,e,f),'interior [x z [yaw]] | clear | cam x y z yaw pitch | cam off | walk [s] | measure: a test room with a door; inside, the outside is drawn only through the door');
+    GE.interiors=()=>S.report(); }
+  P(){ return typeof state!=='undefined'&&state.game_engine&&state.game_engine.fx||{}; }
+  command(a,b,c,d,e,f){ const G=this.G;
+    if(a==='clear'){ for(const r of this.rooms) this.free(r); this.rooms=[]; this.colN=0; this.st=this.fresh(); return 'rooms cleared'; }
+    if(a==='cam'){ if(b==='off'||b==null){ this.cam=null; return 'test camera off'; } this.cam={x:+b,y:+c,z:+d,yaw:(+e||0)*Math.PI/180,pitch:(+f||0)*Math.PI/180}; this.walk=null; return this.cam; }
+    if(a==='measure') return this.measure();
+    if(a==='walk'){ const r=this.rooms[this.rooms.length-1]; if(!r) return 'no room: interior x z first'; this.walk={r,t:0,t0:performance.now(),dur:Math.max(2,+b||8)}; return 'walking through the door of room '+r.id+' ('+this.walk.dur+' s)'; }
+    if(a==null||a===''){ if(!this.rooms.length&&G.eye&&G.cam){ const f=G.cam.f, l=Math.hypot(f[0],f[2])||1; return this.place(G.eye[0]+f[0]/l*12,G.eye[2]+f[2]/l*12,Math.atan2(-f[0],-f[2])*180/Math.PI); } return this.report(); }
+    return this.place(+a,+b,c==null?0:+c); }
+  /* a room: boxes in its own frame (x across, z from back to the door, y up from the floor), turned by yaw and moved to x, z */
+  place(x,z,yawDeg=0){ const G=this.G, P=this.P(); if(!G.HW) return 'no world yet'; if(!Number.isFinite(x)||!Number.isFinite(z)) return 'interior x z [yaw]';
+    const W=P.intW??6, Dp=P.intD??5, Hh=P.intH??2.8, t=.25, dw=1.1, dh=2.15, yaw=yawDeg*Math.PI/180, r={id:this.rooms.length+1,x,z,yaw,W,D:Dp,H:Hh,t,dw,dh,dx:-W*.18,y:0,ver:0,vao:null};
+    const R0=Math.hypot(W,Dp)*.5+t+1;
+    if(P.intLevel!==false&&typeof G.pad==='function'){ const n0=(G.pads||[]).length, pd=G.pad(P,x,z,R0); if(pd&&G.pads&&G.pads.length>n0) G.pads.splice(G.pads.indexOf(pd),1);   /* levelled, but kept out of the props map (no house on it) */
+      if(typeof G.terrainChanged==='function') G.terrainChanged(x-R0*2,z-R0*2,x+R0*2,z+R0*2); }
+    G.terrainClear=G.terrainClear||[]; G.terrainClear.push({x,z,r:R0}); if(typeof Rocks!=='undefined') Rocks.sig='';   /* no rocks inside */
+    r.floorT=performance.now()+400; r.floorN=0; this.rooms.push(r); this.floor(r); this.build(r); return {room:r.id,at:[+x.toFixed(1),+r.y.toFixed(2),+z.toFixed(1)],yaw:yawDeg,size:[W,Dp,Hh],door:'on the +z side (local), '+dw+' x '+dh+' m'}; }
+  /* the floor sits just above the highest ground under the room (checked again once the levelled ground has settled) */
+  floor(r){ const G=this.G; let hi=-1e9; for(let i=-2;i<=2;i++) for(let j=-2;j<=2;j++){ const w=this.toW(r,i/2*(r.W/2+r.t),j/2*(r.D/2+r.t)); hi=Math.max(hi,G.hAt(w[0],w[2])); } const y=hi+.12, ch=Math.abs(y-r.y)>.02; r.y=y; return ch; }
+  toW(r,lx,lz,ly=0){ const c=Math.cos(r.yaw), s=Math.sin(r.yaw); return [r.x+c*lx+s*lz,r.y+ly,r.z-s*lx+c*lz]; }
+  toL(r,x,y,z){ const c=Math.cos(r.yaw), s=Math.sin(r.yaw), dx=x-r.x, dz=z-r.z; return [c*dx-s*dz,y-r.y,s*dx+c*dz]; }
+  boxes(r){ const {W,D,H,t,dw,dh,dx}=r, w=W/2, d=D/2, B=[], add=(a,b,kind,col=true)=>B.push({a,b,kind,col});
+    add([-w-t,-.7,-d-t],[w+t,0,d+t],'floor'); add([-w-t,H,-d-t],[w+t,H+t,d+t],'roof');
+    add([-w-t,-.7,-d-t],[w+t,H,-d],'wall'); add([-w-t,-.7,-d],[-w,H,d],'wall'); add([w,-.7,-d],[w+t,H,d],'wall');
+    add([-w-t,-.7,d],[dx-dw/2,H,d+t],'wall'); add([dx+dw/2,-.7,d],[w+t,H,d+t],'wall'); add([dx-dw/2,dh,d],[dx+dw/2,H,d+t],'wall');
+    const tx=w*.25, tz=-d*.15; add([tx-.8,.72,tz-.45],[tx+.8,.78,tz+.45],'wood');   /* the table, its legs, a cabinet against the back wall, the lamp */
+    for(const [sx,sz] of [[-1,-1],[1,-1],[-1,1],[1,1]]) add([tx+sx*.72-.04,0,tz+sz*.38-.04],[tx+sx*.72+.04,.72,tz+sz*.38+.04],'wood',false);
+    add([-w+.05,0,-d+.05],[-w+1.45,1.9,-d+.55],'wood'); add([-.22,H-.14,-.22],[.22,H,.22],'lamp',false);
+    return B; }
+  /* the mesh: each box face filed as inner, jamb or outer (in that order in one buffer) */
+  build(r){ const B=r.boxes=this.boxes(r), {W,D,H,t,dw,dh,dx}=r, w=W/2, d=D/2, G3=[[],[],[]], c=Math.cos(r.yaw), s=Math.sin(r.yaw);
+    const inRoom=p=>p[0]>-w&&p[0]<w&&p[2]>-d&&p[2]<d&&p[1]>0&&p[1]<H, inDoor=p=>p[0]>dx-dw/2-1e-3&&p[0]<dx+dw/2+1e-3&&p[2]>=d-1e-3&&p[2]<=d+t+1e-3&&p[1]>-1e-3&&p[1]<dh;
+    const F=[[0,-1,[1,2]],[0,1,[2,1]],[1,-1,[2,0]],[1,1,[0,2]],[2,-1,[0,1]],[2,1,[1,0]]];   /* axis, side, the two other axes in winding order */
+    for(const b of B) for(const [ax,sd,[u,v]] of F){ const n=[0,0,0]; n[ax]=sd; const q=[0,0,0]; q[ax]=sd>0?b.b[ax]:b.a[ax];
+      const ctr=[(b.a[0]+b.b[0])/2,(b.a[1]+b.b[1])/2,(b.a[2]+b.b[2])/2]; ctr[ax]=q[ax]; const pt=[ctr[0]+n[0]*.02,ctr[1]+n[1]*.02,ctr[2]+n[2]*.02];
+      const grp=b.kind==='wood'||b.kind==='lamp'||inRoom(pt)?0:inDoor(pt)?1:2;
+      const mat=b.kind==='lamp'?6:b.kind==='wood'?5:grp===1?7:grp===0?(b.kind==='floor'?2:b.kind==='roof'?3:0):(b.kind==='roof'?4:1);
+      if(grp===2&&b.kind==='floor'&&sd<0) continue;   /* under the ground */
+      const corner=(cu,cv)=>{ const p=[0,0,0]; p[ax]=q[ax]; p[u]=cu?b.b[u]:b.a[u]; p[v]=cv?b.b[v]:b.a[v]; return p; }, quad=[corner(0,0),corner(1,0),corner(1,1),corner(0,1)];
+      const wn=[c*n[0]+s*n[2],n[1],-s*n[0]+c*n[2]];
+      for(const k of [0,1,2,0,2,3]){ const p=quad[k], wp=this.toW(r,p[0],p[2],p[1]); G3[grp].push(wp[0],wp[1],wp[2],wn[0],wn[1],wn[2],mat); } }
+    const all=new Float32Array(G3[0].length+G3[1].length+G3[2].length); all.set(G3[0],0); all.set(G3[1],G3[0].length); all.set(G3[2],G3[0].length+G3[1].length);
+    r.nI=G3[0].length/7; r.nJ=G3[1].length/7; r.nO=G3[2].length/7; r.ver++;
+    if(!r.vao){ r.vao=gl.createVertexArray(); r.vb=gl.createBuffer(); gl.bindVertexArray(r.vao); gl.bindBuffer(gl.ARRAY_BUFFER,r.vb);
+      gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,3,gl.FLOAT,false,28,0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1,3,gl.FLOAT,false,28,12); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2,1,gl.FLOAT,false,28,24); gl.bindVertexArray(quadVAO); }
+    gl.bindBuffer(gl.ARRAY_BUFFER,r.vb); gl.bufferData(gl.ARRAY_BUFFER,all,gl.STATIC_DRAW);
+    /* the portal: the doorway's quad on the middle plane of the wall, and its frame for the light */
+    const pz=d+t/2; r.portals=[{pts:[[dx-dw/2,0,pz],[dx+dw/2,0,pz],[dx+dw/2,dh,pz],[dx-dw/2,dh,pz]].map(p=>this.toW(r,p[0],p[2],p[1])),c:this.toW(r,dx,pz,dh/2),n:[s,0,c],rt:[c,0,-s],hw:dw/2,y0:r.y,y1:r.y+dh,lc:[dx,pz]}];
+    r.lamp=this.toW(r,0,0,H-.2); this.colN=this.rooms.reduce((a,q)=>a+(q.boxes?q.boxes.filter(b=>b.col).length:0),0);
+    r.tris=(r.nI+r.nJ+r.nO)/3; }
+  free(r){ if(r.vao){ gl.deleteVertexArray(r.vao); gl.deleteBuffer(r.vb); r.vao=null; } }
+  update(dt,P){ if(!this.rooms.length) return; const now=performance.now();
+    for(const r of this.rooms) if(r.floorT&&now>r.floorT){ r.floorN++; r.floorT=r.floorN<4?now+1200*r.floorN:0; if(this.floor(r)) this.build(r); }   /* again as the levelled ground settles */
+    if(this.walk){ const W=this.walk, r=W.r; W.t=(now-W.t0)/1000; const k=Math.min(1,W.t/W.dur), p=r.portals[0], lx=p.lc[0];   /* from 7 m in front of the door, through it, to the back of the room, then a turn */
+      const lz=k<.8?r.D/2+7-(7+r.D*.75)*(k/.8):r.D/2-r.D*.75, yaw0=r.yaw+Math.PI, yaw=k<.8?yaw0:yaw0+Math.PI*((k-.8)/.2), w=this.toW(r,lx,lz,1.6);
+      this.cam={x:w[0],y:w[1],z:w[2],yaw,pitch:-.05,walk:true}; if(k>=1){ this.walk=null; } }   /* by the clock, not the frame count */
+    this.k+=((this.st.mode==='inside'?1:0)-this.k)*(1-Math.exp(-Math.min(dt,.2)*3)); }
+  /* the test camera: after the engine's own camera (playCam), so it wins */
+  wrapCam(){ const G=this.G, S=this, pc=G.playCam; G.playCam=function(P,eye,ta){ pc.call(this,P,eye,ta); const C=S.cam; if(!C){ if(S.camFree){ S.camFree=false; this.rigFree=false; } return; } this.rigFree=S.camFree=true;   /* rigFree: the planet places this eye as given */ const cp=Math.cos(C.pitch), f=[Math.sin(C.yaw)*cp,Math.sin(C.pitch),Math.cos(C.yaw)*cp];
+      eye[0]=C.x; eye[1]=C.y; eye[2]=C.z; ta[0]=C.x+f[0]; ta[1]=C.y+f[1]; ta[2]=C.z+f[2]; G.camUp=null; }; }
+  /* the outside passes wrapped once, on the first frame (every system's init has run by then, so each pass is the one the engine calls) */
+  wrap(){ if(this.wrapped) return; this.wrapped=true; const G=this.G, S=this; this.wrapCam();
+    for(const fn of GE_INT_OUT){ const f=G[fn]; if(typeof f!=='function') continue; G[fn]=function(X){ const s=S.st;
+        if(s.cull&&s.mode==='inside'&&!s.rect){ s.skipped++; if(fn==='passPlanar') X.usePl=false; if(fn==='passSky') S.clearScene(X); return; }
+        if(fn==='passSky'&&s.cull&&s.mode==='inside'&&s.rect&&S.P().intScissor!==false){ S.scissor(X,s.rect); try{ f.call(this,X); } finally { gl.disable(gl.SCISSOR_TEST); } return; }
+        return f.call(this,X); }; }
+    const fw=G.passWorld; G.passWorld=function(X){ const s=S.st; if(!S.rooms.length||X.P.intOn===false) return fw.call(this,X);
+      if(s.cull&&s.mode==='inside'){ target(X.g); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT);
+        if(s.rect){ if(X.P.intScissor!==false) S.scissor(X,s.rect); try{ fw.call(this,X); } finally { gl.disable(gl.SCISSOR_TEST); } } else s.skipped++;
+        target(X.g); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); S.draw(X,'inside'); this.pm('interiors'); return; }
+      fw.call(this,X); target(X.g); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); S.draw(X,s.mode); this.pm('interiors'); };
+    const fc=G.passClouds; G.passClouds=function(X){ const s=S.st; if(!(s.cull&&s.mode==='inside'&&!s.rect)) return fc.call(this,X);
+      const P=X.P, Sy=S.R.sky, own=P.cloudWindSrc==='Own (old fixed drift)', csR=Sy&&Sy.csR&&P.sky===GE_SKY[0]&&P.onClouds!==false?Sy.csR:null; s.skipped++;   /* the last clouds kept, nothing marched */
+      Object.assign(X,{skyMode:csR?0:1,csR,HW2:Math.max(1800,this.S*2.5),ck:P.cloudScale*420/this.S,cwind:own?Wind.cloudOwn(this.time):Wind.cloudX,wk:Wind.now.speed/10}); };
+    const fu=G.passCull; G.passCull=function(X){ const s=S.st; if(!(s.cull&&s.mode==='inside'&&S.P().intNarrow!==false)) return fu.call(this,X);
+      const VP=X.VP; X.VP=S.narrow(VP,s.rect||[-.0005,-.0005,.0005,.0005]); try{ fu.call(this,X); } finally { X.VP=VP; } };   /* the culling frustum narrowed to the doorway */
+    const fs=G.passShadows; G.passShadows=function(X){ const s=S.st; if(s.cull&&s.mode==='inside'&&!s.rect&&X.P.intShadows!==GE_INT_SH[1]&&this.shC&&this.shC.length){ s.skipped++; X.SM=null; return; } return fs.call(this,X); };
+    const fa=G.aeStep; if(typeof fa==='function') G.aeStep=function(P,src,dt){ const k=S.k; if(k<.002) return fa.call(this,P,src,dt); const m0=P.autoExpMax??1.3;   /* inside, the exposure may open further */
+      return fa.call(this,{...P,autoExpMax:m0+((P.intExpMax??3)-m0)*k},src,dt); }; }
+  clearScene(X){ target(X.g); const cc=gl.getParameter(gl.COLOR_CLEAR_VALUE); gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT); gl.clearColor(cc[0],cc[1],cc[2],cc[3]); }
+  scissor(X,R){ const w=X.w, h=X.h, x0=Math.max(0,Math.floor((R[0]*.5+.5)*w)-2), y0=Math.max(0,Math.floor((R[1]*.5+.5)*h)-2), x1=Math.min(w,Math.ceil((R[2]*.5+.5)*w)+2), y1=Math.min(h,Math.ceil((R[3]*.5+.5)*h)+2);
+    gl.enable(gl.SCISSOR_TEST); gl.scissor(x0,y0,Math.max(0,x1-x0),Math.max(0,y1-y0)); }
+  /* VP narrowed to a rectangle of the screen (an off-centre frustum through the doorway): clip x' = sx (x - cx w), the same for y */
+  narrow(VP,R){ const M=new Float32Array(VP), sx=2/Math.max(R[2]-R[0],1e-4), sy=2/Math.max(R[3]-R[1],1e-4), cx=(R[0]+R[2])/2, cy=(R[1]+R[3])/2;
+    for(let c=0;c<4;c++){ M[c*4]=sx*(VP[c*4]-cx*VP[c*4+3]); M[c*4+1]=sy*(VP[c*4+1]-cy*VP[c*4+3]); } return M; }
+  /* the doorway on screen: its corners through VP, clipped at the near plane (z + w >= 0), as a rectangle in -1..1; null when it is not on screen */
+  rect(VP,pts){ const C=pts.map(p=>[VP[0]*p[0]+VP[4]*p[1]+VP[8]*p[2]+VP[12],VP[1]*p[0]+VP[5]*p[1]+VP[9]*p[2]+VP[13],VP[2]*p[0]+VP[6]*p[1]+VP[10]*p[2]+VP[14],VP[3]*p[0]+VP[7]*p[1]+VP[11]*p[2]+VP[15]]), out=[];
+    for(let i=0;i<C.length;i++){ const a=C[i], b=C[(i+1)%C.length], da=a[2]+a[3], db=b[2]+b[3]; if(da>=0) out.push(a); if((da>=0)!==(db>=0)){ const t=da/(da-db); out.push(a.map((v,k)=>v+(b[k]-v)*t)); } }
+    if(!out.length) return null; let x0=1e9, y0=1e9, x1=-1e9, y1=-1e9; for(const c of out){ const w=Math.max(c[3],1e-6), x=c[0]/w, y=c[1]/w; x0=Math.min(x0,x); x1=Math.max(x1,x); y0=Math.min(y0,y); y1=Math.max(y1,y); }
+    x0=Math.max(x0,-1); y0=Math.max(y0,-1); x1=Math.min(x1,1); y1=Math.min(y1,1); return x0<x1&&y0<y1?[x0,y0,x1,y1]:null; }
+  /* on the planet (world envelope Planet) VP is in the bent space: the doorway's corners are bent the same way (as geBend does in the shaders) */
+  bent(X,pts){ return X.PN&&typeof GPL!=='undefined'?pts.map(p=>GPL.bend(p,X.PN.R)):pts; }
+  /* each frame, before the clouds: which room the camera is in, and where its door is on screen */
+  frame(X){ const s=this.st=this.fresh(); if(!this.rooms.length) return; this.wrap(); const P=X.P; if(P.intOn===false||!X.geoOn) return; const e=X.eye, VP=X.VP;
+    s.cull=P.intCull!==GE_INT_CULL[1];
+    for(const r of this.rooms){ const L=this.toL(r,e[0],e[1],e[2]), p=r.portals[0];
+      const inside=Math.abs(L[0])<r.W/2&&Math.abs(L[2])<r.D/2&&L[1]>-.5&&L[1]<r.H, door=Math.abs(L[0]-r.dx)<r.dw/2+.15&&L[2]>r.D/2-.35&&L[2]<r.D/2+r.t+.35&&L[1]>-.5&&L[1]<r.dh+.2;
+      if(inside||door){ s.room=r; s.mode=inside?'inside':'doorway'; s.rect=door?[-1,-1,1,1]:this.rect(VP,this.bent(X,p.pts)); break; } }
+    for(const r of this.rooms){ let R=null; if(s.room===r&&s.mode!=='outside') R=s.mode==='doorway'?[-1,-1,1,1]:null;
+      else { const p=r.portals[0], front=(e[0]-p.c[0])*p.n[0]+(e[2]-p.c[2])*p.n[2]>0; R=front?this.rect(VP,this.bent(X,p.pts)):null; }   /* outside: the inside only through a door facing the camera */
+      r.view=R; }
+    s.portal=s.rect?'on screen':'off screen'; }
+  uniforms(X,r){ const P=X.P, U=X.U, p=r.portals[0], ic=hex2lin(/^#[0-9a-f]{6}$/i.test(P.indoorCol||'')?P.indoorCol:'#ffe0b8'), as=X.ambS||[.3,.3,.3], day=(P.indoorDay??true)?Math.min(1,(as[0]*.2126+as[1]*.7152+as[2]*.0722)/.42):1;
+    const lc=hex2lin(/^#[0-9a-f]{6}$/i.test(P.intLampCol||'')?P.intLampCol:'#ffd6a0'), c=Math.cos(r.yaw), s=Math.sin(r.yaw);
+    return {...U,uIrL:[r.lamp[0],r.lamp[1],r.lamp[2],P.intLampK??2.5],uIrLC:lc,uIrDc:[p.c[0],p.c[1],p.c[2],p.hw],uIrDr:[p.rt[0],p.rt[1],p.rt[2],p.y0],uIrDn:[p.n[0],p.n[1],p.n[2],p.y1],
+      uIrK:[P.intLamp===false?0:1,P.intDoorLight??1,P.intFill??1,0],uIrFill:ic.map(v=>v*(P.indoorK??.25)*day),uIrX:[c,0,-s],uIrZ:[s,0,c]}; }
+  prog(){ if(!this.prg&&!this.failed){ try{ this.prg=geProgram(GE_INT_FS(),GE_INT_VS); this.prgD=geProgram(GE_HEAD+`out vec4 o; void main(){ o=vec4(0.); }`,GE_INT_VS); }catch(e){ this.failed=String(e&&e.message||e).slice(0,500); if(typeof PELog!=='undefined') PELog.add('interiors shader',this.failed); } } return this.prg; }
+  /* the rooms in the world pass: inside = inner + jamb; doorway = everything; outside = jamb + shell, and the inside only through the door (scissored) */
+  draw(X,mode){ const P=X.P; if(P.intOn===false||!X.geoOn||!this.prog()) return; const s=this.st; gl.disable(gl.CULL_FACE); let calls=0, inD=0, inC=0;
+    for(const r of this.rooms){ if(!r.vao) continue; geUse(this.prg,this.uniforms(X,r)); gl.bindVertexArray(r.vao); const here=s.room===r;
+      if(here&&s.mode==='inside'&&s.cull){ gl.drawArrays(gl.TRIANGLES,0,r.nI+r.nJ); calls++; inD++; continue; }
+      if((here&&s.mode==='doorway')||!s.cull){ gl.drawArrays(gl.TRIANGLES,0,r.nI+r.nJ+r.nO); calls++; inD++; continue; }
+      gl.drawArrays(gl.TRIANGLES,r.nI,r.nJ+r.nO); calls++;
+      if(r.view){ const sc=P.intScissor!==false&&!(r.view[0]<=-1&&r.view[1]<=-1&&r.view[2]>=1&&r.view[3]>=1); if(sc) this.scissor(X,r.view); gl.drawArrays(gl.TRIANGLES,0,r.nI); if(sc) gl.disable(gl.SCISSOR_TEST); calls++; inD++; } else inC++; }
+    gl.bindVertexArray(quadVAO); s.calls=calls; s.innerDrawn=inD; s.innerCulled=inC; }
+  /* the shell (every face: the walls and roof stop the sun, the doorway lets it in) into each sun cascade */
+  drawDepth(P,U){ if(!this.rooms.length||P.intOn===false||!this.prog()) return; geUse(this.prgD,{...U}); gl.disable(gl.CULL_FACE);
+    for(const r of this.rooms){ if(!r.vao) continue; gl.bindVertexArray(r.vao); gl.drawArrays(gl.TRIANGLES,0,r.nI+r.nJ+r.nO); } gl.bindVertexArray(quadVAO); }
+  /* push a sphere out of the rooms' solid boxes (in each room's own frame): how deep it went in, and the way out in N */
+  collideSphere(x,y,z,rad,N){ let best=0;
+    for(const r of this.rooms){ if(!r.boxes) continue; const L=this.toL(r,x,y,z); if(Math.abs(L[0])>r.W/2+r.t+rad+1||Math.abs(L[2])>r.D/2+r.t+rad+1||L[1]<-1-rad||L[1]>r.H+r.t+rad) continue;
+      const c=Math.cos(r.yaw), s=Math.sin(r.yaw);
+      for(const b of r.boxes){ if(!b.col) continue; const px=clamp(L[0],b.a[0],b.b[0]), py=clamp(L[1],b.a[1],b.b[1]), pz=clamp(L[2],b.a[2],b.b[2]); let ox=L[0]-px, oy=L[1]-py, oz=L[2]-pz, d=Math.hypot(ox,oy,oz), pen;
+        if(d>1e-5){ pen=rad-d; if(pen<=best) continue; ox/=d; oy/=d; oz/=d; }
+        else { const m=[[L[0]-b.a[0],-1,0],[b.b[0]-L[0],1,0],[L[1]-b.a[1],-1,1],[b.b[1]-L[1],1,1],[L[2]-b.a[2],-1,2],[b.b[2]-L[2],1,2]].sort((p,q)=>p[0]-q[0])[0]; pen=m[0]+rad; if(pen<=best) continue; ox=oy=oz=0; if(m[2]===0) ox=m[1]; else if(m[2]===1) oy=m[1]; else oz=m[1]; }
+        best=pen; N[0]=c*ox+s*oz; N[1]=oy; N[2]=-s*ox+c*oz; } }
+    return best; }
+  /* one frame's draw calls and triangles per pass (the core's GL check), with where the camera is: run it inside and outside to compare */
+  measure(){ Predator.passLog=null; Predator.glCheck=1; const t0=performance.now();
+    return new Promise(done=>{ const poll=()=>{ const L=Predator.passLog; if(!L&&performance.now()-t0<8000) return setTimeout(poll,50); const ps=(L||[]).filter(q=>q.calls>0);
+      done({mode:this.st.mode,portal:this.st.portal,skipped:this.st.skipped,calls:ps.reduce((a,q)=>a+q.calls,0),tris:ps.reduce((a,q)=>a+q.tris,0),passes:Object.fromEntries(ps.map(q=>[q.name,q.calls+' / '+q.tris]))}); }; poll(); }); }
+  report(){ const s=this.st, P=this.P(); return {rooms:this.rooms.map(r=>({id:r.id,at:[+r.x.toFixed(1),+r.y.toFixed(2),+r.z.toFixed(1)],yaw:+(r.yaw*180/Math.PI).toFixed(1),size:[r.W,r.D,r.H],tris:r.tris,faces:{inner:r.nI/6,jamb:r.nJ/6,outer:r.nO/6},insideSeen:this.st.room===r&&this.st.mode!=='outside'?'camera in it':r.view?'through the door':'culled'})),
+      mode:s.mode,room:s.room?s.room.id:null,portal:s.portal,rect:s.rect?s.rect.map(v=>+v.toFixed(3)):null,culling:P.intCull||GE_INT_CULL[0],passesSkipped:s.skipped,roomDraws:s.calls,insideK:+this.k.toFixed(3),exposure:+(this.G.ae??1).toFixed(3),colliders:this.colN,camera:this.cam?(this.cam.walk?'walk':'test'):'engine'}; }
+  line(){ const s=this.st; if(!this.rooms.length) return 'interiors: no room (command interior x z)'; return `interiors: ${this.rooms.length} room(s) · camera ${s.mode}${s.room?' room '+s.room.id:''} · door ${s.portal||'-'}${s.rect?' ['+s.rect.map(v=>v.toFixed(2)).join(',')+']':''} · ${s.skipped} outside passes skipped · ${s.calls} room draws (${s.innerDrawn} insides drawn, ${s.innerCulled} culled) · exposure ${(this.G.ae??1).toFixed(2)}`; }
+}
+GameEngine.schema.Interiors={ intOn:{v:true,label:'Interiors: draw the rooms (command interior x z places a test room with a door)'},
+  intCull:{v:GE_INT_CULL[0],options:GE_INT_CULL,label:'Culling: inside, the outside only through the door; outside, the inside only through the door'},
+  intScissor:{v:true,label:'Portal culling: scissor the outside (inside) or the inside (outside) to the doorway\'s rectangle on screen'},
+  intNarrow:{v:true,label:'Portal culling: narrow the culling frustum to the doorway (fewer terrain pieces and plants)'},
+  intShadows:{v:GE_INT_SH[0],options:GE_INT_SH,label:'Sun shadows while inside with no door on screen'},
+  intLamp:{v:true,label:'Ceiling lamp on'}, intLampCol:'#ffd6a0', intLampK:[2.5,0,20,.1,'Ceiling lamp: brightness'],
+  intDoorLight:[1,0,4,.05,'Light through the doorway (sky, sun, bounce)'], intFill:[1,0,4,.05,'Interior fill (the light probes\' interior light: its colour and brightness)'],
+  intExpMax:[3,1,8,.1,'Auto exposure: how far it may open while inside'],
+  intLevel:{v:true,label:'Level the ground under a new room (pad tool)'}, intW:[6,3,16,.1,'New room: width (m)'], intD:[5,3,16,.1,'New room: depth (m)'], intH:[2.8,2.3,6,.05,'New room: height (m)'],
+  _note:'Rooms you can walk into. The doorway is a portal: from inside, the outside is drawn only through it (sky, terrain, plants, water and clouds skipped when it is off screen); from outside, the inside only through it. Inside, the lamp, the light probes\' interior light and the light through the door take over, and the exposure adapts.' };
 
 /* =====================================================================
    Predator Engine · terrain · the near-camera detail mesh (terrain/detail_mesh.js): class DetailMeshSystem (DetailMesh).
@@ -9627,6 +9847,268 @@ class EntitySystem extends PESystem { static key='entities'; static needs=[];
 }
 Predator.forward('entities',{"objSdf": "objSdf", "objBuild": "objBuild", "objUpdate": "objUpdate", "objDraw": "objDraw"});   /* the engine's old method names, usable from load (see Predator.forward) */
 
+/* =====================================================================
+   Predator Engine · core · state machines (core/pe_fsm.js): class PEStateMachine and class PEAnimStates. Plain classes, not systems.
+   A state machine is a set of named states with one current state. Each state may have enter / exit / update hooks and a list of the states it may go to.
+   The game's own states (loading, menu, play, pause: core/pe_gamestate.js) are one machine; a character's animation states are another, the same class.
+     const m=new PEStateMachine('door',{initial:'shut',ctx:obj,states:{
+        shut:{to:['open'],enter(from,data,m){..},exit(to,data,m){..},update(dt,m,...a){ return 'open'; }   (a state name returned moves there),on:{knock:'open'}},
+        open:{to:['shut']}}});
+     m.go('open',data)   move now (false when the current state does not list it in `to`, or the state does not exist); {force:true} skips the check
+     m.send('knock')     move by the current state's `on` table (a name or a function returning one)
+     m.update(dt,...a)   time in the state goes on and the state's update runs; a state name returned from it moves there
+     m.is('open') · m.state · m.prev · m.t (seconds in the state) · m.onChange(fn(to,from,data)) -> unsubscribe · m.report()
+   PEAnimStates drives model animation with the same machinery: entering a state calls target.play(clip, fade) when the target has a play function (an animated
+   model from the resource system; nothing happens when it has none, so it is safe to set up before animation exists). Each state may name its clip, its fade,
+   `when(input,m)` (checked every update: a state name moves there), and `dur` + `next` (move on after that many seconds, for one-shot clips).
+     const a=new PEAnimStates(model,{fade:.25,initial:'idle',states:{idle:{clip:'Idle',when:i=>i.speed>.2?'walk':null},walk:{clip:'Walk',when:i=>i.speed<.1?'idle':null},
+        jump:{clip:'Jump',fade:.1,dur:.6,next:'idle'}}});   a.update(dt,{speed});  a.go('jump');
+   The target may be a function that returns the object to play on (looked up on each play). GameEngine.fsm(name,def) and GameEngine.animStates(target,def) make them.
+   Cost: nothing unless used; one function call per update.
+   ===================================================================== */
+class PEStateMachine {
+  constructor(name,def={}){ this.name=name||'fsm'; this.states={}; this.cur=null; this.prev=null; this.t=0; this.n=0; this.hist=[]; this.subs=[]; this.ctx=def.ctx||null; this.busy=0;
+    for(const [k,s] of Object.entries(def.states||{})) this.add(k,s);
+    if(def.initial) this.go(def.initial,null,{force:true}); }
+  add(name,s={}){ this.states[name]={...s,name,on:s.on||{},to:s.to||null}; return this; }
+  has(name){ return !!this.states[name]; }
+  get state(){ return this.cur; }
+  is(...names){ return names.includes(this.cur); }
+  /* may the machine move from the current state to `to`? (a state without a `to` list may go anywhere; '*' in the list means anywhere too) */
+  can(to){ if(!this.states[to]) return false; const c=this.states[this.cur]; if(!c||!c.to) return true; return c.to.includes(to)||c.to.includes('*'); }
+  go(to,data,o={}){ if(!this.states[to]) return false; if(to===this.cur&&!o.re) return false; if(!o.force&&!this.can(to)) return false;
+    const from=this.cur, a=this.states[from], b=this.states[to], c=this.ctx||this; this.busy++;
+    try{ if(a&&a.exit) a.exit.call(c,to,data,this);
+      this.prev=from; this.cur=to; this.t=0; this.n++; this.hist.push({from,to,at:typeof performance!=='undefined'?Math.round(performance.now()):0}); if(this.hist.length>32) this.hist.shift();
+      if(b.enter) b.enter.call(c,from,data,this);
+      for(const fn of this.subs.slice()){ try{ fn(to,from,data,this); }catch(e){ console.error('state machine '+this.name,e); } } }
+    finally{ this.busy--; } return true; }
+  send(ev,data){ const s=this.states[this.cur], r=s&&s.on[ev]; if(r==null) return false; const to=typeof r==='function'?r.call(this.ctx||this,data,this):r; return to?this.go(to,data):false; }
+  update(dt,...a){ this.t+=dt||0; const s=this.states[this.cur]; if(!s||!s.update) return this.cur; const r=s.update.call(this.ctx||this,dt,this,...a); if(typeof r==='string'&&r!==this.cur) this.go(r); return this.cur; }
+  onChange(fn){ this.subs.push(fn); return ()=>{ const i=this.subs.indexOf(fn); if(i>=0) this.subs.splice(i,1); }; }
+  report(){ return {name:this.name,state:this.cur,prev:this.prev,seconds:+this.t.toFixed(2),changes:this.n,states:Object.keys(this.states),history:this.hist.slice(-8).map(h=>h.from+' > '+h.to)}; }
+}
+class PEAnimStates extends PEStateMachine {
+  constructor(target,def={}){ const states={}; for(const [k,s] of Object.entries(def.states||{})) states[k]=s;
+    super(def.name||'anim',{states,ctx:def.ctx}); this.target=target; this.fade=def.fade??.2; this.played=0; this.missed=0; this.clip=null;
+    if(def.initial) this.go(def.initial,null,{force:true}); }
+  add(name,s={}){ const own=s.enter; return super.add(name,{...s,enter(from,data,m){ m.play(s.clip||name,s.fade??m.fade); if(own) own.call(this,from,data,m); }}); }
+  /* the adapter: call play(clip,fade) on the target if it has one (guarded, so a model without animation is fine) */
+  play(clip,fade){ const T=typeof this.target==='function'?this.target():this.target; this.clip=clip;
+    if(T&&typeof T.play==='function'){ try{ T.play(clip,fade); this.played++; return true; }catch(e){ console.error('animation states '+this.name,e); } } this.missed++; return false; }
+  update(dt,input){ this.t+=dt||0; const s=this.states[this.cur]; if(!s) return this.cur; let to=null;
+    if(s.when) to=s.when.call(this.ctx||this,input||{},this); if(!to&&s.dur!=null&&this.t>=s.dur&&s.next) to=s.next; if(!to&&s.update) to=s.update.call(this.ctx||this,dt,this,input);
+    if(typeof to==='string'&&to!==this.cur) this.go(to,input); return this.cur; }
+  report(){ return {...super.report(),clip:this.clip,played:this.played,noPlayFunction:this.missed}; }
+}
+GameEngine.fsm=(name,def)=>new PEStateMachine(name,def);
+GameEngine.animStates=(target,def)=>new PEAnimStates(target,def);
+
+/* =====================================================================
+   Predator Engine · core · game states (core/pe_gamestate.js): class GameStateSystem (GameStates), made from the shared state machine (core/pe_fsm.js).
+   The game is always in one of four states: loading (the world is being built), menu, play and pause. Each has enter / exit / update hooks; moves are only
+   along the allowed lines (loading > menu or play, menu > play, play > pause or menu, pause > play or menu; anything may go back to loading).
+   Pause and menu hold the simulation and keep drawing: the clock, time of day, player and moving objects, shots and debris, the car, the boat and its wake,
+   the water simulation and waterfalls, spray and other particles, rock pieces, falling leaves, trampled grass, the wind, the effect object and path following
+   all stop where they are (the camera's slow auto-orbit too, unless the setting says it goes on); the camera stays free (orbit, the player's chase camera turned round the frozen player, the fly camera, car camera rigs), and
+   everything else that keeps the picture right (plants, streaming, lights, bakes, settings) goes on. Resuming carries on from the same moment, so the scene
+   is the same picture before and after. Frames drawn by hand (bookmark shots, the render farm) are never held.
+     GameEngine.state.go('pause') · .pause() · .resume() · .toggle() · .is('play') · .current · .report()      (GE.state(name) and the commands do the same)
+     keys: P pauses and resumes; Escape resumes, and pauses in the orbit camera (in player or fly mode Escape still goes back to the orbit camera, as before,
+     unless the setting says Always pause); Enter plays from the menu. A small badge at the top shows the state (setting) and resumes when tapped.
+   GameEngine.state was the water read-out's text field: as text it still reads the water state (WaterSys.state), so old read-outs are unchanged.
+   Says on the event bus: state.change {machine:'game', from, to}. Commands: state [name], pause, resume, menu. Cost: one check per update step while held.
+   ===================================================================== */
+const GE_GSTATE_STOP=['player','vehicles','water','water.boat','water.wake','water.spray','water.ocean','terrain.rocks','terrain.destruct','vegetation.leaves','vegetation.grass','core.wind','effects','sound.steps','ai.nav','ai.navDyn'];   /* the update steps that are simulation: held while paused */
+GameEngine.schema.GameStates={
+  gsStart:{v:'Play',options:['Play','Menu'],label:'When the world is ready, start in'},
+  gsEsc:{v:'Pause in the orbit camera',options:['Pause in the orbit camera','Always pause'],label:'Escape key (player and fly mode: back to the orbit camera, as before, or pause)'},
+  gsBadge:{v:'Paused and menu',options:['Paused and menu','Always','Off'],label:'State badge at the top of the view'},
+  gsOrbit:{v:'Stops',options:['Stops','Goes on'],label:'Auto-orbit of the camera while paused'},
+  gsHold:{v:'Simulation',options:['Simulation','Everything but drawing'],label:'Pause holds (Everything also stops sound, lights and bakes)'},
+  _note:'Game states: loading, menu, play, pause. Pause holds the simulation and keeps drawing, with the camera free. Keys: P, Escape, Enter. GameEngine.state.go(\'pause\').'
+};
+class GameStateSystem extends PESystem { static key='gamestate'; static needs=['events'];
+  constructor(){ super('core.gamestate',{label:'Game states: loading, menu, play, pause',file:'core/pe_gamestate.js',groups:['GameStates']});
+    this.hold=false; this.frozenT=0; this.stopped=0; this.badge=null; this.badgeTxt=''; this.readyT=0;
+    const self=this;
+    this.fsm=new PEStateMachine('game',{ctx:this,initial:'loading',states:{
+      loading:{to:['menu','play'],update(dt,m,P){ return self.ready(P)?(P.gsStart==='Menu'?'menu':'play'):null; }},
+      menu:{to:['play','loading'],enter(){ self.holdOn(); },exit(){ self.holdOff(); }},
+      play:{to:['pause','menu','loading']},
+      pause:{to:['play','menu','loading'],enter(){ self.holdOn(); },exit(){ self.holdOff(); }} }});
+    for(const s of Object.values(this.fsm.states)) if(s.to&&!s.to.includes('loading')) s.to.push('loading'); }
+  get current(){ return this.fsm.cur; }   /* (this.name is the system's name, 'core.gamestate') */
+  /* the old engine field GameEngine.state was the water read-out's text; as text this object still gives it */
+  toString(){ return (typeof WaterSys!=='undefined'&&WaterSys.state)||this.legacy||''; }
+  is(...n){ return this.fsm.is(...n); }
+  go(to,data){ const ok=this.fsm.go(to,data); return ok?to:false; }
+  pause(){ return this.go('pause'); }
+  resume(){ return this.is('pause','menu')?this.go('play'):false; }
+  toggle(){ return this.is('play')?this.pause():this.resume(); }
+  holdOn(){ if(this.hold) return; this.hold=true; this.frozenT=typeof FXHost!=='undefined'?FXHost.clock():0; }
+  holdOff(){ this.hold=false; }
+  /* the world is built and nothing is still being made (or 12 s have passed since it was built) */
+  ready(P){ const G=this.G; if(!G||!G.H||!G.HW) return false; const now=performance.now(); if(!this.readyT) this.readyT=now; if(now-this.readyT>12000) return true;
+    try{ return (G.busy?G.busy(P):[]).length===0; }catch(e){ return true; } }
+  /* is this update step held while paused? */
+  stops(e,P){ if(P&&P.gsHold==='Everything but drawing') return !/^(camera|gui|events|tiers|renderer|core\.gamestate)/.test(e.sys.name)||(e.sys.name==='core'&&e.name==='clock');
+    return GE_GSTATE_STOP.includes(e.sys.name)||(e.sys.name==='core'&&e.name==='clock'); }
+  init(R){ this.R=R; const G=this.G=R.engine, self=this, core=R.core;
+    /* the one hook into the scheduler: while held, simulation steps are skipped (the core's own per-system switches still apply) */
+    const orig=core.paused.bind(core); core.paused=(e,P)=>(self.hold&&!G.cap&&self.stops(e,P))||orig(e,P);
+    /* GameEngine.state: this system (go, pause, resume ...); written as text (the old field) it is kept as the fallback text */
+    Object.defineProperty(G,'state',{get(){ return self; },set(v){ if(typeof v==='string') self.legacy=v; },configurable:true,enumerable:false});
+    this.fsm.onChange((to,from)=>{ if(R.events) R.events.emit('state.change',{machine:'game',from,to}); this.paint(); });
+    core.step('core.gamestate','game state: hold the clock while paused',function(dt,t,P){ if(self.hold&&!this.cap&&typeof FXHost!=='undefined') FXHost.clock(self.frozenT); },1);
+    core.step('core.gamestate','game state: the frame counts on while paused (time stands)',function(dt,t,P){ if(!self.hold||this.cap) return; if(!this.H) this.build(P); if(P.gsOrbit==='Goes on') this.ot+=dt*P.autoOrbit; this.frameN++; this.lastDt=1e-6; },20.5);
+    core.step('core.gamestate','game state: the fly camera moves while paused',function(dt,t,P){ if(!self.hold||this.cap) return; const Y=this.ply; if(Y&&Y.fly&&this.fly&&this.flyStep) this.flyStep(dt,P); },100.5);
+    core.step('core.gamestate','game state: update, badge',function(dt,t,P){ self.P=P; self.fsm.update(dt,P); self.paint(P); },119);
+    R.commands.on('state',(to)=>to?(this.go(String(to))||{refused:to,state:this.current,allowed:this.fsm.states[this.current].to}):this.report(),'state [loading|menu|play|pause]: the game state, or move to one');
+    R.commands.on('pause',()=>this.pause()||this.report(),'pause: hold the simulation, keep drawing, camera free');
+    R.commands.on('resume',()=>this.resume()||this.report(),'resume: play on from the same moment');
+    R.commands.on('menu',()=>this.go('menu')||this.report(),'menu: the menu state (simulation held)');
+    if(typeof GE!=='undefined'){ GE.state=(to)=>to?this.go(to):this.report(); GE.fsm=GameEngine.fsm; }
+    this.keys(); }
+  keys(){ if(typeof window==='undefined'||window.__geStateKeys) return; window.__geStateKeys=1; const self=this;
+    window.addEventListener('keydown',e=>{ if(typeof cur==='undefined'||cur!==GameEngine||/INPUT|SELECT|TEXTAREA/.test((e.target||{}).tagName||'')||e.repeat) return;
+      const Y=GameEngine.ply, player=!!(Y&&(Y.on||Y.fly)), P=self.P||(typeof state!=='undefined'&&state.game_engine?state.game_engine.fx:{}); let done=false;
+      if(e.code==='KeyP') done=!!self.toggle();
+      else if(e.code==='Escape'){ if(self.is('pause','menu')) done=!!self.resume(); else if(self.is('play')&&(!player||P.gsEsc==='Always pause')) done=!!self.pause(); }   /* player mode: the old Escape (back to the orbit camera) unless Always pause */
+      else if(e.code==='Enter'&&self.is('menu')) done=!!self.go('play');
+      if(done){ e.preventDefault(); e.stopImmediatePropagation(); } },true); }
+  /* the badge: shown for pause and menu (or always, or never: setting) */
+  paint(P){ if(typeof document==='undefined') return; P=P||this.P||{}; const mode=P.gsBadge||'Paused and menu', s=this.current, onTab=typeof cur==='undefined'||cur===GameEngine;
+    const show=onTab&&mode!=='Off'&&(mode==='Always'||s==='pause'||s==='menu');
+    const txt=!show?'':s==='pause'?'\u275a\u275a  Paused \u00b7 P or Esc to resume':s==='menu'?'Menu \u00b7 Enter or tap to play':s==='loading'?'Loading\u2026':'\u25b6 Playing \u00b7 P to pause';
+    if(txt===this.badgeTxt) return; this.badgeTxt=txt; let b=this.badge;
+    if(!b&&show){ b=this.badge=document.createElement('div'); b.style.cssText='position:fixed;left:50%;top:96px;transform:translateX(-50%);z-index:40;padding:5px 14px;border-radius:999px;border:1px solid rgba(255,122,26,.9);background:rgba(18,20,26,.62);color:#fff;font:600 12px system-ui,sans-serif;letter-spacing:.02em;cursor:pointer;user-select:none;white-space:nowrap';
+      b.addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation(); this.toggle(); }); document.body.appendChild(b); }
+    if(b){ b.textContent=txt; b.style.display=show?'block':'none'; } }
+  report(){ const core=this.R?this.R.core:null, P=this.P; let held=0; if(core&&this.hold) for(const e of core.steps) if(this.stops(e,P)) held++;
+    return {...this.fsm.report(),simulationHeld:this.hold,stepsHeld:held,frozenClock:this.hold?+this.frozenT.toFixed(3):null}; }
+  line(){ const r=this.report(); return `game state: ${r.state} (${r.seconds} s, ${r.changes} changes${r.prev?', from '+r.prev:''}) · simulation ${r.simulationHeld?'HELD ('+r.stepsHeld+' steps stopped)':'running'} · keys P, Esc, Enter`; }
+}
+
+/* =====================================================================
+   Predator Engine · entities · the entity manager (entities/pe_entity_mgr.js): class EntityManager (EntityMgr).
+   One register of every live thing in the world, whatever system owns and draws it. An entity is: id, kind, transform (position; the owner keeps the rotation),
+   bounds (radius and box), the shared object flags (static, collide, castShadow: core/pe_objects.js) and its components (model, physics, light, sound, effect,
+   anim). The owners are not changed and draw exactly as before: each kind signs in here as a source (a small hook: where its records are, how to read a
+   position and a size), and the manager reads them.
+   Sources today: floating objects, the effect object, buoys and sea stacks, rocks and rock pieces, crater debris and shots, the car, the boat, the props
+   map's benches, rails and buildings, lamp posts, and the player. Scripts add their own with EntityMgr.add(kind,{pos,r,...}).
+   Each frame:
+     sources     a source is read again only when its list changes (a new array, another length, a different first or last record); ids stay with their records
+     update list only what needs updating: dynamic entities (their position and box read again), animated ones, and those near the camera (Spatial box query)
+     culling     static entities are filed in the shared spatial index (layer 'entity', rebuilt only when the set changes); the in-view list is a frustum query on it
+                 plus a box test for each dynamic entity, made once a frame straight after the frame's camera is set
+   Calls:
+     EntityMgr.add(kind,{pos,r,static,collide,castShadow,comps,update(dt,e)}) -> entity   EntityMgr.remove(id)   EntityMgr.get(id)   EntityMgr.byKind(kind)
+     EntityMgr.source(kind,{label,list,pos,r,box,dynamic,comps})   sign in another kind of record
+     EntityMgr.visible · EntityMgr.updates · EntityMgr.near   the lists (arrays of entities)        EntityMgr.report(kind) · EntityMgr.line()
+   Says on the event bus: entity.added / entity.removed (entities added through add()). Commands: entities [kind]. Cost: tiny; nothing is copied for static kinds.
+   ===================================================================== */
+GameEngine.schema.Entities={ entMgr:{v:true,label:'Entity manager: keep the register, culling and update lists'}, entNear:[60,5,400,5,'Near the camera (m): entities this close are updated every frame'],
+  _note:'The entity manager reads every system\'s objects into one register (command: entities). It changes nothing about how they are drawn.' };
+class EntityManager extends PESystem { static key='entityMgr'; static needs=['spatial'];
+  constructor(){ super('entities.manager',{label:'Entity manager: register, culling and update lists',file:'entities/pe_entity_mgr.js',groups:['Entities']});
+    this.srcs=[]; this.byId=new Map(); this.nextId=1; this.stat=[]; this.dyn=[]; this.own=[]; this.visible=[]; this.updates=[]; this.near=[]; this.ids=new Int32Array(256);
+    this.layerDirty=true; this.rebuilt=0; this.changes=0; this.culled=0; this.frames=0; this.syncMs=0; this.nAnim=0; }
+  isOn(P){ return P.entMgr!==false; }
+  /* a kind of record that lives in another system. list() returns its records (an array, or nothing); pos(rec,out) writes the centre; r(rec) the radius;
+     box(rec,mn,mx) optional, else centre +- r; dynamic(rec) true when it moves (default: !rec.static); comps(rec) its components */
+  source(kind,def){ const s={kind,label:def.label||kind,list:def.list,pos:def.pos,r:def.r||(()=>1),box:def.box||null,dynamic:def.dynamic||(rec=>rec.static===false),comps:def.comps||(()=>({})),
+      anim:def.anim||null,keep:def.keep||null,wm:new WeakMap(),ents:[],ref:null,len:-1,first:null,last:null}; this.srcs.push(s); return s; }
+  make(kind,rec,s){ const e={id:this.nextId++,kind,rec,src:s,pos:[0,0,0],r:1,mn:[0,0,0],mx:[0,0,0],static:true,collide:true,castShadow:true,comps:{},anim:false,vis:false}; this.byId.set(e.id,e); return e; }
+  /* read one entity's transform and bounds from its record */
+  read(e){ const s=e.src, rec=e.rec; if(!s){ const b=e.r; for(let i=0;i<3;i++){ e.mn[i]=e.pos[i]-b; e.mx[i]=e.pos[i]+b; } return; }
+    s.pos(rec,e.pos); e.r=s.r(rec)||1; if(s.box) s.box(rec,e.mn,e.mx,e); else for(let i=0;i<3;i++){ e.mn[i]=e.pos[i]-e.r; e.mx[i]=e.pos[i]+e.r; } }
+  flags(e){ const rec=e.rec, s=e.src; e.static=!s.dynamic(rec); e.collide=rec.collide!==false; e.castShadow=rec.castShadow!==false; e.comps=s.comps(rec)||{}; e.anim=!!(e.comps.anim||(s.anim&&s.anim(rec))||typeof rec.play==='function'); }
+  /* a source is read again only when its list changed */
+  syncSource(s){ let L=null; try{ L=s.list(); }catch(err){ L=null; } L=L||[]; const n=L.length, f=n?L[0]:null, l=n?L[n-1]:null;
+    if(L===s.ref&&n===s.len&&f===s.first&&l===s.last) return false;
+    s.ref=L; s.len=n; s.first=f; s.last=l; const old=s.ents, ents=[], keep=new Set();
+    for(const rec of L){ if(!rec||rec.smashed||(s.keep&&!s.keep(rec))) continue; let e=s.wm.get(rec); if(!e){ e=this.make(s.kind,rec,s); s.wm.set(rec,e); } keep.add(e); this.flags(e); this.read(e); ents.push(e); }
+    for(const e of old) if(!keep.has(e)){ this.byId.delete(e.id); s.wm.delete(e.rec); }
+    s.ents=ents; this.changes++; return true; }
+  sync(dt,P){ let changed=false; if(this.frames%120===0) for(const s of this.srcs) s.len=-1;   /* every 120 frames each source is read again in full (a record changed in place: a rock smashed, a flag set) */ for(const s of this.srcs) if(this.syncSource(s)) changed=true;
+    if(changed||this.ownDirty){ this.ownDirty=false; const st=[], dy=[]; for(const s of this.srcs) for(const e of s.ents) (e.static?st:dy).push(e); for(const e of this.own) (e.static?st:dy).push(e);
+      const same=st.length===this.stat.length&&st.every((e,i)=>e===this.stat[i]); this.stat=st; this.dyn=dy; if(!same) this.layerDirty=true; }
+    if(this.layerDirty) this.fileIndex();
+    /* the update list: every dynamic entity is read again; animated and near ones join it */
+    const up=this.updates; up.length=0; let nA=0; for(const e of this.dyn){ if(e.src) this.read(e); if(e.update) e.update(dt,e); up.push(e); if(e.anim) nA++; }
+    const near=this.near; near.length=0; const G=this.G, eye=G.eye, R=P.entNear??60;
+    if(eye){ const mn=[eye[0]-R,eye[1]-R,eye[2]-R], mx=[eye[0]+R,eye[1]+R,eye[2]+R]; const k=this.query(mn,mx);
+      for(let q=0;q<k;q++){ const e=this.stat[this.ids[q]]; if(!e) continue; e.nf=this.frames; near.push(e); if(e.anim){ nA++; } up.push(e); if(e.update) e.update(dt,e); }
+      for(const e of this.dyn) if(e.mx[0]>=mn[0]&&e.mn[0]<=mx[0]&&e.mx[1]>=mn[1]&&e.mn[1]<=mx[1]&&e.mx[2]>=mn[2]&&e.mn[2]<=mx[2]) near.push(e); }
+    for(const e of this.stat) if(e.anim&&e.nf!==this.frames){ up.push(e); nA++; }   /* animated static entities (a model playing a clip) are updated wherever they are */
+    this.nAnim=nA; }
+  /* static entities in the shared spatial index (layer 'entity') */
+  fileIndex(){ const L=this.stat, n=L.length, B=new Float32Array(Math.max(1,n)*6); L.forEach((e,i)=>{ B[i*6]=e.mn[0]; B[i*6+1]=e.mn[1]; B[i*6+2]=e.mn[2]; B[i*6+3]=e.mx[0]; B[i*6+4]=e.mx[1]; B[i*6+5]=e.mx[2]; });
+    this.R.spatial.set('entity',B,n,L); if(this.ids.length<n+2) this.ids=new Int32Array(n+64); this.layerDirty=false; this.rebuilt++; }
+  query(mn,mx){ const n=this.stat.length; if(!n) return 0; if(this.ids.length<n+2) this.ids=new Int32Array(n+64); return this.R.spatial.box('entity',mn,mx,this.ids); }
+  /* the in-view list, once a frame straight after the camera is set (the frame's view-projection matrix) */
+  cull(X){ const P=X.P||{}; if(P.entMgr===false||!X.VP) return; const pl=FXR.planes(X.VP), V=this.visible; for(const e of V) e.vis=false; V.length=0;
+    const n=this.stat.length?this.R.spatial.frustum('entity',pl,this.ids.length>=this.stat.length+2?this.ids:(this.ids=new Int32Array(this.stat.length+64))):0;
+    for(let q=0;q<n;q++){ const e=this.stat[this.ids[q]]; if(e){ e.vis=true; V.push(e); } }
+    for(const e of this.dyn) if(FXR.boxVisible(pl,e.mn,e.mx)){ e.vis=true; V.push(e); }
+    this.culled=this.stat.length+this.dyn.length-V.length; }
+  /* entities a script adds: they live here (no owner); update(dt,e) runs while they are on the update list */
+  add(kind,o={}){ const e=this.make(kind||'custom',null,null); e.pos=(o.pos||[0,0,0]).slice(); e.r=o.r||1; e.static=o.static!==undefined?!!o.static:!o.update; e.collide=o.collide!==false; e.castShadow=o.castShadow!==false;
+    e.comps=o.comps||{}; e.anim=!!e.comps.anim; if(o.update) e.update=o.update; e.data=o.data||null; this.read(e); this.own.push(e); this.ownDirty=true;
+    if(this.R&&this.R.events) this.R.events.emit('entity.added',{id:e.id,kind:e.kind}); return e; }
+  move(id,pos){ const e=this.byId.get(id); if(!e||e.src) return false; e.pos[0]=pos[0]; e.pos[1]=pos[1]; e.pos[2]=pos[2]; this.read(e); if(e.static) this.layerDirty=true; return true; }
+  remove(id){ const e=this.byId.get(+id); if(!e||e.src) return false; this.byId.delete(e.id); this.own.splice(this.own.indexOf(e),1); this.ownDirty=true; if(this.R&&this.R.events) this.R.events.emit('entity.removed',{id:e.id}); return true; }
+  get(id){ return this.byId.get(+id)||null; }
+  byKind(kind){ const out=[]; for(const s of this.srcs) if(s.kind===kind) out.push(...s.ents); for(const e of this.own) if(e.kind===kind) out.push(e); return out; }
+  all(){ const out=[]; for(const s of this.srcs) out.push(...s.ents); out.push(...this.own); return out; }
+  counts(){ const by={}; const t=e=>{ const c=by[e.kind]||(by[e.kind]={n:0,dynamic:0,visible:0,collide:0}); c.n++; if(!e.static) c.dynamic++; if(e.vis) c.visible++; if(e.collide) c.collide++; };
+    for(const s of this.srcs) for(const e of s.ents) t(e); for(const e of this.own) t(e); return by; }
+  info(e){ const r=v=>+v.toFixed(2); return {id:e.id,kind:e.kind,pos:e.pos.map(r),r:r(e.r),static:e.static,collide:e.collide,castShadow:e.castShadow,visible:e.vis,components:Object.keys(e.comps).filter(k=>e.comps[k])}; }
+  report(kind){ const by=this.counts(), list=(kind?this.byKind(kind):this.all()); const total=this.stat.length+this.dyn.length;
+    return {total,byKind:by,update:{n:this.updates.length,dynamic:this.dyn.length,animated:this.nAnim,near:this.near.length},visible:this.visible.length,culled:this.culled,
+      layer:{name:'entity',boxes:this.stat.length,rebuilt:this.rebuilt},sourceChanges:this.changes,stepMs:+(this.syncMs||0).toFixed(3),list:list.slice(0,kind?200:40).map(e=>this.info(e)),listed:Math.min(list.length,kind?200:40)+' of '+list.length}; }
+  line(){ const by=this.counts(), parts=Object.entries(by).map(([k,c])=>`${k} ${c.n}${c.dynamic?'('+c.dynamic+'d)':''}`).join(' ');
+    return `entities: ${this.stat.length+this.dyn.length} (${this.stat.length} static, ${this.dyn.length} dynamic) · update list ${this.updates.length} (animated ${this.nAnim}, near ${this.near.length}) · in view ${this.visible.length} · index rebuilt ${this.rebuilt}x · ${parts||'none yet'}`; }
+  init(R){ this.R=R; const G=this.G=R.engine, self=this; this.sources(G);
+    R.core.step(this.name,'entity register: sources, update list',function(dt,t,P){ if(P.entMgr===false) return; const t0=performance.now(); self.sync(dt,P); self.syncMs=performance.now()-t0; self.frames++; },118);
+    GameEngine.passEntCull=function(X){ self.cull(X); };
+    R.core.pass({fn:'passEntCull',sys:this.name,label:'entity culling lists',reads:'P VP',makes:'',at:15});
+    R.commands.on('entities',(kind)=>this.report(kind),'entities [kind]: counts by kind, the update and in-view lists, and the entities (all, or one kind)');
+    if(typeof GE!=='undefined') GE.entities=(kind)=>this.report(kind); }
+  /* the hooks: where each owner keeps its records. Nothing in the owners changes. */
+  sources(G){ const S=(k,d)=>this.source(k,d), P3=(o,x,y,z)=>{ o[0]=x; o[1]=y; o[2]=z; }, sys=n=>this.R[n], ONE={}, one=(k,o)=>{ const a=ONE[k]||(ONE[k]=[]); if(!o){ a.length=0; return a; } a[0]=o; a.length=1; return a; };   /* single things: one array kept per kind */
+    const ent=()=>sys('entities'), props=()=>sys('props'), rocks=()=>sys('rocks'), pmap=()=>sys('propsMap')||(typeof PropsMap!=='undefined'?PropsMap:null);
+    S('floating',{label:'Floating objects',list:()=>{ const E=ent(); return E&&E.ob?E.ob.list:null; },keep:o=>!o.fx,pos:(o,p)=>P3(p,o.c[0],o.c[1],o.c[2]),r:o=>o.br,
+      comps:o=>({model:['sphere','box','ring'][o.k]||'shape',physics:o.collide?'signed distance':null,anim:!!(o.w||o.bob)})});
+    S('effect',{label:'Effect object',list:()=>{ const E=ent(); return one('effect',E&&E.orb?E.orb:null); },pos:(o,p)=>P3(p,o.c[0],o.c[1],o.c[2]),r:o=>o.br,
+      comps:o=>({model:'effect sphere',effect:'surface effect (GE_ORBFX)',physics:o.collide?'signed distance':null,anim:true})});
+    S('stack',{label:'Sea stacks',list:()=>{ const Q=props(); return Q?Q.recs:null; },keep:r=>r.name==='sea stack',pos:(r,p)=>P3(p,r.x,(r.top-60)/2,r.z),r:r=>Math.max(r.r,(r.top+60)/2),
+      box:(r,mn,mx)=>{ P3(mn,r.x-r.r,-60,r.z-r.r); P3(mx,r.x+r.r,r.top,r.z+r.r); },comps:r=>({model:'sea stack mesh (merged)',physics:r.collide?'cylinder':null})});
+    S('buoy',{label:'Buoys',list:()=>{ const Q=props(); return Q?Q.recs:null; },keep:r=>r.name==='buoy',pos:(r,p)=>P3(p,r.x,1.2,r.z),r:()=>1.8,
+      box:(r,mn,mx)=>{ P3(mn,r.x-r.r,-1.5,r.z-r.r); P3(mx,r.x+r.r,r.top,r.z+r.r); },comps:r=>({model:'buoy (rides the sea in its shader)',light:'blinking lamp',physics:r.collide?'cylinder':null,anim:true})});
+    S('rock',{label:'Rocks',list:()=>{ const K=rocks(); return K?K.list:null; },pos:(r,p)=>P3(p,r.x,r.ty??r.y??0,r.z),r:r=>(r.size||1)*1.3,dynamic:r=>r.static===false,
+      comps:r=>({model:'rock (merged when static)',physics:r.collide?'mesh hull':null})});
+    S('piece',{label:'Rock pieces',list:()=>{ const K=rocks(); return K?K.pieces:null; },pos:(r,p)=>{ const b=r.body&&r.body.pos; if(b) P3(p,b[0],b[1],b[2]); else P3(p,r.x,0,r.z); },r:r=>(r.body&&r.body.radius)||1,dynamic:()=>true,
+      comps:r=>({model:'rock piece',physics:'rigid body'})});
+    S('debris',{label:'Crater debris',list:()=>G.balls,keep:b=>!!b.debris,pos:(b,p)=>P3(p,b.p[0],b.p[1],b.p[2]),r:b=>b.hs?Math.hypot(b.hs[0],b.hs[1],b.hs[2]):b.r,dynamic:()=>true,
+      comps:()=>({model:'box chunk (instanced)',physics:'rigid body'})});
+    S('shot',{label:'Shots',list:()=>G.balls,keep:b=>!b.debris,pos:(b,p)=>P3(p,b.p[0],b.p[1],b.p[2]),r:b=>b.r||.3,dynamic:()=>true,
+      comps:()=>({model:'ball (instanced)',physics:'rigid body'})});
+    S('car',{label:'Car',list:()=>{ const C=sys('vehicles'); return one('car',C&&C.on&&C.sim&&C.sim.pos?C:null); },pos:(C,p)=>{ const q=C.sim.pos; P3(p,q[0],q[1]+.7,q[2]); },r:()=>2.8,dynamic:()=>true,
+      comps:()=>({model:'car (glTF)',physics:'vehicle',light:'headlights',sound:'engine',anim:true})});
+    S('boat',{label:'Boat',list:()=>{ const B=sys('boat'); return one('boat',B&&B.on&&B.ready&&B.pos?B:null); },pos:(B,p)=>P3(p,B.pos[0],B.pos[1]+1,B.pos[2]),r:()=>7,dynamic:()=>true,
+      comps:()=>({model:'patrol boat (glTF)',physics:'buoyancy',sound:'engine',light:'navigation lights'})});
+    const pm=(kind,label,model)=>S(kind,{label,list:()=>{ const M=pmap(); return M?M.recs:null; },keep:r=>r.kind===kind,pos:(r,p)=>P3(p,r.x,(r.y0+r.y1)/2,r.z),r:r=>Math.max(Math.hypot(r.hx,r.hz),(r.y1-r.y0)/2),
+      box:(r,mn,mx)=>{ const h=Math.hypot(r.hx,r.hz); P3(mn,r.x-h,r.y0,r.z-h); P3(mx,r.x+h,r.y1,r.z+h); },comps:r=>({model,physics:r.collide?'box':null})});
+    pm('bench','Benches','bench (props map)'); pm('rail','Guard rails','guard rail (props map)'); pm('building','Buildings','building (props map)');
+    S('lamp',{label:'Lamp posts',list:()=>{ const L=sys('streetLamps')||(typeof Lamps!=='undefined'?Lamps:null); return L?L.list:null; },pos:(l,p)=>P3(p,l.p[0],l.p[1]+3,l.p[2]),r:()=>3.2,
+      comps:l=>({model:'lamp post',light:'street light'+(l.on>.5?' (lit)':'')})});
+    S('player',{label:'Player',list:()=>{ const Y=G.ply; return one('player',Y&&Y.on?Y:null); },pos:(Y,p)=>P3(p,Y.pos[0],Y.pos[1],Y.pos[2]),r:()=>1,dynamic:()=>true,
+      comps:()=>({model:'pill',physics:'character motor',anim:true})}); }
+}
+
 /* Predator Engine · camera · from new_effects67.js (split by system in v99) */
 /* camera modes and the free-flight camera (v131): a part of the camera system; its own state (fly, _n3) lives in the system, everything else is reached through the engine (this.G) */
 Predator.part("camera",{fields:["fly", "_n3"],methods:{
@@ -9892,7 +10374,7 @@ class CarSystem extends PESystem { static key='vehicles'; static needs=[];
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ibo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,I,gl.STATIC_DRAW); gl.bindVertexArray(quadVAO);
     /* the carbon weave (the model's own twill images) */
     const img=n=>{ const k=J.images.findIndex(m=>m.name===n); if(k<0) return null; const im=J.images[k], bv=J.bufferViews[im.bufferView], o=bv.byteOffset||0; return new Blob([G.bin.slice(o,o+bv.byteLength)],{type:im.mimeType}); };
-    const tex=async(n)=>{ const b=img(n); if(!b) return null; const bm=await createImageBitmap(b,{colorSpaceConversion:'none'}), t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,bm);
+    const tex=async(n)=>{ const b=img(n); if(!b) return null; const bm=await Assets.bitmap(b,null,{colorSpaceConversion:'none'}), t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,bm);
       gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT); gl.bindTexture(gl.TEXTURE_2D,null); return t; };
     const C={id:def.id,name:def.name,vao,bufs:[vbo,ibo],nOp:op.length,nGl:gi.length,tris:I.length/3,tA:await tex('carbon_detail'),tN:await tex('carbon_normal'),jName,jT,jPar,jB,jBf:new Float32Array(33)};
     jB.forEach((b,k)=>C.jBf.set(b,k*3)); C.K=this.metrics(all,gl_,mir,jName,jT,jB); return C; }
@@ -10668,7 +11150,7 @@ class FallLens extends PESystem { static key='fallLens'; static needs=[];
       const b=F.base, dB=Math.hypot(e[0]-b[0],e[1]-b[1],e[2]-b[2]), m=.45*(1-geSS(F.w*.4+3,F.w*.8+10,dB)); if(m>best){ best=m; sheet=0; } }
     return [best*(P.fallLensK??1),sheet]; }
   update(G,P,dt){ const [a,s]=this.aim(G,P), r=Math.min(1,(dt||.016)*(a>this.k?5:2.2)); this.k+=(a-this.k)*r; this.sheet+=(s-this.sheet)*Math.min(1,(dt||.016)*3); if(this.k<.004) this.k=0; }
-  apply(src,t){ if(!this.p) this.p=frag(GE_FALL_LENS); if(!this.f||this.f.w!==src.w||this.f.h!==src.h){ this.f&&this.f.dispose(); this.f=fbo(src.w,src.h); }
+  apply(src,t){ if(!this.p) this.p=frag(GE_FALL_LENS); if(!this.f||this.f.w!==src.w||this.f.h!==src.h){ this.f&&this.f.dispose(); this.f=geRT(src.w,src.h); }
     pass(this.p,{uSrc:src,uT:t,uK:Math.min(this.k,1.2),uA:src.w/src.h,uSheet:this.sheet},this.f); return this.f; }
 }
 
@@ -12269,26 +12751,107 @@ class SeaSpray extends PESystem {
 }
 
 /* =====================================================================
-   Predator Engine · asset manager (assets/pe_assets.js): class AssetSystem (Assets). One place that fetches, unpacks and caches what the engine loads.
-     Assets.packed(src)        a Rig & Motion Lab pack (one quoted base64 string of deflated bytes: the cars, the boat) -> Promise of its ArrayBuffer, fetched once
-     Assets.bitmap(bytes,mime) picture bytes -> Promise of an ImageBitmap, unflipped and unpremultiplied (for model textures)
-     Assets.report()           what has been loaded: source, bytes, state
-   Needs: nothing. Says on the event bus: asset.fetched {src,bytes}, asset.failed {src,why}.
-   Not here yet: one loader for the texture packs and the effect bundles (cv/*.pack.json); a memory budget; unloading.
+   Predator Engine · asset manager (assets/pe_assets.js): class AssetSystem (Assets). One place that fetches, unpacks, decodes and caches what the engine loads.
+   Every asset is one entry in one cache, under one key (its address, or a name): its kind, state (loading, ready, failed), bytes, how long it took and how many
+   users hold it (reference count). Asking twice gives the same promise: nothing is fetched or decoded twice.
+     Assets.load(kind,src,opts)  the one async loader -> Promise of the asset. Kinds:
+        'packed'   a Rig & Motion Lab pack (one quoted base64 string of deflated bytes: the cars, the boat) -> ArrayBuffer
+        'model'    a model: a pack (.js) or a binary glTF (.glb) read by the model system (Models.glb) -> the reader's object {json, bin, acc, clips, ...}
+        'json'     a JSON file (the effect bundles cv/<top>.pack.json go through here)
+        'image'    a picture from an address or a data: URL -> a decoded <img> (the effect library's sprite and texture blobs: quarks, three-particles,
+                   Effekseer, sprite library; the falling leaves)
+        'inflate'  base64 text of gzip or deflate bytes -> Uint8Array (the Effekseer pack)
+        'buffer' / 'text'   any other file
+     Assets.packed(src) / model(src) / json(src) / image(src) / inflate(key,b64,format)   the same, by name
+     Assets.bitmap(bytes|Blob,mime,opts)  picture bytes -> Promise of an ImageBitmap, unflipped and unpremultiplied (model textures; opts override)
+     Assets.acquire(key) / release(key)   one more or one fewer user. With the setting Assets: unused = Free, an entry nobody holds is dropped (and its
+                                          GPU part freed); Keep (default, the old behaviour) keeps everything once loaded.
+     Assets.pack(name,{kind,total})       a progress handle for something the engine makes itself in steps: .set(done,total,bytes). The ground's texture layers
+                                          (GameEngine.tx, one layer a frame) are the pack 'ground layers'.
+     Assets.progress()                    for a loading screen: {pending, done, total, frac, bytes, what}; Predator.busy() shows "assets 3/5 (60%)"
+     Assets.bundles()                     the effect library's embedded data blobs (quarks, three-particles, Effekseer, sprites, wind), their size and
+                                          how many of their pictures have been decoded
+     Assets.report() / line()             every entry; one line for the Report
+   Needs: nothing (works before init too, so the effect library can call it). Says on the event bus: asset.fetched {src,bytes}, asset.failed {src,why}.
    ===================================================================== */
+/* the embedded blobs, read without eval (each name may be missing in a build without the library) */
+const GE_ASSET_GET={ QK_DATA:()=>typeof QK_DATA!=='undefined'?QK_DATA:undefined, QK_EDITOR:()=>typeof QK_EDITOR!=='undefined'?QK_EDITOR:undefined, QK_TEX:()=>typeof QK_TEX!=='undefined'?QK_TEX:undefined,
+  QK_LEAF:()=>typeof QK_LEAF!=='undefined'?QK_LEAF:undefined, TP_EX:()=>typeof TP_EX!=='undefined'?TP_EX:undefined, TP_TEX:()=>typeof TP_TEX!=='undefined'?TP_TEX:undefined, EFK_PACK:()=>typeof EFK_PACK!=='undefined'?EFK_PACK:undefined,
+  EFK_TEX:()=>typeof EFK_TEX!=='undefined'?EFK_TEX:undefined, SPRITE_TEX:()=>typeof SPRITE_TEX!=='undefined'?SPRITE_TEX:undefined, KENNEY_NAMES:()=>typeof KENNEY_NAMES!=='undefined'?KENNEY_NAMES:undefined,
+  SUZANNE:()=>typeof SUZANNE!=='undefined'?SUZANNE:undefined, WIND_DATA:()=>typeof WIND_DATA!=='undefined'?WIND_DATA:undefined };
+const GE_ASSET_BUNDLES={ quarks:['QK_DATA','QK_EDITOR','QK_TEX','QK_LEAF'], 'three-particles':['TP_EX','TP_TEX'], effekseer:['EFK_PACK','EFK_TEX'], sprites:['SPRITE_TEX','KENNEY_NAMES','SUZANNE'], wind:['WIND_DATA'] };
 class AssetSystem extends PESystem { static key='assets'; static needs=[];
-  constructor(){ super('assets',{label:'Asset manager',file:'assets/pe_assets.js'}); this.cache=new Map(); this.info=new Map(); this.loading=0; }
-  init(R){ this.R=R; R.core.busyIf('assets',()=>this.loading?'loading assets':''); Object.assign(GE,{ /* GE.assets(): every asset the manager has fetched */ assets:()=>this.report() }); }
+  constructor(){ super('assets',{label:'Asset manager: one loader, one cache, reference counts, progress',file:'assets/pe_assets.js',groups:['Resources']});
+    this.cache=new Map(); this.info=new Map(); this.loading=0; this.started=0; this.finished=0; this.bytesIn=0; this.bitmaps=0; this.freed=0; this.policy='Keep'; this.imgOwner=new Map(); }
+  init(R){ this.R=R; R.core.busyIf('assets',()=>{ const p=this.progress(); return p.pending?`assets ${p.done}/${p.total} (${Math.round(p.frac*100)}%)`:''; });
+    if(typeof GE_EVENTS!=='undefined') for(const e of ['asset.failed']) if(!GE_EVENTS.includes(e)) GE_EVENTS.push(e);
+    Predator.step('assets','asset manager: the unused-asset policy is read',(dt,t,P)=>{ const pol=P.assetUnused==='Free'?'Free':'Keep'; if(pol!==this.policy){ this.policy=pol; if(pol==='Free') this.sweep(); } },5);
+    this.groundPack(R.engine);
+    this.bundles(); R.commands.on('assets',a=>a==='bundles'?this.bundles():a==='progress'?this.progress():this.report(),'assets [bundles|progress]: every asset the manager holds (kind, state, bytes, users, ms)');
+    Object.assign(GE,{ /* GE.assets(): every asset the manager has fetched */ assets:()=>this.report(), assetProgress:()=>this.progress(), assetBundles:()=>this.bundles() }); }
+  /* the ground's texture layers (materials/render.js texStep, one layer a frame): one texture pack here, with its progress and size; its two arrays named in the texture manager */
+  groundPack(G){ if(!G||typeof G.texStep!=='function') return; const ts=G.texStep, S=this, gp={done:0,total:0}; let pk=null;
+    G.texStep=function(P){ const r=ts.call(this,P), X=this.tx; if(X&&X.queue&&X.res){ const q=X.queue.length; if(r){ if(gp.done>=gp.total){ gp.done=0; gp.total=0; } gp.done++; gp.total=Math.max(gp.total,gp.done+q); } else if(!q) gp.done=gp.total;
+        if(typeof TexMgr!=='undefined'){ if(this.matT) TexMgr.tag(this.matT,'ground layers (albedo, height)'); if(this.matT2) TexMgr.tag(this.matT2,'ground layers (normal, roughness, occlusion)'); }
+        (pk||(pk=S.pack('ground layers',{kind:'texture pack',total:GE_NL}))).set(gp.done,gp.total,Math.round(X.res*X.res*4*GE_NL*2*4/3)); } return r; }; }
   say(name,d){ const E=this.R&&this.R.engine.events; if(E) E.emit(name,d); }
-  packed(src){ if(this.cache.has(src)) return this.cache.get(src); const I={src,kind:'packed model',bytes:0,state:'loading'}; this.info.set(src,I); this.loading++;
-    const p=(async()=>{ try{ if(typeof DecompressionStream==='undefined') throw new Error('this browser cannot unpack the model');
-        const r=await fetch(src); if(!r.ok) throw new Error(src+' '+r.status); const txt=await r.text(), b64=txt.slice(txt.indexOf('"')+1,txt.lastIndexOf('"')), s=atob(b64), u=new Uint8Array(s.length); for(let i=0;i<s.length;i++) u[i]=s.charCodeAt(i);
-        const buf=await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer(); I.bytes=buf.byteLength; I.state='ready'; this.say('asset.fetched',{src,bytes:I.bytes}); return buf; }
-      catch(e){ I.state='failed'; I.why=String(e&&e.message||e).slice(0,120); this.cache.delete(src); this.say('asset.failed',{src,why:I.why}); throw e; } finally{ this.loading--; } })();
-    this.cache.set(src,p); return p; }
-  bitmap(bytes,mime){ const blob=new Blob([bytes],{type:mime||'image/webp'}); return createImageBitmap(blob,{colorSpaceConversion:'none',premultiplyAlpha:'none'}).catch(()=>createImageBitmap(blob)); }
-  report(){ return [...this.info.values()].map(i=>({...i})); }
+  /* ---------- the one loader ---------- */
+  load(kind,src,opts={}){ const key=opts.key||src; let I=this.info.get(key);
+    if(I&&this.cache.has(key)){ I.refs++; return this.cache.get(key); }
+    I={key,src:typeof src==='string'&&src.startsWith('data:')?src.slice(0,40)+'…':src,kind:opts.label||kind,bytes:0,got:0,size:0,state:'loading',refs:1,ms:0,t0:performance.now(),free:null,value:null};
+    if(!this.loading){ this.rs=0; this.rf=0; } this.info.set(key,I); this.loading++; this.started++; this.rs++;
+    const p=(async()=>{ try{ const v=await this.fetchKind(kind,src,I,opts); I.state='ready'; I.value=v; I.ms=+(performance.now()-I.t0).toFixed(1); this.bytesIn+=I.bytes; if(kind!=='image') this.say('asset.fetched',{src:String(I.src),bytes:I.bytes}); return v; }
+      catch(e){ I.state='failed'; I.why=String(e&&e.message||e).slice(0,120); this.cache.delete(key); this.say('asset.failed',{src:String(I.src),why:I.why}); throw e; } finally{ this.loading--; this.finished++; this.rf++; } })();
+    this.cache.set(key,p); return p; }
+  async fetchKind(kind,src,I,opts){
+    if(kind==='image') return this.decodeImage(src,I);
+    if(kind==='inflate'){ const s=atob(src), u=new Uint8Array(s.length); for(let i=0;i<s.length;i++) u[i]=s.charCodeAt(i); const out=new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream(opts.format||'gzip'))).arrayBuffer()); I.bytes=out.byteLength; return out; }
+    if(kind==='model'){ const buf=/\.glb(\?|$)/i.test(src)?await this.load('buffer',src):await this.load('packed',src); const M=(typeof Models!=='undefined'?Models:this.R.models).glb(buf); M.src=src; I.bytes=buf.byteLength; I.clips=(M.clips||[]).length; return M; }
+    const r=await fetch(src); if(!r.ok) throw new Error(src+' '+r.status);
+    if(kind==='json'){ const t=await this.readText(r,I); I.bytes=t.length; return JSON.parse(t); }
+    if(kind==='text'){ const t=await this.readText(r,I); I.bytes=t.length; return t; }
+    if(kind==='buffer'){ const b=await r.arrayBuffer(); I.bytes=b.byteLength; return b; }
+    if(kind==='packed'){ if(typeof DecompressionStream==='undefined') throw new Error('this browser cannot unpack the model');
+      const txt=await this.readText(r,I), b64=txt.slice(txt.indexOf('"')+1,txt.lastIndexOf('"')), s=atob(b64), u=new Uint8Array(s.length); for(let i=0;i<s.length;i++) u[i]=s.charCodeAt(i);
+      const buf=await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer(); I.bytes=buf.byteLength; return buf; }
+    throw new Error('unknown asset kind '+kind); }
+  /* text read in chunks, so the progress counts bytes as they arrive */
+  async readText(r,I){ I.size=+(r.headers.get('content-length')||0); if(!r.body||!r.body.getReader) return r.text(); const rd=r.body.getReader(), parts=[]; for(;;){ const {done,value}=await rd.read(); if(done) break; parts.push(value); I.got+=value.byteLength; }
+    const all=new Uint8Array(I.got); let o=0; for(const p of parts){ all.set(p,o); o+=p.byteLength; } return new TextDecoder().decode(all); }
+  decodeImage(src,I){ return new Promise((res,rej)=>{ const im=new Image(); im.onload=()=>{ I.bytes=(im.naturalWidth*im.naturalHeight*4)||0; I.dims=im.naturalWidth+'x'+im.naturalHeight; res(im); }; im.onerror=()=>rej(new Error('picture could not be decoded')); im.src=src; }); }
+  /* ---------- by name ---------- */
+  packed(src){ return this.load('packed',src,{label:'packed model'}); }
+  model(src){ return this.load('model',src,{key:'model:'+src,label:'model (glTF)'}); }
+  json(src,label){ return this.load('json',src,{label:label||'json'}); }
+  image(src,label){ const k=this.imgOwner.get(src); return this.load('image',src,{label:label||k||'picture'}); }
+  inflate(key,b64,format){ return this.load('inflate',b64,{key,format,label:'packed data ('+(format||'gzip')+')'}); }
+  bitmap(bytes,mime,opts){ this.bitmaps++; const blob=bytes instanceof Blob?bytes:new Blob([bytes],{type:mime||'image/webp'}); return createImageBitmap(blob,opts||{colorSpaceConversion:'none',premultiplyAlpha:'none'}).catch(()=>createImageBitmap(blob)); }
+  /* ---------- users ---------- */
+  acquire(key){ const I=this.info.get(key); if(I) I.refs++; return I?I.refs:0; }
+  release(key){ const I=this.info.get(key); if(!I) return 0; I.refs=Math.max(0,I.refs-1); if(!I.refs&&this.policy==='Free') this.drop(key); return I.refs; }
+  drop(key){ const I=this.info.get(key); if(!I||I.state==='loading') return false; try{ if(I.free) I.free(I.value); }catch(e){} this.cache.delete(key); this.info.delete(key); this.freed++; return true; }
+  sweep(){ let n=0; for(const [k,I] of [...this.info]) if(!I.refs&&I.kind!=='texture pack'&&this.drop(k)) n++; return n; }
+  /* ---------- something made in steps (a texture pack) ---------- */
+  pack(name,o={}){ const key='pack:'+name; let I=this.info.get(key); if(!I){ I={key,src:name,kind:o.kind||'texture pack',bytes:0,done:0,total:o.total||0,state:'loading',refs:1,ms:0,t0:performance.now()}; this.info.set(key,I); }
+    const S=this; return { set(done,total,bytes){ if(total!==undefined) I.total=total; I.done=done; if(bytes!==undefined) I.bytes=bytes; const st=I.done>=I.total?'ready':'loading'; if(st==='loading'&&I.state==='ready') I.t0=performance.now(); if(st==='ready'&&I.state!=='ready') I.ms=+(performance.now()-I.t0).toFixed(1); I.state=st; return I; }, info:I }; }
+  /* ---------- for a loading screen ---------- */
+  progress(){ let pending=this.loading, done=this.loading?this.rf:0, total=this.loading?this.rs:0, got=0, size=0; const what=[];
+    for(const I of this.info.values()){ if(I.state!=='loading') continue; if(I.kind==='texture pack'){ pending++; total+=I.total; done+=I.done; what.push(I.src+' '+I.done+'/'+I.total); } else { got+=I.got||0; size+=I.size||0; what.push(String(I.src)); } }
+    if(!pending) return {pending:0,done:this.finished,total:this.started,frac:1,bytes:this.bytesIn,what:[]};
+    const part=size?Math.min(.99,got/size):0; return {pending,done,total,frac:Math.max(0,Math.min(1,(done+part)/Math.max(1,total))),bytes:this.bytesIn+got,what:what.slice(0,4)}; }
+  /* ---------- the effect library's data blobs ---------- */
+  bundles(){ const out=[]; for(const [name,parts] of Object.entries(GE_ASSET_BUNDLES)){ let bytes=0, pics=0, decoded=0, have=[];
+      for(const g of parts){ const v=GE_ASSET_GET[g]&&GE_ASSET_GET[g](); if(v===undefined) continue; have.push(g);
+        const walk=(x,d)=>{ if(typeof x==='string'){ bytes+=x.length; if(/^(A\|)?data:image\//.test(x)){ pics++; const s=x.startsWith('A|')?x.slice(2):x; if(!this.imgOwner.has(s)) this.imgOwner.set(s,'effect picture ('+name+')'); if(this.info.has(s)&&this.info.get(s).state==='ready') decoded++; } } else if(x&&typeof x==='object'&&d<3) for(const k in x) walk(x[k],d+1); };
+        walk(v,0); }
+      out.push({bundle:name,parts:have,mb:+(bytes/1048576).toFixed(2),pictures:pics,decoded}); }
+    return this.bundleList=out; }
+  report(){ return [...this.info.values()].map(i=>{ const o={...i}; delete o.value; delete o.free; delete o.t0; return o; }); }
+  line(){ let n=0, ready=0, failed=0, bytes=0, refs=0; const kinds={}; for(const I of this.info.values()){ n++; if(I.state==='ready') ready++; if(I.state==='failed') failed++; bytes+=I.bytes||0; refs+=I.refs||0; kinds[I.kind]=(kinds[I.kind]||0)+1; }
+    const p=this.progress(), B=this.bundles();
+    return `assets (asset manager): ${n} in the cache (${ready} ready, ${failed} failed${p.pending?', '+p.pending+' loading '+Math.round(p.frac*100)+'%':''}) · ${(bytes/1048576).toFixed(1)} MB · ${refs} users · ${Object.entries(kinds).map(([k,v])=>k+' '+v).join(', ')||'none yet'} · unused: ${this.policy}${this.freed?' ('+this.freed+' freed)':''} · effect bundles ${B.map(b=>b.bundle+' '+b.mb+' MB'+(b.pictures?' ('+b.decoded+'/'+b.pictures+' pictures decoded)':'')).join(', ')}`; }
 }
+GameEngine.schema.Resources=Object.assign(GameEngine.schema.Resources||{},{ assetUnused:{v:'Keep',options:['Keep','Free'],label:'Assets: unused (Keep = everything stays once loaded, as before; Free = dropped when nobody holds it)'} });
 
 /* =====================================================================
    Predator Engine · model system (models/pe_models.js): class ModelSystem (Models). Reads a binary glTF once, the same way for every model.
@@ -12299,7 +12862,8 @@ class AssetSystem extends PESystem { static key='assets'; static needs=[];
         clips          the model's animation clips by name: [{name, channels, seconds}]
      Models.GL / Models.TA   glTF component type -> GL constant / typed array
    Needs: nothing. Who uses it: the patrol boat (water/sea_boat.js) and the cars (vehicles/ge_car.js, since v107).
-   Not here yet: playing a clip (sampling its channels into joint matrices); one shared vertex-buffer builder.
+   Playing clips (sampling, the mixer, skinning, drawing any glTF) is models/pe_anim.js (Anims); the car and the boat still pose their own joints.
+   Not here yet: one shared vertex-buffer builder for the car and the boat (Anims.drawable is the start of one).
    ===================================================================== */
 class ModelSystem extends PESystem { static key='models'; static needs=[];
   constructor(){ super('models',{label:'Models: loader and animation',file:'models/pe_models.js'}); this.read=0;
@@ -12314,6 +12878,425 @@ class ModelSystem extends PESystem { static key='models'; static needs=[];
       const bv=json.bufferViews[im.bufferView], o=bv.byteOffset||0; return {bytes:bin.slice(o,o+bv.byteLength),mime:im.mimeType||'image/webp'}; };
     const clips=(json.animations||[]).map((a,i)=>{ let sec=0; for(const s of a.samplers||[]){ const t=json.accessors[s.input]; if(t&&t.max) sec=Math.max(sec,t.max[0]); } return {name:a.name||('clip '+i),channels:(a.channels||[]).length,seconds:+sec.toFixed(3)}; });
     return {json,bin,acc,parent,worldPos,imageBytes,clips}; }
+}
+
+/* =====================================================================
+   Predator Engine · texture manager (assets/pe_textures.js): class TextureManager (TexMgr). What every texture on the GPU costs, and one way to make and free one.
+   Tracking: from the moment this file loads, every texture and render buffer the page's WebGL context sizes is counted, whoever made it (the engine, the
+   effect library, the WebGPU bridge): texImage2D/3D, texStorage2D/3D, compressed uploads, copyTexImage2D, generateMipmap, renderbufferStorage, and the
+   deletes. The size comes from the format and the dimensions (each mip level, cube face and layer; mipmaps made by generateMipmap add a third), so the
+   totals are what the driver has to keep, not an estimate from the settings. A texture the page drops without deleting is taken off when the browser
+   collects it. Grouped by a label: TexMgr.tag(tex,'ground layers') names one; unnamed ones are grouped by kind, size and format.
+     TexMgr.create(name,{w,h,depth,target:'2d'|'array'|'3d',internal,format,type,data,filter,wrap,mips}) -> {tex,w,h,name,bytes,free()}   a managed texture
+     TexMgr.free(texOrHandle)   delete it (and take it off the books)
+     TexMgr.tag(tex,name)     name a texture made elsewhere (one-line hooks in the systems that own big textures)
+     TexMgr.bytesOf(internal,type,format)   bytes per pixel of a format
+     TexMgr.stats() / line()    alive, MB, by kind, made/deleted/collected, the biggest groups; GE.textures()
+   Setting Resources: texture tracking (on by default; off, the calls go straight through and the totals stop).
+   ===================================================================== */
+const GE_TXM=(()=>{ const C=typeof WebGL2RenderingContext!=='undefined'?WebGL2RenderingContext:null; if(!C) return null;
+  const B={}; const put=(names,b)=>{ for(const n of names) if(C[n]!==undefined) B[C[n]]=b; };
+  put(['R8','R8I','R8UI','R8_SNORM','ALPHA','LUMINANCE','STENCIL_INDEX8'],1); put(['RG8','RG8I','RG8UI','RG8_SNORM','R16F','R16I','R16UI','LUMINANCE_ALPHA','DEPTH_COMPONENT16','RGB565','RGBA4','RGB5_A1'],2);
+  put(['RGB8','SRGB8','RGB8I','RGB8UI','RGB8_SNORM','RGBA8','SRGB8_ALPHA8','RGBA8I','RGBA8UI','RGBA8_SNORM','RG16F','RG16I','RG16UI','R32F','R32I','R32UI','R11F_G11F_B10F','RGB9_E5','RGB10_A2','RGB10_A2UI','DEPTH_COMPONENT24','DEPTH24_STENCIL8','DEPTH_COMPONENT32F','DEPTH_STENCIL','DEPTH_COMPONENT'],4);
+  put(['RGB16F','RGB16I','RGB16UI','RGBA16F','RGBA16I','RGBA16UI','RG32F','RG32I','RG32UI','DEPTH32F_STENCIL8'],8); put(['RGB32F','RGB32I','RGB32UI','RGBA32F','RGBA32I','RGBA32UI'],16);
+  const N={}; for(const n of ['RGBA8','SRGB8_ALPHA8','RGBA16F','RGBA32F','R8','RG8','R16F','RG16F','R32F','RG32F','RGB8','RGB16F','RGB32F','R11F_G11F_B10F','RGB10_A2','DEPTH_COMPONENT16','DEPTH_COMPONENT24','DEPTH24_STENCIL8','DEPTH_COMPONENT32F','R32UI','RG32UI','RGBA32UI','RGBA8UI','R16UI','RGBA','RGB','LUMINANCE','ALPHA']) if(C[n]!==undefined) N[C[n]]=n;
+  const KIND={}; KIND[C.TEXTURE_2D]='2d'; KIND[C.TEXTURE_3D]='3d'; KIND[C.TEXTURE_2D_ARRAY]='array'; for(let f=0;f<6;f++) KIND[C.TEXTURE_CUBE_MAP_POSITIVE_X+f]='cube'; KIND[C.TEXTURE_CUBE_MAP]='cube';
+  const BIND={}; BIND[C.TEXTURE_2D]=C.TEXTURE_BINDING_2D; BIND[C.TEXTURE_3D]=C.TEXTURE_BINDING_3D; BIND[C.TEXTURE_2D_ARRAY]=C.TEXTURE_BINDING_2D_ARRAY; BIND[C.TEXTURE_CUBE_MAP]=C.TEXTURE_BINDING_CUBE_MAP; for(let f=0;f<6;f++) BIND[C.TEXTURE_CUBE_MAP_POSITIVE_X+f]=C.TEXTURE_BINDING_CUBE_MAP;
+  return {C,B,N,KIND,BIND}; })();
+class TextureManager extends PESystem { static key='textures'; static needs=[];
+  constructor(){ super('assets.textures',{label:'Texture manager: every texture and render buffer on the GPU, counted',file:'assets/pe_textures.js',groups:['Resources']});
+    this.on=true; this.rec=new WeakMap(); this.grp=new Map(); this.total=0; this.alive=0; this.made=0; this.deleted=0; this.collected=0; this.kinds={'2d':0,cube:0,'3d':0,array:0,rb:0}; this.managed=new Set();
+    this.reg=typeof FinalizationRegistry!=='undefined'?new FinalizationRegistry(r=>{ if(r.bytes||r.counted){ this.collected++; this.drop(r); } }):null; this.hook(); }
+  init(R){ this.R=R; Predator.step('assets.textures','texture manager: tracking setting',(dt,t,P)=>{ this.on=P.texTrack!==false; },6);
+    R.commands.on('textures',()=>this.stats(),'textures: every texture and render buffer on the GPU: how many, MB, by kind, the biggest groups'); GE.textures=()=>this.stats(); }
+  bytesOf(internal,type,format){ const X=GE_TXM; let b=X.B[internal]; if(b!==undefined&&internal!==X.C.RGBA&&internal!==X.C.RGB&&internal!==X.C.LUMINANCE&&internal!==X.C.ALPHA&&internal!==X.C.LUMINANCE_ALPHA) return b;
+    const C=X.C, ch=internal===C.RGBA||internal===C.RGB?4:internal===C.LUMINANCE_ALPHA?2:1, per=type===C.FLOAT?4:type===C.HALF_FLOAT?2:type===C.UNSIGNED_SHORT_5_6_5||type===C.UNSIGNED_SHORT_4_4_4_4||type===C.UNSIGNED_SHORT_5_5_5_1?(.5):1; return Math.max(1,ch*per); }
+  /* ---------- the books ---------- */
+  get(obj,kind){ let r=this.rec.get(obj); if(!r){ r={kind,lv:new Map(),bytes:0,w:0,h:0,d:1,fmt:0,mip:false,store:false,label:'',group:'',counted:true}; this.rec.set(obj,r); this.alive++; this.made++; if(this.reg) this.reg.register(obj,r,r); } else if(kind&&r.kind!==kind) r.kind=kind; return r; }
+  groupKey(r){ return r.label||(r.kind+' '+r.w+'x'+r.h+(r.d>1?'x'+r.d:'')+' '+(GE_TXM.N[r.fmt]||('0x'+(r.fmt||0).toString(16)))); }
+  settle(r){ let base=0, sum=0, hasUp=false; for(const [k,b] of r.lv){ sum+=b; if(k.startsWith('0:')) base+=b; else hasUp=true; } const bytes=Math.round(sum+(r.mip&&!r.store&&!hasUp?base/3:0)), g=this.groupKey(r);
+    if(r.group&&this.grp.has(r.group)){ const G=this.grp.get(r.group); G.bytes-=r.bytes; G.n--; if(G.n<=0) this.grp.delete(r.group); }
+    if(r.kind&&this.kinds[r.kind]!==undefined) this.kinds[r.kind]+=bytes-r.bytes; this.total+=bytes-r.bytes; r.bytes=bytes; r.group=g; let G=this.grp.get(g); if(!G) this.grp.set(g,G={bytes:0,n:0}); G.bytes+=bytes; G.n++; }
+  drop(r){ if(!r.counted) return; r.counted=false; this.alive--; if(r.group&&this.grp.has(r.group)){ const G=this.grp.get(r.group); G.bytes-=r.bytes; G.n--; if(G.n<=0) this.grp.delete(r.group); } if(this.kinds[r.kind]!==undefined) this.kinds[r.kind]-=r.bytes; this.total-=r.bytes; r.bytes=0; }
+  bound(ctx,target){ const b=GE_TXM.BIND[target]; return b?ctx.getParameter(b):null; }
+  sized(ctx,target,level,internal,w,h,d,bytes,layerKey){ const t=this.bound(ctx,target); if(!t) return; const X=GE_TXM, r=this.get(t,X.KIND[target]||'2d'); if(level===0){ r.w=w; r.h=h; r.d=d||1; r.fmt=internal; }
+    r.lv.set(level+':'+(layerKey||0),bytes); this.settle(r); }
+  /* ---------- the hooks (on the WebGL2 prototype, so they sit under every wrapper put on the context later, the GL state cache's included) ---------- */
+  hook(){ const X=GE_TXM; if(!X||X.C.prototype.__geTxm) return; const P=X.C.prototype, S=this, C=X.C; P.__geTxm=true; const mine=ctx=>S.on&&typeof gl!=='undefined'&&ctx===gl;
+    const wrap=(name,fn)=>{ const o=P[name]; if(typeof o!=='function') return; P[name]=function(){ const r=o.apply(this,arguments); if(mine(this)) try{ fn(this,arguments); }catch(e){} return r; }; };
+    const dims=s=>s?[s.naturalWidth||s.videoWidth||s.displayWidth||s.width||0,s.naturalHeight||s.videoHeight||s.displayHeight||s.height||0]:[0,0];
+    wrap('texImage2D',(c,a)=>{ let w,h,fmt,type; if(a.length===6){ [w,h]=dims(a[5]); fmt=a[3]; type=a[4]; } else { w=a[3]; h=a[4]; fmt=a[6]; type=a[7]; } const face=a[0]>=C.TEXTURE_CUBE_MAP_POSITIVE_X&&a[0]<=C.TEXTURE_CUBE_MAP_POSITIVE_X+5?a[0]-C.TEXTURE_CUBE_MAP_POSITIVE_X:0;
+      S.sized(c,a[0],a[1],a[2],w,h,1,w*h*S.bytesOf(a[2],type,fmt),face); });
+    wrap('texImage3D',(c,a)=>{ const w=a[3],h=a[4],d=a[5]; S.sized(c,a[0],a[1],a[2],w,h,d,w*h*d*S.bytesOf(a[2],a[8],a[7])); });
+    wrap('texStorage2D',(c,a)=>{ const t=S.bound(c,a[0]); if(!t) return; const r=S.get(t,X.KIND[a[0]]||'2d'), faces=a[0]===C.TEXTURE_CUBE_MAP?6:1, bp=S.bytesOf(a[2]); r.w=a[3]; r.h=a[4]; r.d=1; r.fmt=a[2]; r.store=true; r.lv.clear();
+      for(let l=0,w=a[3],h=a[4];l<a[1];l++,w=Math.max(1,w>>1),h=Math.max(1,h>>1)) r.lv.set(l+':0',w*h*bp*faces); S.settle(r); });
+    wrap('texStorage3D',(c,a)=>{ const t=S.bound(c,a[0]); if(!t) return; const r=S.get(t,X.KIND[a[0]]||'3d'), bp=S.bytesOf(a[2]), arr=a[0]===C.TEXTURE_2D_ARRAY; r.w=a[3]; r.h=a[4]; r.d=a[5]; r.fmt=a[2]; r.store=true; r.lv.clear();
+      for(let l=0,w=a[3],h=a[4],d=a[5];l<a[1];l++,w=Math.max(1,w>>1),h=Math.max(1,h>>1),d=arr?d:Math.max(1,d>>1)) r.lv.set(l+':0',w*h*d*bp); S.settle(r); });
+    const cbytes=v=>typeof v==='number'?v:v&&v.byteLength||0;
+    wrap('compressedTexImage2D',(c,a)=>{ const face=a[0]>=C.TEXTURE_CUBE_MAP_POSITIVE_X&&a[0]<=C.TEXTURE_CUBE_MAP_POSITIVE_X+5?a[0]-C.TEXTURE_CUBE_MAP_POSITIVE_X:0; S.sized(c,a[0],a[1],a[2],a[3],a[4],1,(a.length>8&&a[8]?a[8]:cbytes(a[6])),face); });
+    wrap('compressedTexImage3D',(c,a)=>{ S.sized(c,a[0],a[1],a[2],a[3],a[4],a[5],cbytes(a[7])); });
+    wrap('copyTexImage2D',(c,a)=>{ S.sized(c,a[0],a[1],a[2],a[5],a[6],1,a[5]*a[6]*S.bytesOf(a[2],C.UNSIGNED_BYTE,C.RGBA)); });
+    wrap('generateMipmap',(c,a)=>{ const t=S.bound(c,a[0]); if(!t) return; const r=S.rec.get(t); if(r&&!r.mip){ r.mip=true; S.settle(r); } });
+    wrap('renderbufferStorage',(c,a)=>{ const rb=c.getParameter(C.RENDERBUFFER_BINDING); if(!rb) return; const r=S.get(rb,'rb'); r.w=a[2]; r.h=a[3]; r.fmt=a[1]; r.lv.set('0:0',a[2]*a[3]*S.bytesOf(a[1])); S.settle(r); });
+    wrap('renderbufferStorageMultisample',(c,a)=>{ const rb=c.getParameter(C.RENDERBUFFER_BINDING); if(!rb) return; const r=S.get(rb,'rb'); r.w=a[3]; r.h=a[4]; r.fmt=a[2]; r.lv.set('0:0',a[3]*a[4]*S.bytesOf(a[2])*Math.max(1,a[1])); S.settle(r); });
+    const del=(name)=>{ const o=P[name]; P[name]=function(obj){ if(obj&&mine(this)){ const r=S.rec.get(obj); if(r&&r.counted){ S.deleted++; S.drop(r); if(S.reg) S.reg.unregister(r); } S.managed.delete(obj); } return o.apply(this,arguments); }; };
+    del('deleteTexture'); del('deleteRenderbuffer'); }
+  /* ---------- making and freeing ---------- */
+  create(name,o={}){ const C=GE_TXM.C, T=o.target==='array'?C.TEXTURE_2D_ARRAY:o.target==='3d'?C.TEXTURE_3D:C.TEXTURE_2D, w=o.w||1, h=o.h||1, d=o.depth||1, internal=o.internal||gl.RGBA8, format=o.format||gl.RGBA, type=o.type||gl.UNSIGNED_BYTE;
+    const t=gl.createTexture(); gl.bindTexture(T,t); const flt=o.filter||gl.LINEAR, wrap=o.wrap||gl.CLAMP_TO_EDGE;
+    if(T===C.TEXTURE_2D) gl.texImage2D(T,0,internal,w,h,0,format,type,o.data||null); else gl.texImage3D(T,0,internal,w,h,d,0,format,type,o.data||null);
+    if(o.mips){ gl.generateMipmap(T); gl.texParameteri(T,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); } else gl.texParameteri(T,gl.TEXTURE_MIN_FILTER,flt);
+    gl.texParameteri(T,gl.TEXTURE_MAG_FILTER,flt===gl.NEAREST?gl.NEAREST:gl.LINEAR); gl.texParameteri(T,gl.TEXTURE_WRAP_S,wrap); gl.texParameteri(T,gl.TEXTURE_WRAP_T,wrap); gl.bindTexture(T,null);
+    this.tag(t,name); this.managed.add(t); const S=this, r=this.rec.get(t); return {tex:t,w,h,depth:d,name,arr:T===C.TEXTURE_2D_ARRAY,d3:T===C.TEXTURE_3D,get bytes(){ return r?r.bytes:0; },free(){ S.free(t); }}; }
+  free(t){ const tex=t&&t.tex?t.tex:t; if(tex) gl.deleteTexture(tex); }
+  tag(t,name){ const r=t&&this.rec.get(t); if(!r){ if(t){ const n=this.get(t,'2d'); n.label=name; } return; } if(r.label!==name){ r.label=name; this.settle(r); } }
+  stats(){ const mb=b=>+(b/1048576).toFixed(2), top=[...this.grp.entries()].sort((a,b)=>b[1].bytes-a[1].bytes).slice(0,8).map(([g,v])=>({group:g,n:v.n,mb:mb(v.bytes)}));
+    return {tracking:this.on,alive:this.alive,mb:mb(this.total),byKind:Object.fromEntries(Object.entries(this.kinds).map(([k,v])=>[k,mb(v)])),made:this.made,deleted:this.deleted,collected:this.collected,managed:this.managed.size,biggest:top}; }
+  line(){ const s=this.stats(), k=s.byKind; return `textures (texture manager): ${s.alive} alive · ${s.mb} MB (2D ${k['2d']}, arrays ${k.array}, 3D ${k['3d']}, cube ${k.cube}, render buffers ${k.rb}) · made ${s.made}, deleted ${s.deleted}, collected ${s.collected} · managed ${s.managed} · biggest: ${s.biggest.slice(0,4).map(b=>b.group+(b.n>1?' x'+b.n:'')+' '+b.mb+' MB').join(', ')}${s.tracking?'':' · tracking OFF'}`; }
+}
+GameEngine.schema.Resources=Object.assign(GameEngine.schema.Resources||{},{ texTrack:{v:true,label:'Texture tracking: count every texture and render buffer on the GPU (Report line "textures")'} });
+
+/* =====================================================================
+   Predator Engine · render-target manager (assets/pe_targets.js): class RenderTargetManager (RTMgr). Off-screen pictures (framebuffer + texture), pooled.
+   Tracking: every render target the page makes with fbo() (or dfbo(), which makes two) is counted from the moment this file loads: how many are alive and
+   their memory, and each one's texture is labelled "render targets" in the texture manager. dispose() takes it off the books.
+   Pool: RTMgr.get(w,h,opts) gives a target of that size and format (opts as fbo(): fmt, filter). Its dispose() hands it back to the pool instead of
+   deleting it, and the next get() of the same size and format, from any pass, takes it again, cleared to zero (as a new one is), instead of making a
+   new one. Targets nobody has asked for again within the idle time are deleted, oldest first, and the pool never holds more than its memory cap. This saves
+   the delete-and-make each time the scene's size changes (dynamic resolution, a resized window, the render scale): going back to a size reuses its targets.
+   Moved onto it (one call each, low risk: each remakes its target when the size changes): the emissive layer, the deferred light layer, SSAO's two
+   targets and its audit copy, TAA's three, the waterfall lens. geRT(w,h,o) is the call: the pool when the manager is on, plain fbo() otherwise.
+     RTMgr.get(w,h,opts) / release(t)   take and give back      RTMgr.stats() / line()   alive, MB, pooled, reused; GE.targets()
+   Settings Resources: render-target pool (on; off = every get makes a new one and dispose deletes it, as before), idle seconds, pool cap (MB).
+   ===================================================================== */
+function geRT(w,h,o){ return typeof RTMgr!=='undefined'&&RTMgr.pool?RTMgr.get(w,h,o):fbo(w,h,o); }
+class RenderTargetManager extends PESystem { static key='targets'; static needs=[];
+  constructor(){ super('assets.targets',{label:'Render-target manager: every fbo counted, a pool reused across passes by size and format',file:'assets/pe_targets.js',groups:['Resources']});
+    this.pool=true; this.idle=10; this.capMB=96; this.free=new Map(); this.live=0; this.bytes=0; this.made=0; this.disposed=0; this.collected=0; this.inUse=0; this.pooledN=0; this.pooledB=0; this.reused=0; this.poolMade=0; this.trimmed=0; this.tAcc=0;
+    this.reg=typeof FinalizationRegistry!=='undefined'?new FinalizationRegistry(r=>{ if(!r.gone){ r.gone=true; this.live--; this.bytes-=r.b; this.collected++; } }):null; this.hook(); }
+  init(R){ this.R=R; Predator.step('assets.targets','render-target pool: settings, idle targets deleted',(dt,t,P)=>this.step(dt,P),7);
+    R.commands.on('targets',()=>this.stats(),'targets: render targets alive, their memory, the pool (held, reused, trimmed)'); GE.targets=()=>this.stats(); }
+  /* the format fbo() really uses (32-bit float falls back to 16 where it cannot be smoothed) */
+  fmtOf(o={}){ let f=o.fmt||(typeof HALF!=='undefined'?HALF:{internal:gl.RGBA16F,type:gl.HALF_FLOAT}); const filter=o.filter??gl.LINEAR; if(f.type===gl.FLOAT&&filter!==gl.NEAREST&&typeof EXT_TFL!=='undefined'&&!EXT_TFL&&typeof HALF!=='undefined') f=HALF; return {f,filter}; }
+  sizeOf(w,h,o){ const {f}=this.fmtOf(o); return w*h*(typeof TexMgr!=='undefined'?TexMgr.bytesOf(f.internal,f.type,gl.RGBA):8); }
+  hook(){ if(typeof fbo!=='function'||fbo.__geRT) return; const f0=fbo, S=this;
+    const w=function(W,H,o){ const t=f0(W,H,o); try{ S.seen(t,W,H,o); }catch(e){} return t; }; w.__geRT=true; fbo=w; }   /* the page's one fbo(): every caller goes through it at call time */
+  seen(t,w,h,o){ const r={b:this.sizeOf(w,h,o),gone:false}; t.__rt=r; this.live++; this.made++; this.bytes+=r.b; if(this.reg) this.reg.register(t,r,r);
+    if(typeof TexMgr!=='undefined') TexMgr.tag(t.tex,'render targets'); const d=t.dispose, S=this;
+    t.dispose=function(){ if(!r.gone){ r.gone=true; S.live--; S.bytes-=r.b; S.disposed++; if(S.reg) S.reg.unregister(r); } return d.apply(this,arguments); }; }
+  key(w,h,o){ const {f,filter}=this.fmtOf(o); return w+'x'+h+'|'+f.internal+'|'+f.type+'|'+filter; }
+  get(w,h,o={}){ if(!this.pool) return fbo(w,h,o); const k=this.key(w,h,o), L=this.free.get(k);
+    if(L&&L.length){ const e=L.pop(); this.pooledN--; this.pooledB-=e.t.__rt.b; this.inUse++; this.reused++; e.t.__pooled=false;
+      gl.bindFramebuffer(gl.FRAMEBUFFER,e.t.fb); gl.viewport(0,0,w,h); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); return e.t; }   /* as fbo() leaves a new one: bound, cleared */
+    const t=fbo(w,h,o), kill=t.dispose, S=this; t.__kill=kill; t.__key=k; t.__pooled=false; this.inUse++; this.poolMade++;
+    t.dispose=function(){ S.release(t); }; return t; }
+  release(t){ if(!t||t.__pooled) return; this.inUse--; if(!this.pool){ t.__kill.call(t); return; } t.__pooled=true; let L=this.free.get(t.__key); if(!L) this.free.set(t.__key,L=[]); L.push({t,at:performance.now()}); this.pooledN++; this.pooledB+=t.__rt.b; this.trim(false); }
+  trim(all){ const now=performance.now(), idle=this.idle*1000, cap=this.capMB*1048576; const ents=[]; for(const [k,L] of this.free) for(const e of L) ents.push({k,e}); ents.sort((a,b)=>a.e.at-b.e.at);
+    let b=this.pooledB; for(const {k,e} of ents){ if(!all&&now-e.at<idle&&b<=cap) continue; const L=this.free.get(k), i=L.indexOf(e); if(i>=0) L.splice(i,1); if(!L.length) this.free.delete(k); this.pooledN--; this.pooledB-=e.t.__rt.b; b=this.pooledB; e.t.__kill.call(e.t); this.trimmed++; } }
+  step(dt,P){ const on=P.rtPool!==false; this.idle=P.rtIdle??10; this.capMB=P.rtPoolMB??96; if(!on&&this.pool){ this.pool=false; this.trim(true); } else if(on) this.pool=true; this.tAcc+=dt; if(this.tAcc>1){ this.tAcc=0; if(this.pooledN) this.trim(false); } }
+  stats(){ const mb=b=>+(b/1048576).toFixed(2); return {pool:this.pool,alive:this.live,mb:mb(this.bytes),made:this.made,disposed:this.disposed,collected:this.collected,fromPool:{inUse:this.inUse,held:this.pooledN,heldMB:mb(this.pooledB),reused:this.reused,made:this.poolMade,trimmed:this.trimmed,keys:[...this.free.keys()]}}; }
+  line(){ const s=this.stats(), p=s.fromPool; return `render targets (render-target manager): ${s.alive} alive · ${s.mb} MB · made ${s.made}, disposed ${s.disposed}, collected ${s.collected} · pool ${s.pool?'on':'OFF'}: ${p.inUse} in use, ${p.held} held (${p.heldMB} MB), ${p.reused} reused, ${p.trimmed} trimmed`; }
+}
+GameEngine.schema.Resources=Object.assign(GameEngine.schema.Resources||{},{ rtPool:{v:true,label:'Render-target pool: targets given back are reused by the next pass that asks for the same size and format (off: made and deleted each time, as before)'},
+  rtIdle:[10,1,120,1,'Render-target pool: delete a held target after (s)'], rtPoolMB:[96,0,1024,8,'Render-target pool: most memory held (MB)'] });
+
+/* =====================================================================
+   Predator Engine · shader manager (assets/pe_shader_mgr.js): class ShaderManager (ShaderMgr). The engine's shader programs, in one place, with their cost.
+   It wraps what is already there, unchanged: geProgram (a program and its feature copies, core/core_shaders.js) and geUse (which compiles a copy the first
+   time a flag set needs it). From the moment this file loads it times every compile and link that goes through the page's program() (the engine's base
+   programs, their feature copies, the effect library's programs) and keeps a list of every geProgram, so it can say how many programs and copies exist,
+   what compiling them cost and which was slowest. The pre-warm system's copies (compiled in parallel, off the frame) are counted from its own numbers.
+     ShaderMgr.get(name,fs,vs)   a named program, made once and shared (geProgram underneath)     ShaderMgr.use(P,uniforms)   geUse
+     ShaderMgr.list()            every program: tag, copies (flag sets), compile ms               ShaderMgr.stats() / line()  GE.shaders()
+   ===================================================================== */
+class ShaderManager extends PESystem { static key='shaders'; static needs=[];
+  constructor(){ super('assets.shaders',{label:'Shader manager: programs, feature copies and compile time',file:'assets/pe_shader_mgr.js',groups:['Resources']});
+    this.progs=[]; this.named=new Map(); this.compiles=0; this.compMs=0; this.baseMs=0; this.slow={ms:0,what:''}; this.failed=0; this.hook(); }
+  init(R){ this.R=R; R.commands.on('shaders',a=>a==='list'?this.list():this.stats(),'shaders [list]: programs, feature copies, compile time, the slowest'); GE.shaders=a=>a==='list'?this.list():this.stats(); }
+  hook(){ const S=this;
+    if(typeof program==='function'&&!program.__geSM){ const p0=program; const w=function(fs,vs){ const t0=performance.now(); try{ return vs===undefined?p0(fs):p0(fs,vs); }catch(e){ S.failed++; throw e; } finally{ const d=performance.now()-t0; S.compiles++; S.compMs+=d; if(d>S.slow.ms){ const m=/\/\*\s*([^*]{4,60})/.exec(fs||''); S.slow={ms:d,what:m?m[1].trim():String(fs||'').length+' chars'}; } } }; w.__geSM=true; program=w; }
+    if(typeof geProgram==='function'&&!geProgram.__geSM){ const g0=geProgram; const w=function(fs,vs){ const t0=performance.now(), P=g0(fs,vs); P._ms=performance.now()-t0; S.baseMs+=P._ms; S.progs.push(P); return P; }; w.__geSM=true; geProgram=w; } }
+  get(name,fs,vs){ let P=this.named.get(name); if(!P){ P=geProgram(fs,vs); P._name=name; this.named.set(name,P); } return P; }
+  use(P,u){ return geUse(P,u); }
+  copies(P){ if(!P.cache) return 0; let n=0; for(const k in P.cache) if(k!==''&&P.cache[k]!==P.cache['']) n++; return n; }
+  list(){ return this.progs.map(P=>({name:P._name||P._tag||'',copies:Object.keys(P.cache||{}).filter(k=>k).map(k=>k||'base'),ms:+(P._ms||0).toFixed(1),flags:P._fl?[...P._fl]:null})); }
+  stats(){ let copies=0, flagged=0; for(const P of this.progs){ copies+=this.copies(P); if(P._fl&&P._fl.size) flagged++; } const W=typeof Prewarm!=='undefined'?Prewarm:null;
+    return {programs:this.progs.length,copies,withFlags:flagged,named:this.named.size,compiles:this.compiles,compileMs:+this.compMs.toFixed(1),baseMs:+this.baseMs.toFixed(1),slowest:{ms:+this.slow.ms.toFixed(1),what:this.slow.what},failed:this.failed,prewarmed:W?W.done:0,prewarmQueued:W?W.q.length:0,flags:typeof GE_VF!=='undefined'?GE_VF:''}; }
+  line(){ const s=this.stats(); return `shaders (shader manager): ${s.programs} engine programs · ${s.copies} feature copies · ${s.compiles} compiles in ${s.compileMs} ms (base programs ${s.baseMs} ms) · slowest ${s.slowest.ms} ms (${s.slowest.what}) · pre-warmed ${s.prewarmed}${s.prewarmQueued?' ('+s.prewarmQueued+' queued)':''}${s.failed?' · '+s.failed+' FAILED':''} · flags ${s.flags||'none'}`; }
+}
+
+/* =====================================================================
+   Predator Engine · material manager (assets/pe_material_mgr.js): class MaterialManager (MatMgr). Named materials: a colour, surface numbers, textures and an
+   emissive spec, defined once and used by name.
+   A material: {color:[r,g,b] (linear), rough, metal, mirror, textures:{albedo, normal, ...} (a texture-manager handle or a WebGL texture), params:{...} (any
+   numbers a shader wants), emissive: the emissive materials' spec (EmMat.spec: '#ff6020' | [r,g,b] | {color, strength, map, scale, pulse, image})}.
+   Where it is used now (each where it is simple, the look unchanged until a material is changed):
+     rocks    every rock type is a material 'rock.<type>' made from the rock table's colours (GE_ROCK_COL); the rocks (rocks/ge_rocks.js) and the streamed
+              rocks (terrain/stream_render.js) read their colour from it, so MatMgr.set('rock.boulder',{color:[...]}) recolours the boulders
+     objects  GE.addObject({..., material:'gold'}) takes colour and mirror from the named material (a number still means a ground layer, as before)
+     the animation test model is drawn with material 'anim.test'
+   Built in: anim.model (plain white, for models with their own colours), gold, steel, chrome, rubber, plastic.red, lava.glow, crystal.glow (and the rock types).
+     MatMgr.define(name,mat) / set(name,changes) / get(name) / list()   MatMgr.rgb(name,fallback)   MatMgr.uniforms(name) -> {uMatC, uMatP, uEmC, uEmM}
+     MatMgr.apply(objectOptions)   resolves a material name in GE.addObject's options     MatMgr.stats() / line()   GE.materials()
+   ===================================================================== */
+class MaterialManager extends PESystem { static key='matMgr'; static needs=[];
+  constructor(){ super('assets.materials',{label:'Material manager: named materials (colour, surface, textures, emissive)',file:'assets/pe_material_mgr.js',groups:['Resources']});
+    this.mats=new Map(); this.reads=0; this.changed=0; this.users={};
+    const D=(n,m)=>this.define(n,m,true);
+    D('gold',{color:[1,.71,.29],rough:.25,metal:1,mirror:.6}); D('steel',{color:[.56,.57,.58],rough:.35,metal:1,mirror:.35}); D('chrome',{color:[.55,.55,.55],rough:.05,metal:1,mirror:.9});
+    D('rubber',{color:[.03,.03,.03],rough:.9,metal:0,mirror:0}); D('plastic.red',{color:[.6,.05,.04],rough:.4,metal:0,mirror:.05});
+    D('lava.glow',{color:[.08,.06,.05],rough:.8,emissive:{color:[1,.32,.06],strength:3,map:'lava',scale:.9,pulse:.3}}); D('crystal.glow',{color:[.16,.2,.26],rough:.2,emissive:{color:[.35,.8,1],strength:2.5,map:'crystal',scale:1.2,pulse:.25}});
+    D('anim.model',{color:[1,1,1],rough:.5,metal:0,mirror:0}); D('anim.test',{color:[.75,.42,.12],rough:.5,metal:0,mirror:0,params:{stripe:.5}}); }
+  init(R){ this.R=R; this.rocks();
+    R.commands.on('materials',a=>a?this.get(a):this.stats(),'materials [name]: the named materials, or one of them'); GE.materials=a=>a?this.get(a):this.list(); }
+  /* the rock types, from the rock table (the same numbers: nothing changes until a rock material is set) */
+  rocks(){ if(typeof GE_ROCK_COL==='undefined') return; for(const k in GE_ROCK_COL) if(!this.mats.has('rock.'+k)) this.define('rock.'+k,{color:GE_ROCK_COL[k].slice(),rough:.8,metal:0},true); }
+  define(name,m={},builtin){ const o={name,color:[.5,.5,.5],rough:.6,metal:0,mirror:0,textures:{},params:{},emissive:null,...m,builtin:!!builtin,ver:0}; this.mats.set(name,o); if(!builtin) this.touch(name); return o; }
+  set(name,ch={}){ let o=this.mats.get(name); if(!o) o=this.define(name,{}); Object.assign(o,ch); o.ver++; this.changed++; this.touch(name); return this.get(name); }
+  touch(name){ if(name.startsWith('rock.')&&typeof Rocks!=='undefined'){ Rocks.sig=''; } if(typeof GameEngine!=='undefined') GameEngine.obSig=null; }
+  get(name){ const o=this.mats.get(name); if(!o) return null; const {textures,...rest}=o; return {...rest,textures:Object.keys(textures)}; }
+  has(name){ return this.mats.has(name); }
+  list(){ return [...this.mats.values()].map(o=>({name:o.name,color:o.color.map(v=>+v.toFixed(3)),rough:o.rough,metal:o.metal,emissive:!!o.emissive,builtin:o.builtin})); }
+  /* a colour by name, or the fallback when there is no such material (callers keep their old value as the fallback) */
+  rgb(name,fb){ this.reads++; const o=this.mats.get(name); return o?o.color:fb; }
+  use(who){ this.users[who]=(this.users[who]||0)+1; }
+  emissive(name){ const o=this.mats.get(name); return o&&o.emissive&&typeof EmMat!=='undefined'?EmMat.spec(o.emissive):null; }
+  uniforms(name){ const o=this.mats.get(name)||{color:[.5,.5,.5],rough:.6,metal:0,mirror:0}; const e=this.emissive(name), u={uMatC:[o.color[0],o.color[1],o.color[2],1],uMatP:[o.rough,o.metal,o.mirror||0,0]};
+    if(e){ const c=e.color||[0,0,0], s=e.strength??1; u.uEmC=[c[0],c[1],c[2],s]; u.uEmM=[GE_EM_MAPS?Math.max(0,GE_EM_MAPS.indexOf(e.map||'flat')):0,e.scale??1,e.pulse??0,performance.now()/1000]; } else { u.uEmC=[0,0,0,0]; u.uEmM=[0,1,0,0]; }
+    for(const k in o.textures||{}){ const t=o.textures[k]; if(t) u['uMat_'+k]={tex:t.tex||t}; } return u; }
+  /* GE.addObject options with material:'name' -> colour and mirror from the material (a number is a ground layer, untouched) */
+  apply(op){ if(!op||typeof op.material!=='string') return op; const o=this.mats.get(op.material); if(!o) return {...op,material:undefined}; this.use('objects');
+    return {...op,color:op.color||o.color.slice(),mirror:op.mirror??o.mirror,material:undefined,materialName:o.name}; }
+  stats(){ let user=0, rock=0, em=0; for(const o of this.mats.values()){ if(!o.builtin) user++; if(o.name.startsWith('rock.')) rock++; if(o.emissive) em++; } return {materials:this.mats.size,defined:user,rockTypes:rock,emissive:em,colourReads:this.reads,changes:this.changed,users:this.users}; }
+  line(){ const s=this.stats(); return `materials (material manager): ${s.materials} named (${s.rockTypes} rock types, ${s.emissive} emissive, ${s.defined} defined at run time) · ${s.colourReads} colour reads · ${s.changes} changes · used by ${['rocks',...Object.keys(s.users).filter(k=>k!=='rocks')].join(', ')}`; }
+}
+
+/* =====================================================================
+   Predator Engine · model animation (models/pe_anim.js): class AnimSystem (Anims). Plays a glTF model's animation clips: node animation and skinning.
+   It reads what the model system's one glTF reader (Models.glb) gives and adds playback:
+     rig        Anims.rig(model)    the node tree with each node's rest translation, rotation and scale (or matrix), the skins (joints and inverse bind
+                                    matrices) and the clips: each channel is a node, a path (translation, rotation, scale, weights), a sampler (key times and
+                                    values) and its interpolation: LINEAR (rotations slerped), STEP or CUBICSPLINE (Hermite, with the in and out tangents)
+     mixer      Anims.mixer(rig)    a player for one model: play(name, fade) starts a clip and crossfades from whatever was playing (fade in seconds),
+                                    stop(fade), speed(x), and per action loop on/off and its own speed. Clips are mixed by weight: translations and scales
+                                    added by weight, rotations blended in one hemisphere and normalised; where the weights add up to less than one the rest
+                                    pose makes up the difference. Each frame: node world matrices, then each skin's joint matrices (world x inverse bind).
+                                    on(fn) is told when a clip that does not loop ends. A state machine drives it later with play(name, fade) alone.
+     skinning   GE_SKIN_GLSL        the vertex-shader part: geBone(i) reads joint i from a bone texture (RGBA32F, four texels per joint, texelFetch) or, with
+                                    the setting Animation: skinning = Uniform array, from a mat4 array (up to 32 joints; more falls back to the texture);
+                                    geSkinMat(joints, weights) is the weighted sum of four
+     drawing    Anims.drawable(model)   one vertex array per primitive (position, normal, colour, joints, weights) for any glTF, drawn skinned or by its
+                                    node's matrix with the engine's sun, shadows, spot light, sky light, fog, cel look and deferred layers (Anims.draw)
+   Every mixer is updated once a frame in one step (setting Animation: playback speed; 0 pauses all). Report line: rigs, mixers, what plays, joints.
+     Anims.add(name,mixer) / get(name)   mixers by name (GE.anim(name) gives one: GE.anim('test').play('Bounce',.4))
+   ===================================================================== */
+const GE_SKIN_GLSL=`
+  uniform highp sampler2D uBones;
+  #ifdef ANIM_SKIN_U
+  uniform mat4 uBoneU[32];
+  mat4 geBone(int i){ return uBoneU[i]; }
+  #else
+  mat4 geBone(int i){ int x=i*4; return mat4(texelFetch(uBones,ivec2(x,0),0),texelFetch(uBones,ivec2(x+1,0),0),texelFetch(uBones,ivec2(x+2,0),0),texelFetch(uBones,ivec2(x+3,0),0)); }
+  #endif
+  mat4 geSkinMat(vec4 j, vec4 w){ w/=max(w.x+w.y+w.z+w.w,1e-5); return w.x*geBone(int(j.x+.5))+w.y*geBone(int(j.y+.5))+w.z*geBone(int(j.z+.5))+w.w*geBone(int(j.w+.5)); }`;
+const GE_ANIM_VS=`#version 300 es
+  precision highp float; precision highp int; precision highp sampler2D;
+  layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec4 aC; layout(location=3) in vec4 aJ; layout(location=4) in vec4 aW;
+  uniform mat4 uVP, uM, uNode; uniform int uSkinned; ${GE_SKIN_GLSL} ${GE_BEND}
+  out vec3 vP, vN; out vec4 vC;
+  void main(){ mat4 S=uSkinned==1?geSkinMat(aJ,aW):uNode; vec4 w=uM*(S*vec4(aP,1.)); vP=w.xyz; vN=mat3(uM)*(mat3(S)*aN); vC=aC; gl_Position=uVP*vec4(geBend(vP),1.); }`;
+const GE_ANIM_FS=()=>GE_HEAD+`in vec3 vP; in vec3 vN; in vec4 vC; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_CEL} uniform vec4 uMatC, uMatP, uBase; uniform float uHasC, uStripe;
+  void main(){ vec3 n=length(vN)>.01?normalize(vN):normalize(cross(dFdx(vP),dFdy(vP))); if(dot(n,uEye-vP)<0.) n=-n; vec3 alb=uMatC.rgb*uBase.rgb*(uHasC>.5?vC.rgb:vec3(1.));
+    if(uStripe>0.) alb*=.8+.2*step(.5,fract(vP.y*2.));   /* the test model's stripes show the bending */
+    float rough=uMatP.x, spec=mix(.5,.03,rough), pw=mix(120.,8.,rough);
+    float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist, H=normalize(uSunL-V); int ci; float sh=geShadow(vP,n,ci), nl=max(dot(n,uSunL),0.);
+    vec3 c=alb*(uSunC*nl*sh+geSpot(vP,n)+mix(uAmbG,uAmbS,n.y*.5+.5))+uSunC*pow(max(dot(n,H),0.),pw)*spec*nl*sh; geGB(n,alb);
+    if(uAnime>0.){ vec3 W=geCelWhite(uSunC,uAmbS,uSunL); c=mix(c,geCelBands(c,max(W.r,max(W.g,W.b)),5.),uAnime); }
+    o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`;
+const GE_M4I=()=>new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
+/* column-major 4x4 helpers on flat arrays with offsets (no allocation per frame) */
+function geM4TRS(t,r,s,o,O){ const x=r[0],y=r[1],z=r[2],w=r[3], x2=x+x,y2=y+y,z2=z+z, xx=x*x2,xy=x*y2,xz=x*z2,yy=y*y2,yz=y*z2,zz=z*z2,wx=w*x2,wy=w*y2,wz=w*z2, sx=s[0],sy=s[1],sz=s[2];
+  o[O]=(1-(yy+zz))*sx; o[O+1]=(xy+wz)*sx; o[O+2]=(xz-wy)*sx; o[O+3]=0; o[O+4]=(xy-wz)*sy; o[O+5]=(1-(xx+zz))*sy; o[O+6]=(yz+wx)*sy; o[O+7]=0; o[O+8]=(xz+wy)*sz; o[O+9]=(yz-wx)*sz; o[O+10]=(1-(xx+yy))*sz; o[O+11]=0; o[O+12]=t[0]; o[O+13]=t[1]; o[O+14]=t[2]; o[O+15]=1; }
+function geM4Mul(a,A,b,B,o,O){ for(let c=0;c<4;c++){ const b0=b[B+c*4],b1=b[B+c*4+1],b2=b[B+c*4+2],b3=b[B+c*4+3]; for(let r=0;r<4;r++) o[O+c*4+r]=a[A+r]*b0+a[A+4+r]*b1+a[A+8+r]*b2+a[A+12+r]*b3; } }
+class AnimSystem extends PESystem { static key='anim'; static needs=['models'];
+  constructor(){ super('models.anim',{label:'Model animation: glTF clips, mixer, skinning',file:'models/pe_anim.js',groups:['Resources']}); this.rigs=0; this.named=new Map(); this.list=[]; this.sampleMs=0; this.uploads=0; this.mode='Bone texture'; this.prog={}; this.failed=''; this.frameN=-1; this.speed=1; }
+  init(R){ this.R=R; this.G=R.engine; const S=this;
+    if(typeof GE_EVENTS!=='undefined') for(const e of ['anim.end']) if(!GE_EVENTS.includes(e)) GE_EVENTS.push(e);
+    Predator.step('models.anim','animation: every mixer advanced, poses and joint matrices made',(dt,t,P)=>{ this.mode=P.animSkin==='Uniform array'?'Uniform array':'Bone texture'; this.speed=P.animSpeed??1;
+      const t0=performance.now(); for(const m of this.list) if(m.live) m.update(dt*this.speed); this.sampleMs=performance.now()-t0; },115);
+    R.commands.on('anim',a=>this.cmd(a),'anim [name] [play <clip> [fade]|stop [fade]|speed <x>|clips]: the animation mixers; with no name, every mixer');
+    GE.anim=n=>n?this.get(n):this.report(); }
+  cmd(a){ const w=String(a||'').trim().split(/\s+/).filter(Boolean); if(!w.length) return this.report(); const m=this.get(w[0]); if(!m) return 'no mixer '+w[0]+' (mixers: '+[...this.named.keys()].join(', ')+')';
+    if(w[1]==='play') return m.play(w[2],+(w[3]??.3)); if(w[1]==='stop') return m.stop(+(w[2]??.3)); if(w[1]==='speed'){ m.rate=+w[2]||1; return m.state(); } if(w[1]==='clips') return m.rig.clips.map(c=>c.name+' '+c.duration.toFixed(2)+' s'); return m.state(); }
+  /* ---------- the rig ---------- */
+  rig(M){ const J=M.json, N=(J.nodes||[]).length, nodes=(J.nodes||[]).map((n,i)=>({name:n.name||('node '+i),t:n.translation||[0,0,0],r:n.rotation||[0,0,0,1],s:n.scale||[1,1,1],m:n.matrix||null,children:n.children||[],mesh:n.mesh,skin:n.skin,parent:M.parent[i]??-1}));
+    const order=[], seen=new Uint8Array(N); const visit=i=>{ if(seen[i]) return; seen[i]=1; order.push(i); for(const c of nodes[i].children) visit(c); }; for(let i=0;i<N;i++) if(nodes[i].parent<0) visit(i); for(let i=0;i<N;i++) visit(i);
+    const skins=(J.skins||[]).map(s=>{ const n=s.joints.length; let ibm; if(s.inverseBindMatrices!==undefined) ibm=Float32Array.from(M.acc(s.inverseBindMatrices).data); else { ibm=new Float32Array(16*n); for(let k=0;k<n;k++) ibm.set(GE_M4I(),k*16); } return {joints:s.joints,ibm,name:s.name||''}; });
+    const norm=(a)=>{ if(!a.norm||a.data instanceof Float32Array) return Float32Array.from(a.data); const d=a.data, f=new Float32Array(d.length), m=d instanceof Int8Array?127:d instanceof Uint8Array?255:d instanceof Int16Array?32767:65535; for(let i=0;i<d.length;i++) f[i]=Math.max(d[i]/m,-1); return f; };
+    const clips=(J.animations||[]).map((a,i)=>{ let dur=0; const ch=[]; for(const c of a.channels||[]){ const tg=c.target||{}; if(tg.node===undefined) continue; const s=a.samplers[c.sampler], times=Float32Array.from(M.acc(s.input).data), vals=norm(M.acc(s.output)), interp=s.interpolation||'LINEAR';
+        const nc=tg.path==='rotation'?4:tg.path==='weights'?Math.max(1,Math.round(vals.length/times.length/(interp==='CUBICSPLINE'?3:1))):3; dur=Math.max(dur,times[times.length-1]||0); ch.push({node:tg.node,path:tg.path,interp,times,vals,nc,k:0}); }
+      return {name:a.name||('clip '+i),duration:dur||1e-3,channels:ch}; });
+    this.rigs++; return {nodes,order,skins,clips,N,model:M}; }
+  /* one channel at time t into out[0..nc) */
+  sample(c,t,out){ const T=c.times, n=T.length, nc=c.nc, V=c.vals, cub=c.interp==='CUBICSPLINE', st=cub?nc*3:nc, vo=cub?nc:0;
+    if(n===1||t<=T[0]){ for(let i=0;i<nc;i++) out[i]=V[vo+i]; return; } if(t>=T[n-1]){ for(let i=0;i<nc;i++) out[i]=V[(n-1)*st+vo+i]; return; }
+    let k=c.k; if(k>=n-1||T[k]>t) k=0; while(k<n-2&&T[k+1]<=t) k++; c.k=k; const t0=T[k], t1=T[k+1], d=t1-t0, u=d>0?(t-t0)/d:0;
+    if(c.interp==='STEP'){ for(let i=0;i<nc;i++) out[i]=V[k*st+i]; return; }
+    if(cub){ const u2=u*u, u3=u2*u, h00=2*u3-3*u2+1, h10=u3-2*u2+u, h01=-2*u3+3*u2, h11=u3-u2, a=k*st, b=(k+1)*st;
+      for(let i=0;i<nc;i++) out[i]=h00*V[a+nc+i]+h10*d*V[a+2*nc+i]+h01*V[b+nc+i]+h11*d*V[b+i];
+      if(c.path==='rotation'){ const l=Math.hypot(out[0],out[1],out[2],out[3])||1; for(let i=0;i<4;i++) out[i]/=l; } return; }
+    const a=k*nc, b=(k+1)*nc;
+    if(c.path==='rotation'){ let ax=V[a],ay=V[a+1],az=V[a+2],aw=V[a+3], bx=V[b],by=V[b+1],bz=V[b+2],bw=V[b+3], dot=ax*bx+ay*by+az*bz+aw*bw; if(dot<0){ dot=-dot; bx=-bx; by=-by; bz=-bz; bw=-bw; }
+      let s0, s1; if(dot>.9995){ s0=1-u; s1=u; } else { const th=Math.acos(dot), sn=Math.sin(th); s0=Math.sin((1-u)*th)/sn; s1=Math.sin(u*th)/sn; }
+      out[0]=s0*ax+s1*bx; out[1]=s0*ay+s1*by; out[2]=s0*az+s1*bz; out[3]=s0*aw+s1*bw; const l=Math.hypot(out[0],out[1],out[2],out[3])||1; for(let i=0;i<4;i++) out[i]/=l; return; }
+    for(let i=0;i<nc;i++) out[i]=V[a+i]+(V[b+i]-V[a+i])*u; }
+  /* ---------- the mixer ---------- */
+  mixer(rig,name){ const S=this, N=rig.N, m={rig,name:name||'mixer '+(this.list.length+1),actions:[],rate:1,live:true,time:0,ends:[],
+      T:new Float32Array(N*3),Rq:new Float32Array(N*4),Sc:new Float32Array(N*3),W:new Float32Array(N*3),world:new Float32Array(N*16),local:new Float32Array(N*16),
+      joints:rig.skins.map(s=>new Float32Array(s.joints.length*16)),boneTex:rig.skins.map(()=>null),dirty:true,tmp:new Float32Array(64),last:'',
+      clip(n){ return typeof n==='number'?rig.clips[n]:rig.clips.find(c=>c.name===n)||rig.clips.find(c=>c.name.toLowerCase()===String(n).toLowerCase()); },
+      play(n,o){ const opt=typeof o==='number'?{fade:o}:(o||{}), c=this.clip(n); if(!c) return 'no clip '+n+' (clips: '+rig.clips.map(x=>x.name).join(', ')+')'; const fade=Math.max(0,opt.fade??.3);
+        let a=this.actions.find(x=>x.clip===c); const any=this.actions.some(x=>x.weight>0&&x!==a);
+        for(const x of this.actions) if(x!==a){ x.target=0; x.rateW=fade>0?1/fade:1e9; }
+        if(!a){ a={clip:c,time:opt.from||0,speed:opt.speed??1,loop:opt.loop??true,weight:any&&fade>0?0:1,target:1,rateW:fade>0?1/fade:1e9,done:false}; this.actions.push(a); }
+        else { a.target=1; a.rateW=fade>0?1/fade:1e9; if(opt.restart||a.done){ a.time=0; a.done=false; } if(opt.speed!==undefined) a.speed=opt.speed; if(opt.loop!==undefined) a.loop=opt.loop; }
+        this.last=c.name; if(S.R&&S.R.engine.events) S.R.engine.events.emit('state.change',{machine:'anim:'+this.name,from:this.prev||null,to:c.name}); this.prev=c.name; return this.state(); },
+      crossfade(n,fade){ return this.play(n,{fade}); },
+      stop(fade){ for(const x of this.actions){ x.target=0; x.rateW=fade>0?1/fade:1e9; } return this.state(); },
+      speed(x){ this.rate=x; return this.state(); },
+      on(fn){ this.ends.push(fn); return this; },
+      update(dt){ const d=dt*this.rate; this.time+=d;
+        for(const a of this.actions){ if(!a.done){ a.time+=d*a.speed; const D=a.clip.duration; if(a.loop){ a.time%=D; if(a.time<0) a.time+=D; } else if(a.time>=D||a.time<0){ a.time=Math.max(0,Math.min(D,a.time)); a.done=true; for(const f of this.ends) try{ f(a.clip.name,this); }catch(e){} if(S.R&&S.R.engine.events) S.R.engine.events.emit('anim.end',{mixer:this.name,clip:a.clip.name}); } }
+          const s=a.rateW*Math.abs(dt); a.weight=a.target>a.weight?Math.min(a.target,a.weight+s):Math.max(a.target,a.weight-s); }
+        this.actions=this.actions.filter(a=>a.weight>0||a.target>0); this.pose(); },
+      /* the mixed pose: every playing action's channels by weight, the rest pose for what is left */
+      pose(){ const nd=rig.nodes, T=this.T, Rq=this.Rq, Sc=this.Sc, W=this.W, o=this.tmp; T.fill(0); Rq.fill(0); Sc.fill(0); W.fill(0);
+        for(const a of this.actions){ const w=a.weight; if(w<=0) continue; for(const c of a.clip.channels){ const i=c.node; if(i>=N) continue; S.sample(c,a.time,o);
+            if(c.path==='translation'){ T[i*3]+=o[0]*w; T[i*3+1]+=o[1]*w; T[i*3+2]+=o[2]*w; W[i*3]+=w; }
+            else if(c.path==='scale'){ Sc[i*3]+=o[0]*w; Sc[i*3+1]+=o[1]*w; Sc[i*3+2]+=o[2]*w; W[i*3+2]+=w; }
+            else if(c.path==='rotation'){ const q=i*4, sg=(Rq[q]*o[0]+Rq[q+1]*o[1]+Rq[q+2]*o[2]+Rq[q+3]*o[3])<0?-w:w; Rq[q]+=o[0]*sg; Rq[q+1]+=o[1]*sg; Rq[q+2]+=o[2]*sg; Rq[q+3]+=o[3]*sg; W[i*3+1]+=w; }
+            else if(c.path==='weights'){ const n0=nd[i]; n0.wts=n0.wts||new Float32Array(c.nc); for(let k=0;k<c.nc;k++) n0.wts[k]=o[k]; } } }
+        const t=[0,0,0], r=[0,0,0,1], s=[1,1,1];
+        for(const i of rig.order){ const n=nd[i], p=n.parent, L=this.local;
+          if(n.m&&!W[i*3]&&!W[i*3+1]&&!W[i*3+2]) L.set(n.m,i*16);
+          else { for(let k=0;k<3;k++){ const wt=W[i*3]; t[k]=wt>=1?T[i*3+k]/wt:T[i*3+k]+(1-wt)*n.t[k]; const ws=W[i*3+2]; s[k]=ws>=1?Sc[i*3+k]/ws:Sc[i*3+k]+(1-ws)*n.s[k]; }
+            const wr=W[i*3+1]; for(let k=0;k<4;k++) r[k]=Rq[i*4+k]; if(wr<1){ const rr=n.r, sg=(r[0]*rr[0]+r[1]*rr[1]+r[2]*rr[2]+r[3]*rr[3])<0?-(1-wr):(1-wr); for(let k=0;k<4;k++) r[k]+=rr[k]*sg; }
+            const l=Math.hypot(r[0],r[1],r[2],r[3])||1; for(let k=0;k<4;k++) r[k]/=l; geM4TRS(t,r,s,L,i*16); }
+          if(p>=0) geM4Mul(this.world,p*16,L,i*16,this.world,i*16); else this.world.set(L.subarray(i*16,i*16+16),i*16); }
+        rig.skins.forEach((sk,si)=>{ const J=this.joints[si]; sk.joints.forEach((j,k)=>geM4Mul(this.world,j*16,sk.ibm,k*16,J,k*16)); }); this.dirty=true; },
+      state(){ return {mixer:this.name,playing:this.actions.map(a=>({clip:a.clip.name,time:+a.time.toFixed(2),weight:+a.weight.toFixed(2),fadingTo:a.target,loop:a.loop,done:a.done})),rate:this.rate,clips:rig.clips.map(c=>c.name)}; },
+      dispose(){ this.live=false; for(const t of this.boneTex) if(t) gl.deleteTexture(t); S.list=S.list.filter(x=>x!==this); for(const [k,v] of S.named) if(v===this) S.named.delete(k); } };
+    m.pose(); this.list.push(m); return m; }
+  add(name,m){ m.name=name; this.named.set(name,m); return m; }
+  get(name){ return this.named.get(name)||null; }
+  /* the joints of skin si to the GPU (once per frame and mixer): the bone texture, or nothing (the uniform array is set at draw time) */
+  bones(m,si){ const J=m.joints[si], n=J.length/16; if(this.mode==='Uniform array'&&n<=32) return null; let t=m.boneTex[si];
+    if(!t){ t=m.boneTex[si]=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,n*4,1,0,gl.RGBA,gl.FLOAT,J); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+      if(typeof TexMgr!=='undefined') TexMgr.tag(t,'animation bones'); m.upF=-1; }
+    const f=this.G.frameN; if(m.upF!==f||m.dirty){ m.upF=f; m.dirty=false; gl.bindTexture(gl.TEXTURE_2D,t); gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,n*4,1,gl.RGBA,gl.FLOAT,J); this.uploads++; } return t; }
+  /* ---------- drawing any glTF ---------- */
+  drawable(M){ const J=M.json, items=[]; let tris=0; const GLT=Models.GL;
+    (J.nodes||[]).forEach((n,ni)=>{ if(n.mesh===undefined) return; for(const pr of J.meshes[n.mesh].primitives){ if((pr.mode??4)!==4) continue; const at=pr.attributes, vao=gl.createVertexArray(), bufs=[]; gl.bindVertexArray(vao);
+      const put=(ai,loc,normDefault)=>{ if(ai===undefined) return false; const a=M.acc(ai), b=gl.createBuffer(); bufs.push(b); gl.bindBuffer(gl.ARRAY_BUFFER,b); gl.bufferData(gl.ARRAY_BUFFER,a.data,gl.STATIC_DRAW); gl.enableVertexAttribArray(loc);
+        gl.vertexAttribPointer(loc,a.nc,GLT[a.ct],a.ct===5126?false:(normDefault??a.norm),0,0); return true; };
+      put(at.POSITION,0); put(at.NORMAL,1); const hasC=put(at.COLOR_0,2,true), skinned=n.skin!==undefined&&put(at.JOINTS_0,3,false); if(skinned) put(at.WEIGHTS_0,4);
+      let count, itype=null; if(pr.indices!==undefined){ const ia=M.acc(pr.indices), ib=gl.createBuffer(); bufs.push(ib); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,ia.data,gl.STATIC_DRAW); count=ia.count; itype=GLT[ia.ct]; } else count=J.accessors[at.POSITION].count;
+      gl.bindVertexArray(typeof quadVAO!=='undefined'?quadVAO:null); tris+=count/3;
+      const mat=(J.materials||[])[pr.material]||{}, pbr=mat.pbrMetallicRoughness||{}, bc=pbr.baseColorFactor||[1,1,1,1];
+      items.push({vao,bufs,count,itype,node:ni,skin:skinned?n.skin:-1,hasC,base:[bc[0],bc[1],bc[2],1],rough:pbr.roughnessFactor??.6}); } });
+    return {items,tris:Math.round(tris),free(){ for(const it of items){ gl.deleteVertexArray(it.vao); for(const b of it.bufs) gl.deleteBuffer(b); } }}; }
+  progs(){ const k=this.mode==='Uniform array'?'u':'t'; if(!this.prog[k]&&!this.failed){ try{ const def=k==='u'?s=>s.replace(/^(#version[^\n]*\n)/,'$1#define ANIM_SKIN_U\n'):s=>s;
+        this.prog[k]={main:geProgram(GE_ANIM_FS(),def(GE_ANIM_VS)),depth:geProgram(GE_HEAD+`out vec4 o; void main(){ o=vec4(0.); }`,def(GE_ANIM_VS))}; }
+      catch(e){ this.failed=String(e&&e.message||e).slice(0,500); if(typeof PELog!=='undefined') PELog.add('animation shader',this.failed); } } return this.prog[k]; }
+  /* one model with its mixer at placement matrix Mp (world), material by name; depth = a shadow pass */
+  draw(D,m,Mp,U,depth,matName){ const pp=this.progs(); if(!pp) return 0; const pr=depth?pp.depth:pp.main, mu=typeof MatMgr!=='undefined'?MatMgr.uniforms(matName||'anim.test'):{uMatC:[1,1,1,1],uMatP:[.6,0,0,0]};
+    const U0={...U,uM:Mp,uStripe:matName==='anim.test'?1:0,...(depth?{}:mu)}, dummy=FXR.refl.dummy2D().tex; let calls=0; gl.disable(gl.CULL_FACE);
+    for(const it of D.items){ const t=it.skin>=0?this.bones(m,it.skin):null;   /* every call names every texture: geUse numbers the units from 0 each time */
+      geUse(pr,{...U0,uSkinned:{i:it.skin>=0?1:0},uNode:m.world.subarray(it.node*16,it.node*16+16),uBase:it.base,uHasC:it.hasC?1:0,uBones:{tex:t||dummy}});
+      if(it.skin>=0&&!t&&pr.u.uBoneU) gl.uniformMatrix4fv(pr.u.uBoneU,false,m.joints[it.skin]);
+      gl.bindVertexArray(it.vao); if(it.itype) gl.drawElements(gl.TRIANGLES,it.count,it.itype,0); else gl.drawArrays(gl.TRIANGLES,0,it.count); calls++; }
+    gl.bindVertexArray(quadVAO); return calls; }
+  report(){ return {rigs:this.rigs,mixers:this.list.map(m=>m.state()),named:[...this.named.keys()],skinning:this.mode,ms:+this.sampleMs.toFixed(3),boneUploads:this.uploads,failed:this.failed||null}; }
+  line(){ const pl=this.list.filter(m=>m.live&&m.actions.length); let joints=0; for(const m of this.list) for(const j of m.joints) joints+=j.length/16;
+    return `animation (glTF playback): ${this.rigs} rigs read · ${this.list.length} mixers (${pl.length} playing${pl.length?': '+pl.slice(0,3).map(m=>m.name+' '+m.actions.map(a=>a.clip.name+(a.weight<1?' '+a.weight.toFixed(2):'')).join('+')).join(', '):''}) · ${joints} joints · skinning ${this.mode} · ${this.sampleMs.toFixed(2)} ms a frame · ${this.uploads} bone uploads${this.failed?' · SHADER FAILED':''}`; }
+}
+GameEngine.schema.Resources=Object.assign(GameEngine.schema.Resources||{},{ animSkin:{v:'Bone texture',options:['Bone texture','Uniform array'],label:'Animation: skinning joints from (Bone texture: any number of joints; Uniform array: up to 32)'},
+  animSpeed:[1,0,3,.05,'Animation: playback speed (0 pauses every mixer)'] });
+
+/* =====================================================================
+   Predator Engine · animation test (models/anim_test.js): class AnimTestSystem (AnimTest). Shows the glTF animation playback working in the world.
+   Command animtest [on|off|car|boat|test|cycle|at <x> <z>|play <clip> [fade]]: models are placed on the ground in front of the camera (or at x z) and play their clips:
+     test   a tiny glTF made here at load (built in memory as a real .glb, read by the model system's reader like any other model): a bar skinned to two
+            bones and two boxes moved by node animation. Its clips cover each kind of key: Wave (LINEAR rotations on the bones: the bar bends), Bounce
+            (CUBICSPLINE translation: a box bounces), Step (STEP rotation and scale: a box turns in quarter turns). Drawn with material 'anim.test'.
+     car    the silver supercar from the car system's pack (through the asset manager, so it is fetched once for both): its own clips (Idle, Drive, Launch,
+            Corner, Brake, Systems Check), skinned on its ten joints
+     boat   the patrol boat's clips (Idle, Cruise, Hard Turn) on its four joints
+   With cycle on (default) each model crossfades to its next clip every few seconds (the mixer's play(name, fade)), so the blending is seen too.
+   Mixers are named 'test', 'car', 'boat': GE.anim('car').play('Brake',.5). Drawn in the world pass and the sun's shadow cascades (with the props).
+   ===================================================================== */
+function geAnimTestGLB(){ const bin=[], views=[], accs=[]; let len=0;
+  const add=(arr,type,ct,o={})=>{ const b=new Uint8Array(arr.buffer,arr.byteOffset,arr.byteLength); const pad=(4-len%4)%4; if(pad){ bin.push(new Uint8Array(pad)); len+=pad; } views.push({buffer:0,byteOffset:len,byteLength:b.byteLength}); bin.push(b); len+=b.byteLength;
+    const nc={SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT4:16}[type]; accs.push({bufferView:views.length-1,componentType:ct,count:arr.length/nc,type,...o}); return accs.length-1; };
+  /* the bar: 7 rings of 4 corners up to 2 m, weights from bone 0 to bone 1 round the middle */
+  const P=[], N=[], Jt=[], Wt=[], I=[], h=.22, C4=[[-1,-1],[1,-1],[1,1],[-1,1]], R=7;
+  for(let r=0;r<R;r++){ const y=r*2/(R-1), w1=Math.min(1,Math.max(0,(y-.55)/.9)), s=w1*w1*(3-2*w1); for(const [cx,cz] of C4){ P.push(cx*h,y,cz*h); const l=Math.SQRT2; N.push(cx/l,0,cz/l); Jt.push(0,1,0,0); Wt.push(1-s,s,0,0); } }
+  for(let r=0;r<R-1;r++) for(let k=0;k<4;k++){ const a=r*4+k, b=r*4+(k+1)%4, c=a+4, d=b+4; I.push(a,c,b,b,c,d); } I.push(0,1,2,0,2,3); const top=(R-1)*4; I.push(top,top+2,top+1,top,top+3,top+2);
+  const aBP=add(new Float32Array(P),'VEC3',5126,{min:[-h,0,-h],max:[h,2,h]}), aBN=add(new Float32Array(N),'VEC3',5126), aBJ=add(new Uint8Array(Jt),'VEC4',5121), aBW=add(new Float32Array(Wt),'VEC4',5126), aBI=add(new Uint16Array(I),'SCALAR',5123);
+  /* the box: 24 corners, flat faces, a colour per face (8-bit normalised, so the reader's normalised path is used) */
+  const BP=[], BN=[], BC=[], BI=[], F=[[0,0,1],[0,0,-1],[1,0,0],[-1,0,0],[0,1,0],[0,-1,0]], FC=[[230,60,40],[40,140,230],[240,200,40],[60,200,90],[200,80,220],[240,240,240]];
+  F.forEach((n,f)=>{ const u=Math.abs(n[1])>.5?[1,0,0]:[0,1,0], v=[n[1]*u[2]-n[2]*u[1],n[2]*u[0]-n[0]*u[2],n[0]*u[1]-n[1]*u[0]], b=BP.length/3;
+    for(const [su,sv] of [[-1,-1],[1,-1],[1,1],[-1,1]]){ BP.push(n[0]+u[0]*su+v[0]*sv,n[1]+u[1]*su+v[1]*sv,n[2]+u[2]*su+v[2]*sv); BN.push(...n); BC.push(...FC[f],255); } BI.push(b,b+1,b+2,b,b+2,b+3); });
+  const aCP=add(new Float32Array(BP),'VEC3',5126,{min:[-1,-1,-1],max:[1,1,1]}), aCN=add(new Float32Array(BN),'VEC3',5126), aCC=add(new Uint8Array(BC),'VEC4',5121,{normalized:true}), aCI=add(new Uint16Array(BI),'SCALAR',5123);
+  const ibm=add(new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1, 1,0,0,0,0,1,0,0,0,0,1,0,0,-1,0,1]),'MAT4',5126);
+  const qz=a=>[0,0,Math.sin(a/2),Math.cos(a/2)], qy=a=>[0,Math.sin(a/2),0,Math.cos(a/2)], d=Math.PI/180, T=a=>add(new Float32Array(a),'SCALAR',5126,{min:[a[0]],max:[a[a.length-1]]}), V=(a,t)=>add(new Float32Array(a.flat()),t,5126);
+  const tW=T([0,.5,1,1.5,2]), wave1=V([0,45,0,-45,0].map(a=>qz(a*d)),'VEC4'), wave0=V([0,12,0,-12,0].map(a=>qz(a*d)),'VEC4');
+  const tB=T([0,.6,1.2]), bounce=V([[0,0,0],[1.4,.6,0],[0,5,0], [0,0,0],[1.4,1.9,0],[0,0,0], [0,-5,0],[1.4,.6,0],[0,0,0]],'VEC3'), tB2=T([0,1.2]), lean=V([qz(0),qz(10*d)],'VEC4');
+  const tS=T([0,.4,.8,1.2,1.6]), spin=V([0,90,180,270,360].map(a=>qy(a*d)),'VEC4'), tS2=T([0,.4,.8,1.2]), squash=V([[.5,.5,.5],[.62,.36,.62],[.5,.5,.5],[.62,.36,.62]],'VEC3');
+  const smp=(input,output,interpolation)=>({input,output,interpolation});
+  const json={asset:{version:'2.0',generator:'Predator Engine animation test'},scene:0,scenes:[{nodes:[0]}],
+    nodes:[{name:'root',children:[1,3,4,5]},{name:'bone0',children:[2]},{name:'bone1',translation:[0,1,0]},{name:'bar',mesh:0,skin:0},{name:'bouncer',mesh:1,translation:[1.4,.6,0],scale:[.5,.5,.5]},{name:'spinner',mesh:1,translation:[-1.4,.6,0],scale:[.4,.8,.4]}],
+    skins:[{name:'bar skin',joints:[1,2],inverseBindMatrices:ibm}],
+    meshes:[{name:'bar',primitives:[{attributes:{POSITION:aBP,NORMAL:aBN,JOINTS_0:aBJ,WEIGHTS_0:aBW},indices:aBI,material:0}]},{name:'box',primitives:[{attributes:{POSITION:aCP,NORMAL:aCN,COLOR_0:aCC},indices:aCI,material:1}]}],
+    materials:[{name:'bar',pbrMetallicRoughness:{baseColorFactor:[1,1,1,1],roughnessFactor:.5}},{name:'box',pbrMetallicRoughness:{baseColorFactor:[1.2,1.2,1.2,1],roughnessFactor:.4}}],
+    animations:[{name:'Wave',samplers:[smp(tW,wave1,'LINEAR'),smp(tW,wave0,'LINEAR')],channels:[{sampler:0,target:{node:2,path:'rotation'}},{sampler:1,target:{node:1,path:'rotation'}}]},
+      {name:'Bounce',samplers:[smp(tB,bounce,'CUBICSPLINE'),smp(tB2,lean,'LINEAR')],channels:[{sampler:0,target:{node:4,path:'translation'}},{sampler:1,target:{node:1,path:'rotation'}}]},
+      {name:'Step',samplers:[smp(tS,spin,'STEP'),smp(tS2,squash,'STEP')],channels:[{sampler:0,target:{node:5,path:'rotation'}},{sampler:1,target:{node:4,path:'scale'}}]}],
+    accessors:accs,bufferViews:views,buffers:[{byteLength:0}]};
+  const pad=(4-len%4)%4; if(pad){ bin.push(new Uint8Array(pad)); len+=pad; } json.buffers[0].byteLength=len;
+  let js=new TextEncoder().encode(JSON.stringify(json)); const jp=(4-js.length%4)%4; if(jp){ const t=new Uint8Array(js.length+jp); t.set(js); t.fill(32,js.length); js=t; }
+  const out=new Uint8Array(12+8+js.length+8+len), dv=new DataView(out.buffer); dv.setUint32(0,0x46546C67,true); dv.setUint32(4,2,true); dv.setUint32(8,out.length,true);
+  dv.setUint32(12,js.length,true); dv.setUint32(16,0x4E4F534A,true); out.set(js,20); const o=20+js.length; dv.setUint32(o,len,true); dv.setUint32(o+4,0x004E4942,true); let q=o+8; for(const b of bin){ out.set(b,q); q+=b.byteLength; }
+  return out.buffer; }
+class AnimTestSystem extends PESystem { static key='animTest'; static needs=['anim','models'];
+  constructor(){ super('models.animtest',{label:'Animation test: the built-in glTF, the car and the boat playing their clips',file:'models/anim_test.js',groups:['Resources']}); this.on=false; this.models=[]; this.cycle=true; this.calls=0; this.msg=''; }
+  init(R){ this.R=R; this.G=R.engine; const S=this;
+    R.commands.on('animtest',a=>this.cmd(a),'animtest [on|off|test|car|boat|cycle|at <x> <z>|play <clip> [fade]]: put models that play their glTF clips in front of the camera'); GE.animTest=a=>this.cmd(a);
+    Predator.step('models.animtest','animation test: crossfade to the next clip',(dt)=>{ if(!this.on||!this.cycle) return; for(const M of this.models){ M.t+=dt; if(M.t>M.every){ M.t=0; const c=M.mixer.rig.clips; if(c.length>1){ M.ci=(M.ci+1)%c.length; M.mixer.play(M.ci,.6); } } } },116);
+    const prev=this.G.propsDraw; this.G.propsDraw=function(P,U,depth){ if(prev) prev.call(this,P,U,depth); S.draw(P,U,depth); }; }
+  cmd(a){ const w=String(a||'on').trim().split(/\s+/);
+    if(w[0]==='off'){ for(const M of this.models){ M.mixer.dispose(); M.D.free(); } this.models=[]; this.on=false; return 'animation test off'; }
+    if(w[0]==='report') return this.report(); if(w[0]==='cycle'){ this.cycle=!this.cycle; return 'clip cycle '+(this.cycle?'on':'off'); }
+    if(w[0]==='play'){ const m=this.models[0]; return m?m.mixer.play(w[1],+(w[2]??.4)):'no test model (animtest first)'; }
+    if(w[0]==='at'){ this.anchor={x:+w[1]||0,z:+w[2]||0}; w[0]='on'; }   /* animtest at x z: stand there instead of in front of the camera */
+    this.on=true; const want=w[0]==='on'?['test','car']:[w[0]]; for(const k of want) this.add(k); return this.report(); }
+  /* where to stand: on the ground in front of the camera, side by side */
+  spot(k){ if(this.anchor){ const A=this.anchor, off={test:-2.5,car:2.5,boat:9}[k]??0, x=A.x+off, z=A.z, G=this.G; return {x,z,y:Math.max(G.hAt?G.hAt(x,z):0,0),yaw:0,dist:0}; }
+    const G=this.G, e=G.eye||[0,20,0], f=G.cam&&G.cam.f||[0,0,1], L=Math.hypot(f[0],f[2])||1, fx=f[0]/L, fz=f[2]/L, off={test:-3,car:3,boat:9}[k]??0, h=(x,z)=>G.hAt?G.hAt(x,z):0;
+    let dist=k==='boat'?22:13; if(k!=='boat') for(let d=dist;d<90;d+=4){ const x=e[0]+fx*d, z=e[2]+fz*d; if(h(x,z)>.5){ dist=d; break; } }   /* the first dry ground ahead (the boat stays on the water) */
+    if(this.models.length&&k!=='boat') dist=this.models[0].dist||dist;   /* side by side with the first one */
+    const x=e[0]+fx*dist-fz*off, z=e[2]+fz*dist+fx*off; return {x,z,y:Math.max(h(x,z),0),yaw:Math.atan2(-fx,-fz),dist}; }
+  add(k){ if(this.models.some(M=>M.k===k)||this.pending===k) return; const A=this.R.assets;
+    const go=M=>{ const rig=Anims.rig(M), D=Anims.drawable(M), mixer=Anims.add(k,Anims.mixer(rig)), c0=k==='car'?Math.max(0,rig.clips.findIndex(c=>c.name==='Systems Check')):0, s=this.spot(k);
+      if(rig.clips.length) mixer.play(c0,0); this.models.push({k,M,rig,D,mixer,...s,scale:k==='test'?1:1,t:0,ci:c0,every:k==='test'?3:4.5}); this.pending=null; this.msg=''; };
+    if(k==='test'){ go(Models.glb(geAnimTestGLB())); return; }
+    const src=k==='car'?(typeof GC_CARS!=='undefined'?GC_CARS[0].src:null):k==='boat'?(typeof SEAB_SRC!=='undefined'?SEAB_SRC:null):null; if(!src){ this.msg='no model '+k; return; }
+    this.pending=k; A.model(src).then(go).catch(e=>{ this.pending=null; this.msg=k+' could not load: '+String(e&&e.message||e).slice(0,80); }); }
+  draw(P,U,depth){ if(!this.on||!this.models.length) return; let calls=0; const c=Math.cos, s=Math.sin;
+    for(const M of this.models){ const a=M.yaw, sc=M.scale, Mp=new Float32Array([c(a)*sc,0,-s(a)*sc,0, 0,sc,0,0, s(a)*sc,0,c(a)*sc,0, M.x,M.y,M.z,1]); calls+=Anims.draw(M.D,M.mixer,Mp,U,depth,M.k==='test'?'anim.test':'anim.model'); }
+    if(!depth) this.calls=calls; }
+  report(){ return {on:this.on,cycle:this.cycle,models:this.models.map(M=>({model:M.k,at:[+M.x.toFixed(1),+M.y.toFixed(1),+M.z.toFixed(1)],clips:M.rig.clips.map(c=>c.name+' ('+c.channels.map(h=>h.interp[0]).join('')+')'),triangles:M.D.tris,joints:M.rig.skins.reduce((n,s)=>n+s.joints.length,0),playing:M.mixer.state().playing})),pending:this.pending||null,msg:this.msg||null,draws:this.calls}; }
+  line(){ return this.on?`animation test: ${this.models.map(M=>M.k+' ('+M.rig.clips.length+' clips, playing '+M.mixer.actions.map(a=>a.clip.name).join('+')+')').join(' · ')}${this.pending?' · loading '+this.pending:''}${this.msg?' · '+this.msg:''} · ${this.calls} draws`:''; }
 }
 
 /* =====================================================================
@@ -12758,7 +13741,7 @@ class DeferredLights extends PESystem { static key='deferred'; static needs=['li
     for(const l of L){ const o=n*16, a=this.rect(VP,l,A,o); if(a===false) continue; area+=a; A[o+4]=l.p[0]; A[o+5]=l.p[1]; A[o+6]=l.p[2]; A[o+7]=l.r; A[o+8]=l.c[0]*k; A[o+9]=l.c[1]*k; A[o+10]=l.c[2]*k; A[o+11]=M.both(l)?1:0;
       if(l.type==='spot'&&l.d){ const m=Math.hypot(l.d[0],l.d[1],l.d[2])||1; A[o+12]=l.d[0]/m; A[o+13]=l.d[1]/m; A[o+14]=l.d[2]/m; A[o+15]=l.cone??.9; } else { A[o+12]=A[o+13]=A[o+14]=0; A[o+15]=-2; } n++; }
     if(!n) return; this.n=n; this.px=area;
-    const w=g.w, h=g.h; if(!this.L||this.L.w!==w||this.L.h!==h){ if(this.L) this.L.dispose(); this.L=fbo(w,h,{fmt:HALF,filter:gl.NEAREST}); this.L.w=w; this.L.h=h; }
+    const w=g.w, h=g.h; if(!this.L||this.L.w!==w||this.L.h!==h){ if(this.L) this.L.dispose(); this.L=geRT(w,h,{fmt:HALF,filter:gl.NEAREST}); this.L.w=w; this.L.h=h; }
     gl.bindBuffer(gl.ARRAY_BUFFER,this.buf); gl.bufferData(gl.ARRAY_BUFFER,A.subarray(0,n*16),gl.DYNAMIC_DRAW);
     target(this.L); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE);
     geUse(this.prog,{...U,uGC:{tex:g.T[0].tex},uGN:{tex:g.T[1].tex},uGA:{tex:g.T[2].tex}}); gl.bindVertexArray(this.vao); gl.drawArraysInstanced(gl.TRIANGLES,0,6,n); gePA('deferred lights: the lights (instanced)');
@@ -12938,7 +13921,7 @@ class SsaoSystem extends PESystem { static key='ssao'; static needs=['tiers'];
   draw(G,X){ const {P,g,U,geoOn}=X; this.on=false; if(!g||!geoOn||!this.want(P)) return;
     if(!this.p&&!this.failed){ try{ this.p={ao:geProgram(GESAO_FS()),blur:geProgram(GESAO_BLUR),apply:geProgram(GESAO_APPLY)}; }catch(e){ this.failed=String(e&&e.message||e).slice(0,400); if(typeof PELog!=='undefined') PELog.add('ssao shader',this.failed); } }
     if(!this.p) return; const w=Math.max(16,g.w>>1), h=Math.max(16,g.h>>1);
-    if(!this.A||this.A.w!==w||this.A.h!==h){ for(const t of [this.A,this.B]) if(t) t.dispose(); this.A=fbo(w,h,{fmt:HALF,filter:gl.LINEAR}); this.B=fbo(w,h,{fmt:HALF,filter:gl.LINEAR}); this.A.w=this.B.w=w; this.A.h=this.B.h=h; }
+    if(!this.A||this.A.w!==w||this.A.h!==h){ for(const t of [this.A,this.B]) if(t) t.dispose(); this.A=geRT(w,h,{fmt:HALF,filter:gl.LINEAR}); this.B=geRT(w,h,{fmt:HALF,filter:gl.LINEAR}); this.A.w=this.B.w=w; this.A.h=this.B.h=h; }
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.depthMask(false); const hasN=g.T.length>=3?1:0;
     geUse(this.p.ao,{...U,uGC:{tex:g.T[0].tex},uGN:{tex:(hasN?g.T[1]:g.T[0]).tex},uHasN:hasN,uR:P.ssaoR??1.6,uK:P.ssaoK??1,uCS:P.contactShadows===false||P.onShadows===false?0:(P.contactK??.45),uPx:[1/w,1/h]}); target(this.A); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); gePA('ambient occlusion: occlusion (half size)');
     pass(this.p.blur,{uA:{tex:this.A.tex},uDir:[1/w,0]},this.B); pass(this.p.blur,{uA:{tex:this.B.tex},uDir:[0,1/h]},this.A); gePA('ambient occlusion: blur, two passes (half size)');
@@ -13511,7 +14494,7 @@ class EmissiveLayer extends PESystem { static key='emissive'; static needs=[];
     GameEngine.emissive=this; R.commands.on('emissive',()=>this.report(),'emissive layer: on, size, which draws wrote to it'); GE.emissive=()=>this.report(); }
   /* the layer attached as colour target 3 of the scene buffer and the finish buffer (they share one depth buffer and one size) */
   clear(X){ const g=X.g||this.G.g, fin=this.G.fin; this.off(); this.draws=0; this.srcs.clear(); if(!this.active||!g){ this.live=false; return; }
-    const w=g.w, h=g.h; if(!this.T||this.w!==w||this.h!==h){ if(this.T) this.T.dispose(); this.T=fbo(w,h,{fmt:HALF,filter:gl.LINEAR}); this.w=w; this.h=h; this.att.clear(); }
+    const w=g.w, h=g.h; if(!this.T||this.w!==w||this.h!==h){ if(this.T) this.T.dispose(); this.T=geRT(w,h,{fmt:HALF,filter:gl.LINEAR}); this.w=w; this.h=h; this.att.clear(); }
     for(const f of [g,fin]){ if(!f||!f.fb) continue; if(!this.att.has(f.fb)){ gl.bindFramebuffer(gl.FRAMEBUFFER,f.fb); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT3,gl.TEXTURE_2D,this.T.tex,0); this.att.add(f.fb); } }
     if(this.att.size>8){ this.att=new Set([g.fb,fin&&fin.fb].filter(Boolean)); }
     gl.bindFramebuffer(gl.FRAMEBUFFER,g.fb); const keep=this.bufs(); gl.drawBuffers([gl.NONE,gl.NONE,gl.NONE,gl.COLOR_ATTACHMENT3]); gl.clearBufferfv(gl.COLOR,3,new Float32Array(4)); gl.drawBuffers(keep); this.live=true; }
@@ -13821,7 +14804,7 @@ class PostAuditSystem extends PESystem { static key='postAudit'; static needs=[]
     const time=(f)=>{ this.sync(); const t0=performance.now(); for(let i=0;i<n;i++) f(); this.sync(); return (performance.now()-t0)/n; };
     const pair=(name,old,neu)=>{ const a=[],b=[]; for(let r=0;r<2;r++){ a.push(time(old)); b.push(time(neu)); } out[name]={old:+Math.min(...a).toFixed(3),merged:+Math.min(...b).toFixed(3)}; };
     if(G.taa&&G.taa.cur&&X.out&&X.scT){ const run=v=>()=>{ const P={...P0,taaDirect:v}; G.taaResolve(P,X.eye,X.cam,X.zoom,X.aspect,X.scT,X.out); }; pair('TAA resolve (+copy)',run(GE_PA_TAA[0]),run(GE_PA_TAA[1])); }
-    if(typeof Ssao!=='undefined'&&Ssao.p&&X.g&&X.geoOn&&Ssao.want(P0)){ const g=X.g; if(!this.bL||this.bL.w!==g.w||this.bL.h!==g.h){ if(this.bL) this.bL.dispose(); this.bL=fbo(g.w,g.h,{fmt:HALF,filter:gl.NEAREST}); }
+    if(typeof Ssao!=='undefined'&&Ssao.p&&X.g&&X.geoOn&&Ssao.want(P0)){ const g=X.g; if(!this.bL||this.bL.w!==g.w||this.bL.h!==g.h){ if(this.bL) this.bL.dispose(); this.bL=geRT(g.w,g.h,{fmt:HALF,filter:gl.NEAREST}); }
       const cmp=this.cmpP||(this.cmpP=geProgram(GED_CMP)), L=this.bL;
       const old=()=>{ Ssao.pendL=null; target(g); if(g.T.length>=3) gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.NONE,gl.NONE]); gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE); gl.colorMask(true,true,true,false); geUse(cmp,{uL:{tex:L.tex}}); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); gl.colorMask(true,true,true,true); gl.disable(gl.BLEND); Ssao.draw(G,X); };
       const neu=()=>{ Ssao.pendL=L; Ssao.draw(G,X); }; pair('deferred compose + occlusion apply (with the occlusion and its blur)',old,neu); gl.enable(gl.DEPTH_TEST); }
@@ -14038,6 +15021,12 @@ const Tiers=Predator.make(TierSystem);      /* quality tier and the device snaps
 const Spatial=Predator.make(SpatialIndex);  /* the shared spatial index (collision and culling queries) */
 const Assets=Predator.make(AssetSystem);    /* fetch, unpack, cache */
 const Models=Predator.make(ModelSystem);    /* glTF reader, animation clips */
+const TexMgr=Predator.make(TextureManager);     /* every texture and render buffer on the GPU counted; managed textures */
+const RTMgr=Predator.make(RenderTargetManager); /* every render target counted; a pool reused across passes by size and format */
+const ShaderMgr=Predator.make(ShaderManager);   /* programs, feature copies, compile time (wraps geProgram / geUse) */
+const MatMgr=Predator.make(MaterialManager);    /* named materials: colour, surface, textures, emissive */
+const Anims=Predator.make(AnimSystem);          /* glTF animation playback: clips, mixer, skinning */
+const AnimTest=Predator.make(AnimTestSystem);   /* animtest: the built-in glTF, the car and the boat playing their clips */
 const Sound=Predator.make(SoundSystem);     /* the mixer: Web Audio, the camera as listener, sounds in the world */
 const Sea=Predator.make(SeaSim);            /* sea state and wave simulation */
 const Boat=Predator.make(SeaBoat);          /* the patrol boat */
@@ -14069,6 +15058,8 @@ const TreeDraw=Predator.make(TreeDrawSystem); /* v181: each tree in one draw cal
 const GrassGPU=Predator.make(GrassGPUSystem); /* v181: the near grass and flowers built on the GPU; trampled grass (vegetation/ge_grass_gpu.js) */
 const TexComp=Predator.make(TexCompSystem); /* texture compression and the material texture arrays */
 const Entities=Predator.make(EntitySystem); /* placed objects: build, update, draw */
+const EntityMgr=Predator.make(EntityManager); /* the entity register: every live thing, culling and update lists (entities/pe_entity_mgr.js) */
+const GameStates=Predator.make(GameStateSystem); /* game states: loading, menu, play, pause; GameEngine.state.go('pause') (core/pe_gamestate.js) */
 const Input=Predator.make(InputSystem);     /* pointer painting and the brush */
 const SkySys=Predator.make(SkySystem);     /* sky and clouds passes, cloud shadows, lens flares, the frame's light */
 const Cars=Predator.make(CarSystem);       /* the car: model, physics, ramps and the race track */
@@ -14090,6 +15081,7 @@ const PropsMap=Predator.make(PropsMapSystem); /* v181: the props map: benches, l
 const GroundContact=Predator.make(GroundContactSystem); /* v181: rocks, objects and road edges fade into the ground where they meet it */
 const WorldRules=Predator.make(WorldRulesSystem); /* beach profile, cliff map, erosion-aware ground, climate brushes and seasons (worldgen/terrain_rules.js) */
 const Holes=Predator.make(HoleSystem);       /* true holes: hole mask, caves and shafts, their collision, rock clipping (terrain/holes.js) */
+const Interiors=Predator.make(InteriorSystem); /* v182: rooms with doorways: portal culling inside and out, interior light (interiors/ge_interiors.js) */
 const DetailMesh=Predator.make(DetailMeshSystem); /* the near-camera detail mesh: fine relief as geometry (terrain/detail_mesh.js) */
 const Destruct=Predator.make(DestructSystem); /* destructible ground: craters, digging, debris; GameEngine.terrainChanged */     /* the sea stacks and the buoys */
 const Nav=Predator.make(NavSystem);         /* the walking map and A* paths (v180) */

@@ -41,7 +41,7 @@ class SsaoSystem extends PESystem { static key='ssao'; static needs=['tiers'];
   draw(G,X){ const {P,g,U,geoOn}=X; this.on=false; if(!g||!geoOn||!this.want(P)) return;
     if(!this.p&&!this.failed){ try{ this.p={ao:geProgram(GESAO_FS()),blur:geProgram(GESAO_BLUR),apply:geProgram(GESAO_APPLY)}; }catch(e){ this.failed=String(e&&e.message||e).slice(0,400); if(typeof PELog!=='undefined') PELog.add('ssao shader',this.failed); } }
     if(!this.p) return; const w=Math.max(16,g.w>>1), h=Math.max(16,g.h>>1);
-    if(!this.A||this.A.w!==w||this.A.h!==h){ for(const t of [this.A,this.B]) if(t) t.dispose(); this.A=fbo(w,h,{fmt:HALF,filter:gl.LINEAR}); this.B=fbo(w,h,{fmt:HALF,filter:gl.LINEAR}); this.A.w=this.B.w=w; this.A.h=this.B.h=h; }
+    if(!this.A||this.A.w!==w||this.A.h!==h){ for(const t of [this.A,this.B]) if(t) t.dispose(); this.A=geRT(w,h,{fmt:HALF,filter:gl.LINEAR}); this.B=geRT(w,h,{fmt:HALF,filter:gl.LINEAR}); this.A.w=this.B.w=w; this.A.h=this.B.h=h; }
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.depthMask(false); const hasN=g.T.length>=3?1:0;
     geUse(this.p.ao,{...U,uGC:{tex:g.T[0].tex},uGN:{tex:(hasN?g.T[1]:g.T[0]).tex},uHasN:hasN,uR:P.ssaoR??1.6,uK:P.ssaoK??1,uCS:P.contactShadows===false||P.onShadows===false?0:(P.contactK??.45),uPx:[1/w,1/h]}); target(this.A); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); gePA('ambient occlusion: occlusion (half size)');
     pass(this.p.blur,{uA:{tex:this.A.tex},uDir:[1/w,0]},this.B); pass(this.p.blur,{uA:{tex:this.B.tex},uDir:[0,1/h]},this.A); gePA('ambient occlusion: blur, two passes (half size)');

@@ -810,7 +810,7 @@ Top-level names: `GE_BM_STD`
 - `seed(n)` 
 - `_grab(o,n)` 
 
-## `engine/core/pe_log.js` — 15 KB
+## `engine/core/pe_log.js` — 16 KB
 crash and error log, the Report button and the device report (CrashLog)
 
 - `constructor()` 
@@ -918,7 +918,7 @@ Top-level names: `GE_ROCK_COL`, `GE_ROCK_I`, `GE_ROCK_MIX`, `GE_ROCK_RULE`, `GE_
 - `report()` — the static rocks as plain arrays (pos, nor, col, idx, ver) for the WebGPU engine, built here when needed since
 - `line()` 
 
-## `engine/vegetation/falling_leaves.js` — 20 KB
+## `engine/vegetation/falling_leaves.js` — 21 KB
 vegetation: the part of  that belongs to this system
 
 Top-level names: `GE_FLEAF_AMT`, `GE_FLEAF_AUT`, `GE_FLEAF_F`, `GE_FLEAF_VS`
@@ -1121,6 +1121,42 @@ Top-level names: `GE_CAVE_VS`, `GE_HOLE_DECL`, `GE_HOLE_DEPTH`, `GE_HOLE_HT`, `G
 - `slopeAt(x,z)` 
 - `cave(x,z,o={})` 
 - `punch(x,z,r,o={})` 
+- `report()` 
+- `line()` 
+
+## `engine/interiors/ge_interiors.js` — 29 KB
+interiors: the part of  that belongs to this system
+
+Top-level names: `GE_INT_CULL`, `GE_INT_FS`, `GE_INT_OUT`, `GE_INT_SH`, `GE_INT_VS`
+
+- `constructor()` 
+- `fresh()` 
+- `isOn(P)` 
+- `init(R)` 
+- `P()` 
+- `command(a,b,c,d,e,f)` 
+- `place(x,z,yawDeg=0)` 
+- `floor(r)` 
+- `toW(r,lx,lz,ly=0)` — the floor sits just above the highest ground under the room (checked again once the levelled ground has settle
+- `toL(r,x,y,z)` 
+- `boxes(r)` 
+- `build(r)` 
+- `free(r)` 
+- `update(dt,P)` 
+- `wrapCam()` 
+- `wrap()` 
+- `clearScene(X)` 
+- `scissor(X,R)` 
+- `narrow(VP,R)` 
+- `rect(VP,pts)` 
+- `bent(X,pts)` 
+- `frame(X)` 
+- `uniforms(X,r)` 
+- `prog()` 
+- `draw(X,mode)` 
+- `drawDepth(P,U)` 
+- `collideSphere(x,y,z,rad,N)` 
+- `measure()` 
 - `report()` 
 - `line()` 
 
@@ -1426,6 +1462,74 @@ entities: the part of new_effects67.js that belongs to this system
 - `objBuild(P)` 
 - `objUpdate(t)` 
 - `objDraw(depth,U,pl)` 
+
+## `engine/core/pe_fsm.js` — 5 KB
+core: the part of  that belongs to this system
+
+- `constructor(name,def={})` 
+- `add(name,s={})` 
+- `has(name)` 
+- `is(...names)` 
+- `can(to)` 
+- `go(to,data,o={})` — may the machine move from the current state to `to`? (a state without a `to` list may go anywhere; '*' in the 
+- `send(ev,data)` 
+- `update(dt,...a)` 
+- `onChange(fn)` 
+- `report()` 
+- `constructor(target,def={})` 
+- `add(name,s={})` 
+- `play(clip,fade)` 
+- `update(dt,input)` 
+- `report()` 
+
+## `engine/core/pe_gamestate.js` — 10 KB
+core: the part of  that belongs to this system
+
+Top-level names: `GE_GSTATE_STOP`
+
+- `constructor()` 
+- `toString()` 
+- `is(...n)` — the old engine field GameEngine.state was the water read-out's text; as text this object still gives it
+- `go(to,data)` 
+- `pause()` 
+- `resume()` 
+- `toggle()` 
+- `holdOn()` 
+- `holdOff()` 
+- `ready(P)` 
+- `stops(e,P)` 
+- `init(R)` 
+- `keys()` 
+- `paint(P)` 
+- `report()` 
+- `line()` 
+
+## `engine/entities/pe_entity_mgr.js` — 15 KB
+entities: the part of  that belongs to this system
+
+- `constructor()` 
+- `isOn(P)` 
+- `source(kind,def)` — a kind of record that lives in another system. list() returns its records (an array, or nothing); pos(rec,out)
+- `make(kind,rec,s)` 
+- `read(e)` 
+- `flags(e)` 
+- `syncSource(s)` 
+- `sync(dt,P)` 
+- `fileIndex()` 
+- `query(mn,mx)` 
+- `cull(X)` 
+- `add(kind,o={})` 
+- `move(id,pos)` 
+- `remove(id)` 
+- `get(id)` 
+- `byKind(kind)` 
+- `all()` 
+- `counts()` 
+- `info(e)` 
+- `report(kind)` 
+- `line()` 
+- `init(R)` 
+- `sources(G)` 
 
 ## `engine/camera/play.js` — 5 KB
 camera: the part of new_effects67.js that belongs to this system
@@ -1747,15 +1851,32 @@ Top-level names: `SEAS_BUB_VS`, `SEAS_HEAD`, `SEAS_SNOW_VS`, `SEAS_UPD`, `SEAS_V
 - `draw(host,X)` 
 - `report()` 
 
-## `engine/assets/pe_assets.js` — 2 KB
+## `engine/assets/pe_assets.js` — 13 KB
 asset manager (class AssetSystem, `Assets`): fetch, unpack and cache packed models; picture decoding
+
+Top-level names: `GE_ASSET_BUNDLES`, `GE_ASSET_GET`
 
 - `constructor()` 
 - `init(R)` 
+- `groundPack(G)` 
 - `say(name,d)` 
+- `load(kind,src,opts={})` 
+- `decodeImage(src,I)` 
 - `packed(src)` 
-- `bitmap(bytes,mime)` 
+- `model(src)` — ---------- by name ----------
+- `json(src,label)` 
+- `image(src,label)` 
+- `inflate(key,b64,format)` 
+- `bitmap(bytes,mime,opts)` 
+- `acquire(key)` 
+- `release(key)` — ---------- users ----------
+- `drop(key)` 
+- `sweep()` 
+- `pack(name,o={})` 
+- `progress()` 
+- `bundles()` 
 - `report()` 
+- `line()` 
 
 ## `engine/models/pe_models.js` — 3 KB
 model system (class ModelSystem, `Models`): the one glTF reader (accessors, node positions, texture pictures, animation clip list)
@@ -1763,6 +1884,110 @@ model system (class ModelSystem, `Models`): the one glTF reader (accessors, node
 - `constructor()` 
 - `init(R)` 
 - `glb(buf)` 
+
+## `engine/assets/pe_textures.js` — 12 KB
+assets: the part of  that belongs to this system
+
+Top-level names: `GE_TXM`
+
+- `constructor()` 
+- `init(R)` 
+- `bytesOf(internal,type,format)` 
+- `get(obj,kind)` 
+- `groupKey(r)` — ---------- the books ----------
+- `settle(r)` 
+- `drop(r)` 
+- `bound(ctx,target)` 
+- `sized(ctx,target,level,internal,w,h,d,bytes,la)` 
+- `hook()` 
+- `create(name,o={})` 
+- `free(t)` 
+- `tag(t,name)` 
+- `stats()` 
+- `line()` 
+
+## `engine/assets/pe_targets.js` — 6 KB
+assets: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `fmtOf(o={})` 
+- `sizeOf(w,h,o)` — the format fbo() really uses (32-bit float falls back to 16 where it cannot be smoothed)
+- `hook()` 
+- `seen(t,w,h,o)` 
+- `key(w,h,o)` 
+- `get(w,h,o={})` 
+- `release(t)` 
+- `trim(all)` 
+- `step(dt,P)` 
+- `stats()` 
+- `line()` 
+
+## `engine/assets/pe_shader_mgr.js` — 3 KB
+assets: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `hook()` 
+- `get(name,fs,vs)` 
+- `use(P,u)` 
+- `copies(P)` 
+- `list()` 
+- `stats()` 
+- `line()` 
+
+## `engine/assets/pe_material_mgr.js` — 6 KB
+assets: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `rocks()` 
+- `define(name,m={},builtin)` — the rock types, from the rock table (the same numbers: nothing changes until a rock material is set)
+- `set(name,ch={})` 
+- `touch(name)` 
+- `get(name)` 
+- `has(name)` 
+- `list()` 
+- `rgb(name,fb)` 
+- `use(who)` — a colour by name, or the fallback when there is no such material (callers keep their old value as the fallback
+- `emissive(name)` 
+- `uniforms(name)` 
+- `apply(op)` 
+- `stats()` 
+- `line()` 
+
+## `engine/models/pe_anim.js` — 20 KB
+models: the part of  that belongs to this system
+
+Top-level names: `GE_ANIM_FS`, `GE_ANIM_VS`, `GE_M4I`, `GE_SKIN_GLSL`
+
+- `constructor()` 
+- `init(R)` 
+- `cmd(a)` 
+- `rig(M)` 
+- `sample(c,t,out)` 
+- `mixer(rig,name)` 
+- `add(name,m)` 
+- `get(name)` 
+- `bones(m,si)` 
+- `drawable(M)` 
+- `progs()` 
+- `draw(D,m,Mp,U,depth,matName)` 
+- `report()` 
+- `line()` 
+
+## `engine/models/anim_test.js` — 11 KB
+models: the part of  that belongs to this system
+
+- `for(let r=0;r<R;r++)` — the bar: 7 rings of 4 corners up to 2 m, weights from bone 0 to bone 1 round the middle
+- `constructor()` 
+- `init(R)` 
+- `cmd(a)` 
+- `spot(k)` 
+- `add(k)` 
+- `draw(P,U,depth)` 
+- `report()` 
+- `line()` 
 
 ## `engine/sound/pe_sound_bank.js` — 6 KB
 sound: the part of  that belongs to this system
@@ -2123,10 +2348,10 @@ core: the part of  that belongs to this system
 - `parse(line)` 
 - `report()` 
 
-## `engine/main.js` — 10 KB
+## `engine/main.js` — 11 KB
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 
-Top-level names: `Access`, `Assets`, `BedShadow`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Clusters`, `Cmd`, `Costs`, `Deferred`, `Destruct`, `DetailMesh`, `EPost`, `EmMat`, `Emissive`, `Entities`, `Events`, `FallLensFx`, `Fauna`, `FrameSys`, `FrameT`, `FxSys`, `GLS`, `GpuTest`, `Grade`, `GrassGPU`, `GroundContact`, `GroundState`, `GuiSys`, `Holes`, `Horizon`, `Input`, `Lamps`, `LeafFall`, `Lens`, `LightMap`, `LightMgr`, `Lights`, `Models`
+Top-level names: `Access`, `AnimTest`, `Anims`, `Assets`, `BedShadow`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Clusters`, `Cmd`, `Costs`, `Deferred`, `Destruct`, `DetailMesh`, `EPost`, `EmMat`, `Emissive`, `Entities`, `EntityMgr`, `Events`, `FallLensFx`, `Fauna`, `FrameSys`, `FrameT`, `FxSys`, `GLS`, `GameStates`, `GpuTest`, `Grade`, `GrassGPU`, `GroundContact`, `GroundState`, `GuiSys`, `Holes`, `Horizon`, `Input`, `Interiors`, `Lamps`, `LeafFall`
 
 
 ## `new_effects68.js` — 7 KB

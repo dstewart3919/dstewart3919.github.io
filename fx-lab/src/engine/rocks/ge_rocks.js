@@ -81,7 +81,7 @@ class RockSystem extends PESystem { static key='rocks'; static needs=[];
       if(rnd(i,j,4)>Math.min(1,.55*r.w+.1)) continue; if(onPad(x,z)) continue; if(clr.length&&clr.some(c=>Math.hypot(c.x-x,c.z-z)<c.r)) continue;   /* blasted out (terrain/destruct.js) */
       const T=RockGen.TYPES.find(t=>t.id===k), size=T.size*(r.sz[0]+(r.sz[1]-r.sz[0])*rnd(i,j,5));
       const rec={kind:k,x,z,y,yaw:rnd(i,j,6)*6.2832,size,sink:(P.rockSink??.25)*(.6+.8*rnd(i,j,7)),v:rnd(i,j,8)<.5?0:1,static:true,collide:true,castShadow:true};
-      const g=variants[k][rec.v], s=size, cc=GE_ROCK_COL[k]||[.3,.3,.3], tint=.85+.3*gpHash3(x*3,z*3,9), c=Math.cos(rec.yaw), sn=Math.sin(rec.yaw);
+      const g=variants[k][rec.v], s=size, cc=(typeof MatMgr!=='undefined'?MatMgr.rgb('rock.'+k,GE_ROCK_COL[k]):GE_ROCK_COL[k])||[.3,.3,.3], tint=.85+.3*gpHash3(x*3,z*3,9), c=Math.cos(rec.yaw), sn=Math.sin(rec.yaw);
       rec.ty=y-g.minY*s-rec.sink*g.height*s; rec.col=[cc[0]*tint,cc[1]*tint,cc[2]*tint]; rec.ki=KI.indexOf(k); rec.glow=typeof EmMat!=='undefined'?EmMat.rockGlow(rec,P):0;
       rec.cy=rec.ty+(g.minY+g.height*.5)*s; rec.hr=Math.max(.05,g.hr*s*.8); rec.vr=Math.max(.05,g.height*s*.5);   /* the collision ellipsoid */
       rec.M=new Float32Array([c*s,0,-sn*s,0, 0,s,0,0, sn*s,0,c*s,0, x,rec.ty,z,1]);

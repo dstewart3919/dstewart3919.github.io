@@ -272,8 +272,8 @@ const QKR={
   /* procedural replacements for the demo textures (white shapes on transparent) */
   texOf(name){ if(this.tex[name]) return this.tex[name];
     if(typeof QK_TEX!=='undefined'&&QK_TEX[name]){ const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([0,0,0,0]));
-      const im=new Image(); im.onload=()=>{ gl.bindTexture(gl.TEXTURE_2D,t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,im); gl.generateMipmap(gl.TEXTURE_2D);
-        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE); }; im.src=QK_TEX[name];
+      const ld=im=>{ gl.bindTexture(gl.TEXTURE_2D,t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,im); gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE); }; if(typeof Assets!=='undefined'&&Assets.image) Assets.image(QK_TEX[name]).then(ld,()=>{}); else { const im=new Image(); im.onload=()=>ld(im); im.src=QK_TEX[name]; }   /* the engine's asset manager decodes each picture once (engine/assets/pe_assets.js) */
       return this.tex[name]={tex:t}; }
     const S=name==='atlas10'?1000:name==='bsplat'?1024:name==='line'?64:name==='nova'?1536:512, cv=document.createElement('canvas'); cv.width=S; cv.height=name==='nova'?768:name==='streak'?128:S; const g=cv.getContext('2d'); let rs=3; const rnd=()=>{ rs=(rs*16807)%2147483647; return rs/2147483647; };
     const glow=(x,y,r,a=1,h=.0)=>{ const gr=g.createRadialGradient(x,y,0,x,y,r); gr.addColorStop(0,`rgba(255,255,255,${a})`); gr.addColorStop(h,`rgba(255,255,255,${a*.85})`); gr.addColorStop(1,'rgba(255,255,255,0)'); g.fillStyle=gr; g.fillRect(x-r,y-r,2*r,2*r); };

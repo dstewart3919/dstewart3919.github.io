@@ -7,7 +7,8 @@
         clips          the model's animation clips by name: [{name, channels, seconds}]
      Models.GL / Models.TA   glTF component type -> GL constant / typed array
    Needs: nothing. Who uses it: the patrol boat (water/sea_boat.js) and the cars (vehicles/ge_car.js, since v107).
-   Not here yet: playing a clip (sampling its channels into joint matrices); one shared vertex-buffer builder.
+   Playing clips (sampling, the mixer, skinning, drawing any glTF) is models/pe_anim.js (Anims); the car and the boat still pose their own joints.
+   Not here yet: one shared vertex-buffer builder for the car and the boat (Anims.drawable is the start of one).
    ===================================================================== */
 class ModelSystem extends PESystem { static key='models'; static needs=[];
   constructor(){ super('models',{label:'Models: loader and animation',file:'models/pe_models.js'}); this.read=0;

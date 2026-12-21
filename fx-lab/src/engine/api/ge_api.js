@@ -54,7 +54,7 @@ const GE={
     if(o.target){ set.tx=o.target[0]; set.tz=o.target[1]; } if(o.height!=null) set.ty=o.height; if(o.dist!=null) set.camDist=o.dist; if(o.pitch!=null) set.pitch=o.pitch; if(o.orbit!=null) set.orbit=o.orbit;
     if(Object.keys(set).length) this.set(set); const G=GameEngine;
     if(o.at&&/fly/i.test(P.camMode)){ const put=(n)=>{ const F=G.fly; if(!F){ if(n>0) requestAnimationFrame(()=>put(n-1)); return; } F.x=o.at[0]; F.y=o.at[1]; F.z=o.at[2]; if(o.yaw!=null) F.yaw=o.yaw; if(o.pitchRad!=null) F.pitch=o.pitchRad; if(o.speed!=null) F.speed=o.speed; F.yawV=F.pitchV=0; }; put(90); }   /* fly camera: position (m), yaw and pitch (rad), speed (m/s) */ return {mode:P.camMode,target:[P.tx,P.tz],height:P.ty,dist:P.camDist,pitch:P.pitch,orbit:P.orbit,eye:G.eye&&G.eye.map(v=>+v.toFixed(2)),forward:G.cam&&G.cam.f.map(v=>+v.toFixed(3))}; },
-  addObject(o={}){ const G=GameEngine, kind={sphere:0,ball:0,box:1,cube:1,ring:2,torus:2}[o.kind||'sphere']??0, at=o.at||[0,0], s=o.size||2;
+  addObject(o={}){ if(typeof MatMgr!=='undefined'&&typeof o.material==='string') o=MatMgr.apply(o); const G=GameEngine, kind={sphere:0,ball:0,box:1,cube:1,ring:2,torus:2}[o.kind||'sphere']??0, at=o.at||[0,0], s=o.size||2;
     (G.userObjs||(G.userObjs=[])).push({kind,x:at[0],z:at[1],height:o.height??s+2,s,o:{col:o.color,mat:o.material??(o.color?-1:undefined),mir:o.mirror,w:o.spin,tilt:o.tilt,bob:o.bob,h:kind===1?(o.half||[s,s,s]):undefined,glow:o.glow}});
     G.obSig=null; const id=G.userObjs.length-1; G.events.emit('entity.added',{id,kind:['sphere','box','ring'][kind]}); return id; },
   objects(){ return (GameEngine.userObjs||[]).map((u,i)=>({i,kind:['sphere','box','ring'][u.kind],at:[u.x,u.z],height:u.height,size:u.s})); },

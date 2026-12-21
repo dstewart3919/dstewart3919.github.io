@@ -108,7 +108,7 @@ Object.assign(WorldStreamSystem.prototype,{
   /* one chunk's rocks as records (made once, when it loads or the rock shapes change) */
   chunkRocks(c,P,V){ const out=[], R=this.rulesNow||[], sinkK=P.rockSink??.25, coll=typeof ObjFlags==='undefined'||ObjFlags.forced('rocks','collide',P)!==false, K=c.K, TY={};
     for(let o=0;o<K.length;o+=8){ const u=R[K[o+5]]; if(!u) continue; const g=V[u.k]&&V[u.k][K[o+6]]; if(!g) continue; const T=TY[u.k]||(TY[u.k]=RockGen.TYPES.find(t=>t.id===u.k)); if(!T) continue;
-      const x=K[o], y=K[o+1], z=K[o+2], size=T.size*(u.sz0+(u.sz1-u.sz0)*K[o+4]), sink=sinkK*(.6+.8*K[o+7]), ty=y-g.minY*size-sink*g.height*size, cc=GE_ROCK_COL[u.k]||[.3,.3,.3], tint=.85+.3*gpHash3(x*3,z*3,9);
+      const x=K[o], y=K[o+1], z=K[o+2], size=T.size*(u.sz0+(u.sz1-u.sz0)*K[o+4]), sink=sinkK*(.6+.8*K[o+7]), ty=y-g.minY*size-sink*g.height*size, cc=(typeof MatMgr!=='undefined'?MatMgr.rgb('rock.'+u.k,GE_ROCK_COL[u.k]):GE_ROCK_COL[u.k])||[.3,.3,.3], tint=.85+.3*gpHash3(x*3,z*3,9);
       out.push({kind:u.k,v:K[o+6],x,z,y,ty,yaw:K[o+3],size,col:[cc[0]*tint,cc[1]*tint,cc[2]*tint],cy:ty+(g.minY+g.height*.5)*size,hr:Math.max(.05,g.hr*size*.8),vr:Math.max(.05,g.height*size*.5),collide:coll}); }
     /* the chunk's own collision grid (24 m cells): a sphere tests only the rocks in the cells it touches */
     const grid=new Map(); for(const r of out){ if(!r.collide) continue; const x0=Math.floor((r.x-r.hr)/24), x1=Math.floor((r.x+r.hr)/24), z0=Math.floor((r.z-r.hr)/24), z1=Math.floor((r.z+r.hr)/24);
