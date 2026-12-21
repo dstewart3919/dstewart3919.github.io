@@ -6,7 +6,7 @@ Predator Engine system folder. Files in build order (engine/manifest.json). Gene
 vegetation: the part of  that belongs to this system
 
 
-## `shaders.js` (4 KB)
+## `shaders.js` (5 KB)
 vegetation: the part of  that belongs to this system
 
 

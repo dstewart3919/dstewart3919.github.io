@@ -59,11 +59,11 @@ class EntitySystem extends PESystem { static key='entities'; static needs=[];
          A tileable material is laid on from three sides in the object's own space and the three are blended by which way the surface faces, so there is no seam, no pinch,
          and the texture turns with the object. Each side gets parallax (the lookup slides toward the eye by the material's height) and the material's normal map.
          vK.a = material layer + glow; a layer below zero keeps the plain measured grid (the pill). */
-      this.G.p.obj=geProgram(GE_HEAD+`in vec3 vW,vN,vL,vM; in vec4 vK; flat in vec4 vQ,vE; in float vG; layout(location=0) out vec4 o0; uniform sampler2DArray uMat,uMat2; uniform samplerCube uSkyCube; uniform float uPar,uNrm,uTexOn; ${GE_COMMON}
+      this.G.p.obj=geProgram(GE_HEAD+`in vec3 vW,vN,vL,vM; in vec4 vK; flat in vec4 vQ,vE; in float vG; layout(location=0) out vec4 o0; uniform sampler2DArray uMat,uMat2; uniform samplerCube uSkyCube; uniform float uPar,uNrm,uTexOn; ${GE_COMMON} ${GE_GC_GLSL}
         vec3 rot(vec4 q,vec3 v){ return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v); }
         vec3 gA; vec2 gNm; float gRo;
         void side(vec2 st,vec2 ve,float L,float w,float par){ vec2 dx=dFdx(st), dy=dFdy(st); if(par>0.) st+=ve*(textureGrad(uMat,vec3(st,L),dx,dy).a-.5)*par; vec4 a=textureGrad(uMat,vec3(st,L),dx,dy), m=textureGrad(uMat2,vec3(st,L),dx,dy); gA+=w*pow(a.rgb,vec3(2.2))*mix(1.,m.a,.6); gNm=(m.xy*2.-1.); gRo+=w*m.b; }
-        void main(){ vec3 n=normalize(vN); float dist=length(vW-uEye); vec3 V=(vW-uEye)/dist; float lay=floor(vK.a+.001), glow=vK.a-lay; vec3 alb; float ro=.6;
+        void main(){ geGcDither(vW); vec3 n=normalize(vN); float dist=length(vW-uEye); vec3 V=(vW-uEye)/dist; float lay=floor(vK.a+.001), glow=vK.a-lay; vec3 alb; float ro=.6;
           if(lay>=0.&&uTexOn>.5){ vec3 nl_=normalize(vM), w=pow(abs(nl_),vec3(5.)); w/=w.x+w.y+w.z; vec3 q=vL/vG, ve=rot(vec4(-vQ.xyz,vQ.w),-V), nn=nl_;   /* ve = direction to the eye in the object's space */
             float par=uPar*.035*(1.-smoothstep(30.,90.,dist/max(vG*.4,1.))); gA=vec3(0.); gRo=0.;
             if(w.x>.02){ side(q.zy,ve.zy/max(abs(ve.x),.35),lay,w.x,par); nn+=w.x*uNrm*vec3(0.,gNm.y,gNm.x); }
@@ -72,6 +72,7 @@ class EntitySystem extends PESystem { static key='entities'; static needs=[];
             alb=gA*mix(vec3(1.),vK.rgb*1.5,.5); ro=gRo; n=normalize(rot(vQ,normalize(nn))); }
           else { vec3 q=vL/vG, fw=fwidth(q), g=abs(fract(q)-.5); float far=clamp(max(fw.x,max(fw.y,fw.z))*2.,0.,1.), line=(1.-smoothstep(.0,1.5*max(fw.x,max(fw.y,fw.z))+.02,.5-max(g.x,max(g.y,g.z))))*(1.-far);
             float chk=mix(mod(floor(q.x)+floor(q.y)+floor(q.z),2.),.5,far); alb=vK.rgb*(.8+.2*chk)*(1.-.4*line); }
+          alb=geGround(alb,vW);   /* v181: near the ground the object takes the ground's colour (rocks/ground_contact.js) */
           int ci; float sh=geShadow(vW,n,ci), nl=max(dot(n,uSunL),0.), spec=pow(max(dot(n,normalize(uSunL-V)),0.),mix(12.,120.,1.-ro))*(1.-ro)*.5*nl*sh, rim=pow(1.-max(dot(n,-V),0.),3.)*.12;
           vec3 c=alb*(uSunC*nl*sh+geSpot(vW,n)+mix(mix(uAmbG,uAmbS,n.y*.5+.5),textureLod(uSkyCube,n,6.).rgb*.9,.6))+uSunC*spec+uAmbS*rim*alb*2.+alb*glow; geGB(n,alb);   /* light from the whole sky (its blurriest cube level), so objects are not black against a dusk sky */
           /* mirror layer: the static sky cube map laid over the material. A rougher material reads a blurrier level of the cube; the layer is strongest at grazing angles */
@@ -90,7 +91,7 @@ class EntitySystem extends PESystem { static key='entities'; static needs=[];
     for(const b of balls) if(b.hs) add(G.box,b.p,b.q,2*b.hs[0],2*b.hs[1],2*b.hs[2],-.5,b.col,Math.max(b.r*1.6,.5)); else add(G.ball,b.p,b.q,2*b.r,2*b.r,2*b.r,-.5,b.col,Math.max(b.r*1.6,.5));   /* crater debris: boxes */
     if(pill){ const s=Math.sin(Y.yaw), c=Math.cos(Y.yaw), Q=Y.Q||(Y.Q=[0,0,0,1]); Q[1]=Math.sin(Y.yaw*.5); Q[3]=Math.cos(Y.yaw*.5); add(G.cap,Y.pos,Q,1,1,1,0,[1,.48,.1,-1],.4);
       if(!depth) add(G.box,[Y.pos[0]-s*(GP_R-.02),Y.pos[1]+.22,Y.pos[2]-c*(GP_R-.02)],Q,.4,.16,.1,-.5,[.05,.06,.08,-1],9); }   /* a dark visor shows which way the pill faces */
-    const pr=depth?this.G.p.objD:this.G.p.obj; geUse(pr,U);
+    const pr=depth?this.G.p.objD:this.G.p.obj; geUse(pr,depth||typeof GroundContact==='undefined'?U:{...U,...GroundContact.u(U,'objects')});
     if(!depth){ const on=!!(this.G.matT&&this.G.matT2); if(on){ gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.G.matT); gl.uniform1i(pr.u.uMat,14); gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.G.matT2); gl.uniform1i(pr.u.uMat2,13); gl.activeTexture(gl.TEXTURE0); } gl.uniform1f(pr.u.uTexOn,on?1:0); FXR.refl.bindCube(pr,'uSkyCube',this.G.sky.tex,12); gl.activeTexture(gl.TEXTURE0); }
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); let calls=0;
     for(const k in G){ const m=G[k]; if(!m.n) continue; gl.bindBuffer(gl.ARRAY_BUFFER,m.ib); gl.bufferSubData(gl.ARRAY_BUFFER,0,m.ia,0,m.n*20); gl.bindVertexArray(m.vao); gl.drawElementsInstanced(gl.TRIANGLES,m.count,m.type,0,m.n); calls++; }

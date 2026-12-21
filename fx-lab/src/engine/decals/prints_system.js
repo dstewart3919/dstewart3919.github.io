@@ -6,17 +6,18 @@ class FootprintSystem extends PESystem { static key='prints'; static needs=[];
   init(R){ this.R=R; this.G=R.engine; Predator.uniforms(this.name,3,X=>this.uniforms(X.P)); Predator.flag(this.name,U=>U.uPr?'PRINTS':''); Predator.expose(this.G,this,{prS:'st',prOn:'on',prP:'progs'},{prTick:'tick',prU:'uniforms',prGround:'ground',prFree:'free'}); }
   /* the map and its passes, made when the player first walks (nothing exists before) */
   alloc(ri){ const N=GE_PRINT_N[ri], L=GE_PRINT_L[ri], o={fmt:HALF,filter:gl.LINEAR};
-    if(!this.progs) this.progs={ stamp:geProgram(GE_HEAD+GE_PRINT_STAMP,GE_PRINT_VS), relax:geProgram(GE_HEAD+GE_PRINT_RELAX,GE_PRINT_VS),
+    if(!this.progs) this.progs={ stamp:geProgram(GE_HEAD+GE_PRINT_STAMP,GE_PRINT_VS), stampU:geProgram(GE_HEAD+'#define GS_UNI\n'+GE_PRINT_STAMP,GE_PRINT_VS), relax:geProgram(GE_HEAD+GE_PRINT_RELAX,GE_PRINT_VS),
       copy:geProgram(GE_HEAD+`out vec4 o; uniform sampler2D uSrc; void main(){ o=texelFetch(uSrc,ivec2(gl_FragCoord.xy),0); }`,GE_PRINT_VS) };
-    return this.st={ri,N,L,tx:L/N,A:fbo(N,N,o),B:fbo(N,N,o),ox:NaN,oz:0,occ:new Uint32Array(32),q:[],act:[],top:0,bot:0,n:0,made:0,gen:this.G.genN,
+    return this.st={uni:this.uni,ri,N,L,tx:L/N,A:fbo(N,N,o),B:fbo(N,N,o),ox:NaN,oz:0,occ:new Uint32Array(32),q:[],act:[],top:0,bot:0,n:0,made:0,gen:this.G.genN,
       side:1,lx:null,acc:0,air:false,vy:0,rAcc:null,R:new Float32Array(128),sa:new Float32Array(64),sb:new Float32Array(64),sc:new Float32Array(64)}; }
   free(){ const S=this.st; if(S){ S.A.dispose(); S.B.dispose(); } this.st=null; this.on=false; }
   /* once a frame, before the shadows: follow the player, make this frame's prints, let recent ones settle */
   tick(P,dt){ if(P.prints===false||!EXT_CBF){ if(this.st) this.free(); this.on=false; return; }
     const ri0=GE_PRINT_RES.indexOf(P.printRes), ri=ri0<0?1:ri0, Y=this.G.ply, on=!!(Y&&Y.on); let S=this.st;
-    if(S&&(S.ri!==ri||S.gen!==this.G.genN)){ this.free(); S=null; }   /* a new map size or a new world: start clean */
-    if(!S){ this.on=false; if(!on) return; S=this.alloc(ri); }
-    if(on){ this.centre(Y.pos[0],Y.pos[2]); this.feet(P,dt); } this.shots(P);
+    const GS=typeof GroundState!=='undefined'?GroundState:null; this.uni=!!(GS&&GS.unified(P)); const fc=GS&&this.uni?GS.stampFocus(P,on):null;   /* v181: the unified stamp map (groundstate/) */
+    if(S&&(S.ri!==ri||S.gen!==this.G.genN||S.uni!==this.uni)){ this.free(); S=null; }   /* a new map size or a new world: start clean */
+    if(!S){ this.on=false; if(!on&&!fc) return; S=this.alloc(ri); }
+    if(on){ this.centre(Y.pos[0],Y.pos[2]); this.feet(P,dt); } else if(fc) this.centre(fc[0],fc[1]); this.shots(P); if(fc) GS.stamps(this,P,dt);
     this.run(P,dt); this.on=S.n>0; }
   /* the window recentres in whole occupancy cells once the player is a fifth of it from the middle: the map is shifted by a copy, the strip that comes in is cleared */
   centre(cx,cz){ const S=this.st, cell=S.L/32;
@@ -34,7 +35,8 @@ class FootprintSystem extends PESystem { static key='prints'; static needs=[];
   /* what the ground under a foot does with it (GE_PRINT_MAT), or null where it takes no print */
   ground(P,x,z){ const M=GE_PRINT_MAT, c=this.G.cellAt(x,z), id=this.G.ID?this.G.ID[c]:0, h=this.G.hAt(x,z), sea=!!this.G.baseWater, du=this.G.WD?this.G.WD[c*4]:0;
     if(du>.02||(sea&&h<-.05)) return M.seabed;   /* under the sea or a stream: a firm wet bed; nothing seeps in, it is under water already */
-    const rain=P.weather==='Rain'||P.weather==='Storm', swash=sea&&h<(this.G.swH??.5)*1.15+.35, k=GE_PRINT_ID[id], bh=P.beachH??4.5;   /* swash: as high as the waves run up the beach */
+    const gs=typeof GroundState!=='undefined'?GroundState.printGround(P,x,z):undefined; if(gs!==undefined) return gs;   /* v181: snow lying from a snowfall (groundstate/) */
+    const rain=P.weather==='Rain'||P.weather==='Storm'||(typeof GroundState!=='undefined'&&GroundState.wetAt(x,z)>.5), swash=sea&&h<(this.G.swH??.5)*1.15+.35, k=GE_PRINT_ID[id], bh=P.beachH??4.5;   /* swash: as high as the waves run up the beach */
     if(id===0){ const n=this.G.nAt(x,z,this.pn||(this.pn=[0,1,0])), sl=1-n[1];   /* the Auto rules, as the terrain shader applies them */
       if(sl>(P.rockSlope??.36)+.03) return null;
       if(h>(P.snowH??95)&&sl<.45) return M.snow;
@@ -85,13 +87,13 @@ class FootprintSystem extends PESystem { static key='prints'; static needs=[];
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.CULL_FACE); gl.bindVertexArray(emptyVAO);
     const win=[S.ox,S.oz,S.L,N], R=S.R, draw=(prog,uni,dst,rects)=>{ R.fill(0); const n=Math.min(rects.length,32); for(let i=0;i<n;i++) R.set(rects[rects.length-n+i],i*4); geUse(prog,{...uni,uR:{v4:R},uN:N}); target(dst); gl.drawArraysInstanced(gl.TRIANGLES,0,6,n); };
     while(S.q.length){ const b=S.q.splice(0,16); for(let i=0;i<b.length;i++){ const s=b[i], m=s.m; S.sa.set([s.x,s.z,s.a,s.sz],i*4); S.sb.set([s.type,s.depth,s.side,m.lumpy],i*4); S.sc.set([m.rim,m.edge,m.tread,m.kick],i*4); }
-      const rects=b.map(s=>this.rect(s.x,s.z,s.R,0)).filter(Boolean); if(!rects.length) continue; draw(PP.stamp,{uPrev:{tex:S.A.tex},sA:{v4:S.sa},sB:{v4:S.sb},sC:{v4:S.sc},uCount:{i:b.length},uWin:win},S.B,rects); draw(PP.copy,{uSrc:{tex:S.B.tex}},S.A,rects); }
+      const rects=b.map(s=>this.rect(s.x,s.z,s.R,0)).filter(Boolean); if(!rects.length) continue; draw(S.uni?PP.stampU:PP.stamp,{uPrev:{tex:S.A.tex},sA:{v4:S.sa},sB:{v4:S.sb},sC:{v4:S.sc},uCount:{i:b.length},uWin:win},S.B,rects); draw(PP.copy,{uSrc:{tex:S.B.tex}},S.A,rects); }
     if(S.act.length&&P.printSettle!==false){ const G=new Map(); for(const a of S.act){ const r=this.rect(a.x,a.z,a.R,3); if(!r) continue; if(!G.has(a.m)) G.set(a.m,[]); G.get(a.m).push(r); }   /* each ground settles its own way */
       const acc=S.rAcc||(S.rAcc={}); for(const [m,rects] of G){ const ips=m.tan>0?(m.tan<.8?150:110):30; acc[m.name]=Math.min((acc[m.name]||0)+dt*ips,4); const n=Math.floor(acc[m.name]); acc[m.name]-=n;
         const u={uPrev:{tex:S.A.tex},uRx:[m.tan*S.tx,m.rate,m.seep/ips,m.tan>0?1:0]}; for(let i=0;i<n;i++){ draw(PP.relax,u,S.B,rects); draw(PP.copy,{uSrc:{tex:S.B.tex}},S.A,rects); } } }
     gl.bindVertexArray(quadVAO); }
   /* the terrain's uniforms (nothing while there are no prints) */
-  uniforms(P){ const S=this.st; if(!S||!this.on) return {}; return {uPr:{tex:S.A.tex},uPrO:[S.ox,S.oz,S.L,S.tx],uPrH:[S.top,S.bot,GE_PRINT_STEPS[S.ri],S.L*.5+16],uPrM:{u4:S.occ}}; }
+  uniforms(P){ const S=this.st; if(!S||!this.on) return {}; return {uPr:{tex:S.A.tex},uPrO:[S.ox,S.oz,S.L,S.tx],uPrH:[S.top,S.bot,GE_PRINT_STEPS[S.ri],S.L*.5+16],uPrM:{u4:S.occ},uPrU:S.uni?1:0}; }
 }
 Predator.forward('decals',{prTick:'tick',prU:'uniforms',prGround:'ground',prFree:'free'});   /* the engine's old method names, usable from load (see Predator.forward) */
 

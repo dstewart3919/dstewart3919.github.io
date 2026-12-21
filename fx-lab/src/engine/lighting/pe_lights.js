@@ -12,32 +12,46 @@
                in (next step on the checklist), 'deferred' and 'auto' lights share the forward slots, the strongest first.
      sprite:   every light can draw a small glow where it is. The glow is drawn into the scene before the water, so the water's reflections and refraction show
                it even for lights too many or too far to light the surfaces — the cheap way for thousands of lights to show in reflections.
+   Light modes (v181): each light is also 'baked' | 'realtime' | 'both' (field bake; add() also takes it as mode:'baked'|'realtime'|'both'). A baked light is drawn once
+     into the light map over the ground (lighting/pe_lightmap.js, with land shadows) and costs nothing a frame; a real-time one goes the forward / clustered /
+     deferred way; 'both' is in the map for the ground, plants and rocks and real-time for everything else (the car, the player, objects). Lights made with add()
+     are taken as not moving (static) unless they say moves:true; lights handed over each frame with put() move unless they say static:true. Setting lightModes
+     forces every static light to one mode; with the light map off every light is real-time. Street lamps are 'both'; add() lights default to 'realtime'.
+     Systems with many fixed lamps hand them to the map with bakeLights(owner,list) (every lamp, not only the nearest).
+   Clustered (setting lightPath, lighting/pe_clusters.js): many small lights at a fixed cost in the forward shaders, each pixel looping only its cluster's lights.
    Lights given now: the car's headlights (vehicles), the buoys' blinking lamps (props), the effect object when its effect gives light (fire flickers; setting orbLight). Test: command "lights.test 40" scatters 40 coloured lamps round the camera,
    "lights.test 0" takes them away. Settings: lamps, lampPower, lampSprites. Command: lights.
    ===================================================================== */
 const GEL_SPR_VS=`#version 300 es
   precision highp float; uniform mat4 uVP; uniform vec3 uCR,uCU; layout(location=0) in vec4 aP; layout(location=1) in vec4 aC; ${GE_BEND} out vec2 vQ; out vec3 vC; out vec3 vW;
   void main(){ int v=gl_VertexID; vec2 q=vec2(v==1||v==4||v==5?1.:-1.,v==2||v==3||v==5?1.:-1.); vQ=q; vC=aC.rgb; vec3 w=aP.xyz+(uCR*q.x+uCU*q.y)*aP.w; vW=w; gl_Position=uVP*vec4(geBend(w),1.); }`;
-const GEL_SPR_FS=()=>GE_HEAD+`in vec2 vQ; in vec3 vC; in vec3 vW; layout(location=0) out vec4 o0; ${GE_COMMON}
-  void main(){ float r2=dot(vQ,vQ); if(r2>1.) discard; float k=exp(-r2*5.)+.25*exp(-r2*1.6); float dist=length(vW-uEye); o0=vec4(vC*k*uExp*exp(-uFog*dist),1.); }`;
+const GEL_SPR_FS=()=>GE_HEAD+`in vec2 vQ; in vec3 vC; in vec3 vW; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_EMIT_GLSL}
+  void main(){ float r2=dot(vQ,vQ); if(r2>1.) discard; float k=exp(-r2*5.)+.25*exp(-r2*1.6); float dist=length(vW-uEye); o0=vec4(vC*k*uExp*exp(-uFog*dist),1.); geEm(o0.rgb,1.); }`;
 class LightManager extends PESystem { static key='lights'; static needs=[];
   constructor(){ super('lighting.lights',{label:'Light manager: point and spot lights, glows',file:'lighting/pe_lights.js',groups:['Light shafts and spot lights'],isOn:P=>P.lamps!==false});
-    this.by=new Map(); this.kept=new Set(); this.arr=new Float32Array(GE_LAMP_MAX*12); this.n=0; this.cand=0; this.sprN=0; this.spr=null; this.prog=null; this.failed=''; this.test=[]; }
+    this.by=new Map(); this.kept=new Set(); this.statics=new Map(); this.P=null; this.arr=new Float32Array(GE_LAMP_MAX*12); this.n=0; this.cand=0; this.sprN=0; this.spr=null; this.prog=null; this.failed=''; this.test=[]; }
   init(R){ this.R=R; const S=this; Predator.uniforms(this.name,2,X=>this.u(R.engine,X.P)); Predator.flag(this.name,U=>U.uLampN&&U.uLampN.i>0?'':'NOLAMP');
     Predator.step('lighting.lights','lights from the car and the buoys',function(dt,t,P){ S.gather(this,P); },108);
     Object.assign(GameEngine,{ passLightSprites(X){ S.drawSprites(this,X); } });
     Predator.pass({fn:'passLightSprites',sys:'lighting.lights',label:'light glows',reads:'P g geoOn',makes:'',at:106});
     R.commands.on('lights',()=>this.report(),'the lights this frame: how many, which way drawn');
-    R.commands.on('lights.test',n=>this.testLights(+n||0),'lights.test <n>: scatter n coloured lamps round the camera (0 = take them away)');
+    R.commands.on('lights.test',(n,m)=>this.testLights(+n||0,m),'lights.test <n> [baked|both|realtime]: scatter n coloured lamps round the camera (0 = take them away)');
     GE.lights=()=>this.report(); }
-  add(def){ const L={type:'point',mode:'auto',sprite:.25,...def}, M=this; this.kept.add(L); return {light:L,set(o){ Object.assign(L,o); return this; },remove(){ M.kept.delete(L); }}; }
+  add(def){ const L={type:'point',mode:'auto',sprite:.25,...def}, M=this; if(/^(baked|realtime|both)$/.test(L.mode)){ L.bake=L.mode; L.mode='auto'; } if(L.static===undefined) L.static=!L.moves; this.kept.add(L); return {light:L,set(o){ Object.assign(L,o); return this; },remove(){ M.kept.delete(L); }}; }
   put(owner,list){ if(list&&list.length) this.by.set(owner,list); else this.by.delete(owner); }
-  testLights(n){ for(const h of this.test) h.remove(); this.test=[]; const G=this.R.engine, e=G.eye||[0,0,0];
+  /* lights for the light map only (every lamp of a system, lit or not: c already scaled by how lit it is); the map rebakes when they change */
+  bakeLights(owner,list){ if(list&&list.length) this.statics.set(owner,list); else this.statics.delete(owner); }
+  /* a light's mode this frame: 'realtime' | 'baked' | 'both' (forced by setting lightModes for lights that do not move; all real-time while the light map is off) */
+  bakeOf(l){ const P=this.P||{}; if(typeof LightMap==='undefined'||!LightMap.on) return 'realtime'; const b=l.bake||'realtime'; if(!l.static) return b;
+    const m=GE_LIGHTMODES.indexOf(P.lightModes); return m===1?'realtime':m===2?'baked':m===3?'both':b; }
+  live(l){ return this.bakeOf(l)!=='baked'; }   /* drawn in real time (forward slots, clusters, deferred) */
+  both(l){ return this.bakeOf(l)==='both'; }
+  testLights(n,mode){ for(const h of this.test) h.remove(); this.test=[]; const G=this.R.engine, e=G.eye||[0,0,0], bake=/^(baked|both|realtime)$/.test(mode)?mode:'realtime';
     for(let i=0;i<n;i++){ const a=i*2.39996, r=6+Math.sqrt(i)*7, x=e[0]+Math.cos(a)*r, z=e[2]+Math.sin(a)*r, h=G.hAt?G.hAt(x,z):0, hue=(i*.137)%1, c=[0,1,2].map(j=>.5+.5*Math.cos(6.2832*(hue+j/3)));
-      this.test.push(this.add({p:[x,Math.max(h,G.baseWater?0:-1e9)+1.2,z],c:c.map(v=>v*40),r:10,sprite:.6})); }
-    return {made:n}; }
+      this.test.push(this.add({p:[x,Math.max(h,G.baseWater?0:-1e9)+1.2,z],c:c.map(v=>v*40),r:10,sprite:.6,bake})); }
+    return {made:n,mode:bake}; }
   /* the lights the systems here give each frame (a system can also call put() or add() itself) */
-  gather(G,P){ const dark=Math.max(0,Math.min(1,(.18-(G.sunEl??1))/.22)), k=P.lampPower??1, t=G.time||0;
+  gather(G,P){ this.P=P; const dark=Math.max(0,Math.min(1,(.18-(G.sunEl??1))/.22)), k=P.lampPower??1, t=G.time||0;
     const V=this.R.vehicles, C=V&&V.sim, car=V&&V.car;
     if(C&&car&&C.f&&V.isOn(P)){ const f=C.f,u=C.u,l=C.l, base=[0,1,2].map(i=>C.pos[i]+f[i]*2.1+u[i]*.75), d=[0,1,2].map(i=>f[i]-u[i]*.08), pw=520*k*(.15+.85*dark);
       this.put('vehicles',[-1,1].map(s=>({type:'spot',mode:'forward',p:[0,1,2].map(i=>base[i]+l[i]*.72*s),c:[pw,pw*.95,pw*.82],r:45,d,cone:Math.cos(.42),sprite:.18}))); } else this.put('vehicles',null);
@@ -50,10 +64,10 @@ class LightManager extends PESystem { static key='lights'; static needs=[];
   /* the shared uniforms for this frame: the GE_LAMP_MAX lights that matter most to the camera (forward first, then the strongest of the rest) */
   u(G,P){ if(P.lamps===false) return {uLampN:{i:0}}; const e=G.eye||[0,0,0], all=[];
     const hyb=typeof Deferred!=='undefined'&&Deferred.active;
-    this.each(l=>{ if(hyb&&l.mode!=='forward') return; const dx=l.p[0]-e[0], dy=l.p[1]-e[1], dz=l.p[2]-e[2], dd=dx*dx+dy*dy+dz*dz, far=l.r+250; if(dd>far*far) return; all.push([(l.mode==='forward'?1e9:0)+(l.c[0]+l.c[1]+l.c[2])/(dd+l.r*l.r),l]); });
+    this.each(l=>{ if(hyb&&l.mode!=='forward'||!this.live(l)) return; const dx=l.p[0]-e[0], dy=l.p[1]-e[1], dz=l.p[2]-e[2], dd=dx*dx+dy*dy+dz*dz, far=l.r+250; if(dd>far*far) return; all.push([(l.mode==='forward'?1e9:0)+(l.c[0]+l.c[1]+l.c[2])/(dd+l.r*l.r),l]); });
     this.cand=all.length; if(!all.length){ this.n=0; return {uLampN:{i:0}}; }
     all.sort((a,b)=>b[0]-a[0]); const n=this.n=Math.min(GE_LAMP_MAX,all.length), A=this.arr; A.fill(0);
-    for(let i=0;i<n;i++){ const l=all[i][1], o=i*12; A[o]=l.p[0]; A[o+1]=l.p[1]; A[o+2]=l.p[2]; A[o+3]=l.r; A[o+4]=l.c[0]; A[o+5]=l.c[1]; A[o+6]=l.c[2];
+    for(let i=0;i<n;i++){ const l=all[i][1], o=i*12; A[o]=l.p[0]; A[o+1]=l.p[1]; A[o+2]=l.p[2]; A[o+3]=l.r; A[o+4]=l.c[0]; A[o+5]=l.c[1]; A[o+6]=l.c[2]; A[o+7]=this.both(l)?1:0;
       if(l.type==='spot'&&l.d){ const m=Math.hypot(l.d[0],l.d[1],l.d[2])||1; A[o+8]=l.d[0]/m; A[o+9]=l.d[1]/m; A[o+10]=l.d[2]/m; A[o+11]=l.cone??.9; } else A[o+11]=-2; }
     return {uLamp:{v4:A},uLampN:{i:n}}; }
   /* every light's glow, one instanced draw, added into the scene before the water (so reflections show it); the scene's distance channel is left as it is */
@@ -69,5 +83,5 @@ class LightManager extends PESystem { static key='lights'; static needs=[];
     target(g); gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE); gl.colorMask(true,true,true,false);
     geUse(this.prog,{...U,uVP:VP}); gl.bindVertexArray(S.vao); gl.drawArraysInstanced(gl.TRIANGLES,0,6,n);
     gl.colorMask(true,true,true,true); gl.disable(gl.BLEND); gl.depthMask(true); gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(quadVAO); this.sprN=n; }
-  report(){ let kept=0; this.each(()=>kept++); return {owners:[...this.by.keys()],kept:this.kept.size,lights:kept,forward:this.n,candidates:this.cand,glows:this.sprN,deferred:typeof Deferred!=='undefined'?Deferred.report():null}; }
+  report(){ let kept=0; this.each(()=>kept++); return {owners:[...this.by.keys()],kept:this.kept.size,lights:kept,forward:this.n,candidates:this.cand,glows:this.sprN,baked:(()=>{ let b=0,bo=0; this.each(l=>{ const m=this.bakeOf(l); if(m==='baked') b++; else if(m==='both') bo++; }); return {baked:b,both:bo}; })(),clusters:typeof Clusters!=='undefined'?Clusters.report():null,lightMap:typeof LightMap!=='undefined'?LightMap.report():null,deferred:typeof Deferred!=='undefined'?Deferred.report():null}; }
 }

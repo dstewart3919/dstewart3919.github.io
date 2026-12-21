@@ -46,17 +46,17 @@ GE_PROG.shore=()=>frag(`uniform sampler2D uT,uW,uSrcT; uniform vec2 uDir; unifor
         void main(){ vec2 tx=uDir/vec2(textureSize(uW,0)), s=vec2(0.); float ws=0.; for(int i=-6;i<=6;i++){ vec2 uv=vUv+tx*float(i)*uRad/6., m; float k=exp(-float(i*i)*.09);
             if(uFirst==1){ float wet=smoothstep(.01,.05,texture(uW,uv).r); m=vec2(wet,wet*texture(uT,uv).a); } else m=texture(uSrcT,uv).rg; s+=m*k; ws+=k; } o=vec4(s/ws,0.,1.); }`);
 
-GE_PROG.water=()=>geProgram(GE_HEAD+`in vec3 vP; in vec2 vQ; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${GE_WAKE}
+GE_PROG.water=()=>geProgram(GE_HEAD+`in vec3 vP; in vec2 vQ; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${GE_WAKE} ${GE_GLINT_GLSL}
 ${GE_SEASUN}
-        uniform sampler2D uT,uW,uSh,uScene,uPl,uFallM; uniform samplerCube uSkyCube; uniform vec2 uRes; uniform vec3 uWCol; uniform float uCaust,uWShaft,uAbs,uFoamI,uFoamV,uRefr,uPlanar,uWindK,uShoreF,uLodD,uOcOn; uniform vec3 uRefD;
+        uniform sampler2D uT,uW,uSh,uScene,uPl,uFallM; uniform samplerCube uSkyCube; uniform vec2 uRes; uniform vec3 uWCol; uniform float uCaust,uWShaft,uAbs,uFoamI,uFoamV,uRefr,uPlanar,uWindK,uShoreF,uLodD,uOcOn,uWSteep; uniform vec3 uRefD;
         vec3 skyRefl(vec3 R){ vec3 c=textureLod(uSkyCube,R,0.).rgb; if(uSkyMode==0){
             if(uRefD.y>.05){ float a=dot(texture(uSkyF,vec2(.5,.85)).rgb,vec3(.3,.6,.1)), b=dot(textureLod(uSkyCube,uRefD,3.).rgb,vec3(.3,.6,.1)); c*=clamp((a+.02)/(b+.02),.5,1.8); }
             float z=dot(R,uCamF); if(z>.05){ vec2 uv=vec2(dot(R,uCR)/uAspect,dot(R,uCU))/z*uZoom*.5+.5, e=smoothstep(0.,.22,uv)*smoothstep(1.,.78,uv); c=mix(c,texture(uSkyF,clamp(uv,0.,1.)).rgb,e.x*e.y); } } return c; }
         float rip(vec2 p){ return noise(vec3(p,uTime*.6))+.5*noise(vec3(p*2.3+5.,uTime*.9)); }
         vec2 ripG(vec2 p){ float e=.12, c=rip(p); return vec2(rip(p+vec2(e,0.))-c,rip(p+vec2(0.,e))-c)/e; }
         float foamPat(vec2 p){ return smoothstep(.42,.7,noise(vec3(p*1.1,uTime*.25))*.6+noise(vec3(p*2.7+3.,uTime*.4))*.4); }
-        void main(){ if(dot(vP-uEye,uCamF)<.9) discard;   /* the lens plane: the under-water look takes over within 0.9 m of the eye (as the FFT ocean and the sea demo do), so the surface never cuts across the lens */
-          vec2 uv=clamp(vP.xz/uS+.5,0.,1.); vec4 t=texture(uT,uv), w=texture(uW,uv), sh=texture(uSh,uv); float dW=vP.y-t.r; if(dW<0.) discard; if(texture(uFallM,uv).r>.5) discard;
+        void main(){ vec3 gWn=cross(dFdx(vP),dFdy(vP)); if(dot(vP-uEye,uCamF)<.9) discard;   /* the lens plane: the under-water look takes over within 0.9 m of the eye (as the FFT ocean and the sea demo do), so the surface never cuts across the lens */
+          vec2 uv=clamp(vP.xz/uS+.5,0.,1.); vec4 t=texture(uT,uv), w=texture(uW,uv), sh=texture(uSh,uv); float dW=vP.y-t.r; if(dW<0.) discard; if(texture(uFallM,uv).r>.5) discard; if(uWSteep>0.&&abs(gWn.y)<uWSteep*length(gWn)) discard;   /* a film down a cliff (terrain/terrain_fixes.js): only waterfall curtains stand that steep */
           if(uOcOn>.5&&t.r<0.&&t.r+w.r<.15) discard;   /* the sea belongs to the ocean surface (water/ocean_surface.js); this mesh keeps lakes, rivers and falls */   /* a waterfall curtain is drawn here (ge_falls.js) */
           float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist; vec2 suv=gl_FragCoord.xy/uRes;
           vec3 ng=normalize(cross(dFdx(vP),dFdy(vP))); if(ng.y<0.) ng=-ng;
@@ -87,7 +87,7 @@ ${GE_SEASUN}
           #ifdef GE_FFTSEA
           vec3 col=mix(body,refl,F)+geSeaSun(n,V,vQ,uSunL,uSunC)*uExp*shd;
 #else
-          vec3 col=mix(body,refl,F)+uSunC*uExp*pow(max(dot(R,uSunL),0.),350.)*4.*shd;
+          vec3 col=mix(body,refl,F)+uSunC*uExp*pow(max(dot(R,uSunL),0.),350.)*4.*shd; ocGl=uSunC*pow(max(dot(R,uSunL),0.),350.)*4.*shd;
 #endif
           float st=1.-ng.y, shore=pow(1.-smoothstep(.72,.985,sh.r),.8)*.7*(1.-t.a*smoothstep(4.,10.,-t.r)) /* deep open sea is no shoreline, whatever the simulation's rim says */, lap=.5+.5*sin(shore*9.-uTime*1.6+noise(vec3(vP.xz*.2,1.))*6.);
           float lap2=pow(.5+.5*sin(shore*16.-uTime*2.3+noise(vec3(vP.xz*.35,4.))*5.),3.), wk=min(uWindK,2.);
@@ -110,4 +110,5 @@ ${GE_SEASUN}
             if(dot(Tr,Tr)<1e-4) col=below; else { float Ft=.02+.98*pow(1.-max(dot(Tr,-nu),0.),5.); vec3 Tu=Tr; Tu.y=max(Tu.y,0.);
               col=(skyRefl(normalize(Tu+vec3(0.,.001,0.)))+uSunC*uExp*pow(max(dot(Tr,uSunL),0.),900.)*6.)*(1.-Ft)+below*Ft; }
             col=mix(col,uUWc*2.5+uSunC*uExp*.03*max(uSunL.y,0.),foam*.8); }
+          geGlintOut(und?vec3(0.):ocGl*(1.-foam)*smoothstep(0.,.3,dW),V,dist);   /* v181: the sun glint into the emissive layer (glintEm) */
           o0=vec4(mix(texture(uScene,suv).rgb,und?col:geFog(col,V,dist),smoothstep(0.,.3,dW)),min(dist,4.9e4)); }   /* the first 30 cm of water thins out to nothing, so the waterline is soft, not a cut */`,GE_WVS);

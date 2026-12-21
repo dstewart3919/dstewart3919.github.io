@@ -56,6 +56,17 @@ under water and the waterline: state, light under water (uwU), CPU wave height (
 - `waveJS(x,z,P,t)` 
 - `uwU(P,eye)` 
 
+## `ge_bedshadow.js` (4 KB)
+water: the part of  that belongs to this system
+
+- `constructor()` 
+- `isOn(P)` 
+- `mode(P)` 
+- `init(R)` 
+- `active(P)` 
+- `uniforms(X)` 
+- `line()` 
+
 ## `sea_probe.js` (4 KB)
 water: the part of  that belongs to this system
 

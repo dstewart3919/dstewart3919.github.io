@@ -38,3 +38,25 @@ compressed textures: ETC2/EAC (phones) or DXT5 (desktop) encoded in a worker, pr
 - `texCompress(P)` — ground materials: once every layer is made, compress them all in the worker and swap the array in; a later cha
 - `texUncompress()` 
 - `tc2D(lv,w,h)` 
+
+## `pe_emissive_mat.js` (16 KB)
+materials: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `spec(s)` 
+- `custom(P,map)` 
+- `rockMode(P)` 
+- `rockSpec(P,kind)` 
+- `propSpec(P)` 
+- `rockGlow(rec,P)` 
+- `rockSig(P)` 
+- `u(target,P,kind)` 
+- `groundMode(P)` 
+- `groundOn(P)` — ground: one entry per layer
+- `groundU()` 
+- `set(target,spec)` 
+- `whiteTex()` 
+- `image(src)` 
+- `report()` 
+- `line()` 

@@ -16,13 +16,14 @@ function geHalfOn(P){ const g=P._tag&&GE_HALF_GROUPS[P._tag]; return !!(g&&GE_HA
 function geVFKey(P){ if(P._vfIn!==GE_VF){ if(!P._fl){ P._fl=new Set(); for(const m of (P._src[0]+'\n'+(P._src[1]||'')).matchAll(/\bGE_([A-Z][A-Z0-9_]*)\b/g)) P._fl.add(m[1]); }
     P._vfIn=GE_VF; P._vfK=GE_VF.split(',').filter(f=>f&&P._fl.has(f)).sort().join(','); } return P._vfK; }
 function geUse(P,uni){
+  if(typeof GE_EMHOOK==='function') GE_EMHOOK(P);   /* v180: the emissive layer turns its slot on for glowing programs only (renderer/pe_emissive.js) */
   if(P._src){ const K=geVFKey(P)+(geHalfOn(P)?'|HALF':''); if(P.vf!==K){ let v=P.cache[K];
     if(!v){ const half=K.endsWith('|HALF'), d=K.replace('|HALF','').split(',').filter(Boolean).map(f=>'#define GE_'+f+'\n').join(''), ins=s=>/^#version[^\n]*\n/.test(s)?s.replace(/^(#version[^\n]*\n)/,'$1'+d):s;
       try{ const q=program(half?geHalfSrc(ins(P._src[0])):ins(P._src[0]),ins(P._src[1])); v=P.cache[K]={p:q.p,u:q.u}; }catch(e){ console.warn('shader variant',K,e); if(typeof PELog!=='undefined') PELog.add('shader variant','['+(K||'none')+'] '+String(e&&e.message||e).slice(0,400)); v=P.cache[K]=P.cache['']; } }
     P.p=v.p; P.u=v.u; P.vf=K; } }
   gl.useProgram(P.p); const L=P.u, C=L.__c||(L.__c={}); let unit=0;
   for(const k in uni){ const loc=L[k]; if(loc==null||k==='__c') continue; const v=uni[k];
-    if(v&&v.tex){ gl.activeTexture(gl.TEXTURE0+unit); gl.bindTexture(v.arr?gl.TEXTURE_2D_ARRAY:v.d3?gl.TEXTURE_3D:gl.TEXTURE_2D,v.tex); if(C[k]!==unit){ gl.uniform1i(loc,unit); C[k]=unit; } unit++; continue; }
+    if(v&&v.tex){ if(unit===13) unit=15;   /* 13 and 14 are bound by hand (the ground's material arrays) */ gl.activeTexture(gl.TEXTURE0+unit); gl.bindTexture(v.arr?gl.TEXTURE_2D_ARRAY:v.d3?gl.TEXTURE_3D:gl.TEXTURE_2D,v.tex); if(C[k]!==unit){ gl.uniform1i(loc,unit); C[k]=unit; } unit++; continue; }
     if(typeof v==='number'){ if(C[k]!==v||GE_NOCACHE[k]){ gl.uniform1f(loc,v); C[k]=v; } continue; }
     if(v&&v.i!==undefined){ if(C[k]!==v.i||GE_NOCACHE[k]){ gl.uniform1i(loc,v.i); C[k]=v.i; } continue; }
     if(v&&v.u4){ gl.uniform4uiv(loc,v.u4); continue; }   /* uvec4 arrays (bit masks): small, set every time */
@@ -135,12 +136,15 @@ const GE_GOBOS=['Leaves','Window','Fan'];
 /* the spot light, shared by every lit surface shader (appended to GE_COMMON; the passes that draw it are in ge_lights.js): uSpP = position, on | uSpD = direction, cos of the cone | uSpK = edge softness, pattern,
    pattern turn, tan of the cone | uSpC = colour x power */
 const GE_LAMP_MAX=8;
-const GE_LAMP_GLSL=`
+const GE_LAMP_GLSL=`${typeof GE_CLUST_GLSL!=='undefined'?GE_CLUST_GLSL:'float geLmIn=0.; vec3 geLM(vec3 p){ return vec3(0.); }'}
   uniform vec4 uLamp[${GE_LAMP_MAX*3}]; uniform int uLampN;
   /* the local lights: per light, uLamp[3i] = position, reach; uLamp[3i+1] = colour x power; uLamp[3i+2] = spot direction, cos of the half angle (-2 = a point light) */
   vec3 geLamps(vec3 p,vec3 n){ vec3 s=vec3(0.);
+#ifdef GE_CLUST
+    if(geClLamps(p,n,s)) return s;   /* clustered: only the lights of p's cluster (lighting/pe_clusters.js) */
+#endif
 #ifndef GE_NOLAMP
-    for(int i=0;i<${GE_LAMP_MAX};i++){ if(i>=uLampN) break; vec4 a=uLamp[i*3]; vec3 d=a.xyz-p; float dd=dot(d,d); if(dd>a.w*a.w) continue;
+    for(int i=0;i<${GE_LAMP_MAX};i++){ if(i>=uLampN) break; vec4 a=uLamp[i*3]; vec3 d=a.xyz-p; float dd=dot(d,d); if(dd>a.w*a.w) continue; if(geLmIn>.5&&uLamp[i*3+1].w>.5) continue;   /* baked + real-time: in the light map here */
       float dl=sqrt(dd); vec3 L=d/dl; float nl=max(dot(n,L),0.); if(nl<=0.) continue; vec4 sd=uLamp[i*3+2]; float k=sd.w<-1.5?1.:smoothstep(sd.w,sd.w+(1.-sd.w)*.35,dot(-L,sd.xyz));
       float fall=1.-smoothstep(a.w*.6,a.w,dl); s+=uLamp[i*3+1].rgb*nl*k*fall/(dd+.3); }
 #endif
@@ -153,7 +157,7 @@ const GE_LAMP_GLSL=`
   vec3 geOctD(vec2 e){ e=e*2.-1.; vec3 n=vec3(e,1.-abs(e.x)-abs(e.y)); float t=max(-n.z,0.); n.xy+=vec2(n.x>=0.?-t:t,n.y>=0.?-t:t); return normalize(n); }
   void geGB2(vec3 n,vec3 alb,float rough){
 #ifdef GE_GBUF
-    o1=vec4(geOct(normalize(n)),clamp(rough,0.,1.),1.); o2=vec4(sqrt(clamp(alb,0.,1.)),1.);
+    o1=vec4(geOct(normalize(n)),clamp(rough,0.,1.),geLmIn>.5?.75:1.);   /* .75: this surface has the light map */ o2=vec4(sqrt(clamp(alb,0.,1.)),1.);
 #endif
   }
   void geGB(vec3 n,vec3 alb){ geGB2(n,alb,.85); }`;
@@ -182,12 +186,14 @@ const GE_SPOT_GLSL=`
     float sp=smoothstep(uSpD.w,uSpD.w+uSpK.x,dot(-L,uSpD.xyz)), nl=max(dot(n,L),0.); if(sp*nl<=0.) return vec3(0.);
     return uSpC*sp*nl*geGobo(-L)/(dl*dl+.3)*geSpotSh(p+n*(.025+.004*dl),4); }
   /* all the local light on a surface: the flashlight and the lamps (lighting/pe_lamps.js) */
-  vec3 geSpot(vec3 p,vec3 n){ return geSpot1(p,n)+geLamps(p,n); }`;
+  ${GE_PROBE_GLSL}   /* the light probes' change to the sky light (lighting/ge_probes_glsl.js), added with the local light below */
+  vec3 geSpot(vec3 p,vec3 n){ return geSpot1(p,n)+geLamps(p,n)+geAmbD(p,n)+(geLmIn>.5?geLM(p):vec3(0.)); }`;
 
 const GE_COMMON=`
   ${GE_UW}
   uniform vec3 uEye,uCamF,uCR,uCU,uSunL,uSunC,uAmbS,uAmbG,uFogC; uniform float uFog,uFogH,uSea,uSeaOn,uS,uTime,uBias,uExp,uAspect,uZoom; uniform sampler2D uSkyF; uniform int uSkyMode;
   ${FXR.glsl.csm}
+  ${typeof GE_SHFX_GLSL!=='undefined'?GE_SHFX_GLSL:'float geCSMx(vec3 p,vec3 n,out int ci){ return fxrCSM(p,n,uEye,uCamF,ci); }'}   /* shadow filtering modes (lighting/ge_shadowfx_glsl.js) */
   uniform sampler2D uWx,uCsT; uniform vec3 uCSp; uniform vec2 uCSo; uniform vec4 uCsU;
   /* cloud shadow: follow the sun from this point up into the cloud layer and read the cloud engine's weather map there (uCSp = cloud scale, strength, coverage) */
   /* Cloud shadows come from a small map baked from above: for the 3D clouds the cloud engine draws its own sun-visibility through the cloud layer over a square of ground
@@ -210,7 +216,7 @@ const GE_COMMON=`
     float ha=mix(e0*e0,e1*e1,w)*1.5707963, el=asin(clamp(uSunL.y,-1.,1.));
     return mix(1.,smoothstep(ha-uHzP.y,ha+uHzP.y,el),uHzP.w); }
 #endif
-  float geShadow(vec3 p,vec3 n,out int ci){ float s=fxrCSM(p+n*uBias,n,uEye,uCamF,ci);
+  float geShadow(vec3 p,vec3 n,out int ci){ float s=geCSMx(p+n*uBias,n,ci);
 #ifdef GE_HZSH
     if(uNC>0){ float vd=dot(p-uEye,uCamF), far=uSplit[uNC-1], st=mix(far,uNC>1?uSplit[uNC-2]:0.,uHzP.z), t=ci<0?1.:clamp((vd-st)/max(far-st,1e-3),0.,1.);   /* beyond the last drawn cascade, blended in over its far part */
       if(t>0.) s=min(s,mix(1.,geHorizon(p),t)); }

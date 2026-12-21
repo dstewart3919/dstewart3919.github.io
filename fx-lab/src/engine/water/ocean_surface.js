@@ -114,7 +114,7 @@ void main(){
   vB = geBend(vWorld);
   gl_Position = ocVP * vec4(vB, 1.0);
 }`;
-const OCEAN_FS=()=>GE_HEAD+`layout(location=0) out vec4 o0; ${GE_COMMON} uniform samplerCube uSkyCube;
+const OCEAN_FS=()=>GE_HEAD+`layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_GLINT_GLSL} uniform samplerCube uSkyCube;
 ${OCEAN_GLSL}
 in vec3 vWorld;
 in vec3 vB;
@@ -463,7 +463,7 @@ void main(){
     float foamW = foam;
     foam = max(foam, contact * 0.9);
     vec3 fcol = vec3(0.86, 0.9, 0.92) * (ocSunColor * (max(dot(N, L), 0.0) * 0.75 + 0.1) / OC_PI + ocAmb * 0.95);
-    col = mix(col, fcol * (0.82 + 0.25 * pat), foam * (0.62 + 0.33 * pat));
+    col = mix(col, fcol * (0.82 + 0.25 * pat), foam * (0.62 + 0.33 * pat)); ocGl = spec * (1.0 - foam * (0.62 + 0.33 * pat)) * (1.0 - ocAnime);   // v181: the sun glint for the emissive layer (glintEm)
     if (ocAnime > 0.0) {
       vec2 sA = (d0.xy + 0.6 * d1.xy) / max(vec2(1.0) + d0.zw + 0.6 * d1.zw, vec2(0.2)) + wk.yz;
       col = mix(col, oc_animeWater(normalize(vec3(-sA.x, 1.0, -sA.y)), V, L, foamW, cover, contact, refl, spec, bedC, bedT, dist, wp), ocAnime);
@@ -505,6 +505,7 @@ void main(){
     vec3 fb = ocUwCol * 2.5 + ocSunColor * 0.03 * max(L.y, 0.0);
     col = mix(col, fb, foam * 0.8);
   }
+  geGlintOut(ocGl, -V, dist);
   o0 = vec4(geFog(col * uExp, -V, dist), min(dist, 4.9e4));
 }`;
 /* ---- the quadtree mesh: ranges double per level; the last 30% of each range morphs onto the next coarser lattice ---- */
@@ -600,6 +601,7 @@ const OCEAN_BED_VS=`#version 300 es
 out vec2 vUv; void main(){ vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2)); vUv=p; gl_Position=vec4(p*2.-1.,0.,1.); }`;
 const OCEAN_BED_FS=()=>GE_HEAD+`in vec2 vUv; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${GE_CAUS} ${GE_BEND}
   uniform sampler2D uT; uniform mat4 uVP; uniform vec3 uCf,uCr,uCu; uniform vec2 uZA;
+  ${typeof GE_BEDSH_GLSL!=='undefined'?GE_BEDSH_GLSL:''}   /* shadows on this bed (water/ge_bedshadow.js) */
   float bedD(vec2 q){ vec2 uv=clamp(q/uS+.5,.002,.998); float d0=max(-textureLod(uT,uv,0.).r,.5), o=max(abs(q.x),abs(q.y))-uS*.5; return mix(d0,max(d0,50.),smoothstep(0.,uS*.7,o)); }
   void main(){ vec3 rd=normalize(uCf*uZA.x+uCr*(vUv.x*2.-1.)*uZA.y+uCu*(vUv.y*2.-1.)); if(rd.y>-.002) discard;
     float t=(uEye.y+bedD(uEye.xz))/(-rd.y); for(int i=0;i<3;i++){ vec3 q=uEye+rd*t; t=(uEye.y+bedD(q.xz))/(-rd.y); }
@@ -612,6 +614,9 @@ const OCEAN_BED_FS=()=>GE_HEAD+`in vec2 vUv; layout(location=0) out vec4 o0; ${G
     float sy=max(uUWr.y,.2); vec3 att=exp(-uUWs*depth/sy), c=vec3(1.);
 #ifdef GE_FFTSEA
     c=mix(vec3(1.),geCaus(p.xz+uUWr.xz*(depth/sy),depth,sy),smoothstep(0.,.8,depth));
+#endif
+#ifdef GE_BEDSH
+    c*=geBedSh(p,n);
 #endif
     vec3 amb=uUWc*1.4*(.5+.5*n.y)*exp(-uUWs*depth*.5), col=alb*(uSunC*max(dot(n,uUWr),0.)*att*c+amb);
     o0=vec4(geFog(col*uExp,rd,t),min(t,4.9e4)); }`;

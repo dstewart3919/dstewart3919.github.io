@@ -14,7 +14,7 @@ core: the part of  that belongs to this system
 core: the part of  that belongs to this system
 
 
-## `core_shaders.js` (23 KB)
+## `core_shaders.js` (24 KB)
 core: the part of  that belongs to this system
 
 - `if(P._src)` 
@@ -122,7 +122,7 @@ core: the part of ge_render.js that belongs to this system
 - `dispose()` 
 - `frameSetup(X)` 
 
-## `pe_log.js` (14 KB)
+## `pe_log.js` (15 KB)
 crash and error log, the Report button and the device report (CrashLog)
 
 - `constructor()` 
@@ -157,6 +157,6 @@ core: the part of  that belongs to this system
 - `parse(line)` 
 - `report()` 
 
-## `main.js` (7 KB)
+## `main.js` (10 KB)
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 

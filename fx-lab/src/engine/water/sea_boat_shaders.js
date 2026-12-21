@@ -9,7 +9,7 @@ const SEAB_VS=`#version 300 es
   void main(){ mat4 Bm=uBones[int(clamp(aJoint,0.,3.)+.5)]; vec4 lp=Bm*vec4(aPos,1.), wp=uModel*lp; vW=wp.xyz; vN=mat3(uModel)*(mat3(Bm)*aNor); vCol=aCol; vUV=aUV; vDet=aDet; vOP=aPos; vON=aNor;
     vWL=uWL.x+uWL.y*(wp.x-uModel[3].x)+uWL.z*(wp.z-uModel[3].z);   /* the sea's height here: its level under the boat and its slope (the waves are far longer than the hull's triangles) */
     gl_Position=uVP*vec4(geBend(vW),1.); }`;
-const SEAB_FS=()=>GE_HEAD+`in vec3 vW,vN,vOP,vON; in vec4 vCol,vDet; in vec2 vUV; in float vWL; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_CEL}
+const SEAB_FS=()=>GE_HEAD+`in vec3 vW,vN,vOP,vON; in vec4 vCol,vDet; in vec2 vUV; in float vWL; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_CEL} ${GE_EMIT_GLSL}
   uniform samplerCube uSkyCube; uniform sampler2D uBaseTex,uNormTex; uniform int uMat,uTri,uHasBase,uHasNorm; uniform vec4 uBaseCol; uniform float uRough,uMetal,uNScale,uTexS; uniform vec3 uTint; uniform mat3 uRot;
   float ggx(float nh,float a){ float a2=a*a, d=nh*nh*(a2-1.)+1.; return a2/(3.14159*d*d); }
   vec3 env(vec3 R,float r){ vec3 c=textureLod(uSkyCube,R,r*7.).rgb; return mix(c,mix(uAmbG,uAmbS,.3)*.6,smoothstep(0.,-.25,R.y)); }
@@ -29,8 +29,8 @@ const SEAB_FS=()=>GE_HEAD+`in vec3 vW,vN,vOP,vON; in vec4 vCol,vDet; in vec2 vUV
     vec3 F0=mix(vec3(.04),alb,metal); float a=max(rough*rough,.0036); vec3 Fh=F0+(1.-F0)*pow(1.-lh,5.), Fr=F0+(max(vec3(1.-rough),F0)-F0)*pow(1.-nv,5.), amb=mix(uAmbG,uAmbS,n.y*.5+.5), R=reflect(-V,n);
     vec3 spec=uSunC*sh*nl*ggx(nh,a)/(4.*lh*lh);
     if(uMat==8){ float Fg=.04+.96*pow(1.-nv,5.); vec3 refl=env(R,.02)*Fg+spec*Fg, body=(uSunC*nl*sh*.3+amb)*uTint; float al=clamp(uBaseCol.a+(1.-uBaseCol.a)*Fg+dot(refl,vec3(.2126,.7152,.0722))*.3,.04,1.);
-      vec3 gc=min(refl+body*uBaseCol.a,vec3(3e4)); o0=vec4(geFog(gc*uExp,-V,dist)*al,al); return; }   /* tinted glass: mostly reflection, premultiplied */
+      vec3 gc=min(refl+body*uBaseCol.a,vec3(3e4)); geEm(vec3(0.),0.); o0=vec4(geFog(gc*uExp,-V,dist)*al,al); return; }   /* tinted glass: mostly reflection, premultiplied */
     vec3 c=alb*(1.-metal)*(uSunC*nl*sh+amb*ao+geSpot(vW,n))+env(R,rough)*Fr*ao*(.55+.45*sh)+spec*Fh+emis; geGB2(n,alb*(1.-metal)+metal*.3,rough);
     if(uAnime>0.){ vec3 W=geCelWhite(uSunC,uAmbS,uSunL); c=mix(c,geCelBands(min(c,vec3(3e4)),max(W.r,max(W.g,W.b)),4.),uAnime); }
-    o0=vec4(geFog(min(c,vec3(3e4))*uExp,-V,dist),min(dist,4.9e4)); }`;
+    o0=vec4(geFog(min(c,vec3(3e4))*uExp,-V,dist),min(dist,4.9e4)); geEm(geFog(emis*uExp,-V,dist)-geFog(vec3(0.),-V,dist),1.); }`;
 

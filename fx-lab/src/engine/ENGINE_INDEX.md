@@ -20,7 +20,25 @@ Top-level names: `GE_CARS`, `GE_IO`, `GE_LAYERS`, `GE_N`, `GE_NL`, `GE_OBJ`, `GE
 core: the part of  that belongs to this system
 
 
-## `engine/core/core_shaders.js` — 23 KB
+## `engine/lighting/light_glsl.js` — 4 KB
+lighting: the part of  that belongs to this system
+
+Top-level names: `GE_CLUST_GLSL`, `GE_CL_X`, `GE_LM_ON`
+
+
+## `engine/lighting/ge_probes_glsl.js` — 2 KB
+lighting: the part of  that belongs to this system
+
+Top-level names: `GE_PROBE_GLSL`
+
+
+## `engine/lighting/ge_shadowfx_glsl.js` — 5 KB
+lighting: the part of  that belongs to this system
+
+Top-level names: `GE_SHFX_GLSL`
+
+
+## `engine/core/core_shaders.js` — 24 KB
 core: the part of  that belongs to this system
 
 Top-level names: `GE_BEND`, `GE_BROAD`, `GE_CAUS`, `GE_CEL`, `GE_COMMON`, `GE_CONIFERS`, `GE_FLARES`, `GE_GOBOS`, `GE_GRID`, `GE_HALF_GROUPS`, `GE_HEAD`, `GE_LAMP_GLSL`, `GE_LAMP_MAX`, `GE_NOCACHE`, `GE_NOISE_T`, `GE_ORB_SHAPES`, `GE_POM`, `GE_PRINT_RES`, `GE_PVS`, `GE_SEAS`, `GE_SEASUN`, `GE_SHAFTS`, `GE_SPOTS`, `GE_SPOT_GLSL`, `GE_UW`, `GE_WAVES`
@@ -55,7 +73,7 @@ Top-level names: `GE_SET_TOOL`
 ## `engine/lighting/settings.js` — 3 KB
 lighting: the part of  that belongs to this system
 
-Top-level names: `GE_LIGHTPATH`, `GE_SET_LIGHT_SHAFTS_AND_SPOT_LIGHTS`, `GE_SET_SHADOWS`
+Top-level names: `GE_LIGHTMODES`, `GE_LIGHTPATH`, `GE_SET_LIGHT_SHAFTS_AND_SPOT_LIGHTS`, `GE_SET_SHADOWS`
 
 
 ## `engine/materials/settings.js` — 1 KB
@@ -76,7 +94,7 @@ player: the part of  that belongs to this system
 Top-level names: `GE_SET_PLAYER_PHYSICS`
 
 
-## `engine/renderer/settings.js` — 2 KB
+## `engine/renderer/settings.js` — 3 KB
 renderer: the part of  that belongs to this system
 
 Top-level names: `GE_CBLIND`, `GE_GRADES`, `GE_SET_LENS_ENGINE`
@@ -151,17 +169,17 @@ renderer: the part of  that belongs to this system
 sky: the part of  that belongs to this system
 
 
-## `engine/terrain/shaders.js` — 22 KB
+## `engine/terrain/shaders.js` — 23 KB
 terrain: the part of  that belongs to this system
 
 Top-level names: `GE_TVS`
 
 
-## `engine/roads/shaders.js` — 3 KB
+## `engine/roads/shaders.js` — 4 KB
 roads: the part of  that belongs to this system
 
 
-## `engine/vegetation/shaders.js` — 4 KB
+## `engine/vegetation/shaders.js` — 5 KB
 vegetation: the part of  that belongs to this system
 
 
@@ -360,6 +378,30 @@ Top-level names: `GE_WC_MODES`
 - `report()` 
 - `line()` 
 
+## `engine/worldgen/terrain_rules.js` — 18 KB
+worldgen: the part of  that belongs to this system
+
+Top-level names: `GE_SEASONS`
+
+- `constructor()` 
+- `init(R)` 
+- `tex()` 
+- `landSig()` 
+- `buildCliff(P)` 
+- `cliffAt(x,z)` 
+- `rockSlope(x,z,sl)` 
+- `ring(P,rr,M,hs)` — ---------- world build hooks ----------
+- `afterBake(P)` 
+- `biomes(P,plants)` — the climate's biomes (climate.js) end here: the erosion and cliff rules on the cells the climate owns. Skipped
+- `pass(P,plants)` 
+- `measureRing(P)` 
+- `dab(ti,hit,P)` 
+- `season(P,t)` 
+- `tintOf(ph,k)` 
+- `step(dt,P)` 
+- `report()` 
+- `line()` 
+
 ## `engine/roads/roads.js` — 13 KB
 roads: the part of  that belongs to this system
 
@@ -487,7 +529,7 @@ decals: the part of ge_render.js that belongs to this system
 
 - `passFootprints(X)` 
 
-## `engine/lighting/render.js` — 4 KB
+## `engine/lighting/render.js` — 5 KB
 lighting: the part of ge_render.js that belongs to this system
 
 Top-level names: `GE_ID4`
@@ -590,7 +632,7 @@ Top-level names: `GE_ORBCTL`
 - `orbNext(P,d)` 
 - `orbTick(dt,P)` 
 
-## `engine/lighting/ge_lights.js` — 17 KB
+## `engine/lighting/ge_lights.js` — 18 KB
 light shafts (screen-space and volumetric), player spot lights, atmospheric sky
 
 - `constructor()` 
@@ -626,11 +668,12 @@ Top-level names: `GE_WX`, `GE_WX_LIST`
 - `apply(P,U)` 
 - `draw(P,U,VP)` 
 
-## `engine/renderer/ge_taa.js` — 3 KB
+## `engine/renderer/ge_taa.js` — 5 KB
 temporal anti-aliasing: sub-pixel jitter, reprojected history, neighbourhood clamp
 
 - `taaJitter(Pm,w,h)` 
 - `taaInit(w,h)` 
+- `taaDirect(P,T,out,TU)` 
 - `taaResolve(P,eye,cam,zoom,aspect,scT,out)` 
 
 ## `engine/materials/ge_texcomp.js` — 14 KB
@@ -705,7 +748,7 @@ Top-level names: `GE_BM_STD`
 - `seed(n)` 
 - `_grab(o,n)` 
 
-## `engine/core/pe_log.js` — 14 KB
+## `engine/core/pe_log.js` — 15 KB
 crash and error log, the Report button and the device report (CrashLog)
 
 - `constructor()` 
@@ -767,7 +810,7 @@ Top-level names: `GE_OBJ_KINDS`, `ObjFlags`
 - `report()` 
 - `for(const [k,label] of GE_OBJ_KINDS)` — settings: one row per kind and flag; "As placed" is today's behaviour
 
-## `engine/props/ge_props.js` — 13 KB
+## `engine/props/ge_props.js` — 14 KB
 sea stacks and floating buoys from sea-state-ocean (propsDraw), sea height for the physics (seaWave, seaProbe)
 
 Top-level names: `GE_PROP_VS`, `GP_ROCKS`
@@ -788,7 +831,7 @@ rocks: the part of  that belongs to this system
 Top-level names: `ATLAS_PAD`, `B`, `BUSH_DEFAULTS`, `BUSH_PRESETS`, `CRYSTAL_FORMS`, `DIRS`, `FACES`, `GEM_CUTS`, `R`, `RockGen`, `STRIDE`, `TR`, `TREE_PRESETS`, `TRI`, `TYPES`, `WIND_ENCODING`
 
 
-## `engine/rocks/ge_rocks.js` — 24 KB
+## `engine/rocks/ge_rocks.js` — 25 KB
 rocks: the part of  that belongs to this system
 
 Top-level names: `GE_ROCK_COL`, `GE_ROCK_I`, `GE_ROCK_MIX`, `GE_ROCK_RULE`, `GE_ROCK_VS`
@@ -813,7 +856,56 @@ Top-level names: `GE_ROCK_COL`, `GE_ROCK_I`, `GE_ROCK_MIX`, `GE_ROCK_RULE`, `GE_
 - `report()` — the static rocks as plain arrays (pos, nor, col, idx, ver) for the WebGPU engine, built here when needed since
 - `line()` 
 
-## `engine/terrain/destruct.js` — 17 KB
+## `engine/props/props_map.js` — 27 KB
+props: the part of  that belongs to this system
+
+Top-level names: `GEPM_FS`, `GEPM_KINDS`, `GEPM_TOOLS`, `GEPM_VERTS`, `GEPM_VS`
+
+- `constructor()` 
+- `init(R)` 
+- `ensureMap()` 
+- `dab(tool,hit,P,first)` 
+- `paint(kind,x,z,r=14,s=1)` — the brush (the terrain editor calls this first for every dab): true when the tool is one of ours
+- `clear(kind)` 
+- `reroll()` 
+- `val(x,z,ch)` 
+- `signature(P)` 
+- `update(P)` 
+- `roadIndex()` 
+- `place(P)` 
+- `addLamps(G,P,out)` 
+- `lampsChanged()` — the street lamps place their posts along the roads, then add ours (lighting/street_lamps.js calls this); each 
+- `upload(onlyDyn)` 
+- `fileIndex()` 
+- `collideSphere(x,y,z,rad,N)` 
+- `draw(P,U,depth)` 
+- `report()` 
+- `line()` 
+
+## `engine/rocks/ground_contact.js` — 5 KB
+rocks: the part of  that belongs to this system
+
+Top-level names: `GE_GC_GLSL`, `GE_GC_KIND`
+
+- `constructor()` 
+- `init(R)` 
+- `u(U,kind,P)` 
+- `report()` 
+- `line()` 
+
+## `engine/rocks/piece_contacts.js` — 5 KB
+rocks: the part of  that belongs to this system
+
+Top-level names: `GE_PIECE_HIT`
+
+- `on(P)` 
+- `rad(b,P)` 
+- `step(Rk,h,P)` 
+- `player(Rk,o,P)` 
+- `sphere(Rk,x,y,z,rad,N)` — for Rocks.collideSphere: how deep a sphere is in the pieces, and the way out. The player's pill (radius GP_R) 
+- `line()` 
+
+## `engine/terrain/destruct.js` — 18 KB
 terrain: the part of  that belongs to this system
 
 Top-level names: `GE_CRATER_GROUND`
@@ -835,7 +927,64 @@ Top-level names: `GE_CRATER_GROUND`
 - `report()` 
 - `line()` 
 
-## `engine/nav/ge_nav.js` — 24 KB
+## `engine/terrain/holes.js` — 30 KB
+terrain: the part of  that belongs to this system
+
+Top-level names: `GE_CAVE_VS`, `GE_HOLE_DECL`, `GE_HOLE_DEPTH`, `GE_HOLE_HT`, `GE_HOLE_MAIN`, `GE_HOLE_RES`, `GE_HOLE_ROAD`, `GE_HOLE_ROCKD`, `GE_HOLE_ROCKM`
+
+- `constructor()` 
+- `P()` 
+- `on()` 
+- `init(R)` 
+- `tick(P)` 
+- `sdShape(s,x,y,z)` 
+- `sd(x,y,z)` 
+- `grad(x,y,z,o)` 
+- `meshH(x,z)` 
+- `maskAt(x,z)` 
+- `inCave(x,y,z)` 
+- `ground(x,y,z,h)` — ---------- collision ----------
+- `collideSphere(x,y,z,rad,N)` 
+- `boxOf(pts)` 
+- `add(kind,pts,o={})` 
+- `packCv()` 
+- `clear(quiet)` 
+- `ensureTex()` 
+- `upload(i0,j0,w,h)` 
+- `maskBox(x0,z0,x1,z1,clearPlants)` 
+- `uniG0()` 
+- `tube(s)` 
+- `mesh(pos,nor,idx)` 
+- `free(m)` 
+- `prog(depth)` 
+- `draw(P,U,X,depth)` 
+- `rockPrep(r)` 
+- `rockClip(r,pos,a,b,c)` 
+- `slopeAt(x,z)` 
+- `cave(x,z,o={})` 
+- `punch(x,z,r,o={})` 
+- `report()` 
+- `line()` 
+
+## `engine/terrain/detail_mesh.js` — 10 KB
+terrain: the part of  that belongs to this system
+
+Top-level names: `GE_DETAIL_MODES`, `GE_DETAIL_VS`
+
+- `constructor()` 
+- `P()` 
+- `init(R)` 
+- `capture(rel,P)` 
+- `dAt(x,z)` 
+- `place(P)` 
+- `square()` 
+- `ensureGrid(M)` 
+- `prog(depth)` 
+- `draw(P,U,X,depth,stride)` 
+- `report()` 
+- `line()` 
+
+## `engine/nav/ge_nav.js` — 25 KB
 nav: the part of  that belongs to this system
 
 Top-level names: `GE_NAV_COL`, `GE_NAV_FS`, `GE_NAV_T`, `GE_NAV_VS`
@@ -870,6 +1019,21 @@ Top-level names: `GE_NAV_COL`, `GE_NAV_FS`, `GE_NAV_T`, `GE_NAV_VS`
 - `report()` 
 - `line()` 
 
+## `engine/nav/nav_dynamic.js` — 7 KB
+nav: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `on(P)` 
+- `clear()` 
+- `update(dt,P)` 
+- `disk(x,z,r,add,clr)` 
+- `take(c,add)` 
+- `replan(P)` 
+- `cellDyn(x,z)` 
+- `report()` 
+- `line()` 
+
 ## `engine/lighting/ge_horizon.js` — 10 KB
 lighting: the part of  that belongs to this system
 
@@ -890,6 +1054,95 @@ Top-level names: `GE_HZ_DIRS`, `GE_HZ_MODES`
 - `report()` 
 - `line()` 
 
+## `engine/lighting/ge_probes.js` — 23 KB
+lighting: the part of  that belongs to this system
+
+Top-level names: `GE_LP_ALB`, `GE_LP_INDOOR`, `GE_LP_M`, `GE_LP_MODES`, `GE_LP_OFF`, `GE_LP_SKY`
+
+- `constructor()` 
+- `mode(P)` 
+- `indoor(P)` 
+- `want(P)` 
+- `isOn(P)` 
+- `init(R)` 
+- `uniforms(X)` 
+- `changed(a,b,P)` 
+- `dirty(x0,z0,x1,z1)` 
+- `sig(P)` 
+- `upkeep(P)` 
+- `alloc(NX,D)` 
+- `memory()` 
+- `hAt(x,z)` 
+- `seaY()` 
+- `startGeo(box)` 
+- `boxesNear(x,y0,y1,z,R)` 
+- `geometry(budget,P)` 
+- `normals()` 
+- `albedo(P)` 
+- `readMac(mac,M)` — the baked ground texture drawn down to M x M (its blurred mip level) into a small target of our own, then read
+- `startLight()` 
+- `sky(X,dx,dy,dz)` — ---------- the light: sun shadows on the land grid, the land's light, then each probe's sum over its direction
+- `lighting(budget,P)` 
+- `upload()` 
+- `at(x,y,z)` 
+- `report()` 
+- `line()` 
+
+## `engine/terrain/terrain_fixes.js` — 13 KB
+terrain: the part of  that belongs to this system
+
+Top-level names: `GE_BWALK`, `GE_FSHEET`, `GE_SHG`
+
+- `constructor()` 
+- `init(R)` 
+- `fallsSheet(L)` 
+- `bankFn(E,w)` 
+- `line()` 
+
+## `engine/lighting/ge_shadowfx.js` — 11 KB
+lighting: the part of  that belongs to this system
+
+Top-level names: `GESF_BLUR`, `GESF_MOM`, `GE_SHFILT`, `GE_SHFILT_FLAG`
+
+- `constructor()` 
+- `isOn(P)` 
+- `mode(P)` 
+- `init(R)` 
+- `ensureRaw()` 
+- `ensureVsm(V)` 
+- `progs()` 
+- `dirty(G,NC,force)` 
+- `draw(G,X)` — which cascade tiles were redrawn since this system last looked (the shadow pass keeps a cached cascade's matri
+- `orb(P)` 
+- `uniforms(X)` 
+- `report()` 
+- `line()` 
+
+## `engine/lighting/ge_shaftmedium.js` — 5 KB
+lighting: the part of  that belongs to this system
+
+Top-level names: `GE_SHMED`, `GE_SHM_GLSL`
+
+- `constructor()` 
+- `isOn(P)` 
+- `mode(P)` 
+- `init(R)` 
+- `uniforms(X)` 
+- `line()` 
+
+## `engine/water/ge_bedshadow.js` — 4 KB
+water: the part of  that belongs to this system
+
+Top-level names: `GE_BEDSH`, `GE_BEDSH_GLSL`
+
+- `constructor()` 
+- `isOn(P)` 
+- `mode(P)` 
+- `init(R)` 
+- `active(P)` 
+- `uniforms(X)` 
+- `line()` 
+
 ## `engine/water/sea_probe.js` — 4 KB
 water: the part of  that belongs to this system
 
@@ -900,14 +1153,14 @@ water: the part of  that belongs to this system
 footprints from sand-snow-mud-sandbox: deformation map round the player (prTick, prFeet, prGround, prPush, prRun), terrain shader part GE_PRINT_FS / GE_PRINT_MAIN
 
 
-## `engine/decals/prints_shaders.js` — 10 KB
+## `engine/decals/prints_shaders.js` — 11 KB
 decals: the part of  that belongs to this system
 
 Top-level names: `GE_PRINT_FS`, `GE_PRINT_ID`, `GE_PRINT_MAIN`, `GE_PRINT_MAT`, `GE_PRINT_N`, `GE_PRINT_RELAX`, `GE_PRINT_STAMP`, `GE_PRINT_VS`
 
 - `if(prK>.002)` 
 
-## `engine/decals/prints_system.js` — 11 KB
+## `engine/decals/prints_system.js` — 12 KB
 decals: the part of  that belongs to this system
 
 - `constructor()` — Predator Engine · footprints: the system (decals/prints_system.js, split out of decals/ge_prints.js in v137; t
@@ -926,6 +1179,46 @@ decals: the part of  that belongs to this system
 - `shots(P)` 
 - `run(P,dt)` 
 - `uniforms(P)` 
+
+## `engine/groundstate/gs_shaders.js` — 3 KB
+groundstate: the part of  that belongs to this system
+
+Top-level names: `GE_GS_DRY`, `GE_GS_FS`, `GE_GS_ROAD`, `GE_GS_ROCK_A`, `GE_GS_ROCK_B`, `GE_GS_SNOW`, `GE_GS_WET`
+
+
+## `engine/groundstate/gs_system.js` — 20 KB
+groundstate: the part of  that belongs to this system
+
+Top-level names: `GE_GS_STAMP`
+
+- `constructor()` 
+- `isOn(P)` 
+- `init(R)` 
+- `P()` 
+- `unified(P)` 
+- `alloc()` 
+- `free()` 
+- `slopes()` — per world (and after the land changes): slope, warmth (climate map, C), the land cells (the open sea is always
+- `kinds(P)` 
+- `tick(dt,P)` 
+- `sim(P,dt)` 
+- `fallCells(P)` 
+- `advance(sec)` 
+- `at(A,x,z)` 
+- `wetAt(x,z)` 
+- `snowAt(x,z)` 
+- `wetBlob(at,r,v)` 
+- `fill(w,s)` 
+- `crater(x,z,r)` 
+- `uniforms(P)` 
+- `stampFocus(P,on)` 
+- `printGround(P,x,z)` 
+- `rnd(a,b)` 
+- `stamps(F,P,dt)` 
+- `sprayAt(x,z,swH)` 
+- `dry(F,S,d)` 
+- `report()` 
+- `line()` 
 
 ## `engine/player/play.js` — 2 KB
 player: the part of new_effects67.js that belongs to this system
@@ -1366,7 +1659,7 @@ Top-level names: `GLS_CAPS`
 - `stats()` — the scene's depth (cleared again next frame) and the deferred layers (cleared at pass 85) are not needed after
 - `on(want)` 
 
-## `engine/lighting/pe_lights.js` — 9 KB
+## `engine/lighting/pe_lights.js` — 11 KB
 lighting: the part of  that belongs to this system
 
 Top-level names: `GEL_SPR_FS`, `GEL_SPR_VS`
@@ -1375,14 +1668,18 @@ Top-level names: `GEL_SPR_FS`, `GEL_SPR_VS`
 - `init(R)` 
 - `add(def)` 
 - `put(owner,list)` 
-- `testLights(n)` 
+- `bakeLights(owner,list)` 
+- `bakeOf(l)` 
+- `live(l)` 
+- `both(l)` 
+- `testLights(n,mode)` 
 - `gather(G,P)` 
 - `each(f)` 
 - `u(G,P)` 
 - `drawSprites(G,X)` 
 - `report()` 
 
-## `engine/lighting/street_lamps.js` — 6 KB
+## `engine/lighting/street_lamps.js` — 7 KB
 lighting: the part of  that belongs to this system
 
 Top-level names: `GESL_FS`, `GESL_VS`
@@ -1394,7 +1691,7 @@ Top-level names: `GESL_FS`, `GESL_VS`
 - `upload()` 
 - `draw(G,X)` 
 
-## `engine/lighting/pe_deferred.js` — 8 KB
+## `engine/lighting/pe_deferred.js` — 9 KB
 lighting: the part of  that belongs to this system
 
 Top-level names: `GED_CMP`, `GED_FS`, `GED_VS`
@@ -1410,15 +1707,42 @@ Top-level names: `GED_CMP`, `GED_FS`, `GED_VS`
 - `draw(G,X)` 
 - `report()` 
 
-## `engine/lighting/pe_ssao.js` — 6 KB
+## `engine/lighting/pe_clusters.js` — 7 KB
 lighting: the part of  that belongs to this system
 
-Top-level names: `GESAO_APPLY`, `GESAO_BLUR`, `GESAO_FS`, `GE_SSAO`
+- `constructor()` 
+- `init(R)` 
+- `want(P)` 
+- `texture()` 
+- `build(X)` 
+- `report()` 
+- `line()` 
+
+## `engine/lighting/pe_lightmap.js` — 8 KB
+lighting: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `has()` 
+- `sources()` 
+- `signature(L)` — every light that goes into the map this frame
+- `heightSig()` 
+- `upkeep(P)` 
+- `heights(W)` 
+- `bake(P,L,e,size,why)` 
+- `report()` 
+- `line()` 
+
+## `engine/lighting/pe_ssao.js` — 7 KB
+lighting: the part of  that belongs to this system
+
+Top-level names: `GESAO_APPLY`, `GESAO_APPLY_L`, `GESAO_BLUR`, `GESAO_FS`, `GE_SSAO`
 
 - `constructor()` 
 - `want(P)` 
 - `init(R)` 
-- `draw(G,X)` 
+- `takeL(X,L)` 
+- `draw(G,X)` — v181: the deferred lights hand over their light layer when this pass will run this frame (aoMerge); then it ad
 
 ## `engine/renderer/pe_frametime.js` — 4 KB
 renderer: the part of  that belongs to this system
@@ -1533,7 +1857,49 @@ renderer: the part of  that belongs to this system
 - `status()` 
 - `line()` 
 
-## `engine/renderer/pe_post.js` — 9 KB
+## `engine/renderer/pe_emissive.js` — 6 KB
+renderer: the part of  that belongs to this system
+
+Top-level names: `GE_BLOOM_SRC`, `GE_EMIT_GLSL`
+
+- `constructor()` 
+- `want(P)` 
+- `init(R)` 
+- `clear(X)` 
+- `bufs()` 
+- `sync(P)` — every engine shader passes through here (geUse): a program that hands over light (its source has GE_EMIT) turn
+- `off()` 
+- `tag(P,name)` 
+- `tex()` 
+- `mode(P)` — for the bloom's bright pass: the layer, or null when it was not made this frame
+- `report()` 
+- `line()` 
+
+## `engine/materials/pe_emissive_mat.js` — 16 KB
+materials: the part of  that belongs to this system
+
+Top-level names: `GE_EM_GLSL`, `GE_EM_GROUND`, `GE_EM_KIND`, `GE_EM_MAPS`, `GE_EM_PRE`, `GE_EM_PROP`, `GE_EM_ROCK`, `GE_GEM_MAPS`, `GE_GLINT_GLSL`, `GE_TEM_GLSL`
+
+- `constructor()` 
+- `init(R)` 
+- `spec(s)` 
+- `custom(P,map)` 
+- `rockMode(P)` 
+- `rockSpec(P,kind)` 
+- `propSpec(P)` 
+- `rockGlow(rec,P)` 
+- `rockSig(P)` 
+- `u(target,P,kind)` 
+- `groundMode(P)` 
+- `groundOn(P)` — ground: one entry per layer
+- `groundU()` 
+- `set(target,spec)` 
+- `whiteTex()` 
+- `image(src)` 
+- `report()` 
+- `line()` 
+
+## `engine/renderer/pe_post.js` — 11 KB
 renderer: the part of  that belongs to this system
 
 - `constructor()` 
@@ -1542,6 +1908,21 @@ renderer: the part of  that belongs to this system
 - `size(w,h)` 
 - `comp(src,P,t)` 
 - `run(src,P,t,light)` 
+
+## `engine/renderer/pe_post_audit.js` — 11 KB
+renderer: the part of  that belongs to this system
+
+Top-level names: `GE_FALL_FN`, `GE_LENS_DIRT`, `GE_PA_AO`, `GE_PA_FALL`, `GE_PA_TAA`
+
+- `constructor()` 
+- `init(R)` 
+- `sync()` 
+- `lap(lab)` 
+- `wrap()` 
+- `frame()` 
+- `run(n=20)` 
+- `bench(n=30)` — the merged passes against their old ways, each run n times in a row between two drains (less noise than one fr
+- `line()` 
 
 ## `engine/renderer/pe_grade.js` — 4 KB
 renderer: the part of  that belongs to this system
@@ -1584,10 +1965,10 @@ core: the part of  that belongs to this system
 - `parse(line)` 
 - `report()` 
 
-## `engine/main.js` — 7 KB
+## `engine/main.js` — 10 KB
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 
-Top-level names: `Access`, `Assets`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Cmd`, `Costs`, `Deferred`, `Destruct`, `EPost`, `Entities`, `Events`, `FallLensFx`, `Fauna`, `FrameSys`, `FrameT`, `FxSys`, `GLS`, `GpuTest`, `Grade`, `GuiSys`, `Horizon`, `Input`, `Lamps`, `Lens`, `LightMgr`, `Lights`, `Models`, `Nav`, `OcSurf`, `Overdraw`, `PEGPU`, `PELog`, `PhysicsSys`, `Planet`, `Plants`, `PlayerSys`, `Prewarm`, `Prints`
+Top-level names: `Access`, `Assets`, `BedShadow`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Clusters`, `Cmd`, `Costs`, `Deferred`, `Destruct`, `DetailMesh`, `EPost`, `EmMat`, `Emissive`, `Entities`, `Events`, `FallLensFx`, `Fauna`, `FrameSys`, `FrameT`, `FxSys`, `GLS`, `GpuTest`, `Grade`, `GroundContact`, `GroundState`, `GuiSys`, `Holes`, `Horizon`, `Input`, `Lamps`, `Lens`, `LightMap`, `LightMgr`, `Lights`, `Models`, `Nav`, `NavDyn`
 
 
 ## `new_effects68.js` — 7 KB

@@ -131,7 +131,7 @@ class CarSystem extends PESystem { static key='vehicles'; static needs=[];
   /* ---------- drawing: the main pass and the near shadow cascades ---------- */
   draw(P,U,depth,ci){ if(!this.on) return; const R=this.car, C=this.sim; if(depth&&ci>1) return;
     const Jm=this.mats(); if(!depth){ const pl=FXR.planes(U.uVP), r=3.2, p=C.pos; this.vis=FXR.boxVisible(pl,[p[0]-r,p[1]-r,p[2]-r],[p[0]+r,p[1]+r,p[2]+r]); if(!this.vis&&!(this.ramp&&this.ramp.vao)) return; }
-    const pr=depth?(this.G.p.carD||(this.G.p.carD=geProgram(GE_HEAD+`out vec4 o; void main(){ o=vec4(0.); }`,GEV_CAR_VS))):(this.G.p.car||(this.G.p.car=geProgram(GE_HEAD+`in vec3 vW,vN,vB,vBN,vCab; in vec4 vC,vD; flat in int vM; layout(location=0) out vec4 o0; ${GE_COMMON}
+    const pr=depth?(this.G.p.carD||(this.G.p.carD=geProgram(GE_HEAD+`out vec4 o; void main(){ o=vec4(0.); }`,GEV_CAR_VS))):(this.G.p.car||(this.G.p.car=geProgram(GE_HEAD+`in vec3 vW,vN,vB,vBN,vCab; in vec4 vC,vD; flat in int vM; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_EMIT_GLSL}
         uniform sampler2D uCA,uCN; uniform samplerCube uSkyCube; uniform float uBrake,uCabin,uGlassA; uniform vec3 uCabMin,uCabMax;
         float ggx(float nh,float a){ float a2=a*a, d=nh*nh*(a2-1.)+1.; return a2/(3.14159*d*d); }
         vec3 env(vec3 R,float r){ vec3 c=textureLod(uSkyCube,R,r*7.).rgb; return mix(c,mix(uAmbG,uAmbS,.3)*.6,smoothstep(0.,-.25,R.y)); }
@@ -157,7 +157,7 @@ class CarSystem extends PESystem { static key='vehicles'; static needs=[];
           vec3 c=alb*(1.-metal)*(uSunC*nl*sh+amb*ao)+uSunC*sh*nl*ggx(nh,a)*Fh/(4.*lh*lh)+env(R,rough)*Fr*ao*(.55+.45*sh);
           if(cc>0.){ float Fc=.04+.96*pow(1.-nv,5.); c=c*(1.-Fc*cc)+cc*(Fc*env(R,.06)*(.6+.4*sh)+uSunC*sh*nl*ggx(nh,.004)*.04/(4.*lh*lh)); }
           float al=1.; if(m==2){ float Fg=.06+.94*pow(1.-nv,5.); c=alb*.25*(uSunC*nl*sh*.3+amb)+env(R,.02)*Fg; al=uGlassA>0.?mix(uGlassA,1.,Fg):1.; }
-          c+=alb*(1.-metal)*geSpot(vW,n); geGB2(n,alb*(1.-metal)+metal*.3,rough); c+=emis; o0=vec4(geFog(c*uExp,-V,dist),min(dist,4.9e4)); if(al<1.) o0=vec4(o0.rgb*al,al); }`,GEV_CAR_VS)));
+          c+=alb*(1.-metal)*geSpot(vW,n); geGB2(n,alb*(1.-metal)+metal*.3,rough); c+=emis; o0=vec4(geFog(c*uExp,-V,dist),min(dist,4.9e4)); geEm((geFog(emis*uExp,-V,dist)-geFog(vec3(0.),-V,dist))*al,1.); if(al<1.) o0=vec4(o0.rgb*al,al); }`,GEV_CAR_VS)));
     const cab=!!(this.G.rigCur&&this.G.rigCur.interior), K=R.K, CI=GM.inv(R.Mc||GM.basis(C.l,C.u,C.f,C.pos));
     geUse(pr,depth?{uVP:U.uVP,uBendR:0,uCarInv:CI}:{...U,uCA:{tex:R.tA||FXR.refl.dummy2D().tex},uCN:{tex:R.tN||FXR.refl.dummy2D().tex},uBrake:C.brake,uCabin:cab?1:0,uCabMin:[-K.glassHalfW-.08,.2,K.glassZ0+.02],uCabMax:[K.glassHalfW+.08,K.glassY0+.14,K.glassZ1-.08],uGlassA:0,uCarInv:CI});
     if(!depth) FXR.refl.bindCube(pr,'uSkyCube',this.G.sky.tex,12);

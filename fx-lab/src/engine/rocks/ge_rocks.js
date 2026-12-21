@@ -18,7 +18,8 @@
    thrown out from the hit (applyImpulse) and falls and comes to rest (stepBodies, against the ground under each piece). The fresh broken faces are lighter.
    The static mesh is rebuilt without the smashed rock. Pieces stay until the world changes, oldest first past the piece limit.
    Shading: the example's stone colours per type, strata and a bump from noise, the engine's sun, shadows, spot light, sky light, fog and cel look; the deferred
-   layers too. Not yet: the example's parallax materials and cracks, pieces colliding with each other or the player. The WebGPU engine draws the static rocks from the same
+   layers too. Pieces collide with each other and the player (v181, rocks/piece_contacts.js); near the ground the stone fades into the ground's colour (rocks/ground_contact.js).
+   Not yet: the example's parallax materials and cracks. The WebGPU engine draws the static rocks from the same
    merged arrays (meshFor), in one draw; dynamic rocks and pieces are WebGL only so far.
    ===================================================================== */
 const GE_ROCK_MIX={ 'Natural mix':['boulder','boulder','gneiss','slab','shale','pebble','smooth','mtslab','spire','hoodoo'], 'Boulders':['boulder','gneiss','diorite','breccia'],
@@ -33,7 +34,7 @@ const GE_ROCK_COL={ boulder:[.30,.29,.27], gneiss:[.36,.33,.30], diorite:[.42,.4
   spire:[.17,.16,.16], hoodoo:[.55,.36,.22], tuff:[.52,.45,.36], fang:[.12,.11,.11], pebble:[.38,.36,.33], smooth:[.42,.40,.36], mtslab:[.22,.22,.23], cliff:[.30,.28,.26] };
 const GE_ROCK_VS=`#version 300 es
   precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec4 aC; uniform mat4 uVP, uM; uniform vec4 uTint; ${GE_BEND} out vec3 vP,vN; out vec4 vC;
-  void main(){ vP=(uM*vec4(aP,1.)).xyz; vN=mat3(uM)*aN; vC=vec4(aC.rgb*uTint.rgb,aC.a); gl_Position=uVP*vec4(geBend(vP),1.); }`;
+  void main(){ vP=(uM*vec4(aP,1.)).xyz; vN=mat3(uM)*aN; vC=vec4(aC.rgb*uTint.rgb,aC.a+uTint.a-1.); gl_Position=uVP*vec4(geBend(vP),1.); }`;
 const GE_ROCK_I=new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
 class RockSystem extends PESystem { static key='rocks'; static needs=[];
   constructor(){ super('terrain.rocks',{label:'Rocks from rock-smasher, part of terrain generation',file:'rocks/ge_rocks.js',groups:['Rocks']}); this.st=null; this.sig=''; this.baseSig=''; this.list=[]; this.stat={}; this.smashed=new Set(); this.pieces=[]; this.vm=null; this.colN=0; this.ids=new Int32Array(64); this.smashN=0; }
@@ -56,9 +57,9 @@ class RockSystem extends PESystem { static key='rocks'; static needs=[];
   merge(recs,P,cnt){ const G=this.G, pos=[], nor=[], col=[], idx=[], buf=P.rockBuffer??.05, cut=P.rockCut!==false;
     for(const r of recs){ const g=this.variants[r.kind][r.v], s=r.size, c=Math.cos(r.yaw), sn=Math.sin(r.yaw), base=pos.length/3, cc=r.col;
       for(let v=0;v<g.position.length;v+=3){ const lx=g.position[v]*s, ly=g.position[v+1]*s, lz=g.position[v+2]*s, nx=g.normal[v], ny=g.normal[v+1], nz=g.normal[v+2];
-        pos.push(r.x+c*lx+sn*lz,r.ty+ly,r.z-sn*lx+c*lz); nor.push(c*nx+sn*nz,ny,-sn*nx+c*nz); col.push(cc[0],cc[1],cc[2],r.ki); }
+        pos.push(r.x+c*lx+sn*lz,r.ty+ly,r.z-sn*lx+c*lz); nor.push(c*nx+sn*nz,ny,-sn*nx+c*nz); col.push(cc[0],cc[1],cc[2],r.ki+(r.glow||0)); }
       const under=v=>{ const q=(base+v)*3; return pos[q+1]<G.hAt(pos[q],pos[q+2])-buf; };
-      for(let t=0;t<g.index.length;t+=3){ const a=g.index[t], b=g.index[t+1], d=g.index[t+2]; cnt.in++; if(cut&&under(a)&&under(b)&&under(d)) continue; idx.push(base+a,base+b,base+d); cnt.out++; } }
+      for(let t=0;t<g.index.length;t+=3){ const a=g.index[t], b=g.index[t+1], d=g.index[t+2]; cnt.in++; if(cut&&under(a)&&under(b)&&under(d)) continue; if(typeof geRockClip==='function'&&geRockClip(r,pos,base+a,base+b,base+d)) continue; idx.push(base+a,base+b,base+d); cnt.out++; } }
     if(!idx.length) return null; const m=this.mesh(pos,nor,col,idx); m.arr={pos,nor,col,idx}; return m; }
   build(P){ const G=this.G, Hh=G.S*.5, N=GE_N, H=G.HW; let hmax=1; for(let i=0;i<H.length;i++) if(H[i]>hmax) hmax=H[i];
     const mix=GE_ROCK_MIX[P.rockMix]||GE_ROCK_MIX['Natural mix'], kinds=[...new Set(mix)], det=Math.round(P.rockDetail??10), so=P.rockPlacement==='Random'?(this.reseed||0)*7919:0, seed=(P.rockSeed??1)*131+so;
@@ -74,14 +75,14 @@ class RockSystem extends PESystem { static key='rocks'; static needs=[];
     /* candidates on a jittered grid, each kind by its rules; the spacing sets how many */
     const amt=P.rockAmount??1, step=Math.max(4,G.S/(42*Math.sqrt(Math.max(amt,.05)))), list=[], rnd=(i,j,k)=>gpHash3(i+seed,j-seed,k);
     for(let gx=-Hh;gx<Hh;gx+=step) for(let gz=-Hh;gz<Hh;gz+=step){ const i=Math.round(gx/step), j=Math.round(gz/step), x=gx+(rnd(i,j,1)-.5)*step, z=gz+(rnd(i,j,2)-.5)*step;
-      const y=G.hAt(x,z); if(y<.15||Math.abs(x)>Hh*.97||Math.abs(z)>Hh*.97) continue; const hf=y/hmax, sl=slopeAt(x,z);
+      const y=G.hAt(x,z); if(y<.15||Math.abs(x)>Hh*.97||Math.abs(z)>Hh*.97) continue; const hf=y/hmax, sl=G.rockSlope?G.rockSlope(x,z,slopeAt(x,z)):slopeAt(x,z);
       const ok=kinds.filter(k=>{ const r=GE_ROCK_RULE[k]; return r&&hf>=r.h[0]&&hf<=r.h[1]&&sl>=r.s[0]&&sl<=r.s[1]; }); if(!ok.length) continue;
       let tw=0; const ws=ok.map(k=>tw+=GE_ROCK_RULE[k].w*mix.filter(m=>m===k).length); const pick=rnd(i,j,3)*tw, k=ok[ws.findIndex(w=>w>=pick)]; const r=GE_ROCK_RULE[k];
       if(rnd(i,j,4)>Math.min(1,.55*r.w+.1)) continue; if(onPad(x,z)) continue; if(clr.length&&clr.some(c=>Math.hypot(c.x-x,c.z-z)<c.r)) continue;   /* blasted out (terrain/destruct.js) */
       const T=RockGen.TYPES.find(t=>t.id===k), size=T.size*(r.sz[0]+(r.sz[1]-r.sz[0])*rnd(i,j,5));
       const rec={kind:k,x,z,y,yaw:rnd(i,j,6)*6.2832,size,sink:(P.rockSink??.25)*(.6+.8*rnd(i,j,7)),v:rnd(i,j,8)<.5?0:1,static:true,collide:true,castShadow:true};
       const g=variants[k][rec.v], s=size, cc=GE_ROCK_COL[k]||[.3,.3,.3], tint=.85+.3*gpHash3(x*3,z*3,9), c=Math.cos(rec.yaw), sn=Math.sin(rec.yaw);
-      rec.ty=y-g.minY*s-rec.sink*g.height*s; rec.col=[cc[0]*tint,cc[1]*tint,cc[2]*tint]; rec.ki=KI.indexOf(k);
+      rec.ty=y-g.minY*s-rec.sink*g.height*s; rec.col=[cc[0]*tint,cc[1]*tint,cc[2]*tint]; rec.ki=KI.indexOf(k); rec.glow=typeof EmMat!=='undefined'?EmMat.rockGlow(rec,P):0;
       rec.cy=rec.ty+(g.minY+g.height*.5)*s; rec.hr=Math.max(.05,g.hr*s*.8); rec.vr=Math.max(.05,g.height*s*.5);   /* the collision ellipsoid */
       rec.M=new Float32Array([c*s,0,-sn*s,0, 0,s,0,0, sn*s,0,c*s,0, x,rec.ty,z,1]);
       rec.key=x.toFixed(2)+','+z.toFixed(2); if(this.smashed.has(rec.key)) rec.smashed=true;
@@ -101,7 +102,8 @@ class RockSystem extends PESystem { static key='rocks'; static needs=[];
     this.stat={placed:live.length,static:live.filter(r=>r.static).length,dynamic:live.filter(r=>!r.static).length,collidable:C.length,shadow:live.filter(r=>r.castShadow).length,smashed:list.length-live.length,byKind,variants:Object.values(variants).reduce((a,v)=>a+v.length,0),
       tris:cnt.out,cut:cnt.in-cnt.out,cutPct:cnt.in?Math.round(100*(cnt.in-cnt.out)/cnt.in):0,genMs:Math.round(tGen),buildMs:Math.round(performance.now()-t0)}; }
   /* push a sphere out of the collidable rocks: returns how deep it went in (0: clear) and the way out in N */
-  collideSphere(x,y,z,rad,N){ if(!this.colN) return 0; const L=Spatial.layer('rock'), k=Spatial.box('rock',[x-rad,y-rad,z-rad],[x+rad,y+rad,z+rad],this.ids); let best=0;
+  collideSphere(x,y,z,rad,N){ let best=typeof GE_PIECE_HIT!=='undefined'?GE_PIECE_HIT.sphere(this,x,y,z,rad,N):0;   /* v181: the smashed pieces first (rocks/piece_contacts.js) */
+    if(!this.colN) return best; const L=Spatial.layer('rock'), k=Spatial.box('rock',[x-rad,y-rad,z-rad],[x+rad,y+rad,z+rad],this.ids);
     for(let q=0;q<k;q++){ const r=L.items[this.ids[q]], ex=(x-r.x)/r.hr, ey=(y-r.cy)/r.vr, ez=(z-r.z)/r.hr, l=Math.hypot(ex,ey,ez)||1e-6, d=(l-1)*Math.min(r.hr,r.vr)-rad; if(d>=0||-d<=best) continue;
       let nx=ex/r.hr, ny=ey/r.vr, nz=ez/r.hr; const nl=Math.hypot(nx,ny,nz)||1; best=-d; N[0]=nx/nl; N[1]=ny/nl; N[2]=nz/nl; }
     return best; }
@@ -115,10 +117,10 @@ class RockSystem extends PESystem { static key='rocks'; static needs=[];
     const force=P.rockSmashForce??4, added=[];
     for(const cell of cells){ const pm=RockGen.measure(cell); if(pm.vol<1e-6) continue; const C=pm.com, cs=cell.soup, nv=cell.nTri*3, pos=new Float32Array(nv*3), nor=new Float32Array(nv*3), col=new Float32Array(nv*4);
       for(let i=0;i<nv;i++){ const o=i*ST, inner=cs[o+8]>.75, k=inner?1.45:1; pos[i*3]=cs[o]-C[0]; pos[i*3+1]=cs[o+1]-C[1]; pos[i*3+2]=cs[o+2]-C[2]; nor[i*3]=cs[o+3]; nor[i*3+1]=cs[o+4]; nor[i*3+2]=cs[o+5];
-        col[i*4]=r.col[0]*k; col[i*4+1]=r.col[1]*k; col[i*4+2]=r.col[2]*k; col[i*4+3]=r.ki; }
+        col[i*4]=r.col[0]*k; col[i*4+1]=r.col[1]*k; col[i*4+2]=r.col[2]*k; col[i*4+3]=r.ki+(r.glow||0); }
       const b=RockGen.makeBody(pm,[r.x+C[0],r.ty+C[1],r.z+C[2]],[0,0,0,1]); let ox=C[0]-hit[0], oy=C[1]-hit[1], oz=C[2]-hit[2]; const ol=Math.hypot(ox,oy,oz)||1;
       const sp=force*(.6+.8*gpHash3(this.smashN,added.length,3)); RockGen.applyImpulse(b,[b.pos[0]-ox*.3,b.pos[1]-oy*.3,b.pos[2]-oz*.3],[(ox/ol-dx*.5)*sp*b.mass,(Math.max(0,oy/ol)+.8)*sp*b.mass,(oz/ol-dz*.5)*sp*b.mass]);
-      added.push({kind:r.kind,piece:true,from:r.key,static:false,collide:false,castShadow:r.castShadow,body:b,mesh:this.mesh(pos,nor,col,null),M:new Float32Array(16),x:b.pos[0],z:b.pos[2]}); }
+      added.push({kind:r.kind,piece:true,from:r.key,static:false,collide:P.rockPieceHit!==false,castShadow:r.castShadow,body:b,mesh:this.mesh(pos,nor,col,null),M:new Float32Array(16),x:b.pos[0],z:b.pos[2]}); }
     r.smashed=true; this.smashed.add(r.key); this.pieces.push(...added); this.sig='';   /* the static mesh is rebuilt without it on the next draw */
     const max=Math.round(P.rockPiecesMax??80); while(this.pieces.length>max) this.free(this.pieces.shift().mesh);
     for(const p of added) this.pieceM(p);
@@ -127,25 +129,31 @@ class RockSystem extends PESystem { static key='rocks'; static needs=[];
     M[8]=2*(x*z+y*w); M[9]=2*(y*z-x*w); M[10]=1-2*(x*x+y*y); M[11]=0; M[12]=b[0]; M[13]=b[1]; M[14]=b[2]; M[15]=1; p.x=b[0]; p.z=b[2]; }
   /* the pieces fall: RockGen's bodies rest on the plane y = 0, so each is stepped in the frame of the ground under it */
   stepPieces(dt,P){ const G=this.G, d=Math.min(dt,.1), n=Math.max(1,Math.ceil(d*60)), h=d/n, g=P.gravity??9.81; let awake=0;   /* steps of at most 1/60 s; a slow frame catches up to 0.1 s */
-    for(let k=0;k<n;k++) for(const p of this.pieces){ const b=p.body; if(b.asleep) continue; b.pos[1]-=G.hAt(b.pos[0],b.pos[2]); RockGen.stepBodies([b],h,g); b.pos[1]+=G.hAt(b.pos[0],b.pos[2]); }
+    for(let k=0;k<n;k++){ for(const p of this.pieces){ const b=p.body; if(b.asleep) continue; b.pos[1]-=G.hAt(b.pos[0],b.pos[2]); RockGen.stepBodies([b],h,g); b.pos[1]+=G.hAt(b.pos[0],b.pos[2]); }
+      if(typeof GE_PIECE_HIT!=='undefined') GE_PIECE_HIT.step(this,h,P); }   /* v181: pieces against each other and the player (rocks/piece_contacts.js) */
     for(const p of this.pieces) if(!p.body.asleep){ awake++; this.pieceM(p); } this.awake=awake; if(awake) G.shDirty=true; }
   clearPieces(){ for(const p of this.pieces) this.free(p.mesh); this.pieces=[]; }
   ensure(P){ const base=this.signature(P);
     if(base!==this.baseSig&&this.landOnly){ this.baseSig=base; this.landOnly=false; } if(base!==this.baseSig){ if(this.baseSig&&P.rockPlacement==='Random') this.reseed=(this.reseed||0)+1; else if(!this.baseSig&&P.rockPlacement==='Random') this.reseed=1; this.baseSig=base; this.smashed.clear(); this.clearPieces(); }
-    const sig=base+'|'+this.smashed.size+'|'+['Static','Collide','Shadow'].map(f=>P['objRocks'+f]).join(); if(sig!==this.sig){ this.sig=sig; this.build(P); } }
+    const sig=base+'|'+this.smashed.size+'|'+['Static','Collide','Shadow'].map(f=>P['objRocks'+f]).join()+(typeof EmMat!=='undefined'?'|'+EmMat.rockSig(P):''); if(sig!==this.sig){ this.sig=sig; this.build(P); } }
   draw(P,U,depth){ if(P.rocks===false||!this.G.HW||typeof RockGen==='undefined') return; this.ensure(P); const S=this.st; if(!S) return;
-    const pr=depth?(this.G.p.rockD||(this.G.p.rockD=geProgram(GE_HEAD+`out vec4 o; void main(){ o=vec4(0.); }`,GE_ROCK_VS))):(this.G.p.rock||(this.G.p.rock=geProgram(GE_HEAD+`in vec3 vP,vN; in vec4 vC; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_CEL}
+    const pr=depth?(this.G.p.rockD||(this.G.p.rockD=geProgram(GE_HEAD+`out vec4 o; void main(){ o=vec4(0.); }`,GE_ROCK_VS))):(this.G.p.rock||(this.G.p.rock=geProgram(GE_HEAD+GE_LM_ON+`in vec3 vP,vN; in vec4 vC; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_CEL} ${GE_GC_GLSL} ${GE_EMIT_GLSL} ${GE_EM_GLSL} ${typeof GE_HOLE_ROCKD!=='undefined'?GE_HOLE_ROCKD:''}
         float h13(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
         float vn3(vec3 p){ vec3 i=floor(p), f=fract(p), u=f*f*(3.-2.*f); return mix(mix(mix(h13(i),h13(i+vec3(1,0,0)),u.x),mix(h13(i+vec3(0,1,0)),h13(i+vec3(1,1,0)),u.x),u.y),mix(mix(h13(i+vec3(0,0,1)),h13(i+vec3(1,0,1)),u.x),mix(h13(i+vec3(0,1,1)),h13(i+vec3(1,1,1)),u.x),u.y),u.z); }
         float fbm3(vec3 p){ float s=0., a=.5; for(int i=0;i<4;i++){ s+=a*vn3(p); p=p*2.03+17.1; a*=.5; } return s; }
-        void main(){ vec3 n=normalize(vN); float f=fbm3(vP*1.7), strata=vn3(vec3(vP.x*.6,vP.y*5.,vP.z*.6)); vec3 alb=vC.rgb*(.7+.6*f)*(.85+.3*strata);
+        ${GE_GS_FS}
+        void main(){ geLmIn=1.; ${typeof GE_HOLE_ROCKM!=='undefined'?GE_HOLE_ROCKM:''} geGcDither(vP); vec3 n=normalize(vN); float f=fbm3(vP*1.7), strata=vn3(vec3(vP.x*.6,vP.y*5.,vP.z*.6)); vec3 alb=vC.rgb*(.7+.6*f)*(.85+.3*strata);
           float e=.06, b0=fbm3(vP*4.); vec3 gr=vec3(fbm3((vP+vec3(e,0.,0.))*4.)-b0,fbm3((vP+vec3(0.,e,0.))*4.)-b0,fbm3((vP+vec3(0.,0.,e))*4.)-b0)/e; n=normalize(n-(gr-n*dot(gr,n))*.12);   /* the stone's bumps */
           alb=mix(alb,vec3(.09,.13,.05),smoothstep(.7,.95,n.y)*.35*smoothstep(.4,.7,vn3(vP*.7)));   /* a little moss on top */
+          alb=geGround(alb,vP);   /* v181: near the ground the stone takes the ground's colour (rocks/ground_contact.js) */
+${GE_GS_ROCK_A}
           float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist, H=normalize(uSunL-V); int ci; float sh=geShadow(vP,n,ci), nl=max(dot(n,uSunL),0.), sp=pow(max(dot(n,H),0.),40.)*.06;
           vec3 c=alb*(uSunC*nl*sh+geSpot(vP,n)+mix(uAmbG,uAmbS,n.y*.5+.5))+uSunC*sp*nl*sh; geGB(n,alb);
+${GE_GS_ROCK_B}
           if(uAnime>0.){ vec3 W=geCelWhite(uSunC,uAmbS,uSunL); c=mix(c,geCelBands(c,max(W.r,max(W.g,W.b)),5.),uAnime); }
+          vec3 emc=geEmRock(vP,n,fract(vC.a)); c+=emc; geEm(geFog(emc*uExp,V,dist)-geFog(vec3(0.),V,dist),1.);   /* v181: glowing rocks (materials/pe_emissive_mat.js) */
           o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`,GE_ROCK_VS)));
-    geUse(pr,{...U}); const uM=pr.u.uM, uT=pr.u.uTint, one=(M,t)=>{ gl.uniformMatrix4fv(uM,false,M); if(uT!=null) gl.uniform4f(uT,t?t[0]:1,t?t[1]:1,t?t[2]:1,1); }, go=m=>{ gl.bindVertexArray(m.vao); m.indexed?gl.drawElements(gl.TRIANGLES,m.n,gl.UNSIGNED_INT,0):gl.drawArrays(gl.TRIANGLES,0,m.n); };
+    geUse(pr,depth?{...U}:{...U,...(typeof GroundContact!=='undefined'?GroundContact.u(U,'rocks',P):{}),...(typeof EmMat!=='undefined'?EmMat.u('rocks'):{})}); const uM=pr.u.uM, uT=pr.u.uTint, one=(M,t)=>{ gl.uniformMatrix4fv(uM,false,M); if(uT!=null) gl.uniform4f(uT,t?t[0]:1,t?t[1]:1,t?t[2]:1,t&&t[3]||1); }, go=m=>{ gl.bindVertexArray(m.vao); m.indexed?gl.drawElements(gl.TRIANGLES,m.n,gl.UNSIGNED_INT,0):gl.drawArrays(gl.TRIANGLES,0,m.n); };
     one(GE_ROCK_I,null); let calls=0;
     if(S.cast){ go(S.cast); calls++; } if(S.noCast&&!depth){ go(S.noCast); calls++; }   /* every static rock: one draw per shadow flag; the shadow pass skips the non-casters */
     if(this.vm) for(const r of S.dyn){ if(depth&&!r.castShadow) continue; one(r.M,r.col); go(this.vm[r.kind][r.v]); calls++; }   /* dynamic rocks: one by one */
@@ -156,7 +164,7 @@ class RockSystem extends PESystem { static key='rocks'; static needs=[];
   terrainBox(x0,z0,x1,z1,clear){ if(!this.st) return null; const n=this.list.filter(r=>!r.smashed&&r.x>=x0&&r.x<=x1&&r.z>=z0&&r.z<=z1).length; if(!n) return {moved:0}; this.landOnly=true; this.sig=''; this.relaid=(this.relaid||0)+1; return {rebuilt:true,inBox:n}; }
   /* the static rocks as plain arrays (pos, nor, col, idx, ver) for the WebGPU engine, built here when needed since the WebGL draw does not run in that mode */
   meshFor(P){ if(P.rocks===false||!this.G.HW||typeof RockGen==='undefined') return null; this.ensure(P); return this.gpuMesh&&this.gpuMesh.idx.length?this.gpuMesh:null; }
-  report(){ return {...this.stat,pieces:this.pieces.length,piecesAwake:this.awake||0,calls:this.calls,flags:'static: merged (casters in one draw, non-casters in another), cut below the ground; dynamic: drawn one by one; collidable: spatial layer rock; pieces: dynamic, ground only'}; }
+  report(){ return {...this.stat,pieces:this.pieces.length,piecesAwake:this.awake||0,calls:this.calls,flags:'static: merged (casters in one draw, non-casters in another), cut below the ground; dynamic: drawn one by one; collidable: spatial layer rock; pieces: dynamic, '+(typeof GE_PIECE_HIT!=='undefined'&&GE_PIECE_HIT.on(this.P)?'collide with each other and the player ('+GE_PIECE_HIT.line()+')':'ground only')}; }
   line(){ const s=this.stat; return s.placed!==undefined?`rocks: ${s.placed} placed (${s.static} static merged, ${s.dynamic} dynamic, ${s.collidable} collidable, ${s.shadow} cast shadows) · ${s.smashed} smashed into ${this.pieces.length} pieces (${this.awake||0} moving) · ${s.variants} shapes · ${s.tris} triangles drawn, ${s.cut} cut below the ground (${s.cutPct}%) · built in ${s.buildMs} ms`:'rocks: not built yet'; }
 }
 GameEngine.schema.Rocks={ rocks:{v:true,label:'Rocks (rock-smasher)'}, rockMix:{v:'Natural mix',options:Object.keys(GE_ROCK_MIX),label:'Kinds of rock'}, rockAmount:[1,0,3,.05,'Amount (\u00d7)'],

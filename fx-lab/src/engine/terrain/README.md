@@ -6,7 +6,7 @@ Predator Engine system folder. Files in build order (engine/manifest.json). Gene
 terrain: the part of  that belongs to this system
 
 
-## `shaders.js` (22 KB)
+## `shaders.js` (23 KB)
 terrain: the part of  that belongs to this system
 
 
@@ -32,7 +32,7 @@ terrain: the part of ge_render.js that belongs to this system
 - `importR16(P,U)` — A 16-bit raw height map (.r16: square, little-endian, the format terrain tools such as Terrabanana export). Wh
 - `passWorld(X)` 
 
-## `destruct.js` (17 KB)
+## `destruct.js` (18 KB)
 terrain: the part of  that belongs to this system
 
 - `constructor()` 
@@ -50,6 +50,68 @@ terrain: the part of  that belongs to this system
 - `load()` 
 - `restore()` 
 - `report()` 
+- `line()` 
+
+## `holes.js` (30 KB)
+terrain: the part of  that belongs to this system
+
+- `constructor()` 
+- `P()` 
+- `on()` 
+- `init(R)` 
+- `tick(P)` 
+- `sdShape(s,x,y,z)` 
+- `sd(x,y,z)` 
+- `grad(x,y,z,o)` 
+- `meshH(x,z)` 
+- `maskAt(x,z)` 
+- `inCave(x,y,z)` 
+- `ground(x,y,z,h)` — ---------- collision ----------
+- `collideSphere(x,y,z,rad,N)` 
+- `boxOf(pts)` 
+- `add(kind,pts,o={})` 
+- `packCv()` 
+- `clear(quiet)` 
+- `ensureTex()` 
+- `upload(i0,j0,w,h)` 
+- `maskBox(x0,z0,x1,z1,clearPlants)` 
+- `uniG0()` 
+- `tube(s)` 
+- `mesh(pos,nor,idx)` 
+- `free(m)` 
+- `prog(depth)` 
+- `draw(P,U,X,depth)` 
+- `rockPrep(r)` 
+- `rockClip(r,pos,a,b,c)` 
+- `slopeAt(x,z)` 
+- `cave(x,z,o={})` 
+- `punch(x,z,r,o={})` 
+- `report()` 
+- `line()` 
+
+## `detail_mesh.js` (10 KB)
+terrain: the part of  that belongs to this system
+
+- `constructor()` 
+- `P()` 
+- `init(R)` 
+- `capture(rel,P)` 
+- `dAt(x,z)` 
+- `place(P)` 
+- `square()` 
+- `ensureGrid(M)` 
+- `prog(depth)` 
+- `draw(P,U,X,depth,stride)` 
+- `report()` 
+- `line()` 
+
+## `terrain_fixes.js` (13 KB)
+terrain: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `fallsSheet(L)` 
+- `bankFn(E,w)` 
 - `line()` 
 
 ## `play.js` (3 KB)
