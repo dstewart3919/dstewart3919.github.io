@@ -117,6 +117,22 @@ renderer: the part of  that belongs to this system
 - `show(X)` 
 - `line()` 
 
+## `pe_webgpu.js` (10 KB)
+renderer: the part of  that belongs to this system
+
+- `constructor()` 
+- `init(R)` 
+- `close(why)` 
+- `bridge(name,w,h)` 
+- `drop(b)` 
+- `view(b)` 
+- `probe(b)` 
+- `pull(b,force)` 
+- `test(t)` 
+- `showTest(X)` 
+- `status()` 
+- `line()` 
+
 ## `pe_post.js` (9 KB)
 renderer: the part of  that belongs to this system
 
