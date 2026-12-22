@@ -560,6 +560,18 @@
   "system": "entities"
  },
  {
+  "file": "engine/sim/pe_fixedstep.js",
+  "system": "sim"
+ },
+ {
+  "file": "engine/net/pe_net_worker.js",
+  "system": "net"
+ },
+ {
+  "file": "engine/net/pe_net.js",
+  "system": "net"
+ },
+ {
   "file": "engine/entities/pe_changed.js",
   "system": "entities"
  },
@@ -787,6 +799,14 @@
   "system": "sound"
  },
  {
+  "file": "engine/sound/pe_sound_synth.js",
+  "system": "sound"
+ },
+ {
+  "file": "engine/sound/pe_sound_worklet.js",
+  "system": "sound"
+ },
+ {
   "file": "engine/renderer/pe_prewarm.js",
   "system": "renderer"
  },
@@ -853,6 +873,10 @@
  {
   "file": "engine/renderer/pe_taa_sharp.js",
   "system": "renderer"
+ },
+ {
+  "file": "engine/core/pe_heavy_jobs.js",
+  "system": "core"
  },
  {
   "file": "engine/main.js",

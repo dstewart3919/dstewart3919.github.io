@@ -11,13 +11,14 @@ sound: the part of  that belongs to this system
 
 - `build(ctx)` 
 
-## `pe_sound.js` (12 KB)
+## `pe_sound.js` (13 KB)
 sound system PLACEHOLDER (class SoundSystem, `Sound`): the interface only, no audio yet
 
 - `constructor()` 
 - `init(R)` 
 - `start()` 
-- `pause(on)` 
+- `need()` 
+- `pause(on)` — the bank, built the first time the main-thread path needs it
 - `bank(name,src)` 
 - `bus(name,gain)` 
 - `listener(pos,forward,up)` 
@@ -57,3 +58,40 @@ sound: the part of  that belongs to this system
 - `stride(dt,P)` 
 - `report()` 
 - `line()` 
+
+## `pe_sound_synth.js` (16 KB)
+sound: the part of  that belongs to this system
+
+
+## `pe_sound_worklet.js` (19 KB)
+sound: the part of  that belongs to this system
+
+- `constructor(ctx,dest,o={})` 
+- `load()` 
+- `fail(why)` 
+- `post(m)` 
+- `takes(name)` 
+- `sendFor(V)` 
+- `play(S,id,name,o)` 
+- `param(V,gain,pan,rate,cut,tc)` 
+- `flush()` 
+- `stop(V)` 
+- `release(V)` 
+- `ping()` 
+- `heard(d)` — a message there and back: resolves when the audio thread has handled everything posted before it
+- `close()` 
+- `constructor()` 
+- `init(R)` 
+- `P()` 
+- `attach(S,c)` 
+- `takes(name,o)` 
+- `play(S,id,name,o)` 
+- `swap(S)` 
+- `frame(dt,P)` — the setting changed: the running loops are handed back to the mixer as "to be made", so the next frame makes t
+- `tested()` 
+- `inUse()` 
+- `underruns()` 
+- `report()` 
+- `line()` 
+- `calib(rate=48000)` 
+- `bench(rate=48000)` 

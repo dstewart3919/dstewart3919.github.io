@@ -81,6 +81,7 @@ class WorldStreamSystem extends PESystem { static key='worldStream'; static need
     want.sort((a,b)=>a[2]-b[2]);
     /* unload what is well behind */
     for(const [k,c] of this.chunks) if(Math.max(Math.abs(c.cx-pcx),Math.abs(c.cz-pcz))>ring+1||!this.inGrid(c.cx,c.cz)){ this.free(c); this.chunks.delete(k); this.st.unloads++; this.dirtySet=true; }
+    if(this.jobLeave) this.jobLeave(P,pcx,pcz,ring);   /* v186: chunk builds the player left are cancelled, the rest re-prioritised (core/pe_heavy_jobs.js) */
     /* ask for what is missing: the cache first; then an idle worker thread (at most two chunks out at once); when every worker is busy with other jobs
        (or there are none), one chunk at a time is built here a few ms a frame (setting "main-thread budget"), so loading never stalls a frame */
     const W=typeof Workers!=='undefined'&&P.streamWorker!==false&&Workers.ok()?Workers:null, idle=()=>W&&(!W.ws.length||(W.ws.some(w=>!w.busy)&&!W.q.length));
@@ -89,7 +90,9 @@ class WorldStreamSystem extends PESystem { static key='worldStream'; static need
       if(hit){ this.st.hits++; this.ready.push({k,ck,cx,cz,res:hit,t:performance.now(),gen:0,from:'cache'}); continue; }
       if(WC&&WC.chunkDisk&&WC.diskOn(P)&&!this.diskTried.has(ck)){ this.diskTried.add(ck); this.flight.set(k,performance.now()); WC.chunkDisk(ck,P).then(e=>{ this.flight.delete(k); if(e){ this.st.disk++; this.ready.push({k,ck,cx,cz,res:e,t:performance.now(),gen:0,from:'disk'}); } }); continue; }
       const sg=this.sig, tq=performance.now();
-      if(this.flight.size<2&&idle()){ this.flight.set(k,tq); W.run('streamChunk',this.job(cx,cz)).then(res=>{ this.flight.delete(k); if(sg!==this.sig) return; this.st.misses++; this.ready.push({k,ck,cx,cz,res,t:tq,gen:res.ms,from:'worker'}); },e=>{ this.flight.delete(k); this.st.errors++; this.st.lastErr=String(e&&e.message||e); }); continue; }
+      const jq=W&&this.jobQ?this.jobQ(P,k,cx-pcx,cz-pcz):null;   /* v186: the pool's priority queue: nearest first, cancelled on leave (core/pe_heavy_jobs.js); null = as before */
+      if(jq?this.flight.size<jq.max:(this.flight.size<2&&idle())){ this.flight.set(k,tq); W.run('streamChunk',this.job(cx,cz),undefined,jq).then(res=>{ this.flight.delete(k); if(sg!==this.sig) return; this.st.misses++; this.ready.push({k,ck,cx,cz,res,t:tq,gen:res.ms,from:'worker'}); },e=>{ if(e&&e.cancelled) return; this.flight.delete(k); this.st.errors++; this.st.lastErr=String(e&&e.message||e); }); continue; }
+      if(jq) break;   /* v186: the queue is full: the rest wait for a thread (no build on the main thread while there are workers) */
       if(!this.slice) this.slice={k,ck,cx,cz,t:tq,ms:0,it:GE_STREAM_GEN({...this.job(cx,cz),iter:true}),sig:sg};
       break; }
     tp=mark('ask',tp);

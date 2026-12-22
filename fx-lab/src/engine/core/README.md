@@ -77,23 +77,39 @@ core: the part of  that belongs to this system
 - `catch(e)` 
 - `for(const list of ['steps','jobs','passes'])` 
 
-## `pe_workers.js` (7 KB)
+## `pe_workers.js` (19 KB)
 core: the part of  that belongs to this system
 
+- `if(m.share)` 
 - `catch(err)` 
 - `constructor()` 
 - `init(R)` 
 - `size()` 
 - `ok()` 
+- `free()` 
+- `spawn()` — a thread is idle and nothing waits (or the threads are not started yet): a job posted now starts at once
 - `start()` 
 - `define(kind,src)` 
-- `run(kind,data,transfer)` 
+- `share(name,data)` 
+- `setKindPri(kind,pri)` 
+- `kind(k)` — a kind's priority when the caller gives none (a job posted by code that knows nothing of priorities)
+- `run(kind,data,transfer,opt)` 
+- `tickle()` 
+- `take(now,below)` 
+- `expire(now)` 
+- `post(w,j,now)` 
 - `pump()` 
-- `back(w,m)` 
+- `end(j,why,err)` 
+- `cancel(id)` 
+- `match(tag)` 
+- `cancelTag(tag)` 
+- `setPri(idOrTag,pri)` 
+- `back(w,m)` — a waiting job's priority changed (the player turned round: another chunk is the near one now)
 - `tick(def)` 
 - `frame(G,P,dt)` — a worker system on its own fixed rate: input() makes the tick's data, the job runs on a worker, apply(result) 
 - `report()` 
 - `line()` 
+- `line2()` 
 
 ## `pe_wind.js` (2 KB)
 core: the part of  that belongs to this system
@@ -259,6 +275,29 @@ core: the part of  that belongs to this system
 - `list(words)` 
 - `parse(line)` 
 - `report()` 
+
+## `pe_heavy_jobs.js` (45 KB)
+core: the part of  that belongs to this system
+
+- `while(hn>0)` 
+- `if(d.smooth)` 
+- `for(let q=d.q0;q<d.q1;q++)` 
+- `constructor()` 
+- `init(R)` 
+- `on(key,P)` 
+- `def(kind)` 
+- `count(job,how,mainMs,workMs)` 
+- `navShare(Nv)` 
+- `report()` — the nav grid every thread keeps: sent again only when its costs or heights changed (two hashes over the bytes)
+- `line()` 
+- `same(a,b)` 
+- `size(a)` 
+- `probeSend(S,J,P,forCheck)` 
+- `probeApply(r,hit,vis,NX,NL,D)` 
+- `hzStart(S,box)` 
+- `hzSend(S,J,H,forCheck)` 
+- `hzApply(r,D,J,N)` 
+- `if(typeof NavDynamicSystem!=='undefined')` 
 
 ## `main.js` (13 KB)
 the one place systems are made and wired: make every system, then init(R) each with references to the others
