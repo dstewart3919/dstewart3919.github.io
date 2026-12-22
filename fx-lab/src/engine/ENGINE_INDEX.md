@@ -441,7 +441,7 @@ effects: the part of  that belongs to this system
 Top-level names: `GE_CL_PAL`, `GE_FOS_GLSL`, `GE_ORBFX_OFF`
 
 
-## `engine/effects/orbfx_list.js` — 111 KB
+## `engine/effects/orbfx_list.js` — 20 KB
 effects: the part of  that belongs to this system
 
 Top-level names: `GE_ORBFX`
@@ -579,7 +579,61 @@ effects: the part of  that belongs to this system
 effects: the part of  that belongs to this system
 
 
-## `engine/effects/orbfx_system.js` — 27 KB
+## `engine/effects/fx/_glsl_fxc.js` — 2 KB
+effects: the part of  that belongs to this system
+
+Top-level names: `GE_FXC_GLSL`
+
+
+## `engine/effects/fx/_ctl_fxc.js` — 7 KB
+effects: the part of  that belongs to this system
+
+Top-level names: `GE_FXC`
+
+
+## `engine/effects/fx/tesseract.js` — 25 KB
+effects: the part of  that belongs to this system
+
+Top-level names: `GE_TS_ANIMS`, `GE_TS_INNERS`, `GE_TS_LIGHTS`
+
+
+## `engine/effects/fx/hollow.js` — 9 KB
+effects: the part of  that belongs to this system
+
+Top-level names: `GE_HO_FIN`, `GE_HO_PAL`
+
+
+## `engine/effects/fx/fibonacci_strands.js` — 6 KB
+effects: the part of  that belongs to this system
+
+Top-level names: `GE_FB_COL`
+
+
+## `engine/effects/fx/mirage_card.js` — 17 KB
+effects: the part of  that belongs to this system
+
+Top-level names: `GE_MG_LOOK`, `GE_MG_SCENES`
+
+
+## `engine/effects/fx/melt.js` — 8 KB
+effects: the part of  that belongs to this system
+
+Top-level names: `GE_ML_FIN`
+
+
+## `engine/effects/fx/tension.js` — 14 KB
+effects: the part of  that belongs to this system
+
+Top-level names: `GE_TN_FIN`
+
+
+## `engine/effects/fx/neural_sphere.js` — 11 KB
+effects: the part of  that belongs to this system
+
+Top-level names: `GE_NS_K`
+
+
+## `engine/effects/orbfx_system.js` — 21 KB
 effects: the part of  that belongs to this system
 
 Top-level names: `GE_ORBCTL`

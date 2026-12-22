@@ -8,8 +8,26 @@ const A = process.argv.slice(2), arg = (n, d) => { const i = A.indexOf(n); retur
 const URL = arg('--url', 'http://127.0.0.1:8771/split/index.html#game_engine'), OUT = arg('--out', '/tmp/ge_farm');
 const BASE = Object.assign({ tier: 'Medium', autoOrbit: 0, sky: 'Skybox (procedural, fast)', taa: false, texCompress: false }, JSON.parse(arg('--set', '{}')));
 const slug = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+/* The standard list in batches, a fresh browser each: one browser over all 33 views ran the 8 GB machine out of memory after 24 (v188, v189). `--batch 0` = one run. */
+const STD = ['overview', 'mid', 'shore', 'shore low sun', 'sea', 'sea fft', 'underwater', 'sea above', 'waterline', 'waterfall', 'forest', 'grass', 'flowers', 'road', 'peak', 'lake', 'top down', 'player third', 'player first', 'player road', 'fly', 'effect object', 'sunset', 'night', 'night flashlight', 'storm', 'snow', 'sandstorm', 'planet', 'map materials', 'map water', 'map plants', 'map shadows'];
+const BATCH = +arg('--batch', 11);
+if (BATCH > 0 && !arg('--views') && !arg('--file') && !arg('--survey')) {
+  let all = null, bad = 0;
+  for (let k = 0; k < STD.length; k += BATCH) {
+    const mf = path.join(OUT, 'manifest.json');
+    if (fs.existsSync(mf)) fs.unlinkSync(mf);
+    const r = require('child_process').spawnSync(process.execPath, [__filename, ...process.argv.slice(2), '--views', STD.slice(k, k + BATCH).join(','), ...(k ? ['--keep'] : [])], { stdio: 'inherit' });
+    if (r.status || !fs.existsSync(mf)) { bad++; console.log('BATCH FAILED from view ' + STD[k]); continue; }
+    const m = JSON.parse(fs.readFileSync(mf, 'utf8'));
+    if (!all) all = m;
+    else { all.views.push(...m.views); all.errors.push(...m.errors); all.seconds += m.seconds; all.finished = m.finished; }
+  }
+  if (all) fs.writeFileSync(path.join(OUT, 'manifest.json'), JSON.stringify(all, null, 1));
+  console.log(`all batches: ${all ? all.views.length : 0} of ${STD.length} views, ${bad} batches failed; errors: ${all && all.errors.length ? all.errors.join(' | ') : 'none'}`);
+  process.exit(bad ? 1 : 0);
+}
 (async () => {
-  fs.mkdirSync(OUT, { recursive: true }); for (const f of fs.readdirSync(OUT)) if (/\.(png|jpg|json)$/.test(f)) fs.unlinkSync(path.join(OUT, f));
+  fs.mkdirSync(OUT, { recursive: true }); if (!has('--keep')) for (const f of fs.readdirSync(OUT)) if (/\.(png|jpg|json)$/.test(f)) fs.unlinkSync(path.join(OUT, f));
   const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const p = await b.newPage({ viewport: { width: +arg('--w', 430), height: +arg('--h', 860) } }); const errors = [];
   p.on('pageerror', e => errors.push(String(e).slice(0, 300)));

@@ -1,47 +1,21 @@
 /* Predator Engine · the effect object: controls (GE_ORBCTL) and the system part (effects/orbfx_system.js, split out of effects/ge_orbfx.js in v136; the build joins the files in manifest order, so the code runs exactly as before) */
 const GE_ORBCTL = {
-  'Plasma lightning': { plRate: [1, 0, 4, .05, 'Lightning: strikes (\u00d7)'], plInt: [1, 0, 3, .05, 'Lightning: intensity (\u00d7)'], plWidth: [1, .3, 3, .05, 'Lightning: width (\u00d7)'] },
-  'Vortex shield (ribbons)': { vsSpin: [1.1, -4, 4, .05, 'Vortex: spin'], vsTwist: [2.2, 0, 6, .05, 'Vortex: twist'], vsBands: [3, 1, 7, 1, 'Vortex: ribbons'], vsWarp: [1.2, 0, 3, .05, 'Vortex: turbulence'] },
-  'Fire orb': { foSpeed: [1.5, 0, 5, .05, 'Fire orb: flame speed'], foHeat: [1.45, 0, 6, .05, 'Fire orb: fire intensity'] },
-  'Energy shield (hex cells)': { esScale: [5, 1, 12, .1, 'Shield: pattern scale'], esRim: [1.2, 0, 6, .05, 'Shield: rim'], esScan: [.5, 0, 3, .05, 'Shield: scan band'], esRate: [1.5, 0, 8, .1, 'Shield: impacts per second'] },
-  'Reflect (glossy gradient)': { rfCycle: [10, 2, 40, .5, 'Reflect: seconds per new mirror'], rfSpeed: [1, 0, 3, .05, 'Reflect: spin speed'], rfShadow: [1, 0, 1, .01, 'Reflect: self shadow'], rfGloss: [1, 0, 2, .05, 'Reflect: reflections'] }, /* v164 */
-  'Magma (lit crust, glowing cracks)': { lvCrust: [1, 0, 2, .01, 'Lava: crust'], lvFlow: [1.4, 0, 4, .05, 'Lava: flow speed'], lvHeat: [.95, .3, 3, .01, 'Lava: heat / glow'], lvPlate: [4, 1, 12, .1, 'Lava: plate count'] }, /* v163: the Lava Flow port's own controls */
-  'Magma (cracked plates)': { mpCrust: [.84, 0, 1, .01, 'Magma: crust'], mpFlow: [.35, 0, 2, .01, 'Magma: fluid flow'], mpHeat: [.78, 0, 1.5, .01, 'Magma: heat'], mpScale: [1.2, .7, 2.5, .01, 'Magma: scale'] }, /* v164: the Cracked Plates port */
   'Magma (simple, cracked plates)': { mgCrack: [.09, .02, .3, .005, 'Magma: crack width'], mgPulse: [1.6, 0, 6, .1, 'Magma: pulse speed'], mgGlow: [1.5, 0, 4, .05, 'Magma: crack glow'], mgSize: [3.2, 1, 8, .1, 'Magma: plate count'] },
-  'Glitch art (torus knot)': { glShape: [0, 0, 3, 1, 'Glitch: shape (0-1 knots, 2 sphere, 3 torus)'], glSplit: [1, 0, 1, 1, 'Glitch: RGB split (0 = one pass)'], glSpread: [1, 0, 4, .05, 'Glitch: slice spread'], glBright: [1, 0, 2, .05, 'Glitch: brightness'] }, /* v165 */
-  'Volumetric light (core through a cage)': { vlShape: [0, 0, 7, 1, 'Light: shape (0 torus, 1-7 knots)'], vlPow: [4, 2, 10, .1, 'Light: matcap power'], vlHalo: [1, 0, 3, .05, 'Light: glow in the air'], vlBright: [1, 0, 3, .05, 'Light: brightness'] }, /* v165: the sketch port */
   'Volumetric light (simple, core through a cage)': { vlGlow: [1.6, 0, 5, .05, 'Light: core brightness'], vlOpen: [.5, 0, 1, .01, 'Light: cage openness'], vlShaft: [.45, 0, 3, .05, 'Light: shaft strength'], vlLen: [.7, .1, 1.5, .05, 'Light: shaft length'] },
-  'Dissolve (burn to ash)': { dsSpeed: [.6, .05, 3, .01, 'Dissolve: speed'], dsNoise: [2.5, .3, 10, .05, 'Dissolve: noise scale'], dsGlow: [1.8, 0, 12, .1, 'Dissolve: edge glow'], dsMode: [0, 0, 4, 1, 'Dissolve: from (0 top, 1 bottom, 2 centre, 3 windward, 4 organic)'] }, /* v166 */
   'Dissolve (simple, burn to ash)': { dsSpeed: [.06, .01, .3, .005, 'Dissolve: cycles per second'], dsEdge: [.06, .01, .2, .005, 'Dissolve: burning edge width'] },
-  'Plasma globe': { plStorm: [.2, 0, 1, .01, 'Plasma: storm'], plHalo: [1, .2, 3, .01, 'Plasma: halo'], plCore: [1, .3, 3, .01, 'Plasma: core width'], plBright: [1, .2, 3, .01, 'Plasma: brightness'] }, /* v172 */
   'Plasma globe (simple)': { pgSharp: [1.8, .3, 5, .05, 'Plasma: filament sharpness'] },
-  'Bolt (lightning in glass)': { btChange: [12, 5, 60, 1, 'Bolt: change every (s)'], btIor: [1.5, 1.1, 2, .01, 'Bolt: refraction'], btDens: [.5, 0, 1, .01, 'Bolt: figure density'], btLamp: [.6, 0, 1, .01, 'Bolt: lamp'] }, /* v172 */
   'Bolt (simple, lightning in glass)': { btEvery: [4, 1, 12, .5, 'Bolt: strike every (s)'] },
-  'Glass caustics (morphing)': { gsCycle: [1, .1, 4, .05, 'Glass: morph speed'], gsIor: [1.45, 1, 2.2, .005, 'Glass: index of refraction'], gsDisp: [.03, 0, .12, .002, 'Glass: dispersion'], gsAbs: [2.2, 0, 8, .05, 'Glass: colour depth'] }, /* v167 */
-  'Glow cube (popping tiles)': { gcThr: [.56, .3, .8, .005, 'Glow cube: threshold'], gcSpd: [.25, 0, 2, .01, 'Glow cube: drift speed'], gcGlow: [5, 0, 15, .1, 'Glow cube: glow'], gcFreq: [1.1, .2, 4, .01, 'Glow cube: cluster scale'] }, /* v167 */
-  'Glow cube (simple, popping tiles)': { gcPop: [.6, .3, .9, .01, 'Glow cube: how few tiles pop'] },
-  'Tesseract (infinity mirror)': { tsMirror: [.82, .6, .97, .01, 'Tesseract: inner mirror'], tsBounce: [8, 2, 16, 1, 'Tesseract: bounces'], tsSpin: [.3, 0, 1, .01, 'Tesseract: inside spin'], tsBright: [1, .3, 2, .01, 'Tesseract: brightness'] }, /* v168 */
+  'Glow cube (simple, popping tiles)': { gcsPop: [.6, .3, .9, .01, 'Glow cube: how few tiles pop'] },
   'Tesseract (simple, infinity mirror)': { tsFade: [.7, .3, .95, .01, 'Tesseract: mirror reflectivity'] },
-  'Neural sphere (firing nodes)': { nsSparks: [2.2, 0, 12, .05, 'Neural: sparks a second'], nsSpread: [.45, 0, 1, .01, 'Neural: propagation'], nsBurst: [4, 0, 15, .1, 'Neural: burst every (s, 0 off)'], nsGlow: [4, 0, 12, .1, 'Neural: glow'] }, /* v171 */
   'Neural sphere (simple, firing nodes)': { nsRate: [.8, .1, 4, .05, 'Neural: firing rate'] },
-  'Fire orb shield (flames in glass)': { fsSpeed: [1.5, 0, 5, .05, 'Fire shield: flame speed'], fsHeat: [1.45, 0, 6, .05, 'Fire shield: fire intensity'], fsSoot: [1, 0, 2, .01, 'Fire shield: soot pool'], fsRim: [1, 0, 3, .05, 'Fire shield: glass rim'] },
-  'Shatter (high-speed burst)': { shLen: [6, 1, 20, .5, 'Shatter: burst length (s)'], shExp: [0, 0, 1, .01, 'Shatter: explosion (0 = play)'], shSpray: [.7, 0, 1, .01, 'Shatter: spray'], shSide: [1, 0, 1, .01, 'Shatter: side burst (0 radial)'] }, /* v173 */
   'Shatter (simple, high-speed burst)': { shRate: [1, .2, 3, .05, 'Shatter: bursts per cycle (\u00d7)'] },
-  'Gravity well (lensing void)': { gwOrb: [1, .3, 2.5, .01, 'Gravity well: orb radius'], gwLens: [.6, 0, 2, .01, 'Gravity well: lensing'], gwSwirl: [2.5, 0, 8, .05, 'Gravity well: swirl'], gwPart: [1, 0, 3, .05, 'Gravity well: particles'] }, /* v173 */
   'Gravity well (simple, lensing void)': { gwMass: [1, .3, 2, .05, 'Gravity well: mass'] },
-  'Stencil worlds cube': { swBright: [1, .2, 2, .05, 'Stencil cube: world brightness'], swFrame: [1, 0, 3, .01, 'Stencil cube: frame glow'], swSteps: [1, .25, 1.5, .05, 'Stencil cube: march steps (\u00d780)'], swMask: [0, 0, 1, 1, 'Stencil cube: show the stencil mask'] }, /* v173 */
   'Stencil worlds cube (simple)': { swBright: [1, .2, 2, .05, 'Stencil cube: world brightness'] },
-  'Hollow (cut shells)': { hoTime: [12, 1, 30, .5, 'Hollow: hollow time (s)'], hoStrut: [.2, .06, .45, .01, 'Hollow: strut'], hoTrans: [.5, 0, 1, .01, 'Hollow: translucency'], hoLamp: [1, 0, 2, .01, 'Hollow: lamp'] }, /* v168 */
   'Hollow (simple, cut shells)': { hwGlow: [1, 0, 3, .05, 'Hollow: inner light'], hwCut: [.32, .1, .6, .01, 'Hollow: window size'] },
-  'Fibonacci strands (torus)': { fbFreq: [1, 0, 3, .05, 'Fibonacci: winding (\u00d7)'], fbSlide: [1, 0, 3, .05, 'Fibonacci: slide speed'], fbLevels: [7, 1, 7, 1, 'Fibonacci: levels'], fbRough: [.1, 0, 1, .01, 'Fibonacci: roughness'] }, /* v169 */
   'Fibonacci strands (simple, torus)': { fbCount: [1, .5, 2, .05, 'Fibonacci: strand count (\u00d7)'] },
-  'Mirage card (holographic foil)': { mgNm: [575, 500, 640, 1, 'Mirage: hologram colour (nm)'], mgBorder: [.06, .02, .2, .005, 'Mirage: border'], mgBright: [1, .2, 2, .05, 'Mirage: brightness'] }, /* v169: Bragg replay colour */
   'Mirage card (simple, holographic foil)': { mgNm: [575, 500, 640, 1, 'Mirage: hologram colour (nm)'], mgBorder: [.08, .02, .2, .005, 'Mirage: border'], mgBright: [1, .2, 2, .05, 'Mirage: brightness'] },
-  'Melt (glossy drips)': { mlAmount: [.4, 0, 1, .01, 'Melt: amount'], mlVisc: [.5, 0, 1, .01, 'Melt: viscosity'], mlDrip: [.5, 0, 1, .01, 'Melt: drip length'], mlFinish: [0, 0, 4, 1, 'Melt: finish (0 lacquer, 1 blueberry, 2 candy, 3 mercury, 4 wax)'] }, /* v170 */
   'Melt (simple, glossy drips)': { mtSpeed: [1, 0, 4, .05, 'Melt: drip speed'] },
-  'Tension (clinging water)': { tnDamp: [1, .2, 3, .05, 'Tension: how fast the ringing settles'], tnIor: [1.2, 1, 2, .01, 'Tension: water IOR'], tnTaps: [2.5, 0, 8, .1, 'Tension: random taps (per 10 s)'] }, /* v170 */
   'Tension (simple, clinging water)': { tnDamp: [1, .2, 3, .05, 'Tension: how fast the ringing settles'] },
-  'Pigment clouds': { pgDens: [.5, 0, 1.5, .01, 'Pigment: density'], pgFlow: [1, 0, 4, .05, 'Pigment: flow speed'], pgShadow: [1, 0, 1, .01, 'Pigment: shadow'], pgBright: [1, 0, 3, .05, 'Pigment: brightness'] }, /* v166 */
   'Pigment clouds (simple)': { pcDens: [.28, 0, .6, .01, 'Pigment: thinness'] }
 };
 {

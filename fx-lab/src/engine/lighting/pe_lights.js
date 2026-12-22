@@ -7,11 +7,11 @@
    Each light also has:  mode 'auto' (default) | 'deferred' | 'forward'     sprite: glow size in metres (0 = none; default .25 for lamps)
    How a light is drawn (the hybrid):
    forward:  the GE_LAMP_MAX lights that matter most to the view go to every lit surface through the shared uniforms (geSpot() adds them; GE_LAMP_GLSL in
-         core/core.js). Best for a few strong lights (headlights): exact on every surface, in reflections, under water.
+     core/core.js). Best for a few strong lights (headlights): exact on every surface, in reflections, under water.
    deferred: lights drawn as screen passes over the scene buffer, each paying only for the pixels it reaches — for many small lights. Until the deferred pass is
-         in (next step on the checklist), 'deferred' and 'auto' lights share the forward slots, the strongest first.
+     in (next step on the checklist), 'deferred' and 'auto' lights share the forward slots, the strongest first.
    sprite:   every light can draw a small glow where it is. The glow is drawn into the scene before the water, so the water's reflections and refraction show
-         it even for lights too many or too far to light the surfaces — the cheap way for thousands of lights to show in reflections.
+     it even for lights too many or too far to light the surfaces — the cheap way for thousands of lights to show in reflections.
    Light modes (v181): each light is also 'baked' | 'realtime' | 'both' (field bake; add() also takes it as mode:'baked'|'realtime'|'both'). A baked light is drawn once
    into the light map over the ground (lighting/pe_lightmap.js, with land shadows) and costs nothing a frame; a real-time one goes the forward / clustered /
    deferred way; 'both' is in the map for the ground, plants and rocks and real-time for everything else (the car, the player, objects). Lights made with add()
@@ -132,7 +132,7 @@ class LightManager extends PESystem {
     const O = G.orb, ofx = P.orbFx;
     if (O && O.c && ofx && ofx !== GE_ORBFX_OFF && P.orbLight !== false && P.onEffect !== false) {
       const E = GE_ORBFX.find(e => e.name === ofx), fiery = /fire|flame|lava|ember|plasma|torch|burn|inferno|magma|sun|spark|lightning|electric|arc/i.test(ofx);
-      if (E && (E.blend === 'add' || fiery)) {
+      if (E && !E.ownLight && (E.blend === 'add' || fiery)) { /* ownLight: the effect gives its own lights */
         const c = hex2lin(P.orbColA || '#ffb070'), fl = fiery ? .78 + .22 * Math.sin(t * 17.3) * Math.sin(t * 7.1 + 1.3) + .08 * Math.sin(t * 31.7) : 1, s = O.s || 1, pw = 40 * s * (P.orbGlow ?? 1) * fl * k * (.3 + .7 * dark);
         this.put('effects', [{ p: O.c, c: [c[0] * pw, c[1] * pw, c[2] * pw], r: s * 9 + 6, sprite: 0 }]);
       }
