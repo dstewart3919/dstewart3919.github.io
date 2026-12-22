@@ -18,186 +18,50 @@ lighting: the part of  that belongs to this system
 lighting: the part of  that belongs to this system
 
 
-## `render.js` (5 KB)
+## `render.js` (6 KB)
 lighting: the part of ge_render.js that belongs to this system
 
-- `passShadows(X)` 
-- `passShafts(X)` 
 
-## `ge_lights.js` (18 KB)
+## `ge_lights.js` (20 KB)
 light shafts (screen-space and volumetric), player spot lights, atmospheric sky
 
-- `constructor()` 
-- `isOn(P)` 
-- `init(R)` 
-- `lightsInit()` — the engine's old names go on working: they read and call through to this system
-- `spotU(P)` 
-- `obShaftU(P,eye,cam,zoom,aspect)` 
-- `pmGq(f)` — GPU timers (EXT_disjoint_timer_query_webgl2), where the browser has them: each pass gets its own query, read a
-- `pmBegin(G)` 
-- `pmClose(G,lab)` 
-- `pmPoll(G)` 
-- `pm0()` 
-- `pmSync()` 
-- `pm(lab)` 
-- `pmEnd()` 
-- `profStart()` 
-- `spotNext(P)` 
-- `spotLabel(P)` 
-- `lightsDraw(P,U,eye,cam,zoom,aspect,w,h)` 
-- `lxU()` 
-- `atmSky(P,L,gnd)` 
 
-## `ge_horizon.js` (10 KB)
+## `ge_horizon.js` (12 KB)
 lighting: the part of  that belongs to this system
 
-- `constructor()` 
-- `isOn(P)` 
-- `init(R)` 
-- `mode(P)` 
-- `drawn(P,NC)` 
-- `active(P,X)` — how many sun cascades are really drawn (the far one is left out in Replace mode, when there are two or more)
-- `uniforms(X)` 
-- `checksum(H)` 
-- `upkeep(P,dt)` — a full checksum of the heights (every 30 frames; ~0.1 ms)
-- `dirty(x0,z0,x1,z1)` 
-- `bake(box,budget=1e9)` 
-- `angleAt(x,z,az)` 
-- `report()` 
-- `line()` 
 
-## `ge_probes.js` (24 KB)
+## `ge_probes.js` (30 KB)
 lighting: the part of  that belongs to this system
 
-- `constructor()` 
-- `mode(P)` 
-- `indoor(P)` 
-- `want(P)` 
-- `isOn(P)` 
-- `init(R)` 
-- `uniforms(X)` 
-- `changed(a,b,P)` 
-- `dirty(x0,z0,x1,z1)` 
-- `sig(P)` 
-- `upkeep(P)` 
-- `alloc(NX,D)` 
-- `memory()` 
-- `hAt(x,z)` 
-- `seaY()` 
-- `startGeo(box)` 
-- `boxesNear(x,y0,y1,z,R)` 
-- `geometry(budget,P)` 
-- `normals()` 
-- `albedo(P)` 
-- `readMac(mac,M)` — the baked ground texture drawn down to M x M (its blurred mip level) into a small target of our own, then read
-- `startLight()` 
-- `sky(X,dx,dy,dz)` — ---------- the light: sun shadows on the land grid, the land's light, then each probe's sum over its direction
-- `lighting(budget,P)` 
-- `upload()` 
-- `at(x,y,z)` 
-- `report()` 
-- `line()` 
 
-## `ge_shadowfx.js` (11 KB)
+## `ge_shadowfx.js` (13 KB)
 lighting: the part of  that belongs to this system
 
-- `constructor()` 
-- `isOn(P)` 
-- `mode(P)` 
-- `init(R)` 
-- `ensureRaw()` 
-- `ensureVsm(V)` 
-- `progs()` 
-- `dirty(G,NC,force)` 
-- `draw(G,X)` — which cascade tiles were redrawn since this system last looked (the shadow pass keeps a cached cascade's matri
-- `orb(P)` 
-- `uniforms(X)` 
-- `report()` 
-- `line()` 
 
 ## `ge_shaftmedium.js` (5 KB)
 lighting: the part of  that belongs to this system
 
-- `constructor()` 
-- `isOn(P)` 
-- `mode(P)` 
-- `init(R)` 
-- `uniforms(X)` 
-- `line()` 
 
-## `pe_lights.js` (11 KB)
+## `pe_lights.js` (13 KB)
 lighting: the part of  that belongs to this system
 
-- `constructor()` 
-- `init(R)` 
-- `add(def)` 
-- `put(owner,list)` 
-- `bakeLights(owner,list)` 
-- `bakeOf(l)` 
-- `live(l)` 
-- `both(l)` 
-- `testLights(n,mode)` 
-- `gather(G,P)` 
-- `each(f)` 
-- `u(G,P)` 
-- `drawSprites(G,X)` 
-- `report()` 
 
-## `street_lamps.js` (7 KB)
+## `street_lamps.js` (9 KB)
 lighting: the part of  that belongs to this system
 
-- `constructor()` 
-- `init(R)` 
-- `place(G,P)` 
-- `update(G,P,dt)` 
-- `upload()` 
-- `draw(G,X)` 
 
-## `pe_deferred.js` (9 KB)
+## `pe_deferred.js` (11 KB)
 lighting: the part of  that belongs to this system
 
-- `constructor()` 
-- `want(P)` 
-- `init(R)` 
-- `formats()` 
-- `has(g)` — the scene buffer's layers: [colour+distance] or [colour+distance, normal, albedo] (core/render.js asks here wh
-- `clear(X)` 
-- `layers(g,on)` 
-- `rect(VP,l,out,o)` 
-- `draw(G,X)` 
-- `report()` 
 
-## `pe_clusters.js` (7 KB)
+## `pe_clusters.js` (9 KB)
 lighting: the part of  that belongs to this system
 
-- `constructor()` 
-- `init(R)` 
-- `want(P)` 
-- `texture()` 
-- `build(X)` 
-- `report()` 
-- `line()` 
 
-## `pe_lightmap.js` (8 KB)
+## `pe_lightmap.js` (10 KB)
 lighting: the part of  that belongs to this system
 
-- `constructor()` 
-- `init(R)` 
-- `has()` 
-- `sources()` 
-- `signature(L)` — every light that goes into the map this frame
-- `heightSig()` 
-- `upkeep(P)` 
-- `heights(W)` 
-- `bake(P,L,e,size,why)` 
-- `report()` 
-- `line()` 
 
 ## `pe_ssao.js` (7 KB)
 lighting: the part of  that belongs to this system
 
-- `constructor()` 
-- `want(P)` 
-- `init(R)` 
-- `takeL(X,L)` 
-- `draw(G,X)` — v181: the deferred lights hand over their light layer when this pass will run this frame (aoMerge); then it ad

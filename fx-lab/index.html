@@ -4958,7 +4958,7 @@ const SmokeBox = {
 
 </script>
 <script src="fxlab-lib.js?v=914f9e1b"></script>
-<script src="fxlab-engine.js?v=ac1e5344"></script>
+<script src="fxlab-engine.js?v=3b4fab04"></script>
 <script>
 /* =====================================================================
    REGISTRY + STATE
@@ -4991,7 +4991,7 @@ function aliasOf(h){ const a=(typeof FX_ALIAS!=='undefined')&&FX_ALIAS[h]; if(a&
 /* v178: two engines. #game_engine_gpu opens the Game Engine drawn by the WebGPU engine (engine-gpu/, its own file, loaded on first use); #game_engine the WebGL one. */
 let PE_API=location.hash.slice(1)==='game_engine_gpu'?'gpu':'gl';
 function fxHashId(h){ if(h==='game_engine_gpu'){ PE_API='gpu'; return 'game_engine'; } if(h==='game_engine') PE_API='gl'; return h; }
-function PE_loadGpu(){ if(typeof GpuEngine!=='undefined'||PE_loadGpu.p) return; PE_loadGpu.p=1; const sc=document.createElement('script'); sc.src='fxlab-engine-gpu.js?v=e5ccdecd'; document.head.append(sc); }
+function PE_loadGpu(){ if(typeof GpuEngine!=='undefined'||PE_loadGpu.p) return; PE_loadGpu.p=1; const sc=document.createElement('script'); sc.src='fxlab-engine-gpu.js?v=8a1e29f5'; document.head.append(sc); }
 const bootAlias=aliasOf(location.hash.slice(1));
 let cur=EFFECTS.find(e=>e.id===fxHashId(location.hash.slice(1)))||EFFECTS[0];
 // dev: ?set=key:value,key:value overrides the current effect's params (handy for testing)

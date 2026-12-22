@@ -8,9 +8,9 @@
    into irradiance (rgb a0 + a1.xyz * n), and how much of the upper sky it sees (vis, 0..1). The texture uLpT is 4 tiles wide (a0+vis, ax+ground height, ay, az)
    and uLpG.z tiles tall (one per layer); the hardware blends between columns, the shader blends between the two layers round the point.
    uLpP: x = 1 the probes give the sky light (0 = keep the flat mix), y/z = sky visibility where the interior light is full / where the sky light is full,
-         w = 1 interior hand-off on. uLpI = the interior light's colour x brightness. uLpS / uLpA = this frame's flat sky and ground light (before lightning).
+     w = 1 interior hand-off on. uLpI = the interior light's colour x brightness. uLpS / uLpA = this frame's flat sky and ground light (before lightning).
    ===================================================================== */
-const GE_PROBE_GLSL=`
+const GE_PROBE_GLSL = `
 #ifdef GE_PROBE
   uniform sampler2D uLpT; uniform vec4 uLpG,uLpO,uLpP; uniform vec3 uLpI,uLpS,uLpA;
   vec4 geLpF(float c,float k,vec2 g){ return textureLod(uLpT,vec2((c*uLpG.x+g.x)/(4.*uLpG.x),(k*uLpG.y+g.y)/(uLpG.y*uLpG.z)),0.); }

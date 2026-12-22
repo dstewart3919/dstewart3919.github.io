@@ -5,7 +5,6 @@ Predator Engine system folder. Files in build order (engine/manifest.json). Gene
 ## `render.js` (1 KB)
 decals: the part of ge_render.js that belongs to this system
 
-- `passFootprints(X)` 
 
 ## `ge_prints.js` (1 KB)
 footprints from sand-snow-mud-sandbox: deformation map round the player (prTick, prFeet, prGround, prPush, prRun), terrain shader part GE_PRINT_FS / GE_PRINT_MAIN
@@ -16,22 +15,6 @@ decals: the part of  that belongs to this system
 
 - `if(prK>.002)` 
 
-## `prints_system.js` (12 KB)
+## `prints_system.js` (15 KB)
 decals: the part of  that belongs to this system
 
-- `constructor()` — Predator Engine · footprints: the system (decals/prints_system.js, split out of decals/ge_prints.js in v137; t
-- `isOn(P)` 
-- `init(R)` 
-- `alloc(ri)` 
-- `free()` 
-- `tick(P,dt)` 
-- `centre(cx,cz)` 
-- `ground(P,x,z)` 
-- `fresh(x,z)` 
-- `rect(x,z,R,pad)` 
-- `push(x,z,a,sz,type,depth,side,m)` 
-- `foot(P,x,z,fx,fz,side,mul)` 
-- `feet(P,dt)` 
-- `shots(P)` 
-- `run(P,dt)` 
-- `uniforms(P)` 

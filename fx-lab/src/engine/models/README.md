@@ -5,37 +5,11 @@ Predator Engine system folder. Files in build order (engine/manifest.json). Gene
 ## `pe_models.js` (3 KB)
 model system (class ModelSystem, `Models`): the one glTF reader (accessors, node positions, texture pictures, animation clip list)
 
-- `constructor()` 
-- `init(R)` 
-- `glb(buf)` 
 
-## `pe_anim.js` (20 KB)
+## `pe_anim.js` (25 KB)
 models: the part of  that belongs to this system
 
-- `constructor()` 
-- `init(R)` 
-- `cmd(a)` 
-- `rig(M)` 
-- `sample(c,t,out)` 
-- `mixer(rig,name)` 
-- `add(name,m)` 
-- `get(name)` 
-- `bones(m,si)` 
-- `drawable(M)` 
-- `progs()` 
-- `draw(D,m,Mp,U,depth,matName)` 
-- `report()` 
-- `line()` 
 
-## `anim_test.js` (11 KB)
+## `anim_test.js` (13 KB)
 models: the part of  that belongs to this system
 
-- `for(let r=0;r<R;r++)` — the bar: 7 rings of 4 corners up to 2 m, weights from bone 0 to bone 1 round the middle
-- `constructor()` 
-- `init(R)` 
-- `cmd(a)` 
-- `spot(k)` 
-- `add(k)` 
-- `draw(P,U,depth)` 
-- `report()` 
-- `line()` 

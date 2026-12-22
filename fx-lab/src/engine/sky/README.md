@@ -10,14 +10,6 @@ sky: the part of  that belongs to this system
 sky: the part of  that belongs to this system
 
 
-## `render.js` (6 KB)
+## `render.js` (8 KB)
 sky: the part of ge_render.js that belongs to this system
 
-- `constructor()` — Predator Engine · sky · from ge_render.js (split by system in v99)
-- `isOn(P)` 
-- `init(R)` 
-- `cloudShadowU(P,csR,L,HW2,ck,cwind)` 
-- `passClouds(X)` 
-- `passSky(X)` 
-- `flareU(P,cb,zoom,aspect,sc)` 
-- `light()` 

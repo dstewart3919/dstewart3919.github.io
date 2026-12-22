@@ -1,51 +1,129 @@
 /* GAME ENGINE — planet: the world on a sphere, the sea to the horizon, and the view from space.
    ---------------------------------------------------------------------
    MODEL   The engine's world (terrain, water, plants, physics) stays a flat map. The map is a chart of a planet: a point at ground distance s from the island's centre sits on a
-           sphere of radius R at arc distance s from the point where the map touches it (azimuthal-equidistant). Vertex shaders bend positions onto the sphere (GE_BEND);
-           everything else (shadows, shading, map lookups, physics) keeps working in map coordinates.
+       sphere of radius R at arc distance s from the point where the map touches it (azimuthal-equidistant). Vertex shaders bend positions onto the sphere (GE_BEND);
+       everything else (shadows, shading, map lookups, physics) keeps working in map coordinates.
    SEA     Beyond the island's square there is no mesh. One full-screen pass finds, per pixel, where the view ray meets the sea sphere and shades it there with the same waves,
-           colours and haze as the island's own water. Nothing is stretched, at any distance: this replaces the old skirt of long triangles.
+       colours and haze as the island's own water. Nothing is stretched, at any distance: this replaces the old skirt of long triangles.
    PLANET  The same pass draws the rest of the planet: continents and their climates from a cube map baked once, two cloud layers that drift with the winds of their latitude
-           and change shape (from a second cube map), sunlight reddened by the air it came through. A scattering pass adds the atmosphere (blue limb, red terminator, haze),
-           stars, a galaxy and the sun's disc once the camera is high enough to need them. The island itself is painted from the baked ground texture when the camera is too far for its geometry to matter; closer in,
-           the real geometry is drawn over it. So the whole planet is one lookup per pixel far away and full detail near the island.
+       and change shape (from a second cube map), sunlight reddened by the air it came through. A scattering pass adds the atmosphere (blue limb, red terminator, haze),
+       stars, a galaxy and the sun's disc once the camera is high enough to need them. The island itself is painted from the baked ground texture when the camera is too far for its geometry to matter; closer in,
+       the real geometry is drawn over it. So the whole planet is one lookup per pixel far away and full detail near the island.
    LIMIT   Only the island's square has real geometry, plants and simulated water. Other land is colour and shading on the sphere.
    ===================================================================== */
-const GPL={
+const GPL = {
   /* map coordinates (x, height, z) -> position on the planet */
-  bend(p,R){ const s=Math.hypot(p[0],p[2]); if(!R||s<1e-9) return [p[0],p[1],p[2]]; const th=s/R, hf=Math.sin(th/2), k=(R+p[1])*Math.sin(th)/s; return [p[0]*k,p[1]*Math.cos(th)-2*R*hf*hf,p[2]*k]; },
+  bend(p, R) {
+    const s = Math.hypot(p[0], p[2]);
+    if (!R || s < 1e-9)
+      return [p[0], p[1], p[2]];
+    const th = s / R, hf = Math.sin(th / 2), k = (R + p[1]) * Math.sin(th) / s;
+    return [p[0] * k, p[1] * Math.cos(th) - 2 * R * hf * hf, p[2] * k];
+  },
   /* position on the planet -> map coordinates */
-  unbend(q,R){ const y=q[1]+R, hz=Math.hypot(q[0],q[2]), r=Math.hypot(hz,y), s=Math.atan2(hz,y)*R, k=hz>1e-9?s/hz:1; return [q[0]*k,r-R,q[2]*k]; },
+  unbend(q, R) {
+    const y = q[1] + R, hz = Math.hypot(q[0], q[2]), r = Math.hypot(hz, y), s = Math.atan2(hz, y) * R, k = hz > 1e-9 ? s / hz : 1;
+    return [q[0] * k, r - R, q[2] * k];
+  },
   /* a direction given in the map's frame at map point q -> the planet's frame (sg = -1: the other way) */
-  rot(q,v,R,sg=1){ const s=Math.hypot(q[0],q[2]); if(!R||s<1e-9) return [v[0],v[1],v[2]]; const th=sg*s/R, c=Math.cos(th), sn=Math.sin(th), dx=q[0]/s, dz=q[2]/s, a=v[0]*dx+v[2]*dz, b=v[1], a2=a*c+b*sn, b2=-a*sn+b*c; return [v[0]+(a2-a)*dx,b2,v[2]+(a2-a)*dz]; },
-  rotInv(q,v,R){ return GPL.rot(q,v,R,-1); }
+  rot(q, v, R, sg = 1) {
+    const s = Math.hypot(q[0], q[2]);
+    if (!R || s < 1e-9)
+      return [v[0], v[1], v[2]];
+    const th = sg * s / R, c = Math.cos(th), sn = Math.sin(th), dx = q[0] / s, dz = q[2] / s, a = v[0] * dx + v[2] * dz, b = v[1], a2 = a * c + b * sn, b2 = -a * sn + b * c;
+    return [v[0] + (a2 - a) * dx, b2, v[2] + (a2 - a) * dz];
+  },
+  rotInv(q, v, R) {
+    return GPL.rot(q, v, R, -1);
+  }
 };
-class PlanetSystem extends PESystem { static key='planet'; static needs=['terrain','water'];
-  constructor(){ super('planet',{label:'Planet and space',file:'planet/ge_planet.js',groups:['Planet']}); this.res=null; this.pcam=null; this.bendR=null; }
-  isOn(P){ return P.planet!==false&&P.onPlanet!==false; }
+class PlanetSystem extends PESystem {
+  static key = 'planet';
+  static needs = ['terrain', 'water'];
+  constructor() {
+    super('planet', { label: 'Planet and space', file: 'planet/ge_planet.js', groups: ['Planet'] });
+    this.res = null;
+    this.pcam = null;
+    this.bendR = null;
+  }
+  isOn(P) {
+    return P.planet !== false && P.onPlanet !== false;
+  }
   /* the engine's old names go on working: they read and call through to this system */
-  init(R){ this.R=R; this.G=R.engine; Predator.expose(this.G,this,{"pcam": "pcam", "bendR": "bendR", "pn": "res"},{"planetCam": "cam", "planetInit": "build", "atmoParams": "atmoParams", "planetBake": "bake", "planetDraw": "draw", "atmoDraw": "atmoDraw"}); }
+  init(R) {
+    this.R = R;
+    this.G = R.engine;
+    Predator.expose(this.G, this, { "pcam": "pcam", "bendR": "bendR", "pn": "res" }, { "planetCam": "cam", "planetInit": "build", "atmoParams": "atmoParams", "planetBake": "bake", "planetDraw": "draw", "atmoDraw": "atmoDraw" });
+  }
   /* The frame's camera placed on the planet. Player and fly cameras are bent like everything else; the orbit camera circles its target in straight lines, and as it pulls
      back past about half a radius it turns to look at the planet's centre, so the whole globe comes into view. Returns null when the world is flat. */
-  cam(P,eye,ta,a,el){ if(!P.planet){ if(this.bendR){ this.bendR=0; this.G.bkDirty=true; this.G.obSig=''; } this.pcam=null; return null; }
-    const R=P.planetR*1000; if(R!==this.bendR){ this.bendR=R; this.G.bkDirty=true; this.G.obSig=''; }
-    const Y=this.G.ply, free=(Y&&(Y.on||Y.fly))||this.G.rigFree; let eyeB, taB, upB;   /* rigFree: a car camera rig places the eye (ge_cams.js) */
-    if(free){ eyeB=GPL.bend(eye,R); taB=GPL.bend(ta,R); upB=GPL.rot(eye,this.G.camUp||[0,1,0],R); }
-    else { const tf=[P.tx,Math.max(this.R.terrain.heightAt(P.tx,P.tz),this.R.water.seaBase?0:-1e4)+2+(P.ty||0),P.tz], T=GPL.bend(tf,R), d=P.camDist, ob=GPL.rot(tf,[Math.sin(a)*Math.cos(el)*d,Math.sin(el)*d,Math.cos(a)*Math.cos(el)*d],R); eyeB=[T[0]+ob[0],T[1]+ob[1],T[2]+ob[2]];
-      const eF=GPL.unbend(eyeB,R), g=Math.max(this.R.terrain.heightAt(eF[0],eF[2]),this.R.water.seaBase?0:-1e4)+2.5; if(eF[1]<g){ eF[1]=g; eyeB=GPL.bend(eF,R); }
-      const k=geSS(.4*R,2.5*R,d); taB=[T[0]*(1-k),T[1]+(-R-T[1])*k,T[2]*(1-k)]; upB=GPL.rot(tf,[0,1,0],R);
-      const f0=V3.nrm(V3.sub(taB,eyeB)); if(Math.abs(V3.dot(f0,upB))>.995) upB=GPL.rot(tf,[-Math.sin(a),0,-Math.cos(a)],R); }
-    const f=V3.nrm(V3.sub(taB,eyeB)), r=V3.nrm(V3.crs(f,upB)), u=V3.crs(r,f), eF=GPL.unbend(eyeB,R);
-    return this.pcam={R,eyeB,taB,upB,camB:{ro:eyeB,f,r,u},eye:eF,cam:{ro:eF,f:GPL.rotInv(eF,f,R),r:GPL.rotInv(eF,r,R),u:GPL.rotInv(eF,u,R)},alt:Math.max(eF[1],1),dist0:Math.hypot(eyeB[0],eyeB[1],eyeB[2])}; }
-
-  build(){ if(this.res) return;
-    const cube8=size=>{ const lv=Math.round(Math.log2(size))+1, tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_CUBE_MAP,tex); gl.texStorage2D(gl.TEXTURE_CUBE_MAP,lv,gl.RGBA8,size,size);
-      gl.texParameteri(gl.TEXTURE_CUBE_MAP,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_CUBE_MAP,gl.TEXTURE_MAG_FILTER,gl.LINEAR); for(const k of ['TEXTURE_WRAP_S','TEXTURE_WRAP_T','TEXTURE_WRAP_R']) gl.texParameteri(gl.TEXTURE_CUBE_MAP,gl[k],gl.CLAMP_TO_EDGE);
-      const faces=[0,1,2,3,4,5].map(i=>{ const fb=gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,fb); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_CUBE_MAP_POSITIVE_X+i,tex,0); return {fb,w:size,h:size}; });
-      gl.bindFramebuffer(gl.FRAMEBUFFER,null); return {tex,faces,size,mip(){ gl.bindTexture(gl.TEXTURE_CUBE_MAP,tex); gl.generateMipmap(gl.TEXTURE_CUBE_MAP); }}; };
+  cam(P, eye, ta, a, el) {
+    if (!P.planet) {
+      if (this.bendR) {
+        this.bendR = 0;
+        this.G.bkDirty = true;
+        this.G.obSig = '';
+      }
+      this.pcam = null;
+      return null;
+    }
+    const R = P.planetR * 1000;
+    if (R !== this.bendR) {
+      this.bendR = R;
+      this.G.bkDirty = true;
+      this.G.obSig = '';
+    }
+    const Y = this.G.ply, free = (Y && (Y.on || Y.fly)) || this.G.rigFree;
+    let eyeB, taB, upB; /* rigFree: a car camera rig places the eye (ge_cams.js) */
+    if (free) {
+      eyeB = GPL.bend(eye, R);
+      taB = GPL.bend(ta, R);
+      upB = GPL.rot(eye, this.G.camUp || [0, 1, 0], R);
+    }
+    else {
+      const tf = [P.tx, Math.max(this.R.terrain.heightAt(P.tx, P.tz), this.R.water.seaBase ? 0 : -1e4) + 2 + (P.ty || 0), P.tz], T = GPL.bend(tf, R), d = P.camDist, ob = GPL.rot(tf, [Math.sin(a) * Math.cos(el) * d, Math.sin(el) * d, Math.cos(a) * Math.cos(el) * d], R);
+      eyeB = [T[0] + ob[0], T[1] + ob[1], T[2] + ob[2]];
+      const eF = GPL.unbend(eyeB, R), g = Math.max(this.R.terrain.heightAt(eF[0], eF[2]), this.R.water.seaBase ? 0 : -1e4) + 2.5;
+      if (eF[1] < g) {
+        eF[1] = g;
+        eyeB = GPL.bend(eF, R);
+      }
+      const k = geSS(.4 * R, 2.5 * R, d);
+      taB = [T[0] * (1 - k), T[1] + (-R - T[1]) * k, T[2] * (1 - k)];
+      upB = GPL.rot(tf, [0, 1, 0], R);
+      const f0 = V3.nrm(V3.sub(taB, eyeB));
+      if (Math.abs(V3.dot(f0, upB)) > .995)
+        upB = GPL.rot(tf, [-Math.sin(a), 0, -Math.cos(a)], R);
+    }
+    const f = V3.nrm(V3.sub(taB, eyeB)), r = V3.nrm(V3.crs(f, upB)), u = V3.crs(r, f), eF = GPL.unbend(eyeB, R);
+    return this.pcam = { R, eyeB, taB, upB, camB: { ro: eyeB, f, r, u }, eye: eF, cam: { ro: eF, f: GPL.rotInv(eF, f, R), r: GPL.rotInv(eF, r, R), u: GPL.rotInv(eF, u, R) }, alt: Math.max(eF[1], 1), dist0: Math.hypot(eyeB[0], eyeB[1], eyeB[2]) };
+  }
+  build() {
+    if (this.res)
+      return;
+    const cube8 = size => {
+      const lv = Math.round(Math.log2(size)) + 1, tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_CUBE_MAP, tex);
+      gl.texStorage2D(gl.TEXTURE_CUBE_MAP, lv, gl.RGBA8, size, size);
+      gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      for (const k of ['TEXTURE_WRAP_S', 'TEXTURE_WRAP_T', 'TEXTURE_WRAP_R'])
+        gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl[k], gl.CLAMP_TO_EDGE);
+      const faces = [0, 1, 2, 3, 4, 5].map(i => {
+        const fb = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, tex, 0);
+        return { fb, w: size, h: size };
+      });
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      return { tex, faces, size, mip() {
+          gl.bindTexture(gl.TEXTURE_CUBE_MAP, tex);
+          gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
+        } };
+    };
     /* The planet's surface, baked once into a cube map: land colour by climate (colder toward the poles and with height, wet and dry regions) and, in alpha, how far each point
        stands above or below sea level. A second cube holds three cloud fields: two cumulus fields the clouds morph between (r, b) and stretched cirrus (g). Coverage is applied when read. */
-    const gen=geProgram(GE_HEAD+`in vec2 vUv; out vec4 o; uniform vec3 uF,uR,uU,uIsl; uniform float uSeed,uNearR,uLandW,uMode;
+    const gen = geProgram(GE_HEAD + `in vec2 vUv; out vec4 o; uniform vec3 uF,uR,uU,uIsl; uniform float uSeed,uNearR,uLandW,uMode;
       void main(){ vec3 d=normalize(uF+uR*(vUv.x*2.-1.)+uU*(vUv.y*2.-1.));
         if(uMode>.5){ vec3 q=d*5.5+uSeed*1.7, w=vec3(fbm(q*.6+1.3,3),fbm(q*.6+7.1,3),fbm(q*.6+4.4,3))/.875-.5; float lat=abs(d.y);
           float lb=.12*exp(-pow(lat/.16,2.))-.13*exp(-pow((lat-.42)/.13,2.))+.08*exp(-pow((lat-.78)/.17,2.));   /* wet tropics, dry subtropics, stormy higher latitudes */
@@ -60,16 +138,16 @@ class PlanetSystem extends PESystem { static key='planet'; static needs=['terrai
         o=vec4(sqrt(clamp(alb,0.,1.)),clamp(cont+.5,0.,1.)); }`);
     /* Transmittance through the planet's air, baked into a small table: how much sunlight of each colour survives from a point at height h, looking at an angle mu above the
        horizon, out to space (0 where the ground is in the way). Read by the surface (reddened light at dawn and dusk), the clouds, and the scattering pass. */
-    const lut=geProgram(GE_HEAD+`in vec2 vUv; out vec4 o; uniform vec4 uAtm; uniform vec3 uBR; uniform float uBM,uPR;
+    const lut = geProgram(GE_HEAD + `in vec2 vUv; out vec4 o; uniform vec4 uAtm; uniform vec3 uBR; uniform float uBM,uPR;
       void main(){ float Ht=uAtm.z, h=vUv.y*vUv.y*Ht, m=vUv.x*2.-1., mu=sign(m)*m*m, R=uPR, r=R+h, b=r*mu, cG=h*(h+2.*R);
         if(mu<0.&&b*b-cG>=0.){ o=vec4(0.,0.,0.,1.); return; }
         float cT=(h-Ht)*(2.*R+h+Ht), tT=-b+sqrt(max(b*b-cT,0.)), ds=tT/40., oR=0., oM=0.;
         for(int i=0;i<40;i++){ float t=(float(i)+.5)*ds, hh=sqrt(max(r*r+t*t+2.*r*t*mu,0.))-R; oR+=exp(-max(hh,0.)/uAtm.x); oM+=exp(-max(hh,0.)/uAtm.y); }
         o=vec4(exp(-(uBR*oR+uBM*1.11*oM)*ds),1.); }`);
-    const ATM=`uniform sampler2D uTrans; uniform vec4 uAtm; uniform vec3 uSunSpace;
+    const ATM = `uniform sampler2D uTrans; uniform vec4 uAtm; uniform vec3 uSunSpace;
       vec3 transL(float h,float mu){ return texture(uTrans,vec2(.5+.5*sign(mu)*sqrt(abs(mu)),sqrt(clamp(h/uAtm.z,0.,1.)))).rgb; }
       float hash3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }`;
-    const prog=geProgram(GE_HEAD+`in vec2 vUv; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${GE_SEASUN} ${ATM}
+    const prog = geProgram(GE_HEAD + `in vec2 vUv; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${GE_SEASUN} ${ATM}
       uniform vec3 uRoB0,uFB,uRB,uUB,uWCol,uRefD; uniform float uUnder,uPR,uH,uClK,uClFar,uGeo,uMacOn,uShellH,uBandK,uAtmK,uPlanar,uWindK,uDrift,uCT,uCSpan,uOcR; uniform vec2 uRes;
       uniform samplerCube uSkyCube,uCubeA,uCubeB; uniform sampler2D uMac,uT,uW,uPlants,uPl; uniform mat4 uVP;
       /* a direction in the planet's frame -> the frame of the ground at the point whose up is n (so the sky, the sun and reflections are local to each place) */
@@ -156,7 +234,7 @@ class PlanetSystem extends PESystem { static key='planet'; static needs=['terrai
     /* Scattering of sunlight in the air (single scattering, Rayleigh + Mie), marched along each view ray to whatever the ray hits: blue sky and limb, red sunsets along the
        terminator, haze over distant land, the Earth's shadow. Then stars (hidden by a bright sky), a faint galaxy and the sun's disc. Only drawn once the camera is high enough to
        need it; below that the sky dome and the haze do the job. */
-    const atmo=geProgram(GE_HEAD+`in vec2 vUv; out vec4 o; ${ATM} uniform sampler2D uScene; uniform vec3 uRoB0,uFB,uRB,uUB,uSunL,uBR; uniform float uPR,uZoom,uAspect,uAtmK,uBM,uSeed; uniform vec2 uRes;
+    const atmo = geProgram(GE_HEAD + `in vec2 vUv; out vec4 o; ${ATM} uniform sampler2D uScene; uniform vec3 uRoB0,uFB,uRB,uUB,uSunL,uBR; uniform float uPR,uZoom,uAspect,uAtmK,uBM,uSeed; uniform vec2 uRes;
       vec3 stars(vec3 d,float px){ vec3 s=vec3(0.);
         for(int L=0;L<2;L++){ float sc=L==0?150.:380.; vec3 c=floor(d*sc); float h=hash3(c+uSeed); if(h<(L==0?.955:.965)) continue;
           vec3 sd=normalize((c+.2+.6*vec3(hash3(c+1.7),hash3(c+3.1),hash3(c+5.3)))/sc); float m=pow(hash3(c+9.1),L==0?8.:14.)*(L==0?18.:4.)+.08, k=hash3(c+11.7);
@@ -176,25 +254,60 @@ class PlanetSystem extends PESystem { static key='planet'; static needs=['terrai
           col+=stars(rd,px)*(1.-smoothstep(.012,.1,dot(inS,vec3(.3,.6,.1))));
           col+=uSunSpace*(smoothstep(rs+px,rs-px,a)*(1.-.55*(1.-sqrt(max(1.-a*a/(rs*rs),0.))))*24.+exp(-a/.01)*.5+exp(-a/.05)*.06);   /* the sun: a limb-darkened disc, very bright (it blooms), and a thin corona */ }
         o=vec4(mix(sc.rgb,col*Tt+inS,uAtmK),sc.a); }`);
-    this.res={gen,lut,prog,atmo,land:cube8(512),cloud:cube8(512),trans:fbo(256,64,{fmt:FULL,filter:gl.LINEAR}),sig:'',lsig:''}; }
+    this.res = { gen, lut, prog, atmo, land: cube8(512), cloud: cube8(512), trans: fbo(256, 64, { fmt: FULL, filter: gl.LINEAR }), sig: '', lsig: '' };
+  }
   /* the planet's air, in world units: Rayleigh scale height tied to the cloud layer's scale (Earth's 8 km in the cloud engine's metres), Mie 0.15 of that, the top at 8 heights.
      Scattering strengths are Earth's, scaled so that the air's total thickness (optical depth) is Earth's too: the colours come out the same at any size. */
-  atmoParams(P){ const HR=8000/(P.cloudScale*420/this.R.terrain.size)*(P.atmoScale??1), k=8000/HR; return {HR,HM:HR*.15,Ht:HR*8,BR:[5.8e-6*k,13.5e-6*k,33.1e-6*k],BM:21e-6*k,I:8}; }
-  bake(P,R){ const N=this.res, A=this.atmoParams(P), sig=[P.planetSeed,R,this.R.terrain.size,this.R.water.seaBase].join('|'), ls=[R,A.HR].join('|'); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
-    if(ls!==N.lsig){ N.lsig=ls; pass(N.lut,{uAtm:[A.HR,A.HM,A.Ht,A.I],uBR:A.BR,uBM:A.BM,uPR:R},N.trans); }
-    if(sig===N.sig) return; N.sig=sig;
-    for(const [cube,mode] of [[N.land,0],[N.cloud,1]]){ for(let i=0;i<6;i++){ const b=FXR.refl.faceBasis(i); pass(N.gen,{uF:b.f,uR:b.r,uU:b.u,uIsl:[0,.342,.94],uSeed:P.planetSeed*3.17,uNearR:7*this.R.terrain.size/R,uLandW:this.R.water.seaBase?0:1,uMode:mode},cube.faces[i]); } cube.mip(); }
-    N.bakes=(N.bakes||0)+1; }
+  atmoParams(P) {
+    const HR = 8000 / (P.cloudScale * 420 / this.R.terrain.size) * (P.atmoScale ?? 1), k = 8000 / HR;
+    return { HR, HM: HR * .15, Ht: HR * 8, BR: [5.8e-6 * k, 13.5e-6 * k, 33.1e-6 * k], BM: 21e-6 * k, I: 8 };
+  }
+  bake(P, R) {
+    const N = this.res, A = this.atmoParams(P), sig = [P.planetSeed, R, this.R.terrain.size, this.R.water.seaBase].join('|'), ls = [R, A.HR].join('|');
+    gl.disable(gl.BLEND);
+    gl.disable(gl.DEPTH_TEST);
+    if (ls !== N.lsig) {
+      N.lsig = ls;
+      pass(N.lut, { uAtm: [A.HR, A.HM, A.Ht, A.I], uBR: A.BR, uBM: A.BM, uPR: R }, N.trans);
+    }
+    if (sig === N.sig)
+      return;
+    N.sig = sig;
+    for (const [cube, mode] of [[N.land, 0], [N.cloud, 1]]) {
+      for (let i = 0; i < 6; i++) {
+        const b = FXR.refl.faceBasis(i);
+        pass(N.gen, { uF: b.f, uR: b.r, uU: b.u, uIsl: [0, .342, .94], uSeed: P.planetSeed * 3.17, uNearR: 7 * this.R.terrain.size / R, uLandW: this.R.water.seaBase ? 0 : 1, uMode: mode }, cube.faces[i]);
+      }
+      cube.mip();
+    }
+    N.bakes = (N.bakes || 0) + 1;
+  }
   /* the background of the frame: sky, the sea and the planet. X = this frame's planet camera and fades. */
-  draw(P,U,X,g){ this.build(); this.bake(P,X.R); const N=this.res, RF=FXR.refl, A=this.atmoParams(P), sp=P.cloudSpeedP??1;
-    geUse(N.prog,{...U,uRoB0:X.eyeB,uFB:X.camB.f,uRB:X.camB.r,uUB:X.camB.u,uPR:X.R,uH:X.alt,uClK:X.volK,uClFar:X.clFar,uGeo:X.geo,uOcR:(typeof OcSurf!=='undefined'&&X.geo>.75&&OcSurf.active(P))?OcSurf.reach:0,uMacOn:this.G.mac&&this.G.mac.ok?1:0,uShellH:X.shellH,uBandK:X.bandK,uAtmK:X.atmK,
-      uPlanar:X.usePl?1:0,uPl:{tex:this.G.pl.tex},uRes:[g.w,g.h],uRefD:X.refD,uWCol:hex2lin(P.waterCol),uWindK:X.wk,uDrift:this.R.core.time*.0012*sp,uCT:this.R.core.time*.025*sp,uCSpan:.07,uTrans:N.trans,uAtm:[A.HR,A.HM,A.Ht,A.I],uSunSpace:[2.85,2.78,2.62]});
-    RF.bindCube(N.prog,'uSkyCube',this.G.sky.tex,12); RF.bindCube(N.prog,'uCubeA',N.land.tex,10); RF.bindCube(N.prog,'uCubeB',N.cloud.tex,11); gl.activeTexture(gl.TEXTURE0);
-    target(g); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.ALWAYS); gl.depthMask(true); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); gl.depthFunc(gl.LEQUAL); gl.disable(gl.DEPTH_TEST); }
+  draw(P, U, X, g) {
+    this.build();
+    this.bake(P, X.R);
+    const N = this.res, RF = FXR.refl, A = this.atmoParams(P), sp = P.cloudSpeedP ?? 1;
+    geUse(N.prog, { ...U, uRoB0: X.eyeB, uFB: X.camB.f, uRB: X.camB.r, uUB: X.camB.u, uPR: X.R, uH: X.alt, uClK: X.volK, uClFar: X.clFar, uGeo: X.geo, uOcR: (typeof OcSurf !== 'undefined' && X.geo > .75 && OcSurf.active(P)) ? OcSurf.reach : 0, uMacOn: this.G.mac && this.G.mac.ok ? 1 : 0, uShellH: X.shellH, uBandK: X.bandK, uAtmK: X.atmK,
+      uPlanar: X.usePl ? 1 : 0, uPl: { tex: this.G.pl.tex }, uRes: [g.w, g.h], uRefD: X.refD, uWCol: hex2lin(P.waterCol), uWindK: X.wk, uDrift: this.R.core.time * .0012 * sp, uCT: this.R.core.time * .025 * sp, uCSpan: .07, uTrans: N.trans, uAtm: [A.HR, A.HM, A.Ht, A.I], uSunSpace: [2.85, 2.78, 2.62] });
+    RF.bindCube(N.prog, 'uSkyCube', this.G.sky.tex, 12);
+    RF.bindCube(N.prog, 'uCubeA', N.land.tex, 10);
+    RF.bindCube(N.prog, 'uCubeB', N.cloud.tex, 11);
+    gl.activeTexture(gl.TEXTURE0);
+    target(g);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.ALWAYS);
+    gl.depthMask(true);
+    gl.bindVertexArray(quadVAO);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.depthFunc(gl.LEQUAL);
+    gl.disable(gl.DEPTH_TEST);
+  }
   /* the air over everything already drawn (island geometry included, so it and the planet around it get the same haze); returns the texture that holds the result */
-  atmoDraw(P,X,src,g){ const N=this.res, A=this.atmoParams(P);
-    pass(N.atmo,{uScene:src,uTrans:N.trans,uAtm:[A.HR,A.HM,A.Ht,A.I],uBR:A.BR,uBM:A.BM,uSunSpace:[2.85,2.78,2.62],uRoB0:X.eyeB,uFB:X.camB.f,uRB:X.camB.r,uUB:X.camB.u,uSunL:this.G.sunL,uPR:X.R,uZoom:X.zoom,uAspect:X.aspect,uAtmK:X.atmK,uSeed:P.planetSeed,uRes:[g.w,g.h]},g);
-    return g.T[0]; }
+  atmoDraw(P, X, src, g) {
+    const N = this.res, A = this.atmoParams(P);
+    pass(N.atmo, { uScene: src, uTrans: N.trans, uAtm: [A.HR, A.HM, A.Ht, A.I], uBR: A.BR, uBM: A.BM, uSunSpace: [2.85, 2.78, 2.62], uRoB0: X.eyeB, uFB: X.camB.f, uRB: X.camB.r, uUB: X.camB.u, uSunL: this.G.sunL, uPR: X.R, uZoom: X.zoom, uAspect: X.aspect, uAtmK: X.atmK, uSeed: P.planetSeed, uRes: [g.w, g.h] }, g);
+    return g.T[0];
+  }
 }
-Predator.forward('planet',{"planetCam": "cam", "planetInit": "build", "atmoParams": "atmoParams", "planetBake": "bake", "planetDraw": "draw", "atmoDraw": "atmoDraw"});   /* the engine's old method names, usable from load (see Predator.forward) */
-CREDITS[0][1].push(['Game Engine planet','The flat world as a chart of a sphere (vertices bent in the vertex shader, shading kept in map coordinates), an analytic sea and planet drawn by ray and sphere per pixel, surface and clouds baked to cube maps, single-scattering atmosphere (Rayleigh and Mie, after Nishita et al. 1993, with a transmittance table after Bruneton and Neyret 2008). Written for FX Lab.','','Game Engine']);
+Predator.forward('planet', { "planetCam": "cam", "planetInit": "build", "atmoParams": "atmoParams", "planetBake": "bake", "planetDraw": "draw", "atmoDraw": "atmoDraw" }); /* the engine's old method names, usable from load (see Predator.forward) */
+CREDITS[0][1].push(['Game Engine planet', 'The flat world as a chart of a sphere (vertices bent in the vertex shader, shading kept in map coordinates), an analytic sea and planet drawn by ray and sphere per pixel, surface and clouds baked to cube maps, single-scattering atmosphere (Rayleigh and Mie, after Nishita et al. 1993, with a transmittance table after Bruneton and Neyret 2008). Written for FX Lab.', '', 'Game Engine']);

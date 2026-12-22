@@ -1,6 +1,6 @@
 /* Predator Engine · roads · the road ribbon's shader (moved from terrain/shaders.js in v112) */
-GE_PROG.road=()=>geProgram(GE_HEAD+GE_LM_ON+`in vec3 vP; in vec4 vU; in float vL,vF; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_GC_GLSL} uniform sampler2D uT,uW; uniform sampler2DArray uMat,uMat2; uniform float uNrm,uPar,uRdDepth; ${typeof GE_HOLE_DECL!=='undefined'?GE_HOLE_DECL:''} ${GE_GS_FS}
-        void main(){ geLmIn=1.; if(uRdDepth>.5&&(vU.x<.03||vU.x>.97)) discard;   /* the depth-only copy (terrain/terrain_fixes.js) leaves out the soft edges */ ${typeof GE_HOLE_ROAD!=='undefined'?GE_HOLE_ROAD:''} vec2 uc=vP.xz/uS+.5; float wd=texture(uW,uc).r; if(wd>.03&&texture(uT,uc).r+wd>vP.y+.03) discard;
+GE_PROG.road = () => geProgram(GE_HEAD + GE_LM_ON + `in vec3 vP; in vec4 vU; in float vL,vF; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_GC_GLSL} uniform sampler2D uT,uW; uniform sampler2DArray uMat,uMat2; uniform float uNrm,uPar,uRdDepth; ${typeof GE_HOLE_DECL !== 'undefined' ? GE_HOLE_DECL : ''} ${GE_GS_FS}
+        void main(){ geLmIn=1.; if(uRdDepth>.5&&(vU.x<.03||vU.x>.97)) discard;   /* the depth-only copy (terrain/terrain_fixes.js) leaves out the soft edges */ ${typeof GE_HOLE_ROAD !== 'undefined' ? GE_HOLE_ROAD : ''} vec2 uc=vP.xz/uS+.5; float wd=texture(uW,uc).r; if(wd>.03&&texture(uT,uc).r+wd>vP.y+.03) discard;
           vec3 q=vec3(vU.x,vU.y,floor(vL+.5)); vec2 tg=normalize(vU.zw); float dq=length(vP-uEye); vec3 Vq=(vP-uEye)/dq;
           /* parallax: the lookup slides toward the eye by the surface's own height (ruts, stones and cracks stand in relief) */
           vec2 gx=dFdx(q.xy)*.6, gy=dFdy(q.xy)*.6;   /* the road's texture is read a little sharper than the screen footprint asks (anisotropic filtering does the rest) */
@@ -11,7 +11,7 @@ ${GE_GS_ROAD}
           { vec3 dn=fwidth(n); ro=min(1.,sqrt(ro*ro+min(2.*dot(dn,dn),.18))); }   /* specular anti-aliasing: a surface that turns within the pixel cannot glint sharper than that */
           alb=geGroundK(alb,vP,(1.-smoothstep(0.,uGcK.x,min(vU.x,1.-vU.x)))*uGcK.w);   /* v181: the edges take the ground's colour (rocks/ground_contact.js) */
           float spec=pow(max(dot(n,normalize(uSunL-V)),0.),mix(12.,160.,1.-ro))*(1.-ro)*(1.-ro)*.6*nl*sh;
-          vec3 c=alb*(uSunC*nl*sh+geSpot(vP,n)+mix(uAmbG,uAmbS,n.y*.5+.5))+uSunC*spec; geGB(n,alb); o0=vec4(geFog(c*uExp,V,dist),smoothstep(0.,.06,vU.x)*smoothstep(1.,.94,vU.x)*smoothstep(0.,1.,vF)); }`,`#version 300 es
+          vec3 c=alb*(uSunC*nl*sh+geSpot(vP,n)+mix(uAmbG,uAmbS,n.y*.5+.5))+uSunC*spec; geGB(n,alb); o0=vec4(geFog(c*uExp,V,dist),smoothstep(0.,.06,vU.x)*smoothstep(1.,.94,vU.x)*smoothstep(0.,1.,vF)); }`, `#version 300 es
         precision highp float; precision highp sampler2D; layout(location=0) in vec4 aP; layout(location=1) in vec4 aU; uniform sampler2D uT; uniform mat4 uVP; uniform float uS,uBwPile; uniform vec3 uEye; ${GE_BEND} out vec3 vP; out vec4 vU; out float vL,vF;
         /* the ground's height exactly as the terrain mesh draws it: the same two triangles per cell, not a smooth lookup. The ribbon then never dips under a triangle it lies on */
         float hT(vec2 xz){ float n=float(textureSize(uT,0).x); vec2 g=(xz/uS+.5)*n-.5; ivec2 c=ivec2(clamp(floor(g),0.,n-2.)); vec2 f=clamp(g-vec2(c),0.,1.);

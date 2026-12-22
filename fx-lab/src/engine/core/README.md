@@ -10,72 +10,33 @@ core: the part of ge_core.js that belongs to this system
 core: the part of  that belongs to this system
 
 
-## `core_noise.js` (1 KB)
+## `core_noise.js` (2 KB)
 core: the part of  that belongs to this system
 
 
-## `core_shaders.js` (24 KB)
+## `core_shaders.js` (25 KB)
 core: the part of  that belongs to this system
 
-- `if(P._src)` 
-- `for(const k in uni)` 
 
-## `presets.js` (5 KB)
+## `presets.js` (6 KB)
 core: the part of  that belongs to this system
 
 
 ## `core2.js` (4 KB)
 core: the part of ge_core.js that belongs to this system
 
-- `init()` 
 
-## `pe_core.js` (14 KB)
+## `pe_core.js` (16 KB)
 core: systems (PESystem), the step list, the job list, the pass list, busy / fresh / keep, report
 
-- `constructor(name,def={})` 
-- `declare(def)` 
-- `isOn(P)` 
-- `constructor()` 
-- `system(name,def)` 
-- `_add(list,e)` 
-- `uniforms(sys,stage,fn)` 
-- `shared(host,X,stage)` — shared uniforms: each system hands over its own part of the block every pass reads; the renderer only merges t
-- `flag(sys,fn)` 
-- `flags(host,U,X)` 
-- `uniformReport()` 
-- `step(sys,name,fn,at)` 
-- `job(sys,name,fn,at)` 
-- `pass(def)` 
-- `pauseIf(sys,fn)` — one update: every step in order. Timed per system only while the debug switch is on.
-- `paused(e,P)` — v140: a system's update steps are skipped while fn(P) says it is switched off (the debug boxes)
-- `update(host,dt,t,P)` 
-- `runJob(host,P)` 
-- `busyIf(sys,fn)` — at most one background job a frame: the first whose fn does some work. Its time goes to its own system, not to
-- `busy(host,P)` 
-- `fresh(host)` 
-- `part(sys,def)` — a system spread over several files: each file adds its part, Predator.part('water',{fields:[...],methods:{...}
-- `partClass(name,key)` 
-- `make(Cls)` — the class for a system made only of parts
-- `wire(engine)` 
-- `expose(host,sys,fields={},methods={})` 
-- `forward(sys,methods)` — at load, for each method a system took over: the engine's old name forwards to the system once it is made. Cod
-- `renderGpu(host,X)` — v178: two engines, one world. In WebGPU mode (the tab Game Engine (WebGPU), PE_API 'gpu') the shared frameSetu
-- `render(host,X)` 
-- `report(P)` 
 
-## `pe_iface.js` (16 KB)
+## `pe_auto.js` (1 KB)
 core: the part of  that belongs to this system
 
-- `for(const {key,def} of this.ifaces||[])` — ---------- wire: interfaces on, registrations tracked, the reach check (called by Predator.wire before any ini
-- `if(!this._tracked)` — registrations noted against the system whose init (or reload) is running
-- `if(R.commands)` 
-- `if(typeof GE!=='undefined')` 
-- `for(const s of this.made||[])` — what each system states and (check on) what it touched
-- `for(const r of s._regs||[])` — ---------- dispose: everything a system signed in, out again ----------
-- `for(let i=0;i<files.length;i++)` — the file field names the files from the engine folder (rocks/ge_rocks.js) or only by name (pe_spatial.js): the
-- `for(const f of files)` 
-- `catch(e)` 
-- `for(const list of ['steps','jobs','passes'])` 
+
+## `pe_iface.js` (19 KB)
+core: the part of  that belongs to this system
+
 
 ## `pe_workers.js` (20 KB)
 core: the part of  that belongs to this system
@@ -112,225 +73,61 @@ core: the part of  that belongs to this system
 - `line()` 
 - `line2()` 
 
-## `pe_wind.js` (2 KB)
+## `pe_wind.js` (3 KB)
 core: the part of  that belongs to this system
 
-- `constructor()` 
-- `init(R)` 
-- `tick(dt,t,P)` 
-- `cloudOwn(t)` 
-- `line()` — the old fixed drift, kept as an option
 
 ## `pe_switches.js` (3 KB)
 system on / off switches (sysView), the sky colour controls
 
-- `sysView(P)` 
-- `skyTints(P)` 
 
 ## `ge_clock.js` (3 KB)
 clock, seeded random numbers, busy(), repeatable frames (capBegin / capFrame / capEnd)
 
-- `now()` 
-- `seed(n)` 
-- `rnd()` 
-- `busy(P)` 
-- `capBegin(o={})` — A repeatable shot: the clock, frame count, seed and physics clock start from known values, and every system fo
-- `capFrame()` 
-- `capEnd()` 
 
-## `world.js` (5 KB)
+## `world.js` (6 KB)
 core: the part of ge_world.js that belongs to this system
 
-- `build(P)` 
-- `genOnWorker(P)` 
-- `genDry(P)` — the dry run: the generator up to its erosion step only; the land it has then (and the step's arguments) comes 
-- `genFromDisk(P)` — v180: no worker, world cache "Memory + disk": the disk is read before the world is built on the main thread (t
 
-## `render.js` (6 KB)
+## `render.js` (7 KB)
 core: the part of ge_render.js that belongs to this system
 
-- `sized(w,h)` 
-- `dispose()` 
-- `frameSetup(X)` 
 
-## `pe_log.js` (17 KB)
+## `pe_log.js` (21 KB)
 crash and error log, the Report button and the device report (CrashLog)
 
-- `constructor()` 
-- `add(kind,msg,more)` 
-- `clear()` 
-- `hook()` 
-- `badge()` 
-- `text()` 
-- `show()` 
-- `init(R)` 
 
-## `pe_objects.js` (5 KB)
+## `pe_objects.js` (6 KB)
 core: the part of  that belongs to this system
 
-- `constructor()` 
-- `kind(name,o)` 
-- `forced(name,flag,P)` 
-- `apply(name,rec,P)` 
-- `split(list)` 
-- `counts()` 
-- `line()` 
-- `report()` 
-- `for(const [k,label] of GE_OBJ_KINDS)` — settings: one row per kind and flag; "As placed" is today's behaviour
 
-## `pe_pool.js` (5 KB)
+## `pe_pool.js` (6 KB)
 core: the part of  that belongs to this system
 
-- `constructor(name,make,reset,cap)` 
-- `get()` 
-- `put(o)` 
-- `stats()` 
-- `constructor(make)` — scratch: one growing row per shape, an index that goes back to 0 each frame
-- `next()` 
-- `reset()` 
-- `constructor()` 
-- `make(name,make,reset,cap)` 
-- `pool(name)` 
-- `v3(x,y,z)` 
-- `v4(x,y,z,w)` 
-- `xyz(x,y,z)` 
-- `f32(n)` 
-- `frame(P)` 
-- `grown()` — the frame starts: every scratch value is free again
-- `stats()` 
-- `line()` 
-- `init(R)` 
 
-## `pe_scene_graph.js` (10 KB)
+## `pe_scene_graph.js` (12 KB)
 core: the part of  that belongs to this system
 
-- `constructor()` 
-- `grow(cap)` 
-- `add(parent,tag)` 
-- `link(id,p)` 
-- `unlink(id)` 
-- `alive(id)` 
-- `attach(id,p)` 
-- `remove(id)` 
-- `touch(id)` 
-- `setPos(id,x,y,z)` 
-- `setTRS(id,p,q,s)` 
-- `setLocal(id,M,off)` 
-- `one(id)` 
-- `update(P)` 
-- `world(id,out)` 
-- `worldPos(id,out)` 
-- `movedAt(id)` 
-- `tag(id)` 
-- `kids(id)` 
-- `rig(m)` 
-- `stats()` — an animated model that plays nothing: its pose (every node's world matrix, every joint) is the same as last ti
-- `line()` 
-- `init(R)` 
 
-## `pe_fsm.js` (5 KB)
+## `pe_fsm.js` (6 KB)
 core: the part of  that belongs to this system
 
-- `constructor(name,def={})` 
-- `add(name,s={})` 
-- `has(name)` 
-- `is(...names)` 
-- `can(to)` 
-- `go(to,data,o={})` — may the machine move from the current state to `to`? (a state without a `to` list may go anywhere; '*' in the 
-- `send(ev,data)` 
-- `update(dt,...a)` 
-- `onChange(fn)` 
-- `report()` 
-- `constructor(target,def={})` 
-- `add(name,s={})` 
-- `play(clip,fade)` 
-- `update(dt,input)` 
-- `report()` 
 
-## `pe_gamestate.js` (10 KB)
+## `pe_gamestate.js` (11 KB)
 core: the part of  that belongs to this system
 
-- `constructor()` 
-- `toString()` 
-- `is(...n)` — the old engine field GameEngine.state was the water read-out's text; as text this object still gives it
-- `go(to,data)` 
-- `pause()` 
-- `resume()` 
-- `toggle()` 
-- `holdOn()` 
-- `holdOff()` 
-- `ready(P)` 
-- `stops(e,P)` 
-- `init(R)` 
-- `keys()` 
-- `paint(P)` 
-- `report()` 
-- `line()` 
 
 ## `pe_commands.js` (5 KB)
 core: the part of  that belongs to this system
 
-- `constructor()` 
-- `init(R)` 
-- `on(name,fn,help='')` — from another tab of the same site
-- `list(words)` 
-- `parse(line)` 
-- `report()` 
 
-## `pe_heavy_jobs.js` (45 KB)
+## `pe_heavy_jobs.js` (58 KB)
 core: the part of  that belongs to this system
 
-- `while(hn>0)` 
-- `if(d.smooth)` 
-- `for(let q=d.q0;q<d.q1;q++)` 
-- `constructor()` 
-- `init(R)` 
-- `on(key,P)` 
-- `busy(P)` — v187: no thread is free. Queue by priority (the default): the job waits its turn in the pool and a placeholder
-- `def(kind)` 
-- `count(job,how,mainMs,workMs)` 
-- `navShare(Nv)` 
-- `report()` — the nav grid every thread keeps: sent again only when its costs or heights changed (two hashes over the bytes)
-- `line()` 
-- `same(a,b)` 
-- `size(a)` 
-- `probeSend(S,J,P,forCheck)` 
-- `probeApply(r,hit,vis,NX,NL,D)` 
-- `hzStart(S,box)` 
-- `hzSend(S,J,H,forCheck)` 
-- `hzApply(r,D,J,N)` 
-- `if(typeof NavDynamicSystem!=='undefined')` 
 
-## `pe_bg_jobs.js` (65 KB)
+## `pe_bg_jobs.js` (82 KB)
 core: the part of  that belongs to this system
 
-- `if(d.kind==='grass')` 
-- `for(let y=0;y<n;y++)` 
-- `for(const recs of d.groups)` 
-- `for(let q=0;q<M*M;q++)` 
-- `for(let q=0;q<M*M;q++)` 
-- `for(let e=0;e<D;e++)` 
-- `for(let p=0;p<NP;p++)` 
-- `for(let i=0,k=0;i<65536;i++,k+=4)` — ---- worker source: the lamps' light map (LightMapSystem.bake's loop over the lamps) ----
-- `for(const l of L)` 
-- `constructor()` 
-- `init(R)` 
-- `holdFrames(G)` 
-- `P()` 
-- `on(key,P)` 
-- `loadThreads(P)` — do the threads work through the first frames (placeholder land, the first frames held until a thread is up, jo
-- `busy(P)` 
-- `def(kind)` — no thread free and the user wants the main thread to do it then (as before v187)
-- `count(job,how,mainMs,workMs)` 
-- `report()` 
-- `line()` 
-- `same(a,b)` 
-- `hookEngine(G)` 
-- `rockData(Rk,groups,P)` 
-- `navData(Nv,P,b)` 
-- `probeLightSend(S,J,pri)` 
-- `lightMapData(LM,L,P)` 
-- `if(d.kind==='grass')` — the main thread's own grass / flower / sea-plant build, as VegetationSystem.vegGrow does it (for bgcheck)
 
 ## `main.js` (14 KB)
 the one place systems are made and wired: make every system, then init(R) each with references to the others

@@ -138,6 +138,10 @@
   "system": "core"
  },
  {
+  "file": "engine/core/pe_auto.js",
+  "system": "core"
+ },
+ {
   "file": "engine/core/pe_iface.js",
   "system": "core"
  },
@@ -347,7 +351,107 @@
   "system": "effects"
  },
  {
+  "file": "engine/effects/fx/_reg.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/fx/_ctl_fxb.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/fx/magma_cracked_plates.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/fx/volumetric_light.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/fx/glitch_art.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/fx/dissolve_burn.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/fx/pigment_clouds.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/fx/glow_cube.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/fx/glass_caustics.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/fx/_ctl_fxd.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/fx/bolt.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/fx/plasma_globe.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/fx/fire_orb_shield.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/fx/shatter.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/fx/gravity_well.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/fx/stencil_worlds_cube.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/fx/_ctl_fxa.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/fx/chrome_mirror.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/fx/energy_shield.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/fx/fire_orb.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/fx/vortex_shield.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/fx/plasma_lightning.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/fx/magma_crust.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/fx/reflect_gloss.js",
+  "system": "effects"
+ },
+ {
   "file": "engine/effects/orbfx_system.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/fx/_post_fxa.js",
   "system": "effects"
  },
  {
@@ -880,6 +984,10 @@
  },
  {
   "file": "engine/core/pe_bg_jobs.js",
+  "system": "core"
+ },
+ {
+  "file": "engine/_template/system.js",
   "system": "core"
  },
  {

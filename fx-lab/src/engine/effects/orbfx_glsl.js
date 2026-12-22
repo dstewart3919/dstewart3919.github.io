@@ -1,7 +1,7 @@
 /* Predator Engine · the effect object: shared shader code (GE_FOS_GLSL) and colour palettes (effects/orbfx_glsl.js, split out of effects/ge_orbfx.js in v136; the build joins the files in manifest order, so the code runs exactly as before) */
-const GE_ORBFX_OFF='Off (plain material)';
+const GE_ORBFX_OFF = 'Off (plain material)';
 /* Fire Orb Shield (new_effects37), shared by the two fire orbs: its flame layers, colour ramp (cool, mid, hot), soot pool, rim, crackles and halo, in the object's own space */
-const GE_FOS_GLSL=`
+const GE_FOS_GLSL = `
       const vec3 foMid=vec3(1.,.101,.0023), foHot=vec3(1.,.797,.358);
       vec3 foRamp(float t){ t=clamp(t,0.,1.6); return t<.3?mix(vec3(0.),vec3(.198,.0008,0.),t/.3):t<.68?mix(vec3(.198,.0008,0.),foMid,(t-.3)/.38):mix(foMid,foHot,min((t-.68)/.6,1.)); }
       vec3 foFlame(vec3 dir,float seed,float T,float spd){ vec3 fq=dir*vec3(2.6,1.3,2.6)+vec3(seed,-T*spd*.6,seed*.7);
@@ -29,10 +29,25 @@ const GE_FOS_GLSL=`
         gEm=col; return vec4(0.,0.,0.,a); }`;
 /* Chroma Lightning (new_effects38): its 'Rainbow mix' palette and its bolt: recursive midpoint displacement with forks. Segments [a, b, width scale, intensity, t0, t1];
    o = {chaos, gens, branch, blen, lim}: lim keeps every point inside that radius (the example keeps them above the ground) */
-const GE_CL_PAL=[['#3fffe0','#ffe94a'],['#ff3fd0','#ff9a2a'],['#c04dff','#ff5ad8'],['#8cff4a','#fff27a'],['#4ab8ff','#d0f4ff'],['#ff4a7a','#ffd04a']];
-function geBolt(a,b,o){ const R=geRnd, add=(x,y)=>[x[0]+y[0],x[1]+y[1],x[2]+y[2]], scl=(x,k)=>[x[0]*k,x[1]*k,x[2]*k], len=x=>Math.hypot(x[0],x[1],x[2]), keep=q=>{ const l=len(q); return l>o.lim?scl(q,o.lim/l):q; };
-  let segs=[[a,b,1,1,0,1]], off=o.chaos*len(V3.sub(b,a));
-  for(let g=0;g<o.gens;g++){ const ns=[]; for(const [p,q,w,it,t0,t1] of segs){ const d=V3.sub(q,p), l=len(d)||1e-6, pr=V3.nrm(V3.crs(scl(d,1/l),[R()-.5,R()-.5,R()-.5])), m=keep(add(scl(add(p,q),.5),scl(pr,(R()*2-1)*off))), tm=(t0+t1)/2;
-      ns.push([p,m,w,it,t0,tm],[m,q,w,it,tm,t1]);
-      if(g<o.gens-1&&R()<o.branch*(it>.5?.45:.2)){ const bd=V3.nrm(add(scl(V3.sub(m,p),1/(l*.5)),scl([R()-.5,R()-.5,R()-.5],.9))); ns.push([m,keep(add(m,scl(bd,l*o.blen*(1.5+R()*1.5)))),w*.55,it*.6,tm,Math.min(1,tm+.35)]); } }
-    segs=ns; off*=.5; } return segs; }
+const GE_CL_PAL = [['#3fffe0', '#ffe94a'], ['#ff3fd0', '#ff9a2a'], ['#c04dff', '#ff5ad8'], ['#8cff4a', '#fff27a'], ['#4ab8ff', '#d0f4ff'], ['#ff4a7a', '#ffd04a']];
+function geBolt(a, b, o) {
+  const R = geRnd, add = (x, y) => [x[0] + y[0], x[1] + y[1], x[2] + y[2]], scl = (x, k) => [x[0] * k, x[1] * k, x[2] * k], len = x => Math.hypot(x[0], x[1], x[2]), keep = q => {
+    const l = len(q);
+    return l > o.lim ? scl(q, o.lim / l) : q;
+  };
+  let segs = [[a, b, 1, 1, 0, 1]], off = o.chaos * len(V3.sub(b, a));
+  for (let g = 0; g < o.gens; g++) {
+    const ns = [];
+    for (const [p, q, w, it, t0, t1] of segs) {
+      const d = V3.sub(q, p), l = len(d) || 1e-6, pr = V3.nrm(V3.crs(scl(d, 1 / l), [R() - .5, R() - .5, R() - .5])), m = keep(add(scl(add(p, q), .5), scl(pr, (R() * 2 - 1) * off))), tm = (t0 + t1) / 2;
+      ns.push([p, m, w, it, t0, tm], [m, q, w, it, tm, t1]);
+      if (g < o.gens - 1 && R() < o.branch * (it > .5 ? .45 : .2)) {
+        const bd = V3.nrm(add(scl(V3.sub(m, p), 1 / (l * .5)), scl([R() - .5, R() - .5, R() - .5], .9)));
+        ns.push([m, keep(add(m, scl(bd, l * o.blen * (1.5 + R() * 1.5)))), w * .55, it * .6, tm, Math.min(1, tm + .35)]);
+      }
+    }
+    segs = ns;
+    off *= .5;
+  }
+  return segs;
+}

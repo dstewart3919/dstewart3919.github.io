@@ -10,110 +10,22 @@ vegetation: the part of  that belongs to this system
 vegetation: the part of  that belongs to this system
 
 
-## `ge_plants.js` (23 KB)
+## `ge_plants.js` (29 KB)
 plants: meshes, textures, sprites, scatter, culling
 
-- `constructor()` — GAME ENGINE 4/5 — plants: meshes, textures, growth queue, sprites, scatter, occlusion and culling.
-- `isOn(P)` 
-- `init(R)` 
-- `vegMesh(g,inst)` — ---------- plants from the maps ----------
-- `barkSet(p)` — v161: the bark's material set from DynamicPlants, made once per style and hue; its normal map and height go in
-- `barkNH(p,M0)` 
-- `barkFull(p)` — v162: the full-resolution bark (512 x 1024, DynamicPlants' barkMapsFull) baked on the engine's worker pool, th
-- `vegTex(key,make,repeat)` 
-- `vegPlan(P)` 
-- `vegGrow(va,kind,name,seed,lod,v,V)` 
-- `vegSprite(va,g)` 
-- `scatter(P)` 
-- `vegOcc(eye,b)` 
-- `vegCull(P,eye,VP,F)` 
 
-## `ge_grass_gpu.js` (36 KB)
+## `ge_grass_gpu.js` (43 KB)
 vegetation: the part of  that belongs to this system
 
-- `constructor()` 
-- `isOn(P)` 
-- `init(R)` 
-- `gpuOn(P)` 
-- `ready()` — ---------- placement ----------
-- `pyr(W)` 
-- `bind4(L)` 
-- `mask(V)` 
-- `poll()` 
-- `count(P,eye,R,W,C0,pl,cull,BR,Vn,cell)` — setting grassCount "CPU": the same per-cell rules in JavaScript, counts only (no clump is placed here, no hash
-- `take(P,eye,VP,F)` 
-- `build(P,eye,VP,F)` 
-- `owns(s,depth,refl)` 
-- `prog()` — ---------- drawing (vegetation/render.js hands the grass and flower sets here) ----------
-- `vao(pt,B)` 
-- `draw(U2,wk,F)` 
-- `press(x,z,r,s)` 
-- `caps(P)` — ---------- trampling ----------
-- `trStep(dt,P)` 
-- `tq0()` 
-- `tq1(o,lab)` — ---------- timing and the report ----------
-- `tqPoll()` 
-- `bench(n)` 
-- `report()` 
-- `line()` 
 
-## `render.js` (5 KB)
+## `render.js` (6 KB)
 vegetation: the part of ge_render.js that belongs to this system
 
-- `passCull(X)` 
-- `for(const s of V.sets)` 
 
-## `tree_draw.js` (30 KB)
+## `tree_draw.js` (34 KB)
 vegetation: the part of  that belongs to this system
 
-- `constructor()` 
-- `init(R)` 
-- `on1(P)` 
-- `onImp(P)` 
-- `rec(va)` 
-- `live()` 
-- `work(P)` 
-- `sweep()` 
-- `freeOne(r)` 
-- `freeImp(r)` 
-- `mesh(r0,inst)` 
-- `merge(va,r)` 
-- `srcTex(va)` 
-- `blitLayer(src,dst,layer,S,sz)` — ---------- the texture array: bark colour, bark normal + height, leaves; copied on the GPU from the textures t
-- `array(va,r)` 
-- `fill(A,T,S,full)` 
-- `barkState(k)` 
-- `refresh(r)` 
-- `texId(t)` 
-- `progs()` 
-- `bake(va,r,P)` 
-- `band(P,F)` — ---------- per frame: the crossfade band (after the culling filled the buckets) ----------
-- `draw(depth,U2,refl,wk,P,F)` 
-- `report()` 
-- `line()` 
 
-## `falling_leaves.js` (21 KB)
+## `falling_leaves.js` (25 KB)
 vegetation: the part of  that belongs to this system
 
-- `constructor()` 
-- `rnd()` 
-- `isOn(P)` — its own random numbers, so the engine's shared sequence (geRnd) is not moved by the leaves
-- `init(R)` 
-- `hsl(h,s,l)` 
-- `specOf(name)` — ---------- trees and their leaf colours ----------
-- `gather(P,eye,cam)` 
-- `grow(n)` 
-- `season()` 
-- `spawn(t,P,state,y0)` 
-- `ground(x,z)` 
-- `land(i,lift)` 
-- `burst(n)` 
-- `pick()` 
-- `step(dt,P)` 
-- `mesh()` 
-- `upload(P)` 
-- `program(depth)` 
-- `draw(P,U,depth)` 
-- `count()` 
-- `report()` 
-- `line()` 

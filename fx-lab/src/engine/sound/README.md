@@ -6,92 +6,26 @@ Predator Engine system folder. Files in build order (engine/manifest.json). Gene
 sound: the part of  that belongs to this system
 
 
-## `pe_sound_bank.js` (6 KB)
+## `pe_sound_bank.js` (9 KB)
 sound: the part of  that belongs to this system
 
-- `build(ctx)` 
 
-## `pe_sound.js` (13 KB)
+## `pe_sound.js` (16 KB)
 sound system PLACEHOLDER (class SoundSystem, `Sound`): the interface only, no audio yet
 
-- `constructor()` 
-- `init(R)` 
-- `start()` 
-- `need()` 
-- `pause(on)` — the bank, built the first time the main-thread path needs it
-- `bank(name,src)` 
-- `bus(name,gain)` 
-- `listener(pos,forward,up)` 
-- `play(name,o={})` 
-- `set(id,o)` 
-- `stop(id)` 
-- `drop(V)` 
-- `occlude(V,P)` 
-- `mix(V,dt,now)` 
-- `frame(G,P,dt)` 
-- `levels()` 
-- `record(sec=3)` 
-- `report()` 
 
-## `pe_sound_world.js` (7 KB)
-sound: the part of  that belongs to this system
-
-- `constructor()` 
-- `init(R)` 
-- `keep(key,on,name,o)` 
-- `findShore(G)` — a loop that one owner keeps: started once, moved each frame, stopped when its reason goes
-- `frame(G,P,dt)` 
-- `report()` 
-
-## `pe_steps.js` (12 KB)
-sound: the part of  that belongs to this system
-
-- `constructor()` 
-- `init(R)` 
-- `P()` 
-- `owns(what)` 
-- `kindAt(x,y,z,code,ground,obj)` 
-- `roadAt(x,z)` 
-- `objUnder(x,y,z)` 
-- `step(e)` 
-- `impact(e)` 
-- `stride(dt,P)` 
-- `report()` 
-- `line()` 
-
-## `pe_sound_synth.js` (16 KB)
+## `pe_sound_world.js` (8 KB)
 sound: the part of  that belongs to this system
 
 
-## `pe_sound_worklet.js` (19 KB)
+## `pe_steps.js` (14 KB)
 sound: the part of  that belongs to this system
 
-- `constructor(ctx,dest,o={})` 
-- `load()` 
-- `fail(why)` 
-- `post(m)` 
-- `takes(name)` 
-- `sendFor(V)` 
-- `play(S,id,name,o)` 
-- `param(V,gain,pan,rate,cut,tc)` 
-- `flush()` 
-- `stop(V)` 
-- `release(V)` 
-- `ping()` 
-- `heard(d)` — a message there and back: resolves when the audio thread has handled everything posted before it
-- `close()` 
-- `constructor()` 
-- `init(R)` 
-- `P()` 
-- `attach(S,c)` 
-- `takes(name,o)` 
-- `play(S,id,name,o)` 
-- `swap(S)` 
-- `frame(dt,P)` — the setting changed: the running loops are handed back to the mixer as "to be made", so the next frame makes t
-- `tested()` 
-- `inUse()` 
-- `underruns()` 
-- `report()` 
-- `line()` 
-- `calib(rate=48000)` 
-- `bench(rate=48000)` 
+
+## `pe_sound_synth.js` (22 KB)
+sound: the part of  that belongs to this system
+
+
+## `pe_sound_worklet.js` (23 KB)
+sound: the part of  that belongs to this system
+

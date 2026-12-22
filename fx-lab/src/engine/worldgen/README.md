@@ -6,77 +6,26 @@ Predator Engine system folder. Files in build order (engine/manifest.json). Gene
 worldgen: the part of  that belongs to this system
 
 
-## `generate.js` (22 KB)
+## `generate.js` (31 KB)
 world generator: generate() builds a world from its settings (heights, rivers, coast, roads, plants maps); reliefBake()
 
-- `generate(P)` — Predator Engine · worldgen · the world from a seed: heights, coast, rivers, materials and plants (split from g
-- `reliefBake(P)` 
 
-## `erosion.js` (5 KB)
+## `erosion.js` (7 KB)
 worldgen: the part of  that belongs to this system
 
-- `erode(E,size,seed,count)` 
-- `coastFinish(P)` — The waterline: after erosion, banks and road works, the ground within a few metres of sea level is relaxed int
-- `erodeStep(P,E,seed,old,floor)` — v180: the generator's erosion step goes through the world cache (worldgen/world_cache.js): the same land and s
-- `erodeHi(P,E,seed,old,floor)` 
 
-## `climate.js` (4 KB)
+## `climate.js` (6 KB)
 worldgen: the part of  that belongs to this system
 
-- `climate(P)` — Two maps, kept in the spare channels of the ground-plants texture: temperature (falls with height, warm and co
-- `biomes(P,plants)` 
-- `applyClimate(P,plants)` 
 
-## `world_cache.js` (8 KB)
+## `world_cache.js` (10 KB)
 worldgen: the part of  that belongs to this system
 
-- `constructor()` 
-- `init(R)` 
-- `mode(P)` 
-- `on(P)` 
-- `diskOn(P)` 
-- `hash(A)` 
-- `ekey(P,E,seed,old,floor)` 
-- `has(k,P)` 
-- `get(k)` 
-- `put(k,e,P)` 
-- `bytes(e)` 
-- `erode(G,P,E,seed,old,floor)` 
-- `bakeKey(G,P)` 
-- `bakeGet(ck,P)` — the relief bake
-- `bakeHit(ck,ms)` 
-- `bakePut(ck,b,ms,P)` 
-- `idb()` 
-- `diskLater(k,P)` 
-- `diskPut(k,e)` — written a moment later, so the bake made in the same build goes into the same record
-- `diskGet(k,P)` 
-- `clear()` 
-- `report()` 
-- `line()` 
 
-## `terrain_rules.js` (18 KB)
+## `terrain_rules.js` (23 KB)
 worldgen: the part of  that belongs to this system
 
-- `constructor()` 
-- `init(R)` 
-- `tex()` 
-- `landSig()` 
-- `buildCliff(P)` 
-- `cliffAt(x,z)` 
-- `rockSlope(x,z,sl)` 
-- `ring(P,rr,M,hs)` — ---------- world build hooks ----------
-- `afterBake(P)` 
-- `biomes(P,plants)` — the climate's biomes (climate.js) end here: the erosion and cliff rules on the cells the climate owns. Skipped
-- `pass(P,plants)` 
-- `measureRing(P)` 
-- `dab(ti,hit,P)` 
-- `season(P,t)` 
-- `tintOf(ph,k)` 
-- `step(dt,P)` 
-- `report()` 
-- `line()` 
 
-## `stream_gen.js` (9 KB)
+## `stream_gen.js` (11 KB)
 worldgen: the part of  that belongs to this system
 
-- `for(let j=0;j<Hn;j++)` 

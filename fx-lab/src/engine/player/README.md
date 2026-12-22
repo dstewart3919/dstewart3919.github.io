@@ -10,29 +10,14 @@ player: the part of  that belongs to this system
 player: the part of new_effects67.js that belongs to this system
 
 
-## `play2.js` (15 KB)
+## `play2.js` (20 KB)
 player: the part of new_effects67.js that belongs to this system
 
-- `gridIdx()` 
-- `gridDraw(stride,vis,wetOnly,P,lv)` 
-- `meshLod(P,eye,fov,base)` — terrain detail level per bucket: the coarsest spacing whose largest height error (worked out in bucketsBuild) 
-- `nAt(x,z,o)` 
-- `gripAt(x,z)` — ---------- world queries for physics ----------
-- `rootsInit()` 
-- `rootsDraw(P,U)` 
-- `playInit()` 
-- `playSpawnAt()` 
-- `playRespawn()` 
-- `playSync(P)` 
-- `diveMax(x,z)` — push the pill (three spheres up its axis) out of the ground and out of any object it touches; what it touched 
-- `playStep(P,dt)` 
-- `playUpdate(dt,P)` 
-- `zoom(f,P)` 
 
 ## `play3.js` (2 KB)
 player: the part of new_effects67.js that belongs to this system
 
 
-## `play4.js` (5 KB)
+## `play4.js` (7 KB)
 player: the part of new_effects67.js that belongs to this system
 

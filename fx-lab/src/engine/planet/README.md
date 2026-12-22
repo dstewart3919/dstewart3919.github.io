@@ -9,22 +9,7 @@ planet: the part of  that belongs to this system
 ## `render.js` (1 KB)
 planet: the part of ge_render.js that belongs to this system
 
-- `passPlanet(X)` 
-- `passAtmosphere(X)` 
 
-## `ge_planet.js` (29 KB)
+## `ge_planet.js` (30 KB)
 planet: the map on a sphere, open sea and planet pass, planet camera
 
-- `bend(p,R)` 
-- `unbend(q,R)` 
-- `rot(q,v,R,sg=1)` 
-- `rotInv(q,v,R)` — a direction given in the map's frame at map point q -> the planet's frame (sg = -1: the other way)
-- `constructor()` 
-- `isOn(P)` 
-- `init(R)` 
-- `cam(P,eye,ta,a,el)` — The frame's camera placed on the planet. Player and fly cameras are bent like everything else; the orbit camer
-- `build()` 
-- `atmoParams(P)` — the planet's air, in world units: Rayleigh scale height tied to the cloud layer's scale (Earth's 8 km in the c
-- `bake(P,R)` 
-- `draw(P,U,X,g)` 
-- `atmoDraw(P,X,src,g)` 

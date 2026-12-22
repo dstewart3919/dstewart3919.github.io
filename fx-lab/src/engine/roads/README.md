@@ -6,13 +6,6 @@ Predator Engine system folder. Files in build order (engine/manifest.json). Gene
 roads: the part of  that belongs to this system
 
 
-## `roads.js` (13 KB)
+## `roads.js` (18 KB)
 roads: the part of  that belongs to this system
 
-- `roadAdd(P,pts,type,w,closed,minY)` — A road is a line drawn on the map: smoothed, given an even gradient, the ground cut and filled to carry it (ne
-- `roadNear(r,reach,f)` 
-- `roadGrade(P,r)` 
-- `roadSeat(P)` 
-- `roadVerge(P,r)` 
-- `roadMesh()` 
-- `drawRoads(U)` 
