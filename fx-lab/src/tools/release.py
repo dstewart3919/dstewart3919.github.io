@@ -31,17 +31,20 @@ if '--no-test' not in sys.argv:
         try: urllib.request.urlopen('http://127.0.0.1:8771/index.html', timeout=3); return True
         except Exception: return False
     if not up(): subprocess.Popen('setsid python3 -m http.server 8771 --bind 127.0.0.1 > /tmp/http.log 2>&1', shell=True, cwd=ROOT, start_new_session=True); time.sleep(1.5)
+    if os.path.exists('/tmp/ge_test/ge_test.json'): os.remove('/tmp/ge_test/ge_test.json')   # never report an older run's numbers (v188 to v190 did)
     sh('node tools/ge_test.cjs > /tmp/ge_test.log 2>&1', env=dict(os.environ, NODE_PATH='/opt/npm-tools/node_modules'), check=False)
     try:
         R = json.load(open('/tmp/ge_test/ge_test.json'))
         test_line = 'ms/frame ' + ', '.join('%s %d' % (s['name'], s['msPerFrame']) for s in R['shots']) + ' | errors: ' + (' / '.join(R['errors'])[:300] or 'none')
     except Exception as e: test_line = 'test failed: ' + open('/tmp/ge_test.log').read()[-400:]
+    if test_line.startswith('test failed'): print('FAILED: the fixed test did not finish:', test_line); sys.exit(1)
     diff_lines = sh('python3 tools/ge_diff.py', check=False)
     if '--accept' in sys.argv: sh('python3 tools/ge_diff.py --accept', check=False)
 farm_lines = ''
 # 2b. render farm: the standard bookmarked views drawn repeatably, compared pixel for pixel with the baseline
 if '--no-test' not in sys.argv and '--no-farm' not in sys.argv:
     sh('node tools/ge_farm.cjs --out /tmp/ge_farm > /tmp/ge_farm.log 2>&1', env=dict(os.environ, NODE_PATH='/opt/npm-tools/node_modules'), check=False)
+    if ' 0 batches failed' not in open('/tmp/ge_farm.log').read()[-400:]: print('FAILED: the render farm did not draw every view:', open('/tmp/ge_farm.log').read()[-400:]); sys.exit(1)
     farm_lines = sh('python3 tools/ge_farm_diff.py /tmp/ge_farm', check=False) or open('/tmp/ge_farm.log').read()[-300:]
     sh('python3 tools/ge_farm_diff.py --sheet /tmp/ge_farm', check=False)
     if '--accept' in sys.argv: sh('python3 tools/ge_farm_diff.py --accept /tmp/ge_farm', check=False)

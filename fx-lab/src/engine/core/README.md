@@ -6,7 +6,7 @@ Predator Engine system folder. Files in build order (engine/manifest.json). Gene
 core: the part of ge_core.js that belongs to this system
 
 
-## `core_lists.js` (5 KB)
+## `core_lists.js` (6 KB)
 core: the part of  that belongs to this system
 
 

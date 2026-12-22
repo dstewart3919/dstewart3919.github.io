@@ -7,7 +7,7 @@ const GE_WHEN = { wxMode: P => P.weather !== 'Off', wxDensity: P => P.weather !=
   atmRayleigh: P => P.sky === GE_SKY[2], atmMie: P => P.sky === GE_SKY[2], atmMieG: P => P.sky === GE_SKY[2], atmSun: P => P.sky === GE_SKY[2], brushR: P => GE_TOOLS.indexOf(P.tool) > 1, brushS: P => GE_TOOLS.indexOf(P.tool) > 1, paintMat: P => P.tool === 'Paint material', roadType: P => /road/i.test(P.tool), roadW: P => /road/i.test(P.tool),
   ioMax: P => P.ioMap === GE_IO[0], daySpeed: P => !!P.dayRun, macroNear: P => P.macroRes !== 'Off', rootSize: P => !!P.roots, talus: P => P.thermal > 0 && P.erosion > 0, thermal: P => P.erosion > 0, reliefRes: P => P.erosion > 0,
   cloudQ: P => P.sky === GE_SKY[0], cloudMarch: P => P.sky === GE_SKY[0], cloudRise: P => P.sky === GE_SKY[0], oceanDepth: P => !!P.baseWater };
-const GE_WHEN_GROUP = { 'Player & physics': P => P.camMode !== GE_CAM[0] };
+const GE_WHEN_GROUP = { 'Player & physics': P => P.camMode !== GE_CAM[0] && P.camMode !== GE_CAM[6] };
 /* Each rule is written into its setting's schema entry as `when`, so the schema is the one place that says what a control is and when it shows.
    A new control can carry `when:P=>...` directly in the schema; this table only exists because the older entries are short arrays. */
 for (const g in GameEngine.schema)

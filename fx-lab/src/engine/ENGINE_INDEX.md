@@ -10,7 +10,7 @@ core: the part of ge_core.js that belongs to this system
 Top-level names: `GE_PROG`
 
 
-## `engine/core/core_lists.js` — 5 KB
+## `engine/core/core_lists.js` — 6 KB
 core: the part of  that belongs to this system
 
 Top-level names: `GE_CARS`, `GE_IO`, `GE_LAYERS`, `GE_N`, `GE_NL`, `GE_OBJ`, `GE_PAL`, `GE_RIG_NAMES`, `GE_SKY`, `GE_SLOTS`, `GE_TOOLS`, `GE_TX`, `GE_VIEWS`, `GE_WMODE`, `GE_WORLDS`
@@ -985,7 +985,7 @@ Top-level names: `GE_WHEN`, `GE_WHEN_GROUP`
 gui: the part of new_effects67.js that belongs to this system
 
 
-## `engine/player/play4.js` — 7 KB
+## `engine/player/play4.js` — 6 KB
 player: the part of new_effects67.js that belongs to this system
 
 
@@ -1089,6 +1089,16 @@ water: the part of  that belongs to this system
 - `hud()` 
 - `init(R)` 
 - `boat(o)` 
+
+## `engine/camera/free_fly.js` — 15 KB
+water: the part of  that belongs to this system
+
+Top-level names: `GE_FREE`
+
+
+## `engine/camera/pe_taps.js` — 2 KB
+water: the part of  that belongs to this system
+
 
 ## `engine/water/sea_wake.js` — 13 KB
 water: the part of  that belongs to this system

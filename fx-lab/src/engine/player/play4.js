@@ -102,10 +102,6 @@ GameEngine.texMB = function (P) {
     const Y = this.playInit();
     this.ptrDown = true;
     this.ptrT = this.time;
-    if (e.first)
-      Y.tap = { t: performance.now(), moved: 0 };
-    else if (Y.tap)
-      Y.tap.moved += Math.abs(e.dx) + Math.abs(e.dy);
     if (Y.fly && this.fly) {
       if (!e.first) {
         this.fly.yawV -= e.dx * 7;
@@ -125,26 +121,11 @@ GameEngine.texMB = function (P) {
     }
     return ptr.call(this, e, P);
   };
-  /* a double tap on the view (two short taps, no drag) swaps orbit camera and player; in orbit it only counts with a camera tool selected, so sculpting is never interrupted */
+  /* the double tap that steps to the next camera is in camera/pe_taps.js (v191) */
   G.pointerUp = function (e, P) {
     this.ptrDown = false;
-    const Y = this.playInit(), now = performance.now(), tp = Y.tap;
-    Y.tap = null;
-    let dbl = false;
+    const Y = this.playInit();
     P = P || state.game_engine.fx;
-    if (tp && tp.moved < .02 && now - tp.t < 330) {
-      if (now - (Y.lastTap || -1e9) < 430) {
-        dbl = true;
-        Y.lastTap = -1e9;
-      }
-      else
-        Y.lastTap = now;
-    }
-    if (dbl && (Y.on || Y.fly || GE_TOOLS.indexOf(P.tool) <= 1)) {
-      this.draft = null;
-      this.playCycle(P);
-      return;
-    }
     if (Y.on || Y.fly)
       return;
     return ptrUp.call(this, e, P);

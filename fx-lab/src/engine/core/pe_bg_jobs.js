@@ -597,7 +597,12 @@ class BgJobSystem extends PESystem {
     }
   }
   P() {
-    return typeof state !== 'undefined' && state.game_engine && state.game_engine.fx || {};
+    try {
+      return typeof state !== 'undefined' && state.game_engine && state.game_engine.fx || {};
+    }
+    catch (e) {
+      return {}; /* the single-file page: asked before the page's own "state" exists */
+    }
   }
   on(key, P) {
     return (P || this.P())[key] !== GE_JOB_WHERE[1] && typeof Workers !== 'undefined' && Workers.ok();

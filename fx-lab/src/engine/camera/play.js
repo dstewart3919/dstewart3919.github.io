@@ -1,9 +1,9 @@
 /* Predator Engine · camera · from new_effects67.js (split by system in v99) */
 /* camera modes and the free-flight camera (v131): a part of the camera system; its own state (fly, _n3) lives in the system, everything else is reached through the engine (this.G) */
 Predator.part("camera", { fields: ["fly", "_n3"], methods: {
-    /* camera modes: 0 orbit, 1 pill from behind, 2 through the pill's eyes, 3 free flight. A double tap steps to the next one. */
+    /* camera modes: 0 orbit, 1 pill from behind, 2 through the pill's eyes, 3 flight (always forward), 4 car, 5 boat, 6 free fly (camera/free_fly.js). A double tap (camera/pe_taps.js) steps to the next one in GE_CAM_ORDER. */
     playCycle(P) {
-      P.camMode = GE_CAM[(Math.max(0, GE_CAM.indexOf(P.camMode)) + 1) % GE_CAM.length];
+      P.camMode = GE_CAM_ORDER[(GE_CAM_ORDER.indexOf(P.camMode) + 1) % GE_CAM_ORDER.length];
       this.G.playSync(P);
       if (typeof refresh === 'function') {
         refresh(['camMode']);
