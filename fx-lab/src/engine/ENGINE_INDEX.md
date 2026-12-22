@@ -247,25 +247,41 @@ Top-level names: `PE_CHECK`
 - `catch(e)` 
 - `for(const list of ['steps','jobs','passes'])` 
 
-## `engine/core/pe_workers.js` — 7 KB
+## `engine/core/pe_workers.js` — 19 KB
 core: the part of  that belongs to this system
 
-Top-level names: `PE_WORKER_BOOT`
+Top-level names: `PE_JOB_PRI`, `PE_WORKER_BOOT`
 
+- `if(m.share)` 
 - `catch(err)` 
 - `constructor()` 
 - `init(R)` 
 - `size()` 
 - `ok()` 
+- `free()` 
+- `spawn()` — a thread is idle and nothing waits (or the threads are not started yet): a job posted now starts at once
 - `start()` 
 - `define(kind,src)` 
-- `run(kind,data,transfer)` 
+- `share(name,data)` 
+- `setKindPri(kind,pri)` 
+- `kind(k)` — a kind's priority when the caller gives none (a job posted by code that knows nothing of priorities)
+- `run(kind,data,transfer,opt)` 
+- `tickle()` 
+- `take(now,below)` 
+- `expire(now)` 
+- `post(w,j,now)` 
 - `pump()` 
-- `back(w,m)` 
+- `end(j,why,err)` 
+- `cancel(id)` 
+- `match(tag)` 
+- `cancelTag(tag)` 
+- `setPri(idOrTag,pri)` 
+- `back(w,m)` — a waiting job's priority changed (the player turned round: another chunk is the near one now)
 - `tick(def)` 
 - `frame(G,P,dt)` — a worker system on its own fixed rate: input() makes the tick's data, the job runs on a worker, apply(result) 
 - `report()` 
 - `line()` 
+- `line2()` 
 
 ## `engine/core/pe_wind.js` — 2 KB
 core: the part of  that belongs to this system
@@ -959,10 +975,10 @@ Top-level names: `GE_PROP_VS`, `GP_ROCKS`
 - `collideSphere(x,y,z,rad,N)` 
 - `draw(P,U,depth)` 
 
-## `engine/rocks/rock_core.js` — 101 KB
+## `engine/rocks/rock_core.js` — 102 KB
 rocks: the part of  that belongs to this system
 
-Top-level names: `ATLAS_PAD`, `B`, `BUSH_DEFAULTS`, `BUSH_PRESETS`, `CRYSTAL_FORMS`, `DIRS`, `FACES`, `GEM_CUTS`, `R`, `RockGen`, `STRIDE`, `TR`, `TREE_PRESETS`, `TRI`, `TYPES`, `WIND_ENCODING`
+Top-level names: `ATLAS_PAD`, `B`, `BUSH_DEFAULTS`, `BUSH_PRESETS`, `CRYSTAL_FORMS`, `DIRS`, `FACES`, `GEM_CUTS`, `R`, `ROCKGEN_MAKE`, `RockGen`, `STRIDE`, `TR`, `TREE_PRESETS`, `TRI`, `TYPES`, `WIND_ENCODING`
 
 
 ## `engine/rocks/ge_rocks.js` — 26 KB
@@ -1615,6 +1631,75 @@ entities: the part of  that belongs to this system
 - `init(R)` 
 - `sources(G)` 
 
+## `engine/sim/pe_fixedstep.js` — 25 KB
+sim: the part of  that belongs to this system
+
+Top-level names: `PE_SIM_CMDS`, `PE_SIM_NOOP`, `PE_SIM_STEPS`
+
+- `constructor()` 
+- `isOn(P)` — Math.random for the length of a tick: mulberry32 on the simulation's own seed
+- `init(R)` 
+- `mark(sys,text)` 
+- `worldCommand(name)` 
+- `onTick(fn)` 
+- `isSim(e)` 
+- `held(host)` 
+- `run(core,host,e,dt,t,P,dbg)` 
+- `frame(core,host,dt,t,P)` 
+- `ticks(core,host,dt,t,P,h,dbg)` 
+- `one(core,host,t,P,h,dbg)` 
+- `clockOnly(host,dt,P)` 
+- `off(host)` 
+- `sample(host,P)` 
+- `apply(host,P,fr)` 
+- `unapply(host)` 
+- `singles(host)` 
+- `keep(host)` 
+- `lerp(host,a)` 
+- `unlerp(host)` 
+- `redraw(boat,car)` — the true state back (before the next tick, a snapshot or a hash); something moved by other code in between is 
+- `snap(host,P)` 
+- `restore(host,P,S)` 
+- `hash(host)` 
+- `pos(host)` 
+- `relerp(host)` 
+- `store()` 
+- `record(what,name)` — ---------- record and replay ----------
+- `replay(name)` 
+- `playEnd(host,P)` 
+- `report()` 
+- `line()` 
+
+## `engine/net/pe_net_worker.js` — 18 KB
+net: the part of  that belongs to this system
+
+
+## `engine/net/pe_net.js` — 17 KB
+net: the part of  that belongs to this system
+
+Top-level names: `PE_NET_TR`, `PE_NET_VS`
+
+- `constructor()` 
+- `isOn(P)` 
+- `init(R)` 
+- `cmd(what,arg)` 
+- `ok()` 
+- `worker()` 
+- `frame(host,P)` 
+- `config(P)` 
+- `tick(tick,fr,P,host)` 
+- `back(m)` 
+- `apply(list)` 
+- `clear()` 
+- `measure(s)` 
+- `errors()` 
+- `colour(id)` 
+- `build()` 
+- `disposeGL()` 
+- `draw(depth,U)` 
+- `report()` 
+- `line()` 
+
 ## `engine/entities/pe_changed.js` — 16 KB
 entities: the part of  that belongs to this system
 
@@ -2128,7 +2213,7 @@ Top-level names: `SND_LIB`
 
 - `build(ctx)` 
 
-## `engine/sound/pe_sound.js` — 12 KB
+## `engine/sound/pe_sound.js` — 13 KB
 sound system PLACEHOLDER (class SoundSystem, `Sound`): the interface only, no audio yet
 
 Top-level names: `GE_SND_MAX`, `V3n`
@@ -2136,7 +2221,8 @@ Top-level names: `GE_SND_MAX`, `V3n`
 - `constructor()` 
 - `init(R)` 
 - `start()` 
-- `pause(on)` 
+- `need()` 
+- `pause(on)` — the bank, built the first time the main-thread path needs it
 - `bank(name,src)` 
 - `bus(name,gain)` 
 - `listener(pos,forward,up)` 
@@ -2363,6 +2449,47 @@ Top-level names: `GE_STEP_GROUND`, `GE_STEP_KINDS`, `GE_STEP_LAYER`, `GE_STEP_SN
 - `report()` 
 - `line()` 
 
+## `engine/sound/pe_sound_synth.js` — 16 KB
+sound: the part of  that belongs to this system
+
+Top-level names: `PESNDW_SRC`, `PE_SYNTH`
+
+
+## `engine/sound/pe_sound_worklet.js` — 19 KB
+sound: the part of  that belongs to this system
+
+Top-level names: `GE_SNDW_ENGINES`, `GE_SNDW_SCRIPT`
+
+- `constructor(ctx,dest,o={})` 
+- `load()` 
+- `fail(why)` 
+- `post(m)` 
+- `takes(name)` 
+- `sendFor(V)` 
+- `play(S,id,name,o)` 
+- `param(V,gain,pan,rate,cut,tc)` 
+- `flush()` 
+- `stop(V)` 
+- `release(V)` 
+- `ping()` 
+- `heard(d)` — a message there and back: resolves when the audio thread has handled everything posted before it
+- `close()` 
+- `constructor()` 
+- `init(R)` 
+- `P()` 
+- `attach(S,c)` 
+- `takes(name,o)` 
+- `play(S,id,name,o)` 
+- `swap(S)` 
+- `frame(dt,P)` — the setting changed: the running loops are handed back to the mixer as "to be made", so the next frame makes t
+- `tested()` 
+- `inUse()` 
+- `underruns()` 
+- `report()` 
+- `line()` 
+- `calib(rate=48000)` 
+- `bench(rate=48000)` 
+
 ## `engine/renderer/pe_prewarm.js` — 4 KB
 renderer: the part of  that belongs to this system
 
@@ -2587,10 +2714,35 @@ Top-level names: `GE_ACOV_GLSL`, `GE_TAA_MODES`
 - `report()` 
 - `line()` 
 
+## `engine/core/pe_heavy_jobs.js` — 45 KB
+core: the part of  that belongs to this system
+
+Top-level names: `GE_JOB_HZ_BAKE`, `GE_JOB_NAV_BUILD`, `GE_JOB_NAV_PATH`, `GE_JOB_PROBE_SHAPE`, `GE_JOB_WC_PUT`, `GE_JOB_WHERE`
+
+- `while(hn>0)` 
+- `if(d.smooth)` 
+- `for(let q=d.q0;q<d.q1;q++)` 
+- `constructor()` 
+- `init(R)` 
+- `on(key,P)` 
+- `def(kind)` 
+- `count(job,how,mainMs,workMs)` 
+- `navShare(Nv)` 
+- `report()` — the nav grid every thread keeps: sent again only when its costs or heights changed (two hashes over the bytes)
+- `line()` 
+- `same(a,b)` 
+- `size(a)` 
+- `probeSend(S,J,P,forCheck)` 
+- `probeApply(r,hit,vis,NX,NL,D)` 
+- `hzStart(S,box)` 
+- `hzSend(S,J,H,forCheck)` 
+- `hzApply(r,D,J,N)` 
+- `if(typeof NavDynamicSystem!=='undefined')` 
+
 ## `engine/main.js` — 13 KB
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 
-Top-level names: `Access`, `AnimTest`, `Anims`, `Assets`, `BedShadow`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Changed`, `Clusters`, `Cmd`, `Costs`, `Deferred`, `Destruct`, `DetailMesh`, `DrawSort`, `EPost`, `EmMat`, `Emissive`, `Entities`, `EntityMgr`, `Events`, `FallLensFx`, `Fauna`, `FrameSys`, `FrameT`, `FxSys`, `GLS`, `GameStates`, `GpuTest`, `Grade`, `GrassGPU`, `GroundContact`, `GroundState`, `GuiSys`, `Holes`, `Horizon`, `Input`, `Interiors`
+Top-level names: `Access`, `AnimTest`, `Anims`, `Assets`, `BedShadow`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Changed`, `Clusters`, `Cmd`, `Costs`, `Deferred`, `Destruct`, `DetailMesh`, `DrawSort`, `EPost`, `EmMat`, `Emissive`, `Entities`, `EntityMgr`, `Events`, `FallLensFx`, `Fauna`, `FrameSys`, `FrameT`, `FxSys`, `GLS`, `GameStates`, `GpuTest`, `Grade`, `GrassGPU`, `GroundContact`, `GroundState`, `GuiSys`, `HeavyJobs`, `Holes`, `Horizon`, `Input`
 
 
 ## `new_effects68.js` — 7 KB

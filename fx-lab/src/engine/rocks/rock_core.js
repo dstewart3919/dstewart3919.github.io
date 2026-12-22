@@ -5,7 +5,7 @@
    random numbers and the recursive branch grower it borrows from DynamicPlants (rng.js, tree.js). All inside one closure, RockGen, so nothing clashes with the
    plants' own copy of those helpers. RockGen.TYPES is the example's rock type table (shape numbers and materials by name).
    ===================================================================== */
-const RockGen=(()=>{
+const ROCKGEN_MAKE=()=>{
 const coarse=false;   /* the example sets this on slow devices; the engine chooses its own detail */
 // Deterministic PRNG (mulberry32) + small vector helpers shared by the core modules.
 function makeRng(seed = 1) {
@@ -1225,4 +1225,5 @@ const TYPES = [
 ];
 
 return { generateRock, toSoup, clipSoup, splitParts, fracture, measure, pickSites, growCrack, makeBody, applyImpulse, stepBodies, quatRotate, makeRng, v3, STRIDE, CRYSTAL_FORMS, GEM_CUTS, TYPES };
-})();
+};
+const RockGen=ROCKGEN_MAKE();   /* v186: the closure is a named function, so its source can be shipped to a worker thread (rock shapes: engine/core/pe_heavy_jobs.js) */

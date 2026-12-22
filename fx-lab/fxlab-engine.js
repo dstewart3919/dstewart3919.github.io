@@ -739,7 +739,7 @@ const GE_SET_WILDLIFE={ wildlife:[1,0,2,.05,'Wildlife: birds by day, bats at dus
 
 /* Predator Engine · sound · its settings group for the panel (GameEngine.schema lists them in panel order, core/core2.js) */
 /* the "Sound" group of the panel */
-const GE_SET_SOUND={ sound:{v:true,label:'Sound (starts at the first tap or key: browsers allow sound only after one)'}, soundVol:[.8,0,1,.01,'Sound: volume'], soundAmb:[1,0,2,.05,'Sound: ambience (wind, surf, rain, birds)'],
+const GE_SET_SOUND={ sound:{v:true,label:'Sound (starts at the first tap or key: browsers allow sound only after one)'}, soundVol:[.8,0,1,.01,'Sound: volume'], soundEngine:{v:'Audio thread (worklet)',options:['Audio thread (worklet)','Main thread (as before)'],label:'Sound engine: made on the audio thread (a worklet; a slow frame cannot crackle it) or on the main thread as before (also used by itself where worklets are missing)'}, soundAmb:[1,0,2,.05,'Sound: ambience (wind, surf, rain, birds)'],
   soundOcclusion:{v:true,label:'Sound: walls and ground muffle, trees soften'}, soundDoppler:{v:true,label:'Sound: Doppler shift for things that pass'}, soundHRTF:{v:'Auto',options:['Auto','On','Off'],label:'Sound: 3D panning by head shape (HRTF; Auto = High tier and up, never on phones)'} };
 
 /* Predator Engine · core · from ge_core.js (split by system in v99) */
@@ -1276,7 +1276,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='185';   /* stamped by tools/release.py */
+const PE_VERSION='186';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -1475,7 +1475,7 @@ PECore.prototype.reload=async function(name){ const s=this.find(name); if(!s) re
   return err?{error:'reload '+s.name+': '+(err&&err.message||err),files}:{reloaded:s.name,files,bytes:src.length,shared,ms:Math.round(performance.now()-t0),kept:Object.keys(keep),before,after}; };
 
 /* =====================================================================
-   Predator Engine · core · worker threads and the job system (core/pe_workers.js): class WorkerPool (Workers). v158.
+   Predator Engine · core · worker threads and the job system (core/pe_workers.js): class WorkerPool (Workers). v158; priorities, cancelling, deadlines and shared data v186.
    - Threads set by the tier: Extra Low 1, Low 2, Medium 2, High 3, Extra High 4, Super 4, never more than the device's cores less one (the main thread keeps
      one). Made on the first job and kept alive for the whole session, so no job pays for starting a thread.
    - A job system on them: a system defines a job kind once (Workers.define(kind, source), the source of a function data => result, with any helpers it needs
@@ -1487,47 +1487,124 @@ PECore.prototype.reload=async function(name){ const s=this.find(name); if(!s) re
      result is applied when it lands. A tick that comes due while the last is still running is dropped (counted), never queued, so one slow system cannot drag
      the others down or build a backlog.
    - Heat: when frames run long for several seconds (a phone warming up), every tick runs at half rate until the frames recover. Resolution is never touched.
+   - v186, priorities and cancelling: Workers.run(kind, data, transfer, {pri, tag, deadline, late, timeout, kill, move}) -> a promise with .id.
+       pri       0 interactive, 1 near, 2 normal (default), 3 background (PE_JOB_PRI; fractions are fine: a chunk's distance). An idle thread takes the job with
+                 the lowest number; equal numbers go first come, first served.
+       starving  a waiting job's number falls by one for every "job ageing" ms it has waited (setting, 2000), so background work behind a stream of urgent
+                 jobs still runs (counted as "aged").
+       cancel    Workers.cancel(id) / Workers.cancelTag(tag) (a tag ending in * matches by prefix): a waiting job is taken out; a job already on a thread
+                 cannot be stopped, so its result is dropped when it lands (counted "dropped"). Either way the promise rejects with an error whose
+                 .cancelled says why ('cancelled', 'deadline', 'timeout'). Workers.setPri(id or tag, pri) moves a waiting job.
+       deadline  ms a job may wait for a thread: past it the job is cancelled (late:'cancel', the default: the caller does the work itself) or goes to the
+                 front of the queue (late:'first'). timeout: ms it may run; past it the result is dropped, and with kill:true the thread is replaced.
+       transfer  typed arrays are moved, not copied, both ways: results always (as before); inputs when their buffers are listed in transfer, or with
+                 move:true (every typed array in data is handed over; the caller's arrays are empty afterwards). No SharedArrayBuffer (the site is not
+                 cross-origin isolated).
+       shared    Workers.share(name, data) gives every thread a copy of data that stays there (a height map, a nav grid): jobs read it as their second
+                 argument (data, shared) => result, so many jobs do not each carry it. A job may return a promise (IndexedDB in a thread).
+       free()    true when a thread is idle and nothing waits: callers with a main-thread fallback ask it first.
+       ahead     each thread may hold one more job behind the one it runs (setting "jobs posted ahead"), so it goes straight on while the main thread is
+                 busy; never a background job. A job posted ahead that is cancelled has its result dropped.
+     Report: queued / running / done / cancelled / dropped, and wait and run ms by kind (Workers.report().kinds; the Report's "worker jobs" line).
    First users: texture compression (materials/ge_texcomp.js) splits its layers across the pool. Report line: "workers".
    ===================================================================== */
-const PE_WORKER_BOOT=`const K={};
-const walk=(x,t)=>{ if(!x) return; if(ArrayBuffer.isView(x)) t.push(x.buffer); else if(Array.isArray(x)) x.forEach(v=>walk(v,t)); else if(typeof x==='object') for(const k in x) walk(x[k],t); };
+const PE_JOB_PRI={interactive:0,near:1,normal:2,background:3};
+const PE_WORKER_BOOT=`const K={}, SH={};
+const walk=(x,t)=>{ if(!x) return; if(ArrayBuffer.isView(x)){ if(x.buffer instanceof ArrayBuffer) t.push(x.buffer); } else if(x instanceof ArrayBuffer) t.push(x); else if(Array.isArray(x)) x.forEach(v=>walk(v,t)); else if(typeof x==='object') for(const k in x) walk(x[k],t); };
+const fin=(id,t0,at,res)=>{ const tr=[]; walk(res,tr); postMessage({id,res,ms:performance.now()-t0,at},[...new Set(tr)]); };
+const bad=(id,err)=>postMessage({id,err:String(err&&err.message||err)});
 onmessage=e=>{ const m=e.data; if(m.def){ try{ K[m.def]=(new Function('return ('+m.src+')'))(); }catch(err){ K[m.def]=()=>{ throw new Error('job '+m.def+' did not compile: '+err.message); }; } return; }
-  const f=K[m.kind]; if(!f){ postMessage({id:m.id,err:'no job kind '+m.kind}); return; }
-  try{ const t0=performance.now(), res=f(m.data), tr=[]; walk(res,tr); postMessage({id:m.id,res,ms:performance.now()-t0},[...new Set(tr)]); }
-  catch(err){ postMessage({id:m.id,err:String(err&&err.message||err)}); } };`;
+  if(m.share){ if(m.data===null) delete SH[m.share]; else SH[m.share]=m.data; return; }
+  const f=K[m.kind]; if(!f){ bad(m.id,'no job kind '+m.kind); return; }
+  try{ const t0=performance.now(), at=Date.now(), res=f(m.data,SH); if(res&&typeof res.then==='function') res.then(r=>fin(m.id,t0,at,r),err=>bad(m.id,err)); else fin(m.id,t0,at,res); }
+  catch(err){ bad(m.id,err); } };`;
+/* every typed array's buffer in x (for a transfer list) */
+function peJobBuffers(x,t=[]){ if(!x) return t; if(ArrayBuffer.isView(x)){ if(x.buffer instanceof ArrayBuffer&&!t.includes(x.buffer)) t.push(x.buffer); } else if(x instanceof ArrayBuffer){ if(!t.includes(x)) t.push(x); } else if(Array.isArray(x)) x.forEach(v=>peJobBuffers(v,t)); else if(typeof x==='object') for(const k in x) peJobBuffers(x[k],t); return t; }
 /* two buffers: write the next state into .write, read the last from .read, swap() when the new state is complete */
 class PESnapshot { constructor(make){ this.a=make(); this.b=make(); this.n=0; } get read(){ return this.n&1?this.b:this.a; } get write(){ return this.n&1?this.a:this.b; } swap(){ this.n++; return this.read; } }
 class WorkerPool extends PESystem { static key='workers'; static needs=['tiers'];
   constructor(){ super('core.workers',{label:'Worker threads and the job system',file:'core/pe_workers.js',groups:['Performance']});
-    this.ws=[]; this.defs=new Map(); this.q=[]; this.wait=new Map(); this.n=0; this.done=0; this.failed=0; this.ms=0; this.ticks=[]; this.hot=false; this.heat=0; this.cool=0; this.ema=0; this.broken=''; }
+    this.ws=[]; this.defs=new Map(); this.shares=new Map(); this.q=[]; this.jobs=new Map(); this.wait=this.jobs; this.n=0; this.done=0; this.failed=0; this.cancelled=0; this.dropped=0; this.expired=0; this.aged=0; this.killed=0; this.ms=0;
+    this.kinds=new Map(); this.kindPri=new Map(); this.starveMs=2000; this.ahead=1; this.ticks=[]; this.hot=false; this.heat=0; this.cool=0; this.ema=0; this.broken=''; this.url=null; }
   init(R){ this.R=R; const S=this;
     Predator.step('core.workers','worker ticks and heat',function(dt,t,P){ S.frame(this,P,dt); },15);
-    R.commands.on('workers',()=>this.report(),'worker threads: how many, jobs done, queue, ticks dropped, heat');
+    R.commands.on('workers',()=>this.report(),'worker threads: how many, jobs queued / running / done / cancelled, wait and run ms by kind, ticks dropped, heat');
     GE.workers=()=>this.report(); }
   /* how many threads for this tier */
   size(){ const T=['Extra Low','Low','Medium','High','Extra High','Super'], per=[1,2,2,3,4,4], i=T.indexOf(this.R.tiers&&this.R.tiers.now), cores=(typeof navigator!=='undefined'&&navigator.hardwareConcurrency)||2;
     return Math.max(1,Math.min(per[i<0?2:i],cores-1)); }
   ok(){ return typeof Worker!=='undefined'&&!this.broken; }
-  start(){ if(this.ws.length||!this.ok()) return; try{ const url=URL.createObjectURL(new Blob([PE_WORKER_BOOT],{type:'text/javascript'}));
-      for(let i=0;i<this.size();i++){ const w=new Worker(url); w.busy=null; w.onmessage=e=>this.back(w,e.data); w.onerror=e=>{ this.broken='worker error: '+(e.message||'?'); if(w.busy){ const p=this.wait.get(w.busy.id); this.wait.delete(w.busy.id); w.busy=null; if(p) p.no(new Error(this.broken)); } };
-        for(const [k,src] of this.defs) w.postMessage({def:k,src}); this.ws.push(w); } }catch(e){ this.broken=String(e&&e.message||e); } }
+  /* a thread is idle and nothing waits (or the threads are not started yet): a job posted now starts at once */
+  free(){ return this.ok()&&(!this.ws.length||(!this.q.length&&this.ws.some(w=>!w.load.length))); }
+  spawn(){ if(!this.url) this.url=URL.createObjectURL(new Blob([PE_WORKER_BOOT],{type:'text/javascript'})); const w=new Worker(this.url); w.busy=null; w.load=[]; w.onmessage=e=>this.back(w,e.data);   /* load: the jobs posted to it, the running one first (busy) */
+    w.onerror=e=>{ this.broken='worker error: '+(e.message||'?'); const L=w.load; w.load=[]; w.busy=null; for(const j of L) if(j.state==='running') this.end(j,'failed',new Error(this.broken)); };
+    for(const [k,src] of this.defs) w.postMessage({def:k,src}); for(const [k,d] of this.shares) w.postMessage({share:k,data:d}); return w; }
+  start(){ if(this.ws.length||!this.ok()) return; try{ for(let i=0;i<this.size();i++) this.ws.push(this.spawn()); }catch(e){ this.broken=String(e&&e.message||e); } }
   define(kind,src){ this.defs.set(kind,src); for(const w of this.ws) w.postMessage({def:kind,src}); }
-  /* post a job; the promise gives its result. transfer: buffers to hand over instead of copying */
-  run(kind,data,transfer){ if(!this.ok()) return Promise.reject(new Error('no workers: '+(this.broken||'not supported'))); this.start(); if(!this.ws.length) return Promise.reject(new Error('no workers: '+this.broken));
-    return new Promise((ok,no)=>{ const id=++this.n; this.q.push({id,kind,data,transfer}); this.wait.set(id,{ok,no,t:performance.now()}); this.pump(); }); }
-  pump(){ for(const w of this.ws){ if(w.busy||!this.q.length) continue; const j=this.q.shift(); w.busy=j; w.postMessage({id:j.id,kind:j.kind,data:j.data},j.transfer||[]); } }
-  back(w,m){ w.busy=null; const p=this.wait.get(m.id); this.wait.delete(m.id); if(p){ if(m.err){ this.failed++; p.no(new Error(m.err)); } else { this.done++; this.ms+=m.ms||0; p.ok(m.res); } } this.pump(); }
+  /* data every thread keeps (jobs get it as their second argument, by name). The pool keeps data too, for threads started later: hand over a copy nobody else writes. null takes it away */
+  share(name,data){ if(data==null){ this.shares.delete(name); for(const w of this.ws) w.postMessage({share:name,data:null}); return; } this.shares.set(name,data); for(const w of this.ws) w.postMessage({share:name,data}); }
+  /* a kind's priority when the caller gives none (a job posted by code that knows nothing of priorities) */
+  setKindPri(kind,pri){ this.kindPri.set(kind,pri); }
+  kind(k){ let s=this.kinds.get(k); if(!s){ s={posted:0,queued:0,running:0,done:0,failed:0,cancelled:0,dropped:0,expired:0,waitMs:0,waitMax:0,runMs:0,runMax:0}; this.kinds.set(k,s); } return s; }
+  /* post a job; the promise (with .id) gives its result. transfer: buffers to hand over instead of copying. opt: {pri, tag, deadline, late, timeout, kill, move} (see the header) */
+  run(kind,data,transfer,opt){ if(transfer&&!Array.isArray(transfer)){ opt=transfer; transfer=undefined; } opt=opt||{};
+    if(!this.ok()) return Promise.reject(new Error('no workers: '+(this.broken||'not supported'))); this.start(); if(!this.ws.length) return Promise.reject(new Error('no workers: '+this.broken));
+    if(opt.move) transfer=peJobBuffers(data,transfer?transfer.slice():[]);
+    const id=++this.n, now=performance.now(), op=opt.pri??this.kindPri.get(kind), pri=typeof op==='string'?(PE_JOB_PRI[op]??2):(Number.isFinite(op)?op:2);
+    const j={id,kind,data,transfer,pri,tag:opt.tag,t:now,T:Date.now(),dl:opt.deadline>0?now+opt.deadline:0,late:opt.late||'cancel',to:opt.timeout>0?opt.timeout:0,kill:!!opt.kill,state:'queued'};
+    const p=new Promise((ok,no)=>{ j.ok=ok; j.no=no; }); p.id=id; p.info=j; p.catch(()=>{});   /* a cancelled job nobody listens to is not an unhandled error */
+    const s=this.kind(kind); s.posted++; s.queued++; this.q.push(j); this.jobs.set(id,j); this.pump();
+    if(j.dl&&j.state==='queued') setTimeout(()=>this.tickle(),opt.deadline+1); if(j.to) setTimeout(()=>this.tickle(),j.to+(opt.deadline||0)+2); return p; }
+  tickle(){ this.expire(performance.now()); this.pump(); }
+  /* the next job for an idle thread: the lowest priority number after ageing (a waiting job gains one level per starveMs), the oldest among equals */
+  take(now,below){ const q=this.q, age=this.starveMs; let b=-1, bp=1e18, raw=1e18; for(let i=0;i<q.length;i++){ const j=q[i], ep=j.first?-1e9:j.pri-(age>0?(now-j.t)/age:0); if(j.pri<raw) raw=j.pri; if(ep<bp){ bp=ep; b=i; } }
+    if(b<0||(below!=null&&q[b].pri>=below&&!q[b].first)) return null; const j=q.splice(b,1)[0]; if(j.pri>raw&&!j.first) this.aged++; return j; }
+  /* deadlines: a job that waited too long is cancelled or sent to the front; a job that ran too long has its result dropped (and its thread replaced, if asked) */
+  expire(now){ for(let i=this.q.length-1;i>=0;i--){ const j=this.q[i]; if(!j.dl||now<j.dl) continue; if(j.late==='first'){ j.first=true; j.dl=0; continue; } this.q.splice(i,1); this.expired++; this.kind(j.kind).expired++; this.end(j,'deadline'); }
+    for(let k=0;k<this.ws.length;k++){ const w=this.ws[k], j=w.busy; if(!j||!j.to||j.state!=='running'||now-j.t1<j.to) continue; this.expired++; this.kind(j.kind).expired++; this.end(j,'timeout');
+      if(j.kill){ try{ w.terminate(); }catch(e){} this.kind(j.kind).running--; this.jobs.delete(j.id); for(const o of w.load) if(o!==j&&o.state==='running') this.end(o,'failed',new Error('its thread was replaced (a job ahead of it ran past its timeout)'));   /* jobs posted behind it went with the thread */
+        try{ this.ws[k]=this.spawn(); this.killed++; }catch(e){ this.ws.splice(k,1); k--; this.broken=String(e&&e.message||e); } } } }
+  post(w,j,now){ try{ w.postMessage({id:j.id,kind:j.kind,data:j.data},j.transfer||[]); }catch(e){ this.end(j,'failed',e); return false; }
+    const s=this.kind(j.kind); s.queued--; w.load.push(j); w.busy=w.load[0]; j.state='running'; j.t1=w.load.length===1?now:0; j.data=null; j.transfer=null; s.running++; return true; }
+  /* idle threads first, any job; then up to "ahead" more jobs behind each running one, so a thread goes straight on when the main thread is too busy to hand it the
+     next job in time. Background jobs (priority 3 and up) are never posted ahead: an urgent job must not wait behind two of them. A job posted ahead cannot be
+     taken back: cancelled, its result is dropped */
+  pump(){ if(!this.q.length) return; const now=performance.now(); this.expire(now); if(!this.q.length) return;
+    for(const w of this.ws){ if(w.load.length||!this.q.length) continue; const j=this.take(now); if(!j) break; this.post(w,j,now); }
+    for(let d=1;d<=this.ahead&&this.q.length;d++) for(const w of this.ws){ if(w.load.length!==d||!this.q.length) continue; const j=this.take(now,3); if(!j) return; this.post(w,j,now); } }
+  /* a job leaves the books: why = 'cancelled' | 'deadline' | 'timeout' (the promise rejects with .cancelled = why) or 'failed'. A running job stays listed until its thread answers */
+  end(j,why,err){ const s=this.kind(j.kind), was=j.state; if(was==='queued') s.queued--; j.state=why==='failed'?'failed':'cancelled';
+    if(why==='failed'){ this.failed++; s.failed++; if(was==='running') s.running--; this.jobs.delete(j.id); j.no(err instanceof Error?err:new Error(String(err))); return; }
+    if(was==='queued') this.jobs.delete(j.id); if(why==='cancelled'){ this.cancelled++; s.cancelled++; }
+    const e=new Error('job '+j.kind+' '+why); e.cancelled=why; j.no(e); }
+  cancel(id){ const j=this.jobs.get(id&&id.id||id); if(!j||(j.state!=='queued'&&j.state!=='running')) return false; if(j.state==='queued'){ const i=this.q.indexOf(j); if(i>=0) this.q.splice(i,1); } this.end(j,'cancelled'); return true; }
+  match(tag){ const out=[], pre=typeof tag==='string'&&tag.endsWith('*')?tag.slice(0,-1):null; for(const j of this.jobs.values()) if((j.state==='queued'||j.state==='running')&&j.tag!=null&&(pre!=null?String(j.tag).startsWith(pre):j.tag===tag)) out.push(j); return out; }
+  cancelTag(tag){ const L=this.match(tag); for(const j of L) this.cancel(j.id); return L.length; }
+  /* a waiting job's priority changed (the player turned round: another chunk is the near one now) */
+  setPri(idOrTag,pri){ const L=typeof idOrTag==='number'?[this.jobs.get(idOrTag)].filter(Boolean):this.match(idOrTag); for(const j of L) j.pri=typeof pri==='string'?(PE_JOB_PRI[pri]??2):pri; return L.length; }
+  back(w,m){ const k=w.load.findIndex(o=>o.id===m.id), j=k>=0?w.load[k]:null, now=performance.now(); if(j){ w.load.splice(k,1); w.busy=w.load[0]||null; if(w.busy&&!w.busy.t1) w.busy.t1=now-0;
+      const s=this.kind(j.kind), run=m.ms||0, wt=m.at?Math.max(0,m.at-j.T):Math.max(0,now-run-j.t); this.jobs.delete(j.id); s.running--; j.ms=run; j.waited=wt; s.waitMs+=wt; if(wt>s.waitMax) s.waitMax=wt;   /* waited: from posting to the pool until the thread began it */
+      if(j.state!=='running'){ this.dropped++; s.dropped++; }   /* cancelled while it ran: the result is dropped */
+      else { s.runMs+=run; if(run>s.runMax) s.runMax=run; if(m.err){ j.state='failed'; this.failed++; s.failed++; j.no(new Error(m.err)); } else { j.state='done'; this.done++; s.done++; this.ms+=run; j.ok(m.res); } } }
+    this.pump(); }
   /* a worker system on its own fixed rate: input() makes the tick's data, the job runs on a worker, apply(result) takes it when it lands; a tick due while the last runs is dropped */
   tick(def){ const T={hz:20,acc:0,busy:false,runs:0,dropped:0,...def}; this.ticks.push(T); return T; }
   frame(G,P,dt){ /* heat: a running average of the frame time against the frame-rate target; long frames for 4 s halve every tick's rate, 6 s of good frames restore it */
-    const ms=(dt||.016)*1000, target=1000/Math.max(15,P.perfTarget||25); this.ema=this.ema?this.ema+(ms-this.ema)*.05:ms;
+    const ms=(dt||.016)*1000, target=1000/Math.max(15,P.perfTarget||25); this.ema=this.ema?this.ema+(ms-this.ema)*.05:ms; this.starveMs=P.jobStarveMs??2000; this.ahead=Math.max(0,Math.round(P.jobAhead??1));
+    if(this.q.length||this.ws.some(w=>w.busy&&w.busy.to)){ this.expire(performance.now()); this.pump(); }
     if(this.ema>target*1.35){ this.heat+=dt; this.cool=0; if(!this.hot&&this.heat>4) this.hot=true; } else if(this.ema<target*1.1){ this.cool+=dt; this.heat=0; if(this.hot&&this.cool>6) this.hot=false; }
     for(const T of this.ticks){ if(T.isOn&&!T.isOn(P)) continue; T.acc+=dt; const step=1/(T.hz*(this.hot?.5:1)); if(T.acc<step) continue; T.acc%=step;
       if(T.busy){ T.dropped++; continue; } let data; try{ data=T.input(P); }catch(e){ continue; } if(data==null) continue; T.busy=true; T.runs++;
-      this.run(T.kind,data,T.transfer?T.transfer(data):undefined).then(r=>{ T.busy=false; T.apply(r,P); },e=>{ T.busy=false; T.err=String(e&&e.message||e); }); } }
-  report(){ return {threads:this.ws.length,planned:this.size(),cores:(typeof navigator!=='undefined'&&navigator.hardwareConcurrency)||null,jobsDone:this.done,failed:this.failed,queued:this.q.length,
-    busy:this.ws.filter(w=>w.busy).length,msInWorkers:Math.round(this.ms),hot:this.hot,ticks:this.ticks.map(T=>({name:T.name,hz:T.hz,runs:T.runs,dropped:T.dropped,err:T.err})),broken:this.broken||undefined}; }
-  line(){ const r=this.report(); return `workers: ${r.threads} running (tier wants ${r.planned}, ${r.cores||'?'} cores) · jobs ${r.jobsDone} done${r.failed?', '+r.failed+' failed':''}, ${r.queued} queued · ${r.msInWorkers} ms of work off the main thread · heat ${r.hot?'HOT (ticks at half rate)':'ok'}${r.ticks.length?' · ticks '+r.ticks.map(t=>`${t.name} ${t.runs} run, ${t.dropped} dropped`).join(', '):''}${r.broken?' · '+r.broken:''}`; }
+      this.run(T.kind,data,T.transfer?T.transfer(data):undefined,{pri:T.pri,tag:T.tag}).then(r=>{ T.busy=false; T.apply(r,P); },e=>{ T.busy=false; T.err=String(e&&e.message||e); }); } }
+  report(){ const r1=v=>Math.round(v*10)/10, kinds={}; for(const [k,s] of this.kinds){ const fin=s.done+s.failed+s.dropped, st=fin;
+      kinds[k]={queued:s.queued,running:s.running,done:s.done,failed:s.failed||undefined,cancelled:s.cancelled,dropped:s.dropped,expired:s.expired||undefined,waitMsAvg:st?r1(s.waitMs/st):0,waitMsMax:r1(s.waitMax),runMsAvg:fin?r1(s.runMs/fin):0,runMsMax:r1(s.runMax),runMsTotal:Math.round(s.runMs)}; }
+    const run=this.ws.reduce((a,w)=>a+w.load.length,0);
+    return {threads:this.ws.length,planned:this.size(),cores:(typeof navigator!=='undefined'&&navigator.hardwareConcurrency)||null,jobsDone:this.done,failed:this.failed,queued:this.q.length,busy:this.ws.filter(w=>w.busy).length,running:run,
+      cancelled:this.cancelled,dropped:this.dropped,expired:this.expired,aged:this.aged,threadsReplaced:this.killed,starveMs:this.starveMs,ahead:this.ahead,shared:[...this.shares.keys()],kinds,
+      msInWorkers:Math.round(this.ms),hot:this.hot,ticks:this.ticks.map(T=>({name:T.name,hz:T.hz,runs:T.runs,dropped:T.dropped,err:T.err})),broken:this.broken||undefined}; }
+  line(){ const r=this.report(); return `workers: ${r.threads} running (tier wants ${r.planned}, ${r.cores||'?'} cores) · jobs ${r.jobsDone} done${r.failed?', '+r.failed+' failed':''}, ${r.queued} queued, ${r.running} running, ${r.cancelled} cancelled, ${r.dropped} dropped mid-flight${r.expired?', '+r.expired+' past their deadline':''}${r.aged?', '+r.aged+' aged past newer jobs':''} · ${r.msInWorkers} ms of work off the main thread · heat ${r.hot?'HOT (ticks at half rate)':'ok'}${r.ticks.length?' · ticks '+r.ticks.map(t=>`${t.name} ${t.runs} run, ${t.dropped} dropped`).join(', '):''}${r.broken?' · '+r.broken:''}`; }
+  /* the second Report line: every job kind */
+  line2(){ const k=this.report().kinds, ks=Object.keys(k); return ks.length?'worker jobs by kind (done / cancelled / dropped, wait avg-max ms, run avg-max ms): '+ks.map(n=>{ const s=k[n]; return `${n} ${s.done}/${s.cancelled}/${s.dropped}${s.queued||s.running?' ('+s.queued+' queued, '+s.running+' running)':''} wait ${s.waitMsAvg}-${s.waitMsMax} run ${s.runMsAvg}-${s.runMsMax}`; }).join(' · '):'worker jobs by kind: none yet'; }
 }
 
 /* =====================================================================
@@ -5208,10 +5285,12 @@ class CrashLog extends PESystem { static key='log'; static needs=['terrain'];
     out.push(`frame ${this.R.core.frameN} · ${r(G.pf&&G.pf.fps)} fps · draw calls ${b.calls} · triangles ${b.tris} · textures ${b.texMB} MB`);
     if(typeof FrameT!=='undefined') out.push(`frame time: ${FrameT.line()}`);   /* what limits the frame rate here (renderer/pe_frametime.js) */
     if(typeof Workers!=='undefined') out.push(Workers.line());
+    if(typeof Workers!=='undefined'&&Workers.line2) out.push(Workers.line2()); if(typeof HeavyJobs!=='undefined') out.push(HeavyJobs.line());   /* v186: jobs by kind; the heavy jobs moved to workers */
     if(typeof PropsMap!=='undefined') out.push(PropsMap.line());   /* v181: the props map */
     if(typeof Changed!=='undefined') out.push(Changed.line()); if(typeof SceneGraph!=='undefined') out.push(SceneGraph.line()); if(typeof DrawSort!=='undefined') out.push(DrawSort.line()); if(typeof Pools!=='undefined') out.push(Pools.line());   /* v185: scene management */
     if(typeof EntityMgr!=='undefined') out.push(EntityMgr.line()); if(typeof GameStates!=='undefined') out.push(GameStates.line());   /* the entity register and the game state */
-    if(typeof GpuTest!=='undefined') out.push('GPU speed test: '+GpuTest.line()); if(typeof GpuTest!=='undefined'&&GpuTest.line2()) out.push('GPU speed test, draw calls: '+GpuTest.line2()); if(typeof GpuTest!=='undefined'&&GpuTest.line3&&GpuTest.line3()) out.push('GPU speed test, '+GpuTest.line3()); if(typeof Overdraw!=='undefined'&&Overdraw.line()) out.push(Overdraw.line()); if(typeof Wind!=='undefined') out.push(Wind.line()); if(typeof Rocks!=='undefined') out.push(Rocks.line()); if(typeof TreeDraw!=='undefined') out.push(TreeDraw.line()); if(typeof Ssr!=='undefined') out.push(Ssr.line()); if(typeof ReflFix!=='undefined') out.push(ReflFix.line()); if(typeof RTrace!=='undefined') out.push(RTrace.line()); if(typeof GroundContact!=='undefined') out.push(GroundContact.line()); if(typeof Emissive!=='undefined') out.push(Emissive.line()); if(typeof Destruct!=='undefined') out.push(Destruct.line()); if(typeof Nav!=='undefined') out.push(Nav.line()); if(typeof NavDyn!=='undefined') out.push(NavDyn.line()); if(typeof StepSnd!=='undefined') out.push(StepSnd.line()); if(typeof Horizon!=='undefined') out.push(Horizon.line()); if(typeof WorldCache!=='undefined') out.push(WorldCache.line()); if(typeof ObjFlags!=='undefined') out.push(ObjFlags.line()); if(typeof PEGPU!=='undefined') out.push(PEGPU.line()); if(typeof PE_API!=='undefined') out.push('engine: '+(PE_API==='gpu'?'WebGPU (engine-gpu/)':'WebGL (engine/)')+(typeof GpuEngine!=='undefined'?' · '+GpuEngine.line():'')); if(typeof WorldRules!=='undefined') out.push(WorldRules.line()); if(typeof Holes!=='undefined') out.push(Holes.line()); if(typeof DetailMesh!=='undefined') out.push(DetailMesh.line()); if(typeof PostAudit!=='undefined') out.push(PostAudit.line()); if(typeof EmMat!=='undefined') out.push(EmMat.line()); if(typeof Probes!=='undefined') out.push(Probes.line()); if(typeof TerrainFix!=='undefined') out.push(TerrainFix.line()); if(typeof Clusters!=='undefined') out.push(Clusters.line()); if(typeof LightMap!=='undefined') out.push(LightMap.line()); if(typeof GroundState!=='undefined') out.push(GroundState.line()); if(typeof ShadowFilter!=='undefined') out.push(ShadowFilter.line()); if(typeof ShaftMedium!=='undefined') out.push(ShaftMedium.line()); if(typeof BedShadow!=='undefined') out.push(BedShadow.line()); if(typeof GrassGPU!=='undefined') out.push(GrassGPU.line()); if(typeof LeafFall!=='undefined') out.push(LeafFall.line()); if(typeof WorldStream!=='undefined') out.push(WorldStream.line()); if(typeof TexCap!=='undefined') out.push(TexCap.line()); if(typeof Velocity!=='undefined') out.push(Velocity.line()); if(typeof TaaSharp!=='undefined') out.push(TaaSharp.line());
+    if(typeof GpuTest!=='undefined') out.push('GPU speed test: '+GpuTest.line()); if(typeof GpuTest!=='undefined'&&GpuTest.line2()) out.push('GPU speed test, draw calls: '+GpuTest.line2()); if(typeof GpuTest!=='undefined'&&GpuTest.line3&&GpuTest.line3()) out.push('GPU speed test, '+GpuTest.line3()); if(typeof Overdraw!=='undefined'&&Overdraw.line()) out.push(Overdraw.line()); if(typeof Wind!=='undefined') out.push(Wind.line()); if(typeof Rocks!=='undefined') out.push(Rocks.line()); if(typeof TreeDraw!=='undefined') out.push(TreeDraw.line()); if(typeof Ssr!=='undefined') out.push(Ssr.line()); if(typeof ReflFix!=='undefined') out.push(ReflFix.line()); if(typeof RTrace!=='undefined') out.push(RTrace.line()); if(typeof GroundContact!=='undefined') out.push(GroundContact.line()); if(typeof Emissive!=='undefined') out.push(Emissive.line()); if(typeof Destruct!=='undefined') out.push(Destruct.line()); if(typeof Nav!=='undefined') out.push(Nav.line()); if(typeof NavDyn!=='undefined') out.push(NavDyn.line()); if(typeof StepSnd!=='undefined') out.push(StepSnd.line()); if(typeof SndWk!=='undefined') out.push(SndWk.line()); if(typeof Horizon!=='undefined') out.push(Horizon.line()); if(typeof WorldCache!=='undefined') out.push(WorldCache.line()); if(typeof ObjFlags!=='undefined') out.push(ObjFlags.line()); if(typeof PEGPU!=='undefined') out.push(PEGPU.line()); if(typeof PE_API!=='undefined') out.push('engine: '+(PE_API==='gpu'?'WebGPU (engine-gpu/)':'WebGL (engine/)')+(typeof GpuEngine!=='undefined'?' · '+GpuEngine.line():'')); if(typeof WorldRules!=='undefined') out.push(WorldRules.line()); if(typeof Holes!=='undefined') out.push(Holes.line()); if(typeof DetailMesh!=='undefined') out.push(DetailMesh.line()); if(typeof PostAudit!=='undefined') out.push(PostAudit.line()); if(typeof EmMat!=='undefined') out.push(EmMat.line()); if(typeof Probes!=='undefined') out.push(Probes.line()); if(typeof TerrainFix!=='undefined') out.push(TerrainFix.line()); if(typeof Clusters!=='undefined') out.push(Clusters.line()); if(typeof LightMap!=='undefined') out.push(LightMap.line()); if(typeof GroundState!=='undefined') out.push(GroundState.line()); if(typeof ShadowFilter!=='undefined') out.push(ShadowFilter.line()); if(typeof ShaftMedium!=='undefined') out.push(ShaftMedium.line()); if(typeof BedShadow!=='undefined') out.push(BedShadow.line()); if(typeof GrassGPU!=='undefined') out.push(GrassGPU.line()); if(typeof LeafFall!=='undefined') out.push(LeafFall.line()); if(typeof WorldStream!=='undefined') out.push(WorldStream.line()); if(typeof TexCap!=='undefined') out.push(TexCap.line()); if(typeof Velocity!=='undefined') out.push(Velocity.line()); if(typeof TaaSharp!=='undefined') out.push(TaaSharp.line());
+    if(typeof SimStep!=='undefined') out.push(SimStep.line()); if(typeof Net!=='undefined') out.push(Net.line());   /* the simulation step and the network */
     if(typeof Assets!=='undefined'&&Assets.line) out.push(Assets.line()); if(typeof TexMgr!=='undefined') out.push(TexMgr.line()); if(typeof RTMgr!=='undefined') out.push(RTMgr.line()); if(typeof ShaderMgr!=='undefined') out.push(ShaderMgr.line()); if(typeof MatMgr!=='undefined') out.push(MatMgr.line()); if(typeof Anims!=='undefined') out.push(Anims.line()); if(typeof AnimTest!=='undefined'&&AnimTest.line()) out.push(AnimTest.line());   /* the resource managers (assets/, models/pe_anim.js) */
     if(typeof Interiors!=='undefined') out.push(Interiors.line());
     if(typeof Costs!=='undefined'){ const C=Costs.last; out.push(C?`cost finder (frame ${C.baseMs} ms, ${C.baseFps} fps at ${C.screen.join('x')}, tier ${C.tier}): `+C.costs.map(c=>`${c.feature} ${c.ms} ms${c.note?' ('+c.note+')':''}`).join(' · '):'cost finder: not run yet (Tweak → Cost finder, keep the camera still about 40 s)'); }
@@ -5775,7 +5854,7 @@ Predator.forward('props',{"propRock": "rock", "propMesh": "mesh", "propsBuild": 
    random numbers and the recursive branch grower it borrows from DynamicPlants (rng.js, tree.js). All inside one closure, RockGen, so nothing clashes with the
    plants' own copy of those helpers. RockGen.TYPES is the example's rock type table (shape numbers and materials by name).
    ===================================================================== */
-const RockGen=(()=>{
+const ROCKGEN_MAKE=()=>{
 const coarse=false;   /* the example sets this on slow devices; the engine chooses its own detail */
 // Deterministic PRNG (mulberry32) + small vector helpers shared by the core modules.
 function makeRng(seed = 1) {
@@ -6995,7 +7074,8 @@ const TYPES = [
 ];
 
 return { generateRock, toSoup, clipSoup, splitParts, fracture, measure, pickSites, growCrack, makeBody, applyImpulse, stepBodies, quatRotate, makeRng, v3, STRIDE, CRYSTAL_FORMS, GEM_CUTS, TYPES };
-})();
+};
+const RockGen=ROCKGEN_MAKE();   /* v186: the closure is a named function, so its source can be shipped to a worker thread (rock shapes: engine/core/pe_heavy_jobs.js) */
 
 /* =====================================================================
    Predator Engine · rocks · rocks on the land (rocks/ge_rocks.js): class RockSystem (Rocks). v179, flags and smashing v180.
@@ -7819,6 +7899,7 @@ class WorldStreamSystem extends PESystem { static key='worldStream'; static need
     want.sort((a,b)=>a[2]-b[2]);
     /* unload what is well behind */
     for(const [k,c] of this.chunks) if(Math.max(Math.abs(c.cx-pcx),Math.abs(c.cz-pcz))>ring+1||!this.inGrid(c.cx,c.cz)){ this.free(c); this.chunks.delete(k); this.st.unloads++; this.dirtySet=true; }
+    if(this.jobLeave) this.jobLeave(P,pcx,pcz,ring);   /* v186: chunk builds the player left are cancelled, the rest re-prioritised (core/pe_heavy_jobs.js) */
     /* ask for what is missing: the cache first; then an idle worker thread (at most two chunks out at once); when every worker is busy with other jobs
        (or there are none), one chunk at a time is built here a few ms a frame (setting "main-thread budget"), so loading never stalls a frame */
     const W=typeof Workers!=='undefined'&&P.streamWorker!==false&&Workers.ok()?Workers:null, idle=()=>W&&(!W.ws.length||(W.ws.some(w=>!w.busy)&&!W.q.length));
@@ -7827,7 +7908,9 @@ class WorldStreamSystem extends PESystem { static key='worldStream'; static need
       if(hit){ this.st.hits++; this.ready.push({k,ck,cx,cz,res:hit,t:performance.now(),gen:0,from:'cache'}); continue; }
       if(WC&&WC.chunkDisk&&WC.diskOn(P)&&!this.diskTried.has(ck)){ this.diskTried.add(ck); this.flight.set(k,performance.now()); WC.chunkDisk(ck,P).then(e=>{ this.flight.delete(k); if(e){ this.st.disk++; this.ready.push({k,ck,cx,cz,res:e,t:performance.now(),gen:0,from:'disk'}); } }); continue; }
       const sg=this.sig, tq=performance.now();
-      if(this.flight.size<2&&idle()){ this.flight.set(k,tq); W.run('streamChunk',this.job(cx,cz)).then(res=>{ this.flight.delete(k); if(sg!==this.sig) return; this.st.misses++; this.ready.push({k,ck,cx,cz,res,t:tq,gen:res.ms,from:'worker'}); },e=>{ this.flight.delete(k); this.st.errors++; this.st.lastErr=String(e&&e.message||e); }); continue; }
+      const jq=W&&this.jobQ?this.jobQ(P,k,cx-pcx,cz-pcz):null;   /* v186: the pool's priority queue: nearest first, cancelled on leave (core/pe_heavy_jobs.js); null = as before */
+      if(jq?this.flight.size<jq.max:(this.flight.size<2&&idle())){ this.flight.set(k,tq); W.run('streamChunk',this.job(cx,cz),undefined,jq).then(res=>{ this.flight.delete(k); if(sg!==this.sig) return; this.st.misses++; this.ready.push({k,ck,cx,cz,res,t:tq,gen:res.ms,from:'worker'}); },e=>{ if(e&&e.cancelled) return; this.flight.delete(k); this.st.errors++; this.st.lastErr=String(e&&e.message||e); }); continue; }
+      if(jq) break;   /* v186: the queue is full: the rest wait for a thread (no build on the main thread while there are workers) */
       if(!this.slice) this.slice={k,ck,cx,cz,t:tq,ms:0,it:GE_STREAM_GEN({...this.job(cx,cz),iter:true}),sig:sg};
       break; }
     tp=mark('ask',tp);
@@ -10549,6 +10632,469 @@ class EntityManager extends PESystem { static key='entityMgr'; static needs=['sp
       comps:l=>({model:'lamp post',light:'street light'+(l.on>.5?' (lit)':'')}),ver:l=>l.on<.03?0:l.on>.97?8:Math.round(l.on*8)});
     S('player',{label:'Player',list:()=>{ const Y=G.ply; return one('player',Y&&Y.on?Y:null); },pos:(Y,p)=>P3(p,Y.pos[0],Y.pos[1],Y.pos[2]),r:()=>1,dynamic:()=>true,
       comps:()=>({model:'pill',physics:'character motor',anim:true})}); }
+}
+
+/* =====================================================================
+   Predator Engine · simulation · fixed-step simulation, input frames, record and replay (sim/pe_fixedstep.js): class FixedStepSystem (SimStep).
+   Until now every update step ran once a frame with the frame's own time step (the player, the moving objects and the shots already took whole 1/60 s
+   steps inside the player step; the car, the boat and rock pieces took the frame's). This system can run the simulation apart from drawing:
+     setting Simulation step   Per frame (as before, the default: nothing is wrapped differently, the pictures are the same)
+                               Fixed: the simulation steps run in whole steps of 1 / rate (default 60 Hz) from an accumulator; a slow frame catches up with at
+                               most "most steps in one frame" steps and the rest of the time is dropped (counted); every other step runs once a frame as before.
+     which steps are simulation   PE_SIM_STEPS below: the car, the boat, the player step (player, moving objects, shots, debris), rock pieces, debris lifetime,
+                               and the time of day (the hour moves in whole steps; the frame clock itself, time and the frame count, stays per frame).
+                               Everything else is presentation: cameras and their smoothing, sky, weather particles, spray, the wake texture, plants, lights,
+                               sound, bakes, GUI. The lake and river water simulation is a GPU pass with its own steps-per-frame setting and stays per frame.
+                               SimStep.mark(system, textInLabel) adds a step; SimStep.report().steps lists every update step with its class.
+     one tick                  one input frame is read (or taken from a replay) and put in place of the devices, queued world commands run, the hour moves,
+                               every simulation step runs in its order with dt = the step, the devices are put back, listeners (the network) are told.
+                               The simulation has its own random numbers for the tick (the engine generator and Math.random are swapped for seeded ones
+                               and put back), so a frame's particles never change what the simulation draws.
+     drawing between states    with "draw between the last two states" on, the player, the shots and debris, the car, the boat and the boat's chase camera
+                               are drawn at last + (now - last) x (time left in the accumulator / step); the true state is put back before the next tick.
+                               Rock pieces and floating objects use the latest state. A jump of more than 5 m in one tick (a respawn) is not blended.
+     the pause hook            game states (core/pe_gamestate.js): while the simulation is held no time is added and no tick runs.
+   Input frames: {x,z move, yaw, pit, fpp look, b bits (1 run, 2 jump, 4 shoot, 8 first person, 16 player on, 64 boat boost, 128 boat brake, 256 boat has input),
+     bt,bs boat throttle and steer, m camera mode, c [[command,...args]]}. Keys, sticks and buttons are folded into one frame per tick and the simulation
+     reads only that frame. Commands that change the world (crater, dig, smash, punch; SimStep.worldCommand(name) adds one) wait for the next tick and are
+     part of its frame.
+   Record and replay:   record start | stop | save [name] | load name | list | export        replay [name] | replay stop
+     A recording holds the state at its first tick (player, motor, shots and debris, car, boat, hour, the simulation's seeds and clocks) and every input frame.
+     Replay puts that state back and feeds the frames; at the end it compares the player's position and a hash of the state with the recording's.
+     Recording and replay switch the fixed step on for as long as they run (the setting is not changed). Not put back by a replay: land edits, smashed rocks
+     and their pieces, and the sea's wave field (read back from the GPU per frame), so runs that dig, smash or float are replayed as inputs, not guaranteed.
+   Calls: SimStep.onTick(fn(tick,h,frame,P,engine)) · SimStep.hash() · SimStep.report() · SimStep.line(). Commands: simstep, record, replay.
+   Cost: Per frame: one comparison a frame. Fixed: the same steps, run 0 to n times a frame.
+   ===================================================================== */
+GameEngine.schema.Simulation={
+  simStep:{v:'Per frame (as before)',options:['Per frame (as before)','Fixed'],label:'Simulation step'},
+  simHz:[60,20,240,10,'Fixed step: rate (Hz)'],
+  simCatch:[5,1,12,1,'Fixed step: most steps in one frame (catch-up)'],
+  simLerp:{v:true,label:'Fixed step: draw between the last two states (player, shots, car, boat)'},
+  _note:'Fixed runs the player, shots, car, boat and rock pieces in whole steps apart from drawing, with one input frame a step. Commands: record start|stop|save, replay.'
+};
+const PE_SIM_STEPS=[['vehicles','drive the car'],['water.boat',''],['player','player, physics'],['terrain.rocks','rock pieces'],['terrain.destruct','']];   /* [system, text in the step's label] */
+const PE_SIM_CMDS=['crater','dig','smash','punch'];   /* commands that change the world: run at a tick, kept in its input frame */
+const PE_SIM_NOOP=function(){};
+/* plain data copied deep (typed arrays keep their type through JSON); functions, class instances and names that start with _ are left out */
+const peSimClone=v=>{ if(v===null||typeof v!=='object') return typeof v==='function'?undefined:v; if(ArrayBuffer.isView(v)) return {__t:v.constructor.name,d:Array.from(v)}; if(Array.isArray(v)) return v.map(peSimClone);
+  const pr=Object.getPrototypeOf(v); if(pr!==Object.prototype&&pr!==null) return undefined; const o={}; for(const k in v){ if(k[0]==='_') continue; const c=peSimClone(v[k]); if(c!==undefined) o[k]=c; } return o; };
+const peSimThaw=v=>{ if(v===null||typeof v!=='object') return v; if(Array.isArray(v)) return v.map(peSimThaw); if(v.__t&&Array.isArray(v.d)) return new (globalThis[v.__t]||Float32Array)(v.d); const o={}; for(const k in v) o[k]=peSimThaw(v[k]); return o; };
+class FixedStepSystem extends PESystem { static key='simstep'; static needs=['commands'];
+  constructor(){ super('core.simstep',{label:'Fixed-step simulation, input frames, record and replay',file:'sim/pe_fixedstep.js',groups:['Simulation']});
+    this.acc=0; this.tick=0; this.simT=0; this.alpha=1; this.behind=0; this.on=false; this.force=0; this.listeners=[]; this.cmdQ=[]; this.cmdRes=null; this.rec=null; this.play=null; this.last=null; this.lastReplay=null;
+    this.stats={frames:0,ticks:0,dropped:0,max:0,zero:0}; this.seed=0x9e3779b9; this.mseed=0x85ebca6b; this.sims=[]; this.lerped=[]; this.trk=new Map(); this.extra=[]; this.worldCmds=new Set(PE_SIM_CMDS);
+    this.dev={}; this.noKeys=new Set(); this.noKeysB=new Set(); this.P=null;
+    /* Math.random for the length of a tick: mulberry32 on the simulation's own seed */
+    this.mrnd=()=>{ let t=this.mseed=(this.mseed+0x6D2B79F5)>>>0; t=Math.imul(t^(t>>>15),t|1); t^=t+Math.imul(t^(t>>>7),t|61); return ((t^(t>>>14))>>>0)/4294967296; }; }
+  isOn(P){ return P.simStep==='Fixed'||this.force>0; }
+  init(R){ this.R=R; const G=this.G=R.engine, core=R.core, self=this;
+    /* the one hook into the scheduler: the update. Per frame, the core's own update runs untouched. */
+    const orig=core.update.bind(core);
+    core.update=(host,dt,t,P)=>{ self.P=P; if(P.simStep!=='Fixed'&&!self.force){ if(self.on) self.off(host); orig(host,dt,t,P); if(self.listeners.length) self.clockOnly(host,dt,P); return; } self.frame(core,host,dt,t,P); };
+    core.freshIf('core.simstep',function(){ self.unlerp(this); self.acc=0; self.seed=0x9e3779b9; self.mseed=0x85ebca6b; });   /* a repeatable shot starts on a whole step with the same numbers */
+    /* world commands wait for the next tick while the fixed step runs */
+    const C=R.commands, run=C.run.bind(C); this.rawRun=run;
+    C.run=(name,...args)=>{ if(!args.length&&typeof name==='string'&&/\s/.test(name.trim())) [name,...args]=C.parse(name);
+      if(self.on&&self.worldCmds.has(name)&&!self.held(G)&&!self.play) return new Promise((ok,no)=>self.cmdQ.push({name,args,ok,no})); return run(name,...args); };
+    C.on('simstep',()=>this.report(),'simstep: the simulation step (per frame or fixed), which update steps are simulation, ticks and catch-up');
+    C.on('record',(what,name)=>this.record(what,name),'record start|stop|save [name]|load name|list|export: record one input frame per simulation tick');
+    C.on('replay',(name)=>this.replay(name),'replay [name|stop]: put the recording\'s first state back and play its input frames; reports the end state against the recording');
+    if(typeof GE!=='undefined'){ GE.simstep=()=>this.report(); GE.record=(w,n)=>this.record(w,n); GE.replay=n=>this.replay(n); } }
+  mark(sys,text){ this.extra.push([sys,text||'']); for(const e of this.R.core.steps) delete e._sim; }
+  worldCommand(name){ this.worldCmds.add(name); }
+  onTick(fn){ this.listeners.push(fn); return ()=>{ const i=this.listeners.indexOf(fn); if(i>=0) this.listeners.splice(i,1); }; }
+  isSim(e){ if(e._sim===undefined){ e._sim=false; for(const [s,t] of PE_SIM_STEPS.concat(this.extra)) if(e.sys.name===s&&(!t||String(e.name).includes(t))) e._sim=true; } return e._sim; }
+  held(host){ const g=this.R.gamestate; return !!(g&&g.hold&&!host.cap); }
+  run(core,host,e,dt,t,P,dbg){ if(dbg){ core.jobMs=0; const t0=performance.now(); e.fn.call(host,dt,t,P); e.sys.ms+=performance.now()-t0-core.jobMs; } else e.fn.call(host,dt,t,P); }
+  /* ---------- a frame with the fixed step on ---------- */
+  frame(core,host,dt,t,P){ const h=1/clamp(P.simHz||60,20,240), dbg=typeof PE_DEBUG!=='undefined'&&PE_DEBUG;
+    if(!this.on){ this.on=true; this.acc=h*.999999; this.simT=host.time||0; }   /* the first fixed frame takes a step whatever its length */
+    this.unlerp(host); if(dbg) for(const s of core.systems.values()) s.ms=0;
+    const S=this.sims; S.length=0; let anchor=null; for(const e of core.steps) if(this.isSim(e)){ S.push(e); if(!anchor&&e.at>=90) anchor=e; } if(!anchor) anchor=S[0]||null;   /* the ticks run where the car's step is, just before the cameras that follow */
+    for(const e of core.steps){
+      if(e._sim){ if(e===anchor) this.ticks(core,host,dt,t,P,h,dbg); continue; }
+      if(core.paused(e,P)) continue;
+      const hr=P.hour; this.run(core,host,e,dt,t,P,dbg);
+      if(P.dayRun&&e.name==='clock'&&e.sys.name==='core') P.hour=hr; }   /* the time of day moves in the ticks */
+    if(!anchor) this.ticks(core,host,dt,t,P,h,dbg); }
+  ticks(core,host,dt,t,P,h,dbg){ const St=this.stats; St.frames++; if(this.held(host)){ if(P.simLerp!==false) this.lerp(host,this.alpha); return; }
+    this.acc+=dt; let n=Math.floor(this.acc/h+1e-9); const max=Math.max(1,Math.round(P.simCatch||5)); if(n>max){ St.dropped+=n-max; this.acc-=(n-max)*h; n=max; } if(n>St.max) St.max=n; if(!n) St.zero++;
+    if(n){ const fly=host.flyStep, rs=host.rs0, mr=Math.random; host.flyStep=PE_SIM_NOOP; host.rs0=this.seed; Math.random=this.mrnd;   /* the fly camera is a camera: it moves once a frame, below */
+      this.inTick=true; try{ for(let k=0;k<n;k++){ this.behind=this.acc-(k+1)*h; this.keep(host); this.one(core,host,t,P,h,dbg); } }
+      finally{ this.inTick=false; this.seed=host.rs0; host.rs0=rs; Math.random=mr; host.flyStep=fly; }
+      this.acc-=n*h; }
+    const Y=host.ply; if(Y&&Y.fly&&host.fly&&host.flyStep) host.flyStep(dt,P);
+    this.alpha=clamp(this.acc/h,0,1); if(P.simLerp!==false) this.lerp(host,this.alpha); }
+  one(core,host,t,P,h,dbg){ let fr; const pl=this.play;
+    if(pl){ fr=pl.frames[pl.i++]; } else { fr=this.sample(host,P); if(this.cmdQ.length){ fr.c=this.cmdQ.map(q=>[q.name,...q.args]); this.cmdRes=this.cmdQ.splice(0); } }
+    this.apply(host,P,fr); this.yawIn=fr.yaw;
+    if(fr.c) fr.c.forEach((c,i)=>{ const q=this.cmdRes&&this.cmdRes[i]; let p; try{ p=this.rawRun(c[0],...c.slice(1)); }catch(e){ p=Promise.reject(e); } p.then(v=>q&&q.ok(v),e=>q&&q.no(e)); }); this.cmdRes=null;
+    if(P.dayRun) P.hour=(P.hour+h*P.daySpeed)%24;
+    for(const e of this.sims) if(!core.paused(e,P)) this.run(core,host,e,h,t,P,dbg);
+    this.unapply(host); this.tick++; this.simT+=h; this.stats.ticks++;
+    if(this.rec) this.rec.frames.push(fr);
+    for(const f of this.listeners) f(this.tick,h,fr,P,host);
+    if(pl&&pl.i>=pl.frames.length) this.playEnd(host,P); }
+  /* per frame mode with someone listening (the network): ticks are only counted and the input frame read, nothing is simulated here */
+  clockOnly(host,dt,P){ const h=1/clamp(P.simHz||60,20,240); if(this.held(host)) return; this.acc+=dt; let n=Math.floor(this.acc/h+1e-9); if(n>5){ this.acc-=(n-5)*h; n=5; }
+    for(let k=0;k<n;k++){ this.behind=this.acc-(k+1)*h; this.tick++; const fr=this.sample(host,P); for(const f of this.listeners) f(this.tick,h,fr,P,host); } this.acc-=n*h; }
+  off(host){ this.unlerp(host); this.on=false; this.acc=0; this.alpha=1; for(const q of this.cmdQ.splice(0)) this.rawRun(q.name,...q.args).then(q.ok,q.no); }
+  /* ---------- input frames ---------- */
+  sample(host,P){ const Y=host.ply, fr={x:0,z:0,yaw:0,pit:0,fpp:0,b:0,m:Math.max(0,GE_CAM.indexOf(P.camMode))};
+    if(Y){ const K=Y.keys; fr.x=clamp(Y.stick[0]+(K.has('KeyD')||K.has('ArrowRight')?1:0)-(K.has('KeyA')||K.has('ArrowLeft')?1:0),-1,1); fr.z=clamp(Y.stick[1]+(K.has('KeyW')||K.has('ArrowUp')?1:0)-(K.has('KeyS')||K.has('ArrowDown')?1:0),-1,1);
+      fr.yaw=Y.yaw; fr.pit=Y.pitch; fr.fpp=Y.fpPitch; fr.b=((Y.run||K.has('ShiftLeft')||K.has('ShiftRight'))?1:0)|((Y.jump||K.has('Space'))?2:0)|((Y.fire||K.has('KeyF')||K.has('KeyE'))?4:0)|(Y.fp?8:0)|(Y.on?16:0); }
+    const B=this.R.boat, mode=P.camMode===GE_CAM[5];
+    if(B&&(B.api||mode)){ let thr=0, st=0, boost=0, brake=0; const K=B.keys, D=B.drive, A=B.api;
+      if(mode){ if(K.has('KeyW')||K.has('ArrowUp')) thr+=1; if(K.has('KeyS')||K.has('ArrowDown')) thr-=1; if(K.has('KeyD')||K.has('ArrowRight')) st+=1; if(K.has('KeyA')||K.has('ArrowLeft')) st-=1; thr+=D.y; st+=D.x; boost=(K.has('ShiftLeft')||K.has('ShiftRight')||D.boost)?1:0; brake=(K.has('Space')||D.brake)?1:0; }
+      if(A){ thr+=A.throttle||0; st+=A.steer||0; boost=boost||A.boost?1:0; brake=brake||A.brake?1:0; }
+      fr.bt=clamp(thr,-1,1); fr.bs=clamp(st,-1,1); fr.b|=256|(boost?64:0)|(brake?128:0); }
+    return fr; }
+  /* the frame in place of the devices for the length of the tick */
+  apply(host,P,fr){ const Y=host.ply, A=this.dev, pl=!!this.play; A.Y=null; A.B=null;
+    if(pl&&fr.m!==undefined&&GE_CAM[fr.m]!==undefined&&P.camMode!==GE_CAM[fr.m]) P.camMode=GE_CAM[fr.m];
+    if(Y){ A.Y=Y; A.keys=Y.keys; A.stick=Y.stick; A.run=Y.run; A.jump=Y.jump; A.fire=Y.fire; this.noKeys.clear(); Y.keys=this.noKeys; Y.stick=A.mine=[fr.x,fr.z]; Y.run=A.r1=!!(fr.b&1); Y.jump=A.j1=!!(fr.b&2); Y.fire=A.f1=!!(fr.b&4);
+      if(pl){ Y.yaw=fr.yaw; Y.pitch=fr.pit; Y.fpPitch=fr.fpp; } }
+    const B=this.R.boat; if(B&&((fr.b&256)||pl)){ A.B=B; A.bk=B.keys; A.bd=B.drive; A.ba=B.api; this.noKeysB.clear(); B.keys=this.noKeysB; B.drive={x:0,y:0,boost:0,brake:0}; B.api=(fr.b&256)?{throttle:fr.bt,steer:fr.bs,boost:!!(fr.b&64),brake:!!(fr.b&128)}:null; } }
+  /* the devices back (a value the tick itself changed, such as the on-screen buttons being rebuilt, is kept) */
+  unapply(host){ const A=this.dev, Y=A.Y; if(Y){ Y.keys=A.keys; if(Y.stick===A.mine) Y.stick=A.stick; if(Y.run===A.r1) Y.run=A.run; if(Y.jump===A.j1) Y.jump=A.jump; if(Y.fire===A.f1) Y.fire=A.fire; A.Y=null; }
+    const B=A.B; if(B){ B.keys=A.bk; B.drive=A.bd; B.api=A.ba; A.B=null; } }
+  /* ---------- drawing between the last two states ---------- */
+  singles(host){ const Y=host.ply, V=this.R.vehicles, B=this.R.boat, o=this._one||(this._one=[]); o.length=0;
+    if(Y&&Y.on) o.push('ply',Y.pos); if(V&&V.on&&V.sim&&V.sim.pos) o.push('car',V.sim.pos); if(B&&B.on&&B.ready){ o.push('boat',B.pos); if(B.camE) o.push('boatCam',B.camE); } return o; }
+  /* before a tick: where everything is */
+  keep(host){ const o=this.singles(host), T=this.trk, n=this.tick; for(let i=0;i<o.length;i+=2){ let r=T.get(o[i]); if(!r) T.set(o[i],r={_sp:[0,0,0],_sc:[0,0,0,0,0,0],_spT:-1}); const v=o[i+1]; r._sp[0]=v[0]; r._sp[1]=v[1]; r._sp[2]=v[2]; r._spT=n; }
+    const A=host.balls; if(A) for(const b of A){ const s=b._sp||(b._sp=[0,0,0]); s[0]=b.p[0]; s[1]=b.p[1]; s[2]=b.p[2]; b._spT=n; } }
+  lerp(host,a){ const L=this.lerped; L.length=0; if(!(a<1)) return; const n=this.tick-1;
+    const put=(r,v)=>{ if(!r._sp||r._spT!==n) return; const s=r._sp, dx=v[0]-s[0], dy=v[1]-s[1], dz=v[2]-s[2]; if(dx*dx+dy*dy+dz*dz>25) return; const c=r._sc||(r._sc=[0,0,0,0,0,0]); c[0]=v[0]; c[1]=v[1]; c[2]=v[2];
+      c[3]=v[0]=s[0]+dx*a; c[4]=v[1]=s[1]+dy*a; c[5]=v[2]=s[2]+dz*a; L.push(r,v); };
+    const o=this.singles(host), T=this.trk; let boat=false, car=false; for(let i=0;i<o.length;i+=2){ const r=T.get(o[i]); if(r){ put(r,o[i+1]); if(o[i]==='boat') boat=true; if(o[i]==='car') car=true; } }
+    const A=host.balls; if(A) for(const b of A) put(b,b.p);
+    this.redraw(boat,car); this.lb=boat; this.lc=car; }
+  /* the true state back (before the next tick, a snapshot or a hash); something moved by other code in between is left where it was put */
+  unlerp(host){ const L=this.lerped; if(!L.length) return; for(let i=0;i<L.length;i+=2){ const r=L[i], v=L[i+1], c=r._sc; if(v[0]===c[3]&&v[1]===c[4]&&v[2]===c[5]){ v[0]=c[0]; v[1]=c[1]; v[2]=c[2]; } else r._spT=-1; } L.length=0; this.redraw(this.lb,this.lc); }
+  redraw(boat,car){ const B=this.R.boat, V=this.R.vehicles; if(boat&&B&&B.matrices) B.matrices(); if(car&&V&&V.car) V.car._t=null; }   /* the boat's matrix and the car's joints are made from the position */
+  /* ---------- state: snapshot, restore, hash ---------- */
+  snap(host,P){ this.unlerp(host); const Y=host.ply, V=this.R.vehicles, B=this.R.boat, S={cam:Math.max(0,GE_CAM.indexOf(P.camMode)),hour:P.hour,seed:this.seed,mseed:this.mseed,ptime:host.ptime||0,simT:this.simT};
+    if(Y) S.ply=peSimClone({on:Y.on,fp:Y.fp,pos:Y.pos,vel:Y.vel,yaw:Y.yaw,pitch:Y.pitch,fpPitch:Y.fpPitch,camD:Y.camD,ms:Y.ms,acc:Y.acc,shootT:Y.shootT,shots:Y.shots,swim:Y.swim,depth:Y.depth});
+    S.balls=(host.balls||[]).map(peSimClone); if(V&&V.sim) S.car=peSimClone(V.sim);
+    if(B&&B.ready) S.boat=peSimClone({pos:B.pos,q:B.q,v:B.v,w:B.w,throttle:B.throttle,nozzle:B.nozzle,boost:B.boost,speed:B.speed,draft:B.draft,pdraft:B.pdraft,flipT:B.flipT,slam:B.slam,sternWet:B.sternWet,wet:B.wet,aground:B.aground});
+    this.relerp(host); return S; }
+  restore(host,P,S){ this.unlerp(host); for(const r of this.trk.values()) r._spT=-1; if(GE_CAM[S.cam]!==undefined) P.camMode=GE_CAM[S.cam]; if(S.hour!=null) P.hour=S.hour; this.seed=S.seed>>>0; this.mseed=S.mseed>>>0; host.ptime=S.ptime; this.simT=S.simT; this.acc=0; this.alpha=1;
+    const Y=host.playInit(); host.playSync(P);   /* the on-screen controls settle now, not inside the first tick */
+    if(S.ply){ const s=peSimThaw(S.ply); Y.spawned=true; Y.genN=host.genN; for(const k of ['on','fp','yaw','pitch','fpPitch','camD','acc','shootT','shots','swim','depth']) Y[k]=s[k]; Y.pos=s.pos.slice(); Y.vel=s.vel.slice(); Y.ms=s.ms; }
+    for(const b of host.balls||[]) geBallFree(b);
+    host.balls=(S.balls||[]).map(s0=>{ const s=peSimThaw(s0), o=geBallBody(s.p[0],s.p[1],s.p[2],s.v[0],s.v[1],s.v[2],s.w[0],s.w[1],s.w[2]); for(let i=0;i<4;i++) o.q[i]=s.q[i]; for(let i=0;i<9;i++) o.R[i]=s.R[i]; return Object.assign(s,{p:o.p,v:o.v,w:o.w,q:o.q,R:o.R,_pb:o._pb}); });
+    const V=this.R.vehicles, B=this.R.boat; if(S.car&&V&&V.trk){ V.sim=peSimThaw(S.car); if(V.car) V.car._t=null; }
+    if(S.boat&&B&&B.ready){ const s=peSimThaw(S.boat); for(const k in s) B[k]=Array.isArray(s[k])?s[k].slice():s[k]; B.matrices(); } }
+  /* a hash of the simulation state, from the exact bits of every number (FNV-1a, two passes) */
+  hash(host){ host=host||this.G; this.unlerp(host); const P=this.P||{}, Y=host.ply, V=this.R.vehicles, B=this.R.boat, a=[host.ptime||0,P.hour||0];
+    if(Y) a.push(Y.pos[0],Y.pos[1],Y.pos[2],Y.vel[0],Y.vel[1],Y.vel[2],this.yawIn||0,Y.depth||0,Y.shots||0,Y.on?1:0);   /* the yaw is an input: the last tick's, not what a device has made of it since */
+    for(const b of host.balls||[]) a.push(b.p[0],b.p[1],b.p[2],b.v[0],b.v[1],b.v[2],b.q[0],b.q[1],b.q[2],b.q[3]);
+    if(V&&V.on&&V.sim) a.push(V.sim.s,V.sim.v,V.sim.y,V.sim.lap); if(B&&B.on&&B.ready) a.push(...B.pos,...B.q,...B.v,...B.w);
+    const u=new Uint8Array(new Float64Array(a).buffer); let h1=0x811c9dc5, h2=0x01000193; for(let i=0;i<u.length;i++){ h1=Math.imul(h1^u[i],0x01000193); h2=Math.imul(h2^u[i],0x85ebca6b)+i|0; }
+    this.relerp(host); return ('0000000'+(h1>>>0).toString(16)).slice(-8)+('0000000'+(h2>>>0).toString(16)).slice(-8); }
+  pos(host){ this.unlerp(host); const Y=host.ply, p=Y?Y.pos.slice():null; this.relerp(host); return p; }
+  relerp(host){ if(!this.inTick&&this.on&&this.P&&this.P.simLerp!==false) this.lerp(host,this.alpha); }
+  /* ---------- record and replay ---------- */
+  store(){ try{ return typeof localStorage!=='undefined'?localStorage:null; }catch(e){ return null; } }
+  record(what,name){ const host=this.G, P=this.P; if(!P) return {refused:'the engine has not drawn a frame yet'}; what=String(what||'status'); name=String(name||'last');
+    if(what==='start'){ if(this.play) return {refused:'a replay is running (replay stop)'}; if(this.rec) return {recording:true,ticks:this.rec.frames.length};
+      this.rec={v:1,hz:clamp(P.simHz||60,20,240),made:new Date().toISOString(),init:this.snap(host,P),frames:[]}; this.force++; return {recording:true,rate:this.rec.hz,fixedStep:P.simStep==='Fixed'?'on (setting)':'on while recording'}; }
+    if(what==='stop'){ const r=this.rec; if(!r) return {refused:'not recording'}; this.rec=null; this.force=Math.max(0,this.force-1); r.ticks=r.frames.length; r.endHash=this.hash(host); r.endPos=this.pos(host); this.last=r;
+      return {recorded:r.ticks,seconds:+(r.ticks/r.hz).toFixed(2),endHash:r.endHash,endPos:r.endPos}; }
+    if(what==='save'){ const r=this.last; if(!r) return {refused:'nothing recorded (record start, record stop)'}; const s=JSON.stringify(r), st=this.store(); if(!st) return {refused:'no storage here',bytes:s.length}; try{ st.setItem('pe.rec.'+name,s); }catch(e){ return {refused:String(e.message||e),bytes:s.length}; } return {saved:name,ticks:r.ticks,bytes:s.length}; }
+    if(what==='load'){ const st=this.store(), s=st&&st.getItem('pe.rec.'+name); if(!s) return {refused:'no recording "'+name+'"'}; this.last=JSON.parse(s); return {loaded:name,ticks:this.last.ticks,rate:this.last.hz}; }
+    if(what==='list'){ const st=this.store(), out=[]; if(st) for(let i=0;i<st.length;i++){ const k=st.key(i); if(k&&k.startsWith('pe.rec.')) out.push(k.slice(7)); } return out; }
+    if(what==='export') return this.last;
+    return {recording:!!this.rec,ticks:this.rec?this.rec.frames.length:0,last:this.last?{ticks:this.last.ticks,endHash:this.last.endHash}:null,replaying:!!this.play}; }
+  replay(name){ const host=this.G, P=this.P; if(!P) return {refused:'the engine has not drawn a frame yet'};
+    if(name==='stop'){ if(!this.play) return {refused:'no replay running'}; this.play.frames.length=this.play.i; this.playEnd(host,P); return this.lastReplay; }
+    if(this.rec) return {refused:'recording (record stop first)'}; if(this.play) return {refused:'a replay is running (replay stop)'};
+    if(name&&typeof name==='string'){ const r=this.record('load',name); if(r.refused) return r; } else if(name&&typeof name==='object'&&name.frames) this.last=name;
+    const r=this.last; if(!r||!r.frames||!r.frames.length) return {refused:'nothing to replay (record start, record stop)'};
+    if(r.hz!==clamp(P.simHz||60,20,240)) return {refused:'the recording was made at '+r.hz+' Hz; set simHz '+r.hz};
+    this.force++; if(!this.on){ this.on=true; this.simT=host.time||0; } this.restore(host,P,r.init);
+    return new Promise(done=>{ this.play={frames:r.frames.slice(),i:0,rec:r,done}; }); }
+  playEnd(host,P){ const pl=this.play; if(!pl) return; this.play=null; this.force=Math.max(0,this.force-1); const r=pl.rec, pos=this.pos(host), e=r.endPos, whole=pl.i>=r.frames.length;
+    const out={replayed:pl.i,of:r.frames.length,hash:this.hash(host),expected:r.endHash,pos,expectedPos:e,posError:pos&&e?Math.hypot(pos[0]-e[0],pos[1]-e[1],pos[2]-e[2]):null}; out.match=whole&&out.hash===out.expected; this.lastReplay=out; pl.done(out); }
+  report(){ const core=this.R.core, P=this.P||{}, S=this.stats, fixed=this.isOn(P);
+    return {mode:fixed?'Fixed':'Per frame (as before)',setting:P.simStep,forcedByRecordOrReplay:this.force>0,rate:clamp(P.simHz||60,20,240),tick:this.tick,ticksPerFrame:S.frames?+(S.ticks/S.frames).toFixed(3):0,mostInAFrame:S.max,framesWithNoTick:S.zero,dropped:S.dropped,
+      drawnBetweenStates:fixed&&P.simLerp!==false,alpha:+this.alpha.toFixed(3),recording:this.rec?this.rec.frames.length:false,replaying:this.play?this.play.i+'/'+this.play.frames.length:false,lastReplay:this.lastReplay,worldCommands:[...this.worldCmds],
+      steps:core.steps.map(e=>({step:e.sys.name+': '+e.name,at:e.at,runs:this.isSim(e)?'simulation (fixed)':e.sys.name==='core'&&e.name==='clock'?'presentation (per frame); its time of day is simulation':'presentation (per frame)'}))}; }
+  line(){ const P=this.P||{}, S=this.stats, sims=this.R.core.steps.filter(e=>this.isSim(e)).length; if(!this.isOn(P)) return `simulation step: per frame (as before) · ${sims} update steps would run fixed (the car, the boat, the player and shots, rock pieces, debris) · the player and shots already take 1/60 s steps inside their step`+(this.listeners.length?` · tick clock for the network: tick ${this.tick}`:'');
+    return `simulation step: FIXED ${clamp(P.simHz||60,20,240)} Hz${this.force?' (for the recording or replay)':''} · tick ${this.tick} · ${S.frames?(S.ticks/S.frames).toFixed(2):0} ticks a frame (most ${S.max}, ${S.dropped} dropped in catch-up) · ${sims} steps fixed · drawn between states ${P.simLerp!==false?'on':'off'}${this.rec?' · RECORDING '+this.rec.frames.length+' frames':''}${this.play?' · REPLAY '+this.play.i+'/'+this.play.frames.length:''}${this.lastReplay?' · last replay '+(this.lastReplay.match?'matched':'DIFFERED')+' ('+this.lastReplay.replayed+' ticks)':''}`; }
+}
+
+/* =====================================================================
+   Predator Engine · network · the network worker (net/pe_net_worker.js): function peNetWorkerMain, run in its own thread.
+   The page's NetSystem (net/pe_net.js) starts one dedicated worker from this function's text (a blob, the way core/pe_workers.js starts the pool; the pool
+   itself is not used or changed). The worker owns the connection and all the wire work, so none of it costs the frame:
+     transports   loop  an echo inside the worker: what is sent comes back as if from another player (to test with one page)
+                  bc    BroadcastChannel 'pe-net-<room>': every tab of the same site in the same browser
+                  ws    WebSocket to a relay that passes each binary message to the other clients of the room (written, not yet run against a server)
+                  Every send goes through a line conditioner: added latency, jitter and loss (settings), so any transport can be tested on a bad line.
+     messages     binary, little-endian, versioned. Every message starts: 0x50, version (1), type, sender id (u32). A message with another version is counted
+                  and dropped.
+                  1 HELLO  flags u8 (1 host, 2 this is a reply)
+                  2 INPUT  seq u32 (of the newest frame), count u8, then count frames, oldest first: tick u32, move x i8, move z i8, yaw u16, pitch i8, bits u16.
+                           The frames not yet acknowledged are sent again (at most 6), so a lost message loses nothing.
+                  3 SNAP   seq u32, base u32 (0 = whole state; else the differences from the sender's snapshot `base`), tick u32, time u32 (ms, sender's clock),
+                           acks u8 x { peer u32, last snapshot seq received from it u32, last input seq received from it u32, flags u8 (1 send me a whole one) },
+                           players u8 x { id u32, mask u8, then by mask: 1 position as three i16 differences in mm, 2 position as three i32 mm,
+                           4 velocity three i16 cm/s, 8 yaw u16, 16 pitch i8, 32 flags u8 }
+                  4 PING   time u32         5 PONG  the ping's time u32, to u32         6 BYE
+     delta        a snapshot is written against the newest snapshot every peer has acknowledged (kept 64 back); a peer that does not hold that base says so in
+                  its next acks and gets a whole one; a whole one goes out anyway every 60 snapshots and when a peer says hello.
+     buffer       each remote player's snapshots are kept in time order. The sender's clock is followed by the smallest transit seen (drifting up slowly), and
+                  the player is shown at now - that - the interpolation delay: between the two snapshots round that moment (straight, or a Hermite curve
+                  through the velocities), carried on along the velocity for at most the extrapolation limit when the buffer runs dry.
+     stats        ping (round trip) and jitter (RFC 3550 style), loss from gaps in the snapshot numbers, bytes and messages a second each way, inputs sent and
+                  acknowledged, how much smaller the deltas are, the buffer depth.
+   Talks to the page with: in {cfg} {open:{role,kind,room,url,id}} {close} {tick:{t,n,p,v,yaw,pit,f,i}} {sample} {stats}; out {ev} {sample} {stats}.
+   ===================================================================== */
+function peNetWorkerMain(){
+  'use strict';
+  const VER=1, MAGIC=0x50, HELLO=1, INPUT=2, SNAP=3, PING=4, PONG=5, BYE=6, M_PS=1, M_PF=2, M_V=4, M_YAW=8, M_PIT=16, M_FL=32, TAU=6.283185307179586, FULL=27;
+  const now=()=>performance.timeOrigin+performance.now();   /* ms on the wall clock: the same line in every thread and tab of one machine */
+  const u32=t=>Math.floor(t)%4294967296;
+  const wrap=(a,b)=>{ let d=(a-b)%4294967296; if(d>2147483648) d-=4294967296; else if(d<-2147483648) d+=4294967296; return d; };   /* a - b on the 32-bit clock */
+  const cl=(v,a,b)=>v<a?a:v>b?b:v, ci8=v=>cl(Math.round(v),-127,127), ci16=v=>cl(Math.round(v),-32767,32767), ci32=v=>cl(Math.round(v),-2147483647,2147483647), q16=a=>((Math.round(a/TAU*65536)%65536)+65536)%65536;
+  const cfg={snapHz:20,inputHz:30,delay:100,extrap:250,lag:0,jitter:0,loss:0,delta:true,hermite:false,keyEvery:60,timeout:4000};
+  let me=0, echoId=0, role='', kind='', room='', tr=null, open=false, why='', timers=[];
+  const peers=new Map(), players=new Map(), hist=new Map(), line=[];
+  let nextSnap=0, nextIn=0, cur=null, snapSeq=0, lastSnapAt=0, forceFull=true, sinceKey=0, inputSeq=0, lastInputAt=0, pend=[], ackedInput=0;
+  let C=null, last=null, rate={outBps:0,inBps:0,snapOut:0,snapIn:0,inputOut:0,msgOut:0,msgIn:0};
+  const zero=()=>({outB:0,inB:0,outN:0,inN:0,snapOut:0,snapIn:0,inOut:0,inIn:0,simDrop:0,fullB:0,deltaB:0,full:0,deltaN:0,bad:0,badVer:0,undec:0});
+  /* ---------- packing ---------- */
+  class W { constructor(){ this.b=new ArrayBuffer(256); this.v=new DataView(this.b); this.n=0; }
+    need(k){ if(this.n+k>this.b.byteLength){ const b=new ArrayBuffer(Math.max(this.b.byteLength*2,this.n+k)); new Uint8Array(b).set(new Uint8Array(this.b)); this.b=b; this.v=new DataView(b); } }
+    u8(x){ this.need(1); this.v.setUint8(this.n,x); this.n+=1; return this; } i8(x){ this.need(1); this.v.setInt8(this.n,x); this.n+=1; return this; }
+    u16(x){ this.need(2); this.v.setUint16(this.n,x,true); this.n+=2; return this; } i16(x){ this.need(2); this.v.setInt16(this.n,x,true); this.n+=2; return this; }
+    u32(x){ this.need(4); this.v.setUint32(this.n,x>>>0,true); this.n+=4; return this; } i32(x){ this.need(4); this.v.setInt32(this.n,x,true); this.n+=4; return this; }
+    head(type){ this.n=0; return this.u8(MAGIC).u8(VER).u8(type).u32(me); } out(){ return this.b.slice(0,this.n); } }
+  class Rd { constructor(buf){ this.v=new DataView(buf); this.n=0; }   /* reading past the end throws: the message is counted as bad */
+    u8(){ return this.v.getUint8(this.n++); } i8(){ return this.v.getInt8(this.n++); } u16(){ const x=this.v.getUint16(this.n,true); this.n+=2; return x; } i16(){ const x=this.v.getInt16(this.n,true); this.n+=2; return x; }
+    u32(){ const x=this.v.getUint32(this.n,true); this.n+=4; return x; } i32(){ const x=this.v.getInt32(this.n,true); this.n+=4; return x; } }
+  const w=new W();
+  const quant=s=>({id:me,x:ci32(s.p[0]*1000),y:ci32(s.p[1]*1000),z:ci32(s.p[2]*1000),vx:ci16(s.v[0]*100),vy:ci16(s.v[1]*100),vz:ci16(s.v[2]*100),yaw:q16(s.yaw||0),pit:ci8((s.pit||0)*80),fl:s.f&255});
+  function writePlayer(q,b){ w.u32(q.id); const mi=w.n; w.u8(0); let m=0, dx=0, dy=0, dz=0;
+    if(!b) m=M_PF|M_V|M_YAW|M_PIT|M_FL;
+    else { dx=q.x-b.x; dy=q.y-b.y; dz=q.z-b.z; if(dx||dy||dz) m|=(Math.abs(dx)<32768&&Math.abs(dy)<32768&&Math.abs(dz)<32768)?M_PS:M_PF; if(q.vx!==b.vx||q.vy!==b.vy||q.vz!==b.vz) m|=M_V; if(q.yaw!==b.yaw) m|=M_YAW; if(q.pit!==b.pit) m|=M_PIT; if(q.fl!==b.fl) m|=M_FL; }
+    if(m&M_PS) w.i16(dx).i16(dy).i16(dz); if(m&M_PF) w.i32(q.x).i32(q.y).i32(q.z); if(m&M_V) w.i16(q.vx).i16(q.vy).i16(q.vz); if(m&M_YAW) w.u16(q.yaw); if(m&M_PIT) w.i8(q.pit); if(m&M_FL) w.u8(q.fl);
+    w.v.setUint8(mi,m); }
+  function readPlayer(r,base){ const id=r.u32(), m=r.u8(), b=base?base.get(id):null; if((m&M_PS)&&!b) throw new Error('no base'); const q=b?{...b}:{id,x:0,y:0,z:0,vx:0,vy:0,vz:0,yaw:0,pit:0,fl:0};
+    if(m&M_PS){ q.x=b.x+r.i16(); q.y=b.y+r.i16(); q.z=b.z+r.i16(); } if(m&M_PF){ q.x=r.i32(); q.y=r.i32(); q.z=r.i32(); } if(m&M_V){ q.vx=r.i16(); q.vy=r.i16(); q.vz=r.i16(); } if(m&M_YAW) q.yaw=r.u16(); if(m&M_PIT) q.pit=r.i8(); if(m&M_FL) q.fl=r.u8(); return q; }
+  /* ---------- the line: latency, jitter, loss, then the transport ---------- */
+  function raw(buf){ try{ if(kind==='loop') recv(buf,true); else if(kind==='bc'){ if(tr) tr.postMessage(buf); } else if(kind==='ws'){ if(tr&&tr.readyState===1) tr.send(buf); } }catch(e){ why=String(e&&e.message||e); } }
+  function send(buf){ C.outB+=buf.byteLength; C.outN++; if(cfg.loss>0&&Math.random()*100<cfg.loss){ C.simDrop++; return; }
+    const d=cfg.lag+(cfg.jitter>0?Math.random()*cfg.jitter:0); if(d<=0&&kind!=='loop'){ raw(buf); return; } line.push({at:now()+d,buf}); }
+  function pump(){ if(!line.length) return; const t=now(); let k=0; for(let i=0;i<line.length;i++){ const m=line[i]; if(m.at<=t) raw(m.buf); else line[k++]=m; } line.length=k; }
+  /* ---------- sending ---------- */
+  function hello(reply){ send(w.head(HELLO).u8((role==='host'?1:0)|(reply?2:0)).out()); }
+  function sendSnap(keep){ if(!cur||!open) return; const t=now(), q=quant(cur); if(keep){ q.vx=q.vy=q.vz=0; }
+    let base=0, bq=null; if(cfg.delta&&!forceFull&&sinceKey<cfg.keyEvery&&peers.size){ let mn=Infinity; for(const p of peers.values()) mn=Math.min(mn,p.ackedSnap||0); if(mn>0&&hist.has(mn)){ base=mn; bq=hist.get(mn); } }
+    if(!base){ sinceKey=0; forceFull=false; C.full++; } else { sinceKey++; C.deltaN++; }
+    const seq=++snapSeq; hist.set(seq,q); hist.delete(seq-64);
+    w.head(SNAP).u32(seq).u32(base).u32(cur.n>>>0).u32(u32(keep?t:cur.t)); const n=Math.min(peers.size,255); w.u8(n); let k=0;
+    for(const p of peers.values()){ if(k++>=n) break; w.u32(p.id).u32(p.lastSnapSeq).u32(p.lastInputSeq).u8(p.needFull?1:0); }
+    w.u8(1); const a=w.n; writePlayer(q,bq); C.fullB+=FULL; C.deltaB+=w.n-a; send(w.out()); C.snapOut++; lastSnapAt=t; }
+  function sendInput(){ if(!pend.length||!open) return; const k=Math.min(pend.length,6), fr=pend.slice(-k); w.head(INPUT).u32(fr[k-1].seq).u8(k); for(const f of fr) w.u32(f.n).i8(f.x).i8(f.z).u16(f.yaw).i8(f.pit).u16(f.b); send(w.out()); C.inOut++; lastInputAt=now(); }
+  /* ---------- receiving ---------- */
+  function peer(id){ let p=peers.get(id); if(!p){ p={id,host:false,seen:0,snaps:new Map(),lastSnapSeq:0,lastInputSeq:0,lastInput:null,needFull:false,ackedSnap:0,ackedInput:0,rtt:null,off:null,jit:0,lastD:null,gotC:0,lostC:0,win:[],loss:0}; peers.set(id,p); forceFull=true; postMessage({ev:'peer',id,peers:peers.size}); } return p; }
+  function drop(p){ peers.delete(p.id); for(const [id,pl] of players) if(pl.peer===p.id) players.delete(id); postMessage({ev:'bye',id:p.id,peers:peers.size}); }
+  function recv(buf,echo){ if(!C||!(buf instanceof ArrayBuffer)||buf.byteLength<7){ if(C) C.bad++; return; } C.inB+=buf.byteLength; C.inN++;
+    try{ const r=new Rd(buf); if(r.u8()!==MAGIC){ C.bad++; return; } if(r.u8()!==VER){ C.badVer++; return; } const type=r.u8(); let from=r.u32(); if(echo) from=echoId; else if(from===me||!from) return;
+      const tN=now(), mine=id=>id===me||(echo&&id===echoId), p=peer(from); p.seen=tN;
+      if(type===HELLO){ const fl=r.u8(); p.host=!!(fl&1); forceFull=true; if(!(fl&2)) hello(true); }
+      else if(type===BYE) drop(p);
+      else if(type===PING){ const t=r.u32(); send(w.head(PONG).u32(t).u32(from).out()); }
+      else if(type===PONG){ const t=r.u32(), to=r.u32(); if(mine(to)){ const rtt=wrap(u32(tN),t); if(rtt>=0&&rtt<60000) p.rtt=p.rtt==null?rtt:p.rtt+(rtt-p.rtt)*.25; } }
+      else if(type===INPUT){ const seq=r.u32(), k=r.u8(); let f=null; for(let i=0;i<k;i++) f={n:r.u32(),x:r.i8(),z:r.i8(),yaw:r.u16(),pit:r.i8(),b:r.u16()}; if(seq>p.lastInputSeq){ C.inIn+=Math.min(k,seq-p.lastInputSeq); p.lastInputSeq=seq; p.lastInput=f; } }
+      else if(type===SNAP){ const seq=r.u32(), base=r.u32(), tick=r.u32(), time=r.u32(), nA=r.u8();
+        for(let i=0;i<nA;i++){ const id=r.u32(), s=r.u32(), ii=r.u32(), fl=r.u8(); if(mine(id)){ if(s>p.ackedSnap) p.ackedSnap=s; if(ii>p.ackedInput) p.ackedInput=ii; if(fl&1) forceFull=true; } }
+        { let a=0, host=false; for(const q of peers.values()) if(q.host) host=true; for(const q of peers.values()) if(!host||q.host) a=Math.max(a,q.ackedInput); if(a>ackedInput){ ackedInput=a; pend=pend.filter(f=>f.seq>a); } }   /* the host's word counts; without a host, anyone's */
+        if(seq>p.lastSnapSeq){ if(p.lastSnapSeq) p.lostC+=seq-p.lastSnapSeq-1; } else p.lostC=Math.max(0,p.lostC-1); p.gotC++;
+        const bm=base?p.snaps.get(base):null; if(base&&!bm){ p.needFull=true; C.undec++; if(seq>p.lastSnapSeq) p.lastSnapSeq=seq; return; }
+        const nP=r.u8(), st=new Map(); for(let i=0;i<nP;i++){ const q=readPlayer(r,bm); st.set(q.id,q); }
+        p.snaps.set(seq,st); for(const k of p.snaps.keys()) if(k<seq-64) p.snaps.delete(k); if(!base) p.needFull=false; const fresh=seq>p.lastSnapSeq; if(fresh) p.lastSnapSeq=seq; C.snapIn++;
+        const d=wrap(u32(tN),time), tS=tN-d; p.off=p.off==null?d:d<p.off?d:p.off+(d-p.off)*.002; if(fresh){ if(p.lastD!=null) p.jit+=(Math.abs(d-p.lastD)-p.jit)/16; p.lastD=d; }
+        for(const q of st.values()){ const pid=echo?echoId:q.id; if(pid===me) continue; let pl=players.get(pid); if(!pl) players.set(pid,pl={id:pid,peer:from,buf:[]});
+          const e={t:tS,tick,p:[q.x/1000,q.y/1000,q.z/1000],v:[q.vx/100,q.vy/100,q.vz/100],yaw:q.yaw/65536*TAU,pit:q.pit/80,f:q.fl}, B=pl.buf; let i=B.length; while(i>0&&B[i-1].t>e.t) i--; if(i>0&&B[i-1].t===e.t) B[i-1]=e; else B.splice(i,0,e); if(B.length>128) B.shift(); } }
+    }catch(e){ C.bad++; } }
+  /* ---------- the snapshot buffer: where each remote player is, the interpolation delay ago ---------- */
+  function sample(){ const t=now(), out=[];
+    for(const pl of players.values()){ const p=peers.get(pl.peer), B=pl.buf; if(!p||p.off==null||!B.length) continue; const rt=t-p.off-cfg.delay; let i=B.length-1; while(i>0&&B[i].t>rt) i--;
+      const a=B[i]; let P3, yaw=a.yaw, pit=a.pit, mode=0, V=a.v;
+      if(a.t>rt){ P3=a.p.slice(); mode=2; }   /* nothing that old yet: the first one */
+      else if(i===B.length-1){ const dt=Math.min(rt-a.t,cfg.extrap)/1000; P3=[a.p[0]+a.v[0]*dt,a.p[1]+a.v[1]*dt,a.p[2]+a.v[2]*dt]; mode=rt-a.t>1?1:0; }   /* the buffer ran dry: on along the velocity, for a while */
+      else { const b=B[i+1], T=(b.t-a.t)/1000, u=cl((rt-a.t)/(b.t-a.t),0,1);
+        if(cfg.hermite&&T<.5){ const u2=u*u, u3=u2*u, h00=2*u3-3*u2+1, h10=u3-2*u2+u, h01=-2*u3+3*u2, h11=u3-u2; P3=[0,1,2].map(k=>h00*a.p[k]+h10*T*a.v[k]+h01*b.p[k]+h11*T*b.v[k]); }
+        else P3=[a.p[0]+(b.p[0]-a.p[0])*u,a.p[1]+(b.p[1]-a.p[1])*u,a.p[2]+(b.p[2]-a.p[2])*u];
+        let dy=(b.yaw-a.yaw)%TAU; if(dy>Math.PI) dy-=TAU; else if(dy<-Math.PI) dy+=TAU; yaw=a.yaw+dy*u; pit=a.pit+(b.pit-a.pit)*u; V=[a.v[0]+(b.v[0]-a.v[0])*u,a.v[1]+(b.v[1]-a.v[1])*u,a.v[2]+(b.v[2]-a.v[2])*u]; }
+      const ahead=B.length-1-i; if(i>1) B.splice(0,i-1);
+      out.push({id:pl.id,rt,p:P3,v:V,yaw,pit,f:a.f,mode,ahead,host:p.host,input:p.lastInput}); }
+    postMessage({sample:out,t}); }
+  /* ---------- stats ---------- */
+  function second(){ const t=now(), dt=Math.max(.001,(t-last.t)/1000), d=k=>(C[k]-last[k])/dt;
+    rate={outBps:d('outB'),inBps:d('inB'),snapOut:d('snapOut'),snapIn:d('snapIn'),inputOut:d('inOut'),msgOut:d('outN'),msgIn:d('inN')}; last={...C,t};
+    for(const p of peers.values()){ p.win.push([p.gotC,p.lostC]); p.gotC=0; p.lostC=0; if(p.win.length>5) p.win.shift(); let g=0, l=0; for(const x of p.win){ g+=x[0]; l+=x[1]; } p.loss=g+l?l/(g+l):0; if(t-p.seen>cfg.timeout) drop(p); }
+    if(open){ send(w.head(PING).u32(u32(t)).out()); } postMessage({stats:stats()}); }
+  function stats(){ const ps=[...peers.values()], n=ps.length||1, avg=f=>ps.reduce((s,p)=>s+(f(p)||0),0)/n; let depth=0, np=0; for(const pl of players.values()){ depth+=pl.buf.length; np++; }
+    return {open,role,kind,room,why,id:me,peers:ps.map(p=>({id:p.id,host:p.host,ping:p.rtt==null?null:Math.round(p.rtt),jitter:+p.jit.toFixed(1),loss:+(p.loss*100).toFixed(1),acked:p.ackedSnap,got:p.lastSnapSeq,inputsFrom:p.lastInputSeq})),
+      hostSeen:role==='host'||ps.some(p=>p.host),players:np,ping:ps.some(p=>p.rtt!=null)?Math.round(avg(p=>p.rtt)):null,jitter:+avg(p=>p.jit).toFixed(1),loss:+(avg(p=>p.loss)*100).toFixed(1),
+      outBps:Math.round(rate.outBps),inBps:Math.round(rate.inBps),snapOut:+rate.snapOut.toFixed(1),snapIn:+rate.snapIn.toFixed(1),inputOut:+rate.inputOut.toFixed(1),msgOut:+rate.msgOut.toFixed(1),msgIn:+rate.msgIn.toFixed(1),
+      inputsSent:inputSeq,inputsAcked:ackedInput,inputsWaiting:pend.length,snapshotsSent:snapSeq,whole:C?C.full:0,deltas:C?C.deltaN:0,deltaSaved:C&&C.fullB?+(1-C.deltaB/C.fullB).toFixed(3):0,
+      bytesOut:C?C.outB:0,bytesIn:C?C.inB:0,lineDropped:C?C.simDrop:0,bad:C?C.bad:0,otherVersion:C?C.badVer:0,noBase:C?C.undec:0,bufferDepth:np?+(depth/np).toFixed(1):0,delay:cfg.delay,version:VER}; }
+  /* ---------- open, close ---------- */
+  function shut(){ if(open&&C){ try{ raw(w.head(BYE).out()); }catch(e){} } for(const t of timers) clearInterval(t); timers=[]; if(tr&&tr.close){ try{ tr.close(); }catch(e){} } tr=null; open=false; peers.clear(); players.clear(); hist.clear(); line.length=0; pend=[]; cur=null; }
+  function start(o){ shut(); me=(o.id>>>0)||1; echoId=((me^0x5a5a5a5a)>>>0)||2; role=o.role||'host'; kind=o.kind||'loop'; room=String(o.room||'predator'); why=''; C=zero(); last={...C,t:now()};
+    snapSeq=0; lastSnapAt=0; nextSnap=0; nextIn=0; forceFull=true; sinceKey=0; inputSeq=0; lastInputAt=0; ackedInput=0;
+    try{ if(kind==='loop'){ tr={}; open=true; }
+      else if(kind==='bc'){ tr=new BroadcastChannel('pe-net-'+room); tr.onmessage=e=>recv(e.data,false); open=true; }
+      else if(kind==='ws'){ if(!o.url) throw new Error('no WebSocket address (net url ws://...)'); tr=new WebSocket(o.url); tr.binaryType='arraybuffer'; tr.onopen=()=>{ open=true; why=''; hello(false); postMessage({ev:'open',kind}); }; tr.onmessage=e=>{ if(e.data instanceof ArrayBuffer) recv(e.data,false); };
+        tr.onerror=()=>{ why='WebSocket error ('+o.url+')'; postMessage({ev:'error',why}); }; tr.onclose=()=>{ open=false; if(!why) why='WebSocket closed'; postMessage({ev:'closed',why}); }; why='connecting'; }
+      else throw new Error('no transport '+kind);
+    }catch(e){ why=String(e&&e.message||e); open=false; postMessage({ev:'error',why}); return; }
+    timers.push(setInterval(pump,4),setInterval(second,1000),setInterval(()=>{ if(open&&cur&&now()-lastSnapAt>500) sendSnap(true); },250));   /* a still or hidden page still says it is there */
+    if(open){ hello(false); postMessage({ev:'open',kind}); } }
+  onmessage=e=>{ const m=e.data;
+    if(m.tick){ if(!open) return; const s=m.tick; cur=s; pend.push({seq:++inputSeq,n:s.n>>>0,x:ci8(s.i[0]*127),z:ci8(s.i[1]*127),yaw:q16(s.yaw||0),pit:ci8((s.pit||0)*80),b:s.i[2]&65535}); if(pend.length>64) pend.shift();
+      const t=now(), ii=1000/cfg.inputHz, si=1000/cfg.snapHz; if(t>=nextIn-1){ sendInput(); nextIn=Math.max(nextIn+ii,t-ii); } if(t>=nextSnap-1){ sendSnap(false); nextSnap=Math.max(nextSnap+si,t-si); } }   /* due times move on by whole intervals, so the rates hold on average whatever the tick timing */
+    else if(m.sample) sample();
+    else if(m.cfg) Object.assign(cfg,m.cfg);
+    else if(m.open) start(m.open);
+    else if(m.close){ shut(); postMessage({ev:'closed',why:'left'}); }
+    else if(m.stats) postMessage({stats:stats()}); };
+}
+
+/* =====================================================================
+   Predator Engine · network · the page's side of networking (net/pe_net.js): class NetSystem (Net).
+   Off by default: until the Network setting or a `net` command turns it on, no worker is made, nothing is sent and nothing is drawn.
+   What it does when on:
+     the worker   one dedicated worker made from net/pe_net_worker.js (not the job pool) owns the connection, the packing, the deltas, the snapshot buffer and
+                  the statistics. This side only hands it the player's state and takes back where the other players are.
+     state out    every simulation tick (sim/pe_fixedstep.js: the fixed step, or its tick clock when the simulation runs per frame) the player's true state
+                  goes to the worker: position, velocity, yaw, pitch and flags (1 in player mode, 2 on the ground, 4 swimming, 8 running, 16 jumping,
+                  32 shooting, 64 first person), with the tick's input frame. Out of player mode the camera's place is sent, so others see where you look from.
+                  The time stamp is the moment that state belongs to (the frame's time less what is left in the accumulator), not the moment it was posted.
+     players in   once a frame the worker is asked where each remote player is (the interpolation delay ago, from its snapshot buffer); each one is an entity
+                  in the entity manager (kind 'remote player', dynamic, not collidable) and is drawn as a capsule the size of the player's pill with a visor
+                  for its facing, in its own colour, lit and shadowed like the other objects (drawn with them: the object switch and the shadow passes apply).
+                  The answer for a frame is used on the next one, so a remote player is seen one frame later than the delay says.
+     roles        host or join. Every peer sends its own player and its inputs (numbered, re-sent until acknowledged); the host's acknowledgements are the
+                  ones that count. Each player's position is its owner's word: the host does not yet run remote players from their inputs (no prediction or
+                  correction yet), the inputs arrive and are acknowledged ready for that.
+     transports   Loopback: the worker echoes you back to yourself as a second player (with the latency, jitter and loss settings), to test with one page.
+                  Tab to tab: BroadcastChannel; two tabs or windows of the same page in the same browser see each other. A tab in the background is not
+                  drawn by the browser, so its player stands still for the others until it is shown again.
+                  WebSocket: `net url ws://host:port/path` then host or join; it needs a relay that passes each binary message to the room's other clients.
+                  Written, not yet run against a server.
+   Commands: net host [room] · net join [room] · net leave · net stats · net url <address> · net room <name>      GE.net('host'), GE.net('stats')
+   Report line: ping, jitter, loss, bytes a second, snapshots a second. Loopback also measures how far the echoed player is from where you were at that moment.
+   Cost when on: a few small messages a tick to the worker, one draw call per remote player per pass. WebGL engine only (the WebGPU engine does not draw them yet).
+   ===================================================================== */
+const PE_NET_TR=['Loopback (echo of yourself)','Tab to tab (same browser)','WebSocket (net url ...)'];
+GameEngine.schema.Network={
+  netMode:{v:'Off',options:['Off','Host','Join'],label:'Network'},
+  netTransport:{v:PE_NET_TR[0],options:PE_NET_TR,label:'Transport'},
+  netSnapHz:[20,5,60,1,'Snapshots sent a second'],
+  netDelay:[100,0,500,10,'Interpolation delay (ms): remote players are shown this far in the past'],
+  netInterp:{v:'Straight',options:['Straight','Curve through the velocities (Hermite)'],label:'Between two snapshots'},
+  netExtrap:[250,0,1000,10,'Carry on along the velocity when snapshots are late, at most (ms)'],
+  netDelta:{v:true,label:'Send only what changed since the last acknowledged snapshot'},
+  netAvatars:{v:true,label:'Draw remote players'},
+  netLag:[0,0,500,5,'Test line: added latency each way (ms)'],
+  netJitter:[0,0,200,5,'Test line: jitter (ms)'],
+  netLoss:[0,0,50,1,'Test line: loss (%)'],
+  _note:'Off: nothing runs. Host or Join starts the network worker. Loopback echoes you back as a second player; Tab to tab links tabs of this page. Commands: net host|join|leave|stats.'
+};
+const PE_NET_VS=`#version 300 es
+  precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; uniform mat4 uVP, uM; ${GE_BEND} out vec3 vP,vN;
+  void main(){ vP=(uM*vec4(aP,1.)).xyz; vN=mat3(uM)*aN; gl_Position=uVP*vec4(geBend(vP),1.); }`;
+class NetSystem extends PESystem { static key='net'; static needs=['simstep','entityMgr','commands']; static programs=['netAv','netAvD'];
+  constructor(){ super('net',{label:'Network: worker, snapshots, remote players',file:'net/pe_net.js, net/pe_net_worker.js',groups:['Network']});
+    this.w=null; this.broken=''; this.sig=''; this.cfgSig=''; this.room='predator'; this.url=''; this.id=0; this.st=null; this.state='off'; this.why=''; this.remote=new Map(); this.asked=0; this.answered=0; this.mesh=null; this.M=new Float32Array(16); this.P=null;
+    this.truth=[]; this.err={n:0,sum:0,max:0,list:[],interp:0,extrap:0,hold:0}; this.posted=0; this.echo=0; }
+  isOn(P){ return P.netMode!=='Off'&&P.netMode!==undefined; }
+  init(R){ this.R=R; const G=this.G=R.engine, self=this;
+    Predator.step('net','network: start and stop, ask the worker where the remote players are',function(dt,t,P){ self.frame(this,P); },117);
+    /* remote players are drawn with the other objects, in the main pass and the shadow passes */
+    const od=G.objDraw; G.objDraw=function(depth,U,pl){ od.call(this,depth,U,pl); if(self.remote.size) self.draw(depth,U); };
+    R.commands.on('net',(what,arg)=>this.cmd(what,arg),'net host [room] | join [room] | leave | stats | url <ws://...> | room <name>: networking (settings group Network)');
+    if(typeof GE!=='undefined') GE.net=(what,arg)=>this.cmd(what,arg); }
+  cmd(what,arg){ const P=this.P; what=String(what||'stats'); if(!P) return {refused:'the engine has not drawn a frame yet'};
+    if(what==='host'||what==='join'){ if(arg) this.room=String(arg); P.netMode=what==='host'?'Host':'Join'; this.frame(this.G,P); return {net:P.netMode,transport:P.netTransport,room:this.room,id:this.id,state:this.state,why:this.why||undefined}; }
+    if(what==='leave'){ P.netMode='Off'; this.frame(this.G,P); return {net:'Off'}; }
+    if(what==='url'){ this.url=String(arg||''); return {url:this.url}; }
+    if(what==='room'){ this.room=String(arg||'predator'); return {room:this.room}; }
+    return this.report(); }
+  ok(){ return typeof Worker!=='undefined'&&!this.broken; }
+  worker(){ if(this.w||!this.ok()) return this.w; try{ const url=URL.createObjectURL(new Blob(['('+peNetWorkerMain.toString()+')();'],{type:'text/javascript'})); const w=new Worker(url); w.onmessage=e=>this.back(e.data); w.onerror=e=>{ this.broken='network worker error: '+(e.message||'?'); this.state='failed'; this.why=this.broken; }; this.w=w; }catch(e){ this.broken=String(e&&e.message||e); } return this.w; }
+  /* once a frame: follow the settings, ask for the remote players */
+  frame(host,P){ this.P=P; const want=P.netMode==='Host'||P.netMode==='Join', kind=['loop','bc','ws'][Math.max(0,PE_NET_TR.indexOf(P.netTransport))], sig=want?[P.netMode,kind,this.room,this.url].join('|'):'';
+    if(sig!==this.sig){ this.sig=sig; this.clear(); if(this.offTick){ this.offTick(); this.offTick=null; } if(want) this.offTick=this.R.simstep.onTick((tick,h,fr,P2,host2)=>{ if(this.state==='on') this.tick(tick,fr,P2,host2); });   /* the tick listener only while the network is on */ if(this.w&&!want){ this.w.postMessage({close:1}); this.state='off'; this.why=''; }
+      if(want){ const w=this.worker(); if(!w){ this.state='failed'; this.why=this.broken||'no workers here'; } else { this.id=this.id||((Math.random()*4294967295)>>>0)||1; this.cfgSig=''; this.config(P); this.st=null; this.state='opening'; this.why=''; w.postMessage({open:{role:P.netMode==='Host'?'host':'join',kind,room:this.room,url:this.url,id:this.id}}); } } }
+    if(!want||!this.w||this.state==='failed') return; this.config(P);
+    if(this.state==='on'&&this.asked-this.answered<3){ this.asked++; this.w.postMessage({sample:1}); } }
+  config(P){ const c={snapHz:P.netSnapHz||20,delay:P.netDelay??100,extrap:P.netExtrap??250,lag:P.netLag||0,jitter:P.netJitter||0,loss:P.netLoss||0,delta:P.netDelta!==false,hermite:P.netInterp!=='Straight'&&P.netInterp!==undefined}, s=JSON.stringify(c); if(s!==this.cfgSig&&this.w){ this.cfgSig=s; this.w.postMessage({cfg:c}); } }
+  /* a simulation tick: the player's true state to the worker */
+  tick(tick,fr,P,host){ if(!this.w) return; const Y=host.ply, S=this.R.simstep, t=performance.timeOrigin+performance.now()-(S.behind||0)*1000; let p, v, yaw=0, pit=0, f=0;
+    if(Y&&Y.on){ p=[Y.pos[0],Y.pos[1],Y.pos[2]]; v=[Y.vel[0],Y.vel[1],Y.vel[2]]; yaw=Y.yaw; pit=Y.fp?Y.fpPitch:Y.pitch; f=1|(Y.ms&&Y.ms.grounded?2:0)|(Y.swim?4:0)|((fr.b&1)?8:0)|((fr.b&2)?16:0)|((fr.b&4)?32:0)|(Y.fp?64:0); }
+    else { const e=host.eye||[0,0,0]; p=[e[0],e[1],e[2]]; v=[0,0,0]; }
+    this.w.postMessage({tick:{t,n:tick,p,v,yaw,pit,f,i:[fr.x,fr.z,fr.b]}}); this.posted++;
+    if(this.sig.indexOf('|loop|')>0){ const T=this.truth; T.push(t,p[0],p[1],p[2]); if(T.length>4*600) T.splice(0,4*100); } }
+  back(m){ if(m.sample){ this.answered=this.asked; this.apply(m.sample); }
+    else if(m.stats) this.st=m.stats;
+    else if(m.ev){ if(m.ev==='open'){ this.state='on'; this.why=''; } else if(m.ev==='error'){ this.state=this.state==='opening'?'opening':this.state; this.why=m.why; } else if(m.ev==='closed'){ if(this.sig){ this.state='closed'; this.why=m.why; } }
+      if(this.R.events&&(m.ev==='peer'||m.ev==='bye')) this.R.events.emit(m.ev==='peer'?'net.peer':'net.bye',{id:m.id,peers:m.peers}); } }
+  /* where the remote players are: entities made, moved and removed */
+  apply(list){ const E=this.R.entityMgr, seen=new Set();
+    for(const s of list){ seen.add(s.id); let a=this.remote.get(s.id);
+      if(!a){ a={id:s.id,p:s.p.slice(),yaw:s.yaw,pit:s.pit,f:s.f,mode:s.mode,rt:s.rt,col:this.colour(s.id),ent:null}; this.remote.set(s.id,a);
+        a.ent=E.add('remote player',{pos:a.p,r:1,static:false,collide:false,castShadow:true,comps:{model:'avatar capsule',net:'snapshot buffer'},data:{net:s.id},update:(dt,e)=>{ e.pos[0]=a.p[0]; e.pos[1]=a.p[1]; e.pos[2]=a.p[2]; }}); }
+      a.p[0]=s.p[0]; a.p[1]=s.p[1]; a.p[2]=s.p[2]; a.yaw=s.yaw; a.pit=s.pit; a.f=s.f; a.mode=s.mode; a.rt=s.rt; a.ahead=s.ahead; a.input=s.input; a.age=performance.timeOrigin+performance.now()-s.rt;
+      if(this.truth.length) this.measure(s); }
+    for(const [id,a] of this.remote) if(!seen.has(id)){ if(a.ent) E.remove(a.ent.id); this.remote.delete(id); } }
+  clear(){ const E=this.R.entityMgr; for(const a of this.remote.values()) if(a.ent) E.remove(a.ent.id); this.remote.clear(); this.truth.length=0; this.err={n:0,sum:0,max:0,list:[],interp:0,extrap:0,hold:0}; this.asked=this.answered=0; }
+  /* loopback: how far the echoed player is from where the player really was at the moment it is shown for */
+  measure(s){ const T=this.truth, n=T.length/4, E=this.err; if(n<2) return; if(s.mode===2){ E.hold++; return; } let i=n-1; while(i>0&&T[i*4]>s.rt) i--; if(T[i*4]>s.rt||i>=n-1) return;
+    const a=i*4, b=a+4, u=clamp((s.rt-T[a])/Math.max(1e-6,T[b]-T[a]),0,1), x=T[a+1]+(T[b+1]-T[a+1])*u, y=T[a+2]+(T[b+2]-T[a+2])*u, z=T[a+3]+(T[b+3]-T[a+3])*u, d=Math.hypot(s.p[0]-x,s.p[1]-y,s.p[2]-z);
+    E.n++; E.sum+=d; if(d>E.max) E.max=d; E.list.push(d); if(E.list.length>1200) E.list.shift(); if(s.mode===1) E.extrap++; else E.interp++; }
+  errors(){ const E=this.err, L=E.list.slice().sort((a,b)=>a-b), q=f=>L.length?+L[Math.min(L.length-1,Math.floor(L.length*f))].toFixed(4):null;
+    return {samples:E.n,mean:E.n?+(E.sum/E.n).toFixed(4):null,median:q(.5),p95:q(.95),max:+E.max.toFixed(4),between:E.interp,carriedOn:E.extrap,waiting:E.hold}; }
+  colour(id){ const h=((id>>>0)*2654435761>>>0)/4294967296, k=x=>{ const t=((h+x)%1)*6; return clamp(Math.abs(t-3)-1,0,1)*.75+.12; }; return [k(0),k(1/3),k(2/3)]; }
+  /* ---------- drawing: a capsule with a visor per remote player ---------- */
+  build(){ const R=.34, H=.48, seg=16, rings=6, P=[], N=[], I=[];   /* the player's pill: radius .34, half length .48 */
+    for(let j=0;j<=rings*2+1;j++){ const top=j>rings, k=top?j-1:j, a=-Math.PI/2+Math.PI*k/(rings*2), cy=top?H:-H, sy=Math.sin(a), cr=Math.cos(a); for(let i=0;i<=seg;i++){ const b=i/seg*6.2831853, x=Math.cos(b)*cr, z=Math.sin(b)*cr; P.push(x*R,cy+sy*R,z*R); N.push(x,sy,z); } }
+    const row=seg+1; for(let j=0;j<rings*2+1;j++) for(let i=0;i<seg;i++){ const a=j*row+i, b=a+row; I.push(a,b,a+1,a+1,b,b+1); } const nCap=I.length;
+    const bx=(cx,cy,cz,hx,hy,hz)=>{ const F=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]; for(const n of F){ const o=P.length/3, u=[n[1],n[2],n[0]], v=[n[2],n[0],n[1]]; for(const [su,sv] of [[-1,-1],[1,-1],[1,1],[-1,1]]){ P.push(cx+(n[0]+u[0]*su+v[0]*sv)*hx,cy+(n[1]+u[1]*su+v[1]*sv)*hy,cz+(n[2]+u[2]*su+v[2]*sv)*hz); N.push(n[0],n[1],n[2]); } I.push(o,o+1,o+2,o,o+2,o+3); } };
+    bx(0,.22,-(R-.02),.2,.08,.05);   /* the visor, on the side the player faces */
+    const vao=gl.createVertexArray(); gl.bindVertexArray(vao); const mk=(loc,A)=>{ const b=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,b); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(A),gl.STATIC_DRAW); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,3,gl.FLOAT,false,0,0); return b; };
+    const bufs=[mk(0,P),mk(1,N)], ib=gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(I),gl.STATIC_DRAW); gl.bindVertexArray(quadVAO);
+    return this.mesh={vao,bufs:[...bufs,ib],nCap,nAll:I.length}; }
+  disposeGL(){ const m=this.mesh; if(m){ gl.deleteVertexArray(m.vao); for(const b of m.bufs) gl.deleteBuffer(b); this.mesh=null; } }
+  draw(depth,U){ const P=this.P; if(!P||P.netAvatars===false||!this.remote.size) return; const G=this.G, m=this.mesh||this.build();
+    const pr=depth?(G.p.netAvD||(G.p.netAvD=geProgram(GE_HEAD+`out vec4 o; void main(){ o=vec4(0.); }`,PE_NET_VS))):(G.p.netAv||(G.p.netAv=geProgram(GE_HEAD+`in vec3 vP,vN; layout(location=0) out vec4 o0; uniform vec4 uTint; ${GE_COMMON} ${GE_CEL}
+        void main(){ vec3 n=normalize(vN), alb=uTint.rgb; float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist, H=normalize(uSunL-V); int ci; float sh=geShadow(vP,n,ci), nl=max(dot(n,uSunL),0.), sp=pow(max(dot(n,H),0.),48.)*.25*uTint.a;
+          vec3 c=alb*(uSunC*nl*sh+geSpot(vP,n)+mix(uAmbG,uAmbS,n.y*.5+.5))+uSunC*sp*nl*sh; geGB(n,alb);
+          if(uAnime>0.){ vec3 W=geCelWhite(uSunC,uAmbS,uSunL); c=mix(c,geCelBands(c,max(W.r,max(W.g,W.b)),5.),uAnime); }
+          o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`,PE_NET_VS)));
+    geUse(pr,{...U}); const M=this.M, uM=pr.u.uM, uT=pr.u.uTint; gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); gl.bindVertexArray(m.vao);
+    for(const a of this.remote.values()){ const c=Math.cos(a.yaw), s=Math.sin(a.yaw), on=a.f&1, k=on?1:.6;   /* out of player mode: a smaller, grey marker where the camera is */
+      M[0]=c*k; M[1]=0; M[2]=-s*k; M[3]=0; M[4]=0; M[5]=k; M[6]=0; M[7]=0; M[8]=s*k; M[9]=0; M[10]=c*k; M[11]=0; M[12]=a.p[0]; M[13]=a.p[1]; M[14]=a.p[2]; M[15]=1; gl.uniformMatrix4fv(uM,false,M);
+      if(depth){ gl.drawElements(gl.TRIANGLES,m.nAll,gl.UNSIGNED_SHORT,0); continue; }
+      const col=on?a.col:[.45,.47,.5]; gl.uniform4f(uT,col[0],col[1],col[2],1); gl.drawElements(gl.TRIANGLES,m.nCap,gl.UNSIGNED_SHORT,0);
+      gl.uniform4f(uT,.05,.06,.08,3); gl.drawElements(gl.TRIANGLES,m.nAll-m.nCap,gl.UNSIGNED_SHORT,m.nCap*2); }
+    gl.bindVertexArray(quadVAO); }
+  report(){ const s=this.st||{}, P=this.P||{}; return {mode:P.netMode||'Off',state:this.state,why:this.why||s.why||undefined,transport:P.netTransport,room:this.room,url:this.url||undefined,id:this.id||undefined,worker:!!this.w,
+      remotePlayers:[...this.remote.values()].map(a=>({id:a.id,pos:a.p.map(v=>+v.toFixed(3)),yaw:+a.yaw.toFixed(3),flags:a.f,from:['between snapshots','carried on along the velocity','waiting for the buffer'][a.mode],snapshotsAhead:a.ahead,shownMsBack:Math.round(a.age||0),entity:a.ent?a.ent.id:null}))   /* shownMsBack: true between pages of one machine (it compares their clocks) */,
+      ticksPosted:this.posted,asked:this.asked,stats:this.st,echoError:this.truth.length?this.errors():undefined}; }
+  line(){ const P=this.P||{}, s=this.st; if(!P.netMode||P.netMode==='Off') return 'network: off (settings group Network, or net host | join)';
+    if(this.state!=='on'||!s) return `network: ${P.netMode.toLowerCase()} · ${P.netTransport} · ${this.state}${this.why?' ('+this.why+')':''}`;
+    const kb=v=>v>=1000?(v/1000).toFixed(1)+' kB/s':v+' B/s', e=this.truth.length?this.errors():null;
+    return `network: ${P.netMode.toLowerCase()} · ${P.netTransport} · room ${this.room} · ${s.peers.length} peer${s.peers.length===1?'':'s'}, ${this.remote.size} remote player${this.remote.size===1?'':'s'}${s.hostSeen?'':' · NO HOST SEEN'} · ping ${s.ping==null?'?':s.ping+' ms'} (jitter ${s.jitter} ms) · loss ${s.loss}% · out ${kb(s.outBps)}, in ${kb(s.inBps)} · snapshots ${s.snapOut}/s out, ${s.snapIn}/s in (deltas ${Math.round(s.deltaSaved*100)}% smaller, ${s.whole} whole) · inputs ${s.inputsSent} sent, ${s.inputsAcked} acknowledged · shown ${s.delay} ms back, buffer ${s.bufferDepth}`
+      +(e&&e.samples?` · echo off by ${e.mean} m on average (95%: ${e.p95}, most ${e.max})`:'')+(s.bad||s.otherVersion?` · ${s.bad} bad, ${s.otherVersion} other-version messages`:''); }
 }
 
 /* =====================================================================
@@ -13983,23 +14529,27 @@ class SoundSystem extends PESystem { static key='sound'; static needs=['events',
     const AC=typeof window!=='undefined'&&(window.AudioContext||window.webkitAudioContext); if(!AC){ this.err='no Web Audio here'; return false; }
     try{ const c=this.ctx=new AC(); const m=this.node.master=c.createGain(), an=this.node.an=c.createAnalyser(); an.fftSize=1024; m.connect(an); an.connect(c.destination);
       for(const b of Object.keys(this.buses)) if(b!=='master'){ const g=this.node[b]=c.createGain(); g.gain.value=this.buses[b]; g.connect(m); }
-      const t0=performance.now(); this.buf=SND_LIB.build(c); this.buildMs=Math.round(performance.now()-t0);
+      if(this.wk&&this.wk.attach(this,c)){ this.built=false; this.buildMs=0; } else this.need();   /* the worklet engine (sound/pe_sound_worklet.js) makes the sounds itself: no bank is built until the old path is needed */
       for(const [n,b] of this.banks) if(b.src&&!this.buf[n]) fetch(b.src).then(r=>r.arrayBuffer()).then(a=>c.decodeAudioData(a)).then(d=>{ this.buf[n]={buf:d,loop:false}; }).catch(e=>{ b.err=String(e); });
       if(c.state!=='running') c.resume().catch(()=>{}); return true; }catch(e){ this.err=String(e&&e.message||e); this.ctx=null; return false; } }
+  /* the bank, built the first time the main-thread path needs it */
+  need(){ if(this.built||!this.ctx) return; const t0=performance.now(); this.buf=Object.assign(SND_LIB.build(this.ctx),this.buf); this.built=true; this.buildMs=Math.round(performance.now()-t0); }
   pause(on){ if(!this.ctx) return; this.paused=on; if(on) this.ctx.suspend().catch(()=>{}); else this.ctx.resume().catch(()=>{}); }
   bank(name,src){ this.banks.set(name,{src,plays:0}); return name; }
   bus(name,gain){ if(gain!=null){ this.buses[name]=gain; const n=name==='master'?this.node.master:this.node[name]; if(n) n.gain.value=gain; } return this.buses[name]; }
   listener(pos,forward,up){ const E=this.ears; if(pos) E.pos=pos; if(forward) E.forward=forward; if(up) E.up=up; const f=E.forward,u=E.up; E.right=V3n([f[1]*u[2]-f[2]*u[1],f[2]*u[0]-f[0]*u[2],f[0]*u[1]-f[1]*u[0]]); }
-  play(name,o={}){ this.asked++; const b=this.banks.get(name); if(b) b.plays++; const id=this.nextId++, c=this.ctx, B=this.buf[name];
-    if(!c||!B||this.paused||c.state!=='running') return o.loop?this.v.set(id,{id,name,o,dead:true})&&id:id;   /* no sound yet: a loop is kept and made when the mixer runs */
+  play(name,o={}){ this.asked++; const b=this.banks.get(name); if(b) b.plays++; const id=this.nextId++, c=this.ctx, run=c&&!this.paused&&(c.state==='running'||this.offline), wk=this.wk&&this.wk.takes(name,o);
+    if(run&&wk) return this.wk.play(this,id,name,o);   /* the audio-thread engine takes it (sound/pe_sound_worklet.js) */
+    if(c&&!wk&&!this.built&&!this.buf[name]&&SND_LIB[name]) this.need(); const B=this.buf[name];
+    if(!c||!B||!run) return o.loop?this.v.set(id,{id,name,o,dead:true})&&id:id;   /* no sound yet: a loop is kept and made when the mixer runs */
     if(this.v.size>=GE_SND_MAX&&!o.loop){ let worst=null; for(const x of this.v.values()) if(!x.loop&&(!worst||x.t0<worst.t0)) worst=x; if(worst) this.stop(worst.id); else return id; }
     const s=c.createBufferSource(); s.buffer=B.buf; s.loop=!!(o.loop||B.loop&&o.loop!==false); const f=c.createBiquadFilter(); f.type='lowpass'; f.frequency.value=20000; const g=c.createGain(); g.gain.value=0;
     const h3=this.hrtf&&o.at&&!o.global, pn=h3?Object.assign(c.createPanner(),{panningModel:'HRTF',distanceModel:'linear',rolloffFactor:0,refDistance:1,maxDistance:1e7}):c.createStereoPanner?c.createStereoPanner():null; s.connect(f); f.connect(g); if(pn){ g.connect(pn); pn.connect(this.node[o.bus||'effects']||this.node.effects); } else g.connect(this.node[o.bus||'effects']||this.node.effects);
     const V={id,name,src:s,f,g,pn,h3,loop:s.loop,p:o.at?o.at.slice():null,vel:o.vel||[0,0,0],r:o.r||40,gain:o.gain??1,rate:o.rate??1,global:!!o.global||!o.at,bus:o.bus||'effects',occ:0,soft:0,occT:0,t0:c.currentTime,o,att:0};
     s.playbackRate.value=V.rate; this.mix(V,0,true); s.start(c.currentTime+(o.delay||0)); s.onended=()=>{ if(!V.loop) this.drop(V); }; this.v.set(id,V); return id; }
   set(id,o){ const V=this.v.get(id); if(!V) return false; if(o.at) V.p=o.at.slice(); if(o.vel) V.vel=o.vel; if(o.gain!=null) V.gain=o.gain; if(o.rate!=null) V.rate=o.rate; return true; }
-  stop(id){ const V=this.v.get(id); if(!V) return false; if(V.src) try{ V.src.stop(); }catch(e){ } this.drop(V); return true; }
-  drop(V){ this.v.delete(V.id); try{ V.src&&V.src.disconnect(); V.f&&V.f.disconnect(); V.g&&V.g.disconnect(); V.pn&&V.pn.disconnect(); }catch(e){ } }
+  stop(id){ const V=this.v.get(id); if(!V) return false; if(V.wk) V.wk.stop(V); if(V.src) try{ V.src.stop(); }catch(e){ } this.drop(V); return true; }
+  drop(V){ this.v.delete(V.id); if(V.wk) V.wk.release(V); try{ V.src&&V.src.disconnect(); V.f&&V.f.disconnect(); V.g&&V.g.disconnect(); V.pn&&V.pn.disconnect(); }catch(e){ } }
   /* one ray from the ears to the sound: the ground (eight height samples along the line) and walls (the spatial index's objects) muffle hard; trunks and bushes a little */
   occlude(V,P){ const G=this.R.engine, e=this.ears.pos, p=V.p; let hard=0, soft=0;
     if(G.hAt) for(let i=1;i<8;i++){ const k=i/8, x=e[0]+(p[0]-e[0])*k, y=e[1]+(p[1]-e[1])*k, z=e[2]+(p[2]-e[2])*k; if(this.R.terrain.heightAt(x,z)>y+.4){ hard=1; break; } }
@@ -14008,11 +14558,11 @@ class SoundSystem extends PESystem { static key='sound'; static needs=['events',
     V.occ=hard; V.soft=soft; }
   mix(V,dt,now){ const c=this.ctx, E=this.ears, T=c.currentTime, tc=now?0:.06; let gain=V.gain, pan=0, rate=V.rate, cut=20000; const P=this.P||{};
     if(!V.global&&V.p){ const dx=V.p[0]-E.pos[0], dy=V.p[1]-E.pos[1], dz=V.p[2]-E.pos[2], d=Math.hypot(dx,dy,dz);
-      if(d>V.r){ V.att=0; V.gainNow=0; V.g.gain.setTargetAtTime(0,T,tc+.01); return; }   /* past its radius: silent, nothing else worked out */
+      if(d>V.r){ V.att=0; V.gainNow=0; if(V.wk) V.wk.param(V,0,0,V.rate,20000,tc); else V.g.gain.setTargetAtTime(0,T,tc+.01); return; }   /* past its radius: silent, nothing else worked out */
       const a=1-d/V.r; gain*=a*a; V.att=a*a; const inv=1/Math.max(d,1e-3), ux=dx*inv, uy=dy*inv, uz=dz*inv; pan=(ux*E.right[0]+uy*E.right[1]+uz*E.right[2])*Math.min(1,d/2);
       if(P.soundDoppler!==false){ const vs=-(V.vel[0]*ux+V.vel[1]*uy+V.vel[2]*uz), vl=E.vel[0]*ux+E.vel[1]*uy+E.vel[2]*uz; rate*=Math.max(.5,Math.min(2,(343+vl)/Math.max(50,343-vs))); }
       if(P.soundOcclusion!==false&&!V.o.noOcc){ V.occT-=dt; if(V.occT<=0){ V.occT=.2; this.occlude(V,P); } gain*=1-.55*V.occ; cut=(18000-17200*V.occ)*(1-V.soft*.7); } }
-    V.g.gain.setTargetAtTime(gain,T,tc+.01); if(V.pn){ if(V.h3){ if(V.p){ V.pn.positionX.setTargetAtTime(V.p[0],T,tc+.01); V.pn.positionY.setTargetAtTime(V.p[1],T,tc+.01); V.pn.positionZ.setTargetAtTime(V.p[2],T,tc+.01); } } else V.pn.pan.setTargetAtTime(Math.max(-1,Math.min(1,pan)),T,tc+.01); } V.src.playbackRate.setTargetAtTime(rate,T,tc+.01); V.f.frequency.setTargetAtTime(cut,T,tc+.02); V.rateNow=rate; V.panNow=pan; V.gainNow=gain; }
+    if(V.wk) V.wk.param(V,gain,pan,rate,cut,tc); else{ V.g.gain.setTargetAtTime(gain,T,tc+.01); V.src.playbackRate.setTargetAtTime(rate,T,tc+.01); V.f.frequency.setTargetAtTime(cut,T,tc+.02); } if(V.pn){ if(V.h3){ if(V.p){ V.pn.positionX.setTargetAtTime(V.p[0],T,tc+.01); V.pn.positionY.setTargetAtTime(V.p[1],T,tc+.01); V.pn.positionZ.setTargetAtTime(V.p[2],T,tc+.01); } } else V.pn.pan.setTargetAtTime(Math.max(-1,Math.min(1,pan)),T,tc+.01); } V.rateNow=rate; V.panNow=pan; V.gainNow=gain; }
   frame(G,P,dt){ this.P=P; this.t+=dt; const c=this.ctx; if(!c) return; if(P.sound===false){ if(c.state==='running') this.pause(true); return; } if(this.paused) this.pause(false);
     this.node.master.gain.value=(P.soundVol??.8); if(this.node.ambience) this.node.ambience.gain.value=(P.soundAmb??1);
     const eye=G.eye||[0,0,0], cam=G.cam||{}; const vel=this.lastEye&&dt>0?[0,1,2].map(i=>(eye[i]-this.lastEye[i])/dt):[0,0,0]; this.lastEye=eye.slice(); this.ears.vel=vel.map(v=>Math.max(-200,Math.min(200,v)));
@@ -14022,13 +14572,13 @@ class SoundSystem extends PESystem { static key='sound'; static needs=['events',
       Ls.forwardX.setTargetAtTime(E.forward[0],T,.02); Ls.forwardY.setTargetAtTime(E.forward[1],T,.02); Ls.forwardZ.setTargetAtTime(E.forward[2],T,.02); Ls.upX.setTargetAtTime(E.up[0],T,.02); Ls.upY.setTargetAtTime(E.up[1],T,.02); Ls.upZ.setTargetAtTime(E.up[2],T,.02); }
     for(const V of [...this.v.values()]){ if(V.dead){ if(c.state==='running'){ this.v.delete(V.id); const id2=this.play(V.name,V.o); const N=this.v.get(id2); if(N){ this.v.delete(id2); N.id=V.id; this.v.set(V.id,N); } } continue; } this.mix(V,dt,false); } }
   levels(){ let rms=-120; const an=this.node.an; if(an){ const d=new Float32Array(an.fftSize); an.getFloatTimeDomainData(d); let s=0; for(const x of d) s+=x*x; rms=+(10*Math.log10(s/d.length+1e-12)).toFixed(1); }
-    const r=v=>+(+v||0).toFixed(2); return {state:this.ctx?this.ctx.state:'not started (needs a tap or key)',masterDb:rms,voices:[...this.v.values()].map(V=>({name:V.name,hrtf:!!V.h3,at:V.p?V.p.map(Math.round):'global',r:V.r,gain:r(V.gainNow),pan:r(V.panNow),rate:r(V.rateNow),muffled:r(V.occ),softened:r(V.soft),dead:!!V.dead}))}; }
+    const r=v=>+(+v||0).toFixed(2); return {state:this.ctx?this.ctx.state:'not started (needs a tap or key)',masterDb:rms,voices:[...this.v.values()].map(V=>({name:V.name,hrtf:!!V.h3,engine:V.dead?undefined:V.wk?'worklet':'main',at:V.p?V.p.map(Math.round):'global',r:V.r,gain:r(V.gainNow),pan:r(V.panNow),rate:r(V.rateNow),muffled:r(V.occ),softened:r(V.soft),dead:!!V.dead}))}; }
   record(sec=3){ const c=this.ctx, cv=typeof canvas!=='undefined'?canvas:document.querySelector('canvas'); if(!cv||!cv.captureStream||typeof MediaRecorder==='undefined') return Promise.resolve({error:'recording is not available here'});
     const vs=cv.captureStream(30), tracks=[...vs.getVideoTracks()]; if(c){ const d=this.node.rec||(this.node.rec=c.createMediaStreamDestination()); this.node.master.connect(d); tracks.push(...d.stream.getAudioTracks()); }
     const ms=new MediaStream(tracks), type=['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'].find(t=>MediaRecorder.isTypeSupported(t))||'', rec=new MediaRecorder(ms,type?{mimeType:type}:{}), parts=[];
     return new Promise(res=>{ rec.ondataavailable=e=>{ if(e.data&&e.data.size) parts.push(e.data); }; rec.onstop=()=>{ const b=new Blob(parts,{type:type||'video/webm'}); res({url:URL.createObjectURL(b),bytes:b.size,type:b.type,audio:!!c,seconds:sec}); };
       rec.start(250); setTimeout(()=>rec.stop(),sec*1000); }); }
-  report(){ return {state:this.ctx?this.ctx.state:'not started',buildMs:this.buildMs,asked:this.asked,playing:this.v.size,sounds:Object.keys(this.buf).length||Object.keys(SND_LIB).filter(k=>SND_LIB[k]&&SND_LIB[k].make).length,banks:[...this.banks].map(([n,b])=>({name:n,src:b.src,plays:b.plays})),buses:{...this.buses},error:this.err||undefined}; }
+  report(){ return {engine:this.wk&&this.wk.inUse?this.wk.inUse():'main',state:this.ctx?this.ctx.state:'not started',buildMs:this.buildMs,asked:this.asked,playing:this.v.size,sounds:Object.keys(this.buf).length||Object.keys(SND_LIB).filter(k=>SND_LIB[k]&&SND_LIB[k].make).length,banks:[...this.banks].map(([n,b])=>({name:n,src:b.src,plays:b.plays})),buses:{...this.buses},error:this.err||undefined}; }
 }
 function V3n(a){ const l=Math.hypot(a[0],a[1],a[2])||1; return [a[0]/l,a[1]/l,a[2]/l]; }
 
@@ -15057,6 +15607,268 @@ class StepSoundSystem extends PESystem { static key='steps'; static needs=['soun
 GameEngine.schema.Footsteps={ stepSound:{v:'By material',options:['By material','By ground name (old)','Off'],label:'Footsteps: sound by material (12 kinds), by ground name (the old 5), or off'},
   impactSound:{v:'By material',options:['By material','Thump or knock (old)'],label:'Impacts: a material layer over the thump, or the old thump/knock'}, stepVol:[1,0,2,.05,'Footsteps: loudness (\u00d7)'],
   _note:'Footsteps and impacts pick their sound from the material id under the foot (dirt, grass, sand, pavement, snow, mud, water, rock, gravel, wood, ice, metal) or the object stood on. Command: steps.' };
+
+/* =====================================================================
+   Predator Engine · sound · the synth that runs on the audio thread (sound/pe_sound_synth.js): peSynthCore, peSynthProc, PE_SYNTH, PESNDW_SRC. v186.
+   The same sounds as the bank (sound/pe_sound_bank.js, SND_LIB, and the step sounds of sound/pe_steps.js), but made sample by sample while they play
+   instead of filled into buffers first. Two functions, written as plain code so they can be checked like any other, and shipped to the audio thread as text:
+     peSynthCore()   the synth itself, nothing but arithmetic (no Web Audio in it, so it also runs here and in a test):
+                       PATCH     one line per sound: [kind, seconds, loops, peak, level, numbers]. The kinds: nb = a noise burst (band of noise, an attack and
+                                 a decay, optional grit, optional tones: every footstep and the splash), thump, shot, knock, bell, thunder, chirp, and the beds
+                                 wind, surf, rain, engine, jet, crackle, hum. 'level' is what the bank's "make the loudest sample = peak" comes to, measured once
+                                 (PE_SYNTH.calib; tools: GE.soundCalib()) since a sound that is still being made has no loudest sample yet.
+                       make(sampleRate, maxVoices, sends) -> a mixer with a fixed pool of voices (nothing is allocated while it runs):
+                         start(id,name,time,gain,pan,rate0,rate,cut,loop,send,frameNow)   a voice; time is audio time in seconds: it starts on that exact sample
+                         param(id,gain,pan,rate,cut,tc)   new targets; the voice glides to them (the same time constants as the main-thread mixer)
+                         stop(id,time,frameNow)           a 4 ms fade, then the voice is free
+                         render(L,R,sends,n,frame0)       n samples of every voice: the sound at its pitch (made at the bank's speed and read at 'rate', as a
+                                                          buffer would be), the muffling low-pass, gain, left-right pan; or straight to a send (3D panning)
+                       Pool full: the oldest one-shot is taken; if all are loops the new one is refused. A sample that is not a number silences the block.
+     peSynthProc(K)  the AudioWorkletProcessor round it ('pe-synth'): messages in (small arrays: play, stop, a block of parameters), counters out twice a
+                     second (voices, started, taken, late, underruns guessed from the clock) with the ids of the one-shots that ended.
+   PESNDW_SRC() is the module text (both functions); sound/pe_sound_worklet.js loads it from a Blob URL and talks to it.
+   ===================================================================== */
+function peSynthCore(){
+  const TAU=Math.PI*2, M=2147483647;
+  const R=v=>(v.seed=(v.seed*16807)%M)/M;            /* the bank's random numbers, one stream per voice */
+  const N1=v=>((v.seed=(v.seed*16807)%M)/M)*2-1;
+  const lpA=(sr,hz)=>1-Math.exp(-TAU*hz/sr), hpA=(sr,hz)=>Math.exp(-TAU*hz/sr);
+  /* each kind: (sample rate, numbers) -> a function that gives the next sample of a voice (v.n = which sample, v.y0.. = filter memory, v.q = spare numbers) */
+  const KIND={
+    nb(sr,p){ const aL=lpA(sr,p.hi), aH=hpA(sr,p.lo), cr=p.cr||0, a=p.a||.004, d=p.d, tn=p.tones||[], x=p.x||'';
+      return v=>{ const t=v.n/sr; let s=N1(v); if(cr) s*=R(v)<cr?2.5:.4; v.y0+=aL*(s-v.y0); v.y1=aH*(v.y1+v.y0-v.y2); v.y2=v.y0; let o=v.y1*Math.min(1,t/a)*Math.exp(-t/d);
+        for(let i=0;i<tn.length;i++){ const q=tn[i]; o+=Math.sin(TAU*(q[0]+(q[1]-q[0])*Math.min(1,t*8))*t)*Math.exp(-t/q[2])*q[3]; }
+        if(x==='water') o+=Math.sin(TAU*(500+900*t)*t)*Math.exp(-t*25)*.4; else if(x==='mud') o+=Math.sin(TAU*(260-500*t)*t)*Math.exp(-Math.pow((t-.12)/.05,2))*.6; return o; }; },
+    thump(sr){ const aL=lpA(sr,900); return v=>{ const t=v.n/sr, s=Math.sin(TAU*(70-40*t)*t)*Math.exp(-t*9)+N1(v)*Math.exp(-t*40)*.5; v.y0+=aL*(s-v.y0); return v.y0; }; },
+    shot(sr){ return v=>{ const t=v.n/sr; return Math.sin(TAU*(1400*Math.exp(-t*14)+120)*t)*Math.exp(-t*12)*.7+N1(v)*Math.exp(-t*60)*.6; }; },
+    knock(sr){ return v=>{ const t=v.n/sr; return Math.sin(TAU*(260-120*t)*t)*Math.exp(-t*28)+N1(v)*Math.exp(-t*90)*.6; }; },
+    bell(sr){ return v=>{ const t=v.n/sr; return (Math.sin(TAU*520*t)+.6*Math.sin(TAU*520*2.76*t)*Math.exp(-t*2)+.4*Math.sin(TAU*520*5.4*t)*Math.exp(-t*4))*Math.exp(-t*1.6); }; },
+    thunder(sr){ const aL=lpA(sr,320); return v=>{ const t=v.n/sr; v.y0=(v.y0+N1(v)*.06)*.996; const s=v.y0*Math.min(1,t/.08)*Math.exp(-t/1.4)*(1+.8*Math.max(0,Math.sin(t*7.3+Math.sin(t*2.1)*3))); v.y1+=aL*(s-v.y1); return v.y1; }; },
+    chirp(sr){ return v=>{ const q=v.q; if(v.n===0) for(let k=0;k<3;k++){ q[k*2]=k*.17+R(v)*.03; q[k*2+1]=2600+R(v)*900; } const t=v.n/sr; let o=0;
+        for(let k=0;k<3;k++){ const tt=t-q[k*2]; if(tt>=0&&tt<.09) o+=Math.sin(TAU*(q[k*2+1]+tt*9000*(k%2?-1:1))*tt)*Math.sin(Math.PI*tt/.09); } return o; }; },
+    wind(sr){ const aL=lpA(sr,700); return v=>{ const t=v.n/sr; v.y0=(v.y0+N1(v)*.06)*.996; const s=v.y0*(.55+.45*Math.sin(t*.9+Math.sin(t*.37)*2)); v.y1+=aL*(s-v.y1); return v.y1; }; },
+    surf(sr){ const aL=lpA(sr,1400), aH=hpA(sr,60); return v=>{ const t=v.n/sr, s=N1(v); v.y0+=aL*(s-v.y0); v.y1=aH*(v.y1+v.y0-v.y2); v.y2=v.y0; const w=(t%4)/4, c=Math.sin(Math.PI*Math.min(1,w*1.4)); return v.y1*(.18+c*c*c*.82); }; },
+    rain(sr){ const aH=hpA(sr,900), aL=lpA(sr,7000); return v=>{ let s=N1(v); if(R(v)<.0015) s+=(R(v)<.5?-1:1)*4; v.y1=aH*(v.y1+s-v.y2); v.y2=s; v.y0+=aL*(v.y1-v.y0); return v.y0; }; },
+    engine(sr){ const aL=lpA(sr,2200), f=55; return v=>{ const t=v.n/sr; let s=0; for(let h=1;h<=9;h++) s+=Math.sin(TAU*f*h*t+h*h*.7)/h*(h%2?1:.6); s+=Math.sin(TAU*f*.5*t)*.5; s=Math.tanh(s*1.4)+N1(v)*.08; v.y0+=aL*(s-v.y0); return v.y0; }; },
+    jet(sr){ const aL=lpA(sr,2600), aH=hpA(sr,180); return v=>{ const t=v.n/sr, s=N1(v); v.y0+=aL*(s-v.y0); v.y1=aH*(v.y1+v.y0-v.y2); v.y2=v.y0; return v.y1*.7+Math.sin(TAU*92*t)*.25+Math.sin(TAU*184*t)*.12; }; },
+    crackle(sr){ const aL=lpA(sr,900), aH=hpA(sr,120), pr=38/sr; return v=>{ const q=v.q; v.y0+=aL*(N1(v)-v.y0); let s=v.y0*.12;
+        if(R(v)<pr){ const j=(q[9]=(q[9]+1)%3)*3; q[j]=.3+R(v)*.9; q[j+1]=(.002+R(v)*.012)*sr; q[j+2]=0; }                       /* a pop begins: how loud, how long */
+        for(let j=0;j<9;j+=3) if(q[j+2]<q[j+1]){ s+=N1(v)*q[j]*Math.exp(-q[j+2]/(q[j+1]*.3)); q[j+2]++; }
+        v.y1=aH*(v.y1+s-v.y2); v.y2=s; return v.y1; }; },
+    hum(sr){ const aL=lpA(sr,3000); return v=>{ const t=v.n/sr, s=Math.sin(TAU*60*t)*.5+Math.sin(TAU*120*t)*.35+Math.sin(TAU*180*t+1)*.2+(Math.sin(TAU*3.1*t)>.96?N1(v)*.8:0)+N1(v)*.05; v.y0+=aL*(s-v.y0); return v.y0; }; } };
+  /* name: [kind, seconds, loops, peak, level, numbers]. Level is measured (calib), see the header. */
+  const PATCH={
+    wind:['wind',6,1,.7,.5557], surf:['surf',8,1,.75,1.215], rain:['rain',4,1,.5,.17], engine:['engine',1,1,.6,.5744], jet:['jet',2,1,.6,.7288],
+    step_grass:['nb',.22,0,.8,.8791,{lo:400,hi:3500,d:.05,cr:.15}], step_sand:['nb',.25,0,.8,1.54,{lo:250,hi:1800,d:.07,cr:.05}], step_hard:['nb',.14,0,.8,1.428,{lo:900,hi:6000,d:.022}],
+    step_snow:['nb',.3,0,.8,.7427,{lo:300,hi:2600,d:.09,cr:.35}], step_water:['nb',.35,0,.8,1.197,{lo:200,hi:1800,a:.01,d:.09,x:'water'}],
+    thump:['thump',.5,0,.9,.8351], splash:['nb',.9,0,.85,1.339,{lo:150,hi:3000,a:.01,d:.22}], shot:['shot',.35,0,.8,.6585], thunder:['thunder',5,0,.95,.6355], chirp:['chirp',.6,0,.5,.5001],
+    crackle:['crackle',4,1,.7,.4811], hum:['hum',2,1,.6,.414], knock:['knock',.25,0,.8,.5506], bell:['bell',2.5,0,.7,.3561],
+    step_dirt:['nb',.2,0,.8,.8955,{lo:180,hi:2200,a:.005,d:.045,cr:.2,tones:[[110,70,.03,.35]]}], step_pavement:['nb',.16,0,.8,1.062,{lo:1200,hi:8000,a:.002,d:.018,tones:[[180,120,.015,.25]]}],
+    step_mud:['nb',.34,0,.8,1.199,{lo:120,hi:1200,a:.012,d:.08,x:'mud'}], step_gravel:['nb',.26,0,.8,.5264,{lo:700,hi:6500,a:.004,d:.07,cr:.45}],
+    step_wood:['nb',.22,0,.8,.6257,{lo:300,hi:3500,a:.002,d:.03,tones:[[190,170,.06,.7],[420,400,.03,.3]]}], step_ice:['nb',.2,0,.75,.5837,{lo:1500,hi:9000,a:.001,d:.02,cr:.1,tones:[[2400,2100,.04,.25]]}],
+    step_metal:['nb',.4,0,.75,.4888,{lo:600,hi:7000,a:.001,d:.015,tones:[[523,523,.25,.6],[1290,1290,.12,.4],[2170,2170,.07,.25]]}] };
+  const blank=()=>({on:false,id:0,fn:null,N:0,k:1,n:0,pos:0,s0:0,s1:0,seed:1,y0:0,y1:0,y2:0,q:new Float64Array(12),primed:false,done:false,startF:0,stopF:-1,born:0,loop:false,send:-1,
+    g:0,gT:0,pan:0,panT:0,gl:.7071,gr:.7071,rate:1,rateT:1,cut:20000,cutT:20000,cutC:0,tc:0,tcK:-1,kg:1,kb:1,kc:1,b0:1,b1:0,b2:0,a1:0,a2:0,z1:0,z2:0});
+  /* the level that makes the loudest sample of a sound = its peak: the average over a few random streams */
+  function calib(sr,name,runs){ const p=PATCH[name], fn=KIND[p[0]](sr,p[5]||{}), N=Math.round(p[1]*sr); let sum=0; runs=runs||8;
+    for(let r=0;r<runs;r++){ const v=blank(); v.seed=1+r*7919; let m=0; for(v.n=0;v.n<N;v.n++){ const a=Math.abs(fn(v)); if(a>m) m=a; } sum+=m; } return p[3]/(sum/runs); }
+  function make(sr,maxV,nSend){ maxV=maxV||32; const gens={}, V=[], FADE=Math.max(1,Math.round(sr*.004)); let seed=4711, nOn=0;
+    for(let i=0;i<maxV;i++) V.push(blank());
+    const st={on:0,peak:0,cap:maxV,started:0,stolen:0,refused:0,late:0,lateMs:0,nan:0,clip:0,ended:[]};
+    const patch=n=>{ let g=gens[n]; if(g===undefined){ const p=PATCH[n]; g=gens[n]=p&&KIND[p[0]]?{fn:KIND[p[0]](sr,p[5]||{}),N:Math.round(p[1]*sr),loop:!!p[2],k:p[4]||1}:null; } return g; };
+    const find=id=>{ for(let i=0;i<maxV;i++) if(V[i].on&&V[i].id===id) return V[i]; return null; };
+    const fresh=v=>{ v.n=0; v.y0=v.y1=v.y2=0; v.q.fill(0); };
+    const free=v=>{ if(v.on){ v.on=false; nOn--; } };
+    const next=v=>{ if(v.n>=v.N){ if(v.loop) fresh(v); else{ v.n++; return 0; } } const s=v.fn(v); v.n++; return s; };
+    return { st, voices:V,
+      define(name,p){ PATCH[name]=p; delete gens[name]; },
+      start(id,name,t,gain,pan,rate0,rate,cut,loop,send,f){ const g=patch(name); if(!g){ st.refused++; st.ended.push(id); return false; }
+        let v=null; for(let i=0;i<maxV;i++) if(!V[i].on){ v=V[i]; break; }
+        if(!v){ for(let i=0;i<maxV;i++){ const w=V[i]; if(!w.loop&&(!v||w.born<v.born)) v=w; } if(!v){ st.refused++; st.ended.push(id); return false; } st.stolen++; st.ended.push(v.id); v.on=false; nOn--; }   /* the hard cap: the oldest one-shot goes */
+        const sf=Math.round(t*sr); if(sf<f-sr*.02){ st.late++; st.lateMs=Math.max(st.lateMs,(f-sf)/sr*1000); }
+        v.on=true; nOn++; v.id=id; v.fn=g.fn; v.k=g.k; v.loop=!!loop; v.N=loop&&g.loop?Infinity:g.N; fresh(v); v.pos=0; v.s0=v.s1=0; v.primed=false; v.done=false; seed=(seed*16807)%M; v.seed=seed;
+        v.startF=Math.max(f,sf); v.stopF=-1; v.born=f+st.started*1e-6; v.send=send>=0&&send<nSend?send:-1;
+        v.g=0; v.gT=gain; v.pan=0; v.panT=pan; v.gl=v.gr=Math.SQRT1_2; v.rate=rate0>0?rate0:1; v.rateT=rate>0?rate:1; v.cut=20000; v.cutT=cut>0?cut:20000; v.cutC=0; v.tc=0; v.tcK=-1; v.z1=v.z2=0;
+        st.started++; if(nOn>st.peak) st.peak=nOn; return true; },
+      param(id,gain,pan,rate,cut,tc){ const v=find(id); if(!v) return false; v.gT=gain; v.panT=pan; if(rate>0) v.rateT=rate; if(cut>0) v.cutT=cut; v.tc=tc>0?tc:0; return true; },
+      stop(id,t,f){ const v=find(id); if(!v) return false; v.stopF=Math.max(f,Math.round(t*sr)); if(v.stopF<=v.startF&&!v.primed) free(v); return true; },
+      reset(){ for(const v of V) free(v); },
+      render(L,Rr,S,n,f0){ const ny=sr*.5-10;
+        for(let vi=0;vi<maxV;vi++){ const v=V[vi]; if(!v.on) continue;
+          if(v.tcK!==v.tc){ v.tcK=v.tc; v.kg=1-Math.exp(-1/(sr*(v.tc+.01))); v.kb=1-Math.exp(-n/(sr*(v.tc+.01))); v.kc=1-Math.exp(-n/(sr*(v.tc+.02))); }
+          const kg=v.kg; let i=0; if(v.startF>f0){ i=Math.min(n,v.startF-f0); v.g+=(v.gT-v.g)*(1-Math.pow(1-kg,i)); }     /* not begun yet: only its gain glides, as the old path's gain node does */
+          v.rate+=(v.rateT-v.rate)*v.kb; v.cut+=(v.cutT-v.cut)*v.kc; v.pan+=(v.panT-v.pan)*v.kb; if(i>=n) continue;
+          if(Math.abs(v.cut-v.cutC)>v.cutC*.002){ v.cutC=v.cut; const w0=TAU*Math.min(ny,Math.max(20,v.cut))/sr, cs=Math.cos(w0), al=Math.sin(w0)/(2*1.1220184543), a0=1+al;   /* the muffling low-pass: the Web Audio one (Q 1 dB) */
+            v.b0=v.b2=(1-cs)/2/a0; v.b1=(1-cs)/a0; v.a1=-2*cs/a0; v.a2=(1-al)/a0; }
+          const pa=(Math.max(-1,Math.min(1,v.pan))+1)*Math.PI/4, gl1=Math.cos(pa), gr1=Math.sin(pa), m=n-i, dl=(gl1-v.gl)/m, dr=(gr1-v.gr)/m;
+          if(!v.primed){ v.primed=true; v.s0=next(v); v.s1=next(v); v.pos=0; }
+          const rate=Math.min(4,Math.max(.05,v.rate)), k=v.k, b0=v.b0, b1=v.b1, b2=v.b2, a1=v.a1, a2=v.a2, out=v.send>=0?S[v.send]:null;
+          let g=v.g, gT=v.gT, gl=v.gl, gr=v.gr, pos=v.pos, s0=v.s0, s1=v.s1, z1=v.z1, z2=v.z2, fade=1, dead=false;
+          for(;i<n;i++){ if(v.stopF>=0){ const fi=f0+i-v.stopF; if(fi>=0){ fade=1-fi/FADE; if(fade<=0){ dead=true; break; } } }
+            const x=s0+(s1-s0)*pos, y=b0*x+z1; z1=b1*x-a1*y+z2; z2=b2*x-a2*y; g+=(gT-g)*kg; gl+=dl; gr+=dr; const o=y*k*g*fade;
+            if(out) out[i]+=o; else{ L[i]+=o*gl; Rr[i]+=o*gr; }
+            pos+=rate; while(pos>=1){ s0=s1; s1=next(v); pos-=1; }
+            if(v.n>v.N+1){ dead=true; break; } }
+          v.g=g; v.gl=gl1; v.gr=gr1; v.pos=pos; v.s0=s0; v.s1=s1; v.z1=z1; v.z2=z2;
+          if(!(g===g)||!(z1===z1)||!(s1===s1)){ dead=true; st.nan++; }
+          if(dead){ if(!v.loop&&v.stopF<0) st.ended.push(v.id); free(v); } }
+        /* the last guard: never a sample that is not a number, never past full scale (a soft knee over 0.9; below it nothing is touched) */
+        let bad=false; for(let c=0;c<2;c++){ const d=c?Rr:L; if(c&&Rr===L) break; for(let i=0;i<n;i++){ const x=d[i]; if(!(x===x)||x>1e6||x<-1e6){ bad=true; break; } if(x>.9){ d[i]=.9+.1*Math.tanh((x-.9)*10); st.clip++; } else if(x<-.9){ d[i]=-.9-.1*Math.tanh((-x-.9)*10); st.clip++; } } }
+        if(bad){ st.nan++; L.fill(0); Rr.fill(0); for(let s=0;s<nSend;s++) if(S[s]) S[s].fill(0); for(const v of V) if(v.on){ if(!v.loop) st.ended.push(v.id); free(v); } }
+        st.on=nOn; } }; }
+  return {PATCH,KIND,make,calib};
+}
+/* the processor: the mixer above behind a message port */
+function peSynthProc(K){
+  class PESynthProc extends AudioWorkletProcessor{
+    constructor(o){ super(); const po=(o&&o.processorOptions)||{}; this.ns=po.sends|0; this.e=K.make(sampleRate,po.max||32,this.ns); this.S=new Array(this.ns); this.msgs=0; this.cmds=0; this.last=0; this.w0=0; this.f0=0; this.lag=-1e9; this.under=0; this.gap=0; this.blocks=0;
+      this.port.onmessage=ev=>this.heard(ev.data); }
+    heard(d){ this.msgs++; const e=this.e, f=currentFrame;
+      if(d instanceof Float32Array){ for(let i=0;i+5<d.length;i+=6){ e.param(d[i],d[i+1],d[i+2],d[i+3],d[i+4],d[i+5]); this.cmds++; } return; }
+      this.cmds++; const c=d[0];
+      if(c==='p') e.start(d[1],d[2],d[3],d[4],d[5],d[6],d[7],d[8],d[9],d[10],f); else if(c==='s') e.stop(d[1],d[2],f); else if(c==='def') e.define(d[1],d[2]); else if(c==='x') e.reset(); else if(c==='ping') this.tell(d[1]); }
+    tell(pong){ const s=this.e.st; this.last=currentFrame; this.port.postMessage({f:currentFrame,sr:sampleRate,on:s.on,peak:s.peak,cap:s.cap,started:s.started,stolen:s.stolen,refused:s.refused,late:s.late,lateMs:s.lateMs,nan:s.nan,clip:s.clip,msgs:this.msgs,cmds:this.cmds,
+      under:this.under,gapMs:this.gap,blocks:this.blocks,pong,ended:s.ended.length?s.ended.splice(0):null}); }
+    process(inputs,outputs){ const o=outputs[0]; if(!o||!o[0]) return true; const L=o[0], Rr=o[1]||o[0], n=L.length; for(let s=0;s<this.ns;s++) this.S[s]=outputs[1+s]&&outputs[1+s][0];
+      this.e.render(L,Rr,this.S,n,currentFrame); this.blocks++;
+      /* underruns, guessed: the wall clock running ahead of the audio clock by 20 ms more than it ever has means the device waited for us */
+      const w=Date.now(); if(!this.w0){ this.w0=w; this.f0=currentFrame; } const lag=(w-this.w0)-(currentFrame-this.f0)/sampleRate*1000;
+      if(this.blocks>200&&lag>this.lag+20){ this.under++; this.gap+=lag-this.lag; } if(lag>this.lag) this.lag=lag;
+      if(currentFrame-this.last>=sampleRate*.5||(this.e.st.ended.length&&currentFrame-this.last>=1024)) this.tell();
+      return true; } }
+  registerProcessor('pe-synth',PESynthProc);
+}
+const PE_SYNTH=peSynthCore();
+/* the module text for the audio thread */
+const PESNDW_SRC=()=>'const PE_SYNTH_K=('+peSynthCore.toString()+')();\n('+peSynthProc.toString()+')(PE_SYNTH_K);\n';
+
+/* =====================================================================
+   Predator Engine · sound · sound on the audio thread (sound/pe_sound_worklet.js): class PESoundWorkletEngine, class SoundWorkletSystem (SndWk). v186.
+   Until now every sound was a buffer filled on the main thread and played through Web Audio nodes made per sound on the main thread. This adds a second
+   engine: one AudioWorklet processor (sound/pe_sound_synth.js, loaded from a Blob URL) that makes the sounds itself, sample by sample, on the audio thread.
+   The main thread only sends small messages:
+     play    [id, name, audio time, gain, pan, pitch, muffling cut-off, loop, send]   the sound starts on that exact sample (thunder late by its distance too)
+     stop    [id, audio time]
+     levels  one block of numbers a frame for the voices that changed: gain (bus and ambience level folded in), pan, pitch (Doppler), cut-off, glide time
+   So a slow or stalled frame cannot crackle or delay a sound that is running or already asked for: the worklet keeps playing and glides to the last levels.
+   The mixer (sound/pe_sound.js) is unchanged in what it works out (distance, pan, Doppler, the muffling ray): only where the result goes differs.
+   3D panning by head shape (HRTF) keeps working: the worklet has a few plain outputs ("sends"), each into one Web Audio panner; a voice that wants HRTF takes a
+   free send, the rest pan left-right in the worklet. A fixed pool of GE_SND_MAX voices is the hard cap. No bank is built in this mode (the third of a second
+   at the first tap is gone); a sound the synth has no patch for (a recorded file given to Sound.bank) plays on the old path, which builds the bank then.
+   Setting (Sound): Sound engine = Audio thread (worklet) | Main thread (as before). Where AudioWorklet is missing, or the module or the processor fails, the
+   main-thread engine takes over by itself (running loops are made again there) and the Report says why.
+   Commands: sound.engine (which engine, voices, messages a second, underruns), sound.test (2 s of scripted sounds through both engines in an
+   OfflineAudioContext: loudness per sound compared, no bad samples, no clipping, render time), sound.testall (every sound alone, both engines).
+   Report line: SndWk.line(). GE.soundEngine(), GE.soundTest(), GE.soundCalib() (the patch levels measured again).
+   ===================================================================== */
+const GE_SNDW_ENGINES=['Audio thread (worklet)','Main thread (as before)'];
+class PESoundWorkletEngine {
+  constructor(ctx,dest,o={}){ this.ctx=ctx; this.dest=dest; this.max=o.max||GE_SND_MAX; this.ns=o.sends??6; this.state='loading'; this.q=[]; this.pb=new Float32Array(6*GE_SND_MAX); this.pn=0; this.posts=0; this.cmds=0; this.st=null; this.sends=[]; this.err=''; this.S=null;
+    this.t0=performance.now(); this.loadMs=0; this.ready=this.load(); }
+  static can(ctx){ return !!(ctx&&ctx.audioWorklet&&typeof AudioWorkletNode!=='undefined'&&typeof Blob!=='undefined'&&typeof URL!=='undefined'); }
+  load(){ const c=this.ctx; let url='';
+    const made=()=>{ const n=this.node=new AudioWorkletNode(c,'pe-synth',{numberOfInputs:0,numberOfOutputs:1+this.ns,outputChannelCount:[2,...new Array(this.ns).fill(1)],processorOptions:{max:this.max,sends:this.ns}});
+      n.connect(this.dest,0); n.port.onmessage=e=>this.heard(e.data); n.onprocessorerror=()=>this.fail('the processor stopped with an error'); this.loadMs=Math.round(performance.now()-this.t0);
+      this.state='ready'; const q=this.q; this.q=[]; for(const m of q){ if(m[0]==='p'&&m[3]<c.currentTime) m[3]=c.currentTime; this.post(m); }   /* asked for while the module loaded: they start now */ if(url) URL.revokeObjectURL(url); return true; };
+    try{ url=URL.createObjectURL(new Blob([PESNDW_SRC()],{type:'application/javascript'})); return c.audioWorklet.addModule(url).then(made).catch(e=>{ this.fail(String(e&&e.message||e)); return false; }); }
+    catch(e){ this.fail(String(e&&e.message||e)); return Promise.resolve(false); } }
+  /* the worklet is gone: loops go back to the mixer as "to be made" (it makes them on the old path), one-shots are dropped */
+  fail(why){ if(this.state==='failed') return; this.state='failed'; this.err=why; this.q=[]; try{ this.node&&this.node.disconnect(); }catch(e){ } const S=this.S; if(!S) return;
+    for(const V of [...S.v.values()]) if(V.wk===this){ this.release(V); if(V.loop) S.v.set(V.id,{id:V.id,name:V.name,o:V.o,dead:true}); else S.v.delete(V.id); } }
+  post(m){ if(this.state==='loading'){ this.q.push(m); return; } if(this.state!=='ready') return; try{ this.node.port.postMessage(m); this.posts++; }catch(e){ this.fail(String(e&&e.message||e)); } }
+  takes(name){ return this.state!=='failed'&&!!PE_SYNTH.PATCH[name]; }
+  /* a free send for a voice that wants 3D panning: one Web Audio panner per send, made the first time */
+  sendFor(V){ if(this.state!=='ready') return -1; for(let i=0;i<this.ns;i++){ let s=this.sends[i]; if(s&&s.used) continue;
+      if(!s){ const pn=Object.assign(this.ctx.createPanner(),{panningModel:'HRTF',distanceModel:'linear',rolloffFactor:0,refDistance:1,maxDistance:1e7}); this.node.connect(pn,1+i); pn.connect(this.dest); s=this.sends[i]={pn,used:false}; }
+      s.used=true; if(V.p&&s.pn.positionX){ const T=this.ctx.currentTime; s.pn.positionX.cancelScheduledValues(T); s.pn.positionY.cancelScheduledValues(T); s.pn.positionZ.cancelScheduledValues(T); s.pn.positionX.setValueAtTime(V.p[0],T); s.pn.positionY.setValueAtTime(V.p[1],T); s.pn.positionZ.setValueAtTime(V.p[2],T); }
+      return i; } return -1; }
+  /* the mixer's play, for a sound the synth makes: the same voice record, no nodes */
+  play(S,id,name,o){ const c=this.ctx, PT=PE_SYNTH.PATCH[name]; this.S=S;
+    if(S.v.size>=GE_SND_MAX&&!o.loop){ let worst=null; for(const x of S.v.values()) if(!x.loop&&(!worst||x.t0<worst.t0)) worst=x; if(worst) S.stop(worst.id); else return id; }
+    const loop=!!(o.loop||PT[2]&&o.loop!==false);
+    const V={id,name,wk:this,live:false,src:null,f:null,g:null,pn:null,h3:false,send:-1,loop,p:o.at?o.at.slice():null,vel:o.vel||[0,0,0],r:o.r||40,gain:o.gain??1,rate:o.rate??1,global:!!o.global||!o.at,bus:o.bus||'effects',occ:0,soft:0,occT:0,t0:c.currentTime,o,att:0,w:[0,0,1,20000]};
+    if(S.hrtf&&o.at&&!o.global){ V.send=this.sendFor(V); if(V.send>=0){ V.h3=true; V.pn=this.sends[V.send].pn; } }
+    S.mix(V,0,true); const w=V.w; this.cmds++; this.post(['p',id,name,c.currentTime+(o.delay||0),w[0],w[1],V.rate,w[2],w[3],loop?1:0,V.send]); V.live=true; S.v.set(id,V); return id; }
+  /* what the mixer worked out for a voice this frame; sent only if it changed */
+  param(V,gain,pan,rate,cut,tc){ const S=this.S, bn=S&&(S.node[V.bus]||S.node.effects); if(bn) gain*=bn.gain.value; if(V.h3) pan=0; pan=Math.max(-1,Math.min(1,pan)); const w=V.w;
+    if(V.live&&Math.abs(w[0]-gain)<1e-4&&Math.abs(w[1]-pan)<1e-3&&Math.abs(w[2]-rate)<1e-4&&Math.abs(w[3]-cut)<1) return; w[0]=gain; w[1]=pan; w[2]=rate; w[3]=cut; if(!V.live) return;
+    if(this.pn>=GE_SND_MAX) this.flush(); const b=this.pb, i=this.pn++*6; b[i]=V.id; b[i+1]=gain; b[i+2]=pan; b[i+3]=rate; b[i+4]=cut; b[i+5]=tc; this.cmds++; }
+  flush(){ if(this.pn){ this.post(this.pb.slice(0,this.pn*6)); this.pn=0; } }
+  stop(V){ this.flush(); this.cmds++; this.post(['s',V.id,this.ctx.currentTime]); }
+  release(V){ if(V.send>=0&&this.sends[V.send]) this.sends[V.send].used=false; V.send=-1; }
+  /* a message there and back: resolves when the audio thread has handled everything posted before it */
+  ping(){ return new Promise(r=>{ const n=this.pings=(this.pings||0)+1; (this.waits||(this.waits=new Map())).set(n,r); this.post(['ping',n]); setTimeout(()=>{ if(this.waits.delete(n)) r(false); },2000); }); }
+  heard(d){ this.st=d; if(d.pong&&this.waits&&this.waits.has(d.pong)){ const r=this.waits.get(d.pong); this.waits.delete(d.pong); r(true); } const S=this.S; if(d.ended&&S) for(const id of d.ended){ const V=S.v.get(id); if(V&&V.wk===this&&!V.loop) S.drop(V); } }
+  close(){ this.state='failed'; this.err='closed'; try{ this.node&&this.node.port.postMessage(['x']); this.node&&this.node.disconnect(); for(const s of this.sends) s&&s.pn.disconnect(); }catch(e){ } }
+}
+/* the 2 s of scripted sounds for the test: steps on a few materials round the listener, impacts, a shot, a muffled splash, a bell, over a bed of rain that drops in level and stops */
+const GE_SNDW_SCRIPT=[ {t:0,key:'bed',name:'rain',o:{global:true,loop:true,gain:.12,bus:'ambience'}},
+  {t:.05,w:.16,name:'step_grass',o:{at:[2,0,0],r:30,gain:.8}}, {t:.25,w:.16,name:'step_gravel',o:{at:[-3,0,1],r:30,gain:.8,rate:1.1}}, {t:.45,w:.2,name:'step_metal',o:{at:[0,0,-2],r:30,gain:.8,rate:.92}},
+  {t:.7,w:.2,name:'thump',o:{at:[4,0,-4],r:60,gain:.7,rate:1.4}}, {t:.95,w:.15,name:'knock',o:{at:[-6,1,-3],r:60,gain:.7,rate:.9}}, {t:1.15,w:.2,name:'shot',o:{at:[0,0,-12],r:90,gain:.6}},
+  {t:1.4,w:.25,name:'splash',o:{at:[8,0,2],r:140,gain:.8,testOcc:1}}, {t:1.7,w:.28,name:'bell',o:{global:true,gain:.4}},
+  {t:1.0,set:'bed',o:{gain:.05}}, {t:1.85,stop:'bed'} ];
+class SoundWorkletSystem extends PESystem { static key='soundwk'; static needs=['sound'];
+  constructor(){ super('sound.worklet',{label:'Sound on the audio thread: one worklet makes the sounds, the mixer sends levels',file:'sound/pe_sound_worklet.js',groups:['Sound'],isOn:P=>P.sound!==false});
+    this.eng=null; this.on=true; this.why=''; this.rate=0; this.rt=0; this.p0=0; this.c0=0; this.cps=0; this.test=null; }
+  init(R){ this.R=R; R.sound.wk=this; Predator.step('sound.worklet','sound engine: one block of levels a frame to the audio thread',(dt,t,P)=>this.frame(dt,P),153);
+    R.commands.on('sound.engine',()=>this.report(),'which sound engine runs: audio thread (worklet) or main thread; voices, messages a second, underruns');
+    R.commands.on('sound.test',()=>this.selfTest().then(r=>r.summary||r.error),'2 s of scripted sounds through both sound engines, offline: loudness per sound compared, render time');
+    R.commands.on('sound.testall',()=>this.selfTest('all').then(r=>r.summary||r.error),'every sound alone through both sound engines, offline');
+    if(typeof GE!=='undefined') Object.assign(GE,{ soundEngine:()=>this.report(), soundTest:w=>this.selfTest(w), soundCalib:()=>this.calib() }); }
+  P(){ return typeof state!=='undefined'&&state.game_engine?state.game_engine.fx:{}; }
+  /* called by the mixer when it has made its audio context: true = the worklet engine is being loaded and the bank need not be built */
+  attach(S,c){ this.on=this.P().soundEngine!==GE_SNDW_ENGINES[1]; if(this.eng){ this.eng.close(); this.eng=null; } if(!this.on){ this.why=''; return false; }
+    if(!PESoundWorkletEngine.can(c)){ this.why='no AudioWorklet here'; return false; } this.eng=new PESoundWorkletEngine(c,S.node.master); this.eng.S=S; this.why=''; return true; }
+  takes(name,o){ const e=this.eng; return !!(this.on&&e&&e.takes(name)); }
+  play(S,id,name,o){ return this.eng.play(S,id,name,o); }
+  /* the setting changed: the running loops are handed back to the mixer as "to be made", so the next frame makes them on the other engine; one-shots finish where they are */
+  swap(S){ for(const V of [...S.v.values()]){ if(V.dead||!V.loop) continue; const k={id:V.id,name:V.name,o:{...V.o,at:V.p||V.o.at,vel:V.vel,gain:V.gain,rate:V.rate},dead:true}; S.stop(V.id); S.v.set(k.id,k); } }
+  frame(dt,P){ const S=this.R.sound, c=S.ctx; if(!c) return; const want=P.soundEngine!==GE_SNDW_ENGINES[1];
+    if(want!==this.on){ this.on=want; if(want&&(!this.eng||this.eng.state==='failed')){ if(PESoundWorkletEngine.can(c)){ this.eng=new PESoundWorkletEngine(c,S.node.master); this.eng.S=S; this.why=''; } else this.why='no AudioWorklet here'; } this.swap(S); }
+    const e=this.eng; if(!e) return; if(e.state==='failed'&&e.err&&e.err!=='closed') this.why=e.err; e.flush();
+    this.rt+=dt; if(this.rt>=1){ this.rate=(e.posts-this.p0)/this.rt; this.cps=(e.cmds-this.c0)/this.rt; this.p0=e.posts; this.c0=e.cmds; this.rt=0; } }
+  tested(){ const r=this.test; return r?` · offline test (${r.what}): ${r.ok?'pass':'FAIL'}, worst ${r.worstDiffDb} dB apart over ${r.rows.length} sounds, render ${r.worklet.renderMs} ms worklet / ${r.main.renderMs} ms main for ${r.seconds} s`:''; }
+  inUse(){ const e=this.eng; return this.on&&e&&e.state!=='failed'?'worklet':'main'; }
+  underruns(){ const S=this.R.sound, c=S.ctx, ps=c&&c.playbackStats, e=this.eng; if(ps&&typeof ps.underrunEvents==='number') return {n:ps.underrunEvents,by:'the browser\'s count'};
+    if(e&&e.st&&this.inUse()==='worklet') return {n:e.st.under,by:'guessed from the clock on the audio thread',gapMs:Math.round(e.st.gapMs)}; return {n:null,by:'not measurable here'}; }
+  report(){ const S=this.R.sound, e=this.eng, st=e&&e.st, u=this.underruns(); let wkV=0; for(const V of S.v.values()) if(V.wk&&!V.dead) wkV++;
+    return {setting:this.P().soundEngine||GE_SNDW_ENGINES[0],engine:this.inUse()==='worklet'?'audio thread (worklet)':'main thread',fallback:this.on&&this.inUse()==='main'?(this.why||(S.ctx?'the worklet did not load':'sound not started yet')):undefined,
+      state:e?e.state:'none',context:S.ctx?S.ctx.state:'not started',loadMs:e?e.loadMs:undefined,voices:S.v.size,onWorklet:wkV,cap:GE_SND_MAX,messagesPerSec:+this.rate.toFixed(1),valuesPerSec:+this.cps.toFixed(1),posts:e?e.posts:0,
+      worklet:st?{voices:st.on,peak:st.peak,started:st.started,taken:st.stolen,refused:st.refused,late:st.late,lateMs:+(+st.lateMs).toFixed(1),badSamples:st.nan,softClipped:st.clip,messages:st.msgs,blocks:st.blocks,sampleRate:st.sr}:undefined,
+      underruns:u.n,underrunsBy:u.by,patches:Object.keys(PE_SYNTH.PATCH).length,lastTest:this.test?this.test.summary:undefined}; }
+  line(){ const S=this.R.sound, e=this.eng, st=e&&e.st, u=this.underruns(), wk=this.inUse()==='worklet';
+    if(!S.ctx) return `sound engine: not started yet (set to ${wk||this.on?'audio thread (worklet)':'main thread'})`+this.tested();
+    const un=u.n==null?'underruns not measurable here':`underruns ${u.n} (${u.by})`;
+    if(!wk) return `sound engine: main thread (${this.on?'fallback: '+(this.why||'the worklet did not load'):'as before, by the setting'}) · voices ${S.v.size} of ${GE_SND_MAX} · ${un}`+this.tested();
+    return `sound engine: audio thread (worklet${e.state==='loading'?', loading':''}) · voices ${st?st.on:0} of ${GE_SND_MAX} (most ${st?st.peak:0}; mixer has ${S.v.size}) · ${this.rate.toFixed(1)} messages/s (${this.cps.toFixed(0)} values/s) · started ${st?st.started:0}, taken ${st?st.stolen:0}, late ${st?st.late:0}${st&&st.late?' (worst '+Math.round(st.lateMs)+' ms)':''} · ${un}`+this.tested(); }
+  /* the patch levels measured again (what PATCH holds was measured this way at 48 kHz) */
+  calib(rate=48000){ const o={}; for(const n of Object.keys(PE_SYNTH.PATCH)) o[n]=+PE_SYNTH.calib(rate,n,12).toPrecision(4); return o; }
+  /* the same script through one engine, offline: a mixer of its own on an OfflineAudioContext (the real play, mix and stop code of sound/pe_sound.js) */
+  async runOffline(script,sec,rate,useWk){ const c=new OfflineAudioContext(2,Math.round(sec*rate),rate), S=Object.create(SoundSystem.prototype), t0=performance.now();
+    Object.assign(S,{ctx:c,offline:true,built:false,banks:new Map(),buf:{},v:new Map(),buses:{master:1,effects:1,ambience:1,music:1,voice:1},node:{},ears:{pos:[0,0,0],forward:[0,0,-1],up:[0,1,0],right:[1,0,0],vel:[0,0,0]},nextId:1,asked:0,paused:false,hrtf:false,t:0,err:'',P:{soundDoppler:false,soundOcclusion:true}});
+    S.occlude=V=>{ V.occ=V.o.testOcc||0; V.soft=0; }; const m=S.node.master=c.createGain(); m.connect(c.destination); for(const b of ['effects','ambience','music','voice']){ const g=S.node[b]=c.createGain(); g.connect(m); }
+    let eng=null; if(useWk){ if(!PESoundWorkletEngine.can(c)) return {error:'no AudioWorklet in an offline context here'}; eng=new PESoundWorkletEngine(c,m,{sends:0}); eng.S=S; if(!await eng.ready) return {error:'worklet: '+eng.err}; S.wk=eng; } else { S.buf=SND_LIB.build(c); S.built=true; }
+    const setupMs=performance.now()-t0, ids={}; for(const e of script) if(e.name){ const id=S.play(e.name,{...e.o,delay:e.t}); if(e.key) ids[e.key]=id; }
+    for(const e of script) if(e.set||e.stop) c.suspend(e.t).then(()=>{ const id=ids[e.set||e.stop], V=S.v.get(id); if(e.stop) S.stop(id); else if(V){ S.set(id,e.o); S.mix(V,.016,false); } if(eng){ eng.flush(); return eng.ping(); } }).then(()=>c.resume());
+    if(eng) c.suspend(0).then(()=>eng.ping()).then(()=>c.resume());   /* offline, the render would run ahead of the messages: hold the first sample until the audio thread has them */
+    const t1=performance.now(), buf=await c.startRendering(), renderMs=performance.now()-t1; await new Promise(r=>setTimeout(r,0));
+    return {L:buf.getChannelData(0),R:buf.getChannelData(1),setupMs,renderMs,st:eng&&eng.st,posts:eng?eng.posts:0,cmds:eng?eng.cmds:0}; }
+  /* what the synth costs: the full pool (GE_SND_MAX voices, every kind of sound) for one second, on this thread -> ms */
+  bench(rate=48000){ const e=PE_SYNTH.make(rate,GE_SND_MAX,0), nm=Object.keys(PE_SYNTH.PATCH), L=new Float32Array(128), R=new Float32Array(128); for(let i=0;i<GE_SND_MAX;i++) e.start(i+1,nm[i%nm.length],0,.05,0,1,1,18000,1,-1,0);
+    const t0=performance.now(); for(let f=0;f<rate;f+=128){ L.fill(0); R.fill(0); e.render(L,R,[],128,f); } return +(performance.now()-t0).toFixed(1); }
+  /* both engines, compared. what='all': every sound alone (loops for 1.2 s) instead of the scripted 2 s */
+  async selfTest(what,rate=48000,tolDb=2.5){ if(typeof OfflineAudioContext==='undefined') return {error:'no OfflineAudioContext here'}; let script=GE_SNDW_SCRIPT, sec=2;
+    if(what==='all'){ script=[]; let t=.02; for(const [n,p] of Object.entries(PE_SYNTH.PATCH)){ const w=p[2]?1.2:Math.min(p[1],1.5); script.push({t,w,name:n,key:n,o:{global:true,gain:.8,loop:!!p[2]}}); if(p[2]||p[1]>w) script.push({t:t+w,stop:n}); t+=w+.08; } sec=Math.ceil(t*10)/10; }
+    const A=await this.runOffline(script,sec,rate,true), B=await this.runOffline(script,sec,rate,false); if(A.error||B.error) return {error:A.error||B.error};
+    const db=x=>10*Math.log10(x+1e-12), win=(X,a,b)=>{ let s=0, sl=0, i0=Math.round(a*rate), i1=Math.min(X.L.length,Math.round(b*rate)); for(let i=i0;i<i1;i++){ s+=X.L[i]*X.L[i]+X.R[i]*X.R[i]; sl+=X.L[i]*X.L[i]; } return {db:db(s/(2*Math.max(1,i1-i0))),left:s>0?sl/s:.5}; };
+    const scan=X=>{ let bad=0, peak=0; for(const d of [X.L,X.R]) for(let i=0;i<d.length;i++){ const x=d[i]; if(!(x===x)) bad++; else if(Math.abs(x)>peak) peak=Math.abs(x); } return {bad,peak:+peak.toFixed(3),clipped:peak>=.999}; };
+    const rows=[]; let worst=0, worstPan=0; for(const e of script) if(e.name&&e.w){ const a=win(A,e.t,e.t+e.w), b=win(B,e.t,e.t+e.w), d=a.db-b.db; worst=Math.max(worst,Math.abs(d)); worstPan=Math.max(worstPan,Math.abs(a.left-b.left)); rows.push({name:e.name,t:e.t,workletDb:+a.db.toFixed(1),mainDb:+b.db.toFixed(1),diffDb:+d.toFixed(2),leftShare:[+a.left.toFixed(2),+b.left.toFixed(2)]}); }
+    const sa=scan(A), sb=scan(B), full=this.bench(rate), ok=worst<=tolDb&&worstPan<=.08&&!sa.bad&&!sb.bad&&!sa.clipped&&rows.every(r=>r.workletDb>-70);
+    const r={ok,what:what||'script',seconds:sec,sampleRate:rate,toleranceDb:tolDb,worstDiffDb:+worst.toFixed(2),worstPanDiff:+worstPan.toFixed(3),worklet:{...sa,setupMs:+A.setupMs.toFixed(1),renderMs:+A.renderMs.toFixed(1),xRealtime:+(sec*1000/A.renderMs).toFixed(0),posts:A.posts,values:A.cmds,st:A.st,fullPoolMsPerSecond:full},
+      main:{...sb,setupMs:+B.setupMs.toFixed(1),renderMs:+B.renderMs.toFixed(1),xRealtime:+(sec*1000/B.renderMs).toFixed(0)},rows};
+    r.summary=`sound test (${r.what}, ${sec} s offline): ${ok?'pass':'FAIL'} · worst loudness difference ${r.worstDiffDb} dB of ${tolDb} allowed over ${rows.length} sounds · bad samples ${sa.bad}+${sb.bad} · peak ${sa.peak} worklet, ${sb.peak} main · render ${r.worklet.renderMs} ms worklet (setup ${r.worklet.setupMs}), ${r.main.renderMs} ms main (bank ${r.main.setupMs}) · the synth with all ${GE_SND_MAX} voices: ${full} ms a second of sound`;
+    this.test=r; return r; }
+}
 
 /* =====================================================================
    Predator Engine · renderer · shader pre-warm (renderer/pe_prewarm.js): class ShaderPrewarm (Prewarm). No hitch the first time a feature turns on.
@@ -16253,6 +17065,315 @@ class TaaSharpSystem extends PESystem { static key='taaSharp'; static needs=[];
 }
 
 /* =====================================================================
+   Predator Engine · core · heavy jobs moved onto the worker pool (core/pe_heavy_jobs.js): class HeavyJobSystem (HeavyJobs). v186.
+   The pool (core/pe_workers.js) now has priorities, cancelling, deadlines and shared data. This file moves the main thread's heaviest jobs onto it. Each has a
+   setting in the group "Worker jobs" (Worker thread / Main thread (as before)), each falls back to the main thread's own code when there are no workers or
+   they are busy, and each gives the same numbers as the main-thread code (command jobcheck compares the arrays). Nothing in the systems' own files changed:
+   their methods are wrapped here, and the old code is what runs when the setting says main thread.
+     nav paths      GameEngine.navPathAsync(ax,az,bx,bz,{tag,pri,deadline,wait}) -> a promise of the same result navPath gives. The A* search and the string
+                    pulling run on a worker over a copy of the grid every thread keeps (sent again only when the grid changed); priority interactive; a query
+                    with the same tag replaces the one before it (cancelled); a query that waits past "path deadline" ms is done on the main thread. The moving
+                    obstacles' re-plan of a walked path uses it. navPath itself (immediate result) stays.
+     nav grid       the full build's ground loop (every cell's height, slope, water, cost) runs on a worker; what stands on the ground is stamped on the
+                    main thread when it lands (under a millisecond). The old grid keeps answering meanwhile. Local rebuilds (a changed box) stay as they were.
+     light probes   the shape bake (which direction hits what) is cut into bands of 256 columns, background priority, so urgent jobs go between them;
+                    a change of the land while it bakes cancels it and starts again. The light bake (a few ms a frame) stays.
+     horizon map    one job per direction (8), background priority; cancelled and started again when the land changes under it.
+     rock shapes    RockGen.generateRock for every shape of the mix, in one job; the rocks are placed when the shapes land (the old rocks stay until then).
+     trees          DynamicPlants' generateTree (near and far mesh of every tree and bush variant); the grow queue takes each when it lands and meanwhile
+                    grows the grass and flowers. The meshes come back as they were made (plain arrays), so the numbers are the same.
+     world cache    the IndexedDB write (world and chunk records) is done by a worker; a newer write of the same key cancels the one still waiting.
+     chunks         world streaming's chunk builds go through the queue with a priority by distance (nearest first), up to 4 waiting; a chunk the player
+                    left is cancelled (a waiting one at once, a running one's result dropped); priorities follow the player. Setting "As before" keeps v181's
+                    two-at-a-time on an idle thread.
+   Worker code is self-contained source: the functions below are shipped as text (they use nothing outside themselves); RockGen and DynamicPlants are shipped
+   whole from their named factory functions (ROCKGEN_MAKE, DP_MAKE).
+   Commands: jobs (report), jobcheck [nav|path|probes|horizon|rocks|trees|all] (runs the worker and the main-thread code on the same input and compares the
+   arrays; a promise). GE.jobs(), GE.jobCheck(what). Report line: HeavyJobs.line().
+   ===================================================================== */
+const GE_JOB_WHERE=['Worker thread','Main thread (as before)'], GE_JOB_STREAM=['Priority queue (nearest first, cancelled on leave)','As before (two at a time on an idle thread)'];
+function geJobP(){ return typeof state!=='undefined'&&state.game_engine&&state.game_engine.fx||{}; }
+/* ---- worker source: nav grid, the ground loop of NavSystem.rebuildBox over the whole map ---- */
+const GE_JOB_NAV_BUILD=function(d){ const n=d.n, N=d.N, S=d.S, cs=S/n, Hh=S/2, HW=d.HW, ID=d.ID, WD=d.WD, OC=d.OC, RM=d.RM, sea=d.sea, same=n===N, M=n*n;
+  const type=new Uint8Array(M), cost=new Float32Array(M), hgt=new Float32Array(M), gnd=new Float32Array(M), clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+  const hAt=(x,z)=>{ const u=(x/S+.5)*N-.5, v=(z/S+.5)*N-.5, i=Math.max(0,Math.min(N-2,Math.floor(u))), j=Math.max(0,Math.min(N-2,Math.floor(v))), fx=clamp(u-i,0,1), fy=clamp(v-j,0,1), a=HW[j*N+i], b=HW[j*N+i+1], c=HW[(j+1)*N+i], e=HW[(j+1)*N+i+1]; return a+(b-a)*fx+(c-a)*fy+(a-b-c+e)*fx*fy; };
+  const cellAt=(x,z)=>clamp(Math.floor((z/S+.5)*N),0,N-1)*N+clamp(Math.floor((x/S+.5)*N),0,N-1);
+  const maxS=Math.tan(d.maxSlope*Math.PI/180), sW=d.slopeCost, road=d.road, swim=d.swim;
+  for(let j=0;j<n;j++) for(let i=0;i<n;i++) gnd[j*n+i]=same?HW[j*N+i]:hAt((i+.5)*cs-Hh,(j+.5)*cs-Hh);
+  for(let j=0;j<n;j++) for(let i=0;i<n;i++){ const c=j*n+i, x=(i+.5)*cs-Hh, z=(j+.5)*cs-Hh, h=gnd[c]; hgt[c]=h;
+    if(i===0||j===0||i===n-1||j===n-1){ type[c]=6; cost[c]=1e9; continue; }
+    const gx=(gnd[c+1]-gnd[c-1])/(2*cs), gz=(gnd[c+n]-gnd[c-n])/(2*cs), sl=Math.hypot(gx,gz), hc=same?j*N+i:cellAt(x,z);
+    let ws=sea&&OC&&OC[hc]?0:WD&&WD[hc*4]>.05?HW[hc]+WD[hc*4]:-1e9; if(sea&&h<0) ws=Math.max(ws,0); const dep=ws-h;
+    if(dep>1.1){ type[c]=3; cost[c]=swim?8:1e9; hgt[c]=ws; continue; }
+    if(sl>maxS){ type[c]=4; cost[c]=1e9; continue; }
+    const m=ID?ID[hc]:0, k=sl/maxS; let co=1+sW*k*k, t=0;
+    if(dep>.05){ t=2; co+=1.5+dep*2; hgt[c]=ws; } else if((m>=20&&m<=23)||(RM&&RM[hc])){ t=1; co*=road; }
+    type[c]=t; cost[c]=co; }
+  return {type,cost,hgt,gnd}; };
+/* ---- worker source: one A* path over the shared grid (NavSystem.path's search and its string pulling; the points are made on the main thread) ---- */
+const GE_JOB_NAV_PATH=function(d,SH){ const g=SH.navGrid; if(!g||g.ver!==d.ver) throw new Error('the nav grid on this thread is not the one asked for');
+  const n=g.n, cs=g.cs, M=n*n, cost=g.cost, hg=g.hgt; let W=g.scr; if(!W) W=g.scr={gS:new Float32Array(M),par:new Int32Array(M),stamp:new Uint32Array(M),closed:new Uint32Array(M),heap:new Int32Array(M+1),hf:new Float32Array(M+1),run:0};
+  const s=d.s, e=d.e, run=++W.run, H=W.heap, F=W.hf, gS=W.gS, par=W.par, st=W.stamp, cl=W.closed, ei=e%n, ej=(e-ei)/n, climb=d.climb/cs, wH=d.heur;
+  const minC=Math.min(1,d.road)*.999; const hfn=q=>{ const i=q%n, j=(q-i)/n, dx=Math.abs(i-ei), dz=Math.abs(j-ej); return (Math.max(dx,dz)+.41421*Math.min(dx,dz))*minC*wH; };
+  let hn=0; const push=(q,f)=>{ let k=++hn; while(k>1){ const p=k>>1; if(F[p]<=f) break; H[k]=H[p]; F[k]=F[p]; k=p; } H[k]=q; F[k]=f; };
+  const pop=()=>{ const top=H[1], q=H[hn], f=F[hn]; hn--; let k=1; for(;;){ let c=k*2; if(c>hn) break; if(c<hn&&F[c+1]<F[c]) c++; if(F[c]>=f) break; H[k]=H[c]; F[k]=F[c]; k=c; } H[k]=q; F[k]=f; return top; };
+  gS[s]=0; par[s]=-1; st[s]=run; push(s,hfn(s)); let searched=0, found=false; const DX=[1,-1,0,0,1,1,-1,-1], DZ=[0,0,1,-1,1,-1,1,-1];
+  while(hn>0){ const q=pop(); if(cl[q]===run) continue; cl[q]=run; searched++; if(q===e){ found=true; break; } const qi=q%n, qj=(q-qi)/n;
+    for(let k=0;k<8;k++){ const i=qi+DX[k], j=qj+DZ[k]; if(i<0||j<0||i>=n||j>=n) continue; const r=j*n+i; if(cl[r]===run||cost[r]>=1e8) continue;
+      if(k>=4&&(cost[qj*n+i]>=1e8||cost[j*n+qi]>=1e8)) continue;
+      const L=k>=4?1.41421:1, up=Math.max(0,hg[r]-hg[q]), w=gS[q]+L*(cost[q]+cost[r])*.5+up*climb;
+      if(st[r]!==run||w<gS[r]){ st[r]=run; gS[r]=w; par[r]=q; push(r,w+hfn(r)); } } }
+  if(!found) return {found:false,searched};
+  let cells=[]; for(let q=e;q>=0;q=par[q]) cells.push(q); cells.reverse(); const raw=cells.length;
+  if(d.smooth){ const out=[cells[0]]; let a=0;
+    const clear=(p,q)=>{ const pi=p%n, pj=(p-pi)/n, qi=q%n, qj=(q-qi)/n, steps=Math.max(Math.abs(qi-pi),Math.abs(qj-pj))*2; let worst=0;
+      for(let t0=1;t0<steps;t0++){ const t=t0/steps, i=Math.round(pi+(qi-pi)*t), j=Math.round(pj+(qj-pj)*t), c=j*n+i; if(cost[c]>=1e8) return false; worst=Math.max(worst,cost[c]); }
+      return worst<=Math.max(cost[p],cost[q])*1.6+.5; };
+    for(let k=2;k<cells.length;k++) if(!clear(cells[a],cells[k])){ out.push(cells[k-1]); a=k-1; }
+    out.push(cells[cells.length-1]); cells=out; }
+  return {found:true,cells:Int32Array.from(cells),raw,searched,cost:gS[e]}; };
+/* ---- worker source: a band of light-probe columns (LightProbeSystem.geometry's loop), over the shared land ---- */
+const GE_JOB_PROBE_SHAPE=function(d,SH){ const A=SH.probeLand; if(!A||A.ver!==d.ver) throw new Error('the probe land on this thread is not the one asked for');
+  const H=A.H, N=A.N, S=A.S, NX=A.NX, D=A.D, NL=A.NL, OFF=A.off, M=A.M, dirs=A.dirs, base=A.base, hmax=A.hmax, sea=A.sea, useBox=A.useBox, R=60, Lr=S*.9, SKY=65535, SEA=65534, BOX=65533;
+  const hB=(x,z)=>{ let u=(x/S+.5)*N-.5, v=(z/S+.5)*N-.5; const i=u|0, j=v|0, fx=u-i, fy=v-j, a=H[j*N+i], b=H[j*N+i+1], c=H[(j+1)*N+i], e=H[(j+1)*N+i+1]; return a+(b-a)*fx+(c-a)*fy+(a-b-c+e)*fx*fy; };
+  const lim=S*.5-S/N*1.01, n=d.q1-d.q0, hit=new Uint16Array(n*NL*D), vis=new Float32Array(n*NL), did=new Uint8Array(n), J=d.bx; let rays=0; const boxes=[];
+  for(let q=d.q0;q<d.q1;q++){ const j=(q/NX)|0, i=q%NX, x=((i+.5)/NX-.5)*S, z=((j+.5)/NX-.5)*S;
+    if(J&&(x<J[0]||x>J[2]||z<J[1]||z>J[3])) continue; did[q-d.q0]=1;
+    const b0=base[q]; boxes.length=0;
+    if(useBox){ const m0=x-R, m1=b0-R, m2=z-R, x0=x+R, x1=b0+OFF[NL-1]+R, x2=z+R; for(const Ly of A.boxes){ const B=Ly.B; for(let o=0;o<Ly.n*6;o+=6) if(B[o]<=x0&&B[o+3]>=m0&&B[o+1]<=x1&&B[o+4]>=m1&&B[o+2]<=x2&&B[o+5]>=m2) boxes.push([B[o],B[o+1],B[o+2],B[o+3],B[o+4],B[o+5],Ly.rock]); } }
+    for(let k=0;k<NL;k++){ const p=(q-d.q0)*NL+k, oy=b0+OFF[k]; let vs=0, vw=0;
+      for(let dd0=0;dd0<D;dd0++){ const dx=dirs[dd0*3], dy=dirs[dd0*3+1], dz=dirs[dd0*3+2]; let tb=1e9;
+        for(const B of boxes){ let tn=0, tf=R, ok=true; for(let a=0;a<3&&ok;a++){ const o=a===0?x:a===1?oy:z, dd=a===0?dx:a===1?dy:dz, mn=B[a], mx=B[a+3];
+            if(Math.abs(dd)<1e-6){ if(o<mn||o>mx) ok=false; } else { let p1=(mn-o)/dd, p2=(mx-o)/dd; if(p1>p2){ const s=p1; p1=p2; p2=s; } if(p1>tn) tn=p1; if(p2<tf) tf=p2; if(tn>tf) ok=false; } }
+          if(!ok) continue; const inside=x>=B[0]&&x<=B[3]&&oy>=B[1]&&oy<=B[4]&&z>=B[2]&&z<=B[5]; if(inside&&B[6]) continue; if(tn<tb) tb=tn; }
+        let code=SKY, t=.3;
+        for(let s=0;s<400;s++){ const px=x+dx*t, py=oy+dy*t, pz=z+dz*t; rays++;
+          if(t>=tb){ code=BOX; break; }
+          if(px<-lim||px>lim||pz<-lim||pz>lim){ code=dy<0?SEA:SKY; break; }
+          if(py<sea){ code=SEA; break; }
+          if(dy>=0&&py>hmax){ code=SKY; break; }
+          if(hB(px,pz)>py){ let ci=Math.floor((px/S+.5)*M), cj=Math.floor((pz/S+.5)*M); ci=ci<0?0:ci>=M?M-1:ci; cj=cj<0?0:cj>=M?M-1:cj; code=cj*M+ci; break; }
+          if(t>Lr){ code=dy<0?SEA:SKY; break; }
+          t+=Math.max(.35,t*.1); }
+        hit[p*D+dd0]=code; if(dy>0){ vw+=dy; if(code===SKY) vs+=dy; } }
+      vis[p]=vw>0?vs/vw:1; } }
+  return {q0:d.q0,q1:d.q1,hit,vis,did,rays}; };
+/* ---- worker source: one direction of the horizon map (HorizonShadowSystem.bake's loop) ---- */
+const GE_JOB_HZ_BAKE=function(d,SH){ const A=SH.hzLand; if(!A||A.ver!==d.ver) throw new Error('the horizon land on this thread is not the one asked for');
+  const H=A.H, N=A.N, S=A.S, ts=S/N, steps=A.steps, hmax=A.hmax, bx=d.bx, Lr=N*1.5, k=d.k, a=k*2*Math.PI/A.dirs, du=Math.cos(a), dv=Math.sin(a), v=new Uint8Array(N*N), did=bx?new Uint8Array(N*N):null; let cnt=0, rj0=N, rj1=-1;
+  const hAt=(u,w)=>{ const i=Math.floor(u), j=Math.floor(w), fx=u-i, fy=w-j, p=H[j*N+i], q=H[j*N+i+1], c=H[(j+1)*N+i], e=H[(j+1)*N+i+1]; return p+(q-p)*fx+(c-p)*fy+(p-q-c+e)*fx*fy; };
+  for(let j=0;j<N;j++) for(let i=0;i<N;i++){
+    if(bx){ let t0b=0, t1b=Lr; if(Math.abs(du)<1e-6){ if(i<bx[0]||i>bx[2]) continue; } else { let p=(bx[0]-i)/du, q=(bx[2]-i)/du; if(p>q){ const s=p; p=q; q=s; } t0b=Math.max(t0b,p); t1b=Math.min(t1b,q); }
+      if(Math.abs(dv)<1e-6){ if(j<bx[1]||j>bx[3]) continue; } else { let p=(bx[1]-j)/dv, q=(bx[3]-j)/dv; if(p>q){ const s=p; p=q; q=s; } t0b=Math.max(t0b,p); t1b=Math.min(t1b,q); }
+      if(t0b>t1b) continue; if(j<rj0) rj0=j; if(j>rj1) rj1=j; did[j*N+i]=1; }
+    const h0=H[j*N+i], up=hmax-h0; let best=0;
+    for(let s=0;s<steps.length;s++){ const t=steps[s]*ts; if(up<=best*t) break;
+      const u=i+du*steps[s], w=j+dv*steps[s]; if(u<0||w<0||u>N-1.001||w>N-1.001) break; const tn=(hAt(u,w)-h0)/t; if(tn>best) best=tn; }
+    const ang=Math.atan(best)/(Math.PI/2); v[j*N+i]=Math.round(Math.sqrt(ang)*255); cnt++; }
+  return {k,v,did,cnt,rj0,rj1}; };
+/* ---- worker source: one record into the world cache's IndexedDB store, with its index of what to drop (WorldCacheSystem.diskPut / chunkPut) ---- */
+const GE_JOB_WC_PUT=function(d){ return new Promise((ok,no)=>{ let q; try{ q=indexedDB.open(d.db,1); }catch(e){ no(e); return; }
+    q.onupgradeneeded=()=>q.result.createObjectStore('w'); q.onerror=()=>no(q.error||new Error('IndexedDB did not open'));
+    q.onsuccess=()=>{ const db=q.result; try{ const tx=db.transaction('w','readwrite'), st=tx.objectStore('w'), ix=st.get(d.index);
+        ix.onsuccess=()=>{ const I=ix.result||{}; I[d.key]=Date.now(); const ks=Object.keys(I).sort((a,b)=>I[a]-I[b]); while(ks.length>d.max){ const o=ks.shift(); delete I[o]; st.delete(o); } st.put(d.value,d.key); st.put(I,d.index); };
+        tx.oncomplete=()=>{ db.close(); ok({ok:true}); }; tx.onerror=tx.onabort=()=>{ const e=tx.error; db.close(); no(e||new Error('IndexedDB write failed')); }; }catch(e){ db.close(); no(e); } }; }); };
+class HeavyJobSystem extends PESystem { static key='heavyJobs'; static needs=['workers'];
+  constructor(){ super('core.heavyJobs',{label:'Heavy jobs on worker threads: nav, probes, horizon, rocks, trees, cache writes, chunks',file:'core/pe_heavy_jobs.js',groups:['Worker jobs']});
+    this.st={}; this.defd=new Set(); this.navVer=0; this.navHash=''; this.pv=0; this.hv=0; this.wcBroken=''; this.checks=null; }
+  init(R){ this.R=R;
+    if(typeof Workers!=='undefined') Workers.setKindPri('dpBark','background');   /* the full-resolution bark (2 to 3 s a job) only sharpens what is already drawn: behind everything else */
+    R.commands.on('jobs',()=>this.report(),'jobs: the heavy jobs moved to worker threads: where each runs, how many ran there or fell back, main-thread ms');
+    R.commands.on('jobcheck',a=>this.check(a||'all'),'jobcheck [nav|path|probes|horizon|rocks|trees|all]: run the worker and the main-thread code on the same input and compare the arrays');
+    if(typeof GE!=='undefined'){ GE.jobs=()=>this.report(); GE.jobCheck=a=>this.check(a||'all'); } }
+  /* is this job set to the worker, and is there a pool? */
+  on(key,P){ return (P||geJobP())[key]!==GE_JOB_WHERE[1]&&typeof Workers!=='undefined'&&Workers.ok(); }
+  /* a job kind is shipped the first time it is used */
+  def(kind){ if(this.defd.has(kind)) return; this.defd.add(kind); const src={navBuild:()=>GE_JOB_NAV_BUILD.toString(),navPath:()=>GE_JOB_NAV_PATH.toString(),probeShape:()=>GE_JOB_PROBE_SHAPE.toString(),hzBake:()=>GE_JOB_HZ_BAKE.toString(),wcPut:()=>GE_JOB_WC_PUT.toString(),
+      rockShape:()=>'(()=>{ const RockGen=('+ROCKGEN_MAKE.toString()+')(); return d=>d.list?d.list.map(a=>RockGen.generateRock(a)):RockGen.generateRock(d); })()',
+      dpTree:()=>'(()=>{ const DP=('+DP_MAKE.toString()+')(); return d=>DP.tree.generateTree(d.p,d.lod); })()'}[kind]; Workers.define(kind,src()); }
+  /* the books: how often each job went to a worker, ran here by setting, or fell back here; the main-thread ms it cost either way */
+  count(job,how,mainMs,workMs){ const s=this.st[job]||(this.st[job]={worker:0,main:0,fallback:0,cancelled:0,mainMs:0,mainMsMax:0,workMs:0,last:''}); s[how]++; if(mainMs){ s.mainMs+=mainMs; if(mainMs>s.mainMsMax) s.mainMsMax=mainMs; } if(workMs) s.workMs+=workMs; s.last=how; return s; }
+  /* the nav grid every thread keeps: sent again only when its costs or heights changed (two hashes over the bytes) */
+  navShare(Nv){ const g=Nv.g, h=WorldCache.hash(g.cost)+WorldCache.hash(g.hgt)+g.n; if(h!==this.navHash){ this.navHash=h; this.navVer++; Workers.share('navGrid',{ver:this.navVer,n:g.n,cs:g.cs,cost:g.cost.slice(),hgt:g.hgt.slice()}); this.navShares=(this.navShares||0)+1; } return this.navVer; }
+  report(){ const P=geJobP(), r1=v=>Math.round(v*10)/10, out={}; const set={navPath:'jobNavPath',navBuild:'jobNavBuild',probes:'jobProbes',horizon:'jobHorizon',rocks:'jobRocks',trees:'jobTrees',cacheDisk:'jobCacheDisk',chunks:'jobStream'};
+    for(const k in set){ const s=this.st[k]||{worker:0,main:0,fallback:0,cancelled:0,mainMs:0,mainMsMax:0,workMs:0}; out[k]={setting:P[set[k]]||(k==='chunks'?GE_JOB_STREAM[0]:GE_JOB_WHERE[0]),onWorker:s.worker,onMainBySetting:s.main,fellBackToMain:s.fallback,cancelled:s.cancelled,mainThreadMs:r1(s.mainMs),mainThreadMsMax:r1(s.mainMsMax),workerMs:Math.round(s.workMs)}; }
+    return {pool:typeof Workers!=='undefined'&&Workers.ok()?Workers.ws.length+' threads':'no workers (everything on the main thread)',jobs:out,navGridSends:this.navShares||0,cacheWorker:this.wcBroken?'off: '+this.wcBroken:'ok',lastCheck:this.checks}; }
+  line(){ const r=this.report().jobs; return 'heavy jobs (on a worker / on the main thread by setting / fell back to the main thread, main-thread ms in all): '+Object.keys(r).map(k=>`${k} ${r[k].onWorker}/${r[k].onMainBySetting}/${r[k].fellBackToMain}${r[k].cancelled?' ('+r[k].cancelled+' cancelled)':''} ${r[k].mainThreadMs} ms`).join(' · ')+(this.wcBroken?' · cache writes back on the main thread: '+this.wcBroken:''); }
+  /* ---------- jobcheck: the worker's arrays against the main thread's ---------- */
+  same(a,b){ if(a===b) return true; if(a==null||b==null) return false; if(ArrayBuffer.isView(a)||Array.isArray(a)){ if(a.length!==b.length) return false; for(let i=0;i<a.length;i++) if(!this.same(a[i],b[i])) return false; return true; }
+    if(typeof a==='object'){ const ka=Object.keys(a).filter(k=>typeof a[k]!=='function'), kb=Object.keys(b).filter(k=>typeof b[k]!=='function'); if(ka.length!==kb.length) return false; for(const k of ka) if(!this.same(a[k],b[k])) return false; return true; }
+    return typeof a==='number'&&typeof b==='number'&&isNaN(a)&&isNaN(b); }
+  size(a){ let n=0; const w=x=>{ if(x==null) return; if(ArrayBuffer.isView(x)||Array.isArray(x)){ if(x.length&&typeof x[0]==='object') x.forEach(w); else n+=x.length; } else if(typeof x==='object') for(const k in x) w(x[k]); else n++; }; w(a); return n; }
+  async check(what){ const P=geJobP(), out={}, ms=f=>{ const t=performance.now(); const r=f(); return [r,+(performance.now()-t).toFixed(1)]; }, want=k=>what==='all'||what===k, t=async(k,f)=>{ if(!want(k)) return; try{ out[k]=await f(); }catch(e){ out[k]={same:false,error:String(e&&e.message||e)}; } };
+    if(typeof Workers==='undefined'||!Workers.ok()) return this.checks={error:'no workers'};
+    await t('nav',async()=>{ const Nv=Nav, n=Nv.g.n, G=Nv.G, S=Nv.R.terrain.size; this.def('navBuild');
+      const p=Workers.run('navBuild',{n,N:GE_N,S,HW:Nv.R.terrain.heights,ID:G.ID,WD:G.WD,OC:G.OC,RM:G.RM,sea:!!Nv.R.water.seaBase,maxSlope:P.navMaxSlope??38,slopeCost:P.navSlopeCost??3,road:P.navRoad??.6,swim:P.navWater==='Swim (costly)'},{pri:0}), r=await p;
+      const keep=Nv.g, dc=Nv.dynClear, om=Nv.stat.obstacleMs; let mainMs, m; Nv.g=Nv.alloc(n); Nv.obstacles=()=>{}; Nv.dynClear=null;   /* the main thread's ground loop into a spare grid; the real one is not touched */
+      try{ mainMs=ms(()=>Nv.rebuildBox(P,-1e9,-1e9,1e9,1e9))[1]; m=Nv.g; } finally{ delete Nv.obstacles; Nv.dynClear=dc; Nv.g=keep; Nv.stat.obstacleMs=om; }
+      return {same:this.same(r.type,m.type)&&this.same(r.cost,m.cost)&&this.same(r.hgt,m.hgt),cells:n*n,mainMs,workerMs:+p.info.ms.toFixed(1)}; });
+    await t('path',async()=>{ const Nv=Nav, S=Nv.R.terrain.size, q=[[0,-.42,0,.42],[-.3,0,.3,.05],[-.35,-.35,.35,.35],[.2,-.3,-.25,.3],[.05,.02,.3,.3]], res=[]; let all=true;
+      for(const a of q){ const wp=Nv.pathAsync(a[0]*S,a[1]*S,a[2]*S,a[3]*S,{wait:true,deadline:60000}), m=NavSystem.prototype.path.call(Nv,a[0]*S,a[1]*S,a[2]*S,a[3]*S), w=await wp;   /* both from the grid as it is this instant */
+        const eq=m.ok===w.ok&&m.searched===w.searched&&m.cost===w.cost&&m.length===w.length&&m.rawCells===w.rawCells&&this.same(m.points,w.points); if(!eq) all=false; res.push({ok:m.ok,same:eq,searched:m.searched,points:m.points?m.points.length:0,mainMs:m.ms,workerMs:w.workerMs,mainThreadMsWithWorker:w.mainMs,where:w.where}); }
+      return {same:all,queries:res}; });
+    await t('probes',async()=>{ const S=Probes, keep={hit:S.hit,vis:S.vis,base:S.base,gjob:S.gjob,stat:S.stat,cfg:S.cfg,NX:S.NX,D:S.D,NP:S.NP,S:S.S,dirs:S.dirs}, H=S.R.terrain.heights; if(!H) return {same:false,error:'no land'}; if(S.gjob) return {same:false,error:'a probe bake is running: try again when it is done'};
+      const NX=32, D=32, NL=GE_LP_OFF.length, NP=NX*NX*NL; S.NX=NX; S.D=D; S.NP=NP; S.S=S.R.terrain.size; S.hit=new Uint16Array(NP*D); S.vis=new Float32Array(NP); S.base=new Float32Array(NX*NX); const dirs=S.dirs=new Float32Array(D*3), ga=Math.PI*(3-Math.sqrt(5));
+      for(let i=0;i<D;i++){ const y=1-(i+.5)/D*2, r=Math.sqrt(1-y*y), a=i*ga; dirs[i*3]=Math.cos(a)*r; dirs[i*3+1]=y; dirs[i*3+2]=Math.sin(a)*r; }
+      let res; try{ S.startGeo(null); const J=S.gjob, st=S.stat, rl=S.relight, rd=S.ready; S.normals=()=>{};
+        const jobs=this.probeSend(S,J,P,true), parts=await Promise.all(jobs); const wh=new Uint16Array(NP*D), wv=new Float32Array(NP); let wms=0; for(let b=0;b<parts.length;b++){ this.probeApply(parts[b],wh,wv,NX,NL,D); wms+=jobs[b].info.ms; }
+        const mainMs=ms(()=>{ while(S.gjob===J&&!this.probeMain.call(S,1e9,P)); })[1]; S.stat=st; S.relight=rl; S.ready=rd;
+        res={same:this.same(wh,S.hit)&&this.same(wv,S.vis),probes:NP,dirs:D,codes:NP*D,mainMs,workerMs:Math.round(wms),bands:parts.length}; }
+      finally{ delete S.normals; Object.assign(S,keep); } return res; });
+    await t('horizon',async()=>{ const S=Horizon, H=S.R.terrain.heights, N=GE_N, keep={data:S.data,job:S.job,tex:S.tex,stat:S.stat}; if(!H) return {same:false,error:'no land'}; if(S.job) return {same:false,error:'a horizon bake is running: try again when it is done'}; let res;
+      try{ S.data=null; const J=this.hzStart(S,null), jobs=this.hzSend(S,J,H,true), parts=await Promise.all(jobs), wd=new Uint8Array(N*2*N*4); let wms=0; for(let b=0;b<parts.length;b++){ this.hzApply(parts[b],wd,J,N); wms+=jobs[b].info.ms; }
+        S.job=null; S.data=new Uint8Array(N*2*N*4); S.tex=null; const mainMs=ms(()=>{ while(!this.hzMain.call(S,null,1e9)); })[1]; if(S.tex) gl.deleteTexture(S.tex);   /* the main thread's own bake, into a spare array and a texture thrown away */
+        res={same:this.same(wd,S.data),texels:N*N*8,mainMs,workerMs:Math.round(wms)}; }
+      finally{ Object.assign(S,keep); } return res; });
+    await t('rocks',async()=>{ const T=RockGen.TYPES, list=[], out2=[]; let all=true, mm=0, wm=0; for(const ty of T.slice(0,6)) list.push({...ty.shape,form:ty.form,size:1,seed:1234+ty.id.length*31,detail:10,curve:1,gemcut:'brilliant'}); this.def('rockShape');
+      for(const a of list){ const [m,t1]=ms(()=>RockGen.generateRock(a)), p=Workers.run('rockShape',a,{pri:0}), w=await p; const eq=this.same(m,w); if(!eq) all=false; mm+=t1; wm+=p.info.ms; out2.push(eq); }
+      return {same:all,shapes:list.length,each:out2,mainMs:+mm.toFixed(1),workerMs:+wm.toFixed(1)}; });
+    await t('trees',async()=>{ const TP=DP.tree.TREE_PRESETS, names=Object.keys(TP).slice(0,3), out2=[]; let all=true, mm=0, wm=0, cl=0; this.def('dpTree');
+      for(const nm of names){ const p0={...TP[nm],seed:77,barkTexWorld:4}; const [m,t1]=ms(()=>DP.tree.generateTree(p0,2)), p=Workers.run('dpTree',{p:p0,lod:2},{pri:0}), w=await p; const eq=this.same(m,w); if(!eq) all=false; mm+=t1; wm+=p.info.ms; cl+=ms(()=>structuredClone(w))[1]; out2.push({tree:nm,same:eq,numbers:this.size(m)}); }
+      return {same:all,trees:out2,mainMs:+mm.toFixed(1),workerMs:+wm.toFixed(1),copyBackMsEstimate:+cl.toFixed(1)}; });
+    out.allSame=Object.values(out).every(o=>o&&o.same); return this.checks=out; }
+  /* ---------- light probes: send the bands, take a band's result ---------- */
+  probeSend(S,J,P,forCheck){ const NX=S.NX, D=S.D, NL=GE_LP_OFF.length, H=S.R.terrain.heights, boxes=[], useBox=P.probeObjects!==false; this.def('probeShape');
+    if(useBox&&typeof Spatial!=='undefined') for(const n of ['object','rock']){ const l=Spatial.layer(n); if(!l.n||!l.B||!l.tree) continue; boxes.push({B:l.B.slice(0,l.n*6),n:l.n,rock:n==='rock'?1:0}); }
+    const ver=++this.pv; Workers.share('probeLand',{ver,H:H.slice(),N:GE_N,S:S.S,NX,D,NL,off:GE_LP_OFF,M:GE_LP_M,dirs:S.dirs.slice(),base:S.base.slice(),boxes,hmax:J.hmax,sea:J.sea,useBox});
+    const jobs=[], per=256; for(let q0=0;q0<NX*NX;q0+=per) jobs.push(Workers.run('probeShape',{ver,q0,q1:Math.min(NX*NX,q0+per),bx:J.bx},{pri:forCheck?0:3,tag:forCheck?'probes.check':'probes.shape'})); return jobs; }
+  probeApply(r,hit,vis,NX,NL,D){ const n=r.q1-r.q0, NN=NX*NX; for(let c=0;c<n;c++){ if(!r.did[c]) continue; const q=r.q0+c; for(let k=0;k<NL;k++){ const p=k*NN+q, s=(c*NL+k)*D; vis[p]=r.vis[c*NL+k]; hit.set(r.hit.subarray(s,s+D),p*D); } } }
+  /* ---------- horizon map: the job record the bake keeps, the 8 direction jobs, a direction's result ---------- */
+  hzStart(S,box){ const H=S.R.terrain.heights, N=GE_N, Sz=S.R.terrain.size; if(!S.data) S.data=new Uint8Array(N*2*N*4); let hmax=-1e9; for(let q=0;q<H.length;q++) if(H[q]>hmax) hmax=H[q];
+    const steps=[]; for(let t=1;t<=8;t++) steps.push(t); for(let t=8*1.12;t<N*1.5;t*=1.12) steps.push(t);
+    let bx=null; if(box){ const m=2; bx=[(box[0]/Sz+.5)*N-.5-m,(box[1]/Sz+.5)*N-.5-m,(box[2]/Sz+.5)*N-.5+m,(box[3]/Sz+.5)*N-.5+m]; }
+    return {bx,hmax,steps,row:0,cnt:0,rj0:N,rj1:-1,ms:0,frames:0,box}; }
+  hzSend(S,J,H,forCheck){ this.def('hzBake'); const ver=++this.hv; Workers.share('hzLand',{ver,H:H.slice(),N:GE_N,S:S.R.terrain.size,steps:J.steps,hmax:J.hmax,dirs:GE_HZ_DIRS});
+    const jobs=[]; for(let k=0;k<GE_HZ_DIRS;k++) jobs.push(Workers.run('hzBake',{ver,k,bx:J.bx},{pri:forCheck?0:3,tag:forCheck?'horizon.check':'horizon'})); return jobs; }
+  hzApply(r,D,J,N){ const half=r.k>>2, ch=r.k&3, v=r.v, did=r.did; for(let j=0;j<N;j++){ const o=(j*N*2+half*N)*4+ch, b=j*N; for(let i=0;i<N;i++) if(!did||did[b+i]) D[o+i*4]=v[b+i]; } J.cnt+=r.cnt; if(r.rj0<J.rj0) J.rj0=r.rj0; if(r.rj1>J.rj1) J.rj1=r.rj1; }
+}
+/* the system itself is made in engine/main.js (const HeavyJobs); the wrappers below only run after that */
+/* ================= nav: path queries and the grid build ================= */
+if(typeof NavSystem!=='undefined'){ const NP=NavSystem.prototype, syncPath=NP.path, buildAll=NP.buildAll, update=NP.update;
+  NP.pathAsync=function(ax,az,bx,bz,opt={}){ const P=geJobP(), t0=performance.now();
+    if(!this.g) return Promise.resolve({ok:false,error:'the navigation map is not built yet'});
+    const main=(how,why)=>{ const r=syncPath.call(this,ax,az,bx,bz); r.where='main thread'+(why?' ('+why+')':''); HeavyJobs.count('navPath',how,r.ms); return r; };
+    if(!HeavyJobs.on('jobNavPath',P)) return Promise.resolve(main('main',''));
+    if(!opt.wait&&!Workers.free()) return Promise.resolve(main('fallback','workers busy'));
+    const g=this.g, n=g.n, cs=g.cs, Hh=this.R.terrain.size/2, s=this.nearest(this.idx(ax,az)), e=this.nearest(this.idx(bx,bz));
+    if(s<0||e<0) return Promise.resolve(this.keep({ok:false,error:'no open ground near '+(s<0?'the start':'the end'),ms:+(performance.now()-t0).toFixed(2)}));
+    HeavyJobs.def('navPath'); const ver=HeavyJobs.navShare(this), tag=opt.tag?'navPath:'+opt.tag:undefined; if(tag) HeavyJobs.count('navPath','cancelled',0).cancelled+=Workers.cancelTag(tag)-1;
+    const job=Workers.run('navPath',{ver,s,e,climb:P.navClimb??.6,heur:P.navHeur??1,road:P.navRoad??.6,smooth:P.navSmooth!==false},{pri:opt.pri??0,tag,deadline:opt.deadline??(P.jobNavDeadline??50)}), m0=performance.now()-t0;
+    return job.then(r=>{ const t1=performance.now(); let out;
+      if(!r.found) out={ok:false,error:'no way through (water, steep ground or blocked)',searched:r.searched};
+      else { const cells=Array.from(r.cells), hg=this.g.hgt;
+        const pts=cells.map((q,k)=>{ let x=(q%n+.5)*cs-Hh, z=(((q/n)|0)+.5)*cs-Hh; if(k===0){ x=ax; z=az; } if(k===cells.length-1&&q===this.idx(bx,bz)){ x=bx; z=bz; } return [+x.toFixed(2),+this.R.terrain.heightAt(x,z).toFixed(2),+z.toFixed(2)]; });
+        if(s!==this.idx(ax,az)) pts[0]=[(s%n+.5)*cs-Hh,hg[s],((s/n)|0)*cs+cs*.5-Hh].map(v=>+v.toFixed(2));
+        let len=0; for(let k=1;k<pts.length;k++) len+=Math.hypot(pts[k][0]-pts[k-1][0],pts[k][2]-pts[k-1][2]);
+        out={ok:true,points:pts,length:+len.toFixed(1),cost:+r.cost.toFixed(1),rawCells:r.raw,searched:r.searched}; }
+      out.workerMs=+job.info.ms.toFixed(2); out.waitMs=+(job.info.waited||0).toFixed(2); out.where='worker'; out.ms=out.workerMs; out.wallMs=+(performance.now()-t0).toFixed(2); this.keep(out);   /* ms: the search itself, as navPath reports it; wallMs: from asking to the answer */ out.mainMs=+(m0+performance.now()-t1).toFixed(2); HeavyJobs.count('navPath','worker',out.mainMs,job.info.ms); return out; },
+      err=>{ if(err&&err.cancelled==='cancelled') return {ok:false,cancelled:true,error:'replaced by a newer query'}; return main('fallback',err&&err.cancelled?'waited past the deadline':'worker failed: '+(err&&err.message)); }); };
+  if(typeof GameEngine!=='undefined') GameEngine.navPathAsync=function(ax,az,bx,bz,opt){ return Nav.pathAsync(ax,az,bx,bz,opt); };
+  /* the full build: the ground loop on a worker, the obstacles stamped here when it lands */
+  NP.buildAll=function(P){ const n=Math.round(+P.navRes||256), H=this.R.terrain.heights, strm=typeof WorldStream!=='undefined'&&WorldStream.on;
+    if(this.navJob){ Workers.cancel(this.navJob.id); this.navJob=null; HeavyJobs.count('navBuild','cancelled',0); }
+    if(!HeavyJobs.on('jobNavBuild',P)||!H||(n!==GE_N&&strm)){ const t=performance.now(); buildAll.call(this,P); HeavyJobs.count('navBuild',HeavyJobs.on('jobNavBuild',P)?'fallback':'main',performance.now()-t); return; }
+    if(!Workers.free()){ const t=performance.now(); buildAll.call(this,P); HeavyJobs.count('navBuild','fallback',performance.now()-t); return; }
+    const t0=performance.now(), G=this.G, S=this.R.terrain.size, tile=new Float64Array(256); for(let b=0;b<16;b++) this.bandSums(b,tile); this.queue.length=0; HeavyJobs.def('navBuild');
+    const job=Workers.run('navBuild',{n,N:GE_N,S,HW:H,ID:G.ID,WD:G.WD,OC:G.OC,RM:G.RM,sea:!!this.R.water.seaBase,maxSlope:P.navMaxSlope??38,slopeCost:P.navSlopeCost??3,road:P.navRoad??.6,swim:P.navWater==='Swim (costly)'},{pri:1.5,tag:'nav.build'});
+    const J=this.navJob={id:job.id,tile,sig:this.sig}, m0=performance.now()-t0;
+    job.then(r=>{ if(this.navJob!==J) return; this.navJob=null; const t1=performance.now(); if(this.dynClear) this.dynClear(); if(!this.g||this.g.n!==n) this.g=this.alloc(n); else this.g.cs=S/n; const g=this.g;
+        g.type.set(r.type); g.cost.set(r.cost); g.hgt.set(r.hgt); g.gnd.set(r.gnd); const tO=performance.now(); this.obstacles(P,0,0,n-1,n-1); this.stat.obstacleMs=+(performance.now()-tO).toFixed(1);
+        this.tileSum=J.tile; this.nFull++; this.stat.buildMs=+job.info.ms.toFixed(1); this.counts(); this.dbg.dirty=true; this.last=null; const mm=m0+performance.now()-t1; this.stat.buildMainMs=+mm.toFixed(1); HeavyJobs.count('navBuild','worker',mm,job.info.ms); },
+      e=>{ if(this.navJob!==J) return; this.navJob=null; if(e&&e.cancelled==='cancelled') return; const t=performance.now(); buildAll.call(this,geJobP()); HeavyJobs.count('navBuild','fallback',performance.now()-t); }); };
+  /* while the grid is being built on a worker: the old grid keeps serving; a newer change starts the build again; boxes that change meanwhile wait in the queue */
+  NP.update=function(dt,P){ if(!this.navJob) return update.call(this,dt,P); if(P.nav===false||!this.R.terrain.heights) return; const sig=this.signature(P); if(sig!==this.sig){ this.sig=sig; this.buildAll(P); return; } if(this.walk&&this.g) this.follow(P); };
+  /* a walked path blocked by a moving obstacle is searched again on a worker */
+  if(typeof NavDynamicSystem!=='undefined'){ const rp=NavDynamicSystem.prototype.replan; NavDynamicSystem.prototype.replan=function(P){ const N=this.N; if(!HeavyJobs.on('jobNavPath',P)) return rp.call(this,P); if(this.rpBusy) return; const W=N.walk, S=this;
+      N.path=function(ax,az,bx,bz){ S.rpBusy=true; N.pathAsync(ax,az,bx,bz,{tag:'replan'}).then(p=>{ S.rpBusy=false; if(p.ok&&N.walk===W){ W.pts=p.points; W.i=1; S.stat.replans++; } },()=>{ S.rpBusy=false; }); return {ok:false}; };
+      try{ rp.call(this,P); } finally{ delete N.path; } }; } }
+/* ================= light probes: the shape bake ================= */
+if(typeof LightProbeSystem!=='undefined'){ const LP=LightProbeSystem.prototype, geo=LP.geometry; HeavyJobSystem.prototype.probeMain=geo;
+  LP.geometry=function(budget,P){ const J=this.gjob; if(!J) return geo.call(this,budget,P);
+    if(J.w===undefined){ J.w=false; if(J.q===0&&HeavyJobs.on('jobProbes',P)){ if(!Workers.free()) HeavyJobs.count('probes','fallback',0); else { const t0=performance.now(), S=this, NX=this.NX, NL=GE_LP_OFF.length, D=this.D; Workers.cancelTag('probes.shape');
+          const jobs=HeavyJobs.probeSend(this,J,P); J.w='sent'; J.left=jobs.length; J.wms=0; J.mm=performance.now()-t0;
+          for(const job of jobs) job.then(r=>{ if(S.gjob!==J||J.w!=='sent') return; const t1=performance.now(); HeavyJobs.probeApply(r,S.hit,S.vis,NX,NL,D); J.rays+=r.rays; J.wms+=job.info.ms; J.mm+=performance.now()-t1; if(--J.left===0) J.w='done'; },
+            e=>{ if(S.gjob!==J||J.w!=='sent'||(e&&e.cancelled==='cancelled')) return; Workers.cancelTag('probes.shape'); J.w=false; J.q=0; J.failed=String(e&&e.message||e); HeavyJobs.count('probes','fallback',0); }); } }
+      else if(J.q===0) HeavyJobs.count('probes','main',0); }
+    if(J.w==='sent'){ J.frames++;   /* a change of the land while it bakes: stop, and bake again from the newest land (a full bake stays a full bake) */
+      if(this.pend&&performance.now()>=this.settle){ Workers.cancelTag('probes.shape'); HeavyJobs.count('probes','cancelled',J.mm); if(!J.bx) this.pend='all'; else if(this.pend!=='all'){ const m=60, b=[J.bx[0]+m,J.bx[1]+m,J.bx[2]-m,J.bx[3]-m], p=this.pend; this.pend=[Math.min(p[0],b[0]),Math.min(p[1],b[1]),Math.max(p[2],b[2]),Math.max(p[3],b[3])]; } this.gjob=null; }
+      return false; }
+    if(J.w==='done'){ J.w=false; J.q=this.NX*this.NX; J.ms=J.wms; const t1=performance.now(), r=geo.call(this,budget,P); this.stat.geoWhere='worker threads'; HeavyJobs.count('probes','worker',J.mm+performance.now()-t1,J.wms); return r; }
+    const t1=performance.now(), r=geo.call(this,budget,P); (HeavyJobs.st.probes||HeavyJobs.count('probes','main',0)).mainMs+=performance.now()-t1; if(r) this.stat.geoWhere='main thread'; return r; }; }
+/* ================= horizon map ================= */
+if(typeof HorizonShadowSystem!=='undefined'){ const HZ=HorizonShadowSystem.prototype, bake=HZ.bake; HeavyJobSystem.prototype.hzMain=bake;
+  HZ.bake=function(box,budget=1e9){ const P=geJobP(), H=this.R.terrain.heights; let J=this.job;
+    if(!J){ if(!H||!HeavyJobs.on('jobHorizon',P)){ const t1=performance.now(), r=bake.call(this,box,budget); HeavyJobs.count('horizon','main',performance.now()-t1); return r; }
+      if(!Workers.free()){ const t1=performance.now(), r=bake.call(this,box,budget); HeavyJobs.count('horizon','fallback',performance.now()-t1); return r; }
+      const t0=performance.now(), S=this, N=GE_N; Workers.cancelTag('horizon'); J=this.job=HeavyJobs.hzStart(this,box); const jobs=HeavyJobs.hzSend(this,J,H); J.w='sent'; J.left=jobs.length; J.mm=performance.now()-t0;
+      for(const job of jobs) job.then(r=>{ if(S.job!==J||J.w!=='sent') return; const t1=performance.now(); HeavyJobs.hzApply(r,S.data,J,N); J.ms+=job.info.ms; J.mm+=performance.now()-t1; if(--J.left===0) J.w='done'; },
+        e=>{ if(S.job!==J||J.w!=='sent'||(e&&e.cancelled==='cancelled')) return; Workers.cancelTag('horizon'); J.w=false; J.row=0; J.cnt=0; J.rj0=N; J.rj1=-1; J.ms=0; HeavyJobs.count('horizon','fallback',0); });
+      return false; }
+    if(J.w==='sent'){ J.frames++; if(this.pend&&performance.now()>=this.settle){ Workers.cancelTag('horizon'); HeavyJobs.count('horizon','cancelled',J.mm); const b=J.box, p=this.pend; if(!b) this.pend='all'; else if(p!=='all') this.pend=[Math.min(p[0],b[0]),Math.min(p[1],b[1]),Math.max(p[2],b[2]),Math.max(p[3],b[3])]; this.job=null; } return false; }
+    if(J.w==='done'){ J.w=false; J.row=GE_HZ_DIRS*GE_N; const wms=J.ms, t1=performance.now(), r=bake.call(this,null,budget); this.stat.where='worker threads'; HeavyJobs.count('horizon','worker',J.mm+performance.now()-t1,wms); return r; }
+    const t1=performance.now(), r=bake.call(this,box,budget); (HeavyJobs.st.horizon||HeavyJobs.count('horizon','main',0)).mainMs+=performance.now()-t1; return r; }; }
+/* ================= rock shapes ================= */
+if(typeof RockSystem!=='undefined'&&typeof ROCKGEN_MAKE!=='undefined'){ const RS=RockSystem.prototype, build=RS.build;
+  RS.build=function(P){ const mix=GE_ROCK_MIX[P.rockMix]||GE_ROCK_MIX['Natural mix'], kinds=[...new Set(mix)], det=Math.round(P.rockDetail??10), so=P.rockPlacement==='Random'?(this.reseed||0)*7919:0, seed=(P.rockSeed??1)*131+so, vsig=[seed,det,P.rockMix].join('|');
+    if(this.vsig===vsig&&this.variants) return build.call(this,P);   /* the shapes are there: place the rocks */
+    if(!HeavyJobs.on('jobRocks',P)){ build.call(this,P); HeavyJobs.count('rocks','main',this.stat.genMs||0); return; }
+    if(this.shapeMain===vsig){ this.shapeMain=null; build.call(this,P); HeavyJobs.count('rocks','fallback',this.stat.genMs||0); return; }   /* the worker failed on these shapes: made here, as before */
+    if(this.shapeJob&&this.shapeJob.vsig===vsig) return;   /* these shapes are on their way */
+    if(!Workers.free()&&!this.shapeJob){ build.call(this,P); HeavyJobs.count('rocks','fallback',this.stat.genMs||0); return; }
+    const t0=performance.now(), S=this; if(this.shapeJob){ Workers.cancelTag('rocks.shapes'); HeavyJobs.count('rocks','cancelled',0); } HeavyJobs.def('rockShape'); const J=this.shapeJob={vsig}, list=[], at=[];
+    for(const k of kinds){ const T=RockGen.TYPES.find(t=>t.id===k); if(!T) continue;
+      for(let v=0;v<2;v++){ list.push({...T.shape,form:T.form,size:1,seed:seed+v*977+k.length*31,detail:k==='pebble'||k==='smooth'?Math.max(4,Math.round(det*.5)):det,curve:1,gemcut:'brilliant'}); at.push(k); } }
+    if(!list.length){ this.shapeJob=null; return build.call(this,P); }
+    const job=Workers.run('rockShape',{list},{pri:2,tag:'rocks.shapes'}), mm=performance.now()-t0;   /* every shape of the mix in one job (a tenth of a second or two) */
+    job.then(res=>{ if(S.shapeJob!==J) return; const t1=performance.now(), variants={}; res.forEach((g,i)=>{ let hr=0; for(let q=0;q<g.position.length;q+=3) hr=Math.max(hr,Math.hypot(g.position[q],g.position[q+2])); g.hr=hr; (variants[at[i]]||(variants[at[i]]=[])).push(g); });
+        S.shapeJob=null; if(S.vm){ for(const m in S.vm) for(const x of S.vm[m]) S.free(x); S.vm=null; } S.variants=variants; S.vsig=vsig; S.sig=''; HeavyJobs.count('rocks','worker',mm+performance.now()-t1,job.info.ms); },
+      e=>{ if(S.shapeJob!==J||(e&&e.cancelled==='cancelled')) return; S.shapeJob=null; S.sig=''; S.shapeMain=vsig; }); }; }
+/* ================= trees ================= */
+if(typeof VegetationSystem!=='undefined'&&typeof DP_MAKE!=='undefined'){ const VS=VegetationSystem.prototype, plan=VS.vegPlan, grow=VS.vegGrow;
+  /* the tree itself comes from the worker (pre) or is grown here; either way the ms spent in generateTree on the main thread are what is counted */
+  VS.vegGrow=function(va,kind,name,seed,lod,v,V){ if(this.treeDry){ this.treeDry.push(kind==='tree'?{name,seed,lod}:null); return; }
+    if(kind!=='tree') return grow.apply(this,arguments);
+    const pre=this.treePre, T=DP.tree, real=T.generateTree; let n=0, ms=0; T.generateTree=function(p,l){ n++; const t=performance.now(); try{ return pre&&n===1&&pre.near?pre.near:pre&&n===2&&pre.far?pre.far:real.apply(this,arguments); } finally{ ms+=performance.now()-t; } };
+    try{ return grow.apply(this,arguments); } finally{ T.generateTree=real; HeavyJobs.count('trees',pre?'worker':HeavyJobs.on('jobTrees')?'fallback':'main',ms,pre?pre.wms:0); } };
+  VS.vegPlan=function(P){ plan.call(this,P); const Q=this.G.veg.queue, S=this; if(typeof Workers!=='undefined') Workers.cancelTag('trees');
+    if(!HeavyJobs.on('jobTrees',P)||!Q||!Q.length) return; HeavyJobs.def('dpTree');
+    this.treeDry=[]; try{ for(const f of Q) f(); } finally{ var A=this.treeDry; this.treeDry=null; } if(A.length!==Q.length) return;
+    const TP=DP.tree.TREE_PRESETS, bark=P.barkTile??4;
+    Q.forEach((job,i)=>{ const a=A[i]; if(!a) return; const p={...(TP[a.name]||TP['Broadleaf (oak)']),seed:a.seed,barkTexWorld:bark}, rec={near:null,far:null,fail:false,wms:0,t:performance.now(),left:a.lod>=3?1:2};
+      const send=(lod,key)=>{ const jb=Workers.run('dpTree',{p,lod},{pri:2+i*.001,tag:'trees'}); jb.then(r=>{ rec[key]=r; rec.wms+=jb.info.ms; rec.left--; },()=>{ rec.fail=true; rec.left--; }); };
+      send(a.lod,'near'); if(a.lod<3) send(3,'far');
+      const gate=()=>{ if(rec.left>0&&!rec.fail&&performance.now()-rec.t<60000){ S.G.veg.queue.push(gate); return; }   /* not back yet: the next plant in the queue grows meanwhile */
+        S.treePre=rec.fail||rec.left>0?null:rec; try{ job(); } finally{ S.treePre=null; } };
+      Q[i]=gate; }); }; }
+/* ================= the world cache's disk writes ================= */
+if(typeof WorldCacheSystem!=='undefined'){ const WC=WorldCacheSystem.prototype, diskPut=WC.diskPut, chunkPut=WC.chunkPut;
+  WC.diskPut=function(k,e){ const P=geJobP(), t0=performance.now(); if(!HeavyJobs.on('jobCacheDisk',P)||HeavyJobs.wcBroken){ diskPut.call(this,k,e); HeavyJobs.count('cacheDisk',HeavyJobs.wcBroken?'fallback':'main',performance.now()-t0); return; }
+    HeavyJobs.def('wcPut'); if(Workers.cancelTag('wc:'+k)) HeavyJobs.count('cacheDisk','cancelled',0);
+    const job=Workers.run('wcPut',{db:GE_WC_DB,index:'_index',max:GE_WC_DISK_MAX,key:k,value:{E:e.E,rel:e.rel,ms:e.ms,bake:e.bake}},{pri:3,tag:'wc:'+k}); const mm=performance.now()-t0;
+    job.then(()=>{ this.disk.writes++; HeavyJobs.count('cacheDisk','worker',mm,job.info.ms); },err=>{ if(err&&err.cancelled==='cancelled') return; HeavyJobs.wcBroken=String(err&&err.message||err); const t1=performance.now(); diskPut.call(this,k,e); HeavyJobs.count('cacheDisk','fallback',performance.now()-t1); }); };
+  if(chunkPut) WC.chunkPut=function(k,e,P){ if(!HeavyJobs.on('jobCacheDisk',P)||HeavyJobs.wcBroken||!this.on(P)||!this.diskOn(P)) return chunkPut.call(this,k,e,P);
+    const t0=performance.now(); chunkPut.call(this,k,e,{...P,worldCache:GE_WC_MODES[1]});   /* the memory part, as before */ HeavyJobs.def('wcPut'); Workers.cancelTag('wc:'+k);
+    const job=Workers.run('wcPut',{db:GE_WC_DB,index:'_cindex',max:64,key:k,value:e},{pri:3,tag:'wc:'+k}), mm=performance.now()-t0;
+    job.then(()=>{ HeavyJobs.count('cacheDisk','worker',mm,job.info.ms); },err=>{ if(err&&err.cancelled==='cancelled') return; HeavyJobs.wcBroken=String(err&&err.message||err); chunkPut.call(this,k,e,P); HeavyJobs.count('cacheDisk','fallback',0); }); }; }
+/* ================= streamed chunks: priority by distance, cancelled on leave (the hooks terrain/stream.js calls) ================= */
+if(typeof WorldStreamSystem!=='undefined'){ const WS=WorldStreamSystem.prototype, clearAll=WS.clearAll, pri=(dx,dz)=>1+Math.min(.95,Math.hypot(dx,dz)/8);
+  WS.jobQ=function(P,k,dx,dz){ if(P.jobStream===GE_JOB_STREAM[1]) return null; const max=Math.max(1,Math.round(P.jobStreamMax??4)); if(this.flight.size<max){ (this.jobKeys||(this.jobKeys=new Set())).add(k); HeavyJobs.count('chunks','worker',0); } return {max,pri:pri(dx,dz),tag:'stream:'+k}; };
+  WS.jobLeave=function(P,pcx,pcz,ring){ const K=this.jobKeys; if(!K||!K.size) return; for(const k of K){ if(!this.flight.has(k)){ K.delete(k); continue; } const c=k.split(','), cx=+c[0], cz=+c[1], d=Math.max(Math.abs(cx-pcx),Math.abs(cz-pcz)), tag='stream:'+k, L=Workers.match(tag);
+      if(!L.length){ continue; } if(d>ring+1||!this.inGrid(cx,cz)||(d>ring&&L[0].state==='queued')){ Workers.cancelTag(tag); this.flight.delete(k); K.delete(k); HeavyJobs.count('chunks','cancelled',0); } else Workers.setPri(tag,pri(cx-pcx,cz-pcz)); } };
+  WS.clearAll=function(){ if(this.jobKeys&&this.jobKeys.size&&typeof Workers!=='undefined'){ Workers.cancelTag('stream:*'); this.jobKeys.clear(); } return clearAll.apply(this,arguments); }; }
+GameEngine.schema['Worker jobs']={ jobNavPath:{v:GE_JOB_WHERE[0],options:GE_JOB_WHERE,label:'Nav path queries (navPathAsync, re-plans of a walked path)'}, jobNavDeadline:[50,0,2000,5,'Nav path: ms a query may wait for a thread before the main thread does it'],
+  jobNavBuild:{v:GE_JOB_WHERE[0],options:GE_JOB_WHERE,label:'Nav grid build (the full build; local rebuilds stay on the main thread)'},
+  jobProbes:{v:GE_JOB_WHERE[0],options:GE_JOB_WHERE,label:'Light probes: the shape bake'}, jobHorizon:{v:GE_JOB_WHERE[0],options:GE_JOB_WHERE,label:'Horizon map bake'},
+  jobRocks:{v:GE_JOB_WHERE[0],options:GE_JOB_WHERE,label:'Rock shapes (RockGen.generateRock)'}, jobTrees:{v:GE_JOB_WHERE[0],options:GE_JOB_WHERE,label:'Trees and bushes (DynamicPlants generateTree)'},
+  jobCacheDisk:{v:GE_JOB_WHERE[0],options:GE_JOB_WHERE,label:'World cache: writing to disk (IndexedDB)'},
+  jobStream:{v:GE_JOB_STREAM[0],options:GE_JOB_STREAM,label:'Streamed chunks: how their builds are queued'}, jobStreamMax:[4,1,12,1,'Streamed chunks: builds waiting or running at once (priority queue)'],
+  jobStarveMs:[2000,0,20000,100,'Job ageing: a waiting job gains one priority level per this many ms (0 = strict priorities)'], jobAhead:[1,0,4,1,'Jobs posted ahead to each thread (it starts them without waiting for the main thread; 0 = one at a time)'],
+  _note:'The heavy jobs run on the worker pool by priority (interactive, near, normal, background), can be cancelled, and fall back to the main thread when no worker is free. Main thread (as before) runs each exactly as before v186. Commands: jobs, jobcheck, workers.' };
+
+/* =====================================================================
    Predator Engine · main (engine/main.js): the one place systems are made and wired. Last file of the build.
    1. make: every system in the standard form is constructed here, in this order, with no arguments. A constructor sets up the system's own state and nothing else.
    2. wire: each system's init(R) is called. R holds every system by its key (R.assets, R.models, R.sound, R.sea, R.boat, R.tiers, R.spatial, R.log), the scheduler
@@ -16315,6 +17436,8 @@ const TexComp=Predator.make(TexCompSystem); /* texture compression and the mater
 const Entities=Predator.make(EntitySystem); /* placed objects: build, update, draw */
 const EntityMgr=Predator.make(EntityManager); /* the entity register: every live thing, culling and update lists (entities/pe_entity_mgr.js) */
 const GameStates=Predator.make(GameStateSystem); /* game states: loading, menu, play, pause; GameEngine.state.go('pause') (core/pe_gamestate.js) */
+const SimStep=Predator.make(FixedStepSystem); /* fixed-step simulation, input frames, record and replay (sim/pe_fixedstep.js) */
+const Net=Predator.make(NetSystem);          /* networking: the network worker, snapshots, remote players (net/pe_net.js) */
 const Input=Predator.make(InputSystem);     /* pointer painting and the brush */
 const SkySys=Predator.make(SkySystem);     /* sky and clouds passes, cloud shadows, lens flares, the frame's light */
 const Cars=Predator.make(CarSystem);       /* the car: model, physics, ramps and the race track */
@@ -16344,6 +17467,7 @@ const Destruct=Predator.make(DestructSystem); /* destructible ground: craters, d
 const Nav=Predator.make(NavSystem);         /* the walking map and A* paths (v180) */
 const NavDyn=Predator.make(NavDynamicSystem); /* v181: moving things (rock pieces, moving objects, the car) as temporary cells on the walking map */
 const StepSnd=Predator.make(StepSoundSystem); /* footsteps and impacts by material (v180) */
+const SndWk=Predator.make(SoundWorkletSystem); /* sound on the audio thread: the worklet engine (v186) */
 const Prints=Predator.make(FootprintSystem); /* footprints, landings and rolling balls pressed into soft ground */
 const GroundState=Predator.make(GroundStateSystem); /* v181: wetness and snow remembered by the ground; the unified stamp map */
 const Weather=Predator.make(WeatherSystem); /* rain, snow, hail, sand, ash: falling particles, haze and storm flashes */
@@ -16351,6 +17475,7 @@ const Fauna=Predator.make(FaunaSystem);     /* the living ecosystem: birds or pa
 const Access=Predator.make(AccessSystem);   /* accessibility: text size */
 const Lens=Predator.make(CameraLens);        /* the walking camera and the lens presets */
 const SeaSprayFx=Predator.make(SeaSpray);   /* spray, splashes, marine snow and dive bubbles */
+const HeavyJobs=Predator.make(HeavyJobSystem); /* v186: nav, probes, horizon, rocks, trees, cache writes and chunk builds on the worker pool (core/pe_heavy_jobs.js) */
 /* systems spread over several files: each file adds its part (Predator.part); the fields only that system writes live in it, the rest stay on the engine object */
 const WaterSys=Predator.make(Predator.partClass('water','water'));        /* lakes, rivers, falls, the under-water view, the sea probe */
 const TerrainSys=Predator.make(Predator.partClass('terrain','terrain'));  /* heights each frame, editing, relief, the baked ground */
