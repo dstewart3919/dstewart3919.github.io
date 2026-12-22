@@ -6,34 +6,6 @@ Predator Engine system folder. Files in build order (engine/manifest.json). Gene
 groundstate: the part of  that belongs to this system
 
 
-## `gs_system.js` (20 KB)
+## `gs_system.js` (25 KB)
 groundstate: the part of  that belongs to this system
 
-- `constructor()` 
-- `isOn(P)` 
-- `init(R)` 
-- `P()` 
-- `unified(P)` 
-- `alloc()` 
-- `free()` 
-- `slopes()` — per world (and after the land changes): slope, warmth (climate map, C), the land cells (the open sea is always
-- `kinds(P)` 
-- `tick(dt,P)` 
-- `sim(P,dt)` 
-- `fallCells(P)` 
-- `advance(sec)` 
-- `at(A,x,z)` 
-- `wetAt(x,z)` 
-- `snowAt(x,z)` 
-- `wetBlob(at,r,v)` 
-- `fill(w,s)` 
-- `crater(x,z,r)` 
-- `uniforms(P)` 
-- `stampFocus(P,on)` 
-- `printGround(P,x,z)` 
-- `rnd(a,b)` 
-- `stamps(F,P,dt)` 
-- `sprayAt(x,z,swH)` 
-- `dry(F,S,d)` 
-- `report()` 
-- `line()` 

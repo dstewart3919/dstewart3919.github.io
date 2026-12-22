@@ -1,14 +1,12 @@
 /* Predator Engine · terrain · its core shader programs (split out of the core's init in v105). Each is built once, at the engine's init: GE_PROG.<name>() -> this.p.<name> */
 /* the terrain mesh's vertex shader (shared by the terrain, its depth pass and the roads) */
-const GE_TVS=`#version 300 es
+const GE_TVS = `#version 300 es
       precision highp float; precision highp int; precision highp sampler2D; invariant gl_Position; uniform sampler2D uT; uniform mat4 uVP; ${GE_GRID} ${GE_BEND} out vec3 vP;
       void main(){ bool e; ivec2 c=geCell(e); vec2 xz=geXZ(c,e); float h=texelFetch(uT,c,0).r; if(geT>0.){ xz=mix(xz,geXZ(geC1,e),geT); h=mix(h,texelFetch(uT,geC1,0).r,geT); } vP=vec3(xz.x,h,xz.y); gl_Position=uVP*vec4(geBend(vP),1.); }`;
-
-GE_PROG.tDepth=()=>geProgram(`#version 300 es
-        precision highp float; in vec3 vP; out vec4 o; ${typeof GE_HOLE_DECL!=='undefined'?GE_HOLE_DECL:''} void main(){ ${typeof GE_HOLE_DEPTH!=='undefined'?GE_HOLE_DEPTH:''} o=vec4(0.); }`,GE_TVS);
-
-GE_PROG.terrain=()=>geProgram(GE_HEAD+GE_LM_ON+`in vec3 vP; layout(location=0) out vec4 o0; ${GE_COMMON}
-        uniform sampler2D uT,uW,uSh,uPlants,uPlants2; uniform vec4 uMA[${GE_NL}],uMB[${GE_NL}],uPal[${GE_NL}],uBrush; uniform vec4 uSw; uniform vec2 uMacro; uniform float uBeachH,uRockS,uSnowH,uBlend,uBlendN,uCaust,uWetI,uClipY; uniform float uOcOn; ${typeof GE_HOLE_DECL!=='undefined'?GE_HOLE_DECL:''}
+GE_PROG.tDepth = () => geProgram(`#version 300 es
+        precision highp float; in vec3 vP; out vec4 o; ${typeof GE_HOLE_DECL !== 'undefined' ? GE_HOLE_DECL : ''} void main(){ ${typeof GE_HOLE_DEPTH !== 'undefined' ? GE_HOLE_DEPTH : ''} o=vec4(0.); }`, GE_TVS);
+GE_PROG.terrain = () => geProgram(GE_HEAD + GE_LM_ON + `in vec3 vP; layout(location=0) out vec4 o0; ${GE_COMMON}
+        uniform sampler2D uT,uW,uSh,uPlants,uPlants2; uniform vec4 uMA[${GE_NL}],uMB[${GE_NL}],uPal[${GE_NL}],uBrush; uniform vec4 uSw; uniform vec2 uMacro; uniform float uBeachH,uRockS,uSnowH,uBlend,uBlendN,uCaust,uWetI,uClipY; uniform float uOcOn; ${typeof GE_HOLE_DECL !== 'undefined' ? GE_HOLE_DECL : ''}
 #ifdef GE_FFTSEA
         uniform highp sampler2DArray uFG; uniform vec4 uFL;
 #endif
@@ -47,7 +45,7 @@ GE_PROG.terrain=()=>geProgram(GE_HEAD+GE_LM_ON+`in vec3 vP; layout(location=0) o
           gH=t.a; ro=gRo; vec3 c=pow(t.rgb,vec3(2.2))*mix(1.,gAo,.6)*(.7+.34*m1+.26*m2)*(.92+.16*m3); return mix(c,c*vec3(1.08,1.,.86),m2)*uMA[id].rgb; }
         /* height blend: inside a blend zone the texture that stands higher shows through first (sand fills between pebbles, grass tips over soil) */
         float hmx(float w,float h0,float h1){ return clamp(w+(h1-h0)*uHB*(1.-abs(2.*w-1.)),0.,1.); }
-        void main(){ geGemInit(); geLmIn=1.; /* baked light map (lighting/pe_lightmap.js) */ ${typeof GE_HOLE_MAIN!=='undefined'?GE_HOLE_MAIN:''} if(uClip==1&&vP.y<uClipY) discard; vec2 uc=clamp(vP.xz/uS+.5,0.,1.); float tx=1./float(uN), cell=uS*tx;
+        void main(){ geGemInit(); geLmIn=1.; /* baked light map (lighting/pe_lightmap.js) */ ${typeof GE_HOLE_MAIN !== 'undefined' ? GE_HOLE_MAIN : ''} if(uClip==1&&vP.y<uClipY) discard; vec2 uc=clamp(vP.xz/uS+.5,0.,1.); float tx=1./float(uN), cell=uS*tx;
           vec4 t=texture(uT,uc), w=texture(uW,uc), sh=texture(uSh,uc);
           float hL=texture(uT,uc-vec2(tx,0.)).r, hR=texture(uT,uc+vec2(tx,0.)).r, hB=texture(uT,uc-vec2(0.,tx)).r, hT=texture(uT,uc+vec2(0.,tx)).r; /* fine relief from the erosion grid: slope the 256 height map cannot hold, so gullies and ridges shade (and turn to rock) at four times the mesh's detail */
           vec4 rl=texture(uRel,uc), rm=texture(uRelM,uc); float rk=uRelK*(1.-smoothstep(.3,1.2,w.r)); vec3 n=normalize(vec3(hL-hR-rl.x*rk*2.*cell,2.*cell,hB-hT-rl.y*rk*2.*cell));
@@ -67,7 +65,7 @@ GE_PROG.terrain=()=>geProgram(GE_HEAD+GE_LM_ON+`in vec3 vP; layout(location=0) o
           /* painted and climate ids over two jittered lattices (one blend zone wide, one about twice that), so every border is a broad, gradual cross-fade with a wandering edge */
           float wI[${GE_NL}]; for(int i=0;i<${GE_NL};i++) wI[i]=0.;
           for(int oc=0;oc<2;oc++){ float bz=uBlend*(oc==0?1.:2.3), fq=oc==0?.3:.11; vec2 g=uc*float(uN)/bz+(vec2(noise(vec3(vP.xz*fq,3.+float(oc)*5.)),noise(vec3(vP.xz*fq,9.+float(oc)*5.)))-.5)*uBlendN-.5+float(oc)*.37, gi=floor(g), gf=fract(g);
-            for(int q4=0;q4<4;q4++){ vec2 o2=vec2(float(q4&1),float(q4>>1)); ivec2 q=clamp(ivec2((gi+o2+.5-float(oc)*.37)*bz),ivec2(0),ivec2(uN-1)); int id=clamp(int(texelFetch(uT,q,0).g+.5),0,${GE_NL-1}); vec2 ww=mix(1.-gf,gf,o2); wI[id]+=ww.x*ww.y*.5; } }
+            for(int q4=0;q4<4;q4++){ vec2 o2=vec2(float(q4&1),float(q4>>1)); ivec2 q=clamp(ivec2((gi+o2+.5-float(oc)*.37)*bz),ivec2(0),ivec2(uN-1)); int id=clamp(int(texelFetch(uT,q,0).g+.5),0,${GE_NL - 1}); vec2 ww=mix(1.-gf,gf,o2); wI[id]+=ww.x*ww.y*.5; } }
           /* sample only what this pixel can show: grass and rock are shared by the rules and the painted ids, everything else is fetched where it has weight */
           bool au=wI[0]>.002, deep=du>.7, nR=wI[4]>.002||(wR>.001&&(au||uSteep==1)), nG=wI[2]>.002||(au&&wD<.999&&!deep);
           if(nG){ cGrass=matCol(2,vP,r0); hGr=gH; nGr=gNx; }
@@ -158,4 +156,4 @@ ${GE_GS_WET}
             lit=m*lam; }
           lit+=geGemAdd(mk,uc,vP,V,dist,fin);   /* v181: emissive ground (Glow: ground) */
           float bd=length(vP.xz-uBrush.xy); lit+=vec3(1.,.8,.2)*uBrush.w*(smoothstep(.07,0.,abs(bd/uBrush.z-1.))+.2*step(bd,uBrush.z*.05));
-          o0=vec4(fin?geFog(lit*uExp,V,dist):lit,min(dist,4.9e4)); }`,GE_TVS);
+          o0=vec4(fin?geFog(lit*uExp,V,dist):lit,min(dist,4.9e4)); }`, GE_TVS);

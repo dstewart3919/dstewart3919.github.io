@@ -4,23 +4,49 @@
    water and the sun's direction after refraction. The shading is in the water shader (its underside: Snell's window), the ground shader (sunlight dimmed by the
    water above) and the final pass (absorption, scattering, light shafts, the meniscus band, drops).
    ===================================================================== */
-Predator.part('water',{fields:["uw"],methods:{
-  /* the analytic sea's height at x,z (the same seven waves as geWave in GE_WAVES), for the camera and the physics */
-  waveJS(x,z,P,t){ const wk=(P.windSpeed??10)/10, D=Math.PI/180; let h=0, a=P.waveH*wk, L=P.waveL;
-    for(let i=0;i<7;i++){ const ang=P.wind*D+((i*.618)%1-.5)*1.9, k=6.2832/L, ph=(Math.cos(ang)*x+Math.sin(ang)*z)*k-Math.sqrt(9.8*k)*t+i*2.4, sn=.5+.5*Math.sin(ph); h+=a*(2*Math.pow(sn,1.7)-1); a*=.72; L*=.63; } return h; },
-  uwU(P,eye){ const S=this.uw||(this.uw={under:false,wetT:-99}), lvl=this.G.stillWaterAt?this.G.stillWaterAt(eye[0],eye[2]):this.G.waterAt(eye[0],eye[2]); if(!(lvl>-1e6)){ S.under=false; S.mode=0; return {uUW:[0,0,0,0]}; }
-    const sea=!!(this.baseWater&&lvl===0), fft=P.seaModel===GE_SEAS[1]&&this.G.oc&&this.G.oc.SP, k=sea?1:0, wk=(P.windSpeed??10)/10, amp=k*(fft?this.G.oc.SP.Hs*.9:P.waveH*wk*1.7);
-    const hc=lvl+(k&&this.G.seaWave?this.G.seaWave(eye[0],eye[2]):0), under=S.under?eye[1]<hc+.08:eye[1]<hc-.6;   /* with a little hysteresis, as the example has */
-    if(S.under&&!under) S.wetT=this.R.core.time; S.under=under;
-    const near=Math.abs(eye[1]-lvl)<amp+1.3, wet=under?0:clamp(1-(this.R.core.time-S.wetT)/5,0,1), mode=near?2:under?1:0; S.mode=mode;
-    if(!mode&&!wet) return {uUW:[0,lvl,k,0]};
-    /* the light under water (the example's computeLight, scaled to this engine's sun) */
-    const L=this.G.sunL||[0,1,0], sc=this.G.sunCol||[1,1,1], am=this.G.ambS||[.3,.4,.6], sinEl=Math.max(L[1],.02), Lin=[0,1,2].map(c=>sc[c]*sinEl*.5+am[c]*1.2), tint=[.03,.25,.32];
-    const ce=Math.sqrt(Math.max(0,1-L[1]*L[1])), st=ce/1.333, ct=Math.sqrt(1-st*st), hl=Math.hypot(L[0],L[2])||1;
-    return {uUW:[mode,lvl,k,wet*.85],uUWc:Lin.map((v,c)=>v*tint[c]),uUWs:[.3,.056,.043],uUWr:[L[0]/hl*st,ct,L[2]/hl*st]}; }
-}});
-
+Predator.part('water', { fields: ["uw"], methods: {
+    /* the analytic sea's height at x,z (the same seven waves as geWave in GE_WAVES), for the camera and the physics */
+    waveJS(x, z, P, t) {
+      const wk = (P.windSpeed ?? 10) / 10, D = Math.PI / 180;
+      let h = 0, a = P.waveH * wk, L = P.waveL;
+      for (let i = 0; i < 7; i++) {
+        const ang = P.wind * D + ((i * .618) % 1 - .5) * 1.9, k = 6.2832 / L, ph = (Math.cos(ang) * x + Math.sin(ang) * z) * k - Math.sqrt(9.8 * k) * t + i * 2.4, sn = .5 + .5 * Math.sin(ph);
+        h += a * (2 * Math.pow(sn, 1.7) - 1);
+        a *= .72;
+        L *= .63;
+      }
+      return h;
+    },
+    uwU(P, eye) {
+      const S = this.uw || (this.uw = { under: false, wetT: -99 }), lvl = this.G.stillWaterAt ? this.G.stillWaterAt(eye[0], eye[2]) : this.G.waterAt(eye[0], eye[2]);
+      if (!(lvl > -1e6)) {
+        S.under = false;
+        S.mode = 0;
+        return { uUW: [0, 0, 0, 0] };
+      }
+      const sea = !!(this.baseWater && lvl === 0), fft = P.seaModel === GE_SEAS[1] && this.G.oc && this.G.oc.SP, k = sea ? 1 : 0, wk = (P.windSpeed ?? 10) / 10, amp = k * (fft ? this.G.oc.SP.Hs * .9 : P.waveH * wk * 1.7);
+      const hc = lvl + (k && this.G.seaWave ? this.G.seaWave(eye[0], eye[2]) : 0), under = S.under ? eye[1] < hc + .08 : eye[1] < hc - .6; /* with a little hysteresis, as the example has */
+      if (S.under && !under)
+        S.wetT = this.R.core.time;
+      S.under = under;
+      const near = Math.abs(eye[1] - lvl) < amp + 1.3, wet = under ? 0 : clamp(1 - (this.R.core.time - S.wetT) / 5, 0, 1), mode = near ? 2 : under ? 1 : 0;
+      S.mode = mode;
+      if (!mode && !wet)
+        return { uUW: [0, lvl, k, 0] };
+      /* the light under water (the example's computeLight, scaled to this engine's sun) */
+      const L = this.G.sunL || [0, 1, 0], sc = this.G.sunCol || [1, 1, 1], am = this.G.ambS || [.3, .4, .6], sinEl = Math.max(L[1], .02), Lin = [0, 1, 2].map(c => sc[c] * sinEl * .5 + am[c] * 1.2), tint = [.03, .25, .32];
+      const ce = Math.sqrt(Math.max(0, 1 - L[1] * L[1])), st = ce / 1.333, ct = Math.sqrt(1 - st * st), hl = Math.hypot(L[0], L[2]) || 1;
+      return { uUW: [mode, lvl, k, wet * .85], uUWc: Lin.map((v, c) => v * tint[c]), uUWs: [.3, .056, .043], uUWr: [L[0] / hl * st, ct, L[2] / hl * st] };
+    }
+  } });
 /* v142: the under-water uniforms as a provider of the shared block (stage 1.5: after the sea's own, before the lamps), then the FFT ocean's under-water light, then the beach run-up */
-Predator.uniforms('water',1.5,function(X){ return this.uwU(X.P,X.eye); });
-Predator.uniforms('water.ocean',1.5,function(X){ const {P,L,sunC,ambS,geoOn}=X; return (typeof OcSurf!=='undefined'&&geoOn&&OcSurf.active(P))?OcSurf.light(L,sunC,ambS):{uOcOn:0,uAnime:0}; });
-Predator.uniforms('water',3,function(X){ return {uSw:this.swashU(X.P,X.wk,X.D)}; });
+Predator.uniforms('water', 1.5, function (X) {
+  return this.uwU(X.P, X.eye);
+});
+Predator.uniforms('water.ocean', 1.5, function (X) {
+  const { P, L, sunC, ambS, geoOn } = X;
+  return (typeof OcSurf !== 'undefined' && geoOn && OcSurf.active(P)) ? OcSurf.light(L, sunC, ambS) : { uOcOn: 0, uAnime: 0 };
+});
+Predator.uniforms('water', 3, function (X) {
+  return { uSw: this.swashU(X.P, X.wk, X.D) };
+});

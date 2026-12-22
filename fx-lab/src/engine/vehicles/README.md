@@ -14,28 +14,6 @@ vehicles: the Rig & Motion Lab cars on the first closed road (carLoad, carTrack,
 vehicles: the part of  that belongs to this system
 
 
-## `car_system.js` (25 KB)
+## `car_system.js` (31 KB)
 vehicles: the part of  that belongs to this system
 
-- `constructor()` — Predator Engine · the car: the system (loading, rig, driving, drawing) (vehicles/car_system.js, split out of v
-- `isOn(P)` 
-- `init(R)` 
-- `load(P)` 
-- `free(C)` 
-- `attribs()` 
-- `metrics(P,G,M,jName,jT,jB)` 
-- `track(P)` 
-- `speeds(T,P)` 
-- `kicker(T)` 
-- `tf(A,s,T=this.trk)` 
-- `tYaw(s,T=this.trk)` 
-- `rampAt(s)` 
-- `rampMesh(T)` 
-- `reset(s=4)` 
-- `spin()` 
-- `stepSim(dt,P)` 
-- `place(dt)` 
-- `mats()` 
-- `update(dt,P)` 
-- `draw(P,U,depth,ci)` 
-- `hud()` 

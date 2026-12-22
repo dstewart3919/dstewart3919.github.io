@@ -9,17 +9,10 @@ tiers: the part of  that belongs to this system
 ## `ge_tiers.js` (8 KB)
 six quality tiers, the device snapshot, the tier tables
 
-- `constructor()` 
-- `snap()` 
-- `pick(d)` 
-- `check(P)` 
-- `init(R)` 
 
-## `render.js` (3 KB)
+## `render.js` (4 KB)
 tiers: the part of ge_render.js that belongs to this system
 
-- `director(P,eye,cam)` 
-- `texScale(P)` 
 
 ## `render2.js` (1 KB)
 tiers: the part of ge_render.js that belongs to this system

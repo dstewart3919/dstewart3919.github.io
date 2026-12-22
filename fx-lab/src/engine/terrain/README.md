@@ -10,175 +10,46 @@ terrain: the part of  that belongs to this system
 terrain: the part of  that belongs to this system
 
 
-## `world.js` (4 KB)
+## `world.js` (5 KB)
 terrain: the part of ge_world.js that belongs to this system
 
-- `macTick(P,U,fin)` 
-- `macBake(P,U,res,box)` 
 
 ## `world2.js` (1 KB)
 terrain: the part of ge_world.js that belongs to this system
 
 
-## `render.js` (9 KB)
+## `render.js` (13 KB)
 terrain: the part of ge_render.js that belongs to this system
 
-- `pad(P,x,z,r,opts={})` 
-- `hAt(x,z)` 
-- `pick(e)` 
-- `dab(ti,hit,P,first)` 
-- `exportMap(P)` 
-- `importMap(P)` 
-- `importR16(P,U)` — A 16-bit raw height map (.r16: square, little-endian, the format terrain tools such as Terrabanana export). Wh
-- `passWorld(X)` 
 
-## `stream.js` (23 KB)
+## `stream.js` (29 KB)
 terrain: the part of  that belongs to this system
 
-- `constructor()` 
-- `isOn(P)` 
-- `init(R)` 
-- `b(k)` 
-- `n(k)` — ---------- the chunk lattice ----------
-- `kOfCell(g)` 
-- `kOf(x)` 
-- `inGrid(cx,cz)` 
-- `key(cx,cz)` 
-- `hAt(x,z)` 
-- `edges()` 
-- `genBase()` 
-- `rules(P)` 
-- `job(cx,cz)` 
-- `ckey(cx,cz)` 
-- `update(dt,P)` 
-- `load(res,P)` 
-- `clearAll()` — a built chunk: its arrays kept for hAt and the instance lists, its heights on the GPU (stream_render.js)
-- `rebuildSet(P)` 
-- `collideSphere(x,y,z,rad,N)` 
-- `mats(P)` 
-- `go(cx,cz)` 
-- `seams()` 
-- `report()` 
-- `line()` 
-- `chunkGet(k,P)` 
-- `chunkPut(k,e,P)` 
-- `chunkDisk(k,P)` 
-- `chunkStat()` 
 
-## `stream_render.js` (23 KB)
+## `stream_render.js` (28 KB)
 terrain: the part of  that belongs to this system
 
-- `prog(k)` 
-- `upload(c)` 
-- `free(c)` 
-- `grid(s,nx,nz)` 
-- `lod(c,eye,base,k)` 
-- `box(c,R)` 
-- `nbr(c,dx,dz,base)` 
-- `ground(p,list,R)` 
-- `draw(X)` 
-- `drawDepth(P,U)` 
-- `rockMesh(kind,v,g)` 
-- `rmFree(m)` 
-- `chunkRocks(c,P,V)` — every loaded chunk's rocks: one instance list grouped by shape, and the collision list
-- `instRocks(P)` 
-- `drawRocks(U,depth,pl)` 
-- `pvao(pt)` 
-- `chunkTrees(c,P,V,vid,vs)` — one chunk's trees, made once per chunk (and again if the plants are regrown or resized): split into 8 x 8 tile
-- `instPlants(P,eye)` 
-- `drawPlants(P,U,depth,eye)` 
-- `instFree()` 
 
-## `destruct.js` (18 KB)
+## `destruct.js` (22 KB)
 terrain: the part of  that belongs to this system
 
-- `constructor()` 
-- `init(R)` 
-- `P()` 
-- `aim(r)` 
-- `snapTake()` 
-- `changed(x0,z0,x1,z1,o={})` 
-- `crater(x,z,r,o={})` 
-- `dig(x,z,o={})` 
-- `debris(x,z,r,mat,n,force)` 
-- `tick(dt,P)` 
-- `key()` 
-- `save()` — ---------- keep / restore ----------
-- `load()` 
-- `restore()` 
-- `report()` 
-- `line()` 
 
-## `holes.js` (30 KB)
+## `holes.js` (36 KB)
 terrain: the part of  that belongs to this system
 
-- `constructor()` 
-- `P()` 
-- `on()` 
-- `init(R)` 
-- `tick(P)` 
-- `sdShape(s,x,y,z)` 
-- `sd(x,y,z)` 
-- `grad(x,y,z,o)` 
-- `meshH(x,z)` 
-- `maskAt(x,z)` 
-- `inCave(x,y,z)` 
-- `ground(x,y,z,h)` — ---------- collision ----------
-- `collideSphere(x,y,z,rad,N)` 
-- `boxOf(pts)` 
-- `add(kind,pts,o={})` 
-- `packCv()` 
-- `clear(quiet)` 
-- `ensureTex()` 
-- `upload(i0,j0,w,h)` 
-- `maskBox(x0,z0,x1,z1,clearPlants)` 
-- `uniG0()` 
-- `tube(s)` 
-- `mesh(pos,nor,idx)` 
-- `free(m)` 
-- `prog(depth)` 
-- `draw(P,U,X,depth)` 
-- `rockPrep(r)` 
-- `rockClip(r,pos,a,b,c)` 
-- `slopeAt(x,z)` 
-- `cave(x,z,o={})` 
-- `punch(x,z,r,o={})` 
-- `report()` 
-- `line()` 
 
-## `detail_mesh.js` (10 KB)
+## `detail_mesh.js` (12 KB)
 terrain: the part of  that belongs to this system
 
-- `constructor()` 
-- `P()` 
-- `init(R)` 
-- `capture(rel,P)` 
-- `dAt(x,z)` 
-- `place(P)` 
-- `square()` 
-- `ensureGrid(M)` 
-- `prog(depth)` 
-- `draw(P,U,X,depth,stride)` 
-- `report()` 
-- `line()` 
 
-## `terrain_fixes.js` (13 KB)
+## `terrain_fixes.js` (15 KB)
 terrain: the part of  that belongs to this system
 
-- `constructor()` 
-- `init(R)` 
-- `fallsSheet(L)` 
-- `bankFn(E,w)` 
-- `line()` 
 
-## `play.js` (3 KB)
+## `play.js` (5 KB)
 terrain: the part of new_effects67.js that belongs to this system
 
-- `bucketsBuild()` 
-- `bucketsVis(pl,slot)` 
-- `cellAt(x,z)` 
 
 ## `terrain_iface.js` (1 KB)
 terrain: the part of  that belongs to this system
 
-- `heightAt(x,z)` 

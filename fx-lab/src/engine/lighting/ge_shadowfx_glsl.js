@@ -2,15 +2,15 @@
    Predator Engine · lighting · the shader half of the shadow filtering modes (lighting/ge_shadowfx_glsl.js). It is only a string of shader code, put into
    GE_COMMON (core/core_shaders.js) right after the library's cascade lookup, so it must come before core_shaders.js in the build. Its system is
    lighting/ge_shadowfx.js. geCSMx() is what geShadow() asks for the sun's shadow:
-     no flag        the library's fxrCSM, today's soft PCF (9 taps on the nearest cascade, 4 on the others)
-     GE_SHHARD      one shadow texel, no filtering (hard edges, the cheapest)
-     GE_SHPCSS      contact-hardening soft shadows (NVIDIA PCSS): a blocker search in a raw copy of the depth map (uShAux) finds how far above the point the
-                    caster is, which sets the size of the PCF filter (sharp where an object touches the ground, wide under a high branch)
-     GE_SHVSM       variance shadows: the depth and its square (blurred once, uShAux) and Chebyshev's bound, with a light-bleed cut
-     GE_SHCONE      with any of the above: the effect object's own SDF marched toward the sun gives a cone soft shadow (Shadow Techniques example)
+   no flag        the library's fxrCSM, today's soft PCF (9 taps on the nearest cascade, 4 on the others)
+   GE_SHHARD      one shadow texel, no filtering (hard edges, the cheapest)
+   GE_SHPCSS      contact-hardening soft shadows (NVIDIA PCSS): a blocker search in a raw copy of the depth map (uShAux) finds how far above the point the
+          caster is, which sets the size of the PCF filter (sharp where an object touches the ground, wide under a high branch)
+   GE_SHVSM       variance shadows: the depth and its square (blurred once, uShAux) and Chebyshev's bound, with a light-bleed cut
+   GE_SHCONE      with any of the above: the effect object's own SDF marched toward the sun gives a cone soft shadow (Shadow Techniques example)
    The depth map itself never changes format: light shafts, the spot light, the horizon blend and every other reader keep using uShadow as before.
    ===================================================================== */
-const GE_SHFX_GLSL=`
+const GE_SHFX_GLSL = `
 #if defined(GE_SHPCSS)||defined(GE_SHVSM)
   uniform highp sampler2D uShAux;
 #endif

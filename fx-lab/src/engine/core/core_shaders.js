@@ -1,50 +1,150 @@
 /* Predator Engine · the core: shader programs, feature flags and the shared shader code (core/core_shaders.js, split out of core/core.js in v136; the build joins the files in manifest order, so the code runs exactly as before) */
-let GE_VF='';
-const GE_NOCACHE={uMode:1};
+let GE_VF = '';
+const GE_NOCACHE = { uMode: 1 };
 /* v174: every engine fragment shader gets a hidden switch for the overdraw view (renderer/pe_overdraw.js): with uGE_OD set, the shader runs as it is (discards
    included) and then writes one count instead of its colour. A uniform branch at the very end: free when off. */
-function geODWrap(fs){ if(typeof fs!=='string'||fs.includes('uGE_OD')||!/void\s+main\s*\(\s*\)/.test(fs)) return fs; const m=fs.match(/layout\s*\(\s*location\s*=\s*0\s*\)\s*out\s+(?:(?:highp|mediump|lowp)\s+)?vec4\s+(\w+)/)||fs.match(/\bout\s+(?:(?:highp|mediump|lowp)\s+)?vec4\s+(\w+)\s*;/);
-  if(!m) return fs; return fs.replace(/void\s+main\s*\(\s*\)/,'void main_od()')+`\nuniform float uGE_OD;\nvoid main(){ main_od(); if(uGE_OD>.5) ${m[1]}=vec4(1./255.); }`; }
-function geProgram(fs,vs){ fs=geODWrap(fs); const P=vs===undefined?program(fs):program(fs,vs); P._src=[fs,vs===undefined?VS:vs]; P.cache={'':{p:P.p,u:P.u}}; P.vf=''; return P; }
+function geODWrap(fs) {
+  if (typeof fs !== 'string' || fs.includes('uGE_OD') || !/void\s+main\s*\(\s*\)/.test(fs))
+    return fs;
+  const m = fs.match(/layout\s*\(\s*location\s*=\s*0\s*\)\s*out\s+(?:(?:highp|mediump|lowp)\s+)?vec4\s+(\w+)/) || fs.match(/\bout\s+(?:(?:highp|mediump|lowp)\s+)?vec4\s+(\w+)\s*;/);
+  if (!m)
+    return fs;
+  return fs.replace(/void\s+main\s*\(\s*\)/, 'void main_od()') + `\nuniform float uGE_OD;\nvoid main(){ main_od(); if(uGE_OD>.5) ${m[1]}=vec4(1./255.); }`;
+}
+function geProgram(fs, vs) {
+  fs = geODWrap(fs);
+  const P = vs === undefined ? program(fs) : program(fs, vs);
+  P._src = [fs, vs === undefined ? VS : vs];
+  P.cache = { '': { p: P.p, u: P.u } };
+  P.vf = '';
+  return P;
+}
 /* a program's variant key keeps only the flags its own source mentions, so turning a feature on recompiles just the programs that use it */
 /* v175: half precision per system (settings halfGround, halfPlants, halfWater, halfPost; clouds are in sky/render.js): a program whose tag is in an enabled group
    gets its own variant with mediump floats. Off by default; positions far from the origin lose detail in 16 bits, so it is an option to try on a phone. */
-const GE_HALF_GROUPS={ terrain:'halfGround', tDepth:'halfGround', road:'halfGround', plant:'halfPlants', pSprite:'halfPlants', water:'halfWater', final:'halfPost' };
-let GE_HALF={};
-function geHalfSrc(fs){ return fs.replace('precision highp float;','precision mediump float;').replace(/\buniform\s+(float|vec2|vec3|vec4|mat2|mat3|mat4)\b/g,'uniform highp $1'); }   /* the math in 16 bits; uniforms stay 32 (they must match the vertex shader's) */
-function geHalfOn(P){ const g=P._tag&&GE_HALF_GROUPS[P._tag]; return !!(g&&GE_HALF[g]); }
-function geVFKey(P){ if(P._vfIn!==GE_VF){ if(!P._fl){ P._fl=new Set(); for(const m of (P._src[0]+'\n'+(P._src[1]||'')).matchAll(/\bGE_([A-Z][A-Z0-9_]*)\b/g)) P._fl.add(m[1]); }
-    P._vfIn=GE_VF; P._vfK=GE_VF.split(',').filter(f=>f&&P._fl.has(f)).sort().join(','); } return P._vfK; }
-function geUse(P,uni){
-  if(typeof GE_EMHOOK==='function') GE_EMHOOK(P);   /* v180: the emissive layer turns its slot on for glowing programs only (renderer/pe_emissive.js) */
-  if(P._src){ const K=geVFKey(P)+(geHalfOn(P)?'|HALF':''); if(P.vf!==K){ let v=P.cache[K];
-    if(!v){ const half=K.endsWith('|HALF'), d=K.replace('|HALF','').split(',').filter(Boolean).map(f=>'#define GE_'+f+'\n').join(''), ins=s=>/^#version[^\n]*\n/.test(s)?s.replace(/^(#version[^\n]*\n)/,'$1'+d):s;
-      try{ const q=program(half?geHalfSrc(ins(P._src[0])):ins(P._src[0]),ins(P._src[1])); v=P.cache[K]={p:q.p,u:q.u}; }catch(e){ console.warn('shader variant',K,e); if(typeof PELog!=='undefined') PELog.add('shader variant','['+(K||'none')+'] '+String(e&&e.message||e).slice(0,400)); v=P.cache[K]=P.cache['']; } }
-    P.p=v.p; P.u=v.u; P.vf=K; } }
-  gl.useProgram(P.p); const L=P.u, C=L.__c||(L.__c={}); let unit=0;
-  for(const k in uni){ const loc=L[k]; if(loc==null||k==='__c') continue; const v=uni[k];
-    if(v&&v.tex){ if(unit===13) unit=15;   /* 13 and 14 are bound by hand (the ground's material arrays) */ gl.activeTexture(gl.TEXTURE0+unit); gl.bindTexture(v.arr?gl.TEXTURE_2D_ARRAY:v.d3?gl.TEXTURE_3D:gl.TEXTURE_2D,v.tex); if(C[k]!==unit){ gl.uniform1i(loc,unit); C[k]=unit; } unit++; continue; }
-    if(typeof v==='number'){ if(C[k]!==v||GE_NOCACHE[k]){ gl.uniform1f(loc,v); C[k]=v; } continue; }
-    if(v&&v.i!==undefined){ if(C[k]!==v.i||GE_NOCACHE[k]){ gl.uniform1i(loc,v.i); C[k]=v.i; } continue; }
-    if(v&&v.u4){ gl.uniform4uiv(loc,v.u4); continue; }   /* uvec4 arrays (bit masks): small, set every time */
-    const a=v&&v.v4?v.v4:v; if(!a||a.length===undefined) continue; let c=C[k], same=!!c&&c.length===a.length&&!GE_NOCACHE[k];
-    if(same) for(let i=0;i<a.length;i++) if(c[i]!==a[i]){ same=false; break; }
-    if(same) continue; if(!c||c.length!==a.length) c=C[k]=new Float32Array(a.length); c.set(a);
-    if(v.v4||a.length===4) gl.uniform4fv(loc,a); else if(a.length===2) gl.uniform2fv(loc,a); else if(a.length===3) gl.uniform3fv(loc,a); else if(a.length===16) gl.uniformMatrix4fv(loc,false,a); }   /* the same shapes use() accepts */
-  return P; }
-const GE_HEAD=`#version 300 es
+const GE_HALF_GROUPS = { terrain: 'halfGround', tDepth: 'halfGround', road: 'halfGround', plant: 'halfPlants', pSprite: 'halfPlants', water: 'halfWater', final: 'halfPost' };
+let GE_HALF = {};
+function geHalfSrc(fs) {
+  return fs.replace('precision highp float;', 'precision mediump float;').replace(/\buniform\s+(float|vec2|vec3|vec4|mat2|mat3|mat4)\b/g, 'uniform highp $1');
+} /* the math in 16 bits; uniforms stay 32 (they must match the vertex shader's) */
+function geHalfOn(P) {
+  const g = P._tag && GE_HALF_GROUPS[P._tag];
+  return !!(g && GE_HALF[g]);
+}
+function geVFKey(P) {
+  if (P._vfIn !== GE_VF) {
+    if (!P._fl) {
+      P._fl = new Set();
+      for (const m of (P._src[0] + '\n' + (P._src[1] || '')).matchAll(/\bGE_([A-Z][A-Z0-9_]*)\b/g))
+        P._fl.add(m[1]);
+    }
+    P._vfIn = GE_VF;
+    P._vfK = GE_VF.split(',').filter(f => f && P._fl.has(f)).sort().join(',');
+  }
+  return P._vfK;
+}
+function geUse(P, uni) {
+  if (typeof GE_EMHOOK === 'function')
+    GE_EMHOOK(P); /* v180: the emissive layer turns its slot on for glowing programs only (renderer/pe_emissive.js) */
+  if (P._src) {
+    const K = geVFKey(P) + (geHalfOn(P) ? '|HALF' : '');
+    if (P.vf !== K) {
+      let v = P.cache[K];
+      if (!v) {
+        const half = K.endsWith('|HALF'), d = K.replace('|HALF', '').split(',').filter(Boolean).map(f => '#define GE_' + f + '\n').join(''), ins = s => /^#version[^\n]*\n/.test(s) ? s.replace(/^(#version[^\n]*\n)/, '$1' + d) : s;
+        try {
+          const q = program(half ? geHalfSrc(ins(P._src[0])) : ins(P._src[0]), ins(P._src[1]));
+          v = P.cache[K] = { p: q.p, u: q.u };
+        }
+        catch (e) {
+          console.warn('shader variant', K, e);
+          if (typeof PELog !== 'undefined')
+            PELog.add('shader variant', '[' + (K || 'none') + '] ' + String(e && e.message || e).slice(0, 400));
+          v = P.cache[K] = P.cache[''];
+        }
+      }
+      P.p = v.p;
+      P.u = v.u;
+      P.vf = K;
+    }
+  }
+  gl.useProgram(P.p);
+  const L = P.u, C = L.__c || (L.__c = {});
+  let unit = 0;
+  for (const k in uni) {
+    const loc = L[k];
+    if (loc == null || k === '__c')
+      continue;
+    const v = uni[k];
+    if (v && v.tex) {
+      if (unit === 13)
+        unit = 15; /* 13 and 14 are bound by hand (the ground's material arrays) */
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(v.arr ? gl.TEXTURE_2D_ARRAY : v.d3 ? gl.TEXTURE_3D : gl.TEXTURE_2D, v.tex);
+      if (C[k] !== unit) {
+        gl.uniform1i(loc, unit);
+        C[k] = unit;
+      }
+      unit++;
+      continue;
+    }
+    if (typeof v === 'number') {
+      if (C[k] !== v || GE_NOCACHE[k]) {
+        gl.uniform1f(loc, v);
+        C[k] = v;
+      }
+      continue;
+    }
+    if (v && v.i !== undefined) {
+      if (C[k] !== v.i || GE_NOCACHE[k]) {
+        gl.uniform1i(loc, v.i);
+        C[k] = v.i;
+      }
+      continue;
+    }
+    if (v && v.u4) {
+      gl.uniform4uiv(loc, v.u4);
+      continue;
+    } /* uvec4 arrays (bit masks): small, set every time */
+    const a = v && v.v4 ? v.v4 : v;
+    if (!a || a.length === undefined)
+      continue;
+    let c = C[k], same = !!c && c.length === a.length && !GE_NOCACHE[k];
+    if (same)
+      for (let i = 0; i < a.length; i++)
+        if (c[i] !== a[i]) {
+          same = false;
+          break;
+        }
+    if (same)
+      continue;
+    if (!c || c.length !== a.length)
+      c = C[k] = new Float32Array(a.length);
+    c.set(a);
+    if (v.v4 || a.length === 4)
+      gl.uniform4fv(loc, a);
+    else if (a.length === 2)
+      gl.uniform2fv(loc, a);
+    else if (a.length === 3)
+      gl.uniform3fv(loc, a);
+    else if (a.length === 16)
+      gl.uniformMatrix4fv(loc, false, a);
+  } /* the same shapes use() accepts */
+  return P;
+}
+const GE_HEAD = `#version 300 es
   precision highp float; precision highp int; precision highp sampler2D; precision highp sampler2DShadow; precision highp samplerCube; precision highp sampler2DArray;
   ${NOISE}`;
-const GE_BEND=`
+const GE_BEND = `
   uniform float uBendR;
   /* The world lies on a planet of radius uBendR. A point given in flat map coordinates (x, height, z) is placed on the sphere at the same ground distance from the island's
      centre (the map is an azimuthal-equidistant chart of the planet). Only gl_Position is bent: shading, shadows and every map lookup stay in map coordinates. 0 = flat. */
   vec3 geBend(vec3 p){ if(uBendR<=0.) return p; float s=length(p.xz); if(s<1e-4) return p; float th=s/uBendR, hf=sin(th*.5), k=(uBendR+p.y)*sin(th)/s; return vec3(p.x*k,p.y*cos(th)-2.*uBendR*hf*hf,p.z*k); }`;
-const GE_FLARES=['Off','Cinematic (ghosts and halo)','Anamorphic streak','Starburst','Soft glare','Lens chain (from Lens Flare)','Hexagon aperture ghosts','Dirty lens','Sci-fi blue streak'];
+const GE_FLARES = ['Off', 'Cinematic (ghosts and halo)', 'Anamorphic streak', 'Starburst', 'Soft glare', 'Lens chain (from Lens Flare)', 'Hexagon aperture ghosts', 'Dirty lens', 'Sci-fi blue streak'];
 /* the terrain's value noise read from a small 3D texture instead of worked out from hashes: one filtered read with the interpolation curve applied to the
    coordinate first (after Inigo Quilez), so it stays as smooth as the lib's noise() and fbm(). The ground shader calls noise about 35 times a pixel: on a GPU a filtered read
    is far cheaper than eight hashes. A software renderer (SwiftShader) is the other way round, so 'Auto' keeps the computed noise there (GE_NZTEX off). */
-const GE_NOISE_T=`
+const GE_NOISE_T = `
 #ifdef GE_NZTEX
 uniform highp sampler3D uNz;
 float noiseT(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.-2.*f); return textureLod(uNz,(i+f+.5)*.015625,0.).r; }
@@ -53,7 +153,7 @@ float fbmT(vec3 p,int oc){ float a=.5,s=0.; for(int i=0;i<8;i++){ if(i>=oc)break
 #define fbm(p,o) fbmT(p,o)
 #endif
 `;
-const GE_GRID=`
+const GE_GRID = `
   uniform int uN,uStride; uniform float uS,uFar; uniform uvec4 uBL[16];
   /* grid point from gl_VertexID. It is drawn through an index buffer, so each point is shaded once instead of once per triangle corner. The grid is cut into 16 x 16
      buckets and its points are numbered bucket by bucket, so any run of buckets is one contiguous range of indices: only the buckets in view (or, for water, the ones
@@ -69,9 +169,9 @@ const GE_GRID=`
       if(nb>=0){ int ns=1<<geLv(nb); if(ns>uStride){ int z=ex?g.y:g.x, z0=z/ns*ns, zz=(z-z0)*2<=ns?z0:z0+ns; if(ex) g.y=zz; else g.x=zz; } } }
     return min(g,ivec2(uN-1)); }
   vec2 geXZ(ivec2 c,bool edge){ vec2 p=((vec2(c)+.5)/float(uN)-.5)*uS; return edge?p*uFar:p; }`;
-const GE_SEAS=['Engine sea (analytic waves)','FFT ocean (sea state)'];
-const GE_POM=['Auto (the quality tier decides)','Occlusion (near)','Offset (one step)'], GE_NZ=['Auto','Texture (fast on GPUs)','Computed (fast on software renderers)'];
-const GE_PRINT_RES=['Phone (512 px over 12 m)','Normal (1024 px over 16 m)','High (2048 px over 24 m)'];   /* footprint map size and reach (ge_prints.js) */   /* the sea model (sea_fft.js has the FFT ocean) */
+const GE_SEAS = ['Engine sea (analytic waves)', 'FFT ocean (sea state)'];
+const GE_POM = ['Auto (the quality tier decides)', 'Occlusion (near)', 'Offset (one step)'], GE_NZ = ['Auto', 'Texture (fast on GPUs)', 'Computed (fast on software renderers)'];
+const GE_PRINT_RES = ['Phone (512 px over 12 m)', 'Normal (1024 px over 16 m)', 'High (2048 px over 24 m)']; /* footprint map size and reach (ge_prints.js) */ /* the sea model (sea_fft.js has the FFT ocean) */
 /* Sunlight focused by the waves onto a point a given depth below the surface, for red, green and blue (the sea demo's caustics). A ray entering the water at surface point x
    lands s * slope(x) to the side, so the light through a patch of surface is squeezed or spread by the determinant of 1 + s * (the surface's second derivatives), and
    bright lines form where that nears zero. Only waves long enough to still be focusing at this depth draw the pattern: the mip levels do that filtering, which is why
@@ -80,11 +180,11 @@ const GE_PRINT_RES=['Phone (512 px over 12 m)','Normal (1024 px over 16 m)','Hig
 /* The sea demo's anime look (Ocean group, "anime"): flat bands of light, hard glints, ink outlines. uAnime fades 0 -> 1 over 0.4 s (water/ocean_surface.js).
    geCelWhite = the light a white, matt surface facing up sends back (what the bands are measured against; this engine's sun colour is already divided by pi);
    geCelBands keeps a colour's hue and snaps its brightness to a few flat steps, even to the eye, with a thin soft edge between them (the demo's celBands). */
-const GE_CEL=`
+const GE_CEL = `
   uniform float uAnime;
   vec3 geCelWhite(vec3 sunC,vec3 amb,vec3 L){ return sunC*(max(L.y,0.)*.75+.1)+amb*.95; }
   vec3 geCelBands(vec3 c,float ref,float steps){ float l=max(max(c.r,c.g),max(c.b,1e-6)), x=sqrt(min(l/ref,4.))*steps, f=fract(x), q=(floor(x)+smoothstep(.4,.6,f))/steps; q=max(q,.45/steps); return c*(q*q*ref/l); }`;
-const GE_CAUS=`
+const GE_CAUS = `
 #ifdef GE_FFTSEA
   uniform vec4 uFCP;
   vec3 geCaus(vec2 sp,float depth,float sy){ float s=.25*depth/max(sy,.2), lk=log2(uFCP.w/(s*uFCP.x)), l1=max(uFCP.y-lk,0.), l2=max(uFCP.z-lk,0.); bool fine=l2<5.5;
@@ -92,7 +192,7 @@ const GE_CAUS=`
     vec3 H=textureLod(uFG,vec3(x/uFL.y,3.),l1).xyz; if(fine) H+=textureLod(uFG,vec3(x/uFL.z,4.),l2).xyz;
     vec3 sc=s*vec3(.9,1.,1.12), det=(1.+sc*H.x)*(1.+sc*H.y)-sc*sc*H.z*H.z, I=1./max(abs(det),vec3(.1)); return mix(vec3(1.),I*.8,exp(-depth*.018)); }
 #endif`;
-const GE_WAVES=`
+const GE_WAVES = `
   uniform float uWaveH,uWaveL,uWind;
 #ifdef GE_FFTSEA
   /* the FFT ocean (sea_fft.js): three cascades of displacement (xyz) and foam in uFD, slopes in uFG; uFL = tile sizes and N; uFSV = slope variance per cascade and Hs */
@@ -113,7 +213,7 @@ const GE_WAVES=`
 `;
 /* the FFT ocean's sun on the water (from sea-state-ocean): GGX, its roughness from the slope variance the mesh cannot show at this pixel's footprint, so the glitter path
    stays sharp up close and widens with distance. Fragment shaders only (it reads derivatives); q = the undisplaced position, L and sunC = the sun's direction and colour */
-const GE_SEASUN=`
+const GE_SEASUN = `
 #ifdef GE_FFTSEA
   vec3 geSeaSun(vec3 n,vec3 V,vec2 q,vec3 L,vec3 sunC){ vec3 v=-V, H=normalize(L+v); float NdV=max(dot(n,v),.03), NdL=max(dot(n,L),0.), NdH=max(dot(n,H),0.), VdH=max(dot(v,H),0.);
     vec2 u0=q/uFL.x; float l0=log2(max(max(length(dFdx(u0)),length(dFdy(u0)))*uFL.w,1e-6)), var=uFSV.x*clamp(l0/6.,0.,1.)+uFSV.y*clamp((l0+log2(uFL.x/uFL.y))/6.,0.,1.)+uFSV.z*clamp((l0+log2(uFL.x/uFL.z))/6.,0.,1.);
@@ -123,21 +223,21 @@ const GE_SEASUN=`
 `;
 /* under water (after sea-state-ocean): uUW = mode (0 above, 1 under, 2 the waterline may cross the lens), still water level at the camera, wave factor there, lens wetness;
    uUWc = the colour of light scattered in the water, uUWs = extinction per metre (red goes first), uUWr = the sun's direction below the surface (refracted) */
-const GE_UW=`
+const GE_UW = `
   uniform vec4 uUW; uniform vec3 uUWc,uUWs,uUWr;
   float uwHG(float mu,float g){ float gg=g*g; return (1.-gg)/(12.566*pow(max(1.+gg-2.*g*mu,1e-4),1.5)); }
   vec3 uwScatter(vec3 dir,float depth){ float up=smoothstep(-.8,1.,dir.y); vec3 c=uUWc*(.07+.93*up*up*sqrt(up))+uUWc*uwHG(dot(dir,uUWr),.72)*3.; return c*exp(-uUWs*max(depth,0.)*.6); }
 `;
 /* light shafts, spot lights and the atmospheric sky: see ge_lights.js */
-const GE_ORB_SHAPES=['The effect\'s own model','Sphere','Cube','Torus'];   /* the effect object's model: default, or one of the standard shapes */
-const GE_SHAFTS=['Off','Screen-space (GPU Gems 3)','Volumetric (shadow map)'];
-const GE_SPOTS=['Off','Flashlight','Volumetric beam','Gobo projector'];
-const GE_GOBOS=['Leaves','Window','Fan'];
+const GE_ORB_SHAPES = ['The effect\'s own model', 'Sphere', 'Cube', 'Torus']; /* the effect object's model: default, or one of the standard shapes */
+const GE_SHAFTS = ['Off', 'Screen-space (GPU Gems 3)', 'Volumetric (shadow map)'];
+const GE_SPOTS = ['Off', 'Flashlight', 'Volumetric beam', 'Gobo projector'];
+const GE_GOBOS = ['Leaves', 'Window', 'Fan'];
 /* the spot light, shared by every lit surface shader (appended to GE_COMMON; the passes that draw it are in ge_lights.js): uSpP = position, on | uSpD = direction, cos of the cone | uSpK = edge softness, pattern,
    pattern turn, tan of the cone | uSpC = colour x power */
-const GE_LAMP_MAX=8;
-const GE_LAMP_GLSL=`${typeof GE_CLUST_GLSL!=='undefined'?GE_CLUST_GLSL:'float geLmIn=0.; vec3 geLM(vec3 p){ return vec3(0.); }'}
-  uniform vec4 uLamp[${GE_LAMP_MAX*3}]; uniform int uLampN;
+const GE_LAMP_MAX = 8;
+const GE_LAMP_GLSL = `${typeof GE_CLUST_GLSL !== 'undefined' ? GE_CLUST_GLSL : 'float geLmIn=0.; vec3 geLM(vec3 p){ return vec3(0.); }'}
+  uniform vec4 uLamp[${GE_LAMP_MAX * 3}]; uniform int uLampN;
   /* the local lights: per light, uLamp[3i] = position, reach; uLamp[3i+1] = colour x power; uLamp[3i+2] = spot direction, cos of the half angle (-2 = a point light) */
   vec3 geLamps(vec3 p,vec3 n){ vec3 s=vec3(0.);
 #ifdef GE_CLUST
@@ -161,7 +261,7 @@ const GE_LAMP_GLSL=`${typeof GE_CLUST_GLSL!=='undefined'?GE_CLUST_GLSL:'float ge
 #endif
   }
   void geGB(vec3 n,vec3 alb){ geGB2(n,alb,.85); }`;
-const GE_SPOT_GLSL=`
+const GE_SPOT_GLSL = `
   ${GE_LAMP_GLSL}
   uniform vec4 uSpP,uSpD,uSpK; uniform vec3 uSpC; uniform mat4 uSpM; uniform float uSpSh;
   /* the spot light's shadow: a perspective depth map seen from the light, kept in the shadow atlas's fourth tile (uSpM = its matrix, uSpSh = drawn this frame).
@@ -188,12 +288,11 @@ const GE_SPOT_GLSL=`
   /* all the local light on a surface: the flashlight and the lamps (lighting/pe_lamps.js) */
   ${GE_PROBE_GLSL}   /* the light probes' change to the sky light (lighting/ge_probes_glsl.js), added with the local light below */
   vec3 geSpot(vec3 p,vec3 n){ return geSpot1(p,n)+geLamps(p,n)+geAmbD(p,n)+(geLmIn>.5?geLM(p):vec3(0.)); }`;
-
-const GE_COMMON=`
+const GE_COMMON = `
   ${GE_UW}
   uniform vec3 uEye,uCamF,uCR,uCU,uSunL,uSunC,uAmbS,uAmbG,uFogC; uniform float uFog,uFogH,uSea,uSeaOn,uS,uTime,uBias,uExp,uAspect,uZoom; uniform sampler2D uSkyF; uniform int uSkyMode;
   ${FXR.glsl.csm}
-  ${typeof GE_SHFX_GLSL!=='undefined'?GE_SHFX_GLSL:'float geCSMx(vec3 p,vec3 n,out int ci){ return fxrCSM(p,n,uEye,uCamF,ci); }'}   /* shadow filtering modes (lighting/ge_shadowfx_glsl.js) */
+  ${typeof GE_SHFX_GLSL !== 'undefined' ? GE_SHFX_GLSL : 'float geCSMx(vec3 p,vec3 n,out int ci){ return fxrCSM(p,n,uEye,uCamF,ci); }'}   /* shadow filtering modes (lighting/ge_shadowfx_glsl.js) */
   uniform sampler2D uWx,uCsT; uniform vec3 uCSp; uniform vec2 uCSo; uniform vec4 uCsU;
   /* cloud shadow: follow the sun from this point up into the cloud layer and read the cloud engine's weather map there (uCSp = cloud scale, strength, coverage) */
   /* Cloud shadows come from a small map baked from above: for the 3D clouds the cloud engine draws its own sun-visibility through the cloud layer over a square of ground
@@ -227,7 +326,7 @@ const GE_COMMON=`
   vec3 geFog(vec3 c,vec3 rd,float dist){ float od=uFog*dist; if(uFogH>0.){ float y0=max(uEye.y,0.), y1=max(uEye.y+rd.y*dist,0.), dy=y1-y0; od*=abs(dy)>1.?uFogH*(exp(-y0/uFogH)-exp(-y1/uFogH))/dy:exp(-y0/uFogH); }
     return mix(c,uFogC,1.-exp(-od)); }
   ${GE_SPOT_GLSL}`;
-const GE_PVS=`#version 300 es
+const GE_PVS = `#version 300 es
   precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aC; layout(location=3) in vec2 aUV; layout(location=4) in vec4 aW; layout(location=5) in vec4 aI0; layout(location=6) in vec4 aI1;
   uniform mat4 uVP; uniform float uTime,uWindK,uWind; ${GE_BEND} out vec3 vW,vN,vC; out vec2 vUv; out float vH;
   /* instance: position + turn | scale, wind amount, plant height, seed.  wind attribute (DynamicPlants): g = branch / blade bend, b = phase, a = (height / plant height)^2 */
@@ -235,5 +334,5 @@ const GE_PVS=`#version 300 es
     float ph=uTime*(1.1+.5*fract(aI1.w*7.3))+aI0.x*.21+aI0.z*.17, k=uWindK*aI1.y;
     lp.xz+=wd*((.6+sin(ph)+.4*sin(ph*2.3+1.7))*aW.a*.05*aI1.z+sin(ph*3.1+aW.b*6.283)*aW.g*.03*aI1.x)*k;
     vW=aI0.xyz+lp; vN=R*aN; vC=aC; vUv=aUV; vH=lp.y; gl_Position=uVP*vec4(geBend(vW),1.); }`;
-const GE_CONIFERS=['Conifer',...Object.keys(DP.tree.TREE_PRESETS).filter(k=>k!=='Conifer'&&/conifer|pine|spruce|redwood|cypress|\bfir\b|cedar|larch|sequoia/i.test(k)&&!DP.tree.BUSH_PRESETS.includes(k))].filter(k=>DP.tree.TREE_PRESETS[k]);   /* v161: every conifer preset DynamicPlants has */
-const GE_BROAD=Object.keys(DP.tree.TREE_PRESETS).filter(k=>!DP.tree.BUSH_PRESETS.includes(k)&&!GE_CONIFERS.includes(k));
+const GE_CONIFERS = ['Conifer', ...Object.keys(DP.tree.TREE_PRESETS).filter(k => k !== 'Conifer' && /conifer|pine|spruce|redwood|cypress|\bfir\b|cedar|larch|sequoia/i.test(k) && !DP.tree.BUSH_PRESETS.includes(k))].filter(k => DP.tree.TREE_PRESETS[k]); /* v161: every conifer preset DynamicPlants has */
+const GE_BROAD = Object.keys(DP.tree.TREE_PRESETS).filter(k => !DP.tree.BUSH_PRESETS.includes(k) && !GE_CONIFERS.includes(k));

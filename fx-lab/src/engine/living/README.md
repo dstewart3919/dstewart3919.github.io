@@ -6,11 +6,6 @@ Predator Engine system folder. Files in build order (engine/manifest.json). Gene
 living: the part of  that belongs to this system
 
 
-## `pe_fauna.js` (7 KB)
+## `pe_fauna.js` (8 KB)
 living: the part of  that belongs to this system
 
-- `constructor()` 
-- `init(R)` 
-- `plan(G,P)` 
-- `draw(G,X)` 
-- `report()` 

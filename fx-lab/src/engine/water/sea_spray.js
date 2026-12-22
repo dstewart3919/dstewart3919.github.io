@@ -4,17 +4,17 @@
    by tier) that holds, as the demo's does: mist blown off breaking crests round the camera, the boat's bow sheets and jet wash, slam sheets and plumes, and splashes
    where the waves drive hard into the sea stacks and the buoy (the water's speed into the rock face, from this frame's and last frame's waves). It sleeps when the sea
    is calm and the boat idle. Under water: marine snow drifting round the camera, and a burst of bubbles when the camera dives.
-     SeaSprayFx.step(dt,P) · SeaSprayFx.draw(engine,X) (its own pass, after the water) · SeaSprayFx.report()
+   SeaSprayFx.step(dt,P) · SeaSprayFx.draw(engine,X) (its own pass, after the water) · SeaSprayFx.report()
    Needs: sea (waves, last frame's waves, sea state), boat, wake, ocean (the light in the water, the camera's planes), tiers. Only with the FFT ocean.
    Budget: one update pass of W x W, one instanced draw of W x W quads (most culled in the vertex shader), 2,500 to 5,000 snow quads under water.
    ===================================================================== */
-const SEAS_HEAD=`#version 300 es
+const SEAS_HEAD = `#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
 precision highp sampler2DArray;
 `;
-const SEAS_UPD=SEAS_HEAD+`
+const SEAS_UPD = SEAS_HEAD + `
 const float PI = 3.14159265359;
 float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 vec3 hash31(float p){ vec3 p3 = fract(vec3(p) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xxy + p3.yzz) * p3.zyx); }
@@ -203,7 +203,7 @@ void main(){
   }
   oP = P; oV = V;
 }`;
-const SEAS_VS=SEAS_HEAD+`
+const SEAS_VS = SEAS_HEAD + `
 const float PI = 3.14159265359;
 float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 vec3 hash31(float p){ vec3 p3 = fract(vec3(p) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xxy + p3.yzz) * p3.zyx); }
@@ -289,7 +289,7 @@ void main(){
   // thrown white water is dense enough to light up like foam from any side; wind mist only glows against the sun
   if (sp) vCol = celWhite(uSunColor, uAmb, uSunDir) * 0.9 + uSunColor * ph * 0.6;
   vCol *= uExpo;
-}`, SEAS_FS=SEAS_HEAD+`
+}`, SEAS_FS = SEAS_HEAD + `
 in vec2 vC;
 in vec3 vCol;
 in float vA;
@@ -303,7 +303,7 @@ void main(){
   if (uAnime > 0.0) a = mix(a, (1.0 - smoothstep(0.05, 0.09, r)) * min(vA * 2.4, 0.85), uAnime);
   o = vec4(vCol * a, a);
 }`;
-const SEAS_SNOW_VS=SEAS_HEAD+`
+const SEAS_SNOW_VS = SEAS_HEAD + `
 const float PI = 3.14159265359;
 float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 vec3 hash31(float p){ vec3 p3 = fract(vec3(p) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xxy + p3.yzz) * p3.zyx); }
@@ -398,12 +398,12 @@ void main(){
   vec3 lc = uUwCol * 3.0 + uSunColor * 0.05 * exp(-uSigmaT * dep);
   vCol = lc * exp(-uSigmaT * d) * a * (0.5 + h.y);
   vCol *= uExpo;
-}`, SEAS_SNOW_FS=SEAS_HEAD+`
+}`, SEAS_SNOW_FS = SEAS_HEAD + `
 in vec2 vC;
 in vec3 vCol;
 out vec4 o;
 void main(){ float r = dot(vC, vC); if (r > 1.0) discard; o = vec4(vCol * (1.0 - r), 0.0); }`;
-const SEAS_BUB_VS=SEAS_HEAD+`
+const SEAS_BUB_VS = SEAS_HEAD + `
 const float PI = 3.14159265359;
 float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 vec3 hash31(float p){ vec3 p3 = fract(vec3(p) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xxy + p3.yzz) * p3.zyx); }
@@ -502,7 +502,7 @@ void main(){
   vec3 lc = uUwCol * 6.0 + uSunColor * 0.04 * exp(-uSigmaT * max(-p.y, 0.0));
   vCol = lc * (sz / s) * a * exp(-uSigmaT * d);
   vCol *= uExpo;
-}`, SEAS_BUB_FS=SEAS_HEAD+`
+}`, SEAS_BUB_FS = SEAS_HEAD + `
 in vec2 vC;
 in vec3 vCol;
 out vec4 o;
@@ -514,87 +514,309 @@ void main(){
   o = vec4(vCol * (rim * 0.7 + hl * 1.4 + 0.05), 0.0);
 }`;
 /* the particle pool's side by tier (the demo's quality levels: low 96, medium 128, high 192, ultra 256) */
-const SEAS_W={'Extra Low':96,'Low':96,'Medium':128,'High':192,'Extra High':256,'Super':256};
+const SEAS_W = { 'Extra Low': 96, 'Low': 96, 'Medium': 128, 'High': 192, 'Extra High': 256, 'Super': 256 };
 class SeaSpray extends PESystem {
-  static key='spray'; static needs=['sea','boat','wake','ocean','tiers','water'];
-  constructor(){ super('water.spray',{label:'Water: spray and under-water particles',file:'sea_spray.js',groups:['Ocean'],isOn:P=>P.spray!==false});
-    Object.assign(this,{S:null,p:null,failed:'',live:-1e9,time:0,frame:0,bursts:[],rockCdf:new Float32Array(28),rockR:new Float32Array(112).fill(.95),burstA:new Float32Array(16),burstB:new Float32Array(16),
-      splashU:[0,0,.9],slamAt:-9,diveT:-99,divePos:[0,0,0],diveFwd:[0,0,1],diveRight:[1,0,0],wasUnder:false,drawn:0,zero:null}); }
-  init(R){ this.R=R;
-    Predator.step('water.spray','spray, splashes and their particles',function(dt,t,P){ SeaSprayFx.step(dt,P); },98);
-    Object.assign(GameEngine,{ passSpray(X){ SeaSprayFx.draw(this,X); } });
-    Predator.pass({fn:'passSpray',sys:'water.spray',label:'spray, under-water particles',reads:'P fin geoOn',makes:'',at:112});
-    Predator.freshIf('water.spray',()=>{ SeaSprayFx.clear(); });   /* a repeatable shot starts with no particles in the air */
-    GE.spray=()=>SeaSprayFx.report(); }
-  dummy(){ if(!this.zero){ const t=this.zero=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4)); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST); } return this.zero; }
+  static key = 'spray';
+  static needs = ['sea', 'boat', 'wake', 'ocean', 'tiers', 'water'];
+  constructor() {
+    super('water.spray', { label: 'Water: spray and under-water particles', file: 'sea_spray.js', groups: ['Ocean'], isOn: P => P.spray !== false });
+    Object.assign(this, { S: null, p: null, failed: '', live: -1e9, time: 0, frame: 0, bursts: [], rockCdf: new Float32Array(28), rockR: new Float32Array(112).fill(.95), burstA: new Float32Array(16), burstB: new Float32Array(16),
+      splashU: [0, 0, .9], slamAt: -9, diveT: -99, divePos: [0, 0, 0], diveFwd: [0, 0, 1], diveRight: [1, 0, 0], wasUnder: false, drawn: 0, zero: null });
+  }
+  init(R) {
+    this.R = R;
+    Predator.step('water.spray', 'spray, splashes and their particles', function (dt, t, P) {
+      SeaSprayFx.step(dt, P);
+    }, 98);
+    Object.assign(GameEngine, { passSpray(X) {
+        SeaSprayFx.draw(this, X);
+      } });
+    Predator.pass({ fn: 'passSpray', sys: 'water.spray', label: 'spray, under-water particles', reads: 'P fin geoOn', makes: '', at: 112 });
+    Predator.freshIf('water.spray', () => {
+      SeaSprayFx.clear();
+    }); /* a repeatable shot starts with no particles in the air */
+    GE.spray = () => SeaSprayFx.report();
+  }
+  dummy() {
+    if (!this.zero) {
+      const t = this.zero = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    }
+    return this.zero;
+  }
   /* two position and two velocity textures (32-bit: world positions), each pair one framebuffer with two targets */
-  alloc(W){ this.free();
-    if(!this.p){ try{ this.p={upd:program(SEAS_UPD),draw:program(SEAS_FS,SEAS_VS),snow:program(SEAS_SNOW_FS,SEAS_SNOW_VS),bub:program(SEAS_BUB_FS,SEAS_BUB_VS)}; }
-      catch(e){ this.failed=String(e&&e.message||e).slice(0,600); if(typeof PELog!=='undefined') PELog.add('spray shaders',this.failed); return; } }
-    const mk=()=>{ const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA32F,W,W); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE); return t; };
-    const pos=[mk(),mk()], vel=[mk(),mk()], fb=(a,b)=>{ const f=gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,a,0); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT1,gl.TEXTURE_2D,b,0);
-      gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1]); gl.viewport(0,0,W,W); gl.clearBufferfv(gl.COLOR,0,[0,0,0,0]); gl.clearBufferfv(gl.COLOR,1,[0,0,0,0]); return f; };
-    this.S={W,pos,vel,cur:0,fbo:[fb(pos[0],vel[0]),fb(pos[1],vel[1])]}; gl.bindFramebuffer(gl.FRAMEBUFFER,null); }
-  free(){ const S=this.S; if(!S) return; [...S.pos,...S.vel].forEach(t=>gl.deleteTexture(t)); S.fbo.forEach(f=>gl.deleteFramebuffer(f)); this.S=null; }
-  clear(){ const S=this.S; if(S){ for(const f of S.fbo){ gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.viewport(0,0,S.W,S.W); gl.clearBufferfv(gl.COLOR,0,[0,0,0,0]); gl.clearBufferfv(gl.COLOR,1,[0,0,0,0]); } gl.bindFramebuffer(gl.FRAMEBUFFER,null); }
-    this.bursts.length=0; this.live=-1e9; this.time=0; this.frame=0; this.slamAt=-9; this.diveT=-99; }
+  alloc(W) {
+    this.free();
+    if (!this.p) {
+      try {
+        this.p = { upd: program(SEAS_UPD), draw: program(SEAS_FS, SEAS_VS), snow: program(SEAS_SNOW_FS, SEAS_SNOW_VS), bub: program(SEAS_BUB_FS, SEAS_BUB_VS) };
+      }
+      catch (e) {
+        this.failed = String(e && e.message || e).slice(0, 600);
+        if (typeof PELog !== 'undefined')
+          PELog.add('spray shaders', this.failed);
+        return;
+      }
+    }
+    const mk = () => {
+      const t = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, W, W);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      return t;
+    };
+    const pos = [mk(), mk()], vel = [mk(), mk()], fb = (a, b) => {
+      const f = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, a, 0);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, b, 0);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+      gl.viewport(0, 0, W, W);
+      gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
+      gl.clearBufferfv(gl.COLOR, 1, [0, 0, 0, 0]);
+      return f;
+    };
+    this.S = { W, pos, vel, cur: 0, fbo: [fb(pos[0], vel[0]), fb(pos[1], vel[1])] };
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+  free() {
+    const S = this.S;
+    if (!S)
+      return;
+    [...S.pos, ...S.vel].forEach(t => gl.deleteTexture(t));
+    S.fbo.forEach(f => gl.deleteFramebuffer(f));
+    this.S = null;
+  }
+  clear() {
+    const S = this.S;
+    if (S) {
+      for (const f of S.fbo) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+        gl.viewport(0, 0, S.W, S.W);
+        gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
+        gl.clearBufferfv(gl.COLOR, 1, [0, 0, 0, 0]);
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
+    this.bursts.length = 0;
+    this.live = -1e9;
+    this.time = 0;
+    this.frame = 0;
+    this.slamAt = -9;
+    this.diveT = -99;
+  }
   /* a burst raised by the boat: {p, v, rad, rate, t}; the update shader spawns from up to four at a time */
-  burst(p,dir,speed,rad,count,dur){ if(count<1) return; const l=Math.hypot(dir[0],dir[1],dir[2])||1; if(this.bursts.length>=4) this.bursts.shift(); this.bursts.push({p,v:[dir[0]/l*speed,dir[1]/l*speed,dir[2]/l*speed],rad,rate:count/dur,t:dur}); }
+  burst(p, dir, speed, rad, count, dur) {
+    if (count < 1)
+      return;
+    const l = Math.hypot(dir[0], dir[1], dir[2]) || 1;
+    if (this.bursts.length >= 4)
+      this.bursts.shift();
+    this.bursts.push({ p, v: [dir[0] / l * speed, dir[1] / l * speed, dir[2] / l * speed], rad, rate: count / dur, t: dur });
+  }
   /* a hard landing throws a sheet of water out from each side of the bow and a plume ahead of it */
-  slamSplash(B){ if(B.slam<1.3||this.time-this.slamAt<.45) return; this.slamAt=this.time; const s=Math.min(B.slam,8), f=seabQrot(B.q,[0,0,1]), l=seabQrot(B.q,[1,0,0]), wy=B.wh.length?B.wh[0]:0;
-    for(const sd of [-1,1]){ const p=B.point([sd*.85,.2,1.9]); this.burst([p[0],Math.max(wy,p[1]-.3),p[2]],[sd*l[0]+.3*f[0]+.35*B.v[0]/(2+s),.85,sd*l[2]+.3*f[2]+.35*B.v[2]/(2+s)],2.6+1.25*s,1.1,60*s,.14); }
-    const pb=B.point([0,.3,3.9]); this.burst([pb[0],Math.max(wy,pb[1]-.3),pb[2]],[.5*f[0],1,.5*f[2]],3+1.4*s,.7,40*s,.14); }
+  slamSplash(B) {
+    if (B.slam < 1.3 || this.time - this.slamAt < .45)
+      return;
+    this.slamAt = this.time;
+    const s = Math.min(B.slam, 8), f = seabQrot(B.q, [0, 0, 1]), l = seabQrot(B.q, [1, 0, 0]), wy = B.wh.length ? B.wh[0] : 0;
+    for (const sd of [-1, 1]) {
+      const p = B.point([sd * .85, .2, 1.9]);
+      this.burst([p[0], Math.max(wy, p[1] - .3), p[2]], [sd * l[0] + .3 * f[0] + .35 * B.v[0] / (2 + s), .85, sd * l[2] + .3 * f[2] + .35 * B.v[2] / (2 + s)], 2.6 + 1.25 * s, 1.1, 60 * s, .14);
+    }
+    const pb = B.point([0, .3, 3.9]);
+    this.burst([pb[0], Math.max(wy, pb[1] - .3), pb[2]], [.5 * f[0], 1, .5 * f[2]], 3 + 1.4 * s, .7, 40 * s, .14);
+  }
   /* Fills the splash uniforms for this frame and returns how many spawn attempts a second they ask for: attempts along each stack's waterline in proportion to its
      girth, none when the sea is too slight to hit hard, few for stacks out of view, none past 380 m. The seventh slot is the nearest buoy. */
-  splashFrame(dt,G,SP){ const pr=G.props, rocks=pr&&G.baseWater&&G.curP&&G.curP.props!==false?pr.rocks:[], buoys=pr&&G.baseWater&&G.curP&&G.curP.props!==false?pr.buoys:[], eye=G.eye||[0,0,0], pl=this.R.ocean.pl||[];
-    const dens=90*clamp((SP.Hs-.7)/.5,0,1), list=[]; rocks.slice(0,6).forEach((q,i)=>list.push([q[0],q[1],GP_ROCKS[i][0],q[2]||null]));
-    let nb=null, nd=1e9; for(const b of buoys){ const d=Math.hypot(b[0]-eye[0],b[1]-eye[2]); if(d<nd){ nd=d; nb=b; } } if(nb) list.push([nb[0],nb[1],.95,null]);
-    const seen=r=>{ const rad=r[2]*1.6+12; for(const p of pl) if(p[0]*r[0]+p[1]*5+p[2]*r[1]+p[3]<-rad) return false; return true; };
-    let tot=0; const w=list.map(r=>{ const d=Math.hypot(r[0]-eye[0],r[1]-eye[2]), v=d<380?2*Math.PI*r[2]*dens*(seen(r)?1:.2):0; tot+=v; return v; });
-    this.rockR.fill(.95); let acc=0;
-    for(let i=0;i<7;i++){ const r=list[i]; if(!r){ this.rockCdf.set([0,-1e4,1,0],i*4); continue; } acc+=w[i]; this.rockCdf.set([r[0],r[1],tot>0?acc/tot:1,0],i*4); if(r[3]) this.rockR.set(r[3],i*16); }
-    for(let i=this.bursts.length-1;i>=0;i--) if(this.bursts[i].t<=0) this.bursts.splice(i,1);
-    let br=0; for(const b of this.bursts) br+=b.rate; acc=0; this.burstA.fill(1); this.burstB.fill(0);
-    this.bursts.forEach((b,i)=>{ acc+=b.rate; this.burstA.set([b.p[0],b.p[1],b.p[2],acc/br],i*4); this.burstB.set([b.v[0],b.v[1],b.v[2],b.rad],i*4); b.t-=dt; });
-    const pool=this.S.W*this.S.W*.9, rk=Math.min(tot,pool), all=rk+br; this.splashU[0]=all/pool; this.splashU[1]=all>0?br/all:0; return all; }
+  splashFrame(dt, G, SP) {
+    const pr = G.props, rocks = pr && G.baseWater && G.curP && G.curP.props !== false ? pr.rocks : [], buoys = pr && G.baseWater && G.curP && G.curP.props !== false ? pr.buoys : [], eye = G.eye || [0, 0, 0], pl = this.R.ocean.pl || [];
+    const dens = 90 * clamp((SP.Hs - .7) / .5, 0, 1), list = [];
+    rocks.slice(0, 6).forEach((q, i) => list.push([q[0], q[1], GP_ROCKS[i][0], q[2] || null]));
+    let nb = null, nd = 1e9;
+    for (const b of buoys) {
+      const d = Math.hypot(b[0] - eye[0], b[1] - eye[2]);
+      if (d < nd) {
+        nd = d;
+        nb = b;
+      }
+    }
+    if (nb)
+      list.push([nb[0], nb[1], .95, null]);
+    const seen = r => {
+      const rad = r[2] * 1.6 + 12;
+      for (const p of pl)
+        if (p[0] * r[0] + p[1] * 5 + p[2] * r[1] + p[3] < -rad)
+          return false;
+      return true;
+    };
+    let tot = 0;
+    const w = list.map(r => {
+      const d = Math.hypot(r[0] - eye[0], r[1] - eye[2]), v = d < 380 ? 2 * Math.PI * r[2] * dens * (seen(r) ? 1 : .2) : 0;
+      tot += v;
+      return v;
+    });
+    this.rockR.fill(.95);
+    let acc = 0;
+    for (let i = 0; i < 7; i++) {
+      const r = list[i];
+      if (!r) {
+        this.rockCdf.set([0, -1e4, 1, 0], i * 4);
+        continue;
+      }
+      acc += w[i];
+      this.rockCdf.set([r[0], r[1], tot > 0 ? acc / tot : 1, 0], i * 4);
+      if (r[3])
+        this.rockR.set(r[3], i * 16);
+    }
+    for (let i = this.bursts.length - 1; i >= 0; i--)
+      if (this.bursts[i].t <= 0)
+        this.bursts.splice(i, 1);
+    let br = 0;
+    for (const b of this.bursts)
+      br += b.rate;
+    acc = 0;
+    this.burstA.fill(1);
+    this.burstB.fill(0);
+    this.bursts.forEach((b, i) => {
+      acc += b.rate;
+      this.burstA.set([b.p[0], b.p[1], b.p[2], acc / br], i * 4);
+      this.burstB.set([b.v[0], b.v[1], b.v[2], b.rad], i * 4);
+      b.t -= dt;
+    });
+    const pool = this.S.W * this.S.W * .9, rk = Math.min(tot, pool), all = rk + br;
+    this.splashU[0] = all / pool;
+    this.splashU[1] = all > 0 ? br / all : 0;
+    return all;
+  }
   /* one step of the particles; nothing at all when the sea is calm, the boat idle and the last particle has fallen (they live at most 3.2 s) */
   /* v141: on the analytic sea there is no FFT simulation, so the particles read a flat sea at level 0 (zero textures) and a calm sea state: no whitecap spray, but the
      boat's bow and stern spray, the splashes on rocks and bursts, and the bubbles when the camera dives all work as on the FFT ocean */
-  flat(P){ if(!this.flatT){ const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY,t); gl.texImage3D(gl.TEXTURE_2D_ARRAY,0,gl.RGBA8,1,1,6,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(24));
-      for(const k of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D_ARRAY,k,gl.NEAREST); this.flatT=t; }
-    const F=this.flatO||(this.flatO={N:1,cur:0,disp:[this.flatT,this.flatT],deriv:this.flatT,SP:{B:0,foamC:[[0],[0],[0]],U:5}}); F.SP.U=P.windSpeed??5; F.SP.Hs=(P.waveH??.3)*(P.windSpeed??10)/10*2.5; return F; }   /* a wave height for the rock splashes, from the analytic sea's own */
-  sea(P){ const O=this.R.sea.sim; return P.seaModel===GE_SEAS[1]?(O&&O.SP?O:null):(this.R.water.seaBase?this.flat(P):null); }
-  step(dt,P){ const O=this.O=this.sea(P);
-    if(!O||P.spray===false||!EXT_CBF||this.failed){ if(this.S&&P.spray===false) this.free(); return; }
-    const G=this.R.engine, SP=O.SP, B=this.R.boat, on=!!(B.on&&B.ready); this.time+=dt; this.frame++;
-    const W=SEAS_W[this.R.tiers.now]||128; if(!this.S||this.S.W!==W) this.alloc(W); if(!this.S) return;
+  flat(P) {
+    if (!this.flatT) {
+      const t = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
+      gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 1, 1, 6, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(24));
+      for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER])
+        gl.texParameteri(gl.TEXTURE_2D_ARRAY, k, gl.NEAREST);
+      this.flatT = t;
+    }
+    const F = this.flatO || (this.flatO = { N: 1, cur: 0, disp: [this.flatT, this.flatT], deriv: this.flatT, SP: { B: 0, foamC: [[0], [0], [0]], U: 5 } });
+    F.SP.U = P.windSpeed ?? 5;
+    F.SP.Hs = (P.waveH ?? .3) * (P.windSpeed ?? 10) / 10 * 2.5;
+    return F;
+  } /* a wave height for the rock splashes, from the analytic sea's own */
+  sea(P) {
+    const O = this.R.sea.sim;
+    return P.seaModel === GE_SEAS[1] ? (O && O.SP ? O : null) : (this.R.water.seaBase ? this.flat(P) : null);
+  }
+  step(dt, P) {
+    const O = this.O = this.sea(P);
+    if (!O || P.spray === false || !EXT_CBF || this.failed) {
+      if (this.S && P.spray === false)
+        this.free();
+      return;
+    }
+    const G = this.R.engine, SP = O.SP, B = this.R.boat, on = !!(B.on && B.ready);
+    this.time += dt;
+    this.frame++;
+    const W = SEAS_W[this.R.tiers.now] || 128;
+    if (!this.S || this.S.W !== W)
+      this.alloc(W);
+    if (!this.S)
+      return;
     /* bubbles when the camera goes under */
-    const uw=G.uw, under=!!(uw&&uw.under), c=G.cam; if(under&&!this.wasUnder){ this.diveT=this.time; this.divePos=(G.eye||[0,0,0]).slice(); if(c){ const hl=Math.hypot(c.f[0],c.f[2])||1; this.diveFwd=[c.f[0]/hl,0,c.f[2]/hl]; this.diveRight=[-c.f[2]/hl,0,c.f[0]/hl]; } } this.wasUnder=under;
-    if(dt<=0) return;
+    const uw = G.uw, under = !!(uw && uw.under), c = G.cam;
+    if (under && !this.wasUnder) {
+      this.diveT = this.time;
+      this.divePos = (G.eye || [0, 0, 0]).slice();
+      if (c) {
+        const hl = Math.hypot(c.f[0], c.f[2]) || 1;
+        this.diveFwd = [c.f[0] / hl, 0, c.f[2] / hl];
+        this.diveRight = [-c.f[2] / hl, 0, c.f[0] / hl];
+      }
+    }
+    this.wasUnder = under;
+    if (dt <= 0)
+      return;
     /* exact zeros when nothing is spraying, so the passes can switch off on a calm sea with the boat idle */
-    const bwet=on?Math.min(1,B.wet*20):0, bBow=on?260*clamp((B.speed-4)/8,0,1.5)*bwet+(B.slam>.05?380*Math.min(B.slam,4):0):0, thr=on&&Math.abs(B.throttle)>.03?Math.abs(B.throttle):0;
-    const bStern=on?B.sternWet*(110*thr*(1+.5*B.boost)*clamp(B.speed/7,.1,1)+6*Math.max(B.speed-.5,0)):0, bs=bBow+bStern, rate=SP.B<3?0:(SP.B-3)*.9;
-    if(on) this.slamSplash(B);
-    const splashN=this.splashFrame(dt,G,SP); if(rate>0||bs>0||splashN>0) this.live=this.time; if(this.time-this.live>=3.5) return;
-    const S=this.S, nx=1-S.cur, hl=c?Math.hypot(c.f[0],c.f[2])||1:1, wa=(P.wind||0)*Math.PI/180, wk=this.R.wake.uniforms(), bf=on?seabQrot(B.q,[0,0,1]):[0,0,1], bl=on?seabQrot(B.q,[1,0,0]):[1,0,0], pu=this.p.upd;
-    gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER,S.fbo[nx]); gl.viewport(0,0,S.W,S.W); gl.bindVertexArray(quadVAO);
-    geUse(pu,{uPos:{tex:S.pos[S.cur]},uVel:{tex:S.vel[S.cur]},uDisp:{tex:O.disp[O.cur],arr:1},uDispPrev:{tex:O.disp[1-O.cur],arr:1},uDeriv:{tex:O.deriv,arr:1},uWakeTex:{tex:wk?wk.tex:this.dummy()},uWakeRect:wk?wk.rect:[0,0,1,0],uL:[...GO_LC,O.N],
-      uCam:G.eye||[0,0,0],uFwdH:c?[c.f[0]/hl,c.f[2]/hl]:[0,1],uSeed:(this.frame%4096)+.37,uDt:dt,uRate:rate,uRadius:70,uJT:SP.foamC[0][0],uJT1:SP.foamC[1][0],uStrength:.6+.08*SP.B,uWindDir:[Math.cos(wa),Math.sin(wa)],uU:SP.U,
-      uBoatRate:bs/(S.W*S.W*.9),uBoatO:on?[B.M[12],B.M[13],B.M[14]]:[0,-1e4,0],uBoatF:bf,uBoatL:bl,uBoatV:on?B.v:[0,0,0],uBoatSpeed:on?B.speed:0,uBoatStern:bs>0?bStern/bs:0,uBoatThr:on?Math.abs(B.throttle):0,
-      uSplash:this.splashU,uRock:{v4:this.rockCdf},uBurstA:{v4:this.burstA},uBurstB:{v4:this.burstB}});
-    gl.uniform1fv(pu.u.uRockR,this.rockR); gl.drawArrays(gl.TRIANGLES,0,3); S.cur=nx; gl.bindFramebuffer(gl.FRAMEBUFFER,null); }
+    const bwet = on ? Math.min(1, B.wet * 20) : 0, bBow = on ? 260 * clamp((B.speed - 4) / 8, 0, 1.5) * bwet + (B.slam > .05 ? 380 * Math.min(B.slam, 4) : 0) : 0, thr = on && Math.abs(B.throttle) > .03 ? Math.abs(B.throttle) : 0;
+    const bStern = on ? B.sternWet * (110 * thr * (1 + .5 * B.boost) * clamp(B.speed / 7, .1, 1) + 6 * Math.max(B.speed - .5, 0)) : 0, bs = bBow + bStern, rate = SP.B < 3 ? 0 : (SP.B - 3) * .9;
+    if (on)
+      this.slamSplash(B);
+    const splashN = this.splashFrame(dt, G, SP);
+    if (rate > 0 || bs > 0 || splashN > 0)
+      this.live = this.time;
+    if (this.time - this.live >= 3.5)
+      return;
+    const S = this.S, nx = 1 - S.cur, hl = c ? Math.hypot(c.f[0], c.f[2]) || 1 : 1, wa = (P.wind || 0) * Math.PI / 180, wk = this.R.wake.uniforms(), bf = on ? seabQrot(B.q, [0, 0, 1]) : [0, 0, 1], bl = on ? seabQrot(B.q, [1, 0, 0]) : [1, 0, 0], pu = this.p.upd;
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, S.fbo[nx]);
+    gl.viewport(0, 0, S.W, S.W);
+    gl.bindVertexArray(quadVAO);
+    geUse(pu, { uPos: { tex: S.pos[S.cur] }, uVel: { tex: S.vel[S.cur] }, uDisp: { tex: O.disp[O.cur], arr: 1 }, uDispPrev: { tex: O.disp[1 - O.cur], arr: 1 }, uDeriv: { tex: O.deriv, arr: 1 }, uWakeTex: { tex: wk ? wk.tex : this.dummy() }, uWakeRect: wk ? wk.rect : [0, 0, 1, 0], uL: [...GO_LC, O.N],
+      uCam: G.eye || [0, 0, 0], uFwdH: c ? [c.f[0] / hl, c.f[2] / hl] : [0, 1], uSeed: (this.frame % 4096) + .37, uDt: dt, uRate: rate, uRadius: 70, uJT: SP.foamC[0][0], uJT1: SP.foamC[1][0], uStrength: .6 + .08 * SP.B, uWindDir: [Math.cos(wa), Math.sin(wa)], uU: SP.U,
+      uBoatRate: bs / (S.W * S.W * .9), uBoatO: on ? [B.M[12], B.M[13], B.M[14]] : [0, -1e4, 0], uBoatF: bf, uBoatL: bl, uBoatV: on ? B.v : [0, 0, 0], uBoatSpeed: on ? B.speed : 0, uBoatStern: bs > 0 ? bStern / bs : 0, uBoatThr: on ? Math.abs(B.throttle) : 0,
+      uSplash: this.splashU, uRock: { v4: this.rockCdf }, uBurstA: { v4: this.burstA }, uBurstB: { v4: this.burstB } });
+    gl.uniform1fv(pu.u.uRockR, this.rockR);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    S.cur = nx;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
   /* drawn after the water into the frame it was drawn into: spray blended over it (the distance in alpha kept), marine snow and bubbles added on under water */
-  draw(host,X){ const S=this.S, P=X.P; this.drawn=0; if(!S||!this.p||!host.fin||!X.geoOn||P.spray===false) return; const O=this.O; if(!O||!O.SP) return;
-    const uw=host.uw, under=!!(uw&&uw.mode), sprayOn=this.time-this.live<3.5, age=this.time-this.diveT; if(!sprayOn&&!under) return;
-    const {h,VP,eye,zoom,aspect,cam}=X, L=this.R.ocean.light(X.L,X.sunC,X.ambS);
-    const base={uVP:VP,uCam:eye,uRight:cam.r,uUp:cam.u,uFwd:cam.f,uSunDir:X.L,uSunColor:L.sun,uAmb:X.ambS,uTan:[aspect/zoom,1/zoom],uBendR:X.Rp||0,uExpo:P.exposure,uAnime:this.R.ocean.animeK,uRadius:70};
-    target(host.fin); gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND); gl.bindVertexArray(emptyVAO);
-    if(sprayOn){ gl.blendFuncSeparate(gl.ONE,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE); geUse(this.p.draw,{...base,uPos:{tex:S.pos[S.cur]},uVel:{tex:S.vel[S.cur]},uW:{i:S.W}}); gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,S.W*S.W); this.drawn+=S.W*S.W; }
-    if(under){ gl.blendFuncSeparate(gl.ONE,gl.ONE,gl.ZERO,gl.ONE); const n=GE_TIERS.indexOf(this.R.tiers.now)>=3?5000:2500;
-      const U2={...base,uTime:this.time,uPix:2/(zoom*h),uLens:.9,uL:[...GO_LC,O.N],uDisp:{tex:O.disp[O.cur],arr:1},uWakeTex:{tex:this.dummy()},uWakeRect:[0,0,1,0],uUwCol:L.uUWc,uSigmaT:L.uUWs,uSunRefr:L.uUWr};
-      geUse(this.p.snow,U2); gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,n); this.drawn+=n;
-      if(age<3.4){ geUse(this.p.bub,{...U2,uDiveAge:age,uDivePos:this.divePos,uDiveFwd:this.diveFwd,uDiveRight:this.diveRight}); gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,260); this.drawn+=260; } }
-    gl.disable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ZERO); gl.depthMask(true); gl.bindVertexArray(quadVAO); if(host.pm) host.pm('spray'); }
-  report(){ const S=this.S; return {on:!!S,pool:S?S.W*S.W:0,flying:this.time-this.live<3.5,drawn:this.drawn,bursts:this.bursts.length,splashShare:+this.splashU[0].toFixed(3),failed:this.failed}; }
+  draw(host, X) {
+    const S = this.S, P = X.P;
+    this.drawn = 0;
+    if (!S || !this.p || !host.fin || !X.geoOn || P.spray === false)
+      return;
+    const O = this.O;
+    if (!O || !O.SP)
+      return;
+    const uw = host.uw, under = !!(uw && uw.mode), sprayOn = this.time - this.live < 3.5, age = this.time - this.diveT;
+    if (!sprayOn && !under)
+      return;
+    const { h, VP, eye, zoom, aspect, cam } = X, L = this.R.ocean.light(X.L, X.sunC, X.ambS);
+    const base = { uVP: VP, uCam: eye, uRight: cam.r, uUp: cam.u, uFwd: cam.f, uSunDir: X.L, uSunColor: L.sun, uAmb: X.ambS, uTan: [aspect / zoom, 1 / zoom], uBendR: X.Rp || 0, uExpo: P.exposure, uAnime: this.R.ocean.animeK, uRadius: 70 };
+    target(host.fin);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(false);
+    gl.enable(gl.BLEND);
+    gl.bindVertexArray(emptyVAO);
+    if (sprayOn) {
+      gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+      geUse(this.p.draw, { ...base, uPos: { tex: S.pos[S.cur] }, uVel: { tex: S.vel[S.cur] }, uW: { i: S.W } });
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, S.W * S.W);
+      this.drawn += S.W * S.W;
+    }
+    if (under) {
+      gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE);
+      const n = GE_TIERS.indexOf(this.R.tiers.now) >= 3 ? 5000 : 2500;
+      const U2 = { ...base, uTime: this.time, uPix: 2 / (zoom * h), uLens: .9, uL: [...GO_LC, O.N], uDisp: { tex: O.disp[O.cur], arr: 1 }, uWakeTex: { tex: this.dummy() }, uWakeRect: [0, 0, 1, 0], uUwCol: L.uUWc, uSigmaT: L.uUWs, uSunRefr: L.uUWr };
+      geUse(this.p.snow, U2);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
+      this.drawn += n;
+      if (age < 3.4) {
+        geUse(this.p.bub, { ...U2, uDiveAge: age, uDivePos: this.divePos, uDiveFwd: this.diveFwd, uDiveRight: this.diveRight });
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 260);
+        this.drawn += 260;
+      }
+    }
+    gl.disable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ZERO);
+    gl.depthMask(true);
+    gl.bindVertexArray(quadVAO);
+    if (host.pm)
+      host.pm('spray');
+  }
+  report() {
+    const S = this.S;
+    return { on: !!S, pool: S ? S.W * S.W : 0, flying: this.time - this.live < 3.5, drawn: this.drawn, bursts: this.bursts.length, splashShare: +this.splashU[0].toFixed(3), failed: this.failed };
+  }
 }

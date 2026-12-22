@@ -9,17 +9,14 @@ gui: the part of  that belongs to this system
 ## `render.js` (2 KB)
 gui: the part of ge_render.js that belongs to this system
 
-- `frameEnd(X)` 
-- `hud()` 
 
 ## `render2.js` (1 KB)
 gui: the part of ge_render.js that belongs to this system
 
 
-## `play.js` (4 KB)
+## `play.js` (6 KB)
 gui: the part of new_effects67.js that belongs to this system
 
-- `playUI(on)` 
 
 ## `play2.js` (1 KB)
 gui: the part of new_effects67.js that belongs to this system
@@ -28,7 +25,3 @@ gui: the part of new_effects67.js that belongs to this system
 ## `pe_access.js` (1 KB)
 gui: the part of  that belongs to this system
 
-- `constructor()` 
-- `init(R)` 
-- `frame(P)` 
-- `apply(k)` 

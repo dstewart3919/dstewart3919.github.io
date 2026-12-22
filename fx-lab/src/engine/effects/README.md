@@ -6,26 +6,130 @@ Predator Engine system folder. Files in build order (engine/manifest.json). Gene
 effects: the part of  that belongs to this system
 
 
-## `ge_orbfx.js` (2 KB)
+## `ge_orbfx.js` (1 KB)
 effect sphere: registry of surface effects (GE_ORBFX) and its draw pass
 
 
-## `orbfx_glsl.js` (4 KB)
-effects: the part of  that belongs to this system
-
-- `for(let g=0;g<o.gens;g++)` 
-
-## `orbfx_list.js` (110 KB)
+## `orbfx_glsl.js` (5 KB)
 effects: the part of  that belongs to this system
 
 
-## `orbfx_system.js` (23 KB)
+## `orbfx_list.js` (111 KB)
 effects: the part of  that belongs to this system
 
-- `for(const E of GE_ORBFX)` 
-- `orbShape(k)` 
-- `orbProg(i)` 
-- `orbDraw(P,U)` 
-- `orbStrips(segs,o,q,U,P,E)` — glowing strips, after Chroma Lightning's ribbons: each segment becomes a quad facing the camera, shaded with t
-- `orbNext(P,d)` 
-- `orbTick(dt,P)` 
+
+## `_reg.js` (1 KB)
+effects: the part of  that belongs to this system
+
+
+## `_ctl_fxb.js` (3 KB)
+effects: the part of  that belongs to this system
+
+
+## `magma_cracked_plates.js` (8 KB)
+effects: the part of  that belongs to this system
+
+
+## `volumetric_light.js` (5 KB)
+effects: the part of  that belongs to this system
+
+
+## `glitch_art.js` (5 KB)
+effects: the part of  that belongs to this system
+
+
+## `dissolve_burn.js` (3 KB)
+effects: the part of  that belongs to this system
+
+
+## `pigment_clouds.js` (7 KB)
+effects: the part of  that belongs to this system
+
+
+## `glow_cube.js` (9 KB)
+effects: the part of  that belongs to this system
+
+
+## `glass_caustics.js` (7 KB)
+effects: the part of  that belongs to this system
+
+
+## `_ctl_fxd.js` (6 KB)
+effects: the part of  that belongs to this system
+
+
+## `bolt.js` (14 KB)
+effects: the part of  that belongs to this system
+
+- `for(let it=0;it<400&&n<MAXN-1;it++)` 
+- `for(let i=1;i<n;i++)` — how much of the figure hangs on each branch (its thickness), and the segments: a, b, distance from the strike 
+
+## `plasma_globe.js` (12 KB)
+effects: the part of  that belongs to this system
+
+
+## `fire_orb_shield.js` (11 KB)
+effects: the part of  that belongs to this system
+
+
+## `shatter.js` (11 KB)
+effects: the part of  that belongs to this system
+
+
+## `gravity_well.js` (6 KB)
+effects: the part of  that belongs to this system
+
+
+## `stencil_worlds_cube.js` (7 KB)
+effects: the part of  that belongs to this system
+
+
+## `_ctl_fxa.js` (4 KB)
+effects: the part of  that belongs to this system
+
+- `lin(h)` 
+- `vals(E,P)` — a colour control as linear rgb (cached: the panel hands back the same strings)
+- `orb()` 
+- `yaw()` 
+- `toW(l)` 
+- `dirL(w)` — a point or direction of the object's own space (radius 1, turning with it) in the world, and a world direction
+- `eyeL()` 
+- `wind()` 
+- `light(E,P,list)` — lights the shown effect gives off, through the light manager (lighting/pe_lights.js): [{l:[x,y,z] in the objec
+- `preset(E,S,P,V)` 
+
+## `chrome_mirror.js` (2 KB)
+effects: the part of  that belongs to this system
+
+
+## `energy_shield.js` (6 KB)
+effects: the part of  that belongs to this system
+
+
+## `fire_orb.js` (6 KB)
+effects: the part of  that belongs to this system
+
+
+## `vortex_shield.js` (6 KB)
+effects: the part of  that belongs to this system
+
+
+## `plasma_lightning.js` (7 KB)
+effects: the part of  that belongs to this system
+
+
+## `magma_crust.js` (6 KB)
+effects: the part of  that belongs to this system
+
+
+## `reflect_gloss.js` (5 KB)
+effects: the part of  that belongs to this system
+
+
+## `orbfx_system.js` (27 KB)
+effects: the part of  that belongs to this system
+
+
+## `_post_fxa.js` (1 KB)
+effects: the part of  that belongs to this system
+
