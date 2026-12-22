@@ -27,7 +27,7 @@ async function reload(first) { errs = []; if (first) await page.goto('http://127
       else if (c.op === 'goto') { errs = []; await page.goto('http://127.0.0.1:8771/' + c.path + '#game_engine', { waitUntil: 'load', timeout: 180000 }); await page.waitForTimeout(1500); out.ready = await ready(); }   // another build, for before/after
       else if (c.op === 'eval') out.value = await page.evaluate(js => { const v = eval(js); return v; }, c.js);
       else if (c.op === 'run') {
-        await page.evaluate(([set, js]) => { if (set) applyPreset({ autoOrbit: 0, ...set }); if (js) eval(js); }, [c.set || null, c.js || '']);
+        await page.evaluate(([set, js]) => { if (set) applyPreset({ autoOrbit: 0, camMode: 'Orbit', ...set }); if (js) eval(js); }, [c.set || null, c.js || '']);
         await page.waitForTimeout(c.wait || 6000);
         out.hud = await page.evaluate(() => cur.hud());
         if (c.shot) { const p = `/tmp/ge_${c.shot}.png`; await page.screenshot({ path: p, clip: c.clip ? { x: c.clip[0], y: c.clip[1], width: c.clip[2], height: c.clip[3] } : { x: 0, y: 0, width: VW, height: VH } }); out.shot = p; }

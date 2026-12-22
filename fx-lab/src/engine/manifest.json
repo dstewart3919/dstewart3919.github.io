@@ -823,6 +823,14 @@
   "system": "water"
  },
  {
+  "file": "engine/camera/free_fly.js",
+  "system": "water"
+ },
+ {
+  "file": "engine/camera/pe_taps.js",
+  "system": "water"
+ },
+ {
   "file": "engine/water/sea_wake.js",
   "system": "water"
  },

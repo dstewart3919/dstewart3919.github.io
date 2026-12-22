@@ -36,7 +36,7 @@ const GE_LAYERS = [['Auto (rules)', null, null, null, [20, 20, 20], .9], ['Beach
   ['Road: asphalt', 'road0Set', 'Asphalt road', [0, 1], [60, 60, 65], .7], ['Road: dirt track', 'road1Set', 'Dirt track', [0, 1], [150, 110, 70], .9], ['Road: boardwalk / paved', 'road2Set', 'Wood boardwalk', [1, 0], [165, 125, 80], .8], ['Road: gravel', 'road3Set', 'Gravel road', [0, 1], [175, 170, 160], .9],
   ['Dune grass (sand to grass)', 'duneSet', 'Patchy grass', [5, 6, 4], [185, 190, 110], .9, 1, [1.12, 1.05, .82]],
   ['Shore rock (steep faces by water)', 'shoreRockSet', 'Granite rock face', [13], [70, 75, 85], .6, 1.5, [.6, .62, .66]]];
-const GE_NL = GE_LAYERS.length, GE_MATS = GE_LAYERS.map(l => l[0]), GE_ROADS = ['Asphalt road', 'Dirt track', 'Boardwalk / paved', 'Gravel road'], GE_ROAD_SINK = .04 /* the land under a road sits this far below it (m) */, GE_ROAD_KEEP = new Set([1, 4, 5, 7, 14, 15, 16, 18, 25]) /* ground that keeps its own material on a road's shoulder: beach, rock, snow, seabed sand, desert, ice, wet sand, volcanic, shore rock */, GE_CAM = ['Orbit', 'Player \u00b7 third person', 'Player \u00b7 first person', 'Fly (steer, climbs with pitch)', 'Car cameras (rigs)', 'Boat (drive the patrol boat)'];
+const GE_NL = GE_LAYERS.length, GE_MATS = GE_LAYERS.map(l => l[0]), GE_ROADS = ['Asphalt road', 'Dirt track', 'Boardwalk / paved', 'Gravel road'], GE_ROAD_SINK = .04 /* the land under a road sits this far below it (m) */, GE_ROAD_KEEP = new Set([1, 4, 5, 7, 14, 15, 16, 18, 25]) /* ground that keeps its own material on a road's shoulder: beach, rock, snow, seabed sand, desert, ice, wet sand, volcanic, shore rock */, GE_CAM = ['Orbit', 'Player \u00b7 third person', 'Player \u00b7 first person', 'Fly (steer, climbs with pitch)', 'Car cameras (rigs)', 'Boat (drive the patrol boat)', 'Free fly (hover and look around)'], GE_CAM_ORDER = [6, 0, 1, 2, 3, 4, 5].map(i => GE_CAM[i]) /* the menu's and the double tap's order; GE_CAM itself keeps its numbering */;
 /* the car, its camera rigs and the waterfall styles (ge_car.js, ge_cams.js, ge_falls.js) */
 const GE_CARS = ['Silver supercar', 'Prototype hypercar'], GE_FALL_STYLES = ['Natural', 'Anime', 'Silky', 'Glow'];
 const GE_RIG_NAMES = ['Director', 'Bumper', 'Splitter', 'Hood', 'Cockpit', 'Roof', 'Side \u00b7 forward', 'Side \u00b7 back', 'Mirror', 'Wheel', 'Rear', 'Wing', 'Front pole', 'Tail pole', 'Chase', 'Far chase', 'Loose chase', 'Left behind', 'FPV drone', 'Helicopter', 'Orbit', 'Fly on rail', 'Trackside TV', 'Dolly rail', 'Top down', 'Falls backdrop', 'Waterfall flyby', '3rd person (game)', '1st person (game)', 'Crane (jib)', 'Whip pan', 'Dolly zoom (vertigo)', 'Bullet time', 'Tracking car', 'Flyover reveal'];
@@ -1181,7 +1181,7 @@ const GE_LENSES = ['Normal', 'Fisheye', 'Anamorphic (2.39:1 letterbox)'];
 const GE_SENSORS = ['Free (the Field of view slider)', 'Phone main camera (26 mm)', 'Full frame 24 mm', 'Full frame 35 mm', 'Full frame 50 mm', 'Full frame 85 mm', 'APS-C 35 mm', 'Super 35 cinema 40 mm'];
 const GE_SENSOR_DEF = [null, [12, 26], [12, 24], [12, 35], [12, 50], [12, 85], [7.85, 35], [6.95, 40]]; /* half the sensor's height (mm), focal length (mm) */
 /* the "Camera" group of the panel */
-const GE_SET_CAMERA = { camMode: { v: GE_CAM[0], options: GE_CAM, label: 'Camera mode (double-tap the view to switch)' }, flyDive: { v: true, label: 'Fly camera can dive under water' }, camDist: [560, 15, 2400000, 1, 'Camera distance (m; pinch out as far as the whole planet)'], orbit: [.75, -3.14, 3.14, .01, 'Orbit (rad)'], pitch: [26, 4, 85, .5, 'Pitch°'], tx: [10, -900, 900, .5, 'Target X (m)'], tz: [10, -900, 900, .5, 'Target Z (m)'], ty: [0, 0, 400, 1, 'Target height above the ground (m)'], fov: [50, 25, 90, 1, 'Field of view°'], sensor: { v: GE_SENSORS[0], options: GE_SENSORS, label: 'Camera and lens (sets the field of view the way that lens would)' }, lens: { v: GE_LENSES[0], options: GE_LENSES, label: 'Lens look' }, headBob: [1, 0, 2, .05, 'Walking camera: head bob and sway with the footsteps (\u00d7; first person)'], autoOrbit: [.012, 0, .3, .002, 'Auto orbit (rad/s)'],
+const GE_SET_CAMERA = { camMode: { v: GE_CAM[6], options: GE_CAM_ORDER, label: 'Camera mode (double-tap the view to switch)' }, flyDive: { v: true, label: 'Fly camera can dive under water' }, camDist: [560, 15, 2400000, 1, 'Camera distance (m; pinch out as far as the whole planet)'], orbit: [.75, -3.14, 3.14, .01, 'Orbit (rad)'], pitch: [26, 4, 85, .5, 'Pitch°'], tx: [10, -900, 900, .5, 'Target X (m)'], tz: [10, -900, 900, .5, 'Target Z (m)'], ty: [0, 0, 400, 1, 'Target height above the ground (m)'], fov: [50, 25, 90, 1, 'Field of view°'], sensor: { v: GE_SENSORS[0], options: GE_SENSORS, label: 'Camera and lens (sets the field of view the way that lens would)' }, lens: { v: GE_LENSES[0], options: GE_LENSES, label: 'Lens look' }, headBob: [1, 0, 2, .05, 'Walking camera: head bob and sway with the footsteps (\u00d7; first person)'], autoOrbit: [.012, 0, .3, .002, 'Auto orbit (rad/s)'],
   meshRes: { v: 'Full (256)', options: ['Full (256)', 'Half (128)'], label: 'Terrain mesh', keep: true }, meshLod: { v: true, label: 'Terrain detail levels (fewer triangles on flat and far ground; the shading keeps full detail; the water keeps every vertex)', keep: true }, meshErr: { v: 3, min: .25, max: 8, step: .25, label: 'Terrain detail levels: largest shape error allowed (pixels; the per-pixel shading hides it)', when: P => P.meshLod !== false, keep: true }, aa: { v: true, label: 'Anti-aliasing (FXAA)', keep: true } };
 
 /* Predator Engine · core · the starting presets the panel offers (split out of the engine object in v105) */
@@ -13996,7 +13996,7 @@ const GE = {
   camera(o = {}) {
     const P = state.game_engine.fx, D = this._defs(), modes = (D.camMode && D.camMode.options) || [], set = {};
     if (o.mode) {
-      const want = { orbit: /orbit/i, first: /first/i, third: /third/i, fly: /fly/i }[o.mode] || new RegExp(o.mode, 'i'), m = modes.find(x => want.test(x));
+      const want = { orbit: /orbit/i, first: /first/i, third: /third/i, fly: /^fly/i, free: /^free/i }[o.mode] || new RegExp(o.mode, 'i'), m = modes.find(x => want.test(x));
       if (m)
         set.camMode = m;
     }
@@ -14027,7 +14027,7 @@ const GE = {
     if (Object.keys(set).length)
       this.set(set);
     const G = GameEngine;
-    if (o.at && /fly/i.test(P.camMode)) {
+    if (o.at && /^fly/i.test(P.camMode)) {
       const put = (n) => {
         const F = G.fly;
         if (!F) {
@@ -31353,9 +31353,9 @@ const GE_CHG_NAV = ['piece', 'floating', 'car', 'effect'], GE_CHG_LAMP = ['lamp'
 /* Predator Engine · camera · from new_effects67.js (split by system in v99) */
 /* camera modes and the free-flight camera (v131): a part of the camera system; its own state (fly, _n3) lives in the system, everything else is reached through the engine (this.G) */
 Predator.part("camera", { fields: ["fly", "_n3"], methods: {
-    /* camera modes: 0 orbit, 1 pill from behind, 2 through the pill's eyes, 3 free flight. A double tap steps to the next one. */
+    /* camera modes: 0 orbit, 1 pill from behind, 2 through the pill's eyes, 3 flight (always forward), 4 car, 5 boat, 6 free fly (camera/free_fly.js). A double tap (camera/pe_taps.js) steps to the next one in GE_CAM_ORDER. */
     playCycle(P) {
-      P.camMode = GE_CAM[(Math.max(0, GE_CAM.indexOf(P.camMode)) + 1) % GE_CAM.length];
+      P.camMode = GE_CAM_ORDER[(GE_CAM_ORDER.indexOf(P.camMode) + 1) % GE_CAM_ORDER.length];
       this.G.playSync(P);
       if (typeof refresh === 'function') {
         refresh(['camMode']);
@@ -32037,7 +32037,7 @@ const GE_WHEN = { wxMode: P => P.weather !== 'Off', wxDensity: P => P.weather !=
   atmRayleigh: P => P.sky === GE_SKY[2], atmMie: P => P.sky === GE_SKY[2], atmMieG: P => P.sky === GE_SKY[2], atmSun: P => P.sky === GE_SKY[2], brushR: P => GE_TOOLS.indexOf(P.tool) > 1, brushS: P => GE_TOOLS.indexOf(P.tool) > 1, paintMat: P => P.tool === 'Paint material', roadType: P => /road/i.test(P.tool), roadW: P => /road/i.test(P.tool),
   ioMax: P => P.ioMap === GE_IO[0], daySpeed: P => !!P.dayRun, macroNear: P => P.macroRes !== 'Off', rootSize: P => !!P.roots, talus: P => P.thermal > 0 && P.erosion > 0, thermal: P => P.erosion > 0, reliefRes: P => P.erosion > 0,
   cloudQ: P => P.sky === GE_SKY[0], cloudMarch: P => P.sky === GE_SKY[0], cloudRise: P => P.sky === GE_SKY[0], oceanDepth: P => !!P.baseWater };
-const GE_WHEN_GROUP = { 'Player & physics': P => P.camMode !== GE_CAM[0] };
+const GE_WHEN_GROUP = { 'Player & physics': P => P.camMode !== GE_CAM[0] && P.camMode !== GE_CAM[6] };
 /* Each rule is written into its setting's schema entry as `when`, so the schema is the one place that says what a control is and when it shows.
    A new control can carry `when:P=>...` directly in the schema; this table only exists because the older entries are short arrays. */
 for (const g in GameEngine.schema)
@@ -32175,10 +32175,6 @@ GameEngine.texMB = function (P) {
     const Y = this.playInit();
     this.ptrDown = true;
     this.ptrT = this.time;
-    if (e.first)
-      Y.tap = { t: performance.now(), moved: 0 };
-    else if (Y.tap)
-      Y.tap.moved += Math.abs(e.dx) + Math.abs(e.dy);
     if (Y.fly && this.fly) {
       if (!e.first) {
         this.fly.yawV -= e.dx * 7;
@@ -32198,26 +32194,11 @@ GameEngine.texMB = function (P) {
     }
     return ptr.call(this, e, P);
   };
-  /* a double tap on the view (two short taps, no drag) swaps orbit camera and player; in orbit it only counts with a camera tool selected, so sculpting is never interrupted */
+  /* the double tap that steps to the next camera is in camera/pe_taps.js (v191) */
   G.pointerUp = function (e, P) {
     this.ptrDown = false;
-    const Y = this.playInit(), now = performance.now(), tp = Y.tap;
-    Y.tap = null;
-    let dbl = false;
+    const Y = this.playInit();
     P = P || state.game_engine.fx;
-    if (tp && tp.moved < .02 && now - tp.t < 330) {
-      if (now - (Y.lastTap || -1e9) < 430) {
-        dbl = true;
-        Y.lastTap = -1e9;
-      }
-      else
-        Y.lastTap = now;
-    }
-    if (dbl && (Y.on || Y.fly || GE_TOOLS.indexOf(P.tool) <= 1)) {
-      this.draft = null;
-      this.playCycle(P);
-      return;
-    }
     if (Y.on || Y.fly)
       return;
     return ptrUp.call(this, e, P);
@@ -35526,6 +35507,437 @@ Object.assign(GE,{ /* GE.boat(): where the boat is and what it is doing · GE.bo
   }
 }
 
+
+/* Predator Engine · camera · the free fly camera (camera/free_fly.js). v191.  @after engine/water/sea_boat_system.js
+   What it does, in plain words: a camera that floats where you leave it and goes where you send it. It is the mode the engine opens in; Orbit is the next one.
+   touch      stick = move, drag the view = look, Up / Down = climb and sink, pinch = glide forward or back, Speed = slow / normal / fast
+   keyboard   W A S D or the arrows = move, E or Space = up, Q = down, Shift = fast, drag = look, wheel = glide
+   It starts from the view on screen: the framing of the Orbit settings (Camera distance, Target, Orbit, Pitch) when the page opens or one of those settings changes,
+   and the last picture when it follows another camera mode. With a brush or road tool selected a drag still edits the land, as in Orbit.
+   The older "Fly (steer, climbs with pitch)" mode, which always moves forward, stays as it was. */
+const GE_FREE = GE_CAM[6], GE_FREE_MOVE = ['Where the camera looks', 'Level (height only with Up and Down)'];
+Object.assign(GameEngine.schema.Camera, {
+  freeSpeed: { v: 12, min: 1, max: 120, step: 1, label: 'Free fly: speed (m/s near the ground)', when: P => P.camMode === GE_FREE },
+  freeAdapt: { v: true, label: 'Free fly: faster the higher it is', when: P => P.camMode === GE_FREE },
+  freeMove: { v: GE_FREE_MOVE[0], options: GE_FREE_MOVE, label: 'Free fly: the stick moves', when: P => P.camMode === GE_FREE },
+  freeLook: { v: 1, min: .2, max: 3, step: .05, label: 'Free fly: look sensitivity (\u00d7)', when: P => P.camMode === GE_FREE },
+  freeInvert: { v: false, label: 'Free fly: invert up and down', when: P => P.camMode === GE_FREE },
+  freeGlide: { v: .18, min: 0, max: 1, step: .02, label: 'Free fly: smoothness (s to start and stop)', when: P => P.camMode === GE_FREE }
+});
+class FreeFlySystem extends PESystem {
+  static key = 'camera.free';
+  static needs = [];
+  constructor() {
+    super('camera.free', { label: 'Camera: free fly', file: 'camera/free_fly.js', groups: [] });
+    this.pos = [0, 80, 0];
+    this.yaw = 0;
+    this.pitch = 0;
+    this.vel = [0, 0, 0];
+    this.dolly = 0; /* metres of a pinch or wheel still to glide */
+    this.stick = [0, 0];
+    this.up = this.down = 0;
+    this.gear = 1; /* 0 slow, 1 normal, 2 fast */
+    this.keys = new Set();
+    this.seat = true; /* take the pose from the Orbit settings at the next frame */
+    this.on = false;
+    this.other = false; /* another camera mode was in use at the last look */
+    this.sig = '';
+    this.last = 0;
+    this.ui = null;
+  }
+  init(R) {
+    this.R = R;
+    this.G = R.engine;
+    this.oldSave();
+    geFreeInstall(this.G);
+    R.commands.on('free', () => (GE.set({ camMode: GE_FREE }), this.report()), 'free: the free fly camera');
+    GE.free = o => this.api(o);
+  }
+  live(P) {
+    return !!P && P.camMode === GE_FREE;
+  }
+  /* A page saved before v191 holds "Orbit" only because that was the default: it opens in free fly once. After that the choice made is kept. */
+  oldSave() {
+    this.move = false;
+    try {
+      if (localStorage.getItem('pe.freefly'))
+        return;
+      const s = JSON.parse(localStorage.getItem('fxlab.v2') || 'null');
+      this.move = !!(s && s.game_engine && s.game_engine.fx && s.game_engine.fx.camMode === GE_CAM[0]);
+      localStorage.setItem('pe.freefly', '1');
+    }
+    catch (e) { }
+  }
+  sigOf(P) {
+    return [P.tx, P.tz, P.ty, P.camDist, P.pitch, P.orbit].join();
+  }
+  /* once a frame, before the camera is placed (P = the real settings) */
+  sync(P) {
+    if (this.move) {
+      this.move = false;
+      if (P.camMode === GE_CAM[0]) {
+        P.camMode = GE_FREE;
+        if (typeof refresh === 'function')
+          refresh(['camMode']);
+      }
+    }
+    const on = this.live(P), s = this.sigOf(P), moved = s !== this.sig;
+    this.sig = s;
+    if (on !== this.on) {
+      this.on = on;
+      this.overlay(on);
+      this.halt();
+      if (on && this.other && !moved)
+        this.fromView(); /* from another camera: stay where the picture is */
+      else if (on)
+        this.seat = true; /* the page's first view, or a preset that brings its own */
+    }
+    else if (on && moved)
+      this.seat = true;
+    this.other = !on;
+  }
+  halt() {
+    this.vel = [0, 0, 0];
+    this.dolly = 0;
+    this.stick = [0, 0];
+    this.up = this.down = 0;
+    this.keys.clear();
+    this.last = 0;
+  }
+  /* the pose of the picture on screen (coming from another camera mode) */
+  fromView() {
+    const e = this.G.eye, f = this.G.cam && this.G.cam.f;
+    if (!e || !f)
+      return;
+    this.seat = false;
+    this.pos = [e[0], e[1], e[2]];
+    this.aim(f);
+  }
+  aim(f) {
+    this.yaw = Math.atan2(f[0], f[2]);
+    this.pitch = clamp(Math.asin(clamp(f[1] / (Math.hypot(f[0], f[1], f[2]) || 1), -1, 1)), -1.5, 1.5);
+  }
+  fwd() {
+    const c = Math.cos(this.pitch);
+    return [Math.sin(this.yaw) * c, Math.sin(this.pitch), Math.cos(this.yaw) * c];
+  }
+  floor(x, y, z, P) {
+    const T = this.R.terrain, h = T.heightAt(x, z);
+    if (P.flyDive !== false)
+      return (typeof Holes !== 'undefined' ? Holes.ground(x, y, z, h) : h) + .8;
+    return Math.max(h, this.G.waterAt(x, z), this.R.water.seaBase ? 0 : -1e9) + 1;
+  }
+  height() {
+    const p = this.pos;
+    return Math.max(0, p[1] - Math.max(this.R.terrain.heightAt(p[0], p[2]), this.R.water.seaBase ? 0 : -1e9));
+  }
+  speed(P) {
+    const K = this.keys, k = K.has('ShiftLeft') || K.has('ShiftRight') ? 4 : [.25, 1, 4][this.gear];
+    return (P.freeSpeed ?? 12) * k * (P.freeAdapt !== false ? clamp(this.height() / 25, 1, 400) : 1);
+  }
+  /* move by the time that has passed on the wall clock, so it also works while the world is paused or in slow motion */
+  step(dt, P) {
+    const K = this.keys, has = (...c) => c.some(x => K.has(x)) ? 1 : 0;
+    const sx = clamp(this.stick[0] + has('KeyD', 'ArrowRight') - has('KeyA', 'ArrowLeft'), -1, 1), sy = clamp(this.stick[1] + has('KeyW', 'ArrowUp') - has('KeyS', 'ArrowDown'), -1, 1), sv = clamp(this.up + has('KeyE', 'Space') - this.down - has('KeyQ'), -1, 1);
+    const v = this.speed(P), look = this.fwd(), level = P.freeMove === GE_FREE_MOVE[1], f = level ? [Math.sin(this.yaw), 0, Math.cos(this.yaw)] : look, r = [-Math.cos(this.yaw), 0, Math.sin(this.yaw)];
+    const g = P.freeGlide ?? .18, k = g > 0 ? 1 - Math.exp(-dt / g) : 1, d = this.dolly * (1 - Math.exp(-dt * 9)), p = this.pos;
+    this.dolly -= d;
+    for (let i = 0; i < 3; i++) {
+      const want = (f[i] * sy + r[i] * sx + (i === 1 ? sv : 0)) * v;
+      this.vel[i] += (want - this.vel[i]) * k;
+      if (Math.abs(this.vel[i]) < 1e-3 && !want)
+        this.vel[i] = 0;
+      p[i] += this.vel[i] * dt + look[i] * d;
+    }
+    const lim = this.R.terrain.size * Math.max(12, this.G.streamLim || 0);
+    p[0] = clamp(p[0], -lim, lim);
+    p[2] = clamp(p[2], -lim, lim);
+    const lo = this.floor(p[0], p[1], p[2], P);
+    if (p[1] < lo) {
+      p[1] = lo;
+      this.vel[1] = Math.max(0, this.vel[1]);
+    }
+    p[1] = Math.min(p[1], P.planet ? P.planetR * 3000 : 9000);
+  }
+  /* the rest of the engine sees the camera's height as the camera distance (detail levels, depth range), as in the other flying mode */
+  view(P) {
+    this.G.zNear = null;
+    if (this.seat)
+      return P;
+    const Q = Object.create(P);
+    Q.camDist = clamp(this.height() * 1.3 + 4, 6, 1e6);
+    Q.pitch = clamp(-this.pitch * 57.3, 4, 80);
+    Q.tx = this.pos[0];
+    Q.tz = this.pos[2];
+    return Q;
+  }
+  place(P, eye, ta) {
+    if (this.seat) {
+      this.seat = false;
+      const up = Math.max(0, P.ty || 0); /* Target height: both ends of the view go up by it, as Orbit does on the planet */
+      this.pos = [eye[0], eye[1] + up, eye[2]];
+      this.aim([ta[0] - eye[0], ta[1] - eye[1], ta[2] - eye[2]]);
+      this.vel = [0, 0, 0];
+      this.dolly = 0;
+    }
+    else if (!this.G.cap) {
+      const now = performance.now(), dt = this.last ? Math.min((now - this.last) / 1000, .1) : 0;
+      this.last = now;
+      if (dt > 0)
+        this.step(dt, P);
+    }
+    const f = this.fwd(), p = this.pos;
+    for (let i = 0; i < 3; i++) {
+      eye[i] = p[i];
+      ta[i] = p[i] + f[i];
+    }
+    this.G.camUp = null;
+    this.G.rigFree = true; /* the planet places this eye as given */
+  }
+  look(dx, dy, P) {
+    const s = P.freeLook ?? 1;
+    this.yaw -= dx * 3.4 * s;
+    this.pitch = clamp(this.pitch + dy * 2.4 * s * (P.freeInvert ? -1 : 1), -1.5, 1.5);
+  }
+  zoom(f) {
+    this.dolly = clamp(this.dolly - Math.log(f) * clamp(this.height(), 10, 4e5), -4e5, 4e5);
+  }
+  /* ---------- controls on screen ---------- */
+  overlay(on) {
+    const old = document.getElementById('geFreeUI');
+    if (old)
+      old.remove();
+    clearInterval(this.uiT);
+    this.ui = null;
+    if (!on)
+      return;
+    this.listen();
+    const root = document.createElement('div');
+    root.id = 'geFreeUI';
+    root.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:30;font:600 13px system-ui,-apple-system,sans-serif;color:#fff;user-select:none;-webkit-user-select:none';
+    const off = 'rgba(18,20,26,.5)', lit = 'rgba(255,122,26,.75)';
+    const mk = (css, label) => {
+      const d = document.createElement('div');
+      d.style.cssText = 'position:absolute;pointer-events:auto;touch-action:none;display:flex;align-items:center;justify-content:center;border-radius:999px;background:' + off + ';border:1px solid rgba(255,255,255,.22);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);' + css;
+      if (label)
+        d.textContent = label;
+      root.appendChild(d);
+      return d;
+    };
+    const pad = mk('left:22px;bottom:118px;width:124px;height:124px;'), nub = document.createElement('div');
+    nub.style.cssText = 'width:52px;height:52px;border-radius:50%;background:rgba(255,255,255,.3);border:1px solid rgba(255,255,255,.5);pointer-events:none';
+    pad.appendChild(nub);
+    const grab = (el, e) => {
+      e.preventDefault();
+      try {
+        el.setPointerCapture(e.pointerId);
+      }
+      catch (_) { }
+    };
+    let pid = null;
+    const move = e => {
+      const r = pad.getBoundingClientRect(), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2), l = Math.hypot(dx, dy), k = l > 44 ? 44 / l : 1;
+      nub.style.transform = `translate(${dx * k}px,${dy * k}px)`;
+      this.stick = [dx * k / 44, -dy * k / 44];
+    }, end = e => {
+      if (e.pointerId !== pid)
+        return;
+      pid = null;
+      nub.style.transform = '';
+      this.stick = [0, 0];
+    };
+    pad.addEventListener('pointerdown', e => {
+      pid = e.pointerId;
+      grab(pad, e);
+      move(e);
+    });
+    pad.addEventListener('pointermove', e => {
+      if (e.pointerId === pid)
+        move(e);
+    });
+    pad.addEventListener('pointerup', end);
+    pad.addEventListener('pointercancel', end);
+    const hold = (el, key) => {
+      const let0 = () => {
+        this[key] = 0;
+        el.style.background = off;
+      };
+      el.addEventListener('pointerdown', e => {
+        grab(el, e);
+        this[key] = 1;
+        el.style.background = lit;
+      });
+      el.addEventListener('pointerup', let0);
+      el.addEventListener('pointercancel', let0);
+    };
+    hold(mk('right:22px;bottom:200px;width:72px;height:72px;', 'Up'), 'up');
+    hold(mk('right:22px;bottom:118px;width:72px;height:72px;', 'Down'), 'down');
+    const names = ['Slow', 'Normal', 'Fast'], gear = mk('right:106px;bottom:118px;width:64px;height:64px;font-size:12px;', names[this.gear]);
+    gear.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      this.gear = (this.gear + 1) % 3;
+      gear.textContent = names[this.gear];
+    });
+    mk('left:50%;top:58px;transform:translateX(-50%);padding:7px 14px;white-space:nowrap;', 'Free fly \u00b7 next camera \u25b8').addEventListener('pointerdown', e => {
+      e.preventDefault();
+      this.G.playCycle(state.game_engine.fx);
+    });
+    const tip = mk('left:50%;bottom:74px;transform:translateX(-50%);padding:5px 12px;border:none;background:rgba(18,20,26,.35);font-weight:500;font-size:11.5px;white-space:nowrap;pointer-events:none;', 'Drag to look \u00b7 stick to move \u00b7 double-tap: next mode');
+    setTimeout(() => tip.remove(), 6000);
+    document.body.appendChild(root);
+    this.ui = root;
+    this.uiT = setInterval(() => {
+      if (typeof cur === 'undefined' || cur !== GameEngine) {
+        this.on = false;
+        this.overlay(false);
+      }
+    }, 600);
+  }
+  listen() {
+    if (window.__geFreeKeys)
+      return;
+    window.__geFreeKeys = 1;
+    const ok = e => typeof cur !== 'undefined' && cur === GameEngine && this.on && !e.ctrlKey && !e.metaKey && !e.altKey && !/INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '');
+    window.addEventListener('keydown', e => {
+      if (!ok(e))
+        return;
+      this.keys.add(e.code);
+      if (e.code === 'Space' || e.code.startsWith('Arrow'))
+        e.preventDefault();
+    });
+    window.addEventListener('keyup', e => this.keys.delete(e.code));
+    window.addEventListener('blur', () => this.keys.clear());
+  }
+  report() {
+    const r = v => +v.toFixed(2);
+    return { on: this.on, pos: this.pos.map(r), yaw: r(this.yaw), pitch: r(this.pitch), up: r(this.height()), speed: r(Math.hypot(...this.vel)) };
+  }
+  /* GE.free(): where it is · GE.free({pos:[x,y,z],yaw,pitch}) puts it there */
+  api(o) {
+    if (o) {
+      this.seat = false;
+      if (o.pos)
+        this.pos = o.pos.slice();
+      this.yaw = o.yaw ?? this.yaw;
+      this.pitch = o.pitch ?? this.pitch;
+      this.vel = [0, 0, 0];
+      this.dolly = 0;
+    }
+    return this.report();
+  }
+  line() {
+    const s = this.report();
+    return `free fly camera: ${s.on ? `on \u00b7 ${s.pos.map(Math.round).join(', ')} \u00b7 ${Math.round(s.up)} m up \u00b7 ${s.speed} m/s` : 'off'}`;
+  }
+}
+Predator.auto(FreeFlySystem, 'FreeFly');
+/* the engine's camera calls, answered here while free fly is the mode (called from init: the boat puts its own on in its init, and these go over them) */
+function geFreeInstall(G) {
+  const ps = G.playSync, pv = G.playView, pc = G.playCam, zm = G.zoom, pt = G.pointer, bt = G.bmTake, ba = G.bmApply, fly = P => typeof FreeFly !== 'undefined' && FreeFly.G && FreeFly.live(P);
+  G.playSync = function (P) {
+    const r = ps.call(this, P);
+    if (typeof FreeFly !== 'undefined' && FreeFly.G)
+      FreeFly.sync(P);
+    return r;
+  };
+  G.playView = function (P) {
+    if (!fly(P))
+      return pv.call(this, P);
+    return FreeFly.view(P);
+  };
+  G.playCam = function (P, eye, ta) {
+    if (!fly(P))
+      return pc.call(this, P, eye, ta);
+    FreeFly.place(P, eye, ta);
+  };
+  G.zoom = function (f, P) {
+    if (!fly(P))
+      return zm.call(this, f, P);
+    FreeFly.zoom(f);
+    return null;
+  };
+  G.pointer = function (e, P) {
+    if (!fly(P) || GE_TOOLS.indexOf(P.tool) > 1)
+      return pt.call(this, e, P);
+    if (!e.first)
+      FreeFly.look(e.dx, e.dy, P);
+  };
+  /* bookmarks keep the pose */
+  G.bmTake = function (name) {
+    const b = bt.call(this, name), s = FreeFly.report();
+    if (b.mode === GE_FREE)
+      b.free = { pos: s.pos, yaw: s.yaw, pitch: s.pitch };
+    return b;
+  };
+  G.bmApply = function (b, o) {
+    const r = ba.call(this, b, o);
+    if (b && FreeFly.live(state.game_engine.fx)) {
+      FreeFly.sig = FreeFly.sigOf(state.game_engine.fx);
+      if (b.free)
+        FreeFly.api(b.free);
+      else
+        FreeFly.seat = true;
+    }
+    return r;
+  };
+}
+
+/* Predator Engine · camera · the double tap that steps to the next camera (camera/pe_taps.js). v191.  @after engine/camera/free_fly.js
+   Two short taps on the view, without a drag, go to the next camera mode. It listens in front of every mode's own touch code, so it works the same in all of them
+   (before v191 the car and the boat cameras took the touch first and the taps were never counted). With a brush or road tool selected, Orbit and free fly
+   leave taps to the tool, so editing is never interrupted. The time is the touch's own (when the finger landed), not when the page got round to it: with long
+   frames the two are far apart, and quick taps used to be missed. */
+class TapsSystem extends PESystem {
+  static key = 'camera.taps';
+  static needs = [];
+  constructor() {
+    super('camera.taps', { label: 'Camera: double tap to the next mode', file: 'camera/pe_taps.js', groups: [] });
+    this.n = 0;
+  }
+  init(R) {
+    geTapsInstall(R.engine, this); /* in init, so it goes on after every camera mode's own touch code (the boat adds its own in its init) */
+  }
+  line() {
+    return `double tap: ${this.n} camera switches`;
+  }
+}
+Predator.auto(TapsSystem, 'CamTaps');
+function geTapsInstall(G, S) {
+  const when = () => {
+    const e = globalThis.event;
+    return e && e.timeStamp > 0 ? e.timeStamp : performance.now();
+  };
+  const down = G.pointer, up = G.pointerUp, T = { t: 0, x: 0, y: 0, far: 0, on: false, last: -1e9, lx: 0, ly: 0 };
+  G.pointer = function (e, P) {
+    if (e.first)
+      Object.assign(T, { t: when(), x: e.x, y: e.y, far: 0, on: true });
+    else
+      T.far = Math.max(T.far, Math.hypot(e.x - T.x, e.y - T.y));
+    this.ptrDown = true;
+    this.ptrT = this.time;
+    return down.call(this, e, P);
+  };
+  G.pointerUp = function (e, P) {
+    this.ptrDown = false;
+    P = P || state.game_engine.fx;
+    const now = when(), tap = T.on && T.far < .035 && now - T.t < 350;
+    T.on = false;
+    if (tap) {
+      if (now - T.last < 480 && Math.hypot(T.x - T.lx, T.y - T.ly) < .18 && this.tapSwitches(P)) {
+        T.last = -1e9;
+        S.n++;
+        this.draft = null;
+        this.playCycle(P);
+        return;
+      }
+      T.last = now;
+      T.lx = T.x;
+      T.ly = T.y;
+    }
+    return up.call(this, e, P);
+  };
+  G.tapSwitches = P => !(P.camMode === GE_CAM[0] || P.camMode === GE_CAM[6]) || GE_TOOLS.indexOf(P.tool) <= 1;
+}
 
 /* =====================================================================
    Predator Engine · water system · the boat's wake (water/sea_wake.js): class SeaWake (BoatWake). GENERATED by tools/mk_ocean.py from the sea-state-ocean demo's wake
@@ -50015,7 +50427,12 @@ class BgJobSystem extends PESystem {
     }
   }
   P() {
-    return typeof state !== 'undefined' && state.game_engine && state.game_engine.fx || {};
+    try {
+      return typeof state !== 'undefined' && state.game_engine && state.game_engine.fx || {};
+    }
+    catch (e) {
+      return {}; /* the single-file page: asked before the page's own "state" exists */
+    }
   }
   on(key, P) {
     return (P || this.P())[key] !== GE_JOB_WHERE[1] && typeof Workers !== 'undefined' && Workers.ok();

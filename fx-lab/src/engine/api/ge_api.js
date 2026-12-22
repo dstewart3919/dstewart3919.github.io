@@ -120,7 +120,7 @@ const GE = {
   camera(o = {}) {
     const P = state.game_engine.fx, D = this._defs(), modes = (D.camMode && D.camMode.options) || [], set = {};
     if (o.mode) {
-      const want = { orbit: /orbit/i, first: /first/i, third: /third/i, fly: /fly/i }[o.mode] || new RegExp(o.mode, 'i'), m = modes.find(x => want.test(x));
+      const want = { orbit: /orbit/i, first: /first/i, third: /third/i, fly: /^fly/i, free: /^free/i }[o.mode] || new RegExp(o.mode, 'i'), m = modes.find(x => want.test(x));
       if (m)
         set.camMode = m;
     }
@@ -151,7 +151,7 @@ const GE = {
     if (Object.keys(set).length)
       this.set(set);
     const G = GameEngine;
-    if (o.at && /fly/i.test(P.camMode)) {
+    if (o.at && /^fly/i.test(P.camMode)) {
       const put = (n) => {
         const F = G.fly;
         if (!F) {
