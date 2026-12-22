@@ -27,6 +27,8 @@
      Replay puts that state back and feeds the frames; at the end it compares the player's position and a hash of the state with the recording's.
      Recording and replay switch the fixed step on for as long as they run (the setting is not changed). Not put back by a replay: land edits, smashed rocks
      and their pieces, and the sea's wave field (read back from the GPU per frame), so runs that dig, smash or float are replayed as inputs, not guaranteed.
+     v187: the analytic sea is a function of time, so with "floating things read the sea at the simulation's own time" (simSea) on, a boat run on it
+     repeats exactly (the recording keeps the simulation's time). The FFT sea's read-back patch is still not put back.
    Calls: SimStep.onTick(fn(tick,h,frame,P,engine)) · SimStep.hash() · SimStep.report() · SimStep.line(). Commands: simstep, record, replay.
    Cost: Per frame: one comparison a frame. Fixed: the same steps, run 0 to n times a frame.
    ===================================================================== */
@@ -35,6 +37,7 @@ GameEngine.schema.Simulation={
   simHz:[60,20,240,10,'Fixed step: rate (Hz)'],
   simCatch:[5,1,12,1,'Fixed step: most steps in one frame (catch-up)'],
   simLerp:{v:true,label:'Fixed step: draw between the last two states (player, shots, car, boat)'},
+  simSea:{v:false,label:'Fixed step: floating things (boat, shots, swimmer) read the analytic sea at the simulation\'s own time, so a replay of the boat repeats exactly (off: the frame\'s time, as before; during a replay the drawn waves are then not the ones it rides)'},
   _note:'Fixed runs the player, shots, car, boat and rock pieces in whole steps apart from drawing, with one input frame a step. Commands: record start|stop|save, replay.'
 };
 const PE_SIM_STEPS=[['vehicles','drive the car'],['water.boat',''],['player','player, physics'],['terrain.rocks','rock pieces'],['terrain.destruct','']];   /* [system, text in the step's label] */
@@ -82,11 +85,12 @@ class FixedStepSystem extends PESystem { static key='simstep'; static needs=['co
       const hr=P.hour; this.run(core,host,e,dt,t,P,dbg);
       if(P.dayRun&&e.name==='clock'&&e.sys.name==='core') P.hour=hr; }   /* the time of day moves in the ticks */
     if(!anchor) this.ticks(core,host,dt,t,P,h,dbg); }
-  ticks(core,host,dt,t,P,h,dbg){ const St=this.stats; St.frames++; if(this.held(host)){ if(P.simLerp!==false) this.lerp(host,this.alpha); return; }
+  ticks(core,host,dt,t,P,h,dbg){ const St=this.stats; St.frames++; this.frameT=host.time||0; if(this.held(host)){ if(P.simLerp!==false) this.lerp(host,this.alpha); return; }
     this.acc+=dt; let n=Math.floor(this.acc/h+1e-9); const max=Math.max(1,Math.round(P.simCatch||5)); if(n>max){ St.dropped+=n-max; this.acc-=(n-max)*h; n=max; } if(n>St.max) St.max=n; if(!n) St.zero++;
     if(n){ const fly=host.flyStep, rs=host.rs0, mr=Math.random; host.flyStep=PE_SIM_NOOP; host.rs0=this.seed; Math.random=this.mrnd;   /* the fly camera is a camera: it moves once a frame, below */
-      this.inTick=true; try{ for(let k=0;k<n;k++){ this.behind=this.acc-(k+1)*h; this.keep(host); this.one(core,host,t,P,h,dbg); } }
-      finally{ this.inTick=false; this.seed=host.rs0; host.rs0=rs; Math.random=mr; host.flyStep=fly; }
+      const sea=!!P.simSea, ft=host.time;   /* simSea: the sea's clock is the simulation's for the length of the ticks (water/sea_probe.js reads the frame's time) */
+      this.inTick=true; try{ for(let k=0;k<n;k++){ this.behind=this.acc-(k+1)*h; this.keep(host); if(sea) host.time=this.simT; this.one(core,host,t,P,h,dbg); } }
+      finally{ if(sea) host.time=ft; this.inTick=false; this.seed=host.rs0; host.rs0=rs; Math.random=mr; host.flyStep=fly; }
       this.acc-=n*h; }
     const Y=host.ply; if(Y&&Y.fly&&host.fly&&host.flyStep) host.flyStep(dt,P);
     this.alpha=clamp(this.acc/h,0,1); if(P.simLerp!==false) this.lerp(host,this.alpha); }
@@ -181,7 +185,7 @@ class FixedStepSystem extends PESystem { static key='simstep'; static needs=['co
     this.force++; if(!this.on){ this.on=true; this.simT=host.time||0; } this.restore(host,P,r.init);
     return new Promise(done=>{ this.play={frames:r.frames.slice(),i:0,rec:r,done}; }); }
   playEnd(host,P){ const pl=this.play; if(!pl) return; this.play=null; this.force=Math.max(0,this.force-1); const r=pl.rec, pos=this.pos(host), e=r.endPos, whole=pl.i>=r.frames.length;
-    const out={replayed:pl.i,of:r.frames.length,hash:this.hash(host),expected:r.endHash,pos,expectedPos:e,posError:pos&&e?Math.hypot(pos[0]-e[0],pos[1]-e[1],pos[2]-e[2]):null}; out.match=whole&&out.hash===out.expected; this.lastReplay=out; pl.done(out); }
+    const out={replayed:pl.i,of:r.frames.length,hash:this.hash(host),expected:r.endHash,pos,expectedPos:e,posError:pos&&e?Math.hypot(pos[0]-e[0],pos[1]-e[1],pos[2]-e[2]):null}; out.match=whole&&out.hash===out.expected; this.lastReplay=out; if(this.frameT!=null) this.simT=this.frameT;   /* after a replay the simulation's clock joins the frame's again */ pl.done(out); }
   report(){ const core=this.R.core, P=this.P||{}, S=this.stats, fixed=this.isOn(P);
     return {mode:fixed?'Fixed':'Per frame (as before)',setting:P.simStep,forcedByRecordOrReplay:this.force>0,rate:clamp(P.simHz||60,20,240),tick:this.tick,ticksPerFrame:S.frames?+(S.ticks/S.frames).toFixed(3):0,mostInAFrame:S.max,framesWithNoTick:S.zero,dropped:S.dropped,
       drawnBetweenStates:fixed&&P.simLerp!==false,alpha:+this.alpha.toFixed(3),recording:this.rec?this.rec.frames.length:false,replaying:this.play?this.play.i+'/'+this.play.frames.length:false,lastReplay:this.lastReplay,worldCommands:[...this.worldCmds],

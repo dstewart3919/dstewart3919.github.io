@@ -4,11 +4,11 @@
    itself is not used or changed). The worker owns the connection and all the wire work, so none of it costs the frame:
      transports   loop  an echo inside the worker: what is sent comes back as if from another player (to test with one page)
                   bc    BroadcastChannel 'pe-net-<room>': every tab of the same site in the same browser
-                  ws    WebSocket to a relay that passes each binary message to the other clients of the room (written, not yet run against a server)
+                  ws    WebSocket to a relay that passes each binary message to the other clients of the room: tools/net_relay.cjs (the room is the address's path)
                   Every send goes through a line conditioner: added latency, jitter and loss (settings), so any transport can be tested on a bad line.
      messages     binary, little-endian, versioned. Every message starts: 0x50, version (1), type, sender id (u32). A message with another version is counted
                   and dropped.
-                  1 HELLO  flags u8 (1 host, 2 this is a reply)
+                  1 HELLO  flags u8 (1 host, 2 this is a reply); sent on opening and again every second to a peer that has not said hello yet
                   2 INPUT  seq u32 (of the newest frame), count u8, then count frames, oldest first: tick u32, move x i8, move z i8, yaw u16, pitch i8, bits u16.
                            The frames not yet acknowledged are sent again (at most 6), so a lost message loses nothing.
                   3 SNAP   seq u32, base u32 (0 = whole state; else the differences from the sender's snapshot `base`), tick u32, time u32 (ms, sender's clock),
@@ -78,7 +78,7 @@ function peNetWorkerMain(){
   function recv(buf,echo){ if(!C||!(buf instanceof ArrayBuffer)||buf.byteLength<7){ if(C) C.bad++; return; } C.inB+=buf.byteLength; C.inN++;
     try{ const r=new Rd(buf); if(r.u8()!==MAGIC){ C.bad++; return; } if(r.u8()!==VER){ C.badVer++; return; } const type=r.u8(); let from=r.u32(); if(echo) from=echoId; else if(from===me||!from) return;
       const tN=now(), mine=id=>id===me||(echo&&id===echoId), p=peer(from); p.seen=tN;
-      if(type===HELLO){ const fl=r.u8(); p.host=!!(fl&1); forceFull=true; if(!(fl&2)) hello(true); }
+      if(type===HELLO){ const fl=r.u8(); p.host=!!(fl&1); p.hi=true; forceFull=true; if(!(fl&2)) hello(true); }
       else if(type===BYE) drop(p);
       else if(type===PING){ const t=r.u32(); send(w.head(PONG).u32(t).u32(from).out()); }
       else if(type===PONG){ const t=r.u32(), to=r.u32(); if(mine(to)){ const rtt=wrap(u32(tN),t); if(rtt>=0&&rtt<60000) p.rtt=p.rtt==null?rtt:p.rtt+(rtt-p.rtt)*.25; } }
@@ -124,10 +124,11 @@ function peNetWorkerMain(){
     snapSeq=0; lastSnapAt=0; nextSnap=0; nextIn=0; forceFull=true; sinceKey=0; inputSeq=0; lastInputAt=0; ackedInput=0;
     try{ if(kind==='loop'){ tr={}; open=true; }
       else if(kind==='bc'){ tr=new BroadcastChannel('pe-net-'+room); tr.onmessage=e=>recv(e.data,false); open=true; }
-      else if(kind==='ws'){ if(!o.url) throw new Error('no WebSocket address (net url ws://...)'); tr=new WebSocket(o.url); tr.binaryType='arraybuffer'; tr.onopen=()=>{ open=true; why=''; hello(false); postMessage({ev:'open',kind}); }; tr.onmessage=e=>{ if(e.data instanceof ArrayBuffer) recv(e.data,false); };
+      else if(kind==='ws'){ if(!o.url) throw new Error('no WebSocket address (net url ws://...)'); const wu=/^wss?:\/\/[^\/?#]+\/?$/.test(o.url)?o.url.replace(/\/?$/,'/')+encodeURIComponent(room):o.url;   /* the room is the address's path (tools/net_relay.cjs); an address that already has a path is used as it is */ tr=new WebSocket(wu); tr.binaryType='arraybuffer'; tr.onopen=()=>{ open=true; why=''; hello(false); postMessage({ev:'open',kind}); }; tr.onmessage=e=>{ if(e.data instanceof ArrayBuffer) recv(e.data,false); };
         tr.onerror=()=>{ why='WebSocket error ('+o.url+')'; postMessage({ev:'error',why}); }; tr.onclose=()=>{ open=false; if(!why) why='WebSocket closed'; postMessage({ev:'closed',why}); }; why='connecting'; }
       else throw new Error('no transport '+kind);
     }catch(e){ why=String(e&&e.message||e); open=false; postMessage({ev:'error',why}); return; }
+    timers.push(setInterval(()=>{ if(open&&kind!=='loop') for(const p of peers.values()) if(!p.hi){ hello(false); break; } },1000));   /* v187: a peer known only from its snapshots (its hello or ours was lost on the line): ask again until it answers, so who the host is always arrives */
     timers.push(setInterval(pump,4),setInterval(second,1000),setInterval(()=>{ if(open&&cur&&now()-lastSnapAt>500) sendSnap(true); },250));   /* a still or hidden page still says it is there */
     if(open){ hello(false); postMessage({ev:'open',kind}); } }
   onmessage=e=>{ const m=e.data;

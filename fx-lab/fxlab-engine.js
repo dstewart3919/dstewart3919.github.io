@@ -1276,7 +1276,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='186';   /* stamped by tools/release.py */
+const PE_VERSION='187';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -1513,7 +1513,7 @@ const PE_WORKER_BOOT=`const K={}, SH={};
 const walk=(x,t)=>{ if(!x) return; if(ArrayBuffer.isView(x)){ if(x.buffer instanceof ArrayBuffer) t.push(x.buffer); } else if(x instanceof ArrayBuffer) t.push(x); else if(Array.isArray(x)) x.forEach(v=>walk(v,t)); else if(typeof x==='object') for(const k in x) walk(x[k],t); };
 const fin=(id,t0,at,res)=>{ const tr=[]; walk(res,tr); postMessage({id,res,ms:performance.now()-t0,at},[...new Set(tr)]); };
 const bad=(id,err)=>postMessage({id,err:String(err&&err.message||err)});
-onmessage=e=>{ const m=e.data; if(m.def){ try{ K[m.def]=(new Function('return ('+m.src+')'))(); }catch(err){ K[m.def]=()=>{ throw new Error('job '+m.def+' did not compile: '+err.message); }; } return; }
+onmessage=e=>{ const m=e.data; if(m.hello){ postMessage({up:Date.now()}); return; } if(m.def){ try{ K[m.def]=(new Function('return ('+m.src+')'))(); }catch(err){ K[m.def]=()=>{ throw new Error('job '+m.def+' did not compile: '+err.message); }; } return; }
   if(m.share){ if(m.data===null) delete SH[m.share]; else SH[m.share]=m.data; return; }
   const f=K[m.kind]; if(!f){ bad(m.id,'no job kind '+m.kind); return; }
   try{ const t0=performance.now(), at=Date.now(), res=f(m.data,SH); if(res&&typeof res.then==='function') res.then(r=>fin(m.id,t0,at,r),err=>bad(m.id,err)); else fin(m.id,t0,at,res); }
@@ -1531,7 +1531,7 @@ class WorkerPool extends PESystem { static key='workers'; static needs=['tiers']
     R.commands.on('workers',()=>this.report(),'worker threads: how many, jobs queued / running / done / cancelled, wait and run ms by kind, ticks dropped, heat');
     GE.workers=()=>this.report(); }
   /* how many threads for this tier */
-  size(){ const T=['Extra Low','Low','Medium','High','Extra High','Super'], per=[1,2,2,3,4,4], i=T.indexOf(this.R.tiers&&this.R.tiers.now), cores=(typeof navigator!=='undefined'&&navigator.hardwareConcurrency)||2;
+  size(){ const T=['Extra Low','Low','Medium','High','Extra High','Super'], per=[1,2,2,3,4,4], i=T.indexOf(this.R&&this.R.tiers&&this.R.tiers.now), cores=(typeof navigator!=='undefined'&&navigator.hardwareConcurrency)||2;
     return Math.max(1,Math.min(per[i<0?2:i],cores-1)); }
   ok(){ return typeof Worker!=='undefined'&&!this.broken; }
   /* a thread is idle and nothing waits (or the threads are not started yet): a job posted now starts at once */
@@ -1539,7 +1539,10 @@ class WorkerPool extends PESystem { static key='workers'; static needs=['tiers']
   spawn(){ if(!this.url) this.url=URL.createObjectURL(new Blob([PE_WORKER_BOOT],{type:'text/javascript'})); const w=new Worker(this.url); w.busy=null; w.load=[]; w.onmessage=e=>this.back(w,e.data);   /* load: the jobs posted to it, the running one first (busy) */
     w.onerror=e=>{ this.broken='worker error: '+(e.message||'?'); const L=w.load; w.load=[]; w.busy=null; for(const j of L) if(j.state==='running') this.end(j,'failed',new Error(this.broken)); };
     for(const [k,src] of this.defs) w.postMessage({def:k,src}); for(const [k,d] of this.shares) w.postMessage({share:k,data:d}); return w; }
-  start(){ if(this.ws.length||!this.ok()) return; try{ for(let i=0;i<this.size();i++) this.ws.push(this.spawn()); }catch(e){ this.broken=String(e&&e.message||e); } }
+  start(){ if(!this.ok()||(this.ws.length&&(this.sized||!this.R))) return; try{ this.sized=!!this.R; for(let i=this.ws.length;i<this.size();i++) this.ws.push(this.spawn()); }catch(e){ this.broken=String(e&&e.message||e); } }   /* v187: tops up the thread made early to the tier's count */
+  /* v187: one thread made when the engine's script is read, before the tier is known. A thread only starts once the main thread is idle for a moment, so a
+     pool made inside the first frame did nothing until that frame (shaders, the first world) was over; made here, it works through that frame */
+  early(){ if(this.ws.length||!this.ok()) return; try{ const w=this.spawn(), t=performance.now(), m=w.onmessage; this.ws.push(w); this.earlyAt=Math.round(t); w.onmessage=e=>{ if(e.data&&e.data.up){ this.upMs=Math.round(performance.now()-t); this.upLag=Math.round(Date.now()-e.data.up); w.onmessage=m; } else m(e); }; w.postMessage({hello:1}); }catch(e){ this.broken=String(e&&e.message||e); } }   /* upMs: until its hello was heard; upLag: how long the hello waited for the main thread */
   define(kind,src){ this.defs.set(kind,src); for(const w of this.ws) w.postMessage({def:kind,src}); }
   /* data every thread keeps (jobs get it as their second argument, by name). The pool keeps data too, for threads started later: hand over a copy nobody else writes. null takes it away */
   share(name,data){ if(data==null){ this.shares.delete(name); for(const w of this.ws) w.postMessage({share:name,data:null}); return; } this.shares.set(name,data); for(const w of this.ws) w.postMessage({share:name,data}); }
@@ -1590,7 +1593,7 @@ class WorkerPool extends PESystem { static key='workers'; static needs=['tiers']
   /* a worker system on its own fixed rate: input() makes the tick's data, the job runs on a worker, apply(result) takes it when it lands; a tick due while the last runs is dropped */
   tick(def){ const T={hz:20,acc:0,busy:false,runs:0,dropped:0,...def}; this.ticks.push(T); return T; }
   frame(G,P,dt){ /* heat: a running average of the frame time against the frame-rate target; long frames for 4 s halve every tick's rate, 6 s of good frames restore it */
-    const ms=(dt||.016)*1000, target=1000/Math.max(15,P.perfTarget||25); this.ema=this.ema?this.ema+(ms-this.ema)*.05:ms; this.starveMs=P.jobStarveMs??2000; this.ahead=Math.max(0,Math.round(P.jobAhead??1));
+    const ms=(dt||.016)*1000, target=1000/Math.max(15,P.perfTarget||25); this.ema=this.ema?this.ema+(ms-this.ema)*.05:ms; this.starveMs=P.jobStarveMs??2000; this.ahead=Math.max(0,Math.round(P.jobAhead??1),this.boost||0);   /* boost: while the first frames are built (core/pe_bg_jobs.js) */
     if(this.q.length||this.ws.some(w=>w.busy&&w.busy.to)){ this.expire(performance.now()); this.pump(); }
     if(this.ema>target*1.35){ this.heat+=dt; this.cool=0; if(!this.hot&&this.heat>4) this.hot=true; } else if(this.ema<target*1.1){ this.cool+=dt; this.heat=0; if(this.hot&&this.cool>6) this.hot=false; }
     for(const T of this.ticks){ if(T.isOn&&!T.isOn(P)) continue; T.acc+=dt; const step=1/(T.hz*(this.hot?.5:1)); if(T.acc<step) continue; T.acc%=step;
@@ -1599,7 +1602,7 @@ class WorkerPool extends PESystem { static key='workers'; static needs=['tiers']
   report(){ const r1=v=>Math.round(v*10)/10, kinds={}; for(const [k,s] of this.kinds){ const fin=s.done+s.failed+s.dropped, st=fin;
       kinds[k]={queued:s.queued,running:s.running,done:s.done,failed:s.failed||undefined,cancelled:s.cancelled,dropped:s.dropped,expired:s.expired||undefined,waitMsAvg:st?r1(s.waitMs/st):0,waitMsMax:r1(s.waitMax),runMsAvg:fin?r1(s.runMs/fin):0,runMsMax:r1(s.runMax),runMsTotal:Math.round(s.runMs)}; }
     const run=this.ws.reduce((a,w)=>a+w.load.length,0);
-    return {threads:this.ws.length,planned:this.size(),cores:(typeof navigator!=='undefined'&&navigator.hardwareConcurrency)||null,jobsDone:this.done,failed:this.failed,queued:this.q.length,busy:this.ws.filter(w=>w.busy).length,running:run,
+    return {threads:this.ws.length,early:this.earlyAt!=null?{madeAtMs:this.earlyAt,helloHeardAfterMs:this.upMs,helloWaitedForMainMs:this.upLag}:undefined,planned:this.size(),cores:(typeof navigator!=='undefined'&&navigator.hardwareConcurrency)||null,jobsDone:this.done,failed:this.failed,queued:this.q.length,busy:this.ws.filter(w=>w.busy).length,running:run,
       cancelled:this.cancelled,dropped:this.dropped,expired:this.expired,aged:this.aged,threadsReplaced:this.killed,starveMs:this.starveMs,ahead:this.ahead,shared:[...this.shares.keys()],kinds,
       msInWorkers:Math.round(this.ms),hot:this.hot,ticks:this.ticks.map(T=>({name:T.name,hz:T.hz,runs:T.runs,dropped:T.dropped,err:T.err})),broken:this.broken||undefined}; }
   line(){ const r=this.report(); return `workers: ${r.threads} running (tier wants ${r.planned}, ${r.cores||'?'} cores) · jobs ${r.jobsDone} done${r.failed?', '+r.failed+' failed':''}, ${r.queued} queued, ${r.running} running, ${r.cancelled} cancelled, ${r.dropped} dropped mid-flight${r.expired?', '+r.expired+' past their deadline':''}${r.aged?', '+r.aged+' aged past newer jobs':''} · ${r.msInWorkers} ms of work off the main thread · heat ${r.hot?'HOT (ticks at half rate)':'ok'}${r.ticks.length?' · ticks '+r.ticks.map(t=>`${t.name} ${t.runs} run, ${t.dropped} dropped`).join(', '):''}${r.broken?' · '+r.broken:''}`; }
@@ -2083,8 +2086,8 @@ Object.assign(GameEngine,{
         G[c*4]=clamp(((hi[y*n+xp]-hi[y*n+xm])/((xp-xm)*cell)-bx[c])*m,-4,4); G[c*4+1]=clamp(((hi[yp*n+x]-hi[ym*n+x])/((yp-ym)*cell)-bz[c])*m,-4,4); G[c*4+2]=1-(1-ao[c])*m; G[c*4+3]=1;
         M[c*4]=Math.min(wb[c]*kw,1)*m*255; M[c*4+1]=Math.min(db[c]*kd,1)*m*255; M[c*4+2]=clamp(Math.log(acc[c])*kf,0,1)*m*255; M[c*4+3]=255; } } }
     /* the slope map's smaller copies are averaged here (a float texture cannot always make its own) */
-    gl.bindTexture(gl.TEXTURE_2D,this.relT); for(let w=n, D=G, lv=0;;lv++){ gl.texImage2D(gl.TEXTURE_2D,lv,gl.RGBA16F,w,w,0,gl.RGBA,gl.FLOAT,D); if(w===1) break; const h2=w>>1, D2=new Float32Array(h2*h2*4);
-      for(let y=0;y<h2;y++) for(let x=0;x<h2;x++){ const a=(2*y*w+2*x)*4, b=a+w*4, o=(y*h2+x)*4; for(let q=0;q<4;q++) D2[o+q]=(D[a+q]+D[a+4+q]+D[b+q]+D[b+4+q])*.25; } D=D2; w=h2; }
+    gl.bindTexture(gl.TEXTURE_2D,this.relT); for(let w=n, D=G, lv=0;;lv++){ gl.texImage2D(gl.TEXTURE_2D,lv,gl.RGBA16F,w,w,0,gl.RGBA,gl.FLOAT,D); if(w===1) break; const h2=w>>1, pm=hit&&hit.mips&&hit.mips[lv], D2=pm||new Float32Array(h2*h2*4);   /* v187: the smaller copies come with a bake made on a worker (core/pe_bg_jobs.js) */
+      if(!pm) for(let y=0;y<h2;y++) for(let x=0;x<h2;x++){ const a=(2*y*w+2*x)*4, b=a+w*4, o=(y*h2+x)*4; for(let q=0;q<4;q++) D2[o+q]=(D[a+q]+D[a+4+q]+D[b+q]+D[b+4+q])*.25; } D=D2; w=h2; }
     gl.bindTexture(gl.TEXTURE_2D,this.relMT); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,n,n,0,gl.RGBA,gl.UNSIGNED_BYTE,M); gl.generateMipmap(gl.TEXTURE_2D);
     const sm=(A,ch)=>{ const o=new Float32Array(N*N), f=n/N; for(let j=0;j<N;j++) for(let i=0;i<N;i++){ let s=0; for(let b=0;b<f;b++) for(let a=0;a<f;a++) s+=A[((j*f+b)*n+i*f+a)*4+ch]; o[j*N+i]=s/(f*f*255); } return o; };
     this.relLow=hit?hit.relLow:{wear:sm(M,0),dep:sm(M,1),flow:sm(M,2)};   /* the same maps on the 256 grid, for rules that run on the CPU */
@@ -2707,8 +2710,8 @@ Object.assign(GameEngine,{
         const b=new Uint8Array(res*res*4); for(let L=0;L<GE_NL;L++){ const f=fill(L); for(let i=0;i<res*res;i++){ b[i*4]=f[0]; b[i*4+1]=f[1]; b[i*4+2]=f[2]; b[i*4+3]=f[3]; } gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,L,res,res,1,gl.RGBA,gl.UNSIGNED_BYTE,b); } gl.generateMipmap(gl.TEXTURE_2D_ARRAY); return t; };
       const flat=GE_PAL.map((c,k)=>k?c.map(v=>v*.8):[90,130,60]); this.matT=mk(this.matT,L=>[...flat[L],128]); this.matT2=mk(this.matT2,L=>[128,128,210,255]); X.res=res; X.sig=[]; X.queue=[]; X.cpu=[]; X.comp=false; }
     for(const id of [2,1,7,16,24,4,25,3,6,8,9,10,5,13,12,11,14,17,20,21,22,23,18,19,15]){ const name=P[GE_SLOTS[id]]; if(X.sig[id]!==name){ X.sig[id]=name; X.queue=X.queue.filter(j=>j.id!==id); X.queue.push({id,name}); } }   /* the layers seen first are made first */
-    if(!X.queue.length){ this.texCompress(P); return false; } if(X.comp) this.texUncompress(); const job=X.queue.shift(), m=PTG.META.find(q=>q.name===job.name)||PTG.META.find(q=>q.id==='lawn');
-    try{ const n=res*res, M=PTG.gen(m.id,res,7+job.id), R=PTG.post(M.h,res,m.look.depth||.05), b=new Uint8ClampedArray(n*4), b2=new Uint8ClampedArray(n*4);
+    if(!X.queue.length){ this.texCompress(P); return false; } const pre=this.texPre?this.texPre(P,X,res):null; if(pre===true) return false;   /* v187: the layer is being made on a worker thread (core/pe_bg_jobs.js): nothing to upload this frame */ if(X.comp) this.texUncompress(); const job=pre?pre.job:X.queue.shift(), m=PTG.META.find(q=>q.name===job.name)||PTG.META.find(q=>q.id==='lawn');
+    try{ const n=res*res, M=pre?pre.M:PTG.gen(m.id,res,7+job.id), R=pre?pre.R:PTG.post(M.h,res,m.look.depth||.05), b=new Uint8ClampedArray(n*4), b2=new Uint8ClampedArray(n*4);
       for(let i=0;i<n;i++){ const oc=R.occ[i]*2.2, k=(1-Math.min(.4,oc*.7))*255; b[i*4]=M.alb[i*3]*k; b[i*4+1]=M.alb[i*3+1]*k; b[i*4+2]=M.alb[i*3+2]*k; b[i*4+3]=M.h[i]*255;
         b2[i*4]=R.nrm[i*4]; b2[i*4+1]=255-R.nrm[i*4+1]; b2[i*4+2]=M.r[i]*255; b2[i*4+3]=(1-Math.min(1,oc))*255; }   /* the library's normal map has +y up the image; here +v is world +z */
       const up=(t,d,L)=>{ gl.bindTexture(gl.TEXTURE_2D_ARRAY,t); const u8=new Uint8Array(d.buffer); gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,L,res,res,1,gl.RGBA,gl.UNSIGNED_BYTE,u8); if(L===2) gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,0,res,res,1,gl.RGBA,gl.UNSIGNED_BYTE,u8); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); };
@@ -5285,7 +5288,7 @@ class CrashLog extends PESystem { static key='log'; static needs=['terrain'];
     out.push(`frame ${this.R.core.frameN} · ${r(G.pf&&G.pf.fps)} fps · draw calls ${b.calls} · triangles ${b.tris} · textures ${b.texMB} MB`);
     if(typeof FrameT!=='undefined') out.push(`frame time: ${FrameT.line()}`);   /* what limits the frame rate here (renderer/pe_frametime.js) */
     if(typeof Workers!=='undefined') out.push(Workers.line());
-    if(typeof Workers!=='undefined'&&Workers.line2) out.push(Workers.line2()); if(typeof HeavyJobs!=='undefined') out.push(HeavyJobs.line());   /* v186: jobs by kind; the heavy jobs moved to workers */
+    if(typeof Workers!=='undefined'&&Workers.line2) out.push(Workers.line2()); if(typeof HeavyJobs!=='undefined') out.push(HeavyJobs.line()); if(typeof BgJobs!=='undefined') out.push(BgJobs.line());   /* v186: jobs by kind; the heavy jobs moved to workers */
     if(typeof PropsMap!=='undefined') out.push(PropsMap.line());   /* v181: the props map */
     if(typeof Changed!=='undefined') out.push(Changed.line()); if(typeof SceneGraph!=='undefined') out.push(SceneGraph.line()); if(typeof DrawSort!=='undefined') out.push(DrawSort.line()); if(typeof Pools!=='undefined') out.push(Pools.line());   /* v185: scene management */
     if(typeof EntityMgr!=='undefined') out.push(EntityMgr.line()); if(typeof GameStates!=='undefined') out.push(GameStates.line());   /* the entity register and the game state */
@@ -10615,7 +10618,7 @@ class EntityManager extends PESystem { static key='entityMgr'; static needs=['sp
       box:(r,mn,mx)=>{ P3(mn,r.x-r.r,-1.5,r.z-r.r); P3(mx,r.x+r.r,r.top,r.z+r.r); },comps:r=>({model:'buoy (rides the sea in its shader)',light:'blinking lamp',physics:r.collide?'cylinder':null,anim:true})});
     S('rock',{label:'Rocks',list:()=>{ const K=rocks(); return K?K.list:null; },pos:(r,p)=>P3(p,r.x,r.ty??r.y??0,r.z),r:r=>(r.size||1)*1.3,dynamic:r=>r.static===false,
       comps:r=>({model:'rock (merged when static)',physics:r.collide?'mesh hull':null})});
-    S('piece',{label:'Rock pieces',list:()=>{ const K=rocks(); return K?K.pieces:null; },pos:(r,p)=>{ const b=r.body&&r.body.pos; if(b) P3(p,b[0],b[1],b[2]); else P3(p,r.x,0,r.z); },r:r=>(r.body&&r.body.radius)||1,dynamic:()=>true,
+    S('piece',{label:'Rock pieces',list:()=>{ const K=rocks(); return K?K.pieces:null; },pos:(r,p)=>{ const b=r.body&&r.body.pos; if(b) P3(p,b[0],b[1],b[2]); else P3(p,r.x,0,r.z); },r:r=>(r.body&&(r.body.rad||r.body.radius))||1,dynamic:()=>true,
       comps:r=>({model:'rock piece',physics:'rigid body'}),still:r=>!!(r.body&&r.body.asleep)});
     S('debris',{label:'Crater debris',list:()=>G.balls,keep:b=>!!b.debris,pos:(b,p)=>P3(p,b.p[0],b.p[1],b.p[2]),r:b=>b.hs?Math.hypot(b.hs[0],b.hs[1],b.hs[2]):b.r,dynamic:()=>true,
       comps:()=>({model:'box chunk (instanced)',physics:'rigid body'})});
@@ -10663,6 +10666,8 @@ class EntityManager extends PESystem { static key='entityMgr'; static needs=['sp
      Replay puts that state back and feeds the frames; at the end it compares the player's position and a hash of the state with the recording's.
      Recording and replay switch the fixed step on for as long as they run (the setting is not changed). Not put back by a replay: land edits, smashed rocks
      and their pieces, and the sea's wave field (read back from the GPU per frame), so runs that dig, smash or float are replayed as inputs, not guaranteed.
+     v187: the analytic sea is a function of time, so with "floating things read the sea at the simulation's own time" (simSea) on, a boat run on it
+     repeats exactly (the recording keeps the simulation's time). The FFT sea's read-back patch is still not put back.
    Calls: SimStep.onTick(fn(tick,h,frame,P,engine)) · SimStep.hash() · SimStep.report() · SimStep.line(). Commands: simstep, record, replay.
    Cost: Per frame: one comparison a frame. Fixed: the same steps, run 0 to n times a frame.
    ===================================================================== */
@@ -10671,6 +10676,7 @@ GameEngine.schema.Simulation={
   simHz:[60,20,240,10,'Fixed step: rate (Hz)'],
   simCatch:[5,1,12,1,'Fixed step: most steps in one frame (catch-up)'],
   simLerp:{v:true,label:'Fixed step: draw between the last two states (player, shots, car, boat)'},
+  simSea:{v:false,label:'Fixed step: floating things (boat, shots, swimmer) read the analytic sea at the simulation\'s own time, so a replay of the boat repeats exactly (off: the frame\'s time, as before; during a replay the drawn waves are then not the ones it rides)'},
   _note:'Fixed runs the player, shots, car, boat and rock pieces in whole steps apart from drawing, with one input frame a step. Commands: record start|stop|save, replay.'
 };
 const PE_SIM_STEPS=[['vehicles','drive the car'],['water.boat',''],['player','player, physics'],['terrain.rocks','rock pieces'],['terrain.destruct','']];   /* [system, text in the step's label] */
@@ -10718,11 +10724,12 @@ class FixedStepSystem extends PESystem { static key='simstep'; static needs=['co
       const hr=P.hour; this.run(core,host,e,dt,t,P,dbg);
       if(P.dayRun&&e.name==='clock'&&e.sys.name==='core') P.hour=hr; }   /* the time of day moves in the ticks */
     if(!anchor) this.ticks(core,host,dt,t,P,h,dbg); }
-  ticks(core,host,dt,t,P,h,dbg){ const St=this.stats; St.frames++; if(this.held(host)){ if(P.simLerp!==false) this.lerp(host,this.alpha); return; }
+  ticks(core,host,dt,t,P,h,dbg){ const St=this.stats; St.frames++; this.frameT=host.time||0; if(this.held(host)){ if(P.simLerp!==false) this.lerp(host,this.alpha); return; }
     this.acc+=dt; let n=Math.floor(this.acc/h+1e-9); const max=Math.max(1,Math.round(P.simCatch||5)); if(n>max){ St.dropped+=n-max; this.acc-=(n-max)*h; n=max; } if(n>St.max) St.max=n; if(!n) St.zero++;
     if(n){ const fly=host.flyStep, rs=host.rs0, mr=Math.random; host.flyStep=PE_SIM_NOOP; host.rs0=this.seed; Math.random=this.mrnd;   /* the fly camera is a camera: it moves once a frame, below */
-      this.inTick=true; try{ for(let k=0;k<n;k++){ this.behind=this.acc-(k+1)*h; this.keep(host); this.one(core,host,t,P,h,dbg); } }
-      finally{ this.inTick=false; this.seed=host.rs0; host.rs0=rs; Math.random=mr; host.flyStep=fly; }
+      const sea=!!P.simSea, ft=host.time;   /* simSea: the sea's clock is the simulation's for the length of the ticks (water/sea_probe.js reads the frame's time) */
+      this.inTick=true; try{ for(let k=0;k<n;k++){ this.behind=this.acc-(k+1)*h; this.keep(host); if(sea) host.time=this.simT; this.one(core,host,t,P,h,dbg); } }
+      finally{ if(sea) host.time=ft; this.inTick=false; this.seed=host.rs0; host.rs0=rs; Math.random=mr; host.flyStep=fly; }
       this.acc-=n*h; }
     const Y=host.ply; if(Y&&Y.fly&&host.fly&&host.flyStep) host.flyStep(dt,P);
     this.alpha=clamp(this.acc/h,0,1); if(P.simLerp!==false) this.lerp(host,this.alpha); }
@@ -10817,7 +10824,7 @@ class FixedStepSystem extends PESystem { static key='simstep'; static needs=['co
     this.force++; if(!this.on){ this.on=true; this.simT=host.time||0; } this.restore(host,P,r.init);
     return new Promise(done=>{ this.play={frames:r.frames.slice(),i:0,rec:r,done}; }); }
   playEnd(host,P){ const pl=this.play; if(!pl) return; this.play=null; this.force=Math.max(0,this.force-1); const r=pl.rec, pos=this.pos(host), e=r.endPos, whole=pl.i>=r.frames.length;
-    const out={replayed:pl.i,of:r.frames.length,hash:this.hash(host),expected:r.endHash,pos,expectedPos:e,posError:pos&&e?Math.hypot(pos[0]-e[0],pos[1]-e[1],pos[2]-e[2]):null}; out.match=whole&&out.hash===out.expected; this.lastReplay=out; pl.done(out); }
+    const out={replayed:pl.i,of:r.frames.length,hash:this.hash(host),expected:r.endHash,pos,expectedPos:e,posError:pos&&e?Math.hypot(pos[0]-e[0],pos[1]-e[1],pos[2]-e[2]):null}; out.match=whole&&out.hash===out.expected; this.lastReplay=out; if(this.frameT!=null) this.simT=this.frameT;   /* after a replay the simulation's clock joins the frame's again */ pl.done(out); }
   report(){ const core=this.R.core, P=this.P||{}, S=this.stats, fixed=this.isOn(P);
     return {mode:fixed?'Fixed':'Per frame (as before)',setting:P.simStep,forcedByRecordOrReplay:this.force>0,rate:clamp(P.simHz||60,20,240),tick:this.tick,ticksPerFrame:S.frames?+(S.ticks/S.frames).toFixed(3):0,mostInAFrame:S.max,framesWithNoTick:S.zero,dropped:S.dropped,
       drawnBetweenStates:fixed&&P.simLerp!==false,alpha:+this.alpha.toFixed(3),recording:this.rec?this.rec.frames.length:false,replaying:this.play?this.play.i+'/'+this.play.frames.length:false,lastReplay:this.lastReplay,worldCommands:[...this.worldCmds],
@@ -10832,11 +10839,11 @@ class FixedStepSystem extends PESystem { static key='simstep'; static needs=['co
    itself is not used or changed). The worker owns the connection and all the wire work, so none of it costs the frame:
      transports   loop  an echo inside the worker: what is sent comes back as if from another player (to test with one page)
                   bc    BroadcastChannel 'pe-net-<room>': every tab of the same site in the same browser
-                  ws    WebSocket to a relay that passes each binary message to the other clients of the room (written, not yet run against a server)
+                  ws    WebSocket to a relay that passes each binary message to the other clients of the room: tools/net_relay.cjs (the room is the address's path)
                   Every send goes through a line conditioner: added latency, jitter and loss (settings), so any transport can be tested on a bad line.
      messages     binary, little-endian, versioned. Every message starts: 0x50, version (1), type, sender id (u32). A message with another version is counted
                   and dropped.
-                  1 HELLO  flags u8 (1 host, 2 this is a reply)
+                  1 HELLO  flags u8 (1 host, 2 this is a reply); sent on opening and again every second to a peer that has not said hello yet
                   2 INPUT  seq u32 (of the newest frame), count u8, then count frames, oldest first: tick u32, move x i8, move z i8, yaw u16, pitch i8, bits u16.
                            The frames not yet acknowledged are sent again (at most 6), so a lost message loses nothing.
                   3 SNAP   seq u32, base u32 (0 = whole state; else the differences from the sender's snapshot `base`), tick u32, time u32 (ms, sender's clock),
@@ -10906,7 +10913,7 @@ function peNetWorkerMain(){
   function recv(buf,echo){ if(!C||!(buf instanceof ArrayBuffer)||buf.byteLength<7){ if(C) C.bad++; return; } C.inB+=buf.byteLength; C.inN++;
     try{ const r=new Rd(buf); if(r.u8()!==MAGIC){ C.bad++; return; } if(r.u8()!==VER){ C.badVer++; return; } const type=r.u8(); let from=r.u32(); if(echo) from=echoId; else if(from===me||!from) return;
       const tN=now(), mine=id=>id===me||(echo&&id===echoId), p=peer(from); p.seen=tN;
-      if(type===HELLO){ const fl=r.u8(); p.host=!!(fl&1); forceFull=true; if(!(fl&2)) hello(true); }
+      if(type===HELLO){ const fl=r.u8(); p.host=!!(fl&1); p.hi=true; forceFull=true; if(!(fl&2)) hello(true); }
       else if(type===BYE) drop(p);
       else if(type===PING){ const t=r.u32(); send(w.head(PONG).u32(t).u32(from).out()); }
       else if(type===PONG){ const t=r.u32(), to=r.u32(); if(mine(to)){ const rtt=wrap(u32(tN),t); if(rtt>=0&&rtt<60000) p.rtt=p.rtt==null?rtt:p.rtt+(rtt-p.rtt)*.25; } }
@@ -10952,10 +10959,11 @@ function peNetWorkerMain(){
     snapSeq=0; lastSnapAt=0; nextSnap=0; nextIn=0; forceFull=true; sinceKey=0; inputSeq=0; lastInputAt=0; ackedInput=0;
     try{ if(kind==='loop'){ tr={}; open=true; }
       else if(kind==='bc'){ tr=new BroadcastChannel('pe-net-'+room); tr.onmessage=e=>recv(e.data,false); open=true; }
-      else if(kind==='ws'){ if(!o.url) throw new Error('no WebSocket address (net url ws://...)'); tr=new WebSocket(o.url); tr.binaryType='arraybuffer'; tr.onopen=()=>{ open=true; why=''; hello(false); postMessage({ev:'open',kind}); }; tr.onmessage=e=>{ if(e.data instanceof ArrayBuffer) recv(e.data,false); };
+      else if(kind==='ws'){ if(!o.url) throw new Error('no WebSocket address (net url ws://...)'); const wu=/^wss?:\/\/[^\/?#]+\/?$/.test(o.url)?o.url.replace(/\/?$/,'/')+encodeURIComponent(room):o.url;   /* the room is the address's path (tools/net_relay.cjs); an address that already has a path is used as it is */ tr=new WebSocket(wu); tr.binaryType='arraybuffer'; tr.onopen=()=>{ open=true; why=''; hello(false); postMessage({ev:'open',kind}); }; tr.onmessage=e=>{ if(e.data instanceof ArrayBuffer) recv(e.data,false); };
         tr.onerror=()=>{ why='WebSocket error ('+o.url+')'; postMessage({ev:'error',why}); }; tr.onclose=()=>{ open=false; if(!why) why='WebSocket closed'; postMessage({ev:'closed',why}); }; why='connecting'; }
       else throw new Error('no transport '+kind);
     }catch(e){ why=String(e&&e.message||e); open=false; postMessage({ev:'error',why}); return; }
+    timers.push(setInterval(()=>{ if(open&&kind!=='loop') for(const p of peers.values()) if(!p.hi){ hello(false); break; } },1000));   /* v187: a peer known only from its snapshots (its hello or ours was lost on the line): ask again until it answers, so who the host is always arrives */
     timers.push(setInterval(pump,4),setInterval(second,1000),setInterval(()=>{ if(open&&cur&&now()-lastSnapAt>500) sendSnap(true); },250));   /* a still or hidden page still says it is there */
     if(open){ hello(false); postMessage({ev:'open',kind}); } }
   onmessage=e=>{ const m=e.data;
@@ -10988,8 +10996,8 @@ function peNetWorkerMain(){
      transports   Loopback: the worker echoes you back to yourself as a second player (with the latency, jitter and loss settings), to test with one page.
                   Tab to tab: BroadcastChannel; two tabs or windows of the same page in the same browser see each other. A tab in the background is not
                   drawn by the browser, so its player stands still for the others until it is shown again.
-                  WebSocket: `net url ws://host:port/path` then host or join; it needs a relay that passes each binary message to the room's other clients.
-                  Written, not yet run against a server.
+                  WebSocket: `net url ws://host:port/path` then host or join; it needs a relay that passes each binary message to the room's other clients:
+                  tools/net_relay.cjs (NODE_PATH=/opt/npm-tools/node_modules node tools/net_relay.cjs [port]). Run against it in v187.
    Commands: net host [room] · net join [room] · net leave · net stats · net url <address> · net room <name>      GE.net('host'), GE.net('stats')
    Report line: ping, jitter, loss, bytes a second, snapshots a second. Loopback also measures how far the echoed player is from where you were at that moment.
    Cost when on: a few small messages a tick to the worker, one draw call per remote player per pass. WebGL engine only (the WebGPU engine does not draw them yet).
@@ -16900,7 +16908,7 @@ class VelocitySystem extends PESystem { static key='velocity'; static needs=[];
       if(k==='car'&&rec.sim&&rec.sim.l){ const s=rec.sim, hy=.62, up=.14+hy; for(let i=0;i<3;i++){ R9[i*3]=s.l[i]; R9[i*3+1]=s.u[i]; R9[i*3+2]=s.f[i]; c[i]=s.pos[i]+s.u[i]*up; } this.push(rec,c,R9,1.0,hy,2.3,false,k); }
       else if(k==='boat'&&rec.q){ this.quat(rec.q,R9); for(let i=0;i<3;i++) c[i]=rec.pos[i]+R9[i*3+1]*.9; this.push(rec,c,R9,1.9,1.6,6.2,false,k); }
       else if((k==='debris'||k==='shot')&&rec.p){ const R=rec.R&&rec.R.length===9?rec.R:(rec.q?this.quat(rec.q,R9):null), hs=rec.hs; if(hs) this.push(rec,rec.p,R,hs[0],hs[1],hs[2],false,k); else { const r=rec.r||.3; this.push(rec,rec.p,R,r,r,r,true,k); } }
-      else if(k==='piece'&&rec.body&&rec.body.pos){ const b=rec.body, r=b.radius||1, R=b.q&&b.q.length===4?this.quat(b.q,R9):null; this.push(rec,b.pos,R,r,r,r,true,k); }
+      else if(k==='piece'&&rec.body&&rec.body.pos){ const b=rec.body, r=b.rad||b.radius||1,   /* the rock body's bounding radius is 'rad' (rocks/rock_core.js makeBody) */ R=b.q&&b.q.length===4?this.quat(b.q,R9):null; this.push(rec,b.pos,R,r,r,r,true,k); }
       else if(k==='player'){ if(Math.hypot(e.pos[0]-eye[0],e.pos[1]-eye[1],e.pos[2]-eye[2])>2.2) this.push(rec,e.pos,null,.45,1,.45,false,k); }   /* not from inside the player's own head */
       else { const r=e.r||1; this.push(rec,e.pos,null,r,r,r,true,k); } }
     /* falling leaves (vegetation/falling_leaves.js): place and speed per leaf; the ones still in the air, near the camera */
@@ -17091,6 +17099,7 @@ class TaaSharpSystem extends PESystem { static key='taaSharp'; static needs=[];
    Commands: jobs (report), jobcheck [nav|path|probes|horizon|rocks|trees|all] (runs the worker and the main-thread code on the same input and compares the
    arrays; a promise). GE.jobs(), GE.jobCheck(what). Report line: HeavyJobs.line().
    ===================================================================== */
+const GE_JOB_BUSY=['Queue by priority (placeholders until ready)','Main thread when busy (as before)'];
 const GE_JOB_WHERE=['Worker thread','Main thread (as before)'], GE_JOB_STREAM=['Priority queue (nearest first, cancelled on leave)','As before (two at a time on an idle thread)'];
 function geJobP(){ return typeof state!=='undefined'&&state.game_engine&&state.game_engine.fx||{}; }
 /* ---- worker source: nav grid, the ground loop of NavSystem.rebuildBox over the whole map ---- */
@@ -17187,6 +17196,9 @@ class HeavyJobSystem extends PESystem { static key='heavyJobs'; static needs=['w
     if(typeof GE!=='undefined'){ GE.jobs=()=>this.report(); GE.jobCheck=a=>this.check(a||'all'); } }
   /* is this job set to the worker, and is there a pool? */
   on(key,P){ return (P||geJobP())[key]!==GE_JOB_WHERE[1]&&typeof Workers!=='undefined'&&Workers.ok(); }
+  /* v187: no thread is free. Queue by priority (the default): the job waits its turn in the pool and a placeholder (or the old result) shows meanwhile, so this says no.
+     Main thread when busy (as before v187): the caller does the work itself, so this says yes */
+  busy(P){ return (P||geJobP()).jobWhenBusy===GE_JOB_BUSY[1]&&!Workers.free(); }
   /* a job kind is shipped the first time it is used */
   def(kind){ if(this.defd.has(kind)) return; this.defd.add(kind); const src={navBuild:()=>GE_JOB_NAV_BUILD.toString(),navPath:()=>GE_JOB_NAV_PATH.toString(),probeShape:()=>GE_JOB_PROBE_SHAPE.toString(),hzBake:()=>GE_JOB_HZ_BAKE.toString(),wcPut:()=>GE_JOB_WC_PUT.toString(),
       rockShape:()=>'(()=>{ const RockGen=('+ROCKGEN_MAKE.toString()+')(); return d=>d.list?d.list.map(a=>RockGen.generateRock(a)):RockGen.generateRock(d); })()',
@@ -17276,7 +17288,7 @@ if(typeof NavSystem!=='undefined'){ const NP=NavSystem.prototype, syncPath=NP.pa
   NP.buildAll=function(P){ const n=Math.round(+P.navRes||256), H=this.R.terrain.heights, strm=typeof WorldStream!=='undefined'&&WorldStream.on;
     if(this.navJob){ Workers.cancel(this.navJob.id); this.navJob=null; HeavyJobs.count('navBuild','cancelled',0); }
     if(!HeavyJobs.on('jobNavBuild',P)||!H||(n!==GE_N&&strm)){ const t=performance.now(); buildAll.call(this,P); HeavyJobs.count('navBuild',HeavyJobs.on('jobNavBuild',P)?'fallback':'main',performance.now()-t); return; }
-    if(!Workers.free()){ const t=performance.now(); buildAll.call(this,P); HeavyJobs.count('navBuild','fallback',performance.now()-t); return; }
+    if(HeavyJobs.busy(P)){ const t=performance.now(); buildAll.call(this,P); HeavyJobs.count('navBuild','fallback',performance.now()-t); return; }
     const t0=performance.now(), G=this.G, S=this.R.terrain.size, tile=new Float64Array(256); for(let b=0;b<16;b++) this.bandSums(b,tile); this.queue.length=0; HeavyJobs.def('navBuild');
     const job=Workers.run('navBuild',{n,N:GE_N,S,HW:H,ID:G.ID,WD:G.WD,OC:G.OC,RM:G.RM,sea:!!this.R.water.seaBase,maxSlope:P.navMaxSlope??38,slopeCost:P.navSlopeCost??3,road:P.navRoad??.6,swim:P.navWater==='Swim (costly)'},{pri:1.5,tag:'nav.build'});
     const J=this.navJob={id:job.id,tile,sig:this.sig}, m0=performance.now()-t0;
@@ -17293,7 +17305,7 @@ if(typeof NavSystem!=='undefined'){ const NP=NavSystem.prototype, syncPath=NP.pa
 /* ================= light probes: the shape bake ================= */
 if(typeof LightProbeSystem!=='undefined'){ const LP=LightProbeSystem.prototype, geo=LP.geometry; HeavyJobSystem.prototype.probeMain=geo;
   LP.geometry=function(budget,P){ const J=this.gjob; if(!J) return geo.call(this,budget,P);
-    if(J.w===undefined){ J.w=false; if(J.q===0&&HeavyJobs.on('jobProbes',P)){ if(!Workers.free()) HeavyJobs.count('probes','fallback',0); else { const t0=performance.now(), S=this, NX=this.NX, NL=GE_LP_OFF.length, D=this.D; Workers.cancelTag('probes.shape');
+    if(J.w===undefined){ J.w=false; if(J.q===0&&HeavyJobs.on('jobProbes',P)){ if(HeavyJobs.busy(P)) HeavyJobs.count('probes','fallback',0); else { const t0=performance.now(), S=this, NX=this.NX, NL=GE_LP_OFF.length, D=this.D; Workers.cancelTag('probes.shape');
           const jobs=HeavyJobs.probeSend(this,J,P); J.w='sent'; J.left=jobs.length; J.wms=0; J.mm=performance.now()-t0;
           for(const job of jobs) job.then(r=>{ if(S.gjob!==J||J.w!=='sent') return; const t1=performance.now(); HeavyJobs.probeApply(r,S.hit,S.vis,NX,NL,D); J.rays+=r.rays; J.wms+=job.info.ms; J.mm+=performance.now()-t1; if(--J.left===0) J.w='done'; },
             e=>{ if(S.gjob!==J||J.w!=='sent'||(e&&e.cancelled==='cancelled')) return; Workers.cancelTag('probes.shape'); J.w=false; J.q=0; J.failed=String(e&&e.message||e); HeavyJobs.count('probes','fallback',0); }); } }
@@ -17307,7 +17319,7 @@ if(typeof LightProbeSystem!=='undefined'){ const LP=LightProbeSystem.prototype, 
 if(typeof HorizonShadowSystem!=='undefined'){ const HZ=HorizonShadowSystem.prototype, bake=HZ.bake; HeavyJobSystem.prototype.hzMain=bake;
   HZ.bake=function(box,budget=1e9){ const P=geJobP(), H=this.R.terrain.heights; let J=this.job;
     if(!J){ if(!H||!HeavyJobs.on('jobHorizon',P)){ const t1=performance.now(), r=bake.call(this,box,budget); HeavyJobs.count('horizon','main',performance.now()-t1); return r; }
-      if(!Workers.free()){ const t1=performance.now(), r=bake.call(this,box,budget); HeavyJobs.count('horizon','fallback',performance.now()-t1); return r; }
+      if(HeavyJobs.busy(P)){ const t1=performance.now(), r=bake.call(this,box,budget); HeavyJobs.count('horizon','fallback',performance.now()-t1); return r; }
       const t0=performance.now(), S=this, N=GE_N; Workers.cancelTag('horizon'); J=this.job=HeavyJobs.hzStart(this,box); const jobs=HeavyJobs.hzSend(this,J,H); J.w='sent'; J.left=jobs.length; J.mm=performance.now()-t0;
       for(const job of jobs) job.then(r=>{ if(S.job!==J||J.w!=='sent') return; const t1=performance.now(); HeavyJobs.hzApply(r,S.data,J,N); J.ms+=job.info.ms; J.mm+=performance.now()-t1; if(--J.left===0) J.w='done'; },
         e=>{ if(S.job!==J||J.w!=='sent'||(e&&e.cancelled==='cancelled')) return; Workers.cancelTag('horizon'); J.w=false; J.row=0; J.cnt=0; J.rj0=N; J.rj1=-1; J.ms=0; HeavyJobs.count('horizon','fallback',0); });
@@ -17322,7 +17334,7 @@ if(typeof RockSystem!=='undefined'&&typeof ROCKGEN_MAKE!=='undefined'){ const RS
     if(!HeavyJobs.on('jobRocks',P)){ build.call(this,P); HeavyJobs.count('rocks','main',this.stat.genMs||0); return; }
     if(this.shapeMain===vsig){ this.shapeMain=null; build.call(this,P); HeavyJobs.count('rocks','fallback',this.stat.genMs||0); return; }   /* the worker failed on these shapes: made here, as before */
     if(this.shapeJob&&this.shapeJob.vsig===vsig) return;   /* these shapes are on their way */
-    if(!Workers.free()&&!this.shapeJob){ build.call(this,P); HeavyJobs.count('rocks','fallback',this.stat.genMs||0); return; }
+    if(HeavyJobs.busy(P)&&!this.shapeJob){ build.call(this,P); HeavyJobs.count('rocks','fallback',this.stat.genMs||0); return; }
     const t0=performance.now(), S=this; if(this.shapeJob){ Workers.cancelTag('rocks.shapes'); HeavyJobs.count('rocks','cancelled',0); } HeavyJobs.def('rockShape'); const J=this.shapeJob={vsig}, list=[], at=[];
     for(const k of kinds){ const T=RockGen.TYPES.find(t=>t.id===k); if(!T) continue;
       for(let v=0;v<2;v++){ list.push({...T.shape,form:T.form,size:1,seed:seed+v*977+k.length*31,detail:k==='pebble'||k==='smooth'?Math.max(4,Math.round(det*.5)):det,curve:1,gemcut:'brilliant'}); at.push(k); } }
@@ -17370,8 +17382,409 @@ GameEngine.schema['Worker jobs']={ jobNavPath:{v:GE_JOB_WHERE[0],options:GE_JOB_
   jobRocks:{v:GE_JOB_WHERE[0],options:GE_JOB_WHERE,label:'Rock shapes (RockGen.generateRock)'}, jobTrees:{v:GE_JOB_WHERE[0],options:GE_JOB_WHERE,label:'Trees and bushes (DynamicPlants generateTree)'},
   jobCacheDisk:{v:GE_JOB_WHERE[0],options:GE_JOB_WHERE,label:'World cache: writing to disk (IndexedDB)'},
   jobStream:{v:GE_JOB_STREAM[0],options:GE_JOB_STREAM,label:'Streamed chunks: how their builds are queued'}, jobStreamMax:[4,1,12,1,'Streamed chunks: builds waiting or running at once (priority queue)'],
+  jobWhenBusy:{v:GE_JOB_BUSY[0],options:GE_JOB_BUSY,label:'When every thread is busy (nav grid, rock shapes, probe shapes, horizon map and the background jobs)'},
   jobStarveMs:[2000,0,20000,100,'Job ageing: a waiting job gains one priority level per this many ms (0 = strict priorities)'], jobAhead:[1,0,4,1,'Jobs posted ahead to each thread (it starts them without waiting for the main thread; 0 = one at a time)'],
   _note:'The heavy jobs run on the worker pool by priority (interactive, near, normal, background), can be cancelled, and fall back to the main thread when no worker is free. Main thread (as before) runs each exactly as before v186. Commands: jobs, jobcheck, workers.' };
+
+/* =====================================================================
+   Predator Engine · core · generation and loading on background threads (core/pe_bg_jobs.js): class BgJobSystem (BgJobs). v187.
+   The rule: every use of plant generation, rock generation, parallax / relief generation and loading runs on the worker pool (core/pe_workers.js), as
+   core/pe_heavy_jobs.js did for nav, probe shapes, the horizon map, rock shapes and trees. This file moves what was still on the main thread. Each job has
+   a setting in the group "Background jobs" (Worker thread / Main thread (as before)), falls back to the main thread's own code when there are no workers
+   or the job fails, and gives the same numbers as the main-thread code (command bgcheck compares the arrays). The owners' methods are wrapped here; with a
+   setting on Main thread the old code runs exactly as before. What the GPU does (shader bakes, uploads, mip chains) stays on the main thread.
+     ground layers   the 25 ground texture layers: the Parallax Texture Generator's gen and post (height, colour, roughness, occlusion, normals) per layer.
+                     The flat-colour placeholder layers show until each lands; the upload stays in materials/render.js texStep (hook texPre).
+     plants          DynamicPlants' grass, flower and sea-plant meshes (near and far) per variant; the grow queue takes each when it lands.
+     bark            DynamicPlants' quick bark set (128 x 256 colour, normal, height arrays) per bark style and hue; a tree waits for its bark.
+     relief          the relief bake's CPU part (slope, occlusion, wear, deposit and flow maps, 1024 squared); neutral relief shows until it lands. Done at
+                     once on the main thread when a rule needs its maps in the same build (Erosion ground above 0).
+     detail          the detail mesh's height texture (erosion's fine height minus the 256 grid).
+     cliff map       the cliff, overhang, foot and ridge maps. Done at once on the main thread when Cliff rock, Erosion ground or Rocks on cliffs read it.
+     rock merge      the static rocks merged into one mesh with the triangles under the ground cut out; the old mesh draws until the new one lands.
+                     With holes in the ground the merge stays on the main thread (the holes clip the rocks there).
+     nav (local)     a changed box of the nav grid above "local rebuild: cells" cells; smaller boxes cost less than sending them and stay.
+     probe light     the light probes' light bake (sun shadow march over the land, the land's light, every probe's sum).
+     light map       the lamps' light map (256 squared, with its shadow march).
+     assets          packed models (base64 + deflate) and packed data: fetched, decoded and inflated in a thread, the bytes handed over without a copy.
+     first world     the first world of a session: the land is shown at once without its fine erosion, the erosion runs on a worker and the finished world
+                     replaces it (the same land as before, byte for byte). As before: the first world is eroded on the main thread before the first frame.
+   Also here: "When every thread is busy" (core/pe_heavy_jobs.js busy()): Queue by priority (default) instead of doing the job on the main thread.
+   Commands: bgjobs (report), bgcheck [name|all]. GE.bgJobs(), GE.bgCheck(what). Report line: BgJobs.line().
+   ===================================================================== */
+/* ---- worker source: one ground texture layer (PTG is the library, made in the thread) ---- */
+const GE_BG_TEX=function(d){ const M=PTG.gen(d.id,d.res,d.seed), R=PTG.post(M.h,d.res,d.depth); return {alb:M.alb,h:M.h,r:M.r,occ:R.occ,nrm:R.nrm}; };
+/* ---- worker source: a grass, flower or sea-plant variant (VegetationSystem.vegGrow's else branch), or a quick bark set ---- */
+const GE_BG_DP=function(d){ if(d.op==='bark') return DP.texgen.barkArrays(d.style,d.hue,DP.texgen.BARK_QUICK);
+  const M={grass:DP.grass,aq:DP.aquatic,flower:DP.flower}[d.kind], PR=M.GRASS_PRESETS||M.AQUATIC_PRESETS||M.FLOWER_PRESETS, P0={...(PR[d.name]||Object.values(PR)[0]),seed:d.seed}, Vs=(M.makeGrassVariants||M.makeAquaticVariants||M.makeVariants)(P0,d.V), bl=M.buildGrass||M.buildAquatic||M.buildFlower, l0=Math.max(0,d.lod-1);
+  if(d.kind==='grass'){ for(const k of ['heightMin','heightMax']) if(P0[k]) P0[k]*=d.gl[0]; if(P0.width) P0.width*=d.gl[1]; if(P0.blades) P0.blades=Math.round(P0.blades*1.5); }
+  const near=bl(P0,Vs[d.v],l0), far=l0>=2?null:bl(P0,Vs[d.v],l0+1); return {near,far}; };
+/* ---- worker source: the detail mesh's height map (DetailMeshSystem.capture's loop) ---- */
+const GE_BG_DETAIL=function(d){ const n=d.n, N=d.N, hi=d.hi, low=d.low, RD=d.RD, HW=d.HW, bw=d.bw, bh=d.bh, Mk=new Float32Array(N*N); for(let c=0;c<N*N;c++) Mk[c]=(RD?geSS(1.1,2.6,RD[c]):1)*(bw&&HW?geSS(bh+1.5,bh+8,HW[c]):1);
+  const D=new Float32Array(n*n), bil=(A,u,v)=>{ const i=clamp(Math.floor(u),0,N-2), j=clamp(Math.floor(v),0,N-2), fx=clamp(u-i,0,1), fy=clamp(v-j,0,1), a=A[j*N+i], b=A[j*N+i+1], c=A[(j+1)*N+i], e=A[(j+1)*N+i+1]; return a+(b-a)*fx+(c-a)*fy+(a-b-c+e)*fx*fy; };
+  let lo=0, hm=0; for(let y=0;y<n;y++){ const v=(y+.5)/n*N-.5; for(let x=0;x<n;x++){ const u=(x+.5)/n*N-.5, k=y*n+x, q=clamp((hi[k]-bil(low,u,v))*bil(Mk,u,v),-6,6); D[k]=q; if(q<lo) lo=q; if(q>hm) hm=q; } }
+  return {D,lo,hm}; };
+/* ---- worker source: the relief bake's maps (GameEngine.reliefBake between the cache look-up and the uploads) ---- */
+const GE_BG_RELIEF=function(d){ const N=d.N, n=d.n, cell=d.span/n, cl=d.span/N, hi=d.hi, low=d.low, HW=d.HW, RD=d.RD, bw=d.bw, bh=d.bh, Bx=new Float32Array(N*N), Bz=new Float32Array(N*N), Mk=new Float32Array(N*N);
+  for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const c=j*N+i, e=HW[c]; Bx[c]=(low[j*N+Math.min(i+1,N-1)]-low[j*N+Math.max(i-1,0)])/(2*cl); Bz[c]=(low[Math.min(j+1,N-1)*N+i]-low[Math.max(j-1,0)*N+i])/(2*cl);
+    Mk[c]=(RD?geSS(1.1,2.6,RD[c]):1)*(bw?geSS(bh+1.5,bh+8,e):1); }
+  const bx=TER.resize(Bx,N,n), bz=TER.resize(Bz,N,n), mk=TER.resize(TER.blur(Mk,N,1.2),N,n), acc=TER.flow(TER.blur(hi,n,1),n), ao=TER.occl(hi,n,cell), wb=TER.blur(d.wear,n,1.5), db=TER.blur(d.dep,n,1.5),
+    kw=1/Math.max(TER.pct(wb,.995,11),1e-6), kd=1/Math.max(TER.pct(db,.995,11),1e-6), kf=1/Math.log(n*n*.02), G=new Float32Array(n*n*4), M=new Uint8Array(n*n*4);
+  for(let y=0;y<n;y++){ const ym=Math.max(y-1,0), yp=Math.min(y+1,n-1); for(let x=0;x<n;x++){ const c=y*n+x, xm=Math.max(x-1,0), xp=Math.min(x+1,n-1), m=mk[c];
+      G[c*4]=clamp(((hi[y*n+xp]-hi[y*n+xm])/((xp-xm)*cell)-bx[c])*m,-4,4); G[c*4+1]=clamp(((hi[yp*n+x]-hi[ym*n+x])/((yp-ym)*cell)-bz[c])*m,-4,4); G[c*4+2]=1-(1-ao[c])*m; G[c*4+3]=1;
+      M[c*4]=Math.min(wb[c]*kw,1)*m*255; M[c*4+1]=Math.min(db[c]*kd,1)*m*255; M[c*4+2]=clamp(Math.log(acc[c])*kf,0,1)*m*255; M[c*4+3]=255; } }
+  const sm=(A,ch)=>{ const o=new Float32Array(N*N), f=n/N; for(let j=0;j<N;j++) for(let i=0;i<N;i++){ let s=0; for(let b=0;b<f;b++) for(let a=0;a<f;a++) s+=A[((j*f+b)*n+i*f+a)*4+ch]; o[j*N+i]=s/(f*f*255); } return o; };
+  const mips=[]; for(let w=n, D=G;w>1;){ const h2=w>>1, D2=new Float32Array(h2*h2*4); for(let y=0;y<h2;y++) for(let x=0;x<h2;x++){ const a=(2*y*w+2*x)*4, b=a+w*4, o=(y*h2+x)*4; for(let q=0;q<4;q++) D2[o+q]=(D[a+q]+D[a+4+q]+D[b+q]+D[b+4+q])*.25; } mips.push(D2); D=D2; w=h2; }   /* the slope map's smaller copies (reliefBake's own loop) */
+  return {G,M,mips,relLow:{wear:sm(M,0),dep:sm(M,1),flow:sm(M,2)}}; };
+/* ---- worker source: the cliff map (WorldRulesSystem.buildCliff's loops) ---- */
+const GE_BG_CLIFF=function(d){ const N=d.N, HW=d.HW, cell=d.S/N, thr=d.thr, n2=N*N, cliff=new Float32Array(n2), over=new Float32Array(n2), foot=new Float32Array(n2), ridge=new Float32Array(n2), slope=new Float32Array(n2);
+  const D=[[1,0,1],[-1,0,1],[0,1,1],[0,-1,1],[1,1,1.414],[-1,1,1.414],[1,-1,1.414],[-1,-1,1.414]];
+  for(let j=2;j<N-2;j++) for(let i=2;i<N-2;i++){ const c=j*N+i, h=HW[c]; let sm=0; for(const q of D){ const g=Math.abs(h-HW[c+q[1]*N+q[0]])/(q[2]*cell); if(g>sm) sm=g; }
+    slope[c]=sm; cliff[c]=geSS(thr*.75,thr*1.25,sm);
+    const L=h-(HW[c-1]+HW[c+1]+HW[c-N]+HW[c+N])*.25; let a2=0; for(let b=-2;b<=2;b++) for(let a=-2;a<=2;a++) a2+=HW[c+b*N+a]; const L2=h-(a2-h)/24;
+    over[c]=cliff[c]*geSS(.4,2.2,L); ridge[c]=geSS(.6,3,L2)*(1-geSS(thr*.9,thr*1.4,sm)*.5); foot[c]=geSS(.4,2.2,-L)*geSS(thr*.4,thr,sm); }
+  const R=3;
+  for(let j=R;j<N-R;j++) for(let i=R;i<N-R;i++){ const q=j*N+i, cq=cliff[q]; if(cq<.3) continue; const hq=HW[q]-1.5;
+    for(let b=-R;b<=R;b++) for(let a=-R;a<=R;a++){ const c=q+b*N+a; if(cliff[c]>.6||HW[c]>hq) continue; const e=Math.hypot(a,b); if(e>R+.5) continue; const v=cq*(1-e/(R+1.5)); if(v>foot[c]) foot[c]=v; } }
+  for(let c=0;c<n2;c++) foot[c]*=1-cliff[c];
+  const T=new Uint8Array(n2*4); let nc=0, no=0, nf=0; for(let c=0;c<n2;c++){ T[c*4]=cliff[c]*255; T[c*4+1]=over[c]*255; T[c*4+2]=foot[c]*255; T[c*4+3]=ridge[c]*255; if(cliff[c]>.5) nc++; if(over[c]>.5) no++; if(foot[c]>.5) nf++; }
+  return {cliff,over,foot,ridge,slope,T,nc,no,nf}; };
+/* ---- worker source: static rocks merged into one mesh, the triangles wholly under the ground cut out (RockSystem.merge without holes) ---- */
+const GE_BG_ROCK_MERGE=function(d){ const N=d.N, S=d.S, H=d.HW, buf=d.buf, cut=d.cut, out=[];
+  const hAt=(x,z)=>{ const u=(x/S+.5)*N-.5, v=(z/S+.5)*N-.5, i=Math.max(0,Math.min(N-2,Math.floor(u))), j=Math.max(0,Math.min(N-2,Math.floor(v))), fx=clamp(u-i,0,1), fy=clamp(v-j,0,1), a=H[j*N+i], b=H[j*N+i+1], c=H[(j+1)*N+i], e=H[(j+1)*N+i+1]; return a+(b-a)*fx+(c-a)*fy+(a-b-c+e)*fx*fy; };
+  for(const recs of d.groups){ let nv=0, ni=0; for(const r of recs){ const g=d.shapes[r.g]; nv+=g.position.length/3; ni+=g.index.length; }
+    const pos=new Float64Array(nv*3), nor=new Float32Array(nv*3), col=new Float32Array(nv*4), idx=new Uint32Array(ni), un=new Uint8Array(nv); let vb=0, k=0, cin=0, cout=0;
+    for(const r of recs){ const g=d.shapes[r.g], s=r.size, c=Math.cos(r.yaw), sn=Math.sin(r.yaw), base=vb, cc=r.col, P=g.position, Nm=g.normal, w=r.ki+(r.glow||0);
+      for(let v=0;v<P.length;v+=3){ const lx=P[v]*s, ly=P[v+1]*s, lz=P[v+2]*s, nx=Nm[v], ny=Nm[v+1], nz=Nm[v+2], q=vb*3, x=r.x+c*lx+sn*lz, y=r.ty+ly, z=r.z-sn*lx+c*lz;
+        pos[q]=x; pos[q+1]=y; pos[q+2]=z; nor[q]=c*nx+sn*nz; nor[q+1]=ny; nor[q+2]=-sn*nx+c*nz; col[vb*4]=cc[0]; col[vb*4+1]=cc[1]; col[vb*4+2]=cc[2]; col[vb*4+3]=w; un[vb]=cut&&y<hAt(x,z)-buf?1:0; vb++; }
+      const I=g.index; for(let t=0;t<I.length;t+=3){ const a=I[t], b=I[t+1], e=I[t+2]; cin++; if(cut&&un[base+a]&&un[base+b]&&un[base+e]) continue; idx[k++]=base+a; idx[k++]=base+b; idx[k++]=base+e; cout++; } }
+    out.push({pos:new Float32Array(pos),nor,col,idx:idx.slice(0,k),cin,cout}); }
+  return out; };
+/* ---- worker source: a box of the nav grid, the ground loop of NavSystem.rebuildBox (cells i0..i1, j0..j1 already widened by the caller as rebuildBox does) ---- */
+const GE_BG_NAV_BOX=function(d){ const n=d.n, N=d.N, S=d.S, cs=S/n, Hh=S/2, HW=d.HW, ID=d.ID, WD=d.WD, OC=d.OC, RM=d.RM, sea=d.sea, same=n===N, i0=d.i0, i1=d.i1, j0=d.j0, j1=d.j1;
+  const a0=Math.max(0,i0-1), a1=Math.min(n-1,i1+1), b0=Math.max(0,j0-1), b1=Math.min(n-1,j1+1), gw=a1-a0+1, gh=b1-b0+1, w=i1-i0+1, h=j1-j0+1, gnd=new Float32Array(gw*gh), type=new Uint8Array(w*h), cost=new Float32Array(w*h), hgt=new Float32Array(w*h);
+  const hAt=(x,z)=>{ const u=(x/S+.5)*N-.5, v=(z/S+.5)*N-.5, i=Math.max(0,Math.min(N-2,Math.floor(u))), j=Math.max(0,Math.min(N-2,Math.floor(v))), fx=clamp(u-i,0,1), fy=clamp(v-j,0,1), a=HW[j*N+i], b=HW[j*N+i+1], c=HW[(j+1)*N+i], e=HW[(j+1)*N+i+1]; return a+(b-a)*fx+(c-a)*fy+(a-b-c+e)*fx*fy; };
+  const cellAt=(x,z)=>clamp(Math.floor((z/S+.5)*N),0,N-1)*N+clamp(Math.floor((x/S+.5)*N),0,N-1), G=(i,j)=>gnd[(j-b0)*gw+i-a0];   /* a cell's slope reads one cell beyond it: inside the ring the job makes, as in rebuildBox */
+  const maxS=Math.tan(d.maxSlope*Math.PI/180), sW=d.slopeCost, road=d.road, swim=d.swim;
+  for(let j=b0;j<=b1;j++) for(let i=a0;i<=a1;i++) gnd[(j-b0)*gw+i-a0]=same?HW[j*N+i]:hAt((i+.5)*cs-Hh,(j+.5)*cs-Hh);
+  for(let j=j0;j<=j1;j++) for(let i=i0;i<=i1;i++){ const c=(j-j0)*w+i-i0, x=(i+.5)*cs-Hh, z=(j+.5)*cs-Hh, hh=G(i,j); hgt[c]=hh;
+    if(i===0||j===0||i===n-1||j===n-1){ type[c]=6; cost[c]=1e9; continue; }
+    const gx=(G(i+1,j)-G(i-1,j))/(2*cs), gz=(G(i,j+1)-G(i,j-1))/(2*cs), sl=Math.hypot(gx,gz), hc=same?j*N+i:cellAt(x,z);
+    let ws=sea&&OC&&OC[hc]?0:WD&&WD[hc*4]>.05?HW[hc]+WD[hc*4]:-1e9; if(sea&&hh<0) ws=Math.max(ws,0); const dep=ws-hh;
+    if(dep>1.1){ type[c]=3; cost[c]=swim?8:1e9; hgt[c]=ws; continue; }
+    if(sl>maxS){ type[c]=4; cost[c]=1e9; continue; }
+    const m=ID?ID[hc]:0, kk=sl/maxS; let co=1+sW*kk*kk, t=0;
+    if(dep>.05){ t=2; co+=1.5+dep*2; hgt[c]=ws; } else if((m>=20&&m<=23)||(RM&&RM[hc])){ t=1; co*=road; }
+    type[c]=t; cost[c]=co; }
+  return {type,cost,hgt,gnd,a0,b0,gw,gh}; };
+/* ---- worker source: the light probes' light bake (LightProbeSystem.lighting, phases 1 and 2), over the shared shape ---- */
+const GE_BG_PROBE_LIGHT=function(d,SH){ const A=SH.probeLit; if(!A||A.ver!==d.ver) throw new Error('the probe data on this thread is not the one asked for');
+  const X=d.X, M=A.M, S=A.S, L=X.L, H=A.H, N=A.N, D=A.D, dirs=A.dirs, hit=A.hit, vis=A.vis, base=A.base, NX=A.NX, NP=A.NP, n=d.cN, Al=d.alb, hmax=d.hmax, sh=new Float32Array(M*M), Rd=new Float32Array(M*M*3), out=new Float32Array(A.outN), SKY=65535, SEA=65534, BOX=65533;
+  const hAt=(x,z)=>{ let u=(x/S+.5)*N-.5, v=(z/S+.5)*N-.5; u=u<0?0:u>N-1.001?N-1.001:u; v=v<0?0:v>N-1.001?N-1.001:v; const i=u|0, j=v|0, fx=u-i, fy=v-j, a=H[j*N+i], b=H[j*N+i+1], c=H[(j+1)*N+i], e=H[(j+1)*N+i+1]; return a+(b-a)*fx+(c-a)*fy+(a-b-c+e)*fx*fy; };
+  const sky=(dx,dy,dz)=>{ const up=Math.pow(Math.max(dy,0),1.333), g=X.sunUp?Math.pow(Math.max(dx*X.L[0]+dy*X.L[1]+dz*X.L[2],0),8)*.05:0, o=[0,0,0]; for(let c=0;c<3;c++) o[c]=(X.skyH[c]+(X.skyT[c]-X.skyH[c])*up)*1.1+.004+X.sunC[c]*g; return o; };
+  for(let q=0;q<M*M;q++){ if(!X.sunUp||L[1]<=0){ sh[q]=0; continue; } const i=q%M, j=(q/M)|0, x=((i+.5)/M-.5)*S, z=((j+.5)/M-.5)*S, y=hAt(x,z)+.5; let t=S/M*.7, s=1;
+    while(t<S){ const px=x+L[0]*t, py=y+L[1]*t, pz=z+L[2]*t; if(py>hmax||Math.abs(px)>S*.5||Math.abs(pz)>S*.5) break; const e=hAt(px,pz)-py; if(e>0){ s=0; break; } s=Math.min(s,1+e/(t*.05+.5)); t+=Math.max(S/M*.5,t*.08); }
+    sh[q]=Math.max(0,s); }
+  for(let q=0;q<M*M;q++){ const nx=n[q*3], ny=n[q*3+1], nz=n[q*3+2], nl=Math.max(nx*L[0]+ny*L[1]+nz*L[2],0)*sh[q], k=ny*.5+.5; for(let c=0;c<3;c++) Rd[q*3+c]=Al[q*3+c]*(X.sunC[c]*nl+X.ambG[c]+(X.ambS[c]-X.ambG[c])*k); }
+  const sk=new Float32Array(D*3), se=new Float32Array(D*3);
+  for(let e=0;e<D;e++){ const dx=dirs[e*3], dy=dirs[e*3+1], dz=dirs[e*3+2], s=sky(dx,dy,dz), m=sky(dx,-dy,dz); for(let c=0;c<3;c++){ sk[e*3+c]=s[c]; se[e*3+c]=m[c]*.1+X.ambS[c]*.03; } }
+  const bx=[0,1,2].map(c=>.22*(X.ambG[c]+(X.ambS[c]-X.ambG[c])*.5+X.sunC[c]*Math.max(L[1],0)*.35)), gb=X.gb, W=4*NX;
+  for(let p=0;p<NP;p++){ let r0=0,g0=0,b0=0, rx=0,gx=0,bx_=0, ry=0,gy=0,by=0, rz=0,gz=0,bz=0;
+    for(let e=0;e<D;e++){ const h=hit[p*D+e]; let r,g,b;
+      if(h===SKY){ r=sk[e*3]; g=sk[e*3+1]; b=sk[e*3+2]; } else if(h===SEA){ r=se[e*3]*gb; g=se[e*3+1]*gb; b=se[e*3+2]*gb; } else if(h===BOX){ r=bx[0]*gb; g=bx[1]*gb; b=bx[2]*gb; } else { r=Rd[h*3]*gb; g=Rd[h*3+1]*gb; b=Rd[h*3+2]*gb; }
+      const dx=dirs[e*3], dy=dirs[e*3+1], dz=dirs[e*3+2]; r0+=r; g0+=g; b0+=b; rx+=r*dx; gx+=g*dx; bx_+=b*dx; ry+=r*dy; gy+=g*dy; by+=b*dy; rz+=r*dz; gz+=g*dz; bz+=b*dz; }
+    const i=p%NX, row=(p/NX)|0, k0=1/D, k1=2/D, o=c=>(row*W+c*NX+i)*4, colI=p%(NX*NX);
+    let q=o(0); out[q]=r0*k0; out[q+1]=g0*k0; out[q+2]=b0*k0; out[q+3]=vis[p];
+    q=o(1); out[q]=rx*k1; out[q+1]=gx*k1; out[q+2]=bx_*k1; out[q+3]=base[colI];
+    q=o(2); out[q]=ry*k1; out[q+1]=gy*k1; out[q+2]=by*k1; out[q+3]=0;
+    q=o(3); out[q]=rz*k1; out[q+1]=gz*k1; out[q+2]=bz*k1; out[q+3]=0; }
+  return {sh,rad:Rd,out}; };
+/* ---- worker source: the lamps' light map (LightMapSystem.bake's loop over the lamps) ---- */
+const GE_BG_LIGHTMAP=function(d){ const H=d.H, W=d.W, L=d.L, ts=W.size/256, inv=1/ts, sh=d.sh, HW=d.HW, N=d.N, S=d.S, O=new Float32Array(256*256*4);
+  for(let i=0,k=0;i<65536;i++,k+=4){ O[k]=O[k+1]=O[k+2]=0; O[k+3]=H[i]; }
+  const hAt=(x,z)=>{ const u=(x/S+.5)*N-.5, v=(z/S+.5)*N-.5, i=Math.max(0,Math.min(N-2,Math.floor(u))), j=Math.max(0,Math.min(N-2,Math.floor(v))), fx=clamp(u-i,0,1), fy=clamp(v-j,0,1), a=HW[j*N+i], b=HW[j*N+i+1], c=HW[(j+1)*N+i], e=HW[(j+1)*N+i+1]; return a+(b-a)*fx+(c-a)*fy+(a-b-c+e)*fx*fy; };
+  const hgt=(x,z)=>{ const u=(x-W.x0)*inv-.5, v=(z-W.z0)*inv-.5; if(u<0||v<0||u>=255||v>=255) return hAt(x,z); const i=u|0, j=v|0, fu=u-i, fv=v-j, o=j*256+i; return (H[o]*(1-fu)+H[o+1]*fu)*(1-fv)+(H[o+256]*(1-fu)+H[o+257]*fu)*fv; };
+  let nL=0, tex=0;
+  for(const l of L){ const r=l.r, lx=l.p[0], ly=l.p[1], lz=l.p[2]; const i0=Math.max(1,Math.floor((lx-r-W.x0)*inv)), i1=Math.min(254,Math.ceil((lx+r-W.x0)*inv)), j0=Math.max(1,Math.floor((lz-r-W.z0)*inv)), j1=Math.min(254,Math.ceil((lz+r-W.z0)*inv));
+    if(i0>i1||j0>j1) continue; nL++; const spot=l.type==='spot'&&l.d, dm=spot?Math.hypot(l.d[0],l.d[1],l.d[2])||1:1, cone=l.cone??.9;
+    for(let j=j0;j<=j1;j++) for(let i=i0;i<=i1;i++){ const o=j*256+i, gx=W.x0+(i+.5)*ts, gz=W.z0+(j+.5)*ts, gy=H[o], dx=lx-gx, dy=ly-gy, dz=lz-gz, dd=dx*dx+dy*dy+dz*dz; if(dd>r*r) continue;
+      const dl=Math.sqrt(dd), Lx=dx/dl, Ly=dy/dl, Lz=dz/dl, hx=(H[o+1]-H[o-1])/(2*ts), hz=(H[o+256]-H[o-256])/(2*ts), nm=Math.hypot(hx,1,hz), nl=(-hx*Lx+Ly-hz*Lz)/nm; if(nl<=0) continue;
+      let k=1; if(spot){ const c=-(Lx*l.d[0]+Ly*l.d[1]+Lz*l.d[2])/dm, e0=cone, e1=cone+(1-cone)*.35, x=Math.min(1,Math.max(0,(c-e0)/(e1-e0))); k=x*x*(3-2*x); if(k<=0) continue; }
+      const f0=r*.6, fx=Math.min(1,Math.max(0,(dl-f0)/(r-f0))), fall=1-fx*fx*(3-2*fx); if(fall<=0) continue;
+      let vis=1; if(sh){ const sy=gy+.3, ns=Math.min(8,Math.max(2,Math.ceil(dl/(2*ts)))); for(let s=1;s<=ns;s++){ const t=s/(ns+1), px=gx+dx*t, pz=gz+dz*t, py=sy+(ly-sy)*t, cl=py-hgt(px,pz); if(cl<.2){ const v=Math.max(0,(cl+.6)/.8); if(v<vis) vis=v; if(vis<=0) break; } } if(vis<=0) continue; vis=vis*vis*(3-2*vis); }
+      const w=nl*k*fall*vis/(dd+.3), q=o*4; O[q]+=l.c[0]*w; O[q+1]+=l.c[1]*w; O[q+2]+=l.c[2]*w; tex++; } }
+  return {O,nL,tex}; };
+/* ---- worker source: a packed asset fetched, base64-decoded and inflated in the thread (AssetSystem.fetchKind 'packed' and 'inflate') ---- */
+const GE_BG_ASSET=function(d){ const b64ToBytes=s0=>{ const s=atob(s0), u=new Uint8Array(s.length); for(let i=0;i<s.length;i++) u[i]=s.charCodeAt(i); return u; };
+  const inflate=(u,fmt)=>new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream(fmt))).arrayBuffer();
+  if(d.op==='inflate') return inflate(b64ToBytes(d.b64),d.format||'gzip').then(b=>({buf:b}));
+  return fetch(d.url).then(r=>{ if(!r.ok) throw new Error(d.url+' '+r.status); return r.text(); }).then(txt=>{ const b64=txt.slice(txt.indexOf('"')+1,txt.lastIndexOf('"')); return inflate(b64ToBytes(b64),'deflate').then(b=>({buf:b,chars:txt.length})); }); };
+function geBgTerSrc(){ const fn=f=>f.toString(); return '{'+Object.entries(TER).map(([k,v])=>typeof v==='function'?(fn(v).startsWith(k+'(')?fn(v):k+':'+fn(v)):k+':'+JSON.stringify(v)).join(',')+'}'; }
+const GE_BG_FIRST=['Placeholder land, erosion on a worker','As before (eroded on the main thread before the first frame)','Auto (placeholder land on devices with more than 2 cores)'];
+/* the settings: key -> [job name in the report, label] */
+const GE_BG_SET={jobTexLayers:['groundLayers','Ground texture layers (Parallax Texture Generator: gen and post per layer)'],jobPlants:['plants','Grass, flowers and sea plants (DynamicPlants)'],jobBark:['bark','Bark, the quick set (DynamicPlants bark arrays)'],
+  jobRelief:['relief','Relief bake: the CPU part (slope, occlusion, wear, deposit, flow)'],jobDetail:['detail','Detail mesh: the height texture'],jobCliff:['cliff','Cliff map'],jobRockMerge:['rockMerge','Rocks: the merge with the ground cut'],
+  jobNavLocal:['navLocal','Nav grid: local rebuilds (boxes above the cell count below)'],jobProbeLight:['probeLight','Light probes: the light bake'],jobLightMap:['lightMap','Light map bake (lamps)'],jobAssets:['assets','Assets: packed models and packed data (decode and inflate)']};
+class BgJobSystem extends PESystem { static key='bgJobs'; static needs=['workers'];
+  constructor(){ super('core.bgJobs',{label:'Background jobs: ground layers, plants, bark, relief, detail, cliff map, rock merge, local nav, probe light, light map, assets, first world',file:'core/pe_bg_jobs.js',groups:['Background jobs']});
+    this.st={}; this.defd=new Set(); this.tex=new Map(); this.bark={}; this.plv=0; this.plHash=''; this.checks=null; this.first=null; this.marks={}; }
+  init(R){ this.R=R; const G=this.G=R.engine, S=this;
+    R.commands.on('bgjobs',()=>this.report(),'bgjobs: generation and loading moved to worker threads: where each runs, how many ran there or on the main thread, main-thread ms');
+    R.commands.on('bgcheck',a=>this.check(a||'all'),'bgcheck [tex|plants|bark|relief|detail|cliff|rocks|nav|probes|lightmap|assets|all]: run the worker and the main-thread code on the same input and compare the arrays');
+    if(typeof GE!=='undefined'){ GE.bgJobs=()=>this.report(); GE.bgCheck=a=>this.check(a||'all'); }
+    if(typeof Workers!=='undefined'&&Workers.ok()){ try{ Workers.start(); }catch(e){} }   /* the threads are up before the first frame asks for them */
+    this.hookEngine(G); this.holdFrames(G);
+    /* while the first frames are built the main thread is too busy to hand the threads their jobs one at a time (a thread asks for its next job by a message
+       the main thread only reads between frames): the jobs are posted ahead, as many as "posted ahead during load", so the threads work through those frames */
+    if(typeof Workers!=='undefined'){ const W=Workers, bst=P=>S.loadThreads(P)?Math.max(0,Math.round(P.jobLoadAhead??48)):0; W.boost=bst(this.P()); W.ahead=Math.max(W.ahead,W.boost); this.boostN=0;
+      Predator.step('core.bgJobs','jobs posted ahead while the first frames are built',function(dt,t,P){ const f=S.first; if(!W.boost) return; if(G.H&&(!f||f.done)&&!G.genJob&&++S.boostN>8){ W.boost=0; return; } W.boost=bst(P); },14); } }
+  /* a thread only starts running once the main thread is idle for a moment, and the first frame (shaders, the first world) is one long task: the engine's first
+     frames are skipped (nothing built, nothing drawn) until the thread made early says hello, or 600 ms at most. The jobs the first frame posts then run
+     through it, beside it, instead of after it */
+  holdFrames(G){ const S=this, W=typeof Workers!=='undefined'?Workers:null; if(!W||!W.ok()||!W.ws.length||W.upMs!=null) return; this.hold={t:0,frames:0,ms:0,on:true};
+    const held=()=>{ const H=S.hold; if(!H.on) return false; if(!S.loadThreads()){ H.on=false; H.why='first world as before'; return false; } if(G.H||W.upMs!=null||!W.ok()||(H.t&&performance.now()-H.t>600)){ H.on=false; H.why=G.H?'the world stands':W.upMs!=null?'thread up':!W.ok()?'no workers':'600 ms'; H.ms=H.t?Math.round(performance.now()-H.t):0; H.threadUp=W.upMs!=null; return false; } if(!H.t) H.t=performance.now(); return true; };
+    for(const k of ['update','render','ownPost']){ const f=G[k]; if(typeof f!=='function') continue; G[k]=function(){ if(S.hold.on&&(k==='update'?(held()&&++S.hold.frames):S.hold.skip)){ S.hold.skip=true; return; } S.hold.skip=false; return f.apply(this,arguments); }; } }
+  P(){ return typeof state!=='undefined'&&state.game_engine&&state.game_engine.fx||{}; }
+  on(key,P){ return (P||this.P())[key]!==GE_JOB_WHERE[1]&&typeof Workers!=='undefined'&&Workers.ok(); }
+  /* do the threads work through the first frames (placeholder land, the first frames held until a thread is up, jobs posted ahead)? Auto: only with more than
+     2 cores: with 2, a thread busy through the first frame takes a core from the browser's own drawing threads (measured: the first frame got longer) */
+  loadThreads(P){ const v=(P||this.P()).jobFirstWorld, cores=(typeof navigator!=='undefined'&&navigator.hardwareConcurrency)||2; if(typeof Workers==='undefined'||!Workers.ok()) return false; return v===GE_BG_FIRST[0]||(v!==GE_BG_FIRST[1]&&cores>2); }
+  /* no thread free and the user wants the main thread to do it then (as before v187) */
+  busy(P){ return (P||this.P()).jobWhenBusy===GE_JOB_BUSY[1]&&!Workers.free(); }
+  def(kind){ if(this.defd.has(kind)) return; this.defd.add(kind); const pre=`const GE_N=${GE_N}; const clamp=(x,a,b)=>Math.min(b,Math.max(a,x)); const geSS=${geSS.toString()};`, f=(fn,more)=>`(()=>{ ${pre} ${more||''} return ${fn.toString()}; })()`;
+    const src={ bgTex:()=>`(()=>{ const PTG=(${PTG_MAKE.toString()})({},function(){}); return ${GE_BG_TEX.toString()}; })()`,
+      bgDP:()=>`(()=>{ const DP=(${DP_MAKE.toString()})(); return ${GE_BG_DP.toString()}; })()`,
+      bgDetail:()=>f(GE_BG_DETAIL), bgRelief:()=>f(GE_BG_RELIEF,'const TER='+geBgTerSrc()+';'), bgCliff:()=>f(GE_BG_CLIFF), bgRockMerge:()=>f(GE_BG_ROCK_MERGE), bgNavBox:()=>f(GE_BG_NAV_BOX),
+      bgProbeLight:()=>f(GE_BG_PROBE_LIGHT), bgLightMap:()=>f(GE_BG_LIGHTMAP), bgAsset:()=>GE_BG_ASSET.toString() }[kind]; Workers.define(kind,src()); }
+  count(job,how,mainMs,workMs){ const s=this.st[job]||(this.st[job]={worker:0,main:0,fallback:0,cancelled:0,mainMs:0,mainMsMax:0,workMs:0,last:''}); s[how]++; if(mainMs){ s.mainMs+=mainMs; if(mainMs>s.mainMsMax) s.mainMsMax=mainMs; } if(workMs) s.workMs+=workMs; s.last=how; return s; }
+  report(){ const P=this.P(), r1=v=>Math.round(v*10)/10, out={}; for(const k in GE_BG_SET){ const n=GE_BG_SET[k][0], s=this.st[n]||{worker:0,main:0,fallback:0,cancelled:0,mainMs:0,mainMsMax:0,workMs:0};
+      out[n]={setting:P[k]||GE_JOB_WHERE[0],onWorker:s.worker,onMainBySetting:s.main,fellBackToMain:s.fallback,cancelled:s.cancelled,mainThreadMs:r1(s.mainMs),mainThreadMsMax:r1(s.mainMsMax),workerMs:Math.round(s.workMs),gpuReadBackMs:s.gpuMs?r1(s.gpuMs):undefined,why:s.why}; }
+    return {pool:typeof Workers!=='undefined'&&Workers.ok()?Workers.ws.length+' threads':'no workers (everything on the main thread)',whenBusy:P.jobWhenBusy||GE_JOB_BUSY[0],firstWorld:{setting:P.jobFirstWorld||GE_BG_FIRST[2],...(this.first||{})},firstFramesHeld:this.hold?{frames:this.hold.frames,ms:this.hold.ms,threadUp:this.hold.threadUp,ended:this.hold.why,buildsPutOff:this.hold.declined||0}:undefined,jobs:out,load:this.marks,lastCheck:this.checks}; }
+  line(){ const r=this.report(), j=r.jobs; return 'background jobs (on a worker / on the main thread by setting / fell back to the main thread, main-thread ms in all): '+Object.keys(j).map(k=>`${k} ${j[k].onWorker}/${j[k].onMainBySetting}/${j[k].fellBackToMain}${j[k].cancelled?' ('+j[k].cancelled+' cancelled)':''} ${j[k].mainThreadMs} ms`).join(' · ')+' · when busy: '+(r.whenBusy===GE_JOB_BUSY[0]?'queued':'main thread')+(this.first?' · first world: '+(this.first.how||'')+(this.first.erosionMs?' (erosion '+this.first.erosionMs+' ms on a worker, land shown after '+this.first.placeholderMs+' ms)':''):''); }
+  same(a,b){ return HeavyJobSystem.prototype.same.call(this,a,b); }
+  /* ---------- the engine object's methods (wrapped at init, after every other system wrapped them: these are outermost) ---------- */
+  hookEngine(G){ const S=this;
+    /* ground texture layers: materials/render.js texStep asks here before it makes a layer. Returns {job,M,R} (a layer that landed: texStep uploads it), true (waiting), null (make it on the main thread) */
+    G.texPre=function(P,X,res){ if(!S.on('jobTexLayers',P)){ S.texMain=1; return null; }
+      const T=S.tex, key=j=>j.id+'|'+j.name+'|'+res, live=new Set(X.queue.map(key)); for(const [k,r] of T) if(!live.has(k)){ if(r.job&&!r.done) Workers.cancel(r.job.id); T.delete(k); }
+      let any=false; for(let i=0;i<X.queue.length;i++){ const j=X.queue[i], k=key(j); let r=T.get(k);
+        if(!r){ if(S.busy(P)&&![...T.values()].some(q=>!q.done)){ S.texMain=1; return null; }   /* as before v187: the main thread makes this one */
+          const m=PTG.META.find(q=>q.name===j.name)||PTG.META.find(q=>q.id==='lawn'); S.def('bgTex'); r={done:false,fail:false,t:performance.now()}; T.set(k,r);
+          r.job=Workers.run('bgTex',{id:m.id,res,seed:7+j.id,depth:m.look.depth||.05},{pri:1+i*.01,tag:'bg.tex'}); r.job.then(v=>{ r.done=true; r.v=v; r.wms=r.job.info.ms; },e=>{ r.done=true; r.fail=!(e&&e.cancelled==='cancelled'); if(!r.fail) T.delete(k); }); }
+        if(r.done&&!r.fail&&r.v){ X.queue.splice(i,1); T.delete(k); S.texPreT=performance.now(); S.texPreW=r.wms; return {job:j,M:{alb:r.v.alb,h:r.v.h,r:r.v.r},R:{occ:r.v.occ,nrm:r.v.nrm}}; }
+        if(r.done&&r.fail){ T.delete(k); X.queue.splice(i,1); X.queue.unshift(j); S.texMain=2; return null; }   /* the worker failed on it: made here */
+        any=true; }
+      return any?true:null; };
+    const ts=G.texStep; G.texStep=function(P){ S.texPreT=0; S.texMain=0; const t=performance.now(), r=ts.call(this,P); if(r) S.count('groundLayers',S.texPreT?'worker':S.texMain===2||(S.texMain&&S.on('jobTexLayers',P))?'fallback':'main',performance.now()-t,S.texPreT?S.texPreW:0); return r; };
+    /* the relief bake: neutral relief now, the maps from a worker, then the engine's own upload with them */
+    const rb=G.reliefBake; S.reliefMain=rb; G.reliefBake=function(P){ const r=this.rel; if(S.relJob){ Workers.cancel(S.relJob.id); S.relJob=null; S.count('relief','cancelled',0); }
+      if(r&&r.hi) S.lastRel={n:r.n,hi:r.hi,low:r.low,wear:r.wear,dep:r.dep,drops:r.drops,ms:r.ms};
+      const WC=typeof WorldCache!=='undefined'?WorldCache:null, why=!r?'':!S.on('jobRelief',P)?'main':(P.eroBiome||0)>0?'needed at once (Erosion ground reads its maps in the same build)':!WC?'no world cache to hand the maps over':S.busy(P)?'busy':'';
+      const ck=r&&WC?WC.bakeKey(this,P):null, hit=ck?WC.bakeGet(ck,P):null;
+      if(!r||why||hit){ const t=performance.now(), o=rb.apply(this,arguments); if(r&&!hit){ const s=S.count('relief',why==='main'?'main':'fallback',performance.now()-t); s.why=why==='main'?undefined:why; } return o; }
+      const t0=performance.now(), Gm=this, N=GE_N, wk=this.wcKey; this.rel=null; try{ rb.apply(this,arguments); } finally{ this.wcKey=wk; }   /* neutral relief (and no detail patch) until the maps land */
+      S.def('bgRelief'); const job=Workers.run('bgRelief',{N,n:r.n,span:P.span,hi:r.hi,low:r.low,wear:r.wear,dep:r.dep,HW:this.HW,RD:this.RD,bw:!!this.baseWater,bh:P.beachH},{pri:1.6,tag:'bg.relief'}), J=S.relJob={id:job.id,H:this.H}, m0=performance.now()-t0;
+      job.then(v=>{ if(S.relJob!==J) return; S.relJob=null; if(Gm.H!==J.H) return; const t1=performance.now(), P2=S.P(), keep={k:WC.bakeKey,g:WC.bakeGet,h:WC.bakeHit}, info=`erosion ${r.n}\u00b2, ${Math.round(r.drops/1000)}k drops, ${Math.round(r.ms+job.info.ms)} ms (bake on a worker)`;
+          Gm.rel=r; WC.bakeKey=()=>({bg:1}); WC.bakeGet=()=>({G:v.G,M:v.M,mips:v.mips,relLow:v.relLow,info}); WC.bakeHit=()=>{};
+          try{ Gm.reliefBake2(P2); } finally{ WC.bakeKey=keep.k; WC.bakeGet=keep.g; WC.bakeHit=keep.h; Gm.rel=null; }
+          Gm.relInfo=info; if(ck) WC.bakePut(ck,{G:v.G,M:v.M,relLow:v.relLow,info},job.info.ms,P2); S.count('relief','worker',m0+performance.now()-t1,job.info.ms); },
+        e=>{ if(S.relJob!==J) return; S.relJob=null; if(e&&e.cancelled==='cancelled') return; if(Gm.H!==J.H) return; const t1=performance.now(); Gm.rel=r; Gm.wcKey=wk; rb.call(Gm,S.P()); S.count('relief','fallback',performance.now()-t1).why='worker failed: '+(e&&e.message); }); };
+    G.reliefBake2=function(P){ return rb.apply(this,arguments); };   /* the wrapped chain below this one (the detail mesh's capture, the baked ground's dirty flag) */
+    /* the first world of a session */
+    const build=G.build; G.build=function(P){ if(this.H||S.first||this.genJob) return build.apply(this,arguments);
+      { const H=S.hold, W=typeof Workers!=='undefined'?Workers:null; if(H&&H.on&&W&&W.ok()&&W.upMs==null&&S.loadThreads(P)&&!(H.t&&performance.now()-H.t>600)){ H.declined=(H.declined||0)+1; return; } }   /* the page's own build call at load: the thread is not up yet (holdFrames); the first frame builds the world */
+      const why=!S.loadThreads(P)?(P.jobFirstWorld===GE_BG_FIRST[1]?'by setting':'Auto: this device has 2 cores or fewer'):P.genWorker===false?'world generation on a worker is off':typeof Workers==='undefined'||!Workers.ok()?'no workers':!(P.erosion>0)?'this world has no fine erosion':'';
+      if(why){ S.first={how:'main thread ('+why+')'}; const t=performance.now(), o=build.apply(this,arguments); S.first.mainMs=Math.round(performance.now()-t); return o; }
+      const t0=performance.now(), es=this.erodeStep; S.first={how:'placeholder land, then the eroded world from a worker',stage:'placeholder'};
+      this.erodeStep=function(P2,E,seed,old){ this.rel=null; this.wcKey=null; if(old) this.erode(E,P2.span,seed,old); };   /* the land without its fine erosion; the world cache is not told */
+      try{ build.apply(this,arguments); } finally{ this.erodeStep=es; }
+      S.first.placeholderMs=Math.round(performance.now()-t0); if(!this.H) return; const t1=performance.now(), wd=this.WD; if(!wd) this.WD=new Float32Array(4);   /* the water's depth is read back a few frames on: the worker build only asks that a world stands */
+      S.first.stage='dry'; this.regen=true; try{ build.apply(this,arguments); } finally{ if(!wd&&this.WD&&this.WD.length===4) this.WD=null; } S.first.dryMs=Math.round(performance.now()-t1);
+      const J=this.genJob; if(J&&J.then){ S.first.stage='wait'; S.first.t1=t1; J.then(()=>{ S.first.erosionMs=Math.round(performance.now()-t1); S.first.stage='done'; S.first.done=true; },()=>{ S.first.stage='done'; S.first.done=true; }); } else { S.first.how+=' (the worker build did not start: built here)'; S.first.stage='done'; S.first.done=true; } };
+    /* the eroded world lands between two frames. The water settles by frame count (its calm check comes every 12th frame), so the frames already gone in the
+       current twelve are made up with the simulation steps they would have run: at every check the water has then had exactly the steps it had with the world
+       built in the first frame, and the rivers and lakes come out the same (bgcheck does not cover this: compare GameEngine.WD) */
+    const gen=G.generate; G.generate=function(P){ const f=S.first; if(!(f&&f.stage==='wait'&&this.genJob===null)) return gen.apply(this,arguments);
+      f.stage='done'; const t=performance.now(), o=gen.apply(this,arguments), r=(this.frameN|0)%12, W=typeof WaterSys!=='undefined'?WaterSys:null;
+      if(r&&W&&typeof GE_WMODE!=='undefined'&&GE_WMODE.indexOf(P.waterMode)===0&&!(W.bakeAtStep>0)&&this.H){ const n=Math.round(P.simSteps); for(let i=0;i<r*n;i++) this.step(P,.07); f.waterStepsMadeUp=r*n; }
+      f.landMs=Math.round(performance.now()-t); f.landedAtFrame=this.frameN|0; f.landedAfterMs=Math.round(performance.now()-f.t1); return o; };
+  }
+  /* ---------- bgcheck: the worker's arrays against the main thread's own code ---------- */
+  async check(what){ const P=this.P(), G=this.G, out={}, ms=f=>{ const t=performance.now(); const r=f(); return [r,+(performance.now()-t).toFixed(1)]; }, want=k=>what==='all'||what===k, t=async(k,f)=>{ if(!want(k)) return; try{ out[k]=await f(); }catch(e){ out[k]={same:false,error:String(e&&e.message||e)}; } }, N=GE_N, R=this.R;
+    if(typeof Workers==='undefined'||!Workers.ok()) return this.checks={error:'no workers'};
+    await t('tex',async()=>{ this.def('bgTex'); const res=+P.texRes||256, ids=[2,4,20], each=[]; let all=true, mm=0, wm=0;
+      for(const id of ids){ const name=P[GE_SLOTS[id]], m=PTG.META.find(q=>q.name===name)||PTG.META.find(q=>q.id==='lawn'), [a,t1]=ms(()=>{ const M=PTG.gen(m.id,res,7+id), Rr=PTG.post(M.h,res,m.look.depth||.05); return {alb:M.alb,h:M.h,r:M.r,occ:Rr.occ,nrm:Rr.nrm}; });
+        const p=Workers.run('bgTex',{id:m.id,res,seed:7+id,depth:m.look.depth||.05},{pri:0}), w=await p, eq=this.same(a,w); if(!eq) all=false; mm+=t1; wm+=p.info.ms; each.push({layer:m.id,same:eq,numbers:a.alb.length+a.h.length*2+a.occ.length+a.nrm.length}); }
+      return {same:all,layers:each,mainMs:+mm.toFixed(1),workerMs:+wm.toFixed(1)}; });
+    await t('plants',async()=>{ this.def('bgDP'); const gl2=G.veg.gl||[1,1], each=[]; let all=true, mm=0, wm=0;
+      for(const [kind,name] of [['grass',P.grassType],['flower',P.flowerType],['aq',P.seaPlant]]){ const d={kind,name,seed:137,V:3,v:1,lod:2,gl:gl2}, [a,t1]=ms(()=>GE_BG_DP_MAIN(d)), p=Workers.run('bgDP',d,{pri:0}), w=await p, eq=this.same(a,w); if(!eq) all=false; mm+=t1; wm+=p.info.ms; each.push({kind,same:eq,numbers:HeavyJobSystem.prototype.size(a)}); }
+      return {same:all,plants:each,mainMs:+mm.toFixed(1),workerMs:+wm.toFixed(1)}; });
+    await t('bark',async()=>{ this.def('bgDP'); const [a,t1]=ms(()=>DP.texgen.barkArrays('oak',28,DP.texgen.BARK_QUICK)), p=Workers.run('bgDP',{op:'bark',style:'oak',hue:28},{pri:0}), w=await p; return {same:this.same(a,w),numbers:HeavyJobSystem.prototype.size(a),mainMs:t1,workerMs:+p.info.ms.toFixed(1)}; });
+    await t('relief',async()=>{ const r=this.lastRel, WC=typeof WorldCache!=='undefined'?WorldCache:null; if(!r) return {same:false,error:'no erosion relief in this world'}; if(!WC) return {same:false,error:'no world cache'}; if(this.relJob) return {same:false,error:'a relief bake is running: try again when it is done'}; this.def('bgRelief');
+      const p=Workers.run('bgRelief',{N,n:r.n,span:P.span,hi:r.hi,low:r.low,wear:r.wear,dep:r.dep,HW:G.HW,RD:G.RD,bw:!!G.baseWater,bh:P.beachH},{pri:0}), w=await p, keep={k:WC.bakeKey,g:WC.bakeGet,p:WC.bakePut,h:WC.bakeHit}, info=G.relInfo, DM=typeof DetailMesh!=='undefined'?DetailMesh:null, cap=DM&&DM.capture; let m=null, mainMs;
+      G.rel={...r}; WC.bakeKey=()=>({chk:1}); WC.bakeGet=()=>null; WC.bakeHit=()=>{}; WC.bakePut=(ck,b)=>{ m=b; }; if(DM) DM.capture=()=>{};
+      try{ mainMs=ms(()=>this.reliefMain.call(G,P))[1]; } finally{ WC.bakeKey=keep.k; WC.bakeGet=keep.g; WC.bakePut=keep.p; WC.bakeHit=keep.h; if(DM) delete DM.capture; G.rel=null; G.relInfo=info; }
+      return {same:!!m&&this.same(m.G,w.G)&&this.same(m.M,w.M)&&this.same(m.relLow,w.relLow),numbers:w.G.length+w.M.length+N*N*3,mainMs,workerMs:+p.info.ms.toFixed(1)}; });
+    await t('detail',async()=>{ const r=this.lastRel, DM=typeof DetailMesh!=='undefined'?DetailMesh:null; if(!r||!DM) return {same:false,error:'no erosion relief (or no detail mesh system)'}; this.def('bgDetail');
+      const p=Workers.run('bgDetail',{n:r.n,N,hi:r.hi,low:r.low,RD:G.RD,HW:R.terrain.heights,bw:!!R.water.seaBase,bh:P.beachH??2},{pri:0}), w=await p, st={...DM.stat}, mainMs=ms(()=>this.detailMain.call(DM,r,P))[1]; DM.stat=st;
+      return {same:this.same(DM.D,w.D),numbers:w.D.length,range:[+w.lo.toFixed(2),+w.hm.toFixed(2)],mainMs,workerMs:+p.info.ms.toFixed(1)}; });
+    await t('cliff',async()=>{ const WR=typeof WorldRules!=='undefined'?WorldRules:null; if(!WR) return {same:false,error:'no terrain rules system'}; this.def('bgCliff');
+      const p=Workers.run('bgCliff',{N,HW:R.terrain.heights,S:R.terrain.size,thr:P.cliffSlope??1.2},{pri:0}), w=await p, st=WR.stat.cliff, nb=WR.nBuild, mainMs=ms(()=>this.cliffMain.call(WR,P))[1], C=WR.cliff, eq=['cliff','over','foot','ridge','slope'].every(k=>this.same(C[k],w[k]))&&WR.stat.cliff.cells===w.nc&&WR.stat.cliff.feet===w.nf; WR.stat.cliff=st; WR.nBuild=nb;
+      return {same:eq,numbers:N*N*5,cliffCells:w.nc,mainMs,workerMs:+p.info.ms.toFixed(1)}; });
+    await t('rocks',async()=>{ const Rk=typeof Rocks!=='undefined'?Rocks:null; if(!Rk||!Rk.list||!Rk.variants) return {same:false,error:'no rocks yet'}; if(typeof Holes!=='undefined'&&Holes.shapes&&Holes.shapes.length) return {same:false,error:'holes in the ground: the merge runs on the main thread'}; this.def('bgRockMerge');
+      const sp=ObjFlags.split(Rk.list), groups=[sp.stat,sp.statNoShadow].filter(g=>g.length), d=this.rockData(Rk,groups,P), p=Workers.run('bgRockMerge',d,{pri:0}), w=await p; let all=true, mm=0, tris=0;
+      groups.forEach((g,i)=>{ const cnt={in:0,out:0}, [m,t1]=ms(()=>this.mergeMain.call(Rk,g,P,cnt)); mm+=t1; const a=m&&m.arr, q=w[i]; if(m) Rk.free(m);
+        const eq=a?this.same(new Float32Array(a.pos),q.pos)&&this.same(new Float32Array(a.nor),q.nor)&&this.same(new Float32Array(a.col),q.col)&&this.same(Uint32Array.from(a.idx),q.idx)&&cnt.in===q.cin&&cnt.out===q.cout:q.idx.length===0; if(!eq) all=false; tris+=q.cout; });
+      return {same:all,rocks:groups.reduce((a,g)=>a+g.length,0),triangles:tris,mainMs:+mm.toFixed(1),workerMs:+p.info.ms.toFixed(1)}; });
+    await t('nav',async()=>{ const Nv=typeof Nav!=='undefined'?Nav:null; if(!Nv||!Nv.g) return {same:false,error:'no nav grid yet'}; this.def('bgNavBox'); const S0=R.terrain.size, box=[-S0*.2,-S0*.15,S0*.1,S0*.2], d=this.navData(Nv,P,box), p=Workers.run('bgNavBox',d,{pri:0}), w=await p;
+      const keep=Nv.g, dc=Nv.dynClear, om=Nv.stat.obstacleMs, g2=Nv.alloc(keep.n); let mainMs; Nv.g=g2; Nv.obstacles=()=>{}; Nv.dynClear=null;
+      try{ mainMs=ms(()=>this.navBoxMain.call(Nv,P,box[0],box[1],box[2],box[3]))[1]; } finally{ delete Nv.obstacles; Nv.dynClear=dc; Nv.g=keep; Nv.stat.obstacleMs=om; }
+      const wd=d.i1-d.i0+1, n=keep.n; let eq=true, cells=0; for(let j=d.j0;j<=d.j1&&eq;j++) for(let i=d.i0;i<=d.i1;i++){ const c=j*n+i, q=(j-d.j0)*wd+i-d.i0; cells++; if(g2.type[c]!==w.type[q]||g2.cost[c]!==w.cost[q]||g2.hgt[c]!==w.hgt[q]){ eq=false; break; } }
+      return {same:eq,cells,mainMs,workerMs:+p.info.ms.toFixed(1)}; });
+    await t('probes',async()=>{ const S=typeof Probes!=='undefined'?Probes:null; if(!S||!S.hit||!S.X0) return {same:false,error:'no light probes yet'}; if(S.gjob||S.ljob) return {same:false,error:'a probe bake is running: try again when it is done'};
+      const keep={sh:S.sh,rad:S.rad,out:S.out,ljob:S.ljob,lit:S.lit,ready:S.ready,stat:S.stat,tex:S.tex}; let res;
+      try{ S.sh=new Float32Array(keep.sh.length); S.rad=new Float32Array(keep.rad.length); S.out=new Float32Array(keep.out.length); S.upload=()=>{}; S.upkeep=()=>{};   /* the system's own upkeep stands still meanwhile */ S.startLight(); const J=S.ljob; this.probeLightMain.call(S,-1,P);
+        const job=this.probeLightSend(S,J,0), w=await job, mainMs=ms(()=>{ while(S.ljob===J) this.probeLightMain.call(S,1e9,P); })[1];
+        res={same:this.same(w.sh,S.sh)&&this.same(w.rad,S.rad)&&this.same(w.out,S.out),numbers:w.sh.length+w.rad.length+w.out.length,mainMs,workerMs:+job.info.ms.toFixed(1)}; }
+      finally{ delete S.upload; delete S.upkeep; Object.assign(S,keep); } return res; });
+    await t('lightmap',async()=>{ const LM=typeof LightMap!=='undefined'?LightMap:null; if(!LM||!LM.on) return {same:false,error:'the light map is off'}; const L=LM.sources(), e=G.eye||[0,0,0], size=P.lightMapSize??384; this.def('bgLightMap');
+      const st={...LM.stat,by:{...(LM.stat.by||{})}}, mainMs=ms(()=>this.lightMapMain.call(LM,P,L,e,size,'check'))[1]; LM.stat=st; const p=Workers.run('bgLightMap',this.lightMapData(LM,L,P),{pri:0}), w=await p;
+      return {same:this.same(LM.out,w.O),lamps:w.nL,texels:w.tex,mainMs,workerMs:+p.info.ms.toFixed(1)}; });
+    await t('assets',async()=>{ const A=typeof Assets!=='undefined'?Assets:null, I=A&&[...A.info.values()].find(i=>i.kind==='packed model'&&i.state==='ready'&&typeof i.src==='string'); if(!I) return {same:false,error:'no packed model was loaded in this session'}; this.def('bgAsset');
+      const t0=performance.now(), a=await this.assetMain.call(A,'packed',I.src,{got:0,size:0},{}), wallMain=performance.now()-t0, txt=await (await fetch(I.src)).text(), dec=ms(()=>{ const b64=txt.slice(txt.indexOf('"')+1,txt.lastIndexOf('"')), q=atob(b64), u=new Uint8Array(q.length); for(let i=0;i<q.length;i++) u[i]=q.charCodeAt(i); return u.length; })[1], p=Workers.run('bgAsset',{op:'packed',url:new URL(I.src,location.href).href},{pri:0}), w=await p;
+      return {same:this.same(new Uint8Array(a),new Uint8Array(w.buf)),bytes:a.byteLength,src:I.src,mainWallMs:+wallMain.toFixed(1),mainDecodeMs:dec,workerMs:+p.info.ms.toFixed(1)}; });
+    out.allSame=Object.values(out).every(o=>o&&o.same); return this.checks=out; }
+  /* ---------- what the jobs are sent ---------- */
+  rockData(Rk,groups,P){ const shapes=[], ix=new Map(), gi=(k,v)=>{ const key=k+'|'+v; if(!ix.has(key)){ const g=Rk.variants[k][v]; ix.set(key,shapes.length); shapes.push({position:Float64Array.from(g.position),normal:Float64Array.from(g.normal),index:Uint32Array.from(g.index)}); } return ix.get(key); };
+    return {N:GE_N,S:this.R.terrain.size,HW:this.R.terrain.heights,buf:P.rockBuffer??.05,cut:P.rockCut!==false,shapes,groups:groups.map(recs=>recs.map(r=>({g:gi(r.kind,r.v),x:r.x,ty:r.ty,z:r.z,yaw:r.yaw,size:r.size,col:r.col,ki:r.ki,glow:r.glow||0})))}; }
+  navData(Nv,P,b){ const g=Nv.g, G=Nv.G, n=g.n, cs=g.cs, S=this.R.terrain.size, Hh=S/2, i0=Math.max(0,Math.floor((b[0]+Hh)/cs)-1), i1=Math.min(n-1,Math.ceil((b[2]+Hh)/cs)+1), j0=Math.max(0,Math.floor((b[1]+Hh)/cs)-1), j1=Math.min(n-1,Math.ceil((b[3]+Hh)/cs)+1);
+    return {n,N:GE_N,S,HW:this.R.terrain.heights,ID:G.ID,WD:G.WD,OC:G.OC,RM:G.RM,sea:!!this.R.water.seaBase,maxSlope:P.navMaxSlope??38,slopeCost:P.navSlopeCost??3,road:P.navRoad??.6,swim:P.navWater==='Swim (costly)',i0,i1,j0,j1}; }
+  /* the probes' shape (hit codes, sky view, base heights) and the land stay in every thread; sent again only when they changed */
+  probeLightSend(S,J,pri){ this.def('bgProbeLight'); const H=S.R.terrain.heights, h=WorldCache.hash(H)+S.NX+'|'+S.D;   /* the shape arrays change only when a shape bake ends (plDirty, set below) or they are made anew */
+    if(h!==this.plHash||this.plDirty||S.hit!==this.plHit){ this.plHash=h; this.plDirty=false; this.plHit=S.hit; this.plv++; Workers.share('probeLit',{ver:this.plv,H:H.slice(),N:GE_N,S:S.S,M:GE_LP_M,D:S.D,NX:S.NX,NP:S.NP,dirs:S.dirs.slice(),hit:S.hit.slice(),vis:S.vis.slice(),base:S.base.slice(),outN:S.out.length}); }
+    const X=J.X; return Workers.run('bgProbeLight',{ver:this.plv,hmax:J.hmax,cN:S.cN,alb:S.alb,X:{L:X.L,sunUp:X.sunUp,sunC:X.sunC,ambS:X.ambS,ambG:X.ambG,skyT:X.skyT,skyH:X.skyH,gb:X.gb}},{pri,tag:pri===0?'bg.probe.check':'bg.probe'}); }
+  lightMapData(LM,L,P){ return {H:LM.H,W:{...LM.win},HW:this.R.terrain.heights,N:GE_N,S:this.R.terrain.size,sh:P.lightMapShadow!==false,L:L.map(l=>({r:l.r,p:[l.p[0],l.p[1],l.p[2]],type:l.type,d:l.d?[l.d[0],l.d[1],l.d[2]]:null,cone:l.cone,c:[l.c[0],l.c[1],l.c[2]]}))}; }
+}
+/* the main thread's own grass / flower / sea-plant build, as VegetationSystem.vegGrow does it (for bgcheck) */
+function GE_BG_DP_MAIN(d){ const M={grass:DP.grass,aq:DP.aquatic,flower:DP.flower}[d.kind], PR=M.GRASS_PRESETS||M.AQUATIC_PRESETS||M.FLOWER_PRESETS, P0={...(PR[d.name]||Object.values(PR)[0]),seed:d.seed}, Vs=(M.makeGrassVariants||M.makeAquaticVariants||M.makeVariants)(P0,d.V), bl=M.buildGrass||M.buildAquatic||M.buildFlower, l0=Math.max(0,d.lod-1);
+  if(d.kind==='grass'){ for(const k of ['heightMin','heightMax']) if(P0[k]) P0[k]*=d.gl[0]; if(P0.width) P0.width*=d.gl[1]; if(P0.blades) P0.blades=Math.round(P0.blades*1.5); }
+  const near=bl(P0,Vs[d.v],l0), far=l0>=2?null:bl(P0,Vs[d.v],l0+1); return {near,far}; }
+/* the system itself is made in engine/main.js (const BgJobs); the prototype wrappers below only run after that */
+/* ================= plants: grass, flowers, sea plants; the quick bark ================= */
+if(typeof VegetationSystem!=='undefined'&&typeof DP_MAKE!=='undefined'){ const VS=VegetationSystem.prototype, plan=VS.vegPlan, grow=VS.vegGrow;
+  VS.vegGrow=function(va,kind,name,seed,lod,v,V){ const info={kind,name,seed,lod,v,V}; if(this.plantDry){ this.plantDry.push(info); return; } if(this.bgDry&&this.treeDry) this.bgDry.push(info);
+    if(kind==='tree'||this.treeDry) return grow.apply(this,arguments);
+    const pre=this.plantPre, M={grass:DP.grass,aq:DP.aquatic,flower:DP.flower}[kind], key=M.buildGrass?'buildGrass':M.buildAquatic?'buildAquatic':'buildFlower', real=M[key]; let n=0, ms=0;
+    M[key]=function(){ n++; const t=performance.now(); try{ return pre&&n===1?pre.v.near:pre&&n===2&&pre.v.far?pre.v.far:real.apply(this,arguments); } finally{ ms+=performance.now()-t; } };
+    try{ return grow.apply(this,arguments); } finally{ M[key]=real; BgJobs.count('plants',pre?'worker':BgJobs.on('jobPlants')?'fallback':'main',ms,pre?pre.wms:0); } };
+  VS.vegPlan=function(P){ let A; this.bgDry=[]; try{ plan.call(this,P); } finally{ A=this.bgDry; this.bgDry=null; } const Q=this.G.veg.queue, S=this, B=BgJobs; if(typeof Workers!=='undefined'){ Workers.cancelTag('bg.plants'); }
+    const onP=B.on('jobPlants',P), onB=B.on('jobBark',P); if(!Q||!Q.length||(!onP&&!onB)) return;
+    if(A.length!==Q.length){ A=this.plantDry=[]; try{ for(const f of Q) f(); } finally{ this.plantDry=null; } if(A.length!==Q.length) return; }   /* the trees' own dry run did not happen (trees on the main thread): ours */
+    const TP=DP.tree.TREE_PRESETS, gl2=this.G.veg.gl||[1,1]; B.def('bgDP');
+    Q.forEach((job,i)=>{ const a=A[i];
+      if(a.kind==='tree'){ if(!onB) return; const p=TP[a.name]||TP['Broadleaf (oak)'], style=p.barkStyle||'oak', hue=p.barkHue??28, k=style+'|'+hue, C=S.barkC||(S.barkC={}); if(C[k]) return; let rec=B.bark[k];
+        if(!rec){ if(B.busy(P)) return; rec=B.bark[k]={done:false,t:performance.now()}; const jb=Workers.run('bgDP',{op:'bark',style,hue},{pri:1.95,tag:'bg.bark'});
+          jb.then(v=>{ const t1=performance.now(); if(!C[k]) C[k]=DP.tex.setFromArrays(v); rec.done=true; B.count('bark','worker',performance.now()-t1,jb.info.ms); },()=>{ rec.done=true; rec.fail=true; delete B.bark[k]; B.count('bark','fallback',0); }); }
+        if(rec.done) return; const gate=()=>{ if(!rec.done&&performance.now()-rec.t<60000){ S.G.veg.queue.push(gate); return; } job(); }; Q[i]=gate; return; }
+      if(!onP) return; if(B.busy(P)) return;
+      const rec={v:null,fail:false,done:false,wms:0,t:performance.now()}, jb=Workers.run('bgDP',{kind:a.kind,name:a.name,seed:a.seed,V:a.V,v:a.v,lod:a.lod,gl:gl2},{pri:2.2+i*.001,tag:'bg.plants'}); jb.then(v=>{ rec.v=v; rec.wms=jb.info.ms; rec.done=true; },()=>{ rec.fail=true; rec.done=true; });
+      const gate=()=>{ if(!rec.done&&performance.now()-rec.t<60000){ S.G.veg.queue.push(gate); return; } S.plantPre=rec.fail||!rec.v?null:rec; try{ job(); } finally{ S.plantPre=null; } }; Q[i]=gate; }); };
+  /* the quick bark made on the main thread (no worker, or the tree could not wait): counted */
+  const bs=VS.barkSet; VS.barkSet=function(p){ const k=(p.barkStyle||'oak')+'|'+(p.barkHue??28); if(this.barkC&&this.barkC[k]) return this.barkC[k]; const t=performance.now(), r=bs.apply(this,arguments); BgJobs.count('bark',BgJobs.on('jobBark')?'fallback':'main',performance.now()-t); return r; }; }
+/* ================= the detail mesh's height texture ================= */
+if(typeof DetailMeshSystem!=='undefined'){ const DM=DetailMeshSystem.prototype, cap=DM.capture; BgJobSystem.prototype.detailMain=cap;
+  DM.capture=function(rel,P){ const B=BgJobs, n=rel.n, hi=rel.hi, low=rel.low; if(this.capJob){ Workers.cancel(this.capJob.id); this.capJob=null; B.count('detail','cancelled',0); }
+    if(!hi||!low||hi.length!==n*n) return cap.apply(this,arguments);
+    if(!B.on('jobDetail',P)||B.busy(P)){ const t=performance.now(), r=cap.apply(this,arguments); B.count('detail',B.on('jobDetail',P)?'fallback':'main',performance.now()-t); return r; }
+    const t0=performance.now(), S=this; B.def('bgDetail'); const job=Workers.run('bgDetail',{n,N:GE_N,hi,low,RD:this.G.RD,HW:this.R.terrain.heights,bw:!!this.R.water.seaBase,bh:P.beachH??2},{pri:1.8,tag:'bg.detail'}), J=this.capJob={id:job.id}, m0=performance.now()-t0;
+    job.then(v=>{ if(S.capJob!==J) return; S.capJob=null; const t1=performance.now(), D=v.D;
+        gl.activeTexture(gl.TEXTURE0); if(!S.tex){ S.tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,S.tex); for(const [k,q] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D,k,q); }
+        gl.bindTexture(gl.TEXTURE_2D,S.tex); gl.texImage2D(gl.TEXTURE_2D,0,gl.R16F,n,n,0,gl.RED,gl.FLOAT,D); S.D=D; S.n=n;   /* the upload: GPU work, here */
+        S.stat.bakes++; S.stat.bakeMs=Math.round(job.info.ms); S.stat.range=[+v.lo.toFixed(2),+v.hm.toFixed(2)]; B.count('detail','worker',m0+performance.now()-t1,job.info.ms); },
+      e=>{ if(S.capJob!==J) return; S.capJob=null; if(e&&e.cancelled==='cancelled') return; const t1=performance.now(); try{ cap.call(S,rel,BgJobs.P()); }catch(x){} B.count('detail','fallback',performance.now()-t1); }); }; }
+/* ================= the cliff map ================= */
+if(typeof WorldRulesSystem!=='undefined'){ const WR=WorldRulesSystem.prototype, bc=WR.buildCliff; BgJobSystem.prototype.cliffMain=bc;
+  WR.buildCliff=function(P){ const B=BgJobs, HW=this.R.terrain.heights; if(!HW) return; if(this.cliffJob){ Workers.cancel(this.cliffJob.id); this.cliffJob=null; B.count('cliff','cancelled',0); }
+    const why=!B.on('jobCliff',P)?'main':((P.eroBiome||0)>0||P.cliffMat||P.cliffRocks)?'needed at once (Cliff rock, Erosion ground or Rocks on cliffs read it in the same step)':B.busy(P)?'busy':'';
+    if(why){ const t=performance.now(), r=bc.apply(this,arguments), s=B.count('cliff',why==='main'?'main':'fallback',performance.now()-t); s.why=why==='main'?undefined:why; return r; }
+    const t0=performance.now(), S=this, N=GE_N, n2=N*N; B.def('bgCliff'); this.hSig=this.landSig();   /* the land this map is for: the step does not ask again */
+    const job=Workers.run('bgCliff',{N,HW,S:this.R.terrain.size,thr:P.cliffSlope??1.2},{pri:1.7,tag:'bg.cliff'}), J=this.cliffJob={id:job.id}, m0=performance.now()-t0;
+    job.then(v=>{ if(S.cliffJob!==J) return; S.cliffJob=null; const t1=performance.now();
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,S.tex()); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,N,N,0,gl.RGBA,gl.UNSIGNED_BYTE,v.T);   /* the upload: GPU work, here */
+        S.cliff={cliff:v.cliff,over:v.over,foot:v.foot,ridge:v.ridge,slope:v.slope}; S.stat.cliff={cells:v.nc,overhang:v.no,feet:v.nf,pct:+(100*v.nc/n2).toFixed(2),ms:+job.info.ms.toFixed(1),where:'worker'}; S.nBuild=(S.nBuild||0)+1; B.count('cliff','worker',m0+performance.now()-t1,job.info.ms); },
+      e=>{ if(S.cliffJob!==J) return; S.cliffJob=null; if(e&&e.cancelled==='cancelled') return; const t1=performance.now(); bc.call(S,BgJobs.P()); B.count('cliff','fallback',performance.now()-t1); }); }; }
+/* ================= rocks: the merge with the ground cut ================= */
+if(typeof RockSystem!=='undefined'){ const RS=RockSystem.prototype, build=RS.build, merge=RS.merge; BgJobSystem.prototype.mergeMain=merge;
+  RS.build=function(P){ const B=BgJobs, S=this, holes=typeof Holes!=='undefined'&&Holes.shapes&&Holes.shapes.length>0, strm=typeof WorldStream!=='undefined'&&WorldStream.on;
+    const why=!B.on('jobRockMerge',P)?'main':holes?'holes in the ground clip the rocks on the main thread':strm?'streamed world':this.mergeMainOnce?'the worker failed on this merge':B.busy(P)?'busy':'';
+    if(this.mergeJob){ Workers.cancel(this.mergeJob.id); this.mergeJob=null; B.count('rockMerge','cancelled',0); }   /* the meshes on screen are still the ones in this.st */
+    if(why){ let ms=0, n=0; this.merge=function(){ const t=performance.now(); n++; try{ return merge.apply(this,arguments); } finally{ ms+=performance.now()-t; } };
+      try{ return build.apply(this,arguments); } finally{ delete this.merge; if(n){ this.mergeMainOnce=false; const s=B.count('rockMerge',why==='main'?'main':'fallback',ms); s.why=why==='main'?undefined:why; } } }
+    /* the build as it is, but the two merges are only noted; the old meshes are drawn until the new ones land */
+    const calls=[], st0=this.st, gm=this.gpuMesh; this.st=null; this.merge=function(recs){ calls.push(recs); return null; };
+    try{ build.apply(this,arguments); } finally{ delete this.merge; }
+    const st=this.st; if(!st){ this.st=st0; return; }   /* nothing was built (the shapes are still on their way): as it was */
+    const keep=st0?{cast:st0.cast,noCast:st0.noCast}:null, groups=calls.filter(g=>g.length);
+    if(!groups.length){ if(keep){ this.free(keep.cast); this.free(keep.noCast); } return; }
+    const t0=performance.now(); if(keep){ st.cast=keep.cast; st.noCast=keep.noCast; this.gpuMesh=gm; }
+    B.def('bgRockMerge'); const job=Workers.run('bgRockMerge',B.rockData(this,groups,P),{pri:1.9,tag:'bg.rocks'}), J=this.mergeJob={id:job.id}, m0=performance.now()-t0;
+    job.then(res=>{ if(S.mergeJob!==J) return; S.mergeJob=null; if(S.st!==st) return; const t1=performance.now(), out=[null,null]; let gi=0, cin=0, cout=0;
+        calls.forEach((g,ci)=>{ if(!g.length) return; const q=res[gi++]; cin+=q.cin; cout+=q.cout; if(q.idx.length){ const m=S.mesh(q.pos,q.nor,q.col,q.idx); m.arr=q; out[ci]=m; } });   /* the upload: GPU work, here */
+        if(keep){ S.free(keep.cast); S.free(keep.noCast); } st.cast=out[0]; st.noCast=out[1];
+        { const ms=[st.cast,st.noCast].filter(Boolean), nv=ms.reduce((a,m)=>a+m.arr.pos.length/3,0), ni=ms.reduce((a,m)=>a+m.arr.idx.length,0), A={pos:new Float32Array(nv*3),nor:new Float32Array(nv*3),col:new Float32Array(nv*4),idx:new Uint32Array(ni),ver:(S.gpuMesh?S.gpuMesh.ver:0)+1}; let v0=0, i0=0;
+          for(const m of ms){ A.pos.set(m.arr.pos,v0*3); A.nor.set(m.arr.nor,v0*3); A.col.set(m.arr.col,v0*4); for(let i=0;i<m.arr.idx.length;i++) A.idx[i0+i]=m.arr.idx[i]+v0; v0+=m.arr.pos.length/3; i0+=m.arr.idx.length; m.arr=null; } S.gpuMesh=A; }
+        if(S.stat){ S.stat.tris=cout; S.stat.cut=cin-cout; S.stat.cutPct=cin?Math.round(100*(cin-cout)/cin):0; S.stat.mergeWhere='worker'; } S.G.shDirty=true; B.count('rockMerge','worker',m0+performance.now()-t1,job.info.ms); },
+      e=>{ if(S.mergeJob!==J) return; S.mergeJob=null; if(e&&e.cancelled==='cancelled') return; S.mergeMainOnce=true; S.sig=''; }); }; }   /* the worker failed: the rocks are built again, merged here */
+/* ================= nav: local rebuilds of big boxes ================= */
+if(typeof NavSystem!=='undefined'){ const NP=NavSystem.prototype, update=NP.update, rebuildBox=NP.rebuildBox; BgJobSystem.prototype.navBoxMain=rebuildBox;
+  NP.update=function(dt,P){ const B=BgJobs, strm=typeof WorldStream!=='undefined'&&WorldStream.on;
+    if(this.queue&&this.queue.length&&this.g&&!this.navJob&&this.signature(P)===this.sig&&B.on('jobNavLocal',P)&&!strm){ const min=P.jobNavLocalMin??4096, g=this.g, cs=g.cs, rest=[], S=this;
+      for(const b of this.queue){ const cells=Math.min(g.n,Math.ceil((b[2]-b[0])/cs)+3)*Math.min(g.n,Math.ceil((b[3]-b[1])/cs)+3); if(cells<min||B.busy(P)){ rest.push(b); continue; }
+        const t0=performance.now(), d=B.navData(this,P,b); B.def('bgNavBox'); const job=Workers.run('bgNavBox',d,{pri:1.3,tag:'bg.nav'}), m0=performance.now()-t0, sig=this.sig;
+        job.then(r=>{ if(S.g!==g||S.sig!==sig||S.navJob){ S.queue.push(b); return; }   /* the grid was rebuilt meanwhile: the box is done again from the new one */ const t1=performance.now(), n=g.n, w=d.i1-d.i0+1; if(S.dynClear) S.dynClear();
+            for(let j=0;j<r.gh;j++) g.gnd.set(r.gnd.subarray(j*r.gw,(j+1)*r.gw),(r.b0+j)*n+r.a0);
+            for(let j=d.j0;j<=d.j1;j++){ const o=(j-d.j0)*w, c=j*n+d.i0; g.type.set(r.type.subarray(o,o+w),c); g.cost.set(r.cost.subarray(o,o+w),c); g.hgt.set(r.hgt.subarray(o,o+w),c); }
+            const tO=performance.now(); S.obstacles(BgJobs.P(),d.i0,d.j0,d.i1,d.j1); S.stat.obstacleMs=+(performance.now()-tO).toFixed(1); S.nLocal++; S.stat.localMs=+job.info.ms.toFixed(2); S.counts(); S.dbg.dirty=true; B.count('navLocal','worker',m0+performance.now()-t1,job.info.ms); },
+          e=>{ S.queue.push(b); B.count('navLocal','fallback',0); }); }
+      this.queue.length=0; for(const b of rest) this.queue.push(b); }
+    const q=this.queue?this.queue.length:0, t=performance.now(), r=update.apply(this,arguments); if(q&&this.queue.length<q&&!this.navJob) B.count('navLocal',B.on('jobNavLocal',P)?'fallback':'main',performance.now()-t).why=B.on('jobNavLocal',P)?'boxes under the cell count cost less than sending them':undefined; return r; }; }
+/* ================= light probes: the light bake ================= */
+if(typeof LightProbeSystem!=='undefined'){ const LP=LightProbeSystem.prototype, lit=LP.lighting, geo=LP.geometry; BgJobSystem.prototype.probeLightMain=lit;
+  LP.geometry=function(){ const r=geo.apply(this,arguments); if(typeof BgJobs!=='undefined') BgJobs.plDirty=true; return r; };   /* the shape is being baked or just landed: the threads' copy is stale */
+  LP.lighting=function(budget,P){ const J=this.ljob, B=BgJobs, S=this; if(!J) return lit.apply(this,arguments);
+    if(J.w===undefined){ J.w=false; if(J.ph===0&&B.on('jobProbeLight',P)&&typeof WorldCache!=='undefined'&&!B.busy(P)){ const t0=performance.now(); lit.call(this,-1,P);   /* the land's colour (a GPU read-back) and the highest point: here */ const tA=performance.now()-t0;
+          if(this.ljob===J&&J.ph===1&&J.q===0){ const job=B.probeLightSend(this,J,2.5); J.w='sent'; J.mm=performance.now()-t0-tA; (B.st.probeLight||B.count('probeLight','main',0)).gpuMs=((B.st.probeLight.gpuMs)||0)+tA; if(B.st.probeLight.main&&!B.st.probeLight.mainMs) B.st.probeLight.main=0;
+            job.then(v=>{ if(S.ljob!==J||J.w!=='sent') return; const t1=performance.now(); S.sh.set(v.sh); S.rad.set(v.rad); S.out.set(v.out); S.upload(); S.lit=J.X; S.ljob=null; S.ready=true;
+                S.stat={...S.stat,light:S.stat.light+1,lightMs:Math.round(job.info.ms),lightFrames:J.frames,lightWall:Math.round(performance.now()-J.t0),albedo:S.albSrc,lightWhere:'worker thread'}; B.count('probeLight','worker',J.mm+performance.now()-t1,job.info.ms); },
+              e=>{ if(S.ljob!==J||J.w!=='sent') return; J.w=false; J.ph=1; J.q=0; if(!(e&&e.cancelled==='cancelled')) B.count('probeLight','fallback',0); }); return false; } }
+      else B.count('probeLight',B.on('jobProbeLight',P)?'fallback':'main',0); }
+    if(J.w==='sent'){ J.frames++; return false; }
+    const t1=performance.now(), r=lit.apply(this,arguments); (B.st.probeLight||B.count('probeLight','main',0)).mainMs+=performance.now()-t1; if(r) this.stat.lightWhere='main thread'; return r; }; }
+/* ================= the lamps' light map ================= */
+if(typeof LightBaker!=='undefined'){ const LM=LightBaker.prototype, bake=LM.bake; BgJobSystem.prototype.lightMapMain=bake;
+  LM.bake=function(P,L,e,size,why){ const B=BgJobs, S=this, strm=typeof WorldStream!=='undefined'&&WorldStream.on;
+    if(!B.on('jobLightMap',P)||strm||typeof Clusters==='undefined'||B.busy(P)){ if(this.lmJob){ Workers.cancel(this.lmJob.id); this.lmJob=null; } const t=performance.now(), r=bake.apply(this,arguments); B.count('lightMap',B.on('jobLightMap',P)?'fallback':'main',performance.now()-t); return r; }
+    const t0=performance.now(), ts=size/256, cx=Math.round(e[0]/ts)*ts, cz=Math.round(e[2]/ts)*ts, rq=this.sig+'|'+cx+'|'+cz+'|'+size+'|'+(this.hDirty?1:0);
+    if(this.lmJob){ if(this.lmJob.rq!==rq){ this.lmAgain=true; this.sig=''; } return; }   /* one bake at a time: a different request (lamps, camera, land) is baked when this one lands */
+    const moved=!this.win||this.win.cx!==cx||this.win.cz!==cz||this.win.size!==size, W=moved?{cx,cz,size,x0:cx-size/2,z0:cz-size/2}:this.win;
+    if(moved||this.hDirty||!this.H){ this.H=null; this.heights(W); this.hDirty=false; this.hSig=this.heightSig(); }   /* the window's heights: a new array, the one in use stays with the map on screen until the new map lands */
+    B.def('bgLightMap'); const H=this.H, win=this.win; this.win=W; const d=B.lightMapData(this,L,P); this.win=win; const job=Workers.run('bgLightMap',d,{pri:1.2,tag:'bg.lightmap'}), J=this.lmJob={id:job.id,rq}, m0=performance.now()-t0;
+    job.then(v=>{ if(S.lmJob!==J) return; S.lmJob=null; const t1=performance.now(); S.win=W; S.H=H; S.out=v.O; S.n=v.nL;
+        gl.bindTexture(gl.TEXTURE_2D,Clusters.texture()); gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,256,256,gl.RGBA,gl.FLOAT,v.O,0); gl.bindTexture(gl.TEXTURE_2D,null);   /* the upload: GPU work, here */
+        const St=S.stat; St.bakes++; St.ms=+job.info.ms.toFixed(2); (St.by||(St.by={}))[why]=(St.by[why]||0)+1; St.lights=v.nL; St.texels=v.tex; St.why=why; St.where='worker'; if(S.lmAgain){ S.lmAgain=false; S.sig=''; } B.count('lightMap','worker',m0+performance.now()-t1,job.info.ms); },
+      er=>{ if(S.lmJob!==J) return; S.lmJob=null; S.sig=''; S.lmAgain=false; if(!(er&&er.cancelled==='cancelled')) B.count('lightMap','fallback',0); }); }; }
+/* ================= assets: packed models and packed data ================= */
+if(typeof AssetSystem!=='undefined'){ const AS=AssetSystem.prototype, fk=AS.fetchKind; BgJobSystem.prototype.assetMain=fk;
+  AS.fetchKind=async function(kind,src,I,opts){ let B=null; try{ B=BgJobs.R?BgJobs:null; }catch(e){}   /* before the engine's systems are made (the effect library loads through here too): as before */
+    if(!B||(kind!=='packed'&&kind!=='inflate')||!B.on('jobAssets')||typeof DecompressionStream==='undefined'||B.busy()){ const t=performance.now(), r=await fk.apply(this,arguments); if(B&&(kind==='packed'||kind==='inflate')) B.count('assets',B.on('jobAssets')?'fallback':'main',0).wall=(B.st.assets.wall||0)+performance.now()-t; return r; }
+    const t0=performance.now(); B.def('bgAsset'); const job=Workers.run('bgAsset',kind==='inflate'?{op:'inflate',b64:src,format:opts&&opts.format}:{op:'packed',url:new URL(src,location.href).href},{pri:1.1,tag:'bg.asset'}), m0=performance.now()-t0;
+    try{ const v=await job; I.bytes=v.buf.byteLength; if(v.chars){ I.size=v.chars; I.got=v.chars; } B.count('assets','worker',m0,job.info.ms); return kind==='inflate'?new Uint8Array(v.buf):v.buf; }
+    catch(e){ const r=await fk.apply(this,arguments); B.count('assets','fallback',0).why='worker failed: '+(e&&e.message); return r; } }; }
+GameEngine.schema['Background jobs']=Object.assign({}, ...Object.keys(GE_BG_SET).map(k=>({[k]:{v:GE_JOB_WHERE[0],options:GE_JOB_WHERE,label:GE_BG_SET[k][1]}})), {
+  jobNavLocalMin:[4096,0,65536,256,'Nav grid, local rebuild: cells in a box before it goes to a worker (smaller boxes cost less than sending them)'],
+  jobFirstWorld:{v:GE_BG_FIRST[2],options:[GE_BG_FIRST[2],GE_BG_FIRST[0],GE_BG_FIRST[1]],label:'First world of a session, and the threads working through the first frames'},
+  jobLoadAhead:[48,0,128,1,'Jobs posted ahead to each thread while the first frames are built, when the first world is a placeholder (0 = as before: one behind the running job)'],
+  _note:'Generation and loading on the worker pool: each job runs in a thread, shows a placeholder (or the old result) until it lands, and falls back to the main thread without workers. Main thread (as before) runs each exactly as before v187. GPU work (uploads, shader bakes, mip chains) stays on the main thread. Commands: bgjobs, bgcheck.' });
 
 /* =====================================================================
    Predator Engine · main (engine/main.js): the one place systems are made and wired. Last file of the build.
@@ -17476,6 +17889,7 @@ const Access=Predator.make(AccessSystem);   /* accessibility: text size */
 const Lens=Predator.make(CameraLens);        /* the walking camera and the lens presets */
 const SeaSprayFx=Predator.make(SeaSpray);   /* spray, splashes, marine snow and dive bubbles */
 const HeavyJobs=Predator.make(HeavyJobSystem); /* v186: nav, probes, horizon, rocks, trees, cache writes and chunk builds on the worker pool (core/pe_heavy_jobs.js) */
+if(Workers.early) Workers.early(); const BgJobs=Predator.make(BgJobSystem); /* v187: ground layers, plants, bark, relief, detail, cliff map, rock merge, local nav, probe light, light map, packed assets and the first world on the worker pool (core/pe_bg_jobs.js) */
 /* systems spread over several files: each file adds its part (Predator.part); the fields only that system writes live in it, the rest stay on the engine object */
 const WaterSys=Predator.make(Predator.partClass('water','water'));        /* lakes, rivers, falls, the under-water view, the sea probe */
 const TerrainSys=Predator.make(Predator.partClass('terrain','terrain'));  /* heights each frame, editing, relief, the baked ground */

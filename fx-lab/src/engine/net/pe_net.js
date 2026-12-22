@@ -18,8 +18,8 @@
      transports   Loopback: the worker echoes you back to yourself as a second player (with the latency, jitter and loss settings), to test with one page.
                   Tab to tab: BroadcastChannel; two tabs or windows of the same page in the same browser see each other. A tab in the background is not
                   drawn by the browser, so its player stands still for the others until it is shown again.
-                  WebSocket: `net url ws://host:port/path` then host or join; it needs a relay that passes each binary message to the room's other clients.
-                  Written, not yet run against a server.
+                  WebSocket: `net url ws://host:port/path` then host or join; it needs a relay that passes each binary message to the room's other clients:
+                  tools/net_relay.cjs (NODE_PATH=/opt/npm-tools/node_modules node tools/net_relay.cjs [port]). Run against it in v187.
    Commands: net host [room] · net join [room] · net leave · net stats · net url <address> · net room <name>      GE.net('host'), GE.net('stats')
    Report line: ping, jitter, loss, bytes a second, snapshots a second. Loopback also measures how far the echoed player is from where you were at that moment.
    Cost when on: a few small messages a tick to the worker, one draw call per remote player per pass. WebGL engine only (the WebGPU engine does not draw them yet).
