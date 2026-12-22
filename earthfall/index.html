@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Earthfall</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #000; color: #eee; font-family: system-ui, sans-serif; overflow: hidden; }
+    canvas { display: block; width: 100vw; height: 100vh; }
+    #ui {
+      position: absolute; top: 16px; left: 16px; background: rgba(0,0,0,0.65); padding: 12px 16px; border-radius: 8px;
+      backdrop-filter: blur(4px); font-size: 14px; pointer-events: none;
+    }
+    #ui h1 { font-size: 18px; margin-bottom: 4px; color: #4fc3f7; }
+    #ui p { opacity: 0.8; font-size: 12px; }
+    .controls {
+      position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
+      display: flex; gap: 8px; pointer-events: auto;
+    }
+    button {
+      background: #0d1b2a; color: #fff; border: 1px solid #4fc3f7; padding: 8px 16px;
+      border-radius: 6px; cursor: pointer; font-size: 13px;
+    }
+    button:hover { background: #4fc3f7; color: #000; }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div id="ui">
+    <h1>Earthfall</h1>
+    <p>Incoming meteor • Atmospheric entry • Surface impact • Shockwave</p>
+  </div>
+  <div class="controls">
+    <button id="pause">Pause</button>
+    <button id="reset">Reset</button>
+    <button id="intensity">Intensity: Normal</button>
+  </div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W, H, paused = false, intensity = 1, t = 0;
+let phase = 'incoming';
+let impactX = 0, impactY = 0;
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+  impactX = W * 0.55;
+  impactY = H * 0.62;
+}
+window.addEventListener('resize', resize);
+resize();
+
+const meteors = [];
+const debris = [];
+const shock = [];
+const stars = Array.from({length: 180}, () => ({
+  x: Math.random(),
+  y: Math.random(),
+  s: Math.random() * 1.5 + 0.3,
+  tw: Math.random() * Math.PI * 2
+}));
+
+function spawnMeteor() {
+  if (phase !== 'incoming' || meteors.length > 0) return;
+  meteors.push({
+    x: W * 0.1,
+    y: H * 0.15,
+    vx: 3.2 * intensity,
+    vy: 1.8 * intensity,
+    size: 14 + intensity * 4,
+    trail: []
+  });
+}
+
+function update() {
+  if (paused) return;
+  t += 0.016;
+
+  if (phase === 'incoming') {
+    spawnMeteor();
+    for (const m of meteors) {
+      m.x += m.vx;
+      m.y += m.vy;
+      m.trail.push({x: m.x, y: m.y, life: 1});
+      if (m.trail.length > 30) m.trail.shift();
+      m.trail.forEach(p => p.life -= 0.03);
+
+      if (m.y > H * 0.35) phase = 'entry';
+
+      if (m.y > impactY - 20) {
+        phase = 'impact';
+        for (let i = 0; i < 40 * intensity; i++) {
+          const a = Math.random() * Math.PI * 2;
+          const s = 2 + Math.random() * 6;
+          debris.push({
+            x: impactX,
+            y: impactY,
+            vx: Math.cos(a) * s,
+            vy: Math.sin(a) * s - 1,
+            life: 1,
+            size: 2 + Math.random() * 4
+          });
+        }
+        shock.push({x: impactX, y: impactY, r: 0, life: 1});
+        meteors.length = 0;
+        setTimeout(() => { phase = 'aftermath'; }, 1200);
+      }
+    }
+  }
+
+  for (let i = debris.length - 1; i >= 0; i--) {
+    const d = debris[i];
+    d.x += d.vx;
+    d.y += d.vy;
+    d.vy += 0.12;
+    d.life -= 0.008;
+    if (d.life <= 0 || d.y > H) debris.splice(i, 1);
+  }
+
+  for (let i = shock.length - 1; i >= 0; i--) {
+    const s = shock[i];
+    s.r += 4 * intensity;
+    s.life -= 0.012;
+    if (s.life <= 0) shock.splice(i, 1);
+  }
+
+  if (phase === 'aftermath' && Math.random() < 0.3 * intensity) {
+    debris.push({
+      x: impactX + (Math.random()-0.5)*40,
+      y: impactY - 10,
+      vx: (Math.random()-0.5)*2,
+      vy: -1 - Math.random()*2,
+      life: 0.8,
+      size: 1.5 + Math.random()*2
+    });
+  }
+}
+
+function draw() {
+  ctx.fillStyle = '#02040a';
+  ctx.fillRect(0, 0, W, H);
+
+  for (const s of stars) {
+    const tw = 0.6 + 0.4 * Math.sin(t * 2 + s.tw);
+    ctx.fillStyle = `rgba(255,255,255,${tw})`;
+    ctx.fillRect(s.x * W, s.y * H, s.s, s.s);
+  }
+
+  const earthY = H * 0.78;
+  const earthR = W * 0.9;
+  const earth = ctx.createRadialGradient(W*0.5, earthY, 0, W*0.5, earthY, earthR);
+  earth.addColorStop(0, '#1a3a5a');
+  earth.addColorStop(0.4, '#0d2a40');
+  earth.addColorStop(0.7, '#081820');
+  earth.addColorStop(1, '#020408');
+  ctx.fillStyle = earth;
+  ctx.beginPath();
+  ctx.arc(W*0.5, earthY, earthR, 0, Math.PI*2);
+  ctx.fill();
+
+  const atm = ctx.createRadialGradient(W*0.5, earthY, earthR*0.85, W*0.5, earthY, earthR*1.05);
+  atm.addColorStop(0, 'rgba(100,180,255,0.25)');
+  atm.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = atm;
+  ctx.beginPath();
+  ctx.arc(W*0.5, earthY, earthR*1.05, 0, Math.PI*2);
+  ctx.fill();
+
+  for (const m of meteors) {
+    for (let i = 0; i < m.trail.length; i++) {
+      const p = m.trail[i];
+      const a = p.life * 0.6;
+      ctx.fillStyle = `rgba(255,${140 + i*3},${40}, ${a})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, m.size * 0.4 * p.life, 0, Math.PI*2);
+      ctx.fill();
+    }
+    const g = ctx.createRadialGradient(m.x, m.y, 0, m.x, m.y, m.size);
+    g.addColorStop(0, '#fff');
+    g.addColorStop(0.3, '#ffaa44');
+    g.addColorStop(0.6, '#ff4400');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(m.x, m.y, m.size, 0, Math.PI*2);
+    ctx.fill();
+  }
+
+  if (phase === 'impact') {
+    const flash = ctx.createRadialGradient(impactX, impactY, 0, impactX, impactY, 120);
+    flash.addColorStop(0, 'rgba(255,255,200,0.9)');
+    flash.addColorStop(0.4, 'rgba(255,120,40,0.6)');
+    flash.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = flash;
+    ctx.beginPath();
+    ctx.arc(impactX, impactY, 120, 0, Math.PI*2);
+    ctx.fill();
+  }
+
+  for (const s of shock) {
+    ctx.strokeStyle = `rgba(255,180,80,${s.life * 0.7})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.r, 0, Math.PI*2);
+    ctx.stroke();
+  }
+
+  for (const d of debris) {
+    ctx.fillStyle = `rgba(255,${80 + d.life*100},${30}, ${d.life})`;
+    ctx.beginPath();
+    ctx.arc(d.x, d.y, d.size, 0, Math.PI*2);
+    ctx.fill();
+  }
+}
+
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+loop();
+
+document.getElementById('pause').onclick = () => {
+  paused = !paused;
+  document.getElementById('pause').textContent = paused ? 'Resume' : 'Pause';
+};
+document.getElementById('reset').onclick = () => {
+  meteors.length = 0;
+  debris.length = 0;
+  shock.length = 0;
+  phase = 'incoming';
+  t = 0;
+};
+let intLevel = 1;
+document.getElementById('intensity').onclick = () => {
+  intLevel = intLevel % 3 + 1;
+  intensity = intLevel;
+  const labels = ['Low', 'Normal', 'High'];
+  document.getElementById('intensity').textContent = 'Intensity: ' + labels[intLevel-1];
+};
+</script>
+</body>
+</html>
