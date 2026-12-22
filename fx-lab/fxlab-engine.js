@@ -1248,6 +1248,8 @@ const GE_SET_PLANET = { planet: { v: true, label: 'The world is a planet (pinch 
 /* the "Player & physics" group of the panel */
 const GE_SET_PLAYER_PHYSICS = { gravity: [18, 1, 40, .5, 'Gravity (m/s\u00b2)'], shotSpeed: [34, 5, 90, 1, 'Shot speed (m/s)'], shotSize: [.45, .15, 2.5, .05, 'Shot radius (m)'], shotBounce: [.55, 0, .95, .01, 'Shot bounce'],
   prints: { v: true, label: 'Footprints in soft ground (deep in wet sand, mud and snow; faint on dirt and grass; none on rock, roads and ice)' }, printDepth: { v: 1, min: .2, max: 3, step: .05, label: 'Footprints: depth (\u00d7)', when: P => P.prints !== false },
+  printSize: { v: 1.5, min: .5, max: 3, step: .05, label: 'Footprints: size (\u00d7; 1 = the old 29 cm boot)', when: P => P.prints !== false },
+  printShow: { v: 2, min: .5, max: 4, step: .1, label: 'Footprints: contrast (\u00d7; 1 = the old look)', when: P => P.prints !== false },
   printSettle: { v: true, label: 'Footprints settle (dry sand slumps, mud oozes, water seeps into deep prints)', when: P => P.prints !== false }, printRes: { v: GE_PRINT_RES[1], options: GE_PRINT_RES, label: 'Footprints: detail (map size and how far round the player)', when: P => P.prints !== false, keep: true },
   floaters: { v: true, label: 'Floating objects (3 giant, the rest small)' }, playHud: { v: true, label: 'Show buckets and physics in the read-out', keep: true } };
 
@@ -25473,7 +25475,7 @@ const GE_PRINT_RELAX = `out vec4 o; uniform sampler2D uPrev; uniform vec4 uRx;  
    layer (m), most march steps, fade distance (m) | uPrM = 32 x 32 bits: cells that hold a print (one cell either side), so bare ground skips all of it */
 const GE_PRINT_FS = `
 #ifdef GE_PRINTS
-uniform sampler2D uPr; uniform vec4 uPrO,uPrH; uniform uvec4 uPrM[8]; uniform float uPrU; float prK=0.;   /* uPrU 1: the unified stamp map (b = wetness, below 0 scorch) */
+uniform sampler2D uPr; uniform vec4 uPrO,uPrH; uniform uvec4 uPrM[8]; uniform float uPrU,uPrS; float prK=0.;   /* uPrU 1: the unified stamp map (b = wetness, below 0 scorch) */
 float prH(vec2 xz){ return textureLod(uPr,(xz-uPrO.xy)/uPrO.z+.5,0.).r*prK; }
 bool prOcc(vec2 xz){ vec2 q=((xz-uPrO.xy)/uPrO.z+.5)*32.; if(q.x<0.||q.y<0.||q.x>=32.||q.y>=32.) return false; ivec2 c=ivec2(q); uint w=uPrM[c.y>>2][c.y&3]; return ((w>>uint(c.x))&1u)!=0u; }
 #endif
@@ -25493,10 +25495,10 @@ if(dist<uPrH.w&&prOcc(vP.xz)){ vec2 pq=(vP.xz-uPrO.xy)/uPrO.z; prK=(1.-smoothste
     vec2 hx=vP.xz+V.xz*th, hu=(hx-uPrO.xy)/uPrO.z+.5; float tu=uPrO.w/uPrO.z; vec4 dv=textureLod(uPr,hu,0.); dv.r*=prK;
     vec2 dH=vec2(textureLod(uPr,hu+vec2(tu,0.),0.).r-textureLod(uPr,hu-vec2(tu,0.),0.).r,textureLod(uPr,hu+vec2(0.,tu),0.).r-textureLod(uPr,hu-vec2(0.,tu),0.).r)*prK/(2.*uPrO.w);
     float dc=(textureLod(uPr,hu+vec2(2.*tu,0.),0.).r+textureLod(uPr,hu-vec2(2.*tu,0.),0.).r+textureLod(uPr,hu+vec2(0.,2.*tu),0.).r+textureLod(uPr,hu-vec2(0.,2.*tu),0.).r)*.25*prK;
-    n=normalize(n/max(n.y,.25)-vec3(dH.x,0.,dH.y));
+    n=normalize(n/max(n.y,.25)-vec3(dH.x,0.,dH.y)*(.5+.5*uPrS));
     float lum=dot(col,vec3(.2126,.7152,.0722)), cmx=max(col.r,max(col.g,col.b)), sat=(cmx-min(col.r,min(col.g,col.b)))/max(cmx,1e-4), snw=smoothstep(.22,.45,lum)*(1.-smoothstep(.12,.3,sat));
     float comp=clamp(dv.g,0.,1.)*prK, dp=smoothstep(0.,mix(.03,.09,snw),-dv.r);   /* pressed ground: packed (and on a wet shore, squeezed wet); deeper: damper sand, wetter mud, blue snow */
-    col*=mix(vec3(1.),mix(mix(vec3(.84,.8,.76),vec3(.72,.68,.64),wet),vec3(.8,.86,.97),snw),comp)*mix(vec3(1.),mix(vec3(.72,.65,.58),vec3(.6,.8,1.),snw),dp)*clamp(1.+9.*(dv.r-dc),.45,1.);
+    col*=pow(mix(vec3(1.),mix(mix(vec3(.84,.8,.76),vec3(.72,.68,.64),wet),vec3(.8,.86,.97),snw),comp)*mix(vec3(1.),mix(vec3(.72,.65,.58),vec3(.6,.8,1.),snw),dp)*clamp(1.+9.*(dv.r-dc),.45,1.),vec3(uPrS));   /* uPrS (setting printShow): how strongly a print shows, 1 = as before v189 */
     ro=mix(ro,mix(mix(.85,.4,snw),.3,wet),comp);
     if(uPrU>.5){ float sw=clamp(dv.b,0.,1.)*prK*(1.-wet), sc=clamp(-dv.b,0.,1.)*prK; col*=(1.-.42*sw)*mix(vec3(1.),vec3(.2,.18,.17),sc); ro=mix(mix(ro,.12,sw),.95,sc); wet=max(wet,sw); }   /* stamped wetness (droplets, spray) and scorch */
     float wl=-.016+.01*dv.a; prW=smoothstep(.1,.5,dv.a)*smoothstep(0.,.002,wl-dv.r)*prK;
@@ -25704,11 +25706,11 @@ class FootprintSystem extends PESystem {
   }
   /* a boot print beside the line of travel (left and right in turn), turned out a little, its depth from the ground and the pace */
   foot(P, x, z, fx, fz, side, mul) {
-    const s = .29, g = .2 * s * side, px = x + fz * g, pz = z - fx * g, m = this.ground(P, px, pz), id = this.G.ID ? this.G.ID[this.G.cellAt(px, pz)] : 0, Y = this.G.ply;
+    const k = P.printSize ?? 1.5, s = .29 * k, g = .2 * s * side, /* v189: printSize; 1 = the old 29 cm boot */ px = x + fz * g, pz = z - fx * g, m = this.ground(P, px, pz), id = this.G.ID ? this.G.ID[this.G.cellAt(px, pz)] : 0, Y = this.G.ply;
     this.G.events.emit('footstep', { at: [+px.toFixed(2), +this.R.terrain.heightAt(px, pz).toFixed(2), +pz.toFixed(2)], code: id, layer: GE_MATS[id] || 'Auto', ground: m ? m.name : null, speed: Y ? +Math.hypot(Y.vel[0], Y.vel[2]).toFixed(2) : 0 }); /* every stride, on any ground (a print is made or not); sound will pick the footstep by this material code. Strides are found by the footprint system, so this needs footprints on */
     if (!m)
       return;
-    this.push(px, pz, Math.atan2(fx, fz) + side * .07 + (geRnd() - .5) * .06, s, 1, m.depth * (P.printDepth ?? 1) * mul * (.9 + .2 * geRnd()), side, m);
+    this.push(px, pz, Math.atan2(fx, fz) + side * .07 + (geRnd() - .5) * .06, s, 1, m.depth * (P.printDepth ?? 1) * k * mul * (.9 + .2 * geRnd()), side, m);
   }
   /* the player's feet: a print every stride along the ground walked (longer strides when running), both feet on landing from a fall; none while swimming or off the ground */
   feet(P, dt) {
@@ -25855,12 +25857,22 @@ class FootprintSystem extends PESystem {
     }
     gl.bindVertexArray(quadVAO);
   }
+  /* the Report: whether the map can exist here, what is in it, and what the ground under the player does */
+  line() {
+    const P = state.game_engine.fx, S = this.st, Y = this.G.ply;
+    if (P.prints === false || P.onPrints === false)
+      return 'footprints: off';
+    if (!EXT_CBF)
+      return 'footprints: not on this device (no float render targets)';
+    const m = Y && Y.on ? this.ground(P, Y.pos[0], Y.pos[2]) : null;
+    return `footprints: ${S ? `${S.made} made, ${S.n} in the map (${S.N} px over ${S.L} m, ${S.uni ? 'unified' : 'footprints only'})` : 'none yet (made when the player walks)'} · drawn ${this.on ? 'yes' : 'no'} · size ${P.printSize ?? 1.5}, contrast ${P.printShow ?? 2} · ${Y && Y.on ? 'player on ' + (m ? m.name : 'ground that takes no print') + (Y.ms && Y.ms.grounded ? '' : ', in the air') : 'player not in use'}`;
+  }
   /* the terrain's uniforms (nothing while there are no prints) */
   uniforms(P) {
     const S = this.st;
     if (!S || !this.on)
       return {};
-    return { uPr: { tex: S.A.tex }, uPrO: [S.ox, S.oz, S.L, S.tx], uPrH: [S.top, S.bot, GE_PRINT_STEPS[S.ri], S.L * .5 + 16], uPrM: { u4: S.occ }, uPrU: S.uni ? 1 : 0 };
+    return { uPr: { tex: S.A.tex }, uPrO: [S.ox, S.oz, S.L, S.tx], uPrH: [S.top, S.bot, GE_PRINT_STEPS[S.ri], S.L * .5 + 16], uPrM: { u4: S.occ }, uPrU: S.uni ? 1 : 0, uPrS: P.printShow ?? 2 };
   }
 }
 Predator.forward('decals', { prTick: 'tick', prU: 'uniforms', prGround: 'ground', prFree: 'free' }); /* the engine's old method names, usable from load (see Predator.forward) */

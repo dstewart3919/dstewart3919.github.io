@@ -10,11 +10,11 @@ decals: the part of ge_render.js that belongs to this system
 footprints from sand-snow-mud-sandbox: deformation map round the player (prTick, prFeet, prGround, prPush, prRun), terrain shader part GE_PRINT_FS / GE_PRINT_MAIN
 
 
-## `prints_shaders.js` (11 KB)
+## `prints_shaders.js` (12 KB)
 decals: the part of  that belongs to this system
 
 - `if(prK>.002)` 
 
-## `prints_system.js` (15 KB)
+## `prints_system.js` (16 KB)
 decals: the part of  that belongs to this system
 
