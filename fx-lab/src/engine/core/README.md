@@ -77,7 +77,7 @@ core: the part of  that belongs to this system
 - `catch(e)` 
 - `for(const list of ['steps','jobs','passes'])` 
 
-## `pe_workers.js` (19 KB)
+## `pe_workers.js` (20 KB)
 core: the part of  that belongs to this system
 
 - `if(m.share)` 
@@ -89,6 +89,7 @@ core: the part of  that belongs to this system
 - `free()` 
 - `spawn()` — a thread is idle and nothing waits (or the threads are not started yet): a job posted now starts at once
 - `start()` 
+- `early()` — v187: one thread made when the engine's script is read, before the tier is known. A thread only starts once th
 - `define(kind,src)` 
 - `share(name,data)` 
 - `setKindPri(kind,pri)` 
@@ -285,6 +286,7 @@ core: the part of  that belongs to this system
 - `constructor()` 
 - `init(R)` 
 - `on(key,P)` 
+- `busy(P)` — v187: no thread is free. Queue by priority (the default): the job waits its turn in the pool and a placeholder
 - `def(kind)` 
 - `count(job,how,mainMs,workMs)` 
 - `navShare(Nv)` 
@@ -299,6 +301,37 @@ core: the part of  that belongs to this system
 - `hzApply(r,D,J,N)` 
 - `if(typeof NavDynamicSystem!=='undefined')` 
 
-## `main.js` (13 KB)
+## `pe_bg_jobs.js` (65 KB)
+core: the part of  that belongs to this system
+
+- `if(d.kind==='grass')` 
+- `for(let y=0;y<n;y++)` 
+- `for(const recs of d.groups)` 
+- `for(let q=0;q<M*M;q++)` 
+- `for(let q=0;q<M*M;q++)` 
+- `for(let e=0;e<D;e++)` 
+- `for(let p=0;p<NP;p++)` 
+- `for(let i=0,k=0;i<65536;i++,k+=4)` — ---- worker source: the lamps' light map (LightMapSystem.bake's loop over the lamps) ----
+- `for(const l of L)` 
+- `constructor()` 
+- `init(R)` 
+- `holdFrames(G)` 
+- `P()` 
+- `on(key,P)` 
+- `loadThreads(P)` — do the threads work through the first frames (placeholder land, the first frames held until a thread is up, jo
+- `busy(P)` 
+- `def(kind)` — no thread free and the user wants the main thread to do it then (as before v187)
+- `count(job,how,mainMs,workMs)` 
+- `report()` 
+- `line()` 
+- `same(a,b)` 
+- `hookEngine(G)` 
+- `rockData(Rk,groups,P)` 
+- `navData(Nv,P,b)` 
+- `probeLightSend(S,J,pri)` 
+- `lightMapData(LM,L,P)` 
+- `if(d.kind==='grass')` — the main thread's own grass / flower / sea-plant build, as VegetationSystem.vegGrow does it (for bgcheck)
+
+## `main.js` (14 KB)
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 

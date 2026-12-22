@@ -101,6 +101,7 @@ const Access=Predator.make(AccessSystem);   /* accessibility: text size */
 const Lens=Predator.make(CameraLens);        /* the walking camera and the lens presets */
 const SeaSprayFx=Predator.make(SeaSpray);   /* spray, splashes, marine snow and dive bubbles */
 const HeavyJobs=Predator.make(HeavyJobSystem); /* v186: nav, probes, horizon, rocks, trees, cache writes and chunk builds on the worker pool (core/pe_heavy_jobs.js) */
+if(Workers.early) Workers.early(); const BgJobs=Predator.make(BgJobSystem); /* v187: ground layers, plants, bark, relief, detail, cliff map, rock merge, local nav, probe light, light map, packed assets and the first world on the worker pool (core/pe_bg_jobs.js) */
 /* systems spread over several files: each file adds its part (Predator.part); the fields only that system writes live in it, the rest stay on the engine object */
 const WaterSys=Predator.make(Predator.partClass('water','water'));        /* lakes, rivers, falls, the under-water view, the sea probe */
 const TerrainSys=Predator.make(Predator.partClass('terrain','terrain'));  /* heights each frame, editing, relief, the baked ground */

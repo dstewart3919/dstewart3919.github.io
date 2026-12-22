@@ -1,5 +1,5 @@
 /* Parallax Texture Generator material library (github.com/dstewart3919/dstewart3919.github.io/tree/main/parallax-texture-generator) — its worker script, unchanged, run on the main thread by tools/mkptg.py */
-const PTG=(function(self,postMessage){
+const PTG_MAKE=function(self,postMessage){
 "use strict";
 /* =====================================================================
    Material library. Runs inside Web Workers.
@@ -1959,4 +1959,5 @@ self.onmessage = e => {
 };
 
 ;return { GROUPS, META, defaults(id){ const p=META.find(m=>m.id===id), o={}; if(!p) return o; for(const a of p.p||[]) o[a[0]]=a[5]; for(const a of p.sel||[]) o[a[0]]=a[2][0][0]; return o; },
-  gen(id,N,seed){ Y0=0; Y1=N; return run(id,N,this.defaults(id),seed); }, post(h,N,D){ return { occ:occlusion(h,N), nrm:normals(h,N,D) }; } }; })({},function(){});
+  gen(id,N,seed){ Y0=0; Y1=N; return run(id,N,this.defaults(id),seed); }, post(h,N,D){ return { occ:occlusion(h,N), nrm:normals(h,N,D) }; } }; };
+const PTG=PTG_MAKE({},function(){});   /* v187: the library is a named function, so its source can be shipped to a worker thread (ground texture layers: engine/core/pe_bg_jobs.js) */

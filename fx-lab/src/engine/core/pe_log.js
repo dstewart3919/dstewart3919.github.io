@@ -45,7 +45,7 @@ class CrashLog extends PESystem { static key='log'; static needs=['terrain'];
     out.push(`frame ${this.R.core.frameN} · ${r(G.pf&&G.pf.fps)} fps · draw calls ${b.calls} · triangles ${b.tris} · textures ${b.texMB} MB`);
     if(typeof FrameT!=='undefined') out.push(`frame time: ${FrameT.line()}`);   /* what limits the frame rate here (renderer/pe_frametime.js) */
     if(typeof Workers!=='undefined') out.push(Workers.line());
-    if(typeof Workers!=='undefined'&&Workers.line2) out.push(Workers.line2()); if(typeof HeavyJobs!=='undefined') out.push(HeavyJobs.line());   /* v186: jobs by kind; the heavy jobs moved to workers */
+    if(typeof Workers!=='undefined'&&Workers.line2) out.push(Workers.line2()); if(typeof HeavyJobs!=='undefined') out.push(HeavyJobs.line()); if(typeof BgJobs!=='undefined') out.push(BgJobs.line());   /* v186: jobs by kind; the heavy jobs moved to workers */
     if(typeof PropsMap!=='undefined') out.push(PropsMap.line());   /* v181: the props map */
     if(typeof Changed!=='undefined') out.push(Changed.line()); if(typeof SceneGraph!=='undefined') out.push(SceneGraph.line()); if(typeof DrawSort!=='undefined') out.push(DrawSort.line()); if(typeof Pools!=='undefined') out.push(Pools.line());   /* v185: scene management */
     if(typeof EntityMgr!=='undefined') out.push(EntityMgr.line()); if(typeof GameStates!=='undefined') out.push(GameStates.line());   /* the entity register and the game state */

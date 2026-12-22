@@ -37,7 +37,7 @@ const PE_WORKER_BOOT=`const K={}, SH={};
 const walk=(x,t)=>{ if(!x) return; if(ArrayBuffer.isView(x)){ if(x.buffer instanceof ArrayBuffer) t.push(x.buffer); } else if(x instanceof ArrayBuffer) t.push(x); else if(Array.isArray(x)) x.forEach(v=>walk(v,t)); else if(typeof x==='object') for(const k in x) walk(x[k],t); };
 const fin=(id,t0,at,res)=>{ const tr=[]; walk(res,tr); postMessage({id,res,ms:performance.now()-t0,at},[...new Set(tr)]); };
 const bad=(id,err)=>postMessage({id,err:String(err&&err.message||err)});
-onmessage=e=>{ const m=e.data; if(m.def){ try{ K[m.def]=(new Function('return ('+m.src+')'))(); }catch(err){ K[m.def]=()=>{ throw new Error('job '+m.def+' did not compile: '+err.message); }; } return; }
+onmessage=e=>{ const m=e.data; if(m.hello){ postMessage({up:Date.now()}); return; } if(m.def){ try{ K[m.def]=(new Function('return ('+m.src+')'))(); }catch(err){ K[m.def]=()=>{ throw new Error('job '+m.def+' did not compile: '+err.message); }; } return; }
   if(m.share){ if(m.data===null) delete SH[m.share]; else SH[m.share]=m.data; return; }
   const f=K[m.kind]; if(!f){ bad(m.id,'no job kind '+m.kind); return; }
   try{ const t0=performance.now(), at=Date.now(), res=f(m.data,SH); if(res&&typeof res.then==='function') res.then(r=>fin(m.id,t0,at,r),err=>bad(m.id,err)); else fin(m.id,t0,at,res); }
@@ -55,7 +55,7 @@ class WorkerPool extends PESystem { static key='workers'; static needs=['tiers']
     R.commands.on('workers',()=>this.report(),'worker threads: how many, jobs queued / running / done / cancelled, wait and run ms by kind, ticks dropped, heat');
     GE.workers=()=>this.report(); }
   /* how many threads for this tier */
-  size(){ const T=['Extra Low','Low','Medium','High','Extra High','Super'], per=[1,2,2,3,4,4], i=T.indexOf(this.R.tiers&&this.R.tiers.now), cores=(typeof navigator!=='undefined'&&navigator.hardwareConcurrency)||2;
+  size(){ const T=['Extra Low','Low','Medium','High','Extra High','Super'], per=[1,2,2,3,4,4], i=T.indexOf(this.R&&this.R.tiers&&this.R.tiers.now), cores=(typeof navigator!=='undefined'&&navigator.hardwareConcurrency)||2;
     return Math.max(1,Math.min(per[i<0?2:i],cores-1)); }
   ok(){ return typeof Worker!=='undefined'&&!this.broken; }
   /* a thread is idle and nothing waits (or the threads are not started yet): a job posted now starts at once */
@@ -63,7 +63,10 @@ class WorkerPool extends PESystem { static key='workers'; static needs=['tiers']
   spawn(){ if(!this.url) this.url=URL.createObjectURL(new Blob([PE_WORKER_BOOT],{type:'text/javascript'})); const w=new Worker(this.url); w.busy=null; w.load=[]; w.onmessage=e=>this.back(w,e.data);   /* load: the jobs posted to it, the running one first (busy) */
     w.onerror=e=>{ this.broken='worker error: '+(e.message||'?'); const L=w.load; w.load=[]; w.busy=null; for(const j of L) if(j.state==='running') this.end(j,'failed',new Error(this.broken)); };
     for(const [k,src] of this.defs) w.postMessage({def:k,src}); for(const [k,d] of this.shares) w.postMessage({share:k,data:d}); return w; }
-  start(){ if(this.ws.length||!this.ok()) return; try{ for(let i=0;i<this.size();i++) this.ws.push(this.spawn()); }catch(e){ this.broken=String(e&&e.message||e); } }
+  start(){ if(!this.ok()||(this.ws.length&&(this.sized||!this.R))) return; try{ this.sized=!!this.R; for(let i=this.ws.length;i<this.size();i++) this.ws.push(this.spawn()); }catch(e){ this.broken=String(e&&e.message||e); } }   /* v187: tops up the thread made early to the tier's count */
+  /* v187: one thread made when the engine's script is read, before the tier is known. A thread only starts once the main thread is idle for a moment, so a
+     pool made inside the first frame did nothing until that frame (shaders, the first world) was over; made here, it works through that frame */
+  early(){ if(this.ws.length||!this.ok()) return; try{ const w=this.spawn(), t=performance.now(), m=w.onmessage; this.ws.push(w); this.earlyAt=Math.round(t); w.onmessage=e=>{ if(e.data&&e.data.up){ this.upMs=Math.round(performance.now()-t); this.upLag=Math.round(Date.now()-e.data.up); w.onmessage=m; } else m(e); }; w.postMessage({hello:1}); }catch(e){ this.broken=String(e&&e.message||e); } }   /* upMs: until its hello was heard; upLag: how long the hello waited for the main thread */
   define(kind,src){ this.defs.set(kind,src); for(const w of this.ws) w.postMessage({def:kind,src}); }
   /* data every thread keeps (jobs get it as their second argument, by name). The pool keeps data too, for threads started later: hand over a copy nobody else writes. null takes it away */
   share(name,data){ if(data==null){ this.shares.delete(name); for(const w of this.ws) w.postMessage({share:name,data:null}); return; } this.shares.set(name,data); for(const w of this.ws) w.postMessage({share:name,data}); }
@@ -114,7 +117,7 @@ class WorkerPool extends PESystem { static key='workers'; static needs=['tiers']
   /* a worker system on its own fixed rate: input() makes the tick's data, the job runs on a worker, apply(result) takes it when it lands; a tick due while the last runs is dropped */
   tick(def){ const T={hz:20,acc:0,busy:false,runs:0,dropped:0,...def}; this.ticks.push(T); return T; }
   frame(G,P,dt){ /* heat: a running average of the frame time against the frame-rate target; long frames for 4 s halve every tick's rate, 6 s of good frames restore it */
-    const ms=(dt||.016)*1000, target=1000/Math.max(15,P.perfTarget||25); this.ema=this.ema?this.ema+(ms-this.ema)*.05:ms; this.starveMs=P.jobStarveMs??2000; this.ahead=Math.max(0,Math.round(P.jobAhead??1));
+    const ms=(dt||.016)*1000, target=1000/Math.max(15,P.perfTarget||25); this.ema=this.ema?this.ema+(ms-this.ema)*.05:ms; this.starveMs=P.jobStarveMs??2000; this.ahead=Math.max(0,Math.round(P.jobAhead??1),this.boost||0);   /* boost: while the first frames are built (core/pe_bg_jobs.js) */
     if(this.q.length||this.ws.some(w=>w.busy&&w.busy.to)){ this.expire(performance.now()); this.pump(); }
     if(this.ema>target*1.35){ this.heat+=dt; this.cool=0; if(!this.hot&&this.heat>4) this.hot=true; } else if(this.ema<target*1.1){ this.cool+=dt; this.heat=0; if(this.hot&&this.cool>6) this.hot=false; }
     for(const T of this.ticks){ if(T.isOn&&!T.isOn(P)) continue; T.acc+=dt; const step=1/(T.hz*(this.hot?.5:1)); if(T.acc<step) continue; T.acc%=step;
@@ -123,7 +126,7 @@ class WorkerPool extends PESystem { static key='workers'; static needs=['tiers']
   report(){ const r1=v=>Math.round(v*10)/10, kinds={}; for(const [k,s] of this.kinds){ const fin=s.done+s.failed+s.dropped, st=fin;
       kinds[k]={queued:s.queued,running:s.running,done:s.done,failed:s.failed||undefined,cancelled:s.cancelled,dropped:s.dropped,expired:s.expired||undefined,waitMsAvg:st?r1(s.waitMs/st):0,waitMsMax:r1(s.waitMax),runMsAvg:fin?r1(s.runMs/fin):0,runMsMax:r1(s.runMax),runMsTotal:Math.round(s.runMs)}; }
     const run=this.ws.reduce((a,w)=>a+w.load.length,0);
-    return {threads:this.ws.length,planned:this.size(),cores:(typeof navigator!=='undefined'&&navigator.hardwareConcurrency)||null,jobsDone:this.done,failed:this.failed,queued:this.q.length,busy:this.ws.filter(w=>w.busy).length,running:run,
+    return {threads:this.ws.length,early:this.earlyAt!=null?{madeAtMs:this.earlyAt,helloHeardAfterMs:this.upMs,helloWaitedForMainMs:this.upLag}:undefined,planned:this.size(),cores:(typeof navigator!=='undefined'&&navigator.hardwareConcurrency)||null,jobsDone:this.done,failed:this.failed,queued:this.q.length,busy:this.ws.filter(w=>w.busy).length,running:run,
       cancelled:this.cancelled,dropped:this.dropped,expired:this.expired,aged:this.aged,threadsReplaced:this.killed,starveMs:this.starveMs,ahead:this.ahead,shared:[...this.shares.keys()],kinds,
       msInWorkers:Math.round(this.ms),hot:this.hot,ticks:this.ticks.map(T=>({name:T.name,hz:T.hz,runs:T.runs,dropped:T.dropped,err:T.err})),broken:this.broken||undefined}; }
   line(){ const r=this.report(); return `workers: ${r.threads} running (tier wants ${r.planned}, ${r.cores||'?'} cores) · jobs ${r.jobsDone} done${r.failed?', '+r.failed+' failed':''}, ${r.queued} queued, ${r.running} running, ${r.cancelled} cancelled, ${r.dropped} dropped mid-flight${r.expired?', '+r.expired+' past their deadline':''}${r.aged?', '+r.aged+' aged past newer jobs':''} · ${r.msInWorkers} ms of work off the main thread · heat ${r.hot?'HOT (ticks at half rate)':'ok'}${r.ticks.length?' · ticks '+r.ticks.map(t=>`${t.name} ${t.runs} run, ${t.dropped} dropped`).join(', '):''}${r.broken?' · '+r.broken:''}`; }

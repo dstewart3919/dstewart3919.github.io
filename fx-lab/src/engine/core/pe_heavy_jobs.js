@@ -25,6 +25,7 @@
    Commands: jobs (report), jobcheck [nav|path|probes|horizon|rocks|trees|all] (runs the worker and the main-thread code on the same input and compares the
    arrays; a promise). GE.jobs(), GE.jobCheck(what). Report line: HeavyJobs.line().
    ===================================================================== */
+const GE_JOB_BUSY=['Queue by priority (placeholders until ready)','Main thread when busy (as before)'];
 const GE_JOB_WHERE=['Worker thread','Main thread (as before)'], GE_JOB_STREAM=['Priority queue (nearest first, cancelled on leave)','As before (two at a time on an idle thread)'];
 function geJobP(){ return typeof state!=='undefined'&&state.game_engine&&state.game_engine.fx||{}; }
 /* ---- worker source: nav grid, the ground loop of NavSystem.rebuildBox over the whole map ---- */
@@ -121,6 +122,9 @@ class HeavyJobSystem extends PESystem { static key='heavyJobs'; static needs=['w
     if(typeof GE!=='undefined'){ GE.jobs=()=>this.report(); GE.jobCheck=a=>this.check(a||'all'); } }
   /* is this job set to the worker, and is there a pool? */
   on(key,P){ return (P||geJobP())[key]!==GE_JOB_WHERE[1]&&typeof Workers!=='undefined'&&Workers.ok(); }
+  /* v187: no thread is free. Queue by priority (the default): the job waits its turn in the pool and a placeholder (or the old result) shows meanwhile, so this says no.
+     Main thread when busy (as before v187): the caller does the work itself, so this says yes */
+  busy(P){ return (P||geJobP()).jobWhenBusy===GE_JOB_BUSY[1]&&!Workers.free(); }
   /* a job kind is shipped the first time it is used */
   def(kind){ if(this.defd.has(kind)) return; this.defd.add(kind); const src={navBuild:()=>GE_JOB_NAV_BUILD.toString(),navPath:()=>GE_JOB_NAV_PATH.toString(),probeShape:()=>GE_JOB_PROBE_SHAPE.toString(),hzBake:()=>GE_JOB_HZ_BAKE.toString(),wcPut:()=>GE_JOB_WC_PUT.toString(),
       rockShape:()=>'(()=>{ const RockGen=('+ROCKGEN_MAKE.toString()+')(); return d=>d.list?d.list.map(a=>RockGen.generateRock(a)):RockGen.generateRock(d); })()',
@@ -210,7 +214,7 @@ if(typeof NavSystem!=='undefined'){ const NP=NavSystem.prototype, syncPath=NP.pa
   NP.buildAll=function(P){ const n=Math.round(+P.navRes||256), H=this.R.terrain.heights, strm=typeof WorldStream!=='undefined'&&WorldStream.on;
     if(this.navJob){ Workers.cancel(this.navJob.id); this.navJob=null; HeavyJobs.count('navBuild','cancelled',0); }
     if(!HeavyJobs.on('jobNavBuild',P)||!H||(n!==GE_N&&strm)){ const t=performance.now(); buildAll.call(this,P); HeavyJobs.count('navBuild',HeavyJobs.on('jobNavBuild',P)?'fallback':'main',performance.now()-t); return; }
-    if(!Workers.free()){ const t=performance.now(); buildAll.call(this,P); HeavyJobs.count('navBuild','fallback',performance.now()-t); return; }
+    if(HeavyJobs.busy(P)){ const t=performance.now(); buildAll.call(this,P); HeavyJobs.count('navBuild','fallback',performance.now()-t); return; }
     const t0=performance.now(), G=this.G, S=this.R.terrain.size, tile=new Float64Array(256); for(let b=0;b<16;b++) this.bandSums(b,tile); this.queue.length=0; HeavyJobs.def('navBuild');
     const job=Workers.run('navBuild',{n,N:GE_N,S,HW:H,ID:G.ID,WD:G.WD,OC:G.OC,RM:G.RM,sea:!!this.R.water.seaBase,maxSlope:P.navMaxSlope??38,slopeCost:P.navSlopeCost??3,road:P.navRoad??.6,swim:P.navWater==='Swim (costly)'},{pri:1.5,tag:'nav.build'});
     const J=this.navJob={id:job.id,tile,sig:this.sig}, m0=performance.now()-t0;
@@ -227,7 +231,7 @@ if(typeof NavSystem!=='undefined'){ const NP=NavSystem.prototype, syncPath=NP.pa
 /* ================= light probes: the shape bake ================= */
 if(typeof LightProbeSystem!=='undefined'){ const LP=LightProbeSystem.prototype, geo=LP.geometry; HeavyJobSystem.prototype.probeMain=geo;
   LP.geometry=function(budget,P){ const J=this.gjob; if(!J) return geo.call(this,budget,P);
-    if(J.w===undefined){ J.w=false; if(J.q===0&&HeavyJobs.on('jobProbes',P)){ if(!Workers.free()) HeavyJobs.count('probes','fallback',0); else { const t0=performance.now(), S=this, NX=this.NX, NL=GE_LP_OFF.length, D=this.D; Workers.cancelTag('probes.shape');
+    if(J.w===undefined){ J.w=false; if(J.q===0&&HeavyJobs.on('jobProbes',P)){ if(HeavyJobs.busy(P)) HeavyJobs.count('probes','fallback',0); else { const t0=performance.now(), S=this, NX=this.NX, NL=GE_LP_OFF.length, D=this.D; Workers.cancelTag('probes.shape');
           const jobs=HeavyJobs.probeSend(this,J,P); J.w='sent'; J.left=jobs.length; J.wms=0; J.mm=performance.now()-t0;
           for(const job of jobs) job.then(r=>{ if(S.gjob!==J||J.w!=='sent') return; const t1=performance.now(); HeavyJobs.probeApply(r,S.hit,S.vis,NX,NL,D); J.rays+=r.rays; J.wms+=job.info.ms; J.mm+=performance.now()-t1; if(--J.left===0) J.w='done'; },
             e=>{ if(S.gjob!==J||J.w!=='sent'||(e&&e.cancelled==='cancelled')) return; Workers.cancelTag('probes.shape'); J.w=false; J.q=0; J.failed=String(e&&e.message||e); HeavyJobs.count('probes','fallback',0); }); } }
@@ -241,7 +245,7 @@ if(typeof LightProbeSystem!=='undefined'){ const LP=LightProbeSystem.prototype, 
 if(typeof HorizonShadowSystem!=='undefined'){ const HZ=HorizonShadowSystem.prototype, bake=HZ.bake; HeavyJobSystem.prototype.hzMain=bake;
   HZ.bake=function(box,budget=1e9){ const P=geJobP(), H=this.R.terrain.heights; let J=this.job;
     if(!J){ if(!H||!HeavyJobs.on('jobHorizon',P)){ const t1=performance.now(), r=bake.call(this,box,budget); HeavyJobs.count('horizon','main',performance.now()-t1); return r; }
-      if(!Workers.free()){ const t1=performance.now(), r=bake.call(this,box,budget); HeavyJobs.count('horizon','fallback',performance.now()-t1); return r; }
+      if(HeavyJobs.busy(P)){ const t1=performance.now(), r=bake.call(this,box,budget); HeavyJobs.count('horizon','fallback',performance.now()-t1); return r; }
       const t0=performance.now(), S=this, N=GE_N; Workers.cancelTag('horizon'); J=this.job=HeavyJobs.hzStart(this,box); const jobs=HeavyJobs.hzSend(this,J,H); J.w='sent'; J.left=jobs.length; J.mm=performance.now()-t0;
       for(const job of jobs) job.then(r=>{ if(S.job!==J||J.w!=='sent') return; const t1=performance.now(); HeavyJobs.hzApply(r,S.data,J,N); J.ms+=job.info.ms; J.mm+=performance.now()-t1; if(--J.left===0) J.w='done'; },
         e=>{ if(S.job!==J||J.w!=='sent'||(e&&e.cancelled==='cancelled')) return; Workers.cancelTag('horizon'); J.w=false; J.row=0; J.cnt=0; J.rj0=N; J.rj1=-1; J.ms=0; HeavyJobs.count('horizon','fallback',0); });
@@ -256,7 +260,7 @@ if(typeof RockSystem!=='undefined'&&typeof ROCKGEN_MAKE!=='undefined'){ const RS
     if(!HeavyJobs.on('jobRocks',P)){ build.call(this,P); HeavyJobs.count('rocks','main',this.stat.genMs||0); return; }
     if(this.shapeMain===vsig){ this.shapeMain=null; build.call(this,P); HeavyJobs.count('rocks','fallback',this.stat.genMs||0); return; }   /* the worker failed on these shapes: made here, as before */
     if(this.shapeJob&&this.shapeJob.vsig===vsig) return;   /* these shapes are on their way */
-    if(!Workers.free()&&!this.shapeJob){ build.call(this,P); HeavyJobs.count('rocks','fallback',this.stat.genMs||0); return; }
+    if(HeavyJobs.busy(P)&&!this.shapeJob){ build.call(this,P); HeavyJobs.count('rocks','fallback',this.stat.genMs||0); return; }
     const t0=performance.now(), S=this; if(this.shapeJob){ Workers.cancelTag('rocks.shapes'); HeavyJobs.count('rocks','cancelled',0); } HeavyJobs.def('rockShape'); const J=this.shapeJob={vsig}, list=[], at=[];
     for(const k of kinds){ const T=RockGen.TYPES.find(t=>t.id===k); if(!T) continue;
       for(let v=0;v<2;v++){ list.push({...T.shape,form:T.form,size:1,seed:seed+v*977+k.length*31,detail:k==='pebble'||k==='smooth'?Math.max(4,Math.round(det*.5)):det,curve:1,gemcut:'brilliant'}); at.push(k); } }
@@ -304,5 +308,6 @@ GameEngine.schema['Worker jobs']={ jobNavPath:{v:GE_JOB_WHERE[0],options:GE_JOB_
   jobRocks:{v:GE_JOB_WHERE[0],options:GE_JOB_WHERE,label:'Rock shapes (RockGen.generateRock)'}, jobTrees:{v:GE_JOB_WHERE[0],options:GE_JOB_WHERE,label:'Trees and bushes (DynamicPlants generateTree)'},
   jobCacheDisk:{v:GE_JOB_WHERE[0],options:GE_JOB_WHERE,label:'World cache: writing to disk (IndexedDB)'},
   jobStream:{v:GE_JOB_STREAM[0],options:GE_JOB_STREAM,label:'Streamed chunks: how their builds are queued'}, jobStreamMax:[4,1,12,1,'Streamed chunks: builds waiting or running at once (priority queue)'],
+  jobWhenBusy:{v:GE_JOB_BUSY[0],options:GE_JOB_BUSY,label:'When every thread is busy (nav grid, rock shapes, probe shapes, horizon map and the background jobs)'},
   jobStarveMs:[2000,0,20000,100,'Job ageing: a waiting job gains one priority level per this many ms (0 = strict priorities)'], jobAhead:[1,0,4,1,'Jobs posted ahead to each thread (it starts them without waiting for the main thread; 0 = one at a time)'],
   _note:'The heavy jobs run on the worker pool by priority (interactive, near, normal, background), can be cancelled, and fall back to the main thread when no worker is free. Main thread (as before) runs each exactly as before v186. Commands: jobs, jobcheck, workers.' };

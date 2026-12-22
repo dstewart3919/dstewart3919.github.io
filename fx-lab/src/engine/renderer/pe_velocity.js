@@ -112,7 +112,7 @@ class VelocitySystem extends PESystem { static key='velocity'; static needs=[];
       if(k==='car'&&rec.sim&&rec.sim.l){ const s=rec.sim, hy=.62, up=.14+hy; for(let i=0;i<3;i++){ R9[i*3]=s.l[i]; R9[i*3+1]=s.u[i]; R9[i*3+2]=s.f[i]; c[i]=s.pos[i]+s.u[i]*up; } this.push(rec,c,R9,1.0,hy,2.3,false,k); }
       else if(k==='boat'&&rec.q){ this.quat(rec.q,R9); for(let i=0;i<3;i++) c[i]=rec.pos[i]+R9[i*3+1]*.9; this.push(rec,c,R9,1.9,1.6,6.2,false,k); }
       else if((k==='debris'||k==='shot')&&rec.p){ const R=rec.R&&rec.R.length===9?rec.R:(rec.q?this.quat(rec.q,R9):null), hs=rec.hs; if(hs) this.push(rec,rec.p,R,hs[0],hs[1],hs[2],false,k); else { const r=rec.r||.3; this.push(rec,rec.p,R,r,r,r,true,k); } }
-      else if(k==='piece'&&rec.body&&rec.body.pos){ const b=rec.body, r=b.radius||1, R=b.q&&b.q.length===4?this.quat(b.q,R9):null; this.push(rec,b.pos,R,r,r,r,true,k); }
+      else if(k==='piece'&&rec.body&&rec.body.pos){ const b=rec.body, r=b.rad||b.radius||1,   /* the rock body's bounding radius is 'rad' (rocks/rock_core.js makeBody) */ R=b.q&&b.q.length===4?this.quat(b.q,R9):null; this.push(rec,b.pos,R,r,r,r,true,k); }
       else if(k==='player'){ if(Math.hypot(e.pos[0]-eye[0],e.pos[1]-eye[1],e.pos[2]-eye[2])>2.2) this.push(rec,e.pos,null,.45,1,.45,false,k); }   /* not from inside the player's own head */
       else { const r=e.r||1; this.push(rec,e.pos,null,r,r,r,true,k); } }
     /* falling leaves (vegetation/falling_leaves.js): place and speed per leaf; the ones still in the air, near the camera */

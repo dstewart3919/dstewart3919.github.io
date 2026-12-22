@@ -879,6 +879,10 @@
   "system": "core"
  },
  {
+  "file": "engine/core/pe_bg_jobs.js",
+  "system": "core"
+ },
+ {
   "file": "engine/main.js",
   "system": "core"
  }

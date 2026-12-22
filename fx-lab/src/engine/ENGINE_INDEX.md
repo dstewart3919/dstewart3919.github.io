@@ -247,7 +247,7 @@ Top-level names: `PE_CHECK`
 - `catch(e)` 
 - `for(const list of ['steps','jobs','passes'])` 
 
-## `engine/core/pe_workers.js` — 19 KB
+## `engine/core/pe_workers.js` — 20 KB
 core: the part of  that belongs to this system
 
 Top-level names: `PE_JOB_PRI`, `PE_WORKER_BOOT`
@@ -261,6 +261,7 @@ Top-level names: `PE_JOB_PRI`, `PE_WORKER_BOOT`
 - `free()` 
 - `spawn()` — a thread is idle and nothing waits (or the threads are not started yet): a job posted now starts at once
 - `start()` 
+- `early()` — v187: one thread made when the engine's script is read, before the tier is known. A thread only starts once th
 - `define(kind,src)` 
 - `share(name,data)` 
 - `setKindPri(kind,pri)` 
@@ -1631,7 +1632,7 @@ entities: the part of  that belongs to this system
 - `init(R)` 
 - `sources(G)` 
 
-## `engine/sim/pe_fixedstep.js` — 25 KB
+## `engine/sim/pe_fixedstep.js` — 26 KB
 sim: the part of  that belongs to this system
 
 Top-level names: `PE_SIM_CMDS`, `PE_SIM_NOOP`, `PE_SIM_STEPS`
@@ -2717,7 +2718,7 @@ Top-level names: `GE_ACOV_GLSL`, `GE_TAA_MODES`
 ## `engine/core/pe_heavy_jobs.js` — 45 KB
 core: the part of  that belongs to this system
 
-Top-level names: `GE_JOB_HZ_BAKE`, `GE_JOB_NAV_BUILD`, `GE_JOB_NAV_PATH`, `GE_JOB_PROBE_SHAPE`, `GE_JOB_WC_PUT`, `GE_JOB_WHERE`
+Top-level names: `GE_JOB_BUSY`, `GE_JOB_HZ_BAKE`, `GE_JOB_NAV_BUILD`, `GE_JOB_NAV_PATH`, `GE_JOB_PROBE_SHAPE`, `GE_JOB_WC_PUT`, `GE_JOB_WHERE`
 
 - `while(hn>0)` 
 - `if(d.smooth)` 
@@ -2725,6 +2726,7 @@ Top-level names: `GE_JOB_HZ_BAKE`, `GE_JOB_NAV_BUILD`, `GE_JOB_NAV_PATH`, `GE_JO
 - `constructor()` 
 - `init(R)` 
 - `on(key,P)` 
+- `busy(P)` — v187: no thread is free. Queue by priority (the default): the job waits its turn in the pool and a placeholder
 - `def(kind)` 
 - `count(job,how,mainMs,workMs)` 
 - `navShare(Nv)` 
@@ -2739,7 +2741,40 @@ Top-level names: `GE_JOB_HZ_BAKE`, `GE_JOB_NAV_BUILD`, `GE_JOB_NAV_PATH`, `GE_JO
 - `hzApply(r,D,J,N)` 
 - `if(typeof NavDynamicSystem!=='undefined')` 
 
-## `engine/main.js` — 13 KB
+## `engine/core/pe_bg_jobs.js` — 65 KB
+core: the part of  that belongs to this system
+
+Top-level names: `GE_BG_ASSET`, `GE_BG_CLIFF`, `GE_BG_DETAIL`, `GE_BG_DP`, `GE_BG_DP_MAIN`, `GE_BG_FIRST`, `GE_BG_LIGHTMAP`, `GE_BG_NAV_BOX`, `GE_BG_PROBE_LIGHT`, `GE_BG_RELIEF`, `GE_BG_ROCK_MERGE`, `GE_BG_SET`, `GE_BG_TEX`
+
+- `if(d.kind==='grass')` 
+- `for(let y=0;y<n;y++)` 
+- `for(const recs of d.groups)` 
+- `for(let q=0;q<M*M;q++)` 
+- `for(let q=0;q<M*M;q++)` 
+- `for(let e=0;e<D;e++)` 
+- `for(let p=0;p<NP;p++)` 
+- `for(let i=0,k=0;i<65536;i++,k+=4)` — ---- worker source: the lamps' light map (LightMapSystem.bake's loop over the lamps) ----
+- `for(const l of L)` 
+- `constructor()` 
+- `init(R)` 
+- `holdFrames(G)` 
+- `P()` 
+- `on(key,P)` 
+- `loadThreads(P)` — do the threads work through the first frames (placeholder land, the first frames held until a thread is up, jo
+- `busy(P)` 
+- `def(kind)` — no thread free and the user wants the main thread to do it then (as before v187)
+- `count(job,how,mainMs,workMs)` 
+- `report()` 
+- `line()` 
+- `same(a,b)` 
+- `hookEngine(G)` 
+- `rockData(Rk,groups,P)` 
+- `navData(Nv,P,b)` 
+- `probeLightSend(S,J,pri)` 
+- `lightMapData(LM,L,P)` 
+- `if(d.kind==='grass')` — the main thread's own grass / flower / sea-plant build, as VegetationSystem.vegGrow does it (for bgcheck)
+
+## `engine/main.js` — 14 KB
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 
 Top-level names: `Access`, `AnimTest`, `Anims`, `Assets`, `BedShadow`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Changed`, `Clusters`, `Cmd`, `Costs`, `Deferred`, `Destruct`, `DetailMesh`, `DrawSort`, `EPost`, `EmMat`, `Emissive`, `Entities`, `EntityMgr`, `Events`, `FallLensFx`, `Fauna`, `FrameSys`, `FrameT`, `FxSys`, `GLS`, `GameStates`, `GpuTest`, `Grade`, `GrassGPU`, `GroundContact`, `GroundState`, `GuiSys`, `HeavyJobs`, `Holes`, `Horizon`, `Input`

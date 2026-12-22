@@ -107,7 +107,7 @@ class EntityManager extends PESystem { static key='entityMgr'; static needs=['sp
       box:(r,mn,mx)=>{ P3(mn,r.x-r.r,-1.5,r.z-r.r); P3(mx,r.x+r.r,r.top,r.z+r.r); },comps:r=>({model:'buoy (rides the sea in its shader)',light:'blinking lamp',physics:r.collide?'cylinder':null,anim:true})});
     S('rock',{label:'Rocks',list:()=>{ const K=rocks(); return K?K.list:null; },pos:(r,p)=>P3(p,r.x,r.ty??r.y??0,r.z),r:r=>(r.size||1)*1.3,dynamic:r=>r.static===false,
       comps:r=>({model:'rock (merged when static)',physics:r.collide?'mesh hull':null})});
-    S('piece',{label:'Rock pieces',list:()=>{ const K=rocks(); return K?K.pieces:null; },pos:(r,p)=>{ const b=r.body&&r.body.pos; if(b) P3(p,b[0],b[1],b[2]); else P3(p,r.x,0,r.z); },r:r=>(r.body&&r.body.radius)||1,dynamic:()=>true,
+    S('piece',{label:'Rock pieces',list:()=>{ const K=rocks(); return K?K.pieces:null; },pos:(r,p)=>{ const b=r.body&&r.body.pos; if(b) P3(p,b[0],b[1],b[2]); else P3(p,r.x,0,r.z); },r:r=>(r.body&&(r.body.rad||r.body.radius))||1,dynamic:()=>true,
       comps:r=>({model:'rock piece',physics:'rigid body'}),still:r=>!!(r.body&&r.body.asleep)});
     S('debris',{label:'Crater debris',list:()=>G.balls,keep:b=>!!b.debris,pos:(b,p)=>P3(p,b.p[0],b.p[1],b.p[2]),r:b=>b.hs?Math.hypot(b.hs[0],b.hs[1],b.hs[2]):b.r,dynamic:()=>true,
       comps:()=>({model:'box chunk (instanced)',physics:'rigid body'})});
