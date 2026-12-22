@@ -11,7 +11,7 @@ class SkySystem extends PESystem { static key='sky'; static needs=['terrain'];
     return {uCsT:this.cshT,uCsU:[1/(2*HW2),0,0,1]}; }
   /* pass 'clouds (volumetric sky)' (sky) */
   passClouds(X){ const {P,RF,sunUp,L,sunC,skyT,skyH,gnd,cloud,eye,fov,aspect,cam,volK,F}=X; /* sky: procedural cubemap (skybox, and reflection fallback); optional volumetric clouds drawn by the Cloud Lab engine */
-    const envU={uSunL:L,uSunC:sunC,uSkyT:skyT,uSkyH:skyH,uGnd:gnd,uCloud:cloud,uNoCloud:P.onClouds===false?1:0,uEnv:{i:sunUp?0:2}}, sig=JSON.stringify(envU);
+    const envU={uSunL:L,uSunC:sunC,uSkyT:skyT,uSkyH:skyH,uGnd:gnd,uCloud:cloud,uNoCloud:P.onClouds===false?1:0,uEnv:{i:sunUp?0:2},...(typeof ReflFix!=='undefined'?ReflFix.envU(P):null)}, sig=JSON.stringify(envU);
     if(P.sky===GE_SKY[2]) this.G.atmSky(P,L,gnd); else { const q=v=>Array.isArray(v)||v instanceof Float32Array?Array.from(v,x=>Math.round(x*400)/400):v, sigQ=JSON.stringify(Object.fromEntries(Object.entries(envU).map(([k,v])=>[k,q(v)])));
       /* v155: the sky cube is redrawn only when the sun or the sky has changed by a visible amount (values rounded to 1/400), and while the day runs one face a frame;
          a jump (a new hour, a preset) still redraws all six at once */

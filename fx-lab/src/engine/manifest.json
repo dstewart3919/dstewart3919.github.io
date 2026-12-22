@@ -29,6 +29,10 @@
   "system": "core"
  },
  {
+  "file": "engine/renderer/pe_texcap.js",
+  "system": "renderer"
+ },
+ {
   "file": "engine/camera/settings.js",
   "system": "camera"
  },
@@ -395,6 +399,14 @@
   "system": "core"
  },
  {
+  "file": "engine/core/pe_pool.js",
+  "system": "core"
+ },
+ {
+  "file": "engine/core/pe_scene_graph.js",
+  "system": "core"
+ },
+ {
   "file": "engine/props/ge_props.js",
   "system": "props"
  },
@@ -420,6 +432,10 @@
  },
  {
   "file": "engine/rocks/piece_contacts.js",
+  "system": "rocks"
+ },
+ {
+  "file": "engine/rocks/piece_step.js",
   "system": "rocks"
  },
  {
@@ -544,6 +560,10 @@
   "system": "entities"
  },
  {
+  "file": "engine/entities/pe_changed.js",
+  "system": "entities"
+ },
+ {
   "file": "engine/camera/play.js",
   "system": "camera",
   "from": "new_effects67.js"
@@ -552,6 +572,10 @@
   "file": "engine/collision/physics.js",
   "system": "collision",
   "from": "new_effects67.js"
+ },
+ {
+  "file": "engine/collision/ball_pool.js",
+  "system": "collision"
  },
  {
   "file": "engine/gui/play.js",
@@ -675,6 +699,10 @@
   "system": "assets"
  },
  {
+  "file": "engine/renderer/pe_texcap_sys.js",
+  "system": "renderer"
+ },
+ {
   "file": "engine/assets/pe_shader_mgr.js",
   "system": "assets"
  },
@@ -707,6 +735,10 @@
   "system": "renderer"
  },
  {
+  "file": "engine/renderer/pe_drawsort.js",
+  "system": "renderer"
+ },
+ {
   "file": "engine/lighting/pe_lights.js",
   "system": "lighting"
  },
@@ -729,6 +761,18 @@
  {
   "file": "engine/lighting/pe_ssao.js",
   "system": "lighting"
+ },
+ {
+  "file": "engine/renderer/pe_ssr.js",
+  "system": "renderer"
+ },
+ {
+  "file": "engine/renderer/pe_rtrace.js",
+  "system": "renderer"
+ },
+ {
+  "file": "engine/water/water_reflfix.js",
+  "system": "water"
  },
  {
   "file": "engine/renderer/pe_frametime.js",
@@ -801,6 +845,14 @@
  {
   "file": "engine/water/water_iface.js",
   "system": "water"
+ },
+ {
+  "file": "engine/renderer/pe_velocity.js",
+  "system": "renderer"
+ },
+ {
+  "file": "engine/renderer/pe_taa_sharp.js",
+  "system": "renderer"
  },
  {
   "file": "engine/main.js",

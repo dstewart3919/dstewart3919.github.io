@@ -16,6 +16,10 @@
      EntityMgr.source(kind,{label,list,pos,r,box,dynamic,comps})   sign in another kind of record
      EntityMgr.visible · EntityMgr.updates · EntityMgr.near   the lists (arrays of entities)        EntityMgr.report(kind) · EntityMgr.line()
    Says on the event bus: entity.added / entity.removed (entities added through add()). Commands: entities [kind]. Cost: tiny; nothing is copied for static kinds.
+   v185: every entity is a node of the scene graph (core/pe_scene_graph.js): EntityMgr.add(kind,{parent:id,pos}) or EntityMgr.attach(id,parentId) makes it follow
+   another entity (pos is then relative to the parent). Each frame the manager hands the frame's changed set to entities/pe_changed.js (Changed): what was
+   spawned, moved, turned or went, for the systems that update only where something changed. A source may add turns(rec), ver(rec) and still(rec)
+   (still: the record is asleep and is not read at all).
    ===================================================================== */
 GameEngine.schema.Entities={ entMgr:{v:true,label:'Entity manager: keep the register, culling and update lists'}, entNear:[60,5,400,5,'Near the camera (m): entities this close are updated every frame'],
   _note:'The entity manager reads every system\'s objects into one register (command: entities). It changes nothing about how they are drawn.' };
@@ -27,8 +31,8 @@ class EntityManager extends PESystem { static key='entityMgr'; static needs=['sp
   /* a kind of record that lives in another system. list() returns its records (an array, or nothing); pos(rec,out) writes the centre; r(rec) the radius;
      box(rec,mn,mx) optional, else centre +- r; dynamic(rec) true when it moves (default: !rec.static); comps(rec) its components */
   source(kind,def){ const s={kind,label:def.label||kind,list:def.list,pos:def.pos,r:def.r||(()=>1),box:def.box||null,dynamic:def.dynamic||(rec=>rec.static===false),comps:def.comps||(()=>({})),
-      anim:def.anim||null,keep:def.keep||null,wm:new WeakMap(),ents:[],ref:null,len:-1,first:null,last:null}; this.srcs.push(s); return s; }
-  make(kind,rec,s){ const e={id:this.nextId++,kind,rec,src:s,pos:[0,0,0],r:1,mn:[0,0,0],mx:[0,0,0],static:true,collide:true,castShadow:true,comps:{},anim:false,vis:false}; this.byId.set(e.id,e); return e; }
+      anim:def.anim||null,keep:def.keep||null,turns:def.turns||null,ver:def.ver||null,still:def.still||null,wm:new WeakMap(),ents:[],ref:null,len:-1,first:null,last:null}; this.srcs.push(s); return s; }
+  make(kind,rec,s){ const e={id:this.nextId++,kind,rec,src:s,pos:[0,0,0],r:1,mn:[0,0,0],mx:[0,0,0],static:true,collide:true,castShadow:true,comps:{},anim:false,vis:false}; this.byId.set(e.id,e); if(typeof Changed!=='undefined') Changed.spawn(e);   /* v185: a scene-graph node, and into the frame's changed set */ return e; }
   /* read one entity's transform and bounds from its record */
   read(e){ const s=e.src, rec=e.rec; if(!s){ const b=e.r; for(let i=0;i<3;i++){ e.mn[i]=e.pos[i]-b; e.mx[i]=e.pos[i]+b; } return; }
     s.pos(rec,e.pos); e.r=s.r(rec)||1; if(s.box) s.box(rec,e.mn,e.mx,e); else for(let i=0;i<3;i++){ e.mn[i]=e.pos[i]-e.r; e.mx[i]=e.pos[i]+e.r; } }
@@ -37,21 +41,21 @@ class EntityManager extends PESystem { static key='entityMgr'; static needs=['sp
   syncSource(s){ let L=null; try{ L=s.list(); }catch(err){ L=null; } L=L||[]; const n=L.length, f=n?L[0]:null, l=n?L[n-1]:null;
     if(L===s.ref&&n===s.len&&f===s.first&&l===s.last) return false;
     s.ref=L; s.len=n; s.first=f; s.last=l; const old=s.ents, ents=[], keep=new Set();
-    for(const rec of L){ if(!rec||rec.smashed||(s.keep&&!s.keep(rec))) continue; let e=s.wm.get(rec); if(!e){ e=this.make(s.kind,rec,s); s.wm.set(rec,e); } keep.add(e); this.flags(e); this.read(e); ents.push(e); }
-    for(const e of old) if(!keep.has(e)){ this.byId.delete(e.id); s.wm.delete(e.rec); }
+    for(const rec of L){ if(!rec||rec.smashed||(s.keep&&!s.keep(rec))) continue; let e=s.wm.get(rec); if(!e){ e=this.make(s.kind,rec,s); s.wm.set(rec,e); } keep.add(e); this.flags(e); this.read(e); if(typeof Changed!=='undefined') Changed.track(e); ents.push(e); }
+    for(const e of old) if(!keep.has(e)){ this.byId.delete(e.id); s.wm.delete(e.rec); if(typeof Changed!=='undefined') Changed.gone(e); }
     s.ents=ents; this.changes++; return true; }
-  sync(dt,P){ let changed=false; if(this.frames%120===0) for(const s of this.srcs) s.len=-1;   /* every 120 frames each source is read again in full (a record changed in place: a rock smashed, a flag set) */ for(const s of this.srcs) if(this.syncSource(s)) changed=true;
+  sync(dt,P){ const CS=typeof Changed!=='undefined'?Changed:null; if(CS) CS.begin(P);   /* v185: the frame's changed set (entities/pe_changed.js) */ let changed=false; if(this.frames%120===0) for(const s of this.srcs) s.len=-1;   /* every 120 frames each source is read again in full (a record changed in place: a rock smashed, a flag set) */ for(const s of this.srcs) if(this.syncSource(s)) changed=true;
     if(changed||this.ownDirty){ this.ownDirty=false; const st=[], dy=[]; for(const s of this.srcs) for(const e of s.ents) (e.static?st:dy).push(e); for(const e of this.own) (e.static?st:dy).push(e);
       const same=st.length===this.stat.length&&st.every((e,i)=>e===this.stat[i]); this.stat=st; this.dyn=dy; if(!same) this.layerDirty=true; }
     if(this.layerDirty) this.fileIndex();
     /* the update list: every dynamic entity is read again; animated and near ones join it */
-    const up=this.updates; up.length=0; let nA=0; for(const e of this.dyn){ if(e.src) this.read(e); if(e.update) e.update(dt,e); up.push(e); if(e.anim) nA++; }
+    const up=this.updates; up.length=0; let nA=0; for(const e of this.dyn){ if(e.src){ if(CS&&CS.on&&e.src.still&&e.src.still(e.rec)){ this.stills=(this.stills||0)+1; } else { this.read(e); if(CS) CS.track(e); } } if(e.update){ e.update(dt,e); if(CS&&!e.src){ this.read(e); CS.track(e); } } up.push(e); if(e.anim) nA++; }   /* v185: a sleeping record is not read; a moved one is flagged by the scene graph */
     const near=this.near; near.length=0; const G=this.G, eye=G.eye, R=P.entNear??60;
     if(eye){ const mn=[eye[0]-R,eye[1]-R,eye[2]-R], mx=[eye[0]+R,eye[1]+R,eye[2]+R]; const k=this.query(mn,mx);
       for(let q=0;q<k;q++){ const e=this.stat[this.ids[q]]; if(!e) continue; e.nf=this.frames; near.push(e); if(e.anim){ nA++; } up.push(e); if(e.update) e.update(dt,e); }
       for(const e of this.dyn) if(e.mx[0]>=mn[0]&&e.mn[0]<=mx[0]&&e.mx[1]>=mn[1]&&e.mn[1]<=mx[1]&&e.mx[2]>=mn[2]&&e.mn[2]<=mx[2]) near.push(e); }
     for(const e of this.stat) if(e.anim&&e.nf!==this.frames){ up.push(e); nA++; }   /* animated static entities (a model playing a clip) are updated wherever they are */
-    this.nAnim=nA; }
+    this.nAnim=nA; if(CS){ CS.scan(this,16); CS.end(this,P); } }
   /* static entities in the shared spatial index (layer 'entity') */
   fileIndex(){ const L=this.stat, n=L.length, B=new Float32Array(Math.max(1,n)*6); L.forEach((e,i)=>{ B[i*6]=e.mn[0]; B[i*6+1]=e.mn[1]; B[i*6+2]=e.mn[2]; B[i*6+3]=e.mx[0]; B[i*6+4]=e.mx[1]; B[i*6+5]=e.mx[2]; });
     this.R.spatial.set('entity',B,n,L); if(this.ids.length<n+2) this.ids=new Int32Array(n+64); this.layerDirty=false; this.rebuilt++; }
@@ -64,10 +68,15 @@ class EntityManager extends PESystem { static key='entityMgr'; static needs=['sp
     this.culled=this.stat.length+this.dyn.length-V.length; }
   /* entities a script adds: they live here (no owner); update(dt,e) runs while they are on the update list */
   add(kind,o={}){ const e=this.make(kind||'custom',null,null); e.pos=(o.pos||[0,0,0]).slice(); e.r=o.r||1; e.static=o.static!==undefined?!!o.static:!o.update; e.collide=o.collide!==false; e.castShadow=o.castShadow!==false;
-    e.comps=o.comps||{}; e.anim=!!e.comps.anim; if(o.update) e.update=o.update; e.data=o.data||null; this.read(e); this.own.push(e); this.ownDirty=true;
+    e.comps=o.comps||{}; e.anim=!!e.comps.anim; if(o.update) e.update=o.update; e.data=o.data||null; if(o.parent!==undefined&&typeof SceneGraph!=='undefined') this.attach(e.id,o.parent,true); this.read(e); if(typeof Changed!=='undefined') Changed.track(e); this.own.push(e); this.ownDirty=true;
     if(this.R&&this.R.events) this.R.events.emit('entity.added',{id:e.id,kind:e.kind}); return e; }
-  move(id,pos){ const e=this.byId.get(id); if(!e||e.src) return false; e.pos[0]=pos[0]; e.pos[1]=pos[1]; e.pos[2]=pos[2]; this.read(e); if(e.static) this.layerDirty=true; return true; }
-  remove(id){ const e=this.byId.get(+id); if(!e||e.src) return false; this.byId.delete(e.id); this.own.splice(this.own.indexOf(e),1); this.ownDirty=true; if(this.R&&this.R.events) this.R.events.emit('entity.removed',{id:e.id}); return true; }
+  move(id,pos){ const e=this.byId.get(id); if(!e||e.src) return false; if(e.par>=0&&typeof SceneGraph!=='undefined'){ SceneGraph.setPos(e.node,pos[0],pos[1],pos[2]); return true; }   /* a child: pos is its place relative to the parent */ e.pos[0]=pos[0]; e.pos[1]=pos[1]; e.pos[2]=pos[2]; this.read(e); if(e.static&&!(typeof Changed!=='undefined'&&Changed.refitEntity(this,e))) this.layerDirty=true; if(typeof Changed!=='undefined') Changed.track(e); return true; }
+  /* v185: parent and child (core/pe_scene_graph.js). The child keeps its place relative to the parent (local = true: its pos is already relative) and follows it. */
+  attach(id,parentId,local){ const e=this.byId.get(+id), p=parentId===null||parentId===undefined?null:this.byId.get(+parentId); if(!e||e.src||typeof SceneGraph==='undefined'||e.node===undefined||e.node<0) return false; const G=SceneGraph;
+    if(!p){ G.worldPos(e.node,e.pos); G.attach(e.node,-1); e.par=-1; e.parent=null; G.setPos(e.node,e.pos[0],e.pos[1],e.pos[2]); return true; }
+    if(p.node===undefined||p.node<0||!G.attach(e.node,p.node)) return false; e.par=p.node; e.parent=p.id; if(local) G.setPos(e.node,e.pos[0],e.pos[1],e.pos[2]); else G.setPos(e.node,e.pos[0]-p.pos[0],e.pos[1]-p.pos[1],e.pos[2]-p.pos[2]);
+    for(let k=0;k<3;k++) e.pos[k]=local?e.pos[k]+p.pos[k]:e.pos[k]; if(e.static){ e.static=false; this.ownDirty=true; } return true; }
+  remove(id){ const e=this.byId.get(+id); if(!e||e.src) return false; if(typeof SceneGraph!=='undefined'&&e.node>=0) for(const k of SceneGraph.kids(e.node)){ const c=SceneGraph.tag(k); if(c) this.attach(c.id,null); }   /* its children stay where they are, as roots */ this.byId.delete(e.id); this.own.splice(this.own.indexOf(e),1); this.ownDirty=true; if(typeof Changed!=='undefined') Changed.gone(e); if(this.R&&this.R.events) this.R.events.emit('entity.removed',{id:e.id}); return true; }
   get(id){ return this.byId.get(+id)||null; }
   byKind(kind){ const out=[]; for(const s of this.srcs) if(s.kind===kind) out.push(...s.ents); for(const e of this.own) if(e.kind===kind) out.push(e); return out; }
   all(){ const out=[]; for(const s of this.srcs) out.push(...s.ents); out.push(...this.own); return out; }
@@ -89,9 +98,9 @@ class EntityManager extends PESystem { static key='entityMgr'; static needs=['sp
   sources(G){ const S=(k,d)=>this.source(k,d), P3=(o,x,y,z)=>{ o[0]=x; o[1]=y; o[2]=z; }, sys=n=>this.R[n], ONE={}, one=(k,o)=>{ const a=ONE[k]||(ONE[k]=[]); if(!o){ a.length=0; return a; } a[0]=o; a.length=1; return a; };   /* single things: one array kept per kind */
     const ent=()=>sys('entities'), props=()=>sys('props'), rocks=()=>sys('rocks'), pmap=()=>sys('propsMap')||(typeof PropsMap!=='undefined'?PropsMap:null);
     S('floating',{label:'Floating objects',list:()=>{ const E=ent(); return E&&E.ob?E.ob.list:null; },keep:o=>!o.fx,pos:(o,p)=>P3(p,o.c[0],o.c[1],o.c[2]),r:o=>o.br,
-      comps:o=>({model:['sphere','box','ring'][o.k]||'shape',physics:o.collide?'signed distance':null,anim:!!(o.w||o.bob)})});
+      comps:o=>({model:['sphere','box','ring'][o.k]||'shape',physics:o.collide?'signed distance':null,anim:!!(o.w||o.bob)}),turns:o=>!!o.w&&!o.static});
     S('effect',{label:'Effect object',list:()=>{ const E=ent(); return one('effect',E&&E.orb?E.orb:null); },pos:(o,p)=>P3(p,o.c[0],o.c[1],o.c[2]),r:o=>o.br,
-      comps:o=>({model:'effect sphere',effect:'surface effect (GE_ORBFX)',physics:o.collide?'signed distance':null,anim:true})});
+      comps:o=>({model:'effect sphere',effect:'surface effect (GE_ORBFX)',physics:o.collide?'signed distance':null,anim:true}),turns:o=>!!o.w&&!o.static});
     S('stack',{label:'Sea stacks',list:()=>{ const Q=props(); return Q?Q.recs:null; },keep:r=>r.name==='sea stack',pos:(r,p)=>P3(p,r.x,(r.top-60)/2,r.z),r:r=>Math.max(r.r,(r.top+60)/2),
       box:(r,mn,mx)=>{ P3(mn,r.x-r.r,-60,r.z-r.r); P3(mx,r.x+r.r,r.top,r.z+r.r); },comps:r=>({model:'sea stack mesh (merged)',physics:r.collide?'cylinder':null})});
     S('buoy',{label:'Buoys',list:()=>{ const Q=props(); return Q?Q.recs:null; },keep:r=>r.name==='buoy',pos:(r,p)=>P3(p,r.x,1.2,r.z),r:()=>1.8,
@@ -99,7 +108,7 @@ class EntityManager extends PESystem { static key='entityMgr'; static needs=['sp
     S('rock',{label:'Rocks',list:()=>{ const K=rocks(); return K?K.list:null; },pos:(r,p)=>P3(p,r.x,r.ty??r.y??0,r.z),r:r=>(r.size||1)*1.3,dynamic:r=>r.static===false,
       comps:r=>({model:'rock (merged when static)',physics:r.collide?'mesh hull':null})});
     S('piece',{label:'Rock pieces',list:()=>{ const K=rocks(); return K?K.pieces:null; },pos:(r,p)=>{ const b=r.body&&r.body.pos; if(b) P3(p,b[0],b[1],b[2]); else P3(p,r.x,0,r.z); },r:r=>(r.body&&r.body.radius)||1,dynamic:()=>true,
-      comps:r=>({model:'rock piece',physics:'rigid body'})});
+      comps:r=>({model:'rock piece',physics:'rigid body'}),still:r=>!!(r.body&&r.body.asleep)});
     S('debris',{label:'Crater debris',list:()=>G.balls,keep:b=>!!b.debris,pos:(b,p)=>P3(p,b.p[0],b.p[1],b.p[2]),r:b=>b.hs?Math.hypot(b.hs[0],b.hs[1],b.hs[2]):b.r,dynamic:()=>true,
       comps:()=>({model:'box chunk (instanced)',physics:'rigid body'})});
     S('shot',{label:'Shots',list:()=>G.balls,keep:b=>!b.debris,pos:(b,p)=>P3(p,b.p[0],b.p[1],b.p[2]),r:b=>b.r||.3,dynamic:()=>true,
@@ -112,7 +121,7 @@ class EntityManager extends PESystem { static key='entityMgr'; static needs=['sp
       box:(r,mn,mx)=>{ const h=Math.hypot(r.hx,r.hz); P3(mn,r.x-h,r.y0,r.z-h); P3(mx,r.x+h,r.y1,r.z+h); },comps:r=>({model,physics:r.collide?'box':null})});
     pm('bench','Benches','bench (props map)'); pm('rail','Guard rails','guard rail (props map)'); pm('building','Buildings','building (props map)');
     S('lamp',{label:'Lamp posts',list:()=>{ const L=sys('streetLamps')||(typeof Lamps!=='undefined'?Lamps:null); return L?L.list:null; },pos:(l,p)=>P3(p,l.p[0],l.p[1]+3,l.p[2]),r:()=>3.2,
-      comps:l=>({model:'lamp post',light:'street light'+(l.on>.5?' (lit)':'')})});
+      comps:l=>({model:'lamp post',light:'street light'+(l.on>.5?' (lit)':'')}),ver:l=>l.on<.03?0:l.on>.97?8:Math.round(l.on*8)});
     S('player',{label:'Player',list:()=>{ const Y=G.ply; return one('player',Y&&Y.on?Y:null); },pos:(Y,p)=>P3(p,Y.pos[0],Y.pos[1],Y.pos[2]),r:()=>1,dynamic:()=>true,
       comps:()=>({model:'pill',physics:'character motor',anim:true})}); }
 }

@@ -63,7 +63,7 @@ class LightProbeSystem extends PESystem { static key='probes'; static needs=['te
     const budget=Math.max(P.probeBudget??4,fr*.2), NX=+P.probeRes||64, D=+P.probeDirs||64, cfg=[NX,D,this.R.terrain.size,H.length,P.probeObjects!==false].join('|');
     if(cfg!==this.cfg){ this.alloc(NX,D); this.cfg=cfg; this.sigV=this.sig(P); this.gjob=null; this.ljob=null; this.pend=null; this.startGeo(null); }
     if(this.gjob){ this.geometry(budget,P); return; }
-    if(++this.frame%60===0){ const s=this.sig(P); if(s!==this.sigV&&!this.pend){ this.sigV=s; this.pend='all'; this.settle=now+600; } }
+    if(++this.frame%60===0){ const s=this.sig(P); if(s!==this.sigV&&!this.pend&&!(typeof Changed!=='undefined'&&Changed.probesKnown(this,s,P))){   /* v185: changes already handed over box by box */ this.sigV=s; this.pend='all'; this.settle=now+600; } }
     if(this.pend&&now>=this.settle){ const b=this.pend; this.pend=null; this.sigV=this.sig(P); this.startGeo(b==='all'?null:b); this.geometry(budget,P); return; }
     if(this.ljob){ this.lighting(budget,P); return; }
     if((this.relight||!this.ready)&&this.X0){ this.relight=false; this.startLight(); this.lighting(budget,P); } }

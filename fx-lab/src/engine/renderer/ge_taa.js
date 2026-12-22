@@ -33,8 +33,9 @@ Predator.part('renderer',{fields:["taa", "taaJ"],methods:{
   taaResolve(P,eye,cam,zoom,aspect,scT,out){ const T=this.taa, prev=this.G.pcamPrev||{ro:eye,f:cam.f,r:cam.r,u:cam.u},
       far=this.G.taaCut||Math.hypot(eye[0]-prev.ro[0],eye[1]-prev.ro[1],eye[2]-prev.ro[2])>Math.max(30,(P.camDist||10)*.5); this.G.taaCut=false;   /* a camera cut (rigs) starts again too */   /* a jump: start again */
     const TU={...FXR.camU(eye,cam,zoom,aspect),uCur:{tex:T.cur.tex},uHist:{tex:T.a.tex},uScene:{tex:scT.tex||scT},uPRo:prev.ro,uPF:prev.f,uPR:prev.r,uPU:prev.u,uPx:[1/T.w,1/T.h],uBlend:T.valid&&!far?(P.taaBlend??.88):0};
+    if(typeof TaaSharp!=='undefined'&&TaaSharp.resolve(this,P,T,TU,out)){ const t=T.a; T.a=T.b; T.b=t; T.valid=true; return; }   /* v185: the sharp resolve (renderer/pe_taa_sharp.js); the classic one below stays as the other kind */
     if(this.taaDirect(P,T,out,TU)) gePA('anti-aliasing (TAA) resolve'); else {   /* v181: one pass writes the history and the picture (setting taaDirect) */
     pass(T.prog,TU,T.b); gePA('anti-aliasing (TAA) resolve');
-    pass(PP.blit,{uSrc:T.b.tex},out); } const t=T.a; T.a=T.b; T.b=t; T.valid=true; }
+    pass(PP.blit,{uSrc:T.b},out); }   /* v185: the target itself (a bare texture was not bound, so this copied the unresolved frame) */ const t=T.a; T.a=T.b; T.b=t; T.valid=true; }
 }});
 Predator.freshIf('renderer',function(){ if(this.taa) this.taa.valid=false; this.pcamPrev=null; });   /* anti-aliasing history */

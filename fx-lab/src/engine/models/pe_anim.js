@@ -97,7 +97,7 @@ class AnimSystem extends PESystem { static key='anim'; static needs=['models'];
           const s=a.rateW*Math.abs(dt); a.weight=a.target>a.weight?Math.min(a.target,a.weight+s):Math.max(a.target,a.weight-s); }
         this.actions=this.actions.filter(a=>a.weight>0||a.target>0); this.pose(); },
       /* the mixed pose: every playing action's channels by weight, the rest pose for what is left */
-      pose(){ const nd=rig.nodes, T=this.T, Rq=this.Rq, Sc=this.Sc, W=this.W, o=this.tmp; T.fill(0); Rq.fill(0); Sc.fill(0); W.fill(0);
+      pose(){ if(typeof SceneGraph!=='undefined'&&SceneGraph.rig(this)) return;   /* v185: nothing plays, the pose is the one already worked out (core/pe_scene_graph.js) */ const nd=rig.nodes, T=this.T, Rq=this.Rq, Sc=this.Sc, W=this.W, o=this.tmp; T.fill(0); Rq.fill(0); Sc.fill(0); W.fill(0);
         for(const a of this.actions){ const w=a.weight; if(w<=0) continue; for(const c of a.clip.channels){ const i=c.node; if(i>=N) continue; S.sample(c,a.time,o);
             if(c.path==='translation'){ T[i*3]+=o[0]*w; T[i*3+1]+=o[1]*w; T[i*3+2]+=o[2]*w; W[i*3]+=w; }
             else if(c.path==='scale'){ Sc[i*3]+=o[0]*w; Sc[i*3+1]+=o[1]*w; Sc[i*3+2]+=o[2]*w; W[i*3+2]+=w; }

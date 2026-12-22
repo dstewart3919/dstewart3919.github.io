@@ -16,7 +16,7 @@ const GLS_CAPS=['enable','disable','depthMask','depthFunc','cullFace','frontFace
   'useProgram','bindVertexArray','bindFramebuffer','activeTexture','bindTexture','deleteTexture','deleteFramebuffer','deleteVertexArray','linkProgram','deleteProgram','getUniformLocation',
   'uniform1f','uniform1i','uniform1ui','uniform2f','uniform3f','uniform4f','uniform2i','uniform3i','uniform4i','uniform1fv','uniform2fv','uniform3fv','uniform4fv','uniform1iv','uniform2iv','uniform3iv','uniform4iv','uniformMatrix3fv','uniformMatrix4fv'];
 class GLStateCache extends PESystem { static key='glstate'; static needs=[];
-  constructor(){ super('renderer.glstate',{label:'GL state cache: drops calls that change nothing',file:'renderer/pe_glstate.js',groups:['Lens (engine)']}); this.ctx=null; this.orig=null; this.made=0; this.skip=0; this.f0=0; this.reset(); }
+  constructor(){ super('renderer.glstate',{label:'GL state cache: drops calls that change nothing',file:'renderer/pe_glstate.js',groups:['Lens (engine)']}); this.ctx=null; this.orig=null; this.made=0; this.skip=0; this.f0=0; this.nProg=0; this.nTex=0; this.nVao=0; this.nFb=0; this.nUni=0; this.reset(); }   /* v185: binds that reached the driver, by kind */
   reset(){ this.cap={}; this.st={}; this.unit=undefined; this.tex={}; this.pl=new WeakMap(); this.fb={d:undefined,r:undefined}; this.prog=undefined; this.vao=undefined; this.uv=new WeakMap(); this.lp=new WeakMap(); this.locs=new WeakMap(); }
   init(R){ const S=this; this.R=R; this.on(true);
     Predator.step('renderer.glstate','GL state cache on or off',function(dt,t,P){ const want=P.glCache!==false; if(want!==!!S.orig) S.on(want); },9);
@@ -26,7 +26,7 @@ class GLStateCache extends PESystem { static key='glstate'; static needs=[];
     GE.glcache=()=>this.stats(); }
   /* the scene's depth (cleared again next frame) and the deferred layers (cleared at pass 85) are not needed after the frame: invalidating them saves a phone GPU writing them to memory */
   hints(X){ const g=X.g, P=X.P||{}; if(!g||!g.fb||P.tileHints===false||!gl.invalidateFramebuffer) return; gl.bindFramebuffer(gl.FRAMEBUFFER,g.fb); const a=[gl.DEPTH_ATTACHMENT]; if(g.T&&g.T.length>=3) a.push(gl.COLOR_ATTACHMENT1,gl.COLOR_ATTACHMENT2); gl.invalidateFramebuffer(gl.FRAMEBUFFER,a); this.hinted=(this.hinted||0)+1; }
-  stats(){ const G=this.R&&this.R.engine, n=Math.max(1,(G&&G.frameN||0)-this.f0), r={on:!!this.orig,frames:n,callsPerFrame:Math.round(this.made/n),skippedPerFrame:Math.round(this.skip/n)}; this.made=this.skip=0; this.f0=G&&G.frameN||0; return r; }
+  stats(){ const G=this.R&&this.R.engine, n=Math.max(1,(G&&G.frameN||0)-this.f0), r={on:!!this.orig,frames:n,callsPerFrame:Math.round(this.made/n),skippedPerFrame:Math.round(this.skip/n),programBinds:+(this.nProg/n).toFixed(1),textureBinds:+(this.nTex/n).toFixed(1),vertexArrayBinds:+(this.nVao/n).toFixed(1),framebufferBinds:+(this.nFb/n).toFixed(1),uniformSets:+(this.nUni/n).toFixed(1)}; this.made=this.skip=0; this.nProg=this.nTex=this.nVao=this.nFb=this.nUni=0; this.f0=G&&G.frameN||0; return r; }
   on(want){ const g=typeof gl!=='undefined'?gl:null; if(!g) return;
     if(!want){ if(this.orig){ for(const k in this.orig) delete g[k]; this.orig=null; } return; }   /* the methods were own properties on the context: deleting them brings back the prototype's */
     if(this.orig) return; this.reset(); this.ctx=g; const o=this.orig={}, S=this; for(const k of GLS_CAPS) o[k]=g[k].bind(g);
@@ -38,12 +38,12 @@ class GLStateCache extends PESystem { static key='glstate'; static needs=[];
     g.blendFunc=(s,d)=>g.blendFuncSeparate(s,d,s,d); g.blendFuncSeparate=st('blend',o.blendFuncSeparate);
     g.blendEquation=m=>g.blendEquationSeparate(m,m); g.blendEquationSeparate=st('beq',o.blendEquationSeparate);
     g.pixelStorei=(p,v)=>{ const k='ps'+p; if(S.st[k]===v){ S.skip++; return; } S.st[k]=v; S.made++; o.pixelStorei(p,v); };
-    g.useProgram=p=>{ p=p||null; if(S.prog===p){ S.skip++; return; } S.prog=p; S.made++; o.useProgram(p); };
-    g.bindVertexArray=v=>{ v=v||null; if(S.vao===v){ S.skip++; return; } S.vao=v; S.made++; o.bindVertexArray(v); };
+    g.useProgram=p=>{ p=p||null; if(S.prog===p){ S.skip++; return; } S.prog=p; S.made++; S.nProg++; o.useProgram(p); };
+    g.bindVertexArray=v=>{ v=v||null; if(S.vao===v){ S.skip++; return; } S.vao=v; S.made++; S.nVao++; o.bindVertexArray(v); };
     g.bindFramebuffer=(t,f)=>{ f=f||null; const d=t!==g.READ_FRAMEBUFFER, r=t!==g.DRAW_FRAMEBUFFER;
-      if((!d||S.fb.d===f)&&(!r||S.fb.r===f)){ S.skip++; return; } if(d) S.fb.d=f; if(r) S.fb.r=f; S.made++; o.bindFramebuffer(t,f); };
+      if((!d||S.fb.d===f)&&(!r||S.fb.r===f)){ S.skip++; return; } if(d) S.fb.d=f; if(r) S.fb.r=f; S.made++; S.nFb++; o.bindFramebuffer(t,f); };
     g.activeTexture=u=>{ if(S.unit===u){ S.skip++; return; } S.unit=u; S.made++; o.activeTexture(u); };
-    g.bindTexture=(t,x)=>{ x=x||null; if(S.unit===undefined){ S.made++; return o.bindTexture(t,x); } const m=S.tex[S.unit]||(S.tex[S.unit]={}); if(m[t]===x){ S.skip++; return; } m[t]=x; S.made++; o.bindTexture(t,x); };
+    g.bindTexture=(t,x)=>{ x=x||null; if(S.unit===undefined){ S.made++; S.nTex++; return o.bindTexture(t,x); } const m=S.tex[S.unit]||(S.tex[S.unit]={}); if(m[t]===x){ S.skip++; return; } m[t]=x; S.made++; S.nTex++; o.bindTexture(t,x); };
     g.deleteTexture=x=>{ for(const u in S.tex){ const m=S.tex[u]; for(const t in m) if(m[t]===x) m[t]=null; } o.deleteTexture(x); };
     g.deleteFramebuffer=f=>{ if(S.fb.d===f) S.fb.d=null; if(S.fb.r===f) S.fb.r=null; o.deleteFramebuffer(f); };
     g.deleteVertexArray=v=>{ if(S.vao===v) S.vao=null; o.deleteVertexArray(v); };
@@ -54,11 +54,11 @@ class GLStateCache extends PESystem { static key='glstate'; static needs=[];
     /* uniforms: the value set on a location is kept; the same value again is dropped. Only when the location's program is the current one (otherwise the call is a GL error and changes nothing) */
     const uni=(k,vec)=>function(l,...a){ if(!l||S.lp.get(l)!==S.prog){ if(l&&!S.lp.has(l)) forget(); S.made++; return o[k](l,...a); }
       let v; if(vec){ if(a.length!==1) { S.uv.delete(l); S.made++; return o[k](l,...a); } v=a[0]; if(!v||v.length>64){ S.uv.delete(l); S.made++; return o[k](l,...a); } } else v=a;
-      const c=S.uv.get(l); if(c&&same(c,v)){ S.skip++; return; } S.uv.set(l,Array.from(v)); S.made++; return o[k](l,...a); };
+      const c=S.uv.get(l); if(c&&same(c,v)){ S.skip++; return; } if(c&&c.length===v.length){ for(let i=0;i<v.length;i++) c[i]=v[i]; } else S.uv.set(l,vec?Array.from(v):v); S.made++; S.nUni++; return o[k](l,...a); };   /* v185: the kept copy is written over, not made new */
     for(const k of ['uniform1f','uniform1i','uniform1ui','uniform2f','uniform3f','uniform4f','uniform2i','uniform3i','uniform4i']) g[k]=uni(k,false);
     for(const k of ['uniform1fv','uniform2fv','uniform3fv','uniform4fv','uniform1iv','uniform2iv','uniform3iv','uniform4iv']) g[k]=uni(k,true);
     /* matrices: the transpose flag sits between the location and the data, so they get their own small wrapper */
     for(const k of ['uniformMatrix3fv','uniformMatrix4fv']) g[k]=(l,tr,v,...x)=>{ if(tr||x.length||!l||!v||v.length>64||S.lp.get(l)!==S.prog){ if(l){ S.uv.delete(l); if(!S.lp.has(l)) forget(); } S.made++; return o[k](l,tr,v,...x); }
-      const c=S.uv.get(l); if(c&&same(c,v)){ S.skip++; return; } S.uv.set(l,Array.from(v)); S.made++; return o[k](l,tr,v); };
+      const c=S.uv.get(l); if(c&&same(c,v)){ S.skip++; return; } if(c&&c.length===v.length){ for(let i=0;i<v.length;i++) c[i]=v[i]; } else S.uv.set(l,Array.from(v)); S.made++; S.nUni++; return o[k](l,tr,v); };
     if(g.canvas&&!this._lost){ this._lost=1; g.canvas.addEventListener('webglcontextrestored',()=>{ if(this.orig){ this.reset(); } }); } }
 }

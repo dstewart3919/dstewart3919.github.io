@@ -105,9 +105,9 @@ class DestructSystem extends PESystem { static key='destruct'; static needs=['te
   debris(x,z,r,mat,n,force){ const G=this.G, P=this.P(); if(!G.balls) G.balls=[]; const m=mat>0?mat:Math.max(0,GE_MATS.indexOf('Rock')), pal=(typeof GE_PAL!=='undefined'&&GE_PAL[m])||[110,100,90], k=Math.sqrt(r/8)*force;
     for(let q=0;q<n;q++){ const a=Math.random()*6.2832, el=.55+Math.random()*.75, sp=(5+Math.random()*6)*k, dir=[Math.cos(a)*Math.cos(el),Math.sin(el),Math.sin(a)*Math.cos(el)], s=clamp(r*(.035+.05*Math.random()),.12,1.4);
       const hs=[s*(.7+.6*Math.random()),s*(.45+.4*Math.random()),s*(.7+.6*Math.random())], rr=(hs[0]+hs[1]+hs[2])/3, sx=x+dir[0]*r*.25, sz=z+dir[2]*r*.25, sh=.75+.4*Math.random();
-      G.balls.push({p:[sx,this.R.terrain.heightAt(sx,sz)+rr+.4,sz],v:[dir[0]*sp,dir[1]*sp,dir[2]*sp],w:[(Math.random()-.5)*12,(Math.random()-.5)*12,(Math.random()-.5)*12],q:[0,0,0,1],R:new Float32Array([1,0,0,0,1,0,0,0,1]),
+      G.balls.push({...geBallBody(sx,this.R.terrain.heightAt(sx,sz)+rr+.4,sz,dir[0]*sp,dir[1]*sp,dir[2]*sp,(Math.random()-.5)*12,(Math.random()-.5)*12,(Math.random()-.5)*12),   /* v185: arrays from the pool (collision/ball_pool.js) */
         r:rr,m:RP.massOf(2000,8*hs[0]*hs[1]*hs[2]),col:[pal[0]/255*sh,pal[1]/255*sh,pal[2]/255*sh,m+.05],air:true,debris:true,hs,born:this.R.core.time||0}); }
-    let nd=G.balls.filter(b=>b.debris).length; while(nd>GP_DEBRIS_MAX){ G.balls.splice(G.balls.findIndex(b=>b.debris),1); nd--; } }
+    let nd=G.balls.filter(b=>b.debris).length; while(nd>GP_DEBRIS_MAX){ geBallFree(G.balls.splice(G.balls.findIndex(b=>b.debris),1)[0]); nd--; } }
   tick(dt,P){ const G=this.G;
     /* a new world: the old changes no longer apply; kept changes are made again for this world */
     if(G.genN!==this.genN&&!G.genJob&&G.H&&this.R.terrain.heights){ this.genN=G.genN; this.snap=null; this.ops=[]; G.terrainClear=[]; if(G.balls) G.balls=G.balls.filter(b=>!b.debris);

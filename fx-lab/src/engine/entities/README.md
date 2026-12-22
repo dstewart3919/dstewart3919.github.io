@@ -13,7 +13,7 @@ entities: the part of new_effects67.js that belongs to this system
 - `objUpdate(t)` 
 - `objDraw(depth,U,pl)` 
 
-## `pe_entity_mgr.js` (15 KB)
+## `pe_entity_mgr.js` (18 KB)
 entities: the part of  that belongs to this system
 
 - `constructor()` 
@@ -29,6 +29,7 @@ entities: the part of  that belongs to this system
 - `cull(X)` 
 - `add(kind,o={})` 
 - `move(id,pos)` 
+- `attach(id,parentId,local)` 
 - `remove(id)` 
 - `get(id)` 
 - `byKind(kind)` 
@@ -39,3 +40,30 @@ entities: the part of  that belongs to this system
 - `line()` 
 - `init(R)` 
 - `sources(G)` 
+
+## `pe_changed.js` (16 KB)
+entities: the part of  that belongs to this system
+
+- `constructor()` 
+- `count(k,n)` 
+- `subscribe(name,fn,label)` 
+- `begin(P)` 
+- `who()` 
+- `node(e)` — who reacted to the set that is now over (the passes of that frame have run)
+- `spawn(e)` 
+- `gone(e)` 
+- `track(e)` 
+- `scan(EM,n)` 
+- `end(EM,P)` 
+- `fresh()` 
+- `has(kinds,bits)` — the set is this frame's (the entity manager ran): otherwise every system does its work as before
+- `own(EM,P)` 
+- `cascade(i,csm,P,frame)` 
+- `navStill(N,P)` 
+- `lightsStill(LM,P)` 
+- `probesKnown(Pr,s,P)` 
+- `refit(name)` 
+- `refitEntity(EM,e)` 
+- `stats()` 
+- `line()` 
+- `init(R)` 
