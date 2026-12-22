@@ -6,7 +6,7 @@ Predator Engine system folder. Files in build order (engine/manifest.json). Gene
 water: the part of  that belongs to this system
 
 
-## `shaders.js` (13 KB)
+## `shaders.js` (14 KB)
 water: the part of  that belongs to this system
 
 
@@ -185,6 +185,16 @@ water: the part of  that belongs to this system
 - `step(dt,P)` 
 - `draw(host,X)` 
 - `report()` 
+
+## `water_reflfix.js` (7 KB)
+water: the part of  that belongs to this system
+
+- `constructor()` 
+- `exact(P)` 
+- `init(R)` 
+- `envU(P)` 
+- `report()` — for the sky cube (sky/render.js): while the cloud sky is what is seen, the cube's sun is as small as its faces
+- `line()` 
 
 ## `water_iface.js` (1 KB)
 water: the part of  that belongs to this system

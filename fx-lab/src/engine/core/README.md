@@ -136,7 +136,7 @@ core: the part of ge_render.js that belongs to this system
 - `dispose()` 
 - `frameSetup(X)` 
 
-## `pe_log.js` (16 KB)
+## `pe_log.js` (17 KB)
 crash and error log, the Report button and the device report (CrashLog)
 
 - `constructor()` 
@@ -160,6 +160,56 @@ core: the part of  that belongs to this system
 - `line()` 
 - `report()` 
 - `for(const [k,label] of GE_OBJ_KINDS)` — settings: one row per kind and flag; "As placed" is today's behaviour
+
+## `pe_pool.js` (5 KB)
+core: the part of  that belongs to this system
+
+- `constructor(name,make,reset,cap)` 
+- `get()` 
+- `put(o)` 
+- `stats()` 
+- `constructor(make)` — scratch: one growing row per shape, an index that goes back to 0 each frame
+- `next()` 
+- `reset()` 
+- `constructor()` 
+- `make(name,make,reset,cap)` 
+- `pool(name)` 
+- `v3(x,y,z)` 
+- `v4(x,y,z,w)` 
+- `xyz(x,y,z)` 
+- `f32(n)` 
+- `frame(P)` 
+- `grown()` — the frame starts: every scratch value is free again
+- `stats()` 
+- `line()` 
+- `init(R)` 
+
+## `pe_scene_graph.js` (10 KB)
+core: the part of  that belongs to this system
+
+- `constructor()` 
+- `grow(cap)` 
+- `add(parent,tag)` 
+- `link(id,p)` 
+- `unlink(id)` 
+- `alive(id)` 
+- `attach(id,p)` 
+- `remove(id)` 
+- `touch(id)` 
+- `setPos(id,x,y,z)` 
+- `setTRS(id,p,q,s)` 
+- `setLocal(id,M,off)` 
+- `one(id)` 
+- `update(P)` 
+- `world(id,out)` 
+- `worldPos(id,out)` 
+- `movedAt(id)` 
+- `tag(id)` 
+- `kids(id)` 
+- `rig(m)` 
+- `stats()` — an animated model that plays nothing: its pose (every node's world matrix, every joint) is the same as last ti
+- `line()` 
+- `init(R)` 
 
 ## `pe_fsm.js` (5 KB)
 core: the part of  that belongs to this system
@@ -210,6 +260,6 @@ core: the part of  that belongs to this system
 - `parse(line)` 
 - `report()` 
 
-## `main.js` (11 KB)
+## `main.js` (13 KB)
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 

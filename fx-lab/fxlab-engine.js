@@ -451,6 +451,139 @@ const GE_PVS=`#version 300 es
 const GE_CONIFERS=['Conifer',...Object.keys(DP.tree.TREE_PRESETS).filter(k=>k!=='Conifer'&&/conifer|pine|spruce|redwood|cypress|\bfir\b|cedar|larch|sequoia/i.test(k)&&!DP.tree.BUSH_PRESETS.includes(k))].filter(k=>DP.tree.TREE_PRESETS[k]);   /* v161: every conifer preset DynamicPlants has */
 const GE_BROAD=Object.keys(DP.tree.TREE_PRESETS).filter(k=>!DP.tree.BUSH_PRESETS.includes(k)&&!GE_CONIFERS.includes(k));
 
+/* =====================================================================
+   Predator Engine · renderer · texture size cap (renderer/pe_texcap.js): class TexCapSystem (TexCap). v185.
+   A phone's GPU has a largest texture size (gl.MAX_TEXTURE_SIZE: 4096 on many, 2048 on some old ones). A texture or render target asked for above it
+   is simply not made: the pass that draws into it draws nothing and everything that reads it reads black. This file makes that impossible, for every
+   system at once, without the systems knowing:
+     the cap      the device's own limit, or a smaller one: the setting "Texture size cap" (device limit, by tier, or a fixed size) or the link
+                  (index.html?texcap=2048#game_engine, in force from the first texture on, which is how a small phone is tested on a big GPU)
+     clamped      a texture, texture array, cube map or render buffer asked for above the cap is made smaller instead, halved until it fits (2x, 4x ...).
+                  The shadow atlas, the impostor atlases, the hole mask, the light map and the material arrays all pass through here.
+     drawing      a framebuffer on a clamped texture has its viewport and scissor scaled by the same factor, so a pass that draws "0,0,4096,4096" fills the
+                  2048 texture exactly: atlases keep their layout (every tile is halved in place), nothing is cropped
+     uploads      pixels given for a clamped texture are shrunk on the way in (averaged for colour, nearest for one- and two-channel data and for
+                  integer or half-float data, so ids and masks stay ids and masks); pictures are drawn smaller first; a compressed texture drops its
+                  biggest mip levels (it must come with smaller ones: one that does not is listed as "could not be clamped")
+     reading      readPixels and blitFramebuffer on a clamped target are scaled the same way; readPixels hands back the size that was asked for
+     the limit    gl.getParameter(MAX_TEXTURE_SIZE) answers with the cap, so code that sizes itself from the limit already fits
+   Shaders read textures by 0..1 coordinates or ask textureSize(), so they see the smaller texture without change.
+   A system that would rather pick its own smaller size asks peCap(n) (n or the cap, whichever is smaller) before it allocates.
+   Nothing here costs anything until something is clamped: each hook is one comparison on calls that make or resize textures.
+   Report line "texture size cap": the cap, where it comes from, and every clamped texture (from -> to, what asked for it, how many).
+     TexCap.report() / GE.texcap()   the same as data        command: texcap [size|off]   a cap for textures made from now on
+   This file is the hooks and loads early (before anything makes a texture); the system, its setting and its Report line are in renderer/pe_texcap_sys.js.
+   ===================================================================== */
+const PE_TEXCAP={real:0,real3:0,forced:0,cap:0,why:'device limit',n:0,list:new Map(),bad:new Map(),tex:new WeakMap(),fb:new WeakMap(),cur:null,curR:null,sh:0,vp:[0,0,0,0],sc:[0,0,0,0],vpSet:false,scSet:false,o:{},biggest:0};
+/* n, or the cap if that is smaller */
+function peCap(n){ const c=PE_TEXCAP.cap; return c&&n>c?c:n; }
+(function(){ if(typeof gl==='undefined'||!gl||typeof WebGL2RenderingContext==='undefined'||!(gl instanceof WebGL2RenderingContext)) return;
+  const C=PE_TEXCAP, P=WebGL2RenderingContext.prototype, G=gl, o=C.o; if(P.__peTexCap) return; P.__peTexCap=true;
+  for(const k of ['getParameter','texImage2D','texSubImage2D','texStorage2D','texImage3D','texSubImage3D','texStorage3D','compressedTexImage2D','compressedTexSubImage2D','compressedTexImage3D','compressedTexSubImage3D',
+    'renderbufferStorage','renderbufferStorageMultisample','framebufferTexture2D','framebufferTextureLayer','bindFramebuffer','viewport','scissor','readPixels','blitFramebuffer']) o[k]=P[k];
+  C.real=o.getParameter.call(G,G.MAX_TEXTURE_SIZE)||4096; C.real3=o.getParameter.call(G,G.MAX_3D_TEXTURE_SIZE)||256; C.realCube=o.getParameter.call(G,G.MAX_CUBE_MAP_TEXTURE_SIZE)||C.real; C.realRb=o.getParameter.call(G,G.MAX_RENDERBUFFER_SIZE)||C.real;
+  const m=typeof location!=='undefined'?String(location.hash+'&'+location.search).match(/[#&?]texcap=(\d+)/):null; C.forced=m?Math.max(64,+m[1]):0;
+  C.cap=C.forced?Math.min(C.real,C.forced):C.real; if(C.forced) C.why='forced by the link (texcap='+C.forced+')';
+  const BIND={}; BIND[G.TEXTURE_2D]=G.TEXTURE_BINDING_2D; BIND[G.TEXTURE_2D_ARRAY]=G.TEXTURE_BINDING_2D_ARRAY; BIND[G.TEXTURE_3D]=G.TEXTURE_BINDING_3D; BIND[G.TEXTURE_CUBE_MAP]=G.TEXTURE_BINDING_CUBE_MAP;
+  for(let f=0;f<6;f++) BIND[G.TEXTURE_CUBE_MAP_POSITIVE_X+f]=G.TEXTURE_BINDING_CUBE_MAP;
+  const KIND={}; KIND[G.TEXTURE_2D]='texture'; KIND[G.TEXTURE_2D_ARRAY]='texture array'; KIND[G.TEXTURE_3D]='3D texture'; KIND[G.TEXTURE_CUBE_MAP]='cube map'; for(let f=0;f<6;f++) KIND[G.TEXTURE_CUBE_MAP_POSITIVE_X+f]='cube map';
+  const bound=t=>{ const b=BIND[t]; return b?o.getParameter.call(G,b):null; };
+  const capOf=t=>KIND[t]==='cube map'?Math.min(C.cap,C.realCube):C.cap;
+  const shift=(w,h,cap)=>{ let k=0; while((Math.max(w,h)>>k)>cap) k++; return k; };
+  const dn=(v,s)=>Math.max(1,v>>s);
+  /* who asked: the first named callers above the allocation helpers */
+  const SKIP=/texImage|texStorage|renderbufferStorage|compressedTex|^fbo$|^dfbo$|^w$|^note$|^fail$|^who$|^info$|^comp$|^geRT$|RenderTargetManager|TextureManager|^Array\.|^anonymous|^eval|forEach|^new Promise/;
+  const who=()=>{ const st=String(new Error().stack||'').split('\n').slice(2), out=[]; for(const l of st){ const mm=l.match(/^\s*at (?:async )?([^\s(]+) \(/)||l.match(/^([^@\s]+)@/); if(!mm) continue; const n=mm[1].replace(/^(HTML\w+|WebGL2RenderingContext)\./,''); if(SKIP.test(n)||n.startsWith('P.')||n[0]==='<') continue; out.push(n); if(out.length>=3) break; } return out.join(' < ')||'(top level)'; };
+  const note=(kind,w,h,k,extra)=>{ C.n++; const key=kind+' '+w+'x'+h+(extra||'')+' -> '+dn(w,k)+'x'+dn(h,k)+' ('+who()+')', e=C.list.get(key); if(e) e.n++; else if(C.list.size<64) C.list.set(key,{n:1}); };
+  const fail=(what)=>{ const key=what+' ('+who()+')', e=C.bad.get(key); if(e) e.n++; else if(C.bad.size<32) C.bad.set(key,{n:1}); };
+  /* ---------- shrinking pixels on the way in ---------- */
+  const COMPS={}; COMPS[G.RED]=1; COMPS[G.RED_INTEGER]=1; COMPS[G.DEPTH_COMPONENT]=1; COMPS[G.LUMINANCE]=1; COMPS[G.ALPHA]=1; COMPS[G.RG]=2; COMPS[G.RG_INTEGER]=2; COMPS[G.LUMINANCE_ALPHA]=2; COMPS[G.RGB]=3; COMPS[G.RGB_INTEGER]=3; COMPS[G.RGBA]=4; COMPS[G.RGBA_INTEGER]=4;
+  const INTF=new Set([G.RED_INTEGER,G.RG_INTEGER,G.RGB_INTEGER,G.RGBA_INTEGER]);
+  /* src: w x h x d pixels; returns (w>>s) x (h>>s) x d of the same array type. Rows are padded to the unpack alignment as GL reads and expects them. */
+  const down=(src,off,w,h,d,s,format,type)=>{ if(!src||!ArrayBuffer.isView(src)) return null; if(src instanceof DataView) return null;
+    const packed=type===G.UNSIGNED_SHORT_5_6_5||type===G.UNSIGNED_SHORT_4_4_4_4||type===G.UNSIGNED_SHORT_5_5_5_1||type===G.UNSIGNED_INT_2_10_10_10_REV||type===G.UNSIGNED_INT_10F_11F_11F_REV||type===G.UNSIGNED_INT_5_9_9_9_REV||type===G.UNSIGNED_INT_24_8;
+    const nc=packed?1:(COMPS[format]||4), bpe=src.BYTES_PER_ELEMENT, al=o.getParameter.call(G,G.UNPACK_ALIGNMENT)||4, f=1<<s, nw=dn(w,s), nh=dn(h,s);
+    const rowE=r=>Math.ceil(r*nc*bpe/al)*al/bpe, sr=rowE(w), dr=rowE(nw), out=new src.constructor(dr*nh*d);
+    const avg=!packed&&!INTF.has(format)&&nc>=3&&(type===G.UNSIGNED_BYTE||type===G.FLOAT), fx=Math.min(f,w), fy=Math.min(f,h), inv=1/(fx*fy);
+    for(let z=0;z<d;z++){ const so=off+z*sr*h, dO=z*dr*nh;
+      for(let y=0;y<nh;y++) for(let x=0;x<nw;x++){ const di=dO+y*dr+x*nc, sx=x*f, sy=y*f;
+        if(avg){ for(let c=0;c<nc;c++){ let a=0; for(let j=0;j<fy;j++){ const row=so+(sy+j)*sr+sx*nc+c; for(let i=0;i<fx;i++) a+=src[row+i*nc]; } out[di+c]=a*inv; } }
+        else { const si=so+sy*sr+sx*nc; for(let c=0;c<nc;c++) out[di+c]=src[si+c]; } } }
+    return out; };
+  /* a picture (image, canvas, video frame, ImageData, ImageBitmap) drawn smaller */
+  const dimsOf=s=>s?[s.naturalWidth||s.videoWidth||s.displayWidth||s.width||0,s.naturalHeight||s.videoHeight||s.displayHeight||s.height||0]:[0,0];
+  const small=(s,w,h,k)=>{ const c=document.createElement('canvas'); c.width=dn(w,k); c.height=dn(h,k); const x=c.getContext('2d');
+    if(typeof ImageData!=='undefined'&&s instanceof ImageData){ const t=document.createElement('canvas'); t.width=w; t.height=h; t.getContext('2d').putImageData(s,0,0); s=t; }
+    x.drawImage(s,0,0,c.width,c.height); return c; };
+  const isView=v=>v&&ArrayBuffer.isView(v);
+  const info=(target,make,k,w,h)=>{ const t=bound(target); if(!t) return null; if(make){ if(k) C.tex.set(t,{k,w,h}); else if(C.tex.has(t)) C.tex.delete(t); return k?C.tex.get(t):null; } return C.tex.get(t)||null; };
+  const mine=c=>c===G;
+  /* ---------- making textures ---------- */
+  P.texImage2D=function(...a){ if(!mine(this)) return o.texImage2D.apply(this,a);
+    const lvl=a[1]; let w,h,src=null; if(a.length===6){ src=a[5]; [w,h]=dimsOf(src); } else { w=a[3]; h=a[4]; }
+    if(w>C.biggest) C.biggest=w; if(h>C.biggest) C.biggest=h;
+    let k=0, I=null; if(lvl===0){ k=shift(w,h,capOf(a[0])); if(k||C.n){ I=info(a[0],true,k,w,h); if(k) note(KIND[a[0]]||'texture',w,h,k); } } else if(C.n){ I=info(a[0]); k=I?I.k:0; }
+    if(!k) return o.texImage2D.apply(this,a);
+    if(lvl>=k){ a[1]=lvl-k; return o.texImage2D.apply(this,a); }   /* a mip level that already fits: it becomes the new top (or a lower level) as it is */
+    const s=k-lvl; a[1]=0;
+    if(a.length===6){ a[5]=small(src,w,h,s); return o.texImage2D.apply(this,a); }
+    if(isView(a[8])){ const d=down(a[8],a[9]||0,w,h,1,s,a[6],a[7]); if(!d){ fail('texture '+w+'x'+h+': pixels of a kind that cannot be shrunk'); return; } a[8]=d; a.length=9; }
+    else if(a[8]&&typeof a[8]==='object'){ a[8]=small(a[8],w,h,s); }
+    a[3]=dn(w,s); a[4]=dn(h,s); return o.texImage2D.apply(this,a); };
+  P.texSubImage2D=function(...a){ if(!C.n||!mine(this)) return o.texSubImage2D.apply(this,a); const I=info(a[0]); if(!I) return o.texSubImage2D.apply(this,a);
+    const lvl=a[1], k=I.k; if(lvl>=k){ a[1]=lvl-k; return o.texSubImage2D.apply(this,a); } const s=k-lvl; a[1]=0; a[2]>>=s; a[3]>>=s;
+    if(a.length===7){ const [w,h]=dimsOf(a[6]); a[6]=small(a[6],w,h,s); return o.texSubImage2D.apply(this,a); }
+    const w=a[4], h=a[5]; if(isView(a[8])){ const d=down(a[8],a[9]||0,w,h,1,s,a[6],a[7]); if(!d){ fail('texture update '+w+'x'+h+': pixels of a kind that cannot be shrunk'); return; } a[8]=d; a.length=9; }
+    else if(a[8]&&typeof a[8]==='object') a[8]=small(a[8],w,h,s);
+    a[4]=dn(w,s); a[5]=dn(h,s); return o.texSubImage2D.apply(this,a); };
+  P.texStorage2D=function(target,levels,internal,w,h){ if(!mine(this)) return o.texStorage2D.call(this,target,levels,internal,w,h); if(w>C.biggest) C.biggest=w; if(h>C.biggest) C.biggest=h;
+    const k=shift(w,h,capOf(target)); if(k||C.n) info(target,true,k,w,h); if(!k) return o.texStorage2D.call(this,target,levels,internal,w,h);
+    note(KIND[target]||'texture',w,h,k); const nw=dn(w,k), nh=dn(h,k); return o.texStorage2D.call(this,target,Math.max(1,Math.min(levels-k,Math.floor(Math.log2(Math.max(nw,nh)))+1)),internal,nw,nh); };
+  const tooDeep=(target,d)=>{ if(target===G.TEXTURE_3D&&d>C.real3){ fail('3D texture '+d+' deep: over the device\'s 3D limit '+C.real3); return true; } return false; };
+  P.texStorage3D=function(target,levels,internal,w,h,d){ if(!mine(this)) return o.texStorage3D.call(this,target,levels,internal,w,h,d); if(w>C.biggest) C.biggest=w; if(h>C.biggest) C.biggest=h;
+    const is3=target===G.TEXTURE_3D, k=is3?0:shift(w,h,capOf(target)); if(is3&&(Math.max(w,h)>Math.min(C.real3,C.cap)||tooDeep(target,d))) fail('3D texture '+w+'x'+h+'x'+d+': 3D textures are not clamped');
+    if(k||C.n) info(target,true,k,w,h); if(!k) return o.texStorage3D.call(this,target,levels,internal,w,h,d);
+    note(KIND[target]||'texture array',w,h,k,'x'+d); const nw=dn(w,k), nh=dn(h,k); return o.texStorage3D.call(this,target,Math.max(1,Math.min(levels-k,Math.floor(Math.log2(Math.max(nw,nh)))+1)),internal,nw,nh,d); };
+  P.texImage3D=function(...a){ if(!mine(this)) return o.texImage3D.apply(this,a); const lvl=a[1], w=a[3], h=a[4], d=a[5], is3=a[0]===G.TEXTURE_3D; if(w>C.biggest) C.biggest=w; if(h>C.biggest) C.biggest=h;
+    let k=0, I=null; if(lvl===0){ k=is3?0:shift(w,h,capOf(a[0])); if(is3&&Math.max(w,h)>Math.min(C.real3,C.cap)) fail('3D texture '+w+'x'+h+'x'+d+': 3D textures are not clamped'); if(k||C.n){ I=info(a[0],true,k,w,h); if(k) note(KIND[a[0]]||'texture array',w,h,k,'x'+d); } } else if(C.n){ I=info(a[0]); k=I?I.k:0; }
+    if(!k) return o.texImage3D.apply(this,a); if(lvl>=k){ a[1]=lvl-k; return o.texImage3D.apply(this,a); } const s=k-lvl; a[1]=0;
+    if(isView(a[9])){ const q=down(a[9],a[10]||0,w,h,d,s,a[7],a[8]); if(!q){ fail('texture array '+w+'x'+h+': pixels of a kind that cannot be shrunk'); return; } a[9]=q; a.length=10; } else if(a[9]&&typeof a[9]==='object') a[9]=small(a[9],w,h,s);
+    a[3]=dn(w,s); a[4]=dn(h,s); return o.texImage3D.apply(this,a); };
+  P.texSubImage3D=function(...a){ if(!C.n||!mine(this)) return o.texSubImage3D.apply(this,a); const I=info(a[0]); if(!I) return o.texSubImage3D.apply(this,a);
+    const lvl=a[1], k=I.k; if(lvl>=k){ a[1]=lvl-k; return o.texSubImage3D.apply(this,a); } const s=k-lvl, w=a[5], h=a[6], d=a[7]; a[1]=0; a[2]>>=s; a[3]>>=s;
+    if(isView(a[10])){ const q=down(a[10],a[11]||0,w,h,d,s,a[8],a[9]); if(!q){ fail('texture array update '+w+'x'+h+': pixels of a kind that cannot be shrunk'); return; } a[10]=q; a.length=11; } else if(a[10]&&typeof a[10]==='object') a[10]=small(a[10],w,h,s);
+    a[5]=dn(w,s); a[6]=dn(h,s); return o.texSubImage3D.apply(this,a); };
+  /* compressed blocks cannot be shrunk here: the levels that are too big are left out and the first one that fits becomes the top */
+  const comp=(name,sub,three)=>{ P[name]=function(...a){ if(!mine(this)) return o[name].apply(this,a); const lvl=a[1]; let k=0, I=null;
+      if(!sub){ const w=a[3], h=a[4]; if(w>C.biggest) C.biggest=w; if(h>C.biggest) C.biggest=h; if(lvl===0){ k=shift(w,h,capOf(a[0])); if(k||C.n){ I=info(a[0],true,k,w,h); if(k){ I.comp=true; I.got=false; I.name=w+'x'+h; note('compressed '+(KIND[a[0]]||'texture'),w,h,k); C.comp=(C.comp||[]); C.comp.push(I); } } } else if(C.n){ I=info(a[0]); k=I?I.k:0; } }
+      else if(C.n){ I=info(a[0]); k=I?I.k:0; }
+      if(!k) return o[name].apply(this,a); if(lvl<k) return;   /* too big: left out */ if(I) I.got=true; a[1]=lvl-k; return o[name].apply(this,a); }; };
+  comp('compressedTexImage2D',false); comp('compressedTexSubImage2D',true); comp('compressedTexImage3D',false); comp('compressedTexSubImage3D',true);
+  /* ---------- render buffers and framebuffers ---------- */
+  P.renderbufferStorage=function(target,internal,w,h){ if(!mine(this)) return o.renderbufferStorage.call(this,target,internal,w,h); const k=shift(w,h,Math.min(C.cap,C.realRb)); if(k) note('render buffer',w,h,k); return o.renderbufferStorage.call(this,target,internal,dn(w,k),dn(h,k)); };
+  P.renderbufferStorageMultisample=function(target,n,internal,w,h){ if(!mine(this)) return o.renderbufferStorageMultisample.call(this,target,n,internal,w,h); const k=shift(w,h,Math.min(C.cap,C.realRb)); if(k) note('render buffer',w,h,k); return o.renderbufferStorageMultisample.call(this,target,n,internal,dn(w,k),dn(h,k)); };
+  const apply=()=>{ const s=C.sh, v=C.vp, c=C.sc; if(C.vpSet) o.viewport.call(G,v[0]>>s,v[1]>>s,dn(v[2],s),dn(v[3],s)); if(C.scSet) o.scissor.call(G,c[0]>>s,c[1]>>s,dn(c[2],s),dn(c[3],s)); };
+  const fbOf=t=>t===G.READ_FRAMEBUFFER?C.curR:C.cur;
+  /* a framebuffer on a clamped texture remembers by how much; a mip level asked for moves down with the texture's levels */
+  const attach=(target,att,tex,level)=>{ const I=tex?C.tex.get(tex):null, k=I?I.k:0, f=fbOf(target), s=Math.max(0,k-level);
+    if(f&&(s||(att===G.COLOR_ATTACHMENT0&&C.fb.has(f)))){ C.fb.set(f,s); if(f===C.cur&&C.sh!==s){ C.sh=s; apply(); } } return Math.max(0,level-k); };
+  P.framebufferTexture2D=function(target,att,textarget,tex,level){ if(!C.n||!mine(this)) return o.framebufferTexture2D.call(this,target,att,textarget,tex,level); return o.framebufferTexture2D.call(this,target,att,textarget,tex,attach(target,att,tex,level||0)); };
+  P.framebufferTextureLayer=function(target,att,tex,level,layer){ if(!C.n||!mine(this)) return o.framebufferTextureLayer.call(this,target,att,tex,level,layer); return o.framebufferTextureLayer.call(this,target,att,tex,attach(target,att,tex,level||0),layer); };
+  P.bindFramebuffer=function(target,fb){ o.bindFramebuffer.call(this,target,fb); if(!mine(this)) return; fb=fb||null; if(target!==G.READ_FRAMEBUFFER) C.cur=fb; if(target!==G.DRAW_FRAMEBUFFER) C.curR=fb;
+    if(C.n&&target!==G.READ_FRAMEBUFFER){ const s=fb?(C.fb.get(fb)||0):0; if(s!==C.sh){ C.sh=s; apply(); } } };
+  P.viewport=function(x,y,w,h){ if(!mine(this)) return o.viewport.call(this,x,y,w,h); const v=C.vp; v[0]=x; v[1]=y; v[2]=w; v[3]=h; C.vpSet=true; const s=C.sh; if(s) o.viewport.call(this,x>>s,y>>s,dn(w,s),dn(h,s)); else o.viewport.call(this,x,y,w,h); };
+  P.scissor=function(x,y,w,h){ if(!mine(this)) return o.scissor.call(this,x,y,w,h); const v=C.sc; v[0]=x; v[1]=y; v[2]=w; v[3]=h; C.scSet=true; const s=C.sh; if(s) o.scissor.call(this,x>>s,y>>s,dn(w,s),dn(h,s)); else o.scissor.call(this,x,y,w,h); };
+  /* reading back from a clamped target: read the smaller area and spread it over the array that was asked for (nearest) */
+  P.readPixels=function(...a){ if(!C.n||!mine(this)) return o.readPixels.apply(this,a); const s=C.curR?(C.fb.get(C.curR)||0):0; if(!s) return o.readPixels.apply(this,a);
+    const [x,y,w,h,format,type,dst]=a, off=a[7]||0, nw=dn(w,s), nh=dn(h,s); if(!isView(dst)){ a[0]=x>>s; a[1]=y>>s; a[2]=nw; a[3]=nh; return o.readPixels.apply(this,a); }
+    const nc=COMPS[format]||4, tmp=new dst.constructor(nw*nh*nc); const al=o.getParameter.call(G,G.PACK_ALIGNMENT); if(al!==1) this.pixelStorei(G.PACK_ALIGNMENT,1); o.readPixels.call(this,x>>s,y>>s,nw,nh,format,type,tmp); if(al!==1) this.pixelStorei(G.PACK_ALIGNMENT,al);
+    const rowE=Math.ceil(w*nc*dst.BYTES_PER_ELEMENT/al)*al/dst.BYTES_PER_ELEMENT; for(let j=0;j<h;j++){ const sj=Math.min(nh-1,j>>s); for(let i=0;i<w;i++){ const si=(sj*nw+Math.min(nw-1,i>>s))*nc, di=off+j*rowE+i*nc; for(let c=0;c<nc;c++) dst[di+c]=tmp[si+c]; } } };
+  P.blitFramebuffer=function(a0,a1,a2,a3,b0,b1,b2,b3,mask,filter){ if(!C.n||!mine(this)) return o.blitFramebuffer.call(this,a0,a1,a2,a3,b0,b1,b2,b3,mask,filter); const r=C.curR?(C.fb.get(C.curR)||0):0, d=C.cur?(C.fb.get(C.cur)||0):0;
+    return o.blitFramebuffer.call(this,a0>>r,a1>>r,Math.max((a0>>r)+1,a2>>r),Math.max((a1>>r)+1,a3>>r),b0>>d,b1>>d,Math.max((b0>>d)+1,b2>>d),Math.max((b1>>d)+1,b3>>d),mask,filter); };
+  P.getParameter=function(p){ if(C.sh&&mine(this)){ if(p===G.VIEWPORT&&C.vpSet) return new Int32Array(C.vp); if(p===G.SCISSOR_BOX&&C.scSet) return new Int32Array(C.sc); }   /* on a clamped target the viewport reads back as it was asked for */
+    if(mine(this)&&C.cap<C.real){ if(p===G.MAX_TEXTURE_SIZE) return C.cap; if(p===G.MAX_CUBE_MAP_TEXTURE_SIZE) return Math.min(C.cap,C.realCube); if(p===G.MAX_RENDERBUFFER_SIZE) return Math.min(C.cap,C.realRb); } return o.getParameter.call(this,p); };
+})();
+
 /* Predator Engine · camera · its settings groups for the panel (split out of the core's one list in v105; GameEngine.schema lists them in panel order, core/core2.js) */
 /* the lens presets (camera/pe_lens.js) */
 const GE_LENSES=['Normal','Fisheye','Anamorphic (2.39:1 letterbox)'];
@@ -776,8 +909,8 @@ void main(){ vUvF=geFish(geUvIn()); vec4 m=texture(uScene,vUv); m.a=Dn(vUv); flo
           o=vec4(col*uAE,1.); }   /* auto exposure (ge_exposure.js) */`);
 
 /* Predator Engine · sky · its core shader programs (split out of the core's init in v105). Each is built once, at the engine's init: GE_PROG.<name>() -> this.p.<name> */
-GE_PROG.skyGen=()=>geProgram(RL_HEAD+`in vec2 vUv; out vec4 o; uniform vec3 uSunL,uSunC; ${FXR.glsl.cam} ${RL_SKY}
-        void main(){ vec3 rd=rayDir(vUv), c=skyCol(rd); float mu=dot(rd,uSunL);
+GE_PROG.skyGen=()=>geProgram(RL_HEAD+`in vec2 vUv; out vec4 o; uniform vec3 uSunL,uSunC; uniform vec2 uSunLobe; ${FXR.glsl.cam} ${RL_SKY}
+        void main(){ vec3 rd=rayDir(vUv), c=skyCol(rd); float mu=dot(rd,uSunL);${typeof GE_WRF_CUBE!=='undefined'?GE_WRF_CUBE:''}
           /* the bright haze round the sun (Mie forward scattering, as in the atmospheric sky), fading below the horizon and once the sun has set */
           c+=uSunC*.018*.4224/pow(max(1.5776-1.52*mu,1e-3),1.5)*smoothstep(-.05,.1,rd.y)*smoothstep(-.2,.05,uSunL.y); o=vec4(c,1.); }`);
 
@@ -978,7 +1111,7 @@ GE_PROG.pBake=()=>geProgram(`#version 300 es
         void main(){ vN=aN; vC=aC; vUv=aUV; gl_Position=vec4(aP.x/uBx.x,aP.y/uBx.y*2.-1.,-aP.z/uBx.x*.5,1.); }`);
 
 GE_PROG.pSprite=()=>geProgram(GE_HEAD+GE_LM_ON+`in vec3 vW; in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uTex; ${GE_COMMON}
-        void main(){ geLmIn=1.; vec4 t=texture(uTex,vUv); if(t.a<.45) discard; vec3 alb=t.rgb*t.rgb; float dist=length(vW-uEye); int ci; float sh=geShadow(vW,vec3(0.,1.,0.),ci);
+        void main(){ geLmIn=1.; vec4 t=texture(uTex,vUv); if(t.a<geAc(.45)) discard; vec3 alb=t.rgb*t.rgb; float dist=length(vW-uEye); int ci; float sh=geShadow(vW,vec3(0.,1.,0.),ci);
           vec3 c=alb*(uSunC*(.5+.3*max(uSunL.y,0.))*sh+geSpot(vW,normalize(uEye-vW))*.8+mix(uAmbG,uAmbS,.75)); geGB(normalize(uEye-vW),alb); o0=vec4(geFog(c*uExp,(vW-uEye)/dist,dist),min(dist,4.9e4)); }`,`#version 300 es
         precision highp float; layout(location=0) in vec3 aP; layout(location=3) in vec2 aUV; layout(location=5) in vec4 aI0; layout(location=6) in vec4 aI1; uniform mat4 uVP; uniform vec3 uEye; uniform vec2 uSpr; ${GE_BEND} out vec3 vW; out vec2 vUv;
         void main(){ vec3 d=uEye-aI0.xyz; vec2 r=normalize(vec2(d.z,-d.x)+1e-5); vec3 p=aI0.xyz+vec3(r.x,0.,r.y)*(aP.x*uSpr.x*aI1.x)+vec3(0.,aP.y*uSpr.y*aI1.x,0.); vW=p; vUv=aUV; gl_Position=uVP*vec4(geBend(p),1.); }`);
@@ -991,7 +1124,7 @@ GE_PROG.plant=()=>geProgram(GE_HEAD+GE_LM_ON+`in vec3 vW,vN,vC; in vec2 vUv; in 
           if(bk){ vec3 dp1=dFdx(vW), dp2=dFdy(vW); vec2 du1=dFdx(vUv), du2=dFdy(vUv); vec3 a2=cross(dp2,nG), a1=cross(nG,dp1), T=a2*du1.x+a1*du2.x, B=a2*du1.y+a1*du2.y; float iv=inversesqrt(max(max(dot(T,T),dot(B,B)),1e-12)); TBN=mat3(T*iv,B*iv,nG);
             vec3 Ve=normalize(uEye-vW), Vt=vec3(dot(Ve,TBN[0]),dot(Ve,TBN[1]),dot(Ve,nG)); float fd=1.-smoothstep(25.,45.,dE);
             for(int i=0;i<2;i++){ float hh=texture(uTex2,uv).a; uv+=Vt.xy/max(Vt.z,.35)*(hh-.5)*.035*uBarkP*fd; } }   /* v161: bark parallax (DynamicPlants' bark height), two steps, fading out past 25 m */
-          vec3 alb=vC; if(uMode>0){ vec4 t=texture(uTex,uv); if(uMode==2&&t.a<mix(.4,.1,smoothstep(30.,140.,length(vW-uEye)))) discard; alb*=pow(t.rgb,vec3(2.2)); }
+          vec3 alb=vC; if(uMode>0){ vec4 t=texture(uTex,uv); if(uMode==2&&t.a<geAc(mix(.4,.1,smoothstep(30.,140.,length(vW-uEye))))) discard; alb*=pow(t.rgb,vec3(2.2)); }
           if(uMode!=1&&uSeas.a>0.){ float lm=dot(alb,vec3(.3,.59,.11)); alb=mix(alb,lm*uSeas.rgb,uSeas.a*smoothstep(0.,.2,(alb.g-max(alb.r,alb.b)*.8)/max(alb.g,1e-3))); }   /* season: green leaves and blades turn (flowers keep their colour) */
           /* where a plant meets the ground it takes the ground's own colour (from the baked ground texture) and a little contact shade, so trunks and blades grow out of the land instead of cutting into it */
           if(uGB.y>0.&&vH<uGB.x){ vec3 g=texture(uMac,vW.xz/uS+.5).rgb; float k=1.-smoothstep(0.,uGB.x,vH); alb=mix(alb,g*g,k*uGB.y)*(1.-.3*k*k); }
@@ -1055,7 +1188,7 @@ GE_PROG.shore=()=>frag(`uniform sampler2D uT,uW,uSrcT; uniform vec2 uDir; unifor
 
 GE_PROG.water=()=>geProgram(GE_HEAD+`in vec3 vP; in vec2 vQ; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${GE_WAKE} ${GE_GLINT_GLSL}
 ${GE_SEASUN}
-        uniform sampler2D uT,uW,uSh,uScene,uPl,uFallM; uniform samplerCube uSkyCube; uniform vec2 uRes; uniform vec3 uWCol; uniform float uCaust,uWShaft,uAbs,uFoamI,uFoamV,uRefr,uPlanar,uWindK,uShoreF,uLodD,uOcOn,uWSteep; uniform vec3 uRefD;
+        uniform sampler2D uT,uW,uSh,uScene,uPl,uFallM; uniform samplerCube uSkyCube; uniform vec2 uRes; uniform vec3 uWCol; uniform float uCaust,uWShaft,uAbs,uFoamI,uFoamV,uRefr,uPlanar,uWindK,uShoreF,uLodD,uOcOn,uWSteep; uniform vec3 uRefD;${typeof GE_WRF_DECL!=='undefined'?GE_WRF_DECL:''}
         vec3 skyRefl(vec3 R){ vec3 c=textureLod(uSkyCube,R,0.).rgb; if(uSkyMode==0){
             if(uRefD.y>.05){ float a=dot(texture(uSkyF,vec2(.5,.85)).rgb,vec3(.3,.6,.1)), b=dot(textureLod(uSkyCube,uRefD,3.).rgb,vec3(.3,.6,.1)); c*=clamp((a+.02)/(b+.02),.5,1.8); }
             float z=dot(R,uCamF); if(z>.05){ vec2 uv=vec2(dot(R,uCR)/uAspect,dot(R,uCU))/z*uZoom*.5+.5, e=smoothstep(0.,.22,uv)*smoothstep(1.,.78,uv); c=mix(c,texture(uSkyF,clamp(uv,0.,1.)).rgb,e.x*e.y); } } return c; }
@@ -1066,7 +1199,7 @@ ${GE_SEASUN}
           vec2 uv=clamp(vP.xz/uS+.5,0.,1.); vec4 t=texture(uT,uv), w=texture(uW,uv), sh=texture(uSh,uv); float dW=vP.y-t.r; if(dW<0.) discard; if(texture(uFallM,uv).r>.5) discard; if(uWSteep>0.&&abs(gWn.y)<uWSteep*length(gWn)) discard;   /* a film down a cliff (terrain/terrain_fixes.js): only waterfall curtains stand that steep */
           if(uOcOn>.5&&t.r<0.&&t.r+w.r<.15) discard;   /* the sea belongs to the ocean surface (water/ocean_surface.js); this mesh keeps lakes, rivers and falls */   /* a waterfall curtain is drawn here (ge_falls.js) */
           float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist; vec2 suv=gl_FragCoord.xy/uRes;
-          vec3 ng=normalize(cross(dFdx(vP),dFdy(vP))); if(ng.y<0.) ng=-ng;
+          vec3 ng=normalize(cross(dFdx(vP),dFdy(vP))); if(ng.y<0.) ng=-ng;${typeof GE_WRF_NG!=='undefined'?GE_WRF_NG:''}
           float oc=t.a*smoothstep(.2,3.5,dW), fade=1./(1.+dist*.006); vec2 wg, wdir=vec2(cos(uWind),sin(uWind)); float crest, wh=geWave(vQ,uTime,wg,crest);
           /* flow map: two phases of the ripple and foam patterns slide along the baked velocity and cross-fade */
           vec2 fl=w.gb+wdir*uWindK*1.3*t.a; float sp=length(w.gb), ph=uTime*.35, p0=fract(ph), p1=fract(ph+.5), bl=abs(p0-.5)*2.;
@@ -1088,13 +1221,13 @@ ${GE_SEASUN}
             for(int i=0;i<4;i++){ float s=(float(i)+.5)*.25*dm; vec3 p=vP+rw*s; float dep=max(vP.y-p.y,0.); vec2 q=(p.xz+uSunL.xz/sy*dep)*.3;
               float c=pow(max(1.-abs(noise(vec3(q+uTime*.15,uTime*.3))-noise(vec3(q*1.6-uTime*.12+4.,uTime*.25)))*2.,0.),3.); acc+=c*exp(-(dep/sy+s)*uAbs*1.2); }
             body+=uWCol*uSunC*uExp*shd*acc*dm*.012*min(uCaust,2.)*(1.-eK)*smoothstep(160.,60.,dist); }
-          vec3 R=reflect(V,n); R.y=abs(R.y)+.02; R=normalize(R); vec3 refl=skyRefl(R);
+          vec3 R=reflect(V,n); R.y=abs(R.y)+.02; R=normalize(R); vec3 refl=skyRefl(R);${typeof GE_WRF_REFL!=='undefined'?GE_WRF_REFL:''}
           if(uPlanar>.5){ vec4 pr=textureLod(uPl,suv+n.xz*.04*fade,0.); refl=mix(refl,pr.rgb,smoothstep(.15,.85,pr.a)*t.a*smoothstep(1.5,.4,abs(vP.y-uSea))); }
           float F=(.02+.98*pow(1.-max(dot(n,-V),.06+.2*fade),5.))*.9;   /* the same rough-sea Fresnel the open sea beyond the map uses, so the two meet without a seam */
           #ifdef GE_FFTSEA
           vec3 col=mix(body,refl,F)+geSeaSun(n,V,vQ,uSunL,uSunC)*uExp*shd;
 #else
-          vec3 col=mix(body,refl,F)+uSunC*uExp*pow(max(dot(R,uSunL),0.),350.)*4.*shd; ocGl=uSunC*pow(max(dot(R,uSunL),0.),350.)*4.*shd;
+          vec3 col=mix(body,refl,F)+uSunC*uExp*pow(max(dot(R,uSunL),0.),350.)*4.*shd; ocGl=uSunC*pow(max(dot(R,uSunL),0.),350.)*4.*shd;${typeof GE_WRF_COL!=='undefined'?GE_WRF_COL:''}
 #endif
           float st=1.-ng.y, shore=pow(1.-smoothstep(.72,.985,sh.r),.8)*.7*(1.-t.a*smoothstep(4.,10.,-t.r)) /* deep open sea is no shoreline, whatever the simulation's rim says */, lap=.5+.5*sin(shore*9.-uTime*1.6+noise(vec3(vP.xz*.2,1.))*6.);
           float lap2=pow(.5+.5*sin(shore*16.-uTime*2.3+noise(vec3(vP.xz*.35,4.))*5.),3.), wk=min(uWindK,2.);
@@ -1143,7 +1276,7 @@ ${GE_SEASUN}
    State: systems written since v90 keep their own (PESystem subclasses). The older ones still keep theirs on the one engine object; engine/SYSTEMS.md
    (tools/ge_owners.cjs) lists what each owns and who else reaches into it, and each release moves one system's state behind its own class.
    ===================================================================== */
-const PE_VERSION='184';   /* stamped by tools/release.py */
+const PE_VERSION='185';   /* stamped by tools/release.py */
 class PESystem {
   constructor(name,def={}){ this.name=name; this.label=name; this.groups=[]; this.tier=[]; this.file=''; this.steps=[]; this.jobs=[]; this.passes=[]; this.ms=0; this.msPass=0; this.declare(def); }
   declare(def){ if(def.label) this.label=def.label; if(def.file) this.file=def.file; if(def.groups) this.groups=[...new Set([...this.groups,...def.groups])]; if(def.tier) this.tier=[...new Set([...this.tier,...def.tier])]; if(def.isOn) this.isOn=def.isOn; return this; }
@@ -2547,7 +2680,7 @@ class SkySystem extends PESystem { static key='sky'; static needs=['terrain'];
     return {uCsT:this.cshT,uCsU:[1/(2*HW2),0,0,1]}; }
   /* pass 'clouds (volumetric sky)' (sky) */
   passClouds(X){ const {P,RF,sunUp,L,sunC,skyT,skyH,gnd,cloud,eye,fov,aspect,cam,volK,F}=X; /* sky: procedural cubemap (skybox, and reflection fallback); optional volumetric clouds drawn by the Cloud Lab engine */
-    const envU={uSunL:L,uSunC:sunC,uSkyT:skyT,uSkyH:skyH,uGnd:gnd,uCloud:cloud,uNoCloud:P.onClouds===false?1:0,uEnv:{i:sunUp?0:2}}, sig=JSON.stringify(envU);
+    const envU={uSunL:L,uSunC:sunC,uSkyT:skyT,uSkyH:skyH,uGnd:gnd,uCloud:cloud,uNoCloud:P.onClouds===false?1:0,uEnv:{i:sunUp?0:2},...(typeof ReflFix!=='undefined'?ReflFix.envU(P):null)}, sig=JSON.stringify(envU);
     if(P.sky===GE_SKY[2]) this.G.atmSky(P,L,gnd); else { const q=v=>Array.isArray(v)||v instanceof Float32Array?Array.from(v,x=>Math.round(x*400)/400):v, sigQ=JSON.stringify(Object.fromEntries(Object.entries(envU).map(([k,v])=>[k,q(v)])));
       /* v155: the sky cube is redrawn only when the sun or the sky has changed by a visible amount (values rounded to 1/400), and while the day runs one face a frame;
          a jump (a new hour, a preset) still redraws all six at once */
@@ -3087,7 +3220,7 @@ class TreeDrawSystem extends PESystem { static key='treedraw'; static needs=['ve
         void main(){ geLmIn=1.; if(uXF.z>0.&&tdDither()>=smoothstep(uXF.x,uXF.y,vDI)) discard;   /* the crossfade band: dithers in as the mesh dithers out */
           vec2 g1=dFdx(vUA)*uImp.w, g2=dFdy(vUA)*uImp.w; float lod=max(.5*log2(max(max(dot(g1,g1),dot(g2,g2)),1e-8)),0.);   /* how far down the mips this pixel reads */
           tdZ=vec2(0.); vec4 A=vec4(0.); vec3 Nn=vec3(0.); tdTap(vUA,vFA,vWt.x,A,Nn); tdTap(vUB,vFB,vWt.y,A,Nn); tdTap(vUC,vFC,vWt.z,A,Nn);
-          float a=A.w/max(vWt.x+vWt.y+vWt.z,1e-4)*(1.+.4*lod); if(a<.45) discard;   /* the mips average leaf coverage away: lift alpha with the mip level so far crowns stay as full as the mesh */ vec3 alb=A.rgb/A.w; alb*=alb; vec3 no=normalize(Nn+vec3(0.,1e-4,0.)); vec2 zl=tdZ/A.w;
+          float a=A.w/max(vWt.x+vWt.y+vWt.z,1e-4)*(1.+.4*lod); if(a<geAc(.45)) discard;   /* the mips average leaf coverage away: lift alpha with the mip level so far crowns stay as full as the mesh */ vec3 alb=A.rgb/A.w; alb*=alb; vec3 no=normalize(Nn+vec3(0.,1e-4,0.)); vec2 zl=tdZ/A.w;
           vec3 n=vec3(vRot.x*no.x+vRot.y*no.z,no.y,-vRot.y*no.x+vRot.x*no.z), Vd=normalize(uEye-vW), pW=vW+Vd*(zl.x*2.-1.)*uImpH.y*vSc; float leaf=step(.5,zl.y);
           if(uSeas.a>0.&&leaf>0.){ float lm=dot(alb,vec3(.3,.59,.11)); alb=mix(alb,lm*uSeas.rgb,uSeas.a*smoothstep(0.,.2,(alb.g-max(alb.r,alb.b)*.8)/max(alb.g,1e-3))); }
           float dist=length(pW-uEye); int ci; float sh=geShadow(pW,n,ci), nl=max(dot(n,uSunL),0.); if(leaf>0.) nl=nl*.7+.3*max(dot(-n,uSunL),0.)+.08;
@@ -3113,7 +3246,7 @@ class TreeDrawSystem extends PESystem { static key='treedraw'; static needs=['ve
           if(bk){ vec3 dp1=dFdx(vW), dp2=dFdy(vW); vec2 du1=dFdx(vUv), du2=dFdy(vUv); vec3 a2=cross(dp2,nG), a1=cross(nG,dp1), T=a2*du1.x+a1*du2.x, B=a2*du1.y+a1*du2.y; float iv=inversesqrt(max(max(dot(T,T),dot(B,B)),1e-12)); TBN=mat3(T*iv,B*iv,nG);
             vec3 Ve=normalize(uEye-vW), Vt=vec3(dot(Ve,TBN[0]),dot(Ve,TBN[1]),dot(Ve,nG)); float fd=1.-smoothstep(25.,45.,dE);
             for(int i=0;i<2;i++){ float hh=texture(uArr,vec3(uv,1.)).a; uv+=Vt.xy/max(Vt.z,.35)*(hh-.5)*.035*uBarkP*fd; } }
-          vec3 alb=vC; if(vMode==1){ alb*=pow(texture(uArr,vec3(uv,0.)).rgb,vec3(2.2)); } else if(vMode==2){ vec4 t=textureLod(uArr,vec3(uv,2.),lodL); if(t.a<mix(.4,.1,smoothstep(30.,140.,dE))) discard; alb*=pow(t.rgb,vec3(2.2)); }
+          vec3 alb=vC; if(vMode==1){ alb*=pow(texture(uArr,vec3(uv,0.)).rgb,vec3(2.2)); } else if(vMode==2){ vec4 t=textureLod(uArr,vec3(uv,2.),lodL); if(t.a<geAc(mix(.4,.1,smoothstep(30.,140.,dE)))) discard; alb*=pow(t.rgb,vec3(2.2)); }
           if(vMode!=1&&uSeas.a>0.){ float lm=dot(alb,vec3(.3,.59,.11)); alb=mix(alb,lm*uSeas.rgb,uSeas.a*smoothstep(0.,.2,(alb.g-max(alb.r,alb.b)*.8)/max(alb.g,1e-3))); }
           if(uGB.y>0.&&vH<uGB.x){ vec3 g=texture(uMac,vW.xz/uS+.5).rgb; float k=1.-smoothstep(0.,uGB.x,vH); alb=mix(alb,g*g,k*uGB.y)*(1.-.3*k*k); }
           vec3 n=nG; if(bk){ vec3 tn=texture(uArr,vec3(uv,1.)).xyz*2.-1.; tn.xy*=uBarkP; n=normalize(mix(nG,normalize(TBN*tn),1.-smoothstep(25.,45.,dE))); } int ci; float sh=geShadow(vW,n,ci), dist=length(vW-uEye), nl=max(dot(n,uSunL),0.);
@@ -3191,7 +3324,7 @@ Object.assign(GameEngine,{
     const spd=Math.hypot(eye[0]-le[0],eye[1]-le[1],eye[2]-le[2])/dtF; this.shEye=eye.slice(); this.shSpd=spd; const fast=spd>(P.shadowFastV??20);
     for(let i=0;i<NC&&geoOn;i++){ const iv=F.shInt[i];
       if(pol&&this.shC[i]&&SS[i]){ const s=SS[i], moved=Math.hypot(eye[0]-s.e[0],eye[1]-s.e[1],eye[2]-s.e[2]), reach=(csm.splits[i]||200)*.2, sunMoved=1-(Ls[0]*s.L[0]+Ls[1]*s.L[1]+Ls[2]*s.L[2])>2e-6;
-        const must=moved>reach||sunMoved||(F.shForce&&F.shForce>0); if(!must&&!(i===0&&!fast)) { F.shBaked=(F.shBaked||0)+1; continue; } }
+        const must=moved>reach||sunMoved||(F.shForce&&F.shForce>0)||(typeof Changed!=='undefined'&&Changed.cascade(i,csm,P,this.frameN));   /* v185: a caster changed inside this cascade's box (entities/pe_changed.js) */ if(!must&&!(i===0&&!fast)) { F.shBaked=(F.shBaked||0)+1; continue; } }
       else if(this.shC[i]&&iv>1&&(this.frameN+i)%iv!==0) continue;   /* cached cascade: keep the matrix it was drawn with */
       SS[i]={e:eye.slice(),L:[Ls[0],Ls[1],Ls[2]]};
       this.shC[i]=csm.mats[i]; this.atlas.tile(i); gl.scissor((i%2)*1024,(i>>1)*1024,1024,1024); gl.clear(gl.DEPTH_BUFFER_BIT); const ss=F.stride>=2?4:2, M2=Math.floor((N-1)/ss);
@@ -4678,9 +4811,10 @@ Predator.part('renderer',{fields:["taa", "taaJ"],methods:{
   taaResolve(P,eye,cam,zoom,aspect,scT,out){ const T=this.taa, prev=this.G.pcamPrev||{ro:eye,f:cam.f,r:cam.r,u:cam.u},
       far=this.G.taaCut||Math.hypot(eye[0]-prev.ro[0],eye[1]-prev.ro[1],eye[2]-prev.ro[2])>Math.max(30,(P.camDist||10)*.5); this.G.taaCut=false;   /* a camera cut (rigs) starts again too */   /* a jump: start again */
     const TU={...FXR.camU(eye,cam,zoom,aspect),uCur:{tex:T.cur.tex},uHist:{tex:T.a.tex},uScene:{tex:scT.tex||scT},uPRo:prev.ro,uPF:prev.f,uPR:prev.r,uPU:prev.u,uPx:[1/T.w,1/T.h],uBlend:T.valid&&!far?(P.taaBlend??.88):0};
+    if(typeof TaaSharp!=='undefined'&&TaaSharp.resolve(this,P,T,TU,out)){ const t=T.a; T.a=T.b; T.b=t; T.valid=true; return; }   /* v185: the sharp resolve (renderer/pe_taa_sharp.js); the classic one below stays as the other kind */
     if(this.taaDirect(P,T,out,TU)) gePA('anti-aliasing (TAA) resolve'); else {   /* v181: one pass writes the history and the picture (setting taaDirect) */
     pass(T.prog,TU,T.b); gePA('anti-aliasing (TAA) resolve');
-    pass(PP.blit,{uSrc:T.b.tex},out); } const t=T.a; T.a=T.b; T.b=t; T.valid=true; }
+    pass(PP.blit,{uSrc:T.b},out); }   /* v185: the target itself (a bare texture was not bound, so this copied the unresolved frame) */ const t=T.a; T.a=T.b; T.b=t; T.valid=true; }
 }});
 Predator.freshIf('renderer',function(){ if(this.taa) this.taa.valid=false; this.pcamPrev=null; });   /* anti-aliasing history */
 
@@ -5075,8 +5209,9 @@ class CrashLog extends PESystem { static key='log'; static needs=['terrain'];
     if(typeof FrameT!=='undefined') out.push(`frame time: ${FrameT.line()}`);   /* what limits the frame rate here (renderer/pe_frametime.js) */
     if(typeof Workers!=='undefined') out.push(Workers.line());
     if(typeof PropsMap!=='undefined') out.push(PropsMap.line());   /* v181: the props map */
+    if(typeof Changed!=='undefined') out.push(Changed.line()); if(typeof SceneGraph!=='undefined') out.push(SceneGraph.line()); if(typeof DrawSort!=='undefined') out.push(DrawSort.line()); if(typeof Pools!=='undefined') out.push(Pools.line());   /* v185: scene management */
     if(typeof EntityMgr!=='undefined') out.push(EntityMgr.line()); if(typeof GameStates!=='undefined') out.push(GameStates.line());   /* the entity register and the game state */
-    if(typeof GpuTest!=='undefined') out.push('GPU speed test: '+GpuTest.line()); if(typeof GpuTest!=='undefined'&&GpuTest.line2()) out.push('GPU speed test, draw calls: '+GpuTest.line2()); if(typeof GpuTest!=='undefined'&&GpuTest.line3&&GpuTest.line3()) out.push('GPU speed test, '+GpuTest.line3()); if(typeof Overdraw!=='undefined'&&Overdraw.line()) out.push(Overdraw.line()); if(typeof Wind!=='undefined') out.push(Wind.line()); if(typeof Rocks!=='undefined') out.push(Rocks.line()); if(typeof TreeDraw!=='undefined') out.push(TreeDraw.line()); if(typeof GroundContact!=='undefined') out.push(GroundContact.line()); if(typeof Emissive!=='undefined') out.push(Emissive.line()); if(typeof Destruct!=='undefined') out.push(Destruct.line()); if(typeof Nav!=='undefined') out.push(Nav.line()); if(typeof NavDyn!=='undefined') out.push(NavDyn.line()); if(typeof StepSnd!=='undefined') out.push(StepSnd.line()); if(typeof Horizon!=='undefined') out.push(Horizon.line()); if(typeof WorldCache!=='undefined') out.push(WorldCache.line()); if(typeof ObjFlags!=='undefined') out.push(ObjFlags.line()); if(typeof PEGPU!=='undefined') out.push(PEGPU.line()); if(typeof PE_API!=='undefined') out.push('engine: '+(PE_API==='gpu'?'WebGPU (engine-gpu/)':'WebGL (engine/)')+(typeof GpuEngine!=='undefined'?' · '+GpuEngine.line():'')); if(typeof WorldRules!=='undefined') out.push(WorldRules.line()); if(typeof Holes!=='undefined') out.push(Holes.line()); if(typeof DetailMesh!=='undefined') out.push(DetailMesh.line()); if(typeof PostAudit!=='undefined') out.push(PostAudit.line()); if(typeof EmMat!=='undefined') out.push(EmMat.line()); if(typeof Probes!=='undefined') out.push(Probes.line()); if(typeof TerrainFix!=='undefined') out.push(TerrainFix.line()); if(typeof Clusters!=='undefined') out.push(Clusters.line()); if(typeof LightMap!=='undefined') out.push(LightMap.line()); if(typeof GroundState!=='undefined') out.push(GroundState.line()); if(typeof ShadowFilter!=='undefined') out.push(ShadowFilter.line()); if(typeof ShaftMedium!=='undefined') out.push(ShaftMedium.line()); if(typeof BedShadow!=='undefined') out.push(BedShadow.line()); if(typeof GrassGPU!=='undefined') out.push(GrassGPU.line()); if(typeof LeafFall!=='undefined') out.push(LeafFall.line()); if(typeof WorldStream!=='undefined') out.push(WorldStream.line());
+    if(typeof GpuTest!=='undefined') out.push('GPU speed test: '+GpuTest.line()); if(typeof GpuTest!=='undefined'&&GpuTest.line2()) out.push('GPU speed test, draw calls: '+GpuTest.line2()); if(typeof GpuTest!=='undefined'&&GpuTest.line3&&GpuTest.line3()) out.push('GPU speed test, '+GpuTest.line3()); if(typeof Overdraw!=='undefined'&&Overdraw.line()) out.push(Overdraw.line()); if(typeof Wind!=='undefined') out.push(Wind.line()); if(typeof Rocks!=='undefined') out.push(Rocks.line()); if(typeof TreeDraw!=='undefined') out.push(TreeDraw.line()); if(typeof Ssr!=='undefined') out.push(Ssr.line()); if(typeof ReflFix!=='undefined') out.push(ReflFix.line()); if(typeof RTrace!=='undefined') out.push(RTrace.line()); if(typeof GroundContact!=='undefined') out.push(GroundContact.line()); if(typeof Emissive!=='undefined') out.push(Emissive.line()); if(typeof Destruct!=='undefined') out.push(Destruct.line()); if(typeof Nav!=='undefined') out.push(Nav.line()); if(typeof NavDyn!=='undefined') out.push(NavDyn.line()); if(typeof StepSnd!=='undefined') out.push(StepSnd.line()); if(typeof Horizon!=='undefined') out.push(Horizon.line()); if(typeof WorldCache!=='undefined') out.push(WorldCache.line()); if(typeof ObjFlags!=='undefined') out.push(ObjFlags.line()); if(typeof PEGPU!=='undefined') out.push(PEGPU.line()); if(typeof PE_API!=='undefined') out.push('engine: '+(PE_API==='gpu'?'WebGPU (engine-gpu/)':'WebGL (engine/)')+(typeof GpuEngine!=='undefined'?' · '+GpuEngine.line():'')); if(typeof WorldRules!=='undefined') out.push(WorldRules.line()); if(typeof Holes!=='undefined') out.push(Holes.line()); if(typeof DetailMesh!=='undefined') out.push(DetailMesh.line()); if(typeof PostAudit!=='undefined') out.push(PostAudit.line()); if(typeof EmMat!=='undefined') out.push(EmMat.line()); if(typeof Probes!=='undefined') out.push(Probes.line()); if(typeof TerrainFix!=='undefined') out.push(TerrainFix.line()); if(typeof Clusters!=='undefined') out.push(Clusters.line()); if(typeof LightMap!=='undefined') out.push(LightMap.line()); if(typeof GroundState!=='undefined') out.push(GroundState.line()); if(typeof ShadowFilter!=='undefined') out.push(ShadowFilter.line()); if(typeof ShaftMedium!=='undefined') out.push(ShaftMedium.line()); if(typeof BedShadow!=='undefined') out.push(BedShadow.line()); if(typeof GrassGPU!=='undefined') out.push(GrassGPU.line()); if(typeof LeafFall!=='undefined') out.push(LeafFall.line()); if(typeof WorldStream!=='undefined') out.push(WorldStream.line()); if(typeof TexCap!=='undefined') out.push(TexCap.line()); if(typeof Velocity!=='undefined') out.push(Velocity.line()); if(typeof TaaSharp!=='undefined') out.push(TaaSharp.line());
     if(typeof Assets!=='undefined'&&Assets.line) out.push(Assets.line()); if(typeof TexMgr!=='undefined') out.push(TexMgr.line()); if(typeof RTMgr!=='undefined') out.push(RTMgr.line()); if(typeof ShaderMgr!=='undefined') out.push(ShaderMgr.line()); if(typeof MatMgr!=='undefined') out.push(MatMgr.line()); if(typeof Anims!=='undefined') out.push(Anims.line()); if(typeof AnimTest!=='undefined'&&AnimTest.line()) out.push(AnimTest.line());   /* the resource managers (assets/, models/pe_anim.js) */
     if(typeof Interiors!=='undefined') out.push(Interiors.line());
     if(typeof Costs!=='undefined'){ const C=Costs.last; out.push(C?`cost finder (frame ${C.baseMs} ms, ${C.baseFps} fps at ${C.screen.join('x')}, tier ${C.tier}): `+C.costs.map(c=>`${c.feature} ${c.ms} ms${c.note?' ('+c.note+')':''}`).join(' · '):'cost finder: not run yet (Tweak → Cost finder, keep the camera still about 40 s)'); }
@@ -5395,6 +5530,135 @@ GameEngine.schema.Objects=(()=>{ const S={}, fixed={plants:['static','castShadow
   return S; })();
 
 /* =====================================================================
+   Predator Engine · core · object pools (core/pe_pool.js): class PEPool, and the system that keeps them, PoolSystem (Pools). v185.
+   Short-lived things (shots, crater debris, the small vectors a physics step makes and throws away) used to be made new each time and left for the garbage
+   collector, which then stops the frame now and then to clear them. A pool hands back one that was used before.
+   Two kinds:
+     a pool      Pools.make(name,make,reset,cap) -> PEPool.   pool.get() an object (a used one if there is one), pool.put(o) hand it back when it is done.
+                 reset(o) is run when it is handed back; cap is how many spare ones are kept. Putting the same object back twice is ignored.
+     scratch     values that live no longer than the frame, taken in a row and all given back at once when the next frame starts (nothing to hand back):
+                   Pools.v3(x,y,z) -> [x,y,z]      Pools.xyz(x,y,z) -> {x,y,z}      Pools.v4(x,y,z,w)      Pools.f32(n) -> Float32Array(n) (n = 3, 4, 6, 9 or 16)
+                 Never keep a scratch value past the frame (copy it instead).
+   Setting "pooling" (group Performance) off: every get() and every scratch value is made new, as before v185 (the old behaviour, for comparison).
+   Who uses it (v185): shots and crater debris records (collision/physics.js, terrain/destruct.js); the ball physics step's vectors and box queries
+   (collision/ball_pool.js, physics.js); the rock pieces' step (rocks/piece_step.js keeps its work arrays on each body); the GL state cache's kept uniform values.
+     Pools.stats()   per pool: made, reused, live, spare; scratch: taken a frame, the most taken in one frame, made new a frame
+     Pools.line()    the Report line        Command: pools        GE.pools()
+   ===================================================================== */
+class PEPool {
+  constructor(name,make,reset,cap){ this.name=name; this.make=make; this.reset=reset||null; this.cap=cap||256; this.free=[]; this.made=0; this.reused=0; this.live=0; this.back=0; this.lost=0; }
+  get(){ let o; if(this.free.length&&PEPool.on){ o=this.free.pop(); o.__free=false; this.reused++; } else { o=this.make(); this.made++; } this.live++; return o; }
+  put(o){ if(!o||o.__free) return false; this.live=Math.max(0,this.live-1); this.back++; if(!PEPool.on||this.free.length>=this.cap){ this.lost++; return false; } if(this.reset) this.reset(o); o.__free=true; this.free.push(o); return true; }
+  stats(){ return {made:this.made,reused:this.reused,live:this.live,spare:this.free.length,handedBack:this.back}; }
+}
+PEPool.on=true;
+/* scratch: one growing row per shape, an index that goes back to 0 each frame */
+class PEScratch {
+  constructor(make){ this.make=make; this.a=[]; this.i=0; this.peak=0; this.grown=0; }
+  next(){ if(!PEPool.on){ this.grown++; this.i++; return this.make(); } const a=this.a; if(this.i>=a.length){ a.push(this.make()); this.grown++; } return a[this.i++]; }
+  reset(){ if(this.i>this.peak) this.peak=this.i; const n=this.i; this.i=0; return n; }
+}
+class PoolSystem extends PESystem { static key='pools'; static needs=[];
+  constructor(){ super('core.pools',{label:'Object pools: short-lived objects reused instead of made new',file:'core/pe_pool.js',groups:['Performance']});
+    this.pools=new Map(); this.frames=0; this.taken=0; this.f0=0; this.t0=0; this.g0=0;
+    this.sV3=new PEScratch(()=>[0,0,0]); this.sV4=new PEScratch(()=>[0,0,0,0]); this.sXyz=new PEScratch(()=>({x:0,y:0,z:0})); this.sF={};
+    this.rows=[this.sV3,this.sV4,this.sXyz]; }
+  make(name,make,reset,cap){ let p=this.pools.get(name); if(!p){ p=new PEPool(name,make,reset,cap); this.pools.set(name,p); } return p; }
+  pool(name){ return this.pools.get(name)||null; }
+  v3(x,y,z){ const o=this.sV3.next(); o[0]=x; o[1]=y; o[2]=z; return o; }
+  v4(x,y,z,w){ const o=this.sV4.next(); o[0]=x; o[1]=y; o[2]=z; o[3]=w; return o; }
+  xyz(x,y,z){ const o=this.sXyz.next(); o.x=x; o.y=y; o.z=z; return o; }
+  f32(n){ let s=this.sF[n]; if(!s){ s=this.sF[n]=new PEScratch(()=>new Float32Array(n)); this.rows.push(s); } return s.next(); }
+  /* the frame starts: every scratch value is free again */
+  frame(P){ PEPool.on=!P||P.pooling!==false; let n=0; for(const s of this.rows) n+=s.reset(); this.taken+=n; this.frames++; }
+  grown(){ let g=0; for(const s of this.rows) g+=s.grown; return g; }
+  stats(){ const n=Math.max(1,this.frames-this.f0), g=this.grown(), by={}; for(const p of this.pools.values()) by[p.name]=p.stats();
+    const r={on:PEPool.on,frames:n,pools:by,scratch:{takenPerFrame:Math.round((this.taken-this.t0)/n),madeNewPerFrame:+((g-this.g0)/n).toFixed(2),peakInAFrame:this.rows.reduce((a,s)=>a+s.peak,0),kept:this.rows.reduce((a,s)=>a+s.a.length,0)}};
+    this.f0=this.frames; this.t0=this.taken; this.g0=g; return r; }
+  line(){ let made=0, re=0, live=0; for(const p of this.pools.values()){ made+=p.made; re+=p.reused; live+=p.live; } const n=Math.max(1,this.frames), g=this.grown();
+    return `pools: ${PEPool.on?'on':'off (everything made new)'} · ${this.pools.size} pools (${[...this.pools.values()].map(p=>`${p.name} ${p.live} live/${p.free.length} spare, ${p.made} made, ${p.reused} reused`).join('; ')||'none'}) · scratch ${Math.round(this.taken/n)} values a frame, ${this.rows.reduce((a,s)=>a+s.a.length,0)} kept, ${g} ever made`; }
+  init(R){ this.R=R; const S=this;
+    Predator.step('core.pools','pools: the frame\'s scratch values are free again',function(dt,t,P){ S.frame(P); },1);
+    R.commands.on('pools',()=>this.stats(),'pools: object pools and scratch values (made, reused, live, spare)'); if(typeof GE!=='undefined') GE.pools=()=>this.stats(); }
+}
+GameEngine.schema.Performance=Object.assign(GameEngine.schema.Performance||{},{ pooling:{v:true,label:'Object pools: reuse short-lived objects (off: make each new, as before v185)'} });
+
+/* =====================================================================
+   Predator Engine · core · the scene graph (core/pe_scene_graph.js): class SceneGraphSystem (SceneGraph). v185.
+   A transform hierarchy: every node has a parent (or none), a local matrix (where it is relative to its parent) and a world matrix (where it is in the world).
+   The world matrix is worked out again ONLY for a node that moved and for the nodes under it. A node that stands still costs nothing a frame: nothing walks
+   the tree, only the short list of nodes that were touched since the last update.
+   Kept as flat arrays (16 floats local, 16 world per node; parent, first child, next sibling as integers), so nothing is made new while it runs.
+     SceneGraph.add(parent,tag) -> id                    a new node (parent -1 or none: a root); tag is whatever the owner wants back (an entity)
+     SceneGraph.remove(id)                               the node and everything under it
+     SceneGraph.attach(id,parent)                        move a node under another parent (its local matrix is kept)
+     SceneGraph.setPos(id,x,y,z) -> true if it changed   the local position only (rotation and scale kept)
+     SceneGraph.setTRS(id,pos,quat,scale)                local position, turn (quaternion x y z w) and scale (a number or [x,y,z])
+     SceneGraph.setLocal(id,M16,offset)                  the whole local matrix (column major, as GL)
+     SceneGraph.update() -> how many were worked out     the moved nodes and their children; run once a frame by the entity manager's step, or by hand
+     SceneGraph.world(id,out) -> out (16 floats)         SceneGraph.worldPos(id,out) -> [x,y,z]      SceneGraph.W / SceneGraph.L   the arrays (id*16)
+     SceneGraph.movedAt(id)                              the update number at which the node's world matrix last changed (SceneGraph.tick is the current one)
+     SceneGraph.rig(mixer)                               an animated model (models/pe_anim.js) that plays nothing keeps its pose: true when the pose need not be
+                                                         worked out again (the model's nodes are then not touched at all)
+   Who uses it: the entity manager (entities/pe_entity_mgr.js): every entity is a node; entities added with a parent (EntityMgr.add(kind,{parent:id}))
+   follow it; the per-frame "changed set" (entities/pe_changed.js) is the list of nodes this graph worked out again. Animated models: their mixers skip the
+   pose while nothing plays.
+   Setting "sceneGraph" (group Scene) off: every node is worked out every frame and every model posed every frame (the old cost, for comparison).
+   Report line: SceneGraph.line(). Command: scenegraph.
+   ===================================================================== */
+class SceneGraphSystem extends PESystem { static key='sceneGraph'; static needs=[];
+  constructor(){ super('core.sceneGraph',{label:'Scene graph: parent and child transforms, worked out only for what moved',file:'core/pe_scene_graph.js',groups:['Scene']});
+    this.cap=0; this.n=0; this.live=0; this.freeIds=[]; this.dirtyList=new Int32Array(256); this.nDirty=0; this.stack=new Int32Array(256); this.tick=1; this.on=true;
+    this.done=0; this.frames=0; this.lastDone=0; this.lastDirty=0; this.rigSkips=0; this.rigPoses=0; this.tags=[]; this.changed=new Int32Array(256); this.nChanged=0; this.grow(256); }
+  grow(cap){ const L=new Float32Array(cap*16), W=new Float32Array(cap*16), par=new Int32Array(cap).fill(-1), kid=new Int32Array(cap).fill(-1), sib=new Int32Array(cap).fill(-1), fl=new Uint8Array(cap), at=new Uint32Array(cap);
+    if(this.L){ L.set(this.L); W.set(this.W); par.set(this.par); kid.set(this.kid); sib.set(this.sib); fl.set(this.fl); at.set(this.at); }
+    this.L=L; this.W=W; this.par=par; this.kid=kid; this.sib=sib; this.fl=fl; this.at=at; this.cap=cap; }
+  /* flags: 1 alive, 2 on the dirty list */
+  add(parent,tag){ let id; if(this.freeIds.length) id=this.freeIds.pop(); else { if(this.n>=this.cap) this.grow(this.cap*2); id=this.n++; }
+    const o=id*16, L=this.L; L.fill(0,o,o+16); L[o]=L[o+5]=L[o+10]=L[o+15]=1; this.W.set(L.subarray(o,o+16),o); this.fl[id]=1; this.par[id]=-1; this.kid[id]=-1; this.sib[id]=-1; this.at[id]=this.tick; this.tags[id]=tag===undefined?null:tag; this.live++;
+    if(parent!==undefined&&parent!==null&&parent>=0) this.link(id,parent); this.touch(id); return id; }
+  link(id,p){ this.par[id]=p; this.sib[id]=this.kid[p]; this.kid[p]=id; }
+  unlink(id){ const p=this.par[id]; if(p<0) return; let k=this.kid[p]; if(k===id) this.kid[p]=this.sib[id]; else { while(k>=0&&this.sib[k]!==id) k=this.sib[k]; if(k>=0) this.sib[k]=this.sib[id]; } this.par[id]=-1; this.sib[id]=-1; }
+  alive(id){ return id>=0&&id<this.n&&(this.fl[id]&1)===1; }
+  attach(id,p){ if(!this.alive(id)) return false; if(p!==undefined&&p!==null&&p>=0){ if(!this.alive(p)) return false; for(let a=p;a>=0;a=this.par[a]) if(a===id) return false; }   /* never under its own child */
+    this.unlink(id); if(p!==undefined&&p!==null&&p>=0) this.link(id,p); this.touch(id); return true; }
+  remove(id){ if(!this.alive(id)) return 0; this.unlink(id); let n=0; const st=[id]; while(st.length){ const k=st.pop(); for(let c=this.kid[k];c>=0;c=this.sib[c]) st.push(c); this.fl[k]=0; this.kid[k]=-1; this.par[k]=-1; this.sib[k]=-1; this.tags[k]=null; this.freeIds.push(k); this.live--; n++; } return n; }
+  touch(id){ if(this.fl[id]&2) return; this.fl[id]|=2; if(this.nDirty>=this.dirtyList.length){ const d=new Int32Array(this.dirtyList.length*2); d.set(this.dirtyList); this.dirtyList=d; } this.dirtyList[this.nDirty++]=id; }
+  setPos(id,x,y,z){ const o=id*16+12, L=this.L; if(L[o]===Math.fround(x)&&L[o+1]===Math.fround(y)&&L[o+2]===Math.fround(z)) return false; L[o]=x; L[o+1]=y; L[o+2]=z; this.touch(id); return true; }
+  setTRS(id,p,q,s){ const o=id*16, L=this.L, x=q?q[0]:0, y=q?q[1]:0, z=q?q[2]:0, w=q?q[3]:1, sx=s===undefined?1:typeof s==='number'?s:s[0], sy=s===undefined?1:typeof s==='number'?s:s[1], sz=s===undefined?1:typeof s==='number'?s:s[2];
+    L[o]=(1-2*(y*y+z*z))*sx; L[o+1]=2*(x*y+z*w)*sx; L[o+2]=2*(x*z-y*w)*sx; L[o+3]=0; L[o+4]=2*(x*y-z*w)*sy; L[o+5]=(1-2*(x*x+z*z))*sy; L[o+6]=2*(y*z+x*w)*sy; L[o+7]=0;
+    L[o+8]=2*(x*z+y*w)*sz; L[o+9]=2*(y*z-x*w)*sz; L[o+10]=(1-2*(x*x+y*y))*sz; L[o+11]=0; L[o+12]=p[0]; L[o+13]=p[1]; L[o+14]=p[2]; L[o+15]=1; this.touch(id); }
+  setLocal(id,M,off){ const o=id*16, L=this.L, f=off||0; let same=true; for(let i=0;i<16;i++){ const v=Math.fround(M[f+i]); if(L[o+i]!==v){ L[o+i]=v; same=false; } } if(!same) this.touch(id); return !same; }
+  /* world = parent's world x local, for one node */
+  one(id){ const o=id*16, L=this.L, W=this.W, p=this.par[id];
+    if(p<0){ for(let i=0;i<16;i++) W[o+i]=L[o+i]; }
+    else { const a=p*16; for(let c=0;c<4;c++){ const l0=L[o+c*4], l1=L[o+c*4+1], l2=L[o+c*4+2], l3=L[o+c*4+3]; for(let r=0;r<4;r++) W[o+c*4+r]=W[a+r]*l0+W[a+4+r]*l1+W[a+8+r]*l2+W[a+12+r]*l3; } }
+    this.at[id]=this.tick; if(this.nChanged>=this.changed.length){ const d=new Int32Array(this.changed.length*2); d.set(this.changed); this.changed=d; } this.changed[this.nChanged++]=id; }
+  /* the moved nodes and everything under them; a node under another moved node is worked out once, after its parent */
+  update(P){ this.on=!P||P.sceneGraph!==false; this.tick++; this.nChanged=0; this.frames++; let done=0;
+    if(!this.on){ for(let id=0;id<this.n;id++) if(this.fl[id]&1) this.touch(id); }   /* the old cost: everything, every frame */
+    const nD=this.nDirty, D=this.dirtyList, fl=this.fl; this.lastDirty=this.on?nD:0;
+    for(let q=0;q<nD;q++){ let id=D[q]; if(!(fl[id]&2)||!(fl[id]&1)){ fl[id]&=~2; continue; }
+      for(let a=this.par[id];a>=0;a=this.par[a]) if(fl[a]&2) id=a;   /* start from the highest moved node above it */
+      let sp=0; if(this.stack.length<this.live+2) this.stack=new Int32Array(this.live*2+16); const st=this.stack; st[sp++]=id;
+      while(sp){ const k=st[--sp]; fl[k]&=~2; this.one(k); done++; for(let c=this.kid[k];c>=0;c=this.sib[c]) st[sp++]=c; } }
+    this.nDirty=0; this.done+=done; this.lastDone=done; return done; }
+  world(id,out){ const o=id*16; out=out||new Float32Array(16); for(let i=0;i<16;i++) out[i]=this.W[o+i]; return out; }
+  worldPos(id,out){ const o=id*16+12; out=out||[0,0,0]; out[0]=this.W[o]; out[1]=this.W[o+1]; out[2]=this.W[o+2]; return out; }
+  movedAt(id){ return this.at[id]; }
+  tag(id){ return this.tags[id]; }
+  kids(id){ const out=[]; for(let c=this.kid[id];c>=0;c=this.sib[c]) out.push(c); return out; }
+  /* an animated model that plays nothing: its pose (every node's world matrix, every joint) is the same as last time, so it is not worked out again */
+  rig(m){ if(!this.on||!m){ this.rigPoses++; return false; } if(m.actions&&m.actions.length){ m.__still=0; this.rigPoses++; return false; } if(m.__still){ this.rigSkips++; return true; } m.__still=1; this.rigPoses++; return false; }
+  stats(){ const f=Math.max(1,this.frames); return {on:this.on,nodes:this.live,roots:(()=>{ let r=0; for(let i=0;i<this.n;i++) if((this.fl[i]&1)&&this.par[i]<0) r++; return r; })(),movedLastFrame:this.lastDirty,workedOutLastFrame:this.lastDone,workedOutPerFrame:+(this.done/f).toFixed(2),
+    stillLastFrame:this.live-this.lastDone,modelPoses:this.rigPoses,modelPosesSkipped:this.rigSkips}; }
+  line(){ const s=this.stats(); return `scene graph: ${s.on?'on':'off (everything worked out every frame)'} · ${s.nodes} nodes (${s.nodes-s.roots} under a parent) · last frame ${s.workedOutLastFrame} world matrices worked out, ${s.stillLastFrame} still and untouched · ${s.workedOutPerFrame} a frame on average · model poses ${s.modelPoses} done, ${s.modelPosesSkipped} skipped (nothing playing)`; }
+  init(R){ this.R=R; R.commands.on('scenegraph',()=>this.stats(),'scenegraph: the transform hierarchy: nodes, how many world matrices were worked out last frame'); if(typeof GE!=='undefined') GE.sceneGraph=()=>this.stats(); }
+}
+GameEngine.schema.Scene=Object.assign(GameEngine.schema.Scene||{},{ sceneGraph:{v:true,label:'Scene graph: work out world matrices only for what moved (off: everything, every frame)'},
+  _note:'Scene management on the CPU: the transform hierarchy, the per-frame list of what changed and which systems reacted to it, draw order, object pools.' });
+
+/* =====================================================================
    Game Engine · sea props from sea-state-ocean (dstewart3919/sea-state-ocean). Its six sea stacks (lathe meshes shaped by layered noise: ledges, ridges, a lean, a
    rounded top) stand in the island's deep water, and its buoys float near the coast the way the example floats its buoy: in the vertex shader, lifted and tilted from
    the sea height at the buoy and at four points 1.1 m round it (no inertia, nearly free). Both work with either sea model. Shaded like the example (rock strata,
@@ -5499,7 +5763,7 @@ class PropSystem extends PESystem { static key='props'; static needs=['terrain',
           o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`,GE_PROP_VS)));
     const wk=(P.windSpeed??10)/10; geUse(pr,{...this.G.oceanU(P),uWaveH:P.waveH*wk,uWaveL:P.waveL,uWind:(P.wind||0)*Math.PI/180,...U,uTime:this.R.core.time||0,uBlink:(this.R.core.time||0)%4<.35?1:0,...(!depth&&typeof EmMat!=='undefined'?EmMat.u('props'):{})});   /* the shadow pass passes only its matrix: the sea's own uniforms come first */ const bu=pr.u.uBuoy;
     if(S.rock&&!(depth&&this.stackShadow===false)){ gl.uniform4f(bu,0,0,0,0); gl.bindVertexArray(S.rock.vao); gl.drawElements(gl.TRIANGLES,S.rock.n,gl.UNSIGNED_INT,0); }
-    gl.bindVertexArray(S.buoy.vao); const nr=S.rocks.length; for(let i=0;i<S.buoys.length;i++){ const b=S.buoys[i]; if(depth&&this.recs&&this.recs[nr+i]&&!this.recs[nr+i].castShadow) continue; gl.uniform4f(bu,b[0],0,b[1],1); gl.drawElements(gl.TRIANGLES,S.buoy.n,gl.UNSIGNED_INT,0); }
+    gl.bindVertexArray(S.buoy.vao); const nr=S.rocks.length, bo=typeof DrawSort!=='undefined'?DrawSort.buoys(S.buoys):null; for(let j=0;j<S.buoys.length;j++){ const i=bo?bo[j]:j, b=S.buoys[i];   /* v185: near to far */ if(depth&&this.recs&&this.recs[nr+i]&&!this.recs[nr+i].castShadow) continue; gl.uniform4f(bu,b[0],0,b[1],1); gl.drawElements(gl.TRIANGLES,S.buoy.n,gl.UNSIGNED_INT,0); }
     gl.bindVertexArray(quadVAO); }
 }
 Predator.forward('props',{"propRock": "rock", "propMesh": "mesh", "propsBuild": "build", "propsDraw": "draw"});   /* the engine's old method names, usable from load (see Predator.forward) */
@@ -6866,7 +7130,7 @@ class RockSystem extends PESystem { static key='rocks'; static needs=['terrain',
     M[8]=2*(x*z+y*w); M[9]=2*(y*z-x*w); M[10]=1-2*(x*x+y*y); M[11]=0; M[12]=b[0]; M[13]=b[1]; M[14]=b[2]; M[15]=1; p.x=b[0]; p.z=b[2]; }
   /* the pieces fall: RockGen's bodies rest on the plane y = 0, so each is stepped in the frame of the ground under it */
   stepPieces(dt,P){ const G=this.G, d=Math.min(dt,.1), n=Math.max(1,Math.ceil(d*60)), h=d/n, g=P.gravity??9.81; let awake=0;   /* steps of at most 1/60 s; a slow frame catches up to 0.1 s */
-    for(let k=0;k<n;k++){ for(const p of this.pieces){ const b=p.body; if(b.asleep) continue; b.pos[1]-=this.R.terrain.heightAt(b.pos[0],b.pos[2]); RockGen.stepBodies([b],h,g); b.pos[1]+=this.R.terrain.heightAt(b.pos[0],b.pos[2]); }
+    for(let k=0;k<n;k++){ for(const p of this.pieces){ const b=p.body; if(b.asleep) continue; b.pos[1]-=this.R.terrain.heightAt(b.pos[0],b.pos[2]); (typeof GE_PIECE_STEP!=='undefined'&&GE_PIECE_STEP.on(P)?GE_PIECE_STEP.step(b,h,g):RockGen.stepBodies([b],h,g));   /* v185: the same step without garbage (rocks/piece_step.js) */ b.pos[1]+=this.R.terrain.heightAt(b.pos[0],b.pos[2]); }
       if(typeof GE_PIECE_HIT!=='undefined') GE_PIECE_HIT.step(this,h,P); }   /* v181: pieces against each other and the player (rocks/piece_contacts.js) */
     for(const p of this.pieces) if(!p.body.asleep){ awake++; this.pieceM(p); } this.awake=awake; if(awake) G.shDirty=true; }
   clearPieces(){ for(const p of this.pieces) this.free(p.mesh); this.pieces=[]; }
@@ -6893,8 +7157,8 @@ ${GE_GS_ROCK_B}
     geUse(pr,depth?{...U}:{...U,...(typeof GroundContact!=='undefined'?GroundContact.u(U,'rocks',P):{}),...(typeof EmMat!=='undefined'?EmMat.u('rocks'):{})}); const uM=pr.u.uM, uT=pr.u.uTint, one=(M,t)=>{ gl.uniformMatrix4fv(uM,false,M); if(uT!=null) gl.uniform4f(uT,t?t[0]:1,t?t[1]:1,t?t[2]:1,t&&t[3]||1); }, go=m=>{ gl.bindVertexArray(m.vao); m.indexed?gl.drawElements(gl.TRIANGLES,m.n,gl.UNSIGNED_INT,0):gl.drawArrays(gl.TRIANGLES,0,m.n); };
     one(GE_ROCK_I,null); let calls=0;
     if(S.cast){ go(S.cast); calls++; } if(S.noCast&&!depth){ go(S.noCast); calls++; }   /* every static rock: one draw per shadow flag; the shadow pass skips the non-casters */
-    if(this.vm) for(const r of S.dyn){ if(depth&&!r.castShadow) continue; one(r.M,r.col); go(this.vm[r.kind][r.v]); calls++; }   /* dynamic rocks: one by one */
-    for(const p of this.pieces){ if(depth&&!p.castShadow) continue; one(p.M,null); go(p.mesh); calls++; }   /* the pieces of smashed rocks */
+    if(this.vm) for(const r of (typeof DrawSort!=='undefined'?DrawSort.rocks(this,S.dyn):S.dyn)){ if(depth&&!r.castShadow) continue; one(r.M,r.col); go(this.vm[r.kind][r.v]); calls++; }   /* dynamic rocks: one by one */
+    for(const p of (typeof DrawSort!=='undefined'?DrawSort.pieces(this,this.pieces):this.pieces)){ if(depth&&!p.castShadow) continue; one(p.M,null); go(p.mesh); calls++; }   /* the pieces of smashed rocks */
     gl.bindVertexArray(quadVAO); if(!depth) this.calls=calls; }
   /* the land changed inside a box at run time (GameEngine.terrainChanged): the rocks are placed again on the new ground on the next draw, keeping the
      Random seed and the smashed rocks; rocks inside a cleared circle (a crater, G.terrainClear) are left out. The shapes are kept, so only placement and merging run. */
@@ -7354,6 +7618,45 @@ const GE_PIECE_HIT={
 };
 Object.assign(GameEngine.schema.Rocks,{ rockPieceHit:{v:true,label:'Smash: pieces collide with each other and the player (off: the ground only)'},
   rockPieceSize:[.45,0,1,.01,'Smash: piece contact size (0 = by volume, 1 = farthest point)'], rockPlayerMass:[80,10,400,1,'Smash: the player\u2019s mass against pieces (kg)'] });
+
+/* =====================================================================
+   Predator Engine · rocks · the pieces' step without garbage (rocks/piece_step.js): GE_PIECE_STEP. v185.
+   The pieces of a smashed rock fall as rigid bodies (rock-smasher's stepBodies, rocks/rock_core.js). That step makes new arrays for every body on every
+   sub-step: every support point turned into the world, the contact list, the new quaternion, the destructured vectors, a map of frames for pairs it never
+   has (the engine steps one body at a time, each against the ground under it). With a few dozen pieces moving that was the largest source of garbage in a
+   frame (about 0.9 MB a frame in the test view).
+   This is the same step for ONE body against the plane y = 0: the same numbers in the same order, so a piece falls exactly as before, but the turned
+   support points and the contact list are kept on the body and written over, and the quaternion and the velocities are written in place.
+   Setting "pooling" (group Performance) off: rock-smasher's own stepBodies is called, as before v185.
+     GE_PIECE_STEP.step(body,dt,g)     one sub-step        GE_PIECE_STEP.on(P)        GE_PIECE_STEP.stat {steps, bodiesPrepared}
+   ===================================================================== */
+const GE_PIECE_STEP={ stat:{steps:0,prepared:0},
+  on(P){ return !P||P.pooling!==false; },
+  step(b,dt,g){ if(b.asleep) return; const S=this.stat; S.steps++; const sup=b.supports, n=sup.length; let rw=b._rw, ct=b._ct;
+    if(!rw||rw.length!==n*3){ rw=b._rw=new Float64Array(n*3); ct=b._ct=new Int32Array(n); S.prepared++; }
+    b.vel[1]-=g*dt; let touching=false, pen=0, nc=0; const q=b.q, qx=q[0], qy=q[1], qz=q[2], qw=q[3], vel=b.vel, om=b.om, pos=b.pos, invM=b.invM, invI=b.invI;
+    for(let i=0;i<n;i++){ const v=sup[i], tx=2*(qy*v[2]-qz*v[1]), ty=2*(qz*v[0]-qx*v[2]), tz=2*(qx*v[1]-qy*v[0]), o=i*3;
+      rw[o]=v[0]+qw*tx+qy*tz-qz*ty; rw[o+1]=v[1]+qw*ty+qz*tx-qx*tz; rw[o+2]=v[2]+qw*tz+qx*ty-qy*tx;
+      const y=pos[1]+rw[o+1]; if(y<.004) touching=true; if(y<.002) ct[nc++]=o; if(y<0&&-y>pen) pen=-y; }
+    /* ground contacts: friction on every contact, limited by the rock's weight shared over them */
+    const support=nc?g*dt/(invM*nc):0, MU=.8;
+    for(let pass=0;pass<2;pass++) for(let c=0;c<nc;c++){ const o=ct[c], r0=rw[o], r1=rw[o+1], r2=rw[o+2];
+      const vx=vel[0]+om[1]*r2-om[2]*r1, vy=vel[1]+om[2]*r0-om[0]*r2, vz=vel[2]+om[0]*r1-om[1]*r0; let jn=0;
+      if(vy<0&&pos[1]+r1<0){ jn=-(1+(vy<-1.2?.22:0))*vy/(invM+invI*(r0*r0+r2*r2)); vel[1]+=jn*invM; om[0]+=-r2*jn*invI; om[2]+=r0*jn*invI; }
+      const vt=Math.hypot(vx,vz); if(vt<1e-6) continue;
+      const tx=vx/vt, tz=vz/vt, c0=r1*tz, c1=r2*tx-r0*tz, c2=-r1*tx;
+      const jt=Math.min(MU*Math.max(jn,support)/(pass+1),vt/(invM+invI*(c0*c0+c1*c1+c2*c2)));
+      vel[0]-=tx*jt*invM; vel[2]-=tz*jt*invM; om[0]-=c0*jt*invI; om[1]-=c1*jt*invI; om[2]-=c2*jt*invI; }
+    if(b.touched){ touching=true; b.touched=false; }   /* resting on another piece counts as support */
+    pos[0]+=vel[0]*dt; pos[1]+=vel[1]*dt+pen*.4; pos[2]+=vel[2]*dt;
+    const ox=om[0], oy=om[1], oz=om[2], h=.5*dt, a0=qx+h*(ox*qw+oy*qz-oz*qy), a1=qy+h*(oy*qw+oz*qx-ox*qz), a2=qz+h*(oz*qw+ox*qy-oy*qx), a3=qw-h*(ox*qx+oy*qy+oz*qz), l=Math.hypot(a0,a1,a2,a3)||1;
+    q[0]=a0/l; q[1]=a1/l; q[2]=a2/l; q[3]=a3/l;
+    /* slow pieces in contact lose energy fast, so small nudges die out */
+    const sv0=Math.hypot(vel[0],vel[1],vel[2]), settle=touching&&sv0<.6?1-Math.min(.5,(4+6*(b.age>3))*dt):1, kd=(1-.15*dt)*settle, ka=(1-(touching?5:.4)*dt)*settle;
+    vel[0]*=kd; vel[2]*=kd; if(settle<1&&vel[1]>0) vel[1]*=settle; om[0]*=ka; om[1]*=ka; om[2]*=ka;
+    const sv=Math.hypot(vel[0],vel[1],vel[2]), so=Math.hypot(om[0],om[1],om[2]); b.age=(b.age||0)+dt;
+    if((b.age>6&&sv<.8&&pos[1]<b.rad*2)||(b.age>3.5&&touching&&sv<.4&&so<2.5)){ b.asleep=true; vel[0]=vel[1]=vel[2]=0; om[0]=om[1]=om[2]=0; return; }   /* stop endless jitter */
+    if(touching&&((sv<.3&&so<1.5)||(sv<.5&&so<2.5&&(b.slow=(b.slow||0)+dt)>1.2))){ b.still+=dt; if(b.still>.35){ b.slow=0; b.asleep=true; vel[0]=vel[1]=vel[2]=0; om[0]=om[1]=om[2]=0; } } else if(sv>.3||so>1.5) b.still=0; } };
 
 /* =====================================================================
    Predator Engine · worldgen · the chunk generator for world streaming (worldgen/stream_gen.js). v181.
@@ -7874,9 +8177,9 @@ class DestructSystem extends PESystem { static key='destruct'; static needs=['te
   debris(x,z,r,mat,n,force){ const G=this.G, P=this.P(); if(!G.balls) G.balls=[]; const m=mat>0?mat:Math.max(0,GE_MATS.indexOf('Rock')), pal=(typeof GE_PAL!=='undefined'&&GE_PAL[m])||[110,100,90], k=Math.sqrt(r/8)*force;
     for(let q=0;q<n;q++){ const a=Math.random()*6.2832, el=.55+Math.random()*.75, sp=(5+Math.random()*6)*k, dir=[Math.cos(a)*Math.cos(el),Math.sin(el),Math.sin(a)*Math.cos(el)], s=clamp(r*(.035+.05*Math.random()),.12,1.4);
       const hs=[s*(.7+.6*Math.random()),s*(.45+.4*Math.random()),s*(.7+.6*Math.random())], rr=(hs[0]+hs[1]+hs[2])/3, sx=x+dir[0]*r*.25, sz=z+dir[2]*r*.25, sh=.75+.4*Math.random();
-      G.balls.push({p:[sx,this.R.terrain.heightAt(sx,sz)+rr+.4,sz],v:[dir[0]*sp,dir[1]*sp,dir[2]*sp],w:[(Math.random()-.5)*12,(Math.random()-.5)*12,(Math.random()-.5)*12],q:[0,0,0,1],R:new Float32Array([1,0,0,0,1,0,0,0,1]),
+      G.balls.push({...geBallBody(sx,this.R.terrain.heightAt(sx,sz)+rr+.4,sz,dir[0]*sp,dir[1]*sp,dir[2]*sp,(Math.random()-.5)*12,(Math.random()-.5)*12,(Math.random()-.5)*12),   /* v185: arrays from the pool (collision/ball_pool.js) */
         r:rr,m:RP.massOf(2000,8*hs[0]*hs[1]*hs[2]),col:[pal[0]/255*sh,pal[1]/255*sh,pal[2]/255*sh,m+.05],air:true,debris:true,hs,born:this.R.core.time||0}); }
-    let nd=G.balls.filter(b=>b.debris).length; while(nd>GP_DEBRIS_MAX){ G.balls.splice(G.balls.findIndex(b=>b.debris),1); nd--; } }
+    let nd=G.balls.filter(b=>b.debris).length; while(nd>GP_DEBRIS_MAX){ geBallFree(G.balls.splice(G.balls.findIndex(b=>b.debris),1)[0]); nd--; } }
   tick(dt,P){ const G=this.G;
     /* a new world: the old changes no longer apply; kept changes are made again for this world */
     if(G.genN!==this.genN&&!G.genJob&&G.H&&this.R.terrain.heights){ this.genN=G.genN; this.snap=null; this.ops=[]; G.terrainClear=[]; if(G.balls) G.balls=G.balls.filter(b=>!b.debris);
@@ -8672,7 +8975,7 @@ class NavDynamicSystem extends PESystem { static key='navDyn'; static needs=['na
     const had=this.cells.length; this.cells.length=0; this.cost.length=0; this.type.length=0; this.gen++; return had; }
   update(dt,P){ const N=this.N, g=N.g; this.t+=dt; if(!g) return;
     if(!this.on(P)){ if(this.cells.length){ this.clear(); N.dbg.dirty=true; } return; }
-    if(this.t<1/Math.max(.5,P.navDynHz??4)) return; this.t=0; const t0=performance.now();
+    if(this.t<1/Math.max(.5,P.navDynHz??4)) return; if(typeof Changed!=='undefined'&&Changed.navStill(this,P)){ this.t=0; this.stat.still=(this.stat.still||0)+1; return; }   /* v185: nothing that is stamped moved since the last stamp */ this.t=0; const t0=performance.now();
     const had=this.clear(); this.g=g; if(!this.mark||this.mark.length!==g.type.length) this.mark=new Uint32Array(g.type.length);
     const by={}, clr=P.navClear??.35, G=this.G, H=v=>this.R.terrain.heightAt(v[0],v[2]); let movers=0;
     const stamp=(kind,x,z,r,add)=>{ movers++; by[kind]=(by[kind]||0)+1; this.disk(x,z,r,add,clr); };
@@ -8854,7 +9157,7 @@ class LightProbeSystem extends PESystem { static key='probes'; static needs=['te
     const budget=Math.max(P.probeBudget??4,fr*.2), NX=+P.probeRes||64, D=+P.probeDirs||64, cfg=[NX,D,this.R.terrain.size,H.length,P.probeObjects!==false].join('|');
     if(cfg!==this.cfg){ this.alloc(NX,D); this.cfg=cfg; this.sigV=this.sig(P); this.gjob=null; this.ljob=null; this.pend=null; this.startGeo(null); }
     if(this.gjob){ this.geometry(budget,P); return; }
-    if(++this.frame%60===0){ const s=this.sig(P); if(s!==this.sigV&&!this.pend){ this.sigV=s; this.pend='all'; this.settle=now+600; } }
+    if(++this.frame%60===0){ const s=this.sig(P); if(s!==this.sigV&&!this.pend&&!(typeof Changed!=='undefined'&&Changed.probesKnown(this,s,P))){   /* v185: changes already handed over box by box */ this.sigV=s; this.pend='all'; this.settle=now+600; } }
     if(this.pend&&now>=this.settle){ const b=this.pend; this.pend=null; this.sigV=this.sig(P); this.startGeo(b==='all'?null:b); this.geometry(budget,P); return; }
     if(this.ljob){ this.lighting(budget,P); return; }
     if((this.relight||!this.ready)&&this.X0){ this.relight=false; this.startLight(); this.lighting(budget,P); } }
@@ -9961,7 +10264,7 @@ class EntitySystem extends PESystem { static key='entities'; static needs=['terr
   objUpdate(t){ const O=this.ob; if(!O) return; for(const o of O.list){ if(o.static&&o.q) continue;   /* static: placed once, never moved again */ const a=o.ph+o.w*t, c=Math.cos(a), s=Math.sin(a), ct=Math.cos(o.tilt), st=Math.sin(o.tilt), R=o.R;
       R[0]=c; R[1]=s*st; R[2]=s*ct; R[3]=0; R[4]=ct; R[5]=-st; R[6]=-s; R[7]=c*st; R[8]=c*ct; o.c[1]=o.y0+o.bob*Math.sin(o.bw*t+o.ph); o.vb=o.bob*o.bw*Math.cos(o.bw*t+o.ph);
       const ch=Math.cos(a*.5), sh=Math.sin(a*.5), cx=Math.cos(o.tilt*.5), sx=Math.sin(o.tilt*.5), Q=o.q||(o.q=[0,0,0,1]); Q[0]=ch*sx; Q[1]=sh*cx; Q[2]=-sh*sx; Q[3]=ch*cx; } }
-  objDraw(depth,U,pl){ const O=this.ob, Y=this.G.ply, G=this.gm; if(!O||!G) return; const balls=this.G.balls||[], pill=Y&&Y.on&&(depth||!Y.fp), n=Spatial.frustum('object',pl,O.ids); if(!n&&!balls.length&&!pill) return;
+  objDraw(depth,U,pl){ const O=this.ob, Y=this.G.ply, G=this.gm; if(!O||!G) return; const balls=this.G.balls||[], pill=Y&&Y.on&&(depth||!Y.fp), n=Spatial.frustum('object',pl,O.ids); if(!n&&!balls.length&&!pill) return; if(!depth&&typeof DrawSort!=='undefined') DrawSort.objects(O.ids,n,O.list);   /* v185: each shape's instances near to far */
     for(const k in G) G[k].n=0;
     const add=(m,c,q,sx,sy,sz,off,col,grid,mir)=>{ if(m.n>=m.cap) return; const A=m.ia, o=m.n++*20; A[o+16]=mir||0; A[o+17]=A[o+18]=A[o+19]=0; A[o]=c[0]; A[o+1]=c[1]; A[o+2]=c[2]; A[o+3]=grid; A[o+4]=q[0]; A[o+5]=q[1]; A[o+6]=q[2]; A[o+7]=q[3]; A[o+8]=sx; A[o+9]=sy; A[o+10]=sz; A[o+11]=off; A[o+12]=col[0]; A[o+13]=col[1]; A[o+14]=col[2]; A[o+15]=col[3]??-1; };
     for(let q=0;q<n;q++){ const o=O.list[O.ids[q]]; if(o.fx&&!depth&&P_orbOn(this.G)) continue; if(depth&&o.castShadow===false) continue;   /* the shadow passes skip non-casters */   /* the effect sphere is drawn by its own pass */
@@ -10138,6 +10441,10 @@ class GameStateSystem extends PESystem { static key='gamestate'; static needs=['
      EntityMgr.source(kind,{label,list,pos,r,box,dynamic,comps})   sign in another kind of record
      EntityMgr.visible · EntityMgr.updates · EntityMgr.near   the lists (arrays of entities)        EntityMgr.report(kind) · EntityMgr.line()
    Says on the event bus: entity.added / entity.removed (entities added through add()). Commands: entities [kind]. Cost: tiny; nothing is copied for static kinds.
+   v185: every entity is a node of the scene graph (core/pe_scene_graph.js): EntityMgr.add(kind,{parent:id,pos}) or EntityMgr.attach(id,parentId) makes it follow
+   another entity (pos is then relative to the parent). Each frame the manager hands the frame's changed set to entities/pe_changed.js (Changed): what was
+   spawned, moved, turned or went, for the systems that update only where something changed. A source may add turns(rec), ver(rec) and still(rec)
+   (still: the record is asleep and is not read at all).
    ===================================================================== */
 GameEngine.schema.Entities={ entMgr:{v:true,label:'Entity manager: keep the register, culling and update lists'}, entNear:[60,5,400,5,'Near the camera (m): entities this close are updated every frame'],
   _note:'The entity manager reads every system\'s objects into one register (command: entities). It changes nothing about how they are drawn.' };
@@ -10149,8 +10456,8 @@ class EntityManager extends PESystem { static key='entityMgr'; static needs=['sp
   /* a kind of record that lives in another system. list() returns its records (an array, or nothing); pos(rec,out) writes the centre; r(rec) the radius;
      box(rec,mn,mx) optional, else centre +- r; dynamic(rec) true when it moves (default: !rec.static); comps(rec) its components */
   source(kind,def){ const s={kind,label:def.label||kind,list:def.list,pos:def.pos,r:def.r||(()=>1),box:def.box||null,dynamic:def.dynamic||(rec=>rec.static===false),comps:def.comps||(()=>({})),
-      anim:def.anim||null,keep:def.keep||null,wm:new WeakMap(),ents:[],ref:null,len:-1,first:null,last:null}; this.srcs.push(s); return s; }
-  make(kind,rec,s){ const e={id:this.nextId++,kind,rec,src:s,pos:[0,0,0],r:1,mn:[0,0,0],mx:[0,0,0],static:true,collide:true,castShadow:true,comps:{},anim:false,vis:false}; this.byId.set(e.id,e); return e; }
+      anim:def.anim||null,keep:def.keep||null,turns:def.turns||null,ver:def.ver||null,still:def.still||null,wm:new WeakMap(),ents:[],ref:null,len:-1,first:null,last:null}; this.srcs.push(s); return s; }
+  make(kind,rec,s){ const e={id:this.nextId++,kind,rec,src:s,pos:[0,0,0],r:1,mn:[0,0,0],mx:[0,0,0],static:true,collide:true,castShadow:true,comps:{},anim:false,vis:false}; this.byId.set(e.id,e); if(typeof Changed!=='undefined') Changed.spawn(e);   /* v185: a scene-graph node, and into the frame's changed set */ return e; }
   /* read one entity's transform and bounds from its record */
   read(e){ const s=e.src, rec=e.rec; if(!s){ const b=e.r; for(let i=0;i<3;i++){ e.mn[i]=e.pos[i]-b; e.mx[i]=e.pos[i]+b; } return; }
     s.pos(rec,e.pos); e.r=s.r(rec)||1; if(s.box) s.box(rec,e.mn,e.mx,e); else for(let i=0;i<3;i++){ e.mn[i]=e.pos[i]-e.r; e.mx[i]=e.pos[i]+e.r; } }
@@ -10159,21 +10466,21 @@ class EntityManager extends PESystem { static key='entityMgr'; static needs=['sp
   syncSource(s){ let L=null; try{ L=s.list(); }catch(err){ L=null; } L=L||[]; const n=L.length, f=n?L[0]:null, l=n?L[n-1]:null;
     if(L===s.ref&&n===s.len&&f===s.first&&l===s.last) return false;
     s.ref=L; s.len=n; s.first=f; s.last=l; const old=s.ents, ents=[], keep=new Set();
-    for(const rec of L){ if(!rec||rec.smashed||(s.keep&&!s.keep(rec))) continue; let e=s.wm.get(rec); if(!e){ e=this.make(s.kind,rec,s); s.wm.set(rec,e); } keep.add(e); this.flags(e); this.read(e); ents.push(e); }
-    for(const e of old) if(!keep.has(e)){ this.byId.delete(e.id); s.wm.delete(e.rec); }
+    for(const rec of L){ if(!rec||rec.smashed||(s.keep&&!s.keep(rec))) continue; let e=s.wm.get(rec); if(!e){ e=this.make(s.kind,rec,s); s.wm.set(rec,e); } keep.add(e); this.flags(e); this.read(e); if(typeof Changed!=='undefined') Changed.track(e); ents.push(e); }
+    for(const e of old) if(!keep.has(e)){ this.byId.delete(e.id); s.wm.delete(e.rec); if(typeof Changed!=='undefined') Changed.gone(e); }
     s.ents=ents; this.changes++; return true; }
-  sync(dt,P){ let changed=false; if(this.frames%120===0) for(const s of this.srcs) s.len=-1;   /* every 120 frames each source is read again in full (a record changed in place: a rock smashed, a flag set) */ for(const s of this.srcs) if(this.syncSource(s)) changed=true;
+  sync(dt,P){ const CS=typeof Changed!=='undefined'?Changed:null; if(CS) CS.begin(P);   /* v185: the frame's changed set (entities/pe_changed.js) */ let changed=false; if(this.frames%120===0) for(const s of this.srcs) s.len=-1;   /* every 120 frames each source is read again in full (a record changed in place: a rock smashed, a flag set) */ for(const s of this.srcs) if(this.syncSource(s)) changed=true;
     if(changed||this.ownDirty){ this.ownDirty=false; const st=[], dy=[]; for(const s of this.srcs) for(const e of s.ents) (e.static?st:dy).push(e); for(const e of this.own) (e.static?st:dy).push(e);
       const same=st.length===this.stat.length&&st.every((e,i)=>e===this.stat[i]); this.stat=st; this.dyn=dy; if(!same) this.layerDirty=true; }
     if(this.layerDirty) this.fileIndex();
     /* the update list: every dynamic entity is read again; animated and near ones join it */
-    const up=this.updates; up.length=0; let nA=0; for(const e of this.dyn){ if(e.src) this.read(e); if(e.update) e.update(dt,e); up.push(e); if(e.anim) nA++; }
+    const up=this.updates; up.length=0; let nA=0; for(const e of this.dyn){ if(e.src){ if(CS&&CS.on&&e.src.still&&e.src.still(e.rec)){ this.stills=(this.stills||0)+1; } else { this.read(e); if(CS) CS.track(e); } } if(e.update){ e.update(dt,e); if(CS&&!e.src){ this.read(e); CS.track(e); } } up.push(e); if(e.anim) nA++; }   /* v185: a sleeping record is not read; a moved one is flagged by the scene graph */
     const near=this.near; near.length=0; const G=this.G, eye=G.eye, R=P.entNear??60;
     if(eye){ const mn=[eye[0]-R,eye[1]-R,eye[2]-R], mx=[eye[0]+R,eye[1]+R,eye[2]+R]; const k=this.query(mn,mx);
       for(let q=0;q<k;q++){ const e=this.stat[this.ids[q]]; if(!e) continue; e.nf=this.frames; near.push(e); if(e.anim){ nA++; } up.push(e); if(e.update) e.update(dt,e); }
       for(const e of this.dyn) if(e.mx[0]>=mn[0]&&e.mn[0]<=mx[0]&&e.mx[1]>=mn[1]&&e.mn[1]<=mx[1]&&e.mx[2]>=mn[2]&&e.mn[2]<=mx[2]) near.push(e); }
     for(const e of this.stat) if(e.anim&&e.nf!==this.frames){ up.push(e); nA++; }   /* animated static entities (a model playing a clip) are updated wherever they are */
-    this.nAnim=nA; }
+    this.nAnim=nA; if(CS){ CS.scan(this,16); CS.end(this,P); } }
   /* static entities in the shared spatial index (layer 'entity') */
   fileIndex(){ const L=this.stat, n=L.length, B=new Float32Array(Math.max(1,n)*6); L.forEach((e,i)=>{ B[i*6]=e.mn[0]; B[i*6+1]=e.mn[1]; B[i*6+2]=e.mn[2]; B[i*6+3]=e.mx[0]; B[i*6+4]=e.mx[1]; B[i*6+5]=e.mx[2]; });
     this.R.spatial.set('entity',B,n,L); if(this.ids.length<n+2) this.ids=new Int32Array(n+64); this.layerDirty=false; this.rebuilt++; }
@@ -10186,10 +10493,15 @@ class EntityManager extends PESystem { static key='entityMgr'; static needs=['sp
     this.culled=this.stat.length+this.dyn.length-V.length; }
   /* entities a script adds: they live here (no owner); update(dt,e) runs while they are on the update list */
   add(kind,o={}){ const e=this.make(kind||'custom',null,null); e.pos=(o.pos||[0,0,0]).slice(); e.r=o.r||1; e.static=o.static!==undefined?!!o.static:!o.update; e.collide=o.collide!==false; e.castShadow=o.castShadow!==false;
-    e.comps=o.comps||{}; e.anim=!!e.comps.anim; if(o.update) e.update=o.update; e.data=o.data||null; this.read(e); this.own.push(e); this.ownDirty=true;
+    e.comps=o.comps||{}; e.anim=!!e.comps.anim; if(o.update) e.update=o.update; e.data=o.data||null; if(o.parent!==undefined&&typeof SceneGraph!=='undefined') this.attach(e.id,o.parent,true); this.read(e); if(typeof Changed!=='undefined') Changed.track(e); this.own.push(e); this.ownDirty=true;
     if(this.R&&this.R.events) this.R.events.emit('entity.added',{id:e.id,kind:e.kind}); return e; }
-  move(id,pos){ const e=this.byId.get(id); if(!e||e.src) return false; e.pos[0]=pos[0]; e.pos[1]=pos[1]; e.pos[2]=pos[2]; this.read(e); if(e.static) this.layerDirty=true; return true; }
-  remove(id){ const e=this.byId.get(+id); if(!e||e.src) return false; this.byId.delete(e.id); this.own.splice(this.own.indexOf(e),1); this.ownDirty=true; if(this.R&&this.R.events) this.R.events.emit('entity.removed',{id:e.id}); return true; }
+  move(id,pos){ const e=this.byId.get(id); if(!e||e.src) return false; if(e.par>=0&&typeof SceneGraph!=='undefined'){ SceneGraph.setPos(e.node,pos[0],pos[1],pos[2]); return true; }   /* a child: pos is its place relative to the parent */ e.pos[0]=pos[0]; e.pos[1]=pos[1]; e.pos[2]=pos[2]; this.read(e); if(e.static&&!(typeof Changed!=='undefined'&&Changed.refitEntity(this,e))) this.layerDirty=true; if(typeof Changed!=='undefined') Changed.track(e); return true; }
+  /* v185: parent and child (core/pe_scene_graph.js). The child keeps its place relative to the parent (local = true: its pos is already relative) and follows it. */
+  attach(id,parentId,local){ const e=this.byId.get(+id), p=parentId===null||parentId===undefined?null:this.byId.get(+parentId); if(!e||e.src||typeof SceneGraph==='undefined'||e.node===undefined||e.node<0) return false; const G=SceneGraph;
+    if(!p){ G.worldPos(e.node,e.pos); G.attach(e.node,-1); e.par=-1; e.parent=null; G.setPos(e.node,e.pos[0],e.pos[1],e.pos[2]); return true; }
+    if(p.node===undefined||p.node<0||!G.attach(e.node,p.node)) return false; e.par=p.node; e.parent=p.id; if(local) G.setPos(e.node,e.pos[0],e.pos[1],e.pos[2]); else G.setPos(e.node,e.pos[0]-p.pos[0],e.pos[1]-p.pos[1],e.pos[2]-p.pos[2]);
+    for(let k=0;k<3;k++) e.pos[k]=local?e.pos[k]+p.pos[k]:e.pos[k]; if(e.static){ e.static=false; this.ownDirty=true; } return true; }
+  remove(id){ const e=this.byId.get(+id); if(!e||e.src) return false; if(typeof SceneGraph!=='undefined'&&e.node>=0) for(const k of SceneGraph.kids(e.node)){ const c=SceneGraph.tag(k); if(c) this.attach(c.id,null); }   /* its children stay where they are, as roots */ this.byId.delete(e.id); this.own.splice(this.own.indexOf(e),1); this.ownDirty=true; if(typeof Changed!=='undefined') Changed.gone(e); if(this.R&&this.R.events) this.R.events.emit('entity.removed',{id:e.id}); return true; }
   get(id){ return this.byId.get(+id)||null; }
   byKind(kind){ const out=[]; for(const s of this.srcs) if(s.kind===kind) out.push(...s.ents); for(const e of this.own) if(e.kind===kind) out.push(e); return out; }
   all(){ const out=[]; for(const s of this.srcs) out.push(...s.ents); out.push(...this.own); return out; }
@@ -10211,9 +10523,9 @@ class EntityManager extends PESystem { static key='entityMgr'; static needs=['sp
   sources(G){ const S=(k,d)=>this.source(k,d), P3=(o,x,y,z)=>{ o[0]=x; o[1]=y; o[2]=z; }, sys=n=>this.R[n], ONE={}, one=(k,o)=>{ const a=ONE[k]||(ONE[k]=[]); if(!o){ a.length=0; return a; } a[0]=o; a.length=1; return a; };   /* single things: one array kept per kind */
     const ent=()=>sys('entities'), props=()=>sys('props'), rocks=()=>sys('rocks'), pmap=()=>sys('propsMap')||(typeof PropsMap!=='undefined'?PropsMap:null);
     S('floating',{label:'Floating objects',list:()=>{ const E=ent(); return E&&E.ob?E.ob.list:null; },keep:o=>!o.fx,pos:(o,p)=>P3(p,o.c[0],o.c[1],o.c[2]),r:o=>o.br,
-      comps:o=>({model:['sphere','box','ring'][o.k]||'shape',physics:o.collide?'signed distance':null,anim:!!(o.w||o.bob)})});
+      comps:o=>({model:['sphere','box','ring'][o.k]||'shape',physics:o.collide?'signed distance':null,anim:!!(o.w||o.bob)}),turns:o=>!!o.w&&!o.static});
     S('effect',{label:'Effect object',list:()=>{ const E=ent(); return one('effect',E&&E.orb?E.orb:null); },pos:(o,p)=>P3(p,o.c[0],o.c[1],o.c[2]),r:o=>o.br,
-      comps:o=>({model:'effect sphere',effect:'surface effect (GE_ORBFX)',physics:o.collide?'signed distance':null,anim:true})});
+      comps:o=>({model:'effect sphere',effect:'surface effect (GE_ORBFX)',physics:o.collide?'signed distance':null,anim:true}),turns:o=>!!o.w&&!o.static});
     S('stack',{label:'Sea stacks',list:()=>{ const Q=props(); return Q?Q.recs:null; },keep:r=>r.name==='sea stack',pos:(r,p)=>P3(p,r.x,(r.top-60)/2,r.z),r:r=>Math.max(r.r,(r.top+60)/2),
       box:(r,mn,mx)=>{ P3(mn,r.x-r.r,-60,r.z-r.r); P3(mx,r.x+r.r,r.top,r.z+r.r); },comps:r=>({model:'sea stack mesh (merged)',physics:r.collide?'cylinder':null})});
     S('buoy',{label:'Buoys',list:()=>{ const Q=props(); return Q?Q.recs:null; },keep:r=>r.name==='buoy',pos:(r,p)=>P3(p,r.x,1.2,r.z),r:()=>1.8,
@@ -10221,7 +10533,7 @@ class EntityManager extends PESystem { static key='entityMgr'; static needs=['sp
     S('rock',{label:'Rocks',list:()=>{ const K=rocks(); return K?K.list:null; },pos:(r,p)=>P3(p,r.x,r.ty??r.y??0,r.z),r:r=>(r.size||1)*1.3,dynamic:r=>r.static===false,
       comps:r=>({model:'rock (merged when static)',physics:r.collide?'mesh hull':null})});
     S('piece',{label:'Rock pieces',list:()=>{ const K=rocks(); return K?K.pieces:null; },pos:(r,p)=>{ const b=r.body&&r.body.pos; if(b) P3(p,b[0],b[1],b[2]); else P3(p,r.x,0,r.z); },r:r=>(r.body&&r.body.radius)||1,dynamic:()=>true,
-      comps:r=>({model:'rock piece',physics:'rigid body'})});
+      comps:r=>({model:'rock piece',physics:'rigid body'}),still:r=>!!(r.body&&r.body.asleep)});
     S('debris',{label:'Crater debris',list:()=>G.balls,keep:b=>!!b.debris,pos:(b,p)=>P3(p,b.p[0],b.p[1],b.p[2]),r:b=>b.hs?Math.hypot(b.hs[0],b.hs[1],b.hs[2]):b.r,dynamic:()=>true,
       comps:()=>({model:'box chunk (instanced)',physics:'rigid body'})});
     S('shot',{label:'Shots',list:()=>G.balls,keep:b=>!b.debris,pos:(b,p)=>P3(p,b.p[0],b.p[1],b.p[2]),r:b=>b.r||.3,dynamic:()=>true,
@@ -10234,10 +10546,131 @@ class EntityManager extends PESystem { static key='entityMgr'; static needs=['sp
       box:(r,mn,mx)=>{ const h=Math.hypot(r.hx,r.hz); P3(mn,r.x-h,r.y0,r.z-h); P3(mx,r.x+h,r.y1,r.z+h); },comps:r=>({model,physics:r.collide?'box':null})});
     pm('bench','Benches','bench (props map)'); pm('rail','Guard rails','guard rail (props map)'); pm('building','Buildings','building (props map)');
     S('lamp',{label:'Lamp posts',list:()=>{ const L=sys('streetLamps')||(typeof Lamps!=='undefined'?Lamps:null); return L?L.list:null; },pos:(l,p)=>P3(p,l.p[0],l.p[1]+3,l.p[2]),r:()=>3.2,
-      comps:l=>({model:'lamp post',light:'street light'+(l.on>.5?' (lit)':'')})});
+      comps:l=>({model:'lamp post',light:'street light'+(l.on>.5?' (lit)':'')}),ver:l=>l.on<.03?0:l.on>.97?8:Math.round(l.on*8)});
     S('player',{label:'Player',list:()=>{ const Y=G.ply; return one('player',Y&&Y.on?Y:null); },pos:(Y,p)=>P3(p,Y.pos[0],Y.pos[1],Y.pos[2]),r:()=>1,dynamic:()=>true,
       comps:()=>({model:'pill',physics:'character motor',anim:true})}); }
 }
+
+/* =====================================================================
+   Predator Engine · entities · the changed set (entities/pe_changed.js): class ChangedSetSystem (Changed). v185.
+   One list a frame, made by the entity manager (entities/pe_entity_mgr.js): every entity that was spawned, moved, turned, changed state or went away this
+   frame, with the box it was in before and the box it is in now. Systems that keep something built from the scene (collision trees, shadow maps, the walking
+   map's moving obstacles, light probes, the baked light map) ask this list instead of each looking at every object, or at none: they do work only where
+   something changed, and nothing when the list is empty.
+   How it is filled: each entity is a node of the scene graph (core/pe_scene_graph.js). The entity manager reads a moving entity's place from its owner and
+   hands it to the graph; the graph works out again only the nodes whose place differs from last frame, and their children. Those nodes are the "moved" part
+   of the set. Entities made or dropped this frame are the "spawned" and "gone" parts; one that was dropped and made again at the same place in the same frame
+   (an owner that rebuilt its list) cancels out and is not reported. A source may also say that a record turns on the spot (turns) or carries a small state
+   number (ver: a lamp's brightness step); state numbers of still entities are looked at a few each frame, in turn.
+     Changed.list            the entities changed this frame; each has e.chg (bits: 1 spawned, 2 moved, 4 gone, 8 state, 16 turned), e.mn/e.mx (its box now)
+                             and e.omn/e.omx (its box before)
+     Changed.n / Changed.box the count and the box round all of it ([x0,y0,z0,x1,y1,z1]; null when empty)
+     Changed.subscribe(name,fn)  fn(set,P) is run once a frame when the set is not empty; it returns how many things it did (for the report)
+     Changed.has(kinds,bits)     how many of the set are of these kinds (array) with any of these bits
+     Changed.refit(layer,ids?)   a spatial layer whose boxes were changed in place: its tree's boxes are fitted again (no rebuild, nothing made new)
+   Who reacts (v185), each a small hook in its own file and a setting in group Scene:
+     shadows     lighting/render.js: a far sun-shadow cascade (baked until the sun or the camera moves, v138) is drawn again when a shadow caster changed
+                 inside that cascade's box, at most every few frames ("shadowChangedEvery" x the cascade's number). Setting shadowChanged.
+     nav         nav/nav_dynamic.js: the moving obstacles are stamped again only when a rock piece, a moving object or the car moved since the last stamp.
+     probes      lighting/ge_probes.js: a blocker (floating object, rock) that appeared, went or moved makes only the probes round its box bake again
+                 (it used to be the whole island, up to a second later); a layer rebuilt with the same boxes bakes nothing.
+     light map   lighting/pe_lightmap.js: the baked lamp map compares its lamps again only when a lamp changed state or the light lists changed size
+                 (and every 30 frames, as a safety net).
+     collision   the entity manager's spatial layer: a still entity moved with EntityMgr.move gets its box and the tree fitted again instead of a rebuild.
+   Report line: Changed.line() (how many changed, who reacted). Command: changed.
+   ===================================================================== */
+const GE_CHG={SPAWN:1,MOVE:2,GONE:4,STATE:8,TURN:16};
+GameEngine.schema.Scene=Object.assign(GameEngine.schema.Scene||{},{ changedSet:{v:true,label:'Changed set: systems update only for objects that changed (off: each system as before v185)'},
+  shadowChanged:{v:true,label:'Shadows: a far cascade is drawn again when a shadow caster changed inside its box'}, shadowChangedEvery:[4,1,60,1,'Shadows: frames between such redraws (x the cascade\u2019s number)'],
+  navChanged:{v:true,label:'Navigation: moving obstacles stamped again only when one moved'}, probesChanged:{v:true,label:'Light probes: bake again only round a blocker that changed'},
+  lightMapChanged:{v:true,label:'Light map: compare the lamps again only when one changed'} });
+class ChangedSetSystem extends PESystem { static key='changed'; static needs=[];
+  constructor(){ super('entities.changed',{label:'Changed set: what moved, appeared or went this frame, and which systems reacted',file:'entities/pe_changed.js',groups:['Scene']});
+    this.list=[]; this.n=0; this.box=null; this._box=[0,0,0,0,0,0]; this.spawned=[]; this.goneL=[]; this.subs=[]; this.frames=0; this.tot={n:0,spawn:0,move:0,gone:0,state:0,turn:0,cancelled:0}; this.last={n:0,spawn:0,move:0,gone:0,state:0,turn:0};
+    this.react={}; this.skip={}; this.lastReact=''; this.verAt=0; this.navDirty=1; this.navGen=-1; this.navSig=''; this.lampDirty=1; this.lmN=-1; this.lmSig=0; this.lmFrame=0; this.probeAnn=0; this.csAt=[0,0,0,0]; this.on=true; this.cm=new Map(); }
+  count(k,n){ this.react[k]=(this.react[k]||0)+(n===undefined?1:n); } skipped(k){ this.skip[k]=(this.skip[k]||0)+1; }
+  subscribe(name,fn,label){ this.subs.push({name,fn,label:label||name}); }
+  /* ---- filled by the entity manager ---- */
+  begin(P){ this.on=!P||P.changedSet!==false; this.who(); for(const e of this.list) e.chg=0; this.list.length=0; }   /* spawned and gone are kept until end(): a script may add or remove between frames */
+  /* who reacted to the set that is now over (the passes of that frame have run) */
+  who(){ const R=this.react, B=this.reactB||(this.reactB={}); let w=''; for(const k in R){ const d=R[k]-(B[k]||0); if(d>0) w+=(w?', ':'')+k+' '+d; B[k]=R[k]; } if(this.at!==undefined) this.lastReact=w; }
+  node(e){ if(e.node===undefined||e.node<0) e.node=typeof SceneGraph!=='undefined'?SceneGraph.add(-1,e):-1; return e.node; }
+  spawn(e){ e.chg=GE_CHG.SPAWN; e.omn=[0,0,0]; e.omx=[0,0,0]; e.pmn=[0,0,0]; e.pmx=[0,0,0]; e.ver=undefined; this.node(e); this.spawned.push(e); }
+  gone(e){ if(typeof SceneGraph!=='undefined'&&e.node>=0){ SceneGraph.remove(e.node); e.node=-1; } if(e.chg&GE_CHG.SPAWN){ const i=this.spawned.indexOf(e); if(i>=0) this.spawned.splice(i,1); e.chg=0; return; } e.chg=GE_CHG.GONE; this.goneL.push(e); }
+  /* an entity whose place was just read from its owner: the graph says whether it differs from last frame */
+  track(e){ if(typeof SceneGraph==='undefined') return; const G=SceneGraph, id=e.node; if(id===undefined||id<0) return;
+    if(e.par!==undefined&&e.par>=0) return;   /* a child: its place comes from its parent (follow) */
+    G.setPos(id,e.pos[0],e.pos[1],e.pos[2]); const s=e.src; if(s&&s.turns&&s.turns(e.rec)){ G.touch(id); e.trn=true; } else e.trn=false; }
+  /* state numbers of still entities, a few each frame in turn */
+  scan(EM,n){ const L=EM.stat, m=L.length; if(!m) return; for(let k=0;k<n&&k<m;k++){ const e=L[(this.verAt++)%m], s=e.src; if(!s||!s.ver) continue; const v=s.ver(e.rec); if(e.ver!==undefined&&v!==e.ver&&!e.chg){ e.chg=GE_CHG.STATE; this.list.push(e); } e.ver=v; } }
+  /* ---- the frame's set is complete: cancel pairs, work out boxes, tell the subscribers ---- */
+  end(EM,P){ this.frames++; const C=GE_CHG, L=this.list, G=typeof SceneGraph!=='undefined'?SceneGraph:null, st=this.last; st.n=st.spawn=st.move=st.gone=st.state=st.turn=0;
+    if(G){ G.update(P); for(let q=0;q<G.nChanged;q++){ const e=G.tags[G.changed[q]]; if(!e||e.chg&C.SPAWN||e.chg&C.GONE) continue;
+        if(e.par!==undefined&&e.par>=0&&EM){ G.worldPos(e.node,e.pos); EM.read(e); }   /* a child follows its parent */
+        const moved=e.pmn[0]!==e.mn[0]||e.pmn[1]!==e.mn[1]||e.pmn[2]!==e.mn[2]||e.pmx[0]!==e.mx[0]||e.pmx[1]!==e.mx[1]||e.pmx[2]!==e.mx[2];
+        const bit=moved?C.MOVE:(e.trn?C.TURN:0); if(!bit) continue; if(!e.chg) L.push(e); e.chg|=bit; } }
+    /* dropped and made again at the same place: the owner rebuilt its list; nothing changed */
+    if(this.goneL.length&&this.spawned.length){ const cm=this.cm; cm.clear(); const key=e=>e.kind+'|'+Math.round(e.pos[0]*20)+'|'+Math.round(e.pos[1]*20)+'|'+Math.round(e.pos[2]*20)+'|'+Math.round(e.r*20)+'|'+(e.static?1:0)+(e.castShadow?1:0)+(e.collide?1:0);
+      for(const e of this.goneL){ const k=key(e), a=cm.get(k); if(a) a.push(e); else cm.set(k,[e]); }
+      for(let i=this.spawned.length-1;i>=0;i--){ const e=this.spawned[i], a=cm.get(key(e)); if(a&&a.length){ const o=a.pop(); o.chg=0; e.chg=0; e.ver=o.ver; this.spawned.splice(i,1); this.tot.cancelled++; for(let k=0;k<3;k++){ e.pmn[k]=e.mn[k]; e.pmx[k]=e.mx[k]; } } }
+      for(let i=this.goneL.length-1;i>=0;i--) if(!this.goneL[i].chg) this.goneL.splice(i,1); }
+    for(const e of this.spawned) L.push(e); for(const e of this.goneL) L.push(e);
+    let b=null; for(const e of L){ const c=e.chg; if(c&C.SPAWN){ st.spawn++; for(let k=0;k<3;k++){ e.omn[k]=e.mn[k]; e.omx[k]=e.mx[k]; } } else if(c&C.GONE){ st.gone++; if(!e.omn){ e.omn=[0,0,0]; e.omx=[0,0,0]; } for(let k=0;k<3;k++){ e.omn[k]=e.mn[k]; e.omx[k]=e.mx[k]; } }
+      else { if(c&C.MOVE) st.move++; else if(c&C.TURN) st.turn++; if(c&C.STATE) st.state++; for(let k=0;k<3;k++){ e.omn[k]=e.pmn[k]; e.omx[k]=e.pmx[k]; } }
+      if(e.pmn) for(let k=0;k<3;k++){ e.pmn[k]=e.mn[k]; e.pmx[k]=e.mx[k]; }
+      if(!b){ b=this._box; b[0]=b[1]=b[2]=1e30; b[3]=b[4]=b[5]=-1e30; } for(let k=0;k<3;k++){ const lo=Math.min(e.mn[k],e.omn[k]), hi=Math.max(e.mx[k],e.omx[k]); if(lo<b[k]) b[k]=lo; if(hi>b[k+3]) b[k+3]=hi; } }
+    st.n=L.length; this.n=L.length; this.box=b; const T=this.tot; T.n+=st.n; T.spawn+=st.spawn; T.move+=st.move; T.gone+=st.gone; T.state+=st.state; T.turn+=st.turn;
+    if(L.length&&this.on){ this.own(EM,P); for(const s of this.subs){ let r=0; try{ r=s.fn(this,P)||0; }catch(err){ r=0; if(typeof PELog!=='undefined') PELog.add('changed set: '+s.name,String(err&&err.message||err)); } if(r) this.count(s.name,r); } }
+    this.spawned.length=0; this.goneL.length=0; this.at=GameEngine.frameN||0; }
+  /* the set is this frame's (the entity manager ran): otherwise every system does its work as before */
+  fresh(){ const f=GameEngine.frameN||0; return this.on&&this.at!==undefined&&f-this.at<=1&&f>=this.at; }
+  has(kinds,bits){ let n=0; for(const e of this.list) if((e.chg&bits)&&(!kinds||kinds.includes(e.kind))) n++; return n; }
+  /* ---- the built-in reactions that need no pass of their own ---- */
+  own(EM,P){ const C=GE_CHG;
+    if(this.has(GE_CHG_NAV,C.SPAWN|C.MOVE|C.GONE)) this.navDirty++;
+    if(this.has(GE_CHG_LAMP,C.SPAWN|C.GONE|C.STATE|C.MOVE)) this.lampDirty++;
+    /* light probes: only the probes round a blocker that appeared, went or moved */
+    if(P.probesChanged!==false&&typeof Probes!=='undefined'&&Probes.ready&&Probes.want(P)&&P.probeObjects!==false){ let n=0; for(const e of this.list){ if(!GE_CHG_BLOCK.includes(e.kind)) continue; const c=e.chg;
+        if(!(c&(C.SPAWN|C.GONE))&&!(e.static&&(c&C.MOVE))) continue;   /* a moving object's box in the collision layer already covers its whole path */
+        Probes.dirty(Math.min(e.mn[0],e.omn[0]),Math.min(e.mn[2],e.omn[2]),Math.max(e.mx[0],e.omx[0]),Math.max(e.mx[2],e.omx[2])); n++; }
+      if(n){ this.probeAnn+=n; this.count('probes',n); } } }
+  /* shadows: must cascade i be drawn again? A caster changed inside its box, and the cascade's turn has come */
+  cascade(i,csm,P,frame){ if(!this.fresh()||P.shadowChanged===false||!this.n||i<1) return false; const M=csm&&csm.mats&&csm.mats[i]; if(!M) return false;
+    const every=Math.max(1,Math.round(P.shadowChangedEvery??4))*i; if(frame-this.csAt[i]<every&&frame>=this.csAt[i]) return false;
+    const sx=Math.hypot(M[0],M[4],M[8]), sy=Math.hypot(M[1],M[5],M[9]); let hit=false;
+    for(const e of this.list){ if(e.castShadow===false) continue; for(let pass=0;pass<2&&!hit;pass++){ const mn=pass?e.omn:e.mn, mx=pass?e.omx:e.mx, cx=(mn[0]+mx[0])*.5, cy=(mn[1]+mx[1])*.5, cz=(mn[2]+mx[2])*.5, r=Math.hypot(mx[0]-mn[0],mx[1]-mn[1],mx[2]-mn[2])*.5;
+        const x=M[0]*cx+M[4]*cy+M[8]*cz+M[12], y=M[1]*cx+M[5]*cy+M[9]*cz+M[13]; if(Math.abs(x)<=1+r*sx&&Math.abs(y)<=1+r*sy) hit=true; } if(hit) break; }
+    if(!hit) return false; this.csAt[i]=frame; this.count('shadows'); return true; }
+  /* nav: nothing that is stamped on the walking map moved since the last stamp */
+  navStill(N,P){ if(!this.fresh()||P.navChanged===false) return false; const sig=(P.navClear??.35)+'|'+(P.navDynCar!==false)+'|'+(N.N&&N.N.g?N.N.g.n:0), movers=GameEngine.navMovers&&GameEngine.navMovers.length;
+    if(movers||this.navDirty||N.gen!==this.navGen||sig!==this.navSig||N.g!==N.N.g){ this.navDirty=0; this.navGen=N.gen+1; this.navSig=sig; this.count('nav'); return false; }
+    this.skipped('nav'); return true; }
+  /* light map: the lamps are the same as when it last compared them */
+  lightsStill(LM,P){ if(!this.fresh()||P.lightMapChanged===false) return false; const M=LM.R.lights; let n=M.kept.size, s=0; for(const L of M.statics.values()){ n+=L.length; if(L.length){ const l=L[0]; s+=l.c[0]+l.c[1]*3+l.r*7+l.p[0]; } }
+    const f=this.frames, now=performance.now(), ch=this.lampDirty||n!==this.lmN||s!==this.lmSig; if(ch) this.lmHold=now+400;   /* the map bakes at most 4 times a second: it goes on comparing until that has passed */
+    if(ch||now<(this.lmHold||0)||f-this.lmFrame>=30||M.kept.size){ this.lampDirty=0; this.lmN=n; this.lmSig=s; if(f-this.lmFrame>=30||ch) this.lmFrame=f; this.count('light map'); return false; }
+    this.skipped('light map'); return true; }
+  /* light probes: the blockers' layers changed, but every change was already handed over box by box (or the layers were rebuilt with the same boxes) */
+  probesKnown(Pr,s,P){ if(!this.fresh()||(P&&P.probesChanged===false)||typeof Pr.sigV!=='string') return false; const a=String(Pr.sigV).split('|'), b=String(s).split('|'); if(a[0]!==b[0]||a.length!==b.length) return false;
+    let same=true; for(let i=1;i<a.length;i++) if(a[i].split(':')[0]!==b[i].split(':')[0]) same=false;
+    if(!same&&!this.probeAnn) return false; this.probeAnn=0; Pr.sigV=s; this.skipped('probes'); return true; }
+  /* a spatial layer whose boxes (layer.B) were changed in place: every tree node's box is fitted again, leaves first. No sort, nothing made new. */
+  refit(name){ const l=typeof Spatial!=='undefined'?Spatial.layer(name):null, T=l&&l.tree; if(!T||!T.nn) return false; const {B,nb,L,R,F,C,idx}=T;
+    for(let k=T.nn-1;k>=0;k--){ const o=k*6; if(L[k]<0){ let x0=1e30,y0=1e30,z0=1e30,x1=-1e30,y1=-1e30,z1=-1e30; for(let q=F[k];q<F[k]+C[k];q++){ const i=idx[q]*6; if(B[i]<x0) x0=B[i]; if(B[i+1]<y0) y0=B[i+1]; if(B[i+2]<z0) z0=B[i+2]; if(B[i+3]>x1) x1=B[i+3]; if(B[i+4]>y1) y1=B[i+4]; if(B[i+5]>z1) z1=B[i+5]; }
+        nb[o]=x0; nb[o+1]=y0; nb[o+2]=z0; nb[o+3]=x1; nb[o+4]=y1; nb[o+5]=z1; }
+      else { const a=L[k]*6, b=R[k]*6; nb[o]=Math.min(nb[a],nb[b]); nb[o+1]=Math.min(nb[a+1],nb[b+1]); nb[o+2]=Math.min(nb[a+2],nb[b+2]); nb[o+3]=Math.max(nb[a+3],nb[b+3]); nb[o+4]=Math.max(nb[a+4],nb[b+4]); nb[o+5]=Math.max(nb[a+5],nb[b+5]); } }
+    l.refits=(l.refits||0)+1; return true; }
+  /* collision: a still entity moved by EntityMgr.move: its box in the 'entity' layer and the tree are fitted again (true), or the layer must be rebuilt (false) */
+  refitEntity(EM,e){ if(!this.on||EM.layerDirty) return false; const i=EM.stat.indexOf(e), l=Spatial.layer('entity'); if(i<0||!l.B||l.n!==EM.stat.length) return false; const B=l.B, o=i*6;
+    B[o]=e.mn[0]; B[o+1]=e.mn[1]; B[o+2]=e.mn[2]; B[o+3]=e.mx[0]; B[o+4]=e.mx[1]; B[o+5]=e.mx[2]; if(!this.refit('entity')) return false; if(e.node>=0&&typeof SceneGraph!=='undefined') SceneGraph.setPos(e.node,e.pos[0],e.pos[1],e.pos[2]); this.count('collision'); return true; }
+  stats(){ const f=Math.max(1,this.frames), T=this.tot; return {on:this.on,lastFrame:{...this.last},reactedTheFrameBefore:this.lastReact||'nobody',perFrame:{changed:+(T.n/f).toFixed(2),spawned:+(T.spawn/f).toFixed(3),moved:+(T.move/f).toFixed(2),turned:+(T.turn/f).toFixed(2),gone:+(T.gone/f).toFixed(3),state:+(T.state/f).toFixed(3)},
+    cancelledRebuilds:T.cancelled,reactions:{...this.react},skipped:{...this.skip},frames:this.frames,subscribers:this.subs.map(s=>s.name)}; }
+  line(){ const s=this.last, R=Object.entries(this.react).map(([k,v])=>k+' '+v).join(', ')||'none', K=Object.entries(this.skip).map(([k,v])=>k+' '+v).join(', ')||'none', tot=typeof EntityMgr!=='undefined'?EntityMgr.stat.length+EntityMgr.dyn.length:0;
+    return `changed set: ${this.on?'on':'off'} · last frame ${s.n} of ${tot} entities changed (${s.spawn} spawned, ${s.move} moved, ${s.turn} turned, ${s.gone} gone, ${s.state} state) · reacted the frame before: ${this.lastReact||'nobody'} · reactions so far: ${R} · work skipped because nothing changed: ${K} · ${this.tot.cancelled} rebuilt-in-place records ignored`; }
+  init(R){ this.R=R; const S=this; Predator.freshIf(this.name,function(){ S.csAt.fill(0); S.navDirty=1; S.lampDirty=1; S.lmFrame=-1e9; });   /* a repeatable shot: every system does its work once more */
+    R.commands.on('changed',()=>this.stats(),'changed: what changed last frame (spawned, moved, gone), which systems reacted and what was skipped'); if(typeof GE!=='undefined') GE.changed=()=>this.stats(); }
+}
+const GE_CHG_NAV=['piece','floating','car','effect'], GE_CHG_LAMP=['lamp'], GE_CHG_BLOCK=['floating','effect','rock'];
 
 /* Predator Engine · camera · from new_effects67.js (split by system in v99) */
 /* camera modes and the free-flight camera (v131): a part of the camera system; its own state (fly, _n3) lives in the system, everything else is reached through the engine (this.G) */
@@ -10291,15 +10724,15 @@ Predator.part('physics',{fields:["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_v3"
       if(!any) break; } },
   /* a shot leaves the pill along the view; the twenty-first shot replaces the oldest */
   playShoot(P){ const Y=this.G.playInit(), el=Y.fp?Y.fpPitch:clamp(.42-Y.pitch*.75,-.5,.75), ce=Math.cos(el), dx=-Math.sin(Y.yaw)*ce, dy=Math.sin(el), dz=-Math.cos(Y.yaw)*ce, r=P.shotSize, m=RP.massOf(300,RP.sphereVolume(r)), o=GP_R+r+.25;
-    const b={p:[Y.pos[0]+dx*o,Y.pos[1]+.3+dy*o,Y.pos[2]+dz*o],v:[dx*P.shotSpeed+Y.vel[0]*.5,dy*P.shotSpeed+Math.max(0,Y.vel[1])*.5,dz*P.shotSpeed+Y.vel[2]*.5],w:[0,0,0],q:[0,0,0,1],R:new Float32Array([1,0,0,0,1,0,0,0,1]),r,m,col:GP_COL[Y.shots%GP_COL.length].concat(GP_MATS[Y.shots%GP_MATS.length]+.05),air:true};
-    Y.shots++; this.G.balls.push(b); while(this.G.balls.filter(o=>!o.debris).length>GP_MAX) this.G.balls.splice(this.G.balls.findIndex(o=>!o.debris),1); this.G.events.emit('shot',{origin:b.p.slice(),dir:[dx,dy,dz],speed:P.shotSpeed,n:Y.shots}); },
+    const b={...geBallBody(Y.pos[0]+dx*o,Y.pos[1]+.3+dy*o,Y.pos[2]+dz*o,dx*P.shotSpeed+Y.vel[0]*.5,dy*P.shotSpeed+Math.max(0,Y.vel[1])*.5,dz*P.shotSpeed+Y.vel[2]*.5,0,0,0),r,m,col:GP_COL[Y.shots%GP_COL.length].concat(GP_MATS[Y.shots%GP_MATS.length]+.05),air:true};
+    Y.shots++; this.G.balls.push(b); while(this.G.balls.filter(o=>!o.debris).length>GP_MAX) geBallFree(this.G.balls.splice(this.G.balls.findIndex(o=>!o.debris),1)[0]);   /* v185: its arrays go back to the pool (collision/ball_pool.js) */ this.G.events.emit('shot',{origin:b.p.slice(),dir:[dx,dy,dz],speed:P.shotSpeed,n:Y.shots}); },
   /* rigid spheres: gravity, air drag, buoyancy and water drag from physics-core; impulses with restitution and Coulomb friction against the ground, the objects, each other and the pill */
   ballsStep(P,dt){ const A=this.G.balls, n=A.length; if(!n) return; const O=this.G.ob, Y=this.G.ply, g={x:0,y:-P.gravity,z:0}, F=this._f3||(this._f3={x:0,y:0,z:0}), Cc=this._c3||(this._c3={x:0,y:0,z:0}), Vv=this._v3||(this._v3={x:0,y:0,z:0}), N3=this._n3||(this._n3=[0,0,0]), fluid=this._fl||(this._fl={surfaceY:0,density:RP.RHO_WATER,linearDamping:1.4,dragCd:RP.CD.sphere}), STILL={mass:Infinity,v:{x:0,y:0,z:0}};
-    const hit=(b,nx,ny,nz,e,mu,sv)=>{ const other=sv?{mass:Infinity,v:sv}:STILL, rv=(b.v[0]-(sv?sv.x:0))*nx+(b.v[1]-(sv?sv.y:0))*ny+(b.v[2]-(sv?sv.z:0))*nz, res=RP.resolveContact({mass:b.m,v:{x:b.v[0],y:b.v[1],z:b.v[2]}},other,{x:-nx,y:-ny,z:-nz},rv>-1.2?0:e,mu); b.v[0]=res.va.x; b.v[1]=res.va.y; b.v[2]=res.va.z;
+    const hit=(b,nx,ny,nz,e,mu,sv)=>{ const other=sv?geTmpBody(Infinity,sv):STILL, rv=(b.v[0]-(sv?sv.x:0))*nx+(b.v[1]-(sv?sv.y:0))*ny+(b.v[2]-(sv?sv.z:0))*nz, res=RP.resolveContact(geTmpBody(b.m,geTmpXyz(b.v[0],b.v[1],b.v[2])),other,geTmpXyz(-nx,-ny,-nz),rv>-1.2?0:e,mu); b.v[0]=res.va.x; b.v[1]=res.va.y; b.v[2]=res.va.z;
       if(rv<-2.5){ const t=this.R.core.time||0; if(!(b.lastHit>t-.12)){ b.lastHit=t; this.G.events.emit('impact',{at:b.p.slice(),speed:+(-rv).toFixed(1),moving:!!sv,debris:!!b.debris}); } } };   /* sounds (sound/pe_sound_world.js) and effects follow it */
     for(let i=n-1;i>=0;i--){ const b=A[i], p=b.p, v=b.v, r=b.r; let gx=0, gy=0, gz=0;
       /* forces */
-      RP.quadraticDragInto(F,{x:v[0],y:v[1],z:v[2]},RP.RHO_AIR,RP.CD.sphere,Math.PI*r*r); let ax=F.x/b.m, ay=F.y/b.m-P.gravity, az=F.z/b.m;
+      RP.quadraticDragInto(F,geTmpXyz(v[0],v[1],v[2]),RP.RHO_AIR,RP.CD.sphere,Math.PI*r*r); let ax=F.x/b.m, ay=F.y/b.m-P.gravity, az=F.z/b.m;
       const ws=this.G.waterAt(p[0],p[2]); if(ws>p[1]-r){ fluid.surfaceY=ws; Cc.x=p[0]; Cc.y=p[1]; Cc.z=p[2]; Vv.x=v[0]; Vv.y=v[1]; Vv.z=v[2]; RP.fluidForceOnSphereInto(F,Cc,Vv,r,b.m,fluid,g); ax+=F.x/b.m; ay+=F.y/b.m; az+=F.z/b.m; }
       v[0]+=ax*dt; v[1]+=ay*dt; v[2]+=az*dt; const sp=Math.hypot(v[0],v[1],v[2]), cap=r*.9/dt; if(sp>cap){ const k=cap/sp; v[0]*=k; v[1]*=k; v[2]*=k; }   /* never more than a radius a step, so nothing is tunnelled */
       p[0]+=v[0]*dt; p[1]+=v[1]*dt; p[2]+=v[2]*dt;
@@ -10310,24 +10743,45 @@ Predator.part('physics',{fields:["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_v3"
         if(t===0){ if(p[1]<gy+th*.45){ const R=rr+r; if(d<R&&d>1e-4){ const nx=dx/d, nz=dz/d; p[0]=x+nx*R; p[2]=z+nz*R; hit(b,nx,0,nz,P.shotBounce*.6,.5); } } else if(d<th*.32){ v[0]*=.92; v[1]*=.95; v[2]*=.92; } }
         else if(d<rr+r){ v[0]*=.9; v[1]*=.93; v[2]*=.9; } });
       /* floating objects, found through their tree */
-      if(O&&O.list.length){ const m=Spatial.box('object',[p[0]-r,p[1]-r,p[2]-r],[p[0]+r,p[1]+r,p[2]+r],O.ids); for(let q=0;q<m;q++){ const o=O.list[O.ids[q]]; if(o.collide===false) continue; const d=this.G.objSdf(o,p[0],p[1],p[2],N3)-r; if(d<0){ p[0]-=N3[0]*d; p[1]-=N3[1]*d; p[2]-=N3[2]*d;
-            const rx=p[0]-o.c[0], rz=p[2]-o.c[2]; hit(b,N3[0],N3[1],N3[2],Math.max(P.shotBounce,o.e),o.mu,{x:o.w*rz,y:o.vb,z:-o.w*rx}); if(N3[1]>.5){ gx=N3[0]; gy=N3[1]; gz=N3[2]; } } } }
+      if(O&&O.list.length){ const m=Spatial.box('object',geTmpV3(p[0]-r,p[1]-r,p[2]-r),geTmpV3(p[0]+r,p[1]+r,p[2]+r),O.ids); for(let q=0;q<m;q++){ const o=O.list[O.ids[q]]; if(o.collide===false) continue; const d=this.G.objSdf(o,p[0],p[1],p[2],N3)-r; if(d<0){ p[0]-=N3[0]*d; p[1]-=N3[1]*d; p[2]-=N3[2]*d;
+            const rx=p[0]-o.c[0], rz=p[2]-o.c[2]; hit(b,N3[0],N3[1],N3[2],Math.max(P.shotBounce,o.e),o.mu,geTmpXyz(o.w*rz,o.vb,-o.w*rx)); if(N3[1]>.5){ gx=N3[0]; gy=N3[1]; gz=N3[2]; } } } }
       /* collidable rocks and sea stacks */
       const IO=typeof Interiors!=='undefined'&&Interiors.only?Interiors.only(p[0],p[1],p[2]):null; for(const K of GE_COLLIDERS){ const S=K(); if(!S||!S.colN||(IO&&S!==IO)) continue; const pen=S.collideSphere(p[0],p[1],p[2],r,N3); if(pen>0){ p[0]+=N3[0]*pen; p[1]+=N3[1]*pen; p[2]+=N3[2]*pen; hit(b,N3[0],N3[1],N3[2],P.shotBounce*.7,.6); if(N3[1]>.5){ gx=N3[0]; gy=N3[1]; gz=N3[2]; } } }
       /* the pill kicks shots out of its way */
-      if(Y&&Y.on){ const cy=clamp(p[1],Y.pos[1]-GP_HALF,Y.pos[1]+GP_HALF), dx=p[0]-Y.pos[0], dy=p[1]-cy, dz=p[2]-Y.pos[2], l=Math.hypot(dx,dy,dz), d=l-r-GP_R; if(d<0&&l>1e-6){ const nx=dx/l, ny=dy/l, nz=dz/l; p[0]-=nx*d; p[1]-=ny*d; p[2]-=nz*d; hit(b,nx,ny,nz,.3,.4,{x:Y.vel[0],y:Y.vel[1],z:Y.vel[2]}); } }
+      if(Y&&Y.on){ const cy=clamp(p[1],Y.pos[1]-GP_HALF,Y.pos[1]+GP_HALF), dx=p[0]-Y.pos[0], dy=p[1]-cy, dz=p[2]-Y.pos[2], l=Math.hypot(dx,dy,dz), d=l-r-GP_R; if(d<0&&l>1e-6){ const nx=dx/l, ny=dy/l, nz=dz/l; p[0]-=nx*d; p[1]-=ny*d; p[2]-=nz*d; hit(b,nx,ny,nz,.3,.4,geTmpXyz(Y.vel[0],Y.vel[1],Y.vel[2])); } }
       /* rolling: on a surface the spin follows the slide-free rule, and rolling resistance slows it */
-      if(gy>0){ const k=Math.exp(-.35*dt); v[0]*=k; v[2]*=k; const w=RP.rollingAngularVelocity({x:v[0],y:v[1],z:v[2]},r,{x:gx,y:gy,z:gz}); b.w[0]=w.x; b.w[1]=w.y; b.w[2]=w.z; }
+      if(gy>0){ const k=Math.exp(-.35*dt); v[0]*=k; v[2]*=k; const w=RP.rollingAngularVelocity(geTmpXyz(v[0],v[1],v[2]),r,geTmpXyz(gx,gy,gz)); b.w[0]=w.x; b.w[1]=w.y; b.w[2]=w.z; }
       const q=b.q, wx=b.w[0]*dt*.5, wy=b.w[1]*dt*.5, wz=b.w[2]*dt*.5, qx=q[0]+wx*q[3]+wy*q[2]-wz*q[1], qy=q[1]+wy*q[3]+wz*q[0]-wx*q[2], qz=q[2]+wz*q[3]+wx*q[1]-wy*q[0], qw=q[3]-wx*q[0]-wy*q[1]-wz*q[2], ql=Math.hypot(qx,qy,qz,qw)||1; q[0]=qx/ql; q[1]=qy/ql; q[2]=qz/ql; q[3]=qw/ql;
-      if(p[1]<-150||Math.abs(p[0])>this.R.terrain.size*(2+(this.G.streamLim||0))||Math.abs(p[2])>this.R.terrain.size*(2+(this.G.streamLim||0))) A.splice(i,1); }
+      if(p[1]<-150||Math.abs(p[0])>this.R.terrain.size*(2+(this.G.streamLim||0))||Math.abs(p[2])>this.R.terrain.size*(2+(this.G.streamLim||0))) geBallFree(A.splice(i,1)[0]); }
     /* shot against shot: pairs come from a small tree rebuilt each step */
     const m=A.length; if(m||Spatial.layer('shot').n){ const B=this._bb&&this._bb.length>=m*6?this._bb:(this._bb=new Float32Array((GP_MAX+GP_DEBRIS_MAX)*6)), ids=this._bi||(this._bi=new Int32Array(GP_MAX+GP_DEBRIS_MAX+2)); for(let i=0;i<m;i++){ const b=A[i]; B[i*6]=b.p[0]-b.r; B[i*6+1]=b.p[1]-b.r; B[i*6+2]=b.p[2]-b.r; B[i*6+3]=b.p[0]+b.r; B[i*6+4]=b.p[1]+b.r; B[i*6+5]=b.p[2]+b.r; }
       Spatial.set('shot',B,m,A);   /* the moving layer of the spatial index: anything may ask what shots are near */
-      if(m>1) for(let i=0;i<m;i++){ const a=A[i], k=Spatial.box('shot',[B[i*6],B[i*6+1],B[i*6+2]],[B[i*6+3],B[i*6+4],B[i*6+5]],ids); for(let q=0;q<k;q++){ const j=ids[q]; if(j<=i) continue; const b=A[j], dx=b.p[0]-a.p[0], dy=b.p[1]-a.p[1], dz=b.p[2]-a.p[2], l=Math.hypot(dx,dy,dz), d=l-a.r-b.r; if(d>=0||l<1e-6) continue;
+      if(m>1) for(let i=0;i<m;i++){ const a=A[i], k=Spatial.box('shot',geTmpV3(B[i*6],B[i*6+1],B[i*6+2]),geTmpV3(B[i*6+3],B[i*6+4],B[i*6+5]),ids); for(let q=0;q<k;q++){ const j=ids[q]; if(j<=i) continue; const b=A[j], dx=b.p[0]-a.p[0], dy=b.p[1]-a.p[1], dz=b.p[2]-a.p[2], l=Math.hypot(dx,dy,dz), d=l-a.r-b.r; if(d>=0||l<1e-6) continue;
             const nx=dx/l, ny=dy/l, nz=dz/l, ka=b.m/(a.m+b.m), kb=1-ka; a.p[0]+=nx*d*ka; a.p[1]+=ny*d*ka; a.p[2]+=nz*d*ka; b.p[0]-=nx*d*kb; b.p[1]-=ny*d*kb; b.p[2]-=nz*d*kb;
-            const res=RP.resolveContact({mass:a.m,v:{x:a.v[0],y:a.v[1],z:a.v[2]}},{mass:b.m,v:{x:b.v[0],y:b.v[1],z:b.v[2]}},{x:nx,y:ny,z:nz},P.shotBounce,.4); a.v[0]=res.va.x; a.v[1]=res.va.y; a.v[2]=res.va.z; b.v[0]=res.vb.x; b.v[1]=res.vb.y; b.v[2]=res.vb.z; } } }
+            const res=RP.resolveContact(geTmpBody(a.m,geTmpXyz(a.v[0],a.v[1],a.v[2])),geTmpBody(b.m,geTmpXyz(b.v[0],b.v[1],b.v[2])),geTmpXyz(nx,ny,nz),P.shotBounce,.4); a.v[0]=res.va.x; a.v[1]=res.va.y; a.v[2]=res.va.z; b.v[0]=res.vb.x; b.v[1]=res.vb.y; b.v[2]=res.vb.z; } } }
     for(const b of A){ const q=b.q, x=q[0], y=q[1], z=q[2], w=q[3], R=b.R; R[0]=1-2*(y*y+z*z); R[1]=2*(x*y-z*w); R[2]=2*(x*z+y*w); R[3]=2*(x*y+z*w); R[4]=1-2*(x*x+z*z); R[5]=2*(y*z-x*w); R[6]=2*(x*z-y*w); R[7]=2*(y*z+x*w); R[8]=1-2*(x*x+y*y); } }
 }});
+
+/* =====================================================================
+   Predator Engine · physics · pooled bodies for shots and debris, and the step's scratch values (collision/ball_pool.js). v185.
+   A shot or a piece of crater debris is a small record with five arrays (place, speed, spin, turn as a quaternion, turn as a matrix). They come and go all the
+   time: the twenty-first shot replaces the oldest, a crater throws out a dozen chunks and the oldest chunks go. The arrays are taken from a pool
+   (core/pe_pool.js, pool "ball bodies") and handed back when the shot or chunk is dropped, so firing and digging make no new arrays once the pool is warm.
+     geBallBody(px,py,pz, vx,vy,vz, wx,wy,wz) -> {p,v,w,q,R,_pb}   spread into the record:  {...geBallBody(...), r, m, col}
+     geBallFree(record)                                             when it leaves G.balls (the arrays are then someone else's: do not keep them)
+   The ball physics step (collision/physics.js) also made a handful of small objects per ball per step ({x,y,z} vectors, query boxes, the two bodies handed to
+   the contact solver). Those now come from the frame's scratch values:
+     geTmpXyz(x,y,z) -> {x,y,z}     geTmpV3(x,y,z) -> [x,y,z]     geTmpBody(mass,v) -> {mass,v}       valid until the next frame only
+   Setting "pooling" off: all of these make new objects, as before v185.
+   ===================================================================== */
+function geBallPool(){ return typeof Pools!=='undefined'?Pools.make('ball bodies',()=>({p:[0,0,0],v:[0,0,0],w:[0,0,0],q:[0,0,0,1],R:new Float32Array(9),_pb:null}),null,96):null; }
+function geBallBody(px,py,pz,vx,vy,vz,wx,wy,wz){ const K=geBallPool(), o=K?K.get():{p:[0,0,0],v:[0,0,0],w:[0,0,0],q:[0,0,0,1],R:new Float32Array(9),_pb:null};
+  o.p[0]=px; o.p[1]=py; o.p[2]=pz; o.v[0]=vx; o.v[1]=vy; o.v[2]=vz; o.w[0]=wx||0; o.w[1]=wy||0; o.w[2]=wz||0; o.q[0]=o.q[1]=o.q[2]=0; o.q[3]=1; const R=o.R; R[0]=1; R[1]=0; R[2]=0; R[3]=0; R[4]=1; R[5]=0; R[6]=0; R[7]=0; R[8]=1; o._pb=K?o:null; return o; }
+function geBallFree(b){ if(!b||!b._pb) return; const o=b._pb; b._pb=null; o._pb=null; const K=geBallPool(); if(K) K.put(o); }
+function geTmpXyz(x,y,z){ return typeof Pools!=='undefined'?Pools.xyz(x,y,z):{x,y,z}; }
+function geTmpV3(x,y,z){ return typeof Pools!=='undefined'?Pools.v3(x,y,z):[x,y,z]; }
+const GE_TMP_BODIES=[{mass:0,v:null},{mass:0,v:null},{mass:0,v:null},{mass:0,v:null}]; let geTmpBodyN=0;
+function geTmpBody(mass,v){ if(typeof PEPool!=='undefined'&&!PEPool.on) return {mass,v}; const o=GE_TMP_BODIES[geTmpBodyN++&3]; o.mass=mass; o.v=v; return o; }   /* four in turn: the solver takes two at a time and keeps neither */
 
 /* Predator Engine · gui · from new_effects67.js (split by system in v99) */
 /* the player overlay (v132): a part of the gui system; its own state (_uiT) lives in the system, everything else is reached through the engine (this.G) */
@@ -13131,6 +13585,29 @@ GameEngine.schema.Resources=Object.assign(GameEngine.schema.Resources||{},{ rtPo
   rtIdle:[10,1,120,1,'Render-target pool: delete a held target after (s)'], rtPoolMB:[96,0,1024,8,'Render-target pool: most memory held (MB)'] });
 
 /* =====================================================================
+   Predator Engine · renderer · texture size cap, the system (renderer/pe_texcap_sys.js): class TexCapSystem (TexCap). v185.
+   The hooks that clamp textures and render targets over the largest texture size are in renderer/pe_texcap.js (they load early). This is the part the
+   engine sees: the setting "Texture size cap" (device limit, by tier, or a fixed size), the command texcap, and the Report line that lists what was clamped.
+   ===================================================================== */
+const GE_TEXCAP_OPTS=['Device limit','By tier','8192','4096','2048','1024'], GE_TEXCAP_TIER=[2048,2048,4096,4096,8192,16384];   /* by tier: Extra Low .. Super */
+GameEngine.schema.Resources=Object.assign(GameEngine.schema.Resources||{},{ texCap:{v:GE_TEXCAP_OPTS[0],options:GE_TEXCAP_OPTS,label:'Texture size cap: the largest texture or render target made (bigger ones are made smaller and drawn to fit). Applies to textures made from now on; for a whole run put ?texcap=2048 in the link, before the #'} });
+class TexCapSystem extends PESystem { static key='texcap'; static needs=[];
+  constructor(){ super('renderer.texcap',{label:'Texture size cap: targets over the device\'s (or the tier\'s) largest texture are clamped',file:'renderer/pe_texcap.js',groups:['Resources']}); this.sel=null; }
+  isOn(){ return PE_TEXCAP.n>0; }
+  init(R){ this.R=R; this.G=R.engine;
+    Predator.step('renderer.texcap','texture size cap: setting',(dt,t,P)=>this.step(P),4);
+    R.commands.on('texcap',v=>{ if(v!==undefined){ const n=parseInt(v,10); GE.set({texCap:n&&GE_TEXCAP_OPTS.includes(String(n))?String(n):GE_TEXCAP_OPTS[0]}); if(n&&!GE_TEXCAP_OPTS.includes(String(n))){ this.sel='cmd'; this.put(n,'the texcap command'); } } return this.report(); },'texcap [size|off]: the texture size cap and what it clamped; a size sets the cap for textures made from now on');
+    if(typeof GE!=='undefined') GE.texcap=()=>this.report(); }
+  put(n,why){ const C=PE_TEXCAP; C.cap=Math.max(64,Math.min(C.real,n)); C.why=why; }
+  step(P){ const C=PE_TEXCAP, v=P.texCap||GE_TEXCAP_OPTS[0], tier=this.R.tiers&&this.R.tiers.now, key=v+'|'+tier; if(C.forced||this.sel==='cmd'||key===this.sel||!C.real) return; this.sel=key;
+    if(v===GE_TEXCAP_OPTS[1]){ const i=typeof GE_TIERS!=='undefined'?GE_TIERS.indexOf(tier):-1; this.put(i>=0?GE_TEXCAP_TIER[i]:C.real,'by tier ('+(tier||'?')+')'); }
+    else if(+v>0) this.put(+v,'the setting'); else this.put(C.real,'device limit'); }
+  report(){ const C=PE_TEXCAP, L=m=>[...m].map(([k,e])=>k+(e.n>1?' x'+e.n:'')); const lost=(C.comp||[]).filter(i=>!i.got).length;
+    return {cap:C.cap,device:C.real,deviceCube:C.realCube,device3D:C.real3,from:C.why,biggestAsked:C.biggest,clampedCalls:C.n,clamped:L(C.list),couldNot:[...L(C.bad),...(lost?[lost+' compressed texture(s) with no mip level small enough']:[])]}; }
+  line(){ const r=this.report(); return `texture size cap: ${r.cap} (${r.from}; device ${r.device}) · biggest asked for ${r.biggestAsked} · clamped ${r.clamped.length?r.clamped.length+': '+r.clamped.join('; '):'nothing'}${r.couldNot.length?' · COULD NOT CLAMP: '+r.couldNot.join('; '):''}`; }
+}
+
+/* =====================================================================
    Predator Engine · shader manager (assets/pe_shader_mgr.js): class ShaderManager (ShaderMgr). The engine's shader programs, in one place, with their cost.
    It wraps what is already there, unchanged: geProgram (a program and its feature copies, core/core_shaders.js) and geUse (which compiles a copy the first
    time a flag set needs it). From the moment this file loads it times every compile and link that goes through the page's program() (the engine's base
@@ -13300,7 +13777,7 @@ class AnimSystem extends PESystem { static key='anim'; static needs=['models'];
           const s=a.rateW*Math.abs(dt); a.weight=a.target>a.weight?Math.min(a.target,a.weight+s):Math.max(a.target,a.weight-s); }
         this.actions=this.actions.filter(a=>a.weight>0||a.target>0); this.pose(); },
       /* the mixed pose: every playing action's channels by weight, the rest pose for what is left */
-      pose(){ const nd=rig.nodes, T=this.T, Rq=this.Rq, Sc=this.Sc, W=this.W, o=this.tmp; T.fill(0); Rq.fill(0); Sc.fill(0); W.fill(0);
+      pose(){ if(typeof SceneGraph!=='undefined'&&SceneGraph.rig(this)) return;   /* v185: nothing plays, the pose is the one already worked out (core/pe_scene_graph.js) */ const nd=rig.nodes, T=this.T, Rq=this.Rq, Sc=this.Sc, W=this.W, o=this.tmp; T.fill(0); Rq.fill(0); Sc.fill(0); W.fill(0);
         for(const a of this.actions){ const w=a.weight; if(w<=0) continue; for(const c of a.clip.channels){ const i=c.node; if(i>=N) continue; S.sample(c,a.time,o);
             if(c.path==='translation'){ T[i*3]+=o[0]*w; T[i*3+1]+=o[1]*w; T[i*3+2]+=o[2]*w; W[i*3]+=w; }
             else if(c.path==='scale'){ Sc[i*3]+=o[0]*w; Sc[i*3+1]+=o[1]*w; Sc[i*3+2]+=o[2]*w; W[i*3+2]+=w; }
@@ -13609,7 +14086,7 @@ const GLS_CAPS=['enable','disable','depthMask','depthFunc','cullFace','frontFace
   'useProgram','bindVertexArray','bindFramebuffer','activeTexture','bindTexture','deleteTexture','deleteFramebuffer','deleteVertexArray','linkProgram','deleteProgram','getUniformLocation',
   'uniform1f','uniform1i','uniform1ui','uniform2f','uniform3f','uniform4f','uniform2i','uniform3i','uniform4i','uniform1fv','uniform2fv','uniform3fv','uniform4fv','uniform1iv','uniform2iv','uniform3iv','uniform4iv','uniformMatrix3fv','uniformMatrix4fv'];
 class GLStateCache extends PESystem { static key='glstate'; static needs=[];
-  constructor(){ super('renderer.glstate',{label:'GL state cache: drops calls that change nothing',file:'renderer/pe_glstate.js',groups:['Lens (engine)']}); this.ctx=null; this.orig=null; this.made=0; this.skip=0; this.f0=0; this.reset(); }
+  constructor(){ super('renderer.glstate',{label:'GL state cache: drops calls that change nothing',file:'renderer/pe_glstate.js',groups:['Lens (engine)']}); this.ctx=null; this.orig=null; this.made=0; this.skip=0; this.f0=0; this.nProg=0; this.nTex=0; this.nVao=0; this.nFb=0; this.nUni=0; this.reset(); }   /* v185: binds that reached the driver, by kind */
   reset(){ this.cap={}; this.st={}; this.unit=undefined; this.tex={}; this.pl=new WeakMap(); this.fb={d:undefined,r:undefined}; this.prog=undefined; this.vao=undefined; this.uv=new WeakMap(); this.lp=new WeakMap(); this.locs=new WeakMap(); }
   init(R){ const S=this; this.R=R; this.on(true);
     Predator.step('renderer.glstate','GL state cache on or off',function(dt,t,P){ const want=P.glCache!==false; if(want!==!!S.orig) S.on(want); },9);
@@ -13619,7 +14096,7 @@ class GLStateCache extends PESystem { static key='glstate'; static needs=[];
     GE.glcache=()=>this.stats(); }
   /* the scene's depth (cleared again next frame) and the deferred layers (cleared at pass 85) are not needed after the frame: invalidating them saves a phone GPU writing them to memory */
   hints(X){ const g=X.g, P=X.P||{}; if(!g||!g.fb||P.tileHints===false||!gl.invalidateFramebuffer) return; gl.bindFramebuffer(gl.FRAMEBUFFER,g.fb); const a=[gl.DEPTH_ATTACHMENT]; if(g.T&&g.T.length>=3) a.push(gl.COLOR_ATTACHMENT1,gl.COLOR_ATTACHMENT2); gl.invalidateFramebuffer(gl.FRAMEBUFFER,a); this.hinted=(this.hinted||0)+1; }
-  stats(){ const G=this.R&&this.R.engine, n=Math.max(1,(G&&G.frameN||0)-this.f0), r={on:!!this.orig,frames:n,callsPerFrame:Math.round(this.made/n),skippedPerFrame:Math.round(this.skip/n)}; this.made=this.skip=0; this.f0=G&&G.frameN||0; return r; }
+  stats(){ const G=this.R&&this.R.engine, n=Math.max(1,(G&&G.frameN||0)-this.f0), r={on:!!this.orig,frames:n,callsPerFrame:Math.round(this.made/n),skippedPerFrame:Math.round(this.skip/n),programBinds:+(this.nProg/n).toFixed(1),textureBinds:+(this.nTex/n).toFixed(1),vertexArrayBinds:+(this.nVao/n).toFixed(1),framebufferBinds:+(this.nFb/n).toFixed(1),uniformSets:+(this.nUni/n).toFixed(1)}; this.made=this.skip=0; this.nProg=this.nTex=this.nVao=this.nFb=this.nUni=0; this.f0=G&&G.frameN||0; return r; }
   on(want){ const g=typeof gl!=='undefined'?gl:null; if(!g) return;
     if(!want){ if(this.orig){ for(const k in this.orig) delete g[k]; this.orig=null; } return; }   /* the methods were own properties on the context: deleting them brings back the prototype's */
     if(this.orig) return; this.reset(); this.ctx=g; const o=this.orig={}, S=this; for(const k of GLS_CAPS) o[k]=g[k].bind(g);
@@ -13631,12 +14108,12 @@ class GLStateCache extends PESystem { static key='glstate'; static needs=[];
     g.blendFunc=(s,d)=>g.blendFuncSeparate(s,d,s,d); g.blendFuncSeparate=st('blend',o.blendFuncSeparate);
     g.blendEquation=m=>g.blendEquationSeparate(m,m); g.blendEquationSeparate=st('beq',o.blendEquationSeparate);
     g.pixelStorei=(p,v)=>{ const k='ps'+p; if(S.st[k]===v){ S.skip++; return; } S.st[k]=v; S.made++; o.pixelStorei(p,v); };
-    g.useProgram=p=>{ p=p||null; if(S.prog===p){ S.skip++; return; } S.prog=p; S.made++; o.useProgram(p); };
-    g.bindVertexArray=v=>{ v=v||null; if(S.vao===v){ S.skip++; return; } S.vao=v; S.made++; o.bindVertexArray(v); };
+    g.useProgram=p=>{ p=p||null; if(S.prog===p){ S.skip++; return; } S.prog=p; S.made++; S.nProg++; o.useProgram(p); };
+    g.bindVertexArray=v=>{ v=v||null; if(S.vao===v){ S.skip++; return; } S.vao=v; S.made++; S.nVao++; o.bindVertexArray(v); };
     g.bindFramebuffer=(t,f)=>{ f=f||null; const d=t!==g.READ_FRAMEBUFFER, r=t!==g.DRAW_FRAMEBUFFER;
-      if((!d||S.fb.d===f)&&(!r||S.fb.r===f)){ S.skip++; return; } if(d) S.fb.d=f; if(r) S.fb.r=f; S.made++; o.bindFramebuffer(t,f); };
+      if((!d||S.fb.d===f)&&(!r||S.fb.r===f)){ S.skip++; return; } if(d) S.fb.d=f; if(r) S.fb.r=f; S.made++; S.nFb++; o.bindFramebuffer(t,f); };
     g.activeTexture=u=>{ if(S.unit===u){ S.skip++; return; } S.unit=u; S.made++; o.activeTexture(u); };
-    g.bindTexture=(t,x)=>{ x=x||null; if(S.unit===undefined){ S.made++; return o.bindTexture(t,x); } const m=S.tex[S.unit]||(S.tex[S.unit]={}); if(m[t]===x){ S.skip++; return; } m[t]=x; S.made++; o.bindTexture(t,x); };
+    g.bindTexture=(t,x)=>{ x=x||null; if(S.unit===undefined){ S.made++; S.nTex++; return o.bindTexture(t,x); } const m=S.tex[S.unit]||(S.tex[S.unit]={}); if(m[t]===x){ S.skip++; return; } m[t]=x; S.made++; S.nTex++; o.bindTexture(t,x); };
     g.deleteTexture=x=>{ for(const u in S.tex){ const m=S.tex[u]; for(const t in m) if(m[t]===x) m[t]=null; } o.deleteTexture(x); };
     g.deleteFramebuffer=f=>{ if(S.fb.d===f) S.fb.d=null; if(S.fb.r===f) S.fb.r=null; o.deleteFramebuffer(f); };
     g.deleteVertexArray=v=>{ if(S.vao===v) S.vao=null; o.deleteVertexArray(v); };
@@ -13647,13 +14124,81 @@ class GLStateCache extends PESystem { static key='glstate'; static needs=[];
     /* uniforms: the value set on a location is kept; the same value again is dropped. Only when the location's program is the current one (otherwise the call is a GL error and changes nothing) */
     const uni=(k,vec)=>function(l,...a){ if(!l||S.lp.get(l)!==S.prog){ if(l&&!S.lp.has(l)) forget(); S.made++; return o[k](l,...a); }
       let v; if(vec){ if(a.length!==1) { S.uv.delete(l); S.made++; return o[k](l,...a); } v=a[0]; if(!v||v.length>64){ S.uv.delete(l); S.made++; return o[k](l,...a); } } else v=a;
-      const c=S.uv.get(l); if(c&&same(c,v)){ S.skip++; return; } S.uv.set(l,Array.from(v)); S.made++; return o[k](l,...a); };
+      const c=S.uv.get(l); if(c&&same(c,v)){ S.skip++; return; } if(c&&c.length===v.length){ for(let i=0;i<v.length;i++) c[i]=v[i]; } else S.uv.set(l,vec?Array.from(v):v); S.made++; S.nUni++; return o[k](l,...a); };   /* v185: the kept copy is written over, not made new */
     for(const k of ['uniform1f','uniform1i','uniform1ui','uniform2f','uniform3f','uniform4f','uniform2i','uniform3i','uniform4i']) g[k]=uni(k,false);
     for(const k of ['uniform1fv','uniform2fv','uniform3fv','uniform4fv','uniform1iv','uniform2iv','uniform3iv','uniform4iv']) g[k]=uni(k,true);
     /* matrices: the transpose flag sits between the location and the data, so they get their own small wrapper */
     for(const k of ['uniformMatrix3fv','uniformMatrix4fv']) g[k]=(l,tr,v,...x)=>{ if(tr||x.length||!l||!v||v.length>64||S.lp.get(l)!==S.prog){ if(l){ S.uv.delete(l); if(!S.lp.has(l)) forget(); } S.made++; return o[k](l,tr,v,...x); }
-      const c=S.uv.get(l); if(c&&same(c,v)){ S.skip++; return; } S.uv.set(l,Array.from(v)); S.made++; return o[k](l,tr,v); };
+      const c=S.uv.get(l); if(c&&same(c,v)){ S.skip++; return; } if(c&&c.length===v.length){ for(let i=0;i<v.length;i++) c[i]=v[i]; } else S.uv.set(l,Array.from(v)); S.made++; S.nUni++; return o[k](l,tr,v); };
     if(g.canvas&&!this._lost){ this._lost=1; g.canvas.addEventListener('webglcontextrestored',()=>{ if(this.orig){ this.reset(); } }); } }
+}
+
+/* =====================================================================
+   Predator Engine · renderer · draw order and shared materials (renderer/pe_drawsort.js): class DrawOrderSystem (DrawSort). v185.
+   Where a pass draws a list of things one by one, the order of the list decides how often the GPU's state has to change. This puts each such list in the
+   cheapest order: first by program, then by material (identical materials count as one, see below), then by mesh or texture, and last from the nearest to the
+   farthest, so that what is in front is drawn first and hides what is behind it before that is shaded (opaque things only). The fixed list of passes is not
+   touched: only the order of draws inside a pass.
+   Shared materials: two named materials (assets/pe_material_mgr.js) with the same colour, surface numbers, textures and glow are one material to the GPU.
+   DrawSort.mat(name) gives the same number for both, so their draws sit together and the uniforms are set once.
+   Lists it orders today (each a one-line hook in the owner's file):
+     rocks, dynamic        rocks/ge_rocks.js: by rock material, then by shape (one vertex array per shape), then near to far
+     rock pieces           rocks/ge_rocks.js: by rock material, then near to far (each piece has its own mesh)
+     buoys                 props/ge_props.js: near to far (one mesh)
+     placed objects        entities/play.js: the instances of each shape near to far (they are already one draw per shape)
+     entities in view      the entity manager's in-view list (X.ents.visible): by kind, then near to far, for whoever draws from it
+   Already one draw per program and mesh, nothing to order: static rocks (merged), the props map (one instanced draw per kind), falling leaves (one instanced
+   draw), sea stacks (merged), shots and debris (instanced).
+   How: a key per item packed in one number (program or material, mesh, distance, index) and sorted as numbers: no comparison function, nothing made new.
+   The order is worked out once a frame per list and used by every pass that draws it (the world pass and each shadow cascade).
+   Setting "drawSort" (group Scene) off: every list in the order its owner keeps it (as before v185).
+     DrawSort.sort(name,list,n,k1,k2,pos) -> the list in draw order (an array kept per name; do not keep it past the frame)
+     DrawSort.ids(name,ids,n,items,pos)   -> the first n ids put in near-to-far order, in place
+     DrawSort.id(object) -> a small number for a mesh, vertex array, texture or program         DrawSort.mat(name) -> the shared material number
+     DrawSort.stats() / line()   per list: items, mesh or material switches before and after          Command: draworder        GE.drawOrder()
+   ===================================================================== */
+GameEngine.schema.Scene=Object.assign(GameEngine.schema.Scene||{},{ drawSort:{v:true,label:'Draw order: by program, material and mesh, then near to far (off: the owner\u2019s order)'} });
+class DrawOrderSystem extends PESystem { static key='drawSort'; static needs=[];
+  constructor(){ super('renderer.drawSort',{label:'Draw order: fewest state changes, near to far; shared materials',file:'renderer/pe_drawsort.js',groups:['Scene']});
+    this.L=new Map(); this.nid=1; this.on=true; this.P={}; this.frame=0; this.matIds=new Map(); this.matSig=new Map(); this.matVer=new Map(); this.eye=[0,0,0]; this.p3=[0,0,0]; }
+  id(o){ if(!o) return 0; return o.__sid||(o.__sid=this.nid++); }
+  /* identical materials share one number */
+  mat(name){ if(typeof MatMgr==='undefined') return 0; const o=MatMgr.mats.get(name); if(!o) return 0; if(this.matVer.get(name)===o.ver&&this.matIds.has(name)) return this.matIds.get(name);
+    const tx=Object.keys(o.textures||{}).sort().map(k=>k+':'+this.id(o.textures[k]&&o.textures[k].tex||o.textures[k])).join(), sig=JSON.stringify([o.color,o.rough,o.metal,o.mirror,o.params,o.emissive])+tx;
+    let n=this.matSig.get(sig); if(!n){ n=this.matSig.size+1; this.matSig.set(sig,n); } this.matIds.set(name,n); this.matVer.set(name,o.ver); return n; }
+  shared(){ if(typeof MatMgr==='undefined') return {materials:0,distinct:0,groups:[]}; const by=new Map(); for(const name of MatMgr.mats.keys()){ const n=this.mat(name); (by.get(n)||by.set(n,[]).get(n)).push(name); }
+    return {materials:MatMgr.mats.size,distinct:by.size,groups:[...by.values()].filter(g=>g.length>1)}; }
+  slot(name){ let s=this.L.get(name); if(!s){ s={name,keys:new Float64Array(64),out:[],at:-1,src:null,n:0,before:0,after:0,sorts:0,uses:0}; this.L.set(name,s); } return s; }
+  /* list[0..n) in draw order. k1(item): program or material number (0..1023); k2(item): mesh or texture number; pos(item,out): its place in the world */
+  sort(name,list,n,k1,k2,pos){ const s=this.slot(name); s.uses++; if(!this.on||n<2){ s.n=n; return list; }
+    if(s.at===this.frame&&s.src===list&&s.out.length===n) return s.out;   /* worked out already this frame (an earlier pass) */
+    if(n>16383) return list; if(s.keys.length<n) s.keys=new Float64Array(n*2); const K=s.keys, e=this.eye, p=this.p3; let before=0, lastA=-1, lastB=-1;
+    for(let i=0;i<n;i++){ const it=list[i], a=k1?(k1(it)&1023):0, b=k2?(k2(it)&4095):0; let d=0; if(pos){ pos(it,p); d=Math.hypot(p[0]-e[0],p[1]-e[1],p[2]-e[2]); }
+      if(i&&(a!==lastA||b!==lastB)) before++; lastA=a; lastB=b;
+      K[i]=((a*4096+b)*65536+Math.min(65535,Math.sqrt(d)*600|0))*16384+i; }
+    K.subarray(0,n).sort(); const out=s.out; out.length=n; let after=0; lastA=-1;
+    for(let i=0;i<n;i++){ const k=K[i], ix=k%16384, ab=Math.floor(k/1073741824); out[i]=list[ix]; if(i&&ab!==lastA) after++; lastA=ab; }
+    s.at=this.frame; s.src=list; s.n=n; s.before=before; s.after=after; s.sorts++; return out; }
+  /* ids[0..n) near to far, in place (items[id] is what an id stands for) */
+  ids(name,ids,n,items,pos){ const s=this.slot(name); s.uses++; s.n=n; if(!this.on||n<2||n>16383) return ids; if(s.keys.length<n) s.keys=new Float64Array(n*2); const K=s.keys, e=this.eye, p=this.p3;
+    for(let i=0;i<n;i++){ pos(items[ids[i]],p); K[i]=Math.min(1e9,Math.max(0,Math.hypot(p[0]-e[0],p[1]-e[1],p[2]-e[2])-(p[3]||0))*1000|0)*65536+ids[i]; }
+    K.subarray(0,n).sort(); for(let i=0;i<n;i++) ids[i]=K[i]%65536; s.sorts++; return ids; }
+  /* ---- the hooks ---- */
+  rocks(Rk,dyn){ if(!this.on||!Rk.vm) return dyn; return this.sort('rocks, dynamic',dyn,dyn.length,r=>this.mat('rock.'+r.kind),r=>this.id(Rk.vm[r.kind][r.v]),(r,p)=>{ p[0]=r.M[12]; p[1]=r.M[13]; p[2]=r.M[14]; }); }
+  pieces(Rk,L){ if(!this.on) return L; return this.sort('rock pieces',L,L.length,r=>this.mat('rock.'+r.kind),null,(r,p)=>{ p[0]=r.M[12]; p[1]=r.M[13]; p[2]=r.M[14]; }); }
+  buoys(B){ if(!this.on||!B||B.length<2) return null; const s=this.slot('buoys'); if(!s.ix||s.ix.length!==B.length){ s.ix=new Int32Array(B.length); } for(let i=0;i<B.length;i++) s.ix[i]=i; this.ids('buoys',s.ix,B.length,B,(b,p)=>{ p[0]=b[0]; p[1]=0; p[2]=b[1]; p[3]=0; }); return s.ix; }
+  objects(ids,n,list){ if(!this.on) return; this.ids('placed objects',ids,n,list,(o,p)=>{ p[0]=o.c[0]; p[1]=o.c[1]; p[2]=o.c[2]; p[3]=o.br||0; }); }
+  entities(X){ const V=X.ents&&X.ents.visible; if(!this.on||!V||V.length<2) return; const out=this.sort('entities in view',V,V.length,e=>this.kindId(e.kind),null,(e,p)=>{ p[0]=e.pos[0]; p[1]=e.pos[1]; p[2]=e.pos[2]; }); if(out!==V){ for(let i=0;i<V.length;i++) V[i]=out[i]; this.slot('entities in view').src=null; } }
+  kindId(k){ const m=this.kinds||(this.kinds=new Map()); let n=m.get(k); if(!n){ n=m.size+1; m.set(k,n); } return n; }
+  stats(){ const lists={}; for(const s of this.L.values()) lists[s.name]={items:s.n,switchesBefore:s.before,switchesAfter:s.after,sorted:s.sorts,asked:s.uses}; const sh=this.shared();
+    return {on:this.on,lists,materials:sh.materials,distinctMaterials:sh.distinct,sharedGroups:sh.groups,gl:typeof GLS!=='undefined'?GLS.stats():null}; }
+  line(){ const sh=this.shared(), parts=[...this.L.values()].filter(s=>s.n).map(s=>`${s.name} ${s.n}${s.before||s.after?' (mesh or material switches '+s.before+' \u2192 '+s.after+')':''}`);
+    return `draw order: ${this.on?'on':'off (owner\u2019s order)'} · ${parts.join(' · ')||'no lists drawn yet'} · materials ${sh.materials} named, ${sh.distinct} distinct${sh.groups.length?' ('+sh.groups.map(g=>g.join(' = ')).join('; ')+')':''}`; }
+  init(R){ this.R=R; const S=this, G=R.engine;
+    Predator.step('renderer.drawSort','draw order: on or off',function(dt,t,P){ S.on=P.drawSort!==false; S.P=P; },8);
+    GameEngine.passDrawOrder=function(X){ S.frame++; const e=X.eye||G.eye; if(e){ S.eye[0]=e[0]; S.eye[1]=e[1]; S.eye[2]=e[2]; } S.entities(X); };
+    Predator.pass({fn:'passDrawOrder',sys:this.name,label:'draw order: the frame\'s eye, entities in view by kind and distance',reads:'eye ents',makes:'',at:16});
+    R.commands.on('draworder',()=>this.stats(),'draworder: the lists drawn one by one, their order and how many mesh or material switches it saves; shared materials'); if(typeof GE!=='undefined') GE.drawOrder=()=>this.stats(); }
 }
 
 /* =====================================================================
@@ -13976,6 +14521,7 @@ class LightBaker extends PESystem { static key='lightMap'; static needs=['lights
     if(++this.frame%60===0){ const h=this.heightSig(); if(h!==this.hSig){ this.hSig=h; this.hDirty=true; } }
     const e=G.eye||[0,0,0], size=P.lightMapSize??384, W=this.win; let why='';
     if(!W||W.size!==size||Math.hypot(e[0]-W.cx,e[2]-W.cz)>size*.2) why='camera'; else if(this.hDirty) why='land';
+    if(!why&&this.lmShadow===(P.lightMapShadow!==false)&&typeof Changed!=='undefined'&&Changed.lightsStill(this,P)) return; this.lmShadow=P.lightMapShadow!==false;   /* v185: no lamp changed since the lamps were last compared */
     const L=this.sources(), sig=this.signature(L)+'|'+(P.lightMapShadow!==false);
     if(!why&&sig!==this.sig) why='lamps';
     if(!why) return; const now=performance.now(); if(why==='lamps'&&now-this.lastT<250) return;
@@ -14058,6 +14604,277 @@ class SsaoSystem extends PESystem { static key='ssao'; static needs=['tiers'];
     target(g); if(hasN) gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.NONE,gl.NONE]); gl.enable(gl.BLEND); gl.colorMask(true,true,true,false); const pL=this.pendL; this.pendL=null; if(pL){ this.p.applyL=this.p.applyL||geProgram(GESAO_APPLY_L); gl.blendFunc(gl.ONE,gl.SRC_ALPHA); geUse(this.p.applyL,{uA:{tex:this.A.tex},uL:{tex:pL.tex}}); } else { gl.blendFunc(gl.ZERO,gl.SRC_COLOR); geUse(this.p.apply,{uA:{tex:this.A.tex}}); } gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3);
     gl.colorMask(true,true,true,true); gl.disable(gl.BLEND); gl.depthMask(true); this.on=true; if(G.pm) G.pm('ambient occlusion'); }
 }
+
+/* =====================================================================
+   Predator Engine · renderer · screen-space reflections (renderer/pe_ssr.js): class SsrSystem (Ssr). v185.
+   Wet ground, wet roads, the wet sand at the waterline, lakes and the sea's edge, the car and the boat show the world round them, not only the sky.
+   One pass after the water is drawn, from what the frame already has:
+     where     each pixel's place comes from the finished picture's distance channel (the water's surface where there is water, else the solid world);
+     which     the ground (and the roads on it) by how wet it is: the wet sand at the water's edge (the shore map), puddles in the hollows of rain-wet ground
+               (the ground-state map) and a faint sheen between them. Everything else (car, boat, placed objects) by the roughness in the deferred layers
+               (lighting/pe_deferred.js, High tier and up). Without the layers the ground's normal is worked out from the distances and only ground and water reflect.
+               Water is found by its height (ground + water depth); its normal comes from the distances, flattened.
+     the ray   the Reflection Lab's march from the effects library (FXR.refl.glsl.ssr: a stride across the screen with perspective-correct depth, then a
+               binary refinement, faded toward the screen edge, with distance and where the ray turns back to the camera), against the solid scene's colour + distance.
+     a miss    ground: the sky cube (the same one the water mirrors), unless the land stands in the way; water, car and boat keep the sky / planar mirror
+               reflection their own shaders drew. With ray-traced reflections on (Super tier, renderer/pe_rtrace.js) a miss is traced against the height map
+               and the object stand-ins first.
+     rough     the result is kept in a mip-mapped buffer (half size by default); rougher surfaces read a blurrier level and reflect less.
+   Then one blend puts it over the picture: reflection x Fresnel over what was there.
+   On: setting ssr — Auto (High tier and up; off on the phone tiers), On, Off. Group Reflections. Command: ssr. Cost: one march at half size + one blend (see pass times).
+   ===================================================================== */
+const GE_SSR=['Auto (High tier and up)','On','Off'], GE_SSR_RES=['Half size','Full size'], GE_SSR_VIEW=['Off','Reflections only','Where the screen ray hit (green) or missed (red)'];
+/* the sky as a reflection sees it: the sky cube, matched to the cloud sky's brightness, and the cloud sky itself where the direction is on screen (as the water does) */
+const GE_SSR_SKY=`
+  uniform samplerCube uSkyCube; uniform vec3 uRefD;
+  vec3 ssrSky(vec3 R,float lod){ vec3 c=textureLod(uSkyCube,R,lod).rgb; if(uSkyMode==0){
+      if(uRefD.y>.05){ float a=dot(texture(uSkyF,vec2(.5,.85)).rgb,vec3(.3,.6,.1)), b=dot(textureLod(uSkyCube,uRefD,3.).rgb,vec3(.3,.6,.1)); c*=clamp((a+.02)/(b+.02),.5,1.8); }
+      float z=dot(R,uCamF); if(z>.05&&lod<2.5){ vec2 uv=vec2(dot(R,uCR)/uAspect,dot(R,uCU))/z*uZoom*.5+.5, e=smoothstep(0.,.22,uv)*smoothstep(1.,.78,uv); c=mix(c,texture(uSkyF,clamp(uv,0.,1.)).rgb,e.x*e.y); } } return c; }`;
+const GE_SSR_FS=()=>GE_HEAD+`in vec2 vUv; layout(location=0) out vec4 o0; ${GE_COMMON} ${typeof GE_GS_FS!=='undefined'?GE_GS_FS:'uniform float uGsOn; vec3 gsAt(vec3 p){ return vec3(0.); }'}
+  uniform sampler2D uFin,uGC,uGN,uGA,uT,uW,uShore,uMac; uniform vec3 uMacD; uniform vec2 uPx; uniform float uHasN,uWetI,uOcOn,uWaveH; uniform vec4 uSsr,uSsr2; uniform vec2 uSsr3;   /* uSsr: reach (m), steps, roughest that reflects, strength | uSsr2: water on, sky on a miss, how far (m), view | uSsr3: puddles, damp sheen */
+  float ssrH(vec2 p){ p=fract(p*vec2(127.1,311.7)); p+=dot(p,p+19.19); return fract(p.x*p.y); }
+  float ssrVn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(ssrH(i),ssrH(i+vec2(1,0)),f.x),mix(ssrH(i+vec2(0,1)),ssrH(i+vec2(1,1)),f.x),f.y); }
+  ${GE_SSR_SKY}
+  vec3 rayDir(vec2 uv){ vec2 q=(uv*2.-1.)*vec2(uAspect,1.); return normalize(uCamF*uZoom+q.x*uCR+q.y*uCU); }
+  ${FXR.refl.glsl.ssr.replace(/\buRo\b/g,'uEye').replace(/\buF\b/g,'uCamF').replace(/\buR\b/g,'uCR').replace(/\buU\b/g,'uCU')}
+#ifdef GE_RTR
+  ${FXR.refl.glsl.isect}
+  ${typeof GE_RT_GLSL!=='undefined'?GE_RT_GLSL+GE_RT_SHADE:''}
+#endif
+  vec3 finAt(vec2 uv){ return uEye+rayDir(uv)*textureLod(uFin,uv,0.).a; }
+  vec3 depthN(vec3 p){ vec3 a=finAt(vUv+vec2(uPx.x,0.))-p, b=finAt(vUv+vec2(0.,uPx.y))-p, a2=p-finAt(vUv-vec2(uPx.x,0.)), b2=p-finAt(vUv-vec2(0.,uPx.y));
+    if(dot(a2,a2)<dot(a,a)) a=a2; if(dot(b2,b2)<dot(b,b)) b=b2; vec3 n=normalize(cross(a,b)); return dot(n,uEye-p)<0.?-n:n; }   /* the nearer neighbour on each axis: no false slope across an edge */
+  void main(){ o0=vec4(0.); float d=textureLod(uFin,vUv,0.).a, dg=textureLod(uGC,vUv,0.).a; if(d>uSsr2.z||d<=.2) return;
+    vec3 V=rayDir(vUv), p=uEye+V*d; vec2 uc=p.xz/uS+.5; bool inMap=uc.x>0.&&uc.y>0.&&uc.x<1.&&uc.y<1.; vec4 t=textureLod(uT,uc,0.), w=textureLod(uW,uc,0.); float gy=inMap?t.r:-50., wy=inMap?t.r+w.r:0.;
+    bool water=false, ground=false; vec3 n; float ro=1., F0=.04, k=1.;
+    if(dg-d>.04+d*.003){   /* something was drawn over the solid world: water, or the effect object and the weather (left alone) */
+      if(uSsr2.x<.5||!((!inMap||w.r>.02)&&abs(p.y-wy)<.5+uWaveH*3.)) return; if(uOcOn>.5&&gy<0.) return;   /* the FFT ocean traces its own reflections */
+      water=true; n=normalize(mix(vec3(0.,1.,0.),depthN(p),.18)); ro=.04; F0=.02; }
+    else { vec4 nn=uHasN>.5?textureLod(uGN,vUv,0.):vec4(0.); ground=inMap&&abs(p.y-gy)<.45;
+      if(ground){   /* the ground and the roads on it: wet sand at the water's edge (as the ground shader has it), puddles in the hollows of rain-wet ground, a faint sheen on the rest of it */
+        float sw=clamp(max(smoothstep(.04,.45,textureLod(uShore,uc,0.).r),step(.01,w.r))*uWetI,0.,1.), rw=0.; if(uGsOn>.5){ vec3 gs=gsAt(p); rw=gs.x*(1.-gs.y); }
+        if(max(sw,rw)<.03) return; vec3 gn=nn.a>.5?geOctD(nn.xy):uHasN>.5?vec3(0.,1.,0.):depthN(p);
+        float lvl=1.-uSsr3.x*.85, pud=rw*smoothstep(.9,.985,gn.y)*smoothstep(lvl,lvl+.03,ssrVn(p.xz*.13)*.65+ssrVn(p.xz*.41+7.)*.35+rw*.12);
+        vec3 sc0=uHasN>.5?textureLod(uGA,vUv,0.).rgb:textureLod(uGC,vUv,0.).rgb; float mxc=max(sc0.r,max(sc0.g,sc0.b)), veg=smoothstep(.14,.32,(mxc-min(sc0.r,min(sc0.g,sc0.b)))/max(mxc,1e-3));   /* coloured ground (grass, soil: the colour layer, else the picture) against grey (asphalt, rock, gravel) */ pud*=1.-veg; sw*=sw*.75;   /* puddles stand on roads and bare grey ground, not in grass; wet sand is a broken film, not a mirror */
+        k=max(max(sw,pud),rw*uSsr3.y*(1.-veg)); n=normalize(mix(gn,vec3(0.,1.,0.),max(pud,sw*.6))); ro=mix(.4,.04,max(pud,sw)); }
+      else { if(nn.a<.5) return; n=geOctD(nn.xy); ro=nn.b; k=smoothstep(uSsr.z,uSsr.z*.35,ro); } }   /* anything else that wrote the layers: the car, the boat, placed objects, by their roughness */
+    if(k<.01) return;
+    float nv=max(dot(n,-V),0.), F=F0+(1.-F0)*pow(1.-nv,5.); vec3 R=reflect(V,n); if(ground||water) R.y=abs(R.y)+.004; R=normalize(R); if(dot(R,n)<=0.) return;
+    float maxD=water?uSsr.x*5.:uSsr.x, thick=.3+d*.02+maxD/uSsr.y*.7, j=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5); vec2 huv;
+    float vis=fxrSSR(uGC,p+n*(.04+d*.004),R,maxD,1.,uSsr.y,5.,thick,j,huv); vec3 hit=vis>0.?min(textureLod(uGC,huv,0.).rgb,vec3(24.)):vec3(0.);
+    vec3 fb=vec3(0.); float fbw=0.;
+#ifdef GE_RTR
+    if(vis<.97){ vec3 hn,ha; float hk, tt=rtScene(p+n*.12,R,uRtK.w,hn,ha,hk); if(tt>0.){ vec3 q=p+n*.12+R*tt; fb=rtShade(q,hn,ha,hk,R,tt); fbw=1.;
+        float qz; vec2 qu=fxrToUV(q,qz); if(qz>.1&&qu.x>0.&&qu.y>0.&&qu.x<1.&&qu.y<1.){ vec4 sc=textureLod(uGC,qu,0.); vec2 e=smoothstep(0.,.05,qu)*smoothstep(1.,.95,qu); fb=mix(fb,min(sc.rgb,vec3(24.)),e.x*e.y*(1.-smoothstep(.02,.06,abs(sc.a-length(q-uEye))/max(sc.a,1.)))); } } }   /* the traced point is on screen and in view: the picture's own colour is better than the stand-in's */
+#endif
+    if(fbw<.5&&ground&&uSsr2.y>.5){ fb=ssrSky(R,1.+ro*7.); fbw=1.;
+      for(int i=0;i<3;i++){ vec3 q=p+R*(i==0?5.:i==1?16.:48.); vec2 qc=q.xz/uS+.5; if(textureLod(uT,qc,0.).r>q.y){ fb=mix(uAmbG,uFogC,.3)*.25*uExp; break; } } }   /* the land stands in the sky's way: its own dim colour, not the sky */
+    float wS=min(k*F*uSsr.w*exp(-uFog*d)*smoothstep(uSsr2.z,uSsr2.z*.7,d),.97), a=vis+fbw*(1.-vis);
+    if(uSsr2.w>1.5){ o0=vec4(mix(vec3(1.,.1,.1)*fbw,vec3(.1,1.,.2),vis)*wS,1.); return; }
+    o0=vec4((hit*vis+fb*fbw*(1.-vis))*wS,a*wS); }`;
+const GE_SSR_CMP=GE_HEAD+`in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uA,uGN; uniform float uHasN,uBlur,uView; uniform vec2 uPx;
+  void main(){ float lod=0.; if(uHasN>.5){ vec4 nn=textureLod(uGN,vUv,0.); if(nn.a>.5) lod=min(nn.b*uBlur*8.,4.); } vec4 c=textureLod(uA,vUv,lod);
+    if(uBlur>0.){ vec2 o=uPx*(.75+lod); c=c*.4+(textureLod(uA,vUv+vec2(o.x,o.y),lod)+textureLod(uA,vUv+vec2(-o.x,o.y),lod)+textureLod(uA,vUv+vec2(o.x,-o.y),lod)+textureLod(uA,vUv-vec2(o.x,o.y),lod))*.15; }
+    o0=uView>.5?vec4(c.rgb,1.):c; }`;
+class SsrSystem extends PESystem { static key='ssr'; static needs=['tiers'];
+  constructor(){ super('renderer.ssr',{label:'Screen-space reflections (wet ground, roads, water edges, car, boat)',file:'renderer/pe_ssr.js',groups:['Reflections'],isOn:P=>P.ssr!==GE_SSR[2]}); this.A=null; this.p=null; this.failed=''; this.on=false; this.rt=false; this.size=null; }
+  want(P){ const m=P.ssr||GE_SSR[0]; if(m===GE_SSR[2]) return false; if(m===GE_SSR[1]) return true; return /High|Super/.test(this.R.tiers&&this.R.tiers.now||''); }
+  init(R){ this.R=R; const S=this; Object.assign(GameEngine,{ passSsr(X){ S.draw(this,X); } });
+    Predator.pass({fn:'passSsr',sys:'renderer.ssr',label:'screen-space reflections',reads:'P g geoOn fin U w h cam zoom',makes:'',at:110.5});
+    R.commands.on('ssr',()=>this.report(),'screen-space reflections: on, size, ray tracing'); GE.ssr=()=>this.report(); }
+  draw(G,X){ const {P,g,U,geoOn,fin,cam,zoom}=X; this.on=false; if(!g||!geoOn||!fin||!X.buf||!X.buf.fin||!this.want(P)||(G.uw&&G.uw.under)) return;
+    if(!this.p&&!this.failed){ try{ this.p={ssr:geProgram(GE_SSR_FS()),cmp:geProgram(GE_SSR_CMP)}; }catch(e){ this.failed=String(e&&e.message||e).slice(0,400); if(typeof PELog!=='undefined') PELog.add('reflection shader',this.failed); } }
+    if(!this.p) return; const full=P.ssrRes===GE_SSR_RES[1], w=Math.max(16,full?g.w:g.w>>1), h=Math.max(16,full?g.h:g.h>>1), RF=FXR.refl, F=X.buf.fin, view=Math.max(0,GE_SSR_VIEW.indexOf(P.ssrView));
+    if(!this.A||this.A.w!==w||this.A.h!==h){ if(this.A) this.A.dispose(); this.A=RF.planar(w,h); this.size=[w,h]; }   /* the library's mip-mapped reflection target: the mips are the roughness blur */
+    const rt=this.rt=typeof RTrace!=='undefined'&&RTrace.wantRefl(P), hasN=g.T.length>=3?1:0, oc=typeof OcSurf!=='undefined'&&OcSurf.active(P)?1:0, dummy=RF.dummy2D().tex;
+    gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.depthMask(false);
+    geUse(this.p.ssr,{...U,...(rt?RTrace.uniforms(P):null),uFin:{tex:F.tex},uGC:{tex:g.T[0].tex},uGN:{tex:(hasN?g.T[1]:g.T[0]).tex},uGA:{tex:(hasN?g.T[2]:g.T[0]).tex},uShore:U.uSh&&U.uSh.tex?{tex:U.uSh.tex}:{tex:dummy},uHasN:hasN,uPx:[1/w,1/h],uWetI:P.wet??1,uOcOn:oc,
+      uSsr:[P.ssrDist??80,P.ssrSteps??32,P.ssrRough??.5,P.ssrK??1],uSsr2:[P.ssrWater===false?0:1,P.ssrSky===false?0:1,P.ssrFar??400,view],uSsr3:[P.ssrPuddles??.5,P.ssrDamp??.15],uRefD:V3.nrm([cam.f[0]*zoom+cam.u[0]*.7,cam.f[1]*zoom+cam.u[1]*.7,cam.f[2]*zoom+cam.u[2]*.7])});
+    RF.bindCube(this.p.ssr,'uSkyCube',G.sky.tex,24); gl.activeTexture(gl.TEXTURE0);
+    target(this.A); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); const blur=P.ssrBlur??1; if(blur>0) this.A.mip(); gePA('reflections: screen march'+(rt?' + ray tracing':'')+(full?' (full size)':' (half size)'));
+    target(F); if(view){ gl.disable(gl.BLEND); } else { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA); } gl.colorMask(true,true,true,false);
+    geUse(this.p.cmp,{uA:{tex:this.A.tex},uGN:{tex:(hasN?g.T[1]:g.T[0]).tex},uHasN:hasN,uBlur:blur,uView:view,uPx:[1/w,1/h]}); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3);
+    gl.colorMask(true,true,true,true); gl.disable(gl.BLEND); gl.depthMask(true); this.on=true; this.layers=!!hasN; gePA('reflections: blend over the picture'); if(G.pm) G.pm('screen-space reflections'); }
+  report(){ return {on:this.on,size:this.size,layers:this.on?(this.layers?'deferred normal + roughness':'normals from distance, wet ground only'):undefined,rayTraced:this.rt,failed:this.failed||undefined}; }
+  line(){ return `reflections (screen-space): ${this.on?`on · ${this.size[0]}x${this.size[1]} · ${this.layers?'deferred normal + roughness layers':'normals from distance (wet ground and water only)'} · misses: ${this.rt?'ray traced (height map + stand-ins), then the sky':'the sky cube (ground), the surface\'s own sky/planar reflection (water, car, boat)'}`:'off'}${this.failed?' · FAILED '+this.failed:''}`; }
+}
+GameEngine.schema.Reflections={ ssr:{v:GE_SSR[0],options:GE_SSR,label:'Screen-space reflections (wet ground, roads, water edges, car, boat)'}, ssrK:[1,0,3,.05,'Reflections: strength (\u00d7)'], ssrDist:[80,10,400,5,'Reflections: ray reach on land (m; five times this on water)'], ssrSteps:[32,8,96,1,'Reflections: march steps'],
+  ssrRough:[.5,.05,1,.01,'Reflections: the roughest surface that still reflects'], ssrBlur:[1,0,3,.05,'Reflections: blur with roughness'], ssrRes:{v:GE_SSR_RES[0],options:GE_SSR_RES,label:'Reflections: buffer size'}, ssrFar:[400,50,2000,10,'Reflections: how far from the camera (m)'],
+  ssrPuddles:[.5,0,1,.01,'Reflections: puddles on rain-wet ground (how much of it)'], ssrDamp:[.15,0,1,.01,'Reflections: sheen on damp ground between the puddles'], ssrWater:{v:true,label:'Reflections: on lakes, rivers and the sea\'s edge (the land in the water)'}, ssrSky:{v:true,label:'Reflections: wet ground shows the sky where the ray leaves the screen'}, ssrView:{v:GE_SSR_VIEW[0],options:GE_SSR_VIEW,label:'Reflections: debug view'},
+  ...(GameEngine.schema.Reflections||{}) };
+
+/* =====================================================================
+   Predator Engine · renderer · software ray tracing (renderer/pe_rtrace.js): class RayTraceSystem (RTrace). Super tier only, off by default.
+   WebGL2 has no ray-tracing hardware path, so the rays are worked out in the fragment shader against a stand-in of the world that fits in a few uniforms:
+     the land     the height map texture (the same one the ground is drawn from, GameEngine.T; its CPU copy is GameEngine.HW), marched with steps that grow
+                  with the height above the ground and one linear refinement at the crossing; standing water counts as a flat top (ground + water depth)
+     the objects  up to 12 ellipsoids (the nearest rocks from Rocks.list by their collision ellipsoid, the sea props, the floating spheres and the effect
+                  object) and up to 6 oriented boxes (floating boxes, the car, the boat), picked round the camera a few times a second on the CPU
+   Two uses:
+     (a) reflections   the reflection pass (renderer/pe_ssr.js) sends the rays its screen march lost (the hit is off screen or hidden) here; a hit is lit
+                       from the baked ground colour (or the object's colour), the sun with the shadow maps, the sky light and the haze. Setting rtRefl.
+     (b) sun shadows   one ray from each pixel toward the sun with a penumbra that widens with distance (setting rtShadow), and ambient occlusion from the
+         and AO        height map and the objects round the pixel (setting rtAo). Worked out at half size, blurred with the ambient-occlusion blur, multiplied
+                       into the scene before the glows and the water. A shadow the shadow maps already drew is not darkened twice.
+   Not traced: trees, plants, buildings and the real triangles of anything (see "WebGPU only" in the v185 notes: a compute-built BVH over the meshes).
+   Settings (group Reflections): rtRefl, rtShadow, rtAo, rtSteps, rtDist, rtSoft, rtAoR. Command: rtrace. Cost: Super tier only; see the pass times.
+   ===================================================================== */
+const GE_RT_NE=12, GE_RT_NB=6;
+/* the tracer (geometry only). The shader that includes it declares uT, uW (height map, water map) and uS (world size, in GE_COMMON) and FXR.refl.glsl.isect. */
+const GE_RT_GLSL=`
+  uniform vec4 uRtE[${GE_RT_NE*3}]; uniform vec4 uRtB[${GE_RT_NB*5}]; uniform vec4 uRtK,uRtK2;   /* uRtK: ellipsoids, boxes, march steps, reach (m) | uRtK2: highest ground, cell size, 0, 0 */
+  float rtH(vec2 xz){ vec2 u=xz/uS+.5; return textureLod(uT,u,0.).r+max(textureLod(uW,u,0.).r,0.); }
+  bool rtIn(vec2 xz){ vec2 u=abs(xz)/uS; return max(u.x,u.y)<.498; }
+  /* the land (and standing water): distance to the first crossing, or -1 */
+  float rtLand(vec3 ro,vec3 rd,float tmax){ float t=.35, pt=0., ph=.3; int N=int(uRtK.z);
+    for(int i=0;i<96;i++){ if(i>=N||t>tmax) break; vec3 q=ro+rd*t; if(!rtIn(q.xz)||(q.y>uRtK2.x&&rd.y>=0.)) return -1.; float h=q.y-rtH(q.xz);
+      if(h<0.) return mix(pt,t,clamp(ph/max(ph-h,1e-4),0.,1.)); pt=t; ph=h; t+=max(.45+t*.025,h*.45); }
+    return -1.; }
+  vec3 rtLandN(vec2 xz){ float e=uRtK2.y; return normalize(vec3(rtH(xz-vec2(e,0.))-rtH(xz+vec2(e,0.)),2.*e,rtH(xz-vec2(0.,e))-rtH(xz+vec2(0.,e)))); }
+  float rtEll(vec3 ro,vec3 rd,vec3 c,vec3 ir,out vec3 n){ vec3 o=(ro-c)*ir, d=rd*ir; float a=dot(d,d), b=dot(o,d), cc=dot(o,o)-1., h=b*b-a*cc; if(h<0.||cc<.12) return -1.;   /* a ray that starts on or in the stand-in belongs to that object: no hit */
+    float t=(-b-sqrt(h))/a; if(t<0.) return -1.; n=normalize((o+d*t)*ir); return t; }
+  mat3 rtBoxM(int i){ vec3 ax=uRtB[i*5+2].xyz, ay=uRtB[i*5+3].xyz; return mat3(ax,ay,cross(ax,ay)); }
+  /* the nearest thing along the ray: distance (or -1), its normal, its colour, and what it is (0 land, 1 an object, 3 water) */
+  float rtScene(vec3 ro,vec3 rd,float tmax,out vec3 n,out vec3 alb,out float kind){ float t=rtLand(ro,rd,tmax); kind=0.; n=vec3(0.,1.,0.); alb=vec3(-1.);
+    if(t>0.){ vec3 q=ro+rd*t; if(textureLod(uW,q.xz/uS+.5,0.).r>.06) kind=3.; else n=rtLandN(q.xz); } else t=1e9;
+    int ne=int(uRtK.x), nb=int(uRtK.y); vec3 nn;
+    for(int i=0;i<${GE_RT_NE};i++){ if(i>=ne) break; float tt=rtEll(ro,rd,uRtE[i*3].xyz,uRtE[i*3+1].xyz,nn); if(tt>0.&&tt<t){ t=tt; n=nn; alb=uRtE[i*3+2].rgb; kind=1.; } }
+    for(int i=0;i<${GE_RT_NB};i++){ if(i>=nb) break; mat3 M=rtBoxM(i); vec3 o=(ro-uRtB[i*5].xyz)*M, hb=uRtB[i*5+1].xyz; if(all(lessThan(abs(o),hb*1.06+.05))) continue;
+      float tt=fxrBox(o,rd*M,hb,nn); if(tt>0.&&tt<t){ t=tt; n=M*nn; alb=uRtB[i*5+4].rgb; kind=1.; } }
+    return t<tmax?t:-1.; }
+  /* how much of the sun reaches p: 0 behind the land or an object, a penumbra that widens with the distance to what casts it (k: larger = sharper) */
+  float rtSun(vec3 ro,vec3 rd,float tmax,float k){ float res=1., t=.5; int N=int(uRtK.z);
+    for(int i=0;i<96;i++){ if(i>=N||t>tmax) break; vec3 q=ro+rd*t; if(!rtIn(q.xz)||q.y>uRtK2.x) break; float h=q.y-rtH(q.xz); if(h<0.) return 0.; res=min(res,k*h/t); t+=max(.5+t*.03,h*.5); }
+    int ne=int(uRtK.x), nb=int(uRtK.y); vec3 nn;
+    for(int i=0;i<${GE_RT_NE};i++){ if(i>=ne) break; vec3 ir=uRtE[i*3+1].xyz, o=(ro-uRtE[i*3].xyz)*ir, d=rd*ir; float dl=length(d); d/=dl; float cc=dot(o,o)-1.; if(cc<.2) continue;   /* the pixel's own rock */
+      float b=dot(o,d), h=b*b-cc, tt=-b-sqrt(max(h,0.)); if(tt<0.) continue; res=min(res,smoothstep(0.,1.,2.5*k*(sqrt(max(0.,1.-h))-1.)/max(tt,1e-3))); }
+    for(int i=0;i<${GE_RT_NB};i++){ if(i>=nb) break; mat3 M=rtBoxM(i); vec3 o=(ro-uRtB[i*5].xyz)*M, hb=uRtB[i*5+1].xyz; if(all(lessThan(abs(o),hb*1.1+.08))) continue; if(fxrBox(o,rd*M,hb,nn)>0.) res=0.; }
+    return clamp(res,0.,1.); }
+  /* ambient occlusion from the stand-in world: the land rising above the pixel's own plane on four sides, and the objects beside it */
+  float rtOcc(vec3 p,vec3 n,float r,float ang){ float occ=0.; vec3 tx=normalize(cross(n,abs(n.y)<.9?vec3(0.,1.,0.):vec3(1.,0.,0.))), ty=cross(n,tx);
+    if(rtIn(p.xz)) for(int i=0;i<4;i++){ float a=ang+float(i)*1.5708; vec3 q=p+(tx*cos(a)+ty*sin(a))*r+n*.05; occ+=clamp((rtH(q.xz)-q.y)/r,0.,1.)*.25; }
+    int ne=int(uRtK.x), nb=int(uRtK.y);
+    for(int i=0;i<${GE_RT_NE};i++){ if(i>=ne) break; vec3 ir=uRtE[i*3+1].xyz, o=(uRtE[i*3].xyz-p)*ir; float dd=dot(o,o); if(dd<1.25) continue; vec3 w=normalize(o/ir); occ+=max(dot(n,w),0.)/dd*smoothstep(16.,4.,dd); }
+    for(int i=0;i<${GE_RT_NB};i++){ if(i>=nb) break; mat3 M=rtBoxM(i); vec3 o=(p-uRtB[i*5].xyz)*M, hb=uRtB[i*5+1].xyz, e=max(abs(o)-hb,0.); float dd=dot(e,e); if(dd<.0004) continue; vec3 w=-normalize(M*(sign(o)*e));
+      float rr=min(hb.x,min(hb.y,hb.z))+.3; occ+=max(dot(n,w),0.)*rr*rr/(rr*rr+dd*2.)*smoothstep(rr*rr*6.,rr*rr,dd)*.7; }
+    return clamp(occ,0.,1.); }`;
+/* lighting a hit (for reflections). The shader that includes it declares uMac / uMacD (the baked ground colour) and a sky function ssrSky(dir, blur). */
+const GE_RT_SHADE=`
+  vec3 rtAlb(vec3 q,vec3 n){ if(uMacD.z>.5){ vec3 m=textureLod(uMac,q.xz/uS+.5,1.).rgb; return m*m; }
+    return mix(mix(vec3(.11,.17,.06),vec3(.5,.44,.3),smoothstep(3.,.4,q.y)),vec3(.25,.23,.21),smoothstep(.75,.55,n.y)); }
+  vec3 rtShade(vec3 q,vec3 n,vec3 alb,float kind,vec3 rd,float t){ if(alb.r<0.) alb=rtAlb(q,n);
+    if(kind>2.5){ vec3 r2=reflect(rd,n); r2.y=abs(r2.y)+.02; float F=.02+.98*pow(1.-max(dot(n,-rd),0.),5.);
+      return geFog(mix(vec3(.015,.06,.075)*(uSunC*max(uSunL.y,0.)*.35+uAmbS*.6)*uExp,ssrSky(normalize(r2),1.),F),rd,t); }
+    int ci; float sh=geShadow(q,n,ci), nl=max(dot(n,uSunL),0.); return geFog(alb*(uSunC*nl*sh+mix(uAmbG,uAmbS,n.y*.5+.5))*uExp,rd,t); }`;
+const GE_RTSH_FS=()=>GE_HEAD+`in vec2 vUv; layout(location=0) out vec4 o0; ${GE_COMMON} ${FXR.refl.glsl.isect} uniform sampler2D uGC,uGN,uT,uW; uniform float uHasN; uniform vec4 uRtS;   /* uRtS: sun shadow on, AO strength, penumbra sharpness, how far (m) */
+  uniform vec2 uRtA;   /* AO radius (m), shadow strength */
+  ${GE_RT_GLSL}
+  vec3 posAt(vec2 uv,out float d){ d=textureLod(uGC,uv,0.).a; vec2 sp=uv*2.-1.; vec3 rd=normalize(uCamF*uZoom+uCR*sp.x*uAspect+uCU*sp.y); return uEye+rd*d; }
+  void main(){ float d0; vec3 p=posAt(vUv,d0); if(d0>uRtS.w){ o0=vec4(1.,d0,0.,1.); return; }
+    vec3 n; if(uHasN>.5){ vec4 nn=textureLod(uGN,vUv,0.); n=nn.a>.5?geOctD(nn.xy):normalize(cross(dFdx(p),dFdy(p))); } else n=normalize(cross(dFdx(p),dFdy(p)));
+    if(dot(n,uEye-p)<0.) n=-n; float f=1., fade=smoothstep(uRtS.w,uRtS.w*.7,d0);
+    if(uRtS.x>.5&&uSunL.y>.02){ float nl=dot(n,uSunL); if(nl>0.){ float rt=rtSun(p+n*(.1+d0*.006)+uSunL*.05,uSunL,uRtK.w,uRtS.z); if(rt<.999){ int ci; float sm=geShadow(p,n,ci);
+        float a=dot(mix(uAmbG,uAmbS,n.y*.5+.5),vec3(.3,.6,.1)), dl=dot(uSunC,vec3(.3,.6,.1))*nl; f=mix(1.,(a+min(rt,sm)*dl)/max(a+sm*dl,1e-4),uRtA.y*fade); } } }   /* the scene already holds the shadow maps' shadow: only what the ray adds darkens it */
+    if(uRtS.y>0.){ float ang=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5)*6.2832; f*=1.-uRtS.y*.75*fade*rtOcc(p,n,uRtA.x,ang); }
+    o0=vec4(f,d0,0.,1.); }`;
+const GE_RTSH_BLUR=GE_HEAD+`in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uA; uniform vec2 uDir;
+  void main(){ vec2 c=texture(uA,vUv).rg; float s=c.r, w=1.; for(int i=1;i<=3;i++){ for(int k=-1;k<=1;k+=2){ vec2 q=texture(uA,vUv+uDir*float(i*k)).rg; float ww=exp(-abs(q.g-c.g)/max(c.g*.03,.05))*(1.-float(i)*.2); s+=q.r*ww; w+=ww; } } o0=vec4(s/w,c.g,0.,1.); }`;
+const GE_RTSH_APPLY=GE_HEAD+`in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uA; void main(){ o0=vec4(vec3(texture(uA,vUv).r),1.); }`;
+class RayTraceSystem extends PESystem { static key='rtrace'; static needs=['tiers'];
+  constructor(){ super('renderer.rtrace',{label:'Software ray tracing: height map and object stand-ins (Super tier)',file:'renderer/pe_rtrace.js',groups:['Reflections'],isOn:P=>!!(P.rtRefl||P.rtShadow||P.rtAo)});
+    this.E=new Float32Array(GE_RT_NE*3*4); this.B=new Float32Array(GE_RT_NB*5*4); this.ne=0; this.nb=0; this.at=-99; this.hmax=0; this.hGen=null; this.p=null; this.A=null; this.Bt=null; this.failed=''; this.on=false; this.why=''; this.st={rocks:0,props:0,objects:0,boxes:0}; }
+  /* Super tier only (a chosen tier counts; the phone and desktop tiers below it never trace) */
+  tierOK(){ return (this.R&&this.R.tiers&&this.R.tiers.now)==='Super'; }
+  wantRefl(P){ return P.rtRefl===true&&this.tierOK(); }
+  wantSh(P){ return (P.rtShadow===true||P.rtAo===true)&&this.tierOK(); }
+  init(R){ this.R=R; const S=this, G=this.G=R.engine;
+    Predator.flag(this.name,(U,X)=>X&&X.P&&S.wantRefl(X.P)?'RTR':'');   /* the reflection shader's tracing branch is compiled in only while it is on */
+    Predator.step(this.name,'ray tracing: pick the stand-ins round the camera',function(dt,t,P){ if(S.wantRefl(P)||S.wantSh(P)) S.gather(P,t); },47);
+    Object.assign(GameEngine,{ passRtShadow(X){ S.draw(this,X); } });
+    Predator.pass({fn:'passRtShadow',sys:this.name,label:'ray-traced sun shadows and occlusion',reads:'P g geoOn U',makes:'',at:105.6});
+    R.commands.on('rtrace',()=>this.report(),'software ray tracing: on, stand-ins, why not'); GE.rtrace=()=>this.report(); }
+  /* the stand-ins nearest the camera (a few times a second): ellipsoids = centre | 1/radii | colour, boxes = centre | half sizes | x axis | y axis | colour */
+  gather(P,t){ if(t-this.at<.2&&this.ne+this.nb>0) return; this.at=t; const G=this.G, e=G.eye||(G.cam&&G.cam.ro)||[0,0,0], reach=Math.max(60,(P.rtDist??300)*.6), E=[], B=[], st=this.st={rocks:0,props:0,objects:0,boxes:0};
+    const d2=(x,y,z)=>(x-e[0])**2+(y-e[1])**2+(z-e[2])**2;
+    if(typeof Rocks!=='undefined'&&Rocks.list&&P.rocks!==false) for(const r of Rocks.list){ if(r.smashed||!(r.hr>.25)) continue; const d=d2(r.x,r.cy,r.z); if(d<reach*reach) E.push({d:d/(r.hr*r.hr),c:[r.x,r.cy,r.z],r:[r.hr,r.vr,r.hr],k:r.col||[.3,.3,.3],w:'rocks'}); }
+    if(typeof Props!=='undefined'&&Props.recs) for(const q of Props.recs){ if(!(q.r>0)) continue; const d=d2(q.x,0,q.z); if(d<(reach*3)**2) E.push({d:d/(q.r*q.r),c:[q.x,0,q.z],r:[q.r*.75,q.top||q.r,q.r*.75],k:[.3,.29,.27],w:'props'}); }
+    const O=G.ob&&G.ob.list; if(O&&P.onObjects!==false) for(const o of O){ if(!o.c) continue; const d=d2(o.c[0],o.c[1],o.c[2]), col=o.col?[o.col[0],o.col[1],o.col[2]]:[.5,.5,.5];
+      if(o.k===0){ if(o.fx&&P.onEffect===false) continue; if(d<(reach*2+o.s)**2) E.push({d:d/(o.s*o.s),c:o.c,r:[o.s,o.s,o.s],k:col,w:'objects'}); }
+      else if(o.k===1&&o.R&&d<(reach+o.s)**2){ const h=Array.isArray(o.h)||ArrayBuffer.isView(o.h)?o.h:[o.s,o.s,o.s], R=o.R; B.push({d,c:o.c,h,ax:[R[0],R[3],R[6]],ay:[R[1],R[4],R[7]],k:col}); } }
+    const C=G.car; if(C&&C.pos&&C.f&&C.u&&C.l&&C.K&&G.carOn!==false){ const K=C.K, hy=(K.roofY||1.3)*.5, zc=((K.noseZ||2)+(K.tailZ||-2))*.5, c=[0,1,2].map(i=>C.pos[i]+C.u[i]*hy+C.f[i]*zc); B.push({d:d2(c[0],c[1],c[2])*.2,c,h:[K.halfW||.95,hy,((K.noseZ||2)-(K.tailZ||-2))*.5],ax:C.l,ay:C.u,k:[.35,.05,.05]}); }
+    if(typeof Boat!=='undefined'&&Boat.ready&&Boat.pos&&Boat.rot){ const R=Boat.rot, p=Boat.pos; B.push({d:d2(p[0],p[1],p[2])*.2,c:[p[0],p[1]+.5,p[2]],h:[1.6,.9,5.2],ax:[R[0],R[1],R[2]],ay:[R[3],R[4],R[5]],k:[.5,.5,.52]}); }
+    E.sort((a,b)=>a.d-b.d); B.sort((a,b)=>a.d-b.d); this.ne=Math.min(E.length,GE_RT_NE); this.nb=Math.min(B.length,GE_RT_NB); this.E.fill(0); this.B.fill(0);
+    for(let i=0;i<this.ne;i++){ const q=E[i], o=i*12; st[q.w]++; this.E.set([q.c[0],q.c[1],q.c[2],0,1/q.r[0],1/q.r[1],1/q.r[2],0,q.k[0],q.k[1],q.k[2],0],o); }
+    for(let i=0;i<this.nb;i++){ const q=B[i], o=i*20; st.boxes++; this.B.set([q.c[0],q.c[1],q.c[2],0,q.h[0],q.h[1],q.h[2],0,q.ax[0],q.ax[1],q.ax[2],0,q.ay[0],q.ay[1],q.ay[2],0,q.k[0],q.k[1],q.k[2],0],o); }
+    if(this.hGen!==G.genN||t-(this.hT??-99)>5){ this.hGen=G.genN; this.hT=t; const H=G.HW; let m=0; if(H) for(let i=0;i<H.length;i+=3) if(H[i]>m) m=H[i]; this.hmax=m+4; } }
+  /* the uniforms the tracer reads (the reflection pass asks for them too) */
+  uniforms(P){ return {uRtE:{v4:this.E},uRtB:{v4:this.B},uRtK:[this.ne,this.nb,P.rtSteps??40,P.rtDist??300],uRtK2:[this.hmax||400,(this.R.terrain.size||900)/(typeof GE_N!=='undefined'?GE_N:256),0,0]}; }
+  draw(G,X){ const {P,g,U,geoOn}=X; this.on=false; this.why=P.rtShadow||P.rtAo?(this.tierOK()?'':'needs the Super tier'):'off'; if(!g||!geoOn||!this.wantSh(P)||(G.uw&&G.uw.under)) return;
+    if(!this.p&&!this.failed){ try{ this.p={sh:geProgram(GE_RTSH_FS()),blur:geProgram(typeof GESAO_BLUR!=='undefined'?GESAO_BLUR:GE_RTSH_BLUR),apply:geProgram(typeof GESAO_APPLY!=='undefined'?GESAO_APPLY:GE_RTSH_APPLY)}; }catch(e){ this.failed=String(e&&e.message||e).slice(0,400); if(typeof PELog!=='undefined') PELog.add('ray-traced shadow shader',this.failed); } }
+    if(!this.p) return; const w=Math.max(16,g.w>>1), h=Math.max(16,g.h>>1);
+    if(!this.A||this.A.w!==w||this.A.h!==h){ for(const t of [this.A,this.Bt]) if(t) t.dispose(); this.A=geRT(w,h,{fmt:HALF,filter:gl.LINEAR}); this.Bt=geRT(w,h,{fmt:HALF,filter:gl.LINEAR}); this.A.w=this.Bt.w=w; this.A.h=this.Bt.h=h; }
+    gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.depthMask(false); const hasN=g.T.length>=3?1:0;
+    geUse(this.p.sh,{...U,...this.uniforms(P),uGC:{tex:g.T[0].tex},uGN:{tex:(hasN?g.T[1]:g.T[0]).tex},uHasN:hasN,uRtS:[P.rtShadow===true&&P.onShadows!==false?1:0,P.rtAo===true?(P.rtAoK??1):0,P.rtSoft??8,P.rtDist??300],uRtA:[P.rtAoR??2.5,P.rtShadowK??1]});
+    target(this.A); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3); gePA('ray tracing: sun ray and occlusion (half size)');
+    pass(this.p.blur,{uA:{tex:this.A.tex},uDir:[1/w,0]},this.Bt); pass(this.p.blur,{uA:{tex:this.Bt.tex},uDir:[0,1/h]},this.A); gePA('ray tracing: blur, two passes (half size)');
+    target(g); if(hasN) gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.NONE,gl.NONE]); gl.enable(gl.BLEND); gl.colorMask(true,true,true,false); gl.blendFunc(gl.ZERO,gl.SRC_COLOR); geUse(this.p.apply,{uA:{tex:this.A.tex}}); gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLES,0,3);
+    gl.colorMask(true,true,true,true); gl.disable(gl.BLEND); gl.depthMask(true); this.on=true; if(G.pm) G.pm('ray-traced sun shadows and occlusion'); }
+  report(){ const P=this.G&&this.G.P||{}; return {tier:this.R.tiers&&this.R.tiers.now,superTier:this.tierOK(),shadowPassOn:this.on,why:this.why||undefined,ellipsoids:this.ne,boxes:this.nb,from:this.st,highestGround:+this.hmax.toFixed(1),failed:this.failed||undefined}; }
+  line(){ return `ray tracing (software, Super tier): ${this.tierOK()?'tier ok':'not on this tier'} · stand-ins ${this.ne} ellipsoids (${this.st.rocks} rocks, ${this.st.props} props, ${this.st.objects} objects), ${this.nb} boxes · sun shadow/occlusion pass ${this.on?'on':'off'}${this.failed?' · FAILED '+this.failed:''}`; }
+}
+GameEngine.schema.Reflections={ ...(GameEngine.schema.Reflections||{}),
+  rtRefl:{v:false,label:'Ray-traced reflections where the screen has no answer (Super tier; height map + rock, prop and object stand-ins)'}, rtShadow:{v:false,label:'Ray-traced soft sun shadows (Super tier)'}, rtAo:{v:false,label:'Ray-traced ambient occlusion (Super tier)'},
+  rtSteps:[40,12,96,1,'Ray tracing: march steps over the land'], rtDist:[300,40,1200,10,'Ray tracing: reach (m)'], rtSoft:[8,1,40,.5,'Ray-traced shadows: edge sharpness'], rtShadowK:[1,0,1,.05,'Ray-traced shadows: strength'], rtAoK:[1,0,2,.05,'Ray-traced occlusion: strength'], rtAoR:[2.5,.5,10,.1,'Ray-traced occlusion: radius (m)'] };
+
+/* =====================================================================
+   Predator Engine · water · reflection fixes (water/water_reflfix.js): class ReflFixSystem (ReflFix). v185. Two faults in what the water mirrors, each a setting.
+   1. Stripes in the sky's reflection close up. Two causes. (a) A reflection direction that pointed below the horizon was folded back up (R.y = |R.y|), so
+      along every wave face that tips toward the camera both sides of the fold mirrored the bright band of sky at the horizon: a white line round each such face.
+      Now such a face shows the water in front of it. (b) The water shader took its surface normal from the mesh's own triangles (the change of the surface's
+      place across neighbouring pixels), so near the camera every triangle was one flat mirror and the lines came doubled along the rows of the mesh.
+      Setting waterNormals "Smooth": the open sea's base is flat (its waves come from the wave formula, which the shader adds anyway) and lakes and rivers
+      take their slope from the water map (ground + depth, read between the texels) wherever the four neighbours are wet; the bank keeps the mesh normal.
+      "Faceted (as before)" is the old look.
+   2. The sun in reflections. The water added a wide soft glint (a 4 degree lobe) wherever the folded reflection direction neared the sun, on top of the sky
+      cube's own 2 degree sun, so the mirrored sun was a blob, a degree off, larger than the sun in the sky. Setting sunRefl "Exact disc": the sun is mirrored
+      where the true reflection direction meets it, at the size the sky draws it (the cloud sky's 0.3 degree disc with a darker limb; under the skybox and
+      the atmospheric sky the cube already holds the sun, and it is read at the unfolded direction), hidden by land and clouds through the shadow term;
+      the blurred sun the cube and the cloud image hold is taken out round it. A share of the old soft glint can stay as glitter (sunGlintSoft).
+      The sky cube (car, boat, objects, wet ground) draws its sun at the smallest size its 256-pixel faces can hold while the cloud sky is the visible sky.
+   Hooks: three in the water shader (water/shaders.js), one in the sky cube's shader (sky/shaders.js), one in its uniforms (sky/render.js). The FFT ocean
+   surface (water/ocean_surface.js) has its own sun glitter and normals and is not touched.
+   ===================================================================== */
+const GE_WRF_NORMALS=['Smooth (flat sea, lakes and rivers from the water map)','Faceted (the mesh, as before v185)'], GE_WRF_SUN=['Exact disc (where and as large as the sky\'s sun)','Soft glint (as before v185)'];
+const GE_WRF_DECL=`
+        uniform vec4 uSunFx; uniform vec3 uSunFx2; vec3 wrfSun=vec3(0.);   /* exact sun on, share of the old glint kept, smooth normals on, the sky has a true disc | the disc's radius (rad), its brightness, how much of the ripples and waves move it */`;
+const GE_WRF_NG=`
+          if(uSunFx.z>.5){ float so=t.a*smoothstep(.2,3.5,dW); ng=normalize(mix(ng,vec3(0.,1.,0.),so));   /* the sea: flat under the wave formula */
+            if(so<.99&&length(vP-uEye)<300.){ float tx=1./float(textureSize(uT,0).x); vec2 a=vec2(tx,0.), b=vec2(0.,tx); float wl=texture(uW,uv-a).r, wr=texture(uW,uv+a).r, wd=texture(uW,uv-b).r, wu=texture(uW,uv+b).r, mn=min(min(wl,wr),min(wd,wu));
+              if(mn>.01){ vec3 ns=normalize(vec3(wl+texture(uT,uv-a).r-wr-texture(uT,uv+a).r,2.*uS*tx,wd+texture(uT,uv-b).r-wu-texture(uT,uv+b).r)); ng=normalize(mix(ng,ns,smoothstep(.01,.1,mn)*(1.-so))); } } }`;
+const GE_WRF_REFL=`
+          if(uSunFx.z>.5) refl=mix(refl,body,smoothstep(.02,-.1,reflect(V,n).y)*.85);   /* a wave face that looks below the horizon mirrors the water in front of it, not the sky folded back up (the fold drew a bright line of horizon along every such face) */
+          if(uSunFx.x>.5){ vec3 R0=reflect(V,normalize(mix(vec3(0.,1.,0.),n,uSunFx2.z))); float sd=dot(R0,uSunL);   /* the disc sits where still water would mirror it; ripples and waves only nudge it (the glitter they make is the soft glint) */ if(sd>.994&&R0.y>0.){
+              if(uSunFx.w>.5){ float ang=length(cross(R0,uSunL)); refl=mix(refl,min(refl,textureLod(uSkyCube,normalize(R+normalize(vec3(uSunL.z,0.,-uSunL.x))*.3),2.).rgb*2.2),smoothstep(.9994,.9998,sd));   /* the blurred sun out: no brighter here than the sky 17 degrees to the side of it */
+                wrfSun=uSunC*uExp*uSunFx2.y*smoothstep(uSunFx2.x,uSunFx2.x*.83,ang)*(.4+.6*sqrt(max(1.-ang*ang/(uSunFx2.x*uSunFx2.x),0.)))*clamp((shd-.45)/.55,0.,1.); refl+=wrfSun; }   /* the disc in */
+              else if(R0.y>.02) refl=mix(refl,textureLod(uSkyCube,R0,0.).rgb,smoothstep(.994,.997,sd)); } }   /* the cube holds the sun: read where it truly is */`;
+const GE_WRF_COL=`
+          if(uSunFx.x>.5){ vec3 blob=uSunC*uExp*pow(max(dot(R,uSunL),0.),350.)*4.*shd; float keep=mix(uSunFx.y,max(uSunFx.y,.6),oc*clamp(uWaveH*2.5,0.,1.)); col-=blob*(1.-keep); ocGl=blob*keep+wrfSun*F; }   /* a sea with waves keeps most of the soft glitter (its ripples are finer than a pixel); calm water shows the disc */`;
+/* the sky cube's sun (sky/shaders.js): the lobe the library's sky draws is swapped for one of the asked width (uSunLobe: exponent, brightness; 0 = leave it) */
+const GE_WRF_CUBE=`
+          if(uSunLobe.x>0.&&uEnv==0&&rd.y>-.03){ float sd=max(dot(rd,uSunL),0.); c+=uSunC*(pow(sd,uSunLobe.x)*uSunLobe.y-pow(sd,1400.)*28.); }`;
+class ReflFixSystem extends PESystem { static key='reflfix'; static needs=[];
+  constructor(){ super('water.reflfix',{label:'Water reflections: smooth normals, the sun as a disc',file:'water/water_reflfix.js',groups:['Reflections']}); this.mode=1; this.P=null; }
+  exact(P){ return (P.sunRefl||GE_WRF_SUN[0])===GE_WRF_SUN[0]; }
+  init(R){ this.R=R; const S=this;
+    Predator.uniforms(this.name,3,function(X){ const P=X.P; S.P=P; S.mode=X.skyMode; return {uSunFx:[S.exact(P)?1:0,P.sunGlintSoft??.1,(P.waterNormals||GE_WRF_NORMALS[0])===GE_WRF_NORMALS[0]?1:0,X.skyMode===0?1:0],uSunFx2:[.0053,P.sunReflGain??40,P.sunRipple??.25]}; });
+    R.commands.on('reflfix',()=>this.report(),'water reflection fixes: normals, the sun'); }
+  /* for the sky cube (sky/render.js): while the cloud sky is what is seen, the cube's sun is as small as its faces can hold */
+  envU(P){ return {uSunLobe:this.exact(P)&&this.mode===0?[20000,90]:[0,0]}; }
+  report(){ const P=this.P||{}; return {waterNormals:P.waterNormals||GE_WRF_NORMALS[0],sunRefl:P.sunRefl||GE_WRF_SUN[0],sky:this.mode===0?'cloud sky: analytic disc, 0.3 degrees':'the sky cube holds the sun'}; }
+  line(){ const P=this.P||{}; return `water reflections: normals ${(P.waterNormals||GE_WRF_NORMALS[0]).split(' ')[0].toLowerCase()} · sun ${this.exact(P)?(this.mode===0?'exact disc (0.3 degrees, the cloud sky\'s)':'exact (read from the sky cube at the true direction)'):'soft glint (old)'}`; }
+}
+GameEngine.schema.Reflections={ ...(GameEngine.schema.Reflections||{}), waterNormals:{v:GE_WRF_NORMALS[0],options:GE_WRF_NORMALS,label:'Water normals (smooth: no stripes in the sky\'s reflection close up)'}, sunRefl:{v:GE_WRF_SUN[0],options:GE_WRF_SUN,label:'The sun in the water'},
+  sunGlintSoft:[.1,0,1,.05,'Sun in the water: share of the old soft glint kept on calm water (a sea with waves keeps 60%)'], sunReflGain:[40,5,200,1,'Sun in the water: the disc\'s brightness (\u00d7 sunlight)'], sunRipple:[.25,0,1,.01,'Sun in the water: how much ripples and waves move the disc (1 = fully: it breaks into glitter)'] };
 
 /* =====================================================================
    Predator Engine · renderer · frame timer (renderer/pe_frametime.js): class FrameTimer (FrameT). Says what holds the frame rate back on this device.
@@ -15158,6 +15975,284 @@ Predator.iface('water',{
   get seaBase(){ return this.baseWater; } });
 
 /* =====================================================================
+   Predator Engine · renderer · velocity buffer and per-object motion blur (renderer/pe_velocity.js): class VelocitySystem (Velocity). v185.
+   The velocity buffer says, for every pixel, where the thing drawn there was on the screen one frame ago (a 2D vector, in screen units).
+     still things    the pixel's place in the world is rebuilt from its distance (the scene's alpha) and put through last frame's camera: one full-screen pass
+     moving things   every dynamic entity (the entity manager's list: the car, the boat, floating and placed objects that move, rock pieces, crater debris,
+                     shots, the player) and every falling leaf has its place and turn kept from the frame before. Its bounds are drawn over the buffer as
+                     a box or a ball (all of them in one instanced draw); a pixel whose world place lies inside the bounds is carried back with the
+                     object's own motion (place and turn, so a spinning chunk and a turning car are right) and then through last frame's camera.
+                     Nothing is drawn twice and no shader of the owners changes: the scene's own distance decides which pixels belong to the object.
+   The buffer is made only when something needs it: per-object motion blur, the sharp TAA while something moves, or the debug view.
+   Per-object motion blur (setting "Motion blur kind" = Per object; the shutter is the old motion blur slider, 0 = off, which is the default):
+     tiles       the largest motion in each tile of the screen, then the largest among each tile and its eight neighbours (two tiny passes)
+     the blur    each pixel gathers samples along its neighbourhood's largest motion. A sample counts when it is in front and its own motion reaches
+                 this pixel, or when this pixel is in front and moving, or when both move alike (depth-aware, so a still car in front of a moving
+                 background keeps a sharp outline and a moving car smears over the ground behind it)
+     It runs after anti-aliasing, on the finished picture. The camera's own motion blur of v62 (in the final pass) stays as the other kind.
+   What is not in the buffer: things that move inside their own shader (grass and leaves in the wind, waves, the waterfall, clouds) have only the
+   camera's motion. An object's bounds are a box or a ball, so a sliver of ground right under a ball can take its motion.
+     Velocity.report() / GE.velocity()   movers, buffer size, passes drawn        Velocity.bench(n)   each pass timed (ms)
+   Settings (Lens (engine)): motionBlurMode, mbSamples, mbMax, velView. Report line "velocity buffer".
+   ===================================================================== */
+/* more settings for the group "Lens (engine)" (renderer/settings.js): added before the group's closing note */
+function geLensAdd(o){ const n=GE_SET_LENS_ENGINE._note; delete GE_SET_LENS_ENGINE._note; Object.assign(GE_SET_LENS_ENGINE,o); if(n!==undefined) GE_SET_LENS_ENGINE._note=n; }
+const GE_MBLUR=['Camera (v62)','Per object (velocity buffer)'];
+geLensAdd({ motionBlurMode:{v:GE_MBLUR[0],options:GE_MBLUR,label:'Motion blur kind: the camera\'s own motion only (v62), or per object (a velocity buffer: each moving thing blurs along its own motion). The slider above is the shutter for both',when:P=>P.motionBlur>0},
+  mbSamples:{v:8,min:4,max:24,step:1,label:'Per-object motion blur: samples along the motion',when:P=>P.motionBlur>0&&P.motionBlurMode===GE_MBLUR[1]},
+  mbMax:{v:3,min:1,max:8,step:.5,label:'Per-object motion blur: longest streak (% of the picture height)',when:P=>P.motionBlur>0&&P.motionBlurMode===GE_MBLUR[1]},
+  velView:{v:false,label:'Velocity buffer view (debug): red and green show each pixel\'s motion on the screen'} });
+/* shared by the velocity passes and the sharp TAA: a world point through last frame's camera -> its place on the screen then */
+const GE_VEL_PREV=`uniform vec3 uPRo,uPF,uPR,uPU; uniform vec2 uPZ;   /* last frame's camera: eye, forward, right, up; zoom and aspect */
+  vec2 gePrevUv(vec3 wp){ vec3 q=wp-uPRo; float z=dot(q,uPF); if(z<=1e-3) return vec2(-10.); return vec2(dot(q,uPR)/uPZ.y,dot(q,uPU))/z*uPZ.x*.5+.5; }`;
+class VelocitySystem extends PESystem { static key='velocity'; static needs=[];
+  constructor(){ super('renderer.velocity',{label:'Velocity buffer (screen-space motion vectors) and per-object motion blur',file:'renderer/pe_velocity.js',groups:['Lens (engine)']});
+    this.prev=new WeakMap(); this.fr=0; this.I=new Float32Array(28*64); this.n=0; this.kinds={}; this.pcam=null; this.rt=null; this.on=false; this.drawn=0; this.blurred=0; this.mbSave=null; this.ms={}; this.tile=null; this.nb=null; this.tmp=null; this.K=8; this.seen=0; }
+  isOn(P){ return (P.motionBlur>0&&P.motionBlurMode===GE_MBLUR[1])||!!P.velView; }
+  perObject(P){ return P.motionBlur>0&&P.motionBlurMode===GE_MBLUR[1]; }
+  init(R){ this.R=R; this.G=R.engine; const S=this;
+    Object.assign(GameEngine,{ passVelocity(X){ S.fill(X); }, passMotionBlur(X){ S.blur(X); } });
+    Predator.pass({fn:'passVelocity',sys:this.name,label:'velocity buffer (camera, then moving objects)',reads:'P w h eye cam zoom aspect VP Rp fin scT',makes:'vel',at:135});
+    Predator.pass({fn:'passMotionBlur',sys:this.name,label:'per-object motion blur',reads:'P w h out fin scT vel',makes:'',at:141});
+    Predator.freshIf(this.name,function(){ S.pcam=null; S.prev=new WeakMap(); });
+    R.commands.on('velocity',()=>this.report(),'velocity: the velocity buffer (movers by kind, size, passes) and per-object motion blur');
+    if(typeof GE!=='undefined') GE.velocity=()=>this.report(); }
+  /* ---------- programs ---------- */
+  progs(){ if(this.p) return this.p; const p=this.p={};
+    p.cam=geProgram(GE_HEAD+`in vec2 vUv; out vec4 o; ${FXR.glsl.cam} ${GE_VEL_PREV} uniform sampler2D uScene;
+      void main(){ float d=texelFetch(uScene,ivec2(vUv*vec2(textureSize(uScene,0))),0).a; vec2 pu=gePrevUv(uRo+rayDir(vUv)*min(d,5e4)); o=pu.x<-5.?vec4(10.,10.,0.,0.):vec4(vUv-pu,0.,0.); }`);
+    p.obj=geProgram(GE_HEAD+`flat in vec4 vB0,vB1,vB2,vT0,vT1,vT2,vK; out vec4 o; ${FXR.glsl.cam} ${GE_VEL_PREV} uniform sampler2D uScene; uniform vec2 uRes;
+      void main(){ vec2 uv=gl_FragCoord.xy/uRes; float d=texelFetch(uScene,ivec2(uv*vec2(textureSize(uScene,0))),0).a; if(d>4.8e4) discard;
+        vec3 wp=uRo+rayDir(uv)*d, c=vec3(vB0.w,vB1.w,vB2.w), l=(wp-c)*mat3(vB0.xyz,vB1.xyz,vB2.xyz);   /* the pixel's place in the object's own box (-1..1) */
+        if(vK.x>.5){ if(dot(l,l)>1.) discard; } else if(max(abs(l.x),max(abs(l.y),abs(l.z)))>1.) discard;
+        vec3 pw=vec3(dot(vT0.xyz,wp)+vT0.w,dot(vT1.xyz,wp)+vT1.w,dot(vT2.xyz,wp)+vT2.w);   /* where that point of the object was last frame */
+        vec2 pu=gePrevUv(pw); o=pu.x<-5.?vec4(10.,10.,0.,1.):vec4(uv-pu,0.,1.); }`,
+      `#version 300 es
+      precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec4 aM0; layout(location=2) in vec4 aM1; layout(location=3) in vec4 aM2;
+      layout(location=4) in vec4 aT0; layout(location=5) in vec4 aT1; layout(location=6) in vec4 aT2; layout(location=7) in vec4 aK; uniform mat4 uVP; ${GE_BEND}
+      flat out vec4 vB0,vB1,vB2,vT0,vT1,vT2,vK;
+      void main(){ vec3 q=aP*1.03, p=vec3(dot(aM0.xyz,q)+aM0.w,dot(aM1.xyz,q)+aM1.w,dot(aM2.xyz,q)+aM2.w); mat3 B=inverse(mat3(aM0.xyz,aM1.xyz,aM2.xyz));
+        vB0=vec4(B[0],aM0.w); vB1=vec4(B[1],aM1.w); vB2=vec4(B[2],aM2.w); vT0=aT0; vT1=aT1; vT2=aT2; vK=aK; gl_Position=uVP*vec4(geBend(p),1.); }`);
+    /* the largest motion in each tile (already times the shutter, no longer than the longest streak) */
+    p.tile=geProgram(GE_HEAD+`in vec2 vUv; out vec4 o; uniform sampler2D uVel; uniform vec4 uMB;   /* shutter, longest streak (screen heights), tile size (px), step inside the tile */ uniform vec2 uAsp;
+      void main(){ ivec2 b=ivec2(gl_FragCoord.xy)*int(uMB.z), sz=textureSize(uVel,0)-1; vec2 best=vec2(0.); float bl=0.; int K=int(uMB.z), st=int(uMB.w);
+        for(int y=0;y<K;y+=st) for(int x=0;x<K;x+=st){ vec2 v=texelFetch(uVel,min(b+ivec2(x,y),sz),0).xy; if(abs(v.x)>5.) continue; v*=uMB.x; float l=length(v*uAsp); if(l>bl){ bl=l; best=v; } }
+        if(bl>uMB.y) best*=uMB.y/bl; o=vec4(best,0.,1.); }`);
+    p.nb=geProgram(GE_HEAD+`in vec2 vUv; out vec4 o; uniform sampler2D uTile; uniform vec2 uAsp;
+      void main(){ ivec2 c=ivec2(gl_FragCoord.xy), sz=textureSize(uTile,0)-1; vec2 best=vec2(0.); float bl=0.;
+        for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec2 v=texelFetch(uTile,clamp(c+ivec2(x,y),ivec2(0),sz),0).xy; float l=length(v*uAsp); if(l>bl){ bl=l; best=v; } } o=vec4(best,0.,1.); }`);
+    /* the blur: along the neighbourhood's largest motion, each sample weighed by depth and by whether its own motion reaches this pixel (after McGuire et al. 2012) */
+    p.blur=geProgram(GE_HEAD+`in vec2 vUv; out vec4 o; uniform sampler2D uSrc,uVel,uNb,uScene; uniform vec4 uMB;   /* shutter, longest streak (screen heights), samples, 0 */ uniform vec2 uAsp,uPx;
+      float dAt(vec2 uv){ return texelFetch(uScene,ivec2(clamp(uv,0.,.9999)*vec2(textureSize(uScene,0))),0).a; }
+      vec2 vAt(vec2 uv){ vec2 v=texture(uVel,uv).xy; if(abs(v.x)>5.) return vec2(0.); v*=uMB.x; float l=length(v*uAsp); return l>uMB.y?v*(uMB.y/l):v; }
+      float closer(float a,float b){ return clamp(1.-(a-b)/(.15+.02*b),0.,1.); }   /* 1 when a is in front of (or level with) b */
+      float cone(float d,float l){ return clamp(1.-d/l,0.,1.); } float cyl(float d,float l){ return 1.-smoothstep(.95*l,1.05*l,d); }
+      void main(){ vec4 c0=texture(uSrc,vUv); vec2 vn=texture(uNb,vUv).xy*.5; float px=1./uPx.y, ln=length(vn*uAsp)*px;   /* half the streak, in pixels */
+        if(ln<.5){ o=c0; return; }
+        float mn=.5, lc=max(length(vAt(vUv)*.5*uAsp)*px,mn), dc=dAt(vUv), ws=1./lc; vec3 sum=c0.rgb*ws; int N=int(uMB.z);
+        float j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;
+        for(int i=0;i<N;i++){ float t=mix(-1.,1.,(float(i)+j+1.)/(float(N)+1.)); vec2 uv=vUv+vn*t; if(uv.x<0.||uv.x>1.||uv.y<0.||uv.y>1.) continue;
+          float dist=abs(t)*ln, ly=max(length(vAt(uv)*.5*uAsp)*px,mn), dy=dAt(uv), f=closer(dy,dc), b=closer(dc,dy);
+          float w=f*cone(dist,ly)+b*cone(dist,lc)+cyl(dist,ly)*cyl(dist,lc)*2.; sum+=texture(uSrc,uv).rgb*w; ws+=w; }
+        o=vec4(sum/ws,c0.a); }`);
+    p.view=geProgram(GE_HEAD+`in vec2 vUv; out vec4 o; uniform sampler2D uVel,uSrc; uniform vec2 uPx;
+      void main(){ vec4 v=texture(uVel,vUv); vec3 c=texture(uSrc,vUv).rgb; if(abs(v.x)>5.){ o=vec4(1.,0.,1.,1.); return; } vec2 p=v.xy/uPx;   /* pixels a frame */
+        o=vec4(mix(c*.25,vec3(.5+clamp(p.x*.12,-.5,.5),.5+clamp(p.y*.12,-.5,.5),v.a>.5?1.:.15),.85),1.); }`);
+    /* the box every mover is drawn as: 12 triangles, corners at -1..1 */
+    const C=[], F=[[0,1,3,2],[4,6,7,5],[0,4,5,1],[2,3,7,6],[0,2,6,4],[1,5,7,3]], V=i=>[(i&1)*2-1,(i>>1&1)*2-1,(i>>2&1)*2-1]; for(const f of F) for(const k of [0,1,2,0,2,3]) C.push(...V(f[k]));
+    this.vao=gl.createVertexArray(); gl.bindVertexArray(this.vao); this.vb=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,this.vb); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(C),gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);
+    this.ib=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,this.ib); gl.bufferData(gl.ARRAY_BUFFER,this.I.byteLength,gl.DYNAMIC_DRAW); this.ibCap=this.I.length;
+    for(let a=0;a<7;a++){ gl.enableVertexAttribArray(1+a); gl.vertexAttribPointer(1+a,4,gl.FLOAT,false,112,a*16); gl.vertexAttribDivisor(1+a,1); }
+    gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER,null); return p; }
+  /* ---------- the movers ---------- */
+  /* one mover: key (its record), centre c, turn R (3x3 by rows, or null), half sizes he, ball or box. Its place last frame is kept under the key. */
+  push(key,c,R,hx,hy,hz,ball,kind){ const fr=this.fr; let pv=this.prev.get(key); const had=pv&&pv.f===fr-1;
+    if(!pv){ pv={f:-9,c:[0,0,0],R:new Float32Array([1,0,0,0,1,0,0,0,1])}; this.prev.set(key,pv); }
+    const I0=VelocitySystem.ID, Rc=R||I0; let T=I0, tx=0, ty=0, tz=0;
+    if(had){ const Rp=pv.R, t=this.T9; /* last frame's turn times this frame's turn undone */ for(let i=0;i<3;i++) for(let j=0;j<3;j++) t[i*3+j]=Rp[i*3]*Rc[j*3]+Rp[i*3+1]*Rc[j*3+1]+Rp[i*3+2]*Rc[j*3+2];
+      T=t; tx=pv.c[0]-(t[0]*c[0]+t[1]*c[1]+t[2]*c[2]); ty=pv.c[1]-(t[3]*c[0]+t[4]*c[1]+t[5]*c[2]); tz=pv.c[2]-(t[6]*c[0]+t[7]*c[1]+t[8]*c[2]); }
+    const d0=had?Math.abs(pv.c[0]-c[0])+Math.abs(pv.c[1]-c[1])+Math.abs(pv.c[2]-c[2]):0, r0=had&&R?Math.abs(pv.R[0]-Rc[0])+Math.abs(pv.R[4]-Rc[4])+Math.abs(pv.R[8]-Rc[8])+Math.abs(pv.R[1]-Rc[1])+Math.abs(pv.R[5]-Rc[5]):0;
+    const moved=had&&(Math.abs(pv.c[0]-c[0])+Math.abs(pv.c[1]-c[1])+Math.abs(pv.c[2]-c[2])>1e-5||(R&&Math.abs(pv.R[0]-Rc[0])+Math.abs(pv.R[4]-Rc[4])+Math.abs(pv.R[8]-Rc[8])+Math.abs(pv.R[1]-Rc[1])+Math.abs(pv.R[5]-Rc[5])>1e-6));
+    pv.f=fr; pv.c[0]=c[0]; pv.c[1]=c[1]; pv.c[2]=c[2]; pv.R.set(Rc);
+    if(!moved) return;   /* new this frame, or at rest: the camera's motion is the whole of it */
+    { const E=this.eyeK, dist=Math.max(.5,Math.hypot(c[0]-E[0],c[1]-E[1],c[2]-E[2])-Math.max(hx,hy,hz)); if((d0+r0*Math.max(hx,hy,hz))/dist*E[3]<.2) return; }   /* under a fifth of a pixel on the screen: not worth a vector */
+    const r=Math.hypot(hx,hy,hz); if(this.pl&&!FXR.boxVisible(this.pl,[c[0]-r,c[1]-r,c[2]-r],[c[0]+r,c[1]+r,c[2]+r])) return;
+    if((this.n+1)*28>this.I.length){ const J=new Float32Array(this.I.length*2); J.set(this.I); this.I=J; }
+    const I=this.I, o=this.n++*28; for(let i=0;i<3;i++){ I[o+i*4]=Rc[i*3]*hx; I[o+i*4+1]=Rc[i*3+1]*hy; I[o+i*4+2]=Rc[i*3+2]*hz; I[o+i*4+3]=c[i]; I[o+12+i*4]=T[i*3]; I[o+12+i*4+1]=T[i*3+1]; I[o+12+i*4+2]=T[i*3+2]; }
+    I[o+15]=tx; I[o+19]=ty; I[o+23]=tz; I[o+24]=ball?1:0; I[o+25]=0; I[o+26]=0; I[o+27]=0; this.kinds[kind]=(this.kinds[kind]||0)+1; }
+  quat(q,R){ const x=q[0],y=q[1],z=q[2],w=q[3]; R[0]=1-2*(y*y+z*z); R[1]=2*(x*y-z*w); R[2]=2*(x*z+y*w); R[3]=2*(x*y+z*w); R[4]=1-2*(x*x+z*z); R[5]=2*(y*z-x*w); R[6]=2*(x*z-y*w); R[7]=2*(y*z+x*w); R[8]=1-2*(x*x+y*y); return R; }
+  /* read every dynamic entity and falling leaf: fills the instance list */
+  collect(X){ const P=X.P, eye=X.eye; this.eyeK=[eye[0],eye[1],eye[2],X.zoom*X.h*.5]; this.fr++; this.n=0; this.kinds={}; this.pl=X.VP?FXR.planes(X.VP):null; this.T9=this.T9||new Float32Array(9); const R9=this.R9||(this.R9=new Float32Array(9)), c=this.c3||(this.c3=[0,0,0]);
+    const EM=typeof EntityMgr!=='undefined'&&P.entMgr!==false?EntityMgr:null;
+    if(EM) for(const e of EM.dyn){ const rec=e.rec||e, k=e.kind;
+      if(k==='car'&&rec.sim&&rec.sim.l){ const s=rec.sim, hy=.62, up=.14+hy; for(let i=0;i<3;i++){ R9[i*3]=s.l[i]; R9[i*3+1]=s.u[i]; R9[i*3+2]=s.f[i]; c[i]=s.pos[i]+s.u[i]*up; } this.push(rec,c,R9,1.0,hy,2.3,false,k); }
+      else if(k==='boat'&&rec.q){ this.quat(rec.q,R9); for(let i=0;i<3;i++) c[i]=rec.pos[i]+R9[i*3+1]*.9; this.push(rec,c,R9,1.9,1.6,6.2,false,k); }
+      else if((k==='debris'||k==='shot')&&rec.p){ const R=rec.R&&rec.R.length===9?rec.R:(rec.q?this.quat(rec.q,R9):null), hs=rec.hs; if(hs) this.push(rec,rec.p,R,hs[0],hs[1],hs[2],false,k); else { const r=rec.r||.3; this.push(rec,rec.p,R,r,r,r,true,k); } }
+      else if(k==='piece'&&rec.body&&rec.body.pos){ const b=rec.body, r=b.radius||1, R=b.q&&b.q.length===4?this.quat(b.q,R9):null; this.push(rec,b.pos,R,r,r,r,true,k); }
+      else if(k==='player'){ if(Math.hypot(e.pos[0]-eye[0],e.pos[1]-eye[1],e.pos[2]-eye[2])>2.2) this.push(rec,e.pos,null,.45,1,.45,false,k); }   /* not from inside the player's own head */
+      else { const r=e.r||1; this.push(rec,e.pos,null,r,r,r,true,k); } }
+    /* falling leaves (vegetation/falling_leaves.js): place and speed per leaf; the ones still in the air, near the camera */
+    const LF=typeof LeafFall!=='undefined'&&LeafFall.n&&LeafFall.D&&LeafFall.isOn(P)?LeafFall:null, dt=this.G.lastDt||.016;
+    if(LF){ const D=LF.D, F=typeof GE_FLEAF_F!=='undefined'?GE_FLEAF_F:20, ls=(P.leafSize??.28)*.6, I0=VelocitySystem.ID; let m=0;
+      for(let i=0;i<LF.n&&m<768;i++){ const o=i*F; if(D[o+15]) continue; const dx=D[o]-eye[0], dy=D[o+1]-eye[1], dz=D[o+2]-eye[2]; if(dx*dx+dy*dy+dz*dz>900) continue;
+        const r=Math.max(.03,D[o+17]*ls), vx=D[o+3]*dt, vy=D[o+4]*dt, vz=D[o+5]*dt; if(Math.abs(vx)+Math.abs(vy)+Math.abs(vz)<1e-5) continue;
+        if((this.n+1)*28>this.I.length){ const J=new Float32Array(this.I.length*2); J.set(this.I); this.I=J; }
+        const I=this.I, q=this.n++*28; for(let a=0;a<3;a++){ I[q+a*4]=I0[a*3]*r; I[q+a*4+1]=I0[a*3+1]*r; I[q+a*4+2]=I0[a*3+2]*r; I[q+a*4+3]=D[o+a]; I[q+12+a*4]=I0[a*3]; I[q+12+a*4+1]=I0[a*3+1]; I[q+12+a*4+2]=I0[a*3+2]; }
+        I[q+15]=-vx; I[q+19]=-vy; I[q+23]=-vz; I[q+24]=1; I[q+25]=0; I[q+26]=0; I[q+27]=0; m++; }
+      if(m) this.kinds.leaf=m; }
+    return this.n; }
+  /* ---------- the buffer ---------- */
+  camU(X){ const pc=this.pcam||{ro:X.eye,f:X.cam.f,r:X.cam.r,u:X.cam.u,zoom:X.zoom,aspect:X.aspect}; return {...FXR.camU(X.eye,X.cam,X.zoom,X.aspect),uPRo:pc.ro,uPF:pc.f,uPR:pc.r,uPU:pc.u,uPZ:[pc.zoom,pc.aspect]}; }
+  /* does anything need the buffer this frame? (the sharp TAA asks only while something moves: the camera alone it works out itself) */
+  wanted(P,n){ return this.perObject(P)||!!P.velView||(n>0&&this.G.taaOn&&typeof TaaSharp!=='undefined'&&TaaSharp.isOn(P)); }
+  fill(X){ const P=X.P; this.on=false; X.vel=null; if(this.mbSave!=null){ P.motionBlur=this.mbSave; this.mbSave=null; }
+    if(!X.fin||!X.scT||!X.eye){ this.pcam=null; return; }
+    const perObj=this.perObject(P), any=perObj||P.velView||(this.G.taaOn&&typeof TaaSharp!=='undefined'&&TaaSharp.isOn(P)), n=any?this.collect(X):0;
+    if(this.wanted(P,n)){ const w=X.w, h=X.h, p=this.progs(); if(!this.rt||this.rt.w!==w||this.rt.h!==h){ if(this.rt) this.rt.dispose(); this.rt=geRT(w,h); }
+      const U=this.cu=this.camU(X), sc={tex:X.scT.tex||X.scT};
+      const cull=gl.isEnabled(gl.CULL_FACE), dep=gl.isEnabled(gl.DEPTH_TEST), bl=gl.isEnabled(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
+      pass(p.cam,{...U,uScene:sc},this.rt);
+      if(n){ gl.disable(gl.CULL_FACE); use(p.obj,{...U,uScene:sc,uRes:[w,h],uVP:X.VP,uBendR:X.Rp||0}); gl.bindFramebuffer(gl.FRAMEBUFFER,this.rt.fb); gl.viewport(0,0,w,h); gl.bindVertexArray(this.vao); gl.bindBuffer(gl.ARRAY_BUFFER,this.ib);
+        if(this.ibCap<this.I.length){ gl.bufferData(gl.ARRAY_BUFFER,this.I.byteLength,gl.DYNAMIC_DRAW); this.ibCap=this.I.length; } gl.bufferSubData(gl.ARRAY_BUFFER,0,this.I,0,n*28);
+        gl.drawArraysInstanced(gl.TRIANGLES,0,36,n); gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER,null); if(cull) gl.enable(gl.CULL_FACE); }
+      if(dep) gl.enable(gl.DEPTH_TEST); if(bl) gl.enable(gl.BLEND);
+      this.on=true; this.drawn++; X.vel=this.rt; if(typeof gePA==='function') gePA('velocity buffer'); }
+    else if(this.rt&&this.fr%240===0){ this.rt.dispose(); this.rt=null; }   /* not needed for a while: hand the buffer back */
+    this.pcamNext={ro:X.eye.slice(),f:X.cam.f,r:X.cam.r,u:X.cam.u,zoom:X.zoom,aspect:X.aspect};
+    if(perObj&&this.on){ this.mbSave=P.motionBlur; this.shutter=P.motionBlur; P.motionBlur=0; }   /* the final pass's own camera blur stands down for this frame (put back after it) */
+    if(this.G.pm) this.G.pm('velocity buffer'); }
+  /* ---------- per-object motion blur (after the final pass and anti-aliasing) ---------- */
+  tiles(w,h,P){ const K=Math.max(4,Math.min(40,Math.round(h*(P.mbMax??3)/100))), tw=Math.ceil(w/K), th=Math.ceil(h/K); this.K=K;
+    if(!this.tile||this.tile.w!==tw||this.tile.h!==th){ if(this.tile){ this.tile.dispose(); this.nb.dispose(); } this.tile=geRT(tw,th,{filter:gl.NEAREST}); this.nb=geRT(tw,th); } return K; }
+  blur(X){ const P=X.P, out=X.out; if(this.mbSave!=null){ P.motionBlur=this.mbSave; this.mbSave=null; } this.pcam=this.pcamNext||null;
+    if(!this.on||!this.rt||!X.fin||!out||!out.tex) return; const w=X.w, h=X.h, p=this.progs(), view=!!P.velView, mb=this.perObject(P); if(!view&&!mb) return;
+    /* the finished picture to read from: the TAA's result when it ran (no copy), else a copy of out */
+    const T=this.G.taaOn&&this.G.taa&&this.G.taa.valid&&this.G.taa.w===out.w&&this.G.taa.h===out.h?this.G.taa.a:null; let src=T;
+    if(!src){ if(!this.tmp||this.tmp.w!==out.w||this.tmp.h!==out.h){ if(this.tmp) this.tmp.dispose(); this.tmp=geRT(out.w,out.h); } pass(PP.blit,{uSrc:{tex:out.tex}},this.tmp); src=this.tmp; }
+    if(view){ pass(p.view,{uVel:{tex:this.rt.tex},uSrc:{tex:src.tex},uPx:[1/w,1/h]},out); return; }
+    const K=this.tiles(w,h,P), sh=this.shutter||P.motionBlur, mx=(P.mbMax??3)/100, asp=[w/h,1];
+    pass(p.tile,{uVel:{tex:this.rt.tex},uMB:[sh,mx,K,Math.max(1,K>>2)],uAsp:asp},this.tile);
+    pass(p.nb,{uTile:{tex:this.tile.tex},uAsp:asp},this.nb);
+    pass(p.blur,{uSrc:{tex:src.tex},uVel:{tex:this.rt.tex},uNb:{tex:this.nb.tex},uScene:{tex:X.scT.tex||X.scT},uMB:[sh,mx,Math.round(P.mbSamples??8),0],uAsp:asp,uPx:[1/w,1/h]},out);
+    this.blurred++; this.lastX={w,h,out,src,scT:X.scT,sh,mx,K,asp,N:Math.round(P.mbSamples??8)}; if(typeof gePA==='function') gePA('per-object motion blur'); if(this.G.pm) this.G.pm('per-object motion blur'); }
+  /* ---------- numbers ---------- */
+  /* each pass drawn n times and timed (the GPU is made to finish before and after) */
+  bench(n=8){ const L=this.lastX, p=this.p; if(!L||!this.rt||!this.cu) return {note:'per-object motion blur has not drawn yet'}; const px=new Uint8Array(4), sc={tex:L.scT.tex||L.scT};
+    const tmp=geRT(L.w,L.h), time=f=>{ f(); gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px); const t0=performance.now(); for(let i=0;i<n;i++) f(); gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px); return +((performance.now()-t0)/n).toFixed(3); };
+    const cb=geRT(4,4,{fmt:{internal:gl.RGBA8,type:gl.UNSIGNED_BYTE}}), fin=()=>{ pass(PP.blit,{uSrc:{tex:tmp.tex}},cb); }, r={size:L.w+'x'+L.h,tile:L.K+' px',samples:L.N,runs:n};
+    r.cameraVelocity=time(()=>{ pass(p.cam,{...this.cu,uScene:sc},tmp); fin(); });
+    r.tileMax=time(()=>{ pass(p.tile,{uVel:{tex:this.rt.tex},uMB:[L.sh,L.mx,L.K,Math.max(1,L.K>>2)],uAsp:L.asp},this.tile); pass(PP.blit,{uSrc:{tex:this.tile.tex}},cb); });
+    r.neighbourMax=time(()=>{ pass(p.nb,{uTile:{tex:this.tile.tex},uAsp:L.asp},this.nb); pass(PP.blit,{uSrc:{tex:this.nb.tex}},cb); });
+    r.blur=time(()=>{ pass(p.blur,{uSrc:{tex:L.src.tex},uVel:{tex:this.rt.tex},uNb:{tex:this.nb.tex},uScene:sc,uMB:[L.sh,L.mx,L.N,0],uAsp:L.asp,uPx:[1/L.w,1/L.h]},tmp); fin(); });
+    r.copyOnly=time(()=>{ pass(PP.blit,{uSrc:{tex:L.src.tex}},tmp); fin(); }); tmp.dispose(); cb.dispose(); return this.ms=r; }
+  report(){ return {on:this.on,buffer:this.rt?this.rt.w+'x'+this.rt.h+' RGBA16F':null,movers:this.n,byKind:{...this.kinds},framesWithBuffer:this.drawn,framesBlurred:this.blurred,tile:this.K,ms:this.ms}; }
+  line(){ const k=Object.entries(this.kinds).map(([a,b])=>a+' '+b).join(' ')||'none moving'; return `velocity buffer: ${this.on?'on ('+this.rt.w+'x'+this.rt.h+')':'off (nothing needs it)'} · movers in view ${this.n} (${k}) · drawn ${this.drawn} frames · per-object motion blur ${this.blurred} frames (tile ${this.K} px)`; }
+}
+VelocitySystem.ID=new Float32Array([1,0,0,0,1,0,0,0,1]);
+
+/* =====================================================================
+   Predator Engine · renderer · sharp TAA for thin details (renderer/pe_taa_sharp.js): class TaaSharpSystem (TaaSharp). v185.
+   A second way to resolve temporal anti-aliasing, so grass tips, hair, twigs and fences stay crisp and stop crawling. The classic resolve of v133
+   (renderer/ge_taa.js) is kept as the other choice of the setting "TAA kind"; the jitter, the history buffers and the rest of the frame are shared.
+   What is different from the classic resolve:
+     motion vectors      the place a pixel had last frame comes from the velocity buffer (renderer/pe_velocity.js) while something moves, so a moving car or
+                         a falling leaf keeps its history instead of smearing; with nothing moving the same camera reprojection is worked out in place
+                         (no extra pass). Either way the motion is taken from the nearest of the pixel and its four neighbours, so a thin blade in
+                         front of far ground carries the blade's motion over its soft edge.
+     variance clipping   the last frame's colour is clipped (pulled along the line toward the middle, not clamped per channel) to a box of mean +- k
+                         standard deviations of the 3x3 neighbourhood, in YCoCg (brightness apart from colour), itself kept inside the plain min/max box.
+                         Clamping to min/max, as the classic does, lets a thin bright blade flash in and out; the tighter box in YCoCg holds it.
+     sharper history     the last frame is read with a Catmull-Rom filter (five smoothed reads) instead of plain smoothing, so the picture does not go
+                         soft from being re-read every frame
+     still pixels        where nothing moved the history counts for more and the box is a little wider: a thin detail that is in only some of the
+                         jittered frames settles to its true coverage instead of blinking
+   Coverage for alpha-tested foliage (setting "TAA: leaf coverage"): the leaf, sprite and impostor shaders cut their alpha at a fixed level, so an edge
+   is either in or out and flickers with the jitter. With this on the cut level is spread by a per-pixel pattern that changes with the TAA frame
+   (geAc(level) in the shader, one call per alpha test); over the 8 jittered frames a pixel is kept as often as its alpha says, which the TAA averages
+   into real coverage: what MSAA's alpha-to-coverage does, done in time. Off, or with the classic TAA, the cut is exactly the old one.
+   It starts off: measured on the forest view (360x270, 12 frame pairs) the frame-to-frame change was the same with and without it, within the noise
+   (still 0.167 against 0.173, slow orbit 0.26 against 0.25), so it changes how an edge is made (soft, right coverage) more than how steady it is.
+   The GLSL for geAc is added to any fragment shader that calls it (a wrap round geProgram here), so the owners' shaders gain one call and nothing else.
+     TaaSharp.report() / GE.taa()    the kind in use, where the motion came from, shaders with coverage        TaaSharp.flicker(n)   measured flicker
+   Settings (Lens (engine)): taaMode, taaCov, taaClip. Report line "TAA".
+   ===================================================================== */
+const GE_TAA_MODES=['Sharp (motion vectors, variance clip, v185)','Classic (v133)'];
+geLensAdd({ taaMode:{v:GE_TAA_MODES[1],options:GE_TAA_MODES,label:'TAA kind: sharp (motion vectors, variance clipping, sharper history: thin details stay crisp) or the classic resolve',when:P=>P.taa!==false},
+  taaCov:{v:false,label:'TAA: leaf coverage (alpha-tested leaves and sprites cut at a level that moves with the TAA frame, so an edge averages to its real coverage instead of a hard in-or-out cut)',when:P=>P.taa!==false&&P.taaMode!==GE_TAA_MODES[1]},
+  taaCovW:{v:.35,min:.05,max:.8,step:.05,label:'TAA: leaf coverage, width of the soft edge (in alpha)',when:P=>P.taa!==false&&P.taaMode!==GE_TAA_MODES[1]&&P.taaCov!==false},
+  taaClip:{v:1.1,min:.5,max:2.5,step:.05,label:'TAA: how far the last frame may differ from this one (variance clip, standard deviations; lower = less ghosting, more flicker)',when:P=>P.taa!==false&&P.taaMode!==GE_TAA_MODES[1]} });
+/* the alpha cut spread over the TAA's frames: uAcov.x width of the spread (0 = the plain cut), uAcov.y the frame's phase */
+const GE_ACOV_GLSL=`uniform vec4 uAcov;
+  float geAc(float thr){ if(uAcov.x<=0.) return thr; float n=fract(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))+uAcov.y*.61803399); return clamp(thr+(n-.5)*uAcov.x,.03,.97); }   /* a fixed pattern per pixel, stepped by the golden ratio each frame: over the TAA's frames every pixel sweeps the whole spread evenly */
+`;
+let GE_ACOV_N=0;
+{ const g0=geProgram; geProgram=function(fs,vs){ if(typeof fs==='string'&&fs.includes('geAc(')&&!fs.includes('float geAc(')){ fs=fs.replace('void main()',GE_ACOV_GLSL+'void main()'); GE_ACOV_N++; } return vs===undefined?g0(fs):g0(fs,vs); }; }
+class TaaSharpSystem extends PESystem { static key='taaSharp'; static needs=[];
+  constructor(){ super('renderer.taaSharp',{label:'Sharp TAA: motion vectors, variance clipping in YCoCg, Catmull-Rom history, leaf coverage',file:'renderer/pe_taa_sharp.js',groups:['Lens (engine)']}); this.prox=new WeakMap(); this.used=0; this.vel=0; this.classic=0; this.cov=0; this.P={}; }
+  isOn(P){ return P.taa!==false&&P.taaMode!==GE_TAA_MODES[1]; }
+  init(R){ this.R=R; this.G=R.engine; const S=this;
+    Predator.step(this.name,'sharp TAA: settings read',(dt,t,P)=>{ this.P=P; },5);
+    /* the leaf coverage spread, in the shared uniform block every world draw reads */
+    Predator.uniforms(this.name,3,function(X){ const P=X.P||{}, on=this.taaOn&&S.isOn(P)&&P.taaCov===true; S.cov=on?1:0; return {uAcov:[on?(P.taaCovW??.35):0,(S.R.core.frameN|0)%64,0,0]}; });
+    Object.assign(GameEngine,{ passTaaFlicker(X){ if(S.cap) S.grab(X); } }); Predator.pass({fn:'passTaaFlicker',sys:this.name,label:null,reads:'out',makes:'',at:996});
+    R.commands.on('taa',()=>this.report(),'taa: the anti-aliasing resolve in use (sharp or classic), where its motion comes from, the leaf coverage');
+    R.commands.on('flicker',n=>this.flicker(+n||8),'flicker [frames]: measure how much the picture changes from frame to frame (mean and 95th percentile of the brightness change)');
+    if(typeof GE!=='undefined'){ GE.taa=()=>this.report(); GE.flicker=(n,rect)=>this.flicker(n,rect); } }
+  prog(){ if(this.src) return this.src;
+    return this.src=GE_HEAD+`in vec2 vUv; out vec4 o; ${FXR.glsl.cam} ${GE_VEL_PREV} uniform sampler2D uCur,uHist,uScene,uVel; uniform vec2 uPx; uniform float uBlend; uniform vec4 uK;   /* velocity buffer on, clip width, 0, 0 */
+      vec3 tm(vec3 c){ return c/(1.+dot(c,vec3(.3,.59,.11))); } vec3 itm(vec3 c){ return c/max(1.-dot(c,vec3(.3,.59,.11)),.02); }   /* blend in a compressed range, so one bright pixel cannot flicker */
+      vec3 toY(vec3 c){ return vec3(dot(c,vec3(.25,.5,.25)),dot(c,vec3(.5,0.,-.5)),dot(c,vec3(-.25,.5,-.25))); } vec3 fromY(vec3 y){ return vec3(y.x+y.y-y.z,y.x+y.z,y.x-y.y-y.z); }
+      float dAt(vec2 uv){ return texelFetch(uScene,ivec2(clamp(uv,0.,.9999)*vec2(textureSize(uScene,0))),0).a; }
+      /* the last frame, read with a Catmull-Rom filter in five smoothed reads (the four corners, which weigh little, are left out) */
+      vec3 hist(vec2 uv){ vec2 sp=uv/uPx, tc=floor(sp-.5)+.5, f=sp-tc, w0=f*(-.5+f*(1.-.5*f)), w1=1.+f*f*(-2.5+1.5*f), w2=f*(.5+f*(2.-1.5*f)), w3=f*f*(-.5+.5*f), w12=w1+w2;
+        vec2 t0=(tc-1.)*uPx, t3=(tc+2.)*uPx, t12=(tc+w2/w12)*uPx; float a=w12.x*w0.y, b=w0.x*w12.y, c=w12.x*w12.y, d=w3.x*w12.y, e=w12.x*w3.y;
+        vec3 r=texture(uHist,vec2(t12.x,t0.y)).rgb*a+texture(uHist,vec2(t0.x,t12.y)).rgb*b+texture(uHist,t12).rgb*c+texture(uHist,vec2(t3.x,t12.y)).rgb*d+texture(uHist,vec2(t12.x,t3.y)).rgb*e;
+        return max(r/(a+b+c+d+e),0.); }
+      void main(){ vec3 c=toY(tm(texture(uCur,vUv).rgb)), m1=c, m2=c*c, mn=c, mx=c;
+        for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ if(x==0&&y==0) continue; vec3 s=toY(tm(texture(uCur,vUv+vec2(x,y)*uPx).rgb)); m1+=s; m2+=s*s; mn=min(mn,s); mx=max(mx,s); }
+        m1/=9.; m2/=9.; vec3 sg=sqrt(max(m2-m1*m1,0.));
+        /* the motion of whatever is nearest among this pixel and its four neighbours */
+        float dn=dAt(vUv); vec2 bu=vUv; { float d; vec2 u;
+          u=vUv+vec2(uPx.x,0.); d=dAt(u); if(d<dn){ dn=d; bu=u; } u=vUv-vec2(uPx.x,0.); d=dAt(u); if(d<dn){ dn=d; bu=u; }
+          u=vUv+vec2(0.,uPx.y); d=dAt(u); if(d<dn){ dn=d; bu=u; } u=vUv-vec2(0.,uPx.y); d=dAt(u); if(d<dn){ dn=d; bu=u; } }
+        vec2 v; if(uK.x>.5){ v=texture(uVel,bu).xy; } else { vec2 pp=gePrevUv(uRo+rayDir(bu)*min(dn,5e4)); v=pp.x<-5.?vec2(10.):bu-pp; }
+        vec2 pu=vUv-v; float ok=step(abs(v.x),5.)*step(0.,pu.x)*step(pu.x,1.)*step(0.,pu.y)*step(pu.y,1.);
+        float still=1.-smoothstep(.15,1.5,length(v/uPx));   /* 1 where the pixel did not move on the screen */
+        float k=uK.y*mix(1.,1.6,still); vec3 lo=max(m1-k*sg,mn), hi=min(m1+k*sg,mx), cen=.5*(lo+hi), ext=.5*(hi-lo)+1e-5;
+        vec3 h=toY(tm(hist(pu))), dl=h-cen, q=abs(dl)/ext; float ma=max(q.x,max(q.y,q.z)); if(ma>1.) h=cen+dl/ma;   /* clipped toward the middle of the box: the hue is kept */
+        float w=uBlend>0.?min(.97,uBlend+(1.-uBlend)*.45*still)*ok:0.; o=vec4(itm(fromY(mix(c,h,w))),1.); }`; }
+  /* called from the renderer's taaResolve (one line there). True: the frame was resolved here (the caller swaps the history buffers). */
+  resolve(RS,P,T,TU,out){ if(!this.isOn(P)) { this.classic++; return false; }
+    let X=this.prox.get(T); if(!X){ try{ X=Object.create(T); X.src=this.prog(); X.prog=geProgram(X.src); X.prog2=null; X.mrt=new Map(); X.direct=undefined; }catch(e){ console.warn('sharp TAA',e); if(typeof PELog!=='undefined') PELog.add('sharp TAA',String(e&&e.message||e).slice(0,400)); X={bad:true}; } this.prox.set(T,X); }
+    if(X.bad){ this.classic++; return false; }
+    const V=typeof Velocity!=='undefined'?Velocity:null, vel=V&&V.on&&V.rt&&V.rt.w===T.w&&V.rt.h===T.h?V.rt:null, pc=V&&V.pcam;
+    const U={...TU,uVel:{tex:vel?vel.tex:T.cur.tex},uK:[vel?1:0,P.taaClip??1.1,0,0],uPZ:pc?[pc.zoom,pc.aspect]:[TU.uZoom,TU.uAspect]};
+    if(RS.taaDirect(P,X,out,U)) gePA('anti-aliasing (TAA) resolve'); else { pass(X.prog,U,T.b); gePA('anti-aliasing (TAA) resolve'); pass(PP.blit,{uSrc:{tex:T.b.tex}},out); }
+    this.used++; if(vel) this.vel++; this.last={T,U,out}; return true; }
+  /* ---------- numbers ---------- */
+  /* frame-to-frame flicker of the finished frame (the engine's output, before the page's lens chain): n pairs of consecutive frames are read back; the
+     change in brightness per pixel (display units 0..255: tone-compressed, gamma 2.2), its mean and 95th and 99th percentiles; the back-and-forth
+     change over three frames (|a-2b+c|/2: a steady slide cancels out, a blink does not); and how crisp the last frame is (mean size of the Laplacian). rect [x0,y0,x1,y1] in 0..1 of the picture (default all of it). A promise, kept n+1 frames later. */
+  flicker(n=8,rect){ return new Promise(res=>{ this.cap={n,rect:rect||[0,0,1,1],fr:[],res}; }); }
+  grab(X){ const C=this.cap, out=X.out; if(!C) return; if(!out||!out.fb){ this.cap=null; C.res({note:'no finished frame to read'}); return; }
+    const r=C.rect, W=out.w, H=out.h, x=Math.floor(r[0]*W), y=Math.floor(r[1]*H), w=Math.max(3,Math.floor((r[2]-r[0])*W)), h=Math.max(3,Math.floor((r[3]-r[1])*H)), px=new Float32Array(w*h*4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,out.fb); gl.readPixels(x,y,w,h,gl.RGBA,gl.FLOAT,px); const L=new Float32Array(w*h);
+    for(let i=0;i<w*h;i++){ const l=Math.max(0,px[i*4]*.299+px[i*4+1]*.587+px[i*4+2]*.114); L[i]=255*Math.pow(l/(1+l),1/2.2); } C.fr.push(L); if(C.fr.length<=C.n) return;
+    this.cap=null; const fr=C.fr, all=[]; let sum=0, cnt=0, sharp=0, sn=0;
+    for(let k=1;k<fr.length;k++){ const a=fr[k-1], b=fr[k]; for(let i=0;i<a.length;i++){ const d=Math.abs(a[i]-b[i]); sum+=d; cnt++; if((i&3)===0) all.push(d); } }
+    let s2=0, c2=0; for(let k=2;k<fr.length;k++){ const p0=fr[k-2], p1=fr[k-1], p2=fr[k]; for(let i=0;i<p0.length;i++){ s2+=Math.abs(p0[i]-2*p1[i]+p2[i])*.5; c2++; } }   /* back-and-forth change: steady motion cancels, flicker does not */
+    const a=fr[fr.length-1]; for(let j=1;j<h-1;j++) for(let i=1;i<w-1;i++){ const q=j*w+i; sharp+=Math.abs(4*a[q]-a[q-1]-a[q+1]-a[q-w]-a[q+w]); sn++; }
+    all.sort((p,q)=>p-q); C.res(this.fl={frames:C.n,rect:[x,y,w,h],meanChange:+(sum/cnt).toFixed(3),backAndForth:+(s2/Math.max(1,c2)).toFixed(3),p95:+all[Math.floor(all.length*.95)].toFixed(2),p99:+all[Math.floor(all.length*.99)].toFixed(2),sharpness:+(sharp/Math.max(1,sn)).toFixed(3)}); }
+  /* the resolve drawn n times and timed, sharp against classic, on the last frame's buffers */
+  bench(n=8){ const L=this.last, G=this.G; if(!L||!G.taa||!G.taa.prog) return {note:'the sharp TAA has not drawn yet'}; const T=L.T, X=this.prox.get(T), px=new Uint8Array(4), tmp=geRT(T.w,T.h), cb=geRT(4,4,{fmt:{internal:gl.RGBA8,type:gl.UNSIGNED_BYTE}});
+    const time=f=>{ f(); gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px); const t0=performance.now(); for(let i=0;i<n;i++) f(); gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px); return +((performance.now()-t0)/n).toFixed(3); };
+    const r={size:T.w+'x'+T.h,runs:n}; r.sharp=time(()=>{ pass(X.prog,L.U,tmp); pass(PP.blit,{uSrc:{tex:tmp.tex}},cb); }); r.sharpWithVelocityBuffer=time(()=>{ pass(X.prog,{...L.U,uK:[typeof Velocity!=='undefined'&&Velocity.rt?1:0,L.U.uK[1],0,0],uVel:{tex:typeof Velocity!=='undefined'&&Velocity.rt?Velocity.rt.tex:T.cur.tex}},tmp); pass(PP.blit,{uSrc:{tex:tmp.tex}},cb); });
+    r.classic=time(()=>{ pass(T.prog,L.U,tmp); pass(PP.blit,{uSrc:{tex:tmp.tex}},cb); }); tmp.dispose(); cb.dispose(); return this.ms=r; }
+  report(){ const P=this.P||{}; return {taa:P.taa!==false,kind:this.isOn(P)?'sharp':'classic',framesSharp:this.used,framesWithVelocityBuffer:this.vel,framesClassic:this.classic,leafCoverage:!!this.cov,shadersWithCoverage:GE_ACOV_N,clip:P.taaClip??1.1,ms:this.ms||null,flicker:this.fl||null}; }
+  line(){ const r=this.report(); return `TAA: ${!r.taa?'off':r.kind} · sharp ${r.framesSharp} frames (${r.framesWithVelocityBuffer} with the velocity buffer, the rest camera motion worked out in place) · classic ${r.framesClassic} · leaf coverage ${r.leafCoverage?'on':'off'} (${r.shadersWithCoverage} shaders)`; }
+}
+
+/* =====================================================================
    Predator Engine · main (engine/main.js): the one place systems are made and wired. Last file of the build.
    1. make: every system in the standard form is constructed here, in this order, with no arguments. A constructor sets up the system's own state and nothing else.
    2. wire: each system's init(R) is called. R holds every system by its key (R.assets, R.models, R.sound, R.sea, R.boat, R.tiers, R.spatial, R.log), the scheduler
@@ -15174,6 +16269,7 @@ const Spatial=Predator.make(SpatialIndex);  /* the shared spatial index (collisi
 const Assets=Predator.make(AssetSystem);    /* fetch, unpack, cache */
 const Models=Predator.make(ModelSystem);    /* glTF reader, animation clips */
 const TexMgr=Predator.make(TextureManager);     /* every texture and render buffer on the GPU counted; managed textures */
+const TexCap=Predator.make(TexCapSystem);   /* v185: textures and render targets over the device's largest texture size are clamped (renderer/pe_texcap.js) */
 const RTMgr=Predator.make(RenderTargetManager); /* every render target counted; a pool reused across passes by size and format */
 const ShaderMgr=Predator.make(ShaderManager);   /* programs, feature copies, compile time (wraps geProgram / geUse) */
 const MatMgr=Predator.make(MaterialManager);    /* named materials: colour, surface, textures, emissive */
@@ -15184,6 +16280,10 @@ const Sea=Predator.make(SeaSim);            /* sea state and wave simulation */
 const Boat=Predator.make(SeaBoat);          /* the patrol boat */
 const BoatWake=Predator.make(SeaWake);      /* the wake behind the boat (a wave simulation in a window that follows it) */
 const OcSurf=Predator.make(OceanSurface);    /* the one sea surface (camera-following mesh, the sea demo's shading) */
+const Pools=Predator.make(PoolSystem);          /* v185: object pools and the frame's scratch values (core/pe_pool.js) */
+const SceneGraph=Predator.make(SceneGraphSystem); /* v185: the transform hierarchy: world matrices only for what moved (core/pe_scene_graph.js) */
+const Changed=Predator.make(ChangedSetSystem);  /* v185: the frame's changed set: what moved, appeared or went, and who reacted (entities/pe_changed.js) */
+const DrawSort=Predator.make(DrawOrderSystem);  /* v185: draw order inside a pass: program, material, mesh, near to far (renderer/pe_drawsort.js) */
 const GLS=Predator.make(GLStateCache);        /* the GL state cache under every pass: drops calls that change nothing */
 const Workers=Predator.make(WorkerPool);     /* worker threads by tier and the job system (v158) */
 const LightMgr=Predator.make(LightManager);
@@ -15200,6 +16300,9 @@ const GpuTest=Predator.make(GpuSpeedTest);    /* WebGL2 against WebGPU on this d
 const Overdraw=Predator.make(OverdrawView);
 const PEGPU=Predator.make(WebGPUBridge);    /* WebGPU beside WebGL: the hybrid port, step 1 (v177) */    /* heat map of how many times each pixel is shaded (v174) */
 const Ssao=Predator.make(SsaoSystem);        /* screen-space ambient occlusion (High tier and up) */
+const Ssr=Predator.make(SsrSystem);          /* screen-space reflections: wet ground, roads, water edges, car, boat (v185) */
+const ReflFix=Predator.make(ReflFixSystem);   /* water reflections: smooth normals, the sun as a disc (v185) */
+const RTrace=Predator.make(RayTraceSystem);  /* software ray tracing against the height map and object stand-ins (Super tier, v185) */
 const FallLensFx=Predator.make(FallLens);     /* water running over the lens inside a waterfall (v143) */
 const EPost=Predator.make(EnginePost);        /* the engine's own post chain (was the page's) */
 const Grade=Predator.make(ColourGrade);     /* colour grading and colour-blind help (a look-up table for the post pass) */
@@ -15226,6 +16329,8 @@ const BedShadow=Predator.make(SeaBedShadowSystem); /* shadows on the sea bed pas
 const Emissive=Predator.make(EmissiveLayer); /* v180: one emissive layer for every glowing surface, one bloom chain */
 const EmMat=Predator.make(EmissiveMaterials);  /* v181: emissive materials (rocks, sea stacks, ground layers) into the emissive layer */
 const PostAudit=Predator.make(PostAuditSystem); /* v181: time every blur and combine pass; the merge switches */
+const Velocity=Predator.make(VelocitySystem); /* v185: the velocity buffer (camera and per-object motion vectors) and per-object motion blur (renderer/pe_velocity.js) */
+const TaaSharp=Predator.make(TaaSharpSystem); /* v185: the sharp TAA resolve: motion vectors, variance clipping, Catmull-Rom history, leaf coverage (renderer/pe_taa_sharp.js) */
 const Rocks=Predator.make(RockSystem);     /* rocks from rock-smasher, part of terrain generation (v179) */
 const LeafFall=Predator.make(FallingLeafSystem); /* v182: falling leaves off the trees near the camera, with the wind (vegetation/falling_leaves.js) */
 const WorldStream=Predator.make(WorldStreamSystem); /* v181: worlds bigger than one map: terrain chunks streamed round the player (terrain/stream.js) */

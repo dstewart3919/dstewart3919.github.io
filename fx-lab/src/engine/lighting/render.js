@@ -10,7 +10,7 @@ Object.assign(GameEngine,{
     const spd=Math.hypot(eye[0]-le[0],eye[1]-le[1],eye[2]-le[2])/dtF; this.shEye=eye.slice(); this.shSpd=spd; const fast=spd>(P.shadowFastV??20);
     for(let i=0;i<NC&&geoOn;i++){ const iv=F.shInt[i];
       if(pol&&this.shC[i]&&SS[i]){ const s=SS[i], moved=Math.hypot(eye[0]-s.e[0],eye[1]-s.e[1],eye[2]-s.e[2]), reach=(csm.splits[i]||200)*.2, sunMoved=1-(Ls[0]*s.L[0]+Ls[1]*s.L[1]+Ls[2]*s.L[2])>2e-6;
-        const must=moved>reach||sunMoved||(F.shForce&&F.shForce>0); if(!must&&!(i===0&&!fast)) { F.shBaked=(F.shBaked||0)+1; continue; } }
+        const must=moved>reach||sunMoved||(F.shForce&&F.shForce>0)||(typeof Changed!=='undefined'&&Changed.cascade(i,csm,P,this.frameN));   /* v185: a caster changed inside this cascade's box (entities/pe_changed.js) */ if(!must&&!(i===0&&!fast)) { F.shBaked=(F.shBaked||0)+1; continue; } }
       else if(this.shC[i]&&iv>1&&(this.frameN+i)%iv!==0) continue;   /* cached cascade: keep the matrix it was drawn with */
       SS[i]={e:eye.slice(),L:[Ls[0],Ls[1],Ls[2]]};
       this.shC[i]=csm.mats[i]; this.atlas.tile(i); gl.scissor((i%2)*1024,(i>>1)*1024,1024,1024); gl.clear(gl.DEPTH_BUFFER_BIT); const ss=F.stride>=2?4:2, M2=Math.floor((N-1)/ss);

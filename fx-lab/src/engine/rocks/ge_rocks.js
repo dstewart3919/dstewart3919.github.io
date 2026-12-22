@@ -131,7 +131,7 @@ class RockSystem extends PESystem { static key='rocks'; static needs=['terrain',
     M[8]=2*(x*z+y*w); M[9]=2*(y*z-x*w); M[10]=1-2*(x*x+y*y); M[11]=0; M[12]=b[0]; M[13]=b[1]; M[14]=b[2]; M[15]=1; p.x=b[0]; p.z=b[2]; }
   /* the pieces fall: RockGen's bodies rest on the plane y = 0, so each is stepped in the frame of the ground under it */
   stepPieces(dt,P){ const G=this.G, d=Math.min(dt,.1), n=Math.max(1,Math.ceil(d*60)), h=d/n, g=P.gravity??9.81; let awake=0;   /* steps of at most 1/60 s; a slow frame catches up to 0.1 s */
-    for(let k=0;k<n;k++){ for(const p of this.pieces){ const b=p.body; if(b.asleep) continue; b.pos[1]-=this.R.terrain.heightAt(b.pos[0],b.pos[2]); RockGen.stepBodies([b],h,g); b.pos[1]+=this.R.terrain.heightAt(b.pos[0],b.pos[2]); }
+    for(let k=0;k<n;k++){ for(const p of this.pieces){ const b=p.body; if(b.asleep) continue; b.pos[1]-=this.R.terrain.heightAt(b.pos[0],b.pos[2]); (typeof GE_PIECE_STEP!=='undefined'&&GE_PIECE_STEP.on(P)?GE_PIECE_STEP.step(b,h,g):RockGen.stepBodies([b],h,g));   /* v185: the same step without garbage (rocks/piece_step.js) */ b.pos[1]+=this.R.terrain.heightAt(b.pos[0],b.pos[2]); }
       if(typeof GE_PIECE_HIT!=='undefined') GE_PIECE_HIT.step(this,h,P); }   /* v181: pieces against each other and the player (rocks/piece_contacts.js) */
     for(const p of this.pieces) if(!p.body.asleep){ awake++; this.pieceM(p); } this.awake=awake; if(awake) G.shDirty=true; }
   clearPieces(){ for(const p of this.pieces) this.free(p.mesh); this.pieces=[]; }
@@ -158,8 +158,8 @@ ${GE_GS_ROCK_B}
     geUse(pr,depth?{...U}:{...U,...(typeof GroundContact!=='undefined'?GroundContact.u(U,'rocks',P):{}),...(typeof EmMat!=='undefined'?EmMat.u('rocks'):{})}); const uM=pr.u.uM, uT=pr.u.uTint, one=(M,t)=>{ gl.uniformMatrix4fv(uM,false,M); if(uT!=null) gl.uniform4f(uT,t?t[0]:1,t?t[1]:1,t?t[2]:1,t&&t[3]||1); }, go=m=>{ gl.bindVertexArray(m.vao); m.indexed?gl.drawElements(gl.TRIANGLES,m.n,gl.UNSIGNED_INT,0):gl.drawArrays(gl.TRIANGLES,0,m.n); };
     one(GE_ROCK_I,null); let calls=0;
     if(S.cast){ go(S.cast); calls++; } if(S.noCast&&!depth){ go(S.noCast); calls++; }   /* every static rock: one draw per shadow flag; the shadow pass skips the non-casters */
-    if(this.vm) for(const r of S.dyn){ if(depth&&!r.castShadow) continue; one(r.M,r.col); go(this.vm[r.kind][r.v]); calls++; }   /* dynamic rocks: one by one */
-    for(const p of this.pieces){ if(depth&&!p.castShadow) continue; one(p.M,null); go(p.mesh); calls++; }   /* the pieces of smashed rocks */
+    if(this.vm) for(const r of (typeof DrawSort!=='undefined'?DrawSort.rocks(this,S.dyn):S.dyn)){ if(depth&&!r.castShadow) continue; one(r.M,r.col); go(this.vm[r.kind][r.v]); calls++; }   /* dynamic rocks: one by one */
+    for(const p of (typeof DrawSort!=='undefined'?DrawSort.pieces(this,this.pieces):this.pieces)){ if(depth&&!p.castShadow) continue; one(p.M,null); go(p.mesh); calls++; }   /* the pieces of smashed rocks */
     gl.bindVertexArray(quadVAO); if(!depth) this.calls=calls; }
   /* the land changed inside a box at run time (GameEngine.terrainChanged): the rocks are placed again on the new ground on the next draw, keeping the
      Random seed and the smashed rocks; rocks inside a cleared circle (a crater, G.terrainClear) are left out. The shapes are kept, so only placement and merging run. */

@@ -27,7 +27,7 @@ class NavDynamicSystem extends PESystem { static key='navDyn'; static needs=['na
     const had=this.cells.length; this.cells.length=0; this.cost.length=0; this.type.length=0; this.gen++; return had; }
   update(dt,P){ const N=this.N, g=N.g; this.t+=dt; if(!g) return;
     if(!this.on(P)){ if(this.cells.length){ this.clear(); N.dbg.dirty=true; } return; }
-    if(this.t<1/Math.max(.5,P.navDynHz??4)) return; this.t=0; const t0=performance.now();
+    if(this.t<1/Math.max(.5,P.navDynHz??4)) return; if(typeof Changed!=='undefined'&&Changed.navStill(this,P)){ this.t=0; this.stat.still=(this.stat.still||0)+1; return; }   /* v185: nothing that is stamped moved since the last stamp */ this.t=0; const t0=performance.now();
     const had=this.clear(); this.g=g; if(!this.mark||this.mark.length!==g.type.length) this.mark=new Uint32Array(g.type.length);
     const by={}, clr=P.navClear??.35, G=this.G, H=v=>this.R.terrain.heightAt(v[0],v[2]); let movers=0;
     const stamp=(kind,x,z,r,add)=>{ movers++; by[kind]=(by[kind]||0)+1; this.disk(x,z,r,add,clr); };

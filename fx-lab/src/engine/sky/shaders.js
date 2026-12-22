@@ -1,6 +1,6 @@
 /* Predator Engine · sky · its core shader programs (split out of the core's init in v105). Each is built once, at the engine's init: GE_PROG.<name>() -> this.p.<name> */
-GE_PROG.skyGen=()=>geProgram(RL_HEAD+`in vec2 vUv; out vec4 o; uniform vec3 uSunL,uSunC; ${FXR.glsl.cam} ${RL_SKY}
-        void main(){ vec3 rd=rayDir(vUv), c=skyCol(rd); float mu=dot(rd,uSunL);
+GE_PROG.skyGen=()=>geProgram(RL_HEAD+`in vec2 vUv; out vec4 o; uniform vec3 uSunL,uSunC; uniform vec2 uSunLobe; ${FXR.glsl.cam} ${RL_SKY}
+        void main(){ vec3 rd=rayDir(vUv), c=skyCol(rd); float mu=dot(rd,uSunL);${typeof GE_WRF_CUBE!=='undefined'?GE_WRF_CUBE:''}
           /* the bright haze round the sun (Mie forward scattering, as in the atmospheric sky), fading below the horizon and once the sun has set */
           c+=uSunC*.018*.4224/pow(max(1.5776-1.52*mu,1e-3),1.5)*smoothstep(-.05,.1,rd.y)*smoothstep(-.2,.05,uSunL.y); o=vec4(c,1.); }`);
 

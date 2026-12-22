@@ -48,3 +48,9 @@ rocks: the part of  that belongs to this system
 - `player(Rk,o,P)` 
 - `sphere(Rk,x,y,z,rad,N)` — for Rocks.collideSphere: how deep a sphere is in the pieces, and the way out. The player's pill (radius GP_R) 
 - `line()` 
+
+## `piece_step.js` (4 KB)
+rocks: the part of  that belongs to this system
+
+- `on(P)` 
+- `step(b,dt,g)` 

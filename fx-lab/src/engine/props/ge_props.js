@@ -103,7 +103,7 @@ class PropSystem extends PESystem { static key='props'; static needs=['terrain',
           o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`,GE_PROP_VS)));
     const wk=(P.windSpeed??10)/10; geUse(pr,{...this.G.oceanU(P),uWaveH:P.waveH*wk,uWaveL:P.waveL,uWind:(P.wind||0)*Math.PI/180,...U,uTime:this.R.core.time||0,uBlink:(this.R.core.time||0)%4<.35?1:0,...(!depth&&typeof EmMat!=='undefined'?EmMat.u('props'):{})});   /* the shadow pass passes only its matrix: the sea's own uniforms come first */ const bu=pr.u.uBuoy;
     if(S.rock&&!(depth&&this.stackShadow===false)){ gl.uniform4f(bu,0,0,0,0); gl.bindVertexArray(S.rock.vao); gl.drawElements(gl.TRIANGLES,S.rock.n,gl.UNSIGNED_INT,0); }
-    gl.bindVertexArray(S.buoy.vao); const nr=S.rocks.length; for(let i=0;i<S.buoys.length;i++){ const b=S.buoys[i]; if(depth&&this.recs&&this.recs[nr+i]&&!this.recs[nr+i].castShadow) continue; gl.uniform4f(bu,b[0],0,b[1],1); gl.drawElements(gl.TRIANGLES,S.buoy.n,gl.UNSIGNED_INT,0); }
+    gl.bindVertexArray(S.buoy.vao); const nr=S.rocks.length, bo=typeof DrawSort!=='undefined'?DrawSort.buoys(S.buoys):null; for(let j=0;j<S.buoys.length;j++){ const i=bo?bo[j]:j, b=S.buoys[i];   /* v185: near to far */ if(depth&&this.recs&&this.recs[nr+i]&&!this.recs[nr+i].castShadow) continue; gl.uniform4f(bu,b[0],0,b[1],1); gl.drawElements(gl.TRIANGLES,S.buoy.n,gl.UNSIGNED_INT,0); }
     gl.bindVertexArray(quadVAO); }
 }
 Predator.forward('props',{"propRock": "rock", "propMesh": "mesh", "propsBuild": "build", "propsDraw": "draw"});   /* the engine's old method names, usable from load (see Predator.forward) */

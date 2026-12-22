@@ -46,6 +46,12 @@ Top-level names: `GE_BEND`, `GE_BROAD`, `GE_CAUS`, `GE_CEL`, `GE_COMMON`, `GE_CO
 - `if(P._src)` 
 - `for(const k in uni)` 
 
+## `engine/renderer/pe_texcap.js` — 18 KB
+renderer: the part of  that belongs to this system
+
+Top-level names: `PE_TEXCAP`
+
+
 ## `engine/camera/settings.js` — 1 KB
 camera: the part of  that belongs to this system
 
@@ -183,7 +189,7 @@ roads: the part of  that belongs to this system
 vegetation: the part of  that belongs to this system
 
 
-## `engine/water/shaders.js` — 13 KB
+## `engine/water/shaders.js` — 14 KB
 water: the part of  that belongs to this system
 
 Top-level names: `GE_WAKE`, `GE_WVS`
@@ -826,7 +832,7 @@ Top-level names: `GE_BM_STD`
 - `seed(n)` 
 - `_grab(o,n)` 
 
-## `engine/core/pe_log.js` — 16 KB
+## `engine/core/pe_log.js` — 17 KB
 crash and error log, the Report button and the device report (CrashLog)
 
 - `constructor()` 
@@ -887,6 +893,56 @@ Top-level names: `GE_OBJ_KINDS`, `ObjFlags`
 - `line()` 
 - `report()` 
 - `for(const [k,label] of GE_OBJ_KINDS)` — settings: one row per kind and flag; "As placed" is today's behaviour
+
+## `engine/core/pe_pool.js` — 5 KB
+core: the part of  that belongs to this system
+
+- `constructor(name,make,reset,cap)` 
+- `get()` 
+- `put(o)` 
+- `stats()` 
+- `constructor(make)` — scratch: one growing row per shape, an index that goes back to 0 each frame
+- `next()` 
+- `reset()` 
+- `constructor()` 
+- `make(name,make,reset,cap)` 
+- `pool(name)` 
+- `v3(x,y,z)` 
+- `v4(x,y,z,w)` 
+- `xyz(x,y,z)` 
+- `f32(n)` 
+- `frame(P)` 
+- `grown()` — the frame starts: every scratch value is free again
+- `stats()` 
+- `line()` 
+- `init(R)` 
+
+## `engine/core/pe_scene_graph.js` — 10 KB
+core: the part of  that belongs to this system
+
+- `constructor()` 
+- `grow(cap)` 
+- `add(parent,tag)` 
+- `link(id,p)` 
+- `unlink(id)` 
+- `alive(id)` 
+- `attach(id,p)` 
+- `remove(id)` 
+- `touch(id)` 
+- `setPos(id,x,y,z)` 
+- `setTRS(id,p,q,s)` 
+- `setLocal(id,M,off)` 
+- `one(id)` 
+- `update(P)` 
+- `world(id,out)` 
+- `worldPos(id,out)` 
+- `movedAt(id)` 
+- `tag(id)` 
+- `kids(id)` 
+- `rig(m)` 
+- `stats()` — an animated model that plays nothing: its pose (every node's world matrix, every joint) is the same as last ti
+- `line()` 
+- `init(R)` 
 
 ## `engine/props/ge_props.js` — 14 KB
 sea stacks and floating buoys from sea-state-ocean (propsDraw), sea height for the physics (seaWave, seaProbe)
@@ -1011,6 +1067,14 @@ Top-level names: `GE_PIECE_HIT`
 - `player(Rk,o,P)` 
 - `sphere(Rk,x,y,z,rad,N)` — for Rocks.collideSphere: how deep a sphere is in the pieces, and the way out. The player's pill (radius GP_R) 
 - `line()` 
+
+## `engine/rocks/piece_step.js` — 4 KB
+rocks: the part of  that belongs to this system
+
+Top-level names: `GE_PIECE_STEP`
+
+- `on(P)` 
+- `step(b,dt,g)` 
 
 ## `engine/worldgen/stream_gen.js` — 9 KB
 worldgen: the part of  that belongs to this system
@@ -1523,7 +1587,7 @@ Top-level names: `GE_GSTATE_STOP`
 - `report()` 
 - `line()` 
 
-## `engine/entities/pe_entity_mgr.js` — 15 KB
+## `engine/entities/pe_entity_mgr.js` — 18 KB
 entities: the part of  that belongs to this system
 
 - `constructor()` 
@@ -1539,6 +1603,7 @@ entities: the part of  that belongs to this system
 - `cull(X)` 
 - `add(kind,o={})` 
 - `move(id,pos)` 
+- `attach(id,parentId,local)` 
 - `remove(id)` 
 - `get(id)` 
 - `byKind(kind)` 
@@ -1549,6 +1614,35 @@ entities: the part of  that belongs to this system
 - `line()` 
 - `init(R)` 
 - `sources(G)` 
+
+## `engine/entities/pe_changed.js` — 16 KB
+entities: the part of  that belongs to this system
+
+Top-level names: `GE_CHG`, `GE_CHG_NAV`
+
+- `constructor()` 
+- `count(k,n)` 
+- `subscribe(name,fn,label)` 
+- `begin(P)` 
+- `who()` 
+- `node(e)` — who reacted to the set that is now over (the passes of that frame have run)
+- `spawn(e)` 
+- `gone(e)` 
+- `track(e)` 
+- `scan(EM,n)` 
+- `end(EM,P)` 
+- `fresh()` 
+- `has(kinds,bits)` — the set is this frame's (the entity manager ran): otherwise every system does its work as before
+- `own(EM,P)` 
+- `cascade(i,csm,P,frame)` 
+- `navStill(N,P)` 
+- `lightsStill(LM,P)` 
+- `probesKnown(Pr,s,P)` 
+- `refit(name)` 
+- `refitEntity(EM,e)` 
+- `stats()` 
+- `line()` 
+- `init(R)` 
 
 ## `engine/camera/play.js` — 5 KB
 camera: the part of new_effects67.js that belongs to this system
@@ -1568,6 +1662,12 @@ Top-level names: `GE_COLLIDERS`
 - `playCollide(pos,C)` 
 - `playShoot(P)` 
 - `ballsStep(P,dt)` 
+
+## `engine/collision/ball_pool.js` — 2 KB
+collision: the part of  that belongs to this system
+
+Top-level names: `GE_TMP_BODIES`
+
 
 ## `engine/gui/play.js` — 4 KB
 gui: the part of new_effects67.js that belongs to this system
@@ -1942,6 +2042,19 @@ assets: the part of  that belongs to this system
 - `stats()` 
 - `line()` 
 
+## `engine/renderer/pe_texcap_sys.js` — 3 KB
+renderer: the part of  that belongs to this system
+
+Top-level names: `GE_TEXCAP_OPTS`
+
+- `constructor()` 
+- `isOn()` 
+- `init(R)` 
+- `put(n,why)` 
+- `step(P)` 
+- `report()` 
+- `line()` 
+
 ## `engine/assets/pe_shader_mgr.js` — 3 KB
 assets: the part of  that belongs to this system
 
@@ -2049,7 +2162,7 @@ camera: the part of  that belongs to this system
 - `walk(G,P,eye,ta)` 
 - `report()` 
 
-## `engine/renderer/pe_glstate.js` — 8 KB
+## `engine/renderer/pe_glstate.js` — 9 KB
 renderer: the part of  that belongs to this system
 
 Top-level names: `GLS_CAPS`
@@ -2060,6 +2173,26 @@ Top-level names: `GLS_CAPS`
 - `hints(X)` 
 - `stats()` — the scene's depth (cleared again next frame) and the deferred layers (cleared at pass 85) are not needed after
 - `on(want)` 
+
+## `engine/renderer/pe_drawsort.js` — 8 KB
+renderer: the part of  that belongs to this system
+
+- `constructor()` 
+- `id(o)` 
+- `mat(name)` 
+- `shared()` 
+- `slot(name)` 
+- `sort(name,list,n,k1,k2,pos)` 
+- `ids(name,ids,n,items,pos)` 
+- `rocks(Rk,dyn)` 
+- `pieces(Rk,L)` — ---- the hooks ----
+- `buoys(B)` 
+- `objects(ids,n,list)` 
+- `entities(X)` 
+- `kindId(k)` 
+- `stats()` 
+- `line()` 
+- `init(R)` 
 
 ## `engine/lighting/pe_lights.js` — 11 KB
 lighting: the part of  that belongs to this system
@@ -2145,6 +2278,46 @@ Top-level names: `GESAO_APPLY`, `GESAO_APPLY_L`, `GESAO_BLUR`, `GESAO_FS`, `GE_S
 - `init(R)` 
 - `takeL(X,L)` 
 - `draw(G,X)` — v181: the deferred lights hand over their light layer when this pass will run this frame (aoMerge); then it ad
+
+## `engine/renderer/pe_ssr.js` — 13 KB
+renderer: the part of  that belongs to this system
+
+Top-level names: `GE_SSR`, `GE_SSR_CMP`, `GE_SSR_FS`, `GE_SSR_SKY`
+
+- `constructor()` 
+- `want(P)` 
+- `init(R)` 
+- `draw(G,X)` 
+- `report()` 
+- `line()` 
+
+## `engine/renderer/pe_rtrace.js` — 16 KB
+renderer: the part of  that belongs to this system
+
+Top-level names: `GE_RTSH_APPLY`, `GE_RTSH_BLUR`, `GE_RTSH_FS`, `GE_RT_GLSL`, `GE_RT_NE`, `GE_RT_SHADE`
+
+- `constructor()` 
+- `tierOK()` 
+- `wantRefl(P)` — Super tier only (a chosen tier counts; the phone and desktop tiers below it never trace)
+- `wantSh(P)` 
+- `init(R)` 
+- `gather(P,t)` 
+- `uniforms(P)` 
+- `draw(G,X)` — the uniforms the tracer reads (the reflection pass asks for them too)
+- `report()` 
+- `line()` 
+
+## `engine/water/water_reflfix.js` — 7 KB
+water: the part of  that belongs to this system
+
+Top-level names: `GE_WRF_COL`, `GE_WRF_CUBE`, `GE_WRF_DECL`, `GE_WRF_NG`, `GE_WRF_NORMALS`, `GE_WRF_REFL`
+
+- `constructor()` 
+- `exact(P)` 
+- `init(R)` 
+- `envU(P)` 
+- `report()` — for the sky cube (sky/render.js): while the cloud sky is what is seen, the cube's sun is as small as its faces
+- `line()` 
 
 ## `engine/renderer/pe_frametime.js` — 4 KB
 renderer: the part of  that belongs to this system
@@ -2376,10 +2549,48 @@ terrain: the part of  that belongs to this system
 water: the part of  that belongs to this system
 
 
-## `engine/main.js` — 11 KB
+## `engine/renderer/pe_velocity.js` — 22 KB
+renderer: the part of  that belongs to this system
+
+Top-level names: `GE_MBLUR`, `GE_VEL_PREV`
+
+- `constructor()` 
+- `isOn(P)` 
+- `perObject(P)` 
+- `init(R)` 
+- `progs()` 
+- `push(key,c,R,hx,hy,hz,ball,kind)` — ---------- the movers ----------
+- `quat(q,R)` 
+- `collect(X)` 
+- `camU(X)` 
+- `wanted(P,n)` 
+- `fill(X)` — does anything need the buffer this frame? (the sharp TAA asks only while something moves: the camera alone it 
+- `tiles(w,h,P)` 
+- `blur(X)` 
+- `bench(n=8)` — ---------- numbers ----------
+- `report()` 
+- `line()` 
+
+## `engine/renderer/pe_taa_sharp.js` — 14 KB
+renderer: the part of  that belongs to this system
+
+Top-level names: `GE_ACOV_GLSL`, `GE_TAA_MODES`
+
+- `constructor()` 
+- `isOn(P)` 
+- `init(R)` 
+- `prog()` 
+- `resolve(RS,P,T,TU,out)` 
+- `flicker(n=8,rect)` 
+- `grab(X)` 
+- `bench(n=8)` 
+- `report()` 
+- `line()` 
+
+## `engine/main.js` — 13 KB
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 
-Top-level names: `Access`, `AnimTest`, `Anims`, `Assets`, `BedShadow`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Clusters`, `Cmd`, `Costs`, `Deferred`, `Destruct`, `DetailMesh`, `EPost`, `EmMat`, `Emissive`, `Entities`, `EntityMgr`, `Events`, `FallLensFx`, `Fauna`, `FrameSys`, `FrameT`, `FxSys`, `GLS`, `GameStates`, `GpuTest`, `Grade`, `GrassGPU`, `GroundContact`, `GroundState`, `GuiSys`, `Holes`, `Horizon`, `Input`, `Interiors`, `Lamps`, `LeafFall`
+Top-level names: `Access`, `AnimTest`, `Anims`, `Assets`, `BedShadow`, `Boat`, `BoatWake`, `CameraSys`, `Cars`, `Changed`, `Clusters`, `Cmd`, `Costs`, `Deferred`, `Destruct`, `DetailMesh`, `DrawSort`, `EPost`, `EmMat`, `Emissive`, `Entities`, `EntityMgr`, `Events`, `FallLensFx`, `Fauna`, `FrameSys`, `FrameT`, `FxSys`, `GLS`, `GameStates`, `GpuTest`, `Grade`, `GrassGPU`, `GroundContact`, `GroundState`, `GuiSys`, `Holes`, `Horizon`, `Input`, `Interiors`
 
 
 ## `new_effects68.js` — 7 KB

@@ -31,6 +31,7 @@ class LightBaker extends PESystem { static key='lightMap'; static needs=['lights
     if(++this.frame%60===0){ const h=this.heightSig(); if(h!==this.hSig){ this.hSig=h; this.hDirty=true; } }
     const e=G.eye||[0,0,0], size=P.lightMapSize??384, W=this.win; let why='';
     if(!W||W.size!==size||Math.hypot(e[0]-W.cx,e[2]-W.cz)>size*.2) why='camera'; else if(this.hDirty) why='land';
+    if(!why&&this.lmShadow===(P.lightMapShadow!==false)&&typeof Changed!=='undefined'&&Changed.lightsStill(this,P)) return; this.lmShadow=P.lightMapShadow!==false;   /* v185: no lamp changed since the lamps were last compared */
     const L=this.sources(), sig=this.signature(L)+'|'+(P.lightMapShadow!==false);
     if(!why&&sig!==this.sig) why='lamps';
     if(!why) return; const now=performance.now(); if(why==='lamps'&&now-this.lastT<250) return;

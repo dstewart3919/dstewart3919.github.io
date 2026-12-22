@@ -23,6 +23,10 @@ collision: the part of new_effects67.js that belongs to this system
 - `playShoot(P)` 
 - `ballsStep(P,dt)` 
 
+## `ball_pool.js` (2 KB)
+collision: the part of  that belongs to this system
+
+
 ## `physics2.js` (2 KB)
 collision: the part of new_effects67.js that belongs to this system
 
