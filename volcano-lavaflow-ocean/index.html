@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Volcano Lava Flow Ocean</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #0a0a12; color: #eee; font-family: system-ui, sans-serif; overflow: hidden; }
+    canvas { display: block; width: 100vw; height: 100vh; }
+    #ui {
+      position: absolute; top: 16px; left: 16px; background: rgba(0,0,0,0.6); padding: 12px 16px; border-radius: 8px;
+      backdrop-filter: blur(4px); font-size: 14px; pointer-events: none;
+    }
+    #ui h1 { font-size: 18px; margin-bottom: 4px; color: #ff6b35; }
+    #ui p { opacity: 0.8; font-size: 12px; }
+    .controls {
+      position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
+      display: flex; gap: 8px; pointer-events: auto;
+    }
+    button {
+      background: #1a1a2e; color: #fff; border: 1px solid #ff6b35; padding: 8px 16px;
+      border-radius: 6px; cursor: pointer; font-size: 13px;
+    }
+    button:hover { background: #ff6b35; color: #000; }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div id="ui">
+    <h1>Volcano Lava Flow → Ocean</h1>
+    <p>Molten lava cascades into the sea • Steam plumes • Glowing flows</p>
+  </div>
+  <div class="controls">
+    <button id="pause">Pause</button>
+    <button id="reset">Reset</button>
+    <button id="intensity">Intensity: Normal</button>
+  </div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W, H, paused = false, intensity = 1, t = 0;
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// Lava particles
+const lavas = [];
+const steams = [];
+
+function spawnLava() {
+  if (Math.random() > 0.6 * intensity) return;
+  const startX = W * 0.22 + Math.random() * 40;
+  const startY = H * 0.28;
+  lavas.push({
+    x: startX,
+    y: startY,
+    vx: (Math.random() - 0.3) * 1.2,
+    vy: 0.5 + Math.random() * 1.5,
+    life: 1,
+    size: 4 + Math.random() * 6,
+    heat: 1
+  });
+}
+
+function update() {
+  if (paused) return;
+  t += 0.016;
+  spawnLava();
+
+  // Update lava
+  for (let i = lavas.length - 1; i >= 0; i--) {
+    const p = lavas[i];
+    p.x += p.vx;
+    p.y += p.vy;
+    p.vy += 0.08;
+    p.heat *= 0.995;
+    p.life -= 0.002;
+    if (p.y > H * 0.62 && p.life > 0.3) {
+      for (let s = 0; s < 3; s++) {
+        steams.push({
+          x: p.x + (Math.random()-0.5)*20,
+          y: H * 0.62,
+          vx: (Math.random()-0.5)*2,
+          vy: -1 - Math.random()*2,
+          life: 1,
+          size: 8 + Math.random()*12
+        });
+      }
+      p.life = 0.2;
+    }
+    if (p.life <= 0 || p.y > H) lavas.splice(i, 1);
+  }
+
+  // Update steam
+  for (let i = steams.length - 1; i >= 0; i--) {
+    const s = steams[i];
+    s.x += s.vx;
+    s.y += s.vy;
+    s.vy -= 0.02;
+    s.life -= 0.008;
+    s.size += 0.3;
+    if (s.life <= 0) steams.splice(i, 1);
+  }
+}
+
+function draw() {
+  const sky = ctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#0d0d1a');
+  sky.addColorStop(0.4, '#1a1020');
+  sky.addColorStop(0.7, '#2a1a10');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, W, H);
+
+  const oceanY = H * 0.62;
+  const ocean = ctx.createLinearGradient(0, oceanY, 0, H);
+  ocean.addColorStop(0, '#0a3a5a');
+  ocean.addColorStop(0.5, '#062040');
+  ocean.addColorStop(1, '#020818');
+  ctx.fillStyle = ocean;
+  ctx.fillRect(0, oceanY, W, H - oceanY);
+
+  ctx.strokeStyle = 'rgba(100,180,220,0.3)';
+  ctx.lineWidth = 1.5;
+  for (let i = 0; i < 6; i++) {
+    ctx.beginPath();
+    const y = oceanY + 20 + i * 25 + Math.sin(t * 1.5 + i) * 4;
+    ctx.moveTo(0, y);
+    for (let x = 0; x < W; x += 20) {
+      ctx.lineTo(x, y + Math.sin(x * 0.02 + t * 2 + i) * 6);
+    }
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = '#1a120c';
+  ctx.beginPath();
+  ctx.moveTo(W * 0.05, oceanY);
+  ctx.lineTo(W * 0.18, H * 0.22);
+  ctx.lineTo(W * 0.32, H * 0.22);
+  ctx.lineTo(W * 0.45, oceanY);
+  ctx.closePath();
+  ctx.fill();
+
+  const crater = ctx.createRadialGradient(W*0.25, H*0.24, 0, W*0.25, H*0.24, 60);
+  crater.addColorStop(0, 'rgba(255,120,20,0.9)');
+  crater.addColorStop(0.5, 'rgba(255,60,0,0.5)');
+  crater.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = crater;
+  ctx.beginPath();
+  ctx.arc(W*0.25, H*0.25, 50, 0, Math.PI*2);
+  ctx.fill();
+
+  for (const p of lavas) {
+    const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.size);
+    const a = p.life * p.heat;
+    g.addColorStop(0, `rgba(255,${80 + p.heat*100},${20}, ${a})`);
+    g.addColorStop(0.4, `rgba(255,${40},0, ${a*0.7})`);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size, 0, Math.PI*2);
+    ctx.fill();
+  }
+
+  for (const s of steams) {
+    ctx.fillStyle = `rgba(220,220,230,${s.life * 0.4})`;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.size, 0, Math.PI*2);
+    ctx.fill();
+  }
+
+  if (lavas.length > 0) {
+    ctx.fillStyle = 'rgba(255,80,20,0.15)';
+    ctx.fillRect(W*0.15, oceanY - 10, W*0.4, 30);
+  }
+}
+
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+loop();
+
+document.getElementById('pause').onclick = () => {
+  paused = !paused;
+  document.getElementById('pause').textContent = paused ? 'Resume' : 'Pause';
+};
+document.getElementById('reset').onclick = () => {
+  lavas.length = 0;
+  steams.length = 0;
+  t = 0;
+};
+let intLevel = 1;
+document.getElementById('intensity').onclick = () => {
+  intLevel = intLevel % 3 + 1;
+  intensity = intLevel;
+  const labels = ['Low', 'Normal', 'High'];
+  document.getElementById('intensity').textContent = 'Intensity: ' + labels[intLevel-1];
+};
+</script>
+</body>
+</html>
