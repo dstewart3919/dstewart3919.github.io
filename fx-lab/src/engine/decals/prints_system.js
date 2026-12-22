@@ -196,11 +196,11 @@ class FootprintSystem extends PESystem {
   }
   /* a boot print beside the line of travel (left and right in turn), turned out a little, its depth from the ground and the pace */
   foot(P, x, z, fx, fz, side, mul) {
-    const s = .29, g = .2 * s * side, px = x + fz * g, pz = z - fx * g, m = this.ground(P, px, pz), id = this.G.ID ? this.G.ID[this.G.cellAt(px, pz)] : 0, Y = this.G.ply;
+    const k = P.printSize ?? 1.5, s = .29 * k, g = .2 * s * side, /* v189: printSize; 1 = the old 29 cm boot */ px = x + fz * g, pz = z - fx * g, m = this.ground(P, px, pz), id = this.G.ID ? this.G.ID[this.G.cellAt(px, pz)] : 0, Y = this.G.ply;
     this.G.events.emit('footstep', { at: [+px.toFixed(2), +this.R.terrain.heightAt(px, pz).toFixed(2), +pz.toFixed(2)], code: id, layer: GE_MATS[id] || 'Auto', ground: m ? m.name : null, speed: Y ? +Math.hypot(Y.vel[0], Y.vel[2]).toFixed(2) : 0 }); /* every stride, on any ground (a print is made or not); sound will pick the footstep by this material code. Strides are found by the footprint system, so this needs footprints on */
     if (!m)
       return;
-    this.push(px, pz, Math.atan2(fx, fz) + side * .07 + (geRnd() - .5) * .06, s, 1, m.depth * (P.printDepth ?? 1) * mul * (.9 + .2 * geRnd()), side, m);
+    this.push(px, pz, Math.atan2(fx, fz) + side * .07 + (geRnd() - .5) * .06, s, 1, m.depth * (P.printDepth ?? 1) * k * mul * (.9 + .2 * geRnd()), side, m);
   }
   /* the player's feet: a print every stride along the ground walked (longer strides when running), both feet on landing from a fall; none while swimming or off the ground */
   feet(P, dt) {
@@ -347,12 +347,22 @@ class FootprintSystem extends PESystem {
     }
     gl.bindVertexArray(quadVAO);
   }
+  /* the Report: whether the map can exist here, what is in it, and what the ground under the player does */
+  line() {
+    const P = state.game_engine.fx, S = this.st, Y = this.G.ply;
+    if (P.prints === false || P.onPrints === false)
+      return 'footprints: off';
+    if (!EXT_CBF)
+      return 'footprints: not on this device (no float render targets)';
+    const m = Y && Y.on ? this.ground(P, Y.pos[0], Y.pos[2]) : null;
+    return `footprints: ${S ? `${S.made} made, ${S.n} in the map (${S.N} px over ${S.L} m, ${S.uni ? 'unified' : 'footprints only'})` : 'none yet (made when the player walks)'} · drawn ${this.on ? 'yes' : 'no'} · size ${P.printSize ?? 1.5}, contrast ${P.printShow ?? 2} · ${Y && Y.on ? 'player on ' + (m ? m.name : 'ground that takes no print') + (Y.ms && Y.ms.grounded ? '' : ', in the air') : 'player not in use'}`;
+  }
   /* the terrain's uniforms (nothing while there are no prints) */
   uniforms(P) {
     const S = this.st;
     if (!S || !this.on)
       return {};
-    return { uPr: { tex: S.A.tex }, uPrO: [S.ox, S.oz, S.L, S.tx], uPrH: [S.top, S.bot, GE_PRINT_STEPS[S.ri], S.L * .5 + 16], uPrM: { u4: S.occ }, uPrU: S.uni ? 1 : 0 };
+    return { uPr: { tex: S.A.tex }, uPrO: [S.ox, S.oz, S.L, S.tx], uPrH: [S.top, S.bot, GE_PRINT_STEPS[S.ri], S.L * .5 + 16], uPrM: { u4: S.occ }, uPrU: S.uni ? 1 : 0, uPrS: P.printShow ?? 2 };
   }
 }
 Predator.forward('decals', { prTick: 'tick', prU: 'uniforms', prGround: 'ground', prFree: 'free' }); /* the engine's old method names, usable from load (see Predator.forward) */

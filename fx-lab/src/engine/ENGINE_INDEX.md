@@ -820,14 +820,14 @@ water: the part of  that belongs to this system
 footprints from sand-snow-mud-sandbox: deformation map round the player (prTick, prFeet, prGround, prPush, prRun), terrain shader part GE_PRINT_FS / GE_PRINT_MAIN
 
 
-## `engine/decals/prints_shaders.js` — 11 KB
+## `engine/decals/prints_shaders.js` — 12 KB
 decals: the part of  that belongs to this system
 
 Top-level names: `GE_PRINT_FS`, `GE_PRINT_ID`, `GE_PRINT_MAIN`, `GE_PRINT_MAT`, `GE_PRINT_N`, `GE_PRINT_RELAX`, `GE_PRINT_STAMP`, `GE_PRINT_VS`
 
 - `if(prK>.002)` 
 
-## `engine/decals/prints_system.js` — 15 KB
+## `engine/decals/prints_system.js` — 16 KB
 decals: the part of  that belongs to this system
 
 
