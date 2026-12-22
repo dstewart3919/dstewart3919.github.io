@@ -14,7 +14,7 @@ effect sphere: registry of surface effects (GE_ORBFX) and its draw pass
 effects: the part of  that belongs to this system
 
 
-## `orbfx_list.js` (111 KB)
+## `orbfx_list.js` (20 KB)
 effects: the part of  that belongs to this system
 
 
@@ -126,7 +126,43 @@ effects: the part of  that belongs to this system
 effects: the part of  that belongs to this system
 
 
-## `orbfx_system.js` (27 KB)
+## `_glsl_fxc.js` (2 KB)
+effects: the part of  that belongs to this system
+
+
+## `_ctl_fxc.js` (7 KB)
+effects: the part of  that belongs to this system
+
+
+## `tesseract.js` (25 KB)
+effects: the part of  that belongs to this system
+
+
+## `hollow.js` (9 KB)
+effects: the part of  that belongs to this system
+
+
+## `fibonacci_strands.js` (6 KB)
+effects: the part of  that belongs to this system
+
+
+## `mirage_card.js` (17 KB)
+effects: the part of  that belongs to this system
+
+
+## `melt.js` (8 KB)
+effects: the part of  that belongs to this system
+
+
+## `tension.js` (14 KB)
+effects: the part of  that belongs to this system
+
+
+## `neural_sphere.js` (11 KB)
+effects: the part of  that belongs to this system
+
+
+## `orbfx_system.js` (21 KB)
 effects: the part of  that belongs to this system
 
 

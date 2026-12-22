@@ -2,7 +2,7 @@
    Predator Engine · sound · what the world sounds like (sound/pe_sound_world.js): class SoundWorld (SndWorld). Decides which sounds play; the mixer
    (sound/pe_sound.js) places, pans, shifts and muffles them.
    ambience   wind (no place; louder with the wind setting, storms and height), rain (no place; with rain and storms), surf at the nearest shore point (found by
-        a ring of height samples round the ears every half second; louder with the sea state)
+    a ring of height samples round the ears every half second; louder with the sea state)
    engines    the car (pitch with its speed, a place and a velocity, so it Doppler-shifts as it passes) and the boat's jet (pitch with the throttle)
    events     footsteps by ground (footstep: sand, grass, hard, snow, water; the old rules, a setting: by material is sound/pe_steps.js), a car landing (vehicle.land), the boat hitting a rock (boat.hit), shots (shot)
    effects    the effect object: fire crackles, electricity hums; shots knock on what they hit (impact)
@@ -128,7 +128,7 @@ class SoundWorld extends PESystem {
     const boatOn = !!(Bs && Bs.on && B && B.pos);
     this.keep('boat', boatOn, 'jet', boatOn ? { at: B.pos, vel: B.v || [0, 0, 0], r: 150, gain: .25 + Math.min(.65, Math.abs(B.throttle || 0) * .6), rate: .7 + Math.min(.9, Math.abs(B.throttle || 0) * .6 + Math.hypot(...(B.v || [0, 0, 0])) / 40) } : {});
     /* the effect object: fire crackles, electricity hums */
-    const O = G.orb, ofx = P.orbFx, live = !!(O && O.c && ofx && ofx !== GE_ORBFX_OFF && P.onEffect !== false);
+    const O = G.orb, ofx = P.orbFx, live = !!(O && O.c && ofx && ofx !== GE_ORBFX_OFF && P.onEffect !== false && !(GE_ORBFX.find(e => e.name === ofx) || {}).ownSound); /* ownSound: the effect plays its own */
     const fire = live && /fire|flame|lava|ember|torch|burn|inferno|magma/i.test(ofx), zap = live && !fire && /plasma|lightning|electric|arc|spark|tesla|energy/i.test(ofx), sz = O && O.s || 1;
     this.keep('fx_fire', fire, 'crackle', fire ? { at: O.c, r: Math.min(220, sz * 6 + 40), gain: .8, noOcc: true } : {});
     this.keep('fx_zap', zap, 'hum', zap ? { at: O.c, r: Math.min(180, sz * 5 + 30), gain: .5, noOcc: true, rate: .95 + .05 * Math.sin(this.R.core.time || 0) } : {});

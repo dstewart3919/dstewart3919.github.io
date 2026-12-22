@@ -2,17 +2,17 @@
    The effect object's own table (GE_ORBCTL) gives an effect up to four sliders, handed to its shader as uK. The examples the effects come from have more than
    four controls, and option lists and colours among them. geOrbFxD(entry, controls, hooks) registers an effect as geOrbFx() does (effects/fx/_reg.js) and gives it:
    controls   in the example's order, each one of
-          key:[default,min,max,step,'label']          a slider            -> shader: uniform float u_<key>
-          key:{v:'A',options:['A','B'],label:'..'}    an option list      -> shader: uniform float u_<key> (the option's index)
-          key:{color:'#rrggbb',label:'..'}            a colour            -> shader: uniform vec3  u_<key> (linear)
-        The uniform declarations are written in front of the entry's glsl here, so the effect's file only uses them. Each control is a setting of the
-        "Effect object" group, shown only while its effect is the one on the object (the same `when` the four-slider table uses).
+      key:[default,min,max,step,'label']          a slider            -> shader: uniform float u_<key>
+      key:{v:'A',options:['A','B'],label:'..'}    an option list      -> shader: uniform float u_<key> (the option's index)
+      key:{color:'#rrggbb',label:'..'}            a colour            -> shader: uniform vec3  u_<key> (linear)
+    The uniform declarations are written in front of the entry's glsl here, so the effect's file only uses them. Each control is a setting of the
+    "Effect object" group, shown only while its effect is the one on the object (the same `when` the four-slider table uses).
    entry.ownLight   the effect gives its own lights (S.lights below), so the light manager's general lamp for fiery effects is not added as well
    hooks      frame(S,dt,V,P,push)  once a frame while the effect is shown (dt in effect seconds, V = the controls' values by key, push = add a glowing strip
-                    segment [a,b,half width,colour a,colour b,intensity,flare] in the object's own space). S is the effect's own state (kept while
-                    it is shown; S.yaw is the object's turn about up). It may set S.lights = [{p,c,r,...}] (light manager form, p in the object's own space, r in object radii): the
-                    lights are handed to the light manager each frame and taken away when the effect is not shown.
-        uni(S,V,P)            more uniforms for the shader (an object), each frame
+          segment [a,b,half width,colour a,colour b,intensity,flare] in the object's own space). S is the effect's own state (kept while
+          it is shown; S.yaw is the object's turn about up). It may set S.lights = [{p,c,r,...}] (light manager form, p in the object's own space, r in object radii): the
+          lights are handed to the light manager each frame and taken away when the effect is not shown.
+    uni(S,V,P)            more uniforms for the shader (an object), each frame
    It uses only what the system offers: the entry's `strips` (the per-frame call) and `uni` (the uniforms), so effects/orbfx_system.js is not touched.
    Guards: a control key already taken by another effect's setting is reported in the console and left alone; this file can be loaded beside other agents'
    _ctl_ files (its names end in FXD / fxd). */
@@ -84,20 +84,6 @@ function geOrbFxD(entry, controls, hooks) {
 Predator.step('effects', 'effect object: lights of the effects that have their own (fx/_ctl_fxd.js)', function (dt, t, P) {
   if (typeof LightMgr === 'undefined')
     return;
-  /* an effect with its own lights (entry.ownLight) does not also get the light manager's general "fiery effect" lamp. Done here, around put(), until
-     lighting/pe_lights.js asks the entry itself (the one-line hook: skip its 'effects' lamp when the entry has ownLight). */
-  if (!LightMgr.__fxdPut) {
-    const p0 = LightMgr.put;
-    LightMgr.__fxdPut = p0;
-    LightMgr.put = function (owner, list) {
-      if (owner === 'effects' && list && list.length) {
-        const X = GE_FXD.by[(LightMgr.P || {}).orbFx];
-        if (X && X.entry.ownLight)
-          list = null;
-      }
-      return p0.call(this, owner, list);
-    };
-  }
   const o = this.orb, S = this.orbS, on = !!(o && o.c && S && S.E && GE_FXD.by[S.E.name] && S.E.name === P.orbFx && P.onEffect !== false && P.orbLight !== false && S.lights && S.lights.length);
   if (!on) {
     if (GE_FXD.lightsOn) {

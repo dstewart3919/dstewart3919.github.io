@@ -447,6 +447,42 @@
   "system": "effects"
  },
  {
+  "file": "engine/effects/fx/_glsl_fxc.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/fx/_ctl_fxc.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/fx/tesseract.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/fx/hollow.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/fx/fibonacci_strands.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/fx/mirage_card.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/fx/melt.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/fx/tension.js",
+  "system": "effects"
+ },
+ {
+  "file": "engine/effects/fx/neural_sphere.js",
+  "system": "effects"
+ },
+ {
   "file": "engine/effects/orbfx_system.js",
   "system": "effects"
  },
