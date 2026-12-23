@@ -39,7 +39,7 @@ layout(location = 0) out vec4 o;`)
 class WaterPushSystem extends PESystem {
   static key = 'waterPush';
   static needs = ['wake', 'water', 'terrain', 'frame', 'tiers', 'vegetation', 'events', 'player'];
-  static uses = ['rocks', 'boat', 'spray', 'commands', 'sea', 'waterState', 'log'];
+  static uses = ['rocks', 'boat', 'spray', 'commands', 'sea', 'waterState', 'log', 'memory'];
   constructor() {
     super('water.push', { label: 'Water: anything that touches it pushes it; foam that stays', file: 'water/pe_water_push.js', groups: ['Water'] });
     this.L = [];
@@ -179,7 +179,10 @@ class WaterPushSystem extends PESystem {
     }
     if (!boat && (!this.near || Math.abs(e[1] - this.R.terrain.heightAt(c[0], c[1])) > 170)) {
       if (K.W && (this.idle = (this.idle || 0) + dt) > 4)
-        K.free();
+        if (!this.R.memory || this.R.memory.tight())
+          K.free();
+        else if (K.W.placed)
+          K.clear(); /* kept, flat and unused: the next water would have to make it again */
       this.L.length = 0;
       return;
     }

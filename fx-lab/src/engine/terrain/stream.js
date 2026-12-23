@@ -23,7 +23,7 @@ const GE_STREAM_CENTRE_ONLY = ['water simulation (lakes, rivers, falls, swash; t
 class WorldStreamSystem extends PESystem {
   static key = 'worldStream';
   static needs = ['terrain', 'water', 'player', 'frame'];
-  static uses = ['workers', 'worldCache', 'commands', 'texcomp', 'matMgr', 'rocks', 'vegetation']; /* asked for when they are there */
+  static uses = ['memory', 'workers', 'worldCache', 'commands', 'texcomp', 'matMgr', 'rocks', 'vegetation']; /* asked for when they are there */
   constructor() {
     super('terrain.stream', { label: 'World streaming: terrain chunks load and unload round the player', file: 'terrain/stream.js, terrain/stream_render.js, worldgen/stream_gen.js', groups: ['World streaming'] });
     this.on = false;
@@ -167,6 +167,14 @@ class WorldStreamSystem extends PESystem {
     return 'sc|' + GE_STREAM_GENV + '|' + this.sig + '|' + (Math.max(Math.abs(cx), Math.abs(cz)) <= 1 ? this.eSig : '-') + '|' + cx + ',' + cz;
   }
   /* ---------- each frame ---------- */
+  /* the chunks near enough to be drawn (more are kept ready, see update) */
+  shown() {
+    const r = this.shownR ?? 2, p = this.pc || [0, 0], L = [];
+    for (const c of this.chunks.values())
+      if (Math.max(Math.abs(c.cx - p[0]), Math.abs(c.cz - p[1])) <= r)
+        L.push(c);
+    return L;
+  }
   update(dt, P) {
     const t0 = performance.now();
     this.P = P;
@@ -240,9 +248,11 @@ class WorldStreamSystem extends PESystem {
           want.push([cx, cz, dx * dx + dz * dz]);
       }
     want.sort((a, b) => a[2] - b[2]);
-    /* unload what is well behind */
+    /* unload what is well behind: with memory to spare, chunks stay ready (not drawn) far behind the player, so turning back costs nothing (v199) */
+    this.shownR = ring + 1;
+    const keep = ring + (this.R.memory && !this.R.memory.tight() ? Math.max(1, P.streamKeep ?? 6) : 1);
     for (const [k, c] of this.chunks)
-      if (Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz)) > ring + 1 || !this.inGrid(c.cx, c.cz)) {
+      if (Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz)) > keep || !this.inGrid(c.cx, c.cz)) {
         this.free(c);
         this.chunks.delete(k);
         this.st.unloads++;
@@ -526,7 +536,7 @@ class WorldStreamSystem extends PESystem {
   }
 }
 GameEngine.schema['World streaming'] = { worldGrid: { v: GE_STREAM_GRIDS[0], options: GE_STREAM_GRIDS, label: 'World size: one map, or a grid of chunks (each the size of the map) streamed round the player' },
-  streamRing: [1, 1, 3, 1, 'Chunks loaded round the player (1 = the 3 x 3 round it)'], streamMaxR: [16, 2, 40, 1, 'Endless: how many chunks out it may go (precision: keep within about 16 km)'],
+  streamKeep: [6, 1, 12, 1, 'Chunks kept ready this many rings behind the player while memory allows'], streamRing: [1, 1, 3, 1, 'Chunks loaded round the player (1 = the 3 x 3 round it)'], streamMaxR: [16, 2, 40, 1, 'Endless: how many chunks out it may go (precision: keep within about 16 km)'],
   streamLod: [1, .25, 4, .05, 'Chunk ground detail distance (\u00d7)'], streamBlend: [90, 0, 400, 5, 'Ground colour eased from the centre map\'s border over (m)'], streamBlendIn: [24, 0, 64, 1, '... taking the colour this many cells inside the map\'s border'], streamPlants: [1, 0, 3, .05, 'Trees and bushes on the chunks (\u00d7)'], streamPlantFar: [1400, 200, 4000, 50, 'Trees on the chunks: drawn out to (m)'],
   streamRocks: [1, 0, 3, .05, 'Rocks on the chunks (\u00d7)'], streamWorker: { v: true, label: 'Build chunks on worker threads' }, streamCacheN: [40, 4, 200, 1, 'Chunks kept in the world cache (about 0.3 MB each)'], streamBudget: [3, .5, 12, .5, 'Main-thread budget when the workers are busy (ms a frame)'],
   _note: 'Single map keeps the world exactly as before. With a grid the centre chunk is the map; the chunks round it are generated from the seed (seamless, eased into the map\'s border), loaded round the player and unloaded behind. Report line: world streaming.' };

@@ -167,12 +167,12 @@ Object.assign(WorldStreamSystem.prototype, {
     if (!this.on || !X.geoOn || !X.fin || !this.chunks.size)
       return;
     const P = X.P, U = X.U, eye = X.eye, pl = FXR.planes(X.VP), R = X.Rp || 0, base = Math.max(1, X.stride || 1), k = P.streamLod ?? 1, list = [];
-    for (const c of this.chunks.values()) {
+    for (const c of this.shown()) {
       if (!c.tex)
         continue;
       c.stride = this.lod(c, eye, base, k);
     }
-    for (const c of this.chunks.values()) {
+    for (const c of this.shown()) {
       if (!c.tex)
         continue;
       c.ns = [this.nbr(c, -1, 0, base), this.nbr(c, 1, 0, base), this.nbr(c, 0, -1, base), this.nbr(c, 0, 1, base)];
@@ -205,7 +205,7 @@ Object.assign(WorldStreamSystem.prototype, {
     if (!this.on || !this.chunks.size || !U || !U.uVP)
       return;
     const eye = Predator.R.frame.eye || [0, 0, 0], far = P.shadowFar ?? 520, pl = FXR.planes(U.uVP), list = [];
-    for (const c of this.chunks.values()) {
+    for (const c of this.shown()) {
       if (!c.tex)
         continue;
       const dx = Math.max(c.x0 - eye[0], 0, eye[0] - c.x1), dz = Math.max(c.z0 - eye[2], 0, eye[2] - c.z1);
@@ -308,7 +308,7 @@ Object.assign(WorldStreamSystem.prototype, {
       return;
     const by = {}, sinkK = P.rockSink ?? .25, coll = typeof ObjFlags === 'undefined' || ObjFlags.forced('rocks', 'collide', P) !== false;
     let made = 0;
-    for (const c of this.chunks.values()) {
+    for (const c of this.shown()) {
       const fresh = c.rocks && c.rockV === V && c.rockSig === this.sig + '|' + sinkK + '|' + coll;
       if (!fresh && made++) {
         this.dirtySet = true;
@@ -454,7 +454,7 @@ Object.assign(WorldStreamSystem.prototype, {
     const pick = [[], [], []], cnt = new Int32Array(nv * 3);
     let made = 0;
     this.plantsMore = false;
-    for (const c of this.chunks.values()) {
+    for (const c of this.shown()) {
       if (!c.T || !c.T.length)
         continue;
       const dx = Math.max(c.x0 - eye[0], 0, eye[0] - c.x1), dz = Math.max(c.z0 - eye[2], 0, eye[2] - c.z1);

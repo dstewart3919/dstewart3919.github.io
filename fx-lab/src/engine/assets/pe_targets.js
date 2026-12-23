@@ -14,7 +14,7 @@
 class RenderTargetManager extends PESystem {
   static key = 'targets';
   static needs = [];
-  static uses = ['textures', 'commands']; /* asked for when they are there */
+  static uses = ['textures', 'commands', 'memory']; /* asked for when they are there */
   constructor() {
     super('assets.targets', { label: 'Render-target manager: every fbo counted, a pool reused across passes by size and format', file: 'assets/pe_targets.js', groups: ['Resources'] });
     this.pool = true;
@@ -173,8 +173,9 @@ class RenderTargetManager extends PESystem {
   }
   step(dt, P) {
     const on = P.rtPool !== false;
-    this.idle = P.rtIdle ?? 10;
-    this.capMB = P.rtPoolMB ?? 96;
+    const spare = this.R.memory && !this.R.memory.tight(); /* v199: with memory to spare a target is never deleted for lying idle: making it again costs a stall */
+    this.idle = spare ? 1e9 : P.rtIdle ?? 10;
+    this.capMB = spare ? Math.max(P.rtPoolMB ?? 96, 256) : P.rtPoolMB ?? 96;
     if (!on && this.pool) {
       this.pool = false;
       this.trim(true);
@@ -198,4 +199,4 @@ class RenderTargetManager extends PESystem {
   }
 }
 GameEngine.schema.Resources = Object.assign(GameEngine.schema.Resources || {}, { rtPool: { v: true, label: 'Render-target pool: targets given back are reused by the next pass that asks for the same size and format (off: made and deleted each time, as before)' },
-  rtIdle: [10, 1, 120, 1, 'Render-target pool: delete a held target after (s)'], rtPoolMB: [96, 0, 1024, 8, 'Render-target pool: most memory held (MB)'] });
+  rtIdle: [10, 1, 120, 1, 'Render-target pool: when memory runs low, delete a held target after (s)'], rtPoolMB: [96, 0, 1024, 8, 'Render-target pool: most memory held when it runs low (MB)'] });

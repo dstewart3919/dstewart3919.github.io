@@ -1,10 +1,10 @@
 /* =====================================================================
    Predator Engine · water system · the look of still and running water, and a finer mesh near the camera (water/pe_water_near.js): class WaterNear (WaterNear). v197.  @after engine/water/pe_water_push.js
    field      hands every shader the shared wave field's settings (water/water_field_shared.js): caustics that are strong near the eye and cost nothing far off,
-        ripples on lakes and rivers from the same waves as the sea (masked by depth, wind and flow), rain rings.
+    ripples on lakes and rivers from the same waves as the sea (masked by depth, wind and flow), rain rings.
    near mesh  the lakes', rivers' and old sea's mesh has the height map's 3.5 m cells: too coarse for a ring from a stone. Within nearSize metres of the camera a
-        grid of 0.3 to 0.6 m cells is drawn instead. It lies on exactly the same triangles, so there is no crack, and adds what the push map
-        (water/pe_water_push.js) and the short waves do; at its rim that fades to nothing. The FFT ocean has its own detail levels and does not use it.
+    grid of 0.3 to 0.6 m cells is drawn instead. It lies on exactly the same triangles, so there is no crack, and adds what the push map
+    (water/pe_water_push.js) and the short waves do; at its rim that fades to nothing. The FFT ocean has its own detail levels and does not use it.
    Settings (Water): waterField, causNear, causFar, waterNear, rainRings, riverStyle. Uses no texture of its own.
    ===================================================================== */
 const GE_WVS_NEAR = () => `#version 300 es
@@ -48,12 +48,15 @@ class WaterNearSystem extends PESystem {
     const ice = this.R.waterState ? this.R.waterState.inland() : 0; /* no waves above, so the light under the ice hardly moves */
     const on = P.waterField !== false, S = this.R.sea ? this.R.sea.rippleVar() : 0, wet = P.rainRings === false ? 0 : { Rain: .8, Storm: 1, Hail: .55 }[P.weather] || 0;
     /* the ripples' height: the field's own slopes brought to the same steepness whatever the sea is doing */
-    return { uCN: [on ? 1 : 0, (P.causNear ?? 3) * (1 - .8 * ice), 70, P.causFar ?? 150], uCNd: on ? (P.causDeep ?? 1.4) * (1 - .8 * ice) : 0, uW2: [on ? 1 : 0, wet, P.riverStyle === GE_RIVER_STYLES[1] ? 1 : 0, S ? .075 / Math.max(Math.sqrt(S), .004) : 0], uWNr: this.u };
+    return { uCN: [on ? 1 : 0, (P.causNear ?? 2.1) * (1 - .8 * ice), 70, P.causFar ?? 150], uCNd: on ? (P.causDeep ?? 1) * (1 - .8 * ice) : 0, uW2: [on ? 1 : 0, wet, P.riverStyle === GE_RIVER_STYLES[1] ? 1 : 0, S ? .075 / Math.max(Math.sqrt(S), .004) : 0], uWNr: this.u };
   }
   /* before the water is drawn: where the patch is this frame (the big mesh leaves it out) */
   place(P, X) {
     const e = X.eye, T = this.R.terrain, U = this.u, W = this.R.water;
     U[2] = 0;
+    const wp = this.R.core.programs.water, st = this.R.waterState ? this.R.waterState.prog() : null;
+    if (!wp || !geReady(this.prog(wp)) || (st && !geReady(this.prog(st))))
+      return false; /* the wide mesh covers it until then */
     if (P.waterNear === false || !X.geoOn || (X.PN && X.alt > 400))
       return false;
     const q = GE_TIERS.indexOf(this.R.tiers.now), M = this.M = q <= 1 ? 96 : q === 2 ? 128 : 192, half = (P.nearSize ?? 44) * .5, hl = Math.hypot(X.cam.f[0], X.cam.f[2]) || 1;
@@ -82,18 +85,33 @@ class WaterNearSystem extends PESystem {
     U[2] = half;
     return true;
   }
+  /* the patch's own copy of a water shader, built in the background the first time it is asked for */
+  prog(P0) {
+    let p = this.progs.get(P0);
+    if (!p)
+      this.progs.set(P0, p = geProgramLater(P0._src[0], GE_WVS_NEAR(), 'water near'));
+    return p;
+  }
+  /* no water near the camera yet: as soon as the shader is ready it is drawn once, one pixel, so the card has it finished before anyone comes to the water */
+  first(P0, uni, bind) {
+    const p = this.prog(P0);
+    if (p.drawnOnce || !geReady(p))
+      return;
+    p.drawnOnce = true;
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(0, 0, 1, 1);
+    geUse(p, { ...uni, uWNr: [0, 0, .01, 1], uWCells: 2 });
+    bind(p);
+    gl.bindVertexArray(emptyVAO);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 6, 2);
+    gl.disable(gl.SCISSOR_TEST);
+  }
   /* the patch with the same shading program (P0) and uniforms the big mesh was just drawn with */
   draw(P0, uni, bind) {
     this.drawn = 0;
     if (!this.u[2])
-      return;
-    let p = this.progs.get(P0);
-    if (!p) {
-      p = geProgram(P0._src[0], GE_WVS_NEAR());
-      p._tag = 'water near';
-      this.progs.set(P0, p);
-    }
-    const U = this.u;
+      return this.first(P0, uni, bind);
+    const U = this.u, p = this.prog(P0);
     geUse(p, { ...uni, uWNr: [U[0], U[1], U[2], 1], uWCells: this.M });
     bind(p);
     gl.bindVertexArray(emptyVAO);
@@ -107,7 +125,7 @@ class WaterNearSystem extends PESystem {
 const GE_RIVER_STYLES = ['Natural', 'Stylized (cell foam)'];
 Predator.auto(WaterNearSystem, 'WaterNear');
 Object.assign(GameEngine.schema.Water, { waterField: { v: true, label: 'One wave field for all water: ripples and caustics of lakes, rivers and sea from the same waves (off = each its own noise, as before)' },
-  causNear: { v: 3, min: 0, max: 8, step: .05, label: 'Caustics close up: how strong', when: P => P.waterField !== false }, causDeep: { v: 1.4, min: 0, max: 5, step: .1, label: 'Caustics on deep floors: how strong', when: P => P.waterField !== false }, causFar: { v: 150, min: 20, max: 400, step: 5, label: 'Caustics end at (m)', when: P => P.waterField !== false },
+  causNear: { v: 2.1, min: 0, max: 8, step: .05, label: 'Caustics close up: how strong', when: P => P.waterField !== false }, causDeep: { v: 1, min: 0, max: 5, step: .1, label: 'Caustics on deep floors: how strong', when: P => P.waterField !== false }, causFar: { v: 150, min: 20, max: 400, step: 5, label: 'Caustics end at (m)', when: P => P.waterField !== false },
   waterNear: { v: true, label: 'Finer water mesh near the camera (rings and wakes in lakes and rivers)' }, nearSize: { v: 44, min: 20, max: 90, step: 2, label: 'Finer water mesh: size (m)', when: P => P.waterNear !== false },
   rainRings: { v: true, label: 'Rain makes rings on the water' }, riverStyle: { v: GE_RIVER_STYLES[0], options: GE_RIVER_STYLES, label: 'Rivers and falls look' } });
 /* the FFT ocean's own shader: its waves lie down where it is frozen, and it stops where the ice starts */

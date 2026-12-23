@@ -107,6 +107,25 @@ function geVariant(P, K) {
     }
   }
 }
+/* a program that need not be there at once: built in the background, never in the middle of a frame. Draw with it only when geReady(P) says so (it asks for what is missing). */
+function geProgramLater(fs, vs, tag) {
+  const P = { p: null, u: {}, _src: [geODWrap(fs), vs === undefined ? VS : vs], cache: {}, vf: undefined, _tag: tag, later: true }, W = Predator.R && Predator.R.prewarm;
+  if (W)
+    W.progs.push(P);
+  return P;
+}
+function geReady(P) {
+  if (!P.later)
+    return true;
+  const K = geVFKey(P) + (geHalfOn(P) ? '|HALF' : ''), W = Predator.R && Predator.R.prewarm;
+  if (P.cache[K] || (P.vf !== undefined && W && W.stands(P.vf, K)))
+    return true;
+  if (!W || !W.want(P, K)) { /* no way to build it aside, or it failed there: here and now, with what can be spared left out */
+    P.cache[K] = geVariant(P, K);
+    return !!P.cache[K];
+  }
+  return false;
+}
 function geTexCount(p) {
   let n = 0;
   for (let i = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) - 1; i >= 0; i--) {
@@ -123,12 +142,14 @@ function geUse(P, uni) {
     const K = geVFKey(P) + (geHalfOn(P) ? '|HALF' : '');
     if (P.vf !== K) {
       let v = P.cache[K];
-      if (!v) {
-        v = P.cache[K] = geVariant(P, K);
+      const W = Predator.R && Predator.R.prewarm; /* v199: no copy is built in the middle of a frame if the one in use can stand in for it (renderer/pe_prewarm.js) */
+      if (!(W && W.hold(P, K, v))) {
+        if (!v)
+          v = P.cache[K] = geVariant(P, K);
+        P.p = v.p;
+        P.u = v.u;
+        P.vf = K;
       }
-      P.p = v.p;
-      P.u = v.u;
-      P.vf = K;
     }
   }
   gl.useProgram(P.p);

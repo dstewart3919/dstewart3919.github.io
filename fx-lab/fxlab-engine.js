@@ -514,6 +514,25 @@ function geVariant(P, K) {
     }
   }
 }
+/* a program that need not be there at once: built in the background, never in the middle of a frame. Draw with it only when geReady(P) says so (it asks for what is missing). */
+function geProgramLater(fs, vs, tag) {
+  const P = { p: null, u: {}, _src: [geODWrap(fs), vs === undefined ? VS : vs], cache: {}, vf: undefined, _tag: tag, later: true }, W = Predator.R && Predator.R.prewarm;
+  if (W)
+    W.progs.push(P);
+  return P;
+}
+function geReady(P) {
+  if (!P.later)
+    return true;
+  const K = geVFKey(P) + (geHalfOn(P) ? '|HALF' : ''), W = Predator.R && Predator.R.prewarm;
+  if (P.cache[K] || (P.vf !== undefined && W && W.stands(P.vf, K)))
+    return true;
+  if (!W || !W.want(P, K)) { /* no way to build it aside, or it failed there: here and now, with what can be spared left out */
+    P.cache[K] = geVariant(P, K);
+    return !!P.cache[K];
+  }
+  return false;
+}
 function geTexCount(p) {
   let n = 0;
   for (let i = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) - 1; i >= 0; i--) {
@@ -530,12 +549,14 @@ function geUse(P, uni) {
     const K = geVFKey(P) + (geHalfOn(P) ? '|HALF' : '');
     if (P.vf !== K) {
       let v = P.cache[K];
-      if (!v) {
-        v = P.cache[K] = geVariant(P, K);
+      const W = Predator.R && Predator.R.prewarm; /* v199: no copy is built in the middle of a frame if the one in use can stand in for it (renderer/pe_prewarm.js) */
+      if (!(W && W.hold(P, K, v))) {
+        if (!v)
+          v = P.cache[K] = geVariant(P, K);
+        P.p = v.p;
+        P.u = v.u;
+        P.vf = K;
       }
-      P.p = v.p;
-      P.u = v.u;
-      P.vf = K;
     }
   }
   gl.useProgram(P.p);
@@ -10568,7 +10589,7 @@ Predator.part('water', { fields: ["plOK"], methods: {
           gl.bindVertexArray(emptyVAO);
           if (P.onWater !== false)
             this.R.player.gridDraw(this.R.vegetation.wStride, visM, true);
-          if (P.onWater !== false && near)
+          if (P.onWater !== false && WN && P.waterNear !== false)
             WN.draw(wp, uni, sky);
           if (P.onWater !== false && ST)
             ST.draw(P, uni, () => this.R.player.gridDraw(this.R.vegetation.wStride, visM, true), near, sky); /* ice, lava (pe_water_state.js) */
@@ -21442,7 +21463,7 @@ const GE_STREAM_CENTRE_ONLY = ['water simulation (lakes, rivers, falls, swash; t
 class WorldStreamSystem extends PESystem {
   static key = 'worldStream';
   static needs = ['terrain', 'water', 'player', 'frame'];
-  static uses = ['workers', 'worldCache', 'commands', 'texcomp', 'matMgr', 'rocks', 'vegetation']; /* asked for when they are there */
+  static uses = ['memory', 'workers', 'worldCache', 'commands', 'texcomp', 'matMgr', 'rocks', 'vegetation']; /* asked for when they are there */
   constructor() {
     super('terrain.stream', { label: 'World streaming: terrain chunks load and unload round the player', file: 'terrain/stream.js, terrain/stream_render.js, worldgen/stream_gen.js', groups: ['World streaming'] });
     this.on = false;
@@ -21586,6 +21607,14 @@ class WorldStreamSystem extends PESystem {
     return 'sc|' + GE_STREAM_GENV + '|' + this.sig + '|' + (Math.max(Math.abs(cx), Math.abs(cz)) <= 1 ? this.eSig : '-') + '|' + cx + ',' + cz;
   }
   /* ---------- each frame ---------- */
+  /* the chunks near enough to be drawn (more are kept ready, see update) */
+  shown() {
+    const r = this.shownR ?? 2, p = this.pc || [0, 0], L = [];
+    for (const c of this.chunks.values())
+      if (Math.max(Math.abs(c.cx - p[0]), Math.abs(c.cz - p[1])) <= r)
+        L.push(c);
+    return L;
+  }
   update(dt, P) {
     const t0 = performance.now();
     this.P = P;
@@ -21659,9 +21688,11 @@ class WorldStreamSystem extends PESystem {
           want.push([cx, cz, dx * dx + dz * dz]);
       }
     want.sort((a, b) => a[2] - b[2]);
-    /* unload what is well behind */
+    /* unload what is well behind: with memory to spare, chunks stay ready (not drawn) far behind the player, so turning back costs nothing (v199) */
+    this.shownR = ring + 1;
+    const keep = ring + (this.R.memory && !this.R.memory.tight() ? Math.max(1, P.streamKeep ?? 6) : 1);
     for (const [k, c] of this.chunks)
-      if (Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz)) > ring + 1 || !this.inGrid(c.cx, c.cz)) {
+      if (Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz)) > keep || !this.inGrid(c.cx, c.cz)) {
         this.free(c);
         this.chunks.delete(k);
         this.st.unloads++;
@@ -21945,7 +21976,7 @@ class WorldStreamSystem extends PESystem {
   }
 }
 GameEngine.schema['World streaming'] = { worldGrid: { v: GE_STREAM_GRIDS[0], options: GE_STREAM_GRIDS, label: 'World size: one map, or a grid of chunks (each the size of the map) streamed round the player' },
-  streamRing: [1, 1, 3, 1, 'Chunks loaded round the player (1 = the 3 x 3 round it)'], streamMaxR: [16, 2, 40, 1, 'Endless: how many chunks out it may go (precision: keep within about 16 km)'],
+  streamKeep: [6, 1, 12, 1, 'Chunks kept ready this many rings behind the player while memory allows'], streamRing: [1, 1, 3, 1, 'Chunks loaded round the player (1 = the 3 x 3 round it)'], streamMaxR: [16, 2, 40, 1, 'Endless: how many chunks out it may go (precision: keep within about 16 km)'],
   streamLod: [1, .25, 4, .05, 'Chunk ground detail distance (\u00d7)'], streamBlend: [90, 0, 400, 5, 'Ground colour eased from the centre map\'s border over (m)'], streamBlendIn: [24, 0, 64, 1, '... taking the colour this many cells inside the map\'s border'], streamPlants: [1, 0, 3, .05, 'Trees and bushes on the chunks (\u00d7)'], streamPlantFar: [1400, 200, 4000, 50, 'Trees on the chunks: drawn out to (m)'],
   streamRocks: [1, 0, 3, .05, 'Rocks on the chunks (\u00d7)'], streamWorker: { v: true, label: 'Build chunks on worker threads' }, streamCacheN: [40, 4, 200, 1, 'Chunks kept in the world cache (about 0.3 MB each)'], streamBudget: [3, .5, 12, .5, 'Main-thread budget when the workers are busy (ms a frame)'],
   _note: 'Single map keeps the world exactly as before. With a grid the centre chunk is the map; the chunks round it are generated from the seed (seamless, eased into the map\'s border), loaded round the player and unloaded behind. Report line: world streaming.' };
@@ -22270,12 +22301,12 @@ Object.assign(WorldStreamSystem.prototype, {
     if (!this.on || !X.geoOn || !X.fin || !this.chunks.size)
       return;
     const P = X.P, U = X.U, eye = X.eye, pl = FXR.planes(X.VP), R = X.Rp || 0, base = Math.max(1, X.stride || 1), k = P.streamLod ?? 1, list = [];
-    for (const c of this.chunks.values()) {
+    for (const c of this.shown()) {
       if (!c.tex)
         continue;
       c.stride = this.lod(c, eye, base, k);
     }
-    for (const c of this.chunks.values()) {
+    for (const c of this.shown()) {
       if (!c.tex)
         continue;
       c.ns = [this.nbr(c, -1, 0, base), this.nbr(c, 1, 0, base), this.nbr(c, 0, -1, base), this.nbr(c, 0, 1, base)];
@@ -22308,7 +22339,7 @@ Object.assign(WorldStreamSystem.prototype, {
     if (!this.on || !this.chunks.size || !U || !U.uVP)
       return;
     const eye = Predator.R.frame.eye || [0, 0, 0], far = P.shadowFar ?? 520, pl = FXR.planes(U.uVP), list = [];
-    for (const c of this.chunks.values()) {
+    for (const c of this.shown()) {
       if (!c.tex)
         continue;
       const dx = Math.max(c.x0 - eye[0], 0, eye[0] - c.x1), dz = Math.max(c.z0 - eye[2], 0, eye[2] - c.z1);
@@ -22411,7 +22442,7 @@ Object.assign(WorldStreamSystem.prototype, {
       return;
     const by = {}, sinkK = P.rockSink ?? .25, coll = typeof ObjFlags === 'undefined' || ObjFlags.forced('rocks', 'collide', P) !== false;
     let made = 0;
-    for (const c of this.chunks.values()) {
+    for (const c of this.shown()) {
       const fresh = c.rocks && c.rockV === V && c.rockSig === this.sig + '|' + sinkK + '|' + coll;
       if (!fresh && made++) {
         this.dirtySet = true;
@@ -22557,7 +22588,7 @@ Object.assign(WorldStreamSystem.prototype, {
     const pick = [[], [], []], cnt = new Int32Array(nv * 3);
     let made = 0;
     this.plantsMore = false;
-    for (const c of this.chunks.values()) {
+    for (const c of this.shown()) {
       if (!c.T || !c.T.length)
         continue;
       const dx = Math.max(c.x0 - eye[0], 0, eye[0] - c.x1), dz = Math.max(c.z0 - eye[2], 0, eye[2] - c.z1);
@@ -37832,7 +37863,7 @@ const SEAW_QUAL = { 'Extra Low': { N: 160, dx: .85, P: 5, hz: 30 }, 'Low': { N: 
 class SeaWake extends PESystem {
   static key = 'wake';
   static needs = ['boat', 'sea', 'tiers'];
-  static uses = ['waterPush'];
+  static uses = ['waterPush', 'memory'];
   constructor() {
     super('water.wake', { label: 'Water: boat wake', file: 'sea_wake.js', groups: ['Ocean'], isOn: P => !!(P.boat || P.camMode === GE_CAM[5]) });
     this.W = null;
@@ -37954,7 +37985,10 @@ class SeaWake extends PESystem {
     const B = this.R.boat;
     if (!(B.on && B.ready)) {
       if (this.W)
-        this.free();
+        if (!this.R.memory || this.R.memory.tight())
+          this.free();
+        else if (this.W.placed)
+          this.clear(); /* kept for the next trip */
       return;
     }
     const Q = SEAW_QUAL[this.R.tiers.now] || SEAW_QUAL.Medium;
@@ -38065,7 +38099,7 @@ layout(location = 0) out vec4 o;`)
 class WaterPushSystem extends PESystem {
   static key = 'waterPush';
   static needs = ['wake', 'water', 'terrain', 'frame', 'tiers', 'vegetation', 'events', 'player'];
-  static uses = ['rocks', 'boat', 'spray', 'commands', 'sea', 'waterState', 'log'];
+  static uses = ['rocks', 'boat', 'spray', 'commands', 'sea', 'waterState', 'log', 'memory'];
   constructor() {
     super('water.push', { label: 'Water: anything that touches it pushes it; foam that stays', file: 'water/pe_water_push.js', groups: ['Water'] });
     this.L = [];
@@ -38205,7 +38239,10 @@ class WaterPushSystem extends PESystem {
     }
     if (!boat && (!this.near || Math.abs(e[1] - this.R.terrain.heightAt(c[0], c[1])) > 170)) {
       if (K.W && (this.idle = (this.idle || 0) + dt) > 4)
-        K.free();
+        if (!this.R.memory || this.R.memory.tight())
+          K.free();
+        else if (K.W.placed)
+          K.clear(); /* kept, flat and unused: the next water would have to make it again */
       this.L.length = 0;
       return;
     }
@@ -40852,7 +40889,7 @@ function geRT(w, h, o) {
 class RenderTargetManager extends PESystem {
   static key = 'targets';
   static needs = [];
-  static uses = ['textures', 'commands']; /* asked for when they are there */
+  static uses = ['textures', 'commands', 'memory']; /* asked for when they are there */
   constructor() {
     super('assets.targets', { label: 'Render-target manager: every fbo counted, a pool reused across passes by size and format', file: 'assets/pe_targets.js', groups: ['Resources'] });
     this.pool = true;
@@ -41011,8 +41048,9 @@ class RenderTargetManager extends PESystem {
   }
   step(dt, P) {
     const on = P.rtPool !== false;
-    this.idle = P.rtIdle ?? 10;
-    this.capMB = P.rtPoolMB ?? 96;
+    const spare = this.R.memory && !this.R.memory.tight(); /* v199: with memory to spare a target is never deleted for lying idle: making it again costs a stall */
+    this.idle = spare ? 1e9 : P.rtIdle ?? 10;
+    this.capMB = spare ? Math.max(P.rtPoolMB ?? 96, 256) : P.rtPoolMB ?? 96;
     if (!on && this.pool) {
       this.pool = false;
       this.trim(true);
@@ -41036,7 +41074,7 @@ class RenderTargetManager extends PESystem {
   }
 }
 GameEngine.schema.Resources = Object.assign(GameEngine.schema.Resources || {}, { rtPool: { v: true, label: 'Render-target pool: targets given back are reused by the next pass that asks for the same size and format (off: made and deleted each time, as before)' },
-  rtIdle: [10, 1, 120, 1, 'Render-target pool: delete a held target after (s)'], rtPoolMB: [96, 0, 1024, 8, 'Render-target pool: most memory held (MB)'] });
+  rtIdle: [10, 1, 120, 1, 'Render-target pool: when memory runs low, delete a held target after (s)'], rtPoolMB: [96, 0, 1024, 8, 'Render-target pool: most memory held when it runs low (MB)'] });
 
 /* =====================================================================
    Predator Engine · renderer · texture size cap, the system (renderer/pe_texcap_sys.js): class TexCapSystem (TexCap). v185.
@@ -47163,9 +47201,13 @@ class SoundWorkletSystem extends PESystem {
    world, the water and the falls are drawn a second time with the other copy, kept to one pixel in the corner (the real drawing goes over it), and the atmosphere, first
    needed high up, is drawn once and not shown (its buffer is made then too). Setting spacePreload. It waits for a moment when the camera stands still. After the flags change, the next copies wait two seconds, so
    they do not come in the middle of the flight.
+   v199, no stop in flight: a flag that changes (a lamp in range, the lamps' baked map, a footprint) used to have every lit program build and first draw a new copy in that
+   one frame: up to 15 at once, a freeze of a second on a phone. Now the copy in use stands in (hold) while the new one is built aside, and at most one new copy a frame is drawn
+   for the first time. Copies likely to be needed are also drawn once ahead, a pixel each, while the camera rests. geProgramLater / geReady (core/core_shaders.js) do the
+   same for a program that is only needed near something (the fine water mesh, ice, taps).
    Copies are keyed with their flags in sorted order (geVFKey), so a copy made here is the one geUse picks later. Setting prewarm; command prewarm.
    ===================================================================== */
-const GE_PREWARM_FLAGS = ['NOCLOUDSH', 'NOLAMP', 'NOSPOT', 'GBUF', 'PRINTS']; /* the first one first: the clouds hand over on the way to space, and every lit program changes then */
+const GE_PREWARM_FLAGS = ['NOCLOUDSH', 'NOLAMP', 'LMAP', 'PRINTS', 'NOSPOT', 'GBUF']; /* the first one first: the clouds hand over on the way to space, and every lit program changes then */
 class ShaderPrewarm extends PESystem {
   static key = 'prewarm';
   static needs = [];
@@ -47181,6 +47223,10 @@ class ShaderPrewarm extends PESystem {
     this.ext = undefined;
     this.vf = null;
     this.wait = 3;
+    this.live = true; /* off with the setting */
+    this.freshN = -1;
+    this.eased = 0;
+    this.warm = 0; /* copies drawn once ahead */
     this.np = 0;
     this.show = 0; /* the rehearsal: 0 not yet, 1 under way, 2 done */
     this.showMs = 0;
@@ -47223,7 +47269,7 @@ class ShaderPrewarm extends PESystem {
   }
   /* one program drawn with its other copy, before the real pass; the rest of the pass is not drawn */
   rehearse(host, k, f, X) {
-    const what = this.todo[0], air = k === 'passAtmosphere';
+    const it = this.todo[0], what = it && it.P ? it.P : it, air = k === 'passAtmosphere';
     if (air !== (what === 'air' || what === 'sky'))
       return;
     const t0 = performance.now(), vf = GE_VF, keep = { atmK: X.atmK, scT: X.scT, g: X.g };
@@ -47243,7 +47289,9 @@ class ShaderPrewarm extends PESystem {
       else {
         const D = {}, use = geUse, md = gl.getExtension('WEBGL_multi_draw'), M = {};
         let live = false;
-        GE_VF = vf.split(',').filter(Boolean).concat('NOCLOUDSH').join(',');
+        GE_VF = it.P ? it.vf : vf.split(',').filter(Boolean).concat('NOCLOUDSH').join(',');
+        if (it.P)
+          it.v.fresh = false;
         gl.enable(gl.SCISSOR_TEST);
         gl.scissor(0, 0, 1, 1);
         geUse = function (P, U) {
@@ -47288,6 +47336,8 @@ class ShaderPrewarm extends PESystem {
     }
     finally {
       GE_VF = vf;
+      if (it.P)
+        drew ? this.warm++ : it.v.fresh = true;
       gl.disable(gl.SCISSOR_TEST);
       Object.assign(X, keep);
       const ms = performance.now() - t0;
@@ -47299,6 +47349,48 @@ class ShaderPrewarm extends PESystem {
       this.todo.shift();
       this.turn = false; /* one a frame */
     }
+  }
+  /* may the copy of `have` be drawn where `want` is asked for? A light more or less, or a detail that comes a few frames late, yes; anything that changes what is written or bound, no */
+  stands(have, want) {
+    if (have === want)
+      return true;
+    const A = have.split(','), B = want.split(',');
+    for (const f of A)
+      if (f && !B.includes(f) && f !== 'NOLAMP' && f !== 'NOSPOT')
+        return false;
+    for (const f of B)
+      if (f && !A.includes(f) && f !== 'NOLAMP' && f !== 'NOSPOT' && f !== 'LMAP' && f !== 'PRINTS')
+        return false;
+    return true;
+  }
+  /* geUse asks: keep the copy in use for now? (v: the wanted one, if it is built) */
+  hold(P, K, v) {
+    if (!this.live || P.vf === undefined || !P.p || !this.stands(P.vf, K))
+      return false;
+    if (!v)
+      return this.want(P, K);
+    if (!v.fresh)
+      return false;
+    if (this.freshN === this.R.core.frameN)
+      return true; /* one first drawing a frame */
+    this.freshN = this.R.core.frameN;
+    v.fresh = false;
+    this.eased++;
+    return false;
+  }
+  /* ask for a copy to be built aside, before the others; false when that has failed */
+  want(P, K) {
+    if (this.live === false || (P._bad && P._bad.has(K)))
+      return false;
+    if (this.fly.some(f => f.P === P && f.K === K))
+      return true;
+    const i = this.q.findIndex(j => j.P === P && j.K === K);
+    if (i !== 0) {
+      if (i > 0)
+        this.q.splice(i, 1);
+      this.q.unshift({ P, K, now: true });
+    }
+    return true;
   }
   /* the flag sets one switch away from now (GBUF only where the deferred layers could come on) */
   near() {
@@ -47314,13 +47406,21 @@ class ShaderPrewarm extends PESystem {
         s.add(f);
       out.push(s);
     }
+    const s = new Set(cur); /* a lamp comes with its baked light, or goes with it */
+    if (s.has('NOLAMP') !== s.has('LMAP')) {
+      for (const f of ['NOLAMP', 'LMAP'])
+        s.has(f) ? s.delete(f) : s.add(f);
+      out.splice(2, 0, s);
+    }
     return out;
   }
   frame(G, P, dt) {
-    if (P.prewarm === false || typeof GE_VF === 'undefined')
+    this.live = P.prewarm !== false && typeof GE_VF !== 'undefined';
+    if (!this.live)
       return;
     if (this.ext === undefined)
       this.ext = gl.getExtension('KHR_parallel_shader_compile') || null;
+    this.pump(true); /* what a frame is waiting for goes on, whatever else is held back */
     if (this.wait > 0) {
       this.wait -= dt;
       return;
@@ -47330,11 +47430,12 @@ class ShaderPrewarm extends PESystem {
       this.wait = 2;
       return;
     }
-    if (this.show === 1 && !this.todo.length)
-      this.show = 2;
+    if (this.show === 1 && !this.todo.length) {
+      this.show = this.after ?? 2;
+      this.after = undefined;
+    }
     this.turn = true;
-    if (this.show === 0 && P.spacePreload !== false && this.vf === GE_VF && !this.q.length && !this.fly.length && this.np === this.progs.length && Predator.lastX && Predator.lastX.PN && Predator.lastX.csR && Predator.lastX.fin)
-{
+    if (this.show === 0 && P.spacePreload !== false && this.vf === GE_VF && !this.q.length && !this.fly.length && this.np === this.progs.length && Predator.lastX && Predator.lastX.PN && Predator.lastX.csR && Predator.lastX.fin) {
       this.show = 1; /* everything is ready: from the next frame on, one a frame */
       this.todo = this.progs.filter(p => p.cache && Object.keys(p.cache).some(K => K.includes('NOCLOUDSH'))).concat('sky', 'air');
       this.first = performance.now();
@@ -47358,18 +47459,42 @@ class ShaderPrewarm extends PESystem {
         }
       }
     }
-    /* finish what the driver has done */
-    for (let i = this.fly.length - 1; i >= 0; i--) {
-      const f = this.fly[i];
-      f.age++;
-      const ready = this.ext ? gl.getProgramParameter(f.p, this.ext.COMPLETION_STATUS_KHR) : f.age > 2;
-      if (!ready)
-        continue;
-      this.fly.splice(i, 1);
-      this.finish(f);
+    this.pump(false);
+    /* stage two: the copies made for this place, drawn once ahead */
+    if (this.show !== 1 && !this.q.length && !this.fly.length && P.warmDraw !== false && Predator.lastX && Predator.lastX.fin) {
+      const L = [];
+      for (const s of this.near())
+        for (const P0 of this.progs) {
+          if (!P0._src || !P0._fl)
+            continue;
+          const K = [...s].filter(f => P0._fl.has(f)).sort().join(','), v = P0.cache[K];
+          if (v && v.fresh && !v.tried && P0.vf !== undefined && !s.has('GBUF')) {
+            v.tried = true;
+            L.push({ P: P0, vf: [...s].join(','), v });
+          }
+        }
+      if (L.length) {
+        this.after = this.show;
+        this.show = 1;
+        this.todo = L;
+        this.first = performance.now();
+      }
     }
-    /* start up to two more */
+  }
+  /* finish what the driver has done, start up to two more */
+  pump(urgent) {
+    if (urgent) /* once a frame */
+      for (let i = this.fly.length - 1; i >= 0; i--) {
+        const f = this.fly[i];
+        f.age++;
+        if (this.ext ? !gl.getProgramParameter(f.p, this.ext.COMPLETION_STATUS_KHR) : f.age <= 2)
+          continue;
+        this.fly.splice(i, 1);
+        this.finish(f);
+      }
     for (let n = 0; n < 2 && this.q.length && this.fly.length < 8; n++) {
+      if (urgent && !this.q[0].now)
+        break;
       const j = this.q.shift();
       if (j.P.cache && j.P.cache[j.K])
         continue;
@@ -47377,14 +47502,14 @@ class ShaderPrewarm extends PESystem {
     }
   }
   begin(j) {
-    const d = j.K.split(',').filter(Boolean).map(f => '#define GE_' + f + '\n').join(''), ins = s => /^#version[^\n]*\n/.test(s) ? s.replace(/^(#version[^\n]*\n)/, '$1' + d) : s;
+    const half = j.K.endsWith('|HALF'), d = j.K.replace('|HALF', '').split(',').filter(Boolean).map(f => '#define GE_' + f + '\n').join(''), ins = s => /^#version[^\n]*\n/.test(s) ? s.replace(/^(#version[^\n]*\n)/, '$1' + d) : s;
     const mk = (t, src) => {
       const s = gl.createShader(t);
       gl.shaderSource(s, ins(src));
       gl.compileShader(s);
       return s;
     };
-    const vs = mk(gl.VERTEX_SHADER, j.P._src[1]), fs = mk(gl.FRAGMENT_SHADER, j.P._src[0]), p = gl.createProgram();
+    const vs = mk(gl.VERTEX_SHADER, j.P._src[1]), fs = mk(gl.FRAGMENT_SHADER, half ? geHalfSrc(j.P._src[0]) : j.P._src[0]), p = gl.createProgram();
     gl.attachShader(p, vs);
     gl.attachShader(p, fs);
     gl.bindAttribLocation(p, 0, 'aPos');
@@ -47393,12 +47518,14 @@ class ShaderPrewarm extends PESystem {
     this.fly.push({ ...j, p, vs, fs, age: 0, t0: performance.now() });
   }
   finish(f) {
-    const ok = gl.getProgramParameter(f.p, gl.LINK_STATUS);
+    const ok = gl.getProgramParameter(f.p, gl.LINK_STATUS) && geTexCount(f.p) <= (gl.texLimit || gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS));
     gl.deleteShader(f.vs);
     gl.deleteShader(f.fs);
     if (!ok || (f.P.cache && f.P.cache[f.K])) {
-      if (!ok)
+      if (!ok) {
         this.failed++;
+        (f.P._bad || (f.P._bad = new Set())).add(f.K); /* geVariant makes one that fits, if it is ever needed */
+      }
       gl.deleteProgram(f.p);
       return;
     }
@@ -47407,14 +47534,14 @@ class ShaderPrewarm extends PESystem {
       const inf = gl.getActiveUniform(f.p, i);
       u[inf.name.replace('[0]', '')] = gl.getUniformLocation(f.p, inf.name);
     }
-    f.P.cache[f.K] = { p: f.p, u };
+    f.P.cache[f.K] = { p: f.p, u, fresh: true };
     this.done++;
   }
   report() {
-    return { programs: this.progs.length, queued: this.q.length, inFlight: this.fly.length, done: this.done, failed: this.failed, parallel: !!this.ext, rehearsed: this.show === 2, rehearsalMs: +this.showMs.toFixed(1), rehearsalWorstFrameMs: +this.showMax.toFixed(1), flags: GE_VF };
+    return { programs: this.progs.length, queued: this.q.length, inFlight: this.fly.length, done: this.done, drawnAhead: this.warm, eased: this.eased, failed: this.failed, parallel: !!this.ext, rehearsed: this.show === 2, rehearsalMs: +this.showMs.toFixed(1), rehearsalWorstFrameMs: +this.showMax.toFixed(1), flags: GE_VF };
   }
 }
-GameEngine.schema.Performance = Object.assign(GameEngine.schema.Performance || {}, { spacePreload: { v: true, label: 'Get the view from space ready after loading, so the first trip up does not stutter' } });
+GameEngine.schema.Performance = Object.assign(GameEngine.schema.Performance || {}, { warmDraw: { v: true, label: 'Draw likely shader copies once ahead while the camera rests, so nothing stops in flight' }, spacePreload: { v: true, label: 'Get the view from space ready after loading, so the first trip up does not stutter' } });
 
 /* =====================================================================
    Predator Engine · renderer · cost finder (renderer/pe_costs.js): class CostFinder (Costs). What each feature costs on THIS device, with no GPU timer.
@@ -50127,7 +50254,9 @@ class FaucetSystem extends PESystem {
       this.B.set([T.speed, T.r, T.T, T.flow], i * 4);
       this.C.set([T.land[1], T.pipe ? 1 : 0, T.seed, T.wet], i * 4);
     });
-    const p = this.p || (this.p = geProgram(GE_FAUCET_FS(), GE_FAUCET_VS));
+    const p = this.p || (this.p = geProgramLater(GE_FAUCET_FS(), GE_FAUCET_VS, 'tap'));
+    if (!geReady(p))
+      return;
     target(X.buf.fin);
     gl.enable(gl.DEPTH_TEST);
     gl.disable(gl.CULL_FACE);
@@ -50162,10 +50291,10 @@ Object.assign(GameEngine.schema.Water, { faucetDemo: { v: false, label: 'A tap p
 /* =====================================================================
    Predator Engine · water system · the look of still and running water, and a finer mesh near the camera (water/pe_water_near.js): class WaterNear (WaterNear). v197.  @after engine/water/pe_water_push.js
    field      hands every shader the shared wave field's settings (water/water_field_shared.js): caustics that are strong near the eye and cost nothing far off,
-        ripples on lakes and rivers from the same waves as the sea (masked by depth, wind and flow), rain rings.
+    ripples on lakes and rivers from the same waves as the sea (masked by depth, wind and flow), rain rings.
    near mesh  the lakes', rivers' and old sea's mesh has the height map's 3.5 m cells: too coarse for a ring from a stone. Within nearSize metres of the camera a
-        grid of 0.3 to 0.6 m cells is drawn instead. It lies on exactly the same triangles, so there is no crack, and adds what the push map
-        (water/pe_water_push.js) and the short waves do; at its rim that fades to nothing. The FFT ocean has its own detail levels and does not use it.
+    grid of 0.3 to 0.6 m cells is drawn instead. It lies on exactly the same triangles, so there is no crack, and adds what the push map
+    (water/pe_water_push.js) and the short waves do; at its rim that fades to nothing. The FFT ocean has its own detail levels and does not use it.
    Settings (Water): waterField, causNear, causFar, waterNear, rainRings, riverStyle. Uses no texture of its own.
    ===================================================================== */
 const GE_WVS_NEAR = () => `#version 300 es
@@ -50209,12 +50338,15 @@ class WaterNearSystem extends PESystem {
     const ice = this.R.waterState ? this.R.waterState.inland() : 0; /* no waves above, so the light under the ice hardly moves */
     const on = P.waterField !== false, S = this.R.sea ? this.R.sea.rippleVar() : 0, wet = P.rainRings === false ? 0 : { Rain: .8, Storm: 1, Hail: .55 }[P.weather] || 0;
     /* the ripples' height: the field's own slopes brought to the same steepness whatever the sea is doing */
-    return { uCN: [on ? 1 : 0, (P.causNear ?? 3) * (1 - .8 * ice), 70, P.causFar ?? 150], uCNd: on ? (P.causDeep ?? 1.4) * (1 - .8 * ice) : 0, uW2: [on ? 1 : 0, wet, P.riverStyle === GE_RIVER_STYLES[1] ? 1 : 0, S ? .075 / Math.max(Math.sqrt(S), .004) : 0], uWNr: this.u };
+    return { uCN: [on ? 1 : 0, (P.causNear ?? 2.1) * (1 - .8 * ice), 70, P.causFar ?? 150], uCNd: on ? (P.causDeep ?? 1) * (1 - .8 * ice) : 0, uW2: [on ? 1 : 0, wet, P.riverStyle === GE_RIVER_STYLES[1] ? 1 : 0, S ? .075 / Math.max(Math.sqrt(S), .004) : 0], uWNr: this.u };
   }
   /* before the water is drawn: where the patch is this frame (the big mesh leaves it out) */
   place(P, X) {
     const e = X.eye, T = this.R.terrain, U = this.u, W = this.R.water;
     U[2] = 0;
+    const wp = this.R.core.programs.water, st = this.R.waterState ? this.R.waterState.prog() : null;
+    if (!wp || !geReady(this.prog(wp)) || (st && !geReady(this.prog(st))))
+      return false; /* the wide mesh covers it until then */
     if (P.waterNear === false || !X.geoOn || (X.PN && X.alt > 400))
       return false;
     const q = GE_TIERS.indexOf(this.R.tiers.now), M = this.M = q <= 1 ? 96 : q === 2 ? 128 : 192, half = (P.nearSize ?? 44) * .5, hl = Math.hypot(X.cam.f[0], X.cam.f[2]) || 1;
@@ -50243,18 +50375,33 @@ class WaterNearSystem extends PESystem {
     U[2] = half;
     return true;
   }
+  /* the patch's own copy of a water shader, built in the background the first time it is asked for */
+  prog(P0) {
+    let p = this.progs.get(P0);
+    if (!p)
+      this.progs.set(P0, p = geProgramLater(P0._src[0], GE_WVS_NEAR(), 'water near'));
+    return p;
+  }
+  /* no water near the camera yet: as soon as the shader is ready it is drawn once, one pixel, so the card has it finished before anyone comes to the water */
+  first(P0, uni, bind) {
+    const p = this.prog(P0);
+    if (p.drawnOnce || !geReady(p))
+      return;
+    p.drawnOnce = true;
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(0, 0, 1, 1);
+    geUse(p, { ...uni, uWNr: [0, 0, .01, 1], uWCells: 2 });
+    bind(p);
+    gl.bindVertexArray(emptyVAO);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 6, 2);
+    gl.disable(gl.SCISSOR_TEST);
+  }
   /* the patch with the same shading program (P0) and uniforms the big mesh was just drawn with */
   draw(P0, uni, bind) {
     this.drawn = 0;
     if (!this.u[2])
-      return;
-    let p = this.progs.get(P0);
-    if (!p) {
-      p = geProgram(P0._src[0], GE_WVS_NEAR());
-      p._tag = 'water near';
-      this.progs.set(P0, p);
-    }
-    const U = this.u;
+      return this.first(P0, uni, bind);
+    const U = this.u, p = this.prog(P0);
     geUse(p, { ...uni, uWNr: [U[0], U[1], U[2], 1], uWCells: this.M });
     bind(p);
     gl.bindVertexArray(emptyVAO);
@@ -50268,7 +50415,7 @@ class WaterNearSystem extends PESystem {
 const GE_RIVER_STYLES = ['Natural', 'Stylized (cell foam)'];
 Predator.auto(WaterNearSystem, 'WaterNear');
 Object.assign(GameEngine.schema.Water, { waterField: { v: true, label: 'One wave field for all water: ripples and caustics of lakes, rivers and sea from the same waves (off = each its own noise, as before)' },
-  causNear: { v: 3, min: 0, max: 8, step: .05, label: 'Caustics close up: how strong', when: P => P.waterField !== false }, causDeep: { v: 1.4, min: 0, max: 5, step: .1, label: 'Caustics on deep floors: how strong', when: P => P.waterField !== false }, causFar: { v: 150, min: 20, max: 400, step: 5, label: 'Caustics end at (m)', when: P => P.waterField !== false },
+  causNear: { v: 2.1, min: 0, max: 8, step: .05, label: 'Caustics close up: how strong', when: P => P.waterField !== false }, causDeep: { v: 1, min: 0, max: 5, step: .1, label: 'Caustics on deep floors: how strong', when: P => P.waterField !== false }, causFar: { v: 150, min: 20, max: 400, step: 5, label: 'Caustics end at (m)', when: P => P.waterField !== false },
   waterNear: { v: true, label: 'Finer water mesh near the camera (rings and wakes in lakes and rivers)' }, nearSize: { v: 44, min: 20, max: 90, step: 2, label: 'Finer water mesh: size (m)', when: P => P.waterNear !== false },
   rainRings: { v: true, label: 'Rain makes rings on the water' }, riverStyle: { v: GE_RIVER_STYLES[0], options: GE_RIVER_STYLES, label: 'Rivers and falls look' } });
 /* the FFT ocean's own shader: its waves lie down where it is frozen, and it stops where the ice starts */
@@ -50286,9 +50433,9 @@ function geOceanFs(src) {
    Predator Engine · water system · ice and lava (water/pe_water_state.js): class WaterStateSystem (WaterState). v197.  @after engine/water/pe_water_near.js
    The same water mesh with another shader: lakes and rivers (and, if asked, the sea) freeze over or turn to lava.
    Ice     clear to milky by depth, cracks at three depths inside it, frost and blown snow, a broken white rim along the banks. What lands on it (stones, shots, rocks) cracks
-     it: the push map (water/pe_water_push.js) keeps the damage, plates loosen round a hard hit and dark water shows between them. The player and balls stand on it.
+   it: the push map (water/pe_water_push.js) keeps the damage, plates loosen round a hard hit and dark water shows between them. The player and balls stand on it.
    Lava    the skin of the volcano demo (repo volcano-lavaflow-ocean, src/volcano/lava_draw.js): plates and ropes carried by the flow, glow by temperature, brighter in the
-     cracks; crusted at the banks, torn open where something lands. Its light goes to the emissive layer. Waterfalls turn with it: frozen, or molten.
+   cracks; crusted at the banks, torn open where something lands. Its light goes to the emissive layer. Waterfalls turn with it: frozen, or molten.
    WaterState.mode(P) -> 0 water, 1 ice, 2 lava · WaterState.solidAt(x,z) the height to stand on, or -1e9 · WaterState.report()
    Settings (Water): waterState, waterStateSea, iceClear, iceSnow, lavaGlow. Command: state water|ice|lava.
    Budget: two 512 x 512 tiling textures made once, when first used; nothing while the water is water. With the sea included the mesh is drawn once, else twice.
@@ -50380,6 +50527,7 @@ class WaterStateSystem extends PESystem {
     this.p = {};
     this.T = null;
     this.m = 0;
+    this.next = 0;
     this.sea = 0;
     this.flowT = 0;
     this.F = { inland: 0, coast: 0, reach: 1 };
@@ -50400,6 +50548,13 @@ class WaterStateSystem extends PESystem {
   mode(P) {
     return Math.max(0, GE_WSTATES.indexOf(P.waterState));
   }
+  /* the shader of the state the water is in, or on its way to; built in the background */
+  prog() {
+    const k = this.m || this.next;
+    if (!k)
+      return null;
+    return this.p[k] || (this.p[k] = geProgramLater(k === 1 ? GE_ICE_FS() : GE_WLAVA_FS(), GE_WVS, 'water ' + GE_WSTATES[k].toLowerCase()));
+  }
   /* how far lakes, rivers and falls are frozen, 0..1 */
   inland() {
     return this.m === 1 ? this.F.inland : 0;
@@ -50411,14 +50566,19 @@ class WaterStateSystem extends PESystem {
   /* is the open sea the water mesh's this frame (all of it frozen, or lava)? Then the ocean surface steps aside */
   whole(P) {
     const k = this.mode(P);
-    return k ? !!P.waterStateSea : this.F.reach > 500 && this.F.coast > 0;
+    return k ? !!P.waterStateSea && this.m > 0 : this.F.reach > 500 && this.F.coast > 0;
   }
   uniforms(P) {
     const k = this.mode(P), N = this.R.winter;
     /* frozen by hand, or by winter (worldgen/pe_winter.js) */
     this.F = k === 1 ? { inland: 1, coast: P.waterStateSea ? 1 : 0, reach: 1e3 } : k === 0 && N ? N.freeze(P) : { inland: 0, coast: 0, reach: 1 };
-    this.m = k || (this.F.inland > 0 ? 1 : 0);
-    this.sea = k && P.waterStateSea ? 1 : 0;
+    this.next = k || (this.F.inland > 0 ? 1 : 0);
+    this.m = 0;
+    if (this.next && (geReady(this.prog()) || this.R.core.capture))
+      this.m = this.next;
+    else if (this.next) /* its shader is still being built: water for a moment longer */
+      this.F = { inland: 0, coast: 0, reach: 1 };
+    this.sea = this.m && k && P.waterStateSea ? 1 : 0;
     if (this.m && !this.T)
       this.tiles();
     this.flowT += Math.min(this.R.core.lastDt || .016, .1);
@@ -50472,11 +50632,7 @@ class WaterStateSystem extends PESystem {
   draw(P, uni, grid, near, bind) {
     if (!this.m)
       return;
-    let p = this.p[this.m];
-    if (!p) {
-      p = this.p[this.m] = geProgram(this.m === 1 ? GE_ICE_FS() : GE_WLAVA_FS(), GE_WVS);
-      p._tag = 'water ' + GE_WSTATES[this.m].toLowerCase();
-    }
+    const p = this.prog();
     geUse(p, uni);
     bind(p);
     gl.enable(gl.POLYGON_OFFSET_FILL);
@@ -50780,7 +50936,7 @@ geLensAdd({ motionBlurMode: { v: GE_MBLUR[0], options: GE_MBLUR, label: 'Motion 
 class VelocitySystem extends PESystem {
   static key = 'velocity';
   static needs = ['frame', 'lighting', 'renderer'];
-  static uses = ['entityMgr', 'leaves', 'taaSharp', 'commands']; /* asked for when they are there */
+  static uses = ['memory', 'entityMgr', 'leaves', 'taaSharp', 'commands']; /* asked for when they are there */
   constructor() {
     super('renderer.velocity', { label: 'Velocity buffer (screen-space motion vectors) and per-object motion blur', file: 'renderer/pe_velocity.js', groups: ['Lens (engine)'] });
     this.prev = new WeakMap();
@@ -51128,7 +51284,7 @@ class VelocitySystem extends PESystem {
       if (typeof gePA === 'function')
         gePA('velocity buffer');
     }
-    else if (this.rt && this.fr % 240 === 0) {
+    else if (this.rt && this.fr % 240 === 0 && (!this.R.memory || this.R.memory.tight())) {
       this.rt.dispose();
       this.rt = null;
     } /* not needed for a while: hand the buffer back */
@@ -53851,6 +54007,75 @@ GameEngine.schema.Resources = Object.assign(GameEngine.schema.Resources || {}, {
   texSaveNormals: { v: false, label: 'Pictures: compress normal maps too (less memory, coarser relief)', keep: true },
   texSaveMB: { v: 160, min: 32, max: 512, step: 32, label: 'Pictures: most storage to use in the browser (MB)', keep: true } });
 GameEngine.schema['Worker jobs'] = Object.assign(GameEngine.schema['Worker jobs'] || {}, { jobTexSave: { v: GE_JOB_WHERE[0], options: GE_JOB_WHERE, label: 'Compressing pictures' } });
+
+/* =====================================================================
+   Predator Engine · assets · how much memory there is to spend (assets/pe_memory.js): class MemorySystem (Memory). v199.
+   The rule: speed first. What has been made is kept, so nothing has to be made again when the camera comes back; only when the device is running low are things handed back
+   that no pass is using. Memory.tight() answers that for every system: true once the textures and buffers on the GPU pass the room this device has (setting memRoom, 0 = by
+   device: phones and tablets 700 MB, computers by their own memory, 1,500 to 4,000), or after the browser took the GPU away for lack of it (then half that, for this visit and the next).
+   Who asks: the render-target pool (pe_targets.js), the water's push window and the boat's wake, the velocity buffer, streamed chunks (terrain/stream.js).
+   Memory.report() / command memory.
+   ===================================================================== */
+class MemorySystem extends PESystem {
+  static key = 'memory';
+  static needs = [];
+  static uses = ['textures', 'tiers', 'commands'];
+  constructor() {
+    super('assets.memory', { label: 'Memory: keep everything ready until the device runs low', file: 'assets/pe_memory.js', groups: ['Resources'] });
+    this.low = false;
+    this.used = 0;
+    this.t = 0;
+    this.lost = 0;
+  }
+  init(R) {
+    this.R = R;
+    try {
+      this.lost = +localStorage.getItem('pe_gpu_lost') || 0;
+    }
+    catch (e) { }
+    if (typeof canvas !== 'undefined' && canvas.addEventListener)
+      canvas.addEventListener('webglcontextlost', () => {
+        this.lost = 2;
+        try {
+          localStorage.setItem('pe_gpu_lost', '2');
+        }
+        catch (e) { }
+      });
+    if (this.lost)
+      try {
+        localStorage.setItem('pe_gpu_lost', String(this.lost - 1)); /* careful for two visits, then try again */
+      }
+      catch (e) { }
+    Predator.step('assets.memory', 'how much GPU memory is in use', (dt, t, P) => {
+      const now = performance.now();
+      if (now < this.t)
+        return;
+      this.t = now + 2000;
+      this.used = this.R.textures ? this.R.textures.total / 1048576 : 0;
+      this.low = this.used > this.room(P) * (this.low ? .9 : 1);
+    }, 5);
+    if (R.commands)
+      R.commands.on('memory', () => this.report(), 'memory: GPU memory in use, the room there is, whether things are being handed back');
+  }
+  room(P) {
+    if (P.memRoom > 0)
+      return P.memRoom;
+    const d = this.R.tiers && this.R.tiers.device || {}, r = d.mobile ? 700 : clamp((d.mem || 8) * 400, 1500, 4000);
+    return this.lost ? r / 2 : r;
+  }
+  tight() {
+    return this.low;
+  }
+  report() {
+    return { usedMB: Math.round(this.used), roomMB: Math.round(this.room(state.game_engine.fx)), low: this.low, lostBefore: this.lost > 0 };
+  }
+  line() {
+    const r = this.report();
+    return `memory: ${r.usedMB} of ${r.roomMB} MB, ${r.low ? 'running low: unused things are handed back' : 'plenty: everything made is kept'}`;
+  }
+}
+Predator.auto(MemorySystem, 'Memory');
+GameEngine.schema.Resources = Object.assign(GameEngine.schema.Resources || {}, { memRoom: { v: 0, min: 0, max: 8000, step: 50, label: 'GPU memory to use before unused things are handed back (MB, 0 = by device)' } });
 
 /* =====================================================================
    Predator Engine · renderer · big meshes drawn in small clusters (renderer/pe_meshlets.js): class MeshletSystem (Meshlets). v195.  @after engine/core/pe_heavy_jobs.js

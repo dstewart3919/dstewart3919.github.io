@@ -10,7 +10,7 @@ The run-time check is `?pecheck` before the # in the address (`split/index.html?
 - **Frame resources** come through the frame context `X` (see the last section), never from another system's fields.
 - **Direct reaches** are what is left to route: engine names read or written past an interface, another system's fields read through `R`, and other systems named by their global. A system with none of these can be built on its own (`python3 tools/build_one.py <system>`).
 
-**Totals:** 118 systems (108 classes, 10 made of parts). Direct reaches: 0 into the engine object (0 of them writes), 0 into another system's fields through R, 0 through another system's global. 0 R keys used without being declared in needs.
+**Totals:** 119 systems (109 classes, 10 made of parts). Direct reaches: 0 into the engine object (0 of them writes), 3 into another system's fields through R, 0 through another system's global. 0 R keys used without being declared in needs.
 
 ## Engine names reached most (the next to route)
 
@@ -136,6 +136,7 @@ The run-time check is `?pecheck` before the # in the address (`split/index.html?
 | renderer.hidden | hidden | terrain water | 0 | 0 | 0 |
 | core.heavyJobs | heavyJobs | workers worldCache nav probes horizon terrain water roads vegetation | 0 | 0 | 0 |
 | assets.texSave | texSave | texcomp | 0 | 0 | 0 |
+| assets.memory | memory |  | 0 | 3 | 0 |
 | renderer.meshlets | meshlets | core | 0 | 0 | 0 |
 | core.bgJobs | bgJobs | workers terrain vegetation frame | 0 | 0 | 0 |
 | volcano | volcano | terrain water lights tiers destruct camera waterState | 0 | 0 | 0 |
@@ -390,8 +391,8 @@ Files: `rocks/ground_contact.js`
 ### terrain.stream (`R.worldStream`, global `WorldStream`)
 
 Files: `terrain/stream.js`, `terrain/stream_render.js`
-- **Needs:** terrain, water, player, frame; optional workers, worldCache, commands, texcomp, matMgr, rocks, vegetation; uses R.workers, R.core, R.commands, R.terrain, R.water, R.worldCache, R.player, R.frame, R.texcomp, R.matMgr, R.rocks, R.vegetation
-- **Provides:** isOn, b, n, kOfCell, kOf, inGrid, key, hAt, edges, genBase, rules, job, ckey, update, load, clearAll, rebuildSet, collideSphere, mats, go, seams, report, line, prog, upload, free, grid, lod, box, nbr, ground, draw, drawDepth, rockMesh, rmFree, chunkRocks, instRocks, drawRocks, pvao, chunkTrees, ... (43); interface on
+- **Needs:** terrain, water, player, frame; optional memory, workers, worldCache, commands, texcomp, matMgr, rocks, vegetation; uses R.workers, R.core, R.commands, R.terrain, R.water, R.worldCache, R.player, R.frame, R.memory, R.texcomp, R.matMgr, R.rocks, R.vegetation
+- **Provides:** isOn, b, n, kOfCell, kOf, inGrid, key, hAt, edges, genBase, rules, job, ckey, shown, update, load, clearAll, rebuildSet, collideSphere, mats, go, seams, report, line, prog, upload, free, grid, lod, box, nbr, ground, draw, drawDepth, rockMesh, rmFree, chunkRocks, instRocks, drawRocks, pvao, ... (44); interface on
 - **Reaches into the engine object (0):** none
 
 ### worldgen.winter (`R.winter`, global `Winter`)
@@ -606,14 +607,14 @@ Files: `camera/pe_taps.js`
 ### water.wake (`R.wake`, global `BoatWake`)
 
 Files: `water/sea_wake.js`
-- **Needs:** boat, sea, tiers; optional waterPush; uses R.wake, R.sea, R.waterPush, R.boat, R.tiers
+- **Needs:** boat, sea, tiers; optional waterPush, memory; uses R.wake, R.sea, R.waterPush, R.boat, R.memory, R.tiers
 - **Provides:** kernel, alloc, free, clear, step, shared, uniforms, report
 - **Reaches into the engine object (0):** none
 
 ### water.push (`R.waterPush`, global `WaterPush`)
 
 Files: `water/pe_water_push.js`
-- **Needs:** wake, water, terrain, frame, tiers, vegetation, events, player; optional rocks, boat, spray, commands, sea, waterState, log; uses R.commands, R.waterState, R.events, R.spray, R.water, R.player, R.frame, R.terrain, R.rocks, R.boat, R.vegetation, R.tiers, R.log, R.wake
+- **Needs:** wake, water, terrain, frame, tiers, vegetation, events, player; optional rocks, boat, spray, commands, sea, waterState, log, memory; uses R.commands, R.waterState, R.events, R.spray, R.water, R.player, R.frame, R.terrain, R.rocks, R.boat, R.vegetation, R.tiers, R.memory, R.log, R.wake
 - **Provides:** ready, isOn, rnd, hit, splash, stone, focus, level, look, step, report, line
 - **Settings groups:** Water
 - **Reaches into the engine object (0):** none
@@ -658,7 +659,7 @@ Files: `assets/pe_textures.js`
 ### assets.targets (`R.targets`, global `RTMgr`)
 
 Files: `assets/pe_targets.js`
-- **Needs:** none declared; optional textures, commands; uses R.commands, R.textures
+- **Needs:** none declared; optional textures, commands, memory; uses R.commands, R.textures, R.memory
 - **Provides:** fmtOf, sizeOf, hook, seen, key, get, release, trim, step, stats, line
 - **Settings groups:** Resources
 - **Reaches into the engine object (0):** none
@@ -828,7 +829,7 @@ Files: `sound/pe_sound_worklet.js`
 
 Files: `renderer/pe_prewarm.js`
 - **Needs:** none declared; optional commands, deferred, tiers, sky; uses R.core, R.commands, R.sky, R.deferred, R.tiers
-- **Provides:** still, rehearse, near, frame, begin, finish, report; interface done, q
+- **Provides:** still, rehearse, stands, hold, want, near, frame, pump, begin, finish, report; interface done, q
 - **Settings groups:** Performance
 - **Reaches into the engine object (0):** none
 
@@ -928,8 +929,8 @@ Files: `water/pe_faucet.js`
 ### water.near (`R.waterNear`, global `WaterNear`)
 
 Files: `water/pe_water_near.js`
-- **Needs:** water, terrain, frame, tiers; optional sea, waterState, commands; uses R.waterState, R.sea, R.terrain, R.water, R.tiers
-- **Provides:** isOn, shared, place, draw, line
+- **Needs:** water, terrain, frame, tiers; optional sea, waterState, commands; uses R.waterState, R.sea, R.terrain, R.water, R.core, R.tiers
+- **Provides:** isOn, shared, place, prog, first, draw, line
 - **Settings groups:** Water
 - **Reaches into the engine object (0):** none
 
@@ -937,14 +938,14 @@ Files: `water/pe_water_near.js`
 
 Files: `water/pe_water_state.js`
 - **Needs:** water, terrain; optional commands, waterNear, waterPush, winter; uses R.commands, R.winter, R.core, R.waterNear, R.terrain, R.water, R.waterPush
-- **Provides:** now, mode, inland, coast, whole, uniforms, skin, tiles, draw, kindAt, solidAt, struck, report, line
+- **Provides:** now, mode, prog, inland, coast, whole, uniforms, skin, tiles, draw, kindAt, solidAt, struck, report, line
 - **Settings groups:** Water
 - **Reaches into the engine object (0):** none
 
 ### renderer.velocity (`R.velocity`, global `Velocity`)
 
 Files: `renderer/pe_velocity.js`
-- **Needs:** frame, lighting, renderer; optional entityMgr, leaves, taaSharp, commands; uses R.commands, R.set, R.entityMgr, R.length, R.leaves, R.core, R.frame, R.taaSharp, R.lighting, R.renderer
+- **Needs:** frame, lighting, renderer; optional memory, entityMgr, leaves, taaSharp, commands; uses R.commands, R.set, R.entityMgr, R.length, R.leaves, R.core, R.frame, R.taaSharp, R.memory, R.lighting, R.renderer
 - **Provides:** isOn, perObject, progs, push, quat, collect, camU, wanted, fill, tiles, blur, bench, report, line; interface rt, on, pcam, zoom, aspect
 - **Reaches into the engine object (0):** none
 
@@ -985,6 +986,15 @@ Files: `assets/pe_tex_save.js`
 - **Provides:** on, db, max, hook, off, plain, formats, fits, tick, read, landed, source, run, apply, layers, keep, clear, report, line
 - **Settings groups:** Resources
 - **Reaches into the engine object (0):** none
+
+### assets.memory (`R.memory`, global `Memory`)
+
+Files: `assets/pe_memory.js`
+- **Needs:** none declared; optional textures, tiers, commands; uses R.textures, R.commands, R.tiers
+- **Provides:** room, tight, report, line
+- **Settings groups:** Resources
+- **Reaches into the engine object (0):** none
+- **Reaches into other systems' fields (3):** assets.textures.total, tiers.mobile, tiers.mem
 
 ### renderer.meshlets (`R.meshlets`, global `Meshlets`)
 
