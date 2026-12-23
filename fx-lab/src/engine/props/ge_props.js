@@ -37,7 +37,7 @@ const GE_PROP_VS = `#version 300 es
 class PropSystem extends PESystem {
   static key = 'props';
   static needs = ['terrain', 'water', 'spatial', 'vegetation', 'sea'];
-  static uses = ['planet', 'hidden', 'emissiveMat', 'drawSort']; /* asked for when they are there */
+  static uses = ['planet', 'hidden', 'emissiveMat', 'drawSort', 'meshlets']; /* asked for when they are there */
   constructor() {
     super('props', { label: 'Rocks and props', file: 'props/ge_props.js', groups: [] });
     this.st = null;
@@ -133,6 +133,8 @@ class PropSystem extends PESystem {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, I, gl.STATIC_DRAW);
     gl.bindVertexArray(quadVAO);
+    if (blocks && this.R.meshlets) /* a stack is open only at its foot, under the sea bed */
+      blocks.ml = this.R.meshlets.make({ name: 'sea stacks', pos: P, idx: I, ib, ranges: blocks.map(b => [b.at, b.n, 0]), sealed: true });
     return { vao, n: I.length, blocks };
   }
   /* where they go: stacks in water at least 12 m deep inside the map (so the island's water mesh refracts over them), buoys in 4-25 m of water off the coast */
@@ -175,8 +177,11 @@ class PropSystem extends PESystem {
       }
     if (this.st) {
       for (const m of [this.st.rock, this.st.buoy])
-        if (m)
+        if (m) {
+          if (m.blocks && m.blocks.ml && this.R.meshlets)
+            this.R.meshlets.free(m.blocks.ml);
           gl.deleteVertexArray(m.vao);
+        }
     }
     this.st = { rocks, buoys, rock: rocks.length ? this.mesh(pos, idx) : null, buoy: this.mesh(bp, bi, bn), sig: this.sig };
     this.flags(P);

@@ -96,7 +96,7 @@ Predator.publish('roads', {
   fields: [
     'RM roadSig'],
   methods: [
-    'bwPiles drawRoads roadAdd roadDepthPass roadMesh roadVerge']
+    'bwPiles drawRoads roadAdd roadDepthPass roadDraw roadMesh roadVerge']
 });
 Predator.publish('rocks', {
   methods: [

@@ -142,3 +142,7 @@ renderer: the part of  that belongs to this system
 ## `pe_hidden.js` (11 KB)
 renderer: the part of  that belongs to this system
 
+
+## `pe_meshlets.js` (25 KB)
+core: the part of  that belongs to this system
+

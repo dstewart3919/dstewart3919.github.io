@@ -38,7 +38,7 @@ function geTfP() {
 class TerrainFixSystem extends PESystem {
   static key = 'terrainfix';
   static needs = ['terrain'];
-  static uses = ['water', 'commands']; /* asked for when they are there */
+  static uses = ['water', 'commands', 'roads']; /* asked for when they are there */
   constructor() {
     super('terrain.fixes', { label: 'Terrain fixes: shadow triangles, waterfall sheet and cliff water, rock banks, boardwalk, crater lake', file: 'terrain/terrain_fixes.js', groups: ['Terrain fixes'] });
     this.stat = { sh: '', fallRows: 0, banks: 0, bwSkip: 0 };
@@ -100,7 +100,7 @@ class TerrainFixSystem extends PESystem {
       gl.disable(gl.BLEND);
       gl.depthMask(true);
       gl.uniform1f(pr.u.uRdDepth, 1);
-      gl.drawElements(gl.TRIANGLES, R.n, gl.UNSIGNED_INT, 0);
+      S.R.roads.roadDraw();
       gl.uniform1f(pr.u.uRdDepth, 0);
       gl.colorMask(cm[0], cm[1], cm[2], cm[3]);
       gl.enable(gl.BLEND);

@@ -2,6 +2,7 @@
 class CarSystem extends PESystem {
   static key = 'vehicles';
   static needs = ['terrain', 'models', 'assets', 'water', 'events', 'roads', 'camera'];
+  static uses = ['meshlets', 'planet'];
   constructor() {
     super('vehicles', { label: 'Vehicles', file: 'vehicles/ge_car.js', groups: ['Car and camera rigs'] });
     this.car = null;
@@ -155,6 +156,15 @@ class CarSystem extends PESystem {
     };
     const C = { id: def.id, name: def.name, vao, bufs: [vbo, ibo], nOp: op.length, nGl: gi.length, tris: I.length / 3, tA: await tex('carbon_detail'), tN: await tex('carbon_normal'), jName, jT, jPar, jB, jBf: new Float32Array(33) };
     jB.forEach((b, k) => C.jBf.set(b, k * 3));
+    if (this.R.meshlets) {
+      const pos = new Float32Array(nV * 3), grp = new Uint8Array(nV);
+      for (let v = 0; v < nV; v++) {
+        const j = grp[v] = B8[v * ST + 32];
+        for (let c = 0; c < 3; c++)
+          pos[v * 3 + c] = F[v * (ST >> 2) + c] - jB[j][c];
+      }
+      C.ml = this.R.meshlets.make({ name: 'car', pos, idx: I, ib: ibo, grp, ranges: [[0, op.length, 0], [op.length, gi.length, 1]] });
+    }
     C.K = this.metrics(all, gl_, mir, jName, jT, jB);
     return C;
   }
@@ -652,7 +662,9 @@ class CarSystem extends PESystem {
     gl.uniform3fv(pr.u.uJB, R.jBf);
     if (this.vis || depth) {
       gl.bindVertexArray(R.vao);
-      gl.drawElements(gl.TRIANGLES, cab ? R.nOp : R.nOp + R.nGl, gl.UNSIGNED_INT, 0);
+      const n = cab ? R.nOp : R.nOp + R.nGl;
+      if (!this.R.meshlets || this.R.meshlets.draw(R.ml, U.uVP, { Ms: Jm, bendR: depth ? 0 : this.R.planet && this.R.planet.bendR || 0, from: 0, to: n }) < 0)
+        gl.drawElements(gl.TRIANGLES, n, gl.UNSIGNED_INT, 0);
       if (cab && !depth) {
         gl.enable(gl.BLEND);
         gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);

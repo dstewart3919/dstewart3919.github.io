@@ -4,7 +4,7 @@
 class EntitySystem extends PESystem {
   static key = 'entities';
   static needs = ['terrain', 'water', 'player', 'planet', 'spatial', 'texcomp'];
-  static uses = ['drawSort', 'groundContact']; /* asked for when they are there */
+  static uses = ['drawSort', 'groundContact', 'meshlets']; /* asked for when they are there */
   constructor() {
     super('entities', { label: 'Entities and scenes', file: 'entities/play.js', groups: [] });
     this.gm = null;
@@ -153,7 +153,8 @@ class EntitySystem extends PESystem {
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, eb);
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, big ? new Uint32Array(g.I) : new Uint16Array(g.I), gl.STATIC_DRAW);
         gl.bindVertexArray(quadVAO);
-        return { vao, ib, ia, cap, n: 0, count: g.I.length, type: big ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT };
+        const ml = this.R.meshlets && g.I.length > 6000 ? this.R.meshlets.make({ name: 'object shape', pos: g.P, idx: g.I, ib: eb, short: !big }) : null; /* spheres and rings: only the side that faces the view */
+        return { ml, vao, ib, ia, cap, n: 0, count: g.I.length, type: big ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT };
       };
       const cap = (() => {
         const P_ = [], N_ = [], I = [], nu = 24, nv = 8;
@@ -229,6 +230,36 @@ class EntitySystem extends PESystem {
       Q[2] = -sh * sx;
       Q[3] = ch * cx;
     }
+  }
+  /* a big shape's copies one by one, each in clusters (renderer/pe_meshlets.js); false = not ready, too many copies or switched off: the instanced draw does it */
+  objClusters(m, U, depth) {
+    const Z = this.R.meshlets, A = m.ia, M = this.obM || (this.obM = new Float32Array(16)), bendR = depth ? 0 : this.R.planet && this.R.planet.bendR || 0;
+    if (!Z || !m.ml || !m.ml.ready || m.n > 24)
+      return false;
+    gl.bindBuffer(gl.ARRAY_BUFFER, m.ib);
+    let ok = true;
+    for (let i = 0; i < m.n && ok; i++) {
+      const o = i * 20, x = A[o + 4], y = A[o + 5], z = A[o + 6], w = A[o + 7], sx = A[o + 8], sy = A[o + 9], sz = A[o + 10], up = A[o + 11] * sy;
+      M[0] = (1 - 2 * (y * y + z * z)) * sx;
+      M[1] = 2 * (x * y + w * z) * sx;
+      M[2] = 2 * (x * z - w * y) * sx;
+      M[4] = 2 * (x * y - w * z) * sy;
+      M[5] = (1 - 2 * (x * x + z * z)) * sy;
+      M[6] = 2 * (y * z + w * x) * sy;
+      M[8] = 2 * (x * z + w * y) * sz;
+      M[9] = 2 * (y * z - w * x) * sz;
+      M[10] = (1 - 2 * (x * x + y * y)) * sz;
+      M[12] = A[o] + (sy ? M[4] / sy : 0) * up;
+      M[13] = A[o + 1] + (sy ? M[5] / sy : 0) * up;
+      M[14] = A[o + 2] + (sy ? M[6] / sy : 0) * up;
+      M[15] = 1;
+      for (let q = 0; q < 5; q++)
+        gl.vertexAttribPointer(2 + q, 4, gl.FLOAT, false, 80, i * 80 + q * 16);
+      ok = Z.draw(m.ml, U.uVP, { M, bendR }) >= 0;
+    }
+    for (let q = 0; q < 5; q++)
+      gl.vertexAttribPointer(2 + q, 4, gl.FLOAT, false, 80, q * 16);
+    return ok;
   }
   objDraw(depth, U, pl) {
     const O = this.ob, Y = this.R.player.ply, G = this.gm;
@@ -320,7 +351,8 @@ class EntitySystem extends PESystem {
       gl.bindBuffer(gl.ARRAY_BUFFER, m.ib);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, m.ia, 0, m.n * 20);
       gl.bindVertexArray(m.vao);
-      gl.drawElementsInstanced(gl.TRIANGLES, m.count, m.type, 0, m.n);
+      if (!this.objClusters(m, U, depth))
+        gl.drawElementsInstanced(gl.TRIANGLES, m.count, m.type, 0, m.n);
       calls++;
     }
     gl.bindVertexArray(quadVAO);

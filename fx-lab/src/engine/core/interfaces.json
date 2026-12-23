@@ -1,7 +1,7 @@
 {
  "totals": {
-  "systems": 109,
-  "classes": 99,
+  "systems": 110,
+  "classes": 100,
   "engine": 0,
   "engineW": 0,
   "state": 0,
@@ -603,13 +603,18 @@
     "terrain",
     "water",
     "texcomp",
-    "groundContact"
+    "groundContact",
+    "meshlets",
+    "planet"
    ],
    "uses": [
     "terrain",
     "water",
-    "core",
+    "meshlets",
+    "ml",
+    "planet",
     "n",
+    "core",
     "texcomp",
     "groundContact",
     "vao"
@@ -623,6 +628,7 @@
      "roadSeat",
      "roadVerge",
      "roadMesh",
+     "roadDraw",
      "drawRoads"
     ],
     "iface": [
@@ -632,6 +638,7 @@
      "drawRoads()",
      "roadAdd()",
      "roadDepthPass()",
+     "roadDraw()",
      "roadMesh()",
      "roadVerge()"
     ],
@@ -646,6 +653,7 @@
      "roadSeat()",
      "roadVerge()",
      "roadMesh()",
+     "roadDraw()",
      "drawRoads()"
     ]
    },
@@ -2332,9 +2340,11 @@
     "planet",
     "hidden",
     "emissiveMat",
-    "drawSort"
+    "drawSort",
+    "meshlets"
    ],
    "uses": [
+    "meshlets",
     "terrain",
     "spatial",
     "water",
@@ -2407,11 +2417,13 @@
     "emissiveMat",
     "groundContact",
     "drawSort",
+    "meshlets",
     "commands"
    ],
    "uses": [
     "commands",
     "terrain",
+    "meshlets",
     "worldRules",
     "matMgr",
     "emissiveMat",
@@ -2851,7 +2863,9 @@
     "detailmesh",
     "destruct",
     "rocks",
-    "commands"
+    "commands",
+    "meshlets",
+    "planet"
    ],
    "uses": [
     "commands",
@@ -2861,8 +2875,10 @@
     "terrain",
     "rocks",
     "water",
+    "meshlets",
     "core",
     "vegetation",
+    "planet",
     "list",
     "variants"
    ],
@@ -3392,11 +3408,12 @@
    ],
    "optional": [
     "water",
-    "commands"
+    "commands",
+    "roads"
    ],
    "uses": [
     "core",
-    "n",
+    "roads",
     "water",
     "commands",
     "terrain"
@@ -3847,7 +3864,8 @@
    ],
    "optional": [
     "drawSort",
-    "groundContact"
+    "groundContact",
+    "meshlets"
    ],
    "uses": [
     "terrain",
@@ -3856,6 +3874,7 @@
     "planet",
     "spatial",
     "core",
+    "meshlets",
     "drawSort",
     "groundContact",
     "texcomp"
@@ -3867,6 +3886,7 @@
      "objSdf",
      "objBuild",
      "objUpdate",
+     "objClusters",
      "objDraw"
     ],
     "iface": [
@@ -4370,12 +4390,16 @@
     "roads",
     "camera"
    ],
-   "optional": [],
+   "optional": [
+    "meshlets",
+    "planet"
+   ],
    "uses": [
     "assets",
     "camera",
     "events",
     "models",
+    "meshlets",
     "terrain",
     "water",
     "_t",
@@ -4396,7 +4420,9 @@
     "jBf",
     "vao",
     "nOp",
-    "nGl"
+    "nGl",
+    "ml",
+    "planet"
    ],
    "undeclared": [],
    "provides": {
@@ -4552,19 +4578,23 @@
    ],
    "optional": [
     "log",
-    "commands"
+    "commands",
+    "meshlets",
+    "planet"
    ],
    "uses": [
     "assets",
     "events",
     "log",
     "models",
+    "meshlets",
     "camera",
     "water",
     "terrain",
     "props",
     "player",
     "core",
+    "planet",
     "boat",
     "commands"
    ],
@@ -4581,6 +4611,7 @@
      "matrices",
      "update",
      "chase",
+     "jointM",
      "draw",
      "overlay",
      "uiTick",
@@ -7226,6 +7257,61 @@
     "engineNames": []
    },
    "settings": [],
+   "reaches": {
+    "engine": {},
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 0,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "renderer.meshlets",
+   "key": "meshlets",
+   "global": "Meshlets",
+   "kind": "class",
+   "files": [
+    "engine/renderer/pe_meshlets.js"
+   ],
+   "needs": [
+    "core"
+   ],
+   "optional": [
+    "workers",
+    "heavyJobs",
+    "commands"
+   ],
+   "uses": [
+    "commands",
+    "heavyJobs",
+    "workers"
+   ],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "isOn",
+     "make",
+     "land",
+     "free",
+     "view",
+     "bend",
+     "turn",
+     "bentOf",
+     "bentM",
+     "draw",
+     "inside",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [
+    "Performance"
+   ],
    "reaches": {
     "engine": {},
     "state": {},

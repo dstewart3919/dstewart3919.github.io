@@ -1203,6 +1203,10 @@
   "system": "core"
  },
  {
+  "file": "engine/renderer/pe_meshlets.js",
+  "system": "core"
+ },
+ {
   "file": "engine/core/pe_bg_jobs.js",
   "system": "core"
  },

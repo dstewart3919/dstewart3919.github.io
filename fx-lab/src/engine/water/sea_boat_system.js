@@ -1,6 +1,6 @@
 /* Predator Engine · the patrol boat: the system (buoyancy, drive, collisions, controls), its pass and GE.boat (water/sea_boat_system.js, split out of water/sea_boat.js in v137; the build joins the files in manifest order, so the code runs exactly as before) */
 class SeaBoat extends PESystem { static key='boat'; static needs = ['assets', 'models', 'events', 'camera', 'water', 'terrain', 'props', 'player'];
-  static uses = ['log', 'commands']; /* asked for when they are there */
+  static uses = ['log', 'commands', 'meshlets', 'planet']; /* asked for when they are there */
   constructor(){ super('water.boat',{label:'Water: patrol boat',file:'sea_boat.js',groups:['Ocean'],isOn:P=>!!(P.boat||P.camMode===GE_CAM[5])});
     Object.assign(this,{ready:false,loading:false,failed:'',on:false,msg:'',prims:[],jets:[],cells:[],wh:[],beam:new Float32Array(16),
       pos:[0,.25,0],q:[0,0,0,1],v:[0,0,0],w:[0,0,0],cg:[0,.55,0],mass:3000,I:[1,1,1],throttle:0,nozzle:0,boost:0,speed:0,draft:.3,pdraft:.3,flipT:0,slam:0,sternWet:0,wet:0,aground:0,
@@ -33,7 +33,10 @@ class SeaBoat extends PESystem { static key='boat'; static needs = ['assets', 'm
       const mat=js.materials[pr.material]||{}, pbr=mat.pbrMetallicRoughness||{}, ex=mat.extras||{}, glass=!!(ex.glass||(mat.extensions&&mat.extensions.KHR_materials_transmission));
       this.prims.push({vao,count:ia.count,itype:GLT[ia.ct],has,name:mat.name||'',mat:glass?8:(ex.reflect?9:(ex.procedural==='mech'||ex.procedural==='hull'?5:0)),tri:has.uv?0:1,
         base:loadTex(pbr.baseColorTexture&&pbr.baseColorTexture.index,true),norm:loadTex(mat.normalTexture&&mat.normalTexture.index,false),baseCol:pbr.baseColorFactor||[1,1,1,1],rough:pbr.roughnessFactor??1,metal:pbr.metallicFactor??1,
-        nScale:mat.normalTexture&&mat.normalTexture.scale!==undefined?mat.normalTexture.scale:1,texS:(ex.matScale||1)*(ex.texTile||1)*.5,tint:(ex.glass&&ex.glass.tint)||[1,1,1],blend:glass||mat.alphaMode==='BLEND'}); }
+        nScale:mat.normalTexture&&mat.normalTexture.scale!==undefined?mat.normalTexture.scale:1,texS:(ex.matScale||1)*(ex.texTile||1)*.5,tint:(ex.glass&&ex.glass.tint)||[1,1,1],blend:glass||mat.alphaMode==='BLEND'});
+      if(this.R.meshlets&&at.POSITION!==undefined){ const p=acc(at.POSITION), j=at.JOINTS_0!==undefined?acc(at.JOINTS_0):null, n=p.data.length/p.nc, q=this.prims[this.prims.length-1], P3=new Float32Array(n*3), grp=j?new Uint8Array(n):null;
+        const fl=p.ct===5126; for(let v=0;v<n;v++){ for(let c=0;c<3;c++) P3[v*3+c]=p.data[v*p.nc+c]; if(grp) grp[v]=Math.min(3,j.data[v*j.nc]); }
+        if(fl) q.ml=this.R.meshlets.make({name:'boat: '+(mat.name||'part'),pos:P3,idx:ia.data,ib,short:ia.ct===5123,grp,ranges:[[0,ia.count,q.blend?1:0]]}); } }
     gl.bindVertexArray(typeof quadVAO!=='undefined'?quadVAO:null); this.tris=tris;
     /* the jets' pivots from the skeleton (the bones carry a translation only) */
     const gpos=M.worldPos;
@@ -116,6 +119,8 @@ class SeaBoat extends PESystem { static key='boat'; static needs = ['assets', 'm
     /* looking down at the boat the camera rides at least 1.1 m above the waves; dragging it low lets that floor go gradually, so it sinks through the surface instead of popping under */
     const hc=this.R.water.waterAt(cam[0],cam[2]), t=clamp((.05-p)/.37,0,1), keep=1-t*t*(3-2*t); if(hc>-1e6) cam[1]+=keep*Math.max(hc+1.1-cam[1],0); cam[1]=Math.max(cam[1],this.R.terrain.heightAt(cam[0],cam[2])+.8); B.camE=cam; }
   /* ---------- drawing: the main pass (opaque parts, then the glass) and the two near shadow cascades ---------- */
+  /* the boat's matrix times each joint's */
+  jointM(){ const o=this.jm||(this.jm=new Float32Array(64)); for(let j=0;j<4;j++) o.set(M4.mul(this.M,this.bones.subarray(j*16,j*16+16)),j*16); return o; }
   draw(host,P,U,depth,ci){ const B=this; if(!B.on||!B.ready||P.onBoat===false) return; if(depth&&ci>1) return;
     if(!depth){ const p=B.pos, r=6.5; if(!FXR.boxVisible(FXR.planes(U.uVP),[p[0]-r,p[1]-r,p[2]-r],[p[0]+r,p[1]+r,p[2]+r])){ B.vis=false; return; } B.vis=true; }
     const pr=depth?(B.pD||(B.pD=geProgram(GE_HEAD+`out vec4 o; void main(){ o=vec4(0.); }`,SEAB_VS))):(B.pM||(B.pM=geProgram(SEAB_FS(),SEAB_VS)));
@@ -125,7 +130,8 @@ class SeaBoat extends PESystem { static key='boat'; static needs = ['assets', 'm
     const W=B.white||(B.white=(()=>{ const t=gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,t); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([255,255,255,255])); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR); return t; })());
     const part=q=>{ if(!depth){ gl.uniform1i(L.uMat,q.mat); gl.uniform1i(L.uTri,q.tri); gl.uniform1i(L.uHasBase,q.base?1:0); gl.uniform1i(L.uHasNorm,q.norm?1:0); gl.uniform4fv(L.uBaseCol,q.baseCol); gl.uniform1f(L.uRough,q.rough); gl.uniform1f(L.uMetal,q.metal); gl.uniform1f(L.uNScale,q.nScale); gl.uniform1f(L.uTexS,q.texS); gl.uniform3fv(L.uTint,q.tint);
         gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D,q.base||W); gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D,q.norm||W); }
-      gl.bindVertexArray(q.vao); gl.drawElements(gl.TRIANGLES,q.count,q.itype,0); };
+      gl.bindVertexArray(q.vao); const Z=this.R.meshlets;   /* in clusters (renderer/pe_meshlets.js) */
+      if(!Z||!q.ml||Z.draw(q.ml,U.uVP,{Ms:this.jointM(),bendR:depth?0:this.R.planet&&this.R.planet.bendR||0})<0) gl.drawElements(gl.TRIANGLES,q.count,q.itype,0); };
     gl.disable(gl.CULL_FACE); for(const q of B.prims) if(!q.blend) part(q);
     if(!depth){ gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE); gl.depthMask(false); for(const q of B.prims) if(q.blend) part(q); gl.depthMask(true); gl.disable(gl.BLEND); }
     gl.vertexAttrib4f(2,0,0,0,1); gl.vertexAttrib4f(3,0,0,0,1); gl.activeTexture(gl.TEXTURE0); gl.bindVertexArray(typeof quadVAO!=='undefined'?quadVAO:null); }

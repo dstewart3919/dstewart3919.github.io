@@ -86,7 +86,7 @@ water system: the patrol boat from sea-state-ocean (class SeaBoat, own state, `B
 water: the part of  that belongs to this system
 
 
-## `sea_boat_system.js` (27 KB)
+## `sea_boat_system.js` (28 KB)
 water: the part of  that belongs to this system
 
 - `constructor()` 
@@ -100,7 +100,8 @@ water: the part of  that belongs to this system
 - `matrices()` 
 - `update(host,dt,P)` 
 - `chase(host,dt)` 
-- `draw(host,P,U,depth,ci)` 
+- `jointM()` — ---------- drawing: the main pass (opaque parts, then the glass) and the two near shadow cascades ----------
+- `draw(host,P,U,depth,ci)` — the boat's matrix times each joint's
 - `overlay(host,on)` 
 - `uiTick()` 
 - `hud()` 

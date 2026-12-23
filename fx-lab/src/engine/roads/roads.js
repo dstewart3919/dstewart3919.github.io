@@ -282,6 +282,8 @@ Predator.part('roads', { fields: ["RM", "bridges", "road", "roadSeated"], method
     },
     roadMesh() {
       if (this.road) {
+        if (this.road.ml && this.R.meshlets)
+          this.R.meshlets.free(this.road.ml);
         gl.deleteVertexArray(this.road.vao);
         gl.deleteBuffer(this.road.vb);
         gl.deleteBuffer(this.road.ib);
@@ -344,6 +346,23 @@ Predator.part('roads', { fields: ["RM", "bridges", "road", "roadSeated"], method
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(I), gl.STATIC_DRAW);
       gl.bindVertexArray(null);
       this.road = { vao, vb, ib, n: I.length };
+      const Z = this.R.meshlets;
+      if (Z) { /* in stretches along the road, in the order they are laid (they blend) */
+        const pos = new Float32Array(V.length / 8 * 3);
+        for (let v = 0, o = 0; o < V.length; v += 3, o += 8) {
+          pos[v] = V[o];
+          pos[v + 1] = V[o + 2];
+          pos[v + 2] = V[o + 1];
+        }
+        this.road.ml = Z.make({ name: 'roads', pos, idx: I, ib, ranges: [[0, I.length, 1]], grow: 4 });
+      }
+    },
+    /* the ribbon's triangles: the stretches in view (renderer/pe_meshlets.js), or all of it */
+    roadDraw(U) {
+      const R = this.road, Z = this.R.meshlets;
+      this.roadVP = U ? U.uVP : this.roadVP;
+      if (!Z || Z.draw(R.ml, this.roadVP, { bendR: this.R.planet && this.R.planet.bendR || 0 }) < 0)
+        gl.drawElements(gl.TRIANGLES, R.n, gl.UNSIGNED_INT, 0);
     },
     drawRoads(U) {
       const R = this.road, pr = this.R.core.programs.road;
@@ -365,7 +384,7 @@ Predator.part('roads', { fields: ["RM", "bridges", "road", "roadSeated"], method
       gl.enable(gl.POLYGON_OFFSET_FILL);
       gl.polygonOffset(-2, -6);
       gl.bindVertexArray(R.vao);
-      gl.drawElements(gl.TRIANGLES, R.n, gl.UNSIGNED_INT, 0);
+      this.roadDraw(U);
       if (this.G.roadDepthPass)
         this.G.roadDepthPass(pr, R);
       gl.disable(gl.POLYGON_OFFSET_FILL);

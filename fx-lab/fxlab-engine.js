@@ -200,6 +200,12 @@ function geChunksIn(C, VP, bendR, hid) {
 }
 function geChunksDraw(C, VP, bendR, hid) {
   geChunksIn(C, VP, bendR, hid);
+  if (C.ml && Predator.R.meshlets) { /* inside the blocks: only the clusters in view that face it (renderer/pe_meshlets.js) */
+    if (!C.nRuns)
+      return 0;
+    if (Predator.R.meshlets.draw(C.ml, VP, { bendR, runs: C.runs, nRuns: C.nRuns }) >= 0)
+      return 1;
+  }
   for (let i = 0; i < C.nRuns; i += 2)
     gl.drawElements(gl.TRIANGLES, C.runs[i + 1], gl.UNSIGNED_INT, C.runs[i] * 4);
   return C.nRuns >> 1;
@@ -3161,7 +3167,7 @@ Predator.publish('roads', {
   fields: [
     'RM roadSig'],
   methods: [
-    'bwPiles drawRoads roadAdd roadDepthPass roadMesh roadVerge']
+    'bwPiles drawRoads roadAdd roadDepthPass roadDraw roadMesh roadVerge']
 });
 Predator.publish('rocks', {
   methods: [
@@ -6676,6 +6682,8 @@ Predator.part('roads', { fields: ["RM", "bridges", "road", "roadSeated"], method
     },
     roadMesh() {
       if (this.road) {
+        if (this.road.ml && this.R.meshlets)
+          this.R.meshlets.free(this.road.ml);
         gl.deleteVertexArray(this.road.vao);
         gl.deleteBuffer(this.road.vb);
         gl.deleteBuffer(this.road.ib);
@@ -6738,6 +6746,23 @@ Predator.part('roads', { fields: ["RM", "bridges", "road", "roadSeated"], method
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(I), gl.STATIC_DRAW);
       gl.bindVertexArray(null);
       this.road = { vao, vb, ib, n: I.length };
+      const Z = this.R.meshlets;
+      if (Z) { /* in stretches along the road, in the order they are laid (they blend) */
+        const pos = new Float32Array(V.length / 8 * 3);
+        for (let v = 0, o = 0; o < V.length; v += 3, o += 8) {
+          pos[v] = V[o];
+          pos[v + 1] = V[o + 2];
+          pos[v + 2] = V[o + 1];
+        }
+        this.road.ml = Z.make({ name: 'roads', pos, idx: I, ib, ranges: [[0, I.length, 1]], grow: 4 });
+      }
+    },
+    /* the ribbon's triangles: the stretches in view (renderer/pe_meshlets.js), or all of it */
+    roadDraw(U) {
+      const R = this.road, Z = this.R.meshlets;
+      this.roadVP = U ? U.uVP : this.roadVP;
+      if (!Z || Z.draw(R.ml, this.roadVP, { bendR: this.R.planet && this.R.planet.bendR || 0 }) < 0)
+        gl.drawElements(gl.TRIANGLES, R.n, gl.UNSIGNED_INT, 0);
     },
     drawRoads(U) {
       const R = this.road, pr = this.R.core.programs.road;
@@ -6759,7 +6784,7 @@ Predator.part('roads', { fields: ["RM", "bridges", "road", "roadSeated"], method
       gl.enable(gl.POLYGON_OFFSET_FILL);
       gl.polygonOffset(-2, -6);
       gl.bindVertexArray(R.vao);
-      gl.drawElements(gl.TRIANGLES, R.n, gl.UNSIGNED_INT, 0);
+      this.roadDraw(U);
       if (this.G.roadDepthPass)
         this.G.roadDepthPass(pr, R);
       gl.disable(gl.POLYGON_OFFSET_FILL);
@@ -17239,7 +17264,7 @@ const GE_PROP_VS = `#version 300 es
 class PropSystem extends PESystem {
   static key = 'props';
   static needs = ['terrain', 'water', 'spatial', 'vegetation', 'sea'];
-  static uses = ['planet', 'hidden', 'emissiveMat', 'drawSort']; /* asked for when they are there */
+  static uses = ['planet', 'hidden', 'emissiveMat', 'drawSort', 'meshlets']; /* asked for when they are there */
   constructor() {
     super('props', { label: 'Rocks and props', file: 'props/ge_props.js', groups: [] });
     this.st = null;
@@ -17335,6 +17360,8 @@ class PropSystem extends PESystem {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, I, gl.STATIC_DRAW);
     gl.bindVertexArray(quadVAO);
+    if (blocks && this.R.meshlets) /* a stack is open only at its foot, under the sea bed */
+      blocks.ml = this.R.meshlets.make({ name: 'sea stacks', pos: P, idx: I, ib, ranges: blocks.map(b => [b.at, b.n, 0]), sealed: true });
     return { vao, n: I.length, blocks };
   }
   /* where they go: stacks in water at least 12 m deep inside the map (so the island's water mesh refracts over them), buoys in 4-25 m of water off the coast */
@@ -17377,8 +17404,11 @@ class PropSystem extends PESystem {
       }
     if (this.st) {
       for (const m of [this.st.rock, this.st.buoy])
-        if (m)
+        if (m) {
+          if (m.blocks && m.blocks.ml && this.R.meshlets)
+            this.R.meshlets.free(m.blocks.ml);
           gl.deleteVertexArray(m.vao);
+        }
     }
     this.st = { rocks, buoys, rock: rocks.length ? this.mesh(pos, idx) : null, buoy: this.mesh(bp, bi, bn), sig: this.sig };
     this.flags(P);
@@ -18762,7 +18792,7 @@ const GE_ROCK_I = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0,
 class RockSystem extends PESystem {
   static key = 'rocks';
   static needs = ['terrain', 'spatial', 'worldRules', 'frame', 'water'];
-  static uses = ['planet', 'hidden', 'matMgr', 'emissiveMat', 'groundContact', 'drawSort', 'commands']; /* asked for when they are there */
+  static uses = ['planet', 'hidden', 'matMgr', 'emissiveMat', 'groundContact', 'drawSort', 'meshlets', 'commands']; /* asked for when they are there */
   static persist = ['reseed'];
   static programs = ['rock', 'rockD']; /* reload: the Random seed is kept; the two shader programs are compiled again */
   constructor() {
@@ -18809,7 +18839,7 @@ class RockSystem extends PESystem {
     return [this.R.terrain.size, H.length, s.toFixed(2), P.rockMix, P.rockAmount, P.rockDetail, P.rockPlacement, P.rockSeed, P.rockCut, P.rockBuffer, P.rockSink, (this.R.terrain.pads || []).length].join('|');
   }
   /* a mesh: positions, normals, colours (rgb + kind) and an optional index */
-  mesh(pos, nor, col, idx) {
+  mesh(pos, nor, col, idx, open) {
     let blocks = null;
     if (idx && idx.length > 6000) { /* the merged rocks: in blocks, so a view draws only its own (renderer/chunks_shared.js) */
       idx = Uint32Array.from(idx);
@@ -18835,11 +18865,15 @@ class RockSystem extends PESystem {
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx instanceof Uint32Array ? idx : new Uint32Array(idx), gl.STATIC_DRAW);
     }
     gl.bindVertexArray(quadVAO);
+    if (blocks && this.R.meshlets) /* what is cut off lies in the ground or in another rock; only rocks a cave cuts are open to view */
+      blocks.ml = this.R.meshlets.make({ name: 'rocks', pos, idx, ib: bufs[3], ranges: blocks.map(b => [b.at, b.n, 0]), sealed: true, open });
     return { vao, bufs, n: idx ? idx.length : pos.length / 3, indexed: !!idx, blocks };
   }
   free(m) {
     if (!m)
       return;
+    if (m.blocks && m.blocks.ml && this.R.meshlets)
+      this.R.meshlets.free(m.blocks.ml);
     gl.deleteVertexArray(m.vao);
     for (const b of m.bufs)
       gl.deleteBuffer(b);
@@ -18862,7 +18896,7 @@ class RockSystem extends PESystem {
   }
   /* static rocks merged into one mesh, the triangles wholly under the ground cut out */
   merge(recs, P, cnt) {
-    const pos = [], nor = [], col = [], idx = [], buf = P.rockBuffer ?? .05, cut = P.rockCut !== false;
+    const pos = [], nor = [], col = [], idx = [], open = [], buf = P.rockBuffer ?? .05, cut = P.rockCut !== false;
     for (const r of recs) {
       const g = this.variants[r.kind][r.v], s = r.size, c = Math.cos(r.yaw), sn = Math.sin(r.yaw), base = pos.length / 3, cc = r.col;
       for (let v = 0; v < g.position.length; v += 3) {
@@ -18885,10 +18919,12 @@ class RockSystem extends PESystem {
         idx.push(base + a, base + b, base + d);
         cnt.out++;
       }
+      if (r._cv)
+        open.push([base, pos.length / 3]);
     }
     if (!idx.length)
       return null;
-    const m = this.mesh(pos, nor, col, idx);
+    const m = this.mesh(pos, nor, col, idx, open);
     m.arr = { pos, nor, col, idx };
     return m;
   }
@@ -22720,7 +22756,7 @@ const GE_CAVE_VS = `#version 300 es
 class HoleSystem extends PESystem {
   static key = 'holes';
   static needs = ['terrain', 'water', 'events', 'vegetation'];
-  static uses = ['detailmesh', 'destruct', 'rocks', 'commands']; /* asked for when they are there */
+  static uses = ['detailmesh', 'destruct', 'rocks', 'commands', 'meshlets', 'planet']; /* asked for when they are there */
   constructor() {
     super('terrain.holes', { label: 'Holes and caves: openings in the ground, cave tubes, collision, rock clipping', file: 'terrain/holes.js', groups: ['Holes'] });
     this.shapes = [];
@@ -23161,9 +23197,13 @@ class HoleSystem extends PESystem {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
     gl.bindVertexArray(quadVAO);
-    return { vao, bufs, n: idx.length, tris: idx.length / 3 };
+    /* in rings along the tube, tested by their bounds only: the walls are seen from inside, and through the holes in them */
+    const ml = this.R.meshlets ? this.R.meshlets.make({ name: 'cave walls', pos, idx, ib, ranges: [[0, idx.length, 1]] }) : null;
+    return { vao, bufs, ml, n: idx.length, tris: idx.length / 3 };
   }
   free(m) {
+    if (m.ml && this.R.meshlets)
+      this.R.meshlets.free(m.ml);
     gl.deleteVertexArray(m.vao);
     for (const b of m.bufs)
       gl.deleteBuffer(b);
@@ -23213,7 +23253,8 @@ class HoleSystem extends PESystem {
           continue;
       }
       gl.bindVertexArray(s.mesh.vao);
-      gl.drawElements(gl.TRIANGLES, s.mesh.n, gl.UNSIGNED_INT, 0);
+      if (!this.R.meshlets || this.R.meshlets.draw(s.mesh.ml, U.uVP, { bendR: depth ? 0 : this.R.planet && this.R.planet.bendR || 0 }) < 0)
+        gl.drawElements(gl.TRIANGLES, s.mesh.n, gl.UNSIGNED_INT, 0);
       calls++;
     }
     gl.bindVertexArray(quadVAO);
@@ -26264,7 +26305,7 @@ function geTfP() {
 class TerrainFixSystem extends PESystem {
   static key = 'terrainfix';
   static needs = ['terrain'];
-  static uses = ['water', 'commands']; /* asked for when they are there */
+  static uses = ['water', 'commands', 'roads']; /* asked for when they are there */
   constructor() {
     super('terrain.fixes', { label: 'Terrain fixes: shadow triangles, waterfall sheet and cliff water, rock banks, boardwalk, crater lake', file: 'terrain/terrain_fixes.js', groups: ['Terrain fixes'] });
     this.stat = { sh: '', fallRows: 0, banks: 0, bwSkip: 0 };
@@ -26326,7 +26367,7 @@ class TerrainFixSystem extends PESystem {
       gl.disable(gl.BLEND);
       gl.depthMask(true);
       gl.uniform1f(pr.u.uRdDepth, 1);
-      gl.drawElements(gl.TRIANGLES, R.n, gl.UNSIGNED_INT, 0);
+      S.R.roads.roadDraw();
       gl.uniform1f(pr.u.uRdDepth, 0);
       gl.colorMask(cm[0], cm[1], cm[2], cm[3]);
       gl.enable(gl.BLEND);
@@ -28729,7 +28770,7 @@ Predator.part('water', { fields: [], methods: {
 class EntitySystem extends PESystem {
   static key = 'entities';
   static needs = ['terrain', 'water', 'player', 'planet', 'spatial', 'texcomp'];
-  static uses = ['drawSort', 'groundContact']; /* asked for when they are there */
+  static uses = ['drawSort', 'groundContact', 'meshlets']; /* asked for when they are there */
   constructor() {
     super('entities', { label: 'Entities and scenes', file: 'entities/play.js', groups: [] });
     this.gm = null;
@@ -28878,7 +28919,8 @@ class EntitySystem extends PESystem {
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, eb);
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, big ? new Uint32Array(g.I) : new Uint16Array(g.I), gl.STATIC_DRAW);
         gl.bindVertexArray(quadVAO);
-        return { vao, ib, ia, cap, n: 0, count: g.I.length, type: big ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT };
+        const ml = this.R.meshlets && g.I.length > 6000 ? this.R.meshlets.make({ name: 'object shape', pos: g.P, idx: g.I, ib: eb, short: !big }) : null; /* spheres and rings: only the side that faces the view */
+        return { ml, vao, ib, ia, cap, n: 0, count: g.I.length, type: big ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT };
       };
       const cap = (() => {
         const P_ = [], N_ = [], I = [], nu = 24, nv = 8;
@@ -28954,6 +28996,36 @@ class EntitySystem extends PESystem {
       Q[2] = -sh * sx;
       Q[3] = ch * cx;
     }
+  }
+  /* a big shape's copies one by one, each in clusters (renderer/pe_meshlets.js); false = not ready, too many copies or switched off: the instanced draw does it */
+  objClusters(m, U, depth) {
+    const Z = this.R.meshlets, A = m.ia, M = this.obM || (this.obM = new Float32Array(16)), bendR = depth ? 0 : this.R.planet && this.R.planet.bendR || 0;
+    if (!Z || !m.ml || !m.ml.ready || m.n > 24)
+      return false;
+    gl.bindBuffer(gl.ARRAY_BUFFER, m.ib);
+    let ok = true;
+    for (let i = 0; i < m.n && ok; i++) {
+      const o = i * 20, x = A[o + 4], y = A[o + 5], z = A[o + 6], w = A[o + 7], sx = A[o + 8], sy = A[o + 9], sz = A[o + 10], up = A[o + 11] * sy;
+      M[0] = (1 - 2 * (y * y + z * z)) * sx;
+      M[1] = 2 * (x * y + w * z) * sx;
+      M[2] = 2 * (x * z - w * y) * sx;
+      M[4] = 2 * (x * y - w * z) * sy;
+      M[5] = (1 - 2 * (x * x + z * z)) * sy;
+      M[6] = 2 * (y * z + w * x) * sy;
+      M[8] = 2 * (x * z + w * y) * sz;
+      M[9] = 2 * (y * z - w * x) * sz;
+      M[10] = (1 - 2 * (x * x + y * y)) * sz;
+      M[12] = A[o] + (sy ? M[4] / sy : 0) * up;
+      M[13] = A[o + 1] + (sy ? M[5] / sy : 0) * up;
+      M[14] = A[o + 2] + (sy ? M[6] / sy : 0) * up;
+      M[15] = 1;
+      for (let q = 0; q < 5; q++)
+        gl.vertexAttribPointer(2 + q, 4, gl.FLOAT, false, 80, i * 80 + q * 16);
+      ok = Z.draw(m.ml, U.uVP, { M, bendR }) >= 0;
+    }
+    for (let q = 0; q < 5; q++)
+      gl.vertexAttribPointer(2 + q, 4, gl.FLOAT, false, 80, q * 16);
+    return ok;
   }
   objDraw(depth, U, pl) {
     const O = this.ob, Y = this.R.player.ply, G = this.gm;
@@ -29045,7 +29117,8 @@ class EntitySystem extends PESystem {
       gl.bindBuffer(gl.ARRAY_BUFFER, m.ib);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, m.ia, 0, m.n * 20);
       gl.bindVertexArray(m.vao);
-      gl.drawElementsInstanced(gl.TRIANGLES, m.count, m.type, 0, m.n);
+      if (!this.objClusters(m, U, depth))
+        gl.drawElementsInstanced(gl.TRIANGLES, m.count, m.type, 0, m.n);
       calls++;
     }
     gl.bindVertexArray(quadVAO);
@@ -33541,6 +33614,7 @@ GE_NOCACHE.uGlassA = 1; /* set directly with gl.uniform* inside one draw */
 class CarSystem extends PESystem {
   static key = 'vehicles';
   static needs = ['terrain', 'models', 'assets', 'water', 'events', 'roads', 'camera'];
+  static uses = ['meshlets', 'planet'];
   constructor() {
     super('vehicles', { label: 'Vehicles', file: 'vehicles/ge_car.js', groups: ['Car and camera rigs'] });
     this.car = null;
@@ -33694,6 +33768,15 @@ class CarSystem extends PESystem {
     };
     const C = { id: def.id, name: def.name, vao, bufs: [vbo, ibo], nOp: op.length, nGl: gi.length, tris: I.length / 3, tA: await tex('carbon_detail'), tN: await tex('carbon_normal'), jName, jT, jPar, jB, jBf: new Float32Array(33) };
     jB.forEach((b, k) => C.jBf.set(b, k * 3));
+    if (this.R.meshlets) {
+      const pos = new Float32Array(nV * 3), grp = new Uint8Array(nV);
+      for (let v = 0; v < nV; v++) {
+        const j = grp[v] = B8[v * ST + 32];
+        for (let c = 0; c < 3; c++)
+          pos[v * 3 + c] = F[v * (ST >> 2) + c] - jB[j][c];
+      }
+      C.ml = this.R.meshlets.make({ name: 'car', pos, idx: I, ib: ibo, grp, ranges: [[0, op.length, 0], [op.length, gi.length, 1]] });
+    }
     C.K = this.metrics(all, gl_, mir, jName, jT, jB);
     return C;
   }
@@ -34191,7 +34274,9 @@ class CarSystem extends PESystem {
     gl.uniform3fv(pr.u.uJB, R.jBf);
     if (this.vis || depth) {
       gl.bindVertexArray(R.vao);
-      gl.drawElements(gl.TRIANGLES, cab ? R.nOp : R.nOp + R.nGl, gl.UNSIGNED_INT, 0);
+      const n = cab ? R.nOp : R.nOp + R.nGl;
+      if (!this.R.meshlets || this.R.meshlets.draw(R.ml, U.uVP, { Ms: Jm, bendR: depth ? 0 : this.R.planet && this.R.planet.bendR || 0, from: 0, to: n }) < 0)
+        gl.drawElements(gl.TRIANGLES, n, gl.UNSIGNED_INT, 0);
       if (cab && !depth) {
         gl.enable(gl.BLEND);
         gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
@@ -36503,7 +36588,7 @@ const SEAB_FS = () => GE_HEAD + `in vec3 vW,vN,vOP,vON; in vec4 vCol,vDet; in ve
 
 /* Predator Engine · the patrol boat: the system (buoyancy, drive, collisions, controls), its pass and GE.boat (water/sea_boat_system.js, split out of water/sea_boat.js in v137; the build joins the files in manifest order, so the code runs exactly as before) */
 class SeaBoat extends PESystem { static key='boat'; static needs = ['assets', 'models', 'events', 'camera', 'water', 'terrain', 'props', 'player'];
-  static uses = ['log', 'commands']; /* asked for when they are there */
+  static uses = ['log', 'commands', 'meshlets', 'planet']; /* asked for when they are there */
   constructor(){ super('water.boat',{label:'Water: patrol boat',file:'sea_boat.js',groups:['Ocean'],isOn:P=>!!(P.boat||P.camMode===GE_CAM[5])});
     Object.assign(this,{ready:false,loading:false,failed:'',on:false,msg:'',prims:[],jets:[],cells:[],wh:[],beam:new Float32Array(16),
       pos:[0,.25,0],q:[0,0,0,1],v:[0,0,0],w:[0,0,0],cg:[0,.55,0],mass:3000,I:[1,1,1],throttle:0,nozzle:0,boost:0,speed:0,draft:.3,pdraft:.3,flipT:0,slam:0,sternWet:0,wet:0,aground:0,
@@ -36536,7 +36621,10 @@ class SeaBoat extends PESystem { static key='boat'; static needs = ['assets', 'm
       const mat=js.materials[pr.material]||{}, pbr=mat.pbrMetallicRoughness||{}, ex=mat.extras||{}, glass=!!(ex.glass||(mat.extensions&&mat.extensions.KHR_materials_transmission));
       this.prims.push({vao,count:ia.count,itype:GLT[ia.ct],has,name:mat.name||'',mat:glass?8:(ex.reflect?9:(ex.procedural==='mech'||ex.procedural==='hull'?5:0)),tri:has.uv?0:1,
         base:loadTex(pbr.baseColorTexture&&pbr.baseColorTexture.index,true),norm:loadTex(mat.normalTexture&&mat.normalTexture.index,false),baseCol:pbr.baseColorFactor||[1,1,1,1],rough:pbr.roughnessFactor??1,metal:pbr.metallicFactor??1,
-        nScale:mat.normalTexture&&mat.normalTexture.scale!==undefined?mat.normalTexture.scale:1,texS:(ex.matScale||1)*(ex.texTile||1)*.5,tint:(ex.glass&&ex.glass.tint)||[1,1,1],blend:glass||mat.alphaMode==='BLEND'}); }
+        nScale:mat.normalTexture&&mat.normalTexture.scale!==undefined?mat.normalTexture.scale:1,texS:(ex.matScale||1)*(ex.texTile||1)*.5,tint:(ex.glass&&ex.glass.tint)||[1,1,1],blend:glass||mat.alphaMode==='BLEND'});
+      if(this.R.meshlets&&at.POSITION!==undefined){ const p=acc(at.POSITION), j=at.JOINTS_0!==undefined?acc(at.JOINTS_0):null, n=p.data.length/p.nc, q=this.prims[this.prims.length-1], P3=new Float32Array(n*3), grp=j?new Uint8Array(n):null;
+        const fl=p.ct===5126; for(let v=0;v<n;v++){ for(let c=0;c<3;c++) P3[v*3+c]=p.data[v*p.nc+c]; if(grp) grp[v]=Math.min(3,j.data[v*j.nc]); }
+        if(fl) q.ml=this.R.meshlets.make({name:'boat: '+(mat.name||'part'),pos:P3,idx:ia.data,ib,short:ia.ct===5123,grp,ranges:[[0,ia.count,q.blend?1:0]]}); } }
     gl.bindVertexArray(typeof quadVAO!=='undefined'?quadVAO:null); this.tris=tris;
     /* the jets' pivots from the skeleton (the bones carry a translation only) */
     const gpos=M.worldPos;
@@ -36619,6 +36707,8 @@ class SeaBoat extends PESystem { static key='boat'; static needs = ['assets', 'm
     /* looking down at the boat the camera rides at least 1.1 m above the waves; dragging it low lets that floor go gradually, so it sinks through the surface instead of popping under */
     const hc=this.R.water.waterAt(cam[0],cam[2]), t=clamp((.05-p)/.37,0,1), keep=1-t*t*(3-2*t); if(hc>-1e6) cam[1]+=keep*Math.max(hc+1.1-cam[1],0); cam[1]=Math.max(cam[1],this.R.terrain.heightAt(cam[0],cam[2])+.8); B.camE=cam; }
   /* ---------- drawing: the main pass (opaque parts, then the glass) and the two near shadow cascades ---------- */
+  /* the boat's matrix times each joint's */
+  jointM(){ const o=this.jm||(this.jm=new Float32Array(64)); for(let j=0;j<4;j++) o.set(M4.mul(this.M,this.bones.subarray(j*16,j*16+16)),j*16); return o; }
   draw(host,P,U,depth,ci){ const B=this; if(!B.on||!B.ready||P.onBoat===false) return; if(depth&&ci>1) return;
     if(!depth){ const p=B.pos, r=6.5; if(!FXR.boxVisible(FXR.planes(U.uVP),[p[0]-r,p[1]-r,p[2]-r],[p[0]+r,p[1]+r,p[2]+r])){ B.vis=false; return; } B.vis=true; }
     const pr=depth?(B.pD||(B.pD=geProgram(GE_HEAD+`out vec4 o; void main(){ o=vec4(0.); }`,SEAB_VS))):(B.pM||(B.pM=geProgram(SEAB_FS(),SEAB_VS)));
@@ -36628,7 +36718,8 @@ class SeaBoat extends PESystem { static key='boat'; static needs = ['assets', 'm
     const W=B.white||(B.white=(()=>{ const t=gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,t); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([255,255,255,255])); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR); return t; })());
     const part=q=>{ if(!depth){ gl.uniform1i(L.uMat,q.mat); gl.uniform1i(L.uTri,q.tri); gl.uniform1i(L.uHasBase,q.base?1:0); gl.uniform1i(L.uHasNorm,q.norm?1:0); gl.uniform4fv(L.uBaseCol,q.baseCol); gl.uniform1f(L.uRough,q.rough); gl.uniform1f(L.uMetal,q.metal); gl.uniform1f(L.uNScale,q.nScale); gl.uniform1f(L.uTexS,q.texS); gl.uniform3fv(L.uTint,q.tint);
         gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D,q.base||W); gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D,q.norm||W); }
-      gl.bindVertexArray(q.vao); gl.drawElements(gl.TRIANGLES,q.count,q.itype,0); };
+      gl.bindVertexArray(q.vao); const Z=this.R.meshlets;   /* in clusters (renderer/pe_meshlets.js) */
+      if(!Z||!q.ml||Z.draw(q.ml,U.uVP,{Ms:this.jointM(),bendR:depth?0:this.R.planet&&this.R.planet.bendR||0})<0) gl.drawElements(gl.TRIANGLES,q.count,q.itype,0); };
     gl.disable(gl.CULL_FACE); for(const q of B.prims) if(!q.blend) part(q);
     if(!depth){ gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE); gl.depthMask(false); for(const q of B.prims) if(q.blend) part(q); gl.depthMask(true); gl.disable(gl.BLEND); }
     gl.vertexAttrib4f(2,0,0,0,1); gl.vertexAttrib4f(3,0,0,0,1); gl.activeTexture(gl.TEXTURE0); gl.bindVertexArray(typeof quadVAO!=='undefined'?quadVAO:null); }
@@ -51573,6 +51664,619 @@ GameEngine.schema['Worker jobs'] = { jobNavPath: { v: GE_JOB_WHERE[0], options: 
   _note: 'The heavy jobs run on the worker pool by priority (interactive, near, normal, background), can be cancelled, and fall back to the main thread when no worker is free. Main thread (as before) runs each exactly as before v186. Commands: jobs, jobcheck, workers.' };
 
 /* =====================================================================
+   Predator Engine · renderer · big meshes drawn in small clusters (renderer/pe_meshlets.js): class MeshletSystem (Meshlets). v195.  @after engine/core/pe_heavy_jobs.js
+   A big mesh is one draw: all of it goes through the vertex shader even when half of it faces away or is out of view. Here it is cut once into clusters of at most
+   64 triangles (128 in open sheets) that lie together and face the same way, its index buffer is put in that order (same triangles, same vertices), and each frame only the clusters
+   that can be seen are drawn, for the camera, for each sun shadow map, for the mirror in the water.
+   A cluster is left out when
+   bounds   its sphere is outside the view (or outside the shadow map's box);
+   facing   every triangle in it faces away from the eye (or from the sun). This is only right where a surface is closed, so that the front of it covers the back:
+        the builder finds that out by itself. Corners at the same place are joined, the pieces of the mesh are found, and a piece is closed when each edge is
+        used once in each direction. Open sheets (car panels seen from both sides) are only tested by their bounds. An owner may say its openings
+        are out of sight (sealed: rocks cut off below the ground), except for some vertices (open: rocks cut by a cave). With the eye inside a piece's box nothing
+        of it is left out for its facing. Glass and other blended parts keep their order and are only tested by their bounds.
+   The eye (or the direction of an orthographic view) is worked out from the matrix, in the mesh's own space, so moving, turning, scaled and mirrored objects work too.
+   Meshlets.make(spec)        spec: {name, pos (xyz), idx, ib (its element buffer), short (16-bit indices), ranges [[at,n,mode]], grp (a joint for each vertex), sealed, open, grow (metres the shader may move a vertex)}
+                mode 0 = opaque, 1 = keep the order. Returns a record at once; the work is done on a worker thread and the record is used when it is ready.
+   Meshlets.draw(m, VP, opt)  the vertex array bound. opt: {M (matrix), Ms (a matrix for each joint, 16 floats each), bendR, runs+nRuns (only these index runs), from+to}
+                Returns the triangles drawn, or -1 when the caller has to draw the mesh itself (not ready, or switched off).
+   Meshlets.free(m)           the mesh is gone
+   Used by    the static rocks and sea stacks (inside the blocks of renderer/chunks_shared.js), the car, the boat, the big shapes among the objects (spheres, rings), the
+        roads and the cave walls. Not for plants (instanced, small meshes with their own detail levels), the ground (its 256 blocks are such clusters already) and
+        skinned characters (their triangles move against each other).
+   Settings (group Performance): meshlets on or off, meshFacing. Worker jobs: jobMeshlets. Command: meshlets. A line in the Report.
+   Cost: a few hundred short tests a frame; the clusters in view go out in one multi-draw call.
+   WebGPU only: real mesh shaders are in neither; WebGPU can do these tests in a compute shader and issue the draws itself.
+   ===================================================================== */
+/* self-contained: shipped to the worker as text; the main thread runs the same function */
+const GE_JOB_MESHLETS = function (d) {
+  const pos = d.pos, src = d.idx, nt = src.length / 3, nv = pos.length / 3, MAX = d.max || 128, SHUT = d.shut || 64; /* open sheets in larger clusters: only their bounds are tested */
+  let lo = [1e30, 1e30, 1e30], hi = [-1e30, -1e30, -1e30];
+  for (let i = 0; i < pos.length; i += 3)
+    for (let k = 0; k < 3; k++) {
+      if (pos[i + k] < lo[k])
+        lo[k] = pos[i + k];
+      if (pos[i + k] > hi[k])
+        hi[k] = pos[i + k];
+    }
+  const ext = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], 1e-9), q = d.weld || Math.max(ext * 1e-6, 1e-5);
+  /* corners at the same place are one */
+  let cap = 16;
+  while (cap < nv * 2)
+    cap *= 2;
+  const tab = new Int32Array(cap).fill(-1), id = new Int32Array(nv), Q = new Int32Array(nv * 3), grp = d.grp;
+  for (let v = 0; v < nv; v++) {
+    const a = Q[v * 3] = Math.round((pos[v * 3] - lo[0]) / q), b = Q[v * 3 + 1] = Math.round((pos[v * 3 + 1] - lo[1]) / q), c = Q[v * 3 + 2] = Math.round((pos[v * 3 + 2] - lo[2]) / q);
+    let h = (Math.imul(a, 73856093) ^ Math.imul(b, 19349663) ^ Math.imul(c, 83492791));
+    h = (h ^ h >>> 15) & cap - 1;
+    for (;;) {
+      const o = tab[h];
+      if (o < 0) {
+        tab[h] = v;
+        id[v] = v;
+        break;
+      }
+      if (Q[o * 3] === a && Q[o * 3 + 1] === b && Q[o * 3 + 2] === c && (!grp || grp[o] === grp[v])) {
+        id[v] = o;
+        break;
+      }
+      h = h + 1 & cap - 1;
+    }
+  }
+  const mode = new Uint8Array(nt), rng = d.ranges || [[0, src.length, 0]];
+  for (const r of rng)
+    if (r[2])
+      mode.fill(1, r[0] / 3, (r[0] + r[1]) / 3);
+  /* the pieces, and which are closed: every edge as often one way as the other */
+  const up = new Int32Array(nv), find = x => {
+    while (up[x] !== x)
+      x = up[x] = up[up[x]];
+    return x;
+  };
+  for (let v = 0; v < nv; v++)
+    up[v] = id[v];
+  for (let t = 0; t < nt; t++) {
+    if (mode[t])
+      continue;
+    const a = find(id[src[t * 3]]);
+    up[find(id[src[t * 3 + 1]])] = a;
+    up[find(id[src[t * 3 + 2]])] = a;
+  }
+  const bad = new Uint8Array(nv); /* by a piece's root */
+  let ecap = 16;
+  while (ecap < nt * 4)
+    ecap *= 2;
+  const ea = new Int32Array(ecap).fill(-1), eb = new Int32Array(ecap), en = new Int32Array(ecap);
+  for (let t = 0; t < nt; t++) {
+    if (mode[t])
+      continue;
+    for (let k = 0; k < 3; k++) {
+      const a = id[src[t * 3 + k]], b = id[src[t * 3 + (k + 1) % 3]];
+      if (a === b)
+        continue;
+      const x = a < b ? a : b, y = a < b ? b : a;
+      let h = Math.imul(x, 73856093) ^ Math.imul(y, 19349663);
+      h = (h ^ h >>> 15) & ecap - 1;
+      while (ea[h] >= 0 && (ea[h] !== x || eb[h] !== y))
+        h = h + 1 & ecap - 1;
+      ea[h] = x;
+      eb[h] = y;
+      en[h] += a < b ? 1 : -1;
+    }
+  }
+  const open = d.open || [];
+  for (let h = 0; h < ecap; h++)
+    if (ea[h] >= 0 && en[h])
+      bad[find(ea[h])] |= 1;
+  if (d.sealed) {
+    bad.fill(0);
+    for (const o of open)
+      for (let v = o[0]; v < o[1]; v++)
+        bad[find(id[v])] = 1;
+  }
+  const box = new Float32Array(nv * 6), vol = new Float64Array(nv), area = new Float64Array(nv);
+  for (let v = 0; v < nv; v++)
+    for (let k = 0; k < 3; k++) {
+      box[v * 6 + k] = 1e30;
+      box[v * 6 + 3 + k] = -1e30;
+    }
+  for (let i = 0; i < src.length; i++) {
+    const r = find(id[src[i]]) * 6, p = src[i] * 3;
+    for (let k = 0; k < 3; k++) {
+      if (pos[p + k] < box[r + k])
+        box[r + k] = pos[p + k];
+      if (pos[p + k] > box[r + 3 + k])
+        box[r + 3 + k] = pos[p + k];
+    }
+  }
+  const F = new Float32Array(nt * 6), root = new Int32Array(nt); /* each triangle: its middle, its unit normal */
+  for (let t = 0; t < nt; t++) {
+    const a = src[t * 3] * 3, b = src[t * 3 + 1] * 3, c = src[t * 3 + 2] * 3, r = root[t] = find(id[src[t * 3]]), o = t * 6;
+    const ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2], wx = pos[c] - pos[a], wy = pos[c + 1] - pos[a + 1], wz = pos[c + 2] - pos[a + 2];
+    const nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx, l = Math.hypot(nx, ny, nz);
+    for (let k = 0; k < 3; k++)
+      F[o + k] = (pos[a + k] + pos[b + k] + pos[c + k]) / 3;
+    if (l > 0) {
+      F[o + 3] = nx / l;
+      F[o + 4] = ny / l;
+      F[o + 5] = nz / l;
+    }
+    vol[r] += nx * (pos[a] - (box[r * 6] + box[r * 6 + 3]) / 2) + ny * (pos[a + 1] - (box[r * 6 + 1] + box[r * 6 + 4]) / 2) + nz * (pos[a + 2] - (box[r * 6 + 2] + box[r * 6 + 5]) / 2);
+    area[r] += l;
+  }
+  const shut = new Int8Array(nt); /* 1 or -1: closed, its normals point out or in */
+  let nShut = 0;
+  for (let t = 0; t < nt; t++) {
+    const r = root[t];
+    if (!mode[t] && !bad[r] && Math.abs(vol[r]) > 1e-4 * Math.pow(area[r], 1.5)) {
+      shut[t] = vol[r] > 0 ? 1 : -1;
+      nShut++;
+    }
+  }
+  /* split by the longest side (place and facing together) until a cluster is small enough */
+  const perm = new Uint32Array(nt), key = new Float32Array(nt), out = [];
+  for (let t = 0; t < nt; t++)
+    perm[t] = t;
+  const split = (a, b, scale, W, M) => {
+    if (b - a <= M) {
+      out.push(a, b);
+      return;
+    }
+    let best = -1, ax = 0;
+    for (let k = 0; k < 6; k++) {
+      let l = 1e30, h = -1e30;
+      for (let i = a; i < b; i++) {
+        const x = F[perm[i] * 6 + k];
+        if (x < l)
+          l = x;
+        if (x > h)
+          h = x;
+      }
+      const s = (h - l) * (k < 3 ? scale : W);
+      if (s > best) {
+        best = s;
+        ax = k;
+      }
+    }
+    for (let i = a; i < b; i++)
+      key[perm[i]] = F[perm[i] * 6 + ax];
+    const n = b - a, m = a + Math.max(1, Math.round(n / M / 2)) * M, mid = m < b ? m : a + (n >> 1);
+    let l = a, r = b - 1;
+    while (l < r) { /* quickselect */
+      const p = key[perm[l + r >> 1]];
+      let i = l, j = r;
+      while (i <= j) {
+        while (key[perm[i]] < p)
+          i++;
+        while (key[perm[j]] > p)
+          j--;
+        if (i <= j) {
+          const x = perm[i];
+          perm[i++] = perm[j];
+          perm[j--] = x;
+        }
+      }
+      if (mid <= j)
+        r = j;
+      else if (mid >= i)
+        l = i;
+      else
+        break;
+    }
+    split(a, mid, scale, W, M);
+    split(mid, b, scale, W, M);
+  };
+  for (const r of rng) {
+    const a = r[0] / 3, b = a + r[1] / 3;
+    if (r[2]) {
+      for (let i = a; i < b; i += MAX)
+        out.push(i, Math.min(b, i + MAX));
+      continue;
+    }
+    const kind = t => (grp ? grp[src[t * 3]] * 2 : 0) + (shut[t] ? 1 : 0), S = perm.subarray(a, b);
+    let first = kind(a), mixed = false;
+    for (let t = a + 1; t < b && !mixed; t++)
+      mixed = kind(t) !== first;
+    if (mixed)
+      S.sort((x, y) => kind(x) - kind(y) || x - y);
+    for (let i = a; i < b;) {
+      const k = kind(perm[i]);
+      let j = i + 1;
+      while (j < b && (!mixed || kind(perm[j]) === k))
+        j++;
+      if (k & 1) { /* closed: piece by piece (small ones together), each by place and facing (its own size against the spread of its normals) */
+        const T = perm.subarray(i, j).sort((x, y) => root[x] - root[y] || x - y);
+        for (let u = 0; u < T.length;) {
+          let v = u, len = 0, m = 0;
+          while (v < T.length) {
+            const r = root[T[v]];
+            let w = v;
+            while (w < T.length && root[T[w]] === r)
+              w++;
+            if (v > u && w - u > SHUT)
+              break;
+            len += Math.max(box[r * 6 + 3] - box[r * 6], box[r * 6 + 4] - box[r * 6 + 1], box[r * 6 + 5] - box[r * 6 + 2]);
+            m++;
+            v = w;
+          }
+          split(i + u, i + v, m / Math.max(len, 1e-9), 1, SHUT);
+          u = v;
+        }
+      }
+      else /* open: by place, so that the bounds are tight */
+        split(i, j, 1, 0, MAX);
+      i = j;
+    }
+  }
+  const n = out.length / 2, idx = new Uint32Array(src.length), at = new Uint32Array(n), cnt = new Uint32Array(n), S = new Float32Array(n * 4), A = new Float32Array(n * 4), P = new Float32Array(n * 3), B = new Float32Array(n * 6), J = new Uint8Array(n);
+  let cones = 0;
+  for (let c = 0; c < n; c++) {
+    const a = out[c * 2], b = out[c * 2 + 1], T = perm.subarray(a, b).sort();
+    at[c] = a * 3;
+    cnt[c] = (b - a) * 3;
+    J[c] = grp ? grp[src[T[0] * 3]] : 0;
+    const l = [1e30, 1e30, 1e30], h = [-1e30, -1e30, -1e30], ax = [0, 0, 0], bb = [1e30, 1e30, 1e30, -1e30, -1e30, -1e30], s0 = shut[T[0]];
+    for (let i = 0; i < T.length; i++) {
+      const t = T[i], r = root[t] * 6;
+      for (let k = 0; k < 3; k++) {
+        const v = src[t * 3 + k];
+        idx[(a + i) * 3 + k] = v;
+        for (let m = 0; m < 3; m++) {
+          const x = pos[v * 3 + m];
+          if (x < l[m])
+            l[m] = x;
+          if (x > h[m])
+            h[m] = x;
+        }
+        ax[k] += F[t * 6 + 3 + k] * shut[t];
+        if (box[r + k] < bb[k])
+          bb[k] = box[r + k];
+        if (box[r + 3 + k] > bb[3 + k])
+          bb[3 + k] = box[r + 3 + k];
+      }
+    }
+    const x = (l[0] + h[0]) / 2, y = (l[1] + h[1]) / 2, z = (l[2] + h[2]) / 2;
+    let R = 0;
+    for (let i = a * 3; i < b * 3; i++) {
+      const p = idx[i] * 3;
+      R = Math.max(R, Math.hypot(pos[p] - x, pos[p + 1] - y, pos[p + 2] - z));
+    }
+    S.set([x, y, z, R * 1.0005 + 1e-6 * ext + (d.grow || 0)], c * 4);
+    B.set(bb, c * 6);
+    A[c * 4 + 3] = 2; /* no cone: never left out for its facing */
+    const len = Math.hypot(ax[0], ax[1], ax[2]);
+    if (!s0 || len < 1e-6)
+      continue;
+    ax[0] /= len;
+    ax[1] /= len;
+    ax[2] /= len;
+    let low = 1, far = 0;
+    for (const t of T) {
+      const o = t * 6, s = shut[t], nx = F[o + 3] * s, ny = F[o + 4] * s, nz = F[o + 5] * s;
+      if (!nx && !ny && !nz)
+        continue;
+      const dn = nx * ax[0] + ny * ax[1] + nz * ax[2];
+      if (dn < low)
+        low = dn;
+      if (dn > .05)
+        far = Math.max(far, ((x - F[o]) * nx + (y - F[o + 1]) * ny + (z - F[o + 2]) * nz) / dn);
+    }
+    if (low < .1)
+      continue;
+    cones++;
+    A.set([ax[0], ax[1], ax[2], Math.sqrt(1 - low * low) + .002], c * 4);
+    P.set([x - ax[0] * far, y - ax[1] * far, z - ax[2] * far], c * 3); /* a point behind every triangle's plane */
+  }
+  return { idx, at, cnt, S, A, P, B, J, n, cones, shut: nShut, tris: nt };
+};
+class MeshletSystem extends PESystem {
+  static key = 'meshlets';
+  static needs = ['core'];
+  static uses = ['workers', 'heavyJobs', 'commands'];
+  static persist = ['list']; /* the meshes keep their records over a reload */
+  constructor() {
+    super('renderer.meshlets', { label: 'Meshlets: big meshes in clusters, only those in view are drawn', file: 'renderer/pe_meshlets.js', groups: ['Performance'] });
+    this.list = new Set();
+    this.md = undefined;
+    this.first = new Int32Array(4096); /* the runs of one draw: byte offsets and counts */
+    this.count = new Int32Array(4096);
+    this.now = { all: 0, tri: 0, draws: 0, calls: 0 };
+    this.last = this.now;
+    this.gen = 0;
+    this.views = [];
+  }
+  isOn(P) {
+    return P.meshlets !== false;
+  }
+  init(R) {
+    this.R = R;
+    Predator.step('renderer.meshlets', 'the cluster counts of the last frame are kept for the Report', (dt, t, P) => {
+      this.P = P;
+      this.last = this.now;
+      this.now = { all: 0, tri: 0, draws: 0, calls: 0 };
+    });
+    if (R.commands)
+      R.commands.on('meshlets', () => this.report(), 'meshlets: the meshes cut into clusters, and how many triangles were left out in the last frame');
+  }
+  /* cut a mesh (see the header). The record is empty until the work is done */
+  make(d) {
+    const m = { name: d.name, ready: false, dead: false, ib: d.ib, short: !!d.short, r: null, bent: null, bentR: 0 };
+    if (!d.idx || d.idx.length < 1500)
+      return m; /* too small to be worth it */
+    const job = { pos: d.pos instanceof Float32Array ? d.pos : new Float32Array(d.pos), idx: d.idx instanceof Uint32Array ? d.idx : new Uint32Array(d.idx), ranges: d.ranges, grp: d.grp, sealed: d.sealed, open: d.open, grow: d.grow };
+    this.list.add(m);
+    const t0 = performance.now(), H = this.R.heavyJobs, here = how => {
+      const t = performance.now(), r = GE_JOB_MESHLETS(job);
+      if (H)
+        H.count('meshlets', how, performance.now() - t);
+      this.land(m, r);
+    };
+    if (!H || !H.on('jobMeshlets')) {
+      here('main');
+      return m;
+    }
+    this.R.workers.define('meshlets', GE_JOB_MESHLETS.toString());
+    const q = this.R.workers.run('meshlets', job, { pri: 'background', tag: 'meshlets.' + (m.name || '') }), mm = performance.now() - t0;
+    q.then(r => {
+      const t = performance.now();
+      this.land(m, r);
+      H.count('meshlets', 'worker', mm + performance.now() - t, q.info ? q.info.ms : 0);
+    }, () => {
+      if (!m.dead)
+        here('fallback');
+    });
+    return m;
+  }
+  /* the result: the same triangles in their new order go into the mesh's element buffer */
+  land(m, r) {
+    if (m.dead || !gl.isBuffer(m.ib))
+      return this.free(m);
+    gl.bindVertexArray(null);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.ib);
+    gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, m.short ? new Uint16Array(r.idx) : r.idx);
+    gl.bindVertexArray(quadVAO);
+    r.idx = null;
+    m.r = r;
+    m.ready = true;
+  }
+  free(m) {
+    if (!m)
+      return;
+    m.dead = true;
+    m.ready = false;
+    m.r = null;
+    this.list.delete(m);
+  }
+  /* what a view sees, in the space of a mesh placed by M: its planes, and the eye or the direction it looks in */
+  view(V, VP, M) {
+    let A = VP;
+    if (M) {
+      A = V.A || (V.A = new Float64Array(16));
+      for (let c = 0; c < 4; c++)
+        for (let r = 0; r < 4; r++)
+          A[c * 4 + r] = VP[r] * M[c * 4] + VP[4 + r] * M[c * 4 + 1] + VP[8 + r] * M[c * 4 + 2] + VP[12 + r] * M[c * 4 + 3];
+    }
+    const pl = V.pl || (V.pl = new Float64Array(24)), e = V.e || (V.e = new Float64Array(3));
+    for (let k = 0; k < 6; k++) {
+      const r = k >> 1, s = k & 1 ? -1 : 1, a = A[3] + s * A[r], b = A[7] + s * A[4 + r], c = A[11] + s * A[8 + r], d = A[15] + s * A[12 + r], l = Math.hypot(a, b, c) || 1;
+      pl[k * 4] = a / l;
+      pl[k * 4 + 1] = b / l;
+      pl[k * 4 + 2] = c / l;
+      pl[k * 4 + 3] = d / l;
+    }
+    V.ortho = Math.hypot(A[3], A[7], A[11]) < 1e-9;
+    if (V.ortho) { /* the way the rays go: across the lines of equal x and y */
+      let x = A[4] * A[9] - A[8] * A[5], y = A[8] * A[1] - A[0] * A[9], z = A[0] * A[5] - A[4] * A[1];
+      const l = Math.hypot(x, y, z) || 1, s = A[2] * x + A[6] * y + A[10] * z < 0 ? -1 : 1;
+      e[0] = x / l * s;
+      e[1] = y / l * s;
+      e[2] = z / l * s;
+    }
+    else { /* the point where x, y and w are all 0 */
+      const a = A[0], b = A[4], c = A[8], d = -A[12], f = A[1], g = A[5], h = A[9], i = -A[13], j = A[3], k = A[7], l = A[11], n = -A[15];
+      const D = a * (g * l - h * k) - b * (f * l - h * j) + c * (f * k - g * j);
+      e[0] = (d * (g * l - h * k) - b * (i * l - h * n) + c * (i * k - g * n)) / D;
+      e[1] = (a * (i * l - h * n) - d * (f * l - h * j) + c * (f * n - i * j)) / D;
+      e[2] = (a * (g * n - i * k) - b * (f * n - i * j) + d * (f * k - g * j)) / D;
+      V.ok = Number.isFinite(e[0] + e[1] + e[2]);
+    }
+    if (V.ortho)
+      V.ok = true;
+    return V;
+  }
+  /* the planet's bend (GE_BEND) at a point: where it goes, and by what angle things there are turned */
+  bend(p, R, o) {
+    const s = Math.hypot(p[0], p[2]);
+    o[3] = 0;
+    if (s < 1e-4) {
+      o[0] = p[0];
+      o[1] = p[1];
+      o[2] = p[2];
+      return o;
+    }
+    const th = s / R, hf = Math.sin(th * .5), k = (R + p[1]) * Math.sin(th) / s;
+    o[0] = p[0] * k;
+    o[1] = p[1] * Math.cos(th) - 2 * R * hf * hf;
+    o[2] = p[2] * k;
+    o[3] = th;
+    return o;
+  }
+  /* turn v by the angle th about the level axis across the way (x,z) leads out */
+  turn(v, i, x, z, th) {
+    const s = Math.hypot(x, z) || 1, ux = x / s, uz = z / s, c = Math.cos(th), n = Math.sin(th), a = v[i] * ux + v[i + 2] * uz, y = v[i + 1], b = -v[i] * uz + v[i + 2] * ux, a2 = a * c + y * n;
+    v[i + 1] = y * c - a * n;
+    v[i] = a2 * ux - b * uz;
+    v[i + 2] = a2 * uz + b * ux;
+  }
+  /* a world mesh on the planet: its spheres, cones and apexes where the bend puts them (worked out again only when the planet's size changes) */
+  bentOf(m, R) {
+    if (m.bent && m.bentR === R)
+      return m.bent;
+    const r = m.r, S = r.S.slice(), A = r.A.slice(), P = r.P.slice(), o = [0, 0, 0, 0], d = [0, 0, 0];
+    for (let c = 0; c < r.n; c++) {
+      const i = c * 4, j = c * 3, x = S[i], y = S[i + 1], z = S[i + 2], q = S[i + 3];
+      this.bend([x, y, z], R, o);
+      d[0] = P[j] - x;
+      d[1] = P[j + 1] - y;
+      d[2] = P[j + 2] - z;
+      this.turn(d, 0, x, z, o[3]);
+      this.turn(A, i, x, z, o[3]);
+      const loose = q * (2 * q + Math.abs(y)) / R + .01 * q; /* inside a cluster the bend is not quite the same everywhere */
+      for (let k = 0; k < 3; k++) {
+        S[i + k] = o[k];
+        P[j + k] = o[k] + d[k] - A[i + k] * loose;
+      }
+      S[i + 3] = q + loose;
+      A[i + 3] += 2 * q / R + .01;
+    }
+    m.bentR = R;
+    return m.bent = { S, A, P };
+  }
+  /* a moving object's matrix with the bend at the place where it stands */
+  bentM(M, R) {
+    const o = this.bend([M[12], M[13], M[14]], R, [0, 0, 0, 0]), T = Float64Array.from(M);
+    for (let c = 0; c < 3; c++)
+      this.turn(T, c * 4, M[12], M[14], o[3]);
+    T[12] = o[0];
+    T[13] = o[1];
+    T[14] = o[2];
+    return T;
+  }
+  draw(m, VP, o) {
+    const P = this.P || {};
+    if (!m || !m.ready || P.meshlets === false || !VP)
+      return -1;
+    if (this.md === undefined)
+      this.md = gl.getExtension('WEBGL_multi_draw') || null;
+    const r = m.r, own = o && (o.M || o.Ms), R = o && o.bendR || 0, face = P.meshFacing !== false && !(o && o.face === false);
+    let S = r.S, A = r.A, Q = r.P;
+    const V = this.views, loose = R && own ? .02 : 0;
+    if (R && !own) {
+      const b = this.bentOf(m, R);
+      S = b.S;
+      A = b.A;
+      Q = b.P;
+    }
+    let g = -1, v = null, pl = null, e = null, ei = null;
+    const look = j => {
+      let M = null;
+      if (own) {
+        M = o.Ms ? o.Ms.subarray(j * 16, j * 16 + 16) : o.M;
+        if (R)
+          M = this.bentM(M, R);
+      }
+      v = this.view(V[0] || (V[0] = {}), VP, M);
+      pl = v.pl;
+      ei = e = v.e;
+      g = j;
+    };
+    /* which clusters: those of the runs asked for, or of from..to */
+    const runs = o && o.runs, nr = runs ? o.nRuns : 2, size = m.short ? 2 : 4, B = r.B;
+    if (this.first.length < r.n + 2) {
+      this.first = new Int32Array(r.n * 2);
+      this.count = new Int32Array(r.n * 2);
+    }
+    const F = this.first, C = this.count;
+    let n = 0, tri = 0, all = 0, end = -1;
+    for (let q = 0; q < nr; q += 2) {
+      const a = runs ? runs[q] : o && o.from || 0, b = runs ? a + runs[q + 1] : o && o.to !== undefined ? o.to : r.tris * 3;
+      let c = 0, hi = r.n;
+      while (c < hi) { /* the first cluster of the run */
+        const k = c + hi >> 1;
+        if (r.at[k] < a)
+          c = k + 1;
+        else
+          hi = k;
+      }
+      for (; c < r.n && r.at[c] < b; c++) {
+        const cnt = r.cnt[c], i = c * 4;
+        all += cnt;
+        if (r.J[c] !== g || !v)
+          look(r.J[c]);
+        const x = S[i], y = S[i + 1], z = S[i + 2], w = -S[i + 3] * (1 + loose);
+        if (pl[0] * x + pl[1] * y + pl[2] * z + pl[3] < w || pl[4] * x + pl[5] * y + pl[6] * z + pl[7] < w || pl[8] * x + pl[9] * y + pl[10] * z + pl[11] < w || pl[12] * x + pl[13] * y + pl[14] * z + pl[15] < w || pl[16] * x + pl[17] * y + pl[18] * z + pl[19] < w || pl[20] * x + pl[21] * y + pl[22] * z + pl[23] < w)
+          continue;
+        const cut = A[i + 3] + loose;
+        if (face && cut < 1 && v.ok) {
+          if (v.ortho) {
+            if (e[0] * A[i] + e[1] * A[i + 1] + e[2] * A[i + 2] >= cut)
+              continue;
+          }
+          else {
+            const j = c * 3, dx = Q[j] - e[0], dy = Q[j + 1] - e[1], dz = Q[j + 2] - e[2];
+            if (dx * A[i] + dy * A[i + 1] + dz * A[i + 2] >= cut * Math.hypot(dx, dy, dz) && !this.inside(B, c * 6, S, i, r.S, e, m.pad || .4))
+              continue;
+          }
+        }
+        tri += cnt;
+        if (n && end === r.at[c])
+          C[n - 1] += cnt;
+        else {
+          F[n] = r.at[c] * size;
+          C[n++] = cnt;
+        }
+        end = r.at[c] + cnt;
+      }
+    }
+    const N = this.now, most = this.md ? 256 : 48;
+    /* too many short runs: the smallest gaps are drawn as well */
+    for (let gap = 384; n > most; gap *= 2) {
+      let k = 0;
+      for (let q = 1; q < n; q++) {
+        const hole = F[q] / size - F[k] / size - C[k];
+        if (hole <= gap) {
+          C[k] += hole + C[q];
+          tri += hole;
+        }
+        else {
+          F[++k] = F[q];
+          C[k] = C[q];
+        }
+      }
+      n = k + 1;
+    }
+    N.all += all / 3;
+    N.tri += tri / 3;
+    N.draws++;
+    if (!n)
+      return 0;
+    const ty = m.short ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT;
+    if (this.md && n > 1) {
+      this.md.multiDrawElementsWEBGL(gl.TRIANGLES, C, 0, ty, F, 0, n);
+      N.calls++;
+      if (gl.__ge) {
+        gl.__ge.c++;
+        gl.__ge.t += tri / 3;
+      }
+    }
+    else
+      for (let q = 0; q < n; q++) {
+        gl.drawElements(gl.TRIANGLES, C[q], ty, F[q]);
+        N.calls++;
+      }
+    return tri / 3;
+  }
+  /* is the eye in the box round the pieces a cluster belongs to? (S0: the clusters before the bend, which moves the box as it moved the cluster) */
+  inside(B, b, S, i, S0, e, pad) {
+    const x = e[0] - S[i] + S0[i], y = e[1] - S[i + 1] + S0[i + 1], z = e[2] - S[i + 2] + S0[i + 2];
+    return x > B[b] - pad && y > B[b + 1] - pad && z > B[b + 2] - pad && x < B[b + 3] + pad && y < B[b + 4] + pad && z < B[b + 5] + pad;
+  }
+  report() {
+    const L = this.last;
+    return { on: !this.P || this.P.meshlets !== false, facing: !this.P || this.P.meshFacing !== false, multiDraw: !!this.md, lastFrame: { triangles: Math.round(L.all), drawn: Math.round(L.tri), meshes: L.draws, drawCalls: L.calls },
+      meshes: [...this.list].map(m => m.ready ? { name: m.name, triangles: m.r.tris, clusters: m.r.n, withFacing: m.r.cones, closed: Math.round(m.r.shut / m.r.tris * 100) + '%' } : { name: m.name, waiting: true }) };
+  }
+  line() {
+    const L = this.last;
+    return this.P && this.P.meshlets === false ? 'meshlets: off' : `meshlets: ${Math.round(L.tri / 1000)}k of ${Math.round(L.all / 1000)}k triangles of the big meshes drawn (${L.draws} views of ${this.list.size} meshes)`;
+  }
+}
+Predator.auto(MeshletSystem, 'Meshlets');
+GameEngine.schema.Performance = Object.assign(GameEngine.schema.Performance || {}, { meshlets: { v: true, label: 'Meshlets: big meshes (rocks, sea stacks, car, boat, objects, roads) in small clusters, only those in view are drawn (off = each mesh whole)' },
+  meshFacing: { v: true, label: 'Meshlets: also leave out clusters that face away (closed surfaces only, so nothing is missing)' } });
+GameEngine.schema['Worker jobs'] = Object.assign(GameEngine.schema['Worker jobs'] || {}, { jobMeshlets: { v: GE_JOB_WHERE[0], options: GE_JOB_WHERE, label: 'Cutting big meshes into clusters' } });
+
+/* =====================================================================
    Predator Engine · core · generation and loading on background threads (core/pe_bg_jobs.js): class BgJobSystem (BgJobs). v187.
    The rule: every use of plant generation, rock generation, parallax / relief generation and loading runs on the worker pool (core/pe_workers.js), as
    core/pe_heavy_jobs.js did for nav, probe shapes, the horizon map, rock shapes and trees. This file moves what was still on the main thread. Each job has
@@ -53488,7 +54192,7 @@ const BgJobs = Predator.make(BgJobSystem); /* v187: ground layers, plants, bark,
 /* systems spread over several files: each file adds its part (Predator.part); the fields only that system writes live in it, the rest stay on the engine object */
 const WaterSys = Predator.make(Predator.partClass('water', 'water', ['terrain', 'vegetation', 'ocean', 'lighting', 'player', 'effects', 'emissive', 'weather', 'sea', 'frame', 'camera'])); /* lakes, rivers, falls, the under-water view, the sea probe */
 const TerrainSys = Predator.make(Predator.partClass('terrain', 'terrain', ['hidden', 'input', 'water', 'texcomp', 'player', 'vegetation', 'frame', 'roads', 'worldRules', 'entities', 'props', 'rocks', 'leaves', 'lighting', 'planet', 'spatial', 'tiers'])); /* heights each frame, editing, relief, the baked ground */
-const RoadSys = Predator.make(Predator.partClass('roads', 'roads', ['terrain', 'water', 'texcomp', 'groundContact'])); /* roads: graded, meshed, drawn */
+const RoadSys = Predator.make(Predator.partClass('roads', 'roads', ['terrain', 'water', 'texcomp', 'groundContact', 'meshlets', 'planet'])); /* roads: graded, meshed, drawn */
 const PhysicsSys = Predator.make(Predator.partClass('physics', 'physics', ['entities', 'player', 'holes', 'terrain', 'water', 'spatial', 'interiors', 'events', 'vegetation'])); /* collision queries and moving objects */
 const CameraSys = Predator.make(Predator.partClass('camera', 'camera', ['gui', 'player', 'tiers', 'terrain', 'water', 'entities', 'frame', 'holes', 'spatial', 'vehicles', 'events', 'renderer'])); /* bookmarks and named places (the rigs and fly camera are still old form) */
 const PlayerSys = Predator.make(Predator.partClass('player', 'player', ['terrain', 'water', 'vegetation', 'frame', 'camera', 'gui', 'physics', 'planet', 'entities']));
