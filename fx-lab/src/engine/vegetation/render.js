@@ -14,14 +14,14 @@ Object.assign(GameEngine, {
       const u = prog.u;
       const GG = Predator.R.grassgpu ? Predator.R.grassgpu : null; /* v181: grass and flowers drawn by vegetation/ge_grass_gpu.js when GPU placement or trampling is on */
       for (const s of this.veg.sets) {
-        if ((depth && !s.shadow) || (refl && !s.refl) || (GG && GG.owns(s, depth, refl)))
-          continue;
+        if ((depth && !s.shadow) || (refl && !s.refl) || (GG && GG.owns(s, depth, refl)) || (Predator.R.plantTouch && Predator.R.plantTouch.skips(s)))
+          continue; /* kelp only while the eye is under water (pe_plant_touch.js) */
         for (const va of s.vars)
           for (const li of depth ? [2] : [0, 1]) {
             const n = va.bk[li].n;
             if (!n || (TD && TD.m.has(va)))
               continue;
-            gl.uniform1f(u.uWindK, li === 0 ? wk : 0); /* only the near mesh sways */
+            gl.uniform1f(u.uWindK, li === 0 ? Math.max(wk, 1e-4) : 0); /* only the near mesh sways */
             for (const pt of refl && li === 0 && va.drawM && P.mirrorLod !== false ? va.drawM : va.draw[li]) {
               gl.uniform1i(u.uMode, pt.mode);
               if (pt.tex) {
@@ -59,7 +59,7 @@ Object.assign(GameEngine, {
         for (const s of this.veg.sets)
           for (const va of s.vars) {
             const n = va.bk[3] ? va.bk[3].n : 0;
-            if (!n || !va.spr || (TD && TD.s.has(va)))
+            if (!n || !va.spr || (TD && TD.s.has(va)) || (Predator.R.plantTouch && Predator.R.plantTouch.skips(s)))
               continue;
             if (!on) {
               geUse(sp, U2);

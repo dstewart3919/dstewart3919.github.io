@@ -105,11 +105,11 @@ if (Workers.early)
   Workers.early();
 const BgJobs = Predator.make(BgJobSystem); /* v187: ground layers, plants, bark, relief, detail, cliff map, rock merge, local nav, probe light, light map, packed assets and the first world on the worker pool (core/pe_bg_jobs.js) */
 /* systems spread over several files: each file adds its part (Predator.part); the fields only that system writes live in it, the rest stay on the engine object */
-const WaterSys = Predator.make(Predator.partClass('water', 'water', ['terrain', 'vegetation', 'ocean', 'lighting', 'player', 'effects', 'emissive', 'weather', 'sea', 'frame', 'camera'])); /* lakes, rivers, falls, the under-water view, the sea probe */
+const WaterSys = Predator.make(Predator.partClass('water', 'water', ['terrain', 'vegetation', 'ocean', 'lighting', 'player', 'effects', 'emissive', 'weather', 'sea', 'frame', 'camera', 'waterNear', 'waterState'])); /* lakes, rivers, falls, the under-water view, the sea probe */
 const TerrainSys = Predator.make(Predator.partClass('terrain', 'terrain', ['hidden', 'input', 'water', 'texcomp', 'player', 'vegetation', 'frame', 'roads', 'worldRules', 'entities', 'props', 'rocks', 'leaves', 'lighting', 'planet', 'spatial', 'tiers'])); /* heights each frame, editing, relief, the baked ground */
 const RoadSys = Predator.make(Predator.partClass('roads', 'roads', ['terrain', 'water', 'texcomp', 'groundContact', 'meshlets', 'planet'])); /* roads: graded, meshed, drawn */
-const PhysicsSys = Predator.make(Predator.partClass('physics', 'physics', ['entities', 'player', 'holes', 'terrain', 'water', 'spatial', 'interiors', 'events', 'vegetation'])); /* collision queries and moving objects */
-const CameraSys = Predator.make(Predator.partClass('camera', 'camera', ['gui', 'player', 'tiers', 'terrain', 'water', 'entities', 'frame', 'holes', 'spatial', 'vehicles', 'events', 'renderer'])); /* bookmarks and named places (the rigs and fly camera are still old form) */
+const PhysicsSys = Predator.make(Predator.partClass('physics', 'physics', ['entities', 'player', 'holes', 'terrain', 'water', 'spatial', 'interiors', 'events', 'vegetation', 'waterState'])); /* collision queries and moving objects */
+const CameraSys = Predator.make(Predator.partClass('camera', 'camera', ['gui', 'player', 'tiers', 'terrain', 'water', 'entities', 'frame', 'holes', 'spatial', 'vehicles', 'events', 'renderer', 'vegetation'])); /* bookmarks and named places (the rigs and fly camera are still old form) */
 const PlayerSys = Predator.make(Predator.partClass('player', 'player', ['terrain', 'water', 'vegetation', 'frame', 'camera', 'gui', 'physics', 'planet', 'entities']));
 const FxSys = Predator.make(Predator.partClass('effects', 'effects', ['entities']));
 const GuiSys = Predator.make(Predator.partClass('gui', 'gui', ['lighting', 'vegetation', 'water', 'weather', 'tiers', 'renderer', 'player', 'camera']));

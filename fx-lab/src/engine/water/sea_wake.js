@@ -100,6 +100,7 @@ const SEAW_QUAL = { 'Extra Low': { N: 160, dx: .85, P: 5, hz: 30 }, 'Low': { N: 
 class SeaWake extends PESystem {
   static key = 'wake';
   static needs = ['boat', 'sea', 'tiers'];
+  static uses = ['waterPush'];
   constructor() {
     super('water.wake', { label: 'Water: boat wake', file: 'sea_wake.js', groups: ['Ocean'], isOn: P => !!(P.boat || P.camMode === GE_CAM[5]) });
     this.W = null;
@@ -215,6 +216,9 @@ class SeaWake extends PESystem {
   }
   /* iWave: dispersive surface waves in a window that follows the boat; the hull is a moving pressure patch. Up to 3 fixed steps a frame, then the slopes for the surface. */
   step(dt, P) {
+    const Z = this.R.waterPush;
+    if (Z && P.waterPush !== false && Z.ready())
+      return Z.step(dt, P, this); /* v197: the same window for everything that touches the water (pe_water_push.js) */
     const B = this.R.boat;
     if (!(B.on && B.ready)) {
       if (this.W)

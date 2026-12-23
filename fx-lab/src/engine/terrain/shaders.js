@@ -10,7 +10,7 @@ GE_PROG.terrain = () => geProgram(GE_HEAD + GE_LM_ON + `in vec3 vP; layout(locat
 #ifdef GE_FFTSEA
         uniform highp sampler2DArray uFG; uniform vec4 uFL;
 #endif
-        ${GE_CAUS} ${GE_CEL}
+        ${GE_CAUS} ${GE_FIELD_GLSL} ${GE_CEL}
  uniform int uView,uSteep,uN,uClip;
  uniform sampler2D uCliff; uniform int uCliffV; uniform vec4 uSeas;   /* the cliff map and its view's index (worldgen/terrain_rules.js) */
         uniform sampler2DArray uMat,uMat2; uniform sampler2D uRel,uRelM,uMac; uniform vec3 uMacD; uniform int uBake; uniform float uGI,uHB,uBump,uLodD,uNrm,uPar,uPom,uUnder,uRelK,uRelO,uRelS; uniform vec3 uTS; float gH,gDist,gRo,gAo; vec3 gN,gE; vec2 gNx,gPo;${GE_PRINT_FS}${GE_GS_FS}${GE_NOISE_T}
@@ -96,7 +96,11 @@ ${GE_GS_SNOW}
           if(dist<uLodD){ vec3 dpx=dFdx(vP), dpy=dFdy(vP), r1v=cross(dpy,n), r2v=cross(n,dpx); float det=dot(dpx,r1v); if(abs(det)>1e-9) n=normalize(n-(r1v*dFdx(hf)+r2v*dFdy(hf))/det*uBump/(1.+dist*.03)); }
           /* under the sea demo's ocean the bed is its sand: an even colour where the water is too deep for detail to show, ripples, grain and weed where it can
              (its FS_OPAQUE); the beach's own ground keeps its look over the first 2 m of water, and steep ground keeps its rock */
-          if(uOcOn>.5&&du>.3){ float ks=smoothstep(.3,2.,du)*(1.-smoothstep(.35,.6,slope)), dw=smoothstep(-30.,-18.,-du); vec3 sa=vec3(.64,.57,.44)*.79;
+          float gBed=uOcOn;
+#ifdef GE_HASF
+          if(uCN.x>.5&&uUW.x>.5&&uUW.z>.5) gBed=1.;   /* v197: a diver sees the old sea's bed as the FFT ocean's: the same sand, light and caustics */
+#endif
+          if(gBed>.5&&du>.3){ float ks=smoothstep(.3,2.,du)*(1.-smoothstep(.35,.6,slope)), dw=smoothstep(-30.,-18.,-du); vec3 sa=vec3(.64,.57,.44)*.79;
             if(dw>.01&&ks>0.){ float ph=dot(vP.xz,vec2(1.3,.45))*1.9+noise(vec3(vP.xz*.35,1.7))*5., rip=sin(ph)*.6+sin(ph*2.+1.3)*.25;
               vec3 a2=vec3(.64,.57,.44)*(.65+.35*fbm(vec3(vP.xz*.08,3.1),3))*(.85+.3*noise(vec3(vP.xz*3.,5.2))); a2=mix(a2,vec3(.12,.16,.08),smoothstep(.6,.75,fbm(vec3(vP.xz*.05,7.3),3))*.7);
               sa=mix(sa,a2,dw); n=normalize(n+vec3(1.3,0.,.45)*rip*.14*dw*ks); }
@@ -115,19 +119,23 @@ ${GE_GS_WET}
             float front=swS*smoothstep(zf-.1-.25*uSw.x*up,zf,hsw);   /* the foamy leading edge */
             swF=clamp(front*(.45+.9*lace)+swS*(ph<.3?.22*lace:.5*smoothstep(.45,.8,strk)*(1.-up)*up*2.),0.,1.)*smoothstep(.02,.1,sh.g);
             wet=max(wet,max(swS,(1.-smoothstep(uSw.x*.75,uSw.x*1.35+.2,hsw+(nz-.5)*.3))*.9)); }
-          col*=1.-.42*wet*(1.-uOcOn*smoothstep(0.,.3,du)); ro=mix(ro,.06,wet); if(swS>0.) col=mix(col,col*vec3(.72,.9,.94),swS*.6);
+          col*=1.-.42*wet*(1.-gBed*smoothstep(0.,.3,du)); ro=mix(ro,.06,wet); if(swS>0.) col=mix(col,col*vec3(.72,.9,.94),swS*.6);
           if(uMacro.x>0.&&du<=.01){ float mv=noise(vec3(vP.xz*.0032,7.1))*.65+noise(vec3(vP.xz*.013,3.3))*.35, mh=noise(vec3(vP.xz*.0021,11.7));   /* the satellite look: wide patches of drier, greener, redder ground over the land */
             col*=max(vec3(.3),1.+uMacro.x*((mv-.5)*vec3(.55,.42,.3)+(mh-.5)*vec3(.12,-.2,.08))); }
           ${GE_PRINT_MAIN}int ci; float shd=geShadow(vP,n,ci)*prS, nl=max(dot(n,uSunL),0.); vec3 sun=uSunC*nl*shd+geSpot(vP,n); geGB2(n,col,ro);
           vec3 gb=vec3(0.); if(uGI>0.&&uMacD.z>.5){ vec3 mc=textureLod(uMac,uc,4.).rgb; gb=mc*mc*uSunC*max(uSunL.y,0.)*uGI*.45; }   /* v146: one bounce: sunlight off the ground around this point (its baked colour, blurred) lights faces that look down or sideways */
           vec3 ambK=vec3(1.), ambW=mix(uAmbG+gb,uAmbS,n.y*.5+.5);
-#ifdef GE_FFTSEA
-          if(uOcOn>.5&&du>0.){ float sy=max(uUWr.y,.2), kw=smoothstep(0.,.3,du); vec3 cc=geCaus(vP.xz+uUWr.xz*(du/sy),du,sy); if(uAnime>0.) cc=mix(cc,uUnder>.5?vec3(.75)+2.*smoothstep(1.3,1.6,cc.g):mix(vec3(1.),cc,.3),uAnime); sun*=exp(-uUWs*du/sy)*mix(vec3(1.),cc,smoothstep(0.,.8,du));
+#ifdef GE_HASF
+          if(gBed>.5&&du>0.){ float sy=max(uUWr.y,.2), kw=smoothstep(0.,.3,du); vec3 cc=uCN.x>.5?geCausN(vP.xz+uUWr.xz*(du/sy),du,sy,length(vP-uEye)):geCaus(vP.xz+uUWr.xz*(du/sy),du,sy); if(uAnime>0.) cc=mix(cc,uUnder>.5?vec3(.75)+2.*smoothstep(1.3,1.6,cc.g):mix(vec3(1.),cc,.3),uAnime); sun*=exp(-uUWs*du/sy)*mix(vec3(1.),cc,smoothstep(0.,.8,du));
             ambW=mix(ambW,uUWc*1.4*(.5+.5*n.y)*exp(-uUWs*du*.5),kw); ambK=vec3(1.-kw); }   /* as the sea demo lights its bed: the light scattered in the water instead of the sky's, no glint */   /* under the ocean surface the bed is lit as the sea demo lights its bed: the sun dimmed by the water it came through and focused by the waves, the sky light fading with depth */
           else
 #endif
           if(uUW.x>.5&&du>0.) sun*=exp(-uUWs*du/max(uUWr.y,.2));   /* the water column dims the sun on the seabed (the view from above gets its absorption from the water shader) */
-          if(du>.03&&uOcOn<.5){ vec2 cp=vP.xz*.55, cq=vP.xz*1.25+7.; float ca=noise(vec3(cp+uTime*.35,uTime*.5)), cb=noise(vec3(cp*1.7-uTime*.3+4.,uTime*.4)), cc=noise(vec3(cq-uTime*.4,uTime*.6)), cd=noise(vec3(cq*1.6+uTime*.3+2.,uTime*.5));
+#ifdef GE_HASF
+          if(uCN.x>.5&&gBed<.5&&du>.02){ vec3 Lr=normalize(vec3(uSunL.xz*.75,sqrt(max(1.-.5625*dot(uSunL.xz,uSunL.xz),.05))).xzy); float sy=max(Lr.y,.2); sun*=mix(vec3(1.),geCausN(vP.xz+Lr.xz*(du/sy),du,sy,length(vP-uEye)),smoothstep(0.,.5,du)*smoothstep(.02,.2,uSunL.y)); }   /* v197: the same light on every bed: lakes, rivers, the analytic sea */
+          else
+#endif
+          if(du>.03&&gBed<.5){ vec2 cp=vP.xz*.55, cq=vP.xz*1.25+7.; float ca=noise(vec3(cp+uTime*.35,uTime*.5)), cb=noise(vec3(cp*1.7-uTime*.3+4.,uTime*.4)), cc=noise(vec3(cq-uTime*.4,uTime*.6)), cd=noise(vec3(cq*1.6+uTime*.3+2.,uTime*.5));
             float c1=pow(max(1.-abs(ca-cb)*2.,0.),5.), c2=pow(max(1.-abs(cc-cd)*2.,0.),6.), fk=min(uCaust,2.)*exp(-du*.15)*smoothstep(.03,.4,du); sun*=1.+fk*(c1*2.6+c2*1.1-.35); }   /* the bed's caustics (lakes, rivers, the analytic sea): two scales of bright lines, a little darker between them. v139 made them wider and brighter: thin lines were lost under the lake's surface */
           { vec3 dn=fwidth(n); ro=min(1.,sqrt(ro*ro+min(2.*dot(dn,dn),.18))); }   /* specular anti-aliasing: a surface that turns within the pixel cannot glint sharper than that */
           float spec=pow(max(dot(n,normalize(uSunL-V)),0.),mix(12.,160.,1.-ro))*(1.-ro)*(1.-ro)*.6*nl*shd;   /* dry ground barely glints; wet ground shines */

@@ -25,7 +25,11 @@ GE_PROG.final = () => geProgram(GE_HEAD + `in vec2 vUv; out vec4 o; ${FXR.glsl.c
           ivec2 c1=min(c+ivec2(e.x,0),ivec2(int(N)-1)), c2=min(c+ivec2(0,e.y),ivec2(int(N)-1)), c3=min(c+e,ivec2(int(N)-1));
           float a=uwVert(c), b=uwVert(c1), cc=uwVert(c2), d=uwVert(c3);   /* v147: the mesh's own two triangles per cell (diagonal corner to corner), not bilinear: the lens's waterline now meets the drawn surface exactly, no band where the cut surface shows the bed behind it */
           return uUW.y+(f.x>=f.y?a+(b-a)*f.x+(d-b)*f.y:a+(cc-a)*f.y+(d-cc)*f.x)*uUW.z; }
+        ${GE_CAUS} ${GE_FIELD_GLSL}
         float uwCaus(vec2 sp,float dep){
+#if defined(GE_FFTSEA)||defined(GE_FIELD)
+          if(uCN.x>.5) return .85+(geCausRay(sp,max(dep,.4),max(uUWr.y,.2))-1.)*.9;   /* v197: the shafts and the lines on the bed are the same light */
+#endif
 #ifdef GE_FFTSEA
           return textureLod(uFC,sp/uFL.y,clamp(log2(1.+dep*.35),0.,5.)).g;   /* the FFT ocean's own caustics map */
 #else

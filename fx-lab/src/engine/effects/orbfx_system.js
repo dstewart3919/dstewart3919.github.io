@@ -176,7 +176,7 @@ Predator.part('effects', { fields: ['orbS', 'orbCT', 'orbG', 'orbLast', 'orbET',
         E.strips(S, Math.min(this.R.core.lastDt || .016, .1) * (P.orbSpeed ?? 1), P, K, (a, b, w, ca, cb, al, fl) => S.segs.push([a, b, w, ca, cb, al, fl]));
       }
       geUse(pr, { ...U, uC: o.c, uRad: o.s, uQ: q, uOrbT: ET, uK: K, uCA: hex2lin(P.orbColA || '#ffffff'), uCB: hex2lin(P.orbColB || '#ffffff'), uOpaque: opq ? 1 : 0, uAdd: E.blend === 'add' ? 1 : 0, uPre: E.blend === 'premul' ? 1 : 0, uPad: E.pad || 1, uDayB: P.orbDay ?? 3, uGlow: P.orbGlow ?? 1, uMorph: E.morph && sk === 'sphere' ? .5 - .5 * Math.cos(T * .35) : 0, uHalf: { cube: [.78, .78, .78], card: [.62, 1, .025], torus: [.98, .3, .98], knot: [.9, .3, .9] }[sk] || [1, 1, 1], ...(E.uni && S ? E.uni(S, P, K) : {}) }); /* uHalf: the model's half-size, for effects that need its box */
-      FXR.refl.bindCube(pr, 'uSkyCube', this.R.core.skyState.tex, 12);
+      FXR.refl.bindCube(pr, 'uSkyCube', this.R.core.skyState.tex, 24);
       gl.activeTexture(gl.TEXTURE0);
       gl.enable(gl.DEPTH_TEST);
       gl.depthFunc(gl.LEQUAL);

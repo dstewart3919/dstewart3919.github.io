@@ -311,7 +311,7 @@ Predator.part('water', { fields: ["fWD", "fallMT", "falls", "fallsKey", "fallsR"
       gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
       gl.disable(gl.CULL_FACE); /* premultiplied colour; the distance in alpha is kept */
       const sp = this.R.core.programs.fSheet || (this.R.core.programs.fSheet = geProgram(GE_HEAD + `in vec3 vW,vN; in vec4 vU,vF; in float vTau,vLay; layout(location=0) out vec4 o0; ${GE_COMMON} ${GF_NOISE}
-        uniform samplerCube uSkyCube; uniform float uStyle;
+        uniform samplerCube uSkyCube; uniform float uStyle; uniform vec4 uWSt,uWSp; ${GE_EMIT_GLSL} ${GE_LAVA_COL}
         void main(){ float d=vU.z, u=vU.x, lx=vU.w, H=vF.y, Wd=vF.z, op=vF.w*(vLay>.5?.55:1.); bool AN=uStyle>.5&&uStyle<1.5, SI=uStyle>1.5&&uStyle<2.5, GL=uStyle>2.5;
           float fy=(vTau-uTime)*1.6+vLay*3.7, fq=SI?fy*.22:fy, s1=ffbm(vec2(lx*.55,fq*.42)), s2=fvn(vec2(lx*2.2+7.,fq*1.3)), cl=1.-fwor(vec2(lx*.7,fq*.6)), val=s1*1.05+s2*.3+cl*.45-.55, aer=smoothstep(.15,3.2,d);
           float ed=min(u,1.-u)*Wd*(1.+.18*min(1.,d/H)), rag=fvn(vec2(lx*.7,fy*1.3+31.))*(1.+d*.05), edgeA=smoothstep(0.,.8,ed-rag*.9+.3); val+=smoothstep(1.4,0.,ed)*.4; float hb=H-d; val+=smoothstep(5.5,0.,hb)*.55; val=clamp(val,0.,1.);
@@ -324,11 +324,24 @@ Predator.part('water', { fields: ["fWD", "fallMT", "falls", "fallsKey", "fallsR"
           if(AN){ float lines=step(.8,fvn(vec2(lx*3.3,fy*.07)))*step(.3,val), b1=step(.38,val), b2=step(.7,val); vec3 c=mix(mix(vec3(.16,.48,.82),vec3(.55,.84,1.),b1),vec3(1.),max(max(b2,lines),step(ed,.3)));
             c=mix(c,vec3(1.),step(hb,2.2+.8*fvn(vec2(lx*.9,fy*.3)))); col=c*(uSunC*.42*mix(.7,1.,step(.15,dot(n,uSunL)+.35))*sv+uAmbS*1.3+uAmbG*.4); }
           if(SI) col=mix(col,white*1.05,.55); if(GL){ col=col*.3+vec3(.22,1.,.92)*(.35+2.2*val*val)*(.55+.45*aer)*1.6; }
+          vec3 em=vec3(0.);
+          if(uWSt.x>.5&&uWSt.x<1.5){ float ic=.5+.5*sin(lx*5.+s1*7.); vec3 icy=Lt*mix(vec3(.34,.58,.72),vec3(.86,.95,1.),clamp(val*.6+.4*ic,0.,1.)); col=mix(icy,glassy,.25)+uSunC*pow(max(dot(R,uSunL),0.),160.)*2.*sv; a=clamp(a*1.6,0.,1.); }   /* frozen (pe_water_state.js) */
+          else if(uWSt.x>1.5){ float hot=clamp(.58+.5*val-.18*d/max(H,1.),0.,1.05); em=lavaCol(hot)*uWSp.z; col=Lt*.03+em; a=clamp(a*1.7,0.,1.); }
+          geEm(em*uExp*a,a);
           o0=vec4(geFog(col*uExp,V,dist)*a,a); }`, GF_SHEET_VS));
-      geUse(sp, { ...U, uStyle: st, uTime: this.R.core.time });
-      FXR.refl.bindCube(sp, 'uSkyCube', this.R.core.skyState.tex, 12);
+      const WS = this.R.waterState ? this.R.waterState.now() : 0; /* 1 frozen, 2 lava */
+      geUse(sp, { ...U, uStyle: WS ? 0 : st, uTime: WS === 1 ? 11 : this.R.core.time * (WS === 2 ? .35 : 1) });
+      FXR.refl.bindCube(sp, 'uSkyCube', this.R.core.skyState.tex, 24);
       gl.bindVertexArray(R.vao);
       gl.drawElementsInstanced(gl.TRIANGLES, R.n, gl.UNSIGNED_INT, 0, 2);
+      if (WS) { /* no spray, mist or rainbow from ice or lava */
+        gl.bindVertexArray(quadVAO);
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+        if (this.R.emissive)
+          this.R.emissive.off();
+        return;
+      }
       /* spray, lip drops, mist and the rainbow: one instanced call each */
       const pp = this.R.core.programs.fPart || (this.R.core.programs.fPart = geProgram(GE_HEAD + `in vec2 vC,vS; in float vA; in vec3 vW; layout(location=0) out vec4 o0; ${GE_COMMON} ${GF_NOISE}
         uniform float uMode,uStyle,uBow; uniform sampler2D uScene; uniform vec2 uRes;

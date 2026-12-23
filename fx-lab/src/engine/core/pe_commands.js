@@ -29,7 +29,7 @@ class CommandSystem extends PESystem {
         this.on('ge.' + k, (...a) => GE[k](...a), 'GE.' + k + '(...)');
     this.on('set', (k, v) => typeof k === 'object' ? GE.set(k) : GE.set({ [k]: v }), 'set key value, or set {key:value,...}: change settings live (numbers clamped, rebuilds when a setting needs one)');
     this.on('get', (...k) => GE.get(k.length ? k : undefined), 'get key ...: current values (all when none)');
-    this.on('goto', n => GE.goto(n), 'goto name: a bookmarked view');
+    this.on('goto', (n, ...w) => GE.goto(typeof n === 'string' ? [n, ...w].join(' ') : n, typeof n === 'string' ? undefined : w[0]), 'goto name: a bookmarked view');
     this.on('pad', (x, z, r = 12, y) => GE.pad(+x, +z, +r, y == null ? {} : { y: +y }), 'pad x z [r] [y]: level a building pad (auto height = the mean of the ground there)');
     this.on('keys', (...w) => GE.keys(w.join(' ')), 'keys words: find settings by words');
     this.on('systems', () => GE.systems(), 'the engine\'s systems and the frame\'s order');

@@ -15,7 +15,7 @@ class OceanSurface extends PESystem {
     GE.ocean=()=>OcSurf.report(); }
   /* the range the mesh covers: past it the planet pass paints the sea */
   get reach(){ return this.ranges[OCEAN_LEVELS-1]*.9; }
-  active(P){ const s=this.R.sea.sim; return !!(P.seaModel===GE_SEAS[1]&&s&&s.SP&&P.onWater!==false&&!this.failed); }
+  active(P){ const s=this.R.sea.sim; return !!(P.seaModel===GE_SEAS[1]&&s&&s.SP&&P.onWater!==false&&!this.failed&&!(P.waterStateSea&&P.waterState&&P.waterState!=='Water')); }
   /* one patch: (M/2+1)^2 points; every instance is a quarter node */
   grid(M){ const q=M/2, v=[], idx=[]; for(let j=0;j<=q;j++) for(let i=0;i<=q;i++) v.push(i,j);
     for(let j=0;j<q;j++) for(let i=0;i<q;i++){ const a=j*(q+1)+i, b=a+1, c=a+q+1, d=c+1; idx.push(a,c,b,b,c,d); }
@@ -56,7 +56,7 @@ class OceanSurface extends PESystem {
     return {uOcOn:1,uAnime:this.animeK,sun,uUWc:[0,1,2].map(c=>(sun[c]*el*.5+ambS[c]*1.2)*tint[c]),uUWs:[.3,.056,.043],uUWr:[L[0]/hl*st,ct,L[2]/hl*st]}; }
   /* drawn by the water pass into the frame the rest of the water is drawn into (host.fin, which shares the scene's depth) */
   draw(host,X){ const {P,w,h,VP,V,fin,U,g,eye,zoom,aspect,PN,L,sunC,ambS}=X, sea=this.R.sea, O=sea.sim, SP=O.SP, boat=this.R.boat; this.drawn=false;
-    if(!this.prog&&!this.failed){ try{ this.prog=geProgram(OCEAN_FS(),OCEAN_VS); }catch(e){ this.failed=String(e&&e.message||e).slice(0,600); if(typeof PELog!=='undefined') PELog.add('ocean surface shader',this.failed); } }
+    if(!this.prog&&!this.failed){ try{ this.prog=geProgram(geOceanFs(OCEAN_FS()),OCEAN_VS); }catch(e){ this.failed=String(e&&e.message||e).slice(0,600); if(typeof PELog!=='undefined') PELog.add('ocean surface shader',this.failed); } }
     if(!this.prog) return;
     const Q=OCEAN_QUAL[this.R.tiers.now]||OCEAN_QUAL.Medium; if(Q.M!==this.gridM) this.grid(Q.M);
     const B=this.blurOf(g,w,h); this.select(eye,VP,X.Rp||0,1.3*SP.Hs+2); if(!this.count) return;
@@ -89,7 +89,7 @@ class OceanSurface extends PESystem {
    by the waves, sky light fading with depth, ripples, grain and weed near the camera. It writes its distance and depth, so the ocean refracts it like any bed. */
 const OCEAN_BED_VS=`#version 300 es
 out vec2 vUv; void main(){ vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2)); vUv=p; gl_Position=vec4(p*2.-1.,0.,1.); }`;
-const OCEAN_BED_FS=()=>GE_HEAD+`in vec2 vUv; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${GE_CAUS} ${GE_BEND}
+const OCEAN_BED_FS=()=>GE_HEAD+`in vec2 vUv; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${GE_CAUS} ${GE_FIELD_GLSL} ${GE_BEND}
   uniform sampler2D uT; uniform mat4 uVP; uniform vec3 uCf,uCr,uCu; uniform vec2 uZA;
   float bedD(vec2 q){ vec2 uv=clamp(q/uS+.5,.002,.998); float d0=max(-textureLod(uT,uv,0.).r,.5), o=max(abs(q.x),abs(q.y))-uS*.5; return mix(d0,max(d0,50.),smoothstep(0.,uS*.7,o)); }
   void main(){ vec3 rd=normalize(uCf*uZA.x+uCr*(vUv.x*2.-1.)*uZA.y+uCu*(vUv.y*2.-1.)); if(rd.y>-.002) discard;
@@ -102,7 +102,7 @@ const OCEAN_BED_FS=()=>GE_HEAD+`in vec2 vUv; layout(location=0) out vec4 o0; ${G
       a2=mix(a2,vec3(.12,.16,.08),weed*.7); alb=mix(alb,a2,dw); n=normalize(n+vec3(1.3,0.,.45)*rip*.14*dw); }
     float sy=max(uUWr.y,.2); vec3 att=exp(-uUWs*depth/sy), c=vec3(1.);
 #ifdef GE_FFTSEA
-    c=mix(vec3(1.),geCaus(p.xz+uUWr.xz*(depth/sy),depth,sy),smoothstep(0.,.8,depth));
+    c=mix(vec3(1.),(uCN.x>.5?geCausN(p.xz+uUWr.xz*(depth/sy),depth,sy,t):geCaus(p.xz+uUWr.xz*(depth/sy),depth,sy)),smoothstep(0.,.8,depth));
 #endif
     vec3 amb=uUWc*1.4*(.5+.5*n.y)*exp(-uUWs*depth*.5), col=alb*(uSunC*max(dot(n,uUWr),0.)*att*c+amb);
     o0=vec4(geFog(col*uExp,rd,t),min(t,4.9e4)); }`;

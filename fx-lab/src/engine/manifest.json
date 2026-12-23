@@ -29,7 +29,15 @@
   "system": "lighting"
  },
  {
+  "file": "engine/vegetation/pe_touch_shared.js",
+  "system": "lighting"
+ },
+ {
   "file": "engine/core/core_shaders.js",
+  "system": "core"
+ },
+ {
+  "file": "engine/water/water_field_shared.js",
   "system": "core"
  },
  {
@@ -635,6 +643,10 @@
   "system": "vegetation"
  },
  {
+  "file": "engine/vegetation/pe_plant_touch.js",
+  "system": "vegetation"
+ },
+ {
   "file": "engine/props/props_map.js",
   "system": "props"
  },
@@ -959,6 +971,10 @@
   "system": "water"
  },
  {
+  "file": "engine/water/pe_water_push.js",
+  "system": "water"
+ },
+ {
   "file": "engine/water/ocean_surface.js",
   "system": "water"
  },
@@ -1172,6 +1188,18 @@
  },
  {
   "file": "engine/water/water_iface.js",
+  "system": "water"
+ },
+ {
+  "file": "engine/water/pe_faucet.js",
+  "system": "water"
+ },
+ {
+  "file": "engine/water/pe_water_near.js",
+  "system": "water"
+ },
+ {
+  "file": "engine/water/pe_water_state.js",
   "system": "water"
  },
  {

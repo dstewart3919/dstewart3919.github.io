@@ -89,8 +89,9 @@ class SeaSim extends PESystem { static key='sea'; static needs = ['tiers'];
     gl.bindFramebuffer(gl.FRAMEBUFFER,null); this.sim=n; this.setAniso(); return n; }
   free(){ const O=this.sim; if(!O) return; [O.noise,O.h0,...O.fa,...O.fb,...O.disp,O.deriv,O.caus,...O.hess].forEach(t=>gl.deleteTexture(t)); [O.h0F,...O.fftF,O.causF,...O.asmF.flat()].forEach(f=>gl.deleteFramebuffer(f)); this.sim=null; }
   /* one step of the sea: the spectrum when the sea state changes, then evolve, the FFT passes, the three layers put together, mipmaps, caustics, the self-check */
-  step(P,dt){ const on=P.seaModel===GE_SEAS[1]; if(!on){ if(this.sim) this.free(); return; }
-    const tn=GE_TIERS.indexOf(this.R&&this.R.tiers?this.R.tiers.now:''), N=P.fftRes?(P.fftRes==='256 (desktop)'?256:128):(tn>=3?256:128),   /* grid size by tier, as the demo's quality levels have it */  O=this.alloc(N), B=SeaState.force(P), wa=(P.wind||0)*Math.PI/180, sig=B.toFixed(2)+':'+wa.toFixed(3)+':'+N;
+  step(P,dt){ const fft=P.seaModel===GE_SEAS[1], on=fft||P.waterField!==false; if(!on){ if(this.sim) this.free(); return; }
+    if(!fft&&this.sim&&this.sim.SP&&!this.R.core.capture){ this.owed=(this.owed||0)+dt; this.nth=(this.nth||0)+1; if(this.nth%(GE_TIERS.indexOf(this.R.tiers.now)>=2?2:3)) return; dt=Math.min(this.owed,.2); this.owed=0; }   /* v197: lending its waves to the lakes and the old sea only, it runs every second or third frame */
+    const tn=GE_TIERS.indexOf(this.R&&this.R.tiers?this.R.tiers.now:''), N=P.fftRes?(P.fftRes==='256 (desktop)'?256:128):(tn>=3?256:128),   /* grid size by tier, as the demo's quality levels have it */  O=this.alloc(N), B=fft?SeaState.force(P):clamp(SeaState.force(P),1.5,3.2) /* the shared field alone: a light sea, whose ripples and caustics suit any water */, wa=(P.wind||0)*Math.PI/180, sig=B.toFixed(2)+':'+wa.toFixed(3)+':'+N;
     if(O.sig!==sig){ O.sig=sig; O.SP=SeaState.params(O,B,wa); O.spD=true; } const SP=O.SP; O.t=(O.t+dt*(P.seaSpeed??1))%GO_REPEAT; this.setAniso();
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.bindVertexArray(quadVAO); const clr=this.tiled&&!this.safe.level, Z=SeaSim.ZERO;
     const draw=(f,w,h,na=1)=>{ gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.viewport(0,0,w,h); if(clr) for(let i=0;i<na;i++) gl.clearBufferfv(gl.COLOR,i,Z); gl.drawArrays(gl.TRIANGLES,0,3); };
@@ -122,12 +123,14 @@ class SeaSim extends PESystem { static key='sea'; static needs = ['tiers'];
     const msg=S.dead?'the wave simulation does not work on this GPU (flat sea)':'the wave simulation came out flat; rebuilt on safe path '+S.level+(S.level===1?' (plain FFT, no tile clears)':' ('+(S.half?'half':'full')+' floats)');
     if(this.R.log) this.R.log.add('sea',msg); if(!S.dead) this.free(); }
   /* what the sea's shaders read, and for the glitter's roughness the slope variance per layer */
-  uniforms(P){ const O=this.sim; if(!O||P.seaModel!==GE_SEAS[1]) return {};
+  uniforms(P){ const O=this.sim; if(!O||!O.SP) return {}; if(P.seaModel!==GE_SEAS[1]){ if(P.waterField===false) return {}; const S=O.SP; return {uFG:{tex:O.deriv,arr:1},uFC:{tex:O.caus},uFL:[...GO_LC,O.N],uFSV:[S.sv[0]*S.amp[0]**2,S.sv[1]*S.amp[1]**2,S.sv[2],S.Hs],uFCP:S.causP}; }   /* the field without the ocean surface (water/water_field_shared.js) */
     const SP=O.SP; return {uFD:{tex:O.disp[O.cur],arr:1},uFG:{tex:O.deriv,arr:1},uFC:{tex:O.caus},uFL:[...GO_LC,O.N],uFSV:[SP.sv[0]*SP.amp[0]**2,SP.sv[1]*SP.amp[1]**2,SP.sv[2],SP.Hs],uFCP:SP.causP}; }
+  /* how rough the shortest waves are (slope variance of the last layer), 0 when nothing runs: lakes scale their ripples by it (water/pe_water_near.js) */
+  rippleVar(){ const O=this.sim; return O&&O.SP?O.SP.sv[2]:0; }
   /* for the read-out line: the sea state in words, and the self-check's verdict when it is not the normal path */
-  hud(){ const O=this.sim; if(!O||!O.SP) return ''; const S=this.safe; return 'sea: Force '+O.SP.B.toFixed(1)+' ('+SeaState.name(O.SP.B)+'), waves '+O.SP.Hs.toFixed(1)+' m'+(S.dead?' · wave sim failed on this GPU':S.level?' · safe wave sim '+S.level:''); }
+  hud(){ const O=this.sim; if(!O||!O.SP||(state.game_engine&&state.game_engine.fx.seaModel!==GE_SEAS[1])) return ''; const S=this.safe; return 'sea: Force '+O.SP.B.toFixed(1)+' ('+SeaState.name(O.SP.B)+'), waves '+O.SP.Hs.toFixed(1)+' m'+(S.dead?' · wave sim failed on this GPU':S.level?' · safe wave sim '+S.level:''); }
   /* wired by engine/main.js once every system has been made (R: the systems by key, R.core the scheduler, R.engine the old engine object): old names, steps, passes, script calls */
-  init(R){ Predator.uniforms(this.name,1,X=>this.uniforms(X.P)); Predator.flag(this.name,U=>U.uFD?'FFTSEA':''); R.commands.on('sea.force',f=>GE.set({seaModel:GE_SEAS[1],seaForce:+f}),'sea.force 0..12: the FFT ocean at that Beaufort force'); R.commands.on('sea',()=>this.hud?GE.sea():null,'the wave simulation\'s state'); this.R=R;
+  init(R){ Predator.uniforms(this.name,1,X=>this.uniforms(X.P)); Predator.flag(this.name,U=>U.uFD?'FFTSEA':U.uFG?'FIELD':''); R.commands.on('sea.force',f=>GE.set({seaModel:GE_SEAS[1],seaForce:+f}),'sea.force 0..12: the FFT ocean at that Beaufort force'); R.commands.on('sea',()=>this.hud?GE.sea():null,'the wave simulation\'s state'); this.R=R;
 /* the engine's old names (oc, oceanStep, oceanU, oceanFree, oceanB) go on working, read and written through to the system */
 Predator.expose(GameEngine,this.R.sea,{oc:'sim'},{oceanStep:'step',oceanU:'uniforms',oceanFree:'free',seaHud:'hud'});
 this.R.core.hook('oceanB', P=>SeaState.force(P));
