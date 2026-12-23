@@ -12,6 +12,7 @@ import { makeHeight, patchIndex, FACES } from './height.js';
 import { makeJobs } from './groundjobs.js';
 import { squash } from './squash.js';
 import { NOISE_GLSL, tNz } from './noise.js';
+import { Lamp, LAMP_GLSL } from './skyfall.js';
 import { R, HEIGHT_EXAG, MOBILE, V3, sunDir, clamp, loadImage, imagePixels, LOG_PARS_V, LOG_V, LOG_PARS_F, LOG_F } from './world.js';
 
 export function makeTerrain(B, cfg) {
@@ -21,9 +22,9 @@ const { eye, state, Deform, Fire } = B, fireTex = Fire.tex;
 const MAX_LEVEL = 15; // finest patches are about 300 m wide (10 m cells)
 const SPLIT = MOBILE ? 1.6 : 2.0; // split a patch when closer than this many patch widths
 /* ---------- height field: height.js, shared with the worker ---------- */
-const H = makeHeight({ airless: cfg.airless, s: B.s }, Deform), { elevAt, sampleGround, isSea, heightAt, vnoise } = H, Jobs = makeJobs(B);
+const H = makeHeight({ airless: cfg.airless, s: B.s, relief: cfg.relief }, Deform), { elevAt, sampleGround, isSea, heightAt, vnoise } = H, Jobs = makeJobs(B);
 let E = null; // the height map, once it is loaded
-function setMap(e, w, h) { E = e; H.setMap(e, w, h); Jobs.map({ airless: cfg.airless, s: B.s }, H.map); }
+function setMap(e, w, h) { E = e; H.setMap(e, w, h); Jobs.map({ airless: cfg.airless, s: B.s, relief: cfg.relief }, H.map); }
 const _g = new V3();
 let surface = null; // set while live map tiles are showing: the ground comes from them instead
 function setSurface(fn) { surface = fn; }
@@ -35,7 +36,7 @@ function altitude(p) { const r = p.length(), wall = r < R + 60 ? Deform.inTunnel
 const NCR = 12;
 const scar = document.createElement('canvas'); scar.width = 1024; scar.height = 512;
 const scarCtx = scar.getContext('2d');
-const U = { tNz, uFireOn: { value: 0 },
+const U = { tNz, ...Lamp.U, uFireOn: { value: 0 },
   tDay: { value: null }, ...B.Waves.U, ...B.Lava.U, ...B.Sea.U, tNight: { value: null }, tWater: { value: null }, tCloudMap: { value: null }, ...W, tGround: { value: null }, tRock,
   tScar: { value: new THREE.CanvasTexture(scar) }, tCity: { value: null },
   // New York inset (NASA HLS, 30 m): centre longitude, half width (radians), centre and half height in Mercator y
@@ -57,7 +58,7 @@ void main(){ vUv=uv; vec3 position=position; if(uWvN>0) position+=normalize(posi
   if(uSeaOn>0.5 && aH<0.003 && aH>-0.5 && aCut<0.02) position+=normalize(position+uEyeUp)*texture2D(tSea,uv).r*6.0;   // big waves lift the sea itself
   vN=normal; vP=position; vH=aH; vCut=aCut; vBurn=aBurn; vec4 mv=modelViewMatrix*vec4(position,1.0); vDist=length(mv.xyz)*${(1 / B.s).toFixed(6)};
   vDir=normalize((modelMatrix*vec4(position,1.0)).xyz - cameraPosition + vec3(0.0)); gl_Position=projectionMatrix*mv; ` + LOG_V + `}`;
-const GROUND_GLSL = (cfg.airless ? '#define AIRLESS\n' : '') + `
+const GROUND_GLSL = (cfg.airless ? '#define AIRLESS\n' : '') + (cfg.dusty ? '#define DUSTY\n' : '') + `
 uniform sampler2D tDay, tNight, tWater, tScar, tCity, tFire; uniform vec4 uCity; uniform vec4 uCr[${NCR}], uCrH[${NCR}]; uniform highp sampler2DArray tGround;
 ${ROCK_GLSL}
 ${GROUND_POM_GLSL}
@@ -92,7 +93,13 @@ vec2 crackPlan(vec3 p){ float d1=9.0, d2=9.0; int best=0; vec3 a=vec3(0.0), b=ve
   // true distance to the plane between the two nearest sites, so cracks are as thin where the sites crowd together as anywhere else
   return vec2((d2*d2-d1*d1)/max(distance(a,b),0.02), e2>8.0 ? 9.0 : (e2*e2-e1*e1)/max(distance(f,g),0.02)); }
 ${WAVE_GLSL}
+#ifdef DUSTY
+#define PITS 0.22
+#else
+#define PITS 0.55
+#endif
 ${LAVA_GLSL}
+${LAMP_GLSL}
 float gShade=1.0;                    // shadow of other pieces of the planet, set by the pieces' own shader
 // Each layer of the fire is turned its own way, so the square grid the noise is made on never shows
 const mat3 FA=mat3(0.36,0.48,-0.80, -0.80,0.60,0.00, 0.48,0.64,0.60), FB=mat3(0.60,0.00,0.80, 0.64,0.60,-0.48, -0.48,0.80,0.36);
@@ -122,12 +129,20 @@ vec3 shadeGround(vec2 uv, vec3 N, vec3 up, vec3 localP, float h, float dist, vec
     float sand=smoothstep(0.03,0.12,sat.r-sat.b)*smoothstep(0.12,0.25,lum)*(1.0-smoothstep(0.02,0.08,sat.g-sat.r));
     rock*=1.0-city; snow*=1.0-city; sand*=1.0-city;
 #ifdef AIRLESS
-    snow=0.0; sand=1.0; rock=smoothstep(0.30,0.55,slope+bump*0.1)*0.7; // regolith everywhere, bare rock on the steep walls
+    snow=0.0; sand=1.0; rock=smoothstep(0.30,0.55,slope+bump*0.1)*0.7;
+#ifdef DUSTY
+    rock=smoothstep(0.16,0.36,slope+bump*0.16)*0.9;
+#endif
+    // regolith everywhere, bare rock on the steep walls
 #endif
     float fine=1.0-smoothstep(0.5,5.0,dist);
     vec4 g=tri(0.0,wp*mix(2.0,11.0,fine),w), rk=tri(1.0,wp*mix(0.75,6.0,fine),w), sn=tri(2.0,wp*1.2,w), 
 #ifdef AIRLESS
+#ifdef DUSTY
+      sd=tri(3.0,wp*mix(0.6,3.2,fine),w);   // drifted dust
+#else
       sd=tri(4.0,wp*mix(0.5,2.2,fine),w)*vec4(vec3(0.95),0.6);
+#endif
 #else
       sd=tri(3.0,wp*mix(0.8,5.0,fine),w);
 #endif
@@ -154,8 +169,11 @@ vec3 shadeGround(vec2 uv, vec3 N, vec3 up, vec3 localP, float h, float dist, vec
     n=normalize(abs(dj)*N-0.006*near*sign(dj)*(dFdx(hd)*r1+dFdy(hd)*r2));
     // and within a few kilometres, real relief: the leading material is marched for parallax, with its own shadows
     float pk=(1.0-smoothstep(1.2,5.0,dist))*(1.0-city);
+#ifdef DUSTY
+    pk*=mix(0.38,1.0,rock);
+#endif
     if(pk>0.01){ float gLay=snow>0.5 ? 2.0 : rock>0.45 ? 1.0 : sand>0.5 ? 
-#ifdef AIRLESS
+#if defined(AIRLESS) && !defined(DUSTY)
       4.0
 #else
       3.0
@@ -166,7 +184,7 @@ vec3 shadeGround(vec2 uv, vec3 N, vec3 up, vec3 localP, float h, float dist, vec
 #ifdef AIRLESS
   { float w0=max(dist*0.05,0.004), k=log2(w0), a=fract(k), s0=exp2(floor(k)); vec3 q=up*${R}.0; vec3 b=vec3(0.0); // three sizes that follow the distance and fade into each other; close up the ground's own position keeps them exact
     vec3 q1=dist<60.0 ? localP+uOff : q;
-    b+=pits(q1/s0+3.1)*(1.0-a)+pits(q1/(s0*2.0)+3.1)+pits(q1/(s0*4.0)+3.1)*a; b-=up*dot(b,up); n=normalize(n+b*0.55*(1.0-smoothstep(3000.0,14000.0,dist))); alb*=1.0+0.10*dot(b,b); }
+    b+=pits(q1/s0+3.1)*(1.0-a)+pits(q1/(s0*2.0)+3.1)+pits(q1/(s0*4.0)+3.1)*a; b-=up*dot(b,up); n=normalize(n+b*PITS*(1.0-smoothstep(3000.0,14000.0,dist))); alb*=1.0+0.10*dot(b,b); }
 #endif
   // deformed ground: broken rock in layers, scoria and lava textures up close, a molten band and the stone core far down
   float rag=smoothstep(60.0,900.0,dist), molten=0.0, cutK=mix(smoothstep(0.004,0.06,cut),smoothstep(1.0,5.0,cut-9.0*vno(up*55.0)-5.0*vno(up*190.0)),rag), // seen from high up, the edge of open ground is broken by noise
@@ -193,8 +211,14 @@ vec3 shadeGround(vec2 uv, vec3 N, vec3 up, vec3 localP, float h, float dist, vec
   float farHotK=smoothstep(0.0,0.3,farHot);                         // open rock does not go black with char
   float ndl=dot(n,uSun), day=smoothstep(-0.12,0.22,ndl);
 #ifdef AIRLESS
-  float cs=gShade; const vec3 sunCol=vec3(1.0,0.98,0.95);
+  float cs=gShade;
+#ifdef DUSTY
+  vec3 sunCol=mix(vec3(0.95,0.72,0.55),vec3(1.0,0.93,0.84),smoothstep(0.0,0.4,dot(up,uSun)));
+  vec3 col=alb*(sunCol*max(ndl,0.0)*1.85*cs*smoothstep(-0.02,0.06,dot(up,uSun))+vec3(0.21,0.135,0.085)*day);   // the dusty sky lights the shadows
+#else
+  const vec3 sunCol=vec3(1.0,0.98,0.95);
   vec3 col=alb*(sunCol*max(ndl,0.0)*2.3*cs*smoothstep(-0.02,0.03,dot(up,uSun))+vec3(0.010,0.012,0.016)); // no air: hard light, black shadows, a trace of earthshine
+#endif
 #else
   // cloud shadow
   vec3 sp=normalize(up+uSun*0.0012); Wx wx=wxAt(sp); float cs=1.0-0.55*smoothstep(0.32,0.75,cloudCover(sp,wind(sp),wx)); cs*=gShade;
@@ -227,6 +251,7 @@ vec3 shadeGround(vec2 uv, vec3 N, vec3 up, vec3 localP, float h, float dist, vec
   float night=1.0-smoothstep(-0.15,0.05,dot(up,uSun));
   col+=vec3(1.0,0.72,0.38)*pow(texture(tNight,uv).r,1.6)*night*1.6;
 #endif
+  if(uLpC[0].b>0.0 || uLpC[1].b>0.0) col+=mix(alb,vec3(0.05,0.07,0.09),water)*lamps(-V*dist*${B.s.toFixed(6)},n);   // the ship's engines and burning meteors light the land
   if(molten>0.0){ float m1=vno(up*26.0+vec3(0.0,uTime*0.05,0.0)), m2=1.0-abs(vno(up*60.0+m1*3.0-uTime*0.08)*2.0-1.0), mh=clamp(0.25+0.55*m1+0.55*m2*m2-0.2*vno(up*170.0),0.0,1.2); emit(col,mix(vec3(0.55,0.05,0.005),vec3(2.6,0.95,0.13),mh*mh)*molten); }
   // heat: fresh craters glow with slowly flowing lava and throw firelight on the ground around them
   float hot=0.0, fireLight=0.0;
@@ -332,6 +357,8 @@ function visit(n, eyeLen, eyeDirV) {
   if (n.mesh) { n.mesh.visible = !hidden; n.mesh.position.subVectors(n.center, eye); n.mesh.updateMatrix(); n.mesh.matrixWorldNeedsUpdate = true; if (!hidden) stats.patches++; }
 }
 const _ed = new V3();
+/** is the ground in view as fine as it should be? */
+const ready = () => !queue.length && !Jobs.busy;
 function update(budgetMs = 5) {
   U.uTime.value = state.t; U.uCrack.value = state.crack; U.uFireOn.value = Fire.any ? 1 : 0;
   if (surface) return; // live tiles are drawing the ground
@@ -441,10 +468,11 @@ function coolScars(dt) { // heat (red) fades, scorch (green) stays
 }
 function resetScars() { scarCtx.globalCompositeOperation = 'source-over'; scarCtx.fillStyle = '#000'; scarCtx.fillRect(0, 0, scar.width, scar.height); U.tScar.value.needsUpdate = true; }
 
-/** the Moon's own maps; the ground and rock atlases are the Earth's (cfg.share) */
+/** the maps of a world without seas (cfg.maps; the Moon's if there are none given); the ground and rock atlases are the Earth's (cfg.share) */
 async function initMoon(onProgress, renderer) {
-  const L = new THREE.TextureLoader(), [day, im] = await Promise.all([L.loadAsync('assets/moon_color.webp'), loadImage('assets/moon_elev.png')]); day.wrapS = THREE.RepeatWrapping; day.anisotropy = 8;
-  const black = new THREE.DataTexture(new Uint8Array(4), 1, 1); black.needsUpdate = true; U.tDay.value = squash(renderer, day, 'moon'); U.tNight.value = U.tWater.value = U.tCity.value = U.tCloudMap.value = black; U.tGround.value = cfg.share.U.tGround.value;
+  const M = cfg.maps || { color: 'assets/moon_color.webp', elev: 'assets/moon_elev.png', key: 'moon' };
+  const L = new THREE.TextureLoader(), [day, im] = await Promise.all([L.loadAsync(M.color), loadImage(M.elev)]); day.wrapS = THREE.RepeatWrapping; day.anisotropy = 8;
+  const black = new THREE.DataTexture(new Uint8Array(4), 1, 1); black.needsUpdate = true; U.tDay.value = squash(renderer, day, M.key); U.tNight.value = U.tWater.value = U.tCity.value = U.tCloudMap.value = black; U.tGround.value = cfg.share.U.tGround.value;
   { const px = imagePixels(im), e = new Uint16Array(im.naturalWidth * im.naturalHeight); for (let i = 0; i < e.length; i++) e[i] = px[i * 4] * 256 + px[i * 4 + 1]; setMap(e, im.naturalWidth, im.naturalHeight); }
   resetScars(); Fire.init(() => true); roots = FACES.map((_, f) => new Node(f, 0, -1, -1, null)); roots.forEach(r => r.build()); onProgress();
 }
@@ -464,5 +492,5 @@ async function init(onProgress, renderer) {
   roots = FACES.map((_, f) => new Node(f, 0, -1, -1, null)); roots.forEach(r => r.build());
   return { cloud: sky };
 }
-return { init, Jobs, bed: H.bed, sampleGround, isSea, heightAt, setSurface, groundAt, altitude, U, GROUND_GLSL, group, stats, update, settle, invalidate, addTunnel, capTunnel, reachTunnel, setHeat, restore, scarAt, coolScars, resetScars };
+return { init, ready, Jobs, bed: H.bed, sampleGround, isSea, heightAt, setSurface, groundAt, altitude, U, GROUND_GLSL, group, stats, update, settle, invalidate, addTunnel, capTunnel, reachTunnel, setHeat, restore, scarAt, coolScars, resetScars };
 }

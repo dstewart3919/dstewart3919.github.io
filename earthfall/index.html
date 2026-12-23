@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Earthfall</title>
-<meta name="claude:search" content="Earthfall is a 3D space flight game. Take off in the Obsidian Dagger ship from Central Park in New York, climb through clouds and a glowing atmosphere into orbit, visit an animated sun with flares and light rays, then fly back down and land. Drop meteors and asteroids from the ship or from an orbit view of the same world, then fly down into the glowing craters they leave; enough damage cracks the planet and bursts it into shards. Dark cinematic look with a minimal flight HUD; similar to a space flight simulator crossed with Solar Smash.">
+<meta name="claude:search" content="Earthfall is a 3D space flight game. Take off in the Obsidian Dagger ship from Central Park in New York, climb through clouds and a glowing atmosphere into orbit, visit an animated sun, fly or hyperspace-jump to the Moon and Mars, then fly back down and land. Drop meteors and asteroids from the ship or from an orbit view of the same world, then fly down into the glowing craters they leave; enough damage cracks the planet and bursts it into shards. Dark cinematic look with a minimal flight HUD; similar to a space flight simulator crossed with Solar Smash.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -22,7 +22,8 @@ button.on{border-color:var(--hot);color:var(--hot)}
 #read #regime{color:var(--hot);font-size:15px;margin-top:6px}
 #bWorld{position:absolute;right:12px;top:calc(64px + env(safe-area-inset-top))}#bWorld.low{top:calc(104px + env(safe-area-inset-top))}
 #top{right:12px;top:12px;display:flex;gap:8px}
-#tip{left:50%;top:150px;transform:translateX(-50%);width:min(92%,520px);text-align:center;color:var(--dim);font-size:13px;pointer-events:none;text-shadow:0 1px 6px #000;transition:opacity 1s}
+#bSound{padding:0 11px;display:grid;place-items:center}#bSound .x,#bSound.mute .w{display:none}#bSound.mute .x{display:inline}#bSound.mute{color:var(--dim)}
+#tip{left:50%;top:172px;transform:translateX(-50%);width:min(92%,520px);text-align:center;color:var(--dim);font-size:13px;pointer-events:none;text-shadow:0 1px 6px #000;transition:opacity 1s}
 #auto{left:12px;bottom:calc(max(12px,env(safe-area-inset-bottom)) + 150px);display:flex;gap:8px}
 #stick{left:12px;bottom:max(12px,env(safe-area-inset-bottom));width:132px;height:132px;border-radius:50%;border:1px solid var(--line);background:var(--panel)}
 #stick i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:rgba(255,255,255,.28);border:1px solid var(--line)}
@@ -45,6 +46,11 @@ button.on{border-color:var(--hot);color:var(--hot)}
 #menu h2{margin:0 0 6px;font-size:18px}#menu p{margin:0 0 10px;color:var(--dim);font-size:13px}
 #menu input{width:100%;min-height:44px;font:16px inherit;border-radius:10px;border:1px solid var(--line);background:#0b1016;color:var(--ink);padding:0 10px;margin-bottom:8px}
 #menu .row{display:flex;gap:8px;flex-wrap:wrap}#menu .k{margin:12px 0 8px}#menu a{color:var(--hot)}
+#read #far{color:var(--ink);font-size:13px;margin-top:2px}
+#tags{inset:0;pointer-events:none;overflow:hidden}.tag{position:absolute;left:0;top:0;text-align:center;font-size:12px;line-height:1.2;color:var(--dim);text-shadow:0 1px 5px #000,0 0 2px #000;white-space:nowrap}.tag b{display:block;font-weight:600}.tag.aim{color:var(--hot)}
+#dest{left:50%;top:50%;transform:translate(-50%,-50%);width:min(94%,400px);background:rgba(8,12,16,.92);border:1px solid var(--line);border-radius:14px;padding:16px;z-index:3}#dest h2{margin:0 0 6px;font-size:18px}
+.drow{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}.drow b{display:block;font-size:17px}.drow span{color:var(--dim);font-size:13px}.drow button{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:76px;min-height:52px;line-height:1.15}.drow i{font-style:normal;font-size:11px;color:var(--dim)}.drow .hot{border-color:var(--hot);color:var(--hot)}#destClose{width:100%;margin-top:8px}
+.jumping #stick,.jumping #thr,.jumping #boost,.jumping #bFire,.jumping #auto,.jumping #top,.jumping #bWorld,.jumping #tip{opacity:0!important;pointer-events:none;transition:opacity .4s}
 #credit{left:12px;bottom:2px;font-size:10px;color:var(--dim);pointer-events:none}
 [hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -53,11 +59,13 @@ button.on{border-color:var(--hot);color:var(--hot)}
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="load"><div><h1>Earthfall</h1><p id="loadMsg">Loading the planet…</p><div id="bar"><i></i></div></div></div>
+<div id="load"><div><h1>Earthfall</h1><p id="loadMsg">Loading the worlds…</p><div id="bar"><i></i></div></div></div>
 <div class="hud" id="hud" hidden>
-  <div id="read"><span>Altitude</span><b id="alt">0 m</b><span>Speed</span><b id="spd">0 km/h</b><div id="regime">Landed</div></div>
-  <div id="top"><button id="bMode">Strike view</button><button id="bMenu" aria-label="Map settings">Maps</button></div>
-  <button id="bWorld">Fly to Moon</button>
+  <div id="read"><span>Altitude</span><b id="alt">0 m</b><span>Speed</span><b id="spd">0 km/h</b><div id="regime">Landed</div><div id="far"></div></div>
+  <div id="tags"></div>
+  <div id="top"><button id="bSound" aria-label="Sound"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5h3l4-3.5v12l-4-3.5H3z"/><path class="w" d="M13 7.2a4 4 0 0 1 0 5.6M15.4 5a7 7 0 0 1 0 10"/><path class="x" d="M13.5 8l4 4M17.5 8l-4 4"/></svg></button><button id="bMode">Strike view</button><button id="bMenu" aria-label="Map settings">Maps</button></div>
+  <button id="bWorld">Fly to…</button>
+  <div id="dest" hidden><h2>Where to?</h2><div id="destRows"></div><button id="destClose">Close</button></div>
   <div id="tip"></div>
   <div id="auto"><button id="bLaunch">Launch to orbit</button><button id="bReturn">Return and land</button></div>
   <div id="stick"><i></i></div>
@@ -74,6 +82,7 @@ button.on{border-color:var(--hot);color:var(--hot)}
     <input id="ckey" type="password" placeholder="Cesium ion access token" autocomplete="off" spellcheck="false" aria-label="Cesium ion access token">
     <div class="row"><button id="mGoogle">Google 3D</button><button id="mCesium">Google 3D via Cesium</button><button id="mForget">Forget keys</button></div>
     <div class="row" style="margin-top:8px"><button id="mOff">Built-in Earth</button><button id="mClose">Close</button></div>
+    <p class="k" style="margin-bottom:0">Mars colors: <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener">Solar System Scope</a>, CC BY 4.0, toned and shaded here. Mars and Moon heights, Earth: NASA.</p>
   </div>
   <div id="credit"></div>
 </div>

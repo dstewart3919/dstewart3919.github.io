@@ -16,6 +16,6 @@ Every app lives in its own folder and is never touched by a portfolio publish.
 | `/rig-motion-lab/` | Rig & Motion Lab (WebGL2 model viewer with rigging and animation clips; one `.js` file per model) |
 | `/waterfalls/` | Waterfalls (five real-time WebGL2 waterfall scenes with DynamicPlants trees, FX Lab water, TAA and four quality presets; single `index.html`, source in the private `waterfalls` repo) |
 | `/volcano-lavaflow-ocean/` | Volcano Lava Flow Ocean (real-time canvas simulation of molten lava cascading into the sea with steam plumes; source in https://github.com/dstewart3919/volcano-lavaflow-ocean) |
-| `/earthfall/` | Earthfall (fly the Obsidian Dagger from New York to space and the Moon, and hit, crack and destroy either world; plain ES modules with three.js, no build; source in https://github.com/dstewart3919/earthfall, synced here) |
+| `/earthfall/` | Earthfall (fly the Obsidian Dagger from New York to space and the Moon, and jump to Mars, and hit, crack and destroy any of the three worlds; plain ES modules with three.js, no build; source in https://github.com/dstewart3919/earthfall, synced here) |
 
 Add the next project as `/project-name/` with relative asset paths and a `.nojekyll` in that folder. Publish portfolio updates by replacing only the root files above. `404.html` still forwards old root-level Busy Bee links to `/busy-bee-for-kids/`.

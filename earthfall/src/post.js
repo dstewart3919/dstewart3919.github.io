@@ -2,10 +2,13 @@
 import * as THREE from 'three';
 import { W, WEATHER_GLSL } from './weather.js';
 import { EARTH } from './worlds.js';
+const arr3 = (u, a) => u.value.set(a[0], a[1], a[2]);
 import * as Shadow from './shadow.js';
 import { WARP_GLSL, PULSE_GLSL } from './waves.js';
 import { noiseTex } from './billow.js';
 import { makeReader } from './gpuread.js';
+import { Jump, HYPER_FS } from './jump.js';
+import { CLOUD_FS, CLOUD_UP } from './clouds.js';
 import { R, ATMO_TOP, MOBILE, V3, eye, sunDir, sunPos, state, clamp, LATE } from './world.js';
 
 const tri = new THREE.BufferGeometry();
@@ -32,9 +35,11 @@ const ATMO_FS = `
 precision highp float; precision highp sampler3D;
 uniform sampler2D tColor, tDepth, tFire;
 ${WEATHER_GLSL}
-uniform vec3 uEye, uSun, uCamX, uCamY, uCamZ; uniform float uLogFar, uTime, uAtmoK, uGone; varying vec2 vUv;
+uniform vec3 uEye, uSun, uCamX, uCamY, uCamZ; uniform float uLogFar, uTime, uAtmoK, uGone, uClouds, uWs, uBase; uniform vec3 uBR, uBM, uMc; uniform vec2 uHs; varying vec2 vUv;
+${CLOUD_UP}
 const float R=${R}.0, RA=${R + ATMO_TOP}.0, RC0=${R + 2.5}, RC1=${R + 9.5};
-const vec3 bR=vec3(5.8e-3,13.5e-3,33.1e-3); const float bM=4.0e-3;
+// the air of the world in view (worlds.js): uBR gas, uBM dust or mist, uMc its colour, uHs how high each reaches; uWs: the world's scale
+Wx wx0(vec3 n){ if(uClouds>0.5) return wxAt(n); Wx w; w.off=vec3(0.0); w.clear=w.pile=w.lift=0.0; return w; }
 vec2 rsi(vec3 o, vec3 d, float r){ float b=dot(o,d), c=dot(o,o)-r*r, h=b*b-c; if(h<0.0) return vec2(1e9,-1e9); h=sqrt(h); return vec2(-b-h,-b+h); }
 float hash(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
 // c0, c1: bottom and top of the cloud layer where this ray meets it (the layer is raised over a hit)
@@ -44,14 +49,14 @@ float density(vec3 p, float c, float c0, float c1){ float h=(length(p)-c0)/(c1-c
 void main(){
   vec4 src=texture(tColor,vUv); vec3 col=src.rgb; float em=max(src.a-1.0,0.0); float dz=texture(tDepth,vUv).r;
   vec3 rd=normalize(uCamZ+(vUv.x*2.0-1.0)*uCamX+(vUv.y*2.0-1.0)*uCamY);
-  float tScene=dz>=0.99999?1e9:(pow(uLogFar+1.0,dz)-1.0)/dot(rd,normalize(uCamZ));
+  float tScene=dz>=0.99999?1e9:(pow(uLogFar+1.0,dz)-1.0)/dot(rd,normalize(uCamZ))/uWs;
   if(tScene>4e5) em*=smoothstep(0.12,0.3,acos(clamp(dot(rd,uSun),-1.0,1.0)));      // the sun has rays of its own
   if(uAtmoK<0.001){ gl_FragColor=vec4(col,1.0+em); return; }
   float jit=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715)))+fract(uTime*7.0)*0.0);
   // ---- clouds: a shell of weather between 2.5 and 9.5 km, marched where the ray crosses it
   float eR=length(uEye), tca=-dot(uEye,rd);
-  vec2 g0=rsi(uEye,rd,RC1); vec3 hp=normalize(uEye+rd*(g0.x>0.0 && g0.x<1e8 ? g0.x : g0.y>0.0 && g0.y<1e8 ? min(g0.y,tScene) : max(tca,0.0))); Wx w=wxAt(hp);
-  if(w.lift>3.0 && eR>RC1+w.lift){ g0=rsi(uEye,rd,RC1+w.lift); if(g0.x>0.0 && g0.x<1e8){ hp=normalize(uEye+rd*g0.x); w=wxAt(hp); } }                 // meet the raised layer where it really is
+  vec2 g0=rsi(uEye,rd,RC1); vec3 hp=normalize(uEye+rd*(g0.x>0.0 && g0.x<1e8 ? g0.x : g0.y>0.0 && g0.y<1e8 ? min(g0.y,tScene) : max(tca,0.0))); Wx w=wx0(hp);
+  if(w.lift>3.0 && eR>RC1+w.lift){ g0=rsi(uEye,rd,RC1+w.lift); if(g0.x>0.0 && g0.x<1e8){ hp=normalize(uEye+rd*g0.x); w=wx0(hp); } }                 // meet the raised layer where it really is
   float c0=RC0+w.lift*0.8, c1=RC1+w.lift+w.pile*w.pile*min(26.0,uWmax*0.2);                                                              // piled-up cloud towers
   vec3 wv=wind(hp); vec2 o=rsi(uEye,rd,c1), in_=rsi(uEye,rd,c0);
   vec2 fuv=vec2(atan(hp.y,hp.x)/6.2831853+0.5,asin(clamp(hp.z,-1.0,1.0))/3.14159265+0.5); vec2 ff=texture(tFire,fuv).rg; float burnt=clamp(ff.r*1.3,0.0,1.0), ash=clamp(ff.g,0.0,1.0);
@@ -59,7 +64,8 @@ void main(){
   float tA=max(o.x,0.0), tB=o.y; if(in_.x>0.0) tB=min(tB,in_.x); else if(in_.y>0.0 && in_.x<=0.0 && in_.y<1e8) tA=max(tA,in_.y);
   tB=min(min(tB,tScene),tA+max(320.0,(c1-c0)*5.0));
   float cAlpha=0.0, tCloudHit=tScene; vec3 cCol=vec3(0.0);
-  if(tB>tA && o.y>0.0){
+  if(uHalf>0.5 && uClouds>0.5){ float hit; vec4 c=cloudAt(tScene,hit); cAlpha=c.a*uAtmoK; tCloudHit=hit; col=col*(1.0-cAlpha)+c.rgb*uAtmoK; }   // low down: from the clouds' own picture (clouds.js)
+  else if(tB>tA && o.y>0.0 && uClouds>0.5){
     // from high up a cloud is too thin to shade itself in the march, so its sunny and shaded sides come from the slope of the cover
     float farC=smoothstep(60.0,900.0,eR-R), soft=mix(1.3,0.75,farC), relief=1.0, here=0.0; bool high=farC>0.99; vec2 pre=cloudPre(hp,w);     // from orbit the layer is a skin: its cover is read once, and a few steps are enough
     if(farC>0.01){ vec3 st=uSun-hp*dot(uSun,hp); st/=max(length(st),0.2); here=cloudQuick(hp,wv,w,pre); if(!high || here>0.1) relief=mix(1.0,clamp(1.0-(cloudQuick(normalize(hp+st*0.012),wv,w,pre)-here)*1.3-(cloudQuick(normalize(hp+st*0.035),wv,w,pre)-here)*0.6-here*0.12,0.42,1.25),farC); }
@@ -75,23 +81,23 @@ void main(){
   float tEnd=mix(tScene,min(tCloudHit,tScene),cAlpha);
   // ---- atmosphere: single scattering (Rayleigh + Mie) along the view ray, lit through the air toward the sun
   // over a hit the air is thrown up: it is stretched by s, so its glow domes out past the limb, and rings as it settles
-  float s=1.0; if(uWmax>1.0){ vec2 gg=rsi(uEye,rd,R+30.0); vec3 pc=normalize(uEye+rd*(gg.x>0.0 && gg.x<1e8 ? gg.x : max(tca,0.0))); s=1.0+wxAt(pc).lift/11.0; }
-  float Hr=8.0*s, Hm=1.2*s, thinA=pow(s,-0.72), RAx=min(R+(RA-R)*s,R+1100.0);
+  float s=1.0; if(uWmax>1.0 && uClouds>0.5){ vec2 gg=rsi(uEye,rd,R+30.0); vec3 pc=normalize(uEye+rd*(gg.x>0.0 && gg.x<1e8 ? gg.x : max(tca,0.0))); s=1.0+wxAt(pc).lift/11.0; }
+  float Hr=uHs.x*s, Hm=uHs.y*s, thinA=pow(s,-0.72), RAx=min(R+(RA-R)*s,R+1100.0);
   vec2 a=rsi(uEye,rd,RAx); float t0=max(a.x,0.0), t1=min(a.y,tEnd);
-  vec2 gr=rsi(uEye,rd,R-1.5); if(gr.x>0.0) t1=min(t1,gr.x); else if(gr.y>0.0 && gr.y<1e8) t0=max(t0,gr.y);     // the air stops at the old surface, so a deep pit is not sampled as if it were full of haze
+  vec2 gr=rsi(uEye,rd,R+uBase); if(gr.x>0.0) t1=min(t1,gr.x); else if(gr.y>0.0 && gr.y<1e8) t0=max(t0,gr.y);     // the air stops at the old surface, so a deep pit is not sampled as if it were full of haze
   if(t1>t0){
     float dt=(t1-t0)/float(${NS}); vec3 sR=vec3(0.0), sM=vec3(0.0); float oR=0.0, oM=0.0;
-    for(int i=0;i<${NS};i++){ vec3 p=uEye+rd*(t0+(float(i)+0.5)*dt); float h=max(length(p)-R,-2.0);
-      float air=step(-1.5,length(p)-R);                     // no air inside the planet: pits and through-holes are seen clearly
+    for(int i=0;i<${NS};i++){ vec3 p=uEye+rd*(t0+(float(i)+0.5)*dt); float h=max(length(p)-R,uBase-0.5);
+      float air=step(uBase,length(p)-R);                     // no air inside the planet: pits and through-holes are seen clearly
       float dR=exp(-h/Hr)*dt*air*thinA, dM=exp(-h/Hm)*dt*air*thinA; oR+=dR; oM+=dM;
       vec2 l=rsi(p,uSun,RAx); float ldt=l.y/float(${NL}), lR=0.0, lM=0.0;
       for(int j=0;j<${NL};j++){ vec3 q=p+uSun*(float(j)+0.5)*ldt; float hq=max(length(q)-R,-30.0); lR+=exp(-hq/Hr)*ldt*thinA; lM+=exp(-hq/Hm)*ldt*thinA; }
-      vec3 att=exp(-(bR*(oR+lR)+bM*1.1*(oM+lM))); sR+=dR*att; sM+=dM*att; }
+      vec3 att=exp(-(uBR*(oR+lR)+uBM*1.1*(oM+lM))); sR+=dR*att; sM+=dM*att; }
     float mu=dot(rd,uSun), g=0.76;
     float pR=0.0596831*(1.0+mu*mu), pM=0.1193662*((1.0-g*g)*(1.0+mu*mu))/((2.0+g*g)*pow(1.0+g*g-2.0*g*mu,1.5));
-    vec3 trans=exp(-(bR*oR+bM*1.1*oM));
+    vec3 trans=exp(-(uBR*oR+uBM*1.1*oM));
     float Isun=15.0*(gr.x>0.0 ? mix(1.0,0.10,smoothstep(40.0,600.0,length(uEye)-R))*(1.0-0.85*ash)*(tScene>gr.x+25.0 ? 0.3 : 1.0) : 1.0);     // looking down from orbit: less haze over the ground, so burnt land reads dark; the limb keeps its glow
-    col=mix(col,col*trans+Isun*(sR*bR*pR+sM*bM*pM),uAtmoK);
+    col=mix(col,col*trans+Isun*(sR*uBR*pR+sM*uBM*(uClouds>0.5 ? vec3(pM) : mix(uMc,vec3(0.50,0.66,0.98),0.8*smoothstep(0.86,0.995,mu))*(0.040+0.030*mu*mu+0.10*smoothstep(0.80,1.0,mu)))),uAtmoK);
   }
   gl_FragColor=vec4(col,1.0+em);
 }`;
@@ -101,11 +107,11 @@ void main(){ vec3 c=texture2D(t,vUv+px*vec2(-1,-1)).rgb+texture2D(t,vUv+px*vec2(
 const UP_FS = `uniform sampler2D t, tAdd; uniform vec2 px; varying vec2 vUv;
 void main(){ vec3 c=texture2D(t,vUv+px*vec2(-1,-1)).rgb+texture2D(t,vUv+px*vec2(1,-1)).rgb+texture2D(t,vUv+px*vec2(-1,1)).rgb+texture2D(t,vUv+px*vec2(1,1)).rgb;
   gl_FragColor=vec4(c*0.25+texture2D(tAdd,vUv).rgb,1.0); }`;
-// volumetric light: bright pixels smeared away from the sun's screen position
+// volumetric light: bright pixels near the sun smeared away from it (only near it: the ship's engines are not the sun)
 const RAYS_FS = `uniform sampler2D t; uniform vec2 uSunUv; uniform float uAspect, uK; varying vec2 vUv;
 void main(){ vec2 d=(uSunUv-vUv); float len=length(d*vec2(uAspect,1.0)); vec2 st=d/float(${MOBILE ? 28 : 44})*min(1.0,0.9/max(len,0.001));
   vec3 acc=vec3(0.0); float w=1.0; vec2 p=vUv; float n=fract(sin(dot(vUv,vec2(12.9898,78.233)))*43758.5453); p+=st*n;
-  for(int i=0;i<${MOBILE ? 28 : 44};i++){ acc+=texture2D(t,p).rgb*w; w*=0.955; p+=st; }
+  for(int i=0;i<${MOBILE ? 28 : 44};i++){ acc+=texture2D(t,p).rgb*w*smoothstep(0.62,0.06,length((uSunUv-p)*vec2(uAspect,1.0))); w*=0.955; p+=st; }
   gl_FragColor=vec4(acc*uK*0.011,1.0); }`;
 /* Light shafts from anything that glows, after fx-lab's Volumetric Light (Codevember 2022 #1; the pass is index.html's
    'rays', GPU Gems 3 ch.13). There, only the bare glowing colours are smeared outwards from the middle of the light, and
@@ -166,21 +172,26 @@ export const Post = {
   init(r, cloudTex) {
     renderer = r;
     this.uA = { tColor: { value: null }, tDepth: { value: null }, tCloudMap: { value: cloudTex }, tFire: { value: EARTH.Fire.tex }, ...W, uEye: { value: new V3() }, uSun: { value: sunDir },
-      uCamX: { value: new V3() }, uCamY: { value: new V3() }, uCamZ: { value: new V3() }, uLogFar: { value: 1 }, uTime: { value: 0 }, uAtmoK: { value: 1 }  , uGone: { value: 0 } };
-    this.atmo = mat(ATMO_FS, this.uA);
+      uCamX: { value: new V3() }, uCamY: { value: new V3() }, uCamZ: { value: new V3() }, uLogFar: { value: 1 }, uTime: { value: 0 }, uAtmoK: { value: 1 }, uClouds: { value: 1 }, uWs: { value: 1 }, uBase: { value: -1.5 }, uBR: { value: new V3() }, uBM: { value: new V3() }, uMc: { value: new V3() }, uHs: { value: new THREE.Vector2() }, uGone: { value: 0 } };
+    this.uA.tCl0 = { value: null }; this.uA.tCl1 = { value: null }; this.uA.uHalf = { value: 0 };
+    this.atmo = mat(ATMO_FS, this.uA); this.cloud = mat(CLOUD_FS, this.uA, { glslVersion: THREE.GLSL3 });
     this.down = mat(DOWN_FS, { t: { value: null }, px: { value: new THREE.Vector2() }, thr: { value: 0 } });
     this.up = mat(UP_FS, { t: { value: null }, tAdd: { value: null }, px: { value: new THREE.Vector2() } });
     this.rays = mat(RAYS_FS, { t: { value: null }, uSunUv: { value: new THREE.Vector2() }, uAspect: { value: 1 }, uK: { value: 0 } });
     this.emit = mat(EMIT_FS, { t: { value: null }, px: { value: new THREE.Vector2() } });
     this.shaft = mat(SHAFT_FS, { t: { value: null }, uLight: { value: new THREE.Vector2() }, uDensity: { value: 1 }, uDecay: { value: 1 }, uK: { value: 1 }, uN: { value: 16 }, uBal: { value: 0 }, uAspect: { value: 1 } }); this.shaftK = 0;
     this.uF = { tShafts: { value: null }, tColor: { value: null }, tBloom: { value: null }, tRays: { value: null }, tBright: { value: null }, uPx: { value: new THREE.Vector2() }, uSunUv: { value: new THREE.Vector2() }, uAspect: { value: 1 }, uSunVis: { value: 0 }, uTime: { value: 0 }, uHeat: { value: 0 }, uExposure: { value: 1 }, uEye: { value: null }, uCamX: this.uA.uCamX, uCamY: this.uA.uCamY, uCamZ: this.uA.uCamZ, uWv: { value: null }, uWvP: { value: null }, uWvN: { value: 0 }, uPu: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uPuK: { value: [0, 0, 0, 0] }, uPuN: { value: 0 }, tHot: { value: null }, tNoise: { value: noiseTex() }, uHaze: { value: 0 } }; for (const k of ['uWv', 'uWvP', 'uWvN', 'uEye']) this.uF[k].value = k === 'uEye' ? EARTH.eye : EARTH.Waves.U[k].value;
+    this.hyper = mat(HYPER_FS, Jump.U, { transparent: true, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
     this.final = mat(FINAL_FS, this.uF); this.fxaa = mat(FXAA_FS, { t: { value: null }, px: { value: new THREE.Vector2() } });
     this.vis = 0; this.sunRead = makeReader(4, 4, true); this.sunSeen = 0; this.probeRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.FloatType, depthBuffer: false });
     this.probeMat = mat('uniform sampler2D t; uniform vec2 c; uniform vec2 s; varying vec2 vUv; void main(){ gl_FragColor=vec4(texture2D(t,c+(vUv-0.5)*s).rgb,1.0); }', { t: { value: null }, c: { value: new THREE.Vector2() }, s: { value: new THREE.Vector2() } });
   },
+  /** build the jump's shader before it is needed */
+  warm(rt) { pass(this.hyper, rt); },
   resize(w, h) {
     for (const k of ['scene', 'lit', 'raysRT']) this[k]?.dispose(); (this.chain || []).forEach(t => t.dispose());
     this.w = w; this.h = h;
+    if (this.cl) this.cl.dispose(); this.cl = new THREE.WebGLRenderTarget(Math.max(2, w >> 1), Math.max(2, h >> 1), { count: 2, type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false }); this.cl.textures[1].type = THREE.FloatType;
     this.scene = rt(w, h, 'tex'); this.lit = rt(w, h, true);
     this.chain = []; let cw = w >> 1, ch = h >> 1;
     for (let i = 0; i < 6 && cw > 8 && ch > 8; i++, cw >>= 1, ch >>= 1) this.chain.push(rt(cw, ch), rt(cw, ch));
@@ -213,16 +224,20 @@ export const Post = {
   },
   /** draw one frame. world: scene with the sky, sun and Earth; front: scene with the ship (drawn over the atmosphere) */
   render(world, front, camera, fx, at) {
-    const r = renderer, A = this.uA; Shadow.draw(r, world, at);
+    const r = renderer, A = this.uA, deep = Jump.full; if (!deep) Shadow.draw(r, world, at); // inside the tunnel there is no world to draw
+    if (!deep) {
     r.setRenderTarget(this.scene); r.clear(); r.render(world, camera);
     // atmosphere and clouds
     const t = Math.tan((camera.fov * Math.PI) / 360), e = camera.matrixWorld.elements;
     A.uCamX.value.set(e[0], e[1], e[2]).multiplyScalar(t * camera.aspect); A.uCamY.value.set(e[4], e[5], e[6]).multiplyScalar(t); A.uCamZ.value.set(-e[8], -e[9], -e[10]);
-    A.tColor.value = this.scene.texture; A.tDepth.value = this.scene.depthTexture; A.uEye.value.copy(eye); A.uLogFar.value = camera.far; A.uTime.value = state.t; A.uAtmoK.value = state.atmoK;
-    pass(this.atmo, this.lit);
+    A.tColor.value = this.scene.texture; A.tDepth.value = this.scene.depthTexture; A.uLogFar.value = camera.far; A.uTime.value = state.t;
+    { const w = at.air ? at : EARTH, q = w.air; A.uEye.value.copy(w.eye); A.uWs.value = w.s; A.uAtmoK.value = w.state.atmoK; arr3(A.uBR, q.R); arr3(A.uBM, q.M); arr3(A.uMc, q.Mc); A.uHs.value.set(q.H[0], q.H[1]); A.uClouds.value = q.clouds; A.uBase.value = q.base; A.tFire.value = w.Fire.tex; } // the air of the world you are at
+    { const w = at.air ? at : EARTH, half = w.air.clouds > 0 && w.state.atmoK > 0.001 && w.eye.length() < R + 900; A.uHalf.value = half ? 1 : 0; if (half) pass(this.cloud, this.cl); A.tCl0.value = this.cl.textures[0]; A.tCl1.value = this.cl.textures[1]; }
+    pass(this.atmo, this.lit); } else { r.setRenderTarget(this.lit); r.clear(); }
     // the ship and its effects, on top
     r.autoClear = false; r.setRenderTarget(this.lit); r.clearDepth();
-    { const L = LATE.U, mask = camera.layers.mask; L.tSceneD.value = this.scene.depthTexture; L.uSceneP.value.set(1 / this.w, 1 / this.h, 1); camera.layers.set(LATE.LAYER); r.render(world, camera); camera.layers.mask = mask; L.uSceneP.value.z = 0; L.tSceneD.value = null; r.clearDepth(); } // beams
+    if (!deep) { const L = LATE.U, mask = camera.layers.mask; L.tSceneD.value = this.scene.depthTexture; L.uSceneP.value.set(1 / this.w, 1 / this.h, 1); camera.layers.set(LATE.LAYER); r.render(world, camera); camera.layers.mask = mask; L.uSceneP.value.z = 0; L.tSceneD.value = null; r.clearDepth(); } // beams
+    if (Jump.on) { Jump.U.uAsp.value = camera.aspect; pass(this.hyper, this.lit); r.setRenderTarget(this.lit); r.clearDepth(); }
     r.render(front, camera); r.autoClear = true;
     // bright pass + bloom chain
     const C = this.chain, n = C.length / 2;
@@ -234,16 +249,17 @@ export const Post = {
     // where is the sun on screen, and how much of it can be seen?
     const sp = _v.copy(sunPos).sub(eye).applyMatrix4(camera.matrixWorldInverse), behind = sp.z > 0; sp.applyMatrix4(camera.projectionMatrix);
     const su = this.uF.uSunUv.value.set(sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5), on = !behind && Math.abs(sp.x) < 1.6 && Math.abs(sp.y) < 1.6;
-    let target = 0;
-    if (on && Math.abs(sp.x) < 1 && Math.abs(sp.y) < 1) {
+    let target = 0; if (Jump.on) this.vis *= 0.8;
+    if (on && !Jump.on && Math.abs(sp.x) < 1 && Math.abs(sp.y) < 1) {
       const ang = Math.atan(fx.sunAngR) / ((camera.fov * Math.PI) / 360) * 0.5; // sun radius as a share of screen height
       this.probeMat.uniforms.t.value = C[0].texture; this.probeMat.uniforms.c.value.copy(su); this.probeMat.uniforms.s.value.set((ang * 1.2) / camera.aspect, ang * 1.2);
       const got = this.sunRead.take(r); if (got) { let lit = 0; for (let i = 0; i < 16; i++) if (got[i * 4] > 0.5) lit++; this.sunSeen = lit / 16; } // the answer to an earlier frame's question: nothing waits for it
       if (!this.sunRead.busy) { pass(this.probeMat, this.probeRT); this.sunRead.ask(r, this.probeRT); } target = this.sunSeen;
     }
+    { _w.copy(sunPos).sub(eye).normalize(); const o = at.eye, b = o.dot(_w); if (at.state.phase !== 'gone' && b < 0 && b * b - (o.lengthSq() - (R - 3) * (R - 3)) > 0) target = 0; } // behind the world: whatever shines there is not the sun
     this.vis += (target - this.vis) * 0.25;
     const edge = on ? Math.max(0, 1 - Math.max(0, Math.max(Math.abs(sp.x), Math.abs(sp.y)) - 0.9) / 0.7) : 0;
-    this.rays.uniforms.t.value = C[0].texture; this.rays.uniforms.uSunUv.value.copy(su); this.rays.uniforms.uAspect.value = camera.aspect; this.rays.uniforms.uK.value = edge * fx.rays;
+    this.rays.uniforms.t.value = C[0].texture; this.rays.uniforms.uSunUv.value.copy(su); this.rays.uniforms.uAspect.value = camera.aspect; this.rays.uniforms.uK.value = edge * fx.rays * clamp(this.vis * 4, 0, 1); // no sun in sight, no rays
     pass(this.rays, this.raysRT);
     this.shafts(camera, fx, at);
     const F = this.uF; F.tShafts.value = this.sh[this.shaftOn ? 1 : 2].texture; F.tColor.value = this.lit.texture; F.tBloom.value = C[1].texture; F.tBright.value = C[0].texture; F.uPx.value.set(1 / C[0].width, 1 / C[0].height); F.tRays.value = this.raysRT.texture; F.uAspect.value = camera.aspect; F.uSunVis.value = this.vis * fx.flare; F.uTime.value = state.t; F.uHeat.value = fx.heat; F.uExposure.value = fx.exposure; const lit = at.state.phase !== 'alive' || at.Fire.burning > 0 || at.Deform.list.length ? 1 : 0; const now = state.t, gone_ = Math.max(0, now - (this.hazeT ?? -100)); this.hazeT = now; this.hazeK = (this.hazeK || 0) + (lit - (this.hazeK || 0)) * (1 - Math.exp(-gone_ * 1.5)); F.uHaze.value = this.hazeK > 0.01 ? this.hazeK : 0; F.tHot.value = C[Math.min(n - 2, 2) * 2 + 1].texture; this.ripples(camera, at); F.uEye.value = at.eye; for (const k of ['uWv', 'uWvP', 'uWvN']) F[k].value = at.Waves.U[k].value;

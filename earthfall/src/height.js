@@ -1,6 +1,6 @@
 /* The height of the ground, and the mesh of one patch of it. No graphics library in here, so the page and the background worker
    (ground.worker.js) run the very same code and give the very same ground. terrain.js uses it on the page.
-   o: { airless, s (the world's scale) }. Deform: the world's damage record (deform.js). */
+   o: { airless, s (the world's scale), relief }. relief: { lo, span (km: the map's lowest point and range), pits (0..1, the share of places without a small crater), deep }. Deform: the world's damage record (deform.js). */
 import { R, HEIGHT_EXAG, clamp } from './num.js';
 const lerp = (a, b, t) => a + (b - a) * t;
 export const SEG = 32; // cells per patch side
@@ -10,7 +10,7 @@ export const FACES = [ // [normal, u axis, v axis]; u x v = normal
   [[0, 0, 1], [0, 1, 0], [-1, 0, 0]], [[0, 0, -1], [0, 1, 0], [1, 0, 0]]
 ];
 export function makeHeight(cfg, Deform) {
-const s = cfg.s;
+const s = cfg.s, rel = cfg.relief || { lo: -9.5, span: 21, pits: 0.35, deep: 1 };
 let EW = 0, EH = 0, E = null; // elevation map, 0..255 (the Moon's: 0..65535)
 function elevTexel(x, y) { y = clamp(y, 0, EH - 1); x = ((x % EW) + EW) % EW; return E[y * EW + x]; }
 function cubic(a, b, c, d, t) { return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a))); }
@@ -69,10 +69,10 @@ function naturalHeight(x, y, z, cell = 0, lo, la) {
 /* the Moon: measured heights (NASA LOLA), then craters of every smaller size. Each octave cuts space into cells with at most one bowl
    in each, so a crater costs one lookup; rolling regolith fills in between */
 function moonHeight(x, y, z, cell, lo, la) {
-  let h = (rawElev(x, y, z, lo, la) * 255 / 65535 * 21 - 9.5) * HEIGHT_EXAG / s;
-  for (let wl = 170, i = 0; i < 9 && wl > cell * 3; i++, wl *= 0.45) { const f = R / wl, ox = i * 17.3 + 5, px = x * f + ox, py = y * f - ox, pz = z * f + ox * 2, ix = Math.floor(px), iy = Math.floor(py), iz = Math.floor(pz), q = hash3(ix, iy, iz); if (q < 0.35) continue;
+  let h = (rawElev(x, y, z, lo, la) * 255 / 65535 * rel.span + rel.lo) * HEIGHT_EXAG / s;
+  for (let wl = 170, i = 0; i < 9 && wl > cell * 3; i++, wl *= 0.45) { const f = R / wl, ox = i * 17.3 + 5, px = x * f + ox, py = y * f - ox, pz = z * f + ox * 2, ix = Math.floor(px), iy = Math.floor(py), iz = Math.floor(pz), q = hash3(ix, iy, iz); if (q < rel.pits) continue;
     const rr = 0.16 + 0.22 * hash3(iy, iz, ix), m = 1 - 2 * rr * 1.25, cx = ix + 0.5 + (hash3(iz, ix, iy) - 0.5) * m, cy = iy + 0.5 + (hash3(ix + 9, iy, iz) - 0.5) * m, cz = iz + 0.5 + (hash3(ix, iy + 9, iz) - 0.5) * m;
-    const ex = px - cx, ey = py - cy, ez = pz - cz, t = Math.sqrt(ex * ex + ey * ey + ez * ez) / rr; if (t > 1.25) continue; const age = 0.35 + 0.65 * (q - 0.35) / 0.65, dep = wl * rr * 0.20 * age;
+    const ex = px - cx, ey = py - cy, ez = pz - cz, t = Math.sqrt(ex * ex + ey * ey + ez * ez) / rr; if (t > 1.25) continue; const age = (0.35 + 0.65 * (q - rel.pits) / (1 - rel.pits)) * rel.deep, dep = wl * rr * 0.20 * age;
     h += t < 1 ? dep * (t * t * 1.28 - 1) : dep * 0.28 * Math.pow(1 - (t - 1) / 0.25, 2); }
   for (let wl = 26, amp = 0.55, i = 0; i < 8 && wl > cell * 2.5; i++, wl *= 0.45, amp *= 0.5) { const f = R / wl; h += (vnoise(x * f + 3.7, y * f + 9.1, z * f - 6.3) - 0.5) * amp; }
   return h;
