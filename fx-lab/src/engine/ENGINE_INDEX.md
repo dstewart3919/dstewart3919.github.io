@@ -1582,6 +1582,12 @@ core: the part of  that belongs to this system
 Top-level names: `GE_JOB_HZ_BAKE`, `GE_JOB_NAV_BUILD`, `GE_JOB_NAV_PATH`, `GE_JOB_PROBE_SHAPE`, `GE_JOB_WC_PUT`
 
 
+## `engine/assets/pe_tex_save.js` — 25 KB
+core: the part of  that belongs to this system
+
+Top-level names: `GE_TEXSAVE_DB`, `GE_TEXSAVE_JOB`, `GE_TEXSAVE_STORE`
+
+
 ## `engine/renderer/pe_meshlets.js` — 25 KB
 core: the part of  that belongs to this system
 

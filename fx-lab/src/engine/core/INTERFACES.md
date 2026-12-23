@@ -10,7 +10,7 @@ The run-time check is `?pecheck` before the # in the address (`split/index.html?
 - **Frame resources** come through the frame context `X` (see the last section), never from another system's fields.
 - **Direct reaches** are what is left to route: engine names read or written past an interface, another system's fields read through `R`, and other systems named by their global. A system with none of these can be built on its own (`python3 tools/build_one.py <system>`).
 
-**Totals:** 110 systems (100 classes, 10 made of parts). Direct reaches: 0 into the engine object (0 of them writes), 0 into another system's fields through R, 0 through another system's global. 0 R keys used without being declared in needs.
+**Totals:** 111 systems (101 classes, 10 made of parts). Direct reaches: 0 into the engine object (0 of them writes), 0 into another system's fields through R, 0 through another system's global. 0 R keys used without being declared in needs.
 
 ## Engine names reached most (the next to route)
 
@@ -129,6 +129,7 @@ The run-time check is `?pecheck` before the # in the address (`split/index.html?
 | renderer.tileLoad | tileLoad |  | 0 | 0 | 0 |
 | renderer.hidden | hidden | terrain water | 0 | 0 | 0 |
 | core.heavyJobs | heavyJobs | workers worldCache nav probes horizon terrain water roads vegetation | 0 | 0 | 0 |
+| assets.texSave | texSave | texcomp | 0 | 0 | 0 |
 | renderer.meshlets | meshlets | core | 0 | 0 | 0 |
 | core.bgJobs | bgJobs | workers terrain vegetation frame | 0 | 0 | 0 |
 
@@ -207,7 +208,7 @@ Files: `water/ge_water.js`, `water/render.js`, `water/ge_under.js`, `water/sea_p
 ### vegetation (`R.vegetation`, global `Plants`)
 
 Files: `vegetation/ge_plants.js`
-- **Needs:** terrain, water, frame; optional grassgpu, workers; uses R.core, R.terrain, R.water, R.grassgpu, R.frame, R.workers
+- **Needs:** terrain, water, frame; optional grassgpu, workers, texSave; uses R.core, R.terrain, R.water, R.grassgpu, R.frame, R.workers, R.texSave
 - **Provides:** isOn, vegMesh, barkSet, barkNH, barkFull, vegTex, vegPlan, vegGrow, vegSprite, scatter, vegOcc, vegCull; interface T, W, curP, dScatter, plT, plT2, veg, vegetation, wStride, cull(), passCull(), treeM, barkF; engine names treeM, vegMesh(), vegTex(), vegPlan(), vegGrow(), vegSprite(), scatter(), vegOcc(), vegCull()
 - **Reaches into the engine object (0):** none
 
@@ -293,7 +294,7 @@ Files: `weather/ge_weather.js`
 ### materials (`R.texcomp`, global `TexComp`)
 
 Files: `materials/ge_texcomp.js`
-- **Needs:** none declared; optional workers; uses R.workers
+- **Needs:** none declared; optional workers, texSave; uses R.workers, R.texSave
 - **Provides:** tcInit, tcEncode, tcArray, texCompress, texUncompress, tc2D; interface matT, matT2, texBusyT, tx, noiseTex(), softGL(), texStep(); engine names matT, tc, tcInit(), tcEncode(), tcArray(), texCompress(), texUncompress(), tc2D()
 - **Reaches into the engine object (0):** none
 
@@ -920,6 +921,14 @@ Files: `renderer/pe_hidden.js`
 Files: `core/pe_heavy_jobs.js`
 - **Needs:** workers, worldCache, nav, probes, horizon, terrain, water, roads, vegetation; optional spatial, worldStream, commands; uses R.workers, R.commands, R.worldCache, R.nav, R.terrain, R.water, R.roads, R.probes, R.horizon, R.spatial, R.heavyJobs, R.worldStream, R.vegetation
 - **Provides:** on, busy, def, count, navShare, report, line, same, size, check, probeSend, probeApply, hzStart, hzSend, hzApply
+- **Reaches into the engine object (0):** none
+
+### assets.texSave (`R.texSave`, global `TexSave`)
+
+Files: `assets/pe_tex_save.js`
+- **Needs:** texcomp; optional workers, heavyJobs, commands, core; uses R.commands, R.texcomp, R.core, R.heavyJobs, R.workers
+- **Provides:** on, db, max, hook, off, plain, formats, fits, tick, read, landed, source, run, apply, layers, keep, clear, report, line
+- **Settings groups:** Resources
 - **Reaches into the engine object (0):** none
 
 ### renderer.meshlets (`R.meshlets`, global `Meshlets`)
