@@ -1450,7 +1450,7 @@ sound: the part of  that belongs to this system
 Top-level names: `GE_SNDW_ENGINES`, `GE_SNDW_SCRIPT`
 
 
-## `engine/renderer/pe_prewarm.js` — 5 KB
+## `engine/renderer/pe_prewarm.js` — 11 KB
 renderer: the part of  that belongs to this system
 
 Top-level names: `GE_PREWARM_FLAGS`
