@@ -1,7 +1,7 @@
 /* window size (cells), cell size (m), kernel half-width and steps per second by tier (the demo's low / medium / high / ultra) */
 const SEAW_QUAL={'Extra Low':{N:160,dx:.85,P:5,hz:30},'Low':{N:160,dx:.85,P:5,hz:30},'Medium':{N:192,dx:.72,P:5,hz:30},'High':{N:256,dx:.6,P:6,hz:60},'Extra High':{N:320,dx:.55,P:6,hz:60},'Super':{N:320,dx:.55,P:6,hz:60}};
 class SeaWake extends PESystem {
-  static key='wake'; static needs=['boat','sea','tiers']; static uses=['waterPush'];
+  static key='wake'; static needs=['boat','sea','tiers']; static uses=['waterPush','memory'];
   constructor(){ super('water.wake',{label:'Water: boat wake',file:'sea_wake.js',groups:['Ocean'],isOn:P=>!!(P.boat||P.camMode===GE_CAM[5])}); this.W=null; this.p=null; this.ran=0; }
   init(R){ this.R=R; Predator.uniforms(this.name,3,()=>this.shared()); Predator.step('water.wake','the wake behind the boat',function(dt,t,P){ BoatWake.step(dt,P); },97);
     Predator.freshIf('water.wake',()=>{ BoatWake.clear(); });   /* a repeatable shot starts from flat water */
@@ -26,7 +26,7 @@ class SeaWake extends PESystem {
   clear(){ const W=this.W; if(!W) return; for(const f of [...W.fbo,W.derFbo]){ gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.viewport(0,0,W.N,W.N); gl.clearBufferfv(gl.COLOR,0,[0,0,0,0]); } gl.bindFramebuffer(gl.FRAMEBUFFER,null); W.placed=false; W.acc=0; }
   /* iWave: dispersive surface waves in a window that follows the boat; the hull is a moving pressure patch. Up to 3 fixed steps a frame, then the slopes for the surface. */
   step(dt,P){ const Z=this.R.waterPush; if(Z&&P.waterPush!==false&&Z.ready()) return Z.step(dt,P,this);   /* v197: the same window for everything that touches the water (pe_water_push.js) */
-    const B=this.R.boat; if(!(B.on&&B.ready)){ if(this.W) this.free(); return; }
+    const B=this.R.boat; if(!(B.on&&B.ready)){ if(this.W){ if(!this.R.memory||this.R.memory.tight()) this.free(); else if(this.W.placed) this.clear(); } return; }
     const Q=SEAW_QUAL[this.R.tiers.now]||SEAW_QUAL.Medium; let W=this.W; if(!W||W.N!==Q.N||W.P!==Q.P||W.dx!==Q.dx) W=this.alloc(Q.N,Q.dx,Q.P);
     const f=seabQrot(B.q,[0,0,1]), fl=Math.hypot(f[0],f[2])||1, fx=f[0]/fl, fz=f[2]/fl, l=seabQrot(B.q,[1,0,0]), ll=Math.hypot(l[0],l[2])||1;
     const L=W.N*W.dx, ox=Math.round((B.pos[0]-fx*L*.2)/W.dx-W.N/2), oz=Math.round((B.pos[2]-fz*L*.2)/W.dx-W.N/2); if(!W.placed){ W.ox=ox; W.oz=oz; W.placed=true; }

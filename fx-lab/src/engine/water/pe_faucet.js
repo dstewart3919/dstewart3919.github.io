@@ -153,7 +153,9 @@ class FaucetSystem extends PESystem {
       this.B.set([T.speed, T.r, T.T, T.flow], i * 4);
       this.C.set([T.land[1], T.pipe ? 1 : 0, T.seed, T.wet], i * 4);
     });
-    const p = this.p || (this.p = geProgram(GE_FAUCET_FS(), GE_FAUCET_VS));
+    const p = this.p || (this.p = geProgramLater(GE_FAUCET_FS(), GE_FAUCET_VS, 'tap'));
+    if (!geReady(p))
+      return;
     target(X.buf.fin);
     gl.enable(gl.DEPTH_TEST);
     gl.disable(gl.CULL_FACE);

@@ -14,7 +14,7 @@ assets: the part of  that belongs to this system
 assets: the part of  that belongs to this system
 
 
-## `pe_targets.js` (7 KB)
+## `pe_targets.js` (8 KB)
 assets: the part of  that belongs to this system
 
 
@@ -27,5 +27,9 @@ assets: the part of  that belongs to this system
 
 
 ## `pe_tex_save.js` (25 KB)
+core: the part of  that belongs to this system
+
+
+## `pe_memory.js` (3 KB)
 core: the part of  that belongs to this system
 

@@ -54,7 +54,7 @@ lighting: the part of  that belongs to this system
 Top-level names: `GE_TOUCH_GLSL`
 
 
-## `engine/core/core_shaders.js` — 28 KB
+## `engine/core/core_shaders.js` — 29 KB
 core: the part of  that belongs to this system
 
 Top-level names: `GE_BEND`, `GE_BROAD`, `GE_CAUS`, `GE_CEL`, `GE_COMMON`, `GE_CONIFERS`, `GE_FLARES`, `GE_GOBOS`, `GE_GRID`, `GE_HALF_GROUPS`, `GE_HEAD`, `GE_LAMP_GLSL`, `GE_LAMP_MAX`, `GE_NOCACHE`, `GE_NOISE_T`, `GE_ORB_SHAPES`, `GE_OVER`, `GE_POM`, `GE_PRINT_RES`, `GE_PVS`, `GE_SEAS`, `GE_SEASUN`, `GE_SHAFTS`, `GE_SPARE`, `GE_SPOTS`, `GE_SPOT_GLSL`, `GE_UW`, `GE_WAVES`
@@ -1326,7 +1326,7 @@ Top-level names: `GE_TXM`
 assets: the part of  that belongs to this system
 
 
-## `engine/assets/pe_targets.js` — 7 KB
+## `engine/assets/pe_targets.js` — 8 KB
 assets: the part of  that belongs to this system
 
 
@@ -1488,7 +1488,7 @@ sound: the part of  that belongs to this system
 Top-level names: `GE_SNDW_ENGINES`, `GE_SNDW_SCRIPT`
 
 
-## `engine/renderer/pe_prewarm.js` — 11 KB
+## `engine/renderer/pe_prewarm.js` — 15 KB
 renderer: the part of  that belongs to this system
 
 Top-level names: `GE_PREWARM_FLAGS`
@@ -1587,7 +1587,7 @@ water: the part of  that belongs to this system
 Top-level names: `GE_FAUCET_FS`, `GE_FAUCET_MAX`, `GE_FAUCET_VS`
 
 
-## `engine/water/pe_water_near.js` — 8 KB
+## `engine/water/pe_water_near.js` — 9 KB
 water: the part of  that belongs to this system
 
 Top-level names: `GE_RIVER_STYLES`, `GE_WVS_NEAR`
@@ -1660,6 +1660,10 @@ Top-level names: `GE_JOB_HZ_BAKE`, `GE_JOB_NAV_BUILD`, `GE_JOB_NAV_PATH`, `GE_JO
 core: the part of  that belongs to this system
 
 Top-level names: `GE_TEXSAVE_DB`, `GE_TEXSAVE_JOB`, `GE_TEXSAVE_STORE`
+
+
+## `engine/assets/pe_memory.js` — 3 KB
+core: the part of  that belongs to this system
 
 
 ## `engine/renderer/pe_meshlets.js` — 25 KB

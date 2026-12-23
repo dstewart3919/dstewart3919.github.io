@@ -1255,6 +1255,10 @@
   "system": "core"
  },
  {
+  "file": "engine/assets/pe_memory.js",
+  "system": "core"
+ },
+ {
   "file": "engine/renderer/pe_meshlets.js",
   "system": "core"
  },

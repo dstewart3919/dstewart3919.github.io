@@ -100,7 +100,7 @@ const SEAW_QUAL = { 'Extra Low': { N: 160, dx: .85, P: 5, hz: 30 }, 'Low': { N: 
 class SeaWake extends PESystem {
   static key = 'wake';
   static needs = ['boat', 'sea', 'tiers'];
-  static uses = ['waterPush'];
+  static uses = ['waterPush', 'memory'];
   constructor() {
     super('water.wake', { label: 'Water: boat wake', file: 'sea_wake.js', groups: ['Ocean'], isOn: P => !!(P.boat || P.camMode === GE_CAM[5]) });
     this.W = null;
@@ -222,7 +222,10 @@ class SeaWake extends PESystem {
     const B = this.R.boat;
     if (!(B.on && B.ready)) {
       if (this.W)
-        this.free();
+        if (!this.R.memory || this.R.memory.tight())
+          this.free();
+        else if (this.W.placed)
+          this.clear(); /* kept for the next trip */
       return;
     }
     const Q = SEAW_QUAL[this.R.tiers.now] || SEAW_QUAL.Medium;

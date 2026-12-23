@@ -1,10 +1,10 @@
 {
  "totals": {
-  "systems": 118,
-  "classes": 108,
+  "systems": 119,
+  "classes": 109,
   "engine": 0,
   "engineW": 0,
-  "state": 0,
+  "state": 3,
   "glob": 0,
   "undeclared": 0
  },
@@ -2749,6 +2749,7 @@
     "frame"
    ],
    "optional": [
+    "memory",
     "workers",
     "worldCache",
     "commands",
@@ -2766,6 +2767,7 @@
     "worldCache",
     "player",
     "frame",
+    "memory",
     "texcomp",
     "matMgr",
     "rocks",
@@ -2787,6 +2789,7 @@
      "rules",
      "job",
      "ckey",
+     "shown",
      "update",
      "load",
      "clearAll",
@@ -4898,13 +4901,15 @@
     "tiers"
    ],
    "optional": [
-    "waterPush"
+    "waterPush",
+    "memory"
    ],
    "uses": [
     "wake",
     "sea",
     "waterPush",
     "boat",
+    "memory",
     "tiers"
    ],
    "undeclared": [],
@@ -4959,7 +4964,8 @@
     "commands",
     "sea",
     "waterState",
-    "log"
+    "log",
+    "memory"
    ],
    "uses": [
     "commands",
@@ -4974,6 +4980,7 @@
     "boat",
     "vegetation",
     "tiers",
+    "memory",
     "log",
     "wake"
    ],
@@ -5313,11 +5320,13 @@
    "needs": [],
    "optional": [
     "textures",
-    "commands"
+    "commands",
+    "memory"
    ],
    "uses": [
     "commands",
-    "textures"
+    "textures",
+    "memory"
    ],
    "undeclared": [],
    "provides": {
@@ -6572,8 +6581,12 @@
     "methods": [
      "still",
      "rehearse",
+     "stands",
+     "hold",
+     "want",
      "near",
      "frame",
+     "pump",
      "begin",
      "finish",
      "report"
@@ -7272,6 +7285,7 @@
     "sea",
     "terrain",
     "water",
+    "core",
     "tiers"
    ],
    "undeclared": [],
@@ -7280,6 +7294,8 @@
      "isOn",
      "shared",
      "place",
+     "prog",
+     "first",
      "draw",
      "line"
     ],
@@ -7332,6 +7348,7 @@
     "methods": [
      "now",
      "mode",
+     "prog",
      "inland",
      "coast",
      "whole",
@@ -7376,6 +7393,7 @@
     "renderer"
    ],
    "optional": [
+    "memory",
     "entityMgr",
     "leaves",
     "taaSharp",
@@ -7390,6 +7408,7 @@
     "core",
     "frame",
     "taaSharp",
+    "memory",
     "lighting",
     "renderer"
    ],
@@ -7710,6 +7729,54 @@
    "counts": {
     "engine": 0,
     "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "assets.memory",
+   "key": "memory",
+   "global": "Memory",
+   "kind": "class",
+   "files": [
+    "engine/assets/pe_memory.js"
+   ],
+   "needs": [],
+   "optional": [
+    "textures",
+    "tiers",
+    "commands"
+   ],
+   "uses": [
+    "textures",
+    "commands",
+    "tiers"
+   ],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "room",
+     "tight",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [
+    "Resources"
+   ],
+   "reaches": {
+    "engine": {},
+    "state": {
+     "assets.textures.total": 1,
+     "tiers.mobile": 1,
+     "tiers.mem": 1
+    },
+    "global": {}
+   },
+   "counts": {
+    "engine": 0,
+    "state": 3,
     "global": 0
    }
   },

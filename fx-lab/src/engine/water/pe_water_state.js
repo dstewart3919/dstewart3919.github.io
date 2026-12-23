@@ -2,9 +2,9 @@
    Predator Engine · water system · ice and lava (water/pe_water_state.js): class WaterStateSystem (WaterState). v197.  @after engine/water/pe_water_near.js
    The same water mesh with another shader: lakes and rivers (and, if asked, the sea) freeze over or turn to lava.
    Ice     clear to milky by depth, cracks at three depths inside it, frost and blown snow, a broken white rim along the banks. What lands on it (stones, shots, rocks) cracks
-     it: the push map (water/pe_water_push.js) keeps the damage, plates loosen round a hard hit and dark water shows between them. The player and balls stand on it.
+   it: the push map (water/pe_water_push.js) keeps the damage, plates loosen round a hard hit and dark water shows between them. The player and balls stand on it.
    Lava    the skin of the volcano demo (repo volcano-lavaflow-ocean, src/volcano/lava_draw.js): plates and ropes carried by the flow, glow by temperature, brighter in the
-     cracks; crusted at the banks, torn open where something lands. Its light goes to the emissive layer. Waterfalls turn with it: frozen, or molten.
+   cracks; crusted at the banks, torn open where something lands. Its light goes to the emissive layer. Waterfalls turn with it: frozen, or molten.
    WaterState.mode(P) -> 0 water, 1 ice, 2 lava · WaterState.solidAt(x,z) the height to stand on, or -1e9 · WaterState.report()
    Settings (Water): waterState, waterStateSea, iceClear, iceSnow, lavaGlow. Command: state water|ice|lava.
    Budget: two 512 x 512 tiling textures made once, when first used; nothing while the water is water. With the sea included the mesh is drawn once, else twice.
@@ -96,6 +96,7 @@ class WaterStateSystem extends PESystem {
     this.p = {};
     this.T = null;
     this.m = 0;
+    this.next = 0;
     this.sea = 0;
     this.flowT = 0;
     this.F = { inland: 0, coast: 0, reach: 1 };
@@ -116,6 +117,13 @@ class WaterStateSystem extends PESystem {
   mode(P) {
     return Math.max(0, GE_WSTATES.indexOf(P.waterState));
   }
+  /* the shader of the state the water is in, or on its way to; built in the background */
+  prog() {
+    const k = this.m || this.next;
+    if (!k)
+      return null;
+    return this.p[k] || (this.p[k] = geProgramLater(k === 1 ? GE_ICE_FS() : GE_WLAVA_FS(), GE_WVS, 'water ' + GE_WSTATES[k].toLowerCase()));
+  }
   /* how far lakes, rivers and falls are frozen, 0..1 */
   inland() {
     return this.m === 1 ? this.F.inland : 0;
@@ -127,14 +135,19 @@ class WaterStateSystem extends PESystem {
   /* is the open sea the water mesh's this frame (all of it frozen, or lava)? Then the ocean surface steps aside */
   whole(P) {
     const k = this.mode(P);
-    return k ? !!P.waterStateSea : this.F.reach > 500 && this.F.coast > 0;
+    return k ? !!P.waterStateSea && this.m > 0 : this.F.reach > 500 && this.F.coast > 0;
   }
   uniforms(P) {
     const k = this.mode(P), N = this.R.winter;
     /* frozen by hand, or by winter (worldgen/pe_winter.js) */
     this.F = k === 1 ? { inland: 1, coast: P.waterStateSea ? 1 : 0, reach: 1e3 } : k === 0 && N ? N.freeze(P) : { inland: 0, coast: 0, reach: 1 };
-    this.m = k || (this.F.inland > 0 ? 1 : 0);
-    this.sea = k && P.waterStateSea ? 1 : 0;
+    this.next = k || (this.F.inland > 0 ? 1 : 0);
+    this.m = 0;
+    if (this.next && (geReady(this.prog()) || this.R.core.capture))
+      this.m = this.next;
+    else if (this.next) /* its shader is still being built: water for a moment longer */
+      this.F = { inland: 0, coast: 0, reach: 1 };
+    this.sea = this.m && k && P.waterStateSea ? 1 : 0;
     if (this.m && !this.T)
       this.tiles();
     this.flowT += Math.min(this.R.core.lastDt || .016, .1);
@@ -188,11 +201,7 @@ class WaterStateSystem extends PESystem {
   draw(P, uni, grid, near, bind) {
     if (!this.m)
       return;
-    let p = this.p[this.m];
-    if (!p) {
-      p = this.p[this.m] = geProgram(this.m === 1 ? GE_ICE_FS() : GE_WLAVA_FS(), GE_WVS);
-      p._tag = 'water ' + GE_WSTATES[this.m].toLowerCase();
-    }
+    const p = this.prog();
     geUse(p, uni);
     bind(p);
     gl.enable(gl.POLYGON_OFFSET_FILL);

@@ -28,7 +28,7 @@ geLensAdd({ motionBlurMode: { v: GE_MBLUR[0], options: GE_MBLUR, label: 'Motion 
 class VelocitySystem extends PESystem {
   static key = 'velocity';
   static needs = ['frame', 'lighting', 'renderer'];
-  static uses = ['entityMgr', 'leaves', 'taaSharp', 'commands']; /* asked for when they are there */
+  static uses = ['memory', 'entityMgr', 'leaves', 'taaSharp', 'commands']; /* asked for when they are there */
   constructor() {
     super('renderer.velocity', { label: 'Velocity buffer (screen-space motion vectors) and per-object motion blur', file: 'renderer/pe_velocity.js', groups: ['Lens (engine)'] });
     this.prev = new WeakMap();
@@ -376,7 +376,7 @@ class VelocitySystem extends PESystem {
       if (typeof gePA === 'function')
         gePA('velocity buffer');
     }
-    else if (this.rt && this.fr % 240 === 0) {
+    else if (this.rt && this.fr % 240 === 0 && (!this.R.memory || this.R.memory.tight())) {
       this.rt.dispose();
       this.rt = null;
     } /* not needed for a while: hand the buffer back */

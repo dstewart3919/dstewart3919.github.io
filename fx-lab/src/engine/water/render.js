@@ -34,7 +34,7 @@ Predator.part('water', { fields: ["plOK"], methods: {
           gl.bindVertexArray(emptyVAO);
           if (P.onWater !== false)
             this.R.player.gridDraw(this.R.vegetation.wStride, visM, true);
-          if (P.onWater !== false && near)
+          if (P.onWater !== false && WN && P.waterNear !== false)
             WN.draw(wp, uni, sky);
           if (P.onWater !== false && ST)
             ST.draw(P, uni, () => this.R.player.gridDraw(this.R.vegetation.wStride, visM, true), near, sky); /* ice, lava (pe_water_state.js) */
