@@ -794,8 +794,9 @@ Files: `sound/pe_sound_worklet.js`
 ### renderer.prewarm (`R.prewarm`, global `Prewarm`)
 
 Files: `renderer/pe_prewarm.js`
-- **Needs:** none declared; optional commands, deferred, tiers; uses R.commands, R.deferred, R.tiers
-- **Provides:** near, frame, begin, finish, report; interface done, q
+- **Needs:** none declared; optional commands, deferred, tiers, sky; uses R.core, R.commands, R.sky, R.deferred, R.tiers
+- **Provides:** still, rehearse, near, frame, begin, finish, report; interface done, q
+- **Settings groups:** Performance
 - **Reaches into the engine object (0):** none
 
 ### renderer.costs (`R.costs`, global `Costs`)
@@ -938,13 +939,13 @@ Every render pass is called with one object `X` for the frame (`Predator.render`
 | `F` | core.frame | renderer, sky, terrain, vegetation, lighting, water, gui, lighting.shadowFilter, water.ocean |
 | `G` | effects | effects |
 | `G0` | vegetation | renderer, terrain, lighting |
-| `HW2` | sky, world.interiors | renderer, sky |
-| `L` | core.frame | renderer, sky, vegetation, lighting, water, lighting.probes, water.ocean, water.spray, sound.worklet, core.bgJobs |
+| `HW2` | sky, world.interiors | renderer, sky, renderer.prewarm |
+| `L` | core.frame | renderer, sky, vegetation, lighting, water, lighting.probes, water.ocean, water.spray, sound.worklet, renderer.prewarm, core.bgJobs |
 | `LV` | renderer | terrain |
 | `N` | core.frame | vegetation, lighting |
 | `NC` | vegetation | renderer, lighting, gui, lighting.horizon, lighting.shadowFilter |
-| `P` | core.frame, effects | renderer, worldgen.rules, materials, sky, terrain, core.frame, vegetation, decals, lighting, water, planet, gui, effects, water.sea, terrain.stream, world.interiors, ai.nav, lighting.horizon, lighting.probes, terrain.fixes, lighting.shadowFilter, lighting.shaftMedium, water.bedShadow, groundstate, entities.manager, camera, water.boat, water.ocean, water.spray, renderer.glstate, lighting.lights, lighting.streetLamps, lighting.deferred, lighting.clusters, lighting.ssao, renderer.ssr, renderer.rtrace, water.reflfix, renderer.postAudit, living.fauna, renderer.velocity, renderer.taaSharp, renderer.hidden |
-| `PN` | core.frame | renderer, sky, terrain, vegetation, planet, gui, world.interiors, water.ocean |
+| `P` | core.frame, effects | renderer, worldgen.rules, materials, sky, terrain, core.frame, vegetation, decals, lighting, water, planet, gui, effects, water.sea, terrain.stream, world.interiors, ai.nav, lighting.horizon, lighting.probes, terrain.fixes, lighting.shadowFilter, lighting.shaftMedium, water.bedShadow, groundstate, entities.manager, camera, water.boat, water.ocean, water.spray, renderer.glstate, lighting.lights, lighting.streetLamps, lighting.deferred, lighting.clusters, lighting.ssao, renderer.ssr, renderer.rtrace, water.reflfix, renderer.prewarm, renderer.postAudit, living.fauna, renderer.velocity, renderer.taaSharp, renderer.hidden |
+| `PN` | core.frame | renderer, sky, terrain, vegetation, planet, gui, world.interiors, water.ocean, renderer.prewarm |
 | `Pm` | core.frame | water |
 | `RF` | core.frame | renderer, sky, water, water.ocean |
 | `Rp` | core.frame | renderer, terrain, terrain.stream, water.ocean, water.spray, renderer.velocity |
@@ -957,30 +958,30 @@ Every render pass is called with one object `X` for the frame (`Predator.render`
 | `VP` | core.frame, world.interiors | renderer, terrain, vegetation, water, terrain.stream, world.interiors, ai.nav, entities.manager, water.ocean, water.spray, lighting.lights, lighting.streetLamps, lighting.deferred, living.fauna, renderer.velocity, renderer.hidden |
 | `age` | rocks | rocks |
 | `agl0` | core.frame | renderer |
-| `alt` | core.frame | renderer, planet, gui |
+| `alt` | core.frame | renderer, planet, gui, renderer.prewarm |
 | `ambG` | core.frame | renderer, lighting.probes, core.bgJobs |
 | `ambS` | core.frame | renderer, water, world.interiors, lighting.probes, water.ocean, water.spray, core.bgJobs |
 | `asleep` | rocks | rocks |
 | `aspect` | core.frame | renderer, sky, vegetation, lighting, planet, water.ocean, water.spray, lighting.clusters, renderer.postAudit, renderer.velocity |
-| `atmK` | core.frame | renderer, planet |
+| `atmK` | core.frame, renderer.prewarm | renderer, planet, renderer.prewarm |
 | `buf` | core.frame | renderer, sky, core.frame, water, renderer.ssr, renderer.emissive |
 | `busy` | materials | materials |
-| `cam` | core.frame | renderer, sky, vegetation, lighting, water, planet, water.ocean, water.spray, lighting.clusters, renderer.ssr, renderer.postAudit, renderer.velocity, renderer.hidden |
-| `ck` | sky, world.interiors | renderer, sky, planet |
+| `cam` | core.frame | renderer, sky, vegetation, lighting, water, planet, water.ocean, water.spray, lighting.clusters, renderer.ssr, renderer.prewarm, renderer.postAudit, renderer.velocity, renderer.hidden |
+| `ck` | sky, world.interiors | renderer, sky, planet, renderer.prewarm |
 | `cloud` | core.frame | sky |
 | `comp` | materials | materials |
 | `cpu` | materials | materials |
 | `csR` | sky, world.interiors | renderer, sky, planet |
 | `csm` | vegetation | renderer, lighting |
-| `cwind` | sky, world.interiors | renderer, sky |
+| `cwind` | sky, world.interiors | renderer, sky, renderer.prewarm |
 | `direct` | renderer.taaSharp | renderer.taaSharp |
 | `dt` | effects | effects |
 | `ents` | entities.manager | entities.manager, renderer.drawSort |
-| `eye` | core.frame | renderer, sky, vegetation, lighting, water, terrain.stream, world.interiors, ai.nav, water.ocean, water.spray, renderer.drawSort, lighting.clusters, renderer.postAudit, renderer.velocity, renderer.hidden |
-| `fin` | vegetation | renderer, terrain, lighting, water, planet, log, terrain.stream, camera, water.boat, water.ocean, renderer.ssr, renderer.velocity |
+| `eye` | core.frame | renderer, sky, vegetation, lighting, water, terrain.stream, world.interiors, ai.nav, water.ocean, water.spray, renderer.drawSort, lighting.clusters, renderer.prewarm, renderer.postAudit, renderer.velocity, renderer.hidden |
+| `fin` | vegetation | renderer, terrain, lighting, water, planet, log, terrain.stream, camera, water.boat, water.ocean, renderer.ssr, renderer.prewarm, renderer.velocity |
 | `fogC` | core.frame | renderer |
 | `fov` | core.frame | renderer, sky, vegetation |
-| `g` | planet | renderer, sky, terrain, water, planet, log, terrain.stream, world.interiors, ai.nav, camera, water.boat, water.ocean, renderer.glstate, lighting.lights, lighting.streetLamps, lighting.deferred, lighting.ssao, renderer.ssr, renderer.rtrace, renderer.emissive, renderer.postAudit, living.fauna, renderer.hidden |
+| `g` | planet | renderer, sky, terrain, water, planet, log, terrain.stream, world.interiors, ai.nav, camera, water.boat, water.ocean, renderer.glstate, lighting.lights, lighting.streetLamps, lighting.deferred, lighting.ssao, renderer.ssr, renderer.rtrace, renderer.prewarm, renderer.emissive, renderer.postAudit, living.fauna, renderer.hidden |
 | `geoK` | core.frame | renderer, lighting, planet, log, renderer.hidden |
 | `geoOn` | core.frame | renderer, terrain, vegetation, lighting, water, gui, log, terrain.stream, world.interiors, ai.nav, lighting.shadowFilter, camera, water.boat, water.spray, lighting.lights, lighting.streetLamps, lighting.deferred, lighting.ssao, renderer.ssr, renderer.rtrace, renderer.postAudit, living.fauna, renderer.hidden |
 | `gnd` | core.frame | sky |
@@ -993,7 +994,7 @@ Every render pass is called with one object `X` for the frame (`Predator.render`
 | `prog2` | renderer.taaSharp | renderer.taaSharp |
 | `queue` | materials | materials, assets, core.bgJobs |
 | `res` | materials | materials, assets |
-| `scT` | planet | renderer, log, renderer.postAudit, renderer.velocity |
+| `scT` | planet | renderer, log, renderer.prewarm, renderer.postAudit, renderer.velocity |
 | `seg` | effects | effects |
 | `sig` | materials | materials |
 | `skyH` | core.frame | sky, lighting.probes, core.bgJobs |

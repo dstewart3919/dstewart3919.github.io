@@ -6323,16 +6323,21 @@
    "optional": [
     "commands",
     "deferred",
-    "tiers"
+    "tiers",
+    "sky"
    ],
    "uses": [
+    "core",
     "commands",
+    "sky",
     "deferred",
     "tiers"
    ],
    "undeclared": [],
    "provides": {
     "methods": [
+     "still",
+     "rehearse",
      "near",
      "frame",
      "begin",
@@ -6345,7 +6350,9 @@
     ],
     "engineNames": []
    },
-   "settings": [],
+   "settings": [
+    "Performance"
+   ],
    "reaches": {
     "engine": {},
     "state": {},
@@ -7461,7 +7468,8 @@
     "core.frame": 1
    },
    "atmK": {
-    "core.frame": 1
+    "core.frame": 1,
+    "renderer.prewarm": 1
    },
    "geoOn": {
     "core.frame": 1
@@ -7621,6 +7629,7 @@
     "renderer.ssr": 1,
     "renderer.rtrace": 3,
     "water.reflfix": 1,
+    "renderer.prewarm": 1,
     "renderer.postAudit": 1,
     "living.fauna": 1,
     "renderer.velocity": 3,
@@ -7637,6 +7646,7 @@
     "water.ocean": 1,
     "water.spray": 2,
     "sound.worklet": 6,
+    "renderer.prewarm": 1,
     "core.bgJobs": 5
    },
    "VP": {
@@ -7665,7 +7675,8 @@
     "planet": 2,
     "gui": 1,
     "world.interiors": 2,
-    "water.ocean": 1
+    "water.ocean": 1,
+    "renderer.prewarm": 1
    },
    "D": {
     "renderer": 2,
@@ -7718,6 +7729,7 @@
     "water.spray": 1,
     "renderer.drawSort": 1,
     "lighting.clusters": 1,
+    "renderer.prewarm": 1,
     "renderer.postAudit": 1,
     "renderer.velocity": 5,
     "renderer.hidden": 1
@@ -7764,6 +7776,7 @@
     "water.spray": 1,
     "lighting.clusters": 1,
     "renderer.ssr": 1,
+    "renderer.prewarm": 1,
     "renderer.postAudit": 1,
     "renderer.velocity": 7,
     "renderer.hidden": 1
@@ -7778,7 +7791,8 @@
    },
    "atmK": {
     "renderer": 1,
-    "planet": 4
+    "planet": 4,
+    "renderer.prewarm": 3
    },
    "geoOn": {
     "renderer": 2,
@@ -7829,16 +7843,19 @@
    },
    "HW2": {
     "renderer": 1,
-    "sky": 1
+    "sky": 1,
+    "renderer.prewarm": 1
    },
    "ck": {
     "renderer": 2,
     "sky": 1,
-    "planet": 1
+    "planet": 1,
+    "renderer.prewarm": 1
    },
    "cwind": {
     "renderer": 1,
-    "sky": 1
+    "sky": 1,
+    "renderer.prewarm": 1
    },
    "wk": {
     "renderer": 2,
@@ -7878,6 +7895,7 @@
     "water.boat": 1,
     "water.ocean": 1,
     "renderer.ssr": 1,
+    "renderer.prewarm": 1,
     "renderer.velocity": 2
    },
    "G0": {
@@ -7943,7 +7961,8 @@
    "alt": {
     "renderer": 1,
     "planet": 2,
-    "gui": 1
+    "gui": 1,
+    "renderer.prewarm": 1
    },
    "volK": {
     "renderer": 1,
@@ -7984,6 +8003,7 @@
     "lighting.ssao": 2,
     "renderer.ssr": 1,
     "renderer.rtrace": 1,
+    "renderer.prewarm": 1,
     "renderer.emissive": 1,
     "renderer.postAudit": 2,
     "living.fauna": 1,
@@ -7992,6 +8012,7 @@
    "scT": {
     "renderer": 1,
     "log": 1,
+    "renderer.prewarm": 1,
     "renderer.postAudit": 2,
     "renderer.velocity": 6
    },
