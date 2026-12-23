@@ -2,7 +2,7 @@
 class VegetationSystem extends PESystem {
   static key = 'vegetation';
   static needs = ['terrain', 'water', 'frame'];
-  static uses = ['grassgpu', 'workers']; /* asked for when they are there */
+  static uses = ['grassgpu', 'workers', 'texSave']; /* asked for when they are there */
   constructor() {
     super('vegetation', { label: 'Vegetation', file: 'vegetation/ge_plants.js', groups: ['Plants', 'Plants on the ground'] });
     this.treeM = null;
@@ -572,7 +572,8 @@ function DP_BARK_WORKER() {
     throw new Error('no worker pool');
   Predator.R.workers.define('dpBark', DP_BARK_SRC);
   const W = { onmessage: null, onerror: null, postMessage(m) {
-      Predator.R.workers.run('dpBark', { style: m.style, hue: m.hue }).then(A => {
+      const paint = () => Predator.R.workers.run('dpBark', { style: m.style, hue: m.hue }), Z = Predator.R.texSave; /* 2 to 3 s each: kept in the browser (assets/pe_tex_save.js) */
+      (Z ? Z.keep('bark|' + m.style + '|' + m.hue, paint) : paint()).then(A => {
         if (W.onmessage)
           W.onmessage({ data: { id: m.id, A } });
       }, e => {

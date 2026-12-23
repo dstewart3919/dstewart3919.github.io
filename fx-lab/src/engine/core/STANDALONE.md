@@ -5,7 +5,7 @@ A **stand-in** has the names that system publishes (`engine/core/pe_published.js
 A **block** is a global the system uses outside a `typeof` guard that another system's file (or only the page) defines: move it into a `_shared.js` file (`node tools/pe_shared.cjs`) or reach it through `R`.
 **Runs alone**: the build started headless, `init` and 30 update frames with no page or GL error (`node tools/build_one.cjs --test` runs them all; "own test" also checks what it does, `tools/smoke/<key>.js`). The draw passes are not run there: they need a frame.
 
-**100 of 100** build with no blocks; **100** run alone.
+**100 of 101** build with no blocks; **101** run alone.
 
 | System | Key | Runs alone | Takes in (besides the core) | Stand-ins | Blocks |
 | --- | --- | --- | --- | --- | --- |
@@ -49,7 +49,7 @@ A **block** is a global the system uses outside a `typeof` guard that another sy
 | lighting.streetLamps | streetLamps | yes | fxr_lib.js, lighting/light_glsl.js, lighting/ge_probes_glsl.js, lighting/ge_shadowfx_glsl.js, core/core_shaders.js, renderer/pe_emissive_shared.js | lights, terrain, water, frame, lighting, propsMap, log | **none** |
 | living.fauna | fauna | yes | fxr_lib.js, lighting/light_glsl.js, lighting/ge_probes_glsl.js, lighting/ge_shadowfx_glsl.js, core/core_shaders.js, living/settings.js | tiers, terrain, frame, water, lighting, camera, log | **none** |
 | log | log | yes | fxr_lib.js, lighting/light_glsl.js, lighting/ge_probes_glsl.js, lighting/ge_shadowfx_glsl.js, core/core_shaders.js, renderer/render.js | terrain, player, frame, texcomp, water, renderer, tiers, frametime, workers, heavyJobs, bgJobs, propsMap, changed, sceneGraph, drawSort, pools, entityMgr, gamestate, gpuTest, overdraw, wind, rocks, treedraw, ssr, reflfix, rtrace, groundContact, emissive, destruct, nav, navDyn, steps, soundwk, horizon, worldCache, webgpu, worldRules, holes, detailmesh, postAudit, emissiveMat, probes, terrainfix, clusters, lightMap, groundstate, shadowFilter, shaftMedium, bedShadow, grassgpu, leaves, worldStream, texcap, velocity, taaSharp, simstep, net, assets, textures, targets, shaders, matMgr, anim, animTest, interiors, costs | **none** |
-| materials | texcomp | yes | - | workers | **none** |
+| materials | texcomp | yes | - | workers, texSave | **none** |
 | materials.emissive | emissiveMat | yes | rocks/ge_rocks_shared.js, renderer/pe_emissive_shared.js, materials/pe_emissive_mat_shared.js | renderer, ocean, emissive, rocks, log | **none** |
 | models | models | yes | - | - | **none** |
 | models.anim | anim | yes | fxr_lib.js, lighting/light_glsl.js, lighting/ge_probes_glsl.js, lighting/ge_shadowfx_glsl.js, core/core_shaders.js | models, sceneGraph, textures, log, matMgr | **none** |
@@ -92,7 +92,7 @@ A **block** is a global the system uses outside a `typeof` guard that another sy
 | terrain.rocks | rocks | yes, own test | fxr_lib.js, renderer/chunks_shared.js, lighting/light_glsl.js, lighting/ge_probes_glsl.js, lighting/ge_shadowfx_glsl.js, core/core_shaders.js, collision/pe_spatial.js, effects/orbfx_glsl.js, rocks/rock_core.js, rocks/ge_rocks_shared.js, rocks/ground_contact_shared.js, rocks/piece_contacts_shared.js, rocks/piece_step.js, terrain/holes_shared.js, groundstate/gs_shaders.js, player/play.js, renderer/pe_emissive_shared.js, materials/pe_emissive_mat_shared.js | terrain, worldRules, frame, water, planet, hidden, matMgr, emissiveMat, groundContact, drawSort, meshlets, holes, detailmesh, log | **none** |
 | terrain.stream | worldStream | yes | fxr_lib.js, lighting/light_glsl.js, lighting/ge_probes_glsl.js, lighting/ge_shadowfx_glsl.js, core/core_shaders.js, vegetation/veg_pack_shared.js, rocks/rock_core.js, rocks/ge_rocks_shared.js, worldgen/stream_gen_shared.js, collision/physics_shared.js | terrain, water, player, frame, workers, worldCache, texcomp, matMgr, rocks, vegetation, props, holes, log | **none** |
 | tiers | tiers | yes | fxr_lib.js, lighting/light_glsl.js, lighting/ge_probes_glsl.js, lighting/ge_shadowfx_glsl.js, core/core_shaders.js, tiers/ge_tiers_shared.js | terrain, log | **none** |
-| vegetation | vegetation | yes | fxr_lib.js, lighting/light_glsl.js, lighting/ge_probes_glsl.js, lighting/ge_shadowfx_glsl.js, core/core_shaders.js, vegetation/settings.js, vegetation/veg_pack_shared.js | terrain, water, frame, grassgpu, workers, log | **none** |
+| vegetation | vegetation | yes | fxr_lib.js, lighting/light_glsl.js, lighting/ge_probes_glsl.js, lighting/ge_shadowfx_glsl.js, core/core_shaders.js, vegetation/settings.js, vegetation/veg_pack_shared.js | terrain, water, frame, grassgpu, workers, texSave, log | **none** |
 | vegetation.grass | grassgpu | yes | fxr_lib.js, lighting/light_glsl.js, lighting/ge_probes_glsl.js, lighting/ge_shadowfx_glsl.js, core/core_shaders.js, vegetation/veg_pack_shared.js, effects/orbfx_glsl.js, player/play.js | terrain, player, frame, planet, vehicles, lighting, log, vegetation, prints, boat, rocks, frametime | **none** |
 | vegetation.leaves | leaves | yes | fxr_lib.js, lighting/light_glsl.js, lighting/ge_probes_glsl.js, lighting/ge_shadowfx_glsl.js, core/core_shaders.js, vegetation/falling_leaves_shared.js | terrain, water, vegetation, frame, worldRules, wind, assets, log | **none** |
 | vegetation.treedraw | treedraw | yes | fxr_lib.js, lighting/light_glsl.js, lighting/ge_probes_glsl.js, lighting/ge_shadowfx_glsl.js, core/core_shaders.js, vegetation/veg_pack_shared.js | vegetation, frame, log | **none** |
@@ -109,3 +109,4 @@ A **block** is a global the system uses outside a `typeof` guard that another sy
 | world.interiors | interiors | yes | fxr_lib.js, lighting/light_glsl.js, lighting/ge_probes_glsl.js, lighting/ge_shadowfx_glsl.js, core/core_shaders.js, planet/ge_planet_shared.js, collision/physics_shared.js, renderer/pe_emissive_shared.js | terrain, frame, destruct, player, wind, renderer, rocks, log, sky, props, holes | **none** |
 | worldgen.cache | worldCache | yes | worldgen/world_cache_shared.js | terrain, water | **none** |
 | worldgen.rules | worldRules | yes | - | terrain, water, roads, rocks | **none** |
+| assets.texSave | texSave | yes | renderer/pe_texcap_shared.js, core/pe_heavy_jobs_shared.js | texcomp, workers, heavyJobs | assets/pe_tex_save.js: GE_TC_WORKER (defined in materials/ge_texcomp.js, part of another system) |

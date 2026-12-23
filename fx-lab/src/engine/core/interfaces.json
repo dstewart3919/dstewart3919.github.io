@@ -1,7 +1,7 @@
 {
  "totals": {
-  "systems": 110,
-  "classes": 100,
+  "systems": 111,
+  "classes": 101,
   "engine": 0,
   "engineW": 0,
   "state": 0,
@@ -846,7 +846,8 @@
    ],
    "optional": [
     "grassgpu",
-    "workers"
+    "workers",
+    "texSave"
    ],
    "uses": [
     "core",
@@ -854,7 +855,8 @@
     "water",
     "grassgpu",
     "frame",
-    "workers"
+    "workers",
+    "texSave"
    ],
    "undeclared": [],
    "provides": {
@@ -1766,10 +1768,12 @@
    ],
    "needs": [],
    "optional": [
-    "workers"
+    "workers",
+    "texSave"
    ],
    "uses": [
-    "workers"
+    "workers",
+    "texSave"
    ],
    "undeclared": [],
    "provides": {
@@ -7257,6 +7261,70 @@
     "engineNames": []
    },
    "settings": [],
+   "reaches": {
+    "engine": {},
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 0,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "assets.texSave",
+   "key": "texSave",
+   "global": "TexSave",
+   "kind": "class",
+   "files": [
+    "engine/assets/pe_tex_save.js"
+   ],
+   "needs": [
+    "texcomp"
+   ],
+   "optional": [
+    "workers",
+    "heavyJobs",
+    "commands",
+    "core"
+   ],
+   "uses": [
+    "commands",
+    "texcomp",
+    "core",
+    "heavyJobs",
+    "workers"
+   ],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "on",
+     "db",
+     "max",
+     "hook",
+     "off",
+     "plain",
+     "formats",
+     "fits",
+     "tick",
+     "read",
+     "landed",
+     "source",
+     "run",
+     "apply",
+     "layers",
+     "keep",
+     "clear",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [
+    "Resources"
+   ],
    "reaches": {
     "engine": {},
     "state": {},

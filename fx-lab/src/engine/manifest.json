@@ -1203,6 +1203,10 @@
   "system": "core"
  },
  {
+  "file": "engine/assets/pe_tex_save.js",
+  "system": "core"
+ },
+ {
   "file": "engine/renderer/pe_meshlets.js",
   "system": "core"
  },
