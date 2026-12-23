@@ -3,7 +3,7 @@ const OCEAN_LEVELS=12, OCEAN_R0=16, OCEAN_LEAF=4, OCEAN_MAXI=8192;
 /* grid cells per patch side and the reflection trace [steps, refine steps, reach in m, blur passes] by tier (the demo's low / medium / high / ultra) */
 const OCEAN_QUAL={'Extra Low':{M:16,ssr:[8,5,300,0]},'Low':{M:16,ssr:[8,5,300,0]},'Medium':{M:16,ssr:[10,5,500,0]},'High':{M:24,ssr:[18,5,800,1]},'Extra High':{M:32,ssr:[26,5,1200,1]},'Super':{M:32,ssr:[26,5,1200,1]}};
 class OceanSurface extends PESystem {
-  static key='ocean'; static needs=['sea','boat','wake','tiers'];
+  static key='ocean'; static needs=['sea','boat','wake','tiers']; static uses=['waterState'];
   constructor(){ super('water.ocean',{label:'Water: ocean surface',file:'ocean_surface.js',groups:['Ocean'],isOn:P=>P.seaModel===GE_SEAS[1]});
     Object.assign(this,{prog:null,failed:'',vao:null,gridVbo:null,gridIbo:null,instVbo:null,gridM:0,gridCount:0,count:0,frame:0,drawn:false,
       inst:new Float32Array(OCEAN_MAXI*4),inst2:new Float32Array(OCEAN_MAXI*4),key:new Float32Array(OCEAN_MAXI),ord:new Uint32Array(OCEAN_MAXI),
@@ -15,7 +15,7 @@ class OceanSurface extends PESystem {
     GE.ocean=()=>OcSurf.report(); }
   /* the range the mesh covers: past it the planet pass paints the sea */
   get reach(){ return this.ranges[OCEAN_LEVELS-1]*.9; }
-  active(P){ const s=this.R.sea.sim; return !!(P.seaModel===GE_SEAS[1]&&s&&s.SP&&P.onWater!==false&&!this.failed&&!(P.waterStateSea&&P.waterState&&P.waterState!=='Water')); }
+  active(P){ const s=this.R.sea.sim; return !!(P.seaModel===GE_SEAS[1]&&s&&s.SP&&P.onWater!==false&&!this.failed&&!(this.R.waterState&&this.R.waterState.whole(P))); }
   /* one patch: (M/2+1)^2 points; every instance is a quarter node */
   grid(M){ const q=M/2, v=[], idx=[]; for(let j=0;j<=q;j++) for(let i=0;i<=q;i++) v.push(i,j);
     for(let j=0;j<q;j++) for(let i=0;i<q;i++){ const a=j*(q+1)+i, b=a+1, c=a+q+1, d=c+1; idx.push(a,c,b,b,c,d); }
@@ -56,7 +56,7 @@ class OceanSurface extends PESystem {
     return {uOcOn:1,uAnime:this.animeK,sun,uUWc:[0,1,2].map(c=>(sun[c]*el*.5+ambS[c]*1.2)*tint[c]),uUWs:[.3,.056,.043],uUWr:[L[0]/hl*st,ct,L[2]/hl*st]}; }
   /* drawn by the water pass into the frame the rest of the water is drawn into (host.fin, which shares the scene's depth) */
   draw(host,X){ const {P,w,h,VP,V,fin,U,g,eye,zoom,aspect,PN,L,sunC,ambS}=X, sea=this.R.sea, O=sea.sim, SP=O.SP, boat=this.R.boat; this.drawn=false;
-    if(!this.prog&&!this.failed){ try{ this.prog=geProgram(geOceanFs(OCEAN_FS()),OCEAN_VS); }catch(e){ this.failed=String(e&&e.message||e).slice(0,600); if(typeof PELog!=='undefined') PELog.add('ocean surface shader',this.failed); } }
+    if(!this.prog&&!this.failed){ try{ this.prog=geProgram(geOceanFs(OCEAN_FS()),geOceanVs(OCEAN_VS)); }catch(e){ this.failed=String(e&&e.message||e).slice(0,600); if(typeof PELog!=='undefined') PELog.add('ocean surface shader',this.failed); } }
     if(!this.prog) return;
     const Q=OCEAN_QUAL[this.R.tiers.now]||OCEAN_QUAL.Medium; if(Q.M!==this.gridM) this.grid(Q.M);
     const B=this.blurOf(g,w,h); this.select(eye,VP,X.Rp||0,1.3*SP.Hs+2); if(!this.count) return;

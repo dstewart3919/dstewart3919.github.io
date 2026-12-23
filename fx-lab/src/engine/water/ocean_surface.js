@@ -515,7 +515,7 @@ const OCEAN_QUAL = { 'Extra Low': { M: 16, ssr: [8, 5, 300, 0] }, 'Low': { M: 16
 class OceanSurface extends PESystem {
   static key = 'ocean';
   static needs = ['sea', 'boat', 'wake', 'tiers', 'vegetation', 'frame'];
-  static uses = ['log', 'commands']; /* asked for when they are there */
+  static uses = ['log', 'commands', 'waterState']; /* asked for when they are there */
   constructor() {
     super('water.ocean', { label: 'Water: ocean surface', file: 'ocean_surface.js', groups: ['Ocean'], isOn: P => P.seaModel === GE_SEAS[1] });
     Object.assign(this, { prog: null, failed: '', vao: null, gridVbo: null, gridIbo: null, instVbo: null, gridM: 0, gridCount: 0, count: 0, frame: 0, drawn: false,
@@ -545,7 +545,7 @@ class OceanSurface extends PESystem {
   }
   active(P) {
     const s = this.R.sea.sim;
-    return !!(P.seaModel === GE_SEAS[1] && s && s.SP && P.onWater !== false && !this.failed && !(P.waterStateSea && P.waterState && P.waterState !== 'Water')); /* a frozen or molten sea is the water mesh's (pe_water_state.js) */
+    return !!(P.seaModel === GE_SEAS[1] && s && s.SP && P.onWater !== false && !this.failed && !(this.R.waterState && this.R.waterState.whole(P))); /* a frozen or molten sea is the water mesh's (pe_water_state.js) */
   }
   /* one patch: (M/2+1)^2 points; every instance is a quarter node */
   grid(M) {
@@ -714,7 +714,7 @@ class OceanSurface extends PESystem {
     this.drawn = false;
     if (!this.prog && !this.failed) {
       try {
-        this.prog = geProgram(geOceanFs(OCEAN_FS()), OCEAN_VS);
+        this.prog = geProgram(geOceanFs(OCEAN_FS()), geOceanVs(OCEAN_VS));
       }
       catch (e) {
         this.failed = String(e && e.message || e).slice(0, 600);

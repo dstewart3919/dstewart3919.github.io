@@ -357,6 +357,41 @@ const GE_SHFX_GLSL = `
 `;
 
 /* =====================================================================
+   Predator Engine · winter: shader text (worldgen/winter_shared.js). v198.  @after engine/lighting/ge_shadowfx_glsl.js
+   uWinP  x how much winter (0..1), y snow depth on the ground (m), z sparkle, w snow on plants
+   uFrz   x lakes and rivers frozen (0..1), y the sea along the coast (0..1), z how deep the water may be there and still freeze (m), w ice thickness (m)
+   GE_WIN_VS      winSink: grass, flowers and small plants stand in the snow, so they sink by its depth
+   GE_WIN_PLANT   winLeaf: snow lying on leaves, needles, branches and blades that look up
+   GE_FRZ_GLSL    geFrz: above 0 = frozen here. The front moves out from the banks as winter comes, broken into floes. The water, the ocean and the ice shader ask the same
+                  question, so one stops exactly where the other starts.
+   All zero = no winter, nothing changes. Filled by worldgen/pe_winter.js and water/pe_water_state.js.
+   ===================================================================== */
+const GE_WIN_VS = `uniform vec4 uWinP; void winSink(inout vec3 lp,float h){ if(uWinP.y>0.&&h<2.) lp.y-=uWinP.y*1.15*smoothstep(2.,1.2,h); }`;
+const GE_WIN_PLANT = `uniform vec4 uWinP; float winH(vec2 p){ return fract(sin(dot(floor(p),vec2(127.1,311.7)))*43758.5453); }
+  void winLeaf(vec3 p,vec3 n,float up,inout vec3 alb){ if(uWinP.w<=0.) return; float nz=noise(p*1.7)*.6+noise(p*6.3)*.4, t=.72-.75*uWinP.w, k=smoothstep(t,t+.32,n.y*up+(nz-.5)*.7); alb=mix(alb,vec3(.80,.84,.90),k*min(uWinP.w*1.4,1.)); }`;
+/* waves lie down where the sea is frozen, and just outside it (vertex shaders) */
+const GE_FRZ_VS = `uniform vec4 uFrz; float frzK(float depth){ return uFrz.y<=0.?1.:uFrz.z>500.?1.-uFrz.y:1.-smoothstep(-.25,.1,uFrz.y*1.25-depth/uFrz.z); }`;
+const GE_FRZ_GLSL = `uniform vec4 uFrz;
+  vec2 frzCell(vec2 p){ vec2 i=floor(p), f=p-i, b=i; float d=9.; for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec2 g=i+vec2(x,y), o=fract(sin(vec2(dot(g,vec2(127.1,311.7)),dot(g,vec2(269.5,183.3))))*43758.5453); vec2 r=g+.1+.8*o-p; float l=dot(r,r); if(l<d){ d=l; b=g; } } return fract(sin(vec2(dot(b,vec2(41.7,289.3)),dot(b,vec2(93.1,157.9))))*24634.63); }
+  /* p where, sea: open sea (0..1), depth of the sea there (m), bank: the blurred water map (1 in the middle of wide water) */
+  float geFrz(vec2 p,float sea,float depth,float bank){
+    if(sea<.5){ if(uFrz.x<=0.) return -1.; if(uFrz.x>=1.) return 1.; return uFrz.x*1.75-.25-smoothstep(.6,1.,bank)*.75-frzCell(p*.32).x*.55; }
+    if(uFrz.y<=0.) return -1.; if(uFrz.z>500.) return uFrz.y>=1.?1.:uFrz.y*1.7-.15-frzCell(p*.2).x*1.4;
+    float a=uFrz.y*1.25-depth/uFrz.z; if(a<-.1||a>.75) return a; return a-frzCell(p*.24).x*.65; }
+  /* what the water is at a place: above 0 = ice or lava, drawn by water/pe_water_state.js. st = uWSt */
+  float geWst(vec4 st,vec2 p,vec4 t,float bank){ return st.x<.5?-1.:st.x>1.5?(st.y>.5||t.a<.5?1.:-1.):geFrz(p,t.a,-t.r,bank); }`;
+/* the terrain under a winter: two sizes of the snow material turned against each other so no tile shows, its own normals, drifts the wind has laid (its glints are the ground's own, turned up: uWinP.z) */
+const GE_WIN_SNOW = `
+          vec3 gsV=vec3(0.); float gsC=0.; if(uGsOn>.5) gsV=gsAt(vP); if(gsV.y>.001&&(du<.02||(uWinP.x>.01&&du<.5))){ float k=gsV.y*(1.-smoothstep(.5,.7,slope)); if(uWinP.x>.01){ float hold=noise(vec3(vP.xz*.35,4.))*.18+noise(vec3(vP.xz*1.6,9.))*.08; k=gsV.y*(1.-smoothstep(.30+hold,.42+hold,slope))*(1.-smoothstep(.2,.5,du)); }   /* and on into the first of the water: its map fades out over a cell, the ice starts inside that */
+            if(k>.001){ vec2 su=vP.xz*uMB[5].a; vec3 cs=pow(texture(uMat,vec3(su,5.)).rgb,vec3(2.2))*uMA[5].rgb; float sr=uMA[5].a; vec2 sn=vec2(0.);
+              if(uWinP.x>.01){ mat2 m=mat2(.8,.6,-.6,.8); vec2 sb=m*su*.31+.37; vec4 h2=texture(uMat,vec3(sb,5.)); float w=smoothstep(.3,.7,noise(vec3(vP.xz*.09,2.))); cs=mix(cs,pow(h2.rgb,vec3(2.2))*uMA[5].rgb,w); cs=mix(cs,vec3(.80,.84,.90),.45);
+                float nr=1.-smoothstep(uLodD*.5,uLodD,dist); if(nr>0.){ vec2 a=texture(uMat2,vec3(su,5.)).xy*2.-1., b=(texture(uMat2,vec3(sb,5.)).xy*2.-1.)*m; sn=mix(a,b,w)*nr; }
+                vec2 wd=dot(uSw.zw,uSw.zw)>.01?normalize(uSw.zw):vec2(.8,.6), dq=vec2(dot(vP.xz,wd)*.55,dot(vP.xz,vec2(-wd.y,wd.x))*.16); float d0=noise(vec3(dq,6.)); vec2 dg=vec2(noise(vec3(dq+vec2(.12,0.),6.))-d0,noise(vec3(dq+vec2(0.,.12),6.))-d0)/.12; sn-=(dg.x*wd*.30+dg.y*vec2(-wd.y,wd.x)*.10)*smoothstep(260.,40.,dist);
+                cs*=.93+.14*d0; gsC=k; }
+              col=mix(col,cs,k); ro=mix(ro,sr,k); nf=mix(nf,sn,k*.9); hf=mix(hf,.5,k*.6); } }
+`;
+
+/* =====================================================================
    Predator Engine · vegetation · plants give way to what touches them, and kelp rides the swell: shader text (vegetation/pe_touch_shared.js). v197.  @after engine/lighting/ge_shadowfx_glsl.js
    geTouch(root, lp, w, seed)   moves one vertex of a plant: root = where it stands, lp = the vertex from there, w = the plant's wind amount (.5 = a sea plant)
    Up to 6 round bodies push (uTch: centre, radius; uTchS: strength, which swings about zero after a body has passed, so the plant springs back). Outside the circle uTchB
@@ -440,6 +475,54 @@ function gePark(p, all) {
     }
   return {};
 }
+/* build one variant of a program. A phone allows 16 textures in a pixel shader; a variant over that does not link there. v198: then the features that only save time or
+   can be missed go one at a time (GE_SPARE), so what is seen stays, where before the whole variant fell back to the plain shader: that is why the sea floor had no
+   caustics on phones. gl.texLimit can be set lower to try a phone's limit on a computer. */
+const GE_OVER = new Set();
+const GE_SPARE = ['NZTEX', 'PRINTS', 'EMIT', 'FIELD', 'FFTSEA'];
+function geVariant(P, K) {
+  const half = K.endsWith('|HALF'), fl = K.replace('|HALF', '').split(',').filter(Boolean), gone = [], cap = gl.texLimit || gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS);
+  let err = null;
+  for (;;) {
+    const d = fl.filter(f => !gone.includes(f)).map(f => '#define GE_' + f + '\n').join(''), ins = s => /^#version[^\n]*\n/.test(s) ? s.replace(/^(#version[^\n]*\n)/, '$1' + d) : s;
+    try {
+      const q = program(half ? geHalfSrc(ins(P._src[0])) : ins(P._src[0]), ins(P._src[1])), n = geTexCount(q.p);
+      if (n > cap) {
+        gl.deleteProgram(q.p);
+        throw new Error(n + ' textures, this device allows ' + cap);
+      }
+      if (n > 16 && !GE_OVER.has(P) && Predator.R.log) { /* fine here, but a phone would have to leave something out: say so while testing */
+        GE_OVER.add(P);
+        Predator.R.log.add('shader', (P._tag || 'a shader') + ' [' + K + '] reads ' + n + ' textures; phones allow 16');
+      }
+      Predator.glForget(q); /* the variant belongs to P, whoever draws with it first */
+      if (gone.length && Predator.R.log)
+        console.info('shader', P._tag || '', 'without', gone.join(', '), err);
+      return { p: q.p, u: q.u, gone };
+    }
+    catch (e) {
+      err = String(e && e.message || e);
+      const f = GE_SPARE.find(s => fl.includes(s) && !gone.includes(s));
+      if (f) {
+        gone.push(f);
+        continue;
+      }
+      console.warn('shader variant', K, e);
+      if (Predator.R.log)
+        Predator.R.log.add('shader variant', '[' + (K || 'none') + '] ' + err.slice(0, 400));
+      return P.cache[''];
+    }
+  }
+}
+function geTexCount(p) {
+  let n = 0;
+  for (let i = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) - 1; i >= 0; i--) {
+    const f = gl.getActiveUniform(p, i), t = f.type;
+    if (t === gl.SAMPLER_2D || t === gl.SAMPLER_CUBE || t === gl.SAMPLER_3D || t === gl.SAMPLER_2D_SHADOW || t === gl.SAMPLER_2D_ARRAY || t === gl.SAMPLER_2D_ARRAY_SHADOW || t === gl.INT_SAMPLER_2D || t === gl.UNSIGNED_INT_SAMPLER_2D)
+      n += f.size;
+  }
+  return n;
+}
 function geUse(P, uni) {
   if (typeof GE_EMHOOK === 'function')
     GE_EMHOOK(P); /* v180: the emissive layer turns its slot on for glowing programs only (renderer/pe_emissive.js) */
@@ -448,18 +531,7 @@ function geUse(P, uni) {
     if (P.vf !== K) {
       let v = P.cache[K];
       if (!v) {
-        const half = K.endsWith('|HALF'), d = K.replace('|HALF', '').split(',').filter(Boolean).map(f => '#define GE_' + f + '\n').join(''), ins = s => /^#version[^\n]*\n/.test(s) ? s.replace(/^(#version[^\n]*\n)/, '$1' + d) : s;
-        try {
-          const q = program(half ? geHalfSrc(ins(P._src[0])) : ins(P._src[0]), ins(P._src[1]));
-          v = P.cache[K] = { p: q.p, u: q.u };
-          Predator.glForget(q); /* the variant belongs to P, whoever draws with it first */
-        }
-        catch (e) {
-          console.warn('shader variant', K, e);
-          if (Predator.R.log)
-            Predator.R.log.add('shader variant', '[' + (K || 'none') + '] ' + String(e && e.message || e).slice(0, 400));
-          v = P.cache[K] = P.cache[''];
-        }
+        v = P.cache[K] = geVariant(P, K);
       }
       P.p = v.p;
       P.u = v.u;
@@ -730,11 +802,11 @@ const GE_COMMON = `
 const GE_PVS = `#version 300 es
   precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aC; layout(location=3) in vec2 aUV; layout(location=4) in vec4 aW; layout(location=5) in vec4 aI0; layout(location=6) in vec4 aI1;
   uniform mat4 uVP; uniform float uTime,uWindK,uWind; ${GE_BEND} out vec3 vW,vN,vC; out vec2 vUv; out float vH;
-  ${GE_TOUCH_GLSL}
+  ${GE_TOUCH_GLSL} ${GE_WIN_VS}
   /* instance: position + turn | scale, wind amount, plant height, seed.  wind attribute (DynamicPlants): g = branch / blade bend, b = phase, a = (height / plant height)^2 */
   void main(){ float c=cos(aI0.w), s=sin(aI0.w); mat3 R=mat3(c,0.,-s, 0.,1.,0., s,0.,c); vec3 lp=R*(aP*aI1.x); vec2 wd=vec2(cos(uWind),sin(uWind));
     float ph=uTime*(1.1+.5*fract(aI1.w*7.3))+aI0.x*.21+aI0.z*.17, k=uWindK*aI1.y;
-    lp.xz+=wd*((.6+sin(ph)+.4*sin(ph*2.3+1.7))*aW.a*.05*aI1.z+sin(ph*3.1+aW.b*6.283)*aW.g*.03*aI1.x)*k; if(uWindK>0.) geTouch(aI0.xyz,lp,aI1.y,aI1.w);
+    lp.xz+=wd*((.6+sin(ph)+.4*sin(ph*2.3+1.7))*aW.a*.05*aI1.z+sin(ph*3.1+aW.b*6.283)*aW.g*.03*aI1.x)*k; if(uWindK>0.) geTouch(aI0.xyz,lp,aI1.y,aI1.w); winSink(lp,aI1.y==.5?9.:aI1.z);
     vW=aI0.xyz+lp; vN=R*aN; vC=aC; vUv=aUV; vH=lp.y; gl_Position=uVP*vec4(geBend(vW),1.); }`;
 const GE_CONIFERS = ['Conifer', ...Object.keys(DP.tree.TREE_PRESETS).filter(k => k !== 'Conifer' && /conifer|pine|spruce|redwood|cypress|\bfir\b|cedar|larch|sequoia/i.test(k) && !DP.tree.BUSH_PRESETS.includes(k))].filter(k => DP.tree.TREE_PRESETS[k]); /* v161: every conifer preset DynamicPlants has */
 const GE_BROAD = Object.keys(DP.tree.TREE_PRESETS).filter(k => !DP.tree.BUSH_PRESETS.includes(k) && !GE_CONIFERS.includes(k));
@@ -760,7 +832,8 @@ const GE_FIELD_GLSL = `
   float geCausRay(vec2 sp,float depth,float sy){ float s=.25*depth/max(sy,.2), lk=log2(uFCP.w/(max(s,.02)*uFCP.x)), l1=max(uFCP.y-lk,0.);
     vec2 x=sp-s*textureLod(uFG,vec3(sp/uFL.y,1.),l1).xy; vec3 H=textureLod(uFG,vec3(x/uFL.y,3.),l1).xyz; return 1./max(abs((1.+s*H.x)*(1.+s*H.y)-s*s*H.z*H.z),.12); }
   vec3 geCausN(vec2 sp,float depth,float sy,float dist){ float far=1.-smoothstep(uCN.w*.55,uCN.w,dist); if(far<=0.) return vec3(1.);
-    vec3 c=geCaus(sp,depth,sy)-1.; float k=mix(1.,uCN.y,1.-smoothstep(uCN.z*.3,uCN.z,dist)); c*=mix(vec3(min(k,1.25)),vec3(k),step(vec3(0.),c)); return max(1.+c*far,vec3(.12)); }
+    vec3 c=geCaus(sp,min(depth,5.+depth*.12),sy)-1.;   /* v198: past some 6 m the net of light would blur away; it is kept sharp */
+     float k=mix(1.,uCN.y,1.-smoothstep(uCN.z*.3,uCN.z,dist)); c*=mix(vec3(min(k,1.25)),vec3(k),step(vec3(0.),c)); return max(1.+c*far,vec3(.12)); }
   vec2 geRipA(vec2 p){ return texture(uFG,vec3(p/uFL.z,2.)).xy+.55*texture(uFG,vec3(p.yx*.41/uFL.z+.37,2.)).yx; }
   /* two phases of the flow slide past each other, as the ripple noise did */
   vec2 geRippleF(vec2 p,vec2 fl,float p0,float p1,float bl){ return dot(fl,fl)<1e-3?geRipA(p):mix(geRipA(p-fl*p0*1.4),geRipA(p-fl*p1*1.4+3.7),bl); }
@@ -1846,14 +1919,24 @@ const GE_TVS = `#version 300 es
       void main(){ bool e; ivec2 c=geCell(e); vec2 xz=geXZ(c,e); float h=texelFetch(uT,c,0).r; if(geT>0.){ xz=mix(xz,geXZ(geC1,e),geT); h=mix(h,texelFetch(uT,geC1,0).r,geT); } vP=vec3(xz.x,h,xz.y); gl_Position=uVP*vec4(geBend(vP),1.); }`;
 GE_PROG.tDepth = () => geProgram(`#version 300 es
         precision highp float; in vec3 vP; out vec4 o; ${typeof GE_HOLE_DECL !== 'undefined' ? GE_HOLE_DECL : ''} void main(){ ${typeof GE_HOLE_DEPTH !== 'undefined' ? GE_HOLE_DEPTH : ''} o=vec4(0.); }`, GE_TVS);
-GE_PROG.terrain = () => geProgram(GE_HEAD + GE_LM_ON + `in vec3 vP; layout(location=0) out vec4 o0; ${GE_COMMON}
-        uniform sampler2D uT,uW,uSh,uPlants,uPlants2; uniform vec4 uMA[${GE_NL}],uMB[${GE_NL}],uPal[${GE_NL}],uBrush; uniform vec4 uSw; uniform vec2 uMacro; uniform float uBeachH,uRockS,uSnowH,uBlend,uBlendN,uCaust,uWetI,uClipY; uniform float uOcOn; ${typeof GE_HOLE_DECL !== 'undefined' ? GE_HOLE_DECL : ''}
+/* the map views (GE_VIEWMAP) need three textures more; they give up the wave field and the noise texture for them */
+const GE_VIEWMAP_HEAD = GE_HEAD.replace(/^(#version[^\n]*\n)/, '$1#ifdef GE_VIEWMAP\n#undef GE_NZTEX\n#undef GE_FIELD\n#undef GE_FFTSEA\n#endif\n');
+GE_PROG.terrain = () => geProgram(GE_VIEWMAP_HEAD + GE_LM_ON + `in vec3 vP; layout(location=0) out vec4 o0; ${GE_COMMON}
+        uniform sampler2D uT,uW,uSh;
+#ifdef GE_VIEWMAP
+        uniform sampler2D uPlants,uPlants2;   /* only the map views read these: phones allow 16 textures in a shader */
+#endif
+        uniform vec4 uMA[${GE_NL}],uMB[${GE_NL}],uPal[${GE_NL}],uBrush; uniform vec4 uSw; uniform vec2 uMacro; uniform float uBeachH,uRockS,uSnowH,uBlend,uBlendN,uCaust,uWetI,uClipY; uniform float uOcOn,uCNd; uniform vec4 uWinP; ${typeof GE_HOLE_DECL !== 'undefined' ? GE_HOLE_DECL : ''}
 #ifdef GE_FFTSEA
         uniform highp sampler2DArray uFG; uniform vec4 uFL;
 #endif
         ${GE_CAUS} ${GE_FIELD_GLSL} ${GE_CEL}
  uniform int uView,uSteep,uN,uClip;
- uniform sampler2D uCliff; uniform int uCliffV; uniform vec4 uSeas;   /* the cliff map and its view's index (worldgen/terrain_rules.js) */
+
+#ifdef GE_VIEWMAP
+ uniform sampler2D uCliff;
+#endif
+ uniform int uCliffV; uniform vec4 uSeas;   /* the cliff map and its view's index (worldgen/terrain_rules.js) */
         uniform sampler2DArray uMat,uMat2; uniform sampler2D uRel,uRelM,uMac; uniform vec3 uMacD; uniform int uBake; uniform float uGI,uHB,uBump,uLodD,uNrm,uPar,uPom,uUnder,uRelK,uRelO,uRelS; uniform vec3 uTS; float gH,gDist,gRo,gAo; vec3 gN,gE; vec2 gNx,gPo;${GE_PRINT_FS}${GE_GS_FS}${GE_NOISE_T}
         /* one tileable material per id (albedo + height in alpha). Rock is triplanar so cliffs do not stretch; a second, larger-scale sample and slow noise hide the repeat */
         ${GE_TEM_GLSL}   /* v181: a ground layer may give off light (materials/pe_emissive_mat.js) */
@@ -1967,7 +2050,7 @@ ${GE_GS_WET}
           vec3 gb=vec3(0.); if(uGI>0.&&uMacD.z>.5){ vec3 mc=textureLod(uMac,uc,4.).rgb; gb=mc*mc*uSunC*max(uSunL.y,0.)*uGI*.45; }   /* v146: one bounce: sunlight off the ground around this point (its baked colour, blurred) lights faces that look down or sideways */
           vec3 ambK=vec3(1.), ambW=mix(uAmbG+gb,uAmbS,n.y*.5+.5);
 #ifdef GE_HASF
-          if(gBed>.5&&du>0.){ float sy=max(uUWr.y,.2), kw=smoothstep(0.,.3,du); vec3 cc=uCN.x>.5?geCausN(vP.xz+uUWr.xz*(du/sy),du,sy,length(vP-uEye)):geCaus(vP.xz+uUWr.xz*(du/sy),du,sy); if(uAnime>0.) cc=mix(cc,uUnder>.5?vec3(.75)+2.*smoothstep(1.3,1.6,cc.g):mix(vec3(1.),cc,.3),uAnime); sun*=exp(-uUWs*du/sy)*mix(vec3(1.),cc,smoothstep(0.,.8,du));
+          if(gBed>.5&&du>0.){ float sy=max(uUWr.y,.2), kw=smoothstep(0.,.3,du); vec3 cc=uCN.x>.5?geCausN(vP.xz+uUWr.xz*(du/sy),du,sy,length(vP-uEye)):geCaus(vP.xz+uUWr.xz*(du/sy),du,sy); if(uAnime>0.) cc=mix(cc,uUnder>.5?vec3(.75)+2.*smoothstep(1.3,1.6,cc.g):mix(vec3(1.),cc,.3),uAnime); { vec3 s0=sun; sun*=exp(-uUWs*du/sy)*mix(vec3(1.),cc,smoothstep(0.,.8,du)); if(uCN.x>.5) sun+=s0*exp(-uUWs*min(du,4.5)/sy)*max(cc-1.,0.)*uCNd*smoothstep(.3,2.,du); }   /* v198: the bright lines reach the floor however deep it is, instead of fading with the water above */
             ambW=mix(ambW,uUWc*1.4*(.5+.5*n.y)*exp(-uUWs*du*.5),kw); ambK=vec3(1.-kw); }   /* as the sea demo lights its bed: the light scattered in the water instead of the sky's, no glint */   /* under the ocean surface the bed is lit as the sea demo lights its bed: the sun dimmed by the water it came through and focused by the waves, the sky light fading with depth */
           else
 #endif
@@ -1977,12 +2060,12 @@ ${GE_GS_WET}
           else
 #endif
           if(du>.03&&gBed<.5){ vec2 cp=vP.xz*.55, cq=vP.xz*1.25+7.; float ca=noise(vec3(cp+uTime*.35,uTime*.5)), cb=noise(vec3(cp*1.7-uTime*.3+4.,uTime*.4)), cc=noise(vec3(cq-uTime*.4,uTime*.6)), cd=noise(vec3(cq*1.6+uTime*.3+2.,uTime*.5));
-            float c1=pow(max(1.-abs(ca-cb)*2.,0.),5.), c2=pow(max(1.-abs(cc-cd)*2.,0.),6.), fk=min(uCaust,2.)*exp(-du*.15)*smoothstep(.03,.4,du); sun*=1.+fk*(c1*2.6+c2*1.1-.35); }   /* the bed's caustics (lakes, rivers, the analytic sea): two scales of bright lines, a little darker between them. v139 made them wider and brighter: thin lines were lost under the lake's surface */
+            float c1=pow(max(1.-abs(ca-cb)*2.,0.),5.), c2=pow(max(1.-abs(cc-cd)*2.,0.),6.), fk=min(uCaust,2.)*exp(-du*(uCNd>0.?.03:.15))*(1.+uCNd*.8)*smoothstep(.03,.4,du); sun*=1.+fk*(c1*2.6+c2*1.1-.35); }   /* the bed's caustics (lakes, rivers, the analytic sea): two scales of bright lines, a little darker between them. v139 made them wider and brighter: thin lines were lost under the lake's surface */
           { vec3 dn=fwidth(n); ro=min(1.,sqrt(ro*ro+min(2.*dot(dn,dn),.18))); }   /* specular anti-aliasing: a surface that turns within the pixel cannot glint sharper than that */
           float spec=pow(max(dot(n,normalize(uSunL-V)),0.),mix(12.,160.,1.-ro))*(1.-ro)*(1.-ro)*.6*nl*shd;   /* dry ground barely glints; wet ground shines */
           float spec0=spec; if(uMacro.y>0.&&du<=.01){ float gd=length(vP-uEye); if(gd<70.){ vec3 gc=floor(vP*24.); float gr=fract(sin(dot(gc,vec3(12.9898,78.233,37.719)))*43758.5453);   /* glints: a few grains in each patch face the sun just so */
             vec3 gn=normalize(vec3(fract(gr*7.13),fract(gr*3.71)+.6,fract(gr*5.37))-vec3(.5,.5,.5)); float lum=dot(col,vec3(.3,.6,.1));
-            spec+=pow(max(dot(gn,normalize(uSunL-V)),0.),900.)*step(.55,gr)*uMacro.y*40.*nl*shd*(1.-wet)*smoothstep(.12,.35,lum)*(1.-smoothstep(25.,70.,gd))*(1.-smoothstep(.35,.6,slope)); } }
+            spec+=pow(max(dot(gn,normalize(uSunL-V)),0.),900.)*step(.55,gr)*uMacro.y*(1.+1.5*gsC*uWinP.z)*40.*nl*shd*(1.-wet)*smoothstep(.12,.35,lum)*(1.-smoothstep(25.,70.,gd))*(1.-smoothstep(.35,.6,slope)); } }
           gGl=uSunC*((spec-spec0)+spec0*wet)*ambK;   /* v181: the sparkle and the wet sheen, for the emissive layer (glintEm) */
           float t3=tx*3., ao=clamp(1.-((texture(uT,uc-vec2(t3,0.)).r+texture(uT,uc+vec2(t3,0.)).r+texture(uT,uc-vec2(0.,t3)).r+texture(uT,uc+vec2(0.,t3)).r)*.25-t.r)/(cell*3.)*1.5,.4,1.); ao*=mix(1.,rl.z,uRelO);
           vec3 lit=col*(sun*mix(1.,ao,.35)+ambW*ao)+uSunC*spec*ambK; if(prW>0.) lit+=uAmbS*1.4*prW*(.03+.97*pow(1.-max(dot(n,-V),0.),5.));   /* water seeped into a print mirrors the sky */
@@ -1996,12 +2079,20 @@ ${GE_GS_WET}
             else if(uView==4){ float sp=length(w.gb); m=mix(vec3(.3),mix(vec3(.05,.2,.9),vec3(1.,.9,.15),clamp(sp/4.,0.,1.)),step(.01,du))+vec3(w.a); }
             else if(uView==5){ float land=1.-step(.01,du); m=mix(vec3(.28),vec3(1.,.8,.15),smoothstep(.04,.45,sh.r)*land); m=mix(m,vec3(.15,1.,.85),smoothstep(0.,.1,sh.g)*land*.6);
               m=mix(m,mix(vec3(.1,.25,.8),vec3(0.,.35,.45),t.a)+(1.-smoothstep(.5,.93,sh.r))*.5,1.-land); }
+#ifdef GE_VIEWMAP
             else if(uView==8){ float tc=texture(uPlants2,uc).b; m=tc<.27?mix(vec3(.1,.2,.9),vec3(.92,.96,1.),tc/.27):tc<.45?mix(vec3(.92,.96,1.),vec3(.25,.7,.3),(tc-.27)/.18):tc<.7?mix(vec3(.25,.7,.3),vec3(.95,.85,.2),(tc-.45)/.25):mix(vec3(.95,.85,.2),vec3(.9,.2,.1),(tc-.7)/.3); }   /* blue below freezing, white at 0 C, green mild, yellow warm, red hot */
+#endif
+#ifdef GE_VIEWMAP
             else if(uView==9){ m=mix(vec3(.85,.75,.4),vec3(.05,.35,.75),texture(uPlants2,uc).a); }
+#endif
             else if(uView==10) m=vec3(.07)+rm.r*vec3(1.,.4,.15)+rm.g*vec3(.85,.8,.4)+smoothstep(.3,.9,rm.b)*vec3(.15,.55,1.);
             else if(uView==11) m=vec3(rl.z*ao)/lam;
+#ifdef GE_VIEWMAP
             else if(uCliffV>0&&uView==uCliffV){ vec4 cf=texture(uCliff,uc); m=mix(vec3(.26),vec3(.16,.2,.32),step(.01,du))+cf.r*vec3(.75,.22,.12)+cf.g*vec3(.35,.75,-.1)+cf.b*vec3(.1,.45,.9)+cf.a*vec3(.3,.3,.3); }   /* cliff map: cliffs red, overhang lips yellow, cliff feet blue, ridges grey */
+#endif
+#ifdef GE_VIEWMAP
             else if(uView==6){ vec4 pm=texture(uPlants,uc), p2=texture(uPlants2,uc); m=vec3(.12)+p2.r*vec3(.05,.22,.05)+p2.g*vec3(.7,.2,.6)+pm.r*vec3(.1,.7,.3)+pm.g*vec3(.6,.8,.1)+pm.b*vec3(.9,.45,.1)+pm.a*vec3(.2,.6,1.); }
+#endif
             lit=m*lam; }
           lit+=geGemAdd(mk,uc,vP,V,dist,fin);   /* v181: emissive ground (Glow: ground) */
           float bd=length(vP.xz-uBrush.xy); lit+=vec3(1.,.8,.2)*uBrush.w*(smoothstep(.07,0.,abs(bd/uBrush.z-1.))+.2*step(bd,uBrush.z*.05));
@@ -2033,14 +2124,14 @@ GE_PROG.pBake = () => geProgram(`#version 300 es
         void main(){ vec3 alb=vC; if(uMode>0){ vec4 t=texture(uTex,vUv); if(uMode==2&&t.a<.35) discard; alb*=pow(t.rgb,vec3(2.2)); } o=vec4(sqrt(alb*(.5+.5*clamp(normalize(vN).y*.5+.5,0.,1.))),1.); }`, `#version 300 es
         precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aC; layout(location=3) in vec2 aUV; uniform vec2 uBx; out vec3 vN,vC; out vec2 vUv;
         void main(){ vN=aN; vC=aC; vUv=aUV; gl_Position=vec4(aP.x/uBx.x,aP.y/uBx.y*2.-1.,-aP.z/uBx.x*.5,1.); }`);
-GE_PROG.pSprite = () => geProgram(GE_HEAD + GE_LM_ON + `in vec3 vW; in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uTex; ${GE_COMMON}
-        void main(){ geLmIn=1.; vec4 t=texture(uTex,vUv); if(t.a<geAc(.45)) discard; vec3 alb=t.rgb*t.rgb; float dist=length(vW-uEye); int ci; float sh=geShadow(vW,vec3(0.,1.,0.),ci);
+GE_PROG.pSprite = () => geProgram(GE_HEAD + GE_LM_ON + `in vec3 vW; in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uTex; ${GE_COMMON} ${GE_WIN_PLANT}
+        void main(){ geLmIn=1.; vec4 t=texture(uTex,vUv); if(t.a<geAc(.45)) discard; vec3 alb=t.rgb*t.rgb; winLeaf(vW,vec3(0.,.4,0.),1.,alb); float dist=length(vW-uEye); int ci; float sh=geShadow(vW,vec3(0.,1.,0.),ci);
           vec3 c=alb*(uSunC*(.5+.3*max(uSunL.y,0.))*sh+geSpot(vW,normalize(uEye-vW))*.8+mix(uAmbG,uAmbS,.75)); geGB(normalize(uEye-vW),alb); o0=vec4(geFog(c*uExp,(vW-uEye)/dist,dist),min(dist,4.9e4)); }`, `#version 300 es
         precision highp float; layout(location=0) in vec3 aP; layout(location=3) in vec2 aUV; layout(location=5) in vec4 aI0; layout(location=6) in vec4 aI1; uniform mat4 uVP; uniform vec3 uEye; uniform vec2 uSpr; ${GE_BEND} out vec3 vW; out vec2 vUv;
         void main(){ vec3 d=uEye-aI0.xyz; vec2 r=normalize(vec2(d.z,-d.x)+1e-5); vec3 p=aI0.xyz+vec3(r.x,0.,r.y)*(aP.x*uSpr.x*aI1.x)+vec3(0.,aP.y*uSpr.y*aI1.x,0.); vW=p; vUv=aUV; gl_Position=uVP*vec4(geBend(p),1.); }`);
 GE_PROG.pDepth = () => geProgram(GE_HEAD + `in vec2 vUv; uniform sampler2D uTex; uniform int uMode; void main(){ if(uMode==2&&texture(uTex,vUv).a<.4) discard; }`, GE_PVS);
 GE_PROG.plant = () => geProgram(GE_HEAD + GE_LM_ON + `in vec3 vW,vN,vC; in vec2 vUv; in float vH; layout(location=0) out vec4 o0; uniform sampler2D uTex,uMac; uniform vec2 uGB; uniform int uMode,uClip; uniform float uClipY,uLeafT,uGI,uPSpec,uBarkP; uniform sampler2D uTex2; ${GE_COMMON}
-        uniform vec4 uSeas;   /* the season's leaf and blade tint: rgb, amount (worldgen/terrain_rules.js) */
+        ${GE_WIN_PLANT} uniform vec4 uSeas;   /* the season's leaf and blade tint: rgb, amount (worldgen/terrain_rules.js) */
         void main(){ geLmIn=1.; if(uClip==1&&vW.y<uClipY) discard; vec2 uv=vUv; vec3 nG=normalize(vN); if(!gl_FrontFacing) nG=-nG; float dE=length(vW-uEye); mat3 TBN=mat3(1.); bool bk=uMode==1&&uBarkP>0.&&dE<45.;
           if(bk){ vec3 dp1=dFdx(vW), dp2=dFdy(vW); vec2 du1=dFdx(vUv), du2=dFdy(vUv); vec3 a2=cross(dp2,nG), a1=cross(nG,dp1), T=a2*du1.x+a1*du2.x, B=a2*du1.y+a1*du2.y; float iv=inversesqrt(max(max(dot(T,T),dot(B,B)),1e-12)); TBN=mat3(T*iv,B*iv,nG);
             vec3 Ve=normalize(uEye-vW), Vt=vec3(dot(Ve,TBN[0]),dot(Ve,TBN[1]),dot(Ve,nG)); float fd=1.-smoothstep(25.,45.,dE);
@@ -2048,7 +2139,8 @@ GE_PROG.plant = () => geProgram(GE_HEAD + GE_LM_ON + `in vec3 vW,vN,vC; in vec2 
           vec3 alb=vC; if(uMode>0){ vec4 t=texture(uTex,uv); if(uMode==2&&t.a<geAc(mix(.4,.1,smoothstep(30.,140.,length(vW-uEye))))) discard; alb*=pow(t.rgb,vec3(2.2)); }
           if(uMode!=1&&uSeas.a>0.){ float lm=dot(alb,vec3(.3,.59,.11)); alb=mix(alb,lm*uSeas.rgb,uSeas.a*smoothstep(0.,.2,(alb.g-max(alb.r,alb.b)*.8)/max(alb.g,1e-3))); }   /* season: green leaves and blades turn (flowers keep their colour) */
           /* where a plant meets the ground it takes the ground's own colour (from the baked ground texture) and a little contact shade, so trunks and blades grow out of the land instead of cutting into it */
-          if(uGB.y>0.&&vH<uGB.x){ vec3 g=texture(uMac,vW.xz/uS+.5).rgb; float k=1.-smoothstep(0.,uGB.x,vH); alb=mix(alb,g*g,k*uGB.y)*(1.-.3*k*k); }
+          if(uGB.y>0.&&vH<uGB.x){ vec3 g=texture(uMac,vW.xz/uS+.5).rgb; float k=1.-smoothstep(0.,uGB.x,vH); alb=mix(alb,g*g,k*uGB.y*(1.-min(uWinP.x*2.,1.)))*(1.-.3*k*k); }
+          winLeaf(vW,nG,uMode==1?.8:1.,alb);   /* snow on it (worldgen/pe_winter.js) */
           vec3 n=nG; if(bk){ vec3 tn=texture(uTex2,uv).xyz*2.-1.; tn.xy*=uBarkP; n=normalize(mix(nG,normalize(TBN*tn),1.-smoothstep(25.,45.,dE))); } int ci; float sh=geShadow(vW,n,ci), dist=length(vW-uEye), nl=max(dot(n,uSunL),0.);
           if(uMode!=1) nl=nl*.7+.3*max(dot(-n,uSunL),0.)+.08;   /* leaves and blades let some light through */
           vec3 gb=vec3(0.); if(uGI>0.&&uGB.y>0.){ vec3 mc=textureLod(uMac,vW.xz/uS+.5,4.).rgb; gb=mc*mc*uSunC*max(uSunL.y,0.)*uGI*.45; }   /* v146: one bounce off the ground below (trunks and the undersides of leaves) */
@@ -2064,16 +2156,16 @@ GE_PROG.plant = () => geProgram(GE_HEAD + GE_LM_ON + `in vec3 vW,vN,vC; in vec2 
 const GE_WAKE = `uniform sampler2D uWkT; uniform vec4 uWkR; vec4 geWk(vec2 x){ vec2 u=(x-uWkR.xy)/uWkR.z; if(uWkR.w<.5||u.x<=0.||u.y<=0.||u.x>=1.||u.y>=1.) return vec4(0.); return textureLod(uWkT,u,0.); }`;
 /* the water mesh's vertex shader */
 const GE_WVS = `#version 300 es
-      precision highp float; precision highp int; precision highp sampler2D; uniform sampler2D uT,uW; uniform mat4 uVP; uniform float uTime; ${GE_GRID} ${GE_WAVES} ${GE_WAKE} ${GE_BEND} uniform vec4 uWSt; out vec3 vP; out vec2 vQ;
+      precision highp float; precision highp int; precision highp sampler2D; uniform sampler2D uT,uW; uniform mat4 uVP; uniform float uTime; ${GE_GRID} ${GE_WAVES} ${GE_WAKE} ${GE_BEND} uniform vec4 uWSt; ${GE_FRZ_VS} out vec3 vP; out vec2 vQ;
       void main(){ bool e; ivec2 c=geCell(e); vec4 t=texelFetch(uT,c,0); float d=texelFetch(uW,c,0).r, y;
         if(d>.01) y=t.r+d; else if(t.a>.5&&t.r<-.5) y=0.; /* open sea the simulation keeps dry (its outer rim): the sea is still there */ else { float s=0., k=0.; /* dry vertex: continue the neighbours' water level so the surface meets the bank at the true waterline */
           for(int i=0;i<4;i++){ ivec2 q=clamp(c+(i==0?ivec2(-1,0):i==1?ivec2(1,0):i==2?ivec2(0,-1):ivec2(0,1)),ivec2(0),ivec2(uN-1)); float dn=texelFetch(uW,q,0).r; if(dn>.01){ s+=texelFetch(uT,q,0).r+dn; k+=1.; } }
-          y=k>0.?min(s/k,t.r):t.r-1.; }
+          y=k>0.?min(s/k,t.r):t.r-7.; }
         vec2 xz=geXZ(c,e), g; float cr; vQ=xz;
 #ifdef GE_FFTSEA
-        if(!e){ float cs=uS/float(uN)*float(uStride); vec3 lod=log2(max(vec3(cs)/(uFL.xyz/uFL.w),vec3(1.))); vec3 fd=geFD(xz,lod)*t.a*smoothstep(.3,4.,d)*uWSt.w; xz+=fd.xz; y+=fd.y; if(t.a<.5) y+=geWk(vQ).x*uWSt.z; }   /* choppy: the FFT moves the surface sideways too, filtered to the mesh's spacing */
+        if(!e){ float cs=uS/float(uN)*float(uStride); vec3 lod=log2(max(vec3(cs)/(uFL.xyz/uFL.w),vec3(1.))); vec3 fd=geFD(xz,lod)*t.a*smoothstep(.3,4.,d)*uWSt.w*frzK(-t.r); xz+=fd.xz; y+=fd.y; if(t.a<.5) y+=geWk(vQ).x*uWSt.z; }   /* choppy: the FFT moves the surface sideways too, filtered to the mesh's spacing */
 #else
-        if(!e) y+=geWave(xz,uTime,g,cr)*t.a*smoothstep(.3,4.,d)*uWSt.w+geWk(xz).x*uWSt.z;   /* and the boat's wake (on any water) */
+        if(!e) y+=geWave(xz,uTime,g,cr)*t.a*smoothstep(.3,4.,d)*uWSt.w*frzK(-t.r)+geWk(xz).x*uWSt.z;   /* and the boat's wake (on any water) */
 #endif
         vP=vec3(xz.x,y,xz.y); gl_Position=uVP*vec4(geBend(vP),1.); }`;
 GE_PROG.flux = () => frag(`uniform sampler2D uT,uW,uFl; uniform float uDt,uL,uDamp; uniform int uN,uOpen;
@@ -2103,7 +2195,7 @@ GE_PROG.shore = () => frag(`uniform sampler2D uT,uW,uSrcT; uniform vec2 uDir; un
         void main(){ vec2 tx=uDir/vec2(textureSize(uW,0)), s=vec2(0.); float ws=0.; for(int i=-6;i<=6;i++){ vec2 uv=vUv+tx*float(i)*uRad/6., m; float k=exp(-float(i*i)*.09);
             if(uFirst==1){ float wet=smoothstep(.01,.05,texture(uW,uv).r); m=vec2(wet,wet*texture(uT,uv).a); } else m=texture(uSrcT,uv).rg; s+=m*k; ws+=k; } o=vec4(s/ws,0.,1.); }`);
 GE_PROG.water = () => geProgram(GE_HEAD + `in vec3 vP; in vec2 vQ; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${GE_WAKE} ${GE_GLINT_GLSL}
-${GE_SEASUN} ${GE_CAUS} ${GE_FIELD_GLSL}
+${GE_SEASUN} ${GE_CAUS} ${GE_FIELD_GLSL} ${GE_FRZ_GLSL}
         uniform sampler2D uT,uW,uSh,uScene,uPl,uFallM; uniform samplerCube uSkyCube; uniform vec2 uRes; uniform vec3 uWCol; uniform float uCaust,uWShaft,uAbs,uFoamI,uFoamV,uRefr,uPlanar,uWindK,uShoreF,uLodD,uOcOn,uWSteep; uniform vec3 uRefD; uniform vec4 uWNr,uWSt;${typeof GE_WRF_DECL !== 'undefined' ? GE_WRF_DECL : ''}
         vec3 skyRefl(vec3 R){ vec3 c=textureLod(uSkyCube,R,0.).rgb; if(uSkyMode==0){
             if(uRefD.y>.05){ float a=dot(texture(uSkyF,vec2(.5,.85)).rgb,vec3(.3,.6,.1)), b=dot(textureLod(uSkyCube,uRefD,3.).rgb,vec3(.3,.6,.1)); c*=clamp((a+.02)/(b+.02),.5,1.8); }
@@ -2113,7 +2205,7 @@ ${GE_SEASUN} ${GE_CAUS} ${GE_FIELD_GLSL}
         float foamPat(vec2 p){ return smoothstep(.42,.7,noise(vec3(p*1.1,uTime*.25))*.6+noise(vec3(p*2.7+3.,uTime*.4))*.4); }
         void main(){ vec3 gWn=cross(dFdx(vP),dFdy(vP)); if(dot(vP-uEye,uCamF)<.9) discard;   /* the lens plane: the under-water look takes over within 0.9 m of the eye (as the FFT ocean and the sea demo do), so the surface never cuts across the lens */
           vec2 uv=clamp(vP.xz/uS+.5,0.,1.); vec4 t=texture(uT,uv), w=texture(uW,uv), sh=texture(uSh,uv); float dW=vP.y-t.r; if(dW<0.) discard; if(uWNr.z>0.&&uWNr.w<.5){ vec2 nd=abs(vQ-uWNr.xy); if(max(nd.x,nd.y)<uWNr.z) discard; }   /* the finer mesh is drawn there (water/pe_water_near.js) */ if(texture(uFallM,uv).r>.5) discard; if(uWSteep>0.&&abs(gWn.y)<uWSteep*length(gWn)) discard;   /* a film down a cliff (terrain/terrain_fixes.js): only waterfall curtains stand that steep */
-          if(uWSt.x>.5&&(uWSt.y>.5||t.a<.5)) discard;   /* frozen, or lava: drawn by water/pe_water_state.js */
+          if(uWSt.x>.5&&geWst(uWSt,vP.xz,t,sh.r)>0.) discard;   /* frozen, or lava: drawn by water/pe_water_state.js */
           if(uOcOn>.5&&t.r<0.&&t.r+w.r<.15) discard;   /* the sea belongs to the ocean surface (water/ocean_surface.js); this mesh keeps lakes, rivers and falls */   /* a waterfall curtain is drawn here (ge_falls.js) */
           float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist; vec2 suv=gl_FragCoord.xy/uRes;
           vec3 ng=normalize(cross(dFdx(vP),dFdy(vP))); if(ng.y<0.) ng=-ng;${typeof GE_WRF_NG !== 'undefined' ? GE_WRF_NG : ''}
@@ -6410,6 +6502,10 @@ class WorldRulesSystem extends PESystem {
     return true;
   }
   /* ---------- seasons ---------- */
+  /* where the year stands: 0 spring, .25 summer, .5 autumn, .75 winter; -1 no season */
+  phase() {
+    return this.ph ?? -1;
+  }
   season(P, t) {
     const s = P.season || 'Off', amp = P.seasonAmp ?? 8;
     let ph;
@@ -7742,7 +7838,7 @@ Predator.part('renderer', { fields: ["nzOn", "pomOn", "swH", "lvOn", "tTris"], m
       this.pomOn = !!U.uPom;
       this.swH = U.uSw[0];
       this.nzOn = P.groundNoise === GE_NZ[1] || (P.groundNoise !== GE_NZ[2] && !this.R.texcomp.softGL());
-      GE_VF = [U.uSpP && U.uSpP[3] > 0 ? '' : 'NOSPOT', csR ? '' : 'NOCLOUDSH', this.nzOn ? 'NZTEX' : '', ...Predator.flags(this.G, U, X)].filter(Boolean).join(','); /* features off for this.G whole frame: their code is compiled out (see geUse) */
+      GE_VF = [U.uSpP && U.uSpP[3] > 0 ? '' : 'NOSPOT', csR ? '' : 'NOCLOUDSH', this.nzOn ? 'NZTEX' : '', view > 5 ? 'VIEWMAP' : '', ...Predator.flags(this.G, U, X)].filter(Boolean).join(','); /* features off for this.G whole frame: their code is compiled out (see geUse) */
       this.R.terrain.macTick(P, U, fin);
       this.R.weather.wxApply(P, U); /* weather: haze and a dimmer sun */
       const world = (U2, refl) => {
@@ -8772,7 +8868,7 @@ const GE_GG_TRAMPLE = `#version 300 es
 /* the plant vertex shader (GE_PVS) with the trample bend: the clump turns about its root, away from what pressed it, and sways less */
 const GE_GG_PVS = `#version 300 es
   precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aC; layout(location=3) in vec2 aUV; layout(location=4) in vec4 aW; layout(location=5) in vec4 aI0; layout(location=6) in vec4 aI1;
-  uniform mat4 uVP; uniform float uTime,uWindK,uWind; ${GE_BEND} out vec3 vW,vN,vC; out vec2 vUv; out float vH;
+  uniform mat4 uVP; uniform float uTime,uWindK,uWind; ${GE_BEND} out vec3 vW,vN,vC; out vec2 vUv; out float vH; ${GE_WIN_VS}
   uniform sampler2D uTrM, uTrP; uniform vec4 uTrO, uTrPO, uTrK;   /* trample map window x z size, on | footprint map window x z size, on | bend, -, -, - */
   vec2 ggTrample(vec2 xz){ vec2 b=vec2(0.); if(uTrO.w>0.){ vec2 uv=(xz-uTrO.xy)/uTrO.z+.5; float e=smoothstep(0.,.06,min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y))); if(e>0.) b=textureLod(uTrM,uv,0.).xy*e; }
     if(uTrPO.w>0.){ vec2 uv=(xz-uTrPO.xy)/uTrPO.z+.5; if(uv.x>0.&&uv.y>0.&&uv.x<1.&&uv.y<1.){ float h=textureLod(uTrP,uv,0.).r, dn=smoothstep(.015,.05,-h);
@@ -8786,7 +8882,7 @@ const GE_GG_PVS = `#version 300 es
     if(ta>.003){ vec2 dir=tb/max(length(tb),1e-5); float hr=clamp(lp.y/max(aI1.z,.05),0.,1.), th=min(1.45,ta*uTrK.x*1.25*(.55+.45*hr)), cs=cos(th), sn=sin(th);
       float sd=dot(lp.xz,dir); vec2 pp=lp.xz-dir*sd; float s2=sd*cs+lp.y*sn, y2=lp.y*cs-sd*sn; lp=vec3(pp.x+dir.x*s2,max(y2,.03*lp.y),pp.y+dir.y*s2);
       float ns=dot(nn.xz,dir); vec2 np=nn.xz-dir*ns; float n2=ns*cs+nn.y*sn; nn=vec3(np.x+dir.x*n2,nn.y*cs-ns*sn,np.y+dir.y*n2); }
-    vW=aI0.xyz+lp; vN=nn; vC=aC; vUv=aUV; vH=lp.y; gl_Position=uVP*vec4(geBend(vW),1.); }`;
+    winSink(lp,aI1.z); vW=aI0.xyz+lp; vN=nn; vC=aC; vUv=aUV; vH=lp.y; gl_Position=uVP*vec4(geBend(vW),1.); }`;
 class GrassGPUSystem extends PESystem {
   static key = 'grassgpu';
   static needs = ['terrain', 'player', 'frame', 'events', 'planet', 'vehicles', 'lighting'];
@@ -10022,7 +10118,7 @@ class TreeDrawSystem extends PESystem {
           gl_Position=vec4(dot(q,r)/e.x,dot(q,u)/e.y,-vZ,1.); }`);
     /* impostor draw: one camera-facing quad per tree, three baked views blended */
     const imp = geProgram(GE_HEAD + GE_LM_ON + `in vec3 vW; in vec2 vUA,vUB,vUC; flat in vec2 vFA,vFB,vFC; flat in vec3 vWt; flat in vec2 vRot; in float vDI; flat in float vSc; layout(location=0) out vec4 o0;
-        uniform sampler2D uImA,uImN; uniform vec4 uImp; uniform vec2 uImpH; uniform vec3 uXF; uniform float uLeafT; uniform vec4 uSeas; ${GE_COMMON} ${GE_TD_OCT_GLSL} ${GE_TD_DITHER}
+        uniform sampler2D uImA,uImN; uniform vec4 uImp; uniform vec2 uImpH; uniform vec3 uXF; uniform float uLeafT; uniform vec4 uSeas; ${GE_COMMON} ${GE_WIN_PLANT} ${GE_TD_OCT_GLSL} ${GE_TD_DITHER}
         vec2 tdZ;
         void tdTap(vec2 uv,vec2 fr,float w,inout vec4 A,inout vec3 Nn){ float e=.5/uImp.w; vec2 t=(fr+clamp(uv,e,1.-e))/uImp.z; vec4 a=texture(uImA,t), n=texture(uImN,t);   /* sampled always (implicit mips need uniform flow); outside its view a tap weighs 0 */
           float k=w*a.a*step(e,min(uv.x,uv.y))*step(max(uv.x,uv.y),1.-e); A+=vec4(a.rgb*k,k); Nn+=tdOctFi(n.xy*2.-1.)*k; tdZ+=n.zw*k; }
@@ -10032,6 +10128,7 @@ class TreeDrawSystem extends PESystem {
           float a=A.w/max(vWt.x+vWt.y+vWt.z,1e-4)*(1.+.4*lod); if(a<geAc(.45)) discard;   /* the mips average leaf coverage away: lift alpha with the mip level so far crowns stay as full as the mesh */ vec3 alb=A.rgb/A.w; alb*=alb; vec3 no=normalize(Nn+vec3(0.,1e-4,0.)); vec2 zl=tdZ/A.w;
           vec3 n=vec3(vRot.x*no.x+vRot.y*no.z,no.y,-vRot.y*no.x+vRot.x*no.z), Vd=normalize(uEye-vW), pW=vW+Vd*(zl.x*2.-1.)*uImpH.y*vSc; float leaf=step(.5,zl.y);
           if(uSeas.a>0.&&leaf>0.){ float lm=dot(alb,vec3(.3,.59,.11)); alb=mix(alb,lm*uSeas.rgb,uSeas.a*smoothstep(0.,.2,(alb.g-max(alb.r,alb.b)*.8)/max(alb.g,1e-3))); }
+          winLeaf(pW,n,mix(.8,1.,leaf),alb);
           float dist=length(pW-uEye); int ci; float sh=geShadow(pW,n,ci), nl=max(dot(n,uSunL),0.); if(leaf>0.) nl=nl*.7+.3*max(dot(-n,uSunL),0.)+.08;
           vec3 c=alb*(uSunC*nl*sh+geSpot(pW,n)+mix(uAmbG,uAmbS,n.y*.5+.5));
           if(uLeafT>0.&&leaf>0.){ float bk=pow(max(dot((pW-uEye)/dist,uSunL),0.),3.)*(.35+.65*sh); c+=alb*vec3(1.05,1.25,.55)*uSunC*bk*uLeafT*1.6; }
@@ -10048,7 +10145,7 @@ class TreeDrawSystem extends PESystem {
           vUA=tdUV(vFA,Po,rd); vUB=tdUV(vFB,Po,rd); vUC=tdUV(vFC,Po,rd); vRot=vec2(c,s); vSc=sc; vDI=length(aI0.xyz-uEye); vW=W; gl_Position=uVP*vec4(geBend(W),1.); }`);
     /* the merged mesh, colour and shadow programs */
     const one = geProgram(GE_HEAD + GE_LM_ON + `in vec3 vW,vN,vC; in vec2 vUv; in float vH,vDI; flat in int vMode; layout(location=0) out vec4 o0; uniform highp sampler2DArray uArr; uniform sampler2D uMac; uniform vec2 uGB; uniform int uClip; uniform float uClipY,uLeafT,uGI,uPSpec,uBarkP; uniform vec3 uXF; ${GE_COMMON} ${GE_TD_DITHER}
-        uniform vec4 uSeas;
+        ${GE_WIN_PLANT} uniform vec4 uSeas;
         void main(){ geLmIn=1.; if(uClip==1&&vW.y<uClipY) discard; if(uXF.z>0.&&tdDither()<smoothstep(uXF.x,uXF.y,vDI)) discard;   /* the crossfade band: the mesh dithers out */
           vec2 uv=vUv; vec2 g1=dFdx(vUv)*512., g2=dFdy(vUv)*512.; float lodL=min(3.,.5*log2(max(max(dot(g1,g1),dot(g2,g2)),1e-8)));   /* the leaf layer stops at mip 3 (as the old leaf texture) */
           vec3 nG=normalize(vN); if(!gl_FrontFacing) nG=-nG; float dE=length(vW-uEye); mat3 TBN=mat3(1.); bool bk=vMode==1&&uBarkP>0.&&dE<45.;
@@ -10057,7 +10154,8 @@ class TreeDrawSystem extends PESystem {
             for(int i=0;i<2;i++){ float hh=texture(uArr,vec3(uv,1.)).a; uv+=Vt.xy/max(Vt.z,.35)*(hh-.5)*.035*uBarkP*fd; } }
           vec3 alb=vC; if(vMode==1){ alb*=pow(texture(uArr,vec3(uv,0.)).rgb,vec3(2.2)); } else if(vMode==2){ vec4 t=textureLod(uArr,vec3(uv,2.),lodL); if(t.a<geAc(mix(.4,.1,smoothstep(30.,140.,dE)))) discard; alb*=pow(t.rgb,vec3(2.2)); }
           if(vMode!=1&&uSeas.a>0.){ float lm=dot(alb,vec3(.3,.59,.11)); alb=mix(alb,lm*uSeas.rgb,uSeas.a*smoothstep(0.,.2,(alb.g-max(alb.r,alb.b)*.8)/max(alb.g,1e-3))); }
-          if(uGB.y>0.&&vH<uGB.x){ vec3 g=texture(uMac,vW.xz/uS+.5).rgb; float k=1.-smoothstep(0.,uGB.x,vH); alb=mix(alb,g*g,k*uGB.y)*(1.-.3*k*k); }
+          if(uGB.y>0.&&vH<uGB.x){ vec3 g=texture(uMac,vW.xz/uS+.5).rgb; float k=1.-smoothstep(0.,uGB.x,vH); alb=mix(alb,g*g,k*uGB.y*(1.-min(uWinP.x*2.,1.)))*(1.-.3*k*k); }
+          winLeaf(vW,nG,vMode==1?.8:1.,alb);
           vec3 n=nG; if(bk){ vec3 tn=texture(uArr,vec3(uv,1.)).xyz*2.-1.; tn.xy*=uBarkP; n=normalize(mix(nG,normalize(TBN*tn),1.-smoothstep(25.,45.,dE))); } int ci; float sh=geShadow(vW,n,ci), dist=length(vW-uEye), nl=max(dot(n,uSunL),0.);
           if(vMode!=1) nl=nl*.7+.3*max(dot(-n,uSunL),0.)+.08;
           vec3 gb=vec3(0.); if(uGI>0.&&uGB.y>0.){ vec3 mc=textureLod(uMac,vW.xz/uS+.5,4.).rgb; gb=mc*mc*uSunC*max(uSunL.y,0.)*uGI*.45; }
@@ -15432,6 +15530,10 @@ const GE_BM_STD = [
   { name: 'river', mode: GE_CAM[0], at: 'river', turn: .5, view: { camDist: 16, pitch: 24 } },
   { name: 'ice lake', mode: GE_CAM[0], at: 'lake', turn: .7, view: { camDist: 14, pitch: 16 }, set: { waterState: 'Ice' } },
   { name: 'lava lake', mode: GE_CAM[0], at: 'lake', turn: .7, view: { camDist: 14, pitch: 16 }, set: { waterState: 'Lava' } },
+  { name: 'volcano', mode: GE_CAM[0], at: 'crater', turn: .3, view: { camDist: 300, pitch: 20 } },
+  { name: 'crater', mode: GE_CAM[0], at: 'crater', turn: .2, view: { camDist: 74, pitch: 34 } },
+  { name: 'lava shore', mode: GE_CAM[0], at: 'lavashore', turn: .45, view: { camDist: 90, pitch: 10 } },
+  { name: 'winter', mode: GE_CAM[0], at: 'lake', turn: .7, view: { camDist: 60, pitch: 16 }, set: { season: 'Winter' } },
   { name: 'waterfall', mode: GE_CAM[0], at: 'falls', turn: 0, view: { camDist: 55, pitch: 16 } },
   { name: 'forest', mode: GE_CAM[0], at: 'forest', turn: .5, view: { camDist: 34, pitch: 12 } },
   { name: 'grass', mode: GE_CAM[0], at: 'grass', turn: .9, view: { camDist: 16, pitch: 9 } },
@@ -15516,6 +15618,8 @@ Predator.part('camera', { fields: ["bmA", "bmAt", "bmL", "ot", "sayEl", "sayT"],
         return out(((bi + .5) / N - .5) * S, ((bj + .5) / N - .5) * S);
       };
       const near = (A, o, c) => A[c * 4 + o] + .5 * (A[(c - 4) * 4 + o] + A[(c + 4) * 4 + o] + A[(c - 4 * N) * 4 + o] + A[(c + 4 * N) * 4 + o]), trees = c => near(PL, 0, c) + near(PL, 1, c), dry = c => HW[c] > 2 && !(OC && OC[c]) && !(WD && WD[c * 4] > .05);
+      if (key === 'crater' || key === 'lavashore')
+        return this.R.volcano && this.R.volcano.spot(key === 'lavashore') || this.G.bmAnchor('peak'); /* not kept: the eruption may start later */
       let A;
       if (key === 'spawn') {
         const s = this.R.player.playSpawnAt();
@@ -16697,7 +16801,8 @@ Predator.uniforms('water.ocean', 1.5, function (X) {
   return (Predator.R.ocean && geoOn && Predator.R.ocean.active(P)) ? Predator.R.ocean.light(L, sunC, ambS) : { uOcOn: 0, uAnime: 0 };
 });
 Predator.uniforms('water', 3, function (X) {
-  return { uSw: this.swashU(X.P, X.wk, X.D) };
+  const sw = this.swashU(X.P, X.wk, X.D), st = Predator.R.waterState, f = st ? st.coast() : 0;
+  return { uSw: f > 0 ? [sw[0] * (1 - f), sw[1], sw[2], sw[3]] : sw }; /* v198: no waves run up a frozen shore */
 });
 
 /* =====================================================================
@@ -21907,6 +22012,94 @@ Object.assign(WorldCacheSystem.prototype, {
     return { chunksInCache: M.size, cacheMB: +(b / 1048576).toFixed(2) };
   }
 });
+
+/* =====================================================================
+   Predator Engine · worldgen system · winter (worldgen/pe_winter.js): class WinterSystem (Winter). v198.
+   When the season is Winter (or the slow cycle comes round to it) winter sets in over winterTime seconds and leaves the same way:
+   snow     lies on the ground as deep as winterSnow, less on slopes, none on rock faces. It is the ground-state map's snow (groundstate/gs_system.js), so roads and rocks carry it,
+      feet and wheels press prints into it, and it wets the ground when it goes. The terrain shows the snow material with its own relief, drifts along the wind and glints.
+      Grass and flowers sink into it; leaves, needles and branches carry some.
+   ice      lakes, rivers and waterfalls freeze from the banks inward (water/pe_water_state.js); the sea freezes in floes along the coast. See winterFreeze.
+   Winter.amount() 0..1 now · Winter.depth(P) snow on level ground (m) · Winter.freeze(P) {inland, coast, reach} · Winter.report()
+   Settings (Winter): winterOn, winterTime, winterSnow, winterPlants, winterGlint, winterFreeze, winterReach. Commands: winter on|off|auto.
+   Cost: nothing outside winter.
+   ===================================================================== */
+const GE_WINTER_WHEN = ['With the season', 'Now', 'Never'], GE_WINTER_FREEZE = ['Lakes, rivers, falls and the coast', 'Lakes, rivers and falls', 'All water, the whole sea too', 'Nothing freezes'];
+class WinterSystem extends PESystem {
+  static key = 'winter';
+  static needs = ['frame'];
+  static uses = ['worldRules', 'commands'];
+  static persist = ['a'];
+  constructor() {
+    super('worldgen.winter', { label: 'Winter: snow on the ground, frozen water', file: 'worldgen/pe_winter.js', groups: ['Winter'] });
+    this.a = 0;
+    this.first = true;
+  }
+  isOn(P) {
+    return P.winterOn !== GE_WINTER_WHEN[2];
+  }
+  init(R) {
+    this.R = R;
+    Predator.step('worldgen.winter', 'winter sets in and leaves', (dt, t, P) => this.step(dt, P), 34);
+    Predator.uniforms('worldgen.winter', 2, X => this.uniforms(X.P));
+    if (R.commands)
+      R.commands.on('winter', s => GE.set({ winterOn: s === 'off' ? GE_WINTER_WHEN[2] : s === 'auto' ? GE_WINTER_WHEN[0] : GE_WINTER_WHEN[1] }), 'winter on|off|auto: snow and ice now, never, or with the season');
+    Predator.freshIf('worldgen.winter', () => {
+      this.first = true;
+    });
+  }
+  /* what winter is heading for */
+  goal(P) {
+    if (P.winterOn === GE_WINTER_WHEN[2])
+      return 0;
+    if (P.winterOn === GE_WINTER_WHEN[1])
+      return 1;
+    if (P.season === 'Winter')
+      return 1;
+    if (P.season !== 'Cycle (slow)' || !this.R.worldRules)
+      return 0;
+    const d = Math.abs(this.R.worldRules.phase() - .78);
+    return clamp((.17 - d) / .07, 0, 1);
+  }
+  step(dt, P) {
+    const g = this.goal(P), k = dt / Math.max(.05, P.winterTime ?? 14);
+    if (this.first || this.R.core.capture) { /* a page that opens in winter, or a repeatable shot, starts with it settled */
+      this.a = g;
+      this.first = false;
+      return;
+    }
+    this.a = g > this.a ? Math.min(g, this.a + k) : Math.max(g, this.a - k);
+  }
+  amount() {
+    return this.a;
+  }
+  /* snow starts first, the ice follows it */
+  depth(P) {
+    const x = clamp(this.a * 1.6, 0, 1);
+    return (P.winterSnow ?? .22) * x * x * (3 - 2 * x);
+  }
+  freeze(P) {
+    const i = GE_WINTER_FREEZE.indexOf(P.winterFreeze), x = i === 3 ? 0 : clamp(this.a * 1.35 - .35, 0, 1);
+    return { inland: x, coast: i === 1 ? 0 : x, reach: i === 2 ? 1e3 : P.winterReach ?? 5 };
+  }
+  uniforms(P) {
+    const d = this.a > 0 ? this.depth(P) : 0;
+    return { uWinP: [this.a, d, P.winterGlint ?? 1, this.a > 0 ? clamp(this.a * 1.6, 0, 1) * (P.winterPlants ?? .55) : 0] };
+  }
+  report() {
+    const P = state.game_engine.fx, f = this.freeze(P);
+    return { winter: +this.a.toFixed(2), snow_cm: +(this.depth(P) * 100).toFixed(1), ice: +f.inland.toFixed(2), coastIce: +f.coast.toFixed(2) };
+  }
+  line() {
+    const r = this.report();
+    return r.winter ? `winter: ${Math.round(r.winter * 100)}% in, ${r.snow_cm} cm of snow, ice ${Math.round(r.ice * 100)}%` : 'winter: not now';
+  }
+}
+Predator.auto(WinterSystem, 'Winter');
+GameEngine.schema.Winter = { winterOn: { v: GE_WINTER_WHEN[0], options: GE_WINTER_WHEN, label: 'Winter: snow and ice come' }, winterTime: { v: 14, min: 0, max: 120, step: 1, label: 'Sets in over (seconds)' },
+  winterSnow: { v: .22, min: 0, max: .5, step: .01, label: 'Snow on the ground (m)' }, winterPlants: { v: .55, min: 0, max: 1, step: .05, label: 'Snow on trees and bushes' }, winterGlint: { v: 1, min: 0, max: 3, step: .1, label: 'Glints in the snow' },
+  winterFreeze: { v: GE_WINTER_FREEZE[0], options: GE_WINTER_FREEZE, label: 'What freezes' }, winterReach: { v: 5, min: 1, max: 30, step: .5, label: 'Coast ice reaches water this deep (m)' },
+  _note: 'Winter comes when Season (Terrain rules) is Winter, or now if you choose so here. How the ice looks is under Water.' };
 
 /* =====================================================================
    Predator Engine · terrain · drawing the streamed chunks (terrain/stream_render.js): part of WorldStreamSystem (terrain/stream.js). v181.
@@ -27849,9 +28042,7 @@ vec3 gsAt(vec3 p){ vec4 s=texture(uGs,p.xz/uS+.5); float nz=gsVn(p.xz*.4)*.6+gsV
 void gsSurf(vec3 p,vec3 n,inout vec3 alb,inout float ro){ if(uGsOn<.5) return; vec3 g=gsAt(p); alb*=1.-uGsK.x*g.x; ro=mix(ro,uGsK.z,g.x); float k=g.y*smoothstep(.45,.8,n.y); alb=mix(alb,vec3(.82,.85,.9),k); ro=mix(ro,.55,k); }
 `;
 /* terrain, after the far ground is blended in: snow from a snowfall over whatever ground is there (not on steep faces, not under water) */
-const GE_GS_SNOW = `
-          vec3 gsV=vec3(0.); if(uGsOn>.5) gsV=gsAt(vP); if(gsV.y>.001&&du<.02){ float k=gsV.y*(1.-smoothstep(.5,.7,slope)); if(k>.001){ vec3 cs=pow(texture(uMat,vec3(vP.xz*uMB[5].a,5.)).rgb,vec3(2.2))*uMA[5].rgb; col=mix(col,cs,k); ro=mix(ro,uMA[5].a,k); nf*=1.-k*.85; hf=mix(hf,.5,k*.6); } }   /* one lookup of the terrain's snow layer (not the full material blend: keeps the big shader small) */
-`;
+const GE_GS_SNOW = GE_WIN_SNOW; /* v198: with winter's relief, drifts and glints (worldgen/winter_shared.js); without winter the one lookup it always was */
 /* terrain, beside its own wetness (shore, swash, under water): rain, spray and melt water darken and gloss the ground; snow-covered ground is left white */
 const GE_GS_WET = `
           if(gsV.x>0.){ float gw=gsV.x*(1.-wet)*(1.-gsV.y); col*=1.-uGsK.x*gw; ro=mix(ro,uGsK.z,gw); }
@@ -27891,7 +28082,7 @@ const GE_GS_STAMP = ['Unified stamp map', 'Footprints only (v84)'];
 class GroundStateSystem extends PESystem {
   static key = 'groundstate';
   static needs = ['terrain', 'water', 'events', 'frame', 'renderer', 'player'];
-  static uses = ['commands']; /* asked for when they are there */
+  static uses = ['commands', 'winter']; /* asked for when they are there */
   constructor() {
     super('groundstate', { label: 'Ground state: wetness, snow, one stamp map', file: 'groundstate/gs_system.js', groups: ['Ground state'] });
     this.W = null;
@@ -28036,18 +28227,22 @@ class GroundStateSystem extends PESystem {
     s.lastMs = +(t2 - t0).toFixed(2);
     s.maxMs = Math.max(s.maxMs, s.lastMs);
   }
+  /* where lava lies (0..1 for each cell, or null): snow melts there and does not come back (volcano/pe_volcano.js) */
+  setWarm(a) {
+    this.warm = a;
+  }
   /* one update of every cell: wet, dry, snow, melt; then the bytes for the texture (only marked dirty when one changed) */
   sim(P, dt) {
     const N = GE_N, HW = this.R.terrain.heights, WD = this.R.water.WD, PL2 = this.R.terrain.PL2, SD = this.R.terrain.SD, sea = !!this.R.water.seaBase, W = this.W, SN = this.SN, SL = this.SL, B = this.buf, K = this.kinds(P), sunUp = Math.max(0, (this.R.frame.sunL || [0, 1, 0])[1]) * K.sun;
-    const sdF = c => SD ? SD[c] : 99, swH = sea ? (this.R.renderer.swH ?? .5) : 0, spK = .03 * Math.max(0, swH - .6) * (P.gsSpray ?? 1), swRun = swH * 1.35 + .2, spTop = swRun + 1 + swH * 1.5, kSp = (P.gsSpray ?? 1), wetR = dt * .05 * K.rain * (P.gsWetRate ?? 1), snowR = dt * .0015 * K.snow * (P.gsSnowRate ?? 1), dryK = dt * (P.gsDryRate ?? 1), meltK = dt * (P.gsMelt ?? 1), SM = .5;
-    const rain = K.rain, snow = K.snow, sunM = .0012 * sunUp, dryB = .003 + .01 * sunUp, fall = this.fallCells(P), TT = this.T, full = this.full || rain > 0 || snow > 0, L = full ? this.land : this.coast;
+    const sdF = c => SD ? SD[c] : 99, swH = sea ? (this.R.renderer.swH ?? .5) : 0, spK = .03 * Math.max(0, swH - .6) * (P.gsSpray ?? 1), swRun = swH * 1.35 + .2, spTop = swRun + 1 + swH * 1.5, kSp = (P.gsSpray ?? 1), wetR = dt * .05 * K.rain * (P.gsWetRate ?? 1), snowR = dt * .0015 * K.snow * (P.gsSnowRate ?? 1), dryK = dt * (P.gsDryRate ?? 1), meltK = dt * (P.gsMelt ?? 1), SM = .5, WN = this.R.winter, wA = WN ? WN.amount() : 0, wD = wA > 0 ? WN.depth(P) : 0, wOff = !wA && this.wasW > 0, hotC = this.warm || null; /* v198: winter lays its snow to a set depth */
+    const rain = K.rain, snow = K.snow, sunM = .0012 * sunUp, dryB = .003 + .01 * sunUp, fall = this.fallCells(P), TT = this.T, settled = wA > 0 && !hotC && this.wasW === wD && rain === 0 && snow === 0, full = settled ? (this.lull = (this.lull || 0) + 1) % 10 === 0 : this.full || rain > 0 || snow > 0 || wA > 0 || wOff, L = full ? this.land : this.coast;
     let mw = 0, ms = 0, ch = false, sw = 0, ss = 0, rest = false;
     for (let q = 0; q < L.length; q++) {
       const c = L[q], h = HW[c];
       let w = W[c], s = SN[c], sx = false;
       if (WD && WD[c * 4] > .02) {
         w = 1;
-        s = 0;
+        s = wD; /* under water it does not show; at the edge the snow must not thin out toward it */
         sx = true;
       } /* under a river or lake: wet, and shown so already */
       else {
@@ -28064,7 +28259,14 @@ class GroundStateSystem extends PESystem {
         } /* the swash keeps the beach face wet (the terrain shader shows it already: sx); spray, from rough seas only, the band above it */
         if (snowR > 0 && sl < .6)
           s += snowR * (T < 10 ? 1 : Math.max(.35, 1 - (T - 10) / 25)) * (1 - sl / .6 * .5); /* a snowfall brings its own cold: warm ground only takes less */
-        if (s > 0) {
+        const want = wD > 0 && sl < .5 ? wD * (1 - sl / .5 * .7) * (hotC ? 1 - hotC[c] : 1) : 0;
+        if (hotC && hotC[c] > 0 && s > 0)
+          s = Math.max(want, s - dt * .15 * hotC[c]);
+        if (s < want)
+          s = want;
+        else if (s > 0 && wOff)
+          s = Math.max(0, s - dt * .06); /* the thaw, once winter has gone */
+        if (s > want) {
           let m = meltK * (sunM * (T > -4 ? 1 : .25) + (T > 0 ? .00004 * T : 0) + .002 * rain);
           if (snow > 0)
             m *= .2;
@@ -28106,6 +28308,15 @@ class GroundStateSystem extends PESystem {
         if (w > mw)
           mw = w;
       }
+    if (sea && this.seaW !== wD) { /* the same along the sea */
+      this.seaW = wD;
+      const bs = (wD / SM * 255 + .5) | 0;
+      for (let c = 0; c < N * N; c++)
+        if (HW[c] < 0)
+          B[c * 4 + 1] = bs;
+      ch = true;
+    }
+    this.wasW = wA > 0 ? wD : ms > 0 ? this.wasW : 0;
     if (ch)
       this.dirty = true;
     if (full)
@@ -36646,7 +36857,7 @@ Predator.part('water', { fields: ["fWD", "fallMT", "falls", "fallsKey", "fallsR"
       gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
       gl.disable(gl.CULL_FACE); /* premultiplied colour; the distance in alpha is kept */
       const sp = this.R.core.programs.fSheet || (this.R.core.programs.fSheet = geProgram(GE_HEAD + `in vec3 vW,vN; in vec4 vU,vF; in float vTau,vLay; layout(location=0) out vec4 o0; ${GE_COMMON} ${GF_NOISE}
-        uniform samplerCube uSkyCube; uniform float uStyle; uniform vec4 uWSt,uWSp; ${GE_EMIT_GLSL} ${GE_LAVA_COL}
+        uniform samplerCube uSkyCube; uniform float uStyle; uniform vec4 uWSt,uWSp,uIce; uniform float uFz; uniform sampler2D uScene; uniform vec2 uRes; ${GE_EMIT_GLSL} ${GE_LAVA_COL}
         void main(){ float d=vU.z, u=vU.x, lx=vU.w, H=vF.y, Wd=vF.z, op=vF.w*(vLay>.5?.55:1.); bool AN=uStyle>.5&&uStyle<1.5, SI=uStyle>1.5&&uStyle<2.5, GL=uStyle>2.5;
           float fy=(vTau-uTime)*1.6+vLay*3.7, fq=SI?fy*.22:fy, s1=ffbm(vec2(lx*.55,fq*.42)), s2=fvn(vec2(lx*2.2+7.,fq*1.3)), cl=1.-fwor(vec2(lx*.7,fq*.6)), val=s1*1.05+s2*.3+cl*.45-.55, aer=smoothstep(.15,3.2,d);
           float ed=min(u,1.-u)*Wd*(1.+.18*min(1.,d/H)), rag=fvn(vec2(lx*.7,fy*1.3+31.))*(1.+d*.05), edgeA=smoothstep(0.,.8,ed-rag*.9+.3); val+=smoothstep(1.4,0.,ed)*.4; float hb=H-d; val+=smoothstep(5.5,0.,hb)*.55; val=clamp(val,0.,1.);
@@ -36660,16 +36871,22 @@ Predator.part('water', { fields: ["fWD", "fallMT", "falls", "fallsKey", "fallsR"
             c=mix(c,vec3(1.),step(hb,2.2+.8*fvn(vec2(lx*.9,fy*.3)))); col=c*(uSunC*.42*mix(.7,1.,step(.15,dot(n,uSunL)+.35))*sv+uAmbS*1.3+uAmbG*.4); }
           if(SI) col=mix(col,white*1.05,.55); if(GL){ col=col*.3+vec3(.22,1.,.92)*(.35+2.2*val*val)*(.55+.45*aer)*1.6; }
           vec3 em=vec3(0.);
-          if(uWSt.x>.5&&uWSt.x<1.5){ float ic=.5+.5*sin(lx*5.+s1*7.); vec3 icy=Lt*mix(vec3(.34,.58,.72),vec3(.86,.95,1.),clamp(val*.6+.4*ic,0.,1.)); col=mix(icy,glassy,.25)+uSunC*pow(max(dot(R,uSunL),0.),160.)*2.*sv; a=clamp(a*1.6,0.,1.); }   /* frozen (pe_water_state.js) */
+          if(uFz>0.&&uWSt.x<1.5){   /* frozen (pe_water_state.js): columns of ice, the rock behind seen bent and blurred through them */
+            float c1=fvn(vec2(lx*1.1,3.)), c2=fvn(vec2(lx*3.1,9.)), col1=sin(lx*2.3+c1*5.), rib=.5+.5*col1, dz=cos(lx*2.3+c1*5.); vec3 ax=normalize(cross(vec3(0.,1.,0.),n)); vec3 ni=normalize(n+ax*dz*.75+vec3(0.,(fvn(vec2(lx*1.4,d*.5))-.5)*.5,0.));
+            vec2 suv=gl_FragCoord.xy/uRes, o=vec2(dot(ni-n,uCR),dot(ni-n,uCU))*.16*uIce.y/(1.+dist*.03); float fg=clamp(uIce.x*(.25+.8*rib*c2)+val*.12,0.,.92); vec3 bh=vec3(0.); for(int i=0;i<5;i++){ float an=float(i)*2.4; bh+=texture(uScene,clamp(suv+o+vec2(cos(an),sin(an))*.006*uIce.x*float(i),.002,.998)).rgb; } bh/=5.;
+            vec3 icy=mix(bh/max(uExp,.01)*vec3(.72,.92,1.),Lt*mix(vec3(.44,.66,.78),vec3(.82,.91,.97),clamp(val*.5+.5*c2,0.,1.)),fg); vec3 Ri=reflect(V,ni); float Fi=.04+.96*pow(1.-max(dot(ni,-V),0.),5.); icy=mix(icy,textureLod(uSkyCube,Ri,2.).rgb/max(uExp,.01),Fi*.8)+uSunC*pow(max(dot(Ri,uSunL),0.),140.)*3.*sv;
+            float ai=smoothstep(0.,.35,edgeA)*op*smoothstep(0.,.25,d+.1); col=mix(col,icy,uFz); a=mix(a,vLay>.5?0.:min(ai*1.5,1.),uFz); }
           else if(uWSt.x>1.5){ float hot=clamp(.58+.5*val-.18*d/max(H,1.),0.,1.05); em=lavaCol(hot)*uWSp.z; col=Lt*.03+em; a=clamp(a*1.7,0.,1.); }
           geEm(em*uExp*a,a);
           o0=vec4(geFog(col*uExp,V,dist)*a,a); }`, GF_SHEET_VS));
-      const WS = this.R.waterState ? this.R.waterState.now() : 0; /* 1 frozen, 2 lava */
-      geUse(sp, { ...U, uStyle: WS ? 0 : st, uTime: WS === 1 ? 11 : this.R.core.time * (WS === 2 ? .35 : 1) });
+      const wst = this.R.waterState, WS = wst ? wst.now() : 0, fz = wst ? geSS(.35, .85, wst.inland()) : 0; /* 1 frozen (fz: how far), 2 lava */
+      this.fallAt = (this.fallAt ?? this.R.core.time) + clamp(this.R.core.time - (this.fallT0 ?? this.R.core.time), 0, .2) * (1 - fz); /* the fall slows to a stop as it freezes */
+      this.fallT0 = this.R.core.time;
+      geUse(sp, { ...U, uStyle: WS === 2 ? 0 : st, uFz: fz, uScene: this.R.frame.g.T[0], uRes: [this.R.frame.ow, this.R.frame.oh], uTime: fz > 0 ? this.fallAt : WS === 2 ? this.R.core.time * .35 : (this.fallAt = this.R.core.time) });
       FXR.refl.bindCube(sp, 'uSkyCube', this.R.core.skyState.tex, 24);
       gl.bindVertexArray(R.vao);
       gl.drawElementsInstanced(gl.TRIANGLES, R.n, gl.UNSIGNED_INT, 0, 2);
-      if (WS) { /* no spray, mist or rainbow from ice or lava */
+      if (WS === 2 || fz > .95) { /* no spray, mist or rainbow from ice or lava */
         gl.bindVertexArray(quadVAO);
         gl.depthMask(true);
         gl.disable(gl.BLEND);
@@ -36698,7 +36915,7 @@ Predator.part('water', { fields: ["fWD", "fallMT", "falls", "fallsKey", "fallsR"
       gl.uniform4fv(pp.u.uEmit, R.emit);
       gl.uniform4fv(pp.u.uLip, R.lipE);
       gl.bindVertexArray(R.pvao);
-      const k = P.fallSpray ?? 1;
+      const k = (P.fallSpray ?? 1) * (1 - fz);
       const draw = (mode, n) => {
         n = Math.min(N, Math.round(n));
         if (n < 1)
@@ -36710,7 +36927,7 @@ Predator.part('water', { fields: ["fWD", "fallMT", "falls", "fallsKey", "fallsR"
       draw(1, nf * 90 * k);
       gl.uniform1f(pp.u.uMistA, .32 * (P.fallMist ?? 1));
       gl.uniform1f(pp.u.uMistS, 1.1);
-      draw(2, nf * 46 * (P.fallMist ?? 1));
+      draw(2, nf * 46 * (P.fallMist ?? 1) * (1 - fz));
       if ((P.rainbow ?? 0) > 0 && this.R.frame.sunL && this.R.frame.sunL[1] > .05) {
         gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE);
         gl.uniform1f(pp.u.uBow, P.rainbow * (st === 1 ? 1.4 : 1));
@@ -37885,7 +38102,7 @@ class WaterPushSystem extends PESystem {
     return (this.seed >>> 8 & 65535) / 65536;
   }
   hit(x, z, o = {}) {
-    const st = this.R.waterState ? this.R.waterState.now() : 0; /* ice does not wave: it only keeps the damage (foam); lava hardly moves */
+    const st = this.R.waterState ? this.R.waterState.kindAt(x, z) : 0; /* ice does not wave: it only keeps the damage (foam); lava hardly moves */
     if (st === 1)
       o = { r: (o.r ?? .5) * 2.4, foam: o.press ? 0 : (o.foam || 0) * 5 };
     else if (st === 2)
@@ -37901,7 +38118,7 @@ class WaterPushSystem extends PESystem {
     const s = clamp(size, .05, 6), v = clamp(speed, .5, 30), k = clamp(Math.sqrt(v / 8) * s, .05, 3);
     this.hit(x, z, { r: Math.max(.35, s * .9), push: Math.min(1.8, .85 * k + .12), foam: 22 * Math.min(k, 1.5), ring: 1 });
     this.st.splashes++;
-    if (this.R.waterState && this.R.waterState.now()) /* no drops from ice or lava */
+    if (this.R.waterState && this.R.waterState.kindAt(x, z)) /* no drops from ice or lava */
       return;
     this.R.events.emit('splash', { at: [x, y, z], size: s, speed: v });
     const Q = this.R.spray;
@@ -38033,7 +38250,7 @@ class WaterPushSystem extends PESystem {
       W.oz = oz;
       W.placed = true;
     }
-    const stp = 1 / Q.hz, frz = !!(this.R.waterState && this.R.waterState.now()); /* ice and lava: no flowing foam, and what was broken stays a while */
+    const stp = 1 / Q.hz, frz = !!(this.R.waterState && this.R.waterState.kindAt((ox + W.N / 2) * dx, (oz + W.N / 2) * dx)); /* ice and lava: no flowing foam, and what was broken stays a while */
     W.acc = Math.min(W.acc + dt, 3 * stp);
     if (W.acc < stp - 1e-6)
       return;
@@ -38620,7 +38837,7 @@ const OCEAN_QUAL = { 'Extra Low': { M: 16, ssr: [8, 5, 300, 0] }, 'Low': { M: 16
 class OceanSurface extends PESystem {
   static key = 'ocean';
   static needs = ['sea', 'boat', 'wake', 'tiers', 'vegetation', 'frame'];
-  static uses = ['log', 'commands']; /* asked for when they are there */
+  static uses = ['log', 'commands', 'waterState']; /* asked for when they are there */
   constructor() {
     super('water.ocean', { label: 'Water: ocean surface', file: 'ocean_surface.js', groups: ['Ocean'], isOn: P => P.seaModel === GE_SEAS[1] });
     Object.assign(this, { prog: null, failed: '', vao: null, gridVbo: null, gridIbo: null, instVbo: null, gridM: 0, gridCount: 0, count: 0, frame: 0, drawn: false,
@@ -38650,7 +38867,7 @@ class OceanSurface extends PESystem {
   }
   active(P) {
     const s = this.R.sea.sim;
-    return !!(P.seaModel === GE_SEAS[1] && s && s.SP && P.onWater !== false && !this.failed && !(P.waterStateSea && P.waterState && P.waterState !== 'Water')); /* a frozen or molten sea is the water mesh's (pe_water_state.js) */
+    return !!(P.seaModel === GE_SEAS[1] && s && s.SP && P.onWater !== false && !this.failed && !(this.R.waterState && this.R.waterState.whole(P))); /* a frozen or molten sea is the water mesh's (pe_water_state.js) */
   }
   /* one patch: (M/2+1)^2 points; every instance is a quarter node */
   grid(M) {
@@ -38819,7 +39036,7 @@ class OceanSurface extends PESystem {
     this.drawn = false;
     if (!this.prog && !this.failed) {
       try {
-        this.prog = geProgram(geOceanFs(OCEAN_FS()), OCEAN_VS);
+        this.prog = geProgram(geOceanFs(OCEAN_FS()), geOceanVs(OCEAN_VS));
       }
       catch (e) {
         this.failed = String(e && e.message || e).slice(0, 600);
@@ -48900,7 +49117,7 @@ class EnginePost extends PESystem {
       void main(){vec2 d=uTexel; if(uFL.x>0.) gF=geFallP(vUv);vec3 c=(SRC(vUv-d)+SRC(vUv+d)+SRC(vUv+vec2(d.x,-d.y))+SRC(vUv+vec2(-d.x,d.y)))*.25;
       float br=max(c.r,max(c.g,c.b));float s=clamp(br-uThresh+uKnee,0.,2.*uKnee);s=s*s/(4.*uKnee+1e-4);
       vec3 b=c*max(s,br-uThresh)/max(br,1e-4);
-      if(uEmMode>.5){ vec3 e=(texture(uEm,vUv-d*.5).rgb+texture(uEm,vUv+d*.5).rgb)*.5*uEmK; b=uEmMode>1.5?max(b,e):e; }   /* v180: the emissive layer (renderer/pe_emissive.js): alone, or the brighter of it and the bright pixels */
+      if(uEmMode>.5){ vec3 e=(texture(uEm,vUv-d*.5).rgb+texture(uEm,vUv+d*.5).rgb)*.5*uEmK; if(any(isnan(e))||any(isinf(e))) e=vec3(0.); b=uEmMode>1.5?max(b,e):e; }   /* v180: the emissive layer (renderer/pe_emissive.js): alone, or the brighter of it and the bright pixels */
       o=vec4(b,1);}`),
       down: frag(`uniform sampler2D uSrc;uniform vec2 uTexel;
       void main(){vec2 d=uTexel;o=vec4((texture(uSrc,vUv-d).rgb+texture(uSrc,vUv+d).rgb+texture(uSrc,vUv+vec2(d.x,-d.y)).rgb+texture(uSrc,vUv+vec2(-d.x,d.y)).rgb)*.25,1);}`),
@@ -49952,14 +50169,14 @@ Object.assign(GameEngine.schema.Water, { faucetDemo: { v: false, label: 'A tap p
    Settings (Water): waterField, causNear, causFar, waterNear, rainRings, riverStyle. Uses no texture of its own.
    ===================================================================== */
 const GE_WVS_NEAR = () => `#version 300 es
-  precision highp float; precision highp int; precision highp sampler2D; uniform sampler2D uT,uW; uniform mat4 uVP; uniform float uTime,uS; uniform int uN; uniform vec4 uWNr,uWSt; uniform float uWCells;
+  precision highp float; precision highp int; precision highp sampler2D; uniform sampler2D uT,uW; uniform mat4 uVP; uniform float uTime,uS; uniform int uN; uniform vec4 uWNr,uWSt; uniform float uWCells; ${GE_FRZ_VS}
   ${GE_WAVES} ${GE_WAKE} ${GE_BEND} out vec3 vP; out vec2 vQ;
 #if defined(GE_FIELD)&&!defined(GE_FFTSEA)
   uniform highp sampler2DArray uFG; uniform vec4 uFL,uFSV;
 #endif
   vec4 cornerY(ivec2 c){ c=clamp(c,ivec2(0),ivec2(uN-1)); vec4 t=texelFetch(uT,c,0); float d=texelFetch(uW,c,0).r, y; if(d>.01) y=t.r+d; else if(t.a>.5&&t.r<-.5) y=0.; else { float s=0., k=0.;
-      for(int i=0;i<4;i++){ ivec2 q=clamp(c+(i==0?ivec2(-1,0):i==1?ivec2(1,0):i==2?ivec2(0,-1):ivec2(0,1)),ivec2(0),ivec2(uN-1)); float dn=texelFetch(uW,q,0).r; if(dn>.01){ s+=texelFetch(uT,q,0).r+dn; k+=1.; } } y=k>0.?min(s/k,t.r):t.r-1.; }
-    vec2 xz=((vec2(c)+.5)/float(uN)-.5)*uS, g; float cr, w=0., k=t.a*smoothstep(.3,4.,d);
+      for(int i=0;i<4;i++){ ivec2 q=clamp(c+(i==0?ivec2(-1,0):i==1?ivec2(1,0):i==2?ivec2(0,-1):ivec2(0,1)),ivec2(0),ivec2(uN-1)); float dn=texelFetch(uW,q,0).r; if(dn>.01){ s+=texelFetch(uT,q,0).r+dn; k+=1.; } } y=k>0.?min(s/k,t.r):t.r-7.; }
+    vec2 xz=((vec2(c)+.5)/float(uN)-.5)*uS, g; float cr, w=0., k=t.a*smoothstep(.3,4.,d)*frzK(-t.r);
 #ifndef GE_FFTSEA
     if(k>0.) w=geWave(xz,uTime,g,cr)*k*uWSt.w;
 #endif
@@ -49989,9 +50206,10 @@ class WaterNearSystem extends PESystem {
     Predator.uniforms('water.near', 2, X => this.shared(X.P));
   }
   shared(P) {
+    const ice = this.R.waterState ? this.R.waterState.inland() : 0; /* no waves above, so the light under the ice hardly moves */
     const on = P.waterField !== false, S = this.R.sea ? this.R.sea.rippleVar() : 0, wet = P.rainRings === false ? 0 : { Rain: .8, Storm: 1, Hail: .55 }[P.weather] || 0;
     /* the ripples' height: the field's own slopes brought to the same steepness whatever the sea is doing */
-    return { uCN: [on ? 1 : 0, P.causNear ?? 2, 26, P.causFar ?? 110], uW2: [on ? 1 : 0, wet, P.riverStyle === GE_RIVER_STYLES[1] ? 1 : 0, S ? .075 / Math.max(Math.sqrt(S), .004) : 0], uWNr: this.u };
+    return { uCN: [on ? 1 : 0, (P.causNear ?? 3) * (1 - .8 * ice), 70, P.causFar ?? 150], uCNd: on ? (P.causDeep ?? 1.4) * (1 - .8 * ice) : 0, uW2: [on ? 1 : 0, wet, P.riverStyle === GE_RIVER_STYLES[1] ? 1 : 0, S ? .075 / Math.max(Math.sqrt(S), .004) : 0], uWNr: this.u };
   }
   /* before the water is drawn: where the patch is this frame (the big mesh leaves it out) */
   place(P, X) {
@@ -50050,11 +50268,16 @@ class WaterNearSystem extends PESystem {
 const GE_RIVER_STYLES = ['Natural', 'Stylized (cell foam)'];
 Predator.auto(WaterNearSystem, 'WaterNear');
 Object.assign(GameEngine.schema.Water, { waterField: { v: true, label: 'One wave field for all water: ripples and caustics of lakes, rivers and sea from the same waves (off = each its own noise, as before)' },
-  causNear: { v: 2, min: 0, max: 4, step: .05, label: 'Caustics close up: how strong', when: P => P.waterField !== false }, causFar: { v: 110, min: 20, max: 400, step: 5, label: 'Caustics end at (m)', when: P => P.waterField !== false },
+  causNear: { v: 3, min: 0, max: 8, step: .05, label: 'Caustics close up: how strong', when: P => P.waterField !== false }, causDeep: { v: 1.4, min: 0, max: 5, step: .1, label: 'Caustics on deep floors: how strong', when: P => P.waterField !== false }, causFar: { v: 150, min: 20, max: 400, step: 5, label: 'Caustics end at (m)', when: P => P.waterField !== false },
   waterNear: { v: true, label: 'Finer water mesh near the camera (rings and wakes in lakes and rivers)' }, nearSize: { v: 44, min: 20, max: 90, step: 2, label: 'Finer water mesh: size (m)', when: P => P.waterNear !== false },
   rainRings: { v: true, label: 'Rain makes rings on the water' }, riverStyle: { v: GE_RIVER_STYLES[0], options: GE_RIVER_STYLES, label: 'Rivers and falls look' } });
-/* rain rings on the FFT ocean's own shader too */
+/* the FFT ocean's own shader: its waves lie down where it is frozen, and it stops where the ice starts */
+function geOceanVs(src) {
+  return src.replace('out float vK;', 'out float vK; out float vDp; ' + GE_FRZ_VS).replace('vK = oc_ocShore(pos); d *= vK;', 'vK = oc_ocShore(pos); d *= vK; { vec2 oe = abs(pos / ocS); vDp = max(oe.x, oe.y) > 0.499 ? 1e4 : -textureLod(ocT, pos / ocS + 0.5, 0.0).r; d *= frzK(vDp); }');
+}
+/* rain rings on it too */
 function geOceanFs(src) {
+  src = src.replace('in float vK;', 'in float vK; in float vDp; uniform vec4 uWSt; ' + GE_FRZ_GLSL).replace('void main(){', 'void main(){ if (uWSt.x > 0.5 && uWSt.x < 1.5 && vDp < 1e3 && geFrz(vXZ, 1.0, vDp, 1.0) > 0.02) discard;');
   const a = 'vec2(0.2)) + wk.yz;';
   return src.includes(a) ? src.replace('void main(', 'uniform vec4 uW2; ' + GE_RAIN_GLSL + '\nvoid main(').replace(a, a + ' if(uW2.y > 0.0 && dist < 60.0) sA += geRain(wp, uTime) * 0.16 * (1.0 - smoothstep(20.0, 60.0, dist));') : src;
 }
@@ -50063,9 +50286,9 @@ function geOceanFs(src) {
    Predator Engine · water system · ice and lava (water/pe_water_state.js): class WaterStateSystem (WaterState). v197.  @after engine/water/pe_water_near.js
    The same water mesh with another shader: lakes and rivers (and, if asked, the sea) freeze over or turn to lava.
    Ice     clear to milky by depth, cracks at three depths inside it, frost and blown snow, a broken white rim along the banks. What lands on it (stones, shots, rocks) cracks
-       it: the push map (water/pe_water_push.js) keeps the damage, plates loosen round a hard hit and dark water shows between them. The player and balls stand on it.
+     it: the push map (water/pe_water_push.js) keeps the damage, plates loosen round a hard hit and dark water shows between them. The player and balls stand on it.
    Lava    the skin of the volcano demo (repo volcano-lavaflow-ocean, src/volcano/lava_draw.js): plates and ropes carried by the flow, glow by temperature, brighter in the
-       cracks; crusted at the banks, torn open where something lands. Its light goes to the emissive layer. Waterfalls turn with it: frozen, or molten.
+     cracks; crusted at the banks, torn open where something lands. Its light goes to the emissive layer. Waterfalls turn with it: frozen, or molten.
    WaterState.mode(P) -> 0 water, 1 ice, 2 lava · WaterState.solidAt(x,z) the height to stand on, or -1e9 · WaterState.report()
    Settings (Water): waterState, waterStateSea, iceClear, iceSnow, lavaGlow. Command: state water|ice|lava.
    Budget: two 512 x 512 tiling textures made once, when first used; nothing while the water is water. With the sea included the mesh is drawn once, else twice.
@@ -50092,36 +50315,45 @@ const GE_LAVA_COL = `
   /* glow by temperature: dull red, orange, yellow; the strength climbs far faster than the colour turns */
   vec3 lavaCol(float t){ float k=clamp(t,0.,1.1), k2=k*k; return vec3(1.,.02+.45*k2*k,.004+.16*k2*k2*k2)*(k2*k2*k*7.5)*smoothstep(.2,.42,k); }`;
 /* what both start with: the water's own cut-outs (the near mesh's hole, falls, steep films), then the state's share of the water */
-const GE_WST_HEAD = () => GE_HEAD + `in vec3 vP; in vec2 vQ; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAKE} ${GE_EMIT_GLSL} ${GE_LAVA_COL}
+const GE_WST_HEAD = () => GE_HEAD + `in vec3 vP; in vec2 vQ; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAKE} ${GE_EMIT_GLSL} ${GE_LAVA_COL} ${GE_FRZ_GLSL}
   uniform sampler2D uT,uW,uSh,uScene,uFallM,uSkA,uSkB; uniform samplerCube uSkyCube; uniform vec2 uRes; uniform vec4 uWNr,uWSt,uWSp; uniform float uWSteep; uniform vec3 uWCol;`;
 const GE_WST_CUT = `if(dot(vP-uEye,uCamF)<.9) discard; vec3 gWn=cross(dFdx(vP),dFdy(vP)); vec2 uv=clamp(vP.xz/uS+.5,0.,1.); vec4 t=texture(uT,uv), w=texture(uW,uv), sh=texture(uSh,uv); float dW=vP.y-t.r; if(dW<0.) discard;
-    if(uWNr.z>0.&&uWNr.w<.5){ vec2 nd=abs(vQ-uWNr.xy); if(max(nd.x,nd.y)<uWNr.z) discard; } if(texture(uFallM,uv).r>.5) discard; if(uWSteep>0.&&abs(gWn.y)<uWSteep*length(gWn)) discard; if(uWSt.y<.5&&t.a>.5) discard;
+    if(uWNr.z>0.&&uWNr.w<.5){ vec2 nd=abs(vQ-uWNr.xy); if(max(nd.x,nd.y)<uWNr.z) discard; } if(texture(uFallM,uv).r>.5) discard; if(uWSteep>0.&&abs(gWn.y)<uWSteep*length(gWn)) discard; if(geWst(uWSt,vP.xz,t,sh.r)<=0.) discard;
     float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist; vec2 suv=gl_FragCoord.xy/uRes; vec3 ng=normalize(gWn); if(ng.y<0.) ng=-ng; float hurt=geWk(vQ).w; bool und=uEye.y<vP.y-.01;`;
-const GE_ICE_FS = () => GE_WST_HEAD() + `
+const GE_ICE_FS = () => GE_WST_HEAD() + ` ${GE_BEND} uniform mat4 uVP; uniform vec4 uIce;   /* uIce: fog in the ice, how strongly it bends light */
   /* a crack at a depth inside the ice: seen through the surface, so it slides as the eye moves; few and long, not a net */
   float crk(vec2 p,float w,float few){ vec4 s=texture(uSkA,p*.021), k=texture(uSkA,p*.0067+.31); return (1.-smoothstep(0.,w,s.r))*smoothstep(few,few+.16,k.b); }
   void main(){ ${GE_WST_CUT}
     vec4 a=texture(uSkA,vP.xz*.11), b=texture(uSkB,vP.xz*.11), A=texture(uSkA,vP.xz*.017), B=texture(uSkB,vP.xz*.017); float near=1.-smoothstep(30.,140.,dist);
     /* what has hit it: plates of about a metre come loose, cracks run out from there */
     float hit=clamp(hurt,0.,2.); vec4 pl=texture(uSkA,vP.xz*.075+.2); float loose=smoothstep(.55,1.1,hit), gap=(1.-smoothstep(0.,.03+.16*loose,pl.r))*smoothstep(.12,.4,hit), rimH=(1.-smoothstep(.05,.3,pl.r))*smoothstep(.3,.7,hit), fine=(1.-smoothstep(0.,.10,texture(uSkA,vP.xz*.19).r))*smoothstep(.04,.25,hit);
-    vec2 bump=(b.xy-.5)*.35*near+(B.xy-.5)*.5; vec3 n=normalize(mix(vec3(0.,1.,0.),ng,.6)+vec3(-bump.x*.35,0.,-bump.y*.35)); n=normalize(n+vec3(texture(uSkB,vP.xz*.075+.2).x-.5,0.,texture(uSkB,vP.xz*.075+.2).y-.5)*loose*1.1);
-    vec3 rv=refract(V,vec3(0.,1.,0.),.76); vec2 sl=rv.xz/max(-rv.y,.25); float th=min(dW,.9);
-    float c0=crk(vP.xz,.05,.40), c1=crk(vP.xz*1.3+sl*.14*step(.14,dW)+7.,.07,.42), c2=crk(vP.xz*1.7+sl*min(th,.4)+19.,.10,.38), c3=crk(vP.xz*.8+sl*th+31.,.16,.42);
-    float bub=smoothstep(.62,.8,texture(uSkB,(vP.xz+sl*th*.6)*.23).a)*near;
-    vec4 sc=texture(uScene,suv+n.xz*.03); if(sc.a<dist) sc=texture(uScene,suv); float thick=clamp(sc.a-dist,0.,30.); vec3 T=exp(-thick*vec3(.9,.28,.2)*(1.4-.9*uWSp.x));
+    vec2 bump=(b.xy-.5)*.35*near+(B.xy-.5)*.5, pb=texture(uSkB,vP.xz*.075+.2).xy-.5; vec3 n=normalize(mix(vec3(0.,1.,0.),ng,.6)+vec3(-bump.x*.35,0.,-bump.y*.35)); n=normalize(n+vec3(pb.x,0.,pb.y)*loose*1.1);
+    /* the slab: the eye's ray bends on the way in; everything inside slides with it by its depth */
+    vec3 rv=refract(V,normalize(vec3(-bump.x*.5,1.,-bump.y*.5)),.763); if(dot(rv,rv)<.5) rv=vec3(0.,-1.,0.); vec2 sl=rv.xz/max(-rv.y,.25); float th=min(dW,uFrz.w)*(uFrz.x>=1.||t.a>.5?1.:.4+.6*uFrz.x), path=th/max(-rv.y,.35);
+    float c0=crk(vP.xz,.05,.40), c1=crk(vP.xz*1.3+sl*.25*th+7.,.07,.42), c2=crk(vP.xz*1.7+sl*.6*th+19.,.10,.38), c3=crk(vP.xz*.8+sl*th+31.,.16,.42);
+    float bub=0.; { vec2 bp=(vP.xz+sl*th*.6)*3.1, bi=floor(bp); vec3 bh=fract(sin(vec3(dot(bi,vec2(127.1,311.7)),dot(bi,vec2(269.5,183.3)),dot(bi,vec2(419.2,371.9))))*43758.5453); bub=smoothstep(.62,.7,bh.z)*(1.-smoothstep(.05+.16*bh.x,.10+.2*bh.x,length(bp-bi-.3-.4*bh.xy)))*smoothstep(.42,.6,A.b)*near; }
+    /* fog frozen into it: soft clouds at three depths */
+    float cl=(texture(uSkA,(vP.xz+sl*th*.2)*.031).b+texture(uSkB,(vP.xz+sl*th*.55)*.023+.4).b+texture(uSkA,(vP.xz+sl*th*.95)*.044+.7).b)/3.; cl=smoothstep(.30,.62,cl);
+    float fog=1.-exp(-uIce.x*(.35+2.6*cl)*path*1.5);
+    /* what lies under it, where the bent ray really meets the bed; blurred by the frost, its colours a little apart */
+    vec3 p2=vP+rv*min(dW/max(-rv.y,.2),14.); vec4 q2=uVP*vec4(geBend(p2),1.); vec2 u2=q2.w>.1?q2.xy/q2.w*.5+.5:suv, off=(u2-suv)*uIce.y-n.xz*.09*uIce.y/(1.+dist*.05); u2=suv+clamp(off,-.22,.22);
+    vec2 ed2=smoothstep(vec2(0.),vec2(.05),u2)*smoothstep(vec2(1.),vec2(.95),u2); u2=mix(suv,u2,ed2.x*ed2.y); vec4 sc=texture(uScene,u2); if(sc.a<dist){ u2=suv; sc=texture(uScene,suv); }
+    float rad=uIce.x*(.35+1.3*cl)*path*.045*min(1.,9./dist); vec3 bl=sc.rgb; float bw=1.; if(rad>.0012) for(int i=1;i<=9;i++){ float fi=float(i), an=fi*2.39996; vec2 o=vec2(cos(an),sin(an)*uRes.x/uRes.y)*sqrt(fi/9.)*rad; vec4 s=texture(uScene,u2+o); float k=step(dist*.92,s.a); bl+=s.rgb*k; bw+=k; } bl/=bw;
+    vec2 ds=off*.045; bl.r=mix(bl.r,texture(uScene,u2+ds).r,.6*(1.-fog)); bl.b=mix(bl.b,texture(uScene,u2-ds).b,.6*(1.-fog));
+    float thick=clamp(sc.a-dist,0.,30.); vec3 T=exp(-thick*vec3(.9,.28,.2)*(1.4-.9*uWSp.x));
     int ci; float shd=geShadow(vP,vec3(0.,1.,0.),ci), nl=max(dot(n,uSunL),0.); vec3 Li=uSunC*(.12+.5*nl)*shd+mix(uAmbG,uAmbS,.9), Lw=uSunC*nl*shd+mix(uAmbG,uAmbS,n.y*.5+.5);
-    float milk=clamp((1.-uWSp.x)*(.22+1.3*(A.b-.42))+.05+.24*c3+.24*c2+.35*bub,0.,1.);
-    vec3 deep=sc.rgb*T+vec3(.018,.085,.12)*Li*uExp*(1.-T.g), ice=vec3(.52,.74,.84)*Li*uExp*.62, col=mix(deep,ice,milk);
-    col=mix(col,vec3(.86,.95,1.)*Li*uExp*.95,clamp(c1*.55+c0*.85,0.,1.));
-    /* the rim: the ice breaks against the bank into white, upended pieces */
-    float rw=.12+.5*texture(uSkA,vP.xz*.045+.4).b, rim=(1.-smoothstep(rw*.35,rw,dW))*(1.-smoothstep(.70,.93,sh.r-.25*(a.b-.5))), rp=1.-smoothstep(0.,.22,a.r);
+    vec3 deep=bl*T+vec3(.018,.085,.12)*Li*uExp*(1.-T.g), ice=vec3(.52,.74,.84)*Li*uExp*.62, col=mix(deep,ice,clamp(.04+.2*c3+.22*c2+.35*bub,0.,1.));
+    col=mix(col,mix(vec3(.40,.66,.78),vec3(.74,.87,.93),cl)*Li*uExp*.70,fog);
+    col=mix(col,vec3(.86,.95,1.)*Li*uExp*.95,clamp(c1*.5+c0*.85,0.,1.));
+    /* the rim: the ice breaks against the bank into white, upended pieces; and the front of it, where water is still open, is slush */
+    float rw=.06+.24*texture(uSkA,vP.xz*.045+.4).b, rim=(1.-smoothstep(rw*.35,rw,dW))*(1.-smoothstep(.70,.93,sh.r-.25*(a.b-.5))), rp=1.-smoothstep(0.,.22,a.r); rim=max(rim,1.-smoothstep(0.,.10+.08*a.b,geWst(uWSt,vP.xz,t,sh.r)));
     vec3 wht=vec3(.84,.90,.95)*Lw*uExp*.8*(.72+.4*a.g); col=mix(col,wht*(1.-.45*rp),rim*.9);
     /* snow blown over it, lying in drifts; none where it is smashed */
     float sn=smoothstep(.70-.42*uWSp.y,.80-.42*uWSp.y,A.b*.6+B.b*.35+a.b*.14)*(1.-smoothstep(.1,.4,hit))*step(.01,uWSp.y); col=mix(col,vec3(.86,.89,.94)*Lw*uExp*.85*(.86+.28*a.b),sn*.95);
     col=mix(col,vec3(.90,.96,1.)*Li*uExp,clamp(fine*.8+rimH*.75,0.,1.)); col=mix(col,vec3(.012,.05,.07)*Li*uExp,gap*smoothstep(.35,.8,hit));
     float gls=(1.-sn)*(1.-rim*.8)*(1.-.7*rimH), F=(.03+.97*pow(1.-max(dot(n,-V),0.),5.))*gls; vec3 R=reflect(V,n); R.y=abs(R.y)+.02; R=normalize(R);
-    col=mix(col,textureLod(uSkyCube,R,1.+2.*A.b).rgb,F*.85); vec3 Hf=normalize(uSunL-V); float gg=pow(max(dot(n,Hf),0.),420.)*9.*gls*shd*max(uSunL.y*4.,0.)/(1.+4.*max(uSunL.y,0.)); vec3 gl=uSunC*uExp*gg; col+=gl+geSpot(vP,n)*uExp*mix(ice/max(Li*uExp,vec3(1e-3)),vec3(.8),sn)*.6;
-    if(und){ float c=clamp(milk+c0*.6+c1*.5,0.,1.); col=uSunC*uExp*max(uSunL.y,0.)*shd*mix(vec3(.10,.34,.42),vec3(.35,.62,.70),1.-c)*.55+uAmbS*uExp*.2; col=mix(col,uSunC*uExp*max(uSunL.y,0.)*.9,gap*smoothstep(.35,.8,hit)); }
+    col=mix(col,textureLod(uSkyCube,R,.6+3.*uIce.x*A.b).rgb,F*.85); vec3 Hf=normalize(uSunL-V); float gg=pow(max(dot(n,Hf),0.),420.)*9.*gls*shd*max(uSunL.y*4.,0.)/(1.+4.*max(uSunL.y,0.)); vec3 gl=uSunC*uExp*gg; col+=gl+geSpot(vP,n)*uExp*mix(vec3(.32,.46,.52),vec3(.8),sn)*.6;
+    if(und){ float c=clamp(fog+c0*.6+c1*.5,0.,1.); col=uSunC*uExp*max(uSunL.y,0.)*shd*mix(vec3(.10,.34,.42),vec3(.35,.62,.70),1.-c)*.55+uAmbS*uExp*.2; col=mix(col,uSunC*uExp*max(uSunL.y,0.)*.9,gap*smoothstep(.35,.8,hit)); }
     geEm(und?vec3(0.):gl*.35,1.);
     o0=vec4(mix(texture(uScene,suv).rgb,und?col:geFog(col,V,dist),smoothstep(0.,.06,dW)),min(dist,4.9e4)); }`;
 const GE_WLAVA_FS = () => GE_WST_HEAD() + `
@@ -50142,7 +50374,7 @@ const GE_WLAVA_FS = () => GE_WST_HEAD() + `
 class WaterStateSystem extends PESystem {
   static key = 'waterState';
   static needs = ['water', 'terrain'];
-  static uses = ['commands', 'waterNear', 'waterPush'];
+  static uses = ['commands', 'waterNear', 'waterPush', 'winter'];
   constructor() {
     super('water.state', { label: 'Water: frozen, or lava', file: 'water/pe_water_state.js', groups: ['Water'] });
     this.p = {};
@@ -50150,6 +50382,7 @@ class WaterStateSystem extends PESystem {
     this.m = 0;
     this.sea = 0;
     this.flowT = 0;
+    this.F = { inland: 0, coast: 0, reach: 1 };
   }
   init(R) {
     this.R = R;
@@ -50167,17 +50400,39 @@ class WaterStateSystem extends PESystem {
   mode(P) {
     return Math.max(0, GE_WSTATES.indexOf(P.waterState));
   }
+  /* how far lakes, rivers and falls are frozen, 0..1 */
+  inland() {
+    return this.m === 1 ? this.F.inland : 0;
+  }
+  /* how far the sea along the coast is */
+  coast() {
+    return this.m === 1 ? this.F.coast : 0;
+  }
+  /* is the open sea the water mesh's this frame (all of it frozen, or lava)? Then the ocean surface steps aside */
+  whole(P) {
+    const k = this.mode(P);
+    return k ? !!P.waterStateSea : this.F.reach > 500 && this.F.coast > 0;
+  }
   uniforms(P) {
-    this.m = this.mode(P);
-    this.sea = this.m && P.waterStateSea ? 1 : 0;
+    const k = this.mode(P), N = this.R.winter;
+    /* frozen by hand, or by winter (worldgen/pe_winter.js) */
+    this.F = k === 1 ? { inland: 1, coast: P.waterStateSea ? 1 : 0, reach: 1e3 } : k === 0 && N ? N.freeze(P) : { inland: 0, coast: 0, reach: 1 };
+    this.m = k || (this.F.inland > 0 ? 1 : 0);
+    this.sea = k && P.waterStateSea ? 1 : 0;
     if (this.m && !this.T)
       this.tiles();
     this.flowT += Math.min(this.R.core.lastDt || .016, .1);
-    /* uWSt: the state, the sea too, how much the surface may heave (ice lies flat; lava swells a little) | uWSp: ice clear, snow, lava glow, the lava's clock */
-    const U = { uWSt: [this.m, this.sea, this.m === 1 ? 0 : 1, this.m && this.sea ? (this.m === 1 ? 0 : .3) : 1], uWSp: [P.iceClear ?? .55, P.iceSnow ?? .2, P.lavaGlow ?? 1, this.flowT] };
+    /* uWSt: the state, the sea too (lava), how much the surface may heave from pushes, and from waves | uWSp: ice clear, snow, lava glow, the lava's clock */
+    const F = this.F, U = { uWSt: [this.m, this.sea, this.m === 1 ? 1 - F.inland : 1, this.m === 2 && this.sea ? .3 : 1], uWSp: [P.iceClear ?? .7, P.iceSnow ?? .12, P.lavaGlow ?? 1, this.flowT], uFrz: [F.inland, F.coast, F.reach, P.iceThick ?? .6], uIce: [P.iceFog ?? .3, P.iceBend ?? 1, 0, 0] };
     if (this.m)
       Object.assign(U, { uSkA: { tex: this.T[0] }, uSkB: { tex: this.T[1] } });
     return U;
+  }
+  /* the skin's two textures, for whoever draws rock or ice (volcano/lava_draw.js) */
+  skin() {
+    if (!this.T)
+      this.tiles();
+    return this.T;
   }
   tiles() {
     const n = 512, fb = gl.createFramebuffer(), af = gl.getExtension('EXT_texture_filter_anisotropic'), p = geProgram(GE_SKIN_TILE), was = gl.getParameter(gl.FRAMEBUFFER_BINDING), vp = gl.getParameter(gl.VIEWPORT), mk = () => {
@@ -50224,17 +50479,29 @@ class WaterStateSystem extends PESystem {
     }
     geUse(p, uni);
     bind(p);
+    gl.enable(gl.POLYGON_OFFSET_FILL);
+    gl.polygonOffset(-1, -4); /* over the open water where the two meet */
     gl.bindVertexArray(emptyVAO);
     grid();
     if (near)
       this.R.waterNear.draw(p, uni, bind);
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+  }
+  /* what the water is at a place: 0 water, 1 ice that bears, 2 lava. The same front as the shaders' geFrz, without its broken edge */
+  kindAt(x, z) {
+    if (!this.m)
+      return 0;
+    const T = this.R.terrain, h = T.heightAt(x, z), open = this.R.water.seaBase && h < 0 && !(this.R.water.stillWaterAt(x, z) > .05), F = this.F;
+    if (this.m === 2)
+      return !open || this.sea ? 2 : 0;
+    return (open ? F.reach > 500 ? F.coast > .95 : F.coast * 1.25 + h / F.reach > .5 : F.inland > .8) ? 1 : 0;
   }
   /* ice bears weight: the height to stand on at a place, or -1e9 */
   solidAt(x, z) {
-    if (this.m !== 1)
+    if (this.m !== 1 || this.kindAt(x, z) !== 1)
       return -1e9;
     const w = this.R.water.stillWaterAt(x, z), h = this.R.terrain.heightAt(x, z);
-    return w > h + .03 && (this.sea || w > .02 || !this.R.water.seaBase) ? w : -1e9;
+    return w > h + .03 ? w : -1e9;
   }
   /* something hard lands on the ice: the push map keeps the damage */
   struck(x, z, r, v, dt) {
@@ -50251,8 +50518,222 @@ class WaterStateSystem extends PESystem {
 }
 Predator.auto(WaterStateSystem, 'WaterState');
 Object.assign(GameEngine.schema.Water, { waterState: { v: GE_WSTATES[0], options: GE_WSTATES, label: 'Lakes and rivers are' }, waterStateSea: { v: false, label: 'The sea too (with the old sea surface)', when: P => P.waterState && P.waterState !== GE_WSTATES[0] },
-  iceClear: { v: .55, min: 0, max: 1, step: .05, label: 'Ice: how clear', when: P => P.waterState === GE_WSTATES[1] }, iceSnow: { v: .2, min: 0, max: 1, step: .05, label: 'Ice: snow on it', when: P => P.waterState === GE_WSTATES[1] },
+  iceClear: { v: .7, min: 0, max: 1, step: .05, label: 'Ice: how clear the water under it is' }, iceFog: { v: .3, min: 0, max: 1.5, step: .05, label: 'Ice: fog frozen into it (blurs what is under it)' },
+  iceBend: { v: 1, min: 0, max: 2, step: .05, label: 'Ice: how strongly it bends light' }, iceThick: { v: .6, min: .1, max: 2, step: .05, label: 'Ice: thickness (m)' }, iceSnow: { v: .12, min: 0, max: 1, step: .02, label: 'Ice: snow blown over it' },
   lavaGlow: { v: 1, min: .2, max: 3, step: .1, label: 'Lava: glow', when: P => P.waterState === GE_WSTATES[2] } });
+
+/* Predator Engine · volcano · the name of the volcano island, shared by its builder (volcano_world.js) and the eruption (pe_volcano.js). v198.  @after engine/water/pe_water_state.js */
+const VOLC_WORLD = 'Volcano: lava into the ocean';
+
+/* =====================================================================
+   @after engine/volcano/volcano_shared.js
+   Predator Engine · volcano · the volcano island (volcano/volcano_world.js). From the volcano-lavaflow-ocean demo (src/volcano/world.js). v198. A world for the engine's generator: a steep cone with a breached crater, a lava channel winding down the
+   seaward flank, a low cliff at the end of it, and a shallow shelf in front for the new land to grow on. The rest of the coast is beach and rock.
+   It joins the engine's list of worlds (GE_WORLDS); the engine's own erosion, climate, plants and coast finishing then run on it as on any other world.
+   How it hooks in: the generator calls composeT() twice, once when the heights are in and once when the materials are chosen. The first call here writes the
+   heights, the second paints the volcanic ground and clears the plants along the flow.
+   ===================================================================== */
+if (!GE_WORLDS.includes(VOLC_WORLD))
+  GE_WORLDS.push(VOLC_WORLD);
+/* metres. The simulated square (x0,z0,size) holds the whole island, so the crater can run over on every side, and lines up with the terrain grid (span / 256 = 2.5 m), so new land can be handed back cell for cell */
+const VOLC = { span: 640, depth: 34, cx: -30, cz: -90, coast: 185, rim: 26, bowl: 14, x0: -270, z0: -300, size: 480, half: 7.5, cut: 6, saddles: [-1.75, 2.35], path: null };
+/* the channel's centre line, t = 0 in the crater, 1 at the cliff */
+function volcPath(t) {
+  const z = VOLC.cz + 8 + t * (VOLC.coast - 3), k = Math.min(1, t * 5) * (1 - t * .35);
+  return [VOLC.cx + k * (17 * Math.sin(t * 7.4) + 6 * Math.sin(t * 15 + 1.3)), z];
+}
+function volcHeight(x, z, s, D) {
+  const u = x / 320, v = z / 320, dx = x - VOLC.cx, dz = z - VOLC.cz, rc = Math.hypot(dx, dz), an = Math.atan2(dx, dz); /* an = 0 toward the lava's coast */
+  const south = geSS(1.05, .45, Math.abs(an)), wob = 1 + (.42 - .3 * south) * (geFbm(u * 2.6 + 5, v * 2.6 + 3, s, 4) - .45), t = 1 - rc * wob / VOLC.coast;
+  const cliff = Math.max(south, geSS(.42, .52, geFbm(Math.cos(an) * 1.7 + 5, Math.sin(an) * 1.7 + 9, s + 7, 3)));
+  let e;
+  if (t > 0) {
+    const rg = 1 - Math.abs(2 * geFbm(u * 6 + 11, v * 6 + 7, s + 3, 4) - .9);
+    e = 100 * Math.pow(t, 1.5) + t * 13 * (rg - .5) + cliff * 8.5 * geSS(0, .035, t) + (1 - cliff) * 5 * geSS(0, .3, t);
+  }
+  else
+    e = -(cliff * 5.5 + (1 - cliff) * 1.5) * geSS(0, .035, -t) - (D - 6) * Math.pow(geSS(.02, .72, -t), 1.25);
+  if (rc < VOLC.rim * 1.35) {
+    const rim = 9 + 100 * Math.pow(1 - VOLC.rim / VOLC.coast, 1.5) - 2, fl = rim - VOLC.bowl, b = fl + VOLC.bowl * geSS(VOLC.rim * .5, VOLC.rim * .98, rc);
+    e = b + (e - b) * geSS(VOLC.rim * .98, VOLC.rim * 1.35, rc);
+  }
+  /* two saddles in the rim, west and north-east: a strong eruption runs over there first */
+  if (rc < VOLC.rim * 2)
+    for (const a of VOLC.saddles) {
+      const d = Math.atan2(Math.sin(an - a), Math.cos(an - a)) / .3;
+      e -= 4.8 * Math.exp(-d * d) * geSS(VOLC.rim * .7, VOLC.rim * .95, rc) * geSS(VOLC.rim * 2, VOLC.rim * 1.3, rc);
+    }
+  return e;
+}
+function volcBuild(G, P) {
+  const N = GE_N, S = P.span, D = P.oceanDepth, s = P.seed, E = new Float32Array(N * N), X = i => ((i + .5) / N - .5) * S;
+  for (let j = 0; j < N; j++)
+    for (let i = 0; i < N; i++)
+      E[j * N + i] = volcHeight(X(i), X(j), s, D);
+  const raw = Float32Array.from(E);
+  G.erodeStep(P, E, s, 9000, 2.5); /* may stop here: on a rebuild the engine runs the erosion on a worker and comes back */
+  /* the rain cuts gullies, but must not fill the crater or wear the sea cliff away: those are kept as drawn */
+  for (let j = 0; j < N; j++)
+    for (let i = 0; i < N; i++) {
+      const c = j * N + i, rc = Math.hypot(X(i) - VOLC.cx, X(j) - VOLC.cz), k = Math.max(geSS(VOLC.rim * 2.2, VOLC.rim * 1.3, rc), geSS(16, 9, raw[c]), .35);
+      E[c] += (raw[c] - E[c]) * k;
+    }
+  const at = (x, z) => {
+    const a = clamp((x / S + .5) * N - .5, 0, N - 2), b = clamp((z / S + .5) * N - .5, 0, N - 2), i = a | 0, j = b | 0, f = a - i, g = b - j, c = j * N + i;
+    return (E[c] * (1 - f) + E[c + 1] * f) * (1 - g) + (E[c + N] * (1 - f) + E[c + N + 1] * f) * g;
+  };
+  /* the channel's bed: never uphill, cut a little into the flank; the lip of the crater stands above its floor, so the lake fills before it runs over */
+  const M = 200, pt = [], bed = [];
+  let lo = 1e9;
+  for (let k = 0; k <= M; k++) {
+    const q = volcPath(k / M);
+    pt.push(q);
+    if (k > M * .1)
+      lo = Math.min(lo, at(q[0], q[1]) - VOLC.cut); /* the rim itself is cut through */
+    bed.push(lo);
+  }
+  /* through the crater's rim: a notch down to the lip, then with the flank */
+  const lip = VOLC.lip = at(VOLC.cx, VOLC.cz) + 2.6;
+  let run = lip;
+  for (let k = 0; k <= M; k++)
+    bed[k] = run = Math.min(run - .02, k / M < .1 ? lip - k * .13 : bed[k]);
+  const RD = G.RD || new Float32Array(N * N).fill(99), RC = G.RC = new Float32Array(N * N), dist = VOLC.dist = new Float32Array(N * N).fill(999);
+  for (let j = 0; j < N; j++)
+    for (let i = 0; i < N; i++) {
+      const x = X(i), z = X(j), c = j * N + i, rc = Math.hypot(x - VOLC.cx, z - VOLC.cz);
+      let b = 1e9, bk = 0;
+      if (Math.abs(x - VOLC.cx) < 70 && z > VOLC.cz - 10)
+        for (let k = 0; k <= M; k++) {
+          const d = (x - pt[k][0]) * (x - pt[k][0]) + (z - pt[k][1]) * (z - pt[k][1]);
+          if (d < b) {
+            b = d;
+            bk = k;
+          }
+        }
+      const d = Math.sqrt(b);
+      dist[c] = d;
+      if (E[c] > -12)
+        RC[c] = 1; /* no beach smoothing on the rock coast in front of the flow */
+      if (d < 30 && rc > VOLC.rim * .55 && bk < M) {
+        const dn = d / VOLC.half, tg = bed[bk] + 3.4 * Math.min(dn * dn, 1.6) + 3 * Math.max(dn - 1.25, 0), k = geSS(1.5, 2.6, dn);
+        E[c] = Math.min(E[c], tg) * (1 - k) + E[c] * k; /* only ever cut, never built up */
+        RD[c] = Math.min(RD[c], dn);
+      }
+      const south = z > VOLC.cz + 60 && Math.abs(x - VOLC.cx) < 150;
+      if (!south && !(RC[c] && d < 60))
+        RC[c] = 0;
+    }
+  G.RD = RD;
+  VOLC.path = { pt, bed };
+  for (let c = 0; c < N * N; c++)
+    G.H[c] = Math.max(0, E[c] + D);
+}
+function volcPaint(G, P) {
+  const N = GE_N, S = P.span, s = P.seed, D = P.oceanDepth, X = i => ((i + .5) / N - .5) * S, V = GE_MATS.indexOf('Volcanic'), SC = GE_MATS.indexOf('Scree / gravel');
+  for (let j = 0; j < N; j++)
+    for (let i = 0; i < N; i++) {
+      const c = j * N + i, x = X(i), z = X(j), e = G.H[c] - D, rc = Math.hypot(x - VOLC.cx, z - VOLC.cz), n = geFbm(x * .035 + 3, z * .035 + 9, s + 81, 3) - .44, d = VOLC.dist ? VOLC.dist[c] : 999;
+      const hot = d < 26 + 34 * n || rc < 78 + 60 * n, shore = z > VOLC.cz + 90 && Math.abs(x - VOLC.cx) < 95 + 60 * n && e < 9;
+      if (!hot && !shore && e < 58 + 40 * n)
+        continue;
+      G.ID[c] = rc > 40 && d > 14 && n > .13 ? SC : V;
+      if (G.BIO)
+        G.BIO[c] = 0;
+      for (let k = 0; k < 4; k++)
+        G.PL[c * 4 + k] = 0;
+      G.PL2[c * 4] = 0;
+      G.PL2[c * 4 + 1] = 0;
+    }
+}
+{
+  const gen = Predator.hook('generate'), comp = Predator.hook('composeT');
+  Predator.hook('generate', function (P) {
+    this._volc = P.world === VOLC_WORLD ? 1 : 0;
+    return gen.call(this, P);
+  });
+  Predator.hook('composeT', function (P) {
+    if (this._volc === 1) {
+      this._volc = 2;
+      volcBuild(this, P);
+    }
+    else if (this._volc === 2) {
+      this._volc = 3;
+      volcPaint(this, P);
+    }
+    return comp.call(this, P);
+  });
+}
+GE_PRESETS['Volcano island: lava into the ocean'] = { world: VOLC_WORLD, seed: 7, span: 640, oceanDepth: 34, hour: 19.1, camMode: GE_CAM[0], tx: -30, tz: 84, ty: 3, camDist: 118, pitch: 9, orbit: .42, autoOrbit: 0, seaModel: GE_SEAS[1], seaForce: 3, fog: .12, windSpeed: 7, wind: -160, waveH: .45, autoExpKey: .22,
+  orbFx: 'Off (plain material)', onEffect: false, floaters: false, lavaSet: 'Moon and planet surface', erosion: .2, lapse: .08, rockSet: 'Granite rock face', rockMix: 'Boulders', plantMix: true, treeSpread: .8, props: false, falls: false };
+
+/* =====================================================================
+   Predator Engine · volcano · the lava's surface (volcano/lava_draw.js): class LavaDraw. From the volcano-lavaflow-ocean demo. v198.  @after engine/water/pe_water_state.js
+   A grid over the simulated square, raised by the simulation's display textures (no vertex buffers: rows of strips from gl_VertexID). It shows molten rock and the
+   rock it has turned into with one shader: temperature decides. The skin is a pattern of plates and ropes made once into two small tiling textures; it is carried
+   along by the flow (two samples that take turns, so it never stretches), glows by its temperature, and glows brighter in the cracks between the plates.
+   Lit, shadowed and fogged by the engine's shared code; its light goes to the engine's emissive layer, so the one bloom chain picks it up.
+   Drawn twice when the sea shows a planar reflection: once in the scene, once mirrored.
+   ===================================================================== */
+const LAVA_VS = () => `#version 300 es
+  precision highp float; precision highp int; precision highp sampler2D; uniform mat4 uVP; uniform sampler2D uBed,uD0; uniform vec4 uGrid; uniform float uCells; uniform vec3 uEye; ${GE_BEND} out vec3 vP;
+  /* uGrid: x0, z0, size, rows */
+  float bed(vec2 q){ int n=int(uCells)-1; q=clamp(q*uCells-.5,vec2(0.),vec2(float(n))); ivec2 i=ivec2(q), a=min(i+1,ivec2(n)); vec2 f=q-vec2(i);
+    return mix(mix(texelFetch(uBed,i,0).x,texelFetch(uBed,ivec2(a.x,i.y),0).x,f.x),mix(texelFetch(uBed,ivec2(i.x,a.y),0).x,texelFetch(uBed,a,0).x,f.x),f.y); }
+  void main(){ vec2 q=vec2(float(gl_VertexID>>1),float(gl_InstanceID+(gl_VertexID&1)))/uGrid.w; float o=textureLod(uD0,q,0.).x, e=1.6/uGrid.w;
+    float m=max(max(textureLod(uD0,q+vec2(e,0.),0.).x,textureLod(uD0,q-vec2(e,0.),0.).x),max(textureLod(uD0,q+vec2(0.,e),0.).x,textureLod(uD0,q-vec2(0.,e),0.).x));
+    vP=vec3(uGrid.x+q.x*uGrid.z,bed(q)+o+.05-.5*(1.-smoothstep(0.,.1,o)),uGrid.y+q.y*uGrid.z);
+    /* far off the terrain mesh is coarse and can cover a thin flow: bring the lava nearer along the line of sight, which changes its depth and not its place on screen */
+    float ds=distance(vP,uEye); vec3 pv=vP+(uEye-vP)/max(ds,1.)*min(max(ds-40.,0.)*.02,7.);
+    gl_Position=max(m,o)<.004?vec4(0.,0.,-2.,1.):uVP*vec4(geBend(pv),1.); }`;
+const LAVA_FS = () => GE_HEAD + `in vec3 vP; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_EMIT_GLSL} ${GE_LAVA_COL}
+  uniform sampler2D uD0,uD1,uT0,uT1; uniform vec4 uGrid; uniform float uGlow,uFlowT,uClipY; uniform int uClip;
+  void main(){
+    if(uClip==1&&vP.y<uClipY) discard;
+    vec2 q=(vP.xz-uGrid.xy)/uGrid.z; vec4 a=texture(uD0,q), b=texture(uD1,q); float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist;
+    float br=texture(uT0,vP.xz*.21).b; if(a.x<.03+.10*br) discard;
+    /* the skin, carried by the flow */
+    vec2 vel=b.zw; float sp=length(vel); vel*=min(1.,5./max(sp,1e-3)); const float TP=2.6;
+    float f0=fract(uFlowT/TP), f1=fract(uFlowT/TP+.5), w=abs(f0*2.-1.); float mv=smoothstep(.02,.25,sp); vec2 s0=vel*(f0-.5)*TP*mv, s1=vel*(f1-.5)*TP*mv;
+    vec2 u0=(vP.xz-s0)*.085, u1=(vP.xz-s1)*.085+vec2(.37,.61)*mv; w*=mv;   /* standing lava keeps one pattern */
+    vec4 p=mix(texture(uT0,u0),texture(uT0,u1),w), g=mix(texture(uT1,u0),texture(uT1,u1),w);
+    vec2 v0=(vP.xz-s0)*.021+.13, v1=(vP.xz-s1)*.021+vec2(.71,.23)*mv; vec4 P=mix(texture(uT0,v0),texture(uT0,v1),w); vec2 G=mix(texture(uT1,v0).xy,texture(uT1,v1).xy,w)-.5;
+    float skin=a.y, core=a.z, age=a.w, near=1.-smoothstep(60.,260.,dist);
+    /* temperature at this pixel: the skin's, uneven; and what shows through the cracks */
+    float un=(p.b-.5)*.34+(P.b-.5)*.42, K=skin+un*smoothstep(.05,.5,skin)*(1.25-skin);
+    float open=clamp((core-.45)*2.2,0.,1.)*(1.-.75*age), c1=1.-smoothstep(.02,.10+.26*open,P.r), c2=(1.-smoothstep(.0,.08+.22*open,p.r))*(.45+.55*near);
+    float crack=max(c1,c2*.85)*open; K=max(K,core*crack*.97);
+    K-=.10*smoothstep(.3,.9,p.g)*(1.-smoothstep(.75,.95,skin));
+    vec3 em=lavaCol(K)*uGlow;
+    /* rock: glassy black when new, greyer with age */
+    float rock=1.-smoothstep(.5,.85,K); vec3 n=normalize(vec3(-b.x,1.,-b.y)); vec2 bump=((g.xy-.5)*2.4*near+G*3.6)*(.35+.65*rock); n=normalize(n+vec3(-bump.x,0.,-bump.y));
+    float ao=mix(1.,.45+.55*smoothstep(.05,.7,p.g),.8)*mix(1.,.6+.4*smoothstep(0.,.5,P.g),.7), wet=smoothstep(1.4,.1,vP.y)*(1.-smoothstep(.15,.4,skin));
+    vec3 alb=mix(vec3(.030,.027,.027),vec3(.085,.078,.074),age*(.4+.6*g.b))*(.65+.7*p.b); alb=mix(alb,vec3(.05,.022,.012),smoothstep(.2,.45,skin)*.6)*(1.-.5*wet);
+    int ci; float sh=geShadow(vP,n,ci), nl=max(dot(n,uSunL),0.), nv=max(dot(n,-V),0.); vec3 Hf=normalize(uSunL-V), amb=mix(uAmbG,uAmbS,n.y*.5+.5);
+    float gl=mix(18.,90.,max(wet,(1.-age)*.35)), fr=pow(1.-nv,5.);
+    vec3 c=alb*(uSunC*nl*sh+amb*ao+geSpot(vP,n))+uSunC*sh*nl*pow(max(dot(n,Hf),0.),gl)*(gl+8.)*.0055*mix(.5,2.2,wet)*rock+amb*(.04+.5*fr)*(.35+.65*wet+.25*(1.-age))*ao*rock;
+    geGB(n,alb); vec3 L=(c+em)*uExp; o0=vec4(geFog(L,V,dist),min(dist,4.9e4));
+    geEm(max(geFog(em*uExp,V,dist)-geFog(vec3(0.),V,dist),0.),1.); }`;
+class LavaDraw {
+  /* skin: the two tiling textures the water's own lava made (water/pe_water_state.js skin()) */
+  constructor(skin) {
+    this.prog = geProgram(LAVA_FS(), LAVA_VS());
+    this.T = skin;
+  }
+  draw(S, U, o) {
+    const n = o.rows;
+    geUse(this.prog, { uClip: { i: 0 }, uClipY: 0, ...U, uBed: { tex: S.bed }, uD0: { tex: S.D.T[0] }, uD1: { tex: S.D.T[1] }, uT0: { tex: this.T[0] }, uT1: { tex: this.T[1] }, uGrid: [S.x0, S.z0, S.size, n], uCells: S.n, uGlow: o.glow, uFlowT: S.time });
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.CULL_FACE);
+    gl.enable(gl.POLYGON_OFFSET_FILL);
+    gl.polygonOffset(-1.5, -6); /* the terrain's own mesh is coarser: keep the lava in front where they nearly touch */
+    gl.bindVertexArray(emptyVAO);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 2 * (n + 1), n);
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+    gl.bindVertexArray(quadVAO);
+  }
+}
 
 /* =====================================================================
    Predator Engine · renderer · constants, shader text and helpers of pe_velocity.js that other systems use (renderer/pe_velocity_shared.js). v192.
@@ -55792,6 +56273,1035 @@ class TemplateSystem extends PESystem {
 }
 
 /* =====================================================================
+   Predator Engine · volcano · volumetric glow (volcano/lava_air.js): class LavaAir. From the volcano-lavaflow-ocean demo. v198. The air over the lava lights up, and the heat makes it waver.
+   After VolumetricLavaGlow in FX Lab's Magma (Codevember 2026 #23, Jaume Sanchez Elias, MIT). What is kept: the glow held back over the lava itself, the march through the air near hot rock, the
+   squared heat (big pours stand out from thin cracks), the deep red to orange colours, the rising mist, and the shimmer driven by the hot air along the ray.
+   What differs: Magma asks a 3D volume round one rock. Here the lava is a height field, so two small maps do that job, made from the simulation each frame:
+   near  160 x 160, heat and lava height spread about 4 m: the bright air close over the flow
+   wide   80 x 80, spread about 14 m: the dim red dome further out
+   A view ray is marched through the box the hot lava takes up, at a third of the resolution, denser toward the ground, then smoothed by distance and added.
+   Magma's own wide screen blur is left out: the engine's bloom already does that for everything that glows.
+   Settings (group Lava flow): lavaAir strength (0 = off, costs nothing), lavaAirH reach, lavaShimmer.
+   ===================================================================== */
+const LAIR_HEAT = `#version 300 es
+precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uD0,uBed; uniform float uCells;
+void main(){ vec4 s=vec4(0.); for(int j=-1;j<=1;j+=2) for(int i=-1;i<=1;i+=2){ vec2 q=vUv+vec2(i,j)*.5/uCells; vec4 a=texture(uD0,q);
+    float y=texelFetch(uBed,ivec2(q*uCells),0).x+a.x, k=max(a.y,a.z*.72*(1.-a.w)), h=smoothstep(.22,.85,k)*smoothstep(.03,.2,a.x)*step(-.3,y); s+=vec4(h,h*y,0.,0.); }
+  o=s*.25; }`;
+const LAIR_BLUR = `#version 300 es
+precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uT; uniform vec2 uDir;
+void main(){ vec4 s=texture(uT,vUv)*.2; float w=.2; for(int i=1;i<=5;i++){ float f=float(i), g=.2*exp(-f*f*.11); s+=(texture(uT,vUv+uDir*f)+texture(uT,vUv-uDir*f))*g; w+=2.*g; } o=s/w; }`;
+const LAIR_FS = () => GE_HEAD + `in vec2 vUv; layout(location=0) out vec4 o; ${GE_COMMON}
+  uniform vec3 uRo,uF,uR,uU,uB0,uB1; uniform sampler2D uScene,uN,uW,uT1; uniform vec4 uGrid; uniform vec3 uAir; uniform float uSteps,uJit;
+  vec3 rayDir(vec2 uv){ vec2 q=(uv*2.-1.)*vec2(uAspect,1.); return normalize(uF*uZoom+q.x*uR+q.y*uU); }
+  void main(){ vec3 rd=rayDir(vUv); float D=texelFetch(uScene,ivec2(vUv*vec2(textureSize(uScene,0))),0).a; o=vec4(0.,0.,0.,0.);
+    vec3 iv=1./(rd+vec3(1e-6)), a=(uB0-uEye)*iv, b=(uB1-uEye)*iv, mn=min(a,b), mx=max(a,b); float t0=max(max(mn.x,mn.y),max(mn.z,0.)), t1=min(min(mx.x,mx.y),min(mx.z,D));
+    if(t1<=t0) return;
+    float j=fract(52.9829189*fract(dot(gl_FragCoord.xy+uJit,vec2(.06711056,.00583715)))), L=t1-t0, pu=0.; vec3 acc=vec3(0.); float hot=0.;
+    for(int i=0;i<40;i++){ if(float(i)>=uSteps) break; float u=(float(i)+j)/uSteps, k=1.-u; float t=t1-L*k*k, dt=2.*k*L/uSteps; vec3 p=uEye+rd*t;   /* denser toward the ground */
+      vec2 q=(p.xz-uGrid.xy)/uGrid.z, e=min(q,1.-q); vec2 n=texture(uN,q).xy, w=texture(uW,q).xy; float in1=smoothstep(0.,.04,min(e.x,e.y));
+      float hw=max(p.y-w.y/max(w.x,1e-4),0.), hn=max(p.y-n.y/max(n.x,1e-4),0.);
+      float near=n.x*n.x*exp(-hn/(uAir.y*.32))*2.2, far=w.x*exp(-hw/uAir.y)*.6, d=(near+far)*in1; hot+=far*dt; if(d<.002) continue;
+      float m=texture(uT1,vec2(p.x+p.z*.6,p.y*.8-uTime*1.7)*.021).b*.6+texture(uT1,vec2(p.z-p.x*.5,p.y*.7-uTime*2.6)*.047+.4).a*.4; m=.35+1.3*smoothstep(.25,.8,m);
+      vec3 c=mix(vec3(.45,.03,.004),vec3(1.1,.26,.02),smoothstep(0.,.6,d)); acc+=c*(d*m*dt*exp(-t*.0012)); }
+    /* over the lava's own face the glow is held back (as Magma does over its rock), so the dark crust and cracks stay readable; soft, since the map is */
+    if(D<5e4){ vec2 q=((uEye+rd*D).xz-uGrid.xy)/uGrid.z; if(all(greaterThan(q,vec2(0.)))&&all(lessThan(q,vec2(1.)))) acc*=mix(1.,.08,smoothstep(.12,.6,texture(uN,q).x)); }
+    acc*=uAir.x*.13; acc/=1.+dot(acc,vec3(.3,.5,.2))*.5;   /* looking along the flow it glows, it does not burn out */
+    o=vec4(acc*uExp,hot); }`;
+const LAIR_SMOOTH = `#version 300 es
+precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uL,uScene; uniform vec2 uPx;
+void main(){ ivec2 z=textureSize(uScene,0); float dc=max(texelFetch(uScene,ivec2(vUv*vec2(z)),0).a,.1), w=0.; vec4 s=vec4(0.);
+  for(int y=-2;y<=2;y++) for(int x=-2;x<=2;x++){ vec2 q=vUv+vec2(x,y)*uPx; float d=texelFetch(uScene,ivec2(clamp(q,0.,.999)*vec2(z)),0).a, k=1./(.06+abs(d-dc)/dc)*exp(-float(x*x+y*y)*.18); s+=texture(uL,q)*k; w+=k; } o=s/w; }`;
+const LAIR_OUT = `#version 300 es
+precision highp float; in vec2 vUv; layout(location=0) out vec4 o; uniform sampler2D uSrc,uL,uT1; uniform float uTime,uShim,uAspect;
+void main(){ vec4 g=texture(uL,vUv); vec2 n=vec2(vUv.x*uAspect,vUv.y);
+  vec2 a=texture(uT1,n*vec2(1.9,.8)-vec2(0.,uTime*.11)).ba-.5, b=texture(uT1,n*vec2(4.6,1.8)+vec2(.37,-uTime*.25)).ab-.5;
+  vec2 q=clamp(vUv+(a+b*.6)*vec2(1.,.5)*uShim*.0065*smoothstep(.6,9.,g.a),.001,.999); float keep=texture(uSrc,vUv).a; vec4 s=texture(uSrc,q);
+  if(s.a<keep*.6) s=texture(uSrc,vUv);   /* never drag something near over what is behind it */
+  o=vec4(s.rgb+texture(uL,q).rgb,keep); }`;
+class LavaAir {
+  constructor(steps) {
+    this.steps = steps;
+    [this.pH, this.pB, this.pM, this.pS, this.pO] = [LAIR_HEAT, LAIR_BLUR, LAIR_FS(), LAIR_SMOOTH, LAIR_OUT].map(f => geProgram(f));
+    this.N = [fbo(160, 160), fbo(160, 160)];
+    this.W = [fbo(80, 80), fbo(80, 80)];
+    this.n = 0;
+  }
+  pass(p, u, t) {
+    geUse(p, u);
+    target(t);
+    gl.bindVertexArray(quadVAO);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  size(w, h) {
+    const a = Math.max(8, Math.round(w / 3)), b = Math.max(8, Math.round(h / 3));
+    if (this.w === w && this.h === h)
+      return;
+    for (const f of [this.L, this.L2, this.C])
+      if (f)
+        f.dispose();
+    this.L = fbo(a, b);
+    this.L2 = fbo(a, b);
+    this.C = fbo(w, h);
+    Object.assign(this, { w, h, a, b });
+  }
+  /* S: the lava simulation, hot: where it glows (the probe's list), tex: the skin's noise texture */
+  draw(X, U, S, hot, tex, P) {
+    const k = P.lavaAir ?? 1, sh = P.lavaShimmer ?? 1, F = X.buf.fin, reach = P.lavaAirH ?? 14;
+    if (k <= 0 || !hot || !hot.length)
+      return;
+    const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9], pad = 14 + reach;
+    for (const h of hot)
+      [h.x, h.y, h.z].forEach((v, i) => {
+        lo[i] = Math.min(lo[i], v - pad);
+        hi[i] = Math.max(hi[i], v + pad + (i === 1 ? reach * 1.5 : 0));
+      });
+    lo[1] = Math.max(lo[1], -.5);
+    this.size(X.w, X.h);
+    S.begin();
+    const D = { tex: S.D.T[0] }, blur = (T, r) => {
+      this.pass(this.pB, { uT: { tex: T[0].tex }, uDir: [r / S.size, 0] }, T[1]);
+      this.pass(this.pB, { uT: { tex: T[1].tex }, uDir: [0, r / S.size] }, T[0]);
+    };
+    this.pass(this.pH, { uD0: D, uBed: { tex: S.bed }, uCells: S.n }, this.N[0]);
+    blur(this.N, 1.6);
+    this.pass(this.pB, { uT: { tex: this.N[0].tex }, uDir: [4 / S.size, 0] }, this.W[0]);
+    blur(this.W, 5);
+    this.n++;
+    const src = { tex: F.T ? F.T[0].tex : F.tex };
+    this.pass(this.pM, { ...U, ...FXR.camU(X.eye, X.cam, X.zoom, X.aspect), uScene: src, uN: { tex: this.N[0].tex }, uW: { tex: this.W[0].tex }, uT1: { tex }, uGrid: [S.x0, S.z0, S.size, 0], uB0: lo, uB1: hi, uAir: [k * (P.lavaGlow ?? 1), reach, 0], uSteps: this.steps, uJit: this.n % 8 * 5.588 }, this.L);
+    this.pass(this.pS, { uL: { tex: this.L.tex }, uScene: src, uPx: [1 / this.a, 1 / this.b] }, this.L2);
+    this.pass(this.pO, { uSrc: src, uL: { tex: this.L2.tex }, uT1: { tex }, uTime: U.uTime ?? S.time, uShim: sh, uAspect: X.aspect }, this.C);
+    /* back into the finished frame */
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.C.fb);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, F.fb);
+    gl.blitFramebuffer(0, 0, X.w, X.h, 0, 0, X.w, X.h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+}
+if (typeof CREDITS !== 'undefined')
+  CREDITS[0][1].push(['Volumetric lava glow, after Magma (Codevember 2026 #23) by Jaume Sanchez Elias', 'MIT \u00a9 2026 Jaume Sanchez', 'https://github.com/spite/codevember-2026/tree/main/23', 'The glow in the air over the lava.']);
+
+/* =====================================================================
+   Predator Engine · volcano · the lava (volcano/lava_sim.js): class LavaSim. From the user's volcano-lavaflow-ocean demo (src/volcano/lava_sim.js). v198.
+   Changed here: any square of any island (cells: how many terrain cells it covers), and lakes and rivers quench it too (the bed's second channel holds the water's level).
+   A height-field flow of molten rock on the GPU, over a square of the island.
+   Each cell holds: molten thickness (m), core temperature, solid rock laid down (m), age of the skin; and: velocity, skin temperature, steam.
+   Temperature runs 0..1: 1 = fresh from the vent (about 1150 C), .62 = it stops flowing, 0 = cold.
+   A step is two passes:
+   flux     how much runs to each of the four neighbours, with momentum. Lava is a Bingham fluid: it moves only where thickness x slope beats its yield
+        strength, then as thickness squared x slope / viscosity. Both rise steeply as it cools, so edges stall first and build levees, and the middle keeps its channel.
+   update   sums what came and went (thickness and heat are carried together, so none is lost), then cools it: the skin fast, the core slowly and the slower the
+        thicker; under water both are quenched and give off steam. Below the freezing point molten turns to solid and the ground is that much higher:
+        the flow blocks itself, spills over and finds new ways, and in the sea it builds new land.
+   Extra passes: display (smoothed copies the surface is drawn from), probe (32 x 32 sums read back without stalling: where it steams and glows),
+   land (the new rock on the terrain grid, read back for the engine's own ground).
+   The rock itself crumbles where it gets too steep, so it builds a cone and a delta, not towers.
+   Cost: 384 x 384 cells (256 x 256 on low tiers), two steps a frame.
+   ===================================================================== */
+const LAVA_HEAD = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D;
+uniform sampler2D uB,uS,uV,uF; uniform float uDt,uDx;
+vec4 T4(sampler2D t,ivec2 p){ return texelFetch(t,p,0); }`;
+/* flow through the four sides of a cell, with momentum: each side keeps last step's flow, the slope of the surface speeds it up, thickness and heat decide the
+   drag. The drag is solved implicitly, so deep fast lava stays stable and settles at the same speed as slow viscous flow (thickness squared x slope / viscosity) */
+const LAVA_FLUX = LAVA_HEAD + `
+layout(location=0) out vec4 o0; uniform float uRun;
+void main(){
+  ivec2 p=ivec2(gl_FragCoord.xy), n=textureSize(uS,0); vec4 s=T4(uS,p), was=T4(uF,p); float h=s.x;
+  if(h<1e-4){ o0=vec4(0.); return; }
+  float z=T4(uB,p).x+s.z+h, T=s.y;
+  float mu=exp(-5.5*max(1.-T,0.))*uRun, ty=mix(.75,.006,smoothstep(.6,.9,T));
+  float drag=9.8/(8.*max(mu,1e-4)*h*h)+.8, push=9.8*uDt*uDt/uDx, cap=min(14.*uDt/uDx,.3)*h;
+  vec4 f; const ivec2 D[4]=ivec2[4](ivec2(1,0),ivec2(-1,0),ivec2(0,1),ivec2(0,-1));
+  for(int i=0;i<4;i++){ ivec2 q=p+D[i]; f[i]=0.; if(any(lessThan(q,ivec2(0)))||any(greaterThanEqual(q,n))) continue;
+    vec4 a=T4(uS,q); float hs=h*(z-(T4(uB,q).x+a.z+a.x))/uDx; hs=hs>0.?max(hs-ty,0.):hs;
+    f[i]=clamp((was[i]+push*hs)/(1.+drag*uDt),0.,cap); }
+  float sum=f.x+f.y+f.z+f.w; if(sum>.9*h) f*=.9*h/sum; o0=f;
+}`;
+const LAVA_UPD = LAVA_HEAD + `
+layout(location=0) out vec4 o0; layout(location=1) out vec4 o1;
+uniform vec4 uVent; uniform vec2 uOrg; uniform float uRate,uCool,uTime,uTide,uFill,uLake;
+void main(){
+  ivec2 p=ivec2(gl_FragCoord.xy); vec4 s=T4(uS,p), v=T4(uV,p), f=T4(uF,p);
+  ivec2 X=ivec2(1,0), Z=ivec2(0,1), n=textureSize(uS,0)-1;
+  ivec2 a=max(p-X,ivec2(0)), b=min(p+X,n), c=max(p-Z,ivec2(0)), d=min(p+Z,n);
+  vec4 in4=vec4(p.x>0?T4(uF,a).x:0.,p.x<n.x?T4(uF,b).y:0.,p.y>0?T4(uF,c).z:0.,p.y<n.y?T4(uF,d).w:0.);
+  vec4 sa=T4(uS,a), sb=T4(uS,b), sc=T4(uS,c), sd=T4(uS,d);
+  float keep=max(s.x-(f.x+f.y+f.z+f.w),0.), inn=in4.x+in4.y+in4.z+in4.w, h=keep+inn, T=s.y, K=v.z, age=s.w, y0=T4(uB,p).x;
+  if(inn>1e-6){ float base=keep;
+    T=(T*base+dot(in4,vec4(sa.y,sb.y,sc.y,sd.y)))/max(base+inn,1e-5);
+    K=(K*base+dot(in4,vec4(T4(uV,a).z,T4(uV,b).z,T4(uV,c).z,T4(uV,d).z)))/max(base+inn,1e-5);
+    age*=max(1.-inn/max(h,.02)*2.,0.); }
+  vec2 vel=vec2(f.x-f.y+in4.x-in4.y,f.z-f.w+in4.z-in4.w)*.5/uDt*uDx/max(h,.2); vel=mix(v.xy,vel,.12); if(h<.02) vel*=.9;
+  /* the vent */
+  vec2 w=uOrg+(vec2(p)+.5)*uDx; float dv=distance(w,uVent.xy);
+  if(uFill>0.&&dv<uVent.w){ float want=max(uFill-(y0+s.z),0.); if(want>h){ h=want; T=1.; K=.9; } }
+  if(dv<uVent.z){ /* the vent pushes against the lava on top of it: it holds back when that stands well above the lava round it */
+    int r=int(18./uDx); float lv=0.; for(int i=0;i<4;i++){ ivec2 q=clamp(p+(i<2?X:Z)*(i%2==0?r:-r),ivec2(0),n); vec4 e=T4(uS,q); lv+=.25*(T4(uB,q).x+e.x+e.z); }
+    h+=uRate*uDt*(1.-smoothstep(3.,7.,y0+s.z+h-max(lv,uLake))); T=mix(T,1.,.2); K=mix(K,1.,.05); age=0.; }
+  float sp=length(vel), top=y0+s.z+h, cool=uCool*uDt;
+  /* skin: loses heat fast, is torn open and renewed from below where it moves */
+  if(h>.005){ K-=cool*(.085*K*K*K*K+.06*K); K+=(T-K)*uDt*(.011+.065*min(sp,4.5)); T-=cool*.0042*(.25+.75*K)/max(h,.22); }
+  else { K-=cool*.05*K; T=min(T,K+.25); T-=cool*.03*T; }
+  /* the sea: a wave line that comes and goes */
+  float wl=T4(uB,p).y, open=step(abs(wl),.01), sea=wl+(uTide+.28*sin(uTime*1.1+w.x*.09+w.y*.05)+.16*sin(uTime*1.9-w.x*.17))*open;
+  float under=smoothstep(.35,-.35,top-sea);
+  float low=min(min(T4(uB,a).x+sa.z+sa.x,T4(uB,b).x+sb.z+sb.x),min(T4(uB,c).x+sc.z+sc.x,T4(uB,d).x+sd.z+sd.x));
+  float edge=(1.-under)*smoothstep(.15,-.3,low-sea)*smoothstep(2.2,.2,top-sea), hot=K*smoothstep(.12,.4,K);
+  float st=(under*1.+edge*.8)*hot*(.35+min(h,1.2)); K=mix(K,min(K,.04),1.-exp(-uDt*(2.6*under+.55*edge)));
+  T-=uDt*(under*.075+edge*.012)/max(h,.3);
+  T=clamp(T,0.,1.); K=clamp(K,0.,T+.02);
+  /* a deep hot pool keeps its edge hot and melts back the rock there. Without this the thin edge chills and freezes as fast as the pool rises, and the pool
+     dams itself in instead of running over */
+  vec4 pool=smoothstep(vec4(.7),vec4(2.4),vec4(sa.x,sb.x,sc.x,sd.x))*vec4(sa.y,sb.y,sc.y,sd.y); float warm=max(max(pool.x,pool.y),max(pool.z,pool.w))*(1.-under);
+  if(h>.0&&warm>T) T+=(warm-T)*min(uDt*2.5,1.);
+  float melt=smoothstep(.8,.95,warm)*.12*uDt;
+  /* freezing; a hot fast channel wears its bed a little, so it does not choke */
+  float so=max(s.z-melt,0.), r=smoothstep(.72,.56,T)*(.35+1.6*under)+(h<.05&&T<.7?.2:0.), ds=min(h,r*uDt); h-=ds; so+=ds;
+  if(h>.5&&T>.9&&so>0.) so=max(so-.006*uDt*min(sp,4.),0.);
+  if(h<.004&&T<.72){ so+=h; h=0.; }   /* a thin film turns to rock only once it is cold: frozen while hot, the films at a lake's edge stacked up into a wall as high as the lake */
+  /* rock does not stand in walls: a face steeper than about 50 degrees crumbles onto its neighbour. Both cells work out the same exchange, so none is lost */
+  vec4 so4=vec4(sa.z,sb.z,sc.z,sd.z), df=vec4(T4(uB,a).x,T4(uB,b).x,T4(uB,c).x,T4(uB,d).x)+so4-(y0+s.z); vec4 st4=vec4(uDx*1.2);
+  vec4 gain=min(max(df-st4,0.)*.08,so4*.05), loss=min(max(-df-st4,0.)*.08,vec4(s.z*.05)); so=max(so+dot(gain-loss,vec4(1.)),0.);
+  if(any(lessThan(p,ivec2(2)))||any(greaterThan(p,n-2))) h=0.;   /* the edge of the square is open sea: what gets there is gone */
+  age=min(age+uDt*(h>.05?.004+.02*(1.-K):.012),1.);
+  o0=vec4(h,T,so,age); o1=vec4(vel,K,mix(v.w,st,.15));
+}`;
+const LAVA_DISP = LAVA_HEAD + `
+layout(location=0) out vec4 o0; layout(location=1) out vec4 o1;
+vec2 H(ivec2 p,ivec2 n){ p=clamp(p,ivec2(0),n); vec4 s=T4(uS,p); float o=s.x+s.z; return vec2(o,T4(uB,p).x+o); }
+void main(){ ivec2 p=ivec2(gl_FragCoord.xy), n=textureSize(uS,0)-1; vec4 s=T4(uS,p), v=T4(uV,p);
+  vec2 c=H(p,n), l=H(p+ivec2(-1,0),n), r=H(p+ivec2(1,0),n), d=H(p+ivec2(0,-1),n), u=H(p+ivec2(0,1),n), a=H(p+ivec2(-1,-1),n), b=H(p+ivec2(1,-1),n), e=H(p+ivec2(-1,1),n), g=H(p+ivec2(1,1),n);
+  float off=c.x*.25+(l.x+r.x+d.x+u.x)*.125+(a.x+b.x+e.x+g.x)*.0625;
+  vec2 gr=vec2((r.y-l.y)*2.+b.y+g.y-a.y-e.y,(u.y-d.y)*2.+e.y+g.y-a.y-b.y)/(8.*uDx);
+  float hot=s.x>.01?s.y:s.y*.9;
+  o0=vec4(off,v.z,hot,s.w); o1=vec4(gr,v.xy); }`;
+const LAVA_PROBE = LAVA_HEAD + `
+layout(location=0) out vec4 o0; layout(location=1) out vec4 o1; uniform float uK;
+void main(){ ivec2 q=ivec2(gl_FragCoord.xy)*int(uK); vec4 a=vec4(0.), b=vec4(0.);
+  for(int j=0;j<int(uK);j++) for(int i=0;i<int(uK);i++){ ivec2 p=q+ivec2(i,j); vec4 s=T4(uS,p), v=T4(uV,p); float y=T4(uB,p).x+s.x+s.z; vec2 c=vec2(i,j)+.5;
+    a+=vec4(1.,c,y)*vec4(v.w); float g=v.z*v.z*v.z*v.z*smoothstep(.005,.1,s.x)*step(-.2,y); b+=vec4(1.,c,y)*vec4(g); }
+  o0=vec4(a.x,a.yzw/max(a.x,1e-5)); o1=vec4(b.x,b.yzw/max(b.x,1e-5)); }`;
+const LAVA_LAND = LAVA_HEAD + `
+layout(location=0) out vec4 o0; uniform float uK;
+void main(){ vec2 c=(gl_FragCoord.xy)*uK; float so=0., mo=0., w=0.; ivec2 n=textureSize(uS,0)-1;
+  for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++){ vec4 s=T4(uS,clamp(ivec2(floor(c+vec2(i,j)*uK*.33)),ivec2(0),n)); so+=s.z; mo+=s.x; w+=1.; }
+  o0=vec4(so/w,mo/w,0.,1.); }`;
+class LavaSim {
+  constructor(n, size, x0, z0, cells) {
+    Object.assign(this, { n, size, cells, x0, z0, dx: size / n, cur: 0, time: 0, steps: 0, acc: 0, fill: 0 });
+    const S = [LAVA_FLUX, LAVA_UPD, LAVA_DISP, LAVA_PROBE, LAVA_LAND].map(f => geProgram(f));
+    [this.pF, this.pU, this.pD, this.pP, this.pL] = S;
+    this.bed = this.tex(n, n, FULL, gl.NEAREST);
+    this.A = [0, 1].map(() => this.mrt(n, n, [FULL, FULL], gl.NEAREST));
+    this.Fl = [0, 1].map(() => this.mrt(n, n, [FULL], gl.NEAREST));
+    this.F = this.Fl[0];
+    this.D = this.mrt(n, n, [HALF, HALF], gl.LINEAR);
+    this.P = this.mrt(32, 32, [FULL, FULL], gl.NEAREST);
+    this.L = this.mrt(cells, cells, [FULL], gl.NEAREST);
+    this.rb = [];
+  }
+  tex(w, h, f, filt, data) {
+    const t = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filt], [gl.TEXTURE_MAG_FILTER, filt], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
+      gl.texParameteri(gl.TEXTURE_2D, k, v);
+    gl.texImage2D(gl.TEXTURE_2D, 0, f.internal, w, h, 0, gl.RGBA, f.type, data || null);
+    return t;
+  }
+  mrt(w, h, fm, filt) {
+    const T = fm.map(f => this.tex(w, h, f, filt)), fb = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    T.forEach((t, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0));
+    gl.drawBuffers(T.map((_, i) => gl.COLOR_ATTACHMENT0 + i));
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return { fb, w, h, T };
+  }
+  /* the ground under the flow, sampled from the engine's terrain grid the way the terrain mesh joins it up */
+  /* first(x,z): lava already standing there at the start, [thickness, temperature, skin temperature] or null */
+  reset(at, first, wet) {
+    const n = this.n, B = new Float32Array(n * n * 4), h = this.h0 = new Float32Array(n * n);
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++) {
+        const x = this.x0 + (i + .5) * this.dx, z = this.z0 + (j + .5) * this.dx, c = j * n + i;
+        B[c * 4] = h[c] = at(x, z);
+        B[c * 4 + 1] = wet(x, z, h[c]);
+      }
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.bed);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, n, n, gl.RGBA, FULL.type, FULL.type === gl.FLOAT ? B : GP.toHalf(B));
+    for (const a of [...this.A, ...this.Fl]) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, a.fb);
+      gl.viewport(0, 0, n, n);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    }
+    if (first) {
+      const A = new Float32Array(n * n * 4), C = new Float32Array(n * n * 4);
+      for (let j = 0; j < n; j++)
+        for (let i = 0; i < n; i++) {
+          const f = first(this.x0 + (i + .5) * this.dx, this.z0 + (j + .5) * this.dx), c = (j * n + i) * 4;
+          if (f) {
+            A[c] = f[0];
+            A[c + 1] = f[1];
+            C[c + 2] = f[2];
+          }
+        }
+      [A, C].forEach((d, k) => {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, this.A[this.cur].T[k]);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, n, n, gl.RGBA, FULL.type, FULL.type === gl.FLOAT ? d : GP.toHalf(d));
+      });
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    this.time = this.acc = this.steps = 0;
+    this.rb.forEach(r => r.dead = true);
+  }
+  free() {
+    for (const f of [...this.A, ...this.Fl, this.D, this.P, this.L]) {
+      f.T.forEach(t => gl.deleteTexture(t));
+      gl.deleteFramebuffer(f.fb);
+    }
+    gl.deleteTexture(this.bed);
+    this.rb.forEach(r => {
+      gl.deleteBuffer(r.pb);
+      gl.deleteSync(r.s);
+    });
+    this.rb = [];
+  }
+  pass(P, uni, t) {
+    geUse(P, uni);
+    target(t);
+    gl.bindVertexArray(quadVAO);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  begin() {
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.CULL_FACE);
+    gl.disable(gl.SCISSOR_TEST);
+  }
+  /* o: {rate m/s over the vent disc, vent:[x,z,r], run, cool, tide} */
+  step(k, dt, o) {
+    this.begin();
+    for (let i = 0; i < k; i++) {
+      const a = this.A[this.cur], b = this.A[1 - this.cur], u = { uB: { tex: this.bed }, uS: { tex: a.T[0] }, uV: { tex: a.T[1] }, uDt: dt, uDx: this.dx };
+      this.time += dt;
+      const was = this.F;
+      this.F = this.Fl[was === this.Fl[0] ? 1 : 0];
+      this.pass(this.pF, { ...u, uF: { tex: was.T[0] }, uRun: o.run }, this.F);
+      this.pass(this.pU, { ...u, uF: { tex: this.F.T[0] }, uVent: [o.vent[0], o.vent[1], o.vent[2], o.lakeR || 0], uLake: o.rim || 0, uFill: this.steps < 2 ? o.fill || 0 : 0, uOrg: [this.x0, this.z0], uRate: o.rate, uCool: o.cool, uTime: this.time, uTide: o.tide || 0 }, b);
+      this.cur = 1 - this.cur;
+      this.steps++;
+    }
+  }
+  state() {
+    return this.A[this.cur];
+  }
+  display() {
+    this.begin();
+    const a = this.state();
+    this.pass(this.pD, { uB: { tex: this.bed }, uS: { tex: a.T[0] }, uV: { tex: a.T[1] }, uDx: this.dx }, this.D);
+  }
+  /* small results read back a frame or two later: no stall. cb(Float32Array[, second]) */
+  read(kind, cb) {
+    const a = this.state(), T = kind === 'land' ? this.L : this.P, k = this.n / T.w;
+    if (this.rb.some(r => r.kind === kind && !r.done))
+      return;
+    this.begin();
+    this.pass(kind === 'land' ? this.pL : this.pP, { uB: { tex: this.bed }, uS: { tex: a.T[0] }, uV: { tex: a.T[1] }, uDx: this.dx, uK: k }, T);
+    const n = T.w * T.h * 4, by = n * 4, full = FULL.type === gl.FLOAT, pb = gl.createBuffer();
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pb);
+    gl.bufferData(gl.PIXEL_PACK_BUFFER, by * T.T.length, gl.STREAM_READ);
+    T.T.forEach((_, i) => {
+      gl.readBuffer(gl.COLOR_ATTACHMENT0 + i);
+      gl.readPixels(0, 0, T.w, T.h, gl.RGBA, gl.FLOAT, by * i);
+    });
+    gl.readBuffer(gl.COLOR_ATTACHMENT0);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    this.rb.push({ kind, pb, n, m: T.T.length, cb, s: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), full });
+    gl.flush();
+  }
+  poll() {
+    for (const r of this.rb) {
+      const st = gl.clientWaitSync(r.s, 0, 0);
+      if (st !== gl.ALREADY_SIGNALED && st !== gl.CONDITION_SATISFIED)
+        continue;
+      const d = new Float32Array(r.n * r.m);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, r.pb);
+      gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, d);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      gl.deleteBuffer(r.pb);
+      gl.deleteSync(r.s);
+      r.done = true;
+      if (!r.dead)
+        r.cb(d.subarray(0, r.n), r.m > 1 ? d.subarray(r.n) : null);
+    }
+    this.rb = this.rb.filter(r => !r.done);
+  }
+}
+
+/* =====================================================================
+   Predator Engine · volcano · steam, gas and spatter (volcano/lava_steam.js): class VolcSteam. From the volcano-lavaflow-ocean demo. v198.
+   Steam puffs rise where the simulation says hot rock meets the sea; gas drifts from the crater; glowing clots are thrown from the vent and, in bursts, from the
+   shoreline (a wave shutting over hot lava). All of it is one particle list on the CPU (a few hundred), sent as one instanced buffer a frame.
+   Puffs: soft discs broken up by the lava's noise texture, lit by the sun and sky, and from below by the lava they came from; faded where they meet the ground.
+   Clots: short streaks along their path, cooling from yellow to black as they fly; the ones that reach the ground go out.
+   ===================================================================== */
+const VS_VS = () => `#version 300 es
+  precision highp float; precision highp int; uniform mat4 uVP; uniform vec3 uCR,uCU,uCamF,uEye; uniform float uKind; ${GE_BEND}
+  layout(location=0) in vec4 aP; layout(location=1) in vec4 aQ; layout(location=2) in vec4 aV; out vec2 vQ; out vec3 vP; out vec4 vA; flat out float vS;
+  /* aP: position, size   aQ: opacity, heat, turn, seed   aV: velocity, kind */
+  void main(){ vec2 c=vec2(float(gl_VertexID&1),float(gl_VertexID>>1))*2.-1.; vQ=c; vA=aQ; vS=aP.w; vec3 w;
+    if(uKind<.5){ float s=sin(aQ.z), k=cos(aQ.z); vec2 r=mat2(k,s,-s,k)*c; w=aP.xyz+(uCR*r.x+uCU*r.y)*aP.w; vQ=r; }
+    else { vec3 d=aV.xyz-uCamF*dot(aV.xyz,uCamF); float l=length(d); d=l>.01?d/l:uCU; vec3 e=normalize(cross(d,uCamF)); float px=max(aP.w,.0011*distance(aP.xyz,uEye)); w=aP.xyz+d*c.y*(px+min(l,18.)*.022)+e*c.x*px; }
+    vP=w; gl_Position=uVP*vec4(geBend(w),1.); }`;
+const VS_FS = () => GE_HEAD + `in vec2 vQ; in vec3 vP; in vec4 vA; flat in float vS; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_LAVA_COL}
+  uniform sampler2D uT1,uDep,uAirW; uniform vec4 uGrid; uniform float uKind,uGlow;
+  void main(){ float r=length(vQ), dist=length(vP-uEye); vec3 V=(vP-uEye)/dist;
+    if(uKind>.5){ if(r>1.) discard; float k=1.-smoothstep(.35,1.,r); o0=vec4(geFog(lavaCol(vA.y)*uGlow*1.3*uExp,V,dist)*k,k)*vA.x; return; }
+    if(r>1.) discard;
+    vec2 q=vQ*.16+vec2(vA.w*7.31,vA.w*3.7), dr=vec2(uTime*.012,-uTime*.02); float n=texture(uT1,q+dr).b, m=texture(uT1,q*2.7-dr*1.6).a;
+    float d=1.-r+(n-.5)*1.15+(m-.5)*.5, a=smoothstep(.12,.75,d)*(1.-smoothstep(.72,1.,r))*vA.x; if(a<.004) discard;
+    float sd=texelFetch(uDep,ivec2(gl_FragCoord.xy),0).a; a*=clamp((sd-dist)/(vS*.55),0.,1.)*smoothstep(-.1,.8+vS*.12,vP.y);
+    vec3 N=normalize(uCR*(vQ.x+(n-.5)*1.4)+uCU*(vQ.y+(m-.5)*1.4)-uCamF*sqrt(max(1.05-r*r,.05)));
+    float dl=dot(N,uSunL)*.5+.5, back=pow(max(dot(V,uSunL),0.),6.); vec3 c=uSunC*(.10+.42*dl*dl+.7*back*(1.-a))+mix(uAmbG,uAmbS,N.y*.5+.5)*.95;
+    c*=mix(vec3(.93,.95,.97),vec3(.62,.56,.5),step(1.5,vA.w)); c+=vec3(1.,.27,.05)*vA.y*uGlow*(.55-.45*N.y);   /* lava light from below */
+    vec2 g=(vP.xz-uGrid.xy)/uGrid.z; vec2 w=texture(uAirW,g).xy*uGrid.w; c+=vec3(1.,.25,.04)*uGlow*1.5*min(w.x,.8)*exp(-max(vP.y-w.y/max(w.x,1e-4),0.)/22.)*(.7-.5*N.y);   /* and from the flow it stands over */
+    o0=vec4(geFog(c*uExp,V,dist)*a,a); }`;
+class VolcSteam {
+  constructor(max) {
+    this.max = max;
+    this.maxE = Math.round(max * .8);
+    this.A = [];
+    this.E = [];
+    this.em = [];
+    this.tot = 0;
+    this.acc = [0, 0, 0];
+    this.burst = 2;
+    this.prog = geProgram(VS_FS(), VS_VS());
+    this.vb = gl.createBuffer();
+    this.buf = new Float32Array((this.max + this.maxE) * 12);
+    this.vao = gl.createVertexArray();
+    gl.bindVertexArray(this.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.vb);
+    gl.bufferData(gl.ARRAY_BUFFER, this.buf.byteLength, gl.DYNAMIC_DRAW);
+    for (let i = 0; i < 3; i++) {
+      gl.enableVertexAttribArray(i);
+      gl.vertexAttribDivisor(i, 1);
+    }
+    gl.bindVertexArray(null);
+    this.ptr(0);
+  }
+  ptr(first) {
+    gl.bindVertexArray(this.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.vb);
+    for (let i = 0; i < 3; i++)
+      gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 48, first * 48 + i * 16);
+  }
+  clear() {
+    this.A = [];
+    this.E = [];
+    this.em = [];
+    this.tot = 0;
+  }
+  /* list: [{x,y,z,w}] where it steams, w = how hard */
+  sources(list) {
+    this.em = list;
+    this.tot = list.reduce((a, e) => a + e.w, 0);
+  }
+  pick() {
+    let r = Math.random() * this.tot;
+    for (const e of this.em)
+      if ((r -= e.w) <= 0)
+        return e;
+    return this.em[0];
+  }
+  puff(x, y, z, o) {
+    if (this.A.length < this.max)
+      this.A.push({ x, y, z, vx: 0, vy: 0, vz: 0, age: 0, life: 7, s0: 1.6, s1: 13, a: .5, heat: .5, rot: Math.random() * 6.28, sp: (Math.random() - .5) * .25, seed: Math.random(), ...o });
+  }
+  clot(x, y, z, vx, vy, vz, s, life) {
+    if (this.E.length < this.maxE)
+      this.E.push({ x, y, z, vx, vy, vz, s, age: 0, life });
+  }
+  /* o: {wind:[x,z] m/s, vent:[x,y,z], power, steam, ground(x,z), eye} */
+  step(dt, o) {
+    if (!(dt > 0))
+      return;
+    const R = Math.random, rate = this.tot > .02 ? Math.min(this.max / 8, 4 + this.tot * 1.1) * o.steam : 0;
+    for (this.acc[0] += rate * dt; this.acc[0] >= 1; this.acc[0]--) {
+      const e = this.pick(), k = Math.min(1, .35 + e.w * .12);
+      this.puff(e.x + (R() - .5) * 9, Math.max(e.y, 0) + .5 + R(), e.z + (R() - .5) * 9, { vx: (R() - .5) * 2, vy: 2.6 + R() * 2.6 + k * 1.5, vz: (R() - .5) * 2, life: 5.5 + R() * 4.5, s0: 1.3 + R() * 1.4, s1: 7 + 7 * k + R() * 4, a: .2 + .22 * k, heat: .5 * k + .1 });
+    }
+    /* gas from the crater */
+    for (this.acc[1] += (o.power > .02 ? 3.2 : 1) * o.steam * dt; this.acc[1] >= 1; this.acc[1]--)
+      this.puff(o.vent[0] + (R() - .5) * 18, o.vent[1] + 1.5, o.vent[2] + (R() - .5) * 18, { vx: 0, vy: 4 + R() * 3, vz: 0, life: 9 + R() * 5, s0: 4, s1: 22 + R() * 10, a: .2, heat: .85 * Math.min(o.power, 1.4), seed: 1.5 + R() * .49 });
+    /* the fountain in the vent, pulsing */
+    const pw = o.power * (.45 + .55 * Math.max(0, Math.sin(this.t = (this.t || 0) + dt * 1.7) * .6 + Math.sin(this.t * .37) * .6));
+    for (this.acc[2] += 55 * pw * dt; this.acc[2] >= 1; this.acc[2]--) {
+      const a = R() * 6.28, h = R() * R() * 4.6, v = 8 + R() * 11 * Math.min(2.4, .5 + pw);
+      this.clot(o.vent[0] + Math.cos(a) * 2, o.vent[1] + .5, o.vent[2] + Math.sin(a) * 2, Math.cos(a) * h, v, Math.sin(a) * h, .14 + R() * R() * .42, 3.4 + R() * 2);
+    }
+    /* a wave shuts over hot rock: a burst */
+    if ((this.burst -= dt) < 0 && this.tot > 1.5) {
+      this.burst = .9 + R() * 3.4 / Math.min(2.5, .5 + this.tot * .08);
+      const e = this.pick(), n = 10 + R() * 22 | 0, f = .6 + R() * .8;
+      for (let i = 0; i < n; i++) {
+        const a = R() * 6.28, h = 1 + R() * 5;
+        this.clot(e.x, Math.max(e.y, 0) + .4, e.z, Math.cos(a) * h * f, (6 + R() * 9) * f, Math.sin(a) * h * f + 1.5, .08 + R() * R() * .26, 1.6 + R() * 1.5);
+      }
+      for (let i = 0; i < 5; i++)
+        this.puff(e.x + (R() - .5) * 4, Math.max(e.y, 0) + 1, e.z + (R() - .5) * 4, { vx: (R() - .5) * 5, vy: 7 + R() * 5, vz: (R() - .5) * 5, life: 4 + R() * 3, s0: 2, s1: 13 + R() * 6, a: .5, heat: .8 });
+    }
+    const W = o.wind;
+    for (const p of this.A) {
+      const k = Math.min(1, dt * .55), up = Math.max(p.vy, .9 + 1.4 * (1 - p.age / p.life));
+      p.age += dt;
+      p.vx += (W[0] * Math.min(1, .35 + p.y * .03) - p.vx) * k;
+      p.vz += (W[1] * Math.min(1, .35 + p.y * .03) - p.vz) * k;
+      p.vy = up + (1.3 - up) * k * .8;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      p.rot += p.sp * dt;
+    }
+    for (const p of this.E) {
+      p.age += dt;
+      p.vy -= 9.8 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      if (p.vy < 0 && p.y < Math.max(o.ground(p.x, p.z), 0))
+        p.age = 1e9;
+    }
+    this.A = this.A.filter(p => p.age < p.life);
+    this.E = this.E.filter(p => p.age < p.life);
+  }
+  draw(X, U, tex, glow) {
+    const n = this.A.length, m = this.E.length, B = this.buf, e = X.eye;
+    if (!n && !m)
+      return;
+    for (const p of this.A)
+      p.d = (p.x - e[0]) * X.cam.f[0] + (p.y - e[1]) * X.cam.f[1] + (p.z - e[2]) * X.cam.f[2];
+    this.A.sort((a, b) => b.d - a.d);
+    let k = 0;
+    for (const p of this.A) {
+      const t = p.age / p.life, s = p.s0 + (p.s1 - p.s0) * (1 - Math.pow(1 - t, 1.8)), a = p.a * Math.min(1, t * 9) * Math.pow(1 - t, 1.25) * Math.min(1, Math.max(0, (p.d - 1) / 6));
+      B.set([p.x, p.y, p.z, s, a, p.heat * Math.pow(1 - t, 3), p.rot, p.seed, p.vx, p.vy, p.vz, 0], k++ * 12);
+    }
+    for (const p of this.E)
+      B.set([p.x, p.y, p.z, p.s, Math.min(1, (p.life - p.age) * 2.5), Math.max(.3, 1.02 - p.age / p.life * .72), 0, 0, p.vx, p.vy, p.vz, 1], k++ * 12);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.vb);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, B.subarray(0, k * 12));
+    const F = X.buf.fin;
+    target(F);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(false);
+    gl.disable(gl.CULL_FACE);
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE); /* the distance kept in alpha stays */
+    const u = { ...U, uT1: { tex }, uDep: { tex: X.buf.scene.T[0].tex }, uGlow: glow };
+    for (const [kind, first, cnt] of [[1, n, m], [0, 0, n]]) {
+      if (!cnt)
+        continue;
+      this.ptr(first);
+      geUse(this.prog, { ...u, uKind: kind });
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, cnt);
+    }
+    gl.disable(gl.BLEND);
+    gl.depthMask(true);
+    gl.disable(gl.DEPTH_TEST);
+    gl.bindVertexArray(quadVAO);
+  }
+}
+
+/* =====================================================================
+   Predator Engine · volcano system (volcano/pe_volcano.js): class VolcanoSystem (Volcano). v198. The flowing lava of the user's volcano-lavaflow-ocean demo, on any island.
+   The volcano island (volcano_world.js, preset "Volcano island: lava into the ocean") erupts by itself. On another world the highest mountain does when "Volcano" is set to
+   Erupting: a small crater opens in its top, the lava runs down the way water would, into lakes and the sea, and the mountain is put back when it is switched off.
+   Runs the lava (lava_sim.js) at a fixed step, draws it (lava_draw.js) with the solid world, the steam and spatter (lava_steam.js) after the water, and ties them to the engine:
+   ground    every few seconds the new rock is read back on the terrain grid and becomes real ground: the sea's shore and foam follow it, plants under it burn away,
+         collision and the walking map see it (destruct.changed); snow keeps away from it
+   light     up to eight point lights follow the hottest parts of the flow (light manager), so rock, land and steam round it are lit
+   air       the air over the hot parts glows and wavers (lava_air.js), drawn before the steam
+   wind      steam drifts with the engine's one global wind
+   Settings: group Volcano. Commands: lava on|off|reset, lava (report). Views: volcano, crater, lava front.
+   Budget: nothing while there is no eruption. 256 x 256 cells on low tiers, else 384 x 384, two to eight steps a frame.
+   ===================================================================== */
+const GE_VOLC_WHEN = ['On the volcano island', 'Erupting', 'Never'];
+class VolcanoSystem extends PESystem {
+  static key = 'volcano';
+  static needs = ['terrain', 'water', 'lights', 'tiers', 'destruct', 'camera', 'waterState'];
+  static uses = ['commands', 'groundstate', 'log', 'winter'];
+  constructor() {
+    super('volcano', { label: 'Volcano: flowing lava, steam, new land', file: 'volcano/pe_volcano.js', groups: ['Volcano'] });
+    Object.assign(this, { sim: null, face: null, steam: null, site: null, gen: -1, failed: '', lamps: [], hot: null, probeT: 0, landT: 0, wetN: 0, land: 0, newLand: 0, landMs: 0, k: 0 });
+  }
+  isOn(P) {
+    return this.wanted(P);
+  }
+  init(R) {
+    this.R = R;
+    const S = this;
+    Predator.step('volcano', 'lava: flow, cool, freeze; steam and spatter; the ground it makes', (dt, t, P) => S.update(dt, P), 35); /* before the water's step (40): new ground and the water over it change in the same frame */
+    Predator.define({ passLavaMirror(X) {
+        Predator.R.volcano.mirror(X);
+      }, passLava(X) {
+        Predator.R.volcano.draw(X);
+      }, passLavaAir(X) {
+        Predator.R.volcano.drawAir(X);
+      }, passLavaSteam(X) {
+        Predator.R.volcano.drawSteam(X);
+      } });
+    Predator.pass({ fn: 'passLavaMirror', sys: 'volcano', label: 'lava: joins the sea\'s mirror picture', reads: 'world', makes: 'world', at: 79 });
+    Predator.pass({ fn: 'passLava', sys: 'volcano', label: 'lava and the rock it makes', reads: 'P g geoOn VP U', makes: '', at: 100.8 });
+    Predator.pass({ fn: 'passLavaAir', sys: 'volcano', label: 'volumetric glow over the lava', reads: 'P w h fin geoOn U cam eye aspect zoom', makes: '', at: 112.4 }); /* before the steam: the steam stands in front of it */
+    Predator.pass({ fn: 'passLavaSteam', sys: 'volcano', label: 'steam, gas, spatter', reads: 'P g fin geoOn VP U cam eye', makes: '', at: 112.5 });
+    if (R.commands)
+      R.commands.on('lava', a => {
+        if (a === 'reset')
+          this.restart();
+        else if (a === 'on' || a === 'off')
+          GE.set({ volcano: GE_VOLC_WHEN[a === 'on' ? 1 : 2] });
+        return this.report();
+      }, 'lava: what the flow is doing; lava on|off; lava reset starts the eruption over');
+  }
+  wanted(P) {
+    return P.volcano === GE_VOLC_WHEN[1] || (P.volcano !== GE_VOLC_WHEN[2] && P.world === VOLC_WORLD);
+  }
+  live() {
+    return !!(this.sim && this.site && this.gen === this.R.terrain.genN);
+  }
+  /* ---------- where it erupts ---------- */
+  /* the square the lava is worked out in lies on the terrain's own cells, so new rock can be handed back cell for cell */
+  square(cx, cz, want) {
+    const N = GE_N, S = this.R.terrain.size, cell = S / N, M = Math.min(N - 8, Math.round(want / cell)), at = v => clamp(Math.round((v / S + .5) * N - M / 2), 4, N - 4 - M), oi = at(cx), oj = at(cz);
+    return { cells: M, cell, oi, oj, x0: (oi / N - .5) * S, z0: (oj / N - .5) * S, size: M * cell };
+  }
+  /* the volcano island brings its own crater and channel; any other mountain gets a crater in its top and a notch toward the sea */
+  place(P) {
+    const T = this.R.terrain, h = (x, z) => T.heightAt(x, z);
+    if (P.world === VOLC_WORLD && typeof VOLC !== 'undefined' && VOLC.path && Math.abs(T.size - VOLC.span) < .5)
+      return { ...this.square(VOLC.x0 + VOLC.size / 2, VOLC.z0 + VOLC.size / 2, VOLC.size), cx: VOLC.cx, cz: VOLC.cz, rim: VOLC.rim, vent: 7, up: 6.4, path: VOLC.path.pt, half: 5.5, from: 8 };
+    const A = this.R.camera.bmAnchor('peak'), cx = A.x, cz = A.z, cell = T.size / GE_N, rim = Math.max(13, cell * 3.6), deep = 7, top = h(cx, cz);
+    /* the way down: from the rim, always to the lowest ground nearby, preferring to keep going */
+    const run = a => {
+      const pt = [], st = cell * 1.2;
+      let x = cx + Math.cos(a) * rim * .5, z = cz + Math.sin(a) * rim * .5, d = a, y = 1e9;
+      for (let k = 0; k < 400; k++) {
+        pt.push([x, z]);
+        let b = null, bs = 1e9;
+        for (let q = -5; q <= 5; q++) {
+          const e = d + q * .28, u = x + Math.cos(e) * st * 2, v = z + Math.sin(e) * st * 2, s = h(u, v) + Math.abs(q) * .16;
+          if (s < bs) {
+            bs = s;
+            b = e;
+          }
+        }
+        d = b;
+        x += Math.cos(d) * st;
+        z += Math.sin(d) * st;
+        y = h(x, z);
+        if (y < -1.5 || Math.hypot(x - cx, z - cz) > T.size * .45)
+          break;
+      }
+      return { a, pt, sea: y < -1.5, len: pt.length };
+    };
+    const R = Array.from({ length: 16 }, (_, k) => run(k * .3927)), best = R.filter(r => r.sea).sort((p, q) => p.len - q.len)[0] || R.sort((p, q) => q.len - p.len)[0];
+    return { ...this.square(cx, cz, 520), cx, cz, rim, vent: Math.min(7, rim * .5), up: deep - 1.6, path: best.pt, half: 4.5, from: 0, carve: { deep, top, a: best.a } };
+  }
+  /* for the camera's bookmarks: the crater, or where the flow meets the sea */
+  spot(sea) {
+    const Z = this.site;
+    if (!Z || !this.live())
+      return null;
+    const e = Z.path[Z.path.length - 1], b = Z.path[Math.max(0, Z.path.length - 6)];
+    return sea ? { x: e[0], z: e[1], a: Math.atan2(e[0] - b[0], e[1] - b[1]) } : { x: Z.cx, z: Z.cz, a: Math.atan2(Z.path[Math.min(6, Z.path.length - 1)][0] - Z.cx, Z.path[Math.min(6, Z.path.length - 1)][1] - Z.cz) };
+  }
+  /* the crater in an ordinary mountain, straight into the engine's heights */
+  carve(Z) {
+    const c0 = Z.carve, N = GE_N, HW = this.R.terrain.heights, ca = Math.cos(c0.a), sa = Math.sin(c0.a), r1 = Z.rim * 1.7;
+    let lo = 1e9;
+    for (let k = 0; k < 24; k++)
+      lo = Math.min(lo, this.R.terrain.heightAt(Z.cx + Math.cos(k * .262) * Z.rim, Z.cz + Math.sin(k * .262) * Z.rim));
+    const lip = Math.max(lo, c0.top - 9), floor = lip - c0.deep;
+    for (let j = 0; j < Z.cells; j++)
+      for (let i = 0; i < Z.cells; i++) {
+        const c = (Z.oj + j) * N + Z.oi + i, x = Z.x0 + (i + .5) * Z.cell - Z.cx, z = Z.z0 + (j + .5) * Z.cell - Z.cz, r = Math.hypot(x, z);
+        if (r > r1 * 1.6)
+          continue;
+        const al = x * ca + z * sa, ac = Math.abs(-x * sa + z * ca);
+        let h = HW[c];
+        if (r < Z.rim)
+          h = floor + (lip + 1.5 - floor) * geSS(Z.rim * .45, Z.rim, r);
+        else if (r < r1)
+          h = (lip + 1.5) * (1 - geSS(Z.rim, r1, r)) + Math.min(h, lip + 3) * geSS(Z.rim, r1, r);
+        if (al > 0 && ac < Z.half * 1.4)
+          h = Math.min(h, floor + 3.2 - Math.max(0, al - Z.rim * .5) * .12 + 3 * (ac / Z.half) ** 2); /* the notch it runs out by */
+        HW[c] = h;
+      }
+    this.changed(Z.cx - r1 * 2, Z.cz - r1 * 2, Z.cx + r1 * 2, Z.cz + r1 * 2, [{ x: Z.cx, z: Z.cz, r: r1 }]);
+  }
+  changed(x0, z0, x1, z1, clear) {
+    this.R.destruct.terrainChanged(x0, z0, x1, z1, { hw: true, clear });
+  }
+  /* ---------- begin and end ---------- */
+  start(P) {
+    const T = this.R.terrain, Z = this.place(P), t = GE_TIERS.indexOf(this.R.tiers.now), n = t <= 1 ? 256 : 384;
+    if (!this.sim || this.sim.n !== n || this.sim.cells !== Z.cells || this.sim.size !== Z.size) {
+      if (this.sim)
+        this.sim.free();
+      this.sim = new LavaSim(n, Z.size, Z.x0, Z.z0, Z.cells);
+    }
+    this.sim.x0 = Z.x0;
+    this.sim.z0 = Z.z0;
+    if (!this.face) {
+      this.face = new LavaDraw(this.R.waterState.skin());
+      this.air = new LavaAir(t <= 0 ? 14 : t <= 1 ? 18 : t <= 2 ? 24 : 32);
+      this.rows = t <= 1 ? 160 : t <= 2 ? 256 : 384;
+      this.steam = new VolcSteam(t <= 0 ? 130 : t <= 1 ? 180 : t <= 2 ? 240 : 340);
+    }
+    this.site = Z;
+    this.gen = T.genN;
+    this.orig = { H: Float32Array.from(T.heights), ID: T.ID.slice(), PL: T.PL.slice(), PL2: T.PL2.slice() };
+    if (Z.carve)
+      this.carve(Z);
+    this.base = Float32Array.from(T.heights);
+    this.top = new Float32Array(Z.cells * Z.cells);
+    this.burnt = new Uint8Array(this.top.length);
+    this.warm = new Float32Array(GE_N * GE_N);
+    this.reset0();
+  }
+  reset0() {
+    const S = this.sim, T = this.R.terrain, W = this.R.water, Z = this.site;
+    let rim = 0; /* the crater's rim: the lake must be able to rise past it */
+    for (let k = 0; k < 24; k++)
+      rim = Math.max(rim, T.heightAt(Z.cx + Z.rim * Math.cos(k * .2618), Z.cz + Z.rim * Math.sin(k * .2618)));
+    this.rimY = rim;
+    this.lakeY = T.heightAt(Z.cx, Z.cz) + Z.up;
+    S.reset((x, z) => T.heightAt(x, z), this.first(Z), (x, z, h) => {
+      const w = W.stillWaterAt(x, z);
+      return W.seaBase && h < 0 && !(w > .05) ? 0 : w > h + .02 ? w : W.seaBase ? 0 : -1e4;
+    });
+    this.steam.clear();
+    this.lamps = [];
+    this.hot = null;
+    this.newLand = this.land = this.wetN = 0;
+    this.k = 0;
+    this.probeT = this.landT = 0;
+  }
+  /* the eruption is already under way: the channel is running for its first part */
+  first(Z) {
+    const pt = Z.path, M = pt.length - 1, end = Z.carve ? .55 : .72, far = Z.half * 1.01, B = new Map(), key = (x, z) => Math.floor(x / 8) * 4096 + Math.floor(z / 8);
+    pt.forEach((q, k) => {
+      if (k > M * end)
+        return;
+      for (let j = -1; j <= 1; j++)
+        for (let i = -1; i <= 1; i++) {
+          const c = key(q[0] + i * 8, q[1] + j * 8);
+          if (!B.has(c))
+            B.set(c, []);
+          B.get(c).push(k);
+        }
+    });
+    return (x, z) => {
+      const L = B.get(key(x, z));
+      if (!L)
+        return null;
+      let b = 1e9, bk = 0;
+      for (const k of L) {
+        const d = Math.hypot(x - pt[k][0], z - pt[k][1]);
+        if (d < b) {
+          b = d;
+          bk = k;
+        }
+      }
+      const t = bk / M;
+      return b > far ? null : [1.35 * (1 - b * b / far / far) + .1, .97 - t * .1, .86 - t * .12 - .25 * b / far];
+    };
+  }
+  /* put the land back as it was; erupt = and start over */
+  restore(erupt) {
+    const T = this.R.terrain, Z = this.site, O = this.orig;
+    if (!this.live())
+      return;
+    if (erupt)
+      T.heights.set(this.base);
+    else {
+      T.heights.set(O.H);
+      T.PL.set(O.PL);
+      T.PL2.set(O.PL2);
+    }
+    T.ID.set(O.ID);
+    this.burnt.fill(0);
+    this.top.fill(0);
+    this.warm.fill(0);
+    this.changed(Z.x0, Z.z0, Z.x0 + Z.size, Z.z0 + Z.size);
+    if (erupt)
+      return this.reset0();
+    if (T.applyClimate && T.TMP)
+      T.applyClimate(state.game_engine.fx, true); /* the trees that burnt stand again */
+  }
+  restart() {
+    this.restore(true);
+  }
+  stop() {
+    this.restore(false);
+    this.R.lights.put('volcano', null);
+    if (this.R.groundstate)
+      this.R.groundstate.setWarm(null);
+    this.steam && this.steam.clear();
+    this.site = null;
+    this.gen = -1;
+  }
+  /* ---------- each frame ---------- */
+  update(dt, P) {
+    const T = this.R.terrain;
+    if (this.failed)
+      return;
+    if (!this.wanted(P) || !T.heights || T.genJob) {
+      if (this.site && !T.genJob) {
+        if (this.gen === T.genN)
+          this.stop();
+        else {
+          this.site = null;
+          this.R.lights.put('volcano', null);
+        }
+      }
+      return;
+    }
+    if (!this.live()) {
+      if (!EXT_CBF && !gl.getExtension('EXT_color_buffer_half_float'))
+        return;
+      if (this.wait !== T.genN) { /* a new world: let its water settle first */
+        this.wait = T.genN;
+        this.waitT = this.R.core.time + (P.world === VOLC_WORLD ? 0 : .5);
+      }
+      if (this.R.core.time < this.waitT)
+        return;
+      try {
+        this.start(P);
+      }
+      catch (e) {
+        this.failed = String(e && e.message || e).slice(0, 700);
+        if (this.R.log)
+          this.R.log.add('lava', this.failed);
+        return;
+      }
+    }
+    const S = this.sim, h = 1 / 60, Z = this.site;
+    S.poll();
+    /* fixed steps; a slow frame runs at most 8, so a slow device sees slower lava, not a stall */
+    S.acc += Math.min(dt, .1) * (P.lavaSpeed ?? 2);
+    const n = Math.min(8, Math.floor(S.acc / h));
+    S.acc = Math.min(S.acc - n * h, h);
+    if (n > 0)
+      this.advance(n, P);
+    if (dt > 0 && (this.probeT -= dt) < 0) {
+      this.probeT = .2;
+      S.read('probe', (a, b) => this.probe(a, b));
+    }
+    if (dt > 0 && P.lavaLand !== false && (this.landT -= dt) < 0) {
+      this.landT = 3;
+      S.read('land', a => this.ground(a));
+    }
+    this.light(dt, P);
+    const w = (P.wind ?? 40) * Math.PI / 180, ws = Math.min(9, (P.windSpeed ?? 6) * .55);
+    this.steam.step(Math.min(dt, .05), { wind: [Math.cos(w) * ws, Math.sin(w) * ws], vent: [Z.cx, this.lakeY, Z.cz], power: P.lavaSpatter === false ? 0 : P.lavaPower ?? 1, steam: P.lavaSteam ?? 1, ground: (x, z) => T.heightAt(x, z) });
+  }
+  advance(n, P) {
+    const Z = this.site, p1 = P.lavaPower ?? 1, pw = p1 + Math.max(0, p1 - 1) ** 2 * 1.1; /* past 1 it climbs faster: near the top the crater runs over on every side */
+    this.sim.step(n, 1 / 60, { vent: [Z.cx, Z.cz, Z.vent], lakeR: Z.rim * .8, fill: this.lakeY, rim: this.rimY, rate: .62 * pw * (7 / Z.vent) ** 2, run: P.lavaRun ?? 1, cool: P.lavaCool ?? 1 });
+    this.sim.display();
+    this.k++;
+  }
+  /* 32 x 32 sums: where it steams, where it glows */
+  probe(a, b) {
+    const S = this.sim, m = 32, q = S.n / m, list = [], hot = [];
+    let wet = 0;
+    for (let j = 0; j < m; j++)
+      for (let i = 0; i < m; i++) {
+        const c = (j * m + i) * 4, x = u => S.x0 + (i * q + u) * S.dx, z = v => S.z0 + (j * q + v) * S.dx;
+        if (a[c] > .15) {
+          list.push({ x: x(a[c + 1]), z: z(a[c + 2]), y: a[c + 3], w: Math.min(a[c], 14) });
+          wet += a[c];
+        }
+        if (b[c] > .4)
+          hot.push({ x: x(b[c + 1]), z: z(b[c + 2]), y: b[c + 3], w: b[c] });
+      }
+    this.wetN = wet;
+    this.steam.sources(list);
+    this.hot = hot;
+  }
+  /* eight lights share out the hot cells between them and slide to the middle of their share: they follow the flow without popping */
+  light(dt, P) {
+    const H = this.hot, L = this.lamps, N = 8;
+    if (P.lavaLights === false || !H || !H.length) {
+      this.R.lights.put('volcano', null);
+      return;
+    }
+    while (L.length < Math.min(N, H.length)) {
+      let best = null, bd = -1;
+      for (const h of H) {
+        const d = L.reduce((m, l) => Math.min(m, Math.hypot(l.x - h.x, l.z - h.z)), 1e3) * Math.sqrt(h.w);
+        if (d > bd) {
+          bd = d;
+          best = h;
+        }
+      }
+      L.push({ x: best.x, y: best.y, z: best.z, w: 0 });
+    }
+    const A = L.map(() => [0, 0, 0, 0]);
+    for (const h of H) {
+      let b = 0, bd = 1e9;
+      L.forEach((l, i) => {
+        const d = Math.hypot(l.x - h.x, l.z - h.z);
+        if (d < bd) {
+          bd = d;
+          b = i;
+        }
+      });
+      const a = A[b];
+      a[0] += h.x * h.w;
+      a[1] += h.y * h.w;
+      a[2] += h.z * h.w;
+      a[3] += h.w;
+    }
+    const k = Math.min(1, dt * 1.6), t = this.sim.time;
+    L.forEach((l, i) => {
+      const a = A[i];
+      if (a[3] > 0) {
+        l.x += (a[0] / a[3] - l.x) * k;
+        l.y += (a[1] / a[3] - l.y) * k;
+        l.z += (a[2] / a[3] - l.z) * k;
+      }
+      l.w += (Math.min(a[3], 160) - l.w) * k;
+    });
+    const g = P.lavaGlow ?? 1;
+    this.R.lights.put('volcano', L.filter(l => l.w > .5).map((l, i) => {
+      const c = 26 * Math.sqrt(l.w) * g * (1 + .07 * Math.sin(t * 5.1 + i * 2.3) + .05 * Math.sin(t * 11.7 + i));
+      return { type: 'point', mode: 'forward', p: [l.x, l.y + 5.5, l.z], c: [c, c * .27, c * .045], r: 52, sprite: 0 };
+    }));
+  }
+  /* the new rock becomes the engine's ground: only the box that changed, a little under the lava's own surface */
+  ground(a) {
+    if (!this.live())
+      return;
+    const T = this.R.terrain, Z = this.site, N = GE_N, HW = T.heights, cell = Z.cell, V = GE_MATS.indexOf('Volcanic'), M = Z.cells, t0 = performance.now(), done = [], burn = new Map();
+    let x0 = 1e9, x1 = -1, z0 = 1e9, z1 = -1, area = 0, vol = 0;
+    const grow = (i, j) => {
+      x0 = Math.min(x0, i);
+      x1 = Math.max(x1, i);
+      z0 = Math.min(z0, j);
+      z1 = Math.max(z1, j);
+    }, bare = c => {
+      for (let e = 0; e < 4; e++)
+        T.PL[c * 4 + e] = 0;
+      T.PL2[c * 4] = 0;
+      T.PL2[c * 4 + 1] = 0;
+    }, X = i => Z.x0 + (i + .5) * cell, Y = j => Z.z0 + (j + .5) * cell;
+    this.warm.fill(0);
+    for (let j = 1; j < M - 1; j++)
+      for (let i = 1; i < M - 1; i++) {
+        const q = j * M + i, so = a[q * 4], mo = a[q * 4 + 1], c = (Z.oj + j) * N + Z.oi + i, b = this.base[c];
+        vol += so;
+        if (b < 0 && b + so + mo > .1)
+          area++;
+        if (so + mo > .05) /* no snow on it or right beside it */
+          for (let v = -1; v <= 1; v++)
+            for (let u = -1; u <= 1; u++)
+              this.warm[c + v * N + u] = Math.max(this.warm[c + v * N + u], mo > .05 ? 1 : .8);
+        if (!this.burnt[q] && so + mo > .22) {
+          this.burnt[q] = 1; /* trees and grass under the flow burn */
+          if (b > 0) {
+            bare(c);
+            const k = (j >> 2) * M + (i >> 2);
+            if (!burn.has(k))
+              burn.set(k, { x: 0, z: 0, n: 0 });
+            const B = burn.get(k);
+            B.x += X(i);
+            B.z += Y(j);
+            B.n++;
+            grow(i, j);
+          }
+        }
+        if ((so - this.top[q] < .12 && so - this.top[q] > -.25 || so < .15 && this.top[q] < .15) && !(this.top[q] > .15 && T.ID[c] !== V))
+          continue;
+        done.push(q, c);
+        grow(i, j);
+      }
+    this.newLand = area * cell * cell;
+    this.land = vol * cell * cell;
+    if (this.R.groundstate)
+      this.R.groundstate.setWarm(this.warm);
+    if (x1 < 0)
+      return;
+    for (let k = 0; k < done.length; k += 2) {
+      const q = done[k], c = done[k + 1];
+      this.top[q] = a[q * 4];
+      HW[c] = this.base[c] + a[q * 4] - Math.min(.3, a[q * 4] * .5);
+      T.ID[c] = V;
+      if (T.BIO)
+        T.BIO[c] = 0;
+      bare(c);
+    }
+    this.changed(X(x0), Y(z0), X(x1), Y(z1), [...burn.values()].map(b => ({ x: b.x / b.n, z: b.z / b.n, r: 1.6 + 1.25 * Math.sqrt(b.n) })));
+    this.landMs = performance.now() - t0;
+  }
+  /* ---------- drawing ---------- */
+  on(X) {
+    return this.live() && X.geoOn && this.k > 0 && !this.failed;
+  }
+  /* the sea's planar reflection draws the world a second time through X.world: the lava goes along */
+  mirror(X) {
+    if (!this.on(X) || !X.world)
+      return;
+    const w = X.world, S = this;
+    X.world = function (U, mir) {
+      const r = w.apply(this, arguments);
+      if (mir)
+        S.face.draw(S.sim, U, { rows: 160, glow: X.P.lavaGlow ?? 1 });
+      return r;
+    };
+  }
+  draw(X) {
+    if (!this.on(X) || !X.g)
+      return;
+    target(X.g);
+    this.face.draw(this.sim, { ...X.U, uVP: X.VP }, { rows: this.rows, glow: X.P.lavaGlow ?? 1 });
+  }
+  drawAir(X) {
+    if (!this.on(X) || !X.fin || (X.P.lavaAir ?? 1) <= 0)
+      return;
+    this.air.draw(X, X.U, this.sim, this.hot, this.face.T[1], X.P);
+  }
+  drawSteam(X) {
+    if (!this.on(X) || !X.fin || (X.P.lavaSteam ?? 1) <= 0 && X.P.lavaSpatter === false)
+      return;
+    this.steam.draw(X, { ...X.U, uVP: X.VP, uAirW: { tex: this.air.W[0].tex }, uGrid: [this.sim.x0, this.sim.z0, this.sim.size, (X.P.lavaAir ?? 1) > 0 ? 1 : 0] }, this.face.T[1], X.P.lavaGlow ?? 1);
+  }
+  report() {
+    const Z = this.site;
+    return { erupting: this.live(), at: Z ? [Math.round(Z.cx), Math.round(Z.cz)] : null, time: +(this.sim ? this.sim.time : 0).toFixed(1), rock_m3: Math.round(this.land), newLand_m2: Math.round(this.newLand), steaming: +this.wetN.toFixed(1), puffs: this.steam ? this.steam.A.length : 0, lights: this.lamps.length, landMs: +this.landMs.toFixed(1), failed: this.failed };
+  }
+  line() {
+    const r = this.report();
+    return !r.erupting && !r.failed ? 'volcano: quiet' : `lava: ${r.time} s · ${r.rock_m3} m3 of rock · ${r.newLand_m2} m2 of new land · steam ${r.steaming}` + (r.failed ? ' · FAILED ' + r.failed : '');
+  }
+}
+Predator.auto(VolcanoSystem, 'Volcano');
+GameEngine.schema.Volcano = { volcano: { v: GE_VOLC_WHEN[0], options: GE_VOLC_WHEN, label: 'Volcano erupts (Erupting: the highest mountain of any island)' }, lavaPower: [1, 0, 3, .01, 'Eruption strength (0 = the vent stops; past 2 the crater runs over its rim)'], lavaSpeed: [2, .25, 4, .05, 'Lava time (\u00d7)'], lavaRun: [1, .2, 3, .05, 'Runniness (\u00d7)'],
+  lavaCool: [1, .1, 4, .05, 'Cooling (\u00d7)'], lavaAir: [1, 0, 4, .05, 'Volumetric glow: the air over the lava (\u00d7, 0 = off)'], lavaAirH: [14, 4, 40, 1, 'Volumetric glow: how high it reaches (m)'], lavaShimmer: [1, 0, 3, .05, 'Heat shimmer over the lava (\u00d7)'],
+  lavaLights: { v: true, label: 'The flow lights the land round it' }, lavaSteam: [1, 0, 2, .05, 'Steam and gas (\u00d7)'], lavaSpatter: { v: true, label: 'Fountain in the vent, bursts at the shore' }, lavaLand: { v: true, label: 'Cooled lava becomes real ground (shoreline, collision)' },
+  _note: 'The glow setting is "Lava: glow" under Water. The preset "Volcano island: lava into the ocean" is the whole demo.' };
+
+/* =====================================================================
    Predator Engine · main (engine/main.js): the one place systems are made and wired. Last file of the build.
    1. make: every system in the standard form is constructed here, in this order, with no arguments. A constructor sets up the system's own state and nothing else.
    2. wire: each system's init(R) is called. R holds every system by its key (R.assets, R.models, R.sound, R.sea, R.boat, R.tiers, R.spatial, R.log), the scheduler
@@ -55902,7 +57412,7 @@ const WaterSys = Predator.make(Predator.partClass('water', 'water', ['terrain', 
 const TerrainSys = Predator.make(Predator.partClass('terrain', 'terrain', ['hidden', 'input', 'water', 'texcomp', 'player', 'vegetation', 'frame', 'roads', 'worldRules', 'entities', 'props', 'rocks', 'leaves', 'lighting', 'planet', 'spatial', 'tiers'])); /* heights each frame, editing, relief, the baked ground */
 const RoadSys = Predator.make(Predator.partClass('roads', 'roads', ['terrain', 'water', 'texcomp', 'groundContact', 'meshlets', 'planet'])); /* roads: graded, meshed, drawn */
 const PhysicsSys = Predator.make(Predator.partClass('physics', 'physics', ['entities', 'player', 'holes', 'terrain', 'water', 'spatial', 'interiors', 'events', 'vegetation', 'waterState'])); /* collision queries and moving objects */
-const CameraSys = Predator.make(Predator.partClass('camera', 'camera', ['gui', 'player', 'tiers', 'terrain', 'water', 'entities', 'frame', 'holes', 'spatial', 'vehicles', 'events', 'renderer', 'vegetation'])); /* bookmarks and named places (the rigs and fly camera are still old form) */
+const CameraSys = Predator.make(Predator.partClass('camera', 'camera', ['gui', 'player', 'tiers', 'terrain', 'water', 'entities', 'frame', 'holes', 'spatial', 'vehicles', 'events', 'renderer', 'vegetation', 'volcano'])); /* bookmarks and named places (the rigs and fly camera are still old form) */
 const PlayerSys = Predator.make(Predator.partClass('player', 'player', ['terrain', 'water', 'vegetation', 'frame', 'camera', 'gui', 'physics', 'planet', 'entities']));
 const FxSys = Predator.make(Predator.partClass('effects', 'effects', ['entities']));
 const GuiSys = Predator.make(Predator.partClass('gui', 'gui', ['lighting', 'vegetation', 'water', 'weather', 'tiers', 'renderer', 'player', 'camera']));

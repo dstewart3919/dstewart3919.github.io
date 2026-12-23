@@ -77,7 +77,7 @@ const GE_GG_TRAMPLE = `#version 300 es
 /* the plant vertex shader (GE_PVS) with the trample bend: the clump turns about its root, away from what pressed it, and sways less */
 const GE_GG_PVS = `#version 300 es
   precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aC; layout(location=3) in vec2 aUV; layout(location=4) in vec4 aW; layout(location=5) in vec4 aI0; layout(location=6) in vec4 aI1;
-  uniform mat4 uVP; uniform float uTime,uWindK,uWind; ${GE_BEND} out vec3 vW,vN,vC; out vec2 vUv; out float vH;
+  uniform mat4 uVP; uniform float uTime,uWindK,uWind; ${GE_BEND} out vec3 vW,vN,vC; out vec2 vUv; out float vH; ${GE_WIN_VS}
   uniform sampler2D uTrM, uTrP; uniform vec4 uTrO, uTrPO, uTrK;   /* trample map window x z size, on | footprint map window x z size, on | bend, -, -, - */
   vec2 ggTrample(vec2 xz){ vec2 b=vec2(0.); if(uTrO.w>0.){ vec2 uv=(xz-uTrO.xy)/uTrO.z+.5; float e=smoothstep(0.,.06,min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y))); if(e>0.) b=textureLod(uTrM,uv,0.).xy*e; }
     if(uTrPO.w>0.){ vec2 uv=(xz-uTrPO.xy)/uTrPO.z+.5; if(uv.x>0.&&uv.y>0.&&uv.x<1.&&uv.y<1.){ float h=textureLod(uTrP,uv,0.).r, dn=smoothstep(.015,.05,-h);
@@ -91,7 +91,7 @@ const GE_GG_PVS = `#version 300 es
     if(ta>.003){ vec2 dir=tb/max(length(tb),1e-5); float hr=clamp(lp.y/max(aI1.z,.05),0.,1.), th=min(1.45,ta*uTrK.x*1.25*(.55+.45*hr)), cs=cos(th), sn=sin(th);
       float sd=dot(lp.xz,dir); vec2 pp=lp.xz-dir*sd; float s2=sd*cs+lp.y*sn, y2=lp.y*cs-sd*sn; lp=vec3(pp.x+dir.x*s2,max(y2,.03*lp.y),pp.y+dir.y*s2);
       float ns=dot(nn.xz,dir); vec2 np=nn.xz-dir*ns; float n2=ns*cs+nn.y*sn; nn=vec3(np.x+dir.x*n2,nn.y*cs-ns*sn,np.y+dir.y*n2); }
-    vW=aI0.xyz+lp; vN=nn; vC=aC; vUv=aUV; vH=lp.y; gl_Position=uVP*vec4(geBend(vW),1.); }`;
+    winSink(lp,aI1.z); vW=aI0.xyz+lp; vN=nn; vC=aC; vUv=aUV; vH=lp.y; gl_Position=uVP*vec4(geBend(vW),1.); }`;
 class GrassGPUSystem extends PESystem {
   static key = 'grassgpu';
   static needs = ['terrain', 'player', 'frame', 'events', 'planet', 'vehicles', 'lighting'];

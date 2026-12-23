@@ -377,6 +377,10 @@ class WorldRulesSystem extends PESystem {
     return true;
   }
   /* ---------- seasons ---------- */
+  /* where the year stands: 0 spring, .25 summer, .5 autumn, .75 winter; -1 no season */
+  phase() {
+    return this.ph ?? -1;
+  }
   season(P, t) {
     const s = P.season || 'Off', amp = P.seasonAmp ?? 8;
     let ph;

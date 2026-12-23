@@ -13,9 +13,7 @@ vec3 gsAt(vec3 p){ vec4 s=texture(uGs,p.xz/uS+.5); float nz=gsVn(p.xz*.4)*.6+gsV
 void gsSurf(vec3 p,vec3 n,inout vec3 alb,inout float ro){ if(uGsOn<.5) return; vec3 g=gsAt(p); alb*=1.-uGsK.x*g.x; ro=mix(ro,uGsK.z,g.x); float k=g.y*smoothstep(.45,.8,n.y); alb=mix(alb,vec3(.82,.85,.9),k); ro=mix(ro,.55,k); }
 `;
 /* terrain, after the far ground is blended in: snow from a snowfall over whatever ground is there (not on steep faces, not under water) */
-const GE_GS_SNOW = `
-          vec3 gsV=vec3(0.); if(uGsOn>.5) gsV=gsAt(vP); if(gsV.y>.001&&du<.02){ float k=gsV.y*(1.-smoothstep(.5,.7,slope)); if(k>.001){ vec3 cs=pow(texture(uMat,vec3(vP.xz*uMB[5].a,5.)).rgb,vec3(2.2))*uMA[5].rgb; col=mix(col,cs,k); ro=mix(ro,uMA[5].a,k); nf*=1.-k*.85; hf=mix(hf,.5,k*.6); } }   /* one lookup of the terrain's snow layer (not the full material blend: keeps the big shader small) */
-`;
+const GE_GS_SNOW = GE_WIN_SNOW; /* v198: with winter's relief, drifts and glints (worldgen/winter_shared.js); without winter the one lookup it always was */
 /* terrain, beside its own wetness (shore, swash, under water): rain, spray and melt water darken and gloss the ground; snow-covered ground is left white */
 const GE_GS_WET = `
           if(gsV.x>0.){ float gw=gsV.x*(1.-wet)*(1.-gsV.y); col*=1.-uGsK.x*gw; ro=mix(ro,uGsK.z,gw); }

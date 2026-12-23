@@ -19,7 +19,7 @@ Predator.part('renderer', { fields: ["nzOn", "pomOn", "swH", "lvOn", "tTris"], m
       this.pomOn = !!U.uPom;
       this.swH = U.uSw[0];
       this.nzOn = P.groundNoise === GE_NZ[1] || (P.groundNoise !== GE_NZ[2] && !this.R.texcomp.softGL());
-      GE_VF = [U.uSpP && U.uSpP[3] > 0 ? '' : 'NOSPOT', csR ? '' : 'NOCLOUDSH', this.nzOn ? 'NZTEX' : '', ...Predator.flags(this.G, U, X)].filter(Boolean).join(','); /* features off for this.G whole frame: their code is compiled out (see geUse) */
+      GE_VF = [U.uSpP && U.uSpP[3] > 0 ? '' : 'NOSPOT', csR ? '' : 'NOCLOUDSH', this.nzOn ? 'NZTEX' : '', view > 5 ? 'VIEWMAP' : '', ...Predator.flags(this.G, U, X)].filter(Boolean).join(','); /* features off for this.G whole frame: their code is compiled out (see geUse) */
       this.R.terrain.macTick(P, U, fin);
       this.R.weather.wxApply(P, U); /* weather: haze and a dimmer sun */
       const world = (U2, refl) => {

@@ -29,6 +29,10 @@
   "system": "lighting"
  },
  {
+  "file": "engine/worldgen/winter_shared.js",
+  "system": "lighting"
+ },
+ {
   "file": "engine/vegetation/pe_touch_shared.js",
   "system": "lighting"
  },
@@ -687,6 +691,10 @@
   "system": "worldgen"
  },
  {
+  "file": "engine/worldgen/pe_winter.js",
+  "system": "worldgen"
+ },
+ {
   "file": "engine/terrain/stream_render.js",
   "system": "terrain"
  },
@@ -1203,6 +1211,18 @@
   "system": "water"
  },
  {
+  "file": "engine/volcano/volcano_shared.js",
+  "system": "water"
+ },
+ {
+  "file": "engine/volcano/volcano_world.js",
+  "system": "water"
+ },
+ {
+  "file": "engine/volcano/lava_draw.js",
+  "system": "water"
+ },
+ {
   "file": "engine/renderer/pe_velocity_shared.js",
   "system": "renderer"
  },
@@ -1244,6 +1264,22 @@
  },
  {
   "file": "engine/_template/system.js",
+  "system": "core"
+ },
+ {
+  "file": "engine/volcano/lava_air.js",
+  "system": "core"
+ },
+ {
+  "file": "engine/volcano/lava_sim.js",
+  "system": "core"
+ },
+ {
+  "file": "engine/volcano/lava_steam.js",
+  "system": "core"
+ },
+ {
+  "file": "engine/volcano/pe_volcano.js",
   "system": "core"
  },
  {

@@ -42,16 +42,22 @@ lighting: the part of  that belongs to this system
 Top-level names: `GE_SHFX_GLSL`
 
 
+## `engine/worldgen/winter_shared.js` — 4 KB
+lighting: the part of  that belongs to this system
+
+Top-level names: `GE_FRZ_GLSL`, `GE_FRZ_VS`, `GE_WIN_PLANT`, `GE_WIN_SNOW`, `GE_WIN_VS`
+
+
 ## `engine/vegetation/pe_touch_shared.js` — 1 KB
 lighting: the part of  that belongs to this system
 
 Top-level names: `GE_TOUCH_GLSL`
 
 
-## `engine/core/core_shaders.js` — 26 KB
+## `engine/core/core_shaders.js` — 28 KB
 core: the part of  that belongs to this system
 
-Top-level names: `GE_BEND`, `GE_BROAD`, `GE_CAUS`, `GE_CEL`, `GE_COMMON`, `GE_CONIFERS`, `GE_FLARES`, `GE_GOBOS`, `GE_GRID`, `GE_HALF_GROUPS`, `GE_HEAD`, `GE_LAMP_GLSL`, `GE_LAMP_MAX`, `GE_NOCACHE`, `GE_NOISE_T`, `GE_ORB_SHAPES`, `GE_POM`, `GE_PRINT_RES`, `GE_PVS`, `GE_SEAS`, `GE_SEASUN`, `GE_SHAFTS`, `GE_SPOTS`, `GE_SPOT_GLSL`, `GE_UW`, `GE_WAVES`
+Top-level names: `GE_BEND`, `GE_BROAD`, `GE_CAUS`, `GE_CEL`, `GE_COMMON`, `GE_CONIFERS`, `GE_FLARES`, `GE_GOBOS`, `GE_GRID`, `GE_HALF_GROUPS`, `GE_HEAD`, `GE_LAMP_GLSL`, `GE_LAMP_MAX`, `GE_NOCACHE`, `GE_NOISE_T`, `GE_ORB_SHAPES`, `GE_OVER`, `GE_POM`, `GE_PRINT_RES`, `GE_PVS`, `GE_SEAS`, `GE_SEASUN`, `GE_SHAFTS`, `GE_SPARE`, `GE_SPOTS`, `GE_SPOT_GLSL`, `GE_UW`, `GE_WAVES`
 
 
 ## `engine/water/water_field_shared.js` — 3 KB
@@ -196,10 +202,10 @@ renderer: the part of  that belongs to this system
 sky: the part of  that belongs to this system
 
 
-## `engine/terrain/shaders.js` — 24 KB
+## `engine/terrain/shaders.js` — 25 KB
 terrain: the part of  that belongs to this system
 
-Top-level names: `GE_TVS`
+Top-level names: `GE_TVS`, `GE_VIEWMAP_HEAD`
 
 
 ## `engine/roads/shaders.js` — 4 KB
@@ -429,7 +435,7 @@ vegetation: the part of  that belongs to this system
 vegetation: the part of ge_render.js that belongs to this system
 
 
-## `engine/vegetation/tree_draw.js` — 33 KB
+## `engine/vegetation/tree_draw.js` — 34 KB
 vegetation: the part of  that belongs to this system
 
 Top-level names: `GE_TD_DITHER`, `GE_TD_FAR`, `GE_TD_OCT`, `GE_TD_OCT_GLSL`, `GE_TD_VS`
@@ -742,7 +748,7 @@ window.GE: keys, get, set, camera, objects, probe, profile, scene, load, link (s
 Top-level names: `GE`
 
 
-## `engine/camera/ge_bookmarks.js` — 24 KB
+## `engine/camera/ge_bookmarks.js` — 25 KB
 camera bookmarks, standard views, named places, survey, GE.shots (the render farm in the page)
 
 Top-level names: `GE_BM_STD`
@@ -911,6 +917,12 @@ Top-level names: `GE_STREAM_CENTRE_ONLY`, `GE_STREAM_GRIDS`
 worldgen: the part of  that belongs to this system
 
 
+## `engine/worldgen/pe_winter.js` — 4 KB
+worldgen: the part of  that belongs to this system
+
+Top-level names: `GE_WINTER_WHEN`
+
+
 ## `engine/terrain/stream_render.js` — 28 KB
 terrain: the part of  that belongs to this system
 
@@ -1048,7 +1060,7 @@ groundstate: the part of  that belongs to this system
 Top-level names: `GE_GS_DRY`, `GE_GS_FS`, `GE_GS_ROAD`, `GE_GS_ROCK_A`, `GE_GS_ROCK_B`, `GE_GS_SNOW`, `GE_GS_WET`
 
 
-## `engine/groundstate/gs_system.js` — 25 KB
+## `engine/groundstate/gs_system.js` — 26 KB
 groundstate: the part of  that belongs to this system
 
 Top-level names: `GE_GS_STAMP`
@@ -1218,7 +1230,7 @@ water: the part of  that belongs to this system
 Top-level names: `GF_NOISE`, `GF_PART_VS`, `GF_SHEET_VS`, `GF_STYLES`
 
 
-## `engine/water/falls_system.js` — 21 KB
+## `engine/water/falls_system.js` — 22 KB
 water: the part of  that belongs to this system
 
 
@@ -1575,18 +1587,36 @@ water: the part of  that belongs to this system
 Top-level names: `GE_FAUCET_FS`, `GE_FAUCET_MAX`, `GE_FAUCET_VS`
 
 
-## `engine/water/pe_water_near.js` — 7 KB
+## `engine/water/pe_water_near.js` — 8 KB
 water: the part of  that belongs to this system
 
 Top-level names: `GE_RIVER_STYLES`, `GE_WVS_NEAR`
 
 
-## `engine/water/pe_water_state.js` — 15 KB
+## `engine/water/pe_water_state.js` — 19 KB
 water: the part of  that belongs to this system
 
 Top-level names: `GE_ICE_FS`, `GE_LAVA_COL`, `GE_SKIN_TILE`, `GE_WLAVA_FS`, `GE_WSTATES`, `GE_WST_CUT`, `GE_WST_HEAD`
 
 - `if(uPass<.5)` 
+
+## `engine/volcano/volcano_shared.js` — 0 KB
+water: the part of  that belongs to this system
+
+Top-level names: `VOLC_WORLD`
+
+
+## `engine/volcano/volcano_world.js` — 7 KB
+water: the part of  that belongs to this system
+
+Top-level names: `VOLC`
+
+
+## `engine/volcano/lava_draw.js` — 5 KB
+water: the part of  that belongs to this system
+
+Top-level names: `LAVA_FS`, `LAVA_VS`
+
 
 ## `engine/renderer/pe_velocity_shared.js` — 0 KB
 renderer: the part of  that belongs to this system
@@ -1646,6 +1676,37 @@ Top-level names: `GE_BG_ASSET`, `GE_BG_CLIFF`, `GE_BG_DETAIL`, `GE_BG_DP`, `GE_B
 
 ## `engine/_template/system.js` — 1 KB
 core: the part of  that belongs to this system
+
+
+## `engine/volcano/lava_air.js` — 8 KB
+core: the part of  that belongs to this system
+
+Top-level names: `LAIR_BLUR`, `LAIR_FS`, `LAIR_HEAT`, `LAIR_OUT`, `LAIR_SMOOTH`
+
+
+## `engine/volcano/lava_sim.js` — 15 KB
+core: the part of  that belongs to this system
+
+Top-level names: `LAVA_DISP`, `LAVA_FLUX`, `LAVA_HEAD`, `LAVA_LAND`, `LAVA_PROBE`, `LAVA_UPD`
+
+- `if(h<1e-4)` 
+- `for(int i=0;i<4;i++)` 
+- `if(inn>1e-6)` 
+- `if(uFill>0.&&dv<uVent.w)` — the vent
+- `if(dv<uVent.z)` 
+- `if(h>.005)` 
+- `if(h<.004&&T<.72)` 
+
+## `engine/volcano/lava_steam.js` — 9 KB
+core: the part of  that belongs to this system
+
+Top-level names: `VS_FS`, `VS_VS`
+
+
+## `engine/volcano/pe_volcano.js` — 21 KB
+core: the part of  that belongs to this system
+
+Top-level names: `GE_VOLC_WHEN`
 
 
 ## `engine/main.js` — 15 KB

@@ -19,7 +19,8 @@ const GE_FIELD_GLSL = `
   float geCausRay(vec2 sp,float depth,float sy){ float s=.25*depth/max(sy,.2), lk=log2(uFCP.w/(max(s,.02)*uFCP.x)), l1=max(uFCP.y-lk,0.);
     vec2 x=sp-s*textureLod(uFG,vec3(sp/uFL.y,1.),l1).xy; vec3 H=textureLod(uFG,vec3(x/uFL.y,3.),l1).xyz; return 1./max(abs((1.+s*H.x)*(1.+s*H.y)-s*s*H.z*H.z),.12); }
   vec3 geCausN(vec2 sp,float depth,float sy,float dist){ float far=1.-smoothstep(uCN.w*.55,uCN.w,dist); if(far<=0.) return vec3(1.);
-    vec3 c=geCaus(sp,depth,sy)-1.; float k=mix(1.,uCN.y,1.-smoothstep(uCN.z*.3,uCN.z,dist)); c*=mix(vec3(min(k,1.25)),vec3(k),step(vec3(0.),c)); return max(1.+c*far,vec3(.12)); }
+    vec3 c=geCaus(sp,min(depth,5.+depth*.12),sy)-1.;   /* v198: past some 6 m the net of light would blur away; it is kept sharp */
+     float k=mix(1.,uCN.y,1.-smoothstep(uCN.z*.3,uCN.z,dist)); c*=mix(vec3(min(k,1.25)),vec3(k),step(vec3(0.),c)); return max(1.+c*far,vec3(.12)); }
   vec2 geRipA(vec2 p){ return texture(uFG,vec3(p/uFL.z,2.)).xy+.55*texture(uFG,vec3(p.yx*.41/uFL.z+.37,2.)).yx; }
   /* two phases of the flow slide past each other, as the ripple noise did */
   vec2 geRippleF(vec2 p,vec2 fl,float p0,float p1,float bl){ return dot(fl,fl)<1e-3?geRipA(p):mix(geRipA(p-fl*p0*1.4),geRipA(p-fl*p1*1.4+3.7),bl); }

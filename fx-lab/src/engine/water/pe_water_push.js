@@ -76,7 +76,7 @@ class WaterPushSystem extends PESystem {
     return (this.seed >>> 8 & 65535) / 65536;
   }
   hit(x, z, o = {}) {
-    const st = this.R.waterState ? this.R.waterState.now() : 0; /* ice does not wave: it only keeps the damage (foam); lava hardly moves */
+    const st = this.R.waterState ? this.R.waterState.kindAt(x, z) : 0; /* ice does not wave: it only keeps the damage (foam); lava hardly moves */
     if (st === 1)
       o = { r: (o.r ?? .5) * 2.4, foam: o.press ? 0 : (o.foam || 0) * 5 };
     else if (st === 2)
@@ -92,7 +92,7 @@ class WaterPushSystem extends PESystem {
     const s = clamp(size, .05, 6), v = clamp(speed, .5, 30), k = clamp(Math.sqrt(v / 8) * s, .05, 3);
     this.hit(x, z, { r: Math.max(.35, s * .9), push: Math.min(1.8, .85 * k + .12), foam: 22 * Math.min(k, 1.5), ring: 1 });
     this.st.splashes++;
-    if (this.R.waterState && this.R.waterState.now()) /* no drops from ice or lava */
+    if (this.R.waterState && this.R.waterState.kindAt(x, z)) /* no drops from ice or lava */
       return;
     this.R.events.emit('splash', { at: [x, y, z], size: s, speed: v });
     const Q = this.R.spray;
@@ -224,7 +224,7 @@ class WaterPushSystem extends PESystem {
       W.oz = oz;
       W.placed = true;
     }
-    const stp = 1 / Q.hz, frz = !!(this.R.waterState && this.R.waterState.now()); /* ice and lava: no flowing foam, and what was broken stays a while */
+    const stp = 1 / Q.hz, frz = !!(this.R.waterState && this.R.waterState.kindAt((ox + W.N / 2) * dx, (oz + W.N / 2) * dx)); /* ice and lava: no flowing foam, and what was broken stays a while */
     W.acc = Math.min(W.acc + dt, 3 * stp);
     if (W.acc < stp - 1e-6)
       return;
