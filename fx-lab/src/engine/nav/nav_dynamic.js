@@ -15,7 +15,8 @@
    ===================================================================== */
 class NavDynamicSystem extends PESystem {
   static key = 'navDyn';
-  static needs = ['nav', 'terrain'];
+  static needs = ['nav', 'terrain', 'entities', 'player'];
+  static uses = ['changed', 'commands', 'rocks', 'vehicles']; /* asked for when they are there */
   constructor() {
     super('ai.navDyn', { label: 'Navigation: moving obstacles as temporary cells', file: 'nav/nav_dynamic.js', groups: ['Navigation'] });
     this.cells = [];
@@ -33,8 +34,8 @@ class NavDynamicSystem extends PESystem {
     const N = R.nav;
     this.N = N;
     N.dynClear = () => this.clear();
-    if (!GameEngine.navMovers)
-      GameEngine.navMovers = [];
+    if (!this.R.nav.navMovers)
+      this.R.nav.navMovers = [];
     Predator.step('ai.navDyn', 'navigation: moving obstacles stamped on the map a few times a second', (dt, t, P) => this.update(dt, P), 97);
     R.commands.on('navdyn', () => this.report(), 'navdyn: the moving obstacles on the walking map (rock pieces, moving objects, the car)');
     if (typeof GE !== 'undefined')
@@ -74,7 +75,7 @@ class NavDynamicSystem extends PESystem {
     }
     if (this.t < 1 / Math.max(.5, P.navDynHz ?? 4))
       return;
-    if (typeof Changed !== 'undefined' && Changed.navStill(this, P)) {
+    if (this.R.changed && this.R.changed.navStill(this, P)) {
       this.t = 0;
       this.stat.still = (this.stat.still || 0) + 1;
       return;
@@ -85,7 +86,7 @@ class NavDynamicSystem extends PESystem {
     this.g = g;
     if (!this.mark || this.mark.length !== g.type.length)
       this.mark = new Uint32Array(g.type.length);
-    const by = {}, clr = P.navClear ?? .35, G = this.G, H = v => this.R.terrain.heightAt(v[0], v[2]);
+    const by = {}, clr = P.navClear ?? .35, H = v => this.R.terrain.heightAt(v[0], v[2]);
     let movers = 0;
     const stamp = (kind, x, z, r, add) => {
       movers++;
@@ -102,7 +103,7 @@ class NavDynamicSystem extends PESystem {
           continue;
         stamp('piece', b.pos[0], b.pos[2], r, r < .35 ? .6 : 0);
       }
-    const O = G.ob;
+    const O = this.R.entities.ob;
     if (O && O.list)
       for (const o of O.list) {
         if (o.static !== false || o.collide === false)
@@ -117,7 +118,7 @@ class NavDynamicSystem extends PESystem {
       if (Math.abs(c[1] - H(c)) < 3)
         stamp('car', c[0], c[2], 2.3, 0);
     }
-    for (const f of GameEngine.navMovers) {
+    for (const f of this.R.nav.navMovers) {
       let L = null;
       try {
         L = f(P);
@@ -178,7 +179,7 @@ class NavDynamicSystem extends PESystem {
     const N = this.N, W = N.walk, g = N.g;
     if (!W || !W.pts)
       return;
-    const Y = this.G.ply;
+    const Y = this.R.player.ply;
     if (!Y || !Y.on)
       return;
     let blocked = false;
@@ -208,7 +209,7 @@ class NavDynamicSystem extends PESystem {
     return this.mark[N.idx(x, z)] === this.gen;
   }
   report() {
-    return { ...this.stat, on: this.on(this.R.engine && typeof state !== 'undefined' && state.game_engine ? state.game_engine.fx : {}), moverHooks: (GameEngine.navMovers || []).length };
+    return { ...this.stat, on: this.on(this.R.engine && typeof state !== 'undefined' && state.game_engine ? state.game_engine.fx : {}), moverHooks: (this.R.nav.navMovers || []).length };
   }
   line() {
     const s = this.stat, k = Object.entries(s.byKind || {}).map(([a, b]) => b + ' ' + a + (b > 1 ? 's' : '')).join(', ');

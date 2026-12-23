@@ -20,7 +20,7 @@ Predator.part('renderer', { fields: ["ae", "aeJump", "aeS"], methods: {
         }),
         prog: geProgram(GE_HEAD + `in vec2 vUv; out vec4 o; uniform sampler2D uSrc;
         void main(){ float s=0.; for(int y=0;y<12;y++) for(int x=0;x<12;x++){ vec3 c=textureLod(uSrc,(vec2(float(x),float(y))+.5)/12.,0.).rgb; s+=log(max(dot(c,vec3(.2126,.7152,.0722)),1e-4)); } o=vec4(exp(s/144.),0.,0.,1.); }`) });
-      if (this.G.cap)
+      if (this.R.core.capture)
         gl.finish(); /* repeatable frames (bookmark shots): every reading has arrived by the next frame, however fast the GPU is */
       for (let k = 0; k < 2; k++) {
         const s = A.sync[k];

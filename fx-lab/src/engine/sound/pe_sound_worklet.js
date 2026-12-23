@@ -266,6 +266,7 @@ const GE_SNDW_SCRIPT = [{ t: 0, key: 'bed', name: 'rain', o: { global: true, loo
 class SoundWorkletSystem extends PESystem {
   static key = 'soundwk';
   static needs = ['sound'];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('sound.worklet', { label: 'Sound on the audio thread: one worklet makes the sounds, the mixer sends levels', file: 'sound/pe_sound_worklet.js', groups: ['Sound'], isOn: P => P.sound !== false });
     this.eng = null;
@@ -406,7 +407,7 @@ class SoundWorkletSystem extends PESystem {
   }
   /* the same script through one engine, offline: a mixer of its own on an OfflineAudioContext (the real play, mix and stop code of sound/pe_sound.js) */
   async runOffline(script, sec, rate, useWk) {
-    const c = new OfflineAudioContext(2, Math.round(sec * rate), rate), S = Object.create(SoundSystem.prototype), t0 = performance.now();
+    const c = new OfflineAudioContext(2, Math.round(sec * rate), rate), S = Object.create(Object.getPrototypeOf(this.R.sound)), t0 = performance.now();
     Object.assign(S, { ctx: c, offline: true, built: false, banks: new Map(), buf: {}, v: new Map(), buses: { master: 1, effects: 1, ambience: 1, music: 1, voice: 1 }, node: {}, ears: { pos: [0, 0, 0], forward: [0, 0, -1], up: [0, 1, 0], right: [1, 0, 0], vel: [0, 0, 0] }, nextId: 1, asked: 0, paused: false, hrtf: false, t: 0, err: '', P: { soundDoppler: false, soundOcclusion: true } });
     S.occlude = V => {
       V.occ = V.o.testOcc || 0;

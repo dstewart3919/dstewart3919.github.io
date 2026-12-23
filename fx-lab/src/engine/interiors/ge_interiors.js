@@ -59,7 +59,8 @@ const GE_INT_FS = () => GE_HEAD + `in vec3 vP; in vec3 vN; in float vM; layout(l
     o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`;
 class InteriorSystem extends PESystem {
   static key = 'interiors';
-  static needs = ['terrain'];
+  static needs = ['terrain', 'frame', 'destruct', 'player', 'wind', 'renderer'];
+  static uses = ['rocks', 'log', 'commands', 'sky']; /* asked for when they are there */
   constructor() {
     super('world.interiors', { label: 'Interiors: rooms with doorways, portal culling, interior light', file: 'interiors/ge_interiors.js', groups: ['Interiors'] });
     this.rooms = [];
@@ -86,14 +87,14 @@ class InteriorSystem extends PESystem {
     const G = this.G = R.engine, S = this;
     if (typeof GE_COLLIDERS !== 'undefined')
       GE_COLLIDERS.push(() => S.rooms.length ? S : null); /* walls, roof, floor and furniture push the player and shots out */
-    const prev = G.propsDraw;
-    G.propsDraw = function (P, U, depth) {
+    const prev = this.R.core.hook('propsDraw');
+    this.R.core.hook('propsDraw', function (P, U, depth) {
       if (prev)
         prev.call(this, P, U, depth);
       if (depth)
         S.drawDepth(P, U);
-    }; /* the shell into the sun's cascades */
-    Object.assign(GameEngine, { passInteriorState(X) {
+    }); /* the shell into the sun's cascades */
+    Predator.define({ passInteriorState(X) {
         S.frame(X);
       } });
     Predator.pass({ fn: 'passInteriorState', sys: this.name, label: 'interiors: inside or out, the doorway on screen', reads: 'P eye VP w h PN geoOn', makes: '', at: 15 });
@@ -105,7 +106,6 @@ class InteriorSystem extends PESystem {
     return typeof state !== 'undefined' && state.game_engine && state.game_engine.fx || {};
   }
   command(a, b, c, d, e, f) {
-    const G = this.G;
     if (a === 'clear') {
       for (const r of this.rooms)
         this.free(r);
@@ -133,9 +133,9 @@ class InteriorSystem extends PESystem {
       return 'walking through the door of room ' + r.id + ' (' + this.walk.dur + ' s)';
     }
     if (a == null || a === '') {
-      if (!this.rooms.length && G.eye && G.cam) {
-        const f = G.cam.f, l = Math.hypot(f[0], f[2]) || 1;
-        return this.place(G.eye[0] + f[0] / l * 12, G.eye[2] + f[2] / l * 12, Math.atan2(-f[0], -f[2]) * 180 / Math.PI);
+      if (!this.rooms.length && this.R.frame.eye && this.R.frame.cam) {
+        const f = this.R.frame.cam.f, l = Math.hypot(f[0], f[2]) || 1;
+        return this.place(this.R.frame.eye[0] + f[0] / l * 12, this.R.frame.eye[2] + f[2] / l * 12, Math.atan2(-f[0], -f[2]) * 180 / Math.PI);
       }
       return this.report();
     }
@@ -143,24 +143,24 @@ class InteriorSystem extends PESystem {
   }
   /* a room: boxes in its own frame (x across, z from back to the door, y up from the floor), turned by yaw and moved to x, z */
   place(x, z, yawDeg = 0) {
-    const G = this.G, P = this.P();
+    const P = this.P();
     if (!this.R.terrain.heights)
       return 'no world yet';
     if (!Number.isFinite(x) || !Number.isFinite(z))
       return 'interior x z [yaw]';
     const W = P.intW ?? 6, Dp = P.intD ?? 5, Hh = P.intH ?? 2.8, t = .25, dw = 1.1, dh = 2.15, yaw = yawDeg * Math.PI / 180, r = { id: this.rooms.length + 1, x, z, yaw, W, D: Dp, H: Hh, t, dw, dh, dx: -W * .18, y: 0, ver: 0, vao: null };
     const R0 = Math.hypot(W, Dp) * .5 + t + 1;
-    if (P.intLevel !== false && typeof G.pad === 'function') {
-      const n0 = (G.pads || []).length, pd = G.pad(P, x, z, R0);
-      if (pd && G.pads && G.pads.length > n0)
-        G.pads.splice(G.pads.indexOf(pd), 1); /* levelled, but kept out of the props map (no house on it) */
-      if (typeof G.terrainChanged === 'function')
-        G.terrainChanged(x - R0 * 2, z - R0 * 2, x + R0 * 2, z + R0 * 2);
+    if (P.intLevel !== false && typeof this.R.terrain.pad === 'function') {
+      const n0 = (this.R.terrain.pads || []).length, pd = this.R.terrain.pad(P, x, z, R0);
+      if (pd && this.R.terrain.pads && this.R.terrain.pads.length > n0)
+        this.R.terrain.pads.splice(this.R.terrain.pads.indexOf(pd), 1); /* levelled, but kept out of the props map (no house on it) */
+      if (typeof this.R.destruct.terrainChanged === 'function')
+        this.R.destruct.terrainChanged(x - R0 * 2, z - R0 * 2, x + R0 * 2, z + R0 * 2);
     }
-    G.terrainClear = G.terrainClear || [];
-    G.terrainClear.push({ x, z, r: R0 });
-    if (typeof Rocks !== 'undefined')
-      Rocks.sig = ''; /* no rocks inside */
+    this.R.terrain.terrainClear = this.R.terrain.terrainClear || [];
+    this.R.terrain.terrainClear.push({ x, z, r: R0 });
+    if (this.R.rocks)
+      this.R.rocks.sig = ''; /* no rocks inside */
     r.floorT = performance.now() + 400;
     r.floorN = 0;
     this.rooms.push(r);
@@ -170,7 +170,6 @@ class InteriorSystem extends PESystem {
   }
   /* the floor sits just above the highest ground under the room (checked again once the levelled ground has settled) */
   floor(r) {
-    const G = this.G;
     let hi = -1e9;
     for (let i = -2; i <= 2; i++)
       for (let j = -2; j <= 2; j++) {
@@ -300,8 +299,8 @@ class InteriorSystem extends PESystem {
   }
   /* the test camera: after the engine's own camera (playCam), so it wins */
   wrapCam() {
-    const G = this.G, S = this, pc = G.playCam;
-    G.playCam = function (P, eye, ta) {
+    const S = this, pc = this.R.core.hook('playCam');
+    this.R.core.hook('playCam', function (P, eye, ta) {
       pc.call(this, P, eye, ta);
       const C = S.cam;
       if (!C) {
@@ -319,21 +318,21 @@ class InteriorSystem extends PESystem {
       ta[0] = C.x + f[0];
       ta[1] = C.y + f[1];
       ta[2] = C.z + f[2];
-      G.camUp = null;
-    };
+      S.R.player.camUp = null;
+    });
   }
   /* the outside passes wrapped once, on the first frame (every system's init has run by then, so each pass is the one the engine calls) */
   wrap() {
     if (this.wrapped)
       return;
     this.wrapped = true;
-    const G = this.G, S = this;
+    const S = this;
     this.wrapCam();
     for (const fn of GE_INT_OUT) {
-      const f = G[fn];
+      const f = this.R.core.hook(fn);
       if (typeof f !== 'function')
         continue;
-      G[fn] = function (X) {
+      this.R.core.hook(fn, function (X) {
         const s = S.st;
         if (s.cull && s.mode === 'inside' && !s.rect) {
           s.skipped++;
@@ -354,10 +353,10 @@ class InteriorSystem extends PESystem {
           return;
         }
         return f.call(this, X);
-      };
+      }, this.name);
     }
-    const fw = G.passWorld;
-    G.passWorld = function (X) {
+    const fw = this.R.core.hook('passWorld');
+    this.R.core.hook('passWorld', function (X) {
       const s = S.st;
       if (!S.rooms.length || X.P.intOn === false)
         return fw.call(this, X);
@@ -391,18 +390,18 @@ class InteriorSystem extends PESystem {
       gl.depthMask(true);
       S.draw(X, s.mode);
       this.pm('interiors');
-    };
-    const fc = G.passClouds;
-    G.passClouds = function (X) {
+    });
+    const fc = this.R.core.hook('passClouds');
+    this.R.core.hook('passClouds', function (X) {
       const s = S.st;
       if (!(s.cull && s.mode === 'inside' && !s.rect))
         return fc.call(this, X);
       const P = X.P, Sy = S.R.sky, own = P.cloudWindSrc === 'Own (old fixed drift)', csR = Sy && Sy.csR && P.sky === GE_SKY[0] && P.onClouds !== false ? Sy.csR : null;
       s.skipped++; /* the last clouds kept, nothing marched */
-      Object.assign(X, { skyMode: csR ? 0 : 1, csR, HW2: Math.max(1800, this.S * 2.5), ck: P.cloudScale * 420 / this.S, cwind: own ? Wind.cloudOwn(this.time) : Wind.cloudX, wk: Wind.now.speed / 10 });
-    };
-    const fu = G.passCull;
-    G.passCull = function (X) {
+      Object.assign(X, { skyMode: csR ? 0 : 1, csR, HW2: Math.max(1800, this.S * 2.5), ck: P.cloudScale * 420 / this.S, cwind: own ? S.R.wind.cloudOwn(this.time) : S.R.wind.cloudX, wk: S.R.wind.now.speed / 10 });
+    });
+    const fu = this.R.core.hook('passCull');
+    this.R.core.hook('passCull', function (X) {
       const s = S.st;
       if (!(s.cull && s.mode === 'inside' && S.P().intNarrow !== false))
         return fu.call(this, X);
@@ -414,9 +413,9 @@ class InteriorSystem extends PESystem {
       finally {
         X.VP = VP;
       }
-    }; /* the culling frustum narrowed to the doorway */
-    const fs = G.passShadows;
-    G.passShadows = function (X) {
+    }); /* the culling frustum narrowed to the doorway */
+    const fs = this.R.core.hook('passShadows');
+    this.R.core.hook('passShadows', function (X) {
       const s = S.st;
       if (s.cull && s.mode === 'inside' && !s.rect && X.P.intShadows !== GE_INT_SH[1] && this.shC && this.shC.length) {
         s.skipped++;
@@ -424,16 +423,16 @@ class InteriorSystem extends PESystem {
         return;
       }
       return fs.call(this, X);
-    };
-    const fa = G.aeStep;
+    });
+    const fa = this.R.core.hook('aeStep');
     if (typeof fa === 'function')
-      G.aeStep = function (P, src, dt) {
+      this.R.core.hook('aeStep', function (P, src, dt) {
         const k = S.k;
         if (k < .002)
           return fa.call(this, P, src, dt);
         const m0 = P.autoExpMax ?? 1.3; /* inside, the exposure may open further */
         return fa.call(this, { ...P, autoExpMax: m0 + ((P.intExpMax ?? 3) - m0) * k }, src, dt);
-      };
+      });
   }
   clearScene(X) {
     target(X.g);
@@ -535,8 +534,8 @@ class InteriorSystem extends PESystem {
       }
       catch (e) {
         this.failed = String(e && e.message || e).slice(0, 500);
-        if (typeof PELog !== 'undefined')
-          PELog.add('interiors shader', this.failed);
+        if (this.R.log)
+          this.R.log.add('interiors shader', this.failed);
       }
     }
     return this.prg;
@@ -680,13 +679,13 @@ class InteriorSystem extends PESystem {
   report() {
     const s = this.st, P = this.P();
     return { rooms: this.rooms.map(r => ({ id: r.id, at: [+r.x.toFixed(1), +r.y.toFixed(2), +r.z.toFixed(1)], yaw: +(r.yaw * 180 / Math.PI).toFixed(1), size: [r.W, r.D, r.H], tris: r.tris, faces: { inner: r.nI / 6, jamb: r.nJ / 6, outer: r.nO / 6 }, insideSeen: this.st.room === r && this.st.mode !== 'outside' ? 'camera in it' : r.view ? 'through the door' : 'culled' })),
-      mode: s.mode, room: s.room ? s.room.id : null, portal: s.portal, rect: s.rect ? s.rect.map(v => +v.toFixed(3)) : null, culling: P.intCull || GE_INT_CULL[0], passesSkipped: s.skipped, roomDraws: s.calls, insideK: +this.k.toFixed(3), exposure: +(this.G.ae ?? 1).toFixed(3), colliders: this.colN, camera: this.cam ? (this.cam.walk ? 'walk' : 'test') : 'engine' };
+      mode: s.mode, room: s.room ? s.room.id : null, portal: s.portal, rect: s.rect ? s.rect.map(v => +v.toFixed(3)) : null, culling: P.intCull || GE_INT_CULL[0], passesSkipped: s.skipped, roomDraws: s.calls, insideK: +this.k.toFixed(3), exposure: +(this.R.renderer.ae ?? 1).toFixed(3), colliders: this.colN, camera: this.cam ? (this.cam.walk ? 'walk' : 'test') : 'engine' };
   }
   line() {
     const s = this.st;
     if (!this.rooms.length)
       return 'interiors: no room (command interior x z)';
-    return `interiors: ${this.rooms.length} room(s) · ${this.colSkip || 0} outside collision tests skipped · camera ${s.mode}${s.room ? ' room ' + s.room.id : ''} · door ${s.portal || '-'}${s.rect ? ' [' + s.rect.map(v => v.toFixed(2)).join(',') + ']' : ''} · ${s.skipped} outside passes skipped · ${s.calls} room draws (${s.innerDrawn} insides drawn, ${s.innerCulled} culled) · exposure ${(this.G.ae ?? 1).toFixed(2)}`;
+    return `interiors: ${this.rooms.length} room(s) · ${this.colSkip || 0} outside collision tests skipped · camera ${s.mode}${s.room ? ' room ' + s.room.id : ''} · door ${s.portal || '-'}${s.rect ? ' [' + s.rect.map(v => v.toFixed(2)).join(',') + ']' : ''} · ${s.skipped} outside passes skipped · ${s.calls} room draws (${s.innerDrawn} insides drawn, ${s.innerCulled} culled) · exposure ${(this.R.renderer.ae ?? 1).toFixed(2)}`;
   }
 }
 GameEngine.schema.Interiors = { intCollide: { v: true, label: 'Deep inside a room: collide with the room only (nothing outside is tested)' }, intOn: { v: true, label: 'Interiors: draw the rooms (command interior x z places a test room with a door)' },

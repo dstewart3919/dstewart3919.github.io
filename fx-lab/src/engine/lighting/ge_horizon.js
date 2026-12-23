@@ -11,13 +11,13 @@
    map changes (a new world, or an edit made without the event), once the edit has settled. The bake is spread over frames (a few ms each). Command horizon; GE.horizon(); a line in the Report.
    ===================================================================== */
 const GE_HZ_MODES = ['Off', 'Beyond cascades', 'Replace far cascade'];
-const GE_HZ_DIRS = 8;
 function geHzP() {
   return typeof state !== 'undefined' && state.game_engine && state.game_engine.fx || {};
 }
 class HorizonShadowSystem extends PESystem {
   static key = 'horizon';
-  static needs = ['terrain'];
+  static needs = ['terrain', 'events'];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('lighting.horizon', { label: 'Horizon-map shadows: far land shading from a baked horizon map', file: 'lighting/ge_horizon.js', groups: ['Horizon shadows'] });
     this.tex = null;
@@ -43,8 +43,8 @@ class HorizonShadowSystem extends PESystem {
     Predator.uniforms('lighting.horizon', 2, X => S.uniforms(X));
     if (typeof GE_EVENTS !== 'undefined' && !GE_EVENTS.includes('terrainChanged'))
       GE_EVENTS.push('terrainChanged'); /* the destructible-terrain contract; known, so no warning */
-    if (G.events && typeof G.events.on === 'function')
-      G.events.on('terrainChanged', e => {
+    if (this.R.events && typeof this.R.events.on === 'function')
+      this.R.events.on('terrainChanged', e => {
         const d = e && e.data || e || {};
         S.dirty(d.x0, d.z0, d.x1, d.z1);
       });
@@ -82,7 +82,7 @@ class HorizonShadowSystem extends PESystem {
     return s.toFixed(3) + ':' + s2.toFixed(2);
   }
   upkeep(P, dt) {
-    const G = this.G, H = this.R.terrain.heights;
+    const H = this.R.terrain.heights;
     if (!H || this.mode(P) === 'Off' && !this.tex && !this.job)
       return;
     const now = performance.now(), fr = this.lastT ? Math.min(now - this.lastT, 400) : 16;
@@ -135,7 +135,7 @@ class HorizonShadowSystem extends PESystem {
      Stored as sqrt(angle / 90 degrees) so low suns (sunset) get the finest steps. box = null bakes everything; a world box re-marches only the rays that cross it.
      Spread over frames: each call works for at most budget ms (setting hzBudget) a row at a time; the texture is uploaded once the bake is finished. */
   bake(box, budget = 1e9) {
-    const G = this.G, H = this.R.terrain.heights, N = GE_N, S = this.R.terrain.size, ts = S / N, t0 = performance.now();
+    const H = this.R.terrain.heights, N = GE_N, S = this.R.terrain.size, ts = S / N, t0 = performance.now();
     if (!H)
       return true;
     if (!this.data)

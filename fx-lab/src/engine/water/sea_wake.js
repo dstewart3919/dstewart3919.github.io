@@ -110,12 +110,12 @@ class SeaWake extends PESystem {
     this.R = R;
     Predator.uniforms(this.name, 3, () => this.shared());
     Predator.step('water.wake', 'the wake behind the boat', function (dt, t, P) {
-      BoatWake.step(dt, P);
+      R.wake.step(dt, P);
     }, 97);
     Predator.freshIf('water.wake', () => {
-      BoatWake.clear();
+      this.R.wake.clear();
     }); /* a repeatable shot starts from flat water */
-    GE.wake = () => BoatWake.report();
+    GE.wake = () => this.R.wake.report();
   }
   /* Lattice kernel for G(k) = k^2/sqrt(k^2 + k0^2) * exp(-s k^2): deep-water dispersion (omega^2 = g|k|) for the short and middle wavelengths, rolling over to a finite
      speed for the longest ones so the kernel decays fast enough to truncate. The truncated remainder goes back in as a small blur, which keeps G(0) = 0 and G(k) >= 0. */

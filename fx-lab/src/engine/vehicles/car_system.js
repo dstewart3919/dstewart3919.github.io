@@ -1,7 +1,7 @@
 /* Predator Engine · the car: the system (loading, rig, driving, drawing) (vehicles/car_system.js, split out of vehicles/ge_car.js in v137; the build joins the files in manifest order, so the code runs exactly as before) */
 class CarSystem extends PESystem {
   static key = 'vehicles';
-  static needs = ['terrain'];
+  static needs = ['terrain', 'models', 'assets', 'water', 'events', 'roads', 'camera'];
   constructor() {
     super('vehicles', { label: 'Vehicles', file: 'vehicles/ge_car.js', groups: ['Car and camera rigs'] });
     this.car = null;
@@ -34,7 +34,7 @@ class CarSystem extends PESystem {
     this.msg = 'Loading ' + def.name + ' (' + def.mb + ' MB)';
     (async () => {
       try {
-        const buf = await Assets.packed(def.src); /* the asset manager fetches and unpacks it (once) */
+        const buf = await this.R.assets.packed(def.src); /* the asset manager fetches and unpacks it (once) */
         const C = await this.build(def, buf);
         if (this.loading !== def.id) {
           this.free(C);
@@ -46,9 +46,9 @@ class CarSystem extends PESystem {
         this.loading = null;
         this.msg = '';
         this.sim = null;
-        if (this.G.rigs)
-          this.G.rigsRemount();
-        this.G.events.emit('asset.loaded', { id: 'car.' + def.id });
+        if (this.R.camera.rigs)
+          this.R.camera.remountRigs();
+        this.R.events.emit('asset.loaded', { id: 'car.' + def.id });
       }
       catch (e) {
         console.error('car', e);
@@ -68,7 +68,7 @@ class CarSystem extends PESystem {
         gl.deleteTexture(t);
   }
   async build(def, buf) {
-    const G = Models.glb(buf), J = G.json; /* the model system's reader (models/pe_models.js), the same one the boat uses */
+    const G = this.R.models.glb(buf), J = G.json; /* the model system's reader (models/pe_models.js), the same one the boat uses */
     const acc = i => {
       const r = G.acc(i);
       return { d: r.data, n: r.nc, count: r.count };
@@ -142,7 +142,7 @@ class CarSystem extends PESystem {
       const b = img(n);
       if (!b)
         return null;
-      const bm = await Assets.bitmap(b, null, { colorSpaceConversion: 'none' }), t = gl.createTexture();
+      const bm = await this.R.assets.bitmap(b, null, { colorSpaceConversion: 'none' }), t = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, t);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, bm);
@@ -172,7 +172,7 @@ class CarSystem extends PESystem {
     gl.vertexAttribPointer(4, 2, gl.UNSIGNED_BYTE, false, ST, 32);
   }
   /* the body's key points for the camera mounts (as in the lab): nose, tail, half width, roof, windscreen, wing, mirrors, wheels, the driver's eye */
-  metrics(P, G, M, jName, jT, jB) {
+  metrics(P, verts, M, jName, jT, jB) {
     let halfW = 0, noseZ = -9, tailZ = 9, roofY = 0;
     for (let i = 0; i < P.length; i += 3) {
       const x = P[i], y = P[i + 1], z = P[i + 2];
@@ -181,9 +181,9 @@ class CarSystem extends PESystem {
       noseZ = Math.max(noseZ, z);
       tailZ = Math.min(tailZ, z);
     }
-    for (let i = 0; i < G.length; i += 3)
-      if (G[i + 1] > roofY)
-        roofY = G[i + 1];
+    for (let i = 0; i < verts.length; i += 3)
+      if (verts[i + 1] > roofY)
+        roofY = verts[i + 1];
     const topAt = (z0, w = .12) => {
       let y = 0;
       for (let i = 0; i < P.length; i += 3)
@@ -211,9 +211,9 @@ class CarSystem extends PESystem {
       }
     const j = n => jName.indexOf(n), fw = jB[j('hub.FL')], rw = jB[j('wheel.RL')];
     let wsZ = -9;
-    for (let i = 0; i < G.length; i += 3)
-      if (G[i + 1] > roofY - .07)
-        wsZ = Math.max(wsZ, G[i + 2]);
+    for (let i = 0; i < verts.length; i += 3)
+      if (verts[i + 1] > roofY - .07)
+        wsZ = Math.max(wsZ, verts[i + 2]);
     let roofTop = 0;
     for (let i = 0; i < P.length; i += 3)
       if (Math.abs(P[i]) < .4 && Math.abs(P[i + 2] - (wsZ - .5)) < .5)
@@ -221,18 +221,18 @@ class CarSystem extends PESystem {
     const K = { halfW, noseZ, tailZ, roofY, roofZ: wsZ - .5, roofTop, wsZ, wingY, wingZ, bodyY: jT[j('body')][1], wheelR: fw[1], frontZ: fw[2], rearZ: rw[2], track: fw[0], wb: fw[2] - rw[2], hoodY: topAt(fw[2] + .1), hoodZ: fw[2] + .1, mirrorL: mir(1), mirrorR: mir(-1), noseY: topAt(noseZ - .08, .08) };
     K.eye = [.3 * halfW / .97, roofY - .13, wsZ - .55];
     let gx = 0, gz0 = 9, gz1 = -9, gy0 = 9;
-    for (let i = 0; i < G.length; i += 3) {
-      gx = Math.max(gx, Math.abs(G[i]));
-      gz0 = Math.min(gz0, G[i + 2]);
-      gz1 = Math.max(gz1, G[i + 2]);
-      gy0 = Math.min(gy0, G[i + 1]);
+    for (let i = 0; i < verts.length; i += 3) {
+      gx = Math.max(gx, Math.abs(verts[i]));
+      gz0 = Math.min(gz0, verts[i + 2]);
+      gz1 = Math.max(gz1, verts[i + 2]);
+      gy0 = Math.min(gy0, verts[i + 1]);
     }
     Object.assign(K, { glassHalfW: gx, glassZ0: gz0, glassZ1: gz1, glassY0: gy0 });
     return K;
   }
   /* ---------- the track: the first closed road (asphalt first), resampled every 2 m, with its bends, slopes and a speed for every point ---------- */
   track(P) {
-    const rs = (this.G.roads || []).filter(r => r.closed && r.n > 40);
+    const rs = (this.R.terrain.roads || []).filter(r => r.closed && r.n > 40);
     const r = rs.find(r => r.type === 0) || rs[0];
     if (!r)
       return null;
@@ -327,7 +327,7 @@ class CarSystem extends PESystem {
         if (!ok || T.v[k] < 26)
           continue;
         const x = T.X[k], z = T.Z[k];
-        if (this.G.waterAt(x, z) > this.R.terrain.heightAt(x, z) + .05 || T.Y[k] < 1.5)
+        if (this.R.water.waterAt(x, z) > this.R.terrain.heightAt(x, z) + .05 || T.Y[k] < 1.5)
           continue;
         if (T.v[k] > bv) {
           bv = T.v[k];
@@ -428,7 +428,7 @@ class CarSystem extends PESystem {
     dt = Math.min(dt, .05);
     C.time += dt;
     C.lapT += dt;
-    const E = this.G.events;
+    const E = this.R.events;
     if (C.spinQ && !C.spin && Math.abs(this.tf(T.kD, C.s)) > .009 && C.v > 15) {
       C.spinQ = false;
       const sg = Math.sign(this.tf(T.kD, C.s)) || 1;
@@ -581,15 +581,15 @@ class CarSystem extends PESystem {
       return;
     }
     this.load(P);
-    if (!this.car || !this.G.H)
+    if (!this.car || !this.R.terrain.H)
       return;
-    const sig = this.G.genN + '|' + (this.G.roads ? this.G.roads.length : 0) + '|' + (this.G.roadSig || 0) + '|' + P.carSpeed + '|' + P.carJump;
+    const sig = this.R.terrain.genN + '|' + (this.R.terrain.roads ? this.R.terrain.roads.length : 0) + '|' + (this.R.roads.roadSig || 0) + '|' + P.carSpeed + '|' + P.carJump;
     if (sig !== this.trkSig) {
       this.trkSig = sig;
       this.trk = this.track(P);
       this.sim = null;
-      if (this.G.rigs)
-        this.G.rigsTrack();
+      if (this.R.camera.rigs)
+        this.R.camera.rigsTrack();
     }
     if (!this.trk) {
       this.msg = 'No closed road for the car (draw a loop with Draw road)';
@@ -617,7 +617,7 @@ class CarSystem extends PESystem {
       if (!this.vis && !(this.ramp && this.ramp.vao))
         return;
     }
-    const pr = depth ? (this.G.p.carD || (this.G.p.carD = geProgram(GE_HEAD + `out vec4 o; void main(){ o=vec4(0.); }`, GEV_CAR_VS))) : (this.G.p.car || (this.G.p.car = geProgram(GE_HEAD + `in vec3 vW,vN,vB,vBN,vCab; in vec4 vC,vD; flat in int vM; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_EMIT_GLSL}
+    const pr = depth ? (this.R.core.programs.carD || (this.R.core.programs.carD = geProgram(GE_HEAD + `out vec4 o; void main(){ o=vec4(0.); }`, GEV_CAR_VS))) : (this.R.core.programs.car || (this.R.core.programs.car = geProgram(GE_HEAD + `in vec3 vW,vN,vB,vBN,vCab; in vec4 vC,vD; flat in int vM; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_EMIT_GLSL}
         uniform sampler2D uCA,uCN; uniform samplerCube uSkyCube; uniform float uBrake,uCabin,uGlassA; uniform vec3 uCabMin,uCabMax;
         float ggx(float nh,float a){ float a2=a*a, d=nh*nh*(a2-1.)+1.; return a2/(3.14159*d*d); }
         vec3 env(vec3 R,float r){ vec3 c=textureLod(uSkyCube,R,r*7.).rgb; return mix(c,mix(uAmbG,uAmbS,.3)*.6,smoothstep(0.,-.25,R.y)); }
@@ -644,10 +644,10 @@ class CarSystem extends PESystem {
           if(cc>0.){ float Fc=.04+.96*pow(1.-nv,5.); c=c*(1.-Fc*cc)+cc*(Fc*env(R,.06)*(.6+.4*sh)+uSunC*sh*nl*ggx(nh,.004)*.04/(4.*lh*lh)); }
           float al=1.; if(m==2){ float Fg=.06+.94*pow(1.-nv,5.); c=alb*.25*(uSunC*nl*sh*.3+amb)+env(R,.02)*Fg; al=uGlassA>0.?mix(uGlassA,1.,Fg):1.; }
           c+=alb*(1.-metal)*geSpot(vW,n); geGB2(n,alb*(1.-metal)+metal*.3,rough); c+=emis; o0=vec4(geFog(c*uExp,-V,dist),min(dist,4.9e4)); geEm((geFog(emis*uExp,-V,dist)-geFog(vec3(0.),-V,dist))*al,1.); if(al<1.) o0=vec4(o0.rgb*al,al); }`, GEV_CAR_VS)));
-    const cab = !!(this.G.rigCur && this.G.rigCur.interior), K = R.K, CI = GM.inv(R.Mc || GM.basis(C.l, C.u, C.f, C.pos));
+    const cab = !!(this.R.camera.rigCur && this.R.camera.rigCur.interior), K = R.K, CI = GM.inv(R.Mc || GM.basis(C.l, C.u, C.f, C.pos));
     geUse(pr, depth ? { uVP: U.uVP, uBendR: 0, uCarInv: CI } : { ...U, uCA: { tex: R.tA || FXR.refl.dummy2D().tex }, uCN: { tex: R.tN || FXR.refl.dummy2D().tex }, uBrake: C.brake, uCabin: cab ? 1 : 0, uCabMin: [-K.glassHalfW - .08, .2, K.glassZ0 + .02], uCabMax: [K.glassHalfW + .08, K.glassY0 + .14, K.glassZ1 - .08], uGlassA: 0, uCarInv: CI });
     if (!depth)
-      FXR.refl.bindCube(pr, 'uSkyCube', this.G.sky.tex, 12);
+      FXR.refl.bindCube(pr, 'uSkyCube', this.R.core.skyState.tex, 12);
     gl.uniformMatrix4fv(pr.u.uJ, false, Jm);
     gl.uniform3fv(pr.u.uJB, R.jBf);
     if (this.vis || depth) {

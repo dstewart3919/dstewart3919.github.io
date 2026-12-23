@@ -11,35 +11,10 @@
        the real geometry is drawn over it. So the whole planet is one lookup per pixel far away and full detail near the island.
    LIMIT   Only the island's square has real geometry, plants and simulated water. Other land is colour and shading on the sphere.
    ===================================================================== */
-const GPL = {
-  /* map coordinates (x, height, z) -> position on the planet */
-  bend(p, R) {
-    const s = Math.hypot(p[0], p[2]);
-    if (!R || s < 1e-9)
-      return [p[0], p[1], p[2]];
-    const th = s / R, hf = Math.sin(th / 2), k = (R + p[1]) * Math.sin(th) / s;
-    return [p[0] * k, p[1] * Math.cos(th) - 2 * R * hf * hf, p[2] * k];
-  },
-  /* position on the planet -> map coordinates */
-  unbend(q, R) {
-    const y = q[1] + R, hz = Math.hypot(q[0], q[2]), r = Math.hypot(hz, y), s = Math.atan2(hz, y) * R, k = hz > 1e-9 ? s / hz : 1;
-    return [q[0] * k, r - R, q[2] * k];
-  },
-  /* a direction given in the map's frame at map point q -> the planet's frame (sg = -1: the other way) */
-  rot(q, v, R, sg = 1) {
-    const s = Math.hypot(q[0], q[2]);
-    if (!R || s < 1e-9)
-      return [v[0], v[1], v[2]];
-    const th = sg * s / R, c = Math.cos(th), sn = Math.sin(th), dx = q[0] / s, dz = q[2] / s, a = v[0] * dx + v[2] * dz, b = v[1], a2 = a * c + b * sn, b2 = -a * sn + b * c;
-    return [v[0] + (a2 - a) * dx, b2, v[2] + (a2 - a) * dz];
-  },
-  rotInv(q, v, R) {
-    return GPL.rot(q, v, R, -1);
-  }
-};
 class PlanetSystem extends PESystem {
   static key = 'planet';
-  static needs = ['terrain', 'water'];
+  static needs = ['terrain', 'water', 'player', 'camera', 'frame'];
+  static uses = ['ocean']; /* asked for when they are there */
   constructor() {
     super('planet', { label: 'Planet and space', file: 'planet/ge_planet.js', groups: ['Planet'] });
     this.res = null;
@@ -61,8 +36,8 @@ class PlanetSystem extends PESystem {
     if (!P.planet) {
       if (this.bendR) {
         this.bendR = 0;
-        this.G.bkDirty = true;
-        this.G.obSig = '';
+        this.R.terrain.bkDirty = true;
+        this.R.player.obSig = '';
       }
       this.pcam = null;
       return null;
@@ -70,15 +45,15 @@ class PlanetSystem extends PESystem {
     const R = P.planetR * 1000;
     if (R !== this.bendR) {
       this.bendR = R;
-      this.G.bkDirty = true;
-      this.G.obSig = '';
+      this.R.terrain.bkDirty = true;
+      this.R.player.obSig = '';
     }
-    const Y = this.G.ply, free = (Y && (Y.on || Y.fly)) || this.G.rigFree;
+    const Y = this.R.player.ply, free = (Y && (Y.on || Y.fly)) || this.R.camera.rigFree;
     let eyeB, taB, upB; /* rigFree: a car camera rig places the eye (ge_cams.js) */
     if (free) {
       eyeB = GPL.bend(eye, R);
       taB = GPL.bend(ta, R);
-      upB = GPL.rot(eye, this.G.camUp || [0, 1, 0], R);
+      upB = GPL.rot(eye, this.R.player.camUp || [0, 1, 0], R);
     }
     else {
       const tf = [P.tx, Math.max(this.R.terrain.heightAt(P.tx, P.tz), this.R.water.seaBase ? 0 : -1e4) + 2 + (P.ty || 0), P.tz], T = GPL.bend(tf, R), d = P.camDist, ob = GPL.rot(tf, [Math.sin(a) * Math.cos(el) * d, Math.sin(el) * d, Math.cos(a) * Math.cos(el) * d], R);
@@ -287,9 +262,9 @@ class PlanetSystem extends PESystem {
     this.build();
     this.bake(P, X.R);
     const N = this.res, RF = FXR.refl, A = this.atmoParams(P), sp = P.cloudSpeedP ?? 1;
-    geUse(N.prog, { ...U, uRoB0: X.eyeB, uFB: X.camB.f, uRB: X.camB.r, uUB: X.camB.u, uPR: X.R, uH: X.alt, uClK: X.volK, uClFar: X.clFar, uGeo: X.geo, uOcR: (typeof OcSurf !== 'undefined' && X.geo > .75 && OcSurf.active(P)) ? OcSurf.reach : 0, uMacOn: this.G.mac && this.G.mac.ok ? 1 : 0, uShellH: X.shellH, uBandK: X.bandK, uAtmK: X.atmK,
-      uPlanar: X.usePl ? 1 : 0, uPl: { tex: this.G.pl.tex }, uRes: [g.w, g.h], uRefD: X.refD, uWCol: hex2lin(P.waterCol), uWindK: X.wk, uDrift: this.R.core.time * .0012 * sp, uCT: this.R.core.time * .025 * sp, uCSpan: .07, uTrans: N.trans, uAtm: [A.HR, A.HM, A.Ht, A.I], uSunSpace: [2.85, 2.78, 2.62] });
-    RF.bindCube(N.prog, 'uSkyCube', this.G.sky.tex, 12);
+    geUse(N.prog, { ...U, uRoB0: X.eyeB, uFB: X.camB.f, uRB: X.camB.r, uUB: X.camB.u, uPR: X.R, uH: X.alt, uClK: X.volK, uClFar: X.clFar, uGeo: X.geo, uOcR: (this.R.ocean && X.geo > .75 && this.R.ocean.active(P)) ? this.R.ocean.reach : 0, uMacOn: this.R.terrain.mac && this.R.terrain.mac.ok ? 1 : 0, uShellH: X.shellH, uBandK: X.bandK, uAtmK: X.atmK,
+      uPlanar: X.usePl ? 1 : 0, uPl: { tex: this.R.frame.pl.tex }, uRes: [g.w, g.h], uRefD: X.refD, uWCol: hex2lin(P.waterCol), uWindK: X.wk, uDrift: this.R.core.time * .0012 * sp, uCT: this.R.core.time * .025 * sp, uCSpan: .07, uTrans: N.trans, uAtm: [A.HR, A.HM, A.Ht, A.I], uSunSpace: [2.85, 2.78, 2.62] });
+    RF.bindCube(N.prog, 'uSkyCube', this.R.core.skyState.tex, 12);
     RF.bindCube(N.prog, 'uCubeA', N.land.tex, 10);
     RF.bindCube(N.prog, 'uCubeB', N.cloud.tex, 11);
     gl.activeTexture(gl.TEXTURE0);
@@ -305,7 +280,7 @@ class PlanetSystem extends PESystem {
   /* the air over everything already drawn (island geometry included, so it and the planet around it get the same haze); returns the texture that holds the result */
   atmoDraw(P, X, src, g) {
     const N = this.res, A = this.atmoParams(P);
-    pass(N.atmo, { uScene: src, uTrans: N.trans, uAtm: [A.HR, A.HM, A.Ht, A.I], uBR: A.BR, uBM: A.BM, uSunSpace: [2.85, 2.78, 2.62], uRoB0: X.eyeB, uFB: X.camB.f, uRB: X.camB.r, uUB: X.camB.u, uSunL: this.G.sunL, uPR: X.R, uZoom: X.zoom, uAspect: X.aspect, uAtmK: X.atmK, uSeed: P.planetSeed, uRes: [g.w, g.h] }, g);
+    pass(N.atmo, { uScene: src, uTrans: N.trans, uAtm: [A.HR, A.HM, A.Ht, A.I], uBR: A.BR, uBM: A.BM, uSunSpace: [2.85, 2.78, 2.62], uRoB0: X.eyeB, uFB: X.camB.f, uRB: X.camB.r, uUB: X.camB.u, uSunL: this.R.frame.sunL, uPR: X.R, uZoom: X.zoom, uAspect: X.aspect, uAtmK: X.atmK, uSeed: P.planetSeed, uRes: [g.w, g.h] }, g);
     return g.T[0];
   }
 }

@@ -36,7 +36,7 @@ Predator.part('player', { fields: ["_md", "balls", "camUp", "gIdx", "obSig", "pl
        clipped away, which costs less than another call). With detail levels (lv, and the program P whose uStride is set per level) each level is its own set of runs,
        and a run never spans a visible bucket of another level. Returns the triangles sent. */
     gridDraw(stride, vis, wetOnly, P, lv) {
-      const K = this.G.bk, wet = K.wet, all = !wetOnly || this.G.live, gap = wetOnly ? 1 : 3, F = K.rf || (K.rf = new Int32Array(256)), C = K.rc || (K.rc = new Int32Array(256)), G = this.G.gridIdx();
+      const K = this.R.terrain.bk, wet = K.wet, all = !wetOnly || this.R.water.live, gap = wetOnly ? 1 : 3, F = K.rf || (K.rf = new Int32Array(256)), C = K.rc || (K.rc = new Int32Array(256)), G = this.G.gridIdx();
       const md = this._md === undefined ? (this._md = gl.getExtension('WEBGL_multi_draw') || null) : this._md, L0 = Math.round(Math.log2(stride)), on = c => vis[c] && (all || wet[c]);
       let n = 0, tris = 0;
       for (let L = 0; L < 5; L++) {
@@ -104,7 +104,7 @@ Predator.part('player', { fields: ["_md", "balls", "camUp", "gIdx", "obSig", "pl
     /* terrain detail level per bucket: the coarsest spacing whose largest height error (worked out in bucketsBuild) stays under meshErr pixels at the bucket's nearest
        distance from the eye. Flat ground and far ground get few triangles; slopes near the camera keep every one. The outer ring (the skirt) stays at the base level. */
     meshLod(P, eye, fov, base) {
-      const K = this.G.bk;
+      const K = this.R.terrain.bk;
       if (!K || !K.err)
         return null;
       const lv = K.lv || (K.lv = new Uint8Array(256)), U4 = K.lvU || (K.lvU = new Uint32Array(64)), N = GE_N, S = this.R.terrain.size, cs = S / N, pxA = 2 * Math.tan(fov * .5) / Math.max(1, gl.drawingBufferHeight), tau = P.meshErr ?? 1;
@@ -133,7 +133,7 @@ Predator.part('player', { fields: ["_md", "balls", "camUp", "gIdx", "obSig", "pl
       return o;
     },
     gripAt(x, z) {
-      const g = GP_GRIP[this.G.ID[this.G.cellAt(x, z)]];
+      const g = GP_GRIP[this.R.terrain.ID[this.R.terrain.cellAt(x, z)]];
       return g === undefined ? .9 : g;
     },
     /* ---------- root flares ---------- */
@@ -209,12 +209,12 @@ Predator.part('player', { fields: ["_md", "balls", "camUp", "gIdx", "obSig", "pl
       this.rt = { tex, vao, ib, ia, cap, prog, n: 0 };
     },
     rootsDraw(P, U) {
-      const V = this.G.veg;
-      if (!P.roots || !P.plants || !V || !V.sets.length || V.queue.length || !this.G.eye)
+      const V = this.R.vegetation.veg;
+      if (!P.roots || !P.plants || !V || !V.sets.length || V.queue.length || !this.R.frame.eye)
         return;
       if (!this.rt)
         this.G.rootsInit();
-      const R = this.rt, A = R.ia, eye = this.G.eye, far = 95, rs = P.rootSize || 1;
+      const R = this.rt, A = R.ia, eye = this.R.frame.eye, far = 95, rs = P.rootSize || 1;
       let n = 0;
       for (let k = 0; k < 3 && k < V.sets.length; k++)
         for (const va of V.sets[k].vars) {
@@ -267,7 +267,7 @@ Predator.part('player', { fields: ["_md", "balls", "camUp", "gIdx", "obSig", "pl
     },
     /* where the player starts: on the ring road, facing the mountain; without a road, the nearest dry land to the middle */
     playSpawnAt() {
-      const r = this.G.roads && this.G.roads[0];
+      const r = this.R.terrain.roads && this.R.terrain.roads[0];
       let x = 0, z = 0;
       if (r) {
         x = r.pts[0];
@@ -301,7 +301,7 @@ Predator.part('player', { fields: ["_md", "balls", "camUp", "gIdx", "obSig", "pl
     playSync(P) {
       const Y = this.G.playInit(), mi = GE_CAM.indexOf(P.camMode), player = mi === 1 || mi === 2, fly = mi === 3;
       if (fly && !Y.fly) {
-        this.G.flyStart();
+        this.R.camera.flyStart();
         Y.fly = true;
       }
       else if (!fly && Y.fly) {
@@ -310,9 +310,9 @@ Predator.part('player', { fields: ["_md", "balls", "camUp", "gIdx", "obSig", "pl
       }
       if (player && !Y.on) {
         Y.on = true;
-        if (!Y.spawned || Y.genN !== this.G.genN || Y.pos[1] < -50) {
+        if (!Y.spawned || Y.genN !== this.R.terrain.genN || Y.pos[1] < -50) {
           this.G.playRespawn();
-          Y.genN = this.G.genN;
+          Y.genN = this.R.terrain.genN;
           Y.spawned = true;
         }
         Y.fp = mi === 2;
@@ -330,13 +330,13 @@ Predator.part('player', { fields: ["_md", "balls", "camUp", "gIdx", "obSig", "pl
       const ui = player ? 'play' : fly ? 'fly' : '';
       if (ui !== (Y.ui || '')) {
         Y.ui = ui;
-        this.G.playUI(ui);
+        this.R.gui.playUI(ui);
       }
     }, /* the pill is under: keep the camera under the surface with it, not skimming the waves */
     /* push the pill (three spheres up its axis) out of the ground and out of any object it touches; what it touched goes to the motor as contacts */
     /* the deepest the swim level may go here: the bottom of the pill stays just above the bed */
     diveMax(x, z) {
-      return Math.max(0, this.G.stillWaterAt(x, z) - 1.1 - this.R.terrain.heightAt(x, z) - .05);
+      return Math.max(0, this.R.water.stillWaterAt(x, z) - 1.1 - this.R.terrain.heightAt(x, z) - .05);
     },
     /* one fixed step of the Roll Pit motor: input and gravity in, move and slide here, contact rules out, then ride whatever floor is moving */
     playStep(P, dt) {
@@ -349,7 +349,7 @@ Predator.part('player', { fields: ["_md", "balls", "camUp", "gIdx", "obSig", "pl
       inp.yaw = Y.yaw;
       inp.sprint = Y.run || K.has('ShiftLeft') || K.has('ShiftRight');
       inp.jump = Y.jump || K.has('Space');
-      if (this.G.inBush(Y.pos[0], Y.pos[2])) {
+      if (this.R.physics.inBush(Y.pos[0], Y.pos[2])) {
         inp.moveX *= .45;
         inp.moveZ *= .45;
         inp.sprint = false;
@@ -380,13 +380,13 @@ Predator.part('player', { fields: ["_md", "balls", "camUp", "gIdx", "obSig", "pl
         p[0] += d.x / n;
         p[1] += d.y / n;
         p[2] += d.z / n;
-        this.G.playCollide(p, C);
+        this.R.physics.playCollide(p, C);
       }
       if (pre.snap && ms.grounded && !Y.swim) {
         const foot = p[1] - GP_HALF - GP_R, h = this.R.terrain.heightAt(p[0], p[2]), gap = foot - h;
         if (gap > 0 && gap < .28) {
           p[1] -= gap;
-          const N3 = this.G.nAt(p[0], p[2], this.G._n3);
+          const N3 = this.G.nAt(p[0], p[2], this.R.physics._n3);
           C.push({ normal: { x: N3[0], y: N3[1], z: N3[2] }, friction: this.G.gripAt(p[0], p[2]), restitution: 0 });
         }
       } /* stay on the ground going downhill */
@@ -394,8 +394,8 @@ Predator.part('player', { fields: ["_md", "balls", "camUp", "gIdx", "obSig", "pl
       p[0] = x0 + out.x + pre.carry.x;
       p[1] = y0 + out.y + pre.carry.y;
       p[2] = z0 + out.z + pre.carry.z;
-      this.G.playCollide(p, null);
-      const lim = this.R.terrain.size * (this.G.streamLim || .75);
+      this.R.physics.playCollide(p, null);
+      const lim = this.R.terrain.size * (this.R.terrain.streamLim || .75);
       p[0] = clamp(p[0], -lim, lim);
       p[2] = clamp(p[2], -lim, lim);
       Y.vel[0] = (p[0] - x0) / dt;
@@ -405,34 +405,34 @@ Predator.part('player', { fields: ["_md", "balls", "camUp", "gIdx", "obSig", "pl
         this.G.playRespawn();
       Y.shootT -= dt;
       if ((Y.fire || K.has('KeyF') || K.has('KeyE')) && Y.shootT <= 0) {
-        this.G.playShoot(P);
+        this.R.physics.playShoot(P);
         Y.shootT = .22;
       }
     },
     playUpdate(dt, P) {
       const Y = this.G.playInit();
       this.G.playSync(P);
-      const sig = (P.floaters ? 1 : 0) + '|' + this.G.genN + '|' + (this.G.bendR || 0) + '|' + P.objFloatingStatic + P.objFloatingCollide + P.objFloatingShadow; /* v180: the object-flag settings rebuild them too */
+      const sig = (P.floaters ? 1 : 0) + '|' + this.R.terrain.genN + '|' + (this.R.planet.bendR || 0) + '|' + P.objFloatingStatic + P.objFloatingCollide + P.objFloatingShadow; /* v180: the object-flag settings rebuild them too */
       if (sig !== this.obSig && this.R.terrain.heights) {
         this.obSig = sig;
-        this.G.objBuild(P);
+        this.R.entities.objBuild(P);
       }
       if (Y.fly)
-        this.G.flyStep(dt, P);
+        this.R.camera.flyStep(dt, P);
       Y.acc = Math.min(Y.acc + dt, 4 * GP_H);
       while (Y.acc >= GP_H) {
         Y.acc -= GP_H;
-        this.G.objUpdate((this.ptime = (this.ptime || 0) + GP_H));
+        this.R.entities.objUpdate((this.ptime = (this.ptime || 0) + GP_H));
         if (Y.on)
           this.G.playStep(P, GP_H);
-        this.G.ballsStep(P, GP_H);
+        this.R.physics.ballsStep(P, GP_H);
       }
     },
     /* pinch or wheel: in player mode it moves the chase camera in and out, and all the way in is first person */
     zoom(f, P) {
       const Y = this.ply;
-      if (Y && Y.fly && this.G.fly) {
-        this.G.fly.speed = clamp((this.G.fly.speed + 4) / f - 4, 0, 400);
+      if (Y && Y.fly && this.R.camera.fly) {
+        this.R.camera.fly.speed = clamp((this.R.camera.fly.speed + 4) / f - 4, 0, 400);
         return null;
       }
       if (Y && Y.on) {

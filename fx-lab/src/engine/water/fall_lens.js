@@ -26,7 +26,8 @@ const GE_FALL_LENS = `uniform sampler2D uSrc; uniform float uT,uK,uA,uSheet;
     o=vec4(c,1.); }`;
 class FallLens extends PESystem {
   static key = 'fallLens';
-  static needs = [];
+  static needs = ['renderer', 'water', 'frame'];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('water.fallLens', { label: 'Water running over the lens at a waterfall', file: 'water/fall_lens.js', groups: ['Water'] });
     this.k = 0;
@@ -40,12 +41,12 @@ class FallLens extends PESystem {
     Predator.step('water.fallLens', 'how far the camera is inside a waterfall', function (dt, t, P) {
       S.update(this, P, dt);
     }, 99);
-    (GameEngine.screenFx || (GameEngine.screenFx = [])).push({ name: 'water on the lens', on: () => this.k > .01, apply: (src, t) => this.apply(src, t) });
+    (this.R.renderer.screenFx || (this.R.renderer.screenFx = [])).push({ name: 'water on the lens', on: () => this.k > .01, apply: (src, t) => this.apply(src, t) });
     R.commands.on('fallLens', () => ({ k: +this.k.toFixed(2), sheet: +this.sheet.toFixed(2) }), 'how much water is running over the lens');
   }
   /* target strength: inside a curtain 1, in the mist at its foot up to .45 (beads, no sheet) */
   aim(G, P) {
-    const L = G.falls, e = G.eye;
+    const L = this.R.water.falls, e = this.R.frame.eye;
     if (!L || !L.length || !e || P.falls === false || P.onFalls === false || P.fallLens === false)
       return [0, 1];
     let best = 0, sheet = 1;

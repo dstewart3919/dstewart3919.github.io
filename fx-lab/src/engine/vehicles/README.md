@@ -10,7 +10,11 @@ vehicles: the part of  that belongs to this system
 vehicles: the Rig & Motion Lab cars on the first closed road (carLoad, carTrack, carStep, carMats, vehDraw), kicker ramp
 
 
-## `car_data.js` (2 KB)
+## `car_data_shared.js` (2 KB)
+vehicles: the part of  that belongs to this system
+
+
+## `car_data.js` (1 KB)
 vehicles: the part of  that belongs to this system
 
 

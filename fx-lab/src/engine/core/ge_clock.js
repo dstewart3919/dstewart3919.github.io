@@ -8,7 +8,6 @@
    capBegin(o)      take over the clock: hold the page's loop, start time, frame count, seed and every frame-to-frame memory from a known state
    capFrame()       draw one frame with the fixed time step        capEnd()   give the clock back and put the scene's own time back
    ===================================================================== */
-const geRnd = () => GameEngine.rnd();
 Object.assign(GameEngine, {
   now() {
     return this.cap ? this.cap.clock : performance.now();

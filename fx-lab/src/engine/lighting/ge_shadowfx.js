@@ -26,7 +26,8 @@ const GESF_BLUR = GE_HEAD + `layout(location=0) out vec4 o; uniform sampler2D uS
   void main(){ vec2 uv=gl_FragCoord.xy/uV, s=vec2(0.); float w=0.; for(int i=-3;i<=3;i++){ float k=exp(-float(i*i)*.22); s+=texture(uSrc,clamp(uv+uDir*float(i)/uV,uLo,uHi)).rg*k; w+=k; } o=vec4(s/w,0.,1.); }`;
 class ShadowFilterSystem extends PESystem {
   static key = 'shadowFilter';
-  static needs = [];
+  static needs = ['entities', 'lighting'];
+  static uses = ['log', 'horizon', 'commands']; /* asked for when they are there */
   constructor() {
     super('lighting.shadowFilter', { label: 'Shadow filtering: PCF, hard, PCSS, variance; the effect object\'s cone shadow', file: 'lighting/ge_shadowfx.js', groups: ['Shadow filtering'] });
     this.raw = null;
@@ -48,7 +49,7 @@ class ShadowFilterSystem extends PESystem {
   init(R) {
     this.R = R;
     const S = this, G = this.G = R.engine;
-    Object.assign(GameEngine, { passShadowFilter(X) {
+    Predator.define({ passShadowFilter(X) {
         S.draw(this, X);
       } });
     Predator.pass({ fn: 'passShadowFilter', sys: 'lighting.shadowFilter', label: 'shadow filter maps', reads: 'P F geoOn NC', makes: '', at: 55 });
@@ -103,15 +104,15 @@ class ShadowFilterSystem extends PESystem {
       }
       catch (e) {
         this.failed = String(e && e.message || e).slice(0, 400);
-        if (typeof PELog !== 'undefined')
-          PELog.add('shadow filter shader', this.failed);
+        if (this.R.log)
+          this.R.log.add('shadow filter shader', this.failed);
       }
     }
     return this.p;
   }
   /* which cascade tiles were redrawn since this system last looked (the shadow pass keeps a cached cascade's matrix object) */
   dirty(G, NC, force) {
-    const out = [], C = G.shC || [];
+    const out = [], C = this.R.lighting.shC || [];
     for (let i = 0; i < NC; i++) {
       if (force || C[i] !== this.seen[i]) {
         out.push(i);
@@ -121,9 +122,9 @@ class ShadowFilterSystem extends PESystem {
     return out;
   }
   draw(G, X) {
-    const { P, F, geoOn } = X, NC = typeof Horizon !== 'undefined' ? Horizon.drawn(P, X.NC) : X.NC, m = this.mode(P);
+    const { P, F, geoOn } = X, NC = this.R.horizon ? this.R.horizon.drawn(P, X.NC) : X.NC, m = this.mode(P);
     let fl = GE_SHFILT_FLAG[m] || '';
-    if (!geoOn || P.onShadows === false || !NC || !G.atlas) {
+    if (!geoOn || P.onShadows === false || !NC || !this.R.lighting.atlas) {
       this.flagNow = '';
       return;
     }
@@ -135,7 +136,7 @@ class ShadowFilterSystem extends PESystem {
       const R = this.ensureRaw(), tl = this.dirty(G, NC, false);
       if (tl.length) {
         gl.disable(gl.SCISSOR_TEST);
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, G.atlas.fb);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.R.lighting.atlas.fb);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, R.fb);
         for (const i of tl) {
           const x = (i % 2) * 1024, y = (i >> 1) * 1024;
@@ -157,7 +158,7 @@ class ShadowFilterSystem extends PESystem {
         const V = +(P.vsmRes || 1024) || 1024, S = this.ensureVsm(V), sig = V + '|' + (P.vsmBlur ?? 1.5), tl = this.dirty(G, NC, sig !== this.vsig);
         this.vsig = sig;
         if (tl.length) {
-          const K = Math.max(1, Math.min(4, 2048 / V | 0)), T = V >> 1, br = P.vsmBlur ?? 1.5, A = G.atlas.tex;
+          const K = Math.max(1, Math.min(4, 2048 / V | 0)), T = V >> 1, br = P.vsmBlur ?? 1.5, A = this.R.lighting.atlas.tex;
           gl.disable(gl.DEPTH_TEST);
           gl.disable(gl.BLEND);
           gl.depthMask(false);
@@ -202,11 +203,11 @@ class ShadowFilterSystem extends PESystem {
       fl = fl ? fl + ',SHCONE' : 'SHCONE';
     this.flagNow = fl;
     this.stat.frames++;
-    if (G.pm)
-      G.pm('shadow filter maps');
+    if (this.R.lighting.pm)
+      this.R.lighting.pm('shadow filter maps');
   }
   orb(P) {
-    const G = this.G, o = G && G.orb;
+    const G = this.G, o = G && this.R.entities.orb;
     if (!o || P.onEffect === false || !P.orbFx || P.orbFx === 'Off')
       return null;
     if (typeof P_orbOn === 'function' && !P_orbOn(G))

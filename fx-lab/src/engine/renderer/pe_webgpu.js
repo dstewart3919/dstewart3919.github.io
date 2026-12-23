@@ -14,6 +14,7 @@
 class WebGPUBridge extends PESystem {
   static key = 'webgpu';
   static needs = [];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('renderer.webgpu', { label: 'WebGPU beside WebGL: the hybrid port (device, canvas bridge)', file: 'renderer/pe_webgpu.js', groups: ['Lens (engine)'] });
     this.want = false;
@@ -42,7 +43,7 @@ class WebGPUBridge extends PESystem {
       if (S.ready && P.webgpuTest)
         S.test(t);
     }, 9);
-    Object.assign(GameEngine, { passWebGPUTest(X) {
+    Predator.define({ passWebGPUTest(X) {
         if (S.ready && state.game_engine.fx.webgpuTest && S.bridges.test)
           S.showTest(X);
       } });

@@ -13,7 +13,8 @@
    Registrations are owned: while a system's init runs (and while its file is evaluated again by reload) the steps, jobs, passes, busy and fresh hooks,
    pauses, shared uniforms, shader flags, commands, event subscriptions and object-flag kinds it signs in are noted against it. dispose() (the default on
    every system) takes them all out again, plus anything signed in under its name, then calls the system's own disposeGL() (its meshes and textures) and
-   deletes the shader programs it names in static programs=[...] (keys of the engine's program cache), so they are compiled again from the new text.
+   deletes the shader programs it names in static programs=[...] (keys of the engine's program cache), so they are compiled again from the new text;
+   last, everything else it made on the GPU is freed (core/pe_gl_own.js: each GL object is noted against the system that made it).
    Live reload: `reload <system>` (GE.reload(name)) fetches the system's source files again (its file field, from engine/ next to the page: the split build
    serves them from the same folder; the dev server, tools/ge_server.cjs, and python's http.server from the build folder both do), compiles them first
    (a syntax error changes nothing), disposes the old instance, runs the file again in its own scope (its constants and class are new; the page's are left),
@@ -21,8 +22,8 @@
    in static persist=[...], and runs init with the same R. Steps and passes go back to their old places in the frame. Settings are in the settings state
    and are kept as they are. A top-level let in the file (page state such as PE_DEBUG) stays the page's one variable. Limits: code in other files that copied one
    of the file's constants or functions keeps the old one; a constructor that hooks the outside world with its own `this` (wrapping gl, as the texture
-   manager does) is not supported; systems made of parts (old form) are not reloaded. Works for: events, wind, spatial, rocks, nav (and other classes
-   whose init is their only hook-up).
+   manager does) is not supported; Systems made of parts
+   reload through core/pe_reload_parts.js.
    ===================================================================== */
 PECore.prototype.iface = function (key, def) {
   (this.ifaces || (this.ifaces = [])).push({ key, def });
@@ -156,10 +157,12 @@ PECore.prototype.wireHook = function (R) {
   this.check = PE_CHECK;
   this.reach = {};
   if (R.commands) {
+    R.commands.on('glowners', () => C.glOwned(), 'glowners: GL objects alive by the system that made them (dispose and reload free a system\'s own)');
     R.commands.on('interfaces', w => C.interfaces(w), 'interfaces [system]: each system\'s needs, interface and (with ?pecheck) what it touched past them while running');
     R.commands.on('reload', n => C.reload(n), 'reload system: fetch the system\'s source again and swap it in while the scene runs (its settings and kept state stay)');
   }
   if (typeof GE !== 'undefined') {
+    GE.glOwners = () => C.glOwned();
     GE.interfaces = w => C.interfaces(w);
     GE.reload = n => C.reload(n);
   }
@@ -267,7 +270,7 @@ PECore.prototype.unregister = function (s) {
   s.passes = [];
   return gone;
 };
-PESystem.prototype.dispose = function () {
+PESystem.prototype.dispose = function (keep) {
   const gone = Predator.unregister(this);
   if (typeof this.disposeGL === 'function')
     try {
@@ -289,6 +292,7 @@ PESystem.prototype.dispose = function () {
       }
     delete G.p[k];
   }
+  gone.gl = Predator.glFree ? Predator.glFree(this, keep) : null; /* everything it made on the GPU (core/pe_gl_own.js) */
   return gone;
 };
 /* ---------- live reload ---------- */
@@ -377,7 +381,8 @@ PECore.prototype.reload = async function (name) {
   for (const k of Old.persist || [])
     keep[k] = s[k];
   const before = { steps: this.steps.filter(e => e.sys === s).length, passes: this.passes.filter(e => e.sys === s).length };
-  const gone = s.dispose();
+  const open = this.reloadStart ? this.reloadStart() : null;
+  const gone = s.dispose(this.glHeld ? this.glHeld(s, keep) : null); /* what the engine or another system still uses stays */
   this.owner = s;
   let Cls, err = null;
   try {
@@ -385,13 +390,22 @@ PECore.prototype.reload = async function (name) {
     if (typeof Cls !== 'function')
       throw new Error('the file did not define ' + cls);
     const fresh = new Cls();
-    for (const k of Object.keys(s))
+    for (const k of Object.keys(s).concat(s._glw || []))
       delete s[k];
     Object.assign(s, fresh);
+    s.R = this.R;
     Object.setPrototypeOf(s, Cls.prototype);
     for (const k of Cls.persist || Old.persist || [])
       if (k in keep)
         s[k] = keep[k];
+    if (this.publishOn)
+      this.publishOn(s, s.constructor.key || s.name);
+    for (const f of this.ifaces || [])
+      if (f.key === Cls.key)
+        for (const n of Object.getOwnPropertyNames(f.def))
+          Object.defineProperty(s, n, { ...Object.getOwnPropertyDescriptor(f.def, n), enumerable: false, configurable: true });
+    if (this.glWatch)
+      this.glWatch(s);
     if (s.init)
       s.init(this.rFor(s, this.R));
   }
@@ -401,25 +415,11 @@ PECore.prototype.reload = async function (name) {
   finally {
     this.owner = null;
   }
-  /* steps and passes back in their old places in the frame */
-  for (const list of ['steps', 'jobs', 'passes']) {
-    const old = gone[list];
-    if (!old || !old.length)
-      continue;
-    const L = this[list], idx = new Map(L.map((e, i) => [e, i]));
-    for (const e of L)
-      if (e.sys === s) {
-        const o = old.find(x => x.e.sys === s && (x.e.name ?? x.e.label ?? x.e.fn) === (e.name ?? e.label ?? e.fn) && !x.used);
-        if (o) {
-          o.used = true;
-          e.at = o.at;
-          idx.set(e, o.i - .5);
-        }
-      }
-    L.sort((a, b) => a.at - b.at || idx.get(a) - idx.get(b));
-  }
+  /* steps, passes and hooks back in their old places in the frame (core/pe_reload_parts.js) */
+  if (open)
+    this.reloadClose(s, open);
   const after = { steps: this.steps.filter(e => e.sys === s).length, passes: this.passes.filter(e => e.sys === s).length };
   if (typeof GameEngine !== 'undefined' && GameEngine.events)
     GameEngine.events.emit('system.reloaded', { name: s.name, ok: !err });
-  return err ? { error: 'reload ' + s.name + ': ' + (err && err.message || err), files } : { reloaded: s.name, files, bytes: src.length, shared, ms: Math.round(performance.now() - t0), kept: Object.keys(keep), before, after };
+  return err ? { error: 'reload ' + s.name + ': ' + (err && err.message || err), files } : { reloaded: s.name, files, bytes: src.length, shared, ms: Math.round(performance.now() - t0), kept: Object.keys(keep), freed: gone.gl, before, after };
 };

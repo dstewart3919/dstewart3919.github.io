@@ -12,24 +12,25 @@
    ===================================================================== */
 class CameraLens extends PESystem {
   static key = 'lens';
-  static needs = [];
+  static needs = ['camera', 'frame', 'player'];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('camera.lens', { label: 'Camera: walking bob and lens presets', file: 'camera/pe_lens.js', groups: ['Camera'] });
     this.bob = { ph: 0, side: 1, t: -1, a: 0, steps: 0 };
   }
   init(R) {
     this.R = R;
-    const G = R.engine, L = this;
+    const L = this;
     GE.on('footstep', () => {
       L.bob.ph = 0;
       L.bob.side = -L.bob.side;
       L.bob.steps++;
     }); /* a foot lands: the head is at its lowest */
-    const pc = G.playCam;
-    G.playCam = function (P, eye, ta) {
+    const pc = this.R.core.hook('playCam');
+    this.R.core.hook('playCam', function (P, eye, ta) {
       pc.call(this, P, eye, ta);
       L.walk(this, P, eye, ta);
-    };
+    });
     Predator.step('camera.lens', 'lens presets: the letterbox for anamorphic', function (dt, t, P) {
       L.frame(this, P);
     }, 106);
@@ -56,21 +57,21 @@ class CameraLens extends PESystem {
   /* the anamorphic bars (the page's post pass draws them from the engine's screen effects; a car camera rig may ask for its own) */
   frame(G, P) {
     if (P.camMode !== GE_CAM[4])
-      G.camFx = null;
+      this.R.camera.camFx = null;
     if (P.lens !== GE_LENSES[2])
       return;
-    const a = G.aspect || 1, bars = Math.max(0, (1 - a / 2.39) / 2);
-    G.camFx = Object.assign({ blur: 0, ca: 0, vig: 0, grain: 0, flash: 0 }, G.camFx || {});
-    G.camFx.bars = Math.max(G.camFx.bars || 0, bars);
+    const a = this.R.frame.aspect || 1, bars = Math.max(0, (1 - a / 2.39) / 2);
+    this.R.camera.camFx = Object.assign({ blur: 0, ca: 0, vig: 0, grain: 0, flash: 0 }, this.R.camera.camFx || {});
+    this.R.camera.camFx.bars = Math.max(this.R.camera.camFx.bars || 0, bars);
   }
   walk(G, P, eye, ta) {
-    const Y = G.ply, B = this.bob, k = P.headBob ?? 1;
+    const Y = this.R.player.ply, B = this.bob, k = P.headBob ?? 1;
     if (!Y || !Y.on || Y.fly || !Y.fp || !(k > 0)) {
       B.a = 0;
       B.t = -1;
       return;
     }
-    const now = G.time, dt = B.t < 0 ? 0 : Math.min(Math.max(now - B.t, 0), .1);
+    const now = this.R.core.time, dt = B.t < 0 ? 0 : Math.min(Math.max(now - B.t, 0), .1);
     B.t = now;
     const v = Y.vel || [0, 0, 0], sp = Math.hypot(v[0], v[2]), ground = !Y.swim && (!Y.ms || Y.ms.grounded !== false);
     B.ph = (B.ph + dt * sp / (.6 + .1 * Math.min(sp, 6))) % 1; /* a step is 0.6 m at a stroll, 1.2 m at a run */
@@ -91,7 +92,7 @@ class CameraLens extends PESystem {
     ta[1] += dy * .8;
     ta[2] += rz * dx * .6; /* the target moves a little less: a slight nod and turn with the head */
     const roll = .2 * B.side * s * B.a;
-    G.camUp = [rx * roll, 1, rz * roll];
+    this.R.player.camUp = [rx * roll, 1, rz * roll];
   }
   report() {
     const P = state.game_engine.fx;

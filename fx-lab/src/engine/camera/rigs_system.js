@@ -2,7 +2,7 @@
 /* the car camera rigs (v131): a part of the camera system; its own state (rigCur, rigs, rigEl, rigLabel, rigCtx, rigsReady, _rigSub, _joltSub) lives in the system, everything else is reached through the engine (this.G) */
 Predator.part("camera", { fields: ["rigCur", "rigs", "rigEl", "rigLabel", "rigCtx", "rigsReady", "_rigSub", "_joltSub"], methods: {
     rigsBuild() {
-      const K = this.G.car.K, list = [];
+      const K = this.R.vehicles.car.K, list = [];
       for (const m of grMountDefs(K))
         list.push(new GRMount(m));
       list.push(new GRChase('chase', 'Chase', 'The standard third-person spring arm', { dist: 6.2, h: 1.9, lag: 4.2, yawLag: 3.5, ahead: 3, fov: 62, sf: 9, shake: .4 }), new GRChase('chaseFar', 'Far chase', 'Further back and higher, steadier', { dist: 12.5, h: 3.8, lag: 2.6, yawLag: 2.2, ahead: 6, fov: 52, sf: 5, shake: .25 }));
@@ -13,7 +13,7 @@ Predator.part("camera", { fields: ["rigCur", "rigs", "rigEl", "rigLabel", "rigCt
       list.unshift(d);
       by.director = d;
       this.rigs = { list, by };
-      const E = this.G.events;
+      const E = this.R.events;
       if (!this._rigSub) {
         this._rigSub = true;
         for (const [n, t] of [['vehicle.jump', 'jump'], ['vehicle.land', 'land'], ['vehicle.spin', 'spin'], ['vehicle.spinEnd', 'spinEnd']])
@@ -30,7 +30,7 @@ Predator.part("camera", { fields: ["rigCur", "rigs", "rigEl", "rigLabel", "rigCt
     rigsRemount() {
       if (!this.rigs)
         return;
-      for (const m of grMountDefs(this.G.car.K)) {
+      for (const m of grMountDefs(this.R.vehicles.car.K)) {
         const r = this.rigs.by[m[0]], fresh = new GRMount(m);
         r.def = fresh.def;
         r.params = fresh.params;
@@ -39,7 +39,7 @@ Predator.part("camera", { fields: ["rigCur", "rigs", "rigEl", "rigLabel", "rigCt
     },
     /* the track furniture: the flying camera's rail, TV towers on the outside of the bends, the dolly beside the longest straight, and for each fall the road's closest point */
     rigsTrack() {
-      const T = this.G.trk;
+      const T = this.R.vehicles.trk;
       if (!T || !this.rigs)
         return;
       const n = T.n, w = k => (k % n + n) % n;
@@ -55,7 +55,7 @@ Predator.part("camera", { fields: ["rigCur", "rigs", "rigEl", "rigLabel", "rigCt
         return (T.X[k] - cx) * lx + (T.Z[k] - cz) * lz > 0 ? 1 : -1;
       }; /* +1: the car's left is the outside of the loop */
       T.railAt = s => {
-        const k = w(Math.round(s / T.DS)), a = this.G.tYaw(s), sg = side(k), lx = Math.cos(a) * sg, lz = -Math.sin(a) * sg, x = this.G.tf(T.X, s) + lx * 15, z = this.G.tf(T.Z, s) + lz * 15, y = this.G.tf(T.Y, s) + 7 + 4 * Math.sin(s / 95);
+        const k = w(Math.round(s / T.DS)), a = this.R.vehicles.tYaw(s), sg = side(k), lx = Math.cos(a) * sg, lz = -Math.sin(a) * sg, x = this.R.vehicles.tf(T.X, s) + lx * 15, z = this.R.vehicles.tf(T.Z, s) + lz * 15, y = this.R.vehicles.tf(T.Y, s) + 7 + 4 * Math.sin(s / 95);
         return [x, Math.max(y, this.G.camGround([x, 0, z]) + 4), z];
       };
       T.tv = [];
@@ -72,7 +72,7 @@ Predator.part("camera", { fields: ["rigCur", "rigs", "rigEl", "rigLabel", "rigCt
         } /* the tightest bend nearby */
         const a = T.yaw[bk], sg = -(Math.sign(T.kD[bk]) || 1), lx = Math.cos(a) * sg, lz = -Math.sin(a) * sg;
         let x = T.X[bk] + lx * 24, z = T.Z[bk] + lz * 24;
-        if (this.G.waterAt(x, z) > this.R.terrain.heightAt(x, z)) {
+        if (this.R.water.waterAt(x, z) > this.R.terrain.heightAt(x, z)) {
           x = T.X[bk] - lx * 20;
           z = T.Z[bk] - lz * 20;
         }
@@ -98,10 +98,10 @@ Predator.part("camera", { fields: ["rigCur", "rigs", "rigEl", "rigLabel", "rigCt
       this.G.rigsFalls();
     },
     rigsFalls() {
-      const T = this.G.trk;
-      if (!T || !this.G.falls)
+      const T = this.R.vehicles.trk;
+      if (!T || !this.R.water.falls)
         return;
-      for (const F of this.G.falls) {
+      for (const F of this.R.water.falls) {
         let bd = 1e18, bk = 0;
         for (let k = 0; k < T.n; k++) {
           const d = (T.X[k] - F.base[0]) ** 2 + (T.Z[k] - F.base[2]) ** 2;
@@ -115,17 +115,17 @@ Predator.part("camera", { fields: ["rigCur", "rigs", "rigEl", "rigLabel", "rigCt
       }
     },
     camGround(p) {
-      return Math.max(this.R.terrain.heightAt(p[0], p[2]), this.G.waterAt(p[0], p[2]), this.R.water.seaBase ? 0 : -1e9);
+      return Math.max(this.R.terrain.heightAt(p[0], p[2]), this.R.water.waterAt(p[0], p[2]), this.R.water.seaBase ? 0 : -1e9);
     },
     rigsUpdate(dt, P) {
-      if (!this.G.carOn) {
+      if (!this.R.vehicles.carOn) {
         this.rigCur = null;
         return;
       }
       if (!this.rigs)
         this.G.rigsBuild();
-      const C = this.rigCtx || (this.rigCtx = {}), S = this.G.carSim;
-      Object.assign(C, { rnd: () => geRnd(), sim: S, T: this.G.trk, t: this.R.core.time, falls: this.G.falls, shakeK: P.rigShake ?? 1, jolt: Math.max(0, (C.jolt || 0) - dt * 2.5), rail: s => this.G.trk.railAt(s), ground: p => this.G.camGround(p), floor: (p, h) => {
+      const C = this.rigCtx || (this.rigCtx = {}), S = this.R.vehicles.carSim;
+      Object.assign(C, { rnd: () => geRnd(), sim: S, T: this.R.vehicles.trk, t: this.R.core.time, falls: this.R.water.falls, shakeK: P.rigShake ?? 1, jolt: Math.max(0, (C.jolt || 0) - dt * 2.5), rail: s => this.R.vehicles.trk.railAt(s), ground: p => this.G.camGround(p), floor: (p, h) => {
           const g = this.G.camGround(p) + h;
           if (p[1] < g)
             p[1] = g;
@@ -133,13 +133,13 @@ Predator.part("camera", { fields: ["rigCur", "rigs", "rigEl", "rigLabel", "rigCt
         } });
       if (!this._joltSub) {
         this._joltSub = true;
-        this.G.events.on('vehicle.land', d => {
+        this.R.events.on('vehicle.land', d => {
           if (this.rigCtx)
             this.rigCtx.jolt = Math.min(1.5, (d.impact || 0) * .12);
         });
       }
-      this.G.carMats();
-      C.body = this.G.car.body;
+      this.R.vehicles.carMats();
+      C.body = this.R.vehicles.car.body;
       this.rigs.by.director.v.shot = P.shotLen ?? 4.6;
       if (!this.rigsReady) {
         this.rigsReady = true;
@@ -169,8 +169,8 @@ Predator.part("camera", { fields: ["rigCur", "rigs", "rigEl", "rigLabel", "rigCt
         this.G.rigUI(P);
     },
     rigCutNow(R) {
-      this.G.taaCut = true;
-      this.G.events.emit('camera.cut', { rig: R.id, label: R.label || R.name });
+      this.R.renderer.taaCut = true;
+      this.R.events.emit('camera.cut', { rig: R.id, label: R.label || R.name });
     },
     rigNext(P, d) {
       const i = GE_RIG_NAMES.indexOf(P.carRig);
@@ -222,10 +222,10 @@ Predator.part("camera", { fields: ["rigCur", "rigs", "rigEl", "rigLabel", "rigCt
           save();
         }
       });
-      btn('right:14px;bottom:172px;height:46px;padding:0 16px;', 'Spin out', () => this.G.carSpin());
+      btn('right:14px;bottom:172px;height:46px;padding:0 16px;', 'Spin out', () => this.R.vehicles.carSpin());
       btn('left:50%;top:14px;transform:translateX(-50%);padding:7px 14px;display:none;', 'Orbit camera', () => {
         P.camMode = GE_CAM[0];
-        this.G.playSync(P);
+        this.R.player.sync(P);
         if (typeof refresh === 'function') {
           refresh(['camMode']);
           save();
@@ -251,8 +251,8 @@ Predator.part("camera", { fields: ["rigCur", "rigs", "rigEl", "rigLabel", "rigCt
   } });
 /* the engine's camera follows the live rig: playView reports a short camera distance round the car (detail levels, depth range); playCam places the eye, the aim and the roll */
 {
-  const G = GameEngine, pv = G.playView, pc = G.playCam, ps = G.playSync, zm = G.zoom, ptr = G.pointer;
-  G.playView = function (P) {
+  const pv = Predator.hook('playView'), pc = Predator.hook('playCam'), ps = Predator.hook('playSync'), zm = Predator.hook('zoom'), ptr = Predator.hook('pointer');
+  Predator.hook('playView', function (P) {
     if (P.camMode === GE_CAM[4] && this.rigCur && this.carOn) {
       const Q = Object.create(P), R = this.rigCur, C = this.carSim;
       Q.camDist = clamp(gr.len(gr.sub(R.pos, C.pos)), 3, 4000);
@@ -265,8 +265,8 @@ Predator.part("camera", { fields: ["rigCur", "rigs", "rigEl", "rigLabel", "rigCt
     }
     this.zNear = null;
     return pv.call(this, P);
-  };
-  G.playCam = function (P, eye, ta) {
+  }, 'camera');
+  Predator.hook('playCam', function (P, eye, ta) {
     if (P.camMode === GE_CAM[4] && this.rigCur && this.carOn) {
       const R = this.rigCur;
       eye[0] = R.pos[0];
@@ -281,8 +281,8 @@ Predator.part("camera", { fields: ["rigCur", "rigs", "rigEl", "rigLabel", "rigCt
     }
     this.rigFree = false;
     return pc.call(this, P, eye, ta);
-  };
-  G.playSync = function (P) {
+  }, 'camera');
+  Predator.hook('playSync', function (P) {
     const car = P.camMode === GE_CAM[4];
     if (car) {
       const Y = this.playInit();
@@ -305,22 +305,22 @@ Predator.part("camera", { fields: ["rigCur", "rigs", "rigEl", "rigLabel", "rigCt
       this.rigOverlay(false);
     this.camUp = null;
     return ps.call(this, P);
-  };
-  G.zoom = function (f, P) {
+  }, 'camera');
+  Predator.hook('zoom', function (f, P) {
     if (P && P.camMode === GE_CAM[4] && this.rigCur && this.rigCur.id === 'orbit') {
       this.rigCur.input(0, 0, Math.log(1 / f));
       return null;
     }
     return zm.call(this, f, P);
-  };
-  G.pointer = function (e, P) {
+  }, 'camera');
+  Predator.hook('pointer', function (e, P) {
     if (P && P.camMode === GE_CAM[4]) {
       if (this.rigCur && this.rigCur.id === 'orbit' && !e.first)
         this.rigCur.input(e.dx * 900, -e.dy * 400, 0);
       return;
     }
     return ptr.call(this, e, P);
-  };
+  }, 'camera');
 }
 /* signed in with the core: the car drives after the effects and before the player step; the rigs run after the player step; the car is its own pass after the
    world (into the scene buffer, with depth), its shadow goes into the near cascades from the shadow pass */
@@ -347,7 +347,7 @@ Predator.freshIf('vehicles', function () {
   this.rigsReady = false;
   this.rigCur = null;
 });
-Object.assign(GameEngine, { passVehicles(X) {
+Predator.define({ passVehicles(X) {
     const { P, geoOn, fin, U, g } = X;
     if (!geoOn || !fin || !this.carOn)
       return;

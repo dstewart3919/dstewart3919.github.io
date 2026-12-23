@@ -29,6 +29,10 @@
   "system": "core"
  },
  {
+  "file": "engine/renderer/pe_texcap_shared.js",
+  "system": "renderer"
+ },
+ {
   "file": "engine/renderer/pe_texcap.js",
   "system": "renderer"
  },
@@ -146,6 +150,22 @@
   "system": "core"
  },
  {
+  "file": "engine/core/pe_publish.js",
+  "system": "core"
+ },
+ {
+  "file": "engine/core/pe_published.js",
+  "system": "core"
+ },
+ {
+  "file": "engine/core/pe_gl_own.js",
+  "system": "core"
+ },
+ {
+  "file": "engine/core/pe_reload_parts.js",
+  "system": "core"
+ },
+ {
   "file": "engine/core/pe_workers.js",
   "system": "core"
  },
@@ -166,8 +186,16 @@
   "system": "events"
  },
  {
+  "file": "engine/core/ge_clock_shared.js",
+  "system": "core"
+ },
+ {
   "file": "engine/core/ge_clock.js",
   "system": "core"
+ },
+ {
+  "file": "engine/tiers/ge_tiers_shared.js",
+  "system": "tiers"
  },
  {
   "file": "engine/tiers/ge_tiers.js",
@@ -194,6 +222,10 @@
  },
  {
   "file": "engine/worldgen/climate.js",
+  "system": "worldgen"
+ },
+ {
+  "file": "engine/worldgen/world_cache_shared.js",
   "system": "worldgen"
  },
  {
@@ -266,6 +298,10 @@
   "system": "vegetation"
  },
  {
+  "file": "engine/vegetation/render_shared.js",
+  "system": "vegetation"
+ },
+ {
   "file": "engine/vegetation/render.js",
   "system": "vegetation",
   "from": "ge_render.js"
@@ -333,6 +369,10 @@
   "file": "engine/renderer/render5.js",
   "system": "renderer",
   "from": "ge_render.js"
+ },
+ {
+  "file": "engine/planet/ge_planet_shared.js",
+  "system": "planet"
  },
  {
   "file": "engine/planet/ge_planet.js",
@@ -495,6 +535,10 @@
   "system": "lighting"
  },
  {
+  "file": "engine/weather/ge_weather_shared.js",
+  "system": "weather"
+ },
+ {
   "file": "engine/weather/ge_weather.js",
   "system": "weather"
  },
@@ -523,6 +567,10 @@
   "system": "water"
  },
  {
+  "file": "engine/water/sea_fft_shared.js",
+  "system": "water"
+ },
+ {
   "file": "engine/water/sea_fft.js",
   "system": "water"
  },
@@ -539,12 +587,20 @@
   "system": "core"
  },
  {
+  "file": "engine/core/pe_pool_shared.js",
+  "system": "core"
+ },
+ {
   "file": "engine/core/pe_pool.js",
   "system": "core"
  },
  {
   "file": "engine/core/pe_scene_graph.js",
   "system": "core"
+ },
+ {
+  "file": "engine/props/ge_props_shared.js",
+  "system": "props"
  },
  {
   "file": "engine/props/ge_props.js",
@@ -555,8 +611,16 @@
   "system": "rocks"
  },
  {
+  "file": "engine/rocks/ge_rocks_shared.js",
+  "system": "rocks"
+ },
+ {
   "file": "engine/rocks/ge_rocks.js",
   "system": "rocks"
+ },
+ {
+  "file": "engine/vegetation/falling_leaves_shared.js",
+  "system": "vegetation"
  },
  {
   "file": "engine/vegetation/falling_leaves.js",
@@ -567,7 +631,15 @@
   "system": "props"
  },
  {
+  "file": "engine/rocks/ground_contact_shared.js",
+  "system": "rocks"
+ },
+ {
   "file": "engine/rocks/ground_contact.js",
+  "system": "rocks"
+ },
+ {
+  "file": "engine/rocks/piece_contacts_shared.js",
   "system": "rocks"
  },
  {
@@ -579,6 +651,10 @@
   "system": "rocks"
  },
  {
+  "file": "engine/worldgen/stream_gen_shared.js",
+  "system": "worldgen"
+ },
+ {
   "file": "engine/worldgen/stream_gen.js",
   "system": "worldgen"
  },
@@ -587,11 +663,19 @@
   "system": "terrain"
  },
  {
+  "file": "engine/worldgen/world_cache_chunks.js",
+  "system": "worldgen"
+ },
+ {
   "file": "engine/terrain/stream_render.js",
   "system": "terrain"
  },
  {
   "file": "engine/terrain/destruct.js",
+  "system": "terrain"
+ },
+ {
+  "file": "engine/terrain/holes_shared.js",
   "system": "terrain"
  },
  {
@@ -607,6 +691,10 @@
   "system": "terrain"
  },
  {
+  "file": "engine/nav/ge_nav_shared.js",
+  "system": "nav"
+ },
+ {
   "file": "engine/nav/ge_nav.js",
   "system": "nav"
  },
@@ -615,7 +703,15 @@
   "system": "nav"
  },
  {
+  "file": "engine/lighting/ge_horizon_shared.js",
+  "system": "lighting"
+ },
+ {
   "file": "engine/lighting/ge_horizon.js",
+  "system": "lighting"
+ },
+ {
+  "file": "engine/lighting/ge_probes_shared.js",
   "system": "lighting"
  },
  {
@@ -631,8 +727,16 @@
   "system": "lighting"
  },
  {
+  "file": "engine/lighting/ge_shaftmedium_shared.js",
+  "system": "lighting"
+ },
+ {
   "file": "engine/lighting/ge_shaftmedium.js",
   "system": "lighting"
+ },
+ {
+  "file": "engine/water/ge_bedshadow_shared.js",
+  "system": "water"
  },
  {
   "file": "engine/water/ge_bedshadow.js",
@@ -688,6 +792,10 @@
   "from": "new_effects67.js"
  },
  {
+  "file": "engine/core/pe_fsm_shared.js",
+  "system": "core"
+ },
+ {
   "file": "engine/core/pe_fsm.js",
   "system": "core"
  },
@@ -719,6 +827,10 @@
   "file": "engine/camera/play.js",
   "system": "camera",
   "from": "new_effects67.js"
+ },
+ {
+  "file": "engine/collision/physics_shared.js",
+  "system": "collision"
  },
  {
   "file": "engine/collision/physics.js",
@@ -756,6 +868,10 @@
  },
  {
   "file": "engine/vehicles/ge_car.js",
+  "system": "vehicles"
+ },
+ {
+  "file": "engine/vehicles/car_data_shared.js",
   "system": "vehicles"
  },
  {
@@ -855,6 +971,10 @@
   "system": "assets"
  },
  {
+  "file": "engine/assets/pe_targets_shared.js",
+  "system": "assets"
+ },
+ {
   "file": "engine/assets/pe_targets.js",
   "system": "assets"
  },
@@ -883,6 +1003,10 @@
   "system": "sound"
  },
  {
+  "file": "engine/sound/pe_sound_shared.js",
+  "system": "sound"
+ },
+ {
   "file": "engine/sound/pe_sound.js",
   "system": "sound"
  },
@@ -907,6 +1031,10 @@
   "system": "lighting"
  },
  {
+  "file": "engine/lighting/pe_deferred_shared.js",
+  "system": "lighting"
+ },
+ {
   "file": "engine/lighting/pe_deferred.js",
   "system": "lighting"
  },
@@ -919,6 +1047,10 @@
   "system": "lighting"
  },
  {
+  "file": "engine/lighting/pe_ssao_shared.js",
+  "system": "lighting"
+ },
+ {
   "file": "engine/lighting/pe_ssao.js",
   "system": "lighting"
  },
@@ -927,8 +1059,16 @@
   "system": "renderer"
  },
  {
+  "file": "engine/renderer/pe_rtrace_shared.js",
+  "system": "renderer"
+ },
+ {
   "file": "engine/renderer/pe_rtrace.js",
   "system": "renderer"
+ },
+ {
+  "file": "engine/water/water_reflfix_shared.js",
+  "system": "water"
  },
  {
   "file": "engine/water/water_reflfix.js",
@@ -975,8 +1115,16 @@
   "system": "renderer"
  },
  {
+  "file": "engine/renderer/pe_emissive_shared.js",
+  "system": "renderer"
+ },
+ {
   "file": "engine/renderer/pe_emissive.js",
   "system": "renderer"
+ },
+ {
+  "file": "engine/materials/pe_emissive_mat_shared.js",
+  "system": "materials"
  },
  {
   "file": "engine/materials/pe_emissive_mat.js",
@@ -984,6 +1132,10 @@
  },
  {
   "file": "engine/renderer/pe_post.js",
+  "system": "renderer"
+ },
+ {
+  "file": "engine/renderer/pe_post_audit_shared.js",
   "system": "renderer"
  },
  {
@@ -1015,12 +1167,20 @@
   "system": "water"
  },
  {
+  "file": "engine/renderer/pe_velocity_shared.js",
+  "system": "renderer"
+ },
+ {
   "file": "engine/renderer/pe_velocity.js",
   "system": "renderer"
  },
  {
   "file": "engine/renderer/pe_taa_sharp.js",
   "system": "renderer"
+ },
+ {
+  "file": "engine/core/pe_heavy_jobs_shared.js",
+  "system": "core"
  },
  {
   "file": "engine/core/pe_heavy_jobs.js",

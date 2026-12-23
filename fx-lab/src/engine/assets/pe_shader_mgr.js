@@ -10,6 +10,7 @@
 class ShaderManager extends PESystem {
   static key = 'shaders';
   static needs = [];
+  static uses = ['prewarm', 'commands']; /* asked for when they are there */
   constructor() {
     super('assets.shaders', { label: 'Shader manager: programs, feature copies and compile time', file: 'assets/pe_shader_mgr.js', groups: ['Resources'] });
     this.progs = [];
@@ -96,7 +97,7 @@ class ShaderManager extends PESystem {
       if (P._fl && P._fl.size)
         flagged++;
     }
-    const W = typeof Prewarm !== 'undefined' ? Prewarm : null;
+    const W = this.R.prewarm ? this.R.prewarm : null;
     return { programs: this.progs.length, copies, withFlags: flagged, named: this.named.size, compiles: this.compiles, compileMs: +this.compMs.toFixed(1), baseMs: +this.baseMs.toFixed(1), slowest: { ms: +this.slow.ms.toFixed(1), what: this.slow.what }, failed: this.failed, prewarmed: W ? W.done : 0, prewarmQueued: W ? W.q.length : 0, flags: typeof GE_VF !== 'undefined' ? GE_VF : '' };
   }
   line() {

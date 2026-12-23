@@ -14,10 +14,10 @@
    Sounds with global:true (wind, rain) have no place: they are mixed straight in. Buses: master, effects, ambience, music, voice. Up to GE_SND_MAX voices;
    one-shots free themselves when they end. Leaving the engine pauses the mixer. Settings: the Sound group. Which sounds play is sound/pe_sound_world.js.
    ===================================================================== */
-const GE_SND_MAX = 32;
 class SoundSystem extends PESystem {
   static key = 'sound';
-  static needs = ['events', 'terrain'];
+  static needs = ['events', 'terrain', 'frame'];
+  static uses = ['commands', 'spatial', 'tiers']; /* asked for when they are there */
   constructor() {
     super('sound', { label: 'Sound: mixer, listener, sounds in the world', file: 'sound/pe_sound.js', groups: ['Sound'], isOn: P => P.sound !== false });
     this.banks = new Map();
@@ -36,7 +36,7 @@ class SoundSystem extends PESystem {
   }
   init(R) {
     this.R = R;
-    const S = this, G = R.engine;
+    const S = this;
     const go = () => {
       const P = typeof state !== 'undefined' && state.game_engine ? state.game_engine.fx : {};
       if (P.sound !== false && typeof cur !== 'undefined' && cur === GameEngine)
@@ -48,11 +48,11 @@ class SoundSystem extends PESystem {
     Predator.step('sound', 'the mixer: listener, distance, pan, Doppler, muffling', function (dt, t, P) {
       S.frame(this, P, dt);
     }, 152);
-    const d0 = G.dispose;
-    G.dispose = function () {
+    const d0 = this.R.core.hook('dispose');
+    this.R.core.hook('dispose', function () {
       S.pause(true);
       return d0.apply(this, arguments);
-    };
+    });
     Object.assign(GE, { sound: () => this.report(), clip: s => this.record(s) });
     R.commands.on('sound', () => this.levels(), 'what is playing: loudness, place, pan, muffling');
     R.commands.on('sound.start', () => {
@@ -242,9 +242,9 @@ class SoundSystem extends PESystem {
   }
   /* one ray from the ears to the sound: the ground (eight height samples along the line) and walls (the spatial index's objects) muffle hard; trunks and bushes a little */
   occlude(V, P) {
-    const G = this.R.engine, e = this.ears.pos, p = V.p;
+    const e = this.ears.pos, p = V.p;
     let hard = 0, soft = 0;
-    if (G.hAt)
+    if (this.R.terrain.heightAt)
       for (let i = 1; i < 8; i++) {
         const k = i / 8, x = e[0] + (p[0] - e[0]) * k, y = e[1] + (p[1] - e[1]) * k, z = e[2] + (p[2] - e[2]) * k;
         if (this.R.terrain.heightAt(x, z) > y + .4) {
@@ -337,7 +337,7 @@ class SoundSystem extends PESystem {
     this.node.master.gain.value = (P.soundVol ?? .8);
     if (this.node.ambience)
       this.node.ambience.gain.value = (P.soundAmb ?? 1);
-    const eye = G.eye || [0, 0, 0], cam = G.cam || {};
+    const eye = this.R.frame.eye || [0, 0, 0], cam = this.R.frame.cam || {};
     const vel = this.lastEye && dt > 0 ? [0, 1, 2].map(i => (eye[i] - this.lastEye[i]) / dt) : [0, 0, 0];
     this.lastEye = eye.slice();
     this.ears.vel = vel.map(v => Math.max(-200, Math.min(200, v)));

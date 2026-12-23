@@ -70,7 +70,8 @@ function geM4Mul(a, A, b, B, o, O) {
 }
 class AnimSystem extends PESystem {
   static key = 'anim';
-  static needs = ['models'];
+  static needs = ['models', 'events'];
+  static uses = ['sceneGraph', 'textures', 'log', 'matMgr', 'commands']; /* asked for when they are there */
   constructor() {
     super('models.anim', { label: 'Model animation: glTF clips, mixer, skinning', file: 'models/pe_anim.js', groups: ['Resources'] });
     this.rigs = 0;
@@ -282,8 +283,8 @@ class AnimSystem extends PESystem {
             a.loop = opt.loop;
         }
         this.last = c.name;
-        if (S.R && S.R.engine.events)
-          S.R.engine.events.emit('state.change', { machine: 'anim:' + this.name, from: this.prev || null, to: c.name });
+        if (S.R && S.R.events)
+          S.R.events.emit('state.change', { machine: 'anim:' + this.name, from: this.prev || null, to: c.name });
         this.prev = c.name;
         return this.state();
       },
@@ -325,8 +326,8 @@ class AnimSystem extends PESystem {
                   f(a.clip.name, this);
                 }
                 catch (e) { }
-              if (S.R && S.R.engine.events)
-                S.R.engine.events.emit('anim.end', { mixer: this.name, clip: a.clip.name });
+              if (S.R && S.R.events)
+                S.R.events.emit('anim.end', { mixer: this.name, clip: a.clip.name });
             }
           }
           const s = a.rateW * Math.abs(dt);
@@ -337,7 +338,7 @@ class AnimSystem extends PESystem {
       },
       /* the mixed pose: every playing action's channels by weight, the rest pose for what is left */
       pose() {
-        if (typeof SceneGraph !== 'undefined' && SceneGraph.rig(this))
+        if (S.R.sceneGraph && S.R.sceneGraph.rig(this))
           return; /* v185: nothing plays, the pose is the one already worked out (core/pe_scene_graph.js) */
         const nd = rig.nodes, T = this.T, Rq = this.Rq, Sc = this.Sc, W = this.W, o = this.tmp;
         T.fill(0);
@@ -454,8 +455,8 @@ class AnimSystem extends PESystem {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, n * 4, 1, 0, gl.RGBA, gl.FLOAT, J);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-      if (typeof TexMgr !== 'undefined')
-        TexMgr.tag(t, 'animation bones');
+      if (this.R.textures)
+        this.R.textures.tag(t, 'animation bones');
       m.upF = -1;
     }
     const f = this.R.core.frameN;
@@ -472,7 +473,7 @@ class AnimSystem extends PESystem {
   drawable(M) {
     const J = M.json, items = [];
     let tris = 0;
-    const GLT = Models.GL;
+    const GLT = this.R.models.GL;
     (J.nodes || []).forEach((n, ni) => {
       if (n.mesh === undefined)
         return;
@@ -531,8 +532,8 @@ class AnimSystem extends PESystem {
       }
       catch (e) {
         this.failed = String(e && e.message || e).slice(0, 500);
-        if (typeof PELog !== 'undefined')
-          PELog.add('animation shader', this.failed);
+        if (this.R.log)
+          this.R.log.add('animation shader', this.failed);
       }
     }
     return this.prog[k];
@@ -542,7 +543,7 @@ class AnimSystem extends PESystem {
     const pp = this.progs();
     if (!pp)
       return 0;
-    const pr = depth ? pp.depth : pp.main, mu = typeof MatMgr !== 'undefined' ? MatMgr.uniforms(matName || 'anim.test') : { uMatC: [1, 1, 1, 1], uMatP: [.6, 0, 0, 0] };
+    const pr = depth ? pp.depth : pp.main, mu = this.R.matMgr ? this.R.matMgr.uniforms(matName || 'anim.test') : { uMatC: [1, 1, 1, 1], uMatP: [.6, 0, 0, 0] };
     const U0 = { ...U, uM: Mp, uStripe: matName === 'anim.test' ? 1 : 0, ...(depth ? {} : mu) }, dummy = FXR.refl.dummy2D().tex;
     let calls = 0;
     gl.disable(gl.CULL_FACE);

@@ -22,23 +22,23 @@ GameEngine.texMB = function (P) {
   return Math.round(b / 1048576);
 };
 {
-  const G = GameEngine, ptr = G.pointer, ptrUp = G.pointerUp, gen = G.generate, cmp = G.composeT, bake = G.bake, sct = G.scatter, hud = G.hud, tst = G.texStep, shm = G.shoreMap, rlb = G.reliefBake;
-  G.texStep = function (P) {
+  const G = GameEngine, ptr = Predator.hook('pointer'), ptrUp = Predator.hook('pointerUp'), gen = Predator.hook('generate'), cmp = Predator.hook('composeT'), bake = G.bake, sct = G.scatter, hud = Predator.hook('hud'), tst = Predator.hook('texStep'), shm = G.shoreMap, rlb = Predator.hook('reliefBake');
+  Predator.hook('texStep', function (P) {
     const r = tst.call(this, P);
     if (r) {
       this.macDirty = true;
       this.texBusyT = this.time;
     }
     return r;
-  };
+  });
   G.shoreMap = function (P) {
     shm.call(this, P);
     this.macDirty = true;
   };
-  G.reliefBake = function (P) {
+  Predator.hook('reliefBake', function (P) {
     rlb.call(this, P);
     this.macDirty = true;
-  };
+  });
   /* the frame's draw-call and triangle count: two small passes round the others */
   G.statsBegin = function (X) {
     this.countOn();
@@ -76,19 +76,19 @@ GameEngine.texMB = function (P) {
       this.panelSync(P);
     }
   }, 110);
-  G.generate = function (P) {
+  Predator.hook('generate', function (P) {
     if (this.mac)
       this.mac.ok = false;
     gen.call(this, P);
     this.genN = (this.genN || 0) + 1;
     this.balls = [];
     this.macDirty = true;
-  };
-  G.composeT = function (P) {
+  });
+  Predator.hook('composeT', function (P) {
     cmp.call(this, P);
     this.bkDirty = true;
     this.macDirty = true;
-  };
+  });
   G.bake = function (why) {
     bake.call(this, why);
     this.bkDirty = true;
@@ -98,7 +98,7 @@ GameEngine.texMB = function (P) {
     sct.call(this, P);
     this.bkDirty = true;
   };
-  G.pointer = function (e, P) {
+  Predator.hook('pointer', function (e, P) {
     const Y = this.playInit();
     this.ptrDown = true;
     this.ptrT = this.time;
@@ -120,17 +120,17 @@ GameEngine.texMB = function (P) {
       return;
     }
     return ptr.call(this, e, P);
-  };
+  });
   /* the double tap that steps to the next camera is in camera/pe_taps.js (v191) */
-  G.pointerUp = function (e, P) {
+  Predator.hook('pointerUp', function (e, P) {
     this.ptrDown = false;
     const Y = this.playInit();
     P = P || state.game_engine.fx;
     if (Y.on || Y.fly)
       return;
     return ptrUp.call(this, e, P);
-  };
-  G.hud = function () {
+  });
+  Predator.hook('hud', function () {
     let s = hud.call(this);
     const K = this.bk, Y = this.ply, P = typeof state !== 'undefined' && state.game_engine ? state.game_engine.fx : null;
     if (!K || !P || !P.playHud)
@@ -151,6 +151,6 @@ GameEngine.texMB = function (P) {
     if (Y && Y.on)
       s += ` · player ${Y.fp ? 'first' : 'third'} person ${Math.hypot(Y.vel[0], Y.vel[2]).toFixed(1)} m/s ${Y.swim ? (Y.depth > .15 ? 'diving ' + Y.depth.toFixed(1) + ' m' : 'swimming') : Y.ms.grounded ? 'on ground' : 'in air'}${this.prS && this.prS.n ? ' \u00b7 footprints ' + this.prS.n : ''}`;
     return s;
-  };
+  });
 }
 CREDITS[0][1].push(['Game Engine player and physics', 'The pill, its character motor and the physics maths (contact impulses, drag, buoyancy, rolling, materials) are physics-core from Roll Pit · Physics Lab by dstewart3919. Roll Pit runs them on Rapier; here they run on a small height-map and signed-distance solver.', 'https://github.com/dstewart3919/roll-pit', 'Game Engine']);

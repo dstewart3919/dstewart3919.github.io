@@ -2,7 +2,7 @@
 Predator.part('water', { fields: ["fWD", "fallMT", "falls", "fallsKey", "fallsR", "fallsSig", "fallsT"], methods: {
     /* ---------- finding the falls in the baked water ---------- */
     fallsFind(P) {
-      const N = GE_N, S = this.R.terrain.size, cs = S / N, HW = this.R.terrain.heights, WD = this.fWD || this.WD, OC = this.G.OC;
+      const N = GE_N, S = this.R.terrain.size, cs = S / N, HW = this.R.terrain.heights, WD = this.fWD || this.WD, OC = this.R.terrain.OC;
       if (!WD || !HW)
         return [];
       const M = new Uint8Array(N * N), DX = new Float32Array(N * N), DZ = new Float32Array(N * N), nb = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -175,7 +175,7 @@ Predator.part('water', { fields: ["fWD", "fallMT", "falls", "fallsKey", "fallsR"
         gl.deleteBuffer(b);
       R.bufs = [];
       const L = this.falls = this.G.fallsFind(P);
-      this.fallsSig = this.G.genN + '|' + (this.bakedWhy || '') + '|' + this.R.core.frameN;
+      this.fallsSig = this.R.terrain.genN + '|' + (this.bakedWhy || '') + '|' + this.R.core.frameN;
       /* the mask: the water shader hides its film on these cells (the curtain is drawn there) */
       const N = GE_N, MK = new Uint8Array(N * N), HW = this.R.terrain.heights;
       for (const F of L)
@@ -264,8 +264,8 @@ Predator.part('water', { fields: ["fWD", "fallMT", "falls", "fallsKey", "fallsR"
         R.emit.set([F.base[0] + F.dir[0] * 1.5, F.base[1], F.base[2] + F.dir[1] * 1.5, a], i * 4);
         R.lipE.set([F.lip[0] + F.dir[0] * .6, F.lip[1], F.lip[2] + F.dir[1] * .6, a], i * 4);
       });
-      if (this.G.rigs)
-        this.G.rigsFalls();
+      if (this.R.camera.rigs)
+        this.R.camera.rigsFalls();
     },
     /* per frame (from update): rebuild after the water bakes, or every 4 s while it always simulates */
     fallsUpdate(P) {
@@ -277,16 +277,16 @@ Predator.part('water', { fields: ["fWD", "fallMT", "falls", "fallsKey", "fallsR"
         }
         return;
       }
-      if (!this.G.H)
+      if (!this.R.terrain.H)
         return;
-      const live = GE_WMODE.indexOf(P.waterMode) === 1, key = this.G.genN + '|' + (this.bakedWhy || '') + '|' + (this.G.bakeN || 0) + '|' + (this.live ? 'L' : 'B');
+      const live = GE_WMODE.indexOf(P.waterMode) === 1, key = this.R.terrain.genN + '|' + (this.bakedWhy || '') + '|' + (this.G.bakeN || 0) + '|' + (this.live ? 'L' : 'B');
       if (live) {
         if (this.R.core.time - (this.fallsT || -99) > 4) {
           this.fallsT = this.R.core.time;
           const N = GE_N;
           if (!this.fWD)
             this.fWD = new Float32Array(N * N * 4);
-          gl.bindFramebuffer(gl.FRAMEBUFFER, this.G.W.read.fb);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, this.R.vegetation.W.read.fb);
           gl.readPixels(0, 0, N, N, gl.RGBA, gl.FLOAT, this.fWD);
           this.G.fallsBuild(P);
         }
@@ -310,7 +310,7 @@ Predator.part('water', { fields: ["fWD", "fallMT", "falls", "fallsKey", "fallsR"
       gl.enable(gl.BLEND);
       gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
       gl.disable(gl.CULL_FACE); /* premultiplied colour; the distance in alpha is kept */
-      const sp = this.G.p.fSheet || (this.G.p.fSheet = geProgram(GE_HEAD + `in vec3 vW,vN; in vec4 vU,vF; in float vTau,vLay; layout(location=0) out vec4 o0; ${GE_COMMON} ${GF_NOISE}
+      const sp = this.R.core.programs.fSheet || (this.R.core.programs.fSheet = geProgram(GE_HEAD + `in vec3 vW,vN; in vec4 vU,vF; in float vTau,vLay; layout(location=0) out vec4 o0; ${GE_COMMON} ${GF_NOISE}
         uniform samplerCube uSkyCube; uniform float uStyle;
         void main(){ float d=vU.z, u=vU.x, lx=vU.w, H=vF.y, Wd=vF.z, op=vF.w*(vLay>.5?.55:1.); bool AN=uStyle>.5&&uStyle<1.5, SI=uStyle>1.5&&uStyle<2.5, GL=uStyle>2.5;
           float fy=(vTau-uTime)*1.6+vLay*3.7, fq=SI?fy*.22:fy, s1=ffbm(vec2(lx*.55,fq*.42)), s2=fvn(vec2(lx*2.2+7.,fq*1.3)), cl=1.-fwor(vec2(lx*.7,fq*.6)), val=s1*1.05+s2*.3+cl*.45-.55, aer=smoothstep(.15,3.2,d);
@@ -326,11 +326,11 @@ Predator.part('water', { fields: ["fWD", "fallMT", "falls", "fallsKey", "fallsR"
           if(SI) col=mix(col,white*1.05,.55); if(GL){ col=col*.3+vec3(.22,1.,.92)*(.35+2.2*val*val)*(.55+.45*aer)*1.6; }
           o0=vec4(geFog(col*uExp,V,dist)*a,a); }`, GF_SHEET_VS));
       geUse(sp, { ...U, uStyle: st, uTime: this.R.core.time });
-      FXR.refl.bindCube(sp, 'uSkyCube', this.G.sky.tex, 12);
+      FXR.refl.bindCube(sp, 'uSkyCube', this.R.core.skyState.tex, 12);
       gl.bindVertexArray(R.vao);
       gl.drawElementsInstanced(gl.TRIANGLES, R.n, gl.UNSIGNED_INT, 0, 2);
       /* spray, lip drops, mist and the rainbow: one instanced call each */
-      const pp = this.G.p.fPart || (this.G.p.fPart = geProgram(GE_HEAD + `in vec2 vC,vS; in float vA; in vec3 vW; layout(location=0) out vec4 o0; ${GE_COMMON} ${GF_NOISE}
+      const pp = this.R.core.programs.fPart || (this.R.core.programs.fPart = geProgram(GE_HEAD + `in vec2 vC,vS; in float vA; in vec3 vW; layout(location=0) out vec4 o0; ${GE_COMMON} ${GF_NOISE}
         uniform float uMode,uStyle,uBow; uniform sampler2D uScene; uniform vec2 uRes;
         vec3 hue(float h){ return clamp(vec3(abs(h*6.-3.)-1.,2.-abs(h*6.-2.),2.-abs(h*6.-4.)),0.,1.); }
         void main(){ float dist=length(vW-uEye); vec3 V=(vW-uEye)/dist; bool AN=uStyle>.5&&uStyle<1.5; float a; vec3 col; float sc=texture(uScene,gl_FragCoord.xy/uRes).a;
@@ -344,7 +344,7 @@ Predator.part('water', { fields: ["fWD", "fallMT", "falls", "fallsKey", "fallsR"
             vec3 c=hue((1.-clamp(b1,0.,1.))*.78)*w1+hue((1.-clamp(b2,0.,1.))*.78)*w2; int ci; float sv=.45+.55*geShadow(vW,vec3(0.,1.,0.),ci); a=vA*smoothstep(1.,.2,length(vC))*uBow*sv/(1.+dist/25.)*step(dist,sc);
             if(a*(w1+w2)<.002) discard; o0=vec4(uSunC*mix(c,vec3(dot(c,vec3(.33))),.15)*.18*a*uExp,0.); return; }
           if(a<.003) discard; o0=vec4(geFog(col*uExp,V,dist)*a,a*.8); }`, GF_PART_VS));
-      const wk = P.windSpeed / 10, base = { ...U, uStyle: st, uTime: this.R.core.time, uEmit: null, uEmitN: L.length, uWind: [P.wind * D, Math.min(3, wk * 1.2)], uRes: [this.G.ow, this.G.oh], uScene: this.G.g.T[0], uSize: st === 1 ? .09 : .055 };
+      const wk = P.windSpeed / 10, base = { ...U, uStyle: st, uTime: this.R.core.time, uEmit: null, uEmitN: L.length, uWind: [P.wind * D, Math.min(3, wk * 1.2)], uRes: [this.R.frame.ow, this.R.frame.oh], uScene: this.R.frame.g.T[0], uSize: st === 1 ? .09 : .055 };
       const N = R.np, nf = L.length;
       geUse(pp, base);
       gl.uniform4fv(pp.u.uEmit, R.emit);
@@ -363,7 +363,7 @@ Predator.part('water', { fields: ["fWD", "fallMT", "falls", "fallsKey", "fallsR"
       gl.uniform1f(pp.u.uMistA, .32 * (P.fallMist ?? 1));
       gl.uniform1f(pp.u.uMistS, 1.1);
       draw(2, nf * 46 * (P.fallMist ?? 1));
-      if ((P.rainbow ?? 0) > 0 && this.G.sunL && this.G.sunL[1] > .05) {
+      if ((P.rainbow ?? 0) > 0 && this.R.frame.sunL && this.R.frame.sunL[1] > .05) {
         gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE);
         gl.uniform1f(pp.u.uBow, P.rainbow * (st === 1 ? 1.4 : 1));
         draw(3, Math.min(1400, nf * 500));
@@ -380,18 +380,18 @@ Predator.part('water', { fields: ["fWD", "fallMT", "falls", "fallsKey", "fallsR"
     },
   } });
 {
-  const G = GameEngine, bk = G.bake;
-  G.bake = function (why) {
+  const bk = Predator.hook('bake');
+  Predator.hook('bake', function (why) {
     bk.call(this, why);
     this.bakeN = (this.bakeN || 0) + 1;
-  };
+  }, 'water');
 }
 /* signed in with the core, as part of the water system: found after the water steps; drawn as its own pass after the water, into the same buffer */
 Predator.system('water', { file: 'ge_falls.js', groups: ['Waterfalls'] });
 Predator.step('water', 'waterfalls', function (dt, t, P) {
   this.fallsUpdate(P);
 }, 45);
-Object.assign(GameEngine, { passFalls(X) {
+Predator.define({ passFalls(X) {
     const { P, geoOn, fin, U } = X;
     if (!geoOn || !fin || P.falls === false || !this.fallsR || !this.fallsR.n)
       return;

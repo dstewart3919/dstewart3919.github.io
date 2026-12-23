@@ -1,7 +1,8 @@
 /* GAME ENGINE 4/5 — plants: meshes, textures, growth queue, sprites, scatter, occlusion and culling. */
 class VegetationSystem extends PESystem {
   static key = 'vegetation';
-  static needs = ['terrain'];
+  static needs = ['terrain', 'water', 'frame'];
+  static uses = ['grassgpu', 'workers']; /* asked for when they are there */
   constructor() {
     super('vegetation', { label: 'Vegetation', file: 'vegetation/ge_plants.js', groups: ['Plants', 'Plants on the ground'] });
     this.treeM = null;
@@ -227,7 +228,7 @@ class VegetationSystem extends PESystem {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.bindBuffer(gl.ARRAY_BUFFER, va.ib[1]);
     gl.bufferData(gl.ARRAY_BUFFER, 32, gl.DYNAMIC_DRAW);
-    const pr = this.G.p.pBake;
+    const pr = this.R.core.programs.pBake;
     geUse(pr, { uBx: [r, h] });
     for (const pt of va.draw[1]) {
       gl.uniform1i(pr.u.uMode, pt.mode);
@@ -256,7 +257,7 @@ class VegetationSystem extends PESystem {
     const sets = this.G.veg.sets;
     if (!sets.length || this.G.veg.queue.length)
       return;
-    const N = GE_N, S = this.R.terrain.size, cell = S / N, HW = this.R.terrain.heights, WD = this.G.WD, PL = this.G.PL, sea = this.G.sea, K = [1.05, .95, .6, .35], thin = [1, 1, 1, 1], sum = [0, 0, 0, 0], capN = [2200, 2200, 2600, 600], V = sets[0].vars.length, cnt = [0, 0, 0, 0, 0, 0], GM = new Uint8Array(N * N), FM = new Uint8Array(N * N), CH = Array.from({ length: 256 }, () => []), cap = sets.map(s => s.vars.map(() => 0));
+    const N = GE_N, S = this.R.terrain.size, cell = S / N, HW = this.R.terrain.heights, WD = this.R.water.WD, PL = this.R.terrain.PL, sea = this.R.water.sea, K = [1.05, .95, .6, .35], thin = [1, 1, 1, 1], sum = [0, 0, 0, 0], capN = [2200, 2200, 2600, 600], V = sets[0].vars.length, cnt = [0, 0, 0, 0, 0, 0], GM = new Uint8Array(N * N), FM = new Uint8Array(N * N), CH = Array.from({ length: 256 }, () => []), cap = sets.map(s => s.vars.map(() => 0));
     const put = (k, va, i, j, x, y, z, rot, sc, wind, sz) => {
       const hp = sets[k].vars[va].h;
       CH[(j >> 4) * 16 + (i >> 4)].push(x, y, z, rot, sc, wind, hp * sc, sz, k, va);
@@ -308,7 +309,7 @@ class VegetationSystem extends PESystem {
             continue; /* the neighbour rule turns some trees away, so more are offered */
           if (k < 2 && tsp > .3 && (TM[c] || TM[c - 1] || TM[c - N] || TM[c - N - 1] || TM[c - N + 1]))
             continue;
-          if (k < 3 ? !land : !(this.G.OC[c] && sea - h > .8))
+          if (k < 3 ? !land : !(this.R.terrain.OC[c] && sea - h > .8))
             continue;
           if (k < 2) {
             TM[c] = 1;
@@ -328,8 +329,8 @@ class VegetationSystem extends PESystem {
           put(k, va, i, j, x, h - (k < 3 ? .1 : .02), z, sz * 6.28, sc, k === 3 ? .5 : 1, sz);
         }
         if (land) {
-          const gd = GM[c] = this.G.PL2[c * 4];
-          FM[c] = this.G.PL2[c * 4 + 1]; /* far grass: sparse big clumps from the ground-plant map (the dense blades are placed round the camera each frame) */
+          const gd = GM[c] = this.R.terrain.PL2[c * 4];
+          FM[c] = this.R.terrain.PL2[c * 4 + 1]; /* far grass: sparse big clumps from the ground-plant map (the dense blades are placed round the camera each frame) */
           if (gd && P.grassFar > 0 && cnt[4] < 16000 && geH(i, j, 77) < .5 * P.grassFar * gd / 255) {
             const sz = geH(i, j, 78), va = Math.min(V - 1, Math.floor(geH(i, j, 95) * V));
             put(4, va, i, j, ((i + .5 + geH(i, j, 79) - .5) / N - .5) * S, h - .03, ((j + .5 + geH(i, j, 80) - .5) / N - .5) * S, sz * 6.28, (1.8 + 1.8 * sz) * P.plantScale, 1.5, sz);
@@ -364,7 +365,7 @@ class VegetationSystem extends PESystem {
     this.G.veg.box = box;
     this.G.veg.occ = new Uint8Array(256);
     this.G.veg.cnt = cnt;
-    this.G.shDirty = true;
+    this.R.water.shDirty = true;
     sets.forEach((s, si) => s.vars.forEach((va, vi) => {
       va.cap = cap[si][vi];
       va.bk.forEach((b, q) => {
@@ -422,7 +423,7 @@ class VegetationSystem extends PESystem {
         continue;
       const B = V.box[c], cx = Math.max(B[0], Math.min(eye[0], B[3])) - eye[0], cy = Math.max(B[1], Math.min(eye[1], B[4])) - eye[1], cz = Math.max(B[2], Math.min(eye[2], B[5])) - eye[2], cd = Math.hypot(cx, cy, cz);
       let vis = true;
-      if (F.frustum && (this.G.bk ? !this.G.bk.vis[c] : !FXR.boxVisible(pl, B, [B[3], B[4], B[5]]))) {
+      if (F.frustum && (this.R.terrain.bk ? !this.R.terrain.bk.vis[c] : !FXR.boxVisible(pl, B, [B[3], B[4], B[5]]))) {
         vis = false;
         st.chFr++;
       }
@@ -473,10 +474,10 @@ class VegetationSystem extends PESystem {
       }
     }
     /* near field: blades of grass and flowers are placed on the fly in a disc round the camera, from the ground-plant map */
-    if (V.gm && sets[5] && !(typeof GrassGPU !== 'undefined' && GrassGPU.take(P, eye, VP, F))) {
+    if (V.gm && sets[5] && !(this.R.grassgpu && this.R.grassgpu.take(P, eye, VP, F))) {
       const N = GE_N, S = this.R.terrain.size, cell = S / N, R = F.cull ? P.grassRange * (.5 + .5 * b) : P.grassRange;
       if (eye[1] - this.R.terrain.heightAt(eye[0], eye[2]) < R * 1.3) {
-        const ci = Math.floor((eye[0] / S + .5) * N), cj = Math.floor((eye[2] / S + .5) * N), rc = Math.ceil(R / cell), f = this.G.cam.f, nG = P.grassClumps, Vn = sets[4].vars.length, ka = clamp(cell * cell / 2.7, 1, 6); /* clumps per cell follow the cell's area, so a bigger world keeps the same meadow */
+        const ci = Math.floor((eye[0] / S + .5) * N), cj = Math.floor((eye[2] / S + .5) * N), rc = Math.ceil(R / cell), f = this.R.frame.cam.f, nG = P.grassClumps, Vn = sets[4].vars.length, ka = clamp(cell * cell / 2.7, 1, 6); /* clumps per cell follow the cell's area, so a bigger world keeps the same meadow */
         const add = (k, i, j, q, x0, z0, fd, s0, s1, li) => {
           const va = sets[k].vars[Math.min(Vn - 1, Math.floor(geH(i, j, 300 + q + k) * Vn))], bk = va.bk[li];
           if ((bk.n + 1) * 8 > bk.arr.length)
@@ -501,7 +502,7 @@ class VegetationSystem extends PESystem {
             const c = j * N + i, gd = V.gm[c], fl = V.fm[c];
             if (!gd && !fl)
               continue;
-            if ((this.G.ID && this.G.ID[c] === 17) || (this.treeM && this.treeM[c]))
+            if ((this.R.terrain.ID && this.R.terrain.ID[c] === 17) || (this.treeM && this.treeM[c]))
               continue; /* none on the road surface or at a tree's foot */
             const x0 = ((i + .5) / N - .5) * S, z0 = ((j + .5) / N - .5) * S, dx = x0 - eye[0], dz = z0 - eye[2], d = Math.hypot(dx, this.R.terrain.heights[c] - eye[1], dz);
             if (d > R || dx * f[0] + dz * f[2] < -6)
@@ -578,11 +579,11 @@ Predator.busyIf('vegetation', function (P) {
 /* v162: DynamicPlants' full-resolution bark worker, run on the engine's pool (core/pe_workers.js). Its own worker is an ES module, which this classic-script page
    cannot start; the bundle (tools/mkplants.py) calls DP_BARK_WORKER() instead and gets this stand-in with the same postMessage / onmessage shape. */
 function DP_BARK_WORKER() {
-  if (typeof Workers === 'undefined' || !Workers.ok() || typeof DP_BARK_SRC === 'undefined')
+  if (!Predator.R.workers || !Predator.R.workers.ok() || typeof DP_BARK_SRC === 'undefined')
     throw new Error('no worker pool');
-  Workers.define('dpBark', DP_BARK_SRC);
+  Predator.R.workers.define('dpBark', DP_BARK_SRC);
   const W = { onmessage: null, onerror: null, postMessage(m) {
-      Workers.run('dpBark', { style: m.style, hue: m.hue }).then(A => {
+      Predator.R.workers.run('dpBark', { style: m.style, hue: m.hue }).then(A => {
         if (W.onmessage)
           W.onmessage({ data: { id: m.id, A } });
       }, e => {

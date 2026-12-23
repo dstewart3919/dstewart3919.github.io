@@ -30,7 +30,8 @@ const GE_ASSET_GET = { QK_DATA: () => typeof QK_DATA !== 'undefined' ? QK_DATA :
 const GE_ASSET_BUNDLES = { quarks: ['QK_DATA', 'QK_EDITOR', 'QK_TEX', 'QK_LEAF'], 'three-particles': ['TP_EX', 'TP_TEX'], effekseer: ['EFK_PACK', 'EFK_TEX'], sprites: ['SPRITE_TEX', 'KENNEY_NAMES', 'SUZANNE'], wind: ['WIND_DATA'] };
 class AssetSystem extends PESystem {
   static key = 'assets';
-  static needs = [];
+  static needs = ['events', 'texcomp'];
+  static uses = ['textures', 'models', 'commands']; /* asked for when they are there */
   constructor() {
     super('assets', { label: 'Asset manager: one loader, one cache, reference counts, progress', file: 'assets/pe_assets.js', groups: ['Resources'] });
     this.cache = new Map();
@@ -69,11 +70,11 @@ class AssetSystem extends PESystem {
   }
   /* the ground's texture layers (materials/render.js texStep, one layer a frame): one texture pack here, with its progress and size; its two arrays named in the texture manager */
   groundPack(G) {
-    if (!G || typeof G.texStep !== 'function')
+    if (!G || typeof this.R.texcomp.texStep !== 'function')
       return;
-    const ts = G.texStep, S = this, gp = { done: 0, total: 0 };
+    const ts = this.R.core.hook('texStep'), S = this, gp = { done: 0, total: 0 };
     let pk = null;
-    G.texStep = function (P) {
+    this.R.core.hook('texStep', function (P) {
       const r = ts.call(this, P), X = this.tx;
       if (X && X.queue && X.res) {
         const q = X.queue.length;
@@ -87,19 +88,19 @@ class AssetSystem extends PESystem {
         }
         else if (!q)
           gp.done = gp.total;
-        if (typeof TexMgr !== 'undefined') {
+        if (S.R.textures) {
           if (this.matT)
-            TexMgr.tag(this.matT, 'ground layers (albedo, height)');
+            S.R.textures.tag(this.matT, 'ground layers (albedo, height)');
           if (this.matT2)
-            TexMgr.tag(this.matT2, 'ground layers (normal, roughness, occlusion)');
+            S.R.textures.tag(this.matT2, 'ground layers (normal, roughness, occlusion)');
         }
         (pk || (pk = S.pack('ground layers', { kind: 'texture pack', total: GE_NL }))).set(gp.done, gp.total, Math.round(X.res * X.res * 4 * GE_NL * 2 * 4 / 3));
       }
       return r;
-    };
+    });
   }
   say(name, d) {
-    const E = this.R && this.R.engine.events;
+    const E = this.R && this.R.events;
     if (E)
       E.emit(name, d);
   }
@@ -160,7 +161,7 @@ class AssetSystem extends PESystem {
     }
     if (kind === 'model') {
       const buf = /\.glb(\?|$)/i.test(src) ? await this.load('buffer', src) : await this.load('packed', src);
-      const M = (typeof Models !== 'undefined' ? Models : this.R.models).glb(buf);
+      const M = (this.R.models ? this.R.models : this.R.models).glb(buf);
       M.src = src;
       I.bytes = buf.byteLength;
       I.clips = (M.clips || []).length;

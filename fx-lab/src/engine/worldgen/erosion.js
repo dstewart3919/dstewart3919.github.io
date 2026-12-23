@@ -86,8 +86,8 @@ Object.assign(GameEngine, {
   /* v180: the generator's erosion step goes through the world cache (worldgen/world_cache.js): the same land and settings a second time get the stored result.
      erodeHi below stays the plain work (it is also the code sent to the worker) */
   erodeStep(P, E, seed, old, floor) {
-    if (typeof WorldCache !== 'undefined')
-      return WorldCache.erode(this, P, E, seed, old, floor);
+    if (Predator.R.worldCache)
+      return Predator.R.worldCache.erode(this, P, E, seed, old, floor);
     this.erodeHi(P, E, seed, old, floor);
   },
   erodeHi(P, E, seed, old, floor) {

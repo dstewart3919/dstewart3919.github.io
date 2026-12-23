@@ -15,10 +15,10 @@
    WorldCache.bakeKey / bakeGet / bakePut / bakeHit   used by GameEngine.reliefBake
    WorldCache.clear()  empties memory and disk. Command: worldcache [clear]
    ===================================================================== */
-const GE_WC_MODES = ['Off', 'Memory', 'Memory + disk'], GE_WC_DB = 'pe-worldcache', GE_WC_DISK_MAX = 6;
 class WorldCacheSystem extends PESystem {
   static key = 'worldCache';
-  static needs = [];
+  static needs = ['terrain', 'water'];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('worldgen.cache', { label: 'World cache: a world built again comes from memory or disk', file: 'worldgen/world_cache.js', groups: ['World'] });
     this.mem = new Map();
@@ -108,12 +108,12 @@ class WorldCacheSystem extends PESystem {
   /* the erosion step through the cache */
   erode(G, P, E, seed, old, floor) {
     const t0 = performance.now(), k = this.ekey(P, E, seed, old, floor);
-    G.wcKey = k;
+    this.R.terrain.wcKey = k;
     if (this.on(P)) {
       const e = this.get(k);
       if (e) {
         E.set(e.E);
-        G.rel = e.rel ? { ...e.rel } : null;
+        this.R.terrain.rel = e.rel ? { ...e.rel } : null;
         const lk = performance.now() - t0;
         this.last = { t: Date.now(), erosion: 'hit', bake: e.rel ? '?' : 'none', saved: e.ms - lk, lookup: lk };
         this.hits++;
@@ -121,20 +121,20 @@ class WorldCacheSystem extends PESystem {
         return;
       }
     }
-    G.erodeHi(P, E, seed, old, floor);
-    const ms = Math.max(performance.now() - t0, G.rel && G.rel.ms || 0, G.wcWorkMs || 0);
-    this.last = { t: Date.now(), erosion: this.on(P) ? 'miss' : 'off', bake: G.rel ? '?' : 'none', saved: 0, lookup: 0, cost: ms };
+    this.R.terrain.erodeHi(P, E, seed, old, floor);
+    const ms = Math.max(performance.now() - t0, this.R.terrain.rel && this.R.terrain.rel.ms || 0, this.R.terrain.wcWorkMs || 0);
+    this.last = { t: Date.now(), erosion: this.on(P) ? 'miss' : 'off', bake: this.R.terrain.rel ? '?' : 'none', saved: 0, lookup: 0, cost: ms };
     if (!this.on(P))
       return;
     this.misses++;
-    this.put(k, { E: Float32Array.from(E), rel: G.rel ? { ...G.rel } : null, ms, bake: null }, P);
+    this.put(k, { E: Float32Array.from(E), rel: this.R.terrain.rel ? { ...this.R.terrain.rel } : null, ms, bake: null }, P);
     this.diskLater(k, P);
   }
   /* the relief bake */
   bakeKey(G, P) {
-    if (!G.wcKey || !this.on(P))
+    if (!this.R.terrain.wcKey || !this.on(P))
       return null;
-    return { ek: G.wcKey, bk: this.hash(G.HW) + this.hash(G.RD) + '|' + P.beachH + '|' + (G.baseWater ? 1 : 0) };
+    return { ek: this.R.terrain.wcKey, bk: this.hash(this.R.terrain.heights) + this.hash(this.R.terrain.RD) + '|' + P.beachH + '|' + (this.R.water.seaBase ? 1 : 0) };
   }
   bakeGet(ck, P) {
     const e = this.mem.get(ck.ek);

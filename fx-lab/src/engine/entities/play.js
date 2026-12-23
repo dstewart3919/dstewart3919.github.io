@@ -3,7 +3,8 @@
    dynamic; collidable (physics passes through it when off); casts a shadow (the shadow passes skip it when off). The Floating objects settings can force them. */
 class EntitySystem extends PESystem {
   static key = 'entities';
-  static needs = ['terrain', 'water'];
+  static needs = ['terrain', 'water', 'player', 'planet', 'spatial', 'texcomp'];
+  static uses = ['drawSort', 'groundContact']; /* asked for when they are there */
   constructor() {
     super('entities', { label: 'Entities and scenes', file: 'entities/play.js', groups: [] });
     this.gm = null;
@@ -63,7 +64,7 @@ class EntitySystem extends PESystem {
   }
   /* ---------- floating objects ---------- */
   objBuild(P) {
-    const S = this.R.terrain.size, k = S / 900, L = [], sp = this.G.playSpawnAt(), fx = -Math.sin(sp[3]), fz = -Math.cos(sp[3]), rx = Math.cos(sp[3]), rz = -Math.sin(sp[3]), gy = (x, z) => Math.max(this.R.terrain.heightAt(x, z), this.R.water.seaBase ? 0 : -1e9);
+    const S = this.R.terrain.size, k = S / 900, L = [], sp = this.R.player.playSpawnAt(), fx = -Math.sin(sp[3]), fz = -Math.cos(sp[3]), rx = Math.cos(sp[3]), rz = -Math.sin(sp[3]), gy = (x, z) => Math.max(this.R.terrain.heightAt(x, z), this.R.water.seaBase ? 0 : -1e9);
     const add = (kind, x, y, z, s, o = {}) => {
       const h = kind === 1 ? (o.h || [s, s, s]) : null, r = kind === 2 ? s * .22 : 0, br = kind === 0 ? s : kind === 1 ? Math.hypot(h[0], h[1], h[2]) : s + r;
       const mat = o.mat ?? GP_MATS[L.length % GP_MATS.length], c3 = o.col || GP_COL[L.length % GP_COL.length];
@@ -110,12 +111,12 @@ class EntitySystem extends PESystem {
       add(u.kind, u.x, gy(u.x, u.z) + u.height, u.z, u.s, u.o || {}); /* objects added through GE.addObject */
     this.orb = L.find(o => o.fx) || null;
     const n = L.length, B = new Float32Array(Math.max(1, n) * 6);
-    const BR = this.G.bendR || 0;
+    const BR = this.R.planet.bendR || 0;
     L.forEach((o, i) => {
       const b = o.br + .5, rm = Math.hypot(o.x, o.z) + b, dp = BR ? rm * rm / (2 * BR) * 1.1 : 0;
       B.set([o.x - b, o.y0 - b - o.bob - dp, o.z - b, o.x + b, o.y0 + b + o.bob, o.z + b], i * 6);
     });
-    Spatial.set('object', B, n, L);
+    this.R.spatial.set('object', B, n, L);
     this.ob = { list: L, B, ids: new Int32Array(n + 2) };
     this.objUpdate(this.R.core.time || 0);
     if (!this.gm) {
@@ -180,7 +181,7 @@ class EntitySystem extends PESystem {
          A tileable material is laid on from three sides in the object's own space and the three are blended by which way the surface faces, so there is no seam, no pinch,
          and the texture turns with the object. Each side gets parallax (the lookup slides toward the eye by the material's height) and the material's normal map.
          vK.a = material layer + glow; a layer below zero keeps the plain measured grid (the pill). */
-      this.G.p.obj = geProgram(GE_HEAD + `in vec3 vW,vN,vL,vM; in vec4 vK; flat in vec4 vQ,vE; in float vG; layout(location=0) out vec4 o0; uniform sampler2DArray uMat,uMat2; uniform samplerCube uSkyCube; uniform float uPar,uNrm,uTexOn; ${GE_COMMON} ${GE_GC_GLSL}
+      this.R.core.programs.obj = geProgram(GE_HEAD + `in vec3 vW,vN,vL,vM; in vec4 vK; flat in vec4 vQ,vE; in float vG; layout(location=0) out vec4 o0; uniform sampler2DArray uMat,uMat2; uniform samplerCube uSkyCube; uniform float uPar,uNrm,uTexOn; ${GE_COMMON} ${GE_GC_GLSL}
         vec3 rot(vec4 q,vec3 v){ return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v); }
         vec3 gA; vec2 gNm; float gRo;
         void side(vec2 st,vec2 ve,float L,float w,float par){ vec2 dx=dFdx(st), dy=dFdy(st); if(par>0.) st+=ve*(textureGrad(uMat,vec3(st,L),dx,dy).a-.5)*par; vec4 a=textureGrad(uMat,vec3(st,L),dx,dy), m=textureGrad(uMat2,vec3(st,L),dx,dy); gA+=w*pow(a.rgb,vec3(2.2))*mix(1.,m.a,.6); gNm=(m.xy*2.-1.); gRo+=w*m.b; }
@@ -199,7 +200,7 @@ class EntitySystem extends PESystem {
           /* mirror layer: the static sky cube map laid over the material. A rougher material reads a blurrier level of the cube; the layer is strongest at grazing angles */
           if(vE.x>0.){ vec3 R=reflect(V,n); float fr=.25+.75*pow(1.-max(dot(n,-V),0.),4.); c=mix(c,textureLod(uSkyCube,R,ro*5.).rgb*mix(vec3(1.),alb*3.,.35)+uSunC*pow(max(dot(R,uSunL),0.),300.)*4.*sh,clamp(vE.x*fr,0.,1.)); }
           o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`, VS);
-      this.G.p.objD = geProgram(`#version 300 es
+      this.R.core.programs.objD = geProgram(`#version 300 es
         precision highp float; out vec4 o; void main(){ o=vec4(0.); }`, VS);
     }
   }
@@ -230,14 +231,14 @@ class EntitySystem extends PESystem {
     }
   }
   objDraw(depth, U, pl) {
-    const O = this.ob, Y = this.G.ply, G = this.gm;
+    const O = this.ob, Y = this.R.player.ply, G = this.gm;
     if (!O || !G)
       return;
-    const balls = this.G.balls || [], pill = Y && Y.on && (depth || !Y.fp), n = Spatial.frustum('object', pl, O.ids);
+    const balls = this.R.player.balls || [], pill = Y && Y.on && (depth || !Y.fp), n = this.R.spatial.frustum('object', pl, O.ids);
     if (!n && !balls.length && !pill)
       return;
-    if (!depth && typeof DrawSort !== 'undefined')
-      DrawSort.objects(O.ids, n, O.list); /* v185: each shape's instances near to far */
+    if (!depth && this.R.drawSort)
+      this.R.drawSort.objects(O.ids, n, O.list); /* v185: each shape's instances near to far */
     for (const k in G)
       G[k].n = 0;
     const add = (m, c, q, sx, sy, sz, off, col, grid, mir) => {
@@ -289,21 +290,21 @@ class EntitySystem extends PESystem {
       if (!depth)
         add(G.box, [Y.pos[0] - s * (GP_R - .02), Y.pos[1] + .22, Y.pos[2] - c * (GP_R - .02)], Q, .4, .16, .1, -.5, [.05, .06, .08, -1], 9);
     } /* a dark visor shows which way the pill faces */
-    const pr = depth ? this.G.p.objD : this.G.p.obj;
-    geUse(pr, depth || typeof GroundContact === 'undefined' ? U : { ...U, ...GroundContact.u(U, 'objects') });
+    const pr = depth ? this.R.core.programs.objD : this.R.core.programs.obj;
+    geUse(pr, depth || !this.R.groundContact ? U : { ...U, ...this.R.groundContact.u(U, 'objects') });
     if (!depth) {
-      const on = !!(this.G.matT && this.G.matT2);
+      const on = !!(this.R.texcomp.matT && this.R.texcomp.matT2);
       if (on) {
         gl.activeTexture(gl.TEXTURE14);
-        gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.G.matT);
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.R.texcomp.matT);
         gl.uniform1i(pr.u.uMat, 14);
         gl.activeTexture(gl.TEXTURE13);
-        gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.G.matT2);
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.R.texcomp.matT2);
         gl.uniform1i(pr.u.uMat2, 13);
         gl.activeTexture(gl.TEXTURE0);
       }
       gl.uniform1f(pr.u.uTexOn, on ? 1 : 0);
-      FXR.refl.bindCube(pr, 'uSkyCube', this.G.sky.tex, 12);
+      FXR.refl.bindCube(pr, 'uSkyCube', this.R.core.skyState.tex, 12);
       gl.activeTexture(gl.TEXTURE0);
     }
     gl.enable(gl.DEPTH_TEST);

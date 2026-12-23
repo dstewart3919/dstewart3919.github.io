@@ -11,6 +11,8 @@
 class OverdrawView extends PESystem {
   static key = 'overdraw';
   static needs = [];
+  static persist = ['wrapped', 'dA', 'dE', 'dAI', 'dEI'];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('renderer.overdraw', { label: 'Overdraw view: how many times each pixel is shaded (debug)', file: 'renderer/pe_overdraw.js', groups: ['Lens (engine)'] });
     this.mode = 0;
@@ -23,9 +25,10 @@ class OverdrawView extends PESystem {
     this.stat = null;
     this.locs = new WeakMap();
   }
-  init(R) {
+  /* the context's draw calls, wrapped once for the page (reload keeps them: they call through to this object) */
+  wrap() {
     const S = this;
-    this.R = R;
+    this.wrapped = true;
     const g = gl;
     this.dA = g.drawArrays.bind(g);
     this.dE = g.drawElements.bind(g);
@@ -64,6 +67,12 @@ class OverdrawView extends PESystem {
         };
       }
     }
+  }
+  init(R) {
+    const S = this;
+    this.R = R;
+    if (!this.wrapped)
+      this.wrap();
     Predator.step('renderer.overdraw', 'overdraw view on or off', function (dt, t, P) {
       const m = P.overdrawView === 'See-through draws' ? 1 : P.overdrawView === 'Every draw' ? 2 : 0;
       if (m !== S.mode) {
@@ -76,7 +85,7 @@ class OverdrawView extends PESystem {
       for (const k of ['halfGround', 'halfPlants', 'halfWater', 'halfPost'])
         GE_HALF[k] = P[k] === true;
     }, 8); /* read by geUse (core/core_shaders.js) */
-    Object.assign(GameEngine, { passOverdraw(X) {
+    Predator.define({ passOverdraw(X) {
         S.show(X);
       } });
     Predator.pass({ fn: 'passOverdraw', sys: 'renderer.overdraw', label: 'overdraw view (debug)', reads: 'out', makes: '', at: 997 });
@@ -134,7 +143,6 @@ class OverdrawView extends PESystem {
       return;
     this.inDup = true;
     const rfb = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING), fb = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING);
-    const G = GameEngine;
     if (this.R.core.frameN !== this.frame) {
       this.frame = this.R.core.frameN;
       this.target();

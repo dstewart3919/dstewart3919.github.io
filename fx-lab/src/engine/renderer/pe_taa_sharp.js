@@ -46,7 +46,8 @@ let GE_ACOV_N = 0;
 }
 class TaaSharpSystem extends PESystem {
   static key = 'taaSharp';
-  static needs = [];
+  static needs = ['renderer'];
+  static uses = ['log', 'velocity', 'commands']; /* asked for when they are there */
   constructor() {
     super('renderer.taaSharp', { label: 'Sharp TAA: motion vectors, variance clipping in YCoCg, Catmull-Rom history, leaf coverage', file: 'renderer/pe_taa_sharp.js', groups: ['Lens (engine)'] });
     this.prox = new WeakMap();
@@ -72,7 +73,7 @@ class TaaSharpSystem extends PESystem {
       S.cov = on ? 1 : 0;
       return { uAcov: [on ? (P.taaCovW ?? .35) : 0, (S.R.core.frameN | 0) % 64, 0, 0] };
     });
-    Object.assign(GameEngine, { passTaaFlicker(X) {
+    Predator.define({ passTaaFlicker(X) {
         if (S.cap)
           S.grab(X);
       } });
@@ -128,8 +129,8 @@ class TaaSharpSystem extends PESystem {
       }
       catch (e) {
         console.warn('sharp TAA', e);
-        if (typeof PELog !== 'undefined')
-          PELog.add('sharp TAA', String(e && e.message || e).slice(0, 400));
+        if (this.R.log)
+          this.R.log.add('sharp TAA', String(e && e.message || e).slice(0, 400));
         X = { bad: true };
       }
       this.prox.set(T, X);
@@ -138,7 +139,7 @@ class TaaSharpSystem extends PESystem {
       this.classic++;
       return false;
     }
-    const V = typeof Velocity !== 'undefined' ? Velocity : null, vel = V && V.on && V.rt && V.rt.w === T.w && V.rt.h === T.h ? V.rt : null, pc = V && V.pcam;
+    const V = this.R.velocity ? this.R.velocity : null, vel = V && V.on && V.rt && V.rt.w === T.w && V.rt.h === T.h ? V.rt : null, pc = V && V.pcam;
     const U = { ...TU, uVel: { tex: vel ? vel.tex : T.cur.tex }, uK: [vel ? 1 : 0, P.taaClip ?? 1.1, 0, 0], uPZ: pc ? [pc.zoom, pc.aspect] : [TU.uZoom, TU.uAspect] };
     if (RS.taaDirect(P, X, out, U))
       gePA('anti-aliasing (TAA) resolve');
@@ -215,8 +216,8 @@ class TaaSharpSystem extends PESystem {
   }
   /* the resolve drawn n times and timed, sharp against classic, on the last frame's buffers */
   bench(n = 8) {
-    const L = this.last, G = this.G;
-    if (!L || !G.taa || !G.taa.prog)
+    const L = this.last;
+    if (!L || !this.R.renderer.taa || !this.R.renderer.taa.prog)
       return { note: 'the sharp TAA has not drawn yet' };
     const T = L.T, X = this.prox.get(T), px = new Uint8Array(4), tmp = geRT(T.w, T.h), cb = geRT(4, 4, { fmt: { internal: gl.RGBA8, type: gl.UNSIGNED_BYTE } });
     const time = f => {
@@ -234,7 +235,7 @@ class TaaSharpSystem extends PESystem {
       pass(PP.blit, { uSrc: { tex: tmp.tex } }, cb);
     });
     r.sharpWithVelocityBuffer = time(() => {
-      pass(X.prog, { ...L.U, uK: [typeof Velocity !== 'undefined' && Velocity.rt ? 1 : 0, L.U.uK[1], 0, 0], uVel: { tex: typeof Velocity !== 'undefined' && Velocity.rt ? Velocity.rt.tex : T.cur.tex } }, tmp);
+      pass(X.prog, { ...L.U, uK: [this.R.velocity && this.R.velocity.rt ? 1 : 0, L.U.uK[1], 0, 0], uVel: { tex: this.R.velocity && this.R.velocity.rt ? this.R.velocity.rt.tex : T.cur.tex } }, tmp);
       pass(PP.blit, { uSrc: { tex: tmp.tex } }, cb);
     });
     r.classic = time(() => {

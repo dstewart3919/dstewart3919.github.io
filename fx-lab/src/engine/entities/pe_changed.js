@@ -33,7 +33,8 @@ GameEngine.schema.Scene = Object.assign(GameEngine.schema.Scene || {}, { changed
   lightMapChanged: { v: true, label: 'Light map: compare the lamps again only when one changed' } });
 class ChangedSetSystem extends PESystem {
   static key = 'changed';
-  static needs = [];
+  static needs = ['nav'];
+  static uses = ['sceneGraph', 'log', 'probes', 'spatial', 'entityMgr', 'commands', 'lights']; /* asked for when they are there */
   constructor() {
     super('entities.changed', { label: 'Changed set: what moved, appeared or went this frame, and which systems reacted', file: 'entities/pe_changed.js', groups: ['Scene'] });
     this.list = [];
@@ -94,7 +95,7 @@ class ChangedSetSystem extends PESystem {
   }
   node(e) {
     if (e.node === undefined || e.node < 0)
-      e.node = typeof SceneGraph !== 'undefined' ? SceneGraph.add(-1, e) : -1;
+      e.node = this.R.sceneGraph ? this.R.sceneGraph.add(-1, e) : -1;
     return e.node;
   }
   spawn(e) {
@@ -108,8 +109,8 @@ class ChangedSetSystem extends PESystem {
     this.spawned.push(e);
   }
   gone(e) {
-    if (typeof SceneGraph !== 'undefined' && e.node >= 0) {
-      SceneGraph.remove(e.node);
+    if (this.R.sceneGraph && e.node >= 0) {
+      this.R.sceneGraph.remove(e.node);
       e.node = -1;
     }
     if (e.chg & GE_CHG.SPAWN) {
@@ -124,9 +125,9 @@ class ChangedSetSystem extends PESystem {
   }
   /* an entity whose place was just read from its owner: the graph says whether it differs from last frame */
   track(e) {
-    if (typeof SceneGraph === 'undefined')
+    if (!this.R.sceneGraph)
       return;
-    const G = SceneGraph, id = e.node;
+    const G = this.R.sceneGraph, id = e.node;
     if (id === undefined || id < 0)
       return;
     if (e.par !== undefined && e.par >= 0)
@@ -160,7 +161,7 @@ class ChangedSetSystem extends PESystem {
   /* ---- the frame's set is complete: cancel pairs, work out boxes, tell the subscribers ---- */
   end(EM, P) {
     this.frames++;
-    const C = GE_CHG, L = this.list, G = typeof SceneGraph !== 'undefined' ? SceneGraph : null, st = this.last;
+    const C = GE_CHG, L = this.list, G = this.R.sceneGraph ? this.R.sceneGraph : null, st = this.last;
     st.n = st.spawn = st.move = st.gone = st.state = st.turn = 0;
     if (G) {
       G.update(P);
@@ -286,8 +287,8 @@ class ChangedSetSystem extends PESystem {
         }
         catch (err) {
           r = 0;
-          if (typeof PELog !== 'undefined')
-            PELog.add('changed set: ' + s.name, String(err && err.message || err));
+          if (this.R.log)
+            this.R.log.add('changed set: ' + s.name, String(err && err.message || err));
         }
         if (r)
           this.count(s.name, r);
@@ -295,11 +296,11 @@ class ChangedSetSystem extends PESystem {
     }
     this.spawned.length = 0;
     this.goneL.length = 0;
-    this.at = GameEngine.frameN || 0;
+    this.at = this.R.core.frameN || 0;
   }
   /* the set is this frame's (the entity manager ran): otherwise every system does its work as before */
   fresh() {
-    const f = GameEngine.frameN || 0;
+    const f = this.R.core.frameN || 0;
     return this.on && this.at !== undefined && f - this.at <= 1 && f >= this.at;
   }
   has(kinds, bits) {
@@ -317,7 +318,7 @@ class ChangedSetSystem extends PESystem {
     if (this.has(GE_CHG_LAMP, C.SPAWN | C.GONE | C.STATE | C.MOVE))
       this.lampDirty++;
     /* light probes: only the probes round a blocker that appeared, went or moved */
-    if (P.probesChanged !== false && typeof Probes !== 'undefined' && Probes.ready && Probes.want(P) && P.probeObjects !== false) {
+    if (P.probesChanged !== false && this.R.probes && this.R.probes.ready && this.R.probes.want(P) && P.probeObjects !== false) {
       let n = 0;
       for (const e of this.list) {
         if (!GE_CHG_BLOCK.includes(e.kind))
@@ -325,7 +326,7 @@ class ChangedSetSystem extends PESystem {
         const c = e.chg;
         if (!(c & (C.SPAWN | C.GONE)) && !(e.static && (c & C.MOVE)))
           continue; /* a moving object's box in the collision layer already covers its whole path */
-        Probes.dirty(Math.min(e.mn[0], e.omn[0]), Math.min(e.mn[2], e.omn[2]), Math.max(e.mx[0], e.omx[0]), Math.max(e.mx[2], e.omx[2]));
+        this.R.probes.dirty(Math.min(e.mn[0], e.omn[0]), Math.min(e.mn[2], e.omn[2]), Math.max(e.mx[0], e.omx[0]), Math.max(e.mx[2], e.omx[2]));
         n++;
       }
       if (n) {
@@ -368,7 +369,7 @@ class ChangedSetSystem extends PESystem {
   navStill(N, P) {
     if (!this.fresh() || P.navChanged === false)
       return false;
-    const sig = (P.navClear ?? .35) + '|' + (P.navDynCar !== false) + '|' + (N.N && N.N.g ? N.N.g.n : 0), movers = GameEngine.navMovers && GameEngine.navMovers.length;
+    const sig = (P.navClear ?? .35) + '|' + (P.navDynCar !== false) + '|' + (N.N && N.N.g ? N.N.g.n : 0), movers = this.R.nav.navMovers && this.R.nav.navMovers.length;
     if (movers || this.navDirty || N.gen !== this.navGen || sig !== this.navSig || N.g !== N.N.g) {
       this.navDirty = 0;
       this.navGen = N.gen + 1;
@@ -427,7 +428,7 @@ class ChangedSetSystem extends PESystem {
   }
   /* a spatial layer whose boxes (layer.B) were changed in place: every tree node's box is fitted again, leaves first. No sort, nothing made new. */
   refit(name) {
-    const l = typeof Spatial !== 'undefined' ? Spatial.layer(name) : null, T = l && l.tree;
+    const l = this.R.spatial ? this.R.spatial.layer(name) : null, T = l && l.tree;
     if (!T || !T.nn)
       return false;
     const { B, nb, L, R, F, C, idx } = T;
@@ -474,7 +475,7 @@ class ChangedSetSystem extends PESystem {
   refitEntity(EM, e) {
     if (!this.on || EM.layerDirty)
       return false;
-    const i = EM.stat.indexOf(e), l = Spatial.layer('entity');
+    const i = EM.stat.indexOf(e), l = this.R.spatial.layer('entity');
     if (i < 0 || !l.B || l.n !== EM.stat.length)
       return false;
     const B = l.B, o = i * 6;
@@ -486,8 +487,8 @@ class ChangedSetSystem extends PESystem {
     B[o + 5] = e.mx[2];
     if (!this.refit('entity'))
       return false;
-    if (e.node >= 0 && typeof SceneGraph !== 'undefined')
-      SceneGraph.setPos(e.node, e.pos[0], e.pos[1], e.pos[2]);
+    if (e.node >= 0 && this.R.sceneGraph)
+      this.R.sceneGraph.setPos(e.node, e.pos[0], e.pos[1], e.pos[2]);
     this.count('collision');
     return true;
   }
@@ -497,7 +498,7 @@ class ChangedSetSystem extends PESystem {
       cancelledRebuilds: T.cancelled, reactions: { ...this.react }, skipped: { ...this.skip }, frames: this.frames, subscribers: this.subs.map(s => s.name) };
   }
   line() {
-    const s = this.last, R = Object.entries(this.react).map(([k, v]) => k + ' ' + v).join(', ') || 'none', K = Object.entries(this.skip).map(([k, v]) => k + ' ' + v).join(', ') || 'none', tot = typeof EntityMgr !== 'undefined' ? EntityMgr.stat.length + EntityMgr.dyn.length : 0;
+    const s = this.last, R = Object.entries(this.react).map(([k, v]) => k + ' ' + v).join(', ') || 'none', K = Object.entries(this.skip).map(([k, v]) => k + ' ' + v).join(', ') || 'none', tot = this.R.entityMgr ? this.R.entityMgr.stat.length + this.R.entityMgr.dyn.length : 0;
     return `changed set: ${this.on ? 'on' : 'off'} · last frame ${s.n} of ${tot} entities changed (${s.spawn} spawned, ${s.move} moved, ${s.turn} turned, ${s.gone} gone, ${s.state} state) · reacted the frame before: ${this.lastReact || 'nobody'} · reactions so far: ${R} · work skipped because nothing changed: ${K} · ${this.tot.cancelled} rebuilt-in-place records ignored`;
   }
   init(R) {

@@ -21,7 +21,6 @@
    TexCap.report() / GE.texcap()   the same as data        command: texcap [size|off]   a cap for textures made from now on
    This file is the hooks and loads early (before anything makes a texture); the system, its setting and its Report line are in renderer/pe_texcap_sys.js.
    ===================================================================== */
-const PE_TEXCAP = { real: 0, real3: 0, forced: 0, cap: 0, why: 'device limit', n: 0, list: new Map(), bad: new Map(), tex: new WeakMap(), fb: new WeakMap(), cur: null, curR: null, sh: 0, vp: [0, 0, 0, 0], sc: [0, 0, 0, 0], vpSet: false, scSet: false, o: {}, biggest: 0 };
 /* n, or the cap if that is smaller */
 function peCap(n) {
   const c = PE_TEXCAP.cap;

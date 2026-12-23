@@ -18,11 +18,19 @@ plants: meshes, textures, sprites, scatter, culling
 vegetation: the part of  that belongs to this system
 
 
-## `render.js` (6 KB)
+## `render_shared.js` (2 KB)
+vegetation: the part of  that belongs to this system
+
+
+## `render.js` (4 KB)
 vegetation: the part of ge_render.js that belongs to this system
 
 
 ## `tree_draw.js` (34 KB)
+vegetation: the part of  that belongs to this system
+
+
+## `falling_leaves_shared.js` (1 KB)
 vegetation: the part of  that belongs to this system
 
 

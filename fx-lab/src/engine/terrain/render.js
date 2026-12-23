@@ -43,7 +43,7 @@ Predator.part('terrain', { fields: ["dClim", "dPl", "draft", "flatH", "pour", "r
       }
       this.G.dT = true;
       this.dPl = true;
-      this.G.dScatter = this.R.core.time + .35;
+      this.R.vegetation.dScatter = this.R.core.time + .35;
       const pd = { x, z, r, y: base + y };
       (this.G.pads || (this.G.pads = [])).push(pd);
       return pd;
@@ -53,9 +53,9 @@ Predator.part('terrain', { fields: ["dClim", "dPl", "draft", "flatH", "pour", "r
       return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
     },
     pick(e) {
-      if (!this.G.cam)
+      if (!this.R.frame.cam)
         return null;
-      const c = this.G.cam, x = (e.x * 2 - 1) * this.G.aspect, y = e.y * 2 - 1, z = this.G.zf, rd = V3.nrm([c.f[0] * z + c.r[0] * x + c.u[0] * y, c.f[1] * z + c.r[1] * x + c.u[1] * y, c.f[2] * z + c.r[2] * x + c.u[2] * y]), ro = this.G.eye;
+      const c = this.R.frame.cam, x = (e.x * 2 - 1) * this.R.frame.aspect, y = e.y * 2 - 1, z = this.R.frame.zf, rd = V3.nrm([c.f[0] * z + c.r[0] * x + c.u[0] * y, c.f[1] * z + c.r[1] * x + c.u[1] * y, c.f[2] * z + c.r[2] * x + c.u[2] * y]), ro = this.R.frame.eye;
       let t = 1, pt = 0;
       for (let k = 0; k < 500 && t < 5000; k++) {
         if (ro[1] + rd[1] * t < this.G.hAt(ro[0] + rd[0] * t, ro[2] + rd[2] * t)) {
@@ -102,17 +102,17 @@ Predator.part('terrain', { fields: ["dClim", "dPl", "draft", "flatH", "pour", "r
           return true;
         });
         if (this.roads.length !== n0)
-          this.G.roadMesh();
+          this.R.roads.roadMesh();
         return;
       }
       if (ti === 7 || ti === 8) {
         this.pour = { x: hit.x, z: hit.z, r: Math.max(P.brushR * .6, cell * 1.5), a: ti === 7 ? s * 2 : -s * 6, n: 6 };
-        this.G.wake();
+        this.R.water.wake();
         return;
       }
       if (ti === 5 && first)
         this.flatH = H[clamp(Math.round(cj), 0, N - 1) * N + clamp(Math.round(ci), 0, N - 1)];
-      if (this.G.wgDab && this.G.wgDab(ti, hit, P)) {
+      if (this.R.worldRules.wgDab && this.R.worldRules.wgDab(ti, hit, P)) {
         this.dClim = this.R.core.time + .25;
         return;
       } /* climate brushes: paint a temperature or moisture, clear painting (worldgen/terrain_rules.js) */
@@ -167,7 +167,7 @@ Predator.part('terrain', { fields: ["dClim", "dPl", "draft", "flatH", "pour", "r
       }
       if (ti >= 11) {
         this.dPl = true;
-        this.G.dScatter = this.R.core.time + .35;
+        this.R.vegetation.dScatter = this.R.core.time + .35;
       }
       else {
         this.G.dT = true;
@@ -262,13 +262,13 @@ Predator.part('terrain', { fields: ["dClim", "dPl", "draft", "flatH", "pour", "r
               this.G.SRC[i] = r > 127 ? 1 : 0;
           }
           if (k === 0) {
-            this.G.composeT(P);
+            this.R.water.compose(P);
             this.rel = null;
             this.G.reliefBake(P);
           } /* a new height map: the old world's fine relief no longer fits */
           this.G.dT = true;
           this.dPl = true;
-          this.G.dScatter = this.R.core.time + .3;
+          this.R.vegetation.dScatter = this.R.core.time + .3;
         };
         img.src = URL.createObjectURL(f);
       };
@@ -287,7 +287,7 @@ Predator.part('terrain', { fields: ["dClim", "dPl", "draft", "flatH", "pour", "r
         F[i] = U[i] * k;
       const hi = m === n ? F : (m > n && m % n === 0 ? TER.shrink(F, m, n) : TER.resize(F, m, n)), low = TER.shrink(hi, n, N), base = P.baseWater ? -P.oceanDepth : 0;
       this.G.H.set(low);
-      this.G.composeT(P);
+      this.R.water.compose(P);
       for (let i = 0; i < hi.length; i++)
         hi[i] += base;
       this.rel = { n, hi, low: Float32Array.from(this.G.HW), wear: new Float32Array(n * n), dep: new Float32Array(n * n), drops: 0, ms: 0 };
@@ -295,7 +295,7 @@ Predator.part('terrain', { fields: ["dClim", "dPl", "draft", "flatH", "pour", "r
       this.relInfo = `relief from ${m}\u00b2 height file`;
       this.G.dT = true;
       this.dPl = true;
-      this.G.dScatter = this.R.core.time + .3;
+      this.R.vegetation.dScatter = this.R.core.time + .3;
     },
     /* pass 'terrain, plants, objects' (terrain) */
     passWorld(X) {
@@ -306,9 +306,9 @@ Predator.part('terrain', { fields: ["dClim", "dPl", "draft", "flatH", "pour", "r
         gl.clear(gl.DEPTH_BUFFER_BIT);
       if (F.prepass && geoOn && P.onTerrain !== false) {
         gl.colorMask(false, false, false, false);
-        geUse(this.G.p.tDepth, { ...G0(), uVP: VP, uStride: { i: stride }, uBendR: Rp, uBL: { u4: BL } });
+        geUse(this.R.core.programs.tDepth, { ...G0(), uVP: VP, uStride: { i: stride }, uBendR: Rp, uBL: { u4: BL } });
         gl.bindVertexArray(emptyVAO);
-        this.G.gridDraw(stride, visM, false, LV ? this.G.p.tDepth : null, LV);
+        this.R.player.gridDraw(stride, visM, false, LV ? this.R.core.programs.tDepth : null, LV);
         gl.colorMask(true, true, true, true);
         gl.depthMask(false);
       } /* depth first: the heavy terrain shader then runs once per visible pixel */
@@ -318,16 +318,16 @@ Predator.part('terrain', { fields: ["dClim", "dPl", "draft", "flatH", "pour", "r
           geHoleDraw(P, U, X, false);
         if (fin) {
           if (P.onRoads !== false)
-            this.G.drawRoads(U);
-          this.G.rootsDraw(P, U);
+            this.R.roads.drawRoads(U);
+          this.R.player.rootsDraw(P, U);
           if (P.onObjects !== false)
-            this.G.objDraw(false, U, FXR.planes(VP));
-          this.G.propsDraw(P, U, false);
-          this.G.rocksDraw(P, U, false);
-          if (typeof LeafFall !== 'undefined')
-            LeafFall.draw(P, U, false);
+            this.R.entities.drawAll(false, U, FXR.planes(VP));
+          this.R.props.propsDraw(P, U, false);
+          this.R.rocks.rocksDraw(P, U, false);
+          if (this.R.leaves)
+            this.R.leaves.draw(P, U, false);
         }
       }
-      this.G.pm('terrain, plants, objects');
+      this.R.lighting.pm('terrain, plants, objects');
     }
   } });

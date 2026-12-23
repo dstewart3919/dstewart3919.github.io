@@ -9,7 +9,7 @@ Predator.part('physics', { fields: ["colCh", "colOn", "colStat"], methods: {
     /* Plants you can bump into are filed in the spatial index from the plant chunks (also after a cached load): layer 'trunk' (hard) and layer 'bush' (soft).
        One box per plant, as wide as its trunk or bush and as tall as the world: height is the caller's own test. Items are x, z, radius, height. */
     colBuild() {
-      const ch = this.G.veg && this.G.veg.ch;
+      const ch = this.R.vegetation.veg && this.R.vegetation.veg.ch;
       if (!ch)
         return;
       let nt = 0, nb = 0, na = 0;
@@ -38,24 +38,24 @@ Predator.part('physics', { fields: ["colCh", "colOn", "colStat"], methods: {
           L.B.set([x - r, -1e5, z - r, x + r, 1e5, z + r], i * 6);
           L.I.set([x, z, r, h], i * 4);
         }
-      Spatial.set('trunk', T.B, T.n, T.I);
-      Spatial.set('bush', U.B, U.n, U.I);
+      this.R.spatial.set('trunk', T.B, T.n, T.I);
+      this.R.spatial.set('bush', U.B, U.n, U.I);
       this.colCh = ch;
     },
     /* every trunk (type 0) and bush (type 1) within reach of x, z: f(type, x, z, radius, height) */
     colNear(x, z, f, reach = 4) {
-      if (this.G.veg && this.G.veg.ch && (this.colCh !== this.G.veg.ch || this.colOn !== geColPlants()))
+      if (this.R.vegetation.veg && this.R.vegetation.veg.ch && (this.colCh !== this.R.vegetation.veg.ch || this.colOn !== geColPlants()))
         this.G.colBuild();
       if (!this.colCh)
         return;
       const mn = [x - reach, -1, z - reach], mx = [x + reach, 1, z + reach];
       for (let t = 0; t < 2; t++) {
-        const L = Spatial.layer(t ? 'bush' : 'trunk');
+        const L = this.R.spatial.layer(t ? 'bush' : 'trunk');
         if (!L.n)
           continue;
         if (L.ids.length < L.n)
           L.ids = new Int32Array(L.n);
-        const I = L.items, k = Spatial.box(L.name, mn, mx, L.ids);
+        const I = L.items, k = this.R.spatial.box(L.name, mn, mx, L.ids);
         for (let q = 0; q < k; q++) {
           const o = L.ids[q] * 4;
           f(t, I[o], I[o + 1], I[o + 2], I[o + 3]);

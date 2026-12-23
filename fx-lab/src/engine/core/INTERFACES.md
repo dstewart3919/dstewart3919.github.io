@@ -10,625 +10,612 @@ The run-time check is `?pecheck` before the # in the address (`split/index.html?
 - **Frame resources** come through the frame context `X` (see the last section), never from another system's fields.
 - **Direct reaches** are what is left to route: engine names read or written past an interface, another system's fields read through `R`, and other systems named by their global. A system with none of these can be built on its own (`python3 tools/build_one.py <system>`).
 
-**Totals:** 90 systems (80 classes, 10 made of parts). Direct reaches: 1112 into the engine object (143 of them writes), 18 into another system's fields through R, 261 through another system's global. 94 R keys used without being declared in needs.
+**Totals:** 107 systems (97 classes, 10 made of parts). Direct reaches: 0 into the engine object (0 of them writes), 0 into another system's fields through R, 0 through another system's global. 0 R keys used without being declared in needs.
 
 ## Engine names reached most (the next to route)
 
 | Name | Owner | Reaches | Writes | Reached by |
 | --- | --- | ---: | ---: | --- |
-| `p` | core | 67 | 19 | water 12, terrain.detailmesh 9, renderer 6, sky 6, props 4, terrain.rocks 4, vegetation.leaves 4, terrain.holes 4, ... |
-| `ply` | player | 34 | 0 | gui 9, camera 4, vegetation.grass 3, decals 3, terrain.stream 2, ai.nav 2, groundstate 2, physics 2, ... |
-| `events` | events | 33 | 0 | terrain.destruct 6, camera 3, lighting.horizon 3, lighting.probes 3, lighting.lightMap 3, vegetation.grass 2, terrain.holes 2, physics 2, ... |
-| `veg` | vegetation | 29 | 0 | gui 5, physics 5, vegetation.grass 4, vegetation.treedraw 4, core.frame 2, props 2, vegetation.leaves 2, ai.nav 2, ... |
-| `roads` | terrain | 26 | 0 | terrain.destruct 7, roads 4, worldgen.rules 3, props.map 3, vehicles 3, camera 2, player 2, sound.steps 2 |
-| `H` | terrain | 25 | 0 | terrain.destruct 7, worldgen.rules 6, water 4, roads 2, tiers 1, input 1, core.frame 1, log 1, ... |
-| `eye` | core.frame | 25 | 0 | vegetation.grass 3, world.interiors 3, log 2, vegetation.leaves 2, terrain.detailmesh 2, player 2, water.spray 2, terrain 1, ... |
-| `balls` | player | 24 | 3 | terrain.destruct 15, physics 5, vegetation.grass 2, decals 1, entities 1 |
-| `ID` | terrain | 23 | 1 | terrain.destruct 4, decals 4, sound.steps 4, vegetation 2, ai.nav 2, worldgen.rules 1, roads 1, water 1, ... |
-| `genN` | player | 19 | 0 | camera 3, groundstate 3, water 2, vegetation.grass 2, terrain.destruct 2, terrain.holes 2, decals 2, terrain.stream 1, ... |
-| `cam` | core.frame | 17 | 0 | sky 3, terrain 2, input 2, vegetation.grass 2, camera 2, world.interiors 2, models.animtest 2, vegetation 1, ... |
-| `PL2` | terrain | 17 | 4 | terrain.destruct 7, terrain.holes 3, vegetation 2, groundstate 2, worldgen.rules 1, roads 1, camera 1 |
-| `cellAt` | terrain | 17 | 0 | sound.steps 6, decals 3, water 2, props.map 2, ai.nav 1, groundstate 1, player 1, physics 1 |
-| `sunL` | core.frame | 16 | 0 | sky 8, water 3, lighting 2, groundstate 2, planet 1 |
-| `W` | vegetation | 15 | 0 | water 14, renderer 1 |
-| `PL` | terrain | 14 | 2 | props.map 4, terrain.destruct 4, terrain.holes 2, worldgen.rules 1, roads 1, vegetation 1, camera 1 |
-| `T` | vegetation | 14 | 0 | water 7, vegetation.grass 2, terrain.destruct 2, renderer 1, terrain.holes 1, terrain.detailmesh 1 |
-| `sky` | core | 14 | 0 | sky 4, water 2, lighting 2, renderer 1, core.frame 1, planet 1, effects 1, entities 1, ... |
-| `waterAt` | water | 13 | 0 | camera 6, terrain.holes 2, terrain.fixes 2, physics 2, vehicles 1 |
-| `WD` | water | 12 | 0 | decals 3, props.map 2, terrain.destruct 2, terrain 1, vegetation 1, camera 1, ai.nav 1, groundstate 1 |
-| `OC` | terrain | 12 | 0 | water 5, worldgen.rules 2, vegetation 1, camera 1, terrain.destruct 1, ai.nav 1, decals 1 |
-| `terrainClear` | engine | 12 | 5 | terrain.destruct 5, terrain.holes 3, world.interiors 3, terrain.rocks 1 |
-| `pads` | engine | 11 | 1 | world.interiors 5, terrain 2, terrain.rocks 2, props.map 2 |
-| `uw` | water | 11 | 0 | renderer 6, sky 3, lighting.shaftMedium 1, water.spray 1 |
-| `hAt` | terrain | 11 | 1 | terrain.stream 2, models.animtest 2, camera 1, ai.nav 1, sound 1, lighting.lights 1, lighting.lightMap 1, sound.world 1, ... |
-| `dScatter` | vegetation | 10 | 8 | terrain 4, input 4, water 1, terrain.destruct 1 |
-| `propsDraw` | props | 9 | 4 | props.map 2, terrain.stream 2, world.interiors 2, models.animtest 2, terrain 1 |
-| `TO` | terrain | 9 | 2 | worldgen.rules 9 |
-| `terrainChanged` | terrain.destruct | 9 | 0 | terrain.holes 4, props.map 2, world.interiors 2, ai.nav 1 |
-| `matT` | materials | 8 | 0 | terrain 3, entities 2, roads 1, renderer 1, terrain.detailmesh 1 |
-| `BIO` | terrain | 8 | 1 | terrain.destruct 6, worldgen.rules 1, roads 1 |
-| `Fl` | core | 8 | 0 | water 8 |
-| `camUp` | player | 8 | 4 | core.frame 3, camera 2, gui 1, planet 1, world.interiors 1 |
-| `prof` | lighting | 8 | 0 | gui 6, vegetation.grass 2 |
-| `playSync` | player | 8 | 2 | camera 6, water.boat 2 |
-| `stillWaterAt` | water | 8 | 0 | ai.nav 4, sound.steps 2, player 1, physics 1 |
-| `matT2` | engine | 7 | 0 | roads 2, entities 2, terrain 1, renderer 1, terrain.detailmesh 1 |
-| `pm` | lighting | 7 | 0 | water 2, renderer 2, sky 2, terrain 1 |
-| `WO` | terrain | 7 | 2 | worldgen.rules 7 |
-| `sea` | water | 7 | 0 | core.frame 2, vegetation.leaves 2, lighting.probes 2, vegetation 1 |
 
 ## Per system
 
 | System | Key | Needs | Engine reaches | Field reaches | Global reaches |
 | --- | --- | --- | ---: | ---: | ---: |
-| core.workers | workers | tiers | 0 | 1 | 0 |
-| core.wind | wind |  | 1 | 0 | 0 |
+| core.workers | workers | tiers | 0 | 0 | 0 |
+| core.wind | wind |  | 0 | 0 | 0 |
 | spatial | spatial |  | 0 | 0 | 0 |
-| events | events |  | 0 | 0 | 1 |
-| tiers | tiers |  | 2 | 0 | 0 |
-| terrain | terrain |  | 49 | 0 | 4 |
-| worldgen.cache | worldCache |  | 0 | 0 | 0 |
-| worldgen.rules | worldRules | terrain water | 43 | 0 | 2 |
-| roads | roads |  | 20 | 0 | 1 |
-| water | water |  | 103 | 0 | 7 |
-| vegetation | vegetation | terrain | 13 | 0 | 4 |
-| renderer | renderer |  | 50 | 0 | 9 |
-| sky | sky | terrain | 45 | 0 | 4 |
-| input | input |  | 19 | 0 | 1 |
-| core.frame | frame |  | 25 | 0 | 2 |
-| vegetation.grass | grassgpu | terrain | 32 | 0 | 12 |
-| vegetation.treedraw | treedraw | vegetation | 7 | 0 | 1 |
-| gui | gui |  | 37 | 0 | 0 |
-| planet | planet | terrain water | 12 | 0 | 2 |
-| effects | effects |  | 5 | 0 | 0 |
-| lighting | lighting |  | 13 | 0 | 1 |
-| weather | weather |  | 1 | 0 | 3 |
-| materials | texcomp |  | 0 | 0 | 4 |
-| camera | camera |  | 86 | 0 | 3 |
-| log | log | terrain | 23 | 0 | 53 |
-| water.sea | sea | tiers | 1 | 1 | 4 |
-| props | props | terrain water | 7 | 0 | 4 |
-| terrain.rocks | rocks | terrain spatial | 11 | 0 | 5 |
-| vegetation.leaves | leaves | terrain water | 10 | 0 | 8 |
-| props.map | propsMap | terrain water | 19 | 0 | 8 |
+| events | events |  | 0 | 0 | 0 |
+| tiers | tiers | terrain events | 0 | 0 | 0 |
+| terrain | terrain |  | 0 | 0 | 0 |
+| worldgen.cache | worldCache | terrain water | 0 | 0 | 0 |
+| worldgen.rules | worldRules | terrain water roads | 0 | 0 | 0 |
+| roads | roads |  | 0 | 0 | 0 |
+| water | water |  | 0 | 0 | 0 |
+| vegetation | vegetation | terrain water frame | 0 | 0 | 0 |
+| renderer | renderer |  | 0 | 0 | 0 |
+| sky | sky | terrain lighting wind water frame planet | 0 | 0 | 0 |
+| input | input | frame camera terrain roads vegetation | 0 | 0 | 0 |
+| core.frame | frame |  | 0 | 0 | 0 |
+| vegetation.grass | grassgpu | terrain player frame events planet vehicles lighting | 0 | 0 | 0 |
+| vegetation.treedraw | treedraw | vegetation frame | 0 | 0 | 0 |
+| gui | gui |  | 0 | 0 | 0 |
+| planet | planet | terrain water player camera frame | 0 | 0 | 0 |
+| effects | effects |  | 0 | 0 | 0 |
+| lighting | lighting | gui player entities frame | 0 | 0 | 0 |
+| weather | weather | wind | 0 | 0 | 0 |
+| materials | texcomp |  | 0 | 0 | 0 |
+| camera | camera |  | 0 | 0 | 0 |
+| log | log | terrain player frame texcomp water renderer | 0 | 0 | 0 |
+| water.sea | sea | tiers | 0 | 0 | 0 |
+| core.pools | pools |  | 0 | 0 | 0 |
+| core.sceneGraph | sceneGraph |  | 0 | 0 | 0 |
+| props | props | terrain water spatial vegetation sea | 0 | 0 | 0 |
+| terrain.rocks | rocks | terrain spatial worldRules frame water | 0 | 0 | 0 |
+| vegetation.leaves | leaves | terrain water vegetation frame | 0 | 0 | 0 |
+| props.map | propsMap | terrain water destruct spatial | 0 | 0 | 0 |
 | terrain.groundContact | groundContact |  | 0 | 0 | 0 |
-| terrain.stream | worldStream | terrain water | 15 | 0 | 4 |
-| terrain.destruct | destruct | terrain water | 101 | 0 | 6 |
-| terrain.holes | holes | terrain water | 27 | 0 | 14 |
-| world.interiors | interiors | terrain | 34 | 0 | 5 |
-| terrain.detailmesh | detailmesh | terrain water | 17 | 0 | 0 |
-| ai.nav | nav | events spatial terrain water | 17 | 0 | 0 |
-| ai.navDyn | navDyn | nav terrain | 6 | 0 | 0 |
-| lighting.horizon | horizon | terrain | 3 | 0 | 0 |
-| lighting.probes | probes | terrain water | 9 | 0 | 3 |
-| terrain.fixes | terrainfix | terrain | 9 | 0 | 1 |
-| lighting.shadowFilter | shadowFilter |  | 1 | 0 | 2 |
-| lighting.shaftMedium | shaftMedium |  | 1 | 0 | 0 |
-| water.bedShadow | bedShadow | terrain | 0 | 0 | 1 |
-| decals | prints | terrain water | 22 | 0 | 2 |
-| groundstate | groundstate | terrain water | 22 | 0 | 0 |
-| player | player |  | 27 | 0 | 0 |
-| entities | entities | terrain water | 14 | 0 | 3 |
-| core.gamestate | gamestate | events terrain | 6 | 0 | 1 |
-| entities.manager | entityMgr | spatial | 2 | 0 | 0 |
-| physics | physics |  | 29 | 0 | 11 |
-| vehicles | vehicles | terrain | 20 | 0 | 3 |
-| water.fallLens | fallLens |  | 2 | 0 | 0 |
-| water.boat | boat | assets models | 10 | 0 | 1 |
-| water.wake | wake | boat sea tiers | 0 | 3 | 0 |
-| water.ocean | ocean | sea boat wake tiers | 2 | 2 | 2 |
-| water.spray | spray | sea boat wake ocean tiers water | 4 | 5 | 1 |
-| assets | assets |  | 1 | 0 | 2 |
+| terrain.stream | worldStream | terrain water player frame | 0 | 0 | 0 |
+| terrain.destruct | destruct | terrain water events player vegetation roads | 0 | 0 | 0 |
+| terrain.holes | holes | terrain water events vegetation | 0 | 0 | 0 |
+| world.interiors | interiors | terrain frame destruct player wind renderer | 0 | 0 | 0 |
+| terrain.detailmesh | detailmesh | terrain water frame vegetation texcomp | 0 | 0 | 0 |
+| ai.nav | nav | events spatial terrain water player vegetation roads destruct planet lighting | 0 | 0 | 0 |
+| ai.navDyn | navDyn | nav terrain entities player | 0 | 0 | 0 |
+| lighting.horizon | horizon | terrain events | 0 | 0 | 0 |
+| lighting.probes | probes | terrain water events | 0 | 0 | 0 |
+| terrain.fixes | terrainfix | terrain | 0 | 0 | 0 |
+| lighting.shadowFilter | shadowFilter | entities lighting | 0 | 0 | 0 |
+| lighting.shaftMedium | shaftMedium | water | 0 | 0 | 0 |
+| water.bedShadow | bedShadow | terrain | 0 | 0 | 0 |
+| decals | prints | terrain water player renderer events | 0 | 0 | 0 |
+| groundstate | groundstate | terrain water events frame renderer player | 0 | 0 | 0 |
+| player | player |  | 0 | 0 | 0 |
+| entities | entities | terrain water player planet spatial texcomp | 0 | 0 | 0 |
+| core.gamestate | gamestate | events terrain player | 0 | 0 | 0 |
+| entities.manager | entityMgr | spatial frame player | 0 | 0 | 0 |
+| core.simstep | simstep | commands physics player camera terrain | 0 | 0 | 0 |
+| net | net | simstep entityMgr commands player frame | 0 | 0 | 0 |
+| entities.changed | changed | nav | 0 | 0 | 0 |
+| physics | physics |  | 0 | 0 | 0 |
+| vehicles | vehicles | terrain models assets water events roads camera | 0 | 0 | 0 |
+| water.fallLens | fallLens | renderer water frame | 0 | 0 | 0 |
+| water.boat | boat | assets models events camera water terrain props player | 0 | 0 | 0 |
+| camera.free | freeFly | frame water terrain camera player | 0 | 0 | 0 |
+| camera.taps | taps |  | 0 | 0 | 0 |
+| water.wake | wake | boat sea tiers | 0 | 0 | 0 |
+| water.ocean | ocean | sea boat wake tiers vegetation frame | 0 | 0 | 0 |
+| water.spray | spray | sea boat wake ocean tiers water frame vegetation props lighting | 0 | 0 | 0 |
+| assets | assets | events texcomp | 0 | 0 | 0 |
 | models | models |  | 0 | 0 | 0 |
 | assets.textures | textures |  | 0 | 0 | 0 |
-| assets.targets | targets |  | 0 | 0 | 2 |
+| assets.targets | targets |  | 0 | 0 | 0 |
+| renderer.texcap | texcap |  | 0 | 0 | 0 |
 | assets.shaders | shaders |  | 0 | 0 | 0 |
-| assets.materials | matMgr |  | 1 | 0 | 2 |
-| models.anim | anim | models | 0 | 0 | 4 |
-| models.animtest | animTest | anim models terrain | 7 | 0 | 6 |
-| sound | sound | events terrain | 3 | 1 | 0 |
-| camera.lens | lens |  | 2 | 0 | 0 |
+| assets.materials | matMgr | player | 0 | 0 | 0 |
+| models.anim | anim | models events | 0 | 0 | 0 |
+| models.animtest | animTest | anim models terrain frame | 0 | 0 | 0 |
+| sound | sound | events terrain frame | 0 | 0 | 0 |
+| camera.lens | lens | camera frame player | 0 | 0 | 0 |
 | renderer.glstate | glstate |  | 0 | 0 | 0 |
-| lighting.lights | lights | terrain water | 2 | 0 | 6 |
-| lighting.streetLamps | streetLamps | lights | 0 | 0 | 2 |
-| lighting.deferred | deferred | lights tiers | 0 | 1 | 3 |
-| lighting.clusters | clusters | lights | 0 | 0 | 1 |
-| lighting.lightMap | lightMap | lights clusters terrain | 5 | 0 | 1 |
-| lighting.ssao | ssao | tiers | 0 | 1 | 1 |
-| renderer.frametime | frametime |  | 2 | 0 | 0 |
-| sound.world | soundworld | sound events water terrain | 1 | 0 | 2 |
-| sound.steps | steps | sound events terrain water | 20 | 0 | 0 |
-| renderer.prewarm | prewarm |  | 0 | 1 | 0 |
-| renderer.costs | costs | frametime | 7 | 1 | 0 |
-| renderer.gpuTest | gpuTest |  | 3 | 0 | 0 |
+| renderer.drawSort | drawSort | frame | 0 | 0 | 0 |
+| lighting.lights | lights | terrain water frame entities | 0 | 0 | 0 |
+| lighting.streetLamps | streetLamps | lights terrain water frame lighting | 0 | 0 | 0 |
+| lighting.deferred | deferred | lights tiers lighting | 0 | 0 | 0 |
+| lighting.clusters | clusters | lights | 0 | 0 | 0 |
+| lighting.lightMap | lightMap | lights clusters terrain events frame | 0 | 0 | 0 |
+| lighting.ssao | ssao | tiers lighting | 0 | 0 | 0 |
+| renderer.ssr | ssr | tiers water lighting | 0 | 0 | 0 |
+| renderer.rtrace | rtrace | tiers frame entities vehicles terrain water lighting | 0 | 0 | 0 |
+| water.reflfix | reflfix |  | 0 | 0 | 0 |
+| renderer.frametime | frametime | lighting | 0 | 0 | 0 |
+| sound.world | soundworld | sound events water terrain frame entities | 0 | 0 | 0 |
+| sound.steps | steps | sound events terrain water prints roads player | 0 | 0 | 0 |
+| sound.worklet | soundwk | sound | 0 | 0 | 0 |
+| renderer.prewarm | prewarm |  | 0 | 0 | 0 |
+| renderer.costs | costs | frametime camera | 0 | 0 | 0 |
+| renderer.gpuTest | gpuTest | camera | 0 | 0 | 0 |
 | renderer.overdraw | overdraw |  | 0 | 0 | 0 |
 | renderer.webgpu | webgpu |  | 0 | 0 | 0 |
-| renderer.emissive | emissive |  | 1 | 0 | 0 |
-| materials.emissive | emissiveMat |  | 5 | 0 | 7 |
-| renderer.post | post |  | 5 | 0 | 4 |
-| renderer.postAudit | postAudit |  | 7 | 0 | 14 |
-| renderer.grade | grade |  | 1 | 0 | 0 |
-| living.fauna | fauna | tiers | 0 | 1 | 1 |
-| gui.access | access |  | 2 | 0 | 0 |
-| commands | commands |  | 3 | 0 | 0 |
+| renderer.emissive | emissive | renderer | 0 | 0 | 0 |
+| materials.emissive | emissiveMat | renderer | 0 | 0 | 0 |
+| renderer.post | post | camera renderer | 0 | 0 | 0 |
+| renderer.postAudit | postAudit | renderer | 0 | 0 | 0 |
+| renderer.grade | grade | renderer | 0 | 0 | 0 |
+| living.fauna | fauna | tiers terrain frame water lighting camera | 0 | 0 | 0 |
+| gui.access | access |  | 0 | 0 | 0 |
+| commands | commands | events | 0 | 0 | 0 |
+| renderer.velocity | velocity | frame lighting renderer | 0 | 0 | 0 |
+| renderer.taaSharp | taaSharp | renderer | 0 | 0 | 0 |
+| core.heavyJobs | heavyJobs | workers worldCache nav probes horizon terrain water roads vegetation | 0 | 0 | 0 |
+| core.bgJobs | bgJobs | workers terrain vegetation frame | 0 | 0 | 0 |
 
 ### core.workers (`R.workers`, global `Workers`)
 
 Files: `core/pe_workers.js`
-- **Needs:** tiers; uses R.commands, R.tiers (**not declared:** commands)
-- **Provides:** size, ok, start, define, run, pump, back, tick, frame, report, line
+- **Needs:** tiers; optional commands; uses R.commands, R.tiers
+- **Provides:** size, ok, free, spawn, start, early, define, share, setKindPri, kind, run, tickle, take, expire, post, pump, end, cancel, match, cancelTag, setPri, back, tick, frame, report, line, line2; interface ws, q, boost, ahead, upMs
 - **Reaches into the engine object (0):** none
-- **Reaches into other systems' fields (1):** tiers.now
 
 ### core.wind (`R.wind`, global `Wind`)
 
 Files: `core/pe_wind.js`
-- **Needs:** none declared
-- **Provides:** tick, cloudOwn, line
-- **Reaches into the engine object (1):** core: time
+- **Needs:** none declared; uses R.core
+- **Provides:** tick, cloudOwn, line; interface cloudX, now
+- **Reaches into the engine object (0):** none
 
 ### spatial (`R.spatial`, global `Spatial`)
 
 Files: `collision/pe_spatial.js`
 - **Needs:** none declared
-- **Provides:** layer, mask, set, frustum, box, ray, query, report
+- **Provides:** layer, mask, set, frustum, box, ray, query, report; interface L, n, tree, ids, items
 - **Reaches into the engine object (0):** none
 
 ### events (`R.events`, global `Events`)
 
 Files: `events/ge_events.js`
-- **Needs:** none declared; uses R.core
+- **Needs:** none declared; optional log, player; uses R.core, R.player, R.log
 - **Provides:** on, off, emit, flush, deliver, known, recent, watch
 - **Reaches into the engine object (0):** none
-- **Other systems by global (1):** PELog.badge
 
 ### tiers (`R.tiers`, global `Tiers`)
 
 Files: `tiers/ge_tiers.js`
-- **Needs:** none declared
-- **Provides:** snap, pick, check; engine names tierSel, tierNow, tierK, device, tierCheck(), tierPick(), deviceSnap()
+- **Needs:** terrain, events; uses R.terrain, R.events, R.tiers
+- **Provides:** snap, pick, check; interface device, pf, tierK, tierNow, director(), texScale(), tierCheck(), now; engine names tierSel, tierNow, tierK, device, tierCheck(), tierPick(), deviceSnap()
 - **Settings groups:** Performance
-- **Reaches into the engine object (2):** terrain: H; events: events
+- **Reaches into the engine object (0):** none
 
 ### terrain (`R.terrain`, global `TerrainSys`)
 
 Files: `terrain/world.js`, `terrain/render.js`, `terrain/play.js` (made of parts: old-form methods, `this` is the engine; their own reaches are in engine/SYSTEMS.md)
-- **Needs:** none declared; uses R.core, R.water (**not declared:** water)
-- **Provides:** macTick, macBake, pad, hAt, pick, dab, exportMap, importMap, importR16, passWorld, bucketsBuild, bucketsVis, cellAt; interface heightAt(), size, heights
-- **Reaches into the engine object (49):** engine: SRC (write) ×3, ptrT, matT2, pads, pads (write), SRC; water: composeT ×2, live, wake, WD; materials: matT ×3, texBusyT ×2; player: gridDraw ×2, reliefBake ×2, rootsDraw; vegetation: dScatter (write) ×4, veg; core.frame: cam ×2, aspect, zf, eye; core: p ×3; roads: roadMesh, drawRoads, RM; worldgen.rules: wgDab ×2; tiers: pf ×2; input: ptrDown; entities: objDraw; props: propsDraw; terrain.rocks: rocksDraw; lighting: pm; planet: bendR
-- **Other systems by global (4):** LeafFall.draw, Spatial.set, Spatial.frustum, Spatial.layer
+- **Needs:** none declared; optional input, water, texcomp, player, vegetation, frame, roads, worldRules, entities, props, rocks, leaves, lighting, planet, spatial, tiers; uses R.core, R.input, R.water, R.texcomp, R.player, R.vegetation, R.frame, R.roads, R.worldRules, R.entities, R.props, R.rocks, R.leaves, R.lighting, R.planet, R.spatial, R.tiers
+- **Provides:** macTick, macBake, pad, hAt, pick, dab, exportMap, importMap, importR16, passWorld, bucketsBuild, bucketsVis, cellAt; interface heightAt(), size, heights, BIO, H, ID, OC, PL, PL2, RC, RD, SD, SRC, TMP, TO, W0, WET, WO, bk, bkDirty, dPl, dT, draft, genJob, genN, mac, macBox, macBoxN, macN, pads, pour, rel, relInfo, relLow, relMT, relT, roads, streamLim, terrainClear, terrainVer, applyClimate(), bucketsVis(), cellAt(), craterFix(), craterSpring(), dab(), generate(), macTick(), pad(), passStream(), pick(), reliefBake(), rockBankFn(), shGroundDraw(), worldPass(), wcKey, wcWorkMs, erodeHi(), texPre(), reliefBake2()
+- **Reaches into the engine object (0):** none
 
 ### worldgen.cache (`R.worldCache`, global `WorldCache`)
 
-Files: `worldgen/world_cache.js`
-- **Needs:** none declared; uses R.commands (**not declared:** commands)
-- **Provides:** mode, on, diskOn, hash, ekey, has, get, put, bytes, erode, bakeKey, bakeGet, bakeHit, bakePut, idb, diskLater, diskPut, diskGet, clear, report, line
+Files: `worldgen/world_cache.js`, `worldgen/world_cache_chunks.js`
+- **Needs:** terrain, water; optional commands; uses R.commands, R.terrain, R.water
+- **Provides:** mode, on, diskOn, hash, ekey, has, get, put, bytes, erode, bakeKey, bakeGet, bakeHit, bakePut, idb, diskLater, diskPut, diskGet, clear, report, line, chunkGet, chunkPut, chunkDisk, chunkStat; interface chunkStat
 - **Settings groups:** World
 - **Reaches into the engine object (0):** none
 
 ### worldgen.rules (`R.worldRules`, global `WorldRules`)
 
 Files: `worldgen/terrain_rules.js`
-- **Needs:** terrain, water; uses R.commands, R.events, R.terrain, R.water, R.core (**not declared:** commands, events)
-- **Provides:** tex, landSig, buildCliff, cliffAt, rockSlope, ring, afterBake, biomes, pass, measureRing, dab, season, tintOf, step, report, line; engine names seasonT, CLIFF, wgRing(), wgAfterBake(), wgBiomes(), wgDab(), rockSlope(), cliffAt()
-- **Reaches into the engine object (43):** terrain: TO ×7, H ×6, WO ×5, TMP ×4, roads ×3, RC ×2, OC ×2, TO (write) ×2, WO (write) ×2, dPl (write), ID, PL, PL2, BIO, WET, applyClimate; roads: roadVerge; water: composeT; engine: relLow
-- **Other systems by global (2):** Rocks.sig ×2
+- **Needs:** terrain, water, roads; optional rocks, commands, events; uses R.commands, R.events, R.terrain, R.water, R.roads, R.core, R.rocks
+- **Provides:** tex, landSig, buildCliff, cliffAt, rockSlope, ring, afterBake, biomes, pass, measureRing, dab, season, tintOf, step, report, line; interface rockSlope(), wgDab(), ph, tint, stat, nBuild, cliff; engine names seasonT, CLIFF, wgRing(), wgAfterBake(), wgBiomes(), wgDab(), rockSlope(), cliffAt()
+- **Reaches into the engine object (0):** none
 
 ### roads (`R.roads`, global `RoadSys`)
 
 Files: `roads/roads.js` (made of parts: old-form methods, `this` is the engine; their own reaches are in engine/SYSTEMS.md)
-- **Needs:** none declared; uses R.terrain, R.water, R.n, R.vao (**not declared:** terrain, water)
-- **Provides:** roadAdd, roadNear, roadGrade, roadSeat, roadVerge, roadMesh, drawRoads
-- **Reaches into the engine object (20):** terrain: roads ×4, RD ×2, H ×2, PL, PL2, ID, BIO; engine: bwPiles ×2, matT2 ×2, roadDepthPass ×2; core: p; materials: matT
-- **Other systems by global (1):** GroundContact.u
+- **Needs:** none declared; optional terrain, water, texcomp, groundContact; uses R.terrain, R.water, R.core, R.n, R.texcomp, R.groundContact, R.vao
+- **Provides:** roadAdd, roadNear, roadGrade, roadSeat, roadVerge, roadMesh, drawRoads; interface RM, roadSig, bwPiles(), drawRoads(), roadAdd(), roadDepthPass(), roadMesh(), roadVerge()
+- **Reaches into the engine object (0):** none
 
 ### water (`R.water`, global `WaterSys`)
 
 Files: `water/ge_water.js`, `water/render.js`, `water/ge_under.js`, `water/sea_probe.js`, `water/play.js`, `water/falls_system.js` (made of parts: old-form methods, `this` is the engine; their own reaches are in engine/SYSTEMS.md)
-- **Needs:** none declared; uses R.terrain, R.core, R.bufs, R.n, R.tris, R.vao, R.np, R.pvao, R.emit, R.lipE (**not declared:** terrain)
-- **Provides:** composeT, wake, waterStart, waterFixed, step, settle, drain, activity, bake, shoreMap, passPlanar, passWater, waveJS, uwU, seaWave, seaProbe, stillWaterAt, waterAt, fallsFind, fallsMesh, fallsBuild, fallsUpdate, fallsDraw, fallsHud; interface seaBase
-- **Reaches into the engine object (103):** core: p ×10, Fl ×8, Sh ×5, A1 ×3, A2 ×2, sky ×2, p (write) ×2, Tbuf, cap; vegetation: W ×14, T ×7, wStride ×3, dScatter (write), curP; terrain: OC ×5, H ×4, pour ×3, cellAt ×2, ID, dT (write); core.frame: sunL ×3, sunCol, ambS, ow, oh, g; engine: W0 ×3, fallsMeshAlt ×2, SRC; water.sea: oc ×4; player: genN ×2, gridDraw; lighting: pm ×2; camera: rigs, rigsFalls; effects: orbDraw; weather: wxDraw
-- **Other systems by global (7):** OcSurf.active ×3, OcSurf.bed, OcSurf.draw, Emissive.off, OcSurf.light
+- **Needs:** none declared; optional terrain, vegetation, ocean, lighting, player, effects, emissive, weather, sea, frame, camera; uses R.terrain, R.core, R.vegetation, R.ocean, R.lighting, R.player, R.effects, R.emissive, R.weather, R.sea, R.frame, R.bufs, R.n, R.tris, R.vao, R.np, R.pvao, R.emit, R.lipE, R.camera
+- **Provides:** composeT, wake, waterStart, waterFixed, step, settle, drain, activity, bake, shoreMap, passPlanar, passWater, waveJS, uwU, seaWave, seaProbe, stillWaterAt, waterAt, fallsFind, fallsMesh, fallsBuild, fallsUpdate, fallsDraw, fallsHud; interface seaBase, WD, bakeAtStep, dShore, falls, live, peakY, plOK, sea, shDirty, simPasses, stateText, uw, compose(), fallsMeshAlt(), oceanB(), stillWaterAt(), wake(), waterAt(), waterFixed(), fallsKey
+- **Reaches into the engine object (0):** none
 
 ### vegetation (`R.vegetation`, global `Plants`)
 
 Files: `vegetation/ge_plants.js`
-- **Needs:** terrain; uses R.terrain, R.core
-- **Provides:** isOn, vegMesh, barkSet, barkNH, barkFull, vegTex, vegPlan, vegGrow, vegSprite, scatter, vegOcc, vegCull; engine names treeM, vegMesh(), vegTex(), vegPlan(), vegGrow(), vegSprite(), scatter(), vegOcc(), vegCull()
-- **Reaches into the engine object (13):** terrain: PL2 ×2, bk ×2, ID ×2, PL, OC; water: WD, sea, shDirty (write); core: p; core.frame: cam
-- **Other systems by global (4):** GrassGPU.take, Workers.ok, Workers.define, Workers.run
+- **Needs:** terrain, water, frame; optional grassgpu, workers; uses R.core, R.terrain, R.water, R.grassgpu, R.frame, R.workers
+- **Provides:** isOn, vegMesh, barkSet, barkNH, barkFull, vegTex, vegPlan, vegGrow, vegSprite, scatter, vegOcc, vegCull; interface T, W, curP, dScatter, plT, plT2, veg, vegetation, wStride, cull(), passCull(), treeM, barkF; engine names treeM, vegMesh(), vegTex(), vegPlan(), vegGrow(), vegSprite(), scatter(), vegOcc(), vegCull()
+- **Reaches into the engine object (0):** none
 
 ### renderer (`R.renderer`, global `RenderSys`)
 
 Files: `renderer/render2.js`, `renderer/ge_taa.js`, `renderer/ge_exposure.js` (made of parts: old-form methods, `this` is the engine; their own reaches are in engine/SYSTEMS.md)
-- **Needs:** none declared; uses R.core, R.water, R.terrain (**not declared:** water, terrain)
-- **Provides:** render, passSetup, passFinal, swashU, taaJitter, taaInit, taaDirect, taaResolve, aeStep
-- **Reaches into the engine object (50):** core: p ×6, Sh, skyTints, sky, lastDt, cap; water: uw ×6; engine: relT, relMT, matT2, taaCut, taaCut (write); vegetation: plT, plT2, T, W, wStride; lighting: pm ×2, lxOn (write), lxU; core.frame: taaOn ×2, skyF, sunEl; input: brush ×3; terrain: bk, macTick, bucketsVis; materials: noiseTex, softGL, matT; player: meshLod, gridDraw; tiers: texScale; weather: wxApply; sky: flareU; water.sea: oceanU
-- **Other systems by global (9):** Sea.sim ×3, OcSurf.active ×2, OcSurf.light, Lens.fish, OcSurf.animeK, BoatWake.uniforms
+- **Needs:** none declared; optional input, player, terrain, tiers, water, vegetation, texcomp, weather, lighting, ocean, sky, frame, sea, lens, wake, taaSharp; uses R.core, R.input, R.player, R.terrain, R.tiers, R.water, R.vegetation, R.texcomp, R.weather, R.lighting, R.ocean, R.sky, R.frame, R.sea, R.lens, R.wake, R.taaSharp
+- **Provides:** render, passSetup, passFinal, swashU, taaJitter, taaInit, taaDirect, taaResolve, aeStep; interface ae, emissiveLayer, emissiveMats, gradeLut, lvOn, nzOn, pomOn, postAudit, rayFade, screenFx, swH, tTris, taa, taaCut, exposureStep(), ownPost(), passDrawOrder(), taaJitter(), taaResolve()
+- **Reaches into the engine object (0):** none
 
 ### sky (`R.sky`, global `SkySys`)
 
 Files: `sky/render.js`
-- **Needs:** terrain; uses R.terrain, R.core
-- **Provides:** isOn, cloudShadowU, passClouds, passSky, flareU, light; engine names csR, csWarm, cshSig, cshT, shSig, cloudShadowU(), passClouds(), passSky(), flareU(), light()
-- **Reaches into the engine object (45):** core.frame: sunL ×8, cam ×3, zf ×3, aspect; core: p ×6, sky ×4, lastDt; engine: envFace (write) ×3, envFace ×3, envU (write), envU; lighting: envSig ×2, pm ×2, atmSky, envSig (write); water: uw ×3; planet: pcam ×2
-- **Other systems by global (4):** Wind.now ×2, Wind.cloudOwn, Wind.cloudX
+- **Needs:** terrain, lighting, wind, water, frame, planet; optional reflfix; uses R.core, R.reflfix, R.lighting, R.terrain, R.wind, R.water, R.frame, R.planet
+- **Provides:** isOn, cloudShadowU, passClouds, passSky, flareU, light; interface envFace, envU, cloudPass(), flareU(), csR; engine names csR, csWarm, cshSig, cshT, shSig, cloudShadowU(), passClouds(), passSky(), flareU(), light()
+- **Reaches into the engine object (0):** none
 
 ### input (`R.input`, global `Input`)
 
 Files: `input/render.js`
-- **Needs:** none declared; uses R.core
-- **Provides:** pointer, pointerUp; engine names brush, pointer(), pointerUp()
-- **Reaches into the engine object (19):** terrain: draft ×2, pick, dab, draft (write), H, dT (write), dPl (write); core.frame: cam ×2, aspect ×2; vegetation: dScatter (write) ×2, dScatter ×2; roads: roadAdd, roadMesh; camera: ot
-- **Other systems by global (1):** PropsMap.dab
+- **Needs:** frame, camera, terrain, roads, vegetation; optional propsMap; uses R.frame, R.camera, R.terrain, R.core, R.propsMap, R.roads, R.vegetation
+- **Provides:** pointer, pointerUp; interface brush, buttons, ptrDown, ptrT, pointerEvent(), pointerUp(); engine names brush, pointer(), pointerUp()
+- **Reaches into the engine object (0):** none
 
 ### core.frame (`R.frame`, global `FrameSys`)
 
 Files: `core/render.js` (made of parts: old-form methods, `this` is the engine; their own reaches are in engine/SYSTEMS.md)
-- **Needs:** none declared; uses R.terrain, R.water (**not declared:** terrain, water)
-- **Provides:** sized, dispose, frameSetup
-- **Reaches into the engine object (25):** core: build, sysView, skyTints, sky; camera: playView, ot, playCam, zNear; water: sea ×2, plOK (write); tiers: pf ×2, director; player: camUp ×3; lighting: pm0, atlas; vegetation: veg ×2; planet: planetCam, atmoParams; terrain: H; renderer: taaJitter
-- **Other systems by global (2):** Deferred.formats, Lens.fov
+- **Needs:** none declared; optional deferred, water, lighting, vegetation, terrain, camera, tiers, lens, planet, player, renderer; uses R.deferred, R.water, R.lighting, R.vegetation, R.terrain, R.core, R.camera, R.tiers, R.lens, R.planet, R.player, R.renderer
+- **Provides:** sized, dispose, frameSetup; interface ambS, aspect, cam, eye, fin, g, oh, ow, pl, skyF, sunCol, sunEl, sunL, taaOn, zf, close()
+- **Reaches into the engine object (0):** none
 
 ### vegetation.grass (`R.grassgpu`, global `GrassGPU`)
 
 Files: `vegetation/ge_grass_gpu.js`
-- **Needs:** terrain; uses R.commands, R.terrain (**not declared:** commands)
+- **Needs:** terrain, player, frame, events, planet, vehicles, lighting; optional log, vegetation, prints, boat, rocks, frametime, commands; uses R.commands, R.player, R.frame, R.events, R.log, R.vegetation, R.terrain, R.planet, R.core, R.prints, R.vehicles, R.boat, R.rocks, R.lighting, R.frametime
 - **Provides:** isOn, gpuOn, ready, pyr, bind4, mask, poll, count, take, build, owns, prog, vao, draw, press, caps, trStep, tq0, tq1, tqPoll, bench, report, line
 - **Settings groups:** Grass
-- **Reaches into the engine object (32):** vegetation: veg ×4, T ×2, vegCull (write) ×2, vegCull; player: ply ×3, balls ×2, genN ×2; core.frame: eye ×3, cam ×2; vehicles: carSim ×2, carOn; events: events ×2; planet: bendR ×2; lighting: prof ×2; terrain: ID; core: p
-- **Other systems by global (12):** PELog.add ×2, Prints.st ×2, Boat.pos ×2, Rocks.pieces ×2, Plants.treeM, Prints.on, Boat.on, Boat.q
+- **Reaches into the engine object (0):** none
 
 ### vegetation.treedraw (`R.treedraw`, global `TreeDraw`)
 
 Files: `vegetation/tree_draw.js`
-- **Needs:** vegetation; uses R.commands (**not declared:** commands)
+- **Needs:** vegetation, frame; optional commands; uses R.commands, R.vegetation, R.frame
 - **Provides:** on1, onImp, rec, live, work, sweep, freeOne, freeImp, mesh, merge, srcTex, blitLayer, array, fill, barkState, refresh, texId, progs, bake, band, draw, report, line
-- **Reaches into the engine object (7):** vegetation: veg ×4; engine: vegetation ×2; core.frame: eye
-- **Other systems by global (1):** Plants.barkF
+- **Reaches into the engine object (0):** none
 
 ### gui (`R.gui`, global `GuiSys`)
 
 Files: `gui/render.js`, `gui/play.js` (made of parts: old-form methods, `this` is the engine; their own reaches are in engine/SYSTEMS.md)
-- **Needs:** none declared; uses R.core
-- **Provides:** frameEnd, hud, playUI
-- **Reaches into the engine object (37):** lighting: prof ×6, spotNext ×2, pmEnd, spOn, spotLabel; player: ply ×9, camUp (write); vegetation: veg ×5; renderer: lvOn, tTris, pomOn, nzOn; water: state, simPasses; camera: playToggle ×2; weather: wxN; tiers: tierNow; engine: spotBtn (write)
+- **Needs:** none declared; optional lighting, vegetation, water, weather, tiers, renderer, player, camera; uses R.lighting, R.core, R.vegetation, R.water, R.weather, R.tiers, R.renderer, R.player, R.camera
+- **Provides:** frameEnd, hud, playUI; interface spotBtn, stat, statT, hudText(), playUI()
+- **Reaches into the engine object (0):** none
 
 ### planet (`R.planet`, global `Planet`)
 
 Files: `planet/ge_planet.js`
-- **Needs:** terrain, water; uses R.terrain, R.water, R.core
-- **Provides:** isOn, cam, build, atmoParams, bake, draw, atmoDraw; engine names pcam, bendR, pn, planetCam(), planetInit(), atmoParams(), planetBake(), planetDraw(), atmoDraw()
-- **Reaches into the engine object (12):** terrain: bkDirty (write) ×2, mac ×2; player: obSig (write) ×2, ply, camUp; core.frame: pl, sunL; engine: rigFree; core: sky
-- **Other systems by global (2):** OcSurf.active, OcSurf.reach
+- **Needs:** terrain, water, player, camera, frame; optional ocean; uses R.terrain, R.player, R.camera, R.water, R.ocean, R.frame, R.core
+- **Provides:** isOn, cam, build, atmoParams, bake, draw, atmoDraw; interface bendR, pcam, atmoParams(), planetCam(); engine names pcam, bendR, pn, planetCam(), planetInit(), atmoParams(), planetBake(), planetDraw(), atmoDraw()
+- **Reaches into the engine object (0):** none
 
 ### effects (`R.effects`, global `FxSys`)
 
 Files: `effects/orbfx_system.js` (made of parts: old-form methods, `this` is the engine; their own reaches are in engine/SYSTEMS.md)
-- **Needs:** none declared; uses R.core
-- **Provides:** orbShape, orbProg, orbDraw, orbStrips, orbNext, orbTick
-- **Reaches into the engine object (5):** core: lastDt ×3, sky; entities: orb
+- **Needs:** none declared; optional entities; uses R.entities, R.core
+- **Provides:** orbShape, orbProg, orbDraw, orbStrips, orbNext, orbTick; interface orbDraw()
+- **Reaches into the engine object (0):** none
 
 ### lighting (`R.lighting`, global `Lights`)
 
 Files: `lighting/ge_lights.js`
-- **Needs:** none declared; uses R.core, R.on, R.gq, R.t0, R.px, R.acc, R.f, R.n, R.res
-- **Provides:** isOn, lightsInit, spotU, obShaftU, pmGq, pmBegin, pmClose, pmPoll, pm0, pmSync, pm, pmEnd, profStart, spotNext, spotLabel, lightsDraw, lxU, atmSky; engine names _pm66, envSig, lx, lxOn, lxPx, prof, spotVol, lightsInit(), spotU(), obShaftU(), pmGq(), pmBegin(), pmClose(), pmPoll(), pm0(), pmSync(), pm(), pmEnd(), profStart(), spotNext(), spotLabel(), lightsDraw(), lxU(), atmSky()
-- **Reaches into the engine object (13):** engine: spotBtn ×3, spotBtn (write) ×2; core.frame: sunL ×2, fin, taaOn; core: sky ×2; player: ply; entities: orb
-- **Other systems by global (1):** ShaftMedium.under
+- **Needs:** gui, player, entities, frame; optional shaftMedium; uses R.gui, R.player, R.core, R.entities, R.on, R.gq, R.t0, R.px, R.acc, R.f, R.n, R.res, R.frame, R.shaftMedium
+- **Provides:** isOn, lightsInit, spotU, obShaftU, pmGq, pmBegin, pmClose, pmPoll, pm0, pmSync, pm, pmEnd, profStart, spotNext, spotLabel, lightsDraw, lxU, atmSky; interface atlas, envSig, lxOn, prof, spOn, atmSky(), lxU(), passShadows(), pm(), pm0(), pmEnd(), spotLabel(), spotNext(), shC; engine names _pm66, envSig, lx, lxOn, lxPx, prof, spotVol, lightsInit(), spotU(), obShaftU(), pmGq(), pmBegin(), pmClose(), pmPoll(), pm0(), pmSync(), pm(), pmEnd(), profStart(), spotNext(), spotLabel(), lightsDraw(), lxU(), atmSky()
+- **Reaches into the engine object (0):** none
 
 ### weather (`R.weather`, global `Weather`)
 
 Files: `weather/ge_weather.js`
-- **Needs:** none declared; uses R.core
-- **Provides:** isOn, program, apply, draw; engine names wxFlash, wxN, wxApply(), wxDraw()
+- **Needs:** wind; uses R.core, R.wind
+- **Provides:** isOn, program, apply, draw; interface wxN, wxApply(), wxDraw(), flash; engine names wxFlash, wxN, wxApply(), wxDraw()
 - **Settings groups:** Weather
-- **Reaches into the engine object (1):** core: lastDt
-- **Other systems by global (3):** Wind.now ×3
+- **Reaches into the engine object (0):** none
 
 ### materials (`R.texcomp`, global `TexComp`)
 
 Files: `materials/ge_texcomp.js`
-- **Needs:** none declared
-- **Provides:** tcInit, tcEncode, tcArray, texCompress, texUncompress, tc2D; engine names matT, tc, tcInit(), tcEncode(), tcArray(), texCompress(), texUncompress(), tc2D()
+- **Needs:** none declared; optional workers; uses R.workers
+- **Provides:** tcInit, tcEncode, tcArray, texCompress, texUncompress, tc2D; interface matT, matT2, texBusyT, tx, noiseTex(), softGL(), texStep(); engine names matT, tc, tcInit(), tcEncode(), tcArray(), texCompress(), texUncompress(), tc2D()
 - **Reaches into the engine object (0):** none
-- **Other systems by global (4):** Workers.ok, Workers.define, Workers.size, Workers.run
 
 ### camera (`R.camera`, global `CameraSys`)
 
 Files: `camera/ge_bookmarks.js`, `camera/play.js`, `camera/rigs_system.js` (made of parts: old-form methods, `this` is the engine; their own reaches are in engine/SYSTEMS.md)
-- **Needs:** none declared; uses R.core, R.terrain, R.water, R.kind, R.reset, R.cutNow, R.label, R.name, R.id, R.sub, R.fov, R.pos, R.f, R.interior, R.u (**not declared:** terrain, water)
-- **Provides:** bmUser, bmStore, bmFind, bmTake, bmAnchor, bmApply, bmSurvey, bmNext, say, playCycle, playToggle, flyStart, flyStep, playView, playCam, rigsBuild, rigsRemount, rigsTrack, rigsFalls, camGround, rigsUpdate, rigCutNow, rigNext, rigOverlay, rigUI, rigHud
-- **Reaches into the engine object (86):** player: playSync ×5, ply ×4, genN ×3, playSpawnAt ×2, camUp (write) ×2, playInit, zoom, playSync (write), zoom (write); vehicles: trk ×4, car ×3, tf ×3, tYaw, carOn, carSim, carMats, carSpin; water: waterAt ×6, falls ×4, WD, bakeAtStep, waterFixed; core: capFrame ×3, cap ×2, busy, seed, capBegin, capEnd; terrain: roads ×2, PL, PL2, OC, hAt; engine: shotBusy (write) ×2, shotBusy, buttons, streamLim, taaCut (write); entities: ob ×2, orb, objSdf; tiers: tierNow ×2, tierCheck; core.frame: cam ×2, eye; events: events ×3; gui: statT (write), stat; input: pointer, pointer (write)
-- **Other systems by global (3):** Holes.ground ×2, Spatial.box
+- **Needs:** none declared; optional gui, player, tiers, terrain, water, entities, frame, holes, spatial, vehicles, events, renderer; uses R.player, R.tiers, R.core, R.terrain, R.water, R.entities, R.gui, R.frame, R.holes, R.spatial, R.vehicles, R.events, R.kind, R.reset, R.cutNow, R.label, R.name, R.renderer, R.id, R.sub, R.fov, R.pos, R.f, R.interior, R.u
+- **Provides:** bmUser, bmStore, bmFind, bmTake, bmAnchor, bmApply, bmSurvey, bmNext, say, playCycle, playToggle, flyStart, flyStep, playView, playCam, rigsBuild, rigsRemount, rigsTrack, rigsFalls, camGround, rigsUpdate, rigCutNow, rigNext, rigOverlay, rigUI, rigHud; interface camFx, fly, ot, rigCur, rigFree, rigs, shotBusy, zNear, flyStart(), flyStep(), place(), playCycle(), playToggle(), remountRigs(), rigsFalls(), rigsTrack(), say(), viewSettings(), bmTake(), bmApply(), bmAnchor(), tapSwitches()
+- **Reaches into the engine object (0):** none
 
 ### log (`R.log`, global `PELog`)
 
 Files: `core/pe_log.js`
-- **Needs:** terrain; uses R.terrain, R.core
+- **Needs:** terrain, player, frame, texcomp, water, renderer; optional tiers, frametime, workers, heavyJobs, bgJobs, propsMap, changed, sceneGraph, drawSort, pools, entityMgr, gamestate, gpuTest, overdraw, wind, rocks, treedraw, ssr, reflfix, rtrace, groundContact, emissive, destruct, nav, navDyn, steps, soundwk, horizon, worldCache, webgpu, worldRules, holes, detailmesh, postAudit, emissiveMat, probes, terrainfix, clusters, lightMap, groundstate, shadowFilter, shaftMedium, bedShadow, grassgpu, leaves, worldStream, texcap, velocity, taaSharp, simstep, net, assets, textures, targets, shaders, matMgr, anim, animTest, interiors, costs; uses R.tiers, R.terrain, R.player, R.frame, R.texcomp, R.water, R.core, R.frametime, R.workers, R.heavyJobs, R.bgJobs, R.propsMap, R.changed, R.sceneGraph, R.drawSort, R.pools, R.entityMgr, R.gamestate, R.gpuTest, R.overdraw, R.wind, R.rocks, R.treedraw, R.ssr, R.reflfix, R.rtrace, R.groundContact, R.emissive, R.destruct, R.nav, R.navDyn, R.steps, R.soundwk, R.horizon, R.worldCache, R.webgpu, R.worldRules, R.holes, R.detailmesh, R.postAudit, R.emissiveMat, R.probes, R.terrainfix, R.clusters, R.lightMap, R.groundstate, R.shadowFilter, R.shaftMedium, R.bedShadow, R.grassgpu, R.leaves, R.worldStream, R.texcap, R.velocity, R.taaSharp, R.simstep, R.net, R.assets, R.textures, R.targets, R.shaders, R.matMgr, R.anim, R.animTest, R.interiors, R.costs, R.renderer, R.log
 - **Provides:** add, clear, hook, badge, text, show
-- **Reaches into the engine object (23):** tiers: tierK ×2, pf ×2, device, tierNow; core.frame: eye ×2, g, fin, skyF, pl; renderer: lvOn, pomOn, nzOn; terrain: bk, H; materials: tx ×2; core: busy ×2; player: budget; water: state
-- **Other systems by global (53):** GpuTest.line3 ×3, GpuTest.line2 ×2, Overdraw.line ×2, Assets.line ×2, AnimTest.line ×2, Tiers.snap, FrameT.line, Workers.line, PropsMap.line, EntityMgr.line, GameStates.line, GpuTest.line, Wind.line, Rocks.line, TreeDraw.line, GroundContact.line, Emissive.line, Destruct.line, Nav.line, NavDyn.line, StepSnd.line, Horizon.line, WorldCache.line, PEGPU.line, WorldRules.line, Holes.line, DetailMesh.line, PostAudit.line, EmMat.line, Probes.line, TerrainFix.line, Clusters.line, LightMap.line, GroundState.line, ShadowFilter.line, ShaftMedium.line, BedShadow.line, GrassGPU.line, LeafFall.line, WorldStream.line, TexMgr.line, RTMgr.line, ShaderMgr.line, MatMgr.line, Anims.line, Interiors.line, Costs.last
+- **Reaches into the engine object (0):** none
 
 ### water.sea (`R.sea`, global `Sea`)
 
 Files: `water/sea_fft.js`
-- **Needs:** tiers; uses R.tiers, R.sync, R.pbo, R.data, R.fbo, R.commands (**not declared:** commands)
-- **Provides:** aniso, setAniso, alloc, free, step, watch, check, uniforms, hud; engine names oc, oceanStep(), oceanU(), oceanFree(), seaHud()
-- **Reaches into the engine object (1):** engine: oceanB (write)
-- **Reaches into other systems' fields (1):** tiers.now
-- **Other systems by global (4):** Tiers.device ×2, Tiers.now, PELog.add
+- **Needs:** tiers; optional log, commands; uses R.tiers, R.sync, R.pbo, R.data, R.fbo, R.log, R.commands, R.sea, R.core
+- **Provides:** aniso, setAniso, alloc, free, step, watch, check, uniforms, hud; interface oc, oceanU(), sim, safe; engine names oc, oceanStep(), oceanU(), oceanFree(), seaHud()
+- **Reaches into the engine object (0):** none
+
+### core.pools (`R.pools`, global `Pools`)
+
+Files: `core/pe_pool.js`
+- **Needs:** none declared; optional commands; uses R.commands
+- **Provides:** make, pool, v3, v4, xyz, f32, frame, grown, stats, line
+- **Settings groups:** Performance
+- **Reaches into the engine object (0):** none
+
+### core.sceneGraph (`R.sceneGraph`, global `SceneGraph`)
+
+Files: `core/pe_scene_graph.js`
+- **Needs:** none declared; optional commands; uses R.commands
+- **Provides:** grow, add, link, unlink, alive, attach, remove, touch, setPos, setTRS, setLocal, one, update, world, worldPos, movedAt, tag, kids, rig, stats, line; interface nChanged, tags, changed
+- **Settings groups:** Scene
+- **Reaches into the engine object (0):** none
 
 ### props (`R.props`, global `Props`)
 
 Files: `props/ge_props.js`
-- **Needs:** terrain, water; uses R.terrain, R.water, R.core
-- **Provides:** isOn, rock, mesh, build, flags, collideSphere, draw; engine names props, propSig, propRock(), propMesh(), propsBuild(), propsDraw()
-- **Reaches into the engine object (7):** core: p ×2, p (write) ×2; vegetation: veg ×2; water.sea: oceanU
-- **Other systems by global (4):** Spatial.set, Spatial.layer, Spatial.box, EmMat.u
+- **Needs:** terrain, water, spatial, vegetation, sea; optional emissiveMat, drawSort; uses R.terrain, R.spatial, R.water, R.vegetation, R.core, R.sea, R.emissiveMat, R.drawSort
+- **Provides:** isOn, rock, mesh, build, flags, collideSphere, draw; interface propsDraw(), recs, stackProps, st, buoys; engine names props, propSig, propRock(), propMesh(), propsBuild(), propsDraw()
+- **Reaches into the engine object (0):** none
 
 ### terrain.rocks (`R.rocks`, global `Rocks`)
 
 Files: `rocks/ge_rocks.js`
-- **Needs:** terrain, spatial; uses R.commands, R.terrain, R.spatial (**not declared:** commands)
-- **Provides:** isOn, signature, mesh, free, disposeGL, merge, build, collideSphere, smash, pieceM, stepPieces, clearPieces, ensure, draw, terrainBox, meshFor, report, line; engine names rocksDraw()
+- **Needs:** terrain, spatial, worldRules, frame, water; optional matMgr, emissiveMat, groundContact, drawSort, commands; uses R.commands, R.terrain, R.worldRules, R.matMgr, R.emissiveMat, R.spatial, R.frame, R.water, R.core, R.groundContact, R.drawSort
+- **Provides:** isOn, signature, mesh, free, disposeGL, merge, build, collideSphere, smash, pieceM, stepPieces, clearPieces, ensure, draw, terrainBox, meshFor, report, line; interface rocksDraw(), sig, pieces, _holeWrap, list, variants; engine names rocksDraw()
 - **Settings groups:** Rocks
-- **Reaches into the engine object (11):** core: p ×2, p (write) ×2; engine: pads ×2, terrainClear; worldgen.rules: rockSlope ×2; core.frame: eye; water: shDirty (write)
-- **Other systems by global (5):** MatMgr.rgb, EmMat.rockGlow, EmMat.rockSig, GroundContact.u, EmMat.u
+- **Reaches into the engine object (0):** none
 
 ### vegetation.leaves (`R.leaves`, global `LeafFall`)
 
 Files: `vegetation/falling_leaves.js`
-- **Needs:** terrain, water; uses R.commands, R.terrain, R.water, R.core (**not declared:** commands)
-- **Provides:** rnd, isOn, hsl, specOf, gather, grow, season, spawn, ground, land, burst, pick, step, mesh, upload, program, draw, count, report, line; engine names leavesDraw()
-- **Reaches into the engine object (10):** core: p ×2, p (write) ×2; vegetation: veg ×2; water: sea ×2; core.frame: eye ×2
-- **Other systems by global (8):** WorldRules.ph ×2, Wind.now ×2, Assets.image ×2, WorldRules.tint ×2
+- **Needs:** terrain, water, vegetation, frame; optional worldRules, wind, assets, commands; uses R.commands, R.vegetation, R.terrain, R.worldRules, R.water, R.frame, R.wind, R.core, R.assets
+- **Provides:** rnd, isOn, hsl, specOf, gather, grow, season, spawn, ground, land, burst, pick, step, mesh, upload, program, draw, count, report, line; interface n, D; engine names leavesDraw()
+- **Reaches into the engine object (0):** none
 
 ### props.map (`R.propsMap`, global `PropsMap`)
 
 Files: `props/props_map.js`
-- **Needs:** terrain, water; uses R.commands, R.terrain, R.water (**not declared:** commands)
+- **Needs:** terrain, water, destruct, spatial; optional streetLamps, log, commands; uses R.streetLamps, R.core, R.commands, R.terrain, R.water, R.destruct, R.spatial, R.log
 - **Provides:** ensureMap, dab, paint, clear, reroll, val, signature, update, roadIndex, place, addLamps, lampsChanged, upload, fileIndex, collideSphere, draw, report, line; engine names PMAP
 - **Settings groups:** Objects
-- **Reaches into the engine object (19):** terrain: PL ×4, roads ×3, cellAt ×2, pad ×2; props: propsDraw, propsDraw (write); engine: pads ×2; water: WD ×2; terrain.destruct: terrainChanged ×2
-- **Other systems by global (8):** Lamps.list ×3, Lamps.sig, Spatial.set, Spatial.layer, Spatial.box, PELog.add
+- **Reaches into the engine object (0):** none
 
 ### terrain.groundContact (`R.groundContact`, global `GroundContact`)
 
 Files: `rocks/ground_contact.js`
-- **Needs:** none declared; uses R.commands (**not declared:** commands)
+- **Needs:** none declared; optional commands; uses R.commands
 - **Provides:** u, report, line
 - **Reaches into the engine object (0):** none
 
 ### terrain.stream (`R.worldStream`, global `WorldStream`)
 
-Files: `terrain/stream.js`
-- **Needs:** terrain, water; uses R.commands, R.terrain, R.water, R.core (**not declared:** commands)
-- **Provides:** isOn, b, n, kOfCell, kOf, inGrid, key, hAt, edges, genBase, rules, job, ckey, update, load, clearAll, rebuildSet, collideSphere, mats, go, seams, report, line
-- **Reaches into the engine object (15):** player: ply ×2, generate, generate (write), genN; terrain: hAt, hAt (write), genJob, ID; engine: streamLim (write) ×2, passStream (write); props: propsDraw, propsDraw (write); core.frame: eye
-- **Other systems by global (4):** WorldCache.chunkStat ×2, Workers.define, Workers.ok
+Files: `terrain/stream.js`, `terrain/stream_render.js`
+- **Needs:** terrain, water, player, frame; optional workers, worldCache, commands, texcomp, matMgr, rocks, vegetation; uses R.workers, R.core, R.commands, R.terrain, R.water, R.worldCache, R.player, R.frame, R.texcomp, R.matMgr, R.rocks, R.vegetation
+- **Provides:** isOn, b, n, kOfCell, kOf, inGrid, key, hAt, edges, genBase, rules, job, ckey, update, load, clearAll, rebuildSet, collideSphere, mats, go, seams, report, line, prog, upload, free, grid, lod, box, nbr, ground, draw, drawDepth, rockMesh, rmFree, chunkRocks, instRocks, drawRocks, pvao, chunkTrees, ... (43); interface on
+- **Reaches into the engine object (0):** none
 
 ### terrain.destruct (`R.destruct`, global `Destruct`)
 
 Files: `terrain/destruct.js`
-- **Needs:** terrain, water; uses R.commands, R.core, R.terrain, R.water (**not declared:** commands)
-- **Provides:** P, aim, snapTake, changed, crater, dig, debris, tick, key, save, load, restore, report, line; engine names terrainChanged(), crater(), dig(), terrainRestore()
+- **Needs:** terrain, water, events, player, vegetation, roads; optional rocks, holes, groundstate, commands; uses R.terrain, R.commands, R.events, R.core, R.player, R.vegetation, R.water, R.rocks, R.roads, R.holes, R.groundstate
+- **Provides:** P, aim, snapTake, changed, crater, dig, debris, tick, key, save, load, restore, report, line; interface terrainChanged(); engine names terrainChanged(), crater(), dig(), terrainRestore()
 - **Settings groups:** Destructible
-- **Reaches into the engine object (101):** terrain: H ×7, roads ×7, PL2 ×5, BIO ×5, ID ×3, PL ×3, pick ×2, PL2 (write) ×2, macBox, macBox (write), OC, bkDirty (write), ID (write), BIO (write), PL (write), genJob, dPl (write); player: balls ×12, balls (write) ×3, genN ×2, ply; engine: terrainVer ×4, terrainVer (write) ×3, terrainClear (write) ×3, terrainClear ×2, SRC; vegetation: T ×2, plT ×2, plT2 ×2, veg, dScatter (write); water: WD ×2, peakY, peakY (write), wake, dShore (write), shDirty (write), composeT; events: events ×6; core: Tbuf ×2, genSig; roads: roadMesh ×2
-- **Other systems by global (6):** Rocks.terrainBox ×2, Holes.punch, GroundState.crater, Rocks.sig, Holes.report
+- **Reaches into the engine object (0):** none
 
 ### terrain.holes (`R.holes`, global `Holes`)
 
 Files: `terrain/holes.js`
-- **Needs:** terrain, water; uses R.commands, R.terrain, R.list, R.variants, R.water (**not declared:** commands)
-- **Provides:** P, on, tick, sdShape, sd, grad, meshH, maskAt, inCave, ground, collideSphere, boxOf, add, packCv, clear, ensureTex, upload, maskBox, uniG0, tube, mesh, free, prog, draw, rockPrep, rockClip, slopeAt, cave, punch, report, line
+- **Needs:** terrain, water, events, vegetation; optional detailmesh, destruct, rocks, commands; uses R.commands, R.destruct, R.detailmesh, R.events, R.terrain, R.rocks, R.water, R.core, R.vegetation, R.list, R.variants
+- **Provides:** P, on, tick, sdShape, sd, grad, meshH, maskAt, inCave, ground, collideSphere, boxOf, add, packCv, clear, ensureTex, upload, maskBox, uniG0, tube, mesh, free, prog, draw, rockPrep, rockClip, slopeAt, cave, punch, report, line; interface shapes
 - **Settings groups:** Holes, Destructible
-- **Reaches into the engine object (27):** terrain: PL2 (write) ×2, genJob, PL, PL (write), PL2; water: shDirty (write) ×3, waterAt ×2; terrain.destruct: terrainChanged ×4; core: p ×2, p (write) ×2; engine: terrainClear ×2, terrainClear (write); events: events ×2; player: genN ×2; vegetation: T
-- **Other systems by global (14):** Rocks.sig ×3, Rocks.collideSphere ×3, Destruct.aim ×2, Rocks._holeWrap ×2, Destruct.crater, DetailMesh.active, DetailMesh.square, DetailMesh.draw
+- **Reaches into the engine object (0):** none
 
 ### world.interiors (`R.interiors`, global `Interiors`)
 
 Files: `interiors/ge_interiors.js`
-- **Needs:** terrain; uses R.commands, R.terrain (**not declared:** commands)
-- **Provides:** fresh, isOn, P, command, place, floor, toW, toL, boxes, build, free, update, wrapCam, wrap, clearScene, scissor, narrow, rect, bent, frame, uniforms, prog, draw, drawDepth, collideSphere, measure, report, line
+- **Needs:** terrain, frame, destruct, player, wind, renderer; optional rocks, log, commands, sky; uses R.core, R.commands, R.frame, R.terrain, R.destruct, R.rocks, R.player, R.sky, R.wind, R.log, R.renderer
+- **Provides:** fresh, isOn, P, command, place, floor, toW, toL, boxes, build, free, update, wrapCam, wrap, clearScene, scissor, narrow, rect, bent, frame, uniforms, prog, draw, drawDepth, only, collideSphere, measure, report, line
 - **Settings groups:** Interiors
-- **Reaches into the engine object (34):** engine: pads ×5, terrainClear ×2, terrainClear (write); core.frame: eye ×3, cam ×2; terrain: pad ×2, passWorld, passWorld (write); renderer: ae ×2, aeStep, aeStep (write); props: propsDraw, propsDraw (write); terrain.destruct: terrainChanged ×2; camera: playCam, playCam (write); sky: passClouds, passClouds (write); vegetation: passCull, passCull (write); lighting: passShadows, passShadows (write); player: camUp (write)
-- **Other systems by global (5):** Rocks.sig, Wind.cloudOwn, Wind.cloudX, Wind.now, PELog.add
+- **Reaches into the engine object (0):** none
 
 ### terrain.detailmesh (`R.detailmesh`, global `DetailMesh`)
 
 Files: `terrain/detail_mesh.js`
-- **Needs:** terrain, water; uses R.commands, R.terrain, R.water (**not declared:** commands)
-- **Provides:** P, capture, dAt, place, square, ensureGrid, prog, draw, report, line
+- **Needs:** terrain, water, frame, vegetation, texcomp; optional commands; uses R.core, R.commands, R.terrain, R.water, R.frame, R.vegetation, R.texcomp
+- **Provides:** P, capture, dAt, place, square, ensureGrid, prog, draw, report, line; interface active, stat, D
 - **Settings groups:** TerrainDetail
-- **Reaches into the engine object (17):** core: p ×6, p (write) ×3; player: reliefBake, reliefBake (write); core.frame: eye ×2; terrain: RD; vegetation: T; materials: matT; engine: matT2
+- **Reaches into the engine object (0):** none
 
 ### ai.nav (`R.nav`, global `Nav`)
 
 Files: `nav/ge_nav.js`
-- **Needs:** events, spatial, terrain, water; uses R.events, R.commands, R.core, R.rocks, R.props, R.spatial, R.terrain, R.water (**not declared:** commands, rocks, props)
-- **Provides:** isOn, command, signature, ref, alloc, update, buildAll, bandSums, checkBand, rebuildBox, obstacles, counts, idx, ok, cell, nearest, path, keep, pull, follow, mapTex, disposeGL, vao, mapMesh, pathMesh, draw, report, line; engine names navPath(), navCell()
+- **Needs:** events, spatial, terrain, water, player, vegetation, roads, destruct, planet, lighting; optional commands, rocks, props; uses R.events, R.commands, R.player, R.core, R.rocks, R.props, R.spatial, R.terrain, R.vegetation, R.water, R.roads, R.planet, R.lighting, R.destruct
+- **Provides:** isOn, command, signature, ref, alloc, update, buildAll, bandSums, checkBand, rebuildBox, obstacles, counts, idx, ok, cell, nearest, path, keep, pull, follow, mapTex, disposeGL, vao, mapMesh, pathMesh, draw, report, line; interface navMovers, navPathAsync(), dynClear, g, R, stat, pathAsync; engine names navPath(), navCell()
 - **Settings groups:** Navigation
-- **Reaches into the engine object (17):** terrain: ID ×2, hAt, OC, cellAt; water: stillWaterAt ×4, WD; player: ply ×2, genN; vegetation: veg ×2; roads: RM; terrain.destruct: terrainChanged
+- **Reaches into the engine object (0):** none
 
 ### ai.navDyn (`R.navDyn`, global `NavDyn`)
 
 Files: `nav/nav_dynamic.js`
-- **Needs:** nav, terrain; uses R.nav, R.commands, R.terrain, R.rocks, R.vehicles (**not declared:** commands, rocks, vehicles)
+- **Needs:** nav, terrain, entities, player; optional changed, commands, rocks, vehicles; uses R.nav, R.commands, R.changed, R.terrain, R.rocks, R.entities, R.vehicles, R.player
 - **Provides:** on, clear, update, disk, take, replan, cellDyn, report, line
 - **Settings groups:** Navigation
-- **Reaches into the engine object (6):** engine: navMovers ×3, navMovers (write); entities: ob; player: ply
+- **Reaches into the engine object (0):** none
 
 ### lighting.horizon (`R.horizon`, global `Horizon`)
 
 Files: `lighting/ge_horizon.js`
-- **Needs:** terrain; uses R.commands, R.terrain (**not declared:** commands)
-- **Provides:** isOn, mode, drawn, active, uniforms, checksum, upkeep, dirty, bake, angleAt, report, line
-- **Reaches into the engine object (3):** events: events ×3
+- **Needs:** terrain, events; optional commands; uses R.events, R.commands, R.terrain
+- **Provides:** isOn, mode, drawn, active, uniforms, checksum, upkeep, dirty, bake, angleAt, report, line; interface R, data, job, tex, stat
+- **Reaches into the engine object (0):** none
 
 ### lighting.probes (`R.probes`, global `Probes`)
 
 Files: `lighting/ge_probes.js`
-- **Needs:** terrain, water; uses R.commands, R.terrain, R.water (**not declared:** commands)
-- **Provides:** mode, indoor, want, isOn, uniforms, changed, dirty, sig, upkeep, alloc, memory, hAt, seaY, startGeo, boxesNear, geometry, normals, albedo, readMac, startLight, sky, lighting, upload, at, report, line
-- **Reaches into the engine object (9):** events: events ×3; water: sea ×2, peakY; terrain: mac, macN, macBoxN
-- **Other systems by global (3):** Spatial.layer ×2, Spatial.box
+- **Needs:** terrain, water, events; optional spatial, changed, commands; uses R.events, R.commands, R.terrain, R.spatial, R.changed, R.water
+- **Provides:** mode, indoor, want, isOn, uniforms, changed, dirty, sig, upkeep, alloc, memory, hAt, seaY, startGeo, boxesNear, geometry, normals, albedo, readMac, startLight, sky, lighting, upload, at, report, line; interface ready, hit, vis, base, gjob, stat, cfg, NX, D, NP, S, dirs, R, relight, X0, ljob, sh, rad, out, lit, tex
+- **Reaches into the engine object (0):** none
 
 ### terrain.fixes (`R.terrainfix`, global `TerrainFix`)
 
 Files: `terrain/terrain_fixes.js`
-- **Needs:** terrain; uses R.n, R.commands, R.terrain (**not declared:** commands)
+- **Needs:** terrain; optional water, commands; uses R.core, R.n, R.water, R.commands, R.terrain
 - **Provides:** fallsSheet, bankFn, line
-- **Reaches into the engine object (9):** engine: shGroundDraw (write), fallsMeshAlt (write), rockBankFn (write), bwPiles (write), roadDepthPass (write), craterSpring (write), craterFix (write); water: waterAt ×2
-- **Other systems by global (1):** WaterSys.fallsKey
+- **Reaches into the engine object (0):** none
 
 ### lighting.shadowFilter (`R.shadowFilter`, global `ShadowFilter`)
 
 Files: `lighting/ge_shadowfx.js`
-- **Needs:** none declared; uses R.commands, R.fb (**not declared:** commands)
+- **Needs:** entities, lighting; optional log, horizon, commands; uses R.commands, R.log, R.lighting, R.horizon, R.fb, R.entities
 - **Provides:** isOn, mode, ensureRaw, ensureVsm, progs, dirty, draw, orb, uniforms, report, line
-- **Reaches into the engine object (1):** entities: orb
-- **Other systems by global (2):** PELog.add, Horizon.drawn
+- **Reaches into the engine object (0):** none
 
 ### lighting.shaftMedium (`R.shaftMedium`, global `ShaftMedium`)
 
 Files: `lighting/ge_shaftmedium.js`
-- **Needs:** none declared; uses R.commands (**not declared:** commands)
-- **Provides:** isOn, mode, uniforms, line
-- **Reaches into the engine object (1):** water: uw
+- **Needs:** water; optional commands; uses R.commands, R.water
+- **Provides:** isOn, mode, uniforms, line; interface under
+- **Reaches into the engine object (0):** none
 
 ### water.bedShadow (`R.bedShadow`, global `BedShadow`)
 
 Files: `water/ge_bedshadow.js`
-- **Needs:** terrain; uses R.commands, R.terrain, R.core (**not declared:** commands)
+- **Needs:** terrain; optional horizon, commands; uses R.commands, R.horizon, R.terrain, R.core
 - **Provides:** isOn, mode, active, uniforms, line
 - **Reaches into the engine object (0):** none
-- **Other systems by global (1):** Horizon.mode
 
 ### decals (`R.prints`, global `Prints`)
 
 Files: `decals/prints_system.js`
-- **Needs:** terrain, water; uses R.terrain, R.water, R.fill, R.set
-- **Provides:** isOn, alloc, free, tick, centre, ground, fresh, rect, push, foot, feet, shots, run, uniforms; engine names prS, prOn, prP, prTick(), prU(), prGround(), prFree()
-- **Reaches into the engine object (22):** terrain: ID ×4, cellAt ×3, OC; player: ply ×3, genN ×2, nAt, balls; water: WD ×3; renderer: swH ×3; events: events
-- **Other systems by global (2):** GroundState.printGround, GroundState.wetAt
+- **Needs:** terrain, water, player, renderer, events; optional groundstate; uses R.terrain, R.player, R.groundstate, R.water, R.renderer, R.events, R.fill, R.set
+- **Provides:** isOn, alloc, free, tick, centre, ground, fresh, rect, push, foot, feet, shots, run, line, uniforms; interface prGround(), on, st; engine names prS, prOn, prP, prTick(), prU(), prGround(), prFree()
+- **Reaches into the engine object (0):** none
 
 ### groundstate (`R.groundstate`, global `GroundState`)
 
 Files: `groundstate/gs_system.js`
-- **Needs:** terrain, water; uses R.commands, R.terrain, R.water, R.core, R.fill, R.set (**not declared:** commands)
+- **Needs:** terrain, water, events, frame, renderer, player; optional commands; uses R.commands, R.events, R.terrain, R.water, R.frame, R.renderer, R.player, R.core, R.fill, R.set
 - **Provides:** isOn, P, unified, alloc, free, slopes, kinds, tick, sim, fallCells, advance, at, wetAt, snowAt, wetBlob, fill, crater, uniforms, stampFocus, printGround, rnd, stamps, sprayAt, dry, report, line
-- **Reaches into the engine object (22):** terrain: SD ×4, PL2 ×2, genJob, cellAt; player: genN ×3, ply ×2, nAt; water: falls ×2, WD; core.frame: sunL ×2; renderer: swH ×2; events: events
+- **Reaches into the engine object (0):** none
 
 ### player (`R.player`, global `PlayerSys`)
 
 Files: `player/play2.js` (made of parts: old-form methods, `this` is the engine; their own reaches are in engine/SYSTEMS.md)
-- **Needs:** none declared; uses R.terrain, R.ia, R.cap, R.n, R.prog, R.tex, R.ib, R.vao, R.water (**not declared:** terrain, water)
-- **Provides:** gridIdx, gridDraw, meshLod, nAt, gripAt, rootsInit, rootsDraw, playInit, playSpawnAt, playRespawn, playSync, diveMax, playStep, playUpdate, zoom
-- **Reaches into the engine object (27):** terrain: bk ×2, roads ×2, ID, cellAt; physics: playCollide ×2, inBush, _n3, playShoot, ballsStep; camera: fly ×2, flyStart, flyStep, fly (write); water: live, stillWaterAt; core.frame: eye ×2; entities: objBuild, objUpdate; vegetation: veg; gui: playUI; engine: streamLim; planet: bendR
+- **Needs:** none declared; optional terrain, water, vegetation, frame, camera, gui, physics, planet, entities; uses R.terrain, R.water, R.vegetation, R.frame, R.ia, R.cap, R.n, R.prog, R.tex, R.ib, R.vao, R.camera, R.gui, R.physics, R.planet, R.entities
+- **Provides:** gridIdx, gridDraw, meshLod, nAt, gripAt, rootsInit, rootsDraw, playInit, playSpawnAt, playRespawn, playSync, diveMax, playStep, playUpdate, zoom; interface balls, budget, camUp, obSig, ply, gridDraw(), gripAt(), meshLod(), nAt(), playInit(), playSpawnAt(), rootsDraw(), sync(), zoomBy(), on, swim
+- **Reaches into the engine object (0):** none
 
 ### entities (`R.entities`, global `Entities`)
 
 Files: `entities/play.js`
-- **Needs:** terrain, water; uses R.terrain, R.water, R.core
-- **Provides:** isOn, objSdf, objBuild, objUpdate, objDraw; engine names gm, ob, orb, objSdf(), objBuild(), objUpdate(), objDraw()
-- **Reaches into the engine object (14):** core: p (write) ×2, p ×2, sky; player: playSpawnAt, ply, balls; engine: matT2 ×2, userObjs; materials: matT ×2; planet: bendR
-- **Other systems by global (3):** Spatial.set, Spatial.frustum, GroundContact.u
+- **Needs:** terrain, water, player, planet, spatial, texcomp; optional drawSort, groundContact; uses R.terrain, R.player, R.water, R.planet, R.spatial, R.core, R.drawSort, R.groundContact, R.texcomp
+- **Provides:** isOn, objSdf, objBuild, objUpdate, objDraw; interface ob, orb, userObjs, drawAll(), objBuild(), objSdf(), objUpdate(), passEntCull(); engine names gm, ob, orb, objSdf(), objBuild(), objUpdate(), objDraw()
+- **Reaches into the engine object (0):** none
 
 ### core.gamestate (`R.gamestate`, global `GameStates`)
 
 Files: `core/pe_gamestate.js`
-- **Needs:** events, terrain; uses R.terrain, R.core, R.events, R.commands (**not declared:** commands)
-- **Provides:** toString, is, go, pause, resume, toggle, holdOn, holdOff, ready, stops, keys, paint, report, line
+- **Needs:** events, terrain, player; optional water, commands; uses R.terrain, R.core, R.events, R.commands, R.player
+- **Provides:** toString, is, go, pause, resume, toggle, holdOn, holdOff, ready, stops, keys, paint, report, line; interface hold
 - **Settings groups:** GameStates
-- **Reaches into the engine object (6):** core: busy ×2, cap; terrain: H; engine: fsm; player: ply
-- **Other systems by global (1):** WaterSys.state
+- **Reaches into the engine object (0):** none
 
 ### entities.manager (`R.entityMgr`, global `EntityMgr`)
 
 Files: `entities/pe_entity_mgr.js`
-- **Needs:** spatial; uses R.spatial, R.events, R.core, R.commands (**not declared:** events, commands)
-- **Provides:** isOn, source, make, read, flags, syncSource, sync, fileIndex, query, cull, add, move, remove, get, byKind, all, counts, info, report, line, sources
+- **Needs:** spatial, frame, player; optional changed, sceneGraph, propsMap, streetLamps, events, commands; uses R.changed, R.frame, R.spatial, R.sceneGraph, R.events, R.core, R.commands, R.propsMap, R.player, R.streetLamps
+- **Provides:** isOn, source, make, read, flags, syncSource, sync, fileIndex, query, cull, add, move, attach, remove, get, byKind, all, counts, info, report, line, sources; interface stat, dyn
 - **Settings groups:** Entities
-- **Reaches into the engine object (2):** core.frame: eye; engine: passEntCull (write)
+- **Reaches into the engine object (0):** none
+
+### core.simstep (`R.simstep`, global `SimStep`)
+
+Files: `sim/pe_fixedstep.js`
+- **Needs:** commands, physics, player, camera, terrain; optional gamestate, boat, vehicles; uses R.core, R.commands, R.gamestate, R.physics, R.player, R.camera, R.boat, R.vehicles, R.terrain
+- **Provides:** isOn, mark, worldCommand, onTick, isSim, held, run, frame, ticks, one, clockOnly, off, sample, apply, unapply, singles, keep, lerp, unlerp, redraw, snap, restore, hash, pos, relerp, store, record, replay, playEnd, report, line; interface behind
+- **Settings groups:** Simulation
+- **Reaches into the engine object (0):** none
+
+### net (`R.net`, global `Net`)
+
+Files: `net/pe_net.js`
+- **Needs:** simstep, entityMgr, commands, player, frame; optional events; uses R.core, R.commands, R.simstep, R.player, R.frame, R.events, R.entityMgr
+- **Provides:** isOn, cmd, ok, worker, frame, config, tick, back, apply, clear, measure, errors, colour, build, disposeGL, draw, report, line
+- **Settings groups:** Network
+- **Reaches into the engine object (0):** none
+
+### entities.changed (`R.changed`, global `Changed`)
+
+Files: `entities/pe_changed.js`
+- **Needs:** nav; optional sceneGraph, log, probes, spatial, entityMgr, commands, lights; uses R.sceneGraph, R.log, R.core, R.probes, R.nav, R.lights, R.spatial, R.entityMgr, R.commands
+- **Provides:** count, skipped, subscribe, begin, who, node, spawn, gone, track, scan, end, fresh, has, own, cascade, navStill, lightsStill, probesKnown, refit, refitEntity, stats, line; interface on
+- **Settings groups:** Scene
+- **Reaches into the engine object (0):** none
 
 ### physics (`R.physics`, global `PhysicsSys`)
 
 Files: `collision/physics.js`, `collision/physics2.js` (made of parts: old-form methods, `this` is the engine; their own reaches are in engine/SYSTEMS.md)
-- **Needs:** none declared; uses R.terrain, R.core (**not declared:** terrain)
-- **Provides:** playCollide, playShoot, ballsStep, colBuild, colNear, trunkCollide, inBush
-- **Reaches into the engine object (29):** player: balls ×5, ply ×2, nAt ×2, gripAt, playInit; vegetation: veg ×5; entities: ob ×2, objSdf ×2; water: waterAt ×2, stillWaterAt; events: events ×2; terrain: ID, cellAt; engine: streamLim ×2
-- **Other systems by global (11):** Spatial.box ×4, Spatial.set ×3, Holes.ground ×2, Spatial.layer ×2
+- **Needs:** none declared; optional entities, player, holes, terrain, water, spatial, interiors, events, vegetation; uses R.entities, R.player, R.holes, R.terrain, R.water, R.spatial, R.interiors, R.events, R.core, R.vegetation
+- **Provides:** playCollide, playShoot, ballsStep, colBuild, colNear, trunkCollide, inBush; interface _n3, ballsStep(), inBush(), playCollide(), playShoot(), rs0, ptime
+- **Reaches into the engine object (0):** none
 
 ### vehicles (`R.vehicles`, global `Cars`)
 
 Files: `vehicles/car_system.js`
-- **Needs:** terrain; uses R.terrain, R._t, R._s, R.Jm, R.jName, R.jT, R.jPar, R.W, R.Mc, R.body, R.jB, R.K, R.tA, R.tN, R.jBf, R.vao, R.nOp, R.nGl
-- **Provides:** isOn, load, free, build, attribs, metrics, track, speeds, kicker, tf, tYaw, rampAt, rampMesh, reset, spin, stepSim, place, mats, update, draw, hud; engine names car, carLoading, carMsg, carOn, carRamp, carSim, carVis, trk, trkSig, carLoad(), carBuild(), carFree(), carAttribs(), carMetrics(), carTrack(), carSpeeds(), carKicker(), tf(), tYaw(), rampAt(), rampMesh(), carReset(), carSpin(), carStep(), carPlace(), carMats(), carUpdate(), vehDraw(), carHud()
-- **Reaches into the engine object (20):** camera: rigs ×2, rigCur ×2, rigsRemount, rigsTrack; core: p ×2, p (write) ×2, sky; terrain: roads ×3, H; events: events ×2; water: waterAt; player: genN; engine: roadSig
-- **Other systems by global (3):** Assets.packed, Models.glb, Assets.bitmap
+- **Needs:** terrain, models, assets, water, events, roads, camera; uses R.assets, R.camera, R.events, R.models, R.terrain, R.water, R._t, R._s, R.Jm, R.jName, R.jT, R.jPar, R.W, R.Mc, R.body, R.jB, R.roads, R.core, R.K, R.tA, R.tN, R.jBf, R.vao, R.nOp, R.nGl
+- **Provides:** isOn, load, free, build, attribs, metrics, track, speeds, kicker, tf, tYaw, rampAt, rampMesh, reset, spin, stepSim, place, mats, update, draw, hud; interface car, carOn, carSim, trk, carMats(), carSpin(), tYaw(), tf(), on, sim, f, u, l, pos, vel, v; engine names car, carLoading, carMsg, carOn, carRamp, carSim, carVis, trk, trkSig, carLoad(), carBuild(), carFree(), carAttribs(), carMetrics(), carTrack(), carSpeeds(), carKicker(), tf(), tYaw(), rampAt(), rampMesh(), carReset(), carSpin(), carStep(), carPlace(), carMats(), carUpdate(), vehDraw(), carHud()
+- **Reaches into the engine object (0):** none
 
 ### water.fallLens (`R.fallLens`, global `FallLensFx`)
 
 Files: `water/fall_lens.js`
-- **Needs:** none declared; uses R.commands (**not declared:** commands)
-- **Provides:** aim, update, apply
-- **Reaches into the engine object (2):** engine: screenFx, screenFx (write)
+- **Needs:** renderer, water, frame; optional commands; uses R.renderer, R.commands, R.water, R.frame
+- **Provides:** aim, update, apply; interface k, sheet
+- **Reaches into the engine object (0):** none
 
 ### water.boat (`R.boat`, global `Boat`)
 
 Files: `water/sea_boat_system.js`
-- **Needs:** assets, models; uses R.assets, R.models, R.commands (**not declared:** commands)
-- **Provides:** load, build, spawn, point, vel, substep, collide, matrices, update, chase, draw, overlay, uiTick, hud
-- **Reaches into the engine object (10):** camera: playView, playCam, playView (write), playCam (write); player: playSync, zoom, playSync (write), zoom (write); input: pointer, pointer (write)
-- **Other systems by global (1):** PELog.add
+- **Needs:** assets, models, events, camera, water, terrain, props, player; optional log, commands; uses R.assets, R.events, R.log, R.models, R.camera, R.water, R.terrain, R.props, R.player, R.core, R.boat, R.commands
+- **Provides:** load, build, spawn, point, vel, substep, collide, matrices, update, chase, draw, overlay, uiTick, hud; interface on, pos, q, ready, rot, api, keys, drive, camE, v, w, throttle, nozzle, boost, speed, draft, pdraft, flipT, slam, sternWet, wet, aground, M, beam
+- **Reaches into the engine object (0):** none
+
+### camera.free (`R.freeFly`, global `FreeFly`)
+
+Files: `camera/free_fly.js`
+- **Needs:** frame, water, terrain, camera, player; optional holes, commands; uses R.commands, R.frame, R.terrain, R.holes, R.water, R.camera, R.core, R.player, R.freeFly
+- **Provides:** live, oldSave, sigOf, sync, halt, fromView, aim, fwd, floor, height, speed, step, view, place, look, zoom, overlay, listen, report, api, line
+- **Settings groups:** Camera
+- **Reaches into the engine object (0):** none
+
+### camera.taps (`R.taps`, global `CamTaps`)
+
+Files: `camera/pe_taps.js`
+- **Needs:** none declared; uses R.core
+- **Provides:** line
+- **Reaches into the engine object (0):** none
 
 ### water.wake (`R.wake`, global `BoatWake`)
 
 Files: `water/sea_wake.js`
-- **Needs:** boat, sea, tiers; uses R.sea, R.boat, R.tiers
+- **Needs:** boat, sea, tiers; uses R.wake, R.sea, R.boat, R.tiers
 - **Provides:** kernel, alloc, free, clear, step, shared, uniforms, report
 - **Reaches into the engine object (0):** none
-- **Reaches into other systems' fields (3):** water.sea.safe ×2, tiers.now
 
 ### water.ocean (`R.ocean`, global `OcSurf`)
 
 Files: `water/ocean_surface.js`
-- **Needs:** sea, boat, wake, tiers; uses R.commands, R.sea, R.boat, R.tiers, R.wake (**not declared:** commands)
-- **Provides:** active, grid, seen, d2, addQ, addN, node, select, blurOf, light, draw, bed, report
-- **Reaches into the engine object (2):** vegetation: curP ×2
-- **Reaches into other systems' fields (2):** water.sea.sim, tiers.now
-- **Other systems by global (2):** PELog.add ×2
+- **Needs:** sea, boat, wake, tiers, vegetation, frame; optional log, commands; uses R.ocean, R.vegetation, R.commands, R.sea, R.boat, R.log, R.tiers, R.wake, R.frame, R.core
+- **Provides:** active, grid, seen, d2, addQ, addN, node, select, blurOf, light, draw, bed, report; interface animeK, reach, pl, prog
+- **Reaches into the engine object (0):** none
 
 ### water.spray (`R.spray`, global `SeaSprayFx`)
 
 Files: `water/sea_spray.js`
-- **Needs:** sea, boat, wake, ocean, tiers, water; uses R.ocean, R.sea, R.water, R.boat, R.tiers, R.wake
+- **Needs:** sea, boat, wake, ocean, tiers, water, frame, vegetation, props, lighting; optional log; uses R.spray, R.log, R.props, R.water, R.vegetation, R.frame, R.ocean, R.sea, R.boat, R.tiers, R.wake, R.lighting
 - **Provides:** dummy, alloc, free, clear, burst, slamSplash, splashFrame, flat, sea, step, draw, report
-- **Reaches into the engine object (4):** core.frame: eye ×2, cam; water: uw
-- **Reaches into other systems' fields (5):** water.ocean.pl, water.sea.sim, tiers.now ×2, water.ocean.animeK
-- **Other systems by global (1):** PELog.add
+- **Reaches into the engine object (0):** none
 
 ### assets (`R.assets`, global `Assets`)
 
 Files: `assets/pe_assets.js`
-- **Needs:** none declared; uses R.core, R.commands, R.models (**not declared:** commands, models)
-- **Provides:** groundPack, say, load, fetchKind, readText, decodeImage, packed, model, json, image, inflate, bitmap, acquire, release, drop, sweep, pack, progress, bundles, report, line
+- **Needs:** events, texcomp; optional textures, models, commands; uses R.core, R.commands, R.texcomp, R.textures, R.events, R.models
+- **Provides:** groundPack, say, load, fetchKind, readText, decodeImage, packed, model, json, image, inflate, bitmap, acquire, release, drop, sweep, pack, progress, bundles, report, line; interface info, src
 - **Settings groups:** Resources
-- **Reaches into the engine object (1):** events: events
-- **Other systems by global (2):** TexMgr.tag ×2
+- **Reaches into the engine object (0):** none
 
 ### models (`R.models`, global `Models`)
 
 Files: `models/pe_models.js`
 - **Needs:** none declared
-- **Provides:** glb
+- **Provides:** glb; interface GL, TA
 - **Reaches into the engine object (0):** none
 
 ### assets.textures (`R.textures`, global `TexMgr`)
 
 Files: `assets/pe_textures.js`
-- **Needs:** none declared; uses R.commands (**not declared:** commands)
+- **Needs:** none declared; optional commands; uses R.commands
 - **Provides:** bytesOf, get, groupKey, settle, drop, bound, sized, hook, create, free, tag, stats, line
 - **Settings groups:** Resources
 - **Reaches into the engine object (0):** none
@@ -636,237 +623,291 @@ Files: `assets/pe_textures.js`
 ### assets.targets (`R.targets`, global `RTMgr`)
 
 Files: `assets/pe_targets.js`
-- **Needs:** none declared; uses R.commands (**not declared:** commands)
+- **Needs:** none declared; optional textures, commands; uses R.commands, R.textures
 - **Provides:** fmtOf, sizeOf, hook, seen, key, get, release, trim, step, stats, line
 - **Settings groups:** Resources
 - **Reaches into the engine object (0):** none
-- **Other systems by global (2):** TexMgr.bytesOf, TexMgr.tag
+
+### renderer.texcap (`R.texcap`, global `TexCap`)
+
+Files: `renderer/pe_texcap_sys.js`
+- **Needs:** none declared; optional commands, tiers; uses R.commands, R.tiers
+- **Provides:** isOn, put, step, report, line
+- **Settings groups:** Resources
+- **Reaches into the engine object (0):** none
 
 ### assets.shaders (`R.shaders`, global `ShaderMgr`)
 
 Files: `assets/pe_shader_mgr.js`
-- **Needs:** none declared; uses R.commands (**not declared:** commands)
+- **Needs:** none declared; optional prewarm, commands; uses R.commands, R.prewarm
 - **Provides:** hook, get, use, copies, list, stats, line
 - **Reaches into the engine object (0):** none
 
 ### assets.materials (`R.matMgr`, global `MatMgr`)
 
 Files: `assets/pe_material_mgr.js`
-- **Needs:** none declared; uses R.commands (**not declared:** commands)
-- **Provides:** rocks, define, set, touch, get, has, list, rgb, use, emissive, uniforms, apply, stats, line
-- **Reaches into the engine object (1):** player: obSig (write)
-- **Other systems by global (2):** Rocks.sig, EmMat.spec
+- **Needs:** player; optional rocks, emissiveMat, commands; uses R.commands, R.rocks, R.player, R.emissiveMat
+- **Provides:** rocks, define, set, touch, get, has, list, rgb, use, emissive, uniforms, apply, stats, line; interface mats
+- **Reaches into the engine object (0):** none
 
 ### models.anim (`R.anim`, global `Anims`)
 
 Files: `models/pe_anim.js`
-- **Needs:** models; uses R.commands, R.core (**not declared:** commands)
+- **Needs:** models, events; optional sceneGraph, textures, log, matMgr, commands; uses R.commands, R.events, R.sceneGraph, R.textures, R.core, R.models, R.log, R.matMgr
 - **Provides:** cmd, rig, sample, mixer, add, get, bones, drawable, progs, draw, report, line
 - **Settings groups:** Resources
 - **Reaches into the engine object (0):** none
-- **Other systems by global (4):** TexMgr.tag, Models.GL, PELog.add, MatMgr.uniforms
 
 ### models.animtest (`R.animTest`, global `AnimTest`)
 
 Files: `models/anim_test.js`
-- **Needs:** anim, models, terrain; uses R.commands, R.terrain, R.assets (**not declared:** commands, assets)
+- **Needs:** anim, models, terrain, frame; optional commands, assets; uses R.commands, R.core, R.terrain, R.frame, R.assets, R.anim, R.models
 - **Provides:** cmd, spot, add, draw, report, line
-- **Reaches into the engine object (7):** core.frame: cam ×2, eye; props: propsDraw, propsDraw (write); terrain: hAt ×2
-- **Other systems by global (6):** Anims.rig, Anims.drawable, Anims.add, Anims.mixer, Models.glb, Anims.draw
+- **Reaches into the engine object (0):** none
 
 ### sound (`R.sound`, global `Sound`)
 
 Files: `sound/pe_sound.js`
-- **Needs:** events, terrain; uses R.commands, R.terrain, R.spatial, R.tiers (**not declared:** commands, spatial, tiers)
-- **Provides:** start, pause, bank, bus, listener, play, set, stop, drop, occlude, mix, frame, levels, record, report
-- **Reaches into the engine object (3):** core.frame: dispose, dispose (write); terrain: hAt
-- **Reaches into other systems' fields (1):** tiers.now
+- **Needs:** events, terrain, frame; optional commands, spatial, tiers; uses R.core, R.commands, R.terrain, R.spatial, R.frame, R.tiers
+- **Provides:** start, need, pause, bank, bus, listener, play, set, stop, drop, occlude, mix, frame, levels, record, report; interface wk, v, ctx, node
+- **Reaches into the engine object (0):** none
 
 ### camera.lens (`R.lens`, global `Lens`)
 
 Files: `camera/pe_lens.js`
-- **Needs:** none declared; uses R.commands (**not declared:** commands)
+- **Needs:** camera, frame, player; optional commands; uses R.core, R.commands, R.camera, R.frame, R.player
 - **Provides:** fov, fish, frame, walk, report
-- **Reaches into the engine object (2):** camera: playCam, playCam (write)
+- **Reaches into the engine object (0):** none
 
 ### renderer.glstate (`R.glstate`, global `GLS`)
 
 Files: `renderer/pe_glstate.js`
-- **Needs:** none declared; uses R.commands (**not declared:** commands)
-- **Provides:** reset, hints, stats, on
+- **Needs:** none declared; optional commands; uses R.commands
+- **Provides:** reset, disposeGL, hints, stats, on
+- **Reaches into the engine object (0):** none
+
+### renderer.drawSort (`R.drawSort`, global `DrawSort`)
+
+Files: `renderer/pe_drawsort.js`
+- **Needs:** frame; optional matMgr, glstate, commands; uses R.matMgr, R.glstate, R.core, R.frame, R.commands
+- **Provides:** id, mat, shared, slot, sort, ids, rocks, pieces, buoys, objects, entities, kindId, stats, line
+- **Settings groups:** Scene
 - **Reaches into the engine object (0):** none
 
 ### lighting.lights (`R.lights`, global `LightMgr`)
 
 Files: `lighting/pe_lights.js`
-- **Needs:** terrain, water; uses R.commands, R.terrain, R.water, R.vehicles, R.props (**not declared:** commands, vehicles, props)
-- **Provides:** add, put, bakeLights, bakeOf, live, both, testLights, gather, each, u, drawSprites, report
-- **Reaches into the engine object (2):** core.frame: eye; terrain: hAt
-- **Other systems by global (6):** LightMap.on, Deferred.active, PELog.add, Clusters.report, LightMap.report, Deferred.report
+- **Needs:** terrain, water, frame, entities; optional lightMap, deferred, log, clusters, commands, vehicles, props; uses R.commands, R.lightMap, R.frame, R.terrain, R.water, R.core, R.vehicles, R.entities, R.props, R.deferred, R.log, R.clusters
+- **Provides:** add, put, bakeLights, bakeOf, live, both, testLights, gather, each, u, drawSprites, report; interface kept, statics
+- **Reaches into the engine object (0):** none
 
 ### lighting.streetLamps (`R.streetLamps`, global `Lamps`)
 
 Files: `lighting/street_lamps.js`
-- **Needs:** lights; uses R.commands, R.lights (**not declared:** commands)
-- **Provides:** place, update, upload, draw
+- **Needs:** lights, terrain, water, frame, lighting; optional propsMap, log, commands; uses R.commands, R.terrain, R.water, R.propsMap, R.lights, R.frame, R.log, R.lighting
+- **Provides:** place, update, upload, draw; interface list, sig
 - **Reaches into the engine object (0):** none
-- **Other systems by global (2):** PropsMap.addLamps, PELog.add
 
 ### lighting.deferred (`R.deferred`, global `Deferred`)
 
 Files: `lighting/pe_deferred.js`
-- **Needs:** lights, tiers; uses R.tiers, R.commands, R.lights (**not declared:** commands)
-- **Provides:** want, formats, has, clear, layers, rect, draw, report
+- **Needs:** lights, tiers, lighting; optional log, ssao, commands; uses R.tiers, R.commands, R.lights, R.log, R.ssao, R.lighting
+- **Provides:** want, formats, has, clear, layers, rect, draw, report; interface active
 - **Reaches into the engine object (0):** none
-- **Reaches into other systems' fields (1):** tiers.now
-- **Other systems by global (3):** Ssao.takeL ×2, PELog.add
 
 ### lighting.clusters (`R.clusters`, global `Clusters`)
 
 Files: `lighting/pe_clusters.js`
-- **Needs:** lights; uses R.commands, R.lights (**not declared:** commands)
+- **Needs:** lights; optional lightMap, commands; uses R.commands, R.lightMap, R.lights
 - **Provides:** want, texture, build, report, line
 - **Reaches into the engine object (0):** none
-- **Other systems by global (1):** LightMap.has
 
 ### lighting.lightMap (`R.lightMap`, global `LightMap`)
 
 Files: `lighting/pe_lightmap.js`
-- **Needs:** lights, clusters, terrain; uses R.commands, R.lights, R.terrain (**not declared:** commands)
-- **Provides:** has, sources, signature, heightSig, upkeep, heights, bake, report, line
-- **Reaches into the engine object (5):** events: events ×3; terrain: hAt; core.frame: eye
-- **Other systems by global (1):** Clusters.texture
+- **Needs:** lights, clusters, terrain, events, frame; optional changed, commands; uses R.events, R.commands, R.lights, R.terrain, R.frame, R.changed, R.clusters
+- **Provides:** has, sources, signature, heightSig, upkeep, heights, bake, report, line; interface on, stat, out
+- **Reaches into the engine object (0):** none
 
 ### lighting.ssao (`R.ssao`, global `Ssao`)
 
 Files: `lighting/pe_ssao.js`
-- **Needs:** tiers; uses R.tiers, R.commands (**not declared:** commands)
-- **Provides:** want, takeL, draw
+- **Needs:** tiers, lighting; optional log, commands; uses R.tiers, R.commands, R.log, R.lighting
+- **Provides:** want, takeL, draw; interface p, pendL
 - **Reaches into the engine object (0):** none
-- **Reaches into other systems' fields (1):** tiers.now
-- **Other systems by global (1):** PELog.add
+
+### renderer.ssr (`R.ssr`, global `Ssr`)
+
+Files: `renderer/pe_ssr.js`
+- **Needs:** tiers, water, lighting; optional log, rtrace, ocean, commands; uses R.tiers, R.commands, R.water, R.log, R.rtrace, R.ocean, R.core, R.lighting
+- **Provides:** want, draw, report, line
+- **Settings groups:** Reflections
+- **Reaches into the engine object (0):** none
+
+### renderer.rtrace (`R.rtrace`, global `RTrace`)
+
+Files: `renderer/pe_rtrace.js`
+- **Needs:** tiers, frame, entities, vehicles, terrain, water, lighting; optional rocks, props, boat, log, commands; uses R.tiers, R.commands, R.frame, R.rocks, R.props, R.entities, R.vehicles, R.boat, R.terrain, R.water, R.log, R.lighting, R.core
+- **Provides:** tierOK, wantRefl, wantSh, gather, uniforms, draw, report, line
+- **Settings groups:** Reflections
+- **Reaches into the engine object (0):** none
+
+### water.reflfix (`R.reflfix`, global `ReflFix`)
+
+Files: `water/water_reflfix.js`
+- **Needs:** none declared; optional commands; uses R.commands
+- **Provides:** exact, envU, report, line
+- **Settings groups:** Reflections
+- **Reaches into the engine object (0):** none
 
 ### renderer.frametime (`R.frametime`, global `FrameT`)
 
 Files: `renderer/pe_frametime.js`
-- **Needs:** none declared; uses R.commands (**not declared:** commands)
+- **Needs:** lighting; optional commands; uses R.core, R.commands, R.lighting
 - **Provides:** start, prof, gpuBegin, end, poll, limit, line, report
-- **Reaches into the engine object (2):** gui: hud, hud (write)
+- **Reaches into the engine object (0):** none
 
 ### sound.world (`R.soundworld`, global `SndWorld`)
 
 Files: `sound/pe_sound_world.js`
-- **Needs:** sound, events, water, terrain; uses R.sound, R.events, R.water, R.terrain, R.commands, R.vehicles, R.boat, R.core, R.fauna, R.props, R.weather (**not declared:** commands, vehicles, boat, fauna, props, weather)
+- **Needs:** sound, events, water, terrain, frame, entities; optional steps, commands, vehicles, boat, fauna, props, weather; uses R.sound, R.events, R.steps, R.water, R.terrain, R.commands, R.frame, R.vehicles, R.boat, R.entities, R.core, R.fauna, R.props, R.weather
 - **Provides:** keep, findShore, frame, report
-- **Reaches into the engine object (1):** terrain: hAt
-- **Other systems by global (2):** StepSnd.owns ×2
+- **Reaches into the engine object (0):** none
 
 ### sound.steps (`R.steps`, global `StepSnd`)
 
 Files: `sound/pe_steps.js`
-- **Needs:** sound, events, terrain, water; uses R.events, R.commands, R.terrain, R.water, R.spatial, R.rocks, R.core, R.sound (**not declared:** commands, spatial, rocks)
+- **Needs:** sound, events, terrain, water, prints, roads, player; optional commands, spatial, rocks; uses R.events, R.commands, R.water, R.terrain, R.prints, R.roads, R.spatial, R.rocks, R.core, R.sound, R.player
 - **Provides:** P, owns, kindAt, roadAt, objUnder, step, impact, stride, report, line
 - **Settings groups:** Footsteps
-- **Reaches into the engine object (20):** terrain: cellAt ×6, ID ×4, roads ×2, hAt; water: stillWaterAt ×2; decals: prGround ×2; roads: RM; player: ply; events: events
+- **Reaches into the engine object (0):** none
+
+### sound.worklet (`R.soundwk`, global `SndWk`)
+
+Files: `sound/pe_sound_worklet.js`
+- **Needs:** sound; optional commands; uses R.sound, R.commands, R.fill
+- **Provides:** P, attach, takes, play, swap, frame, tested, inUse, underruns, report, line, calib, runOffline, bench, selfTest
+- **Reaches into the engine object (0):** none
 
 ### renderer.prewarm (`R.prewarm`, global `Prewarm`)
 
 Files: `renderer/pe_prewarm.js`
-- **Needs:** none declared; uses R.commands, R.deferred, R.tiers (**not declared:** commands, deferred, tiers)
-- **Provides:** near, frame, begin, finish, report
+- **Needs:** none declared; optional commands, deferred, tiers; uses R.commands, R.deferred, R.tiers
+- **Provides:** near, frame, begin, finish, report; interface done, q
 - **Reaches into the engine object (0):** none
-- **Reaches into other systems' fields (1):** tiers.now
 
 ### renderer.costs (`R.costs`, global `Costs`)
 
 Files: `renderer/pe_costs.js`
-- **Needs:** frametime; uses R.commands, R.keep, R.t, R.hold, R.n, R.frames, R.phase, R.base, R.on, R.i, R.off, R.on2, R.res, R.P, R.tiers, R.frametime, R.done (**not declared:** commands, tiers)
-- **Provides:** start, frame, next, line
-- **Reaches into the engine object (7):** gui: hud, hud (write); core.frame: dispose, dispose (write); camera: say ×2; engine: buttons
-- **Reaches into other systems' fields (1):** tiers.now
+- **Needs:** frametime, camera; optional commands, tiers; uses R.core, R.commands, R.keep, R.t, R.hold, R.n, R.frames, R.phase, R.base, R.on, R.i, R.off, R.on2, R.res, R.P, R.tiers, R.frametime, R.done, R.costs, R.camera
+- **Provides:** start, frame, next, line; interface last
+- **Reaches into the engine object (0):** none
 
 ### renderer.gpuTest (`R.gpuTest`, global `GpuTest`)
 
 Files: `renderer/pe_gpu_test.js`
-- **Needs:** none declared; uses R.commands (**not declared:** commands)
+- **Needs:** camera; optional commands; uses R.commands, R.camera, R.gpuTest
 - **Provides:** size, med, gl2, gpu, err, run, drawsGL, drawsGPU, compute, line3, cline, run2, line2, line, line1
-- **Reaches into the engine object (3):** camera: say ×2; engine: buttons
+- **Reaches into the engine object (0):** none
 
 ### renderer.overdraw (`R.overdraw`, global `Overdraw`)
 
 Files: `renderer/pe_overdraw.js`
-- **Needs:** none declared; uses R.commands, R.core (**not declared:** commands)
-- **Provides:** free, target, dup, show, line
+- **Needs:** none declared; optional commands; uses R.commands, R.core
+- **Provides:** wrap, free, target, dup, show, line
 - **Reaches into the engine object (0):** none
 
 ### renderer.webgpu (`R.webgpu`, global `PEGPU`)
 
 Files: `renderer/pe_webgpu.js`
-- **Needs:** none declared; uses R.commands (**not declared:** commands)
+- **Needs:** none declared; optional commands; uses R.commands
 - **Provides:** open, close, bridge, drop, view, probe, pull, test, showTest, status, line
 - **Reaches into the engine object (0):** none
 
 ### renderer.emissive (`R.emissive`, global `Emissive`)
 
 Files: `renderer/pe_emissive.js`
-- **Needs:** none declared; uses R.commands (**not declared:** commands)
-- **Provides:** want, clear, bufs, sync, off, tag, tex, mode, report, line
-- **Reaches into the engine object (1):** engine: emissive (write)
+- **Needs:** renderer; optional commands; uses R.renderer, R.commands
+- **Provides:** want, clear, bufs, sync, off, tag, tex, mode, report, line; interface active
+- **Reaches into the engine object (0):** none
 
 ### materials.emissive (`R.emissiveMat`, global `EmMat`)
 
 Files: `materials/pe_emissive_mat.js`
-- **Needs:** none declared; uses R.core, R.commands (**not declared:** commands)
+- **Needs:** renderer; optional ocean, emissive, rocks, log, commands; uses R.renderer, R.core, R.ocean, R.emissive, R.commands, R.rocks, R.log
 - **Provides:** spec, custom, rockMode, rockSpec, propSpec, rockGlow, rockSig, u, groundMode, groundOn, groundU, set, whiteTex, image, report, line
 - **Settings groups:** Rocks
-- **Reaches into the engine object (5):** core: p ×2, p (write) ×2; engine: emMat (write)
-- **Other systems by global (7):** OcSurf.prog ×3, Emissive.active, Rocks.sig, PELog.add, Rocks.list
+- **Reaches into the engine object (0):** none
 
 ### renderer.post (`R.post`, global `EPost`)
 
 Files: `renderer/pe_post.js`
-- **Needs:** none declared
+- **Needs:** camera, renderer; optional fallLens, emissive; uses R.core, R.camera, R.renderer, R.fallLens, R.emissive
 - **Provides:** progs, size, comp, run
-- **Reaches into the engine object (5):** engine: grade, screenFx, rayFade; renderer: ownPost (write); camera: camFx
-- **Other systems by global (4):** FallLensFx.k, FallLensFx.sheet, Emissive.tex, Emissive.mode
+- **Reaches into the engine object (0):** none
 
 ### renderer.postAudit (`R.postAudit`, global `PostAudit`)
 
 Files: `renderer/pe_post_audit.js`
-- **Needs:** none declared; uses R.commands (**not declared:** commands)
+- **Needs:** renderer; optional ssao, fallLens, post, commands; uses R.renderer, R.commands, R.core, R.ssao, R.fallLens, R.post
 - **Provides:** sync, lap, wrap, frame, run, bench, line
-- **Reaches into the engine object (7):** renderer: taa ×2, ownPost, ownPost (write), taaResolve; engine: audit (write), audit
-- **Other systems by global (14):** FallLensFx.k ×3, FallLensFx.sheet ×3, Ssao.pendL ×2, Ssao.draw ×2, EPost.run ×2, Ssao.p, Ssao.want
+- **Reaches into the engine object (0):** none
 
 ### renderer.grade (`R.grade`, global `Grade`)
 
 Files: `renderer/pe_grade.js`
-- **Needs:** none declared; uses R.commands (**not declared:** commands)
+- **Needs:** renderer; optional commands; uses R.commands, R.renderer
 - **Provides:** frame, look, shift, bake
-- **Reaches into the engine object (1):** engine: grade
+- **Reaches into the engine object (0):** none
 
 ### living.fauna (`R.fauna`, global `Fauna`)
 
 Files: `living/pe_fauna.js`
-- **Needs:** tiers; uses R.commands, R.tiers (**not declared:** commands)
-- **Provides:** plan, draw, report
+- **Needs:** tiers, terrain, frame, water, lighting, camera; optional log, commands; uses R.commands, R.terrain, R.tiers, R.frame, R.camera, R.water, R.log, R.core, R.lighting
+- **Provides:** plan, draw, report; interface out
 - **Reaches into the engine object (0):** none
-- **Reaches into other systems' fields (1):** tiers.now
-- **Other systems by global (1):** PELog.add
 
 ### gui.access (`R.access`, global `Access`)
 
 Files: `gui/pe_access.js`
-- **Needs:** none declared; uses R.commands (**not declared:** commands)
+- **Needs:** none declared; optional commands; uses R.core, R.commands
 - **Provides:** frame, apply
-- **Reaches into the engine object (2):** core.frame: dispose, dispose (write)
+- **Reaches into the engine object (0):** none
 
 ### commands (`R.commands`, global `Cmd`)
 
 Files: `core/pe_commands.js`
-- **Needs:** none declared
+- **Needs:** events; uses R.events, R.core
 - **Provides:** on, list, parse, run, answer, report
-- **Reaches into the engine object (3):** events: events ×2; engine: dbg
+- **Reaches into the engine object (0):** none
+
+### renderer.velocity (`R.velocity`, global `Velocity`)
+
+Files: `renderer/pe_velocity.js`
+- **Needs:** frame, lighting, renderer; optional entityMgr, leaves, taaSharp, commands; uses R.commands, R.set, R.entityMgr, R.length, R.leaves, R.core, R.frame, R.taaSharp, R.lighting, R.renderer
+- **Provides:** isOn, perObject, progs, push, quat, collect, camU, wanted, fill, tiles, blur, bench, report, line; interface rt, on, pcam, zoom, aspect
+- **Reaches into the engine object (0):** none
+
+### renderer.taaSharp (`R.taaSharp`, global `TaaSharp`)
+
+Files: `renderer/pe_taa_sharp.js`
+- **Needs:** renderer; optional log, velocity, commands; uses R.core, R.commands, R.log, R.velocity, R.renderer
+- **Provides:** isOn, prog, resolve, flicker, grab, bench, report, line
+- **Reaches into the engine object (0):** none
+
+### core.heavyJobs (`R.heavyJobs`, global `HeavyJobs`)
+
+Files: `core/pe_heavy_jobs.js`
+- **Needs:** workers, worldCache, nav, probes, horizon, terrain, water, roads, vegetation; optional spatial, worldStream, commands; uses R.workers, R.commands, R.worldCache, R.nav, R.terrain, R.water, R.roads, R.probes, R.horizon, R.spatial, R.heavyJobs, R.worldStream, R.vegetation
+- **Provides:** on, busy, def, count, navShare, report, line, same, size, check, probeSend, probeApply, hzStart, hzSend, hzApply
+- **Reaches into the engine object (0):** none
+
+### core.bgJobs (`R.bgJobs`, global `BgJobs`)
+
+Files: `core/pe_bg_jobs.js`
+- **Needs:** workers, terrain, vegetation, frame; optional worldCache, water, detailmesh, worldRules, rocks, holes, nav, probes, lightMap, assets, worldStream, clusters, commands, heavyJobs, roads; uses R.commands, R.workers, R.terrain, R.core, R.heavyJobs, R.worldCache, R.water, R.vegetation, R.detailmesh, R.worldRules, R.rocks, R.holes, R.nav, R.probes, R.lightMap, R.frame, R.assets, R.roads, R.occ, R.nrm, R.bgJobs, R.worldStream, R.clusters
+- **Provides:** holdFrames, P, on, loadThreads, busy, def, count, report, line, same, hookEngine, check, rockData, navData, probeLightSend, lightMapData
+- **Reaches into the engine object (0):** none
 
 ## The frame context X
 
@@ -877,34 +918,36 @@ Every render pass is called with one object `X` for the frame (`Predator.render`
 | `BL` | renderer | terrain |
 | `D` | core.frame | renderer, vegetation, lighting, water |
 | `F` | core.frame | renderer, sky, terrain, vegetation, lighting, water, gui, lighting.shadowFilter, water.ocean |
+| `G` | effects | effects |
 | `G0` | vegetation | renderer, terrain, lighting |
 | `HW2` | sky, world.interiors | renderer, sky |
-| `L` | core.frame | renderer, sky, vegetation, lighting, water, lighting.probes, water.ocean, water.spray |
+| `L` | core.frame | renderer, sky, vegetation, lighting, water, lighting.probes, water.ocean, water.spray, sound.worklet, core.bgJobs |
 | `LV` | renderer | terrain |
 | `N` | core.frame | vegetation, lighting |
 | `NC` | vegetation | renderer, lighting, gui, lighting.horizon, lighting.shadowFilter |
-| `P` | core.frame | worldgen.rules, renderer, materials, sky, terrain, core.frame, vegetation, decals, lighting, water, planet, gui, water.sea, world.interiors, ai.nav, lighting.horizon, lighting.probes, terrain.fixes, lighting.shadowFilter, lighting.shaftMedium, water.bedShadow, groundstate, entities.manager, camera, water.boat, water.ocean, water.spray, renderer.glstate, lighting.lights, lighting.streetLamps, lighting.deferred, lighting.clusters, lighting.ssao, renderer.postAudit, living.fauna |
+| `P` | core.frame, effects | worldgen.rules, renderer, materials, sky, terrain, core.frame, vegetation, decals, lighting, water, planet, gui, effects, water.sea, terrain.stream, world.interiors, ai.nav, lighting.horizon, lighting.probes, terrain.fixes, lighting.shadowFilter, lighting.shaftMedium, water.bedShadow, groundstate, entities.manager, camera, water.boat, water.ocean, water.spray, renderer.glstate, lighting.lights, lighting.streetLamps, lighting.deferred, lighting.clusters, lighting.ssao, renderer.ssr, renderer.rtrace, water.reflfix, renderer.postAudit, living.fauna, renderer.velocity, renderer.taaSharp |
 | `PN` | core.frame | renderer, sky, terrain, vegetation, planet, gui, world.interiors, water.ocean |
 | `Pm` | core.frame | water |
 | `RF` | core.frame | renderer, sky, water, water.ocean |
-| `Rp` | core.frame | renderer, terrain, water.ocean, water.spray |
+| `Rp` | core.frame | renderer, terrain, terrain.stream, water.ocean, water.spray, renderer.velocity |
+| `S` | effects | effects |
 | `SM` | lighting, world.interiors | renderer, lighting, world.interiors |
 | `SU` | vegetation | renderer, lighting |
-| `U` | renderer | terrain, lighting, water, planet, world.interiors, ai.nav, camera, water.boat, water.ocean, lighting.lights, lighting.streetLamps, lighting.deferred, lighting.ssao, living.fauna |
+| `U` | renderer | terrain, lighting, water, planet, terrain.stream, world.interiors, ai.nav, camera, water.boat, water.ocean, lighting.lights, lighting.streetLamps, lighting.deferred, lighting.ssao, renderer.ssr, renderer.rtrace, living.fauna |
 | `UW` | renderer | renderer |
 | `V` | core.frame | water, water.ocean |
-| `VP` | core.frame, world.interiors | renderer, terrain, vegetation, water, world.interiors, ai.nav, entities.manager, water.ocean, water.spray, lighting.lights, lighting.streetLamps, lighting.deferred, living.fauna |
+| `VP` | core.frame, world.interiors | renderer, terrain, vegetation, water, terrain.stream, world.interiors, ai.nav, entities.manager, water.ocean, water.spray, lighting.lights, lighting.streetLamps, lighting.deferred, living.fauna, renderer.velocity |
 | `age` | rocks | rocks |
 | `agl0` | core.frame | renderer |
 | `alt` | core.frame | renderer, planet, gui |
-| `ambG` | core.frame | renderer, lighting.probes |
-| `ambS` | core.frame | renderer, water, world.interiors, lighting.probes, water.ocean, water.spray |
+| `ambG` | core.frame | renderer, lighting.probes, core.bgJobs |
+| `ambS` | core.frame | renderer, water, world.interiors, lighting.probes, water.ocean, water.spray, core.bgJobs |
 | `asleep` | rocks | rocks |
-| `aspect` | core.frame | renderer, sky, vegetation, lighting, planet, water.ocean, water.spray, lighting.clusters, renderer.postAudit |
+| `aspect` | core.frame | renderer, sky, vegetation, lighting, planet, water.ocean, water.spray, lighting.clusters, renderer.postAudit, renderer.velocity |
 | `atmK` | core.frame | renderer, planet |
-| `buf` | core.frame | renderer, sky, core.frame, water, renderer.emissive |
+| `buf` | core.frame | renderer, sky, core.frame, water, renderer.ssr, renderer.emissive |
 | `busy` | materials | materials |
-| `cam` | core.frame | renderer, sky, vegetation, lighting, water, planet, water.ocean, water.spray, lighting.clusters, renderer.postAudit |
+| `cam` | core.frame | renderer, sky, vegetation, lighting, water, planet, water.ocean, water.spray, lighting.clusters, renderer.ssr, renderer.postAudit, renderer.velocity |
 | `ck` | sky, world.interiors | renderer, sky, planet |
 | `cloud` | core.frame | sky |
 | `comp` | materials | materials |
@@ -912,37 +955,48 @@ Every render pass is called with one object `X` for the frame (`Predator.render`
 | `csR` | sky, world.interiors | renderer, sky, planet |
 | `csm` | vegetation | renderer, lighting |
 | `cwind` | sky, world.interiors | renderer, sky |
-| `ents` | entities.manager | entities.manager |
-| `eye` | core.frame | renderer, sky, vegetation, lighting, water, terrain, world.interiors, ai.nav, water.ocean, water.spray, lighting.clusters, renderer.postAudit |
-| `fin` | vegetation | renderer, terrain, lighting, water, planet, log, camera, water.boat, water.ocean |
+| `direct` | renderer.taaSharp | renderer.taaSharp |
+| `dt` | effects | effects |
+| `ents` | entities.manager | entities.manager, renderer.drawSort |
+| `eye` | core.frame | renderer, sky, vegetation, lighting, water, terrain.stream, world.interiors, ai.nav, water.ocean, water.spray, renderer.drawSort, lighting.clusters, renderer.postAudit, renderer.velocity |
+| `fin` | vegetation | renderer, terrain, lighting, water, planet, log, terrain.stream, camera, water.boat, water.ocean, renderer.ssr, renderer.velocity |
 | `fogC` | core.frame | renderer |
 | `fov` | core.frame | renderer, sky, vegetation |
-| `g` | planet | renderer, sky, terrain, water, planet, log, world.interiors, ai.nav, camera, water.boat, water.ocean, renderer.glstate, lighting.lights, lighting.streetLamps, lighting.deferred, lighting.ssao, renderer.emissive, renderer.postAudit, living.fauna |
+| `g` | planet | renderer, sky, terrain, water, planet, log, terrain.stream, world.interiors, ai.nav, camera, water.boat, water.ocean, renderer.glstate, lighting.lights, lighting.streetLamps, lighting.deferred, lighting.ssao, renderer.ssr, renderer.rtrace, renderer.emissive, renderer.postAudit, living.fauna |
 | `geoK` | core.frame | renderer, lighting, planet, log |
-| `geoOn` | core.frame | renderer, terrain, vegetation, lighting, water, gui, log, world.interiors, ai.nav, lighting.shadowFilter, camera, water.boat, water.spray, lighting.lights, lighting.streetLamps, lighting.deferred, lighting.ssao, renderer.postAudit, living.fauna |
+| `geoOn` | core.frame | renderer, terrain, vegetation, lighting, water, gui, log, terrain.stream, world.interiors, ai.nav, lighting.shadowFilter, camera, water.boat, water.spray, lighting.lights, lighting.streetLamps, lighting.deferred, lighting.ssao, renderer.ssr, renderer.rtrace, renderer.postAudit, living.fauna |
 | `gnd` | core.frame | sky |
-| `h` | core.frame | renderer, lighting, water, world.interiors, water.ocean, water.spray |
+| `h` | core.frame | renderer, lighting, water, world.interiors, water.ocean, water.spray, renderer.velocity |
+| `mrt` | renderer.taaSharp | renderer.taaSharp |
+| `on` | effects | effects |
+| `orb` | effects | effects |
 | `plants` | vegetation | renderer, lighting |
-| `queue` | materials | materials, assets |
+| `prog` | renderer.taaSharp | renderer.taaSharp |
+| `prog2` | renderer.taaSharp | renderer.taaSharp |
+| `queue` | materials | materials, assets, core.bgJobs |
 | `res` | materials | materials, assets |
-| `scT` | planet | renderer, log, renderer.postAudit |
+| `scT` | planet | renderer, log, renderer.postAudit, renderer.velocity |
+| `seg` | effects | effects |
 | `sig` | materials | materials |
-| `skyH` | core.frame | sky, lighting.probes |
-| `skyMode` | sky, world.interiors | renderer, sky, gui |
-| `skyT` | core.frame | sky, lighting.probes |
+| `skyH` | core.frame | sky, lighting.probes, core.bgJobs |
+| `skyMode` | sky, world.interiors | renderer, sky, gui, water.reflfix |
+| `skyT` | core.frame | sky, lighting.probes, core.bgJobs |
+| `src` | renderer.taaSharp | renderer.taaSharp |
 | `still` | rocks | rocks |
-| `stride` | vegetation | renderer, terrain |
-| `sunC` | core.frame | renderer, sky, water, lighting.probes, water.ocean, water.spray |
-| `sunUp` | core.frame | sky, lighting.probes |
+| `stride` | vegetation | renderer, terrain, terrain.stream |
+| `sunC` | core.frame | renderer, sky, water, lighting.probes, water.ocean, water.spray, core.bgJobs |
+| `sunUp` | core.frame | sky, lighting.probes, core.bgJobs |
+| `t` | effects | effects |
 | `usePl` | water, world.interiors | water, planet, world.interiors |
+| `vel` | renderer.velocity | renderer.velocity |
 | `ver` | materials | materials |
 | `view` | vegetation | renderer |
 | `visM` | vegetation | renderer, terrain, water |
 | `volK` | core.frame | renderer, sky, planet, gui |
-| `w` | core.frame | renderer, lighting, water, world.interiors, water.ocean |
+| `w` | core.frame | renderer, lighting, water, world.interiors, water.ocean, renderer.velocity |
 | `wk` | sky, world.interiors | renderer, vegetation, lighting, planet, water |
 | `world` | renderer | terrain, water |
-| `zoom` | core.frame | renderer, sky, lighting, water, planet, water.ocean, water.spray, lighting.clusters, renderer.postAudit |
+| `zoom` | core.frame | renderer, sky, lighting, water, planet, water.ocean, water.spray, lighting.clusters, renderer.ssr, renderer.postAudit, renderer.velocity |
 
 Passes and what they declare (`reads` / `makes`):
 
@@ -952,6 +1006,7 @@ Passes and what they declare (`reads` / `makes`):
 | 0 | renderer | statsBegin |  |  |
 | 1 | renderer.frametime | frame timer: GPU start |  |  |
 | 15 | null | interiors: inside or out, the doorway on screen | P eye VP w h PN geoOn |  |
+| 16 | null | draw order: the frame's eye, entities in view by kind and distance | eye ents |  |
 | 55 | lighting.shadowFilter | shadow filter maps | P F geoOn NC |  |
 | 84 | null | emissive layer: attach and clear | g fin |  |
 | 85 | lighting.deferred | deferred: clear the normal and colour layers | g |  |
@@ -964,13 +1019,18 @@ Passes and what they declare (`reads` / `makes`):
 | 104 | lighting.deferred | deferred lights | P g |  |
 | 105 | living.fauna | birds, bats, fish | P g geoOn |  |
 | 105.5 | lighting.ssao | ambient occlusion | P g geoOn U |  |
+| 105.6 | null | ray-traced sun shadows and occlusion | P g geoOn U |  |
 | 106 | lighting.lights | light glows | P g geoOn |  |
 | 106.5 | ai.nav | navigation debug overlay | P g geoOn VP U |  |
+| 110.5 | renderer.ssr | screen-space reflections | P g geoOn fin U w h cam zoom |  |
 | 111 | water | waterfalls | P geoOn fin U |  |
 | 112 | water.spray | spray, under-water particles | P fin geoOn |  |
+| 135 | null | velocity buffer (camera, then moving objects) | P w h eye cam zoom aspect VP Rp fin scT | vel |
+| 141 | null | per-object motion blur | P w h out fin scT vel |  |
 | 165 | gui | passRigStat |  |  |
 | 199 | renderer.frametime | frame timer: end |  |  |
 | 995 | renderer.glstate | tile hints: depth and the deferred layers are not kept | g |  |
+| 996 | null | passTaaFlicker | out |  |
 | 997 | renderer.overdraw | overdraw view (debug) | out |  |
 | 998 | renderer.webgpu | WebGPU bridge test (debug) | out |  |
 | 1000 | renderer | statsEnd | P0 |  |

@@ -1,9 +1,8 @@
 /* Predator Engine · physics · from new_effects67.js (split by system in v99). v180: objects whose collide flag is off are passed through; rocks and sea stacks
    that are collidable push the player and shots out (GE_COLLIDERS: each returns a system with colN and collideSphere(x,y,z,r,N)). */
-const GE_COLLIDERS = [() => typeof Rocks !== 'undefined' ? Rocks : null, () => typeof Props !== 'undefined' ? Props : null, () => typeof Holes !== 'undefined' ? Holes : null]; /* Holes: the walls of caves and shafts (terrain/holes.js) */
 Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_v3"], methods: {
     playCollide(pos, C) {
-      const O = this.G.ob, N3 = this._n3 || (this._n3 = [0, 0, 0]), Y = this.G.ply;
+      const O = this.R.entities.ob, N3 = this._n3 || (this._n3 = [0, 0, 0]), Y = this.R.player.ply;
       Y.swim = false;
       this.G.trunkCollide(pos, C);
       for (let it = 0; it < 3; it++) {
@@ -11,9 +10,9 @@ Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_
         for (let s = 0; s < 3; s++) {
           const oy = (s - 1) * GP_HALF;
           let x = pos[0], y = pos[1] + oy, z = pos[2];
-          let h = typeof Holes !== 'undefined' ? Holes.ground(x, y, z, this.R.terrain.heightAt(x, z)) : this.R.terrain.heightAt(x, z), ws = this.G.waterAt(x, z);
+          let h = this.R.holes ? this.R.holes.ground(x, y, z, this.R.terrain.heightAt(x, z)) : this.R.terrain.heightAt(x, z), ws = this.R.water.waterAt(x, z);
           if (s === 0 && ws - 1.1 > h) {
-            const dp = Y.depth || 0, st = dp > 0 ? this.G.stillWaterAt(x, z) : ws, gap = y - GP_R - (st + (ws - st) * Math.exp(-dp * .7) - 1.1 - dp);
+            const dp = Y.depth || 0, st = dp > 0 ? this.R.water.stillWaterAt(x, z) : ws, gap = y - GP_R - (st + (ws - st) * Math.exp(-dp * .7) - 1.1 - dp);
             Y.swim = true; /* deep water carries the pill chest-deep: it swims; diving lowers that level (and the waves fade with depth) */
             if (gap < 0 || (dp > 0 && gap < .3 && Y.vel[1] < .5)) {
               pos[1] -= gap;
@@ -24,7 +23,7 @@ Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_
             }
           } /* held to the level as it sinks while diving */
           else if (y - GP_R < h + .05) {
-            this.G.nAt(x, z, N3);
+            this.R.player.nAt(x, z, N3);
             const pen = GP_R - (y - h) * N3[1];
             if (pen > 0) {
               pos[0] += N3[0] * pen;
@@ -32,19 +31,19 @@ Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_
               pos[2] += N3[2] * pen;
               any = true;
               if (C)
-                C.push({ normal: { x: N3[0], y: N3[1], z: N3[2] }, friction: this.G.gripAt(x, z), restitution: 0 });
+                C.push({ normal: { x: N3[0], y: N3[1], z: N3[2] }, friction: this.R.player.gripAt(x, z), restitution: 0 });
             }
           }
           if (O && O.list.length) {
             x = pos[0];
             y = pos[1] + oy;
             z = pos[2];
-            const m = Spatial.box('object', [x - GP_R, y - GP_R, z - GP_R], [x + GP_R, y + GP_R, z + GP_R], O.ids);
+            const m = this.R.spatial.box('object', [x - GP_R, y - GP_R, z - GP_R], [x + GP_R, y + GP_R, z + GP_R], O.ids);
             for (let q = 0; q < m; q++) {
               const o = O.list[O.ids[q]];
               if (o.collide === false)
                 continue;
-              const d = this.G.objSdf(o, pos[0], pos[1] + oy, pos[2], N3) - GP_R;
+              const d = this.R.entities.objSdf(o, pos[0], pos[1] + oy, pos[2], N3) - GP_R;
               if (d < 0) {
                 pos[0] -= N3[0] * d;
                 pos[1] -= N3[1] * d;
@@ -58,7 +57,7 @@ Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_
             }
           }
           /* collidable rocks and sea stacks (their flag, core/pe_objects.js): pushed out of each one's shape */
-          const IO = typeof Interiors !== 'undefined' && Interiors.only ? Interiors.only(pos[0], pos[1] + oy, pos[2]) : null; /* v184: deep inside a room only the room collides */
+          const IO = this.R.interiors && this.R.interiors.only ? this.R.interiors.only(pos[0], pos[1] + oy, pos[2]) : null; /* v184: deep inside a room only the room collides */
           for (const K of GE_COLLIDERS) {
             const S = K();
             if (!S || !S.colN || (IO && S !== IO))
@@ -80,20 +79,20 @@ Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_
     },
     /* a shot leaves the pill along the view; the twenty-first shot replaces the oldest */
     playShoot(P) {
-      const Y = this.G.playInit(), el = Y.fp ? Y.fpPitch : clamp(.42 - Y.pitch * .75, -.5, .75), ce = Math.cos(el), dx = -Math.sin(Y.yaw) * ce, dy = Math.sin(el), dz = -Math.cos(Y.yaw) * ce, r = P.shotSize, m = RP.massOf(300, RP.sphereVolume(r)), o = GP_R + r + .25;
+      const Y = this.R.player.playInit(), el = Y.fp ? Y.fpPitch : clamp(.42 - Y.pitch * .75, -.5, .75), ce = Math.cos(el), dx = -Math.sin(Y.yaw) * ce, dy = Math.sin(el), dz = -Math.cos(Y.yaw) * ce, r = P.shotSize, m = RP.massOf(300, RP.sphereVolume(r)), o = GP_R + r + .25;
       const b = { ...geBallBody(Y.pos[0] + dx * o, Y.pos[1] + .3 + dy * o, Y.pos[2] + dz * o, dx * P.shotSpeed + Y.vel[0] * .5, dy * P.shotSpeed + Math.max(0, Y.vel[1]) * .5, dz * P.shotSpeed + Y.vel[2] * .5, 0, 0, 0), r, m, col: GP_COL[Y.shots % GP_COL.length].concat(GP_MATS[Y.shots % GP_MATS.length] + .05), air: true };
       Y.shots++;
-      this.G.balls.push(b);
-      while (this.G.balls.filter(o => !o.debris).length > GP_MAX)
-        geBallFree(this.G.balls.splice(this.G.balls.findIndex(o => !o.debris), 1)[0]); /* v185: its arrays go back to the pool (collision/ball_pool.js) */
-      this.G.events.emit('shot', { origin: b.p.slice(), dir: [dx, dy, dz], speed: P.shotSpeed, n: Y.shots });
+      this.R.player.balls.push(b);
+      while (this.R.player.balls.filter(o => !o.debris).length > GP_MAX)
+        geBallFree(this.R.player.balls.splice(this.R.player.balls.findIndex(o => !o.debris), 1)[0]); /* v185: its arrays go back to the pool (collision/ball_pool.js) */
+      this.R.events.emit('shot', { origin: b.p.slice(), dir: [dx, dy, dz], speed: P.shotSpeed, n: Y.shots });
     },
     /* rigid spheres: gravity, air drag, buoyancy and water drag from physics-core; impulses with restitution and Coulomb friction against the ground, the objects, each other and the pill */
     ballsStep(P, dt) {
-      const A = this.G.balls, n = A.length;
+      const A = this.R.player.balls, n = A.length;
       if (!n)
         return;
-      const O = this.G.ob, Y = this.G.ply, g = { x: 0, y: -P.gravity, z: 0 }, F = this._f3 || (this._f3 = { x: 0, y: 0, z: 0 }), Cc = this._c3 || (this._c3 = { x: 0, y: 0, z: 0 }), Vv = this._v3 || (this._v3 = { x: 0, y: 0, z: 0 }), N3 = this._n3 || (this._n3 = [0, 0, 0]), fluid = this._fl || (this._fl = { surfaceY: 0, density: RP.RHO_WATER, linearDamping: 1.4, dragCd: RP.CD.sphere }), STILL = { mass: Infinity, v: { x: 0, y: 0, z: 0 } };
+      const O = this.R.entities.ob, Y = this.R.player.ply, g = { x: 0, y: -P.gravity, z: 0 }, F = this._f3 || (this._f3 = { x: 0, y: 0, z: 0 }), Cc = this._c3 || (this._c3 = { x: 0, y: 0, z: 0 }), Vv = this._v3 || (this._v3 = { x: 0, y: 0, z: 0 }), N3 = this._n3 || (this._n3 = [0, 0, 0]), fluid = this._fl || (this._fl = { surfaceY: 0, density: RP.RHO_WATER, linearDamping: 1.4, dragCd: RP.CD.sphere }), STILL = { mass: Infinity, v: { x: 0, y: 0, z: 0 } };
       const hit = (b, nx, ny, nz, e, mu, sv) => {
         const other = sv ? geTmpBody(Infinity, sv) : STILL, rv = (b.v[0] - (sv ? sv.x : 0)) * nx + (b.v[1] - (sv ? sv.y : 0)) * ny + (b.v[2] - (sv ? sv.z : 0)) * nz, res = RP.resolveContact(geTmpBody(b.m, geTmpXyz(b.v[0], b.v[1], b.v[2])), other, geTmpXyz(-nx, -ny, -nz), rv > -1.2 ? 0 : e, mu);
         b.v[0] = res.va.x;
@@ -103,7 +102,7 @@ Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_
           const t = this.R.core.time || 0;
           if (!(b.lastHit > t - .12)) {
             b.lastHit = t;
-            this.G.events.emit('impact', { at: b.p.slice(), speed: +(-rv).toFixed(1), moving: !!sv, debris: !!b.debris });
+            this.R.events.emit('impact', { at: b.p.slice(), speed: +(-rv).toFixed(1), moving: !!sv, debris: !!b.debris });
           }
         }
       }; /* sounds (sound/pe_sound_world.js) and effects follow it */
@@ -113,7 +112,7 @@ Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_
         /* forces */
         RP.quadraticDragInto(F, geTmpXyz(v[0], v[1], v[2]), RP.RHO_AIR, RP.CD.sphere, Math.PI * r * r);
         let ax = F.x / b.m, ay = F.y / b.m - P.gravity, az = F.z / b.m;
-        const ws = this.G.waterAt(p[0], p[2]);
+        const ws = this.R.water.waterAt(p[0], p[2]);
         if (ws > p[1] - r) {
           fluid.surfaceY = ws;
           Cc.x = p[0];
@@ -141,15 +140,15 @@ Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_
         p[1] += v[1] * dt;
         p[2] += v[2] * dt;
         /* ground */
-        const h = typeof Holes !== 'undefined' ? Holes.ground(p[0], p[1], p[2], this.R.terrain.heightAt(p[0], p[2])) : this.R.terrain.heightAt(p[0], p[2]);
+        const h = this.R.holes ? this.R.holes.ground(p[0], p[1], p[2], this.R.terrain.heightAt(p[0], p[2])) : this.R.terrain.heightAt(p[0], p[2]);
         if (p[1] - r < h + .02) {
-          this.G.nAt(p[0], p[2], N3);
+          this.R.player.nAt(p[0], p[2], N3);
           const pen = r - (p[1] - h) * N3[1];
           if (pen > 0) {
             p[0] += N3[0] * pen;
             p[1] += N3[1] * pen;
             p[2] += N3[2] * pen;
-            const id = this.G.ID[this.G.cellAt(p[0], p[2])];
+            const id = this.R.terrain.ID[this.R.terrain.cellAt(p[0], p[2])];
             hit(b, N3[0], N3[1], N3[2], P.shotBounce * (id === 0 || id === 1 || id === 24 || id === 5 ? .35 : 1), id === 15 ? .03 : .6);
             gx = N3[0];
             gy = N3[1];
@@ -186,12 +185,12 @@ Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_
         });
         /* floating objects, found through their tree */
         if (O && O.list.length) {
-          const m = Spatial.box('object', geTmpV3(p[0] - r, p[1] - r, p[2] - r), geTmpV3(p[0] + r, p[1] + r, p[2] + r), O.ids);
+          const m = this.R.spatial.box('object', geTmpV3(p[0] - r, p[1] - r, p[2] - r), geTmpV3(p[0] + r, p[1] + r, p[2] + r), O.ids);
           for (let q = 0; q < m; q++) {
             const o = O.list[O.ids[q]];
             if (o.collide === false)
               continue;
-            const d = this.G.objSdf(o, p[0], p[1], p[2], N3) - r;
+            const d = this.R.entities.objSdf(o, p[0], p[1], p[2], N3) - r;
             if (d < 0) {
               p[0] -= N3[0] * d;
               p[1] -= N3[1] * d;
@@ -207,7 +206,7 @@ Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_
           }
         }
         /* collidable rocks and sea stacks */
-        const IO = typeof Interiors !== 'undefined' && Interiors.only ? Interiors.only(p[0], p[1], p[2]) : null;
+        const IO = this.R.interiors && this.R.interiors.only ? this.R.interiors.only(p[0], p[1], p[2]) : null;
         for (const K of GE_COLLIDERS) {
           const S = K();
           if (!S || !S.colN || (IO && S !== IO))
@@ -251,12 +250,12 @@ Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_
         q[1] = qy / ql;
         q[2] = qz / ql;
         q[3] = qw / ql;
-        if (p[1] < -150 || Math.abs(p[0]) > this.R.terrain.size * (2 + (this.G.streamLim || 0)) || Math.abs(p[2]) > this.R.terrain.size * (2 + (this.G.streamLim || 0)))
+        if (p[1] < -150 || Math.abs(p[0]) > this.R.terrain.size * (2 + (this.R.terrain.streamLim || 0)) || Math.abs(p[2]) > this.R.terrain.size * (2 + (this.R.terrain.streamLim || 0)))
           geBallFree(A.splice(i, 1)[0]);
       }
       /* shot against shot: pairs come from a small tree rebuilt each step */
       const m = A.length;
-      if (m || Spatial.layer('shot').n) {
+      if (m || this.R.spatial.layer('shot').n) {
         const B = this._bb && this._bb.length >= m * 6 ? this._bb : (this._bb = new Float32Array((GP_MAX + GP_DEBRIS_MAX) * 6)), ids = this._bi || (this._bi = new Int32Array(GP_MAX + GP_DEBRIS_MAX + 2));
         for (let i = 0; i < m; i++) {
           const b = A[i];
@@ -267,10 +266,10 @@ Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_
           B[i * 6 + 4] = b.p[1] + b.r;
           B[i * 6 + 5] = b.p[2] + b.r;
         }
-        Spatial.set('shot', B, m, A); /* the moving layer of the spatial index: anything may ask what shots are near */
+        this.R.spatial.set('shot', B, m, A); /* the moving layer of the spatial index: anything may ask what shots are near */
         if (m > 1)
           for (let i = 0; i < m; i++) {
-            const a = A[i], k = Spatial.box('shot', geTmpV3(B[i * 6], B[i * 6 + 1], B[i * 6 + 2]), geTmpV3(B[i * 6 + 3], B[i * 6 + 4], B[i * 6 + 5]), ids);
+            const a = A[i], k = this.R.spatial.box('shot', geTmpV3(B[i * 6], B[i * 6 + 1], B[i * 6 + 2]), geTmpV3(B[i * 6 + 3], B[i * 6 + 4], B[i * 6 + 5]), ids);
             for (let q = 0; q < k; q++) {
               const j = ids[q];
               if (j <= i)

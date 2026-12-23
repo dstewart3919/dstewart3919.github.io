@@ -24,7 +24,8 @@ GameEngine.schema.GameStates = {
 };
 class GameStateSystem extends PESystem {
   static key = 'gamestate';
-  static needs = ['events', 'terrain'];
+  static needs = ['events', 'terrain', 'player'];
+  static uses = ['water', 'commands']; /* asked for when they are there */
   constructor() {
     super('core.gamestate', { label: 'Game states: loading, menu, play, pause', file: 'core/pe_gamestate.js', groups: ['GameStates'] });
     this.hold = false;
@@ -59,7 +60,7 @@ class GameStateSystem extends PESystem {
   } /* (this.name is the system's name, 'core.gamestate') */
   /* the old engine field GameEngine.state was the water read-out's text; as text this object still gives it */
   toString() {
-    return (typeof WaterSys !== 'undefined' && WaterSys.state) || this.legacy || '';
+    return this.legacy || '';
   }
   is(...n) {
     return this.fsm.is(...n);
@@ -89,7 +90,7 @@ class GameStateSystem extends PESystem {
   /* the world is built and nothing is still being made (or 12 s have passed since it was built) */
   ready(P) {
     const G = this.G;
-    if (!G || !G.H || !this.R.terrain.heights)
+    if (!G || !this.R.terrain.H || !this.R.terrain.heights)
       return false;
     const now = performance.now();
     if (!this.readyT)
@@ -97,7 +98,7 @@ class GameStateSystem extends PESystem {
     if (now - this.readyT > 12000)
       return true;
     try {
-      return (G.busy ? G.busy(P) : []).length === 0;
+      return (this.R.core.busyNow ? this.R.core.busyNow(P) : []).length === 0;
     }
     catch (e) {
       return true;
@@ -114,7 +115,7 @@ class GameStateSystem extends PESystem {
     const G = this.G = R.engine, self = this, core = R.core;
     /* the one hook into the scheduler: while held, simulation steps are skipped (the core's own per-system switches still apply) */
     const orig = core.paused.bind(core);
-    core.paused = (e, P) => (self.hold && !G.cap && self.stops(e, P)) || orig(e, P);
+    core.paused = (e, P) => (self.hold && !this.R.core.capture && self.stops(e, P)) || orig(e, P);
     /* GameEngine.state: this system (go, pause, resume ...); written as text (the old field) it is kept as the fallback text */
     Object.defineProperty(G, 'state', { get() {
         return self;
@@ -159,7 +160,7 @@ class GameStateSystem extends PESystem {
     R.commands.on('menu', () => this.go('menu') || this.report(), 'menu: the menu state (simulation held)');
     if (typeof GE !== 'undefined') {
       GE.state = (to) => to ? this.go(to) : this.report();
-      GE.fsm = GameEngine.fsm;
+      GE.fsm = this.R.core.fsm;
     }
     this.keys();
   }
@@ -171,7 +172,7 @@ class GameStateSystem extends PESystem {
     window.addEventListener('keydown', e => {
       if (typeof cur === 'undefined' || cur !== GameEngine || /INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '') || e.repeat)
         return;
-      const Y = GameEngine.ply, player = !!(Y && (Y.on || Y.fly)), P = self.P || (typeof state !== 'undefined' && state.game_engine ? state.game_engine.fx : {});
+      const Y = this.R.player.ply, player = !!(Y && (Y.on || Y.fly)), P = self.P || (typeof state !== 'undefined' && state.game_engine ? state.game_engine.fx : {});
       let done = false;
       if (e.code === 'KeyP')
         done = !!self.toggle();

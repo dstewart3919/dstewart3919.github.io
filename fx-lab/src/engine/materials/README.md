@@ -27,6 +27,10 @@ compressed textures: ETC2/EAC (phones) or DXT5 (desktop) encoded in a worker, pr
 - `for(let i=0;i<16;i++)` 
 - `for(const L of layers)` 
 
-## `pe_emissive_mat.js` (18 KB)
+## `pe_emissive_mat_shared.js` (4 KB)
+materials: the part of  that belongs to this system
+
+
+## `pe_emissive_mat.js` (14 KB)
 materials: the part of  that belongs to this system
 

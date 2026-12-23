@@ -82,12 +82,12 @@ function geOrbFxD(entry, controls, hooks) {
 }
 /* the shown effect's lights go to the light manager; nothing is left behind when the effect changes or the effect object is switched off */
 Predator.step('effects', 'effect object: lights of the effects that have their own (fx/_ctl_fxd.js)', function (dt, t, P) {
-  if (typeof LightMgr === 'undefined')
+  if (!Predator.R.lights)
     return;
   const o = this.orb, S = this.orbS, on = !!(o && o.c && S && S.E && GE_FXD.by[S.E.name] && S.E.name === P.orbFx && P.onEffect !== false && P.orbLight !== false && S.lights && S.lights.length);
   if (!on) {
     if (GE_FXD.lightsOn) {
-      LightMgr.put('effects.fxd', null);
+      Predator.R.lights.put('effects.fxd', null);
       GE_FXD.lightsOn = false;
     }
     return;
@@ -96,16 +96,16 @@ Predator.step('effects', 'effect object: lights of the effects that have their o
     const x = q, u = [x[1] * l[2] - x[2] * l[1] + x[3] * l[0], x[2] * l[0] - x[0] * l[2] + x[3] * l[1], x[0] * l[1] - x[1] * l[0] + x[3] * l[2]];
     return [o.c[0] + (l[0] + 2 * (x[1] * u[2] - x[2] * u[1])) * R, o.c[1] + (l[1] + 2 * (x[2] * u[0] - x[0] * u[2])) * R, o.c[2] + (l[2] + 2 * (x[0] * u[1] - x[1] * u[0])) * R];
   };
-  LightMgr.put('effects.fxd', S.lights.map(l => ({ sprite: 0, ...l, p: w(l.p || [0, 0, 0]), c: [l.c[0] * k * R, l.c[1] * k * R, l.c[2] * k * R], r: (l.r || 8) * R })));
+  Predator.R.lights.put('effects.fxd', S.lights.map(l => ({ sprite: 0, ...l, p: w(l.p || [0, 0, 0]), c: [l.c[0] * k * R, l.c[1] * k * R, l.c[2] * k * R], r: (l.r || 8) * R })));
   GE_FXD.lightsOn = true;
 }, 91);
 /* a one-shot sound from the engine's bank at the effect object (nothing when the sound system is absent or off) */
 function geFxdSound(name, o) {
-  const G = GameEngine.orb;
-  if (typeof Sound === 'undefined' || !G || !G.c)
+  const G = Predator.R.entities.orb;
+  if (!Predator.R.sound || !G || !G.c)
     return 0;
   try {
-    return Sound.play(name, { at: G.c, r: Math.min(400, (G.s || 1) * 6 + 60), noOcc: true, ...o });
+    return Predator.R.sound.play(name, { at: G.c, r: Math.min(400, (G.s || 1) * 6 + 60), noOcc: true, ...o });
   }
   catch (e) {
     return 0;
@@ -113,6 +113,5 @@ function geFxdSound(name, o) {
 }
 /* how dark it is (0 by day .. 1 at night), as the light manager works it out for its lamps: lights of effects are turned down by day */
 function geFxdDark() {
-  const G = GameEngine;
-  return Math.max(0, Math.min(1, (.18 - (G.sunEl ?? 1)) / .22));
+  return Math.max(0, Math.min(1, (.18 - (Predator.R.frame.sunEl ?? 1)) / .22));
 }

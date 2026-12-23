@@ -6,22 +6,12 @@
    ===================================================================== */
 /* kind: 0 streak (rain), 1 flake (snow, ash), 2 pellet (hail), 3 grain (sand) | n: particles | box: metres around the camera | fall, wind: m/s |
    size, len: metres | col: rgb, a | haze: extra fog | sun: how much sunlight is left | glow: share of embers (ash) */
-const GE_WX = {
-  'Rain': { kind: 0, n: 7000, box: 16, fall: 9, wind: 2, size: .02, len: .55, col: [.8, .86, .95, .5], haze: 3, sun: .55 },
-  'Storm': { kind: 0, n: 11000, box: 16, fall: 12, wind: 7, size: .024, len: .75, col: [.78, .84, .94, .55], haze: 6, sun: .3, flash: 1 },
-  'Hail': { kind: 2, n: 3000, box: 16, fall: 14, wind: 3, size: .03, len: 0, col: [.92, .95, 1, .9], haze: 3, sun: .5 },
-  'Snow': { kind: 1, n: 7000, box: 22, fall: 1.1, wind: .8, size: .035, len: 0, col: [1, 1, 1, .85], haze: 3, sun: .75 },
-  'Blizzard': { kind: 1, n: 12000, box: 18, fall: 2.2, wind: 9, size: .03, len: 0, col: [.95, .97, 1, .8], haze: 9, sun: .45 },
-  'Sandstorm': { kind: 3, n: 12000, box: 20, fall: .4, wind: 11, size: .018, len: .1, col: [.78, .6, .38, .6], haze: 11, sun: .5, fog: [.75, .58, .38] },
-  'Ash and fire': { kind: 1, n: 6000, box: 22, fall: .7, wind: 1.5, size: .03, len: 0, col: [.25, .22, .2, .8], haze: 5, sun: .55, fog: [.45, .3, .22], glow: .12 }
-};
-const GE_WX_LIST = ['Off', ...Object.keys(GE_WX)], GE_WX_MODE = ['Global', 'Regional (follows the clouds)'];
 GameEngine.schema.Weather = { weather: { v: 'Off', options: GE_WX_LIST, label: 'Weather' }, wxMode: { v: GE_WX_MODE[0], options: GE_WX_MODE, label: 'Where it falls' },
   wxDensity: [1, 0, 2.5, .05, 'Amount (×)'], wxWind: [1, 0, 3, .05, 'Wind (×)'], wxWindSrc: { v: 'Global wind', options: ['Global wind', 'Own (Wind from angle)'], label: 'Blows with' }, wxDir: [30, 0, 360, 5, 'Wind from (°)'], wxHaze: [1, 0, 3, .05, 'Haze (×)'],
   _note: 'After the Blizzard & Storms example. Global weather covers the world and dims the sun; Regional only falls under clouds and moves with them (use the volumetric cloud sky).' };
 class WeatherSystem extends PESystem {
   static key = 'weather';
-  static needs = [];
+  static needs = ['wind'];
   constructor() {
     super('weather', { label: 'Weather', file: 'weather/ge_weather.js', groups: ['Weather'] });
     this.prog = null;
@@ -76,7 +66,7 @@ class WeatherSystem extends PESystem {
     if (W.fog && U.uFogC)
       U.uFogC = U.uFogC.map((x, i) => x + (W.fog[i] * (U.uSunC ? 1 : 1) - x) * Math.min(.6 * k, 1));
     if (W.flash) {
-      const dt = this.R.engine.lastDt || .016, f = this.flash = Math.max(0, this.flash - dt * 4);
+      const dt = this.R.core.lastDt || .016, f = this.flash = Math.max(0, this.flash - dt * 4);
       if (geRnd() < dt * .15)
         this.flash = 1; /* storms: now and then the whole sky flashes */
       if (f > 0 && U.uAmbS) {
@@ -92,8 +82,8 @@ class WeatherSystem extends PESystem {
     const prog = this.program(), n = Math.min(14000, Math.round(W.n * (P.wxDensity ?? 1)));
     if (n < 1)
       return;
-    const own = P.wxWindSrc === 'Own (Wind from angle)', a = (P.wxDir ?? 30) * Math.PI / 180, ws = W.wind * (P.wxWind ?? 1) * (own ? 1 : Wind.now.gust); /* v175: the global wind's direction and gusts, or its own angle */
-    geUse(prog, { ...U, uVP: VP, uT: this.R.core.time || 0, uBox: W.box, uFall: W.fall, uSize: W.size, uLen: W.len, uGlow: W.glow || 0, uWv: own ? [-Math.sin(a) * ws, 0, -Math.cos(a) * ws] : [Wind.now.x * ws, 0, Wind.now.z * ws], uWCol: W.col, uKind: { i: W.kind }, uReg: P.wxMode === GE_WX_MODE[1] ? 1 : 0 });
+    const own = P.wxWindSrc === 'Own (Wind from angle)', a = (P.wxDir ?? 30) * Math.PI / 180, ws = W.wind * (P.wxWind ?? 1) * (own ? 1 : this.R.wind.now.gust); /* v175: the global wind's direction and gusts, or its own angle */
+    geUse(prog, { ...U, uVP: VP, uT: this.R.core.time || 0, uBox: W.box, uFall: W.fall, uSize: W.size, uLen: W.len, uGlow: W.glow || 0, uWv: own ? [-Math.sin(a) * ws, 0, -Math.cos(a) * ws] : [this.R.wind.now.x * ws, 0, this.R.wind.now.z * ws], uWCol: W.col, uKind: { i: W.kind }, uReg: P.wxMode === GE_WX_MODE[1] ? 1 : 0 });
     gl.enable(gl.DEPTH_TEST);
     gl.depthMask(false);
     gl.enable(gl.BLEND);

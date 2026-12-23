@@ -18,15 +18,15 @@ Predator.part('terrain', { fields: ["_all", "_mk", "mac", "macBox", "macBoxN", "
         this.macSig = sig;
         this.macDirty = true;
       } /* the settings are compared every 8th frame, not every frame */
-      const busy = !!this.G.ptrDown && this.R.core.time - (this.G.ptrT || 0) < 1.5 && GE_TOOLS.indexOf(P.tool) > 1, gap = this.R.core.time - (this.macT ?? -99);
-      if ((this.macDirty || !this.mac || this.mac.res !== res) && !busy && gap > (this.G.live ? 4 : .5) && this.R.core.time - (this.G.texBusyT ?? -99) > .5 && this.G.matT) {
+      const busy = !!this.R.input.ptrDown && this.R.core.time - (this.R.input.ptrT || 0) < 1.5 && GE_TOOLS.indexOf(P.tool) > 1, gap = this.R.core.time - (this.macT ?? -99);
+      if ((this.macDirty || !this.mac || this.mac.res !== res) && !busy && gap > (this.R.water.live ? 4 : .5) && this.R.core.time - (this.R.texcomp.texBusyT ?? -99) > .5 && this.R.texcomp.matT) {
         this.G.macBake(P, U, res);
         this.macDirty = false;
         this.macBox = null;
         this.macT = this.R.core.time;
         this.macN = (this.macN || 0) + 1;
       }
-      else if (this.macBox && this.mac && this.mac.ok && !busy && this.R.core.time - (this.G.texBusyT ?? -99) > .5 && this.G.matT) {
+      else if (this.macBox && this.mac && this.mac.ok && !busy && this.R.core.time - (this.R.texcomp.texBusyT ?? -99) > .5 && this.R.texcomp.matT) {
         this.G.macBake(P, U, res, this.macBox);
         this.macBox = null;
         this.macBoxN = (this.macBoxN || 0) + 1;
@@ -56,7 +56,7 @@ Predator.part('terrain', { fields: ["_all", "_mk", "mac", "macBox", "macBoxN", "
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
         this.mac = { tex, fb, res, ok: false };
       }
-      const S = this.G.S, t = this.G.p.terrain, all = this._all || (this._all = new Uint8Array(256).fill(1));
+      const S = this.G.S, t = this.R.core.programs.terrain, all = this._all || (this._all = new Uint8Array(256).fill(1));
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.mac.fb);
       gl.viewport(0, 0, res, res);
       gl.disable(gl.DEPTH_TEST);
@@ -76,16 +76,16 @@ Predator.part('terrain', { fields: ["_all", "_mk", "mac", "macBox", "macBoxN", "
       /* straight down, the world square filling the texture; the far tile size, no close-up detail */
       geUse(t, { ...U, uVP: new Float32Array([2 / S, 0, 0, 0, 0, 0, -1e-5, 0, 0, 2 / S, 0, 0, 0, 0, 0, 1]), uEye: [0, 3e4, 0], uTS: [.15, .15, 0], uMacD: [0, 1, 0], uBake: { i: 1 }, uClip: { i: 0 }, uView: { i: 0 }, uBrush: [0, 0, 1, 0], uStride: { i: 1 }, uLodD: 0, uBendR: 0, uFar: 1, uBL: { u4: ZBL } });
       gl.activeTexture(gl.TEXTURE14);
-      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.G.matT);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.R.texcomp.matT);
       gl.uniform1i(t.u.uMat, 14);
       gl.activeTexture(gl.TEXTURE13);
-      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.G.matT2);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.R.texcomp.matT2);
       gl.uniform1i(t.u.uMat2, 13);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindVertexArray(emptyVAO);
       if (!this.bk)
         this.G.bucketsBuild();
-      this.G.gridDraw(1, all);
+      this.R.player.gridDraw(1, all);
       gl.bindVertexArray(quadVAO);
       if (box)
         gl.disable(gl.SCISSOR_TEST);

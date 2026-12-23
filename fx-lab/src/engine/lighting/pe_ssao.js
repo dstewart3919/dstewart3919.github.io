@@ -25,14 +25,12 @@ const GESAO_FS = () => GE_HEAD + `in vec2 vUv; layout(location=0) out vec4 o0; $
         float ds=textureLod(uGC,u,0.).a, th=dq-ds; if(th>.05+d0*.004&&th<.5+d0*.01){ cs=1.-float(i)/10.; break; } }
       ao*=1.-uCS*cs*smoothstep(70.,40.,d0)*clamp(uSunL.y*4.,0.,1.); }
     o0=vec4(ao,d0,0.,1.); }`;
-const GESAO_BLUR = GE_HEAD + `in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uA; uniform vec2 uDir;
-  void main(){ vec2 c=texture(uA,vUv).rg; float s=c.r, w=1.; for(int i=1;i<=3;i++){ for(int k=-1;k<=1;k+=2){ vec2 q=texture(uA,vUv+uDir*float(i*k)).rg; float ww=exp(-abs(q.g-c.g)/max(c.g*.03,.05))*(1.-float(i)*.2); s+=q.r*ww; w+=ww; } } o0=vec4(s/w,c.g,0.,1.); }`;
-const GESAO_APPLY = GE_HEAD + `in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uA; void main(){ float a=texture(uA,vUv).r; o0=vec4(vec3(a),1.); }`;
 /* v181 (setting aoMerge): the deferred lights' compose and the occlusion in one pass: out = lights x occlusion, blended as src + dst x src alpha = (scene + lights) x occlusion */
 const GESAO_APPLY_L = GE_HEAD + `in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uA,uL; void main(){ float a=texture(uA,vUv).r; o0=vec4(texture(uL,vUv).rgb*a,a); }`;
 class SsaoSystem extends PESystem {
   static key = 'ssao';
-  static needs = ['tiers'];
+  static needs = ['tiers', 'lighting'];
+  static uses = ['log', 'commands']; /* asked for when they are there */
   constructor() {
     super('lighting.ssao', { label: 'Ambient occlusion (screen-space)', file: 'lighting/pe_ssao.js', groups: ['Shadows'], isOn: P => P.ssao !== GE_SSAO[2] });
     this.A = null;
@@ -52,7 +50,7 @@ class SsaoSystem extends PESystem {
   init(R) {
     this.R = R;
     const S = this;
-    Object.assign(GameEngine, { passSsao(X) {
+    Predator.define({ passSsao(X) {
         S.draw(this, X);
       } });
     Predator.pass({ fn: 'passSsao', sys: 'lighting.ssao', label: 'ambient occlusion', reads: 'P g geoOn U', makes: '', at: 105.5 });
@@ -77,8 +75,8 @@ class SsaoSystem extends PESystem {
       }
       catch (e) {
         this.failed = String(e && e.message || e).slice(0, 400);
-        if (typeof PELog !== 'undefined')
-          PELog.add('ssao shader', this.failed);
+        if (this.R.log)
+          this.R.log.add('ssao shader', this.failed);
       }
     }
     if (!this.p)
@@ -127,7 +125,7 @@ class SsaoSystem extends PESystem {
     gl.disable(gl.BLEND);
     gl.depthMask(true);
     this.on = true;
-    if (G.pm)
-      G.pm('ambient occlusion');
+    if (this.R.lighting.pm)
+      this.R.lighting.pm('ambient occlusion');
   }
 }

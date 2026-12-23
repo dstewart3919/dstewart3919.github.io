@@ -517,7 +517,8 @@ void main(){
 const SEAS_W = { 'Extra Low': 96, 'Low': 96, 'Medium': 128, 'High': 192, 'Extra High': 256, 'Super': 256 };
 class SeaSpray extends PESystem {
   static key = 'spray';
-  static needs = ['sea', 'boat', 'wake', 'ocean', 'tiers', 'water'];
+  static needs = ['sea', 'boat', 'wake', 'ocean', 'tiers', 'water', 'frame', 'vegetation', 'props', 'lighting'];
+  static uses = ['log']; /* asked for when they are there */
   constructor() {
     super('water.spray', { label: 'Water: spray and under-water particles', file: 'sea_spray.js', groups: ['Ocean'], isOn: P => P.spray !== false });
     Object.assign(this, { S: null, p: null, failed: '', live: -1e9, time: 0, frame: 0, bursts: [], rockCdf: new Float32Array(28), rockR: new Float32Array(112).fill(.95), burstA: new Float32Array(16), burstB: new Float32Array(16),
@@ -526,16 +527,16 @@ class SeaSpray extends PESystem {
   init(R) {
     this.R = R;
     Predator.step('water.spray', 'spray, splashes and their particles', function (dt, t, P) {
-      SeaSprayFx.step(dt, P);
+      R.spray.step(dt, P);
     }, 98);
-    Object.assign(GameEngine, { passSpray(X) {
-        SeaSprayFx.draw(this, X);
+    Predator.define({ passSpray(X) {
+        R.spray.draw(this, X);
       } });
     Predator.pass({ fn: 'passSpray', sys: 'water.spray', label: 'spray, under-water particles', reads: 'P fin geoOn', makes: '', at: 112 });
     Predator.freshIf('water.spray', () => {
-      SeaSprayFx.clear();
+      this.R.spray.clear();
     }); /* a repeatable shot starts with no particles in the air */
-    GE.spray = () => SeaSprayFx.report();
+    GE.spray = () => this.R.spray.report();
   }
   dummy() {
     if (!this.zero) {
@@ -556,8 +557,8 @@ class SeaSpray extends PESystem {
       }
       catch (e) {
         this.failed = String(e && e.message || e).slice(0, 600);
-        if (typeof PELog !== 'undefined')
-          PELog.add('spray shaders', this.failed);
+        if (this.R.log)
+          this.R.log.add('spray shaders', this.failed);
         return;
       }
     }
@@ -636,7 +637,7 @@ class SeaSpray extends PESystem {
   /* Fills the splash uniforms for this frame and returns how many spawn attempts a second they ask for: attempts along each stack's waterline in proportion to its
      girth, none when the sea is too slight to hit hard, few for stacks out of view, none past 380 m. The seventh slot is the nearest buoy. */
   splashFrame(dt, G, SP) {
-    const pr = G.props, rocks = pr && G.baseWater && G.curP && G.curP.props !== false ? pr.rocks : [], buoys = pr && G.baseWater && G.curP && G.curP.props !== false ? pr.buoys : [], eye = G.eye || [0, 0, 0], pl = this.R.ocean.pl || [];
+    const pr = this.R.props.stackProps, rocks = pr && this.R.water.seaBase && this.R.vegetation.curP && this.R.vegetation.curP.props !== false ? pr.rocks : [], buoys = pr && this.R.water.seaBase && this.R.vegetation.curP && this.R.vegetation.curP.props !== false ? pr.buoys : [], eye = this.R.frame.eye || [0, 0, 0], pl = this.R.ocean.pl || [];
     const dens = 90 * clamp((SP.Hs - .7) / .5, 0, 1), list = [];
     rocks.slice(0, 6).forEach((q, i) => list.push([q[0], q[1], GP_ROCKS[i][0], q[2] || null]));
     let nb = null, nd = 1e9;
@@ -732,10 +733,10 @@ class SeaSpray extends PESystem {
     if (!this.S)
       return;
     /* bubbles when the camera goes under */
-    const uw = G.uw, under = !!(uw && uw.under), c = G.cam;
+    const uw = this.R.water.uw, under = !!(uw && uw.under), c = this.R.frame.cam;
     if (under && !this.wasUnder) {
       this.diveT = this.time;
-      this.divePos = (G.eye || [0, 0, 0]).slice();
+      this.divePos = (this.R.frame.eye || [0, 0, 0]).slice();
       if (c) {
         const hl = Math.hypot(c.f[0], c.f[2]) || 1;
         this.diveFwd = [c.f[0] / hl, 0, c.f[2] / hl];
@@ -762,7 +763,7 @@ class SeaSpray extends PESystem {
     gl.viewport(0, 0, S.W, S.W);
     gl.bindVertexArray(quadVAO);
     geUse(pu, { uPos: { tex: S.pos[S.cur] }, uVel: { tex: S.vel[S.cur] }, uDisp: { tex: O.disp[O.cur], arr: 1 }, uDispPrev: { tex: O.disp[1 - O.cur], arr: 1 }, uDeriv: { tex: O.deriv, arr: 1 }, uWakeTex: { tex: wk ? wk.tex : this.dummy() }, uWakeRect: wk ? wk.rect : [0, 0, 1, 0], uL: [...GO_LC, O.N],
-      uCam: G.eye || [0, 0, 0], uFwdH: c ? [c.f[0] / hl, c.f[2] / hl] : [0, 1], uSeed: (this.frame % 4096) + .37, uDt: dt, uRate: rate, uRadius: 70, uJT: SP.foamC[0][0], uJT1: SP.foamC[1][0], uStrength: .6 + .08 * SP.B, uWindDir: [Math.cos(wa), Math.sin(wa)], uU: SP.U,
+      uCam: this.R.frame.eye || [0, 0, 0], uFwdH: c ? [c.f[0] / hl, c.f[2] / hl] : [0, 1], uSeed: (this.frame % 4096) + .37, uDt: dt, uRate: rate, uRadius: 70, uJT: SP.foamC[0][0], uJT1: SP.foamC[1][0], uStrength: .6 + .08 * SP.B, uWindDir: [Math.cos(wa), Math.sin(wa)], uU: SP.U,
       uBoatRate: bs / (S.W * S.W * .9), uBoatO: on ? [B.M[12], B.M[13], B.M[14]] : [0, -1e4, 0], uBoatF: bf, uBoatL: bl, uBoatV: on ? B.v : [0, 0, 0], uBoatSpeed: on ? B.speed : 0, uBoatStern: bs > 0 ? bStern / bs : 0, uBoatThr: on ? Math.abs(B.throttle) : 0,
       uSplash: this.splashU, uRock: { v4: this.rockCdf }, uBurstA: { v4: this.burstA }, uBurstB: { v4: this.burstB } });
     gl.uniform1fv(pu.u.uRockR, this.rockR);
@@ -774,17 +775,17 @@ class SeaSpray extends PESystem {
   draw(host, X) {
     const S = this.S, P = X.P;
     this.drawn = 0;
-    if (!S || !this.p || !host.fin || !X.geoOn || P.spray === false)
+    if (!S || !this.p || !this.R.frame.fin || !X.geoOn || P.spray === false)
       return;
     const O = this.O;
     if (!O || !O.SP)
       return;
-    const uw = host.uw, under = !!(uw && uw.mode), sprayOn = this.time - this.live < 3.5, age = this.time - this.diveT;
+    const uw = this.R.water.uw, under = !!(uw && uw.mode), sprayOn = this.time - this.live < 3.5, age = this.time - this.diveT;
     if (!sprayOn && !under)
       return;
     const { h, VP, eye, zoom, aspect, cam } = X, L = this.R.ocean.light(X.L, X.sunC, X.ambS);
     const base = { uVP: VP, uCam: eye, uRight: cam.r, uUp: cam.u, uFwd: cam.f, uSunDir: X.L, uSunColor: L.sun, uAmb: X.ambS, uTan: [aspect / zoom, 1 / zoom], uBendR: X.Rp || 0, uExpo: P.exposure, uAnime: this.R.ocean.animeK, uRadius: 70 };
-    target(host.fin);
+    target(this.R.frame.fin);
     gl.enable(gl.DEPTH_TEST);
     gl.depthMask(false);
     gl.enable(gl.BLEND);
@@ -812,8 +813,8 @@ class SeaSpray extends PESystem {
     gl.blendFunc(gl.ONE, gl.ZERO);
     gl.depthMask(true);
     gl.bindVertexArray(quadVAO);
-    if (host.pm)
-      host.pm('spray');
+    if (this.R.lighting.pm)
+      this.R.lighting.pm('spray');
   }
   report() {
     const S = this.S;

@@ -505,7 +505,8 @@ const GE_BG_SET = { jobTexLayers: ['groundLayers', 'Ground texture layers (Paral
   jobNavLocal: ['navLocal', 'Nav grid: local rebuilds (boxes above the cell count below)'], jobProbeLight: ['probeLight', 'Light probes: the light bake'], jobLightMap: ['lightMap', 'Light map bake (lamps)'], jobAssets: ['assets', 'Assets: packed models and packed data (decode and inflate)'] };
 class BgJobSystem extends PESystem {
   static key = 'bgJobs';
-  static needs = ['workers'];
+  static needs = ['workers', 'terrain', 'vegetation', 'frame'];
+  static uses = ['worldCache', 'water', 'detailmesh', 'worldRules', 'rocks', 'holes', 'nav', 'probes', 'lightMap', 'assets', 'worldStream', 'clusters', 'commands', 'heavyJobs', 'roads']; /* asked for when they are there */
   constructor() {
     super('core.bgJobs', { label: 'Background jobs: ground layers, plants, bark, relief, detail, cliff map, rock merge, local nav, probe light, light map, assets, first world', file: 'core/pe_bg_jobs.js', groups: ['Background jobs'] });
     this.st = {};
@@ -527,9 +528,9 @@ class BgJobSystem extends PESystem {
       GE.bgJobs = () => this.report();
       GE.bgCheck = a => this.check(a || 'all');
     }
-    if (typeof Workers !== 'undefined' && Workers.ok()) {
+    if (this.R.workers && this.R.workers.ok()) {
       try {
-        Workers.start();
+        this.R.workers.start();
       }
       catch (e) { }
     } /* the threads are up before the first frame asks for them */
@@ -537,8 +538,8 @@ class BgJobSystem extends PESystem {
     this.holdFrames(G);
     /* while the first frames are built the main thread is too busy to hand the threads their jobs one at a time (a thread asks for its next job by a message
        the main thread only reads between frames): the jobs are posted ahead, as many as "posted ahead during load", so the threads work through those frames */
-    if (typeof Workers !== 'undefined') {
-      const W = Workers, bst = P => S.loadThreads(P) ? Math.max(0, Math.round(P.jobLoadAhead ?? 48)) : 0;
+    if (this.R.workers) {
+      const W = this.R.workers, bst = P => S.loadThreads(P) ? Math.max(0, Math.round(P.jobLoadAhead ?? 48)) : 0;
       W.boost = bst(this.P());
       W.ahead = Math.max(W.ahead, W.boost);
       this.boostN = 0;
@@ -546,7 +547,7 @@ class BgJobSystem extends PESystem {
         const f = S.first;
         if (!W.boost)
           return;
-        if (G.H && (!f || f.done) && !G.genJob && ++S.boostN > 8) {
+        if (R.terrain.H && (!f || f.done) && !R.terrain.genJob && ++S.boostN > 8) {
           W.boost = 0;
           return;
         }
@@ -558,7 +559,7 @@ class BgJobSystem extends PESystem {
      frames are skipped (nothing built, nothing drawn) until the thread made early says hello, or 600 ms at most. The jobs the first frame posts then run
      through it, beside it, instead of after it */
   holdFrames(G) {
-    const S = this, W = typeof Workers !== 'undefined' ? Workers : null;
+    const S = this, W = this.R.workers ? this.R.workers : null;
     if (!W || !W.ok() || !W.ws.length || W.upMs != null)
       return;
     this.hold = { t: 0, frames: 0, ms: 0, on: true };
@@ -571,9 +572,9 @@ class BgJobSystem extends PESystem {
         H.why = 'first world as before';
         return false;
       }
-      if (G.H || W.upMs != null || !W.ok() || (H.t && performance.now() - H.t > 600)) {
+      if (this.R.terrain.H || W.upMs != null || !W.ok() || (H.t && performance.now() - H.t > 600)) {
         H.on = false;
-        H.why = G.H ? 'the world stands' : W.upMs != null ? 'thread up' : !W.ok() ? 'no workers' : '600 ms';
+        H.why = this.R.terrain.H ? 'the world stands' : W.upMs != null ? 'thread up' : !W.ok() ? 'no workers' : '600 ms';
         H.ms = H.t ? Math.round(performance.now() - H.t) : 0;
         H.threadUp = W.upMs != null;
         return false;
@@ -583,17 +584,17 @@ class BgJobSystem extends PESystem {
       return true;
     };
     for (const k of ['update', 'render', 'ownPost']) {
-      const f = G[k];
+      const f = this.R.core.hook(k);
       if (typeof f !== 'function')
         continue;
-      G[k] = function () {
+      this.R.core.hook(k, function () {
         if (S.hold.on && (k === 'update' ? (held() && ++S.hold.frames) : S.hold.skip)) {
           S.hold.skip = true;
           return;
         }
         S.hold.skip = false;
         return f.apply(this, arguments);
-      };
+      }, this.name);
     }
   }
   P() {
@@ -605,19 +606,19 @@ class BgJobSystem extends PESystem {
     }
   }
   on(key, P) {
-    return (P || this.P())[key] !== GE_JOB_WHERE[1] && typeof Workers !== 'undefined' && Workers.ok();
+    return (P || this.P())[key] !== GE_JOB_WHERE[1] && this.R.workers && this.R.workers.ok();
   }
   /* do the threads work through the first frames (placeholder land, the first frames held until a thread is up, jobs posted ahead)? Auto: only with more than
      2 cores: with 2, a thread busy through the first frame takes a core from the browser's own drawing threads (measured: the first frame got longer) */
   loadThreads(P) {
     const v = (P || this.P()).jobFirstWorld, cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 2;
-    if (typeof Workers === 'undefined' || !Workers.ok())
+    if (!this.R.workers || !this.R.workers.ok())
       return false;
     return v === GE_BG_FIRST[0] || (v !== GE_BG_FIRST[1] && cores > 2);
   }
   /* no thread free and the user wants the main thread to do it then (as before v187) */
   busy(P) {
-    return (P || this.P()).jobWhenBusy === GE_JOB_BUSY[1] && !Workers.free();
+    return (P || this.P()).jobWhenBusy === GE_JOB_BUSY[1] && !this.R.workers.free();
   }
   def(kind) {
     if (this.defd.has(kind))
@@ -628,7 +629,7 @@ class BgJobSystem extends PESystem {
       bgDP: () => `(()=>{ const DP=(${DP_MAKE.toString()})(); return ${GE_BG_DP.toString()}; })()`,
       bgDetail: () => f(GE_BG_DETAIL), bgRelief: () => f(GE_BG_RELIEF, 'const TER=' + geBgTerSrc() + ';'), bgCliff: () => f(GE_BG_CLIFF), bgRockMerge: () => f(GE_BG_ROCK_MERGE), bgNavBox: () => f(GE_BG_NAV_BOX),
       bgProbeLight: () => f(GE_BG_PROBE_LIGHT), bgLightMap: () => f(GE_BG_LIGHTMAP), bgAsset: () => GE_BG_ASSET.toString() }[kind];
-    Workers.define(kind, src());
+    this.R.workers.define(kind, src());
   }
   count(job, how, mainMs, workMs) {
     const s = this.st[job] || (this.st[job] = { worker: 0, main: 0, fallback: 0, cancelled: 0, mainMs: 0, mainMsMax: 0, workMs: 0, last: '' });
@@ -649,20 +650,20 @@ class BgJobSystem extends PESystem {
       const n = GE_BG_SET[k][0], s = this.st[n] || { worker: 0, main: 0, fallback: 0, cancelled: 0, mainMs: 0, mainMsMax: 0, workMs: 0 };
       out[n] = { setting: P[k] || GE_JOB_WHERE[0], onWorker: s.worker, onMainBySetting: s.main, fellBackToMain: s.fallback, cancelled: s.cancelled, mainThreadMs: r1(s.mainMs), mainThreadMsMax: r1(s.mainMsMax), workerMs: Math.round(s.workMs), gpuReadBackMs: s.gpuMs ? r1(s.gpuMs) : undefined, why: s.why };
     }
-    return { pool: typeof Workers !== 'undefined' && Workers.ok() ? Workers.ws.length + ' threads' : 'no workers (everything on the main thread)', whenBusy: P.jobWhenBusy || GE_JOB_BUSY[0], firstWorld: { setting: P.jobFirstWorld || GE_BG_FIRST[2], ...(this.first || {}) }, firstFramesHeld: this.hold ? { frames: this.hold.frames, ms: this.hold.ms, threadUp: this.hold.threadUp, ended: this.hold.why, buildsPutOff: this.hold.declined || 0 } : undefined, jobs: out, load: this.marks, lastCheck: this.checks };
+    return { pool: this.R.workers && this.R.workers.ok() ? this.R.workers.ws.length + ' threads' : 'no workers (everything on the main thread)', whenBusy: P.jobWhenBusy || GE_JOB_BUSY[0], firstWorld: { setting: P.jobFirstWorld || GE_BG_FIRST[2], ...(this.first || {}) }, firstFramesHeld: this.hold ? { frames: this.hold.frames, ms: this.hold.ms, threadUp: this.hold.threadUp, ended: this.hold.why, buildsPutOff: this.hold.declined || 0 } : undefined, jobs: out, load: this.marks, lastCheck: this.checks };
   }
   line() {
     const r = this.report(), j = r.jobs;
     return 'background jobs (on a worker / on the main thread by setting / fell back to the main thread, main-thread ms in all): ' + Object.keys(j).map(k => `${k} ${j[k].onWorker}/${j[k].onMainBySetting}/${j[k].fellBackToMain}${j[k].cancelled ? ' (' + j[k].cancelled + ' cancelled)' : ''} ${j[k].mainThreadMs} ms`).join(' · ') + ' · when busy: ' + (r.whenBusy === GE_JOB_BUSY[0] ? 'queued' : 'main thread') + (this.first ? ' · first world: ' + (this.first.how || '') + (this.first.erosionMs ? ' (erosion ' + this.first.erosionMs + ' ms on a worker, land shown after ' + this.first.placeholderMs + ' ms)' : '') : '');
   }
   same(a, b) {
-    return HeavyJobSystem.prototype.same.call(this, a, b);
+    return this.R.heavyJobs.same(a, b);
   }
   /* ---------- the engine object's methods (wrapped at init, after every other system wrapped them: these are outermost) ---------- */
   hookEngine(G) {
     const S = this;
     /* ground texture layers: materials/render.js texStep asks here before it makes a layer. Returns {job,M,R} (a layer that landed: texStep uploads it), true (waiting), null (make it on the main thread) */
-    G.texPre = function (P, X, res) {
+    this.R.core.hook('texPre', function (P, X, res) {
       if (!S.on('jobTexLayers', P)) {
         S.texMain = 1;
         return null;
@@ -671,7 +672,7 @@ class BgJobSystem extends PESystem {
       for (const [k, r] of T)
         if (!live.has(k)) {
           if (r.job && !r.done)
-            Workers.cancel(r.job.id);
+            S.R.workers.cancel(r.job.id);
           T.delete(k);
         }
       let any = false;
@@ -687,7 +688,7 @@ class BgJobSystem extends PESystem {
           S.def('bgTex');
           r = { done: false, fail: false, t: performance.now() };
           T.set(k, r);
-          r.job = Workers.run('bgTex', { id: m.id, res, seed: 7 + j.id, depth: m.look.depth || .05 }, { pri: 1 + i * .01, tag: 'bg.tex' });
+          r.job = S.R.workers.run('bgTex', { id: m.id, res, seed: 7 + j.id, depth: m.look.depth || .05 }, { pri: 1 + i * .01, tag: 'bg.tex' });
           r.job.then(v => {
             r.done = true;
             r.v = v;
@@ -716,29 +717,29 @@ class BgJobSystem extends PESystem {
         any = true;
       }
       return any ? true : null;
-    };
-    const ts = G.texStep;
-    G.texStep = function (P) {
+    });
+    const ts = this.R.core.hook('texStep');
+    this.R.core.hook('texStep', function (P) {
       S.texPreT = 0;
       S.texMain = 0;
       const t = performance.now(), r = ts.call(this, P);
       if (r)
         S.count('groundLayers', S.texPreT ? 'worker' : S.texMain === 2 || (S.texMain && S.on('jobTexLayers', P)) ? 'fallback' : 'main', performance.now() - t, S.texPreT ? S.texPreW : 0);
       return r;
-    };
+    });
     /* the relief bake: neutral relief now, the maps from a worker, then the engine's own upload with them */
-    const rb = G.reliefBake;
+    const rb = this.R.core.hook('reliefBake');
     S.reliefMain = rb;
-    G.reliefBake = function (P) {
+    this.R.core.hook('reliefBake', function (P) {
       const r = this.rel;
       if (S.relJob) {
-        Workers.cancel(S.relJob.id);
+        S.R.workers.cancel(S.relJob.id);
         S.relJob = null;
         S.count('relief', 'cancelled', 0);
       }
       if (r && r.hi)
         S.lastRel = { n: r.n, hi: r.hi, low: r.low, wear: r.wear, dep: r.dep, drops: r.drops, ms: r.ms };
-      const WC = typeof WorldCache !== 'undefined' ? WorldCache : null, why = !r ? '' : !S.on('jobRelief', P) ? 'main' : (P.eroBiome || 0) > 0 ? 'needed at once (Erosion ground reads its maps in the same build)' : !WC ? 'no world cache to hand the maps over' : S.busy(P) ? 'busy' : '';
+      const WC = S.R.worldCache ? S.R.worldCache : null, why = !r ? '' : !S.on('jobRelief', P) ? 'main' : (P.eroBiome || 0) > 0 ? 'needed at once (Erosion ground reads its maps in the same build)' : !WC ? 'no world cache to hand the maps over' : S.busy(P) ? 'busy' : '';
       const ck = r && WC ? WC.bakeKey(this, P) : null, hit = ck ? WC.bakeGet(ck, P) : null;
       if (!r || why || hit) {
         const t = performance.now(), o = rb.apply(this, arguments);
@@ -757,7 +758,7 @@ class BgJobSystem extends PESystem {
         this.wcKey = wk;
       } /* neutral relief (and no detail patch) until the maps land */
       S.def('bgRelief');
-      const job = Workers.run('bgRelief', { N, n: r.n, span: P.span, hi: r.hi, low: r.low, wear: r.wear, dep: r.dep, HW: this.HW, RD: this.RD, bw: !!this.baseWater, bh: P.beachH }, { pri: 1.6, tag: 'bg.relief' }), J = S.relJob = { id: job.id, H: this.H }, m0 = performance.now() - t0;
+      const job = S.R.workers.run('bgRelief', { N, n: r.n, span: P.span, hi: r.hi, low: r.low, wear: r.wear, dep: r.dep, HW: this.HW, RD: this.RD, bw: !!this.baseWater, bh: P.beachH }, { pri: 1.6, tag: 'bg.relief' }), J = S.relJob = { id: job.id, H: this.H }, m0 = performance.now() - t0;
       job.then(v => {
         if (S.relJob !== J)
           return;
@@ -796,23 +797,23 @@ class BgJobSystem extends PESystem {
         rb.call(Gm, S.P());
         S.count('relief', 'fallback', performance.now() - t1).why = 'worker failed: ' + (e && e.message);
       });
-    };
-    G.reliefBake2 = function (P) {
+    });
+    this.R.core.hook('reliefBake2', function (P) {
       return rb.apply(this, arguments);
-    }; /* the wrapped chain below this one (the detail mesh's capture, the baked ground's dirty flag) */
+    }); /* the wrapped chain below this one (the detail mesh's capture, the baked ground's dirty flag) */
     /* the first world of a session */
-    const build = G.build;
-    G.build = function (P) {
+    const build = this.R.core.hook('build');
+    this.R.core.hook('build', function (P) {
       if (this.H || S.first || this.genJob)
         return build.apply(this, arguments);
       {
-        const H = S.hold, W = typeof Workers !== 'undefined' ? Workers : null;
+        const H = S.hold, W = S.R.workers ? S.R.workers : null;
         if (H && H.on && W && W.ok() && W.upMs == null && S.loadThreads(P) && !(H.t && performance.now() - H.t > 600)) {
           H.declined = (H.declined || 0) + 1;
           return;
         }
       } /* the page's own build call at load: the thread is not up yet (holdFrames); the first frame builds the world */
-      const why = !S.loadThreads(P) ? (P.jobFirstWorld === GE_BG_FIRST[1] ? 'by setting' : 'Auto: this device has 2 cores or fewer') : P.genWorker === false ? 'world generation on a worker is off' : typeof Workers === 'undefined' || !Workers.ok() ? 'no workers' : !(P.erosion > 0) ? 'this world has no fine erosion' : '';
+      const why = !S.loadThreads(P) ? (P.jobFirstWorld === GE_BG_FIRST[1] ? 'by setting' : 'Auto: this device has 2 cores or fewer') : P.genWorker === false ? 'world generation on a worker is off' : !S.R.workers || !S.R.workers.ok() ? 'no workers' : !(P.erosion > 0) ? 'this world has no fine erosion' : '';
       if (why) {
         S.first = { how: 'main thread (' + why + ')' };
         const t = performance.now(), o = build.apply(this, arguments);
@@ -867,17 +868,17 @@ class BgJobSystem extends PESystem {
         S.first.stage = 'done';
         S.first.done = true;
       }
-    };
+    });
     /* the eroded world lands between two frames. The water settles by frame count (its calm check comes every 12th frame), so the frames already gone in the
        current twelve are made up with the simulation steps they would have run: at every check the water has then had exactly the steps it had with the world
        built in the first frame, and the rivers and lakes come out the same (bgcheck does not cover this: compare GameEngine.WD) */
-    const gen = G.generate;
-    G.generate = function (P) {
+    const gen = this.R.core.hook('generate');
+    this.R.core.hook('generate', function (P) {
       const f = S.first;
       if (!(f && f.stage === 'wait' && this.genJob === null))
         return gen.apply(this, arguments);
       f.stage = 'done';
-      const t = performance.now(), o = gen.apply(this, arguments), r = (this.frameN | 0) % 12, W = typeof WaterSys !== 'undefined' ? WaterSys : null;
+      const t = performance.now(), o = gen.apply(this, arguments), r = (this.frameN | 0) % 12, W = S.R.water ? S.R.water : null;
       if (r && W && typeof GE_WMODE !== 'undefined' && GE_WMODE.indexOf(P.waterMode) === 0 && !(W.bakeAtStep > 0) && this.H) {
         const n = Math.round(P.simSteps);
         for (let i = 0; i < r * n; i++)
@@ -888,7 +889,7 @@ class BgJobSystem extends PESystem {
       f.landedAtFrame = this.frameN | 0;
       f.landedAfterMs = Math.round(performance.now() - f.t1);
       return o;
-    };
+    });
   }
   /* ---------- bgcheck: the worker's arrays against the main thread's own code ---------- */
   async check(what) {
@@ -906,7 +907,7 @@ class BgJobSystem extends PESystem {
         out[k] = { same: false, error: String(e && e.message || e) };
       }
     }, N = GE_N, R = this.R;
-    if (typeof Workers === 'undefined' || !Workers.ok())
+    if (!this.R.workers || !this.R.workers.ok())
       return this.checks = { error: 'no workers' };
     await t('tex', async () => {
       this.def('bgTex');
@@ -917,7 +918,7 @@ class BgJobSystem extends PESystem {
           const M = PTG.gen(m.id, res, 7 + id), Rr = PTG.post(M.h, res, m.look.depth || .05);
           return { alb: M.alb, h: M.h, r: M.r, occ: Rr.occ, nrm: Rr.nrm };
         });
-        const p = Workers.run('bgTex', { id: m.id, res, seed: 7 + id, depth: m.look.depth || .05 }, { pri: 0 }), w = await p, eq = this.same(a, w);
+        const p = this.R.workers.run('bgTex', { id: m.id, res, seed: 7 + id, depth: m.look.depth || .05 }, { pri: 0 }), w = await p, eq = this.same(a, w);
         if (!eq)
           all = false;
         mm += t1;
@@ -928,25 +929,25 @@ class BgJobSystem extends PESystem {
     });
     await t('plants', async () => {
       this.def('bgDP');
-      const gl2 = G.veg.gl || [1, 1], each = [];
+      const gl2 = this.R.vegetation.veg.gl || [1, 1], each = [];
       let all = true, mm = 0, wm = 0;
       for (const [kind, name] of [['grass', P.grassType], ['flower', P.flowerType], ['aq', P.seaPlant]]) {
-        const d = { kind, name, seed: 137, V: 3, v: 1, lod: 2, gl: gl2 }, [a, t1] = ms(() => GE_BG_DP_MAIN(d)), p = Workers.run('bgDP', d, { pri: 0 }), w = await p, eq = this.same(a, w);
+        const d = { kind, name, seed: 137, V: 3, v: 1, lod: 2, gl: gl2 }, [a, t1] = ms(() => GE_BG_DP_MAIN(d)), p = this.R.workers.run('bgDP', d, { pri: 0 }), w = await p, eq = this.same(a, w);
         if (!eq)
           all = false;
         mm += t1;
         wm += p.info.ms;
-        each.push({ kind, same: eq, numbers: HeavyJobSystem.prototype.size(a) });
+        each.push({ kind, same: eq, numbers: this.R.heavyJobs.size(a) });
       }
       return { same: all, plants: each, mainMs: +mm.toFixed(1), workerMs: +wm.toFixed(1) };
     });
     await t('bark', async () => {
       this.def('bgDP');
-      const [a, t1] = ms(() => DP.texgen.barkArrays('oak', 28, DP.texgen.BARK_QUICK)), p = Workers.run('bgDP', { op: 'bark', style: 'oak', hue: 28 }, { pri: 0 }), w = await p;
-      return { same: this.same(a, w), numbers: HeavyJobSystem.prototype.size(a), mainMs: t1, workerMs: +p.info.ms.toFixed(1) };
+      const [a, t1] = ms(() => DP.texgen.barkArrays('oak', 28, DP.texgen.BARK_QUICK)), p = this.R.workers.run('bgDP', { op: 'bark', style: 'oak', hue: 28 }, { pri: 0 }), w = await p;
+      return { same: this.same(a, w), numbers: this.R.heavyJobs.size(a), mainMs: t1, workerMs: +p.info.ms.toFixed(1) };
     });
     await t('relief', async () => {
-      const r = this.lastRel, WC = typeof WorldCache !== 'undefined' ? WorldCache : null;
+      const r = this.lastRel, WC = this.R.worldCache ? this.R.worldCache : null;
       if (!r)
         return { same: false, error: 'no erosion relief in this world' };
       if (!WC)
@@ -954,9 +955,9 @@ class BgJobSystem extends PESystem {
       if (this.relJob)
         return { same: false, error: 'a relief bake is running: try again when it is done' };
       this.def('bgRelief');
-      const p = Workers.run('bgRelief', { N, n: r.n, span: P.span, hi: r.hi, low: r.low, wear: r.wear, dep: r.dep, HW: G.HW, RD: G.RD, bw: !!G.baseWater, bh: P.beachH }, { pri: 0 }), w = await p, keep = { k: WC.bakeKey, g: WC.bakeGet, p: WC.bakePut, h: WC.bakeHit }, info = G.relInfo, DM = typeof DetailMesh !== 'undefined' ? DetailMesh : null, cap = DM && DM.capture;
+      const p = this.R.workers.run('bgRelief', { N, n: r.n, span: P.span, hi: r.hi, low: r.low, wear: r.wear, dep: r.dep, HW: this.R.terrain.heights, RD: this.R.terrain.RD, bw: !!this.R.water.seaBase, bh: P.beachH }, { pri: 0 }), w = await p, keep = { k: WC.bakeKey, g: WC.bakeGet, p: WC.bakePut, h: WC.bakeHit }, info = this.R.terrain.relInfo, DM = this.R.detailmesh ? this.R.detailmesh : null, cap = DM && DM.capture;
       let m = null, mainMs;
-      G.rel = { ...r };
+      this.R.terrain.rel = { ...r };
       WC.bakeKey = () => ({ chk: 1 });
       WC.bakeGet = () => null;
       WC.bakeHit = () => { };
@@ -975,38 +976,38 @@ class BgJobSystem extends PESystem {
         WC.bakeHit = keep.h;
         if (DM)
           delete DM.capture;
-        G.rel = null;
-        G.relInfo = info;
+        this.R.terrain.rel = null;
+        this.R.terrain.relInfo = info;
       }
       return { same: !!m && this.same(m.G, w.G) && this.same(m.M, w.M) && this.same(m.relLow, w.relLow), numbers: w.G.length + w.M.length + N * N * 3, mainMs, workerMs: +p.info.ms.toFixed(1) };
     });
     await t('detail', async () => {
-      const r = this.lastRel, DM = typeof DetailMesh !== 'undefined' ? DetailMesh : null;
+      const r = this.lastRel, DM = this.R.detailmesh ? this.R.detailmesh : null;
       if (!r || !DM)
         return { same: false, error: 'no erosion relief (or no detail mesh system)' };
       this.def('bgDetail');
-      const p = Workers.run('bgDetail', { n: r.n, N, hi: r.hi, low: r.low, RD: G.RD, HW: R.terrain.heights, bw: !!R.water.seaBase, bh: P.beachH ?? 2 }, { pri: 0 }), w = await p, st = { ...DM.stat }, mainMs = ms(() => this.detailMain.call(DM, r, P))[1];
+      const p = this.R.workers.run('bgDetail', { n: r.n, N, hi: r.hi, low: r.low, RD: this.R.terrain.RD, HW: R.terrain.heights, bw: !!R.water.seaBase, bh: P.beachH ?? 2 }, { pri: 0 }), w = await p, st = { ...DM.stat }, mainMs = ms(() => this.detailMain.call(DM, r, P))[1];
       DM.stat = st;
       return { same: this.same(DM.D, w.D), numbers: w.D.length, range: [+w.lo.toFixed(2), +w.hm.toFixed(2)], mainMs, workerMs: +p.info.ms.toFixed(1) };
     });
     await t('cliff', async () => {
-      const WR = typeof WorldRules !== 'undefined' ? WorldRules : null;
+      const WR = this.R.worldRules ? this.R.worldRules : null;
       if (!WR)
         return { same: false, error: 'no terrain rules system' };
       this.def('bgCliff');
-      const p = Workers.run('bgCliff', { N, HW: R.terrain.heights, S: R.terrain.size, thr: P.cliffSlope ?? 1.2 }, { pri: 0 }), w = await p, st = WR.stat.cliff, nb = WR.nBuild, mainMs = ms(() => this.cliffMain.call(WR, P))[1], C = WR.cliff, eq = ['cliff', 'over', 'foot', 'ridge', 'slope'].every(k => this.same(C[k], w[k])) && WR.stat.cliff.cells === w.nc && WR.stat.cliff.feet === w.nf;
+      const p = this.R.workers.run('bgCliff', { N, HW: R.terrain.heights, S: R.terrain.size, thr: P.cliffSlope ?? 1.2 }, { pri: 0 }), w = await p, st = WR.stat.cliff, nb = WR.nBuild, mainMs = ms(() => this.cliffMain.call(WR, P))[1], C = WR.cliff, eq = ['cliff', 'over', 'foot', 'ridge', 'slope'].every(k => this.same(C[k], w[k])) && WR.stat.cliff.cells === w.nc && WR.stat.cliff.feet === w.nf;
       WR.stat.cliff = st;
       WR.nBuild = nb;
       return { same: eq, numbers: N * N * 5, cliffCells: w.nc, mainMs, workerMs: +p.info.ms.toFixed(1) };
     });
     await t('rocks', async () => {
-      const Rk = typeof Rocks !== 'undefined' ? Rocks : null;
+      const Rk = this.R.rocks ? this.R.rocks : null;
       if (!Rk || !Rk.list || !Rk.variants)
         return { same: false, error: 'no rocks yet' };
-      if (typeof Holes !== 'undefined' && Holes.shapes && Holes.shapes.length)
+      if (this.R.holes && this.R.holes.shapes && this.R.holes.shapes.length)
         return { same: false, error: 'holes in the ground: the merge runs on the main thread' };
       this.def('bgRockMerge');
-      const sp = ObjFlags.split(Rk.list), groups = [sp.stat, sp.statNoShadow].filter(g => g.length), d = this.rockData(Rk, groups, P), p = Workers.run('bgRockMerge', d, { pri: 0 }), w = await p;
+      const sp = ObjFlags.split(Rk.list), groups = [sp.stat, sp.statNoShadow].filter(g => g.length), d = this.rockData(Rk, groups, P), p = this.R.workers.run('bgRockMerge', d, { pri: 0 }), w = await p;
       let all = true, mm = 0, tris = 0;
       groups.forEach((g, i) => {
         const cnt = { in: 0, out: 0 }, [m, t1] = ms(() => this.mergeMain.call(Rk, g, P, cnt));
@@ -1022,11 +1023,11 @@ class BgJobSystem extends PESystem {
       return { same: all, rocks: groups.reduce((a, g) => a + g.length, 0), triangles: tris, mainMs: +mm.toFixed(1), workerMs: +p.info.ms.toFixed(1) };
     });
     await t('nav', async () => {
-      const Nv = typeof Nav !== 'undefined' ? Nav : null;
+      const Nv = this.R.nav ? this.R.nav : null;
       if (!Nv || !Nv.g)
         return { same: false, error: 'no nav grid yet' };
       this.def('bgNavBox');
-      const S0 = R.terrain.size, box = [-S0 * .2, -S0 * .15, S0 * .1, S0 * .2], d = this.navData(Nv, P, box), p = Workers.run('bgNavBox', d, { pri: 0 }), w = await p;
+      const S0 = R.terrain.size, box = [-S0 * .2, -S0 * .15, S0 * .1, S0 * .2], d = this.navData(Nv, P, box), p = this.R.workers.run('bgNavBox', d, { pri: 0 }), w = await p;
       const keep = Nv.g, dc = Nv.dynClear, om = Nv.stat.obstacleMs, g2 = Nv.alloc(keep.n);
       let mainMs;
       Nv.g = g2;
@@ -1055,7 +1056,7 @@ class BgJobSystem extends PESystem {
       return { same: eq, cells, mainMs, workerMs: +p.info.ms.toFixed(1) };
     });
     await t('probes', async () => {
-      const S = typeof Probes !== 'undefined' ? Probes : null;
+      const S = this.R.probes ? this.R.probes : null;
       if (!S || !S.hit || !S.X0)
         return { same: false, error: 'no light probes yet' };
       if (S.gjob || S.ljob)
@@ -1085,18 +1086,18 @@ class BgJobSystem extends PESystem {
       return res;
     });
     await t('lightmap', async () => {
-      const LM = typeof LightMap !== 'undefined' ? LightMap : null;
+      const LM = this.R.lightMap ? this.R.lightMap : null;
       if (!LM || !LM.on)
         return { same: false, error: 'the light map is off' };
-      const L = LM.sources(), e = G.eye || [0, 0, 0], size = P.lightMapSize ?? 384;
+      const L = LM.sources(), e = this.R.frame.eye || [0, 0, 0], size = P.lightMapSize ?? 384;
       this.def('bgLightMap');
       const st = { ...LM.stat, by: { ...(LM.stat.by || {}) } }, mainMs = ms(() => this.lightMapMain.call(LM, P, L, e, size, 'check'))[1];
       LM.stat = st;
-      const p = Workers.run('bgLightMap', this.lightMapData(LM, L, P), { pri: 0 }), w = await p;
+      const p = this.R.workers.run('bgLightMap', this.lightMapData(LM, L, P), { pri: 0 }), w = await p;
       return { same: this.same(LM.out, w.O), lamps: w.nL, texels: w.tex, mainMs, workerMs: +p.info.ms.toFixed(1) };
     });
     await t('assets', async () => {
-      const A = typeof Assets !== 'undefined' ? Assets : null, I = A && [...A.info.values()].find(i => i.kind === 'packed model' && i.state === 'ready' && typeof i.src === 'string');
+      const A = this.R.assets ? this.R.assets : null, I = A && [...A.info.values()].find(i => i.kind === 'packed model' && i.state === 'ready' && typeof i.src === 'string');
       if (!I)
         return { same: false, error: 'no packed model was loaded in this session' };
       this.def('bgAsset');
@@ -1105,7 +1106,7 @@ class BgJobSystem extends PESystem {
         for (let i = 0; i < q.length; i++)
           u[i] = q.charCodeAt(i);
         return u.length;
-      })[1], p = Workers.run('bgAsset', { op: 'packed', url: new URL(I.src, location.href).href }, { pri: 0 }), w = await p;
+      })[1], p = this.R.workers.run('bgAsset', { op: 'packed', url: new URL(I.src, location.href).href }, { pri: 0 }), w = await p;
       return { same: this.same(new Uint8Array(a), new Uint8Array(w.buf)), bytes: a.byteLength, src: I.src, mainWallMs: +wallMain.toFixed(1), mainDecodeMs: dec, workerMs: +p.info.ms.toFixed(1) };
     });
     out.allSame = Object.values(out).every(o => o && o.same);
@@ -1125,22 +1126,22 @@ class BgJobSystem extends PESystem {
     return { N: GE_N, S: this.R.terrain.size, HW: this.R.terrain.heights, buf: P.rockBuffer ?? .05, cut: P.rockCut !== false, shapes, groups: groups.map(recs => recs.map(r => ({ g: gi(r.kind, r.v), x: r.x, ty: r.ty, z: r.z, yaw: r.yaw, size: r.size, col: r.col, ki: r.ki, glow: r.glow || 0 }))) };
   }
   navData(Nv, P, b) {
-    const g = Nv.g, G = Nv.G, n = g.n, cs = g.cs, S = this.R.terrain.size, Hh = S / 2, i0 = Math.max(0, Math.floor((b[0] + Hh) / cs) - 1), i1 = Math.min(n - 1, Math.ceil((b[2] + Hh) / cs) + 1), j0 = Math.max(0, Math.floor((b[1] + Hh) / cs) - 1), j1 = Math.min(n - 1, Math.ceil((b[3] + Hh) / cs) + 1);
-    return { n, N: GE_N, S, HW: this.R.terrain.heights, ID: G.ID, WD: G.WD, OC: G.OC, RM: G.RM, sea: !!this.R.water.seaBase, maxSlope: P.navMaxSlope ?? 38, slopeCost: P.navSlopeCost ?? 3, road: P.navRoad ?? .6, swim: P.navWater === 'Swim (costly)', i0, i1, j0, j1 };
+    const g = Nv.g, n = g.n, cs = g.cs, S = this.R.terrain.size, Hh = S / 2, i0 = Math.max(0, Math.floor((b[0] + Hh) / cs) - 1), i1 = Math.min(n - 1, Math.ceil((b[2] + Hh) / cs) + 1), j0 = Math.max(0, Math.floor((b[1] + Hh) / cs) - 1), j1 = Math.min(n - 1, Math.ceil((b[3] + Hh) / cs) + 1);
+    return { n, N: GE_N, S, HW: this.R.terrain.heights, ID: Nv.R.terrain.ID, WD: Nv.R.water.WD, OC: Nv.R.terrain.OC, RM: Nv.R.roads.RM, sea: !!this.R.water.seaBase, maxSlope: P.navMaxSlope ?? 38, slopeCost: P.navSlopeCost ?? 3, road: P.navRoad ?? .6, swim: P.navWater === 'Swim (costly)', i0, i1, j0, j1 };
   }
   /* the probes' shape (hit codes, sky view, base heights) and the land stay in every thread; sent again only when they changed */
   probeLightSend(S, J, pri) {
     this.def('bgProbeLight');
-    const H = S.R.terrain.heights, h = WorldCache.hash(H) + S.NX + '|' + S.D; /* the shape arrays change only when a shape bake ends (plDirty, set below) or they are made anew */
+    const H = S.R.terrain.heights, h = this.R.worldCache.hash(H) + S.NX + '|' + S.D; /* the shape arrays change only when a shape bake ends (plDirty, set below) or they are made anew */
     if (h !== this.plHash || this.plDirty || S.hit !== this.plHit) {
       this.plHash = h;
       this.plDirty = false;
       this.plHit = S.hit;
       this.plv++;
-      Workers.share('probeLit', { ver: this.plv, H: H.slice(), N: GE_N, S: S.S, M: GE_LP_M, D: S.D, NX: S.NX, NP: S.NP, dirs: S.dirs.slice(), hit: S.hit.slice(), vis: S.vis.slice(), base: S.base.slice(), outN: S.out.length });
+      this.R.workers.share('probeLit', { ver: this.plv, H: H.slice(), N: GE_N, S: S.S, M: GE_LP_M, D: S.D, NX: S.NX, NP: S.NP, dirs: S.dirs.slice(), hit: S.hit.slice(), vis: S.vis.slice(), base: S.base.slice(), outN: S.out.length });
     }
     const X = J.X;
-    return Workers.run('bgProbeLight', { ver: this.plv, hmax: J.hmax, cN: S.cN, alb: S.alb, X: { L: X.L, sunUp: X.sunUp, sunC: X.sunC, ambS: X.ambS, ambG: X.ambG, skyT: X.skyT, skyH: X.skyH, gb: X.gb } }, { pri, tag: pri === 0 ? 'bg.probe.check' : 'bg.probe' });
+    return this.R.workers.run('bgProbeLight', { ver: this.plv, hmax: J.hmax, cN: S.cN, alb: S.alb, X: { L: X.L, sunUp: X.sunUp, sunC: X.sunC, ambS: X.ambS, ambG: X.ambG, skyT: X.skyT, skyH: X.skyH, gb: X.gb } }, { pri, tag: pri === 0 ? 'bg.probe.check' : 'bg.probe' });
   }
   lightMapData(LM, L, P) {
     return { H: LM.H, W: { ...LM.win }, HW: this.R.terrain.heights, N: GE_N, S: this.R.terrain.size, sh: P.lightMapShadow !== false, L: L.map(l => ({ r: l.r, p: [l.p[0], l.p[1], l.p[2]], type: l.type, d: l.d ? [l.d[0], l.d[1], l.d[2]] : null, cone: l.cone, c: [l.c[0], l.c[1], l.c[2]] })) };
@@ -1192,7 +1193,7 @@ if (typeof VegetationSystem !== 'undefined' && typeof DP_MAKE !== 'undefined') {
     }
     finally {
       M[key] = real;
-      BgJobs.count('plants', pre ? 'worker' : BgJobs.on('jobPlants') ? 'fallback' : 'main', ms, pre ? pre.wms : 0);
+      Predator.R.bgJobs.count('plants', pre ? 'worker' : Predator.R.bgJobs.on('jobPlants') ? 'fallback' : 'main', ms, pre ? pre.wms : 0);
     }
   };
   VS.vegPlan = function (P) {
@@ -1205,9 +1206,9 @@ if (typeof VegetationSystem !== 'undefined' && typeof DP_MAKE !== 'undefined') {
       A = this.bgDry;
       this.bgDry = null;
     }
-    const Q = this.G.veg.queue, S = this, B = BgJobs;
-    if (typeof Workers !== 'undefined') {
-      Workers.cancelTag('bg.plants');
+    const Q = Predator.R.vegetation.veg.queue, S = this, B = Predator.R.bgJobs;
+    if (Predator.R.workers) {
+      Predator.R.workers.cancelTag('bg.plants');
     }
     const onP = B.on('jobPlants', P), onB = B.on('jobBark', P);
     if (!Q || !Q.length || (!onP && !onB))
@@ -1224,7 +1225,7 @@ if (typeof VegetationSystem !== 'undefined' && typeof DP_MAKE !== 'undefined') {
       if (A.length !== Q.length)
         return;
     } /* the trees' own dry run did not happen (trees on the main thread): ours */
-    const TP = DP.tree.TREE_PRESETS, gl2 = this.G.veg.gl || [1, 1];
+    const TP = DP.tree.TREE_PRESETS, gl2 = Predator.R.vegetation.veg.gl || [1, 1];
     B.def('bgDP');
     Q.forEach((job, i) => {
       const a = A[i];
@@ -1239,7 +1240,7 @@ if (typeof VegetationSystem !== 'undefined' && typeof DP_MAKE !== 'undefined') {
           if (B.busy(P))
             return;
           rec = B.bark[k] = { done: false, t: performance.now() };
-          const jb = Workers.run('bgDP', { op: 'bark', style, hue }, { pri: 1.95, tag: 'bg.bark' });
+          const jb = Predator.R.workers.run('bgDP', { op: 'bark', style, hue }, { pri: 1.95, tag: 'bg.bark' });
           jb.then(v => {
             const t1 = performance.now();
             if (!C[k])
@@ -1257,7 +1258,7 @@ if (typeof VegetationSystem !== 'undefined' && typeof DP_MAKE !== 'undefined') {
           return;
         const gate = () => {
           if (!rec.done && performance.now() - rec.t < 60000) {
-            S.G.veg.queue.push(gate);
+            S.R.vegetation.veg.queue.push(gate);
             return;
           }
           job();
@@ -1269,7 +1270,7 @@ if (typeof VegetationSystem !== 'undefined' && typeof DP_MAKE !== 'undefined') {
         return;
       if (B.busy(P))
         return;
-      const rec = { v: null, fail: false, done: false, wms: 0, t: performance.now() }, jb = Workers.run('bgDP', { kind: a.kind, name: a.name, seed: a.seed, V: a.V, v: a.v, lod: a.lod, gl: gl2 }, { pri: 2.2 + i * .001, tag: 'bg.plants' });
+      const rec = { v: null, fail: false, done: false, wms: 0, t: performance.now() }, jb = Predator.R.workers.run('bgDP', { kind: a.kind, name: a.name, seed: a.seed, V: a.V, v: a.v, lod: a.lod, gl: gl2 }, { pri: 2.2 + i * .001, tag: 'bg.plants' });
       jb.then(v => {
         rec.v = v;
         rec.wms = jb.info.ms;
@@ -1280,7 +1281,7 @@ if (typeof VegetationSystem !== 'undefined' && typeof DP_MAKE !== 'undefined') {
       });
       const gate = () => {
         if (!rec.done && performance.now() - rec.t < 60000) {
-          S.G.veg.queue.push(gate);
+          S.R.vegetation.veg.queue.push(gate);
           return;
         }
         S.plantPre = rec.fail || !rec.v ? null : rec;
@@ -1301,7 +1302,7 @@ if (typeof VegetationSystem !== 'undefined' && typeof DP_MAKE !== 'undefined') {
     if (this.barkC && this.barkC[k])
       return this.barkC[k];
     const t = performance.now(), r = bs.apply(this, arguments);
-    BgJobs.count('bark', BgJobs.on('jobBark') ? 'fallback' : 'main', performance.now() - t);
+    Predator.R.bgJobs.count('bark', Predator.R.bgJobs.on('jobBark') ? 'fallback' : 'main', performance.now() - t);
     return r;
   };
 }
@@ -1310,9 +1311,9 @@ if (typeof DetailMeshSystem !== 'undefined') {
   const DM = DetailMeshSystem.prototype, cap = DM.capture;
   BgJobSystem.prototype.detailMain = cap;
   DM.capture = function (rel, P) {
-    const B = BgJobs, n = rel.n, hi = rel.hi, low = rel.low;
+    const B = Predator.R.bgJobs, n = rel.n, hi = rel.hi, low = rel.low;
     if (this.capJob) {
-      Workers.cancel(this.capJob.id);
+      Predator.R.workers.cancel(this.capJob.id);
       this.capJob = null;
       B.count('detail', 'cancelled', 0);
     }
@@ -1325,7 +1326,7 @@ if (typeof DetailMeshSystem !== 'undefined') {
     }
     const t0 = performance.now(), S = this;
     B.def('bgDetail');
-    const job = Workers.run('bgDetail', { n, N: GE_N, hi, low, RD: this.G.RD, HW: this.R.terrain.heights, bw: !!this.R.water.seaBase, bh: P.beachH ?? 2 }, { pri: 1.8, tag: 'bg.detail' }), J = this.capJob = { id: job.id }, m0 = performance.now() - t0;
+    const job = Predator.R.workers.run('bgDetail', { n, N: GE_N, hi, low, RD: Predator.R.terrain.RD, HW: this.R.terrain.heights, bw: !!this.R.water.seaBase, bh: P.beachH ?? 2 }, { pri: 1.8, tag: 'bg.detail' }), J = this.capJob = { id: job.id }, m0 = performance.now() - t0;
     job.then(v => {
       if (S.capJob !== J)
         return;
@@ -1354,7 +1355,7 @@ if (typeof DetailMeshSystem !== 'undefined') {
         return;
       const t1 = performance.now();
       try {
-        cap.call(S, rel, BgJobs.P());
+        cap.call(S, rel, Predator.R.bgJobs.P());
       }
       catch (x) { }
       B.count('detail', 'fallback', performance.now() - t1);
@@ -1366,11 +1367,11 @@ if (typeof WorldRulesSystem !== 'undefined') {
   const WR = WorldRulesSystem.prototype, bc = WR.buildCliff;
   BgJobSystem.prototype.cliffMain = bc;
   WR.buildCliff = function (P) {
-    const B = BgJobs, HW = this.R.terrain.heights;
+    const B = Predator.R.bgJobs, HW = this.R.terrain.heights;
     if (!HW)
       return;
     if (this.cliffJob) {
-      Workers.cancel(this.cliffJob.id);
+      Predator.R.workers.cancel(this.cliffJob.id);
       this.cliffJob = null;
       B.count('cliff', 'cancelled', 0);
     }
@@ -1383,7 +1384,7 @@ if (typeof WorldRulesSystem !== 'undefined') {
     const t0 = performance.now(), S = this, N = GE_N, n2 = N * N;
     B.def('bgCliff');
     this.hSig = this.landSig(); /* the land this map is for: the step does not ask again */
-    const job = Workers.run('bgCliff', { N, HW, S: this.R.terrain.size, thr: P.cliffSlope ?? 1.2 }, { pri: 1.7, tag: 'bg.cliff' }), J = this.cliffJob = { id: job.id }, m0 = performance.now() - t0;
+    const job = Predator.R.workers.run('bgCliff', { N, HW, S: this.R.terrain.size, thr: P.cliffSlope ?? 1.2 }, { pri: 1.7, tag: 'bg.cliff' }), J = this.cliffJob = { id: job.id }, m0 = performance.now() - t0;
     job.then(v => {
       if (S.cliffJob !== J)
         return;
@@ -1403,7 +1404,7 @@ if (typeof WorldRulesSystem !== 'undefined') {
       if (e && e.cancelled === 'cancelled')
         return;
       const t1 = performance.now();
-      bc.call(S, BgJobs.P());
+      bc.call(S, Predator.R.bgJobs.P());
       B.count('cliff', 'fallback', performance.now() - t1);
     });
   };
@@ -1413,10 +1414,10 @@ if (typeof RockSystem !== 'undefined') {
   const RS = RockSystem.prototype, build = RS.build, merge = RS.merge;
   BgJobSystem.prototype.mergeMain = merge;
   RS.build = function (P) {
-    const B = BgJobs, S = this, holes = typeof Holes !== 'undefined' && Holes.shapes && Holes.shapes.length > 0, strm = typeof WorldStream !== 'undefined' && WorldStream.on;
+    const B = Predator.R.bgJobs, S = this, holes = Predator.R.holes && Predator.R.holes.shapes && Predator.R.holes.shapes.length > 0, strm = Predator.R.worldStream && Predator.R.worldStream.on;
     const why = !B.on('jobRockMerge', P) ? 'main' : holes ? 'holes in the ground clip the rocks on the main thread' : strm ? 'streamed world' : this.mergeMainOnce ? 'the worker failed on this merge' : B.busy(P) ? 'busy' : '';
     if (this.mergeJob) {
-      Workers.cancel(this.mergeJob.id);
+      Predator.R.workers.cancel(this.mergeJob.id);
       this.mergeJob = null;
       B.count('rockMerge', 'cancelled', 0);
     } /* the meshes on screen are still the ones in this.st */
@@ -1477,7 +1478,7 @@ if (typeof RockSystem !== 'undefined') {
       this.gpuMesh = gm;
     }
     B.def('bgRockMerge');
-    const job = Workers.run('bgRockMerge', B.rockData(this, groups, P), { pri: 1.9, tag: 'bg.rocks' }), J = this.mergeJob = { id: job.id }, m0 = performance.now() - t0;
+    const job = Predator.R.workers.run('bgRockMerge', B.rockData(this, groups, P), { pri: 1.9, tag: 'bg.rocks' }), J = this.mergeJob = { id: job.id }, m0 = performance.now() - t0;
     job.then(res => {
       if (S.mergeJob !== J)
         return;
@@ -1525,7 +1526,7 @@ if (typeof RockSystem !== 'undefined') {
         S.stat.cutPct = cin ? Math.round(100 * (cin - cout) / cin) : 0;
         S.stat.mergeWhere = 'worker';
       }
-      S.G.shDirty = true;
+      S.R.water.shDirty = true;
       B.count('rockMerge', 'worker', m0 + performance.now() - t1, job.info.ms);
     }, e => {
       if (S.mergeJob !== J)
@@ -1543,7 +1544,7 @@ if (typeof NavSystem !== 'undefined') {
   const NP = NavSystem.prototype, update = NP.update, rebuildBox = NP.rebuildBox;
   BgJobSystem.prototype.navBoxMain = rebuildBox;
   NP.update = function (dt, P) {
-    const B = BgJobs, strm = typeof WorldStream !== 'undefined' && WorldStream.on;
+    const B = Predator.R.bgJobs, strm = Predator.R.worldStream && Predator.R.worldStream.on;
     if (this.queue && this.queue.length && this.g && !this.navJob && this.signature(P) === this.sig && B.on('jobNavLocal', P) && !strm) {
       const min = P.jobNavLocalMin ?? 4096, g = this.g, cs = g.cs, rest = [], S = this;
       for (const b of this.queue) {
@@ -1554,7 +1555,7 @@ if (typeof NavSystem !== 'undefined') {
         }
         const t0 = performance.now(), d = B.navData(this, P, b);
         B.def('bgNavBox');
-        const job = Workers.run('bgNavBox', d, { pri: 1.3, tag: 'bg.nav' }), m0 = performance.now() - t0, sig = this.sig;
+        const job = Predator.R.workers.run('bgNavBox', d, { pri: 1.3, tag: 'bg.nav' }), m0 = performance.now() - t0, sig = this.sig;
         job.then(r => {
           if (S.g !== g || S.sig !== sig || S.navJob) {
             S.queue.push(b);
@@ -1572,7 +1573,7 @@ if (typeof NavSystem !== 'undefined') {
             g.hgt.set(r.hgt.subarray(o, o + w), c);
           }
           const tO = performance.now();
-          S.obstacles(BgJobs.P(), d.i0, d.j0, d.i1, d.j1);
+          S.obstacles(Predator.R.bgJobs.P(), d.i0, d.j0, d.i1, d.j1);
           S.stat.obstacleMs = +(performance.now() - tO).toFixed(1);
           S.nLocal++;
           S.stat.localMs = +job.info.ms.toFixed(2);
@@ -1600,17 +1601,17 @@ if (typeof LightProbeSystem !== 'undefined') {
   BgJobSystem.prototype.probeLightMain = lit;
   LP.geometry = function () {
     const r = geo.apply(this, arguments);
-    if (typeof BgJobs !== 'undefined')
-      BgJobs.plDirty = true;
+    if (Predator.R.bgJobs)
+      Predator.R.bgJobs.plDirty = true;
     return r;
   }; /* the shape is being baked or just landed: the threads' copy is stale */
   LP.lighting = function (budget, P) {
-    const J = this.ljob, B = BgJobs, S = this;
+    const J = this.ljob, B = Predator.R.bgJobs, S = this;
     if (!J)
       return lit.apply(this, arguments);
     if (J.w === undefined) {
       J.w = false;
-      if (J.ph === 0 && B.on('jobProbeLight', P) && typeof WorldCache !== 'undefined' && !B.busy(P)) {
+      if (J.ph === 0 && B.on('jobProbeLight', P) && Predator.R.worldCache && !B.busy(P)) {
         const t0 = performance.now();
         lit.call(this, -1, P); /* the land's colour (a GPU read-back) and the highest point: here */
         const tA = performance.now() - t0;
@@ -1665,10 +1666,10 @@ if (typeof LightBaker !== 'undefined') {
   const LM = LightBaker.prototype, bake = LM.bake;
   BgJobSystem.prototype.lightMapMain = bake;
   LM.bake = function (P, L, e, size, why) {
-    const B = BgJobs, S = this, strm = typeof WorldStream !== 'undefined' && WorldStream.on;
-    if (!B.on('jobLightMap', P) || strm || typeof Clusters === 'undefined' || B.busy(P)) {
+    const B = Predator.R.bgJobs, S = this, strm = Predator.R.worldStream && Predator.R.worldStream.on;
+    if (!B.on('jobLightMap', P) || strm || !Predator.R.clusters || B.busy(P)) {
       if (this.lmJob) {
-        Workers.cancel(this.lmJob.id);
+        Predator.R.workers.cancel(this.lmJob.id);
         this.lmJob = null;
       }
       const t = performance.now(), r = bake.apply(this, arguments);
@@ -1695,7 +1696,7 @@ if (typeof LightBaker !== 'undefined') {
     this.win = W;
     const d = B.lightMapData(this, L, P);
     this.win = win;
-    const job = Workers.run('bgLightMap', d, { pri: 1.2, tag: 'bg.lightmap' }), J = this.lmJob = { id: job.id, rq }, m0 = performance.now() - t0;
+    const job = Predator.R.workers.run('bgLightMap', d, { pri: 1.2, tag: 'bg.lightmap' }), J = this.lmJob = { id: job.id, rq }, m0 = performance.now() - t0;
     job.then(v => {
       if (S.lmJob !== J)
         return;
@@ -1705,7 +1706,7 @@ if (typeof LightBaker !== 'undefined') {
       S.H = H;
       S.out = v.O;
       S.n = v.nL;
-      gl.bindTexture(gl.TEXTURE_2D, Clusters.texture());
+      gl.bindTexture(gl.TEXTURE_2D, Predator.R.clusters.texture());
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 256, 256, gl.RGBA, gl.FLOAT, v.O, 0);
       gl.bindTexture(gl.TEXTURE_2D, null); /* the upload: GPU work, here */
       const St = S.stat;
@@ -1739,7 +1740,7 @@ if (typeof AssetSystem !== 'undefined') {
   AS.fetchKind = async function (kind, src, I, opts) {
     let B = null;
     try {
-      B = BgJobs.R ? BgJobs : null;
+      B = Predator.R.bgJobs.R ? Predator.R.bgJobs : null;
     }
     catch (e) { } /* before the engine's systems are made (the effect library loads through here too): as before */
     if (!B || (kind !== 'packed' && kind !== 'inflate') || !B.on('jobAssets') || typeof DecompressionStream === 'undefined' || B.busy()) {
@@ -1750,7 +1751,7 @@ if (typeof AssetSystem !== 'undefined') {
     }
     const t0 = performance.now();
     B.def('bgAsset');
-    const job = Workers.run('bgAsset', kind === 'inflate' ? { op: 'inflate', b64: src, format: opts && opts.format } : { op: 'packed', url: new URL(src, location.href).href }, { pri: 1.1, tag: 'bg.asset' }), m0 = performance.now() - t0;
+    const job = Predator.R.workers.run('bgAsset', kind === 'inflate' ? { op: 'inflate', b64: src, format: opts && opts.format } : { op: 'packed', url: new URL(src, location.href).href }, { pri: 1.1, tag: 'bg.asset' }), m0 = performance.now() - t0;
     try {
       const v = await job;
       I.bytes = v.buf.byteLength;

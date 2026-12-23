@@ -31,17 +31,17 @@ function geOrbFxB(entry, sliders, extra, o) {
 }
 /* the lights of these effects, through the light manager: one owner, handed over again every frame while such an effect shows and taken back when it does not */
 Predator.step('lighting.lights', 'effect object: lights of its effects (fx files)', function (dt, t, P) {
-  if (typeof LightMgr === 'undefined')
+  if (!Predator.R.lights)
     return;
   GE_FXB.P = P;
-  const G = GameEngine, O = G.orb, o = GE_FXB.fx[P.orbFx];
+  const G = GameEngine, O = Predator.R.entities.orb, o = GE_FXB.fx[P.orbFx];
   const L = o && o.light && O && O.c && P.orbLight !== false && P.onEffect !== false ? o.light(P, t, O, G) : null;
   if (L && L.length) {
-    LightMgr.put('effects.fxb', L);
+    Predator.R.lights.put('effects.fxb', L);
     GE_FXB.lit = true;
   }
   else if (GE_FXB.lit) {
-    LightMgr.put('effects.fxb', null);
+    Predator.R.lights.put('effects.fxb', null);
     GE_FXB.lit = false;
   }
 }, 95);

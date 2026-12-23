@@ -13,7 +13,8 @@
    ===================================================================== */
 class FrameTimer extends PESystem {
   static key = 'frametime';
-  static needs = [];
+  static needs = ['lighting'];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('renderer.frametime', { label: 'Frame timer: CPU, GPU, refresh — what limits the frame rate', file: 'renderer/pe_frametime.js', groups: ['Lens (engine)'] });
     this.t0 = 0;
@@ -28,22 +29,22 @@ class FrameTimer extends PESystem {
   }
   init(R) {
     this.R = R;
-    const F = this, G = R.engine;
+    const F = this;
     Predator.step('renderer.frametime', 'frame timer: start', function () {
       F.start(this);
     }, -1000);
-    Object.assign(GameEngine, { passFrameT0() {
+    Predator.define({ passFrameT0() {
         F.gpuBegin(this);
       }, passFrameT1() {
         F.end(this);
       } });
     Predator.pass({ fn: 'passFrameT0', sys: 'renderer.frametime', label: 'frame timer: GPU start', reads: '', makes: '', at: 1 });
     Predator.pass({ fn: 'passFrameT1', sys: 'renderer.frametime', label: 'frame timer: end', reads: '', makes: '', at: 199 });
-    const h0 = G.hud;
-    G.hud = function () {
+    const h0 = this.R.core.hook('hud');
+    this.R.core.hook('hud', function () {
       const s = h0.call(this);
       return (s ? s + '\n' : '') + F.line();
-    };
+    });
     R.commands.on('frametime', () => this.report(), 'CPU and GPU time per frame and what limits the frame rate');
     GE.frametime = () => this.report();
   }
@@ -58,7 +59,7 @@ class FrameTimer extends PESystem {
     this.t0 = now;
   }
   prof(G) {
-    return !!(G.prof && G.prof.on);
+    return !!(this.R.lighting.prof && this.R.lighting.prof.on);
   } /* the pass profiler times the passes itself; one GPU timer at a time */
   gpuBegin(G) {
     if (this.ext === undefined)

@@ -10,7 +10,7 @@ Predator.part('gui', { fields: ["_uiT"], methods: {
         clearInterval(this._uiT);
         this._uiT = 0;
       }
-      const Y = this.G.ply, fly = on === 'fly';
+      const Y = this.R.player.ply, fly = on === 'fly';
       Y.stick = [0, 0];
       Y.jump = Y.fire = Y.fast = Y.slow = false;
       if (!on)
@@ -96,17 +96,17 @@ Predator.part('gui', { fields: ["_uiT"], methods: {
         });
         if (Y.run)
           run.style.background = 'rgba(255,122,26,.75)';
-        const lb = mk('right:118px;bottom:190px;width:56px;height:56px;', GameEngine.spotLabel(state.game_engine.fx));
+        const lb = mk('right:118px;bottom:190px;width:56px;height:56px;', this.R.lighting.spotLabel(state.game_engine.fx));
         GameEngine.spotBtn = lb;
         lb.addEventListener('pointerdown', e => {
           e.preventDefault();
-          GameEngine.spotNext(state.game_engine.fx);
+          this.R.lighting.spotNext(state.game_engine.fx);
         });
       } /* the spot light: Off, Torch, Beam, Gobo */
       const exit = mk('left:50%;top:58px;transform:translateX(-50%);padding:7px 14px;', 'Orbit camera');
       exit.addEventListener('pointerdown', e => {
         e.preventDefault();
-        this.G.playToggle(state.game_engine.fx);
+        this.R.camera.playToggle(state.game_engine.fx);
       });
       const tip = mk('left:50%;bottom:74px;transform:translateX(-50%);padding:5px 12px;border:none;background:rgba(18,20,26,.35);font-weight:500;font-size:11.5px;white-space:nowrap;pointer-events:none;', fly ? 'Drag or stick to steer · pinch for speed · double-tap: next mode' : 'Drag to look · stick to move · double-tap: next mode');
       setTimeout(() => tip.remove(), 6000);
@@ -116,35 +116,35 @@ Predator.part('gui', { fields: ["_uiT"], methods: {
           Y.on = false;
           Y.fly = false;
           Y.ui = '';
-          this.G.camUp = null;
+          this.R.player.camUp = null;
           this.G.playUI(false);
         }
       }, 600);
       if (!window.__geKeys) {
         window.__geKeys = 1;
-        const ok = e => typeof cur !== 'undefined' && cur === GameEngine && GameEngine.ply && (GameEngine.ply.on || GameEngine.ply.fly) && !/INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '');
+        const ok = e => typeof cur !== 'undefined' && cur === GameEngine && this.R.player.ply && (this.R.player.ply.on || this.R.player.ply.fly) && !/INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '');
         window.addEventListener('keydown', e => {
           if (!ok(e))
             return;
           if (e.code === 'Escape') {
-            GameEngine.playToggle(state.game_engine.fx);
+            this.R.camera.playToggle(state.game_engine.fx);
             return;
           }
           if (e.code === 'KeyL') {
-            GameEngine.spotNext(state.game_engine.fx);
+            this.R.lighting.spotNext(state.game_engine.fx);
             return;
           }
-          GameEngine.ply.keys.add(e.code);
+          this.R.player.ply.keys.add(e.code);
           if (e.code === 'Space' || e.code.startsWith('Arrow'))
             e.preventDefault();
         });
         window.addEventListener('keyup', e => {
-          if (GameEngine.ply)
-            GameEngine.ply.keys.delete(e.code);
+          if (this.R.player.ply)
+            this.R.player.ply.keys.delete(e.code);
         });
         window.addEventListener('blur', () => {
-          if (GameEngine.ply)
-            GameEngine.ply.keys.clear();
+          if (this.R.player.ply)
+            this.R.player.ply.keys.clear();
         });
       }
     }

@@ -401,7 +401,7 @@ class GGReveal extends GRRig {
 /* rig ids for the panel names that follow the 27 in GE_RIG_NAMES (ge_core.js) */
 const GG_IDS = ['tps', 'fps', 'crane', 'whip', 'vertigo', 'bullet', 'tracking', 'reveal'];
 {
-  const G = GameEngine, rb = G.rigsBuild, rr = G.rigsRemount, ru = G.rigsUpdate, ro = G.rigOverlay, ptr = G.pointer, up = G.update;
+  const G = GameEngine, rb = G.rigsBuild, rr = Predator.hook('rigsRemount'), ru = G.rigsUpdate, ro = G.rigOverlay, ptr = Predator.hook('pointer'), up = G.update;
   G.rigsBuild = function () {
     rb.call(this);
     const K = this.car.K, add = [new GGTps(), new GGFps(K), new GGCrane(), new GGWhip(), new GGVertigo(), new GGBullet(), new GGTracking(), new GGReveal()];
@@ -432,11 +432,11 @@ const GG_IDS = ['tps', 'fps', 'crane', 'whip', 'vertigo', 'bullet', 'tracking', 
       });
     }
   };
-  G.rigsRemount = function () {
+  Predator.hook('rigsRemount', function () {
     rr.call(this);
     if (this.rigs && this.rigs.by.fps)
       this.rigs.by.fps.setK(this.car.K);
-  };
+  });
   G.rigsUpdate = function (dt, P) {
     if (!this.carOn) {
       this.timeK = 1;
@@ -500,20 +500,20 @@ const GG_IDS = ['tps', 'fps', 'crane', 'whip', 'vertigo', 'bullet', 'tracking', 
     this.ggAim.on = false;
   };
   /* dragging on a game camera is free look */
-  G.pointer = function (e, P) {
+  Predator.hook('pointer', function (e, P) {
     if (P && P.camMode === GE_CAM[4] && this.rigCur && this.rigCur.kind === 'game') {
       if (!e.first)
         this.rigCur.input(e.dx * 900, -e.dy * 400);
       return;
     }
     return ptr.call(this, e, P);
-  };
+  });
   /* bullet time: the whole scene runs on the slowed clock */
   G.update = function (dt, t, P) {
     return up.call(this, dt * (this.timeK || 1), t, P);
   };
   G.timeK = 1;
-  G.camFx = null;
+  Predator.give('camFx', null);
 }
 Object.assign(GE, {
   /* GE.hit() a hit: shake and a red flash · GE.recoil() a sharp pitch kick · GE.aim(on) aim zoom on the game cameras (no argument: toggle) · GE.trauma() the shared shake now */

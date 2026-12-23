@@ -11,7 +11,7 @@
    Setting "pooling" off: all of these make new objects, as before v185.
    ===================================================================== */
 function geBallPool() {
-  return typeof Pools !== 'undefined' ? Pools.make('ball bodies', () => ({ p: [0, 0, 0], v: [0, 0, 0], w: [0, 0, 0], q: [0, 0, 0, 1], R: new Float32Array(9), _pb: null }), null, 96) : null;
+  return Predator.R.pools ? Predator.R.pools.make('ball bodies', () => ({ p: [0, 0, 0], v: [0, 0, 0], w: [0, 0, 0], q: [0, 0, 0, 1], R: new Float32Array(9), _pb: null }), null, 96) : null;
 }
 function geBallBody(px, py, pz, vx, vy, vz, wx, wy, wz) {
   const K = geBallPool(), o = K ? K.get() : { p: [0, 0, 0], v: [0, 0, 0], w: [0, 0, 0], q: [0, 0, 0, 1], R: new Float32Array(9), _pb: null };
@@ -50,10 +50,10 @@ function geBallFree(b) {
     K.put(o);
 }
 function geTmpXyz(x, y, z) {
-  return typeof Pools !== 'undefined' ? Pools.xyz(x, y, z) : { x, y, z };
+  return Predator.R.pools ? Predator.R.pools.xyz(x, y, z) : { x, y, z };
 }
 function geTmpV3(x, y, z) {
-  return typeof Pools !== 'undefined' ? Pools.v3(x, y, z) : [x, y, z];
+  return Predator.R.pools ? Predator.R.pools.v3(x, y, z) : [x, y, z];
 }
 const GE_TMP_BODIES = [{ mass: 0, v: null }, { mass: 0, v: null }, { mass: 0, v: null }, { mass: 0, v: null }];
 let geTmpBodyN = 0;

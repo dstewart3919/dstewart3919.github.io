@@ -12,6 +12,7 @@
 class ClusteredLights extends PESystem {
   static key = 'clusters';
   static needs = ['lights'];
+  static uses = ['lightMap', 'commands']; /* asked for when they are there */
   constructor() {
     super('lighting.clusters', { label: 'Clustered lights: many small lights in the forward shaders at a fixed cost', file: 'lighting/pe_clusters.js', groups: ['Light shafts and spot lights'], isOn: P => P.lightPath === GE_LIGHTPATH[3] });
     this.tex = null;
@@ -55,7 +56,7 @@ class ClusteredLights extends PESystem {
   }
   /* the frame's clusters (called while the shared uniforms are made, so it has this frame's camera) */
   build(X) {
-    const P = X.P, LM = typeof LightMap !== 'undefined' && LightMap.has() ? LightMap : null;
+    const P = X.P, LM = this.R.lightMap && this.R.lightMap.has() ? this.R.lightMap : null;
     this.active = this.want(P);
     this.nL = 0;
     if (!this.active)

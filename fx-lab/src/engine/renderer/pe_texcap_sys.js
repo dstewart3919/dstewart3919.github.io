@@ -8,6 +8,7 @@ GameEngine.schema.Resources = Object.assign(GameEngine.schema.Resources || {}, {
 class TexCapSystem extends PESystem {
   static key = 'texcap';
   static needs = [];
+  static uses = ['commands', 'tiers']; /* asked for when they are there */
   constructor() {
     super('renderer.texcap', { label: 'Texture size cap: targets over the device\'s (or the tier\'s) largest texture are clamped', file: 'renderer/pe_texcap.js', groups: ['Resources'] });
     this.sel = null;

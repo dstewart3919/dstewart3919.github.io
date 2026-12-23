@@ -79,7 +79,7 @@ Predator.part('roads', { fields: ["RM", "bridges", "road", "roadSeated"], method
       let y = out.map(p => this.R.terrain.heightAt(p[0], p[1]));
       const lo = minY != null ? minY : (this.R.water.seaBase ? 1.3 : -1e9), win = Math.max(2, Math.round(28 / ds));
       /* where the line crosses a river the deck runs level from bank to bank, so the water passes under it and never over it */
-      const N = GE_N, S = this.R.terrain.size, RD = this.G.RD, inR = out.map(p => {
+      const N = GE_N, S = this.R.terrain.size, RD = this.R.terrain.RD, inR = out.map(p => {
         if (!RD)
           return false;
         const i = clamp(Math.floor((p[0] / S + .5) * N), 0, N - 1), j = clamp(Math.floor((p[1] / S + .5) * N), 0, N - 1);
@@ -132,7 +132,7 @@ Predator.part('roads', { fields: ["RM", "bridges", "road", "roadSeated"], method
         r.pts[k * 3 + 1] = out[k][1];
         r.pts[k * 3 + 2] = y[k];
       }
-      this.G.roads.push(r);
+      this.R.terrain.roads.push(r);
       this.G.roadGrade(P, r);
       this.G.roadSeat(P);
       this.G.roadVerge(P, r);
@@ -166,7 +166,7 @@ Predator.part('roads', { fields: ["RM", "bridges", "road", "roadSeated"], method
     },
     /* the bed is flat across the road and well past its edges, eases back into the land over several road-widths, and that whole strip is then smoothed so no bump or gully runs up to the road */
     roadGrade(P, r) {
-      const base = this.R.water.seaBase ? -P.oceanDepth : 0, H = this.G.H, HW = this.R.terrain.heights, RD = this.G.RD, N = GE_N, wide = Math.max(1, (this.R.terrain.size / N) / (r.w / 2)), cells = [], wts = [];
+      const base = this.R.water.seaBase ? -P.oceanDepth : 0, H = this.R.terrain.H, HW = this.R.terrain.heights, RD = this.R.terrain.RD, N = GE_N, wide = Math.max(1, (this.R.terrain.size / N) / (r.w / 2)), cells = [], wts = [];
       const RM = this.RM || (this.RM = new Uint8Array(N * N)), pt = r.pts, S = this.R.terrain.size;
       /* The ground is brought up (or cut down) to the road itself: each cell takes the road's height at the nearest point ON the line, measured along the segment it falls beside,
          so the land under the ribbon is the same sloping plane as the ribbon and not a flight of steps. Cells that carry the road are marked (RM) so later passes leave them alone. */
@@ -213,9 +213,9 @@ Predator.part('roads', { fields: ["RM", "bridges", "road", "roadSeated"], method
        the lower one, so the lower road is never buried and the upper one overhangs. Run for all roads each time one is added: it only ever lowers, so the order does not matter.
        Without this the ground took the height of whichever stretch was nearest, and stood up to 1 m above the road's edge on tight bends (the car then sank into the road). */
     roadSeat(P) {
-      const base = this.R.water.seaBase ? -P.oceanDepth : 0, H = this.G.H, HW = this.R.terrain.heights, N = GE_N, S = this.R.terrain.size, cell = S / N, RM = this.RM || (this.RM = new Uint8Array(N * N));
+      const base = this.R.water.seaBase ? -P.oceanDepth : 0, H = this.R.terrain.H, HW = this.R.terrain.heights, N = GE_N, S = this.R.terrain.size, cell = S / N, RM = this.RM || (this.RM = new Uint8Array(N * N));
       let n = 0, deep = 0;
-      for (const r of this.G.roads) {
+      for (const r of this.R.terrain.roads) {
         const pt = r.pts, reach = r.w / 2 + cell * 1.5;
         for (let a = 0; a < r.n - 1; a++) {
           const ax = pt[a * 3], az = pt[a * 3 + 1], ay = pt[a * 3 + 2], ex = pt[a * 3 + 3] - ax, ez = pt[a * 3 + 4] - az, ey = pt[a * 3 + 5] - ay, L2 = ex * ex + ez * ez;
@@ -251,7 +251,7 @@ Predator.part('roads', { fields: ["RM", "bridges", "road", "roadSeated"], method
        flowers; sand, rock, snow, ice and lava keep their own ground there, so on a beach the bed's stones thin out into the sand. Past the shoulder, flowers are sown and the
        trees thinned, as before. The ground shader blends each band into the next with the materials' own height maps (parallax textures), so stones sit proud of the dirt. */
     roadVerge(P, r) {
-      const PL = this.G.PL, PL2 = this.G.PL2, ID = this.G.ID, BIO = this.G.BIO, HW = this.R.terrain.heights, wide = Math.max(1, (this.R.terrain.size / GE_N) / (r.w / 2)), fw = 9 / (r.w / 2), wet = this.R.water.seaBase ? .4 : -1e9, KEEP = GE_ROAD_KEEP;
+      const PL = this.R.terrain.PL, PL2 = this.R.terrain.PL2, ID = this.R.terrain.ID, BIO = this.R.terrain.BIO, HW = this.R.terrain.heights, wide = Math.max(1, (this.R.terrain.size / GE_N) / (r.w / 2)), fw = 9 / (r.w / 2), wet = this.R.water.seaBase ? .4 : -1e9, KEEP = GE_ROAD_KEEP;
       this.G.roadNear(r, 1.4 * wide + fw, (c, dn, k) => {
         if (HW[c] < wet)
           return;
@@ -290,9 +290,9 @@ Predator.part('roads', { fields: ["RM", "bridges", "road", "roadSeated"], method
       const V = [], I = [];
       let base = 0;
       /* where two roads meet or cross, the lesser one (dirt under gravel under boardwalk under asphalt) dissolves into the other, and the better road is drawn on top */
-      const PR = [3, 0, 2, 1], order = this.G.roads.slice().sort((a, b) => PR[a.type] - PR[b.type]);
+      const PR = [3, 0, 2, 1], order = this.R.terrain.roads.slice().sort((a, b) => PR[a.type] - PR[b.type]);
       for (const r of order) {
-        const p = r.pts, n = r.n, hw = r.w / 2, over = this.G.roads.filter(o => o !== r && PR[o.type] > PR[r.type]);
+        const p = r.pts, n = r.n, hw = r.w / 2, over = this.R.terrain.roads.filter(o => o !== r && PR[o.type] > PR[r.type]);
         let sl = 0, LL = 0;
         for (let k = 1; k < n; k++)
           LL += Math.hypot(p[k * 3] - p[k * 3 - 3], p[k * 3 + 1] - p[k * 3 - 2]);
@@ -346,15 +346,15 @@ Predator.part('roads', { fields: ["RM", "bridges", "road", "roadSeated"], method
       this.road = { vao, vb, ib, n: I.length };
     },
     drawRoads(U) {
-      const R = this.road, pr = this.G.p.road;
-      if (!R || !R.n || !this.G.matT2)
+      const R = this.road, pr = this.R.core.programs.road;
+      if (!R || !R.n || !this.R.texcomp.matT2)
         return;
-      geUse(pr, typeof GroundContact === 'undefined' ? U : { ...U, ...GroundContact.u(U, 'roads') });
+      geUse(pr, !this.R.groundContact ? U : { ...U, ...this.R.groundContact.u(U, 'roads') });
       gl.activeTexture(gl.TEXTURE14);
-      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.G.matT);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.R.texcomp.matT);
       gl.uniform1i(pr.u.uMat, 14);
       gl.activeTexture(gl.TEXTURE13);
-      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.G.matT2);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.R.texcomp.matT2);
       gl.uniform1i(pr.u.uMat2, 13);
       gl.activeTexture(gl.TEXTURE0);
       gl.enable(gl.DEPTH_TEST);

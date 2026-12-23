@@ -14,7 +14,8 @@
    ===================================================================== */
 class MaterialManager extends PESystem {
   static key = 'matMgr';
-  static needs = [];
+  static needs = ['player'];
+  static uses = ['rocks', 'emissiveMat', 'commands']; /* asked for when they are there */
   constructor() {
     super('assets.materials', { label: 'Material manager: named materials (colour, surface, textures, emissive)', file: 'assets/pe_material_mgr.js', groups: ['Resources'] });
     this.mats = new Map();
@@ -64,11 +65,11 @@ class MaterialManager extends PESystem {
     return this.get(name);
   }
   touch(name) {
-    if (name.startsWith('rock.') && typeof Rocks !== 'undefined') {
-      Rocks.sig = '';
+    if (name.startsWith('rock.') && this.R.rocks) {
+      this.R.rocks.sig = '';
     }
     if (typeof GameEngine !== 'undefined')
-      GameEngine.obSig = null;
+      this.R.player.obSig = null;
   }
   get(name) {
     const o = this.mats.get(name);
@@ -94,7 +95,7 @@ class MaterialManager extends PESystem {
   }
   emissive(name) {
     const o = this.mats.get(name);
-    return o && o.emissive && typeof EmMat !== 'undefined' ? EmMat.spec(o.emissive) : null;
+    return o && o.emissive && this.R.emissiveMat ? this.R.emissiveMat.spec(o.emissive) : null;
   }
   uniforms(name) {
     const o = this.mats.get(name) || { color: [.5, .5, .5], rough: .6, metal: 0, mirror: 0 };

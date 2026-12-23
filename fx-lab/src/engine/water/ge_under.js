@@ -24,7 +24,7 @@ Predator.part('water', { fields: ["uw"], methods: {
         S.mode = 0;
         return { uUW: [0, 0, 0, 0] };
       }
-      const sea = !!(this.baseWater && lvl === 0), fft = P.seaModel === GE_SEAS[1] && this.G.oc && this.G.oc.SP, k = sea ? 1 : 0, wk = (P.windSpeed ?? 10) / 10, amp = k * (fft ? this.G.oc.SP.Hs * .9 : P.waveH * wk * 1.7);
+      const sea = !!(this.baseWater && lvl === 0), fft = P.seaModel === GE_SEAS[1] && this.R.sea.oc && this.R.sea.oc.SP, k = sea ? 1 : 0, wk = (P.windSpeed ?? 10) / 10, amp = k * (fft ? this.R.sea.oc.SP.Hs * .9 : P.waveH * wk * 1.7);
       const hc = lvl + (k && this.G.seaWave ? this.G.seaWave(eye[0], eye[2]) : 0), under = S.under ? eye[1] < hc + .08 : eye[1] < hc - .6; /* with a little hysteresis, as the example has */
       if (S.under && !under)
         S.wetT = this.R.core.time;
@@ -34,7 +34,7 @@ Predator.part('water', { fields: ["uw"], methods: {
       if (!mode && !wet)
         return { uUW: [0, lvl, k, 0] };
       /* the light under water (the example's computeLight, scaled to this engine's sun) */
-      const L = this.G.sunL || [0, 1, 0], sc = this.G.sunCol || [1, 1, 1], am = this.G.ambS || [.3, .4, .6], sinEl = Math.max(L[1], .02), Lin = [0, 1, 2].map(c => sc[c] * sinEl * .5 + am[c] * 1.2), tint = [.03, .25, .32];
+      const L = this.R.frame.sunL || [0, 1, 0], sc = this.R.frame.sunCol || [1, 1, 1], am = this.R.frame.ambS || [.3, .4, .6], sinEl = Math.max(L[1], .02), Lin = [0, 1, 2].map(c => sc[c] * sinEl * .5 + am[c] * 1.2), tint = [.03, .25, .32];
       const ce = Math.sqrt(Math.max(0, 1 - L[1] * L[1])), st = ce / 1.333, ct = Math.sqrt(1 - st * st), hl = Math.hypot(L[0], L[2]) || 1;
       return { uUW: [mode, lvl, k, wet * .85], uUWc: Lin.map((v, c) => v * tint[c]), uUWs: [.3, .056, .043], uUWr: [L[0] / hl * st, ct, L[2] / hl * st] };
     }
@@ -45,7 +45,7 @@ Predator.uniforms('water', 1.5, function (X) {
 });
 Predator.uniforms('water.ocean', 1.5, function (X) {
   const { P, L, sunC, ambS, geoOn } = X;
-  return (typeof OcSurf !== 'undefined' && geoOn && OcSurf.active(P)) ? OcSurf.light(L, sunC, ambS) : { uOcOn: 0, uAnime: 0 };
+  return (Predator.R.ocean && geoOn && Predator.R.ocean.active(P)) ? Predator.R.ocean.light(L, sunC, ambS) : { uOcOn: 0, uAnime: 0 };
 });
 Predator.uniforms('water', 3, function (X) {
   return { uSw: this.swashU(X.P, X.wk, X.D) };

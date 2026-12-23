@@ -18,6 +18,7 @@ const GLS_CAPS = ['enable', 'disable', 'depthMask', 'depthFunc', 'cullFace', 'fr
 class GLStateCache extends PESystem {
   static key = 'glstate';
   static needs = [];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('renderer.glstate', { label: 'GL state cache: drops calls that change nothing', file: 'renderer/pe_glstate.js', groups: ['Lens (engine)'] });
     this.ctx = null;
@@ -54,7 +55,7 @@ class GLStateCache extends PESystem {
       if (want !== !!S.orig)
         S.on(want);
     }, 9);
-    Object.assign(GameEngine, { passTileHints(X) {
+    Predator.define({ passTileHints(X) {
         S.hints(X);
       } });
     Predator.pass({ fn: 'passTileHints', sys: 'renderer.glstate', label: 'tile hints: depth and the deferred layers are not kept', reads: 'g', makes: '', at: 995 });
@@ -64,6 +65,10 @@ class GLStateCache extends PESystem {
       return S.stats();
     }, 'glcache [on|off]: the GL state cache and how many calls it saves');
     GE.glcache = () => this.stats();
+  }
+  /* dispose and reload: the context gets its own calls back first (the new instance puts the cache on again) */
+  disposeGL() {
+    this.on(false);
   }
   /* the scene's depth (cleared again next frame) and the deferred layers (cleared at pass 85) are not needed after the frame: invalidating them saves a phone GPU writing them to memory */
   hints(X) {

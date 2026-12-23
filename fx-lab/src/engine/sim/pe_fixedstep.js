@@ -78,7 +78,8 @@ const peSimThaw = v => {
 };
 class FixedStepSystem extends PESystem {
   static key = 'simstep';
-  static needs = ['commands'];
+  static needs = ['commands', 'physics', 'player', 'camera', 'terrain'];
+  static uses = ['gamestate', 'boat', 'vehicles']; /* asked for when they are there */
   constructor() {
     super('core.simstep', { label: 'Fixed-step simulation, input frames, record and replay', file: 'sim/pe_fixedstep.js', groups: ['Simulation'] });
     this.acc = 0;
@@ -187,7 +188,7 @@ class FixedStepSystem extends PESystem {
   }
   held(host) {
     const g = this.R.gamestate;
-    return !!(g && g.hold && !host.cap);
+    return !!(g && g.hold && !this.R.core.capture);
   }
   run(core, host, e, dt, t, P, dbg) {
     if (dbg) {
@@ -205,7 +206,7 @@ class FixedStepSystem extends PESystem {
     if (!this.on) {
       this.on = true;
       this.acc = h * .999999;
-      this.simT = host.time || 0;
+      this.simT = this.R.core.time || 0;
     } /* the first fixed frame takes a step whatever its length */
     this.unlerp(host);
     if (dbg)
@@ -241,7 +242,7 @@ class FixedStepSystem extends PESystem {
   ticks(core, host, dt, t, P, h, dbg) {
     const St = this.stats;
     St.frames++;
-    this.frameT = host.time || 0;
+    this.frameT = this.R.core.time || 0;
     if (this.held(host)) {
       if (P.simLerp !== false)
         this.lerp(host, this.alpha);
@@ -260,35 +261,35 @@ class FixedStepSystem extends PESystem {
     if (!n)
       St.zero++;
     if (n) {
-      const fly = host.flyStep, rs = host.rs0, mr = Math.random;
-      host.flyStep = PE_SIM_NOOP;
-      host.rs0 = this.seed;
+      const fly = this.R.core.hook('flyStep'), rs = this.R.physics.rs0, mr = Math.random;
+      this.R.core.hook('flyStep', PE_SIM_NOOP);
+      this.R.physics.rs0 = this.seed;
       Math.random = this.mrnd; /* the fly camera is a camera: it moves once a frame, below */
-      const sea = !!P.simSea, ft = host.time; /* simSea: the sea's clock is the simulation's for the length of the ticks (water/sea_probe.js reads the frame's time) */
+      const sea = !!P.simSea, ft = this.R.core.time; /* simSea: the sea's clock is the simulation's for the length of the ticks (water/sea_probe.js reads the frame's time) */
       this.inTick = true;
       try {
         for (let k = 0; k < n; k++) {
           this.behind = this.acc - (k + 1) * h;
           this.keep(host);
           if (sea)
-            host.time = this.simT;
+            this.R.core.time = this.simT;
           this.one(core, host, t, P, h, dbg);
         }
       }
       finally {
         if (sea)
-          host.time = ft;
+          this.R.core.time = ft;
         this.inTick = false;
-        this.seed = host.rs0;
-        host.rs0 = rs;
+        this.seed = this.R.physics.rs0;
+        this.R.physics.rs0 = rs;
         Math.random = mr;
-        host.flyStep = fly;
+        this.R.core.hook('flyStep', fly);
       }
       this.acc -= n * h;
     }
-    const Y = host.ply;
-    if (Y && Y.fly && host.fly && host.flyStep)
-      host.flyStep(dt, P);
+    const Y = this.R.player.ply;
+    if (Y && Y.fly && this.R.camera.fly && this.R.camera.flyStep)
+      this.R.camera.flyStep(dt, P);
     this.alpha = clamp(this.acc / h, 0, 1);
     if (P.simLerp !== false)
       this.lerp(host, this.alpha);
@@ -367,7 +368,7 @@ class FixedStepSystem extends PESystem {
   }
   /* ---------- input frames ---------- */
   sample(host, P) {
-    const Y = host.ply, fr = { x: 0, z: 0, yaw: 0, pit: 0, fpp: 0, b: 0, m: Math.max(0, GE_CAM.indexOf(P.camMode)) };
+    const Y = this.R.player.ply, fr = { x: 0, z: 0, yaw: 0, pit: 0, fpp: 0, b: 0, m: Math.max(0, GE_CAM.indexOf(P.camMode)) };
     if (Y) {
       const K = Y.keys;
       fr.x = clamp(Y.stick[0] + (K.has('KeyD') || K.has('ArrowRight') ? 1 : 0) - (K.has('KeyA') || K.has('ArrowLeft') ? 1 : 0), -1, 1);
@@ -409,7 +410,7 @@ class FixedStepSystem extends PESystem {
   }
   /* the frame in place of the devices for the length of the tick */
   apply(host, P, fr) {
-    const Y = host.ply, A = this.dev, pl = !!this.play;
+    const Y = this.R.player.ply, A = this.dev, pl = !!this.play;
     A.Y = null;
     A.B = null;
     if (pl && fr.m !== undefined && GE_CAM[fr.m] !== undefined && P.camMode !== GE_CAM[fr.m])
@@ -470,7 +471,7 @@ class FixedStepSystem extends PESystem {
   }
   /* ---------- drawing between the last two states ---------- */
   singles(host) {
-    const Y = host.ply, V = this.R.vehicles, B = this.R.boat, o = this._one || (this._one = []);
+    const Y = this.R.player.ply, V = this.R.vehicles, B = this.R.boat, o = this._one || (this._one = []);
     o.length = 0;
     if (Y && Y.on)
       o.push('ply', Y.pos);
@@ -496,7 +497,7 @@ class FixedStepSystem extends PESystem {
       r._sp[2] = v[2];
       r._spT = n;
     }
-    const A = host.balls;
+    const A = this.R.player.balls;
     if (A)
       for (const b of A) {
         const s = b._sp || (b._sp = [0, 0, 0]);
@@ -539,7 +540,7 @@ class FixedStepSystem extends PESystem {
           car = true;
       }
     }
-    const A = host.balls;
+    const A = this.R.player.balls;
     if (A)
       for (const b of A)
         put(b, b.p);
@@ -575,10 +576,10 @@ class FixedStepSystem extends PESystem {
   /* ---------- state: snapshot, restore, hash ---------- */
   snap(host, P) {
     this.unlerp(host);
-    const Y = host.ply, V = this.R.vehicles, B = this.R.boat, S = { cam: Math.max(0, GE_CAM.indexOf(P.camMode)), hour: P.hour, seed: this.seed, mseed: this.mseed, ptime: host.ptime || 0, simT: this.simT };
+    const Y = this.R.player.ply, V = this.R.vehicles, B = this.R.boat, S = { cam: Math.max(0, GE_CAM.indexOf(P.camMode)), hour: P.hour, seed: this.seed, mseed: this.mseed, ptime: this.R.physics.ptime || 0, simT: this.simT };
     if (Y)
       S.ply = peSimClone({ on: Y.on, fp: Y.fp, pos: Y.pos, vel: Y.vel, yaw: Y.yaw, pitch: Y.pitch, fpPitch: Y.fpPitch, camD: Y.camD, ms: Y.ms, acc: Y.acc, shootT: Y.shootT, shots: Y.shots, swim: Y.swim, depth: Y.depth });
-    S.balls = (host.balls || []).map(peSimClone);
+    S.balls = (this.R.player.balls || []).map(peSimClone);
     if (V && V.sim)
       S.car = peSimClone(V.sim);
     if (B && B.ready)
@@ -596,25 +597,25 @@ class FixedStepSystem extends PESystem {
       P.hour = S.hour;
     this.seed = S.seed >>> 0;
     this.mseed = S.mseed >>> 0;
-    host.ptime = S.ptime;
+    this.R.physics.ptime = S.ptime;
     this.simT = S.simT;
     this.acc = 0;
     this.alpha = 1;
-    const Y = host.playInit();
-    host.playSync(P); /* the on-screen controls settle now, not inside the first tick */
+    const Y = this.R.player.playInit();
+    this.R.player.sync(P); /* the on-screen controls settle now, not inside the first tick */
     if (S.ply) {
       const s = peSimThaw(S.ply);
       Y.spawned = true;
-      Y.genN = host.genN;
+      Y.genN = this.R.terrain.genN;
       for (const k of ['on', 'fp', 'yaw', 'pitch', 'fpPitch', 'camD', 'acc', 'shootT', 'shots', 'swim', 'depth'])
         Y[k] = s[k];
       Y.pos = s.pos.slice();
       Y.vel = s.vel.slice();
       Y.ms = s.ms;
     }
-    for (const b of host.balls || [])
+    for (const b of this.R.player.balls || [])
       geBallFree(b);
-    host.balls = (S.balls || []).map(s0 => {
+    this.R.player.balls = (S.balls || []).map(s0 => {
       const s = peSimThaw(s0), o = geBallBody(s.p[0], s.p[1], s.p[2], s.v[0], s.v[1], s.v[2], s.w[0], s.w[1], s.w[2]);
       for (let i = 0; i < 4; i++)
         o.q[i] = s.q[i];
@@ -639,10 +640,10 @@ class FixedStepSystem extends PESystem {
   hash(host) {
     host = host || this.G;
     this.unlerp(host);
-    const P = this.P || {}, Y = host.ply, V = this.R.vehicles, B = this.R.boat, a = [host.ptime || 0, P.hour || 0];
+    const P = this.P || {}, Y = this.R.player.ply, V = this.R.vehicles, B = this.R.boat, a = [this.R.physics.ptime || 0, P.hour || 0];
     if (Y)
       a.push(Y.pos[0], Y.pos[1], Y.pos[2], Y.vel[0], Y.vel[1], Y.vel[2], this.yawIn || 0, Y.depth || 0, Y.shots || 0, Y.on ? 1 : 0); /* the yaw is an input: the last tick's, not what a device has made of it since */
-    for (const b of host.balls || [])
+    for (const b of this.R.player.balls || [])
       a.push(b.p[0], b.p[1], b.p[2], b.v[0], b.v[1], b.v[2], b.q[0], b.q[1], b.q[2], b.q[3]);
     if (V && V.on && V.sim)
       a.push(V.sim.s, V.sim.v, V.sim.y, V.sim.lap);
@@ -659,7 +660,7 @@ class FixedStepSystem extends PESystem {
   }
   pos(host) {
     this.unlerp(host);
-    const Y = host.ply, p = Y ? Y.pos.slice() : null;
+    const Y = this.R.player.ply, p = Y ? Y.pos.slice() : null;
     this.relerp(host);
     return p;
   }
@@ -769,7 +770,7 @@ class FixedStepSystem extends PESystem {
     this.force++;
     if (!this.on) {
       this.on = true;
-      this.simT = host.time || 0;
+      this.simT = this.R.core.time || 0;
     }
     this.restore(host, P, r.init);
     return new Promise(done => {

@@ -22,7 +22,7 @@ terrain: the part of ge_world.js that belongs to this system
 terrain: the part of ge_render.js that belongs to this system
 
 
-## `stream.js` (29 KB)
+## `stream.js` (27 KB)
 terrain: the part of  that belongs to this system
 
 
@@ -30,11 +30,15 @@ terrain: the part of  that belongs to this system
 terrain: the part of  that belongs to this system
 
 
-## `destruct.js` (22 KB)
+## `destruct.js` (23 KB)
 terrain: the part of  that belongs to this system
 
 
-## `holes.js` (36 KB)
+## `holes_shared.js` (3 KB)
+terrain: the part of  that belongs to this system
+
+
+## `holes.js` (34 KB)
 terrain: the part of  that belongs to this system
 
 

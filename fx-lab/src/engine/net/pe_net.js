@@ -44,7 +44,8 @@ const PE_NET_VS = `#version 300 es
   void main(){ vP=(uM*vec4(aP,1.)).xyz; vN=mat3(uM)*aN; gl_Position=uVP*vec4(geBend(vP),1.); }`;
 class NetSystem extends PESystem {
   static key = 'net';
-  static needs = ['simstep', 'entityMgr', 'commands'];
+  static needs = ['simstep', 'entityMgr', 'commands', 'player', 'frame'];
+  static uses = ['events']; /* asked for when they are there */
   static programs = ['netAv', 'netAvD'];
   constructor() {
     super('net', { label: 'Network: worker, snapshots, remote players', file: 'net/pe_net.js, net/pe_net_worker.js', groups: ['Network'] });
@@ -79,12 +80,12 @@ class NetSystem extends PESystem {
       self.frame(this, P);
     }, 117);
     /* remote players are drawn with the other objects, in the main pass and the shadow passes */
-    const od = G.objDraw;
-    G.objDraw = function (depth, U, pl) {
+    const od = this.R.core.hook('objDraw');
+    this.R.core.hook('objDraw', function (depth, U, pl) {
       od.call(this, depth, U, pl);
       if (self.remote.size)
         self.draw(depth, U);
-    };
+    });
     R.commands.on('net', (what, arg) => this.cmd(what, arg), 'net host [room] | join [room] | leave | stats | url <ws://...> | room <name>: networking (settings group Network)');
     if (typeof GE !== 'undefined')
       GE.net = (what, arg) => this.cmd(what, arg);
@@ -195,7 +196,7 @@ class NetSystem extends PESystem {
   tick(tick, fr, P, host) {
     if (!this.w)
       return;
-    const Y = host.ply, S = this.R.simstep, t = performance.timeOrigin + performance.now() - (S.behind || 0) * 1000;
+    const Y = this.R.player.ply, S = this.R.simstep, t = performance.timeOrigin + performance.now() - (S.behind || 0) * 1000;
     let p, v, yaw = 0, pit = 0, f = 0;
     if (Y && Y.on) {
       p = [Y.pos[0], Y.pos[1], Y.pos[2]];
@@ -205,7 +206,7 @@ class NetSystem extends PESystem {
       f = 1 | (Y.ms && Y.ms.grounded ? 2 : 0) | (Y.swim ? 4 : 0) | ((fr.b & 1) ? 8 : 0) | ((fr.b & 2) ? 16 : 0) | ((fr.b & 4) ? 32 : 0) | (Y.fp ? 64 : 0);
     }
     else {
-      const e = host.eye || [0, 0, 0];
+      const e = this.R.frame.eye || [0, 0, 0];
       p = [e[0], e[1], e[2]];
       v = [0, 0, 0];
     }
@@ -387,8 +388,8 @@ class NetSystem extends PESystem {
     const P = this.P;
     if (!P || P.netAvatars === false || !this.remote.size)
       return;
-    const G = this.G, m = this.mesh || this.build();
-    const pr = depth ? (G.p.netAvD || (G.p.netAvD = geProgram(GE_HEAD + `out vec4 o; void main(){ o=vec4(0.); }`, PE_NET_VS))) : (G.p.netAv || (G.p.netAv = geProgram(GE_HEAD + `in vec3 vP,vN; layout(location=0) out vec4 o0; uniform vec4 uTint; ${GE_COMMON} ${GE_CEL}
+    const m = this.mesh || this.build();
+    const pr = depth ? (this.R.core.programs.netAvD || (this.R.core.programs.netAvD = geProgram(GE_HEAD + `out vec4 o; void main(){ o=vec4(0.); }`, PE_NET_VS))) : (this.R.core.programs.netAv || (this.R.core.programs.netAv = geProgram(GE_HEAD + `in vec3 vP,vN; layout(location=0) out vec4 o0; uniform vec4 uTint; ${GE_COMMON} ${GE_CEL}
         void main(){ vec3 n=normalize(vN), alb=uTint.rgb; float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist, H=normalize(uSunL-V); int ci; float sh=geShadow(vP,n,ci), nl=max(dot(n,uSunL),0.), sp=pow(max(dot(n,H),0.),48.)*.25*uTint.a;
           vec3 c=alb*(uSunC*nl*sh+geSpot(vP,n)+mix(uAmbG,uAmbS,n.y*.5+.5))+uSunC*sp*nl*sh; geGB(n,alb);
           if(uAnime>0.){ vec3 W=geCelWhite(uSunC,uAmbS,uSunL); c=mix(c,geCelBands(c,max(W.r,max(W.g,W.b)),5.),uAnime); }

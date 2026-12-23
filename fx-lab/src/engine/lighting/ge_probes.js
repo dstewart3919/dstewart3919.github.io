@@ -20,16 +20,15 @@
    ===================================================================== */
 const GE_LP_MODES = ['Flat', 'Ground bounce (v146)', 'Light probes'];
 const GE_LP_INDOOR = ['Auto (with light probes)', 'On', 'Off'];
-const GE_LP_OFF = [.6, 4, 14, 40]; /* the layers' heights above the ground (m) */
 const GE_LP_ALB = ['Baked ground colour', 'From height and slope'];
-const GE_LP_M = 128; /* the land's grid for the bounce (cells per side) */
 const GE_LP_SKY = 65535, GE_LP_SEA = 65534, GE_LP_BOX = 65533;
 function geLpP() {
   return typeof state !== 'undefined' && state.game_engine && state.game_engine.fx || {};
 }
 class LightProbeSystem extends PESystem {
   static key = 'probes';
-  static needs = ['terrain', 'water'];
+  static needs = ['terrain', 'water', 'events'];
+  static uses = ['spatial', 'changed', 'commands']; /* asked for when they are there */
   constructor() {
     super('lighting.probes', { label: 'Light probes: sky light and one bounce off the ground, baked when the sun moves', file: 'lighting/ge_probes.js', groups: ['Light probes'] });
     this.tex = null;
@@ -71,8 +70,8 @@ class LightProbeSystem extends PESystem {
     Predator.uniforms('lighting.probes', 2, X => S.uniforms(X));
     if (typeof GE_EVENTS !== 'undefined' && !GE_EVENTS.includes('terrainChanged'))
       GE_EVENTS.push('terrainChanged');
-    if (G.events && typeof G.events.on === 'function')
-      G.events.on('terrainChanged', e => {
+    if (this.R.events && typeof this.R.events.on === 'function')
+      this.R.events.on('terrainChanged', e => {
         const d = e && e.data || e || {};
         S.dirty(d.x0, d.z0, d.x1, d.z1);
       });
@@ -128,15 +127,15 @@ class LightProbeSystem extends PESystem {
     for (let i = 0; i < 997; i++)
       s += H[(i * 6553) % H.length] * (i % 7 + 1);
     let b = '';
-    if (P.probeObjects !== false && typeof Spatial !== 'undefined')
+    if (P.probeObjects !== false && this.R.spatial)
       for (const n of ['object', 'rock']) {
-        const l = Spatial.layer(n);
+        const l = this.R.spatial.layer(n);
         b += '|' + n + l.n + ':' + l.built;
       }
     return s.toFixed(2) + b;
   }
   upkeep(P) {
-    const G = this.G, H = this.R.terrain.heights;
+    const H = this.R.terrain.heights;
     if (!H || !this.want(P))
       return;
     const now = performance.now(), fr = this.lastT ? Math.min(now - this.lastT, 400) : 16;
@@ -157,7 +156,7 @@ class LightProbeSystem extends PESystem {
     }
     if (++this.frame % 60 === 0) {
       const s = this.sig(P);
-      if (s !== this.sigV && !this.pend && !(typeof Changed !== 'undefined' && Changed.probesKnown(this, s, P))) { /* v185: changes already handed over box by box */
+      if (s !== this.sigV && !this.pend && !(this.R.changed && this.R.changed.probesKnown(this, s, P))) { /* v185: changes already handed over box by box */
         this.sigV = s;
         this.pend = 'all';
         this.settle = now + 600;
@@ -223,8 +222,7 @@ class LightProbeSystem extends PESystem {
     return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
   }
   seaY() {
-    const G = this.G;
-    return this.R.water.seaBase && G.sea > -1e3 ? G.sea : -1e9;
+    return this.R.water.seaBase && this.R.water.sea > -1e3 ? this.R.water.sea : -1e9;
   }
   /* ---------- the shape: for each probe and direction, what the direction hits ---------- */
   startGeo(box) {
@@ -250,15 +248,15 @@ class LightProbeSystem extends PESystem {
   boxesNear(x, y0, y1, z, R) {
     const out = this._bl || (this._bl = []);
     out.length = 0;
-    if (typeof Spatial === 'undefined')
+    if (!this.R.spatial)
       return out;
     for (const n of ['object', 'rock']) {
-      const l = Spatial.layer(n);
+      const l = this.R.spatial.layer(n);
       if (!l.n || !l.B)
         continue;
       if (!this._ids || this._ids.length < l.n)
         this._ids = new Int32Array(Math.max(64, l.n));
-      const k = Spatial.box(n, [x - R, y0 - R, z - R], [x + R, y1 + R, z + R], this._ids);
+      const k = this.R.spatial.box(n, [x - R, y0 - R, z - R], [x + R, y1 + R, z + R], this._ids);
       for (let q = 0; q < k; q++) {
         const o = this._ids[q] * 6, B = l.B;
         out.push([B[o], B[o + 1], B[o + 2], B[o + 3], B[o + 4], B[o + 5], n === 'rock' ? 1 : 0]);
@@ -386,7 +384,7 @@ class LightProbeSystem extends PESystem {
   }
   /* the land's colour: read back from the ground texture baked for distance (its mip level of 128 x 128) when it is there, else from height and slope */
   albedo(P) {
-    const G = this.G, M = GE_LP_M, A = this.alb, mac = P && P.probeAlbedo === GE_LP_ALB[1] ? null : G.mac, src = mac && mac.ok ? 'mac' + mac.res + ':' + (G.macN | 0) + ':' + (G.macBoxN | 0) : 'rules';
+    const M = GE_LP_M, A = this.alb, mac = P && P.probeAlbedo === GE_LP_ALB[1] ? null : this.R.terrain.mac, src = mac && mac.ok ? 'mac' + mac.res + ':' + (this.R.terrain.macN | 0) + ':' + (this.R.terrain.macBoxN | 0) : 'rules';
     if (src === this.albSrc)
       return;
     this.albSrc = src;
@@ -402,7 +400,7 @@ class LightProbeSystem extends PESystem {
       }
     }
     this.albSrc = 'rules';
-    const S = this.S, sea = this.seaY(), hm = Math.max(this.G.peakY || 60, 20);
+    const S = this.S, sea = this.seaY(), hm = Math.max(this.R.water.peakY || 60, 20);
     for (let j = 0; j < M; j++)
       for (let i = 0; i < M; i++) {
         const q = j * M + i, x = ((i + .5) / M - .5) * S, z = ((j + .5) / M - .5) * S, h = this.hAt(x, z), sl = 1 - this.cN[q * 3 + 1], sand = h - sea < 2.5 ? 1 : 0, rock = Math.min(1, Math.max(0, (sl - .18) * 5)), hi = Math.min(1, Math.max(0, (h / hm - .7) * 3));

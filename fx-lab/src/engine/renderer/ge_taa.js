@@ -10,7 +10,7 @@
 Predator.part('renderer', { fields: ["taa", "taaJ"], methods: {
     /* the sub-pixel nudge for this.G frame, in clip space (added to the projection's third column) */
     taaJitter(Pm, w, h) {
-      if (!this.G.taaOn) {
+      if (!this.R.frame.taaOn) {
         this.taaJ = [0, 0];
         return Pm;
       }
@@ -97,7 +97,7 @@ Predator.part('renderer', { fields: ["taa", "taaJ"], methods: {
       const T = this.taa, prev = this.G.pcamPrev || { ro: eye, f: cam.f, r: cam.r, u: cam.u }, far = this.G.taaCut || Math.hypot(eye[0] - prev.ro[0], eye[1] - prev.ro[1], eye[2] - prev.ro[2]) > Math.max(30, (P.camDist || 10) * .5);
       this.G.taaCut = false; /* a camera cut (rigs) starts again too */ /* a jump: start again */
       const TU = { ...FXR.camU(eye, cam, zoom, aspect), uCur: { tex: T.cur.tex }, uHist: { tex: T.a.tex }, uScene: { tex: scT.tex || scT }, uPRo: prev.ro, uPF: prev.f, uPR: prev.r, uPU: prev.u, uPx: [1 / T.w, 1 / T.h], uBlend: T.valid && !far ? (P.taaBlend ?? .88) : 0 };
-      if (typeof TaaSharp !== 'undefined' && TaaSharp.resolve(this, P, T, TU, out)) {
+      if (this.R.taaSharp && this.R.taaSharp.resolve(this, P, T, TU, out)) {
         const t = T.a;
         T.a = T.b;
         T.b = t;

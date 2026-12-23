@@ -71,7 +71,8 @@ const GE_SSR_CMP = GE_HEAD + `in vec2 vUv; layout(location=0) out vec4 o0; unifo
     o0=uView>.5?vec4(c.rgb,1.):c; }`;
 class SsrSystem extends PESystem {
   static key = 'ssr';
-  static needs = ['tiers'];
+  static needs = ['tiers', 'water', 'lighting'];
+  static uses = ['log', 'rtrace', 'ocean', 'commands']; /* asked for when they are there */
   constructor() {
     super('renderer.ssr', { label: 'Screen-space reflections (wet ground, roads, water edges, car, boat)', file: 'renderer/pe_ssr.js', groups: ['Reflections'], isOn: P => P.ssr !== GE_SSR[2] });
     this.A = null;
@@ -92,7 +93,7 @@ class SsrSystem extends PESystem {
   init(R) {
     this.R = R;
     const S = this;
-    Object.assign(GameEngine, { passSsr(X) {
+    Predator.define({ passSsr(X) {
         S.draw(this, X);
       } });
     Predator.pass({ fn: 'passSsr', sys: 'renderer.ssr', label: 'screen-space reflections', reads: 'P g geoOn fin U w h cam zoom', makes: '', at: 110.5 });
@@ -102,7 +103,7 @@ class SsrSystem extends PESystem {
   draw(G, X) {
     const { P, g, U, geoOn, fin, cam, zoom } = X;
     this.on = false;
-    if (!g || !geoOn || !fin || !X.buf || !X.buf.fin || !this.want(P) || (G.uw && G.uw.under))
+    if (!g || !geoOn || !fin || !X.buf || !X.buf.fin || !this.want(P) || (this.R.water.uw && this.R.water.uw.under))
       return;
     if (!this.p && !this.failed) {
       try {
@@ -110,8 +111,8 @@ class SsrSystem extends PESystem {
       }
       catch (e) {
         this.failed = String(e && e.message || e).slice(0, 400);
-        if (typeof PELog !== 'undefined')
-          PELog.add('reflection shader', this.failed);
+        if (this.R.log)
+          this.R.log.add('reflection shader', this.failed);
       }
     }
     if (!this.p)
@@ -123,13 +124,13 @@ class SsrSystem extends PESystem {
       this.A = RF.planar(w, h);
       this.size = [w, h];
     } /* the library's mip-mapped reflection target: the mips are the roughness blur */
-    const rt = this.rt = typeof RTrace !== 'undefined' && RTrace.wantRefl(P), hasN = g.T.length >= 3 ? 1 : 0, oc = typeof OcSurf !== 'undefined' && OcSurf.active(P) ? 1 : 0, dummy = RF.dummy2D().tex;
+    const rt = this.rt = this.R.rtrace && this.R.rtrace.wantRefl(P), hasN = g.T.length >= 3 ? 1 : 0, oc = this.R.ocean && this.R.ocean.active(P) ? 1 : 0, dummy = RF.dummy2D().tex;
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
     gl.depthMask(false);
-    geUse(this.p.ssr, { ...U, ...(rt ? RTrace.uniforms(P) : null), uFin: { tex: F.tex }, uGC: { tex: g.T[0].tex }, uGN: { tex: (hasN ? g.T[1] : g.T[0]).tex }, uGA: { tex: (hasN ? g.T[2] : g.T[0]).tex }, uShore: U.uSh && U.uSh.tex ? { tex: U.uSh.tex } : { tex: dummy }, uHasN: hasN, uPx: [1 / w, 1 / h], uWetI: P.wet ?? 1, uOcOn: oc,
+    geUse(this.p.ssr, { ...U, ...(rt ? this.R.rtrace.uniforms(P) : null), uFin: { tex: F.tex }, uGC: { tex: g.T[0].tex }, uGN: { tex: (hasN ? g.T[1] : g.T[0]).tex }, uGA: { tex: (hasN ? g.T[2] : g.T[0]).tex }, uShore: U.uSh && U.uSh.tex ? { tex: U.uSh.tex } : { tex: dummy }, uHasN: hasN, uPx: [1 / w, 1 / h], uWetI: P.wet ?? 1, uOcOn: oc,
       uSsr: [P.ssrDist ?? 80, P.ssrSteps ?? 32, P.ssrRough ?? .5, P.ssrK ?? 1], uSsr2: [P.ssrWater === false ? 0 : 1, P.ssrSky === false ? 0 : 1, P.ssrFar ?? 400, view], uSsr3: [P.ssrPuddles ?? .5, P.ssrDamp ?? .15], uRefD: V3.nrm([cam.f[0] * zoom + cam.u[0] * .7, cam.f[1] * zoom + cam.u[1] * .7, cam.f[2] * zoom + cam.u[2] * .7]) });
-    RF.bindCube(this.p.ssr, 'uSkyCube', G.sky.tex, 24);
+    RF.bindCube(this.p.ssr, 'uSkyCube', this.R.core.skyState.tex, 24);
     gl.activeTexture(gl.TEXTURE0);
     target(this.A);
     gl.clearColor(0, 0, 0, 0);
@@ -158,8 +159,8 @@ class SsrSystem extends PESystem {
     this.on = true;
     this.layers = !!hasN;
     gePA('reflections: blend over the picture');
-    if (G.pm)
-      G.pm('screen-space reflections');
+    if (this.R.lighting.pm)
+      this.R.lighting.pm('screen-space reflections');
   }
   report() {
     return { on: this.on, size: this.size, layers: this.on ? (this.layers ? 'deferred normal + roughness' : 'normals from distance, wet ground only') : undefined, rayTraced: this.rt, failed: this.failed || undefined };

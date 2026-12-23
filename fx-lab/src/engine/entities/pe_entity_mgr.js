@@ -25,7 +25,8 @@ GameEngine.schema.Entities = { entMgr: { v: true, label: 'Entity manager: keep t
   _note: 'The entity manager reads every system\'s objects into one register (command: entities). It changes nothing about how they are drawn.' };
 class EntityManager extends PESystem {
   static key = 'entityMgr';
-  static needs = ['spatial'];
+  static needs = ['spatial', 'frame', 'player'];
+  static uses = ['changed', 'sceneGraph', 'propsMap', 'streetLamps', 'events', 'commands']; /* asked for when they are there */
   constructor() {
     super('entities.manager', { label: 'Entity manager: register, culling and update lists', file: 'entities/pe_entity_mgr.js', groups: ['Entities'] });
     this.srcs = [];
@@ -60,8 +61,8 @@ class EntityManager extends PESystem {
   make(kind, rec, s) {
     const e = { id: this.nextId++, kind, rec, src: s, pos: [0, 0, 0], r: 1, mn: [0, 0, 0], mx: [0, 0, 0], static: true, collide: true, castShadow: true, comps: {}, anim: false, vis: false };
     this.byId.set(e.id, e);
-    if (typeof Changed !== 'undefined')
-      Changed.spawn(e); /* v185: a scene-graph node, and into the frame's changed set */
+    if (this.R.changed)
+      this.R.changed.spawn(e); /* v185: a scene-graph node, and into the frame's changed set */
     return e;
   }
   /* read one entity's transform and bounds from its record */
@@ -122,23 +123,23 @@ class EntityManager extends PESystem {
       keep.add(e);
       this.flags(e);
       this.read(e);
-      if (typeof Changed !== 'undefined')
-        Changed.track(e);
+      if (this.R.changed)
+        this.R.changed.track(e);
       ents.push(e);
     }
     for (const e of old)
       if (!keep.has(e)) {
         this.byId.delete(e.id);
         s.wm.delete(e.rec);
-        if (typeof Changed !== 'undefined')
-          Changed.gone(e);
+        if (this.R.changed)
+          this.R.changed.gone(e);
       }
     s.ents = ents;
     this.changes++;
     return true;
   }
   sync(dt, P) {
-    const CS = typeof Changed !== 'undefined' ? Changed : null;
+    const CS = this.R.changed ? this.R.changed : null;
     if (CS)
       CS.begin(P); /* v185: the frame's changed set (entities/pe_changed.js) */
     let changed = false;
@@ -192,7 +193,7 @@ class EntityManager extends PESystem {
     } /* v185: a sleeping record is not read; a moved one is flagged by the scene graph */
     const near = this.near;
     near.length = 0;
-    const G = this.G, eye = G.eye, R = P.entNear ?? 60;
+    const eye = this.R.frame.eye, R = P.entNear ?? 60;
     if (eye) {
       const mn = [eye[0] - R, eye[1] - R, eye[2] - R], mx = [eye[0] + R, eye[1] + R, eye[2] + R];
       const k = this.query(mn, mx);
@@ -286,11 +287,11 @@ class EntityManager extends PESystem {
     if (o.update)
       e.update = o.update;
     e.data = o.data || null;
-    if (o.parent !== undefined && typeof SceneGraph !== 'undefined')
+    if (o.parent !== undefined && this.R.sceneGraph)
       this.attach(e.id, o.parent, true);
     this.read(e);
-    if (typeof Changed !== 'undefined')
-      Changed.track(e);
+    if (this.R.changed)
+      this.R.changed.track(e);
     this.own.push(e);
     this.ownDirty = true;
     if (this.R && this.R.events)
@@ -301,26 +302,26 @@ class EntityManager extends PESystem {
     const e = this.byId.get(id);
     if (!e || e.src)
       return false;
-    if (e.par >= 0 && typeof SceneGraph !== 'undefined') {
-      SceneGraph.setPos(e.node, pos[0], pos[1], pos[2]);
+    if (e.par >= 0 && this.R.sceneGraph) {
+      this.R.sceneGraph.setPos(e.node, pos[0], pos[1], pos[2]);
       return true;
     } /* a child: pos is its place relative to the parent */
     e.pos[0] = pos[0];
     e.pos[1] = pos[1];
     e.pos[2] = pos[2];
     this.read(e);
-    if (e.static && !(typeof Changed !== 'undefined' && Changed.refitEntity(this, e)))
+    if (e.static && !(this.R.changed && this.R.changed.refitEntity(this, e)))
       this.layerDirty = true;
-    if (typeof Changed !== 'undefined')
-      Changed.track(e);
+    if (this.R.changed)
+      this.R.changed.track(e);
     return true;
   }
   /* v185: parent and child (core/pe_scene_graph.js). The child keeps its place relative to the parent (local = true: its pos is already relative) and follows it. */
   attach(id, parentId, local) {
     const e = this.byId.get(+id), p = parentId === null || parentId === undefined ? null : this.byId.get(+parentId);
-    if (!e || e.src || typeof SceneGraph === 'undefined' || e.node === undefined || e.node < 0)
+    if (!e || e.src || !this.R.sceneGraph || e.node === undefined || e.node < 0)
       return false;
-    const G = SceneGraph;
+    const G = this.R.sceneGraph;
     if (!p) {
       G.worldPos(e.node, e.pos);
       G.attach(e.node, -1);
@@ -349,17 +350,17 @@ class EntityManager extends PESystem {
     const e = this.byId.get(+id);
     if (!e || e.src)
       return false;
-    if (typeof SceneGraph !== 'undefined' && e.node >= 0)
-      for (const k of SceneGraph.kids(e.node)) {
-        const c = SceneGraph.tag(k);
+    if (this.R.sceneGraph && e.node >= 0)
+      for (const k of this.R.sceneGraph.kids(e.node)) {
+        const c = this.R.sceneGraph.tag(k);
         if (c)
           this.attach(c.id, null);
       } /* its children stay where they are, as roots */
     this.byId.delete(e.id);
     this.own.splice(this.own.indexOf(e), 1);
     this.ownDirty = true;
-    if (typeof Changed !== 'undefined')
-      Changed.gone(e);
+    if (this.R.changed)
+      this.R.changed.gone(e);
     if (this.R && this.R.events)
       this.R.events.emit('entity.removed', { id: e.id });
     return true;
@@ -429,10 +430,10 @@ class EntityManager extends PESystem {
       self.syncMs = performance.now() - t0;
       self.frames++;
     }, 118);
-    GameEngine.passEntCull = function (X) {
+    this.R.core.hook('passEntCull', function (X) {
       self.cull(X);
       X.ents = { visible: self.visible, near: self.near, updates: self.updates };
-    }; /* v183: the entity lists in the frame context */
+    }); /* v183: the entity lists in the frame context */
     R.core.pass({ fn: 'passEntCull', sys: this.name, label: 'entity culling lists', reads: 'P VP', makes: '', at: 15 });
     R.commands.on('entities', (kind) => this.report(kind), 'entities [kind]: counts by kind, the update and in-view lists, and the entities (all, or one kind)');
     if (typeof GE !== 'undefined')
@@ -454,7 +455,7 @@ class EntityManager extends PESystem {
       a.length = 1;
       return a;
     }; /* single things: one array kept per kind */
-    const ent = () => sys('entities'), props = () => sys('props'), rocks = () => sys('rocks'), pmap = () => sys('propsMap') || (typeof PropsMap !== 'undefined' ? PropsMap : null);
+    const ent = () => sys('entities'), props = () => sys('props'), rocks = () => sys('rocks'), pmap = () => sys('propsMap') || (this.R.propsMap ? this.R.propsMap : null);
     S('floating', { label: 'Floating objects', list: () => {
         const E = ent();
         return E && E.ob ? E.ob.list : null;
@@ -497,9 +498,9 @@ class EntityManager extends PESystem {
           P3(p, r.x, 0, r.z);
       }, r: r => (r.body && (r.body.rad || r.body.radius)) || 1, dynamic: () => true,
       comps: r => ({ model: 'rock piece', physics: 'rigid body' }), still: r => !!(r.body && r.body.asleep) });
-    S('debris', { label: 'Crater debris', list: () => G.balls, keep: b => !!b.debris, pos: (b, p) => P3(p, b.p[0], b.p[1], b.p[2]), r: b => b.hs ? Math.hypot(b.hs[0], b.hs[1], b.hs[2]) : b.r, dynamic: () => true,
+    S('debris', { label: 'Crater debris', list: () => this.R.player.balls, keep: b => !!b.debris, pos: (b, p) => P3(p, b.p[0], b.p[1], b.p[2]), r: b => b.hs ? Math.hypot(b.hs[0], b.hs[1], b.hs[2]) : b.r, dynamic: () => true,
       comps: () => ({ model: 'box chunk (instanced)', physics: 'rigid body' }) });
-    S('shot', { label: 'Shots', list: () => G.balls, keep: b => !b.debris, pos: (b, p) => P3(p, b.p[0], b.p[1], b.p[2]), r: b => b.r || .3, dynamic: () => true,
+    S('shot', { label: 'Shots', list: () => this.R.player.balls, keep: b => !b.debris, pos: (b, p) => P3(p, b.p[0], b.p[1], b.p[2]), r: b => b.r || .3, dynamic: () => true,
       comps: () => ({ model: 'ball (instanced)', physics: 'rigid body' }) });
     S('car', { label: 'Car', list: () => {
         const C = sys('vehicles');
@@ -527,12 +528,12 @@ class EntityManager extends PESystem {
     pm('rail', 'Guard rails', 'guard rail (props map)');
     pm('building', 'Buildings', 'building (props map)');
     S('lamp', { label: 'Lamp posts', list: () => {
-        const L = sys('streetLamps') || (typeof Lamps !== 'undefined' ? Lamps : null);
+        const L = sys('streetLamps') || (this.R.streetLamps ? this.R.streetLamps : null);
         return L ? L.list : null;
       }, pos: (l, p) => P3(p, l.p[0], l.p[1] + 3, l.p[2]), r: () => 3.2,
       comps: l => ({ model: 'lamp post', light: 'street light' + (l.on > .5 ? ' (lit)' : '') }), ver: l => l.on < .03 ? 0 : l.on > .97 ? 8 : Math.round(l.on * 8) });
     S('player', { label: 'Player', list: () => {
-        const Y = G.ply;
+        const Y = this.R.player.ply;
         return one('player', Y && Y.on ? Y : null);
       }, pos: (Y, p) => P3(p, Y.pos[0], Y.pos[1], Y.pos[2]), r: () => 1, dynamic: () => true,
       comps: () => ({ model: 'pill', physics: 'character motor', anim: true }) });

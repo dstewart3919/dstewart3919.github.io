@@ -12,7 +12,8 @@
 const GE_SND_STEPS = [[/sand|beach|dune/i, 'step_sand'], [/snow|ice|glacier/i, 'step_snow'], [/rock|stone|cliff|road|asphalt|paved|board|gravel|concrete|lava|basalt/i, 'step_hard'], [/water|shallow|mud|swamp|marsh/i, 'step_water']];
 class SoundWorld extends PESystem {
   static key = 'soundworld';
-  static needs = ['sound', 'events', 'water', 'terrain'];
+  static needs = ['sound', 'events', 'water', 'terrain', 'frame', 'entities'];
+  static uses = ['steps', 'commands', 'vehicles', 'boat', 'fauna', 'props', 'weather']; /* asked for when they are there */
   constructor() {
     super('sound.world', { label: 'Sounds of the world: ambience, engines, footsteps, life, thunder', file: 'sound/pe_sound_world.js', groups: ['Sound'], isOn: P => P.sound !== false });
     this.loops = {};
@@ -29,7 +30,7 @@ class SoundWorld extends PESystem {
     E.on('footstep', e => {
       if (!e || !e.at)
         return;
-      if (typeof StepSnd !== 'undefined' && StepSnd.owns('step'))
+      if (this.R.steps && this.R.steps.owns('step'))
         return; /* footsteps by material (sound/pe_steps.js) unless set to the old rules */
       const nm = String(e.layer || e.ground || '');
       let k = 'step_grass';
@@ -38,7 +39,6 @@ class SoundWorld extends PESystem {
           k = s;
           break;
         }
-      const G = R.engine;
       if (this.R.water.seaBase && e.at[1] < .05)
         k = 'step_water';
       W.n.steps++;
@@ -56,10 +56,10 @@ class SoundWorld extends PESystem {
     E.on('impact', e => {
       if (!e || !e.at)
         return;
-      if (typeof StepSnd !== 'undefined' && StepSnd.owns('impact'))
+      if (this.R.steps && this.R.steps.owns('impact'))
         return;
       W.n.impacts++;
-      const G = R.engine, gnd = G.hAt && e.at[1] - this.R.terrain.heightAt(e.at[0], e.at[2]) < .6;
+      const gnd = this.R.terrain.heightAt && e.at[1] - this.R.terrain.heightAt(e.at[0], e.at[2]) < .6;
       S.play(gnd ? 'thump' : 'knock', { at: e.at, r: 60, gain: Math.min(.9, .15 + e.speed * .05), rate: gnd ? 1.4 + Math.random() * .3 : .9 + Math.random() * .3 });
     });
     E.on('shot', e => {
@@ -86,15 +86,15 @@ class SoundWorld extends PESystem {
       S.set(this.loops[key], o);
   }
   findShore(G) {
-    const e = G.eye || [0, 0, 0];
-    if (!G.baseWater || !G.hAt)
+    const e = this.R.frame.eye || [0, 0, 0];
+    if (!this.R.water.seaBase || !this.R.terrain.heightAt)
       return null;
-    const inSea = G.hAt(e[0], e[2]) < 0;
+    const inSea = this.R.terrain.heightAt(e[0], e[2]) < 0;
     let best = null;
     for (const r of [8, 18, 36, 70, 130, 220]) {
       for (let i = 0; i < 24; i++) {
         const a = i / 24 * Math.PI * 2, x = e[0] + Math.cos(a) * r, z = e[2] + Math.sin(a) * r;
-        if ((G.hAt(x, z) < 0) !== inSea) {
+        if ((this.R.terrain.heightAt(x, z) < 0) !== inSea) {
           best = [x, 0, z];
           break;
         }
@@ -108,7 +108,7 @@ class SoundWorld extends PESystem {
     const S = this.R.sound;
     if (!S.ctx || P.sound === false)
       return;
-    const e = G.eye || [0, 0, 0], wx = String(P.weather || 'Off'), storm = /Storm|Thunder|Hurricane/i.test(wx), rain = /Rain|Drizzle|Monsoon|Storm/i.test(wx);
+    const e = this.R.frame.eye || [0, 0, 0], wx = String(P.weather || 'Off'), storm = /Storm|Thunder|Hurricane/i.test(wx), rain = /Rain|Drizzle|Monsoon|Storm/i.test(wx);
     /* ambience */
     const wind = Math.min(1.2, ((P.windSpeed ?? 10) / 25) + (storm ? .5 : 0) + Math.max(0, e[1] - 30) / 400);
     this.keep('wind', wind > .03, 'wind', { global: true, gain: wind * .5, bus: 'ambience', rate: .85 + wind * .25 });
@@ -128,7 +128,7 @@ class SoundWorld extends PESystem {
     const boatOn = !!(Bs && Bs.on && B && B.pos);
     this.keep('boat', boatOn, 'jet', boatOn ? { at: B.pos, vel: B.v || [0, 0, 0], r: 150, gain: .25 + Math.min(.65, Math.abs(B.throttle || 0) * .6), rate: .7 + Math.min(.9, Math.abs(B.throttle || 0) * .6 + Math.hypot(...(B.v || [0, 0, 0])) / 40) } : {});
     /* the effect object: fire crackles, electricity hums */
-    const O = G.orb, ofx = P.orbFx, live = !!(O && O.c && ofx && ofx !== GE_ORBFX_OFF && P.onEffect !== false && !(GE_ORBFX.find(e => e.name === ofx) || {}).ownSound); /* ownSound: the effect plays its own */
+    const O = this.R.entities.orb, ofx = P.orbFx, live = !!(O && O.c && ofx && ofx !== GE_ORBFX_OFF && P.onEffect !== false && !(GE_ORBFX.find(e => e.name === ofx) || {}).ownSound); /* ownSound: the effect plays its own */
     const fire = live && /fire|flame|lava|ember|torch|burn|inferno|magma/i.test(ofx), zap = live && !fire && /plasma|lightning|electric|arc|spark|tesla|energy/i.test(ofx), sz = O && O.s || 1;
     this.keep('fx_fire', fire, 'crackle', fire ? { at: O.c, r: Math.min(220, sz * 6 + 40), gain: .8, noOcc: true } : {});
     this.keep('fx_zap', zap, 'hum', zap ? { at: O.c, r: Math.min(180, sz * 5 + 30), gain: .5, noOcc: true, rate: .95 + .05 * Math.sin(this.R.core.time || 0) } : {});

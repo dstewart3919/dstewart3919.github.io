@@ -78,7 +78,7 @@ geOrbFxC({ name: 'Tension (clinging water)', from: 'Tension (Codevember #14): wa
     };
     st.ang += dt * X.v('tnSpin');
     /* the slosh: the example's wander (Drift) and, with it, the global wind's gusts, in the object's own space; the coat's lobes and the beads lag behind it */
-    const a = G.orbA || 0, w = typeof Wind !== 'undefined' && Wind.now ? Wind.now : { x: 1, z: 0, gust: 1 }, wx = w.x * Math.cos(a) - w.z * Math.sin(a), wz = w.x * Math.sin(a) + w.z * Math.cos(a), gk = (w.gust - 1) * .5, dr = X.v('tnDrift');
+    const a = G.orbA || 0, w = Predator.R.wind && Predator.R.wind.now ? Predator.R.wind.now : { x: 1, z: 0, gust: 1 }, wx = w.x * Math.cos(a) - w.z * Math.sin(a), wz = w.x * Math.sin(a) + w.z * Math.cos(a), gk = (w.gust - 1) * .5, dr = X.v('tnDrift');
     const goal = [(Math.sin(t * .31 + 1) * .12 + wx * gk) * dr, Math.sin(t * .23 + 2) * .8 * .12 * dr, (Math.sin(t * .27 + 4) * .12 + wz * gk) * dr], grip = X.v('tnGrip');
     for (let i = 0; i < 3; i++) {
       st.vel[i] += ((goal[i] - st.sl[i]) * 1.6 * grip / 7 - st.vel[i] * 1.4) * dt;
@@ -127,12 +127,12 @@ geOrbFxC({ name: 'Tension (clinging water)', from: 'Tension (Codevember #14): wa
   /* a tap is heard: a small plop at the object, louder for a harder tap */
   sound(X) {
     const st = this.st;
-    if (!X.on || typeof Sound === 'undefined' || !Sound.ctx) {
+    if (!X.on || !Predator.R.sound || !Predator.R.sound.ctx) {
       st.taps.length = 0;
       return;
     }
     while (st.taps.length) {
       const k = st.taps.pop(), O = X.orb;
-      Sound.play('step_water', { at: O.c, r: Math.min(220, (O.s || 1) * 6 + 40), gain: Math.min(.9, .25 + .25 * k), rate: .8 + .5 * Math.random(), noOcc: true });
+      Predator.R.sound.play('step_water', { at: O.c, r: Math.min(220, (O.s || 1) * 6 + 40), gain: Math.min(.9, .25 + .25 * k), rate: .8 + .5 * Math.random(), noOcc: true });
     }
   } });

@@ -8,11 +8,11 @@ Object.assign(GameEngine, {
     const plants = (depth, U2, refl) => {
       if (!P.plants)
         return;
-      const TD = typeof TreeDraw !== 'undefined' ? TreeDraw.draw(depth, U2, refl, wk, P, F) : null; /* v181: trees in one draw each and octahedral impostors (vegetation/tree_draw.js); it returns the variants it drew */
+      const TD = Predator.R.treedraw ? Predator.R.treedraw.draw(depth, U2, refl, wk, P, F) : null; /* v181: trees in one draw each and octahedral impostors (vegetation/tree_draw.js); it returns the variants it drew */
       const prog = depth ? this.p.pDepth : this.p.plant;
       geUse(prog, U2);
       const u = prog.u;
-      const GG = typeof GrassGPU !== 'undefined' ? GrassGPU : null; /* v181: grass and flowers drawn by vegetation/ge_grass_gpu.js when GPU placement or trampling is on */
+      const GG = Predator.R.grassgpu ? Predator.R.grassgpu : null; /* v181: grass and flowers drawn by vegetation/ge_grass_gpu.js when GPU placement or trampling is on */
       for (const s of this.veg.sets) {
         if ((depth && !s.shadow) || (refl && !s.refl) || (GG && GG.owns(s, depth, refl)))
           continue;
@@ -94,59 +94,6 @@ Object.assign(GameEngine, {
     Object.assign(X, { NC, csm, stride, view, fin, G0, plants, visM, SU });
   }
 });
-/* Per-cascade culling of the plants' shadow set (trees and bushes). Each sun cascade used to draw every shadow-casting plant in shadow range, so a tree near the camera
-   was drawn three times. Now each cascade gets only the plants inside its own box (sideways: the four side planes; along the light every caster is kept, so a tree
-   between the sun and the box still casts into it). The full list stays on the CPU; the GPU buffer holds the current cascade's share. pl = null puts the full list
-   back (the spot light's shadow uses it). Setting shadowCull. */
-function geVegShadowCull(G, pl) {
-  const V = G.veg;
-  if (!V || !V.sets)
-    return 0;
-  let kept = 0;
-  for (const s of V.sets) {
-    if (!s.shadow)
-      continue;
-    for (const va of s.vars) {
-      const b = va.bk[2];
-      if (!b || !b.arr)
-        continue;
-      if (b.nAll === undefined || b.fresh !== V.cullN) {
-        b.nAll = b.n;
-        b.fresh = V.cullN;
-      }
-      const n = b.nAll;
-      if (!n)
-        continue;
-      let out = b.arr, m = n;
-      if (pl) {
-        const C = va.shC && va.shC.length >= b.arr.length ? va.shC : (va.shC = new Float32Array(b.arr.length)), A = b.arr;
-        m = 0;
-        for (let i = 0; i < n; i++) {
-          const o = i * 8, x = A[o], y = A[o + 1], z = A[o + 2], H = Math.max(2, A[o + 4] * (va.h || 8)), r = Math.max(2, H * .6);
-          let inside = true; /* the tree's box: its height up, 0.6 of it sideways */
-          for (let k = 0; k < 4; k++) {
-            const p = pl[k], px = p[0] > 0 ? x + r : x - r, py = p[1] > 0 ? y + H : y - 1, pz = p[2] > 0 ? z + r : z - r;
-            if (p[0] * px + p[1] * py + p[2] * pz + p[3] < 0) {
-              inside = false;
-              break;
-            }
-          }
-          if (inside) {
-            C.set(A.subarray(o, o + 8), m * 8);
-            m++;
-          }
-        }
-        out = C;
-      }
-      gl.bindBuffer(gl.ARRAY_BUFFER, va.ib[2]);
-      if (m)
-        gl.bufferSubData(gl.ARRAY_BUFFER, 0, out, 0, m * 8);
-      b.n = m;
-      kept += m;
-    }
-  }
-  return kept;
-}
 /* v144: how strongly backlit leaves glow (setting leafGlow) */
 Predator.uniforms('vegetation', 2, function (X) {
   return { uLeafT: X.P.plants ? (X.P.leafGlow ?? .8) : 0, uPSpec: X.P.plantSpec ?? .6 };

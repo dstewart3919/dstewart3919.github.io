@@ -21,7 +21,6 @@
    ===================================================================== */
 const GE_FLEAF_AMT = { 'Off': [0, 0], 'Gentle': [.025, 300], 'Moderate': [.08, 900], 'Heavy': [.25, 2000], 'Storm of leaves': [.7, 4000] }; /* leaves a second per tree, most at once */
 const GE_FLEAF_AUT = [[.8, .22, .02], [.85, .55, .04], [.62, .05, .02], [.32, .15, .05], [.7, .38, .06]]; /* autumn colours (linear): orange, gold, red, brown, ochre */
-const GE_FLEAF_F = 20; /* floats per leaf: p3 v3 q4 axis3 w phase state t size(x setting) rest freq */
 const GE_FLEAF_VS = `#version 300 es
   precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec2 aUV;
   layout(location=3) in vec4 aI0; layout(location=4) in vec4 aI1; layout(location=5) in vec4 aI2; uniform mat4 uVP; ${GE_BEND} out vec3 vP,vN,vC; out vec2 vUv;
@@ -29,7 +28,8 @@ const GE_FLEAF_VS = `#version 300 es
   void main(){ vec3 p=aI0.xyz+qr(aI1,aP*aI0.w); vP=p; vN=qr(aI1,aN); vC=aI2.rgb; vUv=aUV; gl_Position=uVP*vec4(geBend(p),1.); }`;
 class FallingLeafSystem extends PESystem {
   static key = 'leaves';
-  static needs = ['terrain', 'water'];
+  static needs = ['terrain', 'water', 'vegetation', 'frame'];
+  static uses = ['worldRules', 'wind', 'assets', 'commands']; /* asked for when they are there */
   constructor() {
     super('vegetation.leaves', { label: 'Falling leaves off the trees near the camera, carried by the wind', file: 'vegetation/falling_leaves.js', groups: ['Falling leaves'] });
     this.cap = 0;
@@ -88,7 +88,7 @@ class FallingLeafSystem extends PESystem {
   }
   gather(P, eye, cam) {
     cam = cam || eye;
-    const G = this.G, V = G.veg;
+    const V = this.R.vegetation.veg;
     this.trees = [];
     this.tw = 0;
     if (!V || !V.ch || !V.sets || !V.sets.length)
@@ -140,7 +140,7 @@ class FallingLeafSystem extends PESystem {
     }
   }
   season() {
-    const ph = typeof WorldRules !== 'undefined' && WorldRules.ph != null ? WorldRules.ph : -1;
+    const ph = this.R.worldRules && this.R.worldRules.ph != null ? this.R.worldRules.ph : -1;
     if (ph < 0)
       return { f: 1, au: 0 };
     const W = (c, w) => Math.max(0, 1 - Math.abs(((ph - c + 1.5) % 1) - .5) / w), au = W(.5, .18), wi = W(.75, .14), sp = W(0, .15), su = W(.25, .15), tw = au + wi + sp + su || 1, P = this.P || {};
@@ -189,11 +189,11 @@ class FallingLeafSystem extends PESystem {
     return i;
   }
   ground(x, z) {
-    const G = this.G, g = this.R.terrain.heightAt(x, z), sea = this.R.water.seaBase && G.sea > -1e3 ? G.sea : -1e9;
+    const g = this.R.terrain.heightAt(x, z), sea = this.R.water.seaBase && this.R.water.sea > -1e3 ? this.R.water.sea : -1e9;
     return g >= sea ? { y: g, water: false } : { y: sea, water: true };
   }
   land(i, lift) {
-    const o = i * GE_FLEAF_F, D = this.D, r = () => this.rnd(), G = this.G, x = D[o], z = D[o + 2], gr = this.ground(x, z), e = Math.max(.05, D[o + 17] * ((this.P && this.P.leafSize) ?? .28) * .5);
+    const o = i * GE_FLEAF_F, D = this.D, r = () => this.rnd(), x = D[o], z = D[o + 2], gr = this.ground(x, z), e = Math.max(.05, D[o + 17] * ((this.P && this.P.leafSize) ?? .28) * .5);
     const sl = gr.water ? 0 : Math.max(Math.abs(this.R.terrain.heightAt(x + e, z) - this.R.terrain.heightAt(x - e, z)), Math.abs(this.R.terrain.heightAt(x, z + e) - this.R.terrain.heightAt(x, z - e))) * .5;
     D[o + 1] = gr.y + (gr.water ? .01 : .025 + sl);
     D[o + 3] = D[o + 4] = D[o + 5] = 0;
@@ -211,7 +211,7 @@ class FallingLeafSystem extends PESystem {
     if (!this.isOn(P))
       return 'falling leaves are off (setting Falling leaves: amount)';
     if (!this.trees.length)
-      this.gather(P, this.G.eye || [0, 0, 0]);
+      this.gather(P, this.R.frame.eye || [0, 0, 0]);
     if (!this.trees.length)
       return 'no leafy trees in range';
     for (let k = 0; k < n; k++) {
@@ -230,7 +230,7 @@ class FallingLeafSystem extends PESystem {
   }
   step(dt, P) {
     this.P = P;
-    const G = this.G, A = GE_FLEAF_AMT[P.leaves] || [0, 0];
+    const A = GE_FLEAF_AMT[P.leaves] || [0, 0];
     if (!A[0] || !this.R.terrain.heights) {
       this.n = 0;
       this.warm = false;
@@ -240,7 +240,7 @@ class FallingLeafSystem extends PESystem {
     if (dt <= 0)
       return;
     const t0 = performance.now();
-    const V = G.veg;
+    const V = this.R.vegetation.veg;
     if (this.R.terrain.heights !== this.hw || (V && V.ch) !== this.ch) {
       this.hw = this.R.terrain.heights;
       this.ch = V && V.ch;
@@ -249,8 +249,8 @@ class FallingLeafSystem extends PESystem {
       this.tT = -1e9;
       this.warm = false;
     } /* a new world or new plants: start again */
-    const eye = G.eye || [P.tx || 0, 10, P.tz || 0], mv = Math.hypot(eye[0] - this.tEye[0], eye[1] - this.tEye[1], eye[2] - this.tEye[2]);
-    const W = typeof Wind !== 'undefined' ? Wind.now : { x: 1, z: 0, speed: 0, gust: 1 }, K = P.leafWindK ?? .25, ws = W.speed * K, se = this.season(), fl = P.leafFlutter ?? 1;
+    const eye = this.R.frame.eye || [P.tx || 0, 10, P.tz || 0], mv = Math.hypot(eye[0] - this.tEye[0], eye[1] - this.tEye[1], eye[2] - this.tEye[2]);
+    const W = this.R.wind ? this.R.wind.now : { x: 1, z: 0, speed: 0, gust: 1 }, K = P.leafWindK ?? .25, ws = W.speed * K, se = this.season(), fl = P.leafFlutter ?? 1;
     if (this.R.core.time - this.tT > 2 || (this.R.core.time - this.tT > .5 && mv > 3)) {
       this.tT = this.R.core.time;
       this.tEye = eye.slice();
@@ -392,8 +392,8 @@ class FallingLeafSystem extends PESystem {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         this.texOk = true;
       };
-      if (typeof Assets !== 'undefined' && Assets.image)
-        Assets.image(QK_TEX.leaf).then(ld, () => { });
+      if (this.R.assets && this.R.assets.image)
+        this.R.assets.image(QK_TEX.leaf).then(ld, () => { });
       else {
         const im = new Image();
         im.onload = () => ld(im);
@@ -433,10 +433,9 @@ class FallingLeafSystem extends PESystem {
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, I, 0, this.n * 12);
   }
   program(depth) {
-    const G = this.G;
     if (depth)
-      return G.p.leafD || (G.p.leafD = geProgram(GE_HEAD + `in vec3 vP,vN,vC; in vec2 vUv; uniform sampler2D uLeafTex; uniform float uLeafT; out vec4 o; void main(){ float a=uLeafT>.5?texture(uLeafTex,vUv).a:1.-smoothstep(.85,1.,length((vUv-.5)*vec2(2.,2.))); if(a<.5) discard; o=vec4(0.); }`, GE_FLEAF_VS));
-    return G.p.leaf || (G.p.leaf = geProgram(GE_HEAD + GE_LM_ON + `in vec3 vP,vN,vC; in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uLeafTex; uniform float uLeafT; uniform vec4 uLeafSeas; ${GE_COMMON} ${GE_CEL}
+      return this.R.core.programs.leafD || (this.R.core.programs.leafD = geProgram(GE_HEAD + `in vec3 vP,vN,vC; in vec2 vUv; uniform sampler2D uLeafTex; uniform float uLeafT; out vec4 o; void main(){ float a=uLeafT>.5?texture(uLeafTex,vUv).a:1.-smoothstep(.85,1.,length((vUv-.5)*vec2(2.,2.))); if(a<.5) discard; o=vec4(0.); }`, GE_FLEAF_VS));
+    return this.R.core.programs.leaf || (this.R.core.programs.leaf = geProgram(GE_HEAD + GE_LM_ON + `in vec3 vP,vN,vC; in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uLeafTex; uniform float uLeafT; uniform vec4 uLeafSeas; ${GE_COMMON} ${GE_CEL}
       void main(){ geLmIn=1.; vec3 alb=vC; float dist=length(vP-uEye);
         if(uLeafT>.5){ vec4 t=texture(uLeafTex,vUv); if(t.a<mix(.5,.2,smoothstep(8.,40.,dist))) discard; vec3 l=pow(t.rgb,vec3(2.2)); alb*=clamp(dot(l,vec3(.3,.59,.11))/.17,.45,1.7); }   /* the texture's veins and shading over the tree's colour */
         else { vec2 q=(vUv-.5)*vec2(2.,2.); if(abs(q.y)>(1.-q.x*q.x)*.9||abs(q.x)>.98) discard; }   /* no texture: a leaf outline */
@@ -454,7 +453,7 @@ class FallingLeafSystem extends PESystem {
     const t0 = performance.now();
     this.mesh();
     this.upload(P);
-    const pr = this.program(depth), seas = typeof WorldRules !== 'undefined' && WorldRules.tint ? WorldRules.tint : [1, 1, 1, 0];
+    const pr = this.program(depth), seas = this.R.worldRules && this.R.worldRules.tint ? this.R.worldRules.tint : [1, 1, 1, 0];
     geUse(pr, { ...U, uLeafTex: { tex: this.tex }, uLeafT: this.texOk ? 1 : 0, uLeafSeas: seas });
     const cull = gl.isEnabled(gl.CULL_FACE), dm = gl.getParameter(gl.DEPTH_WRITEMASK);
     if (cull)
@@ -488,7 +487,7 @@ class FallingLeafSystem extends PESystem {
   }
   report() {
     const P = this.P || {}, c = this.count();
-    return { amount: P.leaves, leaves: this.n, ...c, trees: this.trees.length, perSecond: +this.rate.toFixed(2), season: +this.season().f.toFixed(2), wind: typeof Wind !== 'undefined' ? +(Wind.now.speed * (P.leafWindK ?? .25)).toFixed(2) : 0,
+    return { amount: P.leaves, leaves: this.n, ...c, trees: this.trees.length, perSecond: +this.rate.toFixed(2), season: +this.season().f.toFixed(2), wind: this.R.wind ? +(this.R.wind.now.speed * (P.leafWindK ?? .25)).toFixed(2) : 0,
       emitted: this.emitted, landed: this.landed, liftedByGusts: this.lifted, texture: this.texOk ? 'three.quarks leaf' : 'outline', draws: this.calls, triangles: this.n * (this.nIdx || 0) / 3, cpuMs: +this.ms.toFixed(3), drawMs: +this.drawMs.toFixed(3), shadows: !!P.leafShadow };
   }
   line() {

@@ -38,6 +38,7 @@ function geTfP() {
 class TerrainFixSystem extends PESystem {
   static key = 'terrainfix';
   static needs = ['terrain'];
+  static uses = ['water', 'commands']; /* asked for when they are there */
   constructor() {
     super('terrain.fixes', { label: 'Terrain fixes: shadow triangles, waterfall sheet and cliff water, rock banks, boardwalk, crater lake', file: 'terrain/terrain_fixes.js', groups: ['Terrain fixes'] });
     this.stat = { sh: '', fallRows: 0, banks: 0, bwSkip: 0 };
@@ -47,7 +48,7 @@ class TerrainFixSystem extends PESystem {
     this.R = R;
     const G = this.G = R.engine, S = this;
     /* the land's part of a shadow cascade (called by passShadows in place of its gridDraw) */
-    G.shGroundDraw = function (P, ss, vis, prog) {
+    this.R.core.hook('shGroundDraw', function (P, ss, vis, prog) {
       const m = Math.max(0, GE_SHG.indexOf(P.shadowGround));
       let s = ss;
       if (m === 2 && prog && prog.u && prog.u.uStride) {
@@ -69,18 +70,18 @@ class TerrainFixSystem extends PESystem {
           prog.u.__c.uStride = ss;
       }
       S.stat.sh = GE_SHG[m];
-    };
+    });
     /* the waterfall curtain as one sheet; null = the old mesh */
-    G.fallsMeshAlt = function (P, L) {
+    this.R.core.hook('fallsMeshAlt', function (P, L) {
       return GE_FSHEET.indexOf(P.fallSheet) === 0 ? null : S.fallsSheet(L);
-    };
+    });
     /* the island's rock banks: a smooth step (null = the old one-cell step) */
-    G.rockBankFn = function (P, E) {
+    this.R.core.hook('rockBankFn', function (P, E) {
       const w = P.rockBankW ?? 1.25;
       return w > 0 ? S.bankFn(E, w) : null;
-    };
+    });
     /* the boardwalk: true = leave this cell's ground alone (lower than the deck, over the water) */
-    G.bwPiles = function (P, h, y) {
+    this.R.core.hook('bwPiles', function (P, h, y) {
       if (GE_BWALK.indexOf(P.boardwalk) === 0)
         return false;
       if (h < y - .3) {
@@ -88,9 +89,9 @@ class TerrainFixSystem extends PESystem {
         return true;
       }
       return false;
-    };
+    });
     /* the road ribbon once more, into the depth buffer only, so water drawn later stays under a deck */
-    G.roadDepthPass = function (pr, R) {
+    this.R.core.hook('roadDepthPass', function (pr, R) {
       const P = geTfP();
       if (P.roadDepth === false || !pr.u.uRdDepth)
         return;
@@ -105,12 +106,12 @@ class TerrainFixSystem extends PESystem {
       gl.enable(gl.BLEND);
       gl.depthMask(false);
       S.stat.rdDepth = (S.stat.rdDepth || 0) + 1;
-    };
-    G.craterSpring = function (P) {
+    });
+    this.R.core.hook('craterSpring', function (P) {
       return clamp(P.craterSpring ?? .25, 0, 1);
-    };
+    });
     /* the crater lake after the river is cut: the bowl back under the lake, and its water to the lake's level (Lh - 0.7) */
-    G.craterFix = function (P, E, W0, Lc, rl, Lh) {
+    this.R.core.hook('craterFix', function (P, E, W0, Lc, rl, Lh) {
       if (P.craterLake === false)
         return;
       const N = GE_N, U = i => (i + .5) / N * 2 - 1;
@@ -129,7 +130,7 @@ class TerrainFixSystem extends PESystem {
           n++;
         }
       S.stat.crater = n;
-    };
+    });
     Predator.uniforms('terrain.fixes', 2, X => {
       const P = X && X.P || geTfP();
       return { uBwPile: GE_BWALK.indexOf(P.boardwalk) === 0 ? 0 : 1, uWSteep: P.waterSteep === false ? 0 : .34 };
@@ -138,8 +139,8 @@ class TerrainFixSystem extends PESystem {
     Predator.step('terrain.fixes', 'waterfall sheet setting', (dt, t, P) => {
       const k = P.fallSheet || '';
       if (k !== S.fsSig) {
-        if (S.fsSig !== null && typeof WaterSys !== 'undefined')
-          WaterSys.fallsKey = '';
+        if (S.fsSig !== null && this.R.water)
+          this.R.water.fallsKey = '';
         S.fsSig = k;
       }
     }, 44);
@@ -147,7 +148,7 @@ class TerrainFixSystem extends PESystem {
   }
   /* the curtain mesh, same layout as fallsMesh (water/falls_system.js), but every column of a row is pushed out from the rock by the same amount */
   fallsSheet(L) {
-    const G = this.G, V = [], I = [];
+    const V = [], I = [];
     let base = 0, rows = 0;
     L.forEach((F, fi) => {
       const [dx, dz] = F.dir, px = -dz, pz = dx, K = Math.max(6, Math.round(F.w / 1.1)), MR = 30, g = 9.81, tEnd = Math.sqrt(2 * (F.h + 2) / g), PU = new Float32Array(MR + 1), cols = [];
@@ -171,7 +172,7 @@ class TerrainFixSystem extends PESystem {
         }
         return { q, push, landed: false };
       };
-      const end = q => q[1] < Math.max(this.R.terrain.heightAt(q[0], q[2]), G.waterAt(q[0], q[2])) - .6;
+      const end = q => q[1] < Math.max(this.R.terrain.heightAt(q[0], q[2]), this.R.water.waterAt(q[0], q[2])) - .6;
       /* pass 1: the push each column needs, row by row (as the old mesh found it, up to where its water lands); the row takes the largest */
       for (let i = 0; i <= K; i++) {
         const u = i / K;
@@ -193,7 +194,7 @@ class TerrainFixSystem extends PESystem {
       for (let i = 0; i <= K; i++) {
         const u = i / K, out = [];
         for (let r = 0; r <= MR; r++) {
-          const c = clear(u, r, PU[r]), q = c.q, gy = Math.max(this.R.terrain.heightAt(q[0], q[2]), G.waterAt(q[0], q[2]));
+          const c = clear(u, r, PU[r]), q = c.q, gy = Math.max(this.R.terrain.heightAt(q[0], q[2]), this.R.water.waterAt(q[0], q[2]));
           if ((c.landed || q[1] < gy - .6) && r > 2) {
             out.push([q[0], Math.min(q[1], gy - .6), q[2], q[3]]);
             break;

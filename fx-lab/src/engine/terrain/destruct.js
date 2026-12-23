@@ -28,7 +28,8 @@
 const GE_CRATER_GROUND = ['Dirt / mud', 'Scree / gravel', 'Volcanic', 'Keep the ground'], GE_DESTRUCT_KEEP = ['Restore on reload', 'Keep changes (saved in this browser)'];
 class DestructSystem extends PESystem {
   static key = 'destruct';
-  static needs = ['terrain', 'water'];
+  static needs = ['terrain', 'water', 'events', 'player', 'vegetation', 'roads'];
+  static uses = ['rocks', 'holes', 'groundstate', 'commands']; /* asked for when they are there */
   constructor() {
     super('terrain.destruct', { label: 'Destructible terrain: craters, digging, debris', file: 'terrain/destruct.js', groups: ['Destructible'] });
     this.stat = { craters: 0, digs: 0, changes: 0, ms: 0, maxMs: 0, lastMs: 0, parts: null };
@@ -40,8 +41,8 @@ class DestructSystem extends PESystem {
   init(R) {
     this.R = R;
     const G = this.G = R.engine, S = this;
-    G.terrainVer = G.terrainVer || 0;
-    G.terrainClear = G.terrainClear || [];
+    this.R.terrain.terrainVer = this.R.terrain.terrainVer || 0;
+    this.R.terrain.terrainClear = this.R.terrain.terrainClear || [];
     Predator.expose(G, this, {}, { terrainChanged: 'changed', crater: 'crater', dig: 'dig', terrainRestore: 'restore' });
     R.commands.on('crater', (a, b, c) => {
       if (a === 'restore')
@@ -57,8 +58,8 @@ class DestructSystem extends PESystem {
     GE.dig = (x, z) => S.dig(x, z);
     GE.terrainRestore = () => S.restore();
     GE.destruct = () => S.report();
-    if (G.events)
-      G.events.on('impact', e => {
+    if (this.R.events)
+      this.R.events.on('impact', e => {
         const P = state.game_engine.fx;
         if (!P.shotCraters || P.destruct === false || e.debris || e.moving || e.speed < 8 || this.R.core.time - S.shotT < .4)
           return;
@@ -74,12 +75,12 @@ class DestructSystem extends PESystem {
   }
   /* where a command acts: in front of the player, else the middle of the view, else the orbit target */
   aim(r) {
-    const G = this.G, Y = G.ply;
+    const Y = this.R.player.ply;
     if (Y && Y.on) {
       const f = (r || 6) * 1.6 + 3;
       return { x: Y.pos[0] - Math.sin(Y.yaw) * f, z: Y.pos[2] - Math.cos(Y.yaw) * f };
     }
-    const hit = G.pick && G.pick({ x: .5, y: .5 });
+    const hit = this.R.terrain.pick && this.R.terrain.pick({ x: .5, y: .5 });
     if (hit)
       return hit;
     const P = this.P();
@@ -87,21 +88,19 @@ class DestructSystem extends PESystem {
   }
   /* the land as it was before the first change, so it can be put back */
   snapTake() {
-    const G = this.G;
     if (this.snap)
       return;
-    this.snap = { H: Float32Array.from(G.H), ID: Uint8Array.from(G.ID), PL: Uint8Array.from(G.PL), PL2: Uint8Array.from(G.PL2), BIO: G.BIO ? G.BIO.slice() : null, roads: (G.roads || []).map(r => r.pts.slice()) };
+    this.snap = { H: Float32Array.from(this.R.terrain.H), ID: Uint8Array.from(this.R.terrain.ID), PL: Uint8Array.from(this.R.terrain.PL), PL2: Uint8Array.from(this.R.terrain.PL2), BIO: this.R.terrain.BIO ? this.R.terrain.BIO.slice() : null, roads: (this.R.terrain.roads || []).map(r => r.pts.slice()) };
   }
   /* ---------- the shared contract ---------- */
   changed(x0, z0, x1, z1, o = {}) {
-    const G = this.G;
-    if (!G.H || !this.R.terrain.heights || !G.T || !G.Tbuf)
+    if (!this.R.terrain.H || !this.R.terrain.heights || !this.R.vegetation.T || !this.R.core.Tbuf)
       return null;
     const t0 = performance.now(), N = GE_N, S = this.R.terrain.size, P = this.P(), tm = {};
     const cx = v => (v / S + .5) * N - .5, i0 = clamp(Math.floor(cx(Math.min(x0, x1))) - 1, 0, N - 1), i1 = clamp(Math.ceil(cx(Math.max(x0, x1))) + 1, 0, N - 1), j0 = clamp(Math.floor(cx(Math.min(z0, z1))) - 1, 0, N - 1), j1 = clamp(Math.ceil(cx(Math.max(z0, z1))) + 1, 0, N - 1);
-    const bx0 = ((i0 + .5) / N - .5) * S, bx1 = ((i1 + .5) / N - .5) * S, bz0 = ((j0 + .5) / N - .5) * S, bz1 = ((j1 + .5) / N - .5) * S, w = i1 - i0 + 1, h = j1 - j0 + 1, base = this.R.water.seaBase ? -(P.oceanDepth || 0) : 0, H = G.H, HW = this.R.terrain.heights, T = G.Tbuf;
+    const bx0 = ((i0 + .5) / N - .5) * S, bx1 = ((i1 + .5) / N - .5) * S, bz0 = ((j0 + .5) / N - .5) * S, bz1 = ((j1 + .5) / N - .5) * S, w = i1 - i0 + 1, h = j1 - j0 + 1, base = this.R.water.seaBase ? -(P.oceanDepth || 0) : 0, H = this.R.terrain.H, HW = this.R.terrain.heights, T = this.R.core.Tbuf;
     /* heights and the height texture, the box only (the same rule as composeT) */
-    let pk = G.peakY ?? -1e9;
+    let pk = this.R.water.peakY ?? -1e9;
     const sub = new Float32Array(w * h * 4), pl = new Uint8Array(w * h * 4), pl2 = new Uint8Array(w * h * 4);
     for (let j = j0; j <= j1; j++)
       for (let i = i0; i <= i1; i++) {
@@ -112,34 +111,34 @@ class DestructSystem extends PESystem {
         if (HW[c] > pk)
           pk = HW[c];
         T[c * 4] = HW[c];
-        T[c * 4 + 1] = G.ID[c];
-        T[c * 4 + 2] = G.SRC[c];
+        T[c * 4 + 1] = this.R.terrain.ID[c];
+        T[c * 4 + 2] = this.R.terrain.SRC[c];
         sub[k] = T[c * 4];
         sub[k + 1] = T[c * 4 + 1];
         sub[k + 2] = T[c * 4 + 2];
         sub[k + 3] = T[c * 4 + 3];
         for (let q = 0; q < 4; q++) {
-          pl[k + q] = G.PL[c * 4 + q];
-          pl2[k + q] = G.PL2[c * 4 + q];
+          pl[k + q] = this.R.terrain.PL[c * 4 + q];
+          pl2[k + q] = this.R.terrain.PL2[c * 4 + q];
         }
       }
-    G.peakY = pk;
+    this.R.water.peakY = pk;
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, G.T.tex);
+    gl.bindTexture(gl.TEXTURE_2D, this.R.vegetation.T.tex);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, i0, j0, w, h, gl.RGBA, FULL.type, FULL.type === gl.FLOAT ? sub : GP.toHalf(sub));
-    if (G.plT) {
-      gl.bindTexture(gl.TEXTURE_2D, G.plT);
+    if (this.R.vegetation.plT) {
+      gl.bindTexture(gl.TEXTURE_2D, this.R.vegetation.plT);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, i0, j0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pl);
     }
-    if (G.plT2) {
-      gl.bindTexture(gl.TEXTURE_2D, G.plT2);
+    if (this.R.vegetation.plT2) {
+      gl.bindTexture(gl.TEXTURE_2D, this.R.vegetation.plT2);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, i0, j0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pl2);
     }
     tm.tex = performance.now() - t0;
     const clear = o.clear ? (Array.isArray(o.clear) ? o.clear : [o.clear]) : null, inClear = (x, z) => !!clear && clear.some(c => (x - c.x) * (x - c.x) + (z - c.z) * (z - c.z) < c.r * c.r);
     /* plants: the chunks the box touches */
     let pRm = 0, pMv = 0;
-    const V = G.veg;
+    const V = this.R.vegetation.veg;
     if (V && V.ch && V.box && !(V.queue && V.queue.length)) {
       const ch = V.ch.slice(), off = [.1, .1, .1, .02, .03, .03];
       for (let cj = j0 >> 4; cj <= j1 >> 4; cj++)
@@ -191,16 +190,16 @@ class DestructSystem extends PESystem {
         for (let j = j0; j <= j1; j++)
           for (let i = i0; i <= i1; i++) {
             const c = j * N + i;
-            V.gm[c] = Math.min(V.gm[c], G.PL2[c * 4]);
-            V.fm[c] = Math.min(V.fm[c], G.PL2[c * 4 + 1]);
+            V.gm[c] = Math.min(V.gm[c], this.R.terrain.PL2[c * 4]);
+            V.fm[c] = Math.min(V.fm[c], this.R.terrain.PL2[c * 4 + 1]);
           }
     }
     tm.plants = performance.now() - t0 - tm.tex;
     /* rocks, roads */
-    const rk = typeof Rocks !== 'undefined' && Rocks.terrainBox ? Rocks.terrainBox(bx0, bz0, bx1, bz1, clear) : null;
+    const rk = this.R.rocks && this.R.rocks.terrainBox ? this.R.rocks.terrainBox(bx0, bz0, bx1, bz1, clear) : null;
     let rd = 0;
-    if (G.roads && G.roads.length) {
-      for (const r of G.roads) {
+    if (this.R.terrain.roads && this.R.terrain.roads.length) {
+      for (const r of this.R.terrain.roads) {
         const p = r.pts;
         for (let k = 0; k < r.n; k++) {
           const x = p[k * 3], z = p[k * 3 + 1];
@@ -214,39 +213,39 @@ class DestructSystem extends PESystem {
         }
       }
       if (rd)
-        G.roadMesh();
+        this.R.roads.roadMesh();
     }
     tm.rocksRoads = performance.now() - t0 - tm.tex - tm.plants;
     /* the baked ground, the box only; water and shore only if there is water near */
-    const mb = G.macBox;
-    G.macBox = mb ? [Math.min(mb[0], bx0), Math.min(mb[1], bz0), Math.max(mb[2], bx1), Math.max(mb[3], bz1)] : [bx0, bz0, bx1, bz1];
+    const mb = this.R.terrain.macBox;
+    this.R.terrain.macBox = mb ? [Math.min(mb[0], bx0), Math.min(mb[1], bz0), Math.max(mb[2], bx1), Math.max(mb[3], bz1)] : [bx0, bz0, bx1, bz1];
     let wet = false;
     for (let j = Math.max(0, j0 - 3); j <= Math.min(N - 1, j1 + 3) && !wet; j++)
       for (let i = Math.max(0, i0 - 3); i <= Math.min(N - 1, i1 + 3); i++) {
         const c = j * N + i;
-        if ((this.R.water.seaBase && G.OC[c]) || (G.WD && G.WD[c * 4] > .01)) {
+        if ((this.R.water.seaBase && this.R.terrain.OC[c]) || (this.R.water.WD && this.R.water.WD[c * 4] > .01)) {
           wet = true;
           break;
         }
       }
     if (wet) {
-      G.wake();
-      G.dShore = true;
+      this.R.water.wake();
+      this.R.water.dShore = true;
     }
-    G.shDirty = true;
-    G.bkDirty = true;
-    G.terrainVer = (G.terrainVer || 0) + 1;
+    this.R.water.shDirty = true;
+    this.R.terrain.bkDirty = true;
+    this.R.terrain.terrainVer = (this.R.terrain.terrainVer || 0) + 1;
     this.stat.changes++;
-    if (G.events)
-      G.events.emit('terrainChanged', { x0: bx0, z0: bz0, x1: bx1, z1: bz1 });
+    if (this.R.events)
+      this.R.events.emit('terrainChanged', { x0: bx0, z0: bz0, x1: bx1, z1: bz1 });
     const ms = performance.now() - t0;
     tm.total = ms;
     return { cells: w * h, box: [bx0, bz0, bx1, bz1], plantsRemoved: pRm, plantsMoved: pMv, rocks: rk, roadPoints: rd, water: wet, ms: +ms.toFixed(2), parts: Object.fromEntries(Object.entries(tm).map(([k, v]) => [k, +v.toFixed(2)])) };
   }
   /* ---------- an explosion ---------- */
   crater(x, z, r, o = {}) {
-    const G = this.G, P = this.P();
-    if (!G.H || !this.R.terrain.heights)
+    const P = this.P();
+    if (!this.R.terrain.H || !this.R.terrain.heights)
       return null;
     if (P.destruct === false && !o.force)
       return { off: 'Destructible terrain is off (setting)' };
@@ -256,7 +255,7 @@ class DestructSystem extends PESystem {
     if (!isFinite(x) || !isFinite(z))
       return null;
     r = Math.max(cell * 1.2, +(r ?? P.craterSize ?? 10) || 10);
-    const depth = o.depth ?? r * (P.craterDepth ?? .45), rim = o.rim ?? r * (P.craterRim ?? .12), out = 1.8, R2 = r * out * 1.2, H = G.H, ci = (x / S + .5) * N - .5, cj = (z / S + .5) * N - .5, Rc = R2 / cell, sd = o.seed ?? (Math.abs(Math.round(x * 3.1 + z * 7.3)) % 997);
+    const depth = o.depth ?? r * (P.craterDepth ?? .45), rim = o.rim ?? r * (P.craterRim ?? .12), out = 1.8, R2 = r * out * 1.2, H = this.R.terrain.H, ci = (x / S + .5) * N - .5, cj = (z / S + .5) * N - .5, Rc = R2 / cell, sd = o.seed ?? (Math.abs(Math.round(x * 3.1 + z * 7.3)) % 997);
     const mat = (o.ground ?? P.craterGround) === 'Keep the ground' ? -1 : Math.max(0, GE_MATS.indexOf(o.ground ?? P.craterGround ?? 'Dirt / mud'));
     this.snapTake();
     let cells = 0;
@@ -269,24 +268,24 @@ class DestructSystem extends PESystem {
         H[c] = Math.max(0, H[c] + dh);
         cells++;
         if (mat >= 0 && rho < (o.matR ?? .95)) {
-          G.ID[c] = mat;
-          if (G.BIO)
-            G.BIO[c] = 0;
+          this.R.terrain.ID[c] = mat;
+          if (this.R.terrain.BIO)
+            this.R.terrain.BIO[c] = 0;
         }
         if (rho < (o.plantR ?? 1.2)) {
           for (let k = 0; k < 4; k++)
-            G.PL[c * 4 + k] = 0;
-          G.PL2[c * 4] = 0;
-          G.PL2[c * 4 + 1] = 0;
+            this.R.terrain.PL[c * 4 + k] = 0;
+          this.R.terrain.PL2[c * 4] = 0;
+          this.R.terrain.PL2[c * 4 + 1] = 0;
         }
       }
     const tEdit = performance.now() - t0, clr = { x, z, r: r * (o.plantR ?? 1.2) };
-    G.terrainClear.push({ x, z, r: r * 1.1 });
+    this.R.terrain.terrainClear.push({ x, z, r: r * 1.1 });
     const ch = this.changed(x - R2 - cell, z - R2 - cell, x + R2 + cell, z + R2 + cell, { clear: clr });
-    if (typeof Holes !== 'undefined' && (o.punch ?? (P.craterPunch && o.kind !== 'd')))
-      Holes.punch(x, z, r, o); /* Punch through: the crater breaks into a shaft (terrain/holes.js) */
-    if (typeof GroundState !== 'undefined')
-      GroundState.crater(x, z, r); /* v181: the blast dries the ground and clears snow; crater detail in the stamp map */
+    if (this.R.holes && (o.punch ?? (P.craterPunch && o.kind !== 'd')))
+      this.R.holes.punch(x, z, r, o); /* Punch through: the crater breaks into a shaft (terrain/holes.js) */
+    if (this.R.groundstate)
+      this.R.groundstate.crater(x, z, r); /* v181: the blast dries the ground and clears snow; crater detail in the stamp map */
     const tD = performance.now(), nd = o.replay ? 0 : o.debris ?? Math.round(P.debrisCount ?? 8);
     if (nd > 0 && P.destructDebris !== false)
       this.debris(x, z, r, mat, nd, o.force ? 1 : P.debrisForce ?? 1);
@@ -313,32 +312,31 @@ class DestructSystem extends PESystem {
   }
   /* ---------- debris through the physics ---------- */
   debris(x, z, r, mat, n, force) {
-    const G = this.G, P = this.P();
-    if (!G.balls)
-      G.balls = [];
+    const P = this.P();
+    if (!this.R.player.balls)
+      this.R.player.balls = [];
     const m = mat > 0 ? mat : Math.max(0, GE_MATS.indexOf('Rock')), pal = (typeof GE_PAL !== 'undefined' && GE_PAL[m]) || [110, 100, 90], k = Math.sqrt(r / 8) * force;
     for (let q = 0; q < n; q++) {
       const a = Math.random() * 6.2832, el = .55 + Math.random() * .75, sp = (5 + Math.random() * 6) * k, dir = [Math.cos(a) * Math.cos(el), Math.sin(el), Math.sin(a) * Math.cos(el)], s = clamp(r * (.035 + .05 * Math.random()), .12, 1.4);
       const hs = [s * (.7 + .6 * Math.random()), s * (.45 + .4 * Math.random()), s * (.7 + .6 * Math.random())], rr = (hs[0] + hs[1] + hs[2]) / 3, sx = x + dir[0] * r * .25, sz = z + dir[2] * r * .25, sh = .75 + .4 * Math.random();
-      G.balls.push({ ...geBallBody(sx, this.R.terrain.heightAt(sx, sz) + rr + .4, sz, dir[0] * sp, dir[1] * sp, dir[2] * sp, (Math.random() - .5) * 12, (Math.random() - .5) * 12, (Math.random() - .5) * 12), /* v185: arrays from the pool (collision/ball_pool.js) */
+      this.R.player.balls.push({ ...geBallBody(sx, this.R.terrain.heightAt(sx, sz) + rr + .4, sz, dir[0] * sp, dir[1] * sp, dir[2] * sp, (Math.random() - .5) * 12, (Math.random() - .5) * 12, (Math.random() - .5) * 12), /* v185: arrays from the pool (collision/ball_pool.js) */
         r: rr, m: RP.massOf(2000, 8 * hs[0] * hs[1] * hs[2]), col: [pal[0] / 255 * sh, pal[1] / 255 * sh, pal[2] / 255 * sh, m + .05], air: true, debris: true, hs, born: this.R.core.time || 0 });
     }
-    let nd = G.balls.filter(b => b.debris).length;
+    let nd = this.R.player.balls.filter(b => b.debris).length;
     while (nd > GP_DEBRIS_MAX) {
-      geBallFree(G.balls.splice(G.balls.findIndex(b => b.debris), 1)[0]);
+      geBallFree(this.R.player.balls.splice(this.R.player.balls.findIndex(b => b.debris), 1)[0]);
       nd--;
     }
   }
   tick(dt, P) {
-    const G = this.G;
     /* a new world: the old changes no longer apply; kept changes are made again for this world */
-    if (G.genN !== this.genN && !G.genJob && G.H && this.R.terrain.heights) {
-      this.genN = G.genN;
+    if (this.R.terrain.genN !== this.genN && !this.R.terrain.genJob && this.R.terrain.H && this.R.terrain.heights) {
+      this.genN = this.R.terrain.genN;
       this.snap = null;
       this.ops = [];
-      G.terrainClear = [];
-      if (G.balls)
-        G.balls = G.balls.filter(b => !b.debris);
+      this.R.terrain.terrainClear = [];
+      if (this.R.player.balls)
+        this.R.player.balls = this.R.player.balls.filter(b => !b.debris);
       if (P.destructKeep === GE_DESTRUCT_KEEP[1]) {
         const L = this.load();
         for (const op of L)
@@ -346,7 +344,7 @@ class DestructSystem extends PESystem {
         this.ops = L;
       }
     }
-    const A = G.balls;
+    const A = this.R.player.balls;
     if (!A || !A.length)
       return;
     const life = P.debrisLife ?? 15;
@@ -367,7 +365,7 @@ class DestructSystem extends PESystem {
   } /* a chunk is not a ball: on the ground it stops instead of rolling on */
   /* ---------- keep / restore ---------- */
   key() {
-    return 'pe_destruct|' + (this.G.genSig || '');
+    return 'pe_destruct|' + (this.R.core.genSig || '');
   }
   save() {
     const P = this.P();
@@ -388,47 +386,47 @@ class DestructSystem extends PESystem {
     }
   }
   restore() {
-    const G = this.G, s = this.snap, P = this.P();
+    const s = this.snap, P = this.P();
     try {
       localStorage.removeItem(this.key());
     }
     catch (e) { }
     this.ops = [];
-    G.terrainClear = [];
-    if (G.balls)
-      G.balls = G.balls.filter(b => !b.debris);
+    this.R.terrain.terrainClear = [];
+    if (this.R.player.balls)
+      this.R.player.balls = this.R.player.balls.filter(b => !b.debris);
     if (!s)
       return { restored: false, why: 'nothing was changed' };
-    G.H.set(s.H);
-    G.ID.set(s.ID);
-    G.PL.set(s.PL);
-    G.PL2.set(s.PL2);
-    if (s.BIO && G.BIO)
-      G.BIO.set(s.BIO);
-    (G.roads || []).forEach((r, i) => {
+    this.R.terrain.H.set(s.H);
+    this.R.terrain.ID.set(s.ID);
+    this.R.terrain.PL.set(s.PL);
+    this.R.terrain.PL2.set(s.PL2);
+    if (s.BIO && this.R.terrain.BIO)
+      this.R.terrain.BIO.set(s.BIO);
+    (this.R.terrain.roads || []).forEach((r, i) => {
       if (s.roads[i] && s.roads[i].length === r.pts.length)
         r.pts.set ? r.pts.set(s.roads[i]) : s.roads[i].forEach((v, k) => r.pts[k] = v);
     });
     this.snap = null;
-    G.composeT(P);
-    G.dPl = true;
-    G.dScatter = this.R.core.time + .1;
-    if (G.roads && G.roads.length)
-      G.roadMesh();
-    if (typeof Rocks !== 'undefined')
-      Rocks.sig = '';
-    G.terrainVer = (G.terrainVer || 0) + 1;
-    if (G.events)
-      G.events.emit('terrainChanged', { x0: -this.R.terrain.size / 2, z0: -this.R.terrain.size / 2, x1: this.R.terrain.size / 2, z1: this.R.terrain.size / 2 });
+    this.R.water.compose(P);
+    this.R.terrain.dPl = true;
+    this.R.vegetation.dScatter = this.R.core.time + .1;
+    if (this.R.terrain.roads && this.R.terrain.roads.length)
+      this.R.roads.roadMesh();
+    if (this.R.rocks)
+      this.R.rocks.sig = '';
+    this.R.terrain.terrainVer = (this.R.terrain.terrainVer || 0) + 1;
+    if (this.R.events)
+      this.R.events.emit('terrainChanged', { x0: -this.R.terrain.size / 2, z0: -this.R.terrain.size / 2, x1: this.R.terrain.size / 2, z1: this.R.terrain.size / 2 });
     return { restored: true };
   }
   report() {
     const s = this.stat;
-    return { ...s, avgMs: s.craters + s.digs ? +(s.ms / (s.craters + s.digs)).toFixed(2) : 0, debris: (this.G.balls || []).filter(b => b.debris).length, kept: this.ops.length, terrainVer: this.G.terrainVer, holes: typeof Holes !== 'undefined' ? Holes.report() : 'none' };
+    return { ...s, avgMs: s.craters + s.digs ? +(s.ms / (s.craters + s.digs)).toFixed(2) : 0, debris: (this.R.player.balls || []).filter(b => b.debris).length, kept: this.ops.length, terrainVer: this.R.terrain.terrainVer, holes: this.R.holes ? this.R.holes.report() : 'none' };
   }
   line() {
     const s = this.stat, n = s.craters + s.digs;
-    return n ? `destructible ground: ${s.craters} craters, ${s.digs} digs · ${(s.ms / n).toFixed(1)} ms each (most ${s.maxMs} ms) · ${(this.G.balls || []).filter(b => b.debris).length} debris flying · ${this.ops.length} changes kept` : 'destructible ground: no craters yet';
+    return n ? `destructible ground: ${s.craters} craters, ${s.digs} digs · ${(s.ms / n).toFixed(1)} ms each (most ${s.maxMs} ms) · ${(this.R.player.balls || []).filter(b => b.debris).length} debris flying · ${this.ops.length} changes kept` : 'destructible ground: no craters yet';
   }
 }
 GameEngine.schema.Destructible = { destruct: { v: true, label: 'Destructible terrain (craters, digging)' }, craterSize: [10, 4, 40, .5, 'Crater radius (m)'], craterDepth: [.45, .05, 1, .01, 'Crater depth (\u00d7 radius)'],

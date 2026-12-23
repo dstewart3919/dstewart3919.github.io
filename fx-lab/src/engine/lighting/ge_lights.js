@@ -12,7 +12,8 @@
    ===================================================================== */
 class LightingSystem extends PESystem {
   static key = 'lighting';
-  static needs = [];
+  static needs = ['gui', 'player', 'entities', 'frame'];
+  static uses = ['shaftMedium']; /* asked for when they are there */
   constructor() {
     super('lighting', { label: 'Lighting and shadows', file: 'lighting/ge_lights.js', groups: ['Shadows', 'Light shafts and spot lights'] });
     this._pm66 = null;
@@ -116,9 +117,9 @@ class LightingSystem extends PESystem {
       }
       catch (e) { }
     } /* once: the new frame-rate floor */
-    if (this.G.spotBtn && this.G.spotBtn.textContent !== this.spotLabel(P))
-      this.G.spotBtn.textContent = this.spotLabel(P);
-    const Y = this.G.ply, m = GE_SPOTS.indexOf(P.spot);
+    if (this.R.gui.spotBtn && this.R.gui.spotBtn.textContent !== this.spotLabel(P))
+      this.R.gui.spotBtn.textContent = this.spotLabel(P);
+    const Y = this.R.player.ply, m = GE_SPOTS.indexOf(P.spot);
     if (m < 1 || !Y || !Y.on || Y.fly)
       return { uSpP: [0, 0, 0, 0] };
     const fp = Y.fp, el = fp ? Y.fpPitch - .04 : Math.max(-.6, Math.min(.5, .42 - Y.pitch * .75)) - .28, ce = Math.cos(el), dir = [-Math.sin(Y.yaw) * ce, Math.sin(el), -Math.cos(Y.yaw) * ce], rt = [Math.cos(Y.yaw), 0, -Math.sin(Y.yaw)], H = typeof GP_HALF !== 'undefined' ? GP_HALF : .48, R = typeof GP_R !== 'undefined' ? GP_R : .35, p = Y.pos, up = fp ? H + R * .35 - .22 : H * .7, sd = fp ? .28 : .38, fw = fp ? .15 : .45, pos = [p[0] + rt[0] * sd + dir[0] * fw, p[1] + up + dir[1] * fw, p[2] + rt[2] * sd + dir[2] * fw], K = [[20, .35, '#ffe6c4'], [15, .22, '#fff0d8'], [22, .05, '#fffaf0']][m - 1], ang = K[0] * (P.spotAngle ?? 1) * Math.PI / 180, c = hex2lin(K[2]), pw = P.spotPower ?? 80, t = (this.R.core.time || 0);
@@ -127,7 +128,7 @@ class LightingSystem extends PESystem {
   }
   /* screen place, strength and length of the light shafts from an effect object that asks for them (shafts:true in GE_ORBFX) */
   obShaftU(P, eye, cam, zoom, aspect) {
-    const o = this.G.orb, E = typeof GE_ORBFX !== 'undefined' && GE_ORBFX.find(e => e.name === P.orbFx);
+    const o = this.R.entities.orb, E = typeof GE_ORBFX !== 'undefined' && GE_ORBFX.find(e => e.name === P.orbFx);
     if (!o || !E || !E.shafts || P.onEffect === false)
       return [0, 0, 0, 0]; /* v139: the Effect object switch turns its light shafts off too */
     const d = V3.sub(o.c, eye), z = V3.dot(d, cam.f);
@@ -140,38 +141,38 @@ class LightingSystem extends PESystem {
   /* GPU timers (EXT_disjoint_timer_query_webgl2), where the browser has them: each pass gets its own query, read a few frames later, so the profile no longer
      stalls the GPU after every pass. Without them, each pass is timed by waiting for the GPU (pmSync). */
   pmGq(f) {
-    const G = this.prof && this.prof.gq;
-    if (!G)
+    const Q = this.prof && this.prof.gq;
+    if (!Q)
       return;
     try {
-      f(G);
+      f(Q);
     }
     catch (e) {
       this.prof.gq = null;
     }
   }
-  pmBegin(G) {
+  pmBegin(Q) {
     const q = gl.createQuery();
-    gl.beginQuery(G.ext.TIME_ELAPSED_EXT, q);
-    G.open = q;
+    gl.beginQuery(Q.ext.TIME_ELAPSED_EXT, q);
+    Q.open = q;
   }
-  pmClose(G, lab) {
-    if (!G.open)
+  pmClose(Q, lab) {
+    if (!Q.open)
       return;
-    gl.endQuery(G.ext.TIME_ELAPSED_EXT);
-    G.pend.push({ q: G.open, lab });
-    G.open = null;
+    gl.endQuery(Q.ext.TIME_ELAPSED_EXT);
+    Q.pend.push({ q: Q.open, lab });
+    Q.open = null;
   }
-  pmPoll(G) {
-    const dis = gl.getParameter(G.ext.GPU_DISJOINT_EXT);
-    while (G.pend.length) {
-      const p = G.pend[0];
+  pmPoll(Q) {
+    const dis = gl.getParameter(Q.ext.GPU_DISJOINT_EXT);
+    while (Q.pend.length) {
+      const p = Q.pend[0];
       if (!gl.getQueryParameter(p.q, gl.QUERY_RESULT_AVAILABLE))
         break;
-      G.pend.shift();
+      Q.pend.shift();
       if (!dis) {
-        G.acc[p.lab] = (G.acc[p.lab] || 0) + gl.getQueryParameter(p.q, gl.QUERY_RESULT) / 1e6;
-        G.n[p.lab] = (G.n[p.lab] || 0) + 1;
+        Q.acc[p.lab] = (Q.acc[p.lab] || 0) + gl.getQueryParameter(p.q, gl.QUERY_RESULT) / 1e6;
+        Q.n[p.lab] = (Q.n[p.lab] || 0) + 1;
       }
       gl.deleteQuery(p.q);
     }
@@ -181,9 +182,9 @@ class LightingSystem extends PESystem {
     if (!R || !R.on)
       return;
     if (R.gq) {
-      this.pmGq(G => {
-        if (!G.drain)
-          this.pmBegin(G);
+      this.pmGq(Q => {
+        if (!Q.drain)
+          this.pmBegin(Q);
       });
       if (R.gq) {
         R.t0 = performance.now();
@@ -204,10 +205,10 @@ class LightingSystem extends PESystem {
     if (!R || !R.on || R.t0 == null)
       return;
     if (R.gq) {
-      this.pmGq(G => {
-        if (!G.drain) {
-          this.pmClose(G, lab);
-          this.pmBegin(G);
+      this.pmGq(Q => {
+        if (!Q.drain) {
+          this.pmClose(Q, lab);
+          this.pmBegin(Q);
         }
       });
       if (R.gq) {
@@ -228,19 +229,19 @@ class LightingSystem extends PESystem {
       return;
     if (R.gq) {
       let done = false;
-      this.pmGq(G => {
-        this.pmClose(G, 'frame end');
-        this.pmPoll(G);
-        if (!G.drain) {
+      this.pmGq(Q => {
+        this.pmClose(Q, 'frame end');
+        this.pmPoll(Q);
+        if (!Q.drain) {
           R.f = (R.f || 0) + 1;
           if (R.f >= 30)
-            G.drain = 1;
+            Q.drain = 1;
           return;
         }
-        G.drain++;
-        if (G.pend.length && G.drain < 90)
+        Q.drain++;
+        if (Q.pend.length && Q.drain < 90)
           return;
-        const E = Object.entries(G.acc).filter(([k]) => k !== 'frame end').map(([k, v]) => [k, v / (G.n[k] || 1)]), tot = E.reduce((a, b) => a + b[1], 0);
+        const E = Object.entries(Q.acc).filter(([k]) => k !== 'frame end').map(([k, v]) => [k, v / (Q.n[k] || 1)]), tot = E.reduce((a, b) => a + b[1], 0);
         R.on = false;
         R.n = R.f;
         R.res = E.map(([k, v]) => k + ' ' + v.toFixed(2)).join(' \u00b7 ') + ' \u00b7 total ' + tot.toFixed(2) + ' \u00b7 gpu timers 1';
@@ -263,8 +264,8 @@ class LightingSystem extends PESystem {
   }
   spotNext(P) {
     P.spot = GE_SPOTS[(GE_SPOTS.indexOf(P.spot) + 1) % GE_SPOTS.length];
-    if (this.G.spotBtn)
-      this.G.spotBtn.textContent = this.spotLabel(P);
+    if (this.R.gui.spotBtn)
+      this.R.gui.spotBtn.textContent = this.spotLabel(P);
     return P.spot;
   }
   spotLabel(P) {
@@ -273,7 +274,7 @@ class LightingSystem extends PESystem {
   /* shafts and the spot's beam at half resolution, added over the finished scene (its alpha, the distance, is left alone) */
   lightsDraw(P, U, eye, cam, zoom, aspect, w, h) {
     this.lxOn = 0;
-    const ob = this.obShaftU(P, eye, cam, zoom, aspect), L0 = this.G.sunL || [0, 1, 0], sm = L0[1] > -.02 ? GE_SHAFTS.indexOf(P.shafts) : 0, sv = this.spotVol || [0, 0, 0, 0], spOn = U.uSpP && U.uSpP[3] > 0 && sv[0] > 0;
+    const ob = this.obShaftU(P, eye, cam, zoom, aspect), L0 = this.R.frame.sunL || [0, 1, 0], sm = L0[1] > -.02 ? GE_SHAFTS.indexOf(P.shafts) : 0, sv = this.spotVol || [0, 0, 0, 0], spOn = U.uSpP && U.uSpP[3] > 0 && sv[0] > 0;
     if (sm < 1 && !spOn && !ob[2])
       return; /* no sun, no shafts */
     const LX = this.lightsInit(), hw = Math.max(8, w >> 2), hh = Math.max(8, h >> 2); /* quarter resolution (1/16 of the pixels): shafts and beams are soft, the final pass upsamples by depth */
@@ -288,7 +289,7 @@ class LightingSystem extends PESystem {
       LX.half.h = hh;
     }
     let sun2 = [0, 0, 0, .05];
-    const L = this.G.sunL || [0, 1, 0];
+    const L = this.R.frame.sunL || [0, 1, 0];
     if (sm === 1) {
       const z = V3.dot(L, cam.f);
       if (z > .05) {
@@ -296,13 +297,13 @@ class LightingSystem extends PESystem {
         sun2 = [u, v, Math.max(0, Math.min(1, e / .3)) * Math.min(1, z * 4), .11];
       }
     }
-    pass(LX.vol, { ...U, ...FXR.camU(eye, cam, zoom, aspect), uScene: { tex: this.G.fin.tex }, uSh: [sm < 1 ? 0 : sm, P.shaftI ?? 1, sm === 2 ? (P.shaftSteps ?? 16) : 40, P.shaftDist ?? 160], uSun2: sun2, uSpV: spOn ? sv : [0, 0, 0, 0], uOb: ob, uJit: this.G.taaOn ? [((this.R.core.frameN | 0) % 8) * 7.13, ((this.R.core.frameN | 0) % 8) * 3.71] : [0, 0], /* with TAA the noise moves every frame and the blend averages it */ uG: P.shaftG ?? .6 }, LX.half);
+    pass(LX.vol, { ...U, ...FXR.camU(eye, cam, zoom, aspect), uScene: { tex: this.R.frame.fin.tex }, uSh: [sm < 1 ? 0 : sm, P.shaftI ?? 1, sm === 2 ? (P.shaftSteps ?? 16) : 40, P.shaftDist ?? 160], uSun2: sun2, uSpV: spOn ? sv : [0, 0, 0, 0], uOb: ob, uJit: this.R.frame.taaOn ? [((this.R.core.frameN | 0) % 8) * 7.13, ((this.R.core.frameN | 0) % 8) * 3.71] : [0, 0], /* with TAA the noise moves every frame and the blend averages it */ uG: P.shaftG ?? .6 }, LX.half);
     pass(LX.blur, { uL: { tex: LX.half.tex }, uPx: [1 / hw, 1 / hh] }, LX.half2);
     this.lxOn = 1;
     this.lxPx = [1 / hw, 1 / hh];
   }
   lxU() {
-    return this.lxOn ? { uLx: { tex: this.lx.half2.tex }, uLxK: [typeof ShaftMedium !== 'undefined' && ShaftMedium.under ? 2 : 1, ...this.lxPx] } : { uLx: { tex: FXR.refl.dummy2D().tex }, uLxK: [0, 0, 0] };
+    return this.lxOn ? { uLx: { tex: this.lx.half2.tex }, uLxK: [this.R.shaftMedium && this.R.shaftMedium.under ? 2 : 1, ...this.lxPx] } : { uLx: { tex: FXR.refl.dummy2D().tex }, uLxK: [0, 0, 0] };
   }
   /* the atmospheric sky into the sky cube; returns true when it did the job */
   atmSky(P, L, gnd) {
@@ -313,9 +314,9 @@ class LightingSystem extends PESystem {
     pass(LX.lut, { uSunA: sa, uAt: at }, LX.lutT);
     for (let i = 0; i < 6; i++) {
       const b = FXR.refl.faceBasis(i);
-      pass(LX.gen, { uLut: { tex: LX.lutT.tex }, uSunA: sa, uAt: at, uSunL: L, uGnd: gnd, uRo: [0, 0, 0], uF: b.f, uR: b.r, uU: b.u, uAspect: 1, uZoom: 1 }, this.G.sky.faces[i]);
+      pass(LX.gen, { uLut: { tex: LX.lutT.tex }, uSunA: sa, uAt: at, uSunL: L, uGnd: gnd, uRo: [0, 0, 0], uF: b.f, uR: b.r, uU: b.u, uAspect: 1, uZoom: 1 }, this.R.core.skyState.faces[i]);
     }
-    this.G.sky.mip();
+    this.R.core.skyState.mip();
   }
 }
 Predator.forward('lighting', { "lightsInit": "lightsInit", "spotU": "spotU", "obShaftU": "obShaftU", "pmGq": "pmGq", "pmBegin": "pmBegin", "pmClose": "pmClose", "pmPoll": "pmPoll", "pm0": "pm0", "pmSync": "pmSync", "pm": "pm", "pmEnd": "pmEnd", "profStart": "profStart", "spotNext": "spotNext", "spotLabel": "spotLabel", "lightsDraw": "lightsDraw", "lxU": "lxU", "atmSky": "atmSky" }); /* the engine's old method names, usable from load (see Predator.forward) */

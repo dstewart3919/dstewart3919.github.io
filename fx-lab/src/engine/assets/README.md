@@ -10,6 +10,10 @@ asset manager (class AssetSystem, `Assets`): fetch, unpack and cache packed mode
 assets: the part of  that belongs to this system
 
 
+## `pe_targets_shared.js` (1 KB)
+assets: the part of  that belongs to this system
+
+
 ## `pe_targets.js` (7 KB)
 assets: the part of  that belongs to this system
 

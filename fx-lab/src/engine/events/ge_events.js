@@ -34,6 +34,7 @@ const GE_EVENTS = ['footstep', 'impact', 'shot', 'splash', 'material.change', 'w
 class EventSystem extends PESystem {
   static key = 'events';
   static needs = [];
+  static uses = ['log', 'player']; /* asked for when they are there */
   static persist = ['subs', 'q', 'log', 'count', 'warned', 'W', 'frame']; /* kept across reload <system> (core/pe_iface.js) */
   constructor() {
     super('events', { label: 'Event system', file: 'events/ge_events.js' });
@@ -117,7 +118,7 @@ class EventSystem extends PESystem {
   /* settings and states that publish events when they change: the hour, the weather, the camera mode and the player's state.
      The first frame only records them, so a page load publishes nothing. */
   watch(P, G) {
-    const W = this.W, E = this, Y = G.ply;
+    const W = this.W, E = this, Y = this.R.player && this.R.player.ply;
     {
       const hr = P.hour, hf = Math.floor(hr);
       if (W.hr != null && (hf !== W.hf || Math.abs(hr - W.hr) > .25))
@@ -155,7 +156,7 @@ GameEngine.setDebug = function (on) {
     cb.checked = PE_DEBUG;
   if (!PE_DEBUG)
     this.stat = '';
-  if (typeof PELog !== 'undefined')
-    PELog.badge();
+  if (Predator.R.log)
+    Predator.R.log.badge();
   return PE_DEBUG;
 };

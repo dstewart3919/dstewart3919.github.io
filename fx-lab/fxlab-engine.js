@@ -292,11 +292,12 @@ function geUse(P, uni) {
         try {
           const q = program(half ? geHalfSrc(ins(P._src[0])) : ins(P._src[0]), ins(P._src[1]));
           v = P.cache[K] = { p: q.p, u: q.u };
+          Predator.glForget(q); /* the variant belongs to P, whoever draws with it first */
         }
         catch (e) {
           console.warn('shader variant', K, e);
-          if (typeof PELog !== 'undefined')
-            PELog.add('shader variant', '[' + (K || 'none') + '] ' + String(e && e.message || e).slice(0, 400));
+          if (Predator.R.log)
+            Predator.R.log.add('shader variant', '[' + (K || 'none') + '] ' + String(e && e.message || e).slice(0, 400));
           v = P.cache[K] = P.cache[''];
         }
       }
@@ -575,6 +576,12 @@ const GE_CONIFERS = ['Conifer', ...Object.keys(DP.tree.TREE_PRESETS).filter(k =>
 const GE_BROAD = Object.keys(DP.tree.TREE_PRESETS).filter(k => !DP.tree.BUSH_PRESETS.includes(k) && !GE_CONIFERS.includes(k));
 
 /* =====================================================================
+   Predator Engine · renderer · constants, shader text and helpers of pe_texcap.js that other systems use (renderer/pe_texcap_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before pe_texcap.js.
+   ===================================================================== */
+const PE_TEXCAP = { real: 0, real3: 0, forced: 0, cap: 0, why: 'device limit', n: 0, list: new Map(), bad: new Map(), tex: new WeakMap(), fb: new WeakMap(), cur: null, curR: null, sh: 0, vp: [0, 0, 0, 0], sc: [0, 0, 0, 0], vpSet: false, scSet: false, o: {}, biggest: 0 };
+
+/* =====================================================================
    Predator Engine · renderer · texture size cap (renderer/pe_texcap.js): class TexCapSystem (TexCap). v185.
    A phone's GPU has a largest texture size (gl.MAX_TEXTURE_SIZE: 4096 on many, 2048 on some old ones). A texture or render target asked for above it
    is simply not made: the pass that draws into it draws nothing and everything that reads it reads black. This file makes that impossible, for every
@@ -597,7 +604,6 @@ const GE_BROAD = Object.keys(DP.tree.TREE_PRESETS).filter(k => !DP.tree.BUSH_PRE
    TexCap.report() / GE.texcap()   the same as data        command: texcap [size|off]   a cap for textures made from now on
    This file is the hooks and loads early (before anything makes a texture); the system, its setting and its Report line are in renderer/pe_texcap_sys.js.
    ===================================================================== */
-const PE_TEXCAP = { real: 0, real3: 0, forced: 0, cap: 0, why: 'device limit', n: 0, list: new Map(), bad: new Map(), tex: new WeakMap(), fb: new WeakMap(), cur: null, curR: null, sh: 0, vp: [0, 0, 0, 0], sc: [0, 0, 0, 0], vpSet: false, scSet: false, o: {}, biggest: 0 };
 /* n, or the cap if that is smaller */
 function peCap(n) {
   const c = PE_TEXCAP.cap;
@@ -2083,10 +2089,11 @@ class PECore {
     this.forward(sys, Object.fromEntries(Object.keys(def.methods).map(m => [m, m])));
   }
   /* the class for a system made only of parts */
-  partClass(name, key) {
+  partClass(name, key, uses = []) {
     return class extends PESystem {
       static key = key;
       static needs = [];
+      static uses = uses; /* the systems its parts reach through R */
       constructor() {
         super(name, {});
       }
@@ -2118,7 +2125,7 @@ class PECore {
     return s;
   }
   wire(engine) {
-    const R = this.R = { core: this, engine, gl: typeof gl !== 'undefined' ? gl : null };
+    const R = this.R = Object.assign(this.R || {}, { core: this, engine, gl: typeof gl !== 'undefined' ? gl : null }); /* R is there from the first make() (core/pe_publish.js) */
     for (const s of this.made || [])
       R[s.constructor.key || s.name] = s;
     for (const s of this.made || []) {
@@ -2277,7 +2284,8 @@ PECore.prototype.autoMake = function () {
    Registrations are owned: while a system's init runs (and while its file is evaluated again by reload) the steps, jobs, passes, busy and fresh hooks,
    pauses, shared uniforms, shader flags, commands, event subscriptions and object-flag kinds it signs in are noted against it. dispose() (the default on
    every system) takes them all out again, plus anything signed in under its name, then calls the system's own disposeGL() (its meshes and textures) and
-   deletes the shader programs it names in static programs=[...] (keys of the engine's program cache), so they are compiled again from the new text.
+   deletes the shader programs it names in static programs=[...] (keys of the engine's program cache), so they are compiled again from the new text;
+   last, everything else it made on the GPU is freed (core/pe_gl_own.js: each GL object is noted against the system that made it).
    Live reload: `reload <system>` (GE.reload(name)) fetches the system's source files again (its file field, from engine/ next to the page: the split build
    serves them from the same folder; the dev server, tools/ge_server.cjs, and python's http.server from the build folder both do), compiles them first
    (a syntax error changes nothing), disposes the old instance, runs the file again in its own scope (its constants and class are new; the page's are left),
@@ -2285,8 +2293,8 @@ PECore.prototype.autoMake = function () {
    in static persist=[...], and runs init with the same R. Steps and passes go back to their old places in the frame. Settings are in the settings state
    and are kept as they are. A top-level let in the file (page state such as PE_DEBUG) stays the page's one variable. Limits: code in other files that copied one
    of the file's constants or functions keeps the old one; a constructor that hooks the outside world with its own `this` (wrapping gl, as the texture
-   manager does) is not supported; systems made of parts (old form) are not reloaded. Works for: events, wind, spatial, rocks, nav (and other classes
-   whose init is their only hook-up).
+   manager does) is not supported; Systems made of parts
+   reload through core/pe_reload_parts.js.
    ===================================================================== */
 PECore.prototype.iface = function (key, def) {
   (this.ifaces || (this.ifaces = [])).push({ key, def });
@@ -2420,10 +2428,12 @@ PECore.prototype.wireHook = function (R) {
   this.check = PE_CHECK;
   this.reach = {};
   if (R.commands) {
+    R.commands.on('glowners', () => C.glOwned(), 'glowners: GL objects alive by the system that made them (dispose and reload free a system\'s own)');
     R.commands.on('interfaces', w => C.interfaces(w), 'interfaces [system]: each system\'s needs, interface and (with ?pecheck) what it touched past them while running');
     R.commands.on('reload', n => C.reload(n), 'reload system: fetch the system\'s source again and swap it in while the scene runs (its settings and kept state stay)');
   }
   if (typeof GE !== 'undefined') {
+    GE.glOwners = () => C.glOwned();
     GE.interfaces = w => C.interfaces(w);
     GE.reload = n => C.reload(n);
   }
@@ -2531,7 +2541,7 @@ PECore.prototype.unregister = function (s) {
   s.passes = [];
   return gone;
 };
-PESystem.prototype.dispose = function () {
+PESystem.prototype.dispose = function (keep) {
   const gone = Predator.unregister(this);
   if (typeof this.disposeGL === 'function')
     try {
@@ -2553,6 +2563,7 @@ PESystem.prototype.dispose = function () {
       }
     delete G.p[k];
   }
+  gone.gl = Predator.glFree ? Predator.glFree(this, keep) : null; /* everything it made on the GPU (core/pe_gl_own.js) */
   return gone;
 };
 /* ---------- live reload ---------- */
@@ -2641,7 +2652,8 @@ PECore.prototype.reload = async function (name) {
   for (const k of Old.persist || [])
     keep[k] = s[k];
   const before = { steps: this.steps.filter(e => e.sys === s).length, passes: this.passes.filter(e => e.sys === s).length };
-  const gone = s.dispose();
+  const open = this.reloadStart ? this.reloadStart() : null;
+  const gone = s.dispose(this.glHeld ? this.glHeld(s, keep) : null); /* what the engine or another system still uses stays */
   this.owner = s;
   let Cls, err = null;
   try {
@@ -2649,13 +2661,22 @@ PECore.prototype.reload = async function (name) {
     if (typeof Cls !== 'function')
       throw new Error('the file did not define ' + cls);
     const fresh = new Cls();
-    for (const k of Object.keys(s))
+    for (const k of Object.keys(s).concat(s._glw || []))
       delete s[k];
     Object.assign(s, fresh);
+    s.R = this.R;
     Object.setPrototypeOf(s, Cls.prototype);
     for (const k of Cls.persist || Old.persist || [])
       if (k in keep)
         s[k] = keep[k];
+    if (this.publishOn)
+      this.publishOn(s, s.constructor.key || s.name);
+    for (const f of this.ifaces || [])
+      if (f.key === Cls.key)
+        for (const n of Object.getOwnPropertyNames(f.def))
+          Object.defineProperty(s, n, { ...Object.getOwnPropertyDescriptor(f.def, n), enumerable: false, configurable: true });
+    if (this.glWatch)
+      this.glWatch(s);
     if (s.init)
       s.init(this.rFor(s, this.R));
   }
@@ -2665,28 +2686,857 @@ PECore.prototype.reload = async function (name) {
   finally {
     this.owner = null;
   }
-  /* steps and passes back in their old places in the frame */
-  for (const list of ['steps', 'jobs', 'passes']) {
-    const old = gone[list];
-    if (!old || !old.length)
-      continue;
-    const L = this[list], idx = new Map(L.map((e, i) => [e, i]));
-    for (const e of L)
-      if (e.sys === s) {
-        const o = old.find(x => x.e.sys === s && (x.e.name ?? x.e.label ?? x.e.fn) === (e.name ?? e.label ?? e.fn) && !x.used);
-        if (o) {
-          o.used = true;
-          e.at = o.at;
-          idx.set(e, o.i - .5);
-        }
-      }
-    L.sort((a, b) => a.at - b.at || idx.get(a) - idx.get(b));
-  }
+  /* steps, passes and hooks back in their old places in the frame (core/pe_reload_parts.js) */
+  if (open)
+    this.reloadClose(s, open);
   const after = { steps: this.steps.filter(e => e.sys === s).length, passes: this.passes.filter(e => e.sys === s).length };
   if (typeof GameEngine !== 'undefined' && GameEngine.events)
     GameEngine.events.emit('system.reloaded', { name: s.name, ok: !err });
-  return err ? { error: 'reload ' + s.name + ': ' + (err && err.message || err), files } : { reloaded: s.name, files, bytes: src.length, shared, ms: Math.round(performance.now() - t0), kept: Object.keys(keep), before, after };
+  return err ? { error: 'reload ' + s.name + ': ' + (err && err.message || err), files } : { reloaded: s.name, files, bytes: src.length, shared, ms: Math.round(performance.now() - t0), kept: Object.keys(keep), freed: gone.gl, before, after };
 };
+
+/* =====================================================================
+   Predator Engine · core · published names and hooks (core/pe_publish.js). v192.  @after engine/core/pe_iface.js
+   Predator.publish(key,{fields,methods,own})   the names system R.<key> gives the others, stated in core/pe_published.js
+       fields   state the system owns: read as R.<key>.name; the few that others may set can be set the same way
+       methods  calls: R.<key>.name(...); undefined while the engine has no such method (an optional one), so a caller can test for it first
+       own      fields and methods the system's own object has already; naming them makes them part of the interface
+       'new:old' gives an engine name a clearer or a free one
+     A published name reads the engine's (or the system's) current value every time, so nothing changes when it replaces a direct reach.
+   Predator.hook(name)        the engine method as it is now, to call from a replacement (undefined when there is none)
+   Predator.hook(name,fn)     put fn in its place (or give an optional method the engine asks for). A hook belongs to the system whose init is running;
+       dispose and reload take it out again, wherever it is in the chain: the ones above it then call the one below it
+   Predator.give(name,value)  a value a system hands to the engine under an engine name
+   R exists from the first make(): a system can use this.R in any method, and code outside a class can use Predator.R.<key>.
+   ===================================================================== */
+PECore.prototype.publish = function (key, def) {
+  const P = this.published || (this.published = {}), e = P[key] || (P[key] = { fields: [], methods: [], own: [] });
+  for (const k of ['fields', 'methods', 'own'])
+    for (const line of def[k] || [])
+      e[k].push(...line.split(/\s+/).filter(Boolean));
+  return e;
+};
+/* put a system's published names on it (called by make, and again by reload) */
+PECore.prototype.publishOn = function (T, key) {
+  const D = (this.published || {})[key], C = this;
+  if (!D || !T)
+    return;
+  const list = T.provides || (T.provides = []);
+  const pair = s => {
+    const i = s.indexOf(':');
+    return i < 0 ? [s, s] : [s.slice(0, i), s.slice(i + 1)];
+  };
+  for (const s of D.fields) {
+    const [now, old] = pair(s);
+    list.includes(now) || list.push(now);
+    if (now in T)
+      continue; /* the system's own field: the engine's old name reads and writes it (Predator.expose) */
+    const get = () => C.R.engine[old];
+    get.published = true;
+    Object.defineProperty(T, now, { get, set(v) {
+        C.R.engine[old] = v;
+      }, enumerable: false, configurable: true });
+  }
+  for (const s of D.methods) {
+    const [now, old] = pair(s);
+    list.includes(now) || list.push(now);
+    if (now in T)
+      continue;
+    const call = function (...a) {
+      return C.R.engine[old](...a);
+    };
+    Object.defineProperty(T, now, { get() {
+        return typeof C.R.engine[old] === 'function' ? call : undefined;
+      }, enumerable: false, configurable: true });
+  }
+  for (const s of D.own)
+    list.includes(s) || list.push(s);
+};
+/* R from the first system on */
+{
+  const make0 = PECore.prototype.make, wire0 = PECore.prototype.wire;
+  const ready = C => {
+    if (!C.R) {
+      C.R = { core: C, engine: typeof GameEngine !== 'undefined' ? GameEngine : null, gl: typeof gl !== 'undefined' ? gl : null };
+      C.publishOn(C, 'core');
+    }
+    return C.R;
+  };
+  PECore.prototype.make = function (Cls) {
+    const R = ready(this), s = make0.call(this, Cls), key = s.constructor.key || s.name;
+    R[key] = s;
+    s.R = R;
+    this.publishOn(s, key);
+    return s;
+  };
+  /* a field the system turns out to keep itself (exposed under the published name): its own field is the published name then */
+  const expose0 = PECore.prototype.expose;
+  PECore.prototype.expose = function (host, sys, fields = {}, methods = {}) {
+    for (const now of Object.values(fields)) {
+      const d = sys && Object.getOwnPropertyDescriptor(sys, now);
+      if (d && d.get && d.get.published)
+        delete sys[now];
+    }
+    return expose0.call(this, host, sys, fields, methods);
+  };
+  PECore.prototype.wire = function (engine) {
+    ready(this).engine = engine;
+    return wire0.call(this, engine);
+  };
+}
+/* ---------- hooks: a chain per engine method ---------- */
+PECore.prototype.hook = function (name, fn, sys) {
+  const H = this.hooks || (this.hooks = {}), G = typeof GameEngine !== 'undefined' ? GameEngine : this.R.engine;
+  let top = H[name];
+  if (!top || top.fn !== G[name])
+    top = H[name] = { fn: G[name], below: null, dead: false, sys: null }; /* what the engine has now (someone may have set it directly) */
+  if (arguments.length === 1) {
+    if (typeof top.fn !== 'function')
+      return undefined;
+    const call = function () {
+      let n = call.at;
+      while (n.dead && n.below)
+        n = n.below;
+      return n.fn.apply(this, arguments); /* everything it was given: taaResolve takes seven */
+    };
+    call.at = top;
+    if (this.reloading)
+      this.reloading.reads.push([name, call]);
+    return call;
+  }
+  if (fn && fn.at) { /* putting back what hook(name) gave: everything above it goes */
+    for (let n = top; n && n !== fn.at; n = n.below)
+      n.dead = true;
+    H[name] = fn.at;
+    G[name] = fn.at.fn;
+    return fn;
+  }
+  const n = { fn, below: top, dead: false, sys: sys || (this.owner && this.owner.name) || null };
+  H[name] = n;
+  G[name] = fn;
+  const o = this.owner || (sys && (this.made || []).find(s => s.name === sys)); /* put in later (on the first frame): the system's too */
+  if (o)
+    (o._regs || (o._regs = [])).push({ kind: 'hook', e: name, undo: () => this.unhook(name, n) });
+  return fn;
+};
+/* engine methods a file gives (its passes): defined again by reload, they go in under the hooks others have put over them */
+PECore.prototype.define = function (methods) {
+  const G = GameEngine, H = this.hooks || {};
+  for (const [k, f] of Object.entries(methods)) {
+    let n = H[k];
+    if (!n || n.fn !== G[k]) {
+      G[k] = f;
+      continue;
+    }
+    while (n.below)
+      n = n.below;
+    n.fn = f;
+    if (n === H[k])
+      G[k] = f;
+  }
+};
+PECore.prototype.unhook = function (name, n) {
+  const G = this.R.engine, H = this.hooks;
+  if (n.dead)
+    return;
+  n.dead = true;
+  if (H[name] === n && G[name] === n.fn) {
+    let b = n.below;
+    while (b && b.dead && b.below)
+      b = b.below;
+    H[name] = b;
+    G[name] = b ? b.fn : undefined;
+  }
+};
+/* buttons for the settings panel: [label or a function that gives it, what it does] */
+PECore.prototype.button = function (...list) {
+  const G = GameEngine, L = G.buttons || (G.buttons = []);
+  for (const b of list) {
+    const i = this.reloading ? L.findIndex(o => String(o[0]) === String(b[0])) : -1;
+    if (i >= 0)
+      L[i] = b; /* reload: the same button, its new code */
+    else
+      L.push(b);
+  }
+};
+PECore.prototype.give = function (name, v) {
+  return this.R && this.R.engine ? this.R.engine[name] = v : GameEngine[name] = v;
+};
+
+/* =====================================================================
+   Predator Engine · core · what each system gives the others (core/pe_published.js). v192.  @after engine/core/pe_publish.js
+   The stated interface of each system beyond its own methods: the state and calls other systems use, read through R.<key> (core/pe_publish.js says how).
+   To let another system use one more name: add it to its owner here. tools/pe_interfaces.cjs lists it in engine/core/INTERFACES.md, and a one-system build
+   (tools/build_one.cjs) makes its stand-ins from this list.
+   ===================================================================== */
+Predator.publish('camera', {
+  fields: [
+    'camFx fly ot rigCur rigFree rigs shotBusy zNear'],
+  methods: [
+    'flyStart flyStep place:playCam playCycle playToggle remountRigs:rigsRemount rigsFalls rigsTrack say viewSettings:playView']
+});
+Predator.publish('core', {
+  fields: [
+    'A1 A2 Fl Sh Tbuf capture:cap debugOn:dbg genSig lastDt programs:p settings:P skyState:sky'],
+  methods: [
+    'buildWorld:build busyNow:busy capBegin capEnd capFrame fsm seed skyTints sysView']
+});
+Predator.publish('destruct', {
+  methods: [
+    'terrainChanged']
+});
+Predator.publish('effects', {
+  methods: [
+    'orbDraw']
+});
+Predator.publish('entities', {
+  fields: [
+    'ob orb userObjs'],
+  methods: [
+    'drawAll:objDraw objBuild objSdf objUpdate passEntCull']
+});
+Predator.publish('frame', {
+  fields: [
+    'ambS aspect cam eye fin g oh ow pl skyF sunCol sunEl sunL taaOn zf'],
+  methods: [
+    'close:dispose']
+});
+Predator.publish('gui', {
+  fields: [
+    'spotBtn stat statT'],
+  methods: [
+    'hudText:hud playUI']
+});
+Predator.publish('input', {
+  fields: [
+    'brush buttons ptrDown ptrT'],
+  methods: [
+    'pointerEvent:pointer']
+});
+Predator.publish('lighting', {
+  fields: [
+    'atlas envSig lxOn prof spOn'],
+  methods: [
+    'atmSky lxU passShadows pm pm0 pmEnd spotLabel spotNext']
+});
+Predator.publish('nav', {
+  fields: [
+    'navMovers'],
+  methods: [
+    'navPathAsync']
+});
+Predator.publish('physics', {
+  fields: [
+    '_n3'],
+  methods: [
+    'ballsStep inBush playCollide playShoot']
+});
+Predator.publish('planet', {
+  fields: [
+    'bendR pcam'],
+  methods: [
+    'atmoParams planetCam']
+});
+Predator.publish('player', {
+  fields: [
+    'balls budget camUp obSig ply'],
+  methods: [
+    'gridDraw gripAt meshLod nAt playInit playSpawnAt rootsDraw sync:playSync zoomBy:zoom']
+});
+Predator.publish('prints', {
+  methods: [
+    'prGround']
+});
+Predator.publish('props', {
+  methods: [
+    'propsDraw']
+});
+Predator.publish('renderer', {
+  fields: [
+    'ae emissiveLayer:emissive emissiveMats:emMat gradeLut:grade lvOn nzOn pomOn postAudit:audit rayFade screenFx swH tTris taa taaCut'],
+  methods: [
+    'exposureStep:aeStep ownPost passDrawOrder taaJitter taaResolve']
+});
+Predator.publish('roads', {
+  fields: [
+    'RM roadSig'],
+  methods: [
+    'bwPiles drawRoads roadAdd roadDepthPass roadMesh roadVerge']
+});
+Predator.publish('rocks', {
+  methods: [
+    'rocksDraw']
+});
+Predator.publish('sea', {
+  fields: [
+    'oc'],
+  methods: [
+    'oceanU']
+});
+Predator.publish('sky', {
+  fields: [
+    'envFace envU'],
+  methods: [
+    'cloudPass:passClouds flareU']
+});
+Predator.publish('terrain', {
+  fields: [
+    'BIO H ID OC PL PL2 RC RD SD SRC TMP TO W0 WET WO bk bkDirty dPl dT draft genJob genN mac macBox macBoxN macN pads pour rel relInfo',
+    'relLow relMT relT roads streamLim terrainClear terrainVer'],
+  methods: [
+    'applyClimate bucketsVis cellAt craterFix craterSpring dab generate macTick pad passStream pick reliefBake rockBankFn shGroundDraw',
+    'worldPass:passWorld']
+});
+Predator.publish('texcomp', {
+  fields: [
+    'matT matT2 texBusyT tx'],
+  methods: [
+    'noiseTex softGL']
+});
+Predator.publish('tiers', {
+  fields: [
+    'device pf tierK tierNow'],
+  methods: [
+    'director texScale tierCheck']
+});
+Predator.publish('vegetation', {
+  fields: [
+    'T W curP dScatter plT plT2 veg vegetation wStride'],
+  methods: [
+    'cull:vegCull passCull']
+});
+Predator.publish('vehicles', {
+  fields: [
+    'car carOn carSim trk'],
+  methods: [
+    'carMats carSpin tYaw tf']
+});
+Predator.publish('water', {
+  fields: [
+    'WD bakeAtStep dShore falls live peakY plOK sea shDirty simPasses stateText:state uw'],
+  methods: [
+    'compose:composeT fallsMeshAlt oceanB stillWaterAt wake waterAt waterFixed']
+});
+Predator.publish('weather', {
+  fields: [
+    'wxN'],
+  methods: [
+    'wxApply wxDraw']
+});
+Predator.publish('worldRules', {
+  methods: [
+    'rockSlope wgDab']
+});
+/* fields and methods of a system's own object that others use */
+Predator.publish('tiers', { own: ['now device'] });
+Predator.publish('rocks', { own: ['sig pieces _holeWrap list'] });
+Predator.publish('ocean', { own: ['animeK reach pl prog'] });
+Predator.publish('sea', { own: ['sim safe'] });
+Predator.publish('wind', { own: ['cloudX now'] });
+Predator.publish('vegetation', { own: ['treeM barkF'] });
+Predator.publish('prints', { own: ['on st'] });
+Predator.publish('boat', { own: ['on pos q ready rot'] });
+Predator.publish('shaftMedium', { own: ['under'] });
+Predator.publish('costs', { own: ['last'] });
+Predator.publish('worldRules', { own: ['ph tint'] });
+Predator.publish('streetLamps', { own: ['list sig'] });
+Predator.publish('worldCache', { own: ['chunkStat'] });
+Predator.publish('detailmesh', { own: ['active'] });
+Predator.publish('water', { own: ['fallsKey'] });
+Predator.publish('probes', { own: ['ready'] });
+Predator.publish('entityMgr', { own: ['stat dyn'] });
+Predator.publish('models', { own: ['GL'] });
+Predator.publish('matMgr', { own: ['mats'] });
+Predator.publish('lightMap', { own: ['on'] });
+Predator.publish('deferred', { own: ['active'] });
+Predator.publish('props', { own: ['recs'] });
+Predator.publish('sound', { own: ['wk'] });
+Predator.publish('emissive', { own: ['active'] });
+Predator.publish('fallLens', { own: ['k sheet'] });
+Predator.publish('ssao', { own: ['p pendL'] });
+Predator.publish('leaves', { own: ['n D'] });
+Predator.publish('velocity', { own: ['rt'] });
+Predator.publish('workers', { own: ['ws'] });
+Predator.publish('holes', { own: ['shapes'] });
+Predator.publish('terrain', { fields: ['wcKey wcWorkMs'], methods: ['erodeHi texPre reliefBake2'] });
+Predator.publish('lighting', { fields: ['shC'] });
+Predator.publish('camera', { methods: ['bmTake bmApply bmAnchor tapSwitches'] });
+Predator.publish('input', { methods: ['pointerUp'] });
+Predator.publish('props', { fields: ['stackProps:props'] });
+Predator.publish('texcomp', { methods: ['texStep'] });
+Predator.publish('physics', { fields: ['rs0 ptime'] });
+/* the working state some systems hand to a partner: nav, probes, horizon and the light map to the job systems that run their work on threads; the boat to its wake,
+   spray, camera and the replay; the spatial index's layers to its users */
+Predator.publish('spatial', { own: ['L n tree ids items'] });
+Predator.publish('nav', { own: ['dynClear g R stat pathAsync'] });
+Predator.publish('boat', { own: ['api keys drive camE v w throttle nozzle boost speed draft pdraft flipT slam sternWet wet aground M beam'] });
+Predator.publish('probes', { own: ['hit vis base gjob stat cfg NX D NP S dirs R relight X0 ljob sh rad out lit tex'] });
+Predator.publish('horizon', { own: ['R data job tex stat'] });
+Predator.publish('lightMap', { own: ['stat out'] });
+/* and single values others read */
+Predator.publish('player', { own: ['on swim'] });
+Predator.publish('workers', { own: ['q boost ahead upMs'] });
+Predator.publish('rocks', { own: ['variants'] });
+Predator.publish('sky', { own: ['csR'] });
+Predator.publish('props', { own: ['st buoys'] });
+Predator.publish('vehicles', { own: ['on sim f u l pos vel v'] });
+Predator.publish('changed', { own: ['on'] });
+Predator.publish('gamestate', { own: ['hold'] });
+Predator.publish('simstep', { own: ['behind'] });
+Predator.publish('sceneGraph', { own: ['nChanged tags changed'] });
+Predator.publish('lights', { own: ['kept statics'] });
+Predator.publish('models', { own: ['TA'] });
+Predator.publish('prewarm', { own: ['done q'] });
+Predator.publish('sound', { own: ['v ctx node'] });
+Predator.publish('fauna', { own: ['out'] });
+Predator.publish('weather', { own: ['flash'] });
+Predator.publish('velocity', { own: ['on pcam zoom aspect'] });
+Predator.publish('worldStream', { own: ['on'] });
+Predator.publish('detailmesh', { own: ['stat D'] });
+Predator.publish('worldRules', { own: ['stat nBuild cliff'] });
+Predator.publish('assets', { own: ['info src'] });
+
+/* =====================================================================
+   Predator Engine · core · who owns what on the GPU (core/pe_gl_own.js). v192.  @after engine/core/pe_published.js
+   Every texture, buffer, vertex array, framebuffer, renderbuffer, render target and shader program is noted against the system whose code made it, so
+   dispose() (and with it `reload`) gives back everything a system made without a list kept by hand.
+   How it knows    a system's methods that make GL objects (their text has gl.create..., geRT, fbo, geProgram or one of the shared mesh and buffer helpers) are
+                   wrapped once, when the system is made: while one runs, what is made is that system's. During init everything made is the system's too.
+   What is noted   the object only, held weakly: an object the system lets go of is collected as before. Render targets are noted as the handle, so freeing one
+                   gives it back to the shared pool; one the pool hands to another system becomes that system's.
+   What is not     objects made outside any system's method (the page's own, a promise that finishes later) are counted as "no system" and never freed here;
+                   the shared 1x1 stand-in textures (FXR.refl) belong to nobody.
+   Predator.own(x,sys)     note a GL object, a render target or a program by hand (for one made after an await); returns x
+   Predator.glFree(sys,keep)   free all a system owns, except what `keep` holds (reload's kept fields); returns the counts
+   Predator.glOwned()      counts per system. Command: glowners. GE.glOwners(). A line in the Report.
+   Cost: one small wrapper on the methods that make things; nothing on drawing.
+   ===================================================================== */
+const PE_GL_MAKES = /\bgl\.create(?:Texture|Buffer|VertexArray|Framebuffer|Renderbuffer)\b|\b(?:geRT|fbo|dfbo|geProgram|program|frag|geOrbTexC)\(|\bFXR\.[\w.]*\b(?:shadowAtlas|rawTex|gbuffer|mesh|planar|cube|cascades)\(/;
+const PE_GL_KINDS = { Texture: 'textures', Buffer: 'buffers', VertexArray: 'vertex arrays', Framebuffer: 'framebuffers', Renderbuffer: 'renderbuffers' };
+const PE_WREF = typeof WeakRef !== 'undefined' ? WeakRef : class {
+  constructor(o) {
+    this.o = o;
+  }
+  deref() {
+    return this.o;
+  }
+};
+PECore.prototype.glNote = function (x, kind, sys) {
+  const s = sys || this.cur || this.owner || null, W = this.glWho || (this.glWho = new WeakMap()), old = W.get(x);
+  if (old) {
+    if (old.s === s)
+      return x;
+    if (old.s)
+      old.s._gl.delete(old);
+    else
+      this.glLoose--;
+  }
+  const e = { s, kind, ref: null };
+  W.set(x, e);
+  if (!s) {
+    this.glLoose = (this.glLoose || 0) + 1;
+    return x;
+  }
+  e.ref = new PE_WREF(x);
+  const L = s._gl || (Object.defineProperty(s, '_gl', { value: new Set(), configurable: true }), s._gl);
+  L.add(e);
+  if (L.size > (s._gl.lim || 256)) { /* let go of what has been collected */
+    for (const q of L)
+      if (!q.ref.deref())
+        L.delete(q);
+    L.lim = Math.max(256, L.size * 2);
+  }
+  return x;
+};
+PECore.prototype.glForget = function (x) {
+  const e = this.glWho && this.glWho.get(x);
+  if (!e)
+    return;
+  this.glWho.delete(x);
+  if (e.s)
+    e.s._gl.delete(e);
+  else
+    this.glLoose--;
+};
+PECore.prototype.own = function (x, sys) {
+  if (!x)
+    return x;
+  const n = Object.prototype.toString.call(x).slice(8, -1), k = /^WebGL(\w+?)(?:Object)?$/.exec(n);
+  return this.glNote(x, k && PE_GL_KINDS[k[1]] ? k[1] : x.fb && x.dispose ? 'target' : x.u && 'p' in x ? 'program' : 'thing', sys);
+};
+/* wrap the methods of one system that make GL objects (make and reload call it) */
+PECore.prototype.glWatch = function (s) {
+  const C = this, seen = new Set(['constructor']);
+  for (const k of s._glw || [])
+    delete s[k];
+  const done = [];
+  const put = (k, f) => {
+    if (typeof f !== 'function' || f.glw || !PE_GL_MAKES.test(Function.prototype.toString.call(f)))
+      return;
+    const w = function (...a) {
+      const was = C.cur;
+      C.cur = s;
+      try {
+        return f.apply(this, a);
+      }
+      finally {
+        C.cur = was;
+      }
+    };
+    w.glw = f;
+    const own = Object.prototype.hasOwnProperty.call(s, k);
+    Object.defineProperty(s, k, { value: w, writable: true, configurable: true, enumerable: own });
+    if (!own)
+      done.push(k);
+  };
+  for (const k of Object.keys(s)) {
+    seen.add(k);
+    put(k, s[k]);
+  }
+  for (let P = Object.getPrototypeOf(s); P && P !== PESystem.prototype && P !== Object.prototype; P = Object.getPrototypeOf(P))
+    for (const k of Object.getOwnPropertyNames(P)) {
+      if (seen.has(k))
+        continue;
+      seen.add(k);
+      const d = Object.getOwnPropertyDescriptor(P, k);
+      if (d && typeof d.value === 'function')
+        put(k, d.value);
+    }
+  Object.defineProperty(s, '_glw', { value: done, configurable: true });
+};
+/* the GL things inside a value: the fields reload keeps, and the engine's own state, which stays when a system's code is swapped */
+PECore.prototype.glInside = function (v, out = new Set(), depth = 7, seen = new Set()) {
+  if (!v || typeof v !== 'object' || depth < 0 || seen.has(v) || ArrayBuffer.isView(v) || v instanceof PESystem || v instanceof PECore || typeof Node !== 'undefined' && v instanceof Node || Array.isArray(v) && typeof v[0] === 'number')
+    return out;
+  seen.add(v);
+  if (this.glWho && this.glWho.has(v))
+    out.add(v);
+  if (/^\[object WebGL/.test(Object.prototype.toString.call(v)))
+    return out;
+  if (v instanceof Map || v instanceof Set) {
+    for (const x of v.values())
+      this.glInside(x, out, depth - 1, seen);
+    return out;
+  }
+  for (const k of Object.keys(v)) {
+    const d = Object.getOwnPropertyDescriptor(v, k);
+    if (d && 'value' in d)
+      this.glInside(d.value, out, depth - 1, seen);
+  }
+  return out;
+};
+/* what must live on when s's code is swapped: its kept fields, the engine's state, and what other systems hold */
+PECore.prototype.glHeld = function (s, keep) {
+  const out = new Set(), seen = new Set();
+  this.glInside(keep, out, 14, seen);
+  this.glInside(this.R.engine, out, 14, seen);
+  for (const o of this.made || [])
+    if (o !== s)
+      for (const k of Object.keys(o))
+        this.glInside(o[k], out, 14, seen);
+  return out;
+};
+PECore.prototype.glFree = function (s, keep) {
+  const L = s._gl, n = {};
+  if (!L)
+    return n;
+  const G = this.R && this.R.engine, del = p => {
+    if (p)
+      gl.deleteProgram(p);
+  };
+  for (const e of [...L]) {
+    const x = e.ref.deref();
+    if (x && keep && keep.has(x))
+      continue;
+    L.delete(e);
+    if (!x)
+      continue;
+    this.glWho.delete(x);
+    n[e.kind] = (n[e.kind] || 0) + 1;
+    try {
+      if (e.kind === 'target')
+        x.dispose();
+      else if (e.kind === 'program') {
+        const S = new Set([x.p, ...Object.values(x.cache || {}).map(c => c && c.p)]);
+        S.forEach(del);
+        x.gone = true;
+        for (const k in (G && G.p) || {}) {
+          const d = Object.getOwnPropertyDescriptor(G.p, k);
+          if (d && d.value === x)
+            delete G.p[k];
+        }
+      }
+      else if (gl['delete' + e.kind])
+        gl['delete' + e.kind](x);
+    }
+    catch (err) {
+      console.warn('glFree', s.name, e.kind, err);
+    }
+  }
+  return n;
+};
+PECore.prototype.glOwned = function () {
+  const out = {};
+  let all = 0;
+  for (const s of this.made || []) {
+    if (!s._gl)
+      continue;
+    const n = {};
+    let t = 0;
+    for (const e of s._gl) {
+      const x = e.ref.deref();
+      if (!x || e.kind !== 'target' && e.kind !== 'program' && gl['is' + e.kind] && !gl['is' + e.kind](x) || x.__pooled || x.__rt && x.__rt.gone) {
+        s._gl.delete(e);
+        continue;
+      }
+      const k = PE_GL_KINDS[e.kind] || e.kind + 's';
+      n[k] = (n[k] || 0) + 1;
+      t++;
+    }
+    if (t) {
+      out[s.name] = n;
+      all += t;
+    }
+  }
+  return { systems: out, owned: all, madeOutsideAnySystem: this.glLoose || 0 };
+};
+/* ---------- in place from load on ---------- */
+{
+  const make0 = PECore.prototype.make;
+  PECore.prototype.make = function (Cls) {
+    const s = make0.call(this, Cls);
+    this.glWatch(s);
+    return s;
+  };
+  const quiet = f => function (...a) { /* what is made inside belongs to the handle, or to nobody */
+    const c = Predator.cur, o = Predator.owner, q = Predator.glQuiet;
+    Predator.glQuiet = true;
+    try {
+      return f.apply(this, a);
+    }
+    finally {
+      Predator.glQuiet = q;
+      Predator.cur = c;
+      Predator.owner = o;
+    }
+  };
+  if (typeof gl !== 'undefined' && gl)
+    for (const k of Object.keys(PE_GL_KINDS)) {
+      const f = gl['create' + k];
+      if (typeof f !== 'function')
+        continue;
+      gl['create' + k] = function () {
+        const x = f.call(gl);
+        return x && !Predator.glQuiet ? Predator.glNote(x, k) : x;
+      };
+    }
+  if (typeof fbo === 'function') {
+    const f = quiet(fbo);
+    fbo = function (w, h, o) {
+      return Predator.glNote(f(w, h, o), 'target');
+    };
+  }
+  if (typeof program === 'function') {
+    const f = program;
+    program = function (...a) {
+      return Predator.glNote(f(...a), 'program');
+    };
+  }
+  if (typeof FXR !== 'undefined' && FXR.refl)
+    for (const k of ['dummy2D', 'dummyCube'])
+      if (FXR.refl[k])
+        FXR.refl[k] = quiet(FXR.refl[k]);
+}
+
+/* =====================================================================
+   Predator Engine · core · live reload for systems made of parts (core/pe_reload_parts.js). v192.  @after engine/core/pe_gl_own.js
+   `reload water` (GE.reload('water')) works for the ten systems spread over several files (terrain, water, roads, physics, camera, player, effects, gui, frame,
+   renderer) as it does for the ones that are a class:
+   - every file of the system is fetched and compiled first; a syntax error or a missing file changes nothing;
+   - its steps, passes, hooks and other registrations go out, the files run again, and the new ones go back to the old places in the frame (a class reload does
+     the same); what another file signed in for the system stays;
+   - the methods are swapped on the living system. Its state stays where it is (its fields, the world, its textures), so the scene goes on from the same frame;
+   - passes the file gives the engine (Predator.define) go in under the hooks other systems have over them; a step or pass it signs in for another system takes
+     the place of that system's old one.
+   If the new code throws while it runs, everything is put back as it was. Which files a system has is read from engine/core/interfaces.json.
+   Not swapped: constants another file copied when it loaded; a top-level let keeps its value (page state), as in a class reload.
+   ===================================================================== */
+{
+  const part0 = PECore.prototype.part, reload0 = PECore.prototype.reload;
+  const LISTS = ['steps', 'jobs', 'passes', 'busyFns', 'freshFns', 'flagFns', 'uni'], nameOf = e => e.name ?? e.fn2 ?? (typeof e.fn === 'string' ? e.fn : e.label ?? null);
+  PECore.prototype.part = function (sys, def) {
+    if (!this.reloading)
+      return part0.call(this, sys, def);
+    const s = this.systems.get(sys), G = this.R.engine;
+    for (const [k, f] of Object.entries(def.methods))
+      s[k] = f;
+    const nf = (def.fields || []).filter(f => !Object.getOwnPropertyDescriptor(G, f) || !Object.getOwnPropertyDescriptor(G, f).get);
+    for (const f of nf)
+      if (f in G)
+        s[f] = G[f]; /* a field the new code took over from the engine: its value comes along */
+    this.expose(G, s, Object.fromEntries(nf.map(f => [f, f])), Object.fromEntries(Object.keys(def.methods).map(m => [m, m])));
+  };
+  PECore.prototype.sysFiles = async function (name) {
+    if (!this.fileMap)
+      for (const base of [this.srcBase(), 'src/engine/']) {
+        try {
+          const r = await fetch(base + 'core/interfaces.json?r=' + Date.now(), { cache: 'no-store' });
+          if (r.ok) {
+            this.fileMap = Object.fromEntries((await r.json()).systems.map(s => [s.name, s.files.map(f => f.replace(/^engine\//, ''))]));
+            this._srcBase = base;
+            break;
+          }
+        }
+        catch (e) { }
+      }
+    return this.fileMap && this.fileMap[name];
+  };
+  /* what a system has signed in, before its code runs again */
+  PECore.prototype.reloadOpen = function (s) {
+    const key = s.constructor.key || s.name, S = { name: s.name, reads: [], key, old: {}, init: new Set((s._regs || []).map(r => r.e)), nodes: {}, tops: {}, fns: {} };
+    for (const l of LISTS)
+      S.old[l] = (this[l] || []).slice();
+    for (const k in this.hooks || {}) {
+      S.tops[k] = this.hooks[k];
+      S.fns[k] = this.R.engine[k];
+      for (let n = this.hooks[k]; n; n = n.below)
+        if (!n.dead && (n.sys === s.name || n.sys === key)) {
+          S.nodes[k] = n;
+          break;
+        }
+    }
+    return this.reloading = S;
+  };
+  /* its code has run: everything new goes to the place of what it stands for. Steps, passes and the rest that another file signed in for this system (the ones
+     not signed in again, and not from its init) are put back; a hook takes its old place in the chain, under the ones that were above it. */
+  PECore.prototype.reloadClose = function (s, S) {
+    this.reloading = null;
+    for (const l of LISTS) {
+      const L = this[l], old = S.old[l];
+      if (!L)
+        continue;
+      const was = new Set(old), place = new Map(old.map((e, i) => [e, i])), used = new Set();
+      for (const e of L.filter(e => !was.has(e))) {
+        const o = old.find(x => !used.has(x) && x.sys.name === e.sys.name && (nameOf(x) != null ? nameOf(x) === nameOf(e) : String(x.fn) === String(e.fn))) ||
+          old.find(x => !used.has(x) && x.sys === s && nameOf(x) == null && nameOf(e) == null && x.stage === e.stage && !L.includes(x));
+        if (!o) {
+          place.set(e, 1e6);
+          continue;
+        }
+        used.add(o);
+        place.set(e, place.get(o));
+        const i = L.indexOf(o);
+        if (i >= 0)
+          L.splice(i, 1); /* another system's old entry, now replaced */
+      }
+      for (const o of old)
+        if (o.sys === s && !used.has(o) && !L.includes(o) && !S.init.has(o))
+          L.push(o);
+      const r = e => e.at ?? e.stage ?? 0;
+      L.sort((a, b) => r(a) - r(b) || place.get(a) - place.get(b));
+    }
+    for (const [l, f] of [['steps', 'steps'], ['jobs', 'jobs'], ['passes', 'passes']])
+      s[f] = this[l].filter(e => e.sys === s).map(e => e.name || e.label || e.fn);
+    const G = this.R.engine;
+    for (const k in S.nodes) {
+      const o = S.nodes[k];
+      let n = this.hooks[k];
+      while (n && !(n !== o && !n.dead && (n.sys === s.name || n.sys === S.key)))
+        n = n.below;
+      if (!n)
+        continue;
+      const fn = n.fn;
+      this.unhook(k, n);
+      o.dead = false;
+      o.fn = fn;
+      for (const [q, c] of S.reads)
+        if (q === k)
+          c.at = o.below || c.at;
+      if (!S.tops[k].dead) {
+        this.hooks[k] = S.tops[k];
+        G[k] = S.tops[k].fn;
+      }
+      (s._regs || (s._regs = [])).push({ kind: 'hook', e: k, undo: () => this.unhook(k, o) });
+    }
+  };
+  PECore.prototype.reload = async function (name) {
+    const s = this.find(name);
+    if (!s || !(this.parts && this.parts[s.name])) {
+      if (!s)
+        return reload0.call(this, name);
+      this.reloadStart = () => this.reloadOpen(s);
+      const r = await reload0.call(this, name);
+      this.reloadStart = null;
+      return r;
+    }
+    const files = await this.sysFiles(s.name);
+    if (!files || !files.length)
+      return { error: s.name + ': its list of files (engine/core/interfaces.json) is not on this page' };
+    const t0 = performance.now(), run = [], shared = [];
+    let bytes = 0;
+    for (const f of files) {
+      const r = await fetch(this.srcBase() + f + '?r=' + Date.now(), { cache: 'no-store' });
+      if (!r.ok)
+        return { error: 'fetch ' + f + ': ' + r.status, changed: false };
+      let src = await r.text();
+      bytes += src.length;
+      src = src.replace(/^let\s+([A-Za-z_$][\w$]*)\s*=/gm, (m, n) => {
+        let g = false;
+        try {
+          g = (0, eval)('typeof ' + n) !== 'undefined';
+        }
+        catch (e) { }
+        if (!g)
+          return m;
+        shared.push(n);
+        return 'if(0) ' + n + '=';
+      });
+      run.push(src);
+    }
+    let go;
+    try {
+      go = new Function('CREDITS', run.join('\n;\n'));
+    }
+    catch (e) {
+      return { error: 'compile: ' + e.message, changed: false };
+    } /* compiled before anything is touched */
+    const G = this.R.engine, meth = {}, regs = s._regs, own = { steps: s.steps, jobs: s.jobs, passes: s.passes }, S = this.reloadOpen(s);
+    for (const d of this.parts[s.name])
+      for (const k of Object.keys(d.methods))
+        meth[k] = s[k];
+    this.unregister(s);
+    let err = null;
+    this.owner = s;
+    try {
+      go([['', []]]);
+      this.glWatch(s);
+    }
+    catch (e) {
+      err = e;
+    }
+    finally {
+      this.owner = null;
+    }
+    if (err) { /* as it was */
+      this.reloading = null;
+      for (const l of LISTS)
+        if (this[l])
+          this[l].splice(0, this[l].length, ...S.old[l]);
+      Object.assign(s, meth, own);
+      s._regs = regs;
+      for (const k in S.tops) {
+        this.hooks[k] = S.tops[k];
+        G[k] = S.fns[k];
+      }
+      this.glWatch(s);
+      return { error: 'reload ' + s.name + ': ' + (err.message || err), changed: false, files };
+    }
+    this.reloadClose(s, S);
+    if (G.events)
+      G.events.emit('system.reloaded', { name: s.name, ok: true });
+    return { reloaded: s.name, files, bytes, shared, ms: Math.round(performance.now() - t0), kept: 'its state', steps: s.steps.length, passes: s.passes.length };
+  };
+}
 
 /* =====================================================================
    Predator Engine · core · worker threads and the job system (core/pe_workers.js): class WorkerPool (Workers). v158; priorities, cancelling, deadlines and shared data v186.
@@ -2737,6 +3587,7 @@ function peJobBuffers(x,t=[]){ if(!x) return t; if(ArrayBuffer.isView(x)){ if(x.
 /* two buffers: write the next state into .write, read the last from .read, swap() when the new state is complete */
 class PESnapshot { constructor(make){ this.a=make(); this.b=make(); this.n=0; } get read(){ return this.n&1?this.b:this.a; } get write(){ return this.n&1?this.a:this.b; } swap(){ this.n++; return this.read; } }
 class WorkerPool extends PESystem { static key='workers'; static needs=['tiers'];
+  static uses = ['commands']; /* asked for when they are there */
   constructor(){ super('core.workers',{label:'Worker threads and the job system',file:'core/pe_workers.js',groups:['Performance']});
     this.ws=[]; this.defs=new Map(); this.shares=new Map(); this.q=[]; this.jobs=new Map(); this.wait=this.jobs; this.n=0; this.done=0; this.failed=0; this.cancelled=0; this.dropped=0; this.expired=0; this.aged=0; this.killed=0; this.ms=0;
     this.kinds=new Map(); this.kindPri=new Map(); this.starveMs=2000; this.ahead=1; this.ticks=[]; this.hot=false; this.heat=0; this.cool=0; this.ema=0; this.broken=''; this.url=null; }
@@ -2849,7 +3700,7 @@ class WindField extends PESystem {
     const S = this;
     this.R = R;
     Predator.step('core.wind', 'global wind: direction, speed, gusts, cloud drift', function (dt, t, P) {
-      S.tick(Math.min(dt || 0, .1), R.engine.time || 0, P);
+      S.tick(Math.min(dt || 0, .1), R.core.time || 0, P);
     }, 6);
     GE.wind = () => ({ ...this.now, cloudX: +this.cloudX.toFixed(1) });
   }
@@ -3065,6 +3916,7 @@ const GE_EVENTS = ['footstep', 'impact', 'shot', 'splash', 'material.change', 'w
 class EventSystem extends PESystem {
   static key = 'events';
   static needs = [];
+  static uses = ['log', 'player']; /* asked for when they are there */
   static persist = ['subs', 'q', 'log', 'count', 'warned', 'W', 'frame']; /* kept across reload <system> (core/pe_iface.js) */
   constructor() {
     super('events', { label: 'Event system', file: 'events/ge_events.js' });
@@ -3148,7 +4000,7 @@ class EventSystem extends PESystem {
   /* settings and states that publish events when they change: the hour, the weather, the camera mode and the player's state.
      The first frame only records them, so a page load publishes nothing. */
   watch(P, G) {
-    const W = this.W, E = this, Y = G.ply;
+    const W = this.W, E = this, Y = this.R.player && this.R.player.ply;
     {
       const hr = P.hour, hf = Math.floor(hr);
       if (W.hr != null && (hf !== W.hf || Math.abs(hr - W.hr) > .25))
@@ -3186,10 +4038,16 @@ GameEngine.setDebug = function (on) {
     cb.checked = PE_DEBUG;
   if (!PE_DEBUG)
     this.stat = '';
-  if (typeof PELog !== 'undefined')
-    PELog.badge();
+  if (Predator.R.log)
+    Predator.R.log.badge();
   return PE_DEBUG;
 };
+
+/* =====================================================================
+   Predator Engine · core · constants, shader text and helpers of ge_clock.js that other systems use (core/ge_clock_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before ge_clock.js.
+   ===================================================================== */
+const geRnd = () => GameEngine.rnd();
 
 /* =====================================================================
    Game Engine · clock, seeded random numbers and repeatable frames.
@@ -3201,7 +4059,6 @@ GameEngine.setDebug = function (on) {
    capBegin(o)      take over the clock: hold the page's loop, start time, frame count, seed and every frame-to-frame memory from a known state
    capFrame()       draw one frame with the fixed time step        capEnd()   give the clock back and put the scene's own time back
    ===================================================================== */
-const geRnd = () => GameEngine.rnd();
 Object.assign(GameEngine, {
   now() {
     return this.cap ? this.cap.clock : performance.now();
@@ -3279,6 +4136,12 @@ Predator.step('core', 'clock', function (dt, t, P) {
 }, 20);
 
 /* =====================================================================
+   Predator Engine · tiers · constants, shader text and helpers of ge_tiers.js that other systems use (tiers/ge_tiers_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before ge_tiers.js.
+   ===================================================================== */
+const GE_TIERS = ['Extra Low', 'Low', 'Medium', 'High', 'Extra High', 'Super'], GE_TIER_OPTS = ['Auto (from the device)', ...GE_TIERS];
+
+/* =====================================================================
    Predator Engine · quality tiers. Quality is set once, at load, from a snapshot of the device: one of six tiers, the same six names
    in every system. The frame rate never changes quality mid-run; the director keeps only its camera and scene switches.
    A tier is one column of the table below, and Medium is the engine's old defaults. A tier only sets device settings (the "keep" ones,
@@ -3290,7 +4153,6 @@ Predator.step('core', 'clock', function (dt, t, P) {
    GPU Medium; desktop with a large discrete GPU Extra High; other desktops High. Super is never picked: it is for choosing by hand.
    Rendering path by tier (from the design): the phone tiers (Extra Low to Medium) stay forward; the PC tiers (High and up) go deferred.
    ===================================================================== */
-const GE_TIERS = ['Extra Low', 'Low', 'Medium', 'High', 'Extra High', 'Super'], GE_TIER_OPTS = ['Auto (from the device)', ...GE_TIERS];
 /* one row per setting, one column per tier: Extra Low, Low, Medium, High, Extra High, Super */
 const GE_TIER_REV = '157'; /* bump when a row is added or changed, so devices pick the new values up once */
 const GE_TIER_TABLE = {
@@ -3317,7 +4179,7 @@ GameEngine.schema.Performance = { tier: { v: GE_TIER_OPTS[0], options: GE_TIER_O
    The engine's old names (tierNow, tierK, device, tierCheck...) read and write through to it (Predator.expose, below). */
 class TierSystem extends PESystem {
   static key = 'tiers';
-  static needs = [];
+  static needs = ['terrain', 'events'];
   constructor() {
     super('tiers', { label: 'Tiers and the device snapshot', file: 'ge_tiers.js', groups: ['Performance'], tier: Object.keys(GE_TIER_TABLE) });
     this.sel = undefined;
@@ -3387,7 +4249,7 @@ class TierSystem extends PESystem {
       for (const k in GE_TIER_TABLE)
         vals[k] = GE_TIER_TABLE[k][i]; /* the same tier as last time on this device: keep the tweaks made since */
     if (Object.keys(vals).length) {
-      if (first && !GameEngine.H) {
+      if (first && !this.R.terrain.H) {
         Object.assign(P, vals);
         if (typeof refresh === 'function')
           refresh(Object.keys(vals));
@@ -3401,14 +4263,14 @@ class TierSystem extends PESystem {
       localStorage.setItem('pe_tier', name + '|' + GE_TIER_REV);
     }
     catch (e) { }
-    GameEngine.events.emit('tier.change', { tier: name, auto, why: first ? 'load' : 'chosen', gpu: this.device.gpu });
+    this.R.events.emit('tier.change', { tier: name, auto, why: first ? 'load' : 'chosen', gpu: this.device.gpu });
   }
   /* wired by engine/main.js once every system has been made (R: the systems by key, R.core the scheduler, R.engine the old engine object): old names, steps, passes, script calls */
   init(R) {
     this.R = R;
-    Predator.expose(GameEngine, Tiers, { tierSel: 'sel', tierNow: 'now', tierK: 'K', device: 'device' }, { tierCheck: 'check', tierPick: 'pick', deviceSnap: 'snap' });
+    Predator.expose(GameEngine, this.R.tiers, { tierSel: 'sel', tierNow: 'now', tierK: 'K', device: 'device' }, { tierCheck: 'check', tierPick: 'pick', deviceSnap: 'snap' });
     Predator.step('tiers', 'tier check', function (dt, t, P) {
-      Tiers.check(P);
+      R.tiers.check(P);
     }, 10);
   }
 }
@@ -3433,15 +4295,15 @@ Predator.part('terrain', { fields: ["_all", "_mk", "mac", "macBox", "macBoxN", "
         this.macSig = sig;
         this.macDirty = true;
       } /* the settings are compared every 8th frame, not every frame */
-      const busy = !!this.G.ptrDown && this.R.core.time - (this.G.ptrT || 0) < 1.5 && GE_TOOLS.indexOf(P.tool) > 1, gap = this.R.core.time - (this.macT ?? -99);
-      if ((this.macDirty || !this.mac || this.mac.res !== res) && !busy && gap > (this.G.live ? 4 : .5) && this.R.core.time - (this.G.texBusyT ?? -99) > .5 && this.G.matT) {
+      const busy = !!this.R.input.ptrDown && this.R.core.time - (this.R.input.ptrT || 0) < 1.5 && GE_TOOLS.indexOf(P.tool) > 1, gap = this.R.core.time - (this.macT ?? -99);
+      if ((this.macDirty || !this.mac || this.mac.res !== res) && !busy && gap > (this.R.water.live ? 4 : .5) && this.R.core.time - (this.R.texcomp.texBusyT ?? -99) > .5 && this.R.texcomp.matT) {
         this.G.macBake(P, U, res);
         this.macDirty = false;
         this.macBox = null;
         this.macT = this.R.core.time;
         this.macN = (this.macN || 0) + 1;
       }
-      else if (this.macBox && this.mac && this.mac.ok && !busy && this.R.core.time - (this.G.texBusyT ?? -99) > .5 && this.G.matT) {
+      else if (this.macBox && this.mac && this.mac.ok && !busy && this.R.core.time - (this.R.texcomp.texBusyT ?? -99) > .5 && this.R.texcomp.matT) {
         this.G.macBake(P, U, res, this.macBox);
         this.macBox = null;
         this.macBoxN = (this.macBoxN || 0) + 1;
@@ -3471,7 +4333,7 @@ Predator.part('terrain', { fields: ["_all", "_mk", "mac", "macBox", "macBoxN", "
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
         this.mac = { tex, fb, res, ok: false };
       }
-      const S = this.G.S, t = this.G.p.terrain, all = this._all || (this._all = new Uint8Array(256).fill(1));
+      const S = this.G.S, t = this.R.core.programs.terrain, all = this._all || (this._all = new Uint8Array(256).fill(1));
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.mac.fb);
       gl.viewport(0, 0, res, res);
       gl.disable(gl.DEPTH_TEST);
@@ -3491,16 +4353,16 @@ Predator.part('terrain', { fields: ["_all", "_mk", "mac", "macBox", "macBoxN", "
       /* straight down, the world square filling the texture; the far tile size, no close-up detail */
       geUse(t, { ...U, uVP: new Float32Array([2 / S, 0, 0, 0, 0, 0, -1e-5, 0, 0, 2 / S, 0, 0, 0, 0, 0, 1]), uEye: [0, 3e4, 0], uTS: [.15, .15, 0], uMacD: [0, 1, 0], uBake: { i: 1 }, uClip: { i: 0 }, uView: { i: 0 }, uBrush: [0, 0, 1, 0], uStride: { i: 1 }, uLodD: 0, uBendR: 0, uFar: 1, uBL: { u4: ZBL } });
       gl.activeTexture(gl.TEXTURE14);
-      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.G.matT);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.R.texcomp.matT);
       gl.uniform1i(t.u.uMat, 14);
       gl.activeTexture(gl.TEXTURE13);
-      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.G.matT2);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.R.texcomp.matT2);
       gl.uniform1i(t.u.uMat2, 13);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindVertexArray(emptyVAO);
       if (!this.bk)
         this.G.bucketsBuild();
-      this.G.gridDraw(1, all);
+      this.R.player.gridDraw(1, all);
       gl.bindVertexArray(quadVAO);
       if (box)
         gl.disable(gl.SCISSOR_TEST);
@@ -4193,7 +5055,7 @@ Object.assign(GameEngine, {
       this.relLow = null;
       return;
     }
-    const t0 = performance.now(), n = r.n, WC = typeof WorldCache !== 'undefined' ? WorldCache : null, ck = WC ? WC.bakeKey(this, P) : null, hit = ck ? WC.bakeGet(ck, P) : null;
+    const t0 = performance.now(), n = r.n, WC = Predator.R.worldCache ? Predator.R.worldCache : null, ck = WC ? WC.bakeKey(this, P) : null, hit = ck ? WC.bakeGet(ck, P) : null;
     let G, M; /* v180: the same land a second time: the bake comes from the world cache */
     if (hit) {
       G = hit.G;
@@ -4360,8 +5222,8 @@ Object.assign(GameEngine, {
   /* v180: the generator's erosion step goes through the world cache (worldgen/world_cache.js): the same land and settings a second time get the stored result.
      erodeHi below stays the plain work (it is also the code sent to the worker) */
   erodeStep(P, E, seed, old, floor) {
-    if (typeof WorldCache !== 'undefined')
-      return WorldCache.erode(this, P, E, seed, old, floor);
+    if (Predator.R.worldCache)
+      return Predator.R.worldCache.erode(this, P, E, seed, old, floor);
     this.erodeHi(P, E, seed, old, floor);
   },
   erodeHi(P, E, seed, old, floor) {
@@ -4600,6 +5462,12 @@ Object.assign(GameEngine, {
 });
 
 /* =====================================================================
+   Predator Engine · worldgen · constants, shader text and helpers of world_cache.js that other systems use (worldgen/world_cache_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before world_cache.js.
+   ===================================================================== */
+const GE_WC_MODES = ['Off', 'Memory', 'Memory + disk'], GE_WC_DB = 'pe-worldcache', GE_WC_DISK_MAX = 6;
+
+/* =====================================================================
    Predator Engine · worldgen · the world cache (worldgen/world_cache.js): class WorldCacheSystem (WorldCache). v180.
    Building a world takes seconds, and most of that is the erosion and the relief bake. The generator gives the same world every time for the same seed and
    settings, so this cache keeps what those two steps made and hands it back when the same world is built again, instead of working it out again.
@@ -4616,10 +5484,10 @@ Object.assign(GameEngine, {
    WorldCache.bakeKey / bakeGet / bakePut / bakeHit   used by GameEngine.reliefBake
    WorldCache.clear()  empties memory and disk. Command: worldcache [clear]
    ===================================================================== */
-const GE_WC_MODES = ['Off', 'Memory', 'Memory + disk'], GE_WC_DB = 'pe-worldcache', GE_WC_DISK_MAX = 6;
 class WorldCacheSystem extends PESystem {
   static key = 'worldCache';
-  static needs = [];
+  static needs = ['terrain', 'water'];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('worldgen.cache', { label: 'World cache: a world built again comes from memory or disk', file: 'worldgen/world_cache.js', groups: ['World'] });
     this.mem = new Map();
@@ -4709,12 +5577,12 @@ class WorldCacheSystem extends PESystem {
   /* the erosion step through the cache */
   erode(G, P, E, seed, old, floor) {
     const t0 = performance.now(), k = this.ekey(P, E, seed, old, floor);
-    G.wcKey = k;
+    this.R.terrain.wcKey = k;
     if (this.on(P)) {
       const e = this.get(k);
       if (e) {
         E.set(e.E);
-        G.rel = e.rel ? { ...e.rel } : null;
+        this.R.terrain.rel = e.rel ? { ...e.rel } : null;
         const lk = performance.now() - t0;
         this.last = { t: Date.now(), erosion: 'hit', bake: e.rel ? '?' : 'none', saved: e.ms - lk, lookup: lk };
         this.hits++;
@@ -4722,20 +5590,20 @@ class WorldCacheSystem extends PESystem {
         return;
       }
     }
-    G.erodeHi(P, E, seed, old, floor);
-    const ms = Math.max(performance.now() - t0, G.rel && G.rel.ms || 0, G.wcWorkMs || 0);
-    this.last = { t: Date.now(), erosion: this.on(P) ? 'miss' : 'off', bake: G.rel ? '?' : 'none', saved: 0, lookup: 0, cost: ms };
+    this.R.terrain.erodeHi(P, E, seed, old, floor);
+    const ms = Math.max(performance.now() - t0, this.R.terrain.rel && this.R.terrain.rel.ms || 0, this.R.terrain.wcWorkMs || 0);
+    this.last = { t: Date.now(), erosion: this.on(P) ? 'miss' : 'off', bake: this.R.terrain.rel ? '?' : 'none', saved: 0, lookup: 0, cost: ms };
     if (!this.on(P))
       return;
     this.misses++;
-    this.put(k, { E: Float32Array.from(E), rel: G.rel ? { ...G.rel } : null, ms, bake: null }, P);
+    this.put(k, { E: Float32Array.from(E), rel: this.R.terrain.rel ? { ...this.R.terrain.rel } : null, ms, bake: null }, P);
     this.diskLater(k, P);
   }
   /* the relief bake */
   bakeKey(G, P) {
-    if (!G.wcKey || !this.on(P))
+    if (!this.R.terrain.wcKey || !this.on(P))
       return null;
-    return { ek: G.wcKey, bk: this.hash(G.HW) + this.hash(G.RD) + '|' + P.beachH + '|' + (G.baseWater ? 1 : 0) };
+    return { ek: this.R.terrain.wcKey, bk: this.hash(this.R.terrain.heights) + this.hash(this.R.terrain.RD) + '|' + P.beachH + '|' + (this.R.water.seaBase ? 1 : 0) };
   }
   bakeGet(ck, P) {
     const e = this.mem.get(ck.ek);
@@ -4879,7 +5747,8 @@ GE_VIEWS.push('Cliff map (cliffs, overhang lips, feet, ridges)');
 const GE_SEASONS = ['Off', 'Spring', 'Summer', 'Autumn', 'Winter', 'Cycle (slow)'];
 class WorldRulesSystem extends PESystem {
   static key = 'worldRules';
-  static needs = ['terrain', 'water'];
+  static needs = ['terrain', 'water', 'roads'];
+  static uses = ['rocks', 'commands', 'events']; /* asked for when they are there */
   constructor() {
     super('worldgen.rules', { label: 'Terrain rules: beach profile, cliff map, erosion ground, climate brushes, seasons', file: 'worldgen/terrain_rules.js', groups: ['Terrain rules'] });
     this.cliff = null;
@@ -4939,7 +5808,7 @@ class WorldRulesSystem extends PESystem {
     return H.length + '|' + s.toFixed(3) + '|' + this.R.terrain.size;
   }
   buildCliff(P) {
-    const G = this.G, N = GE_N, HW = this.R.terrain.heights;
+    const N = GE_N, HW = this.R.terrain.heights;
     if (!HW)
       return;
     const t0 = performance.now(), cell = this.R.terrain.size / N, thr = P.cliffSlope ?? 1.2, n2 = N * N;
@@ -5039,7 +5908,7 @@ class WorldRulesSystem extends PESystem {
     this.ringStat = null;
     if (!P.baseWater || mode === 'Off' || (mode === 'With a steeper beach' && !(P.beachSteep > 0)))
       return;
-    const G = this.G, clr = P.roadSwashClear ?? 22, half = 3.75, top = 3.5 * 1.35 + .2 + .8, need = (clr + half) / hs, st = .002;
+    const clr = P.roadSwashClear ?? 22, half = 3.75, top = 3.5 * 1.35 + .2 + .8, need = (clr + half) / hs, st = .002;
     let moved = 0, maxIn = 0;
     const h = (th, r) => this.R.terrain.heightAt(Math.cos(th) * r * hs, Math.sin(th) * r * hs);
     for (let a = 0; a < M; a++) {
@@ -5067,16 +5936,15 @@ class WorldRulesSystem extends PESystem {
     this.ringStat = { moved, of: M, maxInland: +maxIn.toFixed(1), clear: clr };
   }
   afterBake(P) {
-    const G = this.G;
     this.P = P;
-    this.H = G.H;
+    this.H = this.R.terrain.H;
     this.buildCliff(P);
     this.measureRing(P);
     if (this.R.water.seaBase) {
       const HW = this.R.terrain.heights, bh = P.beachH ?? 4.5;
       let n = 0;
       for (let c = 0; c < HW.length; c++)
-        if (HW[c] > 0 && HW[c] < bh && !(G.RC && G.RC[c] > .3))
+        if (HW[c] > 0 && HW[c] < bh && !(this.R.terrain.RC && this.R.terrain.RC[c] > .3))
           n++;
       this.beachArea = Math.round(n * (this.R.terrain.size / GE_N) ** 2);
     }
@@ -5084,32 +5952,31 @@ class WorldRulesSystem extends PESystem {
       this.beachArea = null; /* land between the sea and the top of the sand (m²): a steeper beach makes less */
     if ((P.eroBiome || 0) > 0 || P.cliffMat) {
       this.pass(P, true);
-      for (const r of G.roads)
-        G.roadVerge(P, r);
-      G.composeT(P);
-      G.dPl = true;
+      for (const r of this.R.terrain.roads)
+        this.R.roads.roadVerge(P, r);
+      this.R.water.compose(P);
+      this.R.terrain.dPl = true;
     }
   }
   /* the climate's biomes (climate.js) end here: the erosion and cliff rules on the cells the climate owns. Skipped while a new world is still being built
      (its relief maps are not made yet: afterBake runs the rules then) */
   biomes(P, plants) {
-    const G = this.G;
-    if (G.TO) {
-      this.TOs = Float32Array.from(G.TO);
-      this.WOs = Float32Array.from(G.WO);
+    if (this.R.terrain.TO) {
+      this.TOs = Float32Array.from(this.R.terrain.TO);
+      this.WOs = Float32Array.from(this.R.terrain.WO);
     } /* the painted offsets the climate maps were just made with: the brushes aim from them */
-    if (this.H !== G.H || !G.H)
+    if (this.H !== this.R.terrain.H || !this.R.terrain.H)
       return;
     if (this.hSig !== this.landSig())
       this.buildCliff(P);
     this.pass(P, plants);
   }
   pass(P, plants) {
-    const G = this.G, k = P.eroBiome || 0, cm = !!P.cliffMat, C = this.cliff;
+    const k = P.eroBiome || 0, cm = !!P.cliffMat, C = this.cliff;
     this.stat.ground = null;
     if ((!k && !cm) || !C)
       return;
-    const N = GE_N, HW = this.R.terrain.heights, ID = G.ID, PL = G.PL, PL2 = G.PL2, BIO = G.BIO, RL = G.relLow, s = P.seed || 1, sea = this.R.water.seaBase, bh = sea ? (P.beachH ?? 4.5) : 0, cold = new Set([5, 12, 13, 15, 18]), rich = { 9: 2, 14: 9, 2: 3 };
+    const N = GE_N, HW = this.R.terrain.heights, ID = this.R.terrain.ID, PL = this.R.terrain.PL, PL2 = this.R.terrain.PL2, BIO = this.R.terrain.BIO, RL = this.R.terrain.relLow, s = P.seed || 1, sea = this.R.water.seaBase, bh = sea ? (P.beachH ?? 4.5) : 0, cold = new Set([5, 12, 13, 15, 18]), rich = { 9: 2, 14: 9, 2: 3 };
     let nS = 0, nR = 0, nD = 0, nC = 0;
     for (let j = 3; j < N - 3; j++)
       for (let i = 3; i < N - 3; i++) {
@@ -5179,12 +6046,12 @@ class WorldRulesSystem extends PESystem {
   }
   /* the ring road's clearance as built: lowest edge height and nearest open sea along it */
   measureRing(P) {
-    const G = this.G, r = G.roads && G.roads[0];
-    if (!r || P.world !== GE_WORLDS[0] || !P.baseWater || !G.OC) {
+    const r = this.R.terrain.roads && this.R.terrain.roads[0];
+    if (!r || P.world !== GE_WORLDS[0] || !P.baseWater || !this.R.terrain.OC) {
       this.ringBuilt = null;
       return;
     }
-    const N = GE_N, S = this.R.terrain.size, cell = S / N, OC = G.OC;
+    const N = GE_N, S = this.R.terrain.size, cell = S / N, OC = this.R.terrain.OC;
     let mnH = 1e9, mnD = 1e9;
     for (let k = 0; k < r.n; k += 3) {
       const x = r.pts[k * 3], z = r.pts[k * 3 + 1];
@@ -5207,10 +6074,9 @@ class WorldRulesSystem extends PESystem {
     const name = GE_TOOLS[ti], m = name === 'Climate: paint temperature' ? 1 : name === 'Climate: paint moisture' ? 2 : name === 'Climate: clear painting' ? 3 : 0;
     if (!m)
       return false;
-    const G = this.G;
-    if (!G.TO || !G.TMP)
+    if (!this.R.terrain.TO || !this.R.terrain.TMP)
       return true;
-    const N = GE_N, S = this.R.terrain.size, cell = S / N, R = P.brushR / cell, ci = (hit.x / S + .5) * N - .5, cj = (hit.z / S + .5) * N - .5, s = P.brushS, TOs = this.TOs && this.TOs.length === G.TO.length ? this.TOs : null, WOs = this.WOs && this.WOs.length === G.WO.length ? this.WOs : null;
+    const N = GE_N, S = this.R.terrain.size, cell = S / N, R = P.brushR / cell, ci = (hit.x / S + .5) * N - .5, cj = (hit.z / S + .5) * N - .5, s = P.brushS, TOs = this.TOs && this.TOs.length === this.R.terrain.TO.length ? this.TOs : null, WOs = this.WOs && this.WOs.length === this.R.terrain.WO.length ? this.WOs : null;
     for (let j = Math.max(2, Math.floor(cj - R)); j <= Math.min(N - 3, Math.ceil(cj + R)); j++)
       for (let i = Math.max(2, Math.floor(ci - R)); i <= Math.min(N - 3, Math.ceil(ci + R)); i++) {
         const d = Math.hypot(i - ci, j - cj) / R;
@@ -5218,16 +6084,16 @@ class WorldRulesSystem extends PESystem {
           continue;
         const c = j * N + i, f = (1 - d * d) * (1 - d * d), q = Math.min(1, f * s * .35);
         if (m === 1) {
-          const want = (P.paintTemp ?? 10) - (G.TMP[c] - (TOs ? TOs[c] : G.TO[c]));
-          G.TO[c] = clamp(G.TO[c] + (want - G.TO[c]) * q, -60, 60);
+          const want = (P.paintTemp ?? 10) - (this.R.terrain.TMP[c] - (TOs ? TOs[c] : this.R.terrain.TO[c]));
+          this.R.terrain.TO[c] = clamp(this.R.terrain.TO[c] + (want - this.R.terrain.TO[c]) * q, -60, 60);
         } /* pull the painted offset toward the one that gives the brush's temperature (the climate map is only remade after the stroke) */
         else if (m === 2) {
-          const want = (P.paintWet ?? .5) - (G.WET[c] - (WOs ? WOs[c] : G.WO[c]));
-          G.WO[c] = clamp(G.WO[c] + (want - G.WO[c]) * q, -1, 1);
+          const want = (P.paintWet ?? .5) - (this.R.terrain.WET[c] - (WOs ? WOs[c] : this.R.terrain.WO[c]));
+          this.R.terrain.WO[c] = clamp(this.R.terrain.WO[c] + (want - this.R.terrain.WO[c]) * q, -1, 1);
         }
         else {
-          G.TO[c] *= 1 - q;
-          G.WO[c] *= 1 - q;
+          this.R.terrain.TO[c] *= 1 - q;
+          this.R.terrain.WO[c] *= 1 - q;
         }
       }
     this.painted = (this.painted || 0) + 1;
@@ -5255,15 +6121,14 @@ class WorldRulesSystem extends PESystem {
     return [col[0] / tw, col[1] / tw, col[2] / tw, clamp((au * .8 + wi * .55 + sp * .3 + su * .25) * k, 0, 1)];
   }
   step(dt, P) {
-    const G = this.G;
     this.P = P;
     if (!this.R.terrain.heights)
       return;
-    if (this.H === G.H && this.hSig && this.hSig !== this.landSig() && (this.R.core.time - (this.lastSigT || 0)) > 1) {
+    if (this.H === this.R.terrain.H && this.hSig && this.hSig !== this.landSig() && (this.R.core.time - (this.lastSigT || 0)) > 1) {
       this.lastSigT = this.R.core.time;
       this.buildCliff(P);
     } /* the land changed (editor, craters): the cliff map follows */
-    else if (this.H === G.H && !this.hSig)
+    else if (this.H === this.R.terrain.H && !this.hSig)
       this.buildCliff(P);
     const se = this.season(P, this.R.core.time), Tq = Math.round(se.T * 2) / 2;
     this.tint = this.tintOf(se.ph, P.seasonTint ?? 1);
@@ -5272,7 +6137,7 @@ class WorldRulesSystem extends PESystem {
     if (sig !== this.sigs) {
       const first = !this.sigs;
       this.sigs = sig;
-      if (!first && this.H === G.H) {
+      if (!first && this.H === this.R.terrain.H) {
         this.cliffDirty = true;
         this.reT = this.R.core.time + .4;
         this.rePl = true;
@@ -5281,13 +6146,13 @@ class WorldRulesSystem extends PESystem {
     if (!!P.cliffRocks !== this.cr) {
       const first = this.cr === undefined;
       this.cr = !!P.cliffRocks;
-      if (!first && typeof Rocks !== 'undefined')
-        Rocks.sig = '';
+      if (!first && this.R.rocks)
+        this.R.rocks.sig = '';
     }
     if (Tq !== this.seasonT) {
       const big = Math.abs(Tq - (this.plT ?? 0)) >= 3 || P.season !== 'Cycle (slow)';
       this.seasonT = Tq;
-      if (G.TMP) {
+      if (this.R.terrain.TMP) {
         this.reT = Math.min(this.reT || 1e9, this.R.core.time + (P.season === 'Cycle (slow)' ? 0 : .3));
         if (big) {
           this.rePl = true;
@@ -5295,15 +6160,15 @@ class WorldRulesSystem extends PESystem {
         }
       }
     }
-    if (this.reT && this.R.core.time > this.reT && G.TMP) {
+    if (this.reT && this.R.core.time > this.reT && this.R.terrain.TMP) {
       this.reT = 0;
       if (this.cliffDirty) {
         this.cliffDirty = false;
         this.buildCliff(P);
-        if (typeof Rocks !== 'undefined' && P.cliffRocks)
-          Rocks.sig = '';
+        if (this.R.rocks && P.cliffRocks)
+          this.R.rocks.sig = '';
       }
-      G.applyClimate(P, !!this.rePl);
+      this.R.terrain.applyClimate(P, !!this.rePl);
       this.rePl = false;
       this.nApply = (this.nApply || 0) + 1;
     }
@@ -5407,7 +6272,7 @@ Predator.part('roads', { fields: ["RM", "bridges", "road", "roadSeated"], method
       let y = out.map(p => this.R.terrain.heightAt(p[0], p[1]));
       const lo = minY != null ? minY : (this.R.water.seaBase ? 1.3 : -1e9), win = Math.max(2, Math.round(28 / ds));
       /* where the line crosses a river the deck runs level from bank to bank, so the water passes under it and never over it */
-      const N = GE_N, S = this.R.terrain.size, RD = this.G.RD, inR = out.map(p => {
+      const N = GE_N, S = this.R.terrain.size, RD = this.R.terrain.RD, inR = out.map(p => {
         if (!RD)
           return false;
         const i = clamp(Math.floor((p[0] / S + .5) * N), 0, N - 1), j = clamp(Math.floor((p[1] / S + .5) * N), 0, N - 1);
@@ -5460,7 +6325,7 @@ Predator.part('roads', { fields: ["RM", "bridges", "road", "roadSeated"], method
         r.pts[k * 3 + 1] = out[k][1];
         r.pts[k * 3 + 2] = y[k];
       }
-      this.G.roads.push(r);
+      this.R.terrain.roads.push(r);
       this.G.roadGrade(P, r);
       this.G.roadSeat(P);
       this.G.roadVerge(P, r);
@@ -5494,7 +6359,7 @@ Predator.part('roads', { fields: ["RM", "bridges", "road", "roadSeated"], method
     },
     /* the bed is flat across the road and well past its edges, eases back into the land over several road-widths, and that whole strip is then smoothed so no bump or gully runs up to the road */
     roadGrade(P, r) {
-      const base = this.R.water.seaBase ? -P.oceanDepth : 0, H = this.G.H, HW = this.R.terrain.heights, RD = this.G.RD, N = GE_N, wide = Math.max(1, (this.R.terrain.size / N) / (r.w / 2)), cells = [], wts = [];
+      const base = this.R.water.seaBase ? -P.oceanDepth : 0, H = this.R.terrain.H, HW = this.R.terrain.heights, RD = this.R.terrain.RD, N = GE_N, wide = Math.max(1, (this.R.terrain.size / N) / (r.w / 2)), cells = [], wts = [];
       const RM = this.RM || (this.RM = new Uint8Array(N * N)), pt = r.pts, S = this.R.terrain.size;
       /* The ground is brought up (or cut down) to the road itself: each cell takes the road's height at the nearest point ON the line, measured along the segment it falls beside,
          so the land under the ribbon is the same sloping plane as the ribbon and not a flight of steps. Cells that carry the road are marked (RM) so later passes leave them alone. */
@@ -5541,9 +6406,9 @@ Predator.part('roads', { fields: ["RM", "bridges", "road", "roadSeated"], method
        the lower one, so the lower road is never buried and the upper one overhangs. Run for all roads each time one is added: it only ever lowers, so the order does not matter.
        Without this the ground took the height of whichever stretch was nearest, and stood up to 1 m above the road's edge on tight bends (the car then sank into the road). */
     roadSeat(P) {
-      const base = this.R.water.seaBase ? -P.oceanDepth : 0, H = this.G.H, HW = this.R.terrain.heights, N = GE_N, S = this.R.terrain.size, cell = S / N, RM = this.RM || (this.RM = new Uint8Array(N * N));
+      const base = this.R.water.seaBase ? -P.oceanDepth : 0, H = this.R.terrain.H, HW = this.R.terrain.heights, N = GE_N, S = this.R.terrain.size, cell = S / N, RM = this.RM || (this.RM = new Uint8Array(N * N));
       let n = 0, deep = 0;
-      for (const r of this.G.roads) {
+      for (const r of this.R.terrain.roads) {
         const pt = r.pts, reach = r.w / 2 + cell * 1.5;
         for (let a = 0; a < r.n - 1; a++) {
           const ax = pt[a * 3], az = pt[a * 3 + 1], ay = pt[a * 3 + 2], ex = pt[a * 3 + 3] - ax, ez = pt[a * 3 + 4] - az, ey = pt[a * 3 + 5] - ay, L2 = ex * ex + ez * ez;
@@ -5579,7 +6444,7 @@ Predator.part('roads', { fields: ["RM", "bridges", "road", "roadSeated"], method
        flowers; sand, rock, snow, ice and lava keep their own ground there, so on a beach the bed's stones thin out into the sand. Past the shoulder, flowers are sown and the
        trees thinned, as before. The ground shader blends each band into the next with the materials' own height maps (parallax textures), so stones sit proud of the dirt. */
     roadVerge(P, r) {
-      const PL = this.G.PL, PL2 = this.G.PL2, ID = this.G.ID, BIO = this.G.BIO, HW = this.R.terrain.heights, wide = Math.max(1, (this.R.terrain.size / GE_N) / (r.w / 2)), fw = 9 / (r.w / 2), wet = this.R.water.seaBase ? .4 : -1e9, KEEP = GE_ROAD_KEEP;
+      const PL = this.R.terrain.PL, PL2 = this.R.terrain.PL2, ID = this.R.terrain.ID, BIO = this.R.terrain.BIO, HW = this.R.terrain.heights, wide = Math.max(1, (this.R.terrain.size / GE_N) / (r.w / 2)), fw = 9 / (r.w / 2), wet = this.R.water.seaBase ? .4 : -1e9, KEEP = GE_ROAD_KEEP;
       this.G.roadNear(r, 1.4 * wide + fw, (c, dn, k) => {
         if (HW[c] < wet)
           return;
@@ -5618,9 +6483,9 @@ Predator.part('roads', { fields: ["RM", "bridges", "road", "roadSeated"], method
       const V = [], I = [];
       let base = 0;
       /* where two roads meet or cross, the lesser one (dirt under gravel under boardwalk under asphalt) dissolves into the other, and the better road is drawn on top */
-      const PR = [3, 0, 2, 1], order = this.G.roads.slice().sort((a, b) => PR[a.type] - PR[b.type]);
+      const PR = [3, 0, 2, 1], order = this.R.terrain.roads.slice().sort((a, b) => PR[a.type] - PR[b.type]);
       for (const r of order) {
-        const p = r.pts, n = r.n, hw = r.w / 2, over = this.G.roads.filter(o => o !== r && PR[o.type] > PR[r.type]);
+        const p = r.pts, n = r.n, hw = r.w / 2, over = this.R.terrain.roads.filter(o => o !== r && PR[o.type] > PR[r.type]);
         let sl = 0, LL = 0;
         for (let k = 1; k < n; k++)
           LL += Math.hypot(p[k * 3] - p[k * 3 - 3], p[k * 3 + 1] - p[k * 3 - 2]);
@@ -5674,15 +6539,15 @@ Predator.part('roads', { fields: ["RM", "bridges", "road", "roadSeated"], method
       this.road = { vao, vb, ib, n: I.length };
     },
     drawRoads(U) {
-      const R = this.road, pr = this.G.p.road;
-      if (!R || !R.n || !this.G.matT2)
+      const R = this.road, pr = this.R.core.programs.road;
+      if (!R || !R.n || !this.R.texcomp.matT2)
         return;
-      geUse(pr, typeof GroundContact === 'undefined' ? U : { ...U, ...GroundContact.u(U, 'roads') });
+      geUse(pr, !this.R.groundContact ? U : { ...U, ...this.R.groundContact.u(U, 'roads') });
       gl.activeTexture(gl.TEXTURE14);
-      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.G.matT);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.R.texcomp.matT);
       gl.uniform1i(pr.u.uMat, 14);
       gl.activeTexture(gl.TEXTURE13);
-      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.G.matT2);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.R.texcomp.matT2);
       gl.uniform1i(pr.u.uMat2, 13);
       gl.activeTexture(gl.TEXTURE0);
       gl.enable(gl.DEPTH_TEST);
@@ -5737,7 +6602,7 @@ Predator.busyIf('terrain', function (P) {
 Predator.part('water', { fields: ["WD", "bakeAtStep", "bakedWhy", "baseWater", "calm", "dShore", "live", "liveN", "liveT", "peakY", "sea", "shDirty", "tSig"], methods: {
     /* world heights = base + height map; sea = cells below sea level connected to the map edge */
     composeT(P) {
-      const N = GE_N, bw = !!P.baseWater, base = bw ? -P.oceanDepth : 0, HW = this.R.terrain.heights, H = this.G.H, T = this.G.Tbuf, OC = this.G.OC;
+      const N = GE_N, bw = !!P.baseWater, base = bw ? -P.oceanDepth : 0, HW = this.R.terrain.heights, H = this.R.terrain.H, T = this.R.core.Tbuf, OC = this.R.terrain.OC;
       this.baseWater = bw;
       this.sea = bw ? 0 : -1e4;
       this.tSig = bw + '|' + P.oceanDepth;
@@ -5775,12 +6640,12 @@ Predator.part('water', { fields: ["WD", "bakeAtStep", "bakedWhy", "baseWater", "
       }
       for (let c = 0; c < N * N; c++) {
         T[c * 4] = HW[c];
-        T[c * 4 + 1] = this.G.ID[c];
-        T[c * 4 + 2] = this.G.SRC[c];
+        T[c * 4 + 1] = this.R.terrain.ID[c];
+        T[c * 4 + 2] = this.R.terrain.SRC[c];
         T[c * 4 + 3] = OC[c];
       }
-      GPX.upload(this.G.T.tex, N, N, T);
-      this.G.dT = false;
+      GPX.upload(this.R.vegetation.T.tex, N, N, T);
+      this.R.terrain.dT = false;
       this.dShore = true;
       this.shDirty = true;
       let pk = -1e9;
@@ -5798,19 +6663,19 @@ Predator.part('water', { fields: ["WD", "bakeAtStep", "bakedWhy", "baseWater", "
     /* the water as the world was generated: the starting pools, nothing flowing */
     waterStart() {
       const N = GE_N;
-      GPX.upload(this.G.W.read.tex, N, N, this.G.W0);
-      GPX.upload(this.G.W.write.tex, N, N, this.G.W0);
-      target(this.G.Fl.read);
+      GPX.upload(this.R.vegetation.W.read.tex, N, N, this.R.terrain.W0);
+      GPX.upload(this.R.vegetation.W.write.tex, N, N, this.R.terrain.W0);
+      target(this.R.core.Fl.read);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
-      target(this.G.Fl.write);
+      target(this.R.core.Fl.write);
       gl.clear(gl.COLOR_BUFFER_BIT);
     },
     /* A repeatable water state: start again from the generated pools and bake after exactly n simulation steps (the usual rule, 'calm, or after so many seconds',
        ends on a different step on every device). Used by the render farm so two runs draw the same rivers. n = 0 goes back to the usual rule. */
     waterFixed(n) {
       this.bakeAtStep = n | 0;
-      if (!this.G.H || !this.G.W0)
+      if (!this.R.terrain.H || !this.R.terrain.W0)
         return;
       if (n) {
         this.G.waterStart();
@@ -5820,16 +6685,16 @@ Predator.part('water', { fields: ["WD", "bakeAtStep", "bakedWhy", "baseWater", "
     },
     /* ---------- water ---------- */
     step(P, dt) {
-      const N = GE_N, U = { uT: this.G.T, uN: { i: N }, uL: this.R.terrain.size / N, uDt: dt, uSea: this.sea, uOpen: { i: this.baseWater ? 0 : 1 } }, pr = this.G.pour && this.G.pour.n > 0 ? this.G.pour : null;
+      const N = GE_N, U = { uT: this.R.vegetation.T, uN: { i: N }, uL: this.R.terrain.size / N, uDt: dt, uSea: this.sea, uOpen: { i: this.baseWater ? 0 : 1 } }, pr = this.R.terrain.pour && this.R.terrain.pour.n > 0 ? this.R.terrain.pour : null;
       gl.disable(gl.DEPTH_TEST);
       gl.disable(gl.BLEND);
-      pass(this.G.p.flux, { ...U, uW: this.G.W.read, uFl: this.G.Fl.read, uDamp: Math.max(0, 1 - dt * P.friction) }, this.G.Fl.write);
-      this.G.Fl.swap();
-      pass(this.G.p.depth, { ...U, uW: this.G.W.read, uFl: this.G.Fl.read, uSrc: P.springRate, uEvap: P.evap * .01, uFoamV: P.foamSpeed, uS: this.R.terrain.size, uPour: pr ? [pr.x, pr.z, pr.r, pr.a] : [0, 0, 1, 0] }, this.G.W.write);
-      this.G.W.swap();
+      pass(this.R.core.programs.flux, { ...U, uW: this.R.vegetation.W.read, uFl: this.R.core.Fl.read, uDamp: Math.max(0, 1 - dt * P.friction) }, this.R.core.Fl.write);
+      this.R.core.Fl.swap();
+      pass(this.R.core.programs.depth, { ...U, uW: this.R.vegetation.W.read, uFl: this.R.core.Fl.read, uSrc: P.springRate, uEvap: P.evap * .01, uFoamV: P.foamSpeed, uS: this.R.terrain.size, uPour: pr ? [pr.x, pr.z, pr.r, pr.a] : [0, 0, 1, 0] }, this.R.vegetation.W.write);
+      this.R.vegetation.W.swap();
     },
     settle(P, n) {
-      if (!this.G.H)
+      if (!this.R.terrain.H)
         return;
       for (let i = 0; i < n; i++)
         this.G.step(P, .08);
@@ -5837,7 +6702,7 @@ Predator.part('water', { fields: ["WD", "bakeAtStep", "bakedWhy", "baseWater", "
       this.G.wake();
     },
     drain() {
-      for (const f of [this.G.W.read, this.G.W.write, this.G.Fl.read, this.G.Fl.write]) {
+      for (const f of [this.R.vegetation.W.read, this.R.vegetation.W.write, this.R.core.Fl.read, this.R.core.Fl.write]) {
         target(f);
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT);
@@ -5846,10 +6711,10 @@ Predator.part('water', { fields: ["WD", "bakeAtStep", "bakedWhy", "baseWater", "
       this.dShore = true;
     },
     activity() {
-      pass(this.G.p.act, { uA: this.G.W.read, uB: this.G.W.write, uT: this.G.T, uMode: { i: 0 } }, this.G.A1);
-      pass(this.G.p.act, { uA: this.G.A1, uB: this.G.A1, uT: this.G.T, uMode: { i: 1 } }, this.G.A2);
+      pass(this.R.core.programs.act, { uA: this.R.vegetation.W.read, uB: this.R.vegetation.W.write, uT: this.R.vegetation.T, uMode: { i: 0 } }, this.R.core.A1);
+      pass(this.R.core.programs.act, { uA: this.R.core.A1, uB: this.R.core.A1, uT: this.R.vegetation.T, uMode: { i: 1 } }, this.R.core.A2);
       const a = new Float32Array(4);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.G.A2.fb);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.R.core.A2.fb);
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, a);
       return a[0];
     },
@@ -5857,16 +6722,16 @@ Predator.part('water', { fields: ["WD", "bakeAtStep", "bakedWhy", "baseWater", "
       const N = GE_N;
       if (!this.WD)
         this.WD = new Float32Array(N * N * 4);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.G.W.read.fb);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.R.vegetation.W.read.fb);
       gl.readPixels(0, 0, N, N, gl.RGBA, gl.FLOAT, this.WD);
-      this.G.dScatter = 0;
+      this.R.vegetation.dScatter = 0;
       this.bakedWhy = why;
     },
     shoreMap(P) {
-      pass(this.G.p.shore, { uT: this.G.T, uW: this.G.W.read, uSrcT: this.G.T, uDir: [1, 0], uFirst: { i: 1 }, uRad: P.shoreW }, this.G.Sh.write);
-      this.G.Sh.swap();
-      pass(this.G.p.shore, { uT: this.G.T, uW: this.G.W.read, uSrcT: this.G.Sh.read, uDir: [0, 1], uFirst: { i: 0 }, uRad: P.shoreW }, this.G.Sh.write);
-      this.G.Sh.swap();
+      pass(this.R.core.programs.shore, { uT: this.R.vegetation.T, uW: this.R.vegetation.W.read, uSrcT: this.R.vegetation.T, uDir: [1, 0], uFirst: { i: 1 }, uRad: P.shoreW }, this.R.core.Sh.write);
+      this.R.core.Sh.swap();
+      pass(this.R.core.programs.shore, { uT: this.R.vegetation.T, uW: this.R.vegetation.W.read, uSrcT: this.R.core.Sh.read, uDir: [0, 1], uFirst: { i: 0 }, uRad: P.shoreW }, this.R.core.Sh.write);
+      this.R.core.Sh.swap();
       this.dShore = false;
     },
   } });
@@ -5920,7 +6785,8 @@ Predator.freshIf('water', function () {
 /* GAME ENGINE 4/5 — plants: meshes, textures, growth queue, sprites, scatter, occlusion and culling. */
 class VegetationSystem extends PESystem {
   static key = 'vegetation';
-  static needs = ['terrain'];
+  static needs = ['terrain', 'water', 'frame'];
+  static uses = ['grassgpu', 'workers']; /* asked for when they are there */
   constructor() {
     super('vegetation', { label: 'Vegetation', file: 'vegetation/ge_plants.js', groups: ['Plants', 'Plants on the ground'] });
     this.treeM = null;
@@ -6146,7 +7012,7 @@ class VegetationSystem extends PESystem {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.bindBuffer(gl.ARRAY_BUFFER, va.ib[1]);
     gl.bufferData(gl.ARRAY_BUFFER, 32, gl.DYNAMIC_DRAW);
-    const pr = this.G.p.pBake;
+    const pr = this.R.core.programs.pBake;
     geUse(pr, { uBx: [r, h] });
     for (const pt of va.draw[1]) {
       gl.uniform1i(pr.u.uMode, pt.mode);
@@ -6175,7 +7041,7 @@ class VegetationSystem extends PESystem {
     const sets = this.G.veg.sets;
     if (!sets.length || this.G.veg.queue.length)
       return;
-    const N = GE_N, S = this.R.terrain.size, cell = S / N, HW = this.R.terrain.heights, WD = this.G.WD, PL = this.G.PL, sea = this.G.sea, K = [1.05, .95, .6, .35], thin = [1, 1, 1, 1], sum = [0, 0, 0, 0], capN = [2200, 2200, 2600, 600], V = sets[0].vars.length, cnt = [0, 0, 0, 0, 0, 0], GM = new Uint8Array(N * N), FM = new Uint8Array(N * N), CH = Array.from({ length: 256 }, () => []), cap = sets.map(s => s.vars.map(() => 0));
+    const N = GE_N, S = this.R.terrain.size, cell = S / N, HW = this.R.terrain.heights, WD = this.R.water.WD, PL = this.R.terrain.PL, sea = this.R.water.sea, K = [1.05, .95, .6, .35], thin = [1, 1, 1, 1], sum = [0, 0, 0, 0], capN = [2200, 2200, 2600, 600], V = sets[0].vars.length, cnt = [0, 0, 0, 0, 0, 0], GM = new Uint8Array(N * N), FM = new Uint8Array(N * N), CH = Array.from({ length: 256 }, () => []), cap = sets.map(s => s.vars.map(() => 0));
     const put = (k, va, i, j, x, y, z, rot, sc, wind, sz) => {
       const hp = sets[k].vars[va].h;
       CH[(j >> 4) * 16 + (i >> 4)].push(x, y, z, rot, sc, wind, hp * sc, sz, k, va);
@@ -6227,7 +7093,7 @@ class VegetationSystem extends PESystem {
             continue; /* the neighbour rule turns some trees away, so more are offered */
           if (k < 2 && tsp > .3 && (TM[c] || TM[c - 1] || TM[c - N] || TM[c - N - 1] || TM[c - N + 1]))
             continue;
-          if (k < 3 ? !land : !(this.G.OC[c] && sea - h > .8))
+          if (k < 3 ? !land : !(this.R.terrain.OC[c] && sea - h > .8))
             continue;
           if (k < 2) {
             TM[c] = 1;
@@ -6247,8 +7113,8 @@ class VegetationSystem extends PESystem {
           put(k, va, i, j, x, h - (k < 3 ? .1 : .02), z, sz * 6.28, sc, k === 3 ? .5 : 1, sz);
         }
         if (land) {
-          const gd = GM[c] = this.G.PL2[c * 4];
-          FM[c] = this.G.PL2[c * 4 + 1]; /* far grass: sparse big clumps from the ground-plant map (the dense blades are placed round the camera each frame) */
+          const gd = GM[c] = this.R.terrain.PL2[c * 4];
+          FM[c] = this.R.terrain.PL2[c * 4 + 1]; /* far grass: sparse big clumps from the ground-plant map (the dense blades are placed round the camera each frame) */
           if (gd && P.grassFar > 0 && cnt[4] < 16000 && geH(i, j, 77) < .5 * P.grassFar * gd / 255) {
             const sz = geH(i, j, 78), va = Math.min(V - 1, Math.floor(geH(i, j, 95) * V));
             put(4, va, i, j, ((i + .5 + geH(i, j, 79) - .5) / N - .5) * S, h - .03, ((j + .5 + geH(i, j, 80) - .5) / N - .5) * S, sz * 6.28, (1.8 + 1.8 * sz) * P.plantScale, 1.5, sz);
@@ -6283,7 +7149,7 @@ class VegetationSystem extends PESystem {
     this.G.veg.box = box;
     this.G.veg.occ = new Uint8Array(256);
     this.G.veg.cnt = cnt;
-    this.G.shDirty = true;
+    this.R.water.shDirty = true;
     sets.forEach((s, si) => s.vars.forEach((va, vi) => {
       va.cap = cap[si][vi];
       va.bk.forEach((b, q) => {
@@ -6341,7 +7207,7 @@ class VegetationSystem extends PESystem {
         continue;
       const B = V.box[c], cx = Math.max(B[0], Math.min(eye[0], B[3])) - eye[0], cy = Math.max(B[1], Math.min(eye[1], B[4])) - eye[1], cz = Math.max(B[2], Math.min(eye[2], B[5])) - eye[2], cd = Math.hypot(cx, cy, cz);
       let vis = true;
-      if (F.frustum && (this.G.bk ? !this.G.bk.vis[c] : !FXR.boxVisible(pl, B, [B[3], B[4], B[5]]))) {
+      if (F.frustum && (this.R.terrain.bk ? !this.R.terrain.bk.vis[c] : !FXR.boxVisible(pl, B, [B[3], B[4], B[5]]))) {
         vis = false;
         st.chFr++;
       }
@@ -6392,10 +7258,10 @@ class VegetationSystem extends PESystem {
       }
     }
     /* near field: blades of grass and flowers are placed on the fly in a disc round the camera, from the ground-plant map */
-    if (V.gm && sets[5] && !(typeof GrassGPU !== 'undefined' && GrassGPU.take(P, eye, VP, F))) {
+    if (V.gm && sets[5] && !(this.R.grassgpu && this.R.grassgpu.take(P, eye, VP, F))) {
       const N = GE_N, S = this.R.terrain.size, cell = S / N, R = F.cull ? P.grassRange * (.5 + .5 * b) : P.grassRange;
       if (eye[1] - this.R.terrain.heightAt(eye[0], eye[2]) < R * 1.3) {
-        const ci = Math.floor((eye[0] / S + .5) * N), cj = Math.floor((eye[2] / S + .5) * N), rc = Math.ceil(R / cell), f = this.G.cam.f, nG = P.grassClumps, Vn = sets[4].vars.length, ka = clamp(cell * cell / 2.7, 1, 6); /* clumps per cell follow the cell's area, so a bigger world keeps the same meadow */
+        const ci = Math.floor((eye[0] / S + .5) * N), cj = Math.floor((eye[2] / S + .5) * N), rc = Math.ceil(R / cell), f = this.R.frame.cam.f, nG = P.grassClumps, Vn = sets[4].vars.length, ka = clamp(cell * cell / 2.7, 1, 6); /* clumps per cell follow the cell's area, so a bigger world keeps the same meadow */
         const add = (k, i, j, q, x0, z0, fd, s0, s1, li) => {
           const va = sets[k].vars[Math.min(Vn - 1, Math.floor(geH(i, j, 300 + q + k) * Vn))], bk = va.bk[li];
           if ((bk.n + 1) * 8 > bk.arr.length)
@@ -6420,7 +7286,7 @@ class VegetationSystem extends PESystem {
             const c = j * N + i, gd = V.gm[c], fl = V.fm[c];
             if (!gd && !fl)
               continue;
-            if ((this.G.ID && this.G.ID[c] === 17) || (this.treeM && this.treeM[c]))
+            if ((this.R.terrain.ID && this.R.terrain.ID[c] === 17) || (this.treeM && this.treeM[c]))
               continue; /* none on the road surface or at a tree's foot */
             const x0 = ((i + .5) / N - .5) * S, z0 = ((j + .5) / N - .5) * S, dx = x0 - eye[0], dz = z0 - eye[2], d = Math.hypot(dx, this.R.terrain.heights[c] - eye[1], dz);
             if (d > R || dx * f[0] + dz * f[2] < -6)
@@ -6497,11 +7363,11 @@ Predator.busyIf('vegetation', function (P) {
 /* v162: DynamicPlants' full-resolution bark worker, run on the engine's pool (core/pe_workers.js). Its own worker is an ES module, which this classic-script page
    cannot start; the bundle (tools/mkplants.py) calls DP_BARK_WORKER() instead and gets this stand-in with the same postMessage / onmessage shape. */
 function DP_BARK_WORKER() {
-  if (typeof Workers === 'undefined' || !Workers.ok() || typeof DP_BARK_SRC === 'undefined')
+  if (!Predator.R.workers || !Predator.R.workers.ok() || typeof DP_BARK_SRC === 'undefined')
     throw new Error('no worker pool');
-  Workers.define('dpBark', DP_BARK_SRC);
+  Predator.R.workers.define('dpBark', DP_BARK_SRC);
   const W = { onmessage: null, onerror: null, postMessage(m) {
-      Workers.run('dpBark', { style: m.style, hue: m.hue }).then(A => {
+      Predator.R.workers.run('dpBark', { style: m.style, hue: m.hue }).then(A => {
         if (W.onmessage)
           W.onmessage({ data: { id: m.id, A } });
       }, e => {
@@ -6547,31 +7413,31 @@ Predator.part('renderer', { fields: ["nzOn", "pomOn", "swH", "lvOn", "tTris"], m
     /* pass 'setup, ground bake' (renderer) */
     passSetup(X) {
       const { P, D, RF, L, sunC, ambS, ambG, fogC, eye, fov, aspect, zoom, PN, cam, Rp, atmK, geoOn, VP, F, skyMode, csR, HW2, ck, cwind, wk, NC, csm, stride, view, fin, G0, plants, visM, SU, SM } = X;
-      const bt = this.R.core.time - this.G.brush[2], ID4 = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
-      const lb = P.meshRes === 'Half (128)' ? 1 : 0, LV = F.tlod !== false && P.meshLod !== false && geoOn ? this.G.meshLod(P, eye, fov, lb) : null, BL = LV ? this.G.bk.lvU : ZBL;
+      const bt = this.R.core.time - this.R.input.brush[2], ID4 = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+      const lb = P.meshRes === 'Half (128)' ? 1 : 0, LV = F.tlod !== false && P.meshLod !== false && geoOn ? this.R.player.meshLod(P, eye, fov, lb) : null, BL = LV ? this.R.terrain.bk.lvU : ZBL;
       this.lvOn = !!LV; /* terrain detail levels per bucket (null: one spacing for all) */
       const UW = Predator.shared(this.G, X, 1.5); /* v142: the under-water state (water, water/ge_under.js) and the ocean surface's under-water light (water.ocean) are providers now */
-      const U = { ...G0(), ...SU, ...Predator.shared(this.G, X, 1), ...UW, uLampN: { i: 0 }, ...Predator.shared(this.G, X, 2), uLodD: F.shaderLod, uTS: this.G.texScale(P), uSh: this.G.Sh.read, uStride: { i: stride }, uEye: eye, uCamF: cam.f, uCR: cam.r, uCU: cam.u, uAspect: aspect, uZoom: zoom, uSunL: L, uSunC: sunC, uAmbS: ambS, uAmbG: ambG, uFogC: fogC, uFog: P.fog * .0012 * (1 - atmK), uFogH: PN ? P.hazeH : 0, uBendR: Rp,
-        uSea: 0, uSeaOn: this.R.water.seaBase ? 1 : 0, uBias: P.bias, uExp: P.exposure, uSkyF: X.buf.sky, uSkyMode: { i: skyMode }, uBeachH: P.beachH, uMacro: [P.macroVar ?? .5, P.glints ?? .6], uRockS: P.rockSlope, uRel: { tex: this.G.relT }, uRelM: { tex: this.G.relMT }, uRelK: P.relief, uRelO: P.occlusion, uRelS: P.scree, uSnowH: P.snowH, uBlend: P.blend, uBlendN: P.blendN, uSteep: { i: P.steepRock ? 1 : 0 }, uHB: P.texBlend, uBump: P.texBump, uNrm: P.texNormal, uPar: P.parallax, uWetI: P.wet, uCaust: P.caustics,
-        uView: { i: view }, uBrush: [this.G.brush[0], this.G.brush[1], P.brushR, clamp(1.6 - bt, 0, 1)], uPlants: { tex: this.G.plT }, uPlants2: { tex: this.G.plT2 }, uClip: { i: 0 }, uClipY: 0, uVP: VP, uBake: { i: 0 }, uMac: { tex: RF.dummy2D().tex }, uMacD: [0, 1, 0], uGB: [.35, 0], ...Predator.shared(this.G, X, 3), uBL: { u4: BL }, uNz: { tex: this.G.noiseTex(), d3: 1 }, uUnder: this.G.uw && this.G.uw.under ? 1 : 0, uPom: P.groundPom === GE_POM[2] ? 0 : P.groundPom === GE_POM[1] ? 1 : (F.pomOn ? 1 : 0) };
+      const U = { ...G0(), ...SU, ...Predator.shared(this.G, X, 1), ...UW, uLampN: { i: 0 }, ...Predator.shared(this.G, X, 2), uLodD: F.shaderLod, uTS: this.R.tiers.texScale(P), uSh: this.R.core.Sh.read, uStride: { i: stride }, uEye: eye, uCamF: cam.f, uCR: cam.r, uCU: cam.u, uAspect: aspect, uZoom: zoom, uSunL: L, uSunC: sunC, uAmbS: ambS, uAmbG: ambG, uFogC: fogC, uFog: P.fog * .0012 * (1 - atmK), uFogH: PN ? P.hazeH : 0, uBendR: Rp,
+        uSea: 0, uSeaOn: this.R.water.seaBase ? 1 : 0, uBias: P.bias, uExp: P.exposure, uSkyF: X.buf.sky, uSkyMode: { i: skyMode }, uBeachH: P.beachH, uMacro: [P.macroVar ?? .5, P.glints ?? .6], uRockS: P.rockSlope, uRel: { tex: this.R.terrain.relT }, uRelM: { tex: this.R.terrain.relMT }, uRelK: P.relief, uRelO: P.occlusion, uRelS: P.scree, uSnowH: P.snowH, uBlend: P.blend, uBlendN: P.blendN, uSteep: { i: P.steepRock ? 1 : 0 }, uHB: P.texBlend, uBump: P.texBump, uNrm: P.texNormal, uPar: P.parallax, uWetI: P.wet, uCaust: P.caustics,
+        uView: { i: view }, uBrush: [this.R.input.brush[0], this.R.input.brush[1], P.brushR, clamp(1.6 - bt, 0, 1)], uPlants: { tex: this.R.vegetation.plT }, uPlants2: { tex: this.R.vegetation.plT2 }, uClip: { i: 0 }, uClipY: 0, uVP: VP, uBake: { i: 0 }, uMac: { tex: RF.dummy2D().tex }, uMacD: [0, 1, 0], uGB: [.35, 0], ...Predator.shared(this.G, X, 3), uBL: { u4: BL }, uNz: { tex: this.R.texcomp.noiseTex(), d3: 1 }, uUnder: this.R.water.uw && this.R.water.uw.under ? 1 : 0, uPom: P.groundPom === GE_POM[2] ? 0 : P.groundPom === GE_POM[1] ? 1 : (F.pomOn ? 1 : 0) };
       this.pomOn = !!U.uPom;
       this.swH = U.uSw[0];
-      this.nzOn = P.groundNoise === GE_NZ[1] || (P.groundNoise !== GE_NZ[2] && !this.G.softGL());
+      this.nzOn = P.groundNoise === GE_NZ[1] || (P.groundNoise !== GE_NZ[2] && !this.R.texcomp.softGL());
       GE_VF = [U.uSpP && U.uSpP[3] > 0 ? '' : 'NOSPOT', csR ? '' : 'NOCLOUDSH', this.nzOn ? 'NZTEX' : '', ...Predator.flags(this.G, U, X)].filter(Boolean).join(','); /* features off for this.G whole frame: their code is compiled out (see geUse) */
-      this.G.macTick(P, U, fin);
-      this.G.wxApply(P, U); /* weather: haze and a dimmer sun */
+      this.R.terrain.macTick(P, U, fin);
+      this.R.weather.wxApply(P, U); /* weather: haze and a dimmer sun */
       const world = (U2, refl) => {
-        geUse(this.G.p.terrain, U2);
+        geUse(this.R.core.programs.terrain, U2);
         gl.activeTexture(gl.TEXTURE14);
-        gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.G.matT);
-        gl.uniform1i(this.G.p.terrain.u.uMat, 14);
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.R.texcomp.matT);
+        gl.uniform1i(this.R.core.programs.terrain.u.uMat, 14);
         gl.activeTexture(gl.TEXTURE13);
-        gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.G.matT2);
-        gl.uniform1i(this.G.p.terrain.u.uMat2, 13);
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.R.texcomp.matT2);
+        gl.uniform1i(this.R.core.programs.terrain.u.uMat2, 13);
         gl.activeTexture(gl.TEXTURE0);
         gl.bindVertexArray(emptyVAO);
         if (P.onTerrain !== false) {
-          const t = this.G.gridDraw(refl && P.mirrorCoarse !== false ? Math.min(4, stride * 2) : stride, refl ? this.G.bucketsVis(FXR.planes(U2.uVP), 2) : visM, false, LV && !(refl && P.mirrorCoarse !== false) ? this.G.p.terrain : null, LV);
+          const t = this.R.player.gridDraw(refl && P.mirrorCoarse !== false ? Math.min(4, stride * 2) : stride, refl ? this.R.terrain.bucketsVis(FXR.planes(U2.uVP), 2) : visM, false, LV && !(refl && P.mirrorCoarse !== false) ? this.R.core.programs.terrain : null, LV);
           if (!refl)
             this.tTris = t;
         }
@@ -6579,46 +7445,46 @@ Predator.part('renderer', { fields: ["nzOn", "pomOn", "swH", "lvOn", "tTris"], m
         if (fin)
           plants(false, U2, refl);
       };
-      this.G.pm('setup, ground bake');
+      this.R.lighting.pm('setup, ground bake');
       Object.assign(X, { LV, BL, UW, U, world });
     },
     /* pass 'final pass' (renderer) */
     passFinal(X) {
       const { P, D, w, out, h, RF, sunC, eye, aspect, zoom, PN, cam, alt, volK, geoK, agl0, csR, ck, wk, fin, UW, g, scT } = X;
-      const ocF = typeof OcSurf !== 'undefined' && X.geoOn && OcSurf.active(P) ? OcSurf.light(X.L, sunC, X.ambS) : null; /* under the FFT ocean the water's light is the sea demo's (water/ocean_surface.js) */
+      const ocF = this.R.ocean && X.geoOn && this.R.ocean.active(P) ? this.R.ocean.light(X.L, sunC, X.ambS) : null; /* under the FFT ocean the water's light is the sea demo's (water/ocean_surface.js) */
       if (fin) {
-        const FL = this.G.flareU(P, PN ? PN.camB : cam, zoom, aspect, PN ? [2.85, 2.78, 2.62] : sunC);
+        const FL = this.R.sky.flareU(P, PN ? PN.camB : cam, zoom, aspect, PN ? [2.85, 2.78, 2.62] : sunC);
         if (geoK !== 1)
-          this.G.lxOn = 0;
-        geUse(this.G.p.final, { ...FXR.camU(eye, cam, zoom, aspect), ...this.G.lxU(), uSkyTD: (() => {
+          this.R.lighting.lxOn = 0;
+        geUse(this.R.core.programs.final, { ...FXR.camU(eye, cam, zoom, aspect), ...this.R.lighting.lxU(), uSkyTD: (() => {
             if (P.sky === GE_SKY[1])
               return [0, 0, 0];
-            const k = this.G.skyTints(P);
+            const k = this.R.core.skyTints(P);
             return [0, 1, 2].map(i => (k[0][i] + k[1][i]) * .5 - 1);
-          })(), uScene: scT, uFl: FL.u, uFlC: FL.c, uCl: { tex: csR ? CloudSurf.tHist[CloudSurf.hi] : RF.dummy2D().tex }, uM: { tex: csR ? csR.meter : RF.dummy2D().tex }, uSky: csR ? this.G.skyF : { tex: RF.dummy2D().tex }, uLens: [P.dof, P.dofFocus, this.G.pcamPrev ? P.motionBlur : 0, P.chroma], uPRo: (this.G.pcamPrev || cam).ro, uPF: (this.G.pcamPrev || cam).f, uPR: (this.G.pcamPrev || cam).r, uPU: (this.G.pcamPrev || cam).u, uFade: csR ? Math.max(P.fog, .12) * .0012 * (1 - geSS(1500, 4000, alt)) : 0, uClK: [volK, PN ? Math.max(6000, 4 * alt) : 1e9], uPx: [1 / w, 1 / h], uSlab: [1340 / ck, 9340 / ck, csR && P.cloudRise ? 1 : 0, P.aa ? 1 : 0], ...UW, ...(ocF ? { uUWc: ocF.uUWc, uUWs: ocF.uUWs, uUWr: ocF.uUWr } : {}), ...this.G.oceanU(P), uWaveH: P.waveH * wk, uWaveL: P.waveL, uWind: P.wind * D, uTime: this.R.core.time, uFish: typeof Lens !== 'undefined' ? Lens.fish(P, aspect) : [0, 0, 1], uAur: [(P.aurora ?? 0) * clamp((-.04 - (this.G.sunEl ?? 1)) / .14, 0, 1), this.R.core.time], uSunC2: ocF ? ocF.sun : sunC, uAnime: ocF ? OcSurf.animeK : 0, uInkFar: [this.G.uw && this.G.uw.under ? 14 : 140, this.G.uw && this.G.uw.under ? 45 : 420, .8 * clamp(h / 900, .45, 1)], uUWb: Math.max(7, h * .028), uWT: this.G.T, uWW: this.G.W.read, uUWg: [this.R.terrain.size / GE_N, this.R.terrain.size * .5, GE_N, this.G.wStride], uOcOn: (typeof OcSurf !== 'undefined' && OcSurf.active(P)) ? 1 : 0, ...(() => {
-            const k = typeof BoatWake !== 'undefined' ? BoatWake.uniforms() : null;
+          })(), uScene: scT, uFl: FL.u, uFlC: FL.c, uCl: { tex: csR ? CloudSurf.tHist[CloudSurf.hi] : RF.dummy2D().tex }, uM: { tex: csR ? csR.meter : RF.dummy2D().tex }, uSky: csR ? this.R.frame.skyF : { tex: RF.dummy2D().tex }, uLens: [P.dof, P.dofFocus, this.G.pcamPrev ? P.motionBlur : 0, P.chroma], uPRo: (this.G.pcamPrev || cam).ro, uPF: (this.G.pcamPrev || cam).f, uPR: (this.G.pcamPrev || cam).r, uPU: (this.G.pcamPrev || cam).u, uFade: csR ? Math.max(P.fog, .12) * .0012 * (1 - geSS(1500, 4000, alt)) : 0, uClK: [volK, PN ? Math.max(6000, 4 * alt) : 1e9], uPx: [1 / w, 1 / h], uSlab: [1340 / ck, 9340 / ck, csR && P.cloudRise ? 1 : 0, P.aa ? 1 : 0], ...UW, ...(ocF ? { uUWc: ocF.uUWc, uUWs: ocF.uUWs, uUWr: ocF.uUWr } : {}), ...this.R.sea.oceanU(P), uWaveH: P.waveH * wk, uWaveL: P.waveL, uWind: P.wind * D, uTime: this.R.core.time, uFish: this.R.lens ? this.R.lens.fish(P, aspect) : [0, 0, 1], uAur: [(P.aurora ?? 0) * clamp((-.04 - (this.R.frame.sunEl ?? 1)) / .14, 0, 1), this.R.core.time], uSunC2: ocF ? ocF.sun : sunC, uAnime: ocF ? this.R.ocean.animeK : 0, uInkFar: [this.R.water.uw && this.R.water.uw.under ? 14 : 140, this.R.water.uw && this.R.water.uw.under ? 45 : 420, .8 * clamp(h / 900, .45, 1)], uUWb: Math.max(7, h * .028), uWT: this.R.vegetation.T, uWW: this.R.vegetation.W.read, uUWg: [this.R.terrain.size / GE_N, this.R.terrain.size * .5, GE_N, this.R.vegetation.wStride], uOcOn: (this.R.ocean && this.R.ocean.active(P)) ? 1 : 0, ...(() => {
+            const k = this.R.wake ? this.R.wake.uniforms() : null;
             return { uWkT: { tex: k ? k.tex : RF.dummy2D().tex }, uWkR: k ? k.rect : [0, 0, 1, 0] };
           })(), uAE: this.G.ae ?? 1, uNight: csR ? csR.night : 0, uDeep: csR ? csR.deep : 0, uWB: csR ? csR.wb : 0, uDF: P.distFog > 0 ? [(P.distFog + Math.max(agl0, 0) * 12) * .3, P.distFog + Math.max(agl0, 0) * 12] : [0, 0], uFogSky: csR ? 1 : 0 });
-        RF.bindCube(this.G.p.final, 'uSkyCube', this.G.sky.tex, 12);
+        RF.bindCube(this.R.core.programs.final, 'uSkyCube', this.R.core.skyState.tex, 12);
         gl.activeTexture(gl.TEXTURE0);
-        const TA = this.G.taaOn ? this.G.taaInit(w, h) : null;
+        const TA = this.R.frame.taaOn ? this.G.taaInit(w, h) : null;
         target(TA ? TA.cur : out);
         gl.bindVertexArray(quadVAO);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         if (TA)
           this.G.taaResolve(P, eye, cam, zoom, aspect, scT, out);
         if (fin)
-          this.G.aeStep(P, out, this.G.lastDt || .016);
+          this.G.aeStep(P, out, this.R.core.lastDt || .016);
       }
       else
         pass(PP.blit, { uSrc: g.T[0] }, out);
       this.G.pcamPrev = { ro: eye.slice(), f: cam.f, r: cam.r, u: cam.u };
-      this.G.pm('final pass');
+      this.R.lighting.pm('final pass');
     },
     /* the run-up on the beach (the engine's own addition to the sea demo's ocean): how far up the sand it reaches and its period. Under the FFT ocean both come from the
        sea state (a third of the significant wave height, the peak period); under the old sea, from its wave height and wavelength. */
     swashU(P, wk, D) {
-      const S = typeof Sea !== 'undefined' && Sea.sim && Sea.sim.SP && P.seaModel === GE_SEAS[1] ? Sea.sim.SP : null;
+      const S = this.R.sea && this.R.sea.sim && this.R.sea.sim.SP && P.seaModel === GE_SEAS[1] ? this.R.sea.sim.SP : null;
       const a = S ? S.Hs * .4 : P.waveH * wk * 1.7, per = S ? clamp(2 * Math.PI / Math.max(S.wp, .05), 4, 14) : 5 + P.waveL / 12;
       return [clamp((a + .1 + .12 * wk) * P.swash, 0, 3.5), per, Math.cos(P.wind * D), Math.sin(P.wind * D)];
     }
@@ -6871,7 +7737,8 @@ Object.assign(GameEngine, {
 /* Predator Engine · sky · from ge_render.js (split by system in v99) */
 class SkySystem extends PESystem {
   static key = 'sky';
-  static needs = ['terrain'];
+  static needs = ['terrain', 'lighting', 'wind', 'water', 'frame', 'planet'];
+  static uses = ['reflfix']; /* asked for when they are there */
   constructor() {
     super('sky', { label: 'Sky, atmosphere and clouds', file: 'sky/render.js', groups: ['Sky & light'] });
     this.csR = null;
@@ -6907,54 +7774,54 @@ class SkySystem extends PESystem {
       this.cshSig = sig;
       gl.disable(gl.BLEND);
       gl.disable(gl.DEPTH_TEST);
-      pass(this.G.p.csBake, { uSunL: L, uHalf: HW2 }, this.cshT);
+      pass(this.R.core.programs.csBake, { uSunL: L, uHalf: HW2 }, this.cshT);
     }
     return { uCsT: this.cshT, uCsU: [1 / (2 * HW2), 0, 0, 1] };
   }
   /* pass 'clouds (volumetric sky)' (sky) */
   passClouds(X) {
     const { P, RF, sunUp, L, sunC, skyT, skyH, gnd, cloud, eye, fov, aspect, cam, volK, F } = X; /* sky: procedural cubemap (skybox, and reflection fallback); optional volumetric clouds drawn by the Cloud Lab engine */
-    const envU = { uSunL: L, uSunC: sunC, uSkyT: skyT, uSkyH: skyH, uGnd: gnd, uCloud: cloud, uNoCloud: P.onClouds === false ? 1 : 0, uEnv: { i: sunUp ? 0 : 2 }, ...(typeof ReflFix !== 'undefined' ? ReflFix.envU(P) : null) }, sig = JSON.stringify(envU);
+    const envU = { uSunL: L, uSunC: sunC, uSkyT: skyT, uSkyH: skyH, uGnd: gnd, uCloud: cloud, uNoCloud: P.onClouds === false ? 1 : 0, uEnv: { i: sunUp ? 0 : 2 }, ...(this.R.reflfix ? this.R.reflfix.envU(P) : null) }, sig = JSON.stringify(envU);
     if (P.sky === GE_SKY[2])
-      this.G.atmSky(P, L, gnd);
+      this.R.lighting.atmSky(P, L, gnd);
     else {
       const q = v => Array.isArray(v) || v instanceof Float32Array ? Array.from(v, x => Math.round(x * 400) / 400) : v, sigQ = JSON.stringify(Object.fromEntries(Object.entries(envU).map(([k, v]) => [k, q(v)])));
       /* v155: the sky cube is redrawn only when the sun or the sky has changed by a visible amount (values rounded to 1/400), and while the day runs one face a frame;
          a jump (a new hour, a preset) still redraws all six at once */
-      if (sigQ !== this.G.envSig) {
-        const first = !this.G.envSig, step = P.dayRun && !first;
-        this.G.envSig = sigQ;
+      if (sigQ !== this.R.lighting.envSig) {
+        const first = !this.R.lighting.envSig, step = P.dayRun && !first;
+        this.R.lighting.envSig = sigQ;
         this.G.envU = envU;
         this.G.envFace = step ? (this.G.envFace ?? 0) : null; /* a change during a round carries on round the faces with the new sky */
         if (!step) {
           for (let i = 0; i < 6; i++) {
             const b = RF.faceBasis(i);
-            pass(this.G.p.skyGen, { ...envU, uRo: [0, 0, 0], uF: b.f, uR: b.r, uU: b.u, uAspect: 1, uZoom: 1 }, this.G.sky.faces[i]);
+            pass(this.R.core.programs.skyGen, { ...envU, uRo: [0, 0, 0], uF: b.f, uR: b.r, uU: b.u, uAspect: 1, uZoom: 1 }, this.R.core.skyState.faces[i]);
           }
-          this.G.sky.mip();
+          this.R.core.skyState.mip();
         }
       }
       if (this.G.envFace != null) {
         const i = this.G.envFace, b = RF.faceBasis(i);
-        pass(this.G.p.skyGen, { ...this.G.envU, uRo: [0, 0, 0], uF: b.f, uR: b.r, uU: b.u, uAspect: 1, uZoom: 1 }, this.G.sky.faces[i]);
+        pass(this.R.core.programs.skyGen, { ...this.G.envU, uRo: [0, 0, 0], uF: b.f, uR: b.r, uU: b.u, uAspect: 1, uZoom: 1 }, this.R.core.skyState.faces[i]);
         if (++this.G.envFace >= 6) {
           this.G.envFace = null;
-          this.G.sky.mip();
+          this.R.core.skyState.mip();
         }
       }
     }
     let skyMode = 1, csR = null;
-    const HW2 = Math.max(1800, this.R.terrain.size * 2.5), ck = P.cloudScale * 420 / this.R.terrain.size, /* the cloud layer keeps its height relative to the world, so a bigger island does not put the camera inside it */ own = P.cloudWindSrc === 'Own (old fixed drift)', cwind = own ? Wind.cloudOwn(this.R.core.time) : Wind.cloudX, wk = Wind.now.speed / 10; /* v175: the global wind, gusts included */
-    if (P.sky === GE_SKY[0] && volK > .002 && P.onClouds !== false) { /* v140: Clouds off skips the cloud engine's march entirely (the clear cubemap sky instead) */
+    const HW2 = Math.max(1800, this.R.terrain.size * 2.5), ck = P.cloudScale * 420 / this.R.terrain.size, /* the cloud layer keeps its height relative to the world, so a bigger island does not put the camera inside it */ own = P.cloudWindSrc === 'Own (old fixed drift)', cwind = own ? this.R.wind.cloudOwn(this.R.core.time) : this.R.wind.cloudX, wk = this.R.wind.now.speed / 10; /* v175: the global wind, gusts included */
+    if (typeof CloudSurf !== 'undefined' && typeof CloudLab3D !== 'undefined' && P.sky === GE_SKY[0] && volK > .002 && P.onClouds !== false) { /* the page's cloud engine, where the page has it; v140: Clouds off skips the cloud engine's march entirely (the clear cubemap sky instead) */
       if (!CloudLab3D._ready) {
         CloudLab3D.init();
         CloudLab3D._ready = true;
       }
       CloudSurf.init();
       if (CloudSurf.ok) {
-        const skip = !!this.csR && ((F.cloudEvery > 1 && this.R.core.frameN % F.cloudEvery !== 0) || !!(this.G.uw && this.G.uw.under && this.G.uw.mode === 1)); /* well under the water the sky is only a blur through the surface: the last clouds are reused */
+        const skip = !!this.csR && ((F.cloudEvery > 1 && this.R.core.frameN % F.cloudEvery !== 0) || !!(this.R.water.uw && this.R.water.uw.under && this.R.water.uw.mode === 1)); /* well under the water the sky is only a blur through the surface: the last clouds are reused */
         F.csSkip = skip;
-        const r = skip ? this.csR : CloudSurf.render({ x: eye[0] * ck, z: eye[2] * ck, alt: P.cloudRise ? Math.max(eye[1], 0) * ck + 60 : 60 + 1150 * (1 - Math.exp(-Math.max(eye[1], 0) * ck / 1150)), B: { f: cam.f, r: cam.r, u: cam.u }, fov: aspect >= 1 ? fov : 2 * Math.atan(Math.tan(fov / 2) * aspect) }, { cov: P.coverage, hour: P.hour, ev: 0, qv: { Low: 0, Medium: 1, High: 2 }[P.cloudQ] ?? 0, layers: false, ground: 0, time: this.R.core.time, wind: cwind, windDir: own ? .336 : Wind.now.deg * Math.PI / 180, dt: this.G.lastDt || .016, grade: false, teleport: !this.csWarm, temporalMin: .06, scale: P.cloudRes || 0, checker: P.cloudChecker === true, half: P.halfClouds === true, steps: P.cloudMarch, shadow: (P.cloudShadow > 0 && (this.R.core.frameN % 6 === 0 || P.dayRun || this.shSig !== (this.shSig = [P.hour, P.coverage, ck, HW2].join('|')))) ? { res: 384, half: HW2 * ck, alt: 60 } : null, base: 1400, top: 9400, K: {}, tint: { ground: [.18, .42, .55] } });
+        const r = skip ? this.csR : CloudSurf.render({ x: eye[0] * ck, z: eye[2] * ck, alt: P.cloudRise ? Math.max(eye[1], 0) * ck + 60 : 60 + 1150 * (1 - Math.exp(-Math.max(eye[1], 0) * ck / 1150)), B: { f: cam.f, r: cam.r, u: cam.u }, fov: aspect >= 1 ? fov : 2 * Math.atan(Math.tan(fov / 2) * aspect) }, { cov: P.coverage, hour: P.hour, ev: 0, qv: { Low: 0, Medium: 1, High: 2 }[P.cloudQ] ?? 0, layers: false, ground: 0, time: this.R.core.time, wind: cwind, windDir: own ? .336 : this.R.wind.now.deg * Math.PI / 180, dt: this.R.core.lastDt || .016, grade: false, teleport: !this.csWarm, temporalMin: .06, scale: P.cloudRes || 0, checker: P.cloudChecker === true, half: P.halfClouds === true, steps: P.cloudMarch, shadow: (P.cloudShadow > 0 && (this.R.core.frameN % 6 === 0 || P.dayRun || this.shSig !== (this.shSig = [P.hour, P.coverage, ck, HW2].join('|')))) ? { res: 384, half: HW2 * ck, alt: 60 } : null, base: 1400, top: 9400, K: {}, tint: { ground: [.18, .42, .55] } });
         this.csWarm = true;
         csR = this.csR = r;
         gl.disable(gl.BLEND);
@@ -6964,7 +7831,7 @@ class SkySystem extends PESystem {
         skyMode = 0;
       }
     }
-    this.G.pm('clouds (volumetric sky)');
+    this.R.lighting.pm('clouds (volumetric sky)');
     Object.assign(X, { skyMode, csR, HW2, ck, cwind, wk });
   }
   /* pass 'sky' (sky) */
@@ -6972,33 +7839,33 @@ class SkySystem extends PESystem {
     const { RF, eye, aspect, zoom, PN, cam, skyMode, g } = X;
     if (!PN) {
       if (skyMode === 0)
-        pass(this.G.p.bgTex, { uS: X.buf.sky }, g);
+        pass(this.R.core.programs.bgTex, { uS: X.buf.sky }, g);
       else {
-        geUse(this.G.p.bgCube, FXR.camU(eye, cam, zoom, aspect));
-        RF.bindCube(this.G.p.bgCube, 'uSkyCube', X.buf.env.tex, 8);
+        geUse(this.R.core.programs.bgCube, FXR.camU(eye, cam, zoom, aspect));
+        RF.bindCube(this.R.core.programs.bgCube, 'uSkyCube', X.buf.env.tex, 8);
         target(g);
         gl.bindVertexArray(quadVAO);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       }
     }
-    this.G.pm('sky');
+    this.R.lighting.pm('sky');
   }
   /* where the sun is on screen, for the lens flare (and the god rays): on the planet the view is the planet camera's */
   flareU(P, cb, zoom, aspect, sc) {
-    const L = this.G.sunL || [0, 1, 0], z = V3.dot(L, cb.f), st = Math.max(0, GE_FLARES.indexOf(P.flare)), m = Math.max(sc[0], sc[1], sc[2], 1e-3);
+    const L = this.R.frame.sunL || [0, 1, 0], z = V3.dot(L, cb.f), st = Math.max(0, GE_FLARES.indexOf(P.flare)), m = Math.max(sc[0], sc[1], sc[2], 1e-3);
     return { u: [z > .02 ? st : 0, P.flareI ?? 1, z > .02 ? V3.dot(L, cb.r) / z * zoom / aspect * .5 + .5 : -9, z > .02 ? V3.dot(L, cb.u) / z * zoom * .5 + .5 : -9], c: sc.map(v => v / m) };
   }
   light() {
-    if (!this.G.cam || !this.G.sunL)
+    if (!this.R.frame.cam || !this.R.frame.sunL)
       return [.5, .7];
-    if (this.G.pcam) {
-      const b = this.G.pcam.camB, z = V3.dot(this.G.sunL, b.f);
+    if (this.R.planet.pcam) {
+      const b = this.R.planet.pcam.camB, z = V3.dot(this.R.frame.sunL, b.f);
       if (z <= .01)
         return [.5, -4];
-      return [V3.dot(this.G.sunL, b.r) / z * (this.G.zf || 2) / (this.G.aspect || 1) * .5 + .5, V3.dot(this.G.sunL, b.u) / z * (this.G.zf || 2) * .5 + .5];
+      return [V3.dot(this.R.frame.sunL, b.r) / z * (this.R.frame.zf || 2) / (this.R.frame.aspect || 1) * .5 + .5, V3.dot(this.R.frame.sunL, b.u) / z * (this.R.frame.zf || 2) * .5 + .5];
     }
-    const r = this.G.cam.ro;
-    return camProject(this.G.cam, [r[0] + this.G.sunL[0] * 1e5, r[1] + this.G.sunL[1] * 1e5, r[2] + this.G.sunL[2] * 1e5], this.G.zf || 2);
+    const r = this.R.frame.cam.ro;
+    return camProject(this.R.frame.cam, [r[0] + this.R.frame.sunL[0] * 1e5, r[1] + this.R.frame.sunL[1] * 1e5, r[2] + this.R.frame.sunL[2] * 1e5], this.R.frame.zf || 2);
   }
 }
 Predator.forward('sky', { "cloudShadowU": "cloudShadowU", "passClouds": "passClouds", "passSky": "passSky", "flareU": "flareU", "light": "light" }); /* the engine's old method names, usable from load (see Predator.forward) */
@@ -7053,7 +7920,7 @@ Predator.part('terrain', { fields: ["dClim", "dPl", "draft", "flatH", "pour", "r
       }
       this.G.dT = true;
       this.dPl = true;
-      this.G.dScatter = this.R.core.time + .35;
+      this.R.vegetation.dScatter = this.R.core.time + .35;
       const pd = { x, z, r, y: base + y };
       (this.G.pads || (this.G.pads = [])).push(pd);
       return pd;
@@ -7063,9 +7930,9 @@ Predator.part('terrain', { fields: ["dClim", "dPl", "draft", "flatH", "pour", "r
       return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
     },
     pick(e) {
-      if (!this.G.cam)
+      if (!this.R.frame.cam)
         return null;
-      const c = this.G.cam, x = (e.x * 2 - 1) * this.G.aspect, y = e.y * 2 - 1, z = this.G.zf, rd = V3.nrm([c.f[0] * z + c.r[0] * x + c.u[0] * y, c.f[1] * z + c.r[1] * x + c.u[1] * y, c.f[2] * z + c.r[2] * x + c.u[2] * y]), ro = this.G.eye;
+      const c = this.R.frame.cam, x = (e.x * 2 - 1) * this.R.frame.aspect, y = e.y * 2 - 1, z = this.R.frame.zf, rd = V3.nrm([c.f[0] * z + c.r[0] * x + c.u[0] * y, c.f[1] * z + c.r[1] * x + c.u[1] * y, c.f[2] * z + c.r[2] * x + c.u[2] * y]), ro = this.R.frame.eye;
       let t = 1, pt = 0;
       for (let k = 0; k < 500 && t < 5000; k++) {
         if (ro[1] + rd[1] * t < this.G.hAt(ro[0] + rd[0] * t, ro[2] + rd[2] * t)) {
@@ -7112,17 +7979,17 @@ Predator.part('terrain', { fields: ["dClim", "dPl", "draft", "flatH", "pour", "r
           return true;
         });
         if (this.roads.length !== n0)
-          this.G.roadMesh();
+          this.R.roads.roadMesh();
         return;
       }
       if (ti === 7 || ti === 8) {
         this.pour = { x: hit.x, z: hit.z, r: Math.max(P.brushR * .6, cell * 1.5), a: ti === 7 ? s * 2 : -s * 6, n: 6 };
-        this.G.wake();
+        this.R.water.wake();
         return;
       }
       if (ti === 5 && first)
         this.flatH = H[clamp(Math.round(cj), 0, N - 1) * N + clamp(Math.round(ci), 0, N - 1)];
-      if (this.G.wgDab && this.G.wgDab(ti, hit, P)) {
+      if (this.R.worldRules.wgDab && this.R.worldRules.wgDab(ti, hit, P)) {
         this.dClim = this.R.core.time + .25;
         return;
       } /* climate brushes: paint a temperature or moisture, clear painting (worldgen/terrain_rules.js) */
@@ -7177,7 +8044,7 @@ Predator.part('terrain', { fields: ["dClim", "dPl", "draft", "flatH", "pour", "r
       }
       if (ti >= 11) {
         this.dPl = true;
-        this.G.dScatter = this.R.core.time + .35;
+        this.R.vegetation.dScatter = this.R.core.time + .35;
       }
       else {
         this.G.dT = true;
@@ -7272,13 +8139,13 @@ Predator.part('terrain', { fields: ["dClim", "dPl", "draft", "flatH", "pour", "r
               this.G.SRC[i] = r > 127 ? 1 : 0;
           }
           if (k === 0) {
-            this.G.composeT(P);
+            this.R.water.compose(P);
             this.rel = null;
             this.G.reliefBake(P);
           } /* a new height map: the old world's fine relief no longer fits */
           this.G.dT = true;
           this.dPl = true;
-          this.G.dScatter = this.R.core.time + .3;
+          this.R.vegetation.dScatter = this.R.core.time + .3;
         };
         img.src = URL.createObjectURL(f);
       };
@@ -7297,7 +8164,7 @@ Predator.part('terrain', { fields: ["dClim", "dPl", "draft", "flatH", "pour", "r
         F[i] = U[i] * k;
       const hi = m === n ? F : (m > n && m % n === 0 ? TER.shrink(F, m, n) : TER.resize(F, m, n)), low = TER.shrink(hi, n, N), base = P.baseWater ? -P.oceanDepth : 0;
       this.G.H.set(low);
-      this.G.composeT(P);
+      this.R.water.compose(P);
       for (let i = 0; i < hi.length; i++)
         hi[i] += base;
       this.rel = { n, hi, low: Float32Array.from(this.G.HW), wear: new Float32Array(n * n), dep: new Float32Array(n * n), drops: 0, ms: 0 };
@@ -7305,7 +8172,7 @@ Predator.part('terrain', { fields: ["dClim", "dPl", "draft", "flatH", "pour", "r
       this.relInfo = `relief from ${m}\u00b2 height file`;
       this.G.dT = true;
       this.dPl = true;
-      this.G.dScatter = this.R.core.time + .3;
+      this.R.vegetation.dScatter = this.R.core.time + .3;
     },
     /* pass 'terrain, plants, objects' (terrain) */
     passWorld(X) {
@@ -7316,9 +8183,9 @@ Predator.part('terrain', { fields: ["dClim", "dPl", "draft", "flatH", "pour", "r
         gl.clear(gl.DEPTH_BUFFER_BIT);
       if (F.prepass && geoOn && P.onTerrain !== false) {
         gl.colorMask(false, false, false, false);
-        geUse(this.G.p.tDepth, { ...G0(), uVP: VP, uStride: { i: stride }, uBendR: Rp, uBL: { u4: BL } });
+        geUse(this.R.core.programs.tDepth, { ...G0(), uVP: VP, uStride: { i: stride }, uBendR: Rp, uBL: { u4: BL } });
         gl.bindVertexArray(emptyVAO);
-        this.G.gridDraw(stride, visM, false, LV ? this.G.p.tDepth : null, LV);
+        this.R.player.gridDraw(stride, visM, false, LV ? this.R.core.programs.tDepth : null, LV);
         gl.colorMask(true, true, true, true);
         gl.depthMask(false);
       } /* depth first: the heavy terrain shader then runs once per visible pixel */
@@ -7328,24 +8195,26 @@ Predator.part('terrain', { fields: ["dClim", "dPl", "draft", "flatH", "pour", "r
           geHoleDraw(P, U, X, false);
         if (fin) {
           if (P.onRoads !== false)
-            this.G.drawRoads(U);
-          this.G.rootsDraw(P, U);
+            this.R.roads.drawRoads(U);
+          this.R.player.rootsDraw(P, U);
           if (P.onObjects !== false)
-            this.G.objDraw(false, U, FXR.planes(VP));
-          this.G.propsDraw(P, U, false);
-          this.G.rocksDraw(P, U, false);
-          if (typeof LeafFall !== 'undefined')
-            LeafFall.draw(P, U, false);
+            this.R.entities.drawAll(false, U, FXR.planes(VP));
+          this.R.props.propsDraw(P, U, false);
+          this.R.rocks.rocksDraw(P, U, false);
+          if (this.R.leaves)
+            this.R.leaves.draw(P, U, false);
         }
       }
-      this.G.pm('terrain, plants, objects');
+      this.R.lighting.pm('terrain, plants, objects');
     }
   } });
 
 /* Predator Engine · input · from ge_render.js (split by system in v99) */
 class InputSystem extends PESystem {
   static key = 'input';
-  static needs = [];
+  static needs = ['frame', 'camera', 'terrain', 'roads', 'vegetation'];
+  static uses = ['propsMap']; /* asked for when they are there */
+  static persist = ['brush']; /* the brush's place is kept across reload */
   constructor() {
     super('input', { label: 'Input and controls', file: 'input/render.js', groups: [] });
     this.brush = null;
@@ -7369,36 +8238,36 @@ class InputSystem extends PESystem {
       return ['orbit', 'pitch'];
     }
     if (ti === 1) {
-      if (!this.G.cam)
+      if (!this.R.frame.cam)
         return;
-      const k = P.camDist * 1.1, r = this.G.cam.r, a = P.orbit + this.G.ot, fx = -Math.sin(a), fz = -Math.cos(a);
-      P.tx = clamp(P.tx - (r[0] * e.dx * this.G.aspect + fx * e.dy) * k, -900, 900);
-      P.tz = clamp(P.tz - (r[2] * e.dx * this.G.aspect + fz * e.dy) * k, -900, 900);
+      const k = P.camDist * 1.1, r = this.R.frame.cam.r, a = P.orbit + this.R.camera.ot, fx = -Math.sin(a), fz = -Math.cos(a);
+      P.tx = clamp(P.tx - (r[0] * e.dx * this.R.frame.aspect + fx * e.dy) * k, -900, 900);
+      P.tz = clamp(P.tz - (r[2] * e.dx * this.R.frame.aspect + fz * e.dy) * k, -900, 900);
       return ['tx', 'tz'];
     }
-    const hit = this.G.pick(e);
+    const hit = this.R.terrain.pick(e);
     if (!hit)
       return;
     this.brush = [hit.x, hit.z, this.R.core.time];
-    if (typeof PropsMap !== 'undefined' && PropsMap.dab(P.tool, hit, P, !!e.first))
+    if (this.R.propsMap && this.R.propsMap.dab(P.tool, hit, P, !!e.first))
       return []; /* v181: the props map's paint tools (props/props_map.js) */
-    this.G.dab(ti, hit, P, !!e.first);
+    this.R.terrain.dab(ti, hit, P, !!e.first);
     return [];
   }
   pointerUp() {
-    if (this.G.draft) {
-      const d = this.G.draft, P = state.game_engine.fx;
-      this.G.draft = null;
-      if (d.pts.length > 1 && this.G.H) {
-        this.G.roadAdd(P, d.pts, Math.max(0, GE_ROADS.indexOf(P.roadType)), P.roadW, false);
-        this.G.roadMesh();
-        this.G.dT = true;
-        this.G.dPl = true;
-        this.G.dScatter = this.R.core.time + .2;
+    if (this.R.terrain.draft) {
+      const d = this.R.terrain.draft, P = state.game_engine.fx;
+      this.R.terrain.draft = null;
+      if (d.pts.length > 1 && this.R.terrain.H) {
+        this.R.roads.roadAdd(P, d.pts, Math.max(0, GE_ROADS.indexOf(P.roadType)), P.roadW, false);
+        this.R.roads.roadMesh();
+        this.R.terrain.dT = true;
+        this.R.terrain.dPl = true;
+        this.R.vegetation.dScatter = this.R.core.time + .2;
       }
     }
-    if (this.G.dScatter != null)
-      this.G.dScatter = Math.min(this.G.dScatter, this.R.core.time + .05);
+    if (this.R.vegetation.dScatter != null)
+      this.R.vegetation.dScatter = Math.min(this.R.vegetation.dScatter, this.R.core.time + .05);
   }
 }
 Predator.forward('input', { "pointer": "pointer", "pointerUp": "pointerUp" }); /* the engine's old method names, usable from load (see Predator.forward) */
@@ -7411,7 +8280,7 @@ Predator.part('core.frame', { fields: ["_linkDone", "ambS", "aspect", "cam", "cs
       if (this.ow === w && this.oh === h)
         return;
       this.G.dispose();
-      this.g = FXR.gbuffer(w, h, [{ fmt: FULL, filter: GE_F32LIN || FULL === HALF ? gl.LINEAR : gl.NEAREST }, ...(typeof Deferred !== 'undefined' ? Deferred.formats() : [])]);
+      this.g = FXR.gbuffer(w, h, [{ fmt: FULL, filter: GE_F32LIN || FULL === HALF ? gl.LINEAR : gl.NEAREST }, ...(this.R.deferred ? this.R.deferred.formats() : [])]);
       if (this.g.T.length > 1) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.g.fb);
         gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.NONE, gl.NONE]);
@@ -7425,7 +8294,7 @@ Predator.part('core.frame', { fields: ["_linkDone", "ambS", "aspect", "cam", "cs
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       this.fin = { fb, w, h, tex: this.finT.tex };
       this.pl = FXR.refl.planar(Math.max(8, w >> 1), Math.max(8, h >> 1));
-      this.G.plOK = false;
+      this.R.water.plOK = false;
       this.ow = w;
       this.oh = h;
     },
@@ -7446,8 +8315,8 @@ Predator.part('core.frame', { fields: ["_linkDone", "ambS", "aspect", "cam", "cs
     frameSetup(X) {
       const { out } = X;
       let { P } = X;
-      this.G.pm0();
-      if (!this._linkDone && this.G.veg && this.G.veg.ch) {
+      this.R.lighting.pm0();
+      if (!this._linkDone && this.R.vegetation.veg && this.R.vegetation.veg.ch) {
         this._linkDone = true;
         GE._fromLink();
       } /* a scene link (#game_engine&ge=...) is applied once the world is up */
@@ -7455,27 +8324,27 @@ Predator.part('core.frame', { fields: ["_linkDone", "ambS", "aspect", "cam", "cs
         const v = GE_VIEWS.indexOf(P.view);
         this.taaOn = P.taa !== false && (v === 0 || v === 7);
       } /* temporal anti-aliasing only in the finished views */
-      if (!this.G.H)
-        this.G.build(P);
-      P = this.G.playView(P);
-      P = this.G.sysView(P); /* switched-off systems read as off (pe_switches.js) */
-      const N = GE_N, D = Math.PI / 180, rsc = (this.G.pf && this.G.pf.rs) || 1, w = Math.max(64, Math.round(out.w * rsc)), h = Math.max(64, Math.round(out.h * rsc)), RF = FXR.refl, mix3 = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
+      if (!this.R.terrain.H)
+        this.R.core.buildWorld(P);
+      P = this.R.camera.viewSettings(P);
+      P = this.R.core.sysView(P); /* switched-off systems read as off (pe_switches.js) */
+      const N = GE_N, D = Math.PI / 180, rsc = (this.R.tiers.pf && this.R.tiers.pf.rs) || 1, w = Math.max(64, Math.round(out.w * rsc)), h = Math.max(64, Math.round(out.h * rsc)), RF = FXR.refl, mix3 = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
       this.G.sized(w, h);
       /* sun, moon and sky colours from the time of day */
       const C = csCelestial(P.hour), sunUp = C.sunEl > -.06, sunEl = this.sunEl = C.sunEl, L = sunUp ? C.sun : C.moon, se = Math.sin(C.sunEl), day = geSS(-.1, .3, se), dusk = clamp(1 - Math.abs(se - .06) * 5, 0, 1) * (sunUp ? 1 : .3);
       const sunC = sunUp ? mix3([1, .42, .18], [1, .96, .9], geSS(0, .35, se)).map(v => v * 2.7 * geSS(-.03, .12, se)) : [.1, .12, .2];
       this.sunCol = sunC;
-      const skyK = this.G.skyTints(P), skyT = mix3([.002, .004, .012], [.1, .24, .62], day).map((v, i) => v * skyK[0][i]), skyH = mix3(mix3([.018, .022, .045], [.55, .68, .88], day), [.95, .5, .28], dusk * .75).map((v, i) => v * skyK[1][i]), /* the sky's colour controls tint the top and the horizon (and so the sky light and the fog) */ gnd = mix3([.01, .01, .012], [.1, .1, .09], day), cloud = mix3(mix3([.03, .035, .06], [1.1, 1.1, 1.15], day), [1, .6, .45], dusk * .7);
+      const skyK = this.R.core.skyTints(P), skyT = mix3([.002, .004, .012], [.1, .24, .62], day).map((v, i) => v * skyK[0][i]), skyH = mix3(mix3([.018, .022, .045], [.55, .68, .88], day), [.95, .5, .28], dusk * .75).map((v, i) => v * skyK[1][i]), /* the sky's colour controls tint the top and the horizon (and so the sky light and the fog) */ gnd = mix3([.01, .01, .012], [.1, .1, .09], day), cloud = mix3(mix3([.03, .035, .06], [1.1, 1.1, 1.15], day), [1, .6, .45], dusk * .7);
       const ambS = mix3(skyT, skyH, .4).map(v => v * 1.1 + .004), ambG = gnd.map(v => v * 1.6 + .002), fogC = mix3(skyH, skyT, .2);
       this.ambS = ambS;
       /* camera */
-      const kP = geSS(600, 4000, P.camDist) * (1 - geSS(40000, 90000, P.camDist)), a = P.orbit + this.G.ot, el = Math.max(P.pitch, P.pitch + (72 - P.pitch) * kP) * D, /* between ground and globe the camera is held looking down, so the hand-over at the horizon is not in view */ ta = [P.tx, Math.max(this.R.terrain.heightAt(P.tx, P.tz), this.G.sea > -1e3 ? 0 : -1e4) + 2, P.tz];
+      const kP = geSS(600, 4000, P.camDist) * (1 - geSS(40000, 90000, P.camDist)), a = P.orbit + this.R.camera.ot, el = Math.max(P.pitch, P.pitch + (72 - P.pitch) * kP) * D, /* between ground and globe the camera is held looking down, so the hand-over at the horizon is not in view */ ta = [P.tx, Math.max(this.R.terrain.heightAt(P.tx, P.tz), this.R.water.sea > -1e3 ? 0 : -1e4) + 2, P.tz];
       let eye = [ta[0] + Math.sin(a) * Math.cos(el) * P.camDist, ta[1] + Math.sin(el) * P.camDist, ta[2] + Math.cos(a) * Math.cos(el) * P.camDist];
-      const gh = Math.max(this.R.terrain.heightAt(eye[0], eye[2]), this.G.sea > -1e3 ? 0 : -1e4) + 2.5;
+      const gh = Math.max(this.R.terrain.heightAt(eye[0], eye[2]), this.R.water.sea > -1e3 ? 0 : -1e4) + 2.5;
       if (eye[1] < gh)
         eye[1] = gh;
-      this.G.playCam(P, eye, ta);
-      const fov = (typeof Lens !== 'undefined' ? Lens.fov(P) : P.fov) * D, aspect = w / h, zoom = 1 / Math.tan(fov / 2), PN = this.G.planetCam(P, eye, ta, a, el); /* the same camera placed on the planet; null when the world is flat */
+      this.R.camera.place(P, eye, ta);
+      const fov = (this.R.lens ? this.R.lens.fov(P) : P.fov) * D, aspect = w / h, zoom = 1 / Math.tan(fov / 2), PN = this.R.planet.planetCam(P, eye, ta, a, el); /* the same camera placed on the planet; null when the world is flat */
       let V, cam;
       if (PN) {
         V = M4.look(PN.eyeB, PN.taB, PN.upB);
@@ -7483,25 +8352,25 @@ Predator.part('core.frame', { fields: ["_linkDone", "ambS", "aspect", "cam", "cs
         cam = PN.cam;
       } /* from here on eye and cam are in map coordinates (shading, culling, shadows); the view matrix is on the planet */
       else {
-        V = M4.look(eye, ta, this.G.camUp || [0, 1, 0]);
-        cam = this.G.camUp ? (() => {
-          const f = V3.nrm(V3.sub(ta, eye)), r = V3.nrm(V3.crs(f, this.G.camUp));
+        V = M4.look(eye, ta, this.R.player.camUp || [0, 1, 0]);
+        cam = this.R.player.camUp ? (() => {
+          const f = V3.nrm(V3.sub(ta, eye)), r = V3.nrm(V3.crs(f, this.R.player.camUp));
           return { ro: eye, f, r, u: V3.crs(r, f) };
         })() : camBasis(eye, ta);
       }
-      const alt = PN ? PN.alt : 0, Rp = PN ? PN.R : 0, volK = PN ? 1 - geSS(Math.min(6000, .06 * Rp), Math.min(15000, .15 * Rp), alt) : 1, AT = PN ? this.G.atmoParams(P) : null, atmK = PN ? geSS(.7 * AT.HR, 3 * AT.HR, alt) : 0, geoOn = !PN || PN.dist0 < Math.max(30000, this.R.terrain.size * 25), geoK = !PN ? 1 : !geoOn ? 0 : PN.dist0 < 8000 ? 1 : .5; /* geoK: 1 = the island's geometry covers it, .5 = drawn but small (the planet pass paints a copy under it), 0 = painted only */ /* high up: the cloud engine hands over to the planet's cloud layer, the sky to space, the island's geometry to its painted copy */
-      const agl0 = eye[1] - Math.max(this.R.terrain.heightAt(eye[0], eye[2]), this.R.water.seaBase ? 0 : -1e4), zn = this.G.zNear || clamp(Math.min(agl0, P.camDist) * .06, .3, 30), /* rigs on the car ask for a closer near plane */ zf = Math.max((P.sky === GE_SKY[0] && CloudSurf.ok) ? Math.min(250000, 5.6 / (Math.max(P.fog, .12) * .0012) + 4000) : 250000, PN && geoOn ? PN.dist0 + this.R.terrain.size * 2 : 0), /* far enough to hold the whole island however far back the camera is (otherwise it is clipped away) */ Pm = this.G.taaJitter(M4.persp(fov, aspect, zn, zf), w, h), VP = M4.mul(Pm, V);
+      const alt = PN ? PN.alt : 0, Rp = PN ? PN.R : 0, volK = PN ? 1 - geSS(Math.min(6000, .06 * Rp), Math.min(15000, .15 * Rp), alt) : 1, AT = PN ? this.R.planet.atmoParams(P) : null, atmK = PN ? geSS(.7 * AT.HR, 3 * AT.HR, alt) : 0, geoOn = !PN || PN.dist0 < Math.max(30000, this.R.terrain.size * 25), geoK = !PN ? 1 : !geoOn ? 0 : PN.dist0 < 8000 ? 1 : .5; /* geoK: 1 = the island's geometry covers it, .5 = drawn but small (the planet pass paints a copy under it), 0 = painted only */ /* high up: the cloud engine hands over to the planet's cloud layer, the sky to space, the island's geometry to its painted copy */
+      const agl0 = eye[1] - Math.max(this.R.terrain.heightAt(eye[0], eye[2]), this.R.water.seaBase ? 0 : -1e4), zn = this.R.camera.zNear || clamp(Math.min(agl0, P.camDist) * .06, .3, 30), /* rigs on the car ask for a closer near plane */ zf = Math.max((P.sky === GE_SKY[0] && CloudSurf.ok) ? Math.min(250000, 5.6 / (Math.max(P.fog, .12) * .0012) + 4000) : 250000, PN && geoOn ? PN.dist0 + this.R.terrain.size * 2 : 0), /* far enough to hold the whole island however far back the camera is (otherwise it is clipped away) */ Pm = this.R.renderer.taaJitter(M4.persp(fov, aspect, zn, zf), w, h), VP = M4.mul(Pm, V);
       this.cam = cam;
       this.eye = eye;
       this.zf = zoom;
       this.aspect = aspect;
       this.sunL = L;
-      const F = this.G.director(P, eye, cam);
+      const F = this.R.tiers.director(P, eye, cam);
       F.draws = 0;
       gl.disable(gl.BLEND);
       gl.disable(gl.DEPTH_TEST);
       Object.assign(X, { P, N, D, w, h, RF, sunUp, L, sunC, skyT, skyH, gnd, cloud, ambS, ambG, fogC, eye, fov, aspect, zoom, PN, V, cam, alt, Rp, volK, atmK, geoOn, geoK, agl0, Pm, VP, F });
-      X.buf = { scene: this.g, sky: this.skyF, fin: this.fin, mirror: this.pl, atlas: this.G.atlas, env: this.G.sky };
+      X.buf = { scene: this.g, sky: this.skyF, fin: this.fin, mirror: this.pl, atlas: this.R.lighting.atlas, env: this.R.core.skyState };
     } /* v183: the frame's shared buffers, handed out through X (core/pe_iface.js, frameDoc) */
   } });
 
@@ -7601,7 +8470,8 @@ const GE_GG_PVS = `#version 300 es
     vW=aI0.xyz+lp; vN=nn; vC=aC; vUv=aUV; vH=lp.y; gl_Position=uVP*vec4(geBend(vW),1.); }`;
 class GrassGPUSystem extends PESystem {
   static key = 'grassgpu';
-  static needs = ['terrain'];
+  static needs = ['terrain', 'player', 'frame', 'events', 'planet', 'vehicles', 'lighting'];
+  static uses = ['log', 'vegetation', 'prints', 'boat', 'rocks', 'frametime', 'commands']; /* asked for when they are there */
   constructor() {
     super('vegetation.grass', { label: 'Grass on the GPU, trampled grass', file: 'vegetation/ge_grass_gpu.js', groups: ['Grass'] });
     this.ok = null;
@@ -7637,20 +8507,19 @@ class GrassGPUSystem extends PESystem {
   init(R) {
     this.R = R;
     this.G = R.engine;
-    const G = this.G;
     R.commands.on('grass', () => this.report(), 'grass: where the near grass is placed (GPU or CPU), instances, the trample map');
     GE.grass = () => this.report();
     R.commands.on('grassbench', n => this.bench(+n || 40), 'grassbench [frames]: CPU and GPU time of near-grass placement and drawing, GPU path against the CPU path');
     GE.grassBench = n => this.bench(n || 40);
     R.commands.on('trample', r => {
-      const Y = G.ply, p = Y && Y.on ? Y.pos : G.eye;
+      const Y = this.R.player.ply, p = Y && Y.on ? Y.pos : this.R.frame.eye;
       if (!p)
         return 'no camera';
       this.press(p[0], p[2], +r || 3, 1);
       return { pressed: [+p[0].toFixed(1), +p[2].toFixed(1)], r: +r || 3 };
     }, 'trample [r]: press the grass flat round the player (radius r m)');
-    if (G.events)
-      G.events.on('terrainChanged', () => {
+    if (this.R.events)
+      this.R.events.on('terrainChanged', () => {
         this.mDirty = true;
       });
     Predator.step('vegetation.grass', 'trample map: follow the player, recover, press what passes', (dt, t, P) => this.trStep(dt, P), 85);
@@ -7705,8 +8574,8 @@ class GrassGPUSystem extends PESystem {
       this.ok = false;
       this.err = String(e && e.message || e).slice(0, 300);
       console.warn('grass on the GPU off:', e);
-      if (typeof PELog !== 'undefined' && PELog.add)
-        PELog.add('grass GPU', this.err);
+      if (this.R.log && this.R.log.add)
+        this.R.log.add('grass GPU', this.err);
     }
     return this.ok;
   }
@@ -7759,7 +8628,7 @@ class GrassGPUSystem extends PESystem {
     const k = V.gm;
     if (this.mT && this.mKey === k && !this.mDirty)
       return;
-    const N = GE_N, a = new Uint8Array(N * N * 2), TM = typeof Plants !== 'undefined' && Plants.treeM;
+    const N = GE_N, a = new Uint8Array(N * N * 2), TM = this.R.vegetation && this.R.vegetation.treeM;
     for (let c = 0; c < N * N; c++) {
       if (TM && TM[c])
         continue;
@@ -7800,7 +8669,7 @@ class GrassGPUSystem extends PESystem {
   /* setting grassCount "CPU": the same per-cell rules in JavaScript, counts only (no clump is placed here, no hash per clump), so the draw count is exact this
      frame and nothing is read back. A few cells on a boundary can round the other way on the GPU, hence the small margin the caller adds. */
   count(P, eye, R, W, C0, pl, cull, BR, Vn, cell) {
-    const G = this.G, N = GE_N, S = this.R.terrain.size, HW = this.R.terrain.heights, ID = G.ID, M = this.mA, T = this.tot, ka = clamp(cell * cell / 2.7, 1, 6), f = G.cam.f, nG = P.grassClumps, fD = P.flowerDensity;
+    const N = GE_N, S = this.R.terrain.size, HW = this.R.terrain.heights, ID = this.R.terrain.ID, M = this.mA, T = this.tot, ka = clamp(cell * cell / 2.7, 1, 6), f = this.R.frame.cam.f, nG = P.grassClumps, fD = P.flowerDensity;
     T.fill(0);
     for (let ty = 0; ty < W; ty++) {
       const j = C0[1] + ty;
@@ -7867,7 +8736,7 @@ class GrassGPUSystem extends PESystem {
     return true;
   }
   build(P, eye, VP, F) {
-    const G = this.G, V = G.veg, N = GE_N, S = this.R.terrain.size, cell = S / N, b = F.bias, R = F.cull ? P.grassRange * (.5 + .5 * b) : P.grassRange, Vn = Math.min(4, V.sets[4].vars.length);
+    const V = this.R.vegetation.veg, N = GE_N, S = this.R.terrain.size, cell = S / N, b = F.bias, R = F.cull ? P.grassRange * (.5 + .5 * b) : P.grassRange, Vn = Math.min(4, V.sets[4].vars.length);
     this.cullN = V.cullN;
     this.live = true;
     this.Vn = Vn;
@@ -7876,7 +8745,7 @@ class GrassGPUSystem extends PESystem {
     this.st.pollMs = (this.st.pollMs || 0) + performance.now() - Tp;
     const gate = eye[1] - this.R.terrain.heightAt(eye[0], eye[2]) < R * 1.3;
     this.st.gate = gate;
-    if (!gate || !G.T) {
+    if (!gate || !this.R.vegetation.T) {
       this.cnt.fill(0);
       return;
     }
@@ -7889,7 +8758,7 @@ class GrassGPUSystem extends PESystem {
       W *= 2;
     this.pyr(W);
     this.st.W = W;
-    const ci = Math.floor((eye[0] / S + .5) * N), cj = Math.floor((eye[2] / S + .5) * N), f = G.cam.f, fl = Math.hypot(f[0], f[2]) || 1, cull = P.grassCull !== false ? 1 : 0, BR = G.bendR > 0 ? G.bendR : 0, pl = FXR.planes(VP).slice(0, 4).map(p => {
+    const ci = Math.floor((eye[0] / S + .5) * N), cj = Math.floor((eye[2] / S + .5) * N), f = this.R.frame.cam.f, fl = Math.hypot(f[0], f[2]) || 1, cull = P.grassCull !== false ? 1 : 0, BR = this.R.planet.bendR > 0 ? this.R.planet.bendR : 0, pl = FXR.planes(VP).slice(0, 4).map(p => {
       const l = Math.hypot(p[0], p[1], p[2]) || 1;
       return [p[0] / l, p[1] / l, p[2] / l, p[3] / l];
     });
@@ -7908,7 +8777,7 @@ class GrassGPUSystem extends PESystem {
       gl.uniform2fv(u.uF, C.uF);
       gl.uniform2iv(u.uC0, C.uC0);
       gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, G.T.tex);
+      gl.bindTexture(gl.TEXTURE_2D, this.R.vegetation.T.tex);
       gl.uniform1i(u.uT, 0);
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, this.mT);
@@ -8030,7 +8899,7 @@ class GrassGPUSystem extends PESystem {
   prog() {
     if (this.pP)
       return this.pP;
-    const base = this.G.p.plant;
+    const base = this.R.core.programs.plant;
     this.pP = geProgram(base._src[0], GE_GG_PVS);
     this.pP._tag = 'plant';
     return this.pP;
@@ -8061,7 +8930,7 @@ class GrassGPUSystem extends PESystem {
     return v;
   }
   draw(U2, wk, F) {
-    const G = this.G, V = G.veg, P = state.game_engine.fx;
+    const V = this.R.vegetation.veg, P = state.game_engine.fx;
     if (!V || !V.sets || V.sets.length < 6)
       return;
     if (V.sets !== this.setsRef) {
@@ -8070,7 +8939,7 @@ class GrassGPUSystem extends PESystem {
       this.vaos = [];
       this.setsRef = V.sets;
     }
-    const t0 = this.bm && this.bm.q ? this.tq0() : null, pr = this.prog(), U = this.U, tr = this.tr && P.trample !== false ? this.tr : null, PS = typeof Prints !== 'undefined' && Prints.on && Prints.st && P.trample !== false ? Prints.st : null, dm = FXR.refl.dummy2D().tex;
+    const t0 = this.bm && this.bm.q ? this.tq0() : null, pr = this.prog(), U = this.U, tr = this.tr && P.trample !== false ? this.tr : null, PS = this.R.prints && this.R.prints.on && this.R.prints.st && P.trample !== false ? this.R.prints.st : null, dm = FXR.refl.dummy2D().tex;
     for (const k in U)
       delete U[k];
     Object.assign(U, U2);
@@ -8123,7 +8992,7 @@ class GrassGPUSystem extends PESystem {
       this.q.shift();
   }
   caps(P) {
-    const G = this.G, L = [], tr = this.tr, cx = tr.cx, cz = tr.cz, hs = tr.size * .5 + 3;
+    const L = [], tr = this.tr, cx = tr.cx, cz = tr.cz, hs = tr.size * .5 + 3;
     const add = (ax, az, bx, bz, r, s, dx, dz, y) => {
       const m = hs + r;
       if (Math.max(ax, bx) < cx - m || Math.min(ax, bx) > cx + m || Math.max(az, bz) < cz - m || Math.min(az, bz) > cz + m)
@@ -8133,7 +9002,7 @@ class GrassGPUSystem extends PESystem {
       const l = Math.hypot(dx, dz);
       L.push([ax, az, bx, bz, r, s, l > 1e-4 ? dx / l : 1, l > 1e-4 ? dz / l : 0, Math.hypot((ax + bx) / 2 - cx, (az + bz) / 2 - cz)]);
     };
-    const Y = G.ply;
+    const Y = this.R.player.ply;
     if (Y && Y.on) {
       const p = Y.pos, o = this.lastP && Math.hypot(p[0] - this.lastP[0], p[2] - this.lastP[1]) < 3 ? this.lastP : [p[0], p[2]];
       add(o[0], o[1], p[0], p[2], .45, 1, (Y.vel && Y.vel[0]) || p[0] - o[0], (Y.vel && Y.vel[2]) || p[2] - o[1], p[1] - (typeof GP_HALF !== 'undefined' ? GP_HALF + GP_R : .8));
@@ -8141,25 +9010,25 @@ class GrassGPUSystem extends PESystem {
     }
     else
       this.lastP = null;
-    if (G.carOn && G.carSim) {
-      const C = G.carSim, p = C.pos, f = C.f || [0, 0, 1];
+    if (this.R.vehicles.carOn && this.R.vehicles.carSim) {
+      const C = this.R.vehicles.carSim, p = C.pos, f = C.f || [0, 0, 1];
       if (p)
         add(p[0] - f[0] * 2, p[2] - f[2] * 2, p[0] + f[0] * 2, p[2] + f[2] * 2, 1.1, 1, f[0], f[2], C.air ? p[1] + 3 : p[1]);
     }
-    if (typeof Boat !== 'undefined' && Boat.on && Boat.pos) {
-      const p = Boat.pos, q = Boat.q || [0, 0, 0, 1], yw = 2 * Math.atan2(q[1], q[3]), fx = Math.sin(yw), fz = Math.cos(yw);
+    if (this.R.boat && this.R.boat.on && this.R.boat.pos) {
+      const p = this.R.boat.pos, q = this.R.boat.q || [0, 0, 0, 1], yw = 2 * Math.atan2(q[1], q[3]), fx = Math.sin(yw), fz = Math.cos(yw);
       add(p[0] - fx * 3, p[2] - fz * 3, p[0] + fx * 3, p[2] + fz * 3, 1.6, 1, fx, fz, p[1] - .5);
     }
-    if (typeof Rocks !== 'undefined' && Rocks.pieces)
-      for (const pc of Rocks.pieces) {
+    if (this.R.rocks && this.R.rocks.pieces)
+      for (const pc of this.R.rocks.pieces) {
         const b = pc.body;
         if (!b)
           continue;
         const r = Math.max(.2, (b.rad || .4) * .8);
         add(b.pos[0], b.pos[2], b.pos[0], b.pos[2], r, 1, b.vel ? b.vel[0] : 0, b.vel ? b.vel[2] : 0, b.pos[1] - r);
       }
-    if (G.balls)
-      for (const b of G.balls) {
+    if (this.R.player.balls)
+      for (const b of this.R.player.balls) {
         if (!b.p)
           continue;
         const r = b.hs ? Math.max(b.hs[0], b.hs[2]) : (b.r || .2);
@@ -8179,21 +9048,20 @@ class GrassGPUSystem extends PESystem {
       }
       return;
     }
-    const G = this.G;
-    if (!G.veg || !this.R.terrain.heights || !G.eye)
+    if (!this.R.vegetation.veg || !this.R.terrain.heights || !this.R.frame.eye)
       return;
     const res = +(P.trampleRes || 128) || 128, size = P.trampleSize ?? 48;
     let tr = this.tr;
-    if (tr && (tr.res !== res || tr.size !== size || tr.gen !== G.genN)) {
+    if (tr && (tr.res !== res || tr.size !== size || tr.gen !== this.R.terrain.genN)) {
       tr.m.dispose();
       tr = this.tr = null;
     }
     if (!tr) {
       if (!this.pTr)
         this.pTr = program(GE_GG_TRAMPLE, VS);
-      tr = this.tr = { m: dfbo(res, res, { fmt: HALF, filter: gl.LINEAR }), res, size, ox: NaN, oz: 0, cx: 0, cz: 0, gen: G.genN, n: 0 };
+      tr = this.tr = { m: dfbo(res, res, { fmt: HALF, filter: gl.LINEAR }), res, size, ox: NaN, oz: 0, cx: 0, cz: 0, gen: this.R.terrain.genN, n: 0 };
     }
-    const Y = G.ply, f = Y && Y.on ? Y.pos : G.eye, tx = size / res;
+    const Y = this.R.player.ply, f = Y && Y.on ? Y.pos : this.R.frame.eye, tx = size / res;
     tr.cx = f[0];
     tr.cz = f[2];
     const nx = Math.round(f[0] / tx) * tx, nz = Math.round(f[2] / tx) * tx, sx = Number.isFinite(tr.ox) ? nx - tr.ox : 1e6, sz = Number.isFinite(tr.ox) ? nz - tr.oz : 1e6;
@@ -8245,16 +9113,16 @@ class GrassGPUSystem extends PESystem {
      other load on the machine falls on all three alike. Times: CPU ms of vegCull (the whole plant cull; its chunk part is the same in every mode), GPU ms of
      vegCull (the placement passes) and of the grass draws (timer queries where the browser has them; else only CPU times are given). */
   bench(n) {
-    const G = this.G, P = state.game_engine.fx;
+    const P = state.game_engine.fx;
     if (this.bm)
       return 'already running';
-    if (G.prof && G.prof.on)
+    if (this.R.lighting.prof && this.R.lighting.prof.on)
       return 'the pass profiler is running';
-    const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2'), keep = { cnt: P.grassCount, place: P.grassPlace, trample: P.trample, re: P.grassReadEvery, gc: P.grassClumps, fd: P.flowerDensity }, self = this, orig = G.vegCull, FT = typeof FrameT !== 'undefined' ? FrameT : null, fp = FT && FT.prof;
+    const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2'), keep = { cnt: P.grassCount, place: P.grassPlace, trample: P.trample, re: P.grassReadEvery, gc: P.grassClumps, fd: P.flowerDensity }, self = this, orig = this.R.core.hook('vegCull'), FT = this.R.frametime ? this.R.frametime : null, fp = FT && FT.prof;
     const names = ['cpu', 'gpu', 'gpuNoReadback', 'noNearGrass', 'gpuCpuCount'], M = names.map(() => ({ ext, cpu: {}, gpu: {}, gn: {}, qs: [], q: false, cull: 0, f: 0, inst: 0, slots: 0 })), rounds = Math.max(1, Math.ceil(n / 4));
     if (FT)
       FT.prof = () => true; /* the frame timer's own GPU query would overlap ours: paused while the bench runs */
-    G.vegCull = function (...a) {
+    this.R.core.hook('vegCull', function (...a) {
       const B = self.bm;
       if (!B || !B.q)
         return orig.apply(this, a);
@@ -8263,7 +9131,7 @@ class GrassGPUSystem extends PESystem {
       self.tq1(o, 'cull');
       B.cull += performance.now() - t;
       return r;
-    };
+    });
     return new Promise(res => {
       let r = 0, mi = 0, f = 0;
       const set = () => {
@@ -8289,7 +9157,7 @@ class GrassGPUSystem extends PESystem {
         f++;
         if (B.q) {
           B.f++;
-          const V = G.veg;
+          const V = this.R.vegetation.veg;
           B.inst += mi === 1 || mi === 2 || mi === 4 ? Array.from(self.tot).reduce((a, b) => a + b, 0) + [4, 5].reduce((a, s) => a + V.sets[s].vars.reduce((x, va) => x + va.bk[0].n + va.bk[1].n, 0), 0) : [4, 5].reduce((a, s) => a + V.sets[s].vars.reduce((x, va) => x + va.bk[0].n + va.bk[1].n, 0), 0);
           B.slots += mi === 1 || mi === 2 || mi === 4 ? self.st.slots || 0 : 0;
         }
@@ -8321,7 +9189,7 @@ class GrassGPUSystem extends PESystem {
               out[names[i]] = { frames: B.f, cpuMsVegCull: +(B.cull / fr).toFixed(3), gpuMsVegCull: B.gn.cull ? +(B.gpu.cull / B.gn.cull).toFixed(3) : null, gpuMsGrassDraw: B.gn.draw ? +(B.gpu.draw / B.gn.draw).toFixed(3) : null,
                 cpuMsIssueDraw: +((B.cpu.draw || 0) / fr).toFixed(3), cpuMsGpuPlacementCalls: B.take ? +(B.take / fr).toFixed(3) : undefined, clumpsAndFlowers: Math.round(B.inst / fr), slotsWritten: i === 1 || i === 2 || i === 4 ? Math.round(B.slots / fr) : undefined };
             });
-            G.vegCull = orig;
+            this.R.core.hook('vegCull', orig);
             if (FT)
               FT.prof = fp;
             P.grassReadEvery = keep.re;
@@ -8360,6 +9228,64 @@ GameEngine.schema.Grass = { grassPlace: { v: GE_GRASS_PLACE[0], options: GE_GRAS
   trampleRecover: [8, .5, 60, .5, 'Trampled grass: seconds to stand up again'], trampleSize: [48, 16, 128, 1, 'Trample map: size round the player (m)'], trampleRes: { v: '128', options: ['64', '128', '256'], label: 'Trample map: resolution (texels)' },
   _note: 'The near grass and flowers are built on the graphics card (a count pass, a histogram pyramid and a transform-feedback pass write a packed instance buffer); CPU keeps the old JavaScript loop. Trampling: a map round the player that things passing press flat; the grass recovers over time.' };
 
+/* =====================================================================
+   Predator Engine · vegetation · constants, shader text and helpers of render.js that other systems use (vegetation/render_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before render.js.
+   ===================================================================== */
+/* Per-cascade culling of the plants' shadow set (trees and bushes). Each sun cascade used to draw every shadow-casting plant in shadow range, so a tree near the camera
+   was drawn three times. Now each cascade gets only the plants inside its own box (sideways: the four side planes; along the light every caster is kept, so a tree
+   between the sun and the box still casts into it). The full list stays on the CPU; the GPU buffer holds the current cascade's share. pl = null puts the full list
+   back (the spot light's shadow uses it). Setting shadowCull. */
+function geVegShadowCull(G, pl) {
+  const V = G.veg;
+  if (!V || !V.sets)
+    return 0;
+  let kept = 0;
+  for (const s of V.sets) {
+    if (!s.shadow)
+      continue;
+    for (const va of s.vars) {
+      const b = va.bk[2];
+      if (!b || !b.arr)
+        continue;
+      if (b.nAll === undefined || b.fresh !== V.cullN) {
+        b.nAll = b.n;
+        b.fresh = V.cullN;
+      }
+      const n = b.nAll;
+      if (!n)
+        continue;
+      let out = b.arr, m = n;
+      if (pl) {
+        const C = va.shC && va.shC.length >= b.arr.length ? va.shC : (va.shC = new Float32Array(b.arr.length)), A = b.arr;
+        m = 0;
+        for (let i = 0; i < n; i++) {
+          const o = i * 8, x = A[o], y = A[o + 1], z = A[o + 2], H = Math.max(2, A[o + 4] * (va.h || 8)), r = Math.max(2, H * .6);
+          let inside = true; /* the tree's box: its height up, 0.6 of it sideways */
+          for (let k = 0; k < 4; k++) {
+            const p = pl[k], px = p[0] > 0 ? x + r : x - r, py = p[1] > 0 ? y + H : y - 1, pz = p[2] > 0 ? z + r : z - r;
+            if (p[0] * px + p[1] * py + p[2] * pz + p[3] < 0) {
+              inside = false;
+              break;
+            }
+          }
+          if (inside) {
+            C.set(A.subarray(o, o + 8), m * 8);
+            m++;
+          }
+        }
+        out = C;
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, va.ib[2]);
+      if (m)
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, out, 0, m * 8);
+      b.n = m;
+      kept += m;
+    }
+  }
+  return kept;
+}
+
 /* Predator Engine · vegetation · from ge_render.js (split by system in v99) */
 Object.assign(GameEngine, {
   /* pass 'culling, sea sim' (vegetation) */
@@ -8370,11 +9296,11 @@ Object.assign(GameEngine, {
     const plants = (depth, U2, refl) => {
       if (!P.plants)
         return;
-      const TD = typeof TreeDraw !== 'undefined' ? TreeDraw.draw(depth, U2, refl, wk, P, F) : null; /* v181: trees in one draw each and octahedral impostors (vegetation/tree_draw.js); it returns the variants it drew */
+      const TD = Predator.R.treedraw ? Predator.R.treedraw.draw(depth, U2, refl, wk, P, F) : null; /* v181: trees in one draw each and octahedral impostors (vegetation/tree_draw.js); it returns the variants it drew */
       const prog = depth ? this.p.pDepth : this.p.plant;
       geUse(prog, U2);
       const u = prog.u;
-      const GG = typeof GrassGPU !== 'undefined' ? GrassGPU : null; /* v181: grass and flowers drawn by vegetation/ge_grass_gpu.js when GPU placement or trampling is on */
+      const GG = Predator.R.grassgpu ? Predator.R.grassgpu : null; /* v181: grass and flowers drawn by vegetation/ge_grass_gpu.js when GPU placement or trampling is on */
       for (const s of this.veg.sets) {
         if ((depth && !s.shadow) || (refl && !s.refl) || (GG && GG.owns(s, depth, refl)))
           continue;
@@ -8456,59 +9382,6 @@ Object.assign(GameEngine, {
     Object.assign(X, { NC, csm, stride, view, fin, G0, plants, visM, SU });
   }
 });
-/* Per-cascade culling of the plants' shadow set (trees and bushes). Each sun cascade used to draw every shadow-casting plant in shadow range, so a tree near the camera
-   was drawn three times. Now each cascade gets only the plants inside its own box (sideways: the four side planes; along the light every caster is kept, so a tree
-   between the sun and the box still casts into it). The full list stays on the CPU; the GPU buffer holds the current cascade's share. pl = null puts the full list
-   back (the spot light's shadow uses it). Setting shadowCull. */
-function geVegShadowCull(G, pl) {
-  const V = G.veg;
-  if (!V || !V.sets)
-    return 0;
-  let kept = 0;
-  for (const s of V.sets) {
-    if (!s.shadow)
-      continue;
-    for (const va of s.vars) {
-      const b = va.bk[2];
-      if (!b || !b.arr)
-        continue;
-      if (b.nAll === undefined || b.fresh !== V.cullN) {
-        b.nAll = b.n;
-        b.fresh = V.cullN;
-      }
-      const n = b.nAll;
-      if (!n)
-        continue;
-      let out = b.arr, m = n;
-      if (pl) {
-        const C = va.shC && va.shC.length >= b.arr.length ? va.shC : (va.shC = new Float32Array(b.arr.length)), A = b.arr;
-        m = 0;
-        for (let i = 0; i < n; i++) {
-          const o = i * 8, x = A[o], y = A[o + 1], z = A[o + 2], H = Math.max(2, A[o + 4] * (va.h || 8)), r = Math.max(2, H * .6);
-          let inside = true; /* the tree's box: its height up, 0.6 of it sideways */
-          for (let k = 0; k < 4; k++) {
-            const p = pl[k], px = p[0] > 0 ? x + r : x - r, py = p[1] > 0 ? y + H : y - 1, pz = p[2] > 0 ? z + r : z - r;
-            if (p[0] * px + p[1] * py + p[2] * pz + p[3] < 0) {
-              inside = false;
-              break;
-            }
-          }
-          if (inside) {
-            C.set(A.subarray(o, o + 8), m * 8);
-            m++;
-          }
-        }
-        out = C;
-      }
-      gl.bindBuffer(gl.ARRAY_BUFFER, va.ib[2]);
-      if (m)
-        gl.bufferSubData(gl.ARRAY_BUFFER, 0, out, 0, m * 8);
-      b.n = m;
-      kept += m;
-    }
-  }
-  return kept;
-}
 /* v144: how strongly backlit leaves glow (setting leafGlow) */
 Predator.uniforms('vegetation', 2, function (X) {
   return { uLeafT: X.P.plants ? (X.P.leafGlow ?? .8) : 0, uPSpec: X.P.plantSpec ?? .6 };
@@ -8559,7 +9432,8 @@ const GE_TD_VS = `#version 300 es
     vW=aI0.xyz+lp; vN=R*aN; vC=aC; vUv=aUV; vH=lp.y; vMode=int(aL+.5); vDI=length(aI0.xyz-uEye); gl_Position=uVP*vec4(geBend(vW),1.); }`;
 class TreeDrawSystem extends PESystem {
   static key = 'treedraw';
-  static needs = ['vegetation'];
+  static needs = ['vegetation', 'frame'];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('vegetation.treedraw', { label: 'Trees: one draw call each, octahedral impostors', file: 'vegetation/tree_draw.js', groups: ['Tree drawing'] });
     this.res = new Map();
@@ -8590,7 +9464,7 @@ class TreeDrawSystem extends PESystem {
     return r;
   }
   live() {
-    const L = new Set(), V = this.G.veg;
+    const L = new Set(), V = this.R.vegetation.veg;
     if (V && V.sets)
       for (const s of V.sets)
         if (s.kind === 'tree')
@@ -8600,7 +9474,7 @@ class TreeDrawSystem extends PESystem {
   }
   /* ---------- the background job: one piece of work per frame ---------- */
   work(P) {
-    const V = this.G.veg;
+    const V = this.R.vegetation.veg;
     if (!V || !V.sets || !P.plants)
       return false;
     if (V.queue && V.queue.length)
@@ -8804,7 +9678,7 @@ class TreeDrawSystem extends PESystem {
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
   }
   barkState(k) {
-    const D = this.G.vegetation && this.G.vegetation.barkF || (typeof Plants !== 'undefined' && Plants.barkF) || {};
+    const D = this.R.vegetation.vegetation && this.R.vegetation.vegetation.barkF || (this.R.vegetation && this.R.vegetation.barkF) || {};
     return D[k] === 2;
   }
   /* the full bark finished on its worker after the array was made: copy it in again (the old textures were swapped in place) */
@@ -8834,7 +9708,6 @@ class TreeDrawSystem extends PESystem {
   progs() {
     if (this.pr)
       return this.pr;
-    const G = this.G;
     const bake = geProgram(`#version 300 es
         precision highp float; precision highp int; precision highp sampler2D; in vec3 vN,vC; in vec2 vUv; layout(location=0) out vec4 o0; layout(location=1) out vec4 o1; uniform sampler2D uTex; uniform int uMode; uniform vec2 uFr,uNf; ${GE_TD_OCT_GLSL} in float vZ;
         void main(){ vec3 alb=vC; if(uMode>0){ vec4 t=texture(uTex,vUv); if(uMode==2&&t.a<.35) discard; alb*=pow(t.rgb,vec3(2.2)); }
@@ -8980,7 +9853,7 @@ class TreeDrawSystem extends PESystem {
   /* ---------- per frame: the crossfade band (after the culling filled the buckets) ---------- */
   /* the sprite distance as vegCull works it out (vegetation/ge_plants.js): trees 240*bias+50, bushes 130*bias+40, only with level of detail and "Far trees as flat sprites" */
   band(P, F) {
-    const V = this.G.veg;
+    const V = this.R.vegetation.veg;
     if (V.cullN === this.cullSeen)
       return;
     this.cullSeen = V.cullN;
@@ -8988,7 +9861,7 @@ class TreeDrawSystem extends PESystem {
     this.st.band = 0;
     if (!this.onImp(P) || !F.lod || !P.treeSprites)
       return;
-    const b = F.bias, eye = this.G.eye || [0, 0, 0], fade = P.impFade ?? .15;
+    const b = F.bias, eye = this.R.frame.eye || [0, 0, 0], fade = P.impFade ?? .15;
     if (fade <= 0)
       return;
     V.sets.forEach((s, k) => {
@@ -9026,7 +9899,7 @@ class TreeDrawSystem extends PESystem {
   /* ---------- drawing, called from the plants closure (vegetation/render.js) before its own loop; returns the variants it drew, which that loop skips ---------- */
   draw(depth, U2, refl, wk, P, F) {
     this.F = F; /* the frame's director record, kept for GE.trees and tests */
-    const V = this.G.veg;
+    const V = this.R.vegetation.veg;
     if (!V || !V.sets || (V.queue && V.queue.length))
       return null;
     const m = new Set(), sp = new Set(), one = this.on1(P), imp = this.onImp(P);
@@ -9147,7 +10020,7 @@ Object.assign(GameEngine, {
 Object.assign(GameEngine, {
   /* pass 'sun shadow cascades' (lighting) */
   passShadows(X) {
-    const { P, N, D, geoOn, F, wk, csm, G0, plants, SU } = X, NC = typeof Horizon !== 'undefined' ? Horizon.drawn(P, X.NC) : X.NC; /* Replace far cascade (lighting/ge_horizon.js): the far one is not drawn */ /* footprints: this frame's prints and their settling (ge_prints.js) */
+    const { P, N, D, geoOn, F, wk, csm, G0, plants, SU } = X, NC = Predator.R.horizon ? Predator.R.horizon.drawn(P, X.NC) : X.NC; /* Replace far cascade (lighting/ge_horizon.js): the far one is not drawn */ /* footprints: this frame's prints and their settling (ge_prints.js) */
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.atlas.fb);
     gl.viewport(0, 0, 2048, 2048);
     gl.enable(gl.DEPTH_TEST);
@@ -9170,7 +10043,7 @@ Object.assign(GameEngine, {
       const iv = F.shInt[i];
       if (pol && this.shC[i] && SS[i]) {
         const s = SS[i], moved = Math.hypot(eye[0] - s.e[0], eye[1] - s.e[1], eye[2] - s.e[2]), reach = (csm.splits[i] || 200) * .2, sunMoved = 1 - (Ls[0] * s.L[0] + Ls[1] * s.L[1] + Ls[2] * s.L[2]) > 2e-6;
-        const must = moved > reach || sunMoved || (F.shForce && F.shForce > 0) || (typeof Changed !== 'undefined' && Changed.cascade(i, csm, P, this.frameN)); /* v185: a caster changed inside this cascade's box (entities/pe_changed.js) */
+        const must = moved > reach || sunMoved || (F.shForce && F.shForce > 0) || (Predator.R.changed && Predator.R.changed.cascade(i, csm, P, this.frameN)); /* v185: a caster changed inside this cascade's box (entities/pe_changed.js) */
         if (!must && !(i === 0 && !fast)) {
           F.shBaked = (F.shBaked || 0) + 1;
           continue;
@@ -9198,13 +10071,13 @@ Object.assign(GameEngine, {
         this.objDraw(true, { uVP: csm.mats[i] }, spl);
         this.propsDraw(P, { uVP: csm.mats[i] }, true);
         this.rocksDraw(P, { uVP: csm.mats[i] }, true);
-        if (typeof LeafFall !== 'undefined')
-          LeafFall.draw(P, { uVP: csm.mats[i] }, true);
+        if (Predator.R.leaves)
+          Predator.R.leaves.draw(P, { uVP: csm.mats[i] }, true);
         if (typeof geHoleDraw === 'function')
           geHoleDraw(P, { uVP: csm.mats[i] }, null, true, ss);
         this.vehDraw(P, { uVP: csm.mats[i] }, true, i);
-        if (typeof Boat !== 'undefined')
-          Boat.draw(this, P, { uVP: csm.mats[i] }, true, i);
+        if (Predator.R.boat)
+          Predator.R.boat.draw(this, P, { uVP: csm.mats[i] }, true, i);
       }
       F.shDrawn++;
     }
@@ -9246,7 +10119,7 @@ Object.assign(GameEngine, {
 /* the sun's shadow cascades and the spot light's shadow in the shared uniforms (stage 2) */
 const GE_ID4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 Predator.uniforms('lighting', 2, function (X) {
-  const { P, SM, csm } = X, NC = typeof Horizon !== 'undefined' ? Horizon.drawn(P, X.NC) : X.NC, ID4 = GE_ID4;
+  const { P, SM, csm } = X, NC = Predator.R.horizon ? Predator.R.horizon.drawn(P, X.NC) : X.NC, ID4 = GE_ID4;
   return { uSpM: SM || ID4, uSpSh: SM ? 1 : 0, ...FXR.csmU(this.atlas, { mats: this.shC, splits: csm.splits }, NC, P.pcf, ID4) };
 });
 /* v146: one bounce of sunlight off the ground (setting groundBounce; 0 = off) */
@@ -9259,7 +10132,7 @@ Predator.part('water', { fields: ["plOK"], methods: {
     /* pass 'water reflection (planar)' (water) */
     passPlanar(X) {
       const { P, RF, eye, V, geoOn, Pm, F, fin, U, world } = X; /* planar reflection of the land on the sea: the world through a camera mirrored at sea level, clipped at the surface */
-      const usePl = fin && P.planar && this.baseWater && F.planar && geoOn && !(typeof OcSurf !== 'undefined' && OcSurf.active(P)); /* the ocean surface traces its own reflections */
+      const usePl = fin && P.planar && this.baseWater && F.planar && geoOn && !(this.R.ocean && this.R.ocean.active(P)); /* the ocean surface traces its own reflections */
       if (usePl && !(this.plOK && !F.moving && (this.R.core.frameN & 1))) {
         this.plOK = true;
         const n = [0, 1, 0], Rm = RF.mirror(n, 0), VR = M4.mul(V, Rm), PV = RF.oblique(Pm, RF.planeView(VR, n, [0, .02, 0]));
@@ -9268,40 +10141,40 @@ Predator.part('water', { fields: ["plOK"], methods: {
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         world({ ...U, uVP: M4.mul(PV, VR), uEye: RF.mirrorPoint(eye, n, 0), uClip: { i: 1 }, uClipY: .03, uBrush: [0, 0, 1, 0], uPrH: [0, 0, 0, 0], uPom: 0 }, true);
       }
-      this.G.pm('water reflection (planar)');
+      this.R.lighting.pm('water reflection (planar)');
       Object.assign(X, { usePl });
     },
     /* pass 'water, effect object' (water) */
     passWater(X) {
       const { P, w, h, RF, zoom, cam, geoOn, VP, fin, visM, U, usePl, g } = X; /* water: one mesh for sea, lakes, rivers and falls, drawn over a copy of the scene it refracts */
       gl.disable(gl.DEPTH_TEST);
-      const ocOn = typeof OcSurf !== 'undefined' && geoOn && OcSurf.active(P); /* the FFT ocean: one camera-following sea surface (water/ocean_surface.js) */
+      const ocOn = this.R.ocean && geoOn && this.R.ocean.active(P); /* the FFT ocean: one camera-following sea surface (water/ocean_surface.js) */
       if (fin && ocOn && geoOn)
-        OcSurf.bed(this.G, X); /* the sea bed past the map, into the scene the water refracts */
+        this.R.ocean.bed(this.G, X); /* the sea bed past the map, into the scene the water refracts */
       if (fin) {
         pass(PP.blit, { uSrc: g.T[0] }, X.buf.fin);
         if (geoOn) {
           gl.enable(gl.DEPTH_TEST);
-          geUse(this.G.p.water, { ...U, uWShaft: P.waterShafts === false || P.onShafts === false ? 0 : 1, uScene: g.T[0], uPl: { tex: X.buf.mirror.tex }, uPlanar: usePl ? 1 : 0, uOcOn: ocOn ? 1 : 0, uRes: [w, h], uRefD: V3.nrm([cam.f[0] * zoom + cam.u[0] * .7, cam.f[1] * zoom + cam.u[1] * .7, cam.f[2] * zoom + cam.u[2] * .7]), uWCol: hex2lin(P.waterCol), uAbs: P.absorb, uFoamI: P.foam, uFoamV: P.foamSpeed, uRefr: P.refract, uStride: { i: this.G.wStride }, uBL: { u4: ZBL }, uFallM: { tex: this.fallMT && P.falls !== false ? this.fallMT : RF.dummy2D().tex } });
-          RF.bindCube(this.G.p.water, 'uSkyCube', this.G.sky.tex, 12); /* uFallM: the waterfall cells (ge_falls.js) */
+          geUse(this.R.core.programs.water, { ...U, uWShaft: P.waterShafts === false || P.onShafts === false ? 0 : 1, uScene: g.T[0], uPl: { tex: X.buf.mirror.tex }, uPlanar: usePl ? 1 : 0, uOcOn: ocOn ? 1 : 0, uRes: [w, h], uRefD: V3.nrm([cam.f[0] * zoom + cam.u[0] * .7, cam.f[1] * zoom + cam.u[1] * .7, cam.f[2] * zoom + cam.u[2] * .7]), uWCol: hex2lin(P.waterCol), uAbs: P.absorb, uFoamI: P.foam, uFoamV: P.foamSpeed, uRefr: P.refract, uStride: { i: this.R.vegetation.wStride }, uBL: { u4: ZBL }, uFallM: { tex: this.fallMT && P.falls !== false ? this.fallMT : RF.dummy2D().tex } });
+          RF.bindCube(this.R.core.programs.water, 'uSkyCube', this.R.core.skyState.tex, 12); /* uFallM: the waterfall cells (ge_falls.js) */
           target(X.buf.fin);
           gl.bindVertexArray(emptyVAO);
           if (P.onWater !== false)
-            this.G.gridDraw(this.G.wStride, visM, true);
+            this.R.player.gridDraw(this.R.vegetation.wStride, visM, true);
           if (ocOn) {
-            OcSurf.draw(this.G, X);
+            this.R.ocean.draw(this.G, X);
             target(X.buf.fin);
             gl.enable(gl.DEPTH_TEST);
           }
           gl.bindVertexArray(quadVAO);
           if (P.onEffect !== false)
-            this.G.orbDraw(P, U);
-          if (typeof Emissive !== 'undefined')
-            Emissive.off();
-          this.G.wxDraw(P, U, VP); /* v180: the emissive slot off before draws that do not write it */
+            this.R.effects.orbDraw(P, U);
+          if (this.R.emissive)
+            this.R.emissive.off();
+          this.R.weather.wxDraw(P, U, VP); /* v180: the emissive slot off before draws that do not write it */
         }
         gl.disable(gl.DEPTH_TEST);
-        this.G.pm('water, effect object');
+        this.R.lighting.pm('water, effect object');
       }
     }
   } });
@@ -9346,19 +10219,19 @@ Predator.part('gui', { fields: ["stat", "statT", "planetInfo"], methods: {
     /* after the passes: the read-out (gui) */
     frameEnd(X) {
       const { P, PN, alt, volK, geoOn, F, skyMode, NC } = X;
-      this.G.pmEnd();
-      if (PE_DEBUG && (this.R.core.time - (this.statT ?? -9) > .25 || (this.G.prof && this.G.prof.on))) {
+      this.R.lighting.pmEnd();
+      if (PE_DEBUG && (this.R.core.time - (this.statT ?? -9) > .25 || (this.R.lighting.prof && this.R.lighting.prof.on))) {
         this.statT = this.R.core.time; /* the read-out text: only with the debug switch on, rebuilt four times a second, not every frame */
-        const vc = this.G.veg.cnt;
+        const vc = this.R.vegetation.veg.cnt;
         this.planetInfo = PN ? `planet ${P.planetR} km, camera ${alt < 2000 ? Math.round(alt) + ' m' : (alt / 1000).toFixed(1) + ' km'} up${geoOn ? '' : ', island painted (too far for its geometry)'}${volK < 1 && volK > 0 ? ', clouds handing over' : ''}` : '';
-        this.stat = `water: ${this.G.state} \u00b7 ${this.G.simPasses} sim passes/frame \u00b7 ${this.G.veg.queue.length ? 'growing plants ' + (this.G.veg.total - this.G.veg.queue.length) + '/' + this.G.veg.total : (vc[0] + vc[1]) + ' trees, ' + vc[2] + ' bushes, ' + vc[3] + ' sea plants, ' + vc[4] + ' grass clumps'} · ${NC} cascades · ${skyMode === 0 ? 'volumetric clouds' : 'skybox'}`;
+        this.stat = `water: ${this.R.water.stateText} \u00b7 ${this.R.water.simPasses} sim passes/frame \u00b7 ${this.R.vegetation.veg.queue.length ? 'growing plants ' + (this.R.vegetation.veg.total - this.R.vegetation.veg.queue.length) + '/' + this.R.vegetation.veg.total : (vc[0] + vc[1]) + ' trees, ' + vc[2] + ' bushes, ' + vc[3] + ' sea plants, ' + vc[4] + ' grass clumps'} · ${NC} cascades · ${skyMode === 0 ? 'volumetric clouds' : 'skybox'}`;
         if (GE_WX[P.weather])
-          this.stat += ' || weather ' + P.weather + ' \u00b7 ' + (this.G.wxN || 0) + ' particles';
-        if (this.G.prof && this.G.prof.res)
-          this.stat += ' || pass times (ms, ' + this.G.prof.n + ' frames): ' + this.G.prof.res;
+          this.stat += ' || weather ' + P.weather + ' \u00b7 ' + (this.R.weather.wxN || 0) + ' particles';
+        if (this.R.lighting.prof && this.R.lighting.prof.res)
+          this.stat += ' || pass times (ms, ' + this.R.lighting.prof.n + ' frames): ' + this.R.lighting.prof.res;
         if (P.perfHud && F.st) {
           const t = F.st, w = F.why;
-          this.stat += ` || perf ${P.perf.split(' ')[0]} ${Math.round(F.fps)} fps \u00b7 tier ${this.G.tierNow || '?'} \u00b7 frustum ${F.frustum ? 'on' : 'off'} \u00b7 occlusion ${w.occl || (F.occl ? 'on' : 'off')} \u00b7 depth pre-pass ${w.pre || (F.prepass ? 'on' : 'off')} \u00b7 sea mirror ${F.planar ? 'on' : 'off'} \u00b7 terrain mesh ${this.G.lvOn ? 'by detail level, ' + Math.round((this.G.tTris || 0) / 1000) + 'k triangles' : '1/' + F.stride} \u00b7 ground parallax ${this.G.pomOn ? 'occlusion' : 'offset'}${this.G.nzOn ? ', noise texture' : ''} \u00b7 shadows ${F.shDrawn}/${NC} redrawn${this.G.spOn ? (F.spSh ? ' + spot light' : ' + spot light (kept)') : ''} \u00b7 clouds ${F.csSkip ? 'reused' : 'drawn'} \u00b7 detail ${Math.round(F.bias * 100)}% | chunks ${t.chVis} seen, ${t.chFr} outside view, ${t.chOcc} hidden | plants ${t.near} near, ${t.far} far, ${t.spr || 0} sprites, ${t.culled} skipped, ${F.draws} draws`;
+          this.stat += ` || perf ${P.perf.split(' ')[0]} ${Math.round(F.fps)} fps \u00b7 tier ${this.R.tiers.tierNow || '?'} \u00b7 frustum ${F.frustum ? 'on' : 'off'} \u00b7 occlusion ${w.occl || (F.occl ? 'on' : 'off')} \u00b7 depth pre-pass ${w.pre || (F.prepass ? 'on' : 'off')} \u00b7 sea mirror ${F.planar ? 'on' : 'off'} \u00b7 terrain mesh ${this.R.renderer.lvOn ? 'by detail level, ' + Math.round((this.R.renderer.tTris || 0) / 1000) + 'k triangles' : '1/' + F.stride} \u00b7 ground parallax ${this.R.renderer.pomOn ? 'occlusion' : 'offset'}${this.R.renderer.nzOn ? ', noise texture' : ''} \u00b7 shadows ${F.shDrawn}/${NC} redrawn${this.R.lighting.spOn ? (F.spSh ? ' + spot light' : ' + spot light (kept)') : ''} \u00b7 clouds ${F.csSkip ? 'reused' : 'drawn'} \u00b7 detail ${Math.round(F.bias * 100)}% | chunks ${t.chVis} seen, ${t.chFr} outside view, ${t.chOcc} hidden | plants ${t.near} near, ${t.far} far, ${t.spr || 0} sprites, ${t.culled} skipped, ${F.draws} draws`;
         }
       }
     },
@@ -9401,20 +10274,11 @@ Predator.freshIf('gui', function () {
 });
 
 /* Predator Engine · renderer · from ge_render.js (split by system in v99) */
-GameEngine.rayFade = true; /* the page's light rays: short dense steps, and none once the sun is well outside the frame (see PP.rays) */
+Predator.give('rayFade', true); /* the page's light rays: short dense steps, and none once the sun is well outside the frame (see PP.rays) */
 
-/* GAME ENGINE — planet: the world on a sphere, the sea to the horizon, and the view from space.
-   ---------------------------------------------------------------------
-   MODEL   The engine's world (terrain, water, plants, physics) stays a flat map. The map is a chart of a planet: a point at ground distance s from the island's centre sits on a
-       sphere of radius R at arc distance s from the point where the map touches it (azimuthal-equidistant). Vertex shaders bend positions onto the sphere (GE_BEND);
-       everything else (shadows, shading, map lookups, physics) keeps working in map coordinates.
-   SEA     Beyond the island's square there is no mesh. One full-screen pass finds, per pixel, where the view ray meets the sea sphere and shades it there with the same waves,
-       colours and haze as the island's own water. Nothing is stretched, at any distance: this replaces the old skirt of long triangles.
-   PLANET  The same pass draws the rest of the planet: continents and their climates from a cube map baked once, two cloud layers that drift with the winds of their latitude
-       and change shape (from a second cube map), sunlight reddened by the air it came through. A scattering pass adds the atmosphere (blue limb, red terminator, haze),
-       stars, a galaxy and the sun's disc once the camera is high enough to need them. The island itself is painted from the baked ground texture when the camera is too far for its geometry to matter; closer in,
-       the real geometry is drawn over it. So the whole planet is one lookup per pixel far away and full detail near the island.
-   LIMIT   Only the island's square has real geometry, plants and simulated water. Other land is colour and shading on the sphere.
+/* =====================================================================
+   Predator Engine · planet · constants, shader text and helpers of ge_planet.js that other systems use (planet/ge_planet_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before ge_planet.js.
    ===================================================================== */
 const GPL = {
   /* map coordinates (x, height, z) -> position on the planet */
@@ -9442,9 +10306,24 @@ const GPL = {
     return GPL.rot(q, v, R, -1);
   }
 };
+
+/* GAME ENGINE — planet: the world on a sphere, the sea to the horizon, and the view from space.
+   ---------------------------------------------------------------------
+   MODEL   The engine's world (terrain, water, plants, physics) stays a flat map. The map is a chart of a planet: a point at ground distance s from the island's centre sits on a
+       sphere of radius R at arc distance s from the point where the map touches it (azimuthal-equidistant). Vertex shaders bend positions onto the sphere (GE_BEND);
+       everything else (shadows, shading, map lookups, physics) keeps working in map coordinates.
+   SEA     Beyond the island's square there is no mesh. One full-screen pass finds, per pixel, where the view ray meets the sea sphere and shades it there with the same waves,
+       colours and haze as the island's own water. Nothing is stretched, at any distance: this replaces the old skirt of long triangles.
+   PLANET  The same pass draws the rest of the planet: continents and their climates from a cube map baked once, two cloud layers that drift with the winds of their latitude
+       and change shape (from a second cube map), sunlight reddened by the air it came through. A scattering pass adds the atmosphere (blue limb, red terminator, haze),
+       stars, a galaxy and the sun's disc once the camera is high enough to need them. The island itself is painted from the baked ground texture when the camera is too far for its geometry to matter; closer in,
+       the real geometry is drawn over it. So the whole planet is one lookup per pixel far away and full detail near the island.
+   LIMIT   Only the island's square has real geometry, plants and simulated water. Other land is colour and shading on the sphere.
+   ===================================================================== */
 class PlanetSystem extends PESystem {
   static key = 'planet';
-  static needs = ['terrain', 'water'];
+  static needs = ['terrain', 'water', 'player', 'camera', 'frame'];
+  static uses = ['ocean']; /* asked for when they are there */
   constructor() {
     super('planet', { label: 'Planet and space', file: 'planet/ge_planet.js', groups: ['Planet'] });
     this.res = null;
@@ -9466,8 +10345,8 @@ class PlanetSystem extends PESystem {
     if (!P.planet) {
       if (this.bendR) {
         this.bendR = 0;
-        this.G.bkDirty = true;
-        this.G.obSig = '';
+        this.R.terrain.bkDirty = true;
+        this.R.player.obSig = '';
       }
       this.pcam = null;
       return null;
@@ -9475,15 +10354,15 @@ class PlanetSystem extends PESystem {
     const R = P.planetR * 1000;
     if (R !== this.bendR) {
       this.bendR = R;
-      this.G.bkDirty = true;
-      this.G.obSig = '';
+      this.R.terrain.bkDirty = true;
+      this.R.player.obSig = '';
     }
-    const Y = this.G.ply, free = (Y && (Y.on || Y.fly)) || this.G.rigFree;
+    const Y = this.R.player.ply, free = (Y && (Y.on || Y.fly)) || this.R.camera.rigFree;
     let eyeB, taB, upB; /* rigFree: a car camera rig places the eye (ge_cams.js) */
     if (free) {
       eyeB = GPL.bend(eye, R);
       taB = GPL.bend(ta, R);
-      upB = GPL.rot(eye, this.G.camUp || [0, 1, 0], R);
+      upB = GPL.rot(eye, this.R.player.camUp || [0, 1, 0], R);
     }
     else {
       const tf = [P.tx, Math.max(this.R.terrain.heightAt(P.tx, P.tz), this.R.water.seaBase ? 0 : -1e4) + 2 + (P.ty || 0), P.tz], T = GPL.bend(tf, R), d = P.camDist, ob = GPL.rot(tf, [Math.sin(a) * Math.cos(el) * d, Math.sin(el) * d, Math.cos(a) * Math.cos(el) * d], R);
@@ -9692,9 +10571,9 @@ class PlanetSystem extends PESystem {
     this.build();
     this.bake(P, X.R);
     const N = this.res, RF = FXR.refl, A = this.atmoParams(P), sp = P.cloudSpeedP ?? 1;
-    geUse(N.prog, { ...U, uRoB0: X.eyeB, uFB: X.camB.f, uRB: X.camB.r, uUB: X.camB.u, uPR: X.R, uH: X.alt, uClK: X.volK, uClFar: X.clFar, uGeo: X.geo, uOcR: (typeof OcSurf !== 'undefined' && X.geo > .75 && OcSurf.active(P)) ? OcSurf.reach : 0, uMacOn: this.G.mac && this.G.mac.ok ? 1 : 0, uShellH: X.shellH, uBandK: X.bandK, uAtmK: X.atmK,
-      uPlanar: X.usePl ? 1 : 0, uPl: { tex: this.G.pl.tex }, uRes: [g.w, g.h], uRefD: X.refD, uWCol: hex2lin(P.waterCol), uWindK: X.wk, uDrift: this.R.core.time * .0012 * sp, uCT: this.R.core.time * .025 * sp, uCSpan: .07, uTrans: N.trans, uAtm: [A.HR, A.HM, A.Ht, A.I], uSunSpace: [2.85, 2.78, 2.62] });
-    RF.bindCube(N.prog, 'uSkyCube', this.G.sky.tex, 12);
+    geUse(N.prog, { ...U, uRoB0: X.eyeB, uFB: X.camB.f, uRB: X.camB.r, uUB: X.camB.u, uPR: X.R, uH: X.alt, uClK: X.volK, uClFar: X.clFar, uGeo: X.geo, uOcR: (this.R.ocean && X.geo > .75 && this.R.ocean.active(P)) ? this.R.ocean.reach : 0, uMacOn: this.R.terrain.mac && this.R.terrain.mac.ok ? 1 : 0, uShellH: X.shellH, uBandK: X.bandK, uAtmK: X.atmK,
+      uPlanar: X.usePl ? 1 : 0, uPl: { tex: this.R.frame.pl.tex }, uRes: [g.w, g.h], uRefD: X.refD, uWCol: hex2lin(P.waterCol), uWindK: X.wk, uDrift: this.R.core.time * .0012 * sp, uCT: this.R.core.time * .025 * sp, uCSpan: .07, uTrans: N.trans, uAtm: [A.HR, A.HM, A.Ht, A.I], uSunSpace: [2.85, 2.78, 2.62] });
+    RF.bindCube(N.prog, 'uSkyCube', this.R.core.skyState.tex, 12);
     RF.bindCube(N.prog, 'uCubeA', N.land.tex, 10);
     RF.bindCube(N.prog, 'uCubeB', N.cloud.tex, 11);
     gl.activeTexture(gl.TEXTURE0);
@@ -9710,7 +10589,7 @@ class PlanetSystem extends PESystem {
   /* the air over everything already drawn (island geometry included, so it and the planet around it get the same haze); returns the texture that holds the result */
   atmoDraw(P, X, src, g) {
     const N = this.res, A = this.atmoParams(P);
-    pass(N.atmo, { uScene: src, uTrans: N.trans, uAtm: [A.HR, A.HM, A.Ht, A.I], uBR: A.BR, uBM: A.BM, uSunSpace: [2.85, 2.78, 2.62], uRoB0: X.eyeB, uFB: X.camB.f, uRB: X.camB.r, uUB: X.camB.u, uSunL: this.G.sunL, uPR: X.R, uZoom: X.zoom, uAspect: X.aspect, uAtmK: X.atmK, uSeed: P.planetSeed, uRes: [g.w, g.h] }, g);
+    pass(N.atmo, { uScene: src, uTrans: N.trans, uAtm: [A.HR, A.HM, A.Ht, A.I], uBR: A.BR, uBM: A.BM, uSunSpace: [2.85, 2.78, 2.62], uRoB0: X.eyeB, uFB: X.camB.f, uRB: X.camB.r, uUB: X.camB.u, uSunL: this.R.frame.sunL, uPR: X.R, uZoom: X.zoom, uAspect: X.aspect, uAtmK: X.atmK, uSeed: P.planetSeed, uRes: [g.w, g.h] }, g);
     return g.T[0];
   }
 }
@@ -10013,17 +10892,17 @@ function geOrbFxB(entry, sliders, extra, o) {
 }
 /* the lights of these effects, through the light manager: one owner, handed over again every frame while such an effect shows and taken back when it does not */
 Predator.step('lighting.lights', 'effect object: lights of its effects (fx files)', function (dt, t, P) {
-  if (typeof LightMgr === 'undefined')
+  if (!Predator.R.lights)
     return;
   GE_FXB.P = P;
-  const G = GameEngine, O = G.orb, o = GE_FXB.fx[P.orbFx];
+  const G = GameEngine, O = Predator.R.entities.orb, o = GE_FXB.fx[P.orbFx];
   const L = o && o.light && O && O.c && P.orbLight !== false && P.onEffect !== false ? o.light(P, t, O, G) : null;
   if (L && L.length) {
-    LightMgr.put('effects.fxb', L);
+    Predator.R.lights.put('effects.fxb', L);
     GE_FXB.lit = true;
   }
   else if (GE_FXB.lit) {
-    LightMgr.put('effects.fxb', null);
+    Predator.R.lights.put('effects.fxb', null);
     GE_FXB.lit = false;
   }
 }, 95);
@@ -10500,12 +11379,12 @@ function geOrbFxD(entry, controls, hooks) {
 }
 /* the shown effect's lights go to the light manager; nothing is left behind when the effect changes or the effect object is switched off */
 Predator.step('effects', 'effect object: lights of the effects that have their own (fx/_ctl_fxd.js)', function (dt, t, P) {
-  if (typeof LightMgr === 'undefined')
+  if (!Predator.R.lights)
     return;
   const o = this.orb, S = this.orbS, on = !!(o && o.c && S && S.E && GE_FXD.by[S.E.name] && S.E.name === P.orbFx && P.onEffect !== false && P.orbLight !== false && S.lights && S.lights.length);
   if (!on) {
     if (GE_FXD.lightsOn) {
-      LightMgr.put('effects.fxd', null);
+      Predator.R.lights.put('effects.fxd', null);
       GE_FXD.lightsOn = false;
     }
     return;
@@ -10514,16 +11393,16 @@ Predator.step('effects', 'effect object: lights of the effects that have their o
     const x = q, u = [x[1] * l[2] - x[2] * l[1] + x[3] * l[0], x[2] * l[0] - x[0] * l[2] + x[3] * l[1], x[0] * l[1] - x[1] * l[0] + x[3] * l[2]];
     return [o.c[0] + (l[0] + 2 * (x[1] * u[2] - x[2] * u[1])) * R, o.c[1] + (l[1] + 2 * (x[2] * u[0] - x[0] * u[2])) * R, o.c[2] + (l[2] + 2 * (x[0] * u[1] - x[1] * u[0])) * R];
   };
-  LightMgr.put('effects.fxd', S.lights.map(l => ({ sprite: 0, ...l, p: w(l.p || [0, 0, 0]), c: [l.c[0] * k * R, l.c[1] * k * R, l.c[2] * k * R], r: (l.r || 8) * R })));
+  Predator.R.lights.put('effects.fxd', S.lights.map(l => ({ sprite: 0, ...l, p: w(l.p || [0, 0, 0]), c: [l.c[0] * k * R, l.c[1] * k * R, l.c[2] * k * R], r: (l.r || 8) * R })));
   GE_FXD.lightsOn = true;
 }, 91);
 /* a one-shot sound from the engine's bank at the effect object (nothing when the sound system is absent or off) */
 function geFxdSound(name, o) {
-  const G = GameEngine.orb;
-  if (typeof Sound === 'undefined' || !G || !G.c)
+  const G = Predator.R.entities.orb;
+  if (!Predator.R.sound || !G || !G.c)
     return 0;
   try {
-    return Sound.play(name, { at: G.c, r: Math.min(400, (G.s || 1) * 6 + 60), noOcc: true, ...o });
+    return Predator.R.sound.play(name, { at: G.c, r: Math.min(400, (G.s || 1) * 6 + 60), noOcc: true, ...o });
   }
   catch (e) {
     return 0;
@@ -10531,8 +11410,7 @@ function geFxdSound(name, o) {
 }
 /* how dark it is (0 by day .. 1 at night), as the light manager works it out for its lamps: lights of effects are turned down by day */
 function geFxdDark() {
-  const G = GameEngine;
-  return Math.max(0, Math.min(1, (.18 - (G.sunEl ?? 1)) / .22));
+  return Math.max(0, Math.min(1, (.18 - (Predator.R.frame.sunEl ?? 1)) / .22));
 }
 
 /* Predator Engine · the effect object · Bolt, lightning in glass (effects/fx/bolt.js). v188: moved out of effects/orbfx_list.js into its own file and re-ported.
@@ -10603,7 +11481,7 @@ geOrbFxD({ name:'Bolt (lightning in glass)', from:'Bolt (Codevember 2026 #21, Ja
         B.phase='leader'; B.start=B.t; B.dash=-1; B.entry=e; B.top=[e[0]*1.2+(R()-.5)*.8,e[1]+1.9+R()*.5,e[2]*1.2+(R()-.5)*.8]; B.result=null; const id=++B.job;
         const job={seed:1+Math.floor(R()*2147483646),count:Math.round((120+560*dens)*det),wander:V.btWander*1.4,shape,entry:e,max:Math.round(1100+2300*dens*Math.min(det,1.25)),step:.042/Math.sqrt(det),reach:.42-.14*dens,kill:(.1-.045*dens)/Math.sqrt(det)};
         const done=r=>{ if(S.bt===B&&B.job===id&&B.phase==='leader') B.result=r; }, here=()=>setTimeout(()=>done(geFxdBoltGrow(job)),0);
-        try{ if(typeof Workers!=='undefined'&&Workers.ok()){ if(!GE_FXD.boltJob){ Workers.define('fxd.bolt',geFxdBoltGrow.toString()); GE_FXD.boltJob=1; } Workers.run('fxd.bolt',job,{pri:1,tag:'fxd.bolt'}).then(done,here); } else here(); }catch(err){ here(); }
+        try{ if(Predator.R.workers&&Predator.R.workers.ok()){ if(!GE_FXD.boltJob){ Predator.R.workers.define('fxd.bolt',geFxdBoltGrow.toString()); GE_FXD.boltJob=1; } Predator.R.workers.run('fxd.bolt',job,{pri:1,tag:'fxd.bolt'}).then(done,here); } else here(); }catch(err){ here(); }
         if(snd) geFxdSound('hum',{loop:false,rate:1.8,gain:.55}); };
       const clear=()=>{ B.phase='clear'; B.job++; B.segs=null; B.fig=0; B.result=null; B.bolt=null; };
       /* auto change: struck by itself near the end of its time, then a new, clear object */
@@ -10616,7 +11494,7 @@ geOrbFxD({ name:'Bolt (lightning in glass)', from:'Bolt (Codevember 2026 #21, Ja
       if(B.phase==='leader'&&B.dash>=0&&B.t-B.dash>DASH){ B.phase='struck'; B.at=B.t; B.left=Math.max(B.left,6); const r=B.result, n=r.n, g=r.segs, big=Math.max(r.big,2); B.far=r.far||1; B.restrike=0;
         B.segs=[]; for(let i=0;i<n;i++){ const o=i*8; B.segs.push({a:[g[o],g[o+1],g[o+2]],b:[g[o+3],g[o+4],g[o+5]],d:g[o+6],w:.35+.65*Math.pow(g[o+7]/big,.38)}); } B.fig=1; B.bolt=mkBolt();
         if(snd){ geFxdSound('shot',{rate:.75,gain:1}); geFxdSound('thunder',{gain:.8,rate:1.25,delay:.05}); geFxdSound('shot',{rate:.9,gain:.6,delay:.09}); geFxdSound('shot',{rate:1,gain:.45,delay:.17}); } }
-      let flash=0, glow=0, charge=0, arcs=0, grown=0; const o=GameEngine.orb, eye=GameEngine.eye||[0,0,0];
+      let flash=0, glow=0, charge=0, arcs=0, grown=0; const o=Predator.R.entities.orb, eye=Predator.R.frame.eye||[0,0,0];
       const px=o&&o.c?1.2/(typeof rh==='number'&&rh>0?rh:540)*Math.hypot(eye[0]-o.c[0],eye[1]-o.c[1],eye[2]-o.c[2])/(o.s||1):.004, W=[.75,.85,1];
       if(B.phase==='leader'){ charge=Math.min(1,(B.t-B.start)/CHARGE); arcs=charge*(.6+.4*R());
         if(B.dash>=0){ if(!B.bolt) B.bolt=mkBolt(); const k=(B.t-B.dash)/DASH; for(const [a,b,w,it,t0] of B.bolt) if(t0<=k) push(a,b,Math.max(.012*w,px*1.5),W,W,1.2*it,false); } }   /* the leader darts down */
@@ -10775,7 +11653,7 @@ geOrbFxD({ name: 'Plasma globe', from: 'Plasma Globe (acher249/codevember-2026 #
       }
     }
     /* the strips: the example's two ribbon passes (halo 28 px wide in the gas colours, core 1.6 px white-hot), widths in the object's own space */
-    const g = (GE_PG_GASES[V.plGas] || GE_PG_GASES.Classic).map(hex2lin), inner = g[0], outer = g[1], core = g[2], o = GameEngine.orb, eye = GameEngine.eye || [0, 0, 0];
+    const g = (GE_PG_GASES[V.plGas] || GE_PG_GASES.Classic).map(hex2lin), inner = g[0], outer = g[1], core = g[2], o = Predator.R.entities.orb, eye = Predator.R.frame.eye || [0, 0, 0];
     const px = o && o.c ? 1.2 / (typeof rh === 'number' && rh > 0 ? rh : 540) * Math.hypot(eye[0] - o.c[0], eye[1] - o.c[1], eye[2] - o.c[2]) / (o.s || 1) : .004, hw = .1 * V.plHalo, cw = Math.max(px * 2.2, .011) * V.plCore;
     const mix3 = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k], sm = (a, b, x) => {
       x = Math.max(0, Math.min(1, (x - a) / (b - a)));
@@ -10910,9 +11788,9 @@ geOrbFxD({ name: 'Fire orb shield (flames in glass)', from: 'Fire Orb Shield', b
       S.at = .1;
     S.an = [scale, dis, alive, flashT];
     /* embers spiralling up and out (more of them while the shell is burning away), drifting downwind as they age */
-    const hot = hex2lin(V.fsHot), mid = hex2lin(V.fsMid), W = typeof Wind !== 'undefined' && Wind.now ? Wind.now : { x: 0, z: 0, speed: 0 }, cy = Math.cos(-S.yaw), sy = Math.sin(-S.yaw), wk = Math.min(W.speed || 0, 40) * .012, wx = (W.x * cy + W.z * sy) * wk, wz = (-W.x * sy + W.z * cy) * wk, fr = x => x - Math.floor(x), mixc = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k], live = Math.max(alive, dis > .001 ? 1 : 0) * (dis > .001 ? 2 : 1), nE = Math.round(V.fsEmbers);
+    const hot = hex2lin(V.fsHot), mid = hex2lin(V.fsMid), W = Predator.R.wind && Predator.R.wind.now ? Predator.R.wind.now : { x: 0, z: 0, speed: 0 }, cy = Math.cos(-S.yaw), sy = Math.sin(-S.yaw), wk = Math.min(W.speed || 0, 40) * .012, wx = (W.x * cy + W.z * sy) * wk, wz = (-W.x * sy + W.z * cy) * wk, fr = x => x - Math.floor(x), mixc = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k], live = Math.max(alive, dis > .001 ? 1 : 0) * (dis > .001 ? 2 : 1), nE = Math.round(V.fsEmbers);
     /* an ember is never drawn thinner than about a pixel and a half, so the embers still show from far off (the example's are about a pixel at its own framing) */
-    const ob = GameEngine.orb, ey = GameEngine.eye || [0, 0, 0], ew = Math.max(.012, ob && ob.c ? 1.2 / (typeof rh === 'number' && rh > 0 ? rh : 540) * Math.hypot(ey[0] - ob.c[0], ey[1] - ob.c[1], ey[2] - ob.c[2]) / (ob.s || 1) * 1.5 : .012);
+    const ob = Predator.R.entities.orb, ey = Predator.R.frame.eye || [0, 0, 0], ew = Math.max(.012, ob && ob.c ? 1.2 / (typeof rh === 'number' && rh > 0 ? rh : 540) * Math.hypot(ey[0] - ob.c[0], ey[1] - ob.c[1], ey[2] - ob.c[2]) / (ob.s || 1) * 1.5 : .012);
     for (let i = 0; i < nE; i++) {
       const sd = fr(Math.sin(i * 91.17) * 43758.5), ph = fr(T * (.25 + .2 * sd) + sd), a = sd * 6.28 + T * (.6 + sd) * (sd > .5 ? 1 : -1), rr = .85 + ph * 1.2, hh = .08 + ph * 1.7 * sd - 1, d = ph * Math.sqrt(ph);
       const p = [Math.cos(a) * rr + wx * d, hh, Math.sin(a) * rr + wz * d], dv = V3.nrm([Math.cos(a) * .6 + wx, .8, Math.sin(a) * .6 + wz]), q = [p[0] - dv[0] * .09, p[1] - dv[1] * .09, p[2] - dv[2] * .09], it = Math.sin(ph * Math.PI) * 2.2 * live * V.fsHeat / 1.45;
@@ -10928,7 +11806,7 @@ geOrbFxD({ name: 'Fire orb shield (flames in glass)', from: 'Fire Orb Shield', b
         push([p[0], p[1] - ew, p[2]], [p[0], p[1] + ew, p[2]], ew, mixc(mid, hot, sd * .6), mixc(mid, hot, sd * .6), it, true);
     }
     /* the lamp: the example's light pool on its floor */
-    const t = GameEngine.time || T, fl = .78 + .22 * Math.sin(t * 17.3) * Math.sin(t * 7.1 + 1.3) + .08 * Math.sin(t * 31.7), pw = 40 * V.fsHeat / 1.45 * V.fsPool / .6 * fl * (.3 + .7 * geFxdDark()) * scale * Math.min(1, alive) * (dis > .001 ? Math.max(0, 1 - dis) : 1) + 60 * flashT * V.fsFlash;
+    const t = Predator.R.core.time || T, fl = .78 + .22 * Math.sin(t * 17.3) * Math.sin(t * 7.1 + 1.3) + .08 * Math.sin(t * 31.7), pw = 40 * V.fsHeat / 1.45 * V.fsPool / .6 * fl * (.3 + .7 * geFxdDark()) * scale * Math.min(1, alive) * (dis > .001 ? Math.max(0, 1 - dis) : 1) + 60 * flashT * V.fsFlash;
     S.lights = pw > .05 ? [{ p: [0, 0, 0], c: [mid[0] * pw, mid[1] * pw, mid[2] * pw], r: 9 }] : [];
   },
   uni(S) {
@@ -11192,20 +12070,20 @@ const FXA={ z4:[0,0,0,0], _lin:new Map(), lightFx:null,
   /* a colour control as linear rgb (cached: the panel hands back the same strings) */
   lin(h){ let c=this._lin.get(h); if(!c){ c=/^#[0-9a-f]{6}$/i.test(h||'')?hex2lin(h):[1,1,1]; if(this._lin.size>400) this._lin.clear(); this._lin.set(h,c); } return c; },
   vals(E,P){ const C=E.fxaC, V={}; for(const k in C){ const d=C[k], v=P[k]; V[k]=v===undefined||v===null?(Array.isArray(d)?d[0]:d.v):v; } return V; },
-  orb(){ return GameEngine.orb||null; },
-  yaw(){ return (typeof FxSys!=='undefined'&&FxSys.orbA)||0; },
+  orb(){ return Predator.R.entities.orb||null; },
+  yaw(){ return (Predator.R.effects&&Predator.R.effects.orbA)||0; },
   /* a point or direction of the object's own space (radius 1, turning with it) in the world, and a world direction in the object's space */
   toW(l){ const o=this.orb(), a=this.yaw(), c=Math.cos(a), s=Math.sin(a), R=o?o.s:1, C=o?o.c:[0,0,0]; return [C[0]+(l[0]*c+l[2]*s)*R,C[1]+l[1]*R,C[2]+(-l[0]*s+l[2]*c)*R]; },
   dirL(w){ const a=this.yaw(), c=Math.cos(a), s=Math.sin(a); return [w[0]*c-w[2]*s,w[1],w[0]*s+w[2]*c]; },
   /* the camera in the object's own space, or null when it is not known */
-  eyeL(){ const o=this.orb(), e=typeof DrawSort!=='undefined'&&DrawSort.eye; if(!o||!e||!(e[0]||e[1]||e[2])) return null; return this.dirL([(e[0]-o.c[0])/o.s,(e[1]-o.c[1])/o.s,(e[2]-o.c[2])/o.s]); },
+  eyeL(){ const o=this.orb(), e=Predator.R.drawSort&&Predator.R.drawSort.eye; if(!o||!e||!(e[0]||e[1]||e[2])) return null; return this.dirL([(e[0]-o.c[0])/o.s,(e[1]-o.c[1])/o.s,(e[2]-o.c[2])/o.s]); },
   /* the global wind (core/pe_wind.js) as a drift in the object's own space: direction x speed in m/s */
-  wind(){ const w=typeof Wind!=='undefined'&&Wind.now; if(!w) return [0,0,0]; return this.dirL([w.x*w.speed,0,w.z*w.speed]); },
+  wind(){ const w=Predator.R.wind&&Predator.R.wind.now; if(!w) return [0,0,0]; return this.dirL([w.x*w.speed,0,w.z*w.speed]); },
   /* lights the shown effect gives off, through the light manager (lighting/pe_lights.js): [{l:[x,y,z] in the object's space, c:[r,g,b], r: reach in object radii}].
      Handed over again every frame; effects/fx/_post_fxa.js takes them away when the effect is no longer shown. Setting orbLight (off) silences them, as it does the system's own. */
-  light(E,P,list){ if(typeof LightMgr==='undefined') return; const o=this.orb(); if(!o||P.orbLight===false||P.onEffect===false||!list||!list.length){ LightMgr.put('effects.fx',null); this.lightFx=null; return; }
+  light(E,P,list){ if(!Predator.R.lights) return; const o=this.orb(); if(!o||P.orbLight===false||P.onEffect===false||!list||!list.length){ Predator.R.lights.put('effects.fx',null); this.lightFx=null; return; }
     const k=(P.lampPower??1)*(P.orbGlow??1); this.lightFx=E.name;
-    LightMgr.put('effects.fx',list.slice(0,4).map(L=>({p:this.toW(L.l),c:[L.c[0]*k,L.c[1]*k,L.c[2]*k],r:(L.r||6)*o.s+4,sprite:0}))); },
+    Predator.R.lights.put('effects.fx',list.slice(0,4).map(L=>({p:this.toW(L.l),c:[L.c[0]*k,L.c[1]*k,L.c[2]*k],r:(L.r||6)*o.s+4,sprite:0}))); },
   preset(E,S,P,V){ const C=E.fxaC, pk=E.fxaPk; if(!pk) return V; const now=V[pk]; if(S.pre===undefined){ S.pre=now; return V; } if(now===S.pre) return V; S.pre=now;
     const ps=C[pk].presets[now]; if(!ps) return V; const keys=[]; for(const k in C){ if(k===pk) continue; const d=C[k]; P[k]=k in ps?ps[k]:(Array.isArray(d)?d[0]:d.v); keys.push(k); }
     try{ if(typeof refresh==='function'){ refresh(keys); save(); } }catch(e){} return this.vals(E,P); } };
@@ -11514,7 +12392,7 @@ fxaOrbFx({ name:'Reflect (glossy gradient)', from:'Reflect (Codevember 2022)', b
         vec3 col=side>.5?cB:cA, dif=col*(uSunC*max(dot(nW,uSunL),0.)*es+geSpot(wp,nW)+mix(uAmbG,uAmbS,nW.y*.5+.5)), spec=(skyC(R,0.)*F+uSunC*pow(max(dot(R,uSunL),0.),700.)*es*6.)*uFxA.w;
         gEm=(dif*(1.-F)+spec)/(1.+uDayB*dot(uAmbS,vec3(.2126,.7152,.0722)));   /* a lit surface, so take back the glow boost the wrapper adds */
         return vec4(0.,0.,0.,1.); }`,
-    tick(S,dt,P,V,seg){ if(S.tt===undefined) S.tt=(typeof FxSys!=='undefined'&&FxSys.orbET)||0; if(!V.rfPause) S.tt+=dt; },   /* starts on the system's effect clock, so the default picture is the one it was */
+    tick(S,dt,P,V,seg){ if(S.tt===undefined) S.tt=(Predator.R.effects&&Predator.R.effects.orbET)||0; if(!V.rfPause) S.tt+=dt; },   /* starts on the system's effect clock, so the default picture is the one it was */
     u(S,P,V){ return {uFxA:[V.rfCycle,V.rfSpeed,V.rfShadow,V.rfGloss],uFxT:[S.tt||0,V.rfSeed]}; } },
   { rfPause:{v:false,label:'Reflect: Pause'}, rfSeed:[0,0,99,1,'Reflect: New mirror and colours (step)'],
     rfCycle:[10,2,40,.5,'Reflect: seconds per new mirror'], rfSpeed:[1,0,3,.05,'Reflect: spin speed'], rfShadow:[1,0,1,.01,'Reflect: self shadow'], rfGloss:[1,0,2,.05,'Reflect: reflections'] });
@@ -11609,9 +12487,9 @@ function geOrbFxC(entry, controls, o) {
   entry.strips = function (S, dt, P, K, seg) {
     X.P = P;
     X.dt = dt;
-    X.t = (typeof GameEngine !== 'undefined' && GameEngine.time) || 0;
+    X.t = (typeof GameEngine !== 'undefined' && Predator.R.core.time) || 0;
     X.G = GameEngine;
-    X.orb = GameEngine.orb;
+    X.orb = Predator.R.entities.orb;
     X.seg = seg;
     X.S = S;
     extra = o.frame ? o.frame(X) : null;
@@ -11638,7 +12516,7 @@ function geOrbDarkC(G) {
 }
 /* the lights and sounds of these effects: one owner each, handed over again every frame while such an effect shows and taken back when it does not */
 Predator.step('effects', 'effect object: lights and sounds of its effects (effects/fx/_ctl_fxc.js)', function (dt, t, P) {
-  const G = GameEngine, O = G.orb, e = GE_FXC.fx[P.orbFx], live = !!(e && O && O.c && P.onEffect !== false);
+  const G = GameEngine, O = Predator.R.entities.orb, e = GE_FXC.fx[P.orbFx], live = !!(e && O && O.c && P.onEffect !== false);
   if (live) {
     const X = e.X;
     X.P = P;
@@ -11649,16 +12527,16 @@ Predator.step('effects', 'effect object: lights and sounds of its effects (effec
     if (X.dt === 0)
       X.dt = dt;
   }
-  if (typeof LightMgr !== 'undefined') {
+  if (Predator.R.lights) {
     let L = live && e.o.light && P.orbLight !== false ? e.o.light(e.X) : null;
     if (L && L.length) {
       const k = (P.lampPower ?? 1) * (.3 + .7 * geOrbDarkC(G)) * (P.orbGlow ?? 1);
       L = L.map(l => ({ sprite: 0, ...l, c: [l.c[0] * k, l.c[1] * k, l.c[2] * k] }));
-      LightMgr.put('effects.fxc', L);
+      Predator.R.lights.put('effects.fxc', L);
       GE_FXC.lit = true;
     }
     else if (GE_FXC.lit) {
-      LightMgr.put('effects.fxc', null);
+      Predator.R.lights.put('effects.fxc', null);
       GE_FXC.lit = false;
     }
   }
@@ -11672,7 +12550,7 @@ Predator.step('effects', 'effect object: lights and sounds of its effects (effec
     catch (err) { }
   }
   GE_FXC.snd = s;
-  if (s && typeof Sound !== 'undefined')
+  if (s && Predator.R.sound)
     s.o.sound(s.X);
 }, 96);
 /* a small table of numbers for a shader (float texture, read with texelFetch), made and counted by the texture manager (assets/pe_textures.js); put() sends new numbers.
@@ -11681,7 +12559,7 @@ function geOrbTexC(name, w, h) {
   const T = { t: null, data: new Float32Array(w * h * 4), w, h,
     put() {
       if (!T.t || !gl.isTexture(T.t.tex))
-        T.t = typeof TexMgr !== 'undefined' ? TexMgr.create(name, { w, h, internal: gl.RGBA32F, format: gl.RGBA, type: gl.FLOAT, filter: gl.NEAREST }) : null;
+        T.t = Predator.R.textures ? Predator.R.textures.create(name, { w, h, internal: gl.RGBA32F, format: gl.RGBA, type: gl.FLOAT, filter: gl.NEAREST }) : null;
       if (!T.t) {
         const t = gl.createTexture();
         gl.bindTexture(gl.TEXTURE_2D, t);
@@ -11701,14 +12579,14 @@ function geOrbTexC(name, w, h) {
 /* a named material of an effect (a palette entry, a finish): defined in the material manager (assets/pe_material_mgr.js) the first time it is asked for and read
    from it every frame after, so MatMgr.set('fx.melt.candy',{color:[...]}) recolours the effect while it runs. Returns {color, rough, metal, params}. */
 function geOrbMatC(name, def) {
-  if (typeof MatMgr === 'undefined')
+  if (!Predator.R.matMgr)
     return { color: [.5, .5, .5], rough: .6, metal: 0, params: {}, ...def };
-  if (!MatMgr.mats.has(name)) {
-    MatMgr.define(name, def, true);
-    MatMgr.use('effect object');
+  if (!Predator.R.matMgr.mats.has(name)) {
+    Predator.R.matMgr.define(name, def, true);
+    Predator.R.matMgr.use('effect object');
   }
-  MatMgr.reads++;
-  return MatMgr.mats.get(name);
+  Predator.R.matMgr.reads++;
+  return Predator.R.matMgr.mats.get(name);
 }
 
 /* Predator Engine · the effect object · Tesseract (infinity mirror) (effects/fx/tesseract.js). v188: moved out of effects/orbfx_list.js into its own file.
@@ -12454,7 +13332,7 @@ geOrbFxC({ name: 'Tension (clinging water)', from: 'Tension (Codevember #14): wa
     };
     st.ang += dt * X.v('tnSpin');
     /* the slosh: the example's wander (Drift) and, with it, the global wind's gusts, in the object's own space; the coat's lobes and the beads lag behind it */
-    const a = G.orbA || 0, w = typeof Wind !== 'undefined' && Wind.now ? Wind.now : { x: 1, z: 0, gust: 1 }, wx = w.x * Math.cos(a) - w.z * Math.sin(a), wz = w.x * Math.sin(a) + w.z * Math.cos(a), gk = (w.gust - 1) * .5, dr = X.v('tnDrift');
+    const a = G.orbA || 0, w = Predator.R.wind && Predator.R.wind.now ? Predator.R.wind.now : { x: 1, z: 0, gust: 1 }, wx = w.x * Math.cos(a) - w.z * Math.sin(a), wz = w.x * Math.sin(a) + w.z * Math.cos(a), gk = (w.gust - 1) * .5, dr = X.v('tnDrift');
     const goal = [(Math.sin(t * .31 + 1) * .12 + wx * gk) * dr, Math.sin(t * .23 + 2) * .8 * .12 * dr, (Math.sin(t * .27 + 4) * .12 + wz * gk) * dr], grip = X.v('tnGrip');
     for (let i = 0; i < 3; i++) {
       st.vel[i] += ((goal[i] - st.sl[i]) * 1.6 * grip / 7 - st.vel[i] * 1.4) * dt;
@@ -12503,13 +13381,13 @@ geOrbFxC({ name: 'Tension (clinging water)', from: 'Tension (Codevember #14): wa
   /* a tap is heard: a small plop at the object, louder for a harder tap */
   sound(X) {
     const st = this.st;
-    if (!X.on || typeof Sound === 'undefined' || !Sound.ctx) {
+    if (!X.on || !Predator.R.sound || !Predator.R.sound.ctx) {
       st.taps.length = 0;
       return;
     }
     while (st.taps.length) {
       const k = st.taps.pop(), O = X.orb;
-      Sound.play('step_water', { at: O.c, r: Math.min(220, (O.s || 1) * 6 + 40), gain: Math.min(.9, .25 + .25 * k), rate: .8 + .5 * Math.random(), noOcc: true });
+      Predator.R.sound.play('step_water', { at: O.c, r: Math.min(220, (O.s || 1) * 6 + 40), gain: Math.min(.9, .25 + .25 * k), rate: .8 + .5 * Math.random(), noOcc: true });
     }
   } });
 
@@ -12623,9 +13501,9 @@ geOrbFxC({ name: 'Neural sphere (firing nodes)', from: 'Neural Sphere (new_effec
     const st = this.st, det = Math.round(X.v('nsDetail')), jit = X.v('nsJitter');
     if (!st.L || st.built !== det || st.jit !== jit)
       this.build(det, jit);
-    if (!st.cmd && typeof Cmd !== 'undefined' && Cmd.on) {
+    if (!st.cmd && Predator.R.commands && Predator.R.commands.on) {
       st.cmd = true;
-      Cmd.on('neural.burst', () => {
+      Predator.R.commands.on('neural.burst', () => {
         st.want = true;
         return 'burst';
       }, 'Neural sphere (effect object): fire a burst now');
@@ -12855,7 +13733,7 @@ Predator.part('effects', { fields: ['orbS', 'orbCT', 'orbG', 'orbLast', 'orbET',
     },
     /* drawn after the water, into the finished scene: see-through effects then sit over whatever is behind them, sea included */
     orbDraw(P, U) {
-      const o = this.G.orb, i = GE_ORBFX.findIndex(e => e.name === P.orbFx);
+      const o = this.R.entities.orb, i = GE_ORBFX.findIndex(e => e.name === P.orbFx);
       if (!o || i < 0)
         return;
       if (this.orbLast !== P.orbFx) {
@@ -12868,18 +13746,18 @@ Predator.part('effects', { fields: ['orbS', 'orbCT', 'orbG', 'orbLast', 'orbET',
         }
         this.orbLast = P.orbFx;
       } /* a new effect starts on its own model */
-      const E = GE_ORBFX[i], ET = (this.orbET = (this.orbET || 0) + (this.G.lastDt || .016) * (P.orbSpeed ?? 1)), sk = ['', 'sphere', 'cube', 'torus'][Math.max(0, GE_ORB_SHAPES.indexOf(P.orbShape))] || E.shape || 'sphere', G = this.G.orbShape(sk), pr = this.G.orbProg(i), sp = P.orbSpin ?? 1, T = this.R.core.time || 0;
-      const a = (this.orbA = (this.orbA || 0) + (this.G.lastDt || .016) * .07 * sp) * 1, opq = E.blend === 'opaque', yaw = E.sway ? a * .3 + .7 * Math.sin(T * .4) : a, tl = E.sway ? .3 * Math.sin(T * .7) : 0, cy = Math.cos(yaw * .5), sy = Math.sin(yaw * .5), cx = Math.cos(tl * .5), sx = Math.sin(tl * .5), q = [cy * sx, sy * cx, -sy * sx, cy * cx]; /* turn about up, then (the card) a tilt about its own x */
+      const E = GE_ORBFX[i], ET = (this.orbET = (this.orbET || 0) + (this.R.core.lastDt || .016) * (P.orbSpeed ?? 1)), sk = ['', 'sphere', 'cube', 'torus'][Math.max(0, GE_ORB_SHAPES.indexOf(P.orbShape))] || E.shape || 'sphere', G = this.G.orbShape(sk), pr = this.G.orbProg(i), sp = P.orbSpin ?? 1, T = this.R.core.time || 0;
+      const a = (this.orbA = (this.orbA || 0) + (this.R.core.lastDt || .016) * .07 * sp) * 1, opq = E.blend === 'opaque', yaw = E.sway ? a * .3 + .7 * Math.sin(T * .4) : a, tl = E.sway ? .3 * Math.sin(T * .7) : 0, cy = Math.cos(yaw * .5), sy = Math.sin(yaw * .5), cx = Math.cos(tl * .5), sx = Math.sin(tl * .5), q = [cy * sx, sy * cx, -sy * sx, cy * cx]; /* turn about up, then (the card) a tilt about its own x */
       const K = (E.ctl || []).map(k => +(P[k] ?? GE_ORBCTL[E.name][k][0]));
       while (K.length < 4)
         K.push(1);
       const S = E.strips ? (this.orbS && this.orbS.E === E ? this.orbS : (this.orbS = { E, segs: [] })) : null; /* effects made of lines (bolts, strands): the entry makes segments in the object's own space each frame */
       if (S) {
         S.segs.length = 0;
-        E.strips(S, Math.min(this.G.lastDt || .016, .1) * (P.orbSpeed ?? 1), P, K, (a, b, w, ca, cb, al, fl) => S.segs.push([a, b, w, ca, cb, al, fl]));
+        E.strips(S, Math.min(this.R.core.lastDt || .016, .1) * (P.orbSpeed ?? 1), P, K, (a, b, w, ca, cb, al, fl) => S.segs.push([a, b, w, ca, cb, al, fl]));
       }
       geUse(pr, { ...U, uC: o.c, uRad: o.s, uQ: q, uOrbT: ET, uK: K, uCA: hex2lin(P.orbColA || '#ffffff'), uCB: hex2lin(P.orbColB || '#ffffff'), uOpaque: opq ? 1 : 0, uAdd: E.blend === 'add' ? 1 : 0, uPre: E.blend === 'premul' ? 1 : 0, uPad: E.pad || 1, uDayB: P.orbDay ?? 3, uGlow: P.orbGlow ?? 1, uMorph: E.morph && sk === 'sphere' ? .5 - .5 * Math.cos(T * .35) : 0, uHalf: { cube: [.78, .78, .78], card: [.62, 1, .025], torus: [.98, .3, .98], knot: [.9, .3, .9] }[sk] || [1, 1, 1], ...(E.uni && S ? E.uni(S, P, K) : {}) }); /* uHalf: the model's half-size, for effects that need its box */
-      FXR.refl.bindCube(pr, 'uSkyCube', this.G.sky.tex, 12);
+      FXR.refl.bindCube(pr, 'uSkyCube', this.R.core.skyState.tex, 12);
       gl.activeTexture(gl.TEXTURE0);
       gl.enable(gl.DEPTH_TEST);
       gl.depthFunc(gl.LEQUAL);
@@ -13044,7 +13922,7 @@ Predator.freshIf('effects', function () {
     for(const k in C){ const d=C[k]; if(Array.isArray(d)||!d||typeof d!=='object') continue; if(G[k]&&G[k].v!==undefined) continue;
       const g={...d,when:P=>P.orbFx===E.name}; delete g.presets; G[k]=g; } } }
 Predator.step('effects','effect object: lights of the per-file effects off when their effect is not shown',function(dt,t,P){
-  if(typeof FXA!=='undefined'&&FXA.lightFx&&(FXA.lightFx!==P.orbFx||P.onEffect===false||P.orbLight===false)&&typeof LightMgr!=='undefined'){ LightMgr.put('effects.fx',null); FXA.lightFx=null; } },91);
+  if(typeof FXA!=='undefined'&&FXA.lightFx&&(FXA.lightFx!==P.orbFx||P.onEffect===false||P.orbLight===false)&&Predator.R.lights){ Predator.R.lights.put('effects.fx',null); FXA.lightFx=null; } },91);
 
 /* =====================================================================
    Game Engine · lights: sun light shafts, the player's spot lights, and the atmospheric sky.
@@ -13060,7 +13938,8 @@ Predator.step('effects','effect object: lights of the per-file effects off when 
    ===================================================================== */
 class LightingSystem extends PESystem {
   static key = 'lighting';
-  static needs = [];
+  static needs = ['gui', 'player', 'entities', 'frame'];
+  static uses = ['shaftMedium']; /* asked for when they are there */
   constructor() {
     super('lighting', { label: 'Lighting and shadows', file: 'lighting/ge_lights.js', groups: ['Shadows', 'Light shafts and spot lights'] });
     this._pm66 = null;
@@ -13164,9 +14043,9 @@ class LightingSystem extends PESystem {
       }
       catch (e) { }
     } /* once: the new frame-rate floor */
-    if (this.G.spotBtn && this.G.spotBtn.textContent !== this.spotLabel(P))
-      this.G.spotBtn.textContent = this.spotLabel(P);
-    const Y = this.G.ply, m = GE_SPOTS.indexOf(P.spot);
+    if (this.R.gui.spotBtn && this.R.gui.spotBtn.textContent !== this.spotLabel(P))
+      this.R.gui.spotBtn.textContent = this.spotLabel(P);
+    const Y = this.R.player.ply, m = GE_SPOTS.indexOf(P.spot);
     if (m < 1 || !Y || !Y.on || Y.fly)
       return { uSpP: [0, 0, 0, 0] };
     const fp = Y.fp, el = fp ? Y.fpPitch - .04 : Math.max(-.6, Math.min(.5, .42 - Y.pitch * .75)) - .28, ce = Math.cos(el), dir = [-Math.sin(Y.yaw) * ce, Math.sin(el), -Math.cos(Y.yaw) * ce], rt = [Math.cos(Y.yaw), 0, -Math.sin(Y.yaw)], H = typeof GP_HALF !== 'undefined' ? GP_HALF : .48, R = typeof GP_R !== 'undefined' ? GP_R : .35, p = Y.pos, up = fp ? H + R * .35 - .22 : H * .7, sd = fp ? .28 : .38, fw = fp ? .15 : .45, pos = [p[0] + rt[0] * sd + dir[0] * fw, p[1] + up + dir[1] * fw, p[2] + rt[2] * sd + dir[2] * fw], K = [[20, .35, '#ffe6c4'], [15, .22, '#fff0d8'], [22, .05, '#fffaf0']][m - 1], ang = K[0] * (P.spotAngle ?? 1) * Math.PI / 180, c = hex2lin(K[2]), pw = P.spotPower ?? 80, t = (this.R.core.time || 0);
@@ -13175,7 +14054,7 @@ class LightingSystem extends PESystem {
   }
   /* screen place, strength and length of the light shafts from an effect object that asks for them (shafts:true in GE_ORBFX) */
   obShaftU(P, eye, cam, zoom, aspect) {
-    const o = this.G.orb, E = typeof GE_ORBFX !== 'undefined' && GE_ORBFX.find(e => e.name === P.orbFx);
+    const o = this.R.entities.orb, E = typeof GE_ORBFX !== 'undefined' && GE_ORBFX.find(e => e.name === P.orbFx);
     if (!o || !E || !E.shafts || P.onEffect === false)
       return [0, 0, 0, 0]; /* v139: the Effect object switch turns its light shafts off too */
     const d = V3.sub(o.c, eye), z = V3.dot(d, cam.f);
@@ -13188,38 +14067,38 @@ class LightingSystem extends PESystem {
   /* GPU timers (EXT_disjoint_timer_query_webgl2), where the browser has them: each pass gets its own query, read a few frames later, so the profile no longer
      stalls the GPU after every pass. Without them, each pass is timed by waiting for the GPU (pmSync). */
   pmGq(f) {
-    const G = this.prof && this.prof.gq;
-    if (!G)
+    const Q = this.prof && this.prof.gq;
+    if (!Q)
       return;
     try {
-      f(G);
+      f(Q);
     }
     catch (e) {
       this.prof.gq = null;
     }
   }
-  pmBegin(G) {
+  pmBegin(Q) {
     const q = gl.createQuery();
-    gl.beginQuery(G.ext.TIME_ELAPSED_EXT, q);
-    G.open = q;
+    gl.beginQuery(Q.ext.TIME_ELAPSED_EXT, q);
+    Q.open = q;
   }
-  pmClose(G, lab) {
-    if (!G.open)
+  pmClose(Q, lab) {
+    if (!Q.open)
       return;
-    gl.endQuery(G.ext.TIME_ELAPSED_EXT);
-    G.pend.push({ q: G.open, lab });
-    G.open = null;
+    gl.endQuery(Q.ext.TIME_ELAPSED_EXT);
+    Q.pend.push({ q: Q.open, lab });
+    Q.open = null;
   }
-  pmPoll(G) {
-    const dis = gl.getParameter(G.ext.GPU_DISJOINT_EXT);
-    while (G.pend.length) {
-      const p = G.pend[0];
+  pmPoll(Q) {
+    const dis = gl.getParameter(Q.ext.GPU_DISJOINT_EXT);
+    while (Q.pend.length) {
+      const p = Q.pend[0];
       if (!gl.getQueryParameter(p.q, gl.QUERY_RESULT_AVAILABLE))
         break;
-      G.pend.shift();
+      Q.pend.shift();
       if (!dis) {
-        G.acc[p.lab] = (G.acc[p.lab] || 0) + gl.getQueryParameter(p.q, gl.QUERY_RESULT) / 1e6;
-        G.n[p.lab] = (G.n[p.lab] || 0) + 1;
+        Q.acc[p.lab] = (Q.acc[p.lab] || 0) + gl.getQueryParameter(p.q, gl.QUERY_RESULT) / 1e6;
+        Q.n[p.lab] = (Q.n[p.lab] || 0) + 1;
       }
       gl.deleteQuery(p.q);
     }
@@ -13229,9 +14108,9 @@ class LightingSystem extends PESystem {
     if (!R || !R.on)
       return;
     if (R.gq) {
-      this.pmGq(G => {
-        if (!G.drain)
-          this.pmBegin(G);
+      this.pmGq(Q => {
+        if (!Q.drain)
+          this.pmBegin(Q);
       });
       if (R.gq) {
         R.t0 = performance.now();
@@ -13252,10 +14131,10 @@ class LightingSystem extends PESystem {
     if (!R || !R.on || R.t0 == null)
       return;
     if (R.gq) {
-      this.pmGq(G => {
-        if (!G.drain) {
-          this.pmClose(G, lab);
-          this.pmBegin(G);
+      this.pmGq(Q => {
+        if (!Q.drain) {
+          this.pmClose(Q, lab);
+          this.pmBegin(Q);
         }
       });
       if (R.gq) {
@@ -13276,19 +14155,19 @@ class LightingSystem extends PESystem {
       return;
     if (R.gq) {
       let done = false;
-      this.pmGq(G => {
-        this.pmClose(G, 'frame end');
-        this.pmPoll(G);
-        if (!G.drain) {
+      this.pmGq(Q => {
+        this.pmClose(Q, 'frame end');
+        this.pmPoll(Q);
+        if (!Q.drain) {
           R.f = (R.f || 0) + 1;
           if (R.f >= 30)
-            G.drain = 1;
+            Q.drain = 1;
           return;
         }
-        G.drain++;
-        if (G.pend.length && G.drain < 90)
+        Q.drain++;
+        if (Q.pend.length && Q.drain < 90)
           return;
-        const E = Object.entries(G.acc).filter(([k]) => k !== 'frame end').map(([k, v]) => [k, v / (G.n[k] || 1)]), tot = E.reduce((a, b) => a + b[1], 0);
+        const E = Object.entries(Q.acc).filter(([k]) => k !== 'frame end').map(([k, v]) => [k, v / (Q.n[k] || 1)]), tot = E.reduce((a, b) => a + b[1], 0);
         R.on = false;
         R.n = R.f;
         R.res = E.map(([k, v]) => k + ' ' + v.toFixed(2)).join(' \u00b7 ') + ' \u00b7 total ' + tot.toFixed(2) + ' \u00b7 gpu timers 1';
@@ -13311,8 +14190,8 @@ class LightingSystem extends PESystem {
   }
   spotNext(P) {
     P.spot = GE_SPOTS[(GE_SPOTS.indexOf(P.spot) + 1) % GE_SPOTS.length];
-    if (this.G.spotBtn)
-      this.G.spotBtn.textContent = this.spotLabel(P);
+    if (this.R.gui.spotBtn)
+      this.R.gui.spotBtn.textContent = this.spotLabel(P);
     return P.spot;
   }
   spotLabel(P) {
@@ -13321,7 +14200,7 @@ class LightingSystem extends PESystem {
   /* shafts and the spot's beam at half resolution, added over the finished scene (its alpha, the distance, is left alone) */
   lightsDraw(P, U, eye, cam, zoom, aspect, w, h) {
     this.lxOn = 0;
-    const ob = this.obShaftU(P, eye, cam, zoom, aspect), L0 = this.G.sunL || [0, 1, 0], sm = L0[1] > -.02 ? GE_SHAFTS.indexOf(P.shafts) : 0, sv = this.spotVol || [0, 0, 0, 0], spOn = U.uSpP && U.uSpP[3] > 0 && sv[0] > 0;
+    const ob = this.obShaftU(P, eye, cam, zoom, aspect), L0 = this.R.frame.sunL || [0, 1, 0], sm = L0[1] > -.02 ? GE_SHAFTS.indexOf(P.shafts) : 0, sv = this.spotVol || [0, 0, 0, 0], spOn = U.uSpP && U.uSpP[3] > 0 && sv[0] > 0;
     if (sm < 1 && !spOn && !ob[2])
       return; /* no sun, no shafts */
     const LX = this.lightsInit(), hw = Math.max(8, w >> 2), hh = Math.max(8, h >> 2); /* quarter resolution (1/16 of the pixels): shafts and beams are soft, the final pass upsamples by depth */
@@ -13336,7 +14215,7 @@ class LightingSystem extends PESystem {
       LX.half.h = hh;
     }
     let sun2 = [0, 0, 0, .05];
-    const L = this.G.sunL || [0, 1, 0];
+    const L = this.R.frame.sunL || [0, 1, 0];
     if (sm === 1) {
       const z = V3.dot(L, cam.f);
       if (z > .05) {
@@ -13344,13 +14223,13 @@ class LightingSystem extends PESystem {
         sun2 = [u, v, Math.max(0, Math.min(1, e / .3)) * Math.min(1, z * 4), .11];
       }
     }
-    pass(LX.vol, { ...U, ...FXR.camU(eye, cam, zoom, aspect), uScene: { tex: this.G.fin.tex }, uSh: [sm < 1 ? 0 : sm, P.shaftI ?? 1, sm === 2 ? (P.shaftSteps ?? 16) : 40, P.shaftDist ?? 160], uSun2: sun2, uSpV: spOn ? sv : [0, 0, 0, 0], uOb: ob, uJit: this.G.taaOn ? [((this.R.core.frameN | 0) % 8) * 7.13, ((this.R.core.frameN | 0) % 8) * 3.71] : [0, 0], /* with TAA the noise moves every frame and the blend averages it */ uG: P.shaftG ?? .6 }, LX.half);
+    pass(LX.vol, { ...U, ...FXR.camU(eye, cam, zoom, aspect), uScene: { tex: this.R.frame.fin.tex }, uSh: [sm < 1 ? 0 : sm, P.shaftI ?? 1, sm === 2 ? (P.shaftSteps ?? 16) : 40, P.shaftDist ?? 160], uSun2: sun2, uSpV: spOn ? sv : [0, 0, 0, 0], uOb: ob, uJit: this.R.frame.taaOn ? [((this.R.core.frameN | 0) % 8) * 7.13, ((this.R.core.frameN | 0) % 8) * 3.71] : [0, 0], /* with TAA the noise moves every frame and the blend averages it */ uG: P.shaftG ?? .6 }, LX.half);
     pass(LX.blur, { uL: { tex: LX.half.tex }, uPx: [1 / hw, 1 / hh] }, LX.half2);
     this.lxOn = 1;
     this.lxPx = [1 / hw, 1 / hh];
   }
   lxU() {
-    return this.lxOn ? { uLx: { tex: this.lx.half2.tex }, uLxK: [typeof ShaftMedium !== 'undefined' && ShaftMedium.under ? 2 : 1, ...this.lxPx] } : { uLx: { tex: FXR.refl.dummy2D().tex }, uLxK: [0, 0, 0] };
+    return this.lxOn ? { uLx: { tex: this.lx.half2.tex }, uLxK: [this.R.shaftMedium && this.R.shaftMedium.under ? 2 : 1, ...this.lxPx] } : { uLx: { tex: FXR.refl.dummy2D().tex }, uLxK: [0, 0, 0] };
   }
   /* the atmospheric sky into the sky cube; returns true when it did the job */
   atmSky(P, L, gnd) {
@@ -13361,9 +14240,9 @@ class LightingSystem extends PESystem {
     pass(LX.lut, { uSunA: sa, uAt: at }, LX.lutT);
     for (let i = 0; i < 6; i++) {
       const b = FXR.refl.faceBasis(i);
-      pass(LX.gen, { uLut: { tex: LX.lutT.tex }, uSunA: sa, uAt: at, uSunL: L, uGnd: gnd, uRo: [0, 0, 0], uF: b.f, uR: b.r, uU: b.u, uAspect: 1, uZoom: 1 }, this.G.sky.faces[i]);
+      pass(LX.gen, { uLut: { tex: LX.lutT.tex }, uSunA: sa, uAt: at, uSunL: L, uGnd: gnd, uRo: [0, 0, 0], uF: b.f, uR: b.r, uU: b.u, uAspect: 1, uZoom: 1 }, this.R.core.skyState.faces[i]);
     }
-    this.G.sky.mip();
+    this.R.core.skyState.mip();
   }
 }
 Predator.forward('lighting', { "lightsInit": "lightsInit", "spotU": "spotU", "obShaftU": "obShaftU", "pmGq": "pmGq", "pmBegin": "pmBegin", "pmClose": "pmClose", "pmPoll": "pmPoll", "pm0": "pm0", "pmSync": "pmSync", "pm": "pm", "pmEnd": "pmEnd", "profStart": "profStart", "spotNext": "spotNext", "spotLabel": "spotLabel", "lightsDraw": "lightsDraw", "lxU": "lxU", "atmSky": "atmSky" }); /* the engine's old method names, usable from load (see Predator.forward) */
@@ -13373,13 +14252,9 @@ Predator.freshIf('lighting', function () {
 }); /* shadow bands and the spot light's map are drawn again on the first frame */
 
 /* =====================================================================
-   Game Engine · weather (after the Blizzard & Storms example): rain, storm, hail, snow, blizzard, sandstorm, ash and fire.
-   Global: everywhere, with its haze and dimmed sun. Regional: falls only under the clouds (read from the cloud-shadow map), so it follows them.
-   Cheap by design: nothing is simulated or stored. Each particle's place is worked out in the vertex shader from its number, the wind and the time,
-   wrapped into a box that travels with the camera; one instanced draw, capped count, nothing at all when the weather is Off.
+   Predator Engine · weather · constants, shader text and helpers of ge_weather.js that other systems use (weather/ge_weather_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before ge_weather.js.
    ===================================================================== */
-/* kind: 0 streak (rain), 1 flake (snow, ash), 2 pellet (hail), 3 grain (sand) | n: particles | box: metres around the camera | fall, wind: m/s |
-   size, len: metres | col: rgb, a | haze: extra fog | sun: how much sunlight is left | glow: share of embers (ash) */
 const GE_WX = {
   'Rain': { kind: 0, n: 7000, box: 16, fall: 9, wind: 2, size: .02, len: .55, col: [.8, .86, .95, .5], haze: 3, sun: .55 },
   'Storm': { kind: 0, n: 11000, box: 16, fall: 12, wind: 7, size: .024, len: .75, col: [.78, .84, .94, .55], haze: 6, sun: .3, flash: 1 },
@@ -13390,12 +14265,21 @@ const GE_WX = {
   'Ash and fire': { kind: 1, n: 6000, box: 22, fall: .7, wind: 1.5, size: .03, len: 0, col: [.25, .22, .2, .8], haze: 5, sun: .55, fog: [.45, .3, .22], glow: .12 }
 };
 const GE_WX_LIST = ['Off', ...Object.keys(GE_WX)], GE_WX_MODE = ['Global', 'Regional (follows the clouds)'];
+
+/* =====================================================================
+   Game Engine · weather (after the Blizzard & Storms example): rain, storm, hail, snow, blizzard, sandstorm, ash and fire.
+   Global: everywhere, with its haze and dimmed sun. Regional: falls only under the clouds (read from the cloud-shadow map), so it follows them.
+   Cheap by design: nothing is simulated or stored. Each particle's place is worked out in the vertex shader from its number, the wind and the time,
+   wrapped into a box that travels with the camera; one instanced draw, capped count, nothing at all when the weather is Off.
+   ===================================================================== */
+/* kind: 0 streak (rain), 1 flake (snow, ash), 2 pellet (hail), 3 grain (sand) | n: particles | box: metres around the camera | fall, wind: m/s |
+   size, len: metres | col: rgb, a | haze: extra fog | sun: how much sunlight is left | glow: share of embers (ash) */
 GameEngine.schema.Weather = { weather: { v: 'Off', options: GE_WX_LIST, label: 'Weather' }, wxMode: { v: GE_WX_MODE[0], options: GE_WX_MODE, label: 'Where it falls' },
   wxDensity: [1, 0, 2.5, .05, 'Amount (×)'], wxWind: [1, 0, 3, .05, 'Wind (×)'], wxWindSrc: { v: 'Global wind', options: ['Global wind', 'Own (Wind from angle)'], label: 'Blows with' }, wxDir: [30, 0, 360, 5, 'Wind from (°)'], wxHaze: [1, 0, 3, .05, 'Haze (×)'],
   _note: 'After the Blizzard & Storms example. Global weather covers the world and dims the sun; Regional only falls under clouds and moves with them (use the volumetric cloud sky).' };
 class WeatherSystem extends PESystem {
   static key = 'weather';
-  static needs = [];
+  static needs = ['wind'];
   constructor() {
     super('weather', { label: 'Weather', file: 'weather/ge_weather.js', groups: ['Weather'] });
     this.prog = null;
@@ -13450,7 +14334,7 @@ class WeatherSystem extends PESystem {
     if (W.fog && U.uFogC)
       U.uFogC = U.uFogC.map((x, i) => x + (W.fog[i] * (U.uSunC ? 1 : 1) - x) * Math.min(.6 * k, 1));
     if (W.flash) {
-      const dt = this.R.engine.lastDt || .016, f = this.flash = Math.max(0, this.flash - dt * 4);
+      const dt = this.R.core.lastDt || .016, f = this.flash = Math.max(0, this.flash - dt * 4);
       if (geRnd() < dt * .15)
         this.flash = 1; /* storms: now and then the whole sky flashes */
       if (f > 0 && U.uAmbS) {
@@ -13466,8 +14350,8 @@ class WeatherSystem extends PESystem {
     const prog = this.program(), n = Math.min(14000, Math.round(W.n * (P.wxDensity ?? 1)));
     if (n < 1)
       return;
-    const own = P.wxWindSrc === 'Own (Wind from angle)', a = (P.wxDir ?? 30) * Math.PI / 180, ws = W.wind * (P.wxWind ?? 1) * (own ? 1 : Wind.now.gust); /* v175: the global wind's direction and gusts, or its own angle */
-    geUse(prog, { ...U, uVP: VP, uT: this.R.core.time || 0, uBox: W.box, uFall: W.fall, uSize: W.size, uLen: W.len, uGlow: W.glow || 0, uWv: own ? [-Math.sin(a) * ws, 0, -Math.cos(a) * ws] : [Wind.now.x * ws, 0, Wind.now.z * ws], uWCol: W.col, uKind: { i: W.kind }, uReg: P.wxMode === GE_WX_MODE[1] ? 1 : 0 });
+    const own = P.wxWindSrc === 'Own (Wind from angle)', a = (P.wxDir ?? 30) * Math.PI / 180, ws = W.wind * (P.wxWind ?? 1) * (own ? 1 : this.R.wind.now.gust); /* v175: the global wind's direction and gusts, or its own angle */
+    geUse(prog, { ...U, uVP: VP, uT: this.R.core.time || 0, uBox: W.box, uFall: W.fall, uSize: W.size, uLen: W.len, uGlow: W.glow || 0, uWv: own ? [-Math.sin(a) * ws, 0, -Math.cos(a) * ws] : [this.R.wind.now.x * ws, 0, this.R.wind.now.z * ws], uWCol: W.col, uKind: { i: W.kind }, uReg: P.wxMode === GE_WX_MODE[1] ? 1 : 0 });
     gl.enable(gl.DEPTH_TEST);
     gl.depthMask(false);
     gl.enable(gl.BLEND);
@@ -13494,7 +14378,7 @@ Predator.forward('weather', { wxApply: 'apply', wxDraw: 'draw' }); /* the engine
 Predator.part('renderer', { fields: ["taa", "taaJ"], methods: {
     /* the sub-pixel nudge for this.G frame, in clip space (added to the projection's third column) */
     taaJitter(Pm, w, h) {
-      if (!this.G.taaOn) {
+      if (!this.R.frame.taaOn) {
         this.taaJ = [0, 0];
         return Pm;
       }
@@ -13581,7 +14465,7 @@ Predator.part('renderer', { fields: ["taa", "taaJ"], methods: {
       const T = this.taa, prev = this.G.pcamPrev || { ro: eye, f: cam.f, r: cam.r, u: cam.u }, far = this.G.taaCut || Math.hypot(eye[0] - prev.ro[0], eye[1] - prev.ro[1], eye[2] - prev.ro[2]) > Math.max(30, (P.camDist || 10) * .5);
       this.G.taaCut = false; /* a camera cut (rigs) starts again too */ /* a jump: start again */
       const TU = { ...FXR.camU(eye, cam, zoom, aspect), uCur: { tex: T.cur.tex }, uHist: { tex: T.a.tex }, uScene: { tex: scT.tex || scT }, uPRo: prev.ro, uPF: prev.f, uPR: prev.r, uPU: prev.u, uPx: [1 / T.w, 1 / T.h], uBlend: T.valid && !far ? (P.taaBlend ?? .88) : 0 };
-      if (typeof TaaSharp !== 'undefined' && TaaSharp.resolve(this, P, T, TU, out)) {
+      if (this.R.taaSharp && this.R.taaSharp.resolve(this, P, T, TU, out)) {
         const t = T.a;
         T.a = T.b;
         T.b = t;
@@ -13676,6 +14560,7 @@ onmessage=e=>{ const {id,layers,w,h,fmt,mips}=e.data, res=[];
 class TexCompSystem extends PESystem {
   static key = 'texcomp';
   static needs = [];
+  static uses = ['workers']; /* asked for when they are there */
   constructor() {
     super('materials', { label: 'Materials and textures', file: 'materials/ge_texcomp.js', groups: ['Baked ground'] });
     this.matT = null;
@@ -13743,10 +14628,10 @@ class TexCompSystem extends PESystem {
     catch (err) {
       T.test = (T.test || '') + 'self-test failed: ' + err;
     }
-    if (T.fmt && typeof Workers !== 'undefined' && Workers.ok()) { /* v158: the job runs on the shared worker pool (core/pe_workers.js), its layers split across the threads */
+    if (T.fmt && this.R.workers && this.R.workers.ok()) { /* v158: the job runs on the shared worker pool (core/pe_workers.js), its layers split across the threads */
       const src = GE_TC_WORKER.replace("onmessage=e=>{ const {id,layers,w,h,fmt,mips}=e.data, res=[];", "return d=>{ const {layers,w,h,fmt,mips}=d, res=[];").replace("  postMessage({id,res},res.flat().map(a=>a.buffer)); };", "  return res; };");
       if (src.includes('return res; };')) {
-        Workers.define('texcomp', '(()=>{ ' + src + ' })()');
+        this.R.workers.define('texcomp', '(()=>{ ' + src + ' })()');
         T.pool = true;
       }
     }
@@ -13766,10 +14651,10 @@ class TexCompSystem extends PESystem {
     if (!T.fmt)
       return false;
     if (T.pool) {
-      const k = Math.max(1, Math.min(layers.length, Workers.size())), per = Math.ceil(layers.length / k), parts = [];
+      const k = Math.max(1, Math.min(layers.length, this.R.workers.size())), per = Math.ceil(layers.length / k), parts = [];
       for (let i = 0; i < layers.length; i += per)
         parts.push(layers.slice(i, i + per)); /* one job per thread, layers in order */
-      Promise.all(parts.map(L => Workers.run('texcomp', { layers: L, w, h, fmt: T.fmt, mips }))).then(rs => cb([].concat(...rs)), e => {
+      Promise.all(parts.map(L => this.R.workers.run('texcomp', { layers: L, w, h, fmt: T.fmt, mips }))).then(rs => cb([].concat(...rs)), e => {
         T.pool = false;
         T.test = (T.test || '') + 'pool failed: ' + e.message + '; ';
         T.w = new Worker(URL.createObjectURL(new Blob([GE_TC_WORKER], { type: 'text/javascript' })));
@@ -14277,8 +15162,8 @@ Predator.part('camera', { fields: ["bmA", "bmAt", "bmL", "ot", "sayEl", "sayT"],
     },
     /* the view on screen, as a bookmark */
     bmTake(name) {
-      const P = state.game_engine.fx, Y = this.G.ply, F = this.G.fly, mi = GE_CAM.indexOf(P.camMode), r = v => +(+v).toFixed(3), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
-      const b = { name: name || 'View ' + (this.G.bmUser().length + 1), mode: P.camMode, view: { tx: r(P.tx), tz: r(P.tz), ty: r(P.ty || 0), camDist: r(P.camDist), pitch: r(P.pitch), orbit: r(wrap(P.orbit + (this.ot || 0))), fov: P.fov }, hour: r(P.hour), weather: P.weather, tier: this.G.tierNow || null, t: r((this.R.core.time || 0) % 3600) };
+      const P = state.game_engine.fx, Y = this.R.player.ply, F = this.G.fly, mi = GE_CAM.indexOf(P.camMode), r = v => +(+v).toFixed(3), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+      const b = { name: name || 'View ' + (this.G.bmUser().length + 1), mode: P.camMode, view: { tx: r(P.tx), tz: r(P.tz), ty: r(P.ty || 0), camDist: r(P.camDist), pitch: r(P.pitch), orbit: r(wrap(P.orbit + (this.ot || 0))), fov: P.fov }, hour: r(P.hour), weather: P.weather, tier: this.R.tiers.tierNow || null, t: r((this.R.core.time || 0) % 3600) };
       if ((mi === 1 || mi === 2) && Y)
         b.player = { pos: Y.pos.map(r), yaw: r(Y.yaw), pitch: r(Y.pitch), fpPitch: r(Y.fpPitch), camD: r(Y.camD) };
       if (mi === 3 && F)
@@ -14290,12 +15175,12 @@ Predator.part('camera', { fields: ["bmA", "bmAt", "bmL", "ot", "sayEl", "sayT"],
     /* A place named by what it is, found on the loaded world: {x,z,a}; a = the heading (as the orbit angle: sin a along x, cos a along z) that points out from the
        island's middle, or along the road. Found once per world. */
     bmAnchor(key) {
-      const C = this.bmA && this.bmA.gen === this.G.genN ? this.bmA : (this.bmA = { gen: this.G.genN });
+      const C = this.bmA && this.bmA.gen === this.R.terrain.genN ? this.bmA : (this.bmA = { gen: this.R.terrain.genN });
       if (C[key])
         return C[key];
       if (!this.R.terrain.heights)
         return { x: 0, z: 0, a: 0 };
-      const N = GE_N, S = this.R.terrain.size, HW = this.R.terrain.heights, PL = this.G.PL, PL2 = this.G.PL2, OC = this.G.OC, WD = this.G.WD, out = (x, z) => ({ x, z, a: Math.atan2(x, z) });
+      const N = GE_N, S = this.R.terrain.size, HW = this.R.terrain.heights, PL = this.R.terrain.PL, PL2 = this.R.terrain.PL2, OC = this.R.terrain.OC, WD = this.R.water.WD, out = (x, z) => ({ x, z, a: Math.atan2(x, z) });
       const best = score => {
         let b = -1e30, bi = N >> 1, bj = N >> 1;
         for (let j = 8; j < N - 8; j += 2)
@@ -14312,7 +15197,7 @@ Predator.part('camera', { fields: ["bmA", "bmAt", "bmL", "ot", "sayEl", "sayT"],
       const near = (A, o, c) => A[c * 4 + o] + .5 * (A[(c - 4) * 4 + o] + A[(c + 4) * 4 + o] + A[(c - 4 * N) * 4 + o] + A[(c + 4 * N) * 4 + o]), trees = c => near(PL, 0, c) + near(PL, 1, c), dry = c => HW[c] > 2 && !(OC && OC[c]) && !(WD && WD[c * 4] > .05);
       let A;
       if (key === 'spawn') {
-        const s = this.G.playSpawnAt();
+        const s = this.R.player.playSpawnAt();
         A = { x: s[0], z: s[2], a: s[3] };
       }
       else if (key === 'shore' || key === 'sea') {
@@ -14333,24 +15218,24 @@ Predator.part('camera', { fields: ["bmA", "bmAt", "bmL", "ot", "sayEl", "sayT"],
       else if (key === 'flowers')
         A = best(c => dry(c) ? near(PL2, 1, c) - trees(c) : -1e9);
       else if (key === 'falls') {
-        const F = (this.G.falls || []).slice().sort((a, b) => b.h * b.w - a.h * a.w)[0];
+        const F = (this.R.water.falls || []).slice().sort((a, b) => b.h * b.w - a.h * a.w)[0];
         A = F ? { x: F.base[0], z: F.base[2], a: Math.atan2(F.dir[0], F.dir[1]) } : best(c => WD && !(OC && OC[c]) && HW[c] > 1 ? WD[c * 4] : -1);
       } /* the biggest waterfall's foot, looking back up at it (no falls: the lake) */
       else if (key === 'lake')
         A = best(c => WD && !(OC && OC[c]) && HW[c] > 1 ? WD[c * 4] : -1);
       else if (key === 'road') {
-        const r = this.G.roads && this.G.roads[0];
+        const r = this.R.terrain.roads && this.R.terrain.roads[0];
         if (r && r.n > 4) {
           const k = Math.floor(r.n / 3), k2 = Math.min(r.n - 1, k + 2);
           A = { x: r.pts[k * 3], z: r.pts[k * 3 + 1], a: Math.atan2(r.pts[k2 * 3] - r.pts[k * 3], r.pts[k2 * 3 + 1] - r.pts[k * 3 + 1]) };
         }
         else {
-          const s = this.G.playSpawnAt();
+          const s = this.R.player.playSpawnAt();
           A = { x: s[0], z: s[2], a: s[3] };
         }
       }
       else if (key === 'effect') {
-        const o = this.G.orb;
+        const o = this.R.entities.orb;
         A = o ? { x: o.c[0], z: o.c[2], a: Math.atan2(o.c[0], o.c[2]), orb: o } : out(0, 0);
         return A;
       } /* the effect object can move: not kept */
@@ -14384,7 +15269,7 @@ Predator.part('camera', { fields: ["bmA", "bmAt", "bmL", "ot", "sayEl", "sayT"],
         set.hour = b.hour;
       if (b.weather)
         set.weather = b.weather;
-      if (b.tier && o.tier !== false && b.tier !== this.G.tierNow)
+      if (b.tier && o.tier !== false && b.tier !== this.R.tiers.tierNow)
         set.tier = b.tier; /* the tier is only touched when the bookmark's is not the one in use: choosing a tier puts its table back over any tweaks */
       Object.assign(set, b.set || {});
       const diff = {};
@@ -14393,9 +15278,9 @@ Predator.part('camera', { fields: ["bmA", "bmAt", "bmL", "ot", "sayEl", "sayT"],
           diff[k] = set[k];
       const res = Object.keys(diff).length ? GE.set(diff) : { set: [], unknown: [], fixed: {} };
       this.ot = 0;
-      this.G.tierCheck(P);
-      this.G.playSync(P);
-      const Y = this.G.playInit(), mi = GE_CAM.indexOf(P.camMode);
+      this.R.tiers.tierCheck(P);
+      this.R.player.sync(P);
+      const Y = this.R.player.playInit(), mi = GE_CAM.indexOf(P.camMode);
       if (mi === 1 || mi === 2) {
         const p = b.player || {};
         let pos = p.pos, yaw = p.yaw;
@@ -14413,7 +15298,7 @@ Predator.part('camera', { fields: ["bmA", "bmAt", "bmL", "ot", "sayEl", "sayT"],
         Y.vel = [0, 0, 0];
         Y.ms = RP.createMotorState();
         Y.spawned = true;
-        Y.genN = this.G.genN;
+        Y.genN = this.R.terrain.genN;
         Y.depth = 0;
       }
       if (mi === 3) {
@@ -14450,7 +15335,7 @@ Predator.part('camera', { fields: ["bmA", "bmAt", "bmL", "ot", "sayEl", "sayT"],
         else if (kind === 1)
           L.push({ name, mode: GE_CAM[0], view: { tx: x, tz: z, ty: 0, camDist: Math.round(110 + q * 260), pitch: Math.round(14 + u * 30), orbit: +((u * 2 - 1) * 3.1).toFixed(2) }, hour });
         else if (kind === 2)
-          L.push({ name, mode: GE_CAM[3], fly: { pos: [x, Math.max(this.G.hAt ? this.R.terrain.heightAt(x, z) : 0, 0) + 6 + Math.round(q * 40), z], yaw: +((u * 2 - 1) * 3.1).toFixed(2), pitch: +(-.05 - q * .2).toFixed(2), speed: 30 }, hour });
+          L.push({ name, mode: GE_CAM[3], fly: { pos: [x, Math.max(this.R.terrain.heightAt ? this.R.terrain.heightAt(x, z) : 0, 0) + 6 + Math.round(q * 40), z], yaw: +((u * 2 - 1) * 3.1).toFixed(2), pitch: +(-.05 - q * .2).toFixed(2), speed: 30 }, hour });
         else
           L.push({ name, mode: GE_CAM[0], view: { tx: x * .4, tz: z * .4, ty: 0, camDist: Math.round(420 + q * 500), pitch: Math.round(24 + u * 40), orbit: +((q * 2 - 1) * 3.1).toFixed(2) }, hour });
       }
@@ -14517,11 +15402,11 @@ Object.assign(GE, {
     return { bookmark: b.name, ...r };
   },
   ready(ms = 120000) {
-    const G = GameEngine, t0 = performance.now();
+    const t0 = performance.now();
     let ok = 0;
     return new Promise(res => {
       const t = setInterval(() => {
-        const w = G.busy();
+        const w = Predator.R.core.busyNow();
         ok = w.length ? 0 : ok + 1;
         if (ok >= 3 || performance.now() - t0 > ms) {
           clearInterval(t);
@@ -14534,7 +15419,7 @@ Object.assign(GE, {
     return GameEngine.bmSurvey(n, seed);
   },
   seed(n) {
-    return GameEngine.seed(n);
+    return Predator.R.core.seed(n);
   },
   /* Draw views repeatably. views: names or bookmark objects (default: your bookmarks, or the standard views when you have none). frames pictures per view, `every` frames
      apart, after `warm` frames; dt the fixed time step (s). type 'image/png' | 'image/jpeg' | 'none' (hashes only); thumb: longest side in px for a small JPEG instead.
@@ -14559,8 +15444,8 @@ Object.assign(GE, {
       scene0[k] = P[k];
     const before = G.bmTake('before the run');
     before.tier = null;
-    if (o.water != null && G.bakeAtStep !== (o.water | 0))
-      G.waterFixed(o.water); /* rivers and lakes from a fixed number of steps, so two runs match */
+    if (o.water != null && Predator.R.water.bakeAtStep !== (o.water | 0))
+      Predator.R.water.waterFixed(o.water); /* rivers and lakes from a fixed number of steps, so two runs match */
     try {
       for (const b of views) {
         G.bmApply(b, { base: { ...scene0, ...(o.base || {}) }, tier: o.tier });
@@ -14568,22 +15453,22 @@ Object.assign(GE, {
         G.bmA = null;
         G.bmApply(b, { base: { ...scene0, ...(o.base || {}) }, tier: o.tier }); /* again once the world is up: places named by what they are need the finished map */
         const row = { name: b.name, bookmark: b, ready: rd.ready, waiting: rd.waiting, frames: [] };
-        G.capBegin({ t: b.t ?? 60, seed: b.seed ?? 1, dt });
+        Predator.R.core.capBegin({ t: b.t ?? 60, seed: b.seed ?? 1, dt });
         try {
           for (let i = 0; i < warm; i++)
-            G.capFrame();
+            Predator.R.core.capFrame();
           for (let k = 0; k < frames; k++) {
             for (let i = 0; i < (k ? every - 1 : 0); i++)
-              G.capFrame();
-            G.statT = -9;
-            G.capFrame();
-            row.frames.push(this._grab(o, G.cap.n));
+              Predator.R.core.capFrame();
+            Predator.R.gui.statT = -9;
+            Predator.R.core.capFrame();
+            row.frames.push(this._grab(o, Predator.R.core.capture.n));
           }
           const pr = this.probe();
-          row.meta = { size: FXHost.size(), t0: b.t ?? 60, dt, warm, every, seed: b.seed ?? 1, tier: pr.tier, hour: +P.hour.toFixed(3), weather: P.weather, camera: pr.camera, calls: pr.calls, tris: pr.tris, texMB: pr.texMB, trees: pr.trees, bushes: pr.bushes, grass: pr.grass, readout: G.stat || '' };
+          row.meta = { size: FXHost.size(), t0: b.t ?? 60, dt, warm, every, seed: b.seed ?? 1, tier: pr.tier, hour: +P.hour.toFixed(3), weather: P.weather, camera: pr.camera, calls: pr.calls, tris: pr.tris, texMB: pr.texMB, trees: pr.trees, bushes: pr.bushes, grass: pr.grass, readout: Predator.R.gui.stat || '' };
         }
         finally {
-          G.capEnd();
+          Predator.R.core.capEnd();
         }
         out.push(row);
         if (o.each)
@@ -14617,7 +15502,7 @@ Object.assign(GE, {
     return f;
   },
 });
-GameEngine.buttons.push(['Save this view (bookmark)', () => {
+Predator.button(['Save this view (bookmark)', () => {
     const b = GE.bookmark();
     GameEngine.say(`saved: ${b.name}`);
   }], ['Next saved view', () => GameEngine.bmNext(1)]);
@@ -14634,7 +15519,8 @@ GameEngine.buttons.push(['Save this view (bookmark)', () => {
    ===================================================================== */
 class CrashLog extends PESystem {
   static key = 'log';
-  static needs = ['terrain'];
+  static needs = ['terrain', 'player', 'frame', 'texcomp', 'water', 'renderer'];
+  static uses = ['tiers', 'frametime', 'workers', 'heavyJobs', 'bgJobs', 'propsMap', 'changed', 'sceneGraph', 'drawSort', 'pools', 'entityMgr', 'gamestate', 'gpuTest', 'overdraw', 'wind', 'rocks', 'treedraw', 'ssr', 'reflfix', 'rtrace', 'groundContact', 'emissive', 'destruct', 'nav', 'navDyn', 'steps', 'soundwk', 'horizon', 'worldCache', 'webgpu', 'worldRules', 'holes', 'detailmesh', 'postAudit', 'emissiveMat', 'probes', 'terrainfix', 'clusters', 'lightMap', 'groundstate', 'shadowFilter', 'shaftMedium', 'bedShadow', 'grassgpu', 'leaves', 'worldStream', 'texcap', 'velocity', 'taaSharp', 'simstep', 'net', 'assets', 'textures', 'targets', 'shaders', 'matMgr', 'anim', 'animTest', 'interiors', 'costs']; /* asked for when they are there */
   constructor() {
     super('log', { label: 'Crash and error log, device report', file: 'pe_log.js' });
     this.list = [];
@@ -14737,7 +15623,7 @@ class CrashLog extends PESystem {
     b.style.borderColor = n ? '#ff6b5e' : 'rgba(255,255,255,.25)';
   }
   text() {
-    const G = GameEngine, P = state.game_engine && state.game_engine.fx || {}, d = G.device || (typeof Tiers !== 'undefined' ? Tiers.snap() : {}), X = Predator.lastX || {}, L = d.lim || {}, E = d.ext || {}, yes = v => v ? 'yes' : 'no', K = G.bk || {}, b = G.budget || {}, r = v => v == null ? '?' : Math.round(v), out = [];
+    const P = state.game_engine && state.game_engine.fx || {}, d = this.R.tiers.device || (this.R.tiers ? this.R.tiers.snap() : {}), X = Predator.lastX || {}, L = d.lim || {}, E = d.ext || {}, yes = v => v ? 'yes' : 'no', K = this.R.terrain.bk || {}, b = this.R.player.budget || {}, r = v => v == null ? '?' : Math.round(v), out = [];
     let lo = 1e9, hi = -1e9;
     if (this.R.terrain.heights)
       for (let i = 0; i < this.R.terrain.heights.length; i += 7) {
@@ -14773,121 +15659,121 @@ class CrashLog extends PESystem {
       out.push(`WebGPU: ${W.state}   (v148: Safari reports iOS 26 as 18.x in its user agent, so this line is the real check)`);
     }
     out.push(`extensions: float targets ${yes(E.floatRT)} · float filtering ${yes(E.floatLin)} · ETC2 ${yes(E.etc2)} · ASTC ${yes(E.astc)} · DXT ${yes(E.dxt)} · multi-draw ${yes(E.multiDraw)} · parallel compile ${yes(E.parallelCompile)} · GPU timer ${yes(E.timer)}`);
-    out.push(`tier: ${G.tierNow} (setting: ${P.tier}) · path ${G.tierK ? G.tierK.path : '?'} · debug ${typeof PE_DEBUG !== 'undefined' && PE_DEBUG ? 'on' : 'off'}`);
-    out.push(`scene: ${P.world} · camera ${P.camMode} dist ${r(P.camDist)} pitch ${r(P.pitch)} target ${r(P.tx)},${r(P.tz)} · eye ${G.eye ? G.eye.map(r).join(',') : '?'} · hour ${P.hour != null ? (+P.hour).toFixed(1) : '?'} · weather ${P.weather} · view ${P.view}`);
-    out.push(`sky: ${P.sky} · sea: ${P.seaModel} · planet ${yes(P.planet)} · plants ${yes(P.plants)} · TAA ${yes(P.taa !== false)} · compressed textures ${yes(G.tx && G.tx.comp)} · performance ${P.perf}`);
-    out.push(`world: ${G.H ? 'built' : 'NOT BUILT'} · heights ${this.R.terrain.heights ? lo.toFixed(0) + ' to ' + hi.toFixed(0) + ' m' : 'none'} · size ${r(this.R.terrain.size)} m · water ${G.state || '?'} · still building: ${(G.busy ? G.busy() : []).join(', ') || 'nothing'}`);
-    out.push(`frame ${this.R.core.frameN} · ${r(G.pf && G.pf.fps)} fps · draw calls ${b.calls} · triangles ${b.tris} · textures ${b.texMB} MB`);
-    if (typeof FrameT !== 'undefined')
-      out.push(`frame time: ${FrameT.line()}`); /* what limits the frame rate here (renderer/pe_frametime.js) */
-    if (typeof Workers !== 'undefined')
-      out.push(Workers.line());
-    if (typeof Workers !== 'undefined' && Workers.line2)
-      out.push(Workers.line2());
-    if (typeof HeavyJobs !== 'undefined')
-      out.push(HeavyJobs.line());
-    if (typeof BgJobs !== 'undefined')
-      out.push(BgJobs.line()); /* v186: jobs by kind; the heavy jobs moved to workers */
-    if (typeof PropsMap !== 'undefined')
-      out.push(PropsMap.line()); /* v181: the props map */
-    if (typeof Changed !== 'undefined')
-      out.push(Changed.line());
-    if (typeof SceneGraph !== 'undefined')
-      out.push(SceneGraph.line());
-    if (typeof DrawSort !== 'undefined')
-      out.push(DrawSort.line());
-    if (typeof Pools !== 'undefined')
-      out.push(Pools.line()); /* v185: scene management */
-    if (typeof EntityMgr !== 'undefined')
-      out.push(EntityMgr.line());
-    if (typeof GameStates !== 'undefined')
-      out.push(GameStates.line()); /* the entity register and the game state */
-    if (typeof GpuTest !== 'undefined')
-      out.push('GPU speed test: ' + GpuTest.line());
-    if (typeof GpuTest !== 'undefined' && GpuTest.line2())
-      out.push('GPU speed test, draw calls: ' + GpuTest.line2());
-    if (typeof GpuTest !== 'undefined' && GpuTest.line3 && GpuTest.line3())
-      out.push('GPU speed test, ' + GpuTest.line3());
-    if (typeof Overdraw !== 'undefined' && Overdraw.line())
-      out.push(Overdraw.line());
-    if (typeof Wind !== 'undefined')
-      out.push(Wind.line());
-    if (typeof Rocks !== 'undefined')
-      out.push(Rocks.line());
-    if (typeof TreeDraw !== 'undefined')
-      out.push(TreeDraw.line());
-    if (typeof Ssr !== 'undefined')
-      out.push(Ssr.line());
-    if (typeof ReflFix !== 'undefined')
-      out.push(ReflFix.line());
-    if (typeof RTrace !== 'undefined')
-      out.push(RTrace.line());
-    if (typeof GroundContact !== 'undefined')
-      out.push(GroundContact.line());
-    if (typeof Emissive !== 'undefined')
-      out.push(Emissive.line());
-    if (typeof Destruct !== 'undefined')
-      out.push(Destruct.line());
-    if (typeof Nav !== 'undefined')
-      out.push(Nav.line());
-    if (typeof NavDyn !== 'undefined')
-      out.push(NavDyn.line());
-    if (typeof StepSnd !== 'undefined')
-      out.push(StepSnd.line());
-    if (typeof SndWk !== 'undefined')
-      out.push(SndWk.line());
-    if (typeof Horizon !== 'undefined')
-      out.push(Horizon.line());
-    if (typeof WorldCache !== 'undefined')
-      out.push(WorldCache.line());
+    out.push(`tier: ${this.R.tiers.tierNow} (setting: ${P.tier}) · path ${this.R.tiers.tierK ? this.R.tiers.tierK.path : '?'} · debug ${typeof PE_DEBUG !== 'undefined' && PE_DEBUG ? 'on' : 'off'}`);
+    out.push(`scene: ${P.world} · camera ${P.camMode} dist ${r(P.camDist)} pitch ${r(P.pitch)} target ${r(P.tx)},${r(P.tz)} · eye ${this.R.frame.eye ? this.R.frame.eye.map(r).join(',') : '?'} · hour ${P.hour != null ? (+P.hour).toFixed(1) : '?'} · weather ${P.weather} · view ${P.view}`);
+    out.push(`sky: ${P.sky} · sea: ${P.seaModel} · planet ${yes(P.planet)} · plants ${yes(P.plants)} · TAA ${yes(P.taa !== false)} · compressed textures ${yes(this.R.texcomp.tx && this.R.texcomp.tx.comp)} · performance ${P.perf}`);
+    out.push(`world: ${this.R.terrain.H ? 'built' : 'NOT BUILT'} · heights ${this.R.terrain.heights ? lo.toFixed(0) + ' to ' + hi.toFixed(0) + ' m' : 'none'} · size ${r(this.R.terrain.size)} m · water ${this.R.water.stateText || '?'} · still building: ${(this.R.core.busyNow ? this.R.core.busyNow() : []).join(', ') || 'nothing'}`);
+    out.push(`frame ${this.R.core.frameN} · ${r(this.R.tiers.pf && this.R.tiers.pf.fps)} fps · draw calls ${b.calls} · triangles ${b.tris} · textures ${b.texMB} MB`);
+    if (this.R.frametime)
+      out.push(`frame time: ${this.R.frametime.line()}`); /* what limits the frame rate here (renderer/pe_frametime.js) */
+    if (this.R.workers)
+      out.push(this.R.workers.line());
+    if (this.R.workers && this.R.workers.line2)
+      out.push(this.R.workers.line2());
+    if (this.R.heavyJobs)
+      out.push(this.R.heavyJobs.line());
+    if (this.R.bgJobs)
+      out.push(this.R.bgJobs.line()); /* v186: jobs by kind; the heavy jobs moved to workers */
+    if (this.R.propsMap)
+      out.push(this.R.propsMap.line()); /* v181: the props map */
+    if (this.R.changed)
+      out.push(this.R.changed.line());
+    if (this.R.sceneGraph)
+      out.push(this.R.sceneGraph.line());
+    if (this.R.drawSort)
+      out.push(this.R.drawSort.line());
+    if (this.R.pools)
+      out.push(this.R.pools.line()); /* v185: scene management */
+    if (this.R.entityMgr)
+      out.push(this.R.entityMgr.line());
+    if (this.R.gamestate)
+      out.push(this.R.gamestate.line()); /* the entity register and the game state */
+    if (this.R.gpuTest)
+      out.push('GPU speed test: ' + this.R.gpuTest.line());
+    if (this.R.gpuTest && this.R.gpuTest.line2())
+      out.push('GPU speed test, draw calls: ' + this.R.gpuTest.line2());
+    if (this.R.gpuTest && this.R.gpuTest.line3 && this.R.gpuTest.line3())
+      out.push('GPU speed test, ' + this.R.gpuTest.line3());
+    if (this.R.overdraw && this.R.overdraw.line())
+      out.push(this.R.overdraw.line());
+    if (this.R.wind)
+      out.push(this.R.wind.line());
+    if (this.R.rocks)
+      out.push(this.R.rocks.line());
+    if (this.R.treedraw)
+      out.push(this.R.treedraw.line());
+    if (this.R.ssr)
+      out.push(this.R.ssr.line());
+    if (this.R.reflfix)
+      out.push(this.R.reflfix.line());
+    if (this.R.rtrace)
+      out.push(this.R.rtrace.line());
+    if (this.R.groundContact)
+      out.push(this.R.groundContact.line());
+    if (this.R.emissive)
+      out.push(this.R.emissive.line());
+    if (this.R.destruct)
+      out.push(this.R.destruct.line());
+    if (this.R.nav)
+      out.push(this.R.nav.line());
+    if (this.R.navDyn)
+      out.push(this.R.navDyn.line());
+    if (this.R.steps)
+      out.push(this.R.steps.line());
+    if (this.R.soundwk)
+      out.push(this.R.soundwk.line());
+    if (this.R.horizon)
+      out.push(this.R.horizon.line());
+    if (this.R.worldCache)
+      out.push(this.R.worldCache.line());
     if (typeof ObjFlags !== 'undefined')
       out.push(ObjFlags.line());
-    if (typeof PEGPU !== 'undefined')
-      out.push(PEGPU.line());
+    if (this.R.webgpu)
+      out.push(this.R.webgpu.line());
     if (typeof PE_API !== 'undefined')
       out.push('engine: ' + (PE_API === 'gpu' ? 'WebGPU (engine-gpu/)' : 'WebGL (engine/)') + (typeof GpuEngine !== 'undefined' ? ' · ' + GpuEngine.line() : ''));
-    if (typeof WorldRules !== 'undefined')
-      out.push(WorldRules.line());
-    if (typeof Holes !== 'undefined')
-      out.push(Holes.line());
-    if (typeof DetailMesh !== 'undefined')
-      out.push(DetailMesh.line());
-    if (typeof PostAudit !== 'undefined')
-      out.push(PostAudit.line());
-    if (typeof EmMat !== 'undefined')
-      out.push(EmMat.line());
-    if (typeof Probes !== 'undefined')
-      out.push(Probes.line());
-    if (typeof TerrainFix !== 'undefined')
-      out.push(TerrainFix.line());
-    if (typeof Clusters !== 'undefined')
-      out.push(Clusters.line());
-    if (typeof LightMap !== 'undefined')
-      out.push(LightMap.line());
-    if (typeof GroundState !== 'undefined')
-      out.push(GroundState.line());
-    if (typeof ShadowFilter !== 'undefined')
-      out.push(ShadowFilter.line());
-    if (typeof ShaftMedium !== 'undefined')
-      out.push(ShaftMedium.line());
-    if (typeof BedShadow !== 'undefined')
-      out.push(BedShadow.line());
-    if (typeof GrassGPU !== 'undefined')
-      out.push(GrassGPU.line());
-    if (typeof LeafFall !== 'undefined')
-      out.push(LeafFall.line());
-    if (typeof WorldStream !== 'undefined')
-      out.push(WorldStream.line());
-    if (typeof TexCap !== 'undefined')
-      out.push(TexCap.line());
-    if (typeof Velocity !== 'undefined')
-      out.push(Velocity.line());
-    if (typeof TaaSharp !== 'undefined')
-      out.push(TaaSharp.line());
-    if (typeof SimStep !== 'undefined')
-      out.push(SimStep.line());
-    if (typeof Net !== 'undefined')
-      out.push(Net.line()); /* the simulation step and the network */
+    if (this.R.worldRules)
+      out.push(this.R.worldRules.line());
+    if (this.R.holes)
+      out.push(this.R.holes.line());
+    if (this.R.detailmesh)
+      out.push(this.R.detailmesh.line());
+    if (this.R.postAudit)
+      out.push(this.R.postAudit.line());
+    if (this.R.emissiveMat)
+      out.push(this.R.emissiveMat.line());
+    if (this.R.probes)
+      out.push(this.R.probes.line());
+    if (this.R.terrainfix)
+      out.push(this.R.terrainfix.line());
+    if (this.R.clusters)
+      out.push(this.R.clusters.line());
+    if (this.R.lightMap)
+      out.push(this.R.lightMap.line());
+    if (this.R.groundstate)
+      out.push(this.R.groundstate.line());
+    if (this.R.shadowFilter)
+      out.push(this.R.shadowFilter.line());
+    if (this.R.shaftMedium)
+      out.push(this.R.shaftMedium.line());
+    if (this.R.bedShadow)
+      out.push(this.R.bedShadow.line());
+    if (this.R.grassgpu)
+      out.push(this.R.grassgpu.line());
+    if (this.R.leaves)
+      out.push(this.R.leaves.line());
+    if (this.R.worldStream)
+      out.push(this.R.worldStream.line());
+    if (this.R.texcap)
+      out.push(this.R.texcap.line());
+    if (this.R.velocity)
+      out.push(this.R.velocity.line());
+    if (this.R.taaSharp)
+      out.push(this.R.taaSharp.line());
+    if (this.R.simstep)
+      out.push(this.R.simstep.line());
+    if (this.R.net)
+      out.push(this.R.net.line()); /* the simulation step and the network */
     {
       const seen = new Set(out);
       for (const s of Predator.systems.values()) {
@@ -14906,27 +15792,27 @@ class CrashLog extends PESystem {
         }
       }
     } /* v188: every system with a line() is in the Report by itself: a new system adds no line to this file */
-    if (typeof Assets !== 'undefined' && Assets.line)
-      out.push(Assets.line());
-    if (typeof TexMgr !== 'undefined')
-      out.push(TexMgr.line());
-    if (typeof RTMgr !== 'undefined')
-      out.push(RTMgr.line());
-    if (typeof ShaderMgr !== 'undefined')
-      out.push(ShaderMgr.line());
-    if (typeof MatMgr !== 'undefined')
-      out.push(MatMgr.line());
-    if (typeof Anims !== 'undefined')
-      out.push(Anims.line());
-    if (typeof AnimTest !== 'undefined' && AnimTest.line())
-      out.push(AnimTest.line()); /* the resource managers (assets/, models/pe_anim.js) */
-    if (typeof Interiors !== 'undefined')
-      out.push(Interiors.line());
-    if (typeof Costs !== 'undefined') {
-      const C = Costs.last;
+    if (this.R.assets && this.R.assets.line)
+      out.push(this.R.assets.line());
+    if (this.R.textures)
+      out.push(this.R.textures.line());
+    if (this.R.targets)
+      out.push(this.R.targets.line());
+    if (this.R.shaders)
+      out.push(this.R.shaders.line());
+    if (this.R.matMgr)
+      out.push(this.R.matMgr.line());
+    if (this.R.anim)
+      out.push(this.R.anim.line());
+    if (this.R.animTest && this.R.animTest.line())
+      out.push(this.R.animTest.line()); /* the resource managers (assets/, models/pe_anim.js) */
+    if (this.R.interiors)
+      out.push(this.R.interiors.line());
+    if (this.R.costs) {
+      const C = this.R.costs.last;
       out.push(C ? `cost finder (frame ${C.baseMs} ms, ${C.baseFps} fps at ${C.screen.join('x')}, tier ${C.tier}): ` + C.costs.map(c => `${c.feature} ${c.ms} ms${c.note ? ' (' + c.note + ')' : ''}`).join(' · ') : 'cost finder: not run yet (Tweak → Cost finder, keep the camera still about 40 s)');
     }
-    out.push(`terrain: geometry ${X.geoOn === undefined ? '?' : X.geoOn ? 'on' : 'OFF (island painted only)'} (cover ${X.geoK}) · final view ${yes(X.fin)} · pieces in view ${K.nVis}/256 · grid draws ${K.draws} · detail levels ${yes(G.lvOn)} · parallax ${yes(G.pomOn)} · noise texture ${yes(G.nzOn)} · shader flags ${typeof GE_VF !== 'undefined' && GE_VF || 'none'}`);
+    out.push(`terrain: geometry ${X.geoOn === undefined ? '?' : X.geoOn ? 'on' : 'OFF (island painted only)'} (cover ${X.geoK}) · final view ${yes(X.fin)} · pieces in view ${K.nVis}/256 · grid draws ${K.draws} · detail levels ${yes(this.R.renderer.lvOn)} · parallax ${yes(this.R.renderer.pomOn)} · noise texture ${yes(this.R.renderer.nzOn)} · shader flags ${typeof GE_VF !== 'undefined' && GE_VF || 'none'}`);
     {
       const keep = gl.getParameter(gl.FRAMEBUFFER_BINDING), st = f => {
         if (!f || !f.fb)
@@ -14935,7 +15821,7 @@ class CrashLog extends PESystem {
         const s = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
         return (s === gl.FRAMEBUFFER_COMPLETE ? 'ok' : 'INCOMPLETE 0x' + s.toString(16)) + ' ' + f.w + 'x' + f.h;
       };
-      out.push(`buffers: scene (32-bit float${typeof GE_F32LIN !== 'undefined' && !GE_F32LIN ? ', point-read' : ''}) ${st(G.g)} · final ${st(G.fin)} · sky ${st(G.skyF)} · mirror ${st(G.pl)} · output ${st(X.out)}`);
+      out.push(`buffers: scene (32-bit float${typeof GE_F32LIN !== 'undefined' && !GE_F32LIN ? ', point-read' : ''}) ${st(this.R.frame.g)} · final ${st(this.R.frame.fin)} · sky ${st(this.R.frame.skyF)} · mirror ${st(this.R.frame.pl)} · output ${st(X.out)}`);
       gl.bindFramebuffer(gl.FRAMEBUFFER, keep);
     }
     const pc = Predator.passLog;
@@ -15016,7 +15902,7 @@ class CrashLog extends PESystem {
     /* What a pass left in the picture, read back straight after it (only on the frames the report asks for): nine points of the buffer that pass draws into.
        'lit' = points with any light, 'black' = all zero, 'NaN' = not a number (a broken sum: the final pass turns those black). mid = the middle point's colour. */
     Predator.probe = function (host, X, p) {
-      const T = { 'sky': X.g && X.g.T && X.g.T[0], 'planet, misc': X.g && X.g.T && X.g.T[0], 'terrain, plants, objects': X.g && X.g.T && X.g.T[0], 'water, effect object': host.fin, 'light shafts, spot beam': host.fin, 'atmosphere': X.scT || host.fin, 'final pass': X.out, 'clouds (volumetric sky)': host.skyF, 'water reflection (planar)': host.pl }[p.label];
+      const T = { 'sky': X.g && X.g.T && X.g.T[0], 'planet, misc': X.g && X.g.T && X.g.T[0], 'terrain, plants, objects': X.g && X.g.T && X.g.T[0], 'water, effect object': R.frame.fin, 'light shafts, spot beam': R.frame.fin, 'atmosphere': X.scT || R.frame.fin, 'final pass': X.out, 'clouds (volumetric sky)': R.frame.skyF, 'water reflection (planar)': R.frame.pl }[p.label];
       if (!T || !T.fb)
         return null;
       const w = T.w, h = T.h, f = new Float32Array(4), b = new Uint8Array(4), keep = gl.getParameter(gl.FRAMEBUFFER_BINDING);
@@ -15058,11 +15944,11 @@ class CrashLog extends PESystem {
     Object.assign(GE, { report() {
         if (!Predator.passLog)
           Predator.glCheck = 3;
-        return PELog.text();
+        return R.log.text();
       }, crashes() {
-        return PELog.list.slice();
+        return R.log.list.slice();
       }, crashClear() {
-        PELog.clear();
+        R.log.clear();
         return true;
       } });
   }
@@ -15172,6 +16058,14 @@ class SeaState {
 }
 
 /* =====================================================================
+   Predator Engine · water · constants, shader text and helpers of sea_fft.js that other systems use (water/sea_fft_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before sea_fft.js.
+   ===================================================================== */
+const GO_HEAD=`#version 300 es
+  precision highp float; precision highp int; precision highp sampler2D; precision highp sampler2DArray; const float PI=3.14159265359;
+  vec2 cm(vec2 a,vec2 b){ return vec2(a.x*b.x-a.y*b.y,a.x*b.y+a.y*b.x); }`;
+
+/* =====================================================================
    Predator Engine · water system · the wave simulation (sea_fft.js): class SeaSim, a system that keeps its own state (Sea). Ported from sea-state-ocean.
    Three FFT wave layers (500 m, 68 m, 9.4 m tiles) of the sea state's spectrum (sea_state.js). A Stockham inverse FFT runs in fragment shaders with 8 real fields packed
    into 4 complex ones, mixed radix: 8 passes a frame. Then the layers are put together (displacement, slopes, foam that grows where crests fold and decays) and a quick
@@ -15186,9 +16080,6 @@ class SeaState {
    Phone GPUs that render in tiles get a clear before each pass that redraws its whole target (the old pixels are then never read back from memory).
    Budget at N = 128: 1 + 8 + 3 + 1 small passes a frame (N x 3N and N x N), two mipmap builds, one 1 x 1 readback every other frame.
    ===================================================================== */
-const GO_HEAD=`#version 300 es
-  precision highp float; precision highp int; precision highp sampler2D; precision highp sampler2DArray; const float PI=3.14159265359;
-  vec2 cm(vec2 a,vec2 b){ return vec2(a.x*b.x-a.y*b.y,a.x*b.y+a.y*b.x); }`;
 const GO_FS={
   /* initial spectrum h0(k): dual JONSWAP (wind sea + swell); the cascades are stacked vertically */
   spec:`uniform sampler2D uNoise; uniform int uN; uniform vec4 uL,uKmin,uKmax,uWind,uSwell,uAmp; uniform float uSwellNorm; out vec4 o;
@@ -15234,13 +16125,14 @@ const GO_FS={
         for(int c=0;c<3;c++){ float h=texelFetch(uFD,ivec3(q,c),0).y; m[c]+=h*h; } } o=vec4(sqrt(m/36.),1.); }`
 };
 
-class SeaSim extends PESystem { static key='sea'; static needs=['tiers'];
+class SeaSim extends PESystem { static key='sea'; static needs = ['tiers'];
+  static uses = ['log', 'commands']; /* asked for when they are there */
   constructor(){ super('water.sea',{label:'Water: sea state and wave simulation',file:'sea_state.js, sea_fft.js',groups:['Ocean'],isOn:P=>P.seaModel===GE_SEAS[1]});
     this.sim=null; this.safe={level:0,half:!EXT_CBF,radix2:!EXT_CBF,dead:false}; this.health={bad:0,ratio:1,n:0}; this.rb=null; this.frame=0; this.testFail=0; }
   /* a GPU that renders in tiles (phones, Apple silicon) */
-  get tiled(){ if(this._tiled==null){ const g=String((typeof Tiers!=='undefined'&&Tiers.device&&Tiers.device.gpu)||''); this._tiled=/Apple|Mali|Adreno|PowerVR/i.test(g)||(typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches); } return this._tiled; }
+  get tiled(){ if(this._tiled==null){ const g=String((this.R.tiers&&this.R.tiers.device&&this.R.tiers.device.gpu)||''); this._tiled=/Apple|Mali|Adreno|PowerVR/i.test(g)||(typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches); } return this._tiled; }
   /* texture filtering across the waves follows the tier: 2x on the low tiers, 4x Medium, 8x High, 16x above */
-  aniso(){ const t=String((typeof Tiers!=='undefined'&&Tiers.now)||'Medium'); return /Low/i.test(t)?2:/Medium/i.test(t)?4:/High/i.test(t)?8:16; }
+  aniso(){ const t=String((this.R.tiers&&this.R.tiers.now)||'Medium'); return /Low/i.test(t)?2:/Medium/i.test(t)?4:/High/i.test(t)?8:16; }
   setAniso(){ const O=this.sim, an=gl.getExtension('EXT_texture_filter_anisotropic'); if(!O||!an) return; const a=Math.min(this.aniso(),gl.getParameter(an.MAX_TEXTURE_MAX_ANISOTROPY_EXT)); if(O.an===a) return; O.an=a;
     for(const t of [...O.disp,O.deriv]){ gl.bindTexture(gl.TEXTURE_2D_ARRAY,t); gl.texParameterf(gl.TEXTURE_2D_ARRAY,an.TEXTURE_MAX_ANISOTROPY_EXT,a); } gl.bindTexture(gl.TEXTURE_2D_ARRAY,null); }
   alloc(N){ const O=this.sim; if(O&&O.N===N) return O; if(O) this.free();
@@ -15295,7 +16187,7 @@ class SeaSim extends PESystem { static key='sea'; static needs=['tiers'];
     if(++H.bad<30) return; H.bad=0;
     if(S.level===0){ S.level=1; S.radix2=true; } else if(S.level===1&&EXT_CBF){ S.level=2; S.half=!S.half; } else { S.dead=true; }
     const msg=S.dead?'the wave simulation does not work on this GPU (flat sea)':'the wave simulation came out flat; rebuilt on safe path '+S.level+(S.level===1?' (plain FFT, no tile clears)':' ('+(S.half?'half':'full')+' floats)');
-    if(typeof PELog!=='undefined') PELog.add('sea',msg); if(!S.dead) this.free(); }
+    if(this.R.log) this.R.log.add('sea',msg); if(!S.dead) this.free(); }
   /* what the sea's shaders read, and for the glitter's roughness the slope variance per layer */
   uniforms(P){ const O=this.sim; if(!O||P.seaModel!==GE_SEAS[1]) return {};
     const SP=O.SP; return {uFD:{tex:O.disp[O.cur],arr:1},uFG:{tex:O.deriv,arr:1},uFC:{tex:O.caus},uFL:[...GO_LC,O.N],uFSV:[SP.sv[0]*SP.amp[0]**2,SP.sv[1]*SP.amp[1]**2,SP.sv[2],SP.Hs],uFCP:SP.causP}; }
@@ -15304,12 +16196,12 @@ class SeaSim extends PESystem { static key='sea'; static needs=['tiers'];
   /* wired by engine/main.js once every system has been made (R: the systems by key, R.core the scheduler, R.engine the old engine object): old names, steps, passes, script calls */
   init(R){ Predator.uniforms(this.name,1,X=>this.uniforms(X.P)); Predator.flag(this.name,U=>U.uFD?'FFTSEA':''); R.commands.on('sea.force',f=>GE.set({seaModel:GE_SEAS[1],seaForce:+f}),'sea.force 0..12: the FFT ocean at that Beaufort force'); R.commands.on('sea',()=>this.hud?GE.sea():null,'the wave simulation\'s state'); this.R=R;
 /* the engine's old names (oc, oceanStep, oceanU, oceanFree, oceanB) go on working, read and written through to the system */
-Predator.expose(GameEngine,Sea,{oc:'sim'},{oceanStep:'step',oceanU:'uniforms',oceanFree:'free',seaHud:'hud'});
-GameEngine.oceanB=P=>SeaState.force(P);
+Predator.expose(GameEngine,this.R.sea,{oc:'sim'},{oceanStep:'step',oceanU:'uniforms',oceanFree:'free',seaHud:'hud'});
+this.R.core.hook('oceanB', P=>SeaState.force(P));
 /* a repeatable shot starts the sea from the same moment: its clock at zero and no foam left from before */
-Predator.freshIf('water.sea',function(){ const O=Sea.sim; if(!O) return; O.t=0; for(const p of [0,1]) for(const f of O.asmF[p]){ gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.viewport(0,0,O.N,O.N); gl.clearBufferfv(gl.COLOR,0,SeaSim.ZERO); gl.clearBufferfv(gl.COLOR,1,SeaSim.ZERO); } gl.bindFramebuffer(gl.FRAMEBUFFER,null); });
+Predator.freshIf('water.sea',function(){ const O=R.sea.sim; if(!O) return; O.t=0; for(const p of [0,1]) for(const f of O.asmF[p]){ gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.viewport(0,0,O.N,O.N); gl.clearBufferfv(gl.COLOR,0,SeaSim.ZERO); gl.clearBufferfv(gl.COLOR,1,SeaSim.ZERO); } gl.bindFramebuffer(gl.FRAMEBUFFER,null); });
 Object.assign(GE,{ /* GE.sea(): the sea state in use and the wave simulation's self-check */
-  sea(){ const O=Sea.sim; return {on:!!O,force:O&&O.SP?+O.SP.B.toFixed(2):null,name:O&&O.SP?SeaState.name(O.SP.B):null,waveHeight:O&&O.SP?+O.SP.Hs.toFixed(2):null,n:O?O.N:null,safe:{...Sea.safe},measured:+Sea.health.ratio.toFixed(2),checks:Sea.health.n,fftPasses:O?2*(Sea.safe.radix2?Math.log2(O.N):Math.ceil(Math.log2(O.N)/2)):0}; } });
+  sea(){ const O=R.sea.sim; return {on:!!O,force:O&&O.SP?+O.SP.B.toFixed(2):null,name:O&&O.SP?SeaState.name(O.SP.B):null,waveHeight:O&&O.SP?+O.SP.Hs.toFixed(2):null,n:O?O.N:null,safe:{...R.sea.safe},measured:+R.sea.health.ratio.toFixed(2),checks:R.sea.health.n,fftPasses:O?2*(R.sea.safe.radix2?Math.log2(O.N):Math.ceil(Math.log2(O.N)/2)):0}; } });
   }
 }
 SeaSim.ZERO=new Float32Array(4);
@@ -15336,7 +16228,7 @@ Predator.part('renderer', { fields: ["ae", "aeJump", "aeS"], methods: {
         }),
         prog: geProgram(GE_HEAD + `in vec2 vUv; out vec4 o; uniform sampler2D uSrc;
         void main(){ float s=0.; for(int y=0;y<12;y++) for(int x=0;x<12;x++){ vec3 c=textureLod(uSrc,(vec2(float(x),float(y))+.5)/12.,0.).rgb; s+=log(max(dot(c,vec3(.2126,.7152,.0722)),1e-4)); } o=vec4(exp(s/144.),0.,0.,1.); }`) });
-      if (this.G.cap)
+      if (this.R.core.capture)
         gl.finish(); /* repeatable frames (bookmark shots): every reading has arrived by the next frame, however fast the GPU is */
       for (let k = 0; k < 2; k++) {
         const s = A.sync[k];
@@ -15416,7 +16308,7 @@ Predator.part('water', { fields: ["uw"], methods: {
         S.mode = 0;
         return { uUW: [0, 0, 0, 0] };
       }
-      const sea = !!(this.baseWater && lvl === 0), fft = P.seaModel === GE_SEAS[1] && this.G.oc && this.G.oc.SP, k = sea ? 1 : 0, wk = (P.windSpeed ?? 10) / 10, amp = k * (fft ? this.G.oc.SP.Hs * .9 : P.waveH * wk * 1.7);
+      const sea = !!(this.baseWater && lvl === 0), fft = P.seaModel === GE_SEAS[1] && this.R.sea.oc && this.R.sea.oc.SP, k = sea ? 1 : 0, wk = (P.windSpeed ?? 10) / 10, amp = k * (fft ? this.R.sea.oc.SP.Hs * .9 : P.waveH * wk * 1.7);
       const hc = lvl + (k && this.G.seaWave ? this.G.seaWave(eye[0], eye[2]) : 0), under = S.under ? eye[1] < hc + .08 : eye[1] < hc - .6; /* with a little hysteresis, as the example has */
       if (S.under && !under)
         S.wetT = this.R.core.time;
@@ -15426,7 +16318,7 @@ Predator.part('water', { fields: ["uw"], methods: {
       if (!mode && !wet)
         return { uUW: [0, lvl, k, 0] };
       /* the light under water (the example's computeLight, scaled to this engine's sun) */
-      const L = this.G.sunL || [0, 1, 0], sc = this.G.sunCol || [1, 1, 1], am = this.G.ambS || [.3, .4, .6], sinEl = Math.max(L[1], .02), Lin = [0, 1, 2].map(c => sc[c] * sinEl * .5 + am[c] * 1.2), tint = [.03, .25, .32];
+      const L = this.R.frame.sunL || [0, 1, 0], sc = this.R.frame.sunCol || [1, 1, 1], am = this.R.frame.ambS || [.3, .4, .6], sinEl = Math.max(L[1], .02), Lin = [0, 1, 2].map(c => sc[c] * sinEl * .5 + am[c] * 1.2), tint = [.03, .25, .32];
       const ce = Math.sqrt(Math.max(0, 1 - L[1] * L[1])), st = ce / 1.333, ct = Math.sqrt(1 - st * st), hl = Math.hypot(L[0], L[2]) || 1;
       return { uUW: [mode, lvl, k, wet * .85], uUWc: Lin.map((v, c) => v * tint[c]), uUWs: [.3, .056, .043], uUWr: [L[0] / hl * st, ct, L[2] / hl * st] };
     }
@@ -15437,7 +16329,7 @@ Predator.uniforms('water', 1.5, function (X) {
 });
 Predator.uniforms('water.ocean', 1.5, function (X) {
   const { P, L, sunC, ambS, geoOn } = X;
-  return (typeof OcSurf !== 'undefined' && geoOn && OcSurf.active(P)) ? OcSurf.light(L, sunC, ambS) : { uOcOn: 0, uAnime: 0 };
+  return (Predator.R.ocean && geoOn && Predator.R.ocean.active(P)) ? Predator.R.ocean.light(L, sunC, ambS) : { uOcOn: 0, uAnime: 0 };
 });
 Predator.uniforms('water', 3, function (X) {
   return { uSw: this.swashU(X.P, X.wk, X.D) };
@@ -15540,7 +16432,7 @@ const ObjFlags = new ObjectFlags();
 /* plants keep no record per plant (they are packed in the vegetation chunks), so they sign in with counts: every plant static and casting; trees and bushes
    collidable (layers trunk and bush, collision/physics2.js) unless the setting is Off */
 ObjFlags.kind('plants', { label: 'Plants', defaults: { static: true, collide: true, castShadow: true }, fixed: ['static', 'castShadow'], counts: () => {
-    const ch = GameEngine.veg && GameEngine.veg.ch;
+    const ch = Predator.R.vegetation.veg && Predator.R.vegetation.veg.ch;
     let n = 0, tb = 0;
     if (ch)
       for (const a of ch)
@@ -15569,20 +16461,8 @@ GameEngine.schema.Objects = (() => {
 })();
 
 /* =====================================================================
-   Predator Engine · core · object pools (core/pe_pool.js): class PEPool, and the system that keeps them, PoolSystem (Pools). v185.
-   Short-lived things (shots, crater debris, the small vectors a physics step makes and throws away) used to be made new each time and left for the garbage
-   collector, which then stops the frame now and then to clear them. A pool hands back one that was used before.
-   Two kinds:
-   a pool      Pools.make(name,make,reset,cap) -> PEPool.   pool.get() an object (a used one if there is one), pool.put(o) hand it back when it is done.
-         reset(o) is run when it is handed back; cap is how many spare ones are kept. Putting the same object back twice is ignored.
-   scratch     values that live no longer than the frame, taken in a row and all given back at once when the next frame starts (nothing to hand back):
-           Pools.v3(x,y,z) -> [x,y,z]      Pools.xyz(x,y,z) -> {x,y,z}      Pools.v4(x,y,z,w)      Pools.f32(n) -> Float32Array(n) (n = 3, 4, 6, 9 or 16)
-         Never keep a scratch value past the frame (copy it instead).
-   Setting "pooling" (group Performance) off: every get() and every scratch value is made new, as before v185 (the old behaviour, for comparison).
-   Who uses it (v185): shots and crater debris records (collision/physics.js, terrain/destruct.js); the ball physics step's vectors and box queries
-   (collision/ball_pool.js, physics.js); the rock pieces' step (rocks/piece_step.js keeps its work arrays on each body); the GL state cache's kept uniform values.
-   Pools.stats()   per pool: made, reused, live, spare; scratch: taken a frame, the most taken in one frame, made new a frame
-   Pools.line()    the Report line        Command: pools        GE.pools()
+   Predator Engine · core · constants, shader text and helpers of pe_pool.js that other systems use (core/pe_pool_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before pe_pool.js.
    ===================================================================== */
 class PEPool {
   constructor(name, make, reset, cap) {
@@ -15630,6 +16510,23 @@ class PEPool {
     return { made: this.made, reused: this.reused, live: this.live, spare: this.free.length, handedBack: this.back };
   }
 }
+
+/* =====================================================================
+   Predator Engine · core · object pools (core/pe_pool.js): class PEPool, and the system that keeps them, PoolSystem (Pools). v185.
+   Short-lived things (shots, crater debris, the small vectors a physics step makes and throws away) used to be made new each time and left for the garbage
+   collector, which then stops the frame now and then to clear them. A pool hands back one that was used before.
+   Two kinds:
+   a pool      Pools.make(name,make,reset,cap) -> PEPool.   pool.get() an object (a used one if there is one), pool.put(o) hand it back when it is done.
+         reset(o) is run when it is handed back; cap is how many spare ones are kept. Putting the same object back twice is ignored.
+   scratch     values that live no longer than the frame, taken in a row and all given back at once when the next frame starts (nothing to hand back):
+           Pools.v3(x,y,z) -> [x,y,z]      Pools.xyz(x,y,z) -> {x,y,z}      Pools.v4(x,y,z,w)      Pools.f32(n) -> Float32Array(n) (n = 3, 4, 6, 9 or 16)
+         Never keep a scratch value past the frame (copy it instead).
+   Setting "pooling" (group Performance) off: every get() and every scratch value is made new, as before v185 (the old behaviour, for comparison).
+   Who uses it (v185): shots and crater debris records (collision/physics.js, terrain/destruct.js); the ball physics step's vectors and box queries
+   (collision/ball_pool.js, physics.js); the rock pieces' step (rocks/piece_step.js keeps its work arrays on each body); the GL state cache's kept uniform values.
+   Pools.stats()   per pool: made, reused, live, spare; scratch: taken a frame, the most taken in one frame, made new a frame
+   Pools.line()    the Report line        Command: pools        GE.pools()
+   ===================================================================== */
 PEPool.on = true;
 /* scratch: one growing row per shape, an index that goes back to 0 each frame */
 class PEScratch {
@@ -15664,6 +16561,7 @@ class PEScratch {
 class PoolSystem extends PESystem {
   static key = 'pools';
   static needs = [];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('core.pools', { label: 'Object pools: short-lived objects reused instead of made new', file: 'core/pe_pool.js', groups: ['Performance'] });
     this.pools = new Map();
@@ -15793,6 +16691,7 @@ GameEngine.schema.Performance = Object.assign(GameEngine.schema.Performance || {
 class SceneGraphSystem extends PESystem {
   static key = 'sceneGraph';
   static needs = [];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('core.sceneGraph', { label: 'Scene graph: parent and child transforms, worked out only for what moved', file: 'core/pe_scene_graph.js', groups: ['Scene'] });
     this.cap = 0;
@@ -16114,6 +17013,17 @@ GameEngine.schema.Scene = Object.assign(GameEngine.schema.Scene || {}, { sceneGr
   _note: 'Scene management on the CPU: the transform hierarchy, the per-frame list of what changed and which systems reacted to it, draw order, object pools.' });
 
 /* =====================================================================
+   Predator Engine · props · constants, shader text and helpers of ge_props.js that other systems use (props/ge_props_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before ge_props.js.
+   ===================================================================== */
+const GP_ROCKS = [[9, 26, 1.3], [13, 46, 2.1], [20, 58, 3.7], [8, 16, 4.2], [4.5, 1.4, 5.9], [5.5, 34, 6.6]]; /* radius, height, seed (the example's ROCKS) */
+/* gpHash3 (an integer hash to [0,1)) moved to core/core_noise.js in v183: rocks and others use it without needing the props system */
+function gpVn3(x, y, z) {
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z), xf = x - xi, yf = y - yi, zf = z - zi, u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf), w = zf * zf * (3 - 2 * zf), l = (a, b, t) => a + (b - a) * t, H = gpHash3;
+  return l(l(l(H(xi, yi, zi), H(xi + 1, yi, zi), u), l(H(xi, yi + 1, zi), H(xi + 1, yi + 1, zi), u), v), l(l(H(xi, yi, zi + 1), H(xi + 1, yi, zi + 1), u), l(H(xi, yi + 1, zi + 1), H(xi + 1, yi + 1, zi + 1), u), v), w);
+}
+
+/* =====================================================================
    Game Engine · sea props from sea-state-ocean (dstewart3919/sea-state-ocean). Its six sea stacks (lathe meshes shaped by layered noise: ledges, ridges, a lean, a
    rounded top) stand in the island's deep water, and its buoys float near the coast the way the example floats its buoy: in the vertex shader, lifted and tilted from
    the sea height at the buoy and at four points 1.1 m round it (no inertia, nearly free). Both work with either sea model. Shaded like the example (rock strata,
@@ -16123,12 +17033,6 @@ GameEngine.schema.Scene = Object.assign(GameEngine.schema.Scene || {}, { sceneGr
    one); neither collides by default (as before); the setting Sea props: collidable files them in the spatial index (layer 'prop') and the player and shots
    are pushed out of a cylinder (a stack: as wide as it is at the sea; a buoy: 0.9 m, to 3.4 m above the sea); Sea props: cast shadows Off keeps them out of the shadow passes.
    ===================================================================== */
-const GP_ROCKS = [[9, 26, 1.3], [13, 46, 2.1], [20, 58, 3.7], [8, 16, 4.2], [4.5, 1.4, 5.9], [5.5, 34, 6.6]]; /* radius, height, seed (the example's ROCKS) */
-/* gpHash3 (an integer hash to [0,1)) moved to core/core_noise.js in v183: rocks and others use it without needing the props system */
-function gpVn3(x, y, z) {
-  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z), xf = x - xi, yf = y - yi, zf = z - zi, u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf), w = zf * zf * (3 - 2 * zf), l = (a, b, t) => a + (b - a) * t, H = gpHash3;
-  return l(l(l(H(xi, yi, zi), H(xi + 1, yi, zi), u), l(H(xi, yi + 1, zi), H(xi + 1, yi + 1, zi), u), v), l(l(H(xi, yi, zi + 1), H(xi + 1, yi, zi + 1), u), l(H(xi, yi + 1, zi + 1), H(xi + 1, yi + 1, zi + 1), u), v), w);
-}
 function gpFbm3(x, y, z, o) {
   let s = 0, a = .5;
   for (let i = 0; i < o; i++) {
@@ -16157,7 +17061,8 @@ const GE_PROP_VS = `#version 300 es
     vP=p; vN=n; vL=aP; gl_Position=uVP*vec4(geBend(p),1.); }`;
 class PropSystem extends PESystem {
   static key = 'props';
-  static needs = ['terrain', 'water'];
+  static needs = ['terrain', 'water', 'spatial', 'vegetation', 'sea'];
+  static uses = ['emissiveMat', 'drawSort']; /* asked for when they are there */
   constructor() {
     super('props', { label: 'Rocks and props', file: 'props/ge_props.js', groups: [] });
     this.st = null;
@@ -16312,7 +17217,7 @@ class PropSystem extends PESystem {
       ...S.buoys.map(b => ObjFlags.apply('props', { name: 'buoy', x: b[0], z: b[1], r: .9, top: 3.4, static: false, collide: false, castShadow: true }, P))];
     const C = this.recs.filter(r => r.collide), B = new Float32Array(Math.max(1, C.length) * 6);
     C.forEach((r, i) => B.set([r.x - r.r, -60, r.z - r.r, r.x + r.r, r.top, r.z + r.r], i * 6));
-    Spatial.set('prop', B, C.length, C);
+    this.R.spatial.set('prop', B, C.length, C);
     this.colN = C.length;
     this.ids = new Int32Array(C.length + 2);
     this.stackShadow = this.recs.some(r => r.name === 'sea stack' && r.castShadow);
@@ -16321,7 +17226,7 @@ class PropSystem extends PESystem {
   collideSphere(x, y, z, rad, N) {
     if (!this.colN)
       return 0;
-    const L = Spatial.layer('prop'), k = Spatial.box('prop', [x - rad, y - rad, z - rad], [x + rad, y + rad, z + rad], this.ids);
+    const L = this.R.spatial.layer('prop'), k = this.R.spatial.box('prop', [x - rad, y - rad, z - rad], [x + rad, y + rad, z + rad], this.ids);
     let best = 0;
     for (let q = 0; q < k; q++) {
       const r = L.items[this.ids[q]];
@@ -16340,7 +17245,7 @@ class PropSystem extends PESystem {
   draw(P, U, depth) {
     if (P.props === false || !this.R.water.seaBase)
       return;
-    const sig = this.R.terrain.size + ':' + (this.R.terrain.heights ? this.R.terrain.heights.length : 0) + ':' + (this.G.veg && this.G.veg.sig);
+    const sig = this.R.terrain.size + ':' + (this.R.terrain.heights ? this.R.terrain.heights.length : 0) + ':' + (this.R.vegetation.veg && this.R.vegetation.veg.sig);
     if (!this.st || this.sig !== sig) {
       this.sig = sig;
       this.build(P);
@@ -16350,7 +17255,7 @@ class PropSystem extends PESystem {
       return;
     if (this.flagSig !== ['Collide', 'Shadow'].map(f => P['objProps' + f]).join())
       this.flags(P);
-    const pr = depth ? (this.G.p.propD || (this.G.p.propD = geProgram(GE_HEAD + `out vec4 o; void main(){ o=vec4(0.); }`, GE_PROP_VS))) : (this.G.p.prop || (this.G.p.prop = geProgram(GE_HEAD + `in vec3 vP,vN,vL; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${GE_CEL} ${GE_EMIT_GLSL} ${GE_EM_GLSL}
+    const pr = depth ? (this.R.core.programs.propD || (this.R.core.programs.propD = geProgram(GE_HEAD + `out vec4 o; void main(){ o=vec4(0.); }`, GE_PROP_VS))) : (this.R.core.programs.prop || (this.R.core.programs.prop = geProgram(GE_HEAD + `in vec3 vP,vN,vL; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${GE_CEL} ${GE_EMIT_GLSL} ${GE_EM_GLSL}
         uniform vec4 uBuoy; uniform float uBlink;
         float h13(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
         float vn3(vec3 p){ vec3 i=floor(p), f=fract(p), u=f*f*(3.-2.*f); float a=mix(mix(h13(i),h13(i+vec3(1.,0.,0.)),u.x),mix(h13(i+vec3(0.,1.,0.)),h13(i+vec3(1.,1.,0.)),u.x),u.y), b=mix(mix(h13(i+vec3(0.,0.,1.)),h13(i+vec3(1.,0.,1.)),u.x),mix(h13(i+vec3(0.,1.,1.)),h13(i+vec3(1.,1.,1.)),u.x),u.y); return mix(a,b,u.z); }
@@ -16379,7 +17284,7 @@ class PropSystem extends PESystem {
           geEm(geFog(emis*uExp,V,dist)-geFog(vec3(0.),V,dist),1.);   /* v181: the stack's glow and the buoy's lamp into the emissive layer (only while Glow: sea stacks is on) */
           o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`, GE_PROP_VS)));
     const wk = (P.windSpeed ?? 10) / 10;
-    geUse(pr, { ...this.G.oceanU(P), uWaveH: P.waveH * wk, uWaveL: P.waveL, uWind: (P.wind || 0) * Math.PI / 180, ...U, uTime: this.R.core.time || 0, uBlink: (this.R.core.time || 0) % 4 < .35 ? 1 : 0, ...(!depth && typeof EmMat !== 'undefined' ? EmMat.u('props') : {}) }); /* the shadow pass passes only its matrix: the sea's own uniforms come first */
+    geUse(pr, { ...this.R.sea.oceanU(P), uWaveH: P.waveH * wk, uWaveL: P.waveL, uWind: (P.wind || 0) * Math.PI / 180, ...U, uTime: this.R.core.time || 0, uBlink: (this.R.core.time || 0) % 4 < .35 ? 1 : 0, ...(!depth && this.R.emissiveMat ? this.R.emissiveMat.u('props') : {}) }); /* the shadow pass passes only its matrix: the sea's own uniforms come first */
     const bu = pr.u.uBuoy;
     if (S.rock && !(depth && this.stackShadow === false)) {
       gl.uniform4f(bu, 0, 0, 0, 0);
@@ -16387,7 +17292,7 @@ class PropSystem extends PESystem {
       gl.drawElements(gl.TRIANGLES, S.rock.n, gl.UNSIGNED_INT, 0);
     }
     gl.bindVertexArray(S.buoy.vao);
-    const nr = S.rocks.length, bo = typeof DrawSort !== 'undefined' ? DrawSort.buoys(S.buoys) : null;
+    const nr = S.rocks.length, bo = this.R.drawSort ? this.R.drawSort.buoys(S.buoys) : null;
     for (let j = 0; j < S.buoys.length; j++) {
       const i = bo ? bo[j] : j, b = S.buoys[i]; /* v185: near to far */
       if (depth && this.recs && this.recs[nr + i] && !this.recs[nr + i].castShadow)
@@ -17631,6 +18536,21 @@ return { generateRock, toSoup, clipSoup, splitParts, fracture, measure, pickSite
 const RockGen=ROCKGEN_MAKE();   /* v186: the closure is a named function, so its source can be shipped to a worker thread (rock shapes: engine/core/pe_heavy_jobs.js) */
 
 /* =====================================================================
+   Predator Engine · rocks · constants, shader text and helpers of ge_rocks.js that other systems use (rocks/ge_rocks_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before ge_rocks.js.
+   ===================================================================== */
+const GE_ROCK_MIX = { 'Natural mix': ['boulder', 'boulder', 'gneiss', 'slab', 'shale', 'pebble', 'smooth', 'mtslab', 'spire', 'hoodoo'], 'Boulders': ['boulder', 'gneiss', 'diorite', 'breccia'],
+  'Slabs and shale': ['slab', 'shale', 'schist', 'mtslab'], 'Spires and hoodoos': ['spire', 'hoodoo', 'tuff', 'fang'], 'Pebbles': ['pebble', 'smooth', 'pebble'] };
+/* where each type may stand: height above the sea (fraction of the island's highest point), slope (0 flat .. 1 wall), how common, size range (x its size) */
+const GE_ROCK_RULE = { boulder: { h: [.02, .9], s: [.12, .6], w: 1, sz: [.7, 1.6] }, gneiss: { h: [.05, .9], s: [.12, .55], w: .6, sz: [.7, 1.4] }, diorite: { h: [.05, .9], s: [.1, .55], w: .5, sz: [.7, 1.4] }, breccia: { h: [.05, .9], s: [.12, .6], w: .5, sz: [.7, 1.3] },
+  slab: { h: [.15, .95], s: [.05, .35], w: .7, sz: [.8, 1.5] }, shale: { h: [.1, .9], s: [.05, .4], w: .6, sz: [.8, 1.4] }, schist: { h: [.1, .9], s: [.05, .4], w: .5, sz: [.8, 1.4] },
+  spire: { h: [.45, 1], s: [0, .35], w: .15, sz: [.8, 1.6] }, hoodoo: { h: [.35, 1], s: [0, .3], w: .15, sz: [.8, 1.5] }, tuff: { h: [.35, 1], s: [0, .3], w: .15, sz: [.8, 1.4] }, fang: { h: [.3, 1], s: [.1, .5], w: .2, sz: [.8, 1.4] },
+  pebble: { h: [0, .06], s: [0, .25], w: 1.2, sz: [.6, 1.4] }, smooth: { h: [0, .1], s: [0, .3], w: .8, sz: [.6, 1.3] }, mtslab: { h: [.2, 1], s: [.5, 1], w: .4, sz: [.8, 1.5] }, cliff: { h: [.2, 1], s: [.6, 1], w: .2, sz: [.7, 1.2] } };
+/* the example's stone colours, by its main material for each type (linear rgb) */
+const GE_ROCK_COL = { boulder: [.30, .29, .27], gneiss: [.36, .33, .30], diorite: [.42, .42, .40], breccia: [.34, .27, .22], slab: [.20, .21, .22], shale: [.17, .17, .18], schist: [.27, .27, .25],
+  spire: [.17, .16, .16], hoodoo: [.55, .36, .22], tuff: [.52, .45, .36], fang: [.12, .11, .11], pebble: [.38, .36, .33], smooth: [.42, .40, .36], mtslab: [.22, .22, .23], cliff: [.30, .28, .26] };
+
+/* =====================================================================
    Predator Engine · rocks · rocks on the land (rocks/ge_rocks.js): class RockSystem (Rocks). v179, flags and smashing v180.
    The rock-smasher generator (rocks/rock_core.js, RockGen) as a system of its own beside the plants: part of terrain generation, run when the world is built
    (or changed), never mixed into the plant code.
@@ -17654,23 +18574,14 @@ const RockGen=ROCKGEN_MAKE();   /* v186: the closure is a named function, so its
    Not yet: the example's parallax materials and cracks. The WebGPU engine draws the static rocks from the same
    merged arrays (meshFor), in one draw; dynamic rocks and pieces are WebGL only so far.
    ===================================================================== */
-const GE_ROCK_MIX = { 'Natural mix': ['boulder', 'boulder', 'gneiss', 'slab', 'shale', 'pebble', 'smooth', 'mtslab', 'spire', 'hoodoo'], 'Boulders': ['boulder', 'gneiss', 'diorite', 'breccia'],
-  'Slabs and shale': ['slab', 'shale', 'schist', 'mtslab'], 'Spires and hoodoos': ['spire', 'hoodoo', 'tuff', 'fang'], 'Pebbles': ['pebble', 'smooth', 'pebble'] };
-/* where each type may stand: height above the sea (fraction of the island's highest point), slope (0 flat .. 1 wall), how common, size range (x its size) */
-const GE_ROCK_RULE = { boulder: { h: [.02, .9], s: [.12, .6], w: 1, sz: [.7, 1.6] }, gneiss: { h: [.05, .9], s: [.12, .55], w: .6, sz: [.7, 1.4] }, diorite: { h: [.05, .9], s: [.1, .55], w: .5, sz: [.7, 1.4] }, breccia: { h: [.05, .9], s: [.12, .6], w: .5, sz: [.7, 1.3] },
-  slab: { h: [.15, .95], s: [.05, .35], w: .7, sz: [.8, 1.5] }, shale: { h: [.1, .9], s: [.05, .4], w: .6, sz: [.8, 1.4] }, schist: { h: [.1, .9], s: [.05, .4], w: .5, sz: [.8, 1.4] },
-  spire: { h: [.45, 1], s: [0, .35], w: .15, sz: [.8, 1.6] }, hoodoo: { h: [.35, 1], s: [0, .3], w: .15, sz: [.8, 1.5] }, tuff: { h: [.35, 1], s: [0, .3], w: .15, sz: [.8, 1.4] }, fang: { h: [.3, 1], s: [.1, .5], w: .2, sz: [.8, 1.4] },
-  pebble: { h: [0, .06], s: [0, .25], w: 1.2, sz: [.6, 1.4] }, smooth: { h: [0, .1], s: [0, .3], w: .8, sz: [.6, 1.3] }, mtslab: { h: [.2, 1], s: [.5, 1], w: .4, sz: [.8, 1.5] }, cliff: { h: [.2, 1], s: [.6, 1], w: .2, sz: [.7, 1.2] } };
-/* the example's stone colours, by its main material for each type (linear rgb) */
-const GE_ROCK_COL = { boulder: [.30, .29, .27], gneiss: [.36, .33, .30], diorite: [.42, .42, .40], breccia: [.34, .27, .22], slab: [.20, .21, .22], shale: [.17, .17, .18], schist: [.27, .27, .25],
-  spire: [.17, .16, .16], hoodoo: [.55, .36, .22], tuff: [.52, .45, .36], fang: [.12, .11, .11], pebble: [.38, .36, .33], smooth: [.42, .40, .36], mtslab: [.22, .22, .23], cliff: [.30, .28, .26] };
 const GE_ROCK_VS = `#version 300 es
   precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec4 aC; uniform mat4 uVP, uM; uniform vec4 uTint; ${GE_BEND} out vec3 vP,vN; out vec4 vC;
   void main(){ vP=(uM*vec4(aP,1.)).xyz; vN=mat3(uM)*aN; vC=vec4(aC.rgb*uTint.rgb,aC.a+uTint.a-1.); gl_Position=uVP*vec4(geBend(vP),1.); }`;
 const GE_ROCK_I = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 class RockSystem extends PESystem {
   static key = 'rocks';
-  static needs = ['terrain', 'spatial'];
+  static needs = ['terrain', 'spatial', 'worldRules', 'frame', 'water'];
+  static uses = ['matMgr', 'emissiveMat', 'groundContact', 'drawSort', 'commands']; /* asked for when they are there */
   static persist = ['reseed'];
   static programs = ['rock', 'rockD']; /* reload: the Random seed is kept; the two shader programs are compiled again */
   constructor() {
@@ -17714,7 +18625,7 @@ class RockSystem extends PESystem {
     let s = 0;
     for (let i = 0; i < 64; i++)
       s += H[(i * 1021) % H.length] * (i + 1);
-    return [this.R.terrain.size, H.length, s.toFixed(2), P.rockMix, P.rockAmount, P.rockDetail, P.rockPlacement, P.rockSeed, P.rockCut, P.rockBuffer, P.rockSink, (this.G.pads || []).length].join('|');
+    return [this.R.terrain.size, H.length, s.toFixed(2), P.rockMix, P.rockAmount, P.rockDetail, P.rockPlacement, P.rockSeed, P.rockCut, P.rockBuffer, P.rockSink, (this.R.terrain.pads || []).length].join('|');
   }
   /* a mesh: positions, normals, colours (rgb + kind) and an optional index */
   mesh(pos, nor, col, idx) {
@@ -17765,7 +18676,7 @@ class RockSystem extends PESystem {
   }
   /* static rocks merged into one mesh, the triangles wholly under the ground cut out */
   merge(recs, P, cnt) {
-    const G = this.G, pos = [], nor = [], col = [], idx = [], buf = P.rockBuffer ?? .05, cut = P.rockCut !== false;
+    const pos = [], nor = [], col = [], idx = [], buf = P.rockBuffer ?? .05, cut = P.rockCut !== false;
     for (const r of recs) {
       const g = this.variants[r.kind][r.v], s = r.size, c = Math.cos(r.yaw), sn = Math.sin(r.yaw), base = pos.length / 3, cc = r.col;
       for (let v = 0; v < g.position.length; v += 3) {
@@ -17796,7 +18707,7 @@ class RockSystem extends PESystem {
     return m;
   }
   build(P) {
-    const G = this.G, Hh = this.R.terrain.size * .5, N = GE_N, H = this.R.terrain.heights;
+    const Hh = this.R.terrain.size * .5, N = GE_N, H = this.R.terrain.heights;
     let hmax = 1;
     for (let i = 0; i < H.length; i++)
       if (H[i] > hmax)
@@ -17832,7 +18743,7 @@ class RockSystem extends PESystem {
       const e = this.R.terrain.size / N, a = this.R.terrain.heightAt(x + e, z) - this.R.terrain.heightAt(x - e, z), b = this.R.terrain.heightAt(x, z + e) - this.R.terrain.heightAt(x, z - e);
       return 1 - 1 / Math.sqrt(1 + (a * a + b * b) / (4 * e * e));
     };
-    const clr = G.terrainClear || [], pads = G.pads || [], onPad = (x, z) => pads.some(p => Math.hypot(p.x - x, p.z - z) < (p.r || 8) + 2), KI = Object.keys(GE_ROCK_COL);
+    const clr = this.R.terrain.terrainClear || [], pads = this.R.terrain.pads || [], onPad = (x, z) => pads.some(p => Math.hypot(p.x - x, p.z - z) < (p.r || 8) + 2), KI = Object.keys(GE_ROCK_COL);
     /* candidates on a jittered grid, each kind by its rules; the spacing sets how many */
     const amt = P.rockAmount ?? 1, step = Math.max(4, this.R.terrain.size / (42 * Math.sqrt(Math.max(amt, .05)))), list = [], rnd = (i, j, k) => gpHash3(i + seed, j - seed, k);
     for (let gx = -Hh; gx < Hh; gx += step)
@@ -17841,7 +18752,7 @@ class RockSystem extends PESystem {
         const y = this.R.terrain.heightAt(x, z);
         if (y < .15 || Math.abs(x) > Hh * .97 || Math.abs(z) > Hh * .97)
           continue;
-        const hf = y / hmax, sl = G.rockSlope ? G.rockSlope(x, z, slopeAt(x, z)) : slopeAt(x, z);
+        const hf = y / hmax, sl = this.R.worldRules.rockSlope ? this.R.worldRules.rockSlope(x, z, slopeAt(x, z)) : slopeAt(x, z);
         const ok = kinds.filter(k => {
           const r = GE_ROCK_RULE[k];
           return r && hf >= r.h[0] && hf <= r.h[1] && sl >= r.s[0] && sl <= r.s[1];
@@ -17860,11 +18771,11 @@ class RockSystem extends PESystem {
           continue; /* blasted out (terrain/destruct.js) */
         const T = RockGen.TYPES.find(t => t.id === k), size = T.size * (r.sz[0] + (r.sz[1] - r.sz[0]) * rnd(i, j, 5));
         const rec = { kind: k, x, z, y, yaw: rnd(i, j, 6) * 6.2832, size, sink: (P.rockSink ?? .25) * (.6 + .8 * rnd(i, j, 7)), v: rnd(i, j, 8) < .5 ? 0 : 1, static: true, collide: true, castShadow: true };
-        const g = variants[k][rec.v], s = size, cc = (typeof MatMgr !== 'undefined' ? MatMgr.rgb('rock.' + k, GE_ROCK_COL[k]) : GE_ROCK_COL[k]) || [.3, .3, .3], tint = .85 + .3 * gpHash3(x * 3, z * 3, 9), c = Math.cos(rec.yaw), sn = Math.sin(rec.yaw);
+        const g = variants[k][rec.v], s = size, cc = (this.R.matMgr ? this.R.matMgr.rgb('rock.' + k, GE_ROCK_COL[k]) : GE_ROCK_COL[k]) || [.3, .3, .3], tint = .85 + .3 * gpHash3(x * 3, z * 3, 9), c = Math.cos(rec.yaw), sn = Math.sin(rec.yaw);
         rec.ty = y - g.minY * s - rec.sink * g.height * s;
         rec.col = [cc[0] * tint, cc[1] * tint, cc[2] * tint];
         rec.ki = KI.indexOf(k);
-        rec.glow = typeof EmMat !== 'undefined' ? EmMat.rockGlow(rec, P) : 0;
+        rec.glow = this.R.emissiveMat ? this.R.emissiveMat.rockGlow(rec, P) : 0;
         rec.cy = rec.ty + (g.minY + g.height * .5) * s;
         rec.hr = Math.max(.05, g.hr * s * .8);
         rec.vr = Math.max(.05, g.height * s * .5); /* the collision ellipsoid */
@@ -17944,7 +18855,7 @@ class RockSystem extends PESystem {
       return 'smashing is off (setting Rocks: smashing)';
     if (typeof RockGen === 'undefined' || !this.list.length)
       return 'no rocks yet';
-    const G = this.G, e = G.eye || [0, 0, 0];
+    const e = this.R.frame.eye || [0, 0, 0];
     let r = null, bd = 1e18;
     for (const q of this.list) {
       if (q.smashed)
@@ -18033,7 +18944,7 @@ class RockSystem extends PESystem {
   }
   /* the pieces fall: RockGen's bodies rest on the plane y = 0, so each is stepped in the frame of the ground under it */
   stepPieces(dt, P) {
-    const G = this.G, d = Math.min(dt, .1), n = Math.max(1, Math.ceil(d * 60)), h = d / n, g = P.gravity ?? 9.81;
+    const d = Math.min(dt, .1), n = Math.max(1, Math.ceil(d * 60)), h = d / n, g = P.gravity ?? 9.81;
     let awake = 0; /* steps of at most 1/60 s; a slow frame catches up to 0.1 s */
     for (let k = 0; k < n; k++) {
       for (const p of this.pieces) {
@@ -18054,7 +18965,7 @@ class RockSystem extends PESystem {
       }
     this.awake = awake;
     if (awake)
-      G.shDirty = true;
+      this.R.water.shDirty = true;
   }
   clearPieces() {
     for (const p of this.pieces)
@@ -18076,7 +18987,7 @@ class RockSystem extends PESystem {
       this.smashed.clear();
       this.clearPieces();
     }
-    const sig = base + '|' + this.smashed.size + '|' + ['Static', 'Collide', 'Shadow'].map(f => P['objRocks' + f]).join() + (typeof EmMat !== 'undefined' ? '|' + EmMat.rockSig(P) : '');
+    const sig = base + '|' + this.smashed.size + '|' + ['Static', 'Collide', 'Shadow'].map(f => P['objRocks' + f]).join() + (this.R.emissiveMat ? '|' + this.R.emissiveMat.rockSig(P) : '');
     if (sig !== this.sig) {
       this.sig = sig;
       this.build(P);
@@ -18089,7 +19000,7 @@ class RockSystem extends PESystem {
     const S = this.st;
     if (!S)
       return;
-    const pr = depth ? (this.G.p.rockD || (this.G.p.rockD = geProgram(GE_HEAD + `out vec4 o; void main(){ o=vec4(0.); }`, GE_ROCK_VS))) : (this.G.p.rock || (this.G.p.rock = geProgram(GE_HEAD + GE_LM_ON + `in vec3 vP,vN; in vec4 vC; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_CEL} ${GE_GC_GLSL} ${GE_EMIT_GLSL} ${GE_EM_GLSL} ${typeof GE_HOLE_ROCKD !== 'undefined' ? GE_HOLE_ROCKD : ''}
+    const pr = depth ? (this.R.core.programs.rockD || (this.R.core.programs.rockD = geProgram(GE_HEAD + `out vec4 o; void main(){ o=vec4(0.); }`, GE_ROCK_VS))) : (this.R.core.programs.rock || (this.R.core.programs.rock = geProgram(GE_HEAD + GE_LM_ON + `in vec3 vP,vN; in vec4 vC; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_CEL} ${GE_GC_GLSL} ${GE_EMIT_GLSL} ${GE_EM_GLSL} ${typeof GE_HOLE_ROCKD !== 'undefined' ? GE_HOLE_ROCKD : ''}
         float h13(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
         float vn3(vec3 p){ vec3 i=floor(p), f=fract(p), u=f*f*(3.-2.*f); return mix(mix(mix(h13(i),h13(i+vec3(1,0,0)),u.x),mix(h13(i+vec3(0,1,0)),h13(i+vec3(1,1,0)),u.x),u.y),mix(mix(h13(i+vec3(0,0,1)),h13(i+vec3(1,0,1)),u.x),mix(h13(i+vec3(0,1,1)),h13(i+vec3(1,1,1)),u.x),u.y),u.z); }
         float fbm3(vec3 p){ float s=0., a=.5; for(int i=0;i<4;i++){ s+=a*vn3(p); p=p*2.03+17.1; a*=.5; } return s; }
@@ -18105,7 +19016,7 @@ ${GE_GS_ROCK_B}
           if(uAnime>0.){ vec3 W=geCelWhite(uSunC,uAmbS,uSunL); c=mix(c,geCelBands(c,max(W.r,max(W.g,W.b)),5.),uAnime); }
           vec3 emc=geEmRock(vP,n,fract(vC.a)); c+=emc; geEm(geFog(emc*uExp,V,dist)-geFog(vec3(0.),V,dist),1.);   /* v181: glowing rocks (materials/pe_emissive_mat.js) */
           o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`, GE_ROCK_VS)));
-    geUse(pr, depth ? { ...U } : { ...U, ...(typeof GroundContact !== 'undefined' ? GroundContact.u(U, 'rocks', P) : {}), ...(typeof EmMat !== 'undefined' ? EmMat.u('rocks') : {}) });
+    geUse(pr, depth ? { ...U } : { ...U, ...(this.R.groundContact ? this.R.groundContact.u(U, 'rocks', P) : {}), ...(this.R.emissiveMat ? this.R.emissiveMat.u('rocks') : {}) });
     const uM = pr.u.uM, uT = pr.u.uTint, one = (M, t) => {
       gl.uniformMatrix4fv(uM, false, M);
       if (uT != null)
@@ -18125,14 +19036,14 @@ ${GE_GS_ROCK_B}
       calls++;
     } /* every static rock: one draw per shadow flag; the shadow pass skips the non-casters */
     if (this.vm)
-      for (const r of (typeof DrawSort !== 'undefined' ? DrawSort.rocks(this, S.dyn) : S.dyn)) {
+      for (const r of (this.R.drawSort ? this.R.drawSort.rocks(this, S.dyn) : S.dyn)) {
         if (depth && !r.castShadow)
           continue;
         one(r.M, r.col);
         go(this.vm[r.kind][r.v]);
         calls++;
       } /* dynamic rocks: one by one */
-    for (const p of (typeof DrawSort !== 'undefined' ? DrawSort.pieces(this, this.pieces) : this.pieces)) {
+    for (const p of (this.R.drawSort ? this.R.drawSort.pieces(this, this.pieces) : this.pieces)) {
       if (depth && !p.castShadow)
         continue;
       one(p.M, null);
@@ -18178,6 +19089,12 @@ GameEngine.schema.Rocks = { rocks: { v: true, label: 'Rocks (rock-smasher)' }, r
   _note: 'Rocks from rock-smasher (dstewart3919/rock-smasher), placed as part of terrain generation. Static rocks are merged into one mesh and drawn in one call; what sits below the ground is cut out. smash breaks the nearest rock into pieces that fall and rest.' };
 
 /* =====================================================================
+   Predator Engine · vegetation · constants, shader text and helpers of falling_leaves.js that other systems use (vegetation/falling_leaves_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before falling_leaves.js.
+   ===================================================================== */
+const GE_FLEAF_F = 20; /* floats per leaf: p3 v3 q4 axis3 w phase state t size(x setting) rest freq */
+
+/* =====================================================================
    Predator Engine · vegetation · falling leaves (vegetation/falling_leaves.js): class FallingLeafSystem (LeafFall). v182.
    After three.quarks' alpha-test leaves demo (FX Lab effect qk_leaves, new_effects17.js): its leaf mesh (leave.glb, QK_LEAF) and leaf texture (QK_TEX.leaf),
    opaque, alpha-tested, tumbling in 3D. Here the leaves come off the real trees round the camera instead of a box in the sky.
@@ -18200,7 +19117,6 @@ GameEngine.schema.Rocks = { rocks: { v: true, label: 'Rocks (rock-smasher)' }, r
    ===================================================================== */
 const GE_FLEAF_AMT = { 'Off': [0, 0], 'Gentle': [.025, 300], 'Moderate': [.08, 900], 'Heavy': [.25, 2000], 'Storm of leaves': [.7, 4000] }; /* leaves a second per tree, most at once */
 const GE_FLEAF_AUT = [[.8, .22, .02], [.85, .55, .04], [.62, .05, .02], [.32, .15, .05], [.7, .38, .06]]; /* autumn colours (linear): orange, gold, red, brown, ochre */
-const GE_FLEAF_F = 20; /* floats per leaf: p3 v3 q4 axis3 w phase state t size(x setting) rest freq */
 const GE_FLEAF_VS = `#version 300 es
   precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec2 aUV;
   layout(location=3) in vec4 aI0; layout(location=4) in vec4 aI1; layout(location=5) in vec4 aI2; uniform mat4 uVP; ${GE_BEND} out vec3 vP,vN,vC; out vec2 vUv;
@@ -18208,7 +19124,8 @@ const GE_FLEAF_VS = `#version 300 es
   void main(){ vec3 p=aI0.xyz+qr(aI1,aP*aI0.w); vP=p; vN=qr(aI1,aN); vC=aI2.rgb; vUv=aUV; gl_Position=uVP*vec4(geBend(p),1.); }`;
 class FallingLeafSystem extends PESystem {
   static key = 'leaves';
-  static needs = ['terrain', 'water'];
+  static needs = ['terrain', 'water', 'vegetation', 'frame'];
+  static uses = ['worldRules', 'wind', 'assets', 'commands']; /* asked for when they are there */
   constructor() {
     super('vegetation.leaves', { label: 'Falling leaves off the trees near the camera, carried by the wind', file: 'vegetation/falling_leaves.js', groups: ['Falling leaves'] });
     this.cap = 0;
@@ -18267,7 +19184,7 @@ class FallingLeafSystem extends PESystem {
   }
   gather(P, eye, cam) {
     cam = cam || eye;
-    const G = this.G, V = G.veg;
+    const V = this.R.vegetation.veg;
     this.trees = [];
     this.tw = 0;
     if (!V || !V.ch || !V.sets || !V.sets.length)
@@ -18319,7 +19236,7 @@ class FallingLeafSystem extends PESystem {
     }
   }
   season() {
-    const ph = typeof WorldRules !== 'undefined' && WorldRules.ph != null ? WorldRules.ph : -1;
+    const ph = this.R.worldRules && this.R.worldRules.ph != null ? this.R.worldRules.ph : -1;
     if (ph < 0)
       return { f: 1, au: 0 };
     const W = (c, w) => Math.max(0, 1 - Math.abs(((ph - c + 1.5) % 1) - .5) / w), au = W(.5, .18), wi = W(.75, .14), sp = W(0, .15), su = W(.25, .15), tw = au + wi + sp + su || 1, P = this.P || {};
@@ -18368,11 +19285,11 @@ class FallingLeafSystem extends PESystem {
     return i;
   }
   ground(x, z) {
-    const G = this.G, g = this.R.terrain.heightAt(x, z), sea = this.R.water.seaBase && G.sea > -1e3 ? G.sea : -1e9;
+    const g = this.R.terrain.heightAt(x, z), sea = this.R.water.seaBase && this.R.water.sea > -1e3 ? this.R.water.sea : -1e9;
     return g >= sea ? { y: g, water: false } : { y: sea, water: true };
   }
   land(i, lift) {
-    const o = i * GE_FLEAF_F, D = this.D, r = () => this.rnd(), G = this.G, x = D[o], z = D[o + 2], gr = this.ground(x, z), e = Math.max(.05, D[o + 17] * ((this.P && this.P.leafSize) ?? .28) * .5);
+    const o = i * GE_FLEAF_F, D = this.D, r = () => this.rnd(), x = D[o], z = D[o + 2], gr = this.ground(x, z), e = Math.max(.05, D[o + 17] * ((this.P && this.P.leafSize) ?? .28) * .5);
     const sl = gr.water ? 0 : Math.max(Math.abs(this.R.terrain.heightAt(x + e, z) - this.R.terrain.heightAt(x - e, z)), Math.abs(this.R.terrain.heightAt(x, z + e) - this.R.terrain.heightAt(x, z - e))) * .5;
     D[o + 1] = gr.y + (gr.water ? .01 : .025 + sl);
     D[o + 3] = D[o + 4] = D[o + 5] = 0;
@@ -18390,7 +19307,7 @@ class FallingLeafSystem extends PESystem {
     if (!this.isOn(P))
       return 'falling leaves are off (setting Falling leaves: amount)';
     if (!this.trees.length)
-      this.gather(P, this.G.eye || [0, 0, 0]);
+      this.gather(P, this.R.frame.eye || [0, 0, 0]);
     if (!this.trees.length)
       return 'no leafy trees in range';
     for (let k = 0; k < n; k++) {
@@ -18409,7 +19326,7 @@ class FallingLeafSystem extends PESystem {
   }
   step(dt, P) {
     this.P = P;
-    const G = this.G, A = GE_FLEAF_AMT[P.leaves] || [0, 0];
+    const A = GE_FLEAF_AMT[P.leaves] || [0, 0];
     if (!A[0] || !this.R.terrain.heights) {
       this.n = 0;
       this.warm = false;
@@ -18419,7 +19336,7 @@ class FallingLeafSystem extends PESystem {
     if (dt <= 0)
       return;
     const t0 = performance.now();
-    const V = G.veg;
+    const V = this.R.vegetation.veg;
     if (this.R.terrain.heights !== this.hw || (V && V.ch) !== this.ch) {
       this.hw = this.R.terrain.heights;
       this.ch = V && V.ch;
@@ -18428,8 +19345,8 @@ class FallingLeafSystem extends PESystem {
       this.tT = -1e9;
       this.warm = false;
     } /* a new world or new plants: start again */
-    const eye = G.eye || [P.tx || 0, 10, P.tz || 0], mv = Math.hypot(eye[0] - this.tEye[0], eye[1] - this.tEye[1], eye[2] - this.tEye[2]);
-    const W = typeof Wind !== 'undefined' ? Wind.now : { x: 1, z: 0, speed: 0, gust: 1 }, K = P.leafWindK ?? .25, ws = W.speed * K, se = this.season(), fl = P.leafFlutter ?? 1;
+    const eye = this.R.frame.eye || [P.tx || 0, 10, P.tz || 0], mv = Math.hypot(eye[0] - this.tEye[0], eye[1] - this.tEye[1], eye[2] - this.tEye[2]);
+    const W = this.R.wind ? this.R.wind.now : { x: 1, z: 0, speed: 0, gust: 1 }, K = P.leafWindK ?? .25, ws = W.speed * K, se = this.season(), fl = P.leafFlutter ?? 1;
     if (this.R.core.time - this.tT > 2 || (this.R.core.time - this.tT > .5 && mv > 3)) {
       this.tT = this.R.core.time;
       this.tEye = eye.slice();
@@ -18571,8 +19488,8 @@ class FallingLeafSystem extends PESystem {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         this.texOk = true;
       };
-      if (typeof Assets !== 'undefined' && Assets.image)
-        Assets.image(QK_TEX.leaf).then(ld, () => { });
+      if (this.R.assets && this.R.assets.image)
+        this.R.assets.image(QK_TEX.leaf).then(ld, () => { });
       else {
         const im = new Image();
         im.onload = () => ld(im);
@@ -18612,10 +19529,9 @@ class FallingLeafSystem extends PESystem {
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, I, 0, this.n * 12);
   }
   program(depth) {
-    const G = this.G;
     if (depth)
-      return G.p.leafD || (G.p.leafD = geProgram(GE_HEAD + `in vec3 vP,vN,vC; in vec2 vUv; uniform sampler2D uLeafTex; uniform float uLeafT; out vec4 o; void main(){ float a=uLeafT>.5?texture(uLeafTex,vUv).a:1.-smoothstep(.85,1.,length((vUv-.5)*vec2(2.,2.))); if(a<.5) discard; o=vec4(0.); }`, GE_FLEAF_VS));
-    return G.p.leaf || (G.p.leaf = geProgram(GE_HEAD + GE_LM_ON + `in vec3 vP,vN,vC; in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uLeafTex; uniform float uLeafT; uniform vec4 uLeafSeas; ${GE_COMMON} ${GE_CEL}
+      return this.R.core.programs.leafD || (this.R.core.programs.leafD = geProgram(GE_HEAD + `in vec3 vP,vN,vC; in vec2 vUv; uniform sampler2D uLeafTex; uniform float uLeafT; out vec4 o; void main(){ float a=uLeafT>.5?texture(uLeafTex,vUv).a:1.-smoothstep(.85,1.,length((vUv-.5)*vec2(2.,2.))); if(a<.5) discard; o=vec4(0.); }`, GE_FLEAF_VS));
+    return this.R.core.programs.leaf || (this.R.core.programs.leaf = geProgram(GE_HEAD + GE_LM_ON + `in vec3 vP,vN,vC; in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uLeafTex; uniform float uLeafT; uniform vec4 uLeafSeas; ${GE_COMMON} ${GE_CEL}
       void main(){ geLmIn=1.; vec3 alb=vC; float dist=length(vP-uEye);
         if(uLeafT>.5){ vec4 t=texture(uLeafTex,vUv); if(t.a<mix(.5,.2,smoothstep(8.,40.,dist))) discard; vec3 l=pow(t.rgb,vec3(2.2)); alb*=clamp(dot(l,vec3(.3,.59,.11))/.17,.45,1.7); }   /* the texture's veins and shading over the tree's colour */
         else { vec2 q=(vUv-.5)*vec2(2.,2.); if(abs(q.y)>(1.-q.x*q.x)*.9||abs(q.x)>.98) discard; }   /* no texture: a leaf outline */
@@ -18633,7 +19549,7 @@ class FallingLeafSystem extends PESystem {
     const t0 = performance.now();
     this.mesh();
     this.upload(P);
-    const pr = this.program(depth), seas = typeof WorldRules !== 'undefined' && WorldRules.tint ? WorldRules.tint : [1, 1, 1, 0];
+    const pr = this.program(depth), seas = this.R.worldRules && this.R.worldRules.tint ? this.R.worldRules.tint : [1, 1, 1, 0];
     geUse(pr, { ...U, uLeafTex: { tex: this.tex }, uLeafT: this.texOk ? 1 : 0, uLeafSeas: seas });
     const cull = gl.isEnabled(gl.CULL_FACE), dm = gl.getParameter(gl.DEPTH_WRITEMASK);
     if (cull)
@@ -18667,7 +19583,7 @@ class FallingLeafSystem extends PESystem {
   }
   report() {
     const P = this.P || {}, c = this.count();
-    return { amount: P.leaves, leaves: this.n, ...c, trees: this.trees.length, perSecond: +this.rate.toFixed(2), season: +this.season().f.toFixed(2), wind: typeof Wind !== 'undefined' ? +(Wind.now.speed * (P.leafWindK ?? .25)).toFixed(2) : 0,
+    return { amount: P.leaves, leaves: this.n, ...c, trees: this.trees.length, perSecond: +this.rate.toFixed(2), season: +this.season().f.toFixed(2), wind: this.R.wind ? +(this.R.wind.now.speed * (P.leafWindK ?? .25)).toFixed(2) : 0,
       emitted: this.emitted, landed: this.landed, liftedByGusts: this.lifted, texture: this.texOk ? 'three.quarks leaf' : 'outline', draws: this.calls, triangles: this.n * (this.nIdx || 0) / 3, cpuMs: +this.ms.toFixed(3), drawMs: +this.drawMs.toFixed(3), shadows: !!P.leafShadow };
   }
   line() {
@@ -18753,7 +19669,8 @@ const GEPM_FS = () => GE_HEAD + `in vec3 vP; in vec3 vN; in vec3 vL; in vec3 vLN
     o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`;
 class PropsMapSystem extends PESystem {
   static key = 'propsMap';
-  static needs = ['terrain', 'water'];
+  static needs = ['terrain', 'water', 'destruct', 'spatial'];
+  static uses = ['streetLamps', 'log', 'commands']; /* asked for when they are there */
   constructor() {
     super('props.map', { label: 'Props map: benches, lamps, guard rails, buildings painted on the land', file: 'props/props_map.js', groups: ['Props map'], isOn: P => P.pmOn !== false });
     this.M = null;
@@ -18783,28 +19700,28 @@ class PropsMapSystem extends PESystem {
     ObjFlags.kind('benches', { label: 'Benches', defaults: { static: true, collide: true, castShadow: true }, list: () => this.recs.filter(r => r.kind === 'bench') });
     ObjFlags.kind('rails', { label: 'Guard rails', defaults: { static: true, collide: true, castShadow: true }, list: () => this.recs.filter(r => r.kind === 'rail') });
     ObjFlags.kind('buildings', { label: 'Buildings', defaults: { static: true, collide: true, castShadow: true }, list: () => this.recs.filter(r => r.kind === 'building') });
-    ObjFlags.kind('lamps', { label: 'Lamp posts', defaults: { static: true, collide: false, castShadow: false }, fixed: ['static', 'castShadow'], list: () => typeof Lamps !== 'undefined' ? Lamps.list : [] });
+    ObjFlags.kind('lamps', { label: 'Lamp posts', defaults: { static: true, collide: false, castShadow: false }, fixed: ['static', 'castShadow'], list: () => this.R.streetLamps ? this.R.streetLamps.list : [] });
     if (typeof GE_COLLIDERS !== 'undefined')
       GE_COLLIDERS.push(() => S); /* the player and shots are pushed out of the collidable props */
     Predator.step('props.map', 'props map: place benches, lamps, guard rails and buildings from the painted map', (dt, t, P) => S.update(P), 108);
     /* drawn with the sea props: in the world pass and in each sun shadow cascade (the engine calls propsDraw in both) */
-    const G = this.G, prev = G.propsDraw;
-    G.propsDraw = function (P, U, depth) {
+    const prev = this.R.core.hook('propsDraw');
+    this.R.core.hook('propsDraw', function (P, U, depth) {
       if (prev)
         prev.call(this, P, U, depth);
       S.draw(P, U, depth);
-    };
+    });
     R.commands.on('propsmap', a => a === 'reroll' ? S.reroll() : a === 'clear' ? (S.clear(), 'props map cleared') : S.report(), 'propsmap [reroll|clear]: the painted props (benches, lamps, rails, buildings): how many, or draw them again (Random), or clear the map');
     GE.propsMap = () => S.report();
   }
   /* the map: one byte per cell for each kind, kept with the world (a new world, a new plant map, starts it empty) */
   ensureMap() {
-    const G = this.G, N = GE_N;
-    if (!G.PL)
+    const N = GE_N;
+    if (!this.R.terrain.PL)
       return null;
-    if (!this.M || this.M.length !== N * N * 4 || this.plRef !== G.PL) {
+    if (!this.M || this.M.length !== N * N * 4 || this.plRef !== this.R.terrain.PL) {
       this.M = new Uint8Array(N * N * 4);
-      this.plRef = G.PL;
+      this.plRef = this.R.terrain.PL;
       this.levelled.clear();
       this.dirtyT = 0;
     }
@@ -18822,7 +19739,7 @@ class PropsMapSystem extends PESystem {
     const M = this.ensureMap();
     if (!M)
       return 'no world yet';
-    const G = this.G, N = GE_N, cell = this.R.terrain.size / N, R = Math.max(.6, r / cell), ci = (x / this.R.terrain.size + .5) * N - .5, cj = (z / this.R.terrain.size + .5) * N - .5, ch = GEPM_KINDS.indexOf(kind);
+    const N = GE_N, cell = this.R.terrain.size / N, R = Math.max(.6, r / cell), ci = (x / this.R.terrain.size + .5) * N - .5, cj = (z / this.R.terrain.size + .5) * N - .5, ch = GEPM_KINDS.indexOf(kind);
     let n = 0;
     for (let j = Math.max(0, Math.floor(cj - R)); j <= Math.min(N - 1, Math.ceil(cj + R)); j++)
       for (let i = Math.max(0, Math.floor(ci - R)); i <= Math.min(N - 1, Math.ceil(ci + R)); i++) {
@@ -18866,20 +19783,19 @@ class PropsMapSystem extends PESystem {
   }
   /* what the placement depends on: the land (a sample of heights), roads, pads, the map and the settings */
   signature(P) {
-    const G = this.G, H = this.R.terrain.heights;
+    const H = this.R.terrain.heights;
     if (!H)
       return '';
     let s = 0;
     for (let i = 0; i < 64; i++)
       s += H[(i * 1021) % H.length] * (i + 1);
-    const rd = (G.roads || []).map(r => r.n + ':' + r.type + ':' + (r.pts[0] | 0)).join(','), pads = (G.pads || []).map(p => (p.x | 0) + ',' + (p.z | 0) + ',' + (p.r | 0)).join(';');
+    const rd = (this.R.terrain.roads || []).map(r => r.n + ':' + r.type + ':' + (r.pts[0] | 0)).join(','), pads = (this.R.terrain.pads || []).map(p => (p.x | 0) + ',' + (p.z | 0) + ',' + (p.r | 0)).join(';');
     return [this.R.terrain.size, H.length, s.toFixed(2), rd, pads, P.pmPlacement, P.pmSeed, P.pmBenchSpace, P.pmLampSpace, P.pmBuildSpace, P.pmMaxSlope, P.pmFaceReach, P.pmRails, P.pmRailDrop, P.pmPadBuildings, P.pmBuildLevel].join('|');
   }
   update(P) {
     this.P = P;
     ObjFlags.P = ObjFlags.P || P;
-    const G = this.G;
-    if (P.pmOn === false || !this.R.terrain.heights || !G.PL) {
+    if (P.pmOn === false || !this.R.terrain.heights || !this.R.terrain.PL) {
       if (this.recs.length) {
         this.recs = [];
         this.lamps = [];
@@ -18909,8 +19825,8 @@ class PropsMapSystem extends PESystem {
   }
   /* the roads as points every ~2 m (x, z, surface y, direction, half width, type), in 16 m buckets for nearest-road questions */
   roadIndex() {
-    const G = this.G, B = new Map(), pts = [], key = (x, z) => (Math.floor(x / 16) + 512) * 4096 + Math.floor(z / 16) + 512;
-    for (const r of G.roads || []) {
+    const B = new Map(), pts = [], key = (x, z) => (Math.floor(x / 16) + 512) * 4096 + Math.floor(z / 16) + 512;
+    for (const r of this.R.terrain.roads || []) {
       const p = r.pts;
       for (let k = 0; k < r.n; k++) {
         const a = Math.max(0, k - 1), b = Math.min(r.n - 1, k + 1), dx = p[b * 3] - p[a * 3], dz = p[b * 3 + 1] - p[a * 3 + 1], L = Math.hypot(dx, dz) || 1;
@@ -18944,12 +19860,12 @@ class PropsMapSystem extends PESystem {
     return { pts, near };
   }
   place(P) {
-    const G = this.G, S = this.R.terrain.size, Hh = S * .5, N = GE_N, t0 = performance.now(), seed = (P.pmSeed ?? 1) * 131 + (P.pmPlacement === 'Random' ? this.reseed * 7919 : 0), rnd = (i, j, k) => gpHash3(i + seed, j - seed, k * 31 + 7);
+    const S = this.R.terrain.size, Hh = S * .5, N = GE_N, t0 = performance.now(), seed = (P.pmSeed ?? 1) * 131 + (P.pmPlacement === 'Random' ? this.reseed * 7919 : 0), rnd = (i, j, k) => gpHash3(i + seed, j - seed, k * 31 + 7);
     const e = S / N, grad = (x, z) => {
       const a = (this.R.terrain.heightAt(x + e, z) - this.R.terrain.heightAt(x - e, z)) / (2 * e), b = (this.R.terrain.heightAt(x, z + e) - this.R.terrain.heightAt(x, z - e)) / (2 * e);
       return [a, b];
     }, slope = (x, z) => Math.hypot(...grad(x, z));
-    const wet = (x, z, h) => (this.R.water.seaBase && h < .5) || (G.WD && G.cellAt && G.WD[G.cellAt(x, z) * 4] > .05), pads = G.pads || [], onPad = (x, z, m) => pads.some(p => Math.hypot(p.x - x, p.z - z) < (p.r || 8) + m);
+    const wet = (x, z, h) => (this.R.water.seaBase && h < .5) || (this.R.water.WD && this.R.terrain.cellAt && this.R.water.WD[this.R.terrain.cellAt(x, z) * 4] > .05), pads = this.R.terrain.pads || [], onPad = (x, z, m) => pads.some(p => Math.hypot(p.x - x, p.z - z) < (p.r || 8) + m);
     const RI = this.roadIndex(), maxS = P.pmMaxSlope ?? .35, reach = P.pmFaceReach ?? 40, recs = [], lamps = [], taken = [], free = (x, z, r, kind) => taken.every(t => Math.hypot(t[0] - x, t[1] - z) >= (t[3] === kind ? Math.max(r, t[2]) : t[3] === 'building' ? t[2] : kind === 'building' ? r : 1.5)); /* the spacing holds within a kind; other props keep 1.5 m (buildings their size) */
     const face = (x, z, i, j) => {
       const n = RI.near(x, z, reach);
@@ -19012,17 +19928,17 @@ class PropsMapSystem extends PESystem {
         return;
       if (!free(x, z, r + 1, 'building'))
         return;
-      if (P.pmBuildLevel !== false && typeof G.pad === 'function') {
+      if (P.pmBuildLevel !== false && typeof this.R.terrain.pad === 'function') {
         const k = Math.round(x) + ',' + Math.round(z);
         if (this.levelled.has(k))
           return;
         this.levelled.add(k);
-        const pd = G.pad(P, x, z, r);
+        const pd = this.R.terrain.pad(P, x, z, r);
         if (pd) {
           pd.byProps = true;
           level++;
-          if (typeof G.terrainChanged === 'function')
-            G.terrainChanged(x - r * 2, z - r * 2, x + r * 2, z + r * 2);
+          if (typeof this.R.destruct.terrainChanged === 'function')
+            this.R.destruct.terrainChanged(x - r * 2, z - r * 2, x + r * 2, z + r * 2);
         }
         return;
       } /* levelled now: built on the pad next round */
@@ -19079,7 +19995,7 @@ class PropsMapSystem extends PESystem {
       recs.push(ObjFlags.apply('rails', { kind: 'rail', x: mx, z: mz, a: [ax, ay, az], b: [bx, by, bz], yaw: Math.atan2(bx - ax, bz - az) - Math.PI / 2, hx: L, hz: .12, y0: Math.min(ay, by) - .3, y1: Math.max(ay, by) + .9 }, P));
     };
     if (rm !== 'Off')
-      for (const r of G.roads || []) {
+      for (const r of this.R.terrain.roads || []) {
         const p = r.pts, off = r.w / 2 + .45;
         for (const sd of [-1, 1]) {
           let prev = null;
@@ -19145,8 +20061,8 @@ class PropsMapSystem extends PESystem {
     const s = this.lamps.map(l => (l.p[0] | 0) + ',' + (l.p[2] | 0)).join(';');
     if (s !== this.lampSig) {
       this.lampSig = s;
-      if (typeof Lamps !== 'undefined')
-        Lamps.sig = '';
+      if (this.R.streetLamps)
+        this.R.streetLamps.sig = '';
     }
   } /* the street lamps place again */
   /* the instances: one buffer per kind, shadow casters first */
@@ -19193,7 +20109,7 @@ class PropsMapSystem extends PESystem {
   }
   /* the collidable props (and lamp posts) in the spatial index, layer 'streetprop': a turned box each (the index holds its bounds) */
   fileIndex() {
-    const L = this.recs.filter(r => r.collide), lp = (typeof Lamps !== 'undefined' ? Lamps.list : []).filter(l => l.collide);
+    const L = this.recs.filter(r => r.collide), lp = (this.R.streetLamps ? this.R.streetLamps.list : []).filter(l => l.collide);
     for (const l of lp) {
       l.hx = l.hz = .12;
       l.y0 = l.p[1];
@@ -19205,7 +20121,7 @@ class PropsMapSystem extends PESystem {
       const c = Math.abs(Math.cos(r.yaw || 0)), s = Math.abs(Math.sin(r.yaw || 0)), ex = r.hx * c + r.hz * s, ez = r.hx * s + r.hz * c;
       B.set([r.x - ex, r.y0, r.z - ez, r.x + ex, r.y1, r.z + ez], i * 6);
     });
-    Spatial.set('streetprop', B, C.length, C);
+    this.R.spatial.set('streetprop', B, C.length, C);
     this.colN = C.length;
     if (this.ids.length < C.length + 2)
       this.ids = new Int32Array(C.length + 2);
@@ -19214,7 +20130,7 @@ class PropsMapSystem extends PESystem {
   collideSphere(x, y, z, rad, N) {
     if (!this.colN)
       return 0;
-    const Ly = Spatial.layer('streetprop'), k = Spatial.box('streetprop', [x - rad, y - rad, z - rad], [x + rad, y + rad, z + rad], this.ids);
+    const Ly = this.R.spatial.layer('streetprop'), k = this.R.spatial.box('streetprop', [x - rad, y - rad, z - rad], [x + rad, y + rad, z + rad], this.ids);
     let best = 0;
     for (let q = 0; q < k; q++) {
       const r = Ly.items[this.ids[q]], c = Math.cos(r.yaw || 0), s = Math.sin(r.yaw || 0), dx = x - r.x, dz = z - r.z, lx = c * dx - s * dz, lz = s * dx + c * dz, ym = (r.y0 + r.y1) / 2, hy = (r.y1 - r.y0) / 2, ly = y - ym;
@@ -19268,8 +20184,8 @@ class PropsMapSystem extends PESystem {
       }
       catch (e) {
         this.failed = String(e && e.message || e).slice(0, 500);
-        if (typeof PELog !== 'undefined')
-          PELog.add('props map shader', this.failed);
+        if (this.R.log)
+          this.R.log.add('props map shader', this.failed);
       }
     }
     if (!this.prog)
@@ -19302,7 +20218,7 @@ class PropsMapSystem extends PESystem {
         for (let k = 0; k < 4; k++)
           if (M[i + k] > 15)
             painted[k]++;
-    return { ...this.stat, roadLamps: typeof Lamps !== 'undefined' ? Lamps.list.filter(l => !l.map).length : 0, paintedCells: { bench: painted[0], lamp: painted[1], rail: painted[2], building: painted[3] }, calls: this.calls || 0, placement: this.P && this.P.pmPlacement };
+    return { ...this.stat, roadLamps: this.R.streetLamps ? this.R.streetLamps.list.filter(l => !l.map).length : 0, paintedCells: { bench: painted[0], lamp: painted[1], rail: painted[2], building: painted[3] }, calls: this.calls || 0, placement: this.P && this.P.pmPlacement };
   }
   line() {
     const s = this.stat;
@@ -19322,6 +20238,24 @@ Object.assign(GameEngine.schema.Objects, { objBenchesStatic: { v: 'As placed', o
   objLampsCollide: { v: 'As placed', options: ['As placed', 'On', 'Off'], label: 'Lamp posts: collidable (road lamps: no, painted lamps: yes, as placed)' } });
 
 /* =====================================================================
+   Predator Engine · rocks · constants, shader text and helpers of ground_contact.js that other systems use (rocks/ground_contact_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before ground_contact.js.
+   ===================================================================== */
+const GE_GC_GLSL = `
+  uniform sampler2D uGcT,uGcM; uniform vec4 uGcK;   /* x fade height or width, y dither band (m, 0 off), z ground bake ready, w amount */
+  float geGcHT(vec2 xz){ float n=float(textureSize(uGcT,0).x); vec2 g=(xz/uS+.5)*n-.5; ivec2 c=ivec2(clamp(floor(g),0.,n-2.)); vec2 f=clamp(g-vec2(c),0.,1.);
+    float a=texelFetch(uGcT,c,0).r, b=texelFetch(uGcT,c+ivec2(1,0),0).r, d=texelFetch(uGcT,c+ivec2(1,1),0).r, e=texelFetch(uGcT,c+ivec2(0,1),0).r; return f.x>=f.y?a+(b-a)*f.x+(d-b)*f.y:a+(d-e)*f.x+(e-a)*f.y; }
+  vec3 geGcCol(vec3 p){ vec3 g=texture(uGcM,p.xz/uS+.5).rgb; return g*g; }
+  /* mix toward the ground's colour by k (0..1), a little darker at full contact */
+  vec3 geGroundK(vec3 alb,vec3 p,float k){ if(uGcK.z<.5||k<=0.) return alb; k=clamp(k,0.,1.); return mix(alb,geGcCol(p),k)*(1.-.25*k*k); }
+  /* by height above the ground */
+  vec3 geGround(vec3 alb,vec3 p){ if(uGcK.w<=0.||uGcK.z<.5) return alb; float h=p.y-geGcHT(p.xz); return geGroundK(alb,p,(1.-smoothstep(0.,uGcK.x,h))*uGcK.w); }
+  /* the soft edge: fragments thinned out near the ground by a screen-space pattern (interleaved gradient noise) */
+  void geGcDither(vec3 p){ if(uGcK.y<=0.) return; float h=p.y-geGcHT(p.xz); if(h>=uGcK.y) return;
+    float r=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))); if(r>max(h,0.)/uGcK.y*1.15) discard; }
+`;
+
+/* =====================================================================
    Predator Engine · rocks · soft ground contact (rocks/ground_contact.js): class GroundContactSystem (GroundContact). v181.
    Where a thing meets the ground, its colour fades into the ground's own colour, so a rock, a box or a road edge looks bedded in instead of stuck on.
    The plants have done this since v59 (vegetation/shaders.js, "Plants fade into the ground over"); this does the same for:
@@ -19337,22 +20271,10 @@ Object.assign(GameEngine.schema.Objects, { objBenchesStatic: { v: 'As placed', o
    shader, two texture reads more per pixel where it is on.
    Shaders include GE_GC_GLSL (after GE_COMMON) and call geGround(alb,p), geGroundK(alb,p,k) or geGcDither(p); the draw adds GroundContact.u(U,kind).
    ===================================================================== */
-const GE_GC_GLSL = `
-  uniform sampler2D uGcT,uGcM; uniform vec4 uGcK;   /* x fade height or width, y dither band (m, 0 off), z ground bake ready, w amount */
-  float geGcHT(vec2 xz){ float n=float(textureSize(uGcT,0).x); vec2 g=(xz/uS+.5)*n-.5; ivec2 c=ivec2(clamp(floor(g),0.,n-2.)); vec2 f=clamp(g-vec2(c),0.,1.);
-    float a=texelFetch(uGcT,c,0).r, b=texelFetch(uGcT,c+ivec2(1,0),0).r, d=texelFetch(uGcT,c+ivec2(1,1),0).r, e=texelFetch(uGcT,c+ivec2(0,1),0).r; return f.x>=f.y?a+(b-a)*f.x+(d-b)*f.y:a+(d-e)*f.x+(e-a)*f.y; }
-  vec3 geGcCol(vec3 p){ vec3 g=texture(uGcM,p.xz/uS+.5).rgb; return g*g; }
-  /* mix toward the ground's colour by k (0..1), a little darker at full contact */
-  vec3 geGroundK(vec3 alb,vec3 p,float k){ if(uGcK.z<.5||k<=0.) return alb; k=clamp(k,0.,1.); return mix(alb,geGcCol(p),k)*(1.-.25*k*k); }
-  /* by height above the ground */
-  vec3 geGround(vec3 alb,vec3 p){ if(uGcK.w<=0.||uGcK.z<.5) return alb; float h=p.y-geGcHT(p.xz); return geGroundK(alb,p,(1.-smoothstep(0.,uGcK.x,h))*uGcK.w); }
-  /* the soft edge: fragments thinned out near the ground by a screen-space pattern (interleaved gradient noise) */
-  void geGcDither(vec3 p){ if(uGcK.y<=0.) return; float h=p.y-geGcHT(p.xz); if(h>=uGcK.y) return;
-    float r=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))); if(r>max(h,0.)/uGcK.y*1.15) discard; }
-`;
 class GroundContactSystem extends PESystem {
   static key = 'groundContact';
   static needs = [];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('terrain.groundContact', { label: 'Soft ground contact: rocks, objects and road edges fade into the ground', file: 'rocks/ground_contact.js', groups: ['Ground contact'] });
     this.P = {};
@@ -19390,16 +20312,8 @@ GameEngine.schema['Ground contact'] = { gcRocks: [0, 0, 1, .01, 'Rocks: fade int
   _note: 'Where rocks, floating objects and road edges meet the ground their colour fades into the baked ground colour (as the plants do), with an optional dithered soft edge.' };
 
 /* =====================================================================
-   Predator Engine · rocks · smashed pieces bumping into each other and the player (rocks/piece_contacts.js): GE_PIECE_HIT. v181.
-   The pieces of a smashed rock (rocks/ge_rocks.js, smash) are RockGen rigid bodies, each stepped against the ground under it. Here they also meet:
-   each other   every piece is a sphere (between its volume-equivalent radius and its farthest point, setting "Smash: piece contact size"); two that overlap are
-          pushed apart by their masses and get an impulse with a little bounce and friction. A sleeping piece is solid ground for the others unless
-          something hits it hard, then it wakes. A piece resting on another counts as supported, so a pile comes to rest (RockGen's own sleep rules).
-          Pairs are found by sorting along x (sweep and prune), so 400 pieces cost a few thousand checks, not 80 000.
-   the player   the player's pill is three spheres (as in collision/physics.js). A piece it walks into is kicked by the player's speed and pushed aside; the
-          player is pushed back by the share of the piece's mass (Rocks.collideSphere answers with that share): pebbles are kicked away,
-          big pieces stop you. Shots bounce off pieces as off rocks.
-   Setting Rocks: "Smash: pieces collide" (on). Off gives the old behaviour: pieces meet the ground only.
+   Predator Engine · rocks · constants, shader text and helpers of piece_contacts.js that other systems use (rocks/piece_contacts_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before piece_contacts.js.
    ===================================================================== */
 const GE_PIECE_HIT = {
   stat: { pairs: 0, hits: 0, kicks: 0 },
@@ -19551,6 +20465,19 @@ const GE_PIECE_HIT = {
     return `${s.hits} piece contacts, ${s.kicks} kicks by the player`;
   }
 };
+
+/* =====================================================================
+   Predator Engine · rocks · smashed pieces bumping into each other and the player (rocks/piece_contacts.js): GE_PIECE_HIT. v181.
+   The pieces of a smashed rock (rocks/ge_rocks.js, smash) are RockGen rigid bodies, each stepped against the ground under it. Here they also meet:
+   each other   every piece is a sphere (between its volume-equivalent radius and its farthest point, setting "Smash: piece contact size"); two that overlap are
+          pushed apart by their masses and get an impulse with a little bounce and friction. A sleeping piece is solid ground for the others unless
+          something hits it hard, then it wakes. A piece resting on another counts as supported, so a pile comes to rest (RockGen's own sleep rules).
+          Pairs are found by sorting along x (sweep and prune), so 400 pieces cost a few thousand checks, not 80 000.
+   the player   the player's pill is three spheres (as in collision/physics.js). A piece it walks into is kicked by the player's speed and pushed aside; the
+          player is pushed back by the share of the piece's mass (Rocks.collideSphere answers with that share): pebbles are kicked away,
+          big pieces stop you. Shots bounce off pieces as off rocks.
+   Setting Rocks: "Smash: pieces collide" (on). Off gives the old behaviour: pieces meet the ground only.
+   ===================================================================== */
 Object.assign(GameEngine.schema.Rocks, { rockPieceHit: { v: true, label: 'Smash: pieces collide with each other and the player (off: the ground only)' },
   rockPieceSize: [.45, 0, 1, .01, 'Smash: piece contact size (0 = by volume, 1 = farthest point)'], rockPlayerMass: [80, 10, 400, 1, 'Smash: the player\u2019s mass against pieces (kg)'] });
 
@@ -19664,19 +20591,8 @@ const GE_PIECE_STEP = { stat: { steps: 0, prepared: 0 },
   } };
 
 /* =====================================================================
-   Predator Engine · worldgen · the chunk generator for world streaming (worldgen/stream_gen.js). v181.
-   One function, GE_STREAM_GEN(d), builds one chunk of a world bigger than one map: its heights, where its trees and bushes stand and where its rocks lie.
-   It is self-contained (no engine names inside), so the same source runs on a worker thread (job kind 'streamChunk', core/pe_workers.js) and on the main
-   thread (when there are no workers, and for heights asked for before a chunk has loaded): the two give the same numbers bit for bit.
-   The lattice: every chunk lies on the centre map's own grid, cell = S / N, global sample gi at x = ((gi + .5) / N - .5) * S. Chunk k along an axis runs
-   from sample b(k) = k*N - 1 (k >= 1) or k*N (k <= 0) for N cells (the centre's row of chunks, k = 0, has the centre's N - 1 cells), so neighbouring chunks
-   share their border samples and chunk 1 starts on the centre map's last sample. The heights are one continuous function of the global sample (seeded value
-   noise in world metres, shaped per world type), so two chunks always agree on their shared border. Near the centre map the function eases from the centre's
-   own border heights (passed in as its two outer rows on each side) to the open land over a band, so the centre map and its ring meet without a step.
-   Output: H, the heights with a one-sample apron on every side ((nx+3) x (nz+3), world metres, sea level 0), so normals at the border match the neighbour's;
-   T, trees and bushes (x, y, z, turn, size 0-1, set 0 conifer / 1 broadleaf / 2 bush, variant pick 0-1); K, rocks (x, y, z, turn, size 0-1, rule index,
-   variant 0/1, sink 0-1); min and max height and the ms it took.
-   GE_STREAM_GEN.F(d, gi, gj) gives one height on the lattice (the same function), for heights asked for outside the loaded chunks.
+   Predator Engine · worldgen · constants, shader text and helpers of stream_gen.js that other systems use (worldgen/stream_gen_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before stream_gen.js.
    ===================================================================== */
 const GE_STREAM_GEN = function (d) {
   const N = d.N, S = d.S, s = d.seed | 0, st = d.st, D = st.D, cell = S / N, t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -19862,14 +20778,30 @@ const GE_STREAM_GEN = function (d) {
     r = it.next();
   return r.value;
 };
-/* one height on the lattice, for a place no loaded chunk covers yet (the same function the chunks are built from) */
-GE_STREAM_GEN.F = (d, gi, gj) => GE_STREAM_GEN({ ...d, one: true, gi, gj });
 /* the world type's shape for the generator, from the settings */
 function geStreamStyle(P) {
   const wi = GE_WORLDS.indexOf(P.world), kind = ['isl', 'valley', 'arch', 'blank', 'isl', 'desert', 'swamp', 'flesh'][wi < 0 ? 0 : wi] || 'isl', water = !!P.baseWater;
   const T = { isl: [1, .7, 45], valley: [1.1, .75, 60], arch: [1, .7, 40], blank: [0, .7, 40], desert: [.06, 0, 999], swamp: [.9, .8, 999], flesh: [.25, .3, 999] }[kind];
   return { kind, water, D: P.oceanDepth ?? 32, beachH: P.beachH ?? 4.5, tree: T[0], broadK: T[1], coniferH: T[2], treeH: Math.max(40, (P.snowH ?? 95) * .95) };
 }
+
+/* =====================================================================
+   Predator Engine · worldgen · the chunk generator for world streaming (worldgen/stream_gen.js). v181.
+   One function, GE_STREAM_GEN(d), builds one chunk of a world bigger than one map: its heights, where its trees and bushes stand and where its rocks lie.
+   It is self-contained (no engine names inside), so the same source runs on a worker thread (job kind 'streamChunk', core/pe_workers.js) and on the main
+   thread (when there are no workers, and for heights asked for before a chunk has loaded): the two give the same numbers bit for bit.
+   The lattice: every chunk lies on the centre map's own grid, cell = S / N, global sample gi at x = ((gi + .5) / N - .5) * S. Chunk k along an axis runs
+   from sample b(k) = k*N - 1 (k >= 1) or k*N (k <= 0) for N cells (the centre's row of chunks, k = 0, has the centre's N - 1 cells), so neighbouring chunks
+   share their border samples and chunk 1 starts on the centre map's last sample. The heights are one continuous function of the global sample (seeded value
+   noise in world metres, shaped per world type), so two chunks always agree on their shared border. Near the centre map the function eases from the centre's
+   own border heights (passed in as its two outer rows on each side) to the open land over a band, so the centre map and its ring meet without a step.
+   Output: H, the heights with a one-sample apron on every side ((nx+3) x (nz+3), world metres, sea level 0), so normals at the border match the neighbour's;
+   T, trees and bushes (x, y, z, turn, size 0-1, set 0 conifer / 1 broadleaf / 2 bush, variant pick 0-1); K, rocks (x, y, z, turn, size 0-1, rule index,
+   variant 0/1, sink 0-1); min and max height and the ms it took.
+   GE_STREAM_GEN.F(d, gi, gj) gives one height on the lattice (the same function), for heights asked for outside the loaded chunks.
+   ===================================================================== */
+/* one height on the lattice, for a place no loaded chunk covers yet (the same function the chunks are built from) */
+GE_STREAM_GEN.F = (d, gi, gj) => GE_STREAM_GEN({ ...d, one: true, gi, gj });
 
 /* =====================================================================
    Predator Engine · terrain · world streaming (terrain/stream.js): class WorldStreamSystem (WorldStream). v181.
@@ -19895,7 +20827,8 @@ const GE_STREAM_CENTRE_ONLY = ['water simulation (lakes, rivers, falls, swash; t
   'roads and bridges', 'nav grid', 'props and the props map', 'ground plants (grass, flowers) and sea plants', 'ground state (wetness, snow)', 'holes and caves', 'destructible ground and terrain editing', 'light map, horizon map, probes', 'footprints', 'groundcover culling buckets'];
 class WorldStreamSystem extends PESystem {
   static key = 'worldStream';
-  static needs = ['terrain', 'water'];
+  static needs = ['terrain', 'water', 'player', 'frame'];
+  static uses = ['workers', 'worldCache', 'commands', 'texcomp', 'matMgr', 'rocks', 'vegetation']; /* asked for when they are there */
   constructor() {
     super('terrain.stream', { label: 'World streaming: terrain chunks load and unload round the player', file: 'terrain/stream.js, terrain/stream_render.js, worldgen/stream_gen.js', groups: ['World streaming'] });
     this.on = false;
@@ -19922,38 +20855,38 @@ class WorldStreamSystem extends PESystem {
   init(R) {
     this.R = R;
     const S = this, G = this.G = R.engine;
-    if (typeof Workers !== 'undefined')
-      Workers.define('streamChunk', GE_STREAM_GEN.toString());
+    if (this.R.workers)
+      this.R.workers.define('streamChunk', GE_STREAM_GEN.toString());
     /* heights outside the centre map come from the chunks */
-    const gen = G.generate;
-    G.generate = function (P) {
+    const gen = this.R.core.hook('generate');
+    this.R.core.hook('generate', function (P) {
       const r = gen.apply(this, arguments);
       S.wP = { world: P.world, seed: P.seed, oceanDepth: P.oceanDepth, baseWater: !!this.baseWater };
       return r;
-    }; /* the world the centre map was built from */
-    const base = GameEngine.hAt;
-    GameEngine.hAt = function (x, z) {
+    }); /* the world the centre map was built from */
+    const base = this.R.core.hook('hAt');
+    this.R.core.hook('hAt', function (x, z) {
       if (S.on) {
         const e = S.hx;
         if (x < -e || x > e || z < -e || z > e)
           return S.hAt(x, z);
       }
       return base.call(this, x, z);
-    };
+    });
     if (typeof GE_COLLIDERS !== 'undefined')
       GE_COLLIDERS.push(() => S.on ? S : null);
     Predator.step(this.name, 'chunks loaded and unloaded round the player', (dt, t, P) => S.update(dt, P), 66);
-    GameEngine.passStream = function (X) {
+    this.R.core.hook('passStream', function (X) {
       S.draw(X);
-    };
+    });
     Predator.pass({ fn: 'passStream', sys: this.name, label: 'streamed chunks (ground, rocks, trees)', reads: 'P geoOn fin U VP eye g stride', makes: '', at: 100.5 });
-    const prev = G.propsDraw;
-    G.propsDraw = function (P, U, depth) {
+    const prev = this.R.core.hook('propsDraw');
+    this.R.core.hook('propsDraw', function (P, U, depth) {
       if (prev)
         prev.call(this, P, U, depth);
       if (depth)
         S.drawDepth(P, U);
-    }; /* the sun's cascades call propsDraw for every caster set */
+    }); /* the sun's cascades call propsDraw for every caster set */
     R.commands.on('stream', () => this.report(), 'stream: world streaming: chunks loaded, in flight, load times, memory, cache');
     R.commands.on('streamseams', () => this.seams(), 'streamseams: compare the heights on every border two loaded chunks (or a chunk and the centre map) share');
     R.commands.on('streamgo', (cx, cz) => this.go(+cx || 0, +cz || 0), 'streamgo cx cz: put the player (or the camera) in the middle of chunk cx, cz');
@@ -20040,23 +20973,23 @@ class WorldStreamSystem extends PESystem {
   }
   /* ---------- each frame ---------- */
   update(dt, P) {
-    const G = this.G, t0 = performance.now();
+    const t0 = performance.now();
     this.P = P;
     const gi = GE_STREAM_GRIDS.indexOf(P.worldGrid);
     if (gi <= 0 || !this.R.terrain.heights) {
       if (this.on)
         this.clearAll();
       this.on = false;
-      G.streamLim = 0;
+      this.R.terrain.streamLim = 0;
       return;
     }
-    if (G.genJob)
+    if (this.R.terrain.genJob)
       return; /* a world is being built: keep what is loaded until it is done */
     /* the world the centre map was built from (a world, seed or depth set but not built yet does not count until it is) */
     if (!this.wP)
       this.wP = { world: P.world, seed: P.seed, oceanDepth: P.oceanDepth, baseWater: !!this.R.water.seaBase };
     const WP = this.WP = { ...P, ...this.wP };
-    const sig = [WP.seed, WP.world, this.R.terrain.size, WP.oceanDepth, WP.baseWater ? 1 : 0, P.beachH, P.snowH, P.plants === false ? 0 : (P.streamPlants ?? 1) * (P.plantDensity ?? 1), P.rocks === false ? 0 : (P.streamRocks ?? 1) * (P.rockAmount ?? 1), P.rockMix, P.rockSeed, G.genN].join('|');
+    const sig = [WP.seed, WP.world, this.R.terrain.size, WP.oceanDepth, WP.baseWater ? 1 : 0, P.beachH, P.snowH, P.plants === false ? 0 : (P.streamPlants ?? 1) * (P.plantDensity ?? 1), P.rocks === false ? 0 : (P.streamRocks ?? 1) * (P.rockAmount ?? 1), P.rockMix, P.rockSeed, this.R.terrain.genN].join('|');
     if (sig !== this.sig) {
       this.clearAll();
       this.sig = sig;
@@ -20072,7 +21005,7 @@ class WorldStreamSystem extends PESystem {
     }
     if (!this.eSig || this.R.core.time - this.eT > .5) {
       this.eT = this.R.core.time;
-      const E = this.edges(), WC = typeof WorldCache !== 'undefined' ? WorldCache : null, h = WC ? ['t0', 'b0', 'l0', 'r0', 't1', 'b1', 'l1', 'r1'].map(k => WC.hash(E[k])).join('') : String(Math.random());
+      const E = this.edges(), WC = this.R.worldCache ? this.R.worldCache : null, h = WC ? ['t0', 'b0', 'l0', 'r0', 't1', 'b1', 'l1', 'r1'].map(k => WC.hash(E[k])).join('') : String(Math.random());
       if (h !== this.eSig) {
         if (this.eSig) {
           for (const [k, c] of this.chunks)
@@ -20099,9 +21032,9 @@ class WorldStreamSystem extends PESystem {
     const S = this.R.terrain.size;
     this.hx = S / 2 - S / GE_N / 2;
     this.half = gi === 4 ? Math.max(2, Math.round(P.streamMaxR ?? 16)) : gi;
-    G.streamLim = (this.half + .45);
+    this.R.terrain.streamLim = (this.half + .45);
     /* where the player is */
-    const Y = G.ply, mi = GE_CAM.indexOf(P.camMode), f = Y && Y.on ? Y.pos : (mi === 0 ? [P.tx || 0, 0, P.tz || 0] : (G.eye || [0, 0, 0])), pcx = this.kOf(f[0]), pcz = this.kOf(f[2]);
+    const Y = this.R.player.ply, mi = GE_CAM.indexOf(P.camMode), f = Y && Y.on ? Y.pos : (mi === 0 ? [P.tx || 0, 0, P.tz || 0] : (this.R.frame.eye || [0, 0, 0])), pcx = this.kOf(f[0]), pcz = this.kOf(f[2]);
     this.pc = [pcx, pcz];
     this.focus = f;
     const ring = Math.max(1, Math.round(P.streamRing ?? 1)), want = [];
@@ -20124,12 +21057,12 @@ class WorldStreamSystem extends PESystem {
       this.jobLeave(P, pcx, pcz, ring); /* v186: chunk builds the player left are cancelled, the rest re-prioritised (core/pe_heavy_jobs.js) */
     /* ask for what is missing: the cache first; then an idle worker thread (at most two chunks out at once); when every worker is busy with other jobs
        (or there are none), one chunk at a time is built here a few ms a frame (setting "main-thread budget"), so loading never stalls a frame */
-    const W = typeof Workers !== 'undefined' && P.streamWorker !== false && Workers.ok() ? Workers : null, idle = () => W && (!W.ws.length || (W.ws.some(w => !w.busy) && !W.q.length));
+    const W = this.R.workers && P.streamWorker !== false && this.R.workers.ok() ? this.R.workers : null, idle = () => W && (!W.ws.length || (W.ws.some(w => !w.busy) && !W.q.length));
     for (const [cx, cz] of want) {
       const k = this.key(cx, cz);
       if (this.chunks.has(k) || this.flight.has(k) || this.ready.some(r => r.k === k) || (this.slice && this.slice.k === k))
         continue;
-      const ck = this.ckey(cx, cz), WC = typeof WorldCache !== 'undefined' ? WorldCache : null, hit = WC && WC.chunkGet ? WC.chunkGet(ck, P) : null;
+      const ck = this.ckey(cx, cz), WC = this.R.worldCache ? this.R.worldCache : null, hit = WC && WC.chunkGet ? WC.chunkGet(ck, P) : null;
       if (hit) {
         this.st.hits++;
         this.ready.push({ k, ck, cx, cz, res: hit, t: performance.now(), gen: 0, from: 'cache' });
@@ -20204,7 +21137,7 @@ class WorldStreamSystem extends PESystem {
         this.chunks.set(r.k, c);
         c.from = r.from;
         if (r.from === 'worker' || r.from.startsWith('main thread')) {
-          const WC = typeof WorldCache !== 'undefined' ? WorldCache : null;
+          const WC = this.R.worldCache ? this.R.worldCache : null;
           if (WC && WC.chunkPut)
             WC.chunkPut(r.ck, r.res, P);
         }
@@ -20304,7 +21237,7 @@ class WorldStreamSystem extends PESystem {
   }
   /* the centre map's commonest ground per height band, so the chunks wear the same ground as the island (sea bed, shore, low, high, steep) */
   mats(P) {
-    const G = this.G, N = GE_N, ID = G.ID, H = this.R.terrain.heights, bh = P.beachH ?? 4.5, st = geStreamStyle(P), cell = this.R.terrain.size / N, cnt = [0, 1, 2, 3, 4].map(() => new Float32Array(GE_NL)), def = [7, 1, 2, st.kind === 'desert' ? 14 : 3, 4];
+    const N = GE_N, ID = this.R.terrain.ID, H = this.R.terrain.heights, bh = P.beachH ?? 4.5, st = geStreamStyle(P), cell = this.R.terrain.size / N, cnt = [0, 1, 2, 3, 4].map(() => new Float32Array(GE_NL)), def = [7, 1, 2, st.kind === 'desert' ? 14 : 3, 4];
     if (ID && H)
       for (let j = 1; j < N - 1; j++)
         for (let i = 1; i < N - 1; i++) {
@@ -20327,8 +21260,8 @@ class WorldStreamSystem extends PESystem {
   }
   /* ---------- tools for testing ---------- */
   go(cx, cz) {
-    const G = this.G, P = state.game_engine.fx, N = GE_N, S = this.R.terrain.size, cell = S / N, b = this.b(cx), bz = this.b(cz), x = ((b + .5) / N - .5) * S + this.n(cx) * cell / 2, z = ((bz + .5) / N - .5) * S + this.n(cz) * cell / 2, y = this.R.terrain.heightAt(x, z);
-    const Y = G.ply;
+    const P = state.game_engine.fx, N = GE_N, S = this.R.terrain.size, cell = S / N, b = this.b(cx), bz = this.b(cz), x = ((b + .5) / N - .5) * S + this.n(cx) * cell / 2, z = ((bz + .5) / N - .5) * S + this.n(cz) * cell / 2, y = this.R.terrain.heightAt(x, z);
+    const Y = this.R.player.ply;
     if (Y && Y.on) {
       Y.pos = [x, Math.max(y, 0) + 1.5, z];
       Y.vel = [0, 0, 0];
@@ -20384,7 +21317,7 @@ class WorldStreamSystem extends PESystem {
       rocks += c.K.length / 8;
     }
     gpu += this.gpuInstBytes || 0;
-    const WC = typeof WorldCache !== 'undefined' && WorldCache.chunkStat ? WorldCache.chunkStat() : null;
+    const WC = this.R.worldCache && this.R.worldCache.chunkStat ? this.R.worldCache.chunkStat() : null;
     return { on: this.on, grid: this.on ? state.game_engine.fx.worldGrid : GE_STREAM_GRIDS[0], playerChunk: this.pc, loaded: this.chunks.size, chunks: [...this.chunks.values()].map(c => ({ c: [c.cx, c.cz], from: c.from, genMs: Math.round(c.genMs || 0), uploadMs: +(c.upMs || 0).toFixed(2), waitMs: Math.round(c.waitMs || 0), lod: c.stride || 0 })),
       inFlight: this.flight.size, buildingHere: this.slice ? this.slice.k : null, slicedBuilds: s.slices || 0, waiting: this.ready.length, loads: s.loads, unloads: s.unloads, genMsAvg: avg(s.gen), uploadMsAvg: avg(s.up), uploadMsMax: +s.upMax.toFixed(2), stepMsMax: +s.frameMax.toFixed(2), stepPhasesMaxMs: s.ph, framesOver8ms: s.hitch, treeSortMsMax: +(s.plantMs || 0).toFixed(2), treeSortMsLast: +(s.plantLast || 0).toFixed(2),
       cache: { hits: s.hits, misses: s.misses, disk: s.disk, ...(WC || {}) }, syncHeights: s.sync, trees, rocks, rocksCollidable: this.colN, draws: this.draws || 0, tris: this.tris || 0, cpuMB: +(cpu / 1048576).toFixed(2), gpuMB: +(gpu / 1048576).toFixed(2), errors: s.errors, lastErr: s.lastErr || undefined,
@@ -20397,6 +21330,13 @@ class WorldStreamSystem extends PESystem {
     return `world streaming (${r.grid}): player in chunk ${r.playerChunk.join(',')} · ${r.loaded} chunks loaded, ${r.inFlight} building, ${r.waiting} waiting · ${r.loads} loads, ${r.unloads} unloads · build ${r.genMsAvg} ms avg (worker), upload ${r.uploadMsAvg} ms avg / ${r.uploadMsMax} max · step max ${r.stepMsMax} ms, ${r.framesOver8ms} frames over 8 ms, tree sort max ${r.treeSortMsMax} ms · cache ${r.cache.hits} hits / ${r.cache.misses} built${r.cache.disk ? ' / ' + r.cache.disk + ' from disk' : ''} · ${r.trees} trees, ${r.rocks} rocks (${r.rocksCollidable} collide) · ${r.draws} draws · CPU ${r.cpuMB} MB, GPU ${r.gpuMB} MB${r.errors ? ' · errors ' + r.errors + ': ' + r.lastErr : ''} · centre chunk only: ${GE_STREAM_CENTRE_ONLY.map(s => s.split(' (')[0]).join(', ')}`;
   }
 }
+GameEngine.schema['World streaming'] = { worldGrid: { v: GE_STREAM_GRIDS[0], options: GE_STREAM_GRIDS, label: 'World size: one map, or a grid of chunks (each the size of the map) streamed round the player' },
+  streamRing: [1, 1, 3, 1, 'Chunks loaded round the player (1 = the 3 x 3 round it)'], streamMaxR: [16, 2, 40, 1, 'Endless: how many chunks out it may go (precision: keep within about 16 km)'],
+  streamLod: [1, .25, 4, .05, 'Chunk ground detail distance (\u00d7)'], streamBlend: [90, 0, 400, 5, 'Ground colour eased from the centre map\'s border over (m)'], streamBlendIn: [24, 0, 64, 1, '... taking the colour this many cells inside the map\'s border'], streamPlants: [1, 0, 3, .05, 'Trees and bushes on the chunks (\u00d7)'], streamPlantFar: [1400, 200, 4000, 50, 'Trees on the chunks: drawn out to (m)'],
+  streamRocks: [1, 0, 3, .05, 'Rocks on the chunks (\u00d7)'], streamWorker: { v: true, label: 'Build chunks on worker threads' }, streamCacheN: [40, 4, 200, 1, 'Chunks kept in the world cache (about 0.3 MB each)'], streamBudget: [3, .5, 12, .5, 'Main-thread budget when the workers are busy (ms a frame)'],
+  _note: 'Single map keeps the world exactly as before. With a grid the centre chunk is the map; the chunks round it are generated from the seed (seamless, eased into the map\'s border), loaded round the player and unloaded behind. Report line: world streaming.' };
+
+/* Predator Engine · worldgen · the world cache's chunk part, for world streaming (worldgen/world_cache_chunks.js): part of WorldCacheSystem (worldgen/world_cache.js). Its own file since v192. */
 /* the world cache's chunk part: built chunks by key, the one used longest ago dropped first (setting "World streaming: chunks kept in the cache"); on disk too
    when the cache is Memory + disk (their own index, at most 64 there) */
 Object.assign(WorldCacheSystem.prototype, {
@@ -20458,11 +21398,6 @@ Object.assign(WorldCacheSystem.prototype, {
     return { chunksInCache: M.size, cacheMB: +(b / 1048576).toFixed(2) };
   }
 });
-GameEngine.schema['World streaming'] = { worldGrid: { v: GE_STREAM_GRIDS[0], options: GE_STREAM_GRIDS, label: 'World size: one map, or a grid of chunks (each the size of the map) streamed round the player' },
-  streamRing: [1, 1, 3, 1, 'Chunks loaded round the player (1 = the 3 x 3 round it)'], streamMaxR: [16, 2, 40, 1, 'Endless: how many chunks out it may go (precision: keep within about 16 km)'],
-  streamLod: [1, .25, 4, .05, 'Chunk ground detail distance (\u00d7)'], streamBlend: [90, 0, 400, 5, 'Ground colour eased from the centre map\'s border over (m)'], streamBlendIn: [24, 0, 64, 1, '... taking the colour this many cells inside the map\'s border'], streamPlants: [1, 0, 3, .05, 'Trees and bushes on the chunks (\u00d7)'], streamPlantFar: [1400, 200, 4000, 50, 'Trees on the chunks: drawn out to (m)'],
-  streamRocks: [1, 0, 3, .05, 'Rocks on the chunks (\u00d7)'], streamWorker: { v: true, label: 'Build chunks on worker threads' }, streamCacheN: [40, 4, 200, 1, 'Chunks kept in the world cache (about 0.3 MB each)'], streamBudget: [3, .5, 12, .5, 'Main-thread budget when the workers are busy (ms a frame)'],
-  _note: 'Single map keeps the world exactly as before. With a grid the centre chunk is the map; the chunks round it are generated from the seed (seamless, eased into the map\'s border), loaded round the player and unloaded behind. Report line: world streaming.' };
 
 /* =====================================================================
    Predator Engine · terrain · drawing the streamed chunks (terrain/stream_render.js): part of WorldStreamSystem (terrain/stream.js). v181.
@@ -20525,7 +21460,7 @@ const GE_STREAM_DFS = `#version 300 es
   precision highp float; out vec4 o; void main(){ o=vec4(0.); }`;
 Object.assign(WorldStreamSystem.prototype, {
   prog(k) {
-    const p = this.G.p;
+    const p = Predator.R.core.programs;
     if (k === 't')
       return p.streamT || (p.streamT = geProgram(GE_STREAM_FS(), GE_STREAM_VS));
     if (k === 'td')
@@ -20632,7 +21567,7 @@ Object.assign(WorldStreamSystem.prototype, {
     this.draws = 0;
     if (!this.on || !X.geoOn || !X.fin || !this.chunks.size)
       return;
-    const P = X.P, G = this.G, U = X.U, eye = X.eye, pl = FXR.planes(X.VP), R = X.Rp || 0, base = Math.max(1, X.stride || 1), k = P.streamLod ?? 1, list = [];
+    const P = X.P, U = X.U, eye = X.eye, pl = FXR.planes(X.VP), R = X.Rp || 0, base = Math.max(1, X.stride || 1), k = P.streamLod ?? 1, list = [];
     for (const c of this.chunks.values()) {
       if (!c.tex)
         continue;
@@ -20655,9 +21590,9 @@ Object.assign(WorldStreamSystem.prototype, {
     gl.disable(gl.CULL_FACE);
     if (list.length) {
       const p = this.prog('t');
-      geUse(p, { ...U, uSI: this.ids5.slice(0, 4), uSB: [this.ids5[4], geStreamStyle(this.WP || P).coniferH, 0, 0], uBeachH: P.beachH ?? 4.5, uSnowH: P.snowH ?? 95, uRockS: P.rockSlope ?? .36, uSM: [G.mac && G.mac.ok && U.uMac ? 1 : 0, P.streamBlend ?? 90, (P.streamBlendIn ?? 24) / GE_N, 0] });
+      geUse(p, { ...U, uSI: this.ids5.slice(0, 4), uSB: [this.ids5[4], geStreamStyle(this.WP || P).coniferH, 0, 0], uBeachH: P.beachH ?? 4.5, uSnowH: P.snowH ?? 95, uRockS: P.rockSlope ?? .36, uSM: [Predator.R.terrain.mac && Predator.R.terrain.mac.ok && U.uMac ? 1 : 0, P.streamBlend ?? 90, (P.streamBlendIn ?? 24) / GE_N, 0] });
       gl.activeTexture(gl.TEXTURE14);
-      gl.bindTexture(gl.TEXTURE_2D_ARRAY, G.matT);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, Predator.R.texcomp.matT);
       if (p.u.uMat != null)
         gl.uniform1i(p.u.uMat, 14);
       this.tris = this.ground(p, list, R);
@@ -20670,7 +21605,7 @@ Object.assign(WorldStreamSystem.prototype, {
   drawDepth(P, U) {
     if (!this.on || !this.chunks.size || !U || !U.uVP)
       return;
-    const eye = this.G.eye || [0, 0, 0], far = P.shadowFar ?? 520, pl = FXR.planes(U.uVP), list = [];
+    const eye = Predator.R.frame.eye || [0, 0, 0], far = P.shadowFar ?? 520, pl = FXR.planes(U.uVP), list = [];
     for (const c of this.chunks.values()) {
       if (!c.tex)
         continue;
@@ -20690,7 +21625,7 @@ Object.assign(WorldStreamSystem.prototype, {
       this.ground(p, list, 0);
     }
     this.drawRocks({ uVP: U.uVP, uBendR: 0 }, true, pl);
-    this.drawPlants(P, { uVP: U.uVP, uTime: this.G.time, uWindK: 0, uWind: U.uWind || 0, uBendR: 0 }, true, eye);
+    this.drawPlants(P, { uVP: U.uVP, uTime: Predator.R.core.time, uWindK: 0, uWind: U.uWind || 0, uBendR: 0 }, true, eye);
     gl.bindVertexArray(quadVAO);
   },
   /* ---------- rocks: the rock system's shapes, instanced ---------- */
@@ -20739,7 +21674,7 @@ Object.assign(WorldStreamSystem.prototype, {
       const T = TY[u.k] || (TY[u.k] = RockGen.TYPES.find(t => t.id === u.k));
       if (!T)
         continue;
-      const x = K[o], y = K[o + 1], z = K[o + 2], size = T.size * (u.sz0 + (u.sz1 - u.sz0) * K[o + 4]), sink = sinkK * (.6 + .8 * K[o + 7]), ty = y - g.minY * size - sink * g.height * size, cc = (typeof MatMgr !== 'undefined' ? MatMgr.rgb('rock.' + u.k, GE_ROCK_COL[u.k]) : GE_ROCK_COL[u.k]) || [.3, .3, .3], tint = .85 + .3 * gpHash3(x * 3, z * 3, 9);
+      const x = K[o], y = K[o + 1], z = K[o + 2], size = T.size * (u.sz0 + (u.sz1 - u.sz0) * K[o + 4]), sink = sinkK * (.6 + .8 * K[o + 7]), ty = y - g.minY * size - sink * g.height * size, cc = (Predator.R.matMgr ? Predator.R.matMgr.rgb('rock.' + u.k, GE_ROCK_COL[u.k]) : GE_ROCK_COL[u.k]) || [.3, .3, .3], tint = .85 + .3 * gpHash3(x * 3, z * 3, 9);
       out.push({ kind: u.k, v: K[o + 6], x, z, y, ty, yaw: K[o + 3], size, col: [cc[0] * tint, cc[1] * tint, cc[2] * tint], cy: ty + (g.minY + g.height * .5) * size, hr: Math.max(.05, g.hr * size * .8), vr: Math.max(.05, g.height * size * .5), collide: coll });
     }
     /* the chunk's own collision grid (24 m cells): a sphere tests only the rocks in the cells it touches */
@@ -20766,7 +21701,7 @@ Object.assign(WorldStreamSystem.prototype, {
   },
   /* every loaded chunk's rocks: one instance list grouped by shape, and the collision list */
   instRocks(P) {
-    const out = [], V = typeof Rocks !== 'undefined' ? Rocks.variants : null;
+    const out = [], V = Predator.R.rocks ? Predator.R.rocks.variants : null;
     this.rockList = out;
     this.rockGroups = [];
     this.rockVs = V;
@@ -20812,7 +21747,7 @@ Object.assign(WorldStreamSystem.prototype, {
     this.rockVs = V;
   },
   drawRocks(U, depth, pl) {
-    if (!depth && typeof Rocks !== 'undefined' && Rocks.variants !== this.rockVs && this.chunks.size)
+    if (!depth && Predator.R.rocks && Predator.R.rocks.variants !== this.rockVs && this.chunks.size)
       this.dirtySet = true;
     const Gs = this.rockGroups;
     if (!Gs || !Gs.length)
@@ -20907,7 +21842,7 @@ Object.assign(WorldStreamSystem.prototype, {
   },
   /* the trees on the loaded chunks into near (far mesh), far (picture) and shadow lists, tile by tile */
   instPlants(P, eye) {
-    const V = this.G.veg;
+    const V = Predator.R.vegetation.veg;
     if (!V || !V.sets || V.queue && V.queue.length)
       return false;
     const meshD = Math.min(320, (P.streamPlantFar ?? 1400) * .25) * (P.streamLod ?? 1), sprD = P.streamPlantFar ?? 1400, shD = Math.min(P.shadowFar ?? 520, 240);
@@ -20983,11 +21918,10 @@ Object.assign(WorldStreamSystem.prototype, {
   drawPlants(P, U, depth, eye) {
     if (P.plants === false || P.onPlants === false)
       return;
-    const G = this.G;
     if (!depth) {
       const e = this.pEye;
-      if (this.plantsDirty || !e || Math.hypot(eye[0] - e[0], eye[2] - e[2]) > 8 || this.vegQ !== (G.veg && G.veg.sets)) {
-        if (this.vegQ !== (G.veg && G.veg.sets) && this.pv) {
+      if (this.plantsDirty || !e || Math.hypot(eye[0] - e[0], eye[2] - e[2]) > 8 || this.vegQ !== (Predator.R.vegetation.veg && Predator.R.vegetation.veg.sets)) {
+        if (this.vegQ !== (Predator.R.vegetation.veg && Predator.R.vegetation.veg.sets) && this.pv) {
           for (const v of this.pv.values())
             gl.deleteVertexArray(v);
           this.pv.clear();
@@ -20998,7 +21932,7 @@ Object.assign(WorldStreamSystem.prototype, {
         if (ok) {
           this.plantsDirty = !!this.plantsMore;
           this.pEye = eye.slice();
-          this.vegQ = G.veg.sets;
+          this.vegQ = Predator.R.vegetation.veg.sets;
         }
       }
     }
@@ -21054,14 +21988,14 @@ Object.assign(WorldStreamSystem.prototype, {
     };
     gl.disable(gl.CULL_FACE);
     if (depth) {
-      if (G.p.pDepth)
-        run(G.p.pDepth, 2, 2);
+      if (Predator.R.core.programs.pDepth)
+        run(Predator.R.core.programs.pDepth, 2, 2);
       return;
     }
-    if (G.p.plant)
-      run(G.p.plant, 0, 1);
-    if (G.p.pSprite)
-      run(G.p.pSprite, 1, 3);
+    if (Predator.R.core.programs.plant)
+      run(Predator.R.core.programs.plant, 0, 1);
+    if (Predator.R.core.programs.pSprite)
+      run(Predator.R.core.programs.pSprite, 1, 3);
   },
   instFree() {
     this.pl = null;
@@ -21100,7 +22034,8 @@ Object.assign(WorldStreamSystem.prototype, {
 const GE_CRATER_GROUND = ['Dirt / mud', 'Scree / gravel', 'Volcanic', 'Keep the ground'], GE_DESTRUCT_KEEP = ['Restore on reload', 'Keep changes (saved in this browser)'];
 class DestructSystem extends PESystem {
   static key = 'destruct';
-  static needs = ['terrain', 'water'];
+  static needs = ['terrain', 'water', 'events', 'player', 'vegetation', 'roads'];
+  static uses = ['rocks', 'holes', 'groundstate', 'commands']; /* asked for when they are there */
   constructor() {
     super('terrain.destruct', { label: 'Destructible terrain: craters, digging, debris', file: 'terrain/destruct.js', groups: ['Destructible'] });
     this.stat = { craters: 0, digs: 0, changes: 0, ms: 0, maxMs: 0, lastMs: 0, parts: null };
@@ -21112,8 +22047,8 @@ class DestructSystem extends PESystem {
   init(R) {
     this.R = R;
     const G = this.G = R.engine, S = this;
-    G.terrainVer = G.terrainVer || 0;
-    G.terrainClear = G.terrainClear || [];
+    this.R.terrain.terrainVer = this.R.terrain.terrainVer || 0;
+    this.R.terrain.terrainClear = this.R.terrain.terrainClear || [];
     Predator.expose(G, this, {}, { terrainChanged: 'changed', crater: 'crater', dig: 'dig', terrainRestore: 'restore' });
     R.commands.on('crater', (a, b, c) => {
       if (a === 'restore')
@@ -21129,8 +22064,8 @@ class DestructSystem extends PESystem {
     GE.dig = (x, z) => S.dig(x, z);
     GE.terrainRestore = () => S.restore();
     GE.destruct = () => S.report();
-    if (G.events)
-      G.events.on('impact', e => {
+    if (this.R.events)
+      this.R.events.on('impact', e => {
         const P = state.game_engine.fx;
         if (!P.shotCraters || P.destruct === false || e.debris || e.moving || e.speed < 8 || this.R.core.time - S.shotT < .4)
           return;
@@ -21146,12 +22081,12 @@ class DestructSystem extends PESystem {
   }
   /* where a command acts: in front of the player, else the middle of the view, else the orbit target */
   aim(r) {
-    const G = this.G, Y = G.ply;
+    const Y = this.R.player.ply;
     if (Y && Y.on) {
       const f = (r || 6) * 1.6 + 3;
       return { x: Y.pos[0] - Math.sin(Y.yaw) * f, z: Y.pos[2] - Math.cos(Y.yaw) * f };
     }
-    const hit = G.pick && G.pick({ x: .5, y: .5 });
+    const hit = this.R.terrain.pick && this.R.terrain.pick({ x: .5, y: .5 });
     if (hit)
       return hit;
     const P = this.P();
@@ -21159,21 +22094,19 @@ class DestructSystem extends PESystem {
   }
   /* the land as it was before the first change, so it can be put back */
   snapTake() {
-    const G = this.G;
     if (this.snap)
       return;
-    this.snap = { H: Float32Array.from(G.H), ID: Uint8Array.from(G.ID), PL: Uint8Array.from(G.PL), PL2: Uint8Array.from(G.PL2), BIO: G.BIO ? G.BIO.slice() : null, roads: (G.roads || []).map(r => r.pts.slice()) };
+    this.snap = { H: Float32Array.from(this.R.terrain.H), ID: Uint8Array.from(this.R.terrain.ID), PL: Uint8Array.from(this.R.terrain.PL), PL2: Uint8Array.from(this.R.terrain.PL2), BIO: this.R.terrain.BIO ? this.R.terrain.BIO.slice() : null, roads: (this.R.terrain.roads || []).map(r => r.pts.slice()) };
   }
   /* ---------- the shared contract ---------- */
   changed(x0, z0, x1, z1, o = {}) {
-    const G = this.G;
-    if (!G.H || !this.R.terrain.heights || !G.T || !G.Tbuf)
+    if (!this.R.terrain.H || !this.R.terrain.heights || !this.R.vegetation.T || !this.R.core.Tbuf)
       return null;
     const t0 = performance.now(), N = GE_N, S = this.R.terrain.size, P = this.P(), tm = {};
     const cx = v => (v / S + .5) * N - .5, i0 = clamp(Math.floor(cx(Math.min(x0, x1))) - 1, 0, N - 1), i1 = clamp(Math.ceil(cx(Math.max(x0, x1))) + 1, 0, N - 1), j0 = clamp(Math.floor(cx(Math.min(z0, z1))) - 1, 0, N - 1), j1 = clamp(Math.ceil(cx(Math.max(z0, z1))) + 1, 0, N - 1);
-    const bx0 = ((i0 + .5) / N - .5) * S, bx1 = ((i1 + .5) / N - .5) * S, bz0 = ((j0 + .5) / N - .5) * S, bz1 = ((j1 + .5) / N - .5) * S, w = i1 - i0 + 1, h = j1 - j0 + 1, base = this.R.water.seaBase ? -(P.oceanDepth || 0) : 0, H = G.H, HW = this.R.terrain.heights, T = G.Tbuf;
+    const bx0 = ((i0 + .5) / N - .5) * S, bx1 = ((i1 + .5) / N - .5) * S, bz0 = ((j0 + .5) / N - .5) * S, bz1 = ((j1 + .5) / N - .5) * S, w = i1 - i0 + 1, h = j1 - j0 + 1, base = this.R.water.seaBase ? -(P.oceanDepth || 0) : 0, H = this.R.terrain.H, HW = this.R.terrain.heights, T = this.R.core.Tbuf;
     /* heights and the height texture, the box only (the same rule as composeT) */
-    let pk = G.peakY ?? -1e9;
+    let pk = this.R.water.peakY ?? -1e9;
     const sub = new Float32Array(w * h * 4), pl = new Uint8Array(w * h * 4), pl2 = new Uint8Array(w * h * 4);
     for (let j = j0; j <= j1; j++)
       for (let i = i0; i <= i1; i++) {
@@ -21184,34 +22117,34 @@ class DestructSystem extends PESystem {
         if (HW[c] > pk)
           pk = HW[c];
         T[c * 4] = HW[c];
-        T[c * 4 + 1] = G.ID[c];
-        T[c * 4 + 2] = G.SRC[c];
+        T[c * 4 + 1] = this.R.terrain.ID[c];
+        T[c * 4 + 2] = this.R.terrain.SRC[c];
         sub[k] = T[c * 4];
         sub[k + 1] = T[c * 4 + 1];
         sub[k + 2] = T[c * 4 + 2];
         sub[k + 3] = T[c * 4 + 3];
         for (let q = 0; q < 4; q++) {
-          pl[k + q] = G.PL[c * 4 + q];
-          pl2[k + q] = G.PL2[c * 4 + q];
+          pl[k + q] = this.R.terrain.PL[c * 4 + q];
+          pl2[k + q] = this.R.terrain.PL2[c * 4 + q];
         }
       }
-    G.peakY = pk;
+    this.R.water.peakY = pk;
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, G.T.tex);
+    gl.bindTexture(gl.TEXTURE_2D, this.R.vegetation.T.tex);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, i0, j0, w, h, gl.RGBA, FULL.type, FULL.type === gl.FLOAT ? sub : GP.toHalf(sub));
-    if (G.plT) {
-      gl.bindTexture(gl.TEXTURE_2D, G.plT);
+    if (this.R.vegetation.plT) {
+      gl.bindTexture(gl.TEXTURE_2D, this.R.vegetation.plT);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, i0, j0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pl);
     }
-    if (G.plT2) {
-      gl.bindTexture(gl.TEXTURE_2D, G.plT2);
+    if (this.R.vegetation.plT2) {
+      gl.bindTexture(gl.TEXTURE_2D, this.R.vegetation.plT2);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, i0, j0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pl2);
     }
     tm.tex = performance.now() - t0;
     const clear = o.clear ? (Array.isArray(o.clear) ? o.clear : [o.clear]) : null, inClear = (x, z) => !!clear && clear.some(c => (x - c.x) * (x - c.x) + (z - c.z) * (z - c.z) < c.r * c.r);
     /* plants: the chunks the box touches */
     let pRm = 0, pMv = 0;
-    const V = G.veg;
+    const V = this.R.vegetation.veg;
     if (V && V.ch && V.box && !(V.queue && V.queue.length)) {
       const ch = V.ch.slice(), off = [.1, .1, .1, .02, .03, .03];
       for (let cj = j0 >> 4; cj <= j1 >> 4; cj++)
@@ -21263,16 +22196,16 @@ class DestructSystem extends PESystem {
         for (let j = j0; j <= j1; j++)
           for (let i = i0; i <= i1; i++) {
             const c = j * N + i;
-            V.gm[c] = Math.min(V.gm[c], G.PL2[c * 4]);
-            V.fm[c] = Math.min(V.fm[c], G.PL2[c * 4 + 1]);
+            V.gm[c] = Math.min(V.gm[c], this.R.terrain.PL2[c * 4]);
+            V.fm[c] = Math.min(V.fm[c], this.R.terrain.PL2[c * 4 + 1]);
           }
     }
     tm.plants = performance.now() - t0 - tm.tex;
     /* rocks, roads */
-    const rk = typeof Rocks !== 'undefined' && Rocks.terrainBox ? Rocks.terrainBox(bx0, bz0, bx1, bz1, clear) : null;
+    const rk = this.R.rocks && this.R.rocks.terrainBox ? this.R.rocks.terrainBox(bx0, bz0, bx1, bz1, clear) : null;
     let rd = 0;
-    if (G.roads && G.roads.length) {
-      for (const r of G.roads) {
+    if (this.R.terrain.roads && this.R.terrain.roads.length) {
+      for (const r of this.R.terrain.roads) {
         const p = r.pts;
         for (let k = 0; k < r.n; k++) {
           const x = p[k * 3], z = p[k * 3 + 1];
@@ -21286,39 +22219,39 @@ class DestructSystem extends PESystem {
         }
       }
       if (rd)
-        G.roadMesh();
+        this.R.roads.roadMesh();
     }
     tm.rocksRoads = performance.now() - t0 - tm.tex - tm.plants;
     /* the baked ground, the box only; water and shore only if there is water near */
-    const mb = G.macBox;
-    G.macBox = mb ? [Math.min(mb[0], bx0), Math.min(mb[1], bz0), Math.max(mb[2], bx1), Math.max(mb[3], bz1)] : [bx0, bz0, bx1, bz1];
+    const mb = this.R.terrain.macBox;
+    this.R.terrain.macBox = mb ? [Math.min(mb[0], bx0), Math.min(mb[1], bz0), Math.max(mb[2], bx1), Math.max(mb[3], bz1)] : [bx0, bz0, bx1, bz1];
     let wet = false;
     for (let j = Math.max(0, j0 - 3); j <= Math.min(N - 1, j1 + 3) && !wet; j++)
       for (let i = Math.max(0, i0 - 3); i <= Math.min(N - 1, i1 + 3); i++) {
         const c = j * N + i;
-        if ((this.R.water.seaBase && G.OC[c]) || (G.WD && G.WD[c * 4] > .01)) {
+        if ((this.R.water.seaBase && this.R.terrain.OC[c]) || (this.R.water.WD && this.R.water.WD[c * 4] > .01)) {
           wet = true;
           break;
         }
       }
     if (wet) {
-      G.wake();
-      G.dShore = true;
+      this.R.water.wake();
+      this.R.water.dShore = true;
     }
-    G.shDirty = true;
-    G.bkDirty = true;
-    G.terrainVer = (G.terrainVer || 0) + 1;
+    this.R.water.shDirty = true;
+    this.R.terrain.bkDirty = true;
+    this.R.terrain.terrainVer = (this.R.terrain.terrainVer || 0) + 1;
     this.stat.changes++;
-    if (G.events)
-      G.events.emit('terrainChanged', { x0: bx0, z0: bz0, x1: bx1, z1: bz1 });
+    if (this.R.events)
+      this.R.events.emit('terrainChanged', { x0: bx0, z0: bz0, x1: bx1, z1: bz1 });
     const ms = performance.now() - t0;
     tm.total = ms;
     return { cells: w * h, box: [bx0, bz0, bx1, bz1], plantsRemoved: pRm, plantsMoved: pMv, rocks: rk, roadPoints: rd, water: wet, ms: +ms.toFixed(2), parts: Object.fromEntries(Object.entries(tm).map(([k, v]) => [k, +v.toFixed(2)])) };
   }
   /* ---------- an explosion ---------- */
   crater(x, z, r, o = {}) {
-    const G = this.G, P = this.P();
-    if (!G.H || !this.R.terrain.heights)
+    const P = this.P();
+    if (!this.R.terrain.H || !this.R.terrain.heights)
       return null;
     if (P.destruct === false && !o.force)
       return { off: 'Destructible terrain is off (setting)' };
@@ -21328,7 +22261,7 @@ class DestructSystem extends PESystem {
     if (!isFinite(x) || !isFinite(z))
       return null;
     r = Math.max(cell * 1.2, +(r ?? P.craterSize ?? 10) || 10);
-    const depth = o.depth ?? r * (P.craterDepth ?? .45), rim = o.rim ?? r * (P.craterRim ?? .12), out = 1.8, R2 = r * out * 1.2, H = G.H, ci = (x / S + .5) * N - .5, cj = (z / S + .5) * N - .5, Rc = R2 / cell, sd = o.seed ?? (Math.abs(Math.round(x * 3.1 + z * 7.3)) % 997);
+    const depth = o.depth ?? r * (P.craterDepth ?? .45), rim = o.rim ?? r * (P.craterRim ?? .12), out = 1.8, R2 = r * out * 1.2, H = this.R.terrain.H, ci = (x / S + .5) * N - .5, cj = (z / S + .5) * N - .5, Rc = R2 / cell, sd = o.seed ?? (Math.abs(Math.round(x * 3.1 + z * 7.3)) % 997);
     const mat = (o.ground ?? P.craterGround) === 'Keep the ground' ? -1 : Math.max(0, GE_MATS.indexOf(o.ground ?? P.craterGround ?? 'Dirt / mud'));
     this.snapTake();
     let cells = 0;
@@ -21341,24 +22274,24 @@ class DestructSystem extends PESystem {
         H[c] = Math.max(0, H[c] + dh);
         cells++;
         if (mat >= 0 && rho < (o.matR ?? .95)) {
-          G.ID[c] = mat;
-          if (G.BIO)
-            G.BIO[c] = 0;
+          this.R.terrain.ID[c] = mat;
+          if (this.R.terrain.BIO)
+            this.R.terrain.BIO[c] = 0;
         }
         if (rho < (o.plantR ?? 1.2)) {
           for (let k = 0; k < 4; k++)
-            G.PL[c * 4 + k] = 0;
-          G.PL2[c * 4] = 0;
-          G.PL2[c * 4 + 1] = 0;
+            this.R.terrain.PL[c * 4 + k] = 0;
+          this.R.terrain.PL2[c * 4] = 0;
+          this.R.terrain.PL2[c * 4 + 1] = 0;
         }
       }
     const tEdit = performance.now() - t0, clr = { x, z, r: r * (o.plantR ?? 1.2) };
-    G.terrainClear.push({ x, z, r: r * 1.1 });
+    this.R.terrain.terrainClear.push({ x, z, r: r * 1.1 });
     const ch = this.changed(x - R2 - cell, z - R2 - cell, x + R2 + cell, z + R2 + cell, { clear: clr });
-    if (typeof Holes !== 'undefined' && (o.punch ?? (P.craterPunch && o.kind !== 'd')))
-      Holes.punch(x, z, r, o); /* Punch through: the crater breaks into a shaft (terrain/holes.js) */
-    if (typeof GroundState !== 'undefined')
-      GroundState.crater(x, z, r); /* v181: the blast dries the ground and clears snow; crater detail in the stamp map */
+    if (this.R.holes && (o.punch ?? (P.craterPunch && o.kind !== 'd')))
+      this.R.holes.punch(x, z, r, o); /* Punch through: the crater breaks into a shaft (terrain/holes.js) */
+    if (this.R.groundstate)
+      this.R.groundstate.crater(x, z, r); /* v181: the blast dries the ground and clears snow; crater detail in the stamp map */
     const tD = performance.now(), nd = o.replay ? 0 : o.debris ?? Math.round(P.debrisCount ?? 8);
     if (nd > 0 && P.destructDebris !== false)
       this.debris(x, z, r, mat, nd, o.force ? 1 : P.debrisForce ?? 1);
@@ -21385,32 +22318,31 @@ class DestructSystem extends PESystem {
   }
   /* ---------- debris through the physics ---------- */
   debris(x, z, r, mat, n, force) {
-    const G = this.G, P = this.P();
-    if (!G.balls)
-      G.balls = [];
+    const P = this.P();
+    if (!this.R.player.balls)
+      this.R.player.balls = [];
     const m = mat > 0 ? mat : Math.max(0, GE_MATS.indexOf('Rock')), pal = (typeof GE_PAL !== 'undefined' && GE_PAL[m]) || [110, 100, 90], k = Math.sqrt(r / 8) * force;
     for (let q = 0; q < n; q++) {
       const a = Math.random() * 6.2832, el = .55 + Math.random() * .75, sp = (5 + Math.random() * 6) * k, dir = [Math.cos(a) * Math.cos(el), Math.sin(el), Math.sin(a) * Math.cos(el)], s = clamp(r * (.035 + .05 * Math.random()), .12, 1.4);
       const hs = [s * (.7 + .6 * Math.random()), s * (.45 + .4 * Math.random()), s * (.7 + .6 * Math.random())], rr = (hs[0] + hs[1] + hs[2]) / 3, sx = x + dir[0] * r * .25, sz = z + dir[2] * r * .25, sh = .75 + .4 * Math.random();
-      G.balls.push({ ...geBallBody(sx, this.R.terrain.heightAt(sx, sz) + rr + .4, sz, dir[0] * sp, dir[1] * sp, dir[2] * sp, (Math.random() - .5) * 12, (Math.random() - .5) * 12, (Math.random() - .5) * 12), /* v185: arrays from the pool (collision/ball_pool.js) */
+      this.R.player.balls.push({ ...geBallBody(sx, this.R.terrain.heightAt(sx, sz) + rr + .4, sz, dir[0] * sp, dir[1] * sp, dir[2] * sp, (Math.random() - .5) * 12, (Math.random() - .5) * 12, (Math.random() - .5) * 12), /* v185: arrays from the pool (collision/ball_pool.js) */
         r: rr, m: RP.massOf(2000, 8 * hs[0] * hs[1] * hs[2]), col: [pal[0] / 255 * sh, pal[1] / 255 * sh, pal[2] / 255 * sh, m + .05], air: true, debris: true, hs, born: this.R.core.time || 0 });
     }
-    let nd = G.balls.filter(b => b.debris).length;
+    let nd = this.R.player.balls.filter(b => b.debris).length;
     while (nd > GP_DEBRIS_MAX) {
-      geBallFree(G.balls.splice(G.balls.findIndex(b => b.debris), 1)[0]);
+      geBallFree(this.R.player.balls.splice(this.R.player.balls.findIndex(b => b.debris), 1)[0]);
       nd--;
     }
   }
   tick(dt, P) {
-    const G = this.G;
     /* a new world: the old changes no longer apply; kept changes are made again for this world */
-    if (G.genN !== this.genN && !G.genJob && G.H && this.R.terrain.heights) {
-      this.genN = G.genN;
+    if (this.R.terrain.genN !== this.genN && !this.R.terrain.genJob && this.R.terrain.H && this.R.terrain.heights) {
+      this.genN = this.R.terrain.genN;
       this.snap = null;
       this.ops = [];
-      G.terrainClear = [];
-      if (G.balls)
-        G.balls = G.balls.filter(b => !b.debris);
+      this.R.terrain.terrainClear = [];
+      if (this.R.player.balls)
+        this.R.player.balls = this.R.player.balls.filter(b => !b.debris);
       if (P.destructKeep === GE_DESTRUCT_KEEP[1]) {
         const L = this.load();
         for (const op of L)
@@ -21418,7 +22350,7 @@ class DestructSystem extends PESystem {
         this.ops = L;
       }
     }
-    const A = G.balls;
+    const A = this.R.player.balls;
     if (!A || !A.length)
       return;
     const life = P.debrisLife ?? 15;
@@ -21439,7 +22371,7 @@ class DestructSystem extends PESystem {
   } /* a chunk is not a ball: on the ground it stops instead of rolling on */
   /* ---------- keep / restore ---------- */
   key() {
-    return 'pe_destruct|' + (this.G.genSig || '');
+    return 'pe_destruct|' + (this.R.core.genSig || '');
   }
   save() {
     const P = this.P();
@@ -21460,47 +22392,47 @@ class DestructSystem extends PESystem {
     }
   }
   restore() {
-    const G = this.G, s = this.snap, P = this.P();
+    const s = this.snap, P = this.P();
     try {
       localStorage.removeItem(this.key());
     }
     catch (e) { }
     this.ops = [];
-    G.terrainClear = [];
-    if (G.balls)
-      G.balls = G.balls.filter(b => !b.debris);
+    this.R.terrain.terrainClear = [];
+    if (this.R.player.balls)
+      this.R.player.balls = this.R.player.balls.filter(b => !b.debris);
     if (!s)
       return { restored: false, why: 'nothing was changed' };
-    G.H.set(s.H);
-    G.ID.set(s.ID);
-    G.PL.set(s.PL);
-    G.PL2.set(s.PL2);
-    if (s.BIO && G.BIO)
-      G.BIO.set(s.BIO);
-    (G.roads || []).forEach((r, i) => {
+    this.R.terrain.H.set(s.H);
+    this.R.terrain.ID.set(s.ID);
+    this.R.terrain.PL.set(s.PL);
+    this.R.terrain.PL2.set(s.PL2);
+    if (s.BIO && this.R.terrain.BIO)
+      this.R.terrain.BIO.set(s.BIO);
+    (this.R.terrain.roads || []).forEach((r, i) => {
       if (s.roads[i] && s.roads[i].length === r.pts.length)
         r.pts.set ? r.pts.set(s.roads[i]) : s.roads[i].forEach((v, k) => r.pts[k] = v);
     });
     this.snap = null;
-    G.composeT(P);
-    G.dPl = true;
-    G.dScatter = this.R.core.time + .1;
-    if (G.roads && G.roads.length)
-      G.roadMesh();
-    if (typeof Rocks !== 'undefined')
-      Rocks.sig = '';
-    G.terrainVer = (G.terrainVer || 0) + 1;
-    if (G.events)
-      G.events.emit('terrainChanged', { x0: -this.R.terrain.size / 2, z0: -this.R.terrain.size / 2, x1: this.R.terrain.size / 2, z1: this.R.terrain.size / 2 });
+    this.R.water.compose(P);
+    this.R.terrain.dPl = true;
+    this.R.vegetation.dScatter = this.R.core.time + .1;
+    if (this.R.terrain.roads && this.R.terrain.roads.length)
+      this.R.roads.roadMesh();
+    if (this.R.rocks)
+      this.R.rocks.sig = '';
+    this.R.terrain.terrainVer = (this.R.terrain.terrainVer || 0) + 1;
+    if (this.R.events)
+      this.R.events.emit('terrainChanged', { x0: -this.R.terrain.size / 2, z0: -this.R.terrain.size / 2, x1: this.R.terrain.size / 2, z1: this.R.terrain.size / 2 });
     return { restored: true };
   }
   report() {
     const s = this.stat;
-    return { ...s, avgMs: s.craters + s.digs ? +(s.ms / (s.craters + s.digs)).toFixed(2) : 0, debris: (this.G.balls || []).filter(b => b.debris).length, kept: this.ops.length, terrainVer: this.G.terrainVer, holes: typeof Holes !== 'undefined' ? Holes.report() : 'none' };
+    return { ...s, avgMs: s.craters + s.digs ? +(s.ms / (s.craters + s.digs)).toFixed(2) : 0, debris: (this.R.player.balls || []).filter(b => b.debris).length, kept: this.ops.length, terrainVer: this.R.terrain.terrainVer, holes: this.R.holes ? this.R.holes.report() : 'none' };
   }
   line() {
     const s = this.stat, n = s.craters + s.digs;
-    return n ? `destructible ground: ${s.craters} craters, ${s.digs} digs · ${(s.ms / n).toFixed(1)} ms each (most ${s.maxMs} ms) · ${(this.G.balls || []).filter(b => b.debris).length} debris flying · ${this.ops.length} changes kept` : 'destructible ground: no craters yet';
+    return n ? `destructible ground: ${s.craters} craters, ${s.digs} digs · ${(s.ms / n).toFixed(1)} ms each (most ${s.maxMs} ms) · ${(this.R.player.balls || []).filter(b => b.debris).length} debris flying · ${this.ops.length} changes kept` : 'destructible ground: no craters yet';
   }
 }
 GameEngine.schema.Destructible = { destruct: { v: true, label: 'Destructible terrain (craters, digging)' }, craterSize: [10, 4, 40, .5, 'Crater radius (m)'], craterDepth: [.45, .05, 1, .01, 'Crater depth (\u00d7 radius)'],
@@ -21510,30 +22442,8 @@ GameEngine.schema.Destructible = { destruct: { v: true, label: 'Destructible ter
   _note: 'Explosions and digging change the land while playing: commands crater [r] and dig, GE.crater(x,z,r), GE.dig(x,z). Only the changed part of the land is refreshed. Keep changes saves the craters in this browser and makes them again when the same world is built.' };
 
 /* =====================================================================
-   Predator Engine · terrain · true holes and caves (terrain/holes.js): class HoleSystem (Holes).
-   The ground is a height map, so on its own it cannot have an opening. This system cuts openings and fills them with real shapes:
-   shapes       every opening is a shape: a tube along a few points, each point with its own radius (a straight cone-capsule between two points, rounded at
-          both ends). A cave is a tube going into a hillside and ending in a wider chamber; a punch-through crater is a short upright tube (a shaft) with a
-          rounded floor. The same numbers drive the drawing, the hole in the ground, the collision and the rock clipping, so they always agree.
-   hole mask    a 1024 x 1024 map over the world (one byte per texel, smoothed when read): a texel is a hole where the ground's surface lies inside a shape
-          (shrunk a little, so the ground's edge tucks behind the tube's wall). The terrain's shader, its depth pre-pass, the shadow pass (both use the
-          same depth shader) and the road shader throw those pixels away, so light falls down a shaft and the sun's shadow has the same hole.
-          It is rebuilt for a box only: when a shape is added and when GameEngine.terrainChanged reports the land moved under a shape.
-   tube mesh    each shape becomes an inward-facing tube mesh (rings along the points, half-sphere caps). Its shader throws away whatever lies above the ground
-          (plus a small lip, setting "Cave mouth lip"), which is the CSG part: the visible cave is the shape minus the open air, and the ground is the
-          land minus the shape. Lit with the sun (the hill above casts its shadow into it), the spot light, and sky light that fades with how deep
-          under the surface a point is. Drawn into the shadow maps too.
-   collision    the player and the shots/debris ask Holes.ground(x,y,z,h) for the ground: inside a hole or a cave there is no height-map ground, and
-          Holes.collideSphere (one of GE_COLLIDERS) keeps a sphere inside the tube wherever that wall is under the ground. Collidable rocks are not
-          felt inside a cave (their clipped parts are not there).
-   rocks        static rocks are clipped while they are merged (the hook in rocks/ge_rocks.js): a triangle wholly inside a cave (under the ground) or wholly
-          inside another rock's inner sphere is cut out (setting "Rocks where they overlap": Leave (today) / Cut hidden parts). The rock shader also
-          throws away the pixels inside a cave, so a rock that reaches into a tunnel is cut exactly at its wall.
-   plants       a new opening clears the plant density maps over it and removes the trees, bushes and rocks at its mouth (through terrainChanged).
-   Commands: cave [x z] [r] (a cave into the nearest hillside), cave clear, punch [r] [x z] (a crater that opens a shaft), holes (the report).
-   The setting "Punch through" in Destructible terrain makes every crater open a shaft (depth: "Punch-through: shaft depth").
-   Not done: water does not flow into a hole (a hole under a lake keeps the lake's surface over it); the WebGPU engine does not cut holes yet; openings are
-   not kept when the world is built again.
+   Predator Engine · terrain · constants, shader text and helpers of holes.js that other systems use (terrain/holes_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before holes.js.
    ===================================================================== */
 const GE_HOLE_RES = 1024, GE_HOLE_SEGS = 24, GE_ROCK_OVERLAP = ['Leave (today)', 'Cut hidden parts'];
 /* GLSL hooks (each used by one shader, compiled in only while the frame flag HOLES is on) */
@@ -21582,27 +22492,55 @@ const GE_HOLE_ROCKM = `
   if(uCvN>1&&geCvSd(vP)<0.&&vP.y<geHoleHT(vP.xz)+uCvLip) discard;
 #endif
 `;
-const GE_CAVE_VS = `#version 300 es
-  precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; uniform mat4 uVP; ${GE_BEND} out vec3 vP,vN;
-  void main(){ vP=aP; vN=aN; gl_Position=uVP*vec4(geBend(vP),1.); }`;
 /* the uniforms the terrain-side shaders read (merged into the terrain's G0 block) */
 function geHoleU() {
-  return typeof Holes !== 'undefined' ? Holes.uniG0() : null;
+  return Predator.R.holes ? Predator.R.holes.uniG0() : null;
 }
 /* the extra ground meshes in a pass: the cave tubes and the near-camera detail mesh (main pass, or a shadow cascade when depth is set) */
 function geHoleDraw(P, U, X, depth, stride) {
-  if (typeof Holes !== 'undefined')
-    Holes.draw(P, U, X, depth);
-  if (typeof DetailMesh !== 'undefined')
-    DetailMesh.draw(P, U, X, depth, stride);
+  if (Predator.R.holes)
+    Predator.R.holes.draw(P, U, X, depth);
+  if (Predator.R.detailmesh)
+    Predator.R.detailmesh.draw(P, U, X, depth, stride);
 }
 /* static rock merge: true cuts this triangle (inside a cave, or inside another rock) */
 function geRockClip(r, pos, a, b, c) {
-  return typeof Holes !== 'undefined' && Holes.rockClip(r, pos, a, b, c);
+  return Predator.R.holes && Predator.R.holes.rockClip(r, pos, a, b, c);
 }
+
+/* =====================================================================
+   Predator Engine · terrain · true holes and caves (terrain/holes.js): class HoleSystem (Holes).
+   The ground is a height map, so on its own it cannot have an opening. This system cuts openings and fills them with real shapes:
+   shapes       every opening is a shape: a tube along a few points, each point with its own radius (a straight cone-capsule between two points, rounded at
+          both ends). A cave is a tube going into a hillside and ending in a wider chamber; a punch-through crater is a short upright tube (a shaft) with a
+          rounded floor. The same numbers drive the drawing, the hole in the ground, the collision and the rock clipping, so they always agree.
+   hole mask    a 1024 x 1024 map over the world (one byte per texel, smoothed when read): a texel is a hole where the ground's surface lies inside a shape
+          (shrunk a little, so the ground's edge tucks behind the tube's wall). The terrain's shader, its depth pre-pass, the shadow pass (both use the
+          same depth shader) and the road shader throw those pixels away, so light falls down a shaft and the sun's shadow has the same hole.
+          It is rebuilt for a box only: when a shape is added and when GameEngine.terrainChanged reports the land moved under a shape.
+   tube mesh    each shape becomes an inward-facing tube mesh (rings along the points, half-sphere caps). Its shader throws away whatever lies above the ground
+          (plus a small lip, setting "Cave mouth lip"), which is the CSG part: the visible cave is the shape minus the open air, and the ground is the
+          land minus the shape. Lit with the sun (the hill above casts its shadow into it), the spot light, and sky light that fades with how deep
+          under the surface a point is. Drawn into the shadow maps too.
+   collision    the player and the shots/debris ask Holes.ground(x,y,z,h) for the ground: inside a hole or a cave there is no height-map ground, and
+          Holes.collideSphere (one of GE_COLLIDERS) keeps a sphere inside the tube wherever that wall is under the ground. Collidable rocks are not
+          felt inside a cave (their clipped parts are not there).
+   rocks        static rocks are clipped while they are merged (the hook in rocks/ge_rocks.js): a triangle wholly inside a cave (under the ground) or wholly
+          inside another rock's inner sphere is cut out (setting "Rocks where they overlap": Leave (today) / Cut hidden parts). The rock shader also
+          throws away the pixels inside a cave, so a rock that reaches into a tunnel is cut exactly at its wall.
+   plants       a new opening clears the plant density maps over it and removes the trees, bushes and rocks at its mouth (through terrainChanged).
+   Commands: cave [x z] [r] (a cave into the nearest hillside), cave clear, punch [r] [x z] (a crater that opens a shaft), holes (the report).
+   The setting "Punch through" in Destructible terrain makes every crater open a shaft (depth: "Punch-through: shaft depth").
+   Not done: water does not flow into a hole (a hole under a lake keeps the lake's surface over it); the WebGPU engine does not cut holes yet; openings are
+   not kept when the world is built again.
+   ===================================================================== */
+const GE_CAVE_VS = `#version 300 es
+  precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; uniform mat4 uVP; ${GE_BEND} out vec3 vP,vN;
+  void main(){ vP=aP; vN=aN; gl_Position=uVP*vec4(geBend(vP),1.); }`;
 class HoleSystem extends PESystem {
   static key = 'holes';
-  static needs = ['terrain', 'water'];
+  static needs = ['terrain', 'water', 'events', 'vegetation'];
+  static uses = ['detailmesh', 'destruct', 'rocks', 'commands']; /* asked for when they are there */
   constructor() {
     super('terrain.holes', { label: 'Holes and caves: openings in the ground, cave tubes, collision, rock clipping', file: 'terrain/holes.js', groups: ['Holes'] });
     this.shapes = [];
@@ -21646,19 +22584,19 @@ class HoleSystem extends PESystem {
       return S.cave(x, z, { r });
     }, 'cave [x z] [r]: carve a cave into the nearest hillside (where you look, or at x z); cave clear fills every opening again');
     R.commands.on('punch', (a, b, c) => {
-      const r = a != null && a !== '' ? +a : undefined, at = b != null && c != null ? { x: +b, z: +c } : (typeof Destruct !== 'undefined' ? Destruct.aim(r || 8) : null);
-      if (!at || typeof Destruct === 'undefined')
+      const r = a != null && a !== '' ? +a : undefined, at = b != null && c != null ? { x: +b, z: +c } : (this.R.destruct ? this.R.destruct.aim(r || 8) : null);
+      if (!at || !this.R.destruct)
         return null;
-      return Destruct.crater(at.x, at.z, r, { punch: true });
+      return this.R.destruct.crater(at.x, at.z, r, { punch: true });
     }, 'punch [r] [x z]: a crater that breaks through into a shaft');
     R.commands.on('holes', () => S.report(), 'holes: the openings in the ground, caves and shafts');
     GE.cave = (x, z, o) => S.cave(x, z, o);
     GE.holes = () => S.report();
     GE.holeClear = () => S.clear();
-    Predator.flag('terrain.holes', () => (S.on() || (typeof DetailMesh !== 'undefined' && DetailMesh.active)) ? 'HOLES' : '');
+    Predator.flag('terrain.holes', () => (S.on() || (this.R.detailmesh && this.R.detailmesh.active)) ? 'HOLES' : '');
     Predator.uniforms('terrain.holes', 3, () => ({ uCv: { v4: S.cv }, uCvN: { i: S.on() && S.P().rockCaveClip !== false ? S.cvN : 0 }, uCvLip: S.P().holeLip ?? .15 }));
-    if (G.events)
-      G.events.on('terrainChanged', e => {
+    if (this.R.events)
+      this.R.events.on('terrainChanged', e => {
         if (!S.shapes.length || S.busy)
           return;
         const d = e.data || e;
@@ -21670,9 +22608,8 @@ class HoleSystem extends PESystem {
     }, 26);
   }
   tick(P) {
-    const G = this.G;
-    if (G.genN !== this.genN && !G.genJob && this.R.terrain.heights) {
-      this.genN = G.genN;
+    if (this.R.terrain.genN !== this.genN && !this.R.terrain.genJob && this.R.terrain.heights) {
+      this.genN = this.R.terrain.genN;
       if (this.shapes.length)
         this.clear(true);
     }
@@ -21681,13 +22618,13 @@ class HoleSystem extends PESystem {
     if (rs !== this.rkSig) {
       const first = !this.rkSig;
       this.rkSig = rs;
-      if (!first && typeof Rocks !== 'undefined')
-        Rocks.sig = '';
+      if (!first && this.R.rocks)
+        this.R.rocks.sig = '';
     }
-    if (typeof Rocks !== 'undefined' && !Rocks._holeWrap && Rocks.collideSphere) {
-      const f = Rocks.collideSphere.bind(Rocks), S = this;
-      Rocks._holeWrap = true;
-      Rocks.collideSphere = function (x, y, z, rad, N) {
+    if (this.R.rocks && !this.R.rocks._holeWrap && this.R.rocks.collideSphere) {
+      const f = this.R.rocks.collideSphere.bind(this.R.rocks), S = this;
+      this.R.rocks._holeWrap = true;
+      this.R.rocks.collideSphere = function (x, y, z, rad, N) {
         return S.inCave(x, y, z) ? 0 : f(x, y, z, rad, N);
       };
     }
@@ -21764,7 +22701,6 @@ class HoleSystem extends PESystem {
     const d = this.sd(x, y, z);
     if (d <= -rad || d > rad * 2)
       return 0;
-    const G = this.G;
     if (d >= 0 && !(this.maskAt(x, z) > 127 || y < this.R.terrain.heightAt(x, z)))
       return 0; /* outside the tube: in the open air (or in solid ground, which the height map handles) */
     const g = this.grad(x, y, z, this._g), wx = x - g[0] * d, wy = y - g[1] * d, wz = z - g[2] * d;
@@ -21789,7 +22725,6 @@ class HoleSystem extends PESystem {
     return [B[0], B[1], B[2], B[3], B[4], B[5]];
   }
   add(kind, pts, o = {}) {
-    const G = this.G;
     if (!this.R.terrain.heights)
       return null;
     const s = { kind, pts, box: this.boxOf(pts), seed: this.shapes.length * 7 + 3 };
@@ -21808,19 +22743,19 @@ class HoleSystem extends PESystem {
     this.busy = true;
     try {
       this.maskBox(B[0] - 2, B[1] - 2, B[2] + 2, B[3] + 2, true);
-      if (o.clear !== false && G.terrainChanged) {
+      if (o.clear !== false && this.R.destruct.terrainChanged) {
         const c = o.clear || { x: pts[0].x, z: pts[0].z, r: pts[0].r * 1.6 };
-        G.terrainClear = G.terrainClear || [];
-        G.terrainClear.push(c);
-        G.terrainChanged(B[0] - 2, B[1] - 2, B[2] + 2, B[3] + 2, { clear: c });
+        this.R.terrain.terrainClear = this.R.terrain.terrainClear || [];
+        this.R.terrain.terrainClear.push(c);
+        this.R.destruct.terrainChanged(B[0] - 2, B[1] - 2, B[2] + 2, B[3] + 2, { clear: c });
       }
     }
     finally {
       this.busy = false;
     }
-    G.shDirty = true;
-    if (typeof Rocks !== 'undefined')
-      Rocks.sig = '';
+    this.R.water.shDirty = true;
+    if (this.R.rocks)
+      this.R.rocks.sig = '';
     return s;
   }
   /* the shapes' points as shader uniforms (the most recent first, as many as fit); the first point of each shape has a negative radius */
@@ -21843,7 +22778,7 @@ class HoleSystem extends PESystem {
     this.cvN = k;
   }
   clear(quiet) {
-    const G = this.G, had = this.shapes.length;
+    const had = this.shapes.length;
     for (const s of this.shapes)
       if (s.mesh)
         this.free(s.mesh);
@@ -21856,12 +22791,12 @@ class HoleSystem extends PESystem {
       this.upload(0, 0, GE_HOLE_RES, GE_HOLE_RES);
     }
     this.stat.holeTexels = 0;
-    G.shDirty = true;
-    if (typeof Rocks !== 'undefined')
-      Rocks.sig = '';
-    if (!quiet && had && G.terrainChanged)
+    this.R.water.shDirty = true;
+    if (this.R.rocks)
+      this.R.rocks.sig = '';
+    if (!quiet && had && this.R.destruct.terrainChanged)
       for (const B of boxes)
-        G.terrainChanged(B[0] - 2, B[1] - 2, B[2] + 2, B[3] + 2);
+        this.R.destruct.terrainChanged(B[0] - 2, B[1] - 2, B[2] + 2, B[3] + 2);
     return { cleared: had };
   }
   /* ---------- the hole mask ---------- */
@@ -21892,7 +22827,6 @@ class HoleSystem extends PESystem {
   }
   /* a texel is a hole where the ground's surface lies inside a shape by more than the shrink; plants over a new hole are cleared */
   maskBox(x0, z0, x1, z1, clearPlants) {
-    const G = this.G;
     if (!this.R.terrain.heights)
       return;
     this.ensureTex();
@@ -21913,13 +22847,13 @@ class HoleSystem extends PESystem {
           }
         }
       }
-    if (clearPlants && G.PL)
+    if (clearPlants && this.R.terrain.PL)
       for (const c of cl) {
         for (let k = 0; k < 4; k++)
-          G.PL[c * 4 + k] = 0;
-        if (G.PL2) {
-          G.PL2[c * 4] = 0;
-          G.PL2[c * 4 + 1] = 0;
+          this.R.terrain.PL[c * 4 + k] = 0;
+        if (this.R.terrain.PL2) {
+          this.R.terrain.PL2[c * 4] = 0;
+          this.R.terrain.PL2[c * 4 + 1] = 0;
         }
       }
     this.upload(i0, j0, i1 - i0 + 1, j1 - j0 + 1);
@@ -21930,10 +22864,10 @@ class HoleSystem extends PESystem {
     this.stat.holeTexels = tot * 7;
     this.stat.boxTexels = cnt;
     this.stat.maskMs = +(performance.now() - t0).toFixed(2);
-    G.shDirty = true;
+    this.R.water.shDirty = true;
   }
   uniG0() {
-    const P = this.P(), dm = typeof DetailMesh !== 'undefined' ? DetailMesh.square() : null, U = this._u || (this._u = { uHole: { tex: null }, uHoleS: 0, uDP: new Float32Array(4) });
+    const P = this.P(), dm = this.R.detailmesh ? this.R.detailmesh.square() : null, U = this._u || (this._u = { uHole: { tex: null }, uHoleS: 0, uDP: new Float32Array(4) });
     if (!this.tex)
       this.ensureTex();
     U.uHole.tex = this.tex;
@@ -22056,11 +22990,10 @@ class HoleSystem extends PESystem {
   }
   /* ---------- drawing ---------- */
   prog(depth) {
-    const G = this.G;
     if (depth)
-      return G.p.caveD || (G.p.caveD = geProgram(GE_HEAD + `in vec3 vP,vN; out vec4 o; uniform sampler2D uT; uniform float uHoleS, uCvLip; ${GE_HOLE_HT}
+      return this.R.core.programs.caveD || (this.R.core.programs.caveD = geProgram(GE_HEAD + `in vec3 vP,vN; out vec4 o; uniform sampler2D uT; uniform float uHoleS, uCvLip; ${GE_HOLE_HT}
       void main(){ if(vP.y>geHoleHT(vP.xz)+uCvLip) discard; o=vec4(0.); }`, GE_CAVE_VS));
-    return G.p.cave || (G.p.cave = geProgram(GE_HEAD + `in vec3 vP,vN; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_CEL} uniform sampler2D uT; uniform float uHoleS, uCvLip; ${GE_HOLE_HT}
+    return this.R.core.programs.cave || (this.R.core.programs.cave = geProgram(GE_HEAD + `in vec3 vP,vN; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_CEL} uniform sampler2D uT; uniform float uHoleS, uCvLip; ${GE_HOLE_HT}
       float cvH(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
       float cvN(vec3 p){ vec3 i=floor(p), f=fract(p), u=f*f*(3.-2.*f); return mix(mix(mix(cvH(i),cvH(i+vec3(1,0,0)),u.x),mix(cvH(i+vec3(0,1,0)),cvH(i+vec3(1,1,0)),u.x),u.y),mix(mix(cvH(i+vec3(0,0,1)),cvH(i+vec3(1,0,1)),u.x),mix(cvH(i+vec3(0,1,1)),cvH(i+vec3(1,1,1)),u.x),u.y),u.z); }
       float cvF(vec3 p){ float s=0., a=.5; for(int i=0;i<4;i++){ s+=a*cvN(p); p=p*2.03+17.1; a*=.5; } return s; }
@@ -22078,8 +23011,8 @@ class HoleSystem extends PESystem {
   draw(P, U, X, depth) {
     if (!this.on())
       return;
-    const pr = this.prog(depth), G = this.G, lip = P.holeLip ?? .15;
-    geUse(pr, depth ? { uVP: U.uVP, uT: G.T, uHoleS: 1 / this.R.terrain.size, uCvLip: lip, uBendR: 0 } : { ...U, uHoleS: 1 / this.R.terrain.size, uCvLip: lip });
+    const pr = this.prog(depth), lip = P.holeLip ?? .15;
+    geUse(pr, depth ? { uVP: U.uVP, uT: this.R.vegetation.T, uHoleS: 1 / this.R.terrain.size, uCvLip: lip, uBendR: 0 } : { ...U, uHoleS: 1 / this.R.terrain.size, uCvLip: lip });
     gl.disable(gl.CULL_FACE);
     let calls = 0;
     const pl = depth ? null : FXR.planes(U.uVP);
@@ -22109,7 +23042,7 @@ class HoleSystem extends PESystem {
   }
   /* ---------- rock clipping (called for every static rock triangle while the rocks are merged) ---------- */
   rockPrep(r) {
-    const R = typeof Rocks !== 'undefined' ? Rocks : null;
+    const R = this.R.rocks ? this.R.rocks : null;
     if (!R || !R.list)
       return null;
     const P = this.P(), key = R.list;
@@ -22185,7 +23118,7 @@ class HoleSystem extends PESystem {
         }
       }
     if (r._cv) {
-      const G = this.G, ins = q => {
+      const ins = q => {
         const x = pos[q], y = pos[q + 1], z = pos[q + 2];
         if (y > this.R.terrain.heightAt(x, z))
           return false;
@@ -22203,25 +23136,25 @@ class HoleSystem extends PESystem {
   }
   /* ---------- making openings ---------- */
   slopeAt(x, z) {
-    const G = this.G, e = 2, a = (this.R.terrain.heightAt(x + e, z) - this.R.terrain.heightAt(x - e, z)) / (2 * e), b = (this.R.terrain.heightAt(x, z + e) - this.R.terrain.heightAt(x, z - e)) / (2 * e);
+    const e = 2, a = (this.R.terrain.heightAt(x + e, z) - this.R.terrain.heightAt(x - e, z)) / (2 * e), b = (this.R.terrain.heightAt(x, z + e) - this.R.terrain.heightAt(x, z - e)) / (2 * e);
     return [a, b, Math.hypot(a, b)];
   }
   /* a cave: from the steepest hillside near (x,z), straight into the hill, gently down, ending in a wider chamber */
   cave(x, z, o = {}) {
-    const G = this.G, P = this.P();
+    const P = this.P();
     if (!this.R.terrain.heights)
       return null;
     if (P.holes === false)
       return { off: 'Holes and caves are off (setting)' };
     if (x == null || z == null || !isFinite(x) || !isFinite(z)) {
-      const at = typeof Destruct !== 'undefined' ? Destruct.aim(12) : { x: 0, z: 0 };
+      const at = this.R.destruct ? this.R.destruct.aim(12) : { x: 0, z: 0 };
       if (!at)
         return null;
       x = at.x;
       z = at.z;
     }
     const t0 = performance.now(), r = Math.max(1.2, +(o.r ?? P.caveR ?? 3.2) || 3.2), len = o.len ?? P.caveLen ?? 30, sea = this.R.water.seaBase ? 0 : -1e9, Hh = this.R.terrain.size * .5 - r * 4 - len;
-    const wet = (px, pz) => G.waterAt && G.waterAt(px, pz) > this.R.terrain.heightAt(px, pz) + .03;
+    const wet = (px, pz) => this.R.water.waterAt && this.R.water.waterAt(px, pz) > this.R.terrain.heightAt(px, pz) + .03;
     let best = null;
     for (let rad = 0; rad <= 90 && !(best && best.s > .5 && best.s < 1.05); rad += 6) {
       const nk = rad ? Math.max(8, Math.round(rad / 2)) : 1;
@@ -22256,7 +23189,7 @@ class HoleSystem extends PESystem {
   }
   /* a punch-through crater: an upright shaft under the crater's floor, with a rounded bottom */
   punch(x, z, r, o = {}) {
-    const G = this.G, P = this.P();
+    const P = this.P();
     if (P.holes === false)
       return null;
     const rr = Math.max(1, r * (P.punchR ?? .45)), dep = o.punchDepth ?? P.punchDepth ?? 12;
@@ -22347,7 +23280,8 @@ const GE_INT_FS = () => GE_HEAD + `in vec3 vP; in vec3 vN; in float vM; layout(l
     o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`;
 class InteriorSystem extends PESystem {
   static key = 'interiors';
-  static needs = ['terrain'];
+  static needs = ['terrain', 'frame', 'destruct', 'player', 'wind', 'renderer'];
+  static uses = ['rocks', 'log', 'commands', 'sky']; /* asked for when they are there */
   constructor() {
     super('world.interiors', { label: 'Interiors: rooms with doorways, portal culling, interior light', file: 'interiors/ge_interiors.js', groups: ['Interiors'] });
     this.rooms = [];
@@ -22374,14 +23308,14 @@ class InteriorSystem extends PESystem {
     const G = this.G = R.engine, S = this;
     if (typeof GE_COLLIDERS !== 'undefined')
       GE_COLLIDERS.push(() => S.rooms.length ? S : null); /* walls, roof, floor and furniture push the player and shots out */
-    const prev = G.propsDraw;
-    G.propsDraw = function (P, U, depth) {
+    const prev = this.R.core.hook('propsDraw');
+    this.R.core.hook('propsDraw', function (P, U, depth) {
       if (prev)
         prev.call(this, P, U, depth);
       if (depth)
         S.drawDepth(P, U);
-    }; /* the shell into the sun's cascades */
-    Object.assign(GameEngine, { passInteriorState(X) {
+    }); /* the shell into the sun's cascades */
+    Predator.define({ passInteriorState(X) {
         S.frame(X);
       } });
     Predator.pass({ fn: 'passInteriorState', sys: this.name, label: 'interiors: inside or out, the doorway on screen', reads: 'P eye VP w h PN geoOn', makes: '', at: 15 });
@@ -22393,7 +23327,6 @@ class InteriorSystem extends PESystem {
     return typeof state !== 'undefined' && state.game_engine && state.game_engine.fx || {};
   }
   command(a, b, c, d, e, f) {
-    const G = this.G;
     if (a === 'clear') {
       for (const r of this.rooms)
         this.free(r);
@@ -22421,9 +23354,9 @@ class InteriorSystem extends PESystem {
       return 'walking through the door of room ' + r.id + ' (' + this.walk.dur + ' s)';
     }
     if (a == null || a === '') {
-      if (!this.rooms.length && G.eye && G.cam) {
-        const f = G.cam.f, l = Math.hypot(f[0], f[2]) || 1;
-        return this.place(G.eye[0] + f[0] / l * 12, G.eye[2] + f[2] / l * 12, Math.atan2(-f[0], -f[2]) * 180 / Math.PI);
+      if (!this.rooms.length && this.R.frame.eye && this.R.frame.cam) {
+        const f = this.R.frame.cam.f, l = Math.hypot(f[0], f[2]) || 1;
+        return this.place(this.R.frame.eye[0] + f[0] / l * 12, this.R.frame.eye[2] + f[2] / l * 12, Math.atan2(-f[0], -f[2]) * 180 / Math.PI);
       }
       return this.report();
     }
@@ -22431,24 +23364,24 @@ class InteriorSystem extends PESystem {
   }
   /* a room: boxes in its own frame (x across, z from back to the door, y up from the floor), turned by yaw and moved to x, z */
   place(x, z, yawDeg = 0) {
-    const G = this.G, P = this.P();
+    const P = this.P();
     if (!this.R.terrain.heights)
       return 'no world yet';
     if (!Number.isFinite(x) || !Number.isFinite(z))
       return 'interior x z [yaw]';
     const W = P.intW ?? 6, Dp = P.intD ?? 5, Hh = P.intH ?? 2.8, t = .25, dw = 1.1, dh = 2.15, yaw = yawDeg * Math.PI / 180, r = { id: this.rooms.length + 1, x, z, yaw, W, D: Dp, H: Hh, t, dw, dh, dx: -W * .18, y: 0, ver: 0, vao: null };
     const R0 = Math.hypot(W, Dp) * .5 + t + 1;
-    if (P.intLevel !== false && typeof G.pad === 'function') {
-      const n0 = (G.pads || []).length, pd = G.pad(P, x, z, R0);
-      if (pd && G.pads && G.pads.length > n0)
-        G.pads.splice(G.pads.indexOf(pd), 1); /* levelled, but kept out of the props map (no house on it) */
-      if (typeof G.terrainChanged === 'function')
-        G.terrainChanged(x - R0 * 2, z - R0 * 2, x + R0 * 2, z + R0 * 2);
+    if (P.intLevel !== false && typeof this.R.terrain.pad === 'function') {
+      const n0 = (this.R.terrain.pads || []).length, pd = this.R.terrain.pad(P, x, z, R0);
+      if (pd && this.R.terrain.pads && this.R.terrain.pads.length > n0)
+        this.R.terrain.pads.splice(this.R.terrain.pads.indexOf(pd), 1); /* levelled, but kept out of the props map (no house on it) */
+      if (typeof this.R.destruct.terrainChanged === 'function')
+        this.R.destruct.terrainChanged(x - R0 * 2, z - R0 * 2, x + R0 * 2, z + R0 * 2);
     }
-    G.terrainClear = G.terrainClear || [];
-    G.terrainClear.push({ x, z, r: R0 });
-    if (typeof Rocks !== 'undefined')
-      Rocks.sig = ''; /* no rocks inside */
+    this.R.terrain.terrainClear = this.R.terrain.terrainClear || [];
+    this.R.terrain.terrainClear.push({ x, z, r: R0 });
+    if (this.R.rocks)
+      this.R.rocks.sig = ''; /* no rocks inside */
     r.floorT = performance.now() + 400;
     r.floorN = 0;
     this.rooms.push(r);
@@ -22458,7 +23391,6 @@ class InteriorSystem extends PESystem {
   }
   /* the floor sits just above the highest ground under the room (checked again once the levelled ground has settled) */
   floor(r) {
-    const G = this.G;
     let hi = -1e9;
     for (let i = -2; i <= 2; i++)
       for (let j = -2; j <= 2; j++) {
@@ -22588,8 +23520,8 @@ class InteriorSystem extends PESystem {
   }
   /* the test camera: after the engine's own camera (playCam), so it wins */
   wrapCam() {
-    const G = this.G, S = this, pc = G.playCam;
-    G.playCam = function (P, eye, ta) {
+    const S = this, pc = this.R.core.hook('playCam');
+    this.R.core.hook('playCam', function (P, eye, ta) {
       pc.call(this, P, eye, ta);
       const C = S.cam;
       if (!C) {
@@ -22607,21 +23539,21 @@ class InteriorSystem extends PESystem {
       ta[0] = C.x + f[0];
       ta[1] = C.y + f[1];
       ta[2] = C.z + f[2];
-      G.camUp = null;
-    };
+      S.R.player.camUp = null;
+    });
   }
   /* the outside passes wrapped once, on the first frame (every system's init has run by then, so each pass is the one the engine calls) */
   wrap() {
     if (this.wrapped)
       return;
     this.wrapped = true;
-    const G = this.G, S = this;
+    const S = this;
     this.wrapCam();
     for (const fn of GE_INT_OUT) {
-      const f = G[fn];
+      const f = this.R.core.hook(fn);
       if (typeof f !== 'function')
         continue;
-      G[fn] = function (X) {
+      this.R.core.hook(fn, function (X) {
         const s = S.st;
         if (s.cull && s.mode === 'inside' && !s.rect) {
           s.skipped++;
@@ -22642,10 +23574,10 @@ class InteriorSystem extends PESystem {
           return;
         }
         return f.call(this, X);
-      };
+      }, this.name);
     }
-    const fw = G.passWorld;
-    G.passWorld = function (X) {
+    const fw = this.R.core.hook('passWorld');
+    this.R.core.hook('passWorld', function (X) {
       const s = S.st;
       if (!S.rooms.length || X.P.intOn === false)
         return fw.call(this, X);
@@ -22679,18 +23611,18 @@ class InteriorSystem extends PESystem {
       gl.depthMask(true);
       S.draw(X, s.mode);
       this.pm('interiors');
-    };
-    const fc = G.passClouds;
-    G.passClouds = function (X) {
+    });
+    const fc = this.R.core.hook('passClouds');
+    this.R.core.hook('passClouds', function (X) {
       const s = S.st;
       if (!(s.cull && s.mode === 'inside' && !s.rect))
         return fc.call(this, X);
       const P = X.P, Sy = S.R.sky, own = P.cloudWindSrc === 'Own (old fixed drift)', csR = Sy && Sy.csR && P.sky === GE_SKY[0] && P.onClouds !== false ? Sy.csR : null;
       s.skipped++; /* the last clouds kept, nothing marched */
-      Object.assign(X, { skyMode: csR ? 0 : 1, csR, HW2: Math.max(1800, this.S * 2.5), ck: P.cloudScale * 420 / this.S, cwind: own ? Wind.cloudOwn(this.time) : Wind.cloudX, wk: Wind.now.speed / 10 });
-    };
-    const fu = G.passCull;
-    G.passCull = function (X) {
+      Object.assign(X, { skyMode: csR ? 0 : 1, csR, HW2: Math.max(1800, this.S * 2.5), ck: P.cloudScale * 420 / this.S, cwind: own ? S.R.wind.cloudOwn(this.time) : S.R.wind.cloudX, wk: S.R.wind.now.speed / 10 });
+    });
+    const fu = this.R.core.hook('passCull');
+    this.R.core.hook('passCull', function (X) {
       const s = S.st;
       if (!(s.cull && s.mode === 'inside' && S.P().intNarrow !== false))
         return fu.call(this, X);
@@ -22702,9 +23634,9 @@ class InteriorSystem extends PESystem {
       finally {
         X.VP = VP;
       }
-    }; /* the culling frustum narrowed to the doorway */
-    const fs = G.passShadows;
-    G.passShadows = function (X) {
+    }); /* the culling frustum narrowed to the doorway */
+    const fs = this.R.core.hook('passShadows');
+    this.R.core.hook('passShadows', function (X) {
       const s = S.st;
       if (s.cull && s.mode === 'inside' && !s.rect && X.P.intShadows !== GE_INT_SH[1] && this.shC && this.shC.length) {
         s.skipped++;
@@ -22712,16 +23644,16 @@ class InteriorSystem extends PESystem {
         return;
       }
       return fs.call(this, X);
-    };
-    const fa = G.aeStep;
+    });
+    const fa = this.R.core.hook('aeStep');
     if (typeof fa === 'function')
-      G.aeStep = function (P, src, dt) {
+      this.R.core.hook('aeStep', function (P, src, dt) {
         const k = S.k;
         if (k < .002)
           return fa.call(this, P, src, dt);
         const m0 = P.autoExpMax ?? 1.3; /* inside, the exposure may open further */
         return fa.call(this, { ...P, autoExpMax: m0 + ((P.intExpMax ?? 3) - m0) * k }, src, dt);
-      };
+      });
   }
   clearScene(X) {
     target(X.g);
@@ -22823,8 +23755,8 @@ class InteriorSystem extends PESystem {
       }
       catch (e) {
         this.failed = String(e && e.message || e).slice(0, 500);
-        if (typeof PELog !== 'undefined')
-          PELog.add('interiors shader', this.failed);
+        if (this.R.log)
+          this.R.log.add('interiors shader', this.failed);
       }
     }
     return this.prg;
@@ -22968,13 +23900,13 @@ class InteriorSystem extends PESystem {
   report() {
     const s = this.st, P = this.P();
     return { rooms: this.rooms.map(r => ({ id: r.id, at: [+r.x.toFixed(1), +r.y.toFixed(2), +r.z.toFixed(1)], yaw: +(r.yaw * 180 / Math.PI).toFixed(1), size: [r.W, r.D, r.H], tris: r.tris, faces: { inner: r.nI / 6, jamb: r.nJ / 6, outer: r.nO / 6 }, insideSeen: this.st.room === r && this.st.mode !== 'outside' ? 'camera in it' : r.view ? 'through the door' : 'culled' })),
-      mode: s.mode, room: s.room ? s.room.id : null, portal: s.portal, rect: s.rect ? s.rect.map(v => +v.toFixed(3)) : null, culling: P.intCull || GE_INT_CULL[0], passesSkipped: s.skipped, roomDraws: s.calls, insideK: +this.k.toFixed(3), exposure: +(this.G.ae ?? 1).toFixed(3), colliders: this.colN, camera: this.cam ? (this.cam.walk ? 'walk' : 'test') : 'engine' };
+      mode: s.mode, room: s.room ? s.room.id : null, portal: s.portal, rect: s.rect ? s.rect.map(v => +v.toFixed(3)) : null, culling: P.intCull || GE_INT_CULL[0], passesSkipped: s.skipped, roomDraws: s.calls, insideK: +this.k.toFixed(3), exposure: +(this.R.renderer.ae ?? 1).toFixed(3), colliders: this.colN, camera: this.cam ? (this.cam.walk ? 'walk' : 'test') : 'engine' };
   }
   line() {
     const s = this.st;
     if (!this.rooms.length)
       return 'interiors: no room (command interior x z)';
-    return `interiors: ${this.rooms.length} room(s) · ${this.colSkip || 0} outside collision tests skipped · camera ${s.mode}${s.room ? ' room ' + s.room.id : ''} · door ${s.portal || '-'}${s.rect ? ' [' + s.rect.map(v => v.toFixed(2)).join(',') + ']' : ''} · ${s.skipped} outside passes skipped · ${s.calls} room draws (${s.innerDrawn} insides drawn, ${s.innerCulled} culled) · exposure ${(this.G.ae ?? 1).toFixed(2)}`;
+    return `interiors: ${this.rooms.length} room(s) · ${this.colSkip || 0} outside collision tests skipped · camera ${s.mode}${s.room ? ' room ' + s.room.id : ''} · door ${s.portal || '-'}${s.rect ? ' [' + s.rect.map(v => v.toFixed(2)).join(',') + ']' : ''} · ${s.skipped} outside passes skipped · ${s.calls} room draws (${s.innerDrawn} insides drawn, ${s.innerCulled} culled) · exposure ${(this.R.renderer.ae ?? 1).toFixed(2)}`;
   }
 }
 GameEngine.schema.Interiors = { intCollide: { v: true, label: 'Deep inside a room: collide with the room only (nothing outside is tested)' }, intOn: { v: true, label: 'Interiors: draw the rooms (command interior x z places a test room with a door)' },
@@ -23017,7 +23949,8 @@ const GE_DETAIL_VS = `#version 300 es
     h+=texture(uDet,xz/uS+.5).r*uDK.x*w; vP=vec3(xz.x,h,xz.y); gl_Position=uVP*vec4(geBend(vP),1.); }`;
 class DetailMeshSystem extends PESystem {
   static key = 'detailmesh';
-  static needs = ['terrain', 'water'];
+  static needs = ['terrain', 'water', 'frame', 'vegetation', 'texcomp'];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('terrain.detailmesh', { label: 'Near-camera detail mesh: the fine relief as geometry', file: 'terrain/detail_mesh.js', groups: ['TerrainDetail'] });
     this.tex = null;
@@ -23037,9 +23970,9 @@ class DetailMeshSystem extends PESystem {
   init(R) {
     this.R = R;
     const G = this.G = R.engine, S = this;
-    const rb = G.reliefBake;
+    const rb = this.R.core.hook('reliefBake');
     if (typeof rb === 'function')
-      G.reliefBake = function (P) {
+      this.R.core.hook('reliefBake', function (P) {
         try {
           if (this.rel && this.rel.hi)
             S.capture(this.rel, P);
@@ -23050,7 +23983,7 @@ class DetailMeshSystem extends PESystem {
           console.warn('detail mesh', e);
         }
         return rb.apply(this, arguments);
-      };
+      });
     R.commands.on('detailmesh', a => {
       if (a) {
         const m = GE_DETAIL_MODES.find(o => o.toLowerCase().startsWith(String(a).toLowerCase()));
@@ -23066,10 +23999,10 @@ class DetailMeshSystem extends PESystem {
   }
   /* the detail height from the erosion's fine height map: what the 256 grid does not hold */
   capture(rel, P) {
-    const t0 = performance.now(), G = this.G, n = rel.n, hi = rel.hi, low = rel.low, N = GE_N;
+    const t0 = performance.now(), n = rel.n, hi = rel.hi, low = rel.low, N = GE_N;
     if (!hi || !low || hi.length !== n * n)
       return;
-    const RD = G.RD, HW = this.R.terrain.heights, bw = this.R.water.seaBase, bh = P.beachH ?? 2, Mk = new Float32Array(N * N);
+    const RD = this.R.terrain.RD, HW = this.R.terrain.heights, bw = this.R.water.seaBase, bh = P.beachH ?? 2, Mk = new Float32Array(N * N);
     for (let c = 0; c < N * N; c++)
       Mk[c] = (RD ? geSS(1.1, 2.6, RD[c]) : 1) * (bw && HW ? geSS(bh + 1.5, bh + 8, HW[c]) : 1);
     const D = new Float32Array(n * n), bil = (A, u, v) => {
@@ -23112,11 +24045,11 @@ class DetailMeshSystem extends PESystem {
   }
   /* the square: K cells wide, snapped to every fourth grid point round the camera */
   place(P) {
-    if (!this.active || !this.G.eye) {
+    if (!this.active || !this.R.frame.eye) {
       this.sq = null;
       return;
     }
-    const G = this.G, N = GE_N, S = this.R.terrain.size, cell = S / N, K = Math.max(4, Math.round((P.detailCells ?? 12) / 4) * 4), sub = Math.max(2, Math.round(P.detailSub ?? 8)), e = G.eye;
+    const N = GE_N, S = this.R.terrain.size, cell = S / N, K = Math.max(4, Math.round((P.detailCells ?? 12) / 4) * 4), sub = Math.max(2, Math.round(P.detailSub ?? 8)), e = this.R.frame.eye;
     const u = (e[0] / S + .5) * N - .5, v = (e[2] / S + .5) * N - .5, ci = clamp(Math.round(u / 4) * 4 - K / 2, 4, N - 5 - K), cj = clamp(Math.round(v / 4) * 4 - K / 2, 4, N - 5 - K), x0 = ((ci + .5) / N - .5) * S, z0 = ((cj + .5) / N - .5) * S, hs = K * cell * .5;
     if (e[1] - this.R.terrain.heightAt(e[0], e[2]) > K * cell * 1.5) {
       this.sq = null;
@@ -23155,22 +24088,21 @@ class DetailMeshSystem extends PESystem {
     return this.grid = { M, vao, ib, n: I.length };
   }
   prog(depth) {
-    const G = this.G;
     if (depth)
-      return G.p.dmD || (G.p.dmD = geProgram(`#version 300 es
+      return this.R.core.programs.dmD || (this.R.core.programs.dmD = geProgram(`#version 300 es
       precision highp float; precision highp sampler2D; in vec3 vP; out vec4 o; ${GE_HOLE_DECL} void main(){
 #ifdef GE_HOLES
   if(texture(uHole,vP.xz*uHoleS+.5).r>.5) discard;
 #endif
   o=vec4(0.); }`, GE_DETAIL_VS));
-    if (!G.p.dm) {
-      const src = G.p.terrain && G.p.terrain._src ? G.p.terrain._src[0] : null;
+    if (!this.R.core.programs.dm) {
+      const src = this.R.core.programs.terrain && this.R.core.programs.terrain._src ? this.R.core.programs.terrain._src[0] : null;
       if (!src)
         return null;
-      G.p.dm = geProgram(src.replace(/^(#version[^\n]*\n)/, '$1#define GE_DPATCH 1\n'), GE_DETAIL_VS);
-      G.p.dm._tag = 'terrain';
+      this.R.core.programs.dm = geProgram(src.replace(/^(#version[^\n]*\n)/, '$1#define GE_DPATCH 1\n'), GE_DETAIL_VS);
+      this.R.core.programs.dm._tag = 'terrain';
     }
-    return G.p.dm;
+    return this.R.core.programs.dm;
   }
   draw(P, U, X, depth, stride) {
     const q = this.sq;
@@ -23179,17 +24111,17 @@ class DetailMeshSystem extends PESystem {
     const pr = this.prog(depth);
     if (!pr)
       return;
-    const G = this.G, g = this.ensureGrid(q.M), mode = P.detailMode;
+    const g = this.ensureGrid(q.M), mode = P.detailMode;
     const base = { uDO: [q.x0, q.z0, q.step, q.M], uDK: [P.detailK ?? 1, P.detailFade ?? 6, 0, 0] };
     if (depth)
-      geUse(pr, { ...(typeof geHoleU === 'function' ? geHoleU() : {}), uT: G.T, uN: { i: GE_N }, uS: this.R.terrain.size, uVP: U.uVP, uStride: { i: stride || 1 }, uBL: { u4: ZBL }, uBendR: 0, ...base });
+      geUse(pr, { ...(typeof geHoleU === 'function' ? geHoleU() : {}), uT: this.R.vegetation.T, uN: { i: GE_N }, uS: this.R.terrain.size, uVP: U.uVP, uStride: { i: stride || 1 }, uBL: { u4: ZBL }, uBendR: 0, ...base });
     else {
       geUse(pr, { ...U, ...base, ...(mode === GE_DETAIL_MODES[1] ? { uPar: 0, uPom: 0 } : {}) });
       gl.activeTexture(gl.TEXTURE14);
-      gl.bindTexture(gl.TEXTURE_2D_ARRAY, G.matT);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.R.texcomp.matT);
       gl.uniform1i(pr.u.uMat, 14);
       gl.activeTexture(gl.TEXTURE13);
-      gl.bindTexture(gl.TEXTURE_2D_ARRAY, G.matT2);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.R.texcomp.matT2);
       gl.uniform1i(pr.u.uMat2, 13);
     }
     gl.activeTexture(gl.TEXTURE15);
@@ -23220,6 +24152,12 @@ GameEngine.schema.TerrainDetail = { detailMode: { v: GE_DETAIL_MODES[0], options
   _note: 'The erosion\'s fine relief as real geometry round the camera: a fine square of mesh displaced by the detail height, blended into the terrain mesh at its edge. Parallax (today) draws no patch.' };
 
 /* =====================================================================
+   Predator Engine · nav · constants, shader text and helpers of ge_nav.js that other systems use (nav/ge_nav_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before ge_nav.js.
+   ===================================================================== */
+const GE_NAV_T = { walk: 0, road: 1, wade: 2, water: 3, steep: 4, blocked: 5, edge: 6 }, GE_NAV_NAMES = Object.keys(GE_NAV_T);
+
+/* =====================================================================
    Predator Engine · navigation (nav/ge_nav.js): class NavSystem (Nav). v180.
    A walking map of the island for paths, built from the land and what stands on it, the way a person on foot would see it:
    grid       one cell per height cell by default (Navigation: grid size 128, 256 or 512 a side). Each cell is one of
@@ -23243,7 +24181,6 @@ GameEngine.schema.TerrainDetail = { detailMode: { v: GE_DETAIL_MODES[0], options
         blocked, grey road, cyan wading), the last path (a yellow ribbon), or both; one translucent mesh over the land, one draw.
    Commands: nav (stats), nav path ax az bx bz, nav walk bx bz (the player follows a path there; nav walk stop). Report line: Nav.line().
    ===================================================================== */
-const GE_NAV_T = { walk: 0, road: 1, wade: 2, water: 3, steep: 4, blocked: 5, edge: 6 }, GE_NAV_NAMES = Object.keys(GE_NAV_T);
 const GE_NAV_COL = [[60, 200, 80], [170, 170, 185], [80, 220, 235], [40, 90, 230], [230, 50, 40], [190, 60, 220], [30, 30, 30]];
 const GE_NAV_VS = `#version 300 es
   precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec4 aC; uniform mat4 uVP; uniform vec3 uEye; uniform float uMode; ${GE_BEND} out vec3 vP; out vec4 vC;
@@ -23256,7 +24193,8 @@ const GE_NAV_FS = `#version 300 es
     o=vec4(c.rgb*(1.-.35*line),c.a*uGrid.z); }`;
 class NavSystem extends PESystem {
   static key = 'nav';
-  static needs = ['events', 'spatial', 'terrain', 'water'];
+  static needs = ['events', 'spatial', 'terrain', 'water', 'player', 'vegetation', 'roads', 'destruct', 'planet', 'lighting'];
+  static uses = ['commands', 'rocks', 'props']; /* asked for when they are there */
   static persist = ['walk', 'last']; /* reload keeps a path being walked */
   constructor() {
     super('ai.nav', { label: 'Navigation: walkable map and paths', file: 'nav/ge_nav.js', groups: ['Navigation'] });
@@ -23286,7 +24224,7 @@ class NavSystem extends PESystem {
     });
     Predator.expose(this.G, this, {}, { navPath: 'path', navCell: 'cell' });
     Predator.step('ai.nav', 'navigation: build, local rebuilds, path following', (dt, t, P) => this.update(dt, P), 96);
-    Object.assign(GameEngine, { passNav(X) {
+    Predator.define({ passNav(X) {
         N.draw(this, X);
       } });
     Predator.pass({ fn: 'passNav', sys: 'ai.nav', label: 'navigation debug overlay', reads: 'P g geoOn VP U', makes: '', at: 106.5 });
@@ -23305,7 +24243,7 @@ class NavSystem extends PESystem {
         this.walk = null;
         return 'stopped';
       }
-      const Y = this.G.ply;
+      const Y = this.R.player.ply;
       if (!Y || !Y.on)
         return { error: 'no player: switch the camera to a player mode first' };
       const p = this.path(Y.pos[0], Y.pos[2], n[0], n[1]);
@@ -23322,12 +24260,12 @@ class NavSystem extends PESystem {
   }
   /* --- building -------------------------------------------------------------------------------------------------- */
   signature(P) {
-    const G = this.G, Rk = this.R.rocks, Pr = this.R.props, SP = this.R.spatial;
+    const Rk = this.R.rocks, Pr = this.R.props, SP = this.R.spatial;
     const lay = n => {
       const l = SP.L.get(n);
       return l ? l.built + ':' + l.n : '-';
     };
-    return [G.genN, this.R.terrain.size, P.navRes, P.navMaxSlope, P.navSlopeCost, P.navWater, P.navRoad, P.navClear, this.ref(Rk && Rk.list), this.ref(this.G.veg && this.G.veg.ch), Pr && Pr.st && Pr.st.rocks ? Pr.st.rocks.length : '-', lay('object'), lay('trunk'), lay('bush')].join('|');
+    return [this.R.terrain.genN, this.R.terrain.size, P.navRes, P.navMaxSlope, P.navSlopeCost, P.navWater, P.navRoad, P.navClear, this.ref(Rk && Rk.list), this.ref(this.R.vegetation.veg && this.R.vegetation.veg.ch), Pr && Pr.st && Pr.st.rocks ? Pr.st.rocks.length : '-', lay('object'), lay('trunk'), lay('bush')].join('|');
   }
   ref(o) {
     if (!o)
@@ -23343,8 +24281,7 @@ class NavSystem extends PESystem {
       gS: new Float32Array(M), par: new Int32Array(M), stamp: new Uint32Array(M), closed: new Uint32Array(M), run: 0, heap: new Int32Array(M + 1), hf: new Float32Array(M + 1) };
   }
   update(dt, P) {
-    const G = this.G;
-    if (P.nav === false || !this.R.terrain.heights || !G.hAt)
+    if (P.nav === false || !this.R.terrain.heights || !this.R.terrain.heightAt)
       return;
     const sig = this.signature(P);
     if (sig !== this.sig) {
@@ -23391,7 +24328,7 @@ class NavSystem extends PESystem {
   /* height and material checksums per 16 x 16 block of height cells: an edit that skipped the contract still rebuilds the blocks it touched.
      One band of 16 blocks is checked each frame (4096 cells), so the whole map is looked at every 16 frames */
   bandSums(b, out) {
-    const H = this.R.terrain.heights, I = this.G.ID, N = GE_N;
+    const H = this.R.terrain.heights, I = this.R.terrain.ID, N = GE_N;
     for (let t = 0; t < 16; t++)
       out[b * 16 + t] = 0;
     for (let j = b * 16; j < b * 16 + 16; j++)
@@ -23417,9 +24354,9 @@ class NavSystem extends PESystem {
   rebuildBox(P, x0, z0, x1, z1) {
     if (this.dynClear)
       this.dynClear(); /* v181: the moving obstacles give their cells back first (nav/nav_dynamic.js) */
-    const g = this.g, G = this.G, n = g.n, cs = g.cs, S = this.R.terrain.size, Hh = S / 2, sea = !!this.R.water.seaBase, N = GE_N, HW = this.R.terrain.heights, same = n === N;
+    const g = this.g, n = g.n, cs = g.cs, S = this.R.terrain.size, Hh = S / 2, sea = !!this.R.water.seaBase, N = GE_N, HW = this.R.terrain.heights, same = n === N;
     const i0 = Math.max(0, Math.floor((x0 + Hh) / cs) - 1), i1 = Math.min(n - 1, Math.ceil((x1 + Hh) / cs) + 1), j0 = Math.max(0, Math.floor((z0 + Hh) / cs) - 1), j1 = Math.min(n - 1, Math.ceil((z1 + Hh) / cs) + 1);
-    const maxS = Math.tan((P.navMaxSlope ?? 38) * Math.PI / 180), sW = P.navSlopeCost ?? 3, road = P.navRoad ?? .6, swim = P.navWater === 'Swim (costly)', ID = G.ID, WD = G.WD, OC = G.OC, RM = G.RM, gnd = g.gnd;
+    const maxS = Math.tan((P.navMaxSlope ?? 38) * Math.PI / 180), sW = P.navSlopeCost ?? 3, road = P.navRoad ?? .6, swim = P.navWater === 'Swim (costly)', ID = this.R.terrain.ID, WD = this.R.water.WD, OC = this.R.terrain.OC, RM = this.R.roads.RM, gnd = g.gnd;
     for (let j = Math.max(0, j0 - 1); j <= Math.min(n - 1, j1 + 1); j++)
       for (let i = Math.max(0, i0 - 1); i <= Math.min(n - 1, i1 + 1); i++)
         gnd[j * n + i] = same ? HW[j * N + i] : this.R.terrain.heightAt((i + .5) * cs - Hh, (j + .5) * cs - Hh);
@@ -23432,7 +24369,7 @@ class NavSystem extends PESystem {
           g.cost[c] = 1e9;
           continue;
         }
-        const gx = (gnd[c + 1] - gnd[c - 1]) / (2 * cs), gz = (gnd[c + n] - gnd[c - n]) / (2 * cs), sl = Math.hypot(gx, gz), hc = same ? j * N + i : G.cellAt(x, z);
+        const gx = (gnd[c + 1] - gnd[c - 1]) / (2 * cs), gz = (gnd[c + n] - gnd[c - n]) / (2 * cs), sl = Math.hypot(gx, gz), hc = same ? j * N + i : this.R.terrain.cellAt(x, z);
         let ws = sea && OC && OC[hc] ? 0 : WD && WD[hc * 4] > .05 ? HW[hc] + WD[hc * 4] : -1e9;
         if (sea && h < 0)
           ws = Math.max(ws, 0);
@@ -23468,7 +24405,7 @@ class NavSystem extends PESystem {
   }
   /* what stands on the ground: blocks a cell (its centre within the thing's radius plus the walker's clearance) or adds cost */
   obstacles(P, i0, j0, i1, j1) {
-    const g = this.g, G = this.G, n = g.n, cs = g.cs, Hh = this.R.terrain.size / 2, clr = P.navClear ?? .35, bx0 = i0 * cs - Hh, bx1 = (i1 + 1) * cs - Hh, bz0 = j0 * cs - Hh, bz1 = (j1 + 1) * cs - Hh;
+    const g = this.g, n = g.n, cs = g.cs, Hh = this.R.terrain.size / 2, clr = P.navClear ?? .35, bx0 = i0 * cs - Hh, bx1 = (i1 + 1) * cs - Hh, bz0 = j0 * cs - Hh, bz1 = (j1 + 1) * cs - Hh;
     const disk = (x, z, r, add) => {
       if (x + r + cs < bx0 || x - r - cs > bx1 || z + r + cs < bz0 || z - r - cs > bz1)
         return;
@@ -23733,7 +24670,7 @@ class NavSystem extends PESystem {
   }
   /* nav walk: the player is steered along the path (the stick forward, turned to the next point) */
   follow(P) {
-    const W = this.walk, Y = this.G.ply;
+    const W = this.walk, Y = this.R.player.ply;
     if (!Y || !Y.on) {
       this.walk = null;
       return;
@@ -23832,10 +24769,10 @@ class NavSystem extends PESystem {
   }
   /* the map mesh: (M+1)^2 corners over the land, lifted a little over the ground or the water surface */
   mapMesh() {
-    const G = this.G, M = Math.min(this.g.n, 256), S = this.R.terrain.size, Hh = S / 2, D = this.dbg, pos = new Float32Array((M + 1) * (M + 1) * 3), idx = new Uint32Array(M * M * 6), sea = !!this.R.water.seaBase;
+    const M = Math.min(this.g.n, 256), S = this.R.terrain.size, Hh = S / 2, D = this.dbg, pos = new Float32Array((M + 1) * (M + 1) * 3), idx = new Uint32Array(M * M * 6), sea = !!this.R.water.seaBase;
     for (let j = 0; j <= M; j++)
       for (let i = 0; i <= M; i++) {
-        const x = -Hh + i * S / M, z = -Hh + j * S / M, h = this.R.terrain.heightAt(x, z), w = G.stillWaterAt ? G.stillWaterAt(x, z) : -1e9, y = Math.max(h, w, sea ? 0 : -1e9) + .3, o = (j * (M + 1) + i) * 3;
+        const x = -Hh + i * S / M, z = -Hh + j * S / M, h = this.R.terrain.heightAt(x, z), w = this.R.water.stillWaterAt ? this.R.water.stillWaterAt(x, z) : -1e9, y = Math.max(h, w, sea ? 0 : -1e9) + .3, o = (j * (M + 1) + i) * 3;
         pos[o] = x;
         pos[o + 1] = y;
         pos[o + 2] = z;
@@ -23850,7 +24787,7 @@ class NavSystem extends PESystem {
     this.vao(D, 'map', pos, null, idx);
   }
   pathMesh() {
-    const D = this.dbg, L = this.last, G = this.G;
+    const D = this.dbg, L = this.last;
     if (!L || !L.ok) {
       if (D.path) {
         gl.deleteVertexArray(D.path.vao);
@@ -23870,7 +24807,7 @@ class NavSystem extends PESystem {
     pts.push([e[0], e[2]]);
     const pos = [], col = [], idx = [], sea = !!this.R.water.seaBase;
     pts.forEach((p, k) => {
-      const q = pts[Math.min(k + 1, pts.length - 1)], o = pts[Math.max(k - 1, 0)], dx = q[0] - o[0], dz = q[1] - o[1], l = Math.hypot(dx, dz) || 1, nx = -dz / l, nz = dx / l, ws = G.stillWaterAt ? G.stillWaterAt(p[0], p[1]) : -1e9;
+      const q = pts[Math.min(k + 1, pts.length - 1)], o = pts[Math.max(k - 1, 0)], dx = q[0] - o[0], dz = q[1] - o[1], l = Math.hypot(dx, dz) || 1, nx = -dz / l, nz = dx / l, ws = this.R.water.stillWaterAt ? this.R.water.stillWaterAt(p[0], p[1]) : -1e9;
       const y = Math.max(this.R.terrain.heightAt(p[0], p[1]), ws, sea ? 0 : -1e9) + .45, f = k / (pts.length - 1);
       pos.push(p[0], y, p[1], p[0], y, p[1]);
       col.push(nx, nz, 1, f, nx, nz, -1, f); /* both edges at the centre line: the vertex shader spreads them by the distance */
@@ -23907,7 +24844,7 @@ class NavSystem extends PESystem {
     gl.colorMask(true, true, true, false);
     gl.enable(gl.POLYGON_OFFSET_FILL);
     gl.polygonOffset(-2, -8);
-    const base = { uVP: VP, uEye: X.eye || [0, 0, 0], uBendR: U && U.uBendR !== undefined ? U.uBendR : (G.bendR || 0) };
+    const base = { uVP: VP, uEye: X.eye || [0, 0, 0], uBendR: U && U.uBendR !== undefined ? U.uBendR : (this.R.planet.bendR || 0) };
     if (showMap && D.map) {
       geUse(D.prog, { ...base, uMap: { tex: D.tex }, uGrid: [this.R.terrain.size, this.g.n, P.navAlpha ?? .8, 0], uMode: 1 });
       gl.bindVertexArray(D.map.vao);
@@ -23925,11 +24862,11 @@ class NavSystem extends PESystem {
     gl.disable(gl.BLEND);
     gl.depthMask(true);
     gl.enable(gl.DEPTH_TEST);
-    if (G.pm)
-      G.pm('navigation overlay');
+    if (this.R.lighting.pm)
+      this.R.lighting.pm('navigation overlay');
   }
   report() {
-    return { ...this.stat, fullBuilds: this.nFull, localRebuilds: this.nLocal, walking: !!this.walk, contract: typeof GameEngine.terrainChanged === 'function' ? 'GameEngine.terrainChanged (event terrainChanged)' : 'not in this build: the tile check catches edits' };
+    return { ...this.stat, fullBuilds: this.nFull, localRebuilds: this.nLocal, walking: !!this.walk, contract: typeof this.R.destruct.terrainChanged === 'function' ? 'GameEngine.terrainChanged (event terrainChanged)' : 'not in this build: the tile check catches edits' };
   }
   line() {
     const s = this.stat;
@@ -23960,7 +24897,8 @@ GameEngine.schema.Navigation = { nav: { v: true, label: 'Navigation map (paths f
    ===================================================================== */
 class NavDynamicSystem extends PESystem {
   static key = 'navDyn';
-  static needs = ['nav', 'terrain'];
+  static needs = ['nav', 'terrain', 'entities', 'player'];
+  static uses = ['changed', 'commands', 'rocks', 'vehicles']; /* asked for when they are there */
   constructor() {
     super('ai.navDyn', { label: 'Navigation: moving obstacles as temporary cells', file: 'nav/nav_dynamic.js', groups: ['Navigation'] });
     this.cells = [];
@@ -23978,8 +24916,8 @@ class NavDynamicSystem extends PESystem {
     const N = R.nav;
     this.N = N;
     N.dynClear = () => this.clear();
-    if (!GameEngine.navMovers)
-      GameEngine.navMovers = [];
+    if (!this.R.nav.navMovers)
+      this.R.nav.navMovers = [];
     Predator.step('ai.navDyn', 'navigation: moving obstacles stamped on the map a few times a second', (dt, t, P) => this.update(dt, P), 97);
     R.commands.on('navdyn', () => this.report(), 'navdyn: the moving obstacles on the walking map (rock pieces, moving objects, the car)');
     if (typeof GE !== 'undefined')
@@ -24019,7 +24957,7 @@ class NavDynamicSystem extends PESystem {
     }
     if (this.t < 1 / Math.max(.5, P.navDynHz ?? 4))
       return;
-    if (typeof Changed !== 'undefined' && Changed.navStill(this, P)) {
+    if (this.R.changed && this.R.changed.navStill(this, P)) {
       this.t = 0;
       this.stat.still = (this.stat.still || 0) + 1;
       return;
@@ -24030,7 +24968,7 @@ class NavDynamicSystem extends PESystem {
     this.g = g;
     if (!this.mark || this.mark.length !== g.type.length)
       this.mark = new Uint32Array(g.type.length);
-    const by = {}, clr = P.navClear ?? .35, G = this.G, H = v => this.R.terrain.heightAt(v[0], v[2]);
+    const by = {}, clr = P.navClear ?? .35, H = v => this.R.terrain.heightAt(v[0], v[2]);
     let movers = 0;
     const stamp = (kind, x, z, r, add) => {
       movers++;
@@ -24047,7 +24985,7 @@ class NavDynamicSystem extends PESystem {
           continue;
         stamp('piece', b.pos[0], b.pos[2], r, r < .35 ? .6 : 0);
       }
-    const O = G.ob;
+    const O = this.R.entities.ob;
     if (O && O.list)
       for (const o of O.list) {
         if (o.static !== false || o.collide === false)
@@ -24062,7 +25000,7 @@ class NavDynamicSystem extends PESystem {
       if (Math.abs(c[1] - H(c)) < 3)
         stamp('car', c[0], c[2], 2.3, 0);
     }
-    for (const f of GameEngine.navMovers) {
+    for (const f of this.R.nav.navMovers) {
       let L = null;
       try {
         L = f(P);
@@ -24123,7 +25061,7 @@ class NavDynamicSystem extends PESystem {
     const N = this.N, W = N.walk, g = N.g;
     if (!W || !W.pts)
       return;
-    const Y = this.G.ply;
+    const Y = this.R.player.ply;
     if (!Y || !Y.on)
       return;
     let blocked = false;
@@ -24153,7 +25091,7 @@ class NavDynamicSystem extends PESystem {
     return this.mark[N.idx(x, z)] === this.gen;
   }
   report() {
-    return { ...this.stat, on: this.on(this.R.engine && typeof state !== 'undefined' && state.game_engine ? state.game_engine.fx : {}), moverHooks: (GameEngine.navMovers || []).length };
+    return { ...this.stat, on: this.on(this.R.engine && typeof state !== 'undefined' && state.game_engine ? state.game_engine.fx : {}), moverHooks: (this.R.nav.navMovers || []).length };
   }
   line() {
     const s = this.stat, k = Object.entries(s.byKind || {}).map(([a, b]) => b + ' ' + a + (b > 1 ? 's' : '')).join(', ');
@@ -24162,6 +25100,12 @@ class NavDynamicSystem extends PESystem {
 }
 Object.assign(GameEngine.schema.Navigation, { navDynamic: { v: true, label: 'Navigation: moving obstacles (rock pieces, moving objects, the car) as temporary cells' },
   navDynHz: [4, 1, 20, 1, 'Navigation: moving obstacles, updates a second'], navDynCar: { v: true, label: 'Navigation: the car is an obstacle' } });
+
+/* =====================================================================
+   Predator Engine · lighting · constants, shader text and helpers of ge_horizon.js that other systems use (lighting/ge_horizon_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before ge_horizon.js.
+   ===================================================================== */
+const GE_HZ_DIRS = 8;
 
 /* =====================================================================
    Predator Engine · lighting · horizon-map shadows for the far land (lighting/ge_horizon.js): class HorizonShadowSystem (Horizon).
@@ -24176,13 +25120,13 @@ Object.assign(GameEngine.schema.Navigation, { navDynamic: { v: true, label: 'Nav
    map changes (a new world, or an edit made without the event), once the edit has settled. The bake is spread over frames (a few ms each). Command horizon; GE.horizon(); a line in the Report.
    ===================================================================== */
 const GE_HZ_MODES = ['Off', 'Beyond cascades', 'Replace far cascade'];
-const GE_HZ_DIRS = 8;
 function geHzP() {
   return typeof state !== 'undefined' && state.game_engine && state.game_engine.fx || {};
 }
 class HorizonShadowSystem extends PESystem {
   static key = 'horizon';
-  static needs = ['terrain'];
+  static needs = ['terrain', 'events'];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('lighting.horizon', { label: 'Horizon-map shadows: far land shading from a baked horizon map', file: 'lighting/ge_horizon.js', groups: ['Horizon shadows'] });
     this.tex = null;
@@ -24208,8 +25152,8 @@ class HorizonShadowSystem extends PESystem {
     Predator.uniforms('lighting.horizon', 2, X => S.uniforms(X));
     if (typeof GE_EVENTS !== 'undefined' && !GE_EVENTS.includes('terrainChanged'))
       GE_EVENTS.push('terrainChanged'); /* the destructible-terrain contract; known, so no warning */
-    if (G.events && typeof G.events.on === 'function')
-      G.events.on('terrainChanged', e => {
+    if (this.R.events && typeof this.R.events.on === 'function')
+      this.R.events.on('terrainChanged', e => {
         const d = e && e.data || e || {};
         S.dirty(d.x0, d.z0, d.x1, d.z1);
       });
@@ -24247,7 +25191,7 @@ class HorizonShadowSystem extends PESystem {
     return s.toFixed(3) + ':' + s2.toFixed(2);
   }
   upkeep(P, dt) {
-    const G = this.G, H = this.R.terrain.heights;
+    const H = this.R.terrain.heights;
     if (!H || this.mode(P) === 'Off' && !this.tex && !this.job)
       return;
     const now = performance.now(), fr = this.lastT ? Math.min(now - this.lastT, 400) : 16;
@@ -24300,7 +25244,7 @@ class HorizonShadowSystem extends PESystem {
      Stored as sqrt(angle / 90 degrees) so low suns (sunset) get the finest steps. box = null bakes everything; a world box re-marches only the rays that cross it.
      Spread over frames: each call works for at most budget ms (setting hzBudget) a row at a time; the texture is uploaded once the bake is finished. */
   bake(box, budget = 1e9) {
-    const G = this.G, H = this.R.terrain.heights, N = GE_N, S = this.R.terrain.size, ts = S / N, t0 = performance.now();
+    const H = this.R.terrain.heights, N = GE_N, S = this.R.terrain.size, ts = S / N, t0 = performance.now();
     if (!H)
       return true;
     if (!this.data)
@@ -24438,6 +25382,13 @@ GameEngine.schema['Horizon shadows'] = { hzShadow: { v: 'Off', options: GE_HZ_MO
   _note: 'For each texel of the height map, how high the land rises toward the sky in 8 directions, baked once per world (and again where the land changes). The sun is hidden when it is lower than that horizon. Only the land casts these shadows.' };
 
 /* =====================================================================
+   Predator Engine · lighting · constants, shader text and helpers of ge_probes.js that other systems use (lighting/ge_probes_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before ge_probes.js.
+   ===================================================================== */
+const GE_LP_OFF = [.6, 4, 14, 40]; /* the layers' heights above the ground (m) */
+const GE_LP_M = 128; /* the land's grid for the bounce (cells per side) */
+
+/* =====================================================================
    Predator Engine · lighting · light probes: sky light and one bounce off the ground (lighting/ge_probes.js): class LightProbeSystem (Probes).
    What it does: puts a grid of light probes over the island that follows the ground (setting probeRes x probeRes columns, 4 layers at 0.6, 4, 14 and 40 m above
    the ground under each column) and bakes, for each, the light that arrives from every direction:
@@ -24459,16 +25410,15 @@ GameEngine.schema['Horizon shadows'] = { hzShadow: { v: 'Off', options: GE_HZ_MO
    ===================================================================== */
 const GE_LP_MODES = ['Flat', 'Ground bounce (v146)', 'Light probes'];
 const GE_LP_INDOOR = ['Auto (with light probes)', 'On', 'Off'];
-const GE_LP_OFF = [.6, 4, 14, 40]; /* the layers' heights above the ground (m) */
 const GE_LP_ALB = ['Baked ground colour', 'From height and slope'];
-const GE_LP_M = 128; /* the land's grid for the bounce (cells per side) */
 const GE_LP_SKY = 65535, GE_LP_SEA = 65534, GE_LP_BOX = 65533;
 function geLpP() {
   return typeof state !== 'undefined' && state.game_engine && state.game_engine.fx || {};
 }
 class LightProbeSystem extends PESystem {
   static key = 'probes';
-  static needs = ['terrain', 'water'];
+  static needs = ['terrain', 'water', 'events'];
+  static uses = ['spatial', 'changed', 'commands']; /* asked for when they are there */
   constructor() {
     super('lighting.probes', { label: 'Light probes: sky light and one bounce off the ground, baked when the sun moves', file: 'lighting/ge_probes.js', groups: ['Light probes'] });
     this.tex = null;
@@ -24510,8 +25460,8 @@ class LightProbeSystem extends PESystem {
     Predator.uniforms('lighting.probes', 2, X => S.uniforms(X));
     if (typeof GE_EVENTS !== 'undefined' && !GE_EVENTS.includes('terrainChanged'))
       GE_EVENTS.push('terrainChanged');
-    if (G.events && typeof G.events.on === 'function')
-      G.events.on('terrainChanged', e => {
+    if (this.R.events && typeof this.R.events.on === 'function')
+      this.R.events.on('terrainChanged', e => {
         const d = e && e.data || e || {};
         S.dirty(d.x0, d.z0, d.x1, d.z1);
       });
@@ -24567,15 +25517,15 @@ class LightProbeSystem extends PESystem {
     for (let i = 0; i < 997; i++)
       s += H[(i * 6553) % H.length] * (i % 7 + 1);
     let b = '';
-    if (P.probeObjects !== false && typeof Spatial !== 'undefined')
+    if (P.probeObjects !== false && this.R.spatial)
       for (const n of ['object', 'rock']) {
-        const l = Spatial.layer(n);
+        const l = this.R.spatial.layer(n);
         b += '|' + n + l.n + ':' + l.built;
       }
     return s.toFixed(2) + b;
   }
   upkeep(P) {
-    const G = this.G, H = this.R.terrain.heights;
+    const H = this.R.terrain.heights;
     if (!H || !this.want(P))
       return;
     const now = performance.now(), fr = this.lastT ? Math.min(now - this.lastT, 400) : 16;
@@ -24596,7 +25546,7 @@ class LightProbeSystem extends PESystem {
     }
     if (++this.frame % 60 === 0) {
       const s = this.sig(P);
-      if (s !== this.sigV && !this.pend && !(typeof Changed !== 'undefined' && Changed.probesKnown(this, s, P))) { /* v185: changes already handed over box by box */
+      if (s !== this.sigV && !this.pend && !(this.R.changed && this.R.changed.probesKnown(this, s, P))) { /* v185: changes already handed over box by box */
         this.sigV = s;
         this.pend = 'all';
         this.settle = now + 600;
@@ -24662,8 +25612,7 @@ class LightProbeSystem extends PESystem {
     return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
   }
   seaY() {
-    const G = this.G;
-    return this.R.water.seaBase && G.sea > -1e3 ? G.sea : -1e9;
+    return this.R.water.seaBase && this.R.water.sea > -1e3 ? this.R.water.sea : -1e9;
   }
   /* ---------- the shape: for each probe and direction, what the direction hits ---------- */
   startGeo(box) {
@@ -24689,15 +25638,15 @@ class LightProbeSystem extends PESystem {
   boxesNear(x, y0, y1, z, R) {
     const out = this._bl || (this._bl = []);
     out.length = 0;
-    if (typeof Spatial === 'undefined')
+    if (!this.R.spatial)
       return out;
     for (const n of ['object', 'rock']) {
-      const l = Spatial.layer(n);
+      const l = this.R.spatial.layer(n);
       if (!l.n || !l.B)
         continue;
       if (!this._ids || this._ids.length < l.n)
         this._ids = new Int32Array(Math.max(64, l.n));
-      const k = Spatial.box(n, [x - R, y0 - R, z - R], [x + R, y1 + R, z + R], this._ids);
+      const k = this.R.spatial.box(n, [x - R, y0 - R, z - R], [x + R, y1 + R, z + R], this._ids);
       for (let q = 0; q < k; q++) {
         const o = this._ids[q] * 6, B = l.B;
         out.push([B[o], B[o + 1], B[o + 2], B[o + 3], B[o + 4], B[o + 5], n === 'rock' ? 1 : 0]);
@@ -24825,7 +25774,7 @@ class LightProbeSystem extends PESystem {
   }
   /* the land's colour: read back from the ground texture baked for distance (its mip level of 128 x 128) when it is there, else from height and slope */
   albedo(P) {
-    const G = this.G, M = GE_LP_M, A = this.alb, mac = P && P.probeAlbedo === GE_LP_ALB[1] ? null : G.mac, src = mac && mac.ok ? 'mac' + mac.res + ':' + (G.macN | 0) + ':' + (G.macBoxN | 0) : 'rules';
+    const M = GE_LP_M, A = this.alb, mac = P && P.probeAlbedo === GE_LP_ALB[1] ? null : this.R.terrain.mac, src = mac && mac.ok ? 'mac' + mac.res + ':' + (this.R.terrain.macN | 0) + ':' + (this.R.terrain.macBoxN | 0) : 'rules';
     if (src === this.albSrc)
       return;
     this.albSrc = src;
@@ -24841,7 +25790,7 @@ class LightProbeSystem extends PESystem {
       }
     }
     this.albSrc = 'rules';
-    const S = this.S, sea = this.seaY(), hm = Math.max(this.G.peakY || 60, 20);
+    const S = this.S, sea = this.seaY(), hm = Math.max(this.R.water.peakY || 60, 20);
     for (let j = 0; j < M; j++)
       for (let i = 0; i < M; i++) {
         const q = j * M + i, x = ((i + .5) / M - .5) * S, z = ((j + .5) / M - .5) * S, h = this.hAt(x, z), sl = 1 - this.cN[q * 3 + 1], sand = h - sea < 2.5 ? 1 : 0, rock = Math.min(1, Math.max(0, (sl - .18) * 5)), hi = Math.min(1, Math.max(0, (h / hm - .7) * 3));
@@ -25135,6 +26084,7 @@ function geTfP() {
 class TerrainFixSystem extends PESystem {
   static key = 'terrainfix';
   static needs = ['terrain'];
+  static uses = ['water', 'commands']; /* asked for when they are there */
   constructor() {
     super('terrain.fixes', { label: 'Terrain fixes: shadow triangles, waterfall sheet and cliff water, rock banks, boardwalk, crater lake', file: 'terrain/terrain_fixes.js', groups: ['Terrain fixes'] });
     this.stat = { sh: '', fallRows: 0, banks: 0, bwSkip: 0 };
@@ -25144,7 +26094,7 @@ class TerrainFixSystem extends PESystem {
     this.R = R;
     const G = this.G = R.engine, S = this;
     /* the land's part of a shadow cascade (called by passShadows in place of its gridDraw) */
-    G.shGroundDraw = function (P, ss, vis, prog) {
+    this.R.core.hook('shGroundDraw', function (P, ss, vis, prog) {
       const m = Math.max(0, GE_SHG.indexOf(P.shadowGround));
       let s = ss;
       if (m === 2 && prog && prog.u && prog.u.uStride) {
@@ -25166,18 +26116,18 @@ class TerrainFixSystem extends PESystem {
           prog.u.__c.uStride = ss;
       }
       S.stat.sh = GE_SHG[m];
-    };
+    });
     /* the waterfall curtain as one sheet; null = the old mesh */
-    G.fallsMeshAlt = function (P, L) {
+    this.R.core.hook('fallsMeshAlt', function (P, L) {
       return GE_FSHEET.indexOf(P.fallSheet) === 0 ? null : S.fallsSheet(L);
-    };
+    });
     /* the island's rock banks: a smooth step (null = the old one-cell step) */
-    G.rockBankFn = function (P, E) {
+    this.R.core.hook('rockBankFn', function (P, E) {
       const w = P.rockBankW ?? 1.25;
       return w > 0 ? S.bankFn(E, w) : null;
-    };
+    });
     /* the boardwalk: true = leave this cell's ground alone (lower than the deck, over the water) */
-    G.bwPiles = function (P, h, y) {
+    this.R.core.hook('bwPiles', function (P, h, y) {
       if (GE_BWALK.indexOf(P.boardwalk) === 0)
         return false;
       if (h < y - .3) {
@@ -25185,9 +26135,9 @@ class TerrainFixSystem extends PESystem {
         return true;
       }
       return false;
-    };
+    });
     /* the road ribbon once more, into the depth buffer only, so water drawn later stays under a deck */
-    G.roadDepthPass = function (pr, R) {
+    this.R.core.hook('roadDepthPass', function (pr, R) {
       const P = geTfP();
       if (P.roadDepth === false || !pr.u.uRdDepth)
         return;
@@ -25202,12 +26152,12 @@ class TerrainFixSystem extends PESystem {
       gl.enable(gl.BLEND);
       gl.depthMask(false);
       S.stat.rdDepth = (S.stat.rdDepth || 0) + 1;
-    };
-    G.craterSpring = function (P) {
+    });
+    this.R.core.hook('craterSpring', function (P) {
       return clamp(P.craterSpring ?? .25, 0, 1);
-    };
+    });
     /* the crater lake after the river is cut: the bowl back under the lake, and its water to the lake's level (Lh - 0.7) */
-    G.craterFix = function (P, E, W0, Lc, rl, Lh) {
+    this.R.core.hook('craterFix', function (P, E, W0, Lc, rl, Lh) {
       if (P.craterLake === false)
         return;
       const N = GE_N, U = i => (i + .5) / N * 2 - 1;
@@ -25226,7 +26176,7 @@ class TerrainFixSystem extends PESystem {
           n++;
         }
       S.stat.crater = n;
-    };
+    });
     Predator.uniforms('terrain.fixes', 2, X => {
       const P = X && X.P || geTfP();
       return { uBwPile: GE_BWALK.indexOf(P.boardwalk) === 0 ? 0 : 1, uWSteep: P.waterSteep === false ? 0 : .34 };
@@ -25235,8 +26185,8 @@ class TerrainFixSystem extends PESystem {
     Predator.step('terrain.fixes', 'waterfall sheet setting', (dt, t, P) => {
       const k = P.fallSheet || '';
       if (k !== S.fsSig) {
-        if (S.fsSig !== null && typeof WaterSys !== 'undefined')
-          WaterSys.fallsKey = '';
+        if (S.fsSig !== null && this.R.water)
+          this.R.water.fallsKey = '';
         S.fsSig = k;
       }
     }, 44);
@@ -25244,7 +26194,7 @@ class TerrainFixSystem extends PESystem {
   }
   /* the curtain mesh, same layout as fallsMesh (water/falls_system.js), but every column of a row is pushed out from the rock by the same amount */
   fallsSheet(L) {
-    const G = this.G, V = [], I = [];
+    const V = [], I = [];
     let base = 0, rows = 0;
     L.forEach((F, fi) => {
       const [dx, dz] = F.dir, px = -dz, pz = dx, K = Math.max(6, Math.round(F.w / 1.1)), MR = 30, g = 9.81, tEnd = Math.sqrt(2 * (F.h + 2) / g), PU = new Float32Array(MR + 1), cols = [];
@@ -25268,7 +26218,7 @@ class TerrainFixSystem extends PESystem {
         }
         return { q, push, landed: false };
       };
-      const end = q => q[1] < Math.max(this.R.terrain.heightAt(q[0], q[2]), G.waterAt(q[0], q[2])) - .6;
+      const end = q => q[1] < Math.max(this.R.terrain.heightAt(q[0], q[2]), this.R.water.waterAt(q[0], q[2])) - .6;
       /* pass 1: the push each column needs, row by row (as the old mesh found it, up to where its water lands); the row takes the largest */
       for (let i = 0; i <= K; i++) {
         const u = i / K;
@@ -25290,7 +26240,7 @@ class TerrainFixSystem extends PESystem {
       for (let i = 0; i <= K; i++) {
         const u = i / K, out = [];
         for (let r = 0; r <= MR; r++) {
-          const c = clear(u, r, PU[r]), q = c.q, gy = Math.max(this.R.terrain.heightAt(q[0], q[2]), G.waterAt(q[0], q[2]));
+          const c = clear(u, r, PU[r]), q = c.q, gy = Math.max(this.R.terrain.heightAt(q[0], q[2]), this.R.water.waterAt(q[0], q[2]));
           if ((c.landed || q[1] < gy - .6) && r > 2) {
             out.push([q[0], Math.min(q[1], gy - .6), q[2], q[3]]);
             break;
@@ -25381,7 +26331,8 @@ const GESF_BLUR = GE_HEAD + `layout(location=0) out vec4 o; uniform sampler2D uS
   void main(){ vec2 uv=gl_FragCoord.xy/uV, s=vec2(0.); float w=0.; for(int i=-3;i<=3;i++){ float k=exp(-float(i*i)*.22); s+=texture(uSrc,clamp(uv+uDir*float(i)/uV,uLo,uHi)).rg*k; w+=k; } o=vec4(s/w,0.,1.); }`;
 class ShadowFilterSystem extends PESystem {
   static key = 'shadowFilter';
-  static needs = [];
+  static needs = ['entities', 'lighting'];
+  static uses = ['log', 'horizon', 'commands']; /* asked for when they are there */
   constructor() {
     super('lighting.shadowFilter', { label: 'Shadow filtering: PCF, hard, PCSS, variance; the effect object\'s cone shadow', file: 'lighting/ge_shadowfx.js', groups: ['Shadow filtering'] });
     this.raw = null;
@@ -25403,7 +26354,7 @@ class ShadowFilterSystem extends PESystem {
   init(R) {
     this.R = R;
     const S = this, G = this.G = R.engine;
-    Object.assign(GameEngine, { passShadowFilter(X) {
+    Predator.define({ passShadowFilter(X) {
         S.draw(this, X);
       } });
     Predator.pass({ fn: 'passShadowFilter', sys: 'lighting.shadowFilter', label: 'shadow filter maps', reads: 'P F geoOn NC', makes: '', at: 55 });
@@ -25458,15 +26409,15 @@ class ShadowFilterSystem extends PESystem {
       }
       catch (e) {
         this.failed = String(e && e.message || e).slice(0, 400);
-        if (typeof PELog !== 'undefined')
-          PELog.add('shadow filter shader', this.failed);
+        if (this.R.log)
+          this.R.log.add('shadow filter shader', this.failed);
       }
     }
     return this.p;
   }
   /* which cascade tiles were redrawn since this system last looked (the shadow pass keeps a cached cascade's matrix object) */
   dirty(G, NC, force) {
-    const out = [], C = G.shC || [];
+    const out = [], C = this.R.lighting.shC || [];
     for (let i = 0; i < NC; i++) {
       if (force || C[i] !== this.seen[i]) {
         out.push(i);
@@ -25476,9 +26427,9 @@ class ShadowFilterSystem extends PESystem {
     return out;
   }
   draw(G, X) {
-    const { P, F, geoOn } = X, NC = typeof Horizon !== 'undefined' ? Horizon.drawn(P, X.NC) : X.NC, m = this.mode(P);
+    const { P, F, geoOn } = X, NC = this.R.horizon ? this.R.horizon.drawn(P, X.NC) : X.NC, m = this.mode(P);
     let fl = GE_SHFILT_FLAG[m] || '';
-    if (!geoOn || P.onShadows === false || !NC || !G.atlas) {
+    if (!geoOn || P.onShadows === false || !NC || !this.R.lighting.atlas) {
       this.flagNow = '';
       return;
     }
@@ -25490,7 +26441,7 @@ class ShadowFilterSystem extends PESystem {
       const R = this.ensureRaw(), tl = this.dirty(G, NC, false);
       if (tl.length) {
         gl.disable(gl.SCISSOR_TEST);
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, G.atlas.fb);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.R.lighting.atlas.fb);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, R.fb);
         for (const i of tl) {
           const x = (i % 2) * 1024, y = (i >> 1) * 1024;
@@ -25512,7 +26463,7 @@ class ShadowFilterSystem extends PESystem {
         const V = +(P.vsmRes || 1024) || 1024, S = this.ensureVsm(V), sig = V + '|' + (P.vsmBlur ?? 1.5), tl = this.dirty(G, NC, sig !== this.vsig);
         this.vsig = sig;
         if (tl.length) {
-          const K = Math.max(1, Math.min(4, 2048 / V | 0)), T = V >> 1, br = P.vsmBlur ?? 1.5, A = G.atlas.tex;
+          const K = Math.max(1, Math.min(4, 2048 / V | 0)), T = V >> 1, br = P.vsmBlur ?? 1.5, A = this.R.lighting.atlas.tex;
           gl.disable(gl.DEPTH_TEST);
           gl.disable(gl.BLEND);
           gl.depthMask(false);
@@ -25557,11 +26508,11 @@ class ShadowFilterSystem extends PESystem {
       fl = fl ? fl + ',SHCONE' : 'SHCONE';
     this.flagNow = fl;
     this.stat.frames++;
-    if (G.pm)
-      G.pm('shadow filter maps');
+    if (this.R.lighting.pm)
+      this.R.lighting.pm('shadow filter maps');
   }
   orb(P) {
-    const G = this.G, o = G && G.orb;
+    const G = this.G, o = G && this.R.entities.orb;
     if (!o || P.onEffect === false || !P.orbFx || P.orbFx === 'Off')
       return null;
     if (typeof P_orbOn === 'function' && !P_orbOn(G))
@@ -25610,20 +26561,9 @@ GameEngine.schema['Shadow filtering'] = { shadowFilter: { v: GE_SHFILT[0], optio
   _note: 'Shadow filtering after NVIDIA PCSS and variance shadow maps (the Shadow Techniques example compares them). Every mode reads the same cascades, so light shafts, the spot light and the horizon-map shadows work in all of them.' };
 
 /* =====================================================================
-   Predator Engine · lighting · what the volumetric light shafts travel through (lighting/ge_shaftmedium.js): class ShaftMediumSystem (ShaftMedium).
-   What it does: the volumetric shafts (lighting/ge_lights.js, 'Volumetric (shadow map)') march each view ray through the sun's shadow cascades, so hills, trees
-   and objects cut rays. Today they march a fixed thin haze. This setting ties them to the real medium:
-   Fixed haze (today)        as before
-   Fog-tied                  the haze's own density (setting fog, weather, the haze height) sets how much light each step scatters and how fast the ray is
-                 dimmed, so thick fog gives short, strong shafts behind every hill and tree and a clear day only faint ones
-   Under water               with the camera under the sea or a lake: the march goes through the water instead, the sun reaching each step dimmed by the
-                 water above it (the water's own absorption, per colour) and along the way back to the eye, scattered forward, still cut by the
-                 cascades (the boat, rocks, the island's slopes cast shadow shafts), and broken up by the waves above (setting shaftWaves)
-   Fog-tied + under water    both
-   The under-water shafts are added after the final pass's water absorption (so they are not dimmed twice). Costs nothing more than the shafts already cost.
-   Settings shaftMedium, shaftFogK, shaftWaterK, shaftWaves; command shaftmedium; a line in the Report.
+   Predator Engine · lighting · constants, shader text and helpers of ge_shaftmedium.js that other systems use (lighting/ge_shaftmedium_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before ge_shaftmedium.js.
    ===================================================================== */
-const GE_SHMED = ['Fixed haze (today)', 'Fog-tied', 'Under water', 'Fog-tied + under water'];
 /* put into the shafts' shader (LX.vol in ge_lights.js) before its main(): sh1() and hgN() are that shader's */
 const GE_SHM_GLSL = `
 #ifdef GE_SHMED
@@ -25640,9 +26580,26 @@ const GE_SHM_GLSL = `
     return uSunC*s*uwHG(dot(rd,uUWr),.8)*uShM.w*.3*clamp(uSunL.y*3.,0.,1.); }
 #endif
 `;
+
+/* =====================================================================
+   Predator Engine · lighting · what the volumetric light shafts travel through (lighting/ge_shaftmedium.js): class ShaftMediumSystem (ShaftMedium).
+   What it does: the volumetric shafts (lighting/ge_lights.js, 'Volumetric (shadow map)') march each view ray through the sun's shadow cascades, so hills, trees
+   and objects cut rays. Today they march a fixed thin haze. This setting ties them to the real medium:
+   Fixed haze (today)        as before
+   Fog-tied                  the haze's own density (setting fog, weather, the haze height) sets how much light each step scatters and how fast the ray is
+                 dimmed, so thick fog gives short, strong shafts behind every hill and tree and a clear day only faint ones
+   Under water               with the camera under the sea or a lake: the march goes through the water instead, the sun reaching each step dimmed by the
+                 water above it (the water's own absorption, per colour) and along the way back to the eye, scattered forward, still cut by the
+                 cascades (the boat, rocks, the island's slopes cast shadow shafts), and broken up by the waves above (setting shaftWaves)
+   Fog-tied + under water    both
+   The under-water shafts are added after the final pass's water absorption (so they are not dimmed twice). Costs nothing more than the shafts already cost.
+   Settings shaftMedium, shaftFogK, shaftWaterK, shaftWaves; command shaftmedium; a line in the Report.
+   ===================================================================== */
+const GE_SHMED = ['Fixed haze (today)', 'Fog-tied', 'Under water', 'Fog-tied + under water'];
 class ShaftMediumSystem extends PESystem {
   static key = 'shaftMedium';
-  static needs = [];
+  static needs = ['water'];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('lighting.shaftMedium', { label: 'Light shafts in fog and under water (marching the shadow cascades)', file: 'lighting/ge_shaftmedium.js', groups: ['Light shafts and spot lights'] });
     this.under = false;
@@ -25665,7 +26622,7 @@ class ShaftMediumSystem extends PESystem {
   uniforms(X) {
     const P = X.P, m = this.mode(P), vol = GE_SHAFTS.indexOf(P.shafts) === 2 && P.onShafts !== false;
     this.on = m > 0 && vol;
-    const uw = this.G.uw, wat = (m === 2 || m === 3);
+    const uw = this.R.water.uw, wat = (m === 2 || m === 3);
     this.under = !!(this.on && wat && uw && uw.under && uw.mode > 0);
     if (!this.on)
       return null;
@@ -25684,17 +26641,9 @@ GameEngine.schema['Light shafts and spot lights'] = Object.assign(GameEngine.sch
 });
 
 /* =====================================================================
-   Predator Engine · water · shadows on the sea bed past the map (water/ge_bedshadow.js): class SeaBedShadowSystem (BedShadow).
-   What it does: the sea bed beyond the island's height map (drawn by water/ocean_surface.js, a full-screen pass) used to be lit by the sun alone, while the
-   map's own bed (the terrain) takes the sun's shadow cascades and the cloud shadows: at the map's edge the shading changed. With this on, the outer bed asks
-   geShadow() like every other lit surface (the cascades with the chosen filter, the cloud shadows, the horizon-map blend), and, past the cascades, marches
-   the height map toward the sun so the island's own shadow still falls across the bed at a low sun (the horizon map stops at the map's edge).
-   Off (as before)                       sun only
-   Sun and cloud shadows (default)       cascades and clouds; the island march too while horizon-map shadows are on (the same reach as the map's own bed)
-   Sun, clouds and island march          the march always (16-24 height reads a bed pixel)
-   Setting bedShadow, bedSteps; command bedshadow; a line in the Report.
+   Predator Engine · water · constants, shader text and helpers of ge_bedshadow.js that other systems use (water/ge_bedshadow_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before ge_bedshadow.js.
    ===================================================================== */
-const GE_BEDSH = ['Off (as before)', 'Sun and cloud shadows', 'Sun, clouds and island march'];
 /* put into the bed's shader (OCEAN_BED_FS) after its uniforms: uT is the height map (r = height in metres, sea level 0) */
 const GE_BEDSH_GLSL = `
 #ifdef GE_BEDSH
@@ -25707,9 +26656,23 @@ const GE_BEDSH_GLSL = `
     return s; }
 #endif
 `;
+
+/* =====================================================================
+   Predator Engine · water · shadows on the sea bed past the map (water/ge_bedshadow.js): class SeaBedShadowSystem (BedShadow).
+   What it does: the sea bed beyond the island's height map (drawn by water/ocean_surface.js, a full-screen pass) used to be lit by the sun alone, while the
+   map's own bed (the terrain) takes the sun's shadow cascades and the cloud shadows: at the map's edge the shading changed. With this on, the outer bed asks
+   geShadow() like every other lit surface (the cascades with the chosen filter, the cloud shadows, the horizon-map blend), and, past the cascades, marches
+   the height map toward the sun so the island's own shadow still falls across the bed at a low sun (the horizon map stops at the map's edge).
+   Off (as before)                       sun only
+   Sun and cloud shadows (default)       cascades and clouds; the island march too while horizon-map shadows are on (the same reach as the map's own bed)
+   Sun, clouds and island march          the march always (16-24 height reads a bed pixel)
+   Setting bedShadow, bedSteps; command bedshadow; a line in the Report.
+   ===================================================================== */
+const GE_BEDSH = ['Off (as before)', 'Sun and cloud shadows', 'Sun, clouds and island march'];
 class SeaBedShadowSystem extends PESystem {
   static key = 'bedShadow';
   static needs = ['terrain'];
+  static uses = ['horizon', 'commands']; /* asked for when they are there */
   constructor() {
     super('water.bedShadow', { label: 'Shadows on the sea bed past the map', file: 'water/ge_bedshadow.js', groups: ['Sea bed shadows'] });
     this.on = false;
@@ -25732,7 +26695,7 @@ class SeaBedShadowSystem extends PESystem {
   active(P) {
     const m = this.mode(P);
     this.on = m > 0 && P.onShadows !== false;
-    this.march = this.on && (m === 2 || (typeof Horizon !== 'undefined' && Horizon.mode(P) !== 'Off'));
+    this.march = this.on && (m === 2 || (this.R.horizon && this.R.horizon.mode(P) !== 'Off'));
     return this.on;
   }
   uniforms(X) {
@@ -25768,7 +26731,7 @@ Predator.part('water', { fields: ["wvG"], methods: {
     /* the sea's height at x,z for the physics (shots float, the player swims and bobs, cameras clear the waves): the analytic waves directly, or for the FFT ocean a 64 m
        patch round the player read back from the GPU a frame later; faded out in the shallows as the water shader fades the waves */
     seaWave(x, z) {
-      const P = this.G.curP;
+      const P = this.R.vegetation.curP;
       if (!P || P.waveFloat === false)
         return 0;
       const d = -this.R.terrain.heightAt(x, z);
@@ -25786,12 +26749,12 @@ Predator.part('water', { fields: ["wvG"], methods: {
         return (a + (b - a) * fu + (c - a) * fv + (a - b - c + e) * fu * fv) * k;
       }
       /* the analytic sea as the mesh draws it: the waves at its vertices (ocean cells, faded with depth as the vertex shader fades them), blended across the cell */
-      const N = GE_N, cs = this.R.terrain.size / N, st = this.G.wStride || 1, u = (x + this.R.terrain.size * .5) / cs - .5, v = (z + this.R.terrain.size * .5) / cs - .5, i0 = Math.floor(u / st) * st, j0 = Math.floor(v / st) * st, fu = clamp((u - i0) / st, 0, 1), fv = clamp((v - j0) / st, 0, 1), WD = this.WD, t = this.R.core.time || 0;
+      const N = GE_N, cs = this.R.terrain.size / N, st = this.R.vegetation.wStride || 1, u = (x + this.R.terrain.size * .5) / cs - .5, v = (z + this.R.terrain.size * .5) / cs - .5, i0 = Math.floor(u / st) * st, j0 = Math.floor(v / st) * st, fu = clamp((u - i0) / st, 0, 1), fv = clamp((v - j0) / st, 0, 1), WD = this.WD, t = this.R.core.time || 0;
       const vert = (i, j) => {
         i = clamp(i, 0, N - 1);
         j = clamp(j, 0, N - 1);
         const c = j * N + i;
-        if (!this.G.OC[c])
+        if (!this.R.terrain.OC[c])
           return 0;
         const dd = WD ? WD[c * 4] : 4, kk = dd <= .3 ? 0 : dd >= 4 ? 1 : (q => q * q * (3 - 2 * q))((dd - .3) / 3.7);
         return kk ? this.G.waveJS((i + .5) * cs - this.R.terrain.size * .5, (j + .5) * cs - this.R.terrain.size * .5, P, t) * kk : 0;
@@ -25801,7 +26764,7 @@ Predator.part('water', { fields: ["wvG"], methods: {
     }, /* v147: the same two triangles per cell as the water mesh (diagonal from the cell's corner to the opposite one), not a bilinear patch: the probe, the lens and the drawn surface now agree exactly */
     /* the FFT patch: 32 x 32 sea heights (2 m apart) round the player or the camera, computed on the GPU and read back without stalling */
     seaProbe(P, cx, cz) {
-      const O = this.G.oc;
+      const O = this.R.sea.oc;
       if (!O || P.seaModel !== GE_SEAS[1] || !EXT_CBF)
         return;
       const n = 32, cs = 2;
@@ -25810,7 +26773,7 @@ Predator.part('water', { fields: ["wvG"], methods: {
         precision highp float; precision highp int; precision highp sampler2DArray;
 #define GE_FFTSEA
         ${GE_WAVES} in vec2 vUv; out vec4 o; uniform vec2 uO; uniform float uCs; void main(){ vec2 x=uO+(floor(gl_FragCoord.xy))*uCs; o=vec4(geFH(x),0.,0.,1.); }`) });
-      const held = !!this.G.cap || (typeof FXHost !== 'undefined' && FXHost.held && FXHost.held()); /* a repeatable shot (capture mode) or a held clock */
+      const held = !!this.R.core.capture || (typeof FXHost !== 'undefined' && FXHost.held && FXHost.held()); /* a repeatable shot (capture mode) or a held clock */
       if (held && W.sync) {
         gl.deleteSync(W.sync);
         W.sync = null;
@@ -25996,7 +26959,8 @@ if(dist<uPrH.w&&prOcc(vP.xz)){ vec2 pq=(vP.xz-uPrO.xy)/uPrO.z; prK=(1.-smoothste
 /* Predator Engine · footprints: the system (decals/prints_system.js, split out of decals/ge_prints.js in v137; the build joins the files in manifest order, so the code runs exactly as before) */
 class FootprintSystem extends PESystem {
   static key = 'prints';
-  static needs = ['terrain', 'water'];
+  static needs = ['terrain', 'water', 'player', 'renderer', 'events'];
+  static uses = ['groundstate']; /* asked for when they are there */
   constructor() {
     super('decals', { label: 'Decals and footprints', file: 'decals/ge_prints.js', groups: [] });
     this.st = null;
@@ -26021,7 +26985,7 @@ class FootprintSystem extends PESystem {
     if (!this.progs)
       this.progs = { stamp: geProgram(GE_HEAD + GE_PRINT_STAMP, GE_PRINT_VS), stampU: geProgram(GE_HEAD + '#define GS_UNI\n' + GE_PRINT_STAMP, GE_PRINT_VS), relax: geProgram(GE_HEAD + GE_PRINT_RELAX, GE_PRINT_VS),
         copy: geProgram(GE_HEAD + `out vec4 o; uniform sampler2D uSrc; void main(){ o=texelFetch(uSrc,ivec2(gl_FragCoord.xy),0); }`, GE_PRINT_VS) };
-    return this.st = { uni: this.uni, ri, N, L, tx: L / N, A: fbo(N, N, o), B: fbo(N, N, o), ox: NaN, oz: 0, occ: new Uint32Array(32), q: [], act: [], top: 0, bot: 0, n: 0, made: 0, gen: this.G.genN,
+    return this.st = { uni: this.uni, ri, N, L, tx: L / N, A: fbo(N, N, o), B: fbo(N, N, o), ox: NaN, oz: 0, occ: new Uint32Array(32), q: [], act: [], top: 0, bot: 0, n: 0, made: 0, gen: this.R.terrain.genN,
       side: 1, lx: null, acc: 0, air: false, vy: 0, rAcc: null, R: new Float32Array(128), sa: new Float32Array(64), sb: new Float32Array(64), sc: new Float32Array(64) };
   }
   free() {
@@ -26041,12 +27005,12 @@ class FootprintSystem extends PESystem {
       this.on = false;
       return;
     }
-    const ri0 = GE_PRINT_RES.indexOf(P.printRes), ri = ri0 < 0 ? 1 : ri0, Y = this.G.ply, on = !!(Y && Y.on);
+    const ri0 = GE_PRINT_RES.indexOf(P.printRes), ri = ri0 < 0 ? 1 : ri0, Y = this.R.player.ply, on = !!(Y && Y.on);
     let S = this.st;
-    const GS = typeof GroundState !== 'undefined' ? GroundState : null;
+    const GS = this.R.groundstate ? this.R.groundstate : null;
     this.uni = !!(GS && GS.unified(P));
     const fc = GS && this.uni ? GS.stampFocus(P, on) : null; /* v181: the unified stamp map (groundstate/) */
-    if (S && (S.ri !== ri || S.gen !== this.G.genN || S.uni !== this.uni)) {
+    if (S && (S.ri !== ri || S.gen !== this.R.terrain.genN || S.uni !== this.uni)) {
       this.free();
       S = null;
     } /* a new map size or a new world: start clean */
@@ -26115,21 +27079,21 @@ class FootprintSystem extends PESystem {
   }
   /* what the ground under a foot does with it (GE_PRINT_MAT), or null where it takes no print */
   ground(P, x, z) {
-    const M = GE_PRINT_MAT, c = this.G.cellAt(x, z), id = this.G.ID ? this.G.ID[c] : 0, h = this.R.terrain.heightAt(x, z), sea = !!this.R.water.seaBase, du = this.G.WD ? this.G.WD[c * 4] : 0;
+    const M = GE_PRINT_MAT, c = this.R.terrain.cellAt(x, z), id = this.R.terrain.ID ? this.R.terrain.ID[c] : 0, h = this.R.terrain.heightAt(x, z), sea = !!this.R.water.seaBase, du = this.R.water.WD ? this.R.water.WD[c * 4] : 0;
     if (du > .02 || (sea && h < -.05))
       return M.seabed; /* under the sea or a stream: a firm wet bed; nothing seeps in, it is under water already */
-    const gs = typeof GroundState !== 'undefined' ? GroundState.printGround(P, x, z) : undefined;
+    const gs = this.R.groundstate ? this.R.groundstate.printGround(P, x, z) : undefined;
     if (gs !== undefined)
       return gs; /* v181: snow lying from a snowfall (groundstate/) */
-    const rain = P.weather === 'Rain' || P.weather === 'Storm' || (typeof GroundState !== 'undefined' && GroundState.wetAt(x, z) > .5), swash = sea && h < (this.G.swH ?? .5) * 1.15 + .35, k = GE_PRINT_ID[id], bh = P.beachH ?? 4.5; /* swash: as high as the waves run up the beach */
+    const rain = P.weather === 'Rain' || P.weather === 'Storm' || (this.R.groundstate && this.R.groundstate.wetAt(x, z) > .5), swash = sea && h < (this.R.renderer.swH ?? .5) * 1.15 + .35, k = GE_PRINT_ID[id], bh = P.beachH ?? 4.5; /* swash: as high as the waves run up the beach */
     if (id === 0) {
-      const n = this.G.nAt(x, z, this.pn || (this.pn = [0, 1, 0])), sl = 1 - n[1]; /* the Auto rules, as the terrain shader applies them */
+      const n = this.R.player.nAt(x, z, this.pn || (this.pn = [0, 1, 0])), sl = 1 - n[1]; /* the Auto rules, as the terrain shader applies them */
       if (sl > (P.rockSlope ?? .36) + .03)
         return null;
       if (h > (P.snowH ?? 95) && sl < .45)
         return M.snow;
       if (sea && h < bh)
-        return swash || rain ? (h < (this.G.swH ?? .5) * .6 + .15 ? M.shore : M.wetSand) : M.sand;
+        return swash || rain ? (h < (this.R.renderer.swH ?? .5) * .6 + .15 ? M.shore : M.wetSand) : M.sand;
       if (this.fresh(x, z))
         return M.mud;
       if (sea && h < bh + 3)
@@ -26137,7 +27101,7 @@ class FootprintSystem extends PESystem {
       return rain ? M.wetGrass : M.grass;
     }
     switch (k) {
-      case 'beach': return swash || rain ? (h < (this.G.swH ?? .5) * .6 + .15 ? M.shore : M.wetSand) : M.sand;
+      case 'beach': return swash || rain ? (h < (this.R.renderer.swH ?? .5) * .6 + .15 ? M.shore : M.wetSand) : M.sand;
       case 'desert': return rain ? M.wetSand : M.sand;
       case 'dirtmud': return rain || this.fresh(x, z) ? M.mud : M.dirt;
       case 'soil': return rain ? M.mud : M.dirt;
@@ -26148,10 +27112,10 @@ class FootprintSystem extends PESystem {
   }
   /* fresh water within two cells (a river or lake bank) */
   fresh(x, z) {
-    const N = GE_N, WD = this.G.WD, OC = this.G.OC;
+    const N = GE_N, WD = this.R.water.WD, OC = this.R.terrain.OC;
     if (!WD)
       return false;
-    const c = this.G.cellAt(x, z), i = c % N, j = (c - i) / N;
+    const c = this.R.terrain.cellAt(x, z), i = c % N, j = (c - i) / N;
     for (let b = -2; b <= 2; b++)
       for (let a = -2; a <= 2; a++) {
         const u = i + a, v = j + b;
@@ -26191,15 +27155,15 @@ class FootprintSystem extends PESystem {
   }
   /* a boot print beside the line of travel (left and right in turn), turned out a little, its depth from the ground and the pace */
   foot(P, x, z, fx, fz, side, mul) {
-    const k = P.printSize ?? 1.5, s = .29 * k, g = .2 * s * side, /* v189: printSize; 1 = the old 29 cm boot */ px = x + fz * g, pz = z - fx * g, m = this.ground(P, px, pz), id = this.G.ID ? this.G.ID[this.G.cellAt(px, pz)] : 0, Y = this.G.ply;
-    this.G.events.emit('footstep', { at: [+px.toFixed(2), +this.R.terrain.heightAt(px, pz).toFixed(2), +pz.toFixed(2)], code: id, layer: GE_MATS[id] || 'Auto', ground: m ? m.name : null, speed: Y ? +Math.hypot(Y.vel[0], Y.vel[2]).toFixed(2) : 0 }); /* every stride, on any ground (a print is made or not); sound will pick the footstep by this material code. Strides are found by the footprint system, so this needs footprints on */
+    const k = P.printSize ?? 1.5, s = .29 * k, g = .2 * s * side, /* v189: printSize; 1 = the old 29 cm boot */ px = x + fz * g, pz = z - fx * g, m = this.ground(P, px, pz), id = this.R.terrain.ID ? this.R.terrain.ID[this.R.terrain.cellAt(px, pz)] : 0, Y = this.R.player.ply;
+    this.R.events.emit('footstep', { at: [+px.toFixed(2), +this.R.terrain.heightAt(px, pz).toFixed(2), +pz.toFixed(2)], code: id, layer: GE_MATS[id] || 'Auto', ground: m ? m.name : null, speed: Y ? +Math.hypot(Y.vel[0], Y.vel[2]).toFixed(2) : 0 }); /* every stride, on any ground (a print is made or not); sound will pick the footstep by this material code. Strides are found by the footprint system, so this needs footprints on */
     if (!m)
       return;
     this.push(px, pz, Math.atan2(fx, fz) + side * .07 + (geRnd() - .5) * .06, s, 1, m.depth * (P.printDepth ?? 1) * k * mul * (.9 + .2 * geRnd()), side, m);
   }
   /* the player's feet: a print every stride along the ground walked (longer strides when running), both feet on landing from a fall; none while swimming or off the ground */
   feet(P, dt) {
-    const S = this.st, Y = this.G.ply, p = Y.pos, ms = Y.ms, foot = p[1] - GP_HALF - GP_R, h = this.R.terrain.heightAt(p[0], p[2]), fx = -Math.sin(Y.yaw), fz = -Math.cos(Y.yaw);
+    const S = this.st, Y = this.R.player.ply, p = Y.pos, ms = Y.ms, foot = p[1] - GP_HALF - GP_R, h = this.R.terrain.heightAt(p[0], p[2]), fx = -Math.sin(Y.yaw), fz = -Math.cos(Y.yaw);
     const down = !!(ms && ms.grounded) && !Y.swim && foot - h < .15;
     if (!down) {
       if (S.lx != null)
@@ -26245,7 +27209,7 @@ class FootprintSystem extends PESystem {
   }
   /* balls on soft ground: a dent where they land, a groove while they roll */
   shots(P) {
-    const A = this.G.balls, S = this.st;
+    const A = this.R.player.balls, S = this.st;
     if (!A || !A.length || !S)
       return;
     let k = 0;
@@ -26344,7 +27308,7 @@ class FootprintSystem extends PESystem {
   }
   /* the Report: whether the map can exist here, what is in it, and what the ground under the player does */
   line() {
-    const P = state.game_engine.fx, S = this.st, Y = this.G.ply;
+    const P = state.game_engine.fx, S = this.st, Y = this.R.player.ply;
     if (P.prints === false || P.onPrints === false)
       return 'footprints: off';
     if (!EXT_CBF)
@@ -26418,7 +27382,8 @@ const GE_GS_DRY = `out vec4 o; uniform sampler2D uPrev; uniform float uD; void m
 const GE_GS_STAMP = ['Unified stamp map', 'Footprints only (v84)'];
 class GroundStateSystem extends PESystem {
   static key = 'groundstate';
-  static needs = ['terrain', 'water'];
+  static needs = ['terrain', 'water', 'events', 'frame', 'renderer', 'player'];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('groundstate', { label: 'Ground state: wetness, snow, one stamp map', file: 'groundstate/gs_system.js', groups: ['Ground state'] });
     this.W = null;
@@ -26456,7 +27421,7 @@ class GroundStateSystem extends PESystem {
     R.commands.on('gsadvance', v => this.advance(v == null || v === '' ? 30 : +v), 'gsadvance [s]: run the wetness and snow map that many seconds ahead now, in the current weather (for tests and repeatable shots)');
     GE.groundState = () => this.report();
     GE.groundAdvance = s => this.advance(s);
-    const E = G.events;
+    const E = this.R.events;
     if (E) {
       E.on('splash', e => this.wetBlob(e.at, Math.max(1, (e.size || 1) * 1.5), 1));
       E.on('boat.hit', e => this.wetBlob(e.at, 3, 1));
@@ -26477,7 +27442,7 @@ class GroundStateSystem extends PESystem {
     this.W = new Float32Array(N * N);
     this.SN = new Float32Array(N * N);
     this.buf = new Uint8Array(N * N * 4);
-    this.gen = this.G.genN;
+    this.gen = this.R.terrain.genN;
     this.SL = null;
     this.craters = [];
     this.any = false;
@@ -26503,7 +27468,7 @@ class GroundStateSystem extends PESystem {
   /* per world (and after the land changes): slope, warmth (climate map, C), the land cells (the open sea is always wet, never snowy: set once) and the coast cells
      (spray and swash reach them, so they are updated even when the weather leaves the rest of the island alone) */
   slopes() {
-    const G = this.G, N = GE_N, HW = this.R.terrain.heights, cell = this.R.terrain.size / N, SL = this.SL = new Float32Array(N * N), T = this.T = new Float32Array(N * N), PL2 = G.PL2, SD = G.SD, sea = !!this.R.water.seaBase, land = [], coast = [];
+    const N = GE_N, HW = this.R.terrain.heights, cell = this.R.terrain.size / N, SL = this.SL = new Float32Array(N * N), T = this.T = new Float32Array(N * N), PL2 = this.R.terrain.PL2, SD = this.R.terrain.SD, sea = !!this.R.water.seaBase, land = [], coast = [];
     for (let c = 0; c < N * N; c++) {
       const i = c % N, j = (c - i) / N;
       if (i > 0 && j > 0 && i < N - 1 && j < N - 1) {
@@ -26532,15 +27497,14 @@ class GroundStateSystem extends PESystem {
     return { rain: ({ Rain: 1, Storm: 1.6, Hail: .4 })[w] * d * reg || 0, snow: ({ Snow: 1, Blizzard: 1.8 })[w] * d * reg || 0, sun: (GE_WX[w] ? GE_WX[w].sun : 1) };
   }
   tick(dt, P) {
-    const G = this.G;
     if (P.groundState === false) {
       if (this.W)
         this.free();
       return;
     }
-    if (!this.R.terrain.heights || G.genJob)
+    if (!this.R.terrain.heights || this.R.terrain.genJob)
       return;
-    if (!this.W || this.gen !== G.genN)
+    if (!this.W || this.gen !== this.R.terrain.genN)
       this.alloc();
     if (!this.SL)
       this.slopes();
@@ -26566,8 +27530,8 @@ class GroundStateSystem extends PESystem {
   }
   /* one update of every cell: wet, dry, snow, melt; then the bytes for the texture (only marked dirty when one changed) */
   sim(P, dt) {
-    const G = this.G, N = GE_N, HW = this.R.terrain.heights, WD = G.WD, PL2 = G.PL2, SD = G.SD, sea = !!this.R.water.seaBase, W = this.W, SN = this.SN, SL = this.SL, B = this.buf, K = this.kinds(P), sunUp = Math.max(0, (G.sunL || [0, 1, 0])[1]) * K.sun;
-    const sdF = c => SD ? SD[c] : 99, swH = sea ? (G.swH ?? .5) : 0, spK = .03 * Math.max(0, swH - .6) * (P.gsSpray ?? 1), swRun = swH * 1.35 + .2, spTop = swRun + 1 + swH * 1.5, kSp = (P.gsSpray ?? 1), wetR = dt * .05 * K.rain * (P.gsWetRate ?? 1), snowR = dt * .0015 * K.snow * (P.gsSnowRate ?? 1), dryK = dt * (P.gsDryRate ?? 1), meltK = dt * (P.gsMelt ?? 1), SM = .5;
+    const N = GE_N, HW = this.R.terrain.heights, WD = this.R.water.WD, PL2 = this.R.terrain.PL2, SD = this.R.terrain.SD, sea = !!this.R.water.seaBase, W = this.W, SN = this.SN, SL = this.SL, B = this.buf, K = this.kinds(P), sunUp = Math.max(0, (this.R.frame.sunL || [0, 1, 0])[1]) * K.sun;
+    const sdF = c => SD ? SD[c] : 99, swH = sea ? (this.R.renderer.swH ?? .5) : 0, spK = .03 * Math.max(0, swH - .6) * (P.gsSpray ?? 1), swRun = swH * 1.35 + .2, spTop = swRun + 1 + swH * 1.5, kSp = (P.gsSpray ?? 1), wetR = dt * .05 * K.rain * (P.gsWetRate ?? 1), snowR = dt * .0015 * K.snow * (P.gsSnowRate ?? 1), dryK = dt * (P.gsDryRate ?? 1), meltK = dt * (P.gsMelt ?? 1), SM = .5;
     const rain = K.rain, snow = K.snow, sunM = .0012 * sunUp, dryB = .003 + .01 * sunUp, fall = this.fallCells(P), TT = this.T, full = this.full || rain > 0 || snow > 0, L = full ? this.land : this.coast;
     let mw = 0, ms = 0, ch = false, sw = 0, ss = 0, rest = false;
     for (let q = 0; q < L.length; q++) {
@@ -26652,7 +27616,7 @@ class GroundStateSystem extends PESystem {
   }
   /* cells round each waterfall's pool, with how hard the spray lands there (made again when the falls change) */
   fallCells(P) {
-    const L = this.G.falls;
+    const L = this.R.water.falls;
     if (!L || !L.length || P.falls === false)
       return null;
     if (this.fallsL === L)
@@ -26673,10 +27637,10 @@ class GroundStateSystem extends PESystem {
     return this.fallC = [...out];
   }
   advance(sec) {
-    const P = this.P(), G = this.G;
+    const P = this.P();
     if (!this.R.terrain.heights)
       return { why: 'no world yet' };
-    if (!this.W || this.gen !== G.genN)
+    if (!this.W || this.gen !== this.R.terrain.genN)
       this.alloc();
     if (!this.SL)
       this.slopes();
@@ -26778,7 +27742,7 @@ class GroundStateSystem extends PESystem {
   }
   /* ---------- the unified stamp map (the footprint system calls these from its tick) ---------- */
   stampFocus(P, on) {
-    const Y = this.G.ply;
+    const Y = this.R.player.ply;
     if (on)
       return [Y.pos[0], Y.pos[2]];
     const f = this.pend;
@@ -26792,7 +27756,7 @@ class GroundStateSystem extends PESystem {
     const d = this.snowAt(x, z);
     if (d < .015)
       return undefined;
-    const n = this.G.nAt(x, z, this.pn || (this.pn = [0, 1, 0]));
+    const n = this.R.player.nAt(x, z, this.pn || (this.pn = [0, 1, 0]));
     if (1 - n[1] > (P.rockSlope ?? .36) + .03)
       return undefined;
     const q = Math.round(clamp(d * .8, .012, .16) * 100);
@@ -26811,7 +27775,7 @@ class GroundStateSystem extends PESystem {
     const S = F.st;
     if (!S)
       return;
-    const G = this.G, Y = G.ply, cx = S.ox, cz = S.oz, L = S.L, K = this.kinds(P), now = this.R.core.time || 0, st = this.st;
+    const Y = this.R.player.ply, cx = S.ox, cz = S.oz, L = S.L, K = this.kinds(P), now = this.R.core.time || 0, st = this.st;
     st.frames++;
     const fx = Y && Y.on ? Y.pos[0] : cx, fz = Y && Y.on ? Y.pos[2] : cz, M = { rim: .3, edge: .002, tread: 0, kick: 0, lumpy: 0, settle: 0, name: 'stamp' }, MC = { ...M, rim: 1.4 }; /* MC: crater chunks stand up to ~1.2x their depth (push sizes the march by rim)  */
     /* craters: chunks and a scorch, for the part of each crater the window did not already hold */
@@ -26854,7 +27818,7 @@ class GroundStateSystem extends PESystem {
     else
       this.drop = 0;
     /* spray: the band above the swash (by the waves' height) and round waterfall pools, in specks */
-    const sea = !!this.R.water.seaBase, swH = sea ? (G.swH ?? .5) : 0, kSp = P.gsSpray ?? 1;
+    const sea = !!this.R.water.seaBase, swH = sea ? (this.R.renderer.swH ?? .5) : 0, kSp = P.gsSpray ?? 1;
     if (kSp > 0) {
       const nTry = Math.min(6, Math.ceil(dt * 30 * kSp));
       for (let i = 0; i < nTry; i++) {
@@ -26874,7 +27838,7 @@ class GroundStateSystem extends PESystem {
     }
     /* stamped wetness dries (not while it rains): one small pass over the stamped area, four times a second */
     if (S.wetT > now && K.rain === 0 && now - this.dryT > .25) {
-      const d = (now - this.dryT) * .02 * (P.gsDryRate ?? 1) * (1 + 2 * Math.max(0, (G.sunL || [0, 1, 0])[1]));
+      const d = (now - this.dryT) * .02 * (P.gsDryRate ?? 1) * (1 + 2 * Math.max(0, (this.R.frame.sunL || [0, 1, 0])[1]));
       this.dryT = now;
       this.dry(F, S, Math.min(d, .5));
     }
@@ -26882,14 +27846,13 @@ class GroundStateSystem extends PESystem {
       this.dryT = now;
   }
   sprayAt(x, z, swH) {
-    const G = this.G;
     let w = 0;
-    if (swH > .15 && G.SD) {
-      const N = GE_N, c = G.cellAt(x, z), h = this.R.terrain.heightAt(x, z), run = swH * 1.35 + .2;
-      if (G.SD[c] < 8 && h > run * .85 && h < run + 1 + swH * 1.5)
+    if (swH > .15 && this.R.terrain.SD) {
+      const N = GE_N, c = this.R.terrain.cellAt(x, z), h = this.R.terrain.heightAt(x, z), run = swH * 1.35 + .2;
+      if (this.R.terrain.SD[c] < 8 && h > run * .85 && h < run + 1 + swH * 1.5)
         w = Math.min(1, (swH - .15) * .8);
     }
-    const L = G.falls;
+    const L = this.R.water.falls;
     if (L)
       for (const F of L) {
         const R = Math.max(6, F.w * .6 + F.h * .4), d = Math.hypot(x - F.base[0], z - F.base[2]);
@@ -27017,7 +27980,7 @@ Predator.part('player', { fields: ["_md", "balls", "camUp", "gIdx", "obSig", "pl
        clipped away, which costs less than another call). With detail levels (lv, and the program P whose uStride is set per level) each level is its own set of runs,
        and a run never spans a visible bucket of another level. Returns the triangles sent. */
     gridDraw(stride, vis, wetOnly, P, lv) {
-      const K = this.G.bk, wet = K.wet, all = !wetOnly || this.G.live, gap = wetOnly ? 1 : 3, F = K.rf || (K.rf = new Int32Array(256)), C = K.rc || (K.rc = new Int32Array(256)), G = this.G.gridIdx();
+      const K = this.R.terrain.bk, wet = K.wet, all = !wetOnly || this.R.water.live, gap = wetOnly ? 1 : 3, F = K.rf || (K.rf = new Int32Array(256)), C = K.rc || (K.rc = new Int32Array(256)), G = this.G.gridIdx();
       const md = this._md === undefined ? (this._md = gl.getExtension('WEBGL_multi_draw') || null) : this._md, L0 = Math.round(Math.log2(stride)), on = c => vis[c] && (all || wet[c]);
       let n = 0, tris = 0;
       for (let L = 0; L < 5; L++) {
@@ -27085,7 +28048,7 @@ Predator.part('player', { fields: ["_md", "balls", "camUp", "gIdx", "obSig", "pl
     /* terrain detail level per bucket: the coarsest spacing whose largest height error (worked out in bucketsBuild) stays under meshErr pixels at the bucket's nearest
        distance from the eye. Flat ground and far ground get few triangles; slopes near the camera keep every one. The outer ring (the skirt) stays at the base level. */
     meshLod(P, eye, fov, base) {
-      const K = this.G.bk;
+      const K = this.R.terrain.bk;
       if (!K || !K.err)
         return null;
       const lv = K.lv || (K.lv = new Uint8Array(256)), U4 = K.lvU || (K.lvU = new Uint32Array(64)), N = GE_N, S = this.R.terrain.size, cs = S / N, pxA = 2 * Math.tan(fov * .5) / Math.max(1, gl.drawingBufferHeight), tau = P.meshErr ?? 1;
@@ -27114,7 +28077,7 @@ Predator.part('player', { fields: ["_md", "balls", "camUp", "gIdx", "obSig", "pl
       return o;
     },
     gripAt(x, z) {
-      const g = GP_GRIP[this.G.ID[this.G.cellAt(x, z)]];
+      const g = GP_GRIP[this.R.terrain.ID[this.R.terrain.cellAt(x, z)]];
       return g === undefined ? .9 : g;
     },
     /* ---------- root flares ---------- */
@@ -27190,12 +28153,12 @@ Predator.part('player', { fields: ["_md", "balls", "camUp", "gIdx", "obSig", "pl
       this.rt = { tex, vao, ib, ia, cap, prog, n: 0 };
     },
     rootsDraw(P, U) {
-      const V = this.G.veg;
-      if (!P.roots || !P.plants || !V || !V.sets.length || V.queue.length || !this.G.eye)
+      const V = this.R.vegetation.veg;
+      if (!P.roots || !P.plants || !V || !V.sets.length || V.queue.length || !this.R.frame.eye)
         return;
       if (!this.rt)
         this.G.rootsInit();
-      const R = this.rt, A = R.ia, eye = this.G.eye, far = 95, rs = P.rootSize || 1;
+      const R = this.rt, A = R.ia, eye = this.R.frame.eye, far = 95, rs = P.rootSize || 1;
       let n = 0;
       for (let k = 0; k < 3 && k < V.sets.length; k++)
         for (const va of V.sets[k].vars) {
@@ -27248,7 +28211,7 @@ Predator.part('player', { fields: ["_md", "balls", "camUp", "gIdx", "obSig", "pl
     },
     /* where the player starts: on the ring road, facing the mountain; without a road, the nearest dry land to the middle */
     playSpawnAt() {
-      const r = this.G.roads && this.G.roads[0];
+      const r = this.R.terrain.roads && this.R.terrain.roads[0];
       let x = 0, z = 0;
       if (r) {
         x = r.pts[0];
@@ -27282,7 +28245,7 @@ Predator.part('player', { fields: ["_md", "balls", "camUp", "gIdx", "obSig", "pl
     playSync(P) {
       const Y = this.G.playInit(), mi = GE_CAM.indexOf(P.camMode), player = mi === 1 || mi === 2, fly = mi === 3;
       if (fly && !Y.fly) {
-        this.G.flyStart();
+        this.R.camera.flyStart();
         Y.fly = true;
       }
       else if (!fly && Y.fly) {
@@ -27291,9 +28254,9 @@ Predator.part('player', { fields: ["_md", "balls", "camUp", "gIdx", "obSig", "pl
       }
       if (player && !Y.on) {
         Y.on = true;
-        if (!Y.spawned || Y.genN !== this.G.genN || Y.pos[1] < -50) {
+        if (!Y.spawned || Y.genN !== this.R.terrain.genN || Y.pos[1] < -50) {
           this.G.playRespawn();
-          Y.genN = this.G.genN;
+          Y.genN = this.R.terrain.genN;
           Y.spawned = true;
         }
         Y.fp = mi === 2;
@@ -27311,13 +28274,13 @@ Predator.part('player', { fields: ["_md", "balls", "camUp", "gIdx", "obSig", "pl
       const ui = player ? 'play' : fly ? 'fly' : '';
       if (ui !== (Y.ui || '')) {
         Y.ui = ui;
-        this.G.playUI(ui);
+        this.R.gui.playUI(ui);
       }
     }, /* the pill is under: keep the camera under the surface with it, not skimming the waves */
     /* push the pill (three spheres up its axis) out of the ground and out of any object it touches; what it touched goes to the motor as contacts */
     /* the deepest the swim level may go here: the bottom of the pill stays just above the bed */
     diveMax(x, z) {
-      return Math.max(0, this.G.stillWaterAt(x, z) - 1.1 - this.R.terrain.heightAt(x, z) - .05);
+      return Math.max(0, this.R.water.stillWaterAt(x, z) - 1.1 - this.R.terrain.heightAt(x, z) - .05);
     },
     /* one fixed step of the Roll Pit motor: input and gravity in, move and slide here, contact rules out, then ride whatever floor is moving */
     playStep(P, dt) {
@@ -27330,7 +28293,7 @@ Predator.part('player', { fields: ["_md", "balls", "camUp", "gIdx", "obSig", "pl
       inp.yaw = Y.yaw;
       inp.sprint = Y.run || K.has('ShiftLeft') || K.has('ShiftRight');
       inp.jump = Y.jump || K.has('Space');
-      if (this.G.inBush(Y.pos[0], Y.pos[2])) {
+      if (this.R.physics.inBush(Y.pos[0], Y.pos[2])) {
         inp.moveX *= .45;
         inp.moveZ *= .45;
         inp.sprint = false;
@@ -27361,13 +28324,13 @@ Predator.part('player', { fields: ["_md", "balls", "camUp", "gIdx", "obSig", "pl
         p[0] += d.x / n;
         p[1] += d.y / n;
         p[2] += d.z / n;
-        this.G.playCollide(p, C);
+        this.R.physics.playCollide(p, C);
       }
       if (pre.snap && ms.grounded && !Y.swim) {
         const foot = p[1] - GP_HALF - GP_R, h = this.R.terrain.heightAt(p[0], p[2]), gap = foot - h;
         if (gap > 0 && gap < .28) {
           p[1] -= gap;
-          const N3 = this.G.nAt(p[0], p[2], this.G._n3);
+          const N3 = this.G.nAt(p[0], p[2], this.R.physics._n3);
           C.push({ normal: { x: N3[0], y: N3[1], z: N3[2] }, friction: this.G.gripAt(p[0], p[2]), restitution: 0 });
         }
       } /* stay on the ground going downhill */
@@ -27375,8 +28338,8 @@ Predator.part('player', { fields: ["_md", "balls", "camUp", "gIdx", "obSig", "pl
       p[0] = x0 + out.x + pre.carry.x;
       p[1] = y0 + out.y + pre.carry.y;
       p[2] = z0 + out.z + pre.carry.z;
-      this.G.playCollide(p, null);
-      const lim = this.R.terrain.size * (this.G.streamLim || .75);
+      this.R.physics.playCollide(p, null);
+      const lim = this.R.terrain.size * (this.R.terrain.streamLim || .75);
       p[0] = clamp(p[0], -lim, lim);
       p[2] = clamp(p[2], -lim, lim);
       Y.vel[0] = (p[0] - x0) / dt;
@@ -27386,34 +28349,34 @@ Predator.part('player', { fields: ["_md", "balls", "camUp", "gIdx", "obSig", "pl
         this.G.playRespawn();
       Y.shootT -= dt;
       if ((Y.fire || K.has('KeyF') || K.has('KeyE')) && Y.shootT <= 0) {
-        this.G.playShoot(P);
+        this.R.physics.playShoot(P);
         Y.shootT = .22;
       }
     },
     playUpdate(dt, P) {
       const Y = this.G.playInit();
       this.G.playSync(P);
-      const sig = (P.floaters ? 1 : 0) + '|' + this.G.genN + '|' + (this.G.bendR || 0) + '|' + P.objFloatingStatic + P.objFloatingCollide + P.objFloatingShadow; /* v180: the object-flag settings rebuild them too */
+      const sig = (P.floaters ? 1 : 0) + '|' + this.R.terrain.genN + '|' + (this.R.planet.bendR || 0) + '|' + P.objFloatingStatic + P.objFloatingCollide + P.objFloatingShadow; /* v180: the object-flag settings rebuild them too */
       if (sig !== this.obSig && this.R.terrain.heights) {
         this.obSig = sig;
-        this.G.objBuild(P);
+        this.R.entities.objBuild(P);
       }
       if (Y.fly)
-        this.G.flyStep(dt, P);
+        this.R.camera.flyStep(dt, P);
       Y.acc = Math.min(Y.acc + dt, 4 * GP_H);
       while (Y.acc >= GP_H) {
         Y.acc -= GP_H;
-        this.G.objUpdate((this.ptime = (this.ptime || 0) + GP_H));
+        this.R.entities.objUpdate((this.ptime = (this.ptime || 0) + GP_H));
         if (Y.on)
           this.G.playStep(P, GP_H);
-        this.G.ballsStep(P, GP_H);
+        this.R.physics.ballsStep(P, GP_H);
       }
     },
     /* pinch or wheel: in player mode it moves the chase camera in and out, and all the way in is first person */
     zoom(f, P) {
       const Y = this.ply;
-      if (Y && Y.fly && this.G.fly) {
-        this.G.fly.speed = clamp((this.G.fly.speed + 4) / f - 4, 0, 400);
+      if (Y && Y.fly && this.R.camera.fly) {
+        this.R.camera.fly.speed = clamp((this.R.camera.fly.speed + 4) / f - 4, 0, 400);
         return null;
       }
       if (Y && Y.on) {
@@ -27443,7 +28406,7 @@ Predator.part('player', { fields: ["_md", "balls", "camUp", "gIdx", "obSig", "pl
 Predator.part('terrain', { fields: ["bk", "bkDirty"], methods: {
     /* ---------- buckets ---------- */
     bucketsBuild() {
-      const N = GE_N, S = this.G.S, HW = this.G.HW, OC = this.G.OC, WD = this.G.WD, V = this.G.veg, sea = this.R.water.seaBase, B = new Float32Array(256 * 6), wet = new Uint8Array(256);
+      const N = GE_N, S = this.G.S, HW = this.G.HW, OC = this.G.OC, WD = this.R.water.WD, V = this.R.vegetation.veg, sea = this.R.water.seaBase, B = new Float32Array(256 * 6), wet = new Uint8Array(256);
       for (let cz = 0; cz < 16; cz++)
         for (let cx = 0; cx < 16; cx++) {
           const c = cz * 16 + cx, i1 = Math.min(N - 1, cx * 16 + 16), j1 = Math.min(N - 1, cz * 16 + 16);
@@ -27461,7 +28424,7 @@ Predator.part('terrain', { fields: ["bk", "bkDirty"], methods: {
           let x0 = ((cx * 16 + .5) / N - .5) * S, x1 = ((i1 + .5) / N - .5) * S, z0 = ((cz * 16 + .5) / N - .5) * S, z1 = ((j1 + .5) / N - .5) * S, y0 = lo - 1, y1 = hi + 3;
           if (sea)
             y1 = Math.max(y1, 3);
-          const BR = this.G.bendR || 0;
+          const BR = this.R.planet.bendR || 0;
           if (cx === 0 || cx === 15 || cz === 0 || cz === 15) {
             w = 1;
             y0 = Math.min(y0, -2);
@@ -27494,7 +28457,7 @@ Predator.part('terrain', { fields: ["bk", "bkDirty"], methods: {
         }
       /* detail levels: for each bucket and each coarser spacing (2, 4, 8, 16 cells), the largest gap between the full grid's points and that coarser mesh (same diagonal) */
       const err = new Float32Array(256 * 5), lo = new Float32Array(256), hi = new Float32Array(256), Hc = (i, j) => HW[Math.min(j, N - 1) * N + Math.min(i, N - 1)];
-      const RMk = this.G.RM;
+      const RMk = this.R.roads.RM;
       for (let b = 0; b < 256; b++) {
         const bx = (b & 15) * 16, bz = (b >> 4) * 16;
         let l = 1e9, h = -1e9;
@@ -27527,7 +28490,7 @@ Predator.part('terrain', { fields: ["bk", "bkDirty"], methods: {
         }
       } /* never smaller than the finer level's: a coarser mesh cannot be closer */
       const o = this.bk || {};
-      Spatial.set('bucket', B, 256);
+      this.R.spatial.set('bucket', B, 256);
       this.bk = { B, wet, ids: new Int32Array(256), vis: o.vis || new Uint8Array(256), visS: o.visS || new Uint8Array(256), visR: o.visR || new Uint8Array(256), nVis: 256, nWet: 0, tests: 0, draws: 0, err, lo, hi, lv: o.lv, lvU: o.lvU };
       this.bkDirty = false;
     },
@@ -27536,7 +28499,7 @@ Predator.part('terrain', { fields: ["bk", "bkDirty"], methods: {
       if (!this.bk || this.bkDirty)
         this.G.bucketsBuild();
       const K = this.bk, out = slot === 0 ? K.vis : slot === 1 ? K.visS : K.visR;
-      if (this.G.pf && this.G.pf.frustum === false) {
+      if (this.R.tiers.pf && this.R.tiers.pf.frustum === false) {
         out.fill(1);
         if (slot === 0) {
           K.nVis = 256;
@@ -27545,12 +28508,12 @@ Predator.part('terrain', { fields: ["bk", "bkDirty"], methods: {
         return out;
       }
       out.fill(0);
-      const n = Spatial.frustum('bucket', pl, K.ids);
+      const n = this.R.spatial.frustum('bucket', pl, K.ids);
       for (let q = 0; q < n; q++)
         out[K.ids[q]] = 1;
       if (slot === 0) {
         K.nVis = n;
-        K.tests = Spatial.layer('bucket').tree.tests;
+        K.tests = this.R.spatial.layer('bucket').tree.tests;
         K.draws = 0;
       }
       return out;
@@ -27565,15 +28528,15 @@ Predator.part('terrain', { fields: ["bk", "bkDirty"], methods: {
 Predator.part('water', { fields: [], methods: {
     /* height of the water surface over a spot, or -1e9 where it is dry */
     stillWaterAt(x, z) {
-      const c = this.G.cellAt(x, z);
-      if (this.baseWater && this.G.OC[c])
+      const c = this.R.terrain.cellAt(x, z);
+      if (this.baseWater && this.R.terrain.OC[c])
         return 0;
       const WD = this.WD;
       return WD && WD[c * 4] > .05 ? this.R.terrain.heights[c] + WD[c * 4] : -1e9;
     }, /* the water level without the sea's waves */
     waterAt(x, z) {
-      const c = this.G.cellAt(x, z);
-      if (this.baseWater && this.G.OC[c])
+      const c = this.R.terrain.cellAt(x, z);
+      if (this.baseWater && this.R.terrain.OC[c])
         return this.G.seaWave ? this.G.seaWave(x, z) : 0; /* the open sea moves with its waves (ge_props.js) */
       const WD = this.WD;
       return WD && WD[c * 4] > .05 ? this.R.terrain.heights[c] + WD[c * 4] : -1e9;
@@ -27585,7 +28548,8 @@ Predator.part('water', { fields: [], methods: {
    dynamic; collidable (physics passes through it when off); casts a shadow (the shadow passes skip it when off). The Floating objects settings can force them. */
 class EntitySystem extends PESystem {
   static key = 'entities';
-  static needs = ['terrain', 'water'];
+  static needs = ['terrain', 'water', 'player', 'planet', 'spatial', 'texcomp'];
+  static uses = ['drawSort', 'groundContact']; /* asked for when they are there */
   constructor() {
     super('entities', { label: 'Entities and scenes', file: 'entities/play.js', groups: [] });
     this.gm = null;
@@ -27645,7 +28609,7 @@ class EntitySystem extends PESystem {
   }
   /* ---------- floating objects ---------- */
   objBuild(P) {
-    const S = this.R.terrain.size, k = S / 900, L = [], sp = this.G.playSpawnAt(), fx = -Math.sin(sp[3]), fz = -Math.cos(sp[3]), rx = Math.cos(sp[3]), rz = -Math.sin(sp[3]), gy = (x, z) => Math.max(this.R.terrain.heightAt(x, z), this.R.water.seaBase ? 0 : -1e9);
+    const S = this.R.terrain.size, k = S / 900, L = [], sp = this.R.player.playSpawnAt(), fx = -Math.sin(sp[3]), fz = -Math.cos(sp[3]), rx = Math.cos(sp[3]), rz = -Math.sin(sp[3]), gy = (x, z) => Math.max(this.R.terrain.heightAt(x, z), this.R.water.seaBase ? 0 : -1e9);
     const add = (kind, x, y, z, s, o = {}) => {
       const h = kind === 1 ? (o.h || [s, s, s]) : null, r = kind === 2 ? s * .22 : 0, br = kind === 0 ? s : kind === 1 ? Math.hypot(h[0], h[1], h[2]) : s + r;
       const mat = o.mat ?? GP_MATS[L.length % GP_MATS.length], c3 = o.col || GP_COL[L.length % GP_COL.length];
@@ -27692,12 +28656,12 @@ class EntitySystem extends PESystem {
       add(u.kind, u.x, gy(u.x, u.z) + u.height, u.z, u.s, u.o || {}); /* objects added through GE.addObject */
     this.orb = L.find(o => o.fx) || null;
     const n = L.length, B = new Float32Array(Math.max(1, n) * 6);
-    const BR = this.G.bendR || 0;
+    const BR = this.R.planet.bendR || 0;
     L.forEach((o, i) => {
       const b = o.br + .5, rm = Math.hypot(o.x, o.z) + b, dp = BR ? rm * rm / (2 * BR) * 1.1 : 0;
       B.set([o.x - b, o.y0 - b - o.bob - dp, o.z - b, o.x + b, o.y0 + b + o.bob, o.z + b], i * 6);
     });
-    Spatial.set('object', B, n, L);
+    this.R.spatial.set('object', B, n, L);
     this.ob = { list: L, B, ids: new Int32Array(n + 2) };
     this.objUpdate(this.R.core.time || 0);
     if (!this.gm) {
@@ -27762,7 +28726,7 @@ class EntitySystem extends PESystem {
          A tileable material is laid on from three sides in the object's own space and the three are blended by which way the surface faces, so there is no seam, no pinch,
          and the texture turns with the object. Each side gets parallax (the lookup slides toward the eye by the material's height) and the material's normal map.
          vK.a = material layer + glow; a layer below zero keeps the plain measured grid (the pill). */
-      this.G.p.obj = geProgram(GE_HEAD + `in vec3 vW,vN,vL,vM; in vec4 vK; flat in vec4 vQ,vE; in float vG; layout(location=0) out vec4 o0; uniform sampler2DArray uMat,uMat2; uniform samplerCube uSkyCube; uniform float uPar,uNrm,uTexOn; ${GE_COMMON} ${GE_GC_GLSL}
+      this.R.core.programs.obj = geProgram(GE_HEAD + `in vec3 vW,vN,vL,vM; in vec4 vK; flat in vec4 vQ,vE; in float vG; layout(location=0) out vec4 o0; uniform sampler2DArray uMat,uMat2; uniform samplerCube uSkyCube; uniform float uPar,uNrm,uTexOn; ${GE_COMMON} ${GE_GC_GLSL}
         vec3 rot(vec4 q,vec3 v){ return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v); }
         vec3 gA; vec2 gNm; float gRo;
         void side(vec2 st,vec2 ve,float L,float w,float par){ vec2 dx=dFdx(st), dy=dFdy(st); if(par>0.) st+=ve*(textureGrad(uMat,vec3(st,L),dx,dy).a-.5)*par; vec4 a=textureGrad(uMat,vec3(st,L),dx,dy), m=textureGrad(uMat2,vec3(st,L),dx,dy); gA+=w*pow(a.rgb,vec3(2.2))*mix(1.,m.a,.6); gNm=(m.xy*2.-1.); gRo+=w*m.b; }
@@ -27781,7 +28745,7 @@ class EntitySystem extends PESystem {
           /* mirror layer: the static sky cube map laid over the material. A rougher material reads a blurrier level of the cube; the layer is strongest at grazing angles */
           if(vE.x>0.){ vec3 R=reflect(V,n); float fr=.25+.75*pow(1.-max(dot(n,-V),0.),4.); c=mix(c,textureLod(uSkyCube,R,ro*5.).rgb*mix(vec3(1.),alb*3.,.35)+uSunC*pow(max(dot(R,uSunL),0.),300.)*4.*sh,clamp(vE.x*fr,0.,1.)); }
           o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`, VS);
-      this.G.p.objD = geProgram(`#version 300 es
+      this.R.core.programs.objD = geProgram(`#version 300 es
         precision highp float; out vec4 o; void main(){ o=vec4(0.); }`, VS);
     }
   }
@@ -27812,14 +28776,14 @@ class EntitySystem extends PESystem {
     }
   }
   objDraw(depth, U, pl) {
-    const O = this.ob, Y = this.G.ply, G = this.gm;
+    const O = this.ob, Y = this.R.player.ply, G = this.gm;
     if (!O || !G)
       return;
-    const balls = this.G.balls || [], pill = Y && Y.on && (depth || !Y.fp), n = Spatial.frustum('object', pl, O.ids);
+    const balls = this.R.player.balls || [], pill = Y && Y.on && (depth || !Y.fp), n = this.R.spatial.frustum('object', pl, O.ids);
     if (!n && !balls.length && !pill)
       return;
-    if (!depth && typeof DrawSort !== 'undefined')
-      DrawSort.objects(O.ids, n, O.list); /* v185: each shape's instances near to far */
+    if (!depth && this.R.drawSort)
+      this.R.drawSort.objects(O.ids, n, O.list); /* v185: each shape's instances near to far */
     for (const k in G)
       G[k].n = 0;
     const add = (m, c, q, sx, sy, sz, off, col, grid, mir) => {
@@ -27871,21 +28835,21 @@ class EntitySystem extends PESystem {
       if (!depth)
         add(G.box, [Y.pos[0] - s * (GP_R - .02), Y.pos[1] + .22, Y.pos[2] - c * (GP_R - .02)], Q, .4, .16, .1, -.5, [.05, .06, .08, -1], 9);
     } /* a dark visor shows which way the pill faces */
-    const pr = depth ? this.G.p.objD : this.G.p.obj;
-    geUse(pr, depth || typeof GroundContact === 'undefined' ? U : { ...U, ...GroundContact.u(U, 'objects') });
+    const pr = depth ? this.R.core.programs.objD : this.R.core.programs.obj;
+    geUse(pr, depth || !this.R.groundContact ? U : { ...U, ...this.R.groundContact.u(U, 'objects') });
     if (!depth) {
-      const on = !!(this.G.matT && this.G.matT2);
+      const on = !!(this.R.texcomp.matT && this.R.texcomp.matT2);
       if (on) {
         gl.activeTexture(gl.TEXTURE14);
-        gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.G.matT);
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.R.texcomp.matT);
         gl.uniform1i(pr.u.uMat, 14);
         gl.activeTexture(gl.TEXTURE13);
-        gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.G.matT2);
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.R.texcomp.matT2);
         gl.uniform1i(pr.u.uMat2, 13);
         gl.activeTexture(gl.TEXTURE0);
       }
       gl.uniform1f(pr.u.uTexOn, on ? 1 : 0);
-      FXR.refl.bindCube(pr, 'uSkyCube', this.G.sky.tex, 12);
+      FXR.refl.bindCube(pr, 'uSkyCube', this.R.core.skyState.tex, 12);
       gl.activeTexture(gl.TEXTURE0);
     }
     gl.enable(gl.DEPTH_TEST);
@@ -27915,23 +28879,8 @@ class EntitySystem extends PESystem {
 Predator.forward('entities', { "objSdf": "objSdf", "objBuild": "objBuild", "objUpdate": "objUpdate", "objDraw": "objDraw" }); /* the engine's old method names, usable from load (see Predator.forward) */
 
 /* =====================================================================
-   Predator Engine · core · state machines (core/pe_fsm.js): class PEStateMachine and class PEAnimStates. Plain classes, not systems.
-   A state machine is a set of named states with one current state. Each state may have enter / exit / update hooks and a list of the states it may go to.
-   The game's own states (loading, menu, play, pause: core/pe_gamestate.js) are one machine; a character's animation states are another, the same class.
-   const m=new PEStateMachine('door',{initial:'shut',ctx:obj,states:{
-    shut:{to:['open'],enter(from,data,m){..},exit(to,data,m){..},update(dt,m,...a){ return 'open'; }   (a state name returned moves there),on:{knock:'open'}},
-    open:{to:['shut']}}});
-   m.go('open',data)   move now (false when the current state does not list it in `to`, or the state does not exist); {force:true} skips the check
-   m.send('knock')     move by the current state's `on` table (a name or a function returning one)
-   m.update(dt,...a)   time in the state goes on and the state's update runs; a state name returned from it moves there
-   m.is('open') · m.state · m.prev · m.t (seconds in the state) · m.onChange(fn(to,from,data)) -> unsubscribe · m.report()
-   PEAnimStates drives model animation with the same machinery: entering a state calls target.play(clip, fade) when the target has a play function (an animated
-   model from the resource system; nothing happens when it has none, so it is safe to set up before animation exists). Each state may name its clip, its fade,
-   `when(input,m)` (checked every update: a state name moves there), and `dur` + `next` (move on after that many seconds, for one-shot clips).
-   const a=new PEAnimStates(model,{fade:.25,initial:'idle',states:{idle:{clip:'Idle',when:i=>i.speed>.2?'walk':null},walk:{clip:'Walk',when:i=>i.speed<.1?'idle':null},
-    jump:{clip:'Jump',fade:.1,dur:.6,next:'idle'}}});   a.update(dt,{speed});  a.go('jump');
-   The target may be a function that returns the object to play on (looked up on each play). GameEngine.fsm(name,def) and GameEngine.animStates(target,def) make them.
-   Cost: nothing unless used; one function call per update.
+   Predator Engine · core · constants, shader text and helpers of pe_fsm.js that other systems use (core/pe_fsm_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before pe_fsm.js.
    ===================================================================== */
 class PEStateMachine {
   constructor(name, def = {}) {
@@ -28036,6 +28985,26 @@ class PEStateMachine {
     return { name: this.name, state: this.cur, prev: this.prev, seconds: +this.t.toFixed(2), changes: this.n, states: Object.keys(this.states), history: this.hist.slice(-8).map(h => h.from + ' > ' + h.to) };
   }
 }
+
+/* =====================================================================
+   Predator Engine · core · state machines (core/pe_fsm.js): class PEStateMachine and class PEAnimStates. Plain classes, not systems.
+   A state machine is a set of named states with one current state. Each state may have enter / exit / update hooks and a list of the states it may go to.
+   The game's own states (loading, menu, play, pause: core/pe_gamestate.js) are one machine; a character's animation states are another, the same class.
+   const m=new PEStateMachine('door',{initial:'shut',ctx:obj,states:{
+    shut:{to:['open'],enter(from,data,m){..},exit(to,data,m){..},update(dt,m,...a){ return 'open'; }   (a state name returned moves there),on:{knock:'open'}},
+    open:{to:['shut']}}});
+   m.go('open',data)   move now (false when the current state does not list it in `to`, or the state does not exist); {force:true} skips the check
+   m.send('knock')     move by the current state's `on` table (a name or a function returning one)
+   m.update(dt,...a)   time in the state goes on and the state's update runs; a state name returned from it moves there
+   m.is('open') · m.state · m.prev · m.t (seconds in the state) · m.onChange(fn(to,from,data)) -> unsubscribe · m.report()
+   PEAnimStates drives model animation with the same machinery: entering a state calls target.play(clip, fade) when the target has a play function (an animated
+   model from the resource system; nothing happens when it has none, so it is safe to set up before animation exists). Each state may name its clip, its fade,
+   `when(input,m)` (checked every update: a state name moves there), and `dur` + `next` (move on after that many seconds, for one-shot clips).
+   const a=new PEAnimStates(model,{fade:.25,initial:'idle',states:{idle:{clip:'Idle',when:i=>i.speed>.2?'walk':null},walk:{clip:'Walk',when:i=>i.speed<.1?'idle':null},
+    jump:{clip:'Jump',fade:.1,dur:.6,next:'idle'}}});   a.update(dt,{speed});  a.go('jump');
+   The target may be a function that returns the object to play on (looked up on each play). GameEngine.fsm(name,def) and GameEngine.animStates(target,def) make them.
+   Cost: nothing unless used; one function call per update.
+   ===================================================================== */
 class PEAnimStates extends PEStateMachine {
   constructor(target, def = {}) {
     const states = {};
@@ -28095,7 +29064,7 @@ class PEAnimStates extends PEStateMachine {
     return { ...super.report(), clip: this.clip, played: this.played, noPlayFunction: this.missed };
   }
 }
-GameEngine.fsm = (name, def) => new PEStateMachine(name, def);
+Predator.hook('fsm', (name, def) => new PEStateMachine(name, def));
 GameEngine.animStates = (target, def) => new PEAnimStates(target, def);
 
 /* =====================================================================
@@ -28124,7 +29093,8 @@ GameEngine.schema.GameStates = {
 };
 class GameStateSystem extends PESystem {
   static key = 'gamestate';
-  static needs = ['events', 'terrain'];
+  static needs = ['events', 'terrain', 'player'];
+  static uses = ['water', 'commands']; /* asked for when they are there */
   constructor() {
     super('core.gamestate', { label: 'Game states: loading, menu, play, pause', file: 'core/pe_gamestate.js', groups: ['GameStates'] });
     this.hold = false;
@@ -28159,7 +29129,7 @@ class GameStateSystem extends PESystem {
   } /* (this.name is the system's name, 'core.gamestate') */
   /* the old engine field GameEngine.state was the water read-out's text; as text this object still gives it */
   toString() {
-    return (typeof WaterSys !== 'undefined' && WaterSys.state) || this.legacy || '';
+    return this.legacy || '';
   }
   is(...n) {
     return this.fsm.is(...n);
@@ -28189,7 +29159,7 @@ class GameStateSystem extends PESystem {
   /* the world is built and nothing is still being made (or 12 s have passed since it was built) */
   ready(P) {
     const G = this.G;
-    if (!G || !G.H || !this.R.terrain.heights)
+    if (!G || !this.R.terrain.H || !this.R.terrain.heights)
       return false;
     const now = performance.now();
     if (!this.readyT)
@@ -28197,7 +29167,7 @@ class GameStateSystem extends PESystem {
     if (now - this.readyT > 12000)
       return true;
     try {
-      return (G.busy ? G.busy(P) : []).length === 0;
+      return (this.R.core.busyNow ? this.R.core.busyNow(P) : []).length === 0;
     }
     catch (e) {
       return true;
@@ -28214,7 +29184,7 @@ class GameStateSystem extends PESystem {
     const G = this.G = R.engine, self = this, core = R.core;
     /* the one hook into the scheduler: while held, simulation steps are skipped (the core's own per-system switches still apply) */
     const orig = core.paused.bind(core);
-    core.paused = (e, P) => (self.hold && !G.cap && self.stops(e, P)) || orig(e, P);
+    core.paused = (e, P) => (self.hold && !this.R.core.capture && self.stops(e, P)) || orig(e, P);
     /* GameEngine.state: this system (go, pause, resume ...); written as text (the old field) it is kept as the fallback text */
     Object.defineProperty(G, 'state', { get() {
         return self;
@@ -28259,7 +29229,7 @@ class GameStateSystem extends PESystem {
     R.commands.on('menu', () => this.go('menu') || this.report(), 'menu: the menu state (simulation held)');
     if (typeof GE !== 'undefined') {
       GE.state = (to) => to ? this.go(to) : this.report();
-      GE.fsm = GameEngine.fsm;
+      GE.fsm = this.R.core.fsm;
     }
     this.keys();
   }
@@ -28271,7 +29241,7 @@ class GameStateSystem extends PESystem {
     window.addEventListener('keydown', e => {
       if (typeof cur === 'undefined' || cur !== GameEngine || /INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '') || e.repeat)
         return;
-      const Y = GameEngine.ply, player = !!(Y && (Y.on || Y.fly)), P = self.P || (typeof state !== 'undefined' && state.game_engine ? state.game_engine.fx : {});
+      const Y = this.R.player.ply, player = !!(Y && (Y.on || Y.fly)), P = self.P || (typeof state !== 'undefined' && state.game_engine ? state.game_engine.fx : {});
       let done = false;
       if (e.code === 'KeyP')
         done = !!self.toggle();
@@ -28358,7 +29328,8 @@ GameEngine.schema.Entities = { entMgr: { v: true, label: 'Entity manager: keep t
   _note: 'The entity manager reads every system\'s objects into one register (command: entities). It changes nothing about how they are drawn.' };
 class EntityManager extends PESystem {
   static key = 'entityMgr';
-  static needs = ['spatial'];
+  static needs = ['spatial', 'frame', 'player'];
+  static uses = ['changed', 'sceneGraph', 'propsMap', 'streetLamps', 'events', 'commands']; /* asked for when they are there */
   constructor() {
     super('entities.manager', { label: 'Entity manager: register, culling and update lists', file: 'entities/pe_entity_mgr.js', groups: ['Entities'] });
     this.srcs = [];
@@ -28393,8 +29364,8 @@ class EntityManager extends PESystem {
   make(kind, rec, s) {
     const e = { id: this.nextId++, kind, rec, src: s, pos: [0, 0, 0], r: 1, mn: [0, 0, 0], mx: [0, 0, 0], static: true, collide: true, castShadow: true, comps: {}, anim: false, vis: false };
     this.byId.set(e.id, e);
-    if (typeof Changed !== 'undefined')
-      Changed.spawn(e); /* v185: a scene-graph node, and into the frame's changed set */
+    if (this.R.changed)
+      this.R.changed.spawn(e); /* v185: a scene-graph node, and into the frame's changed set */
     return e;
   }
   /* read one entity's transform and bounds from its record */
@@ -28455,23 +29426,23 @@ class EntityManager extends PESystem {
       keep.add(e);
       this.flags(e);
       this.read(e);
-      if (typeof Changed !== 'undefined')
-        Changed.track(e);
+      if (this.R.changed)
+        this.R.changed.track(e);
       ents.push(e);
     }
     for (const e of old)
       if (!keep.has(e)) {
         this.byId.delete(e.id);
         s.wm.delete(e.rec);
-        if (typeof Changed !== 'undefined')
-          Changed.gone(e);
+        if (this.R.changed)
+          this.R.changed.gone(e);
       }
     s.ents = ents;
     this.changes++;
     return true;
   }
   sync(dt, P) {
-    const CS = typeof Changed !== 'undefined' ? Changed : null;
+    const CS = this.R.changed ? this.R.changed : null;
     if (CS)
       CS.begin(P); /* v185: the frame's changed set (entities/pe_changed.js) */
     let changed = false;
@@ -28525,7 +29496,7 @@ class EntityManager extends PESystem {
     } /* v185: a sleeping record is not read; a moved one is flagged by the scene graph */
     const near = this.near;
     near.length = 0;
-    const G = this.G, eye = G.eye, R = P.entNear ?? 60;
+    const eye = this.R.frame.eye, R = P.entNear ?? 60;
     if (eye) {
       const mn = [eye[0] - R, eye[1] - R, eye[2] - R], mx = [eye[0] + R, eye[1] + R, eye[2] + R];
       const k = this.query(mn, mx);
@@ -28619,11 +29590,11 @@ class EntityManager extends PESystem {
     if (o.update)
       e.update = o.update;
     e.data = o.data || null;
-    if (o.parent !== undefined && typeof SceneGraph !== 'undefined')
+    if (o.parent !== undefined && this.R.sceneGraph)
       this.attach(e.id, o.parent, true);
     this.read(e);
-    if (typeof Changed !== 'undefined')
-      Changed.track(e);
+    if (this.R.changed)
+      this.R.changed.track(e);
     this.own.push(e);
     this.ownDirty = true;
     if (this.R && this.R.events)
@@ -28634,26 +29605,26 @@ class EntityManager extends PESystem {
     const e = this.byId.get(id);
     if (!e || e.src)
       return false;
-    if (e.par >= 0 && typeof SceneGraph !== 'undefined') {
-      SceneGraph.setPos(e.node, pos[0], pos[1], pos[2]);
+    if (e.par >= 0 && this.R.sceneGraph) {
+      this.R.sceneGraph.setPos(e.node, pos[0], pos[1], pos[2]);
       return true;
     } /* a child: pos is its place relative to the parent */
     e.pos[0] = pos[0];
     e.pos[1] = pos[1];
     e.pos[2] = pos[2];
     this.read(e);
-    if (e.static && !(typeof Changed !== 'undefined' && Changed.refitEntity(this, e)))
+    if (e.static && !(this.R.changed && this.R.changed.refitEntity(this, e)))
       this.layerDirty = true;
-    if (typeof Changed !== 'undefined')
-      Changed.track(e);
+    if (this.R.changed)
+      this.R.changed.track(e);
     return true;
   }
   /* v185: parent and child (core/pe_scene_graph.js). The child keeps its place relative to the parent (local = true: its pos is already relative) and follows it. */
   attach(id, parentId, local) {
     const e = this.byId.get(+id), p = parentId === null || parentId === undefined ? null : this.byId.get(+parentId);
-    if (!e || e.src || typeof SceneGraph === 'undefined' || e.node === undefined || e.node < 0)
+    if (!e || e.src || !this.R.sceneGraph || e.node === undefined || e.node < 0)
       return false;
-    const G = SceneGraph;
+    const G = this.R.sceneGraph;
     if (!p) {
       G.worldPos(e.node, e.pos);
       G.attach(e.node, -1);
@@ -28682,17 +29653,17 @@ class EntityManager extends PESystem {
     const e = this.byId.get(+id);
     if (!e || e.src)
       return false;
-    if (typeof SceneGraph !== 'undefined' && e.node >= 0)
-      for (const k of SceneGraph.kids(e.node)) {
-        const c = SceneGraph.tag(k);
+    if (this.R.sceneGraph && e.node >= 0)
+      for (const k of this.R.sceneGraph.kids(e.node)) {
+        const c = this.R.sceneGraph.tag(k);
         if (c)
           this.attach(c.id, null);
       } /* its children stay where they are, as roots */
     this.byId.delete(e.id);
     this.own.splice(this.own.indexOf(e), 1);
     this.ownDirty = true;
-    if (typeof Changed !== 'undefined')
-      Changed.gone(e);
+    if (this.R.changed)
+      this.R.changed.gone(e);
     if (this.R && this.R.events)
       this.R.events.emit('entity.removed', { id: e.id });
     return true;
@@ -28762,10 +29733,10 @@ class EntityManager extends PESystem {
       self.syncMs = performance.now() - t0;
       self.frames++;
     }, 118);
-    GameEngine.passEntCull = function (X) {
+    this.R.core.hook('passEntCull', function (X) {
       self.cull(X);
       X.ents = { visible: self.visible, near: self.near, updates: self.updates };
-    }; /* v183: the entity lists in the frame context */
+    }); /* v183: the entity lists in the frame context */
     R.core.pass({ fn: 'passEntCull', sys: this.name, label: 'entity culling lists', reads: 'P VP', makes: '', at: 15 });
     R.commands.on('entities', (kind) => this.report(kind), 'entities [kind]: counts by kind, the update and in-view lists, and the entities (all, or one kind)');
     if (typeof GE !== 'undefined')
@@ -28787,7 +29758,7 @@ class EntityManager extends PESystem {
       a.length = 1;
       return a;
     }; /* single things: one array kept per kind */
-    const ent = () => sys('entities'), props = () => sys('props'), rocks = () => sys('rocks'), pmap = () => sys('propsMap') || (typeof PropsMap !== 'undefined' ? PropsMap : null);
+    const ent = () => sys('entities'), props = () => sys('props'), rocks = () => sys('rocks'), pmap = () => sys('propsMap') || (this.R.propsMap ? this.R.propsMap : null);
     S('floating', { label: 'Floating objects', list: () => {
         const E = ent();
         return E && E.ob ? E.ob.list : null;
@@ -28830,9 +29801,9 @@ class EntityManager extends PESystem {
           P3(p, r.x, 0, r.z);
       }, r: r => (r.body && (r.body.rad || r.body.radius)) || 1, dynamic: () => true,
       comps: r => ({ model: 'rock piece', physics: 'rigid body' }), still: r => !!(r.body && r.body.asleep) });
-    S('debris', { label: 'Crater debris', list: () => G.balls, keep: b => !!b.debris, pos: (b, p) => P3(p, b.p[0], b.p[1], b.p[2]), r: b => b.hs ? Math.hypot(b.hs[0], b.hs[1], b.hs[2]) : b.r, dynamic: () => true,
+    S('debris', { label: 'Crater debris', list: () => this.R.player.balls, keep: b => !!b.debris, pos: (b, p) => P3(p, b.p[0], b.p[1], b.p[2]), r: b => b.hs ? Math.hypot(b.hs[0], b.hs[1], b.hs[2]) : b.r, dynamic: () => true,
       comps: () => ({ model: 'box chunk (instanced)', physics: 'rigid body' }) });
-    S('shot', { label: 'Shots', list: () => G.balls, keep: b => !b.debris, pos: (b, p) => P3(p, b.p[0], b.p[1], b.p[2]), r: b => b.r || .3, dynamic: () => true,
+    S('shot', { label: 'Shots', list: () => this.R.player.balls, keep: b => !b.debris, pos: (b, p) => P3(p, b.p[0], b.p[1], b.p[2]), r: b => b.r || .3, dynamic: () => true,
       comps: () => ({ model: 'ball (instanced)', physics: 'rigid body' }) });
     S('car', { label: 'Car', list: () => {
         const C = sys('vehicles');
@@ -28860,12 +29831,12 @@ class EntityManager extends PESystem {
     pm('rail', 'Guard rails', 'guard rail (props map)');
     pm('building', 'Buildings', 'building (props map)');
     S('lamp', { label: 'Lamp posts', list: () => {
-        const L = sys('streetLamps') || (typeof Lamps !== 'undefined' ? Lamps : null);
+        const L = sys('streetLamps') || (this.R.streetLamps ? this.R.streetLamps : null);
         return L ? L.list : null;
       }, pos: (l, p) => P3(p, l.p[0], l.p[1] + 3, l.p[2]), r: () => 3.2,
       comps: l => ({ model: 'lamp post', light: 'street light' + (l.on > .5 ? ' (lit)' : '') }), ver: l => l.on < .03 ? 0 : l.on > .97 ? 8 : Math.round(l.on * 8) });
     S('player', { label: 'Player', list: () => {
-        const Y = G.ply;
+        const Y = this.R.player.ply;
         return one('player', Y && Y.on ? Y : null);
       }, pos: (Y, p) => P3(p, Y.pos[0], Y.pos[1], Y.pos[2]), r: () => 1, dynamic: () => true,
       comps: () => ({ model: 'pill', physics: 'character motor', anim: true }) });
@@ -28952,7 +29923,8 @@ const peSimThaw = v => {
 };
 class FixedStepSystem extends PESystem {
   static key = 'simstep';
-  static needs = ['commands'];
+  static needs = ['commands', 'physics', 'player', 'camera', 'terrain'];
+  static uses = ['gamestate', 'boat', 'vehicles']; /* asked for when they are there */
   constructor() {
     super('core.simstep', { label: 'Fixed-step simulation, input frames, record and replay', file: 'sim/pe_fixedstep.js', groups: ['Simulation'] });
     this.acc = 0;
@@ -29061,7 +30033,7 @@ class FixedStepSystem extends PESystem {
   }
   held(host) {
     const g = this.R.gamestate;
-    return !!(g && g.hold && !host.cap);
+    return !!(g && g.hold && !this.R.core.capture);
   }
   run(core, host, e, dt, t, P, dbg) {
     if (dbg) {
@@ -29079,7 +30051,7 @@ class FixedStepSystem extends PESystem {
     if (!this.on) {
       this.on = true;
       this.acc = h * .999999;
-      this.simT = host.time || 0;
+      this.simT = this.R.core.time || 0;
     } /* the first fixed frame takes a step whatever its length */
     this.unlerp(host);
     if (dbg)
@@ -29115,7 +30087,7 @@ class FixedStepSystem extends PESystem {
   ticks(core, host, dt, t, P, h, dbg) {
     const St = this.stats;
     St.frames++;
-    this.frameT = host.time || 0;
+    this.frameT = this.R.core.time || 0;
     if (this.held(host)) {
       if (P.simLerp !== false)
         this.lerp(host, this.alpha);
@@ -29134,35 +30106,35 @@ class FixedStepSystem extends PESystem {
     if (!n)
       St.zero++;
     if (n) {
-      const fly = host.flyStep, rs = host.rs0, mr = Math.random;
-      host.flyStep = PE_SIM_NOOP;
-      host.rs0 = this.seed;
+      const fly = this.R.core.hook('flyStep'), rs = this.R.physics.rs0, mr = Math.random;
+      this.R.core.hook('flyStep', PE_SIM_NOOP);
+      this.R.physics.rs0 = this.seed;
       Math.random = this.mrnd; /* the fly camera is a camera: it moves once a frame, below */
-      const sea = !!P.simSea, ft = host.time; /* simSea: the sea's clock is the simulation's for the length of the ticks (water/sea_probe.js reads the frame's time) */
+      const sea = !!P.simSea, ft = this.R.core.time; /* simSea: the sea's clock is the simulation's for the length of the ticks (water/sea_probe.js reads the frame's time) */
       this.inTick = true;
       try {
         for (let k = 0; k < n; k++) {
           this.behind = this.acc - (k + 1) * h;
           this.keep(host);
           if (sea)
-            host.time = this.simT;
+            this.R.core.time = this.simT;
           this.one(core, host, t, P, h, dbg);
         }
       }
       finally {
         if (sea)
-          host.time = ft;
+          this.R.core.time = ft;
         this.inTick = false;
-        this.seed = host.rs0;
-        host.rs0 = rs;
+        this.seed = this.R.physics.rs0;
+        this.R.physics.rs0 = rs;
         Math.random = mr;
-        host.flyStep = fly;
+        this.R.core.hook('flyStep', fly);
       }
       this.acc -= n * h;
     }
-    const Y = host.ply;
-    if (Y && Y.fly && host.fly && host.flyStep)
-      host.flyStep(dt, P);
+    const Y = this.R.player.ply;
+    if (Y && Y.fly && this.R.camera.fly && this.R.camera.flyStep)
+      this.R.camera.flyStep(dt, P);
     this.alpha = clamp(this.acc / h, 0, 1);
     if (P.simLerp !== false)
       this.lerp(host, this.alpha);
@@ -29241,7 +30213,7 @@ class FixedStepSystem extends PESystem {
   }
   /* ---------- input frames ---------- */
   sample(host, P) {
-    const Y = host.ply, fr = { x: 0, z: 0, yaw: 0, pit: 0, fpp: 0, b: 0, m: Math.max(0, GE_CAM.indexOf(P.camMode)) };
+    const Y = this.R.player.ply, fr = { x: 0, z: 0, yaw: 0, pit: 0, fpp: 0, b: 0, m: Math.max(0, GE_CAM.indexOf(P.camMode)) };
     if (Y) {
       const K = Y.keys;
       fr.x = clamp(Y.stick[0] + (K.has('KeyD') || K.has('ArrowRight') ? 1 : 0) - (K.has('KeyA') || K.has('ArrowLeft') ? 1 : 0), -1, 1);
@@ -29283,7 +30255,7 @@ class FixedStepSystem extends PESystem {
   }
   /* the frame in place of the devices for the length of the tick */
   apply(host, P, fr) {
-    const Y = host.ply, A = this.dev, pl = !!this.play;
+    const Y = this.R.player.ply, A = this.dev, pl = !!this.play;
     A.Y = null;
     A.B = null;
     if (pl && fr.m !== undefined && GE_CAM[fr.m] !== undefined && P.camMode !== GE_CAM[fr.m])
@@ -29344,7 +30316,7 @@ class FixedStepSystem extends PESystem {
   }
   /* ---------- drawing between the last two states ---------- */
   singles(host) {
-    const Y = host.ply, V = this.R.vehicles, B = this.R.boat, o = this._one || (this._one = []);
+    const Y = this.R.player.ply, V = this.R.vehicles, B = this.R.boat, o = this._one || (this._one = []);
     o.length = 0;
     if (Y && Y.on)
       o.push('ply', Y.pos);
@@ -29370,7 +30342,7 @@ class FixedStepSystem extends PESystem {
       r._sp[2] = v[2];
       r._spT = n;
     }
-    const A = host.balls;
+    const A = this.R.player.balls;
     if (A)
       for (const b of A) {
         const s = b._sp || (b._sp = [0, 0, 0]);
@@ -29413,7 +30385,7 @@ class FixedStepSystem extends PESystem {
           car = true;
       }
     }
-    const A = host.balls;
+    const A = this.R.player.balls;
     if (A)
       for (const b of A)
         put(b, b.p);
@@ -29449,10 +30421,10 @@ class FixedStepSystem extends PESystem {
   /* ---------- state: snapshot, restore, hash ---------- */
   snap(host, P) {
     this.unlerp(host);
-    const Y = host.ply, V = this.R.vehicles, B = this.R.boat, S = { cam: Math.max(0, GE_CAM.indexOf(P.camMode)), hour: P.hour, seed: this.seed, mseed: this.mseed, ptime: host.ptime || 0, simT: this.simT };
+    const Y = this.R.player.ply, V = this.R.vehicles, B = this.R.boat, S = { cam: Math.max(0, GE_CAM.indexOf(P.camMode)), hour: P.hour, seed: this.seed, mseed: this.mseed, ptime: this.R.physics.ptime || 0, simT: this.simT };
     if (Y)
       S.ply = peSimClone({ on: Y.on, fp: Y.fp, pos: Y.pos, vel: Y.vel, yaw: Y.yaw, pitch: Y.pitch, fpPitch: Y.fpPitch, camD: Y.camD, ms: Y.ms, acc: Y.acc, shootT: Y.shootT, shots: Y.shots, swim: Y.swim, depth: Y.depth });
-    S.balls = (host.balls || []).map(peSimClone);
+    S.balls = (this.R.player.balls || []).map(peSimClone);
     if (V && V.sim)
       S.car = peSimClone(V.sim);
     if (B && B.ready)
@@ -29470,25 +30442,25 @@ class FixedStepSystem extends PESystem {
       P.hour = S.hour;
     this.seed = S.seed >>> 0;
     this.mseed = S.mseed >>> 0;
-    host.ptime = S.ptime;
+    this.R.physics.ptime = S.ptime;
     this.simT = S.simT;
     this.acc = 0;
     this.alpha = 1;
-    const Y = host.playInit();
-    host.playSync(P); /* the on-screen controls settle now, not inside the first tick */
+    const Y = this.R.player.playInit();
+    this.R.player.sync(P); /* the on-screen controls settle now, not inside the first tick */
     if (S.ply) {
       const s = peSimThaw(S.ply);
       Y.spawned = true;
-      Y.genN = host.genN;
+      Y.genN = this.R.terrain.genN;
       for (const k of ['on', 'fp', 'yaw', 'pitch', 'fpPitch', 'camD', 'acc', 'shootT', 'shots', 'swim', 'depth'])
         Y[k] = s[k];
       Y.pos = s.pos.slice();
       Y.vel = s.vel.slice();
       Y.ms = s.ms;
     }
-    for (const b of host.balls || [])
+    for (const b of this.R.player.balls || [])
       geBallFree(b);
-    host.balls = (S.balls || []).map(s0 => {
+    this.R.player.balls = (S.balls || []).map(s0 => {
       const s = peSimThaw(s0), o = geBallBody(s.p[0], s.p[1], s.p[2], s.v[0], s.v[1], s.v[2], s.w[0], s.w[1], s.w[2]);
       for (let i = 0; i < 4; i++)
         o.q[i] = s.q[i];
@@ -29513,10 +30485,10 @@ class FixedStepSystem extends PESystem {
   hash(host) {
     host = host || this.G;
     this.unlerp(host);
-    const P = this.P || {}, Y = host.ply, V = this.R.vehicles, B = this.R.boat, a = [host.ptime || 0, P.hour || 0];
+    const P = this.P || {}, Y = this.R.player.ply, V = this.R.vehicles, B = this.R.boat, a = [this.R.physics.ptime || 0, P.hour || 0];
     if (Y)
       a.push(Y.pos[0], Y.pos[1], Y.pos[2], Y.vel[0], Y.vel[1], Y.vel[2], this.yawIn || 0, Y.depth || 0, Y.shots || 0, Y.on ? 1 : 0); /* the yaw is an input: the last tick's, not what a device has made of it since */
-    for (const b of host.balls || [])
+    for (const b of this.R.player.balls || [])
       a.push(b.p[0], b.p[1], b.p[2], b.v[0], b.v[1], b.v[2], b.q[0], b.q[1], b.q[2], b.q[3]);
     if (V && V.on && V.sim)
       a.push(V.sim.s, V.sim.v, V.sim.y, V.sim.lap);
@@ -29533,7 +30505,7 @@ class FixedStepSystem extends PESystem {
   }
   pos(host) {
     this.unlerp(host);
-    const Y = host.ply, p = Y ? Y.pos.slice() : null;
+    const Y = this.R.player.ply, p = Y ? Y.pos.slice() : null;
     this.relerp(host);
     return p;
   }
@@ -29643,7 +30615,7 @@ class FixedStepSystem extends PESystem {
     this.force++;
     if (!this.on) {
       this.on = true;
-      this.simT = host.time || 0;
+      this.simT = this.R.core.time || 0;
     }
     this.restore(host, P, r.init);
     return new Promise(done => {
@@ -30428,7 +31400,8 @@ const PE_NET_VS = `#version 300 es
   void main(){ vP=(uM*vec4(aP,1.)).xyz; vN=mat3(uM)*aN; gl_Position=uVP*vec4(geBend(vP),1.); }`;
 class NetSystem extends PESystem {
   static key = 'net';
-  static needs = ['simstep', 'entityMgr', 'commands'];
+  static needs = ['simstep', 'entityMgr', 'commands', 'player', 'frame'];
+  static uses = ['events']; /* asked for when they are there */
   static programs = ['netAv', 'netAvD'];
   constructor() {
     super('net', { label: 'Network: worker, snapshots, remote players', file: 'net/pe_net.js, net/pe_net_worker.js', groups: ['Network'] });
@@ -30463,12 +31436,12 @@ class NetSystem extends PESystem {
       self.frame(this, P);
     }, 117);
     /* remote players are drawn with the other objects, in the main pass and the shadow passes */
-    const od = G.objDraw;
-    G.objDraw = function (depth, U, pl) {
+    const od = this.R.core.hook('objDraw');
+    this.R.core.hook('objDraw', function (depth, U, pl) {
       od.call(this, depth, U, pl);
       if (self.remote.size)
         self.draw(depth, U);
-    };
+    });
     R.commands.on('net', (what, arg) => this.cmd(what, arg), 'net host [room] | join [room] | leave | stats | url <ws://...> | room <name>: networking (settings group Network)');
     if (typeof GE !== 'undefined')
       GE.net = (what, arg) => this.cmd(what, arg);
@@ -30579,7 +31552,7 @@ class NetSystem extends PESystem {
   tick(tick, fr, P, host) {
     if (!this.w)
       return;
-    const Y = host.ply, S = this.R.simstep, t = performance.timeOrigin + performance.now() - (S.behind || 0) * 1000;
+    const Y = this.R.player.ply, S = this.R.simstep, t = performance.timeOrigin + performance.now() - (S.behind || 0) * 1000;
     let p, v, yaw = 0, pit = 0, f = 0;
     if (Y && Y.on) {
       p = [Y.pos[0], Y.pos[1], Y.pos[2]];
@@ -30589,7 +31562,7 @@ class NetSystem extends PESystem {
       f = 1 | (Y.ms && Y.ms.grounded ? 2 : 0) | (Y.swim ? 4 : 0) | ((fr.b & 1) ? 8 : 0) | ((fr.b & 2) ? 16 : 0) | ((fr.b & 4) ? 32 : 0) | (Y.fp ? 64 : 0);
     }
     else {
-      const e = host.eye || [0, 0, 0];
+      const e = this.R.frame.eye || [0, 0, 0];
       p = [e[0], e[1], e[2]];
       v = [0, 0, 0];
     }
@@ -30771,8 +31744,8 @@ class NetSystem extends PESystem {
     const P = this.P;
     if (!P || P.netAvatars === false || !this.remote.size)
       return;
-    const G = this.G, m = this.mesh || this.build();
-    const pr = depth ? (G.p.netAvD || (G.p.netAvD = geProgram(GE_HEAD + `out vec4 o; void main(){ o=vec4(0.); }`, PE_NET_VS))) : (G.p.netAv || (G.p.netAv = geProgram(GE_HEAD + `in vec3 vP,vN; layout(location=0) out vec4 o0; uniform vec4 uTint; ${GE_COMMON} ${GE_CEL}
+    const m = this.mesh || this.build();
+    const pr = depth ? (this.R.core.programs.netAvD || (this.R.core.programs.netAvD = geProgram(GE_HEAD + `out vec4 o; void main(){ o=vec4(0.); }`, PE_NET_VS))) : (this.R.core.programs.netAv || (this.R.core.programs.netAv = geProgram(GE_HEAD + `in vec3 vP,vN; layout(location=0) out vec4 o0; uniform vec4 uTint; ${GE_COMMON} ${GE_CEL}
         void main(){ vec3 n=normalize(vN), alb=uTint.rgb; float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist, H=normalize(uSunL-V); int ci; float sh=geShadow(vP,n,ci), nl=max(dot(n,uSunL),0.), sp=pow(max(dot(n,H),0.),48.)*.25*uTint.a;
           vec3 c=alb*(uSunC*nl*sh+geSpot(vP,n)+mix(uAmbG,uAmbS,n.y*.5+.5))+uSunC*sp*nl*sh; geGB(n,alb);
           if(uAnime>0.){ vec3 W=geCelWhite(uSunC,uAmbS,uSunL); c=mix(c,geCelBands(c,max(W.r,max(W.g,W.b)),5.),uAnime); }
@@ -30867,7 +31840,8 @@ GameEngine.schema.Scene = Object.assign(GameEngine.schema.Scene || {}, { changed
   lightMapChanged: { v: true, label: 'Light map: compare the lamps again only when one changed' } });
 class ChangedSetSystem extends PESystem {
   static key = 'changed';
-  static needs = [];
+  static needs = ['nav'];
+  static uses = ['sceneGraph', 'log', 'probes', 'spatial', 'entityMgr', 'commands', 'lights']; /* asked for when they are there */
   constructor() {
     super('entities.changed', { label: 'Changed set: what moved, appeared or went this frame, and which systems reacted', file: 'entities/pe_changed.js', groups: ['Scene'] });
     this.list = [];
@@ -30928,7 +31902,7 @@ class ChangedSetSystem extends PESystem {
   }
   node(e) {
     if (e.node === undefined || e.node < 0)
-      e.node = typeof SceneGraph !== 'undefined' ? SceneGraph.add(-1, e) : -1;
+      e.node = this.R.sceneGraph ? this.R.sceneGraph.add(-1, e) : -1;
     return e.node;
   }
   spawn(e) {
@@ -30942,8 +31916,8 @@ class ChangedSetSystem extends PESystem {
     this.spawned.push(e);
   }
   gone(e) {
-    if (typeof SceneGraph !== 'undefined' && e.node >= 0) {
-      SceneGraph.remove(e.node);
+    if (this.R.sceneGraph && e.node >= 0) {
+      this.R.sceneGraph.remove(e.node);
       e.node = -1;
     }
     if (e.chg & GE_CHG.SPAWN) {
@@ -30958,9 +31932,9 @@ class ChangedSetSystem extends PESystem {
   }
   /* an entity whose place was just read from its owner: the graph says whether it differs from last frame */
   track(e) {
-    if (typeof SceneGraph === 'undefined')
+    if (!this.R.sceneGraph)
       return;
-    const G = SceneGraph, id = e.node;
+    const G = this.R.sceneGraph, id = e.node;
     if (id === undefined || id < 0)
       return;
     if (e.par !== undefined && e.par >= 0)
@@ -30994,7 +31968,7 @@ class ChangedSetSystem extends PESystem {
   /* ---- the frame's set is complete: cancel pairs, work out boxes, tell the subscribers ---- */
   end(EM, P) {
     this.frames++;
-    const C = GE_CHG, L = this.list, G = typeof SceneGraph !== 'undefined' ? SceneGraph : null, st = this.last;
+    const C = GE_CHG, L = this.list, G = this.R.sceneGraph ? this.R.sceneGraph : null, st = this.last;
     st.n = st.spawn = st.move = st.gone = st.state = st.turn = 0;
     if (G) {
       G.update(P);
@@ -31120,8 +32094,8 @@ class ChangedSetSystem extends PESystem {
         }
         catch (err) {
           r = 0;
-          if (typeof PELog !== 'undefined')
-            PELog.add('changed set: ' + s.name, String(err && err.message || err));
+          if (this.R.log)
+            this.R.log.add('changed set: ' + s.name, String(err && err.message || err));
         }
         if (r)
           this.count(s.name, r);
@@ -31129,11 +32103,11 @@ class ChangedSetSystem extends PESystem {
     }
     this.spawned.length = 0;
     this.goneL.length = 0;
-    this.at = GameEngine.frameN || 0;
+    this.at = this.R.core.frameN || 0;
   }
   /* the set is this frame's (the entity manager ran): otherwise every system does its work as before */
   fresh() {
-    const f = GameEngine.frameN || 0;
+    const f = this.R.core.frameN || 0;
     return this.on && this.at !== undefined && f - this.at <= 1 && f >= this.at;
   }
   has(kinds, bits) {
@@ -31151,7 +32125,7 @@ class ChangedSetSystem extends PESystem {
     if (this.has(GE_CHG_LAMP, C.SPAWN | C.GONE | C.STATE | C.MOVE))
       this.lampDirty++;
     /* light probes: only the probes round a blocker that appeared, went or moved */
-    if (P.probesChanged !== false && typeof Probes !== 'undefined' && Probes.ready && Probes.want(P) && P.probeObjects !== false) {
+    if (P.probesChanged !== false && this.R.probes && this.R.probes.ready && this.R.probes.want(P) && P.probeObjects !== false) {
       let n = 0;
       for (const e of this.list) {
         if (!GE_CHG_BLOCK.includes(e.kind))
@@ -31159,7 +32133,7 @@ class ChangedSetSystem extends PESystem {
         const c = e.chg;
         if (!(c & (C.SPAWN | C.GONE)) && !(e.static && (c & C.MOVE)))
           continue; /* a moving object's box in the collision layer already covers its whole path */
-        Probes.dirty(Math.min(e.mn[0], e.omn[0]), Math.min(e.mn[2], e.omn[2]), Math.max(e.mx[0], e.omx[0]), Math.max(e.mx[2], e.omx[2]));
+        this.R.probes.dirty(Math.min(e.mn[0], e.omn[0]), Math.min(e.mn[2], e.omn[2]), Math.max(e.mx[0], e.omx[0]), Math.max(e.mx[2], e.omx[2]));
         n++;
       }
       if (n) {
@@ -31202,7 +32176,7 @@ class ChangedSetSystem extends PESystem {
   navStill(N, P) {
     if (!this.fresh() || P.navChanged === false)
       return false;
-    const sig = (P.navClear ?? .35) + '|' + (P.navDynCar !== false) + '|' + (N.N && N.N.g ? N.N.g.n : 0), movers = GameEngine.navMovers && GameEngine.navMovers.length;
+    const sig = (P.navClear ?? .35) + '|' + (P.navDynCar !== false) + '|' + (N.N && N.N.g ? N.N.g.n : 0), movers = this.R.nav.navMovers && this.R.nav.navMovers.length;
     if (movers || this.navDirty || N.gen !== this.navGen || sig !== this.navSig || N.g !== N.N.g) {
       this.navDirty = 0;
       this.navGen = N.gen + 1;
@@ -31261,7 +32235,7 @@ class ChangedSetSystem extends PESystem {
   }
   /* a spatial layer whose boxes (layer.B) were changed in place: every tree node's box is fitted again, leaves first. No sort, nothing made new. */
   refit(name) {
-    const l = typeof Spatial !== 'undefined' ? Spatial.layer(name) : null, T = l && l.tree;
+    const l = this.R.spatial ? this.R.spatial.layer(name) : null, T = l && l.tree;
     if (!T || !T.nn)
       return false;
     const { B, nb, L, R, F, C, idx } = T;
@@ -31308,7 +32282,7 @@ class ChangedSetSystem extends PESystem {
   refitEntity(EM, e) {
     if (!this.on || EM.layerDirty)
       return false;
-    const i = EM.stat.indexOf(e), l = Spatial.layer('entity');
+    const i = EM.stat.indexOf(e), l = this.R.spatial.layer('entity');
     if (i < 0 || !l.B || l.n !== EM.stat.length)
       return false;
     const B = l.B, o = i * 6;
@@ -31320,8 +32294,8 @@ class ChangedSetSystem extends PESystem {
     B[o + 5] = e.mx[2];
     if (!this.refit('entity'))
       return false;
-    if (e.node >= 0 && typeof SceneGraph !== 'undefined')
-      SceneGraph.setPos(e.node, e.pos[0], e.pos[1], e.pos[2]);
+    if (e.node >= 0 && this.R.sceneGraph)
+      this.R.sceneGraph.setPos(e.node, e.pos[0], e.pos[1], e.pos[2]);
     this.count('collision');
     return true;
   }
@@ -31331,7 +32305,7 @@ class ChangedSetSystem extends PESystem {
       cancelledRebuilds: T.cancelled, reactions: { ...this.react }, skipped: { ...this.skip }, frames: this.frames, subscribers: this.subs.map(s => s.name) };
   }
   line() {
-    const s = this.last, R = Object.entries(this.react).map(([k, v]) => k + ' ' + v).join(', ') || 'none', K = Object.entries(this.skip).map(([k, v]) => k + ' ' + v).join(', ') || 'none', tot = typeof EntityMgr !== 'undefined' ? EntityMgr.stat.length + EntityMgr.dyn.length : 0;
+    const s = this.last, R = Object.entries(this.react).map(([k, v]) => k + ' ' + v).join(', ') || 'none', K = Object.entries(this.skip).map(([k, v]) => k + ' ' + v).join(', ') || 'none', tot = this.R.entityMgr ? this.R.entityMgr.stat.length + this.R.entityMgr.dyn.length : 0;
     return `changed set: ${this.on ? 'on' : 'off'} · last frame ${s.n} of ${tot} entities changed (${s.spawn} spawned, ${s.move} moved, ${s.turn} turned, ${s.gone} gone, ${s.state} state) · reacted the frame before: ${this.lastReact || 'nobody'} · reactions so far: ${R} · work skipped because nothing changed: ${K} · ${this.tot.cancelled} rebuilt-in-place records ignored`;
   }
   init(R) {
@@ -31356,7 +32330,7 @@ Predator.part("camera", { fields: ["fly", "_n3"], methods: {
     /* camera modes: 0 orbit, 1 pill from behind, 2 through the pill's eyes, 3 flight (always forward), 4 car, 5 boat, 6 free fly (camera/free_fly.js). A double tap (camera/pe_taps.js) steps to the next one in GE_CAM_ORDER. */
     playCycle(P) {
       P.camMode = GE_CAM_ORDER[(GE_CAM_ORDER.indexOf(P.camMode) + 1) % GE_CAM_ORDER.length];
-      this.G.playSync(P);
+      this.R.player.sync(P);
       if (typeof refresh === 'function') {
         refresh(['camMode']);
         save();
@@ -31364,7 +32338,7 @@ Predator.part("camera", { fields: ["fly", "_n3"], methods: {
     },
     playToggle(P) {
       P.camMode = P.camMode === GE_CAM[0] ? GE_CAM[1] : GE_CAM[0];
-      this.G.playSync(P);
+      this.R.player.sync(P);
       if (typeof refresh === 'function') {
         refresh(['camMode']);
         save();
@@ -31373,12 +32347,12 @@ Predator.part("camera", { fields: ["fly", "_n3"], methods: {
     /* Free flight, as in Cloud Lab 3D (after Cloud Surfing): always moving forward, a drag or the stick steers, pitch climbs and dives, the view banks into a turn.
        It starts from wherever the camera was looking. Speeds are in this world's metres, so the island is about half a minute across at the starting speed. */
     flyStart() {
-      const e = this.G.eye || [0, 80, this.R.terrain.size * .6], f = this.G.cam ? this.G.cam.f : [0, -.2, -1], g = Math.max(this.R.terrain.heightAt(e[0], e[2]), this.R.water.seaBase ? 0 : -1e9) + 3, o = this.fly;
+      const e = this.R.frame.eye || [0, 80, this.R.terrain.size * .6], f = this.R.frame.cam ? this.R.frame.cam.f : [0, -.2, -1], g = Math.max(this.R.terrain.heightAt(e[0], e[2]), this.R.water.seaBase ? 0 : -1e9) + 3, o = this.fly;
       const low = e[1] < g + 8; /* leaving the pill: take off from just above the grass, nose a little up */
       this.fly = { x: e[0], y: low ? g + 8 : e[1], z: e[2], yaw: Math.atan2(f[0], f[2]), pitch: low ? Math.max(.12, Math.asin(clamp(f[1], -1, 1))) : clamp(Math.asin(clamp(f[1], -1, 1)), -1.2, 1.2), roll: 0, yawV: 0, pitchV: 0, speed: o ? Math.min(o.speed, 60) : 30 };
     },
     flyStep(dt, P) {
-      const F = this.fly, Y = this.G.ply, K = Y.keys;
+      const F = this.fly, Y = this.R.player.ply, K = Y.keys;
       if (!F)
         return;
       dt = Math.min(dt, .05);
@@ -31394,7 +32368,7 @@ Predator.part("camera", { fields: ["fly", "_n3"], methods: {
       const damp = Math.exp(-dt * 3.2);
       F.yawV *= damp;
       F.pitchV *= damp;
-      const cp = Math.cos(F.pitch), lim = this.R.terrain.size * Math.max(12, this.G.streamLim || 0);
+      const cp = Math.cos(F.pitch), lim = this.R.terrain.size * Math.max(12, this.R.terrain.streamLim || 0);
       F.x = clamp(F.x + Math.sin(F.yaw) * cp * F.speed * dt, -lim, lim);
       F.y += Math.sin(F.pitch) * F.speed * dt;
       F.z = clamp(F.z + Math.cos(F.yaw) * cp * F.speed * dt, -lim, lim);
@@ -31403,14 +32377,14 @@ Predator.part("camera", { fields: ["fly", "_n3"], methods: {
         if (F.speed > .5 || Math.abs(ky) > .2)
           F.float = null;
         else {
-          const lv = this.G.waterAt(F.x, F.z);
+          const lv = this.R.water.waterAt(F.x, F.z);
           if (lv > -1e6) {
-            const snap = !!this.G.cap || (typeof FXHost !== 'undefined' && FXHost.held && FXHost.held());
+            const snap = !!this.R.core.capture || (typeof FXHost !== 'undefined' && FXHost.held && FXHost.held());
             F.y = snap ? lv + F.float : F.y + (lv + F.float - F.y) * (1 - Math.exp(-dt * 12));
           }
         }
       } /* a repeatable shot sits exactly at the float height (the eased height would depend on when earlier sea reads came back) */
-      const g = P.flyDive !== false ? (typeof Holes !== 'undefined' ? Holes.ground(F.x, F.y, F.z, this.R.terrain.heightAt(F.x, F.z)) : this.R.terrain.heightAt(F.x, F.z)) + 1.5 : Math.max(this.R.terrain.heightAt(F.x, F.z), this.G.waterAt(F.x, F.z), this.R.water.seaBase ? 0 : -1e9) + 2;
+      const g = P.flyDive !== false ? (this.R.holes ? this.R.holes.ground(F.x, F.y, F.z, this.R.terrain.heightAt(F.x, F.z)) : this.R.terrain.heightAt(F.x, F.z)) + 1.5 : Math.max(this.R.terrain.heightAt(F.x, F.z), this.R.water.waterAt(F.x, F.z), this.R.water.seaBase ? 0 : -1e9) + 2;
       if (F.y < g) {
         F.y = g;
         if (F.pitch < 0)
@@ -31420,7 +32394,7 @@ Predator.part("camera", { fields: ["fly", "_n3"], methods: {
     },
     /* in player mode the rest of the engine sees a short camera distance, so detail levels, depth range and mesh density follow the pill, not the orbit sliders */
     playView(P) {
-      const Y = this.G.ply;
+      const Y = this.R.player.ply;
       if (!Y || !(Y.on || Y.fly))
         return P;
       const Q = Object.create(P);
@@ -31439,8 +32413,8 @@ Predator.part("camera", { fields: ["fly", "_n3"], methods: {
       return Q;
     },
     playCam(P, eye, ta) {
-      const Y = this.G.ply;
-      this.G.camUp = null;
+      const Y = this.R.player.ply;
+      this.R.player.camUp = null;
       if (Y && Y.fly && this.fly) {
         const F = this.fly, cp = Math.cos(F.pitch), f = [Math.sin(F.yaw) * cp, Math.sin(F.pitch), Math.cos(F.yaw) * cp], rl = Math.hypot(f[0], f[2]) || 1e-6, r = [-f[2] / rl, 0, f[0] / rl], u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]], cb = Math.cos(F.roll), sb = Math.sin(F.roll);
         eye[0] = F.x;
@@ -31449,7 +32423,7 @@ Predator.part("camera", { fields: ["fly", "_n3"], methods: {
         ta[0] = F.x + f[0];
         ta[1] = F.y + f[1];
         ta[2] = F.z + f[2];
-        this.G.camUp = [u[0] * cb + r[0] * sb, u[1] * cb + r[1] * sb, u[2] * cb + r[2] * sb];
+        this.R.player.camUp = [u[0] * cb + r[0] * sb, u[1] * cb + r[1] * sb, u[2] * cb + r[2] * sb];
         return;
       } /* the up direction leans into the turn */
       if (!Y || !Y.on)
@@ -31472,11 +32446,11 @@ Predator.part("camera", { fields: ["fly", "_n3"], methods: {
       ta[2] = p[2];
       for (let it = 0; it < 10 && d > .8; it++) {
         const ex = p[0] - fx * d * cp, ey = fy + d * sp, ez = p[2] - fz * d * cp;
-        let ok = ey > Math.max(typeof Holes !== 'undefined' ? Holes.ground(ex, ey, ez, this.R.terrain.heightAt(ex, ez)) : this.R.terrain.heightAt(ex, ez), Y.swim && Y.depth > .3 ? -1e9 : this.G.waterAt(ex, ez)) + .3; /* pull in until the camera clears the ground, the water (unless the pill has dived: then it follows it under) and any object */
-        if (ok && this.G.ob) {
-          const O = this.G.ob, m = Spatial.box('object', [ex - .3, ey - .3, ez - .3], [ex + .3, ey + .3, ez + .3], O.ids);
+        let ok = ey > Math.max(this.R.holes ? this.R.holes.ground(ex, ey, ez, this.R.terrain.heightAt(ex, ez)) : this.R.terrain.heightAt(ex, ez), Y.swim && Y.depth > .3 ? -1e9 : this.R.water.waterAt(ex, ez)) + .3; /* pull in until the camera clears the ground, the water (unless the pill has dived: then it follows it under) and any object */
+        if (ok && this.R.entities.ob) {
+          const O = this.R.entities.ob, m = this.R.spatial.box('object', [ex - .3, ey - .3, ez - .3], [ex + .3, ey + .3, ez + .3], O.ids);
           for (let q = 0; q < m; q++)
-            if (this.G.objSdf(O.list[O.ids[q]], ex, ey, ez, N3) < .3) {
+            if (this.R.entities.objSdf(O.list[O.ids[q]], ex, ey, ez, N3) < .3) {
               ok = false;
               break;
             }
@@ -31489,19 +32463,24 @@ Predator.part("camera", { fields: ["fly", "_n3"], methods: {
       eye[1] = fy + d * sp;
       eye[2] = p[2] - fz * d * cp;
       if (Y.swim && Y.depth > .3) {
-        const w = this.G.waterAt(eye[0], eye[2]);
+        const w = this.R.water.waterAt(eye[0], eye[2]);
         if (p[1] + GP_HALF + GP_R < w - .25 && eye[1] > w - .45)
           eye[1] = Math.max(w - .45, this.R.terrain.heightAt(eye[0], eye[2]) + .3);
       }
     }
   } });
 
+/* =====================================================================
+   Predator Engine · collision · constants, shader text and helpers of physics.js that other systems use (collision/physics_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before physics.js.
+   ===================================================================== */
+const GE_COLLIDERS = [() => Predator.R.rocks ? Predator.R.rocks : null, () => Predator.R.props ? Predator.R.props : null, () => Predator.R.holes ? Predator.R.holes : null]; /* Holes: the walls of caves and shafts (terrain/holes.js) */
+
 /* Predator Engine · physics · from new_effects67.js (split by system in v99). v180: objects whose collide flag is off are passed through; rocks and sea stacks
    that are collidable push the player and shots out (GE_COLLIDERS: each returns a system with colN and collideSphere(x,y,z,r,N)). */
-const GE_COLLIDERS = [() => typeof Rocks !== 'undefined' ? Rocks : null, () => typeof Props !== 'undefined' ? Props : null, () => typeof Holes !== 'undefined' ? Holes : null]; /* Holes: the walls of caves and shafts (terrain/holes.js) */
 Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_v3"], methods: {
     playCollide(pos, C) {
-      const O = this.G.ob, N3 = this._n3 || (this._n3 = [0, 0, 0]), Y = this.G.ply;
+      const O = this.R.entities.ob, N3 = this._n3 || (this._n3 = [0, 0, 0]), Y = this.R.player.ply;
       Y.swim = false;
       this.G.trunkCollide(pos, C);
       for (let it = 0; it < 3; it++) {
@@ -31509,9 +32488,9 @@ Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_
         for (let s = 0; s < 3; s++) {
           const oy = (s - 1) * GP_HALF;
           let x = pos[0], y = pos[1] + oy, z = pos[2];
-          let h = typeof Holes !== 'undefined' ? Holes.ground(x, y, z, this.R.terrain.heightAt(x, z)) : this.R.terrain.heightAt(x, z), ws = this.G.waterAt(x, z);
+          let h = this.R.holes ? this.R.holes.ground(x, y, z, this.R.terrain.heightAt(x, z)) : this.R.terrain.heightAt(x, z), ws = this.R.water.waterAt(x, z);
           if (s === 0 && ws - 1.1 > h) {
-            const dp = Y.depth || 0, st = dp > 0 ? this.G.stillWaterAt(x, z) : ws, gap = y - GP_R - (st + (ws - st) * Math.exp(-dp * .7) - 1.1 - dp);
+            const dp = Y.depth || 0, st = dp > 0 ? this.R.water.stillWaterAt(x, z) : ws, gap = y - GP_R - (st + (ws - st) * Math.exp(-dp * .7) - 1.1 - dp);
             Y.swim = true; /* deep water carries the pill chest-deep: it swims; diving lowers that level (and the waves fade with depth) */
             if (gap < 0 || (dp > 0 && gap < .3 && Y.vel[1] < .5)) {
               pos[1] -= gap;
@@ -31522,7 +32501,7 @@ Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_
             }
           } /* held to the level as it sinks while diving */
           else if (y - GP_R < h + .05) {
-            this.G.nAt(x, z, N3);
+            this.R.player.nAt(x, z, N3);
             const pen = GP_R - (y - h) * N3[1];
             if (pen > 0) {
               pos[0] += N3[0] * pen;
@@ -31530,19 +32509,19 @@ Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_
               pos[2] += N3[2] * pen;
               any = true;
               if (C)
-                C.push({ normal: { x: N3[0], y: N3[1], z: N3[2] }, friction: this.G.gripAt(x, z), restitution: 0 });
+                C.push({ normal: { x: N3[0], y: N3[1], z: N3[2] }, friction: this.R.player.gripAt(x, z), restitution: 0 });
             }
           }
           if (O && O.list.length) {
             x = pos[0];
             y = pos[1] + oy;
             z = pos[2];
-            const m = Spatial.box('object', [x - GP_R, y - GP_R, z - GP_R], [x + GP_R, y + GP_R, z + GP_R], O.ids);
+            const m = this.R.spatial.box('object', [x - GP_R, y - GP_R, z - GP_R], [x + GP_R, y + GP_R, z + GP_R], O.ids);
             for (let q = 0; q < m; q++) {
               const o = O.list[O.ids[q]];
               if (o.collide === false)
                 continue;
-              const d = this.G.objSdf(o, pos[0], pos[1] + oy, pos[2], N3) - GP_R;
+              const d = this.R.entities.objSdf(o, pos[0], pos[1] + oy, pos[2], N3) - GP_R;
               if (d < 0) {
                 pos[0] -= N3[0] * d;
                 pos[1] -= N3[1] * d;
@@ -31556,7 +32535,7 @@ Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_
             }
           }
           /* collidable rocks and sea stacks (their flag, core/pe_objects.js): pushed out of each one's shape */
-          const IO = typeof Interiors !== 'undefined' && Interiors.only ? Interiors.only(pos[0], pos[1] + oy, pos[2]) : null; /* v184: deep inside a room only the room collides */
+          const IO = this.R.interiors && this.R.interiors.only ? this.R.interiors.only(pos[0], pos[1] + oy, pos[2]) : null; /* v184: deep inside a room only the room collides */
           for (const K of GE_COLLIDERS) {
             const S = K();
             if (!S || !S.colN || (IO && S !== IO))
@@ -31578,20 +32557,20 @@ Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_
     },
     /* a shot leaves the pill along the view; the twenty-first shot replaces the oldest */
     playShoot(P) {
-      const Y = this.G.playInit(), el = Y.fp ? Y.fpPitch : clamp(.42 - Y.pitch * .75, -.5, .75), ce = Math.cos(el), dx = -Math.sin(Y.yaw) * ce, dy = Math.sin(el), dz = -Math.cos(Y.yaw) * ce, r = P.shotSize, m = RP.massOf(300, RP.sphereVolume(r)), o = GP_R + r + .25;
+      const Y = this.R.player.playInit(), el = Y.fp ? Y.fpPitch : clamp(.42 - Y.pitch * .75, -.5, .75), ce = Math.cos(el), dx = -Math.sin(Y.yaw) * ce, dy = Math.sin(el), dz = -Math.cos(Y.yaw) * ce, r = P.shotSize, m = RP.massOf(300, RP.sphereVolume(r)), o = GP_R + r + .25;
       const b = { ...geBallBody(Y.pos[0] + dx * o, Y.pos[1] + .3 + dy * o, Y.pos[2] + dz * o, dx * P.shotSpeed + Y.vel[0] * .5, dy * P.shotSpeed + Math.max(0, Y.vel[1]) * .5, dz * P.shotSpeed + Y.vel[2] * .5, 0, 0, 0), r, m, col: GP_COL[Y.shots % GP_COL.length].concat(GP_MATS[Y.shots % GP_MATS.length] + .05), air: true };
       Y.shots++;
-      this.G.balls.push(b);
-      while (this.G.balls.filter(o => !o.debris).length > GP_MAX)
-        geBallFree(this.G.balls.splice(this.G.balls.findIndex(o => !o.debris), 1)[0]); /* v185: its arrays go back to the pool (collision/ball_pool.js) */
-      this.G.events.emit('shot', { origin: b.p.slice(), dir: [dx, dy, dz], speed: P.shotSpeed, n: Y.shots });
+      this.R.player.balls.push(b);
+      while (this.R.player.balls.filter(o => !o.debris).length > GP_MAX)
+        geBallFree(this.R.player.balls.splice(this.R.player.balls.findIndex(o => !o.debris), 1)[0]); /* v185: its arrays go back to the pool (collision/ball_pool.js) */
+      this.R.events.emit('shot', { origin: b.p.slice(), dir: [dx, dy, dz], speed: P.shotSpeed, n: Y.shots });
     },
     /* rigid spheres: gravity, air drag, buoyancy and water drag from physics-core; impulses with restitution and Coulomb friction against the ground, the objects, each other and the pill */
     ballsStep(P, dt) {
-      const A = this.G.balls, n = A.length;
+      const A = this.R.player.balls, n = A.length;
       if (!n)
         return;
-      const O = this.G.ob, Y = this.G.ply, g = { x: 0, y: -P.gravity, z: 0 }, F = this._f3 || (this._f3 = { x: 0, y: 0, z: 0 }), Cc = this._c3 || (this._c3 = { x: 0, y: 0, z: 0 }), Vv = this._v3 || (this._v3 = { x: 0, y: 0, z: 0 }), N3 = this._n3 || (this._n3 = [0, 0, 0]), fluid = this._fl || (this._fl = { surfaceY: 0, density: RP.RHO_WATER, linearDamping: 1.4, dragCd: RP.CD.sphere }), STILL = { mass: Infinity, v: { x: 0, y: 0, z: 0 } };
+      const O = this.R.entities.ob, Y = this.R.player.ply, g = { x: 0, y: -P.gravity, z: 0 }, F = this._f3 || (this._f3 = { x: 0, y: 0, z: 0 }), Cc = this._c3 || (this._c3 = { x: 0, y: 0, z: 0 }), Vv = this._v3 || (this._v3 = { x: 0, y: 0, z: 0 }), N3 = this._n3 || (this._n3 = [0, 0, 0]), fluid = this._fl || (this._fl = { surfaceY: 0, density: RP.RHO_WATER, linearDamping: 1.4, dragCd: RP.CD.sphere }), STILL = { mass: Infinity, v: { x: 0, y: 0, z: 0 } };
       const hit = (b, nx, ny, nz, e, mu, sv) => {
         const other = sv ? geTmpBody(Infinity, sv) : STILL, rv = (b.v[0] - (sv ? sv.x : 0)) * nx + (b.v[1] - (sv ? sv.y : 0)) * ny + (b.v[2] - (sv ? sv.z : 0)) * nz, res = RP.resolveContact(geTmpBody(b.m, geTmpXyz(b.v[0], b.v[1], b.v[2])), other, geTmpXyz(-nx, -ny, -nz), rv > -1.2 ? 0 : e, mu);
         b.v[0] = res.va.x;
@@ -31601,7 +32580,7 @@ Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_
           const t = this.R.core.time || 0;
           if (!(b.lastHit > t - .12)) {
             b.lastHit = t;
-            this.G.events.emit('impact', { at: b.p.slice(), speed: +(-rv).toFixed(1), moving: !!sv, debris: !!b.debris });
+            this.R.events.emit('impact', { at: b.p.slice(), speed: +(-rv).toFixed(1), moving: !!sv, debris: !!b.debris });
           }
         }
       }; /* sounds (sound/pe_sound_world.js) and effects follow it */
@@ -31611,7 +32590,7 @@ Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_
         /* forces */
         RP.quadraticDragInto(F, geTmpXyz(v[0], v[1], v[2]), RP.RHO_AIR, RP.CD.sphere, Math.PI * r * r);
         let ax = F.x / b.m, ay = F.y / b.m - P.gravity, az = F.z / b.m;
-        const ws = this.G.waterAt(p[0], p[2]);
+        const ws = this.R.water.waterAt(p[0], p[2]);
         if (ws > p[1] - r) {
           fluid.surfaceY = ws;
           Cc.x = p[0];
@@ -31639,15 +32618,15 @@ Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_
         p[1] += v[1] * dt;
         p[2] += v[2] * dt;
         /* ground */
-        const h = typeof Holes !== 'undefined' ? Holes.ground(p[0], p[1], p[2], this.R.terrain.heightAt(p[0], p[2])) : this.R.terrain.heightAt(p[0], p[2]);
+        const h = this.R.holes ? this.R.holes.ground(p[0], p[1], p[2], this.R.terrain.heightAt(p[0], p[2])) : this.R.terrain.heightAt(p[0], p[2]);
         if (p[1] - r < h + .02) {
-          this.G.nAt(p[0], p[2], N3);
+          this.R.player.nAt(p[0], p[2], N3);
           const pen = r - (p[1] - h) * N3[1];
           if (pen > 0) {
             p[0] += N3[0] * pen;
             p[1] += N3[1] * pen;
             p[2] += N3[2] * pen;
-            const id = this.G.ID[this.G.cellAt(p[0], p[2])];
+            const id = this.R.terrain.ID[this.R.terrain.cellAt(p[0], p[2])];
             hit(b, N3[0], N3[1], N3[2], P.shotBounce * (id === 0 || id === 1 || id === 24 || id === 5 ? .35 : 1), id === 15 ? .03 : .6);
             gx = N3[0];
             gy = N3[1];
@@ -31684,12 +32663,12 @@ Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_
         });
         /* floating objects, found through their tree */
         if (O && O.list.length) {
-          const m = Spatial.box('object', geTmpV3(p[0] - r, p[1] - r, p[2] - r), geTmpV3(p[0] + r, p[1] + r, p[2] + r), O.ids);
+          const m = this.R.spatial.box('object', geTmpV3(p[0] - r, p[1] - r, p[2] - r), geTmpV3(p[0] + r, p[1] + r, p[2] + r), O.ids);
           for (let q = 0; q < m; q++) {
             const o = O.list[O.ids[q]];
             if (o.collide === false)
               continue;
-            const d = this.G.objSdf(o, p[0], p[1], p[2], N3) - r;
+            const d = this.R.entities.objSdf(o, p[0], p[1], p[2], N3) - r;
             if (d < 0) {
               p[0] -= N3[0] * d;
               p[1] -= N3[1] * d;
@@ -31705,7 +32684,7 @@ Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_
           }
         }
         /* collidable rocks and sea stacks */
-        const IO = typeof Interiors !== 'undefined' && Interiors.only ? Interiors.only(p[0], p[1], p[2]) : null;
+        const IO = this.R.interiors && this.R.interiors.only ? this.R.interiors.only(p[0], p[1], p[2]) : null;
         for (const K of GE_COLLIDERS) {
           const S = K();
           if (!S || !S.colN || (IO && S !== IO))
@@ -31749,12 +32728,12 @@ Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_
         q[1] = qy / ql;
         q[2] = qz / ql;
         q[3] = qw / ql;
-        if (p[1] < -150 || Math.abs(p[0]) > this.R.terrain.size * (2 + (this.G.streamLim || 0)) || Math.abs(p[2]) > this.R.terrain.size * (2 + (this.G.streamLim || 0)))
+        if (p[1] < -150 || Math.abs(p[0]) > this.R.terrain.size * (2 + (this.R.terrain.streamLim || 0)) || Math.abs(p[2]) > this.R.terrain.size * (2 + (this.R.terrain.streamLim || 0)))
           geBallFree(A.splice(i, 1)[0]);
       }
       /* shot against shot: pairs come from a small tree rebuilt each step */
       const m = A.length;
-      if (m || Spatial.layer('shot').n) {
+      if (m || this.R.spatial.layer('shot').n) {
         const B = this._bb && this._bb.length >= m * 6 ? this._bb : (this._bb = new Float32Array((GP_MAX + GP_DEBRIS_MAX) * 6)), ids = this._bi || (this._bi = new Int32Array(GP_MAX + GP_DEBRIS_MAX + 2));
         for (let i = 0; i < m; i++) {
           const b = A[i];
@@ -31765,10 +32744,10 @@ Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_
           B[i * 6 + 4] = b.p[1] + b.r;
           B[i * 6 + 5] = b.p[2] + b.r;
         }
-        Spatial.set('shot', B, m, A); /* the moving layer of the spatial index: anything may ask what shots are near */
+        this.R.spatial.set('shot', B, m, A); /* the moving layer of the spatial index: anything may ask what shots are near */
         if (m > 1)
           for (let i = 0; i < m; i++) {
-            const a = A[i], k = Spatial.box('shot', geTmpV3(B[i * 6], B[i * 6 + 1], B[i * 6 + 2]), geTmpV3(B[i * 6 + 3], B[i * 6 + 4], B[i * 6 + 5]), ids);
+            const a = A[i], k = this.R.spatial.box('shot', geTmpV3(B[i * 6], B[i * 6 + 1], B[i * 6 + 2]), geTmpV3(B[i * 6 + 3], B[i * 6 + 4], B[i * 6 + 5]), ids);
             for (let q = 0; q < k; q++) {
               const j = ids[q];
               if (j <= i)
@@ -31821,7 +32800,7 @@ Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_
    Setting "pooling" off: all of these make new objects, as before v185.
    ===================================================================== */
 function geBallPool() {
-  return typeof Pools !== 'undefined' ? Pools.make('ball bodies', () => ({ p: [0, 0, 0], v: [0, 0, 0], w: [0, 0, 0], q: [0, 0, 0, 1], R: new Float32Array(9), _pb: null }), null, 96) : null;
+  return Predator.R.pools ? Predator.R.pools.make('ball bodies', () => ({ p: [0, 0, 0], v: [0, 0, 0], w: [0, 0, 0], q: [0, 0, 0, 1], R: new Float32Array(9), _pb: null }), null, 96) : null;
 }
 function geBallBody(px, py, pz, vx, vy, vz, wx, wy, wz) {
   const K = geBallPool(), o = K ? K.get() : { p: [0, 0, 0], v: [0, 0, 0], w: [0, 0, 0], q: [0, 0, 0, 1], R: new Float32Array(9), _pb: null };
@@ -31860,10 +32839,10 @@ function geBallFree(b) {
     K.put(o);
 }
 function geTmpXyz(x, y, z) {
-  return typeof Pools !== 'undefined' ? Pools.xyz(x, y, z) : { x, y, z };
+  return Predator.R.pools ? Predator.R.pools.xyz(x, y, z) : { x, y, z };
 }
 function geTmpV3(x, y, z) {
-  return typeof Pools !== 'undefined' ? Pools.v3(x, y, z) : [x, y, z];
+  return Predator.R.pools ? Predator.R.pools.v3(x, y, z) : [x, y, z];
 }
 const GE_TMP_BODIES = [{ mass: 0, v: null }, { mass: 0, v: null }, { mass: 0, v: null }, { mass: 0, v: null }];
 let geTmpBodyN = 0;
@@ -31888,7 +32867,7 @@ Predator.part('gui', { fields: ["_uiT"], methods: {
         clearInterval(this._uiT);
         this._uiT = 0;
       }
-      const Y = this.G.ply, fly = on === 'fly';
+      const Y = this.R.player.ply, fly = on === 'fly';
       Y.stick = [0, 0];
       Y.jump = Y.fire = Y.fast = Y.slow = false;
       if (!on)
@@ -31974,17 +32953,17 @@ Predator.part('gui', { fields: ["_uiT"], methods: {
         });
         if (Y.run)
           run.style.background = 'rgba(255,122,26,.75)';
-        const lb = mk('right:118px;bottom:190px;width:56px;height:56px;', GameEngine.spotLabel(state.game_engine.fx));
+        const lb = mk('right:118px;bottom:190px;width:56px;height:56px;', this.R.lighting.spotLabel(state.game_engine.fx));
         GameEngine.spotBtn = lb;
         lb.addEventListener('pointerdown', e => {
           e.preventDefault();
-          GameEngine.spotNext(state.game_engine.fx);
+          this.R.lighting.spotNext(state.game_engine.fx);
         });
       } /* the spot light: Off, Torch, Beam, Gobo */
       const exit = mk('left:50%;top:58px;transform:translateX(-50%);padding:7px 14px;', 'Orbit camera');
       exit.addEventListener('pointerdown', e => {
         e.preventDefault();
-        this.G.playToggle(state.game_engine.fx);
+        this.R.camera.playToggle(state.game_engine.fx);
       });
       const tip = mk('left:50%;bottom:74px;transform:translateX(-50%);padding:5px 12px;border:none;background:rgba(18,20,26,.35);font-weight:500;font-size:11.5px;white-space:nowrap;pointer-events:none;', fly ? 'Drag or stick to steer · pinch for speed · double-tap: next mode' : 'Drag to look · stick to move · double-tap: next mode');
       setTimeout(() => tip.remove(), 6000);
@@ -31994,35 +32973,35 @@ Predator.part('gui', { fields: ["_uiT"], methods: {
           Y.on = false;
           Y.fly = false;
           Y.ui = '';
-          this.G.camUp = null;
+          this.R.player.camUp = null;
           this.G.playUI(false);
         }
       }, 600);
       if (!window.__geKeys) {
         window.__geKeys = 1;
-        const ok = e => typeof cur !== 'undefined' && cur === GameEngine && GameEngine.ply && (GameEngine.ply.on || GameEngine.ply.fly) && !/INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '');
+        const ok = e => typeof cur !== 'undefined' && cur === GameEngine && this.R.player.ply && (this.R.player.ply.on || this.R.player.ply.fly) && !/INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '');
         window.addEventListener('keydown', e => {
           if (!ok(e))
             return;
           if (e.code === 'Escape') {
-            GameEngine.playToggle(state.game_engine.fx);
+            this.R.camera.playToggle(state.game_engine.fx);
             return;
           }
           if (e.code === 'KeyL') {
-            GameEngine.spotNext(state.game_engine.fx);
+            this.R.lighting.spotNext(state.game_engine.fx);
             return;
           }
-          GameEngine.ply.keys.add(e.code);
+          this.R.player.ply.keys.add(e.code);
           if (e.code === 'Space' || e.code.startsWith('Arrow'))
             e.preventDefault();
         });
         window.addEventListener('keyup', e => {
-          if (GameEngine.ply)
-            GameEngine.ply.keys.delete(e.code);
+          if (this.R.player.ply)
+            this.R.player.ply.keys.delete(e.code);
         });
         window.addEventListener('blur', () => {
-          if (GameEngine.ply)
-            GameEngine.ply.keys.clear();
+          if (this.R.player.ply)
+            this.R.player.ply.keys.clear();
         });
       }
     }
@@ -32095,23 +33074,23 @@ GameEngine.texMB = function (P) {
   return Math.round(b / 1048576);
 };
 {
-  const G = GameEngine, ptr = G.pointer, ptrUp = G.pointerUp, gen = G.generate, cmp = G.composeT, bake = G.bake, sct = G.scatter, hud = G.hud, tst = G.texStep, shm = G.shoreMap, rlb = G.reliefBake;
-  G.texStep = function (P) {
+  const G = GameEngine, ptr = Predator.hook('pointer'), ptrUp = Predator.hook('pointerUp'), gen = Predator.hook('generate'), cmp = Predator.hook('composeT'), bake = G.bake, sct = G.scatter, hud = Predator.hook('hud'), tst = Predator.hook('texStep'), shm = G.shoreMap, rlb = Predator.hook('reliefBake');
+  Predator.hook('texStep', function (P) {
     const r = tst.call(this, P);
     if (r) {
       this.macDirty = true;
       this.texBusyT = this.time;
     }
     return r;
-  };
+  });
   G.shoreMap = function (P) {
     shm.call(this, P);
     this.macDirty = true;
   };
-  G.reliefBake = function (P) {
+  Predator.hook('reliefBake', function (P) {
     rlb.call(this, P);
     this.macDirty = true;
-  };
+  });
   /* the frame's draw-call and triangle count: two small passes round the others */
   G.statsBegin = function (X) {
     this.countOn();
@@ -32149,19 +33128,19 @@ GameEngine.texMB = function (P) {
       this.panelSync(P);
     }
   }, 110);
-  G.generate = function (P) {
+  Predator.hook('generate', function (P) {
     if (this.mac)
       this.mac.ok = false;
     gen.call(this, P);
     this.genN = (this.genN || 0) + 1;
     this.balls = [];
     this.macDirty = true;
-  };
-  G.composeT = function (P) {
+  });
+  Predator.hook('composeT', function (P) {
     cmp.call(this, P);
     this.bkDirty = true;
     this.macDirty = true;
-  };
+  });
   G.bake = function (why) {
     bake.call(this, why);
     this.bkDirty = true;
@@ -32171,7 +33150,7 @@ GameEngine.texMB = function (P) {
     sct.call(this, P);
     this.bkDirty = true;
   };
-  G.pointer = function (e, P) {
+  Predator.hook('pointer', function (e, P) {
     const Y = this.playInit();
     this.ptrDown = true;
     this.ptrT = this.time;
@@ -32193,17 +33172,17 @@ GameEngine.texMB = function (P) {
       return;
     }
     return ptr.call(this, e, P);
-  };
+  });
   /* the double tap that steps to the next camera is in camera/pe_taps.js (v191) */
-  G.pointerUp = function (e, P) {
+  Predator.hook('pointerUp', function (e, P) {
     this.ptrDown = false;
     const Y = this.playInit();
     P = P || state.game_engine.fx;
     if (Y.on || Y.fly)
       return;
     return ptrUp.call(this, e, P);
-  };
-  G.hud = function () {
+  });
+  Predator.hook('hud', function () {
     let s = hud.call(this);
     const K = this.bk, Y = this.ply, P = typeof state !== 'undefined' && state.game_engine ? state.game_engine.fx : null;
     if (!K || !P || !P.playHud)
@@ -32224,7 +33203,7 @@ GameEngine.texMB = function (P) {
     if (Y && Y.on)
       s += ` · player ${Y.fp ? 'first' : 'third'} person ${Math.hypot(Y.vel[0], Y.vel[2]).toFixed(1)} m/s ${Y.swim ? (Y.depth > .15 ? 'diving ' + Y.depth.toFixed(1) + ' m' : 'swimming') : Y.ms.grounded ? 'on ground' : 'in air'}${this.prS && this.prS.n ? ' \u00b7 footprints ' + this.prS.n : ''}`;
     return s;
-  };
+  });
 }
 CREDITS[0][1].push(['Game Engine player and physics', 'The pill, its character motor and the physics maths (contact impulses, drag, buoyancy, rolling, materials) are physics-core from Roll Pit · Physics Lab by dstewart3919. Roll Pit runs them on Rapier; here they run on a small height-map and signed-distance solver.', 'https://github.com/dstewart3919/roll-pit', 'Game Engine']);
 
@@ -32239,7 +33218,7 @@ Predator.part('physics', { fields: ["colCh", "colOn", "colStat"], methods: {
     /* Plants you can bump into are filed in the spatial index from the plant chunks (also after a cached load): layer 'trunk' (hard) and layer 'bush' (soft).
        One box per plant, as wide as its trunk or bush and as tall as the world: height is the caller's own test. Items are x, z, radius, height. */
     colBuild() {
-      const ch = this.G.veg && this.G.veg.ch;
+      const ch = this.R.vegetation.veg && this.R.vegetation.veg.ch;
       if (!ch)
         return;
       let nt = 0, nb = 0, na = 0;
@@ -32268,24 +33247,24 @@ Predator.part('physics', { fields: ["colCh", "colOn", "colStat"], methods: {
           L.B.set([x - r, -1e5, z - r, x + r, 1e5, z + r], i * 6);
           L.I.set([x, z, r, h], i * 4);
         }
-      Spatial.set('trunk', T.B, T.n, T.I);
-      Spatial.set('bush', U.B, U.n, U.I);
+      this.R.spatial.set('trunk', T.B, T.n, T.I);
+      this.R.spatial.set('bush', U.B, U.n, U.I);
       this.colCh = ch;
     },
     /* every trunk (type 0) and bush (type 1) within reach of x, z: f(type, x, z, radius, height) */
     colNear(x, z, f, reach = 4) {
-      if (this.G.veg && this.G.veg.ch && (this.colCh !== this.G.veg.ch || this.colOn !== geColPlants()))
+      if (this.R.vegetation.veg && this.R.vegetation.veg.ch && (this.colCh !== this.R.vegetation.veg.ch || this.colOn !== geColPlants()))
         this.G.colBuild();
       if (!this.colCh)
         return;
       const mn = [x - reach, -1, z - reach], mx = [x + reach, 1, z + reach];
       for (let t = 0; t < 2; t++) {
-        const L = Spatial.layer(t ? 'bush' : 'trunk');
+        const L = this.R.spatial.layer(t ? 'bush' : 'trunk');
         if (!L.n)
           continue;
         if (L.ids.length < L.n)
           L.ids = new Int32Array(L.n);
-        const I = L.items, k = Spatial.box(L.name, mn, mx, L.ids);
+        const I = L.items, k = this.R.spatial.box(L.name, mn, mx, L.ids);
         for (let q = 0; q < k; q++) {
           const o = L.ids[q] * 4;
           f(t, I[o], I[o + 1], I[o + 2], I[o + 3]);
@@ -32329,10 +33308,11 @@ Predator.part('physics', { fields: ["colCh", "colOn", "colStat"], methods: {
    indices, two 512² carbon textures (2.8 MB with mipmaps). Off (Car unticked and no car camera): nothing loads, nothing runs.
    ===================================================================== */
 
-/* Predator Engine · the car: the cars, driving constants, maths helpers and its vertex shader (vehicles/car_data.js, split out of vehicles/ge_car.js in v137; the build joins the files in manifest order, so the code runs exactly as before) */
+/* =====================================================================
+   Predator Engine · vehicles · constants, shader text and helpers of car_data.js that other systems use (vehicles/car_data_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before car_data.js.
+   ===================================================================== */
 const GC_CARS = [{ id: 'supercar', name: 'Silver supercar', src: 'cv/cars/supercar.js', mb: 2.2 }, { id: 'hypercar', name: 'Prototype hypercar', src: 'cv/cars/hypercar.js', mb: 2.3 }];
-GE_NOCACHE.uCabin = 1;
-GE_NOCACHE.uGlassA = 1; /* set directly with gl.uniform* inside one draw */
 const GC_G = 9.81, GC_VTOP = 56, GC_ALAT = 11.5, GC_AACC = 6, GC_ABRK = 10, GC_RAMP = [10, 1.6]; /* m/s², m/s; kicker length and lip height (m) */
 const gcWrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const gcSpring = (x, v, t, w, z, dt) => {
@@ -32373,10 +33353,14 @@ const GEV_CAR_VS = `#version 300 es
   void main(){ int j=int(aJ.x+.5); mat4 M=uJ[j]; vec4 w=M*vec4(aP-uJB[j],1.); vW=w.xyz; vN=mat3(M)*aN; vB=aP; vBN=aN; vC=aC; vD=aD; vM=int(aJ.y+.5); vCab=(uCarInv*w).xyz;
     gl_Position=uVP*vec4(geBend(vW),1.); }`;
 
+/* Predator Engine · the car: the cars, driving constants, maths helpers and its vertex shader (vehicles/car_data.js, split out of vehicles/ge_car.js in v137; the build joins the files in manifest order, so the code runs exactly as before) */
+GE_NOCACHE.uCabin = 1;
+GE_NOCACHE.uGlassA = 1; /* set directly with gl.uniform* inside one draw */
+
 /* Predator Engine · the car: the system (loading, rig, driving, drawing) (vehicles/car_system.js, split out of vehicles/ge_car.js in v137; the build joins the files in manifest order, so the code runs exactly as before) */
 class CarSystem extends PESystem {
   static key = 'vehicles';
-  static needs = ['terrain'];
+  static needs = ['terrain', 'models', 'assets', 'water', 'events', 'roads', 'camera'];
   constructor() {
     super('vehicles', { label: 'Vehicles', file: 'vehicles/ge_car.js', groups: ['Car and camera rigs'] });
     this.car = null;
@@ -32409,7 +33393,7 @@ class CarSystem extends PESystem {
     this.msg = 'Loading ' + def.name + ' (' + def.mb + ' MB)';
     (async () => {
       try {
-        const buf = await Assets.packed(def.src); /* the asset manager fetches and unpacks it (once) */
+        const buf = await this.R.assets.packed(def.src); /* the asset manager fetches and unpacks it (once) */
         const C = await this.build(def, buf);
         if (this.loading !== def.id) {
           this.free(C);
@@ -32421,9 +33405,9 @@ class CarSystem extends PESystem {
         this.loading = null;
         this.msg = '';
         this.sim = null;
-        if (this.G.rigs)
-          this.G.rigsRemount();
-        this.G.events.emit('asset.loaded', { id: 'car.' + def.id });
+        if (this.R.camera.rigs)
+          this.R.camera.remountRigs();
+        this.R.events.emit('asset.loaded', { id: 'car.' + def.id });
       }
       catch (e) {
         console.error('car', e);
@@ -32443,7 +33427,7 @@ class CarSystem extends PESystem {
         gl.deleteTexture(t);
   }
   async build(def, buf) {
-    const G = Models.glb(buf), J = G.json; /* the model system's reader (models/pe_models.js), the same one the boat uses */
+    const G = this.R.models.glb(buf), J = G.json; /* the model system's reader (models/pe_models.js), the same one the boat uses */
     const acc = i => {
       const r = G.acc(i);
       return { d: r.data, n: r.nc, count: r.count };
@@ -32517,7 +33501,7 @@ class CarSystem extends PESystem {
       const b = img(n);
       if (!b)
         return null;
-      const bm = await Assets.bitmap(b, null, { colorSpaceConversion: 'none' }), t = gl.createTexture();
+      const bm = await this.R.assets.bitmap(b, null, { colorSpaceConversion: 'none' }), t = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, t);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, bm);
@@ -32547,7 +33531,7 @@ class CarSystem extends PESystem {
     gl.vertexAttribPointer(4, 2, gl.UNSIGNED_BYTE, false, ST, 32);
   }
   /* the body's key points for the camera mounts (as in the lab): nose, tail, half width, roof, windscreen, wing, mirrors, wheels, the driver's eye */
-  metrics(P, G, M, jName, jT, jB) {
+  metrics(P, verts, M, jName, jT, jB) {
     let halfW = 0, noseZ = -9, tailZ = 9, roofY = 0;
     for (let i = 0; i < P.length; i += 3) {
       const x = P[i], y = P[i + 1], z = P[i + 2];
@@ -32556,9 +33540,9 @@ class CarSystem extends PESystem {
       noseZ = Math.max(noseZ, z);
       tailZ = Math.min(tailZ, z);
     }
-    for (let i = 0; i < G.length; i += 3)
-      if (G[i + 1] > roofY)
-        roofY = G[i + 1];
+    for (let i = 0; i < verts.length; i += 3)
+      if (verts[i + 1] > roofY)
+        roofY = verts[i + 1];
     const topAt = (z0, w = .12) => {
       let y = 0;
       for (let i = 0; i < P.length; i += 3)
@@ -32586,9 +33570,9 @@ class CarSystem extends PESystem {
       }
     const j = n => jName.indexOf(n), fw = jB[j('hub.FL')], rw = jB[j('wheel.RL')];
     let wsZ = -9;
-    for (let i = 0; i < G.length; i += 3)
-      if (G[i + 1] > roofY - .07)
-        wsZ = Math.max(wsZ, G[i + 2]);
+    for (let i = 0; i < verts.length; i += 3)
+      if (verts[i + 1] > roofY - .07)
+        wsZ = Math.max(wsZ, verts[i + 2]);
     let roofTop = 0;
     for (let i = 0; i < P.length; i += 3)
       if (Math.abs(P[i]) < .4 && Math.abs(P[i + 2] - (wsZ - .5)) < .5)
@@ -32596,18 +33580,18 @@ class CarSystem extends PESystem {
     const K = { halfW, noseZ, tailZ, roofY, roofZ: wsZ - .5, roofTop, wsZ, wingY, wingZ, bodyY: jT[j('body')][1], wheelR: fw[1], frontZ: fw[2], rearZ: rw[2], track: fw[0], wb: fw[2] - rw[2], hoodY: topAt(fw[2] + .1), hoodZ: fw[2] + .1, mirrorL: mir(1), mirrorR: mir(-1), noseY: topAt(noseZ - .08, .08) };
     K.eye = [.3 * halfW / .97, roofY - .13, wsZ - .55];
     let gx = 0, gz0 = 9, gz1 = -9, gy0 = 9;
-    for (let i = 0; i < G.length; i += 3) {
-      gx = Math.max(gx, Math.abs(G[i]));
-      gz0 = Math.min(gz0, G[i + 2]);
-      gz1 = Math.max(gz1, G[i + 2]);
-      gy0 = Math.min(gy0, G[i + 1]);
+    for (let i = 0; i < verts.length; i += 3) {
+      gx = Math.max(gx, Math.abs(verts[i]));
+      gz0 = Math.min(gz0, verts[i + 2]);
+      gz1 = Math.max(gz1, verts[i + 2]);
+      gy0 = Math.min(gy0, verts[i + 1]);
     }
     Object.assign(K, { glassHalfW: gx, glassZ0: gz0, glassZ1: gz1, glassY0: gy0 });
     return K;
   }
   /* ---------- the track: the first closed road (asphalt first), resampled every 2 m, with its bends, slopes and a speed for every point ---------- */
   track(P) {
-    const rs = (this.G.roads || []).filter(r => r.closed && r.n > 40);
+    const rs = (this.R.terrain.roads || []).filter(r => r.closed && r.n > 40);
     const r = rs.find(r => r.type === 0) || rs[0];
     if (!r)
       return null;
@@ -32702,7 +33686,7 @@ class CarSystem extends PESystem {
         if (!ok || T.v[k] < 26)
           continue;
         const x = T.X[k], z = T.Z[k];
-        if (this.G.waterAt(x, z) > this.R.terrain.heightAt(x, z) + .05 || T.Y[k] < 1.5)
+        if (this.R.water.waterAt(x, z) > this.R.terrain.heightAt(x, z) + .05 || T.Y[k] < 1.5)
           continue;
         if (T.v[k] > bv) {
           bv = T.v[k];
@@ -32803,7 +33787,7 @@ class CarSystem extends PESystem {
     dt = Math.min(dt, .05);
     C.time += dt;
     C.lapT += dt;
-    const E = this.G.events;
+    const E = this.R.events;
     if (C.spinQ && !C.spin && Math.abs(this.tf(T.kD, C.s)) > .009 && C.v > 15) {
       C.spinQ = false;
       const sg = Math.sign(this.tf(T.kD, C.s)) || 1;
@@ -32956,15 +33940,15 @@ class CarSystem extends PESystem {
       return;
     }
     this.load(P);
-    if (!this.car || !this.G.H)
+    if (!this.car || !this.R.terrain.H)
       return;
-    const sig = this.G.genN + '|' + (this.G.roads ? this.G.roads.length : 0) + '|' + (this.G.roadSig || 0) + '|' + P.carSpeed + '|' + P.carJump;
+    const sig = this.R.terrain.genN + '|' + (this.R.terrain.roads ? this.R.terrain.roads.length : 0) + '|' + (this.R.roads.roadSig || 0) + '|' + P.carSpeed + '|' + P.carJump;
     if (sig !== this.trkSig) {
       this.trkSig = sig;
       this.trk = this.track(P);
       this.sim = null;
-      if (this.G.rigs)
-        this.G.rigsTrack();
+      if (this.R.camera.rigs)
+        this.R.camera.rigsTrack();
     }
     if (!this.trk) {
       this.msg = 'No closed road for the car (draw a loop with Draw road)';
@@ -32992,7 +33976,7 @@ class CarSystem extends PESystem {
       if (!this.vis && !(this.ramp && this.ramp.vao))
         return;
     }
-    const pr = depth ? (this.G.p.carD || (this.G.p.carD = geProgram(GE_HEAD + `out vec4 o; void main(){ o=vec4(0.); }`, GEV_CAR_VS))) : (this.G.p.car || (this.G.p.car = geProgram(GE_HEAD + `in vec3 vW,vN,vB,vBN,vCab; in vec4 vC,vD; flat in int vM; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_EMIT_GLSL}
+    const pr = depth ? (this.R.core.programs.carD || (this.R.core.programs.carD = geProgram(GE_HEAD + `out vec4 o; void main(){ o=vec4(0.); }`, GEV_CAR_VS))) : (this.R.core.programs.car || (this.R.core.programs.car = geProgram(GE_HEAD + `in vec3 vW,vN,vB,vBN,vCab; in vec4 vC,vD; flat in int vM; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_EMIT_GLSL}
         uniform sampler2D uCA,uCN; uniform samplerCube uSkyCube; uniform float uBrake,uCabin,uGlassA; uniform vec3 uCabMin,uCabMax;
         float ggx(float nh,float a){ float a2=a*a, d=nh*nh*(a2-1.)+1.; return a2/(3.14159*d*d); }
         vec3 env(vec3 R,float r){ vec3 c=textureLod(uSkyCube,R,r*7.).rgb; return mix(c,mix(uAmbG,uAmbS,.3)*.6,smoothstep(0.,-.25,R.y)); }
@@ -33019,10 +34003,10 @@ class CarSystem extends PESystem {
           if(cc>0.){ float Fc=.04+.96*pow(1.-nv,5.); c=c*(1.-Fc*cc)+cc*(Fc*env(R,.06)*(.6+.4*sh)+uSunC*sh*nl*ggx(nh,.004)*.04/(4.*lh*lh)); }
           float al=1.; if(m==2){ float Fg=.06+.94*pow(1.-nv,5.); c=alb*.25*(uSunC*nl*sh*.3+amb)+env(R,.02)*Fg; al=uGlassA>0.?mix(uGlassA,1.,Fg):1.; }
           c+=alb*(1.-metal)*geSpot(vW,n); geGB2(n,alb*(1.-metal)+metal*.3,rough); c+=emis; o0=vec4(geFog(c*uExp,-V,dist),min(dist,4.9e4)); geEm((geFog(emis*uExp,-V,dist)-geFog(vec3(0.),-V,dist))*al,1.); if(al<1.) o0=vec4(o0.rgb*al,al); }`, GEV_CAR_VS)));
-    const cab = !!(this.G.rigCur && this.G.rigCur.interior), K = R.K, CI = GM.inv(R.Mc || GM.basis(C.l, C.u, C.f, C.pos));
+    const cab = !!(this.R.camera.rigCur && this.R.camera.rigCur.interior), K = R.K, CI = GM.inv(R.Mc || GM.basis(C.l, C.u, C.f, C.pos));
     geUse(pr, depth ? { uVP: U.uVP, uBendR: 0, uCarInv: CI } : { ...U, uCA: { tex: R.tA || FXR.refl.dummy2D().tex }, uCN: { tex: R.tN || FXR.refl.dummy2D().tex }, uBrake: C.brake, uCabin: cab ? 1 : 0, uCabMin: [-K.glassHalfW - .08, .2, K.glassZ0 + .02], uCabMax: [K.glassHalfW + .08, K.glassY0 + .14, K.glassZ1 - .08], uGlassA: 0, uCarInv: CI });
     if (!depth)
-      FXR.refl.bindCube(pr, 'uSkyCube', this.G.sky.tex, 12);
+      FXR.refl.bindCube(pr, 'uSkyCube', this.R.core.skyState.tex, 12);
     gl.uniformMatrix4fv(pr.u.uJ, false, Jm);
     gl.uniform3fv(pr.u.uJB, R.jBf);
     if (this.vis || depth) {
@@ -33821,7 +34805,7 @@ class GRDirector extends GRRig {
 /* the car camera rigs (v131): a part of the camera system; its own state (rigCur, rigs, rigEl, rigLabel, rigCtx, rigsReady, _rigSub, _joltSub) lives in the system, everything else is reached through the engine (this.G) */
 Predator.part("camera", { fields: ["rigCur", "rigs", "rigEl", "rigLabel", "rigCtx", "rigsReady", "_rigSub", "_joltSub"], methods: {
     rigsBuild() {
-      const K = this.G.car.K, list = [];
+      const K = this.R.vehicles.car.K, list = [];
       for (const m of grMountDefs(K))
         list.push(new GRMount(m));
       list.push(new GRChase('chase', 'Chase', 'The standard third-person spring arm', { dist: 6.2, h: 1.9, lag: 4.2, yawLag: 3.5, ahead: 3, fov: 62, sf: 9, shake: .4 }), new GRChase('chaseFar', 'Far chase', 'Further back and higher, steadier', { dist: 12.5, h: 3.8, lag: 2.6, yawLag: 2.2, ahead: 6, fov: 52, sf: 5, shake: .25 }));
@@ -33832,7 +34816,7 @@ Predator.part("camera", { fields: ["rigCur", "rigs", "rigEl", "rigLabel", "rigCt
       list.unshift(d);
       by.director = d;
       this.rigs = { list, by };
-      const E = this.G.events;
+      const E = this.R.events;
       if (!this._rigSub) {
         this._rigSub = true;
         for (const [n, t] of [['vehicle.jump', 'jump'], ['vehicle.land', 'land'], ['vehicle.spin', 'spin'], ['vehicle.spinEnd', 'spinEnd']])
@@ -33849,7 +34833,7 @@ Predator.part("camera", { fields: ["rigCur", "rigs", "rigEl", "rigLabel", "rigCt
     rigsRemount() {
       if (!this.rigs)
         return;
-      for (const m of grMountDefs(this.G.car.K)) {
+      for (const m of grMountDefs(this.R.vehicles.car.K)) {
         const r = this.rigs.by[m[0]], fresh = new GRMount(m);
         r.def = fresh.def;
         r.params = fresh.params;
@@ -33858,7 +34842,7 @@ Predator.part("camera", { fields: ["rigCur", "rigs", "rigEl", "rigLabel", "rigCt
     },
     /* the track furniture: the flying camera's rail, TV towers on the outside of the bends, the dolly beside the longest straight, and for each fall the road's closest point */
     rigsTrack() {
-      const T = this.G.trk;
+      const T = this.R.vehicles.trk;
       if (!T || !this.rigs)
         return;
       const n = T.n, w = k => (k % n + n) % n;
@@ -33874,7 +34858,7 @@ Predator.part("camera", { fields: ["rigCur", "rigs", "rigEl", "rigLabel", "rigCt
         return (T.X[k] - cx) * lx + (T.Z[k] - cz) * lz > 0 ? 1 : -1;
       }; /* +1: the car's left is the outside of the loop */
       T.railAt = s => {
-        const k = w(Math.round(s / T.DS)), a = this.G.tYaw(s), sg = side(k), lx = Math.cos(a) * sg, lz = -Math.sin(a) * sg, x = this.G.tf(T.X, s) + lx * 15, z = this.G.tf(T.Z, s) + lz * 15, y = this.G.tf(T.Y, s) + 7 + 4 * Math.sin(s / 95);
+        const k = w(Math.round(s / T.DS)), a = this.R.vehicles.tYaw(s), sg = side(k), lx = Math.cos(a) * sg, lz = -Math.sin(a) * sg, x = this.R.vehicles.tf(T.X, s) + lx * 15, z = this.R.vehicles.tf(T.Z, s) + lz * 15, y = this.R.vehicles.tf(T.Y, s) + 7 + 4 * Math.sin(s / 95);
         return [x, Math.max(y, this.G.camGround([x, 0, z]) + 4), z];
       };
       T.tv = [];
@@ -33891,7 +34875,7 @@ Predator.part("camera", { fields: ["rigCur", "rigs", "rigEl", "rigLabel", "rigCt
         } /* the tightest bend nearby */
         const a = T.yaw[bk], sg = -(Math.sign(T.kD[bk]) || 1), lx = Math.cos(a) * sg, lz = -Math.sin(a) * sg;
         let x = T.X[bk] + lx * 24, z = T.Z[bk] + lz * 24;
-        if (this.G.waterAt(x, z) > this.R.terrain.heightAt(x, z)) {
+        if (this.R.water.waterAt(x, z) > this.R.terrain.heightAt(x, z)) {
           x = T.X[bk] - lx * 20;
           z = T.Z[bk] - lz * 20;
         }
@@ -33917,10 +34901,10 @@ Predator.part("camera", { fields: ["rigCur", "rigs", "rigEl", "rigLabel", "rigCt
       this.G.rigsFalls();
     },
     rigsFalls() {
-      const T = this.G.trk;
-      if (!T || !this.G.falls)
+      const T = this.R.vehicles.trk;
+      if (!T || !this.R.water.falls)
         return;
-      for (const F of this.G.falls) {
+      for (const F of this.R.water.falls) {
         let bd = 1e18, bk = 0;
         for (let k = 0; k < T.n; k++) {
           const d = (T.X[k] - F.base[0]) ** 2 + (T.Z[k] - F.base[2]) ** 2;
@@ -33934,17 +34918,17 @@ Predator.part("camera", { fields: ["rigCur", "rigs", "rigEl", "rigLabel", "rigCt
       }
     },
     camGround(p) {
-      return Math.max(this.R.terrain.heightAt(p[0], p[2]), this.G.waterAt(p[0], p[2]), this.R.water.seaBase ? 0 : -1e9);
+      return Math.max(this.R.terrain.heightAt(p[0], p[2]), this.R.water.waterAt(p[0], p[2]), this.R.water.seaBase ? 0 : -1e9);
     },
     rigsUpdate(dt, P) {
-      if (!this.G.carOn) {
+      if (!this.R.vehicles.carOn) {
         this.rigCur = null;
         return;
       }
       if (!this.rigs)
         this.G.rigsBuild();
-      const C = this.rigCtx || (this.rigCtx = {}), S = this.G.carSim;
-      Object.assign(C, { rnd: () => geRnd(), sim: S, T: this.G.trk, t: this.R.core.time, falls: this.G.falls, shakeK: P.rigShake ?? 1, jolt: Math.max(0, (C.jolt || 0) - dt * 2.5), rail: s => this.G.trk.railAt(s), ground: p => this.G.camGround(p), floor: (p, h) => {
+      const C = this.rigCtx || (this.rigCtx = {}), S = this.R.vehicles.carSim;
+      Object.assign(C, { rnd: () => geRnd(), sim: S, T: this.R.vehicles.trk, t: this.R.core.time, falls: this.R.water.falls, shakeK: P.rigShake ?? 1, jolt: Math.max(0, (C.jolt || 0) - dt * 2.5), rail: s => this.R.vehicles.trk.railAt(s), ground: p => this.G.camGround(p), floor: (p, h) => {
           const g = this.G.camGround(p) + h;
           if (p[1] < g)
             p[1] = g;
@@ -33952,13 +34936,13 @@ Predator.part("camera", { fields: ["rigCur", "rigs", "rigEl", "rigLabel", "rigCt
         } });
       if (!this._joltSub) {
         this._joltSub = true;
-        this.G.events.on('vehicle.land', d => {
+        this.R.events.on('vehicle.land', d => {
           if (this.rigCtx)
             this.rigCtx.jolt = Math.min(1.5, (d.impact || 0) * .12);
         });
       }
-      this.G.carMats();
-      C.body = this.G.car.body;
+      this.R.vehicles.carMats();
+      C.body = this.R.vehicles.car.body;
       this.rigs.by.director.v.shot = P.shotLen ?? 4.6;
       if (!this.rigsReady) {
         this.rigsReady = true;
@@ -33988,8 +34972,8 @@ Predator.part("camera", { fields: ["rigCur", "rigs", "rigEl", "rigLabel", "rigCt
         this.G.rigUI(P);
     },
     rigCutNow(R) {
-      this.G.taaCut = true;
-      this.G.events.emit('camera.cut', { rig: R.id, label: R.label || R.name });
+      this.R.renderer.taaCut = true;
+      this.R.events.emit('camera.cut', { rig: R.id, label: R.label || R.name });
     },
     rigNext(P, d) {
       const i = GE_RIG_NAMES.indexOf(P.carRig);
@@ -34041,10 +35025,10 @@ Predator.part("camera", { fields: ["rigCur", "rigs", "rigEl", "rigLabel", "rigCt
           save();
         }
       });
-      btn('right:14px;bottom:172px;height:46px;padding:0 16px;', 'Spin out', () => this.G.carSpin());
+      btn('right:14px;bottom:172px;height:46px;padding:0 16px;', 'Spin out', () => this.R.vehicles.carSpin());
       btn('left:50%;top:14px;transform:translateX(-50%);padding:7px 14px;display:none;', 'Orbit camera', () => {
         P.camMode = GE_CAM[0];
-        this.G.playSync(P);
+        this.R.player.sync(P);
         if (typeof refresh === 'function') {
           refresh(['camMode']);
           save();
@@ -34070,8 +35054,8 @@ Predator.part("camera", { fields: ["rigCur", "rigs", "rigEl", "rigLabel", "rigCt
   } });
 /* the engine's camera follows the live rig: playView reports a short camera distance round the car (detail levels, depth range); playCam places the eye, the aim and the roll */
 {
-  const G = GameEngine, pv = G.playView, pc = G.playCam, ps = G.playSync, zm = G.zoom, ptr = G.pointer;
-  G.playView = function (P) {
+  const pv = Predator.hook('playView'), pc = Predator.hook('playCam'), ps = Predator.hook('playSync'), zm = Predator.hook('zoom'), ptr = Predator.hook('pointer');
+  Predator.hook('playView', function (P) {
     if (P.camMode === GE_CAM[4] && this.rigCur && this.carOn) {
       const Q = Object.create(P), R = this.rigCur, C = this.carSim;
       Q.camDist = clamp(gr.len(gr.sub(R.pos, C.pos)), 3, 4000);
@@ -34084,8 +35068,8 @@ Predator.part("camera", { fields: ["rigCur", "rigs", "rigEl", "rigLabel", "rigCt
     }
     this.zNear = null;
     return pv.call(this, P);
-  };
-  G.playCam = function (P, eye, ta) {
+  }, 'camera');
+  Predator.hook('playCam', function (P, eye, ta) {
     if (P.camMode === GE_CAM[4] && this.rigCur && this.carOn) {
       const R = this.rigCur;
       eye[0] = R.pos[0];
@@ -34100,8 +35084,8 @@ Predator.part("camera", { fields: ["rigCur", "rigs", "rigEl", "rigLabel", "rigCt
     }
     this.rigFree = false;
     return pc.call(this, P, eye, ta);
-  };
-  G.playSync = function (P) {
+  }, 'camera');
+  Predator.hook('playSync', function (P) {
     const car = P.camMode === GE_CAM[4];
     if (car) {
       const Y = this.playInit();
@@ -34124,22 +35108,22 @@ Predator.part("camera", { fields: ["rigCur", "rigs", "rigEl", "rigLabel", "rigCt
       this.rigOverlay(false);
     this.camUp = null;
     return ps.call(this, P);
-  };
-  G.zoom = function (f, P) {
+  }, 'camera');
+  Predator.hook('zoom', function (f, P) {
     if (P && P.camMode === GE_CAM[4] && this.rigCur && this.rigCur.id === 'orbit') {
       this.rigCur.input(0, 0, Math.log(1 / f));
       return null;
     }
     return zm.call(this, f, P);
-  };
-  G.pointer = function (e, P) {
+  }, 'camera');
+  Predator.hook('pointer', function (e, P) {
     if (P && P.camMode === GE_CAM[4]) {
       if (this.rigCur && this.rigCur.id === 'orbit' && !e.first)
         this.rigCur.input(e.dx * 900, -e.dy * 400, 0);
       return;
     }
     return ptr.call(this, e, P);
-  };
+  }, 'camera');
 }
 /* signed in with the core: the car drives after the effects and before the player step; the rigs run after the player step; the car is its own pass after the
    world (into the scene buffer, with depth), its shadow goes into the near cascades from the shadow pass */
@@ -34166,7 +35150,7 @@ Predator.freshIf('vehicles', function () {
   this.rigsReady = false;
   this.rigCur = null;
 });
-Object.assign(GameEngine, { passVehicles(X) {
+Predator.define({ passVehicles(X) {
     const { P, geoOn, fin, U, g } = X;
     if (!geoOn || !fin || !this.carOn)
       return;
@@ -34590,7 +35574,7 @@ class GGReveal extends GRRig {
 /* rig ids for the panel names that follow the 27 in GE_RIG_NAMES (ge_core.js) */
 const GG_IDS = ['tps', 'fps', 'crane', 'whip', 'vertigo', 'bullet', 'tracking', 'reveal'];
 {
-  const G = GameEngine, rb = G.rigsBuild, rr = G.rigsRemount, ru = G.rigsUpdate, ro = G.rigOverlay, ptr = G.pointer, up = G.update;
+  const G = GameEngine, rb = G.rigsBuild, rr = Predator.hook('rigsRemount'), ru = G.rigsUpdate, ro = G.rigOverlay, ptr = Predator.hook('pointer'), up = G.update;
   G.rigsBuild = function () {
     rb.call(this);
     const K = this.car.K, add = [new GGTps(), new GGFps(K), new GGCrane(), new GGWhip(), new GGVertigo(), new GGBullet(), new GGTracking(), new GGReveal()];
@@ -34621,11 +35605,11 @@ const GG_IDS = ['tps', 'fps', 'crane', 'whip', 'vertigo', 'bullet', 'tracking', 
       });
     }
   };
-  G.rigsRemount = function () {
+  Predator.hook('rigsRemount', function () {
     rr.call(this);
     if (this.rigs && this.rigs.by.fps)
       this.rigs.by.fps.setK(this.car.K);
-  };
+  });
   G.rigsUpdate = function (dt, P) {
     if (!this.carOn) {
       this.timeK = 1;
@@ -34689,20 +35673,20 @@ const GG_IDS = ['tps', 'fps', 'crane', 'whip', 'vertigo', 'bullet', 'tracking', 
     this.ggAim.on = false;
   };
   /* dragging on a game camera is free look */
-  G.pointer = function (e, P) {
+  Predator.hook('pointer', function (e, P) {
     if (P && P.camMode === GE_CAM[4] && this.rigCur && this.rigCur.kind === 'game') {
       if (!e.first)
         this.rigCur.input(e.dx * 900, -e.dy * 400);
       return;
     }
     return ptr.call(this, e, P);
-  };
+  });
   /* bullet time: the whole scene runs on the slowed clock */
   G.update = function (dt, t, P) {
     return up.call(this, dt * (this.timeK || 1), t, P);
   };
   G.timeK = 1;
-  G.camFx = null;
+  Predator.give('camFx', null);
 }
 Object.assign(GE, {
   /* GE.hit() a hit: shake and a red flash · GE.recoil() a sharp pitch kick · GE.aim(on) aim zoom on the game cameras (no argument: toggle) · GE.trauma() the shared shake now */
@@ -34785,7 +35769,7 @@ const GF_PART_VS = `#version 300 es
 Predator.part('water', { fields: ["fWD", "fallMT", "falls", "fallsKey", "fallsR", "fallsSig", "fallsT"], methods: {
     /* ---------- finding the falls in the baked water ---------- */
     fallsFind(P) {
-      const N = GE_N, S = this.R.terrain.size, cs = S / N, HW = this.R.terrain.heights, WD = this.fWD || this.WD, OC = this.G.OC;
+      const N = GE_N, S = this.R.terrain.size, cs = S / N, HW = this.R.terrain.heights, WD = this.fWD || this.WD, OC = this.R.terrain.OC;
       if (!WD || !HW)
         return [];
       const M = new Uint8Array(N * N), DX = new Float32Array(N * N), DZ = new Float32Array(N * N), nb = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -34958,7 +35942,7 @@ Predator.part('water', { fields: ["fWD", "fallMT", "falls", "fallsKey", "fallsR"
         gl.deleteBuffer(b);
       R.bufs = [];
       const L = this.falls = this.G.fallsFind(P);
-      this.fallsSig = this.G.genN + '|' + (this.bakedWhy || '') + '|' + this.R.core.frameN;
+      this.fallsSig = this.R.terrain.genN + '|' + (this.bakedWhy || '') + '|' + this.R.core.frameN;
       /* the mask: the water shader hides its film on these cells (the curtain is drawn there) */
       const N = GE_N, MK = new Uint8Array(N * N), HW = this.R.terrain.heights;
       for (const F of L)
@@ -35047,8 +36031,8 @@ Predator.part('water', { fields: ["fWD", "fallMT", "falls", "fallsKey", "fallsR"
         R.emit.set([F.base[0] + F.dir[0] * 1.5, F.base[1], F.base[2] + F.dir[1] * 1.5, a], i * 4);
         R.lipE.set([F.lip[0] + F.dir[0] * .6, F.lip[1], F.lip[2] + F.dir[1] * .6, a], i * 4);
       });
-      if (this.G.rigs)
-        this.G.rigsFalls();
+      if (this.R.camera.rigs)
+        this.R.camera.rigsFalls();
     },
     /* per frame (from update): rebuild after the water bakes, or every 4 s while it always simulates */
     fallsUpdate(P) {
@@ -35060,16 +36044,16 @@ Predator.part('water', { fields: ["fWD", "fallMT", "falls", "fallsKey", "fallsR"
         }
         return;
       }
-      if (!this.G.H)
+      if (!this.R.terrain.H)
         return;
-      const live = GE_WMODE.indexOf(P.waterMode) === 1, key = this.G.genN + '|' + (this.bakedWhy || '') + '|' + (this.G.bakeN || 0) + '|' + (this.live ? 'L' : 'B');
+      const live = GE_WMODE.indexOf(P.waterMode) === 1, key = this.R.terrain.genN + '|' + (this.bakedWhy || '') + '|' + (this.G.bakeN || 0) + '|' + (this.live ? 'L' : 'B');
       if (live) {
         if (this.R.core.time - (this.fallsT || -99) > 4) {
           this.fallsT = this.R.core.time;
           const N = GE_N;
           if (!this.fWD)
             this.fWD = new Float32Array(N * N * 4);
-          gl.bindFramebuffer(gl.FRAMEBUFFER, this.G.W.read.fb);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, this.R.vegetation.W.read.fb);
           gl.readPixels(0, 0, N, N, gl.RGBA, gl.FLOAT, this.fWD);
           this.G.fallsBuild(P);
         }
@@ -35093,7 +36077,7 @@ Predator.part('water', { fields: ["fWD", "fallMT", "falls", "fallsKey", "fallsR"
       gl.enable(gl.BLEND);
       gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
       gl.disable(gl.CULL_FACE); /* premultiplied colour; the distance in alpha is kept */
-      const sp = this.G.p.fSheet || (this.G.p.fSheet = geProgram(GE_HEAD + `in vec3 vW,vN; in vec4 vU,vF; in float vTau,vLay; layout(location=0) out vec4 o0; ${GE_COMMON} ${GF_NOISE}
+      const sp = this.R.core.programs.fSheet || (this.R.core.programs.fSheet = geProgram(GE_HEAD + `in vec3 vW,vN; in vec4 vU,vF; in float vTau,vLay; layout(location=0) out vec4 o0; ${GE_COMMON} ${GF_NOISE}
         uniform samplerCube uSkyCube; uniform float uStyle;
         void main(){ float d=vU.z, u=vU.x, lx=vU.w, H=vF.y, Wd=vF.z, op=vF.w*(vLay>.5?.55:1.); bool AN=uStyle>.5&&uStyle<1.5, SI=uStyle>1.5&&uStyle<2.5, GL=uStyle>2.5;
           float fy=(vTau-uTime)*1.6+vLay*3.7, fq=SI?fy*.22:fy, s1=ffbm(vec2(lx*.55,fq*.42)), s2=fvn(vec2(lx*2.2+7.,fq*1.3)), cl=1.-fwor(vec2(lx*.7,fq*.6)), val=s1*1.05+s2*.3+cl*.45-.55, aer=smoothstep(.15,3.2,d);
@@ -35109,11 +36093,11 @@ Predator.part('water', { fields: ["fWD", "fallMT", "falls", "fallsKey", "fallsR"
           if(SI) col=mix(col,white*1.05,.55); if(GL){ col=col*.3+vec3(.22,1.,.92)*(.35+2.2*val*val)*(.55+.45*aer)*1.6; }
           o0=vec4(geFog(col*uExp,V,dist)*a,a); }`, GF_SHEET_VS));
       geUse(sp, { ...U, uStyle: st, uTime: this.R.core.time });
-      FXR.refl.bindCube(sp, 'uSkyCube', this.G.sky.tex, 12);
+      FXR.refl.bindCube(sp, 'uSkyCube', this.R.core.skyState.tex, 12);
       gl.bindVertexArray(R.vao);
       gl.drawElementsInstanced(gl.TRIANGLES, R.n, gl.UNSIGNED_INT, 0, 2);
       /* spray, lip drops, mist and the rainbow: one instanced call each */
-      const pp = this.G.p.fPart || (this.G.p.fPart = geProgram(GE_HEAD + `in vec2 vC,vS; in float vA; in vec3 vW; layout(location=0) out vec4 o0; ${GE_COMMON} ${GF_NOISE}
+      const pp = this.R.core.programs.fPart || (this.R.core.programs.fPart = geProgram(GE_HEAD + `in vec2 vC,vS; in float vA; in vec3 vW; layout(location=0) out vec4 o0; ${GE_COMMON} ${GF_NOISE}
         uniform float uMode,uStyle,uBow; uniform sampler2D uScene; uniform vec2 uRes;
         vec3 hue(float h){ return clamp(vec3(abs(h*6.-3.)-1.,2.-abs(h*6.-2.),2.-abs(h*6.-4.)),0.,1.); }
         void main(){ float dist=length(vW-uEye); vec3 V=(vW-uEye)/dist; bool AN=uStyle>.5&&uStyle<1.5; float a; vec3 col; float sc=texture(uScene,gl_FragCoord.xy/uRes).a;
@@ -35127,7 +36111,7 @@ Predator.part('water', { fields: ["fWD", "fallMT", "falls", "fallsKey", "fallsR"
             vec3 c=hue((1.-clamp(b1,0.,1.))*.78)*w1+hue((1.-clamp(b2,0.,1.))*.78)*w2; int ci; float sv=.45+.55*geShadow(vW,vec3(0.,1.,0.),ci); a=vA*smoothstep(1.,.2,length(vC))*uBow*sv/(1.+dist/25.)*step(dist,sc);
             if(a*(w1+w2)<.002) discard; o0=vec4(uSunC*mix(c,vec3(dot(c,vec3(.33))),.15)*.18*a*uExp,0.); return; }
           if(a<.003) discard; o0=vec4(geFog(col*uExp,V,dist)*a,a*.8); }`, GF_PART_VS));
-      const wk = P.windSpeed / 10, base = { ...U, uStyle: st, uTime: this.R.core.time, uEmit: null, uEmitN: L.length, uWind: [P.wind * D, Math.min(3, wk * 1.2)], uRes: [this.G.ow, this.G.oh], uScene: this.G.g.T[0], uSize: st === 1 ? .09 : .055 };
+      const wk = P.windSpeed / 10, base = { ...U, uStyle: st, uTime: this.R.core.time, uEmit: null, uEmitN: L.length, uWind: [P.wind * D, Math.min(3, wk * 1.2)], uRes: [this.R.frame.ow, this.R.frame.oh], uScene: this.R.frame.g.T[0], uSize: st === 1 ? .09 : .055 };
       const N = R.np, nf = L.length;
       geUse(pp, base);
       gl.uniform4fv(pp.u.uEmit, R.emit);
@@ -35146,7 +36130,7 @@ Predator.part('water', { fields: ["fWD", "fallMT", "falls", "fallsKey", "fallsR"
       gl.uniform1f(pp.u.uMistA, .32 * (P.fallMist ?? 1));
       gl.uniform1f(pp.u.uMistS, 1.1);
       draw(2, nf * 46 * (P.fallMist ?? 1));
-      if ((P.rainbow ?? 0) > 0 && this.G.sunL && this.G.sunL[1] > .05) {
+      if ((P.rainbow ?? 0) > 0 && this.R.frame.sunL && this.R.frame.sunL[1] > .05) {
         gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE);
         gl.uniform1f(pp.u.uBow, P.rainbow * (st === 1 ? 1.4 : 1));
         draw(3, Math.min(1400, nf * 500));
@@ -35163,18 +36147,18 @@ Predator.part('water', { fields: ["fWD", "fallMT", "falls", "fallsKey", "fallsR"
     },
   } });
 {
-  const G = GameEngine, bk = G.bake;
-  G.bake = function (why) {
+  const bk = Predator.hook('bake');
+  Predator.hook('bake', function (why) {
     bk.call(this, why);
     this.bakeN = (this.bakeN || 0) + 1;
-  };
+  }, 'water');
 }
 /* signed in with the core, as part of the water system: found after the water steps; drawn as its own pass after the water, into the same buffer */
 Predator.system('water', { file: 'ge_falls.js', groups: ['Waterfalls'] });
 Predator.step('water', 'waterfalls', function (dt, t, P) {
   this.fallsUpdate(P);
 }, 45);
-Object.assign(GameEngine, { passFalls(X) {
+Predator.define({ passFalls(X) {
     const { P, geoOn, fin, U } = X;
     if (!geoOn || !fin || P.falls === false || !this.fallsR || !this.fallsR.n)
       return;
@@ -35217,7 +36201,8 @@ const GE_FALL_LENS = `uniform sampler2D uSrc; uniform float uT,uK,uA,uSheet;
     o=vec4(c,1.); }`;
 class FallLens extends PESystem {
   static key = 'fallLens';
-  static needs = [];
+  static needs = ['renderer', 'water', 'frame'];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('water.fallLens', { label: 'Water running over the lens at a waterfall', file: 'water/fall_lens.js', groups: ['Water'] });
     this.k = 0;
@@ -35231,12 +36216,12 @@ class FallLens extends PESystem {
     Predator.step('water.fallLens', 'how far the camera is inside a waterfall', function (dt, t, P) {
       S.update(this, P, dt);
     }, 99);
-    (GameEngine.screenFx || (GameEngine.screenFx = [])).push({ name: 'water on the lens', on: () => this.k > .01, apply: (src, t) => this.apply(src, t) });
+    (this.R.renderer.screenFx || (this.R.renderer.screenFx = [])).push({ name: 'water on the lens', on: () => this.k > .01, apply: (src, t) => this.apply(src, t) });
     R.commands.on('fallLens', () => ({ k: +this.k.toFixed(2), sheet: +this.sheet.toFixed(2) }), 'how much water is running over the lens');
   }
   /* target strength: inside a curtain 1, in the mist at its foot up to .45 (beads, no sheet) */
   aim(G, P) {
-    const L = G.falls, e = G.eye;
+    const L = this.R.water.falls, e = this.R.frame.eye;
     if (!L || !L.length || !e || P.falls === false || P.onFalls === false || P.fallLens === false)
       return [0, 1];
     let best = 0, sheet = 1;
@@ -35337,7 +36322,8 @@ const SEAB_FS = () => GE_HEAD + `in vec3 vW,vN,vOP,vON; in vec4 vCol,vDet; in ve
     o0=vec4(geFog(min(c,vec3(3e4))*uExp,-V,dist),min(dist,4.9e4)); geEm(geFog(emis*uExp,-V,dist)-geFog(vec3(0.),-V,dist),1.); }`;
 
 /* Predator Engine · the patrol boat: the system (buoyancy, drive, collisions, controls), its pass and GE.boat (water/sea_boat_system.js, split out of water/sea_boat.js in v137; the build joins the files in manifest order, so the code runs exactly as before) */
-class SeaBoat extends PESystem { static key='boat'; static needs=['assets','models'];
+class SeaBoat extends PESystem { static key='boat'; static needs = ['assets', 'models', 'events', 'camera', 'water', 'terrain', 'props', 'player'];
+  static uses = ['log', 'commands']; /* asked for when they are there */
   constructor(){ super('water.boat',{label:'Water: patrol boat',file:'sea_boat.js',groups:['Ocean'],isOn:P=>!!(P.boat||P.camMode===GE_CAM[5])});
     Object.assign(this,{ready:false,loading:false,failed:'',on:false,msg:'',prims:[],jets:[],cells:[],wh:[],beam:new Float32Array(16),
       pos:[0,.25,0],q:[0,0,0,1],v:[0,0,0],w:[0,0,0],cg:[0,.55,0],mass:3000,I:[1,1,1],throttle:0,nozzle:0,boost:0,speed:0,draft:.3,pdraft:.3,flipT:0,slam:0,sternWet:0,wet:0,aground:0,
@@ -35347,8 +36333,8 @@ class SeaBoat extends PESystem { static key='boat'; static needs=['assets','mode
       chaseYaw:0,orbYaw:0,orbPitch:.2,orbDist:11,orbIdle:9,chaseT:[0,1.5,0],camE:[0,3,-11],ui:null}); }
   /* ---------- loading: fetch the packed model, inflate it, one vertex array per material, the jets' pivots, the buoyancy columns ---------- */
   load(host){ if(this.ready||this.loading||this.failed) return; this.loading=true; this.msg='Loading the patrol boat (1.7 MB)';
-    (async()=>{ try{ this.build(await this.R.assets.packed(SEAB_SRC)); this.loading=false; this.ready=true; this.msg=''; this.gen=-1; host.events.emit('asset.loaded',{id:'boat.patrol'}); }
-      catch(e){ console.error('boat',e); this.failed=String(e&&e.message||e).slice(0,80); this.msg='The boat could not load ('+this.failed+')'; this.loading=false; if(typeof PELog!=='undefined') PELog.add('boat',this.failed); } })(); }
+    (async()=>{ try{ this.build(await this.R.assets.packed(SEAB_SRC)); this.loading=false; this.ready=true; this.msg=''; this.gen=-1; this.R.events.emit('asset.loaded',{id:'boat.patrol'}); }
+      catch(e){ console.error('boat',e); this.failed=String(e&&e.message||e).slice(0,80); this.msg='The boat could not load ('+this.failed+')'; this.loading=false; if(this.R.log) this.R.log.add('boat',this.failed); } })(); }
   build(buf){ const Md=this.R.models, M=Md.glb(buf), js=M.json, acc=M.acc, TA=Md.TA, GLT=Md.GL;   /* the model system reads the file */
     const an=gl.getExtension('EXT_texture_filter_anisotropic'), texs=new Map();
     /* a texture starts as one flat texel and is filled in when its picture has been decoded (the hull is drawn straight away) */
@@ -35391,9 +36377,9 @@ class SeaBoat extends PESystem { static key='boat'; static needs=['assets','mode
     const D0=.3; let V0=0, Mz=0; for(const c of this.cells){ const s=c.A*clamp(D0-c.yb,0,c.h); V0+=s; Mz+=s*c.z; }
     this.mass=SEAB_RHO*V0; this.cg=[0,.55,Mz/V0]; const Lh=zMax-zMin, Bh=hbMax*2, Hh=1.4, m=this.mass; this.I=[m*(Lh*Lh+Hh*Hh)/12*.75,m*(Lh*Lh+Bh*Bh)/12*.75,m*(Bh*Bh+Hh*Hh)/12*.75]; this.wh=this.cells.map(()=>0); this.len=Lh; this.beamW=Bh; }
   /* ---------- where it starts: on the open sea off the island's shore, beam on to the land ---------- */
-  spawn(host){ const A=host.bmAnchor?host.bmAnchor('sea'):{x:0,z:0,a:0}, yaw=A.a+Math.PI/2, lvl=host.stillWaterAt?host.stillWaterAt(A.x,A.z):0;
+  spawn(host){ const A=this.R.camera.bmAnchor?this.R.camera.bmAnchor('sea'):{x:0,z:0,a:0}, yaw=A.a+Math.PI/2, lvl=this.R.water.stillWaterAt?this.R.water.stillWaterAt(A.x,A.z):0;
     this.pos=[A.x,(lvl>-1e6?lvl:0)+.25,A.z]; this.q=[0,Math.sin(yaw/2),0,Math.cos(yaw/2)]; this.v=[0,0,0]; this.w=[0,0,0]; this.throttle=0; this.nozzle=0; this.boost=0; this.flipT=0; this.slam=0;
-    this.chaseYaw=yaw; this.orbYaw=0; this.orbIdle=9; this.chaseT=[this.pos[0],this.pos[1]+1.25,this.pos[2]]; this.gen=host.genN; this.matrices(); }
+    this.chaseYaw=yaw; this.orbYaw=0; this.orbIdle=9; this.chaseT=[this.pos[0],this.pos[1]+1.25,this.pos[2]]; this.gen=this.R.terrain.genN; this.matrices(); }
   point(l){ const r=seabQrot(this.q,[l[0]-this.cg[0],l[1]-this.cg[1],l[2]-this.cg[2]]); return [this.pos[0]+r[0],this.pos[1]+r[1],this.pos[2]+r[2]]; }
   vel(p){ const r=[p[0]-this.pos[0],p[1]-this.pos[1],p[2]-this.pos[2]], v=this.v, w=this.w; return [v[0]+w[1]*r[2]-w[2]*r[1],v[1]+w[2]*r[0]-w[0]*r[2],v[2]+w[0]*r[1]-w[1]*r[0]]; }
   /* ---------- one physics sub-step ---------- */
@@ -35401,7 +36387,7 @@ class SeaBoat extends PESystem { static key='boat'; static needs=['assets','mode
     const add=(f,p)=>{ F[0]+=f[0]; F[1]+=f[1]; F[2]+=f[2]; const r=[p[0]-B.pos[0],p[1]-B.pos[1],p[2]-B.pos[2]]; T[0]+=r[1]*f[2]-r[2]*f[1]; T[1]+=r[2]*f[0]-r[0]*f[2]; T[2]+=r[0]*f[1]-r[1]*f[0]; };
     let wet=0, stern=0, slam=0, keel=-1, ground=0;
     for(let i=0;i<B.cells.length;i++){ const c=B.cells[i], pb=B.point([c.x,c.yb,c.z]), depth=B.wh[i]-pb[1]; if(Math.abs(c.x)<.6) keel=Math.max(keel,depth);
-      if(land){ const g=host.hAt(pb[0],pb[2]); if(g>pb[1]){ const pen=Math.min(g-pb[1],.6), vp=B.vel(pb); add([-vp[0]*c.A*7000*pen,(70000*pen-9000*vp[1])*c.A,-vp[2]*c.A*7000*pen],pb); ground++; } }   /* aground: the sea bed holds it up and drags at it */
+      if(land){ const g=this.R.terrain.heightAt(pb[0],pb[2]); if(g>pb[1]){ const pen=Math.min(g-pb[1],.6), vp=B.vel(pb); add([-vp[0]*c.A*7000*pen,(70000*pen-9000*vp[1])*c.A,-vp[2]*c.A*7000*pen],pb); ground++; } }   /* aground: the sea bed holds it up and drags at it */
       const sub=Math.min(Math.max(depth,0),c.h); if(sub<=0) continue; const f=sub/c.h, p=[pb[0],pb[1]+sub*.5,pb[2]], vp=B.vel(p); wet+=f;
       if(c.z<-2.5) stern=Math.max(stern,Math.min(1,depth/.2)); if(c.z>1.5&&vp[1]<-1.5) slam+=(-vp[1]-1.5)*f;
       const dmp=-B.cdamp*c.A*f; add([vp[0]*dmp*.1,SEAB_RHO*SEAB_G*c.A*sub+vp[1]*dmp,vp[2]*dmp*.1],p); }
@@ -35419,26 +36405,26 @@ class SeaBoat extends PESystem { static key='boat'; static needs=['assets','mode
     B.w=seabQrot(B.q,wb); const dq=seabQmul([B.w[0],B.w[1],B.w[2],0],B.q); B.q=seabQnorm([B.q[0]+.5*dq[0]*h,B.q[1]+.5*dq[1]*h,B.q[2]+.5*dq[2]*h,B.q[3]+.5*dq[3]*h]);
     B.wet=wet; B.sternWet=stern; B.slam=Math.max(B.slam,slam); B.draft=clamp(keel,0,.7); B.aground=ground; B.pdraft+=(Math.min(B.draft,.42)-B.pdraft)*Math.min(1,h*3);   /* the draft the wake presses with: eased, so a slam does not punch a hole in the wake */ }
   /* it bounces off the sea stacks and the buoys (circles in plan, as the example has them) */
-  collide(host,P){ const B=this, S=host.props, obs=[]; if(S&&P.props!==false&&host.baseWater){ S.rocks.forEach((q,i)=>obs.push([q[0],q[1],GP_ROCKS[i][0]*1.05])); S.buoys.forEach(q=>obs.push([q[0],q[1],1])); } B.hit=0;
+  collide(host,P){ const B=this, S=this.R.props.stackProps, obs=[]; if(S&&P.props!==false&&this.R.water.seaBase){ S.rocks.forEach((q,i)=>obs.push([q[0],q[1],GP_ROCKS[i][0]*1.05])); S.buoys.forEach(q=>obs.push([q[0],q[1],1])); } B.hit=0;
     for(const lp of [[0,.5,4.35],[0,.5,-4.05],[1.05,.6,.2],[-1.05,.6,.2],[.8,.6,2.6],[-.8,.6,2.6],[.95,.6,-3.5],[-.95,.6,-3.5]]){ const p=B.point(lp);
       for(const [ox,oz,r] of obs){ const dx=p[0]-ox, dz=p[2]-oz, d=Math.hypot(dx,dz); if(d>=r||d<1e-4) continue; const nx=dx/d, nz=dz/d; B.pos[0]+=nx*(r-d); B.pos[2]+=nz*(r-d);
-        const vp=B.vel(p), vn=vp[0]*nx+vp[2]*nz; if(vn<0){ B.v[0]-=1.35*vn*nx; B.v[2]-=1.35*vn*nz; B.w=B.w.map(x=>x*.6); B.slam=Math.max(B.slam,-vn*1.5); if(vn<-1.2){ B.hit=-vn; host.events.emit('boat.hit',{at:p,speed:+(-vn).toFixed(1)}); } } } } }
+        const vp=B.vel(p), vn=vp[0]*nx+vp[2]*nz; if(vn<0){ B.v[0]-=1.35*vn*nx; B.v[2]-=1.35*vn*nz; B.w=B.w.map(x=>x*.6); B.slam=Math.max(B.slam,-vn*1.5); if(vn<-1.2){ B.hit=-vn; this.R.events.emit('boat.hit',{at:p,speed:+(-vn).toFixed(1)}); } } } } }
   matrices(){ const B=this, x=B.q[0], y=B.q[1], z=B.q[2], w=B.q[3], r00=1-2*(y*y+z*z), r01=2*(x*y-z*w), r02=2*(x*z+y*w), r10=2*(x*y+z*w), r11=1-2*(x*x+z*z), r12=2*(y*z-x*w), r20=2*(x*z-y*w), r21=2*(y*z+x*w), r22=1-2*(x*x+y*y), c=B.cg, p=B.pos;
     const tx=p[0]-(r00*c[0]+r01*c[1]+r02*c[2]), ty=p[1]-(r10*c[0]+r11*c[1]+r12*c[2]), tz=p[2]-(r20*c[0]+r21*c[1]+r22*c[2]); B.M.set([r00,r10,r20,0,r01,r11,r21,0,r02,r12,r22,0,tx,ty,tz,1]); B.rot.set([r00,r10,r20,r01,r11,r21,r02,r12,r22]);
     for(let j=0;j<4;j++) B.bones.set([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],j*16); const cb=Math.cos(B.nozzle), sb=Math.sin(B.nozzle);
     for(const jt of B.jets){ const px=jt.p[0], pz=jt.p[2]; B.bones.set([cb,0,-sb,0,0,1,0,0,sb,0,cb,0,px-(cb*px+sb*pz),0,pz-(-sb*px+cb*pz),1],jt.k*16); } }
   /* ---------- per frame: load, place, read the controls, float, hit things, right itself, follow with the camera ---------- */
-  update(host,dt,P){ const B=this, mode=P.camMode===GE_CAM[5], want=!!(P.boat||mode); B.on=false; if(mode&&!B.ui) host.playSync(P); if(!mode&&B.ui) B.overlay(host,false); if(!want) return;
-    if(!host.baseWater){ B.msg='The boat needs a sea (turn on "Base water")'; return; } B.load(host); if(!B.ready||!host.HW) return; if(B.msg&&!B.failed) B.msg=''; if(B.gen!==host.genN) B.spawn(host); B.on=true;
+  update(host,dt,P){ const B=this, mode=P.camMode===GE_CAM[5], want=!!(P.boat||mode); B.on=false; if(mode&&!B.ui) this.R.player.sync(P); if(!mode&&B.ui) B.overlay(host,false); if(!want) return;
+    if(!this.R.water.seaBase){ B.msg='The boat needs a sea (turn on "Base water")'; return; } B.load(host); if(!B.ready||!this.R.terrain.heights) return; if(B.msg&&!B.failed) B.msg=''; if(B.gen!==this.R.terrain.genN) B.spawn(host); B.on=true;
     let thr=0, st=0, boost=0, brake=0; const K=B.keys, D=B.drive, A=B.api;
     if(mode){ if(K.has('KeyW')||K.has('ArrowUp')) thr+=1; if(K.has('KeyS')||K.has('ArrowDown')) thr-=1; if(K.has('KeyD')||K.has('ArrowRight')) st+=1; if(K.has('KeyA')||K.has('ArrowLeft')) st-=1; thr+=D.y; st+=D.x; boost=(K.has('ShiftLeft')||K.has('ShiftRight')||D.boost)?1:0; brake=(K.has('Space')||D.brake)?1:0; }
     if(A){ thr+=A.throttle||0; st+=A.steer||0; boost=boost||A.boost?1:0; brake=brake||A.brake?1:0; }
     thr=clamp(thr,-1,1); st=clamp(st,-1,1); const vb=seabQrot(seabQconj(B.q),B.v); if(brake) thr=vb[2]>.6?-1:0;
     B.throttle+=(thr-B.throttle)*(1-Math.exp(-dt*2.6)); B.boost+=(boost-B.boost)*(1-Math.exp(-dt*3)); B.nozzle+=clamp(st*.5-B.nozzle,-2.4*dt,2.4*dt);   /* steering right aims the jets' push to port (the hull's +x): the stern goes left and the bow turns right */
-    for(let i=0;i<B.cells.length;i++){ const c=B.cells[i], p=B.point([c.x,c.yb,c.z]), h=host.waterAt(p[0],p[2]); B.wh[i]=h>-1e6?h:-1e6; }
+    for(let i=0;i<B.cells.length;i++){ const c=B.cells[i], p=B.point([c.x,c.yb,c.z]), h=this.R.water.waterAt(p[0],p[2]); B.wh[i]=h>-1e6?h:-1e6; }
     /* the sea's level and slope under the hull, for the wet band the shader draws */
-    { const p=B.pos, h0=host.waterAt(p[0],p[2]), hx=host.waterAt(p[0]+2,p[2]), hz=host.waterAt(p[0],p[2]+2); B.wl=[h0,(hx-h0)/2,(hz-h0)/2,0]; }
-    const e=4, land=Math.max(host.hAt(B.pos[0],B.pos[2]),host.hAt(B.pos[0]+e,B.pos[2]),host.hAt(B.pos[0]-e,B.pos[2]),host.hAt(B.pos[0],B.pos[2]+e),host.hAt(B.pos[0],B.pos[2]-e))>B.pos[1]-2.5;
+    { const p=B.pos, h0=this.R.water.waterAt(p[0],p[2]), hx=this.R.water.waterAt(p[0]+2,p[2]), hz=this.R.water.waterAt(p[0],p[2]+2); B.wl=[h0,(hx-h0)/2,(hz-h0)/2,0]; }
+    const e=4, land=Math.max(this.R.terrain.heightAt(B.pos[0],B.pos[2]),this.R.terrain.heightAt(B.pos[0]+e,B.pos[2]),this.R.terrain.heightAt(B.pos[0]-e,B.pos[2]),this.R.terrain.heightAt(B.pos[0],B.pos[2]+e),this.R.terrain.heightAt(B.pos[0],B.pos[2]-e))>B.pos[1]-2.5;
     B.slam*=Math.exp(-dt*6); const n=Math.max(1,Math.min(8,Math.ceil(dt*120))); for(let i=0;i<n;i++) B.substep(dt/n,host,land);
     B.collide(host,P);
     if(![...B.pos,...B.v,...B.w,...B.q].every(Number.isFinite)) B.spawn(host);
@@ -35451,12 +36437,12 @@ class SeaBoat extends PESystem { static key='boat'; static needs=['assets','mode
     const cy=B.chaseYaw+B.orbYaw, tg=[B.pos[0],B.pos[1]+1.25,B.pos[2]]; for(let k=0;k<3;k++) B.chaseT[k]+=(tg[k]-B.chaseT[k])*(1-Math.exp(-dt*9));
     const p=B.orbPitch, D=B.orbDist, c=Math.cos(p), cam=[B.chaseT[0]-Math.sin(cy)*c*D,B.chaseT[1]+Math.sin(p)*D,B.chaseT[2]-Math.cos(cy)*c*D];
     /* looking down at the boat the camera rides at least 1.1 m above the waves; dragging it low lets that floor go gradually, so it sinks through the surface instead of popping under */
-    const hc=host.waterAt(cam[0],cam[2]), t=clamp((.05-p)/.37,0,1), keep=1-t*t*(3-2*t); if(hc>-1e6) cam[1]+=keep*Math.max(hc+1.1-cam[1],0); cam[1]=Math.max(cam[1],host.hAt(cam[0],cam[2])+.8); B.camE=cam; }
+    const hc=this.R.water.waterAt(cam[0],cam[2]), t=clamp((.05-p)/.37,0,1), keep=1-t*t*(3-2*t); if(hc>-1e6) cam[1]+=keep*Math.max(hc+1.1-cam[1],0); cam[1]=Math.max(cam[1],this.R.terrain.heightAt(cam[0],cam[2])+.8); B.camE=cam; }
   /* ---------- drawing: the main pass (opaque parts, then the glass) and the two near shadow cascades ---------- */
   draw(host,P,U,depth,ci){ const B=this; if(!B.on||!B.ready||P.onBoat===false) return; if(depth&&ci>1) return;
     if(!depth){ const p=B.pos, r=6.5; if(!FXR.boxVisible(FXR.planes(U.uVP),[p[0]-r,p[1]-r,p[2]-r],[p[0]+r,p[1]+r,p[2]+r])){ B.vis=false; return; } B.vis=true; }
     const pr=depth?(B.pD||(B.pD=geProgram(GE_HEAD+`out vec4 o; void main(){ o=vec4(0.); }`,SEAB_VS))):(B.pM||(B.pM=geProgram(SEAB_FS(),SEAB_VS)));
-    geUse(pr,depth?{uVP:U.uVP,uBendR:0}:U); const L=pr.u; if(!depth){ FXR.refl.bindCube(pr,'uSkyCube',host.sky.tex,12); gl.uniformMatrix3fv(L.uRot,false,B.rot); gl.uniform1i(L.uBaseTex,13); gl.uniform1i(L.uNormTex,14); }
+    geUse(pr,depth?{uVP:U.uVP,uBendR:0}:U); const L=pr.u; if(!depth){ FXR.refl.bindCube(pr,'uSkyCube',this.R.core.skyState.tex,12); gl.uniformMatrix3fv(L.uRot,false,B.rot); gl.uniform1i(L.uBaseTex,13); gl.uniform1i(L.uNormTex,14); }
     gl.uniformMatrix4fv(L.uModel,false,B.M); gl.uniformMatrix4fv(L.uBones,false,B.bones); gl.uniform4fv(L.uWL,B.wl);
     gl.vertexAttrib4f(2,1,1,1,1); gl.vertexAttrib4f(3,1,0,0,0); gl.vertexAttrib4f(4,0,0,0,1); gl.vertexAttrib4f(5,0,0,0,0);   /* for the streams a part does not carry */
     const W=B.white||(B.white=(()=>{ const t=gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,t); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([255,255,255,255])); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR); return t; })());
@@ -35480,30 +36466,30 @@ class SeaBoat extends PESystem { static key='boat'; static needs=['assets','mode
     const info=document.createElement('div'); info.style.cssText='position:absolute;right:14px;top:58px;text-align:right;font:600 13px system-ui,sans-serif;text-shadow:0 1px 3px rgba(0,0,0,.7);font-variant-numeric:tabular-nums'; root.appendChild(info);
     const tip=document.createElement('div'); tip.style.cssText='position:absolute;left:50%;bottom:74px;transform:translateX(-50%);padding:5px 12px;border-radius:999px;background:rgba(18,20,26,.4);font:500 11.5px system-ui,sans-serif;white-space:nowrap;max-width:calc(100vw - 24px);overflow:hidden;text-overflow:ellipsis'; tip.textContent='Stick or W A S D to drive · drag to look round · drag up to go under'; root.appendChild(tip); setTimeout(()=>tip.remove(),7000);
     document.body.appendChild(root); this.ui={root,info,key:''};
-    if(!window.__geBoatKeys){ window.__geBoatKeys=1; const ok=e=>typeof cur!=='undefined'&&cur===GameEngine&&Boat.ui&&!/INPUT|SELECT|TEXTAREA/.test((e.target||{}).tagName||'');
-      window.addEventListener('keydown',e=>{ if(!ok(e)) return; Boat.keys.add(e.code); if(e.code==='Space'||e.code.startsWith('Arrow')) e.preventDefault(); }); window.addEventListener('keyup',e=>Boat.keys.delete(e.code)); window.addEventListener('blur',()=>Boat.keys.clear()); } }
+    if(!window.__geBoatKeys){ window.__geBoatKeys=1; const ok=e=>typeof cur!=='undefined'&&cur===GameEngine&&this.R.boat.ui&&!/INPUT|SELECT|TEXTAREA/.test((e.target||{}).tagName||'');
+      window.addEventListener('keydown',e=>{ if(!ok(e)) return; this.R.boat.keys.add(e.code); if(e.code==='Space'||e.code.startsWith('Arrow')) e.preventDefault(); }); window.addEventListener('keyup',e=>this.R.boat.keys.delete(e.code)); window.addEventListener('blur',()=>this.R.boat.keys.clear()); } }
   uiTick(){ const U=this.ui, k=Math.round(this.speed*1.944)+'|'+Math.round(this.throttle*100)+'|'+this.msg; if(k===U.key) return; U.key=k; U.info.textContent=this.msg||(Math.round(this.speed*1.944)+' kn · throttle '+Math.round(this.throttle*100)+'%'); }
   hud(){ return this.msg?this.msg:this.on?'boat: '+Math.round(this.speed*1.944)+' kn, throttle '+Math.round(this.throttle*100)+'%'+(this.aground?' (aground)':''):''; }
   /* wired by engine/main.js once every system has been made (R: the systems by key, R.core the scheduler, R.engine the old engine object): old names, steps, passes, script calls */
   init(R){ this.R=R;
     R.commands.on('boat.drive',(x=0,y=0,boost=0,brake=0)=>{ Object.assign(this.drive,{x:+x,y:+y,boost:+boost,brake:+brake}); return this.drive; },'boat.drive steer throttle [boost brake]: steer -1..1, throttle -1..1 (holds until changed)');
     R.commands.on('boat.take',()=>GE.set({camMode:GE_CAM[5]}),'the boat camera: drive the patrol boat');
-Predator.step('water.boat','float and drive the boat',function(dt,t,P){ Boat.update(this,dt,P); },96);
-Predator.busyIf('water.boat',function(P){ return Boat.loading?'loading the boat':''; });
-Predator.freshIf('water.boat',function(){ Boat.gen=-1; });   /* a repeatable shot starts the boat from its mooring */
-Object.assign(GameEngine,{ passBoat(X){ const {P,geoOn,fin,U,g}=X; if(!geoOn||!fin||!Boat.on) return; target(g); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); Boat.draw(this,P,U,false); this.pm('boat'); }, boatHud(){ return Boat.hud(); } });
+Predator.step('water.boat','float and drive the boat',function(dt,t,P){ R.boat.update(this,dt,P); },96);
+Predator.busyIf('water.boat',function(P){ return R.boat.loading?'loading the boat':''; });
+Predator.freshIf('water.boat',function(){ R.boat.gen=-1; });   /* a repeatable shot starts the boat from its mooring */
+Object.assign(GameEngine,{ passBoat(X){ const {P,geoOn,fin,U,g}=X; if(!geoOn||!fin||!R.boat.on) return; target(g); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); R.boat.draw(this,P,U,false); this.pm('boat'); }, boatHud(){ return R.boat.hud(); } });
 Predator.pass({fn:'passBoat',sys:'water.boat',label:'boat',reads:'P geoOn fin U g',makes:'',at:102});
 /* camera mode "Boat": the engine's camera follows the chase camera; dragging orbits it and a pinch or the wheel sets its distance */
-{ const G=GameEngine, pv=G.playView, pc=G.playCam, ps=G.playSync, zm=G.zoom, ptr=G.pointer, live=P=>P&&P.camMode===GE_CAM[5]&&Boat.on&&Boat.ready;
-  G.playView=function(P){ if(live(P)){ const Q=Object.create(P), e=Boat.camE, p=Boat.pos; Q.camDist=clamp(Math.hypot(e[0]-p[0],e[1]-p[1],e[2]-p[2]),3,4000); Q.tx=p[0]; Q.tz=p[2]; Q.pitch=clamp(Boat.orbPitch*57.3,4,80); this.zNear=.25; return Q; } return pv.call(this,P); };
-  G.playCam=function(P,eye,ta){ if(live(P)){ const e=Boat.camE, t=Boat.chaseT; eye[0]=e[0]; eye[1]=e[1]; eye[2]=e[2]; ta[0]=t[0]; ta[1]=t[1]; ta[2]=t[2]; this.camUp=[0,1,0]; this.rigFree=true; return; } return pc.call(this,P,eye,ta); };
-  G.playSync=function(P){ if(P.camMode===GE_CAM[5]){ const Y=this.playInit(); if(Y.on){ Y.on=false; } if(Y.fly){ Y.fly=false; this.camUp=null; } if(Y.ui){ Y.ui=''; this.playUI(''); } if(this.rigEl) this.rigOverlay(false); if(!Boat.ui) Boat.overlay(this,true); return; } if(Boat.ui) Boat.overlay(this,false); return ps.call(this,P); };
-  G.zoom=function(f,P){ if(P&&P.camMode===GE_CAM[5]){ Boat.orbDist=clamp(Boat.orbDist/f,4,40); return null; } return zm.call(this,f,P); };
-  G.pointer=function(e,P){ if(P&&P.camMode===GE_CAM[5]){ if(!e.first){ Boat.orbYaw-=e.dx*900*.006; Boat.orbPitch=clamp(Boat.orbPitch+e.dy*400*.004,-.5,1.25); Boat.orbIdle=0; } return; } return ptr.call(this,e,P); }; }
+{ const pv=this.R.core.hook('playView'), pc=this.R.core.hook('playCam'), ps=this.R.core.hook('playSync'), zm=this.R.core.hook('zoom'), ptr=this.R.core.hook('pointer'), live=P=>P&&P.camMode===GE_CAM[5]&&this.R.boat.on&&this.R.boat.ready;
+  this.R.core.hook('playView', function(P){ if(live(P)){ const Q=Object.create(P), e=R.boat.camE, p=R.boat.pos; Q.camDist=clamp(Math.hypot(e[0]-p[0],e[1]-p[1],e[2]-p[2]),3,4000); Q.tx=p[0]; Q.tz=p[2]; Q.pitch=clamp(R.boat.orbPitch*57.3,4,80); this.zNear=.25; return Q; } return pv.call(this,P); });
+  this.R.core.hook('playCam', function(P,eye,ta){ if(live(P)){ const e=R.boat.camE, t=R.boat.chaseT; eye[0]=e[0]; eye[1]=e[1]; eye[2]=e[2]; ta[0]=t[0]; ta[1]=t[1]; ta[2]=t[2]; this.camUp=[0,1,0]; this.rigFree=true; return; } return pc.call(this,P,eye,ta); });
+  this.R.core.hook('playSync', function(P){ if(P.camMode===GE_CAM[5]){ const Y=this.playInit(); if(Y.on){ Y.on=false; } if(Y.fly){ Y.fly=false; this.camUp=null; } if(Y.ui){ Y.ui=''; this.playUI(''); } if(this.rigEl) this.rigOverlay(false); if(!R.boat.ui) R.boat.overlay(this,true); return; } if(R.boat.ui) R.boat.overlay(this,false); return ps.call(this,P); });
+  this.R.core.hook('zoom', function(f,P){ if(P&&P.camMode===GE_CAM[5]){ R.boat.orbDist=clamp(R.boat.orbDist/f,4,40); return null; } return zm.call(this,f,P); });
+  this.R.core.hook('pointer', function(e,P){ if(P&&P.camMode===GE_CAM[5]){ if(!e.first){ R.boat.orbYaw-=e.dx*900*.006; R.boat.orbPitch=clamp(R.boat.orbPitch+e.dy*400*.004,-.5,1.25); R.boat.orbIdle=0; } return; } return ptr.call(this,e,P); }); }
 Object.assign(GE,{ /* GE.boat(): where the boat is and what it is doing · GE.boat({throttle,steer,boost,brake}) holds the controls from a script (null lets go) · GE.boat({reset:true}) back to its mooring */
-  boat(o){ if(o===null) Boat.api=null; else if(o){ if(o.reset) Boat.gen=-1; const {reset,...d}=o; if(Object.keys(d).length) Boat.api={...(Boat.api||{}),...d}; }
-    return {on:Boat.on,ready:Boat.ready,message:Boat.msg,pos:Boat.pos.map(v=>+v.toFixed(2)),speedKnots:+(Boat.speed*1.944).toFixed(1),throttle:+Boat.throttle.toFixed(2),nozzle:+Boat.nozzle.toFixed(2),draft:+Boat.draft.toFixed(2),wet:+Boat.wet.toFixed(2),aground:Boat.aground,
-      up:+seabQrot(Boat.q,[0,1,0])[1].toFixed(3),massKg:Math.round(Boat.mass),columns:Boat.cells.length,triangles:Boat.tris||0,camera:Boat.camE.map(v=>+v.toFixed(2))}; } });
+  boat(o){ if(o===null) R.boat.api=null; else if(o){ if(o.reset) R.boat.gen=-1; const {reset,...d}=o; if(Object.keys(d).length) R.boat.api={...(R.boat.api||{}),...d}; }
+    return {on:R.boat.on,ready:R.boat.ready,message:R.boat.msg,pos:R.boat.pos.map(v=>+v.toFixed(2)),speedKnots:+(R.boat.speed*1.944).toFixed(1),throttle:+R.boat.throttle.toFixed(2),nozzle:+R.boat.nozzle.toFixed(2),draft:+R.boat.draft.toFixed(2),wet:+R.boat.wet.toFixed(2),aground:R.boat.aground,
+      up:+seabQrot(R.boat.q,[0,1,0])[1].toFixed(3),massKg:Math.round(R.boat.mass),columns:R.boat.cells.length,triangles:R.boat.tris||0,camera:R.boat.camE.map(v=>+v.toFixed(2))}; } });
   }
 }
 
@@ -35525,8 +36511,9 @@ Object.assign(GameEngine.schema.Camera, {
   freeGlide: { v: .18, min: 0, max: 1, step: .02, label: 'Free fly: smoothness (s to start and stop)', when: P => P.camMode === GE_FREE }
 });
 class FreeFlySystem extends PESystem {
-  static key = 'camera.free';
-  static needs = [];
+  static key = 'freeFly';
+  static needs = ['frame', 'water', 'terrain', 'camera', 'player'];
+  static uses = ['holes', 'commands']; /* asked for when they are there */
   constructor() {
     super('camera.free', { label: 'Camera: free fly', file: 'camera/free_fly.js', groups: [] });
     this.pos = [0, 80, 0];
@@ -35606,7 +36593,7 @@ class FreeFlySystem extends PESystem {
   }
   /* the pose of the picture on screen (coming from another camera mode) */
   fromView() {
-    const e = this.G.eye, f = this.G.cam && this.G.cam.f;
+    const e = this.R.frame.eye, f = this.R.frame.cam && this.R.frame.cam.f;
     if (!e || !f)
       return;
     this.seat = false;
@@ -35624,8 +36611,8 @@ class FreeFlySystem extends PESystem {
   floor(x, y, z, P) {
     const T = this.R.terrain, h = T.heightAt(x, z);
     if (P.flyDive !== false)
-      return (typeof Holes !== 'undefined' ? Holes.ground(x, y, z, h) : h) + .8;
-    return Math.max(h, this.G.waterAt(x, z), this.R.water.seaBase ? 0 : -1e9) + 1;
+      return (this.R.holes ? this.R.holes.ground(x, y, z, h) : h) + .8;
+    return Math.max(h, this.R.water.waterAt(x, z), this.R.water.seaBase ? 0 : -1e9) + 1;
   }
   height() {
     const p = this.pos;
@@ -35649,7 +36636,7 @@ class FreeFlySystem extends PESystem {
         this.vel[i] = 0;
       p[i] += this.vel[i] * dt + look[i] * d;
     }
-    const lim = this.R.terrain.size * Math.max(12, this.G.streamLim || 0);
+    const lim = this.R.terrain.size * Math.max(12, this.R.terrain.streamLim || 0);
     p[0] = clamp(p[0], -lim, lim);
     p[2] = clamp(p[2], -lim, lim);
     const lo = this.floor(p[0], p[1], p[2], P);
@@ -35661,7 +36648,7 @@ class FreeFlySystem extends PESystem {
   }
   /* the rest of the engine sees the camera's height as the camera distance (detail levels, depth range), as in the other flying mode */
   view(P) {
-    this.G.zNear = null;
+    this.R.camera.zNear = null;
     if (this.seat)
       return P;
     const Q = Object.create(P);
@@ -35680,7 +36667,7 @@ class FreeFlySystem extends PESystem {
       this.vel = [0, 0, 0];
       this.dolly = 0;
     }
-    else if (!this.G.cap) {
+    else if (!this.R.core.capture) {
       const now = performance.now(), dt = this.last ? Math.min((now - this.last) / 1000, .1) : 0;
       this.last = now;
       if (dt > 0)
@@ -35691,8 +36678,8 @@ class FreeFlySystem extends PESystem {
       eye[i] = p[i];
       ta[i] = p[i] + f[i];
     }
-    this.G.camUp = null;
-    this.G.rigFree = true; /* the planet places this eye as given */
+    this.R.player.camUp = null;
+    this.R.camera.rigFree = true; /* the planet places this eye as given */
   }
   look(dx, dy, P) {
     const s = P.freeLook ?? 1;
@@ -35780,7 +36767,7 @@ class FreeFlySystem extends PESystem {
     });
     mk('left:50%;top:58px;transform:translateX(-50%);padding:7px 14px;white-space:nowrap;', 'Free fly \u00b7 next camera \u25b8').addEventListener('pointerdown', e => {
       e.preventDefault();
-      this.G.playCycle(state.game_engine.fx);
+      this.R.camera.playCycle(state.game_engine.fx);
     });
     const tip = mk('left:50%;bottom:74px;transform:translateX(-50%);padding:5px 12px;border:none;background:rgba(18,20,26,.35);font-weight:500;font-size:11.5px;white-space:nowrap;pointer-events:none;', 'Drag to look \u00b7 stick to move \u00b7 double-tap: next mode');
     setTimeout(() => tip.remove(), 6000);
@@ -35833,53 +36820,53 @@ class FreeFlySystem extends PESystem {
 Predator.auto(FreeFlySystem, 'FreeFly');
 /* the engine's camera calls, answered here while free fly is the mode (called from init: the boat puts its own on in its init, and these go over them) */
 function geFreeInstall(G) {
-  const ps = G.playSync, pv = G.playView, pc = G.playCam, zm = G.zoom, pt = G.pointer, bt = G.bmTake, ba = G.bmApply, fly = P => typeof FreeFly !== 'undefined' && FreeFly.G && FreeFly.live(P);
-  G.playSync = function (P) {
+  const ps = Predator.R.core.hook('playSync'), pv = Predator.R.core.hook('playView'), pc = Predator.R.core.hook('playCam'), zm = Predator.R.core.hook('zoom'), pt = Predator.R.core.hook('pointer'), bt = Predator.R.core.hook('bmTake'), ba = Predator.R.core.hook('bmApply'), fly = P => Predator.R.freeFly && Predator.R.freeFly.G && Predator.R.freeFly.live(P);
+  Predator.R.core.hook('playSync', function (P) {
     const r = ps.call(this, P);
-    if (typeof FreeFly !== 'undefined' && FreeFly.G)
-      FreeFly.sync(P);
+    if (Predator.R.freeFly && Predator.R.freeFly.G)
+      Predator.R.freeFly.sync(P);
     return r;
-  };
-  G.playView = function (P) {
+  });
+  Predator.R.core.hook('playView', function (P) {
     if (!fly(P))
       return pv.call(this, P);
-    return FreeFly.view(P);
-  };
-  G.playCam = function (P, eye, ta) {
+    return Predator.R.freeFly.view(P);
+  });
+  Predator.R.core.hook('playCam', function (P, eye, ta) {
     if (!fly(P))
       return pc.call(this, P, eye, ta);
-    FreeFly.place(P, eye, ta);
-  };
-  G.zoom = function (f, P) {
+    Predator.R.freeFly.place(P, eye, ta);
+  });
+  Predator.R.core.hook('zoom', function (f, P) {
     if (!fly(P))
       return zm.call(this, f, P);
-    FreeFly.zoom(f);
+    Predator.R.freeFly.zoom(f);
     return null;
-  };
-  G.pointer = function (e, P) {
+  });
+  Predator.R.core.hook('pointer', function (e, P) {
     if (!fly(P) || GE_TOOLS.indexOf(P.tool) > 1)
       return pt.call(this, e, P);
     if (!e.first)
-      FreeFly.look(e.dx, e.dy, P);
-  };
+      Predator.R.freeFly.look(e.dx, e.dy, P);
+  });
   /* bookmarks keep the pose */
-  G.bmTake = function (name) {
-    const b = bt.call(this, name), s = FreeFly.report();
+  Predator.R.core.hook('bmTake', function (name) {
+    const b = bt.call(this, name), s = Predator.R.freeFly.report();
     if (b.mode === GE_FREE)
       b.free = { pos: s.pos, yaw: s.yaw, pitch: s.pitch };
     return b;
-  };
-  G.bmApply = function (b, o) {
+  });
+  Predator.R.core.hook('bmApply', function (b, o) {
     const r = ba.call(this, b, o);
-    if (b && FreeFly.live(state.game_engine.fx)) {
-      FreeFly.sig = FreeFly.sigOf(state.game_engine.fx);
+    if (b && Predator.R.freeFly.live(state.game_engine.fx)) {
+      Predator.R.freeFly.sig = Predator.R.freeFly.sigOf(state.game_engine.fx);
       if (b.free)
-        FreeFly.api(b.free);
+        Predator.R.freeFly.api(b.free);
       else
-        FreeFly.seat = true;
+        Predator.R.freeFly.seat = true;
     }
     return r;
-  };
+  });
 }
 
 /* Predator Engine · camera · the double tap that steps to the next camera (camera/pe_taps.js). v191.  @after engine/camera/free_fly.js
@@ -35888,7 +36875,7 @@ function geFreeInstall(G) {
    leave taps to the tool, so editing is never interrupted. The time is the touch's own (when the finger landed), not when the page got round to it: with long
    frames the two are far apart, and quick taps used to be missed. */
 class TapsSystem extends PESystem {
-  static key = 'camera.taps';
+  static key = 'taps';
   static needs = [];
   constructor() {
     super('camera.taps', { label: 'Camera: double tap to the next mode', file: 'camera/pe_taps.js', groups: [] });
@@ -35907,8 +36894,8 @@ function geTapsInstall(G, S) {
     const e = globalThis.event;
     return e && e.timeStamp > 0 ? e.timeStamp : performance.now();
   };
-  const down = G.pointer, up = G.pointerUp, T = { t: 0, x: 0, y: 0, far: 0, on: false, last: -1e9, lx: 0, ly: 0 };
-  G.pointer = function (e, P) {
+  const down = Predator.R.core.hook('pointer'), up = Predator.R.core.hook('pointerUp'), T = { t: 0, x: 0, y: 0, far: 0, on: false, last: -1e9, lx: 0, ly: 0 };
+  Predator.R.core.hook('pointer', function (e, P) {
     if (e.first)
       Object.assign(T, { t: when(), x: e.x, y: e.y, far: 0, on: true });
     else
@@ -35916,8 +36903,8 @@ function geTapsInstall(G, S) {
     this.ptrDown = true;
     this.ptrT = this.time;
     return down.call(this, e, P);
-  };
-  G.pointerUp = function (e, P) {
+  });
+  Predator.R.core.hook('pointerUp', function (e, P) {
     this.ptrDown = false;
     P = P || state.game_engine.fx;
     const now = when(), tap = T.on && T.far < .035 && now - T.t < 350;
@@ -35935,8 +36922,8 @@ function geTapsInstall(G, S) {
       T.ly = T.y;
     }
     return up.call(this, e, P);
-  };
-  G.tapSwitches = P => !(P.camMode === GE_CAM[0] || P.camMode === GE_CAM[6]) || GE_TOOLS.indexOf(P.tool) <= 1;
+  });
+  Predator.R.core.hook('tapSwitches', P => !(P.camMode === GE_CAM[0] || P.camMode === GE_CAM[6]) || GE_TOOLS.indexOf(P.tool) <= 1);
 }
 
 /* =====================================================================
@@ -36051,12 +37038,12 @@ class SeaWake extends PESystem {
     this.R = R;
     Predator.uniforms(this.name, 3, () => this.shared());
     Predator.step('water.wake', 'the wake behind the boat', function (dt, t, P) {
-      BoatWake.step(dt, P);
+      R.wake.step(dt, P);
     }, 97);
     Predator.freshIf('water.wake', () => {
-      BoatWake.clear();
+      this.R.wake.clear();
     }); /* a repeatable shot starts from flat water */
-    GE.wake = () => BoatWake.report();
+    GE.wake = () => this.R.wake.report();
   }
   /* Lattice kernel for G(k) = k^2/sqrt(k^2 + k0^2) * exp(-s k^2): deep-water dispersion (omega^2 = g|k|) for the short and middle wavelengths, rolling over to a finite
      speed for the longest ones so the kernel decays fast enough to truncate. The truncated remainder goes back in as a small blur, which keeps G(0) = 0 and G(k) >= 0. */
@@ -36745,7 +37732,8 @@ const OCEAN_LEVELS = 12, OCEAN_R0 = 16, OCEAN_LEAF = 4, OCEAN_MAXI = 8192;
 const OCEAN_QUAL = { 'Extra Low': { M: 16, ssr: [8, 5, 300, 0] }, 'Low': { M: 16, ssr: [8, 5, 300, 0] }, 'Medium': { M: 16, ssr: [10, 5, 500, 0] }, 'High': { M: 24, ssr: [18, 5, 800, 1] }, 'Extra High': { M: 32, ssr: [26, 5, 1200, 1] }, 'Super': { M: 32, ssr: [26, 5, 1200, 1] } };
 class OceanSurface extends PESystem {
   static key = 'ocean';
-  static needs = ['sea', 'boat', 'wake', 'tiers'];
+  static needs = ['sea', 'boat', 'wake', 'tiers', 'vegetation', 'frame'];
+  static uses = ['log', 'commands']; /* asked for when they are there */
   constructor() {
     super('water.ocean', { label: 'Water: ocean surface', file: 'ocean_surface.js', groups: ['Ocean'], isOn: P => P.seaModel === GE_SEAS[1] });
     Object.assign(this, { prog: null, failed: '', vao: null, gridVbo: null, gridIbo: null, instVbo: null, gridM: 0, gridCount: 0, count: 0, frame: 0, drawn: false,
@@ -36759,15 +37747,15 @@ class OceanSurface extends PESystem {
   init(R) {
     this.R = R;
     Predator.freshIf('water.ocean', () => {
-      OcSurf.frame = 0;
-      OcSurf.animeK = R.engine.curP && R.engine.curP.anime ? 1 : 0;
+      this.R.ocean.frame = 0;
+      this.R.ocean.animeK = this.R.vegetation.curP && this.R.vegetation.curP.anime ? 1 : 0;
     });
     Predator.step('water.ocean', 'the anime look fades over in 0.4 s', function (dt, t, P) {
-      OcSurf.animeK = clamp(OcSurf.animeK + (P.anime && P.seaModel === GE_SEAS[1] ? dt : -dt) * 2.5, 0, 1);
+      R.ocean.animeK = clamp(R.ocean.animeK + (P.anime && P.seaModel === GE_SEAS[1] ? dt : -dt) * 2.5, 0, 1);
     }, 99);
     R.commands.on('ocean.anime', on => GE.set({ anime: on !== false && on !== 'off' && on !== 0 }), 'ocean.anime on|off: the sea demo\'s anime look');
     R.commands.on('ocean', () => this.report(), 'the ocean surface\'s numbers');
-    GE.ocean = () => OcSurf.report();
+    GE.ocean = () => this.R.ocean.report();
   }
   /* the range the mesh covers: past it the planet pass paints the sea */
   get reach() {
@@ -36948,8 +37936,8 @@ class OceanSurface extends PESystem {
       }
       catch (e) {
         this.failed = String(e && e.message || e).slice(0, 600);
-        if (typeof PELog !== 'undefined')
-          PELog.add('ocean surface shader', this.failed);
+        if (this.R.log)
+          this.R.log.add('ocean surface shader', this.failed);
       }
     }
     if (!this.prog)
@@ -36991,7 +37979,7 @@ class OceanSurface extends PESystem {
       I[15] = 1;
     }
     const wk = this.R.wake.uniforms();
-    target(host.fin);
+    target(this.R.frame.fin);
     gl.enable(gl.DEPTH_TEST);
     gl.depthMask(true);
     gl.depthFunc(gl.LESS);
@@ -37022,8 +38010,8 @@ class OceanSurface extends PESystem {
       }
       catch (e) {
         this.bedFailed = String(e && e.message || e).slice(0, 600);
-        if (typeof PELog !== 'undefined')
-          PELog.add('sea bed shader', this.bedFailed);
+        if (this.R.log)
+          this.R.log.add('sea bed shader', this.bedFailed);
       }
     }
     if (!this.bedP)
@@ -37072,7 +38060,7 @@ const OCEAN_BED_FS = () => GE_HEAD + `in vec2 vUv; layout(location=0) out vec4 o
     o0=vec4(geFog(col*uExp,rd,t),min(t,4.9e4)); }`;
 /* the sky cube map goes on a high texture unit, clear of the units geUse hands out */
 function RF_bindOceanSky(host, X, prog) {
-  X.RF.bindCube(prog, 'uSkyCube', host.sky.tex, 12);
+  X.RF.bindCube(prog, 'uSkyCube', Predator.R.core.skyState.tex, 12);
 }
 
 /* =====================================================================
@@ -37594,7 +38582,8 @@ void main(){
 const SEAS_W = { 'Extra Low': 96, 'Low': 96, 'Medium': 128, 'High': 192, 'Extra High': 256, 'Super': 256 };
 class SeaSpray extends PESystem {
   static key = 'spray';
-  static needs = ['sea', 'boat', 'wake', 'ocean', 'tiers', 'water'];
+  static needs = ['sea', 'boat', 'wake', 'ocean', 'tiers', 'water', 'frame', 'vegetation', 'props', 'lighting'];
+  static uses = ['log']; /* asked for when they are there */
   constructor() {
     super('water.spray', { label: 'Water: spray and under-water particles', file: 'sea_spray.js', groups: ['Ocean'], isOn: P => P.spray !== false });
     Object.assign(this, { S: null, p: null, failed: '', live: -1e9, time: 0, frame: 0, bursts: [], rockCdf: new Float32Array(28), rockR: new Float32Array(112).fill(.95), burstA: new Float32Array(16), burstB: new Float32Array(16),
@@ -37603,16 +38592,16 @@ class SeaSpray extends PESystem {
   init(R) {
     this.R = R;
     Predator.step('water.spray', 'spray, splashes and their particles', function (dt, t, P) {
-      SeaSprayFx.step(dt, P);
+      R.spray.step(dt, P);
     }, 98);
-    Object.assign(GameEngine, { passSpray(X) {
-        SeaSprayFx.draw(this, X);
+    Predator.define({ passSpray(X) {
+        R.spray.draw(this, X);
       } });
     Predator.pass({ fn: 'passSpray', sys: 'water.spray', label: 'spray, under-water particles', reads: 'P fin geoOn', makes: '', at: 112 });
     Predator.freshIf('water.spray', () => {
-      SeaSprayFx.clear();
+      this.R.spray.clear();
     }); /* a repeatable shot starts with no particles in the air */
-    GE.spray = () => SeaSprayFx.report();
+    GE.spray = () => this.R.spray.report();
   }
   dummy() {
     if (!this.zero) {
@@ -37633,8 +38622,8 @@ class SeaSpray extends PESystem {
       }
       catch (e) {
         this.failed = String(e && e.message || e).slice(0, 600);
-        if (typeof PELog !== 'undefined')
-          PELog.add('spray shaders', this.failed);
+        if (this.R.log)
+          this.R.log.add('spray shaders', this.failed);
         return;
       }
     }
@@ -37713,7 +38702,7 @@ class SeaSpray extends PESystem {
   /* Fills the splash uniforms for this frame and returns how many spawn attempts a second they ask for: attempts along each stack's waterline in proportion to its
      girth, none when the sea is too slight to hit hard, few for stacks out of view, none past 380 m. The seventh slot is the nearest buoy. */
   splashFrame(dt, G, SP) {
-    const pr = G.props, rocks = pr && G.baseWater && G.curP && G.curP.props !== false ? pr.rocks : [], buoys = pr && G.baseWater && G.curP && G.curP.props !== false ? pr.buoys : [], eye = G.eye || [0, 0, 0], pl = this.R.ocean.pl || [];
+    const pr = this.R.props.stackProps, rocks = pr && this.R.water.seaBase && this.R.vegetation.curP && this.R.vegetation.curP.props !== false ? pr.rocks : [], buoys = pr && this.R.water.seaBase && this.R.vegetation.curP && this.R.vegetation.curP.props !== false ? pr.buoys : [], eye = this.R.frame.eye || [0, 0, 0], pl = this.R.ocean.pl || [];
     const dens = 90 * clamp((SP.Hs - .7) / .5, 0, 1), list = [];
     rocks.slice(0, 6).forEach((q, i) => list.push([q[0], q[1], GP_ROCKS[i][0], q[2] || null]));
     let nb = null, nd = 1e9;
@@ -37809,10 +38798,10 @@ class SeaSpray extends PESystem {
     if (!this.S)
       return;
     /* bubbles when the camera goes under */
-    const uw = G.uw, under = !!(uw && uw.under), c = G.cam;
+    const uw = this.R.water.uw, under = !!(uw && uw.under), c = this.R.frame.cam;
     if (under && !this.wasUnder) {
       this.diveT = this.time;
-      this.divePos = (G.eye || [0, 0, 0]).slice();
+      this.divePos = (this.R.frame.eye || [0, 0, 0]).slice();
       if (c) {
         const hl = Math.hypot(c.f[0], c.f[2]) || 1;
         this.diveFwd = [c.f[0] / hl, 0, c.f[2] / hl];
@@ -37839,7 +38828,7 @@ class SeaSpray extends PESystem {
     gl.viewport(0, 0, S.W, S.W);
     gl.bindVertexArray(quadVAO);
     geUse(pu, { uPos: { tex: S.pos[S.cur] }, uVel: { tex: S.vel[S.cur] }, uDisp: { tex: O.disp[O.cur], arr: 1 }, uDispPrev: { tex: O.disp[1 - O.cur], arr: 1 }, uDeriv: { tex: O.deriv, arr: 1 }, uWakeTex: { tex: wk ? wk.tex : this.dummy() }, uWakeRect: wk ? wk.rect : [0, 0, 1, 0], uL: [...GO_LC, O.N],
-      uCam: G.eye || [0, 0, 0], uFwdH: c ? [c.f[0] / hl, c.f[2] / hl] : [0, 1], uSeed: (this.frame % 4096) + .37, uDt: dt, uRate: rate, uRadius: 70, uJT: SP.foamC[0][0], uJT1: SP.foamC[1][0], uStrength: .6 + .08 * SP.B, uWindDir: [Math.cos(wa), Math.sin(wa)], uU: SP.U,
+      uCam: this.R.frame.eye || [0, 0, 0], uFwdH: c ? [c.f[0] / hl, c.f[2] / hl] : [0, 1], uSeed: (this.frame % 4096) + .37, uDt: dt, uRate: rate, uRadius: 70, uJT: SP.foamC[0][0], uJT1: SP.foamC[1][0], uStrength: .6 + .08 * SP.B, uWindDir: [Math.cos(wa), Math.sin(wa)], uU: SP.U,
       uBoatRate: bs / (S.W * S.W * .9), uBoatO: on ? [B.M[12], B.M[13], B.M[14]] : [0, -1e4, 0], uBoatF: bf, uBoatL: bl, uBoatV: on ? B.v : [0, 0, 0], uBoatSpeed: on ? B.speed : 0, uBoatStern: bs > 0 ? bStern / bs : 0, uBoatThr: on ? Math.abs(B.throttle) : 0,
       uSplash: this.splashU, uRock: { v4: this.rockCdf }, uBurstA: { v4: this.burstA }, uBurstB: { v4: this.burstB } });
     gl.uniform1fv(pu.u.uRockR, this.rockR);
@@ -37851,17 +38840,17 @@ class SeaSpray extends PESystem {
   draw(host, X) {
     const S = this.S, P = X.P;
     this.drawn = 0;
-    if (!S || !this.p || !host.fin || !X.geoOn || P.spray === false)
+    if (!S || !this.p || !this.R.frame.fin || !X.geoOn || P.spray === false)
       return;
     const O = this.O;
     if (!O || !O.SP)
       return;
-    const uw = host.uw, under = !!(uw && uw.mode), sprayOn = this.time - this.live < 3.5, age = this.time - this.diveT;
+    const uw = this.R.water.uw, under = !!(uw && uw.mode), sprayOn = this.time - this.live < 3.5, age = this.time - this.diveT;
     if (!sprayOn && !under)
       return;
     const { h, VP, eye, zoom, aspect, cam } = X, L = this.R.ocean.light(X.L, X.sunC, X.ambS);
     const base = { uVP: VP, uCam: eye, uRight: cam.r, uUp: cam.u, uFwd: cam.f, uSunDir: X.L, uSunColor: L.sun, uAmb: X.ambS, uTan: [aspect / zoom, 1 / zoom], uBendR: X.Rp || 0, uExpo: P.exposure, uAnime: this.R.ocean.animeK, uRadius: 70 };
-    target(host.fin);
+    target(this.R.frame.fin);
     gl.enable(gl.DEPTH_TEST);
     gl.depthMask(false);
     gl.enable(gl.BLEND);
@@ -37889,8 +38878,8 @@ class SeaSpray extends PESystem {
     gl.blendFunc(gl.ONE, gl.ZERO);
     gl.depthMask(true);
     gl.bindVertexArray(quadVAO);
-    if (host.pm)
-      host.pm('spray');
+    if (this.R.lighting.pm)
+      this.R.lighting.pm('spray');
   }
   report() {
     const S = this.S;
@@ -37930,7 +38919,8 @@ const GE_ASSET_GET = { QK_DATA: () => typeof QK_DATA !== 'undefined' ? QK_DATA :
 const GE_ASSET_BUNDLES = { quarks: ['QK_DATA', 'QK_EDITOR', 'QK_TEX', 'QK_LEAF'], 'three-particles': ['TP_EX', 'TP_TEX'], effekseer: ['EFK_PACK', 'EFK_TEX'], sprites: ['SPRITE_TEX', 'KENNEY_NAMES', 'SUZANNE'], wind: ['WIND_DATA'] };
 class AssetSystem extends PESystem {
   static key = 'assets';
-  static needs = [];
+  static needs = ['events', 'texcomp'];
+  static uses = ['textures', 'models', 'commands']; /* asked for when they are there */
   constructor() {
     super('assets', { label: 'Asset manager: one loader, one cache, reference counts, progress', file: 'assets/pe_assets.js', groups: ['Resources'] });
     this.cache = new Map();
@@ -37969,11 +38959,11 @@ class AssetSystem extends PESystem {
   }
   /* the ground's texture layers (materials/render.js texStep, one layer a frame): one texture pack here, with its progress and size; its two arrays named in the texture manager */
   groundPack(G) {
-    if (!G || typeof G.texStep !== 'function')
+    if (!G || typeof this.R.texcomp.texStep !== 'function')
       return;
-    const ts = G.texStep, S = this, gp = { done: 0, total: 0 };
+    const ts = this.R.core.hook('texStep'), S = this, gp = { done: 0, total: 0 };
     let pk = null;
-    G.texStep = function (P) {
+    this.R.core.hook('texStep', function (P) {
       const r = ts.call(this, P), X = this.tx;
       if (X && X.queue && X.res) {
         const q = X.queue.length;
@@ -37987,19 +38977,19 @@ class AssetSystem extends PESystem {
         }
         else if (!q)
           gp.done = gp.total;
-        if (typeof TexMgr !== 'undefined') {
+        if (S.R.textures) {
           if (this.matT)
-            TexMgr.tag(this.matT, 'ground layers (albedo, height)');
+            S.R.textures.tag(this.matT, 'ground layers (albedo, height)');
           if (this.matT2)
-            TexMgr.tag(this.matT2, 'ground layers (normal, roughness, occlusion)');
+            S.R.textures.tag(this.matT2, 'ground layers (normal, roughness, occlusion)');
         }
         (pk || (pk = S.pack('ground layers', { kind: 'texture pack', total: GE_NL }))).set(gp.done, gp.total, Math.round(X.res * X.res * 4 * GE_NL * 2 * 4 / 3));
       }
       return r;
-    };
+    });
   }
   say(name, d) {
-    const E = this.R && this.R.engine.events;
+    const E = this.R && this.R.events;
     if (E)
       E.emit(name, d);
   }
@@ -38060,7 +39050,7 @@ class AssetSystem extends PESystem {
     }
     if (kind === 'model') {
       const buf = /\.glb(\?|$)/i.test(src) ? await this.load('buffer', src) : await this.load('packed', src);
-      const M = (typeof Models !== 'undefined' ? Models : this.R.models).glb(buf);
+      const M = (this.R.models ? this.R.models : this.R.models).glb(buf);
       M.src = src;
       I.bytes = buf.byteLength;
       I.clips = (M.clips || []).length;
@@ -38421,6 +39411,7 @@ const GE_TXM = (() => {
 class TextureManager extends PESystem {
   static key = 'textures';
   static needs = [];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('assets.textures', { label: 'Texture manager: every texture and render buffer on the GPU, counted', file: 'assets/pe_textures.js', groups: ['Resources'] });
     this.on = true;
@@ -38733,6 +39724,14 @@ class TextureManager extends PESystem {
 GameEngine.schema.Resources = Object.assign(GameEngine.schema.Resources || {}, { texTrack: { v: true, label: 'Texture tracking: count every texture and render buffer on the GPU (Report line "textures")' } });
 
 /* =====================================================================
+   Predator Engine · assets · constants, shader text and helpers of pe_targets.js that other systems use (assets/pe_targets_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before pe_targets.js.
+   ===================================================================== */
+function geRT(w, h, o) {
+  return Predator.R.targets && Predator.R.targets.pool ? Predator.R.targets.get(w, h, o) : fbo(w, h, o);
+}
+
+/* =====================================================================
    Predator Engine · render-target manager (assets/pe_targets.js): class RenderTargetManager (RTMgr). Off-screen pictures (framebuffer + texture), pooled.
    Tracking: every render target the page makes with fbo() (or dfbo(), which makes two) is counted from the moment this file loads: how many are alive and
    their memory, and each one's texture is labelled "render targets" in the texture manager. dispose() takes it off the books.
@@ -38745,12 +39744,10 @@ GameEngine.schema.Resources = Object.assign(GameEngine.schema.Resources || {}, {
    RTMgr.get(w,h,opts) / release(t)   take and give back      RTMgr.stats() / line()   alive, MB, pooled, reused; GE.targets()
    Settings Resources: render-target pool (on; off = every get makes a new one and dispose deletes it, as before), idle seconds, pool cap (MB).
    ===================================================================== */
-function geRT(w, h, o) {
-  return typeof RTMgr !== 'undefined' && RTMgr.pool ? RTMgr.get(w, h, o) : fbo(w, h, o);
-}
 class RenderTargetManager extends PESystem {
   static key = 'targets';
   static needs = [];
+  static uses = ['textures', 'commands']; /* asked for when they are there */
   constructor() {
     super('assets.targets', { label: 'Render-target manager: every fbo counted, a pool reused across passes by size and format', file: 'assets/pe_targets.js', groups: ['Resources'] });
     this.pool = true;
@@ -38795,7 +39792,7 @@ class RenderTargetManager extends PESystem {
   }
   sizeOf(w, h, o) {
     const { f } = this.fmtOf(o);
-    return w * h * (typeof TexMgr !== 'undefined' ? TexMgr.bytesOf(f.internal, f.type, gl.RGBA) : 8);
+    return w * h * (this.R.textures ? this.R.textures.bytesOf(f.internal, f.type, gl.RGBA) : 8);
   }
   hook() {
     if (typeof fbo !== 'function' || fbo.__geRT)
@@ -38820,8 +39817,8 @@ class RenderTargetManager extends PESystem {
     this.bytes += r.b;
     if (this.reg)
       this.reg.register(t, r, r);
-    if (typeof TexMgr !== 'undefined')
-      TexMgr.tag(t.tex, 'render targets');
+    if (this.R.textures)
+      this.R.textures.tag(t.tex, 'render targets');
     const d = t.dispose, S = this;
     t.dispose = function () {
       if (!r.gone) {
@@ -38946,6 +39943,7 @@ GameEngine.schema.Resources = Object.assign(GameEngine.schema.Resources || {}, {
 class TexCapSystem extends PESystem {
   static key = 'texcap';
   static needs = [];
+  static uses = ['commands', 'tiers']; /* asked for when they are there */
   constructor() {
     super('renderer.texcap', { label: 'Texture size cap: targets over the device\'s (or the tier\'s) largest texture are clamped', file: 'renderer/pe_texcap.js', groups: ['Resources'] });
     this.sel = null;
@@ -39013,6 +40011,7 @@ class TexCapSystem extends PESystem {
 class ShaderManager extends PESystem {
   static key = 'shaders';
   static needs = [];
+  static uses = ['prewarm', 'commands']; /* asked for when they are there */
   constructor() {
     super('assets.shaders', { label: 'Shader manager: programs, feature copies and compile time', file: 'assets/pe_shader_mgr.js', groups: ['Resources'] });
     this.progs = [];
@@ -39099,7 +40098,7 @@ class ShaderManager extends PESystem {
       if (P._fl && P._fl.size)
         flagged++;
     }
-    const W = typeof Prewarm !== 'undefined' ? Prewarm : null;
+    const W = this.R.prewarm ? this.R.prewarm : null;
     return { programs: this.progs.length, copies, withFlags: flagged, named: this.named.size, compiles: this.compiles, compileMs: +this.compMs.toFixed(1), baseMs: +this.baseMs.toFixed(1), slowest: { ms: +this.slow.ms.toFixed(1), what: this.slow.what }, failed: this.failed, prewarmed: W ? W.done : 0, prewarmQueued: W ? W.q.length : 0, flags: typeof GE_VF !== 'undefined' ? GE_VF : '' };
   }
   line() {
@@ -39124,7 +40123,8 @@ class ShaderManager extends PESystem {
    ===================================================================== */
 class MaterialManager extends PESystem {
   static key = 'matMgr';
-  static needs = [];
+  static needs = ['player'];
+  static uses = ['rocks', 'emissiveMat', 'commands']; /* asked for when they are there */
   constructor() {
     super('assets.materials', { label: 'Material manager: named materials (colour, surface, textures, emissive)', file: 'assets/pe_material_mgr.js', groups: ['Resources'] });
     this.mats = new Map();
@@ -39174,11 +40174,11 @@ class MaterialManager extends PESystem {
     return this.get(name);
   }
   touch(name) {
-    if (name.startsWith('rock.') && typeof Rocks !== 'undefined') {
-      Rocks.sig = '';
+    if (name.startsWith('rock.') && this.R.rocks) {
+      this.R.rocks.sig = '';
     }
     if (typeof GameEngine !== 'undefined')
-      GameEngine.obSig = null;
+      this.R.player.obSig = null;
   }
   get(name) {
     const o = this.mats.get(name);
@@ -39204,7 +40204,7 @@ class MaterialManager extends PESystem {
   }
   emissive(name) {
     const o = this.mats.get(name);
-    return o && o.emissive && typeof EmMat !== 'undefined' ? EmMat.spec(o.emissive) : null;
+    return o && o.emissive && this.R.emissiveMat ? this.R.emissiveMat.spec(o.emissive) : null;
   }
   uniforms(name) {
     const o = this.mats.get(name) || { color: [.5, .5, .5], rough: .6, metal: 0, mirror: 0 };
@@ -39325,7 +40325,8 @@ function geM4Mul(a, A, b, B, o, O) {
 }
 class AnimSystem extends PESystem {
   static key = 'anim';
-  static needs = ['models'];
+  static needs = ['models', 'events'];
+  static uses = ['sceneGraph', 'textures', 'log', 'matMgr', 'commands']; /* asked for when they are there */
   constructor() {
     super('models.anim', { label: 'Model animation: glTF clips, mixer, skinning', file: 'models/pe_anim.js', groups: ['Resources'] });
     this.rigs = 0;
@@ -39537,8 +40538,8 @@ class AnimSystem extends PESystem {
             a.loop = opt.loop;
         }
         this.last = c.name;
-        if (S.R && S.R.engine.events)
-          S.R.engine.events.emit('state.change', { machine: 'anim:' + this.name, from: this.prev || null, to: c.name });
+        if (S.R && S.R.events)
+          S.R.events.emit('state.change', { machine: 'anim:' + this.name, from: this.prev || null, to: c.name });
         this.prev = c.name;
         return this.state();
       },
@@ -39580,8 +40581,8 @@ class AnimSystem extends PESystem {
                   f(a.clip.name, this);
                 }
                 catch (e) { }
-              if (S.R && S.R.engine.events)
-                S.R.engine.events.emit('anim.end', { mixer: this.name, clip: a.clip.name });
+              if (S.R && S.R.events)
+                S.R.events.emit('anim.end', { mixer: this.name, clip: a.clip.name });
             }
           }
           const s = a.rateW * Math.abs(dt);
@@ -39592,7 +40593,7 @@ class AnimSystem extends PESystem {
       },
       /* the mixed pose: every playing action's channels by weight, the rest pose for what is left */
       pose() {
-        if (typeof SceneGraph !== 'undefined' && SceneGraph.rig(this))
+        if (S.R.sceneGraph && S.R.sceneGraph.rig(this))
           return; /* v185: nothing plays, the pose is the one already worked out (core/pe_scene_graph.js) */
         const nd = rig.nodes, T = this.T, Rq = this.Rq, Sc = this.Sc, W = this.W, o = this.tmp;
         T.fill(0);
@@ -39709,8 +40710,8 @@ class AnimSystem extends PESystem {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, n * 4, 1, 0, gl.RGBA, gl.FLOAT, J);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-      if (typeof TexMgr !== 'undefined')
-        TexMgr.tag(t, 'animation bones');
+      if (this.R.textures)
+        this.R.textures.tag(t, 'animation bones');
       m.upF = -1;
     }
     const f = this.R.core.frameN;
@@ -39727,7 +40728,7 @@ class AnimSystem extends PESystem {
   drawable(M) {
     const J = M.json, items = [];
     let tris = 0;
-    const GLT = Models.GL;
+    const GLT = this.R.models.GL;
     (J.nodes || []).forEach((n, ni) => {
       if (n.mesh === undefined)
         return;
@@ -39786,8 +40787,8 @@ class AnimSystem extends PESystem {
       }
       catch (e) {
         this.failed = String(e && e.message || e).slice(0, 500);
-        if (typeof PELog !== 'undefined')
-          PELog.add('animation shader', this.failed);
+        if (this.R.log)
+          this.R.log.add('animation shader', this.failed);
       }
     }
     return this.prog[k];
@@ -39797,7 +40798,7 @@ class AnimSystem extends PESystem {
     const pp = this.progs();
     if (!pp)
       return 0;
-    const pr = depth ? pp.depth : pp.main, mu = typeof MatMgr !== 'undefined' ? MatMgr.uniforms(matName || 'anim.test') : { uMatC: [1, 1, 1, 1], uMatP: [.6, 0, 0, 0] };
+    const pr = depth ? pp.depth : pp.main, mu = this.R.matMgr ? this.R.matMgr.uniforms(matName || 'anim.test') : { uMatC: [1, 1, 1, 1], uMatP: [.6, 0, 0, 0] };
     const U0 = { ...U, uM: Mp, uStripe: matName === 'anim.test' ? 1 : 0, ...(depth ? {} : mu) }, dummy = FXR.refl.dummy2D().tex;
     let calls = 0;
     gl.disable(gl.CULL_FACE);
@@ -39941,7 +40942,8 @@ function geAnimTestGLB() {
 }
 class AnimTestSystem extends PESystem {
   static key = 'animTest';
-  static needs = ['anim', 'models', 'terrain'];
+  static needs = ['anim', 'models', 'terrain', 'frame'];
+  static uses = ['commands', 'assets']; /* asked for when they are there */
   constructor() {
     super('models.animtest', { label: 'Animation test: the built-in glTF, the car and the boat playing their clips', file: 'models/anim_test.js', groups: ['Resources'] });
     this.on = false;
@@ -39971,12 +40973,12 @@ class AnimTestSystem extends PESystem {
         }
       }
     }, 116);
-    const prev = this.G.propsDraw;
-    this.G.propsDraw = function (P, U, depth) {
+    const prev = this.R.core.hook('propsDraw');
+    this.R.core.hook('propsDraw', function (P, U, depth) {
       if (prev)
         prev.call(this, P, U, depth);
       S.draw(P, U, depth);
-    };
+    });
   }
   cmd(a) {
     const w = String(a || 'on').trim().split(/\s+/);
@@ -40012,10 +41014,10 @@ class AnimTestSystem extends PESystem {
   /* where to stand: on the ground in front of the camera, side by side */
   spot(k) {
     if (this.anchor) {
-      const A = this.anchor, off = { test: -2.5, car: 2.5, boat: 9 }[k] ?? 0, x = A.x + off, z = A.z, G = this.G;
-      return { x, z, y: Math.max(G.hAt ? this.R.terrain.heightAt(x, z) : 0, 0), yaw: 0, dist: 0 };
+      const A = this.anchor, off = { test: -2.5, car: 2.5, boat: 9 }[k] ?? 0, x = A.x + off, z = A.z;
+      return { x, z, y: Math.max(this.R.terrain.heightAt ? this.R.terrain.heightAt(x, z) : 0, 0), yaw: 0, dist: 0 };
     }
-    const G = this.G, e = G.eye || [0, 20, 0], f = G.cam && G.cam.f || [0, 0, 1], L = Math.hypot(f[0], f[2]) || 1, fx = f[0] / L, fz = f[2] / L, off = { test: -3, car: 3, boat: 9 }[k] ?? 0, h = (x, z) => G.hAt ? this.R.terrain.heightAt(x, z) : 0;
+    const e = this.R.frame.eye || [0, 20, 0], f = this.R.frame.cam && this.R.frame.cam.f || [0, 0, 1], L = Math.hypot(f[0], f[2]) || 1, fx = f[0] / L, fz = f[2] / L, off = { test: -3, car: 3, boat: 9 }[k] ?? 0, h = (x, z) => this.R.terrain.heightAt ? this.R.terrain.heightAt(x, z) : 0;
     let dist = k === 'boat' ? 22 : 13;
     if (k !== 'boat')
       for (let d = dist; d < 90; d += 4) {
@@ -40035,7 +41037,7 @@ class AnimTestSystem extends PESystem {
       return;
     const A = this.R.assets;
     const go = M => {
-      const rig = Anims.rig(M), D = Anims.drawable(M), mixer = Anims.add(k, Anims.mixer(rig)), c0 = k === 'car' ? Math.max(0, rig.clips.findIndex(c => c.name === 'Systems Check')) : 0, s = this.spot(k);
+      const rig = this.R.anim.rig(M), D = this.R.anim.drawable(M), mixer = this.R.anim.add(k, this.R.anim.mixer(rig)), c0 = k === 'car' ? Math.max(0, rig.clips.findIndex(c => c.name === 'Systems Check')) : 0, s = this.spot(k);
       if (rig.clips.length)
         mixer.play(c0, 0);
       this.models.push({ k, M, rig, D, mixer, ...s, scale: k === 'test' ? 1 : 1, t: 0, ci: c0, every: k === 'test' ? 3 : 4.5 });
@@ -40043,7 +41045,7 @@ class AnimTestSystem extends PESystem {
       this.msg = '';
     };
     if (k === 'test') {
-      go(Models.glb(geAnimTestGLB()));
+      go(this.R.models.glb(geAnimTestGLB()));
       return;
     }
     const src = k === 'car' ? (typeof GC_CARS !== 'undefined' ? GC_CARS[0].src : null) : k === 'boat' ? (typeof SEAB_SRC !== 'undefined' ? SEAB_SRC : null) : null;
@@ -40064,7 +41066,7 @@ class AnimTestSystem extends PESystem {
     const c = Math.cos, s = Math.sin;
     for (const M of this.models) {
       const a = M.yaw, sc = M.scale, Mp = new Float32Array([c(a) * sc, 0, -s(a) * sc, 0, 0, sc, 0, 0, s(a) * sc, 0, c(a) * sc, 0, M.x, M.y, M.z, 1]);
-      calls += Anims.draw(M.D, M.mixer, Mp, U, depth, M.k === 'test' ? 'anim.test' : 'anim.model');
+      calls += this.R.anim.draw(M.D, M.mixer, Mp, U, depth, M.k === 'test' ? 'anim.test' : 'anim.model');
     }
     if (!depth)
       this.calls = calls;
@@ -40325,6 +41327,12 @@ const SND_LIB = (() => {
 })();
 
 /* =====================================================================
+   Predator Engine · sound · constants, shader text and helpers of pe_sound.js that other systems use (sound/pe_sound_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before pe_sound.js.
+   ===================================================================== */
+const GE_SND_MAX = 32;
+
+/* =====================================================================
    Predator Engine · sound system (sound/pe_sound.js): class SoundSystem (Sound). The mixer: Web Audio, the camera as the listener, sounds in the world.
    Sound.play(name,{at,r,gain,rate,loop,bus,vel,global,delay}) -> id     a sound from the bank (sound/pe_sound_bank.js, or a file given to Sound.bank)
    Sound.set(id,{at,vel,gain,rate})     move or change a playing sound (loops are moved every frame by their owner)
@@ -40340,10 +41348,10 @@ const SND_LIB = (() => {
    Sounds with global:true (wind, rain) have no place: they are mixed straight in. Buses: master, effects, ambience, music, voice. Up to GE_SND_MAX voices;
    one-shots free themselves when they end. Leaving the engine pauses the mixer. Settings: the Sound group. Which sounds play is sound/pe_sound_world.js.
    ===================================================================== */
-const GE_SND_MAX = 32;
 class SoundSystem extends PESystem {
   static key = 'sound';
-  static needs = ['events', 'terrain'];
+  static needs = ['events', 'terrain', 'frame'];
+  static uses = ['commands', 'spatial', 'tiers']; /* asked for when they are there */
   constructor() {
     super('sound', { label: 'Sound: mixer, listener, sounds in the world', file: 'sound/pe_sound.js', groups: ['Sound'], isOn: P => P.sound !== false });
     this.banks = new Map();
@@ -40362,7 +41370,7 @@ class SoundSystem extends PESystem {
   }
   init(R) {
     this.R = R;
-    const S = this, G = R.engine;
+    const S = this;
     const go = () => {
       const P = typeof state !== 'undefined' && state.game_engine ? state.game_engine.fx : {};
       if (P.sound !== false && typeof cur !== 'undefined' && cur === GameEngine)
@@ -40374,11 +41382,11 @@ class SoundSystem extends PESystem {
     Predator.step('sound', 'the mixer: listener, distance, pan, Doppler, muffling', function (dt, t, P) {
       S.frame(this, P, dt);
     }, 152);
-    const d0 = G.dispose;
-    G.dispose = function () {
+    const d0 = this.R.core.hook('dispose');
+    this.R.core.hook('dispose', function () {
       S.pause(true);
       return d0.apply(this, arguments);
-    };
+    });
     Object.assign(GE, { sound: () => this.report(), clip: s => this.record(s) });
     R.commands.on('sound', () => this.levels(), 'what is playing: loudness, place, pan, muffling');
     R.commands.on('sound.start', () => {
@@ -40568,9 +41576,9 @@ class SoundSystem extends PESystem {
   }
   /* one ray from the ears to the sound: the ground (eight height samples along the line) and walls (the spatial index's objects) muffle hard; trunks and bushes a little */
   occlude(V, P) {
-    const G = this.R.engine, e = this.ears.pos, p = V.p;
+    const e = this.ears.pos, p = V.p;
     let hard = 0, soft = 0;
-    if (G.hAt)
+    if (this.R.terrain.heightAt)
       for (let i = 1; i < 8; i++) {
         const k = i / 8, x = e[0] + (p[0] - e[0]) * k, y = e[1] + (p[1] - e[1]) * k, z = e[2] + (p[2] - e[2]) * k;
         if (this.R.terrain.heightAt(x, z) > y + .4) {
@@ -40663,7 +41671,7 @@ class SoundSystem extends PESystem {
     this.node.master.gain.value = (P.soundVol ?? .8);
     if (this.node.ambience)
       this.node.ambience.gain.value = (P.soundAmb ?? 1);
-    const eye = G.eye || [0, 0, 0], cam = G.cam || {};
+    const eye = this.R.frame.eye || [0, 0, 0], cam = this.R.frame.cam || {};
     const vel = this.lastEye && dt > 0 ? [0, 1, 2].map(i => (eye[i] - this.lastEye[i]) / dt) : [0, 0, 0];
     this.lastEye = eye.slice();
     this.ears.vel = vel.map(v => Math.max(-200, Math.min(200, v)));
@@ -40763,24 +41771,25 @@ function V3n(a) {
    ===================================================================== */
 class CameraLens extends PESystem {
   static key = 'lens';
-  static needs = [];
+  static needs = ['camera', 'frame', 'player'];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('camera.lens', { label: 'Camera: walking bob and lens presets', file: 'camera/pe_lens.js', groups: ['Camera'] });
     this.bob = { ph: 0, side: 1, t: -1, a: 0, steps: 0 };
   }
   init(R) {
     this.R = R;
-    const G = R.engine, L = this;
+    const L = this;
     GE.on('footstep', () => {
       L.bob.ph = 0;
       L.bob.side = -L.bob.side;
       L.bob.steps++;
     }); /* a foot lands: the head is at its lowest */
-    const pc = G.playCam;
-    G.playCam = function (P, eye, ta) {
+    const pc = this.R.core.hook('playCam');
+    this.R.core.hook('playCam', function (P, eye, ta) {
       pc.call(this, P, eye, ta);
       L.walk(this, P, eye, ta);
-    };
+    });
     Predator.step('camera.lens', 'lens presets: the letterbox for anamorphic', function (dt, t, P) {
       L.frame(this, P);
     }, 106);
@@ -40807,21 +41816,21 @@ class CameraLens extends PESystem {
   /* the anamorphic bars (the page's post pass draws them from the engine's screen effects; a car camera rig may ask for its own) */
   frame(G, P) {
     if (P.camMode !== GE_CAM[4])
-      G.camFx = null;
+      this.R.camera.camFx = null;
     if (P.lens !== GE_LENSES[2])
       return;
-    const a = G.aspect || 1, bars = Math.max(0, (1 - a / 2.39) / 2);
-    G.camFx = Object.assign({ blur: 0, ca: 0, vig: 0, grain: 0, flash: 0 }, G.camFx || {});
-    G.camFx.bars = Math.max(G.camFx.bars || 0, bars);
+    const a = this.R.frame.aspect || 1, bars = Math.max(0, (1 - a / 2.39) / 2);
+    this.R.camera.camFx = Object.assign({ blur: 0, ca: 0, vig: 0, grain: 0, flash: 0 }, this.R.camera.camFx || {});
+    this.R.camera.camFx.bars = Math.max(this.R.camera.camFx.bars || 0, bars);
   }
   walk(G, P, eye, ta) {
-    const Y = G.ply, B = this.bob, k = P.headBob ?? 1;
+    const Y = this.R.player.ply, B = this.bob, k = P.headBob ?? 1;
     if (!Y || !Y.on || Y.fly || !Y.fp || !(k > 0)) {
       B.a = 0;
       B.t = -1;
       return;
     }
-    const now = G.time, dt = B.t < 0 ? 0 : Math.min(Math.max(now - B.t, 0), .1);
+    const now = this.R.core.time, dt = B.t < 0 ? 0 : Math.min(Math.max(now - B.t, 0), .1);
     B.t = now;
     const v = Y.vel || [0, 0, 0], sp = Math.hypot(v[0], v[2]), ground = !Y.swim && (!Y.ms || Y.ms.grounded !== false);
     B.ph = (B.ph + dt * sp / (.6 + .1 * Math.min(sp, 6))) % 1; /* a step is 0.6 m at a stroll, 1.2 m at a run */
@@ -40842,7 +41851,7 @@ class CameraLens extends PESystem {
     ta[1] += dy * .8;
     ta[2] += rz * dx * .6; /* the target moves a little less: a slight nod and turn with the head */
     const roll = .2 * B.side * s * B.a;
-    G.camUp = [rx * roll, 1, rz * roll];
+    this.R.player.camUp = [rx * roll, 1, rz * roll];
   }
   report() {
     const P = state.game_engine.fx;
@@ -40870,6 +41879,7 @@ const GLS_CAPS = ['enable', 'disable', 'depthMask', 'depthFunc', 'cullFace', 'fr
 class GLStateCache extends PESystem {
   static key = 'glstate';
   static needs = [];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('renderer.glstate', { label: 'GL state cache: drops calls that change nothing', file: 'renderer/pe_glstate.js', groups: ['Lens (engine)'] });
     this.ctx = null;
@@ -40906,7 +41916,7 @@ class GLStateCache extends PESystem {
       if (want !== !!S.orig)
         S.on(want);
     }, 9);
-    Object.assign(GameEngine, { passTileHints(X) {
+    Predator.define({ passTileHints(X) {
         S.hints(X);
       } });
     Predator.pass({ fn: 'passTileHints', sys: 'renderer.glstate', label: 'tile hints: depth and the deferred layers are not kept', reads: 'g', makes: '', at: 995 });
@@ -40916,6 +41926,10 @@ class GLStateCache extends PESystem {
       return S.stats();
     }, 'glcache [on|off]: the GL state cache and how many calls it saves');
     GE.glcache = () => this.stats();
+  }
+  /* dispose and reload: the context gets its own calls back first (the new instance puts the cache on again) */
+  disposeGL() {
+    this.on(false);
   }
   /* the scene's depth (cleared again next frame) and the deferred layers (cleared at pass 85) are not needed after the frame: invalidating them saves a phone GPU writing them to memory */
   hints(X) {
@@ -41229,7 +42243,8 @@ class GLStateCache extends PESystem {
 GameEngine.schema.Scene = Object.assign(GameEngine.schema.Scene || {}, { drawSort: { v: true, label: 'Draw order: by program, material and mesh, then near to far (off: the owner\u2019s order)' } });
 class DrawOrderSystem extends PESystem {
   static key = 'drawSort';
-  static needs = [];
+  static needs = ['frame'];
+  static uses = ['matMgr', 'glstate', 'commands']; /* asked for when they are there */
   constructor() {
     super('renderer.drawSort', { label: 'Draw order: fewest state changes, near to far; shared materials', file: 'renderer/pe_drawsort.js', groups: ['Scene'] });
     this.L = new Map();
@@ -41250,9 +42265,9 @@ class DrawOrderSystem extends PESystem {
   }
   /* identical materials share one number */
   mat(name) {
-    if (typeof MatMgr === 'undefined')
+    if (!this.R.matMgr)
       return 0;
-    const o = MatMgr.mats.get(name);
+    const o = this.R.matMgr.mats.get(name);
     if (!o)
       return 0;
     if (this.matVer.get(name) === o.ver && this.matIds.has(name))
@@ -41268,14 +42283,14 @@ class DrawOrderSystem extends PESystem {
     return n;
   }
   shared() {
-    if (typeof MatMgr === 'undefined')
+    if (!this.R.matMgr)
       return { materials: 0, distinct: 0, groups: [] };
     const by = new Map();
-    for (const name of MatMgr.mats.keys()) {
+    for (const name of this.R.matMgr.mats.keys()) {
       const n = this.mat(name);
       (by.get(n) || by.set(n, []).get(n)).push(name);
     }
-    return { materials: MatMgr.mats.size, distinct: by.size, groups: [...by.values()].filter(g => g.length > 1) };
+    return { materials: this.R.matMgr.mats.size, distinct: by.size, groups: [...by.values()].filter(g => g.length > 1) };
   }
   slot(name) {
     let s = this.L.get(name);
@@ -41429,7 +42444,7 @@ class DrawOrderSystem extends PESystem {
     for (const s of this.L.values())
       lists[s.name] = { items: s.n, switchesBefore: s.before, switchesAfter: s.after, sorted: s.sorts, asked: s.uses };
     const sh = this.shared();
-    return { on: this.on, lists, materials: sh.materials, distinctMaterials: sh.distinct, sharedGroups: sh.groups, gl: typeof GLS !== 'undefined' ? GLS.stats() : null };
+    return { on: this.on, lists, materials: sh.materials, distinctMaterials: sh.distinct, sharedGroups: sh.groups, gl: this.R.glstate ? this.R.glstate.stats() : null };
   }
   line() {
     const sh = this.shared(), parts = [...this.L.values()].filter(s => s.n).map(s => `${s.name} ${s.n}${s.before || s.after ? ' (mesh or material switches ' + s.before + ' \u2192 ' + s.after + ')' : ''}`);
@@ -41437,21 +42452,21 @@ class DrawOrderSystem extends PESystem {
   }
   init(R) {
     this.R = R;
-    const S = this, G = R.engine;
+    const S = this;
     Predator.step('renderer.drawSort', 'draw order: on or off', function (dt, t, P) {
       S.on = P.drawSort !== false;
       S.P = P;
     }, 8);
-    GameEngine.passDrawOrder = function (X) {
+    this.R.core.hook('passDrawOrder', function (X) {
       S.frame++;
-      const e = X.eye || G.eye;
+      const e = X.eye || R.frame.eye;
       if (e) {
         S.eye[0] = e[0];
         S.eye[1] = e[1];
         S.eye[2] = e[2];
       }
       S.entities(X);
-    };
+    });
     Predator.pass({ fn: 'passDrawOrder', sys: this.name, label: 'draw order: the frame\'s eye, entities in view by kind and distance', reads: 'eye ents', makes: '', at: 16 });
     R.commands.on('draworder', () => this.stats(), 'draworder: the lists drawn one by one, their order and how many mesh or material switches it saves; shared materials');
     if (typeof GE !== 'undefined')
@@ -41490,7 +42505,8 @@ const GEL_SPR_FS = () => GE_HEAD + `in vec2 vQ; in vec3 vC; in vec3 vW; layout(l
   void main(){ float r2=dot(vQ,vQ); if(r2>1.) discard; float k=exp(-r2*5.)+.25*exp(-r2*1.6); float dist=length(vW-uEye); o0=vec4(vC*k*uExp*exp(-uFog*dist),1.); geEm(o0.rgb,1.); }`;
 class LightManager extends PESystem {
   static key = 'lights';
-  static needs = ['terrain', 'water'];
+  static needs = ['terrain', 'water', 'frame', 'entities'];
+  static uses = ['lightMap', 'deferred', 'log', 'clusters', 'commands', 'vehicles', 'props']; /* asked for when they are there */
   constructor() {
     super('lighting.lights', { label: 'Light manager: point and spot lights, glows', file: 'lighting/pe_lights.js', groups: ['Light shafts and spot lights'], isOn: P => P.lamps !== false });
     this.by = new Map();
@@ -41514,7 +42530,7 @@ class LightManager extends PESystem {
     Predator.step('lighting.lights', 'lights from the car and the buoys', function (dt, t, P) {
       S.gather(this, P);
     }, 108);
-    Object.assign(GameEngine, { passLightSprites(X) {
+    Predator.define({ passLightSprites(X) {
         S.drawSprites(this, X);
       } });
     Predator.pass({ fn: 'passLightSprites', sys: 'lighting.lights', label: 'light glows', reads: 'P g geoOn', makes: '', at: 106 });
@@ -41554,7 +42570,7 @@ class LightManager extends PESystem {
   /* a light's mode this frame: 'realtime' | 'baked' | 'both' (forced by setting lightModes for lights that do not move; all real-time while the light map is off) */
   bakeOf(l) {
     const P = this.P || {};
-    if (typeof LightMap === 'undefined' || !LightMap.on)
+    if (!this.R.lightMap || !this.R.lightMap.on)
       return 'realtime';
     const b = l.bake || 'realtime';
     if (!l.static)
@@ -41572,9 +42588,9 @@ class LightManager extends PESystem {
     for (const h of this.test)
       h.remove();
     this.test = [];
-    const G = this.R.engine, e = G.eye || [0, 0, 0], bake = /^(baked|both|realtime)$/.test(mode) ? mode : 'realtime';
+    const e = this.R.frame.eye || [0, 0, 0], bake = /^(baked|both|realtime)$/.test(mode) ? mode : 'realtime';
     for (let i = 0; i < n; i++) {
-      const a = i * 2.39996, r = 6 + Math.sqrt(i) * 7, x = e[0] + Math.cos(a) * r, z = e[2] + Math.sin(a) * r, h = G.hAt ? this.R.terrain.heightAt(x, z) : 0, hue = (i * .137) % 1, c = [0, 1, 2].map(j => .5 + .5 * Math.cos(6.2832 * (hue + j / 3)));
+      const a = i * 2.39996, r = 6 + Math.sqrt(i) * 7, x = e[0] + Math.cos(a) * r, z = e[2] + Math.sin(a) * r, h = this.R.terrain.heightAt ? this.R.terrain.heightAt(x, z) : 0, hue = (i * .137) % 1, c = [0, 1, 2].map(j => .5 + .5 * Math.cos(6.2832 * (hue + j / 3)));
       this.test.push(this.add({ p: [x, Math.max(h, this.R.water.seaBase ? 0 : -1e9) + 1.2, z], c: c.map(v => v * 40), r: 10, sprite: .6, bake }));
     }
     return { made: n, mode: bake };
@@ -41582,7 +42598,7 @@ class LightManager extends PESystem {
   /* the lights the systems here give each frame (a system can also call put() or add() itself) */
   gather(G, P) {
     this.P = P;
-    const dark = Math.max(0, Math.min(1, (.18 - (G.sunEl ?? 1)) / .22)), k = P.lampPower ?? 1, t = G.time || 0;
+    const dark = Math.max(0, Math.min(1, (.18 - (this.R.frame.sunEl ?? 1)) / .22)), k = P.lampPower ?? 1, t = this.R.core.time || 0;
     const V = this.R.vehicles, C = V && V.sim, car = V && V.car;
     if (C && car && C.f && V.isOn(P)) {
       const f = C.f, u = C.u, l = C.l, base = [0, 1, 2].map(i => C.pos[i] + f[i] * 2.1 + u[i] * .75), d = [0, 1, 2].map(i => f[i] - u[i] * .08), pw = 520 * k * (.15 + .85 * dark);
@@ -41590,7 +42606,7 @@ class LightManager extends PESystem {
     }
     else
       this.put('vehicles', null);
-    const O = G.orb, ofx = P.orbFx;
+    const O = this.R.entities.orb, ofx = P.orbFx;
     if (O && O.c && ofx && ofx !== GE_ORBFX_OFF && P.orbLight !== false && P.onEffect !== false) {
       const E = GE_ORBFX.find(e => e.name === ofx), fiery = /fire|flame|lava|ember|plasma|torch|burn|inferno|magma|sun|spark|lightning|electric|arc/i.test(ofx);
       if (E && !E.ownLight && (E.blend === 'add' || fiery)) { /* ownLight: the effect gives its own lights */
@@ -41603,7 +42619,7 @@ class LightManager extends PESystem {
     else
       this.put('effects', null);
     const pr = this.R.props, st = pr && pr.st;
-    if (st && st.buoys && st.buoys.length && G.baseWater && dark > 0 && t % 4 < .35)
+    if (st && st.buoys && st.buoys.length && this.R.water.seaBase && dark > 0 && t % 4 < .35)
       this.put('props', st.buoys.map(b => ({ p: [b[0], 3.4, b[1]], c: [22 * k * dark, 20 * k * dark, 15 * k * dark], r: 14, sprite: .22 })));
     else
       this.put('props', null);
@@ -41619,8 +42635,8 @@ class LightManager extends PESystem {
   u(G, P) {
     if (P.lamps === false)
       return { uLampN: { i: 0 } };
-    const e = G.eye || [0, 0, 0], all = [];
-    const hyb = typeof Deferred !== 'undefined' && Deferred.active;
+    const e = this.R.frame.eye || [0, 0, 0], all = [];
+    const hyb = this.R.deferred && this.R.deferred.active;
     this.each(l => {
       if (hyb && l.mode !== 'forward' || !this.live(l))
         return;
@@ -41678,8 +42694,8 @@ class LightManager extends PESystem {
       }
       catch (e) {
         this.failed = String(e && e.message || e).slice(0, 500);
-        if (typeof PELog !== 'undefined')
-          PELog.add('light glow shader', this.failed);
+        if (this.R.log)
+          this.R.log.add('light glow shader', this.failed);
       }
     }
     if (!this.prog)
@@ -41745,7 +42761,7 @@ class LightManager extends PESystem {
             bo++;
         });
         return { baked: b, both: bo };
-      })(), clusters: typeof Clusters !== 'undefined' ? Clusters.report() : null, lightMap: typeof LightMap !== 'undefined' ? LightMap.report() : null, deferred: typeof Deferred !== 'undefined' ? Deferred.report() : null };
+      })(), clusters: this.R.clusters ? this.R.clusters.report() : null, lightMap: this.R.lightMap ? this.R.lightMap.report() : null, deferred: this.R.deferred ? this.R.deferred.report() : null };
   }
 }
 
@@ -41778,7 +42794,8 @@ const GESL_FS = () => GE_HEAD + `in vec3 vP; in vec3 vN; in float vE; layout(loc
     geGB(n,alb); o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); geEm(geFog(uLampC*vE*uExp,V,dist)-geFog(vec3(0.),V,dist),1.); }`;
 class StreetLamps extends PESystem {
   static key = 'streetLamps';
-  static needs = ['lights'];
+  static needs = ['lights', 'terrain', 'water', 'frame', 'lighting'];
+  static uses = ['propsMap', 'log', 'commands']; /* asked for when they are there */
   constructor() {
     super('lighting.streetLamps', { label: 'Street lamps along the roads (switch on at dusk)', file: 'lighting/street_lamps.js', groups: ['Light shafts and spot lights'], isOn: P => P.streetLamps !== false });
     this.list = [];
@@ -41796,7 +42813,7 @@ class StreetLamps extends PESystem {
     Predator.step('lighting.streetLamps', 'street lamps: place along the roads, switch on at dusk', function (dt, t, P) {
       S.update(this, P, dt);
     }, 107);
-    Object.assign(GameEngine, { passStreetLamps(X) {
+    Predator.define({ passStreetLamps(X) {
         S.draw(this, X);
       } });
     Predator.pass({ fn: 'passStreetLamps', sys: 'lighting.streetLamps', label: 'street lamps', reads: 'P g geoOn VP U', makes: '', at: 100.6 });
@@ -41806,7 +42823,7 @@ class StreetLamps extends PESystem {
   place(G, P) {
     const out = [], sp = Math.max(12, P.streetLampSpace ?? 35);
     let side = 1, i = 0;
-    for (const r of G.roads || []) {
+    for (const r of this.R.terrain.roads || []) {
       if (r.type !== 0 && r.type !== 2)
         continue; /* asphalt roads and paved paths */
       const p = r.pts, n = r.n, off = r.w / 2 + 1.1;
@@ -41817,8 +42834,8 @@ class StreetLamps extends PESystem {
           continue;
         const tx = (bx - ax) / L, tz = (bz - az) / L;
         while (acc <= L) {
-          const x = ax + tx * acc + (-tz) * off * side, z = az + tz * acc + tx * off * side, h = G.hAt(x, z);
-          if (!(G.baseWater && h < .4))
+          const x = ax + tx * acc + (-tz) * off * side, z = az + tz * acc + tx * off * side, h = this.R.terrain.heightAt(x, z);
+          if (!(this.R.water.seaBase && h < .4))
             out.push({ p: [x, h - .05, z], d: [tz * side, -tx * side], th: .02 + .1 * ((Math.sin(++i * 12.9898) * 43758.5453) % 1 + 1) % 1, on: 0 }); /* d points from the post over the road */
           side = -side;
           acc += sp;
@@ -41826,12 +42843,12 @@ class StreetLamps extends PESystem {
         acc -= L;
       }
     }
-    if (typeof PropsMap !== 'undefined')
-      PropsMap.addLamps(G, P, out); /* v181: lamps painted on the props map, and the object flags of every post (props/props_map.js) */
+    if (this.R.propsMap)
+      this.R.propsMap.addLamps(G, P, out); /* v181: lamps painted on the props map, and the object flags of every post (props/props_map.js) */
     return out;
   }
   update(G, P, dt) {
-    const on = P.streetLamps !== false && P.onProps !== false && !!G.roads;
+    const on = P.streetLamps !== false && P.onProps !== false && !!this.R.terrain.roads;
     if (!on) {
       if (this.list.length) {
         this.list = [];
@@ -41841,17 +42858,17 @@ class StreetLamps extends PESystem {
       this.R.lights.bakeLights('streetLamps', null);
       return;
     }
-    const sig = (G.roads.length) + '|' + G.roads.map(r => r.n + ':' + r.type + ':' + (r.pts[0] | 0)).join(',') + '|' + (P.streetLampSpace ?? 35) + '|' + (G.hAt(0, 0) | 0);
+    const sig = (this.R.terrain.roads.length) + '|' + this.R.terrain.roads.map(r => r.n + ':' + r.type + ':' + (r.pts[0] | 0)).join(',') + '|' + (P.streetLampSpace ?? 35) + '|' + (this.R.terrain.heightAt(0, 0) | 0);
     if (sig !== this.sig) {
       this.sig = sig;
       this.list = this.place(G, P);
       this.upload();
     }
-    const el = G.sunEl ?? 1, k = Math.min(1, (dt || .016) * 1.5);
+    const el = this.R.frame.sunEl ?? 1, k = Math.min(1, (dt || .016) * 1.5);
     for (const l of this.list)
       l.on += ((el < l.th ? 1 : 0) - l.on) * k;
     /* the nearest lit lamps give light */
-    const e = G.eye || [0, 0, 0], pw = (P.streetLampPower ?? 1) * (P.lampPower ?? 1) * 70, lit = [];
+    const e = this.R.frame.eye || [0, 0, 0], pw = (P.streetLampPower ?? 1) * (P.lampPower ?? 1) * 70, lit = [];
     for (const l of this.list) {
       if (l.on < .02)
         continue;
@@ -41905,8 +42922,8 @@ class StreetLamps extends PESystem {
       }
       catch (e) {
         this.failed = String(e && e.message || e).slice(0, 500);
-        if (typeof PELog !== 'undefined')
-          PELog.add('street lamp shader', this.failed);
+        if (this.R.log)
+          this.R.log.add('street lamp shader', this.failed);
       }
     }
     if (!this.prog)
@@ -41921,10 +42938,16 @@ class StreetLamps extends PESystem {
     gl.bindVertexArray(this.vao);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, 108, this.n);
     gl.bindVertexArray(quadVAO);
-    if (G.pm)
-      G.pm('street lamps');
+    if (this.R.lighting.pm)
+      this.R.lighting.pm('street lamps');
   }
 }
+
+/* =====================================================================
+   Predator Engine · lighting · constants, shader text and helpers of pe_deferred.js that other systems use (lighting/pe_deferred_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before pe_deferred.js.
+   ===================================================================== */
+const GED_CMP = GE_HEAD + `in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uL; void main(){ o0=vec4(texture(uL,vUv).rgb,0.); }`;
 
 /* =====================================================================
    Predator Engine · lighting · deferred lights (lighting/pe_deferred.js): class DeferredLights (Deferred). The deferred half of the hybrid renderer.
@@ -41948,10 +42971,10 @@ const GED_FS = () => GE_HEAD + `flat in vec4 vL0; flat in vec4 vL1; flat in vec4
     float k=vL2.w<-1.5?1.:smoothstep(vL2.w,vL2.w+(1.-vL2.w)*.35,dot(-L,vL2.xyz)), fall=1.-smoothstep(vL0.w*.6,vL0.w,dl);
     float ro=nn.b; vec3 H=normalize(L-rd); float spc=pow(max(dot(n,H),0.),mix(6.,240.,1.-ro))*(1.-ro)*(1.-ro)*(.25+.75*(1.-ro))*2.;   /* a highlight: sharp on smooth things (wet sand, the car), none on rough ground */
     o0=vec4((alb*nl+spc*nl)*vL1.rgb*k*fall/(dd+.3)*uExp*exp(-uFog*dist),1.); }`;
-const GED_CMP = GE_HEAD + `in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uL; void main(){ o0=vec4(texture(uL,vUv).rgb,0.); }`;
 class DeferredLights extends PESystem {
   static key = 'deferred';
-  static needs = ['lights', 'tiers'];
+  static needs = ['lights', 'tiers', 'lighting'];
+  static uses = ['log', 'ssao', 'commands']; /* asked for when they are there */
   constructor() {
     super('lighting.deferred', { label: 'Deferred lights: normal and colour layers, lights drawn over the pixels they reach', file: 'lighting/pe_deferred.js', groups: ['Light shafts and spot lights'], isOn: P => P.lightPath !== GE_LIGHTPATH[1] });
     this.active = false;
@@ -41979,7 +43002,7 @@ class DeferredLights extends PESystem {
   }
   init(R) {
     this.R = R;
-    const D = this, G = R.engine;
+    const D = this;
     Predator.flag(this.name, () => this.active ? 'GBUF' : '');
     Predator.step('lighting.deferred', 'deferred lights on or off (rebuilds the scene buffer with its layers)', function (dt, t, P) {
       const w = D.want(P);
@@ -41988,7 +43011,7 @@ class DeferredLights extends PESystem {
         this.ow = 0;
       }
     }, 9);
-    Object.assign(GameEngine, { passGBClear(X) {
+    Predator.define({ passGBClear(X) {
         D.clear(X);
       }, passGBOn(X) {
         D.layers(X.g, true);
@@ -42082,8 +43105,8 @@ class DeferredLights extends PESystem {
       }
       catch (e) {
         this.failed = String(e && e.message || e).slice(0, 500);
-        if (typeof PELog !== 'undefined')
-          PELog.add('deferred light shader', this.failed);
+        if (this.R.log)
+          this.R.log.add('deferred light shader', this.failed);
       }
     }
     if (!this.prog)
@@ -42158,11 +43181,11 @@ class DeferredLights extends PESystem {
     gl.bindVertexArray(this.vao);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, n);
     gePA('deferred lights: the lights (instanced)');
-    if (typeof Ssao !== 'undefined' && Ssao.takeL && Ssao.takeL(X, this.L)) {
+    if (this.R.ssao && this.R.ssao.takeL && this.R.ssao.takeL(X, this.L)) {
       gl.disable(gl.BLEND);
       gl.depthMask(true);
-      if (G.pm)
-        G.pm('deferred lights');
+      if (this.R.lighting.pm)
+        this.R.lighting.pm('deferred lights');
       return;
     } /* v181 (aoMerge): the occlusion pass adds the lights in the same pass */
     target(g);
@@ -42174,8 +43197,8 @@ class DeferredLights extends PESystem {
     gl.colorMask(true, true, true, true);
     gl.disable(gl.BLEND);
     gl.depthMask(true);
-    if (G.pm)
-      G.pm('deferred lights');
+    if (this.R.lighting.pm)
+      this.R.lighting.pm('deferred lights');
   }
   report() {
     return { on: this.active, path: this.active ? 'hybrid: deferred + forward' : 'forward only', deferredLights: this.n, screenCover: +this.px.toFixed(2), failed: this.failed || undefined };
@@ -42196,6 +43219,7 @@ class DeferredLights extends PESystem {
 class ClusteredLights extends PESystem {
   static key = 'clusters';
   static needs = ['lights'];
+  static uses = ['lightMap', 'commands']; /* asked for when they are there */
   constructor() {
     super('lighting.clusters', { label: 'Clustered lights: many small lights in the forward shaders at a fixed cost', file: 'lighting/pe_clusters.js', groups: ['Light shafts and spot lights'], isOn: P => P.lightPath === GE_LIGHTPATH[3] });
     this.tex = null;
@@ -42239,7 +43263,7 @@ class ClusteredLights extends PESystem {
   }
   /* the frame's clusters (called while the shared uniforms are made, so it has this frame's camera) */
   build(X) {
-    const P = X.P, LM = typeof LightMap !== 'undefined' && LightMap.has() ? LightMap : null;
+    const P = X.P, LM = this.R.lightMap && this.R.lightMap.has() ? this.R.lightMap : null;
     this.active = this.want(P);
     this.nL = 0;
     if (!this.active)
@@ -42397,7 +43421,8 @@ class ClusteredLights extends PESystem {
    ===================================================================== */
 class LightBaker extends PESystem {
   static key = 'lightMap';
-  static needs = ['lights', 'clusters', 'terrain'];
+  static needs = ['lights', 'clusters', 'terrain', 'events', 'frame'];
+  static uses = ['changed', 'commands']; /* asked for when they are there */
   constructor() {
     super('lighting.lightMap', { label: 'Baked light map: lamps that never move drawn once over the ground, with land shadows', file: 'lighting/pe_lightmap.js', groups: ['Light shafts and spot lights'], isOn: P => P.lamps !== false && P.lightModes !== GE_LIGHTMODES[1] });
     this.on = false;
@@ -42422,8 +43447,8 @@ class LightBaker extends PESystem {
     Predator.flag(this.name, () => S.has() ? 'LMAP' : '');
     if (typeof GE_EVENTS !== 'undefined' && !GE_EVENTS.includes('terrainChanged'))
       GE_EVENTS.push('terrainChanged');
-    if (G.events && typeof G.events.on === 'function')
-      G.events.on('terrainChanged', () => {
+    if (this.R.events && typeof this.R.events.on === 'function')
+      this.R.events.on('terrainChanged', () => {
         S.hDirty = true;
       });
     R.commands.on('lightmap', () => this.report(), 'baked light map: lights in it, bakes, bake time, its square');
@@ -42462,8 +43487,7 @@ class LightBaker extends PESystem {
     return this.R.terrain.size + '|' + H.length + '|' + s.toFixed(2);
   }
   upkeep(P) {
-    const G = this.G;
-    this.on = P.lamps !== false && P.lightModes !== GE_LIGHTMODES[1] && !!G.hAt && !!this.R.terrain.heights;
+    this.on = P.lamps !== false && P.lightModes !== GE_LIGHTMODES[1] && !!this.R.terrain.heightAt && !!this.R.terrain.heights;
     if (!this.on)
       return;
     if (++this.frame % 60 === 0) {
@@ -42473,13 +43497,13 @@ class LightBaker extends PESystem {
         this.hDirty = true;
       }
     }
-    const e = G.eye || [0, 0, 0], size = P.lightMapSize ?? 384, W = this.win;
+    const e = this.R.frame.eye || [0, 0, 0], size = P.lightMapSize ?? 384, W = this.win;
     let why = '';
     if (!W || W.size !== size || Math.hypot(e[0] - W.cx, e[2] - W.cz) > size * .2)
       why = 'camera';
     else if (this.hDirty)
       why = 'land';
-    if (!why && this.lmShadow === (P.lightMapShadow !== false) && typeof Changed !== 'undefined' && Changed.lightsStill(this, P))
+    if (!why && this.lmShadow === (P.lightMapShadow !== false) && this.R.changed && this.R.changed.lightsStill(this, P))
       return;
     this.lmShadow = P.lightMapShadow !== false; /* v185: no lamp changed since the lamps were last compared */
     const L = this.sources(), sig = this.signature(L) + '|' + (P.lightMapShadow !== false);
@@ -42503,7 +43527,7 @@ class LightBaker extends PESystem {
   }
   /* heights at the texel centres of the square (cached until it moves or the land changes) */
   heights(W) {
-    const G = this.G, H = this.H || (this.H = new Float32Array(256 * 256)), ts = W.size / 256, N = GE_N, S = this.R.terrain.size, HW = this.R.terrain.heights; /* the same bilinear read as G.hAt, inlined */
+    const H = this.H || (this.H = new Float32Array(256 * 256)), ts = W.size / 256, N = GE_N, S = this.R.terrain.size, HW = this.R.terrain.heights; /* the same bilinear read as G.hAt, inlined */
     for (let j = 0; j < 256; j++) {
       const v = ((W.z0 + (j + .5) * ts) / S + .5) * N - .5, jj = Math.max(0, Math.min(N - 2, Math.floor(v))), fy = Math.min(1, Math.max(0, v - jj));
       for (let i = 0; i < 256; i++) {
@@ -42513,7 +43537,7 @@ class LightBaker extends PESystem {
     }
   }
   bake(P, L, e, size, why) {
-    const t0 = performance.now(), G = this.G, ts = size / 256, cx = Math.round(e[0] / ts) * ts, cz = Math.round(e[2] / ts) * ts;
+    const t0 = performance.now(), ts = size / 256, cx = Math.round(e[0] / ts) * ts, cz = Math.round(e[2] / ts) * ts;
     const moved = !this.win || this.win.cx !== cx || this.win.cz !== cz || this.win.size !== size;
     if (moved)
       this.win = { cx, cz, size, x0: cx - size / 2, z0: cz - size / 2 };
@@ -42586,8 +43610,8 @@ class LightBaker extends PESystem {
         }
     }
     this.n = nL;
-    if (typeof Clusters !== 'undefined') {
-      gl.bindTexture(gl.TEXTURE_2D, Clusters.texture());
+    if (this.R.clusters) {
+      gl.bindTexture(gl.TEXTURE_2D, this.R.clusters.texture());
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 256, 256, gl.RGBA, gl.FLOAT, O, 0);
       gl.bindTexture(gl.TEXTURE_2D, null);
     }
@@ -42610,6 +43634,14 @@ class LightBaker extends PESystem {
     return this.on ? `light map: ${this.has() ? this.n : 0} lamps baked over ${this.win ? this.win.size : 0} m (256²) · ${S.bakes} bakes, last ${S.ms} ms (${S.why || '-'}, ${S.texels} texels lit)` : 'light map: off (setting lightModes)';
   }
 }
+
+/* =====================================================================
+   Predator Engine · lighting · constants, shader text and helpers of pe_ssao.js that other systems use (lighting/pe_ssao_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before pe_ssao.js.
+   ===================================================================== */
+const GESAO_BLUR = GE_HEAD + `in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uA; uniform vec2 uDir;
+  void main(){ vec2 c=texture(uA,vUv).rg; float s=c.r, w=1.; for(int i=1;i<=3;i++){ for(int k=-1;k<=1;k+=2){ vec2 q=texture(uA,vUv+uDir*float(i*k)).rg; float ww=exp(-abs(q.g-c.g)/max(c.g*.03,.05))*(1.-float(i)*.2); s+=q.r*ww; w+=ww; } } o0=vec4(s/w,c.g,0.,1.); }`;
+const GESAO_APPLY = GE_HEAD + `in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uA; void main(){ float a=texture(uA,vUv).r; o0=vec4(vec3(a),1.); }`;
 
 /* =====================================================================
    Predator Engine · lighting · ambient occlusion (lighting/pe_ssao.js): class SsaoSystem (Ssao). Creases, roots, the foot of a rock and the gaps between
@@ -42638,14 +43670,12 @@ const GESAO_FS = () => GE_HEAD + `in vec2 vUv; layout(location=0) out vec4 o0; $
         float ds=textureLod(uGC,u,0.).a, th=dq-ds; if(th>.05+d0*.004&&th<.5+d0*.01){ cs=1.-float(i)/10.; break; } }
       ao*=1.-uCS*cs*smoothstep(70.,40.,d0)*clamp(uSunL.y*4.,0.,1.); }
     o0=vec4(ao,d0,0.,1.); }`;
-const GESAO_BLUR = GE_HEAD + `in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uA; uniform vec2 uDir;
-  void main(){ vec2 c=texture(uA,vUv).rg; float s=c.r, w=1.; for(int i=1;i<=3;i++){ for(int k=-1;k<=1;k+=2){ vec2 q=texture(uA,vUv+uDir*float(i*k)).rg; float ww=exp(-abs(q.g-c.g)/max(c.g*.03,.05))*(1.-float(i)*.2); s+=q.r*ww; w+=ww; } } o0=vec4(s/w,c.g,0.,1.); }`;
-const GESAO_APPLY = GE_HEAD + `in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uA; void main(){ float a=texture(uA,vUv).r; o0=vec4(vec3(a),1.); }`;
 /* v181 (setting aoMerge): the deferred lights' compose and the occlusion in one pass: out = lights x occlusion, blended as src + dst x src alpha = (scene + lights) x occlusion */
 const GESAO_APPLY_L = GE_HEAD + `in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uA,uL; void main(){ float a=texture(uA,vUv).r; o0=vec4(texture(uL,vUv).rgb*a,a); }`;
 class SsaoSystem extends PESystem {
   static key = 'ssao';
-  static needs = ['tiers'];
+  static needs = ['tiers', 'lighting'];
+  static uses = ['log', 'commands']; /* asked for when they are there */
   constructor() {
     super('lighting.ssao', { label: 'Ambient occlusion (screen-space)', file: 'lighting/pe_ssao.js', groups: ['Shadows'], isOn: P => P.ssao !== GE_SSAO[2] });
     this.A = null;
@@ -42665,7 +43695,7 @@ class SsaoSystem extends PESystem {
   init(R) {
     this.R = R;
     const S = this;
-    Object.assign(GameEngine, { passSsao(X) {
+    Predator.define({ passSsao(X) {
         S.draw(this, X);
       } });
     Predator.pass({ fn: 'passSsao', sys: 'lighting.ssao', label: 'ambient occlusion', reads: 'P g geoOn U', makes: '', at: 105.5 });
@@ -42690,8 +43720,8 @@ class SsaoSystem extends PESystem {
       }
       catch (e) {
         this.failed = String(e && e.message || e).slice(0, 400);
-        if (typeof PELog !== 'undefined')
-          PELog.add('ssao shader', this.failed);
+        if (this.R.log)
+          this.R.log.add('ssao shader', this.failed);
       }
     }
     if (!this.p)
@@ -42740,8 +43770,8 @@ class SsaoSystem extends PESystem {
     gl.disable(gl.BLEND);
     gl.depthMask(true);
     this.on = true;
-    if (G.pm)
-      G.pm('ambient occlusion');
+    if (this.R.lighting.pm)
+      this.R.lighting.pm('ambient occlusion');
   }
 }
 
@@ -42818,7 +43848,8 @@ const GE_SSR_CMP = GE_HEAD + `in vec2 vUv; layout(location=0) out vec4 o0; unifo
     o0=uView>.5?vec4(c.rgb,1.):c; }`;
 class SsrSystem extends PESystem {
   static key = 'ssr';
-  static needs = ['tiers'];
+  static needs = ['tiers', 'water', 'lighting'];
+  static uses = ['log', 'rtrace', 'ocean', 'commands']; /* asked for when they are there */
   constructor() {
     super('renderer.ssr', { label: 'Screen-space reflections (wet ground, roads, water edges, car, boat)', file: 'renderer/pe_ssr.js', groups: ['Reflections'], isOn: P => P.ssr !== GE_SSR[2] });
     this.A = null;
@@ -42839,7 +43870,7 @@ class SsrSystem extends PESystem {
   init(R) {
     this.R = R;
     const S = this;
-    Object.assign(GameEngine, { passSsr(X) {
+    Predator.define({ passSsr(X) {
         S.draw(this, X);
       } });
     Predator.pass({ fn: 'passSsr', sys: 'renderer.ssr', label: 'screen-space reflections', reads: 'P g geoOn fin U w h cam zoom', makes: '', at: 110.5 });
@@ -42849,7 +43880,7 @@ class SsrSystem extends PESystem {
   draw(G, X) {
     const { P, g, U, geoOn, fin, cam, zoom } = X;
     this.on = false;
-    if (!g || !geoOn || !fin || !X.buf || !X.buf.fin || !this.want(P) || (G.uw && G.uw.under))
+    if (!g || !geoOn || !fin || !X.buf || !X.buf.fin || !this.want(P) || (this.R.water.uw && this.R.water.uw.under))
       return;
     if (!this.p && !this.failed) {
       try {
@@ -42857,8 +43888,8 @@ class SsrSystem extends PESystem {
       }
       catch (e) {
         this.failed = String(e && e.message || e).slice(0, 400);
-        if (typeof PELog !== 'undefined')
-          PELog.add('reflection shader', this.failed);
+        if (this.R.log)
+          this.R.log.add('reflection shader', this.failed);
       }
     }
     if (!this.p)
@@ -42870,13 +43901,13 @@ class SsrSystem extends PESystem {
       this.A = RF.planar(w, h);
       this.size = [w, h];
     } /* the library's mip-mapped reflection target: the mips are the roughness blur */
-    const rt = this.rt = typeof RTrace !== 'undefined' && RTrace.wantRefl(P), hasN = g.T.length >= 3 ? 1 : 0, oc = typeof OcSurf !== 'undefined' && OcSurf.active(P) ? 1 : 0, dummy = RF.dummy2D().tex;
+    const rt = this.rt = this.R.rtrace && this.R.rtrace.wantRefl(P), hasN = g.T.length >= 3 ? 1 : 0, oc = this.R.ocean && this.R.ocean.active(P) ? 1 : 0, dummy = RF.dummy2D().tex;
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
     gl.depthMask(false);
-    geUse(this.p.ssr, { ...U, ...(rt ? RTrace.uniforms(P) : null), uFin: { tex: F.tex }, uGC: { tex: g.T[0].tex }, uGN: { tex: (hasN ? g.T[1] : g.T[0]).tex }, uGA: { tex: (hasN ? g.T[2] : g.T[0]).tex }, uShore: U.uSh && U.uSh.tex ? { tex: U.uSh.tex } : { tex: dummy }, uHasN: hasN, uPx: [1 / w, 1 / h], uWetI: P.wet ?? 1, uOcOn: oc,
+    geUse(this.p.ssr, { ...U, ...(rt ? this.R.rtrace.uniforms(P) : null), uFin: { tex: F.tex }, uGC: { tex: g.T[0].tex }, uGN: { tex: (hasN ? g.T[1] : g.T[0]).tex }, uGA: { tex: (hasN ? g.T[2] : g.T[0]).tex }, uShore: U.uSh && U.uSh.tex ? { tex: U.uSh.tex } : { tex: dummy }, uHasN: hasN, uPx: [1 / w, 1 / h], uWetI: P.wet ?? 1, uOcOn: oc,
       uSsr: [P.ssrDist ?? 80, P.ssrSteps ?? 32, P.ssrRough ?? .5, P.ssrK ?? 1], uSsr2: [P.ssrWater === false ? 0 : 1, P.ssrSky === false ? 0 : 1, P.ssrFar ?? 400, view], uSsr3: [P.ssrPuddles ?? .5, P.ssrDamp ?? .15], uRefD: V3.nrm([cam.f[0] * zoom + cam.u[0] * .7, cam.f[1] * zoom + cam.u[1] * .7, cam.f[2] * zoom + cam.u[2] * .7]) });
-    RF.bindCube(this.p.ssr, 'uSkyCube', G.sky.tex, 24);
+    RF.bindCube(this.p.ssr, 'uSkyCube', this.R.core.skyState.tex, 24);
     gl.activeTexture(gl.TEXTURE0);
     target(this.A);
     gl.clearColor(0, 0, 0, 0);
@@ -42905,8 +43936,8 @@ class SsrSystem extends PESystem {
     this.on = true;
     this.layers = !!hasN;
     gePA('reflections: blend over the picture');
-    if (G.pm)
-      G.pm('screen-space reflections');
+    if (this.R.lighting.pm)
+      this.R.lighting.pm('screen-space reflections');
   }
   report() {
     return { on: this.on, size: this.size, layers: this.on ? (this.layers ? 'deferred normal + roughness' : 'normals from distance, wet ground only') : undefined, rayTraced: this.rt, failed: this.failed || undefined };
@@ -42921,20 +43952,8 @@ GameEngine.schema.Reflections = { ssr: { v: GE_SSR[0], options: GE_SSR, label: '
   ...(GameEngine.schema.Reflections || {}) };
 
 /* =====================================================================
-   Predator Engine · renderer · software ray tracing (renderer/pe_rtrace.js): class RayTraceSystem (RTrace). Super tier only, off by default.
-   WebGL2 has no ray-tracing hardware path, so the rays are worked out in the fragment shader against a stand-in of the world that fits in a few uniforms:
-   the land     the height map texture (the same one the ground is drawn from, GameEngine.T; its CPU copy is GameEngine.HW), marched with steps that grow
-          with the height above the ground and one linear refinement at the crossing; standing water counts as a flat top (ground + water depth)
-   the objects  up to 12 ellipsoids (the nearest rocks from Rocks.list by their collision ellipsoid, the sea props, the floating spheres and the effect
-          object) and up to 6 oriented boxes (floating boxes, the car, the boat), picked round the camera a few times a second on the CPU
-   Two uses:
-   (a) reflections   the reflection pass (renderer/pe_ssr.js) sends the rays its screen march lost (the hit is off screen or hidden) here; a hit is lit
-             from the baked ground colour (or the object's colour), the sun with the shadow maps, the sky light and the haze. Setting rtRefl.
-   (b) sun shadows   one ray from each pixel toward the sun with a penumbra that widens with distance (setting rtShadow), and ambient occlusion from the
-     and AO        height map and the objects round the pixel (setting rtAo). Worked out at half size, blurred with the ambient-occlusion blur, multiplied
-             into the scene before the glows and the water. A shadow the shadow maps already drew is not darkened twice.
-   Not traced: trees, plants, buildings and the real triangles of anything (see "WebGPU only" in the v185 notes: a compute-built BVH over the meshes).
-   Settings (group Reflections): rtRefl, rtShadow, rtAo, rtSteps, rtDist, rtSoft, rtAoR. Command: rtrace. Cost: Super tier only; see the pass times.
+   Predator Engine · renderer · constants, shader text and helpers of pe_rtrace.js that other systems use (renderer/pe_rtrace_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before pe_rtrace.js.
    ===================================================================== */
 const GE_RT_NE = 12, GE_RT_NB = 6;
 /* the tracer (geometry only). The shader that includes it declares uT, uW (height map, water map) and uS (world size, in GE_COMMON) and FXR.refl.glsl.isect. */
@@ -42983,6 +44002,23 @@ const GE_RT_SHADE = `
     if(kind>2.5){ vec3 r2=reflect(rd,n); r2.y=abs(r2.y)+.02; float F=.02+.98*pow(1.-max(dot(n,-rd),0.),5.);
       return geFog(mix(vec3(.015,.06,.075)*(uSunC*max(uSunL.y,0.)*.35+uAmbS*.6)*uExp,ssrSky(normalize(r2),1.),F),rd,t); }
     int ci; float sh=geShadow(q,n,ci), nl=max(dot(n,uSunL),0.); return geFog(alb*(uSunC*nl*sh+mix(uAmbG,uAmbS,n.y*.5+.5))*uExp,rd,t); }`;
+
+/* =====================================================================
+   Predator Engine · renderer · software ray tracing (renderer/pe_rtrace.js): class RayTraceSystem (RTrace). Super tier only, off by default.
+   WebGL2 has no ray-tracing hardware path, so the rays are worked out in the fragment shader against a stand-in of the world that fits in a few uniforms:
+   the land     the height map texture (the same one the ground is drawn from, GameEngine.T; its CPU copy is GameEngine.HW), marched with steps that grow
+          with the height above the ground and one linear refinement at the crossing; standing water counts as a flat top (ground + water depth)
+   the objects  up to 12 ellipsoids (the nearest rocks from Rocks.list by their collision ellipsoid, the sea props, the floating spheres and the effect
+          object) and up to 6 oriented boxes (floating boxes, the car, the boat), picked round the camera a few times a second on the CPU
+   Two uses:
+   (a) reflections   the reflection pass (renderer/pe_ssr.js) sends the rays its screen march lost (the hit is off screen or hidden) here; a hit is lit
+             from the baked ground colour (or the object's colour), the sun with the shadow maps, the sky light and the haze. Setting rtRefl.
+   (b) sun shadows   one ray from each pixel toward the sun with a penumbra that widens with distance (setting rtShadow), and ambient occlusion from the
+     and AO        height map and the objects round the pixel (setting rtAo). Worked out at half size, blurred with the ambient-occlusion blur, multiplied
+             into the scene before the glows and the water. A shadow the shadow maps already drew is not darkened twice.
+   Not traced: trees, plants, buildings and the real triangles of anything (see "WebGPU only" in the v185 notes: a compute-built BVH over the meshes).
+   Settings (group Reflections): rtRefl, rtShadow, rtAo, rtSteps, rtDist, rtSoft, rtAoR. Command: rtrace. Cost: Super tier only; see the pass times.
+   ===================================================================== */
 const GE_RTSH_FS = () => GE_HEAD + `in vec2 vUv; layout(location=0) out vec4 o0; ${GE_COMMON} ${FXR.refl.glsl.isect} uniform sampler2D uGC,uGN,uT,uW; uniform float uHasN; uniform vec4 uRtS;   /* uRtS: sun shadow on, AO strength, penumbra sharpness, how far (m) */
   uniform vec2 uRtA;   /* AO radius (m), shadow strength */
   ${GE_RT_GLSL}
@@ -42999,7 +44035,8 @@ const GE_RTSH_BLUR = GE_HEAD + `in vec2 vUv; layout(location=0) out vec4 o0; uni
 const GE_RTSH_APPLY = GE_HEAD + `in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uA; void main(){ o0=vec4(vec3(texture(uA,vUv).r),1.); }`;
 class RayTraceSystem extends PESystem {
   static key = 'rtrace';
-  static needs = ['tiers'];
+  static needs = ['tiers', 'frame', 'entities', 'vehicles', 'terrain', 'water', 'lighting'];
+  static uses = ['rocks', 'props', 'boat', 'log', 'commands']; /* asked for when they are there */
   constructor() {
     super('renderer.rtrace', { label: 'Software ray tracing: height map and object stand-ins (Super tier)', file: 'renderer/pe_rtrace.js', groups: ['Reflections'], isOn: P => !!(P.rtRefl || P.rtShadow || P.rtAo) });
     this.E = new Float32Array(GE_RT_NE * 3 * 4);
@@ -43035,7 +44072,7 @@ class RayTraceSystem extends PESystem {
       if (S.wantRefl(P) || S.wantSh(P))
         S.gather(P, t);
     }, 47);
-    Object.assign(GameEngine, { passRtShadow(X) {
+    Predator.define({ passRtShadow(X) {
         S.draw(this, X);
       } });
     Predator.pass({ fn: 'passRtShadow', sys: this.name, label: 'ray-traced sun shadows and occlusion', reads: 'P g geoOn U', makes: '', at: 105.6 });
@@ -43047,25 +44084,25 @@ class RayTraceSystem extends PESystem {
     if (t - this.at < .2 && this.ne + this.nb > 0)
       return;
     this.at = t;
-    const G = this.G, e = G.eye || (G.cam && G.cam.ro) || [0, 0, 0], reach = Math.max(60, (P.rtDist ?? 300) * .6), E = [], B = [], st = this.st = { rocks: 0, props: 0, objects: 0, boxes: 0 };
+    const e = this.R.frame.eye || (this.R.frame.cam && this.R.frame.cam.ro) || [0, 0, 0], reach = Math.max(60, (P.rtDist ?? 300) * .6), E = [], B = [], st = this.st = { rocks: 0, props: 0, objects: 0, boxes: 0 };
     const d2 = (x, y, z) => (x - e[0]) ** 2 + (y - e[1]) ** 2 + (z - e[2]) ** 2;
-    if (typeof Rocks !== 'undefined' && Rocks.list && P.rocks !== false)
-      for (const r of Rocks.list) {
+    if (this.R.rocks && this.R.rocks.list && P.rocks !== false)
+      for (const r of this.R.rocks.list) {
         if (r.smashed || !(r.hr > .25))
           continue;
         const d = d2(r.x, r.cy, r.z);
         if (d < reach * reach)
           E.push({ d: d / (r.hr * r.hr), c: [r.x, r.cy, r.z], r: [r.hr, r.vr, r.hr], k: r.col || [.3, .3, .3], w: 'rocks' });
       }
-    if (typeof Props !== 'undefined' && Props.recs)
-      for (const q of Props.recs) {
+    if (this.R.props && this.R.props.recs)
+      for (const q of this.R.props.recs) {
         if (!(q.r > 0))
           continue;
         const d = d2(q.x, 0, q.z);
         if (d < (reach * 3) ** 2)
           E.push({ d: d / (q.r * q.r), c: [q.x, 0, q.z], r: [q.r * .75, q.top || q.r, q.r * .75], k: [.3, .29, .27], w: 'props' });
       }
-    const O = G.ob && G.ob.list;
+    const O = this.R.entities.ob && this.R.entities.ob.list;
     if (O && P.onObjects !== false)
       for (const o of O) {
         if (!o.c)
@@ -43082,13 +44119,13 @@ class RayTraceSystem extends PESystem {
           B.push({ d, c: o.c, h, ax: [R[0], R[3], R[6]], ay: [R[1], R[4], R[7]], k: col });
         }
       }
-    const C = G.car;
-    if (C && C.pos && C.f && C.u && C.l && C.K && G.carOn !== false) {
+    const C = this.R.vehicles.car;
+    if (C && C.pos && C.f && C.u && C.l && C.K && this.R.vehicles.carOn !== false) {
       const K = C.K, hy = (K.roofY || 1.3) * .5, zc = ((K.noseZ || 2) + (K.tailZ || -2)) * .5, c = [0, 1, 2].map(i => C.pos[i] + C.u[i] * hy + C.f[i] * zc);
       B.push({ d: d2(c[0], c[1], c[2]) * .2, c, h: [K.halfW || .95, hy, ((K.noseZ || 2) - (K.tailZ || -2)) * .5], ax: C.l, ay: C.u, k: [.35, .05, .05] });
     }
-    if (typeof Boat !== 'undefined' && Boat.ready && Boat.pos && Boat.rot) {
-      const R = Boat.rot, p = Boat.pos;
+    if (this.R.boat && this.R.boat.ready && this.R.boat.pos && this.R.boat.rot) {
+      const R = this.R.boat.rot, p = this.R.boat.pos;
       B.push({ d: d2(p[0], p[1], p[2]) * .2, c: [p[0], p[1] + .5, p[2]], h: [1.6, .9, 5.2], ax: [R[0], R[1], R[2]], ay: [R[3], R[4], R[5]], k: [.5, .5, .52] });
     }
     E.sort((a, b) => a.d - b.d);
@@ -43107,10 +44144,10 @@ class RayTraceSystem extends PESystem {
       st.boxes++;
       this.B.set([q.c[0], q.c[1], q.c[2], 0, q.h[0], q.h[1], q.h[2], 0, q.ax[0], q.ax[1], q.ax[2], 0, q.ay[0], q.ay[1], q.ay[2], 0, q.k[0], q.k[1], q.k[2], 0], o);
     }
-    if (this.hGen !== G.genN || t - (this.hT ?? -99) > 5) {
-      this.hGen = G.genN;
+    if (this.hGen !== this.R.terrain.genN || t - (this.hT ?? -99) > 5) {
+      this.hGen = this.R.terrain.genN;
       this.hT = t;
-      const H = G.HW;
+      const H = this.R.terrain.heights;
       let m = 0;
       if (H)
         for (let i = 0; i < H.length; i += 3)
@@ -43127,7 +44164,7 @@ class RayTraceSystem extends PESystem {
     const { P, g, U, geoOn } = X;
     this.on = false;
     this.why = P.rtShadow || P.rtAo ? (this.tierOK() ? '' : 'needs the Super tier') : 'off';
-    if (!g || !geoOn || !this.wantSh(P) || (G.uw && G.uw.under))
+    if (!g || !geoOn || !this.wantSh(P) || (this.R.water.uw && this.R.water.uw.under))
       return;
     if (!this.p && !this.failed) {
       try {
@@ -43135,8 +44172,8 @@ class RayTraceSystem extends PESystem {
       }
       catch (e) {
         this.failed = String(e && e.message || e).slice(0, 400);
-        if (typeof PELog !== 'undefined')
-          PELog.add('ray-traced shadow shader', this.failed);
+        if (this.R.log)
+          this.R.log.add('ray-traced shadow shader', this.failed);
       }
     }
     if (!this.p)
@@ -43176,11 +44213,11 @@ class RayTraceSystem extends PESystem {
     gl.disable(gl.BLEND);
     gl.depthMask(true);
     this.on = true;
-    if (G.pm)
-      G.pm('ray-traced sun shadows and occlusion');
+    if (this.R.lighting.pm)
+      this.R.lighting.pm('ray-traced sun shadows and occlusion');
   }
   report() {
-    const P = this.G && this.G.P || {};
+    const P = this.G && this.R.core.settings || {};
     return { tier: this.R.tiers && this.R.tiers.now, superTier: this.tierOK(), shadowPassOn: this.on, why: this.why || undefined, ellipsoids: this.ne, boxes: this.nb, from: this.st, highestGround: +this.hmax.toFixed(1), failed: this.failed || undefined };
   }
   line() {
@@ -43190,6 +44227,28 @@ class RayTraceSystem extends PESystem {
 GameEngine.schema.Reflections = { ...(GameEngine.schema.Reflections || {}),
   rtRefl: { v: false, label: 'Ray-traced reflections where the screen has no answer (Super tier; height map + rock, prop and object stand-ins)' }, rtShadow: { v: false, label: 'Ray-traced soft sun shadows (Super tier)' }, rtAo: { v: false, label: 'Ray-traced ambient occlusion (Super tier)' },
   rtSteps: [40, 12, 96, 1, 'Ray tracing: march steps over the land'], rtDist: [300, 40, 1200, 10, 'Ray tracing: reach (m)'], rtSoft: [8, 1, 40, .5, 'Ray-traced shadows: edge sharpness'], rtShadowK: [1, 0, 1, .05, 'Ray-traced shadows: strength'], rtAoK: [1, 0, 2, .05, 'Ray-traced occlusion: strength'], rtAoR: [2.5, .5, 10, .1, 'Ray-traced occlusion: radius (m)'] };
+
+/* =====================================================================
+   Predator Engine · water · constants, shader text and helpers of water_reflfix.js that other systems use (water/water_reflfix_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before water_reflfix.js.
+   ===================================================================== */
+const GE_WRF_DECL = `
+        uniform vec4 uSunFx; uniform vec3 uSunFx2; vec3 wrfSun=vec3(0.);   /* exact sun on, share of the old glint kept, smooth normals on, the sky has a true disc | the disc's radius (rad), its brightness, how much of the ripples and waves move it */`;
+const GE_WRF_NG = `
+          if(uSunFx.z>.5){ float so=t.a*smoothstep(.2,3.5,dW); ng=normalize(mix(ng,vec3(0.,1.,0.),so));   /* the sea: flat under the wave formula */
+            if(so<.99&&length(vP-uEye)<300.){ float tx=1./float(textureSize(uT,0).x); vec2 a=vec2(tx,0.), b=vec2(0.,tx); float wl=texture(uW,uv-a).r, wr=texture(uW,uv+a).r, wd=texture(uW,uv-b).r, wu=texture(uW,uv+b).r, mn=min(min(wl,wr),min(wd,wu));
+              if(mn>.01){ vec3 ns=normalize(vec3(wl+texture(uT,uv-a).r-wr-texture(uT,uv+a).r,2.*uS*tx,wd+texture(uT,uv-b).r-wu-texture(uT,uv+b).r)); ng=normalize(mix(ng,ns,smoothstep(.01,.1,mn)*(1.-so))); } } }`;
+const GE_WRF_REFL = `
+          if(uSunFx.z>.5) refl=mix(refl,body,smoothstep(.02,-.1,reflect(V,n).y)*.85);   /* a wave face that looks below the horizon mirrors the water in front of it, not the sky folded back up (the fold drew a bright line of horizon along every such face) */
+          if(uSunFx.x>.5){ vec3 R0=reflect(V,normalize(mix(vec3(0.,1.,0.),n,uSunFx2.z))); float sd=dot(R0,uSunL);   /* the disc sits where still water would mirror it; ripples and waves only nudge it (the glitter they make is the soft glint) */ if(sd>.994&&R0.y>0.){
+              if(uSunFx.w>.5){ float ang=length(cross(R0,uSunL)); refl=mix(refl,min(refl,textureLod(uSkyCube,normalize(R+normalize(vec3(uSunL.z,0.,-uSunL.x))*.3),2.).rgb*2.2),smoothstep(.9994,.9998,sd));   /* the blurred sun out: no brighter here than the sky 17 degrees to the side of it */
+                wrfSun=uSunC*uExp*uSunFx2.y*smoothstep(uSunFx2.x,uSunFx2.x*.83,ang)*(.4+.6*sqrt(max(1.-ang*ang/(uSunFx2.x*uSunFx2.x),0.)))*clamp((shd-.45)/.55,0.,1.); refl+=wrfSun; }   /* the disc in */
+              else if(R0.y>.02) refl=mix(refl,textureLod(uSkyCube,R0,0.).rgb,smoothstep(.994,.997,sd)); } }   /* the cube holds the sun: read where it truly is */`;
+const GE_WRF_COL = `
+          if(uSunFx.x>.5){ vec3 blob=uSunC*uExp*pow(max(dot(R,uSunL),0.),350.)*4.*shd; float keep=mix(uSunFx.y,max(uSunFx.y,.6),oc*clamp(uWaveH*2.5,0.,1.)); col-=blob*(1.-keep); ocGl=blob*keep+wrfSun*F; }   /* a sea with waves keeps most of the soft glitter (its ripples are finer than a pixel); calm water shows the disc */`;
+/* the sky cube's sun (sky/shaders.js): the lobe the library's sky draws is swapped for one of the asked width (uSunLobe: exponent, brightness; 0 = leave it) */
+const GE_WRF_CUBE = `
+          if(uSunLobe.x>0.&&uEnv==0&&rd.y>-.03){ float sd=max(dot(rd,uSunL),0.); c+=uSunC*(pow(sd,uSunLobe.x)*uSunLobe.y-pow(sd,1400.)*28.); }`;
 
 /* =====================================================================
    Predator Engine · water · reflection fixes (water/water_reflfix.js): class ReflFixSystem (ReflFix). v185. Two faults in what the water mirrors, each a setting.
@@ -43210,26 +44269,10 @@ GameEngine.schema.Reflections = { ...(GameEngine.schema.Reflections || {}),
    surface (water/ocean_surface.js) has its own sun glitter and normals and is not touched.
    ===================================================================== */
 const GE_WRF_NORMALS = ['Smooth (flat sea, lakes and rivers from the water map)', 'Faceted (the mesh, as before v185)'], GE_WRF_SUN = ['Exact disc (where and as large as the sky\'s sun)', 'Soft glint (as before v185)'];
-const GE_WRF_DECL = `
-        uniform vec4 uSunFx; uniform vec3 uSunFx2; vec3 wrfSun=vec3(0.);   /* exact sun on, share of the old glint kept, smooth normals on, the sky has a true disc | the disc's radius (rad), its brightness, how much of the ripples and waves move it */`;
-const GE_WRF_NG = `
-          if(uSunFx.z>.5){ float so=t.a*smoothstep(.2,3.5,dW); ng=normalize(mix(ng,vec3(0.,1.,0.),so));   /* the sea: flat under the wave formula */
-            if(so<.99&&length(vP-uEye)<300.){ float tx=1./float(textureSize(uT,0).x); vec2 a=vec2(tx,0.), b=vec2(0.,tx); float wl=texture(uW,uv-a).r, wr=texture(uW,uv+a).r, wd=texture(uW,uv-b).r, wu=texture(uW,uv+b).r, mn=min(min(wl,wr),min(wd,wu));
-              if(mn>.01){ vec3 ns=normalize(vec3(wl+texture(uT,uv-a).r-wr-texture(uT,uv+a).r,2.*uS*tx,wd+texture(uT,uv-b).r-wu-texture(uT,uv+b).r)); ng=normalize(mix(ng,ns,smoothstep(.01,.1,mn)*(1.-so))); } } }`;
-const GE_WRF_REFL = `
-          if(uSunFx.z>.5) refl=mix(refl,body,smoothstep(.02,-.1,reflect(V,n).y)*.85);   /* a wave face that looks below the horizon mirrors the water in front of it, not the sky folded back up (the fold drew a bright line of horizon along every such face) */
-          if(uSunFx.x>.5){ vec3 R0=reflect(V,normalize(mix(vec3(0.,1.,0.),n,uSunFx2.z))); float sd=dot(R0,uSunL);   /* the disc sits where still water would mirror it; ripples and waves only nudge it (the glitter they make is the soft glint) */ if(sd>.994&&R0.y>0.){
-              if(uSunFx.w>.5){ float ang=length(cross(R0,uSunL)); refl=mix(refl,min(refl,textureLod(uSkyCube,normalize(R+normalize(vec3(uSunL.z,0.,-uSunL.x))*.3),2.).rgb*2.2),smoothstep(.9994,.9998,sd));   /* the blurred sun out: no brighter here than the sky 17 degrees to the side of it */
-                wrfSun=uSunC*uExp*uSunFx2.y*smoothstep(uSunFx2.x,uSunFx2.x*.83,ang)*(.4+.6*sqrt(max(1.-ang*ang/(uSunFx2.x*uSunFx2.x),0.)))*clamp((shd-.45)/.55,0.,1.); refl+=wrfSun; }   /* the disc in */
-              else if(R0.y>.02) refl=mix(refl,textureLod(uSkyCube,R0,0.).rgb,smoothstep(.994,.997,sd)); } }   /* the cube holds the sun: read where it truly is */`;
-const GE_WRF_COL = `
-          if(uSunFx.x>.5){ vec3 blob=uSunC*uExp*pow(max(dot(R,uSunL),0.),350.)*4.*shd; float keep=mix(uSunFx.y,max(uSunFx.y,.6),oc*clamp(uWaveH*2.5,0.,1.)); col-=blob*(1.-keep); ocGl=blob*keep+wrfSun*F; }   /* a sea with waves keeps most of the soft glitter (its ripples are finer than a pixel); calm water shows the disc */`;
-/* the sky cube's sun (sky/shaders.js): the lobe the library's sky draws is swapped for one of the asked width (uSunLobe: exponent, brightness; 0 = leave it) */
-const GE_WRF_CUBE = `
-          if(uSunLobe.x>0.&&uEnv==0&&rd.y>-.03){ float sd=max(dot(rd,uSunL),0.); c+=uSunC*(pow(sd,uSunLobe.x)*uSunLobe.y-pow(sd,1400.)*28.); }`;
 class ReflFixSystem extends PESystem {
   static key = 'reflfix';
   static needs = [];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('water.reflfix', { label: 'Water reflections: smooth normals, the sun as a disc', file: 'water/water_reflfix.js', groups: ['Reflections'] });
     this.mode = 1;
@@ -43280,7 +44323,8 @@ GameEngine.schema.Reflections = { ...(GameEngine.schema.Reflections || {}), wate
    ===================================================================== */
 class FrameTimer extends PESystem {
   static key = 'frametime';
-  static needs = [];
+  static needs = ['lighting'];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('renderer.frametime', { label: 'Frame timer: CPU, GPU, refresh — what limits the frame rate', file: 'renderer/pe_frametime.js', groups: ['Lens (engine)'] });
     this.t0 = 0;
@@ -43295,22 +44339,22 @@ class FrameTimer extends PESystem {
   }
   init(R) {
     this.R = R;
-    const F = this, G = R.engine;
+    const F = this;
     Predator.step('renderer.frametime', 'frame timer: start', function () {
       F.start(this);
     }, -1000);
-    Object.assign(GameEngine, { passFrameT0() {
+    Predator.define({ passFrameT0() {
         F.gpuBegin(this);
       }, passFrameT1() {
         F.end(this);
       } });
     Predator.pass({ fn: 'passFrameT0', sys: 'renderer.frametime', label: 'frame timer: GPU start', reads: '', makes: '', at: 1 });
     Predator.pass({ fn: 'passFrameT1', sys: 'renderer.frametime', label: 'frame timer: end', reads: '', makes: '', at: 199 });
-    const h0 = G.hud;
-    G.hud = function () {
+    const h0 = this.R.core.hook('hud');
+    this.R.core.hook('hud', function () {
       const s = h0.call(this);
       return (s ? s + '\n' : '') + F.line();
-    };
+    });
     R.commands.on('frametime', () => this.report(), 'CPU and GPU time per frame and what limits the frame rate');
     GE.frametime = () => this.report();
   }
@@ -43325,7 +44369,7 @@ class FrameTimer extends PESystem {
     this.t0 = now;
   }
   prof(G) {
-    return !!(G.prof && G.prof.on);
+    return !!(this.R.lighting.prof && this.R.lighting.prof.on);
   } /* the pass profiler times the passes itself; one GPU timer at a time */
   gpuBegin(G) {
     if (this.ext === undefined)
@@ -43405,7 +44449,8 @@ class FrameTimer extends PESystem {
 const GE_SND_STEPS = [[/sand|beach|dune/i, 'step_sand'], [/snow|ice|glacier/i, 'step_snow'], [/rock|stone|cliff|road|asphalt|paved|board|gravel|concrete|lava|basalt/i, 'step_hard'], [/water|shallow|mud|swamp|marsh/i, 'step_water']];
 class SoundWorld extends PESystem {
   static key = 'soundworld';
-  static needs = ['sound', 'events', 'water', 'terrain'];
+  static needs = ['sound', 'events', 'water', 'terrain', 'frame', 'entities'];
+  static uses = ['steps', 'commands', 'vehicles', 'boat', 'fauna', 'props', 'weather']; /* asked for when they are there */
   constructor() {
     super('sound.world', { label: 'Sounds of the world: ambience, engines, footsteps, life, thunder', file: 'sound/pe_sound_world.js', groups: ['Sound'], isOn: P => P.sound !== false });
     this.loops = {};
@@ -43422,7 +44467,7 @@ class SoundWorld extends PESystem {
     E.on('footstep', e => {
       if (!e || !e.at)
         return;
-      if (typeof StepSnd !== 'undefined' && StepSnd.owns('step'))
+      if (this.R.steps && this.R.steps.owns('step'))
         return; /* footsteps by material (sound/pe_steps.js) unless set to the old rules */
       const nm = String(e.layer || e.ground || '');
       let k = 'step_grass';
@@ -43431,7 +44476,6 @@ class SoundWorld extends PESystem {
           k = s;
           break;
         }
-      const G = R.engine;
       if (this.R.water.seaBase && e.at[1] < .05)
         k = 'step_water';
       W.n.steps++;
@@ -43449,10 +44493,10 @@ class SoundWorld extends PESystem {
     E.on('impact', e => {
       if (!e || !e.at)
         return;
-      if (typeof StepSnd !== 'undefined' && StepSnd.owns('impact'))
+      if (this.R.steps && this.R.steps.owns('impact'))
         return;
       W.n.impacts++;
-      const G = R.engine, gnd = G.hAt && e.at[1] - this.R.terrain.heightAt(e.at[0], e.at[2]) < .6;
+      const gnd = this.R.terrain.heightAt && e.at[1] - this.R.terrain.heightAt(e.at[0], e.at[2]) < .6;
       S.play(gnd ? 'thump' : 'knock', { at: e.at, r: 60, gain: Math.min(.9, .15 + e.speed * .05), rate: gnd ? 1.4 + Math.random() * .3 : .9 + Math.random() * .3 });
     });
     E.on('shot', e => {
@@ -43479,15 +44523,15 @@ class SoundWorld extends PESystem {
       S.set(this.loops[key], o);
   }
   findShore(G) {
-    const e = G.eye || [0, 0, 0];
-    if (!G.baseWater || !G.hAt)
+    const e = this.R.frame.eye || [0, 0, 0];
+    if (!this.R.water.seaBase || !this.R.terrain.heightAt)
       return null;
-    const inSea = G.hAt(e[0], e[2]) < 0;
+    const inSea = this.R.terrain.heightAt(e[0], e[2]) < 0;
     let best = null;
     for (const r of [8, 18, 36, 70, 130, 220]) {
       for (let i = 0; i < 24; i++) {
         const a = i / 24 * Math.PI * 2, x = e[0] + Math.cos(a) * r, z = e[2] + Math.sin(a) * r;
-        if ((G.hAt(x, z) < 0) !== inSea) {
+        if ((this.R.terrain.heightAt(x, z) < 0) !== inSea) {
           best = [x, 0, z];
           break;
         }
@@ -43501,7 +44545,7 @@ class SoundWorld extends PESystem {
     const S = this.R.sound;
     if (!S.ctx || P.sound === false)
       return;
-    const e = G.eye || [0, 0, 0], wx = String(P.weather || 'Off'), storm = /Storm|Thunder|Hurricane/i.test(wx), rain = /Rain|Drizzle|Monsoon|Storm/i.test(wx);
+    const e = this.R.frame.eye || [0, 0, 0], wx = String(P.weather || 'Off'), storm = /Storm|Thunder|Hurricane/i.test(wx), rain = /Rain|Drizzle|Monsoon|Storm/i.test(wx);
     /* ambience */
     const wind = Math.min(1.2, ((P.windSpeed ?? 10) / 25) + (storm ? .5 : 0) + Math.max(0, e[1] - 30) / 400);
     this.keep('wind', wind > .03, 'wind', { global: true, gain: wind * .5, bus: 'ambience', rate: .85 + wind * .25 });
@@ -43521,7 +44565,7 @@ class SoundWorld extends PESystem {
     const boatOn = !!(Bs && Bs.on && B && B.pos);
     this.keep('boat', boatOn, 'jet', boatOn ? { at: B.pos, vel: B.v || [0, 0, 0], r: 150, gain: .25 + Math.min(.65, Math.abs(B.throttle || 0) * .6), rate: .7 + Math.min(.9, Math.abs(B.throttle || 0) * .6 + Math.hypot(...(B.v || [0, 0, 0])) / 40) } : {});
     /* the effect object: fire crackles, electricity hums */
-    const O = G.orb, ofx = P.orbFx, live = !!(O && O.c && ofx && ofx !== GE_ORBFX_OFF && P.onEffect !== false && !(GE_ORBFX.find(e => e.name === ofx) || {}).ownSound); /* ownSound: the effect plays its own */
+    const O = this.R.entities.orb, ofx = P.orbFx, live = !!(O && O.c && ofx && ofx !== GE_ORBFX_OFF && P.onEffect !== false && !(GE_ORBFX.find(e => e.name === ofx) || {}).ownSound); /* ownSound: the effect plays its own */
     const fire = live && /fire|flame|lava|ember|torch|burn|inferno|magma/i.test(ofx), zap = live && !fire && /plasma|lightning|electric|arc|spark|tesla|energy/i.test(ofx), sz = O && O.s || 1;
     this.keep('fx_fire', fire, 'crackle', fire ? { at: O.c, r: Math.min(220, sz * 6 + 40), gain: .8, noOcc: true } : {});
     this.keep('fx_zap', zap, 'hum', zap ? { at: O.c, r: Math.min(180, sz * 5 + 30), gain: .5, noOcc: true, rate: .95 + .05 * Math.sin(this.R.core.time || 0) } : {});
@@ -43678,7 +44722,8 @@ const GE_STEP_SND = { rock: 'step_hard' }; /* kinds that play a sound under anot
 })();
 class StepSoundSystem extends PESystem {
   static key = 'steps';
-  static needs = ['sound', 'events', 'terrain', 'water'];
+  static needs = ['sound', 'events', 'terrain', 'water', 'prints', 'roads', 'player'];
+  static uses = ['commands', 'spatial', 'rocks']; /* asked for when they are there */
   constructor() {
     super('sound.steps', { label: 'Footsteps and impacts by material', file: 'sound/pe_steps.js', groups: ['Footsteps'], isOn: P => P.sound !== false && P.stepSound !== 'Off' });
     this.n = {};
@@ -43709,20 +44754,19 @@ class StepSoundSystem extends PESystem {
   }
   /* the kind for a spot: the object under the foot first, then water over the ground, then the ground's material id, then its print ground */
   kindAt(x, y, z, code, ground, obj) {
-    const G = this.G;
     if (obj)
       return { kind: obj.kind, by: obj.by };
-    const ws = G.stillWaterAt ? G.stillWaterAt(x, z) : -1e9, h = this.R.terrain.heightAt(x, z);
+    const ws = this.R.water.stillWaterAt ? this.R.water.stillWaterAt(x, z) : -1e9, h = this.R.terrain.heightAt(x, z);
     if (ws - h > .05 || (this.R.water.seaBase && h < -.05))
       return { kind: 'water', by: 'water over the ground' };
     const rd = this.roadAt(x, z);
     if (rd)
       return rd;
-    if (code == null && G.ID && G.cellAt)
-      code = G.ID[G.cellAt(x, z)];
-    if (ground === undefined && G.prGround)
+    if (code == null && this.R.terrain.ID && this.R.terrain.cellAt)
+      code = this.R.terrain.ID[this.R.terrain.cellAt(x, z)];
+    if (ground === undefined && this.R.prints.prGround)
       try {
-        const m = G.prGround(this.P(), x, z);
+        const m = this.R.prints.prGround(this.P(), x, z);
         ground = m ? m.name : null;
       }
       catch (e) {
@@ -43738,11 +44782,11 @@ class StepSoundSystem extends PESystem {
   }
   /* a road under the foot: the road mask (the ground under a road mesh is painted dirt or scree), then the nearest road's surface: asphalt, dirt track, boardwalk, gravel */
   roadAt(x, z) {
-    const G = this.G, RM = G.RM;
-    if (!RM || !G.cellAt || !RM[G.cellAt(x, z)] || !G.roads)
+    const RM = this.R.roads.RM;
+    if (!RM || !this.R.terrain.cellAt || !RM[this.R.terrain.cellAt(x, z)] || !this.R.terrain.roads)
       return null;
     let best = null, bd = 1e9;
-    for (const r of G.roads) {
+    for (const r of this.R.terrain.roads) {
       const p = r.pts;
       if (!p)
         continue;
@@ -43809,7 +44853,7 @@ class StepSoundSystem extends PESystem {
     const P = this.P();
     if (P.sound === false || !this.owns('impact'))
       return;
-    const G = this.G, [x, y, z] = e.at, nearG = G.hAt && y - this.R.terrain.heightAt(x, z) < .8;
+    const [x, y, z] = e.at, nearG = this.R.terrain.heightAt && y - this.R.terrain.heightAt(x, z) < .8;
     const o = nearG ? null : this.objUnder(x, y + .6, z), r = o ? { kind: o.kind, by: o.by } : nearG ? this.kindAt(x, y, z) : { kind: 'rock', by: 'in the air' };
     this.impacts++;
     this.n['impact:' + r.kind] = (this.n['impact:' + r.kind] || 0) + 1;
@@ -43819,7 +44863,7 @@ class StepSoundSystem extends PESystem {
   }
   /* strides where the footprint system makes none: footprints off, or the player stands on something that is not the ground */
   stride(dt, P) {
-    const G = this.G, Y = G.ply, O = this.own;
+    const Y = this.R.player.ply, O = this.own;
     if (!Y || !Y.on || P.stepSound === 'Off' || typeof GP_HALF === 'undefined') {
       O.lx = null;
       return;
@@ -43835,8 +44879,8 @@ class StepSoundSystem extends PESystem {
     }
     const obj = onTop ? this.objUnder(p[0], foot, p[2]) || { kind: 'rock', by: 'on something solid' } : null, fx = -Math.sin(Y.yaw), fz = -Math.cos(Y.yaw);
     const say = (x, z, side) => {
-      const g = .06 * side, px = x + fz * g, pz = z - fx * g, id = G.ID && G.cellAt ? G.ID[G.cellAt(px, pz)] : 0;
-      this.G.events.emit('footstep', { at: [+px.toFixed(2), +(onTop ? foot : this.R.terrain.heightAt(px, pz)).toFixed(2), +pz.toFixed(2)], code: onTop ? (obj.mat ?? id) : id, layer: GE_MATS[id] || 'Auto', ground: onTop ? null : undefined, obj, own: true, speed: +Math.hypot(Y.vel[0], Y.vel[2]).toFixed(2) });
+      const g = .06 * side, px = x + fz * g, pz = z - fx * g, id = this.R.terrain.ID && this.R.terrain.cellAt ? this.R.terrain.ID[this.R.terrain.cellAt(px, pz)] : 0;
+      this.R.events.emit('footstep', { at: [+px.toFixed(2), +(onTop ? foot : this.R.terrain.heightAt(px, pz)).toFixed(2), +pz.toFixed(2)], code: onTop ? (obj.mat ?? id) : id, layer: GE_MATS[id] || 'Auto', ground: onTop ? null : undefined, obj, own: true, speed: +Math.hypot(Y.vel[0], Y.vel[2]).toFixed(2) });
     };
     if (O.lx == null) {
       O.lx = p[0];
@@ -44736,6 +45780,7 @@ const GE_SNDW_SCRIPT = [{ t: 0, key: 'bed', name: 'rain', o: { global: true, loo
 class SoundWorkletSystem extends PESystem {
   static key = 'soundwk';
   static needs = ['sound'];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('sound.worklet', { label: 'Sound on the audio thread: one worklet makes the sounds, the mixer sends levels', file: 'sound/pe_sound_worklet.js', groups: ['Sound'], isOn: P => P.sound !== false });
     this.eng = null;
@@ -44876,7 +45921,7 @@ class SoundWorkletSystem extends PESystem {
   }
   /* the same script through one engine, offline: a mixer of its own on an OfflineAudioContext (the real play, mix and stop code of sound/pe_sound.js) */
   async runOffline(script, sec, rate, useWk) {
-    const c = new OfflineAudioContext(2, Math.round(sec * rate), rate), S = Object.create(SoundSystem.prototype), t0 = performance.now();
+    const c = new OfflineAudioContext(2, Math.round(sec * rate), rate), S = Object.create(Object.getPrototypeOf(this.R.sound)), t0 = performance.now();
     Object.assign(S, { ctx: c, offline: true, built: false, banks: new Map(), buf: {}, v: new Map(), buses: { master: 1, effects: 1, ambience: 1, music: 1, voice: 1 }, node: {}, ears: { pos: [0, 0, 0], forward: [0, 0, -1], up: [0, 1, 0], right: [1, 0, 0], vel: [0, 0, 0] }, nextId: 1, asked: 0, paused: false, hrtf: false, t: 0, err: '', P: { soundDoppler: false, soundOcclusion: true } });
     S.occlude = V => {
       V.occ = V.o.testOcc || 0;
@@ -45014,6 +46059,7 @@ const GE_PREWARM_FLAGS = ['NOLAMP', 'NOSPOT', 'GBUF', 'PRINTS'];
 class ShaderPrewarm extends PESystem {
   static key = 'prewarm';
   static needs = [];
+  static uses = ['commands', 'deferred', 'tiers']; /* asked for when they are there */
   constructor() {
     super('renderer.prewarm', { label: 'Shader pre-warm: feature copies compiled ahead, in parallel', file: 'renderer/pe_prewarm.js', groups: ['Lens (engine)'] });
     this.progs = [];
@@ -45155,7 +46201,8 @@ const GE_COST_LIST = [['clouds', { onClouds: false }], ['shadows', { onShadows: 
   ['wildlife', { onWildlife: false }], ['weather', { onWeather: false }, P => !P.weather || P.weather === 'Off'], ['lens flare', { onFlare: false }]];
 class CostFinder extends PESystem {
   static key = 'costs';
-  static needs = ['frametime'];
+  static needs = ['frametime', 'camera'];
+  static uses = ['commands', 'tiers']; /* asked for when they are there */
   constructor() {
     super('renderer.costs', { label: 'Cost finder: what each feature costs on this device', file: 'renderer/pe_costs.js', groups: ['Lens (engine)'] });
     this.run = null;
@@ -45163,16 +46210,16 @@ class CostFinder extends PESystem {
   }
   init(R) {
     this.R = R;
-    const C = this, G = R.engine;
+    const C = this;
     Predator.step('renderer.costs', 'cost finder: one feature off at a time, frame time measured', function (dt, t, P) {
       C.frame(this, P, dt);
     }, -999);
-    const h0 = G.hud;
-    G.hud = function () {
+    const h0 = this.R.core.hook('hud');
+    this.R.core.hook('hud', function () {
       const s = h0.call(this);
       const l = C.line();
       return l ? (s ? s + '\n' : '') + l : s;
-    };
+    });
     R.commands.on('costs', () => {
       this.start();
       return { started: true, features: GE_COST_LIST.length, seconds: 'about ' + Math.round(GE_COST_LIST.length * 10.6 + 3) };
@@ -45181,8 +46228,8 @@ class CostFinder extends PESystem {
     GE.costs = () => new Promise(res => {
       this.start(res);
     });
-    const d0 = G.dispose;
-    G.dispose = function () {
+    const d0 = this.R.core.hook('dispose');
+    this.R.core.hook('dispose', function () {
       const R = C.run;
       if (R) {
         if (R.keep)
@@ -45190,7 +46237,7 @@ class CostFinder extends PESystem {
         C.run = null;
       }
       return d0.apply(this, arguments);
-    }; /* leaving mid-run puts the feature back */
+    }); /* leaving mid-run puts the feature back */
   }
   start(done) {
     if (this.run)
@@ -45289,12 +46336,12 @@ class CostFinder extends PESystem {
   }
 }
 /* the panel button (the results show on the HUD with Debug on, and in the report) */
-GameEngine.buttons.push([() => typeof Costs !== 'undefined' && Costs.run ? 'Cost finder: measuring… keep still' : 'Cost finder: what each feature costs here', () => {
-    if (typeof Costs === 'undefined')
+Predator.button([() => Predator.R.costs && Predator.R.costs.run ? 'Cost finder: measuring… keep still' : 'Cost finder: what each feature costs here', () => {
+    if (!Predator.R.costs)
       return;
-    Costs.start();
-    if (GameEngine.say)
-      GameEngine.say('cost finder: keep the camera still for two to three minutes; turn Debug on to see the result');
+    Predator.R.costs.start();
+    if (Predator.R.camera.say)
+      Predator.R.camera.say('cost finder: keep the camera still for two to three minutes; turn Debug on to see the result');
   }]);
 
 /* =====================================================================
@@ -45325,7 +46372,8 @@ fn n(p:${V2})->${T}{ let i=floor(p); var f=fract(p); f=f*f*(${L('3.')}-${L('2.')
 };
 class GpuSpeedTest extends PESystem {
   static key = 'gpuTest';
-  static needs = [];
+  static needs = ['camera'];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('renderer.gpuTest', { label: 'GPU speed test: WebGL2 against WebGPU on this device', file: 'renderer/pe_gpu_test.js', groups: ['Lens (engine)'] });
     this.last = null;
@@ -45783,8 +46831,8 @@ class GpuSpeedTest extends PESystem {
     if (typeof FXHost !== 'undefined' && !held)
       FXHost.hold(false);
     this.last = res;
-    if (GameEngine.say)
-      GameEngine.say('GPU speed test: ' + this.line() + ' | ' + this.line2() + ' | ' + this.line3());
+    if (this.R.camera.say)
+      this.R.camera.say('GPU speed test: ' + this.line() + ' | ' + this.line2() + ' | ' + this.line3());
     return res;
   }
   line2() {
@@ -45809,9 +46857,9 @@ class GpuSpeedTest extends PESystem {
     return `ms per heavy full-screen pass at ${L.size.join('x')}: WebGL2 ${f(g)}${L.webgl2err ? ' [' + L.webgl2err + ']' : ''} · WebGL2 mediump ${f(L.webglh)}${gain(L.webglh)}${L.webglhErr ? ' [' + L.webglhErr + ']' : ''} · WebGPU f32 ${L.webgpu || f(L.webgpu32) + gain(L.webgpu32)}${L.webgpuErr ? ' [' + L.webgpuErr + ']' : ''} · WebGPU f16 ${L.webgpu ? 'n/a' : f(L.webgpu16) + gain(L.webgpu16)}${L.webgpu16err ? ' [' + L.webgpu16err + ']' : ''}`;
   }
 }
-GameEngine.buttons.push([() => typeof GpuTest !== 'undefined' && GpuTest.running ? 'GPU speed test: measuring…' : 'GPU speed test: WebGL2 vs WebGPU', () => {
-    if (typeof GpuTest !== 'undefined')
-      GpuTest.run();
+Predator.button([() => Predator.R.gpuTest && Predator.R.gpuTest.running ? 'GPU speed test: measuring…' : 'GPU speed test: WebGL2 vs WebGPU', () => {
+    if (Predator.R.gpuTest)
+      Predator.R.gpuTest.run();
   }]);
 
 /* =====================================================================
@@ -45827,6 +46875,8 @@ GameEngine.buttons.push([() => typeof GpuTest !== 'undefined' && GpuTest.running
 class OverdrawView extends PESystem {
   static key = 'overdraw';
   static needs = [];
+  static persist = ['wrapped', 'dA', 'dE', 'dAI', 'dEI'];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('renderer.overdraw', { label: 'Overdraw view: how many times each pixel is shaded (debug)', file: 'renderer/pe_overdraw.js', groups: ['Lens (engine)'] });
     this.mode = 0;
@@ -45839,9 +46889,10 @@ class OverdrawView extends PESystem {
     this.stat = null;
     this.locs = new WeakMap();
   }
-  init(R) {
+  /* the context's draw calls, wrapped once for the page (reload keeps them: they call through to this object) */
+  wrap() {
     const S = this;
-    this.R = R;
+    this.wrapped = true;
     const g = gl;
     this.dA = g.drawArrays.bind(g);
     this.dE = g.drawElements.bind(g);
@@ -45880,6 +46931,12 @@ class OverdrawView extends PESystem {
         };
       }
     }
+  }
+  init(R) {
+    const S = this;
+    this.R = R;
+    if (!this.wrapped)
+      this.wrap();
     Predator.step('renderer.overdraw', 'overdraw view on or off', function (dt, t, P) {
       const m = P.overdrawView === 'See-through draws' ? 1 : P.overdrawView === 'Every draw' ? 2 : 0;
       if (m !== S.mode) {
@@ -45892,7 +46949,7 @@ class OverdrawView extends PESystem {
       for (const k of ['halfGround', 'halfPlants', 'halfWater', 'halfPost'])
         GE_HALF[k] = P[k] === true;
     }, 8); /* read by geUse (core/core_shaders.js) */
-    Object.assign(GameEngine, { passOverdraw(X) {
+    Predator.define({ passOverdraw(X) {
         S.show(X);
       } });
     Predator.pass({ fn: 'passOverdraw', sys: 'renderer.overdraw', label: 'overdraw view (debug)', reads: 'out', makes: '', at: 997 });
@@ -45950,7 +47007,6 @@ class OverdrawView extends PESystem {
       return;
     this.inDup = true;
     const rfb = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING), fb = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING);
-    const G = GameEngine;
     if (this.R.core.frameN !== this.frame) {
       this.frame = this.R.core.frameN;
       this.target();
@@ -46047,6 +47103,7 @@ class OverdrawView extends PESystem {
 class WebGPUBridge extends PESystem {
   static key = 'webgpu';
   static needs = [];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('renderer.webgpu', { label: 'WebGPU beside WebGL: the hybrid port (device, canvas bridge)', file: 'renderer/pe_webgpu.js', groups: ['Lens (engine)'] });
     this.want = false;
@@ -46075,7 +47132,7 @@ class WebGPUBridge extends PESystem {
       if (S.ready && P.webgpuTest)
         S.test(t);
     }, 9);
-    Object.assign(GameEngine, { passWebGPUTest(X) {
+    Predator.define({ passWebGPUTest(X) {
         if (S.ready && state.game_engine.fx.webgpuTest && S.bridges.test)
           S.showTest(X);
       } });
@@ -46298,6 +47355,19 @@ class WebGPUBridge extends PESystem {
 }
 
 /* =====================================================================
+   Predator Engine · renderer · constants, shader text and helpers of pe_emissive.js that other systems use (renderer/pe_emissive_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before pe_emissive.js.
+   ===================================================================== */
+const GE_EMIT_GLSL = `
+#ifdef GE_EMIT
+  layout(location=3) out vec4 oE;
+  void geEm(vec3 c,float a){ oE=vec4(max(c,vec3(0.)),a); }
+#else
+  void geEm(vec3 c,float a){}
+#endif
+`;
+
+/* =====================================================================
    Predator Engine · renderer · the emissive layer (renderer/pe_emissive.js): class EmissiveLayer (Emissive). v180.
    One layer for every light-giving surface, fed by the same draws that put those surfaces on screen, and blurred by the one bloom chain the post step already has.
    How: a half-float texture the size of the scene is attached to the scene buffer and to the water/finish buffer as their fourth colour target (slot 3). It is
@@ -46310,18 +47380,11 @@ class WebGPUBridge extends PESystem {
    Setting bloomSource (group Lens (engine)): Bright pixels (the old way, the layer is not made), Emissive layer only, Both (default; with nothing glowing the
    picture is the same as before). emissiveK scales the layer. Command: emissive.
    ===================================================================== */
-const GE_EMIT_GLSL = `
-#ifdef GE_EMIT
-  layout(location=3) out vec4 oE;
-  void geEm(vec3 c,float a){ oE=vec4(max(c,vec3(0.)),a); }
-#else
-  void geEm(vec3 c,float a){}
-#endif
-`;
 const GE_BLOOM_SRC = ['Bright pixels (old)', 'Emissive layer only', 'Both (the brighter of the two)'];
 class EmissiveLayer extends PESystem {
   static key = 'emissive';
-  static needs = [];
+  static needs = ['renderer'];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('renderer.emissive', { label: 'Emissive layer: every glowing surface in one layer for the one bloom chain', file: 'renderer/pe_emissive.js', groups: ['Lens (engine)'] });
     this.active = false;
@@ -46347,10 +47410,10 @@ class EmissiveLayer extends PESystem {
       S.active = S.want(P);
       S.P = P;
     }, 9);
-    Object.assign(GameEngine, { passEmClear(X) {
+    Predator.define({ passEmClear(X) {
         S.clear(X);
       } });
-    Object.assign(GameEngine, { passEmOff() {
+    Predator.define({ passEmOff() {
         S.off();
       } });
     for (const at of [100.7, 101.1, 102.1, 103, 106.1, 107, 140, 198])
@@ -46360,7 +47423,7 @@ class EmissiveLayer extends PESystem {
         S.sync(P);
     };
     Predator.pass({ fn: 'passEmClear', sys: this.name, label: 'emissive layer: attach and clear', reads: 'g fin', makes: '', at: 84 });
-    GameEngine.emissive = this;
+    this.R.renderer.emissiveLayer = this;
     R.commands.on('emissive', () => this.report(), 'emissive layer: on, size, which draws wrote to it');
     GE.emissive = () => this.report();
   }
@@ -46472,32 +47535,10 @@ class EmissiveLayer extends PESystem {
 }
 
 /* =====================================================================
-   Predator Engine · materials · emissive materials (materials/pe_emissive_mat.js): class EmissiveMaterials (EmMat). v181.
-   Any material can give off light: its `emissive` is a colour times a strength, optionally times a map. The light is added to the surface's own colour (it
-   lights itself, day or night, and is not shadowed) and is handed to the one emissive layer (renderer/pe_emissive.js), so the one bloom chain makes it glow
-   without lowering the bloom threshold.
-   A material's emissive, written the same way everywhere (EmMat.spec):  '#ff6020'  |  [r,g,b]  |  {color, strength, map, scale, pulse, image}
-   map   'flat' (default) | 'veins' (ridged noise) | 'crystal' (facets, some cells lit) | 'lava' (cracks) | 'image' (a picture, laid on three ways by the normal)
-   image a URL, an <img>/<canvas>/ImageBitmap or a WebGL texture, for map 'image' (the picture's colour multiplies the colour)
-   Where it is used now:
-   rocks   (rocks/ge_rocks.js)  setting Glow: rocks (None, Glowing crystal, Lava rock, Glowing veins, Custom) on a share of the rocks, picked per rock; and the rock
-       mix "Glowing crystals and lava" (rock-smasher's glowing crystal, magma and lava-flow shapes, always lit)
-   props   (props/ge_props.js)  sea stacks (Glow: sea stacks); while it is on, the buoys' blinking lamps feed the layer too
-   ground  (terrain/shaders.js) a ground layer may carry emissive (Glow: ground): Lava on the Volcanic layer, glowing veins on the dead-flesh world's raised lines
-       (found in the height map itself), or Custom: any layer or every layer, with a map from the layer's own texture (its cavities or its high points)
-   the car and the boat already glow from their models' emissive maps (lamps, brake lights, the boat's glowing hardware); placed objects (GE.addObject) have glow
-   API: EmMat.set(target, spec) overrides the settings for 'rocks', 'props' or 'ground:<layer name or index>' (null clears); GE.emissiveMat() reports.
-   Cost: nothing while every Glow setting is None: the shaders still contain the code, but their emissive slot stays off and the ground's part is compiled out
-   (shader flag GE_GEM).
+   Predator Engine · materials · constants, shader text and helpers of pe_emissive_mat.js that other systems use (materials/pe_emissive_mat_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before pe_emissive_mat.js.
    ===================================================================== */
 const GE_EM_MAPS = ['flat', 'veins', 'crystal', 'lava', 'image'];
-const GE_EM_ROCK = ['None (old)', 'Glowing crystal', 'Lava rock', 'Glowing veins', 'Custom'];
-const GE_EM_PROP = ['None (old)', 'Glowing veins', 'Lava cracks', 'Crystal', 'Custom'];
-const GE_EM_GROUND = ['None (old)', 'Lava (Volcanic ground)', 'Glowing veins (raised lines)', 'Custom'];
-const GE_GEM_MAPS = ['Flat colour', 'Texture cavities', 'Texture high points', 'Raised lines (from the height map)', 'Lava cracks (noise)'];
-const GE_EM_PRE = { 'Glowing crystal': { color: [.35, .8, 1], strength: 2.5, map: 'crystal', scale: 1.2, pulse: .25 }, 'Lava rock': { color: [1, .32, .06], strength: 3, map: 'lava', scale: .9, pulse: .3 },
-  'Glowing veins': { color: [.9, .15, .35], strength: 2, map: 'veins', scale: 1.4, pulse: .2 }, 'Lava cracks': { color: [1, .32, .06], strength: 3, map: 'lava', scale: .35, pulse: .3 },
-  'Crystal': { color: [.35, .8, 1], strength: 2, map: 'crystal', scale: .5, pulse: .2 } };
 /* the object shaders' part: uEmC = colour, strength; uEmM = map, scale, pulse, time */
 const GE_EM_GLSL = `uniform vec4 uEmC,uEmM; uniform sampler2D uEmMap;
   float emH3(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
@@ -46541,6 +47582,33 @@ const GE_TEM_GLSL = `${GE_EMIT_GLSL} uniform vec4 uEmL[${GE_NL}], uGem; uniform 
     return vec3(0.);
 #endif
   }`;
+
+/* =====================================================================
+   Predator Engine · materials · emissive materials (materials/pe_emissive_mat.js): class EmissiveMaterials (EmMat). v181.
+   Any material can give off light: its `emissive` is a colour times a strength, optionally times a map. The light is added to the surface's own colour (it
+   lights itself, day or night, and is not shadowed) and is handed to the one emissive layer (renderer/pe_emissive.js), so the one bloom chain makes it glow
+   without lowering the bloom threshold.
+   A material's emissive, written the same way everywhere (EmMat.spec):  '#ff6020'  |  [r,g,b]  |  {color, strength, map, scale, pulse, image}
+   map   'flat' (default) | 'veins' (ridged noise) | 'crystal' (facets, some cells lit) | 'lava' (cracks) | 'image' (a picture, laid on three ways by the normal)
+   image a URL, an <img>/<canvas>/ImageBitmap or a WebGL texture, for map 'image' (the picture's colour multiplies the colour)
+   Where it is used now:
+   rocks   (rocks/ge_rocks.js)  setting Glow: rocks (None, Glowing crystal, Lava rock, Glowing veins, Custom) on a share of the rocks, picked per rock; and the rock
+       mix "Glowing crystals and lava" (rock-smasher's glowing crystal, magma and lava-flow shapes, always lit)
+   props   (props/ge_props.js)  sea stacks (Glow: sea stacks); while it is on, the buoys' blinking lamps feed the layer too
+   ground  (terrain/shaders.js) a ground layer may carry emissive (Glow: ground): Lava on the Volcanic layer, glowing veins on the dead-flesh world's raised lines
+       (found in the height map itself), or Custom: any layer or every layer, with a map from the layer's own texture (its cavities or its high points)
+   the car and the boat already glow from their models' emissive maps (lamps, brake lights, the boat's glowing hardware); placed objects (GE.addObject) have glow
+   API: EmMat.set(target, spec) overrides the settings for 'rocks', 'props' or 'ground:<layer name or index>' (null clears); GE.emissiveMat() reports.
+   Cost: nothing while every Glow setting is None: the shaders still contain the code, but their emissive slot stays off and the ground's part is compiled out
+   (shader flag GE_GEM).
+   ===================================================================== */
+const GE_EM_ROCK = ['None (old)', 'Glowing crystal', 'Lava rock', 'Glowing veins', 'Custom'];
+const GE_EM_PROP = ['None (old)', 'Glowing veins', 'Lava cracks', 'Crystal', 'Custom'];
+const GE_EM_GROUND = ['None (old)', 'Lava (Volcanic ground)', 'Glowing veins (raised lines)', 'Custom'];
+const GE_GEM_MAPS = ['Flat colour', 'Texture cavities', 'Texture high points', 'Raised lines (from the height map)', 'Lava cracks (noise)'];
+const GE_EM_PRE = { 'Glowing crystal': { color: [.35, .8, 1], strength: 2.5, map: 'crystal', scale: 1.2, pulse: .25 }, 'Lava rock': { color: [1, .32, .06], strength: 3, map: 'lava', scale: .9, pulse: .3 },
+  'Glowing veins': { color: [.9, .15, .35], strength: 2, map: 'veins', scale: 1.4, pulse: .2 }, 'Lava cracks': { color: [1, .32, .06], strength: 3, map: 'lava', scale: .35, pulse: .3 },
+  'Crystal': { color: [.35, .8, 1], strength: 2, map: 'crystal', scale: .5, pulse: .2 } };
 /* the Glow settings */
 GameEngine.schema['Glow (emissive materials)'] = {
   rockEm: { v: GE_EM_ROCK[0], options: GE_EM_ROCK, label: 'Glow: rocks' }, rockEmShare: [.3, 0, 1, .01, 'Rocks that glow (share, picked per rock)'],
@@ -46561,7 +47629,8 @@ if (GameEngine.schema.Rocks && GameEngine.schema.Rocks.rockMix)
 const GE_EM_KIND = { glowcrystal: 'Glowing crystal', magma: 'Lava rock', lavaflow: 'Lava rock' };
 class EmissiveMaterials extends PESystem {
   static key = 'emissiveMat';
-  static needs = [];
+  static needs = ['renderer'];
+  static uses = ['ocean', 'emissive', 'rocks', 'log', 'commands']; /* asked for when they are there */
   constructor() {
     super('materials.emissive', { label: 'Emissive materials: a colour x strength (x map) that lights the surface and feeds the emissive layer', file: 'materials/pe_emissive_mat.js', groups: ['Glow (emissive materials)'] });
     this.over = {};
@@ -46572,8 +47641,8 @@ class EmissiveMaterials extends PESystem {
   }
   init(R) {
     this.R = R;
-    const S = this, G = R.engine;
-    GameEngine.emMat = this;
+    const S = this;
+    this.R.renderer.emissiveMats = this;
     Predator.step(this.name, 'which materials glow this frame', (dt, t, P) => {
       S.P = P;
       S.t = this.R.core.time || 0;
@@ -46582,16 +47651,16 @@ class EmissiveMaterials extends PESystem {
       S.on.ground = S.groundOn(P);
       S.on.glint = P.glintEm === true && (P.glintEmK ?? 1) > 0;
       for (const [k, on, nm] of [['rock', S.on.rocks, 'rocks'], ['prop', S.on.props, 'sea stacks'], ['terrain', S.on.ground || S.on.glint, 'ground'], ['water', S.on.glint, 'sea glint']])
-        if (G.p && G.p[k]) {
-          G.p[k]._em = on;
-          G.p[k]._tag = nm;
+        if (this.R.core.programs && this.R.core.programs[k]) {
+          this.R.core.programs[k]._em = on;
+          this.R.core.programs[k]._tag = nm;
         }
-      if (typeof OcSurf !== 'undefined' && OcSurf.prog) {
-        OcSurf.prog._em = S.on.glint;
-        OcSurf.prog._tag = 'ocean glint';
+      if (this.R.ocean && this.R.ocean.prog) {
+        this.R.ocean.prog._em = S.on.glint;
+        this.R.ocean.prog._tag = 'ocean glint';
       }
     }, 9); /* off: their emissive slot stays off (no cost, the old picture) */
-    Predator.flag(this.name, () => (this.on.ground || this.on.glint) && typeof Emissive !== 'undefined' && Emissive.active ? 'GEM' : '');
+    Predator.flag(this.name, () => (this.on.ground || this.on.glint) && this.R.emissive && this.R.emissive.active ? 'GEM' : '');
     Predator.uniforms(this.name, 3, function () {
       return S.groundU();
     });
@@ -46724,8 +47793,8 @@ class EmissiveMaterials extends PESystem {
       delete this.over[target];
     else
       this.over[target] = spec;
-    if (target === 'rocks' && typeof Rocks !== 'undefined')
-      Rocks.sig = '';
+    if (target === 'rocks' && this.R.rocks)
+      this.R.rocks.sig = '';
     return this.report();
   }
   whiteTex() {
@@ -46762,8 +47831,8 @@ class EmissiveMaterials extends PESystem {
       im.crossOrigin = 'anonymous';
       im.onload = () => up(im);
       im.onerror = () => {
-        if (typeof PELog !== 'undefined')
-          PELog.add('emissive map', 'could not load ' + String(src).slice(0, 120));
+        if (this.R.log)
+          this.R.log.add('emissive map', 'could not load ' + String(src).slice(0, 120));
       };
       im.src = src;
     }
@@ -46773,7 +47842,7 @@ class EmissiveMaterials extends PESystem {
   }
   report() {
     const P = this.P || {};
-    return { rocks: this.on.rocks ? this.rockMode(P) + (/Glowing crystals/.test(P.rockMix || '') ? ' + glowing rock mix' : '') : 'off', glowingRocks: typeof Rocks !== 'undefined' ? Rocks.list.filter(r => r.glow && !r.smashed).length : 0,
+    return { rocks: this.on.rocks ? this.rockMode(P) + (/Glowing crystals/.test(P.rockMix || '') ? ' + glowing rock mix' : '') : 'off', glowingRocks: this.R.rocks ? this.R.rocks.list.filter(r => r.glow && !r.smashed).length : 0,
       props: this.on.props ? (P.propEm || 'set') : 'off', ground: this.on.ground ? this.groundMode(P) : 'off', glints: this.on.glint ? 'into the emissive layer' : 'off', overrides: Object.keys(this.over) };
   }
   line() {
@@ -46793,7 +47862,8 @@ class EmissiveMaterials extends PESystem {
    ===================================================================== */
 class EnginePost extends PESystem {
   static key = 'post';
-  static needs = [];
+  static needs = ['camera', 'renderer'];
+  static uses = ['fallLens', 'emissive']; /* asked for when they are there */
   constructor() {
     super('renderer.post', { label: 'Post chain: bloom, rays, tone mapping, colour, grade', file: 'renderer/pe_post.js', groups: ['Lens (engine)'] });
     this.pp = null;
@@ -46805,9 +47875,9 @@ class EnginePost extends PESystem {
   init(R) {
     this.R = R;
     const S = this;
-    GameEngine.ownPost = function (src, P, t, light) {
+    this.R.core.hook('ownPost', function (src, P, t, light) {
       S.run(src, P, t, light);
-    }; /* the page calls this instead of its own chain while the engine is on screen */
+    }); /* the page calls this instead of its own chain while the engine is on screen */
   }
   progs() {
     if (this.pp)
@@ -46894,7 +47964,7 @@ uniform sampler2D uScene,uBloom,uRays; ${GE_FALL_FN} ${GE_LENS_DIRT} vec4 gF; ve
     pass(this.pp.comp, { uFL: FL, uFLd: 1, uDirtK: dk > 0 && dl ? dk : 0, uDirtB: dl || this.bL[0], uScene: src, uBloom: this.bL[0], uRays: this.rF, uTM: { i: Math.max(0, ['ACES', 'PBR Neutral', 'None', 'AgX'].indexOf(P.tonemap || 'ACES')) }, uExposure: P.exposure, uBloomI: P.bloom / this.bL.length, uRaysI: P.rays, uRayCol: hex2lin(P.rayColor),
       uHaze: P.haze, uHazeScale: P.hazeScale, uHazeSpeed: P.hazeSpeed, uTime: t, uVig: P.vignette, uGrain: P.grain, uAspect: this.w / this.h,
       uHue: P.hue * Math.PI / 180, uSat: P.saturation, uCon: P.contrast, uTint: hex2rgb(P.tint), uVib: P.vibrance || 0, uSharp: P.sharpen || 0, uTx: [1 / this.w, 1 / this.h],
-      ...(cf => ({ uCamFx: cf ? [cf.blur || 0, cf.ca || 0, cf.vig || 0, cf.grain || 0] : [0, 0, 0, 0], uCamFx2: cf ? [cf.bars || 0, cf.flash || 0, 0, 0] : [0, 0, 0, 0], uFlashC: cf && cf.flashC || [1, 1, 1] }))(GameEngine.camFx), ...(g => g && g.tex ? { uLut: { tex: g.tex }, uLutK: g.k } : { uLutK: 0 })(GameEngine.grade) }, null);
+      ...(cf => ({ uCamFx: cf ? [cf.blur || 0, cf.ca || 0, cf.vig || 0, cf.grain || 0] : [0, 0, 0, 0], uCamFx2: cf ? [cf.bars || 0, cf.flash || 0, 0, 0] : [0, 0, 0, 0], uFlashC: cf && cf.flashC || [1, 1, 1] }))(this.R.camera.camFx), ...(g => g && g.tex ? { uLut: { tex: g.tex }, uLutK: g.k } : { uLutK: 0 })(this.R.renderer.gradeLut) }, null);
   }
   /* the page's runPost, with this engine's buffers (copied in v139) */
   run(src, P, t, light) {
@@ -46914,10 +47984,10 @@ uniform sampler2D uScene,uBloom,uRays; ${GE_FALL_FN} ${GE_LENS_DIRT} vec4 gF; ve
     gePA('(post start)');
     this.fl = null;
     const flM = (P.fallLensMerge || GE_PA_FALL[1]) !== GE_PA_FALL[0];
-    for (const fx of GameEngine.screenFx || [])
+    for (const fx of this.R.renderer.screenFx || [])
       if (fx.on()) {
-        if (flM && fx.name === 'water on the lens' && typeof FallLensFx !== 'undefined') {
-          this.fl = [Math.min(FallLensFx.k, 1.2), FallLensFx.sheet, src.w / src.h, t];
+        if (flM && fx.name === 'water on the lens' && this.R.fallLens) {
+          this.fl = [Math.min(this.R.fallLens.k, 1.2), this.R.fallLens.sheet, src.w / src.h, t];
           continue;
         }
         src = fx.apply(src, t);
@@ -46933,12 +48003,12 @@ uniform sampler2D uScene,uBloom,uRays; ${GE_FALL_FN} ${GE_LENS_DIRT} vec4 gF; ve
       return this.comp(src, P, t);
     } /* v181: nothing would be added */
     {
-      const em = typeof Emissive !== 'undefined' ? Emissive.tex() : null, md = em ? Emissive.mode(P) : 0;
+      const em = this.R.emissive ? this.R.emissive.tex() : null, md = em ? this.R.emissive.mode(P) : 0;
       pass(this.pp.pre, { uFL: this.fl || [0, 1, 1, 0], uFLd: .5, uSrc: src, uTexel: src.texel, uThresh: P.bloomThresh, uKnee: .5, uEm: em || src, uEmK: P.emissiveK ?? 1, uEmMode: md }, this.bL[0]);
       gePA('post: bloom bright pass (+emissive layer)');
     } /* one bright pass, one blur, for every source */
     if (P.rays > 0)
-      pass(this.pp.rays, { uSrc: this.bL[0], uLight: light || [.5, .5], uDensity: P.rayDensity, uDecay: P.rayDecay, uN: P.raySamples, uFade: GameEngine.rayFade ? 1 : 0 }, this.rF);
+      pass(this.pp.rays, { uSrc: this.bL[0], uLight: light || [.5, .5], uDensity: P.rayDensity, uDecay: P.rayDecay, uN: P.raySamples, uFade: this.R.renderer.rayFade ? 1 : 0 }, this.rF);
     else {
       target(this.rF);
       gl.clearColor(0, 0, 0, 1);
@@ -46959,6 +48029,42 @@ uniform sampler2D uScene,uBloom,uRays; ${GE_FALL_FN} ${GE_LENS_DIRT} vec4 gF; ve
 }
 
 /* =====================================================================
+   Predator Engine · renderer · constants, shader text and helpers of pe_post_audit.js that other systems use (renderer/pe_post_audit_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before pe_post_audit.js.
+   ===================================================================== */
+const GE_PA_TAA = ['Resolve, then copy (old)', 'One pass (resolve writes the picture too)'];
+const GE_PA_FALL = ['Own full-screen pass (old)', 'Inside the bloom and the final combine'];
+const GE_PA_AO = ['A pass each (old)', 'One pass with the deferred lights'];
+/* a step inside a pass names its own time while an audit runs (costs one flag check otherwise) */
+function gePA(lab) {
+  const A = Predator.R.renderer.postAudit;
+  if (A && A.on)
+    A.lap(lab);
+}
+/* water on the lens (water/fall_lens.js, GE_FALL_LENS) as a function, so the bloom's bright pass and the final combine can each read the scene through it
+   instead of a full-screen pass making a bent copy first (setting fallLensMerge). uFL = strength, sheet, aspect, time; uFLd scales the bead bend's
+   screen derivative to the full-size pass's (the bright pass is half size). The bend is worked out once per pixel (geFallP), then each tap reads through it
+   (geFallC). Only called under a uniform condition (uFL.x>0), so the derivatives are defined. */
+const GE_FALL_FN = `uniform vec4 uFL; uniform float uFLd;
+  float flH(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+  float flN(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(flH(i),flH(i+vec2(1,0)),f.x),mix(flH(i+vec2(0,1)),flH(i+vec2(1,1)),f.x),f.y); }
+  /* the bend at this pixel: offset (xy), smear length (z), streak (w); worked out once per pixel and used for every tap of the pass */
+  vec4 geFallP(vec2 uv){ float uK=uFL.x, uSheet=uFL.y, uA=uFL.z, uT=uFL.w; float x=uv.x*uA*7.;
+    float rate=1.2+flN(vec2(x*.6,3.))*1.4; vec2 q=vec2(x,uv.y*2.6+uT*rate*2.4);
+    float s=flN(q)*.6+flN(q*vec2(2.3,1.7)+5.)*.4, s2=flN(vec2(x*3.1,uv.y*6.+uT*rate*4.5)), dr=flN(vec2(uv.x*uA*18.,uv.y*18.+uT*.6));
+    vec2 off=vec2((s-.5)*.07+(s2-.5)*.025,(s-.5)*.035)*uK*uSheet;
+    float drop=smoothstep(.82,.93,dr)*(1.-uSheet)*uK; off+=vec2(dFdx(dr),dFdy(dr))*uFLd*drop*6.;
+    return vec4(off,.012*uK*uSheet,smoothstep(.6,.9,s2)*uK*uSheet); }
+  vec3 geFallC(sampler2D S,vec2 uv,vec4 F){ float uK=uFL.x, uSheet=uFL.y; vec2 o=uv+F.xy; float b=F.z;
+    vec3 c=(texture(S,o).rgb*2.+texture(S,o+vec2(0.,b)).rgb+texture(S,o-vec2(0.,b)).rgb)*.25; float lum=dot(c,vec3(.3,.5,.2));
+    c=mix(c,c*1.12+vec3(.07,.09,.1)*(lum+.15),F.w*.7); c=mix(c,c*vec3(.84,.94,1.)+vec3(.02,.03,.04)*(lum+.2),uK*.4*uSheet); return c; }`;
+/* dirt on the lens, lit by the bloom (setting lensDirtK): smudges and specks, multiplied by a wide bloom level in the final combine */
+const GE_LENS_DIRT = `uniform sampler2D uDirtB; uniform float uDirtK;
+  float ldH(vec2 p){ return fract(sin(dot(p,vec2(41.3,289.1)))*15731.743); }
+  float geDirt(vec2 uv,float asp){ vec2 p=uv*vec2(asp,1.); float m=smoothstep(.5,.85,noise(vec3(p*2.6,4.1)))*.55+smoothstep(.6,.9,noise(vec3(p*7.,9.3)))*.25;
+    vec2 g=p*9., i=floor(g), f=fract(g)-.5; vec2 o=vec2(ldH(i),ldH(i+7.3))-.5; float r=.12+.22*ldH(i+3.1); m+=smoothstep(r,r*.55,length(f-o*.5))*step(.55,ldH(i+11.))*.7; return m; }`;
+
+/* =====================================================================
    Predator Engine · renderer · the post audit and the merge switches (renderer/pe_post_audit.js): class PostAuditSystem (PostAudit). v181.
    What it does: measures, pass by pass, every step that blurs or lays one picture over another (bloom, light rays, the clouds' upscale chain, glows, lens,
    ambient occlusion and its blur, deferred lights, anti-aliasing, the final pass and the final combine), so the ones that give the same result can be
@@ -46976,9 +48082,6 @@ uniform sampler2D uScene,uBloom,uRays; ${GE_FALL_FN} ${GE_LENS_DIRT} vec4 gF; ve
    bloomSkip     no bloom chain at all when bloom, light rays and heat haze are all 0 (the picture is the same: nothing would be added).
    lensDirtK     new look, default 0: dirt on the lens lit by the bloom's widest level (every bright light, not just the sun), in the final combine; no pass.
    ===================================================================== */
-const GE_PA_TAA = ['Resolve, then copy (old)', 'One pass (resolve writes the picture too)'];
-const GE_PA_FALL = ['Own full-screen pass (old)', 'Inside the bloom and the final combine'];
-const GE_PA_AO = ['A pass each (old)', 'One pass with the deferred lights'];
 Object.assign(GameEngine.schema['Lens (engine)'], {
   taaDirect: { v: GE_PA_TAA[1], options: GE_PA_TAA, label: 'Anti-aliasing: resolve and copy, or one pass that writes both' },
   fallLensMerge: { v: GE_PA_FALL[1], options: GE_PA_FALL, label: 'Water on the lens: its own pass, or inside the bloom and final combine' },
@@ -46986,15 +48089,10 @@ Object.assign(GameEngine.schema['Lens (engine)'], {
   bloomSkip: { v: true, label: 'Skip the bloom chain when bloom, rays and haze are all 0' },
   lensDirtK: [0, 0, 2, .05, 'Lens dirt lit by every bright light (from the bloom)']
 });
-/* a step inside a pass names its own time while an audit runs (costs one flag check otherwise) */
-function gePA(lab) {
-  const A = GameEngine.audit;
-  if (A && A.on)
-    A.lap(lab);
-}
 class PostAuditSystem extends PESystem {
   static key = 'postAudit';
-  static needs = [];
+  static needs = ['renderer'];
+  static uses = ['ssao', 'fallLens', 'post', 'commands']; /* asked for when they are there */
   constructor() {
     super('renderer.postAudit', { label: 'Post audit: time every blur and combine pass; the merge switches', file: 'renderer/pe_post_audit.js', groups: ['Lens (engine)'] });
     this.on = false;
@@ -47009,7 +48107,7 @@ class PostAuditSystem extends PESystem {
   }
   init(R) {
     this.R = R;
-    GameEngine.audit = this;
+    this.R.renderer.postAudit = this;
     let fr = 0;
     Predator.step(this.name, 'post audit: wrap the passes once (they then only check one flag)', () => {
       if (!this.wrapped && ++fr > 2)
@@ -47047,10 +48145,10 @@ class PostAuditSystem extends PESystem {
     if (this.wrapped)
       return;
     this.wrapped = true;
-    const A = this, G = GameEngine;
+    const A = this;
     for (const p of Predator.passes) {
-      const f = G[p.fn];
-      if (typeof f !== 'function' || f._pa)
+      const f = this.R.core.hook(p.fn);
+      if (typeof f !== 'function' || f.at.fn._pa)
         continue;
       const lab = p.label || p.fn;
       const w = function (X) {
@@ -47062,11 +48160,11 @@ class PostAuditSystem extends PESystem {
         return r;
       };
       w._pa = 1;
-      G[p.fn] = w;
+      this.R.core.hook(p.fn, w, this.name);
     }
     for (const [fn, lab] of [['taaResolve', 'anti-aliasing (TAA): copy to the picture'], ['aeStep', 'auto exposure meter']]) {
-      const f = G[fn];
-      if (typeof f !== 'function' || f._pa)
+      const f = this.R.core.hook(fn);
+      if (typeof f !== 'function' || f.at.fn._pa)
         continue;
       const w = function (...a) {
         if (!A.on)
@@ -47077,7 +48175,7 @@ class PostAuditSystem extends PESystem {
         return r;
       };
       w._pa = 1;
-      G[fn] = w;
+      this.R.core.hook(fn, w, this.name);
     }
     if (typeof CloudSurf !== 'undefined' && CloudSurf.draw && !CloudSurf.draw._pa) {
       const f = CloudSurf.draw;
@@ -47092,7 +48190,7 @@ class PostAuditSystem extends PESystem {
       w._pa = 1;
       CloudSurf.draw = w;
     }
-    const op = G.ownPost;
+    const op = this.R.core.hook('ownPost');
     if (op && !op._pa) {
       const w = function (...a) {
         A.postArgs = a;
@@ -47105,7 +48203,7 @@ class PostAuditSystem extends PESystem {
         return r;
       };
       w._pa = 1;
-      G.ownPost = w;
+      this.R.core.hook('ownPost', w, this.name);
     }
   }
   frame() {
@@ -47158,14 +48256,14 @@ class PostAuditSystem extends PESystem {
       }
       out[name] = { old: +Math.min(...a).toFixed(3), merged: +Math.min(...b).toFixed(3) };
     };
-    if (G.taa && G.taa.cur && X.out && X.scT) {
+    if (this.R.renderer.taa && this.R.renderer.taa.cur && X.out && X.scT) {
       const run = v => () => {
         const P = { ...P0, taaDirect: v };
-        G.taaResolve(P, X.eye, X.cam, X.zoom, X.aspect, X.scT, X.out);
+        this.R.renderer.taaResolve(P, X.eye, X.cam, X.zoom, X.aspect, X.scT, X.out);
       };
       pair('TAA resolve (+copy)', run(GE_PA_TAA[0]), run(GE_PA_TAA[1]));
     }
-    if (typeof Ssao !== 'undefined' && Ssao.p && X.g && X.geoOn && Ssao.want(P0)) {
+    if (this.R.ssao && this.R.ssao.p && X.g && X.geoOn && this.R.ssao.want(P0)) {
       const g = X.g;
       if (!this.bL || this.bL.w !== g.w || this.bL.h !== g.h) {
         if (this.bL)
@@ -47174,7 +48272,7 @@ class PostAuditSystem extends PESystem {
       }
       const cmp = this.cmpP || (this.cmpP = geProgram(GED_CMP)), L = this.bL;
       const old = () => {
-        Ssao.pendL = null;
+        this.R.ssao.pendL = null;
         target(g);
         if (g.T.length >= 3)
           gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.NONE, gl.NONE]);
@@ -47187,25 +48285,25 @@ class PostAuditSystem extends PESystem {
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         gl.colorMask(true, true, true, true);
         gl.disable(gl.BLEND);
-        Ssao.draw(G, X);
+        this.R.ssao.draw(G, X);
       };
       const neu = () => {
-        Ssao.pendL = L;
-        Ssao.draw(G, X);
+        this.R.ssao.pendL = L;
+        this.R.ssao.draw(G, X);
       };
       pair('deferred compose + occlusion apply (with the occlusion and its blur)', old, neu);
       gl.enable(gl.DEPTH_TEST);
     }
     const pa = this.postArgs;
-    if (pa && typeof FallLensFx !== 'undefined' && typeof EPost !== 'undefined') {
-      const k0 = FallLensFx.k, s0 = FallLensFx.sheet;
-      FallLensFx.k = 1;
-      FallLensFx.sheet = 1;
-      const run = v => () => EPost.run(pa[0], { ...pa[1], fallLensMerge: v }, pa[2], pa[3]);
+    if (pa && this.R.fallLens && this.R.post) {
+      const k0 = this.R.fallLens.k, s0 = this.R.fallLens.sheet;
+      this.R.fallLens.k = 1;
+      this.R.fallLens.sheet = 1;
+      const run = v => () => this.R.post.run(pa[0], { ...pa[1], fallLensMerge: v }, pa[2], pa[3]);
       pair('post chain with water on the lens', run(GE_PA_FALL[0]), run(GE_PA_FALL[1]));
-      FallLensFx.k = k0;
-      FallLensFx.sheet = s0;
-      const run2 = v => () => EPost.run(pa[0], { ...pa[1], bloom: 0, rays: 0, haze: 0, lensDirtK: 0, bloomSkip: v }, pa[2], pa[3]);
+      this.R.fallLens.k = k0;
+      this.R.fallLens.sheet = s0;
+      const run2 = v => () => this.R.post.run(pa[0], { ...pa[1], bloom: 0, rays: 0, haze: 0, lensDirtK: 0, bloomSkip: v }, pa[2], pa[3]);
       pair('post chain with bloom, rays and haze at 0', run2(false), run2(true));
     }
     this.lastBench = { n, size: [rw, rh], ...out };
@@ -47220,28 +48318,6 @@ class PostAuditSystem extends PESystem {
     return `post audit (${L.frames} frames, drained GPU, ms): ${top} · total ${L.total}` + (B ? ` · bench (ms per run, old/merged): ` + Object.entries(B).filter(([k]) => k !== 'n' && k !== 'size').map(([k, v]) => k + ' ' + v.old + '/' + v.merged).join(' · ') : '');
   }
 }
-/* water on the lens (water/fall_lens.js, GE_FALL_LENS) as a function, so the bloom's bright pass and the final combine can each read the scene through it
-   instead of a full-screen pass making a bent copy first (setting fallLensMerge). uFL = strength, sheet, aspect, time; uFLd scales the bead bend's
-   screen derivative to the full-size pass's (the bright pass is half size). The bend is worked out once per pixel (geFallP), then each tap reads through it
-   (geFallC). Only called under a uniform condition (uFL.x>0), so the derivatives are defined. */
-const GE_FALL_FN = `uniform vec4 uFL; uniform float uFLd;
-  float flH(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
-  float flN(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(flH(i),flH(i+vec2(1,0)),f.x),mix(flH(i+vec2(0,1)),flH(i+vec2(1,1)),f.x),f.y); }
-  /* the bend at this pixel: offset (xy), smear length (z), streak (w); worked out once per pixel and used for every tap of the pass */
-  vec4 geFallP(vec2 uv){ float uK=uFL.x, uSheet=uFL.y, uA=uFL.z, uT=uFL.w; float x=uv.x*uA*7.;
-    float rate=1.2+flN(vec2(x*.6,3.))*1.4; vec2 q=vec2(x,uv.y*2.6+uT*rate*2.4);
-    float s=flN(q)*.6+flN(q*vec2(2.3,1.7)+5.)*.4, s2=flN(vec2(x*3.1,uv.y*6.+uT*rate*4.5)), dr=flN(vec2(uv.x*uA*18.,uv.y*18.+uT*.6));
-    vec2 off=vec2((s-.5)*.07+(s2-.5)*.025,(s-.5)*.035)*uK*uSheet;
-    float drop=smoothstep(.82,.93,dr)*(1.-uSheet)*uK; off+=vec2(dFdx(dr),dFdy(dr))*uFLd*drop*6.;
-    return vec4(off,.012*uK*uSheet,smoothstep(.6,.9,s2)*uK*uSheet); }
-  vec3 geFallC(sampler2D S,vec2 uv,vec4 F){ float uK=uFL.x, uSheet=uFL.y; vec2 o=uv+F.xy; float b=F.z;
-    vec3 c=(texture(S,o).rgb*2.+texture(S,o+vec2(0.,b)).rgb+texture(S,o-vec2(0.,b)).rgb)*.25; float lum=dot(c,vec3(.3,.5,.2));
-    c=mix(c,c*1.12+vec3(.07,.09,.1)*(lum+.15),F.w*.7); c=mix(c,c*vec3(.84,.94,1.)+vec3(.02,.03,.04)*(lum+.2),uK*.4*uSheet); return c; }`;
-/* dirt on the lens, lit by the bloom (setting lensDirtK): smudges and specks, multiplied by a wide bloom level in the final combine */
-const GE_LENS_DIRT = `uniform sampler2D uDirtB; uniform float uDirtK;
-  float ldH(vec2 p){ return fract(sin(dot(p,vec2(41.3,289.1)))*15731.743); }
-  float geDirt(vec2 uv,float asp){ vec2 p=uv*vec2(asp,1.); float m=smoothstep(.5,.85,noise(vec3(p*2.6,4.1)))*.55+smoothstep(.6,.9,noise(vec3(p*7.,9.3)))*.25;
-    vec2 g=p*9., i=floor(g), f=fract(g)-.5; vec2 o=vec2(ldH(i),ldH(i+7.3))-.5; float r=.12+.22*ldH(i+3.1); m+=smoothstep(r,r*.55,length(f-o*.5))*step(.55,ldH(i+11.))*.7; return m; }`;
 
 /* =====================================================================
    Predator Engine · renderer · colour grading and colour-blind help (renderer/pe_grade.js): class ColourGrade (Grade).
@@ -47255,7 +48331,8 @@ const GE_LENS_DIRT = `uniform sampler2D uDirtB; uniform float uDirtK;
    ===================================================================== */
 class ColourGrade extends PESystem {
   static key = 'grade';
-  static needs = [];
+  static needs = ['renderer'];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('renderer.grade', { label: 'Colour grade and colour-blind help', file: 'renderer/pe_grade.js', groups: ['Lens (engine)'], isOn: P => P.grade !== GE_GRADES[0] || P.cblind !== GE_CBLIND[0] });
     this.tex = null;
@@ -47264,18 +48341,18 @@ class ColourGrade extends PESystem {
   }
   init(R) {
     this.R = R;
-    const G = R.engine, C = this;
+    const C = this;
     Predator.step('renderer.grade', 'colour grade: bake the table when the choice changes', function (dt, t, P) {
       C.frame(this, P);
     }, 107);
     R.commands.on('grade', (g, k) => GE.set(k != null ? { grade: g, gradeK: +k } : { grade: g }), 'grade <look> [strength]: the colour grade');
     R.commands.on('cblind', m => GE.set({ cblind: m }), 'cblind <mode>: colour-blind help');
-    GE.grade = () => ({ grade: state.game_engine.fx.grade, cblind: state.game_engine.fx.cblind, bakes: this.bakes, on: !!G.grade });
+    GE.grade = () => ({ grade: state.game_engine.fx.grade, cblind: state.game_engine.fx.cblind, bakes: this.bakes, on: !!this.R.renderer.gradeLut });
   }
   frame(G, P) {
     const gi = GE_GRADES.indexOf(P.grade), ci = GE_CBLIND.indexOf(P.cblind);
     if (gi <= 0 && ci <= 0) {
-      G.grade = null;
+      this.R.renderer.gradeLut = null;
       return;
     }
     const sig = gi + ':' + ci;
@@ -47283,7 +48360,7 @@ class ColourGrade extends PESystem {
       this.bake(gi, ci);
       this.sig = sig;
     }
-    G.grade = { tex: this.tex, k: gi > 0 ? (P.gradeK ?? 1) : 1 };
+    this.R.renderer.gradeLut = { tex: this.tex, k: gi > 0 ? (P.gradeK ?? 1) : 1 };
   }
   /* one display colour through the grade, then the colour-blind shift */
   look(c, gi) {
@@ -47380,7 +48457,8 @@ const GEF_FS = () => GE_HEAD + `in vec3 vP; in vec3 vN; in float vShade, vTip; l
 const GEF_CAP = { 'Extra Low': [16, 12, 30], 'Low': [24, 16, 50], 'Medium': [36, 24, 80], 'High': [56, 32, 120], 'Extra High': [72, 40, 160], 'Super': [96, 48, 220] };
 class FaunaSystem extends PESystem {
   static key = 'fauna';
-  static needs = ['tiers'];
+  static needs = ['tiers', 'terrain', 'frame', 'water', 'lighting', 'camera'];
+  static uses = ['log', 'commands']; /* asked for when they are there */
   constructor() {
     super('living.fauna', { label: 'Living ecosystem: birds, bats, fish', file: 'living/pe_fauna.js', groups: ['Wildlife'], isOn: P => (P.wildlife ?? 1) > 0 });
     this.prog = null;
@@ -47391,7 +48469,7 @@ class FaunaSystem extends PESystem {
   init(R) {
     this.R = R;
     const F = this;
-    Object.assign(GameEngine, { passFauna(X) {
+    Predator.define({ passFauna(X) {
         F.draw(this, X);
       } });
     Predator.pass({ fn: 'passFauna', sys: 'living.fauna', label: 'birds, bats, fish', reads: 'P g geoOn', makes: '', at: 105 });
@@ -47401,11 +48479,11 @@ class FaunaSystem extends PESystem {
   /* who is out this frame, and where */
   plan(G, P) {
     const k = P.wildlife ?? 1, out = [];
-    if (!(k > 0) || !G.HW)
+    if (!(k > 0) || !this.R.terrain.heights)
       return out;
-    const cap = GEF_CAP[this.R.tiers.now] || GEF_CAP.Medium, se = G.sunEl ?? .5, day = se > .02, dusk = se < .12;
+    const cap = GEF_CAP[this.R.tiers.now] || GEF_CAP.Medium, se = this.R.frame.sunEl ?? .5, day = se > .02, dusk = se < .12;
     const wx = String(P.weather || 'Off'), storm = /Storm|Thunder|Hurricane/i.test(wx), rain = /Rain|Drizzle|Snow|Sleet|Monsoon/i.test(wx);
-    const A = n => G.bmAnchor ? G.bmAnchor(n) : { x: 0, z: 0 }, gh = (x, z) => Math.max(G.hAt(x, z), G.baseWater ? 0 : -1e9), eye = G.eye || [0, 0, 0];
+    const A = n => this.R.camera.bmAnchor ? this.R.camera.bmAnchor(n) : { x: 0, z: 0 }, gh = (x, z) => Math.max(this.R.terrain.heightAt(x, z), this.R.water.seaBase ? 0 : -1e9), eye = this.R.frame.eye || [0, 0, 0];
     if (day && !storm) {
       const n = Math.round(cap[0] * k * (rain ? .4 : 1)), kind = P.flock === GE_FLOCKS[1] ? GEF_KINDS.plane : GEF_KINDS.bird;
       const sh = A('shore');
@@ -47419,8 +48497,8 @@ class FaunaSystem extends PESystem {
       if (fo)
         out.push({ kind: GEF_KINDS.bat, n: Math.round(cap[1] * k), c: [fo.x, gh(fo.x, fo.z) + 18, fo.z, 28], p: [.42, 6, 10, 2.2], size: .32, beat: 9, alb: [.06, .05, .05] });
     }
-    if (G.baseWater) {
-      const cx = Math.round(eye[0] / 30) * 30, cz = Math.round(eye[2] / 30) * 30, bed = G.hAt(cx, cz), wl = G.waterAt ? G.waterAt(cx, cz) : 0; /* a school round the nearest 30 m mark, where the sea is deep enough */
+    if (this.R.water.seaBase) {
+      const cx = Math.round(eye[0] / 30) * 30, cz = Math.round(eye[2] / 30) * 30, bed = this.R.terrain.heightAt(cx, cz), wl = this.R.water.waterAt ? this.R.water.waterAt(cx, cz) : 0; /* a school round the nearest 30 m mark, where the sea is deep enough */
       if (bed < -5 && eye[1] < 12)
         out.push({ kind: GEF_KINDS.fish, n: Math.round(cap[2] * k), c: [cx, Math.max(bed + 2.5, Math.min(-2.5, bed * .4)), cz, 9], p: [.32, 1.2, 5, .7], size: .28, beat: 1.4, alb: [.55, .62, .7] });
     }
@@ -47440,8 +48518,8 @@ class FaunaSystem extends PESystem {
       }
       catch (e) {
         this.failed = String(e && e.message || e).slice(0, 500);
-        if (typeof PELog !== 'undefined')
-          PELog.add('wildlife shader', this.failed);
+        if (this.R.log)
+          this.R.log.add('wildlife shader', this.failed);
       }
     }
     if (!this.prog)
@@ -47453,13 +48531,13 @@ class FaunaSystem extends PESystem {
     gl.disable(gl.BLEND);
     gl.bindVertexArray(emptyVAO);
     for (const f of this.out) {
-      geUse(this.prog, { ...U, uVP: VP, uTime: G.time, uC: f.c, uP: f.p, uK: [f.kind, f.n, f.size, f.beat], uAlb: f.alb });
+      geUse(this.prog, { ...U, uVP: VP, uTime: this.R.core.time, uC: f.c, uP: f.p, uK: [f.kind, f.n, f.size, f.beat], uAlb: f.alb });
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 12, f.n);
       this.drawn += f.n;
     }
     gl.bindVertexArray(quadVAO);
-    if (G.pm)
-      G.pm('birds, bats, fish');
+    if (this.R.lighting.pm)
+      this.R.lighting.pm('birds, bats, fish');
   }
   report() {
     return { out: this.out.map(f => ({ kind: Object.keys(GEF_KINDS)[f.kind], n: f.n, at: f.c.slice(0, 3).map(v => Math.round(v)) })), drawn: this.drawn, failed: this.failed };
@@ -47475,20 +48553,21 @@ const GE_UI_IDS = ['panel', 'hud', 'top', 'dbg'];
 class AccessSystem extends PESystem {
   static key = 'access';
   static needs = [];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('gui.access', { label: 'Accessibility: text size', file: 'gui/pe_access.js', groups: ['Tool'] });
     this.k = 1;
   }
   init(R) {
-    const A = this, G = R.engine;
+    const A = this;
     Predator.step('gui.access', 'text size of the panel and readouts', function (dt, t, P) {
       A.frame(P);
     }, 108);
-    const d0 = G.dispose;
-    G.dispose = function () {
+    const d0 = this.R.core.hook('dispose');
+    this.R.core.hook('dispose', function () {
       A.apply(1);
       return d0.apply(this, arguments);
-    }; /* leaving the engine (or a resize) puts it back; the next frame sets it again */
+    }); /* leaving the engine (or a resize) puts it back; the next frame sets it again */
     R.commands.on('text', k => GE.set({ uiText: +k }), 'text <size>: text size of the panel and readouts (1 = normal)');
   }
   frame(P) {
@@ -47523,7 +48602,7 @@ class AccessSystem extends PESystem {
    ===================================================================== */
 class CommandSystem extends PESystem {
   static key = 'commands';
-  static needs = [];
+  static needs = ['events'];
   constructor() {
     super('commands', { label: 'Commands: one channel to drive the engine', file: 'core/pe_commands.js' });
     this.cmds = new Map();
@@ -47612,8 +48691,8 @@ class CommandSystem extends PESystem {
       throw new Error('no command "' + name + '" (try "commands")');
     this.runs++;
     this.last = { name, args, at: Date.now() };
-    if (typeof GameEngine !== 'undefined' && GameEngine.events && GameEngine.dbg)
-      GameEngine.events.emit('cmd.run', { name });
+    if (typeof GameEngine !== 'undefined' && this.R.events && this.R.core.debugOn)
+      this.R.events.emit('cmd.run', { name });
     return await c.fn(...args);
   }
   async answer(d, send) {
@@ -47665,6 +48744,21 @@ Predator.iface('water', {
 });
 
 /* =====================================================================
+   Predator Engine · renderer · constants, shader text and helpers of pe_velocity.js that other systems use (renderer/pe_velocity_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before pe_velocity.js.
+   ===================================================================== */
+function geLensAdd(o) {
+  const n = GE_SET_LENS_ENGINE._note;
+  delete GE_SET_LENS_ENGINE._note;
+  Object.assign(GE_SET_LENS_ENGINE, o);
+  if (n !== undefined)
+    GE_SET_LENS_ENGINE._note = n;
+}
+/* shared by the velocity passes and the sharp TAA: a world point through last frame's camera -> its place on the screen then */
+const GE_VEL_PREV = `uniform vec3 uPRo,uPF,uPR,uPU; uniform vec2 uPZ;   /* last frame's camera: eye, forward, right, up; zoom and aspect */
+  vec2 gePrevUv(vec3 wp){ vec3 q=wp-uPRo; float z=dot(q,uPF); if(z<=1e-3) return vec2(-10.); return vec2(dot(q,uPR)/uPZ.y,dot(q,uPU))/z*uPZ.x*.5+.5; }`;
+
+/* =====================================================================
    Predator Engine · renderer · velocity buffer and per-object motion blur (renderer/pe_velocity.js): class VelocitySystem (Velocity). v185.
    The velocity buffer says, for every pixel, where the thing drawn there was on the screen one frame ago (a 2D vector, in screen units).
    still things    the pixel's place in the world is rebuilt from its distance (the scene's alpha) and put through last frame's camera: one full-screen pass
@@ -47686,24 +48780,15 @@ Predator.iface('water', {
    Settings (Lens (engine)): motionBlurMode, mbSamples, mbMax, velView. Report line "velocity buffer".
    ===================================================================== */
 /* more settings for the group "Lens (engine)" (renderer/settings.js): added before the group's closing note */
-function geLensAdd(o) {
-  const n = GE_SET_LENS_ENGINE._note;
-  delete GE_SET_LENS_ENGINE._note;
-  Object.assign(GE_SET_LENS_ENGINE, o);
-  if (n !== undefined)
-    GE_SET_LENS_ENGINE._note = n;
-}
 const GE_MBLUR = ['Camera (v62)', 'Per object (velocity buffer)'];
 geLensAdd({ motionBlurMode: { v: GE_MBLUR[0], options: GE_MBLUR, label: 'Motion blur kind: the camera\'s own motion only (v62), or per object (a velocity buffer: each moving thing blurs along its own motion). The slider above is the shutter for both', when: P => P.motionBlur > 0 },
   mbSamples: { v: 8, min: 4, max: 24, step: 1, label: 'Per-object motion blur: samples along the motion', when: P => P.motionBlur > 0 && P.motionBlurMode === GE_MBLUR[1] },
   mbMax: { v: 3, min: 1, max: 8, step: .5, label: 'Per-object motion blur: longest streak (% of the picture height)', when: P => P.motionBlur > 0 && P.motionBlurMode === GE_MBLUR[1] },
   velView: { v: false, label: 'Velocity buffer view (debug): red and green show each pixel\'s motion on the screen' } });
-/* shared by the velocity passes and the sharp TAA: a world point through last frame's camera -> its place on the screen then */
-const GE_VEL_PREV = `uniform vec3 uPRo,uPF,uPR,uPU; uniform vec2 uPZ;   /* last frame's camera: eye, forward, right, up; zoom and aspect */
-  vec2 gePrevUv(vec3 wp){ vec3 q=wp-uPRo; float z=dot(q,uPF); if(z<=1e-3) return vec2(-10.); return vec2(dot(q,uPR)/uPZ.y,dot(q,uPU))/z*uPZ.x*.5+.5; }`;
 class VelocitySystem extends PESystem {
   static key = 'velocity';
-  static needs = [];
+  static needs = ['frame', 'lighting', 'renderer'];
+  static uses = ['entityMgr', 'leaves', 'taaSharp', 'commands']; /* asked for when they are there */
   constructor() {
     super('renderer.velocity', { label: 'Velocity buffer (screen-space motion vectors) and per-object motion blur', file: 'renderer/pe_velocity.js', groups: ['Lens (engine)'] });
     this.prev = new WeakMap();
@@ -47734,7 +48819,7 @@ class VelocitySystem extends PESystem {
     this.R = R;
     this.G = R.engine;
     const S = this;
-    Object.assign(GameEngine, { passVelocity(X) {
+    Predator.define({ passVelocity(X) {
         S.fill(X);
       }, passMotionBlur(X) {
         S.blur(X);
@@ -47903,7 +48988,7 @@ class VelocitySystem extends PESystem {
     this.pl = X.VP ? FXR.planes(X.VP) : null;
     this.T9 = this.T9 || new Float32Array(9);
     const R9 = this.R9 || (this.R9 = new Float32Array(9)), c = this.c3 || (this.c3 = [0, 0, 0]);
-    const EM = typeof EntityMgr !== 'undefined' && P.entMgr !== false ? EntityMgr : null;
+    const EM = this.R.entityMgr && P.entMgr !== false ? this.R.entityMgr : null;
     if (EM)
       for (const e of EM.dyn) {
         const rec = e.rec || e, k = e.kind;
@@ -47946,7 +49031,7 @@ class VelocitySystem extends PESystem {
         }
       }
     /* falling leaves (vegetation/falling_leaves.js): place and speed per leaf; the ones still in the air, near the camera */
-    const LF = typeof LeafFall !== 'undefined' && LeafFall.n && LeafFall.D && LeafFall.isOn(P) ? LeafFall : null, dt = this.G.lastDt || .016;
+    const LF = this.R.leaves && this.R.leaves.n && this.R.leaves.D && this.R.leaves.isOn(P) ? this.R.leaves : null, dt = this.R.core.lastDt || .016;
     if (LF) {
       const D = LF.D, F = typeof GE_FLEAF_F !== 'undefined' ? GE_FLEAF_F : 20, ls = (P.leafSize ?? .28) * .6, I0 = VelocitySystem.ID;
       let m = 0;
@@ -47996,7 +49081,7 @@ class VelocitySystem extends PESystem {
   }
   /* does anything need the buffer this frame? (the sharp TAA asks only while something moves: the camera alone it works out itself) */
   wanted(P, n) {
-    return this.perObject(P) || !!P.velView || (n > 0 && this.G.taaOn && typeof TaaSharp !== 'undefined' && TaaSharp.isOn(P));
+    return this.perObject(P) || !!P.velView || (n > 0 && this.R.frame.taaOn && this.R.taaSharp && this.R.taaSharp.isOn(P));
   }
   fill(X) {
     const P = X.P;
@@ -48010,7 +49095,7 @@ class VelocitySystem extends PESystem {
       this.pcam = null;
       return;
     }
-    const perObj = this.perObject(P), any = perObj || P.velView || (this.G.taaOn && typeof TaaSharp !== 'undefined' && TaaSharp.isOn(P)), n = any ? this.collect(X) : 0;
+    const perObj = this.perObject(P), any = perObj || P.velView || (this.R.frame.taaOn && this.R.taaSharp && this.R.taaSharp.isOn(P)), n = any ? this.collect(X) : 0;
     if (this.wanted(P, n)) {
       const w = X.w, h = X.h, p = this.progs();
       if (!this.rt || this.rt.w !== w || this.rt.h !== h) {
@@ -48061,8 +49146,8 @@ class VelocitySystem extends PESystem {
       this.shutter = P.motionBlur;
       P.motionBlur = 0;
     } /* the final pass's own camera blur stands down for this frame (put back after it) */
-    if (this.G.pm)
-      this.G.pm('velocity buffer');
+    if (this.R.lighting.pm)
+      this.R.lighting.pm('velocity buffer');
   }
   /* ---------- per-object motion blur (after the final pass and anti-aliasing) ---------- */
   tiles(w, h, P) {
@@ -48091,7 +49176,7 @@ class VelocitySystem extends PESystem {
     if (!view && !mb)
       return;
     /* the finished picture to read from: the TAA's result when it ran (no copy), else a copy of out */
-    const T = this.G.taaOn && this.G.taa && this.G.taa.valid && this.G.taa.w === out.w && this.G.taa.h === out.h ? this.G.taa.a : null;
+    const T = this.R.frame.taaOn && this.R.renderer.taa && this.R.renderer.taa.valid && this.R.renderer.taa.w === out.w && this.R.renderer.taa.h === out.h ? this.R.renderer.taa.a : null;
     let src = T;
     if (!src) {
       if (!this.tmp || this.tmp.w !== out.w || this.tmp.h !== out.h) {
@@ -48114,8 +49199,8 @@ class VelocitySystem extends PESystem {
     this.lastX = { w, h, out, src, scT: X.scT, sh, mx, K, asp, N: Math.round(P.mbSamples ?? 8) };
     if (typeof gePA === 'function')
       gePA('per-object motion blur');
-    if (this.G.pm)
-      this.G.pm('per-object motion blur');
+    if (this.R.lighting.pm)
+      this.R.lighting.pm('per-object motion blur');
   }
   /* ---------- numbers ---------- */
   /* each pass drawn n times and timed (the GPU is made to finish before and after) */
@@ -48218,7 +49303,8 @@ let GE_ACOV_N = 0;
 }
 class TaaSharpSystem extends PESystem {
   static key = 'taaSharp';
-  static needs = [];
+  static needs = ['renderer'];
+  static uses = ['log', 'velocity', 'commands']; /* asked for when they are there */
   constructor() {
     super('renderer.taaSharp', { label: 'Sharp TAA: motion vectors, variance clipping in YCoCg, Catmull-Rom history, leaf coverage', file: 'renderer/pe_taa_sharp.js', groups: ['Lens (engine)'] });
     this.prox = new WeakMap();
@@ -48244,7 +49330,7 @@ class TaaSharpSystem extends PESystem {
       S.cov = on ? 1 : 0;
       return { uAcov: [on ? (P.taaCovW ?? .35) : 0, (S.R.core.frameN | 0) % 64, 0, 0] };
     });
-    Object.assign(GameEngine, { passTaaFlicker(X) {
+    Predator.define({ passTaaFlicker(X) {
         if (S.cap)
           S.grab(X);
       } });
@@ -48300,8 +49386,8 @@ class TaaSharpSystem extends PESystem {
       }
       catch (e) {
         console.warn('sharp TAA', e);
-        if (typeof PELog !== 'undefined')
-          PELog.add('sharp TAA', String(e && e.message || e).slice(0, 400));
+        if (this.R.log)
+          this.R.log.add('sharp TAA', String(e && e.message || e).slice(0, 400));
         X = { bad: true };
       }
       this.prox.set(T, X);
@@ -48310,7 +49396,7 @@ class TaaSharpSystem extends PESystem {
       this.classic++;
       return false;
     }
-    const V = typeof Velocity !== 'undefined' ? Velocity : null, vel = V && V.on && V.rt && V.rt.w === T.w && V.rt.h === T.h ? V.rt : null, pc = V && V.pcam;
+    const V = this.R.velocity ? this.R.velocity : null, vel = V && V.on && V.rt && V.rt.w === T.w && V.rt.h === T.h ? V.rt : null, pc = V && V.pcam;
     const U = { ...TU, uVel: { tex: vel ? vel.tex : T.cur.tex }, uK: [vel ? 1 : 0, P.taaClip ?? 1.1, 0, 0], uPZ: pc ? [pc.zoom, pc.aspect] : [TU.uZoom, TU.uAspect] };
     if (RS.taaDirect(P, X, out, U))
       gePA('anti-aliasing (TAA) resolve');
@@ -48387,8 +49473,8 @@ class TaaSharpSystem extends PESystem {
   }
   /* the resolve drawn n times and timed, sharp against classic, on the last frame's buffers */
   bench(n = 8) {
-    const L = this.last, G = this.G;
-    if (!L || !G.taa || !G.taa.prog)
+    const L = this.last;
+    if (!L || !this.R.renderer.taa || !this.R.renderer.taa.prog)
       return { note: 'the sharp TAA has not drawn yet' };
     const T = L.T, X = this.prox.get(T), px = new Uint8Array(4), tmp = geRT(T.w, T.h), cb = geRT(4, 4, { fmt: { internal: gl.RGBA8, type: gl.UNSIGNED_BYTE } });
     const time = f => {
@@ -48406,7 +49492,7 @@ class TaaSharpSystem extends PESystem {
       pass(PP.blit, { uSrc: { tex: tmp.tex } }, cb);
     });
     r.sharpWithVelocityBuffer = time(() => {
-      pass(X.prog, { ...L.U, uK: [typeof Velocity !== 'undefined' && Velocity.rt ? 1 : 0, L.U.uK[1], 0, 0], uVel: { tex: typeof Velocity !== 'undefined' && Velocity.rt ? Velocity.rt.tex : T.cur.tex } }, tmp);
+      pass(X.prog, { ...L.U, uK: [this.R.velocity && this.R.velocity.rt ? 1 : 0, L.U.uK[1], 0, 0], uVel: { tex: this.R.velocity && this.R.velocity.rt ? this.R.velocity.rt.tex : T.cur.tex } }, tmp);
       pass(PP.blit, { uSrc: { tex: tmp.tex } }, cb);
     });
     r.classic = time(() => {
@@ -48426,6 +49512,13 @@ class TaaSharpSystem extends PESystem {
     return `TAA: ${!r.taa ? 'off' : r.kind} · sharp ${r.framesSharp} frames (${r.framesWithVelocityBuffer} with the velocity buffer, the rest camera motion worked out in place) · classic ${r.framesClassic} · leaf coverage ${r.leafCoverage ? 'on' : 'off'} (${r.shadersWithCoverage} shaders)`;
   }
 }
+
+/* =====================================================================
+   Predator Engine · core · constants, shader text and helpers of pe_heavy_jobs.js that other systems use (core/pe_heavy_jobs_shared.js). v192.
+   No system in here: using these does not bring the system with it. Built just before pe_heavy_jobs.js.
+   ===================================================================== */
+const GE_JOB_BUSY = ['Queue by priority (placeholders until ready)', 'Main thread when busy (as before)'];
+const GE_JOB_WHERE = ['Worker thread', 'Main thread (as before)'], GE_JOB_STREAM = ['Priority queue (nearest first, cancelled on leave)', 'As before (two at a time on an idle thread)'];
 
 /* =====================================================================
    Predator Engine · core · heavy jobs moved onto the worker pool (core/pe_heavy_jobs.js): class HeavyJobSystem (HeavyJobs). v186.
@@ -48454,8 +49547,6 @@ class TaaSharpSystem extends PESystem {
    Commands: jobs (report), jobcheck [nav|path|probes|horizon|rocks|trees|all] (runs the worker and the main-thread code on the same input and compares the
    arrays; a promise). GE.jobs(), GE.jobCheck(what). Report line: HeavyJobs.line().
    ===================================================================== */
-const GE_JOB_BUSY = ['Queue by priority (placeholders until ready)', 'Main thread when busy (as before)'];
-const GE_JOB_WHERE = ['Worker thread', 'Main thread (as before)'], GE_JOB_STREAM = ['Priority queue (nearest first, cancelled on leave)', 'As before (two at a time on an idle thread)'];
 function geJobP() {
   return typeof state !== 'undefined' && state.game_engine && state.game_engine.fx || {};
 }
@@ -48858,7 +49949,8 @@ const GE_JOB_WC_PUT = function (d) {
 };
 class HeavyJobSystem extends PESystem {
   static key = 'heavyJobs';
-  static needs = ['workers'];
+  static needs = ['workers', 'worldCache', 'nav', 'probes', 'horizon', 'terrain', 'water', 'roads', 'vegetation'];
+  static uses = ['spatial', 'worldStream', 'commands']; /* asked for when they are there */
   constructor() {
     super('core.heavyJobs', { label: 'Heavy jobs on worker threads: nav, probes, horizon, rocks, trees, cache writes, chunks', file: 'core/pe_heavy_jobs.js', groups: ['Worker jobs'] });
     this.st = {};
@@ -48872,8 +49964,8 @@ class HeavyJobSystem extends PESystem {
   }
   init(R) {
     this.R = R;
-    if (typeof Workers !== 'undefined')
-      Workers.setKindPri('dpBark', 'background'); /* the full-resolution bark (2 to 3 s a job) only sharpens what is already drawn: behind everything else */
+    if (this.R.workers)
+      this.R.workers.setKindPri('dpBark', 'background'); /* the full-resolution bark (2 to 3 s a job) only sharpens what is already drawn: behind everything else */
     R.commands.on('jobs', () => this.report(), 'jobs: the heavy jobs moved to worker threads: where each runs, how many ran there or fell back, main-thread ms');
     R.commands.on('jobcheck', a => this.check(a || 'all'), 'jobcheck [nav|path|probes|horizon|rocks|trees|all]: run the worker and the main-thread code on the same input and compare the arrays');
     if (typeof GE !== 'undefined') {
@@ -48883,12 +49975,12 @@ class HeavyJobSystem extends PESystem {
   }
   /* is this job set to the worker, and is there a pool? */
   on(key, P) {
-    return (P || geJobP())[key] !== GE_JOB_WHERE[1] && typeof Workers !== 'undefined' && Workers.ok();
+    return (P || geJobP())[key] !== GE_JOB_WHERE[1] && this.R.workers && this.R.workers.ok();
   }
   /* v187: no thread is free. Queue by priority (the default): the job waits its turn in the pool and a placeholder (or the old result) shows meanwhile, so this says no.
      Main thread when busy (as before v187): the caller does the work itself, so this says yes */
   busy(P) {
-    return (P || geJobP()).jobWhenBusy === GE_JOB_BUSY[1] && !Workers.free();
+    return (P || geJobP()).jobWhenBusy === GE_JOB_BUSY[1] && !this.R.workers.free();
   }
   /* a job kind is shipped the first time it is used */
   def(kind) {
@@ -48898,7 +49990,7 @@ class HeavyJobSystem extends PESystem {
     const src = { navBuild: () => GE_JOB_NAV_BUILD.toString(), navPath: () => GE_JOB_NAV_PATH.toString(), probeShape: () => GE_JOB_PROBE_SHAPE.toString(), hzBake: () => GE_JOB_HZ_BAKE.toString(), wcPut: () => GE_JOB_WC_PUT.toString(),
       rockShape: () => '(()=>{ const RockGen=(' + ROCKGEN_MAKE.toString() + ')(); return d=>d.list?d.list.map(a=>RockGen.generateRock(a)):RockGen.generateRock(d); })()',
       dpTree: () => '(()=>{ const DP=(' + DP_MAKE.toString() + ')(); return d=>DP.tree.generateTree(d.p,d.lod); })()' }[kind];
-    Workers.define(kind, src());
+    this.R.workers.define(kind, src());
   }
   /* the books: how often each job went to a worker, ran here by setting, or fell back here; the main-thread ms it cost either way */
   count(job, how, mainMs, workMs) {
@@ -48916,11 +50008,11 @@ class HeavyJobSystem extends PESystem {
   }
   /* the nav grid every thread keeps: sent again only when its costs or heights changed (two hashes over the bytes) */
   navShare(Nv) {
-    const g = Nv.g, h = WorldCache.hash(g.cost) + WorldCache.hash(g.hgt) + g.n;
+    const g = Nv.g, h = this.R.worldCache.hash(g.cost) + this.R.worldCache.hash(g.hgt) + g.n;
     if (h !== this.navHash) {
       this.navHash = h;
       this.navVer++;
-      Workers.share('navGrid', { ver: this.navVer, n: g.n, cs: g.cs, cost: g.cost.slice(), hgt: g.hgt.slice() });
+      this.R.workers.share('navGrid', { ver: this.navVer, n: g.n, cs: g.cs, cost: g.cost.slice(), hgt: g.hgt.slice() });
       this.navShares = (this.navShares || 0) + 1;
     }
     return this.navVer;
@@ -48932,7 +50024,7 @@ class HeavyJobSystem extends PESystem {
       const s = this.st[k] || { worker: 0, main: 0, fallback: 0, cancelled: 0, mainMs: 0, mainMsMax: 0, workMs: 0 };
       out[k] = { setting: P[set[k]] || (k === 'chunks' ? GE_JOB_STREAM[0] : GE_JOB_WHERE[0]), onWorker: s.worker, onMainBySetting: s.main, fellBackToMain: s.fallback, cancelled: s.cancelled, mainThreadMs: r1(s.mainMs), mainThreadMsMax: r1(s.mainMsMax), workerMs: Math.round(s.workMs) };
     }
-    return { pool: typeof Workers !== 'undefined' && Workers.ok() ? Workers.ws.length + ' threads' : 'no workers (everything on the main thread)', jobs: out, navGridSends: this.navShares || 0, cacheWorker: this.wcBroken ? 'off: ' + this.wcBroken : 'ok', lastCheck: this.checks };
+    return { pool: this.R.workers && this.R.workers.ok() ? this.R.workers.ws.length + ' threads' : 'no workers (everything on the main thread)', jobs: out, navGridSends: this.navShares || 0, cacheWorker: this.wcBroken ? 'off: ' + this.wcBroken : 'ok', lastCheck: this.checks };
   }
   line() {
     const r = this.report().jobs;
@@ -48998,12 +50090,12 @@ class HeavyJobSystem extends PESystem {
         out[k] = { same: false, error: String(e && e.message || e) };
       }
     };
-    if (typeof Workers === 'undefined' || !Workers.ok())
+    if (!this.R.workers || !this.R.workers.ok())
       return this.checks = { error: 'no workers' };
     await t('nav', async () => {
-      const Nv = Nav, n = Nv.g.n, G = Nv.G, S = Nv.R.terrain.size;
+      const Nv = this.R.nav, n = Nv.g.n, S = Nv.R.terrain.size;
       this.def('navBuild');
-      const p = Workers.run('navBuild', { n, N: GE_N, S, HW: Nv.R.terrain.heights, ID: G.ID, WD: G.WD, OC: G.OC, RM: G.RM, sea: !!Nv.R.water.seaBase, maxSlope: P.navMaxSlope ?? 38, slopeCost: P.navSlopeCost ?? 3, road: P.navRoad ?? .6, swim: P.navWater === 'Swim (costly)' }, { pri: 0 }), r = await p;
+      const p = this.R.workers.run('navBuild', { n, N: GE_N, S, HW: Nv.R.terrain.heights, ID: Nv.R.terrain.ID, WD: Nv.R.water.WD, OC: Nv.R.terrain.OC, RM: Nv.R.roads.RM, sea: !!Nv.R.water.seaBase, maxSlope: P.navMaxSlope ?? 38, slopeCost: P.navSlopeCost ?? 3, road: P.navRoad ?? .6, swim: P.navWater === 'Swim (costly)' }, { pri: 0 }), r = await p;
       const keep = Nv.g, dc = Nv.dynClear, om = Nv.stat.obstacleMs;
       let mainMs, m;
       Nv.g = Nv.alloc(n);
@@ -49022,10 +50114,10 @@ class HeavyJobSystem extends PESystem {
       return { same: this.same(r.type, m.type) && this.same(r.cost, m.cost) && this.same(r.hgt, m.hgt), cells: n * n, mainMs, workerMs: +p.info.ms.toFixed(1) };
     });
     await t('path', async () => {
-      const Nv = Nav, S = Nv.R.terrain.size, q = [[0, -.42, 0, .42], [-.3, 0, .3, .05], [-.35, -.35, .35, .35], [.2, -.3, -.25, .3], [.05, .02, .3, .3]], res = [];
+      const Nv = this.R.nav, S = Nv.R.terrain.size, q = [[0, -.42, 0, .42], [-.3, 0, .3, .05], [-.35, -.35, .35, .35], [.2, -.3, -.25, .3], [.05, .02, .3, .3]], res = [];
       let all = true;
       for (const a of q) {
-        const wp = Nv.pathAsync(a[0] * S, a[1] * S, a[2] * S, a[3] * S, { wait: true, deadline: 60000 }), m = NavSystem.prototype.path.call(Nv, a[0] * S, a[1] * S, a[2] * S, a[3] * S), w = await wp; /* both from the grid as it is this instant */
+        const wp = Nv.pathAsync(a[0] * S, a[1] * S, a[2] * S, a[3] * S, { wait: true, deadline: 60000 }), m = Object.getPrototypeOf(Nv).path.call(Nv, a[0] * S, a[1] * S, a[2] * S, a[3] * S), w = await wp; /* both from the grid as it is this instant */
         const eq = m.ok === w.ok && m.searched === w.searched && m.cost === w.cost && m.length === w.length && m.rawCells === w.rawCells && this.same(m.points, w.points);
         if (!eq)
           all = false;
@@ -49034,7 +50126,7 @@ class HeavyJobSystem extends PESystem {
       return { same: all, queries: res };
     });
     await t('probes', async () => {
-      const S = Probes, keep = { hit: S.hit, vis: S.vis, base: S.base, gjob: S.gjob, stat: S.stat, cfg: S.cfg, NX: S.NX, D: S.D, NP: S.NP, S: S.S, dirs: S.dirs }, H = S.R.terrain.heights;
+      const S = this.R.probes, keep = { hit: S.hit, vis: S.vis, base: S.base, gjob: S.gjob, stat: S.stat, cfg: S.cfg, NX: S.NX, D: S.D, NP: S.NP, S: S.S, dirs: S.dirs }, H = S.R.terrain.heights;
       if (!H)
         return { same: false, error: 'no land' };
       if (S.gjob)
@@ -49082,7 +50174,7 @@ class HeavyJobSystem extends PESystem {
       return res;
     });
     await t('horizon', async () => {
-      const S = Horizon, H = S.R.terrain.heights, N = GE_N, keep = { data: S.data, job: S.job, tex: S.tex, stat: S.stat };
+      const S = this.R.horizon, H = S.R.terrain.heights, N = GE_N, keep = { data: S.data, job: S.job, tex: S.tex, stat: S.stat };
       if (!H)
         return { same: false, error: 'no land' };
       if (S.job)
@@ -49119,7 +50211,7 @@ class HeavyJobSystem extends PESystem {
         list.push({ ...ty.shape, form: ty.form, size: 1, seed: 1234 + ty.id.length * 31, detail: 10, curve: 1, gemcut: 'brilliant' });
       this.def('rockShape');
       for (const a of list) {
-        const [m, t1] = ms(() => RockGen.generateRock(a)), p = Workers.run('rockShape', a, { pri: 0 }), w = await p;
+        const [m, t1] = ms(() => RockGen.generateRock(a)), p = this.R.workers.run('rockShape', a, { pri: 0 }), w = await p;
         const eq = this.same(m, w);
         if (!eq)
           all = false;
@@ -49135,7 +50227,7 @@ class HeavyJobSystem extends PESystem {
       this.def('dpTree');
       for (const nm of names) {
         const p0 = { ...TP[nm], seed: 77, barkTexWorld: 4 };
-        const [m, t1] = ms(() => DP.tree.generateTree(p0, 2)), p = Workers.run('dpTree', { p: p0, lod: 2 }, { pri: 0 }), w = await p;
+        const [m, t1] = ms(() => DP.tree.generateTree(p0, 2)), p = this.R.workers.run('dpTree', { p: p0, lod: 2 }, { pri: 0 }), w = await p;
         const eq = this.same(m, w);
         if (!eq)
           all = false;
@@ -49153,18 +50245,18 @@ class HeavyJobSystem extends PESystem {
   probeSend(S, J, P, forCheck) {
     const NX = S.NX, D = S.D, NL = GE_LP_OFF.length, H = S.R.terrain.heights, boxes = [], useBox = P.probeObjects !== false;
     this.def('probeShape');
-    if (useBox && typeof Spatial !== 'undefined')
+    if (useBox && this.R.spatial)
       for (const n of ['object', 'rock']) {
-        const l = Spatial.layer(n);
+        const l = this.R.spatial.layer(n);
         if (!l.n || !l.B || !l.tree)
           continue;
         boxes.push({ B: l.B.slice(0, l.n * 6), n: l.n, rock: n === 'rock' ? 1 : 0 });
       }
     const ver = ++this.pv;
-    Workers.share('probeLand', { ver, H: H.slice(), N: GE_N, S: S.S, NX, D, NL, off: GE_LP_OFF, M: GE_LP_M, dirs: S.dirs.slice(), base: S.base.slice(), boxes, hmax: J.hmax, sea: J.sea, useBox });
+    this.R.workers.share('probeLand', { ver, H: H.slice(), N: GE_N, S: S.S, NX, D, NL, off: GE_LP_OFF, M: GE_LP_M, dirs: S.dirs.slice(), base: S.base.slice(), boxes, hmax: J.hmax, sea: J.sea, useBox });
     const jobs = [], per = 256;
     for (let q0 = 0; q0 < NX * NX; q0 += per)
-      jobs.push(Workers.run('probeShape', { ver, q0, q1: Math.min(NX * NX, q0 + per), bx: J.bx }, { pri: forCheck ? 0 : 3, tag: forCheck ? 'probes.check' : 'probes.shape' }));
+      jobs.push(this.R.workers.run('probeShape', { ver, q0, q1: Math.min(NX * NX, q0 + per), bx: J.bx }, { pri: forCheck ? 0 : 3, tag: forCheck ? 'probes.check' : 'probes.shape' }));
     return jobs;
   }
   probeApply(r, hit, vis, NX, NL, D) {
@@ -49204,10 +50296,10 @@ class HeavyJobSystem extends PESystem {
   hzSend(S, J, H, forCheck) {
     this.def('hzBake');
     const ver = ++this.hv;
-    Workers.share('hzLand', { ver, H: H.slice(), N: GE_N, S: S.R.terrain.size, steps: J.steps, hmax: J.hmax, dirs: GE_HZ_DIRS });
+    this.R.workers.share('hzLand', { ver, H: H.slice(), N: GE_N, S: S.R.terrain.size, steps: J.steps, hmax: J.hmax, dirs: GE_HZ_DIRS });
     const jobs = [];
     for (let k = 0; k < GE_HZ_DIRS; k++)
-      jobs.push(Workers.run('hzBake', { ver, k, bx: J.bx }, { pri: forCheck ? 0 : 3, tag: forCheck ? 'horizon.check' : 'horizon' }));
+      jobs.push(this.R.workers.run('hzBake', { ver, k, bx: J.bx }, { pri: forCheck ? 0 : 3, tag: forCheck ? 'horizon.check' : 'horizon' }));
     return jobs;
   }
   hzApply(r, D, J, N) {
@@ -49236,21 +50328,21 @@ if (typeof NavSystem !== 'undefined') {
     const main = (how, why) => {
       const r = syncPath.call(this, ax, az, bx, bz);
       r.where = 'main thread' + (why ? ' (' + why + ')' : '');
-      HeavyJobs.count('navPath', how, r.ms);
+      Predator.R.heavyJobs.count('navPath', how, r.ms);
       return r;
     };
-    if (!HeavyJobs.on('jobNavPath', P))
+    if (!Predator.R.heavyJobs.on('jobNavPath', P))
       return Promise.resolve(main('main', ''));
-    if (!opt.wait && !Workers.free())
+    if (!opt.wait && !Predator.R.workers.free())
       return Promise.resolve(main('fallback', 'workers busy'));
     const g = this.g, n = g.n, cs = g.cs, Hh = this.R.terrain.size / 2, s = this.nearest(this.idx(ax, az)), e = this.nearest(this.idx(bx, bz));
     if (s < 0 || e < 0)
       return Promise.resolve(this.keep({ ok: false, error: 'no open ground near ' + (s < 0 ? 'the start' : 'the end'), ms: +(performance.now() - t0).toFixed(2) }));
-    HeavyJobs.def('navPath');
-    const ver = HeavyJobs.navShare(this), tag = opt.tag ? 'navPath:' + opt.tag : undefined;
+    Predator.R.heavyJobs.def('navPath');
+    const ver = Predator.R.heavyJobs.navShare(this), tag = opt.tag ? 'navPath:' + opt.tag : undefined;
     if (tag)
-      HeavyJobs.count('navPath', 'cancelled', 0).cancelled += Workers.cancelTag(tag) - 1;
-    const job = Workers.run('navPath', { ver, s, e, climb: P.navClimb ?? .6, heur: P.navHeur ?? 1, road: P.navRoad ?? .6, smooth: P.navSmooth !== false }, { pri: opt.pri ?? 0, tag, deadline: opt.deadline ?? (P.jobNavDeadline ?? 50) }), m0 = performance.now() - t0;
+      Predator.R.heavyJobs.count('navPath', 'cancelled', 0).cancelled += Predator.R.workers.cancelTag(tag) - 1;
+    const job = Predator.R.workers.run('navPath', { ver, s, e, climb: P.navClimb ?? .6, heur: P.navHeur ?? 1, road: P.navRoad ?? .6, smooth: P.navSmooth !== false }, { pri: opt.pri ?? 0, tag, deadline: opt.deadline ?? (P.jobNavDeadline ?? 50) }), m0 = performance.now() - t0;
     return job.then(r => {
       const t1 = performance.now();
       let out;
@@ -49284,7 +50376,7 @@ if (typeof NavSystem !== 'undefined') {
       out.wallMs = +(performance.now() - t0).toFixed(2);
       this.keep(out); /* ms: the search itself, as navPath reports it; wallMs: from asking to the answer */
       out.mainMs = +(m0 + performance.now() - t1).toFixed(2);
-      HeavyJobs.count('navPath', 'worker', out.mainMs, job.info.ms);
+      Predator.R.heavyJobs.count('navPath', 'worker', out.mainMs, job.info.ms);
       return out;
     }, err => {
       if (err && err.cancelled === 'cancelled')
@@ -49293,35 +50385,35 @@ if (typeof NavSystem !== 'undefined') {
     });
   };
   if (typeof GameEngine !== 'undefined')
-    GameEngine.navPathAsync = function (ax, az, bx, bz, opt) {
-      return Nav.pathAsync(ax, az, bx, bz, opt);
-    };
+    Predator.hook('navPathAsync', function (ax, az, bx, bz, opt) {
+      return Predator.R.nav.pathAsync(ax, az, bx, bz, opt);
+    }, 'heavyJobs');
   /* the full build: the ground loop on a worker, the obstacles stamped here when it lands */
   NP.buildAll = function (P) {
-    const n = Math.round(+P.navRes || 256), H = this.R.terrain.heights, strm = typeof WorldStream !== 'undefined' && WorldStream.on;
+    const n = Math.round(+P.navRes || 256), H = this.R.terrain.heights, strm = Predator.R.worldStream && Predator.R.worldStream.on;
     if (this.navJob) {
-      Workers.cancel(this.navJob.id);
+      Predator.R.workers.cancel(this.navJob.id);
       this.navJob = null;
-      HeavyJobs.count('navBuild', 'cancelled', 0);
+      Predator.R.heavyJobs.count('navBuild', 'cancelled', 0);
     }
-    if (!HeavyJobs.on('jobNavBuild', P) || !H || (n !== GE_N && strm)) {
+    if (!Predator.R.heavyJobs.on('jobNavBuild', P) || !H || (n !== GE_N && strm)) {
       const t = performance.now();
       buildAll.call(this, P);
-      HeavyJobs.count('navBuild', HeavyJobs.on('jobNavBuild', P) ? 'fallback' : 'main', performance.now() - t);
+      Predator.R.heavyJobs.count('navBuild', Predator.R.heavyJobs.on('jobNavBuild', P) ? 'fallback' : 'main', performance.now() - t);
       return;
     }
-    if (HeavyJobs.busy(P)) {
+    if (Predator.R.heavyJobs.busy(P)) {
       const t = performance.now();
       buildAll.call(this, P);
-      HeavyJobs.count('navBuild', 'fallback', performance.now() - t);
+      Predator.R.heavyJobs.count('navBuild', 'fallback', performance.now() - t);
       return;
     }
-    const t0 = performance.now(), G = this.G, S = this.R.terrain.size, tile = new Float64Array(256);
+    const t0 = performance.now(), S = this.R.terrain.size, tile = new Float64Array(256);
     for (let b = 0; b < 16; b++)
       this.bandSums(b, tile);
     this.queue.length = 0;
-    HeavyJobs.def('navBuild');
-    const job = Workers.run('navBuild', { n, N: GE_N, S, HW: H, ID: G.ID, WD: G.WD, OC: G.OC, RM: G.RM, sea: !!this.R.water.seaBase, maxSlope: P.navMaxSlope ?? 38, slopeCost: P.navSlopeCost ?? 3, road: P.navRoad ?? .6, swim: P.navWater === 'Swim (costly)' }, { pri: 1.5, tag: 'nav.build' });
+    Predator.R.heavyJobs.def('navBuild');
+    const job = Predator.R.workers.run('navBuild', { n, N: GE_N, S, HW: H, ID: Predator.R.terrain.ID, WD: Predator.R.water.WD, OC: Predator.R.terrain.OC, RM: Predator.R.roads.RM, sea: !!this.R.water.seaBase, maxSlope: P.navMaxSlope ?? 38, slopeCost: P.navSlopeCost ?? 3, road: P.navRoad ?? .6, swim: P.navWater === 'Swim (costly)' }, { pri: 1.5, tag: 'nav.build' });
     const J = this.navJob = { id: job.id, tile, sig: this.sig }, m0 = performance.now() - t0;
     job.then(r => {
       if (this.navJob !== J)
@@ -49350,7 +50442,7 @@ if (typeof NavSystem !== 'undefined') {
       this.last = null;
       const mm = m0 + performance.now() - t1;
       this.stat.buildMainMs = +mm.toFixed(1);
-      HeavyJobs.count('navBuild', 'worker', mm, job.info.ms);
+      Predator.R.heavyJobs.count('navBuild', 'worker', mm, job.info.ms);
     }, e => {
       if (this.navJob !== J)
         return;
@@ -49359,7 +50451,7 @@ if (typeof NavSystem !== 'undefined') {
         return;
       const t = performance.now();
       buildAll.call(this, geJobP());
-      HeavyJobs.count('navBuild', 'fallback', performance.now() - t);
+      Predator.R.heavyJobs.count('navBuild', 'fallback', performance.now() - t);
     });
   };
   /* while the grid is being built on a worker: the old grid keeps serving; a newer change starts the build again; boxes that change meanwhile wait in the queue */
@@ -49382,7 +50474,7 @@ if (typeof NavSystem !== 'undefined') {
     const rp = NavDynamicSystem.prototype.replan;
     NavDynamicSystem.prototype.replan = function (P) {
       const N = this.N;
-      if (!HeavyJobs.on('jobNavPath', P))
+      if (!Predator.R.heavyJobs.on('jobNavPath', P))
         return rp.call(this, P);
       if (this.rpBusy)
         return;
@@ -49420,13 +50512,13 @@ if (typeof LightProbeSystem !== 'undefined') {
       return geo.call(this, budget, P);
     if (J.w === undefined) {
       J.w = false;
-      if (J.q === 0 && HeavyJobs.on('jobProbes', P)) {
-        if (HeavyJobs.busy(P))
-          HeavyJobs.count('probes', 'fallback', 0);
+      if (J.q === 0 && Predator.R.heavyJobs.on('jobProbes', P)) {
+        if (Predator.R.heavyJobs.busy(P))
+          Predator.R.heavyJobs.count('probes', 'fallback', 0);
         else {
           const t0 = performance.now(), S = this, NX = this.NX, NL = GE_LP_OFF.length, D = this.D;
-          Workers.cancelTag('probes.shape');
-          const jobs = HeavyJobs.probeSend(this, J, P);
+          Predator.R.workers.cancelTag('probes.shape');
+          const jobs = Predator.R.heavyJobs.probeSend(this, J, P);
           J.w = 'sent';
           J.left = jobs.length;
           J.wms = 0;
@@ -49436,7 +50528,7 @@ if (typeof LightProbeSystem !== 'undefined') {
               if (S.gjob !== J || J.w !== 'sent')
                 return;
               const t1 = performance.now();
-              HeavyJobs.probeApply(r, S.hit, S.vis, NX, NL, D);
+              Predator.R.heavyJobs.probeApply(r, S.hit, S.vis, NX, NL, D);
               J.rays += r.rays;
               J.wms += job.info.ms;
               J.mm += performance.now() - t1;
@@ -49445,22 +50537,22 @@ if (typeof LightProbeSystem !== 'undefined') {
             }, e => {
               if (S.gjob !== J || J.w !== 'sent' || (e && e.cancelled === 'cancelled'))
                 return;
-              Workers.cancelTag('probes.shape');
+              Predator.R.workers.cancelTag('probes.shape');
               J.w = false;
               J.q = 0;
               J.failed = String(e && e.message || e);
-              HeavyJobs.count('probes', 'fallback', 0);
+              Predator.R.heavyJobs.count('probes', 'fallback', 0);
             });
         }
       }
       else if (J.q === 0)
-        HeavyJobs.count('probes', 'main', 0);
+        Predator.R.heavyJobs.count('probes', 'main', 0);
     }
     if (J.w === 'sent') {
       J.frames++; /* a change of the land while it bakes: stop, and bake again from the newest land (a full bake stays a full bake) */
       if (this.pend && performance.now() >= this.settle) {
-        Workers.cancelTag('probes.shape');
-        HeavyJobs.count('probes', 'cancelled', J.mm);
+        Predator.R.workers.cancelTag('probes.shape');
+        Predator.R.heavyJobs.count('probes', 'cancelled', J.mm);
         if (!J.bx)
           this.pend = 'all';
         else if (this.pend !== 'all') {
@@ -49477,11 +50569,11 @@ if (typeof LightProbeSystem !== 'undefined') {
       J.ms = J.wms;
       const t1 = performance.now(), r = geo.call(this, budget, P);
       this.stat.geoWhere = 'worker threads';
-      HeavyJobs.count('probes', 'worker', J.mm + performance.now() - t1, J.wms);
+      Predator.R.heavyJobs.count('probes', 'worker', J.mm + performance.now() - t1, J.wms);
       return r;
     }
     const t1 = performance.now(), r = geo.call(this, budget, P);
-    (HeavyJobs.st.probes || HeavyJobs.count('probes', 'main', 0)).mainMs += performance.now() - t1;
+    (Predator.R.heavyJobs.st.probes || Predator.R.heavyJobs.count('probes', 'main', 0)).mainMs += performance.now() - t1;
     if (r)
       this.stat.geoWhere = 'main thread';
     return r;
@@ -49495,20 +50587,20 @@ if (typeof HorizonShadowSystem !== 'undefined') {
     const P = geJobP(), H = this.R.terrain.heights;
     let J = this.job;
     if (!J) {
-      if (!H || !HeavyJobs.on('jobHorizon', P)) {
+      if (!H || !Predator.R.heavyJobs.on('jobHorizon', P)) {
         const t1 = performance.now(), r = bake.call(this, box, budget);
-        HeavyJobs.count('horizon', 'main', performance.now() - t1);
+        Predator.R.heavyJobs.count('horizon', 'main', performance.now() - t1);
         return r;
       }
-      if (HeavyJobs.busy(P)) {
+      if (Predator.R.heavyJobs.busy(P)) {
         const t1 = performance.now(), r = bake.call(this, box, budget);
-        HeavyJobs.count('horizon', 'fallback', performance.now() - t1);
+        Predator.R.heavyJobs.count('horizon', 'fallback', performance.now() - t1);
         return r;
       }
       const t0 = performance.now(), S = this, N = GE_N;
-      Workers.cancelTag('horizon');
-      J = this.job = HeavyJobs.hzStart(this, box);
-      const jobs = HeavyJobs.hzSend(this, J, H);
+      Predator.R.workers.cancelTag('horizon');
+      J = this.job = Predator.R.heavyJobs.hzStart(this, box);
+      const jobs = Predator.R.heavyJobs.hzSend(this, J, H);
       J.w = 'sent';
       J.left = jobs.length;
       J.mm = performance.now() - t0;
@@ -49517,7 +50609,7 @@ if (typeof HorizonShadowSystem !== 'undefined') {
           if (S.job !== J || J.w !== 'sent')
             return;
           const t1 = performance.now();
-          HeavyJobs.hzApply(r, S.data, J, N);
+          Predator.R.heavyJobs.hzApply(r, S.data, J, N);
           J.ms += job.info.ms;
           J.mm += performance.now() - t1;
           if (--J.left === 0)
@@ -49525,22 +50617,22 @@ if (typeof HorizonShadowSystem !== 'undefined') {
         }, e => {
           if (S.job !== J || J.w !== 'sent' || (e && e.cancelled === 'cancelled'))
             return;
-          Workers.cancelTag('horizon');
+          Predator.R.workers.cancelTag('horizon');
           J.w = false;
           J.row = 0;
           J.cnt = 0;
           J.rj0 = N;
           J.rj1 = -1;
           J.ms = 0;
-          HeavyJobs.count('horizon', 'fallback', 0);
+          Predator.R.heavyJobs.count('horizon', 'fallback', 0);
         });
       return false;
     }
     if (J.w === 'sent') {
       J.frames++;
       if (this.pend && performance.now() >= this.settle) {
-        Workers.cancelTag('horizon');
-        HeavyJobs.count('horizon', 'cancelled', J.mm);
+        Predator.R.workers.cancelTag('horizon');
+        Predator.R.heavyJobs.count('horizon', 'cancelled', J.mm);
         const b = J.box, p = this.pend;
         if (!b)
           this.pend = 'all';
@@ -49555,11 +50647,11 @@ if (typeof HorizonShadowSystem !== 'undefined') {
       J.row = GE_HZ_DIRS * GE_N;
       const wms = J.ms, t1 = performance.now(), r = bake.call(this, null, budget);
       this.stat.where = 'worker threads';
-      HeavyJobs.count('horizon', 'worker', J.mm + performance.now() - t1, wms);
+      Predator.R.heavyJobs.count('horizon', 'worker', J.mm + performance.now() - t1, wms);
       return r;
     }
     const t1 = performance.now(), r = bake.call(this, box, budget);
-    (HeavyJobs.st.horizon || HeavyJobs.count('horizon', 'main', 0)).mainMs += performance.now() - t1;
+    (Predator.R.heavyJobs.st.horizon || Predator.R.heavyJobs.count('horizon', 'main', 0)).mainMs += performance.now() - t1;
     return r;
   };
 }
@@ -49570,30 +50662,30 @@ if (typeof RockSystem !== 'undefined' && typeof ROCKGEN_MAKE !== 'undefined') {
     const mix = GE_ROCK_MIX[P.rockMix] || GE_ROCK_MIX['Natural mix'], kinds = [...new Set(mix)], det = Math.round(P.rockDetail ?? 10), so = P.rockPlacement === 'Random' ? (this.reseed || 0) * 7919 : 0, seed = (P.rockSeed ?? 1) * 131 + so, vsig = [seed, det, P.rockMix].join('|');
     if (this.vsig === vsig && this.variants)
       return build.call(this, P); /* the shapes are there: place the rocks */
-    if (!HeavyJobs.on('jobRocks', P)) {
+    if (!Predator.R.heavyJobs.on('jobRocks', P)) {
       build.call(this, P);
-      HeavyJobs.count('rocks', 'main', this.stat.genMs || 0);
+      Predator.R.heavyJobs.count('rocks', 'main', this.stat.genMs || 0);
       return;
     }
     if (this.shapeMain === vsig) {
       this.shapeMain = null;
       build.call(this, P);
-      HeavyJobs.count('rocks', 'fallback', this.stat.genMs || 0);
+      Predator.R.heavyJobs.count('rocks', 'fallback', this.stat.genMs || 0);
       return;
     } /* the worker failed on these shapes: made here, as before */
     if (this.shapeJob && this.shapeJob.vsig === vsig)
       return; /* these shapes are on their way */
-    if (HeavyJobs.busy(P) && !this.shapeJob) {
+    if (Predator.R.heavyJobs.busy(P) && !this.shapeJob) {
       build.call(this, P);
-      HeavyJobs.count('rocks', 'fallback', this.stat.genMs || 0);
+      Predator.R.heavyJobs.count('rocks', 'fallback', this.stat.genMs || 0);
       return;
     }
     const t0 = performance.now(), S = this;
     if (this.shapeJob) {
-      Workers.cancelTag('rocks.shapes');
-      HeavyJobs.count('rocks', 'cancelled', 0);
+      Predator.R.workers.cancelTag('rocks.shapes');
+      Predator.R.heavyJobs.count('rocks', 'cancelled', 0);
     }
-    HeavyJobs.def('rockShape');
+    Predator.R.heavyJobs.def('rockShape');
     const J = this.shapeJob = { vsig }, list = [], at = [];
     for (const k of kinds) {
       const T = RockGen.TYPES.find(t => t.id === k);
@@ -49608,7 +50700,7 @@ if (typeof RockSystem !== 'undefined' && typeof ROCKGEN_MAKE !== 'undefined') {
       this.shapeJob = null;
       return build.call(this, P);
     }
-    const job = Workers.run('rockShape', { list }, { pri: 2, tag: 'rocks.shapes' }), mm = performance.now() - t0; /* every shape of the mix in one job (a tenth of a second or two) */
+    const job = Predator.R.workers.run('rockShape', { list }, { pri: 2, tag: 'rocks.shapes' }), mm = performance.now() - t0; /* every shape of the mix in one job (a tenth of a second or two) */
     job.then(res => {
       if (S.shapeJob !== J)
         return;
@@ -49630,7 +50722,7 @@ if (typeof RockSystem !== 'undefined' && typeof ROCKGEN_MAKE !== 'undefined') {
       S.variants = variants;
       S.vsig = vsig;
       S.sig = '';
-      HeavyJobs.count('rocks', 'worker', mm + performance.now() - t1, job.info.ms);
+      Predator.R.heavyJobs.count('rocks', 'worker', mm + performance.now() - t1, job.info.ms);
     }, e => {
       if (S.shapeJob !== J || (e && e.cancelled === 'cancelled'))
         return;
@@ -49668,17 +50760,17 @@ if (typeof VegetationSystem !== 'undefined' && typeof DP_MAKE !== 'undefined') {
     }
     finally {
       T.generateTree = real;
-      HeavyJobs.count('trees', pre ? 'worker' : HeavyJobs.on('jobTrees') ? 'fallback' : 'main', ms, pre ? pre.wms : 0);
+      Predator.R.heavyJobs.count('trees', pre ? 'worker' : Predator.R.heavyJobs.on('jobTrees') ? 'fallback' : 'main', ms, pre ? pre.wms : 0);
     }
   };
   VS.vegPlan = function (P) {
     plan.call(this, P);
-    const Q = this.G.veg.queue, S = this;
-    if (typeof Workers !== 'undefined')
-      Workers.cancelTag('trees');
-    if (!HeavyJobs.on('jobTrees', P) || !Q || !Q.length)
+    const Q = Predator.R.vegetation.veg.queue, S = this;
+    if (Predator.R.workers)
+      Predator.R.workers.cancelTag('trees');
+    if (!Predator.R.heavyJobs.on('jobTrees', P) || !Q || !Q.length)
       return;
-    HeavyJobs.def('dpTree');
+    Predator.R.heavyJobs.def('dpTree');
     this.treeDry = [];
     try {
       for (const f of Q)
@@ -49697,7 +50789,7 @@ if (typeof VegetationSystem !== 'undefined' && typeof DP_MAKE !== 'undefined') {
         return;
       const p = { ...(TP[a.name] || TP['Broadleaf (oak)']), seed: a.seed, barkTexWorld: bark }, rec = { near: null, far: null, fail: false, wms: 0, t: performance.now(), left: a.lod >= 3 ? 1 : 2 };
       const send = (lod, key) => {
-        const jb = Workers.run('dpTree', { p, lod }, { pri: 2 + i * .001, tag: 'trees' });
+        const jb = Predator.R.workers.run('dpTree', { p, lod }, { pri: 2 + i * .001, tag: 'trees' });
         jb.then(r => {
           rec[key] = r;
           rec.wms += jb.info.ms;
@@ -49712,7 +50804,7 @@ if (typeof VegetationSystem !== 'undefined' && typeof DP_MAKE !== 'undefined') {
         send(3, 'far');
       const gate = () => {
         if (rec.left > 0 && !rec.fail && performance.now() - rec.t < 60000) {
-          S.G.veg.queue.push(gate);
+          S.R.vegetation.veg.queue.push(gate);
           return;
         } /* not back yet: the next plant in the queue grows meanwhile */
         S.treePre = rec.fail || rec.left > 0 ? null : rec;
@@ -49732,45 +50824,45 @@ if (typeof WorldCacheSystem !== 'undefined') {
   const WC = WorldCacheSystem.prototype, diskPut = WC.diskPut, chunkPut = WC.chunkPut;
   WC.diskPut = function (k, e) {
     const P = geJobP(), t0 = performance.now();
-    if (!HeavyJobs.on('jobCacheDisk', P) || HeavyJobs.wcBroken) {
+    if (!Predator.R.heavyJobs.on('jobCacheDisk', P) || Predator.R.heavyJobs.wcBroken) {
       diskPut.call(this, k, e);
-      HeavyJobs.count('cacheDisk', HeavyJobs.wcBroken ? 'fallback' : 'main', performance.now() - t0);
+      Predator.R.heavyJobs.count('cacheDisk', Predator.R.heavyJobs.wcBroken ? 'fallback' : 'main', performance.now() - t0);
       return;
     }
-    HeavyJobs.def('wcPut');
-    if (Workers.cancelTag('wc:' + k))
-      HeavyJobs.count('cacheDisk', 'cancelled', 0);
-    const job = Workers.run('wcPut', { db: GE_WC_DB, index: '_index', max: GE_WC_DISK_MAX, key: k, value: { E: e.E, rel: e.rel, ms: e.ms, bake: e.bake } }, { pri: 3, tag: 'wc:' + k });
+    Predator.R.heavyJobs.def('wcPut');
+    if (Predator.R.workers.cancelTag('wc:' + k))
+      Predator.R.heavyJobs.count('cacheDisk', 'cancelled', 0);
+    const job = Predator.R.workers.run('wcPut', { db: GE_WC_DB, index: '_index', max: GE_WC_DISK_MAX, key: k, value: { E: e.E, rel: e.rel, ms: e.ms, bake: e.bake } }, { pri: 3, tag: 'wc:' + k });
     const mm = performance.now() - t0;
     job.then(() => {
       this.disk.writes++;
-      HeavyJobs.count('cacheDisk', 'worker', mm, job.info.ms);
+      Predator.R.heavyJobs.count('cacheDisk', 'worker', mm, job.info.ms);
     }, err => {
       if (err && err.cancelled === 'cancelled')
         return;
-      HeavyJobs.wcBroken = String(err && err.message || err);
+      Predator.R.heavyJobs.wcBroken = String(err && err.message || err);
       const t1 = performance.now();
       diskPut.call(this, k, e);
-      HeavyJobs.count('cacheDisk', 'fallback', performance.now() - t1);
+      Predator.R.heavyJobs.count('cacheDisk', 'fallback', performance.now() - t1);
     });
   };
   if (chunkPut)
     WC.chunkPut = function (k, e, P) {
-      if (!HeavyJobs.on('jobCacheDisk', P) || HeavyJobs.wcBroken || !this.on(P) || !this.diskOn(P))
+      if (!Predator.R.heavyJobs.on('jobCacheDisk', P) || Predator.R.heavyJobs.wcBroken || !this.on(P) || !this.diskOn(P))
         return chunkPut.call(this, k, e, P);
       const t0 = performance.now();
       chunkPut.call(this, k, e, { ...P, worldCache: GE_WC_MODES[1] }); /* the memory part, as before */
-      HeavyJobs.def('wcPut');
-      Workers.cancelTag('wc:' + k);
-      const job = Workers.run('wcPut', { db: GE_WC_DB, index: '_cindex', max: 64, key: k, value: e }, { pri: 3, tag: 'wc:' + k }), mm = performance.now() - t0;
+      Predator.R.heavyJobs.def('wcPut');
+      Predator.R.workers.cancelTag('wc:' + k);
+      const job = Predator.R.workers.run('wcPut', { db: GE_WC_DB, index: '_cindex', max: 64, key: k, value: e }, { pri: 3, tag: 'wc:' + k }), mm = performance.now() - t0;
       job.then(() => {
-        HeavyJobs.count('cacheDisk', 'worker', mm, job.info.ms);
+        Predator.R.heavyJobs.count('cacheDisk', 'worker', mm, job.info.ms);
       }, err => {
         if (err && err.cancelled === 'cancelled')
           return;
-        HeavyJobs.wcBroken = String(err && err.message || err);
+        Predator.R.heavyJobs.wcBroken = String(err && err.message || err);
         chunkPut.call(this, k, e, P);
-        HeavyJobs.count('cacheDisk', 'fallback', 0);
+        Predator.R.heavyJobs.count('cacheDisk', 'fallback', 0);
       });
     };
 }
@@ -49783,7 +50875,7 @@ if (typeof WorldStreamSystem !== 'undefined') {
     const max = Math.max(1, Math.round(P.jobStreamMax ?? 4));
     if (this.flight.size < max) {
       (this.jobKeys || (this.jobKeys = new Set())).add(k);
-      HeavyJobs.count('chunks', 'worker', 0);
+      Predator.R.heavyJobs.count('chunks', 'worker', 0);
     }
     return { max, pri: pri(dx, dz), tag: 'stream:' + k };
   };
@@ -49796,23 +50888,23 @@ if (typeof WorldStreamSystem !== 'undefined') {
         K.delete(k);
         continue;
       }
-      const c = k.split(','), cx = +c[0], cz = +c[1], d = Math.max(Math.abs(cx - pcx), Math.abs(cz - pcz)), tag = 'stream:' + k, L = Workers.match(tag);
+      const c = k.split(','), cx = +c[0], cz = +c[1], d = Math.max(Math.abs(cx - pcx), Math.abs(cz - pcz)), tag = 'stream:' + k, L = Predator.R.workers.match(tag);
       if (!L.length) {
         continue;
       }
       if (d > ring + 1 || !this.inGrid(cx, cz) || (d > ring && L[0].state === 'queued')) {
-        Workers.cancelTag(tag);
+        Predator.R.workers.cancelTag(tag);
         this.flight.delete(k);
         K.delete(k);
-        HeavyJobs.count('chunks', 'cancelled', 0);
+        Predator.R.heavyJobs.count('chunks', 'cancelled', 0);
       }
       else
-        Workers.setPri(tag, pri(cx - pcx, cz - pcz));
+        Predator.R.workers.setPri(tag, pri(cx - pcx, cz - pcz));
     }
   };
   WS.clearAll = function () {
-    if (this.jobKeys && this.jobKeys.size && typeof Workers !== 'undefined') {
-      Workers.cancelTag('stream:*');
+    if (this.jobKeys && this.jobKeys.size && Predator.R.workers) {
+      Predator.R.workers.cancelTag('stream:*');
       this.jobKeys.clear();
     }
     return clearAll.apply(this, arguments);
@@ -50335,7 +51427,8 @@ const GE_BG_SET = { jobTexLayers: ['groundLayers', 'Ground texture layers (Paral
   jobNavLocal: ['navLocal', 'Nav grid: local rebuilds (boxes above the cell count below)'], jobProbeLight: ['probeLight', 'Light probes: the light bake'], jobLightMap: ['lightMap', 'Light map bake (lamps)'], jobAssets: ['assets', 'Assets: packed models and packed data (decode and inflate)'] };
 class BgJobSystem extends PESystem {
   static key = 'bgJobs';
-  static needs = ['workers'];
+  static needs = ['workers', 'terrain', 'vegetation', 'frame'];
+  static uses = ['worldCache', 'water', 'detailmesh', 'worldRules', 'rocks', 'holes', 'nav', 'probes', 'lightMap', 'assets', 'worldStream', 'clusters', 'commands', 'heavyJobs', 'roads']; /* asked for when they are there */
   constructor() {
     super('core.bgJobs', { label: 'Background jobs: ground layers, plants, bark, relief, detail, cliff map, rock merge, local nav, probe light, light map, assets, first world', file: 'core/pe_bg_jobs.js', groups: ['Background jobs'] });
     this.st = {};
@@ -50357,9 +51450,9 @@ class BgJobSystem extends PESystem {
       GE.bgJobs = () => this.report();
       GE.bgCheck = a => this.check(a || 'all');
     }
-    if (typeof Workers !== 'undefined' && Workers.ok()) {
+    if (this.R.workers && this.R.workers.ok()) {
       try {
-        Workers.start();
+        this.R.workers.start();
       }
       catch (e) { }
     } /* the threads are up before the first frame asks for them */
@@ -50367,8 +51460,8 @@ class BgJobSystem extends PESystem {
     this.holdFrames(G);
     /* while the first frames are built the main thread is too busy to hand the threads their jobs one at a time (a thread asks for its next job by a message
        the main thread only reads between frames): the jobs are posted ahead, as many as "posted ahead during load", so the threads work through those frames */
-    if (typeof Workers !== 'undefined') {
-      const W = Workers, bst = P => S.loadThreads(P) ? Math.max(0, Math.round(P.jobLoadAhead ?? 48)) : 0;
+    if (this.R.workers) {
+      const W = this.R.workers, bst = P => S.loadThreads(P) ? Math.max(0, Math.round(P.jobLoadAhead ?? 48)) : 0;
       W.boost = bst(this.P());
       W.ahead = Math.max(W.ahead, W.boost);
       this.boostN = 0;
@@ -50376,7 +51469,7 @@ class BgJobSystem extends PESystem {
         const f = S.first;
         if (!W.boost)
           return;
-        if (G.H && (!f || f.done) && !G.genJob && ++S.boostN > 8) {
+        if (R.terrain.H && (!f || f.done) && !R.terrain.genJob && ++S.boostN > 8) {
           W.boost = 0;
           return;
         }
@@ -50388,7 +51481,7 @@ class BgJobSystem extends PESystem {
      frames are skipped (nothing built, nothing drawn) until the thread made early says hello, or 600 ms at most. The jobs the first frame posts then run
      through it, beside it, instead of after it */
   holdFrames(G) {
-    const S = this, W = typeof Workers !== 'undefined' ? Workers : null;
+    const S = this, W = this.R.workers ? this.R.workers : null;
     if (!W || !W.ok() || !W.ws.length || W.upMs != null)
       return;
     this.hold = { t: 0, frames: 0, ms: 0, on: true };
@@ -50401,9 +51494,9 @@ class BgJobSystem extends PESystem {
         H.why = 'first world as before';
         return false;
       }
-      if (G.H || W.upMs != null || !W.ok() || (H.t && performance.now() - H.t > 600)) {
+      if (this.R.terrain.H || W.upMs != null || !W.ok() || (H.t && performance.now() - H.t > 600)) {
         H.on = false;
-        H.why = G.H ? 'the world stands' : W.upMs != null ? 'thread up' : !W.ok() ? 'no workers' : '600 ms';
+        H.why = this.R.terrain.H ? 'the world stands' : W.upMs != null ? 'thread up' : !W.ok() ? 'no workers' : '600 ms';
         H.ms = H.t ? Math.round(performance.now() - H.t) : 0;
         H.threadUp = W.upMs != null;
         return false;
@@ -50413,17 +51506,17 @@ class BgJobSystem extends PESystem {
       return true;
     };
     for (const k of ['update', 'render', 'ownPost']) {
-      const f = G[k];
+      const f = this.R.core.hook(k);
       if (typeof f !== 'function')
         continue;
-      G[k] = function () {
+      this.R.core.hook(k, function () {
         if (S.hold.on && (k === 'update' ? (held() && ++S.hold.frames) : S.hold.skip)) {
           S.hold.skip = true;
           return;
         }
         S.hold.skip = false;
         return f.apply(this, arguments);
-      };
+      }, this.name);
     }
   }
   P() {
@@ -50435,19 +51528,19 @@ class BgJobSystem extends PESystem {
     }
   }
   on(key, P) {
-    return (P || this.P())[key] !== GE_JOB_WHERE[1] && typeof Workers !== 'undefined' && Workers.ok();
+    return (P || this.P())[key] !== GE_JOB_WHERE[1] && this.R.workers && this.R.workers.ok();
   }
   /* do the threads work through the first frames (placeholder land, the first frames held until a thread is up, jobs posted ahead)? Auto: only with more than
      2 cores: with 2, a thread busy through the first frame takes a core from the browser's own drawing threads (measured: the first frame got longer) */
   loadThreads(P) {
     const v = (P || this.P()).jobFirstWorld, cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 2;
-    if (typeof Workers === 'undefined' || !Workers.ok())
+    if (!this.R.workers || !this.R.workers.ok())
       return false;
     return v === GE_BG_FIRST[0] || (v !== GE_BG_FIRST[1] && cores > 2);
   }
   /* no thread free and the user wants the main thread to do it then (as before v187) */
   busy(P) {
-    return (P || this.P()).jobWhenBusy === GE_JOB_BUSY[1] && !Workers.free();
+    return (P || this.P()).jobWhenBusy === GE_JOB_BUSY[1] && !this.R.workers.free();
   }
   def(kind) {
     if (this.defd.has(kind))
@@ -50458,7 +51551,7 @@ class BgJobSystem extends PESystem {
       bgDP: () => `(()=>{ const DP=(${DP_MAKE.toString()})(); return ${GE_BG_DP.toString()}; })()`,
       bgDetail: () => f(GE_BG_DETAIL), bgRelief: () => f(GE_BG_RELIEF, 'const TER=' + geBgTerSrc() + ';'), bgCliff: () => f(GE_BG_CLIFF), bgRockMerge: () => f(GE_BG_ROCK_MERGE), bgNavBox: () => f(GE_BG_NAV_BOX),
       bgProbeLight: () => f(GE_BG_PROBE_LIGHT), bgLightMap: () => f(GE_BG_LIGHTMAP), bgAsset: () => GE_BG_ASSET.toString() }[kind];
-    Workers.define(kind, src());
+    this.R.workers.define(kind, src());
   }
   count(job, how, mainMs, workMs) {
     const s = this.st[job] || (this.st[job] = { worker: 0, main: 0, fallback: 0, cancelled: 0, mainMs: 0, mainMsMax: 0, workMs: 0, last: '' });
@@ -50479,20 +51572,20 @@ class BgJobSystem extends PESystem {
       const n = GE_BG_SET[k][0], s = this.st[n] || { worker: 0, main: 0, fallback: 0, cancelled: 0, mainMs: 0, mainMsMax: 0, workMs: 0 };
       out[n] = { setting: P[k] || GE_JOB_WHERE[0], onWorker: s.worker, onMainBySetting: s.main, fellBackToMain: s.fallback, cancelled: s.cancelled, mainThreadMs: r1(s.mainMs), mainThreadMsMax: r1(s.mainMsMax), workerMs: Math.round(s.workMs), gpuReadBackMs: s.gpuMs ? r1(s.gpuMs) : undefined, why: s.why };
     }
-    return { pool: typeof Workers !== 'undefined' && Workers.ok() ? Workers.ws.length + ' threads' : 'no workers (everything on the main thread)', whenBusy: P.jobWhenBusy || GE_JOB_BUSY[0], firstWorld: { setting: P.jobFirstWorld || GE_BG_FIRST[2], ...(this.first || {}) }, firstFramesHeld: this.hold ? { frames: this.hold.frames, ms: this.hold.ms, threadUp: this.hold.threadUp, ended: this.hold.why, buildsPutOff: this.hold.declined || 0 } : undefined, jobs: out, load: this.marks, lastCheck: this.checks };
+    return { pool: this.R.workers && this.R.workers.ok() ? this.R.workers.ws.length + ' threads' : 'no workers (everything on the main thread)', whenBusy: P.jobWhenBusy || GE_JOB_BUSY[0], firstWorld: { setting: P.jobFirstWorld || GE_BG_FIRST[2], ...(this.first || {}) }, firstFramesHeld: this.hold ? { frames: this.hold.frames, ms: this.hold.ms, threadUp: this.hold.threadUp, ended: this.hold.why, buildsPutOff: this.hold.declined || 0 } : undefined, jobs: out, load: this.marks, lastCheck: this.checks };
   }
   line() {
     const r = this.report(), j = r.jobs;
     return 'background jobs (on a worker / on the main thread by setting / fell back to the main thread, main-thread ms in all): ' + Object.keys(j).map(k => `${k} ${j[k].onWorker}/${j[k].onMainBySetting}/${j[k].fellBackToMain}${j[k].cancelled ? ' (' + j[k].cancelled + ' cancelled)' : ''} ${j[k].mainThreadMs} ms`).join(' · ') + ' · when busy: ' + (r.whenBusy === GE_JOB_BUSY[0] ? 'queued' : 'main thread') + (this.first ? ' · first world: ' + (this.first.how || '') + (this.first.erosionMs ? ' (erosion ' + this.first.erosionMs + ' ms on a worker, land shown after ' + this.first.placeholderMs + ' ms)' : '') : '');
   }
   same(a, b) {
-    return HeavyJobSystem.prototype.same.call(this, a, b);
+    return this.R.heavyJobs.same(a, b);
   }
   /* ---------- the engine object's methods (wrapped at init, after every other system wrapped them: these are outermost) ---------- */
   hookEngine(G) {
     const S = this;
     /* ground texture layers: materials/render.js texStep asks here before it makes a layer. Returns {job,M,R} (a layer that landed: texStep uploads it), true (waiting), null (make it on the main thread) */
-    G.texPre = function (P, X, res) {
+    this.R.core.hook('texPre', function (P, X, res) {
       if (!S.on('jobTexLayers', P)) {
         S.texMain = 1;
         return null;
@@ -50501,7 +51594,7 @@ class BgJobSystem extends PESystem {
       for (const [k, r] of T)
         if (!live.has(k)) {
           if (r.job && !r.done)
-            Workers.cancel(r.job.id);
+            S.R.workers.cancel(r.job.id);
           T.delete(k);
         }
       let any = false;
@@ -50517,7 +51610,7 @@ class BgJobSystem extends PESystem {
           S.def('bgTex');
           r = { done: false, fail: false, t: performance.now() };
           T.set(k, r);
-          r.job = Workers.run('bgTex', { id: m.id, res, seed: 7 + j.id, depth: m.look.depth || .05 }, { pri: 1 + i * .01, tag: 'bg.tex' });
+          r.job = S.R.workers.run('bgTex', { id: m.id, res, seed: 7 + j.id, depth: m.look.depth || .05 }, { pri: 1 + i * .01, tag: 'bg.tex' });
           r.job.then(v => {
             r.done = true;
             r.v = v;
@@ -50546,29 +51639,29 @@ class BgJobSystem extends PESystem {
         any = true;
       }
       return any ? true : null;
-    };
-    const ts = G.texStep;
-    G.texStep = function (P) {
+    });
+    const ts = this.R.core.hook('texStep');
+    this.R.core.hook('texStep', function (P) {
       S.texPreT = 0;
       S.texMain = 0;
       const t = performance.now(), r = ts.call(this, P);
       if (r)
         S.count('groundLayers', S.texPreT ? 'worker' : S.texMain === 2 || (S.texMain && S.on('jobTexLayers', P)) ? 'fallback' : 'main', performance.now() - t, S.texPreT ? S.texPreW : 0);
       return r;
-    };
+    });
     /* the relief bake: neutral relief now, the maps from a worker, then the engine's own upload with them */
-    const rb = G.reliefBake;
+    const rb = this.R.core.hook('reliefBake');
     S.reliefMain = rb;
-    G.reliefBake = function (P) {
+    this.R.core.hook('reliefBake', function (P) {
       const r = this.rel;
       if (S.relJob) {
-        Workers.cancel(S.relJob.id);
+        S.R.workers.cancel(S.relJob.id);
         S.relJob = null;
         S.count('relief', 'cancelled', 0);
       }
       if (r && r.hi)
         S.lastRel = { n: r.n, hi: r.hi, low: r.low, wear: r.wear, dep: r.dep, drops: r.drops, ms: r.ms };
-      const WC = typeof WorldCache !== 'undefined' ? WorldCache : null, why = !r ? '' : !S.on('jobRelief', P) ? 'main' : (P.eroBiome || 0) > 0 ? 'needed at once (Erosion ground reads its maps in the same build)' : !WC ? 'no world cache to hand the maps over' : S.busy(P) ? 'busy' : '';
+      const WC = S.R.worldCache ? S.R.worldCache : null, why = !r ? '' : !S.on('jobRelief', P) ? 'main' : (P.eroBiome || 0) > 0 ? 'needed at once (Erosion ground reads its maps in the same build)' : !WC ? 'no world cache to hand the maps over' : S.busy(P) ? 'busy' : '';
       const ck = r && WC ? WC.bakeKey(this, P) : null, hit = ck ? WC.bakeGet(ck, P) : null;
       if (!r || why || hit) {
         const t = performance.now(), o = rb.apply(this, arguments);
@@ -50587,7 +51680,7 @@ class BgJobSystem extends PESystem {
         this.wcKey = wk;
       } /* neutral relief (and no detail patch) until the maps land */
       S.def('bgRelief');
-      const job = Workers.run('bgRelief', { N, n: r.n, span: P.span, hi: r.hi, low: r.low, wear: r.wear, dep: r.dep, HW: this.HW, RD: this.RD, bw: !!this.baseWater, bh: P.beachH }, { pri: 1.6, tag: 'bg.relief' }), J = S.relJob = { id: job.id, H: this.H }, m0 = performance.now() - t0;
+      const job = S.R.workers.run('bgRelief', { N, n: r.n, span: P.span, hi: r.hi, low: r.low, wear: r.wear, dep: r.dep, HW: this.HW, RD: this.RD, bw: !!this.baseWater, bh: P.beachH }, { pri: 1.6, tag: 'bg.relief' }), J = S.relJob = { id: job.id, H: this.H }, m0 = performance.now() - t0;
       job.then(v => {
         if (S.relJob !== J)
           return;
@@ -50626,23 +51719,23 @@ class BgJobSystem extends PESystem {
         rb.call(Gm, S.P());
         S.count('relief', 'fallback', performance.now() - t1).why = 'worker failed: ' + (e && e.message);
       });
-    };
-    G.reliefBake2 = function (P) {
+    });
+    this.R.core.hook('reliefBake2', function (P) {
       return rb.apply(this, arguments);
-    }; /* the wrapped chain below this one (the detail mesh's capture, the baked ground's dirty flag) */
+    }); /* the wrapped chain below this one (the detail mesh's capture, the baked ground's dirty flag) */
     /* the first world of a session */
-    const build = G.build;
-    G.build = function (P) {
+    const build = this.R.core.hook('build');
+    this.R.core.hook('build', function (P) {
       if (this.H || S.first || this.genJob)
         return build.apply(this, arguments);
       {
-        const H = S.hold, W = typeof Workers !== 'undefined' ? Workers : null;
+        const H = S.hold, W = S.R.workers ? S.R.workers : null;
         if (H && H.on && W && W.ok() && W.upMs == null && S.loadThreads(P) && !(H.t && performance.now() - H.t > 600)) {
           H.declined = (H.declined || 0) + 1;
           return;
         }
       } /* the page's own build call at load: the thread is not up yet (holdFrames); the first frame builds the world */
-      const why = !S.loadThreads(P) ? (P.jobFirstWorld === GE_BG_FIRST[1] ? 'by setting' : 'Auto: this device has 2 cores or fewer') : P.genWorker === false ? 'world generation on a worker is off' : typeof Workers === 'undefined' || !Workers.ok() ? 'no workers' : !(P.erosion > 0) ? 'this world has no fine erosion' : '';
+      const why = !S.loadThreads(P) ? (P.jobFirstWorld === GE_BG_FIRST[1] ? 'by setting' : 'Auto: this device has 2 cores or fewer') : P.genWorker === false ? 'world generation on a worker is off' : !S.R.workers || !S.R.workers.ok() ? 'no workers' : !(P.erosion > 0) ? 'this world has no fine erosion' : '';
       if (why) {
         S.first = { how: 'main thread (' + why + ')' };
         const t = performance.now(), o = build.apply(this, arguments);
@@ -50697,17 +51790,17 @@ class BgJobSystem extends PESystem {
         S.first.stage = 'done';
         S.first.done = true;
       }
-    };
+    });
     /* the eroded world lands between two frames. The water settles by frame count (its calm check comes every 12th frame), so the frames already gone in the
        current twelve are made up with the simulation steps they would have run: at every check the water has then had exactly the steps it had with the world
        built in the first frame, and the rivers and lakes come out the same (bgcheck does not cover this: compare GameEngine.WD) */
-    const gen = G.generate;
-    G.generate = function (P) {
+    const gen = this.R.core.hook('generate');
+    this.R.core.hook('generate', function (P) {
       const f = S.first;
       if (!(f && f.stage === 'wait' && this.genJob === null))
         return gen.apply(this, arguments);
       f.stage = 'done';
-      const t = performance.now(), o = gen.apply(this, arguments), r = (this.frameN | 0) % 12, W = typeof WaterSys !== 'undefined' ? WaterSys : null;
+      const t = performance.now(), o = gen.apply(this, arguments), r = (this.frameN | 0) % 12, W = S.R.water ? S.R.water : null;
       if (r && W && typeof GE_WMODE !== 'undefined' && GE_WMODE.indexOf(P.waterMode) === 0 && !(W.bakeAtStep > 0) && this.H) {
         const n = Math.round(P.simSteps);
         for (let i = 0; i < r * n; i++)
@@ -50718,7 +51811,7 @@ class BgJobSystem extends PESystem {
       f.landedAtFrame = this.frameN | 0;
       f.landedAfterMs = Math.round(performance.now() - f.t1);
       return o;
-    };
+    });
   }
   /* ---------- bgcheck: the worker's arrays against the main thread's own code ---------- */
   async check(what) {
@@ -50736,7 +51829,7 @@ class BgJobSystem extends PESystem {
         out[k] = { same: false, error: String(e && e.message || e) };
       }
     }, N = GE_N, R = this.R;
-    if (typeof Workers === 'undefined' || !Workers.ok())
+    if (!this.R.workers || !this.R.workers.ok())
       return this.checks = { error: 'no workers' };
     await t('tex', async () => {
       this.def('bgTex');
@@ -50747,7 +51840,7 @@ class BgJobSystem extends PESystem {
           const M = PTG.gen(m.id, res, 7 + id), Rr = PTG.post(M.h, res, m.look.depth || .05);
           return { alb: M.alb, h: M.h, r: M.r, occ: Rr.occ, nrm: Rr.nrm };
         });
-        const p = Workers.run('bgTex', { id: m.id, res, seed: 7 + id, depth: m.look.depth || .05 }, { pri: 0 }), w = await p, eq = this.same(a, w);
+        const p = this.R.workers.run('bgTex', { id: m.id, res, seed: 7 + id, depth: m.look.depth || .05 }, { pri: 0 }), w = await p, eq = this.same(a, w);
         if (!eq)
           all = false;
         mm += t1;
@@ -50758,25 +51851,25 @@ class BgJobSystem extends PESystem {
     });
     await t('plants', async () => {
       this.def('bgDP');
-      const gl2 = G.veg.gl || [1, 1], each = [];
+      const gl2 = this.R.vegetation.veg.gl || [1, 1], each = [];
       let all = true, mm = 0, wm = 0;
       for (const [kind, name] of [['grass', P.grassType], ['flower', P.flowerType], ['aq', P.seaPlant]]) {
-        const d = { kind, name, seed: 137, V: 3, v: 1, lod: 2, gl: gl2 }, [a, t1] = ms(() => GE_BG_DP_MAIN(d)), p = Workers.run('bgDP', d, { pri: 0 }), w = await p, eq = this.same(a, w);
+        const d = { kind, name, seed: 137, V: 3, v: 1, lod: 2, gl: gl2 }, [a, t1] = ms(() => GE_BG_DP_MAIN(d)), p = this.R.workers.run('bgDP', d, { pri: 0 }), w = await p, eq = this.same(a, w);
         if (!eq)
           all = false;
         mm += t1;
         wm += p.info.ms;
-        each.push({ kind, same: eq, numbers: HeavyJobSystem.prototype.size(a) });
+        each.push({ kind, same: eq, numbers: this.R.heavyJobs.size(a) });
       }
       return { same: all, plants: each, mainMs: +mm.toFixed(1), workerMs: +wm.toFixed(1) };
     });
     await t('bark', async () => {
       this.def('bgDP');
-      const [a, t1] = ms(() => DP.texgen.barkArrays('oak', 28, DP.texgen.BARK_QUICK)), p = Workers.run('bgDP', { op: 'bark', style: 'oak', hue: 28 }, { pri: 0 }), w = await p;
-      return { same: this.same(a, w), numbers: HeavyJobSystem.prototype.size(a), mainMs: t1, workerMs: +p.info.ms.toFixed(1) };
+      const [a, t1] = ms(() => DP.texgen.barkArrays('oak', 28, DP.texgen.BARK_QUICK)), p = this.R.workers.run('bgDP', { op: 'bark', style: 'oak', hue: 28 }, { pri: 0 }), w = await p;
+      return { same: this.same(a, w), numbers: this.R.heavyJobs.size(a), mainMs: t1, workerMs: +p.info.ms.toFixed(1) };
     });
     await t('relief', async () => {
-      const r = this.lastRel, WC = typeof WorldCache !== 'undefined' ? WorldCache : null;
+      const r = this.lastRel, WC = this.R.worldCache ? this.R.worldCache : null;
       if (!r)
         return { same: false, error: 'no erosion relief in this world' };
       if (!WC)
@@ -50784,9 +51877,9 @@ class BgJobSystem extends PESystem {
       if (this.relJob)
         return { same: false, error: 'a relief bake is running: try again when it is done' };
       this.def('bgRelief');
-      const p = Workers.run('bgRelief', { N, n: r.n, span: P.span, hi: r.hi, low: r.low, wear: r.wear, dep: r.dep, HW: G.HW, RD: G.RD, bw: !!G.baseWater, bh: P.beachH }, { pri: 0 }), w = await p, keep = { k: WC.bakeKey, g: WC.bakeGet, p: WC.bakePut, h: WC.bakeHit }, info = G.relInfo, DM = typeof DetailMesh !== 'undefined' ? DetailMesh : null, cap = DM && DM.capture;
+      const p = this.R.workers.run('bgRelief', { N, n: r.n, span: P.span, hi: r.hi, low: r.low, wear: r.wear, dep: r.dep, HW: this.R.terrain.heights, RD: this.R.terrain.RD, bw: !!this.R.water.seaBase, bh: P.beachH }, { pri: 0 }), w = await p, keep = { k: WC.bakeKey, g: WC.bakeGet, p: WC.bakePut, h: WC.bakeHit }, info = this.R.terrain.relInfo, DM = this.R.detailmesh ? this.R.detailmesh : null, cap = DM && DM.capture;
       let m = null, mainMs;
-      G.rel = { ...r };
+      this.R.terrain.rel = { ...r };
       WC.bakeKey = () => ({ chk: 1 });
       WC.bakeGet = () => null;
       WC.bakeHit = () => { };
@@ -50805,38 +51898,38 @@ class BgJobSystem extends PESystem {
         WC.bakeHit = keep.h;
         if (DM)
           delete DM.capture;
-        G.rel = null;
-        G.relInfo = info;
+        this.R.terrain.rel = null;
+        this.R.terrain.relInfo = info;
       }
       return { same: !!m && this.same(m.G, w.G) && this.same(m.M, w.M) && this.same(m.relLow, w.relLow), numbers: w.G.length + w.M.length + N * N * 3, mainMs, workerMs: +p.info.ms.toFixed(1) };
     });
     await t('detail', async () => {
-      const r = this.lastRel, DM = typeof DetailMesh !== 'undefined' ? DetailMesh : null;
+      const r = this.lastRel, DM = this.R.detailmesh ? this.R.detailmesh : null;
       if (!r || !DM)
         return { same: false, error: 'no erosion relief (or no detail mesh system)' };
       this.def('bgDetail');
-      const p = Workers.run('bgDetail', { n: r.n, N, hi: r.hi, low: r.low, RD: G.RD, HW: R.terrain.heights, bw: !!R.water.seaBase, bh: P.beachH ?? 2 }, { pri: 0 }), w = await p, st = { ...DM.stat }, mainMs = ms(() => this.detailMain.call(DM, r, P))[1];
+      const p = this.R.workers.run('bgDetail', { n: r.n, N, hi: r.hi, low: r.low, RD: this.R.terrain.RD, HW: R.terrain.heights, bw: !!R.water.seaBase, bh: P.beachH ?? 2 }, { pri: 0 }), w = await p, st = { ...DM.stat }, mainMs = ms(() => this.detailMain.call(DM, r, P))[1];
       DM.stat = st;
       return { same: this.same(DM.D, w.D), numbers: w.D.length, range: [+w.lo.toFixed(2), +w.hm.toFixed(2)], mainMs, workerMs: +p.info.ms.toFixed(1) };
     });
     await t('cliff', async () => {
-      const WR = typeof WorldRules !== 'undefined' ? WorldRules : null;
+      const WR = this.R.worldRules ? this.R.worldRules : null;
       if (!WR)
         return { same: false, error: 'no terrain rules system' };
       this.def('bgCliff');
-      const p = Workers.run('bgCliff', { N, HW: R.terrain.heights, S: R.terrain.size, thr: P.cliffSlope ?? 1.2 }, { pri: 0 }), w = await p, st = WR.stat.cliff, nb = WR.nBuild, mainMs = ms(() => this.cliffMain.call(WR, P))[1], C = WR.cliff, eq = ['cliff', 'over', 'foot', 'ridge', 'slope'].every(k => this.same(C[k], w[k])) && WR.stat.cliff.cells === w.nc && WR.stat.cliff.feet === w.nf;
+      const p = this.R.workers.run('bgCliff', { N, HW: R.terrain.heights, S: R.terrain.size, thr: P.cliffSlope ?? 1.2 }, { pri: 0 }), w = await p, st = WR.stat.cliff, nb = WR.nBuild, mainMs = ms(() => this.cliffMain.call(WR, P))[1], C = WR.cliff, eq = ['cliff', 'over', 'foot', 'ridge', 'slope'].every(k => this.same(C[k], w[k])) && WR.stat.cliff.cells === w.nc && WR.stat.cliff.feet === w.nf;
       WR.stat.cliff = st;
       WR.nBuild = nb;
       return { same: eq, numbers: N * N * 5, cliffCells: w.nc, mainMs, workerMs: +p.info.ms.toFixed(1) };
     });
     await t('rocks', async () => {
-      const Rk = typeof Rocks !== 'undefined' ? Rocks : null;
+      const Rk = this.R.rocks ? this.R.rocks : null;
       if (!Rk || !Rk.list || !Rk.variants)
         return { same: false, error: 'no rocks yet' };
-      if (typeof Holes !== 'undefined' && Holes.shapes && Holes.shapes.length)
+      if (this.R.holes && this.R.holes.shapes && this.R.holes.shapes.length)
         return { same: false, error: 'holes in the ground: the merge runs on the main thread' };
       this.def('bgRockMerge');
-      const sp = ObjFlags.split(Rk.list), groups = [sp.stat, sp.statNoShadow].filter(g => g.length), d = this.rockData(Rk, groups, P), p = Workers.run('bgRockMerge', d, { pri: 0 }), w = await p;
+      const sp = ObjFlags.split(Rk.list), groups = [sp.stat, sp.statNoShadow].filter(g => g.length), d = this.rockData(Rk, groups, P), p = this.R.workers.run('bgRockMerge', d, { pri: 0 }), w = await p;
       let all = true, mm = 0, tris = 0;
       groups.forEach((g, i) => {
         const cnt = { in: 0, out: 0 }, [m, t1] = ms(() => this.mergeMain.call(Rk, g, P, cnt));
@@ -50852,11 +51945,11 @@ class BgJobSystem extends PESystem {
       return { same: all, rocks: groups.reduce((a, g) => a + g.length, 0), triangles: tris, mainMs: +mm.toFixed(1), workerMs: +p.info.ms.toFixed(1) };
     });
     await t('nav', async () => {
-      const Nv = typeof Nav !== 'undefined' ? Nav : null;
+      const Nv = this.R.nav ? this.R.nav : null;
       if (!Nv || !Nv.g)
         return { same: false, error: 'no nav grid yet' };
       this.def('bgNavBox');
-      const S0 = R.terrain.size, box = [-S0 * .2, -S0 * .15, S0 * .1, S0 * .2], d = this.navData(Nv, P, box), p = Workers.run('bgNavBox', d, { pri: 0 }), w = await p;
+      const S0 = R.terrain.size, box = [-S0 * .2, -S0 * .15, S0 * .1, S0 * .2], d = this.navData(Nv, P, box), p = this.R.workers.run('bgNavBox', d, { pri: 0 }), w = await p;
       const keep = Nv.g, dc = Nv.dynClear, om = Nv.stat.obstacleMs, g2 = Nv.alloc(keep.n);
       let mainMs;
       Nv.g = g2;
@@ -50885,7 +51978,7 @@ class BgJobSystem extends PESystem {
       return { same: eq, cells, mainMs, workerMs: +p.info.ms.toFixed(1) };
     });
     await t('probes', async () => {
-      const S = typeof Probes !== 'undefined' ? Probes : null;
+      const S = this.R.probes ? this.R.probes : null;
       if (!S || !S.hit || !S.X0)
         return { same: false, error: 'no light probes yet' };
       if (S.gjob || S.ljob)
@@ -50915,18 +52008,18 @@ class BgJobSystem extends PESystem {
       return res;
     });
     await t('lightmap', async () => {
-      const LM = typeof LightMap !== 'undefined' ? LightMap : null;
+      const LM = this.R.lightMap ? this.R.lightMap : null;
       if (!LM || !LM.on)
         return { same: false, error: 'the light map is off' };
-      const L = LM.sources(), e = G.eye || [0, 0, 0], size = P.lightMapSize ?? 384;
+      const L = LM.sources(), e = this.R.frame.eye || [0, 0, 0], size = P.lightMapSize ?? 384;
       this.def('bgLightMap');
       const st = { ...LM.stat, by: { ...(LM.stat.by || {}) } }, mainMs = ms(() => this.lightMapMain.call(LM, P, L, e, size, 'check'))[1];
       LM.stat = st;
-      const p = Workers.run('bgLightMap', this.lightMapData(LM, L, P), { pri: 0 }), w = await p;
+      const p = this.R.workers.run('bgLightMap', this.lightMapData(LM, L, P), { pri: 0 }), w = await p;
       return { same: this.same(LM.out, w.O), lamps: w.nL, texels: w.tex, mainMs, workerMs: +p.info.ms.toFixed(1) };
     });
     await t('assets', async () => {
-      const A = typeof Assets !== 'undefined' ? Assets : null, I = A && [...A.info.values()].find(i => i.kind === 'packed model' && i.state === 'ready' && typeof i.src === 'string');
+      const A = this.R.assets ? this.R.assets : null, I = A && [...A.info.values()].find(i => i.kind === 'packed model' && i.state === 'ready' && typeof i.src === 'string');
       if (!I)
         return { same: false, error: 'no packed model was loaded in this session' };
       this.def('bgAsset');
@@ -50935,7 +52028,7 @@ class BgJobSystem extends PESystem {
         for (let i = 0; i < q.length; i++)
           u[i] = q.charCodeAt(i);
         return u.length;
-      })[1], p = Workers.run('bgAsset', { op: 'packed', url: new URL(I.src, location.href).href }, { pri: 0 }), w = await p;
+      })[1], p = this.R.workers.run('bgAsset', { op: 'packed', url: new URL(I.src, location.href).href }, { pri: 0 }), w = await p;
       return { same: this.same(new Uint8Array(a), new Uint8Array(w.buf)), bytes: a.byteLength, src: I.src, mainWallMs: +wallMain.toFixed(1), mainDecodeMs: dec, workerMs: +p.info.ms.toFixed(1) };
     });
     out.allSame = Object.values(out).every(o => o && o.same);
@@ -50955,22 +52048,22 @@ class BgJobSystem extends PESystem {
     return { N: GE_N, S: this.R.terrain.size, HW: this.R.terrain.heights, buf: P.rockBuffer ?? .05, cut: P.rockCut !== false, shapes, groups: groups.map(recs => recs.map(r => ({ g: gi(r.kind, r.v), x: r.x, ty: r.ty, z: r.z, yaw: r.yaw, size: r.size, col: r.col, ki: r.ki, glow: r.glow || 0 }))) };
   }
   navData(Nv, P, b) {
-    const g = Nv.g, G = Nv.G, n = g.n, cs = g.cs, S = this.R.terrain.size, Hh = S / 2, i0 = Math.max(0, Math.floor((b[0] + Hh) / cs) - 1), i1 = Math.min(n - 1, Math.ceil((b[2] + Hh) / cs) + 1), j0 = Math.max(0, Math.floor((b[1] + Hh) / cs) - 1), j1 = Math.min(n - 1, Math.ceil((b[3] + Hh) / cs) + 1);
-    return { n, N: GE_N, S, HW: this.R.terrain.heights, ID: G.ID, WD: G.WD, OC: G.OC, RM: G.RM, sea: !!this.R.water.seaBase, maxSlope: P.navMaxSlope ?? 38, slopeCost: P.navSlopeCost ?? 3, road: P.navRoad ?? .6, swim: P.navWater === 'Swim (costly)', i0, i1, j0, j1 };
+    const g = Nv.g, n = g.n, cs = g.cs, S = this.R.terrain.size, Hh = S / 2, i0 = Math.max(0, Math.floor((b[0] + Hh) / cs) - 1), i1 = Math.min(n - 1, Math.ceil((b[2] + Hh) / cs) + 1), j0 = Math.max(0, Math.floor((b[1] + Hh) / cs) - 1), j1 = Math.min(n - 1, Math.ceil((b[3] + Hh) / cs) + 1);
+    return { n, N: GE_N, S, HW: this.R.terrain.heights, ID: Nv.R.terrain.ID, WD: Nv.R.water.WD, OC: Nv.R.terrain.OC, RM: Nv.R.roads.RM, sea: !!this.R.water.seaBase, maxSlope: P.navMaxSlope ?? 38, slopeCost: P.navSlopeCost ?? 3, road: P.navRoad ?? .6, swim: P.navWater === 'Swim (costly)', i0, i1, j0, j1 };
   }
   /* the probes' shape (hit codes, sky view, base heights) and the land stay in every thread; sent again only when they changed */
   probeLightSend(S, J, pri) {
     this.def('bgProbeLight');
-    const H = S.R.terrain.heights, h = WorldCache.hash(H) + S.NX + '|' + S.D; /* the shape arrays change only when a shape bake ends (plDirty, set below) or they are made anew */
+    const H = S.R.terrain.heights, h = this.R.worldCache.hash(H) + S.NX + '|' + S.D; /* the shape arrays change only when a shape bake ends (plDirty, set below) or they are made anew */
     if (h !== this.plHash || this.plDirty || S.hit !== this.plHit) {
       this.plHash = h;
       this.plDirty = false;
       this.plHit = S.hit;
       this.plv++;
-      Workers.share('probeLit', { ver: this.plv, H: H.slice(), N: GE_N, S: S.S, M: GE_LP_M, D: S.D, NX: S.NX, NP: S.NP, dirs: S.dirs.slice(), hit: S.hit.slice(), vis: S.vis.slice(), base: S.base.slice(), outN: S.out.length });
+      this.R.workers.share('probeLit', { ver: this.plv, H: H.slice(), N: GE_N, S: S.S, M: GE_LP_M, D: S.D, NX: S.NX, NP: S.NP, dirs: S.dirs.slice(), hit: S.hit.slice(), vis: S.vis.slice(), base: S.base.slice(), outN: S.out.length });
     }
     const X = J.X;
-    return Workers.run('bgProbeLight', { ver: this.plv, hmax: J.hmax, cN: S.cN, alb: S.alb, X: { L: X.L, sunUp: X.sunUp, sunC: X.sunC, ambS: X.ambS, ambG: X.ambG, skyT: X.skyT, skyH: X.skyH, gb: X.gb } }, { pri, tag: pri === 0 ? 'bg.probe.check' : 'bg.probe' });
+    return this.R.workers.run('bgProbeLight', { ver: this.plv, hmax: J.hmax, cN: S.cN, alb: S.alb, X: { L: X.L, sunUp: X.sunUp, sunC: X.sunC, ambS: X.ambS, ambG: X.ambG, skyT: X.skyT, skyH: X.skyH, gb: X.gb } }, { pri, tag: pri === 0 ? 'bg.probe.check' : 'bg.probe' });
   }
   lightMapData(LM, L, P) {
     return { H: LM.H, W: { ...LM.win }, HW: this.R.terrain.heights, N: GE_N, S: this.R.terrain.size, sh: P.lightMapShadow !== false, L: L.map(l => ({ r: l.r, p: [l.p[0], l.p[1], l.p[2]], type: l.type, d: l.d ? [l.d[0], l.d[1], l.d[2]] : null, cone: l.cone, c: [l.c[0], l.c[1], l.c[2]] })) };
@@ -51022,7 +52115,7 @@ if (typeof VegetationSystem !== 'undefined' && typeof DP_MAKE !== 'undefined') {
     }
     finally {
       M[key] = real;
-      BgJobs.count('plants', pre ? 'worker' : BgJobs.on('jobPlants') ? 'fallback' : 'main', ms, pre ? pre.wms : 0);
+      Predator.R.bgJobs.count('plants', pre ? 'worker' : Predator.R.bgJobs.on('jobPlants') ? 'fallback' : 'main', ms, pre ? pre.wms : 0);
     }
   };
   VS.vegPlan = function (P) {
@@ -51035,9 +52128,9 @@ if (typeof VegetationSystem !== 'undefined' && typeof DP_MAKE !== 'undefined') {
       A = this.bgDry;
       this.bgDry = null;
     }
-    const Q = this.G.veg.queue, S = this, B = BgJobs;
-    if (typeof Workers !== 'undefined') {
-      Workers.cancelTag('bg.plants');
+    const Q = Predator.R.vegetation.veg.queue, S = this, B = Predator.R.bgJobs;
+    if (Predator.R.workers) {
+      Predator.R.workers.cancelTag('bg.plants');
     }
     const onP = B.on('jobPlants', P), onB = B.on('jobBark', P);
     if (!Q || !Q.length || (!onP && !onB))
@@ -51054,7 +52147,7 @@ if (typeof VegetationSystem !== 'undefined' && typeof DP_MAKE !== 'undefined') {
       if (A.length !== Q.length)
         return;
     } /* the trees' own dry run did not happen (trees on the main thread): ours */
-    const TP = DP.tree.TREE_PRESETS, gl2 = this.G.veg.gl || [1, 1];
+    const TP = DP.tree.TREE_PRESETS, gl2 = Predator.R.vegetation.veg.gl || [1, 1];
     B.def('bgDP');
     Q.forEach((job, i) => {
       const a = A[i];
@@ -51069,7 +52162,7 @@ if (typeof VegetationSystem !== 'undefined' && typeof DP_MAKE !== 'undefined') {
           if (B.busy(P))
             return;
           rec = B.bark[k] = { done: false, t: performance.now() };
-          const jb = Workers.run('bgDP', { op: 'bark', style, hue }, { pri: 1.95, tag: 'bg.bark' });
+          const jb = Predator.R.workers.run('bgDP', { op: 'bark', style, hue }, { pri: 1.95, tag: 'bg.bark' });
           jb.then(v => {
             const t1 = performance.now();
             if (!C[k])
@@ -51087,7 +52180,7 @@ if (typeof VegetationSystem !== 'undefined' && typeof DP_MAKE !== 'undefined') {
           return;
         const gate = () => {
           if (!rec.done && performance.now() - rec.t < 60000) {
-            S.G.veg.queue.push(gate);
+            S.R.vegetation.veg.queue.push(gate);
             return;
           }
           job();
@@ -51099,7 +52192,7 @@ if (typeof VegetationSystem !== 'undefined' && typeof DP_MAKE !== 'undefined') {
         return;
       if (B.busy(P))
         return;
-      const rec = { v: null, fail: false, done: false, wms: 0, t: performance.now() }, jb = Workers.run('bgDP', { kind: a.kind, name: a.name, seed: a.seed, V: a.V, v: a.v, lod: a.lod, gl: gl2 }, { pri: 2.2 + i * .001, tag: 'bg.plants' });
+      const rec = { v: null, fail: false, done: false, wms: 0, t: performance.now() }, jb = Predator.R.workers.run('bgDP', { kind: a.kind, name: a.name, seed: a.seed, V: a.V, v: a.v, lod: a.lod, gl: gl2 }, { pri: 2.2 + i * .001, tag: 'bg.plants' });
       jb.then(v => {
         rec.v = v;
         rec.wms = jb.info.ms;
@@ -51110,7 +52203,7 @@ if (typeof VegetationSystem !== 'undefined' && typeof DP_MAKE !== 'undefined') {
       });
       const gate = () => {
         if (!rec.done && performance.now() - rec.t < 60000) {
-          S.G.veg.queue.push(gate);
+          S.R.vegetation.veg.queue.push(gate);
           return;
         }
         S.plantPre = rec.fail || !rec.v ? null : rec;
@@ -51131,7 +52224,7 @@ if (typeof VegetationSystem !== 'undefined' && typeof DP_MAKE !== 'undefined') {
     if (this.barkC && this.barkC[k])
       return this.barkC[k];
     const t = performance.now(), r = bs.apply(this, arguments);
-    BgJobs.count('bark', BgJobs.on('jobBark') ? 'fallback' : 'main', performance.now() - t);
+    Predator.R.bgJobs.count('bark', Predator.R.bgJobs.on('jobBark') ? 'fallback' : 'main', performance.now() - t);
     return r;
   };
 }
@@ -51140,9 +52233,9 @@ if (typeof DetailMeshSystem !== 'undefined') {
   const DM = DetailMeshSystem.prototype, cap = DM.capture;
   BgJobSystem.prototype.detailMain = cap;
   DM.capture = function (rel, P) {
-    const B = BgJobs, n = rel.n, hi = rel.hi, low = rel.low;
+    const B = Predator.R.bgJobs, n = rel.n, hi = rel.hi, low = rel.low;
     if (this.capJob) {
-      Workers.cancel(this.capJob.id);
+      Predator.R.workers.cancel(this.capJob.id);
       this.capJob = null;
       B.count('detail', 'cancelled', 0);
     }
@@ -51155,7 +52248,7 @@ if (typeof DetailMeshSystem !== 'undefined') {
     }
     const t0 = performance.now(), S = this;
     B.def('bgDetail');
-    const job = Workers.run('bgDetail', { n, N: GE_N, hi, low, RD: this.G.RD, HW: this.R.terrain.heights, bw: !!this.R.water.seaBase, bh: P.beachH ?? 2 }, { pri: 1.8, tag: 'bg.detail' }), J = this.capJob = { id: job.id }, m0 = performance.now() - t0;
+    const job = Predator.R.workers.run('bgDetail', { n, N: GE_N, hi, low, RD: Predator.R.terrain.RD, HW: this.R.terrain.heights, bw: !!this.R.water.seaBase, bh: P.beachH ?? 2 }, { pri: 1.8, tag: 'bg.detail' }), J = this.capJob = { id: job.id }, m0 = performance.now() - t0;
     job.then(v => {
       if (S.capJob !== J)
         return;
@@ -51184,7 +52277,7 @@ if (typeof DetailMeshSystem !== 'undefined') {
         return;
       const t1 = performance.now();
       try {
-        cap.call(S, rel, BgJobs.P());
+        cap.call(S, rel, Predator.R.bgJobs.P());
       }
       catch (x) { }
       B.count('detail', 'fallback', performance.now() - t1);
@@ -51196,11 +52289,11 @@ if (typeof WorldRulesSystem !== 'undefined') {
   const WR = WorldRulesSystem.prototype, bc = WR.buildCliff;
   BgJobSystem.prototype.cliffMain = bc;
   WR.buildCliff = function (P) {
-    const B = BgJobs, HW = this.R.terrain.heights;
+    const B = Predator.R.bgJobs, HW = this.R.terrain.heights;
     if (!HW)
       return;
     if (this.cliffJob) {
-      Workers.cancel(this.cliffJob.id);
+      Predator.R.workers.cancel(this.cliffJob.id);
       this.cliffJob = null;
       B.count('cliff', 'cancelled', 0);
     }
@@ -51213,7 +52306,7 @@ if (typeof WorldRulesSystem !== 'undefined') {
     const t0 = performance.now(), S = this, N = GE_N, n2 = N * N;
     B.def('bgCliff');
     this.hSig = this.landSig(); /* the land this map is for: the step does not ask again */
-    const job = Workers.run('bgCliff', { N, HW, S: this.R.terrain.size, thr: P.cliffSlope ?? 1.2 }, { pri: 1.7, tag: 'bg.cliff' }), J = this.cliffJob = { id: job.id }, m0 = performance.now() - t0;
+    const job = Predator.R.workers.run('bgCliff', { N, HW, S: this.R.terrain.size, thr: P.cliffSlope ?? 1.2 }, { pri: 1.7, tag: 'bg.cliff' }), J = this.cliffJob = { id: job.id }, m0 = performance.now() - t0;
     job.then(v => {
       if (S.cliffJob !== J)
         return;
@@ -51233,7 +52326,7 @@ if (typeof WorldRulesSystem !== 'undefined') {
       if (e && e.cancelled === 'cancelled')
         return;
       const t1 = performance.now();
-      bc.call(S, BgJobs.P());
+      bc.call(S, Predator.R.bgJobs.P());
       B.count('cliff', 'fallback', performance.now() - t1);
     });
   };
@@ -51243,10 +52336,10 @@ if (typeof RockSystem !== 'undefined') {
   const RS = RockSystem.prototype, build = RS.build, merge = RS.merge;
   BgJobSystem.prototype.mergeMain = merge;
   RS.build = function (P) {
-    const B = BgJobs, S = this, holes = typeof Holes !== 'undefined' && Holes.shapes && Holes.shapes.length > 0, strm = typeof WorldStream !== 'undefined' && WorldStream.on;
+    const B = Predator.R.bgJobs, S = this, holes = Predator.R.holes && Predator.R.holes.shapes && Predator.R.holes.shapes.length > 0, strm = Predator.R.worldStream && Predator.R.worldStream.on;
     const why = !B.on('jobRockMerge', P) ? 'main' : holes ? 'holes in the ground clip the rocks on the main thread' : strm ? 'streamed world' : this.mergeMainOnce ? 'the worker failed on this merge' : B.busy(P) ? 'busy' : '';
     if (this.mergeJob) {
-      Workers.cancel(this.mergeJob.id);
+      Predator.R.workers.cancel(this.mergeJob.id);
       this.mergeJob = null;
       B.count('rockMerge', 'cancelled', 0);
     } /* the meshes on screen are still the ones in this.st */
@@ -51307,7 +52400,7 @@ if (typeof RockSystem !== 'undefined') {
       this.gpuMesh = gm;
     }
     B.def('bgRockMerge');
-    const job = Workers.run('bgRockMerge', B.rockData(this, groups, P), { pri: 1.9, tag: 'bg.rocks' }), J = this.mergeJob = { id: job.id }, m0 = performance.now() - t0;
+    const job = Predator.R.workers.run('bgRockMerge', B.rockData(this, groups, P), { pri: 1.9, tag: 'bg.rocks' }), J = this.mergeJob = { id: job.id }, m0 = performance.now() - t0;
     job.then(res => {
       if (S.mergeJob !== J)
         return;
@@ -51355,7 +52448,7 @@ if (typeof RockSystem !== 'undefined') {
         S.stat.cutPct = cin ? Math.round(100 * (cin - cout) / cin) : 0;
         S.stat.mergeWhere = 'worker';
       }
-      S.G.shDirty = true;
+      S.R.water.shDirty = true;
       B.count('rockMerge', 'worker', m0 + performance.now() - t1, job.info.ms);
     }, e => {
       if (S.mergeJob !== J)
@@ -51373,7 +52466,7 @@ if (typeof NavSystem !== 'undefined') {
   const NP = NavSystem.prototype, update = NP.update, rebuildBox = NP.rebuildBox;
   BgJobSystem.prototype.navBoxMain = rebuildBox;
   NP.update = function (dt, P) {
-    const B = BgJobs, strm = typeof WorldStream !== 'undefined' && WorldStream.on;
+    const B = Predator.R.bgJobs, strm = Predator.R.worldStream && Predator.R.worldStream.on;
     if (this.queue && this.queue.length && this.g && !this.navJob && this.signature(P) === this.sig && B.on('jobNavLocal', P) && !strm) {
       const min = P.jobNavLocalMin ?? 4096, g = this.g, cs = g.cs, rest = [], S = this;
       for (const b of this.queue) {
@@ -51384,7 +52477,7 @@ if (typeof NavSystem !== 'undefined') {
         }
         const t0 = performance.now(), d = B.navData(this, P, b);
         B.def('bgNavBox');
-        const job = Workers.run('bgNavBox', d, { pri: 1.3, tag: 'bg.nav' }), m0 = performance.now() - t0, sig = this.sig;
+        const job = Predator.R.workers.run('bgNavBox', d, { pri: 1.3, tag: 'bg.nav' }), m0 = performance.now() - t0, sig = this.sig;
         job.then(r => {
           if (S.g !== g || S.sig !== sig || S.navJob) {
             S.queue.push(b);
@@ -51402,7 +52495,7 @@ if (typeof NavSystem !== 'undefined') {
             g.hgt.set(r.hgt.subarray(o, o + w), c);
           }
           const tO = performance.now();
-          S.obstacles(BgJobs.P(), d.i0, d.j0, d.i1, d.j1);
+          S.obstacles(Predator.R.bgJobs.P(), d.i0, d.j0, d.i1, d.j1);
           S.stat.obstacleMs = +(performance.now() - tO).toFixed(1);
           S.nLocal++;
           S.stat.localMs = +job.info.ms.toFixed(2);
@@ -51430,17 +52523,17 @@ if (typeof LightProbeSystem !== 'undefined') {
   BgJobSystem.prototype.probeLightMain = lit;
   LP.geometry = function () {
     const r = geo.apply(this, arguments);
-    if (typeof BgJobs !== 'undefined')
-      BgJobs.plDirty = true;
+    if (Predator.R.bgJobs)
+      Predator.R.bgJobs.plDirty = true;
     return r;
   }; /* the shape is being baked or just landed: the threads' copy is stale */
   LP.lighting = function (budget, P) {
-    const J = this.ljob, B = BgJobs, S = this;
+    const J = this.ljob, B = Predator.R.bgJobs, S = this;
     if (!J)
       return lit.apply(this, arguments);
     if (J.w === undefined) {
       J.w = false;
-      if (J.ph === 0 && B.on('jobProbeLight', P) && typeof WorldCache !== 'undefined' && !B.busy(P)) {
+      if (J.ph === 0 && B.on('jobProbeLight', P) && Predator.R.worldCache && !B.busy(P)) {
         const t0 = performance.now();
         lit.call(this, -1, P); /* the land's colour (a GPU read-back) and the highest point: here */
         const tA = performance.now() - t0;
@@ -51495,10 +52588,10 @@ if (typeof LightBaker !== 'undefined') {
   const LM = LightBaker.prototype, bake = LM.bake;
   BgJobSystem.prototype.lightMapMain = bake;
   LM.bake = function (P, L, e, size, why) {
-    const B = BgJobs, S = this, strm = typeof WorldStream !== 'undefined' && WorldStream.on;
-    if (!B.on('jobLightMap', P) || strm || typeof Clusters === 'undefined' || B.busy(P)) {
+    const B = Predator.R.bgJobs, S = this, strm = Predator.R.worldStream && Predator.R.worldStream.on;
+    if (!B.on('jobLightMap', P) || strm || !Predator.R.clusters || B.busy(P)) {
       if (this.lmJob) {
-        Workers.cancel(this.lmJob.id);
+        Predator.R.workers.cancel(this.lmJob.id);
         this.lmJob = null;
       }
       const t = performance.now(), r = bake.apply(this, arguments);
@@ -51525,7 +52618,7 @@ if (typeof LightBaker !== 'undefined') {
     this.win = W;
     const d = B.lightMapData(this, L, P);
     this.win = win;
-    const job = Workers.run('bgLightMap', d, { pri: 1.2, tag: 'bg.lightmap' }), J = this.lmJob = { id: job.id, rq }, m0 = performance.now() - t0;
+    const job = Predator.R.workers.run('bgLightMap', d, { pri: 1.2, tag: 'bg.lightmap' }), J = this.lmJob = { id: job.id, rq }, m0 = performance.now() - t0;
     job.then(v => {
       if (S.lmJob !== J)
         return;
@@ -51535,7 +52628,7 @@ if (typeof LightBaker !== 'undefined') {
       S.H = H;
       S.out = v.O;
       S.n = v.nL;
-      gl.bindTexture(gl.TEXTURE_2D, Clusters.texture());
+      gl.bindTexture(gl.TEXTURE_2D, Predator.R.clusters.texture());
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 256, 256, gl.RGBA, gl.FLOAT, v.O, 0);
       gl.bindTexture(gl.TEXTURE_2D, null); /* the upload: GPU work, here */
       const St = S.stat;
@@ -51569,7 +52662,7 @@ if (typeof AssetSystem !== 'undefined') {
   AS.fetchKind = async function (kind, src, I, opts) {
     let B = null;
     try {
-      B = BgJobs.R ? BgJobs : null;
+      B = Predator.R.bgJobs.R ? Predator.R.bgJobs : null;
     }
     catch (e) { } /* before the engine's systems are made (the effect library loads through here too): as before */
     if (!B || (kind !== 'packed' && kind !== 'inflate') || !B.on('jobAssets') || typeof DecompressionStream === 'undefined' || B.busy()) {
@@ -51580,7 +52673,7 @@ if (typeof AssetSystem !== 'undefined') {
     }
     const t0 = performance.now();
     B.def('bgAsset');
-    const job = Workers.run('bgAsset', kind === 'inflate' ? { op: 'inflate', b64: src, format: opts && opts.format } : { op: 'packed', url: new URL(src, location.href).href }, { pri: 1.1, tag: 'bg.asset' }), m0 = performance.now() - t0;
+    const job = Predator.R.workers.run('bgAsset', kind === 'inflate' ? { op: 'inflate', b64: src, format: opts && opts.format } : { op: 'packed', url: new URL(src, location.href).href }, { pri: 1.1, tag: 'bg.asset' }), m0 = performance.now() - t0;
     try {
       const v = await job;
       I.bytes = v.buf.byteLength;
@@ -51614,6 +52707,8 @@ GameEngine.schema['Background jobs'] = Object.assign({}, ...Object.keys(GE_BG_SE
 class TemplateSystem extends PESystem {
   static key = 'template'; /* the name other systems find it by: R.template */
   static needs = ['events']; /* systems that must exist before init(); engine/main.js checks this */
+  static uses = []; /* systems it asks for when they are there (if (this.R.rocks) ...) */
+  static persist = []; /* fields kept when the system is reloaded while the scene runs */
   constructor() {
     super('template', { label: 'What the panel and the report call it', file: 'template/system.js', groups: [ /* its settings groups */], tier: [ /* tier settings it reads */] });
     /* own state only: nothing of this system's lives on the engine object */ this.count = 0;
@@ -51739,16 +52834,16 @@ if (Workers.early)
   Workers.early();
 const BgJobs = Predator.make(BgJobSystem); /* v187: ground layers, plants, bark, relief, detail, cliff map, rock merge, local nav, probe light, light map, packed assets and the first world on the worker pool (core/pe_bg_jobs.js) */
 /* systems spread over several files: each file adds its part (Predator.part); the fields only that system writes live in it, the rest stay on the engine object */
-const WaterSys = Predator.make(Predator.partClass('water', 'water')); /* lakes, rivers, falls, the under-water view, the sea probe */
-const TerrainSys = Predator.make(Predator.partClass('terrain', 'terrain')); /* heights each frame, editing, relief, the baked ground */
-const RoadSys = Predator.make(Predator.partClass('roads', 'roads')); /* roads: graded, meshed, drawn */
-const PhysicsSys = Predator.make(Predator.partClass('physics', 'physics')); /* collision queries and moving objects */
-const CameraSys = Predator.make(Predator.partClass('camera', 'camera')); /* bookmarks and named places (the rigs and fly camera are still old form) */
-const PlayerSys = Predator.make(Predator.partClass('player', 'player'));
-const FxSys = Predator.make(Predator.partClass('effects', 'effects'));
-const GuiSys = Predator.make(Predator.partClass('gui', 'gui'));
-const FrameSys = Predator.make(Predator.partClass('core.frame', 'frame')); /* the frame's setup: buffers by size, camera and sun for the frame */
-const RenderSys = Predator.make(Predator.partClass('renderer', 'renderer')); /* the frame: setup, final pass, TAA, auto exposure (the pass list is the core's) */ /* the read-out and the player overlay */ /* the effect object (particles and screen-space effects to join it) */ /* the player: walk, swim, fly, shots */
+const WaterSys = Predator.make(Predator.partClass('water', 'water', ['terrain', 'vegetation', 'ocean', 'lighting', 'player', 'effects', 'emissive', 'weather', 'sea', 'frame', 'camera'])); /* lakes, rivers, falls, the under-water view, the sea probe */
+const TerrainSys = Predator.make(Predator.partClass('terrain', 'terrain', ['input', 'water', 'texcomp', 'player', 'vegetation', 'frame', 'roads', 'worldRules', 'entities', 'props', 'rocks', 'leaves', 'lighting', 'planet', 'spatial', 'tiers'])); /* heights each frame, editing, relief, the baked ground */
+const RoadSys = Predator.make(Predator.partClass('roads', 'roads', ['terrain', 'water', 'texcomp', 'groundContact'])); /* roads: graded, meshed, drawn */
+const PhysicsSys = Predator.make(Predator.partClass('physics', 'physics', ['entities', 'player', 'holes', 'terrain', 'water', 'spatial', 'interiors', 'events', 'vegetation'])); /* collision queries and moving objects */
+const CameraSys = Predator.make(Predator.partClass('camera', 'camera', ['gui', 'player', 'tiers', 'terrain', 'water', 'entities', 'frame', 'holes', 'spatial', 'vehicles', 'events', 'renderer'])); /* bookmarks and named places (the rigs and fly camera are still old form) */
+const PlayerSys = Predator.make(Predator.partClass('player', 'player', ['terrain', 'water', 'vegetation', 'frame', 'camera', 'gui', 'physics', 'planet', 'entities']));
+const FxSys = Predator.make(Predator.partClass('effects', 'effects', ['entities']));
+const GuiSys = Predator.make(Predator.partClass('gui', 'gui', ['lighting', 'vegetation', 'water', 'weather', 'tiers', 'renderer', 'player', 'camera']));
+const FrameSys = Predator.make(Predator.partClass('core.frame', 'frame', ['deferred', 'water', 'lighting', 'vegetation', 'terrain', 'camera', 'tiers', 'lens', 'planet', 'player', 'renderer'])); /* the frame's setup: buffers by size, camera and sun for the frame */
+const RenderSys = Predator.make(Predator.partClass('renderer', 'renderer', ['input', 'player', 'terrain', 'tiers', 'water', 'vegetation', 'texcomp', 'weather', 'lighting', 'ocean', 'sky', 'frame', 'sea', 'lens', 'wake', 'taaSharp'])); /* the frame: setup, final pass, TAA, auto exposure (the pass list is the core's) */ /* the read-out and the player overlay */ /* the effect object (particles and screen-space effects to join it) */ /* the player: walk, swim, fly, shots */
 Predator.autoMake(); /* v188: systems that signed themselves in from their own file (Predator.auto), made here in manifest order */
 Predator.wire(GameEngine);
 if (typeof GE !== 'undefined')

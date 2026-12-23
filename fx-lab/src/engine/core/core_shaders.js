@@ -55,11 +55,12 @@ function geUse(P, uni) {
         try {
           const q = program(half ? geHalfSrc(ins(P._src[0])) : ins(P._src[0]), ins(P._src[1]));
           v = P.cache[K] = { p: q.p, u: q.u };
+          Predator.glForget(q); /* the variant belongs to P, whoever draws with it first */
         }
         catch (e) {
           console.warn('shader variant', K, e);
-          if (typeof PELog !== 'undefined')
-            PELog.add('shader variant', '[' + (K || 'none') + '] ' + String(e && e.message || e).slice(0, 400));
+          if (Predator.R.log)
+            Predator.R.log.add('shader variant', '[' + (K || 'none') + '] ' + String(e && e.message || e).slice(0, 400));
           v = P.cache[K] = P.cache[''];
         }
       }

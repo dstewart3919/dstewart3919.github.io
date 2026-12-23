@@ -108,9 +108,9 @@ geOrbFxC({ name: 'Neural sphere (firing nodes)', from: 'Neural Sphere (new_effec
     const st = this.st, det = Math.round(X.v('nsDetail')), jit = X.v('nsJitter');
     if (!st.L || st.built !== det || st.jit !== jit)
       this.build(det, jit);
-    if (!st.cmd && typeof Cmd !== 'undefined' && Cmd.on) {
+    if (!st.cmd && Predator.R.commands && Predator.R.commands.on) {
       st.cmd = true;
-      Cmd.on('neural.burst', () => {
+      Predator.R.commands.on('neural.burst', () => {
         st.want = true;
         return 'burst';
       }, 'Neural sphere (effect object): fire a burst now');
