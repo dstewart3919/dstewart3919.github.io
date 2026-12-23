@@ -29,7 +29,7 @@ const GE_ROCK_I = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0,
 class RockSystem extends PESystem {
   static key = 'rocks';
   static needs = ['terrain', 'spatial', 'worldRules', 'frame', 'water'];
-  static uses = ['planet', 'hidden', 'matMgr', 'emissiveMat', 'groundContact', 'drawSort', 'commands']; /* asked for when they are there */
+  static uses = ['planet', 'hidden', 'matMgr', 'emissiveMat', 'groundContact', 'drawSort', 'meshlets', 'commands']; /* asked for when they are there */
   static persist = ['reseed'];
   static programs = ['rock', 'rockD']; /* reload: the Random seed is kept; the two shader programs are compiled again */
   constructor() {
@@ -76,7 +76,7 @@ class RockSystem extends PESystem {
     return [this.R.terrain.size, H.length, s.toFixed(2), P.rockMix, P.rockAmount, P.rockDetail, P.rockPlacement, P.rockSeed, P.rockCut, P.rockBuffer, P.rockSink, (this.R.terrain.pads || []).length].join('|');
   }
   /* a mesh: positions, normals, colours (rgb + kind) and an optional index */
-  mesh(pos, nor, col, idx) {
+  mesh(pos, nor, col, idx, open) {
     let blocks = null;
     if (idx && idx.length > 6000) { /* the merged rocks: in blocks, so a view draws only its own (renderer/chunks_shared.js) */
       idx = Uint32Array.from(idx);
@@ -102,11 +102,15 @@ class RockSystem extends PESystem {
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx instanceof Uint32Array ? idx : new Uint32Array(idx), gl.STATIC_DRAW);
     }
     gl.bindVertexArray(quadVAO);
+    if (blocks && this.R.meshlets) /* what is cut off lies in the ground or in another rock; only rocks a cave cuts are open to view */
+      blocks.ml = this.R.meshlets.make({ name: 'rocks', pos, idx, ib: bufs[3], ranges: blocks.map(b => [b.at, b.n, 0]), sealed: true, open });
     return { vao, bufs, n: idx ? idx.length : pos.length / 3, indexed: !!idx, blocks };
   }
   free(m) {
     if (!m)
       return;
+    if (m.blocks && m.blocks.ml && this.R.meshlets)
+      this.R.meshlets.free(m.blocks.ml);
     gl.deleteVertexArray(m.vao);
     for (const b of m.bufs)
       gl.deleteBuffer(b);
@@ -129,7 +133,7 @@ class RockSystem extends PESystem {
   }
   /* static rocks merged into one mesh, the triangles wholly under the ground cut out */
   merge(recs, P, cnt) {
-    const pos = [], nor = [], col = [], idx = [], buf = P.rockBuffer ?? .05, cut = P.rockCut !== false;
+    const pos = [], nor = [], col = [], idx = [], open = [], buf = P.rockBuffer ?? .05, cut = P.rockCut !== false;
     for (const r of recs) {
       const g = this.variants[r.kind][r.v], s = r.size, c = Math.cos(r.yaw), sn = Math.sin(r.yaw), base = pos.length / 3, cc = r.col;
       for (let v = 0; v < g.position.length; v += 3) {
@@ -152,10 +156,12 @@ class RockSystem extends PESystem {
         idx.push(base + a, base + b, base + d);
         cnt.out++;
       }
+      if (r._cv)
+        open.push([base, pos.length / 3]);
     }
     if (!idx.length)
       return null;
-    const m = this.mesh(pos, nor, col, idx);
+    const m = this.mesh(pos, nor, col, idx, open);
     m.arr = { pos, nor, col, idx };
     return m;
   }

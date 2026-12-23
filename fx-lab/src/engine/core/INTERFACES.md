@@ -10,7 +10,7 @@ The run-time check is `?pecheck` before the # in the address (`split/index.html?
 - **Frame resources** come through the frame context `X` (see the last section), never from another system's fields.
 - **Direct reaches** are what is left to route: engine names read or written past an interface, another system's fields read through `R`, and other systems named by their global. A system with none of these can be built on its own (`python3 tools/build_one.py <system>`).
 
-**Totals:** 109 systems (99 classes, 10 made of parts). Direct reaches: 0 into the engine object (0 of them writes), 0 into another system's fields through R, 0 through another system's global. 0 R keys used without being declared in needs.
+**Totals:** 110 systems (100 classes, 10 made of parts). Direct reaches: 0 into the engine object (0 of them writes), 0 into another system's fields through R, 0 through another system's global. 0 R keys used without being declared in needs.
 
 ## Engine names reached most (the next to route)
 
@@ -129,6 +129,7 @@ The run-time check is `?pecheck` before the # in the address (`split/index.html?
 | renderer.tileLoad | tileLoad |  | 0 | 0 | 0 |
 | renderer.hidden | hidden | terrain water | 0 | 0 | 0 |
 | core.heavyJobs | heavyJobs | workers worldCache nav probes horizon terrain water roads vegetation | 0 | 0 | 0 |
+| renderer.meshlets | meshlets | core | 0 | 0 | 0 |
 | core.bgJobs | bgJobs | workers terrain vegetation frame | 0 | 0 | 0 |
 
 ### core.workers (`R.workers`, global `Workers`)
@@ -192,8 +193,8 @@ Files: `worldgen/terrain_rules.js`
 ### roads (`R.roads`, global `RoadSys`)
 
 Files: `roads/roads.js` (made of parts: old-form methods, `this` is the engine; their own reaches are in engine/SYSTEMS.md)
-- **Needs:** none declared; optional terrain, water, texcomp, groundContact; uses R.terrain, R.water, R.core, R.n, R.texcomp, R.groundContact, R.vao
-- **Provides:** roadAdd, roadNear, roadGrade, roadSeat, roadVerge, roadMesh, drawRoads; interface RM, roadSig, bwPiles(), drawRoads(), roadAdd(), roadDepthPass(), roadMesh(), roadVerge()
+- **Needs:** none declared; optional terrain, water, texcomp, groundContact, meshlets, planet; uses R.terrain, R.water, R.meshlets, R.ml, R.planet, R.n, R.core, R.texcomp, R.groundContact, R.vao
+- **Provides:** roadAdd, roadNear, roadGrade, roadSeat, roadVerge, roadMesh, roadDraw, drawRoads; interface RM, roadSig, bwPiles(), drawRoads(), roadAdd(), roadDepthPass(), roadDraw(), roadMesh(), roadVerge()
 - **Reaches into the engine object (0):** none
 
 ### water (`R.water`, global `WaterSys`)
@@ -336,14 +337,14 @@ Files: `core/pe_scene_graph.js`
 ### props (`R.props`, global `Props`)
 
 Files: `props/ge_props.js`
-- **Needs:** terrain, water, spatial, vegetation, sea; optional planet, hidden, emissiveMat, drawSort; uses R.terrain, R.spatial, R.water, R.vegetation, R.core, R.sea, R.emissiveMat, R.planet, R.hidden, R.drawSort
+- **Needs:** terrain, water, spatial, vegetation, sea; optional planet, hidden, emissiveMat, drawSort, meshlets; uses R.meshlets, R.terrain, R.spatial, R.water, R.vegetation, R.core, R.sea, R.emissiveMat, R.planet, R.hidden, R.drawSort
 - **Provides:** isOn, rock, mesh, build, flags, collideSphere, draw; interface propsDraw(), recs, stackProps, st, buoys; engine names props, propSig, propRock(), propMesh(), propsBuild(), propsDraw()
 - **Reaches into the engine object (0):** none
 
 ### terrain.rocks (`R.rocks`, global `Rocks`)
 
 Files: `rocks/ge_rocks.js`
-- **Needs:** terrain, spatial, worldRules, frame, water; optional planet, hidden, matMgr, emissiveMat, groundContact, drawSort, commands; uses R.commands, R.terrain, R.worldRules, R.matMgr, R.emissiveMat, R.spatial, R.frame, R.water, R.core, R.groundContact, R.planet, R.hidden, R.drawSort
+- **Needs:** terrain, spatial, worldRules, frame, water; optional planet, hidden, matMgr, emissiveMat, groundContact, drawSort, meshlets, commands; uses R.commands, R.terrain, R.meshlets, R.worldRules, R.matMgr, R.emissiveMat, R.spatial, R.frame, R.water, R.core, R.groundContact, R.planet, R.hidden, R.drawSort
 - **Provides:** isOn, signature, mesh, free, disposeGL, merge, build, collideSphere, smash, pieceM, stepPieces, clearPieces, ensure, draw, terrainBox, meshFor, report, line; interface rocksDraw(), sig, pieces, _holeWrap, list, variants; engine names rocksDraw()
 - **Settings groups:** Rocks
 - **Reaches into the engine object (0):** none
@@ -388,7 +389,7 @@ Files: `terrain/destruct.js`
 ### terrain.holes (`R.holes`, global `Holes`)
 
 Files: `terrain/holes.js`
-- **Needs:** terrain, water, events, vegetation; optional detailmesh, destruct, rocks, commands; uses R.commands, R.destruct, R.detailmesh, R.events, R.terrain, R.rocks, R.water, R.core, R.vegetation, R.list, R.variants
+- **Needs:** terrain, water, events, vegetation; optional detailmesh, destruct, rocks, commands, meshlets, planet; uses R.commands, R.destruct, R.detailmesh, R.events, R.terrain, R.rocks, R.water, R.meshlets, R.core, R.vegetation, R.planet, R.list, R.variants
 - **Provides:** P, on, tick, sdShape, sd, grad, meshH, maskAt, inCave, ground, collideSphere, boxOf, add, packCv, clear, ensureTex, upload, maskBox, uniG0, tube, mesh, free, prog, draw, rockPrep, rockClip, slopeAt, cave, punch, report, line; interface shapes
 - **Settings groups:** Holes, Destructible
 - **Reaches into the engine object (0):** none
@@ -442,7 +443,7 @@ Files: `lighting/ge_probes.js`
 ### terrain.fixes (`R.terrainfix`, global `TerrainFix`)
 
 Files: `terrain/terrain_fixes.js`
-- **Needs:** terrain; optional water, commands; uses R.core, R.n, R.water, R.commands, R.terrain
+- **Needs:** terrain; optional water, commands, roads; uses R.core, R.roads, R.water, R.commands, R.terrain
 - **Provides:** fallsSheet, bankFn, line
 - **Reaches into the engine object (0):** none
 
@@ -491,8 +492,8 @@ Files: `player/play2.js` (made of parts: old-form methods, `this` is the engine;
 ### entities (`R.entities`, global `Entities`)
 
 Files: `entities/play.js`
-- **Needs:** terrain, water, player, planet, spatial, texcomp; optional drawSort, groundContact; uses R.terrain, R.player, R.water, R.planet, R.spatial, R.core, R.drawSort, R.groundContact, R.texcomp
-- **Provides:** isOn, objSdf, objBuild, objUpdate, objDraw; interface ob, orb, userObjs, drawAll(), objBuild(), objSdf(), objUpdate(), passEntCull(); engine names gm, ob, orb, objSdf(), objBuild(), objUpdate(), objDraw()
+- **Needs:** terrain, water, player, planet, spatial, texcomp; optional drawSort, groundContact, meshlets; uses R.terrain, R.player, R.water, R.planet, R.spatial, R.core, R.meshlets, R.drawSort, R.groundContact, R.texcomp
+- **Provides:** isOn, objSdf, objBuild, objUpdate, objClusters, objDraw; interface ob, orb, userObjs, drawAll(), objBuild(), objSdf(), objUpdate(), passEntCull(); engine names gm, ob, orb, objSdf(), objBuild(), objUpdate(), objDraw()
 - **Reaches into the engine object (0):** none
 
 ### core.gamestate (`R.gamestate`, global `GameStates`)
@@ -545,7 +546,7 @@ Files: `collision/physics.js`, `collision/physics2.js` (made of parts: old-form 
 ### vehicles (`R.vehicles`, global `Cars`)
 
 Files: `vehicles/car_system.js`
-- **Needs:** terrain, models, assets, water, events, roads, camera; uses R.assets, R.camera, R.events, R.models, R.terrain, R.water, R._t, R._s, R.Jm, R.jName, R.jT, R.jPar, R.W, R.Mc, R.body, R.jB, R.roads, R.core, R.K, R.tA, R.tN, R.jBf, R.vao, R.nOp, R.nGl
+- **Needs:** terrain, models, assets, water, events, roads, camera; optional meshlets, planet; uses R.assets, R.camera, R.events, R.models, R.meshlets, R.terrain, R.water, R._t, R._s, R.Jm, R.jName, R.jT, R.jPar, R.W, R.Mc, R.body, R.jB, R.roads, R.core, R.K, R.tA, R.tN, R.jBf, R.vao, R.nOp, R.nGl, R.ml, R.planet
 - **Provides:** isOn, load, free, build, attribs, metrics, track, speeds, kicker, tf, tYaw, rampAt, rampMesh, reset, spin, stepSim, place, mats, update, draw, hud; interface car, carOn, carSim, trk, carMats(), carSpin(), tYaw(), tf(), on, sim, f, u, l, pos, vel, v; engine names car, carLoading, carMsg, carOn, carRamp, carSim, carVis, trk, trkSig, carLoad(), carBuild(), carFree(), carAttribs(), carMetrics(), carTrack(), carSpeeds(), carKicker(), tf(), tYaw(), rampAt(), rampMesh(), carReset(), carSpin(), carStep(), carPlace(), carMats(), carUpdate(), vehDraw(), carHud()
 - **Reaches into the engine object (0):** none
 
@@ -559,8 +560,8 @@ Files: `water/fall_lens.js`
 ### water.boat (`R.boat`, global `Boat`)
 
 Files: `water/sea_boat_system.js`
-- **Needs:** assets, models, events, camera, water, terrain, props, player; optional log, commands; uses R.assets, R.events, R.log, R.models, R.camera, R.water, R.terrain, R.props, R.player, R.core, R.boat, R.commands
-- **Provides:** load, build, spawn, point, vel, substep, collide, matrices, update, chase, draw, overlay, uiTick, hud; interface on, pos, q, ready, rot, api, keys, drive, camE, v, w, throttle, nozzle, boost, speed, draft, pdraft, flipT, slam, sternWet, wet, aground, M, beam
+- **Needs:** assets, models, events, camera, water, terrain, props, player; optional log, commands, meshlets, planet; uses R.assets, R.events, R.log, R.models, R.meshlets, R.camera, R.water, R.terrain, R.props, R.player, R.core, R.planet, R.boat, R.commands
+- **Provides:** load, build, spawn, point, vel, substep, collide, matrices, update, chase, jointM, draw, overlay, uiTick, hud; interface on, pos, q, ready, rot, api, keys, drive, camE, v, w, throttle, nozzle, boost, speed, draft, pdraft, flipT, slam, sternWet, wet, aground, M, beam
 - **Reaches into the engine object (0):** none
 
 ### camera.free (`R.freeFly`, global `FreeFly`)
@@ -919,6 +920,14 @@ Files: `renderer/pe_hidden.js`
 Files: `core/pe_heavy_jobs.js`
 - **Needs:** workers, worldCache, nav, probes, horizon, terrain, water, roads, vegetation; optional spatial, worldStream, commands; uses R.workers, R.commands, R.worldCache, R.nav, R.terrain, R.water, R.roads, R.probes, R.horizon, R.spatial, R.heavyJobs, R.worldStream, R.vegetation
 - **Provides:** on, busy, def, count, navShare, report, line, same, size, check, probeSend, probeApply, hzStart, hzSend, hzApply
+- **Reaches into the engine object (0):** none
+
+### renderer.meshlets (`R.meshlets`, global `Meshlets`)
+
+Files: `renderer/pe_meshlets.js`
+- **Needs:** core; optional workers, heavyJobs, commands; uses R.commands, R.heavyJobs, R.workers
+- **Provides:** isOn, make, land, free, view, bend, turn, bentOf, bentM, draw, inside, report, line
+- **Settings groups:** Performance
 - **Reaches into the engine object (0):** none
 
 ### core.bgJobs (`R.bgJobs`, global `BgJobs`)

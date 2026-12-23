@@ -108,6 +108,12 @@ function geChunksIn(C, VP, bendR, hid) {
 }
 function geChunksDraw(C, VP, bendR, hid) {
   geChunksIn(C, VP, bendR, hid);
+  if (C.ml && Predator.R.meshlets) { /* inside the blocks: only the clusters in view that face it (renderer/pe_meshlets.js) */
+    if (!C.nRuns)
+      return 0;
+    if (Predator.R.meshlets.draw(C.ml, VP, { bendR, runs: C.runs, nRuns: C.nRuns }) >= 0)
+      return 1;
+  }
   for (let i = 0; i < C.nRuns; i += 2)
     gl.drawElements(gl.TRIANGLES, C.runs[i + 1], gl.UNSIGNED_INT, C.runs[i] * 4);
   return C.nRuns >> 1;

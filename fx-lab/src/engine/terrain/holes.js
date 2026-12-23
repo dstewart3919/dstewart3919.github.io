@@ -30,7 +30,7 @@ const GE_CAVE_VS = `#version 300 es
 class HoleSystem extends PESystem {
   static key = 'holes';
   static needs = ['terrain', 'water', 'events', 'vegetation'];
-  static uses = ['detailmesh', 'destruct', 'rocks', 'commands']; /* asked for when they are there */
+  static uses = ['detailmesh', 'destruct', 'rocks', 'commands', 'meshlets', 'planet']; /* asked for when they are there */
   constructor() {
     super('terrain.holes', { label: 'Holes and caves: openings in the ground, cave tubes, collision, rock clipping', file: 'terrain/holes.js', groups: ['Holes'] });
     this.shapes = [];
@@ -471,9 +471,13 @@ class HoleSystem extends PESystem {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
     gl.bindVertexArray(quadVAO);
-    return { vao, bufs, n: idx.length, tris: idx.length / 3 };
+    /* in rings along the tube, tested by their bounds only: the walls are seen from inside, and through the holes in them */
+    const ml = this.R.meshlets ? this.R.meshlets.make({ name: 'cave walls', pos, idx, ib, ranges: [[0, idx.length, 1]] }) : null;
+    return { vao, bufs, ml, n: idx.length, tris: idx.length / 3 };
   }
   free(m) {
+    if (m.ml && this.R.meshlets)
+      this.R.meshlets.free(m.ml);
     gl.deleteVertexArray(m.vao);
     for (const b of m.bufs)
       gl.deleteBuffer(b);
@@ -523,7 +527,8 @@ class HoleSystem extends PESystem {
           continue;
       }
       gl.bindVertexArray(s.mesh.vao);
-      gl.drawElements(gl.TRIANGLES, s.mesh.n, gl.UNSIGNED_INT, 0);
+      if (!this.R.meshlets || this.R.meshlets.draw(s.mesh.ml, U.uVP, { bendR: depth ? 0 : this.R.planet && this.R.planet.bendR || 0 }) < 0)
+        gl.drawElements(gl.TRIANGLES, s.mesh.n, gl.UNSIGNED_INT, 0);
       calls++;
     }
     gl.bindVertexArray(quadVAO);

@@ -351,7 +351,7 @@ worldgen: the part of  that belongs to this system
 Top-level names: `GE_SEASONS`
 
 
-## `engine/roads/roads.js` — 18 KB
+## `engine/roads/roads.js` — 19 KB
 roads: the part of  that belongs to this system
 
 
@@ -1053,7 +1053,7 @@ terrain: the part of new_effects67.js that belongs to this system
 water: the part of new_effects67.js that belongs to this system
 
 
-## `engine/entities/play.js` — 18 KB
+## `engine/entities/play.js` — 20 KB
 entities: the part of new_effects67.js that belongs to this system
 
 
@@ -1153,7 +1153,7 @@ Top-level names: `GC_CARS`, `GC_G`, `GEV_CAR_VS`, `GM`
 vehicles: the part of  that belongs to this system
 
 
-## `engine/vehicles/car_system.js` — 31 KB
+## `engine/vehicles/car_system.js` — 32 KB
 vehicles: the part of  that belongs to this system
 
 
@@ -1219,7 +1219,7 @@ water: the part of  that belongs to this system
 Top-level names: `SEAB_FS`, `SEAB_RHO`, `SEAB_VS`
 
 
-## `engine/water/sea_boat_system.js` — 27 KB
+## `engine/water/sea_boat_system.js` — 28 KB
 water: the part of  that belongs to this system
 
 - `constructor()` 
@@ -1233,7 +1233,8 @@ water: the part of  that belongs to this system
 - `matrices()` 
 - `update(host,dt,P)` 
 - `chase(host,dt)` 
-- `draw(host,P,U,depth,ci)` 
+- `jointM()` — ---------- drawing: the main pass (opaque parts, then the glass) and the two near shadow cascades ----------
+- `draw(host,P,U,depth,ci)` — the boat's matrix times each joint's
 - `overlay(host,on)` 
 - `uiTick()` 
 - `hud()` 
@@ -1579,6 +1580,12 @@ Top-level names: `GE_JOB_BUSY`, `GE_JOB_WHERE`
 core: the part of  that belongs to this system
 
 Top-level names: `GE_JOB_HZ_BAKE`, `GE_JOB_NAV_BUILD`, `GE_JOB_NAV_PATH`, `GE_JOB_PROBE_SHAPE`, `GE_JOB_WC_PUT`
+
+
+## `engine/renderer/pe_meshlets.js` — 25 KB
+core: the part of  that belongs to this system
+
+Top-level names: `GE_JOB_MESHLETS`
 
 
 ## `engine/core/pe_bg_jobs.js` — 83 KB
