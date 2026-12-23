@@ -1,7 +1,8 @@
 /* Predator Engine · sky · from ge_render.js (split by system in v99) */
 class SkySystem extends PESystem {
   static key = 'sky';
-  static needs = ['terrain'];
+  static needs = ['terrain', 'lighting', 'wind', 'water', 'frame', 'planet'];
+  static uses = ['reflfix']; /* asked for when they are there */
   constructor() {
     super('sky', { label: 'Sky, atmosphere and clouds', file: 'sky/render.js', groups: ['Sky & light'] });
     this.csR = null;
@@ -37,54 +38,54 @@ class SkySystem extends PESystem {
       this.cshSig = sig;
       gl.disable(gl.BLEND);
       gl.disable(gl.DEPTH_TEST);
-      pass(this.G.p.csBake, { uSunL: L, uHalf: HW2 }, this.cshT);
+      pass(this.R.core.programs.csBake, { uSunL: L, uHalf: HW2 }, this.cshT);
     }
     return { uCsT: this.cshT, uCsU: [1 / (2 * HW2), 0, 0, 1] };
   }
   /* pass 'clouds (volumetric sky)' (sky) */
   passClouds(X) {
     const { P, RF, sunUp, L, sunC, skyT, skyH, gnd, cloud, eye, fov, aspect, cam, volK, F } = X; /* sky: procedural cubemap (skybox, and reflection fallback); optional volumetric clouds drawn by the Cloud Lab engine */
-    const envU = { uSunL: L, uSunC: sunC, uSkyT: skyT, uSkyH: skyH, uGnd: gnd, uCloud: cloud, uNoCloud: P.onClouds === false ? 1 : 0, uEnv: { i: sunUp ? 0 : 2 }, ...(typeof ReflFix !== 'undefined' ? ReflFix.envU(P) : null) }, sig = JSON.stringify(envU);
+    const envU = { uSunL: L, uSunC: sunC, uSkyT: skyT, uSkyH: skyH, uGnd: gnd, uCloud: cloud, uNoCloud: P.onClouds === false ? 1 : 0, uEnv: { i: sunUp ? 0 : 2 }, ...(this.R.reflfix ? this.R.reflfix.envU(P) : null) }, sig = JSON.stringify(envU);
     if (P.sky === GE_SKY[2])
-      this.G.atmSky(P, L, gnd);
+      this.R.lighting.atmSky(P, L, gnd);
     else {
       const q = v => Array.isArray(v) || v instanceof Float32Array ? Array.from(v, x => Math.round(x * 400) / 400) : v, sigQ = JSON.stringify(Object.fromEntries(Object.entries(envU).map(([k, v]) => [k, q(v)])));
       /* v155: the sky cube is redrawn only when the sun or the sky has changed by a visible amount (values rounded to 1/400), and while the day runs one face a frame;
          a jump (a new hour, a preset) still redraws all six at once */
-      if (sigQ !== this.G.envSig) {
-        const first = !this.G.envSig, step = P.dayRun && !first;
-        this.G.envSig = sigQ;
+      if (sigQ !== this.R.lighting.envSig) {
+        const first = !this.R.lighting.envSig, step = P.dayRun && !first;
+        this.R.lighting.envSig = sigQ;
         this.G.envU = envU;
         this.G.envFace = step ? (this.G.envFace ?? 0) : null; /* a change during a round carries on round the faces with the new sky */
         if (!step) {
           for (let i = 0; i < 6; i++) {
             const b = RF.faceBasis(i);
-            pass(this.G.p.skyGen, { ...envU, uRo: [0, 0, 0], uF: b.f, uR: b.r, uU: b.u, uAspect: 1, uZoom: 1 }, this.G.sky.faces[i]);
+            pass(this.R.core.programs.skyGen, { ...envU, uRo: [0, 0, 0], uF: b.f, uR: b.r, uU: b.u, uAspect: 1, uZoom: 1 }, this.R.core.skyState.faces[i]);
           }
-          this.G.sky.mip();
+          this.R.core.skyState.mip();
         }
       }
       if (this.G.envFace != null) {
         const i = this.G.envFace, b = RF.faceBasis(i);
-        pass(this.G.p.skyGen, { ...this.G.envU, uRo: [0, 0, 0], uF: b.f, uR: b.r, uU: b.u, uAspect: 1, uZoom: 1 }, this.G.sky.faces[i]);
+        pass(this.R.core.programs.skyGen, { ...this.G.envU, uRo: [0, 0, 0], uF: b.f, uR: b.r, uU: b.u, uAspect: 1, uZoom: 1 }, this.R.core.skyState.faces[i]);
         if (++this.G.envFace >= 6) {
           this.G.envFace = null;
-          this.G.sky.mip();
+          this.R.core.skyState.mip();
         }
       }
     }
     let skyMode = 1, csR = null;
-    const HW2 = Math.max(1800, this.R.terrain.size * 2.5), ck = P.cloudScale * 420 / this.R.terrain.size, /* the cloud layer keeps its height relative to the world, so a bigger island does not put the camera inside it */ own = P.cloudWindSrc === 'Own (old fixed drift)', cwind = own ? Wind.cloudOwn(this.R.core.time) : Wind.cloudX, wk = Wind.now.speed / 10; /* v175: the global wind, gusts included */
-    if (P.sky === GE_SKY[0] && volK > .002 && P.onClouds !== false) { /* v140: Clouds off skips the cloud engine's march entirely (the clear cubemap sky instead) */
+    const HW2 = Math.max(1800, this.R.terrain.size * 2.5), ck = P.cloudScale * 420 / this.R.terrain.size, /* the cloud layer keeps its height relative to the world, so a bigger island does not put the camera inside it */ own = P.cloudWindSrc === 'Own (old fixed drift)', cwind = own ? this.R.wind.cloudOwn(this.R.core.time) : this.R.wind.cloudX, wk = this.R.wind.now.speed / 10; /* v175: the global wind, gusts included */
+    if (typeof CloudSurf !== 'undefined' && typeof CloudLab3D !== 'undefined' && P.sky === GE_SKY[0] && volK > .002 && P.onClouds !== false) { /* the page's cloud engine, where the page has it; v140: Clouds off skips the cloud engine's march entirely (the clear cubemap sky instead) */
       if (!CloudLab3D._ready) {
         CloudLab3D.init();
         CloudLab3D._ready = true;
       }
       CloudSurf.init();
       if (CloudSurf.ok) {
-        const skip = !!this.csR && ((F.cloudEvery > 1 && this.R.core.frameN % F.cloudEvery !== 0) || !!(this.G.uw && this.G.uw.under && this.G.uw.mode === 1)); /* well under the water the sky is only a blur through the surface: the last clouds are reused */
+        const skip = !!this.csR && ((F.cloudEvery > 1 && this.R.core.frameN % F.cloudEvery !== 0) || !!(this.R.water.uw && this.R.water.uw.under && this.R.water.uw.mode === 1)); /* well under the water the sky is only a blur through the surface: the last clouds are reused */
         F.csSkip = skip;
-        const r = skip ? this.csR : CloudSurf.render({ x: eye[0] * ck, z: eye[2] * ck, alt: P.cloudRise ? Math.max(eye[1], 0) * ck + 60 : 60 + 1150 * (1 - Math.exp(-Math.max(eye[1], 0) * ck / 1150)), B: { f: cam.f, r: cam.r, u: cam.u }, fov: aspect >= 1 ? fov : 2 * Math.atan(Math.tan(fov / 2) * aspect) }, { cov: P.coverage, hour: P.hour, ev: 0, qv: { Low: 0, Medium: 1, High: 2 }[P.cloudQ] ?? 0, layers: false, ground: 0, time: this.R.core.time, wind: cwind, windDir: own ? .336 : Wind.now.deg * Math.PI / 180, dt: this.G.lastDt || .016, grade: false, teleport: !this.csWarm, temporalMin: .06, scale: P.cloudRes || 0, checker: P.cloudChecker === true, half: P.halfClouds === true, steps: P.cloudMarch, shadow: (P.cloudShadow > 0 && (this.R.core.frameN % 6 === 0 || P.dayRun || this.shSig !== (this.shSig = [P.hour, P.coverage, ck, HW2].join('|')))) ? { res: 384, half: HW2 * ck, alt: 60 } : null, base: 1400, top: 9400, K: {}, tint: { ground: [.18, .42, .55] } });
+        const r = skip ? this.csR : CloudSurf.render({ x: eye[0] * ck, z: eye[2] * ck, alt: P.cloudRise ? Math.max(eye[1], 0) * ck + 60 : 60 + 1150 * (1 - Math.exp(-Math.max(eye[1], 0) * ck / 1150)), B: { f: cam.f, r: cam.r, u: cam.u }, fov: aspect >= 1 ? fov : 2 * Math.atan(Math.tan(fov / 2) * aspect) }, { cov: P.coverage, hour: P.hour, ev: 0, qv: { Low: 0, Medium: 1, High: 2 }[P.cloudQ] ?? 0, layers: false, ground: 0, time: this.R.core.time, wind: cwind, windDir: own ? .336 : this.R.wind.now.deg * Math.PI / 180, dt: this.R.core.lastDt || .016, grade: false, teleport: !this.csWarm, temporalMin: .06, scale: P.cloudRes || 0, checker: P.cloudChecker === true, half: P.halfClouds === true, steps: P.cloudMarch, shadow: (P.cloudShadow > 0 && (this.R.core.frameN % 6 === 0 || P.dayRun || this.shSig !== (this.shSig = [P.hour, P.coverage, ck, HW2].join('|')))) ? { res: 384, half: HW2 * ck, alt: 60 } : null, base: 1400, top: 9400, K: {}, tint: { ground: [.18, .42, .55] } });
         this.csWarm = true;
         csR = this.csR = r;
         gl.disable(gl.BLEND);
@@ -94,7 +95,7 @@ class SkySystem extends PESystem {
         skyMode = 0;
       }
     }
-    this.G.pm('clouds (volumetric sky)');
+    this.R.lighting.pm('clouds (volumetric sky)');
     Object.assign(X, { skyMode, csR, HW2, ck, cwind, wk });
   }
   /* pass 'sky' (sky) */
@@ -102,33 +103,33 @@ class SkySystem extends PESystem {
     const { RF, eye, aspect, zoom, PN, cam, skyMode, g } = X;
     if (!PN) {
       if (skyMode === 0)
-        pass(this.G.p.bgTex, { uS: X.buf.sky }, g);
+        pass(this.R.core.programs.bgTex, { uS: X.buf.sky }, g);
       else {
-        geUse(this.G.p.bgCube, FXR.camU(eye, cam, zoom, aspect));
-        RF.bindCube(this.G.p.bgCube, 'uSkyCube', X.buf.env.tex, 8);
+        geUse(this.R.core.programs.bgCube, FXR.camU(eye, cam, zoom, aspect));
+        RF.bindCube(this.R.core.programs.bgCube, 'uSkyCube', X.buf.env.tex, 8);
         target(g);
         gl.bindVertexArray(quadVAO);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       }
     }
-    this.G.pm('sky');
+    this.R.lighting.pm('sky');
   }
   /* where the sun is on screen, for the lens flare (and the god rays): on the planet the view is the planet camera's */
   flareU(P, cb, zoom, aspect, sc) {
-    const L = this.G.sunL || [0, 1, 0], z = V3.dot(L, cb.f), st = Math.max(0, GE_FLARES.indexOf(P.flare)), m = Math.max(sc[0], sc[1], sc[2], 1e-3);
+    const L = this.R.frame.sunL || [0, 1, 0], z = V3.dot(L, cb.f), st = Math.max(0, GE_FLARES.indexOf(P.flare)), m = Math.max(sc[0], sc[1], sc[2], 1e-3);
     return { u: [z > .02 ? st : 0, P.flareI ?? 1, z > .02 ? V3.dot(L, cb.r) / z * zoom / aspect * .5 + .5 : -9, z > .02 ? V3.dot(L, cb.u) / z * zoom * .5 + .5 : -9], c: sc.map(v => v / m) };
   }
   light() {
-    if (!this.G.cam || !this.G.sunL)
+    if (!this.R.frame.cam || !this.R.frame.sunL)
       return [.5, .7];
-    if (this.G.pcam) {
-      const b = this.G.pcam.camB, z = V3.dot(this.G.sunL, b.f);
+    if (this.R.planet.pcam) {
+      const b = this.R.planet.pcam.camB, z = V3.dot(this.R.frame.sunL, b.f);
       if (z <= .01)
         return [.5, -4];
-      return [V3.dot(this.G.sunL, b.r) / z * (this.G.zf || 2) / (this.G.aspect || 1) * .5 + .5, V3.dot(this.G.sunL, b.u) / z * (this.G.zf || 2) * .5 + .5];
+      return [V3.dot(this.R.frame.sunL, b.r) / z * (this.R.frame.zf || 2) / (this.R.frame.aspect || 1) * .5 + .5, V3.dot(this.R.frame.sunL, b.u) / z * (this.R.frame.zf || 2) * .5 + .5];
     }
-    const r = this.G.cam.ro;
-    return camProject(this.G.cam, [r[0] + this.G.sunL[0] * 1e5, r[1] + this.G.sunL[1] * 1e5, r[2] + this.G.sunL[2] * 1e5], this.G.zf || 2);
+    const r = this.R.frame.cam.ro;
+    return camProject(this.R.frame.cam, [r[0] + this.R.frame.sunL[0] * 1e5, r[1] + this.R.frame.sunL[1] * 1e5, r[2] + this.R.frame.sunL[2] * 1e5], this.R.frame.zf || 2);
   }
 }
 Predator.forward('sky', { "cloudShadowU": "cloudShadowU", "passClouds": "passClouds", "passSky": "passSky", "flareU": "flareU", "light": "light" }); /* the engine's old method names, usable from load (see Predator.forward) */

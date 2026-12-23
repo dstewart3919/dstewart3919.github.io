@@ -67,6 +67,7 @@ onmessage=e=>{ const {id,layers,w,h,fmt,mips}=e.data, res=[];
 class TexCompSystem extends PESystem {
   static key = 'texcomp';
   static needs = [];
+  static uses = ['workers']; /* asked for when they are there */
   constructor() {
     super('materials', { label: 'Materials and textures', file: 'materials/ge_texcomp.js', groups: ['Baked ground'] });
     this.matT = null;
@@ -134,10 +135,10 @@ class TexCompSystem extends PESystem {
     catch (err) {
       T.test = (T.test || '') + 'self-test failed: ' + err;
     }
-    if (T.fmt && typeof Workers !== 'undefined' && Workers.ok()) { /* v158: the job runs on the shared worker pool (core/pe_workers.js), its layers split across the threads */
+    if (T.fmt && this.R.workers && this.R.workers.ok()) { /* v158: the job runs on the shared worker pool (core/pe_workers.js), its layers split across the threads */
       const src = GE_TC_WORKER.replace("onmessage=e=>{ const {id,layers,w,h,fmt,mips}=e.data, res=[];", "return d=>{ const {layers,w,h,fmt,mips}=d, res=[];").replace("  postMessage({id,res},res.flat().map(a=>a.buffer)); };", "  return res; };");
       if (src.includes('return res; };')) {
-        Workers.define('texcomp', '(()=>{ ' + src + ' })()');
+        this.R.workers.define('texcomp', '(()=>{ ' + src + ' })()');
         T.pool = true;
       }
     }
@@ -157,10 +158,10 @@ class TexCompSystem extends PESystem {
     if (!T.fmt)
       return false;
     if (T.pool) {
-      const k = Math.max(1, Math.min(layers.length, Workers.size())), per = Math.ceil(layers.length / k), parts = [];
+      const k = Math.max(1, Math.min(layers.length, this.R.workers.size())), per = Math.ceil(layers.length / k), parts = [];
       for (let i = 0; i < layers.length; i += per)
         parts.push(layers.slice(i, i + per)); /* one job per thread, layers in order */
-      Promise.all(parts.map(L => Workers.run('texcomp', { layers: L, w, h, fmt: T.fmt, mips }))).then(rs => cb([].concat(...rs)), e => {
+      Promise.all(parts.map(L => this.R.workers.run('texcomp', { layers: L, w, h, fmt: T.fmt, mips }))).then(rs => cb([].concat(...rs)), e => {
         T.pool = false;
         T.test = (T.test || '') + 'pool failed: ' + e.message + '; ';
         T.w = new Worker(URL.createObjectURL(new Blob([GE_TC_WORKER], { type: 'text/javascript' })));

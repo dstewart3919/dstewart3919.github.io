@@ -26,7 +26,8 @@ fn n(p:${V2})->${T}{ let i=floor(p); var f=fract(p); f=f*f*(${L('3.')}-${L('2.')
 };
 class GpuSpeedTest extends PESystem {
   static key = 'gpuTest';
-  static needs = [];
+  static needs = ['camera'];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('renderer.gpuTest', { label: 'GPU speed test: WebGL2 against WebGPU on this device', file: 'renderer/pe_gpu_test.js', groups: ['Lens (engine)'] });
     this.last = null;
@@ -484,8 +485,8 @@ class GpuSpeedTest extends PESystem {
     if (typeof FXHost !== 'undefined' && !held)
       FXHost.hold(false);
     this.last = res;
-    if (GameEngine.say)
-      GameEngine.say('GPU speed test: ' + this.line() + ' | ' + this.line2() + ' | ' + this.line3());
+    if (this.R.camera.say)
+      this.R.camera.say('GPU speed test: ' + this.line() + ' | ' + this.line2() + ' | ' + this.line3());
     return res;
   }
   line2() {
@@ -510,7 +511,7 @@ class GpuSpeedTest extends PESystem {
     return `ms per heavy full-screen pass at ${L.size.join('x')}: WebGL2 ${f(g)}${L.webgl2err ? ' [' + L.webgl2err + ']' : ''} · WebGL2 mediump ${f(L.webglh)}${gain(L.webglh)}${L.webglhErr ? ' [' + L.webglhErr + ']' : ''} · WebGPU f32 ${L.webgpu || f(L.webgpu32) + gain(L.webgpu32)}${L.webgpuErr ? ' [' + L.webgpuErr + ']' : ''} · WebGPU f16 ${L.webgpu ? 'n/a' : f(L.webgpu16) + gain(L.webgpu16)}${L.webgpu16err ? ' [' + L.webgpu16err + ']' : ''}`;
   }
 }
-GameEngine.buttons.push([() => typeof GpuTest !== 'undefined' && GpuTest.running ? 'GPU speed test: measuring…' : 'GPU speed test: WebGL2 vs WebGPU', () => {
-    if (typeof GpuTest !== 'undefined')
-      GpuTest.run();
+Predator.button([() => Predator.R.gpuTest && Predator.R.gpuTest.running ? 'GPU speed test: measuring…' : 'GPU speed test: WebGL2 vs WebGPU', () => {
+    if (Predator.R.gpuTest)
+      Predator.R.gpuTest.run();
   }]);

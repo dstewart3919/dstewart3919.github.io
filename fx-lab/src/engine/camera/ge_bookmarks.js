@@ -73,8 +73,8 @@ Predator.part('camera', { fields: ["bmA", "bmAt", "bmL", "ot", "sayEl", "sayT"],
     },
     /* the view on screen, as a bookmark */
     bmTake(name) {
-      const P = state.game_engine.fx, Y = this.G.ply, F = this.G.fly, mi = GE_CAM.indexOf(P.camMode), r = v => +(+v).toFixed(3), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
-      const b = { name: name || 'View ' + (this.G.bmUser().length + 1), mode: P.camMode, view: { tx: r(P.tx), tz: r(P.tz), ty: r(P.ty || 0), camDist: r(P.camDist), pitch: r(P.pitch), orbit: r(wrap(P.orbit + (this.ot || 0))), fov: P.fov }, hour: r(P.hour), weather: P.weather, tier: this.G.tierNow || null, t: r((this.R.core.time || 0) % 3600) };
+      const P = state.game_engine.fx, Y = this.R.player.ply, F = this.G.fly, mi = GE_CAM.indexOf(P.camMode), r = v => +(+v).toFixed(3), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+      const b = { name: name || 'View ' + (this.G.bmUser().length + 1), mode: P.camMode, view: { tx: r(P.tx), tz: r(P.tz), ty: r(P.ty || 0), camDist: r(P.camDist), pitch: r(P.pitch), orbit: r(wrap(P.orbit + (this.ot || 0))), fov: P.fov }, hour: r(P.hour), weather: P.weather, tier: this.R.tiers.tierNow || null, t: r((this.R.core.time || 0) % 3600) };
       if ((mi === 1 || mi === 2) && Y)
         b.player = { pos: Y.pos.map(r), yaw: r(Y.yaw), pitch: r(Y.pitch), fpPitch: r(Y.fpPitch), camD: r(Y.camD) };
       if (mi === 3 && F)
@@ -86,12 +86,12 @@ Predator.part('camera', { fields: ["bmA", "bmAt", "bmL", "ot", "sayEl", "sayT"],
     /* A place named by what it is, found on the loaded world: {x,z,a}; a = the heading (as the orbit angle: sin a along x, cos a along z) that points out from the
        island's middle, or along the road. Found once per world. */
     bmAnchor(key) {
-      const C = this.bmA && this.bmA.gen === this.G.genN ? this.bmA : (this.bmA = { gen: this.G.genN });
+      const C = this.bmA && this.bmA.gen === this.R.terrain.genN ? this.bmA : (this.bmA = { gen: this.R.terrain.genN });
       if (C[key])
         return C[key];
       if (!this.R.terrain.heights)
         return { x: 0, z: 0, a: 0 };
-      const N = GE_N, S = this.R.terrain.size, HW = this.R.terrain.heights, PL = this.G.PL, PL2 = this.G.PL2, OC = this.G.OC, WD = this.G.WD, out = (x, z) => ({ x, z, a: Math.atan2(x, z) });
+      const N = GE_N, S = this.R.terrain.size, HW = this.R.terrain.heights, PL = this.R.terrain.PL, PL2 = this.R.terrain.PL2, OC = this.R.terrain.OC, WD = this.R.water.WD, out = (x, z) => ({ x, z, a: Math.atan2(x, z) });
       const best = score => {
         let b = -1e30, bi = N >> 1, bj = N >> 1;
         for (let j = 8; j < N - 8; j += 2)
@@ -108,7 +108,7 @@ Predator.part('camera', { fields: ["bmA", "bmAt", "bmL", "ot", "sayEl", "sayT"],
       const near = (A, o, c) => A[c * 4 + o] + .5 * (A[(c - 4) * 4 + o] + A[(c + 4) * 4 + o] + A[(c - 4 * N) * 4 + o] + A[(c + 4 * N) * 4 + o]), trees = c => near(PL, 0, c) + near(PL, 1, c), dry = c => HW[c] > 2 && !(OC && OC[c]) && !(WD && WD[c * 4] > .05);
       let A;
       if (key === 'spawn') {
-        const s = this.G.playSpawnAt();
+        const s = this.R.player.playSpawnAt();
         A = { x: s[0], z: s[2], a: s[3] };
       }
       else if (key === 'shore' || key === 'sea') {
@@ -129,24 +129,24 @@ Predator.part('camera', { fields: ["bmA", "bmAt", "bmL", "ot", "sayEl", "sayT"],
       else if (key === 'flowers')
         A = best(c => dry(c) ? near(PL2, 1, c) - trees(c) : -1e9);
       else if (key === 'falls') {
-        const F = (this.G.falls || []).slice().sort((a, b) => b.h * b.w - a.h * a.w)[0];
+        const F = (this.R.water.falls || []).slice().sort((a, b) => b.h * b.w - a.h * a.w)[0];
         A = F ? { x: F.base[0], z: F.base[2], a: Math.atan2(F.dir[0], F.dir[1]) } : best(c => WD && !(OC && OC[c]) && HW[c] > 1 ? WD[c * 4] : -1);
       } /* the biggest waterfall's foot, looking back up at it (no falls: the lake) */
       else if (key === 'lake')
         A = best(c => WD && !(OC && OC[c]) && HW[c] > 1 ? WD[c * 4] : -1);
       else if (key === 'road') {
-        const r = this.G.roads && this.G.roads[0];
+        const r = this.R.terrain.roads && this.R.terrain.roads[0];
         if (r && r.n > 4) {
           const k = Math.floor(r.n / 3), k2 = Math.min(r.n - 1, k + 2);
           A = { x: r.pts[k * 3], z: r.pts[k * 3 + 1], a: Math.atan2(r.pts[k2 * 3] - r.pts[k * 3], r.pts[k2 * 3 + 1] - r.pts[k * 3 + 1]) };
         }
         else {
-          const s = this.G.playSpawnAt();
+          const s = this.R.player.playSpawnAt();
           A = { x: s[0], z: s[2], a: s[3] };
         }
       }
       else if (key === 'effect') {
-        const o = this.G.orb;
+        const o = this.R.entities.orb;
         A = o ? { x: o.c[0], z: o.c[2], a: Math.atan2(o.c[0], o.c[2]), orb: o } : out(0, 0);
         return A;
       } /* the effect object can move: not kept */
@@ -180,7 +180,7 @@ Predator.part('camera', { fields: ["bmA", "bmAt", "bmL", "ot", "sayEl", "sayT"],
         set.hour = b.hour;
       if (b.weather)
         set.weather = b.weather;
-      if (b.tier && o.tier !== false && b.tier !== this.G.tierNow)
+      if (b.tier && o.tier !== false && b.tier !== this.R.tiers.tierNow)
         set.tier = b.tier; /* the tier is only touched when the bookmark's is not the one in use: choosing a tier puts its table back over any tweaks */
       Object.assign(set, b.set || {});
       const diff = {};
@@ -189,9 +189,9 @@ Predator.part('camera', { fields: ["bmA", "bmAt", "bmL", "ot", "sayEl", "sayT"],
           diff[k] = set[k];
       const res = Object.keys(diff).length ? GE.set(diff) : { set: [], unknown: [], fixed: {} };
       this.ot = 0;
-      this.G.tierCheck(P);
-      this.G.playSync(P);
-      const Y = this.G.playInit(), mi = GE_CAM.indexOf(P.camMode);
+      this.R.tiers.tierCheck(P);
+      this.R.player.sync(P);
+      const Y = this.R.player.playInit(), mi = GE_CAM.indexOf(P.camMode);
       if (mi === 1 || mi === 2) {
         const p = b.player || {};
         let pos = p.pos, yaw = p.yaw;
@@ -209,7 +209,7 @@ Predator.part('camera', { fields: ["bmA", "bmAt", "bmL", "ot", "sayEl", "sayT"],
         Y.vel = [0, 0, 0];
         Y.ms = RP.createMotorState();
         Y.spawned = true;
-        Y.genN = this.G.genN;
+        Y.genN = this.R.terrain.genN;
         Y.depth = 0;
       }
       if (mi === 3) {
@@ -246,7 +246,7 @@ Predator.part('camera', { fields: ["bmA", "bmAt", "bmL", "ot", "sayEl", "sayT"],
         else if (kind === 1)
           L.push({ name, mode: GE_CAM[0], view: { tx: x, tz: z, ty: 0, camDist: Math.round(110 + q * 260), pitch: Math.round(14 + u * 30), orbit: +((u * 2 - 1) * 3.1).toFixed(2) }, hour });
         else if (kind === 2)
-          L.push({ name, mode: GE_CAM[3], fly: { pos: [x, Math.max(this.G.hAt ? this.R.terrain.heightAt(x, z) : 0, 0) + 6 + Math.round(q * 40), z], yaw: +((u * 2 - 1) * 3.1).toFixed(2), pitch: +(-.05 - q * .2).toFixed(2), speed: 30 }, hour });
+          L.push({ name, mode: GE_CAM[3], fly: { pos: [x, Math.max(this.R.terrain.heightAt ? this.R.terrain.heightAt(x, z) : 0, 0) + 6 + Math.round(q * 40), z], yaw: +((u * 2 - 1) * 3.1).toFixed(2), pitch: +(-.05 - q * .2).toFixed(2), speed: 30 }, hour });
         else
           L.push({ name, mode: GE_CAM[0], view: { tx: x * .4, tz: z * .4, ty: 0, camDist: Math.round(420 + q * 500), pitch: Math.round(24 + u * 40), orbit: +((q * 2 - 1) * 3.1).toFixed(2) }, hour });
       }
@@ -313,11 +313,11 @@ Object.assign(GE, {
     return { bookmark: b.name, ...r };
   },
   ready(ms = 120000) {
-    const G = GameEngine, t0 = performance.now();
+    const t0 = performance.now();
     let ok = 0;
     return new Promise(res => {
       const t = setInterval(() => {
-        const w = G.busy();
+        const w = Predator.R.core.busyNow();
         ok = w.length ? 0 : ok + 1;
         if (ok >= 3 || performance.now() - t0 > ms) {
           clearInterval(t);
@@ -330,7 +330,7 @@ Object.assign(GE, {
     return GameEngine.bmSurvey(n, seed);
   },
   seed(n) {
-    return GameEngine.seed(n);
+    return Predator.R.core.seed(n);
   },
   /* Draw views repeatably. views: names or bookmark objects (default: your bookmarks, or the standard views when you have none). frames pictures per view, `every` frames
      apart, after `warm` frames; dt the fixed time step (s). type 'image/png' | 'image/jpeg' | 'none' (hashes only); thumb: longest side in px for a small JPEG instead.
@@ -355,8 +355,8 @@ Object.assign(GE, {
       scene0[k] = P[k];
     const before = G.bmTake('before the run');
     before.tier = null;
-    if (o.water != null && G.bakeAtStep !== (o.water | 0))
-      G.waterFixed(o.water); /* rivers and lakes from a fixed number of steps, so two runs match */
+    if (o.water != null && Predator.R.water.bakeAtStep !== (o.water | 0))
+      Predator.R.water.waterFixed(o.water); /* rivers and lakes from a fixed number of steps, so two runs match */
     try {
       for (const b of views) {
         G.bmApply(b, { base: { ...scene0, ...(o.base || {}) }, tier: o.tier });
@@ -364,22 +364,22 @@ Object.assign(GE, {
         G.bmA = null;
         G.bmApply(b, { base: { ...scene0, ...(o.base || {}) }, tier: o.tier }); /* again once the world is up: places named by what they are need the finished map */
         const row = { name: b.name, bookmark: b, ready: rd.ready, waiting: rd.waiting, frames: [] };
-        G.capBegin({ t: b.t ?? 60, seed: b.seed ?? 1, dt });
+        Predator.R.core.capBegin({ t: b.t ?? 60, seed: b.seed ?? 1, dt });
         try {
           for (let i = 0; i < warm; i++)
-            G.capFrame();
+            Predator.R.core.capFrame();
           for (let k = 0; k < frames; k++) {
             for (let i = 0; i < (k ? every - 1 : 0); i++)
-              G.capFrame();
-            G.statT = -9;
-            G.capFrame();
-            row.frames.push(this._grab(o, G.cap.n));
+              Predator.R.core.capFrame();
+            Predator.R.gui.statT = -9;
+            Predator.R.core.capFrame();
+            row.frames.push(this._grab(o, Predator.R.core.capture.n));
           }
           const pr = this.probe();
-          row.meta = { size: FXHost.size(), t0: b.t ?? 60, dt, warm, every, seed: b.seed ?? 1, tier: pr.tier, hour: +P.hour.toFixed(3), weather: P.weather, camera: pr.camera, calls: pr.calls, tris: pr.tris, texMB: pr.texMB, trees: pr.trees, bushes: pr.bushes, grass: pr.grass, readout: G.stat || '' };
+          row.meta = { size: FXHost.size(), t0: b.t ?? 60, dt, warm, every, seed: b.seed ?? 1, tier: pr.tier, hour: +P.hour.toFixed(3), weather: P.weather, camera: pr.camera, calls: pr.calls, tris: pr.tris, texMB: pr.texMB, trees: pr.trees, bushes: pr.bushes, grass: pr.grass, readout: Predator.R.gui.stat || '' };
         }
         finally {
-          G.capEnd();
+          Predator.R.core.capEnd();
         }
         out.push(row);
         if (o.each)
@@ -413,7 +413,7 @@ Object.assign(GE, {
     return f;
   },
 });
-GameEngine.buttons.push(['Save this view (bookmark)', () => {
+Predator.button(['Save this view (bookmark)', () => {
     const b = GE.bookmark();
     GameEngine.say(`saved: ${b.name}`);
   }], ['Next saved view', () => GameEngine.bmNext(1)]);

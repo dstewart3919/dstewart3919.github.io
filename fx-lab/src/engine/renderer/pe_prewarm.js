@@ -11,6 +11,7 @@ const GE_PREWARM_FLAGS = ['NOLAMP', 'NOSPOT', 'GBUF', 'PRINTS'];
 class ShaderPrewarm extends PESystem {
   static key = 'prewarm';
   static needs = [];
+  static uses = ['commands', 'deferred', 'tiers']; /* asked for when they are there */
   constructor() {
     super('renderer.prewarm', { label: 'Shader pre-warm: feature copies compiled ahead, in parallel', file: 'renderer/pe_prewarm.js', groups: ['Lens (engine)'] });
     this.progs = [];

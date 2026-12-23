@@ -11,18 +11,11 @@
    Setting bloomSource (group Lens (engine)): Bright pixels (the old way, the layer is not made), Emissive layer only, Both (default; with nothing glowing the
    picture is the same as before). emissiveK scales the layer. Command: emissive.
    ===================================================================== */
-const GE_EMIT_GLSL = `
-#ifdef GE_EMIT
-  layout(location=3) out vec4 oE;
-  void geEm(vec3 c,float a){ oE=vec4(max(c,vec3(0.)),a); }
-#else
-  void geEm(vec3 c,float a){}
-#endif
-`;
 const GE_BLOOM_SRC = ['Bright pixels (old)', 'Emissive layer only', 'Both (the brighter of the two)'];
 class EmissiveLayer extends PESystem {
   static key = 'emissive';
-  static needs = [];
+  static needs = ['renderer'];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('renderer.emissive', { label: 'Emissive layer: every glowing surface in one layer for the one bloom chain', file: 'renderer/pe_emissive.js', groups: ['Lens (engine)'] });
     this.active = false;
@@ -48,10 +41,10 @@ class EmissiveLayer extends PESystem {
       S.active = S.want(P);
       S.P = P;
     }, 9);
-    Object.assign(GameEngine, { passEmClear(X) {
+    Predator.define({ passEmClear(X) {
         S.clear(X);
       } });
-    Object.assign(GameEngine, { passEmOff() {
+    Predator.define({ passEmOff() {
         S.off();
       } });
     for (const at of [100.7, 101.1, 102.1, 103, 106.1, 107, 140, 198])
@@ -61,7 +54,7 @@ class EmissiveLayer extends PESystem {
         S.sync(P);
     };
     Predator.pass({ fn: 'passEmClear', sys: this.name, label: 'emissive layer: attach and clear', reads: 'g fin', makes: '', at: 84 });
-    GameEngine.emissive = this;
+    this.R.renderer.emissiveLayer = this;
     R.commands.on('emissive', () => this.report(), 'emissive layer: on, size, which draws wrote to it');
     GE.emissive = () => this.report();
   }

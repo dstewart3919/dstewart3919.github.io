@@ -6,6 +6,10 @@ Predator Engine system folder. Files in build order (engine/manifest.json). Gene
 the one shared spatial index (SpatialIndex): layers of boxes with a tree each; frustum, box, ray and masked queries
 
 
+## `physics_shared.js` (1 KB)
+collision: the part of  that belongs to this system
+
+
 ## `physics.js` (14 KB)
 collision: the part of new_effects67.js that belongs to this system
 

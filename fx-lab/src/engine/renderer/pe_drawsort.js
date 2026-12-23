@@ -25,7 +25,8 @@
 GameEngine.schema.Scene = Object.assign(GameEngine.schema.Scene || {}, { drawSort: { v: true, label: 'Draw order: by program, material and mesh, then near to far (off: the owner\u2019s order)' } });
 class DrawOrderSystem extends PESystem {
   static key = 'drawSort';
-  static needs = [];
+  static needs = ['frame'];
+  static uses = ['matMgr', 'glstate', 'commands']; /* asked for when they are there */
   constructor() {
     super('renderer.drawSort', { label: 'Draw order: fewest state changes, near to far; shared materials', file: 'renderer/pe_drawsort.js', groups: ['Scene'] });
     this.L = new Map();
@@ -46,9 +47,9 @@ class DrawOrderSystem extends PESystem {
   }
   /* identical materials share one number */
   mat(name) {
-    if (typeof MatMgr === 'undefined')
+    if (!this.R.matMgr)
       return 0;
-    const o = MatMgr.mats.get(name);
+    const o = this.R.matMgr.mats.get(name);
     if (!o)
       return 0;
     if (this.matVer.get(name) === o.ver && this.matIds.has(name))
@@ -64,14 +65,14 @@ class DrawOrderSystem extends PESystem {
     return n;
   }
   shared() {
-    if (typeof MatMgr === 'undefined')
+    if (!this.R.matMgr)
       return { materials: 0, distinct: 0, groups: [] };
     const by = new Map();
-    for (const name of MatMgr.mats.keys()) {
+    for (const name of this.R.matMgr.mats.keys()) {
       const n = this.mat(name);
       (by.get(n) || by.set(n, []).get(n)).push(name);
     }
-    return { materials: MatMgr.mats.size, distinct: by.size, groups: [...by.values()].filter(g => g.length > 1) };
+    return { materials: this.R.matMgr.mats.size, distinct: by.size, groups: [...by.values()].filter(g => g.length > 1) };
   }
   slot(name) {
     let s = this.L.get(name);
@@ -225,7 +226,7 @@ class DrawOrderSystem extends PESystem {
     for (const s of this.L.values())
       lists[s.name] = { items: s.n, switchesBefore: s.before, switchesAfter: s.after, sorted: s.sorts, asked: s.uses };
     const sh = this.shared();
-    return { on: this.on, lists, materials: sh.materials, distinctMaterials: sh.distinct, sharedGroups: sh.groups, gl: typeof GLS !== 'undefined' ? GLS.stats() : null };
+    return { on: this.on, lists, materials: sh.materials, distinctMaterials: sh.distinct, sharedGroups: sh.groups, gl: this.R.glstate ? this.R.glstate.stats() : null };
   }
   line() {
     const sh = this.shared(), parts = [...this.L.values()].filter(s => s.n).map(s => `${s.name} ${s.n}${s.before || s.after ? ' (mesh or material switches ' + s.before + ' \u2192 ' + s.after + ')' : ''}`);
@@ -233,21 +234,21 @@ class DrawOrderSystem extends PESystem {
   }
   init(R) {
     this.R = R;
-    const S = this, G = R.engine;
+    const S = this;
     Predator.step('renderer.drawSort', 'draw order: on or off', function (dt, t, P) {
       S.on = P.drawSort !== false;
       S.P = P;
     }, 8);
-    GameEngine.passDrawOrder = function (X) {
+    this.R.core.hook('passDrawOrder', function (X) {
       S.frame++;
-      const e = X.eye || G.eye;
+      const e = X.eye || R.frame.eye;
       if (e) {
         S.eye[0] = e[0];
         S.eye[1] = e[1];
         S.eye[2] = e[2];
       }
       S.entities(X);
-    };
+    });
     Predator.pass({ fn: 'passDrawOrder', sys: this.name, label: 'draw order: the frame\'s eye, entities in view by kind and distance', reads: 'eye ents', makes: '', at: 16 });
     R.commands.on('draworder', () => this.stats(), 'draworder: the lists drawn one by one, their order and how many mesh or material switches it saves; shared materials');
     if (typeof GE !== 'undefined')

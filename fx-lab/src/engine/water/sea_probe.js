@@ -3,7 +3,7 @@ Predator.part('water', { fields: ["wvG"], methods: {
     /* the sea's height at x,z for the physics (shots float, the player swims and bobs, cameras clear the waves): the analytic waves directly, or for the FFT ocean a 64 m
        patch round the player read back from the GPU a frame later; faded out in the shallows as the water shader fades the waves */
     seaWave(x, z) {
-      const P = this.G.curP;
+      const P = this.R.vegetation.curP;
       if (!P || P.waveFloat === false)
         return 0;
       const d = -this.R.terrain.heightAt(x, z);
@@ -21,12 +21,12 @@ Predator.part('water', { fields: ["wvG"], methods: {
         return (a + (b - a) * fu + (c - a) * fv + (a - b - c + e) * fu * fv) * k;
       }
       /* the analytic sea as the mesh draws it: the waves at its vertices (ocean cells, faded with depth as the vertex shader fades them), blended across the cell */
-      const N = GE_N, cs = this.R.terrain.size / N, st = this.G.wStride || 1, u = (x + this.R.terrain.size * .5) / cs - .5, v = (z + this.R.terrain.size * .5) / cs - .5, i0 = Math.floor(u / st) * st, j0 = Math.floor(v / st) * st, fu = clamp((u - i0) / st, 0, 1), fv = clamp((v - j0) / st, 0, 1), WD = this.WD, t = this.R.core.time || 0;
+      const N = GE_N, cs = this.R.terrain.size / N, st = this.R.vegetation.wStride || 1, u = (x + this.R.terrain.size * .5) / cs - .5, v = (z + this.R.terrain.size * .5) / cs - .5, i0 = Math.floor(u / st) * st, j0 = Math.floor(v / st) * st, fu = clamp((u - i0) / st, 0, 1), fv = clamp((v - j0) / st, 0, 1), WD = this.WD, t = this.R.core.time || 0;
       const vert = (i, j) => {
         i = clamp(i, 0, N - 1);
         j = clamp(j, 0, N - 1);
         const c = j * N + i;
-        if (!this.G.OC[c])
+        if (!this.R.terrain.OC[c])
           return 0;
         const dd = WD ? WD[c * 4] : 4, kk = dd <= .3 ? 0 : dd >= 4 ? 1 : (q => q * q * (3 - 2 * q))((dd - .3) / 3.7);
         return kk ? this.G.waveJS((i + .5) * cs - this.R.terrain.size * .5, (j + .5) * cs - this.R.terrain.size * .5, P, t) * kk : 0;
@@ -36,7 +36,7 @@ Predator.part('water', { fields: ["wvG"], methods: {
     }, /* v147: the same two triangles per cell as the water mesh (diagonal from the cell's corner to the opposite one), not a bilinear patch: the probe, the lens and the drawn surface now agree exactly */
     /* the FFT patch: 32 x 32 sea heights (2 m apart) round the player or the camera, computed on the GPU and read back without stalling */
     seaProbe(P, cx, cz) {
-      const O = this.G.oc;
+      const O = this.R.sea.oc;
       if (!O || P.seaModel !== GE_SEAS[1] || !EXT_CBF)
         return;
       const n = 32, cs = 2;
@@ -45,7 +45,7 @@ Predator.part('water', { fields: ["wvG"], methods: {
         precision highp float; precision highp int; precision highp sampler2DArray;
 #define GE_FFTSEA
         ${GE_WAVES} in vec2 vUv; out vec4 o; uniform vec2 uO; uniform float uCs; void main(){ vec2 x=uO+(floor(gl_FragCoord.xy))*uCs; o=vec4(geFH(x),0.,0.,1.); }`) });
-      const held = !!this.G.cap || (typeof FXHost !== 'undefined' && FXHost.held && FXHost.held()); /* a repeatable shot (capture mode) or a held clock */
+      const held = !!this.R.core.capture || (typeof FXHost !== 'undefined' && FXHost.held && FXHost.held()); /* a repeatable shot (capture mode) or a held clock */
       if (held && W.sync) {
         gl.deleteSync(W.sync);
         W.sync = null;

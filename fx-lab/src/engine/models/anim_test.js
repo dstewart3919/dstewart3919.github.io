@@ -108,7 +108,8 @@ function geAnimTestGLB() {
 }
 class AnimTestSystem extends PESystem {
   static key = 'animTest';
-  static needs = ['anim', 'models', 'terrain'];
+  static needs = ['anim', 'models', 'terrain', 'frame'];
+  static uses = ['commands', 'assets']; /* asked for when they are there */
   constructor() {
     super('models.animtest', { label: 'Animation test: the built-in glTF, the car and the boat playing their clips', file: 'models/anim_test.js', groups: ['Resources'] });
     this.on = false;
@@ -138,12 +139,12 @@ class AnimTestSystem extends PESystem {
         }
       }
     }, 116);
-    const prev = this.G.propsDraw;
-    this.G.propsDraw = function (P, U, depth) {
+    const prev = this.R.core.hook('propsDraw');
+    this.R.core.hook('propsDraw', function (P, U, depth) {
       if (prev)
         prev.call(this, P, U, depth);
       S.draw(P, U, depth);
-    };
+    });
   }
   cmd(a) {
     const w = String(a || 'on').trim().split(/\s+/);
@@ -179,10 +180,10 @@ class AnimTestSystem extends PESystem {
   /* where to stand: on the ground in front of the camera, side by side */
   spot(k) {
     if (this.anchor) {
-      const A = this.anchor, off = { test: -2.5, car: 2.5, boat: 9 }[k] ?? 0, x = A.x + off, z = A.z, G = this.G;
-      return { x, z, y: Math.max(G.hAt ? this.R.terrain.heightAt(x, z) : 0, 0), yaw: 0, dist: 0 };
+      const A = this.anchor, off = { test: -2.5, car: 2.5, boat: 9 }[k] ?? 0, x = A.x + off, z = A.z;
+      return { x, z, y: Math.max(this.R.terrain.heightAt ? this.R.terrain.heightAt(x, z) : 0, 0), yaw: 0, dist: 0 };
     }
-    const G = this.G, e = G.eye || [0, 20, 0], f = G.cam && G.cam.f || [0, 0, 1], L = Math.hypot(f[0], f[2]) || 1, fx = f[0] / L, fz = f[2] / L, off = { test: -3, car: 3, boat: 9 }[k] ?? 0, h = (x, z) => G.hAt ? this.R.terrain.heightAt(x, z) : 0;
+    const e = this.R.frame.eye || [0, 20, 0], f = this.R.frame.cam && this.R.frame.cam.f || [0, 0, 1], L = Math.hypot(f[0], f[2]) || 1, fx = f[0] / L, fz = f[2] / L, off = { test: -3, car: 3, boat: 9 }[k] ?? 0, h = (x, z) => this.R.terrain.heightAt ? this.R.terrain.heightAt(x, z) : 0;
     let dist = k === 'boat' ? 22 : 13;
     if (k !== 'boat')
       for (let d = dist; d < 90; d += 4) {
@@ -202,7 +203,7 @@ class AnimTestSystem extends PESystem {
       return;
     const A = this.R.assets;
     const go = M => {
-      const rig = Anims.rig(M), D = Anims.drawable(M), mixer = Anims.add(k, Anims.mixer(rig)), c0 = k === 'car' ? Math.max(0, rig.clips.findIndex(c => c.name === 'Systems Check')) : 0, s = this.spot(k);
+      const rig = this.R.anim.rig(M), D = this.R.anim.drawable(M), mixer = this.R.anim.add(k, this.R.anim.mixer(rig)), c0 = k === 'car' ? Math.max(0, rig.clips.findIndex(c => c.name === 'Systems Check')) : 0, s = this.spot(k);
       if (rig.clips.length)
         mixer.play(c0, 0);
       this.models.push({ k, M, rig, D, mixer, ...s, scale: k === 'test' ? 1 : 1, t: 0, ci: c0, every: k === 'test' ? 3 : 4.5 });
@@ -210,7 +211,7 @@ class AnimTestSystem extends PESystem {
       this.msg = '';
     };
     if (k === 'test') {
-      go(Models.glb(geAnimTestGLB()));
+      go(this.R.models.glb(geAnimTestGLB()));
       return;
     }
     const src = k === 'car' ? (typeof GC_CARS !== 'undefined' ? GC_CARS[0].src : null) : k === 'boat' ? (typeof SEAB_SRC !== 'undefined' ? SEAB_SRC : null) : null;
@@ -231,7 +232,7 @@ class AnimTestSystem extends PESystem {
     const c = Math.cos, s = Math.sin;
     for (const M of this.models) {
       const a = M.yaw, sc = M.scale, Mp = new Float32Array([c(a) * sc, 0, -s(a) * sc, 0, 0, sc, 0, 0, s(a) * sc, 0, c(a) * sc, 0, M.x, M.y, M.z, 1]);
-      calls += Anims.draw(M.D, M.mixer, Mp, U, depth, M.k === 'test' ? 'anim.test' : 'anim.model');
+      calls += this.R.anim.draw(M.D, M.mixer, Mp, U, depth, M.k === 'test' ? 'anim.test' : 'anim.model');
     }
     if (!depth)
       this.calls = calls;

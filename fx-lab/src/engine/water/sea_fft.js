@@ -13,9 +13,6 @@
    Phone GPUs that render in tiles get a clear before each pass that redraws its whole target (the old pixels are then never read back from memory).
    Budget at N = 128: 1 + 8 + 3 + 1 small passes a frame (N x 3N and N x N), two mipmap builds, one 1 x 1 readback every other frame.
    ===================================================================== */
-const GO_HEAD=`#version 300 es
-  precision highp float; precision highp int; precision highp sampler2D; precision highp sampler2DArray; const float PI=3.14159265359;
-  vec2 cm(vec2 a,vec2 b){ return vec2(a.x*b.x-a.y*b.y,a.x*b.y+a.y*b.x); }`;
 const GO_FS={
   /* initial spectrum h0(k): dual JONSWAP (wind sea + swell); the cascades are stacked vertically */
   spec:`uniform sampler2D uNoise; uniform int uN; uniform vec4 uL,uKmin,uKmax,uWind,uSwell,uAmp; uniform float uSwellNorm; out vec4 o;
@@ -61,13 +58,14 @@ const GO_FS={
         for(int c=0;c<3;c++){ float h=texelFetch(uFD,ivec3(q,c),0).y; m[c]+=h*h; } } o=vec4(sqrt(m/36.),1.); }`
 };
 
-class SeaSim extends PESystem { static key='sea'; static needs=['tiers'];
+class SeaSim extends PESystem { static key='sea'; static needs = ['tiers'];
+  static uses = ['log', 'commands']; /* asked for when they are there */
   constructor(){ super('water.sea',{label:'Water: sea state and wave simulation',file:'sea_state.js, sea_fft.js',groups:['Ocean'],isOn:P=>P.seaModel===GE_SEAS[1]});
     this.sim=null; this.safe={level:0,half:!EXT_CBF,radix2:!EXT_CBF,dead:false}; this.health={bad:0,ratio:1,n:0}; this.rb=null; this.frame=0; this.testFail=0; }
   /* a GPU that renders in tiles (phones, Apple silicon) */
-  get tiled(){ if(this._tiled==null){ const g=String((typeof Tiers!=='undefined'&&Tiers.device&&Tiers.device.gpu)||''); this._tiled=/Apple|Mali|Adreno|PowerVR/i.test(g)||(typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches); } return this._tiled; }
+  get tiled(){ if(this._tiled==null){ const g=String((this.R.tiers&&this.R.tiers.device&&this.R.tiers.device.gpu)||''); this._tiled=/Apple|Mali|Adreno|PowerVR/i.test(g)||(typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches); } return this._tiled; }
   /* texture filtering across the waves follows the tier: 2x on the low tiers, 4x Medium, 8x High, 16x above */
-  aniso(){ const t=String((typeof Tiers!=='undefined'&&Tiers.now)||'Medium'); return /Low/i.test(t)?2:/Medium/i.test(t)?4:/High/i.test(t)?8:16; }
+  aniso(){ const t=String((this.R.tiers&&this.R.tiers.now)||'Medium'); return /Low/i.test(t)?2:/Medium/i.test(t)?4:/High/i.test(t)?8:16; }
   setAniso(){ const O=this.sim, an=gl.getExtension('EXT_texture_filter_anisotropic'); if(!O||!an) return; const a=Math.min(this.aniso(),gl.getParameter(an.MAX_TEXTURE_MAX_ANISOTROPY_EXT)); if(O.an===a) return; O.an=a;
     for(const t of [...O.disp,O.deriv]){ gl.bindTexture(gl.TEXTURE_2D_ARRAY,t); gl.texParameterf(gl.TEXTURE_2D_ARRAY,an.TEXTURE_MAX_ANISOTROPY_EXT,a); } gl.bindTexture(gl.TEXTURE_2D_ARRAY,null); }
   alloc(N){ const O=this.sim; if(O&&O.N===N) return O; if(O) this.free();
@@ -122,7 +120,7 @@ class SeaSim extends PESystem { static key='sea'; static needs=['tiers'];
     if(++H.bad<30) return; H.bad=0;
     if(S.level===0){ S.level=1; S.radix2=true; } else if(S.level===1&&EXT_CBF){ S.level=2; S.half=!S.half; } else { S.dead=true; }
     const msg=S.dead?'the wave simulation does not work on this GPU (flat sea)':'the wave simulation came out flat; rebuilt on safe path '+S.level+(S.level===1?' (plain FFT, no tile clears)':' ('+(S.half?'half':'full')+' floats)');
-    if(typeof PELog!=='undefined') PELog.add('sea',msg); if(!S.dead) this.free(); }
+    if(this.R.log) this.R.log.add('sea',msg); if(!S.dead) this.free(); }
   /* what the sea's shaders read, and for the glitter's roughness the slope variance per layer */
   uniforms(P){ const O=this.sim; if(!O||P.seaModel!==GE_SEAS[1]) return {};
     const SP=O.SP; return {uFD:{tex:O.disp[O.cur],arr:1},uFG:{tex:O.deriv,arr:1},uFC:{tex:O.caus},uFL:[...GO_LC,O.N],uFSV:[SP.sv[0]*SP.amp[0]**2,SP.sv[1]*SP.amp[1]**2,SP.sv[2],SP.Hs],uFCP:SP.causP}; }
@@ -131,12 +129,12 @@ class SeaSim extends PESystem { static key='sea'; static needs=['tiers'];
   /* wired by engine/main.js once every system has been made (R: the systems by key, R.core the scheduler, R.engine the old engine object): old names, steps, passes, script calls */
   init(R){ Predator.uniforms(this.name,1,X=>this.uniforms(X.P)); Predator.flag(this.name,U=>U.uFD?'FFTSEA':''); R.commands.on('sea.force',f=>GE.set({seaModel:GE_SEAS[1],seaForce:+f}),'sea.force 0..12: the FFT ocean at that Beaufort force'); R.commands.on('sea',()=>this.hud?GE.sea():null,'the wave simulation\'s state'); this.R=R;
 /* the engine's old names (oc, oceanStep, oceanU, oceanFree, oceanB) go on working, read and written through to the system */
-Predator.expose(GameEngine,Sea,{oc:'sim'},{oceanStep:'step',oceanU:'uniforms',oceanFree:'free',seaHud:'hud'});
-GameEngine.oceanB=P=>SeaState.force(P);
+Predator.expose(GameEngine,this.R.sea,{oc:'sim'},{oceanStep:'step',oceanU:'uniforms',oceanFree:'free',seaHud:'hud'});
+this.R.core.hook('oceanB', P=>SeaState.force(P));
 /* a repeatable shot starts the sea from the same moment: its clock at zero and no foam left from before */
-Predator.freshIf('water.sea',function(){ const O=Sea.sim; if(!O) return; O.t=0; for(const p of [0,1]) for(const f of O.asmF[p]){ gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.viewport(0,0,O.N,O.N); gl.clearBufferfv(gl.COLOR,0,SeaSim.ZERO); gl.clearBufferfv(gl.COLOR,1,SeaSim.ZERO); } gl.bindFramebuffer(gl.FRAMEBUFFER,null); });
+Predator.freshIf('water.sea',function(){ const O=R.sea.sim; if(!O) return; O.t=0; for(const p of [0,1]) for(const f of O.asmF[p]){ gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.viewport(0,0,O.N,O.N); gl.clearBufferfv(gl.COLOR,0,SeaSim.ZERO); gl.clearBufferfv(gl.COLOR,1,SeaSim.ZERO); } gl.bindFramebuffer(gl.FRAMEBUFFER,null); });
 Object.assign(GE,{ /* GE.sea(): the sea state in use and the wave simulation's self-check */
-  sea(){ const O=Sea.sim; return {on:!!O,force:O&&O.SP?+O.SP.B.toFixed(2):null,name:O&&O.SP?SeaState.name(O.SP.B):null,waveHeight:O&&O.SP?+O.SP.Hs.toFixed(2):null,n:O?O.N:null,safe:{...Sea.safe},measured:+Sea.health.ratio.toFixed(2),checks:Sea.health.n,fftPasses:O?2*(Sea.safe.radix2?Math.log2(O.N):Math.ceil(Math.log2(O.N)/2)):0}; } });
+  sea(){ const O=R.sea.sim; return {on:!!O,force:O&&O.SP?+O.SP.B.toFixed(2):null,name:O&&O.SP?SeaState.name(O.SP.B):null,waveHeight:O&&O.SP?+O.SP.Hs.toFixed(2):null,n:O?O.N:null,safe:{...R.sea.safe},measured:+R.sea.health.ratio.toFixed(2),checks:R.sea.health.n,fftPasses:O?2*(R.sea.safe.radix2?Math.log2(O.N):Math.ceil(Math.log2(O.N)/2)):0}; } });
   }
 }
 SeaSim.ZERO=new Float32Array(4);

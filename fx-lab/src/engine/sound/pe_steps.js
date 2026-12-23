@@ -110,7 +110,8 @@ const GE_STEP_SND = { rock: 'step_hard' }; /* kinds that play a sound under anot
 })();
 class StepSoundSystem extends PESystem {
   static key = 'steps';
-  static needs = ['sound', 'events', 'terrain', 'water'];
+  static needs = ['sound', 'events', 'terrain', 'water', 'prints', 'roads', 'player'];
+  static uses = ['commands', 'spatial', 'rocks']; /* asked for when they are there */
   constructor() {
     super('sound.steps', { label: 'Footsteps and impacts by material', file: 'sound/pe_steps.js', groups: ['Footsteps'], isOn: P => P.sound !== false && P.stepSound !== 'Off' });
     this.n = {};
@@ -141,20 +142,19 @@ class StepSoundSystem extends PESystem {
   }
   /* the kind for a spot: the object under the foot first, then water over the ground, then the ground's material id, then its print ground */
   kindAt(x, y, z, code, ground, obj) {
-    const G = this.G;
     if (obj)
       return { kind: obj.kind, by: obj.by };
-    const ws = G.stillWaterAt ? G.stillWaterAt(x, z) : -1e9, h = this.R.terrain.heightAt(x, z);
+    const ws = this.R.water.stillWaterAt ? this.R.water.stillWaterAt(x, z) : -1e9, h = this.R.terrain.heightAt(x, z);
     if (ws - h > .05 || (this.R.water.seaBase && h < -.05))
       return { kind: 'water', by: 'water over the ground' };
     const rd = this.roadAt(x, z);
     if (rd)
       return rd;
-    if (code == null && G.ID && G.cellAt)
-      code = G.ID[G.cellAt(x, z)];
-    if (ground === undefined && G.prGround)
+    if (code == null && this.R.terrain.ID && this.R.terrain.cellAt)
+      code = this.R.terrain.ID[this.R.terrain.cellAt(x, z)];
+    if (ground === undefined && this.R.prints.prGround)
       try {
-        const m = G.prGround(this.P(), x, z);
+        const m = this.R.prints.prGround(this.P(), x, z);
         ground = m ? m.name : null;
       }
       catch (e) {
@@ -170,11 +170,11 @@ class StepSoundSystem extends PESystem {
   }
   /* a road under the foot: the road mask (the ground under a road mesh is painted dirt or scree), then the nearest road's surface: asphalt, dirt track, boardwalk, gravel */
   roadAt(x, z) {
-    const G = this.G, RM = G.RM;
-    if (!RM || !G.cellAt || !RM[G.cellAt(x, z)] || !G.roads)
+    const RM = this.R.roads.RM;
+    if (!RM || !this.R.terrain.cellAt || !RM[this.R.terrain.cellAt(x, z)] || !this.R.terrain.roads)
       return null;
     let best = null, bd = 1e9;
-    for (const r of G.roads) {
+    for (const r of this.R.terrain.roads) {
       const p = r.pts;
       if (!p)
         continue;
@@ -241,7 +241,7 @@ class StepSoundSystem extends PESystem {
     const P = this.P();
     if (P.sound === false || !this.owns('impact'))
       return;
-    const G = this.G, [x, y, z] = e.at, nearG = G.hAt && y - this.R.terrain.heightAt(x, z) < .8;
+    const [x, y, z] = e.at, nearG = this.R.terrain.heightAt && y - this.R.terrain.heightAt(x, z) < .8;
     const o = nearG ? null : this.objUnder(x, y + .6, z), r = o ? { kind: o.kind, by: o.by } : nearG ? this.kindAt(x, y, z) : { kind: 'rock', by: 'in the air' };
     this.impacts++;
     this.n['impact:' + r.kind] = (this.n['impact:' + r.kind] || 0) + 1;
@@ -251,7 +251,7 @@ class StepSoundSystem extends PESystem {
   }
   /* strides where the footprint system makes none: footprints off, or the player stands on something that is not the ground */
   stride(dt, P) {
-    const G = this.G, Y = G.ply, O = this.own;
+    const Y = this.R.player.ply, O = this.own;
     if (!Y || !Y.on || P.stepSound === 'Off' || typeof GP_HALF === 'undefined') {
       O.lx = null;
       return;
@@ -267,8 +267,8 @@ class StepSoundSystem extends PESystem {
     }
     const obj = onTop ? this.objUnder(p[0], foot, p[2]) || { kind: 'rock', by: 'on something solid' } : null, fx = -Math.sin(Y.yaw), fz = -Math.cos(Y.yaw);
     const say = (x, z, side) => {
-      const g = .06 * side, px = x + fz * g, pz = z - fx * g, id = G.ID && G.cellAt ? G.ID[G.cellAt(px, pz)] : 0;
-      this.G.events.emit('footstep', { at: [+px.toFixed(2), +(onTop ? foot : this.R.terrain.heightAt(px, pz)).toFixed(2), +pz.toFixed(2)], code: onTop ? (obj.mat ?? id) : id, layer: GE_MATS[id] || 'Auto', ground: onTop ? null : undefined, obj, own: true, speed: +Math.hypot(Y.vel[0], Y.vel[2]).toFixed(2) });
+      const g = .06 * side, px = x + fz * g, pz = z - fx * g, id = this.R.terrain.ID && this.R.terrain.cellAt ? this.R.terrain.ID[this.R.terrain.cellAt(px, pz)] : 0;
+      this.R.events.emit('footstep', { at: [+px.toFixed(2), +(onTop ? foot : this.R.terrain.heightAt(px, pz)).toFixed(2), +pz.toFixed(2)], code: onTop ? (obj.mat ?? id) : id, layer: GE_MATS[id] || 'Auto', ground: onTop ? null : undefined, obj, own: true, speed: +Math.hypot(Y.vel[0], Y.vel[2]).toFixed(2) });
     };
     if (O.lx == null) {
       O.lx = p[0];

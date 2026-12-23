@@ -2,7 +2,7 @@
 Predator.part('water', { fields: ["WD", "bakeAtStep", "bakedWhy", "baseWater", "calm", "dShore", "live", "liveN", "liveT", "peakY", "sea", "shDirty", "tSig"], methods: {
     /* world heights = base + height map; sea = cells below sea level connected to the map edge */
     composeT(P) {
-      const N = GE_N, bw = !!P.baseWater, base = bw ? -P.oceanDepth : 0, HW = this.R.terrain.heights, H = this.G.H, T = this.G.Tbuf, OC = this.G.OC;
+      const N = GE_N, bw = !!P.baseWater, base = bw ? -P.oceanDepth : 0, HW = this.R.terrain.heights, H = this.R.terrain.H, T = this.R.core.Tbuf, OC = this.R.terrain.OC;
       this.baseWater = bw;
       this.sea = bw ? 0 : -1e4;
       this.tSig = bw + '|' + P.oceanDepth;
@@ -40,12 +40,12 @@ Predator.part('water', { fields: ["WD", "bakeAtStep", "bakedWhy", "baseWater", "
       }
       for (let c = 0; c < N * N; c++) {
         T[c * 4] = HW[c];
-        T[c * 4 + 1] = this.G.ID[c];
-        T[c * 4 + 2] = this.G.SRC[c];
+        T[c * 4 + 1] = this.R.terrain.ID[c];
+        T[c * 4 + 2] = this.R.terrain.SRC[c];
         T[c * 4 + 3] = OC[c];
       }
-      GPX.upload(this.G.T.tex, N, N, T);
-      this.G.dT = false;
+      GPX.upload(this.R.vegetation.T.tex, N, N, T);
+      this.R.terrain.dT = false;
       this.dShore = true;
       this.shDirty = true;
       let pk = -1e9;
@@ -63,19 +63,19 @@ Predator.part('water', { fields: ["WD", "bakeAtStep", "bakedWhy", "baseWater", "
     /* the water as the world was generated: the starting pools, nothing flowing */
     waterStart() {
       const N = GE_N;
-      GPX.upload(this.G.W.read.tex, N, N, this.G.W0);
-      GPX.upload(this.G.W.write.tex, N, N, this.G.W0);
-      target(this.G.Fl.read);
+      GPX.upload(this.R.vegetation.W.read.tex, N, N, this.R.terrain.W0);
+      GPX.upload(this.R.vegetation.W.write.tex, N, N, this.R.terrain.W0);
+      target(this.R.core.Fl.read);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
-      target(this.G.Fl.write);
+      target(this.R.core.Fl.write);
       gl.clear(gl.COLOR_BUFFER_BIT);
     },
     /* A repeatable water state: start again from the generated pools and bake after exactly n simulation steps (the usual rule, 'calm, or after so many seconds',
        ends on a different step on every device). Used by the render farm so two runs draw the same rivers. n = 0 goes back to the usual rule. */
     waterFixed(n) {
       this.bakeAtStep = n | 0;
-      if (!this.G.H || !this.G.W0)
+      if (!this.R.terrain.H || !this.R.terrain.W0)
         return;
       if (n) {
         this.G.waterStart();
@@ -85,16 +85,16 @@ Predator.part('water', { fields: ["WD", "bakeAtStep", "bakedWhy", "baseWater", "
     },
     /* ---------- water ---------- */
     step(P, dt) {
-      const N = GE_N, U = { uT: this.G.T, uN: { i: N }, uL: this.R.terrain.size / N, uDt: dt, uSea: this.sea, uOpen: { i: this.baseWater ? 0 : 1 } }, pr = this.G.pour && this.G.pour.n > 0 ? this.G.pour : null;
+      const N = GE_N, U = { uT: this.R.vegetation.T, uN: { i: N }, uL: this.R.terrain.size / N, uDt: dt, uSea: this.sea, uOpen: { i: this.baseWater ? 0 : 1 } }, pr = this.R.terrain.pour && this.R.terrain.pour.n > 0 ? this.R.terrain.pour : null;
       gl.disable(gl.DEPTH_TEST);
       gl.disable(gl.BLEND);
-      pass(this.G.p.flux, { ...U, uW: this.G.W.read, uFl: this.G.Fl.read, uDamp: Math.max(0, 1 - dt * P.friction) }, this.G.Fl.write);
-      this.G.Fl.swap();
-      pass(this.G.p.depth, { ...U, uW: this.G.W.read, uFl: this.G.Fl.read, uSrc: P.springRate, uEvap: P.evap * .01, uFoamV: P.foamSpeed, uS: this.R.terrain.size, uPour: pr ? [pr.x, pr.z, pr.r, pr.a] : [0, 0, 1, 0] }, this.G.W.write);
-      this.G.W.swap();
+      pass(this.R.core.programs.flux, { ...U, uW: this.R.vegetation.W.read, uFl: this.R.core.Fl.read, uDamp: Math.max(0, 1 - dt * P.friction) }, this.R.core.Fl.write);
+      this.R.core.Fl.swap();
+      pass(this.R.core.programs.depth, { ...U, uW: this.R.vegetation.W.read, uFl: this.R.core.Fl.read, uSrc: P.springRate, uEvap: P.evap * .01, uFoamV: P.foamSpeed, uS: this.R.terrain.size, uPour: pr ? [pr.x, pr.z, pr.r, pr.a] : [0, 0, 1, 0] }, this.R.vegetation.W.write);
+      this.R.vegetation.W.swap();
     },
     settle(P, n) {
-      if (!this.G.H)
+      if (!this.R.terrain.H)
         return;
       for (let i = 0; i < n; i++)
         this.G.step(P, .08);
@@ -102,7 +102,7 @@ Predator.part('water', { fields: ["WD", "bakeAtStep", "bakedWhy", "baseWater", "
       this.G.wake();
     },
     drain() {
-      for (const f of [this.G.W.read, this.G.W.write, this.G.Fl.read, this.G.Fl.write]) {
+      for (const f of [this.R.vegetation.W.read, this.R.vegetation.W.write, this.R.core.Fl.read, this.R.core.Fl.write]) {
         target(f);
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT);
@@ -111,10 +111,10 @@ Predator.part('water', { fields: ["WD", "bakeAtStep", "bakedWhy", "baseWater", "
       this.dShore = true;
     },
     activity() {
-      pass(this.G.p.act, { uA: this.G.W.read, uB: this.G.W.write, uT: this.G.T, uMode: { i: 0 } }, this.G.A1);
-      pass(this.G.p.act, { uA: this.G.A1, uB: this.G.A1, uT: this.G.T, uMode: { i: 1 } }, this.G.A2);
+      pass(this.R.core.programs.act, { uA: this.R.vegetation.W.read, uB: this.R.vegetation.W.write, uT: this.R.vegetation.T, uMode: { i: 0 } }, this.R.core.A1);
+      pass(this.R.core.programs.act, { uA: this.R.core.A1, uB: this.R.core.A1, uT: this.R.vegetation.T, uMode: { i: 1 } }, this.R.core.A2);
       const a = new Float32Array(4);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.G.A2.fb);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.R.core.A2.fb);
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, a);
       return a[0];
     },
@@ -122,16 +122,16 @@ Predator.part('water', { fields: ["WD", "bakeAtStep", "bakedWhy", "baseWater", "
       const N = GE_N;
       if (!this.WD)
         this.WD = new Float32Array(N * N * 4);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.G.W.read.fb);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.R.vegetation.W.read.fb);
       gl.readPixels(0, 0, N, N, gl.RGBA, gl.FLOAT, this.WD);
-      this.G.dScatter = 0;
+      this.R.vegetation.dScatter = 0;
       this.bakedWhy = why;
     },
     shoreMap(P) {
-      pass(this.G.p.shore, { uT: this.G.T, uW: this.G.W.read, uSrcT: this.G.T, uDir: [1, 0], uFirst: { i: 1 }, uRad: P.shoreW }, this.G.Sh.write);
-      this.G.Sh.swap();
-      pass(this.G.p.shore, { uT: this.G.T, uW: this.G.W.read, uSrcT: this.G.Sh.read, uDir: [0, 1], uFirst: { i: 0 }, uRad: P.shoreW }, this.G.Sh.write);
-      this.G.Sh.swap();
+      pass(this.R.core.programs.shore, { uT: this.R.vegetation.T, uW: this.R.vegetation.W.read, uSrcT: this.R.vegetation.T, uDir: [1, 0], uFirst: { i: 1 }, uRad: P.shoreW }, this.R.core.Sh.write);
+      this.R.core.Sh.swap();
+      pass(this.R.core.programs.shore, { uT: this.R.vegetation.T, uW: this.R.vegetation.W.read, uSrcT: this.R.core.Sh.read, uDir: [0, 1], uFirst: { i: 0 }, uRad: P.shoreW }, this.R.core.Sh.write);
+      this.R.core.Sh.swap();
       this.dShore = false;
     },
   } });

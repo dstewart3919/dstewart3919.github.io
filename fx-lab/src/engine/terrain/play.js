@@ -2,7 +2,7 @@
 Predator.part('terrain', { fields: ["bk", "bkDirty"], methods: {
     /* ---------- buckets ---------- */
     bucketsBuild() {
-      const N = GE_N, S = this.G.S, HW = this.G.HW, OC = this.G.OC, WD = this.G.WD, V = this.G.veg, sea = this.R.water.seaBase, B = new Float32Array(256 * 6), wet = new Uint8Array(256);
+      const N = GE_N, S = this.G.S, HW = this.G.HW, OC = this.G.OC, WD = this.R.water.WD, V = this.R.vegetation.veg, sea = this.R.water.seaBase, B = new Float32Array(256 * 6), wet = new Uint8Array(256);
       for (let cz = 0; cz < 16; cz++)
         for (let cx = 0; cx < 16; cx++) {
           const c = cz * 16 + cx, i1 = Math.min(N - 1, cx * 16 + 16), j1 = Math.min(N - 1, cz * 16 + 16);
@@ -20,7 +20,7 @@ Predator.part('terrain', { fields: ["bk", "bkDirty"], methods: {
           let x0 = ((cx * 16 + .5) / N - .5) * S, x1 = ((i1 + .5) / N - .5) * S, z0 = ((cz * 16 + .5) / N - .5) * S, z1 = ((j1 + .5) / N - .5) * S, y0 = lo - 1, y1 = hi + 3;
           if (sea)
             y1 = Math.max(y1, 3);
-          const BR = this.G.bendR || 0;
+          const BR = this.R.planet.bendR || 0;
           if (cx === 0 || cx === 15 || cz === 0 || cz === 15) {
             w = 1;
             y0 = Math.min(y0, -2);
@@ -53,7 +53,7 @@ Predator.part('terrain', { fields: ["bk", "bkDirty"], methods: {
         }
       /* detail levels: for each bucket and each coarser spacing (2, 4, 8, 16 cells), the largest gap between the full grid's points and that coarser mesh (same diagonal) */
       const err = new Float32Array(256 * 5), lo = new Float32Array(256), hi = new Float32Array(256), Hc = (i, j) => HW[Math.min(j, N - 1) * N + Math.min(i, N - 1)];
-      const RMk = this.G.RM;
+      const RMk = this.R.roads.RM;
       for (let b = 0; b < 256; b++) {
         const bx = (b & 15) * 16, bz = (b >> 4) * 16;
         let l = 1e9, h = -1e9;
@@ -86,7 +86,7 @@ Predator.part('terrain', { fields: ["bk", "bkDirty"], methods: {
         }
       } /* never smaller than the finer level's: a coarser mesh cannot be closer */
       const o = this.bk || {};
-      Spatial.set('bucket', B, 256);
+      this.R.spatial.set('bucket', B, 256);
       this.bk = { B, wet, ids: new Int32Array(256), vis: o.vis || new Uint8Array(256), visS: o.visS || new Uint8Array(256), visR: o.visR || new Uint8Array(256), nVis: 256, nWet: 0, tests: 0, draws: 0, err, lo, hi, lv: o.lv, lvU: o.lvU };
       this.bkDirty = false;
     },
@@ -95,7 +95,7 @@ Predator.part('terrain', { fields: ["bk", "bkDirty"], methods: {
       if (!this.bk || this.bkDirty)
         this.G.bucketsBuild();
       const K = this.bk, out = slot === 0 ? K.vis : slot === 1 ? K.visS : K.visR;
-      if (this.G.pf && this.G.pf.frustum === false) {
+      if (this.R.tiers.pf && this.R.tiers.pf.frustum === false) {
         out.fill(1);
         if (slot === 0) {
           K.nVis = 256;
@@ -104,12 +104,12 @@ Predator.part('terrain', { fields: ["bk", "bkDirty"], methods: {
         return out;
       }
       out.fill(0);
-      const n = Spatial.frustum('bucket', pl, K.ids);
+      const n = this.R.spatial.frustum('bucket', pl, K.ids);
       for (let q = 0; q < n; q++)
         out[K.ids[q]] = 1;
       if (slot === 0) {
         K.nVis = n;
-        K.tests = Spatial.layer('bucket').tree.tests;
+        K.tests = this.R.spatial.layer('bucket').tree.tests;
         K.draws = 0;
       }
       return out;

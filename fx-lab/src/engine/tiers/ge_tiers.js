@@ -10,7 +10,6 @@
    GPU Medium; desktop with a large discrete GPU Extra High; other desktops High. Super is never picked: it is for choosing by hand.
    Rendering path by tier (from the design): the phone tiers (Extra Low to Medium) stay forward; the PC tiers (High and up) go deferred.
    ===================================================================== */
-const GE_TIERS = ['Extra Low', 'Low', 'Medium', 'High', 'Extra High', 'Super'], GE_TIER_OPTS = ['Auto (from the device)', ...GE_TIERS];
 /* one row per setting, one column per tier: Extra Low, Low, Medium, High, Extra High, Super */
 const GE_TIER_REV = '157'; /* bump when a row is added or changed, so devices pick the new values up once */
 const GE_TIER_TABLE = {
@@ -37,7 +36,7 @@ GameEngine.schema.Performance = { tier: { v: GE_TIER_OPTS[0], options: GE_TIER_O
    The engine's old names (tierNow, tierK, device, tierCheck...) read and write through to it (Predator.expose, below). */
 class TierSystem extends PESystem {
   static key = 'tiers';
-  static needs = [];
+  static needs = ['terrain', 'events'];
   constructor() {
     super('tiers', { label: 'Tiers and the device snapshot', file: 'ge_tiers.js', groups: ['Performance'], tier: Object.keys(GE_TIER_TABLE) });
     this.sel = undefined;
@@ -107,7 +106,7 @@ class TierSystem extends PESystem {
       for (const k in GE_TIER_TABLE)
         vals[k] = GE_TIER_TABLE[k][i]; /* the same tier as last time on this device: keep the tweaks made since */
     if (Object.keys(vals).length) {
-      if (first && !GameEngine.H) {
+      if (first && !this.R.terrain.H) {
         Object.assign(P, vals);
         if (typeof refresh === 'function')
           refresh(Object.keys(vals));
@@ -121,14 +120,14 @@ class TierSystem extends PESystem {
       localStorage.setItem('pe_tier', name + '|' + GE_TIER_REV);
     }
     catch (e) { }
-    GameEngine.events.emit('tier.change', { tier: name, auto, why: first ? 'load' : 'chosen', gpu: this.device.gpu });
+    this.R.events.emit('tier.change', { tier: name, auto, why: first ? 'load' : 'chosen', gpu: this.device.gpu });
   }
   /* wired by engine/main.js once every system has been made (R: the systems by key, R.core the scheduler, R.engine the old engine object): old names, steps, passes, script calls */
   init(R) {
     this.R = R;
-    Predator.expose(GameEngine, Tiers, { tierSel: 'sel', tierNow: 'now', tierK: 'K', device: 'device' }, { tierCheck: 'check', tierPick: 'pick', deviceSnap: 'snap' });
+    Predator.expose(GameEngine, this.R.tiers, { tierSel: 'sel', tierNow: 'now', tierK: 'K', device: 'device' }, { tierCheck: 'check', tierPick: 'pick', deviceSnap: 'snap' });
     Predator.step('tiers', 'tier check', function (dt, t, P) {
-      Tiers.check(P);
+      R.tiers.check(P);
     }, 10);
   }
 }

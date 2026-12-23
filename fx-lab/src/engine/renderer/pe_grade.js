@@ -10,7 +10,8 @@
    ===================================================================== */
 class ColourGrade extends PESystem {
   static key = 'grade';
-  static needs = [];
+  static needs = ['renderer'];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('renderer.grade', { label: 'Colour grade and colour-blind help', file: 'renderer/pe_grade.js', groups: ['Lens (engine)'], isOn: P => P.grade !== GE_GRADES[0] || P.cblind !== GE_CBLIND[0] });
     this.tex = null;
@@ -19,18 +20,18 @@ class ColourGrade extends PESystem {
   }
   init(R) {
     this.R = R;
-    const G = R.engine, C = this;
+    const C = this;
     Predator.step('renderer.grade', 'colour grade: bake the table when the choice changes', function (dt, t, P) {
       C.frame(this, P);
     }, 107);
     R.commands.on('grade', (g, k) => GE.set(k != null ? { grade: g, gradeK: +k } : { grade: g }), 'grade <look> [strength]: the colour grade');
     R.commands.on('cblind', m => GE.set({ cblind: m }), 'cblind <mode>: colour-blind help');
-    GE.grade = () => ({ grade: state.game_engine.fx.grade, cblind: state.game_engine.fx.cblind, bakes: this.bakes, on: !!G.grade });
+    GE.grade = () => ({ grade: state.game_engine.fx.grade, cblind: state.game_engine.fx.cblind, bakes: this.bakes, on: !!this.R.renderer.gradeLut });
   }
   frame(G, P) {
     const gi = GE_GRADES.indexOf(P.grade), ci = GE_CBLIND.indexOf(P.cblind);
     if (gi <= 0 && ci <= 0) {
-      G.grade = null;
+      this.R.renderer.gradeLut = null;
       return;
     }
     const sig = gi + ':' + ci;
@@ -38,7 +39,7 @@ class ColourGrade extends PESystem {
       this.bake(gi, ci);
       this.sig = sig;
     }
-    G.grade = { tex: this.tex, k: gi > 0 ? (P.gradeK ?? 1) : 1 };
+    this.R.renderer.gradeLut = { tex: this.tex, k: gi > 0 ? (P.gradeK ?? 1) : 1 };
   }
   /* one display colour through the grade, then the colour-blind shift */
   look(c, gi) {

@@ -10,7 +10,8 @@
    ===================================================================== */
 class CrashLog extends PESystem {
   static key = 'log';
-  static needs = ['terrain'];
+  static needs = ['terrain', 'player', 'frame', 'texcomp', 'water', 'renderer'];
+  static uses = ['tiers', 'frametime', 'workers', 'heavyJobs', 'bgJobs', 'propsMap', 'changed', 'sceneGraph', 'drawSort', 'pools', 'entityMgr', 'gamestate', 'gpuTest', 'overdraw', 'wind', 'rocks', 'treedraw', 'ssr', 'reflfix', 'rtrace', 'groundContact', 'emissive', 'destruct', 'nav', 'navDyn', 'steps', 'soundwk', 'horizon', 'worldCache', 'webgpu', 'worldRules', 'holes', 'detailmesh', 'postAudit', 'emissiveMat', 'probes', 'terrainfix', 'clusters', 'lightMap', 'groundstate', 'shadowFilter', 'shaftMedium', 'bedShadow', 'grassgpu', 'leaves', 'worldStream', 'texcap', 'velocity', 'taaSharp', 'simstep', 'net', 'assets', 'textures', 'targets', 'shaders', 'matMgr', 'anim', 'animTest', 'interiors', 'costs']; /* asked for when they are there */
   constructor() {
     super('log', { label: 'Crash and error log, device report', file: 'pe_log.js' });
     this.list = [];
@@ -113,7 +114,7 @@ class CrashLog extends PESystem {
     b.style.borderColor = n ? '#ff6b5e' : 'rgba(255,255,255,.25)';
   }
   text() {
-    const G = GameEngine, P = state.game_engine && state.game_engine.fx || {}, d = G.device || (typeof Tiers !== 'undefined' ? Tiers.snap() : {}), X = Predator.lastX || {}, L = d.lim || {}, E = d.ext || {}, yes = v => v ? 'yes' : 'no', K = G.bk || {}, b = G.budget || {}, r = v => v == null ? '?' : Math.round(v), out = [];
+    const P = state.game_engine && state.game_engine.fx || {}, d = this.R.tiers.device || (this.R.tiers ? this.R.tiers.snap() : {}), X = Predator.lastX || {}, L = d.lim || {}, E = d.ext || {}, yes = v => v ? 'yes' : 'no', K = this.R.terrain.bk || {}, b = this.R.player.budget || {}, r = v => v == null ? '?' : Math.round(v), out = [];
     let lo = 1e9, hi = -1e9;
     if (this.R.terrain.heights)
       for (let i = 0; i < this.R.terrain.heights.length; i += 7) {
@@ -149,121 +150,121 @@ class CrashLog extends PESystem {
       out.push(`WebGPU: ${W.state}   (v148: Safari reports iOS 26 as 18.x in its user agent, so this line is the real check)`);
     }
     out.push(`extensions: float targets ${yes(E.floatRT)} · float filtering ${yes(E.floatLin)} · ETC2 ${yes(E.etc2)} · ASTC ${yes(E.astc)} · DXT ${yes(E.dxt)} · multi-draw ${yes(E.multiDraw)} · parallel compile ${yes(E.parallelCompile)} · GPU timer ${yes(E.timer)}`);
-    out.push(`tier: ${G.tierNow} (setting: ${P.tier}) · path ${G.tierK ? G.tierK.path : '?'} · debug ${typeof PE_DEBUG !== 'undefined' && PE_DEBUG ? 'on' : 'off'}`);
-    out.push(`scene: ${P.world} · camera ${P.camMode} dist ${r(P.camDist)} pitch ${r(P.pitch)} target ${r(P.tx)},${r(P.tz)} · eye ${G.eye ? G.eye.map(r).join(',') : '?'} · hour ${P.hour != null ? (+P.hour).toFixed(1) : '?'} · weather ${P.weather} · view ${P.view}`);
-    out.push(`sky: ${P.sky} · sea: ${P.seaModel} · planet ${yes(P.planet)} · plants ${yes(P.plants)} · TAA ${yes(P.taa !== false)} · compressed textures ${yes(G.tx && G.tx.comp)} · performance ${P.perf}`);
-    out.push(`world: ${G.H ? 'built' : 'NOT BUILT'} · heights ${this.R.terrain.heights ? lo.toFixed(0) + ' to ' + hi.toFixed(0) + ' m' : 'none'} · size ${r(this.R.terrain.size)} m · water ${G.state || '?'} · still building: ${(G.busy ? G.busy() : []).join(', ') || 'nothing'}`);
-    out.push(`frame ${this.R.core.frameN} · ${r(G.pf && G.pf.fps)} fps · draw calls ${b.calls} · triangles ${b.tris} · textures ${b.texMB} MB`);
-    if (typeof FrameT !== 'undefined')
-      out.push(`frame time: ${FrameT.line()}`); /* what limits the frame rate here (renderer/pe_frametime.js) */
-    if (typeof Workers !== 'undefined')
-      out.push(Workers.line());
-    if (typeof Workers !== 'undefined' && Workers.line2)
-      out.push(Workers.line2());
-    if (typeof HeavyJobs !== 'undefined')
-      out.push(HeavyJobs.line());
-    if (typeof BgJobs !== 'undefined')
-      out.push(BgJobs.line()); /* v186: jobs by kind; the heavy jobs moved to workers */
-    if (typeof PropsMap !== 'undefined')
-      out.push(PropsMap.line()); /* v181: the props map */
-    if (typeof Changed !== 'undefined')
-      out.push(Changed.line());
-    if (typeof SceneGraph !== 'undefined')
-      out.push(SceneGraph.line());
-    if (typeof DrawSort !== 'undefined')
-      out.push(DrawSort.line());
-    if (typeof Pools !== 'undefined')
-      out.push(Pools.line()); /* v185: scene management */
-    if (typeof EntityMgr !== 'undefined')
-      out.push(EntityMgr.line());
-    if (typeof GameStates !== 'undefined')
-      out.push(GameStates.line()); /* the entity register and the game state */
-    if (typeof GpuTest !== 'undefined')
-      out.push('GPU speed test: ' + GpuTest.line());
-    if (typeof GpuTest !== 'undefined' && GpuTest.line2())
-      out.push('GPU speed test, draw calls: ' + GpuTest.line2());
-    if (typeof GpuTest !== 'undefined' && GpuTest.line3 && GpuTest.line3())
-      out.push('GPU speed test, ' + GpuTest.line3());
-    if (typeof Overdraw !== 'undefined' && Overdraw.line())
-      out.push(Overdraw.line());
-    if (typeof Wind !== 'undefined')
-      out.push(Wind.line());
-    if (typeof Rocks !== 'undefined')
-      out.push(Rocks.line());
-    if (typeof TreeDraw !== 'undefined')
-      out.push(TreeDraw.line());
-    if (typeof Ssr !== 'undefined')
-      out.push(Ssr.line());
-    if (typeof ReflFix !== 'undefined')
-      out.push(ReflFix.line());
-    if (typeof RTrace !== 'undefined')
-      out.push(RTrace.line());
-    if (typeof GroundContact !== 'undefined')
-      out.push(GroundContact.line());
-    if (typeof Emissive !== 'undefined')
-      out.push(Emissive.line());
-    if (typeof Destruct !== 'undefined')
-      out.push(Destruct.line());
-    if (typeof Nav !== 'undefined')
-      out.push(Nav.line());
-    if (typeof NavDyn !== 'undefined')
-      out.push(NavDyn.line());
-    if (typeof StepSnd !== 'undefined')
-      out.push(StepSnd.line());
-    if (typeof SndWk !== 'undefined')
-      out.push(SndWk.line());
-    if (typeof Horizon !== 'undefined')
-      out.push(Horizon.line());
-    if (typeof WorldCache !== 'undefined')
-      out.push(WorldCache.line());
+    out.push(`tier: ${this.R.tiers.tierNow} (setting: ${P.tier}) · path ${this.R.tiers.tierK ? this.R.tiers.tierK.path : '?'} · debug ${typeof PE_DEBUG !== 'undefined' && PE_DEBUG ? 'on' : 'off'}`);
+    out.push(`scene: ${P.world} · camera ${P.camMode} dist ${r(P.camDist)} pitch ${r(P.pitch)} target ${r(P.tx)},${r(P.tz)} · eye ${this.R.frame.eye ? this.R.frame.eye.map(r).join(',') : '?'} · hour ${P.hour != null ? (+P.hour).toFixed(1) : '?'} · weather ${P.weather} · view ${P.view}`);
+    out.push(`sky: ${P.sky} · sea: ${P.seaModel} · planet ${yes(P.planet)} · plants ${yes(P.plants)} · TAA ${yes(P.taa !== false)} · compressed textures ${yes(this.R.texcomp.tx && this.R.texcomp.tx.comp)} · performance ${P.perf}`);
+    out.push(`world: ${this.R.terrain.H ? 'built' : 'NOT BUILT'} · heights ${this.R.terrain.heights ? lo.toFixed(0) + ' to ' + hi.toFixed(0) + ' m' : 'none'} · size ${r(this.R.terrain.size)} m · water ${this.R.water.stateText || '?'} · still building: ${(this.R.core.busyNow ? this.R.core.busyNow() : []).join(', ') || 'nothing'}`);
+    out.push(`frame ${this.R.core.frameN} · ${r(this.R.tiers.pf && this.R.tiers.pf.fps)} fps · draw calls ${b.calls} · triangles ${b.tris} · textures ${b.texMB} MB`);
+    if (this.R.frametime)
+      out.push(`frame time: ${this.R.frametime.line()}`); /* what limits the frame rate here (renderer/pe_frametime.js) */
+    if (this.R.workers)
+      out.push(this.R.workers.line());
+    if (this.R.workers && this.R.workers.line2)
+      out.push(this.R.workers.line2());
+    if (this.R.heavyJobs)
+      out.push(this.R.heavyJobs.line());
+    if (this.R.bgJobs)
+      out.push(this.R.bgJobs.line()); /* v186: jobs by kind; the heavy jobs moved to workers */
+    if (this.R.propsMap)
+      out.push(this.R.propsMap.line()); /* v181: the props map */
+    if (this.R.changed)
+      out.push(this.R.changed.line());
+    if (this.R.sceneGraph)
+      out.push(this.R.sceneGraph.line());
+    if (this.R.drawSort)
+      out.push(this.R.drawSort.line());
+    if (this.R.pools)
+      out.push(this.R.pools.line()); /* v185: scene management */
+    if (this.R.entityMgr)
+      out.push(this.R.entityMgr.line());
+    if (this.R.gamestate)
+      out.push(this.R.gamestate.line()); /* the entity register and the game state */
+    if (this.R.gpuTest)
+      out.push('GPU speed test: ' + this.R.gpuTest.line());
+    if (this.R.gpuTest && this.R.gpuTest.line2())
+      out.push('GPU speed test, draw calls: ' + this.R.gpuTest.line2());
+    if (this.R.gpuTest && this.R.gpuTest.line3 && this.R.gpuTest.line3())
+      out.push('GPU speed test, ' + this.R.gpuTest.line3());
+    if (this.R.overdraw && this.R.overdraw.line())
+      out.push(this.R.overdraw.line());
+    if (this.R.wind)
+      out.push(this.R.wind.line());
+    if (this.R.rocks)
+      out.push(this.R.rocks.line());
+    if (this.R.treedraw)
+      out.push(this.R.treedraw.line());
+    if (this.R.ssr)
+      out.push(this.R.ssr.line());
+    if (this.R.reflfix)
+      out.push(this.R.reflfix.line());
+    if (this.R.rtrace)
+      out.push(this.R.rtrace.line());
+    if (this.R.groundContact)
+      out.push(this.R.groundContact.line());
+    if (this.R.emissive)
+      out.push(this.R.emissive.line());
+    if (this.R.destruct)
+      out.push(this.R.destruct.line());
+    if (this.R.nav)
+      out.push(this.R.nav.line());
+    if (this.R.navDyn)
+      out.push(this.R.navDyn.line());
+    if (this.R.steps)
+      out.push(this.R.steps.line());
+    if (this.R.soundwk)
+      out.push(this.R.soundwk.line());
+    if (this.R.horizon)
+      out.push(this.R.horizon.line());
+    if (this.R.worldCache)
+      out.push(this.R.worldCache.line());
     if (typeof ObjFlags !== 'undefined')
       out.push(ObjFlags.line());
-    if (typeof PEGPU !== 'undefined')
-      out.push(PEGPU.line());
+    if (this.R.webgpu)
+      out.push(this.R.webgpu.line());
     if (typeof PE_API !== 'undefined')
       out.push('engine: ' + (PE_API === 'gpu' ? 'WebGPU (engine-gpu/)' : 'WebGL (engine/)') + (typeof GpuEngine !== 'undefined' ? ' · ' + GpuEngine.line() : ''));
-    if (typeof WorldRules !== 'undefined')
-      out.push(WorldRules.line());
-    if (typeof Holes !== 'undefined')
-      out.push(Holes.line());
-    if (typeof DetailMesh !== 'undefined')
-      out.push(DetailMesh.line());
-    if (typeof PostAudit !== 'undefined')
-      out.push(PostAudit.line());
-    if (typeof EmMat !== 'undefined')
-      out.push(EmMat.line());
-    if (typeof Probes !== 'undefined')
-      out.push(Probes.line());
-    if (typeof TerrainFix !== 'undefined')
-      out.push(TerrainFix.line());
-    if (typeof Clusters !== 'undefined')
-      out.push(Clusters.line());
-    if (typeof LightMap !== 'undefined')
-      out.push(LightMap.line());
-    if (typeof GroundState !== 'undefined')
-      out.push(GroundState.line());
-    if (typeof ShadowFilter !== 'undefined')
-      out.push(ShadowFilter.line());
-    if (typeof ShaftMedium !== 'undefined')
-      out.push(ShaftMedium.line());
-    if (typeof BedShadow !== 'undefined')
-      out.push(BedShadow.line());
-    if (typeof GrassGPU !== 'undefined')
-      out.push(GrassGPU.line());
-    if (typeof LeafFall !== 'undefined')
-      out.push(LeafFall.line());
-    if (typeof WorldStream !== 'undefined')
-      out.push(WorldStream.line());
-    if (typeof TexCap !== 'undefined')
-      out.push(TexCap.line());
-    if (typeof Velocity !== 'undefined')
-      out.push(Velocity.line());
-    if (typeof TaaSharp !== 'undefined')
-      out.push(TaaSharp.line());
-    if (typeof SimStep !== 'undefined')
-      out.push(SimStep.line());
-    if (typeof Net !== 'undefined')
-      out.push(Net.line()); /* the simulation step and the network */
+    if (this.R.worldRules)
+      out.push(this.R.worldRules.line());
+    if (this.R.holes)
+      out.push(this.R.holes.line());
+    if (this.R.detailmesh)
+      out.push(this.R.detailmesh.line());
+    if (this.R.postAudit)
+      out.push(this.R.postAudit.line());
+    if (this.R.emissiveMat)
+      out.push(this.R.emissiveMat.line());
+    if (this.R.probes)
+      out.push(this.R.probes.line());
+    if (this.R.terrainfix)
+      out.push(this.R.terrainfix.line());
+    if (this.R.clusters)
+      out.push(this.R.clusters.line());
+    if (this.R.lightMap)
+      out.push(this.R.lightMap.line());
+    if (this.R.groundstate)
+      out.push(this.R.groundstate.line());
+    if (this.R.shadowFilter)
+      out.push(this.R.shadowFilter.line());
+    if (this.R.shaftMedium)
+      out.push(this.R.shaftMedium.line());
+    if (this.R.bedShadow)
+      out.push(this.R.bedShadow.line());
+    if (this.R.grassgpu)
+      out.push(this.R.grassgpu.line());
+    if (this.R.leaves)
+      out.push(this.R.leaves.line());
+    if (this.R.worldStream)
+      out.push(this.R.worldStream.line());
+    if (this.R.texcap)
+      out.push(this.R.texcap.line());
+    if (this.R.velocity)
+      out.push(this.R.velocity.line());
+    if (this.R.taaSharp)
+      out.push(this.R.taaSharp.line());
+    if (this.R.simstep)
+      out.push(this.R.simstep.line());
+    if (this.R.net)
+      out.push(this.R.net.line()); /* the simulation step and the network */
     {
       const seen = new Set(out);
       for (const s of Predator.systems.values()) {
@@ -282,27 +283,27 @@ class CrashLog extends PESystem {
         }
       }
     } /* v188: every system with a line() is in the Report by itself: a new system adds no line to this file */
-    if (typeof Assets !== 'undefined' && Assets.line)
-      out.push(Assets.line());
-    if (typeof TexMgr !== 'undefined')
-      out.push(TexMgr.line());
-    if (typeof RTMgr !== 'undefined')
-      out.push(RTMgr.line());
-    if (typeof ShaderMgr !== 'undefined')
-      out.push(ShaderMgr.line());
-    if (typeof MatMgr !== 'undefined')
-      out.push(MatMgr.line());
-    if (typeof Anims !== 'undefined')
-      out.push(Anims.line());
-    if (typeof AnimTest !== 'undefined' && AnimTest.line())
-      out.push(AnimTest.line()); /* the resource managers (assets/, models/pe_anim.js) */
-    if (typeof Interiors !== 'undefined')
-      out.push(Interiors.line());
-    if (typeof Costs !== 'undefined') {
-      const C = Costs.last;
+    if (this.R.assets && this.R.assets.line)
+      out.push(this.R.assets.line());
+    if (this.R.textures)
+      out.push(this.R.textures.line());
+    if (this.R.targets)
+      out.push(this.R.targets.line());
+    if (this.R.shaders)
+      out.push(this.R.shaders.line());
+    if (this.R.matMgr)
+      out.push(this.R.matMgr.line());
+    if (this.R.anim)
+      out.push(this.R.anim.line());
+    if (this.R.animTest && this.R.animTest.line())
+      out.push(this.R.animTest.line()); /* the resource managers (assets/, models/pe_anim.js) */
+    if (this.R.interiors)
+      out.push(this.R.interiors.line());
+    if (this.R.costs) {
+      const C = this.R.costs.last;
       out.push(C ? `cost finder (frame ${C.baseMs} ms, ${C.baseFps} fps at ${C.screen.join('x')}, tier ${C.tier}): ` + C.costs.map(c => `${c.feature} ${c.ms} ms${c.note ? ' (' + c.note + ')' : ''}`).join(' · ') : 'cost finder: not run yet (Tweak → Cost finder, keep the camera still about 40 s)');
     }
-    out.push(`terrain: geometry ${X.geoOn === undefined ? '?' : X.geoOn ? 'on' : 'OFF (island painted only)'} (cover ${X.geoK}) · final view ${yes(X.fin)} · pieces in view ${K.nVis}/256 · grid draws ${K.draws} · detail levels ${yes(G.lvOn)} · parallax ${yes(G.pomOn)} · noise texture ${yes(G.nzOn)} · shader flags ${typeof GE_VF !== 'undefined' && GE_VF || 'none'}`);
+    out.push(`terrain: geometry ${X.geoOn === undefined ? '?' : X.geoOn ? 'on' : 'OFF (island painted only)'} (cover ${X.geoK}) · final view ${yes(X.fin)} · pieces in view ${K.nVis}/256 · grid draws ${K.draws} · detail levels ${yes(this.R.renderer.lvOn)} · parallax ${yes(this.R.renderer.pomOn)} · noise texture ${yes(this.R.renderer.nzOn)} · shader flags ${typeof GE_VF !== 'undefined' && GE_VF || 'none'}`);
     {
       const keep = gl.getParameter(gl.FRAMEBUFFER_BINDING), st = f => {
         if (!f || !f.fb)
@@ -311,7 +312,7 @@ class CrashLog extends PESystem {
         const s = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
         return (s === gl.FRAMEBUFFER_COMPLETE ? 'ok' : 'INCOMPLETE 0x' + s.toString(16)) + ' ' + f.w + 'x' + f.h;
       };
-      out.push(`buffers: scene (32-bit float${typeof GE_F32LIN !== 'undefined' && !GE_F32LIN ? ', point-read' : ''}) ${st(G.g)} · final ${st(G.fin)} · sky ${st(G.skyF)} · mirror ${st(G.pl)} · output ${st(X.out)}`);
+      out.push(`buffers: scene (32-bit float${typeof GE_F32LIN !== 'undefined' && !GE_F32LIN ? ', point-read' : ''}) ${st(this.R.frame.g)} · final ${st(this.R.frame.fin)} · sky ${st(this.R.frame.skyF)} · mirror ${st(this.R.frame.pl)} · output ${st(X.out)}`);
       gl.bindFramebuffer(gl.FRAMEBUFFER, keep);
     }
     const pc = Predator.passLog;
@@ -392,7 +393,7 @@ class CrashLog extends PESystem {
     /* What a pass left in the picture, read back straight after it (only on the frames the report asks for): nine points of the buffer that pass draws into.
        'lit' = points with any light, 'black' = all zero, 'NaN' = not a number (a broken sum: the final pass turns those black). mid = the middle point's colour. */
     Predator.probe = function (host, X, p) {
-      const T = { 'sky': X.g && X.g.T && X.g.T[0], 'planet, misc': X.g && X.g.T && X.g.T[0], 'terrain, plants, objects': X.g && X.g.T && X.g.T[0], 'water, effect object': host.fin, 'light shafts, spot beam': host.fin, 'atmosphere': X.scT || host.fin, 'final pass': X.out, 'clouds (volumetric sky)': host.skyF, 'water reflection (planar)': host.pl }[p.label];
+      const T = { 'sky': X.g && X.g.T && X.g.T[0], 'planet, misc': X.g && X.g.T && X.g.T[0], 'terrain, plants, objects': X.g && X.g.T && X.g.T[0], 'water, effect object': R.frame.fin, 'light shafts, spot beam': R.frame.fin, 'atmosphere': X.scT || R.frame.fin, 'final pass': X.out, 'clouds (volumetric sky)': R.frame.skyF, 'water reflection (planar)': R.frame.pl }[p.label];
       if (!T || !T.fb)
         return null;
       const w = T.w, h = T.h, f = new Float32Array(4), b = new Uint8Array(4), keep = gl.getParameter(gl.FRAMEBUFFER_BINDING);
@@ -434,11 +435,11 @@ class CrashLog extends PESystem {
     Object.assign(GE, { report() {
         if (!Predator.passLog)
           Predator.glCheck = 3;
-        return PELog.text();
+        return R.log.text();
       }, crashes() {
-        return PELog.list.slice();
+        return R.log.list.slice();
       }, crashClear() {
-        PELog.clear();
+        R.log.clear();
         return true;
       } });
   }

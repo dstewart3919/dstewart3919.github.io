@@ -20,10 +20,10 @@ const GED_FS = () => GE_HEAD + `flat in vec4 vL0; flat in vec4 vL1; flat in vec4
     float k=vL2.w<-1.5?1.:smoothstep(vL2.w,vL2.w+(1.-vL2.w)*.35,dot(-L,vL2.xyz)), fall=1.-smoothstep(vL0.w*.6,vL0.w,dl);
     float ro=nn.b; vec3 H=normalize(L-rd); float spc=pow(max(dot(n,H),0.),mix(6.,240.,1.-ro))*(1.-ro)*(1.-ro)*(.25+.75*(1.-ro))*2.;   /* a highlight: sharp on smooth things (wet sand, the car), none on rough ground */
     o0=vec4((alb*nl+spc*nl)*vL1.rgb*k*fall/(dd+.3)*uExp*exp(-uFog*dist),1.); }`;
-const GED_CMP = GE_HEAD + `in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uL; void main(){ o0=vec4(texture(uL,vUv).rgb,0.); }`;
 class DeferredLights extends PESystem {
   static key = 'deferred';
-  static needs = ['lights', 'tiers'];
+  static needs = ['lights', 'tiers', 'lighting'];
+  static uses = ['log', 'ssao', 'commands']; /* asked for when they are there */
   constructor() {
     super('lighting.deferred', { label: 'Deferred lights: normal and colour layers, lights drawn over the pixels they reach', file: 'lighting/pe_deferred.js', groups: ['Light shafts and spot lights'], isOn: P => P.lightPath !== GE_LIGHTPATH[1] });
     this.active = false;
@@ -51,7 +51,7 @@ class DeferredLights extends PESystem {
   }
   init(R) {
     this.R = R;
-    const D = this, G = R.engine;
+    const D = this;
     Predator.flag(this.name, () => this.active ? 'GBUF' : '');
     Predator.step('lighting.deferred', 'deferred lights on or off (rebuilds the scene buffer with its layers)', function (dt, t, P) {
       const w = D.want(P);
@@ -60,7 +60,7 @@ class DeferredLights extends PESystem {
         this.ow = 0;
       }
     }, 9);
-    Object.assign(GameEngine, { passGBClear(X) {
+    Predator.define({ passGBClear(X) {
         D.clear(X);
       }, passGBOn(X) {
         D.layers(X.g, true);
@@ -154,8 +154,8 @@ class DeferredLights extends PESystem {
       }
       catch (e) {
         this.failed = String(e && e.message || e).slice(0, 500);
-        if (typeof PELog !== 'undefined')
-          PELog.add('deferred light shader', this.failed);
+        if (this.R.log)
+          this.R.log.add('deferred light shader', this.failed);
       }
     }
     if (!this.prog)
@@ -230,11 +230,11 @@ class DeferredLights extends PESystem {
     gl.bindVertexArray(this.vao);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, n);
     gePA('deferred lights: the lights (instanced)');
-    if (typeof Ssao !== 'undefined' && Ssao.takeL && Ssao.takeL(X, this.L)) {
+    if (this.R.ssao && this.R.ssao.takeL && this.R.ssao.takeL(X, this.L)) {
       gl.disable(gl.BLEND);
       gl.depthMask(true);
-      if (G.pm)
-        G.pm('deferred lights');
+      if (this.R.lighting.pm)
+        this.R.lighting.pm('deferred lights');
       return;
     } /* v181 (aoMerge): the occlusion pass adds the lights in the same pass */
     target(g);
@@ -246,8 +246,8 @@ class DeferredLights extends PESystem {
     gl.colorMask(true, true, true, true);
     gl.disable(gl.BLEND);
     gl.depthMask(true);
-    if (G.pm)
-      G.pm('deferred lights');
+    if (this.R.lighting.pm)
+      this.R.lighting.pm('deferred lights');
   }
   report() {
     return { on: this.active, path: this.active ? 'hybrid: deferred + forward' : 'forward only', deferredLights: this.n, screenCover: +this.px.toFixed(2), failed: this.failed || undefined };

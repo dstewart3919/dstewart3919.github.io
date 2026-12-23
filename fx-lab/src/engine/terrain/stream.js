@@ -22,7 +22,8 @@ const GE_STREAM_CENTRE_ONLY = ['water simulation (lakes, rivers, falls, swash; t
   'roads and bridges', 'nav grid', 'props and the props map', 'ground plants (grass, flowers) and sea plants', 'ground state (wetness, snow)', 'holes and caves', 'destructible ground and terrain editing', 'light map, horizon map, probes', 'footprints', 'groundcover culling buckets'];
 class WorldStreamSystem extends PESystem {
   static key = 'worldStream';
-  static needs = ['terrain', 'water'];
+  static needs = ['terrain', 'water', 'player', 'frame'];
+  static uses = ['workers', 'worldCache', 'commands', 'texcomp', 'matMgr', 'rocks', 'vegetation']; /* asked for when they are there */
   constructor() {
     super('terrain.stream', { label: 'World streaming: terrain chunks load and unload round the player', file: 'terrain/stream.js, terrain/stream_render.js, worldgen/stream_gen.js', groups: ['World streaming'] });
     this.on = false;
@@ -49,38 +50,38 @@ class WorldStreamSystem extends PESystem {
   init(R) {
     this.R = R;
     const S = this, G = this.G = R.engine;
-    if (typeof Workers !== 'undefined')
-      Workers.define('streamChunk', GE_STREAM_GEN.toString());
+    if (this.R.workers)
+      this.R.workers.define('streamChunk', GE_STREAM_GEN.toString());
     /* heights outside the centre map come from the chunks */
-    const gen = G.generate;
-    G.generate = function (P) {
+    const gen = this.R.core.hook('generate');
+    this.R.core.hook('generate', function (P) {
       const r = gen.apply(this, arguments);
       S.wP = { world: P.world, seed: P.seed, oceanDepth: P.oceanDepth, baseWater: !!this.baseWater };
       return r;
-    }; /* the world the centre map was built from */
-    const base = GameEngine.hAt;
-    GameEngine.hAt = function (x, z) {
+    }); /* the world the centre map was built from */
+    const base = this.R.core.hook('hAt');
+    this.R.core.hook('hAt', function (x, z) {
       if (S.on) {
         const e = S.hx;
         if (x < -e || x > e || z < -e || z > e)
           return S.hAt(x, z);
       }
       return base.call(this, x, z);
-    };
+    });
     if (typeof GE_COLLIDERS !== 'undefined')
       GE_COLLIDERS.push(() => S.on ? S : null);
     Predator.step(this.name, 'chunks loaded and unloaded round the player', (dt, t, P) => S.update(dt, P), 66);
-    GameEngine.passStream = function (X) {
+    this.R.core.hook('passStream', function (X) {
       S.draw(X);
-    };
+    });
     Predator.pass({ fn: 'passStream', sys: this.name, label: 'streamed chunks (ground, rocks, trees)', reads: 'P geoOn fin U VP eye g stride', makes: '', at: 100.5 });
-    const prev = G.propsDraw;
-    G.propsDraw = function (P, U, depth) {
+    const prev = this.R.core.hook('propsDraw');
+    this.R.core.hook('propsDraw', function (P, U, depth) {
       if (prev)
         prev.call(this, P, U, depth);
       if (depth)
         S.drawDepth(P, U);
-    }; /* the sun's cascades call propsDraw for every caster set */
+    }); /* the sun's cascades call propsDraw for every caster set */
     R.commands.on('stream', () => this.report(), 'stream: world streaming: chunks loaded, in flight, load times, memory, cache');
     R.commands.on('streamseams', () => this.seams(), 'streamseams: compare the heights on every border two loaded chunks (or a chunk and the centre map) share');
     R.commands.on('streamgo', (cx, cz) => this.go(+cx || 0, +cz || 0), 'streamgo cx cz: put the player (or the camera) in the middle of chunk cx, cz');
@@ -167,23 +168,23 @@ class WorldStreamSystem extends PESystem {
   }
   /* ---------- each frame ---------- */
   update(dt, P) {
-    const G = this.G, t0 = performance.now();
+    const t0 = performance.now();
     this.P = P;
     const gi = GE_STREAM_GRIDS.indexOf(P.worldGrid);
     if (gi <= 0 || !this.R.terrain.heights) {
       if (this.on)
         this.clearAll();
       this.on = false;
-      G.streamLim = 0;
+      this.R.terrain.streamLim = 0;
       return;
     }
-    if (G.genJob)
+    if (this.R.terrain.genJob)
       return; /* a world is being built: keep what is loaded until it is done */
     /* the world the centre map was built from (a world, seed or depth set but not built yet does not count until it is) */
     if (!this.wP)
       this.wP = { world: P.world, seed: P.seed, oceanDepth: P.oceanDepth, baseWater: !!this.R.water.seaBase };
     const WP = this.WP = { ...P, ...this.wP };
-    const sig = [WP.seed, WP.world, this.R.terrain.size, WP.oceanDepth, WP.baseWater ? 1 : 0, P.beachH, P.snowH, P.plants === false ? 0 : (P.streamPlants ?? 1) * (P.plantDensity ?? 1), P.rocks === false ? 0 : (P.streamRocks ?? 1) * (P.rockAmount ?? 1), P.rockMix, P.rockSeed, G.genN].join('|');
+    const sig = [WP.seed, WP.world, this.R.terrain.size, WP.oceanDepth, WP.baseWater ? 1 : 0, P.beachH, P.snowH, P.plants === false ? 0 : (P.streamPlants ?? 1) * (P.plantDensity ?? 1), P.rocks === false ? 0 : (P.streamRocks ?? 1) * (P.rockAmount ?? 1), P.rockMix, P.rockSeed, this.R.terrain.genN].join('|');
     if (sig !== this.sig) {
       this.clearAll();
       this.sig = sig;
@@ -199,7 +200,7 @@ class WorldStreamSystem extends PESystem {
     }
     if (!this.eSig || this.R.core.time - this.eT > .5) {
       this.eT = this.R.core.time;
-      const E = this.edges(), WC = typeof WorldCache !== 'undefined' ? WorldCache : null, h = WC ? ['t0', 'b0', 'l0', 'r0', 't1', 'b1', 'l1', 'r1'].map(k => WC.hash(E[k])).join('') : String(Math.random());
+      const E = this.edges(), WC = this.R.worldCache ? this.R.worldCache : null, h = WC ? ['t0', 'b0', 'l0', 'r0', 't1', 'b1', 'l1', 'r1'].map(k => WC.hash(E[k])).join('') : String(Math.random());
       if (h !== this.eSig) {
         if (this.eSig) {
           for (const [k, c] of this.chunks)
@@ -226,9 +227,9 @@ class WorldStreamSystem extends PESystem {
     const S = this.R.terrain.size;
     this.hx = S / 2 - S / GE_N / 2;
     this.half = gi === 4 ? Math.max(2, Math.round(P.streamMaxR ?? 16)) : gi;
-    G.streamLim = (this.half + .45);
+    this.R.terrain.streamLim = (this.half + .45);
     /* where the player is */
-    const Y = G.ply, mi = GE_CAM.indexOf(P.camMode), f = Y && Y.on ? Y.pos : (mi === 0 ? [P.tx || 0, 0, P.tz || 0] : (G.eye || [0, 0, 0])), pcx = this.kOf(f[0]), pcz = this.kOf(f[2]);
+    const Y = this.R.player.ply, mi = GE_CAM.indexOf(P.camMode), f = Y && Y.on ? Y.pos : (mi === 0 ? [P.tx || 0, 0, P.tz || 0] : (this.R.frame.eye || [0, 0, 0])), pcx = this.kOf(f[0]), pcz = this.kOf(f[2]);
     this.pc = [pcx, pcz];
     this.focus = f;
     const ring = Math.max(1, Math.round(P.streamRing ?? 1)), want = [];
@@ -251,12 +252,12 @@ class WorldStreamSystem extends PESystem {
       this.jobLeave(P, pcx, pcz, ring); /* v186: chunk builds the player left are cancelled, the rest re-prioritised (core/pe_heavy_jobs.js) */
     /* ask for what is missing: the cache first; then an idle worker thread (at most two chunks out at once); when every worker is busy with other jobs
        (or there are none), one chunk at a time is built here a few ms a frame (setting "main-thread budget"), so loading never stalls a frame */
-    const W = typeof Workers !== 'undefined' && P.streamWorker !== false && Workers.ok() ? Workers : null, idle = () => W && (!W.ws.length || (W.ws.some(w => !w.busy) && !W.q.length));
+    const W = this.R.workers && P.streamWorker !== false && this.R.workers.ok() ? this.R.workers : null, idle = () => W && (!W.ws.length || (W.ws.some(w => !w.busy) && !W.q.length));
     for (const [cx, cz] of want) {
       const k = this.key(cx, cz);
       if (this.chunks.has(k) || this.flight.has(k) || this.ready.some(r => r.k === k) || (this.slice && this.slice.k === k))
         continue;
-      const ck = this.ckey(cx, cz), WC = typeof WorldCache !== 'undefined' ? WorldCache : null, hit = WC && WC.chunkGet ? WC.chunkGet(ck, P) : null;
+      const ck = this.ckey(cx, cz), WC = this.R.worldCache ? this.R.worldCache : null, hit = WC && WC.chunkGet ? WC.chunkGet(ck, P) : null;
       if (hit) {
         this.st.hits++;
         this.ready.push({ k, ck, cx, cz, res: hit, t: performance.now(), gen: 0, from: 'cache' });
@@ -331,7 +332,7 @@ class WorldStreamSystem extends PESystem {
         this.chunks.set(r.k, c);
         c.from = r.from;
         if (r.from === 'worker' || r.from.startsWith('main thread')) {
-          const WC = typeof WorldCache !== 'undefined' ? WorldCache : null;
+          const WC = this.R.worldCache ? this.R.worldCache : null;
           if (WC && WC.chunkPut)
             WC.chunkPut(r.ck, r.res, P);
         }
@@ -431,7 +432,7 @@ class WorldStreamSystem extends PESystem {
   }
   /* the centre map's commonest ground per height band, so the chunks wear the same ground as the island (sea bed, shore, low, high, steep) */
   mats(P) {
-    const G = this.G, N = GE_N, ID = G.ID, H = this.R.terrain.heights, bh = P.beachH ?? 4.5, st = geStreamStyle(P), cell = this.R.terrain.size / N, cnt = [0, 1, 2, 3, 4].map(() => new Float32Array(GE_NL)), def = [7, 1, 2, st.kind === 'desert' ? 14 : 3, 4];
+    const N = GE_N, ID = this.R.terrain.ID, H = this.R.terrain.heights, bh = P.beachH ?? 4.5, st = geStreamStyle(P), cell = this.R.terrain.size / N, cnt = [0, 1, 2, 3, 4].map(() => new Float32Array(GE_NL)), def = [7, 1, 2, st.kind === 'desert' ? 14 : 3, 4];
     if (ID && H)
       for (let j = 1; j < N - 1; j++)
         for (let i = 1; i < N - 1; i++) {
@@ -454,8 +455,8 @@ class WorldStreamSystem extends PESystem {
   }
   /* ---------- tools for testing ---------- */
   go(cx, cz) {
-    const G = this.G, P = state.game_engine.fx, N = GE_N, S = this.R.terrain.size, cell = S / N, b = this.b(cx), bz = this.b(cz), x = ((b + .5) / N - .5) * S + this.n(cx) * cell / 2, z = ((bz + .5) / N - .5) * S + this.n(cz) * cell / 2, y = this.R.terrain.heightAt(x, z);
-    const Y = G.ply;
+    const P = state.game_engine.fx, N = GE_N, S = this.R.terrain.size, cell = S / N, b = this.b(cx), bz = this.b(cz), x = ((b + .5) / N - .5) * S + this.n(cx) * cell / 2, z = ((bz + .5) / N - .5) * S + this.n(cz) * cell / 2, y = this.R.terrain.heightAt(x, z);
+    const Y = this.R.player.ply;
     if (Y && Y.on) {
       Y.pos = [x, Math.max(y, 0) + 1.5, z];
       Y.vel = [0, 0, 0];
@@ -511,7 +512,7 @@ class WorldStreamSystem extends PESystem {
       rocks += c.K.length / 8;
     }
     gpu += this.gpuInstBytes || 0;
-    const WC = typeof WorldCache !== 'undefined' && WorldCache.chunkStat ? WorldCache.chunkStat() : null;
+    const WC = this.R.worldCache && this.R.worldCache.chunkStat ? this.R.worldCache.chunkStat() : null;
     return { on: this.on, grid: this.on ? state.game_engine.fx.worldGrid : GE_STREAM_GRIDS[0], playerChunk: this.pc, loaded: this.chunks.size, chunks: [...this.chunks.values()].map(c => ({ c: [c.cx, c.cz], from: c.from, genMs: Math.round(c.genMs || 0), uploadMs: +(c.upMs || 0).toFixed(2), waitMs: Math.round(c.waitMs || 0), lod: c.stride || 0 })),
       inFlight: this.flight.size, buildingHere: this.slice ? this.slice.k : null, slicedBuilds: s.slices || 0, waiting: this.ready.length, loads: s.loads, unloads: s.unloads, genMsAvg: avg(s.gen), uploadMsAvg: avg(s.up), uploadMsMax: +s.upMax.toFixed(2), stepMsMax: +s.frameMax.toFixed(2), stepPhasesMaxMs: s.ph, framesOver8ms: s.hitch, treeSortMsMax: +(s.plantMs || 0).toFixed(2), treeSortMsLast: +(s.plantLast || 0).toFixed(2),
       cache: { hits: s.hits, misses: s.misses, disk: s.disk, ...(WC || {}) }, syncHeights: s.sync, trees, rocks, rocksCollidable: this.colN, draws: this.draws || 0, tris: this.tris || 0, cpuMB: +(cpu / 1048576).toFixed(2), gpuMB: +(gpu / 1048576).toFixed(2), errors: s.errors, lastErr: s.lastErr || undefined,
@@ -524,67 +525,6 @@ class WorldStreamSystem extends PESystem {
     return `world streaming (${r.grid}): player in chunk ${r.playerChunk.join(',')} · ${r.loaded} chunks loaded, ${r.inFlight} building, ${r.waiting} waiting · ${r.loads} loads, ${r.unloads} unloads · build ${r.genMsAvg} ms avg (worker), upload ${r.uploadMsAvg} ms avg / ${r.uploadMsMax} max · step max ${r.stepMsMax} ms, ${r.framesOver8ms} frames over 8 ms, tree sort max ${r.treeSortMsMax} ms · cache ${r.cache.hits} hits / ${r.cache.misses} built${r.cache.disk ? ' / ' + r.cache.disk + ' from disk' : ''} · ${r.trees} trees, ${r.rocks} rocks (${r.rocksCollidable} collide) · ${r.draws} draws · CPU ${r.cpuMB} MB, GPU ${r.gpuMB} MB${r.errors ? ' · errors ' + r.errors + ': ' + r.lastErr : ''} · centre chunk only: ${GE_STREAM_CENTRE_ONLY.map(s => s.split(' (')[0]).join(', ')}`;
   }
 }
-/* the world cache's chunk part: built chunks by key, the one used longest ago dropped first (setting "World streaming: chunks kept in the cache"); on disk too
-   when the cache is Memory + disk (their own index, at most 64 there) */
-Object.assign(WorldCacheSystem.prototype, {
-  chunkGet(k, P) {
-    if (!this.on(P))
-      return null;
-    const M = this.cmem || (this.cmem = new Map()), e = M.get(k);
-    if (e) {
-      M.delete(k);
-      M.set(k, e);
-      this.chits = (this.chits || 0) + 1;
-    }
-    return e || null;
-  },
-  chunkPut(k, e, P) {
-    if (!this.on(P))
-      return;
-    const M = this.cmem || (this.cmem = new Map());
-    M.delete(k);
-    M.set(k, e);
-    const n = Math.max(4, Math.round(P.streamCacheN ?? 40));
-    while (M.size > n)
-      M.delete(M.keys().next().value);
-    if (this.diskOn(P))
-      this.idb().then(db => {
-        const tx = db.transaction('w', 'readwrite'), st = tx.objectStore('w'), ix = st.get('_cindex');
-        ix.onsuccess = () => {
-          const I = ix.result || {};
-          I[k] = Date.now();
-          const ks = Object.keys(I).sort((a, b) => I[a] - I[b]);
-          while (ks.length > 64) {
-            const o = ks.shift();
-            delete I[o];
-            st.delete(o);
-          }
-          st.put(e, k);
-          st.put(I, '_cindex');
-        };
-      }).catch(() => { });
-  },
-  chunkDisk(k, P) {
-    return this.idb().then(db => new Promise(ok => {
-      const r = db.transaction('w').objectStore('w').get(k);
-      r.onsuccess = () => ok(r.result && r.result.H ? r.result : null);
-      r.onerror = () => ok(null);
-    })).catch(() => null).then(e => {
-      if (e) {
-        const M = this.cmem || (this.cmem = new Map());
-        M.set(k, e);
-      }
-      return e;
-    });
-  },
-  chunkStat() {
-    let b = 0;
-    const M = this.cmem || new Map();
-    for (const e of M.values())
-      b += e.H.byteLength + e.T.byteLength + e.K.byteLength;
-    return { chunksInCache: M.size, cacheMB: +(b / 1048576).toFixed(2) };
-  }
-});
 GameEngine.schema['World streaming'] = { worldGrid: { v: GE_STREAM_GRIDS[0], options: GE_STREAM_GRIDS, label: 'World size: one map, or a grid of chunks (each the size of the map) streamed round the player' },
   streamRing: [1, 1, 3, 1, 'Chunks loaded round the player (1 = the 3 x 3 round it)'], streamMaxR: [16, 2, 40, 1, 'Endless: how many chunks out it may go (precision: keep within about 16 km)'],
   streamLod: [1, .25, 4, .05, 'Chunk ground detail distance (\u00d7)'], streamBlend: [90, 0, 400, 5, 'Ground colour eased from the centre map\'s border over (m)'], streamBlendIn: [24, 0, 64, 1, '... taking the colour this many cells inside the map\'s border'], streamPlants: [1, 0, 3, .05, 'Trees and bushes on the chunks (\u00d7)'], streamPlantFar: [1400, 200, 4000, 50, 'Trees on the chunks: drawn out to (m)'],

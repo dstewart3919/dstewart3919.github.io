@@ -16,9 +16,6 @@
    bloomSkip     no bloom chain at all when bloom, light rays and heat haze are all 0 (the picture is the same: nothing would be added).
    lensDirtK     new look, default 0: dirt on the lens lit by the bloom's widest level (every bright light, not just the sun), in the final combine; no pass.
    ===================================================================== */
-const GE_PA_TAA = ['Resolve, then copy (old)', 'One pass (resolve writes the picture too)'];
-const GE_PA_FALL = ['Own full-screen pass (old)', 'Inside the bloom and the final combine'];
-const GE_PA_AO = ['A pass each (old)', 'One pass with the deferred lights'];
 Object.assign(GameEngine.schema['Lens (engine)'], {
   taaDirect: { v: GE_PA_TAA[1], options: GE_PA_TAA, label: 'Anti-aliasing: resolve and copy, or one pass that writes both' },
   fallLensMerge: { v: GE_PA_FALL[1], options: GE_PA_FALL, label: 'Water on the lens: its own pass, or inside the bloom and final combine' },
@@ -26,15 +23,10 @@ Object.assign(GameEngine.schema['Lens (engine)'], {
   bloomSkip: { v: true, label: 'Skip the bloom chain when bloom, rays and haze are all 0' },
   lensDirtK: [0, 0, 2, .05, 'Lens dirt lit by every bright light (from the bloom)']
 });
-/* a step inside a pass names its own time while an audit runs (costs one flag check otherwise) */
-function gePA(lab) {
-  const A = GameEngine.audit;
-  if (A && A.on)
-    A.lap(lab);
-}
 class PostAuditSystem extends PESystem {
   static key = 'postAudit';
-  static needs = [];
+  static needs = ['renderer'];
+  static uses = ['ssao', 'fallLens', 'post', 'commands']; /* asked for when they are there */
   constructor() {
     super('renderer.postAudit', { label: 'Post audit: time every blur and combine pass; the merge switches', file: 'renderer/pe_post_audit.js', groups: ['Lens (engine)'] });
     this.on = false;
@@ -49,7 +41,7 @@ class PostAuditSystem extends PESystem {
   }
   init(R) {
     this.R = R;
-    GameEngine.audit = this;
+    this.R.renderer.postAudit = this;
     let fr = 0;
     Predator.step(this.name, 'post audit: wrap the passes once (they then only check one flag)', () => {
       if (!this.wrapped && ++fr > 2)
@@ -87,10 +79,10 @@ class PostAuditSystem extends PESystem {
     if (this.wrapped)
       return;
     this.wrapped = true;
-    const A = this, G = GameEngine;
+    const A = this;
     for (const p of Predator.passes) {
-      const f = G[p.fn];
-      if (typeof f !== 'function' || f._pa)
+      const f = this.R.core.hook(p.fn);
+      if (typeof f !== 'function' || f.at.fn._pa)
         continue;
       const lab = p.label || p.fn;
       const w = function (X) {
@@ -102,11 +94,11 @@ class PostAuditSystem extends PESystem {
         return r;
       };
       w._pa = 1;
-      G[p.fn] = w;
+      this.R.core.hook(p.fn, w, this.name);
     }
     for (const [fn, lab] of [['taaResolve', 'anti-aliasing (TAA): copy to the picture'], ['aeStep', 'auto exposure meter']]) {
-      const f = G[fn];
-      if (typeof f !== 'function' || f._pa)
+      const f = this.R.core.hook(fn);
+      if (typeof f !== 'function' || f.at.fn._pa)
         continue;
       const w = function (...a) {
         if (!A.on)
@@ -117,7 +109,7 @@ class PostAuditSystem extends PESystem {
         return r;
       };
       w._pa = 1;
-      G[fn] = w;
+      this.R.core.hook(fn, w, this.name);
     }
     if (typeof CloudSurf !== 'undefined' && CloudSurf.draw && !CloudSurf.draw._pa) {
       const f = CloudSurf.draw;
@@ -132,7 +124,7 @@ class PostAuditSystem extends PESystem {
       w._pa = 1;
       CloudSurf.draw = w;
     }
-    const op = G.ownPost;
+    const op = this.R.core.hook('ownPost');
     if (op && !op._pa) {
       const w = function (...a) {
         A.postArgs = a;
@@ -145,7 +137,7 @@ class PostAuditSystem extends PESystem {
         return r;
       };
       w._pa = 1;
-      G.ownPost = w;
+      this.R.core.hook('ownPost', w, this.name);
     }
   }
   frame() {
@@ -198,14 +190,14 @@ class PostAuditSystem extends PESystem {
       }
       out[name] = { old: +Math.min(...a).toFixed(3), merged: +Math.min(...b).toFixed(3) };
     };
-    if (G.taa && G.taa.cur && X.out && X.scT) {
+    if (this.R.renderer.taa && this.R.renderer.taa.cur && X.out && X.scT) {
       const run = v => () => {
         const P = { ...P0, taaDirect: v };
-        G.taaResolve(P, X.eye, X.cam, X.zoom, X.aspect, X.scT, X.out);
+        this.R.renderer.taaResolve(P, X.eye, X.cam, X.zoom, X.aspect, X.scT, X.out);
       };
       pair('TAA resolve (+copy)', run(GE_PA_TAA[0]), run(GE_PA_TAA[1]));
     }
-    if (typeof Ssao !== 'undefined' && Ssao.p && X.g && X.geoOn && Ssao.want(P0)) {
+    if (this.R.ssao && this.R.ssao.p && X.g && X.geoOn && this.R.ssao.want(P0)) {
       const g = X.g;
       if (!this.bL || this.bL.w !== g.w || this.bL.h !== g.h) {
         if (this.bL)
@@ -214,7 +206,7 @@ class PostAuditSystem extends PESystem {
       }
       const cmp = this.cmpP || (this.cmpP = geProgram(GED_CMP)), L = this.bL;
       const old = () => {
-        Ssao.pendL = null;
+        this.R.ssao.pendL = null;
         target(g);
         if (g.T.length >= 3)
           gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.NONE, gl.NONE]);
@@ -227,25 +219,25 @@ class PostAuditSystem extends PESystem {
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         gl.colorMask(true, true, true, true);
         gl.disable(gl.BLEND);
-        Ssao.draw(G, X);
+        this.R.ssao.draw(G, X);
       };
       const neu = () => {
-        Ssao.pendL = L;
-        Ssao.draw(G, X);
+        this.R.ssao.pendL = L;
+        this.R.ssao.draw(G, X);
       };
       pair('deferred compose + occlusion apply (with the occlusion and its blur)', old, neu);
       gl.enable(gl.DEPTH_TEST);
     }
     const pa = this.postArgs;
-    if (pa && typeof FallLensFx !== 'undefined' && typeof EPost !== 'undefined') {
-      const k0 = FallLensFx.k, s0 = FallLensFx.sheet;
-      FallLensFx.k = 1;
-      FallLensFx.sheet = 1;
-      const run = v => () => EPost.run(pa[0], { ...pa[1], fallLensMerge: v }, pa[2], pa[3]);
+    if (pa && this.R.fallLens && this.R.post) {
+      const k0 = this.R.fallLens.k, s0 = this.R.fallLens.sheet;
+      this.R.fallLens.k = 1;
+      this.R.fallLens.sheet = 1;
+      const run = v => () => this.R.post.run(pa[0], { ...pa[1], fallLensMerge: v }, pa[2], pa[3]);
       pair('post chain with water on the lens', run(GE_PA_FALL[0]), run(GE_PA_FALL[1]));
-      FallLensFx.k = k0;
-      FallLensFx.sheet = s0;
-      const run2 = v => () => EPost.run(pa[0], { ...pa[1], bloom: 0, rays: 0, haze: 0, lensDirtK: 0, bloomSkip: v }, pa[2], pa[3]);
+      this.R.fallLens.k = k0;
+      this.R.fallLens.sheet = s0;
+      const run2 = v => () => this.R.post.run(pa[0], { ...pa[1], bloom: 0, rays: 0, haze: 0, lensDirtK: 0, bloomSkip: v }, pa[2], pa[3]);
       pair('post chain with bloom, rays and haze at 0', run2(false), run2(true));
     }
     this.lastBench = { n, size: [rw, rh], ...out };
@@ -260,25 +252,3 @@ class PostAuditSystem extends PESystem {
     return `post audit (${L.frames} frames, drained GPU, ms): ${top} · total ${L.total}` + (B ? ` · bench (ms per run, old/merged): ` + Object.entries(B).filter(([k]) => k !== 'n' && k !== 'size').map(([k, v]) => k + ' ' + v.old + '/' + v.merged).join(' · ') : '');
   }
 }
-/* water on the lens (water/fall_lens.js, GE_FALL_LENS) as a function, so the bloom's bright pass and the final combine can each read the scene through it
-   instead of a full-screen pass making a bent copy first (setting fallLensMerge). uFL = strength, sheet, aspect, time; uFLd scales the bead bend's
-   screen derivative to the full-size pass's (the bright pass is half size). The bend is worked out once per pixel (geFallP), then each tap reads through it
-   (geFallC). Only called under a uniform condition (uFL.x>0), so the derivatives are defined. */
-const GE_FALL_FN = `uniform vec4 uFL; uniform float uFLd;
-  float flH(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
-  float flN(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(flH(i),flH(i+vec2(1,0)),f.x),mix(flH(i+vec2(0,1)),flH(i+vec2(1,1)),f.x),f.y); }
-  /* the bend at this pixel: offset (xy), smear length (z), streak (w); worked out once per pixel and used for every tap of the pass */
-  vec4 geFallP(vec2 uv){ float uK=uFL.x, uSheet=uFL.y, uA=uFL.z, uT=uFL.w; float x=uv.x*uA*7.;
-    float rate=1.2+flN(vec2(x*.6,3.))*1.4; vec2 q=vec2(x,uv.y*2.6+uT*rate*2.4);
-    float s=flN(q)*.6+flN(q*vec2(2.3,1.7)+5.)*.4, s2=flN(vec2(x*3.1,uv.y*6.+uT*rate*4.5)), dr=flN(vec2(uv.x*uA*18.,uv.y*18.+uT*.6));
-    vec2 off=vec2((s-.5)*.07+(s2-.5)*.025,(s-.5)*.035)*uK*uSheet;
-    float drop=smoothstep(.82,.93,dr)*(1.-uSheet)*uK; off+=vec2(dFdx(dr),dFdy(dr))*uFLd*drop*6.;
-    return vec4(off,.012*uK*uSheet,smoothstep(.6,.9,s2)*uK*uSheet); }
-  vec3 geFallC(sampler2D S,vec2 uv,vec4 F){ float uK=uFL.x, uSheet=uFL.y; vec2 o=uv+F.xy; float b=F.z;
-    vec3 c=(texture(S,o).rgb*2.+texture(S,o+vec2(0.,b)).rgb+texture(S,o-vec2(0.,b)).rgb)*.25; float lum=dot(c,vec3(.3,.5,.2));
-    c=mix(c,c*1.12+vec3(.07,.09,.1)*(lum+.15),F.w*.7); c=mix(c,c*vec3(.84,.94,1.)+vec3(.02,.03,.04)*(lum+.2),uK*.4*uSheet); return c; }`;
-/* dirt on the lens, lit by the bloom (setting lensDirtK): smudges and specks, multiplied by a wide bloom level in the final combine */
-const GE_LENS_DIRT = `uniform sampler2D uDirtB; uniform float uDirtK;
-  float ldH(vec2 p){ return fract(sin(dot(p,vec2(41.3,289.1)))*15731.743); }
-  float geDirt(vec2 uv,float asp){ vec2 p=uv*vec2(asp,1.); float m=smoothstep(.5,.85,noise(vec3(p*2.6,4.1)))*.55+smoothstep(.6,.9,noise(vec3(p*7.,9.3)))*.25;
-    vec2 g=p*9., i=floor(g), f=fract(g)-.5; vec2 o=vec2(ldH(i),ldH(i+7.3))-.5; float r=.12+.22*ldH(i+3.1); m+=smoothstep(r,r*.55,length(f-o*.5))*step(.55,ldH(i+11.))*.7; return m; }`;

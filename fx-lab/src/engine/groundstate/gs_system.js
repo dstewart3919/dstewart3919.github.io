@@ -19,7 +19,8 @@
 const GE_GS_STAMP = ['Unified stamp map', 'Footprints only (v84)'];
 class GroundStateSystem extends PESystem {
   static key = 'groundstate';
-  static needs = ['terrain', 'water'];
+  static needs = ['terrain', 'water', 'events', 'frame', 'renderer', 'player'];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('groundstate', { label: 'Ground state: wetness, snow, one stamp map', file: 'groundstate/gs_system.js', groups: ['Ground state'] });
     this.W = null;
@@ -57,7 +58,7 @@ class GroundStateSystem extends PESystem {
     R.commands.on('gsadvance', v => this.advance(v == null || v === '' ? 30 : +v), 'gsadvance [s]: run the wetness and snow map that many seconds ahead now, in the current weather (for tests and repeatable shots)');
     GE.groundState = () => this.report();
     GE.groundAdvance = s => this.advance(s);
-    const E = G.events;
+    const E = this.R.events;
     if (E) {
       E.on('splash', e => this.wetBlob(e.at, Math.max(1, (e.size || 1) * 1.5), 1));
       E.on('boat.hit', e => this.wetBlob(e.at, 3, 1));
@@ -78,7 +79,7 @@ class GroundStateSystem extends PESystem {
     this.W = new Float32Array(N * N);
     this.SN = new Float32Array(N * N);
     this.buf = new Uint8Array(N * N * 4);
-    this.gen = this.G.genN;
+    this.gen = this.R.terrain.genN;
     this.SL = null;
     this.craters = [];
     this.any = false;
@@ -104,7 +105,7 @@ class GroundStateSystem extends PESystem {
   /* per world (and after the land changes): slope, warmth (climate map, C), the land cells (the open sea is always wet, never snowy: set once) and the coast cells
      (spray and swash reach them, so they are updated even when the weather leaves the rest of the island alone) */
   slopes() {
-    const G = this.G, N = GE_N, HW = this.R.terrain.heights, cell = this.R.terrain.size / N, SL = this.SL = new Float32Array(N * N), T = this.T = new Float32Array(N * N), PL2 = G.PL2, SD = G.SD, sea = !!this.R.water.seaBase, land = [], coast = [];
+    const N = GE_N, HW = this.R.terrain.heights, cell = this.R.terrain.size / N, SL = this.SL = new Float32Array(N * N), T = this.T = new Float32Array(N * N), PL2 = this.R.terrain.PL2, SD = this.R.terrain.SD, sea = !!this.R.water.seaBase, land = [], coast = [];
     for (let c = 0; c < N * N; c++) {
       const i = c % N, j = (c - i) / N;
       if (i > 0 && j > 0 && i < N - 1 && j < N - 1) {
@@ -133,15 +134,14 @@ class GroundStateSystem extends PESystem {
     return { rain: ({ Rain: 1, Storm: 1.6, Hail: .4 })[w] * d * reg || 0, snow: ({ Snow: 1, Blizzard: 1.8 })[w] * d * reg || 0, sun: (GE_WX[w] ? GE_WX[w].sun : 1) };
   }
   tick(dt, P) {
-    const G = this.G;
     if (P.groundState === false) {
       if (this.W)
         this.free();
       return;
     }
-    if (!this.R.terrain.heights || G.genJob)
+    if (!this.R.terrain.heights || this.R.terrain.genJob)
       return;
-    if (!this.W || this.gen !== G.genN)
+    if (!this.W || this.gen !== this.R.terrain.genN)
       this.alloc();
     if (!this.SL)
       this.slopes();
@@ -167,8 +167,8 @@ class GroundStateSystem extends PESystem {
   }
   /* one update of every cell: wet, dry, snow, melt; then the bytes for the texture (only marked dirty when one changed) */
   sim(P, dt) {
-    const G = this.G, N = GE_N, HW = this.R.terrain.heights, WD = G.WD, PL2 = G.PL2, SD = G.SD, sea = !!this.R.water.seaBase, W = this.W, SN = this.SN, SL = this.SL, B = this.buf, K = this.kinds(P), sunUp = Math.max(0, (G.sunL || [0, 1, 0])[1]) * K.sun;
-    const sdF = c => SD ? SD[c] : 99, swH = sea ? (G.swH ?? .5) : 0, spK = .03 * Math.max(0, swH - .6) * (P.gsSpray ?? 1), swRun = swH * 1.35 + .2, spTop = swRun + 1 + swH * 1.5, kSp = (P.gsSpray ?? 1), wetR = dt * .05 * K.rain * (P.gsWetRate ?? 1), snowR = dt * .0015 * K.snow * (P.gsSnowRate ?? 1), dryK = dt * (P.gsDryRate ?? 1), meltK = dt * (P.gsMelt ?? 1), SM = .5;
+    const N = GE_N, HW = this.R.terrain.heights, WD = this.R.water.WD, PL2 = this.R.terrain.PL2, SD = this.R.terrain.SD, sea = !!this.R.water.seaBase, W = this.W, SN = this.SN, SL = this.SL, B = this.buf, K = this.kinds(P), sunUp = Math.max(0, (this.R.frame.sunL || [0, 1, 0])[1]) * K.sun;
+    const sdF = c => SD ? SD[c] : 99, swH = sea ? (this.R.renderer.swH ?? .5) : 0, spK = .03 * Math.max(0, swH - .6) * (P.gsSpray ?? 1), swRun = swH * 1.35 + .2, spTop = swRun + 1 + swH * 1.5, kSp = (P.gsSpray ?? 1), wetR = dt * .05 * K.rain * (P.gsWetRate ?? 1), snowR = dt * .0015 * K.snow * (P.gsSnowRate ?? 1), dryK = dt * (P.gsDryRate ?? 1), meltK = dt * (P.gsMelt ?? 1), SM = .5;
     const rain = K.rain, snow = K.snow, sunM = .0012 * sunUp, dryB = .003 + .01 * sunUp, fall = this.fallCells(P), TT = this.T, full = this.full || rain > 0 || snow > 0, L = full ? this.land : this.coast;
     let mw = 0, ms = 0, ch = false, sw = 0, ss = 0, rest = false;
     for (let q = 0; q < L.length; q++) {
@@ -253,7 +253,7 @@ class GroundStateSystem extends PESystem {
   }
   /* cells round each waterfall's pool, with how hard the spray lands there (made again when the falls change) */
   fallCells(P) {
-    const L = this.G.falls;
+    const L = this.R.water.falls;
     if (!L || !L.length || P.falls === false)
       return null;
     if (this.fallsL === L)
@@ -274,10 +274,10 @@ class GroundStateSystem extends PESystem {
     return this.fallC = [...out];
   }
   advance(sec) {
-    const P = this.P(), G = this.G;
+    const P = this.P();
     if (!this.R.terrain.heights)
       return { why: 'no world yet' };
-    if (!this.W || this.gen !== G.genN)
+    if (!this.W || this.gen !== this.R.terrain.genN)
       this.alloc();
     if (!this.SL)
       this.slopes();
@@ -379,7 +379,7 @@ class GroundStateSystem extends PESystem {
   }
   /* ---------- the unified stamp map (the footprint system calls these from its tick) ---------- */
   stampFocus(P, on) {
-    const Y = this.G.ply;
+    const Y = this.R.player.ply;
     if (on)
       return [Y.pos[0], Y.pos[2]];
     const f = this.pend;
@@ -393,7 +393,7 @@ class GroundStateSystem extends PESystem {
     const d = this.snowAt(x, z);
     if (d < .015)
       return undefined;
-    const n = this.G.nAt(x, z, this.pn || (this.pn = [0, 1, 0]));
+    const n = this.R.player.nAt(x, z, this.pn || (this.pn = [0, 1, 0]));
     if (1 - n[1] > (P.rockSlope ?? .36) + .03)
       return undefined;
     const q = Math.round(clamp(d * .8, .012, .16) * 100);
@@ -412,7 +412,7 @@ class GroundStateSystem extends PESystem {
     const S = F.st;
     if (!S)
       return;
-    const G = this.G, Y = G.ply, cx = S.ox, cz = S.oz, L = S.L, K = this.kinds(P), now = this.R.core.time || 0, st = this.st;
+    const Y = this.R.player.ply, cx = S.ox, cz = S.oz, L = S.L, K = this.kinds(P), now = this.R.core.time || 0, st = this.st;
     st.frames++;
     const fx = Y && Y.on ? Y.pos[0] : cx, fz = Y && Y.on ? Y.pos[2] : cz, M = { rim: .3, edge: .002, tread: 0, kick: 0, lumpy: 0, settle: 0, name: 'stamp' }, MC = { ...M, rim: 1.4 }; /* MC: crater chunks stand up to ~1.2x their depth (push sizes the march by rim)  */
     /* craters: chunks and a scorch, for the part of each crater the window did not already hold */
@@ -455,7 +455,7 @@ class GroundStateSystem extends PESystem {
     else
       this.drop = 0;
     /* spray: the band above the swash (by the waves' height) and round waterfall pools, in specks */
-    const sea = !!this.R.water.seaBase, swH = sea ? (G.swH ?? .5) : 0, kSp = P.gsSpray ?? 1;
+    const sea = !!this.R.water.seaBase, swH = sea ? (this.R.renderer.swH ?? .5) : 0, kSp = P.gsSpray ?? 1;
     if (kSp > 0) {
       const nTry = Math.min(6, Math.ceil(dt * 30 * kSp));
       for (let i = 0; i < nTry; i++) {
@@ -475,7 +475,7 @@ class GroundStateSystem extends PESystem {
     }
     /* stamped wetness dries (not while it rains): one small pass over the stamped area, four times a second */
     if (S.wetT > now && K.rain === 0 && now - this.dryT > .25) {
-      const d = (now - this.dryT) * .02 * (P.gsDryRate ?? 1) * (1 + 2 * Math.max(0, (G.sunL || [0, 1, 0])[1]));
+      const d = (now - this.dryT) * .02 * (P.gsDryRate ?? 1) * (1 + 2 * Math.max(0, (this.R.frame.sunL || [0, 1, 0])[1]));
       this.dryT = now;
       this.dry(F, S, Math.min(d, .5));
     }
@@ -483,14 +483,13 @@ class GroundStateSystem extends PESystem {
       this.dryT = now;
   }
   sprayAt(x, z, swH) {
-    const G = this.G;
     let w = 0;
-    if (swH > .15 && G.SD) {
-      const N = GE_N, c = G.cellAt(x, z), h = this.R.terrain.heightAt(x, z), run = swH * 1.35 + .2;
-      if (G.SD[c] < 8 && h > run * .85 && h < run + 1 + swH * 1.5)
+    if (swH > .15 && this.R.terrain.SD) {
+      const N = GE_N, c = this.R.terrain.cellAt(x, z), h = this.R.terrain.heightAt(x, z), run = swH * 1.35 + .2;
+      if (this.R.terrain.SD[c] < 8 && h > run * .85 && h < run + 1 + swH * 1.5)
         w = Math.min(1, (swH - .15) * .8);
     }
-    const L = G.falls;
+    const L = this.R.water.falls;
     if (L)
       for (const F of L) {
         const R = Math.max(6, F.w * .6 + F.h * .4), d = Math.hypot(x - F.base[0], z - F.base[2]);

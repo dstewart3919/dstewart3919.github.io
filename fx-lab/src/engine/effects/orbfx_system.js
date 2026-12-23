@@ -152,7 +152,7 @@ Predator.part('effects', { fields: ['orbS', 'orbCT', 'orbG', 'orbLast', 'orbET',
     },
     /* drawn after the water, into the finished scene: see-through effects then sit over whatever is behind them, sea included */
     orbDraw(P, U) {
-      const o = this.G.orb, i = GE_ORBFX.findIndex(e => e.name === P.orbFx);
+      const o = this.R.entities.orb, i = GE_ORBFX.findIndex(e => e.name === P.orbFx);
       if (!o || i < 0)
         return;
       if (this.orbLast !== P.orbFx) {
@@ -165,18 +165,18 @@ Predator.part('effects', { fields: ['orbS', 'orbCT', 'orbG', 'orbLast', 'orbET',
         }
         this.orbLast = P.orbFx;
       } /* a new effect starts on its own model */
-      const E = GE_ORBFX[i], ET = (this.orbET = (this.orbET || 0) + (this.G.lastDt || .016) * (P.orbSpeed ?? 1)), sk = ['', 'sphere', 'cube', 'torus'][Math.max(0, GE_ORB_SHAPES.indexOf(P.orbShape))] || E.shape || 'sphere', G = this.G.orbShape(sk), pr = this.G.orbProg(i), sp = P.orbSpin ?? 1, T = this.R.core.time || 0;
-      const a = (this.orbA = (this.orbA || 0) + (this.G.lastDt || .016) * .07 * sp) * 1, opq = E.blend === 'opaque', yaw = E.sway ? a * .3 + .7 * Math.sin(T * .4) : a, tl = E.sway ? .3 * Math.sin(T * .7) : 0, cy = Math.cos(yaw * .5), sy = Math.sin(yaw * .5), cx = Math.cos(tl * .5), sx = Math.sin(tl * .5), q = [cy * sx, sy * cx, -sy * sx, cy * cx]; /* turn about up, then (the card) a tilt about its own x */
+      const E = GE_ORBFX[i], ET = (this.orbET = (this.orbET || 0) + (this.R.core.lastDt || .016) * (P.orbSpeed ?? 1)), sk = ['', 'sphere', 'cube', 'torus'][Math.max(0, GE_ORB_SHAPES.indexOf(P.orbShape))] || E.shape || 'sphere', G = this.G.orbShape(sk), pr = this.G.orbProg(i), sp = P.orbSpin ?? 1, T = this.R.core.time || 0;
+      const a = (this.orbA = (this.orbA || 0) + (this.R.core.lastDt || .016) * .07 * sp) * 1, opq = E.blend === 'opaque', yaw = E.sway ? a * .3 + .7 * Math.sin(T * .4) : a, tl = E.sway ? .3 * Math.sin(T * .7) : 0, cy = Math.cos(yaw * .5), sy = Math.sin(yaw * .5), cx = Math.cos(tl * .5), sx = Math.sin(tl * .5), q = [cy * sx, sy * cx, -sy * sx, cy * cx]; /* turn about up, then (the card) a tilt about its own x */
       const K = (E.ctl || []).map(k => +(P[k] ?? GE_ORBCTL[E.name][k][0]));
       while (K.length < 4)
         K.push(1);
       const S = E.strips ? (this.orbS && this.orbS.E === E ? this.orbS : (this.orbS = { E, segs: [] })) : null; /* effects made of lines (bolts, strands): the entry makes segments in the object's own space each frame */
       if (S) {
         S.segs.length = 0;
-        E.strips(S, Math.min(this.G.lastDt || .016, .1) * (P.orbSpeed ?? 1), P, K, (a, b, w, ca, cb, al, fl) => S.segs.push([a, b, w, ca, cb, al, fl]));
+        E.strips(S, Math.min(this.R.core.lastDt || .016, .1) * (P.orbSpeed ?? 1), P, K, (a, b, w, ca, cb, al, fl) => S.segs.push([a, b, w, ca, cb, al, fl]));
       }
       geUse(pr, { ...U, uC: o.c, uRad: o.s, uQ: q, uOrbT: ET, uK: K, uCA: hex2lin(P.orbColA || '#ffffff'), uCB: hex2lin(P.orbColB || '#ffffff'), uOpaque: opq ? 1 : 0, uAdd: E.blend === 'add' ? 1 : 0, uPre: E.blend === 'premul' ? 1 : 0, uPad: E.pad || 1, uDayB: P.orbDay ?? 3, uGlow: P.orbGlow ?? 1, uMorph: E.morph && sk === 'sphere' ? .5 - .5 * Math.cos(T * .35) : 0, uHalf: { cube: [.78, .78, .78], card: [.62, 1, .025], torus: [.98, .3, .98], knot: [.9, .3, .9] }[sk] || [1, 1, 1], ...(E.uni && S ? E.uni(S, P, K) : {}) }); /* uHalf: the model's half-size, for effects that need its box */
-      FXR.refl.bindCube(pr, 'uSkyCube', this.G.sky.tex, 12);
+      FXR.refl.bindCube(pr, 'uSkyCube', this.R.core.skyState.tex, 12);
       gl.activeTexture(gl.TEXTURE0);
       gl.enable(gl.DEPTH_TEST);
       gl.depthFunc(gl.LEQUAL);

@@ -10,7 +10,7 @@ water: the part of  that belongs to this system
 water: the part of  that belongs to this system
 
 
-## `ge_water.js` (6 KB)
+## `ge_water.js` (7 KB)
 terrain compose, water simulation, bake, shore map, update()
 
 
@@ -20,6 +20,10 @@ water: the part of ge_render.js that belongs to this system
 
 ## `sea_state.js` (6 KB)
 water system: sea state physics on the CPU (class SeaState: Beaufort force, JONSWAP spectrum parameters, foam thresholds, wave-height rescale)
+
+
+## `sea_fft_shared.js` (1 KB)
+water: the part of  that belongs to this system
 
 
 ## `sea_fft.js` (20 KB)
@@ -42,7 +46,11 @@ water system: the wave simulation (class SeaSim, own state, `Sea`): spectrum, mi
 under water and the waterline: state, light under water (uwU), CPU wave height (waveJS)
 
 
-## `ge_bedshadow.js` (4 KB)
+## `ge_bedshadow_shared.js` (1 KB)
+water: the part of  that belongs to this system
+
+
+## `ge_bedshadow.js` (3 KB)
 water: the part of  that belongs to this system
 
 
@@ -78,10 +86,10 @@ water system: the patrol boat from sea-state-ocean (class SeaBoat, own state, `B
 water: the part of  that belongs to this system
 
 
-## `sea_boat_system.js` (26 KB)
+## `sea_boat_system.js` (27 KB)
 water: the part of  that belongs to this system
 
-- `constructor()` — Predator Engine · the patrol boat: the system (buoyancy, drive, collisions, controls), its pass and GE.boat (w
+- `constructor()` 
 - `load(host)` 
 - `build(buf)` 
 - `spawn(host)` 
@@ -107,11 +115,15 @@ water: the part of  that belongs to this system
 water: the part of  that belongs to this system
 
 
-## `sea_spray.js` (40 KB)
+## `sea_spray.js` (41 KB)
 water: the part of  that belongs to this system
 
 
-## `water_reflfix.js` (7 KB)
+## `water_reflfix_shared.js` (3 KB)
+water: the part of  that belongs to this system
+
+
+## `water_reflfix.js` (4 KB)
 water: the part of  that belongs to this system
 
 

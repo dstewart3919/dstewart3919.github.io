@@ -22,7 +22,6 @@
         blocked, grey road, cyan wading), the last path (a yellow ribbon), or both; one translucent mesh over the land, one draw.
    Commands: nav (stats), nav path ax az bx bz, nav walk bx bz (the player follows a path there; nav walk stop). Report line: Nav.line().
    ===================================================================== */
-const GE_NAV_T = { walk: 0, road: 1, wade: 2, water: 3, steep: 4, blocked: 5, edge: 6 }, GE_NAV_NAMES = Object.keys(GE_NAV_T);
 const GE_NAV_COL = [[60, 200, 80], [170, 170, 185], [80, 220, 235], [40, 90, 230], [230, 50, 40], [190, 60, 220], [30, 30, 30]];
 const GE_NAV_VS = `#version 300 es
   precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec4 aC; uniform mat4 uVP; uniform vec3 uEye; uniform float uMode; ${GE_BEND} out vec3 vP; out vec4 vC;
@@ -35,7 +34,8 @@ const GE_NAV_FS = `#version 300 es
     o=vec4(c.rgb*(1.-.35*line),c.a*uGrid.z); }`;
 class NavSystem extends PESystem {
   static key = 'nav';
-  static needs = ['events', 'spatial', 'terrain', 'water'];
+  static needs = ['events', 'spatial', 'terrain', 'water', 'player', 'vegetation', 'roads', 'destruct', 'planet', 'lighting'];
+  static uses = ['commands', 'rocks', 'props']; /* asked for when they are there */
   static persist = ['walk', 'last']; /* reload keeps a path being walked */
   constructor() {
     super('ai.nav', { label: 'Navigation: walkable map and paths', file: 'nav/ge_nav.js', groups: ['Navigation'] });
@@ -65,7 +65,7 @@ class NavSystem extends PESystem {
     });
     Predator.expose(this.G, this, {}, { navPath: 'path', navCell: 'cell' });
     Predator.step('ai.nav', 'navigation: build, local rebuilds, path following', (dt, t, P) => this.update(dt, P), 96);
-    Object.assign(GameEngine, { passNav(X) {
+    Predator.define({ passNav(X) {
         N.draw(this, X);
       } });
     Predator.pass({ fn: 'passNav', sys: 'ai.nav', label: 'navigation debug overlay', reads: 'P g geoOn VP U', makes: '', at: 106.5 });
@@ -84,7 +84,7 @@ class NavSystem extends PESystem {
         this.walk = null;
         return 'stopped';
       }
-      const Y = this.G.ply;
+      const Y = this.R.player.ply;
       if (!Y || !Y.on)
         return { error: 'no player: switch the camera to a player mode first' };
       const p = this.path(Y.pos[0], Y.pos[2], n[0], n[1]);
@@ -101,12 +101,12 @@ class NavSystem extends PESystem {
   }
   /* --- building -------------------------------------------------------------------------------------------------- */
   signature(P) {
-    const G = this.G, Rk = this.R.rocks, Pr = this.R.props, SP = this.R.spatial;
+    const Rk = this.R.rocks, Pr = this.R.props, SP = this.R.spatial;
     const lay = n => {
       const l = SP.L.get(n);
       return l ? l.built + ':' + l.n : '-';
     };
-    return [G.genN, this.R.terrain.size, P.navRes, P.navMaxSlope, P.navSlopeCost, P.navWater, P.navRoad, P.navClear, this.ref(Rk && Rk.list), this.ref(this.G.veg && this.G.veg.ch), Pr && Pr.st && Pr.st.rocks ? Pr.st.rocks.length : '-', lay('object'), lay('trunk'), lay('bush')].join('|');
+    return [this.R.terrain.genN, this.R.terrain.size, P.navRes, P.navMaxSlope, P.navSlopeCost, P.navWater, P.navRoad, P.navClear, this.ref(Rk && Rk.list), this.ref(this.R.vegetation.veg && this.R.vegetation.veg.ch), Pr && Pr.st && Pr.st.rocks ? Pr.st.rocks.length : '-', lay('object'), lay('trunk'), lay('bush')].join('|');
   }
   ref(o) {
     if (!o)
@@ -122,8 +122,7 @@ class NavSystem extends PESystem {
       gS: new Float32Array(M), par: new Int32Array(M), stamp: new Uint32Array(M), closed: new Uint32Array(M), run: 0, heap: new Int32Array(M + 1), hf: new Float32Array(M + 1) };
   }
   update(dt, P) {
-    const G = this.G;
-    if (P.nav === false || !this.R.terrain.heights || !G.hAt)
+    if (P.nav === false || !this.R.terrain.heights || !this.R.terrain.heightAt)
       return;
     const sig = this.signature(P);
     if (sig !== this.sig) {
@@ -170,7 +169,7 @@ class NavSystem extends PESystem {
   /* height and material checksums per 16 x 16 block of height cells: an edit that skipped the contract still rebuilds the blocks it touched.
      One band of 16 blocks is checked each frame (4096 cells), so the whole map is looked at every 16 frames */
   bandSums(b, out) {
-    const H = this.R.terrain.heights, I = this.G.ID, N = GE_N;
+    const H = this.R.terrain.heights, I = this.R.terrain.ID, N = GE_N;
     for (let t = 0; t < 16; t++)
       out[b * 16 + t] = 0;
     for (let j = b * 16; j < b * 16 + 16; j++)
@@ -196,9 +195,9 @@ class NavSystem extends PESystem {
   rebuildBox(P, x0, z0, x1, z1) {
     if (this.dynClear)
       this.dynClear(); /* v181: the moving obstacles give their cells back first (nav/nav_dynamic.js) */
-    const g = this.g, G = this.G, n = g.n, cs = g.cs, S = this.R.terrain.size, Hh = S / 2, sea = !!this.R.water.seaBase, N = GE_N, HW = this.R.terrain.heights, same = n === N;
+    const g = this.g, n = g.n, cs = g.cs, S = this.R.terrain.size, Hh = S / 2, sea = !!this.R.water.seaBase, N = GE_N, HW = this.R.terrain.heights, same = n === N;
     const i0 = Math.max(0, Math.floor((x0 + Hh) / cs) - 1), i1 = Math.min(n - 1, Math.ceil((x1 + Hh) / cs) + 1), j0 = Math.max(0, Math.floor((z0 + Hh) / cs) - 1), j1 = Math.min(n - 1, Math.ceil((z1 + Hh) / cs) + 1);
-    const maxS = Math.tan((P.navMaxSlope ?? 38) * Math.PI / 180), sW = P.navSlopeCost ?? 3, road = P.navRoad ?? .6, swim = P.navWater === 'Swim (costly)', ID = G.ID, WD = G.WD, OC = G.OC, RM = G.RM, gnd = g.gnd;
+    const maxS = Math.tan((P.navMaxSlope ?? 38) * Math.PI / 180), sW = P.navSlopeCost ?? 3, road = P.navRoad ?? .6, swim = P.navWater === 'Swim (costly)', ID = this.R.terrain.ID, WD = this.R.water.WD, OC = this.R.terrain.OC, RM = this.R.roads.RM, gnd = g.gnd;
     for (let j = Math.max(0, j0 - 1); j <= Math.min(n - 1, j1 + 1); j++)
       for (let i = Math.max(0, i0 - 1); i <= Math.min(n - 1, i1 + 1); i++)
         gnd[j * n + i] = same ? HW[j * N + i] : this.R.terrain.heightAt((i + .5) * cs - Hh, (j + .5) * cs - Hh);
@@ -211,7 +210,7 @@ class NavSystem extends PESystem {
           g.cost[c] = 1e9;
           continue;
         }
-        const gx = (gnd[c + 1] - gnd[c - 1]) / (2 * cs), gz = (gnd[c + n] - gnd[c - n]) / (2 * cs), sl = Math.hypot(gx, gz), hc = same ? j * N + i : G.cellAt(x, z);
+        const gx = (gnd[c + 1] - gnd[c - 1]) / (2 * cs), gz = (gnd[c + n] - gnd[c - n]) / (2 * cs), sl = Math.hypot(gx, gz), hc = same ? j * N + i : this.R.terrain.cellAt(x, z);
         let ws = sea && OC && OC[hc] ? 0 : WD && WD[hc * 4] > .05 ? HW[hc] + WD[hc * 4] : -1e9;
         if (sea && h < 0)
           ws = Math.max(ws, 0);
@@ -247,7 +246,7 @@ class NavSystem extends PESystem {
   }
   /* what stands on the ground: blocks a cell (its centre within the thing's radius plus the walker's clearance) or adds cost */
   obstacles(P, i0, j0, i1, j1) {
-    const g = this.g, G = this.G, n = g.n, cs = g.cs, Hh = this.R.terrain.size / 2, clr = P.navClear ?? .35, bx0 = i0 * cs - Hh, bx1 = (i1 + 1) * cs - Hh, bz0 = j0 * cs - Hh, bz1 = (j1 + 1) * cs - Hh;
+    const g = this.g, n = g.n, cs = g.cs, Hh = this.R.terrain.size / 2, clr = P.navClear ?? .35, bx0 = i0 * cs - Hh, bx1 = (i1 + 1) * cs - Hh, bz0 = j0 * cs - Hh, bz1 = (j1 + 1) * cs - Hh;
     const disk = (x, z, r, add) => {
       if (x + r + cs < bx0 || x - r - cs > bx1 || z + r + cs < bz0 || z - r - cs > bz1)
         return;
@@ -512,7 +511,7 @@ class NavSystem extends PESystem {
   }
   /* nav walk: the player is steered along the path (the stick forward, turned to the next point) */
   follow(P) {
-    const W = this.walk, Y = this.G.ply;
+    const W = this.walk, Y = this.R.player.ply;
     if (!Y || !Y.on) {
       this.walk = null;
       return;
@@ -611,10 +610,10 @@ class NavSystem extends PESystem {
   }
   /* the map mesh: (M+1)^2 corners over the land, lifted a little over the ground or the water surface */
   mapMesh() {
-    const G = this.G, M = Math.min(this.g.n, 256), S = this.R.terrain.size, Hh = S / 2, D = this.dbg, pos = new Float32Array((M + 1) * (M + 1) * 3), idx = new Uint32Array(M * M * 6), sea = !!this.R.water.seaBase;
+    const M = Math.min(this.g.n, 256), S = this.R.terrain.size, Hh = S / 2, D = this.dbg, pos = new Float32Array((M + 1) * (M + 1) * 3), idx = new Uint32Array(M * M * 6), sea = !!this.R.water.seaBase;
     for (let j = 0; j <= M; j++)
       for (let i = 0; i <= M; i++) {
-        const x = -Hh + i * S / M, z = -Hh + j * S / M, h = this.R.terrain.heightAt(x, z), w = G.stillWaterAt ? G.stillWaterAt(x, z) : -1e9, y = Math.max(h, w, sea ? 0 : -1e9) + .3, o = (j * (M + 1) + i) * 3;
+        const x = -Hh + i * S / M, z = -Hh + j * S / M, h = this.R.terrain.heightAt(x, z), w = this.R.water.stillWaterAt ? this.R.water.stillWaterAt(x, z) : -1e9, y = Math.max(h, w, sea ? 0 : -1e9) + .3, o = (j * (M + 1) + i) * 3;
         pos[o] = x;
         pos[o + 1] = y;
         pos[o + 2] = z;
@@ -629,7 +628,7 @@ class NavSystem extends PESystem {
     this.vao(D, 'map', pos, null, idx);
   }
   pathMesh() {
-    const D = this.dbg, L = this.last, G = this.G;
+    const D = this.dbg, L = this.last;
     if (!L || !L.ok) {
       if (D.path) {
         gl.deleteVertexArray(D.path.vao);
@@ -649,7 +648,7 @@ class NavSystem extends PESystem {
     pts.push([e[0], e[2]]);
     const pos = [], col = [], idx = [], sea = !!this.R.water.seaBase;
     pts.forEach((p, k) => {
-      const q = pts[Math.min(k + 1, pts.length - 1)], o = pts[Math.max(k - 1, 0)], dx = q[0] - o[0], dz = q[1] - o[1], l = Math.hypot(dx, dz) || 1, nx = -dz / l, nz = dx / l, ws = G.stillWaterAt ? G.stillWaterAt(p[0], p[1]) : -1e9;
+      const q = pts[Math.min(k + 1, pts.length - 1)], o = pts[Math.max(k - 1, 0)], dx = q[0] - o[0], dz = q[1] - o[1], l = Math.hypot(dx, dz) || 1, nx = -dz / l, nz = dx / l, ws = this.R.water.stillWaterAt ? this.R.water.stillWaterAt(p[0], p[1]) : -1e9;
       const y = Math.max(this.R.terrain.heightAt(p[0], p[1]), ws, sea ? 0 : -1e9) + .45, f = k / (pts.length - 1);
       pos.push(p[0], y, p[1], p[0], y, p[1]);
       col.push(nx, nz, 1, f, nx, nz, -1, f); /* both edges at the centre line: the vertex shader spreads them by the distance */
@@ -686,7 +685,7 @@ class NavSystem extends PESystem {
     gl.colorMask(true, true, true, false);
     gl.enable(gl.POLYGON_OFFSET_FILL);
     gl.polygonOffset(-2, -8);
-    const base = { uVP: VP, uEye: X.eye || [0, 0, 0], uBendR: U && U.uBendR !== undefined ? U.uBendR : (G.bendR || 0) };
+    const base = { uVP: VP, uEye: X.eye || [0, 0, 0], uBendR: U && U.uBendR !== undefined ? U.uBendR : (this.R.planet.bendR || 0) };
     if (showMap && D.map) {
       geUse(D.prog, { ...base, uMap: { tex: D.tex }, uGrid: [this.R.terrain.size, this.g.n, P.navAlpha ?? .8, 0], uMode: 1 });
       gl.bindVertexArray(D.map.vao);
@@ -704,11 +703,11 @@ class NavSystem extends PESystem {
     gl.disable(gl.BLEND);
     gl.depthMask(true);
     gl.enable(gl.DEPTH_TEST);
-    if (G.pm)
-      G.pm('navigation overlay');
+    if (this.R.lighting.pm)
+      this.R.lighting.pm('navigation overlay');
   }
   report() {
-    return { ...this.stat, fullBuilds: this.nFull, localRebuilds: this.nLocal, walking: !!this.walk, contract: typeof GameEngine.terrainChanged === 'function' ? 'GameEngine.terrainChanged (event terrainChanged)' : 'not in this build: the tile check catches edits' };
+    return { ...this.stat, fullBuilds: this.nFull, localRebuilds: this.nLocal, walking: !!this.walk, contract: typeof this.R.destruct.terrainChanged === 'function' ? 'GameEngine.terrainChanged (event terrainChanged)' : 'not in this build: the tile check catches edits' };
   }
   line() {
     const s = this.stat;

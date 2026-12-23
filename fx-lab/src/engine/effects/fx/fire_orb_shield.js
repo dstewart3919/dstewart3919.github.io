@@ -87,9 +87,9 @@ geOrbFxD({ name: 'Fire orb shield (flames in glass)', from: 'Fire Orb Shield', b
       S.at = .1;
     S.an = [scale, dis, alive, flashT];
     /* embers spiralling up and out (more of them while the shell is burning away), drifting downwind as they age */
-    const hot = hex2lin(V.fsHot), mid = hex2lin(V.fsMid), W = typeof Wind !== 'undefined' && Wind.now ? Wind.now : { x: 0, z: 0, speed: 0 }, cy = Math.cos(-S.yaw), sy = Math.sin(-S.yaw), wk = Math.min(W.speed || 0, 40) * .012, wx = (W.x * cy + W.z * sy) * wk, wz = (-W.x * sy + W.z * cy) * wk, fr = x => x - Math.floor(x), mixc = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k], live = Math.max(alive, dis > .001 ? 1 : 0) * (dis > .001 ? 2 : 1), nE = Math.round(V.fsEmbers);
+    const hot = hex2lin(V.fsHot), mid = hex2lin(V.fsMid), W = Predator.R.wind && Predator.R.wind.now ? Predator.R.wind.now : { x: 0, z: 0, speed: 0 }, cy = Math.cos(-S.yaw), sy = Math.sin(-S.yaw), wk = Math.min(W.speed || 0, 40) * .012, wx = (W.x * cy + W.z * sy) * wk, wz = (-W.x * sy + W.z * cy) * wk, fr = x => x - Math.floor(x), mixc = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k], live = Math.max(alive, dis > .001 ? 1 : 0) * (dis > .001 ? 2 : 1), nE = Math.round(V.fsEmbers);
     /* an ember is never drawn thinner than about a pixel and a half, so the embers still show from far off (the example's are about a pixel at its own framing) */
-    const ob = GameEngine.orb, ey = GameEngine.eye || [0, 0, 0], ew = Math.max(.012, ob && ob.c ? 1.2 / (typeof rh === 'number' && rh > 0 ? rh : 540) * Math.hypot(ey[0] - ob.c[0], ey[1] - ob.c[1], ey[2] - ob.c[2]) / (ob.s || 1) * 1.5 : .012);
+    const ob = Predator.R.entities.orb, ey = Predator.R.frame.eye || [0, 0, 0], ew = Math.max(.012, ob && ob.c ? 1.2 / (typeof rh === 'number' && rh > 0 ? rh : 540) * Math.hypot(ey[0] - ob.c[0], ey[1] - ob.c[1], ey[2] - ob.c[2]) / (ob.s || 1) * 1.5 : .012);
     for (let i = 0; i < nE; i++) {
       const sd = fr(Math.sin(i * 91.17) * 43758.5), ph = fr(T * (.25 + .2 * sd) + sd), a = sd * 6.28 + T * (.6 + sd) * (sd > .5 ? 1 : -1), rr = .85 + ph * 1.2, hh = .08 + ph * 1.7 * sd - 1, d = ph * Math.sqrt(ph);
       const p = [Math.cos(a) * rr + wx * d, hh, Math.sin(a) * rr + wz * d], dv = V3.nrm([Math.cos(a) * .6 + wx, .8, Math.sin(a) * .6 + wz]), q = [p[0] - dv[0] * .09, p[1] - dv[1] * .09, p[2] - dv[2] * .09], it = Math.sin(ph * Math.PI) * 2.2 * live * V.fsHeat / 1.45;
@@ -105,7 +105,7 @@ geOrbFxD({ name: 'Fire orb shield (flames in glass)', from: 'Fire Orb Shield', b
         push([p[0], p[1] - ew, p[2]], [p[0], p[1] + ew, p[2]], ew, mixc(mid, hot, sd * .6), mixc(mid, hot, sd * .6), it, true);
     }
     /* the lamp: the example's light pool on its floor */
-    const t = GameEngine.time || T, fl = .78 + .22 * Math.sin(t * 17.3) * Math.sin(t * 7.1 + 1.3) + .08 * Math.sin(t * 31.7), pw = 40 * V.fsHeat / 1.45 * V.fsPool / .6 * fl * (.3 + .7 * geFxdDark()) * scale * Math.min(1, alive) * (dis > .001 ? Math.max(0, 1 - dis) : 1) + 60 * flashT * V.fsFlash;
+    const t = Predator.R.core.time || T, fl = .78 + .22 * Math.sin(t * 17.3) * Math.sin(t * 7.1 + 1.3) + .08 * Math.sin(t * 31.7), pw = 40 * V.fsHeat / 1.45 * V.fsPool / .6 * fl * (.3 + .7 * geFxdDark()) * scale * Math.min(1, alive) * (dis > .001 ? Math.max(0, 1 - dis) : 1) + 60 * flashT * V.fsFlash;
     S.lights = pw > .05 ? [{ p: [0, 0, 0], c: [mid[0] * pw, mid[1] * pw, mid[2] * pw], r: 9 }] : [];
   },
   uni(S) {

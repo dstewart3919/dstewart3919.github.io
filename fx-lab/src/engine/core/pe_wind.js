@@ -23,7 +23,7 @@ class WindField extends PESystem {
     const S = this;
     this.R = R;
     Predator.step('core.wind', 'global wind: direction, speed, gusts, cloud drift', function (dt, t, P) {
-      S.tick(Math.min(dt || 0, .1), R.engine.time || 0, P);
+      S.tick(Math.min(dt || 0, .1), R.core.time || 0, P);
     }, 6);
     GE.wind = () => ({ ...this.now, cloudX: +this.cloudX.toFixed(1) });
   }

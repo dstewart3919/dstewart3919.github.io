@@ -26,7 +26,15 @@ lighting: the part of ge_render.js that belongs to this system
 light shafts (screen-space and volumetric), player spot lights, atmospheric sky
 
 
-## `ge_horizon.js` (12 KB)
+## `ge_horizon_shared.js` (1 KB)
+lighting: the part of  that belongs to this system
+
+
+## `ge_horizon.js` (13 KB)
+lighting: the part of  that belongs to this system
+
+
+## `ge_probes_shared.js` (1 KB)
 lighting: the part of  that belongs to this system
 
 
@@ -38,15 +46,23 @@ lighting: the part of  that belongs to this system
 lighting: the part of  that belongs to this system
 
 
-## `ge_shaftmedium.js` (5 KB)
+## `ge_shaftmedium_shared.js` (2 KB)
 lighting: the part of  that belongs to this system
 
 
-## `pe_lights.js` (13 KB)
+## `ge_shaftmedium.js` (4 KB)
+lighting: the part of  that belongs to this system
+
+
+## `pe_lights.js` (14 KB)
 lighting: the part of  that belongs to this system
 
 
 ## `street_lamps.js` (9 KB)
+lighting: the part of  that belongs to this system
+
+
+## `pe_deferred_shared.js` (1 KB)
 lighting: the part of  that belongs to this system
 
 
@@ -59,6 +75,10 @@ lighting: the part of  that belongs to this system
 
 
 ## `pe_lightmap.js` (10 KB)
+lighting: the part of  that belongs to this system
+
+
+## `pe_ssao_shared.js` (1 KB)
 lighting: the part of  that belongs to this system
 
 

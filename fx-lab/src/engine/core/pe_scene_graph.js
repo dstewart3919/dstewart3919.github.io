@@ -24,6 +24,7 @@
 class SceneGraphSystem extends PESystem {
   static key = 'sceneGraph';
   static needs = [];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('core.sceneGraph', { label: 'Scene graph: parent and child transforms, worked out only for what moved', file: 'core/pe_scene_graph.js', groups: ['Scene'] });
     this.cap = 0;

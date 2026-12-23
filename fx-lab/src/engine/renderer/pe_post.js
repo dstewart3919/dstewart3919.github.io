@@ -9,7 +9,8 @@
    ===================================================================== */
 class EnginePost extends PESystem {
   static key = 'post';
-  static needs = [];
+  static needs = ['camera', 'renderer'];
+  static uses = ['fallLens', 'emissive']; /* asked for when they are there */
   constructor() {
     super('renderer.post', { label: 'Post chain: bloom, rays, tone mapping, colour, grade', file: 'renderer/pe_post.js', groups: ['Lens (engine)'] });
     this.pp = null;
@@ -21,9 +22,9 @@ class EnginePost extends PESystem {
   init(R) {
     this.R = R;
     const S = this;
-    GameEngine.ownPost = function (src, P, t, light) {
+    this.R.core.hook('ownPost', function (src, P, t, light) {
       S.run(src, P, t, light);
-    }; /* the page calls this instead of its own chain while the engine is on screen */
+    }); /* the page calls this instead of its own chain while the engine is on screen */
   }
   progs() {
     if (this.pp)
@@ -110,7 +111,7 @@ uniform sampler2D uScene,uBloom,uRays; ${GE_FALL_FN} ${GE_LENS_DIRT} vec4 gF; ve
     pass(this.pp.comp, { uFL: FL, uFLd: 1, uDirtK: dk > 0 && dl ? dk : 0, uDirtB: dl || this.bL[0], uScene: src, uBloom: this.bL[0], uRays: this.rF, uTM: { i: Math.max(0, ['ACES', 'PBR Neutral', 'None', 'AgX'].indexOf(P.tonemap || 'ACES')) }, uExposure: P.exposure, uBloomI: P.bloom / this.bL.length, uRaysI: P.rays, uRayCol: hex2lin(P.rayColor),
       uHaze: P.haze, uHazeScale: P.hazeScale, uHazeSpeed: P.hazeSpeed, uTime: t, uVig: P.vignette, uGrain: P.grain, uAspect: this.w / this.h,
       uHue: P.hue * Math.PI / 180, uSat: P.saturation, uCon: P.contrast, uTint: hex2rgb(P.tint), uVib: P.vibrance || 0, uSharp: P.sharpen || 0, uTx: [1 / this.w, 1 / this.h],
-      ...(cf => ({ uCamFx: cf ? [cf.blur || 0, cf.ca || 0, cf.vig || 0, cf.grain || 0] : [0, 0, 0, 0], uCamFx2: cf ? [cf.bars || 0, cf.flash || 0, 0, 0] : [0, 0, 0, 0], uFlashC: cf && cf.flashC || [1, 1, 1] }))(GameEngine.camFx), ...(g => g && g.tex ? { uLut: { tex: g.tex }, uLutK: g.k } : { uLutK: 0 })(GameEngine.grade) }, null);
+      ...(cf => ({ uCamFx: cf ? [cf.blur || 0, cf.ca || 0, cf.vig || 0, cf.grain || 0] : [0, 0, 0, 0], uCamFx2: cf ? [cf.bars || 0, cf.flash || 0, 0, 0] : [0, 0, 0, 0], uFlashC: cf && cf.flashC || [1, 1, 1] }))(this.R.camera.camFx), ...(g => g && g.tex ? { uLut: { tex: g.tex }, uLutK: g.k } : { uLutK: 0 })(this.R.renderer.gradeLut) }, null);
   }
   /* the page's runPost, with this engine's buffers (copied in v139) */
   run(src, P, t, light) {
@@ -130,10 +131,10 @@ uniform sampler2D uScene,uBloom,uRays; ${GE_FALL_FN} ${GE_LENS_DIRT} vec4 gF; ve
     gePA('(post start)');
     this.fl = null;
     const flM = (P.fallLensMerge || GE_PA_FALL[1]) !== GE_PA_FALL[0];
-    for (const fx of GameEngine.screenFx || [])
+    for (const fx of this.R.renderer.screenFx || [])
       if (fx.on()) {
-        if (flM && fx.name === 'water on the lens' && typeof FallLensFx !== 'undefined') {
-          this.fl = [Math.min(FallLensFx.k, 1.2), FallLensFx.sheet, src.w / src.h, t];
+        if (flM && fx.name === 'water on the lens' && this.R.fallLens) {
+          this.fl = [Math.min(this.R.fallLens.k, 1.2), this.R.fallLens.sheet, src.w / src.h, t];
           continue;
         }
         src = fx.apply(src, t);
@@ -149,12 +150,12 @@ uniform sampler2D uScene,uBloom,uRays; ${GE_FALL_FN} ${GE_LENS_DIRT} vec4 gF; ve
       return this.comp(src, P, t);
     } /* v181: nothing would be added */
     {
-      const em = typeof Emissive !== 'undefined' ? Emissive.tex() : null, md = em ? Emissive.mode(P) : 0;
+      const em = this.R.emissive ? this.R.emissive.tex() : null, md = em ? this.R.emissive.mode(P) : 0;
       pass(this.pp.pre, { uFL: this.fl || [0, 1, 1, 0], uFLd: .5, uSrc: src, uTexel: src.texel, uThresh: P.bloomThresh, uKnee: .5, uEm: em || src, uEmK: P.emissiveK ?? 1, uEmMode: md }, this.bL[0]);
       gePA('post: bloom bright pass (+emissive layer)');
     } /* one bright pass, one blur, for every source */
     if (P.rays > 0)
-      pass(this.pp.rays, { uSrc: this.bL[0], uLight: light || [.5, .5], uDensity: P.rayDensity, uDecay: P.rayDecay, uN: P.raySamples, uFade: GameEngine.rayFade ? 1 : 0 }, this.rF);
+      pass(this.pp.rays, { uSrc: this.bL[0], uLight: light || [.5, .5], uDensity: P.rayDensity, uDecay: P.rayDecay, uN: P.raySamples, uFade: this.R.renderer.rayFade ? 1 : 0 }, this.rF);
     else {
       target(this.rF);
       gl.clearColor(0, 0, 0, 1);

@@ -50,6 +50,7 @@ const GE_TXM = (() => {
 class TextureManager extends PESystem {
   static key = 'textures';
   static needs = [];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('assets.textures', { label: 'Texture manager: every texture and render buffer on the GPU, counted', file: 'assets/pe_textures.js', groups: ['Resources'] });
     this.on = true;

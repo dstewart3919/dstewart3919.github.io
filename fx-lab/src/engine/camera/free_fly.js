@@ -15,8 +15,9 @@ Object.assign(GameEngine.schema.Camera, {
   freeGlide: { v: .18, min: 0, max: 1, step: .02, label: 'Free fly: smoothness (s to start and stop)', when: P => P.camMode === GE_FREE }
 });
 class FreeFlySystem extends PESystem {
-  static key = 'camera.free';
-  static needs = [];
+  static key = 'freeFly';
+  static needs = ['frame', 'water', 'terrain', 'camera', 'player'];
+  static uses = ['holes', 'commands']; /* asked for when they are there */
   constructor() {
     super('camera.free', { label: 'Camera: free fly', file: 'camera/free_fly.js', groups: [] });
     this.pos = [0, 80, 0];
@@ -96,7 +97,7 @@ class FreeFlySystem extends PESystem {
   }
   /* the pose of the picture on screen (coming from another camera mode) */
   fromView() {
-    const e = this.G.eye, f = this.G.cam && this.G.cam.f;
+    const e = this.R.frame.eye, f = this.R.frame.cam && this.R.frame.cam.f;
     if (!e || !f)
       return;
     this.seat = false;
@@ -114,8 +115,8 @@ class FreeFlySystem extends PESystem {
   floor(x, y, z, P) {
     const T = this.R.terrain, h = T.heightAt(x, z);
     if (P.flyDive !== false)
-      return (typeof Holes !== 'undefined' ? Holes.ground(x, y, z, h) : h) + .8;
-    return Math.max(h, this.G.waterAt(x, z), this.R.water.seaBase ? 0 : -1e9) + 1;
+      return (this.R.holes ? this.R.holes.ground(x, y, z, h) : h) + .8;
+    return Math.max(h, this.R.water.waterAt(x, z), this.R.water.seaBase ? 0 : -1e9) + 1;
   }
   height() {
     const p = this.pos;
@@ -139,7 +140,7 @@ class FreeFlySystem extends PESystem {
         this.vel[i] = 0;
       p[i] += this.vel[i] * dt + look[i] * d;
     }
-    const lim = this.R.terrain.size * Math.max(12, this.G.streamLim || 0);
+    const lim = this.R.terrain.size * Math.max(12, this.R.terrain.streamLim || 0);
     p[0] = clamp(p[0], -lim, lim);
     p[2] = clamp(p[2], -lim, lim);
     const lo = this.floor(p[0], p[1], p[2], P);
@@ -151,7 +152,7 @@ class FreeFlySystem extends PESystem {
   }
   /* the rest of the engine sees the camera's height as the camera distance (detail levels, depth range), as in the other flying mode */
   view(P) {
-    this.G.zNear = null;
+    this.R.camera.zNear = null;
     if (this.seat)
       return P;
     const Q = Object.create(P);
@@ -170,7 +171,7 @@ class FreeFlySystem extends PESystem {
       this.vel = [0, 0, 0];
       this.dolly = 0;
     }
-    else if (!this.G.cap) {
+    else if (!this.R.core.capture) {
       const now = performance.now(), dt = this.last ? Math.min((now - this.last) / 1000, .1) : 0;
       this.last = now;
       if (dt > 0)
@@ -181,8 +182,8 @@ class FreeFlySystem extends PESystem {
       eye[i] = p[i];
       ta[i] = p[i] + f[i];
     }
-    this.G.camUp = null;
-    this.G.rigFree = true; /* the planet places this eye as given */
+    this.R.player.camUp = null;
+    this.R.camera.rigFree = true; /* the planet places this eye as given */
   }
   look(dx, dy, P) {
     const s = P.freeLook ?? 1;
@@ -270,7 +271,7 @@ class FreeFlySystem extends PESystem {
     });
     mk('left:50%;top:58px;transform:translateX(-50%);padding:7px 14px;white-space:nowrap;', 'Free fly \u00b7 next camera \u25b8').addEventListener('pointerdown', e => {
       e.preventDefault();
-      this.G.playCycle(state.game_engine.fx);
+      this.R.camera.playCycle(state.game_engine.fx);
     });
     const tip = mk('left:50%;bottom:74px;transform:translateX(-50%);padding:5px 12px;border:none;background:rgba(18,20,26,.35);font-weight:500;font-size:11.5px;white-space:nowrap;pointer-events:none;', 'Drag to look \u00b7 stick to move \u00b7 double-tap: next mode');
     setTimeout(() => tip.remove(), 6000);
@@ -323,51 +324,51 @@ class FreeFlySystem extends PESystem {
 Predator.auto(FreeFlySystem, 'FreeFly');
 /* the engine's camera calls, answered here while free fly is the mode (called from init: the boat puts its own on in its init, and these go over them) */
 function geFreeInstall(G) {
-  const ps = G.playSync, pv = G.playView, pc = G.playCam, zm = G.zoom, pt = G.pointer, bt = G.bmTake, ba = G.bmApply, fly = P => typeof FreeFly !== 'undefined' && FreeFly.G && FreeFly.live(P);
-  G.playSync = function (P) {
+  const ps = Predator.R.core.hook('playSync'), pv = Predator.R.core.hook('playView'), pc = Predator.R.core.hook('playCam'), zm = Predator.R.core.hook('zoom'), pt = Predator.R.core.hook('pointer'), bt = Predator.R.core.hook('bmTake'), ba = Predator.R.core.hook('bmApply'), fly = P => Predator.R.freeFly && Predator.R.freeFly.G && Predator.R.freeFly.live(P);
+  Predator.R.core.hook('playSync', function (P) {
     const r = ps.call(this, P);
-    if (typeof FreeFly !== 'undefined' && FreeFly.G)
-      FreeFly.sync(P);
+    if (Predator.R.freeFly && Predator.R.freeFly.G)
+      Predator.R.freeFly.sync(P);
     return r;
-  };
-  G.playView = function (P) {
+  });
+  Predator.R.core.hook('playView', function (P) {
     if (!fly(P))
       return pv.call(this, P);
-    return FreeFly.view(P);
-  };
-  G.playCam = function (P, eye, ta) {
+    return Predator.R.freeFly.view(P);
+  });
+  Predator.R.core.hook('playCam', function (P, eye, ta) {
     if (!fly(P))
       return pc.call(this, P, eye, ta);
-    FreeFly.place(P, eye, ta);
-  };
-  G.zoom = function (f, P) {
+    Predator.R.freeFly.place(P, eye, ta);
+  });
+  Predator.R.core.hook('zoom', function (f, P) {
     if (!fly(P))
       return zm.call(this, f, P);
-    FreeFly.zoom(f);
+    Predator.R.freeFly.zoom(f);
     return null;
-  };
-  G.pointer = function (e, P) {
+  });
+  Predator.R.core.hook('pointer', function (e, P) {
     if (!fly(P) || GE_TOOLS.indexOf(P.tool) > 1)
       return pt.call(this, e, P);
     if (!e.first)
-      FreeFly.look(e.dx, e.dy, P);
-  };
+      Predator.R.freeFly.look(e.dx, e.dy, P);
+  });
   /* bookmarks keep the pose */
-  G.bmTake = function (name) {
-    const b = bt.call(this, name), s = FreeFly.report();
+  Predator.R.core.hook('bmTake', function (name) {
+    const b = bt.call(this, name), s = Predator.R.freeFly.report();
     if (b.mode === GE_FREE)
       b.free = { pos: s.pos, yaw: s.yaw, pitch: s.pitch };
     return b;
-  };
-  G.bmApply = function (b, o) {
+  });
+  Predator.R.core.hook('bmApply', function (b, o) {
     const r = ba.call(this, b, o);
-    if (b && FreeFly.live(state.game_engine.fx)) {
-      FreeFly.sig = FreeFly.sigOf(state.game_engine.fx);
+    if (b && Predator.R.freeFly.live(state.game_engine.fx)) {
+      Predator.R.freeFly.sig = Predator.R.freeFly.sigOf(state.game_engine.fx);
       if (b.free)
-        FreeFly.api(b.free);
+        Predator.R.freeFly.api(b.free);
       else
-        FreeFly.seat = true;
+        Predator.R.freeFly.seat = true;
     }
     return r;
-  };
+  });
 }

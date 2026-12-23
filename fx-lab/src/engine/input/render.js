@@ -1,7 +1,9 @@
 /* Predator Engine · input · from ge_render.js (split by system in v99) */
 class InputSystem extends PESystem {
   static key = 'input';
-  static needs = [];
+  static needs = ['frame', 'camera', 'terrain', 'roads', 'vegetation'];
+  static uses = ['propsMap']; /* asked for when they are there */
+  static persist = ['brush']; /* the brush's place is kept across reload */
   constructor() {
     super('input', { label: 'Input and controls', file: 'input/render.js', groups: [] });
     this.brush = null;
@@ -25,36 +27,36 @@ class InputSystem extends PESystem {
       return ['orbit', 'pitch'];
     }
     if (ti === 1) {
-      if (!this.G.cam)
+      if (!this.R.frame.cam)
         return;
-      const k = P.camDist * 1.1, r = this.G.cam.r, a = P.orbit + this.G.ot, fx = -Math.sin(a), fz = -Math.cos(a);
-      P.tx = clamp(P.tx - (r[0] * e.dx * this.G.aspect + fx * e.dy) * k, -900, 900);
-      P.tz = clamp(P.tz - (r[2] * e.dx * this.G.aspect + fz * e.dy) * k, -900, 900);
+      const k = P.camDist * 1.1, r = this.R.frame.cam.r, a = P.orbit + this.R.camera.ot, fx = -Math.sin(a), fz = -Math.cos(a);
+      P.tx = clamp(P.tx - (r[0] * e.dx * this.R.frame.aspect + fx * e.dy) * k, -900, 900);
+      P.tz = clamp(P.tz - (r[2] * e.dx * this.R.frame.aspect + fz * e.dy) * k, -900, 900);
       return ['tx', 'tz'];
     }
-    const hit = this.G.pick(e);
+    const hit = this.R.terrain.pick(e);
     if (!hit)
       return;
     this.brush = [hit.x, hit.z, this.R.core.time];
-    if (typeof PropsMap !== 'undefined' && PropsMap.dab(P.tool, hit, P, !!e.first))
+    if (this.R.propsMap && this.R.propsMap.dab(P.tool, hit, P, !!e.first))
       return []; /* v181: the props map's paint tools (props/props_map.js) */
-    this.G.dab(ti, hit, P, !!e.first);
+    this.R.terrain.dab(ti, hit, P, !!e.first);
     return [];
   }
   pointerUp() {
-    if (this.G.draft) {
-      const d = this.G.draft, P = state.game_engine.fx;
-      this.G.draft = null;
-      if (d.pts.length > 1 && this.G.H) {
-        this.G.roadAdd(P, d.pts, Math.max(0, GE_ROADS.indexOf(P.roadType)), P.roadW, false);
-        this.G.roadMesh();
-        this.G.dT = true;
-        this.G.dPl = true;
-        this.G.dScatter = this.R.core.time + .2;
+    if (this.R.terrain.draft) {
+      const d = this.R.terrain.draft, P = state.game_engine.fx;
+      this.R.terrain.draft = null;
+      if (d.pts.length > 1 && this.R.terrain.H) {
+        this.R.roads.roadAdd(P, d.pts, Math.max(0, GE_ROADS.indexOf(P.roadType)), P.roadW, false);
+        this.R.roads.roadMesh();
+        this.R.terrain.dT = true;
+        this.R.terrain.dPl = true;
+        this.R.vegetation.dScatter = this.R.core.time + .2;
       }
     }
-    if (this.G.dScatter != null)
-      this.G.dScatter = Math.min(this.G.dScatter, this.R.core.time + .05);
+    if (this.R.vegetation.dScatter != null)
+      this.R.vegetation.dScatter = Math.min(this.R.vegetation.dScatter, this.R.core.time + .05);
   }
 }
 Predator.forward('input', { "pointer": "pointer", "pointerUp": "pointerUp" }); /* the engine's old method names, usable from load (see Predator.forward) */

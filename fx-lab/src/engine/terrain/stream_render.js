@@ -59,7 +59,7 @@ const GE_STREAM_DFS = `#version 300 es
   precision highp float; out vec4 o; void main(){ o=vec4(0.); }`;
 Object.assign(WorldStreamSystem.prototype, {
   prog(k) {
-    const p = this.G.p;
+    const p = Predator.R.core.programs;
     if (k === 't')
       return p.streamT || (p.streamT = geProgram(GE_STREAM_FS(), GE_STREAM_VS));
     if (k === 'td')
@@ -166,7 +166,7 @@ Object.assign(WorldStreamSystem.prototype, {
     this.draws = 0;
     if (!this.on || !X.geoOn || !X.fin || !this.chunks.size)
       return;
-    const P = X.P, G = this.G, U = X.U, eye = X.eye, pl = FXR.planes(X.VP), R = X.Rp || 0, base = Math.max(1, X.stride || 1), k = P.streamLod ?? 1, list = [];
+    const P = X.P, U = X.U, eye = X.eye, pl = FXR.planes(X.VP), R = X.Rp || 0, base = Math.max(1, X.stride || 1), k = P.streamLod ?? 1, list = [];
     for (const c of this.chunks.values()) {
       if (!c.tex)
         continue;
@@ -189,9 +189,9 @@ Object.assign(WorldStreamSystem.prototype, {
     gl.disable(gl.CULL_FACE);
     if (list.length) {
       const p = this.prog('t');
-      geUse(p, { ...U, uSI: this.ids5.slice(0, 4), uSB: [this.ids5[4], geStreamStyle(this.WP || P).coniferH, 0, 0], uBeachH: P.beachH ?? 4.5, uSnowH: P.snowH ?? 95, uRockS: P.rockSlope ?? .36, uSM: [G.mac && G.mac.ok && U.uMac ? 1 : 0, P.streamBlend ?? 90, (P.streamBlendIn ?? 24) / GE_N, 0] });
+      geUse(p, { ...U, uSI: this.ids5.slice(0, 4), uSB: [this.ids5[4], geStreamStyle(this.WP || P).coniferH, 0, 0], uBeachH: P.beachH ?? 4.5, uSnowH: P.snowH ?? 95, uRockS: P.rockSlope ?? .36, uSM: [Predator.R.terrain.mac && Predator.R.terrain.mac.ok && U.uMac ? 1 : 0, P.streamBlend ?? 90, (P.streamBlendIn ?? 24) / GE_N, 0] });
       gl.activeTexture(gl.TEXTURE14);
-      gl.bindTexture(gl.TEXTURE_2D_ARRAY, G.matT);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, Predator.R.texcomp.matT);
       if (p.u.uMat != null)
         gl.uniform1i(p.u.uMat, 14);
       this.tris = this.ground(p, list, R);
@@ -204,7 +204,7 @@ Object.assign(WorldStreamSystem.prototype, {
   drawDepth(P, U) {
     if (!this.on || !this.chunks.size || !U || !U.uVP)
       return;
-    const eye = this.G.eye || [0, 0, 0], far = P.shadowFar ?? 520, pl = FXR.planes(U.uVP), list = [];
+    const eye = Predator.R.frame.eye || [0, 0, 0], far = P.shadowFar ?? 520, pl = FXR.planes(U.uVP), list = [];
     for (const c of this.chunks.values()) {
       if (!c.tex)
         continue;
@@ -224,7 +224,7 @@ Object.assign(WorldStreamSystem.prototype, {
       this.ground(p, list, 0);
     }
     this.drawRocks({ uVP: U.uVP, uBendR: 0 }, true, pl);
-    this.drawPlants(P, { uVP: U.uVP, uTime: this.G.time, uWindK: 0, uWind: U.uWind || 0, uBendR: 0 }, true, eye);
+    this.drawPlants(P, { uVP: U.uVP, uTime: Predator.R.core.time, uWindK: 0, uWind: U.uWind || 0, uBendR: 0 }, true, eye);
     gl.bindVertexArray(quadVAO);
   },
   /* ---------- rocks: the rock system's shapes, instanced ---------- */
@@ -273,7 +273,7 @@ Object.assign(WorldStreamSystem.prototype, {
       const T = TY[u.k] || (TY[u.k] = RockGen.TYPES.find(t => t.id === u.k));
       if (!T)
         continue;
-      const x = K[o], y = K[o + 1], z = K[o + 2], size = T.size * (u.sz0 + (u.sz1 - u.sz0) * K[o + 4]), sink = sinkK * (.6 + .8 * K[o + 7]), ty = y - g.minY * size - sink * g.height * size, cc = (typeof MatMgr !== 'undefined' ? MatMgr.rgb('rock.' + u.k, GE_ROCK_COL[u.k]) : GE_ROCK_COL[u.k]) || [.3, .3, .3], tint = .85 + .3 * gpHash3(x * 3, z * 3, 9);
+      const x = K[o], y = K[o + 1], z = K[o + 2], size = T.size * (u.sz0 + (u.sz1 - u.sz0) * K[o + 4]), sink = sinkK * (.6 + .8 * K[o + 7]), ty = y - g.minY * size - sink * g.height * size, cc = (Predator.R.matMgr ? Predator.R.matMgr.rgb('rock.' + u.k, GE_ROCK_COL[u.k]) : GE_ROCK_COL[u.k]) || [.3, .3, .3], tint = .85 + .3 * gpHash3(x * 3, z * 3, 9);
       out.push({ kind: u.k, v: K[o + 6], x, z, y, ty, yaw: K[o + 3], size, col: [cc[0] * tint, cc[1] * tint, cc[2] * tint], cy: ty + (g.minY + g.height * .5) * size, hr: Math.max(.05, g.hr * size * .8), vr: Math.max(.05, g.height * size * .5), collide: coll });
     }
     /* the chunk's own collision grid (24 m cells): a sphere tests only the rocks in the cells it touches */
@@ -300,7 +300,7 @@ Object.assign(WorldStreamSystem.prototype, {
   },
   /* every loaded chunk's rocks: one instance list grouped by shape, and the collision list */
   instRocks(P) {
-    const out = [], V = typeof Rocks !== 'undefined' ? Rocks.variants : null;
+    const out = [], V = Predator.R.rocks ? Predator.R.rocks.variants : null;
     this.rockList = out;
     this.rockGroups = [];
     this.rockVs = V;
@@ -346,7 +346,7 @@ Object.assign(WorldStreamSystem.prototype, {
     this.rockVs = V;
   },
   drawRocks(U, depth, pl) {
-    if (!depth && typeof Rocks !== 'undefined' && Rocks.variants !== this.rockVs && this.chunks.size)
+    if (!depth && Predator.R.rocks && Predator.R.rocks.variants !== this.rockVs && this.chunks.size)
       this.dirtySet = true;
     const Gs = this.rockGroups;
     if (!Gs || !Gs.length)
@@ -441,7 +441,7 @@ Object.assign(WorldStreamSystem.prototype, {
   },
   /* the trees on the loaded chunks into near (far mesh), far (picture) and shadow lists, tile by tile */
   instPlants(P, eye) {
-    const V = this.G.veg;
+    const V = Predator.R.vegetation.veg;
     if (!V || !V.sets || V.queue && V.queue.length)
       return false;
     const meshD = Math.min(320, (P.streamPlantFar ?? 1400) * .25) * (P.streamLod ?? 1), sprD = P.streamPlantFar ?? 1400, shD = Math.min(P.shadowFar ?? 520, 240);
@@ -517,11 +517,10 @@ Object.assign(WorldStreamSystem.prototype, {
   drawPlants(P, U, depth, eye) {
     if (P.plants === false || P.onPlants === false)
       return;
-    const G = this.G;
     if (!depth) {
       const e = this.pEye;
-      if (this.plantsDirty || !e || Math.hypot(eye[0] - e[0], eye[2] - e[2]) > 8 || this.vegQ !== (G.veg && G.veg.sets)) {
-        if (this.vegQ !== (G.veg && G.veg.sets) && this.pv) {
+      if (this.plantsDirty || !e || Math.hypot(eye[0] - e[0], eye[2] - e[2]) > 8 || this.vegQ !== (Predator.R.vegetation.veg && Predator.R.vegetation.veg.sets)) {
+        if (this.vegQ !== (Predator.R.vegetation.veg && Predator.R.vegetation.veg.sets) && this.pv) {
           for (const v of this.pv.values())
             gl.deleteVertexArray(v);
           this.pv.clear();
@@ -532,7 +531,7 @@ Object.assign(WorldStreamSystem.prototype, {
         if (ok) {
           this.plantsDirty = !!this.plantsMore;
           this.pEye = eye.slice();
-          this.vegQ = G.veg.sets;
+          this.vegQ = Predator.R.vegetation.veg.sets;
         }
       }
     }
@@ -588,14 +587,14 @@ Object.assign(WorldStreamSystem.prototype, {
     };
     gl.disable(gl.CULL_FACE);
     if (depth) {
-      if (G.p.pDepth)
-        run(G.p.pDepth, 2, 2);
+      if (Predator.R.core.programs.pDepth)
+        run(Predator.R.core.programs.pDepth, 2, 2);
       return;
     }
-    if (G.p.plant)
-      run(G.p.plant, 0, 1);
-    if (G.p.pSprite)
-      run(G.p.pSprite, 1, 3);
+    if (Predator.R.core.programs.plant)
+      run(Predator.R.core.programs.plant, 0, 1);
+    if (Predator.R.core.programs.pSprite)
+      run(Predator.R.core.programs.pSprite, 1, 3);
   },
   instFree() {
     this.pl = null;

@@ -27,7 +27,8 @@ const GE_DETAIL_VS = `#version 300 es
     h+=texture(uDet,xz/uS+.5).r*uDK.x*w; vP=vec3(xz.x,h,xz.y); gl_Position=uVP*vec4(geBend(vP),1.); }`;
 class DetailMeshSystem extends PESystem {
   static key = 'detailmesh';
-  static needs = ['terrain', 'water'];
+  static needs = ['terrain', 'water', 'frame', 'vegetation', 'texcomp'];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('terrain.detailmesh', { label: 'Near-camera detail mesh: the fine relief as geometry', file: 'terrain/detail_mesh.js', groups: ['TerrainDetail'] });
     this.tex = null;
@@ -47,9 +48,9 @@ class DetailMeshSystem extends PESystem {
   init(R) {
     this.R = R;
     const G = this.G = R.engine, S = this;
-    const rb = G.reliefBake;
+    const rb = this.R.core.hook('reliefBake');
     if (typeof rb === 'function')
-      G.reliefBake = function (P) {
+      this.R.core.hook('reliefBake', function (P) {
         try {
           if (this.rel && this.rel.hi)
             S.capture(this.rel, P);
@@ -60,7 +61,7 @@ class DetailMeshSystem extends PESystem {
           console.warn('detail mesh', e);
         }
         return rb.apply(this, arguments);
-      };
+      });
     R.commands.on('detailmesh', a => {
       if (a) {
         const m = GE_DETAIL_MODES.find(o => o.toLowerCase().startsWith(String(a).toLowerCase()));
@@ -76,10 +77,10 @@ class DetailMeshSystem extends PESystem {
   }
   /* the detail height from the erosion's fine height map: what the 256 grid does not hold */
   capture(rel, P) {
-    const t0 = performance.now(), G = this.G, n = rel.n, hi = rel.hi, low = rel.low, N = GE_N;
+    const t0 = performance.now(), n = rel.n, hi = rel.hi, low = rel.low, N = GE_N;
     if (!hi || !low || hi.length !== n * n)
       return;
-    const RD = G.RD, HW = this.R.terrain.heights, bw = this.R.water.seaBase, bh = P.beachH ?? 2, Mk = new Float32Array(N * N);
+    const RD = this.R.terrain.RD, HW = this.R.terrain.heights, bw = this.R.water.seaBase, bh = P.beachH ?? 2, Mk = new Float32Array(N * N);
     for (let c = 0; c < N * N; c++)
       Mk[c] = (RD ? geSS(1.1, 2.6, RD[c]) : 1) * (bw && HW ? geSS(bh + 1.5, bh + 8, HW[c]) : 1);
     const D = new Float32Array(n * n), bil = (A, u, v) => {
@@ -122,11 +123,11 @@ class DetailMeshSystem extends PESystem {
   }
   /* the square: K cells wide, snapped to every fourth grid point round the camera */
   place(P) {
-    if (!this.active || !this.G.eye) {
+    if (!this.active || !this.R.frame.eye) {
       this.sq = null;
       return;
     }
-    const G = this.G, N = GE_N, S = this.R.terrain.size, cell = S / N, K = Math.max(4, Math.round((P.detailCells ?? 12) / 4) * 4), sub = Math.max(2, Math.round(P.detailSub ?? 8)), e = G.eye;
+    const N = GE_N, S = this.R.terrain.size, cell = S / N, K = Math.max(4, Math.round((P.detailCells ?? 12) / 4) * 4), sub = Math.max(2, Math.round(P.detailSub ?? 8)), e = this.R.frame.eye;
     const u = (e[0] / S + .5) * N - .5, v = (e[2] / S + .5) * N - .5, ci = clamp(Math.round(u / 4) * 4 - K / 2, 4, N - 5 - K), cj = clamp(Math.round(v / 4) * 4 - K / 2, 4, N - 5 - K), x0 = ((ci + .5) / N - .5) * S, z0 = ((cj + .5) / N - .5) * S, hs = K * cell * .5;
     if (e[1] - this.R.terrain.heightAt(e[0], e[2]) > K * cell * 1.5) {
       this.sq = null;
@@ -165,22 +166,21 @@ class DetailMeshSystem extends PESystem {
     return this.grid = { M, vao, ib, n: I.length };
   }
   prog(depth) {
-    const G = this.G;
     if (depth)
-      return G.p.dmD || (G.p.dmD = geProgram(`#version 300 es
+      return this.R.core.programs.dmD || (this.R.core.programs.dmD = geProgram(`#version 300 es
       precision highp float; precision highp sampler2D; in vec3 vP; out vec4 o; ${GE_HOLE_DECL} void main(){
 #ifdef GE_HOLES
   if(texture(uHole,vP.xz*uHoleS+.5).r>.5) discard;
 #endif
   o=vec4(0.); }`, GE_DETAIL_VS));
-    if (!G.p.dm) {
-      const src = G.p.terrain && G.p.terrain._src ? G.p.terrain._src[0] : null;
+    if (!this.R.core.programs.dm) {
+      const src = this.R.core.programs.terrain && this.R.core.programs.terrain._src ? this.R.core.programs.terrain._src[0] : null;
       if (!src)
         return null;
-      G.p.dm = geProgram(src.replace(/^(#version[^\n]*\n)/, '$1#define GE_DPATCH 1\n'), GE_DETAIL_VS);
-      G.p.dm._tag = 'terrain';
+      this.R.core.programs.dm = geProgram(src.replace(/^(#version[^\n]*\n)/, '$1#define GE_DPATCH 1\n'), GE_DETAIL_VS);
+      this.R.core.programs.dm._tag = 'terrain';
     }
-    return G.p.dm;
+    return this.R.core.programs.dm;
   }
   draw(P, U, X, depth, stride) {
     const q = this.sq;
@@ -189,17 +189,17 @@ class DetailMeshSystem extends PESystem {
     const pr = this.prog(depth);
     if (!pr)
       return;
-    const G = this.G, g = this.ensureGrid(q.M), mode = P.detailMode;
+    const g = this.ensureGrid(q.M), mode = P.detailMode;
     const base = { uDO: [q.x0, q.z0, q.step, q.M], uDK: [P.detailK ?? 1, P.detailFade ?? 6, 0, 0] };
     if (depth)
-      geUse(pr, { ...(typeof geHoleU === 'function' ? geHoleU() : {}), uT: G.T, uN: { i: GE_N }, uS: this.R.terrain.size, uVP: U.uVP, uStride: { i: stride || 1 }, uBL: { u4: ZBL }, uBendR: 0, ...base });
+      geUse(pr, { ...(typeof geHoleU === 'function' ? geHoleU() : {}), uT: this.R.vegetation.T, uN: { i: GE_N }, uS: this.R.terrain.size, uVP: U.uVP, uStride: { i: stride || 1 }, uBL: { u4: ZBL }, uBendR: 0, ...base });
     else {
       geUse(pr, { ...U, ...base, ...(mode === GE_DETAIL_MODES[1] ? { uPar: 0, uPom: 0 } : {}) });
       gl.activeTexture(gl.TEXTURE14);
-      gl.bindTexture(gl.TEXTURE_2D_ARRAY, G.matT);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.R.texcomp.matT);
       gl.uniform1i(pr.u.uMat, 14);
       gl.activeTexture(gl.TEXTURE13);
-      gl.bindTexture(gl.TEXTURE_2D_ARRAY, G.matT2);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.R.texcomp.matT2);
       gl.uniform1i(pr.u.uMat2, 13);
     }
     gl.activeTexture(gl.TEXTURE15);

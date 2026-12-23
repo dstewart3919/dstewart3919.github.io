@@ -2,7 +2,7 @@
 Object.assign(GameEngine, {
   /* pass 'sun shadow cascades' (lighting) */
   passShadows(X) {
-    const { P, N, D, geoOn, F, wk, csm, G0, plants, SU } = X, NC = typeof Horizon !== 'undefined' ? Horizon.drawn(P, X.NC) : X.NC; /* Replace far cascade (lighting/ge_horizon.js): the far one is not drawn */ /* footprints: this frame's prints and their settling (ge_prints.js) */
+    const { P, N, D, geoOn, F, wk, csm, G0, plants, SU } = X, NC = Predator.R.horizon ? Predator.R.horizon.drawn(P, X.NC) : X.NC; /* Replace far cascade (lighting/ge_horizon.js): the far one is not drawn */ /* footprints: this frame's prints and their settling (ge_prints.js) */
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.atlas.fb);
     gl.viewport(0, 0, 2048, 2048);
     gl.enable(gl.DEPTH_TEST);
@@ -25,7 +25,7 @@ Object.assign(GameEngine, {
       const iv = F.shInt[i];
       if (pol && this.shC[i] && SS[i]) {
         const s = SS[i], moved = Math.hypot(eye[0] - s.e[0], eye[1] - s.e[1], eye[2] - s.e[2]), reach = (csm.splits[i] || 200) * .2, sunMoved = 1 - (Ls[0] * s.L[0] + Ls[1] * s.L[1] + Ls[2] * s.L[2]) > 2e-6;
-        const must = moved > reach || sunMoved || (F.shForce && F.shForce > 0) || (typeof Changed !== 'undefined' && Changed.cascade(i, csm, P, this.frameN)); /* v185: a caster changed inside this cascade's box (entities/pe_changed.js) */
+        const must = moved > reach || sunMoved || (F.shForce && F.shForce > 0) || (Predator.R.changed && Predator.R.changed.cascade(i, csm, P, this.frameN)); /* v185: a caster changed inside this cascade's box (entities/pe_changed.js) */
         if (!must && !(i === 0 && !fast)) {
           F.shBaked = (F.shBaked || 0) + 1;
           continue;
@@ -53,13 +53,13 @@ Object.assign(GameEngine, {
         this.objDraw(true, { uVP: csm.mats[i] }, spl);
         this.propsDraw(P, { uVP: csm.mats[i] }, true);
         this.rocksDraw(P, { uVP: csm.mats[i] }, true);
-        if (typeof LeafFall !== 'undefined')
-          LeafFall.draw(P, { uVP: csm.mats[i] }, true);
+        if (Predator.R.leaves)
+          Predator.R.leaves.draw(P, { uVP: csm.mats[i] }, true);
         if (typeof geHoleDraw === 'function')
           geHoleDraw(P, { uVP: csm.mats[i] }, null, true, ss);
         this.vehDraw(P, { uVP: csm.mats[i] }, true, i);
-        if (typeof Boat !== 'undefined')
-          Boat.draw(this, P, { uVP: csm.mats[i] }, true, i);
+        if (Predator.R.boat)
+          Predator.R.boat.draw(this, P, { uVP: csm.mats[i] }, true, i);
       }
       F.shDrawn++;
     }
@@ -101,7 +101,7 @@ Object.assign(GameEngine, {
 /* the sun's shadow cascades and the spot light's shadow in the shared uniforms (stage 2) */
 const GE_ID4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 Predator.uniforms('lighting', 2, function (X) {
-  const { P, SM, csm } = X, NC = typeof Horizon !== 'undefined' ? Horizon.drawn(P, X.NC) : X.NC, ID4 = GE_ID4;
+  const { P, SM, csm } = X, NC = Predator.R.horizon ? Predator.R.horizon.drawn(P, X.NC) : X.NC, ID4 = GE_ID4;
   return { uSpM: SM || ID4, uSpSh: SM ? 1 : 0, ...FXR.csmU(this.atlas, { mats: this.shC, splits: csm.splits }, NC, P.pcf, ID4) };
 });
 /* v146: one bounce of sunlight off the ground (setting groundBounce; 0 = off) */

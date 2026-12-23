@@ -67,7 +67,8 @@ const GEPM_FS = () => GE_HEAD + `in vec3 vP; in vec3 vN; in vec3 vL; in vec3 vLN
     o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`;
 class PropsMapSystem extends PESystem {
   static key = 'propsMap';
-  static needs = ['terrain', 'water'];
+  static needs = ['terrain', 'water', 'destruct', 'spatial'];
+  static uses = ['streetLamps', 'log', 'commands']; /* asked for when they are there */
   constructor() {
     super('props.map', { label: 'Props map: benches, lamps, guard rails, buildings painted on the land', file: 'props/props_map.js', groups: ['Props map'], isOn: P => P.pmOn !== false });
     this.M = null;
@@ -97,28 +98,28 @@ class PropsMapSystem extends PESystem {
     ObjFlags.kind('benches', { label: 'Benches', defaults: { static: true, collide: true, castShadow: true }, list: () => this.recs.filter(r => r.kind === 'bench') });
     ObjFlags.kind('rails', { label: 'Guard rails', defaults: { static: true, collide: true, castShadow: true }, list: () => this.recs.filter(r => r.kind === 'rail') });
     ObjFlags.kind('buildings', { label: 'Buildings', defaults: { static: true, collide: true, castShadow: true }, list: () => this.recs.filter(r => r.kind === 'building') });
-    ObjFlags.kind('lamps', { label: 'Lamp posts', defaults: { static: true, collide: false, castShadow: false }, fixed: ['static', 'castShadow'], list: () => typeof Lamps !== 'undefined' ? Lamps.list : [] });
+    ObjFlags.kind('lamps', { label: 'Lamp posts', defaults: { static: true, collide: false, castShadow: false }, fixed: ['static', 'castShadow'], list: () => this.R.streetLamps ? this.R.streetLamps.list : [] });
     if (typeof GE_COLLIDERS !== 'undefined')
       GE_COLLIDERS.push(() => S); /* the player and shots are pushed out of the collidable props */
     Predator.step('props.map', 'props map: place benches, lamps, guard rails and buildings from the painted map', (dt, t, P) => S.update(P), 108);
     /* drawn with the sea props: in the world pass and in each sun shadow cascade (the engine calls propsDraw in both) */
-    const G = this.G, prev = G.propsDraw;
-    G.propsDraw = function (P, U, depth) {
+    const prev = this.R.core.hook('propsDraw');
+    this.R.core.hook('propsDraw', function (P, U, depth) {
       if (prev)
         prev.call(this, P, U, depth);
       S.draw(P, U, depth);
-    };
+    });
     R.commands.on('propsmap', a => a === 'reroll' ? S.reroll() : a === 'clear' ? (S.clear(), 'props map cleared') : S.report(), 'propsmap [reroll|clear]: the painted props (benches, lamps, rails, buildings): how many, or draw them again (Random), or clear the map');
     GE.propsMap = () => S.report();
   }
   /* the map: one byte per cell for each kind, kept with the world (a new world, a new plant map, starts it empty) */
   ensureMap() {
-    const G = this.G, N = GE_N;
-    if (!G.PL)
+    const N = GE_N;
+    if (!this.R.terrain.PL)
       return null;
-    if (!this.M || this.M.length !== N * N * 4 || this.plRef !== G.PL) {
+    if (!this.M || this.M.length !== N * N * 4 || this.plRef !== this.R.terrain.PL) {
       this.M = new Uint8Array(N * N * 4);
-      this.plRef = G.PL;
+      this.plRef = this.R.terrain.PL;
       this.levelled.clear();
       this.dirtyT = 0;
     }
@@ -136,7 +137,7 @@ class PropsMapSystem extends PESystem {
     const M = this.ensureMap();
     if (!M)
       return 'no world yet';
-    const G = this.G, N = GE_N, cell = this.R.terrain.size / N, R = Math.max(.6, r / cell), ci = (x / this.R.terrain.size + .5) * N - .5, cj = (z / this.R.terrain.size + .5) * N - .5, ch = GEPM_KINDS.indexOf(kind);
+    const N = GE_N, cell = this.R.terrain.size / N, R = Math.max(.6, r / cell), ci = (x / this.R.terrain.size + .5) * N - .5, cj = (z / this.R.terrain.size + .5) * N - .5, ch = GEPM_KINDS.indexOf(kind);
     let n = 0;
     for (let j = Math.max(0, Math.floor(cj - R)); j <= Math.min(N - 1, Math.ceil(cj + R)); j++)
       for (let i = Math.max(0, Math.floor(ci - R)); i <= Math.min(N - 1, Math.ceil(ci + R)); i++) {
@@ -180,20 +181,19 @@ class PropsMapSystem extends PESystem {
   }
   /* what the placement depends on: the land (a sample of heights), roads, pads, the map and the settings */
   signature(P) {
-    const G = this.G, H = this.R.terrain.heights;
+    const H = this.R.terrain.heights;
     if (!H)
       return '';
     let s = 0;
     for (let i = 0; i < 64; i++)
       s += H[(i * 1021) % H.length] * (i + 1);
-    const rd = (G.roads || []).map(r => r.n + ':' + r.type + ':' + (r.pts[0] | 0)).join(','), pads = (G.pads || []).map(p => (p.x | 0) + ',' + (p.z | 0) + ',' + (p.r | 0)).join(';');
+    const rd = (this.R.terrain.roads || []).map(r => r.n + ':' + r.type + ':' + (r.pts[0] | 0)).join(','), pads = (this.R.terrain.pads || []).map(p => (p.x | 0) + ',' + (p.z | 0) + ',' + (p.r | 0)).join(';');
     return [this.R.terrain.size, H.length, s.toFixed(2), rd, pads, P.pmPlacement, P.pmSeed, P.pmBenchSpace, P.pmLampSpace, P.pmBuildSpace, P.pmMaxSlope, P.pmFaceReach, P.pmRails, P.pmRailDrop, P.pmPadBuildings, P.pmBuildLevel].join('|');
   }
   update(P) {
     this.P = P;
     ObjFlags.P = ObjFlags.P || P;
-    const G = this.G;
-    if (P.pmOn === false || !this.R.terrain.heights || !G.PL) {
+    if (P.pmOn === false || !this.R.terrain.heights || !this.R.terrain.PL) {
       if (this.recs.length) {
         this.recs = [];
         this.lamps = [];
@@ -223,8 +223,8 @@ class PropsMapSystem extends PESystem {
   }
   /* the roads as points every ~2 m (x, z, surface y, direction, half width, type), in 16 m buckets for nearest-road questions */
   roadIndex() {
-    const G = this.G, B = new Map(), pts = [], key = (x, z) => (Math.floor(x / 16) + 512) * 4096 + Math.floor(z / 16) + 512;
-    for (const r of G.roads || []) {
+    const B = new Map(), pts = [], key = (x, z) => (Math.floor(x / 16) + 512) * 4096 + Math.floor(z / 16) + 512;
+    for (const r of this.R.terrain.roads || []) {
       const p = r.pts;
       for (let k = 0; k < r.n; k++) {
         const a = Math.max(0, k - 1), b = Math.min(r.n - 1, k + 1), dx = p[b * 3] - p[a * 3], dz = p[b * 3 + 1] - p[a * 3 + 1], L = Math.hypot(dx, dz) || 1;
@@ -258,12 +258,12 @@ class PropsMapSystem extends PESystem {
     return { pts, near };
   }
   place(P) {
-    const G = this.G, S = this.R.terrain.size, Hh = S * .5, N = GE_N, t0 = performance.now(), seed = (P.pmSeed ?? 1) * 131 + (P.pmPlacement === 'Random' ? this.reseed * 7919 : 0), rnd = (i, j, k) => gpHash3(i + seed, j - seed, k * 31 + 7);
+    const S = this.R.terrain.size, Hh = S * .5, N = GE_N, t0 = performance.now(), seed = (P.pmSeed ?? 1) * 131 + (P.pmPlacement === 'Random' ? this.reseed * 7919 : 0), rnd = (i, j, k) => gpHash3(i + seed, j - seed, k * 31 + 7);
     const e = S / N, grad = (x, z) => {
       const a = (this.R.terrain.heightAt(x + e, z) - this.R.terrain.heightAt(x - e, z)) / (2 * e), b = (this.R.terrain.heightAt(x, z + e) - this.R.terrain.heightAt(x, z - e)) / (2 * e);
       return [a, b];
     }, slope = (x, z) => Math.hypot(...grad(x, z));
-    const wet = (x, z, h) => (this.R.water.seaBase && h < .5) || (G.WD && G.cellAt && G.WD[G.cellAt(x, z) * 4] > .05), pads = G.pads || [], onPad = (x, z, m) => pads.some(p => Math.hypot(p.x - x, p.z - z) < (p.r || 8) + m);
+    const wet = (x, z, h) => (this.R.water.seaBase && h < .5) || (this.R.water.WD && this.R.terrain.cellAt && this.R.water.WD[this.R.terrain.cellAt(x, z) * 4] > .05), pads = this.R.terrain.pads || [], onPad = (x, z, m) => pads.some(p => Math.hypot(p.x - x, p.z - z) < (p.r || 8) + m);
     const RI = this.roadIndex(), maxS = P.pmMaxSlope ?? .35, reach = P.pmFaceReach ?? 40, recs = [], lamps = [], taken = [], free = (x, z, r, kind) => taken.every(t => Math.hypot(t[0] - x, t[1] - z) >= (t[3] === kind ? Math.max(r, t[2]) : t[3] === 'building' ? t[2] : kind === 'building' ? r : 1.5)); /* the spacing holds within a kind; other props keep 1.5 m (buildings their size) */
     const face = (x, z, i, j) => {
       const n = RI.near(x, z, reach);
@@ -326,17 +326,17 @@ class PropsMapSystem extends PESystem {
         return;
       if (!free(x, z, r + 1, 'building'))
         return;
-      if (P.pmBuildLevel !== false && typeof G.pad === 'function') {
+      if (P.pmBuildLevel !== false && typeof this.R.terrain.pad === 'function') {
         const k = Math.round(x) + ',' + Math.round(z);
         if (this.levelled.has(k))
           return;
         this.levelled.add(k);
-        const pd = G.pad(P, x, z, r);
+        const pd = this.R.terrain.pad(P, x, z, r);
         if (pd) {
           pd.byProps = true;
           level++;
-          if (typeof G.terrainChanged === 'function')
-            G.terrainChanged(x - r * 2, z - r * 2, x + r * 2, z + r * 2);
+          if (typeof this.R.destruct.terrainChanged === 'function')
+            this.R.destruct.terrainChanged(x - r * 2, z - r * 2, x + r * 2, z + r * 2);
         }
         return;
       } /* levelled now: built on the pad next round */
@@ -393,7 +393,7 @@ class PropsMapSystem extends PESystem {
       recs.push(ObjFlags.apply('rails', { kind: 'rail', x: mx, z: mz, a: [ax, ay, az], b: [bx, by, bz], yaw: Math.atan2(bx - ax, bz - az) - Math.PI / 2, hx: L, hz: .12, y0: Math.min(ay, by) - .3, y1: Math.max(ay, by) + .9 }, P));
     };
     if (rm !== 'Off')
-      for (const r of G.roads || []) {
+      for (const r of this.R.terrain.roads || []) {
         const p = r.pts, off = r.w / 2 + .45;
         for (const sd of [-1, 1]) {
           let prev = null;
@@ -459,8 +459,8 @@ class PropsMapSystem extends PESystem {
     const s = this.lamps.map(l => (l.p[0] | 0) + ',' + (l.p[2] | 0)).join(';');
     if (s !== this.lampSig) {
       this.lampSig = s;
-      if (typeof Lamps !== 'undefined')
-        Lamps.sig = '';
+      if (this.R.streetLamps)
+        this.R.streetLamps.sig = '';
     }
   } /* the street lamps place again */
   /* the instances: one buffer per kind, shadow casters first */
@@ -507,7 +507,7 @@ class PropsMapSystem extends PESystem {
   }
   /* the collidable props (and lamp posts) in the spatial index, layer 'streetprop': a turned box each (the index holds its bounds) */
   fileIndex() {
-    const L = this.recs.filter(r => r.collide), lp = (typeof Lamps !== 'undefined' ? Lamps.list : []).filter(l => l.collide);
+    const L = this.recs.filter(r => r.collide), lp = (this.R.streetLamps ? this.R.streetLamps.list : []).filter(l => l.collide);
     for (const l of lp) {
       l.hx = l.hz = .12;
       l.y0 = l.p[1];
@@ -519,7 +519,7 @@ class PropsMapSystem extends PESystem {
       const c = Math.abs(Math.cos(r.yaw || 0)), s = Math.abs(Math.sin(r.yaw || 0)), ex = r.hx * c + r.hz * s, ez = r.hx * s + r.hz * c;
       B.set([r.x - ex, r.y0, r.z - ez, r.x + ex, r.y1, r.z + ez], i * 6);
     });
-    Spatial.set('streetprop', B, C.length, C);
+    this.R.spatial.set('streetprop', B, C.length, C);
     this.colN = C.length;
     if (this.ids.length < C.length + 2)
       this.ids = new Int32Array(C.length + 2);
@@ -528,7 +528,7 @@ class PropsMapSystem extends PESystem {
   collideSphere(x, y, z, rad, N) {
     if (!this.colN)
       return 0;
-    const Ly = Spatial.layer('streetprop'), k = Spatial.box('streetprop', [x - rad, y - rad, z - rad], [x + rad, y + rad, z + rad], this.ids);
+    const Ly = this.R.spatial.layer('streetprop'), k = this.R.spatial.box('streetprop', [x - rad, y - rad, z - rad], [x + rad, y + rad, z + rad], this.ids);
     let best = 0;
     for (let q = 0; q < k; q++) {
       const r = Ly.items[this.ids[q]], c = Math.cos(r.yaw || 0), s = Math.sin(r.yaw || 0), dx = x - r.x, dz = z - r.z, lx = c * dx - s * dz, lz = s * dx + c * dz, ym = (r.y0 + r.y1) / 2, hy = (r.y1 - r.y0) / 2, ly = y - ym;
@@ -582,8 +582,8 @@ class PropsMapSystem extends PESystem {
       }
       catch (e) {
         this.failed = String(e && e.message || e).slice(0, 500);
-        if (typeof PELog !== 'undefined')
-          PELog.add('props map shader', this.failed);
+        if (this.R.log)
+          this.R.log.add('props map shader', this.failed);
       }
     }
     if (!this.prog)
@@ -616,7 +616,7 @@ class PropsMapSystem extends PESystem {
         for (let k = 0; k < 4; k++)
           if (M[i + k] > 15)
             painted[k]++;
-    return { ...this.stat, roadLamps: typeof Lamps !== 'undefined' ? Lamps.list.filter(l => !l.map).length : 0, paintedCells: { bench: painted[0], lamp: painted[1], rail: painted[2], building: painted[3] }, calls: this.calls || 0, placement: this.P && this.P.pmPlacement };
+    return { ...this.stat, roadLamps: this.R.streetLamps ? this.R.streetLamps.list.filter(l => !l.map).length : 0, paintedCells: { bench: painted[0], lamp: painted[1], rail: painted[2], building: painted[3] }, calls: this.calls || 0, placement: this.P && this.P.pmPlacement };
   }
   line() {
     const s = this.stat;

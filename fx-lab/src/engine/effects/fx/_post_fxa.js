@@ -8,4 +8,4 @@
     for(const k in C){ const d=C[k]; if(Array.isArray(d)||!d||typeof d!=='object') continue; if(G[k]&&G[k].v!==undefined) continue;
       const g={...d,when:P=>P.orbFx===E.name}; delete g.presets; G[k]=g; } } }
 Predator.step('effects','effect object: lights of the per-file effects off when their effect is not shown',function(dt,t,P){
-  if(typeof FXA!=='undefined'&&FXA.lightFx&&(FXA.lightFx!==P.orbFx||P.onEffect===false||P.orbLight===false)&&typeof LightMgr!=='undefined'){ LightMgr.put('effects.fx',null); FXA.lightFx=null; } },91);
+  if(typeof FXA!=='undefined'&&FXA.lightFx&&(FXA.lightFx!==P.orbFx||P.onEffect===false||P.orbLight===false)&&Predator.R.lights){ Predator.R.lights.put('effects.fx',null); FXA.lightFx=null; } },91);

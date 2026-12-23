@@ -510,7 +510,7 @@ Object.assign(GameEngine, {
       this.relLow = null;
       return;
     }
-    const t0 = performance.now(), n = r.n, WC = typeof WorldCache !== 'undefined' ? WorldCache : null, ck = WC ? WC.bakeKey(this, P) : null, hit = ck ? WC.bakeGet(ck, P) : null;
+    const t0 = performance.now(), n = r.n, WC = Predator.R.worldCache ? Predator.R.worldCache : null, ck = WC ? WC.bakeKey(this, P) : null, hit = ck ? WC.bakeGet(ck, P) : null;
     let G, M; /* v180: the same land a second time: the bake comes from the world cache */
     if (hit) {
       G = hit.G;

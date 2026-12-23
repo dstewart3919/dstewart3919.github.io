@@ -40,7 +40,8 @@ const GEF_FS = () => GE_HEAD + `in vec3 vP; in vec3 vN; in float vShade, vTip; l
 const GEF_CAP = { 'Extra Low': [16, 12, 30], 'Low': [24, 16, 50], 'Medium': [36, 24, 80], 'High': [56, 32, 120], 'Extra High': [72, 40, 160], 'Super': [96, 48, 220] };
 class FaunaSystem extends PESystem {
   static key = 'fauna';
-  static needs = ['tiers'];
+  static needs = ['tiers', 'terrain', 'frame', 'water', 'lighting', 'camera'];
+  static uses = ['log', 'commands']; /* asked for when they are there */
   constructor() {
     super('living.fauna', { label: 'Living ecosystem: birds, bats, fish', file: 'living/pe_fauna.js', groups: ['Wildlife'], isOn: P => (P.wildlife ?? 1) > 0 });
     this.prog = null;
@@ -51,7 +52,7 @@ class FaunaSystem extends PESystem {
   init(R) {
     this.R = R;
     const F = this;
-    Object.assign(GameEngine, { passFauna(X) {
+    Predator.define({ passFauna(X) {
         F.draw(this, X);
       } });
     Predator.pass({ fn: 'passFauna', sys: 'living.fauna', label: 'birds, bats, fish', reads: 'P g geoOn', makes: '', at: 105 });
@@ -61,11 +62,11 @@ class FaunaSystem extends PESystem {
   /* who is out this frame, and where */
   plan(G, P) {
     const k = P.wildlife ?? 1, out = [];
-    if (!(k > 0) || !G.HW)
+    if (!(k > 0) || !this.R.terrain.heights)
       return out;
-    const cap = GEF_CAP[this.R.tiers.now] || GEF_CAP.Medium, se = G.sunEl ?? .5, day = se > .02, dusk = se < .12;
+    const cap = GEF_CAP[this.R.tiers.now] || GEF_CAP.Medium, se = this.R.frame.sunEl ?? .5, day = se > .02, dusk = se < .12;
     const wx = String(P.weather || 'Off'), storm = /Storm|Thunder|Hurricane/i.test(wx), rain = /Rain|Drizzle|Snow|Sleet|Monsoon/i.test(wx);
-    const A = n => G.bmAnchor ? G.bmAnchor(n) : { x: 0, z: 0 }, gh = (x, z) => Math.max(G.hAt(x, z), G.baseWater ? 0 : -1e9), eye = G.eye || [0, 0, 0];
+    const A = n => this.R.camera.bmAnchor ? this.R.camera.bmAnchor(n) : { x: 0, z: 0 }, gh = (x, z) => Math.max(this.R.terrain.heightAt(x, z), this.R.water.seaBase ? 0 : -1e9), eye = this.R.frame.eye || [0, 0, 0];
     if (day && !storm) {
       const n = Math.round(cap[0] * k * (rain ? .4 : 1)), kind = P.flock === GE_FLOCKS[1] ? GEF_KINDS.plane : GEF_KINDS.bird;
       const sh = A('shore');
@@ -79,8 +80,8 @@ class FaunaSystem extends PESystem {
       if (fo)
         out.push({ kind: GEF_KINDS.bat, n: Math.round(cap[1] * k), c: [fo.x, gh(fo.x, fo.z) + 18, fo.z, 28], p: [.42, 6, 10, 2.2], size: .32, beat: 9, alb: [.06, .05, .05] });
     }
-    if (G.baseWater) {
-      const cx = Math.round(eye[0] / 30) * 30, cz = Math.round(eye[2] / 30) * 30, bed = G.hAt(cx, cz), wl = G.waterAt ? G.waterAt(cx, cz) : 0; /* a school round the nearest 30 m mark, where the sea is deep enough */
+    if (this.R.water.seaBase) {
+      const cx = Math.round(eye[0] / 30) * 30, cz = Math.round(eye[2] / 30) * 30, bed = this.R.terrain.heightAt(cx, cz), wl = this.R.water.waterAt ? this.R.water.waterAt(cx, cz) : 0; /* a school round the nearest 30 m mark, where the sea is deep enough */
       if (bed < -5 && eye[1] < 12)
         out.push({ kind: GEF_KINDS.fish, n: Math.round(cap[2] * k), c: [cx, Math.max(bed + 2.5, Math.min(-2.5, bed * .4)), cz, 9], p: [.32, 1.2, 5, .7], size: .28, beat: 1.4, alb: [.55, .62, .7] });
     }
@@ -100,8 +101,8 @@ class FaunaSystem extends PESystem {
       }
       catch (e) {
         this.failed = String(e && e.message || e).slice(0, 500);
-        if (typeof PELog !== 'undefined')
-          PELog.add('wildlife shader', this.failed);
+        if (this.R.log)
+          this.R.log.add('wildlife shader', this.failed);
       }
     }
     if (!this.prog)
@@ -113,13 +114,13 @@ class FaunaSystem extends PESystem {
     gl.disable(gl.BLEND);
     gl.bindVertexArray(emptyVAO);
     for (const f of this.out) {
-      geUse(this.prog, { ...U, uVP: VP, uTime: G.time, uC: f.c, uP: f.p, uK: [f.kind, f.n, f.size, f.beat], uAlb: f.alb });
+      geUse(this.prog, { ...U, uVP: VP, uTime: this.R.core.time, uC: f.c, uP: f.p, uK: [f.kind, f.n, f.size, f.beat], uAlb: f.alb });
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 12, f.n);
       this.drawn += f.n;
     }
     gl.bindVertexArray(quadVAO);
-    if (G.pm)
-      G.pm('birds, bats, fish');
+    if (this.R.lighting.pm)
+      this.R.lighting.pm('birds, bats, fish');
   }
   report() {
     return { out: this.out.map(f => ({ kind: Object.keys(GEF_KINDS)[f.kind], n: f.n, at: f.c.slice(0, 3).map(v => Math.round(v)) })), drawn: this.drawn, failed: this.failed };

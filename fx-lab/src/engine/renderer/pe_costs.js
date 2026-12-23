@@ -12,7 +12,8 @@ const GE_COST_LIST = [['clouds', { onClouds: false }], ['shadows', { onShadows: 
   ['wildlife', { onWildlife: false }], ['weather', { onWeather: false }, P => !P.weather || P.weather === 'Off'], ['lens flare', { onFlare: false }]];
 class CostFinder extends PESystem {
   static key = 'costs';
-  static needs = ['frametime'];
+  static needs = ['frametime', 'camera'];
+  static uses = ['commands', 'tiers']; /* asked for when they are there */
   constructor() {
     super('renderer.costs', { label: 'Cost finder: what each feature costs on this device', file: 'renderer/pe_costs.js', groups: ['Lens (engine)'] });
     this.run = null;
@@ -20,16 +21,16 @@ class CostFinder extends PESystem {
   }
   init(R) {
     this.R = R;
-    const C = this, G = R.engine;
+    const C = this;
     Predator.step('renderer.costs', 'cost finder: one feature off at a time, frame time measured', function (dt, t, P) {
       C.frame(this, P, dt);
     }, -999);
-    const h0 = G.hud;
-    G.hud = function () {
+    const h0 = this.R.core.hook('hud');
+    this.R.core.hook('hud', function () {
       const s = h0.call(this);
       const l = C.line();
       return l ? (s ? s + '\n' : '') + l : s;
-    };
+    });
     R.commands.on('costs', () => {
       this.start();
       return { started: true, features: GE_COST_LIST.length, seconds: 'about ' + Math.round(GE_COST_LIST.length * 10.6 + 3) };
@@ -38,8 +39,8 @@ class CostFinder extends PESystem {
     GE.costs = () => new Promise(res => {
       this.start(res);
     });
-    const d0 = G.dispose;
-    G.dispose = function () {
+    const d0 = this.R.core.hook('dispose');
+    this.R.core.hook('dispose', function () {
       const R = C.run;
       if (R) {
         if (R.keep)
@@ -47,7 +48,7 @@ class CostFinder extends PESystem {
         C.run = null;
       }
       return d0.apply(this, arguments);
-    }; /* leaving mid-run puts the feature back */
+    }); /* leaving mid-run puts the feature back */
   }
   start(done) {
     if (this.run)
@@ -146,10 +147,10 @@ class CostFinder extends PESystem {
   }
 }
 /* the panel button (the results show on the HUD with Debug on, and in the report) */
-GameEngine.buttons.push([() => typeof Costs !== 'undefined' && Costs.run ? 'Cost finder: measuring… keep still' : 'Cost finder: what each feature costs here', () => {
-    if (typeof Costs === 'undefined')
+Predator.button([() => Predator.R.costs && Predator.R.costs.run ? 'Cost finder: measuring… keep still' : 'Cost finder: what each feature costs here', () => {
+    if (!Predator.R.costs)
       return;
-    Costs.start();
-    if (GameEngine.say)
-      GameEngine.say('cost finder: keep the camera still for two to three minutes; turn Debug on to see the result');
+    Predator.R.costs.start();
+    if (Predator.R.camera.say)
+      Predator.R.camera.say('cost finder: keep the camera still for two to three minutes; turn Debug on to see the result');
   }]);

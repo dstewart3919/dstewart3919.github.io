@@ -47,6 +47,7 @@ function peJobBuffers(x,t=[]){ if(!x) return t; if(ArrayBuffer.isView(x)){ if(x.
 /* two buffers: write the next state into .write, read the last from .read, swap() when the new state is complete */
 class PESnapshot { constructor(make){ this.a=make(); this.b=make(); this.n=0; } get read(){ return this.n&1?this.b:this.a; } get write(){ return this.n&1?this.a:this.b; } swap(){ this.n++; return this.read; } }
 class WorkerPool extends PESystem { static key='workers'; static needs=['tiers'];
+  static uses = ['commands']; /* asked for when they are there */
   constructor(){ super('core.workers',{label:'Worker threads and the job system',file:'core/pe_workers.js',groups:['Performance']});
     this.ws=[]; this.defs=new Map(); this.shares=new Map(); this.q=[]; this.jobs=new Map(); this.wait=this.jobs; this.n=0; this.done=0; this.failed=0; this.cancelled=0; this.dropped=0; this.expired=0; this.aged=0; this.killed=0; this.ms=0;
     this.kinds=new Map(); this.kindPri=new Map(); this.starveMs=2000; this.ahead=1; this.ticks=[]; this.hot=false; this.heat=0; this.cool=0; this.ema=0; this.broken=''; this.url=null; }

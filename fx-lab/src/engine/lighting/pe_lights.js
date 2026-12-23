@@ -29,7 +29,8 @@ const GEL_SPR_FS = () => GE_HEAD + `in vec2 vQ; in vec3 vC; in vec3 vW; layout(l
   void main(){ float r2=dot(vQ,vQ); if(r2>1.) discard; float k=exp(-r2*5.)+.25*exp(-r2*1.6); float dist=length(vW-uEye); o0=vec4(vC*k*uExp*exp(-uFog*dist),1.); geEm(o0.rgb,1.); }`;
 class LightManager extends PESystem {
   static key = 'lights';
-  static needs = ['terrain', 'water'];
+  static needs = ['terrain', 'water', 'frame', 'entities'];
+  static uses = ['lightMap', 'deferred', 'log', 'clusters', 'commands', 'vehicles', 'props']; /* asked for when they are there */
   constructor() {
     super('lighting.lights', { label: 'Light manager: point and spot lights, glows', file: 'lighting/pe_lights.js', groups: ['Light shafts and spot lights'], isOn: P => P.lamps !== false });
     this.by = new Map();
@@ -53,7 +54,7 @@ class LightManager extends PESystem {
     Predator.step('lighting.lights', 'lights from the car and the buoys', function (dt, t, P) {
       S.gather(this, P);
     }, 108);
-    Object.assign(GameEngine, { passLightSprites(X) {
+    Predator.define({ passLightSprites(X) {
         S.drawSprites(this, X);
       } });
     Predator.pass({ fn: 'passLightSprites', sys: 'lighting.lights', label: 'light glows', reads: 'P g geoOn', makes: '', at: 106 });
@@ -93,7 +94,7 @@ class LightManager extends PESystem {
   /* a light's mode this frame: 'realtime' | 'baked' | 'both' (forced by setting lightModes for lights that do not move; all real-time while the light map is off) */
   bakeOf(l) {
     const P = this.P || {};
-    if (typeof LightMap === 'undefined' || !LightMap.on)
+    if (!this.R.lightMap || !this.R.lightMap.on)
       return 'realtime';
     const b = l.bake || 'realtime';
     if (!l.static)
@@ -111,9 +112,9 @@ class LightManager extends PESystem {
     for (const h of this.test)
       h.remove();
     this.test = [];
-    const G = this.R.engine, e = G.eye || [0, 0, 0], bake = /^(baked|both|realtime)$/.test(mode) ? mode : 'realtime';
+    const e = this.R.frame.eye || [0, 0, 0], bake = /^(baked|both|realtime)$/.test(mode) ? mode : 'realtime';
     for (let i = 0; i < n; i++) {
-      const a = i * 2.39996, r = 6 + Math.sqrt(i) * 7, x = e[0] + Math.cos(a) * r, z = e[2] + Math.sin(a) * r, h = G.hAt ? this.R.terrain.heightAt(x, z) : 0, hue = (i * .137) % 1, c = [0, 1, 2].map(j => .5 + .5 * Math.cos(6.2832 * (hue + j / 3)));
+      const a = i * 2.39996, r = 6 + Math.sqrt(i) * 7, x = e[0] + Math.cos(a) * r, z = e[2] + Math.sin(a) * r, h = this.R.terrain.heightAt ? this.R.terrain.heightAt(x, z) : 0, hue = (i * .137) % 1, c = [0, 1, 2].map(j => .5 + .5 * Math.cos(6.2832 * (hue + j / 3)));
       this.test.push(this.add({ p: [x, Math.max(h, this.R.water.seaBase ? 0 : -1e9) + 1.2, z], c: c.map(v => v * 40), r: 10, sprite: .6, bake }));
     }
     return { made: n, mode: bake };
@@ -121,7 +122,7 @@ class LightManager extends PESystem {
   /* the lights the systems here give each frame (a system can also call put() or add() itself) */
   gather(G, P) {
     this.P = P;
-    const dark = Math.max(0, Math.min(1, (.18 - (G.sunEl ?? 1)) / .22)), k = P.lampPower ?? 1, t = G.time || 0;
+    const dark = Math.max(0, Math.min(1, (.18 - (this.R.frame.sunEl ?? 1)) / .22)), k = P.lampPower ?? 1, t = this.R.core.time || 0;
     const V = this.R.vehicles, C = V && V.sim, car = V && V.car;
     if (C && car && C.f && V.isOn(P)) {
       const f = C.f, u = C.u, l = C.l, base = [0, 1, 2].map(i => C.pos[i] + f[i] * 2.1 + u[i] * .75), d = [0, 1, 2].map(i => f[i] - u[i] * .08), pw = 520 * k * (.15 + .85 * dark);
@@ -129,7 +130,7 @@ class LightManager extends PESystem {
     }
     else
       this.put('vehicles', null);
-    const O = G.orb, ofx = P.orbFx;
+    const O = this.R.entities.orb, ofx = P.orbFx;
     if (O && O.c && ofx && ofx !== GE_ORBFX_OFF && P.orbLight !== false && P.onEffect !== false) {
       const E = GE_ORBFX.find(e => e.name === ofx), fiery = /fire|flame|lava|ember|plasma|torch|burn|inferno|magma|sun|spark|lightning|electric|arc/i.test(ofx);
       if (E && !E.ownLight && (E.blend === 'add' || fiery)) { /* ownLight: the effect gives its own lights */
@@ -142,7 +143,7 @@ class LightManager extends PESystem {
     else
       this.put('effects', null);
     const pr = this.R.props, st = pr && pr.st;
-    if (st && st.buoys && st.buoys.length && G.baseWater && dark > 0 && t % 4 < .35)
+    if (st && st.buoys && st.buoys.length && this.R.water.seaBase && dark > 0 && t % 4 < .35)
       this.put('props', st.buoys.map(b => ({ p: [b[0], 3.4, b[1]], c: [22 * k * dark, 20 * k * dark, 15 * k * dark], r: 14, sprite: .22 })));
     else
       this.put('props', null);
@@ -158,8 +159,8 @@ class LightManager extends PESystem {
   u(G, P) {
     if (P.lamps === false)
       return { uLampN: { i: 0 } };
-    const e = G.eye || [0, 0, 0], all = [];
-    const hyb = typeof Deferred !== 'undefined' && Deferred.active;
+    const e = this.R.frame.eye || [0, 0, 0], all = [];
+    const hyb = this.R.deferred && this.R.deferred.active;
     this.each(l => {
       if (hyb && l.mode !== 'forward' || !this.live(l))
         return;
@@ -217,8 +218,8 @@ class LightManager extends PESystem {
       }
       catch (e) {
         this.failed = String(e && e.message || e).slice(0, 500);
-        if (typeof PELog !== 'undefined')
-          PELog.add('light glow shader', this.failed);
+        if (this.R.log)
+          this.R.log.add('light glow shader', this.failed);
       }
     }
     if (!this.prog)
@@ -284,6 +285,6 @@ class LightManager extends PESystem {
             bo++;
         });
         return { baked: b, both: bo };
-      })(), clusters: typeof Clusters !== 'undefined' ? Clusters.report() : null, lightMap: typeof LightMap !== 'undefined' ? LightMap.report() : null, deferred: typeof Deferred !== 'undefined' ? Deferred.report() : null };
+      })(), clusters: this.R.clusters ? this.R.clusters.report() : null, lightMap: this.R.lightMap ? this.R.lightMap.report() : null, deferred: this.R.deferred ? this.R.deferred.report() : null };
   }
 }

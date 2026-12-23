@@ -20,24 +20,15 @@
    Settings (Lens (engine)): motionBlurMode, mbSamples, mbMax, velView. Report line "velocity buffer".
    ===================================================================== */
 /* more settings for the group "Lens (engine)" (renderer/settings.js): added before the group's closing note */
-function geLensAdd(o) {
-  const n = GE_SET_LENS_ENGINE._note;
-  delete GE_SET_LENS_ENGINE._note;
-  Object.assign(GE_SET_LENS_ENGINE, o);
-  if (n !== undefined)
-    GE_SET_LENS_ENGINE._note = n;
-}
 const GE_MBLUR = ['Camera (v62)', 'Per object (velocity buffer)'];
 geLensAdd({ motionBlurMode: { v: GE_MBLUR[0], options: GE_MBLUR, label: 'Motion blur kind: the camera\'s own motion only (v62), or per object (a velocity buffer: each moving thing blurs along its own motion). The slider above is the shutter for both', when: P => P.motionBlur > 0 },
   mbSamples: { v: 8, min: 4, max: 24, step: 1, label: 'Per-object motion blur: samples along the motion', when: P => P.motionBlur > 0 && P.motionBlurMode === GE_MBLUR[1] },
   mbMax: { v: 3, min: 1, max: 8, step: .5, label: 'Per-object motion blur: longest streak (% of the picture height)', when: P => P.motionBlur > 0 && P.motionBlurMode === GE_MBLUR[1] },
   velView: { v: false, label: 'Velocity buffer view (debug): red and green show each pixel\'s motion on the screen' } });
-/* shared by the velocity passes and the sharp TAA: a world point through last frame's camera -> its place on the screen then */
-const GE_VEL_PREV = `uniform vec3 uPRo,uPF,uPR,uPU; uniform vec2 uPZ;   /* last frame's camera: eye, forward, right, up; zoom and aspect */
-  vec2 gePrevUv(vec3 wp){ vec3 q=wp-uPRo; float z=dot(q,uPF); if(z<=1e-3) return vec2(-10.); return vec2(dot(q,uPR)/uPZ.y,dot(q,uPU))/z*uPZ.x*.5+.5; }`;
 class VelocitySystem extends PESystem {
   static key = 'velocity';
-  static needs = [];
+  static needs = ['frame', 'lighting', 'renderer'];
+  static uses = ['entityMgr', 'leaves', 'taaSharp', 'commands']; /* asked for when they are there */
   constructor() {
     super('renderer.velocity', { label: 'Velocity buffer (screen-space motion vectors) and per-object motion blur', file: 'renderer/pe_velocity.js', groups: ['Lens (engine)'] });
     this.prev = new WeakMap();
@@ -68,7 +59,7 @@ class VelocitySystem extends PESystem {
     this.R = R;
     this.G = R.engine;
     const S = this;
-    Object.assign(GameEngine, { passVelocity(X) {
+    Predator.define({ passVelocity(X) {
         S.fill(X);
       }, passMotionBlur(X) {
         S.blur(X);
@@ -237,7 +228,7 @@ class VelocitySystem extends PESystem {
     this.pl = X.VP ? FXR.planes(X.VP) : null;
     this.T9 = this.T9 || new Float32Array(9);
     const R9 = this.R9 || (this.R9 = new Float32Array(9)), c = this.c3 || (this.c3 = [0, 0, 0]);
-    const EM = typeof EntityMgr !== 'undefined' && P.entMgr !== false ? EntityMgr : null;
+    const EM = this.R.entityMgr && P.entMgr !== false ? this.R.entityMgr : null;
     if (EM)
       for (const e of EM.dyn) {
         const rec = e.rec || e, k = e.kind;
@@ -280,7 +271,7 @@ class VelocitySystem extends PESystem {
         }
       }
     /* falling leaves (vegetation/falling_leaves.js): place and speed per leaf; the ones still in the air, near the camera */
-    const LF = typeof LeafFall !== 'undefined' && LeafFall.n && LeafFall.D && LeafFall.isOn(P) ? LeafFall : null, dt = this.G.lastDt || .016;
+    const LF = this.R.leaves && this.R.leaves.n && this.R.leaves.D && this.R.leaves.isOn(P) ? this.R.leaves : null, dt = this.R.core.lastDt || .016;
     if (LF) {
       const D = LF.D, F = typeof GE_FLEAF_F !== 'undefined' ? GE_FLEAF_F : 20, ls = (P.leafSize ?? .28) * .6, I0 = VelocitySystem.ID;
       let m = 0;
@@ -330,7 +321,7 @@ class VelocitySystem extends PESystem {
   }
   /* does anything need the buffer this frame? (the sharp TAA asks only while something moves: the camera alone it works out itself) */
   wanted(P, n) {
-    return this.perObject(P) || !!P.velView || (n > 0 && this.G.taaOn && typeof TaaSharp !== 'undefined' && TaaSharp.isOn(P));
+    return this.perObject(P) || !!P.velView || (n > 0 && this.R.frame.taaOn && this.R.taaSharp && this.R.taaSharp.isOn(P));
   }
   fill(X) {
     const P = X.P;
@@ -344,7 +335,7 @@ class VelocitySystem extends PESystem {
       this.pcam = null;
       return;
     }
-    const perObj = this.perObject(P), any = perObj || P.velView || (this.G.taaOn && typeof TaaSharp !== 'undefined' && TaaSharp.isOn(P)), n = any ? this.collect(X) : 0;
+    const perObj = this.perObject(P), any = perObj || P.velView || (this.R.frame.taaOn && this.R.taaSharp && this.R.taaSharp.isOn(P)), n = any ? this.collect(X) : 0;
     if (this.wanted(P, n)) {
       const w = X.w, h = X.h, p = this.progs();
       if (!this.rt || this.rt.w !== w || this.rt.h !== h) {
@@ -395,8 +386,8 @@ class VelocitySystem extends PESystem {
       this.shutter = P.motionBlur;
       P.motionBlur = 0;
     } /* the final pass's own camera blur stands down for this frame (put back after it) */
-    if (this.G.pm)
-      this.G.pm('velocity buffer');
+    if (this.R.lighting.pm)
+      this.R.lighting.pm('velocity buffer');
   }
   /* ---------- per-object motion blur (after the final pass and anti-aliasing) ---------- */
   tiles(w, h, P) {
@@ -425,7 +416,7 @@ class VelocitySystem extends PESystem {
     if (!view && !mb)
       return;
     /* the finished picture to read from: the TAA's result when it ran (no copy), else a copy of out */
-    const T = this.G.taaOn && this.G.taa && this.G.taa.valid && this.G.taa.w === out.w && this.G.taa.h === out.h ? this.G.taa.a : null;
+    const T = this.R.frame.taaOn && this.R.renderer.taa && this.R.renderer.taa.valid && this.R.renderer.taa.w === out.w && this.R.renderer.taa.h === out.h ? this.R.renderer.taa.a : null;
     let src = T;
     if (!src) {
       if (!this.tmp || this.tmp.w !== out.w || this.tmp.h !== out.h) {
@@ -448,8 +439,8 @@ class VelocitySystem extends PESystem {
     this.lastX = { w, h, out, src, scT: X.scT, sh, mx, K, asp, N: Math.round(P.mbSamples ?? 8) };
     if (typeof gePA === 'function')
       gePA('per-object motion blur');
-    if (this.G.pm)
-      this.G.pm('per-object motion blur');
+    if (this.R.lighting.pm)
+      this.R.lighting.pm('per-object motion blur');
   }
   /* ---------- numbers ---------- */
   /* each pass drawn n times and timed (the GPU is made to finish before and after) */

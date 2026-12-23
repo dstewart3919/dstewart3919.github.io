@@ -24,74 +24,13 @@
    Not done: water does not flow into a hole (a hole under a lake keeps the lake's surface over it); the WebGPU engine does not cut holes yet; openings are
    not kept when the world is built again.
    ===================================================================== */
-const GE_HOLE_RES = 1024, GE_HOLE_SEGS = 24, GE_ROCK_OVERLAP = ['Leave (today)', 'Cut hidden parts'];
-/* GLSL hooks (each used by one shader, compiled in only while the frame flag HOLES is on) */
-const GE_HOLE_DECL = `
-#ifdef GE_HOLES
-uniform sampler2D uHole; uniform vec4 uDP; uniform float uHoleS;
-#endif
-`;
-/* the terrain: holes, and the square the near-camera detail mesh covers (not in the mirror, the ground bake, or the detail mesh itself) */
-const GE_HOLE_MAIN = `
-#ifdef GE_HOLES
-  if(texture(uHole,vP.xz*uHoleS+.5).r>.5) discard;
-#ifndef GE_DPATCH
-  if(uClip==0&&uBake==0&&uDP.z>0.&&abs(vP.x-uDP.x)<uDP.z&&abs(vP.z-uDP.y)<uDP.z) discard;
-#endif
-#endif
-`;
-/* the terrain's depth shader (pre-pass and sun shadows): the same */
-const GE_HOLE_DEPTH = `
-#ifdef GE_HOLES
-  if(texture(uHole,vP.xz*uHoleS+.5).r>.5) discard;
-  if(uDP.z>0.&&abs(vP.x-uDP.x)<uDP.z&&abs(vP.z-uDP.y)<uDP.z) discard;
-#endif
-`;
-/* the roads: holes only */
-const GE_HOLE_ROAD = `
-#ifdef GE_HOLES
-  if(texture(uHole,vP.xz*uHoleS+.5).r>.5) discard;
-#endif
-`;
-/* the terrain's height under a point as its mesh has it: the full-detail grid's triangles (diagonal from (i,j) to (i+1,j+1)), so the cut and the clip meet on cliffs too */
-const GE_HOLE_HT = `
-  float geHoleHT(vec2 xz){ vec2 n=vec2(textureSize(uT,0)), u=(xz*uHoleS+.5)*n-.5; ivec2 i=clamp(ivec2(floor(u)),ivec2(0),ivec2(n)-2); vec2 f=clamp(u-vec2(i),0.,1.);
-    float a=texelFetch(uT,i,0).r, b=texelFetch(uT,i+ivec2(1,0),0).r, c=texelFetch(uT,i+ivec2(0,1),0).r, d=texelFetch(uT,i+ivec2(1,1),0).r; return f.x>f.y?a+(b-a)*f.x+(d-b)*f.y:a+(d-c)*f.x+(c-a)*f.y; }`;
-/* the rocks: pixels inside a cave (and under the ground) are cut */
-const GE_HOLE_ROCKD = `
-#ifdef GE_HOLES
-  uniform vec4 uCv[${GE_HOLE_SEGS}]; uniform int uCvN; uniform sampler2D uT; uniform float uHoleS, uCvLip;
-  ${GE_HOLE_HT}
-  float geCvSd(vec3 p){ float d=1e9; for(int i=0;i<${GE_HOLE_SEGS - 1};i++){ if(i>=uCvN-1) break; vec4 a=uCv[i], b=uCv[i+1]; if(b.w<0.) continue; vec3 ba=b.xyz-a.xyz;
-      float t=clamp(dot(p-a.xyz,ba)/max(dot(ba,ba),1e-6),0.,1.); d=min(d,length(p-a.xyz-ba*t)-mix(abs(a.w),b.w,t)); } return d; }
-#endif
-`;
-const GE_HOLE_ROCKM = `
-#ifdef GE_HOLES
-  if(uCvN>1&&geCvSd(vP)<0.&&vP.y<geHoleHT(vP.xz)+uCvLip) discard;
-#endif
-`;
 const GE_CAVE_VS = `#version 300 es
   precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; uniform mat4 uVP; ${GE_BEND} out vec3 vP,vN;
   void main(){ vP=aP; vN=aN; gl_Position=uVP*vec4(geBend(vP),1.); }`;
-/* the uniforms the terrain-side shaders read (merged into the terrain's G0 block) */
-function geHoleU() {
-  return typeof Holes !== 'undefined' ? Holes.uniG0() : null;
-}
-/* the extra ground meshes in a pass: the cave tubes and the near-camera detail mesh (main pass, or a shadow cascade when depth is set) */
-function geHoleDraw(P, U, X, depth, stride) {
-  if (typeof Holes !== 'undefined')
-    Holes.draw(P, U, X, depth);
-  if (typeof DetailMesh !== 'undefined')
-    DetailMesh.draw(P, U, X, depth, stride);
-}
-/* static rock merge: true cuts this triangle (inside a cave, or inside another rock) */
-function geRockClip(r, pos, a, b, c) {
-  return typeof Holes !== 'undefined' && Holes.rockClip(r, pos, a, b, c);
-}
 class HoleSystem extends PESystem {
   static key = 'holes';
-  static needs = ['terrain', 'water'];
+  static needs = ['terrain', 'water', 'events', 'vegetation'];
+  static uses = ['detailmesh', 'destruct', 'rocks', 'commands']; /* asked for when they are there */
   constructor() {
     super('terrain.holes', { label: 'Holes and caves: openings in the ground, cave tubes, collision, rock clipping', file: 'terrain/holes.js', groups: ['Holes'] });
     this.shapes = [];
@@ -135,19 +74,19 @@ class HoleSystem extends PESystem {
       return S.cave(x, z, { r });
     }, 'cave [x z] [r]: carve a cave into the nearest hillside (where you look, or at x z); cave clear fills every opening again');
     R.commands.on('punch', (a, b, c) => {
-      const r = a != null && a !== '' ? +a : undefined, at = b != null && c != null ? { x: +b, z: +c } : (typeof Destruct !== 'undefined' ? Destruct.aim(r || 8) : null);
-      if (!at || typeof Destruct === 'undefined')
+      const r = a != null && a !== '' ? +a : undefined, at = b != null && c != null ? { x: +b, z: +c } : (this.R.destruct ? this.R.destruct.aim(r || 8) : null);
+      if (!at || !this.R.destruct)
         return null;
-      return Destruct.crater(at.x, at.z, r, { punch: true });
+      return this.R.destruct.crater(at.x, at.z, r, { punch: true });
     }, 'punch [r] [x z]: a crater that breaks through into a shaft');
     R.commands.on('holes', () => S.report(), 'holes: the openings in the ground, caves and shafts');
     GE.cave = (x, z, o) => S.cave(x, z, o);
     GE.holes = () => S.report();
     GE.holeClear = () => S.clear();
-    Predator.flag('terrain.holes', () => (S.on() || (typeof DetailMesh !== 'undefined' && DetailMesh.active)) ? 'HOLES' : '');
+    Predator.flag('terrain.holes', () => (S.on() || (this.R.detailmesh && this.R.detailmesh.active)) ? 'HOLES' : '');
     Predator.uniforms('terrain.holes', 3, () => ({ uCv: { v4: S.cv }, uCvN: { i: S.on() && S.P().rockCaveClip !== false ? S.cvN : 0 }, uCvLip: S.P().holeLip ?? .15 }));
-    if (G.events)
-      G.events.on('terrainChanged', e => {
+    if (this.R.events)
+      this.R.events.on('terrainChanged', e => {
         if (!S.shapes.length || S.busy)
           return;
         const d = e.data || e;
@@ -159,9 +98,8 @@ class HoleSystem extends PESystem {
     }, 26);
   }
   tick(P) {
-    const G = this.G;
-    if (G.genN !== this.genN && !G.genJob && this.R.terrain.heights) {
-      this.genN = G.genN;
+    if (this.R.terrain.genN !== this.genN && !this.R.terrain.genJob && this.R.terrain.heights) {
+      this.genN = this.R.terrain.genN;
       if (this.shapes.length)
         this.clear(true);
     }
@@ -170,13 +108,13 @@ class HoleSystem extends PESystem {
     if (rs !== this.rkSig) {
       const first = !this.rkSig;
       this.rkSig = rs;
-      if (!first && typeof Rocks !== 'undefined')
-        Rocks.sig = '';
+      if (!first && this.R.rocks)
+        this.R.rocks.sig = '';
     }
-    if (typeof Rocks !== 'undefined' && !Rocks._holeWrap && Rocks.collideSphere) {
-      const f = Rocks.collideSphere.bind(Rocks), S = this;
-      Rocks._holeWrap = true;
-      Rocks.collideSphere = function (x, y, z, rad, N) {
+    if (this.R.rocks && !this.R.rocks._holeWrap && this.R.rocks.collideSphere) {
+      const f = this.R.rocks.collideSphere.bind(this.R.rocks), S = this;
+      this.R.rocks._holeWrap = true;
+      this.R.rocks.collideSphere = function (x, y, z, rad, N) {
         return S.inCave(x, y, z) ? 0 : f(x, y, z, rad, N);
       };
     }
@@ -253,7 +191,6 @@ class HoleSystem extends PESystem {
     const d = this.sd(x, y, z);
     if (d <= -rad || d > rad * 2)
       return 0;
-    const G = this.G;
     if (d >= 0 && !(this.maskAt(x, z) > 127 || y < this.R.terrain.heightAt(x, z)))
       return 0; /* outside the tube: in the open air (or in solid ground, which the height map handles) */
     const g = this.grad(x, y, z, this._g), wx = x - g[0] * d, wy = y - g[1] * d, wz = z - g[2] * d;
@@ -278,7 +215,6 @@ class HoleSystem extends PESystem {
     return [B[0], B[1], B[2], B[3], B[4], B[5]];
   }
   add(kind, pts, o = {}) {
-    const G = this.G;
     if (!this.R.terrain.heights)
       return null;
     const s = { kind, pts, box: this.boxOf(pts), seed: this.shapes.length * 7 + 3 };
@@ -297,19 +233,19 @@ class HoleSystem extends PESystem {
     this.busy = true;
     try {
       this.maskBox(B[0] - 2, B[1] - 2, B[2] + 2, B[3] + 2, true);
-      if (o.clear !== false && G.terrainChanged) {
+      if (o.clear !== false && this.R.destruct.terrainChanged) {
         const c = o.clear || { x: pts[0].x, z: pts[0].z, r: pts[0].r * 1.6 };
-        G.terrainClear = G.terrainClear || [];
-        G.terrainClear.push(c);
-        G.terrainChanged(B[0] - 2, B[1] - 2, B[2] + 2, B[3] + 2, { clear: c });
+        this.R.terrain.terrainClear = this.R.terrain.terrainClear || [];
+        this.R.terrain.terrainClear.push(c);
+        this.R.destruct.terrainChanged(B[0] - 2, B[1] - 2, B[2] + 2, B[3] + 2, { clear: c });
       }
     }
     finally {
       this.busy = false;
     }
-    G.shDirty = true;
-    if (typeof Rocks !== 'undefined')
-      Rocks.sig = '';
+    this.R.water.shDirty = true;
+    if (this.R.rocks)
+      this.R.rocks.sig = '';
     return s;
   }
   /* the shapes' points as shader uniforms (the most recent first, as many as fit); the first point of each shape has a negative radius */
@@ -332,7 +268,7 @@ class HoleSystem extends PESystem {
     this.cvN = k;
   }
   clear(quiet) {
-    const G = this.G, had = this.shapes.length;
+    const had = this.shapes.length;
     for (const s of this.shapes)
       if (s.mesh)
         this.free(s.mesh);
@@ -345,12 +281,12 @@ class HoleSystem extends PESystem {
       this.upload(0, 0, GE_HOLE_RES, GE_HOLE_RES);
     }
     this.stat.holeTexels = 0;
-    G.shDirty = true;
-    if (typeof Rocks !== 'undefined')
-      Rocks.sig = '';
-    if (!quiet && had && G.terrainChanged)
+    this.R.water.shDirty = true;
+    if (this.R.rocks)
+      this.R.rocks.sig = '';
+    if (!quiet && had && this.R.destruct.terrainChanged)
       for (const B of boxes)
-        G.terrainChanged(B[0] - 2, B[1] - 2, B[2] + 2, B[3] + 2);
+        this.R.destruct.terrainChanged(B[0] - 2, B[1] - 2, B[2] + 2, B[3] + 2);
     return { cleared: had };
   }
   /* ---------- the hole mask ---------- */
@@ -381,7 +317,6 @@ class HoleSystem extends PESystem {
   }
   /* a texel is a hole where the ground's surface lies inside a shape by more than the shrink; plants over a new hole are cleared */
   maskBox(x0, z0, x1, z1, clearPlants) {
-    const G = this.G;
     if (!this.R.terrain.heights)
       return;
     this.ensureTex();
@@ -402,13 +337,13 @@ class HoleSystem extends PESystem {
           }
         }
       }
-    if (clearPlants && G.PL)
+    if (clearPlants && this.R.terrain.PL)
       for (const c of cl) {
         for (let k = 0; k < 4; k++)
-          G.PL[c * 4 + k] = 0;
-        if (G.PL2) {
-          G.PL2[c * 4] = 0;
-          G.PL2[c * 4 + 1] = 0;
+          this.R.terrain.PL[c * 4 + k] = 0;
+        if (this.R.terrain.PL2) {
+          this.R.terrain.PL2[c * 4] = 0;
+          this.R.terrain.PL2[c * 4 + 1] = 0;
         }
       }
     this.upload(i0, j0, i1 - i0 + 1, j1 - j0 + 1);
@@ -419,10 +354,10 @@ class HoleSystem extends PESystem {
     this.stat.holeTexels = tot * 7;
     this.stat.boxTexels = cnt;
     this.stat.maskMs = +(performance.now() - t0).toFixed(2);
-    G.shDirty = true;
+    this.R.water.shDirty = true;
   }
   uniG0() {
-    const P = this.P(), dm = typeof DetailMesh !== 'undefined' ? DetailMesh.square() : null, U = this._u || (this._u = { uHole: { tex: null }, uHoleS: 0, uDP: new Float32Array(4) });
+    const P = this.P(), dm = this.R.detailmesh ? this.R.detailmesh.square() : null, U = this._u || (this._u = { uHole: { tex: null }, uHoleS: 0, uDP: new Float32Array(4) });
     if (!this.tex)
       this.ensureTex();
     U.uHole.tex = this.tex;
@@ -545,11 +480,10 @@ class HoleSystem extends PESystem {
   }
   /* ---------- drawing ---------- */
   prog(depth) {
-    const G = this.G;
     if (depth)
-      return G.p.caveD || (G.p.caveD = geProgram(GE_HEAD + `in vec3 vP,vN; out vec4 o; uniform sampler2D uT; uniform float uHoleS, uCvLip; ${GE_HOLE_HT}
+      return this.R.core.programs.caveD || (this.R.core.programs.caveD = geProgram(GE_HEAD + `in vec3 vP,vN; out vec4 o; uniform sampler2D uT; uniform float uHoleS, uCvLip; ${GE_HOLE_HT}
       void main(){ if(vP.y>geHoleHT(vP.xz)+uCvLip) discard; o=vec4(0.); }`, GE_CAVE_VS));
-    return G.p.cave || (G.p.cave = geProgram(GE_HEAD + `in vec3 vP,vN; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_CEL} uniform sampler2D uT; uniform float uHoleS, uCvLip; ${GE_HOLE_HT}
+    return this.R.core.programs.cave || (this.R.core.programs.cave = geProgram(GE_HEAD + `in vec3 vP,vN; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_CEL} uniform sampler2D uT; uniform float uHoleS, uCvLip; ${GE_HOLE_HT}
       float cvH(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
       float cvN(vec3 p){ vec3 i=floor(p), f=fract(p), u=f*f*(3.-2.*f); return mix(mix(mix(cvH(i),cvH(i+vec3(1,0,0)),u.x),mix(cvH(i+vec3(0,1,0)),cvH(i+vec3(1,1,0)),u.x),u.y),mix(mix(cvH(i+vec3(0,0,1)),cvH(i+vec3(1,0,1)),u.x),mix(cvH(i+vec3(0,1,1)),cvH(i+vec3(1,1,1)),u.x),u.y),u.z); }
       float cvF(vec3 p){ float s=0., a=.5; for(int i=0;i<4;i++){ s+=a*cvN(p); p=p*2.03+17.1; a*=.5; } return s; }
@@ -567,8 +501,8 @@ class HoleSystem extends PESystem {
   draw(P, U, X, depth) {
     if (!this.on())
       return;
-    const pr = this.prog(depth), G = this.G, lip = P.holeLip ?? .15;
-    geUse(pr, depth ? { uVP: U.uVP, uT: G.T, uHoleS: 1 / this.R.terrain.size, uCvLip: lip, uBendR: 0 } : { ...U, uHoleS: 1 / this.R.terrain.size, uCvLip: lip });
+    const pr = this.prog(depth), lip = P.holeLip ?? .15;
+    geUse(pr, depth ? { uVP: U.uVP, uT: this.R.vegetation.T, uHoleS: 1 / this.R.terrain.size, uCvLip: lip, uBendR: 0 } : { ...U, uHoleS: 1 / this.R.terrain.size, uCvLip: lip });
     gl.disable(gl.CULL_FACE);
     let calls = 0;
     const pl = depth ? null : FXR.planes(U.uVP);
@@ -598,7 +532,7 @@ class HoleSystem extends PESystem {
   }
   /* ---------- rock clipping (called for every static rock triangle while the rocks are merged) ---------- */
   rockPrep(r) {
-    const R = typeof Rocks !== 'undefined' ? Rocks : null;
+    const R = this.R.rocks ? this.R.rocks : null;
     if (!R || !R.list)
       return null;
     const P = this.P(), key = R.list;
@@ -674,7 +608,7 @@ class HoleSystem extends PESystem {
         }
       }
     if (r._cv) {
-      const G = this.G, ins = q => {
+      const ins = q => {
         const x = pos[q], y = pos[q + 1], z = pos[q + 2];
         if (y > this.R.terrain.heightAt(x, z))
           return false;
@@ -692,25 +626,25 @@ class HoleSystem extends PESystem {
   }
   /* ---------- making openings ---------- */
   slopeAt(x, z) {
-    const G = this.G, e = 2, a = (this.R.terrain.heightAt(x + e, z) - this.R.terrain.heightAt(x - e, z)) / (2 * e), b = (this.R.terrain.heightAt(x, z + e) - this.R.terrain.heightAt(x, z - e)) / (2 * e);
+    const e = 2, a = (this.R.terrain.heightAt(x + e, z) - this.R.terrain.heightAt(x - e, z)) / (2 * e), b = (this.R.terrain.heightAt(x, z + e) - this.R.terrain.heightAt(x, z - e)) / (2 * e);
     return [a, b, Math.hypot(a, b)];
   }
   /* a cave: from the steepest hillside near (x,z), straight into the hill, gently down, ending in a wider chamber */
   cave(x, z, o = {}) {
-    const G = this.G, P = this.P();
+    const P = this.P();
     if (!this.R.terrain.heights)
       return null;
     if (P.holes === false)
       return { off: 'Holes and caves are off (setting)' };
     if (x == null || z == null || !isFinite(x) || !isFinite(z)) {
-      const at = typeof Destruct !== 'undefined' ? Destruct.aim(12) : { x: 0, z: 0 };
+      const at = this.R.destruct ? this.R.destruct.aim(12) : { x: 0, z: 0 };
       if (!at)
         return null;
       x = at.x;
       z = at.z;
     }
     const t0 = performance.now(), r = Math.max(1.2, +(o.r ?? P.caveR ?? 3.2) || 3.2), len = o.len ?? P.caveLen ?? 30, sea = this.R.water.seaBase ? 0 : -1e9, Hh = this.R.terrain.size * .5 - r * 4 - len;
-    const wet = (px, pz) => G.waterAt && G.waterAt(px, pz) > this.R.terrain.heightAt(px, pz) + .03;
+    const wet = (px, pz) => this.R.water.waterAt && this.R.water.waterAt(px, pz) > this.R.terrain.heightAt(px, pz) + .03;
     let best = null;
     for (let rad = 0; rad <= 90 && !(best && best.s > .5 && best.s < 1.05); rad += 6) {
       const nk = rad ? Math.max(8, Math.round(rad / 2)) : 1;
@@ -745,7 +679,7 @@ class HoleSystem extends PESystem {
   }
   /* a punch-through crater: an upright shaft under the crater's floor, with a rounded bottom */
   punch(x, z, r, o = {}) {
-    const G = this.G, P = this.P();
+    const P = this.P();
     if (P.holes === false)
       return null;
     const rr = Math.max(1, r * (P.punchR ?? .45)), dep = o.punchDepth ?? P.punchDepth ?? 12;

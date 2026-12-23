@@ -95,7 +95,7 @@ const ObjFlags = new ObjectFlags();
 /* plants keep no record per plant (they are packed in the vegetation chunks), so they sign in with counts: every plant static and casting; trees and bushes
    collidable (layers trunk and bush, collision/physics2.js) unless the setting is Off */
 ObjFlags.kind('plants', { label: 'Plants', defaults: { static: true, collide: true, castShadow: true }, fixed: ['static', 'castShadow'], counts: () => {
-    const ch = GameEngine.veg && GameEngine.veg.ch;
+    const ch = Predator.R.vegetation.veg && Predator.R.vegetation.veg.ch;
     let n = 0, tb = 0;
     if (ch)
       for (const a of ch)

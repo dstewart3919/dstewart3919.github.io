@@ -22,23 +22,14 @@
    Not yet: the example's parallax materials and cracks. The WebGPU engine draws the static rocks from the same
    merged arrays (meshFor), in one draw; dynamic rocks and pieces are WebGL only so far.
    ===================================================================== */
-const GE_ROCK_MIX = { 'Natural mix': ['boulder', 'boulder', 'gneiss', 'slab', 'shale', 'pebble', 'smooth', 'mtslab', 'spire', 'hoodoo'], 'Boulders': ['boulder', 'gneiss', 'diorite', 'breccia'],
-  'Slabs and shale': ['slab', 'shale', 'schist', 'mtslab'], 'Spires and hoodoos': ['spire', 'hoodoo', 'tuff', 'fang'], 'Pebbles': ['pebble', 'smooth', 'pebble'] };
-/* where each type may stand: height above the sea (fraction of the island's highest point), slope (0 flat .. 1 wall), how common, size range (x its size) */
-const GE_ROCK_RULE = { boulder: { h: [.02, .9], s: [.12, .6], w: 1, sz: [.7, 1.6] }, gneiss: { h: [.05, .9], s: [.12, .55], w: .6, sz: [.7, 1.4] }, diorite: { h: [.05, .9], s: [.1, .55], w: .5, sz: [.7, 1.4] }, breccia: { h: [.05, .9], s: [.12, .6], w: .5, sz: [.7, 1.3] },
-  slab: { h: [.15, .95], s: [.05, .35], w: .7, sz: [.8, 1.5] }, shale: { h: [.1, .9], s: [.05, .4], w: .6, sz: [.8, 1.4] }, schist: { h: [.1, .9], s: [.05, .4], w: .5, sz: [.8, 1.4] },
-  spire: { h: [.45, 1], s: [0, .35], w: .15, sz: [.8, 1.6] }, hoodoo: { h: [.35, 1], s: [0, .3], w: .15, sz: [.8, 1.5] }, tuff: { h: [.35, 1], s: [0, .3], w: .15, sz: [.8, 1.4] }, fang: { h: [.3, 1], s: [.1, .5], w: .2, sz: [.8, 1.4] },
-  pebble: { h: [0, .06], s: [0, .25], w: 1.2, sz: [.6, 1.4] }, smooth: { h: [0, .1], s: [0, .3], w: .8, sz: [.6, 1.3] }, mtslab: { h: [.2, 1], s: [.5, 1], w: .4, sz: [.8, 1.5] }, cliff: { h: [.2, 1], s: [.6, 1], w: .2, sz: [.7, 1.2] } };
-/* the example's stone colours, by its main material for each type (linear rgb) */
-const GE_ROCK_COL = { boulder: [.30, .29, .27], gneiss: [.36, .33, .30], diorite: [.42, .42, .40], breccia: [.34, .27, .22], slab: [.20, .21, .22], shale: [.17, .17, .18], schist: [.27, .27, .25],
-  spire: [.17, .16, .16], hoodoo: [.55, .36, .22], tuff: [.52, .45, .36], fang: [.12, .11, .11], pebble: [.38, .36, .33], smooth: [.42, .40, .36], mtslab: [.22, .22, .23], cliff: [.30, .28, .26] };
 const GE_ROCK_VS = `#version 300 es
   precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec4 aC; uniform mat4 uVP, uM; uniform vec4 uTint; ${GE_BEND} out vec3 vP,vN; out vec4 vC;
   void main(){ vP=(uM*vec4(aP,1.)).xyz; vN=mat3(uM)*aN; vC=vec4(aC.rgb*uTint.rgb,aC.a+uTint.a-1.); gl_Position=uVP*vec4(geBend(vP),1.); }`;
 const GE_ROCK_I = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 class RockSystem extends PESystem {
   static key = 'rocks';
-  static needs = ['terrain', 'spatial'];
+  static needs = ['terrain', 'spatial', 'worldRules', 'frame', 'water'];
+  static uses = ['matMgr', 'emissiveMat', 'groundContact', 'drawSort', 'commands']; /* asked for when they are there */
   static persist = ['reseed'];
   static programs = ['rock', 'rockD']; /* reload: the Random seed is kept; the two shader programs are compiled again */
   constructor() {
@@ -82,7 +73,7 @@ class RockSystem extends PESystem {
     let s = 0;
     for (let i = 0; i < 64; i++)
       s += H[(i * 1021) % H.length] * (i + 1);
-    return [this.R.terrain.size, H.length, s.toFixed(2), P.rockMix, P.rockAmount, P.rockDetail, P.rockPlacement, P.rockSeed, P.rockCut, P.rockBuffer, P.rockSink, (this.G.pads || []).length].join('|');
+    return [this.R.terrain.size, H.length, s.toFixed(2), P.rockMix, P.rockAmount, P.rockDetail, P.rockPlacement, P.rockSeed, P.rockCut, P.rockBuffer, P.rockSink, (this.R.terrain.pads || []).length].join('|');
   }
   /* a mesh: positions, normals, colours (rgb + kind) and an optional index */
   mesh(pos, nor, col, idx) {
@@ -133,7 +124,7 @@ class RockSystem extends PESystem {
   }
   /* static rocks merged into one mesh, the triangles wholly under the ground cut out */
   merge(recs, P, cnt) {
-    const G = this.G, pos = [], nor = [], col = [], idx = [], buf = P.rockBuffer ?? .05, cut = P.rockCut !== false;
+    const pos = [], nor = [], col = [], idx = [], buf = P.rockBuffer ?? .05, cut = P.rockCut !== false;
     for (const r of recs) {
       const g = this.variants[r.kind][r.v], s = r.size, c = Math.cos(r.yaw), sn = Math.sin(r.yaw), base = pos.length / 3, cc = r.col;
       for (let v = 0; v < g.position.length; v += 3) {
@@ -164,7 +155,7 @@ class RockSystem extends PESystem {
     return m;
   }
   build(P) {
-    const G = this.G, Hh = this.R.terrain.size * .5, N = GE_N, H = this.R.terrain.heights;
+    const Hh = this.R.terrain.size * .5, N = GE_N, H = this.R.terrain.heights;
     let hmax = 1;
     for (let i = 0; i < H.length; i++)
       if (H[i] > hmax)
@@ -200,7 +191,7 @@ class RockSystem extends PESystem {
       const e = this.R.terrain.size / N, a = this.R.terrain.heightAt(x + e, z) - this.R.terrain.heightAt(x - e, z), b = this.R.terrain.heightAt(x, z + e) - this.R.terrain.heightAt(x, z - e);
       return 1 - 1 / Math.sqrt(1 + (a * a + b * b) / (4 * e * e));
     };
-    const clr = G.terrainClear || [], pads = G.pads || [], onPad = (x, z) => pads.some(p => Math.hypot(p.x - x, p.z - z) < (p.r || 8) + 2), KI = Object.keys(GE_ROCK_COL);
+    const clr = this.R.terrain.terrainClear || [], pads = this.R.terrain.pads || [], onPad = (x, z) => pads.some(p => Math.hypot(p.x - x, p.z - z) < (p.r || 8) + 2), KI = Object.keys(GE_ROCK_COL);
     /* candidates on a jittered grid, each kind by its rules; the spacing sets how many */
     const amt = P.rockAmount ?? 1, step = Math.max(4, this.R.terrain.size / (42 * Math.sqrt(Math.max(amt, .05)))), list = [], rnd = (i, j, k) => gpHash3(i + seed, j - seed, k);
     for (let gx = -Hh; gx < Hh; gx += step)
@@ -209,7 +200,7 @@ class RockSystem extends PESystem {
         const y = this.R.terrain.heightAt(x, z);
         if (y < .15 || Math.abs(x) > Hh * .97 || Math.abs(z) > Hh * .97)
           continue;
-        const hf = y / hmax, sl = G.rockSlope ? G.rockSlope(x, z, slopeAt(x, z)) : slopeAt(x, z);
+        const hf = y / hmax, sl = this.R.worldRules.rockSlope ? this.R.worldRules.rockSlope(x, z, slopeAt(x, z)) : slopeAt(x, z);
         const ok = kinds.filter(k => {
           const r = GE_ROCK_RULE[k];
           return r && hf >= r.h[0] && hf <= r.h[1] && sl >= r.s[0] && sl <= r.s[1];
@@ -228,11 +219,11 @@ class RockSystem extends PESystem {
           continue; /* blasted out (terrain/destruct.js) */
         const T = RockGen.TYPES.find(t => t.id === k), size = T.size * (r.sz[0] + (r.sz[1] - r.sz[0]) * rnd(i, j, 5));
         const rec = { kind: k, x, z, y, yaw: rnd(i, j, 6) * 6.2832, size, sink: (P.rockSink ?? .25) * (.6 + .8 * rnd(i, j, 7)), v: rnd(i, j, 8) < .5 ? 0 : 1, static: true, collide: true, castShadow: true };
-        const g = variants[k][rec.v], s = size, cc = (typeof MatMgr !== 'undefined' ? MatMgr.rgb('rock.' + k, GE_ROCK_COL[k]) : GE_ROCK_COL[k]) || [.3, .3, .3], tint = .85 + .3 * gpHash3(x * 3, z * 3, 9), c = Math.cos(rec.yaw), sn = Math.sin(rec.yaw);
+        const g = variants[k][rec.v], s = size, cc = (this.R.matMgr ? this.R.matMgr.rgb('rock.' + k, GE_ROCK_COL[k]) : GE_ROCK_COL[k]) || [.3, .3, .3], tint = .85 + .3 * gpHash3(x * 3, z * 3, 9), c = Math.cos(rec.yaw), sn = Math.sin(rec.yaw);
         rec.ty = y - g.minY * s - rec.sink * g.height * s;
         rec.col = [cc[0] * tint, cc[1] * tint, cc[2] * tint];
         rec.ki = KI.indexOf(k);
-        rec.glow = typeof EmMat !== 'undefined' ? EmMat.rockGlow(rec, P) : 0;
+        rec.glow = this.R.emissiveMat ? this.R.emissiveMat.rockGlow(rec, P) : 0;
         rec.cy = rec.ty + (g.minY + g.height * .5) * s;
         rec.hr = Math.max(.05, g.hr * s * .8);
         rec.vr = Math.max(.05, g.height * s * .5); /* the collision ellipsoid */
@@ -312,7 +303,7 @@ class RockSystem extends PESystem {
       return 'smashing is off (setting Rocks: smashing)';
     if (typeof RockGen === 'undefined' || !this.list.length)
       return 'no rocks yet';
-    const G = this.G, e = G.eye || [0, 0, 0];
+    const e = this.R.frame.eye || [0, 0, 0];
     let r = null, bd = 1e18;
     for (const q of this.list) {
       if (q.smashed)
@@ -401,7 +392,7 @@ class RockSystem extends PESystem {
   }
   /* the pieces fall: RockGen's bodies rest on the plane y = 0, so each is stepped in the frame of the ground under it */
   stepPieces(dt, P) {
-    const G = this.G, d = Math.min(dt, .1), n = Math.max(1, Math.ceil(d * 60)), h = d / n, g = P.gravity ?? 9.81;
+    const d = Math.min(dt, .1), n = Math.max(1, Math.ceil(d * 60)), h = d / n, g = P.gravity ?? 9.81;
     let awake = 0; /* steps of at most 1/60 s; a slow frame catches up to 0.1 s */
     for (let k = 0; k < n; k++) {
       for (const p of this.pieces) {
@@ -422,7 +413,7 @@ class RockSystem extends PESystem {
       }
     this.awake = awake;
     if (awake)
-      G.shDirty = true;
+      this.R.water.shDirty = true;
   }
   clearPieces() {
     for (const p of this.pieces)
@@ -444,7 +435,7 @@ class RockSystem extends PESystem {
       this.smashed.clear();
       this.clearPieces();
     }
-    const sig = base + '|' + this.smashed.size + '|' + ['Static', 'Collide', 'Shadow'].map(f => P['objRocks' + f]).join() + (typeof EmMat !== 'undefined' ? '|' + EmMat.rockSig(P) : '');
+    const sig = base + '|' + this.smashed.size + '|' + ['Static', 'Collide', 'Shadow'].map(f => P['objRocks' + f]).join() + (this.R.emissiveMat ? '|' + this.R.emissiveMat.rockSig(P) : '');
     if (sig !== this.sig) {
       this.sig = sig;
       this.build(P);
@@ -457,7 +448,7 @@ class RockSystem extends PESystem {
     const S = this.st;
     if (!S)
       return;
-    const pr = depth ? (this.G.p.rockD || (this.G.p.rockD = geProgram(GE_HEAD + `out vec4 o; void main(){ o=vec4(0.); }`, GE_ROCK_VS))) : (this.G.p.rock || (this.G.p.rock = geProgram(GE_HEAD + GE_LM_ON + `in vec3 vP,vN; in vec4 vC; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_CEL} ${GE_GC_GLSL} ${GE_EMIT_GLSL} ${GE_EM_GLSL} ${typeof GE_HOLE_ROCKD !== 'undefined' ? GE_HOLE_ROCKD : ''}
+    const pr = depth ? (this.R.core.programs.rockD || (this.R.core.programs.rockD = geProgram(GE_HEAD + `out vec4 o; void main(){ o=vec4(0.); }`, GE_ROCK_VS))) : (this.R.core.programs.rock || (this.R.core.programs.rock = geProgram(GE_HEAD + GE_LM_ON + `in vec3 vP,vN; in vec4 vC; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_CEL} ${GE_GC_GLSL} ${GE_EMIT_GLSL} ${GE_EM_GLSL} ${typeof GE_HOLE_ROCKD !== 'undefined' ? GE_HOLE_ROCKD : ''}
         float h13(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
         float vn3(vec3 p){ vec3 i=floor(p), f=fract(p), u=f*f*(3.-2.*f); return mix(mix(mix(h13(i),h13(i+vec3(1,0,0)),u.x),mix(h13(i+vec3(0,1,0)),h13(i+vec3(1,1,0)),u.x),u.y),mix(mix(h13(i+vec3(0,0,1)),h13(i+vec3(1,0,1)),u.x),mix(h13(i+vec3(0,1,1)),h13(i+vec3(1,1,1)),u.x),u.y),u.z); }
         float fbm3(vec3 p){ float s=0., a=.5; for(int i=0;i<4;i++){ s+=a*vn3(p); p=p*2.03+17.1; a*=.5; } return s; }
@@ -473,7 +464,7 @@ ${GE_GS_ROCK_B}
           if(uAnime>0.){ vec3 W=geCelWhite(uSunC,uAmbS,uSunL); c=mix(c,geCelBands(c,max(W.r,max(W.g,W.b)),5.),uAnime); }
           vec3 emc=geEmRock(vP,n,fract(vC.a)); c+=emc; geEm(geFog(emc*uExp,V,dist)-geFog(vec3(0.),V,dist),1.);   /* v181: glowing rocks (materials/pe_emissive_mat.js) */
           o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); }`, GE_ROCK_VS)));
-    geUse(pr, depth ? { ...U } : { ...U, ...(typeof GroundContact !== 'undefined' ? GroundContact.u(U, 'rocks', P) : {}), ...(typeof EmMat !== 'undefined' ? EmMat.u('rocks') : {}) });
+    geUse(pr, depth ? { ...U } : { ...U, ...(this.R.groundContact ? this.R.groundContact.u(U, 'rocks', P) : {}), ...(this.R.emissiveMat ? this.R.emissiveMat.u('rocks') : {}) });
     const uM = pr.u.uM, uT = pr.u.uTint, one = (M, t) => {
       gl.uniformMatrix4fv(uM, false, M);
       if (uT != null)
@@ -493,14 +484,14 @@ ${GE_GS_ROCK_B}
       calls++;
     } /* every static rock: one draw per shadow flag; the shadow pass skips the non-casters */
     if (this.vm)
-      for (const r of (typeof DrawSort !== 'undefined' ? DrawSort.rocks(this, S.dyn) : S.dyn)) {
+      for (const r of (this.R.drawSort ? this.R.drawSort.rocks(this, S.dyn) : S.dyn)) {
         if (depth && !r.castShadow)
           continue;
         one(r.M, r.col);
         go(this.vm[r.kind][r.v]);
         calls++;
       } /* dynamic rocks: one by one */
-    for (const p of (typeof DrawSort !== 'undefined' ? DrawSort.pieces(this, this.pieces) : this.pieces)) {
+    for (const p of (this.R.drawSort ? this.R.drawSort.pieces(this, this.pieces) : this.pieces)) {
       if (depth && !p.castShadow)
         continue;
       one(p.M, null);

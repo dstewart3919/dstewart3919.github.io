@@ -94,7 +94,8 @@ const GE_GG_PVS = `#version 300 es
     vW=aI0.xyz+lp; vN=nn; vC=aC; vUv=aUV; vH=lp.y; gl_Position=uVP*vec4(geBend(vW),1.); }`;
 class GrassGPUSystem extends PESystem {
   static key = 'grassgpu';
-  static needs = ['terrain'];
+  static needs = ['terrain', 'player', 'frame', 'events', 'planet', 'vehicles', 'lighting'];
+  static uses = ['log', 'vegetation', 'prints', 'boat', 'rocks', 'frametime', 'commands']; /* asked for when they are there */
   constructor() {
     super('vegetation.grass', { label: 'Grass on the GPU, trampled grass', file: 'vegetation/ge_grass_gpu.js', groups: ['Grass'] });
     this.ok = null;
@@ -130,20 +131,19 @@ class GrassGPUSystem extends PESystem {
   init(R) {
     this.R = R;
     this.G = R.engine;
-    const G = this.G;
     R.commands.on('grass', () => this.report(), 'grass: where the near grass is placed (GPU or CPU), instances, the trample map');
     GE.grass = () => this.report();
     R.commands.on('grassbench', n => this.bench(+n || 40), 'grassbench [frames]: CPU and GPU time of near-grass placement and drawing, GPU path against the CPU path');
     GE.grassBench = n => this.bench(n || 40);
     R.commands.on('trample', r => {
-      const Y = G.ply, p = Y && Y.on ? Y.pos : G.eye;
+      const Y = this.R.player.ply, p = Y && Y.on ? Y.pos : this.R.frame.eye;
       if (!p)
         return 'no camera';
       this.press(p[0], p[2], +r || 3, 1);
       return { pressed: [+p[0].toFixed(1), +p[2].toFixed(1)], r: +r || 3 };
     }, 'trample [r]: press the grass flat round the player (radius r m)');
-    if (G.events)
-      G.events.on('terrainChanged', () => {
+    if (this.R.events)
+      this.R.events.on('terrainChanged', () => {
         this.mDirty = true;
       });
     Predator.step('vegetation.grass', 'trample map: follow the player, recover, press what passes', (dt, t, P) => this.trStep(dt, P), 85);
@@ -198,8 +198,8 @@ class GrassGPUSystem extends PESystem {
       this.ok = false;
       this.err = String(e && e.message || e).slice(0, 300);
       console.warn('grass on the GPU off:', e);
-      if (typeof PELog !== 'undefined' && PELog.add)
-        PELog.add('grass GPU', this.err);
+      if (this.R.log && this.R.log.add)
+        this.R.log.add('grass GPU', this.err);
     }
     return this.ok;
   }
@@ -252,7 +252,7 @@ class GrassGPUSystem extends PESystem {
     const k = V.gm;
     if (this.mT && this.mKey === k && !this.mDirty)
       return;
-    const N = GE_N, a = new Uint8Array(N * N * 2), TM = typeof Plants !== 'undefined' && Plants.treeM;
+    const N = GE_N, a = new Uint8Array(N * N * 2), TM = this.R.vegetation && this.R.vegetation.treeM;
     for (let c = 0; c < N * N; c++) {
       if (TM && TM[c])
         continue;
@@ -293,7 +293,7 @@ class GrassGPUSystem extends PESystem {
   /* setting grassCount "CPU": the same per-cell rules in JavaScript, counts only (no clump is placed here, no hash per clump), so the draw count is exact this
      frame and nothing is read back. A few cells on a boundary can round the other way on the GPU, hence the small margin the caller adds. */
   count(P, eye, R, W, C0, pl, cull, BR, Vn, cell) {
-    const G = this.G, N = GE_N, S = this.R.terrain.size, HW = this.R.terrain.heights, ID = G.ID, M = this.mA, T = this.tot, ka = clamp(cell * cell / 2.7, 1, 6), f = G.cam.f, nG = P.grassClumps, fD = P.flowerDensity;
+    const N = GE_N, S = this.R.terrain.size, HW = this.R.terrain.heights, ID = this.R.terrain.ID, M = this.mA, T = this.tot, ka = clamp(cell * cell / 2.7, 1, 6), f = this.R.frame.cam.f, nG = P.grassClumps, fD = P.flowerDensity;
     T.fill(0);
     for (let ty = 0; ty < W; ty++) {
       const j = C0[1] + ty;
@@ -360,7 +360,7 @@ class GrassGPUSystem extends PESystem {
     return true;
   }
   build(P, eye, VP, F) {
-    const G = this.G, V = G.veg, N = GE_N, S = this.R.terrain.size, cell = S / N, b = F.bias, R = F.cull ? P.grassRange * (.5 + .5 * b) : P.grassRange, Vn = Math.min(4, V.sets[4].vars.length);
+    const V = this.R.vegetation.veg, N = GE_N, S = this.R.terrain.size, cell = S / N, b = F.bias, R = F.cull ? P.grassRange * (.5 + .5 * b) : P.grassRange, Vn = Math.min(4, V.sets[4].vars.length);
     this.cullN = V.cullN;
     this.live = true;
     this.Vn = Vn;
@@ -369,7 +369,7 @@ class GrassGPUSystem extends PESystem {
     this.st.pollMs = (this.st.pollMs || 0) + performance.now() - Tp;
     const gate = eye[1] - this.R.terrain.heightAt(eye[0], eye[2]) < R * 1.3;
     this.st.gate = gate;
-    if (!gate || !G.T) {
+    if (!gate || !this.R.vegetation.T) {
       this.cnt.fill(0);
       return;
     }
@@ -382,7 +382,7 @@ class GrassGPUSystem extends PESystem {
       W *= 2;
     this.pyr(W);
     this.st.W = W;
-    const ci = Math.floor((eye[0] / S + .5) * N), cj = Math.floor((eye[2] / S + .5) * N), f = G.cam.f, fl = Math.hypot(f[0], f[2]) || 1, cull = P.grassCull !== false ? 1 : 0, BR = G.bendR > 0 ? G.bendR : 0, pl = FXR.planes(VP).slice(0, 4).map(p => {
+    const ci = Math.floor((eye[0] / S + .5) * N), cj = Math.floor((eye[2] / S + .5) * N), f = this.R.frame.cam.f, fl = Math.hypot(f[0], f[2]) || 1, cull = P.grassCull !== false ? 1 : 0, BR = this.R.planet.bendR > 0 ? this.R.planet.bendR : 0, pl = FXR.planes(VP).slice(0, 4).map(p => {
       const l = Math.hypot(p[0], p[1], p[2]) || 1;
       return [p[0] / l, p[1] / l, p[2] / l, p[3] / l];
     });
@@ -401,7 +401,7 @@ class GrassGPUSystem extends PESystem {
       gl.uniform2fv(u.uF, C.uF);
       gl.uniform2iv(u.uC0, C.uC0);
       gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, G.T.tex);
+      gl.bindTexture(gl.TEXTURE_2D, this.R.vegetation.T.tex);
       gl.uniform1i(u.uT, 0);
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, this.mT);
@@ -523,7 +523,7 @@ class GrassGPUSystem extends PESystem {
   prog() {
     if (this.pP)
       return this.pP;
-    const base = this.G.p.plant;
+    const base = this.R.core.programs.plant;
     this.pP = geProgram(base._src[0], GE_GG_PVS);
     this.pP._tag = 'plant';
     return this.pP;
@@ -554,7 +554,7 @@ class GrassGPUSystem extends PESystem {
     return v;
   }
   draw(U2, wk, F) {
-    const G = this.G, V = G.veg, P = state.game_engine.fx;
+    const V = this.R.vegetation.veg, P = state.game_engine.fx;
     if (!V || !V.sets || V.sets.length < 6)
       return;
     if (V.sets !== this.setsRef) {
@@ -563,7 +563,7 @@ class GrassGPUSystem extends PESystem {
       this.vaos = [];
       this.setsRef = V.sets;
     }
-    const t0 = this.bm && this.bm.q ? this.tq0() : null, pr = this.prog(), U = this.U, tr = this.tr && P.trample !== false ? this.tr : null, PS = typeof Prints !== 'undefined' && Prints.on && Prints.st && P.trample !== false ? Prints.st : null, dm = FXR.refl.dummy2D().tex;
+    const t0 = this.bm && this.bm.q ? this.tq0() : null, pr = this.prog(), U = this.U, tr = this.tr && P.trample !== false ? this.tr : null, PS = this.R.prints && this.R.prints.on && this.R.prints.st && P.trample !== false ? this.R.prints.st : null, dm = FXR.refl.dummy2D().tex;
     for (const k in U)
       delete U[k];
     Object.assign(U, U2);
@@ -616,7 +616,7 @@ class GrassGPUSystem extends PESystem {
       this.q.shift();
   }
   caps(P) {
-    const G = this.G, L = [], tr = this.tr, cx = tr.cx, cz = tr.cz, hs = tr.size * .5 + 3;
+    const L = [], tr = this.tr, cx = tr.cx, cz = tr.cz, hs = tr.size * .5 + 3;
     const add = (ax, az, bx, bz, r, s, dx, dz, y) => {
       const m = hs + r;
       if (Math.max(ax, bx) < cx - m || Math.min(ax, bx) > cx + m || Math.max(az, bz) < cz - m || Math.min(az, bz) > cz + m)
@@ -626,7 +626,7 @@ class GrassGPUSystem extends PESystem {
       const l = Math.hypot(dx, dz);
       L.push([ax, az, bx, bz, r, s, l > 1e-4 ? dx / l : 1, l > 1e-4 ? dz / l : 0, Math.hypot((ax + bx) / 2 - cx, (az + bz) / 2 - cz)]);
     };
-    const Y = G.ply;
+    const Y = this.R.player.ply;
     if (Y && Y.on) {
       const p = Y.pos, o = this.lastP && Math.hypot(p[0] - this.lastP[0], p[2] - this.lastP[1]) < 3 ? this.lastP : [p[0], p[2]];
       add(o[0], o[1], p[0], p[2], .45, 1, (Y.vel && Y.vel[0]) || p[0] - o[0], (Y.vel && Y.vel[2]) || p[2] - o[1], p[1] - (typeof GP_HALF !== 'undefined' ? GP_HALF + GP_R : .8));
@@ -634,25 +634,25 @@ class GrassGPUSystem extends PESystem {
     }
     else
       this.lastP = null;
-    if (G.carOn && G.carSim) {
-      const C = G.carSim, p = C.pos, f = C.f || [0, 0, 1];
+    if (this.R.vehicles.carOn && this.R.vehicles.carSim) {
+      const C = this.R.vehicles.carSim, p = C.pos, f = C.f || [0, 0, 1];
       if (p)
         add(p[0] - f[0] * 2, p[2] - f[2] * 2, p[0] + f[0] * 2, p[2] + f[2] * 2, 1.1, 1, f[0], f[2], C.air ? p[1] + 3 : p[1]);
     }
-    if (typeof Boat !== 'undefined' && Boat.on && Boat.pos) {
-      const p = Boat.pos, q = Boat.q || [0, 0, 0, 1], yw = 2 * Math.atan2(q[1], q[3]), fx = Math.sin(yw), fz = Math.cos(yw);
+    if (this.R.boat && this.R.boat.on && this.R.boat.pos) {
+      const p = this.R.boat.pos, q = this.R.boat.q || [0, 0, 0, 1], yw = 2 * Math.atan2(q[1], q[3]), fx = Math.sin(yw), fz = Math.cos(yw);
       add(p[0] - fx * 3, p[2] - fz * 3, p[0] + fx * 3, p[2] + fz * 3, 1.6, 1, fx, fz, p[1] - .5);
     }
-    if (typeof Rocks !== 'undefined' && Rocks.pieces)
-      for (const pc of Rocks.pieces) {
+    if (this.R.rocks && this.R.rocks.pieces)
+      for (const pc of this.R.rocks.pieces) {
         const b = pc.body;
         if (!b)
           continue;
         const r = Math.max(.2, (b.rad || .4) * .8);
         add(b.pos[0], b.pos[2], b.pos[0], b.pos[2], r, 1, b.vel ? b.vel[0] : 0, b.vel ? b.vel[2] : 0, b.pos[1] - r);
       }
-    if (G.balls)
-      for (const b of G.balls) {
+    if (this.R.player.balls)
+      for (const b of this.R.player.balls) {
         if (!b.p)
           continue;
         const r = b.hs ? Math.max(b.hs[0], b.hs[2]) : (b.r || .2);
@@ -672,21 +672,20 @@ class GrassGPUSystem extends PESystem {
       }
       return;
     }
-    const G = this.G;
-    if (!G.veg || !this.R.terrain.heights || !G.eye)
+    if (!this.R.vegetation.veg || !this.R.terrain.heights || !this.R.frame.eye)
       return;
     const res = +(P.trampleRes || 128) || 128, size = P.trampleSize ?? 48;
     let tr = this.tr;
-    if (tr && (tr.res !== res || tr.size !== size || tr.gen !== G.genN)) {
+    if (tr && (tr.res !== res || tr.size !== size || tr.gen !== this.R.terrain.genN)) {
       tr.m.dispose();
       tr = this.tr = null;
     }
     if (!tr) {
       if (!this.pTr)
         this.pTr = program(GE_GG_TRAMPLE, VS);
-      tr = this.tr = { m: dfbo(res, res, { fmt: HALF, filter: gl.LINEAR }), res, size, ox: NaN, oz: 0, cx: 0, cz: 0, gen: G.genN, n: 0 };
+      tr = this.tr = { m: dfbo(res, res, { fmt: HALF, filter: gl.LINEAR }), res, size, ox: NaN, oz: 0, cx: 0, cz: 0, gen: this.R.terrain.genN, n: 0 };
     }
-    const Y = G.ply, f = Y && Y.on ? Y.pos : G.eye, tx = size / res;
+    const Y = this.R.player.ply, f = Y && Y.on ? Y.pos : this.R.frame.eye, tx = size / res;
     tr.cx = f[0];
     tr.cz = f[2];
     const nx = Math.round(f[0] / tx) * tx, nz = Math.round(f[2] / tx) * tx, sx = Number.isFinite(tr.ox) ? nx - tr.ox : 1e6, sz = Number.isFinite(tr.ox) ? nz - tr.oz : 1e6;
@@ -738,16 +737,16 @@ class GrassGPUSystem extends PESystem {
      other load on the machine falls on all three alike. Times: CPU ms of vegCull (the whole plant cull; its chunk part is the same in every mode), GPU ms of
      vegCull (the placement passes) and of the grass draws (timer queries where the browser has them; else only CPU times are given). */
   bench(n) {
-    const G = this.G, P = state.game_engine.fx;
+    const P = state.game_engine.fx;
     if (this.bm)
       return 'already running';
-    if (G.prof && G.prof.on)
+    if (this.R.lighting.prof && this.R.lighting.prof.on)
       return 'the pass profiler is running';
-    const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2'), keep = { cnt: P.grassCount, place: P.grassPlace, trample: P.trample, re: P.grassReadEvery, gc: P.grassClumps, fd: P.flowerDensity }, self = this, orig = G.vegCull, FT = typeof FrameT !== 'undefined' ? FrameT : null, fp = FT && FT.prof;
+    const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2'), keep = { cnt: P.grassCount, place: P.grassPlace, trample: P.trample, re: P.grassReadEvery, gc: P.grassClumps, fd: P.flowerDensity }, self = this, orig = this.R.core.hook('vegCull'), FT = this.R.frametime ? this.R.frametime : null, fp = FT && FT.prof;
     const names = ['cpu', 'gpu', 'gpuNoReadback', 'noNearGrass', 'gpuCpuCount'], M = names.map(() => ({ ext, cpu: {}, gpu: {}, gn: {}, qs: [], q: false, cull: 0, f: 0, inst: 0, slots: 0 })), rounds = Math.max(1, Math.ceil(n / 4));
     if (FT)
       FT.prof = () => true; /* the frame timer's own GPU query would overlap ours: paused while the bench runs */
-    G.vegCull = function (...a) {
+    this.R.core.hook('vegCull', function (...a) {
       const B = self.bm;
       if (!B || !B.q)
         return orig.apply(this, a);
@@ -756,7 +755,7 @@ class GrassGPUSystem extends PESystem {
       self.tq1(o, 'cull');
       B.cull += performance.now() - t;
       return r;
-    };
+    });
     return new Promise(res => {
       let r = 0, mi = 0, f = 0;
       const set = () => {
@@ -782,7 +781,7 @@ class GrassGPUSystem extends PESystem {
         f++;
         if (B.q) {
           B.f++;
-          const V = G.veg;
+          const V = this.R.vegetation.veg;
           B.inst += mi === 1 || mi === 2 || mi === 4 ? Array.from(self.tot).reduce((a, b) => a + b, 0) + [4, 5].reduce((a, s) => a + V.sets[s].vars.reduce((x, va) => x + va.bk[0].n + va.bk[1].n, 0), 0) : [4, 5].reduce((a, s) => a + V.sets[s].vars.reduce((x, va) => x + va.bk[0].n + va.bk[1].n, 0), 0);
           B.slots += mi === 1 || mi === 2 || mi === 4 ? self.st.slots || 0 : 0;
         }
@@ -814,7 +813,7 @@ class GrassGPUSystem extends PESystem {
               out[names[i]] = { frames: B.f, cpuMsVegCull: +(B.cull / fr).toFixed(3), gpuMsVegCull: B.gn.cull ? +(B.gpu.cull / B.gn.cull).toFixed(3) : null, gpuMsGrassDraw: B.gn.draw ? +(B.gpu.draw / B.gn.draw).toFixed(3) : null,
                 cpuMsIssueDraw: +((B.cpu.draw || 0) / fr).toFixed(3), cpuMsGpuPlacementCalls: B.take ? +(B.take / fr).toFixed(3) : undefined, clumpsAndFlowers: Math.round(B.inst / fr), slotsWritten: i === 1 || i === 2 || i === 4 ? Math.round(B.slots / fr) : undefined };
             });
-            G.vegCull = orig;
+            this.R.core.hook('vegCull', orig);
             if (FT)
               FT.prof = fp;
             P.grassReadEvery = keep.re;

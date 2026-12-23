@@ -210,10 +210,11 @@ class PECore {
     this.forward(sys, Object.fromEntries(Object.keys(def.methods).map(m => [m, m])));
   }
   /* the class for a system made only of parts */
-  partClass(name, key) {
+  partClass(name, key, uses = []) {
     return class extends PESystem {
       static key = key;
       static needs = [];
+      static uses = uses; /* the systems its parts reach through R */
       constructor() {
         super(name, {});
       }
@@ -245,7 +246,7 @@ class PECore {
     return s;
   }
   wire(engine) {
-    const R = this.R = { core: this, engine, gl: typeof gl !== 'undefined' ? gl : null };
+    const R = this.R = Object.assign(this.R || {}, { core: this, engine, gl: typeof gl !== 'undefined' ? gl : null }); /* R is there from the first make() (core/pe_publish.js) */
     for (const s of this.made || [])
       R[s.constructor.key || s.name] = s;
     for (const s of this.made || []) {

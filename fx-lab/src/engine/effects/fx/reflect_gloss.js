@@ -36,7 +36,7 @@ fxaOrbFx({ name:'Reflect (glossy gradient)', from:'Reflect (Codevember 2022)', b
         vec3 col=side>.5?cB:cA, dif=col*(uSunC*max(dot(nW,uSunL),0.)*es+geSpot(wp,nW)+mix(uAmbG,uAmbS,nW.y*.5+.5)), spec=(skyC(R,0.)*F+uSunC*pow(max(dot(R,uSunL),0.),700.)*es*6.)*uFxA.w;
         gEm=(dif*(1.-F)+spec)/(1.+uDayB*dot(uAmbS,vec3(.2126,.7152,.0722)));   /* a lit surface, so take back the glow boost the wrapper adds */
         return vec4(0.,0.,0.,1.); }`,
-    tick(S,dt,P,V,seg){ if(S.tt===undefined) S.tt=(typeof FxSys!=='undefined'&&FxSys.orbET)||0; if(!V.rfPause) S.tt+=dt; },   /* starts on the system's effect clock, so the default picture is the one it was */
+    tick(S,dt,P,V,seg){ if(S.tt===undefined) S.tt=(Predator.R.effects&&Predator.R.effects.orbET)||0; if(!V.rfPause) S.tt+=dt; },   /* starts on the system's effect clock, so the default picture is the one it was */
     u(S,P,V){ return {uFxA:[V.rfCycle,V.rfSpeed,V.rfShadow,V.rfGloss],uFxT:[S.tt||0,V.rfSeed]}; } },
   { rfPause:{v:false,label:'Reflect: Pause'}, rfSeed:[0,0,99,1,'Reflect: New mirror and colours (step)'],
     rfCycle:[10,2,40,.5,'Reflect: seconds per new mirror'], rfSpeed:[1,0,3,.05,'Reflect: spin speed'], rfShadow:[1,0,1,.01,'Reflect: self shadow'], rfGloss:[1,0,2,.05,'Reflect: reflections'] });

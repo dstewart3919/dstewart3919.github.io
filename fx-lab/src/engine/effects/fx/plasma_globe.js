@@ -136,7 +136,7 @@ geOrbFxD({ name: 'Plasma globe', from: 'Plasma Globe (acher249/codevember-2026 #
       }
     }
     /* the strips: the example's two ribbon passes (halo 28 px wide in the gas colours, core 1.6 px white-hot), widths in the object's own space */
-    const g = (GE_PG_GASES[V.plGas] || GE_PG_GASES.Classic).map(hex2lin), inner = g[0], outer = g[1], core = g[2], o = GameEngine.orb, eye = GameEngine.eye || [0, 0, 0];
+    const g = (GE_PG_GASES[V.plGas] || GE_PG_GASES.Classic).map(hex2lin), inner = g[0], outer = g[1], core = g[2], o = Predator.R.entities.orb, eye = Predator.R.frame.eye || [0, 0, 0];
     const px = o && o.c ? 1.2 / (typeof rh === 'number' && rh > 0 ? rh : 540) * Math.hypot(eye[0] - o.c[0], eye[1] - o.c[1], eye[2] - o.c[2]) / (o.s || 1) : .004, hw = .1 * V.plHalo, cw = Math.max(px * 2.2, .011) * V.plCore;
     const mix3 = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k], sm = (a, b, x) => {
       x = Math.max(0, Math.min(1, (x - a) / (b - a)));

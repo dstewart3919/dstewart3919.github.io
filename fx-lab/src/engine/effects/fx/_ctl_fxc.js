@@ -59,9 +59,9 @@ function geOrbFxC(entry, controls, o) {
   entry.strips = function (S, dt, P, K, seg) {
     X.P = P;
     X.dt = dt;
-    X.t = (typeof GameEngine !== 'undefined' && GameEngine.time) || 0;
+    X.t = (typeof GameEngine !== 'undefined' && Predator.R.core.time) || 0;
     X.G = GameEngine;
-    X.orb = GameEngine.orb;
+    X.orb = Predator.R.entities.orb;
     X.seg = seg;
     X.S = S;
     extra = o.frame ? o.frame(X) : null;
@@ -88,7 +88,7 @@ function geOrbDarkC(G) {
 }
 /* the lights and sounds of these effects: one owner each, handed over again every frame while such an effect shows and taken back when it does not */
 Predator.step('effects', 'effect object: lights and sounds of its effects (effects/fx/_ctl_fxc.js)', function (dt, t, P) {
-  const G = GameEngine, O = G.orb, e = GE_FXC.fx[P.orbFx], live = !!(e && O && O.c && P.onEffect !== false);
+  const G = GameEngine, O = Predator.R.entities.orb, e = GE_FXC.fx[P.orbFx], live = !!(e && O && O.c && P.onEffect !== false);
   if (live) {
     const X = e.X;
     X.P = P;
@@ -99,16 +99,16 @@ Predator.step('effects', 'effect object: lights and sounds of its effects (effec
     if (X.dt === 0)
       X.dt = dt;
   }
-  if (typeof LightMgr !== 'undefined') {
+  if (Predator.R.lights) {
     let L = live && e.o.light && P.orbLight !== false ? e.o.light(e.X) : null;
     if (L && L.length) {
       const k = (P.lampPower ?? 1) * (.3 + .7 * geOrbDarkC(G)) * (P.orbGlow ?? 1);
       L = L.map(l => ({ sprite: 0, ...l, c: [l.c[0] * k, l.c[1] * k, l.c[2] * k] }));
-      LightMgr.put('effects.fxc', L);
+      Predator.R.lights.put('effects.fxc', L);
       GE_FXC.lit = true;
     }
     else if (GE_FXC.lit) {
-      LightMgr.put('effects.fxc', null);
+      Predator.R.lights.put('effects.fxc', null);
       GE_FXC.lit = false;
     }
   }
@@ -122,7 +122,7 @@ Predator.step('effects', 'effect object: lights and sounds of its effects (effec
     catch (err) { }
   }
   GE_FXC.snd = s;
-  if (s && typeof Sound !== 'undefined')
+  if (s && Predator.R.sound)
     s.o.sound(s.X);
 }, 96);
 /* a small table of numbers for a shader (float texture, read with texelFetch), made and counted by the texture manager (assets/pe_textures.js); put() sends new numbers.
@@ -131,7 +131,7 @@ function geOrbTexC(name, w, h) {
   const T = { t: null, data: new Float32Array(w * h * 4), w, h,
     put() {
       if (!T.t || !gl.isTexture(T.t.tex))
-        T.t = typeof TexMgr !== 'undefined' ? TexMgr.create(name, { w, h, internal: gl.RGBA32F, format: gl.RGBA, type: gl.FLOAT, filter: gl.NEAREST }) : null;
+        T.t = Predator.R.textures ? Predator.R.textures.create(name, { w, h, internal: gl.RGBA32F, format: gl.RGBA, type: gl.FLOAT, filter: gl.NEAREST }) : null;
       if (!T.t) {
         const t = gl.createTexture();
         gl.bindTexture(gl.TEXTURE_2D, t);
@@ -151,12 +151,12 @@ function geOrbTexC(name, w, h) {
 /* a named material of an effect (a palette entry, a finish): defined in the material manager (assets/pe_material_mgr.js) the first time it is asked for and read
    from it every frame after, so MatMgr.set('fx.melt.candy',{color:[...]}) recolours the effect while it runs. Returns {color, rough, metal, params}. */
 function geOrbMatC(name, def) {
-  if (typeof MatMgr === 'undefined')
+  if (!Predator.R.matMgr)
     return { color: [.5, .5, .5], rough: .6, metal: 0, params: {}, ...def };
-  if (!MatMgr.mats.has(name)) {
-    MatMgr.define(name, def, true);
-    MatMgr.use('effect object');
+  if (!Predator.R.matMgr.mats.has(name)) {
+    Predator.R.matMgr.define(name, def, true);
+    Predator.R.matMgr.use('effect object');
   }
-  MatMgr.reads++;
-  return MatMgr.mats.get(name);
+  Predator.R.matMgr.reads++;
+  return Predator.R.matMgr.mats.get(name);
 }

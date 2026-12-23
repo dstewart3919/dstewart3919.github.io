@@ -13,7 +13,7 @@
    ===================================================================== */
 class CommandSystem extends PESystem {
   static key = 'commands';
-  static needs = [];
+  static needs = ['events'];
   constructor() {
     super('commands', { label: 'Commands: one channel to drive the engine', file: 'core/pe_commands.js' });
     this.cmds = new Map();
@@ -102,8 +102,8 @@ class CommandSystem extends PESystem {
       throw new Error('no command "' + name + '" (try "commands")');
     this.runs++;
     this.last = { name, args, at: Date.now() };
-    if (typeof GameEngine !== 'undefined' && GameEngine.events && GameEngine.dbg)
-      GameEngine.events.emit('cmd.run', { name });
+    if (typeof GameEngine !== 'undefined' && this.R.events && this.R.core.debugOn)
+      this.R.events.emit('cmd.run', { name });
     return await c.fn(...args);
   }
   async answer(d, send) {

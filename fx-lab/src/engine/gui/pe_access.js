@@ -7,20 +7,21 @@ const GE_UI_IDS = ['panel', 'hud', 'top', 'dbg'];
 class AccessSystem extends PESystem {
   static key = 'access';
   static needs = [];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('gui.access', { label: 'Accessibility: text size', file: 'gui/pe_access.js', groups: ['Tool'] });
     this.k = 1;
   }
   init(R) {
-    const A = this, G = R.engine;
+    const A = this;
     Predator.step('gui.access', 'text size of the panel and readouts', function (dt, t, P) {
       A.frame(P);
     }, 108);
-    const d0 = G.dispose;
-    G.dispose = function () {
+    const d0 = this.R.core.hook('dispose');
+    this.R.core.hook('dispose', function () {
       A.apply(1);
       return d0.apply(this, arguments);
-    }; /* leaving the engine (or a resize) puts it back; the next frame sets it again */
+    }); /* leaving the engine (or a resize) puts it back; the next frame sets it again */
     R.commands.on('text', k => GE.set({ uiText: +k }), 'text <size>: text size of the panel and readouts (1 = normal)');
   }
   frame(P) {

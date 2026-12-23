@@ -7,6 +7,8 @@
 class TemplateSystem extends PESystem {
   static key = 'template'; /* the name other systems find it by: R.template */
   static needs = ['events']; /* systems that must exist before init(); engine/main.js checks this */
+  static uses = []; /* systems it asks for when they are there (if (this.R.rocks) ...) */
+  static persist = []; /* fields kept when the system is reloaded while the scene runs */
   constructor() {
     super('template', { label: 'What the panel and the report call it', file: 'template/system.js', groups: [ /* its settings groups */], tier: [ /* tier settings it reads */] });
     /* own state only: nothing of this system's lives on the engine object */ this.count = 0;

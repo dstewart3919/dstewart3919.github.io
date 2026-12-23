@@ -11,12 +11,10 @@
    RTMgr.get(w,h,opts) / release(t)   take and give back      RTMgr.stats() / line()   alive, MB, pooled, reused; GE.targets()
    Settings Resources: render-target pool (on; off = every get makes a new one and dispose deletes it, as before), idle seconds, pool cap (MB).
    ===================================================================== */
-function geRT(w, h, o) {
-  return typeof RTMgr !== 'undefined' && RTMgr.pool ? RTMgr.get(w, h, o) : fbo(w, h, o);
-}
 class RenderTargetManager extends PESystem {
   static key = 'targets';
   static needs = [];
+  static uses = ['textures', 'commands']; /* asked for when they are there */
   constructor() {
     super('assets.targets', { label: 'Render-target manager: every fbo counted, a pool reused across passes by size and format', file: 'assets/pe_targets.js', groups: ['Resources'] });
     this.pool = true;
@@ -61,7 +59,7 @@ class RenderTargetManager extends PESystem {
   }
   sizeOf(w, h, o) {
     const { f } = this.fmtOf(o);
-    return w * h * (typeof TexMgr !== 'undefined' ? TexMgr.bytesOf(f.internal, f.type, gl.RGBA) : 8);
+    return w * h * (this.R.textures ? this.R.textures.bytesOf(f.internal, f.type, gl.RGBA) : 8);
   }
   hook() {
     if (typeof fbo !== 'function' || fbo.__geRT)
@@ -86,8 +84,8 @@ class RenderTargetManager extends PESystem {
     this.bytes += r.b;
     if (this.reg)
       this.reg.register(t, r, r);
-    if (typeof TexMgr !== 'undefined')
-      TexMgr.tag(t.tex, 'render targets');
+    if (this.R.textures)
+      this.R.textures.tag(t.tex, 'render targets');
     const d = t.dispose, S = this;
     t.dispose = function () {
       if (!r.gone) {

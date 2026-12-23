@@ -66,7 +66,7 @@ geOrbFxD({ name:'Bolt (lightning in glass)', from:'Bolt (Codevember 2026 #21, Ja
         B.phase='leader'; B.start=B.t; B.dash=-1; B.entry=e; B.top=[e[0]*1.2+(R()-.5)*.8,e[1]+1.9+R()*.5,e[2]*1.2+(R()-.5)*.8]; B.result=null; const id=++B.job;
         const job={seed:1+Math.floor(R()*2147483646),count:Math.round((120+560*dens)*det),wander:V.btWander*1.4,shape,entry:e,max:Math.round(1100+2300*dens*Math.min(det,1.25)),step:.042/Math.sqrt(det),reach:.42-.14*dens,kill:(.1-.045*dens)/Math.sqrt(det)};
         const done=r=>{ if(S.bt===B&&B.job===id&&B.phase==='leader') B.result=r; }, here=()=>setTimeout(()=>done(geFxdBoltGrow(job)),0);
-        try{ if(typeof Workers!=='undefined'&&Workers.ok()){ if(!GE_FXD.boltJob){ Workers.define('fxd.bolt',geFxdBoltGrow.toString()); GE_FXD.boltJob=1; } Workers.run('fxd.bolt',job,{pri:1,tag:'fxd.bolt'}).then(done,here); } else here(); }catch(err){ here(); }
+        try{ if(Predator.R.workers&&Predator.R.workers.ok()){ if(!GE_FXD.boltJob){ Predator.R.workers.define('fxd.bolt',geFxdBoltGrow.toString()); GE_FXD.boltJob=1; } Predator.R.workers.run('fxd.bolt',job,{pri:1,tag:'fxd.bolt'}).then(done,here); } else here(); }catch(err){ here(); }
         if(snd) geFxdSound('hum',{loop:false,rate:1.8,gain:.55}); };
       const clear=()=>{ B.phase='clear'; B.job++; B.segs=null; B.fig=0; B.result=null; B.bolt=null; };
       /* auto change: struck by itself near the end of its time, then a new, clear object */
@@ -79,7 +79,7 @@ geOrbFxD({ name:'Bolt (lightning in glass)', from:'Bolt (Codevember 2026 #21, Ja
       if(B.phase==='leader'&&B.dash>=0&&B.t-B.dash>DASH){ B.phase='struck'; B.at=B.t; B.left=Math.max(B.left,6); const r=B.result, n=r.n, g=r.segs, big=Math.max(r.big,2); B.far=r.far||1; B.restrike=0;
         B.segs=[]; for(let i=0;i<n;i++){ const o=i*8; B.segs.push({a:[g[o],g[o+1],g[o+2]],b:[g[o+3],g[o+4],g[o+5]],d:g[o+6],w:.35+.65*Math.pow(g[o+7]/big,.38)}); } B.fig=1; B.bolt=mkBolt();
         if(snd){ geFxdSound('shot',{rate:.75,gain:1}); geFxdSound('thunder',{gain:.8,rate:1.25,delay:.05}); geFxdSound('shot',{rate:.9,gain:.6,delay:.09}); geFxdSound('shot',{rate:1,gain:.45,delay:.17}); } }
-      let flash=0, glow=0, charge=0, arcs=0, grown=0; const o=GameEngine.orb, eye=GameEngine.eye||[0,0,0];
+      let flash=0, glow=0, charge=0, arcs=0, grown=0; const o=Predator.R.entities.orb, eye=Predator.R.frame.eye||[0,0,0];
       const px=o&&o.c?1.2/(typeof rh==='number'&&rh>0?rh:540)*Math.hypot(eye[0]-o.c[0],eye[1]-o.c[1],eye[2]-o.c[2])/(o.s||1):.004, W=[.75,.85,1];
       if(B.phase==='leader'){ charge=Math.min(1,(B.t-B.start)/CHARGE); arcs=charge*(.6+.4*R());
         if(B.dash>=0){ if(!B.bolt) B.bolt=mkBolt(); const k=(B.t-B.dash)/DASH; for(const [a,b,w,it,t0] of B.bolt) if(t0<=k) push(a,b,Math.max(.012*w,px*1.5),W,W,1.2*it,false); } }   /* the leader darts down */

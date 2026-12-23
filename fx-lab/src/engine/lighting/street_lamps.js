@@ -27,7 +27,8 @@ const GESL_FS = () => GE_HEAD + `in vec3 vP; in vec3 vN; in float vE; layout(loc
     geGB(n,alb); o0=vec4(geFog(c*uExp,V,dist),min(dist,4.9e4)); geEm(geFog(uLampC*vE*uExp,V,dist)-geFog(vec3(0.),V,dist),1.); }`;
 class StreetLamps extends PESystem {
   static key = 'streetLamps';
-  static needs = ['lights'];
+  static needs = ['lights', 'terrain', 'water', 'frame', 'lighting'];
+  static uses = ['propsMap', 'log', 'commands']; /* asked for when they are there */
   constructor() {
     super('lighting.streetLamps', { label: 'Street lamps along the roads (switch on at dusk)', file: 'lighting/street_lamps.js', groups: ['Light shafts and spot lights'], isOn: P => P.streetLamps !== false });
     this.list = [];
@@ -45,7 +46,7 @@ class StreetLamps extends PESystem {
     Predator.step('lighting.streetLamps', 'street lamps: place along the roads, switch on at dusk', function (dt, t, P) {
       S.update(this, P, dt);
     }, 107);
-    Object.assign(GameEngine, { passStreetLamps(X) {
+    Predator.define({ passStreetLamps(X) {
         S.draw(this, X);
       } });
     Predator.pass({ fn: 'passStreetLamps', sys: 'lighting.streetLamps', label: 'street lamps', reads: 'P g geoOn VP U', makes: '', at: 100.6 });
@@ -55,7 +56,7 @@ class StreetLamps extends PESystem {
   place(G, P) {
     const out = [], sp = Math.max(12, P.streetLampSpace ?? 35);
     let side = 1, i = 0;
-    for (const r of G.roads || []) {
+    for (const r of this.R.terrain.roads || []) {
       if (r.type !== 0 && r.type !== 2)
         continue; /* asphalt roads and paved paths */
       const p = r.pts, n = r.n, off = r.w / 2 + 1.1;
@@ -66,8 +67,8 @@ class StreetLamps extends PESystem {
           continue;
         const tx = (bx - ax) / L, tz = (bz - az) / L;
         while (acc <= L) {
-          const x = ax + tx * acc + (-tz) * off * side, z = az + tz * acc + tx * off * side, h = G.hAt(x, z);
-          if (!(G.baseWater && h < .4))
+          const x = ax + tx * acc + (-tz) * off * side, z = az + tz * acc + tx * off * side, h = this.R.terrain.heightAt(x, z);
+          if (!(this.R.water.seaBase && h < .4))
             out.push({ p: [x, h - .05, z], d: [tz * side, -tx * side], th: .02 + .1 * ((Math.sin(++i * 12.9898) * 43758.5453) % 1 + 1) % 1, on: 0 }); /* d points from the post over the road */
           side = -side;
           acc += sp;
@@ -75,12 +76,12 @@ class StreetLamps extends PESystem {
         acc -= L;
       }
     }
-    if (typeof PropsMap !== 'undefined')
-      PropsMap.addLamps(G, P, out); /* v181: lamps painted on the props map, and the object flags of every post (props/props_map.js) */
+    if (this.R.propsMap)
+      this.R.propsMap.addLamps(G, P, out); /* v181: lamps painted on the props map, and the object flags of every post (props/props_map.js) */
     return out;
   }
   update(G, P, dt) {
-    const on = P.streetLamps !== false && P.onProps !== false && !!G.roads;
+    const on = P.streetLamps !== false && P.onProps !== false && !!this.R.terrain.roads;
     if (!on) {
       if (this.list.length) {
         this.list = [];
@@ -90,17 +91,17 @@ class StreetLamps extends PESystem {
       this.R.lights.bakeLights('streetLamps', null);
       return;
     }
-    const sig = (G.roads.length) + '|' + G.roads.map(r => r.n + ':' + r.type + ':' + (r.pts[0] | 0)).join(',') + '|' + (P.streetLampSpace ?? 35) + '|' + (G.hAt(0, 0) | 0);
+    const sig = (this.R.terrain.roads.length) + '|' + this.R.terrain.roads.map(r => r.n + ':' + r.type + ':' + (r.pts[0] | 0)).join(',') + '|' + (P.streetLampSpace ?? 35) + '|' + (this.R.terrain.heightAt(0, 0) | 0);
     if (sig !== this.sig) {
       this.sig = sig;
       this.list = this.place(G, P);
       this.upload();
     }
-    const el = G.sunEl ?? 1, k = Math.min(1, (dt || .016) * 1.5);
+    const el = this.R.frame.sunEl ?? 1, k = Math.min(1, (dt || .016) * 1.5);
     for (const l of this.list)
       l.on += ((el < l.th ? 1 : 0) - l.on) * k;
     /* the nearest lit lamps give light */
-    const e = G.eye || [0, 0, 0], pw = (P.streetLampPower ?? 1) * (P.lampPower ?? 1) * 70, lit = [];
+    const e = this.R.frame.eye || [0, 0, 0], pw = (P.streetLampPower ?? 1) * (P.lampPower ?? 1) * 70, lit = [];
     for (const l of this.list) {
       if (l.on < .02)
         continue;
@@ -154,8 +155,8 @@ class StreetLamps extends PESystem {
       }
       catch (e) {
         this.failed = String(e && e.message || e).slice(0, 500);
-        if (typeof PELog !== 'undefined')
-          PELog.add('street lamp shader', this.failed);
+        if (this.R.log)
+          this.R.log.add('street lamp shader', this.failed);
       }
     }
     if (!this.prog)
@@ -170,7 +171,7 @@ class StreetLamps extends PESystem {
     gl.bindVertexArray(this.vao);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, 108, this.n);
     gl.bindVertexArray(quadVAO);
-    if (G.pm)
-      G.pm('street lamps');
+    if (this.R.lighting.pm)
+      this.R.lighting.pm('street lamps');
   }
 }

@@ -38,6 +38,22 @@ core: the part of  that belongs to this system
 core: the part of  that belongs to this system
 
 
+## `pe_publish.js` (6 KB)
+core: the part of  that belongs to this system
+
+
+## `pe_published.js` (8 KB)
+core: the part of  that belongs to this system
+
+
+## `pe_gl_own.js` (9 KB)
+core: the part of  that belongs to this system
+
+
+## `pe_reload_parts.js` (8 KB)
+core: the part of  that belongs to this system
+
+
 ## `pe_workers.js` (20 KB)
 core: the part of  that belongs to this system
 
@@ -81,6 +97,10 @@ core: the part of  that belongs to this system
 system on / off switches (sysView), the sky colour controls
 
 
+## `ge_clock_shared.js` (1 KB)
+core: the part of  that belongs to this system
+
+
 ## `ge_clock.js` (3 KB)
 clock, seeded random numbers, busy(), repeatable frames (capBegin / capFrame / capEnd)
 
@@ -93,7 +113,7 @@ core: the part of ge_world.js that belongs to this system
 core: the part of ge_render.js that belongs to this system
 
 
-## `pe_log.js` (21 KB)
+## `pe_log.js` (22 KB)
 crash and error log, the Report button and the device report (CrashLog)
 
 
@@ -101,7 +121,11 @@ crash and error log, the Report button and the device report (CrashLog)
 core: the part of  that belongs to this system
 
 
-## `pe_pool.js` (6 KB)
+## `pe_pool_shared.js` (1 KB)
+core: the part of  that belongs to this system
+
+
+## `pe_pool.js` (5 KB)
 core: the part of  that belongs to this system
 
 
@@ -109,7 +133,11 @@ core: the part of  that belongs to this system
 core: the part of  that belongs to this system
 
 
-## `pe_fsm.js` (6 KB)
+## `pe_fsm_shared.js` (3 KB)
+core: the part of  that belongs to this system
+
+
+## `pe_fsm.js` (4 KB)
 core: the part of  that belongs to this system
 
 
@@ -121,14 +149,18 @@ core: the part of  that belongs to this system
 core: the part of  that belongs to this system
 
 
-## `pe_heavy_jobs.js` (58 KB)
+## `pe_heavy_jobs_shared.js` (1 KB)
 core: the part of  that belongs to this system
 
 
-## `pe_bg_jobs.js` (82 KB)
+## `pe_heavy_jobs.js` (59 KB)
 core: the part of  that belongs to this system
 
 
-## `main.js` (14 KB)
+## `pe_bg_jobs.js` (83 KB)
+core: the part of  that belongs to this system
+
+
+## `main.js` (15 KB)
 the one place systems are made and wired: make every system, then init(R) each with references to the others
 

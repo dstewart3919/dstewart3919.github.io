@@ -13,7 +13,8 @@
    ===================================================================== */
 class LightBaker extends PESystem {
   static key = 'lightMap';
-  static needs = ['lights', 'clusters', 'terrain'];
+  static needs = ['lights', 'clusters', 'terrain', 'events', 'frame'];
+  static uses = ['changed', 'commands']; /* asked for when they are there */
   constructor() {
     super('lighting.lightMap', { label: 'Baked light map: lamps that never move drawn once over the ground, with land shadows', file: 'lighting/pe_lightmap.js', groups: ['Light shafts and spot lights'], isOn: P => P.lamps !== false && P.lightModes !== GE_LIGHTMODES[1] });
     this.on = false;
@@ -38,8 +39,8 @@ class LightBaker extends PESystem {
     Predator.flag(this.name, () => S.has() ? 'LMAP' : '');
     if (typeof GE_EVENTS !== 'undefined' && !GE_EVENTS.includes('terrainChanged'))
       GE_EVENTS.push('terrainChanged');
-    if (G.events && typeof G.events.on === 'function')
-      G.events.on('terrainChanged', () => {
+    if (this.R.events && typeof this.R.events.on === 'function')
+      this.R.events.on('terrainChanged', () => {
         S.hDirty = true;
       });
     R.commands.on('lightmap', () => this.report(), 'baked light map: lights in it, bakes, bake time, its square');
@@ -78,8 +79,7 @@ class LightBaker extends PESystem {
     return this.R.terrain.size + '|' + H.length + '|' + s.toFixed(2);
   }
   upkeep(P) {
-    const G = this.G;
-    this.on = P.lamps !== false && P.lightModes !== GE_LIGHTMODES[1] && !!G.hAt && !!this.R.terrain.heights;
+    this.on = P.lamps !== false && P.lightModes !== GE_LIGHTMODES[1] && !!this.R.terrain.heightAt && !!this.R.terrain.heights;
     if (!this.on)
       return;
     if (++this.frame % 60 === 0) {
@@ -89,13 +89,13 @@ class LightBaker extends PESystem {
         this.hDirty = true;
       }
     }
-    const e = G.eye || [0, 0, 0], size = P.lightMapSize ?? 384, W = this.win;
+    const e = this.R.frame.eye || [0, 0, 0], size = P.lightMapSize ?? 384, W = this.win;
     let why = '';
     if (!W || W.size !== size || Math.hypot(e[0] - W.cx, e[2] - W.cz) > size * .2)
       why = 'camera';
     else if (this.hDirty)
       why = 'land';
-    if (!why && this.lmShadow === (P.lightMapShadow !== false) && typeof Changed !== 'undefined' && Changed.lightsStill(this, P))
+    if (!why && this.lmShadow === (P.lightMapShadow !== false) && this.R.changed && this.R.changed.lightsStill(this, P))
       return;
     this.lmShadow = P.lightMapShadow !== false; /* v185: no lamp changed since the lamps were last compared */
     const L = this.sources(), sig = this.signature(L) + '|' + (P.lightMapShadow !== false);
@@ -119,7 +119,7 @@ class LightBaker extends PESystem {
   }
   /* heights at the texel centres of the square (cached until it moves or the land changes) */
   heights(W) {
-    const G = this.G, H = this.H || (this.H = new Float32Array(256 * 256)), ts = W.size / 256, N = GE_N, S = this.R.terrain.size, HW = this.R.terrain.heights; /* the same bilinear read as G.hAt, inlined */
+    const H = this.H || (this.H = new Float32Array(256 * 256)), ts = W.size / 256, N = GE_N, S = this.R.terrain.size, HW = this.R.terrain.heights; /* the same bilinear read as G.hAt, inlined */
     for (let j = 0; j < 256; j++) {
       const v = ((W.z0 + (j + .5) * ts) / S + .5) * N - .5, jj = Math.max(0, Math.min(N - 2, Math.floor(v))), fy = Math.min(1, Math.max(0, v - jj));
       for (let i = 0; i < 256; i++) {
@@ -129,7 +129,7 @@ class LightBaker extends PESystem {
     }
   }
   bake(P, L, e, size, why) {
-    const t0 = performance.now(), G = this.G, ts = size / 256, cx = Math.round(e[0] / ts) * ts, cz = Math.round(e[2] / ts) * ts;
+    const t0 = performance.now(), ts = size / 256, cx = Math.round(e[0] / ts) * ts, cz = Math.round(e[2] / ts) * ts;
     const moved = !this.win || this.win.cx !== cx || this.win.cz !== cz || this.win.size !== size;
     if (moved)
       this.win = { cx, cz, size, x0: cx - size / 2, z0: cz - size / 2 };
@@ -202,8 +202,8 @@ class LightBaker extends PESystem {
         }
     }
     this.n = nL;
-    if (typeof Clusters !== 'undefined') {
-      gl.bindTexture(gl.TEXTURE_2D, Clusters.texture());
+    if (this.R.clusters) {
+      gl.bindTexture(gl.TEXTURE_2D, this.R.clusters.texture());
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 256, 256, gl.RGBA, gl.FLOAT, O, 0);
       gl.bindTexture(gl.TEXTURE_2D, null);
     }

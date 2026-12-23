@@ -43,7 +43,8 @@ const GE_TD_VS = `#version 300 es
     vW=aI0.xyz+lp; vN=R*aN; vC=aC; vUv=aUV; vH=lp.y; vMode=int(aL+.5); vDI=length(aI0.xyz-uEye); gl_Position=uVP*vec4(geBend(vW),1.); }`;
 class TreeDrawSystem extends PESystem {
   static key = 'treedraw';
-  static needs = ['vegetation'];
+  static needs = ['vegetation', 'frame'];
+  static uses = ['commands']; /* asked for when they are there */
   constructor() {
     super('vegetation.treedraw', { label: 'Trees: one draw call each, octahedral impostors', file: 'vegetation/tree_draw.js', groups: ['Tree drawing'] });
     this.res = new Map();
@@ -74,7 +75,7 @@ class TreeDrawSystem extends PESystem {
     return r;
   }
   live() {
-    const L = new Set(), V = this.G.veg;
+    const L = new Set(), V = this.R.vegetation.veg;
     if (V && V.sets)
       for (const s of V.sets)
         if (s.kind === 'tree')
@@ -84,7 +85,7 @@ class TreeDrawSystem extends PESystem {
   }
   /* ---------- the background job: one piece of work per frame ---------- */
   work(P) {
-    const V = this.G.veg;
+    const V = this.R.vegetation.veg;
     if (!V || !V.sets || !P.plants)
       return false;
     if (V.queue && V.queue.length)
@@ -288,7 +289,7 @@ class TreeDrawSystem extends PESystem {
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
   }
   barkState(k) {
-    const D = this.G.vegetation && this.G.vegetation.barkF || (typeof Plants !== 'undefined' && Plants.barkF) || {};
+    const D = this.R.vegetation.vegetation && this.R.vegetation.vegetation.barkF || (this.R.vegetation && this.R.vegetation.barkF) || {};
     return D[k] === 2;
   }
   /* the full bark finished on its worker after the array was made: copy it in again (the old textures were swapped in place) */
@@ -318,7 +319,6 @@ class TreeDrawSystem extends PESystem {
   progs() {
     if (this.pr)
       return this.pr;
-    const G = this.G;
     const bake = geProgram(`#version 300 es
         precision highp float; precision highp int; precision highp sampler2D; in vec3 vN,vC; in vec2 vUv; layout(location=0) out vec4 o0; layout(location=1) out vec4 o1; uniform sampler2D uTex; uniform int uMode; uniform vec2 uFr,uNf; ${GE_TD_OCT_GLSL} in float vZ;
         void main(){ vec3 alb=vC; if(uMode>0){ vec4 t=texture(uTex,vUv); if(uMode==2&&t.a<.35) discard; alb*=pow(t.rgb,vec3(2.2)); }
@@ -464,7 +464,7 @@ class TreeDrawSystem extends PESystem {
   /* ---------- per frame: the crossfade band (after the culling filled the buckets) ---------- */
   /* the sprite distance as vegCull works it out (vegetation/ge_plants.js): trees 240*bias+50, bushes 130*bias+40, only with level of detail and "Far trees as flat sprites" */
   band(P, F) {
-    const V = this.G.veg;
+    const V = this.R.vegetation.veg;
     if (V.cullN === this.cullSeen)
       return;
     this.cullSeen = V.cullN;
@@ -472,7 +472,7 @@ class TreeDrawSystem extends PESystem {
     this.st.band = 0;
     if (!this.onImp(P) || !F.lod || !P.treeSprites)
       return;
-    const b = F.bias, eye = this.G.eye || [0, 0, 0], fade = P.impFade ?? .15;
+    const b = F.bias, eye = this.R.frame.eye || [0, 0, 0], fade = P.impFade ?? .15;
     if (fade <= 0)
       return;
     V.sets.forEach((s, k) => {
@@ -510,7 +510,7 @@ class TreeDrawSystem extends PESystem {
   /* ---------- drawing, called from the plants closure (vegetation/render.js) before its own loop; returns the variants it drew, which that loop skips ---------- */
   draw(depth, U2, refl, wk, P, F) {
     this.F = F; /* the frame's director record, kept for GE.trees and tests */
-    const V = this.G.veg;
+    const V = this.R.vegetation.veg;
     if (!V || !V.sets || (V.queue && V.queue.length))
       return null;
     const m = new Set(), sp = new Set(), one = this.on1(P), imp = this.onImp(P);

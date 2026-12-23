@@ -25,8 +25,6 @@
    Commands: jobs (report), jobcheck [nav|path|probes|horizon|rocks|trees|all] (runs the worker and the main-thread code on the same input and compares the
    arrays; a promise). GE.jobs(), GE.jobCheck(what). Report line: HeavyJobs.line().
    ===================================================================== */
-const GE_JOB_BUSY = ['Queue by priority (placeholders until ready)', 'Main thread when busy (as before)'];
-const GE_JOB_WHERE = ['Worker thread', 'Main thread (as before)'], GE_JOB_STREAM = ['Priority queue (nearest first, cancelled on leave)', 'As before (two at a time on an idle thread)'];
 function geJobP() {
   return typeof state !== 'undefined' && state.game_engine && state.game_engine.fx || {};
 }
@@ -429,7 +427,8 @@ const GE_JOB_WC_PUT = function (d) {
 };
 class HeavyJobSystem extends PESystem {
   static key = 'heavyJobs';
-  static needs = ['workers'];
+  static needs = ['workers', 'worldCache', 'nav', 'probes', 'horizon', 'terrain', 'water', 'roads', 'vegetation'];
+  static uses = ['spatial', 'worldStream', 'commands']; /* asked for when they are there */
   constructor() {
     super('core.heavyJobs', { label: 'Heavy jobs on worker threads: nav, probes, horizon, rocks, trees, cache writes, chunks', file: 'core/pe_heavy_jobs.js', groups: ['Worker jobs'] });
     this.st = {};
@@ -443,8 +442,8 @@ class HeavyJobSystem extends PESystem {
   }
   init(R) {
     this.R = R;
-    if (typeof Workers !== 'undefined')
-      Workers.setKindPri('dpBark', 'background'); /* the full-resolution bark (2 to 3 s a job) only sharpens what is already drawn: behind everything else */
+    if (this.R.workers)
+      this.R.workers.setKindPri('dpBark', 'background'); /* the full-resolution bark (2 to 3 s a job) only sharpens what is already drawn: behind everything else */
     R.commands.on('jobs', () => this.report(), 'jobs: the heavy jobs moved to worker threads: where each runs, how many ran there or fell back, main-thread ms');
     R.commands.on('jobcheck', a => this.check(a || 'all'), 'jobcheck [nav|path|probes|horizon|rocks|trees|all]: run the worker and the main-thread code on the same input and compare the arrays');
     if (typeof GE !== 'undefined') {
@@ -454,12 +453,12 @@ class HeavyJobSystem extends PESystem {
   }
   /* is this job set to the worker, and is there a pool? */
   on(key, P) {
-    return (P || geJobP())[key] !== GE_JOB_WHERE[1] && typeof Workers !== 'undefined' && Workers.ok();
+    return (P || geJobP())[key] !== GE_JOB_WHERE[1] && this.R.workers && this.R.workers.ok();
   }
   /* v187: no thread is free. Queue by priority (the default): the job waits its turn in the pool and a placeholder (or the old result) shows meanwhile, so this says no.
      Main thread when busy (as before v187): the caller does the work itself, so this says yes */
   busy(P) {
-    return (P || geJobP()).jobWhenBusy === GE_JOB_BUSY[1] && !Workers.free();
+    return (P || geJobP()).jobWhenBusy === GE_JOB_BUSY[1] && !this.R.workers.free();
   }
   /* a job kind is shipped the first time it is used */
   def(kind) {
@@ -469,7 +468,7 @@ class HeavyJobSystem extends PESystem {
     const src = { navBuild: () => GE_JOB_NAV_BUILD.toString(), navPath: () => GE_JOB_NAV_PATH.toString(), probeShape: () => GE_JOB_PROBE_SHAPE.toString(), hzBake: () => GE_JOB_HZ_BAKE.toString(), wcPut: () => GE_JOB_WC_PUT.toString(),
       rockShape: () => '(()=>{ const RockGen=(' + ROCKGEN_MAKE.toString() + ')(); return d=>d.list?d.list.map(a=>RockGen.generateRock(a)):RockGen.generateRock(d); })()',
       dpTree: () => '(()=>{ const DP=(' + DP_MAKE.toString() + ')(); return d=>DP.tree.generateTree(d.p,d.lod); })()' }[kind];
-    Workers.define(kind, src());
+    this.R.workers.define(kind, src());
   }
   /* the books: how often each job went to a worker, ran here by setting, or fell back here; the main-thread ms it cost either way */
   count(job, how, mainMs, workMs) {
@@ -487,11 +486,11 @@ class HeavyJobSystem extends PESystem {
   }
   /* the nav grid every thread keeps: sent again only when its costs or heights changed (two hashes over the bytes) */
   navShare(Nv) {
-    const g = Nv.g, h = WorldCache.hash(g.cost) + WorldCache.hash(g.hgt) + g.n;
+    const g = Nv.g, h = this.R.worldCache.hash(g.cost) + this.R.worldCache.hash(g.hgt) + g.n;
     if (h !== this.navHash) {
       this.navHash = h;
       this.navVer++;
-      Workers.share('navGrid', { ver: this.navVer, n: g.n, cs: g.cs, cost: g.cost.slice(), hgt: g.hgt.slice() });
+      this.R.workers.share('navGrid', { ver: this.navVer, n: g.n, cs: g.cs, cost: g.cost.slice(), hgt: g.hgt.slice() });
       this.navShares = (this.navShares || 0) + 1;
     }
     return this.navVer;
@@ -503,7 +502,7 @@ class HeavyJobSystem extends PESystem {
       const s = this.st[k] || { worker: 0, main: 0, fallback: 0, cancelled: 0, mainMs: 0, mainMsMax: 0, workMs: 0 };
       out[k] = { setting: P[set[k]] || (k === 'chunks' ? GE_JOB_STREAM[0] : GE_JOB_WHERE[0]), onWorker: s.worker, onMainBySetting: s.main, fellBackToMain: s.fallback, cancelled: s.cancelled, mainThreadMs: r1(s.mainMs), mainThreadMsMax: r1(s.mainMsMax), workerMs: Math.round(s.workMs) };
     }
-    return { pool: typeof Workers !== 'undefined' && Workers.ok() ? Workers.ws.length + ' threads' : 'no workers (everything on the main thread)', jobs: out, navGridSends: this.navShares || 0, cacheWorker: this.wcBroken ? 'off: ' + this.wcBroken : 'ok', lastCheck: this.checks };
+    return { pool: this.R.workers && this.R.workers.ok() ? this.R.workers.ws.length + ' threads' : 'no workers (everything on the main thread)', jobs: out, navGridSends: this.navShares || 0, cacheWorker: this.wcBroken ? 'off: ' + this.wcBroken : 'ok', lastCheck: this.checks };
   }
   line() {
     const r = this.report().jobs;
@@ -569,12 +568,12 @@ class HeavyJobSystem extends PESystem {
         out[k] = { same: false, error: String(e && e.message || e) };
       }
     };
-    if (typeof Workers === 'undefined' || !Workers.ok())
+    if (!this.R.workers || !this.R.workers.ok())
       return this.checks = { error: 'no workers' };
     await t('nav', async () => {
-      const Nv = Nav, n = Nv.g.n, G = Nv.G, S = Nv.R.terrain.size;
+      const Nv = this.R.nav, n = Nv.g.n, S = Nv.R.terrain.size;
       this.def('navBuild');
-      const p = Workers.run('navBuild', { n, N: GE_N, S, HW: Nv.R.terrain.heights, ID: G.ID, WD: G.WD, OC: G.OC, RM: G.RM, sea: !!Nv.R.water.seaBase, maxSlope: P.navMaxSlope ?? 38, slopeCost: P.navSlopeCost ?? 3, road: P.navRoad ?? .6, swim: P.navWater === 'Swim (costly)' }, { pri: 0 }), r = await p;
+      const p = this.R.workers.run('navBuild', { n, N: GE_N, S, HW: Nv.R.terrain.heights, ID: Nv.R.terrain.ID, WD: Nv.R.water.WD, OC: Nv.R.terrain.OC, RM: Nv.R.roads.RM, sea: !!Nv.R.water.seaBase, maxSlope: P.navMaxSlope ?? 38, slopeCost: P.navSlopeCost ?? 3, road: P.navRoad ?? .6, swim: P.navWater === 'Swim (costly)' }, { pri: 0 }), r = await p;
       const keep = Nv.g, dc = Nv.dynClear, om = Nv.stat.obstacleMs;
       let mainMs, m;
       Nv.g = Nv.alloc(n);
@@ -593,10 +592,10 @@ class HeavyJobSystem extends PESystem {
       return { same: this.same(r.type, m.type) && this.same(r.cost, m.cost) && this.same(r.hgt, m.hgt), cells: n * n, mainMs, workerMs: +p.info.ms.toFixed(1) };
     });
     await t('path', async () => {
-      const Nv = Nav, S = Nv.R.terrain.size, q = [[0, -.42, 0, .42], [-.3, 0, .3, .05], [-.35, -.35, .35, .35], [.2, -.3, -.25, .3], [.05, .02, .3, .3]], res = [];
+      const Nv = this.R.nav, S = Nv.R.terrain.size, q = [[0, -.42, 0, .42], [-.3, 0, .3, .05], [-.35, -.35, .35, .35], [.2, -.3, -.25, .3], [.05, .02, .3, .3]], res = [];
       let all = true;
       for (const a of q) {
-        const wp = Nv.pathAsync(a[0] * S, a[1] * S, a[2] * S, a[3] * S, { wait: true, deadline: 60000 }), m = NavSystem.prototype.path.call(Nv, a[0] * S, a[1] * S, a[2] * S, a[3] * S), w = await wp; /* both from the grid as it is this instant */
+        const wp = Nv.pathAsync(a[0] * S, a[1] * S, a[2] * S, a[3] * S, { wait: true, deadline: 60000 }), m = Object.getPrototypeOf(Nv).path.call(Nv, a[0] * S, a[1] * S, a[2] * S, a[3] * S), w = await wp; /* both from the grid as it is this instant */
         const eq = m.ok === w.ok && m.searched === w.searched && m.cost === w.cost && m.length === w.length && m.rawCells === w.rawCells && this.same(m.points, w.points);
         if (!eq)
           all = false;
@@ -605,7 +604,7 @@ class HeavyJobSystem extends PESystem {
       return { same: all, queries: res };
     });
     await t('probes', async () => {
-      const S = Probes, keep = { hit: S.hit, vis: S.vis, base: S.base, gjob: S.gjob, stat: S.stat, cfg: S.cfg, NX: S.NX, D: S.D, NP: S.NP, S: S.S, dirs: S.dirs }, H = S.R.terrain.heights;
+      const S = this.R.probes, keep = { hit: S.hit, vis: S.vis, base: S.base, gjob: S.gjob, stat: S.stat, cfg: S.cfg, NX: S.NX, D: S.D, NP: S.NP, S: S.S, dirs: S.dirs }, H = S.R.terrain.heights;
       if (!H)
         return { same: false, error: 'no land' };
       if (S.gjob)
@@ -653,7 +652,7 @@ class HeavyJobSystem extends PESystem {
       return res;
     });
     await t('horizon', async () => {
-      const S = Horizon, H = S.R.terrain.heights, N = GE_N, keep = { data: S.data, job: S.job, tex: S.tex, stat: S.stat };
+      const S = this.R.horizon, H = S.R.terrain.heights, N = GE_N, keep = { data: S.data, job: S.job, tex: S.tex, stat: S.stat };
       if (!H)
         return { same: false, error: 'no land' };
       if (S.job)
@@ -690,7 +689,7 @@ class HeavyJobSystem extends PESystem {
         list.push({ ...ty.shape, form: ty.form, size: 1, seed: 1234 + ty.id.length * 31, detail: 10, curve: 1, gemcut: 'brilliant' });
       this.def('rockShape');
       for (const a of list) {
-        const [m, t1] = ms(() => RockGen.generateRock(a)), p = Workers.run('rockShape', a, { pri: 0 }), w = await p;
+        const [m, t1] = ms(() => RockGen.generateRock(a)), p = this.R.workers.run('rockShape', a, { pri: 0 }), w = await p;
         const eq = this.same(m, w);
         if (!eq)
           all = false;
@@ -706,7 +705,7 @@ class HeavyJobSystem extends PESystem {
       this.def('dpTree');
       for (const nm of names) {
         const p0 = { ...TP[nm], seed: 77, barkTexWorld: 4 };
-        const [m, t1] = ms(() => DP.tree.generateTree(p0, 2)), p = Workers.run('dpTree', { p: p0, lod: 2 }, { pri: 0 }), w = await p;
+        const [m, t1] = ms(() => DP.tree.generateTree(p0, 2)), p = this.R.workers.run('dpTree', { p: p0, lod: 2 }, { pri: 0 }), w = await p;
         const eq = this.same(m, w);
         if (!eq)
           all = false;
@@ -724,18 +723,18 @@ class HeavyJobSystem extends PESystem {
   probeSend(S, J, P, forCheck) {
     const NX = S.NX, D = S.D, NL = GE_LP_OFF.length, H = S.R.terrain.heights, boxes = [], useBox = P.probeObjects !== false;
     this.def('probeShape');
-    if (useBox && typeof Spatial !== 'undefined')
+    if (useBox && this.R.spatial)
       for (const n of ['object', 'rock']) {
-        const l = Spatial.layer(n);
+        const l = this.R.spatial.layer(n);
         if (!l.n || !l.B || !l.tree)
           continue;
         boxes.push({ B: l.B.slice(0, l.n * 6), n: l.n, rock: n === 'rock' ? 1 : 0 });
       }
     const ver = ++this.pv;
-    Workers.share('probeLand', { ver, H: H.slice(), N: GE_N, S: S.S, NX, D, NL, off: GE_LP_OFF, M: GE_LP_M, dirs: S.dirs.slice(), base: S.base.slice(), boxes, hmax: J.hmax, sea: J.sea, useBox });
+    this.R.workers.share('probeLand', { ver, H: H.slice(), N: GE_N, S: S.S, NX, D, NL, off: GE_LP_OFF, M: GE_LP_M, dirs: S.dirs.slice(), base: S.base.slice(), boxes, hmax: J.hmax, sea: J.sea, useBox });
     const jobs = [], per = 256;
     for (let q0 = 0; q0 < NX * NX; q0 += per)
-      jobs.push(Workers.run('probeShape', { ver, q0, q1: Math.min(NX * NX, q0 + per), bx: J.bx }, { pri: forCheck ? 0 : 3, tag: forCheck ? 'probes.check' : 'probes.shape' }));
+      jobs.push(this.R.workers.run('probeShape', { ver, q0, q1: Math.min(NX * NX, q0 + per), bx: J.bx }, { pri: forCheck ? 0 : 3, tag: forCheck ? 'probes.check' : 'probes.shape' }));
     return jobs;
   }
   probeApply(r, hit, vis, NX, NL, D) {
@@ -775,10 +774,10 @@ class HeavyJobSystem extends PESystem {
   hzSend(S, J, H, forCheck) {
     this.def('hzBake');
     const ver = ++this.hv;
-    Workers.share('hzLand', { ver, H: H.slice(), N: GE_N, S: S.R.terrain.size, steps: J.steps, hmax: J.hmax, dirs: GE_HZ_DIRS });
+    this.R.workers.share('hzLand', { ver, H: H.slice(), N: GE_N, S: S.R.terrain.size, steps: J.steps, hmax: J.hmax, dirs: GE_HZ_DIRS });
     const jobs = [];
     for (let k = 0; k < GE_HZ_DIRS; k++)
-      jobs.push(Workers.run('hzBake', { ver, k, bx: J.bx }, { pri: forCheck ? 0 : 3, tag: forCheck ? 'horizon.check' : 'horizon' }));
+      jobs.push(this.R.workers.run('hzBake', { ver, k, bx: J.bx }, { pri: forCheck ? 0 : 3, tag: forCheck ? 'horizon.check' : 'horizon' }));
     return jobs;
   }
   hzApply(r, D, J, N) {
@@ -807,21 +806,21 @@ if (typeof NavSystem !== 'undefined') {
     const main = (how, why) => {
       const r = syncPath.call(this, ax, az, bx, bz);
       r.where = 'main thread' + (why ? ' (' + why + ')' : '');
-      HeavyJobs.count('navPath', how, r.ms);
+      Predator.R.heavyJobs.count('navPath', how, r.ms);
       return r;
     };
-    if (!HeavyJobs.on('jobNavPath', P))
+    if (!Predator.R.heavyJobs.on('jobNavPath', P))
       return Promise.resolve(main('main', ''));
-    if (!opt.wait && !Workers.free())
+    if (!opt.wait && !Predator.R.workers.free())
       return Promise.resolve(main('fallback', 'workers busy'));
     const g = this.g, n = g.n, cs = g.cs, Hh = this.R.terrain.size / 2, s = this.nearest(this.idx(ax, az)), e = this.nearest(this.idx(bx, bz));
     if (s < 0 || e < 0)
       return Promise.resolve(this.keep({ ok: false, error: 'no open ground near ' + (s < 0 ? 'the start' : 'the end'), ms: +(performance.now() - t0).toFixed(2) }));
-    HeavyJobs.def('navPath');
-    const ver = HeavyJobs.navShare(this), tag = opt.tag ? 'navPath:' + opt.tag : undefined;
+    Predator.R.heavyJobs.def('navPath');
+    const ver = Predator.R.heavyJobs.navShare(this), tag = opt.tag ? 'navPath:' + opt.tag : undefined;
     if (tag)
-      HeavyJobs.count('navPath', 'cancelled', 0).cancelled += Workers.cancelTag(tag) - 1;
-    const job = Workers.run('navPath', { ver, s, e, climb: P.navClimb ?? .6, heur: P.navHeur ?? 1, road: P.navRoad ?? .6, smooth: P.navSmooth !== false }, { pri: opt.pri ?? 0, tag, deadline: opt.deadline ?? (P.jobNavDeadline ?? 50) }), m0 = performance.now() - t0;
+      Predator.R.heavyJobs.count('navPath', 'cancelled', 0).cancelled += Predator.R.workers.cancelTag(tag) - 1;
+    const job = Predator.R.workers.run('navPath', { ver, s, e, climb: P.navClimb ?? .6, heur: P.navHeur ?? 1, road: P.navRoad ?? .6, smooth: P.navSmooth !== false }, { pri: opt.pri ?? 0, tag, deadline: opt.deadline ?? (P.jobNavDeadline ?? 50) }), m0 = performance.now() - t0;
     return job.then(r => {
       const t1 = performance.now();
       let out;
@@ -855,7 +854,7 @@ if (typeof NavSystem !== 'undefined') {
       out.wallMs = +(performance.now() - t0).toFixed(2);
       this.keep(out); /* ms: the search itself, as navPath reports it; wallMs: from asking to the answer */
       out.mainMs = +(m0 + performance.now() - t1).toFixed(2);
-      HeavyJobs.count('navPath', 'worker', out.mainMs, job.info.ms);
+      Predator.R.heavyJobs.count('navPath', 'worker', out.mainMs, job.info.ms);
       return out;
     }, err => {
       if (err && err.cancelled === 'cancelled')
@@ -864,35 +863,35 @@ if (typeof NavSystem !== 'undefined') {
     });
   };
   if (typeof GameEngine !== 'undefined')
-    GameEngine.navPathAsync = function (ax, az, bx, bz, opt) {
-      return Nav.pathAsync(ax, az, bx, bz, opt);
-    };
+    Predator.hook('navPathAsync', function (ax, az, bx, bz, opt) {
+      return Predator.R.nav.pathAsync(ax, az, bx, bz, opt);
+    }, 'heavyJobs');
   /* the full build: the ground loop on a worker, the obstacles stamped here when it lands */
   NP.buildAll = function (P) {
-    const n = Math.round(+P.navRes || 256), H = this.R.terrain.heights, strm = typeof WorldStream !== 'undefined' && WorldStream.on;
+    const n = Math.round(+P.navRes || 256), H = this.R.terrain.heights, strm = Predator.R.worldStream && Predator.R.worldStream.on;
     if (this.navJob) {
-      Workers.cancel(this.navJob.id);
+      Predator.R.workers.cancel(this.navJob.id);
       this.navJob = null;
-      HeavyJobs.count('navBuild', 'cancelled', 0);
+      Predator.R.heavyJobs.count('navBuild', 'cancelled', 0);
     }
-    if (!HeavyJobs.on('jobNavBuild', P) || !H || (n !== GE_N && strm)) {
+    if (!Predator.R.heavyJobs.on('jobNavBuild', P) || !H || (n !== GE_N && strm)) {
       const t = performance.now();
       buildAll.call(this, P);
-      HeavyJobs.count('navBuild', HeavyJobs.on('jobNavBuild', P) ? 'fallback' : 'main', performance.now() - t);
+      Predator.R.heavyJobs.count('navBuild', Predator.R.heavyJobs.on('jobNavBuild', P) ? 'fallback' : 'main', performance.now() - t);
       return;
     }
-    if (HeavyJobs.busy(P)) {
+    if (Predator.R.heavyJobs.busy(P)) {
       const t = performance.now();
       buildAll.call(this, P);
-      HeavyJobs.count('navBuild', 'fallback', performance.now() - t);
+      Predator.R.heavyJobs.count('navBuild', 'fallback', performance.now() - t);
       return;
     }
-    const t0 = performance.now(), G = this.G, S = this.R.terrain.size, tile = new Float64Array(256);
+    const t0 = performance.now(), S = this.R.terrain.size, tile = new Float64Array(256);
     for (let b = 0; b < 16; b++)
       this.bandSums(b, tile);
     this.queue.length = 0;
-    HeavyJobs.def('navBuild');
-    const job = Workers.run('navBuild', { n, N: GE_N, S, HW: H, ID: G.ID, WD: G.WD, OC: G.OC, RM: G.RM, sea: !!this.R.water.seaBase, maxSlope: P.navMaxSlope ?? 38, slopeCost: P.navSlopeCost ?? 3, road: P.navRoad ?? .6, swim: P.navWater === 'Swim (costly)' }, { pri: 1.5, tag: 'nav.build' });
+    Predator.R.heavyJobs.def('navBuild');
+    const job = Predator.R.workers.run('navBuild', { n, N: GE_N, S, HW: H, ID: Predator.R.terrain.ID, WD: Predator.R.water.WD, OC: Predator.R.terrain.OC, RM: Predator.R.roads.RM, sea: !!this.R.water.seaBase, maxSlope: P.navMaxSlope ?? 38, slopeCost: P.navSlopeCost ?? 3, road: P.navRoad ?? .6, swim: P.navWater === 'Swim (costly)' }, { pri: 1.5, tag: 'nav.build' });
     const J = this.navJob = { id: job.id, tile, sig: this.sig }, m0 = performance.now() - t0;
     job.then(r => {
       if (this.navJob !== J)
@@ -921,7 +920,7 @@ if (typeof NavSystem !== 'undefined') {
       this.last = null;
       const mm = m0 + performance.now() - t1;
       this.stat.buildMainMs = +mm.toFixed(1);
-      HeavyJobs.count('navBuild', 'worker', mm, job.info.ms);
+      Predator.R.heavyJobs.count('navBuild', 'worker', mm, job.info.ms);
     }, e => {
       if (this.navJob !== J)
         return;
@@ -930,7 +929,7 @@ if (typeof NavSystem !== 'undefined') {
         return;
       const t = performance.now();
       buildAll.call(this, geJobP());
-      HeavyJobs.count('navBuild', 'fallback', performance.now() - t);
+      Predator.R.heavyJobs.count('navBuild', 'fallback', performance.now() - t);
     });
   };
   /* while the grid is being built on a worker: the old grid keeps serving; a newer change starts the build again; boxes that change meanwhile wait in the queue */
@@ -953,7 +952,7 @@ if (typeof NavSystem !== 'undefined') {
     const rp = NavDynamicSystem.prototype.replan;
     NavDynamicSystem.prototype.replan = function (P) {
       const N = this.N;
-      if (!HeavyJobs.on('jobNavPath', P))
+      if (!Predator.R.heavyJobs.on('jobNavPath', P))
         return rp.call(this, P);
       if (this.rpBusy)
         return;
@@ -991,13 +990,13 @@ if (typeof LightProbeSystem !== 'undefined') {
       return geo.call(this, budget, P);
     if (J.w === undefined) {
       J.w = false;
-      if (J.q === 0 && HeavyJobs.on('jobProbes', P)) {
-        if (HeavyJobs.busy(P))
-          HeavyJobs.count('probes', 'fallback', 0);
+      if (J.q === 0 && Predator.R.heavyJobs.on('jobProbes', P)) {
+        if (Predator.R.heavyJobs.busy(P))
+          Predator.R.heavyJobs.count('probes', 'fallback', 0);
         else {
           const t0 = performance.now(), S = this, NX = this.NX, NL = GE_LP_OFF.length, D = this.D;
-          Workers.cancelTag('probes.shape');
-          const jobs = HeavyJobs.probeSend(this, J, P);
+          Predator.R.workers.cancelTag('probes.shape');
+          const jobs = Predator.R.heavyJobs.probeSend(this, J, P);
           J.w = 'sent';
           J.left = jobs.length;
           J.wms = 0;
@@ -1007,7 +1006,7 @@ if (typeof LightProbeSystem !== 'undefined') {
               if (S.gjob !== J || J.w !== 'sent')
                 return;
               const t1 = performance.now();
-              HeavyJobs.probeApply(r, S.hit, S.vis, NX, NL, D);
+              Predator.R.heavyJobs.probeApply(r, S.hit, S.vis, NX, NL, D);
               J.rays += r.rays;
               J.wms += job.info.ms;
               J.mm += performance.now() - t1;
@@ -1016,22 +1015,22 @@ if (typeof LightProbeSystem !== 'undefined') {
             }, e => {
               if (S.gjob !== J || J.w !== 'sent' || (e && e.cancelled === 'cancelled'))
                 return;
-              Workers.cancelTag('probes.shape');
+              Predator.R.workers.cancelTag('probes.shape');
               J.w = false;
               J.q = 0;
               J.failed = String(e && e.message || e);
-              HeavyJobs.count('probes', 'fallback', 0);
+              Predator.R.heavyJobs.count('probes', 'fallback', 0);
             });
         }
       }
       else if (J.q === 0)
-        HeavyJobs.count('probes', 'main', 0);
+        Predator.R.heavyJobs.count('probes', 'main', 0);
     }
     if (J.w === 'sent') {
       J.frames++; /* a change of the land while it bakes: stop, and bake again from the newest land (a full bake stays a full bake) */
       if (this.pend && performance.now() >= this.settle) {
-        Workers.cancelTag('probes.shape');
-        HeavyJobs.count('probes', 'cancelled', J.mm);
+        Predator.R.workers.cancelTag('probes.shape');
+        Predator.R.heavyJobs.count('probes', 'cancelled', J.mm);
         if (!J.bx)
           this.pend = 'all';
         else if (this.pend !== 'all') {
@@ -1048,11 +1047,11 @@ if (typeof LightProbeSystem !== 'undefined') {
       J.ms = J.wms;
       const t1 = performance.now(), r = geo.call(this, budget, P);
       this.stat.geoWhere = 'worker threads';
-      HeavyJobs.count('probes', 'worker', J.mm + performance.now() - t1, J.wms);
+      Predator.R.heavyJobs.count('probes', 'worker', J.mm + performance.now() - t1, J.wms);
       return r;
     }
     const t1 = performance.now(), r = geo.call(this, budget, P);
-    (HeavyJobs.st.probes || HeavyJobs.count('probes', 'main', 0)).mainMs += performance.now() - t1;
+    (Predator.R.heavyJobs.st.probes || Predator.R.heavyJobs.count('probes', 'main', 0)).mainMs += performance.now() - t1;
     if (r)
       this.stat.geoWhere = 'main thread';
     return r;
@@ -1066,20 +1065,20 @@ if (typeof HorizonShadowSystem !== 'undefined') {
     const P = geJobP(), H = this.R.terrain.heights;
     let J = this.job;
     if (!J) {
-      if (!H || !HeavyJobs.on('jobHorizon', P)) {
+      if (!H || !Predator.R.heavyJobs.on('jobHorizon', P)) {
         const t1 = performance.now(), r = bake.call(this, box, budget);
-        HeavyJobs.count('horizon', 'main', performance.now() - t1);
+        Predator.R.heavyJobs.count('horizon', 'main', performance.now() - t1);
         return r;
       }
-      if (HeavyJobs.busy(P)) {
+      if (Predator.R.heavyJobs.busy(P)) {
         const t1 = performance.now(), r = bake.call(this, box, budget);
-        HeavyJobs.count('horizon', 'fallback', performance.now() - t1);
+        Predator.R.heavyJobs.count('horizon', 'fallback', performance.now() - t1);
         return r;
       }
       const t0 = performance.now(), S = this, N = GE_N;
-      Workers.cancelTag('horizon');
-      J = this.job = HeavyJobs.hzStart(this, box);
-      const jobs = HeavyJobs.hzSend(this, J, H);
+      Predator.R.workers.cancelTag('horizon');
+      J = this.job = Predator.R.heavyJobs.hzStart(this, box);
+      const jobs = Predator.R.heavyJobs.hzSend(this, J, H);
       J.w = 'sent';
       J.left = jobs.length;
       J.mm = performance.now() - t0;
@@ -1088,7 +1087,7 @@ if (typeof HorizonShadowSystem !== 'undefined') {
           if (S.job !== J || J.w !== 'sent')
             return;
           const t1 = performance.now();
-          HeavyJobs.hzApply(r, S.data, J, N);
+          Predator.R.heavyJobs.hzApply(r, S.data, J, N);
           J.ms += job.info.ms;
           J.mm += performance.now() - t1;
           if (--J.left === 0)
@@ -1096,22 +1095,22 @@ if (typeof HorizonShadowSystem !== 'undefined') {
         }, e => {
           if (S.job !== J || J.w !== 'sent' || (e && e.cancelled === 'cancelled'))
             return;
-          Workers.cancelTag('horizon');
+          Predator.R.workers.cancelTag('horizon');
           J.w = false;
           J.row = 0;
           J.cnt = 0;
           J.rj0 = N;
           J.rj1 = -1;
           J.ms = 0;
-          HeavyJobs.count('horizon', 'fallback', 0);
+          Predator.R.heavyJobs.count('horizon', 'fallback', 0);
         });
       return false;
     }
     if (J.w === 'sent') {
       J.frames++;
       if (this.pend && performance.now() >= this.settle) {
-        Workers.cancelTag('horizon');
-        HeavyJobs.count('horizon', 'cancelled', J.mm);
+        Predator.R.workers.cancelTag('horizon');
+        Predator.R.heavyJobs.count('horizon', 'cancelled', J.mm);
         const b = J.box, p = this.pend;
         if (!b)
           this.pend = 'all';
@@ -1126,11 +1125,11 @@ if (typeof HorizonShadowSystem !== 'undefined') {
       J.row = GE_HZ_DIRS * GE_N;
       const wms = J.ms, t1 = performance.now(), r = bake.call(this, null, budget);
       this.stat.where = 'worker threads';
-      HeavyJobs.count('horizon', 'worker', J.mm + performance.now() - t1, wms);
+      Predator.R.heavyJobs.count('horizon', 'worker', J.mm + performance.now() - t1, wms);
       return r;
     }
     const t1 = performance.now(), r = bake.call(this, box, budget);
-    (HeavyJobs.st.horizon || HeavyJobs.count('horizon', 'main', 0)).mainMs += performance.now() - t1;
+    (Predator.R.heavyJobs.st.horizon || Predator.R.heavyJobs.count('horizon', 'main', 0)).mainMs += performance.now() - t1;
     return r;
   };
 }
@@ -1141,30 +1140,30 @@ if (typeof RockSystem !== 'undefined' && typeof ROCKGEN_MAKE !== 'undefined') {
     const mix = GE_ROCK_MIX[P.rockMix] || GE_ROCK_MIX['Natural mix'], kinds = [...new Set(mix)], det = Math.round(P.rockDetail ?? 10), so = P.rockPlacement === 'Random' ? (this.reseed || 0) * 7919 : 0, seed = (P.rockSeed ?? 1) * 131 + so, vsig = [seed, det, P.rockMix].join('|');
     if (this.vsig === vsig && this.variants)
       return build.call(this, P); /* the shapes are there: place the rocks */
-    if (!HeavyJobs.on('jobRocks', P)) {
+    if (!Predator.R.heavyJobs.on('jobRocks', P)) {
       build.call(this, P);
-      HeavyJobs.count('rocks', 'main', this.stat.genMs || 0);
+      Predator.R.heavyJobs.count('rocks', 'main', this.stat.genMs || 0);
       return;
     }
     if (this.shapeMain === vsig) {
       this.shapeMain = null;
       build.call(this, P);
-      HeavyJobs.count('rocks', 'fallback', this.stat.genMs || 0);
+      Predator.R.heavyJobs.count('rocks', 'fallback', this.stat.genMs || 0);
       return;
     } /* the worker failed on these shapes: made here, as before */
     if (this.shapeJob && this.shapeJob.vsig === vsig)
       return; /* these shapes are on their way */
-    if (HeavyJobs.busy(P) && !this.shapeJob) {
+    if (Predator.R.heavyJobs.busy(P) && !this.shapeJob) {
       build.call(this, P);
-      HeavyJobs.count('rocks', 'fallback', this.stat.genMs || 0);
+      Predator.R.heavyJobs.count('rocks', 'fallback', this.stat.genMs || 0);
       return;
     }
     const t0 = performance.now(), S = this;
     if (this.shapeJob) {
-      Workers.cancelTag('rocks.shapes');
-      HeavyJobs.count('rocks', 'cancelled', 0);
+      Predator.R.workers.cancelTag('rocks.shapes');
+      Predator.R.heavyJobs.count('rocks', 'cancelled', 0);
     }
-    HeavyJobs.def('rockShape');
+    Predator.R.heavyJobs.def('rockShape');
     const J = this.shapeJob = { vsig }, list = [], at = [];
     for (const k of kinds) {
       const T = RockGen.TYPES.find(t => t.id === k);
@@ -1179,7 +1178,7 @@ if (typeof RockSystem !== 'undefined' && typeof ROCKGEN_MAKE !== 'undefined') {
       this.shapeJob = null;
       return build.call(this, P);
     }
-    const job = Workers.run('rockShape', { list }, { pri: 2, tag: 'rocks.shapes' }), mm = performance.now() - t0; /* every shape of the mix in one job (a tenth of a second or two) */
+    const job = Predator.R.workers.run('rockShape', { list }, { pri: 2, tag: 'rocks.shapes' }), mm = performance.now() - t0; /* every shape of the mix in one job (a tenth of a second or two) */
     job.then(res => {
       if (S.shapeJob !== J)
         return;
@@ -1201,7 +1200,7 @@ if (typeof RockSystem !== 'undefined' && typeof ROCKGEN_MAKE !== 'undefined') {
       S.variants = variants;
       S.vsig = vsig;
       S.sig = '';
-      HeavyJobs.count('rocks', 'worker', mm + performance.now() - t1, job.info.ms);
+      Predator.R.heavyJobs.count('rocks', 'worker', mm + performance.now() - t1, job.info.ms);
     }, e => {
       if (S.shapeJob !== J || (e && e.cancelled === 'cancelled'))
         return;
@@ -1239,17 +1238,17 @@ if (typeof VegetationSystem !== 'undefined' && typeof DP_MAKE !== 'undefined') {
     }
     finally {
       T.generateTree = real;
-      HeavyJobs.count('trees', pre ? 'worker' : HeavyJobs.on('jobTrees') ? 'fallback' : 'main', ms, pre ? pre.wms : 0);
+      Predator.R.heavyJobs.count('trees', pre ? 'worker' : Predator.R.heavyJobs.on('jobTrees') ? 'fallback' : 'main', ms, pre ? pre.wms : 0);
     }
   };
   VS.vegPlan = function (P) {
     plan.call(this, P);
-    const Q = this.G.veg.queue, S = this;
-    if (typeof Workers !== 'undefined')
-      Workers.cancelTag('trees');
-    if (!HeavyJobs.on('jobTrees', P) || !Q || !Q.length)
+    const Q = Predator.R.vegetation.veg.queue, S = this;
+    if (Predator.R.workers)
+      Predator.R.workers.cancelTag('trees');
+    if (!Predator.R.heavyJobs.on('jobTrees', P) || !Q || !Q.length)
       return;
-    HeavyJobs.def('dpTree');
+    Predator.R.heavyJobs.def('dpTree');
     this.treeDry = [];
     try {
       for (const f of Q)
@@ -1268,7 +1267,7 @@ if (typeof VegetationSystem !== 'undefined' && typeof DP_MAKE !== 'undefined') {
         return;
       const p = { ...(TP[a.name] || TP['Broadleaf (oak)']), seed: a.seed, barkTexWorld: bark }, rec = { near: null, far: null, fail: false, wms: 0, t: performance.now(), left: a.lod >= 3 ? 1 : 2 };
       const send = (lod, key) => {
-        const jb = Workers.run('dpTree', { p, lod }, { pri: 2 + i * .001, tag: 'trees' });
+        const jb = Predator.R.workers.run('dpTree', { p, lod }, { pri: 2 + i * .001, tag: 'trees' });
         jb.then(r => {
           rec[key] = r;
           rec.wms += jb.info.ms;
@@ -1283,7 +1282,7 @@ if (typeof VegetationSystem !== 'undefined' && typeof DP_MAKE !== 'undefined') {
         send(3, 'far');
       const gate = () => {
         if (rec.left > 0 && !rec.fail && performance.now() - rec.t < 60000) {
-          S.G.veg.queue.push(gate);
+          S.R.vegetation.veg.queue.push(gate);
           return;
         } /* not back yet: the next plant in the queue grows meanwhile */
         S.treePre = rec.fail || rec.left > 0 ? null : rec;
@@ -1303,45 +1302,45 @@ if (typeof WorldCacheSystem !== 'undefined') {
   const WC = WorldCacheSystem.prototype, diskPut = WC.diskPut, chunkPut = WC.chunkPut;
   WC.diskPut = function (k, e) {
     const P = geJobP(), t0 = performance.now();
-    if (!HeavyJobs.on('jobCacheDisk', P) || HeavyJobs.wcBroken) {
+    if (!Predator.R.heavyJobs.on('jobCacheDisk', P) || Predator.R.heavyJobs.wcBroken) {
       diskPut.call(this, k, e);
-      HeavyJobs.count('cacheDisk', HeavyJobs.wcBroken ? 'fallback' : 'main', performance.now() - t0);
+      Predator.R.heavyJobs.count('cacheDisk', Predator.R.heavyJobs.wcBroken ? 'fallback' : 'main', performance.now() - t0);
       return;
     }
-    HeavyJobs.def('wcPut');
-    if (Workers.cancelTag('wc:' + k))
-      HeavyJobs.count('cacheDisk', 'cancelled', 0);
-    const job = Workers.run('wcPut', { db: GE_WC_DB, index: '_index', max: GE_WC_DISK_MAX, key: k, value: { E: e.E, rel: e.rel, ms: e.ms, bake: e.bake } }, { pri: 3, tag: 'wc:' + k });
+    Predator.R.heavyJobs.def('wcPut');
+    if (Predator.R.workers.cancelTag('wc:' + k))
+      Predator.R.heavyJobs.count('cacheDisk', 'cancelled', 0);
+    const job = Predator.R.workers.run('wcPut', { db: GE_WC_DB, index: '_index', max: GE_WC_DISK_MAX, key: k, value: { E: e.E, rel: e.rel, ms: e.ms, bake: e.bake } }, { pri: 3, tag: 'wc:' + k });
     const mm = performance.now() - t0;
     job.then(() => {
       this.disk.writes++;
-      HeavyJobs.count('cacheDisk', 'worker', mm, job.info.ms);
+      Predator.R.heavyJobs.count('cacheDisk', 'worker', mm, job.info.ms);
     }, err => {
       if (err && err.cancelled === 'cancelled')
         return;
-      HeavyJobs.wcBroken = String(err && err.message || err);
+      Predator.R.heavyJobs.wcBroken = String(err && err.message || err);
       const t1 = performance.now();
       diskPut.call(this, k, e);
-      HeavyJobs.count('cacheDisk', 'fallback', performance.now() - t1);
+      Predator.R.heavyJobs.count('cacheDisk', 'fallback', performance.now() - t1);
     });
   };
   if (chunkPut)
     WC.chunkPut = function (k, e, P) {
-      if (!HeavyJobs.on('jobCacheDisk', P) || HeavyJobs.wcBroken || !this.on(P) || !this.diskOn(P))
+      if (!Predator.R.heavyJobs.on('jobCacheDisk', P) || Predator.R.heavyJobs.wcBroken || !this.on(P) || !this.diskOn(P))
         return chunkPut.call(this, k, e, P);
       const t0 = performance.now();
       chunkPut.call(this, k, e, { ...P, worldCache: GE_WC_MODES[1] }); /* the memory part, as before */
-      HeavyJobs.def('wcPut');
-      Workers.cancelTag('wc:' + k);
-      const job = Workers.run('wcPut', { db: GE_WC_DB, index: '_cindex', max: 64, key: k, value: e }, { pri: 3, tag: 'wc:' + k }), mm = performance.now() - t0;
+      Predator.R.heavyJobs.def('wcPut');
+      Predator.R.workers.cancelTag('wc:' + k);
+      const job = Predator.R.workers.run('wcPut', { db: GE_WC_DB, index: '_cindex', max: 64, key: k, value: e }, { pri: 3, tag: 'wc:' + k }), mm = performance.now() - t0;
       job.then(() => {
-        HeavyJobs.count('cacheDisk', 'worker', mm, job.info.ms);
+        Predator.R.heavyJobs.count('cacheDisk', 'worker', mm, job.info.ms);
       }, err => {
         if (err && err.cancelled === 'cancelled')
           return;
-        HeavyJobs.wcBroken = String(err && err.message || err);
+        Predator.R.heavyJobs.wcBroken = String(err && err.message || err);
         chunkPut.call(this, k, e, P);
-        HeavyJobs.count('cacheDisk', 'fallback', 0);
+        Predator.R.heavyJobs.count('cacheDisk', 'fallback', 0);
       });
     };
 }
@@ -1354,7 +1353,7 @@ if (typeof WorldStreamSystem !== 'undefined') {
     const max = Math.max(1, Math.round(P.jobStreamMax ?? 4));
     if (this.flight.size < max) {
       (this.jobKeys || (this.jobKeys = new Set())).add(k);
-      HeavyJobs.count('chunks', 'worker', 0);
+      Predator.R.heavyJobs.count('chunks', 'worker', 0);
     }
     return { max, pri: pri(dx, dz), tag: 'stream:' + k };
   };
@@ -1367,23 +1366,23 @@ if (typeof WorldStreamSystem !== 'undefined') {
         K.delete(k);
         continue;
       }
-      const c = k.split(','), cx = +c[0], cz = +c[1], d = Math.max(Math.abs(cx - pcx), Math.abs(cz - pcz)), tag = 'stream:' + k, L = Workers.match(tag);
+      const c = k.split(','), cx = +c[0], cz = +c[1], d = Math.max(Math.abs(cx - pcx), Math.abs(cz - pcz)), tag = 'stream:' + k, L = Predator.R.workers.match(tag);
       if (!L.length) {
         continue;
       }
       if (d > ring + 1 || !this.inGrid(cx, cz) || (d > ring && L[0].state === 'queued')) {
-        Workers.cancelTag(tag);
+        Predator.R.workers.cancelTag(tag);
         this.flight.delete(k);
         K.delete(k);
-        HeavyJobs.count('chunks', 'cancelled', 0);
+        Predator.R.heavyJobs.count('chunks', 'cancelled', 0);
       }
       else
-        Workers.setPri(tag, pri(cx - pcx, cz - pcz));
+        Predator.R.workers.setPri(tag, pri(cx - pcx, cz - pcz));
     }
   };
   WS.clearAll = function () {
-    if (this.jobKeys && this.jobKeys.size && typeof Workers !== 'undefined') {
-      Workers.cancelTag('stream:*');
+    if (this.jobKeys && this.jobKeys.size && Predator.R.workers) {
+      Predator.R.workers.cancelTag('stream:*');
       this.jobKeys.clear();
     }
     return clearAll.apply(this, arguments);

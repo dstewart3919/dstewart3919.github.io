@@ -514,7 +514,8 @@ const OCEAN_LEVELS = 12, OCEAN_R0 = 16, OCEAN_LEAF = 4, OCEAN_MAXI = 8192;
 const OCEAN_QUAL = { 'Extra Low': { M: 16, ssr: [8, 5, 300, 0] }, 'Low': { M: 16, ssr: [8, 5, 300, 0] }, 'Medium': { M: 16, ssr: [10, 5, 500, 0] }, 'High': { M: 24, ssr: [18, 5, 800, 1] }, 'Extra High': { M: 32, ssr: [26, 5, 1200, 1] }, 'Super': { M: 32, ssr: [26, 5, 1200, 1] } };
 class OceanSurface extends PESystem {
   static key = 'ocean';
-  static needs = ['sea', 'boat', 'wake', 'tiers'];
+  static needs = ['sea', 'boat', 'wake', 'tiers', 'vegetation', 'frame'];
+  static uses = ['log', 'commands']; /* asked for when they are there */
   constructor() {
     super('water.ocean', { label: 'Water: ocean surface', file: 'ocean_surface.js', groups: ['Ocean'], isOn: P => P.seaModel === GE_SEAS[1] });
     Object.assign(this, { prog: null, failed: '', vao: null, gridVbo: null, gridIbo: null, instVbo: null, gridM: 0, gridCount: 0, count: 0, frame: 0, drawn: false,
@@ -528,15 +529,15 @@ class OceanSurface extends PESystem {
   init(R) {
     this.R = R;
     Predator.freshIf('water.ocean', () => {
-      OcSurf.frame = 0;
-      OcSurf.animeK = R.engine.curP && R.engine.curP.anime ? 1 : 0;
+      this.R.ocean.frame = 0;
+      this.R.ocean.animeK = this.R.vegetation.curP && this.R.vegetation.curP.anime ? 1 : 0;
     });
     Predator.step('water.ocean', 'the anime look fades over in 0.4 s', function (dt, t, P) {
-      OcSurf.animeK = clamp(OcSurf.animeK + (P.anime && P.seaModel === GE_SEAS[1] ? dt : -dt) * 2.5, 0, 1);
+      R.ocean.animeK = clamp(R.ocean.animeK + (P.anime && P.seaModel === GE_SEAS[1] ? dt : -dt) * 2.5, 0, 1);
     }, 99);
     R.commands.on('ocean.anime', on => GE.set({ anime: on !== false && on !== 'off' && on !== 0 }), 'ocean.anime on|off: the sea demo\'s anime look');
     R.commands.on('ocean', () => this.report(), 'the ocean surface\'s numbers');
-    GE.ocean = () => OcSurf.report();
+    GE.ocean = () => this.R.ocean.report();
   }
   /* the range the mesh covers: past it the planet pass paints the sea */
   get reach() {
@@ -717,8 +718,8 @@ class OceanSurface extends PESystem {
       }
       catch (e) {
         this.failed = String(e && e.message || e).slice(0, 600);
-        if (typeof PELog !== 'undefined')
-          PELog.add('ocean surface shader', this.failed);
+        if (this.R.log)
+          this.R.log.add('ocean surface shader', this.failed);
       }
     }
     if (!this.prog)
@@ -760,7 +761,7 @@ class OceanSurface extends PESystem {
       I[15] = 1;
     }
     const wk = this.R.wake.uniforms();
-    target(host.fin);
+    target(this.R.frame.fin);
     gl.enable(gl.DEPTH_TEST);
     gl.depthMask(true);
     gl.depthFunc(gl.LESS);
@@ -791,8 +792,8 @@ class OceanSurface extends PESystem {
       }
       catch (e) {
         this.bedFailed = String(e && e.message || e).slice(0, 600);
-        if (typeof PELog !== 'undefined')
-          PELog.add('sea bed shader', this.bedFailed);
+        if (this.R.log)
+          this.R.log.add('sea bed shader', this.bedFailed);
       }
     }
     if (!this.bedP)
@@ -841,5 +842,5 @@ const OCEAN_BED_FS = () => GE_HEAD + `in vec2 vUv; layout(location=0) out vec4 o
     o0=vec4(geFog(col*uExp,rd,t),min(t,4.9e4)); }`;
 /* the sky cube map goes on a high texture unit, clear of the units geUse hands out */
 function RF_bindOceanSky(host, X, prog) {
-  X.RF.bindCube(prog, 'uSkyCube', host.sky.tex, 12);
+  X.RF.bindCube(prog, 'uSkyCube', Predator.R.core.skyState.tex, 12);
 }
