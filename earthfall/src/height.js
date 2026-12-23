@@ -1,0 +1,128 @@
+/* The height of the ground, and the mesh of one patch of it. No graphics library in here, so the page and the background worker
+   (ground.worker.js) run the very same code and give the very same ground. terrain.js uses it on the page.
+   o: { airless, s (the world's scale) }. Deform: the world's damage record (deform.js). */
+import { R, HEIGHT_EXAG, clamp } from './num.js';
+const lerp = (a, b, t) => a + (b - a) * t;
+export const SEG = 32; // cells per patch side
+export const FACES = [ // [normal, u axis, v axis]; u x v = normal
+  [[1, 0, 0], [0, 1, 0], [0, 0, 1]], [[-1, 0, 0], [0, -1, 0], [0, 0, 1]],
+  [[0, 1, 0], [-1, 0, 0], [0, 0, 1]], [[0, -1, 0], [1, 0, 0], [0, 0, 1]],
+  [[0, 0, 1], [0, 1, 0], [-1, 0, 0]], [[0, 0, -1], [0, 1, 0], [1, 0, 0]]
+];
+export function makeHeight(cfg, Deform) {
+const s = cfg.s;
+let EW = 0, EH = 0, E = null; // elevation map, 0..255 (the Moon's: 0..65535)
+function elevTexel(x, y) { y = clamp(y, 0, EH - 1); x = ((x % EW) + EW) % EW; return E[y * EW + x]; }
+function cubic(a, b, c, d, t) { return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a))); }
+/** smooth (bicubic) elevation 0..1 along a unit direction */
+// The height map stores sea level as 24 of 255, not 0: take that off, so the sea is at 0 and land starts there
+const SEA = 24.5 / 255, elevAt = (x, y, z, lo, la) => cfg.airless ? 1 : Math.max(0, (rawElev(x, y, z, lo, la) - SEA) / (1 - SEA));
+function rawElev(x, y, z, lo = Math.atan2(y, x), la = Math.asin(clamp(z, -1, 1))) {
+  const u = (lo / (2 * Math.PI) + 0.5) * EW - 0.5, v = (0.5 - la / Math.PI) * EH - 0.5;
+  const ix = Math.floor(u), iy = Math.floor(v), tx = u - ix, ty = v - iy;
+  const row = j => cubic(elevTexel(ix - 1, iy + j), elevTexel(ix, iy + j), elevTexel(ix + 1, iy + j), elevTexel(ix + 2, iy + j), tx);
+  return Math.max(0, cubic(row(-1), row(0), row(1), row(2), ty)) / 255;
+}
+function hash3(x, y, z) { let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(z, 2147483647); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967295; }
+function vnoise(x, y, z) {
+  const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
+  let tx = x - ix, ty = y - iy, tz = z - iz; tx = tx * tx * (3 - 2 * tx); ty = ty * ty * (3 - 2 * ty); tz = tz * tz * (3 - 2 * tz);
+  const c = (a, b, d) => hash3(ix + a, iy + b, iz + d);
+  return lerp(lerp(lerp(c(0, 0, 0), c(1, 0, 0), tx), lerp(c(0, 1, 0), c(1, 1, 0), tx), ty), lerp(lerp(c(0, 0, 1), c(1, 0, 1), tx), lerp(c(0, 1, 1), c(1, 1, 1), tx), ty), tz);
+}
+/* ---------- deformed ground ----------
+   Natural height, changed by whatever the deformation record (deform.js) says happened here. */
+const _s = { cut: 0, rim: 0, burn: 0, r: 0 };
+/** fills out.h (km above the sphere), out.cut (km removed) and out.burn (0..1 scorched) */
+function sampleGround(x, y, z, cell, out) {
+  const lo = Math.atan2(y, x), la = Math.asin(clamp(z, -1, 1)), h = naturalHeight(x, y, z, cell, lo, la);
+  if (!Deform.list.length && !Deform.melted) { out.h = h; out.cut = out.burn = 0; return out; }
+  Deform.sample(x, y, z, _s, lo, la);
+  if (_s.cut <= 0 && _s.rim <= 0) { out.h = h; out.cut = 0; out.burn = _s.burn; return out; }
+  if (_s.burn > 1.5) { out.h = -_s.cut; out.cut = _s.cut; out.burn = 2; return out; } // flooded: flat water
+  // broken rock on the cut faces: lumps sized to the crater, left out where the mesh is too coarse to show them
+  let rough = 0;
+  for (let wl = Math.max(_s.r * 0.22, 0.05), amp = 1, i = 0; i < 4 && wl > cell * 2.5; i++, wl *= 0.4, amp *= 0.45) { const f = R / wl; rough += (vnoise(x * f + 3.1, y * f + 8.2, z * f - 5.5) - 0.5) * amp; }
+  out.h = h * Math.max(0, 1 - _s.cut / (cfg.airless ? 90 : 1.2)) - _s.cut + _s.rim * (0.7 + 0.6 * vnoise(x * R / 3, y * R / 3, z * R / 3)) + rough * Math.min(_s.cut * 0.22 + _s.rim * 0.5, _s.r * 0.05);
+  out.cut = _s.cut; out.burn = _s.burn; return out;
+}
+const _g0 = { h: 0, cut: 0, burn: 0 };
+const isSea = d => !cfg.airless && elevAt(d.x, d.y, d.z) <= 0.003;
+function heightAt(x, y, z, cell = 0) { return sampleGround(x, y, z, cell, _g0).h; }
+/** terrain height in km above the sphere along unit direction (x,y,z). `cell` = spacing of the mesh asking,
+    so detail finer than the mesh can show is left out. */
+function naturalHeight(x, y, z, cell = 0, lo, la) {
+  if (cfg.airless) return moonHeight(x, y, z, cell, lo, la);
+  const e = elevAt(x, y, z, lo, la);
+  if (e < 0.0015) return 0; // ocean
+  const land = clamp((e - 0.0015) / 0.012, 0, 1), rough = clamp(e * 6 - 0.05, 0, 1) * land; // lowlands stay flat
+  let h = e * 8.85 * HEIGHT_EXAG, wl = 40, amp = 1.9, prev = 1;
+  for (let i = 0; i < 12 && wl > cell * 2.5; i++, wl *= 0.5, amp *= 0.55) {
+    const f = R / wl, n = vnoise(x * f + 17.3, y * f - 4.1, z * f + 9.7);
+    let r = 1 - Math.abs(n * 2 - 1); r *= r; // sharp ridges; valleys stay smooth because each octave is scaled by the one before
+    h += (r - 0.35) * amp * rough * (i ? 0.35 + 0.65 * prev : 1); prev = r;
+  }
+  // the bundled city picture sits on flat ground: generated hills under real streets would look wrong
+  const c = x * CITY[0] + y * CITY[1] + z * CITY[2], flat = c > 0.99996 ? 1 : c < 0.99992 ? 0 : (c - 0.99992) / 0.00004;
+  return Math.max(0.002, h * (1 - flat) + 0.012 * flat) * land;
+}
+/* the Moon: measured heights (NASA LOLA), then craters of every smaller size. Each octave cuts space into cells with at most one bowl
+   in each, so a crater costs one lookup; rolling regolith fills in between */
+function moonHeight(x, y, z, cell, lo, la) {
+  let h = (rawElev(x, y, z, lo, la) * 255 / 65535 * 21 - 9.5) * HEIGHT_EXAG / s;
+  for (let wl = 170, i = 0; i < 9 && wl > cell * 3; i++, wl *= 0.45) { const f = R / wl, ox = i * 17.3 + 5, px = x * f + ox, py = y * f - ox, pz = z * f + ox * 2, ix = Math.floor(px), iy = Math.floor(py), iz = Math.floor(pz), q = hash3(ix, iy, iz); if (q < 0.35) continue;
+    const rr = 0.16 + 0.22 * hash3(iy, iz, ix), m = 1 - 2 * rr * 1.25, cx = ix + 0.5 + (hash3(iz, ix, iy) - 0.5) * m, cy = iy + 0.5 + (hash3(ix + 9, iy, iz) - 0.5) * m, cz = iz + 0.5 + (hash3(ix, iy + 9, iz) - 0.5) * m;
+    const ex = px - cx, ey = py - cy, ez = pz - cz, t = Math.sqrt(ex * ex + ey * ey + ez * ez) / rr; if (t > 1.25) continue; const age = 0.35 + 0.65 * (q - 0.35) / 0.65, dep = wl * rr * 0.20 * age;
+    h += t < 1 ? dep * (t * t * 1.28 - 1) : dep * 0.28 * Math.pow(1 - (t - 1) / 0.25, 2); }
+  for (let wl = 26, amp = 0.55, i = 0; i < 8 && wl > cell * 2.5; i++, wl *= 0.45, amp *= 0.5) { const f = R / wl; h += (vnoise(x * f + 3.7, y * f + 9.1, z * f - 6.3) - 0.5) * amp; }
+  return h;
+}
+const CITY = [Math.cos(0.7106) * Math.cos(-1.2908), Math.cos(0.7106) * Math.sin(-1.2908), Math.sin(0.7106)]; // centre of the New York inset
+
+/** the mesh of a patch: positions (from its centre C), normals, map coordinates, height, cut and burn. n: { face, a, b, size, width, C: [x, y, z], dir: [x, y, z] } */
+const _gs = { h: 0, cut: 0, burn: 0 };
+function patch(n) {
+  const [fn, fu, fv] = FACES[n.face], n1 = SEG + 1, n3 = SEG + 3, cell = n.width / SEG, Cx = n.C[0], Cy = n.C[1], Cz = n.C[2];
+  const grid = new Float32Array(n3 * n3 * 3), hs = new Float32Array(n3 * n3), cuts = new Float32Array(n3 * n3), burns = new Float32Array(n3 * n3), uvs = new Float32Array(n3 * n3 * 2);
+  const uC = Math.atan2(n.dir[1], n.dir[0]) / (2 * Math.PI) + 0.5;
+  for (let j = 0, k = 0; j < n3; j++) for (let i = 0; i < n3; i++, k++) { // one extra ring, used for normals
+    const pa = n.a + ((i - 1) / SEG) * n.size, pb = n.b + ((j - 1) / SEG) * n.size; let x = fn[0] + pa * fu[0] + pb * fv[0], y = fn[1] + pa * fu[1] + pb * fv[1], z = fn[2] + pa * fu[2] + pb * fv[2]; const il = 1 / Math.sqrt(x * x + y * y + z * z); x *= il; y *= il; z *= il;
+    const sg = sampleGround(x, y, z, cell, _gs), h = sg.h, r = R + h; cuts[k] = sg.cut; burns[k] = sg.burn;
+    grid[k * 3] = x * r - Cx; grid[k * 3 + 1] = y * r - Cy; grid[k * 3 + 2] = z * r - Cz; hs[k] = h;
+    let u = Math.atan2(y, x) / (2 * Math.PI) + 0.5; if (u - uC > 0.5) u -= 1; else if (uC - u > 0.5) u += 1; // keep the seam out of the patch
+    if (Math.abs(z) > 0.999999) u = uC;
+    uvs[k * 2] = u; uvs[k * 2 + 1] = Math.asin(clamp(z, -1, 1)) / Math.PI + 0.5;
+  }
+  const nv = n1 * n1 + n1 * 4, pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), aH = new Float32Array(nv), aCut = new Float32Array(nv), aBurn = new Float32Array(nv); let far = 0;
+  for (let j = 0, k = 0; j < n1; j++) for (let i = 0; i < n1; i++, k++) {
+    const g = (j + 1) * n3 + i + 1, e = (g + 1) * 3, w = (g - 1) * 3, nn = (g + n3) * 3, so = (g - n3) * 3; pos[k * 3] = grid[g * 3]; pos[k * 3 + 1] = grid[g * 3 + 1]; pos[k * 3 + 2] = grid[g * 3 + 2];
+    const ax = grid[e] - grid[w], ay = grid[e + 1] - grid[w + 1], az = grid[e + 2] - grid[w + 2], bx = grid[nn] - grid[so], by = grid[nn + 1] - grid[so + 1], bz = grid[nn + 2] - grid[so + 2]; let x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx; const l = Math.sqrt(x * x + y * y + z * z) || 1;
+    nor[k * 3] = x / l; nor[k * 3 + 1] = y / l; nor[k * 3 + 2] = z / l; uv[k * 2] = uvs[g * 2]; uv[k * 2 + 1] = uvs[g * 2 + 1]; aH[k] = hs[g]; aCut[k] = cuts[g]; aBurn[k] = burns[g];
+  }
+  // skirts: a dropped copy of each edge hides the cracks between patches of different detail
+  const drop = n.width * 0.12; let k = n1 * n1;
+  for (let ed = 0; ed < 4; ed++) for (let t = 0; t < n1; t++, k++) {
+    const q = edge(ed, t), x = pos[q * 3] + Cx, y = pos[q * 3 + 1] + Cy, z = pos[q * 3 + 2] + Cz, l = Math.sqrt(x * x + y * y + z * z) || 1;
+    pos[k * 3] = pos[q * 3] - x / l * drop; pos[k * 3 + 1] = pos[q * 3 + 1] - y / l * drop; pos[k * 3 + 2] = pos[q * 3 + 2] - z / l * drop;
+    nor[k * 3] = nor[q * 3]; nor[k * 3 + 1] = nor[q * 3 + 1]; nor[k * 3 + 2] = nor[q * 3 + 2]; uv[k * 2] = uv[q * 2]; uv[k * 2 + 1] = uv[q * 2 + 1]; aH[k] = aH[q]; aCut[k] = aCut[q]; aBurn[k] = aBurn[q];
+  }
+  for (let q = 0; q < nv; q++) { const x = pos[q * 3], y = pos[q * 3 + 1], z = pos[q * 3 + 2]; far = Math.max(far, x * x + y * y + z * z); }
+  return { pos, nor, uv, aH, aCut, aBurn, far: Math.sqrt(far) };
+}
+/** rows j0..j1 of the ground under a lava window (lava.js), N cells across */
+const _lb = { h: 0, cut: 0, burn: 0 }, _ld = { x: 0, y: 0, z: 0 };
+function bed(w, j0, j1, out, o = 0) {
+  for (let j = j0; j < j1; j++) for (let i = 0; i < w.N; i++, o += 4) { const p = ((i + 0.5) / w.N * 2 - 1) * w.half, q = ((j + 0.5) / w.N * 2 - 1) * w.half; let x = w.c[0] + w.t[0] * p + w.b[0] * q, y = w.c[1] + w.t[1] * p + w.b[1] * q, z = w.c[2] + w.t[2] * p + w.b[2] * q; const il = 1 / Math.sqrt(x * x + y * y + z * z); _ld.x = x *= il; _ld.y = y *= il; _ld.z = z *= il;
+    const g = sampleGround(x, y, z, w.cell, _lb); out[o] = clamp(g.h, -R * 0.97, 80) * w.k; out[o + 1] = g.cut > w.cell * 0.02 && g.burn < 1.5 ? 1 : 0; out[o + 2] = g.burn > 1.5 || (g.cut < 0.01 && isSea(_ld)) ? 1 : 0; out[o + 3] = 0; }
+  return out;
+}
+return { setMap(e, w, h) { E = e; EW = w; EH = h; }, get map() { return { E, EW, EH }; }, elevAt, sampleGround, isSea, heightAt, vnoise, patch, bed };
+}
+const n1 = SEG + 1, edge = (e, t) => (e === 0 ? t : e === 1 ? n1 * (n1 - 1) + t : e === 2 ? t * n1 : t * n1 + n1 - 1);
+/** the triangles of a patch: the same for every one of them */
+export function patchIndex() {
+  const idx = [], start = n1 * n1;
+  for (let j = 0; j < SEG; j++) for (let i = 0; i < SEG; i++) { const q = j * n1 + i; idx.push(q, q + 1, q + n1, q + 1, q + n1 + 1, q + n1); }
+  for (let e = 0; e < 4; e++) for (let t = 0; t < SEG; t++) { const s0 = edge(e, t), s1 = edge(e, t + 1), k0 = start + e * n1 + t, k1 = k0 + 1; idx.push(s0, k0, s1, s1, k0, k1, s0, s1, k0, s1, k1, k0); }
+  return new Uint16Array(idx);
+}

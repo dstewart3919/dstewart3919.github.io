@@ -1,0 +1,132 @@
+// Terrain deformation: the one record of everything that has been done to the planet's ground.
+// The terrain asks it "how much lower (or higher) is the ground in this direction?" whenever it builds a
+// patch, the ship asks the same thing for collisions, and the shader gets the hottest craters for glow.
+// So an impact made from orbit is the same hole when you fly down into it: there is no second model.
+//
+// Craters are stored analytically (centre, radius, depth), not as a picture, so they are as sharp at
+// 10 m as they are from space. A bore is a crater with steep walls that can be deepened in place.
+import { R, clamp } from './num.js';
+
+function hsh(x, y, z) { let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(z, 1274126177)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+export function vn(x, y, z) { const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z), fx = x - xi, fy = y - yi, fz = z - zi, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy), w = fz * fz * (3 - 2 * fz), L = (a, b, t) => a + (b - a) * t;
+  return L(L(L(hsh(xi, yi, zi), hsh(xi + 1, yi, zi), u), L(hsh(xi, yi + 1, zi), hsh(xi + 1, yi + 1, zi), u), v), L(L(hsh(xi, yi, zi + 1), hsh(xi + 1, yi, zi + 1), u), L(hsh(xi, yi + 1, zi + 1), hsh(xi + 1, yi + 1, zi + 1), u), v), w); }
+/** km of ground eaten by fire along a unit direction: the fire's coarse grid (256 x 128), smoothed, then made lumpy so it reads as eroded rock */
+export function meltAt(m, x, y, z, lo = Math.atan2(y, x), la = Math.asin(clamp(z, -1, 1))) { const W = 256, H = 128; // lo, la: its longitude and latitude, if the caller has them already
+  const u = (lo / (2 * Math.PI) + 0.5) * W - 0.5, v = clamp((la / Math.PI + 0.5) * H - 0.5, 0, H - 1.001), i0 = Math.floor(u), j0 = Math.floor(v), fu = u - i0, fv = v - j0, a = ((i0 % W) + W) % W, b = (a + 1) % W;
+  const s = (m[j0 * W + a] * (1 - fu) + m[j0 * W + b] * fu) * (1 - fv) + (m[(j0 + 1) * W + a] * (1 - fu) + m[(j0 + 1) * W + b] * fu) * fv;
+  return s <= 0.01 ? 0 : s * (0.35 + 1.1 * vn(x * 34, y * 34, z * 34)) * (0.8 + 0.4 * vn(x * 140, y * 140, z * 140));
+}
+let serial = 0; // every crater gets a number, so the worker can tell which it already has
+const _q = { cut: 0, rim: 0, burn: 0, r: 0 };
+const CELL = 5, NX = 360 / CELL, NY = 180 / CELL; // lookup grid, degrees
+const dist = (x, y, z) => Math.sqrt(x * x + y * y + z * z); // Math.hypot is many times slower
+const MID = new Float64Array(NX * NY * 3); // the middle of every cell
+for (let j = 0; j < NY; j++) { const la = ((j + 0.5) * CELL - 90) * Math.PI / 180, cl = Math.cos(la), sl = Math.sin(la); for (let i = 0; i < NX; i++) { const lo = ((i + 0.5) * CELL - 180) * Math.PI / 180; MID.set([cl * Math.cos(lo), cl * Math.sin(lo), sl], (j * NX + i) * 3); } }
+const cellAt = (lo, la) => clamp(Math.floor((la * 180 / Math.PI + 90) / CELL), 0, NY - 1) * NX + clamp(Math.floor((lo * 180 / Math.PI + 180) / CELL), 0, NX - 1);
+export const makeDeform = () => ({
+  list: [], // { x, y, z, a (angular radius), r (km), depth (km), rim (km), bore, t0 (time of last heating), big }
+  grid: Array.from({ length: NX * NY }, () => []),
+  maxCut: 0, // deepest cut so far, km
+  cellOf(x, y, z) { return cellAt(Math.atan2(y, x), Math.asin(clamp(z, -1, 1))); },
+  /** add a crater. radius and depth in km. Returns it. */
+  add(dir, r, depth, now, bore = false, gouge = false) {
+    this.version++; const floor = bore ? 0 : this.sample(dir.x, dir.y, dir.z, _q).cut;
+    // a hit inside an existing crater digs that one deeper instead; big rocks dig a third of the way to the core each time
+    if (!bore && !gouge) for (const c of this.grid[this.cellOf(dir.x, dir.y, dir.z)]) if (!c.bore && !c.gouge && c.r >= r * 0.6 && dist(c.x - dir.x, c.y - dir.y, c.z - dir.z) < c.a * 0.5) { this.dig(c, r > 100 ? R * 0.34 : depth, now); return c; }
+    const c = { seed: Math.random() * 90, x: dir.x, y: dir.y, z: dir.z, r, a: r / R, total: 0, depth: 0, rim: bore ? 0 : Math.min(depth * 0.1, 6), bore, gouge, t0: now, through: false }; // gouge: a bite of its own, never deepened in place, so it can never become a shaft
+    c.stack = floor > depth * 0.3; // it landed in ground already dug out: this one is dug down from that floor, not from the old surface
+    this.dig(c, depth, now); if (c.stack) this.maxCut = Math.max(this.maxCut, Math.min(R * 0.97, floor + depth));
+    return this.file(c);
+  },
+  file(c) {
+    if (c.id === undefined) c.id = ++serial; this.list.push(c);
+    // file it under every grid cell it can affect (out to 2.6 radii, where the scorch ends)
+    const reach = c.a * 2.6 + 0.075, cr = Math.cos(Math.min(reach, Math.PI));
+    for (let q = 0, o = 0; q < NX * NY; q++, o += 3) if (MID[o] * c.x + MID[o + 1] * c.y + MID[o + 2] * c.z >= cr) this.grid[q].push(c);
+    return c;
+  },
+  /** Mould the ground: a soft dent that ADDS to whatever is there. Dents melt into each other, so dragging a beam
+      cuts a trench and repeated hits scoop the planet into any shape (Worldshatter's smooth carving, on a heightfield). */
+  /** the sea runs back into holes in its bed, unless they are so deep that it boils away. Returns the ones whose level has moved */
+  flood(dt) { let moved = null; for (const c of this.list) { if (!c.sea || c.through || c.lim <= 0) continue; if ((c.floor || c.depth) > 260) continue; c.wetT = (c.wetT || 0) + dt; if (c.wetT < 2) continue;
+      const f = clamp((c.wetT - 2) / (7 + c.depth * 0.12), 0, 1), lim = c.depth * (1 - f) * (1 - f); if (c.lim === undefined || c.lim > 1e8 || c.lim - lim > Math.max(1.5, c.depth * 0.05) || f === 1) { c.lim = f === 1 ? 0 : lim; this.version++; (moved = moved || []).push(c); } }
+    return moved; },
+  version: 0, // goes up with every change, so the break-up knows whether its pieces are still up to date
+  mold(dir, r, depth, now) {
+    this.version++;
+    for (const c of this.grid[this.cellOf(dir.x, dir.y, dir.z)]) if (c.soft && c.r > r * 0.6 && c.r < r * 1.7 && dist(c.x - dir.x, c.y - dir.y, c.z - dir.z) < c.a * 0.4) { c.wetT = 0; c.lim = undefined; c.depth = Math.min(c.depth + depth, R * 0.93); c.total = c.depth; c.t0 = now; this.maxCut = Math.max(this.maxCut, c.depth); return c; }
+    const c = { seed: Math.random() * 90, soft: true, x: dir.x, y: dir.y, z: dir.z, r, a: r / R, total: depth, depth, rim: 0, bore: false, t0: now, through: false }; this.maxCut = Math.max(this.maxCut, depth);
+    return this.file(c);
+  },
+  /** put ground back inside an angle: every hole there gets shallower by the share k, and is forgotten once it is gone */
+  heal(dir, ang, k) {
+    this.version++;
+    let n = 0;
+    for (const c of this.list) { if (c.through || Math.acos(clamp(c.x * dir.x + c.y * dir.y + c.z * dir.z, -1, 1)) > ang) continue; c.depth *= 1 - k; c.total = c.depth; c.rim *= 1 - k; n++; if (c.depth < 0.4) c.dead = true; }
+    if (this.list.some(c => c.dead)) { this.list = this.list.filter(c => !c.dead); this.grid.forEach((g, i) => { if (g.some(c => c.dead)) this.grid[i] = g.filter(c => !c.dead); }); }
+    return n;
+  },
+  melted: false, extra: null, // extra(x, y, z) -> km of ground eaten by fire there (set by the fire model)
+  /** a beam held on one spot: deepen the bore that is already there, or start one */
+  bore(dir, r, addDepth, now) {
+    for (const c of this.grid[this.cellOf(dir.x, dir.y, dir.z)]) if (c.bore && dist(c.x - dir.x, c.y - dir.y, c.z - dir.z) < c.a * 0.4) { this.dig(c, addDepth, now); return c; }
+    return this.add(dir, r, addDepth, now, true);
+  },
+  /** deepen a crater. The pit itself stops near the planet's centre; keep digging and it comes out the far side */
+  dig(c, more, now) {
+    this.version++;
+    c.wetT = 0; c.lim = undefined; c.total += more; c.depth = Math.min(c.total, R * 0.97); c.t0 = now; this.maxCut = Math.max(this.maxCut, c.depth);
+    if (!c.through && c.total >= R * 1.98) { c.through = true; c.rho = c.bore ? c.r : c.r * 0.5; this.tunnels.push(c); } // a hole clean through
+  },
+  tunnels: [],
+  /** distance to the wall if point p (km, planet-centred) is inside a through-hole, else -1 */
+  inTunnel(p) { for (const c of this.tunnels) { const X = p.x - (c.ox || 0), Y = p.y - (c.oy || 0), Z = p.z - (c.oz || 0), k = X * c.x + Y * c.y + Z * c.z, end = c.s1 === undefined ? 1e9 : c.s1, d = dist(X - c.x * k, Y - c.y * k, Z - c.z * k), rho = c.drill ? c.rho * 0.8 : c.rho; if (d < rho && k < end) return Math.min(rho - d, end - k); } return -1; },
+  /** a straight shaft along any line, not only through the middle. o: the line's nearest point to the planet's centre, d: its
+      direction, rho: radius, s1: how far along the line it reaches, from o (km). mouths: where it opens on the ground */
+  drill(o, d, rho, s1, now) { const c = { drill: true, bore: true, ox: o.x, oy: o.y, oz: o.z, x: d.x, y: d.y, z: d.z, rho, r: rho, a: rho / R, depth: R, s1, t0: now, through: true, mouths: [] }; this.tunnels.push(c); this.version++; return c; },
+  /** open mouths of shafts in the sea: the water runs into them */
+  drains() { const out = []; for (const c of this.tunnels) if (c.mouths) for (const m of c.mouths) if (m.sea) out.push(m); return out; },
+  /** ground change along a unit direction: out.cut (km lower), out.rim (km higher), out.burn (0..1 scorched), out.r (size of the crater that matters most, km) */
+  /** take over another record's craters (the worker's copy of the page's). Only new ones have to be filed again */
+  sync(list) { const known = this.byId || (this.byId = new Map()), seen = new Set(); let gone = false;
+    for (const c of list) { seen.add(c.id); const k = known.get(c.id); if (k) Object.assign(k, c); }
+    for (const id of known.keys()) if (!seen.has(id)) { known.delete(id); gone = true; }
+    if (gone) { this.list = this.list.filter(c => known.has(c.id)); this.grid.forEach((g, i) => { if (g.length) this.grid[i] = g.filter(c => known.has(c.id)); }); }
+    for (const c of list) if (!known.has(c.id)) { known.set(c.id, c); this.file(c); }
+    if (this.list.some((c, i) => c.id !== list[i].id)) { const at = new Map(list.map((c, i) => [c.id, i])); this.list.sort((p, q) => at.get(p.id) - at.get(q.id)); } },
+  /** lo, la: longitude and latitude, if the caller has them already */
+  sample(x, y, z, out, lo = Math.atan2(y, x), la = Math.asin(clamp(z, -1, 1))) {
+    out.cut = out.rim = out.burn = 0; out.r = 0; let soft = 0, stack = 0, sea = 1e9;
+    const L = this.grid[cellAt(lo, la)];
+    for (let k = 0; k < L.length; k++) {
+      const c = L[k], qx = x - c.x, qy = y - c.y, qz = z - c.z, q2 = qx * qx + qy * qy + qz * qz; if (q2 >= 11.56 * c.a * c.a) continue; let t = Math.sqrt(q2) / c.a; // distance in crater radii
+      if (c.sea && c.lim < sea && t < (c.soft ? 1.6 : 1.3)) sea = c.lim;
+      if (c.soft && c.r > 1200) { const px = (x - c.x) / c.a, py = (y - c.y) / c.a, pz = (z - c.z) / c.a, s = c.seed; // a dent this size shows its outline from orbit: make it wander
+        t *= 0.7 + 0.42 * vn(px * 1.7 + s, py * 1.7 + s * 1.7, pz * 1.7 + s * 0.6) + 0.26 * vn(px * 6 + s * 2.1, py * 6 + s, pz * 6 + s * 1.3); }
+      if (c.soft) { if (t < 1.6) { const u = 1 - t * t / 2.56; soft += c.depth * u * u * u; if (!out.r) out.r = c.r; } const b = t < 1.3 ? 1 : 1 - (t - 1.3) / 1.3; if (b > out.burn) out.burn = b; continue; }
+      let chunk = 0;
+      if (!c.bore && c.r > 12) { // a real hole is not a bowl: the edge is ragged where slabs came away, and the walls drop in broken steps
+        const px = (x - c.x) / c.a, py = (y - c.y) / c.a, pz = (z - c.z) / c.a, s = c.seed;
+        const lobe = vn(px * 1.5 + s, py * 1.5 + s * 1.7, pz * 1.5 + s * 0.6), bite = vn(px * 4.2 + s * 2.1, py * 4.2 + s, pz * 4.2 + s * 1.3);
+        t = t * (0.72 + 0.56 * lobe) + (bite - 0.5) * 0.22; if (t < 0) t = 0; chunk = bite;
+      }
+      if (t >= 2.6) continue;
+      if (t < 1) { const u = 1 - (c.bore ? t * t * t * t : t * t); let p = c.bore ? u : u * u;
+        if (!c.bore && c.r > 12) { const st = Math.min(1, Math.floor(p * 5 + chunk * 1.6) / 5 + 0.04); p = p + (st - p) * 0.6; } // blocks missing, not a smooth slope
+        const d = c.depth * p; if (c.stack) { stack += d; out.r = c.r; } else if (d > out.cut) { out.cut = d; out.r = c.r; } }
+      if (c.rim) { const e = (t - 1.05) / 0.24, h = c.rim * Math.exp(-e * e); if (h > out.rim) out.rim = h; }
+      const b = t < 1.15 ? 1 : 1 - (t - 1.15) / 1.45; if (b > out.burn) out.burn = b;
+      if (!out.r) out.r = c.r;
+    }
+    if (soft > 0) out.cut = Math.max(out.cut, soft) + 0.6 * Math.min(out.cut, soft); // soft dents add to each other and deepen hard craters
+    out.cut += stack;
+    if (this.extra) { const m = this.extra(x, y, z, lo, la); if (m > 0) { out.cut += m; const b = Math.min(1, m / 6); if (b > out.burn) out.burn = b; if (!out.r) out.r = 200; } } // ground eaten by fire
+    if (out.cut > R * 0.97) out.cut = R * 0.97;
+    if (out.cut > sea) { out.cut = sea; out.burn = sea > 0 ? 2 : 0; out.rim = 0; return out; } // under water: the surface of the sea, not the bed. burn 2 tells the shader
+    if (out.cut > 0.02) out.rim *= Math.max(0, 1 - out.cut / (out.rim + 0.02)); // no rim standing inside another hole
+    return out;
+  },
+  /** how hot is a crater now? fresh ones glow, big ones stay molten for good */
+  heat(c, now) { const age = now - c.t0, tau = 20 + Math.min(c.r, 400) * 0.25; return Math.max(c.r > 80 || c.depth > 60 ? 0.3 : 0, Math.exp(-age / tau)); },
+  clear() { this.melted = false; this.list.length = 0; this.tunnels.length = 0; this.grid.forEach(g => (g.length = 0)); this.maxCut = 0; }
+});
