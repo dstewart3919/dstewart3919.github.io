@@ -241,7 +241,14 @@ PECore.prototype.glOwned = function () {
   if (typeof program === 'function') {
     const f = program;
     program = function (...a) {
-      return Predator.glNote(f(...a), 'program');
+      const q = f(...a);
+      if (q && q.p) { /* v197: its array, cube and shadow samplers start on units of their own (gePark, core/core_shaders.js) */
+        const was = gl.getParameter(gl.CURRENT_PROGRAM);
+        gl.useProgram(q.p);
+        gePark(q.p);
+        gl.useProgram(was);
+      }
+      return Predator.glNote(q, 'program');
     };
   }
   if (typeof FXR !== 'undefined' && FXR.refl)

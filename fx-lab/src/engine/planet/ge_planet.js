@@ -264,9 +264,9 @@ class PlanetSystem extends PESystem {
     const N = this.res, RF = FXR.refl, A = this.atmoParams(P), sp = P.cloudSpeedP ?? 1;
     geUse(N.prog, { ...U, uRoB0: X.eyeB, uFB: X.camB.f, uRB: X.camB.r, uUB: X.camB.u, uPR: X.R, uH: X.alt, uClK: X.volK, uClFar: X.clFar, uGeo: X.geo, uOcR: (this.R.ocean && X.geo > .75 && this.R.ocean.active(P)) ? this.R.ocean.reach : 0, uMacOn: this.R.terrain.mac && this.R.terrain.mac.ok ? 1 : 0, uShellH: X.shellH, uBandK: X.bandK, uAtmK: X.atmK,
       uPlanar: X.usePl ? 1 : 0, uPl: { tex: this.R.frame.pl.tex }, uRes: [g.w, g.h], uRefD: X.refD, uWCol: hex2lin(P.waterCol), uWindK: X.wk, uDrift: this.R.core.time * .0012 * sp, uCT: this.R.core.time * .025 * sp, uCSpan: .07, uTrans: N.trans, uAtm: [A.HR, A.HM, A.Ht, A.I], uSunSpace: [2.85, 2.78, 2.62] });
-    RF.bindCube(N.prog, 'uSkyCube', this.R.core.skyState.tex, 12);
-    RF.bindCube(N.prog, 'uCubeA', N.land.tex, 10);
-    RF.bindCube(N.prog, 'uCubeB', N.cloud.tex, 11);
+    RF.bindCube(N.prog, 'uSkyCube', this.R.core.skyState.tex, 24);
+    RF.bindCube(N.prog, 'uCubeA', N.land.tex, 25);
+    RF.bindCube(N.prog, 'uCubeB', N.cloud.tex, 26);
     gl.activeTexture(gl.TEXTURE0);
     target(g);
     gl.enable(gl.DEPTH_TEST);

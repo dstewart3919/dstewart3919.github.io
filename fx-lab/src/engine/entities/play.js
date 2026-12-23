@@ -335,7 +335,7 @@ class EntitySystem extends PESystem {
         gl.activeTexture(gl.TEXTURE0);
       }
       gl.uniform1f(pr.u.uTexOn, on ? 1 : 0);
-      FXR.refl.bindCube(pr, 'uSkyCube', this.R.core.skyState.tex, 12);
+      FXR.refl.bindCube(pr, 'uSkyCube', this.R.core.skyState.tex, 24);
       gl.activeTexture(gl.TEXTURE0);
     }
     gl.enable(gl.DEPTH_TEST);

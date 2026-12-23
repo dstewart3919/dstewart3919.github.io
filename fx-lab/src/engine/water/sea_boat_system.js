@@ -124,7 +124,7 @@ class SeaBoat extends PESystem { static key='boat'; static needs = ['assets', 'm
   draw(host,P,U,depth,ci){ const B=this; if(!B.on||!B.ready||P.onBoat===false) return; if(depth&&ci>1) return;
     if(!depth){ const p=B.pos, r=6.5; if(!FXR.boxVisible(FXR.planes(U.uVP),[p[0]-r,p[1]-r,p[2]-r],[p[0]+r,p[1]+r,p[2]+r])){ B.vis=false; return; } B.vis=true; }
     const pr=depth?(B.pD||(B.pD=geProgram(GE_HEAD+`out vec4 o; void main(){ o=vec4(0.); }`,SEAB_VS))):(B.pM||(B.pM=geProgram(SEAB_FS(),SEAB_VS)));
-    geUse(pr,depth?{uVP:U.uVP,uBendR:0}:U); const L=pr.u; if(!depth){ FXR.refl.bindCube(pr,'uSkyCube',this.R.core.skyState.tex,12); gl.uniformMatrix3fv(L.uRot,false,B.rot); gl.uniform1i(L.uBaseTex,13); gl.uniform1i(L.uNormTex,14); }
+    geUse(pr,depth?{uVP:U.uVP,uBendR:0}:U); const L=pr.u; if(!depth){ FXR.refl.bindCube(pr,'uSkyCube',this.R.core.skyState.tex,24); gl.uniformMatrix3fv(L.uRot,false,B.rot); gl.uniform1i(L.uBaseTex,13); gl.uniform1i(L.uNormTex,14); }
     gl.uniformMatrix4fv(L.uModel,false,B.M); gl.uniformMatrix4fv(L.uBones,false,B.bones); gl.uniform4fv(L.uWL,B.wl);
     gl.vertexAttrib4f(2,1,1,1,1); gl.vertexAttrib4f(3,1,0,0,0); gl.vertexAttrib4f(4,0,0,0,1); gl.vertexAttrib4f(5,0,0,0,0);   /* for the streams a part does not carry */
     const W=B.white||(B.white=(()=>{ const t=gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,t); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([255,255,255,255])); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR); return t; })());

@@ -61,7 +61,7 @@ Predator.part('renderer', { fields: ["nzOn", "pomOn", "swH", "lvOn", "tTris"], m
             const k = this.R.wake ? this.R.wake.uniforms() : null;
             return { uWkT: { tex: k ? k.tex : RF.dummy2D().tex }, uWkR: k ? k.rect : [0, 0, 1, 0] };
           })(), uAE: this.G.ae ?? 1, uNight: csR ? csR.night : 0, uDeep: csR ? csR.deep : 0, uWB: csR ? csR.wb : 0, uDF: P.distFog > 0 ? [(P.distFog + Math.max(agl0, 0) * 12) * .3, P.distFog + Math.max(agl0, 0) * 12] : [0, 0], uFogSky: csR ? 1 : 0 });
-        RF.bindCube(this.R.core.programs.final, 'uSkyCube', this.R.core.skyState.tex, 12);
+        RF.bindCube(this.R.core.programs.final, 'uSkyCube', this.R.core.skyState.tex, 24);
         gl.activeTexture(gl.TEXTURE0);
         const TA = this.R.frame.taaOn ? this.G.taaInit(w, h) : null;
         target(TA ? TA.cur : out);

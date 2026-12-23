@@ -7,8 +7,8 @@
    GE.goto(name)              go to one (a name or a bookmark object)
    GE.ready(ms)               resolves when nothing is still being built (or with what is, after ms)
    GE.shots({views,frames,every,warm,dt,type,thumb,base})
-                draw each view with a fixed clock, time step and seed and return its pictures, a hash of every pixel and the frame's numbers.
-                Needs the debug switch on. The page's own loop is held while a view is drawn, so nothing else moves.
+        draw each view with a fixed clock, time step and seed and return its pictures, a hash of every pixel and the frame's numbers.
+        Needs the debug switch on. The page's own loop is held while a view is drawn, so nothing else moves.
    GE.survey(n,seed)          n generated views spread over the map (near, mid, low flight; several times of day), for a wide look at a scene
    Standard views (GE_BM_STD) name places by what they are ('shore', 'forest', 'road'), found on whatever world is loaded, so every tool can open on the same shots.
    ===================================================================== */
@@ -22,6 +22,14 @@ const GE_BM_STD = [
   { name: 'underwater', mode: GE_CAM[3], fly: { at: 'sea', up: -3, turn: Math.PI, pitch: .05, speed: 0 } },
   { name: 'sea above', mode: GE_CAM[3], fly: { at: 'sea', up: 2.8, turn: Math.PI, pitch: -.09, speed: 0, float: 2.8 }, set: { seaModel: GE_SEAS[1], seaForce: 5 } }, /* the sea demo's four views: Above, Waterline, Underwater, and the Boat camera mode */
   { name: 'waterline', mode: GE_CAM[3], fly: { at: 'sea', up: .15, turn: Math.PI, pitch: 0, speed: 0, float: .05 } },
+  { name: 'sea floor', mode: GE_CAM[3], fly: { at: 'seafloor', bed: 3.2, turn: .5, pitch: -.42, speed: 0 } }, /* on the shelf, where the light the waves gather is sharp */
+  { name: 'reef', mode: GE_CAM[3], fly: { at: 'shallows', bed: 1.6, turn: 1.2, pitch: -.12, speed: 0 } },
+  { name: 'kelp', mode: GE_CAM[3], fly: { at: 'kelp', bed: 2.2, turn: Math.PI, pitch: .06, speed: 0 } },
+  { name: 'lake floor', mode: GE_CAM[3], fly: { at: 'lake', bed: 1.6, turn: 2.2, pitch: -.3, speed: 0 } },
+  { name: 'lake close', mode: GE_CAM[0], at: 'lake', turn: .7, view: { camDist: 14, pitch: 22 } },
+  { name: 'river', mode: GE_CAM[0], at: 'river', turn: .5, view: { camDist: 16, pitch: 24 } },
+  { name: 'ice lake', mode: GE_CAM[0], at: 'lake', turn: .7, view: { camDist: 14, pitch: 16 }, set: { waterState: 'Ice' } },
+  { name: 'lava lake', mode: GE_CAM[0], at: 'lake', turn: .7, view: { camDist: 14, pitch: 16 }, set: { waterState: 'Lava' } },
   { name: 'waterfall', mode: GE_CAM[0], at: 'falls', turn: 0, view: { camDist: 55, pitch: 16 } },
   { name: 'forest', mode: GE_CAM[0], at: 'forest', turn: .5, view: { camDist: 34, pitch: 12 } },
   { name: 'grass', mode: GE_CAM[0], at: 'grass', turn: .9, view: { camDist: 16, pitch: 9 } },
@@ -120,6 +128,47 @@ Predator.part('camera', { fields: ["bmA", "bmAt", "bmL", "ot", "sayEl", "sayT"],
         const d = r * hs + (key === 'sea' ? 70 : 0);
         A = out(Math.cos(th) * d, Math.sin(th) * d);
       }
+      else if (key === 'seafloor' || key === 'shallows') { /* out from the shore until the bed lies this deep (or the deepest place there is) */
+        const B = this.G.bmAnchor('shore'), l = Math.hypot(B.x, B.z) || 1, want = key === 'seafloor' ? -9 : -4.5;
+        let d = l, dh = 0, dd = l;
+        for (; d < S * .72; d += 2) {
+          const h = this.R.terrain.heightAt(B.x / l * d, B.z / l * d);
+          if (h < dh) {
+            dh = h;
+            dd = d;
+          }
+          if (h < want)
+            break;
+        }
+        A = out(B.x / l * dd, B.z / l * dd);
+      }
+      else if (key === 'kelp') { /* the tall sea plant with the most company, seen from the open side */
+        const V = this.R.vegetation.veg, K = [];
+        for (const a of V && V.ch || [])
+          for (let q = 0; q < a.length; q += 10)
+            if (a[q + 8] === 3 && a[q + 6] > 2.5)
+              K.push([a[q], a[q + 2], a[q + 6]]);
+        let b = null, bs = -1;
+        for (const k of K) {
+          let s = Math.min(k[2], 8);
+          for (const o of K)
+            if (Math.abs(o[0] - k[0]) < 14 && Math.abs(o[1] - k[1]) < 14)
+              s += 2;
+          if (s > bs) {
+            bs = s;
+            b = k;
+          }
+        }
+        if (!b)
+          return this.G.bmAnchor('shallows');
+        const l = Math.hypot(b[0], b[1]) || 1;
+        A = { x: b[0] + b[0] / l * 7, z: b[1] + b[1] / l * 7, a: Math.atan2(b[0], b[1]) };
+      }
+      else if (key === 'river') /* the fastest wide water that is not a lake or a fall */
+        A = best(c => {
+          const w = c => WD[c * 4] > .12 ? 1 : 0, sp = WD ? Math.hypot(WD[c * 4 + 1], WD[c * 4 + 2]) : 0;
+          return WD && !(OC && OC[c]) && HW[c] > 1 && WD[c * 4] > .15 && WD[c * 4] < 1.6 ? Math.min(sp, 2) + .35 * (w(c - 1) + w(c + 1) + w(c - N) + w(c + N) + w(c - 2) + w(c + 2)) - 3 * Math.abs(HW[c + 1] - HW[c - 1]) / (S / N) / 4 : -9;
+        });
       else if (key === 'peak')
         A = best(c => HW[c]);
       else if (key === 'forest')
@@ -219,7 +268,7 @@ Predator.part('camera', { fields: ["bmA", "bmAt", "bmL", "ot", "sayEl", "sayT"],
         let pos = f.pos, yaw = f.yaw;
         if (!pos) {
           const A = this.G.bmAnchor(f.at || b.at || 'spawn');
-          pos = [A.x, Math.max(this.R.terrain.heightAt(A.x, A.z), sea) + (f.up ?? 30), A.z];
+          pos = [A.x, f.bed != null ? this.R.terrain.heightAt(A.x, A.z) + f.bed : Math.max(this.R.terrain.heightAt(A.x, A.z), sea) + (f.up ?? 30), A.z]; /* bed: metres above the ground, under water or not */
           if (yaw == null)
             yaw = A.a + (f.turn || 0);
         }

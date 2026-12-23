@@ -657,7 +657,7 @@ class CarSystem extends PESystem {
     const cab = !!(this.R.camera.rigCur && this.R.camera.rigCur.interior), K = R.K, CI = GM.inv(R.Mc || GM.basis(C.l, C.u, C.f, C.pos));
     geUse(pr, depth ? { uVP: U.uVP, uBendR: 0, uCarInv: CI } : { ...U, uCA: { tex: R.tA || FXR.refl.dummy2D().tex }, uCN: { tex: R.tN || FXR.refl.dummy2D().tex }, uBrake: C.brake, uCabin: cab ? 1 : 0, uCabMin: [-K.glassHalfW - .08, .2, K.glassZ0 + .02], uCabMax: [K.glassHalfW + .08, K.glassY0 + .14, K.glassZ1 - .08], uGlassA: 0, uCarInv: CI });
     if (!depth)
-      FXR.refl.bindCube(pr, 'uSkyCube', this.R.core.skyState.tex, 12);
+      FXR.refl.bindCube(pr, 'uSkyCube', this.R.core.skyState.tex, 24);
     gl.uniformMatrix4fv(pr.u.uJ, false, Jm);
     gl.uniform3fv(pr.u.uJB, R.jBf);
     if (this.vis || depth) {

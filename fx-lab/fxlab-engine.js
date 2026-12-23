@@ -356,6 +356,20 @@ const GE_SHFX_GLSL = `
     return s; }
 `;
 
+/* =====================================================================
+   Predator Engine · vegetation · plants give way to what touches them, and kelp rides the swell: shader text (vegetation/pe_touch_shared.js). v197.  @after engine/lighting/ge_shadowfx_glsl.js
+   geTouch(root, lp, w, seed)   moves one vertex of a plant: root = where it stands, lp = the vertex from there, w = the plant's wind amount (.5 = a sea plant)
+   Up to 6 round bodies push (uTch: centre, radius; uTchS: strength, which swings about zero after a body has passed, so the plant springs back). Outside the circle uTchB
+   (centre x z, radius, how many) nothing is worked out. Filled by vegetation/pe_plant_touch.js; all zero = the old look.
+   ===================================================================== */
+const GE_TOUCH_GLSL = `uniform vec4 uTch[6],uTchB,uSwl,uTchS[2];   /* uSwl: swell on kelp (m), its speed, eye x z */
+  void geTouch(vec3 root,inout vec3 lp,float w,float seed){
+    if(uSwl.x>0.&&w>.49&&w<.51){ float h=max(lp.y,0.), nr=1.-smoothstep(28.,60.,length(root.xz-uSwl.zw)); if(nr>0.){ float ph=uTime*uSwl.y+root.x*.11+root.z*.07;   /* the whole frond leans with the surge, a wave runs up it, the tips lag */
+        vec2 d=vec2(cos(uWind),sin(uWind)), s=vec2(-d.y,d.x); float b=h*h/(h+1.6)*uSwl.x*nr; lp.xz+=d*b*(sin(ph-h*.35)+.35*sin(ph*2.1-h*.9+seed*6.))+s*b*.45*sin(ph*.73-h*.5+seed*9.); lp.y-=b*b*.10/(1.+h*.2); } }
+    vec2 c=root.xz-uTchB.xy; if(uTchB.w<.5||dot(c,c)>uTchB.z*uTchB.z) return; float g=smoothstep(.02,.7,lp.y);
+    for(int i=0;i<6;i++){ if(float(i)>=uTchB.w) break; vec3 d=root+lp-uTch[i].xyz; d.y*=.55; float r=uTch[i].w, L=length(d), k=(1.-smoothstep(r*.5,r*2.1,L))*uTchS[i>>2][i&3]*g; if(abs(k)<.002) continue;
+      vec2 a=length(d.xz)>.02?normalize(d.xz):vec2(1.,0.); lp.xz+=a*k*r*1.15; lp.y-=abs(k)*r*.28*g; } }`;
+
 /* Predator Engine · the core: shader programs, feature flags and the shared shader code (core/core_shaders.js, split out of core/core.js in v136; the build joins the files in manifest order, so the code runs exactly as before) */
 let GE_VF = '';
 const GE_NOCACHE = { uMode: 1 };
@@ -401,6 +415,31 @@ function geVFKey(P) {
   }
   return P._vfK;
 }
+/* v197: a sampler nobody has set yet reads unit 0. When an array or cube sampler and a plain one both sit there, the browser refuses the draw ("two textures of different
+   types use the same sampler location"). So a program's array, cube, 3D and shadow samplers start on units of their own, past those textures are bound to; the first real binding moves them. */
+function gePark(p, all) {
+  const flat = [];
+  let mixed = false;
+  if (gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS) >= 32)
+    for (let i = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) - 1; i >= 0; i--) {
+      const f = gl.getActiveUniform(p, i), t = f.type, n = t === gl.SAMPLER_2D_ARRAY ? 28 : t === gl.SAMPLER_CUBE ? 29 : t === gl.SAMPLER_3D ? 30 : t === gl.SAMPLER_2D_SHADOW || t === gl.SAMPLER_2D_ARRAY_SHADOW ? 31 : 0;
+      if (n && f.size === 1) {
+        const l = gl.getUniformLocation(p, f.name);
+        mixed = true;
+        if (gl.getUniform(p, l) === 0)
+          gl.uniform1i(l, n);
+      }
+      else if (all && t === gl.SAMPLER_2D && f.size === 1)
+        flat.push(f.name);
+    }
+  if (mixed)
+    for (const k of flat) { /* and the plain ones, which geUse sets as it binds them: one left out (no leaf texture on a blade of grass) must not sit on the shadow map's unit */
+      const l = gl.getUniformLocation(p, k);
+      if (gl.getUniform(p, l) === 0)
+        gl.uniform1i(l, 27);
+    }
+  return {};
+}
 function geUse(P, uni) {
   if (typeof GE_EMHOOK === 'function')
     GE_EMHOOK(P); /* v180: the emissive layer turns its slot on for glowing programs only (renderer/pe_emissive.js) */
@@ -428,7 +467,7 @@ function geUse(P, uni) {
     }
   }
   gl.useProgram(P.p);
-  const L = P.u, C = L.__c || (L.__c = {});
+  const L = P.u, C = L.__c || (L.__c = gePark(P.p, true));
   let unit = 0;
   for (const k in uni) {
     const loc = L[k];
@@ -544,7 +583,10 @@ const GE_CEL = `
   vec3 geCelWhite(vec3 sunC,vec3 amb,vec3 L){ return sunC*(max(L.y,0.)*.75+.1)+amb*.95; }
   vec3 geCelBands(vec3 c,float ref,float steps){ float l=max(max(c.r,c.g),max(c.b,1e-6)), x=sqrt(min(l/ref,4.))*steps, f=fract(x), q=(floor(x)+smoothstep(.4,.6,f))/steps; q=max(q,.45/steps); return c*(q*q*ref/l); }`;
 const GE_CAUS = `
-#ifdef GE_FFTSEA
+#if defined(GE_FIELD)&&!defined(GE_FFTSEA)
+  uniform highp sampler2DArray uFG; uniform vec4 uFL,uFSV;   /* the shared wave field without the FFT ocean (water/water_field_shared.js) */
+#endif
+#if defined(GE_FFTSEA)||defined(GE_FIELD)
   uniform vec4 uFCP;
   vec3 geCaus(vec2 sp,float depth,float sy){ float s=.25*depth/max(sy,.2), lk=log2(uFCP.w/(s*uFCP.x)), l1=max(uFCP.y-lk,0.), l2=max(uFCP.z-lk,0.); bool fine=l2<5.5;
     vec2 g=textureLod(uFG,vec3(sp/uFL.y,1.),l1).xy; if(fine) g+=textureLod(uFG,vec3(sp/uFL.z,2.),l2).xy; vec2 x=sp-s*g;
@@ -688,13 +730,45 @@ const GE_COMMON = `
 const GE_PVS = `#version 300 es
   precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aC; layout(location=3) in vec2 aUV; layout(location=4) in vec4 aW; layout(location=5) in vec4 aI0; layout(location=6) in vec4 aI1;
   uniform mat4 uVP; uniform float uTime,uWindK,uWind; ${GE_BEND} out vec3 vW,vN,vC; out vec2 vUv; out float vH;
+  ${GE_TOUCH_GLSL}
   /* instance: position + turn | scale, wind amount, plant height, seed.  wind attribute (DynamicPlants): g = branch / blade bend, b = phase, a = (height / plant height)^2 */
   void main(){ float c=cos(aI0.w), s=sin(aI0.w); mat3 R=mat3(c,0.,-s, 0.,1.,0., s,0.,c); vec3 lp=R*(aP*aI1.x); vec2 wd=vec2(cos(uWind),sin(uWind));
     float ph=uTime*(1.1+.5*fract(aI1.w*7.3))+aI0.x*.21+aI0.z*.17, k=uWindK*aI1.y;
-    lp.xz+=wd*((.6+sin(ph)+.4*sin(ph*2.3+1.7))*aW.a*.05*aI1.z+sin(ph*3.1+aW.b*6.283)*aW.g*.03*aI1.x)*k;
+    lp.xz+=wd*((.6+sin(ph)+.4*sin(ph*2.3+1.7))*aW.a*.05*aI1.z+sin(ph*3.1+aW.b*6.283)*aW.g*.03*aI1.x)*k; if(uWindK>0.) geTouch(aI0.xyz,lp,aI1.y,aI1.w);
     vW=aI0.xyz+lp; vN=R*aN; vC=aC; vUv=aUV; vH=lp.y; gl_Position=uVP*vec4(geBend(vW),1.); }`;
 const GE_CONIFERS = ['Conifer', ...Object.keys(DP.tree.TREE_PRESETS).filter(k => k !== 'Conifer' && /conifer|pine|spruce|redwood|cypress|\bfir\b|cedar|larch|sequoia/i.test(k) && !DP.tree.BUSH_PRESETS.includes(k))].filter(k => DP.tree.TREE_PRESETS[k]); /* v161: every conifer preset DynamicPlants has */
 const GE_BROAD = Object.keys(DP.tree.TREE_PRESETS).filter(k => !DP.tree.BUSH_PRESETS.includes(k) && !GE_CONIFERS.includes(k));
+
+/* =====================================================================
+   Predator Engine · water · one wave field for every water: shader text (water/water_field_shared.js). v197.  @after engine/core/core_shaders.js
+   The sea's wave simulation (water/sea_fft.js) runs for all water now, whichever sea is drawn. Its slopes ripple the lakes and rivers (as strong as their depth, the wind
+   and their flow say), and its curvature focuses the sunlight on every bed. GE_HASF is defined when a shader variant has the field.
+   geCausN(p, depth, sy, dist)  the light on a bed: geCaus (core/core_shaders.js) with its contrast raised near the eye and gone in the distance (no texture is read there)
+   geCausRay(p, depth, sy)      the same focusing, long waves only, for the shafts in the water: a shaft ends in the bright line it makes
+   geRippleF(p, ...)            slopes for still and running water
+   geRain(p, t)                 slopes of rain rings
+   geLace(p)                    the lace that thin foam breaks into (cells with bright edges), as in the sea demo
+   ===================================================================== */
+const GE_RAIN_GLSL = `vec2 geRainL(vec2 p,float t,float s){ p*=s; vec2 id=floor(p), r=vec2(0.); vec3 h=fract(sin(vec3(dot(id,vec2(127.1,311.7)),dot(id,vec2(269.5,183.3)),dot(id,vec2(419.2,371.9))))*43758.5453);
+    float ph=t*(1.1+.5*h.z)+h.z*7., k=fract(ph); vec2 c=.3+.4*fract(h.xy+floor(ph)*vec2(.754,.569)), d=p-id-c; float l=length(d)+1e-4, w=(l-k*.3)*38.; return d/l*sin(w)*exp(-w*w*.045)*(1.-k)*step(l,.32); }
+  vec2 geRain(vec2 p,float t){ return uW2.y<=0.?vec2(0.):(geRainL(p,t,1.9)+geRainL(p+7.3,t+.4,3.1)+geRainL(p*mat2(.8,.6,-.6,.8),t+.7,4.6))*uW2.y; }`;
+const GE_FIELD_GLSL = `
+  uniform vec4 uW2;   /* new still water on, rain 0..1, style (0 natural, 1 cell foam), ripple scale */
+  uniform vec4 uCN;   /* caustics: on, strength near, near until (m), gone at (m) */
+#if defined(GE_FFTSEA)||defined(GE_FIELD)
+#define GE_HASF
+  float geCausRay(vec2 sp,float depth,float sy){ float s=.25*depth/max(sy,.2), lk=log2(uFCP.w/(max(s,.02)*uFCP.x)), l1=max(uFCP.y-lk,0.);
+    vec2 x=sp-s*textureLod(uFG,vec3(sp/uFL.y,1.),l1).xy; vec3 H=textureLod(uFG,vec3(x/uFL.y,3.),l1).xyz; return 1./max(abs((1.+s*H.x)*(1.+s*H.y)-s*s*H.z*H.z),.12); }
+  vec3 geCausN(vec2 sp,float depth,float sy,float dist){ float far=1.-smoothstep(uCN.w*.55,uCN.w,dist); if(far<=0.) return vec3(1.);
+    vec3 c=geCaus(sp,depth,sy)-1.; float k=mix(1.,uCN.y,1.-smoothstep(uCN.z*.3,uCN.z,dist)); c*=mix(vec3(min(k,1.25)),vec3(k),step(vec3(0.),c)); return max(1.+c*far,vec3(.12)); }
+  vec2 geRipA(vec2 p){ return texture(uFG,vec3(p/uFL.z,2.)).xy+.55*texture(uFG,vec3(p.yx*.41/uFL.z+.37,2.)).yx; }
+  /* two phases of the flow slide past each other, as the ripple noise did */
+  vec2 geRippleF(vec2 p,vec2 fl,float p0,float p1,float bl){ return dot(fl,fl)<1e-3?geRipA(p):mix(geRipA(p-fl*p0*1.4),geRipA(p-fl*p1*1.4+3.7),bl); }
+#endif
+  ${GE_RAIN_GLSL}
+  float geLace1(vec2 p){ vec2 i=floor(p), f=p-i; float a=8., b=8.; for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec2 g=vec2(x,y), q=i+g; vec2 o=fract(sin(vec2(dot(q,vec2(127.1,311.7)),dot(q,vec2(269.5,183.3))))*43758.5453); o=.5+.42*sin(uTime*.45+6.2831*o);
+      float d=length(g+o-f); if(d<a){ b=a; a=d; } else if(d<b) b=d; } return 1.-smoothstep(0.,.32,b-a); }
+  float geLace(vec2 p){ vec2 w=vec2(noise(vec3(p*.7,3.)),noise(vec3(p*.7+9.,5.)))*.9; return max(geLace1(p*.95+w),.72*geLace1(p*2.3+w*2.+4.)); }`;
 
 /* =====================================================================
    Predator Engine · renderer · constants, shader text and helpers of pe_texcap.js that other systems use (renderer/pe_texcap_shared.js). v192.
@@ -1637,7 +1711,11 @@ GE_PROG.final = () => geProgram(GE_HEAD + `in vec2 vUv; out vec4 o; ${FXR.glsl.c
           ivec2 c1=min(c+ivec2(e.x,0),ivec2(int(N)-1)), c2=min(c+ivec2(0,e.y),ivec2(int(N)-1)), c3=min(c+e,ivec2(int(N)-1));
           float a=uwVert(c), b=uwVert(c1), cc=uwVert(c2), d=uwVert(c3);   /* v147: the mesh's own two triangles per cell (diagonal corner to corner), not bilinear: the lens's waterline now meets the drawn surface exactly, no band where the cut surface shows the bed behind it */
           return uUW.y+(f.x>=f.y?a+(b-a)*f.x+(d-b)*f.y:a+(cc-a)*f.y+(d-cc)*f.x)*uUW.z; }
+        ${GE_CAUS} ${GE_FIELD_GLSL}
         float uwCaus(vec2 sp,float dep){
+#if defined(GE_FFTSEA)||defined(GE_FIELD)
+          if(uCN.x>.5) return .85+(geCausRay(sp,max(dep,.4),max(uUWr.y,.2))-1.)*.9;   /* v197: the shafts and the lines on the bed are the same light */
+#endif
 #ifdef GE_FFTSEA
           return textureLod(uFC,sp/uFL.y,clamp(log2(1.+dep*.35),0.,5.)).g;   /* the FFT ocean's own caustics map */
 #else
@@ -1773,7 +1851,7 @@ GE_PROG.terrain = () => geProgram(GE_HEAD + GE_LM_ON + `in vec3 vP; layout(locat
 #ifdef GE_FFTSEA
         uniform highp sampler2DArray uFG; uniform vec4 uFL;
 #endif
-        ${GE_CAUS} ${GE_CEL}
+        ${GE_CAUS} ${GE_FIELD_GLSL} ${GE_CEL}
  uniform int uView,uSteep,uN,uClip;
  uniform sampler2D uCliff; uniform int uCliffV; uniform vec4 uSeas;   /* the cliff map and its view's index (worldgen/terrain_rules.js) */
         uniform sampler2DArray uMat,uMat2; uniform sampler2D uRel,uRelM,uMac; uniform vec3 uMacD; uniform int uBake; uniform float uGI,uHB,uBump,uLodD,uNrm,uPar,uPom,uUnder,uRelK,uRelO,uRelS; uniform vec3 uTS; float gH,gDist,gRo,gAo; vec3 gN,gE; vec2 gNx,gPo;${GE_PRINT_FS}${GE_GS_FS}${GE_NOISE_T}
@@ -1859,7 +1937,11 @@ ${GE_GS_SNOW}
           if(dist<uLodD){ vec3 dpx=dFdx(vP), dpy=dFdy(vP), r1v=cross(dpy,n), r2v=cross(n,dpx); float det=dot(dpx,r1v); if(abs(det)>1e-9) n=normalize(n-(r1v*dFdx(hf)+r2v*dFdy(hf))/det*uBump/(1.+dist*.03)); }
           /* under the sea demo's ocean the bed is its sand: an even colour where the water is too deep for detail to show, ripples, grain and weed where it can
              (its FS_OPAQUE); the beach's own ground keeps its look over the first 2 m of water, and steep ground keeps its rock */
-          if(uOcOn>.5&&du>.3){ float ks=smoothstep(.3,2.,du)*(1.-smoothstep(.35,.6,slope)), dw=smoothstep(-30.,-18.,-du); vec3 sa=vec3(.64,.57,.44)*.79;
+          float gBed=uOcOn;
+#ifdef GE_HASF
+          if(uCN.x>.5&&uUW.x>.5&&uUW.z>.5) gBed=1.;   /* v197: a diver sees the old sea's bed as the FFT ocean's: the same sand, light and caustics */
+#endif
+          if(gBed>.5&&du>.3){ float ks=smoothstep(.3,2.,du)*(1.-smoothstep(.35,.6,slope)), dw=smoothstep(-30.,-18.,-du); vec3 sa=vec3(.64,.57,.44)*.79;
             if(dw>.01&&ks>0.){ float ph=dot(vP.xz,vec2(1.3,.45))*1.9+noise(vec3(vP.xz*.35,1.7))*5., rip=sin(ph)*.6+sin(ph*2.+1.3)*.25;
               vec3 a2=vec3(.64,.57,.44)*(.65+.35*fbm(vec3(vP.xz*.08,3.1),3))*(.85+.3*noise(vec3(vP.xz*3.,5.2))); a2=mix(a2,vec3(.12,.16,.08),smoothstep(.6,.75,fbm(vec3(vP.xz*.05,7.3),3))*.7);
               sa=mix(sa,a2,dw); n=normalize(n+vec3(1.3,0.,.45)*rip*.14*dw*ks); }
@@ -1878,19 +1960,23 @@ ${GE_GS_WET}
             float front=swS*smoothstep(zf-.1-.25*uSw.x*up,zf,hsw);   /* the foamy leading edge */
             swF=clamp(front*(.45+.9*lace)+swS*(ph<.3?.22*lace:.5*smoothstep(.45,.8,strk)*(1.-up)*up*2.),0.,1.)*smoothstep(.02,.1,sh.g);
             wet=max(wet,max(swS,(1.-smoothstep(uSw.x*.75,uSw.x*1.35+.2,hsw+(nz-.5)*.3))*.9)); }
-          col*=1.-.42*wet*(1.-uOcOn*smoothstep(0.,.3,du)); ro=mix(ro,.06,wet); if(swS>0.) col=mix(col,col*vec3(.72,.9,.94),swS*.6);
+          col*=1.-.42*wet*(1.-gBed*smoothstep(0.,.3,du)); ro=mix(ro,.06,wet); if(swS>0.) col=mix(col,col*vec3(.72,.9,.94),swS*.6);
           if(uMacro.x>0.&&du<=.01){ float mv=noise(vec3(vP.xz*.0032,7.1))*.65+noise(vec3(vP.xz*.013,3.3))*.35, mh=noise(vec3(vP.xz*.0021,11.7));   /* the satellite look: wide patches of drier, greener, redder ground over the land */
             col*=max(vec3(.3),1.+uMacro.x*((mv-.5)*vec3(.55,.42,.3)+(mh-.5)*vec3(.12,-.2,.08))); }
           ${GE_PRINT_MAIN}int ci; float shd=geShadow(vP,n,ci)*prS, nl=max(dot(n,uSunL),0.); vec3 sun=uSunC*nl*shd+geSpot(vP,n); geGB2(n,col,ro);
           vec3 gb=vec3(0.); if(uGI>0.&&uMacD.z>.5){ vec3 mc=textureLod(uMac,uc,4.).rgb; gb=mc*mc*uSunC*max(uSunL.y,0.)*uGI*.45; }   /* v146: one bounce: sunlight off the ground around this point (its baked colour, blurred) lights faces that look down or sideways */
           vec3 ambK=vec3(1.), ambW=mix(uAmbG+gb,uAmbS,n.y*.5+.5);
-#ifdef GE_FFTSEA
-          if(uOcOn>.5&&du>0.){ float sy=max(uUWr.y,.2), kw=smoothstep(0.,.3,du); vec3 cc=geCaus(vP.xz+uUWr.xz*(du/sy),du,sy); if(uAnime>0.) cc=mix(cc,uUnder>.5?vec3(.75)+2.*smoothstep(1.3,1.6,cc.g):mix(vec3(1.),cc,.3),uAnime); sun*=exp(-uUWs*du/sy)*mix(vec3(1.),cc,smoothstep(0.,.8,du));
+#ifdef GE_HASF
+          if(gBed>.5&&du>0.){ float sy=max(uUWr.y,.2), kw=smoothstep(0.,.3,du); vec3 cc=uCN.x>.5?geCausN(vP.xz+uUWr.xz*(du/sy),du,sy,length(vP-uEye)):geCaus(vP.xz+uUWr.xz*(du/sy),du,sy); if(uAnime>0.) cc=mix(cc,uUnder>.5?vec3(.75)+2.*smoothstep(1.3,1.6,cc.g):mix(vec3(1.),cc,.3),uAnime); sun*=exp(-uUWs*du/sy)*mix(vec3(1.),cc,smoothstep(0.,.8,du));
             ambW=mix(ambW,uUWc*1.4*(.5+.5*n.y)*exp(-uUWs*du*.5),kw); ambK=vec3(1.-kw); }   /* as the sea demo lights its bed: the light scattered in the water instead of the sky's, no glint */   /* under the ocean surface the bed is lit as the sea demo lights its bed: the sun dimmed by the water it came through and focused by the waves, the sky light fading with depth */
           else
 #endif
           if(uUW.x>.5&&du>0.) sun*=exp(-uUWs*du/max(uUWr.y,.2));   /* the water column dims the sun on the seabed (the view from above gets its absorption from the water shader) */
-          if(du>.03&&uOcOn<.5){ vec2 cp=vP.xz*.55, cq=vP.xz*1.25+7.; float ca=noise(vec3(cp+uTime*.35,uTime*.5)), cb=noise(vec3(cp*1.7-uTime*.3+4.,uTime*.4)), cc=noise(vec3(cq-uTime*.4,uTime*.6)), cd=noise(vec3(cq*1.6+uTime*.3+2.,uTime*.5));
+#ifdef GE_HASF
+          if(uCN.x>.5&&gBed<.5&&du>.02){ vec3 Lr=normalize(vec3(uSunL.xz*.75,sqrt(max(1.-.5625*dot(uSunL.xz,uSunL.xz),.05))).xzy); float sy=max(Lr.y,.2); sun*=mix(vec3(1.),geCausN(vP.xz+Lr.xz*(du/sy),du,sy,length(vP-uEye)),smoothstep(0.,.5,du)*smoothstep(.02,.2,uSunL.y)); }   /* v197: the same light on every bed: lakes, rivers, the analytic sea */
+          else
+#endif
+          if(du>.03&&gBed<.5){ vec2 cp=vP.xz*.55, cq=vP.xz*1.25+7.; float ca=noise(vec3(cp+uTime*.35,uTime*.5)), cb=noise(vec3(cp*1.7-uTime*.3+4.,uTime*.4)), cc=noise(vec3(cq-uTime*.4,uTime*.6)), cd=noise(vec3(cq*1.6+uTime*.3+2.,uTime*.5));
             float c1=pow(max(1.-abs(ca-cb)*2.,0.),5.), c2=pow(max(1.-abs(cc-cd)*2.,0.),6.), fk=min(uCaust,2.)*exp(-du*.15)*smoothstep(.03,.4,du); sun*=1.+fk*(c1*2.6+c2*1.1-.35); }   /* the bed's caustics (lakes, rivers, the analytic sea): two scales of bright lines, a little darker between them. v139 made them wider and brighter: thin lines were lost under the lake's surface */
           { vec3 dn=fwidth(n); ro=min(1.,sqrt(ro*ro+min(2.*dot(dn,dn),.18))); }   /* specular anti-aliasing: a surface that turns within the pixel cannot glint sharper than that */
           float spec=pow(max(dot(n,normalize(uSunL-V)),0.),mix(12.,160.,1.-ro))*(1.-ro)*(1.-ro)*.6*nl*shd;   /* dry ground barely glints; wet ground shines */
@@ -1978,16 +2064,16 @@ GE_PROG.plant = () => geProgram(GE_HEAD + GE_LM_ON + `in vec3 vW,vN,vC; in vec2 
 const GE_WAKE = `uniform sampler2D uWkT; uniform vec4 uWkR; vec4 geWk(vec2 x){ vec2 u=(x-uWkR.xy)/uWkR.z; if(uWkR.w<.5||u.x<=0.||u.y<=0.||u.x>=1.||u.y>=1.) return vec4(0.); return textureLod(uWkT,u,0.); }`;
 /* the water mesh's vertex shader */
 const GE_WVS = `#version 300 es
-      precision highp float; precision highp int; precision highp sampler2D; uniform sampler2D uT,uW; uniform mat4 uVP; uniform float uTime; ${GE_GRID} ${GE_WAVES} ${GE_WAKE} ${GE_BEND} out vec3 vP; out vec2 vQ;
+      precision highp float; precision highp int; precision highp sampler2D; uniform sampler2D uT,uW; uniform mat4 uVP; uniform float uTime; ${GE_GRID} ${GE_WAVES} ${GE_WAKE} ${GE_BEND} uniform vec4 uWSt; out vec3 vP; out vec2 vQ;
       void main(){ bool e; ivec2 c=geCell(e); vec4 t=texelFetch(uT,c,0); float d=texelFetch(uW,c,0).r, y;
         if(d>.01) y=t.r+d; else if(t.a>.5&&t.r<-.5) y=0.; /* open sea the simulation keeps dry (its outer rim): the sea is still there */ else { float s=0., k=0.; /* dry vertex: continue the neighbours' water level so the surface meets the bank at the true waterline */
           for(int i=0;i<4;i++){ ivec2 q=clamp(c+(i==0?ivec2(-1,0):i==1?ivec2(1,0):i==2?ivec2(0,-1):ivec2(0,1)),ivec2(0),ivec2(uN-1)); float dn=texelFetch(uW,q,0).r; if(dn>.01){ s+=texelFetch(uT,q,0).r+dn; k+=1.; } }
           y=k>0.?min(s/k,t.r):t.r-1.; }
         vec2 xz=geXZ(c,e), g; float cr; vQ=xz;
 #ifdef GE_FFTSEA
-        if(!e){ float cs=uS/float(uN)*float(uStride); vec3 lod=log2(max(vec3(cs)/(uFL.xyz/uFL.w),vec3(1.))); vec3 fd=geFD(xz,lod)*t.a*smoothstep(.3,4.,d); xz+=fd.xz; y+=fd.y; }   /* choppy: the FFT moves the surface sideways too, filtered to the mesh's spacing */
+        if(!e){ float cs=uS/float(uN)*float(uStride); vec3 lod=log2(max(vec3(cs)/(uFL.xyz/uFL.w),vec3(1.))); vec3 fd=geFD(xz,lod)*t.a*smoothstep(.3,4.,d)*uWSt.w; xz+=fd.xz; y+=fd.y; if(t.a<.5) y+=geWk(vQ).x*uWSt.z; }   /* choppy: the FFT moves the surface sideways too, filtered to the mesh's spacing */
 #else
-        if(!e) y+=geWave(xz,uTime,g,cr)*t.a*smoothstep(.3,4.,d)+geWk(xz).x;   /* and the boat's wake (on any water) */
+        if(!e) y+=geWave(xz,uTime,g,cr)*t.a*smoothstep(.3,4.,d)*uWSt.w+geWk(xz).x*uWSt.z;   /* and the boat's wake (on any water) */
 #endif
         vP=vec3(xz.x,y,xz.y); gl_Position=uVP*vec4(geBend(vP),1.); }`;
 GE_PROG.flux = () => frag(`uniform sampler2D uT,uW,uFl; uniform float uDt,uL,uDamp; uniform int uN,uOpen;
@@ -2017,8 +2103,8 @@ GE_PROG.shore = () => frag(`uniform sampler2D uT,uW,uSrcT; uniform vec2 uDir; un
         void main(){ vec2 tx=uDir/vec2(textureSize(uW,0)), s=vec2(0.); float ws=0.; for(int i=-6;i<=6;i++){ vec2 uv=vUv+tx*float(i)*uRad/6., m; float k=exp(-float(i*i)*.09);
             if(uFirst==1){ float wet=smoothstep(.01,.05,texture(uW,uv).r); m=vec2(wet,wet*texture(uT,uv).a); } else m=texture(uSrcT,uv).rg; s+=m*k; ws+=k; } o=vec4(s/ws,0.,1.); }`);
 GE_PROG.water = () => geProgram(GE_HEAD + `in vec3 vP; in vec2 vQ; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${GE_WAKE} ${GE_GLINT_GLSL}
-${GE_SEASUN}
-        uniform sampler2D uT,uW,uSh,uScene,uPl,uFallM; uniform samplerCube uSkyCube; uniform vec2 uRes; uniform vec3 uWCol; uniform float uCaust,uWShaft,uAbs,uFoamI,uFoamV,uRefr,uPlanar,uWindK,uShoreF,uLodD,uOcOn,uWSteep; uniform vec3 uRefD;${typeof GE_WRF_DECL !== 'undefined' ? GE_WRF_DECL : ''}
+${GE_SEASUN} ${GE_CAUS} ${GE_FIELD_GLSL}
+        uniform sampler2D uT,uW,uSh,uScene,uPl,uFallM; uniform samplerCube uSkyCube; uniform vec2 uRes; uniform vec3 uWCol; uniform float uCaust,uWShaft,uAbs,uFoamI,uFoamV,uRefr,uPlanar,uWindK,uShoreF,uLodD,uOcOn,uWSteep; uniform vec3 uRefD; uniform vec4 uWNr,uWSt;${typeof GE_WRF_DECL !== 'undefined' ? GE_WRF_DECL : ''}
         vec3 skyRefl(vec3 R){ vec3 c=textureLod(uSkyCube,R,0.).rgb; if(uSkyMode==0){
             if(uRefD.y>.05){ float a=dot(texture(uSkyF,vec2(.5,.85)).rgb,vec3(.3,.6,.1)), b=dot(textureLod(uSkyCube,uRefD,3.).rgb,vec3(.3,.6,.1)); c*=clamp((a+.02)/(b+.02),.5,1.8); }
             float z=dot(R,uCamF); if(z>.05){ vec2 uv=vec2(dot(R,uCR)/uAspect,dot(R,uCU))/z*uZoom*.5+.5, e=smoothstep(0.,.22,uv)*smoothstep(1.,.78,uv); c=mix(c,texture(uSkyF,clamp(uv,0.,1.)).rgb,e.x*e.y); } } return c; }
@@ -2026,16 +2112,21 @@ ${GE_SEASUN}
         vec2 ripG(vec2 p){ float e=.12, c=rip(p); return vec2(rip(p+vec2(e,0.))-c,rip(p+vec2(0.,e))-c)/e; }
         float foamPat(vec2 p){ return smoothstep(.42,.7,noise(vec3(p*1.1,uTime*.25))*.6+noise(vec3(p*2.7+3.,uTime*.4))*.4); }
         void main(){ vec3 gWn=cross(dFdx(vP),dFdy(vP)); if(dot(vP-uEye,uCamF)<.9) discard;   /* the lens plane: the under-water look takes over within 0.9 m of the eye (as the FFT ocean and the sea demo do), so the surface never cuts across the lens */
-          vec2 uv=clamp(vP.xz/uS+.5,0.,1.); vec4 t=texture(uT,uv), w=texture(uW,uv), sh=texture(uSh,uv); float dW=vP.y-t.r; if(dW<0.) discard; if(texture(uFallM,uv).r>.5) discard; if(uWSteep>0.&&abs(gWn.y)<uWSteep*length(gWn)) discard;   /* a film down a cliff (terrain/terrain_fixes.js): only waterfall curtains stand that steep */
+          vec2 uv=clamp(vP.xz/uS+.5,0.,1.); vec4 t=texture(uT,uv), w=texture(uW,uv), sh=texture(uSh,uv); float dW=vP.y-t.r; if(dW<0.) discard; if(uWNr.z>0.&&uWNr.w<.5){ vec2 nd=abs(vQ-uWNr.xy); if(max(nd.x,nd.y)<uWNr.z) discard; }   /* the finer mesh is drawn there (water/pe_water_near.js) */ if(texture(uFallM,uv).r>.5) discard; if(uWSteep>0.&&abs(gWn.y)<uWSteep*length(gWn)) discard;   /* a film down a cliff (terrain/terrain_fixes.js): only waterfall curtains stand that steep */
+          if(uWSt.x>.5&&(uWSt.y>.5||t.a<.5)) discard;   /* frozen, or lava: drawn by water/pe_water_state.js */
           if(uOcOn>.5&&t.r<0.&&t.r+w.r<.15) discard;   /* the sea belongs to the ocean surface (water/ocean_surface.js); this mesh keeps lakes, rivers and falls */   /* a waterfall curtain is drawn here (ge_falls.js) */
           float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist; vec2 suv=gl_FragCoord.xy/uRes;
           vec3 ng=normalize(cross(dFdx(vP),dFdy(vP))); if(ng.y<0.) ng=-ng;${typeof GE_WRF_NG !== 'undefined' ? GE_WRF_NG : ''}
           float oc=t.a*smoothstep(.2,3.5,dW), fade=1./(1.+dist*.006); vec2 wg, wdir=vec2(cos(uWind),sin(uWind)); float crest, wh=geWave(vQ,uTime,wg,crest);
           /* flow map: two phases of the ripple and foam patterns slide along the baked velocity and cross-fade */
           vec2 fl=w.gb+wdir*uWindK*1.3*t.a; float sp=length(w.gb), ph=uTime*.35, p0=fract(ph), p1=fract(ph+.5), bl=abs(p0-.5)*2.;
-          vec2 rg=dist<uLodD*2.5?mix(ripG(vP.xz*.9-fl*p0*1.4),ripG(vP.xz*.9-fl*p1*1.4+3.7),bl)*(.25+.5*min(sp,3.))*.45:vec2(0.);
+          vec2 rg;
+#ifdef GE_HASF
+          if(uW2.x>.5) rg=geRippleF(vP.xz,fl,p0,p1,bl)*uW2.w*(.3+.4*min(sp,2.5)+.35*min(uWindK,1.5))*smoothstep(0.,.45,dW)*(1.-.6*t.a); else   /* the shared field's short waves */
+#endif
+          rg=dist<uLodD*2.5?mix(ripG(vP.xz*.9-fl*p0*1.4),ripG(vP.xz*.9-fl*p1*1.4+3.7),bl)*(.25+.5*min(sp,3.))*.45:vec2(0.);
           vec3 n=normalize(mix(vec3(0.,1.,0.),ng,min(fade*1.5,1.))+vec3(-wg.x*oc-rg.x,0.,-wg.y*oc-rg.y)*fade);   /* far off, the mesh's own facets flatten out as the open sea's waves do, so the two match */
-          vec4 wkA=geWk(vQ); n=normalize(n+vec3(-wkA.y,0.,-wkA.z));   /* the wake's ripples and the boat's bow wave */
+          vec4 wkA=geWk(vQ); n=normalize(n+vec3(-wkA.y,0.,-wkA.z)); if(uW2.y>0.&&dist<60.){ vec2 rr=geRain(vP.xz,uTime)*.16*(1.-smoothstep(20.,60.,dist)); n=normalize(n+vec3(-rr.x,0.,-rr.y)); }   /* the wake's ripples and the boat's bow wave */
           float eK=smoothstep(.38,.49,max(abs(uv.x-.5),abs(uv.y-.5))); n=normalize(mix(n,normalize(vec3(-wg.x*fade,1.,-wg.y*fade)),eK));   /* toward the map's edge the water is shaded exactly as the open sea beyond it, so no square shows */
           vec2 ruv=suv+n.xz*uRefr*min(dW*2.,1.)*fade; vec4 sc=texture(uScene,ruv); if(sc.a<dist) sc=texture(uScene,suv);
           float thick=clamp(sc.a-dist,0.,60.)+400.*t.a*smoothstep(.4,.492,max(abs(uv.x-.5),abs(uv.y-.5))); vec3 T=exp(-thick*uAbs*vec3(1.,.22,.12));   /* toward the edge of the map the sea deepens to open ocean, the colour the planet's sea continues with */
@@ -2064,6 +2155,7 @@ ${GE_SEASUN}
           float brk=smoothstep(.72,.96,.5+.5*sin(dW*3.4+uTime*1.3+noise(vec3(vP.xz*.11,2.))*7.))*(.4+.6*noise(vec3(vP.xz*.5,uTime*.3)));   /* lines of breakers rolling in over the shelf */
           float surf=t.a*((1.-smoothstep(.04,.5,dW))*(.25+.75*lap2)+(1.-smoothstep(.6,3.5,dW))*brk*.6)*(.6+.5*wk);   /* breaking water in the shallows round the coast */
           float fShore=((shore*(.6+.6*lap)+shore*lap2*.9+(1.-smoothstep(0.,.2,dW))*.7)*(.12+.88*t.a)+surf)*uShoreF*.55;
+          if(uW2.x>.5) fShore=mix((1.-smoothstep(.02,.1+.1*lap,dW))*.5*uShoreF*.5,fShore,smoothstep(.2,.8,t.a));   /* v197: still water has a thin line at its bank, not surf over the whole lake */
           float gust=noise(vec3(vP.xz*.022+uTime*.03,5.))*.7+noise(vec3(vP.xz*.07-uTime*.04,8.))*.45;   /* gusts: whitecaps come in irregular patches, not on every crest */
           float cap=smoothstep(.76-.16*min(wk,1.6),.97,crest*(.55+.6*gust))*oc*wk*1.2/(1.+dist*.0012)*(1.-smoothstep(450.,1000.,dist));   /* whitecaps on breaking crests, more with wind; gone where the far sea mesh is too coarse to carry them */
           float wstr=smoothstep(.6,.84,noise(vec3(dot(vP.xz,vec2(-wdir.y,wdir.x))*.5,dot(vP.xz,wdir)*.055-uTime*.25,3.)))*oc*.14*wk*gust/(1.+dist*.006);   /* foam streaks drawn out along the wind */
@@ -2071,8 +2163,12 @@ ${GE_SEASUN}
           float pat=mix(foamPat(vP.xz*.55-fl*p0*1.2),foamPat(vP.xz*.55-fl*p1*1.2+2.1),bl);
           float streak=smoothstep(.25,.6,noise(vec3(vP.xz*2.5,vP.y*.6+uTime*3.)));
           float foam=clamp((fShore*(.45+.85*pat)+fFlow*mix(.35+.9*pat,.5+.6*streak,fall)+(cap*(.35+.9*foamPat(vP.xz*1.6-fl*p0))+wstr*pat))*uFoamI,0.,1.)*(1.-eK);
-          { float cw=clamp(wkA.w*2.2+.08,0.,1.6)*step(.004,wkA.w), pw=noise(vec3(vP.xz*.9,uTime*.2))*.6+noise(vec3(vP.xz*2.3+5.,uTime*.35))*.4; foam=max(foam,smoothstep(1.-cw,1.42-cw,pw+.1)*(1.-eK)); }   /* the wake's lacy foam trail, the FFT ocean's way: the cover thresholds a foam pattern */
+          { float cw=clamp(wkA.w*2.2+.08,0.,1.6)*step(.004,wkA.w), pw=uW2.x>.5&&wkA.w>.003?geLace(vP.xz-fl*p0*1.2*step(.02,sp))*.75+.1:noise(vec3(vP.xz*.9,uTime*.2))*.6+noise(vec3(vP.xz*2.3+5.,uTime*.35))*.4; foam=max(foam,smoothstep(1.-cw,1.42-cw,pw+.1)*(1.-eK)); }   /* the wake's lacy foam trail, the FFT ocean's way: the cover thresholds a foam pattern */
           col=mix(col,(uSunC*(.25+.75*shd)*max(uSunL.y*.8+.2,0.)*.32+uAmbS*.9)*uExp,foam);
+          if(uW2.z>.5&&t.a<.5){   /* the stylized river: flat bands of colour by depth, hard cells of foam that ride the flow, white steps where it drops */
+            float dk=smoothstep(.1,2.6,dW), bd=floor(dk*4.+.5)/4., cl=max(mix(geLace1((vP.xz-fl*p0*1.2)*.75),geLace1((vP.xz-fl*p1*1.2)*.75+2.1),bl),0.), run=smoothstep(.15,1.6,sp); vec3 Lw=uSunC*(.3+.7*shd)*max(uSunL.y,.15)*.42+uAmbS*.8;
+            vec3 sty=mix(uWCol*1.9+vec3(.05,.16,.13),uWCol*.75,bd)*Lw*uExp; sty=mix(sty,refl,F*.45); float ce=smoothstep(.6,.66,cl*(.62+.22*run)+(1.-smoothstep(0.,.3,dW))*.35), stp=smoothstep(.12,.2,st+.12*(cl-.5)); sty+=uWCol*Lw*uExp*.5*smoothstep(.35,.5,cl)*(1.-ce);
+            col=mix(sty,vec3(1.02,1.05,1.05)*Lw*uExp*1.25,max(max(ce*.92,stp*.9*smoothstep(.2,.5,cl)),step(.8,foam)*step(.3,cl)*.95)); }
           bool und=uEye.y<vP.y-.01;
           if(und){   /* seen from below (sea-state-ocean's underside): the sky through Snell's window, total internal reflection outside it, foam as a pale underside */
             vec3 nu=-n; float NdV=dot(nu,-V); if(NdV<.03){ nu=normalize(nu-V*(.03-NdV)); NdV=dot(nu,-V); }
@@ -3546,7 +3642,14 @@ PECore.prototype.glOwned = function () {
   if (typeof program === 'function') {
     const f = program;
     program = function (...a) {
-      return Predator.glNote(f(...a), 'program');
+      const q = f(...a);
+      if (q && q.p) { /* v197: its array, cube and shadow samplers start on units of their own (gePark, core/core_shaders.js) */
+        const was = gl.getParameter(gl.CURRENT_PROGRAM);
+        gl.useProgram(q.p);
+        gePark(q.p);
+        gl.useProgram(was);
+      }
+      return Predator.glNote(q, 'program');
     };
   }
   if (typeof FXR !== 'undefined' && FXR.refl)
@@ -7681,7 +7784,7 @@ Predator.part('renderer', { fields: ["nzOn", "pomOn", "swH", "lvOn", "tTris"], m
             const k = this.R.wake ? this.R.wake.uniforms() : null;
             return { uWkT: { tex: k ? k.tex : RF.dummy2D().tex }, uWkR: k ? k.rect : [0, 0, 1, 0] };
           })(), uAE: this.G.ae ?? 1, uNight: csR ? csR.night : 0, uDeep: csR ? csR.deep : 0, uWB: csR ? csR.wb : 0, uDF: P.distFog > 0 ? [(P.distFog + Math.max(agl0, 0) * 12) * .3, P.distFog + Math.max(agl0, 0) * 12] : [0, 0], uFogSky: csR ? 1 : 0 });
-        RF.bindCube(this.R.core.programs.final, 'uSkyCube', this.R.core.skyState.tex, 12);
+        RF.bindCube(this.R.core.programs.final, 'uSkyCube', this.R.core.skyState.tex, 24);
         gl.activeTexture(gl.TEXTURE0);
         const TA = this.R.frame.taaOn ? this.G.taaInit(w, h) : null;
         target(TA ? TA.cur : out);
@@ -9514,14 +9617,14 @@ Object.assign(GameEngine, {
       const u = prog.u;
       const GG = Predator.R.grassgpu ? Predator.R.grassgpu : null; /* v181: grass and flowers drawn by vegetation/ge_grass_gpu.js when GPU placement or trampling is on */
       for (const s of this.veg.sets) {
-        if ((depth && !s.shadow) || (refl && !s.refl) || (GG && GG.owns(s, depth, refl)))
-          continue;
+        if ((depth && !s.shadow) || (refl && !s.refl) || (GG && GG.owns(s, depth, refl)) || (Predator.R.plantTouch && Predator.R.plantTouch.skips(s)))
+          continue; /* kelp only while the eye is under water (pe_plant_touch.js) */
         for (const va of s.vars)
           for (const li of depth ? [2] : [0, 1]) {
             const n = va.bk[li].n;
             if (!n || (TD && TD.m.has(va)))
               continue;
-            gl.uniform1f(u.uWindK, li === 0 ? wk : 0); /* only the near mesh sways */
+            gl.uniform1f(u.uWindK, li === 0 ? Math.max(wk, 1e-4) : 0); /* only the near mesh sways */
             for (const pt of refl && li === 0 && va.drawM && P.mirrorLod !== false ? va.drawM : va.draw[li]) {
               gl.uniform1i(u.uMode, pt.mode);
               if (pt.tex) {
@@ -9559,7 +9662,7 @@ Object.assign(GameEngine, {
         for (const s of this.veg.sets)
           for (const va of s.vars) {
             const n = va.bk[3] ? va.bk[3].n : 0;
-            if (!n || !va.spr || (TD && TD.s.has(va)))
+            if (!n || !va.spr || (TD && TD.s.has(va)) || (Predator.R.plantTouch && Predator.R.plantTouch.skips(s)))
               continue;
             if (!on) {
               geUse(sp, U2);
@@ -9638,9 +9741,10 @@ const GE_TD_DITHER = `float tdDither(){ return fract(52.9829189*fract(dot(gl_Fra
 const GE_TD_VS = `#version 300 es
   precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aC; layout(location=3) in vec2 aUV; layout(location=4) in vec4 aW; layout(location=5) in vec4 aI0; layout(location=6) in vec4 aI1; layout(location=7) in float aL;
   uniform mat4 uVP; uniform float uTime,uWindK,uWind; uniform vec3 uEye; ${GE_BEND} out vec3 vW,vN,vC; out vec2 vUv; out float vH,vDI; flat out int vMode;
+  ${GE_TOUCH_GLSL}
   void main(){ float c=cos(aI0.w), s=sin(aI0.w); mat3 R=mat3(c,0.,-s, 0.,1.,0., s,0.,c); vec3 lp=R*(aP*aI1.x); vec2 wd=vec2(cos(uWind),sin(uWind));
     float ph=uTime*(1.1+.5*fract(aI1.w*7.3))+aI0.x*.21+aI0.z*.17, k=uWindK*aI1.y;
-    lp.xz+=wd*((.6+sin(ph)+.4*sin(ph*2.3+1.7))*aW.a*.05*aI1.z+sin(ph*3.1+aW.b*6.283)*aW.g*.03*aI1.x)*k;
+    lp.xz+=wd*((.6+sin(ph)+.4*sin(ph*2.3+1.7))*aW.a*.05*aI1.z+sin(ph*3.1+aW.b*6.283)*aW.g*.03*aI1.x)*k; if(uWindK>0.) geTouch(aI0.xyz,lp,aI1.y,aI1.w);
     vW=aI0.xyz+lp; vN=R*aN; vC=aC; vUv=aUV; vH=lp.y; vMode=int(aL+.5); vDI=length(aI0.xyz-uEye); gl_Position=uVP*vec4(geBend(vW),1.); }`;
 class TreeDrawSystem extends PESystem {
   static key = 'treedraw';
@@ -10135,7 +10239,7 @@ class TreeDrawSystem extends PESystem {
             }
             const u = prog.u;
             if (u.uWindK)
-              gl.uniform1f(u.uWindK, li === 0 ? wk : 0);
+              gl.uniform1f(u.uWindK, li === 0 ? Math.max(wk, 1e-4) : 0);
             if (u.uXF)
               gl.uniform3fv(u.uXF, xf);
             if (u.uBarkP)
@@ -10358,12 +10462,18 @@ Predator.part('water', { fields: ["plOK"], methods: {
         pass(PP.blit, { uSrc: g.T[0] }, X.buf.fin);
         if (geoOn) {
           gl.enable(gl.DEPTH_TEST);
-          geUse(this.R.core.programs.water, { ...U, uWShaft: P.waterShafts === false || P.onShafts === false ? 0 : 1, uScene: g.T[0], uPl: { tex: X.buf.mirror.tex }, uPlanar: usePl ? 1 : 0, uOcOn: ocOn ? 1 : 0, uRes: [w, h], uRefD: V3.nrm([cam.f[0] * zoom + cam.u[0] * .7, cam.f[1] * zoom + cam.u[1] * .7, cam.f[2] * zoom + cam.u[2] * .7]), uWCol: hex2lin(P.waterCol), uAbs: P.absorb, uFoamI: P.foam, uFoamV: P.foamSpeed, uRefr: P.refract, uStride: { i: this.R.vegetation.wStride }, uBL: { u4: ZBL }, uFallM: { tex: this.fallMT && P.falls !== false ? this.fallMT : RF.dummy2D().tex } });
-          RF.bindCube(this.R.core.programs.water, 'uSkyCube', this.R.core.skyState.tex, 12); /* uFallM: the waterfall cells (ge_falls.js) */
+          const WN = this.R.waterNear, near = WN && WN.place(P, X), wp = this.R.core.programs.water, ST = this.R.waterState, sky = p => RF.bindCube(p, 'uSkyCube', this.R.core.skyState.tex, 24);
+          const uni = { ...U, uWShaft: P.waterShafts === false || P.onShafts === false ? 0 : 1, uScene: g.T[0], uPl: { tex: X.buf.mirror.tex }, uPlanar: usePl ? 1 : 0, uOcOn: ocOn ? 1 : 0, uRes: [w, h], uRefD: V3.nrm([cam.f[0] * zoom + cam.u[0] * .7, cam.f[1] * zoom + cam.u[1] * .7, cam.f[2] * zoom + cam.u[2] * .7]), uWCol: hex2lin(P.waterCol), uAbs: P.absorb, uFoamI: P.foam, uFoamV: P.foamSpeed, uRefr: P.refract, uStride: { i: this.R.vegetation.wStride }, uBL: { u4: ZBL }, uFallM: { tex: this.fallMT && P.falls !== false ? this.fallMT : RF.dummy2D().tex } };
+          geUse(wp, uni);
+          RF.bindCube(wp, 'uSkyCube', this.R.core.skyState.tex, 24); /* uFallM: the waterfall cells (ge_falls.js) */
           target(X.buf.fin);
           gl.bindVertexArray(emptyVAO);
           if (P.onWater !== false)
             this.R.player.gridDraw(this.R.vegetation.wStride, visM, true);
+          if (P.onWater !== false && near)
+            WN.draw(wp, uni, sky);
+          if (P.onWater !== false && ST)
+            ST.draw(P, uni, () => this.R.player.gridDraw(this.R.vegetation.wStride, visM, true), near, sky); /* ice, lava (pe_water_state.js) */
           if (ocOn) {
             this.R.ocean.draw(this.G, X);
             target(X.buf.fin);
@@ -10776,9 +10886,9 @@ class PlanetSystem extends PESystem {
     const N = this.res, RF = FXR.refl, A = this.atmoParams(P), sp = P.cloudSpeedP ?? 1;
     geUse(N.prog, { ...U, uRoB0: X.eyeB, uFB: X.camB.f, uRB: X.camB.r, uUB: X.camB.u, uPR: X.R, uH: X.alt, uClK: X.volK, uClFar: X.clFar, uGeo: X.geo, uOcR: (this.R.ocean && X.geo > .75 && this.R.ocean.active(P)) ? this.R.ocean.reach : 0, uMacOn: this.R.terrain.mac && this.R.terrain.mac.ok ? 1 : 0, uShellH: X.shellH, uBandK: X.bandK, uAtmK: X.atmK,
       uPlanar: X.usePl ? 1 : 0, uPl: { tex: this.R.frame.pl.tex }, uRes: [g.w, g.h], uRefD: X.refD, uWCol: hex2lin(P.waterCol), uWindK: X.wk, uDrift: this.R.core.time * .0012 * sp, uCT: this.R.core.time * .025 * sp, uCSpan: .07, uTrans: N.trans, uAtm: [A.HR, A.HM, A.Ht, A.I], uSunSpace: [2.85, 2.78, 2.62] });
-    RF.bindCube(N.prog, 'uSkyCube', this.R.core.skyState.tex, 12);
-    RF.bindCube(N.prog, 'uCubeA', N.land.tex, 10);
-    RF.bindCube(N.prog, 'uCubeB', N.cloud.tex, 11);
+    RF.bindCube(N.prog, 'uSkyCube', this.R.core.skyState.tex, 24);
+    RF.bindCube(N.prog, 'uCubeA', N.land.tex, 25);
+    RF.bindCube(N.prog, 'uCubeB', N.cloud.tex, 26);
     gl.activeTexture(gl.TEXTURE0);
     target(g);
     gl.enable(gl.DEPTH_TEST);
@@ -13960,7 +14070,7 @@ Predator.part('effects', { fields: ['orbS', 'orbCT', 'orbG', 'orbLast', 'orbET',
         E.strips(S, Math.min(this.R.core.lastDt || .016, .1) * (P.orbSpeed ?? 1), P, K, (a, b, w, ca, cb, al, fl) => S.segs.push([a, b, w, ca, cb, al, fl]));
       }
       geUse(pr, { ...U, uC: o.c, uRad: o.s, uQ: q, uOrbT: ET, uK: K, uCA: hex2lin(P.orbColA || '#ffffff'), uCB: hex2lin(P.orbColB || '#ffffff'), uOpaque: opq ? 1 : 0, uAdd: E.blend === 'add' ? 1 : 0, uPre: E.blend === 'premul' ? 1 : 0, uPad: E.pad || 1, uDayB: P.orbDay ?? 3, uGlow: P.orbGlow ?? 1, uMorph: E.morph && sk === 'sphere' ? .5 - .5 * Math.cos(T * .35) : 0, uHalf: { cube: [.78, .78, .78], card: [.62, 1, .025], torus: [.98, .3, .98], knot: [.9, .3, .9] }[sk] || [1, 1, 1], ...(E.uni && S ? E.uni(S, P, K) : {}) }); /* uHalf: the model's half-size, for effects that need its box */
-      FXR.refl.bindCube(pr, 'uSkyCube', this.R.core.skyState.tex, 12);
+      FXR.refl.bindCube(pr, 'uSkyCube', this.R.core.skyState.tex, 24);
       gl.activeTexture(gl.TEXTURE0);
       gl.enable(gl.DEPTH_TEST);
       gl.depthFunc(gl.LEQUAL);
@@ -15299,8 +15409,8 @@ window.GE = GE;
    GE.goto(name)              go to one (a name or a bookmark object)
    GE.ready(ms)               resolves when nothing is still being built (or with what is, after ms)
    GE.shots({views,frames,every,warm,dt,type,thumb,base})
-                draw each view with a fixed clock, time step and seed and return its pictures, a hash of every pixel and the frame's numbers.
-                Needs the debug switch on. The page's own loop is held while a view is drawn, so nothing else moves.
+        draw each view with a fixed clock, time step and seed and return its pictures, a hash of every pixel and the frame's numbers.
+        Needs the debug switch on. The page's own loop is held while a view is drawn, so nothing else moves.
    GE.survey(n,seed)          n generated views spread over the map (near, mid, low flight; several times of day), for a wide look at a scene
    Standard views (GE_BM_STD) name places by what they are ('shore', 'forest', 'road'), found on whatever world is loaded, so every tool can open on the same shots.
    ===================================================================== */
@@ -15314,6 +15424,14 @@ const GE_BM_STD = [
   { name: 'underwater', mode: GE_CAM[3], fly: { at: 'sea', up: -3, turn: Math.PI, pitch: .05, speed: 0 } },
   { name: 'sea above', mode: GE_CAM[3], fly: { at: 'sea', up: 2.8, turn: Math.PI, pitch: -.09, speed: 0, float: 2.8 }, set: { seaModel: GE_SEAS[1], seaForce: 5 } }, /* the sea demo's four views: Above, Waterline, Underwater, and the Boat camera mode */
   { name: 'waterline', mode: GE_CAM[3], fly: { at: 'sea', up: .15, turn: Math.PI, pitch: 0, speed: 0, float: .05 } },
+  { name: 'sea floor', mode: GE_CAM[3], fly: { at: 'seafloor', bed: 3.2, turn: .5, pitch: -.42, speed: 0 } }, /* on the shelf, where the light the waves gather is sharp */
+  { name: 'reef', mode: GE_CAM[3], fly: { at: 'shallows', bed: 1.6, turn: 1.2, pitch: -.12, speed: 0 } },
+  { name: 'kelp', mode: GE_CAM[3], fly: { at: 'kelp', bed: 2.2, turn: Math.PI, pitch: .06, speed: 0 } },
+  { name: 'lake floor', mode: GE_CAM[3], fly: { at: 'lake', bed: 1.6, turn: 2.2, pitch: -.3, speed: 0 } },
+  { name: 'lake close', mode: GE_CAM[0], at: 'lake', turn: .7, view: { camDist: 14, pitch: 22 } },
+  { name: 'river', mode: GE_CAM[0], at: 'river', turn: .5, view: { camDist: 16, pitch: 24 } },
+  { name: 'ice lake', mode: GE_CAM[0], at: 'lake', turn: .7, view: { camDist: 14, pitch: 16 }, set: { waterState: 'Ice' } },
+  { name: 'lava lake', mode: GE_CAM[0], at: 'lake', turn: .7, view: { camDist: 14, pitch: 16 }, set: { waterState: 'Lava' } },
   { name: 'waterfall', mode: GE_CAM[0], at: 'falls', turn: 0, view: { camDist: 55, pitch: 16 } },
   { name: 'forest', mode: GE_CAM[0], at: 'forest', turn: .5, view: { camDist: 34, pitch: 12 } },
   { name: 'grass', mode: GE_CAM[0], at: 'grass', turn: .9, view: { camDist: 16, pitch: 9 } },
@@ -15412,6 +15530,47 @@ Predator.part('camera', { fields: ["bmA", "bmAt", "bmL", "ot", "sayEl", "sayT"],
         const d = r * hs + (key === 'sea' ? 70 : 0);
         A = out(Math.cos(th) * d, Math.sin(th) * d);
       }
+      else if (key === 'seafloor' || key === 'shallows') { /* out from the shore until the bed lies this deep (or the deepest place there is) */
+        const B = this.G.bmAnchor('shore'), l = Math.hypot(B.x, B.z) || 1, want = key === 'seafloor' ? -9 : -4.5;
+        let d = l, dh = 0, dd = l;
+        for (; d < S * .72; d += 2) {
+          const h = this.R.terrain.heightAt(B.x / l * d, B.z / l * d);
+          if (h < dh) {
+            dh = h;
+            dd = d;
+          }
+          if (h < want)
+            break;
+        }
+        A = out(B.x / l * dd, B.z / l * dd);
+      }
+      else if (key === 'kelp') { /* the tall sea plant with the most company, seen from the open side */
+        const V = this.R.vegetation.veg, K = [];
+        for (const a of V && V.ch || [])
+          for (let q = 0; q < a.length; q += 10)
+            if (a[q + 8] === 3 && a[q + 6] > 2.5)
+              K.push([a[q], a[q + 2], a[q + 6]]);
+        let b = null, bs = -1;
+        for (const k of K) {
+          let s = Math.min(k[2], 8);
+          for (const o of K)
+            if (Math.abs(o[0] - k[0]) < 14 && Math.abs(o[1] - k[1]) < 14)
+              s += 2;
+          if (s > bs) {
+            bs = s;
+            b = k;
+          }
+        }
+        if (!b)
+          return this.G.bmAnchor('shallows');
+        const l = Math.hypot(b[0], b[1]) || 1;
+        A = { x: b[0] + b[0] / l * 7, z: b[1] + b[1] / l * 7, a: Math.atan2(b[0], b[1]) };
+      }
+      else if (key === 'river') /* the fastest wide water that is not a lake or a fall */
+        A = best(c => {
+          const w = c => WD[c * 4] > .12 ? 1 : 0, sp = WD ? Math.hypot(WD[c * 4 + 1], WD[c * 4 + 2]) : 0;
+          return WD && !(OC && OC[c]) && HW[c] > 1 && WD[c * 4] > .15 && WD[c * 4] < 1.6 ? Math.min(sp, 2) + .35 * (w(c - 1) + w(c + 1) + w(c - N) + w(c + N) + w(c - 2) + w(c + 2)) - 3 * Math.abs(HW[c + 1] - HW[c - 1]) / (S / N) / 4 : -9;
+        });
       else if (key === 'peak')
         A = best(c => HW[c]);
       else if (key === 'forest')
@@ -15511,7 +15670,7 @@ Predator.part('camera', { fields: ["bmA", "bmAt", "bmL", "ot", "sayEl", "sayT"],
         let pos = f.pos, yaw = f.yaw;
         if (!pos) {
           const A = this.G.bmAnchor(f.at || b.at || 'spawn');
-          pos = [A.x, Math.max(this.R.terrain.heightAt(A.x, A.z), sea) + (f.up ?? 30), A.z];
+          pos = [A.x, f.bed != null ? this.R.terrain.heightAt(A.x, A.z) + f.bed : Math.max(this.R.terrain.heightAt(A.x, A.z), sea) + (f.up ?? 30), A.z]; /* bed: metres above the ground, under water or not */
           if (yaw == null)
             yaw = A.a + (f.turn || 0);
         }
@@ -16359,8 +16518,9 @@ class SeaSim extends PESystem { static key='sea'; static needs = ['tiers'];
     gl.bindFramebuffer(gl.FRAMEBUFFER,null); this.sim=n; this.setAniso(); return n; }
   free(){ const O=this.sim; if(!O) return; [O.noise,O.h0,...O.fa,...O.fb,...O.disp,O.deriv,O.caus,...O.hess].forEach(t=>gl.deleteTexture(t)); [O.h0F,...O.fftF,O.causF,...O.asmF.flat()].forEach(f=>gl.deleteFramebuffer(f)); this.sim=null; }
   /* one step of the sea: the spectrum when the sea state changes, then evolve, the FFT passes, the three layers put together, mipmaps, caustics, the self-check */
-  step(P,dt){ const on=P.seaModel===GE_SEAS[1]; if(!on){ if(this.sim) this.free(); return; }
-    const tn=GE_TIERS.indexOf(this.R&&this.R.tiers?this.R.tiers.now:''), N=P.fftRes?(P.fftRes==='256 (desktop)'?256:128):(tn>=3?256:128),   /* grid size by tier, as the demo's quality levels have it */  O=this.alloc(N), B=SeaState.force(P), wa=(P.wind||0)*Math.PI/180, sig=B.toFixed(2)+':'+wa.toFixed(3)+':'+N;
+  step(P,dt){ const fft=P.seaModel===GE_SEAS[1], on=fft||P.waterField!==false; if(!on){ if(this.sim) this.free(); return; }
+    if(!fft&&this.sim&&this.sim.SP&&!this.R.core.capture){ this.owed=(this.owed||0)+dt; this.nth=(this.nth||0)+1; if(this.nth%(GE_TIERS.indexOf(this.R.tiers.now)>=2?2:3)) return; dt=Math.min(this.owed,.2); this.owed=0; }   /* v197: lending its waves to the lakes and the old sea only, it runs every second or third frame */
+    const tn=GE_TIERS.indexOf(this.R&&this.R.tiers?this.R.tiers.now:''), N=P.fftRes?(P.fftRes==='256 (desktop)'?256:128):(tn>=3?256:128),   /* grid size by tier, as the demo's quality levels have it */  O=this.alloc(N), B=fft?SeaState.force(P):clamp(SeaState.force(P),1.5,3.2) /* the shared field alone: a light sea, whose ripples and caustics suit any water */, wa=(P.wind||0)*Math.PI/180, sig=B.toFixed(2)+':'+wa.toFixed(3)+':'+N;
     if(O.sig!==sig){ O.sig=sig; O.SP=SeaState.params(O,B,wa); O.spD=true; } const SP=O.SP; O.t=(O.t+dt*(P.seaSpeed??1))%GO_REPEAT; this.setAniso();
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.bindVertexArray(quadVAO); const clr=this.tiled&&!this.safe.level, Z=SeaSim.ZERO;
     const draw=(f,w,h,na=1)=>{ gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.viewport(0,0,w,h); if(clr) for(let i=0;i<na;i++) gl.clearBufferfv(gl.COLOR,i,Z); gl.drawArrays(gl.TRIANGLES,0,3); };
@@ -16392,12 +16552,14 @@ class SeaSim extends PESystem { static key='sea'; static needs = ['tiers'];
     const msg=S.dead?'the wave simulation does not work on this GPU (flat sea)':'the wave simulation came out flat; rebuilt on safe path '+S.level+(S.level===1?' (plain FFT, no tile clears)':' ('+(S.half?'half':'full')+' floats)');
     if(this.R.log) this.R.log.add('sea',msg); if(!S.dead) this.free(); }
   /* what the sea's shaders read, and for the glitter's roughness the slope variance per layer */
-  uniforms(P){ const O=this.sim; if(!O||P.seaModel!==GE_SEAS[1]) return {};
+  uniforms(P){ const O=this.sim; if(!O||!O.SP) return {}; if(P.seaModel!==GE_SEAS[1]){ if(P.waterField===false) return {}; const S=O.SP; return {uFG:{tex:O.deriv,arr:1},uFC:{tex:O.caus},uFL:[...GO_LC,O.N],uFSV:[S.sv[0]*S.amp[0]**2,S.sv[1]*S.amp[1]**2,S.sv[2],S.Hs],uFCP:S.causP}; }   /* the field without the ocean surface (water/water_field_shared.js) */
     const SP=O.SP; return {uFD:{tex:O.disp[O.cur],arr:1},uFG:{tex:O.deriv,arr:1},uFC:{tex:O.caus},uFL:[...GO_LC,O.N],uFSV:[SP.sv[0]*SP.amp[0]**2,SP.sv[1]*SP.amp[1]**2,SP.sv[2],SP.Hs],uFCP:SP.causP}; }
+  /* how rough the shortest waves are (slope variance of the last layer), 0 when nothing runs: lakes scale their ripples by it (water/pe_water_near.js) */
+  rippleVar(){ const O=this.sim; return O&&O.SP?O.SP.sv[2]:0; }
   /* for the read-out line: the sea state in words, and the self-check's verdict when it is not the normal path */
-  hud(){ const O=this.sim; if(!O||!O.SP) return ''; const S=this.safe; return 'sea: Force '+O.SP.B.toFixed(1)+' ('+SeaState.name(O.SP.B)+'), waves '+O.SP.Hs.toFixed(1)+' m'+(S.dead?' · wave sim failed on this GPU':S.level?' · safe wave sim '+S.level:''); }
+  hud(){ const O=this.sim; if(!O||!O.SP||(state.game_engine&&state.game_engine.fx.seaModel!==GE_SEAS[1])) return ''; const S=this.safe; return 'sea: Force '+O.SP.B.toFixed(1)+' ('+SeaState.name(O.SP.B)+'), waves '+O.SP.Hs.toFixed(1)+' m'+(S.dead?' · wave sim failed on this GPU':S.level?' · safe wave sim '+S.level:''); }
   /* wired by engine/main.js once every system has been made (R: the systems by key, R.core the scheduler, R.engine the old engine object): old names, steps, passes, script calls */
-  init(R){ Predator.uniforms(this.name,1,X=>this.uniforms(X.P)); Predator.flag(this.name,U=>U.uFD?'FFTSEA':''); R.commands.on('sea.force',f=>GE.set({seaModel:GE_SEAS[1],seaForce:+f}),'sea.force 0..12: the FFT ocean at that Beaufort force'); R.commands.on('sea',()=>this.hud?GE.sea():null,'the wave simulation\'s state'); this.R=R;
+  init(R){ Predator.uniforms(this.name,1,X=>this.uniforms(X.P)); Predator.flag(this.name,U=>U.uFD?'FFTSEA':U.uFG?'FIELD':''); R.commands.on('sea.force',f=>GE.set({seaModel:GE_SEAS[1],seaForce:+f}),'sea.force 0..12: the FFT ocean at that Beaufort force'); R.commands.on('sea',()=>this.hud?GE.sea():null,'the wave simulation\'s state'); this.R=R;
 /* the engine's old names (oc, oceanStep, oceanU, oceanFree, oceanB) go on working, read and written through to the system */
 Predator.expose(GameEngine,this.R.sea,{oc:'sim'},{oceanStep:'step',oceanU:'uniforms',oceanFree:'free',seaHud:'hud'});
 this.R.core.hook('oceanB', P=>SeaState.force(P));
@@ -19822,6 +19984,130 @@ GameEngine.schema['Falling leaves'] = { leaves: { v: 'Gentle', options: Object.k
   leafGust: [1, 0, 4, .1, 'Gusts shake more loose (\u00d7)'], leafAutumn: [5, 1, 15, .5, 'Autumn: how many more (\u00d7)'], leafFlutter: [1, 0, 3, .05, 'Flutter and tumble (\u00d7)'],
   leafRest: [14, 0, 120, 1, 'Rest on the ground (s)'], leafLift: { v: true, label: 'Strong gusts lift resting leaves' }, leafShadow: { v: false, label: 'Leaves cast shadows' },
   _note: 'After three.quarks\' falling leaves (alpha-test demo): leaves come off the trees near the camera, coloured by the tree and the season, carried by the global wind and its gusts, tumbling, and rest on the ground for a while. One instanced draw.' };
+
+/* =====================================================================
+   Predator Engine · vegetation system · plants give way, kelp under water (vegetation/pe_plant_touch.js): class PlantTouchSystem (PlantTouch). v197.
+   Grass and flowers already lie down where something walks (the trample map, ge_grass_gpu.js). This does the same for bushes, low branches and kelp: the player, the car, the
+   boat, shots and loose rocks push them aside and they swing back. Only the near meshes near those bodies are moved, in the vertex shader; the rest cost one test a vertex.
+   Kelp also rides the swell close to the eye, and is drawn only while the eye is in the water (setting kelpWhen).
+   PlantTouch.skips(set) (asked by vegetation/render.js) · PlantTouch.report()
+   Settings (Plants): plantTouch, plantTouchK, kelpWhen, kelpSway.
+   ===================================================================== */
+const GE_KELP_WHEN = ['Only under water', 'Always'];
+class PlantTouchSystem extends PESystem {
+  static key = 'plantTouch';
+  static needs = ['frame', 'player', 'water', 'terrain'];
+  static uses = ['vehicles', 'boat', 'rocks'];
+  constructor() {
+    super('vegetation.touch', { label: 'Plants give way to what touches them; kelp', file: 'vegetation/pe_plant_touch.js', groups: ['Plants'] });
+    this.A = new Float32Array(24);
+    this.S = new Float32Array(8);
+    this.n = 0;
+    this.B = [0, 0, 0, 0];
+    this.tr = []; /* where the player and the car have just been: x y z r age */
+    this.lastAt = null;
+    this.wet = true;
+  }
+  isOn(P) {
+    return P.plants !== false && (P.plantTouch !== false || P.kelpWhen !== GE_KELP_WHEN[1]);
+  }
+  init(R) {
+    this.R = R;
+    Predator.step('vegetation.touch', 'what touches the plants', (dt, t, P) => this.step(dt, P), 60);
+    Predator.uniforms('vegetation.touch', 2, X => ({ uTch: { v4: this.A }, uTchB: this.B, uSwl: X.P.kelpSway > 0 || X.P.kelpSway == null ? [(X.P.kelpSway ?? 1) * .22 * clamp(.5 + (X.P.waveH ?? .5) * .5, .4, 1.4), .75, X.eye[0], X.eye[2]] : [0, 0, 0, 0], uTchS: { v4: this.S } }));
+    Predator.freshIf('vegetation.touch', () => {
+      this.tr.length = 0;
+      this.lastAt = null;
+      this.n = 0;
+      this.B[3] = 0;
+    });
+  }
+  step(dt, P) {
+    const e = this.R.frame.eye;
+    this.B[3] = 0;
+    this.n = 0;
+    if (!e)
+      return;
+    const w = this.R.water.uw ? this.R.water.uw.mode : null; /* 1 under, 2 at the surface */
+    this.wet = P.kelpWhen === GE_KELP_WHEN[1] || (w == null ? e[1] < 1 : w > 0);
+    if (P.plantTouch === false || P.plants === false)
+      return;
+    const L = [], Y = this.R.player.ply, V = this.R.vehicles, add = (x, y, z, r, s) => {
+      const d = Math.hypot(x - e[0], y - e[1], z - e[2]);
+      if (d < 45)
+        L.push([x, y, z, r, s, d]);
+    };
+    let me = null, r = .6;
+    if (Y && Y.on)
+      me = [Y.pos[0], Y.pos[1], Y.pos[2]];
+    if (V && V.carOn && V.carSim && V.carSim.pos) {
+      const p = V.carSim.pos;
+      me = [p[0], p[1] + .4, p[2]];
+      r = 1.7;
+    }
+    if (!me && e[1] < 0 && this.R.water.seaBase)
+      me = [e[0], e[1], e[2]]; /* a diver's own camera parts the kelp */
+    for (const T of this.tr)
+      T[4] += dt;
+    this.tr = this.tr.filter(T => T[4] < 1.6);
+    if (me) {
+      add(me[0], me[1], me[2], r, 1);
+      const l = this.lastAt;
+      if (!l || Math.hypot(me[0] - l[0], me[1] - l[1], me[2] - l[2]) > r * 1.3) {
+        if (l && Math.hypot(me[0] - l[0], me[2] - l[2]) < 6)
+          this.tr.push([l[0], l[1], l[2], r, 0]);
+        this.lastAt = me;
+      }
+      /* they swing past upright and settle */
+      for (const T of this.tr)
+        add(T[0], T[1], T[2], T[3], Math.exp(-2.6 * T[4]) * Math.cos(7.5 * T[4]));
+    }
+    const B = this.R.boat;
+    if (B && B.on && B.pos)
+      add(B.pos[0], B.pos[1], B.pos[2], 2.2, 1);
+    if (this.R.player.balls)
+      for (const b of this.R.player.balls)
+        if (b.p)
+          add(b.p[0], b.p[1], b.p[2], Math.max(.3, (b.r || .2) * 1.4), 1);
+    if (this.R.rocks && this.R.rocks.pieces)
+      for (const pc of this.R.rocks.pieces)
+        if (pc.body)
+          add(pc.body.pos[0], pc.body.pos[1], pc.body.pos[2], Math.max(.3, pc.body.rad || .4), 1);
+    if (!L.length)
+      return;
+    L.sort((a, b) => a[5] - b[5]);
+    L.length = Math.min(L.length, 6);
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    const k = P.plantTouchK ?? 1;
+    this.S.fill(0);
+    L.forEach((t, i) => {
+      this.A.set([t[0], t[1], t[2], t[3]], i * 4);
+      this.S[i] = t[4] * k;
+      const m = t[3] * 2.2 + 6; /* a plant's root may stand this far from the branch that is touched */
+      x0 = Math.min(x0, t[0] - m);
+      x1 = Math.max(x1, t[0] + m);
+      z0 = Math.min(z0, t[2] - m);
+      z1 = Math.max(z1, t[2] + m);
+    });
+    this.n = L.length;
+    this.B = [(x0 + x1) / 2, (z0 + z1) / 2, Math.hypot(x1 - x0, z1 - z0) / 2, this.n];
+  }
+  skips(s) {
+    return s.key === 'sea' && !this.wet;
+  }
+  report() {
+    return { touching: this.n, kelpDrawn: this.wet, trail: this.tr.length };
+  }
+  line() {
+    return `plants: ${this.n} bodies push them, kelp ${this.wet ? 'drawn' : 'left out (the eye is above the water)'}`;
+  }
+}
+Predator.auto(PlantTouchSystem, 'PlantTouch');
+{
+  const G = GameEngine.schema.Plants || (GameEngine.schema.Plants = {});
+  Object.assign(G, { plantTouch: { v: true, label: 'Bushes, branches and kelp give way to what touches them' }, plantTouchK: { v: 1, min: 0, max: 2, step: .05, label: 'How far they give way', when: P => P.plantTouch !== false },
+    kelpWhen: { v: GE_KELP_WHEN[0], options: GE_KELP_WHEN, label: 'Kelp is drawn' }, kelpSway: { v: 1, min: 0, max: 3, step: .05, label: 'Kelp: sway in the swell' } });
+}
 
 /* =====================================================================
    Predator Engine · props · the props map (props/props_map.js): class PropsMapSystem (PropsMap). v181.
@@ -29102,7 +29388,7 @@ class EntitySystem extends PESystem {
         gl.activeTexture(gl.TEXTURE0);
       }
       gl.uniform1f(pr.u.uTexOn, on ? 1 : 0);
-      FXR.refl.bindCube(pr, 'uSkyCube', this.R.core.skyState.tex, 12);
+      FXR.refl.bindCube(pr, 'uSkyCube', this.R.core.skyState.tex, 24);
       gl.activeTexture(gl.TEXTURE0);
     }
     gl.enable(gl.DEPTH_TEST);
@@ -32743,6 +33029,11 @@ Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_
           const oy = (s - 1) * GP_HALF;
           let x = pos[0], y = pos[1] + oy, z = pos[2];
           let h = this.R.holes ? this.R.holes.ground(x, y, z, this.R.terrain.heightAt(x, z)) : this.R.terrain.heightAt(x, z), ws = this.R.water.waterAt(x, z);
+          const ice = this.R.waterState ? this.R.waterState.solidAt(x, z) : -1e9; /* frozen water bears weight (water/pe_water_state.js) */
+          if (ice > h && y > ice - 1) {
+            h = ice;
+            ws = -1e9;
+          }
           if (s === 0 && ws - 1.1 > h) {
             const dp = Y.depth || 0, st = dp > 0 ? this.R.water.stillWaterAt(x, z) : ws, gap = y - GP_R - (st + (ws - st) * Math.exp(-dp * .7) - 1.1 - dp);
             Y.swim = true; /* deep water carries the pill chest-deep: it swims; diving lowers that level (and the waves fade with depth) */
@@ -32755,7 +33046,12 @@ Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_
             }
           } /* held to the level as it sinks while diving */
           else if (y - GP_R < h + .05) {
-            this.R.player.nAt(x, z, N3);
+            if (h === ice) {
+              N3[0] = N3[2] = 0;
+              N3[1] = 1;
+            }
+            else
+              this.R.player.nAt(x, z, N3);
             const pen = GP_R - (y - h) * N3[1];
             if (pen > 0) {
               pos[0] += N3[0] * pen;
@@ -32844,7 +33140,7 @@ Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_
         /* forces */
         RP.quadraticDragInto(F, geTmpXyz(v[0], v[1], v[2]), RP.RHO_AIR, RP.CD.sphere, Math.PI * r * r);
         let ax = F.x / b.m, ay = F.y / b.m - P.gravity, az = F.z / b.m;
-        const ws = this.R.water.waterAt(p[0], p[2]);
+        const ice = this.R.waterState ? this.R.waterState.solidAt(p[0], p[2]) : -1e9, frozen = ice > -1e6 && p[1] > ice - 1, ws = frozen ? -1e9 : this.R.water.waterAt(p[0], p[2]);
         if (ws > p[1] - r) {
           fluid.surfaceY = ws;
           Cc.x = p[0];
@@ -32872,9 +33168,15 @@ Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_
         p[1] += v[1] * dt;
         p[2] += v[2] * dt;
         /* ground */
-        const h = this.R.holes ? this.R.holes.ground(p[0], p[1], p[2], this.R.terrain.heightAt(p[0], p[2])) : this.R.terrain.heightAt(p[0], p[2]);
+        const h = frozen ? ice : this.R.holes ? this.R.holes.ground(p[0], p[1], p[2], this.R.terrain.heightAt(p[0], p[2])) : this.R.terrain.heightAt(p[0], p[2]);
         if (p[1] - r < h + .02) {
-          this.R.player.nAt(p[0], p[2], N3);
+          if (frozen) {
+            this.R.waterState.struck(p[0], p[2], r, -v[1], dt); /* it cracks */
+            N3[0] = N3[2] = 0;
+            N3[1] = 1;
+          }
+          else
+            this.R.player.nAt(p[0], p[2], N3);
           const pen = r - (p[1] - h) * N3[1];
           if (pen > 0) {
             p[0] += N3[0] * pen;
@@ -34270,7 +34572,7 @@ class CarSystem extends PESystem {
     const cab = !!(this.R.camera.rigCur && this.R.camera.rigCur.interior), K = R.K, CI = GM.inv(R.Mc || GM.basis(C.l, C.u, C.f, C.pos));
     geUse(pr, depth ? { uVP: U.uVP, uBendR: 0, uCarInv: CI } : { ...U, uCA: { tex: R.tA || FXR.refl.dummy2D().tex }, uCN: { tex: R.tN || FXR.refl.dummy2D().tex }, uBrake: C.brake, uCabin: cab ? 1 : 0, uCabMin: [-K.glassHalfW - .08, .2, K.glassZ0 + .02], uCabMax: [K.glassHalfW + .08, K.glassY0 + .14, K.glassZ1 - .08], uGlassA: 0, uCarInv: CI });
     if (!depth)
-      FXR.refl.bindCube(pr, 'uSkyCube', this.R.core.skyState.tex, 12);
+      FXR.refl.bindCube(pr, 'uSkyCube', this.R.core.skyState.tex, 24);
     gl.uniformMatrix4fv(pr.u.uJ, false, Jm);
     gl.uniform3fv(pr.u.uJB, R.jBf);
     if (this.vis || depth) {
@@ -36344,7 +36646,7 @@ Predator.part('water', { fields: ["fWD", "fallMT", "falls", "fallsKey", "fallsR"
       gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
       gl.disable(gl.CULL_FACE); /* premultiplied colour; the distance in alpha is kept */
       const sp = this.R.core.programs.fSheet || (this.R.core.programs.fSheet = geProgram(GE_HEAD + `in vec3 vW,vN; in vec4 vU,vF; in float vTau,vLay; layout(location=0) out vec4 o0; ${GE_COMMON} ${GF_NOISE}
-        uniform samplerCube uSkyCube; uniform float uStyle;
+        uniform samplerCube uSkyCube; uniform float uStyle; uniform vec4 uWSt,uWSp; ${GE_EMIT_GLSL} ${GE_LAVA_COL}
         void main(){ float d=vU.z, u=vU.x, lx=vU.w, H=vF.y, Wd=vF.z, op=vF.w*(vLay>.5?.55:1.); bool AN=uStyle>.5&&uStyle<1.5, SI=uStyle>1.5&&uStyle<2.5, GL=uStyle>2.5;
           float fy=(vTau-uTime)*1.6+vLay*3.7, fq=SI?fy*.22:fy, s1=ffbm(vec2(lx*.55,fq*.42)), s2=fvn(vec2(lx*2.2+7.,fq*1.3)), cl=1.-fwor(vec2(lx*.7,fq*.6)), val=s1*1.05+s2*.3+cl*.45-.55, aer=smoothstep(.15,3.2,d);
           float ed=min(u,1.-u)*Wd*(1.+.18*min(1.,d/H)), rag=fvn(vec2(lx*.7,fy*1.3+31.))*(1.+d*.05), edgeA=smoothstep(0.,.8,ed-rag*.9+.3); val+=smoothstep(1.4,0.,ed)*.4; float hb=H-d; val+=smoothstep(5.5,0.,hb)*.55; val=clamp(val,0.,1.);
@@ -36357,11 +36659,24 @@ Predator.part('water', { fields: ["fWD", "fallMT", "falls", "fallsKey", "fallsR"
           if(AN){ float lines=step(.8,fvn(vec2(lx*3.3,fy*.07)))*step(.3,val), b1=step(.38,val), b2=step(.7,val); vec3 c=mix(mix(vec3(.16,.48,.82),vec3(.55,.84,1.),b1),vec3(1.),max(max(b2,lines),step(ed,.3)));
             c=mix(c,vec3(1.),step(hb,2.2+.8*fvn(vec2(lx*.9,fy*.3)))); col=c*(uSunC*.42*mix(.7,1.,step(.15,dot(n,uSunL)+.35))*sv+uAmbS*1.3+uAmbG*.4); }
           if(SI) col=mix(col,white*1.05,.55); if(GL){ col=col*.3+vec3(.22,1.,.92)*(.35+2.2*val*val)*(.55+.45*aer)*1.6; }
+          vec3 em=vec3(0.);
+          if(uWSt.x>.5&&uWSt.x<1.5){ float ic=.5+.5*sin(lx*5.+s1*7.); vec3 icy=Lt*mix(vec3(.34,.58,.72),vec3(.86,.95,1.),clamp(val*.6+.4*ic,0.,1.)); col=mix(icy,glassy,.25)+uSunC*pow(max(dot(R,uSunL),0.),160.)*2.*sv; a=clamp(a*1.6,0.,1.); }   /* frozen (pe_water_state.js) */
+          else if(uWSt.x>1.5){ float hot=clamp(.58+.5*val-.18*d/max(H,1.),0.,1.05); em=lavaCol(hot)*uWSp.z; col=Lt*.03+em; a=clamp(a*1.7,0.,1.); }
+          geEm(em*uExp*a,a);
           o0=vec4(geFog(col*uExp,V,dist)*a,a); }`, GF_SHEET_VS));
-      geUse(sp, { ...U, uStyle: st, uTime: this.R.core.time });
-      FXR.refl.bindCube(sp, 'uSkyCube', this.R.core.skyState.tex, 12);
+      const WS = this.R.waterState ? this.R.waterState.now() : 0; /* 1 frozen, 2 lava */
+      geUse(sp, { ...U, uStyle: WS ? 0 : st, uTime: WS === 1 ? 11 : this.R.core.time * (WS === 2 ? .35 : 1) });
+      FXR.refl.bindCube(sp, 'uSkyCube', this.R.core.skyState.tex, 24);
       gl.bindVertexArray(R.vao);
       gl.drawElementsInstanced(gl.TRIANGLES, R.n, gl.UNSIGNED_INT, 0, 2);
+      if (WS) { /* no spray, mist or rainbow from ice or lava */
+        gl.bindVertexArray(quadVAO);
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+        if (this.R.emissive)
+          this.R.emissive.off();
+        return;
+      }
       /* spray, lip drops, mist and the rainbow: one instanced call each */
       const pp = this.R.core.programs.fPart || (this.R.core.programs.fPart = geProgram(GE_HEAD + `in vec2 vC,vS; in float vA; in vec3 vW; layout(location=0) out vec4 o0; ${GE_COMMON} ${GF_NOISE}
         uniform float uMode,uStyle,uBow; uniform sampler2D uScene; uniform vec2 uRes;
@@ -36713,7 +37028,7 @@ class SeaBoat extends PESystem { static key='boat'; static needs = ['assets', 'm
   draw(host,P,U,depth,ci){ const B=this; if(!B.on||!B.ready||P.onBoat===false) return; if(depth&&ci>1) return;
     if(!depth){ const p=B.pos, r=6.5; if(!FXR.boxVisible(FXR.planes(U.uVP),[p[0]-r,p[1]-r,p[2]-r],[p[0]+r,p[1]+r,p[2]+r])){ B.vis=false; return; } B.vis=true; }
     const pr=depth?(B.pD||(B.pD=geProgram(GE_HEAD+`out vec4 o; void main(){ o=vec4(0.); }`,SEAB_VS))):(B.pM||(B.pM=geProgram(SEAB_FS(),SEAB_VS)));
-    geUse(pr,depth?{uVP:U.uVP,uBendR:0}:U); const L=pr.u; if(!depth){ FXR.refl.bindCube(pr,'uSkyCube',this.R.core.skyState.tex,12); gl.uniformMatrix3fv(L.uRot,false,B.rot); gl.uniform1i(L.uBaseTex,13); gl.uniform1i(L.uNormTex,14); }
+    geUse(pr,depth?{uVP:U.uVP,uBendR:0}:U); const L=pr.u; if(!depth){ FXR.refl.bindCube(pr,'uSkyCube',this.R.core.skyState.tex,24); gl.uniformMatrix3fv(L.uRot,false,B.rot); gl.uniform1i(L.uBaseTex,13); gl.uniform1i(L.uNormTex,14); }
     gl.uniformMatrix4fv(L.uModel,false,B.M); gl.uniformMatrix4fv(L.uBones,false,B.bones); gl.uniform4fv(L.uWL,B.wl);
     gl.vertexAttrib4f(2,1,1,1,1); gl.vertexAttrib4f(3,1,0,0,0); gl.vertexAttrib4f(4,0,0,0,1); gl.vertexAttrib4f(5,0,0,0,0);   /* for the streams a part does not carry */
     const W=B.white||(B.white=(()=>{ const t=gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,t); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([255,255,255,255])); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR); return t; })());
@@ -37300,6 +37615,7 @@ const SEAW_QUAL = { 'Extra Low': { N: 160, dx: .85, P: 5, hz: 30 }, 'Low': { N: 
 class SeaWake extends PESystem {
   static key = 'wake';
   static needs = ['boat', 'sea', 'tiers'];
+  static uses = ['waterPush'];
   constructor() {
     super('water.wake', { label: 'Water: boat wake', file: 'sea_wake.js', groups: ['Ocean'], isOn: P => !!(P.boat || P.camMode === GE_CAM[5]) });
     this.W = null;
@@ -37415,6 +37731,9 @@ class SeaWake extends PESystem {
   }
   /* iWave: dispersive surface waves in a window that follows the boat; the hull is a moving pressure patch. Up to 3 fixed steps a frame, then the slopes for the surface. */
   step(dt, P) {
+    const Z = this.R.waterPush;
+    if (Z && P.waterPush !== false && Z.ready())
+      return Z.step(dt, P, this); /* v197: the same window for everything that touches the water (pe_water_push.js) */
     const B = this.R.boat;
     if (!(B.on && B.ready)) {
       if (this.W)
@@ -37487,6 +37806,302 @@ class SeaWake extends PESystem {
     return W ? { on: true, cells: W.N, cell: W.dx, window: +(W.N * W.dx).toFixed(1), steps: this.ran, at: [W.ox * W.dx, W.oz * W.dx] } : { on: false, steps: this.ran };
   }
 }
+
+/* =====================================================================
+   Predator Engine · water system · anything that touches the water pushes it, and foam that stays (water/pe_water_push.js): class WaterPush (WaterPush). v197.  @after engine/water/sea_wake.js
+   The boat's wake from the sea-state-ocean demo (water/sea_wake.js: real dispersive waves in a square window, "iWave", with foam that decays from thick white to thin
+   lace) made general. One window of water, one simulation, for the sea, lakes and rivers alike; every water shader and the under-water line already read it.
+   where      with the boat out, round the boat, as before. Otherwise round the player, or the water in front of the camera.
+   pushes     WaterPush.hit(x, z, {r, push, press, foam, splash})   r = radius (m), push = how deep the water is struck once (m), press = how deep something floats or
+              wades in it this step (m: a moving press leaves a V behind it), foam = white water per second, splash = drops thrown up (0 to 1).
+              Pushed by themselves: the player (wading, swimming, jumping in), shots, crater debris, rock pieces, the feet of waterfalls, taps (water/pe_faucet.js).
+              A thing that falls in is found by its height against the water's; the event 'splash' {at,size,speed} is sent, which the sound (a splash), the wet
+              ground and the spray pool had been waiting for.
+   land       the window reads the water simulation's depth: waves and foam stop at the bank.
+   foam       it is carried along by the river's flow and fades slowly. Made by the pushes, by fast and broken water (the simulation's own foam), under falls and,
+              in slow surges, along the shore of the sea.
+   Cost: one to three passes of N x N a frame with the 11 x 11 or 13 x 13 kernel (the wake's own) while something has pushed in the last 12 s; without that
+   the kernel is skipped and only the foam is carried; nothing at all with no water near.
+   Settings (Water): waterPush (off = only the boat's wake, as before), foamStay. Command: push [size] drops a stone in front of the camera. WaterPush.report().
+   ===================================================================== */
+const GE_PUSH_MAX = 24;
+const GE_PUSH_FS = () => SEAW_FS.replace('layout(location = 0) out vec4 o;', `uniform sampler2D uTer, uWat;   /* the map: ground height .. sea; water depth, flow, foam */
+uniform vec4 uHitA[${GE_PUSH_MAX}], uHitB[${GE_PUSH_MAX}]; uniform int uHitN; uniform vec4 uMapK; uniform float uTime;   /* uMapK: map size, foam share, shore foam, boat on */
+float pn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); vec4 h=fract(sin(vec4(dot(i,vec2(127.1,311.7)),dot(i+vec2(1.,0.),vec2(127.1,311.7)),dot(i+vec2(0.,1.),vec2(127.1,311.7)),dot(i+1.,vec2(127.1,311.7))))*43758.5453); return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y); }
+layout(location = 0) out vec4 o;`)
+  .replace('for (int j = -6; j <= 6; j++) {', 'if (uP > 0) for (int j = -6; j <= 6; j++) {')
+  .replace('float hb = beamAt(', `vec2 muv = clamp(wp / uMapK.x + .5, 0., 1.); vec4 mt = textureLod(uTer, muv, 0.), mw = textureLod(uWat, muv, 0.); bool out1 = max(abs(wp.x), abs(wp.y)) > uMapK.x * .5;
+  float deep = out1 ? 50. : max(mw.r, mt.a * -mt.r), wet = smoothstep(.02, .14, deep), seaK = out1 ? 1. : mt.a;
+  /* foam rides the flow: where was this water a step ago */
+  vec2 fl = seaK > .5 || uMapK.y < 0. ? vec2(0.) : mw.gb, bq = vec2(q) - fl * uDt / uDx; ivec2 b0 = ivec2(floor(bq)); vec2 bf = bq - vec2(b0);
+  float zAdv = dot(fl, fl) < 1e-5 ? c.z : mix(mix(S(b0).z, S(b0 + ivec2(1, 0)).z, bf.x), mix(S(b0 + ivec2(0, 1)).z, S(b0 + ivec2(1, 1)).z, bf.x), bf.y);
+  float hb = beamAt(`)
+  .replace('float side = abs(lx) - hb;', `pr *= uMapK.w; float hitF = 0.;
+  for (int i = 0; i < ${GE_PUSH_MAX}; i++) { if (i >= uHitN) break; vec4 A = uHitA[i], B = uHitB[i]; vec2 dh = wp - A.xy; float r2 = max(A.z, uDx * .9); float x2 = dot(dh, dh) / (r2 * r2); if (x2 > 9.) continue; float e2 = exp(-x2);
+    hn -= A.w * (1. - x2) * e2; pr += B.x * e2; hitF += B.y * (B.z > .5 ? min(x2 * 1.7, 1.) * exp(-x2 * .8) : e2) * smoothstep(.3, .75, pn(wp * 3.1 + uTime * 1.7)) * 1.5; }
+  float side = abs(lx) - hb;`)
+  .replace('float fn = c.z * exp(', `src *= uMapK.w; src += hitF;
+  { float sp = length(fl), brk = smoothstep(.12, .7, mw.a) * step(.02, deep) * (1. - seaK) + smoothstep(2.6, 6., sp); src += brk * max(uMapK.y, 0.) * (.02 + .3 * smoothstep(.55, .85, pn(wp * .9 - fl * uTime * .35)));
+    if (uMapK.z > 0. && seaK > .5 && !out1) { float sg = pn(wp * .06 + uTime * .035), ph = uTime * .55 + sg * 9. - deep * 1.4, su = pow(max(sin(ph), 0.), 6.); src += su * uMapK.z * (1. - smoothstep(.5, 2.2, deep)) * (.3 + 1.2 * pn(wp * .8 + 3.)); } }
+  float fn = zAdv * exp(`)
+  .replace('hn * edge, c.x * edge, min(fn, 2.0) * edge, pr)', 'clamp(hn, -1.6, 1.6) * edge * wet, c.x * edge * wet, min(fn, 2.0) * edge * step(.01, wet), pr * wet)');
+class WaterPushSystem extends PESystem {
+  static key = 'waterPush';
+  static needs = ['wake', 'water', 'terrain', 'frame', 'tiers', 'vegetation', 'events', 'player'];
+  static uses = ['rocks', 'boat', 'spray', 'commands', 'sea', 'waterState', 'log'];
+  constructor() {
+    super('water.push', { label: 'Water: anything that touches it pushes it; foam that stays', file: 'water/pe_water_push.js', groups: ['Water'] });
+    this.L = [];
+    this.A = new Float32Array(GE_PUSH_MAX * 4);
+    this.B = new Float32Array(GE_PUSH_MAX * 4);
+    this.was = new WeakMap(); /* a body -> was it above the water at the last look */
+    this.last = -99;
+    this.time = 0;
+    this.near = false;
+    this.lookT = 0;
+    this.seed = 1;
+    this.st = { hits: 0, splashes: 0, steps: 0, quiet: 0 };
+  }
+  ready() {
+    return !this.failed;
+  }
+  isOn(P) {
+    return P.waterPush !== false;
+  }
+  init(R) {
+    this.R = R;
+    const S = this;
+    if (R.commands)
+      R.commands.on('push', a => this.stone(+a || 1), 'push [size]: drops a stone into the water in front of the camera');
+    Predator.freshIf('water.push', () => {
+      S.L.length = 0;
+      S.last = -99;
+      S.time = 0;
+      S.seed = 1;
+    });
+  }
+  rnd() { /* its own numbers, so a repeatable shot is the same twice */
+    this.seed = Math.imul(this.seed, 1103515245) + 12345 | 0;
+    return (this.seed >>> 8 & 65535) / 65536;
+  }
+  hit(x, z, o = {}) {
+    const st = this.R.waterState ? this.R.waterState.now() : 0; /* ice does not wave: it only keeps the damage (foam); lava hardly moves */
+    if (st === 1)
+      o = { r: (o.r ?? .5) * 2.4, foam: o.press ? 0 : (o.foam || 0) * 5 };
+    else if (st === 2)
+      o = { ...o, push: (o.push || 0) * .35, press: (o.press || 0) * .3 };
+    if (this.L.length < GE_PUSH_MAX)
+      this.L.push([x, z, o.r ?? .5, o.push || 0, o.press || 0, o.foam || 0, o.ring ? 1 : 0]);
+    if (o.push || o.press)
+      this.last = this.time;
+    this.st.hits++;
+  }
+  /* something fell in: a crown of drops, a ring, white water, a sound */
+  splash(x, y, z, size, speed) {
+    const s = clamp(size, .05, 6), v = clamp(speed, .5, 30), k = clamp(Math.sqrt(v / 8) * s, .05, 3);
+    this.hit(x, z, { r: Math.max(.35, s * .9), push: Math.min(1.8, .85 * k + .12), foam: 22 * Math.min(k, 1.5), ring: 1 });
+    this.st.splashes++;
+    if (this.R.waterState && this.R.waterState.now()) /* no drops from ice or lava */
+      return;
+    this.R.events.emit('splash', { at: [x, y, z], size: s, speed: v });
+    const Q = this.R.spray;
+    if (Q && Q.burst && k > .12)
+      Q.burst([x, y + .05, z], [this.rnd() - .5, 2.4, this.rnd() - .5], Math.min(2 + v * .32, 9), -Math.max(.12, s * .6), 40 + 110 * Math.min(k, 2), .14);
+  }
+  stone(size) {
+    const c = this.focus(), y = this.R.water.waterAt(c[0], c[1]);
+    if (!(y > -1e6))
+      return 'no water there';
+    this.splash(c[0], y, c[1], .5 * size, 9);
+    return { at: [+c[0].toFixed(1), +y.toFixed(1), +c[1].toFixed(1)] };
+  }
+  /* the middle of the window when there is no boat */
+  focus() {
+    const Y = this.R.player.ply, F = this.R.frame, e = F.eye || [0, 0, 0], c = F.cam;
+    if (Y && Y.on)
+      return [Y.pos[0], Y.pos[2]];
+    if (!c)
+      return [e[0], e[2]];
+    const lv = this.level(e, c), hl = Math.hypot(c.f[0], c.f[2]) || 1, down = Math.max(-c.f[1], .03), d = clamp(Math.abs(e[1] - lv) / down * hl, 4, 60);
+    return [e[0] + c.f[0] / hl * d, e[2] + c.f[2] / hl * d];
+  }
+  level(e, c) { /* the water's height along the view: where the ray first meets water or ground */
+    const T = this.R.terrain, W = this.R.water;
+    for (let t = 2; t < 140; t *= 1.18) {
+      const x = e[0] + c.f[0] * t, y = e[1] + c.f[1] * t, z = e[2] + c.f[2] * t, w = W.stillWaterAt(x, z), g = Math.max(T.heightAt(x, z), w);
+      if (y < g)
+        return g;
+    }
+    return 0;
+  }
+  /* what moves through the water by itself */
+  look(dt, c, half) {
+    const W = this.R.water, Y = this.R.player.ply, body = (o, x, y, z, r, vx, vy, vz) => {
+      if (Math.abs(x - c[0]) > half || Math.abs(z - c[1]) > half)
+        return;
+      const w = W.waterAt(x, z);
+      if (!(w > -1e6)) {
+        this.was.set(o, 1);
+        return;
+      }
+      const up = this.was.get(o), in1 = y - r < w, deep = y + r < w - .4, sp = Math.hypot(vx, vz), v = Math.hypot(sp, vy);
+      if (up === 1 && in1 && vy < -.8)
+        this.splash(x, w, z, r * 1.6, -vy + sp * .3);
+      else if (up === 0 && !in1 && vy > 1.5)
+        this.hit(x, z, { r: r * 1.3, push: -.1, foam: 2 });
+      else if (in1 && !deep && v > .25)
+        this.hit(x, z, { r: Math.max(r * 1.1, .4), press: Math.min(.42, r * .35 * Math.min(1, v / 2.5) + .02), foam: clamp(sp - 1.2, 0, 5) * .55 });
+      this.was.set(o, in1 ? 0 : 1);
+    };
+    if (Y && Y.on && Y.vel)
+      body(Y, Y.pos[0], Y.pos[1] - .35, Y.pos[2], .55, Y.vel[0], Y.vel[1], Y.vel[2]);
+    for (const b of this.R.player.balls || [])
+      if (b.p && b.v)
+        body(b, b.p[0], b.p[1], b.p[2], b.r || .3, b.v[0], b.v[1], b.v[2]);
+    for (const p of this.R.rocks && this.R.rocks.pieces || []) {
+      const b = p.body;
+      if (b && !b.asleep && b.pos)
+        body(p, b.pos[0], b.pos[1], b.pos[2], b.radius || b.r || .4, b.vel ? b.vel[0] : 0, b.vel ? b.vel[1] : -1, b.vel ? b.vel[2] : 0);
+    }
+    /* the feet of the falls: always struck, somewhere along their width */
+    for (const F of W.falls || []) {
+      const x = F.base[0] + F.dir[0] * 1.5, z = F.base[2] + F.dir[1] * 1.5;
+      if (Math.abs(x - c[0]) > half + F.w || Math.abs(z - c[1]) > half + F.w)
+        continue;
+      const k = clamp(F.flow / 6, .4, 1), u = (this.rnd() - .5) * F.w, out = this.rnd() * 2.4;
+      this.hit(x - F.dir[1] * u + F.dir[0] * out, z + F.dir[0] * u + F.dir[1] * out, { r: .7 + this.rnd() * .7, push: (.05 + .1 * this.rnd()) * k, foam: 0 });
+      this.hit(x, z, { r: Math.max(1.6, F.w * .42), foam: 3.2 * k });
+    }
+  }
+  step(dt, P, K) {
+    this.time += dt;
+    const B = this.R.boat, boat = !!(B && B.on && B.ready), T = this.R.vegetation, e = this.R.frame.eye;
+    if (!e || !T.T || !T.W)
+      return;
+    const Q = SEAW_QUAL[this.R.tiers.now] || SEAW_QUAL.Medium, dx = boat ? Q.dx : Q.N >= 256 ? .34 : .42, L = Q.N * dx, c = boat ? null : this.focus();
+    if (!boat && (this.lookT -= dt) <= 0) { /* is there water in the window at all */
+      this.lookT = .4;
+      this.near = false;
+      for (let j = -3; j <= 3 && !this.near; j++)
+        for (let i = -3; i <= 3 && !this.near; i++)
+          this.near = this.R.water.stillWaterAt(c[0] + i * L * .15, c[1] + j * L * .15) > -1e6;
+    }
+    if (!boat && (!this.near || Math.abs(e[1] - this.R.terrain.heightAt(c[0], c[1])) > 170)) {
+      if (K.W && (this.idle = (this.idle || 0) + dt) > 4)
+        K.free();
+      this.L.length = 0;
+      return;
+    }
+    this.idle = 0;
+    let W = K.W;
+    if (!W || W.N !== Q.N || W.P !== Q.P || W.dx !== dx) {
+      W = K.alloc(Q.N, dx, Q.P);
+      this.L.length = 0;
+    }
+    if (!this.p)
+      try {
+        this.p = program(GE_PUSH_FS());
+      }
+      catch (x) {
+        this.failed = String(x && x.message || x).slice(0, 500);
+        if (this.R.log)
+          this.R.log.add('water push', this.failed);
+        console.warn('water push', x);
+        return;
+      }
+    let ox, oz, f = [0, 0, 1], l = [1, 0, 0], fx = 0, fz = 1, ll = 1;
+    if (boat) {
+      f = seabQrot(B.q, [0, 0, 1]);
+      l = seabQrot(B.q, [1, 0, 0]);
+      const fl = Math.hypot(f[0], f[2]) || 1;
+      ll = Math.hypot(l[0], l[2]) || 1;
+      fx = f[0] / fl;
+      fz = f[2] / fl;
+      ox = Math.round((B.pos[0] - fx * L * .2) / dx - W.N / 2);
+      oz = Math.round((B.pos[2] - fz * L * .2) / dx - W.N / 2);
+    }
+    else {
+      ox = Math.round(c[0] / dx - W.N / 2);
+      oz = Math.round(c[1] / dx - W.N / 2);
+      if (W.placed && Math.abs(ox - W.ox) < W.N * .1 && Math.abs(oz - W.oz) < W.N * .1) { /* it stays put while the view only shifts a little */
+        ox = W.ox;
+        oz = W.oz;
+      }
+    }
+    if (!W.placed) {
+      W.ox = ox;
+      W.oz = oz;
+      W.placed = true;
+    }
+    const stp = 1 / Q.hz, frz = !!(this.R.waterState && this.R.waterState.now()); /* ice and lava: no flowing foam, and what was broken stays a while */
+    W.acc = Math.min(W.acc + dt, 3 * stp);
+    if (W.acc < stp - 1e-6)
+      return;
+    this.look(dt, [(ox + W.N / 2) * dx, (oz + W.N / 2) * dx], L * .5);
+    const H = this.L, awake = boat || this.time - this.last < 12, pw = this.p, u = pw.u, loc = k => u[k] || u[k + '[0]'];
+    for (let i = 0; i < H.length; i++) {
+      const h = H[i];
+      this.A.set([h[0], h[1], h[2], h[3]], i * 4);
+      this.B.set([h[4], h[5], h[6], 0], i * 4);
+    }
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.bindVertexArray(quadVAO);
+    let n = 0;
+    while (W.acc >= stp - 1e-6 && n < 3) {
+      const sh = n === 0 ? [ox - W.ox, oz - W.oz] : [0, 0];
+      if (n === 0) {
+        W.ox = ox;
+        W.oz = oz;
+      }
+      if (n === 1)
+        for (let i = 0; i < H.length; i++)
+          this.A[i * 4 + 3] = 0; /* a blow lands once; a press and foam go on */
+      const nx = 1 - W.cur;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, W.fbo[nx]);
+      gl.viewport(0, 0, W.N, W.N);
+      use(pw, { uW: { tex: W.st[W.cur] }, uTer: T.T, uWat: T.W.read, uN: { i: W.N }, uP: { i: awake ? W.P : 0 }, uOrigin: [W.ox * dx, W.oz * dx], uDx: dx, uDt: stp, uAlpha: boat ? .07 : .16, uBP: boat ? [B.M[12], B.M[13], B.M[14]] : [0, -1e4, 0], uBF: [fx, fz], uBR: [l[0] / ll, l[2] / ll],
+        uDraft: boat ? B.pdraft * (1 + 1.5 * clamp(B.speed / 7, 0, 1)) : 0,
+        uFoamSrc: boat ? [B.sternWet * (1.1 * Math.abs(B.throttle) * (1 + .4 * B.boost) + clamp((B.speed - 1) / 8, 0, 1.3)) * 1.6, clamp((B.speed - 2.5) / 8, 0, 1.4) * 2.4 * Math.min(1, B.wet * 20), clamp(B.slam - .6, 0, 4) * .9, clamp(B.speed / 9, 0, 1.2)] : [0, 0, 0, .4],
+        uFoamDecay: Math.LN2 / (frz ? 60 : Math.max(.5, P.foamStay ?? 5)), uFoamQ: .9, uVisc: .6 * stp, uHitN: { i: H.length }, uMapK: [this.R.terrain.size, frz ? -1 : .9 * (P.foam ?? 1), boat || frz ? 0 : .5 * (P.foam ?? 1), boat ? 1 : 0], uTime: this.time });
+      gl.uniform1fv(loc('uK'), W.ker);
+      if (B && B.beam)
+        gl.uniform1fv(loc('uBeamA'), B.beam);
+      gl.uniform2i(loc('uShift'), clamp(sh[0], -W.N, W.N), clamp(sh[1], -W.N, W.N));
+      gl.uniform4fv(loc('uHitA'), this.A);
+      gl.uniform4fv(loc('uHitB'), this.B);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      W.cur = nx;
+      W.acc -= stp;
+      n++;
+      this.st.steps++;
+      if (!awake)
+        this.st.quiet++;
+      K.ran++;
+    }
+    H.length = 0;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, W.derFbo);
+    gl.viewport(0, 0, W.N, W.N);
+    use(K.p.der, { uW: { tex: W.st[W.cur] }, uN: { i: W.N }, uDx: dx });
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, W.der);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+  report() {
+    const W = this.R.wake.uniforms();
+    return { window: W ? +W.rect[2].toFixed(1) : 0, at: W ? W.rect.slice(0, 2).map(v => +v.toFixed(1)) : null, awake: this.time - this.last < 12, ...this.st, failed: this.failed };
+  }
+  line() {
+    const r = this.report();
+    return r.failed ? 'water push: failed: ' + r.failed : r.window ? `water push: a ${r.window} m window, ${r.awake ? 'waves running' : 'quiet, foam only'}, ${r.hits} pushes, ${r.splashes} splashes` : 'water push: no water near';
+  }
+}
+Predator.auto(WaterPushSystem, 'WaterPush');
+Object.assign(GameEngine.schema.Water, { waterPush: { v: true, label: 'Anything that touches the water pushes it (player, shots, rocks, falls, taps), with foam that drifts and fades (off = only the boat\'s wake)' },
+  foamStay: { v: 5, min: .5, max: 30, step: .5, label: 'Foam stays: seconds until half of the thin foam is gone', when: P => P.waterPush !== false } });
 
 /* =====================================================================
    Predator Engine · water system · the ocean surface (water/ocean_surface.js): class OceanSurface (OcSurf). GENERATED by tools/mk_ocean.py from the sea-state-ocean
@@ -38035,7 +38650,7 @@ class OceanSurface extends PESystem {
   }
   active(P) {
     const s = this.R.sea.sim;
-    return !!(P.seaModel === GE_SEAS[1] && s && s.SP && P.onWater !== false && !this.failed);
+    return !!(P.seaModel === GE_SEAS[1] && s && s.SP && P.onWater !== false && !this.failed && !(P.waterStateSea && P.waterState && P.waterState !== 'Water')); /* a frozen or molten sea is the water mesh's (pe_water_state.js) */
   }
   /* one patch: (M/2+1)^2 points; every instance is a quarter node */
   grid(M) {
@@ -38204,7 +38819,7 @@ class OceanSurface extends PESystem {
     this.drawn = false;
     if (!this.prog && !this.failed) {
       try {
-        this.prog = geProgram(OCEAN_FS(), OCEAN_VS);
+        this.prog = geProgram(geOceanFs(OCEAN_FS()), OCEAN_VS);
       }
       catch (e) {
         this.failed = String(e && e.message || e).slice(0, 600);
@@ -38309,7 +38924,7 @@ class OceanSurface extends PESystem {
    by the waves, sky light fading with depth, ripples, grain and weed near the camera. It writes its distance and depth, so the ocean refracts it like any bed. */
 const OCEAN_BED_VS = `#version 300 es
 out vec2 vUv; void main(){ vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2)); vUv=p; gl_Position=vec4(p*2.-1.,0.,1.); }`;
-const OCEAN_BED_FS = () => GE_HEAD + `in vec2 vUv; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${GE_CAUS} ${GE_BEND}
+const OCEAN_BED_FS = () => GE_HEAD + `in vec2 vUv; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${GE_CAUS} ${GE_FIELD_GLSL} ${GE_BEND}
   uniform sampler2D uT; uniform mat4 uVP; uniform vec3 uCf,uCr,uCu; uniform vec2 uZA;
   ${typeof GE_BEDSH_GLSL !== 'undefined' ? GE_BEDSH_GLSL : ''}   /* shadows on this bed (water/ge_bedshadow.js) */
   float bedD(vec2 q){ vec2 uv=clamp(q/uS+.5,.002,.998); float d0=max(-textureLod(uT,uv,0.).r,.5), o=max(abs(q.x),abs(q.y))-uS*.5; return mix(d0,max(d0,50.),smoothstep(0.,uS*.7,o)); }
@@ -38323,7 +38938,7 @@ const OCEAN_BED_FS = () => GE_HEAD + `in vec2 vUv; layout(location=0) out vec4 o
       a2=mix(a2,vec3(.12,.16,.08),weed*.7); alb=mix(alb,a2,dw); n=normalize(n+vec3(1.3,0.,.45)*rip*.14*dw); }
     float sy=max(uUWr.y,.2); vec3 att=exp(-uUWs*depth/sy), c=vec3(1.);
 #ifdef GE_FFTSEA
-    c=mix(vec3(1.),geCaus(p.xz+uUWr.xz*(depth/sy),depth,sy),smoothstep(0.,.8,depth));
+    c=mix(vec3(1.),(uCN.x>.5?geCausN(p.xz+uUWr.xz*(depth/sy),depth,sy,t):geCaus(p.xz+uUWr.xz*(depth/sy),depth,sy)),smoothstep(0.,.8,depth));
 #endif
 #ifdef GE_BEDSH
     c*=geBedSh(p,n);
@@ -38332,7 +38947,7 @@ const OCEAN_BED_FS = () => GE_HEAD + `in vec2 vUv; layout(location=0) out vec4 o
     o0=vec4(geFog(col*uExp,rd,t),min(t,4.9e4)); }`;
 /* the sky cube map goes on a high texture unit, clear of the units geUse hands out */
 function RF_bindOceanSky(host, X, prog) {
-  X.RF.bindCube(prog, 'uSkyCube', Predator.R.core.skyState.tex, 12);
+  X.RF.bindCube(prog, 'uSkyCube', Predator.R.core.skyState.tex, 24);
 }
 
 /* =====================================================================
@@ -38475,9 +39090,9 @@ void main(){
         float spd = length(lv);
         vec3 vel = lv * (0.35 + 0.95 * r2.z) + (r3.xyz - 0.5) * spd * 0.8;
         vel.y = abs(vel.y) + 0.4;
-        vec2 dsk = (vec2(r2.w, r3.w) - 0.5) * 2.0 * uBurstB[k].w;
+        vec2 dsk = (vec2(r2.w, r3.w) - 0.5) * 2.0 * abs(uBurstB[k].w);
         P = vec4(uBurstA[k].xyz + vec3(dsk.x, 0.05, dsk.y), 0.9 + 1.4 * fract(r1.w * 13.1));
-        V = vec4(vel, r1.w + 8.0);
+        V = vec4(vel, r1.w + (uBurstB[k].w < 0.0 ? 12.0 : 8.0));   // 12: small drops (a stone, a tap), a negative radius asks for them
       } else {
         // A point on a rock's waterline. How hard is the water driving into the rock there? The waves a frame ago
         // and now give its velocity: the part heading into the rock face, plus half of any upward surge. Past the
@@ -38599,6 +39214,7 @@ void main(){
   float age = clamp(1.0 - P.w / life0, 0.0, 1.0);
   float size = sp ? mix(0.35, 1.1, fract(seed * 7.7)) * (0.6 + 2.6 * age)
              : bt ? mix(0.05, 0.18, fract(seed * 7.7)) * (0.7 + 1.8 * age) : mix(0.12, 0.5, fract(seed * 7.7)) * (0.6 + 2.6 * age);
+  if (Vv.w >= 12.0) size *= 0.11;
   vec3 vdir = normalize(P.xyz - uCam);
   vec3 vp = Vv.xyz - vdir * dot(Vv.xyz, vdir);
   float vl = length(vp);
@@ -49014,7 +49630,7 @@ class CommandSystem extends PESystem {
         this.on('ge.' + k, (...a) => GE[k](...a), 'GE.' + k + '(...)');
     this.on('set', (k, v) => typeof k === 'object' ? GE.set(k) : GE.set({ [k]: v }), 'set key value, or set {key:value,...}: change settings live (numbers clamped, rebuilds when a setting needs one)');
     this.on('get', (...k) => GE.get(k.length ? k : undefined), 'get key ...: current values (all when none)');
-    this.on('goto', n => GE.goto(n), 'goto name: a bookmarked view');
+    this.on('goto', (n, ...w) => GE.goto(typeof n === 'string' ? [n, ...w].join(' ') : n, typeof n === 'string' ? undefined : w[0]), 'goto name: a bookmarked view');
     this.on('pad', (x, z, r = 12, y) => GE.pad(+x, +z, +r, y == null ? {} : { y: +y }), 'pad x z [r] [y]: level a building pad (auto height = the mean of the ground there)');
     this.on('keys', (...w) => GE.keys(w.join(' ')), 'keys words: find settings by words');
     this.on('systems', () => GE.systems(), 'the engine\'s systems and the frame\'s order');
@@ -49138,6 +49754,505 @@ Predator.iface('water', {
     return this.baseWater;
   }
 });
+
+/* =====================================================================
+   Predator Engine · water system · taps and jets (water/pe_faucet.js): class FaucetSystem (Faucets). v197.  @after engine/water/pe_water_state.js
+   A pipe that pours: the water leaves its mouth, falls in an arc (a mesh bent along the real path of falling water, thinning as it speeds up and breaking into drops low
+   down) and lands. In water it pushes rings and makes foam (water/pe_water_push.js); on ground it wets it and splashes. Any number up to 16, drawn in two instanced calls.
+   Faucets.add({at:[x,y,z], yaw, speed, r, flow, pipe}) -> id · Faucets.remove(id) · Faucets.clear() · Faucets.report()
+     at the mouth · yaw where it points · speed m/s at the mouth · r radius of the mouth in m · flow 0..1 (it can be turned while it runs: Faucets.get(id).flow = .3) · pipe false hides it
+   Settings (Water): faucetDemo (one tap pouring into the nearest lake). Commands: faucet [flow] puts one over the water in front of the camera, faucet off takes them all away.
+   Budget: nothing without a tap. Each arc 24 x 8 cells, 40 drops.
+   ===================================================================== */
+const GE_FAUCET_MAX = 16;
+const GE_FAUCET_VS = `#version 300 es
+  precision highp float; precision highp int; uniform mat4 uVP; uniform vec4 uTA[${GE_FAUCET_MAX}],uTB[${GE_FAUCET_MAX}],uTC[${GE_FAUCET_MAX}]; uniform float uTime,uPart; uniform vec3 uEye; ${GE_BEND}
+  /* A mouth xyz, yaw | B speed, radius, fall time, flow | C ground at the landing, pipe on, seed, landed in water */
+  out vec3 vP,vN; out vec4 vT; flat out int vK;
+  float h1(float n){ return fract(sin(n*91.17)*43758.5453); }
+  void main(){ int i=gl_InstanceID; vK=0; vec4 A,B,C; vec3 d,s; vec2 q;
+    if(uPart>.5){ int k=i/40, j=i-k*40; A=uTA[k]; B=uTB[k]; C=uTC[k]; d=vec3(sin(A.w),0.,cos(A.w)); s=vec3(d.z,0.,-d.x); q=vec2(float(gl_VertexID&1),float(gl_VertexID>>1))*2.-1.;   /* drops: torn off the arc, and thrown up where it lands */
+      float r=float(j)+C.z*41., a=h1(r), b=h1(r+3.1), c=h1(r+7.7), life=j<22?B.z*1.02:.55, t=fract(uTime/life+a), sz=.012+.02*b; vec3 p,v;
+      if(j<22){ float T=t*life; p=A.xyz+d*B.x*T*(.93+.14*c)+s*(b-.5)*.10*T*B.x*.5+vec3(0.,-4.905*T*T,0.); v=d*B.x+vec3(0.,-9.81*T,0.); sz*=smoothstep(.35,.7,t)*B.w; }
+      else { float T=t*life, g=6.2832*c; vec3 L=A.xyz+d*B.x*B.z+vec3(0.,-4.905*B.z*B.z,0.); v=vec3(cos(g)*(.4+b),1.2+1.5*a,sin(g)*(.4+b)); p=L+v*T+vec3(0.,-4.905*T*T,0.); v.y-=9.81*T; sz*=.8*B.w*(1.-t); }
+      vec3 V=normalize(p-uEye), vy=normalize(v-V*dot(v,V)+1e-4), vx=normalize(cross(V,vy)); p+=vx*q.x*sz+vy*q.y*sz*1.8; vP=p; vN=-V; vT=vec4(q,0.,1.); vK=1; gl_Position=sz<.002?vec4(0.,0.,-2.,1.):uVP*vec4(geBend(p),1.); return; }
+    int k=i/32, row=i-k*32; A=uTA[k]; B=uTB[k]; C=uTC[k]; d=vec3(sin(A.w),0.,cos(A.w)); s=vec3(d.z,0.,-d.x);
+    float a=float(gl_VertexID>>1)/8.*6.2831853; int e=gl_VertexID&1; vec2 cs=vec2(cos(a),sin(a));
+    if(row<8){   /* the pipe: up out of the ground, an elbow, the mouth, a lip round it */
+      vK=2; float l=float(row+e)/8.; float up=.55, rr=B.y*1.35+.012+(l>.93?.012:0.); vec3 p, t; vec3 el=A.xyz-d*.42+vec3(0.,.0,0.);
+      if(l<.375){ float u=l/.375; p=mix(el-vec3(0.,1.9,0.),el-vec3(0.,.16,0.),u); t=vec3(0.,1.,0.); } else if(l<.75){ float u=(l-.375)/.375*1.5708; p=el+vec3(0.,-.16,0.)+vec3(0.,sin(u)*.16,0.)+d*(1.-cos(u))*.16; t=normalize(vec3(0.,cos(u),0.)+d*sin(u)); } else { float u=(l-.75)/.25; p=el+d*(.16+u*.26); t=d; }
+      vec3 nb=normalize(cross(s,t)); vN=s*cs.x+nb*cs.y; vP=p+vN*rr; vT=vec4(l,a,0.,1.); gl_Position=C.y<.5?vec4(0.,0.,-2.,1.):uVP*vec4(geBend(vP),1.); return; }
+    float l=float(row-8+e)/24., T=l*B.z, sp0=max(B.x,.2), vy=9.81*T, sp=sqrt(sp0*sp0+vy*vy), r=B.y*sqrt(sp0/sp)*sqrt(max(B.w,.02));   /* the same water every second through a smaller hole: thinner as it speeds up */
+    r*=1.+.10*sin(l*38.-uTime*21.+C.z*5.)*smoothstep(.2,1.,l)+.10*sin(a*3.+l*17.-uTime*9.); vec3 c=A.xyz+d*B.x*T+vec3(0.,-4.905*T*T,0.); c+=s*sin(l*9.-uTime*7.+C.z)*.012*l;
+    vec3 t=normalize(d*sp0+vec3(0.,-vy,0.)), nb=normalize(cross(s,t)); vN=s*cs.x+nb*cs.y; vP=c+vN*r; vT=vec4(l,a,T,B.w); gl_Position=B.w<.02?vec4(0.,0.,-2.,1.):uVP*vec4(geBend(vP),1.); }`;
+const GE_FAUCET_FS = () => GE_HEAD + `in vec3 vP,vN; in vec4 vT; flat in int vK; layout(location=0) out vec4 o0; ${GE_COMMON} uniform samplerCube uSkyCube; uniform sampler2D uScene; uniform vec2 uRes; uniform vec4 uWSt;
+  void main(){ float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist, n=normalize(vN); vec2 suv=gl_FragCoord.xy/uRes; int ci; float sh=geShadow(vP,n,ci); vec3 amb=mix(uAmbG,uAmbS,n.y*.5+.5), Hf=normalize(uSunL-V), c; float a=1.;
+    if(vK==2){ float nl=max(dot(n,uSunL),0.); vec3 alb=vec3(.36,.25,.14)*(.75+.5*noise(vP*9.)); alb=mix(alb,vec3(.16,.33,.27),smoothstep(.52,.72,noise(vP*4.+3.))*.7); vec3 R=reflect(V,n); c=alb*(uSunC*nl*sh+amb+geSpot(vP,n))+textureLod(uSkyCube,R,3.5).rgb/max(uExp,.01)*alb*.7+uSunC*sh*nl*pow(max(dot(n,Hf),0.),60.)*1.2*alb*3.; c*=uExp; }
+    else { vec3 w=uSunC*(.25+.5*sh)*.5+amb; float F=.03+.97*pow(1.-max(dot(n,-V),0.),4.); vec3 R=reflect(V,n); R.y=abs(R.y);
+      if(vK==1){ a=(1.-smoothstep(.5,1.,length(vT.xy)))*.75; c=w*uExp*1.1; }
+      else { float br=smoothstep(.35,1.,vT.x)*smoothstep(.35,.75,noise(vec3(vT.y*2.,vT.x*14.-uTime*16.,3.))); vec4 sc=texture(uScene,suv+n.xz*.035); c=mix(sc.rgb*vec3(.86,.96,.97),textureLod(uSkyCube,R,1.).rgb,F); c=mix(c,w*uExp*1.05,br*.8+.06); a=1.-.55*br*smoothstep(.75,1.,vT.x); }
+      c+=uSunC*uExp*sh*pow(max(dot(n,Hf),0.),180.)*4.; }
+    if(uWSt.x>1.5&&vK<2) c=vec3(1.,.32,.05)*3.*uExp; else if(uWSt.x>.5&&vK<2) c=mix(c,vec3(.75,.9,1.)*(uSunC*.4*sh+amb)*uExp,.6);
+    c=geFog(c,V,dist); o0=vec4(c*a,a); }`;
+class FaucetSystem extends PESystem {
+  static key = 'faucets';
+  static needs = ['water', 'terrain', 'frame'];
+  static uses = ['commands', 'waterPush', 'waterState', 'groundstate', 'events', 'camera'];
+  constructor() {
+    super('water.faucets', { label: 'Water: taps and jets', file: 'water/pe_faucet.js', groups: ['Water'] });
+    this.L = [];
+    this.id = 0;
+    this.demo = 0;
+    this.gen = -1;
+    this.A = new Float32Array(GE_FAUCET_MAX * 4);
+    this.B = new Float32Array(GE_FAUCET_MAX * 4);
+    this.C = new Float32Array(GE_FAUCET_MAX * 4);
+  }
+  init(R) {
+    this.R = R;
+    Predator.step('water.faucets', 'taps: where each one lands, and what that does', (dt, t, P) => this.step(dt, t, P), 97);
+    Predator.define({ passFaucets(X) {
+        const S = Predator.R.faucets;
+        if (S && S.L.length && X.geoOn && X.fin)
+          S.draw(X);
+      } });
+    Predator.pass({ fn: 'passFaucets', sys: 'water.faucets', label: 'taps', reads: 'P geoOn fin U', makes: '', at: 110.5 });
+    if (R.commands)
+      R.commands.on('faucet', a => {
+        if (a === 'off')
+          return this.clear();
+        return this.here(a == null ? 1 : clamp(+a || 1, .05, 1));
+      }, 'faucet [flow 0..1]: a tap pouring into the water in front of the camera; faucet off takes them away');
+    Predator.freshIf('water.faucets', () => {
+      this.clear();
+      this.demo = 0;
+    });
+  }
+  add(o) {
+    if (this.L.length >= GE_FAUCET_MAX)
+      return 0;
+    const T = { id: ++this.id, at: o.at.slice(), yaw: o.yaw || 0, speed: o.speed ?? 1.8, r: o.r ?? .045, flow: o.flow ?? 1, pipe: o.pipe !== false, seed: this.id * .37 % 1, T: .5, wet: 0, next: 0, land: [0, 0, 0] };
+    this.L.push(T);
+    this.settle(T);
+    return T.id;
+  }
+  get(id) {
+    return this.L.find(t => t.id === id) || null;
+  }
+  remove(id) {
+    this.L = this.L.filter(t => t.id !== id);
+  }
+  clear() {
+    this.L.length = 0;
+    return 'no taps';
+  }
+  /* the pipe stands at the bank and points at the water looked at */
+  here(flow) {
+    const Z = this.R.waterPush, c = Z ? Z.focus() : null, w = c ? this.R.water.stillWaterAt(c[0], c[1]) : -1e9;
+    if (!(w > -1e6))
+      return 'no water there';
+    const e = this.R.frame.eye, yaw = Math.atan2(c[0] - e[0], c[1] - e[2]) + 1.2;
+    return this.add({ at: [c[0], w + 1.15, c[1]], yaw, flow });
+  }
+  /* where the arc meets water or ground: the time it falls */
+  settle(T) {
+    const W = this.R.water, H = this.R.terrain, dx = Math.sin(T.yaw), dz = Math.cos(T.yaw);
+    let t = .02;
+    for (; t < 4; t += .02) {
+      const x = T.at[0] + dx * T.speed * t, z = T.at[2] + dz * T.speed * t, y = T.at[1] - 4.905 * t * t, g = H.heightAt(x, z), w = W.stillWaterAt(x, z);
+      if (y < Math.max(g, w)) {
+        T.wet = w > g + .02 ? 1 : 0;
+        T.land = [x, Math.max(g, w), z];
+        break;
+      }
+    }
+    T.T = t;
+  }
+  step(dt, t, P) {
+    if (!!P.faucetDemo !== !!this.demo || (this.demo && this.gen !== this.R.terrain.genN)) {
+      if (this.demo > 0)
+        this.remove(this.demo);
+      this.demo = 0;
+      this.gen = this.R.terrain.genN;
+      if (P.faucetDemo && this.R.terrain.heights)
+        this.demo = this.atLake() || -1;
+    }
+    for (const T of this.L) {
+      if (T.flow < .02 || (T.next -= dt) > 0)
+        continue;
+      T.next = .11;
+      this.settle(T);
+      const Z = this.R.waterPush, v = 9.81 * T.T;
+      if (T.wet && Z)
+        Z.hit(T.land[0] + (Math.sin(t * 37 + T.seed * 9) * .06), T.land[2] + Math.cos(t * 29 + T.seed * 5) * .06, { r: .3, push: Math.min(.05 * v * T.flow * (T.r / .045), .4), foam: Math.min(1.6 * v * T.flow, 9) });
+      else if (this.R.groundstate && this.R.groundstate.wetBlob)
+        this.R.groundstate.wetBlob(T.land, .9, .5 * T.flow);
+    }
+  }
+  atLake() { /* the near bank of the deepest lake: walk from its middle until the water is shallow */
+    const A = this.R.camera.bmAnchor('lake'), W = this.R.water, H = this.R.terrain;
+    for (let k = 0; k < 12; k++) {
+      const a = A.a + .7 + Math.PI + k * .5, x0 = Math.sin(a), z0 = Math.cos(a);
+      for (let d = 1; d < 40; d += .5) {
+        const x = A.x + x0 * d, z = A.z + z0 * d, w = W.stillWaterAt(x, z), dp = w - H.heightAt(x, z);
+        if (!(w > -1e6))
+          break;
+        if (dp < .5)
+          return this.add({ at: [x, w + 1.15, z], yaw: a + Math.PI });
+      }
+    }
+    return 0;
+  }
+  draw(X) {
+    const { P, U, RF } = X, g = X.g || this.R.frame.g, n = this.L.length;
+    this.L.forEach((T, i) => {
+      this.A.set([T.at[0], T.at[1], T.at[2], T.yaw], i * 4);
+      this.B.set([T.speed, T.r, T.T, T.flow], i * 4);
+      this.C.set([T.land[1], T.pipe ? 1 : 0, T.seed, T.wet], i * 4);
+    });
+    const p = this.p || (this.p = geProgram(GE_FAUCET_FS(), GE_FAUCET_VS));
+    target(X.buf.fin);
+    gl.enable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+    geUse(p, { ...U, uScene: g.T[0], uRes: [X.w, X.h], uTime: this.R.core.time, uPart: 0 });
+    gl.uniform4fv(p.u.uTA, this.A);
+    gl.uniform4fv(p.u.uTB, this.B);
+    gl.uniform4fv(p.u.uTC, this.C);
+    (RF || FXR.refl).bindCube(p, 'uSkyCube', this.R.core.skyState.tex, 24);
+    gl.bindVertexArray(emptyVAO);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 18, 32 * n);
+    gl.depthMask(false);
+    gl.uniform1f(p.u.uPart, 1);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 40 * n);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.DEPTH_TEST);
+    gl.bindVertexArray(quadVAO);
+  }
+  report() {
+    return { taps: this.L.length, list: this.L.map(T => ({ id: T.id, at: T.at.map(v => +v.toFixed(1)), lands: T.land.map(v => +v.toFixed(1)), inWater: !!T.wet, seconds: +T.T.toFixed(2) })) };
+  }
+  line() {
+    return this.L.length ? `taps: ${this.L.length} running` : 'taps: none';
+  }
+}
+GE_NOCACHE.uPart = 1;
+Predator.auto(FaucetSystem, 'Faucets');
+Object.assign(GameEngine.schema.Water, { faucetDemo: { v: false, label: 'A tap pouring into the lake' } });
+
+/* =====================================================================
+   Predator Engine · water system · the look of still and running water, and a finer mesh near the camera (water/pe_water_near.js): class WaterNear (WaterNear). v197.  @after engine/water/pe_water_push.js
+   field      hands every shader the shared wave field's settings (water/water_field_shared.js): caustics that are strong near the eye and cost nothing far off,
+        ripples on lakes and rivers from the same waves as the sea (masked by depth, wind and flow), rain rings.
+   near mesh  the lakes', rivers' and old sea's mesh has the height map's 3.5 m cells: too coarse for a ring from a stone. Within nearSize metres of the camera a
+        grid of 0.3 to 0.6 m cells is drawn instead. It lies on exactly the same triangles, so there is no crack, and adds what the push map
+        (water/pe_water_push.js) and the short waves do; at its rim that fades to nothing. The FFT ocean has its own detail levels and does not use it.
+   Settings (Water): waterField, causNear, causFar, waterNear, rainRings, riverStyle. Uses no texture of its own.
+   ===================================================================== */
+const GE_WVS_NEAR = () => `#version 300 es
+  precision highp float; precision highp int; precision highp sampler2D; uniform sampler2D uT,uW; uniform mat4 uVP; uniform float uTime,uS; uniform int uN; uniform vec4 uWNr,uWSt; uniform float uWCells;
+  ${GE_WAVES} ${GE_WAKE} ${GE_BEND} out vec3 vP; out vec2 vQ;
+#if defined(GE_FIELD)&&!defined(GE_FFTSEA)
+  uniform highp sampler2DArray uFG; uniform vec4 uFL,uFSV;
+#endif
+  vec4 cornerY(ivec2 c){ c=clamp(c,ivec2(0),ivec2(uN-1)); vec4 t=texelFetch(uT,c,0); float d=texelFetch(uW,c,0).r, y; if(d>.01) y=t.r+d; else if(t.a>.5&&t.r<-.5) y=0.; else { float s=0., k=0.;
+      for(int i=0;i<4;i++){ ivec2 q=clamp(c+(i==0?ivec2(-1,0):i==1?ivec2(1,0):i==2?ivec2(0,-1):ivec2(0,1)),ivec2(0),ivec2(uN-1)); float dn=texelFetch(uW,q,0).r; if(dn>.01){ s+=texelFetch(uT,q,0).r+dn; k+=1.; } } y=k>0.?min(s/k,t.r):t.r-1.; }
+    vec2 xz=((vec2(c)+.5)/float(uN)-.5)*uS, g; float cr, w=0., k=t.a*smoothstep(.3,4.,d);
+#ifndef GE_FFTSEA
+    if(k>0.) w=geWave(xz,uTime,g,cr)*k*uWSt.w;
+#endif
+    return vec4(y,w,k,d); }
+  void main(){ float M=uWCells; vec2 q=vec2(float(gl_VertexID>>1),float(gl_InstanceID+(gl_VertexID&1))); vec2 xz=uWNr.xy+(q/M*2.-1.)*uWNr.z;
+    vec2 u=(xz/uS+.5)*float(uN)-.5, i0=floor(u), f=u-i0; ivec2 c=ivec2(i0); vec4 a=cornerY(c), d=cornerY(c+ivec2(1,1)), m=f.x>=f.y?cornerY(c+ivec2(1,0)):cornerY(c+ivec2(0,1));
+    vec4 v=f.x>=f.y?a+(m-a)*f.x+(d-m)*f.y:a+(m-a)*f.y+(d-m)*f.x; vec2 e=abs(q/M*2.-1.); float k=1.-smoothstep(.78,.98,max(e.x,e.y)), coarse=v.y, fine=v.y;
+#ifndef GE_FFTSEA
+    vec2 g; float cr; if(v.z>0.&&k>0.) fine=geWave(xz,uTime,g,cr)*v.z*uWSt.w;
+#endif
+    vQ=xz; float wk=geWk(xz).x*smoothstep(0.,.2,v.w+v.z)*uWSt.z; vP=vec3(xz.x,v.x+mix(coarse,fine,k)+wk*k,xz.y); gl_Position=uVP*vec4(geBend(vP),1.); }`;
+class WaterNearSystem extends PESystem {
+  static key = 'waterNear';
+  static needs = ['water', 'terrain', 'frame', 'tiers'];
+  static uses = ['sea', 'waterState', 'commands'];
+  constructor() {
+    super('water.near', { label: 'Water: still-water look, caustics, finer mesh near the camera', file: 'water/pe_water_near.js', groups: ['Water'] });
+    this.u = [0, 0, 0, 0];
+    this.progs = new WeakMap();
+    this.drawn = 0;
+  }
+  isOn(P) {
+    return P.waterField !== false;
+  }
+  init(R) {
+    this.R = R;
+    Predator.uniforms('water.near', 2, X => this.shared(X.P));
+  }
+  shared(P) {
+    const on = P.waterField !== false, S = this.R.sea ? this.R.sea.rippleVar() : 0, wet = P.rainRings === false ? 0 : { Rain: .8, Storm: 1, Hail: .55 }[P.weather] || 0;
+    /* the ripples' height: the field's own slopes brought to the same steepness whatever the sea is doing */
+    return { uCN: [on ? 1 : 0, P.causNear ?? 2, 26, P.causFar ?? 110], uW2: [on ? 1 : 0, wet, P.riverStyle === GE_RIVER_STYLES[1] ? 1 : 0, S ? .075 / Math.max(Math.sqrt(S), .004) : 0], uWNr: this.u };
+  }
+  /* before the water is drawn: where the patch is this frame (the big mesh leaves it out) */
+  place(P, X) {
+    const e = X.eye, T = this.R.terrain, U = this.u, W = this.R.water;
+    U[2] = 0;
+    if (P.waterNear === false || !X.geoOn || (X.PN && X.alt > 400))
+      return false;
+    const q = GE_TIERS.indexOf(this.R.tiers.now), M = this.M = q <= 1 ? 96 : q === 2 ? 128 : 192, half = (P.nearSize ?? 44) * .5, hl = Math.hypot(X.cam.f[0], X.cam.f[2]) || 1;
+    let gy = 0, x = e[0], z = e[2];
+    for (let t = 1; t < 60; t *= 1.3) { /* round the place looked at, when that is close; else under the camera */
+      x = e[0] + X.cam.f[0] * t;
+      z = e[2] + X.cam.f[2] * t;
+      const w = W.stillWaterAt(x, z);
+      gy = Math.max(T.heightAt(x, z), w);
+      if (e[1] + X.cam.f[1] * t < gy)
+        break;
+    }
+    if (Math.hypot(x - e[0], z - e[2]) > half * 1.5 || Math.abs(e[1] - gy) > 45)
+      return false;
+    const cell = half * 2 / M, cx = Math.round((e[0] + x) / 2 / cell) * cell, cz = Math.round((e[2] + z) / 2 / cell) * cell, lim = T.size * .5 - half - 8;
+    if (Math.abs(cx) > lim || Math.abs(cz) > lim)
+      return false;
+    let wet = false;
+    for (let j = -2; j <= 2 && !wet; j++)
+      for (let i = -2; i <= 2 && !wet; i++)
+        wet = W.stillWaterAt(cx + i * half * .45, cz + j * half * .45) > -1e6;
+    if (!wet)
+      return false;
+    U[0] = cx;
+    U[1] = cz;
+    U[2] = half;
+    return true;
+  }
+  /* the patch with the same shading program (P0) and uniforms the big mesh was just drawn with */
+  draw(P0, uni, bind) {
+    this.drawn = 0;
+    if (!this.u[2])
+      return;
+    let p = this.progs.get(P0);
+    if (!p) {
+      p = geProgram(P0._src[0], GE_WVS_NEAR());
+      p._tag = 'water near';
+      this.progs.set(P0, p);
+    }
+    const U = this.u;
+    geUse(p, { ...uni, uWNr: [U[0], U[1], U[2], 1], uWCells: this.M });
+    bind(p);
+    gl.bindVertexArray(emptyVAO);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 2 * (this.M + 1), this.M);
+    this.drawn = this.M * this.M * 2;
+  }
+  line() {
+    return this.drawn ? `water near the camera: ${this.M} x ${this.M} cells of ${(this.u[2] * 2 / this.M).toFixed(2)} m` : 'water near the camera: none in view';
+  }
+}
+const GE_RIVER_STYLES = ['Natural', 'Stylized (cell foam)'];
+Predator.auto(WaterNearSystem, 'WaterNear');
+Object.assign(GameEngine.schema.Water, { waterField: { v: true, label: 'One wave field for all water: ripples and caustics of lakes, rivers and sea from the same waves (off = each its own noise, as before)' },
+  causNear: { v: 2, min: 0, max: 4, step: .05, label: 'Caustics close up: how strong', when: P => P.waterField !== false }, causFar: { v: 110, min: 20, max: 400, step: 5, label: 'Caustics end at (m)', when: P => P.waterField !== false },
+  waterNear: { v: true, label: 'Finer water mesh near the camera (rings and wakes in lakes and rivers)' }, nearSize: { v: 44, min: 20, max: 90, step: 2, label: 'Finer water mesh: size (m)', when: P => P.waterNear !== false },
+  rainRings: { v: true, label: 'Rain makes rings on the water' }, riverStyle: { v: GE_RIVER_STYLES[0], options: GE_RIVER_STYLES, label: 'Rivers and falls look' } });
+/* rain rings on the FFT ocean's own shader too */
+function geOceanFs(src) {
+  const a = 'vec2(0.2)) + wk.yz;';
+  return src.includes(a) ? src.replace('void main(', 'uniform vec4 uW2; ' + GE_RAIN_GLSL + '\nvoid main(').replace(a, a + ' if(uW2.y > 0.0 && dist < 60.0) sA += geRain(wp, uTime) * 0.16 * (1.0 - smoothstep(20.0, 60.0, dist));') : src;
+}
+
+/* =====================================================================
+   Predator Engine · water system · ice and lava (water/pe_water_state.js): class WaterStateSystem (WaterState). v197.  @after engine/water/pe_water_near.js
+   The same water mesh with another shader: lakes and rivers (and, if asked, the sea) freeze over or turn to lava.
+   Ice     clear to milky by depth, cracks at three depths inside it, frost and blown snow, a broken white rim along the banks. What lands on it (stones, shots, rocks) cracks
+       it: the push map (water/pe_water_push.js) keeps the damage, plates loosen round a hard hit and dark water shows between them. The player and balls stand on it.
+   Lava    the skin of the volcano demo (repo volcano-lavaflow-ocean, src/volcano/lava_draw.js): plates and ropes carried by the flow, glow by temperature, brighter in the
+       cracks; crusted at the banks, torn open where something lands. Its light goes to the emissive layer. Waterfalls turn with it: frozen, or molten.
+   WaterState.mode(P) -> 0 water, 1 ice, 2 lava · WaterState.solidAt(x,z) the height to stand on, or -1e9 · WaterState.report()
+   Settings (Water): waterState, waterStateSea, iceClear, iceSnow, lavaGlow. Command: state water|ice|lava.
+   Budget: two 512 x 512 tiling textures made once, when first used; nothing while the water is water. With the sea included the mesh is drawn once, else twice.
+   ===================================================================== */
+const GE_WSTATES = ['Water', 'Ice', 'Lava'];
+/* the skin's two textures (from the lava demo): r distance to the nearest crack, g height, b fine noise, a small cracks | rg slopes, b a, more noise */
+const GE_SKIN_TILE = `#version 300 es
+precision highp float; precision highp int; in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uT; uniform float uPass;
+vec2 h2(ivec2 p,int P){ p=((p%P)+P)%P; uvec2 q=uvec2(p)*uvec2(1597334673u,3812015801u)+uint(P)*2798796415u; uint n=(q.x^q.y)*1597334673u; return vec2(n&65535u,(n>>16u)&65535u)/65535.; }
+float vn(vec2 u,int P){ u*=float(P); ivec2 i=ivec2(floor(u)); vec2 f=fract(u); f=f*f*f*(f*(f*6.-15.)+10.);
+  return mix(mix(h2(i,P).x,h2(i+ivec2(1,0),P).x,f.x),mix(h2(i+ivec2(0,1),P).x,h2(i+ivec2(1,1),P).x,f.x),f.y); }
+float fb(vec2 u,int P,int n){ float a=.5,s=0.; for(int k=0;k<n;k++){ s+=a*vn(u,P); P*=2; a*=.5; } return s/(1.-pow(.5,float(n))); }
+vec3 vor(vec2 u,int P){ u*=float(P); ivec2 i=ivec2(floor(u)); vec2 f=fract(u), mr=vec2(0.); float md=8.,e=8.,id=0.; ivec2 mg=ivec2(0);
+  for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ ivec2 g=ivec2(x,y); vec2 r=vec2(g)+h2(i+g,P)*.86+.07-f; float d=dot(r,r); if(d<md){ md=d; mr=r; mg=g; id=h2(i+g,P).y; } }
+  for(int y=-2;y<=2;y++) for(int x=-2;x<=2;x++){ ivec2 g=mg+ivec2(x,y); vec2 r=vec2(g)+h2(i+g,P)*.86+.07-f; if(dot(mr-r,mr-r)>1e-5) e=min(e,dot(.5*(mr+r),normalize(r-mr))); } return vec3(sqrt(md),e,id); }
+void main(){
+  if(uPass<.5){ vec2 w=vec2(fb(vUv,6,4),fb(vUv+.37,6,4))-.5; vec3 v=vor(vUv+w*.12,9), v2=vor(vUv+w*.05+.5,26);
+    float edge=clamp(v.y*2.2,0.,1.), rope=.5+.5*sin((vUv.y*14.+w.x*7.+w.y*4.)*6.2831853+v.z*20.), f=fb(vUv,16,5);
+    float hgt=smoothstep(0.,.35,edge)*(.55+.25*v.z)+.16*rope*smoothstep(.1,.5,edge)+.3*(f-.5)+.10*smoothstep(0.,.3,v2.y);
+    o0=vec4(edge,hgt,f,clamp(v2.y*2.4,0.,1.)); }
+  else { vec2 e=1./vec2(textureSize(uT,0)); float l=texture(uT,vUv-vec2(e.x,0)).g,r=texture(uT,vUv+vec2(e.x,0)).g,d=texture(uT,vUv-vec2(0,e.y)).g,u=texture(uT,vUv+vec2(0,e.y)).g; o0=vec4(vec2(r-l,u-d)*2.+.5,fb(vUv+.2,5,5),fb(vUv+.7,12,5)); }
+}`;
+const GE_LAVA_COL = `
+  /* glow by temperature: dull red, orange, yellow; the strength climbs far faster than the colour turns */
+  vec3 lavaCol(float t){ float k=clamp(t,0.,1.1), k2=k*k; return vec3(1.,.02+.45*k2*k,.004+.16*k2*k2*k2)*(k2*k2*k*7.5)*smoothstep(.2,.42,k); }`;
+/* what both start with: the water's own cut-outs (the near mesh's hole, falls, steep films), then the state's share of the water */
+const GE_WST_HEAD = () => GE_HEAD + `in vec3 vP; in vec2 vQ; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAKE} ${GE_EMIT_GLSL} ${GE_LAVA_COL}
+  uniform sampler2D uT,uW,uSh,uScene,uFallM,uSkA,uSkB; uniform samplerCube uSkyCube; uniform vec2 uRes; uniform vec4 uWNr,uWSt,uWSp; uniform float uWSteep; uniform vec3 uWCol;`;
+const GE_WST_CUT = `if(dot(vP-uEye,uCamF)<.9) discard; vec3 gWn=cross(dFdx(vP),dFdy(vP)); vec2 uv=clamp(vP.xz/uS+.5,0.,1.); vec4 t=texture(uT,uv), w=texture(uW,uv), sh=texture(uSh,uv); float dW=vP.y-t.r; if(dW<0.) discard;
+    if(uWNr.z>0.&&uWNr.w<.5){ vec2 nd=abs(vQ-uWNr.xy); if(max(nd.x,nd.y)<uWNr.z) discard; } if(texture(uFallM,uv).r>.5) discard; if(uWSteep>0.&&abs(gWn.y)<uWSteep*length(gWn)) discard; if(uWSt.y<.5&&t.a>.5) discard;
+    float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist; vec2 suv=gl_FragCoord.xy/uRes; vec3 ng=normalize(gWn); if(ng.y<0.) ng=-ng; float hurt=geWk(vQ).w; bool und=uEye.y<vP.y-.01;`;
+const GE_ICE_FS = () => GE_WST_HEAD() + `
+  /* a crack at a depth inside the ice: seen through the surface, so it slides as the eye moves; few and long, not a net */
+  float crk(vec2 p,float w,float few){ vec4 s=texture(uSkA,p*.021), k=texture(uSkA,p*.0067+.31); return (1.-smoothstep(0.,w,s.r))*smoothstep(few,few+.16,k.b); }
+  void main(){ ${GE_WST_CUT}
+    vec4 a=texture(uSkA,vP.xz*.11), b=texture(uSkB,vP.xz*.11), A=texture(uSkA,vP.xz*.017), B=texture(uSkB,vP.xz*.017); float near=1.-smoothstep(30.,140.,dist);
+    /* what has hit it: plates of about a metre come loose, cracks run out from there */
+    float hit=clamp(hurt,0.,2.); vec4 pl=texture(uSkA,vP.xz*.075+.2); float loose=smoothstep(.55,1.1,hit), gap=(1.-smoothstep(0.,.03+.16*loose,pl.r))*smoothstep(.12,.4,hit), rimH=(1.-smoothstep(.05,.3,pl.r))*smoothstep(.3,.7,hit), fine=(1.-smoothstep(0.,.10,texture(uSkA,vP.xz*.19).r))*smoothstep(.04,.25,hit);
+    vec2 bump=(b.xy-.5)*.35*near+(B.xy-.5)*.5; vec3 n=normalize(mix(vec3(0.,1.,0.),ng,.6)+vec3(-bump.x*.35,0.,-bump.y*.35)); n=normalize(n+vec3(texture(uSkB,vP.xz*.075+.2).x-.5,0.,texture(uSkB,vP.xz*.075+.2).y-.5)*loose*1.1);
+    vec3 rv=refract(V,vec3(0.,1.,0.),.76); vec2 sl=rv.xz/max(-rv.y,.25); float th=min(dW,.9);
+    float c0=crk(vP.xz,.05,.40), c1=crk(vP.xz*1.3+sl*.14*step(.14,dW)+7.,.07,.42), c2=crk(vP.xz*1.7+sl*min(th,.4)+19.,.10,.38), c3=crk(vP.xz*.8+sl*th+31.,.16,.42);
+    float bub=smoothstep(.62,.8,texture(uSkB,(vP.xz+sl*th*.6)*.23).a)*near;
+    vec4 sc=texture(uScene,suv+n.xz*.03); if(sc.a<dist) sc=texture(uScene,suv); float thick=clamp(sc.a-dist,0.,30.); vec3 T=exp(-thick*vec3(.9,.28,.2)*(1.4-.9*uWSp.x));
+    int ci; float shd=geShadow(vP,vec3(0.,1.,0.),ci), nl=max(dot(n,uSunL),0.); vec3 Li=uSunC*(.12+.5*nl)*shd+mix(uAmbG,uAmbS,.9), Lw=uSunC*nl*shd+mix(uAmbG,uAmbS,n.y*.5+.5);
+    float milk=clamp((1.-uWSp.x)*(.22+1.3*(A.b-.42))+.05+.24*c3+.24*c2+.35*bub,0.,1.);
+    vec3 deep=sc.rgb*T+vec3(.018,.085,.12)*Li*uExp*(1.-T.g), ice=vec3(.52,.74,.84)*Li*uExp*.62, col=mix(deep,ice,milk);
+    col=mix(col,vec3(.86,.95,1.)*Li*uExp*.95,clamp(c1*.55+c0*.85,0.,1.));
+    /* the rim: the ice breaks against the bank into white, upended pieces */
+    float rw=.12+.5*texture(uSkA,vP.xz*.045+.4).b, rim=(1.-smoothstep(rw*.35,rw,dW))*(1.-smoothstep(.70,.93,sh.r-.25*(a.b-.5))), rp=1.-smoothstep(0.,.22,a.r);
+    vec3 wht=vec3(.84,.90,.95)*Lw*uExp*.8*(.72+.4*a.g); col=mix(col,wht*(1.-.45*rp),rim*.9);
+    /* snow blown over it, lying in drifts; none where it is smashed */
+    float sn=smoothstep(.70-.42*uWSp.y,.80-.42*uWSp.y,A.b*.6+B.b*.35+a.b*.14)*(1.-smoothstep(.1,.4,hit))*step(.01,uWSp.y); col=mix(col,vec3(.86,.89,.94)*Lw*uExp*.85*(.86+.28*a.b),sn*.95);
+    col=mix(col,vec3(.90,.96,1.)*Li*uExp,clamp(fine*.8+rimH*.75,0.,1.)); col=mix(col,vec3(.012,.05,.07)*Li*uExp,gap*smoothstep(.35,.8,hit));
+    float gls=(1.-sn)*(1.-rim*.8)*(1.-.7*rimH), F=(.03+.97*pow(1.-max(dot(n,-V),0.),5.))*gls; vec3 R=reflect(V,n); R.y=abs(R.y)+.02; R=normalize(R);
+    col=mix(col,textureLod(uSkyCube,R,1.+2.*A.b).rgb,F*.85); vec3 Hf=normalize(uSunL-V); float gg=pow(max(dot(n,Hf),0.),420.)*9.*gls*shd*max(uSunL.y*4.,0.)/(1.+4.*max(uSunL.y,0.)); vec3 gl=uSunC*uExp*gg; col+=gl+geSpot(vP,n)*uExp*mix(ice/max(Li*uExp,vec3(1e-3)),vec3(.8),sn)*.6;
+    if(und){ float c=clamp(milk+c0*.6+c1*.5,0.,1.); col=uSunC*uExp*max(uSunL.y,0.)*shd*mix(vec3(.10,.34,.42),vec3(.35,.62,.70),1.-c)*.55+uAmbS*uExp*.2; col=mix(col,uSunC*uExp*max(uSunL.y,0.)*.9,gap*smoothstep(.35,.8,hit)); }
+    geEm(und?vec3(0.):gl*.35,1.);
+    o0=vec4(mix(texture(uScene,suv).rgb,und?col:geFog(col,V,dist),smoothstep(0.,.06,dW)),min(dist,4.9e4)); }`;
+const GE_WLAVA_FS = () => GE_WST_HEAD() + `
+  void main(){ ${GE_WST_CUT}
+    /* the skin, carried by the flow: two samples take turns, so it never stretches. Rock flows far slower than water */
+    vec2 vel=w.gb*.35*(1.-t.a)+vec2(.10,.06)*t.a; float sp=length(vel); vel*=min(1.,3./max(sp,1e-3)); const float TP=3.4; float f0=fract(uWSp.w/TP), f1=fract(uWSp.w/TP+.5), wm=abs(f0*2.-1.), mv=smoothstep(.02,.2,sp); vec2 s0=vel*(f0-.5)*TP*mv, s1=vel*(f1-.5)*TP*mv;
+    vec2 u0=(vP.xz-s0)*.085, u1=(vP.xz-s1)*.085+vec2(.37,.61)*mv; wm*=mv; vec4 p=mix(texture(uSkA,u0),texture(uSkA,u1),wm), g=mix(texture(uSkB,u0),texture(uSkB,u1),wm);
+    vec2 v0=(vP.xz-s0)*.021+.13, v1=(vP.xz-s1)*.021+vec2(.71,.23)*mv; vec4 P=mix(texture(uSkA,v0),texture(uSkA,v1),wm); vec2 G=mix(texture(uSkB,v0).xy,texture(uSkB,v1).xy,wm)-.5; float near=1.-smoothstep(60.,260.,dist);
+    float drop=smoothstep(.12,.5,1.-ng.y), bank=1.-smoothstep(.05,1.1,dW+(P.b-.5)*.8), hit=clamp(hurt,0.,1.4), slow=.5+.5*sin(uTime*.07+P.b*9.);
+    float skin=clamp(.36+.42*smoothstep(.1,1.4,sp)+.3*drop+.10*slow-.26*bank+.55*smoothstep(.1,.9,hit),0.,1.), age=clamp(.55*bank+.25*(1.-slow)-hit,0.,1.);
+    float un=(p.b-.5)*.34+(P.b-.5)*.42, K=skin+un*smoothstep(.05,.5,skin)*(1.25-skin), open=(1.-.7*age);
+    float c1=1.-smoothstep(.02,.10+.26*open,P.r), c2=(1.-smoothstep(0.,.08+.22*open,p.r))*(.45+.55*near), crack=max(c1,c2*.85)*open; K=max(K,crack*.97*(1.-.5*bank)); K-=.10*smoothstep(.3,.9,p.g)*(1.-smoothstep(.75,.95,skin));
+    vec3 em=lavaCol(K)*uWSp.z; float rock=1.-smoothstep(.5,.85,K); vec2 bump=((g.xy-.5)*2.4*near+G*3.6)*(.35+.65*rock); vec3 n=normalize(mix(vec3(0.,1.,0.),ng,.8)+vec3(-bump.x,0.,-bump.y));
+    float ao=mix(1.,.45+.55*smoothstep(.05,.7,p.g),.8)*mix(1.,.6+.4*smoothstep(0.,.5,P.g),.7); vec3 alb=mix(vec3(.030,.027,.027),vec3(.085,.078,.074),age*(.4+.6*g.b))*(.65+.7*p.b); alb=mix(alb,vec3(.05,.022,.012),smoothstep(.2,.45,skin)*.6);
+    int ci; float sh1=geShadow(vP,n,ci), nl=max(dot(n,uSunL),0.), nv=max(dot(n,-V),0.); vec3 Hf=normalize(uSunL-V), amb=mix(uAmbG,uAmbS,n.y*.5+.5); float gl=mix(18.,60.,1.-age);
+    vec3 c=alb*(uSunC*nl*sh1+amb*ao+geSpot(vP,n))+uSunC*sh1*nl*pow(max(dot(n,Hf),0.),gl)*(gl+8.)*.003*rock+amb*(.04+.5*pow(1.-nv,5.))*.4*ao*rock;
+    if(und){ c=vec3(0.); em=lavaCol(.7)*uWSp.z; } vec3 L=(c+em)*uExp; float ed=smoothstep(0.,.05,dW); o0=vec4(mix(texture(uScene,suv).rgb,geFog(L,V,dist),ed),min(dist,4.9e4)); geEm(max(geFog(em*uExp,V,dist)-geFog(vec3(0.),V,dist),0.)*ed,1.); }`;
+class WaterStateSystem extends PESystem {
+  static key = 'waterState';
+  static needs = ['water', 'terrain'];
+  static uses = ['commands', 'waterNear', 'waterPush'];
+  constructor() {
+    super('water.state', { label: 'Water: frozen, or lava', file: 'water/pe_water_state.js', groups: ['Water'] });
+    this.p = {};
+    this.T = null;
+    this.m = 0;
+    this.sea = 0;
+    this.flowT = 0;
+  }
+  init(R) {
+    this.R = R;
+    Predator.uniforms('water.state', 2, X => this.uniforms(X.P));
+    if (R.commands)
+      R.commands.on('state', s => GE.set({ waterState: GE_WSTATES.find(v => v.toLowerCase() === String(s).toLowerCase()) || GE_WSTATES[0] }), 'state water|ice|lava: what the lakes and rivers are');
+    Predator.freshIf('water.state', () => {
+      this.flowT = 0;
+    });
+  }
+  /* 0 water, 1 ice, 2 lava: this frame */
+  now() {
+    return this.m;
+  }
+  mode(P) {
+    return Math.max(0, GE_WSTATES.indexOf(P.waterState));
+  }
+  uniforms(P) {
+    this.m = this.mode(P);
+    this.sea = this.m && P.waterStateSea ? 1 : 0;
+    if (this.m && !this.T)
+      this.tiles();
+    this.flowT += Math.min(this.R.core.lastDt || .016, .1);
+    /* uWSt: the state, the sea too, how much the surface may heave (ice lies flat; lava swells a little) | uWSp: ice clear, snow, lava glow, the lava's clock */
+    const U = { uWSt: [this.m, this.sea, this.m === 1 ? 0 : 1, this.m && this.sea ? (this.m === 1 ? 0 : .3) : 1], uWSp: [P.iceClear ?? .55, P.iceSnow ?? .2, P.lavaGlow ?? 1, this.flowT] };
+    if (this.m)
+      Object.assign(U, { uSkA: { tex: this.T[0] }, uSkB: { tex: this.T[1] } });
+    return U;
+  }
+  tiles() {
+    const n = 512, fb = gl.createFramebuffer(), af = gl.getExtension('EXT_texture_filter_anisotropic'), p = geProgram(GE_SKIN_TILE), was = gl.getParameter(gl.FRAMEBUFFER_BINDING), vp = gl.getParameter(gl.VIEWPORT), mk = () => {
+      const t = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texStorage2D(gl.TEXTURE_2D, 10, gl.RGBA8, n, n);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      return t;
+    };
+    const T = this.T = [mk(), mk()];
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    T.forEach((t, i) => {
+      geUse(p, { uT: { tex: T[0] }, uPass: i });
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+      if (!i) {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, null); /* not read while it is drawn into */
+      }
+      gl.viewport(0, 0, n, n);
+      gl.bindVertexArray(quadVAO);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      if (af)
+        gl.texParameterf(gl.TEXTURE_2D, af.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+    });
+    gl.bindFramebuffer(gl.FRAMEBUFFER, was);
+    gl.viewport(vp[0], vp[1], vp[2], vp[3]);
+    gl.deleteFramebuffer(fb);
+  }
+  /* the frozen or molten part of the water, right after the mesh was drawn for the part that is still water (render.js) */
+  draw(P, uni, grid, near, bind) {
+    if (!this.m)
+      return;
+    let p = this.p[this.m];
+    if (!p) {
+      p = this.p[this.m] = geProgram(this.m === 1 ? GE_ICE_FS() : GE_WLAVA_FS(), GE_WVS);
+      p._tag = 'water ' + GE_WSTATES[this.m].toLowerCase();
+    }
+    geUse(p, uni);
+    bind(p);
+    gl.bindVertexArray(emptyVAO);
+    grid();
+    if (near)
+      this.R.waterNear.draw(p, uni, bind);
+  }
+  /* ice bears weight: the height to stand on at a place, or -1e9 */
+  solidAt(x, z) {
+    if (this.m !== 1)
+      return -1e9;
+    const w = this.R.water.stillWaterAt(x, z), h = this.R.terrain.heightAt(x, z);
+    return w > h + .03 && (this.sea || w > .02 || !this.R.water.seaBase) ? w : -1e9;
+  }
+  /* something hard lands on the ice: the push map keeps the damage */
+  struck(x, z, r, v, dt) {
+    const Z = this.R.waterPush;
+    if (Z && v > 1.5)
+      Z.hit(x, z, { r: Math.max(.5, r * 2 + v * .07), foam: Math.min(v * 1.6 * (.4 + r), 22) });
+  }
+  report() {
+    return { state: GE_WSTATES[this.m], sea: !!this.sea };
+  }
+  line() {
+    return this.m ? `water state: ${GE_WSTATES[this.m].toLowerCase()}${this.sea ? ', the sea too' : ', lakes and rivers'}` : 'water state: water';
+  }
+}
+Predator.auto(WaterStateSystem, 'WaterState');
+Object.assign(GameEngine.schema.Water, { waterState: { v: GE_WSTATES[0], options: GE_WSTATES, label: 'Lakes and rivers are' }, waterStateSea: { v: false, label: 'The sea too (with the old sea surface)', when: P => P.waterState && P.waterState !== GE_WSTATES[0] },
+  iceClear: { v: .55, min: 0, max: 1, step: .05, label: 'Ice: how clear', when: P => P.waterState === GE_WSTATES[1] }, iceSnow: { v: .2, min: 0, max: 1, step: .05, label: 'Ice: snow on it', when: P => P.waterState === GE_WSTATES[1] },
+  lavaGlow: { v: 1, min: .2, max: 3, step: .1, label: 'Lava: glow', when: P => P.waterState === GE_WSTATES[2] } });
 
 /* =====================================================================
    Predator Engine · renderer · constants, shader text and helpers of pe_velocity.js that other systems use (renderer/pe_velocity_shared.js). v192.
@@ -54783,11 +55898,11 @@ if (Workers.early)
   Workers.early();
 const BgJobs = Predator.make(BgJobSystem); /* v187: ground layers, plants, bark, relief, detail, cliff map, rock merge, local nav, probe light, light map, packed assets and the first world on the worker pool (core/pe_bg_jobs.js) */
 /* systems spread over several files: each file adds its part (Predator.part); the fields only that system writes live in it, the rest stay on the engine object */
-const WaterSys = Predator.make(Predator.partClass('water', 'water', ['terrain', 'vegetation', 'ocean', 'lighting', 'player', 'effects', 'emissive', 'weather', 'sea', 'frame', 'camera'])); /* lakes, rivers, falls, the under-water view, the sea probe */
+const WaterSys = Predator.make(Predator.partClass('water', 'water', ['terrain', 'vegetation', 'ocean', 'lighting', 'player', 'effects', 'emissive', 'weather', 'sea', 'frame', 'camera', 'waterNear', 'waterState'])); /* lakes, rivers, falls, the under-water view, the sea probe */
 const TerrainSys = Predator.make(Predator.partClass('terrain', 'terrain', ['hidden', 'input', 'water', 'texcomp', 'player', 'vegetation', 'frame', 'roads', 'worldRules', 'entities', 'props', 'rocks', 'leaves', 'lighting', 'planet', 'spatial', 'tiers'])); /* heights each frame, editing, relief, the baked ground */
 const RoadSys = Predator.make(Predator.partClass('roads', 'roads', ['terrain', 'water', 'texcomp', 'groundContact', 'meshlets', 'planet'])); /* roads: graded, meshed, drawn */
-const PhysicsSys = Predator.make(Predator.partClass('physics', 'physics', ['entities', 'player', 'holes', 'terrain', 'water', 'spatial', 'interiors', 'events', 'vegetation'])); /* collision queries and moving objects */
-const CameraSys = Predator.make(Predator.partClass('camera', 'camera', ['gui', 'player', 'tiers', 'terrain', 'water', 'entities', 'frame', 'holes', 'spatial', 'vehicles', 'events', 'renderer'])); /* bookmarks and named places (the rigs and fly camera are still old form) */
+const PhysicsSys = Predator.make(Predator.partClass('physics', 'physics', ['entities', 'player', 'holes', 'terrain', 'water', 'spatial', 'interiors', 'events', 'vegetation', 'waterState'])); /* collision queries and moving objects */
+const CameraSys = Predator.make(Predator.partClass('camera', 'camera', ['gui', 'player', 'tiers', 'terrain', 'water', 'entities', 'frame', 'holes', 'spatial', 'vehicles', 'events', 'renderer', 'vegetation'])); /* bookmarks and named places (the rigs and fly camera are still old form) */
 const PlayerSys = Predator.make(Predator.partClass('player', 'player', ['terrain', 'water', 'vegetation', 'frame', 'camera', 'gui', 'physics', 'planet', 'entities']));
 const FxSys = Predator.make(Predator.partClass('effects', 'effects', ['entities']));
 const GuiSys = Predator.make(Predator.partClass('gui', 'gui', ['lighting', 'vegetation', 'water', 'weather', 'tiers', 'renderer', 'player', 'camera']));

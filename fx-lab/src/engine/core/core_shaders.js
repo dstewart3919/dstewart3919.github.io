@@ -43,6 +43,31 @@ function geVFKey(P) {
   }
   return P._vfK;
 }
+/* v197: a sampler nobody has set yet reads unit 0. When an array or cube sampler and a plain one both sit there, the browser refuses the draw ("two textures of different
+   types use the same sampler location"). So a program's array, cube, 3D and shadow samplers start on units of their own, past those textures are bound to; the first real binding moves them. */
+function gePark(p, all) {
+  const flat = [];
+  let mixed = false;
+  if (gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS) >= 32)
+    for (let i = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) - 1; i >= 0; i--) {
+      const f = gl.getActiveUniform(p, i), t = f.type, n = t === gl.SAMPLER_2D_ARRAY ? 28 : t === gl.SAMPLER_CUBE ? 29 : t === gl.SAMPLER_3D ? 30 : t === gl.SAMPLER_2D_SHADOW || t === gl.SAMPLER_2D_ARRAY_SHADOW ? 31 : 0;
+      if (n && f.size === 1) {
+        const l = gl.getUniformLocation(p, f.name);
+        mixed = true;
+        if (gl.getUniform(p, l) === 0)
+          gl.uniform1i(l, n);
+      }
+      else if (all && t === gl.SAMPLER_2D && f.size === 1)
+        flat.push(f.name);
+    }
+  if (mixed)
+    for (const k of flat) { /* and the plain ones, which geUse sets as it binds them: one left out (no leaf texture on a blade of grass) must not sit on the shadow map's unit */
+      const l = gl.getUniformLocation(p, k);
+      if (gl.getUniform(p, l) === 0)
+        gl.uniform1i(l, 27);
+    }
+  return {};
+}
 function geUse(P, uni) {
   if (typeof GE_EMHOOK === 'function')
     GE_EMHOOK(P); /* v180: the emissive layer turns its slot on for glowing programs only (renderer/pe_emissive.js) */
@@ -70,7 +95,7 @@ function geUse(P, uni) {
     }
   }
   gl.useProgram(P.p);
-  const L = P.u, C = L.__c || (L.__c = {});
+  const L = P.u, C = L.__c || (L.__c = gePark(P.p, true));
   let unit = 0;
   for (const k in uni) {
     const loc = L[k];
@@ -186,7 +211,10 @@ const GE_CEL = `
   vec3 geCelWhite(vec3 sunC,vec3 amb,vec3 L){ return sunC*(max(L.y,0.)*.75+.1)+amb*.95; }
   vec3 geCelBands(vec3 c,float ref,float steps){ float l=max(max(c.r,c.g),max(c.b,1e-6)), x=sqrt(min(l/ref,4.))*steps, f=fract(x), q=(floor(x)+smoothstep(.4,.6,f))/steps; q=max(q,.45/steps); return c*(q*q*ref/l); }`;
 const GE_CAUS = `
-#ifdef GE_FFTSEA
+#if defined(GE_FIELD)&&!defined(GE_FFTSEA)
+  uniform highp sampler2DArray uFG; uniform vec4 uFL,uFSV;   /* the shared wave field without the FFT ocean (water/water_field_shared.js) */
+#endif
+#if defined(GE_FFTSEA)||defined(GE_FIELD)
   uniform vec4 uFCP;
   vec3 geCaus(vec2 sp,float depth,float sy){ float s=.25*depth/max(sy,.2), lk=log2(uFCP.w/(s*uFCP.x)), l1=max(uFCP.y-lk,0.), l2=max(uFCP.z-lk,0.); bool fine=l2<5.5;
     vec2 g=textureLod(uFG,vec3(sp/uFL.y,1.),l1).xy; if(fine) g+=textureLod(uFG,vec3(sp/uFL.z,2.),l2).xy; vec2 x=sp-s*g;
@@ -330,10 +358,11 @@ const GE_COMMON = `
 const GE_PVS = `#version 300 es
   precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aC; layout(location=3) in vec2 aUV; layout(location=4) in vec4 aW; layout(location=5) in vec4 aI0; layout(location=6) in vec4 aI1;
   uniform mat4 uVP; uniform float uTime,uWindK,uWind; ${GE_BEND} out vec3 vW,vN,vC; out vec2 vUv; out float vH;
+  ${GE_TOUCH_GLSL}
   /* instance: position + turn | scale, wind amount, plant height, seed.  wind attribute (DynamicPlants): g = branch / blade bend, b = phase, a = (height / plant height)^2 */
   void main(){ float c=cos(aI0.w), s=sin(aI0.w); mat3 R=mat3(c,0.,-s, 0.,1.,0., s,0.,c); vec3 lp=R*(aP*aI1.x); vec2 wd=vec2(cos(uWind),sin(uWind));
     float ph=uTime*(1.1+.5*fract(aI1.w*7.3))+aI0.x*.21+aI0.z*.17, k=uWindK*aI1.y;
-    lp.xz+=wd*((.6+sin(ph)+.4*sin(ph*2.3+1.7))*aW.a*.05*aI1.z+sin(ph*3.1+aW.b*6.283)*aW.g*.03*aI1.x)*k;
+    lp.xz+=wd*((.6+sin(ph)+.4*sin(ph*2.3+1.7))*aW.a*.05*aI1.z+sin(ph*3.1+aW.b*6.283)*aW.g*.03*aI1.x)*k; if(uWindK>0.) geTouch(aI0.xyz,lp,aI1.y,aI1.w);
     vW=aI0.xyz+lp; vN=R*aN; vC=aC; vUv=aUV; vH=lp.y; gl_Position=uVP*vec4(geBend(vW),1.); }`;
 const GE_CONIFERS = ['Conifer', ...Object.keys(DP.tree.TREE_PRESETS).filter(k => k !== 'Conifer' && /conifer|pine|spruce|redwood|cypress|\bfir\b|cedar|larch|sequoia/i.test(k) && !DP.tree.BUSH_PRESETS.includes(k))].filter(k => DP.tree.TREE_PRESETS[k]); /* v161: every conifer preset DynamicPlants has */
 const GE_BROAD = Object.keys(DP.tree.TREE_PRESETS).filter(k => !DP.tree.BUSH_PRESETS.includes(k) && !GE_CONIFERS.includes(k));

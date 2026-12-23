@@ -1,7 +1,7 @@
 {
  "totals": {
-  "systems": 111,
-  "classes": 101,
+  "systems": 116,
+  "classes": 106,
   "engine": 0,
   "engineW": 0,
   "state": 0,
@@ -694,7 +694,9 @@
     "weather",
     "sea",
     "frame",
-    "camera"
+    "camera",
+    "waterNear",
+    "waterState"
    ],
    "uses": [
     "terrain",
@@ -702,6 +704,8 @@
     "vegetation",
     "ocean",
     "lighting",
+    "waterNear",
+    "waterState",
     "player",
     "effects",
     "emissive",
@@ -1840,7 +1844,8 @@
     "spatial",
     "vehicles",
     "events",
-    "renderer"
+    "renderer",
+    "vegetation"
    ],
    "uses": [
     "player",
@@ -1848,6 +1853,7 @@
     "core",
     "terrain",
     "water",
+    "vegetation",
     "entities",
     "gui",
     "frame",
@@ -2170,14 +2176,14 @@
    ],
    "uses": [
     "tiers",
+    "core",
     "sync",
     "pbo",
     "data",
     "fbo",
     "log",
     "commands",
-    "sea",
-    "core"
+    "sea"
    ],
    "undeclared": [],
    "provides": {
@@ -2190,6 +2196,7 @@
      "watch",
      "check",
      "uniforms",
+     "rippleVar",
      "hud"
     ],
     "iface": [
@@ -2552,6 +2559,59 @@
     ]
    },
    "settings": [],
+   "reaches": {
+    "engine": {},
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 0,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "vegetation.touch",
+   "key": "plantTouch",
+   "global": "PlantTouch",
+   "kind": "class",
+   "files": [
+    "engine/vegetation/pe_plant_touch.js"
+   ],
+   "needs": [
+    "frame",
+    "player",
+    "water",
+    "terrain"
+   ],
+   "optional": [
+    "vehicles",
+    "boat",
+    "rocks"
+   ],
+   "uses": [
+    "frame",
+    "water",
+    "player",
+    "vehicles",
+    "boat",
+    "rocks"
+   ],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "isOn",
+     "step",
+     "skips",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [
+    "Plants"
+   ],
    "reaches": {
     "engine": {},
     "state": {},
@@ -4311,7 +4371,8 @@
     "spatial",
     "interiors",
     "events",
-    "vegetation"
+    "vegetation",
+    "waterState"
    ],
    "uses": [
     "entities",
@@ -4319,6 +4380,7 @@
     "holes",
     "terrain",
     "water",
+    "waterState",
     "spatial",
     "interiors",
     "events",
@@ -4779,10 +4841,13 @@
     "sea",
     "tiers"
    ],
-   "optional": [],
+   "optional": [
+    "waterPush"
+   ],
    "uses": [
     "wake",
     "sea",
+    "waterPush",
     "boat",
     "tiers"
    ],
@@ -4802,6 +4867,82 @@
     "engineNames": []
    },
    "settings": [],
+   "reaches": {
+    "engine": {},
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 0,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "water.push",
+   "key": "waterPush",
+   "global": "WaterPush",
+   "kind": "class",
+   "files": [
+    "engine/water/pe_water_push.js"
+   ],
+   "needs": [
+    "wake",
+    "water",
+    "terrain",
+    "frame",
+    "tiers",
+    "vegetation",
+    "events",
+    "player"
+   ],
+   "optional": [
+    "rocks",
+    "boat",
+    "spray",
+    "commands",
+    "sea",
+    "waterState",
+    "log"
+   ],
+   "uses": [
+    "commands",
+    "waterState",
+    "events",
+    "spray",
+    "water",
+    "player",
+    "frame",
+    "terrain",
+    "rocks",
+    "boat",
+    "vegetation",
+    "tiers",
+    "log",
+    "wake"
+   ],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "ready",
+     "isOn",
+     "rnd",
+     "hit",
+     "splash",
+     "stone",
+     "focus",
+     "level",
+     "look",
+     "step",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [
+    "Water"
+   ],
    "reaches": {
     "engine": {},
     "state": {},
@@ -6986,6 +7127,176 @@
    }
   },
   {
+   "name": "water.faucets",
+   "key": "faucets",
+   "global": "Faucets",
+   "kind": "class",
+   "files": [
+    "engine/water/pe_faucet.js"
+   ],
+   "needs": [
+    "water",
+    "terrain",
+    "frame"
+   ],
+   "optional": [
+    "commands",
+    "waterPush",
+    "waterState",
+    "groundstate",
+    "events",
+    "camera"
+   ],
+   "uses": [
+    "faucets",
+    "commands",
+    "waterPush",
+    "water",
+    "frame",
+    "terrain",
+    "groundstate",
+    "camera",
+    "core"
+   ],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "add",
+     "get",
+     "remove",
+     "clear",
+     "here",
+     "settle",
+     "step",
+     "atLake",
+     "draw",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [
+    "Water"
+   ],
+   "reaches": {
+    "engine": {},
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 0,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "water.near",
+   "key": "waterNear",
+   "global": "WaterNear",
+   "kind": "class",
+   "files": [
+    "engine/water/pe_water_near.js"
+   ],
+   "needs": [
+    "water",
+    "terrain",
+    "frame",
+    "tiers"
+   ],
+   "optional": [
+    "sea",
+    "waterState",
+    "commands"
+   ],
+   "uses": [
+    "sea",
+    "terrain",
+    "water",
+    "tiers"
+   ],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "isOn",
+     "shared",
+     "place",
+     "draw",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [
+    "Water"
+   ],
+   "reaches": {
+    "engine": {},
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 0,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "water.state",
+   "key": "waterState",
+   "global": "WaterState",
+   "kind": "class",
+   "files": [
+    "engine/water/pe_water_state.js"
+   ],
+   "needs": [
+    "water",
+    "terrain"
+   ],
+   "optional": [
+    "commands",
+    "waterNear",
+    "waterPush"
+   ],
+   "uses": [
+    "commands",
+    "core",
+    "waterNear",
+    "water",
+    "terrain",
+    "waterPush"
+   ],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "now",
+     "mode",
+     "uniforms",
+     "tiles",
+     "draw",
+     "solidAt",
+     "struck",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [
+    "Water"
+   ],
+   "reaches": {
+    "engine": {},
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 0,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
    "name": "renderer.velocity",
    "key": "velocity",
    "global": "Velocity",
@@ -7759,6 +8070,7 @@
     "gui": 1,
     "effects": 6,
     "water.sea": 1,
+    "vegetation.touch": 4,
     "terrain.stream": 1,
     "world.interiors": 7,
     "ai.nav": 1,
@@ -7786,6 +8098,9 @@
     "renderer.prewarm": 1,
     "renderer.postAudit": 1,
     "living.fauna": 1,
+    "water.faucets": 1,
+    "water.near": 1,
+    "water.state": 1,
     "renderer.velocity": 3,
     "renderer.taaSharp": 1,
     "renderer.hidden": 1
@@ -7830,7 +8145,8 @@
     "gui": 1,
     "world.interiors": 2,
     "water.ocean": 1,
-    "renderer.prewarm": 1
+    "renderer.prewarm": 1,
+    "water.near": 1
    },
    "D": {
     "renderer": 2,
@@ -7842,7 +8158,8 @@
     "renderer": 2,
     "sky": 3,
     "water": 2,
-    "water.ocean": 1
+    "water.ocean": 1,
+    "water.faucets": 1
    },
    "sunC": {
     "renderer": 2,
@@ -7876,6 +8193,7 @@
     "vegetation": 1,
     "lighting": 2,
     "water": 2,
+    "vegetation.touch": 2,
     "terrain.stream": 1,
     "world.interiors": 1,
     "ai.nav": 1,
@@ -7885,6 +8203,7 @@
     "lighting.clusters": 1,
     "renderer.prewarm": 1,
     "renderer.postAudit": 1,
+    "water.near": 1,
     "renderer.velocity": 5,
     "renderer.hidden": 1
    },
@@ -7932,6 +8251,7 @@
     "renderer.ssr": 1,
     "renderer.prewarm": 1,
     "renderer.postAudit": 1,
+    "water.near": 5,
     "renderer.velocity": 7,
     "renderer.hidden": 1
    },
@@ -7971,6 +8291,8 @@
     "renderer.rtrace": 1,
     "renderer.postAudit": 1,
     "living.fauna": 1,
+    "water.faucets": 1,
+    "water.near": 1,
     "renderer.hidden": 1
    },
    "F": {
@@ -8050,6 +8372,7 @@
     "water.ocean": 1,
     "renderer.ssr": 1,
     "renderer.prewarm": 1,
+    "water.faucets": 1,
     "renderer.velocity": 2
    },
    "G0": {
@@ -8081,7 +8404,8 @@
     "core.frame": 1,
     "water": 5,
     "renderer.ssr": 3,
-    "renderer.emissive": 2
+    "renderer.emissive": 2,
+    "water.faucets": 1
    },
    "w": {
     "renderer": 1,
@@ -8089,6 +8413,7 @@
     "water": 1,
     "world.interiors": 1,
     "water.ocean": 1,
+    "water.faucets": 1,
     "renderer.velocity": 2,
     "renderer.hidden": 1
    },
@@ -8109,6 +8434,7 @@
     "world.interiors": 1,
     "water.ocean": 1,
     "water.spray": 1,
+    "water.faucets": 1,
     "renderer.velocity": 3,
     "renderer.hidden": 1
    },
@@ -8116,7 +8442,8 @@
     "renderer": 1,
     "planet": 2,
     "gui": 1,
-    "renderer.prewarm": 1
+    "renderer.prewarm": 1,
+    "water.near": 1
    },
    "volK": {
     "renderer": 1,
@@ -8161,6 +8488,7 @@
     "renderer.emissive": 1,
     "renderer.postAudit": 2,
     "living.fauna": 1,
+    "water.faucets": 1,
     "renderer.hidden": 1
    },
    "scT": {
@@ -8244,7 +8572,8 @@
     "lighting.ssao": 1,
     "renderer.ssr": 1,
     "renderer.rtrace": 1,
-    "living.fauna": 1
+    "living.fauna": 1,
+    "water.faucets": 1
    },
    "world": {
     "terrain": 1,
@@ -8585,6 +8914,15 @@
     "makes": "",
     "at": 110.5,
     "file": "engine/renderer/pe_ssr.js"
+   },
+   {
+    "sys": "water.faucets",
+    "fn": "passFaucets",
+    "label": "taps",
+    "reads": "P geoOn fin U",
+    "makes": "",
+    "at": 110.5,
+    "file": "engine/water/pe_faucet.js"
    },
    {
     "sys": "water",

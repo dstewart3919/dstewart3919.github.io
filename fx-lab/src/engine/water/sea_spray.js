@@ -138,9 +138,9 @@ void main(){
         float spd = length(lv);
         vec3 vel = lv * (0.35 + 0.95 * r2.z) + (r3.xyz - 0.5) * spd * 0.8;
         vel.y = abs(vel.y) + 0.4;
-        vec2 dsk = (vec2(r2.w, r3.w) - 0.5) * 2.0 * uBurstB[k].w;
+        vec2 dsk = (vec2(r2.w, r3.w) - 0.5) * 2.0 * abs(uBurstB[k].w);
         P = vec4(uBurstA[k].xyz + vec3(dsk.x, 0.05, dsk.y), 0.9 + 1.4 * fract(r1.w * 13.1));
-        V = vec4(vel, r1.w + 8.0);
+        V = vec4(vel, r1.w + (uBurstB[k].w < 0.0 ? 12.0 : 8.0));   // 12: small drops (a stone, a tap), a negative radius asks for them
       } else {
         // A point on a rock's waterline. How hard is the water driving into the rock there? The waves a frame ago
         // and now give its velocity: the part heading into the rock face, plus half of any upward surge. Past the
@@ -262,6 +262,7 @@ void main(){
   float age = clamp(1.0 - P.w / life0, 0.0, 1.0);
   float size = sp ? mix(0.35, 1.1, fract(seed * 7.7)) * (0.6 + 2.6 * age)
              : bt ? mix(0.05, 0.18, fract(seed * 7.7)) * (0.7 + 1.8 * age) : mix(0.12, 0.5, fract(seed * 7.7)) * (0.6 + 2.6 * age);
+  if (Vv.w >= 12.0) size *= 0.11;
   vec3 vdir = normalize(P.xyz - uCam);
   vec3 vp = Vv.xyz - vdir * dot(Vv.xyz, vdir);
   float vl = length(vp);

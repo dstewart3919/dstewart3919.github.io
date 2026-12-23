@@ -37,9 +37,10 @@ const GE_TD_DITHER = `float tdDither(){ return fract(52.9829189*fract(dot(gl_Fra
 const GE_TD_VS = `#version 300 es
   precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aC; layout(location=3) in vec2 aUV; layout(location=4) in vec4 aW; layout(location=5) in vec4 aI0; layout(location=6) in vec4 aI1; layout(location=7) in float aL;
   uniform mat4 uVP; uniform float uTime,uWindK,uWind; uniform vec3 uEye; ${GE_BEND} out vec3 vW,vN,vC; out vec2 vUv; out float vH,vDI; flat out int vMode;
+  ${GE_TOUCH_GLSL}
   void main(){ float c=cos(aI0.w), s=sin(aI0.w); mat3 R=mat3(c,0.,-s, 0.,1.,0., s,0.,c); vec3 lp=R*(aP*aI1.x); vec2 wd=vec2(cos(uWind),sin(uWind));
     float ph=uTime*(1.1+.5*fract(aI1.w*7.3))+aI0.x*.21+aI0.z*.17, k=uWindK*aI1.y;
-    lp.xz+=wd*((.6+sin(ph)+.4*sin(ph*2.3+1.7))*aW.a*.05*aI1.z+sin(ph*3.1+aW.b*6.283)*aW.g*.03*aI1.x)*k;
+    lp.xz+=wd*((.6+sin(ph)+.4*sin(ph*2.3+1.7))*aW.a*.05*aI1.z+sin(ph*3.1+aW.b*6.283)*aW.g*.03*aI1.x)*k; if(uWindK>0.) geTouch(aI0.xyz,lp,aI1.y,aI1.w);
     vW=aI0.xyz+lp; vN=R*aN; vC=aC; vUv=aUV; vH=lp.y; vMode=int(aL+.5); vDI=length(aI0.xyz-uEye); gl_Position=uVP*vec4(geBend(vW),1.); }`;
 class TreeDrawSystem extends PESystem {
   static key = 'treedraw';
@@ -534,7 +535,7 @@ class TreeDrawSystem extends PESystem {
             }
             const u = prog.u;
             if (u.uWindK)
-              gl.uniform1f(u.uWindK, li === 0 ? wk : 0);
+              gl.uniform1f(u.uWindK, li === 0 ? Math.max(wk, 1e-4) : 0);
             if (u.uXF)
               gl.uniform3fv(u.uXF, xf);
             if (u.uBarkP)

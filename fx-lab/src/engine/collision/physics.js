@@ -11,6 +11,11 @@ Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_
           const oy = (s - 1) * GP_HALF;
           let x = pos[0], y = pos[1] + oy, z = pos[2];
           let h = this.R.holes ? this.R.holes.ground(x, y, z, this.R.terrain.heightAt(x, z)) : this.R.terrain.heightAt(x, z), ws = this.R.water.waterAt(x, z);
+          const ice = this.R.waterState ? this.R.waterState.solidAt(x, z) : -1e9; /* frozen water bears weight (water/pe_water_state.js) */
+          if (ice > h && y > ice - 1) {
+            h = ice;
+            ws = -1e9;
+          }
           if (s === 0 && ws - 1.1 > h) {
             const dp = Y.depth || 0, st = dp > 0 ? this.R.water.stillWaterAt(x, z) : ws, gap = y - GP_R - (st + (ws - st) * Math.exp(-dp * .7) - 1.1 - dp);
             Y.swim = true; /* deep water carries the pill chest-deep: it swims; diving lowers that level (and the waves fade with depth) */
@@ -23,7 +28,12 @@ Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_
             }
           } /* held to the level as it sinks while diving */
           else if (y - GP_R < h + .05) {
-            this.R.player.nAt(x, z, N3);
+            if (h === ice) {
+              N3[0] = N3[2] = 0;
+              N3[1] = 1;
+            }
+            else
+              this.R.player.nAt(x, z, N3);
             const pen = GP_R - (y - h) * N3[1];
             if (pen > 0) {
               pos[0] += N3[0] * pen;
@@ -112,7 +122,7 @@ Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_
         /* forces */
         RP.quadraticDragInto(F, geTmpXyz(v[0], v[1], v[2]), RP.RHO_AIR, RP.CD.sphere, Math.PI * r * r);
         let ax = F.x / b.m, ay = F.y / b.m - P.gravity, az = F.z / b.m;
-        const ws = this.R.water.waterAt(p[0], p[2]);
+        const ice = this.R.waterState ? this.R.waterState.solidAt(p[0], p[2]) : -1e9, frozen = ice > -1e6 && p[1] > ice - 1, ws = frozen ? -1e9 : this.R.water.waterAt(p[0], p[2]);
         if (ws > p[1] - r) {
           fluid.surfaceY = ws;
           Cc.x = p[0];
@@ -140,9 +150,15 @@ Predator.part('physics', { fields: ["_bb", "_bi", "_c3", "_f3", "_fl", "_n3", "_
         p[1] += v[1] * dt;
         p[2] += v[2] * dt;
         /* ground */
-        const h = this.R.holes ? this.R.holes.ground(p[0], p[1], p[2], this.R.terrain.heightAt(p[0], p[2])) : this.R.terrain.heightAt(p[0], p[2]);
+        const h = frozen ? ice : this.R.holes ? this.R.holes.ground(p[0], p[1], p[2], this.R.terrain.heightAt(p[0], p[2])) : this.R.terrain.heightAt(p[0], p[2]);
         if (p[1] - r < h + .02) {
-          this.R.player.nAt(p[0], p[2], N3);
+          if (frozen) {
+            this.R.waterState.struck(p[0], p[2], r, -v[1], dt); /* it cracks */
+            N3[0] = N3[2] = 0;
+            N3[1] = 1;
+          }
+          else
+            this.R.player.nAt(p[0], p[2], N3);
           const pen = r - (p[1] - h) * N3[1];
           if (pen > 0) {
             p[0] += N3[0] * pen;

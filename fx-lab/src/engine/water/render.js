@@ -26,12 +26,18 @@ Predator.part('water', { fields: ["plOK"], methods: {
         pass(PP.blit, { uSrc: g.T[0] }, X.buf.fin);
         if (geoOn) {
           gl.enable(gl.DEPTH_TEST);
-          geUse(this.R.core.programs.water, { ...U, uWShaft: P.waterShafts === false || P.onShafts === false ? 0 : 1, uScene: g.T[0], uPl: { tex: X.buf.mirror.tex }, uPlanar: usePl ? 1 : 0, uOcOn: ocOn ? 1 : 0, uRes: [w, h], uRefD: V3.nrm([cam.f[0] * zoom + cam.u[0] * .7, cam.f[1] * zoom + cam.u[1] * .7, cam.f[2] * zoom + cam.u[2] * .7]), uWCol: hex2lin(P.waterCol), uAbs: P.absorb, uFoamI: P.foam, uFoamV: P.foamSpeed, uRefr: P.refract, uStride: { i: this.R.vegetation.wStride }, uBL: { u4: ZBL }, uFallM: { tex: this.fallMT && P.falls !== false ? this.fallMT : RF.dummy2D().tex } });
-          RF.bindCube(this.R.core.programs.water, 'uSkyCube', this.R.core.skyState.tex, 12); /* uFallM: the waterfall cells (ge_falls.js) */
+          const WN = this.R.waterNear, near = WN && WN.place(P, X), wp = this.R.core.programs.water, ST = this.R.waterState, sky = p => RF.bindCube(p, 'uSkyCube', this.R.core.skyState.tex, 24);
+          const uni = { ...U, uWShaft: P.waterShafts === false || P.onShafts === false ? 0 : 1, uScene: g.T[0], uPl: { tex: X.buf.mirror.tex }, uPlanar: usePl ? 1 : 0, uOcOn: ocOn ? 1 : 0, uRes: [w, h], uRefD: V3.nrm([cam.f[0] * zoom + cam.u[0] * .7, cam.f[1] * zoom + cam.u[1] * .7, cam.f[2] * zoom + cam.u[2] * .7]), uWCol: hex2lin(P.waterCol), uAbs: P.absorb, uFoamI: P.foam, uFoamV: P.foamSpeed, uRefr: P.refract, uStride: { i: this.R.vegetation.wStride }, uBL: { u4: ZBL }, uFallM: { tex: this.fallMT && P.falls !== false ? this.fallMT : RF.dummy2D().tex } };
+          geUse(wp, uni);
+          RF.bindCube(wp, 'uSkyCube', this.R.core.skyState.tex, 24); /* uFallM: the waterfall cells (ge_falls.js) */
           target(X.buf.fin);
           gl.bindVertexArray(emptyVAO);
           if (P.onWater !== false)
             this.R.player.gridDraw(this.R.vegetation.wStride, visM, true);
+          if (P.onWater !== false && near)
+            WN.draw(wp, uni, sky);
+          if (P.onWater !== false && ST)
+            ST.draw(P, uni, () => this.R.player.gridDraw(this.R.vegetation.wStride, visM, true), near, sky); /* ice, lava (pe_water_state.js) */
           if (ocOn) {
             this.R.ocean.draw(this.G, X);
             target(X.buf.fin);
