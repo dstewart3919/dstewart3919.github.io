@@ -48,5 +48,6 @@ Predator.uniforms('water.ocean', 1.5, function (X) {
   return (Predator.R.ocean && geoOn && Predator.R.ocean.active(P)) ? Predator.R.ocean.light(L, sunC, ambS) : { uOcOn: 0, uAnime: 0 };
 });
 Predator.uniforms('water', 3, function (X) {
-  return { uSw: this.swashU(X.P, X.wk, X.D) };
+  const sw = this.swashU(X.P, X.wk, X.D), st = Predator.R.waterState, f = st ? st.coast() : 0;
+  return { uSw: f > 0 ? [sw[0] * (1 - f), sw[1], sw[2], sw[3]] : sw }; /* v198: no waves run up a frozen shore */
 });

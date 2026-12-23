@@ -68,6 +68,54 @@ function gePark(p, all) {
     }
   return {};
 }
+/* build one variant of a program. A phone allows 16 textures in a pixel shader; a variant over that does not link there. v198: then the features that only save time or
+   can be missed go one at a time (GE_SPARE), so what is seen stays, where before the whole variant fell back to the plain shader: that is why the sea floor had no
+   caustics on phones. gl.texLimit can be set lower to try a phone's limit on a computer. */
+const GE_OVER = new Set();
+const GE_SPARE = ['NZTEX', 'PRINTS', 'EMIT', 'FIELD', 'FFTSEA'];
+function geVariant(P, K) {
+  const half = K.endsWith('|HALF'), fl = K.replace('|HALF', '').split(',').filter(Boolean), gone = [], cap = gl.texLimit || gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS);
+  let err = null;
+  for (;;) {
+    const d = fl.filter(f => !gone.includes(f)).map(f => '#define GE_' + f + '\n').join(''), ins = s => /^#version[^\n]*\n/.test(s) ? s.replace(/^(#version[^\n]*\n)/, '$1' + d) : s;
+    try {
+      const q = program(half ? geHalfSrc(ins(P._src[0])) : ins(P._src[0]), ins(P._src[1])), n = geTexCount(q.p);
+      if (n > cap) {
+        gl.deleteProgram(q.p);
+        throw new Error(n + ' textures, this device allows ' + cap);
+      }
+      if (n > 16 && !GE_OVER.has(P) && Predator.R.log) { /* fine here, but a phone would have to leave something out: say so while testing */
+        GE_OVER.add(P);
+        Predator.R.log.add('shader', (P._tag || 'a shader') + ' [' + K + '] reads ' + n + ' textures; phones allow 16');
+      }
+      Predator.glForget(q); /* the variant belongs to P, whoever draws with it first */
+      if (gone.length && Predator.R.log)
+        console.info('shader', P._tag || '', 'without', gone.join(', '), err);
+      return { p: q.p, u: q.u, gone };
+    }
+    catch (e) {
+      err = String(e && e.message || e);
+      const f = GE_SPARE.find(s => fl.includes(s) && !gone.includes(s));
+      if (f) {
+        gone.push(f);
+        continue;
+      }
+      console.warn('shader variant', K, e);
+      if (Predator.R.log)
+        Predator.R.log.add('shader variant', '[' + (K || 'none') + '] ' + err.slice(0, 400));
+      return P.cache[''];
+    }
+  }
+}
+function geTexCount(p) {
+  let n = 0;
+  for (let i = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) - 1; i >= 0; i--) {
+    const f = gl.getActiveUniform(p, i), t = f.type;
+    if (t === gl.SAMPLER_2D || t === gl.SAMPLER_CUBE || t === gl.SAMPLER_3D || t === gl.SAMPLER_2D_SHADOW || t === gl.SAMPLER_2D_ARRAY || t === gl.SAMPLER_2D_ARRAY_SHADOW || t === gl.INT_SAMPLER_2D || t === gl.UNSIGNED_INT_SAMPLER_2D)
+      n += f.size;
+  }
+  return n;
+}
 function geUse(P, uni) {
   if (typeof GE_EMHOOK === 'function')
     GE_EMHOOK(P); /* v180: the emissive layer turns its slot on for glowing programs only (renderer/pe_emissive.js) */
@@ -76,18 +124,7 @@ function geUse(P, uni) {
     if (P.vf !== K) {
       let v = P.cache[K];
       if (!v) {
-        const half = K.endsWith('|HALF'), d = K.replace('|HALF', '').split(',').filter(Boolean).map(f => '#define GE_' + f + '\n').join(''), ins = s => /^#version[^\n]*\n/.test(s) ? s.replace(/^(#version[^\n]*\n)/, '$1' + d) : s;
-        try {
-          const q = program(half ? geHalfSrc(ins(P._src[0])) : ins(P._src[0]), ins(P._src[1]));
-          v = P.cache[K] = { p: q.p, u: q.u };
-          Predator.glForget(q); /* the variant belongs to P, whoever draws with it first */
-        }
-        catch (e) {
-          console.warn('shader variant', K, e);
-          if (Predator.R.log)
-            Predator.R.log.add('shader variant', '[' + (K || 'none') + '] ' + String(e && e.message || e).slice(0, 400));
-          v = P.cache[K] = P.cache[''];
-        }
+        v = P.cache[K] = geVariant(P, K);
       }
       P.p = v.p;
       P.u = v.u;
@@ -358,11 +395,11 @@ const GE_COMMON = `
 const GE_PVS = `#version 300 es
   precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aC; layout(location=3) in vec2 aUV; layout(location=4) in vec4 aW; layout(location=5) in vec4 aI0; layout(location=6) in vec4 aI1;
   uniform mat4 uVP; uniform float uTime,uWindK,uWind; ${GE_BEND} out vec3 vW,vN,vC; out vec2 vUv; out float vH;
-  ${GE_TOUCH_GLSL}
+  ${GE_TOUCH_GLSL} ${GE_WIN_VS}
   /* instance: position + turn | scale, wind amount, plant height, seed.  wind attribute (DynamicPlants): g = branch / blade bend, b = phase, a = (height / plant height)^2 */
   void main(){ float c=cos(aI0.w), s=sin(aI0.w); mat3 R=mat3(c,0.,-s, 0.,1.,0., s,0.,c); vec3 lp=R*(aP*aI1.x); vec2 wd=vec2(cos(uWind),sin(uWind));
     float ph=uTime*(1.1+.5*fract(aI1.w*7.3))+aI0.x*.21+aI0.z*.17, k=uWindK*aI1.y;
-    lp.xz+=wd*((.6+sin(ph)+.4*sin(ph*2.3+1.7))*aW.a*.05*aI1.z+sin(ph*3.1+aW.b*6.283)*aW.g*.03*aI1.x)*k; if(uWindK>0.) geTouch(aI0.xyz,lp,aI1.y,aI1.w);
+    lp.xz+=wd*((.6+sin(ph)+.4*sin(ph*2.3+1.7))*aW.a*.05*aI1.z+sin(ph*3.1+aW.b*6.283)*aW.g*.03*aI1.x)*k; if(uWindK>0.) geTouch(aI0.xyz,lp,aI1.y,aI1.w); winSink(lp,aI1.y==.5?9.:aI1.z);
     vW=aI0.xyz+lp; vN=R*aN; vC=aC; vUv=aUV; vH=lp.y; gl_Position=uVP*vec4(geBend(vW),1.); }`;
 const GE_CONIFERS = ['Conifer', ...Object.keys(DP.tree.TREE_PRESETS).filter(k => k !== 'Conifer' && /conifer|pine|spruce|redwood|cypress|\bfir\b|cedar|larch|sequoia/i.test(k) && !DP.tree.BUSH_PRESETS.includes(k))].filter(k => DP.tree.TREE_PRESETS[k]); /* v161: every conifer preset DynamicPlants has */
 const GE_BROAD = Object.keys(DP.tree.TREE_PRESETS).filter(k => !DP.tree.BUSH_PRESETS.includes(k) && !GE_CONIFERS.includes(k));

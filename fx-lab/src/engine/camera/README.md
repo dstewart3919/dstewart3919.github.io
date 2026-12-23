@@ -6,7 +6,7 @@ Predator Engine system folder. Files in build order (engine/manifest.json). Gene
 camera: the part of  that belongs to this system
 
 
-## `ge_bookmarks.js` (24 KB)
+## `ge_bookmarks.js` (25 KB)
 camera bookmarks, standard views, named places, survey, GE.shots (the render farm in the page)
 
 

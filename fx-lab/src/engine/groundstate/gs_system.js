@@ -20,7 +20,7 @@ const GE_GS_STAMP = ['Unified stamp map', 'Footprints only (v84)'];
 class GroundStateSystem extends PESystem {
   static key = 'groundstate';
   static needs = ['terrain', 'water', 'events', 'frame', 'renderer', 'player'];
-  static uses = ['commands']; /* asked for when they are there */
+  static uses = ['commands', 'winter']; /* asked for when they are there */
   constructor() {
     super('groundstate', { label: 'Ground state: wetness, snow, one stamp map', file: 'groundstate/gs_system.js', groups: ['Ground state'] });
     this.W = null;
@@ -165,18 +165,22 @@ class GroundStateSystem extends PESystem {
     s.lastMs = +(t2 - t0).toFixed(2);
     s.maxMs = Math.max(s.maxMs, s.lastMs);
   }
+  /* where lava lies (0..1 for each cell, or null): snow melts there and does not come back (volcano/pe_volcano.js) */
+  setWarm(a) {
+    this.warm = a;
+  }
   /* one update of every cell: wet, dry, snow, melt; then the bytes for the texture (only marked dirty when one changed) */
   sim(P, dt) {
     const N = GE_N, HW = this.R.terrain.heights, WD = this.R.water.WD, PL2 = this.R.terrain.PL2, SD = this.R.terrain.SD, sea = !!this.R.water.seaBase, W = this.W, SN = this.SN, SL = this.SL, B = this.buf, K = this.kinds(P), sunUp = Math.max(0, (this.R.frame.sunL || [0, 1, 0])[1]) * K.sun;
-    const sdF = c => SD ? SD[c] : 99, swH = sea ? (this.R.renderer.swH ?? .5) : 0, spK = .03 * Math.max(0, swH - .6) * (P.gsSpray ?? 1), swRun = swH * 1.35 + .2, spTop = swRun + 1 + swH * 1.5, kSp = (P.gsSpray ?? 1), wetR = dt * .05 * K.rain * (P.gsWetRate ?? 1), snowR = dt * .0015 * K.snow * (P.gsSnowRate ?? 1), dryK = dt * (P.gsDryRate ?? 1), meltK = dt * (P.gsMelt ?? 1), SM = .5;
-    const rain = K.rain, snow = K.snow, sunM = .0012 * sunUp, dryB = .003 + .01 * sunUp, fall = this.fallCells(P), TT = this.T, full = this.full || rain > 0 || snow > 0, L = full ? this.land : this.coast;
+    const sdF = c => SD ? SD[c] : 99, swH = sea ? (this.R.renderer.swH ?? .5) : 0, spK = .03 * Math.max(0, swH - .6) * (P.gsSpray ?? 1), swRun = swH * 1.35 + .2, spTop = swRun + 1 + swH * 1.5, kSp = (P.gsSpray ?? 1), wetR = dt * .05 * K.rain * (P.gsWetRate ?? 1), snowR = dt * .0015 * K.snow * (P.gsSnowRate ?? 1), dryK = dt * (P.gsDryRate ?? 1), meltK = dt * (P.gsMelt ?? 1), SM = .5, WN = this.R.winter, wA = WN ? WN.amount() : 0, wD = wA > 0 ? WN.depth(P) : 0, wOff = !wA && this.wasW > 0, hotC = this.warm || null; /* v198: winter lays its snow to a set depth */
+    const rain = K.rain, snow = K.snow, sunM = .0012 * sunUp, dryB = .003 + .01 * sunUp, fall = this.fallCells(P), TT = this.T, settled = wA > 0 && !hotC && this.wasW === wD && rain === 0 && snow === 0, full = settled ? (this.lull = (this.lull || 0) + 1) % 10 === 0 : this.full || rain > 0 || snow > 0 || wA > 0 || wOff, L = full ? this.land : this.coast;
     let mw = 0, ms = 0, ch = false, sw = 0, ss = 0, rest = false;
     for (let q = 0; q < L.length; q++) {
       const c = L[q], h = HW[c];
       let w = W[c], s = SN[c], sx = false;
       if (WD && WD[c * 4] > .02) {
         w = 1;
-        s = 0;
+        s = wD; /* under water it does not show; at the edge the snow must not thin out toward it */
         sx = true;
       } /* under a river or lake: wet, and shown so already */
       else {
@@ -193,7 +197,14 @@ class GroundStateSystem extends PESystem {
         } /* the swash keeps the beach face wet (the terrain shader shows it already: sx); spray, from rough seas only, the band above it */
         if (snowR > 0 && sl < .6)
           s += snowR * (T < 10 ? 1 : Math.max(.35, 1 - (T - 10) / 25)) * (1 - sl / .6 * .5); /* a snowfall brings its own cold: warm ground only takes less */
-        if (s > 0) {
+        const want = wD > 0 && sl < .5 ? wD * (1 - sl / .5 * .7) * (hotC ? 1 - hotC[c] : 1) : 0;
+        if (hotC && hotC[c] > 0 && s > 0)
+          s = Math.max(want, s - dt * .15 * hotC[c]);
+        if (s < want)
+          s = want;
+        else if (s > 0 && wOff)
+          s = Math.max(0, s - dt * .06); /* the thaw, once winter has gone */
+        if (s > want) {
           let m = meltK * (sunM * (T > -4 ? 1 : .25) + (T > 0 ? .00004 * T : 0) + .002 * rain);
           if (snow > 0)
             m *= .2;
@@ -235,6 +246,15 @@ class GroundStateSystem extends PESystem {
         if (w > mw)
           mw = w;
       }
+    if (sea && this.seaW !== wD) { /* the same along the sea */
+      this.seaW = wD;
+      const bs = (wD / SM * 255 + .5) | 0;
+      for (let c = 0; c < N * N; c++)
+        if (HW[c] < 0)
+          B[c * 4 + 1] = bs;
+      ch = true;
+    }
+    this.wasW = wA > 0 ? wD : ms > 0 ? this.wasW : 0;
     if (ch)
       this.dirty = true;
     if (full)

@@ -35,7 +35,7 @@ class EnginePost extends PESystem {
       void main(){vec2 d=uTexel; if(uFL.x>0.) gF=geFallP(vUv);vec3 c=(SRC(vUv-d)+SRC(vUv+d)+SRC(vUv+vec2(d.x,-d.y))+SRC(vUv+vec2(-d.x,d.y)))*.25;
       float br=max(c.r,max(c.g,c.b));float s=clamp(br-uThresh+uKnee,0.,2.*uKnee);s=s*s/(4.*uKnee+1e-4);
       vec3 b=c*max(s,br-uThresh)/max(br,1e-4);
-      if(uEmMode>.5){ vec3 e=(texture(uEm,vUv-d*.5).rgb+texture(uEm,vUv+d*.5).rgb)*.5*uEmK; b=uEmMode>1.5?max(b,e):e; }   /* v180: the emissive layer (renderer/pe_emissive.js): alone, or the brighter of it and the bright pixels */
+      if(uEmMode>.5){ vec3 e=(texture(uEm,vUv-d*.5).rgb+texture(uEm,vUv+d*.5).rgb)*.5*uEmK; if(any(isnan(e))||any(isinf(e))) e=vec3(0.); b=uEmMode>1.5?max(b,e):e; }   /* v180: the emissive layer (renderer/pe_emissive.js): alone, or the brighter of it and the bright pixels */
       o=vec4(b,1);}`),
       down: frag(`uniform sampler2D uSrc;uniform vec2 uTexel;
       void main(){vec2 d=uTexel;o=vec4((texture(uSrc,vUv-d).rgb+texture(uSrc,vUv+d).rgb+texture(uSrc,vUv+vec2(d.x,-d.y)).rgb+texture(uSrc,vUv+vec2(-d.x,d.y)).rgb)*.25,1);}`),

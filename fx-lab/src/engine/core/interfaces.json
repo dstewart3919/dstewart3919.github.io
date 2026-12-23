@@ -1,7 +1,7 @@
 {
  "totals": {
-  "systems": 116,
-  "classes": 106,
+  "systems": 118,
+  "classes": 108,
   "engine": 0,
   "engineW": 0,
   "state": 0,
@@ -552,6 +552,7 @@
      "pass",
      "measureRing",
      "dab",
+     "phase",
      "season",
      "tintOf",
      "step",
@@ -1845,7 +1846,8 @@
     "vehicles",
     "events",
     "renderer",
-    "vegetation"
+    "vegetation",
+    "volcano"
    ],
    "uses": [
     "player",
@@ -1853,6 +1855,7 @@
     "core",
     "terrain",
     "water",
+    "volcano",
     "vegetation",
     "entities",
     "gui",
@@ -2833,6 +2836,56 @@
    }
   },
   {
+   "name": "worldgen.winter",
+   "key": "winter",
+   "global": "Winter",
+   "kind": "class",
+   "files": [
+    "engine/worldgen/pe_winter.js"
+   ],
+   "needs": [
+    "frame"
+   ],
+   "optional": [
+    "worldRules",
+    "commands"
+   ],
+   "uses": [
+    "commands",
+    "worldRules",
+    "core"
+   ],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "isOn",
+     "goal",
+     "step",
+     "amount",
+     "depth",
+     "freeze",
+     "uniforms",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [
+    "Winter"
+   ],
+   "reaches": {
+    "engine": {},
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 0,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
    "name": "terrain.destruct",
    "key": "destruct",
    "global": "Destruct",
@@ -3738,7 +3791,8 @@
     "player"
    ],
    "optional": [
-    "commands"
+    "commands",
+    "winter"
    ],
    "uses": [
     "commands",
@@ -3747,6 +3801,7 @@
     "water",
     "frame",
     "renderer",
+    "winter",
     "player",
     "core",
     "fill",
@@ -3763,6 +3818,7 @@
      "slopes",
      "kinds",
      "tick",
+     "setWarm",
      "sim",
      "fallCells",
      "advance",
@@ -4972,13 +5028,15 @@
    ],
    "optional": [
     "log",
-    "commands"
+    "commands",
+    "waterState"
    ],
    "uses": [
     "ocean",
     "vegetation",
     "commands",
     "sea",
+    "waterState",
     "boat",
     "log",
     "tiers",
@@ -7210,6 +7268,7 @@
     "commands"
    ],
    "uses": [
+    "waterState",
     "sea",
     "terrain",
     "water",
@@ -7256,14 +7315,16 @@
    "optional": [
     "commands",
     "waterNear",
-    "waterPush"
+    "waterPush",
+    "winter"
    ],
    "uses": [
     "commands",
+    "winter",
     "core",
     "waterNear",
-    "water",
     "terrain",
+    "water",
     "waterPush"
    ],
    "undeclared": [],
@@ -7271,9 +7332,14 @@
     "methods": [
      "now",
      "mode",
+     "inland",
+     "coast",
+     "whole",
      "uniforms",
+     "skin",
      "tiles",
      "draw",
+     "kindAt",
      "solidAt",
      "struck",
      "report",
@@ -7792,6 +7858,92 @@
     "state": 0,
     "global": 0
    }
+  },
+  {
+   "name": "volcano",
+   "key": "volcano",
+   "global": "Volcano",
+   "kind": "class",
+   "files": [
+    "engine/volcano/pe_volcano.js"
+   ],
+   "needs": [
+    "terrain",
+    "water",
+    "lights",
+    "tiers",
+    "destruct",
+    "camera",
+    "waterState"
+   ],
+   "optional": [
+    "commands",
+    "groundstate",
+    "log",
+    "winter"
+   ],
+   "uses": [
+    "volcano",
+    "commands",
+    "terrain",
+    "camera",
+    "filter",
+    "sort",
+    "destruct",
+    "tiers",
+    "waterState",
+    "water",
+    "lights",
+    "groundstate",
+    "core",
+    "log"
+   ],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "isOn",
+     "wanted",
+     "live",
+     "square",
+     "place",
+     "spot",
+     "carve",
+     "changed",
+     "start",
+     "reset0",
+     "first",
+     "restore",
+     "restart",
+     "stop",
+     "update",
+     "advance",
+     "probe",
+     "light",
+     "ground",
+     "on",
+     "mirror",
+     "draw",
+     "drawAir",
+     "drawSteam",
+     "report",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [
+    "Volcano"
+   ],
+   "reaches": {
+    "engine": {},
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 0,
+    "state": 0,
+    "global": 0
+   }
   }
  ],
  "frame": {
@@ -7809,7 +7961,8 @@
     "renderer": 1
    },
    "world": {
-    "renderer": 1
+    "renderer": 1,
+    "volcano": 1
    },
    "res": {
     "materials": 1
@@ -8071,6 +8224,7 @@
     "effects": 6,
     "water.sea": 1,
     "vegetation.touch": 4,
+    "worldgen.winter": 1,
     "terrain.stream": 1,
     "world.interiors": 7,
     "ai.nav": 1,
@@ -8103,7 +8257,8 @@
     "water.state": 1,
     "renderer.velocity": 3,
     "renderer.taaSharp": 1,
-    "renderer.hidden": 1
+    "renderer.hidden": 1,
+    "volcano": 8
    },
    "L": {
     "renderer": 3,
@@ -8134,7 +8289,8 @@
     "lighting.deferred": 1,
     "living.fauna": 1,
     "renderer.velocity": 3,
-    "renderer.hidden": 1
+    "renderer.hidden": 1,
+    "volcano": 2
    },
    "PN": {
     "renderer": 3,
@@ -8205,7 +8361,8 @@
     "renderer.postAudit": 1,
     "water.near": 1,
     "renderer.velocity": 5,
-    "renderer.hidden": 1
+    "renderer.hidden": 1,
+    "volcano": 2
    },
    "fov": {
     "renderer": 1,
@@ -8222,7 +8379,8 @@
     "water.spray": 1,
     "lighting.clusters": 1,
     "renderer.postAudit": 1,
-    "renderer.velocity": 3
+    "renderer.velocity": 3,
+    "volcano": 2
    },
    "zoom": {
     "renderer": 2,
@@ -8236,7 +8394,8 @@
     "renderer.ssr": 1,
     "renderer.postAudit": 1,
     "renderer.velocity": 4,
-    "renderer.hidden": 1
+    "renderer.hidden": 1,
+    "volcano": 1
    },
    "cam": {
     "renderer": 2,
@@ -8253,7 +8412,8 @@
     "renderer.postAudit": 1,
     "water.near": 5,
     "renderer.velocity": 7,
-    "renderer.hidden": 1
+    "renderer.hidden": 1,
+    "volcano": 4
    },
    "Rp": {
     "renderer": 1,
@@ -8293,7 +8453,8 @@
     "living.fauna": 1,
     "water.faucets": 1,
     "water.near": 1,
-    "renderer.hidden": 1
+    "renderer.hidden": 1,
+    "volcano": 1
    },
    "F": {
     "renderer": 1,
@@ -8373,7 +8534,8 @@
     "renderer.ssr": 1,
     "renderer.prewarm": 1,
     "water.faucets": 1,
-    "renderer.velocity": 2
+    "renderer.velocity": 2,
+    "volcano": 2
    },
    "G0": {
     "renderer": 1,
@@ -8405,7 +8567,8 @@
     "water": 5,
     "renderer.ssr": 3,
     "renderer.emissive": 2,
-    "water.faucets": 1
+    "water.faucets": 1,
+    "volcano": 3
    },
    "w": {
     "renderer": 1,
@@ -8415,7 +8578,8 @@
     "water.ocean": 1,
     "water.faucets": 1,
     "renderer.velocity": 2,
-    "renderer.hidden": 1
+    "renderer.hidden": 1,
+    "volcano": 3
    },
    "out": {
     "renderer": 1,
@@ -8436,7 +8600,8 @@
     "water.spray": 1,
     "water.faucets": 1,
     "renderer.velocity": 3,
-    "renderer.hidden": 1
+    "renderer.hidden": 1,
+    "volcano": 3
    },
    "alt": {
     "renderer": 1,
@@ -8489,7 +8654,8 @@
     "renderer.postAudit": 2,
     "living.fauna": 1,
     "water.faucets": 1,
-    "renderer.hidden": 1
+    "renderer.hidden": 1,
+    "volcano": 2
    },
    "scT": {
     "renderer": 1,
@@ -8573,11 +8739,13 @@
     "renderer.ssr": 1,
     "renderer.rtrace": 1,
     "living.fauna": 1,
-    "water.faucets": 1
+    "water.faucets": 1,
+    "volcano": 3
    },
    "world": {
     "terrain": 1,
-    "water": 1
+    "water": 1,
+    "volcano": 3
    },
    "N": {
     "vegetation": 1,
@@ -8772,6 +8940,15 @@
     "file": "engine/lighting/ge_shadowfx.js"
    },
    {
+    "sys": "volcano",
+    "fn": "passLavaMirror",
+    "label": "lava: joins the sea's mirror picture",
+    "reads": "world",
+    "makes": "world",
+    "at": 79,
+    "file": "engine/volcano/pe_volcano.js"
+   },
+   {
     "sys": null,
     "fn": "passEmClear",
     "label": "emissive layer: attach and clear",
@@ -8815,6 +8992,15 @@
     "makes": "",
     "at": 100.6,
     "file": "engine/lighting/street_lamps.js"
+   },
+   {
+    "sys": "volcano",
+    "fn": "passLava",
+    "label": "lava and the rock it makes",
+    "reads": "P g geoOn VP U",
+    "makes": "",
+    "at": 100.8,
+    "file": "engine/volcano/pe_volcano.js"
    },
    {
     "sys": "vehicles",
@@ -8941,6 +9127,24 @@
     "makes": "",
     "at": 112,
     "file": "engine/water/sea_spray.js"
+   },
+   {
+    "sys": "volcano",
+    "fn": "passLavaAir",
+    "label": "volumetric glow over the lava",
+    "reads": "P w h fin geoOn U cam eye aspect zoom",
+    "makes": "",
+    "at": 112.4,
+    "file": "engine/volcano/pe_volcano.js"
+   },
+   {
+    "sys": "volcano",
+    "fn": "passLavaSteam",
+    "label": "steam, gas, spatter",
+    "reads": "P g fin geoOn VP U cam eye",
+    "makes": "",
+    "at": 112.5,
+    "file": "engine/volcano/pe_volcano.js"
    },
    {
     "sys": null,

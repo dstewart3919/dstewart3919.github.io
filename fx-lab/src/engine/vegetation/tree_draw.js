@@ -318,7 +318,7 @@ class TreeDrawSystem extends PESystem {
           gl_Position=vec4(dot(q,r)/e.x,dot(q,u)/e.y,-vZ,1.); }`);
     /* impostor draw: one camera-facing quad per tree, three baked views blended */
     const imp = geProgram(GE_HEAD + GE_LM_ON + `in vec3 vW; in vec2 vUA,vUB,vUC; flat in vec2 vFA,vFB,vFC; flat in vec3 vWt; flat in vec2 vRot; in float vDI; flat in float vSc; layout(location=0) out vec4 o0;
-        uniform sampler2D uImA,uImN; uniform vec4 uImp; uniform vec2 uImpH; uniform vec3 uXF; uniform float uLeafT; uniform vec4 uSeas; ${GE_COMMON} ${GE_TD_OCT_GLSL} ${GE_TD_DITHER}
+        uniform sampler2D uImA,uImN; uniform vec4 uImp; uniform vec2 uImpH; uniform vec3 uXF; uniform float uLeafT; uniform vec4 uSeas; ${GE_COMMON} ${GE_WIN_PLANT} ${GE_TD_OCT_GLSL} ${GE_TD_DITHER}
         vec2 tdZ;
         void tdTap(vec2 uv,vec2 fr,float w,inout vec4 A,inout vec3 Nn){ float e=.5/uImp.w; vec2 t=(fr+clamp(uv,e,1.-e))/uImp.z; vec4 a=texture(uImA,t), n=texture(uImN,t);   /* sampled always (implicit mips need uniform flow); outside its view a tap weighs 0 */
           float k=w*a.a*step(e,min(uv.x,uv.y))*step(max(uv.x,uv.y),1.-e); A+=vec4(a.rgb*k,k); Nn+=tdOctFi(n.xy*2.-1.)*k; tdZ+=n.zw*k; }
@@ -328,6 +328,7 @@ class TreeDrawSystem extends PESystem {
           float a=A.w/max(vWt.x+vWt.y+vWt.z,1e-4)*(1.+.4*lod); if(a<geAc(.45)) discard;   /* the mips average leaf coverage away: lift alpha with the mip level so far crowns stay as full as the mesh */ vec3 alb=A.rgb/A.w; alb*=alb; vec3 no=normalize(Nn+vec3(0.,1e-4,0.)); vec2 zl=tdZ/A.w;
           vec3 n=vec3(vRot.x*no.x+vRot.y*no.z,no.y,-vRot.y*no.x+vRot.x*no.z), Vd=normalize(uEye-vW), pW=vW+Vd*(zl.x*2.-1.)*uImpH.y*vSc; float leaf=step(.5,zl.y);
           if(uSeas.a>0.&&leaf>0.){ float lm=dot(alb,vec3(.3,.59,.11)); alb=mix(alb,lm*uSeas.rgb,uSeas.a*smoothstep(0.,.2,(alb.g-max(alb.r,alb.b)*.8)/max(alb.g,1e-3))); }
+          winLeaf(pW,n,mix(.8,1.,leaf),alb);
           float dist=length(pW-uEye); int ci; float sh=geShadow(pW,n,ci), nl=max(dot(n,uSunL),0.); if(leaf>0.) nl=nl*.7+.3*max(dot(-n,uSunL),0.)+.08;
           vec3 c=alb*(uSunC*nl*sh+geSpot(pW,n)+mix(uAmbG,uAmbS,n.y*.5+.5));
           if(uLeafT>0.&&leaf>0.){ float bk=pow(max(dot((pW-uEye)/dist,uSunL),0.),3.)*(.35+.65*sh); c+=alb*vec3(1.05,1.25,.55)*uSunC*bk*uLeafT*1.6; }
@@ -344,7 +345,7 @@ class TreeDrawSystem extends PESystem {
           vUA=tdUV(vFA,Po,rd); vUB=tdUV(vFB,Po,rd); vUC=tdUV(vFC,Po,rd); vRot=vec2(c,s); vSc=sc; vDI=length(aI0.xyz-uEye); vW=W; gl_Position=uVP*vec4(geBend(W),1.); }`);
     /* the merged mesh, colour and shadow programs */
     const one = geProgram(GE_HEAD + GE_LM_ON + `in vec3 vW,vN,vC; in vec2 vUv; in float vH,vDI; flat in int vMode; layout(location=0) out vec4 o0; uniform highp sampler2DArray uArr; uniform sampler2D uMac; uniform vec2 uGB; uniform int uClip; uniform float uClipY,uLeafT,uGI,uPSpec,uBarkP; uniform vec3 uXF; ${GE_COMMON} ${GE_TD_DITHER}
-        uniform vec4 uSeas;
+        ${GE_WIN_PLANT} uniform vec4 uSeas;
         void main(){ geLmIn=1.; if(uClip==1&&vW.y<uClipY) discard; if(uXF.z>0.&&tdDither()<smoothstep(uXF.x,uXF.y,vDI)) discard;   /* the crossfade band: the mesh dithers out */
           vec2 uv=vUv; vec2 g1=dFdx(vUv)*512., g2=dFdy(vUv)*512.; float lodL=min(3.,.5*log2(max(max(dot(g1,g1),dot(g2,g2)),1e-8)));   /* the leaf layer stops at mip 3 (as the old leaf texture) */
           vec3 nG=normalize(vN); if(!gl_FrontFacing) nG=-nG; float dE=length(vW-uEye); mat3 TBN=mat3(1.); bool bk=vMode==1&&uBarkP>0.&&dE<45.;
@@ -353,7 +354,8 @@ class TreeDrawSystem extends PESystem {
             for(int i=0;i<2;i++){ float hh=texture(uArr,vec3(uv,1.)).a; uv+=Vt.xy/max(Vt.z,.35)*(hh-.5)*.035*uBarkP*fd; } }
           vec3 alb=vC; if(vMode==1){ alb*=pow(texture(uArr,vec3(uv,0.)).rgb,vec3(2.2)); } else if(vMode==2){ vec4 t=textureLod(uArr,vec3(uv,2.),lodL); if(t.a<geAc(mix(.4,.1,smoothstep(30.,140.,dE)))) discard; alb*=pow(t.rgb,vec3(2.2)); }
           if(vMode!=1&&uSeas.a>0.){ float lm=dot(alb,vec3(.3,.59,.11)); alb=mix(alb,lm*uSeas.rgb,uSeas.a*smoothstep(0.,.2,(alb.g-max(alb.r,alb.b)*.8)/max(alb.g,1e-3))); }
-          if(uGB.y>0.&&vH<uGB.x){ vec3 g=texture(uMac,vW.xz/uS+.5).rgb; float k=1.-smoothstep(0.,uGB.x,vH); alb=mix(alb,g*g,k*uGB.y)*(1.-.3*k*k); }
+          if(uGB.y>0.&&vH<uGB.x){ vec3 g=texture(uMac,vW.xz/uS+.5).rgb; float k=1.-smoothstep(0.,uGB.x,vH); alb=mix(alb,g*g,k*uGB.y*(1.-min(uWinP.x*2.,1.)))*(1.-.3*k*k); }
+          winLeaf(vW,nG,vMode==1?.8:1.,alb);
           vec3 n=nG; if(bk){ vec3 tn=texture(uArr,vec3(uv,1.)).xyz*2.-1.; tn.xy*=uBarkP; n=normalize(mix(nG,normalize(TBN*tn),1.-smoothstep(25.,45.,dE))); } int ci; float sh=geShadow(vW,n,ci), dist=length(vW-uEye), nl=max(dot(n,uSunL),0.);
           if(vMode!=1) nl=nl*.7+.3*max(dot(-n,uSunL),0.)+.08;
           vec3 gb=vec3(0.); if(uGI>0.&&uGB.y>0.){ vec3 mc=textureLod(uMac,vW.xz/uS+.5,4.).rgb; gb=mc*mc*uSunC*max(uSunL.y,0.)*uGI*.45; }

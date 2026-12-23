@@ -34,7 +34,7 @@ vegetation: the part of  that belongs to this system
 vegetation: the part of ge_render.js that belongs to this system
 
 
-## `tree_draw.js` (33 KB)
+## `tree_draw.js` (34 KB)
 vegetation: the part of  that belongs to this system
 
 

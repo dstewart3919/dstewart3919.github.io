@@ -30,6 +30,10 @@ const GE_BM_STD = [
   { name: 'river', mode: GE_CAM[0], at: 'river', turn: .5, view: { camDist: 16, pitch: 24 } },
   { name: 'ice lake', mode: GE_CAM[0], at: 'lake', turn: .7, view: { camDist: 14, pitch: 16 }, set: { waterState: 'Ice' } },
   { name: 'lava lake', mode: GE_CAM[0], at: 'lake', turn: .7, view: { camDist: 14, pitch: 16 }, set: { waterState: 'Lava' } },
+  { name: 'volcano', mode: GE_CAM[0], at: 'crater', turn: .3, view: { camDist: 300, pitch: 20 } },
+  { name: 'crater', mode: GE_CAM[0], at: 'crater', turn: .2, view: { camDist: 74, pitch: 34 } },
+  { name: 'lava shore', mode: GE_CAM[0], at: 'lavashore', turn: .45, view: { camDist: 90, pitch: 10 } },
+  { name: 'winter', mode: GE_CAM[0], at: 'lake', turn: .7, view: { camDist: 60, pitch: 16 }, set: { season: 'Winter' } },
   { name: 'waterfall', mode: GE_CAM[0], at: 'falls', turn: 0, view: { camDist: 55, pitch: 16 } },
   { name: 'forest', mode: GE_CAM[0], at: 'forest', turn: .5, view: { camDist: 34, pitch: 12 } },
   { name: 'grass', mode: GE_CAM[0], at: 'grass', turn: .9, view: { camDist: 16, pitch: 9 } },
@@ -114,6 +118,8 @@ Predator.part('camera', { fields: ["bmA", "bmAt", "bmL", "ot", "sayEl", "sayT"],
         return out(((bi + .5) / N - .5) * S, ((bj + .5) / N - .5) * S);
       };
       const near = (A, o, c) => A[c * 4 + o] + .5 * (A[(c - 4) * 4 + o] + A[(c + 4) * 4 + o] + A[(c - 4 * N) * 4 + o] + A[(c + 4 * N) * 4 + o]), trees = c => near(PL, 0, c) + near(PL, 1, c), dry = c => HW[c] > 2 && !(OC && OC[c]) && !(WD && WD[c * 4] > .05);
+      if (key === 'crater' || key === 'lavashore')
+        return this.R.volcano && this.R.volcano.spot(key === 'lavashore') || this.G.bmAnchor('peak'); /* not kept: the eruption may start later */
       let A;
       if (key === 'spawn') {
         const s = this.R.player.playSpawnAt();

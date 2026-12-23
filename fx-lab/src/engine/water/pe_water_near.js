@@ -8,14 +8,14 @@
    Settings (Water): waterField, causNear, causFar, waterNear, rainRings, riverStyle. Uses no texture of its own.
    ===================================================================== */
 const GE_WVS_NEAR = () => `#version 300 es
-  precision highp float; precision highp int; precision highp sampler2D; uniform sampler2D uT,uW; uniform mat4 uVP; uniform float uTime,uS; uniform int uN; uniform vec4 uWNr,uWSt; uniform float uWCells;
+  precision highp float; precision highp int; precision highp sampler2D; uniform sampler2D uT,uW; uniform mat4 uVP; uniform float uTime,uS; uniform int uN; uniform vec4 uWNr,uWSt; uniform float uWCells; ${GE_FRZ_VS}
   ${GE_WAVES} ${GE_WAKE} ${GE_BEND} out vec3 vP; out vec2 vQ;
 #if defined(GE_FIELD)&&!defined(GE_FFTSEA)
   uniform highp sampler2DArray uFG; uniform vec4 uFL,uFSV;
 #endif
   vec4 cornerY(ivec2 c){ c=clamp(c,ivec2(0),ivec2(uN-1)); vec4 t=texelFetch(uT,c,0); float d=texelFetch(uW,c,0).r, y; if(d>.01) y=t.r+d; else if(t.a>.5&&t.r<-.5) y=0.; else { float s=0., k=0.;
-      for(int i=0;i<4;i++){ ivec2 q=clamp(c+(i==0?ivec2(-1,0):i==1?ivec2(1,0):i==2?ivec2(0,-1):ivec2(0,1)),ivec2(0),ivec2(uN-1)); float dn=texelFetch(uW,q,0).r; if(dn>.01){ s+=texelFetch(uT,q,0).r+dn; k+=1.; } } y=k>0.?min(s/k,t.r):t.r-1.; }
-    vec2 xz=((vec2(c)+.5)/float(uN)-.5)*uS, g; float cr, w=0., k=t.a*smoothstep(.3,4.,d);
+      for(int i=0;i<4;i++){ ivec2 q=clamp(c+(i==0?ivec2(-1,0):i==1?ivec2(1,0):i==2?ivec2(0,-1):ivec2(0,1)),ivec2(0),ivec2(uN-1)); float dn=texelFetch(uW,q,0).r; if(dn>.01){ s+=texelFetch(uT,q,0).r+dn; k+=1.; } } y=k>0.?min(s/k,t.r):t.r-7.; }
+    vec2 xz=((vec2(c)+.5)/float(uN)-.5)*uS, g; float cr, w=0., k=t.a*smoothstep(.3,4.,d)*frzK(-t.r);
 #ifndef GE_FFTSEA
     if(k>0.) w=geWave(xz,uTime,g,cr)*k*uWSt.w;
 #endif
@@ -45,9 +45,10 @@ class WaterNearSystem extends PESystem {
     Predator.uniforms('water.near', 2, X => this.shared(X.P));
   }
   shared(P) {
+    const ice = this.R.waterState ? this.R.waterState.inland() : 0; /* no waves above, so the light under the ice hardly moves */
     const on = P.waterField !== false, S = this.R.sea ? this.R.sea.rippleVar() : 0, wet = P.rainRings === false ? 0 : { Rain: .8, Storm: 1, Hail: .55 }[P.weather] || 0;
     /* the ripples' height: the field's own slopes brought to the same steepness whatever the sea is doing */
-    return { uCN: [on ? 1 : 0, P.causNear ?? 2, 26, P.causFar ?? 110], uW2: [on ? 1 : 0, wet, P.riverStyle === GE_RIVER_STYLES[1] ? 1 : 0, S ? .075 / Math.max(Math.sqrt(S), .004) : 0], uWNr: this.u };
+    return { uCN: [on ? 1 : 0, (P.causNear ?? 3) * (1 - .8 * ice), 70, P.causFar ?? 150], uCNd: on ? (P.causDeep ?? 1.4) * (1 - .8 * ice) : 0, uW2: [on ? 1 : 0, wet, P.riverStyle === GE_RIVER_STYLES[1] ? 1 : 0, S ? .075 / Math.max(Math.sqrt(S), .004) : 0], uWNr: this.u };
   }
   /* before the water is drawn: where the patch is this frame (the big mesh leaves it out) */
   place(P, X) {
@@ -106,11 +107,16 @@ class WaterNearSystem extends PESystem {
 const GE_RIVER_STYLES = ['Natural', 'Stylized (cell foam)'];
 Predator.auto(WaterNearSystem, 'WaterNear');
 Object.assign(GameEngine.schema.Water, { waterField: { v: true, label: 'One wave field for all water: ripples and caustics of lakes, rivers and sea from the same waves (off = each its own noise, as before)' },
-  causNear: { v: 2, min: 0, max: 4, step: .05, label: 'Caustics close up: how strong', when: P => P.waterField !== false }, causFar: { v: 110, min: 20, max: 400, step: 5, label: 'Caustics end at (m)', when: P => P.waterField !== false },
+  causNear: { v: 3, min: 0, max: 8, step: .05, label: 'Caustics close up: how strong', when: P => P.waterField !== false }, causDeep: { v: 1.4, min: 0, max: 5, step: .1, label: 'Caustics on deep floors: how strong', when: P => P.waterField !== false }, causFar: { v: 150, min: 20, max: 400, step: 5, label: 'Caustics end at (m)', when: P => P.waterField !== false },
   waterNear: { v: true, label: 'Finer water mesh near the camera (rings and wakes in lakes and rivers)' }, nearSize: { v: 44, min: 20, max: 90, step: 2, label: 'Finer water mesh: size (m)', when: P => P.waterNear !== false },
   rainRings: { v: true, label: 'Rain makes rings on the water' }, riverStyle: { v: GE_RIVER_STYLES[0], options: GE_RIVER_STYLES, label: 'Rivers and falls look' } });
-/* rain rings on the FFT ocean's own shader too */
+/* the FFT ocean's own shader: its waves lie down where it is frozen, and it stops where the ice starts */
+function geOceanVs(src) {
+  return src.replace('out float vK;', 'out float vK; out float vDp; ' + GE_FRZ_VS).replace('vK = oc_ocShore(pos); d *= vK;', 'vK = oc_ocShore(pos); d *= vK; { vec2 oe = abs(pos / ocS); vDp = max(oe.x, oe.y) > 0.499 ? 1e4 : -textureLod(ocT, pos / ocS + 0.5, 0.0).r; d *= frzK(vDp); }');
+}
+/* rain rings on it too */
 function geOceanFs(src) {
+  src = src.replace('in float vK;', 'in float vK; in float vDp; uniform vec4 uWSt; ' + GE_FRZ_GLSL).replace('void main(){', 'void main(){ if (uWSt.x > 0.5 && uWSt.x < 1.5 && vDp < 1e3 && geFrz(vXZ, 1.0, vDp, 1.0) > 0.02) discard;');
   const a = 'vec2(0.2)) + wk.yz;';
   return src.includes(a) ? src.replace('void main(', 'uniform vec4 uW2; ' + GE_RAIN_GLSL + '\nvoid main(').replace(a, a + ' if(uW2.y > 0.0 && dist < 60.0) sA += geRain(wp, uTime) * 0.16 * (1.0 - smoothstep(20.0, 60.0, dist));') : src;
 }
