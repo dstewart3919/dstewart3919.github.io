@@ -11286,7 +11286,7 @@ const GE_WVS = `#version 300 es
       void main(){ bool e; ivec2 c=geCell(e); vec4 t=texelFetch(uT,c,0); float d=texelFetch(uW,c,0).r, y;
         if(d>.01) y=t.r+d; else if(t.a>.5&&t.r<-.5) y=0.; /* open sea the simulation keeps dry (its outer rim): the sea is still there */ else { float s=0., k=0.; /* dry vertex: continue the neighbours' water level so the surface meets the bank at the true waterline */
           for(int i=0;i<4;i++){ ivec2 q=clamp(c+(i==0?ivec2(-1,0):i==1?ivec2(1,0):i==2?ivec2(0,-1):ivec2(0,1)),ivec2(0),ivec2(uN-1)); float dn=texelFetch(uW,q,0).r; if(dn>.01){ s+=texelFetch(uT,q,0).r+dn; k+=1.; } }
-          y=k>0.?min(s/k,t.r):t.r-1.; }
+          y=k>0.?min(s/k,t.r):t.r-7.; }
         vec2 xz=geXZ(c,e), g; float cr; vQ=xz;
 #ifdef GE_FFTSEA
         if(!e){ float cs=uS/float(uN)*float(uStride); vec3 lod=log2(max(vec3(cs)/(uFL.xyz/uFL.w),vec3(1.))); vec3 fd=geFD(xz,lod)*t.a*smoothstep(.3,4.,d); xz+=fd.xz; y+=fd.y; }   /* choppy: the FFT moves the surface sideways too, filtered to the mesh's spacing */

@@ -52,8 +52,8 @@ window.PE_APP = {
    ===================================================================== */
 const VOLC_WORLD = 'Volcano: lava into the ocean';
 GE_WORLDS.push(VOLC_WORLD);
-/* metres. The simulated square (x0,z0,size) lines up with the terrain grid (span / 256 = 2.5 m), so new land can be handed back cell for cell */
-const VOLC = { span: 640, depth: 34, cx: -30, cz: -90, coast: 185, rim: 26, bowl: 14, x0: -190, z0: -130, size: 320, half: 7.5, cut: 6, path: null };
+/* metres. The simulated square (x0,z0,size) holds the whole island, so the crater can run over on every side, and lines up with the terrain grid (span / 256 = 2.5 m), so new land can be handed back cell for cell */
+const VOLC = { span: 640, depth: 34, cx: -30, cz: -90, coast: 185, rim: 26, bowl: 14, x0: -270, z0: -300, size: 480, half: 7.5, cut: 6, saddles: [-1.75, 2.35], path: null };
 /* the channel's centre line, t = 0 in the crater, 1 at the cliff */
 function volcPath(t) {
   const z = VOLC.cz + 8 + t * (VOLC.coast - 3), k = Math.min(1, t * 5) * (1 - t * .35);
@@ -74,6 +74,12 @@ function volcHeight(x, z, s, D) {
     const rim = 9 + 100 * Math.pow(1 - VOLC.rim / VOLC.coast, 1.5) - 2, fl = rim - VOLC.bowl, b = fl + VOLC.bowl * geSS(VOLC.rim * .5, VOLC.rim * .98, rc);
     e = b + (e - b) * geSS(VOLC.rim * .98, VOLC.rim * 1.35, rc);
   }
+  /* two saddles in the rim, west and north-east: a strong eruption runs over there first */
+  if (rc < VOLC.rim * 2)
+    for (const a of VOLC.saddles) {
+      const d = Math.atan2(Math.sin(an - a), Math.cos(an - a)) / .3;
+      e -= 4.8 * Math.exp(-d * d) * geSS(VOLC.rim * .7, VOLC.rim * .95, rc) * geSS(VOLC.rim * 2, VOLC.rim * 1.3, rc);
+    }
   return e;
 }
 function volcBuild(G, P) {
@@ -180,36 +186,39 @@ function volcPaint(G, P) {
    Each cell holds: molten thickness (m), core temperature, solid rock laid down (m), age of the skin; and: velocity, skin temperature, steam.
    Temperature runs 0..1: 1 = fresh from the vent (about 1150 C), .62 = it stops flowing, 0 = cold.
    A step is two passes:
-     flux     how much runs to each of the four neighbours. Lava is a Bingham fluid: it moves only where thickness x slope beats its yield strength, then as
-              thickness squared x slope / viscosity. Both rise steeply as it cools, so edges stall first and build levees, and the middle keeps its channel.
+     flux     how much runs to each of the four neighbours, with momentum. Lava is a Bingham fluid: it moves only where thickness x slope beats its yield
+              strength, then as thickness squared x slope / viscosity. Both rise steeply as it cools, so edges stall first and build levees, and the middle keeps its channel.
      update   sums what came and went (thickness and heat are carried together, so none is lost), then cools it: the skin fast, the core slowly and the slower the
               thicker; under water both are quenched and give off steam. Below the freezing point molten turns to solid and the ground is that much higher:
               the flow blocks itself, spills over and finds new ways, and in the sea it builds new land.
    Extra passes: display (smoothed copies the surface is drawn from), probe (32 x 32 sums read back without stalling: where it steams and glows),
    land (the new rock on the terrain grid, read back for the engine's own ground).
-   Cost: 320 x 320 cells, a few steps a frame: about a third of a megapixel of simple shading.
+   The rock itself crumbles where it gets too steep, so it builds a cone and a delta, not towers.
+   Cost: 384 x 384 cells (256 x 256 on low tiers), two steps a frame.
    ===================================================================== */
 const LAVA_HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
 uniform sampler2D uB,uS,uV,uF; uniform float uDt,uDx;
 vec4 T4(sampler2D t,ivec2 p){ return texelFetch(t,p,0); }`;
+/* flow through the four sides of a cell, with momentum: each side keeps last step's flow, the slope of the surface speeds it up, thickness and heat decide the
+   drag. The drag is solved implicitly, so deep fast lava stays stable and settles at the same speed as slow viscous flow (thickness squared x slope / viscosity) */
 const LAVA_FLUX = LAVA_HEAD + `
 layout(location=0) out vec4 o0; uniform float uRun;
 void main(){
-  ivec2 p=ivec2(gl_FragCoord.xy), n=textureSize(uS,0); vec4 s=T4(uS,p); float h=s.x;
+  ivec2 p=ivec2(gl_FragCoord.xy), n=textureSize(uS,0); vec4 s=T4(uS,p), was=T4(uF,p); float h=s.x;
   if(h<1e-4){ o0=vec4(0.); return; }
   float z=T4(uB,p).x+s.z+h, T=s.y;
-  float mu=exp(-5.5*max(1.-T,0.)), ty=mix(.75,.006,smoothstep(.6,.9,T));
+  float mu=exp(-5.5*max(1.-T,0.))*uRun, ty=mix(.75,.006,smoothstep(.6,.9,T));
+  float drag=9.8/(8.*max(mu,1e-4)*h*h)+.8, push=9.8*uDt*uDt/uDx, cap=min(14.*uDt/uDx,.3)*h;
   vec4 f; const ivec2 D[4]=ivec2[4](ivec2(1,0),ivec2(-1,0),ivec2(0,1),ivec2(0,-1));
-  for(int i=0;i<4;i++){ ivec2 q=p+D[i]; f[i]=0.; if(any(lessThan(q,ivec2(1)))||any(greaterThanEqual(q,n-1))) continue;
-    vec4 a=T4(uS,q); float d=z-(T4(uB,q).x+a.z+a.x); if(d<=0.) continue;
-    float v=min(8.*uRun*mu*h*max(h*d/uDx-ty,0.),14.);
-    f[i]=min(v*uDt/uDx*h,.2*d); }
+  for(int i=0;i<4;i++){ ivec2 q=p+D[i]; f[i]=0.; if(any(lessThan(q,ivec2(0)))||any(greaterThanEqual(q,n))) continue;
+    vec4 a=T4(uS,q); float hs=h*(z-(T4(uB,q).x+a.z+a.x))/uDx; hs=hs>0.?max(hs-ty,0.):hs;
+    f[i]=clamp((was[i]+push*hs)/(1.+drag*uDt),0.,cap); }
   float sum=f.x+f.y+f.z+f.w; if(sum>.9*h) f*=.9*h/sum; o0=f;
 }`;
 const LAVA_UPD = LAVA_HEAD + `
 layout(location=0) out vec4 o0; layout(location=1) out vec4 o1;
-uniform vec4 uVent; uniform vec2 uOrg; uniform float uRate,uCool,uTime,uTide,uFill;
+uniform vec4 uVent; uniform vec2 uOrg; uniform float uRate,uCool,uTime,uTide,uFill,uLake;
 void main(){
   ivec2 p=ivec2(gl_FragCoord.xy); vec4 s=T4(uS,p), v=T4(uV,p), f=T4(uF,p);
   ivec2 X=ivec2(1,0), Z=ivec2(0,1), n=textureSize(uS,0)-1;
@@ -217,7 +226,7 @@ void main(){
   vec4 in4=vec4(p.x>0?T4(uF,a).x:0.,p.x<n.x?T4(uF,b).y:0.,p.y>0?T4(uF,c).z:0.,p.y<n.y?T4(uF,d).w:0.);
   vec4 sa=T4(uS,a), sb=T4(uS,b), sc=T4(uS,c), sd=T4(uS,d);
   float keep=max(s.x-(f.x+f.y+f.z+f.w),0.), inn=in4.x+in4.y+in4.z+in4.w, h=keep+inn, T=s.y, K=v.z, age=s.w, y0=T4(uB,p).x;
-  if(inn>1e-6){ float base=max(keep,h>.03?0.:.0);
+  if(inn>1e-6){ float base=keep;
     T=(T*base+dot(in4,vec4(sa.y,sb.y,sc.y,sd.y)))/max(base+inn,1e-5);
     K=(K*base+dot(in4,vec4(T4(uV,a).z,T4(uV,b).z,T4(uV,c).z,T4(uV,d).z)))/max(base+inn,1e-5);
     age*=max(1.-inn/max(h,.02)*2.,0.); }
@@ -225,10 +234,12 @@ void main(){
   /* the vent */
   vec2 w=uOrg+(vec2(p)+.5)*uDx; float dv=distance(w,uVent.xy);
   if(uFill>0.&&dv<uVent.w){ float want=max(uFill-(y0+s.z),0.); if(want>h){ h=want; T=1.; K=.9; } }
-  if(dv<uVent.z){ h+=uRate*uDt; T=mix(T,1.,.2); K=mix(K,1.,.05); age=0.; }
+  if(dv<uVent.z){ /* the vent pushes against the lava on top of it: it holds back when that stands well above the lava round it */
+    int r=int(18./uDx); float lv=0.; for(int i=0;i<4;i++){ ivec2 q=clamp(p+(i<2?X:Z)*(i%2==0?r:-r),ivec2(0),n); vec4 e=T4(uS,q); lv+=.25*(T4(uB,q).x+e.x+e.z); }
+    h+=uRate*uDt*(1.-smoothstep(3.,7.,y0+s.z+h-max(lv,uLake))); T=mix(T,1.,.2); K=mix(K,1.,.05); age=0.; }
   float sp=length(vel), top=y0+s.z+h, cool=uCool*uDt;
   /* skin: loses heat fast, is torn open and renewed from below where it moves */
-  if(h>.005){ K-=cool*(.05*K*K*K*K+.045*K); K+=(T-K)*uDt*(.011+.10*min(sp,5.)); T-=cool*.0030*(.25+.75*K)/max(h,.22); }
+  if(h>.005){ K-=cool*(.085*K*K*K*K+.06*K); K+=(T-K)*uDt*(.011+.065*min(sp,4.5)); T-=cool*.0042*(.25+.75*K)/max(h,.22); }
   else { K-=cool*.05*K; T=min(T,K+.25); T-=cool*.03*T; }
   /* the sea: a wave line that comes and goes */
   float sea=uTide+.28*sin(uTime*1.1+w.x*.09+w.y*.05)+.16*sin(uTime*1.9-w.x*.17);
@@ -238,10 +249,19 @@ void main(){
   float st=(under*1.+edge*.8)*hot*(.35+min(h,1.2)); K=mix(K,min(K,.04),1.-exp(-uDt*(2.6*under+.55*edge)));
   T-=uDt*(under*.075+edge*.012)/max(h,.3);
   T=clamp(T,0.,1.); K=clamp(K,0.,T+.02);
+  /* a deep hot pool keeps its edge hot and melts back the rock there. Without this the thin edge chills and freezes as fast as the pool rises, and the pool
+     dams itself in instead of running over */
+  vec4 pool=smoothstep(vec4(.7),vec4(2.4),vec4(sa.x,sb.x,sc.x,sd.x))*vec4(sa.y,sb.y,sc.y,sd.y); float warm=max(max(pool.x,pool.y),max(pool.z,pool.w))*(1.-under);
+  if(h>.0&&warm>T) T+=(warm-T)*min(uDt*2.5,1.);
+  float melt=smoothstep(.8,.95,warm)*.12*uDt;
   /* freezing; a hot fast channel wears its bed a little, so it does not choke */
-  float so=s.z, r=smoothstep(.72,.56,T)*(.35+1.6*under)+(h<.05&&T<.86?.2:0.), ds=min(h,r*uDt); h-=ds; so+=ds;
+  float so=max(s.z-melt,0.), r=smoothstep(.72,.56,T)*(.35+1.6*under)+(h<.05&&T<.7?.2:0.), ds=min(h,r*uDt); h-=ds; so+=ds;
   if(h>.5&&T>.9&&so>0.) so=max(so-.006*uDt*min(sp,4.),0.);
-  if(h<.004){ so+=h; h=0.; }
+  if(h<.004&&T<.72){ so+=h; h=0.; }   /* a thin film turns to rock only once it is cold: frozen while hot, the films at a lake's edge stacked up into a wall as high as the lake */
+  /* rock does not stand in walls: a face steeper than about 50 degrees crumbles onto its neighbour. Both cells work out the same exchange, so none is lost */
+  vec4 so4=vec4(sa.z,sb.z,sc.z,sd.z), df=vec4(T4(uB,a).x,T4(uB,b).x,T4(uB,c).x,T4(uB,d).x)+so4-(y0+s.z); vec4 st4=vec4(uDx*1.2);
+  vec4 gain=min(max(df-st4,0.)*.08,so4*.05), loss=min(max(-df-st4,0.)*.08,vec4(s.z*.05)); so=max(so+dot(gain-loss,vec4(1.)),0.);
+  if(any(lessThan(p,ivec2(2)))||any(greaterThan(p,n-2))) h=0.;   /* the edge of the square is open sea: what gets there is gone */
   age=min(age+uDt*(h>.05?.004+.02*(1.-K):.012),1.);
   o0=vec4(h,T,so,age); o1=vec4(vel,K,mix(v.w,st,.15));
 }`;
@@ -272,10 +292,11 @@ class LavaSim {
     [this.pF, this.pU, this.pD, this.pP, this.pL] = S;
     this.bed = this.tex(n, n, FULL, gl.NEAREST);
     this.A = [0, 1].map(() => this.mrt(n, n, [FULL, FULL], gl.NEAREST));
-    this.F = this.mrt(n, n, [FULL], gl.NEAREST);
+    this.Fl = [0, 1].map(() => this.mrt(n, n, [FULL], gl.NEAREST));
+    this.F = this.Fl[0];
     this.D = this.mrt(n, n, [HALF, HALF], gl.LINEAR);
     this.P = this.mrt(32, 32, [FULL, FULL], gl.NEAREST);
-    this.L = this.mrt(128, 128, [FULL], gl.NEAREST);
+    this.L = this.mrt(size / 2.5, size / 2.5, [FULL], gl.NEAREST);
     this.rb = [];
   }
   tex(w, h, f, filt, data) {
@@ -307,7 +328,7 @@ class LavaSim {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.bed);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, n, n, gl.RGBA, FULL.type, FULL.type === gl.FLOAT ? B : GP.toHalf(B));
-    for (const a of this.A) {
+    for (const a of [...this.A, ...this.Fl]) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, a.fb);
       gl.viewport(0, 0, n, n);
       gl.clearColor(0, 0, 0, 0);
@@ -352,8 +373,10 @@ class LavaSim {
     for (let i = 0; i < k; i++) {
       const a = this.A[this.cur], b = this.A[1 - this.cur], u = { uB: { tex: this.bed }, uS: { tex: a.T[0] }, uV: { tex: a.T[1] }, uDt: dt, uDx: this.dx };
       this.time += dt;
-      this.pass(this.pF, { ...u, uRun: o.run }, this.F);
-      this.pass(this.pU, { ...u, uF: { tex: this.F.T[0] }, uVent: [o.vent[0], o.vent[1], o.vent[2], o.lakeR || 0], uFill: this.steps < 2 ? o.fill || 0 : 0, uOrg: [this.x0, this.z0], uRate: o.rate, uCool: o.cool, uTime: this.time, uTide: o.tide || 0 }, b);
+      const was = this.F;
+      this.F = this.Fl[was === this.Fl[0] ? 1 : 0];
+      this.pass(this.pF, { ...u, uF: { tex: was.T[0] }, uRun: o.run }, this.F);
+      this.pass(this.pU, { ...u, uF: { tex: this.F.T[0] }, uVent: [o.vent[0], o.vent[1], o.vent[2], o.lakeR || 0], uLake: o.rim || 0, uFill: this.steps < 2 ? o.fill || 0 : 0, uOrg: [this.x0, this.z0], uRate: o.rate, uCool: o.cool, uTime: this.time, uTide: o.tide || 0 }, b);
       this.cur = 1 - this.cur;
       this.steps++;
     }
@@ -415,7 +438,7 @@ class LavaSim {
    ===================================================================== */
 const LAVA_COL = `
   /* glow by temperature: dull red, orange, yellow; the strength climbs far faster than the colour turns */
-  vec3 lavaCol(float t){ float k=clamp(t,0.,1.1), k2=k*k; return vec3(1.,.02+.55*k2*k,.004+.16*k2*k2*k2)*(k2*k2*k*9.)*smoothstep(.2,.42,k); }`;
+  vec3 lavaCol(float t){ float k=clamp(t,0.,1.1), k2=k*k; return vec3(1.,.02+.45*k2*k,.004+.16*k2*k2*k2)*(k2*k2*k*7.5)*smoothstep(.2,.42,k); }`;
 const LAVA_TILE = `#version 300 es
 precision highp float; precision highp int; in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uT; uniform float uPass;
 vec2 h2(ivec2 p,int P){ p=((p%P)+P)%P; uvec2 q=uvec2(p)*uvec2(1597334673u,3812015801u)+uint(P)*2798796415u; uint n=(q.x^q.y)*1597334673u; return vec2(n&65535u,(n>>16u)&65535u)/65535.; }
@@ -433,14 +456,16 @@ void main(){
   else { vec2 e=1./vec2(textureSize(uT,0)); float l=texture(uT,vUv-vec2(e.x,0)).g,r=texture(uT,vUv+vec2(e.x,0)).g,d=texture(uT,vUv-vec2(0,e.y)).g,u=texture(uT,vUv+vec2(0,e.y)).g; o0=vec4(vec2(r-l,u-d)*2.+.5,fb(vUv+.2,5,5),v2e(vUv)); }
 }`.replace('v2e(vUv)', 'fb(vUv+.7,12,5)');
 const LAVA_VS = `#version 300 es
-  precision highp float; precision highp int; precision highp sampler2D; uniform mat4 uVP; uniform sampler2D uBed,uD0; uniform vec4 uGrid; uniform float uCells; ${GE_BEND} out vec3 vP;
+  precision highp float; precision highp int; precision highp sampler2D; uniform mat4 uVP; uniform sampler2D uBed,uD0; uniform vec4 uGrid; uniform float uCells; uniform vec3 uEye; ${GE_BEND} out vec3 vP;
   /* uGrid: x0, z0, size, rows */
   float bed(vec2 q){ int n=int(uCells)-1; q=clamp(q*uCells-.5,vec2(0.),vec2(float(n))); ivec2 i=ivec2(q), a=min(i+1,ivec2(n)); vec2 f=q-vec2(i);
     return mix(mix(texelFetch(uBed,i,0).x,texelFetch(uBed,ivec2(a.x,i.y),0).x,f.x),mix(texelFetch(uBed,ivec2(i.x,a.y),0).x,texelFetch(uBed,a,0).x,f.x),f.y); }
   void main(){ vec2 q=vec2(float(gl_VertexID>>1),float(gl_InstanceID+(gl_VertexID&1)))/uGrid.w; float o=textureLod(uD0,q,0.).x, e=1.6/uGrid.w;
     float m=max(max(textureLod(uD0,q+vec2(e,0.),0.).x,textureLod(uD0,q-vec2(e,0.),0.).x),max(textureLod(uD0,q+vec2(0.,e),0.).x,textureLod(uD0,q-vec2(0.,e),0.).x));
     vP=vec3(uGrid.x+q.x*uGrid.z,bed(q)+o+.05-.5*(1.-smoothstep(0.,.1,o)),uGrid.y+q.y*uGrid.z);
-    gl_Position=max(m,o)<.004?vec4(0.,0.,-2.,1.):uVP*vec4(geBend(vP),1.); }`;
+    /* far off the terrain mesh is coarse and can cover a thin flow: bring the lava nearer along the line of sight, which changes its depth and not its place on screen */
+    float ds=distance(vP,uEye); vec3 pv=vP+(uEye-vP)/max(ds,1.)*min(max(ds-40.,0.)*.02,7.);
+    gl_Position=max(m,o)<.004?vec4(0.,0.,-2.,1.):uVP*vec4(geBend(pv),1.); }`;
 const LAVA_FS = () => GE_HEAD + `in vec3 vP; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_EMIT_GLSL} ${LAVA_COL}
   uniform sampler2D uD0,uD1,uT0,uT1; uniform vec4 uGrid; uniform float uGlow,uFlowT,uClipY; uniform int uClip;
   void main(){
@@ -546,12 +571,12 @@ const LAIR_FS = () => GE_HEAD + `in vec2 vUv; layout(location=0) out vec4 o; ${G
     for(int i=0;i<40;i++){ if(float(i)>=uSteps) break; float u=(float(i)+j)/uSteps, k=1.-u; float t=t1-L*k*k, dt=2.*k*L/uSteps; vec3 p=uEye+rd*t;   /* denser toward the ground */
       vec2 q=(p.xz-uGrid.xy)/uGrid.z, e=min(q,1.-q); vec2 n=texture(uN,q).xy, w=texture(uW,q).xy; float in1=smoothstep(0.,.04,min(e.x,e.y));
       float hw=max(p.y-w.y/max(w.x,1e-4),0.), hn=max(p.y-n.y/max(n.x,1e-4),0.);
-      float near=n.x*n.x*exp(-hn/(uAir.y*.32))*2.2, far=w.x*exp(-hw/uAir.y)*.85, d=(near+far)*in1; hot+=far*dt; if(d<.002) continue;
+      float near=n.x*n.x*exp(-hn/(uAir.y*.32))*2.2, far=w.x*exp(-hw/uAir.y)*.6, d=(near+far)*in1; hot+=far*dt; if(d<.002) continue;
       float m=texture(uT1,vec2(p.x+p.z*.6,p.y*.8-uTime*1.7)*.021).b*.6+texture(uT1,vec2(p.z-p.x*.5,p.y*.7-uTime*2.6)*.047+.4).a*.4; m=.35+1.3*smoothstep(.25,.8,m);
       vec3 c=mix(vec3(.45,.03,.004),vec3(1.1,.26,.02),smoothstep(0.,.6,d)); acc+=c*(d*m*dt*exp(-t*.0012)); }
     /* over the lava's own face the glow is held back (as Magma does over its rock), so the dark crust and cracks stay readable; soft, since the map is */
-    if(D<5e4){ vec2 q=((uEye+rd*D).xz-uGrid.xy)/uGrid.z; if(all(greaterThan(q,vec2(0.)))&&all(lessThan(q,vec2(1.)))) acc*=mix(1.,.3,smoothstep(.12,.6,texture(uN,q).x)); }
-    acc*=uAir.x*.13; acc/=1.+dot(acc,vec3(.3,.5,.2))*.22;   /* looking along the flow it glows, it does not burn out */
+    if(D<5e4){ vec2 q=((uEye+rd*D).xz-uGrid.xy)/uGrid.z; if(all(greaterThan(q,vec2(0.)))&&all(lessThan(q,vec2(1.)))) acc*=mix(1.,.08,smoothstep(.12,.6,texture(uN,q).x)); }
+    acc*=uAir.x*.13; acc/=1.+dot(acc,vec3(.3,.5,.2))*.5;   /* looking along the flow it glows, it does not burn out */
     o=vec4(acc*uExp,hot); }`;
 const LAIR_SMOOTH = `#version 300 es
 precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uL,uScene; uniform vec2 uPx;
@@ -643,7 +668,7 @@ const VS_VS = `#version 300 es
     else { vec3 d=aV.xyz-uCamF*dot(aV.xyz,uCamF); float l=length(d); d=l>.01?d/l:uCU; vec3 e=normalize(cross(d,uCamF)); float px=max(aP.w,.0011*distance(aP.xyz,uEye)); w=aP.xyz+d*c.y*(px+min(l,18.)*.022)+e*c.x*px; }
     vP=w; gl_Position=uVP*vec4(geBend(w),1.); }`;
 const VS_FS = () => GE_HEAD + `in vec2 vQ; in vec3 vP; in vec4 vA; flat in float vS; layout(location=0) out vec4 o0; ${GE_COMMON} ${LAVA_COL}
-  uniform sampler2D uT1,uDep; uniform vec2 uRes; uniform float uKind,uGlow;
+  uniform sampler2D uT1,uDep,uAirW; uniform vec4 uGrid; uniform float uKind,uGlow;
   void main(){ float r=length(vQ), dist=length(vP-uEye); vec3 V=(vP-uEye)/dist;
     if(uKind>.5){ if(r>1.) discard; float k=1.-smoothstep(.35,1.,r); o0=vec4(geFog(lavaCol(vA.y)*uGlow*1.3*uExp,V,dist)*k,k)*vA.x; return; }
     if(r>1.) discard;
@@ -653,6 +678,7 @@ const VS_FS = () => GE_HEAD + `in vec2 vQ; in vec3 vP; in vec4 vA; flat in float
     vec3 N=normalize(uCR*(vQ.x+(n-.5)*1.4)+uCU*(vQ.y+(m-.5)*1.4)-uCamF*sqrt(max(1.05-r*r,.05)));
     float dl=dot(N,uSunL)*.5+.5, back=pow(max(dot(V,uSunL),0.),6.); vec3 c=uSunC*(.10+.42*dl*dl+.7*back*(1.-a))+mix(uAmbG,uAmbS,N.y*.5+.5)*.95;
     c*=mix(vec3(.93,.95,.97),vec3(.62,.56,.5),step(1.5,vA.w)); c+=vec3(1.,.27,.05)*vA.y*uGlow*(.55-.45*N.y);   /* lava light from below */
+    vec2 g=(vP.xz-uGrid.xy)/uGrid.z; vec2 w=texture(uAirW,g).xy*uGrid.w; c+=vec3(1.,.25,.04)*uGlow*1.5*min(w.x,.8)*exp(-max(vP.y-w.y/max(w.x,1e-4),0.)/22.)*(.7-.5*N.y);   /* and from the flow it stands over */
     o0=vec4(geFog(c*uExp,V,dist)*a,a); }`;
 class VolcSteam {
   constructor(max) {
@@ -725,7 +751,7 @@ class VolcSteam {
     /* the fountain in the vent, pulsing */
     const pw = o.power * (.45 + .55 * Math.max(0, Math.sin(this.t = (this.t || 0) + dt * 1.7) * .6 + Math.sin(this.t * .37) * .6));
     for (this.acc[2] += 55 * pw * dt; this.acc[2] >= 1; this.acc[2]--) {
-      const a = R() * 6.28, h = R() * R() * 4.6, v = 8 + R() * 11 * Math.min(1.5, .5 + pw);
+      const a = R() * 6.28, h = R() * R() * 4.6, v = 8 + R() * 11 * Math.min(2.4, .5 + pw);
       this.clot(o.vent[0] + Math.cos(a) * 2, o.vent[1] + .5, o.vent[2] + Math.sin(a) * 2, Math.cos(a) * h, v, Math.sin(a) * h, .14 + R() * R() * .42, 3.4 + R() * 2);
     }
     /* a wave shuts over hot rock: a burst */
@@ -805,7 +831,7 @@ class VolcSteam {
    Volcano · the controller (src/volcano/system.js): class VolcanoSystem (Volcano), an engine system like any other (Predator.auto).
    Runs the lava (lava_sim.js) at a fixed step, draws it (lava_draw.js) with the solid world, the steam and spatter (steam.js) after the water, and ties them
    to the rest of the engine:
-     ground    every few seconds the new rock is read back on the terrain grid and becomes real ground: the sea's shore and foam follow it, plants on it go,
+     ground    every few seconds the new rock is read back on the terrain grid and becomes real ground: the sea's shore and foam follow it, plants under it burn away,
                collision and the walking map see it (GameEngine.terrainChanged)
      light     up to eight point lights follow the hottest parts of the flow (light manager), so rock, land and steam round it are lit
      air       the air over the hot parts glows and wavers (lava_air.js), drawn before the steam
@@ -813,8 +839,8 @@ class VolcSteam {
    Settings: group Lava flow. Commands: lava reset | lava (report). Needs: terrain, water, lights, tiers.
    ===================================================================== */
 const VOLC_SET = {
-  lavaPower: [1, 0, 3, .01, 'Eruption strength (0 = the vent stops, the flow cools)'],
-  lavaSpeed: [2.5, .25, 4, .05, 'Lava time (\u00d7)'],
+  lavaPower: [1, 0, 3, .01, 'Eruption strength (0 = the vent stops; past 2 the crater runs over its rim)'],
+  lavaSpeed: [2, .25, 4, .05, 'Lava time (\u00d7)'],
   lavaRun: [1, .2, 3, .05, 'Runniness (\u00d7)'],
   lavaCool: [1, .1, 4, .05, 'Cooling (\u00d7)'],
   lavaGlow: [1, .2, 3, .05, 'Glow (\u00d7)'],
@@ -868,16 +894,17 @@ class VolcanoSystem extends PESystem {
   start(G) {
     this.G = G;
     if (!this.sim) {
-      const n = 320;
-      this.sim = new LavaSim(n, VOLC.size, VOLC.x0, VOLC.z0);
-      this.face = new LavaDraw();
       const t = GE_TIERS.indexOf(this.R.tiers.now);
+      this.sim = new LavaSim(t <= 1 ? 256 : 384, VOLC.size, VOLC.x0, VOLC.z0);
+      this.face = new LavaDraw();
       this.air = new LavaAir(t <= 0 ? 14 : t <= 1 ? 18 : t <= 2 ? 24 : 32);
-      this.rows = t <= 1 ? 160 : 320;
+      this.rows = t <= 1 ? 160 : t <= 2 ? 256 : 384;
       this.steam = new VolcSteam(t <= 0 ? 130 : t <= 1 ? 180 : t <= 2 ? 240 : 340);
     }
     this.base = Float32Array.from(this.R.terrain.heights);
-    this.top = new Float32Array(128 * 128);
+    this.baseID = this.G.ID.slice();
+    this.top = new Float32Array(this.sim.L.w * this.sim.L.w);
+    this.burnt = new Uint8Array(this.top.length);
     this.reset0();
   }
   reset0() {
@@ -888,6 +915,10 @@ class VolcanoSystem extends PESystem {
     this.newLand = this.land = this.wetN = 0;
     this.k = 0;
     this.probeT = this.landT = 0;
+    let rim = 0; /* the crater's rim: the lake must be able to rise past it */
+    for (let k = 0; k < 24; k++)
+      rim = Math.max(rim, T.heightAt(VOLC.cx + VOLC.rim * Math.cos(k * .2618), VOLC.cz + VOLC.rim * Math.sin(k * .2618)));
+    this.rimY = rim;
     this.lakeY = T.heightAt(VOLC.cx, VOLC.cz) + 6.4;
   }
   /* the eruption is already under way when the page opens: the channel is running for its first two thirds */
@@ -913,6 +944,8 @@ class VolcanoSystem extends PESystem {
       return;
     const HW = this.R.terrain.heights;
     HW.set(this.base);
+    G.ID.set(this.baseID);
+    this.burnt.fill(0);
     this.top.fill(0);
     G.terrainChanged(VOLC.x0, VOLC.z0, VOLC.x0 + VOLC.size, VOLC.z0 + VOLC.size, { hw: true });
     this.reset0();
@@ -939,11 +972,12 @@ class VolcanoSystem extends PESystem {
     const S = this.sim, h = 1 / 60;
     S.poll();
     /* fixed steps; a slow frame runs at most 8, so a slow device sees slower lava, not a stall */
-    S.acc += Math.min(dt, .1) * (P.lavaSpeed ?? 2.5);
+    S.acc += Math.min(dt, .1) * (P.lavaSpeed ?? 2);
     const n = Math.min(8, Math.floor(S.acc / h));
     S.acc = Math.min(S.acc - n * h, h);
+    const p1 = P.lavaPower ?? 1, pw = p1 + Math.max(0, p1 - 1) ** 2 * 1.1; /* past 1 it climbs faster: near the top the crater runs over on every side */
     if (n > 0) {
-      S.step(n, h, { vent: [VOLC.cx, VOLC.cz, 7], lakeR: VOLC.rim * .8, fill: this.lakeY, rate: .6 * (P.lavaPower ?? 1), run: P.lavaRun ?? 1, cool: P.lavaCool ?? 1 });
+      S.step(n, h, { vent: [VOLC.cx, VOLC.cz, 7], lakeR: VOLC.rim * .8, fill: this.lakeY, rim: this.rimY, rate: .62 * pw, run: P.lavaRun ?? 1, cool: P.lavaCool ?? 1 });
       S.display();
       this.k++;
     }
@@ -1032,17 +1066,38 @@ class VolcanoSystem extends PESystem {
     if (!this.live())
       return;
     const G = this.G, N = GE_N, HW = this.R.terrain.heights, S = VOLC.span, cell = S / N, oi = Math.round((VOLC.x0 / S + .5) * N), oj = Math.round((VOLC.z0 / S + .5) * N), V = GE_MATS.indexOf('Volcanic');
+    const M = this.sim.L.w;
     if (Math.abs(this.P().span - S) > .5)
       return; /* another world size: the grids do not line up; the lava still runs, the ground stays */
     let x0 = 1e9, x1 = -1, z0 = 1e9, z1 = -1, area = 0, vol = 0;
-    const t0 = performance.now(), done = [];
-    for (let j = 1; j < 127; j++)
-      for (let i = 1; i < 127; i++) {
-        const q = j * 128 + i, so = a[q * 4], c = (oj + j) * N + oi + i, b = this.base[c];
+    const t0 = performance.now(), done = [], burn = new Map();
+    for (let j = 1; j < M - 1; j++)
+      for (let i = 1; i < M - 1; i++) {
+        const q = j * M + i, so = a[q * 4], c = (oj + j) * N + oi + i, b = this.base[c];
         vol += so;
         if (b < 0 && b + so + a[q * 4 + 1] > .1)
           area++;
-        if (so - this.top[q] < .12 || so < .15)
+        if (!this.burnt[q] && so + a[q * 4 + 1] > .22) {
+          this.burnt[q] = 1; /* trees and grass under the flow burn */
+          if (b > 0) {
+            for (let e = 0; e < 4; e++)
+              G.PL[c * 4 + e] = 0;
+            G.PL2[c * 4] = 0;
+            G.PL2[c * 4 + 1] = 0;
+            const k = (j >> 2) * M + (i >> 2);
+            if (!burn.has(k))
+              burn.set(k, { x: 0, z: 0, n: 0 });
+            const B = burn.get(k);
+            B.x += (oi + i + .5) * cell - S / 2;
+            B.z += (oj + j + .5) * cell - S / 2;
+            B.n++;
+            x0 = Math.min(x0, i);
+            x1 = Math.max(x1, i);
+            z0 = Math.min(z0, j);
+            z1 = Math.max(z1, j);
+          }
+        }
+        if (so - this.top[q] < .12 && so - this.top[q] > -.25 || so < .15 && this.top[q] < .15)
           continue;
         done.push(q, c);
         x0 = Math.min(x0, i);
@@ -1067,7 +1122,7 @@ class VolcanoSystem extends PESystem {
       G.PL2[c * 4 + 1] = 0;
     }
     const X = i => (oi + i + .5) * cell - S / 2, Z = j => (oj + j + .5) * cell - S / 2;
-    G.terrainChanged(X(x0), Z(z0), X(x1), Z(z1), { hw: true });
+    G.terrainChanged(X(x0), Z(z0), X(x1), Z(z1), { hw: true, clear: [...burn.values()].map(b => ({ x: b.x / b.n, z: b.z / b.n, r: 1.6 + 1.25 * Math.sqrt(b.n) })) });
     this.landMs = performance.now() - t0;
   }
   /* ---------- drawing ---------- */
@@ -1107,7 +1162,7 @@ class VolcanoSystem extends PESystem {
   drawSteam(X) {
     if (!this.on(X) || !X.fin || (X.P.lavaSteam ?? 1) <= 0 && X.P.lavaSpatter === false)
       return;
-    this.steam.draw(X, { ...X.U, uVP: X.VP }, this.face.T[1], X.P.lavaGlow ?? 1);
+    this.steam.draw(X, { ...X.U, uVP: X.VP, uAirW: { tex: this.air.W[0].tex }, uGrid: [this.sim.x0, this.sim.z0, this.sim.size, (X.P.lavaAir ?? 1) > 0 ? 1 : 0] }, this.face.T[1], X.P.lavaGlow ?? 1);
     if (this.G.pm)
       this.G.pm('steam');
   }
