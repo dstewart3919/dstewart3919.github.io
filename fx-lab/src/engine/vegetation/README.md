@@ -6,6 +6,10 @@ Predator Engine system folder. Files in build order (engine/manifest.json). Gene
 vegetation: the part of  that belongs to this system
 
 
+## `veg_pack_shared.js` (3 KB)
+vegetation: the part of  that belongs to this system
+
+
 ## `shaders.js` (5 KB)
 vegetation: the part of  that belongs to this system
 
@@ -26,7 +30,7 @@ vegetation: the part of  that belongs to this system
 vegetation: the part of ge_render.js that belongs to this system
 
 
-## `tree_draw.js` (34 KB)
+## `tree_draw.js` (33 KB)
 vegetation: the part of  that belongs to this system
 
 

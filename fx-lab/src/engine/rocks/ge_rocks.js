@@ -29,7 +29,7 @@ const GE_ROCK_I = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0,
 class RockSystem extends PESystem {
   static key = 'rocks';
   static needs = ['terrain', 'spatial', 'worldRules', 'frame', 'water'];
-  static uses = ['matMgr', 'emissiveMat', 'groundContact', 'drawSort', 'commands']; /* asked for when they are there */
+  static uses = ['planet', 'hidden', 'matMgr', 'emissiveMat', 'groundContact', 'drawSort', 'commands']; /* asked for when they are there */
   static persist = ['reseed'];
   static programs = ['rock', 'rockD']; /* reload: the Random seed is kept; the two shader programs are compiled again */
   constructor() {
@@ -77,6 +77,11 @@ class RockSystem extends PESystem {
   }
   /* a mesh: positions, normals, colours (rgb + kind) and an optional index */
   mesh(pos, nor, col, idx) {
+    let blocks = null;
+    if (idx && idx.length > 6000) { /* the merged rocks: in blocks, so a view draws only its own (renderer/chunks_shared.js) */
+      idx = Uint32Array.from(idx);
+      blocks = geChunks(pos, idx, Math.max(12, this.R.terrain.size / 16));
+    }
     const vao = gl.createVertexArray(), bufs = [];
     gl.bindVertexArray(vao);
     const add = (d, loc, n) => {
@@ -97,7 +102,7 @@ class RockSystem extends PESystem {
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx instanceof Uint32Array ? idx : new Uint32Array(idx), gl.STATIC_DRAW);
     }
     gl.bindVertexArray(quadVAO);
-    return { vao, bufs, n: idx ? idx.length : pos.length / 3, indexed: !!idx };
+    return { vao, bufs, n: idx ? idx.length : pos.length / 3, indexed: !!idx, blocks };
   }
   free(m) {
     if (!m)
@@ -471,17 +476,17 @@ ${GE_GS_ROCK_B}
         gl.uniform4f(uT, t ? t[0] : 1, t ? t[1] : 1, t ? t[2] : 1, t && t[3] || 1);
     }, go = m => {
       gl.bindVertexArray(m.vao);
+      if (m.blocks && U.uVP)
+        return geChunksDraw(m.blocks, U.uVP, depth ? 0 : this.R.planet && this.R.planet.bendR || 0, Predator.lastX && U.uVP === Predator.lastX.VP ? this.R.hidden : null);
       m.indexed ? gl.drawElements(gl.TRIANGLES, m.n, gl.UNSIGNED_INT, 0) : gl.drawArrays(gl.TRIANGLES, 0, m.n);
     };
     one(GE_ROCK_I, null);
     let calls = 0;
     if (S.cast) {
-      go(S.cast);
-      calls++;
+      calls += go(S.cast) ?? 1;
     }
     if (S.noCast && !depth) {
-      go(S.noCast);
-      calls++;
+      calls += go(S.noCast) ?? 1;
     } /* every static rock: one draw per shadow flag; the shadow pass skips the non-casters */
     if (this.vm)
       for (const r of (this.R.drawSort ? this.R.drawSort.rocks(this, S.dyn) : S.dyn)) {

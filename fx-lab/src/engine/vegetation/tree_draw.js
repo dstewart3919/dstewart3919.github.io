@@ -193,20 +193,8 @@ class TreeDrawSystem extends PESystem {
     }
     const vao = gl.createVertexArray(), bufs = [];
     gl.bindVertexArray(vao);
-    const att = (loc, arr, size) => {
-      const b = gl.createBuffer();
-      bufs.push(b);
-      gl.bindBuffer(gl.ARRAY_BUFFER, b);
-      gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
-      gl.enableVertexAttribArray(loc);
-      gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
-    };
-    att(0, P, 3);
-    att(1, N, 3);
-    att(2, C, 3);
-    att(3, U, 2);
-    att(4, W, 4);
-    att(7, L, 1);
+    const Vx = geVegVerts(P, N, C, U, W, L);
+    bufs.push(...Vx.bufs); /* packed vertices (vegetation/veg_pack_shared.js) */
     gl.bindBuffer(gl.ARRAY_BUFFER, inst);
     for (const [loc, off] of [[5, 0], [6, 16]]) {
       gl.enableVertexAttribArray(loc);
@@ -218,7 +206,7 @@ class TreeDrawSystem extends PESystem {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, I, gl.STATIC_DRAW);
     gl.bindVertexArray(quadVAO);
-    return { vao, bufs, count: ni, bytes: nv * 64 + ni * 4 };
+    return { vao, bufs, count: ni, bytes: Vx.bytes + ni * 4 };
   }
   merge(va, r) {
     const { near, far, p } = va.src;

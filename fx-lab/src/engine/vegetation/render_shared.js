@@ -39,6 +39,8 @@ function geVegShadowCull(G, pl) {
               break;
             }
           }
+          if (inside && GE_SHCUT && !geShSeen(GE_SHCUT, x - r, y - 1, z - r, x + r, y + H, z + r))
+            inside = false; /* its shadow falls outside the view (renderer/chunks_shared.js) */
           if (inside) {
             C.set(A.subarray(o, o + 8), m * 8);
             m++;

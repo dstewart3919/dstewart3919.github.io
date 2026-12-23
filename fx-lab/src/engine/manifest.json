@@ -13,6 +13,10 @@
   "system": "core"
  },
  {
+  "file": "engine/renderer/chunks_shared.js",
+  "system": "core"
+ },
+ {
   "file": "engine/lighting/light_glsl.js",
   "system": "lighting"
  },
@@ -86,6 +90,10 @@
  },
  {
   "file": "engine/vegetation/settings.js",
+  "system": "vegetation"
+ },
+ {
+  "file": "engine/vegetation/veg_pack_shared.js",
   "system": "vegetation"
  },
  {
@@ -1176,6 +1184,14 @@
  },
  {
   "file": "engine/renderer/pe_taa_sharp.js",
+  "system": "renderer"
+ },
+ {
+  "file": "engine/renderer/pe_tiles.js",
+  "system": "renderer"
+ },
+ {
+  "file": "engine/renderer/pe_hidden.js",
   "system": "renderer"
  },
  {
