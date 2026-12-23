@@ -535,19 +535,13 @@ class GrassGPUSystem extends PESystem {
       return v;
     v = gl.createVertexArray();
     gl.bindVertexArray(v);
-    const bf = pt.bufs;
-    [3, 3, 3, 2, 4].forEach((n, l) => {
-      gl.bindBuffer(gl.ARRAY_BUFFER, bf[l]);
-      gl.enableVertexAttribArray(l);
-      gl.vertexAttribPointer(l, n, gl.FLOAT, false, 0, 0);
-    });
+    geVegBind(pt); /* the mesh's own vertices and indices (vegetation/veg_pack_shared.js) */
     gl.bindBuffer(gl.ARRAY_BUFFER, B);
     for (const [l, o] of [[5, 0], [6, 16]]) {
       gl.enableVertexAttribArray(l);
       gl.vertexAttribPointer(l, 4, gl.FLOAT, false, 32, o);
       gl.vertexAttribDivisor(l, 1);
     }
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bf[5]);
     gl.bindVertexArray(quadVAO);
     M.set(B, v);
     this.vaos.push(v);

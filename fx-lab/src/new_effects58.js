@@ -1771,7 +1771,9 @@ const CloudSurf={
     const th=Math.tan(cam.fov/2), tan=W>=H?[th*W/H,th]:[th,th*H/W];
     const cur={B,x:cam.x,z:cam.z,alt:cam.alt}; let prev=this.prev; if(!prev||o.teleport) { prev=cur; this.reset=1; }
     const wd=o.windDir??.336, M=360000, cxz=[csMod(cam.x+o.wind*Math.cos(wd),M),csMod(cam.z+o.wind*Math.sin(wd),M)], gxz=[csMod(cam.x,M),csMod(cam.z,M)], S={alt:cam.alt,cov:o.cov}, time=o.time, KK=this.KK, JJ=this.JJ, NM=this.NM, DT=this.DT, DT1=this.DT1, ALV=V.ALV, AOV=this.AOV;
-    this.use(this.PSky); this.bind(this.PSky,'uTrans',this.tTrans); this.bind(this.PSky,'uMS',this.tMS); gl.uniform1f(this.PSky.u.uAltKm,S.alt*1e-3); gl.uniform1f(this.PSky.u.uSunCz,L[1]); this.draw(this.fSky,256,160);
+    /* the sky's scattering table depends on the height and the sun's angle alone: drawn again only when one of them has changed (2 m, 0.0006 degrees) */
+    if(!this.skyAt||Math.abs(this.skyAt[0]-S.alt)>2||Math.abs(this.skyAt[1]-L[1])>1e-5||o.skyEvery){ this.skyAt=[S.alt,L[1]]; this.skyDraws=(this.skyDraws||0)+1;
+    this.use(this.PSky); this.bind(this.PSky,'uTrans',this.tTrans); this.bind(this.PSky,'uMS',this.tMS); gl.uniform1f(this.PSky.u.uAltKm,S.alt*1e-3); gl.uniform1f(this.PSky.u.uSunCz,L[1]); this.draw(this.fSky,256,160); }
     const bind=(P,n,t,tg)=>this.bind(P,n,t,tg);
     const common=P=>{ gl.uniform3fv(P.u.uRight,B.r); gl.uniform3fv(P.u.uUp,B.u); gl.uniform3fv(P.u.uFwd,B.f); gl.uniform2fv(P.u.uTan,tan);
       gl.uniform1f(P.u.uAlt,S.alt); gl.uniform2fv(P.u.uCloudXZ,cxz); gl.uniform2fv(P.u.uGroundXZ,gxz); gl.uniform3fv(P.u.uSun,L); gl.uniform3fv(P.u.uLightI,LI);

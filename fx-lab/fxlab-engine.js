@@ -91,6 +91,121 @@ function gpHash3(x, y, z) {
 }
 
 /* =====================================================================
+   Predator Engine · renderer · big merged meshes drawn in blocks (renderer/chunks_shared.js). v193.  @after engine/core/core_noise.js
+   A merged mesh (all the static rocks, the sea stacks) is one draw, so the whole island's were drawn in every view and every shadow map, wherever the camera was.
+   geChunks(pos,idx,cell)   puts the triangles in order by the square of the map they stand in (idx is reordered in place; same triangles, same vertices) and
+                            returns the blocks: [{at,n,b:[x0,y0,z0,x1,y1,z1]}]
+   geChunksIn(C,VP,bendR,hid) the runs of blocks a view needs: outside its frustum is left out, and with hid (the Hidden system) what is behind something too.
+                            Neighbouring blocks go in one run. Returns C.runs: [first,count, first,count, ...] of C.nRuns numbers.
+   geChunksDraw(C,...)      draws them (the vertex array bound, 32-bit indices), returns the draw calls.
+   geShCut(X,mat,lowest)    for the nearest sun shadow map, which is drawn again every frame: a caster only matters when its shadow can be seen, so its box is stretched
+                            along the sunlight down to the lowest ground and left out when that never enters the camera's view. While it is set (GE_SHCUT), the
+                            blocks, the plants (vegetation/render.js) and the ground (geShCutBlocks) drawn into that map ask it. Not while the water mirrors the
+                            scene (the mirror sees ground the camera does not). Setting shadowSeen; off = every caster in the map's area.
+   Setting blockCull (group Performance); off = the whole mesh in one draw, as before.
+   ===================================================================== */
+function geChunks(pos, idx, cell) {
+  const nt = idx.length / 3, key = new Float64Array(nt), box = new Map();
+  for (let t = 0; t < nt; t++) {
+    const a = idx[t * 3] * 3, i = Math.floor(pos[a] / cell) + 2048, j = Math.floor(pos[a + 2] / cell) + 2048;
+    key[t] = (j * 4096 + i) * 16777216 + t;
+  }
+  key.sort();
+  const old = idx.slice(), L = [];
+  let last = -1, C = null;
+  for (let q = 0; q < nt; q++) {
+    const c = Math.floor(key[q] / 16777216), t = key[q] - c * 16777216;
+    if (c !== last) {
+      last = c;
+      L.push(C = { at: q * 3, n: 0, b: [1e9, 1e9, 1e9, -1e9, -1e9, -1e9], seen: { pic: -1, a: 0, b: 0 } });
+    }
+    for (let v = 0; v < 3; v++) {
+      const i = old[t * 3 + v], p = i * 3;
+      idx[q * 3 + v] = i;
+      for (let k = 0; k < 3; k++) {
+        if (pos[p + k] < C.b[k])
+          C.b[k] = pos[p + k];
+        if (pos[p + k] > C.b[k + 3])
+          C.b[k + 3] = pos[p + k];
+      }
+    }
+    C.n += 3;
+  }
+  L.total = idx.length;
+  L.runs = new Int32Array(L.length * 2 + 2);
+  L.nRuns = 0;
+  return L;
+}
+let GE_SHCUT = null;
+function geShCut(X, mat, lowest) {
+  const P = X.P, L = X.L;
+  if (P.shadowSeen === false || !X.VP || !L || L[1] < .06)
+    return GE_SHCUT = null;
+  return GE_SHCUT = { mat, pl: FXR.planes(X.VP), L, lowest: lowest - 2, R: X.PN && Predator.R.planet && Predator.R.planet.bendR || 0 };
+}
+/* can the shadow of this box be in view? */
+function geShSeen(C, x0, y0, z0, x1, y1, z1) {
+  const L = C.L, far = Math.max(0, y1 - C.lowest) / L[1] + 4;
+  if (C.R) {
+    const m = Math.hypot(Math.max(Math.abs(x0), Math.abs(x1)), Math.max(Math.abs(z0), Math.abs(z1))) + far;
+    y0 -= m * m / (2 * C.R) * 1.1 + .5;
+  }
+  for (const p of C.pl) {
+    const along = -(p[0] * L[0] + p[1] * L[1] + p[2] * L[2]) * far;
+    if (p[0] * (p[0] > 0 ? x1 : x0) + p[1] * (p[1] > 0 ? y1 : y0) + p[2] * (p[2] > 0 ? z1 : z0) + p[3] + Math.max(0, along) < 0)
+      return false;
+  }
+  return true;
+}
+/* the ground blocks drawn into the shadow map (vis: 256 flags, B: their boxes) */
+function geShCutBlocks(vis, B) {
+  if (GE_SHCUT && B)
+    for (let c = 0, o = 0; c < 256; c++, o += 6)
+      if (vis[c] && !geShSeen(GE_SHCUT, B[o], B[o + 1], B[o + 2], B[o + 3], B[o + 4], B[o + 5]))
+        vis[c] = 0;
+  return vis;
+}
+function geChunksIn(C, VP, bendR, hid) {
+  const pl = FXR.planes(VP), P = typeof state !== 'undefined' && state.game_engine ? state.game_engine.fx : {}, R = C.runs;
+  let n = 0;
+  if (P.blockCull === false) {
+    R[0] = 0;
+    R[1] = C.total;
+    return C.nRuns = 2;
+  }
+  for (const c of C) {
+    const b = c.b;
+    let y0 = b[1];
+    if (bendR) {
+      const m = Math.hypot(Math.max(Math.abs(b[0]), Math.abs(b[3])), Math.max(Math.abs(b[2]), Math.abs(b[5])));
+      y0 -= m * m / (2 * bendR) * 1.1 + .5; /* on the planet the ground falls away: the box reaches down to it */
+    }
+    let inside = true;
+    for (let k = 0; k < pl.length && inside; k++) {
+      const p = pl[k];
+      inside = p[0] * (p[0] > 0 ? b[3] : b[0]) + p[1] * (p[1] > 0 ? b[4] : y0) + p[2] * (p[2] > 0 ? b[5] : b[2]) + p[3] >= 0;
+    }
+    if (inside && GE_SHCUT && GE_SHCUT.mat === VP)
+      inside = geShSeen(GE_SHCUT, b[0], b[1], b[2], b[3], b[4], b[5]);
+    if (!inside || (hid && hid.ask(c.seen, b[0], y0, b[2], b[3], b[4], b[5])))
+      continue;
+    if (n && R[n - 2] + R[n - 1] === c.at)
+      R[n - 1] += c.n;
+    else {
+      R[n++] = c.at;
+      R[n++] = c.n;
+    }
+  }
+  return C.nRuns = n;
+}
+function geChunksDraw(C, VP, bendR, hid) {
+  geChunksIn(C, VP, bendR, hid);
+  for (let i = 0; i < C.nRuns; i += 2)
+    gl.drawElements(gl.TRIANGLES, C.runs[i + 1], gl.UNSIGNED_INT, C.runs[i] * 4);
+  return C.nRuns >> 1;
+}
+
+/* =====================================================================
    Predator Engine · lighting · shared shader code for clustered lights and the baked light map (lighting/light_glsl.js). Built before core/core_shaders.js,
    which puts it into GE_LAMP_GLSL (so every lit surface has it). The data and the systems are in lighting/pe_clusters.js and lighting/pe_lightmap.js.
    One texture (uLC, 256 wide, 32-bit floats) holds both, so a lit shader pays one texture unit for the two:
@@ -1296,6 +1411,91 @@ const GE_SET_PLANTS = { plants: { v: true, label: 'Show plants' }, conifer: { v:
   plantSeed: { v: 7, min: 1, max: 999, step: 1, label: 'Plant seed (new shapes)' }, plantVariants: { v: 3, min: 1, max: 4, step: 1, label: 'Variants per type', keep: true }, plantDetail: { v: 'Medium', options: ['Low', 'Medium', 'High'], label: 'Plant detail (near; far plants use a simpler mesh)', keep: true },
   plantScale: [1.3, .4, 2.5, .05, 'Plant size (\u00d7)'], plantDensity: [1, 0, 3, .05, 'Tree and bush density (\u00d7)'], treeDetail: { v: 'Ultra', options: ['Medium', 'High', 'Ultra'], label: 'Tree model detail (near mesh)', keep: true }, treeDensity: [.35, 0, 1, .05, 'Trees: how many (\u00d7)'], treeSize: [2, .5, 3, .05, 'Trees: size (\u00d7)'], grassFar: [.6, 0, 3, .05, 'Far grass density (\u00d7)'] };
 
+/* =====================================================================
+   Predator Engine · vegetation · packed plant vertices (vegetation/veg_pack_shared.js). v193.  @after engine/vegetation/settings.js
+   A plant vertex was 60 bytes in five buffers (64 in six for a merged tree), all 32-bit floats. Packed it is 36 to 44 bytes in one buffer, so the GPU reads less
+   per vertex, and a vertex's parts sit together. What the shader receives is the same to well under one step of an 8-bit colour:
+   position 32-bit float · normal 10 bits a part · colour, texture place and sway 16 bits a part (32-bit floats for any of them that goes outside 0 to 1).
+   geVegVerts(P,N,C,U,W,L) makes the buffer, sets the attributes 0 to 4 (and 7 when L is given) on the bound vertex array, and returns {bufs, bytes}.
+   Setting vegPack (group Performance), used when a plant is grown; off = the float buffers as before.
+   ===================================================================== */
+function geVegPackOn() {
+  const P = typeof state !== 'undefined' && state.game_engine && state.game_engine.fx;
+  return !P || P.vegPack !== false;
+}
+function geVegVerts(P, N, C, U, W, L) {
+  const n = P.length / 3, bufs = [];
+  const buf = data => {
+    const b = gl.createBuffer();
+    bufs.push(b);
+    gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+  };
+  const atts = [];
+  const att = (loc, size, type, norm, stride, off) => {
+    atts.push([bufs[bufs.length - 1], loc, size, type, norm, stride, off]);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, size, type, norm, stride, off);
+  };
+  if (!geVegPackOn()) {
+    for (const [loc, a, size] of [[0, P, 3], [1, N, 3], [2, C, 3], [3, U, 2], [4, W, 4], [7, L, 1]])
+      if (a) {
+        buf(a);
+        att(loc, size, gl.FLOAT, false, 0, 0);
+      }
+    return { bufs, atts, bytes: n * (L ? 64 : 60) };
+  }
+  const inside = (a, lo) => {
+    for (let i = 0; i < a.length; i++)
+      if (!(a[i] >= lo && a[i] <= 1))
+        return false;
+    return true;
+  };
+  const parts = [], add = (loc, a, size, kind) => {
+    const o = parts.length ? parts[parts.length - 1].end : 0;
+    parts.push({ loc, a, size, kind, off: o, end: o + (kind === 'f' ? size * 4 : kind === 'n' || kind === 'b' ? 4 : size + (size & 1) << 1) });
+  };
+  add(0, P, 3, 'f');
+  add(1, N, 3, inside(N, -1) ? 'n' : 'f');
+  add(2, C, 3, inside(C, 0) ? 's' : 'f');
+  add(3, U, 2, inside(U, 0) ? 's' : 'f');
+  add(4, W, 4, inside(W, 0) ? 's' : 'f');
+  if (L)
+    add(7, L, 1, 'b');
+  const st = parts[parts.length - 1].end, B = new ArrayBuffer(n * st), F = new Float32Array(B), S = new Uint16Array(B), I = new Uint32Array(B), Q = new Uint8Array(B);
+  for (const p of parts) {
+    const a = p.a, s = p.size;
+    for (let i = 0, o = p.off; i < n; i++, o += st) {
+      if (p.kind === 'f')
+        for (let c = 0; c < s; c++)
+          F[(o >> 2) + c] = a[i * s + c];
+      else if (p.kind === 's')
+        for (let c = 0; c < s; c++)
+          S[(o >> 1) + c] = Math.round(a[i * s + c] * 65535);
+      else if (p.kind === 'n')
+        I[o >> 2] = (Math.round(a[i * 3] * 511) & 1023) | (Math.round(a[i * 3 + 1] * 511) & 1023) << 10 | (Math.round(a[i * 3 + 2] * 511) & 1023) << 20;
+      else
+        Q[o] = a[i];
+    }
+  }
+  buf(B);
+  for (const p of parts)
+    if (p.kind === 'n')
+      att(p.loc, 4, gl.INT_2_10_10_10_REV, true, st, p.off);
+    else
+      att(p.loc, p.size, p.kind === 'f' ? gl.FLOAT : p.kind === 's' ? gl.UNSIGNED_SHORT : gl.UNSIGNED_BYTE, p.kind === 's', st, p.off);
+  return { bufs, atts, bytes: n * st };
+}
+/* the same vertices on another vertex array (the bound one): GPU grass and the streamed land draw a plant with instances of their own. The index buffer is the mesh's last. */
+function geVegBind(pt) {
+  for (const [b, ...a] of pt.atts) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.enableVertexAttribArray(a[0]);
+    gl.vertexAttribPointer(...a);
+  }
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, pt.bufs[pt.bufs.length - 1]);
+}
+
 /* Predator Engine · vehicles · its settings groups for the panel (split out of the core's one list in v105; GameEngine.schema lists them in panel order, core/core2.js) */
 /* the "Car and camera rigs" group of the panel */
 const GE_SET_CAR_AND_CAMERA_RIGS = { car: { v: false, label: 'Car on the road (the Rig & Motion Lab supercar laps the first closed road; the car cameras turn it on too)' }, carModel: { v: GE_CARS[0], options: GE_CARS, label: 'Car', when: P => P.car || P.camMode === GE_CAM[4] },
@@ -1587,7 +1787,7 @@ GE_PROG.terrain = () => geProgram(GE_HEAD + GE_LM_ON + `in vec3 vP; layout(locat
           vec2 ua=uv*fa+oa, ub=uv*fc+ob, dxa=gDx*sc*fa, dya=gDy*sc*fa, dxb=gDx*sc*fc, dyb=gDy*sc*fc; vec4 a=textureGrad(uMat,vec3(ua,L),dxa,dya), b=textureGrad(uMat,vec3(ub,L),dxb,dyb);
           if(dot(gPo,gPo)>0.){ if(gPN>1.5){ ua=pomUV(L,ua,gPo*sc*fa,dxa,dya); ub=pomUV(L,ub,gPo*sc*fc,dxb,dyb); } else { ua+=gPo*sc*fa*(a.a-.5); ub+=gPo*sc*fc*(b.a-.5); } a=textureGrad(uMat,vec3(ua,L),dxa,dya); b=textureGrad(uMat,vec3(ub,L),dxb,dyb); }   /* parallax: near the camera an occlusion march, further out each copy slides toward the eye by its own height */
           float w=smoothstep(.2,.8,f-.1*((a.r+a.g+a.b)-(b.r+b.g+b.b)));
-          if(gDist<uLodD){ vec4 na=textureGrad(uMat2,vec3(ua,L),dxa,dya), nb=textureGrad(uMat2,vec3(ub,L),dxb,dyb); na.xy=(na.xy*2.-1.)*fa; nb.xy=(nb.xy*2.-1.)*fc; vec4 nm=mix(na,nb,w); float fl=1.-smoothstep(uLodD*.55,uLodD,gDist); gNx=nm.xy*fl; gRo=mix(gRo,nm.b,fl); gAo=mix(1.,nm.a,fl); }   /* the generator's normal map, roughness and occlusion */
+          if(gDist<uLodD){ vec4 nm=vec4(0.); if(w<.997){ vec4 na=textureGrad(uMat2,vec3(ua,L),dxa,dya); na.xy=(na.xy*2.-1.)*fa; nm=na*(w>.003?1.-w:1.); } if(w>.003){ vec4 nb=textureGrad(uMat2,vec3(ub,L),dxb,dyb); nb.xy=(nb.xy*2.-1.)*fc; nm+=nb*(w<.997?w:1.); }   /* v193: a copy that shows less than 1/255 is not read */ float fl=1.-smoothstep(uLodD*.55,uLodD,gDist); gNx=nm.xy*fl; gRo=mix(gRo,nm.b,fl); gAo=mix(1.,nm.a,fl); }   /* the generator's normal map, roughness and occlusion */
           return mix(a,b,w); }
         /* one tileable material per id (albedo + height in alpha). As the camera pulls back the tile is swapped for a 5x larger copy of itself, so there is always a pattern to see instead of a flat repeat; rock is triplanar */
         /* Tile size does not follow each pixel's distance (that shows as the texture sliding while you zoom). The whole frame uses one size, chosen from how far the camera is;
@@ -3029,6 +3229,7 @@ Predator.publish('worldRules', {
 });
 /* fields and methods of a system's own object that others use */
 Predator.publish('tiers', { own: ['now device'] });
+Predator.publish('glstate', { own: ['orig cap'] });
 Predator.publish('rocks', { own: ['sig pieces _holeWrap list'] });
 Predator.publish('ocean', { own: ['animeK reach pl prog'] });
 Predator.publish('sea', { own: ['sim safe'] });
@@ -6805,19 +7006,8 @@ class VegetationSystem extends PESystem {
   vegMesh(g, inst) {
     const n = g.position.length / 3, vao = gl.createVertexArray(), bufs = [];
     gl.bindVertexArray(vao);
-    const att = (loc, arr, size) => {
-      const b = gl.createBuffer();
-      bufs.push(b);
-      gl.bindBuffer(gl.ARRAY_BUFFER, b);
-      gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
-      gl.enableVertexAttribArray(loc);
-      gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
-    };
-    att(0, new Float32Array(g.position), 3);
-    att(1, new Float32Array(g.normal), 3);
-    att(2, g.color && g.color.length === n * 3 ? new Float32Array(g.color) : new Float32Array(n * 3).fill(1), 3);
-    att(3, g.uv && g.uv.length === n * 2 ? new Float32Array(g.uv) : new Float32Array(n * 2), 2);
-    att(4, g.wind && g.wind.length === n * 4 ? new Float32Array(g.wind) : new Float32Array(n * 4), 4);
+    const V = geVegVerts(new Float32Array(g.position), new Float32Array(g.normal), g.color && g.color.length === n * 3 ? new Float32Array(g.color) : new Float32Array(n * 3).fill(1), g.uv && g.uv.length === n * 2 ? new Float32Array(g.uv) : new Float32Array(n * 2), g.wind && g.wind.length === n * 4 ? new Float32Array(g.wind) : new Float32Array(n * 4));
+    bufs.push(...V.bufs); /* packed vertices (vegetation/veg_pack_shared.js) */
     gl.bindBuffer(gl.ARRAY_BUFFER, inst);
     for (const [loc, off] of [[5, 0], [6, 16]]) {
       gl.enableVertexAttribArray(loc);
@@ -6829,7 +7019,7 @@ class VegetationSystem extends PESystem {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(g.index), gl.STATIC_DRAW);
     gl.bindVertexArray(quadVAO);
-    return { vao, bufs, count: g.index.length };
+    return { vao, bufs, atts: V.atts, count: g.index.length };
   }
   /* v161: the bark's material set from DynamicPlants, made once per style and hue; its normal map and height go into one texture (normal in rgb, height in a)
      for the plant shader's bark parallax and relief */
@@ -7821,7 +8011,7 @@ class SkySystem extends PESystem {
       if (CloudSurf.ok) {
         const skip = !!this.csR && ((F.cloudEvery > 1 && this.R.core.frameN % F.cloudEvery !== 0) || !!(this.R.water.uw && this.R.water.uw.under && this.R.water.uw.mode === 1)); /* well under the water the sky is only a blur through the surface: the last clouds are reused */
         F.csSkip = skip;
-        const r = skip ? this.csR : CloudSurf.render({ x: eye[0] * ck, z: eye[2] * ck, alt: P.cloudRise ? Math.max(eye[1], 0) * ck + 60 : 60 + 1150 * (1 - Math.exp(-Math.max(eye[1], 0) * ck / 1150)), B: { f: cam.f, r: cam.r, u: cam.u }, fov: aspect >= 1 ? fov : 2 * Math.atan(Math.tan(fov / 2) * aspect) }, { cov: P.coverage, hour: P.hour, ev: 0, qv: { Low: 0, Medium: 1, High: 2 }[P.cloudQ] ?? 0, layers: false, ground: 0, time: this.R.core.time, wind: cwind, windDir: own ? .336 : this.R.wind.now.deg * Math.PI / 180, dt: this.R.core.lastDt || .016, grade: false, teleport: !this.csWarm, temporalMin: .06, scale: P.cloudRes || 0, checker: P.cloudChecker === true, half: P.halfClouds === true, steps: P.cloudMarch, shadow: (P.cloudShadow > 0 && (this.R.core.frameN % 6 === 0 || P.dayRun || this.shSig !== (this.shSig = [P.hour, P.coverage, ck, HW2].join('|')))) ? { res: 384, half: HW2 * ck, alt: 60 } : null, base: 1400, top: 9400, K: {}, tint: { ground: [.18, .42, .55] } });
+        const r = skip ? this.csR : CloudSurf.render({ x: eye[0] * ck, z: eye[2] * ck, alt: P.cloudRise ? Math.max(eye[1], 0) * ck + 60 : 60 + 1150 * (1 - Math.exp(-Math.max(eye[1], 0) * ck / 1150)), B: { f: cam.f, r: cam.r, u: cam.u }, fov: aspect >= 1 ? fov : 2 * Math.atan(Math.tan(fov / 2) * aspect) }, { cov: P.coverage, hour: P.hour, ev: 0, qv: { Low: 0, Medium: 1, High: 2 }[P.cloudQ] ?? 0, layers: false, ground: 0, time: this.R.core.time, wind: cwind, windDir: own ? .336 : this.R.wind.now.deg * Math.PI / 180, dt: this.R.core.lastDt || .016, grade: false, skyEvery: P.skyTable === false, teleport: !this.csWarm, temporalMin: .06, scale: P.cloudRes || 0, checker: P.cloudChecker === true, half: P.halfClouds === true, steps: P.cloudMarch, shadow: (P.cloudShadow > 0 && (this.R.core.frameN % 6 === 0 || P.dayRun || this.shSig !== (this.shSig = [P.hour, P.coverage, ck, HW2].join('|')))) ? { res: 384, half: HW2 * ck, alt: 60 } : null, base: 1400, top: 9400, K: {}, tint: { ground: [.18, .42, .55] } });
         this.csWarm = true;
         csR = this.csR = r;
         gl.disable(gl.BLEND);
@@ -8911,19 +9101,13 @@ class GrassGPUSystem extends PESystem {
       return v;
     v = gl.createVertexArray();
     gl.bindVertexArray(v);
-    const bf = pt.bufs;
-    [3, 3, 3, 2, 4].forEach((n, l) => {
-      gl.bindBuffer(gl.ARRAY_BUFFER, bf[l]);
-      gl.enableVertexAttribArray(l);
-      gl.vertexAttribPointer(l, n, gl.FLOAT, false, 0, 0);
-    });
+    geVegBind(pt); /* the mesh's own vertices and indices (vegetation/veg_pack_shared.js) */
     gl.bindBuffer(gl.ARRAY_BUFFER, B);
     for (const [l, o] of [[5, 0], [6, 16]]) {
       gl.enableVertexAttribArray(l);
       gl.vertexAttribPointer(l, 4, gl.FLOAT, false, 32, o);
       gl.vertexAttribDivisor(l, 1);
     }
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bf[5]);
     gl.bindVertexArray(quadVAO);
     M.set(B, v);
     this.vaos.push(v);
@@ -9269,6 +9453,8 @@ function geVegShadowCull(G, pl) {
               break;
             }
           }
+          if (inside && GE_SHCUT && !geShSeen(GE_SHCUT, x - r, y - 1, z - r, x + r, y + H, z + r))
+            inside = false; /* its shadow falls outside the view (renderer/chunks_shared.js) */
           if (inside) {
             C.set(A.subarray(o, o + 8), m * 8);
             m++;
@@ -9582,20 +9768,8 @@ class TreeDrawSystem extends PESystem {
     }
     const vao = gl.createVertexArray(), bufs = [];
     gl.bindVertexArray(vao);
-    const att = (loc, arr, size) => {
-      const b = gl.createBuffer();
-      bufs.push(b);
-      gl.bindBuffer(gl.ARRAY_BUFFER, b);
-      gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
-      gl.enableVertexAttribArray(loc);
-      gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
-    };
-    att(0, P, 3);
-    att(1, N, 3);
-    att(2, C, 3);
-    att(3, U, 2);
-    att(4, W, 4);
-    att(7, L, 1);
+    const Vx = geVegVerts(P, N, C, U, W, L);
+    bufs.push(...Vx.bufs); /* packed vertices (vegetation/veg_pack_shared.js) */
     gl.bindBuffer(gl.ARRAY_BUFFER, inst);
     for (const [loc, off] of [[5, 0], [6, 16]]) {
       gl.enableVertexAttribArray(loc);
@@ -9607,7 +9781,7 @@ class TreeDrawSystem extends PESystem {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, I, gl.STATIC_DRAW);
     gl.bindVertexArray(quadVAO);
-    return { vao, bufs, count: ni, bytes: nv * 64 + ni * 4 };
+    return { vao, bufs, count: ni, bytes: Vx.bytes + ni * 4 };
   }
   merge(va, r) {
     const { near, far, p } = va.src;
@@ -10039,19 +10213,21 @@ Object.assign(GameEngine, {
     this.shEye = eye.slice();
     this.shSpd = spd;
     const fast = spd > (P.shadowFastV ?? 20);
+    const mirror = P.planar && this.baseWater && F.planar && !(Predator.R.ocean && Predator.R.ocean.active(P)); /* the water draws the scene again from below */
     for (let i = 0; i < NC && geoOn; i++) {
       const iv = F.shInt[i];
       if (pol && this.shC[i] && SS[i]) {
         const s = SS[i], moved = Math.hypot(eye[0] - s.e[0], eye[1] - s.e[1], eye[2] - s.e[2]), reach = (csm.splits[i] || 200) * .2, sunMoved = 1 - (Ls[0] * s.L[0] + Ls[1] * s.L[1] + Ls[2] * s.L[2]) > 2e-6;
         const must = moved > reach || sunMoved || (F.shForce && F.shForce > 0) || (Predator.R.changed && Predator.R.changed.cascade(i, csm, P, this.frameN)); /* v185: a caster changed inside this cascade's box (entities/pe_changed.js) */
-        if (!must && !(i === 0 && !fast)) {
+        if (!must && !(i === 0 && !fast) && !(i === 0 && s.cut)) { /* a map drawn for this view only (cut) cannot be kept: drawn once more with everything */
           F.shBaked = (F.shBaked || 0) + 1;
           continue;
         }
       }
       else if (this.shC[i] && iv > 1 && (this.frameN + i) % iv !== 0)
         continue; /* cached cascade: keep the matrix it was drawn with */
-      SS[i] = { e: eye.slice(), L: [Ls[0], Ls[1], Ls[2]] };
+      const cut = i === 0 && pol && !fast && !mirror && this.bk ? geShCut(X, csm.mats[i], this.bk.lowest - (Predator.R.holes && Predator.R.holes.shapes && Predator.R.holes.shapes.length ? 80 : 0)) : (GE_SHCUT = null);
+      SS[i] = { e: eye.slice(), L: [Ls[0], Ls[1], Ls[2]], cut: !!cut };
       this.shC[i] = csm.mats[i];
       this.atlas.tile(i);
       gl.scissor((i % 2) * 1024, (i >> 1) * 1024, 1024, 1024);
@@ -10062,9 +10238,9 @@ Object.assign(GameEngine, {
       {
         const spl = FXR.planes(csm.mats[i]);
         if (this.shGroundDraw)
-          this.shGroundDraw(P, ss, this.bucketsVis(spl, 1), this.p.tDepth);
+          this.shGroundDraw(P, ss, geShCutBlocks(this.bucketsVis(spl, 1), this.bk && this.bk.B), this.p.tDepth);
         else
-          this.gridDraw(ss, this.bucketsVis(spl, 1));
+          this.gridDraw(ss, geShCutBlocks(this.bucketsVis(spl, 1), this.bk && this.bk.B));
         if (P.shadowCull !== false)
           F.shPl = (F.shPl || 0) + geVegShadowCull(GameEngine, spl);
         plants(true, { uVP: csm.mats[i], uTime: this.time, uWindK: wk, uWind: P.wind * D }, false);
@@ -10081,6 +10257,7 @@ Object.assign(GameEngine, {
       }
       F.shDrawn++;
     }
+    GE_SHCUT = null;
     /* the spot light's shadow: a perspective depth map from the light, in the atlas's fourth tile (free while the sun uses three cascades or fewer). Casters: the plants' shadow set
        and the objects (the ground only receives: it hardly ever stands between a hand-held light and what it lights, and it was half the cost). Kept for a frame when nothing has moved and the camera is still. */
     if (P.shadowCull !== false && F.shDrawn)
@@ -17062,7 +17239,7 @@ const GE_PROP_VS = `#version 300 es
 class PropSystem extends PESystem {
   static key = 'props';
   static needs = ['terrain', 'water', 'spatial', 'vegetation', 'sea'];
-  static uses = ['emissiveMat', 'drawSort']; /* asked for when they are there */
+  static uses = ['planet', 'hidden', 'emissiveMat', 'drawSort']; /* asked for when they are there */
   constructor() {
     super('props', { label: 'Rocks and props', file: 'props/ge_props.js', groups: [] });
     this.st = null;
@@ -17142,6 +17319,7 @@ class PropSystem extends PESystem {
         N[i + 2] /= l;
       }
     }
+    const blocks = I.length > 6000 && I instanceof Uint32Array ? geChunks(P, I, 60) : null; /* the stacks one by one (renderer/chunks_shared.js) */
     const vao = gl.createVertexArray();
     gl.bindVertexArray(vao);
     const add = (d, loc) => {
@@ -17157,7 +17335,7 @@ class PropSystem extends PESystem {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, I, gl.STATIC_DRAW);
     gl.bindVertexArray(quadVAO);
-    return { vao, n: I.length };
+    return { vao, n: I.length, blocks };
   }
   /* where they go: stacks in water at least 12 m deep inside the map (so the island's water mesh refracts over them), buoys in 4-25 m of water off the coast */
   build(P) {
@@ -17289,7 +17467,10 @@ class PropSystem extends PESystem {
     if (S.rock && !(depth && this.stackShadow === false)) {
       gl.uniform4f(bu, 0, 0, 0, 0);
       gl.bindVertexArray(S.rock.vao);
-      gl.drawElements(gl.TRIANGLES, S.rock.n, gl.UNSIGNED_INT, 0);
+      if (S.rock.blocks && U.uVP)
+        geChunksDraw(S.rock.blocks, U.uVP, depth ? 0 : this.R.planet && this.R.planet.bendR || 0, Predator.lastX && U.uVP === Predator.lastX.VP ? this.R.hidden : null);
+      else
+        gl.drawElements(gl.TRIANGLES, S.rock.n, gl.UNSIGNED_INT, 0);
     }
     gl.bindVertexArray(S.buoy.vao);
     const nr = S.rocks.length, bo = this.R.drawSort ? this.R.drawSort.buoys(S.buoys) : null;
@@ -18581,7 +18762,7 @@ const GE_ROCK_I = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0,
 class RockSystem extends PESystem {
   static key = 'rocks';
   static needs = ['terrain', 'spatial', 'worldRules', 'frame', 'water'];
-  static uses = ['matMgr', 'emissiveMat', 'groundContact', 'drawSort', 'commands']; /* asked for when they are there */
+  static uses = ['planet', 'hidden', 'matMgr', 'emissiveMat', 'groundContact', 'drawSort', 'commands']; /* asked for when they are there */
   static persist = ['reseed'];
   static programs = ['rock', 'rockD']; /* reload: the Random seed is kept; the two shader programs are compiled again */
   constructor() {
@@ -18629,6 +18810,11 @@ class RockSystem extends PESystem {
   }
   /* a mesh: positions, normals, colours (rgb + kind) and an optional index */
   mesh(pos, nor, col, idx) {
+    let blocks = null;
+    if (idx && idx.length > 6000) { /* the merged rocks: in blocks, so a view draws only its own (renderer/chunks_shared.js) */
+      idx = Uint32Array.from(idx);
+      blocks = geChunks(pos, idx, Math.max(12, this.R.terrain.size / 16));
+    }
     const vao = gl.createVertexArray(), bufs = [];
     gl.bindVertexArray(vao);
     const add = (d, loc, n) => {
@@ -18649,7 +18835,7 @@ class RockSystem extends PESystem {
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx instanceof Uint32Array ? idx : new Uint32Array(idx), gl.STATIC_DRAW);
     }
     gl.bindVertexArray(quadVAO);
-    return { vao, bufs, n: idx ? idx.length : pos.length / 3, indexed: !!idx };
+    return { vao, bufs, n: idx ? idx.length : pos.length / 3, indexed: !!idx, blocks };
   }
   free(m) {
     if (!m)
@@ -19023,17 +19209,17 @@ ${GE_GS_ROCK_B}
         gl.uniform4f(uT, t ? t[0] : 1, t ? t[1] : 1, t ? t[2] : 1, t && t[3] || 1);
     }, go = m => {
       gl.bindVertexArray(m.vao);
+      if (m.blocks && U.uVP)
+        return geChunksDraw(m.blocks, U.uVP, depth ? 0 : this.R.planet && this.R.planet.bendR || 0, Predator.lastX && U.uVP === Predator.lastX.VP ? this.R.hidden : null);
       m.indexed ? gl.drawElements(gl.TRIANGLES, m.n, gl.UNSIGNED_INT, 0) : gl.drawArrays(gl.TRIANGLES, 0, m.n);
     };
     one(GE_ROCK_I, null);
     let calls = 0;
     if (S.cast) {
-      go(S.cast);
-      calls++;
+      calls += go(S.cast) ?? 1;
     }
     if (S.noCast && !depth) {
-      go(S.noCast);
-      calls++;
+      calls += go(S.noCast) ?? 1;
     } /* every static rock: one draw per shadow flag; the shadow pass skips the non-casters */
     if (this.vm)
       for (const r of (this.R.drawSort ? this.R.drawSort.rocks(this, S.dyn) : S.dyn)) {
@@ -21775,13 +21961,7 @@ Object.assign(WorldStreamSystem.prototype, {
       return v;
     const vao = gl.createVertexArray();
     gl.bindVertexArray(vao);
-    const sz = [3, 3, 3, 2, 4];
-    for (let a = 0; a < 5; a++) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, pt.bufs[a]);
-      gl.enableVertexAttribArray(a);
-      gl.vertexAttribPointer(a, sz[a], gl.FLOAT, false, 0, 0);
-    }
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, pt.bufs[5]);
+    geVegBind(pt); /* vegetation/veg_pack_shared.js */
     for (const loc of [5, 6])
       gl.enableVertexAttribArray(loc);
     gl.bindVertexArray(quadVAO);
@@ -28491,7 +28671,7 @@ Predator.part('terrain', { fields: ["bk", "bkDirty"], methods: {
       } /* never smaller than the finer level's: a coarser mesh cannot be closer */
       const o = this.bk || {};
       this.R.spatial.set('bucket', B, 256);
-      this.bk = { B, wet, ids: new Int32Array(256), vis: o.vis || new Uint8Array(256), visS: o.visS || new Uint8Array(256), visR: o.visR || new Uint8Array(256), nVis: 256, nWet: 0, tests: 0, draws: 0, err, lo, hi, lv: o.lv, lvU: o.lvU };
+      this.bk = { B, wet, lowest: lo.reduce((a, b) => Math.min(a, b), 1e9), ids: new Int32Array(256), vis: o.vis || new Uint8Array(256), visS: o.visS || new Uint8Array(256), visR: o.visR || new Uint8Array(256), nVis: 256, nWet: 0, tests: 0, draws: 0, err, lo, hi, lv: o.lv, lvU: o.lvU };
       this.bkDirty = false;
     },
     /* flags for the buckets a view can see. slot 0 = the camera (kept for plants and the read-out), 1 = scratch for shadow cascades, 2 = the sea mirror */
@@ -28512,7 +28692,7 @@ Predator.part('terrain', { fields: ["bk", "bkDirty"], methods: {
       for (let q = 0; q < n; q++)
         out[K.ids[q]] = 1;
       if (slot === 0) {
-        K.nVis = n;
+        K.nVis = n - (this.R.hidden ? this.R.hidden.blocks(out, K.B) : 0); /* the ones behind something are not drawn (renderer/pe_hidden.js) */
         K.tests = this.R.spatial.layer('bucket').tree.tests;
         K.draws = 0;
       }
@@ -49514,6 +49694,354 @@ class TaaSharpSystem extends PESystem {
 }
 
 /* =====================================================================
+   Predator Engine · renderer · no wasted loads on a tile GPU (renderer/pe_tiles.js): class TileLoadSystem (TileLoad). v193.
+   A phone's GPU draws in small tiles kept in fast memory. When a pass starts drawing into a buffer, the buffer's old picture is first copied from main memory into
+   the tiles, even when the pass is about to cover every pixel. A full-screen pass that covers everything says so here (invalidateFramebuffer just before it
+   draws), so that copy is skipped. The picture is the same: only what was going to be overwritten is given up.
+   Which passes  the page's pass(program,uniforms,target) while the engine is on screen, with blending and the scissor off, and a shader that never discards.
+                 A pass that blends (the bloom's way up) keeps what is there. Also the sky's draws at the start of the scene.
+   Also          the deferred normal and colour layers, after the last pass that reads them, are given up at the end of the frame (renderer/pe_glstate.js, v124).
+   Setting tileLoads (group Performance). TileLoad.stats(): passes that skipped the load and passes that could not. Report line. Command: tileloads.
+   Cost: one GL call a pass; on a desktop GPU it does nothing.
+   ===================================================================== */
+class TileLoadSystem extends PESystem {
+  static key = 'tileLoad';
+  static needs = [];
+  static uses = ['glstate', 'commands'];
+  static persist = ['wrapped'];
+  constructor() {
+    super('renderer.tileLoad', { label: 'Tile loads skipped: full-screen passes do not read back what they cover', file: 'renderer/pe_tiles.js', groups: ['Performance'] });
+    this.wrapped = false;
+    this.live = false;
+    this.did = 0;
+    this.kept = 0;
+    this.f0 = 0;
+    this.safe = new WeakMap();
+    this.last = null;
+  }
+  init(R) {
+    this.R = R;
+    this.C0 = [gl.COLOR_ATTACHMENT0];
+    this.CD = [gl.COLOR];
+    if (!this.wrapped)
+      this.wrap();
+    const S = this;
+    for (const k of ['render', 'ownPost']) { /* the frame, and the engine's post chain the page asks for after it */
+      const f = R.core.hook(k);
+      R.core.hook(k, function (a, P) {
+        S.live = P.tileLoads !== false && !!gl.invalidateFramebuffer;
+        try {
+          return f.apply(this, arguments);
+        }
+        finally {
+          S.live = false;
+        }
+      });
+    }
+    if (R.commands)
+      R.commands.on('tileloads', () => this.stats(), 'tileloads: full-screen passes that skipped loading what they cover, per frame');
+  }
+  /* the page's pass(), once: outside the engine's own frame it is exactly the page's */
+  wrap() {
+    const S = this, p0 = pass;
+    this.wrapped = true;
+    pass = function (P, uni, t) {
+      if (!S.live || !S.covers(P, t))
+        return p0(P, uni, t);
+      use(P, uni);
+      target(t);
+      gl.invalidateFramebuffer(gl.FRAMEBUFFER, t ? S.C0 : S.CD);
+      S.did++;
+      gl.bindVertexArray(quadVAO);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    };
+  }
+  covers(P, t) {
+    const c = this.R.glstate && this.R.glstate.orig ? this.R.glstate.cap : null, on = k => c && c[k] !== undefined ? c[k] : gl.isEnabled(k);
+    let ok = this.safe.get(P);
+    if (ok === undefined) { /* once a program: does its shader ever leave a pixel out? */
+      ok = false;
+      try {
+        ok = !!P.p && !gl.getAttachedShaders(P.p).some(s => /\bdiscard\b/.test((gl.getShaderSource(s) || '').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '')));
+      }
+      catch (e) { }
+      this.safe.set(P, ok);
+    }
+    ok = ok && !on(gl.BLEND) && !on(gl.SCISSOR_TEST) && !(on(gl.DEPTH_TEST) && !(t && t.texel)); /* a plain target (fbo) has no depth to fail against */
+    if (!ok)
+      this.kept++;
+    return ok;
+  }
+  stats() {
+    const f = this.R.core.frameN, n = Math.max(1, f - this.f0), r = { on: typeof state === 'undefined' || state.game_engine.fx.tileLoads !== false, skippedPerFrame: +(this.did / n).toFixed(1), keptPerFrame: +(this.kept / n).toFixed(1) };
+    if (n > 5) {
+      this.did = this.kept = 0;
+      this.f0 = f;
+      this.last = r;
+    }
+    return this.last || r;
+  }
+  line() {
+    const s = this.stats();
+    return `tile loads: ${s.on ? `${s.skippedPerFrame} full-screen passes a frame start without loading the old picture, ${s.keptPerFrame} need it` : 'off'}`;
+  }
+}
+Predator.auto(TileLoadSystem, 'TileLoad');
+GameEngine.schema.Performance = Object.assign(GameEngine.schema.Performance || {}, { tileLoads: { v: true, label: 'Phone GPUs: full-screen passes do not load what they are about to cover' },
+  vegPack: { v: true, label: 'Plants: packed vertices, about a third less to read (plants grown from now on; off = 32-bit floats)' } });
+
+/* =====================================================================
+   Predator Engine · renderer · what is hidden is not drawn (renderer/pe_hidden.js): class HiddenSystem (Hidden). v193.
+   After the solid world is drawn, the distance of every pixel (the scene's alpha) is reduced on the GPU to a small picture that keeps the farthest distance in each
+   tile, and that is read back without waiting (a pixel buffer and a fence; it arrives a frame or two later). On the CPU it becomes a pyramid, each level the farthest of
+   four. A box is hidden when every tile it could cover is nearer than the box's nearest point: hills, towns, cave walls, rocks and trees all hide what is behind them.
+   What asks     the 256 ground blocks (Hidden.blocks, from terrain/play.js bucketsVis): a hidden block's ground, water and plants are not drawn. Shadows are not
+                 affected: what is hidden still casts. The older test in vegetation (vegOcc: the line of sight over the height map) stays, for plants behind hills.
+                 Any system can ask: Hidden.box(x0,y0,z0,x1,y1,z1) -> true when it is certainly out of sight.
+   On the safe side: the answer is about a picture one to three frames old, so a box is tested against more tiles the more the camera has moved since
+                 (as if something 4 m away had been the thing in front), has to be hidden in two pictures running, and is taken as visible when part of it was outside
+                 that picture, after a cut, when the ground or the world changed, when the planet is seen from so far that the painted copy is drawn, and with the camera under water.
+   Also ask      the static rocks' and sea stacks' blocks in the main view (renderer/chunks_shared.js, Hidden.ask).
+   Settings (group Performance): hideOcc on or off. Hidden.stats(), a line in the Report, command: hidden.
+   Cost: one small pass (64 tiles across) every other frame or so, and a short CPU test of the blocks in view.
+   WebGPU only: the GPU testing objects against this pyramid and issuing the draws itself (indirect draws); WebGL2 has none, so the CPU decides.
+   ===================================================================== */
+class HiddenSystem extends PESystem {
+  static key = 'hidden';
+  static needs = ['terrain', 'water'];
+  static uses = ['commands'];
+  constructor() {
+    super('renderer.hidden', { label: 'Hidden: what is behind something is not drawn', file: 'renderer/pe_hidden.js', groups: ['Performance'] });
+    this.W = 64;
+    this.H = 0;
+    this.lv = null; /* the pyramid: lv[0] = tiles, each next level half the size */
+    this.cam = null; /* the camera of the picture the pyramid was made from */
+    this.wait = null; /* a picture on its way */
+    this.tgt = null;
+    this.pbo = null;
+    this.prog = null;
+    this.data = null;
+    this.fresh = false;
+    this.was = new Uint8Array(256);
+    this.now = new Uint8Array(256);
+    this.nHid = 0;
+    this.nAsk = 0;
+    this.pics = 0;
+    this.sig = '';
+    this.move = 0;
+    this.turn = 0;
+  }
+  isOn(P) {
+    return P.hideOcc !== false;
+  }
+  init(R) {
+    this.R = R;
+    const S = this;
+    Predator.define({ passHidden(X) {
+        S.shoot(X);
+      } });
+    Predator.pass({ fn: 'passHidden', sys: this.name, label: 'hidden: the farthest distance in each tile', reads: 'P g geoOn geoK VP eye cam zoom w h', makes: '', at: 104.8 });
+    if (R.commands)
+      R.commands.on('hidden', () => this.stats(), 'hidden: ground blocks not drawn because something is in front of them');
+  }
+  drop() {
+    this.lv = null;
+    this.now.fill(2);
+    this.was.fill(2);
+    this.nHid = 0;
+    if (this.wait)
+      this.wait.old = true;
+  }
+  /* the pass: take the picture of the distances, if the last one has been read */
+  shoot(X) {
+    const { P, g, geoOn, geoK, VP, eye, w, h } = X, T = this.R.terrain, W = this.R.water;
+    if (P.hideOcc === false || !geoOn || (geoK !== undefined && geoK < 1) || !g || !g.T || !g.T[0] || (W.uw && W.uw.under)) {
+      if (this.lv || this.wait)
+        this.drop();
+      this.read();
+      return;
+    }
+    const sig = [T.genN, T.terrainVer || 0, T.streamLim || 0].join('|');
+    if (sig !== this.sig) {
+      this.sig = sig;
+      this.drop();
+    }
+    this.read();
+    if (this.wait)
+      return;
+    const H = Math.max(4, Math.min(128, Math.round(this.W * h / w)));
+    if (!this.tgt || this.tgt.h !== H) {
+      if (this.tgt)
+        this.tgt.dispose();
+      this.tgt = fbo(this.W, H, { filter: gl.NEAREST });
+      this.H = H;
+      if (!this.pbo)
+        this.pbo = gl.createBuffer();
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.pbo);
+      gl.bufferData(gl.PIXEL_PACK_BUFFER, this.W * H * 16, gl.STREAM_READ);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      this.data = new Float32Array(this.W * H * 4);
+    }
+    /* every pixel of the tile is looked at: a gap one pixel wide keeps what is behind it in sight */
+    const pr = this.prog || (this.prog = geProgram(`#version 300 es
+      precision highp float; uniform sampler2D uS; uniform vec2 uN; out vec4 o;
+      void main(){ ivec2 R=textureSize(uS,0); vec2 c=floor(gl_FragCoord.xy); ivec2 a=ivec2(floor(c*vec2(R)/uN)), b=min(ivec2(ceil((c+1.)*vec2(R)/uN)),R); float m=0.;
+        for(int y=a.y;y<b.y;y++) for(int x=a.x;x<b.x;x++){ float d=texelFetch(uS,ivec2(x,y),0).a; m=max(m,d>0.?d:6e4); }
+        o=vec4(min(m,6e4)); }`));
+    gl.disable(gl.BLEND);
+    gl.disable(gl.DEPTH_TEST);
+    pass(pr, { uS: g.T[0], uN: [this.W, H] }, this.tgt);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.pbo);
+    gl.readPixels(0, 0, this.W, H, gl.RGBA, gl.FLOAT, 0);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    this.wait = { sync: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), H, n: 0, old: false, cam: { VP: Float64Array.from(VP), eye: eye.slice(), f: X.cam.f.slice(), zoom: X.zoom } };
+    gl.flush();
+    target(g);
+  }
+  read() {
+    const Q = this.wait;
+    if (!Q)
+      return;
+    const s = gl.clientWaitSync(Q.sync, 0, 0);
+    if (s === gl.TIMEOUT_EXPIRED && ++Q.n < 60)
+      return;
+    gl.deleteSync(Q.sync);
+    this.wait = null;
+    if (Q.old || Q.H !== this.H || s === gl.WAIT_FAILED || s === gl.TIMEOUT_EXPIRED)
+      return;
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.pbo);
+    gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, this.data);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    const old = this.lv && this.lv[0].h === this.H ? this.lv : null, L = [];
+    let w = this.W, h = this.H, a = old ? old[0].a : new Float32Array(w * h);
+    for (let i = 0; i < w * h; i++)
+      a[i] = this.data[i * 4];
+    L.push({ a, w, h });
+    while (w > 1 || h > 1) {
+      const W2 = Math.max(1, w + 1 >> 1), H2 = Math.max(1, h + 1 >> 1), b = old ? old[L.length].a : new Float32Array(W2 * H2);
+      for (let y = 0; y < H2; y++)
+        for (let x = 0; x < W2; x++) {
+          const x0 = x * 2, y0 = y * 2, x1 = Math.min(w - 1, x0 + 1), y1 = Math.min(h - 1, y0 + 1);
+          b[y * W2 + x] = Math.max(a[y0 * w + x0], a[y0 * w + x1], a[y1 * w + x0], a[y1 * w + x1]);
+        }
+      a = b;
+      w = W2;
+      h = H2;
+      L.push({ a, w, h });
+    }
+    this.lv = L;
+    this.cam = Q.cam;
+    this.pics++;
+    this.fresh = true;
+  }
+  /* how far the camera has gone since the picture (false: too far to say anything) */
+  look() {
+    const F = Predator.lastX, C = this.cam, e = F && F.eye || C.eye, f = F && F.cam ? F.cam.f : C.f;
+    this.move = Math.hypot(e[0] - C.eye[0], e[1] - C.eye[1], e[2] - C.eye[2]);
+    this.turn = Math.acos(Math.min(1, f[0] * C.f[0] + f[1] * C.f[1] + f[2] * C.f[2]));
+    return this.move < 3 && this.turn < .35 && (!F || Math.abs(F.zoom - C.zoom) < .02);
+  }
+  box(x0, y0, z0, x1, y1, z1) {
+    if (!this.lv)
+      return false;
+    const { VP: M, eye: e, zoom } = this.cam, near = Math.hypot(Math.max(x0 - e[0], 0, e[0] - x1), Math.max(y0 - e[1], 0, e[1] - y1), Math.max(z0 - e[2], 0, e[2] - z1)) - this.move;
+    if (near < 6)
+      return false;
+    let u0 = 9, v0 = 9, u1 = -9, v1 = -9;
+    for (let c = 0; c < 8; c++) {
+      const x = c & 1 ? x1 : x0, y = c & 2 ? y1 : y0, z = c & 4 ? z1 : z0, w = M[3] * x + M[7] * y + M[11] * z + M[15];
+      if (w < 1)
+        return false;
+      const u = (M[0] * x + M[4] * y + M[8] * z + M[12]) / w, v = (M[1] * x + M[5] * y + M[9] * z + M[13]) / w;
+      u0 = Math.min(u0, u);
+      u1 = Math.max(u1, u);
+      v0 = Math.min(v0, v);
+      v1 = Math.max(v1, v);
+    }
+    if (this.turn > .004 && (u0 < -1 || u1 > 1 || v0 < -1 || v1 > 1))
+      return false; /* part of it was outside the picture and may be in view now */
+    const ex = this.move / 4 * zoom + .02; /* parallax against something 4 m from the eye, and a tile's rounding */
+    u0 = Math.max(-1, u0 - ex);
+    v0 = Math.max(-1, v0 - ex);
+    u1 = Math.min(1, u1 + ex);
+    v1 = Math.min(1, v1 + ex);
+    if (u0 >= u1 || v0 >= v1)
+      return false;
+    const W = this.W, H = this.H;
+    let L = 0, i0 = Math.floor((u0 * .5 + .5) * W), i1 = Math.min(W - 1, Math.floor((u1 * .5 + .5) * W)), j0 = Math.floor((v0 * .5 + .5) * H), j1 = Math.min(H - 1, Math.floor((v1 * .5 + .5) * H));
+    while ((i1 - i0 > 7 || j1 - j0 > 7) && L < this.lv.length - 1) {
+      L++;
+      i0 >>= 1;
+      i1 >>= 1;
+      j0 >>= 1;
+      j1 >>= 1;
+    }
+    const Q = this.lv[L], lim = near * .99;
+    for (let j = j0; j <= j1; j++)
+      for (let i = i0; i <= i1; i++)
+        if (Q.a[j * Q.w + i] >= lim)
+          return false;
+    return true;
+  }
+  /* one box asked every frame by its owner, who keeps s={pic,a,b} for it: hidden once it was hidden in two pictures running */
+  ask(s, x0, y0, z0, x1, y1, z1) {
+    if (!this.lv || !this.look())
+      return false;
+    if (s.pic !== this.pics) {
+      s.b = s.pic === this.pics - 1 ? s.a : 0;
+      s.a = 1;
+      s.pic = this.pics;
+    }
+    if (s.a)
+      s.a = this.box(x0, y0, z0, x1, y1, z1) ? 1 : 0;
+    return !!(s.a && s.b);
+  }
+  /* the ground blocks in view (vis: 256 flags, B: their boxes): the hidden ones are taken out */
+  blocks(vis, B) {
+    if (!this.lv)
+      return 0;
+    if (!this.look()) {
+      this.drop();
+      return 0;
+    }
+    if (this.fresh) { /* a new picture: ask again; hidden means hidden in this one and in the one before */
+      this.fresh = false;
+      const t = this.was;
+      this.was = this.now;
+      this.now = t;
+      this.now.fill(2);
+    }
+    let n = 0, ask = 0;
+    for (let c = 0; c < 256; c++) {
+      if (!vis[c])
+        continue;
+      ask++;
+      const o = c * 6;
+      if (this.now[c] !== 0)
+        this.now[c] = this.box(B[o], B[o + 1], B[o + 2], B[o + 3], B[o + 4], B[o + 5]) ? 1 : 0;
+      if (this.now[c] === 1 && this.was[c] === 1) {
+        vis[c] = 0;
+        n++;
+      }
+    }
+    this.nHid = n;
+    this.nAsk = ask;
+    return n;
+  }
+  stats() {
+    return { on: !!this.lv, blocksInView: this.nAsk, hidden: this.nHid, tiles: this.W + 'x' + this.H, pictures: this.pics };
+  }
+  line() {
+    return this.lv ? `hidden: ${this.nHid} of ${this.nAsk} ground blocks in view are behind something and not drawn` : 'hidden: off or no picture yet';
+  }
+}
+Predator.auto(HiddenSystem, 'Hidden');
+GameEngine.schema.Performance = Object.assign(GameEngine.schema.Performance || {}, { hideOcc: { v: true, label: 'Do not draw ground, water, plants and rocks that are behind something (hills, buildings, cave walls)' },
+  shadowSeen: { v: true, label: 'Sun shadows: skip what throws its shadow outside the view (nearest shadow map; off = everything in its area)' },
+  blockCull: { v: true, label: 'Rocks and sea stacks: draw only the blocks in view and in the shadow area (off = all of them, always)' },
+  skyTable: { v: true, label: 'Sky: work out its light table only when the sun or the height changes' } });
+
+/* =====================================================================
    Predator Engine · core · constants, shader text and helpers of pe_heavy_jobs.js that other systems use (core/pe_heavy_jobs_shared.js). v192.
    No system in here: using these does not bring the system with it. Built just before pe_heavy_jobs.js.
    ===================================================================== */
@@ -52835,7 +53363,7 @@ if (Workers.early)
 const BgJobs = Predator.make(BgJobSystem); /* v187: ground layers, plants, bark, relief, detail, cliff map, rock merge, local nav, probe light, light map, packed assets and the first world on the worker pool (core/pe_bg_jobs.js) */
 /* systems spread over several files: each file adds its part (Predator.part); the fields only that system writes live in it, the rest stay on the engine object */
 const WaterSys = Predator.make(Predator.partClass('water', 'water', ['terrain', 'vegetation', 'ocean', 'lighting', 'player', 'effects', 'emissive', 'weather', 'sea', 'frame', 'camera'])); /* lakes, rivers, falls, the under-water view, the sea probe */
-const TerrainSys = Predator.make(Predator.partClass('terrain', 'terrain', ['input', 'water', 'texcomp', 'player', 'vegetation', 'frame', 'roads', 'worldRules', 'entities', 'props', 'rocks', 'leaves', 'lighting', 'planet', 'spatial', 'tiers'])); /* heights each frame, editing, relief, the baked ground */
+const TerrainSys = Predator.make(Predator.partClass('terrain', 'terrain', ['hidden', 'input', 'water', 'texcomp', 'player', 'vegetation', 'frame', 'roads', 'worldRules', 'entities', 'props', 'rocks', 'leaves', 'lighting', 'planet', 'spatial', 'tiers'])); /* heights each frame, editing, relief, the baked ground */
 const RoadSys = Predator.make(Predator.partClass('roads', 'roads', ['terrain', 'water', 'texcomp', 'groundContact'])); /* roads: graded, meshed, drawn */
 const PhysicsSys = Predator.make(Predator.partClass('physics', 'physics', ['entities', 'player', 'holes', 'terrain', 'water', 'spatial', 'interiors', 'events', 'vegetation'])); /* collision queries and moving objects */
 const CameraSys = Predator.make(Predator.partClass('camera', 'camera', ['gui', 'player', 'tiers', 'terrain', 'water', 'entities', 'frame', 'holes', 'spatial', 'vehicles', 'events', 'renderer'])); /* bookmarks and named places (the rigs and fly camera are still old form) */

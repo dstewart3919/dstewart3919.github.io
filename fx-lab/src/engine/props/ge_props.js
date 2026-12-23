@@ -37,7 +37,7 @@ const GE_PROP_VS = `#version 300 es
 class PropSystem extends PESystem {
   static key = 'props';
   static needs = ['terrain', 'water', 'spatial', 'vegetation', 'sea'];
-  static uses = ['emissiveMat', 'drawSort']; /* asked for when they are there */
+  static uses = ['planet', 'hidden', 'emissiveMat', 'drawSort']; /* asked for when they are there */
   constructor() {
     super('props', { label: 'Rocks and props', file: 'props/ge_props.js', groups: [] });
     this.st = null;
@@ -117,6 +117,7 @@ class PropSystem extends PESystem {
         N[i + 2] /= l;
       }
     }
+    const blocks = I.length > 6000 && I instanceof Uint32Array ? geChunks(P, I, 60) : null; /* the stacks one by one (renderer/chunks_shared.js) */
     const vao = gl.createVertexArray();
     gl.bindVertexArray(vao);
     const add = (d, loc) => {
@@ -132,7 +133,7 @@ class PropSystem extends PESystem {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, I, gl.STATIC_DRAW);
     gl.bindVertexArray(quadVAO);
-    return { vao, n: I.length };
+    return { vao, n: I.length, blocks };
   }
   /* where they go: stacks in water at least 12 m deep inside the map (so the island's water mesh refracts over them), buoys in 4-25 m of water off the coast */
   build(P) {
@@ -264,7 +265,10 @@ class PropSystem extends PESystem {
     if (S.rock && !(depth && this.stackShadow === false)) {
       gl.uniform4f(bu, 0, 0, 0, 0);
       gl.bindVertexArray(S.rock.vao);
-      gl.drawElements(gl.TRIANGLES, S.rock.n, gl.UNSIGNED_INT, 0);
+      if (S.rock.blocks && U.uVP)
+        geChunksDraw(S.rock.blocks, U.uVP, depth ? 0 : this.R.planet && this.R.planet.bendR || 0, Predator.lastX && U.uVP === Predator.lastX.VP ? this.R.hidden : null);
+      else
+        gl.drawElements(gl.TRIANGLES, S.rock.n, gl.UNSIGNED_INT, 0);
     }
     gl.bindVertexArray(S.buoy.vao);
     const nr = S.rocks.length, bo = this.R.drawSort ? this.R.drawSort.buoys(S.buoys) : null;

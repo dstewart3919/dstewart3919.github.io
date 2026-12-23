@@ -20,6 +20,10 @@ Top-level names: `GE_CARS`, `GE_IO`, `GE_LAYERS`, `GE_N`, `GE_NL`, `GE_OBJ`, `GE
 core: the part of  that belongs to this system
 
 
+## `engine/renderer/chunks_shared.js` — 5 KB
+core: the part of  that belongs to this system
+
+
 ## `engine/lighting/light_glsl.js` — 4 KB
 lighting: the part of  that belongs to this system
 
@@ -130,6 +134,10 @@ Top-level names: `GE_SET_PERFORMANCE`
 vegetation: the part of  that belongs to this system
 
 Top-level names: `GE_PLACE`, `GE_PLANT_MIX`, `GE_SET_PLANTS`, `GE_SET_PLANTS_ON_THE_GROUND`
+
+
+## `engine/vegetation/veg_pack_shared.js` — 3 KB
+vegetation: the part of  that belongs to this system
 
 
 ## `engine/vehicles/settings.js` — 1 KB
@@ -409,7 +417,7 @@ vegetation: the part of  that belongs to this system
 vegetation: the part of ge_render.js that belongs to this system
 
 
-## `engine/vegetation/tree_draw.js` — 34 KB
+## `engine/vegetation/tree_draw.js` — 33 KB
 vegetation: the part of  that belongs to this system
 
 Top-level names: `GE_TD_DITHER`, `GE_TD_FAR`, `GE_TD_OCT`, `GE_TD_OCT_GLSL`, `GE_TD_VS`
@@ -812,7 +820,7 @@ rocks: the part of  that belongs to this system
 Top-level names: `GE_ROCK_COL`, `GE_ROCK_MIX`, `GE_ROCK_RULE`
 
 
-## `engine/rocks/ge_rocks.js` — 29 KB
+## `engine/rocks/ge_rocks.js` — 30 KB
 rocks: the part of  that belongs to this system
 
 Top-level names: `GE_ROCK_I`, `GE_ROCK_VS`
@@ -1551,6 +1559,14 @@ Top-level names: `GE_MBLUR`
 renderer: the part of  that belongs to this system
 
 Top-level names: `GE_ACOV_GLSL`, `GE_TAA_MODES`
+
+
+## `engine/renderer/pe_tiles.js` — 4 KB
+renderer: the part of  that belongs to this system
+
+
+## `engine/renderer/pe_hidden.js` — 11 KB
+renderer: the part of  that belongs to this system
 
 
 ## `engine/core/pe_heavy_jobs_shared.js` — 0 KB

@@ -21,19 +21,21 @@ Object.assign(GameEngine, {
     this.shEye = eye.slice();
     this.shSpd = spd;
     const fast = spd > (P.shadowFastV ?? 20);
+    const mirror = P.planar && this.baseWater && F.planar && !(Predator.R.ocean && Predator.R.ocean.active(P)); /* the water draws the scene again from below */
     for (let i = 0; i < NC && geoOn; i++) {
       const iv = F.shInt[i];
       if (pol && this.shC[i] && SS[i]) {
         const s = SS[i], moved = Math.hypot(eye[0] - s.e[0], eye[1] - s.e[1], eye[2] - s.e[2]), reach = (csm.splits[i] || 200) * .2, sunMoved = 1 - (Ls[0] * s.L[0] + Ls[1] * s.L[1] + Ls[2] * s.L[2]) > 2e-6;
         const must = moved > reach || sunMoved || (F.shForce && F.shForce > 0) || (Predator.R.changed && Predator.R.changed.cascade(i, csm, P, this.frameN)); /* v185: a caster changed inside this cascade's box (entities/pe_changed.js) */
-        if (!must && !(i === 0 && !fast)) {
+        if (!must && !(i === 0 && !fast) && !(i === 0 && s.cut)) { /* a map drawn for this view only (cut) cannot be kept: drawn once more with everything */
           F.shBaked = (F.shBaked || 0) + 1;
           continue;
         }
       }
       else if (this.shC[i] && iv > 1 && (this.frameN + i) % iv !== 0)
         continue; /* cached cascade: keep the matrix it was drawn with */
-      SS[i] = { e: eye.slice(), L: [Ls[0], Ls[1], Ls[2]] };
+      const cut = i === 0 && pol && !fast && !mirror && this.bk ? geShCut(X, csm.mats[i], this.bk.lowest - (Predator.R.holes && Predator.R.holes.shapes && Predator.R.holes.shapes.length ? 80 : 0)) : (GE_SHCUT = null);
+      SS[i] = { e: eye.slice(), L: [Ls[0], Ls[1], Ls[2]], cut: !!cut };
       this.shC[i] = csm.mats[i];
       this.atlas.tile(i);
       gl.scissor((i % 2) * 1024, (i >> 1) * 1024, 1024, 1024);
@@ -44,9 +46,9 @@ Object.assign(GameEngine, {
       {
         const spl = FXR.planes(csm.mats[i]);
         if (this.shGroundDraw)
-          this.shGroundDraw(P, ss, this.bucketsVis(spl, 1), this.p.tDepth);
+          this.shGroundDraw(P, ss, geShCutBlocks(this.bucketsVis(spl, 1), this.bk && this.bk.B), this.p.tDepth);
         else
-          this.gridDraw(ss, this.bucketsVis(spl, 1));
+          this.gridDraw(ss, geShCutBlocks(this.bucketsVis(spl, 1), this.bk && this.bk.B));
         if (P.shadowCull !== false)
           F.shPl = (F.shPl || 0) + geVegShadowCull(GameEngine, spl);
         plants(true, { uVP: csm.mats[i], uTime: this.time, uWindK: wk, uWind: P.wind * D }, false);
@@ -63,6 +65,7 @@ Object.assign(GameEngine, {
       }
       F.shDrawn++;
     }
+    GE_SHCUT = null;
     /* the spot light's shadow: a perspective depth map from the light, in the atlas's fourth tile (free while the sun uses three cascades or fewer). Casters: the plants' shadow set
        and the objects (the ground only receives: it hardly ever stands between a hand-held light and what it lights, and it was half the cost). Kept for a frame when nothing has moved and the camera is still. */
     if (P.shadowCull !== false && F.shDrawn)

@@ -87,7 +87,7 @@ Predator.part('terrain', { fields: ["bk", "bkDirty"], methods: {
       } /* never smaller than the finer level's: a coarser mesh cannot be closer */
       const o = this.bk || {};
       this.R.spatial.set('bucket', B, 256);
-      this.bk = { B, wet, ids: new Int32Array(256), vis: o.vis || new Uint8Array(256), visS: o.visS || new Uint8Array(256), visR: o.visR || new Uint8Array(256), nVis: 256, nWet: 0, tests: 0, draws: 0, err, lo, hi, lv: o.lv, lvU: o.lvU };
+      this.bk = { B, wet, lowest: lo.reduce((a, b) => Math.min(a, b), 1e9), ids: new Int32Array(256), vis: o.vis || new Uint8Array(256), visS: o.visS || new Uint8Array(256), visR: o.visR || new Uint8Array(256), nVis: 256, nWet: 0, tests: 0, draws: 0, err, lo, hi, lv: o.lv, lvU: o.lvU };
       this.bkDirty = false;
     },
     /* flags for the buckets a view can see. slot 0 = the camera (kept for plants and the read-out), 1 = scratch for shadow cascades, 2 = the sea mirror */
@@ -108,7 +108,7 @@ Predator.part('terrain', { fields: ["bk", "bkDirty"], methods: {
       for (let q = 0; q < n; q++)
         out[K.ids[q]] = 1;
       if (slot === 0) {
-        K.nVis = n;
+        K.nVis = n - (this.R.hidden ? this.R.hidden.blocks(out, K.B) : 0); /* the ones behind something are not drawn (renderer/pe_hidden.js) */
         K.tests = this.R.spatial.layer('bucket').tree.tests;
         K.draws = 0;
       }

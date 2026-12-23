@@ -164,6 +164,7 @@ Predator.publish('worldRules', {
 });
 /* fields and methods of a system's own object that others use */
 Predator.publish('tiers', { own: ['now device'] });
+Predator.publish('glstate', { own: ['orig cap'] });
 Predator.publish('rocks', { own: ['sig pieces _holeWrap list'] });
 Predator.publish('ocean', { own: ['animeK reach pl prog'] });
 Predator.publish('sea', { own: ['sim safe'] });

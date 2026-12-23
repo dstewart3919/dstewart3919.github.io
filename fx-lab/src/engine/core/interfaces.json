@@ -1,7 +1,7 @@
 {
  "totals": {
-  "systems": 107,
-  "classes": 97,
+  "systems": 109,
+  "classes": 99,
   "engine": 0,
   "engineW": 0,
   "state": 0,
@@ -278,6 +278,7 @@
    ],
    "needs": [],
    "optional": [
+    "hidden",
     "input",
     "water",
     "texcomp",
@@ -312,7 +313,8 @@
     "lighting",
     "planet",
     "spatial",
-    "tiers"
+    "tiers",
+    "hidden"
    ],
    "undeclared": [],
    "provides": {
@@ -2327,6 +2329,8 @@
     "sea"
    ],
    "optional": [
+    "planet",
+    "hidden",
     "emissiveMat",
     "drawSort"
    ],
@@ -2338,6 +2342,8 @@
     "core",
     "sea",
     "emissiveMat",
+    "planet",
+    "hidden",
     "drawSort"
    ],
    "undeclared": [],
@@ -2395,6 +2401,8 @@
     "water"
    ],
    "optional": [
+    "planet",
+    "hidden",
     "matMgr",
     "emissiveMat",
     "groundContact",
@@ -2412,6 +2420,8 @@
     "water",
     "core",
     "groundContact",
+    "planet",
+    "hidden",
     "drawSort"
    ],
    "undeclared": [],
@@ -5501,7 +5511,10 @@
      "stats",
      "on"
     ],
-    "iface": [],
+    "iface": [
+     "orig",
+     "cap"
+    ],
     "engineNames": []
    },
    "settings": [],
@@ -7051,6 +7064,100 @@
    }
   },
   {
+   "name": "renderer.tileLoad",
+   "key": "tileLoad",
+   "global": "TileLoad",
+   "kind": "class",
+   "files": [
+    "engine/renderer/pe_tiles.js"
+   ],
+   "needs": [],
+   "optional": [
+    "glstate",
+    "commands"
+   ],
+   "uses": [
+    "core",
+    "commands",
+    "glstate"
+   ],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "wrap",
+     "covers",
+     "stats",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [
+    "Performance"
+   ],
+   "reaches": {
+    "engine": {},
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 0,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "renderer.hidden",
+   "key": "hidden",
+   "global": "Hidden",
+   "kind": "class",
+   "files": [
+    "engine/renderer/pe_hidden.js"
+   ],
+   "needs": [
+    "terrain",
+    "water"
+   ],
+   "optional": [
+    "commands"
+   ],
+   "uses": [
+    "commands",
+    "terrain",
+    "water"
+   ],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "isOn",
+     "drop",
+     "shoot",
+     "read",
+     "look",
+     "box",
+     "ask",
+     "blocks",
+     "stats",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [
+    "Performance"
+   ],
+   "reaches": {
+    "engine": {},
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 0,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
    "name": "core.heavyJobs",
    "key": "heavyJobs",
    "global": "HeavyJobs",
@@ -7476,8 +7583,8 @@
   },
   "reads": {
    "P": {
+    "renderer": 3,
     "worldgen.rules": 4,
-    "renderer": 2,
     "materials": 1,
     "sky": 2,
     "terrain": 1,
@@ -7517,7 +7624,48 @@
     "renderer.postAudit": 1,
     "living.fauna": 1,
     "renderer.velocity": 3,
-    "renderer.taaSharp": 1
+    "renderer.taaSharp": 1,
+    "renderer.hidden": 1
+   },
+   "L": {
+    "renderer": 3,
+    "sky": 2,
+    "vegetation": 1,
+    "lighting": 1,
+    "water": 1,
+    "lighting.probes": 6,
+    "water.ocean": 1,
+    "water.spray": 2,
+    "sound.worklet": 6,
+    "core.bgJobs": 5
+   },
+   "VP": {
+    "renderer": 3,
+    "terrain": 1,
+    "vegetation": 1,
+    "water": 1,
+    "terrain.stream": 1,
+    "world.interiors": 4,
+    "ai.nav": 1,
+    "entities.manager": 2,
+    "water.ocean": 2,
+    "water.spray": 1,
+    "lighting.lights": 1,
+    "lighting.streetLamps": 1,
+    "lighting.deferred": 1,
+    "living.fauna": 1,
+    "renderer.velocity": 3,
+    "renderer.hidden": 1
+   },
+   "PN": {
+    "renderer": 3,
+    "sky": 1,
+    "terrain": 1,
+    "vegetation": 1,
+    "planet": 2,
+    "gui": 1,
+    "world.interiors": 2,
+    "water.ocean": 1
    },
    "D": {
     "renderer": 2,
@@ -7530,18 +7678,6 @@
     "sky": 3,
     "water": 2,
     "water.ocean": 1
-   },
-   "L": {
-    "renderer": 2,
-    "sky": 2,
-    "vegetation": 1,
-    "lighting": 1,
-    "water": 1,
-    "lighting.probes": 6,
-    "water.ocean": 1,
-    "water.spray": 2,
-    "sound.worklet": 6,
-    "core.bgJobs": 5
    },
    "sunC": {
     "renderer": 2,
@@ -7583,7 +7719,8 @@
     "renderer.drawSort": 1,
     "lighting.clusters": 1,
     "renderer.postAudit": 1,
-    "renderer.velocity": 5
+    "renderer.velocity": 5,
+    "renderer.hidden": 1
    },
    "fov": {
     "renderer": 1,
@@ -7613,17 +7750,8 @@
     "lighting.clusters": 1,
     "renderer.ssr": 1,
     "renderer.postAudit": 1,
-    "renderer.velocity": 4
-   },
-   "PN": {
-    "renderer": 2,
-    "sky": 1,
-    "terrain": 1,
-    "vegetation": 1,
-    "planet": 2,
-    "gui": 1,
-    "world.interiors": 2,
-    "water.ocean": 1
+    "renderer.velocity": 4,
+    "renderer.hidden": 1
    },
    "cam": {
     "renderer": 2,
@@ -7637,7 +7765,8 @@
     "lighting.clusters": 1,
     "renderer.ssr": 1,
     "renderer.postAudit": 1,
-    "renderer.velocity": 7
+    "renderer.velocity": 7,
+    "renderer.hidden": 1
    },
    "Rp": {
     "renderer": 1,
@@ -7673,24 +7802,8 @@
     "renderer.ssr": 1,
     "renderer.rtrace": 1,
     "renderer.postAudit": 1,
-    "living.fauna": 1
-   },
-   "VP": {
-    "renderer": 1,
-    "terrain": 1,
-    "vegetation": 1,
-    "water": 1,
-    "terrain.stream": 1,
-    "world.interiors": 4,
-    "ai.nav": 1,
-    "entities.manager": 2,
-    "water.ocean": 2,
-    "water.spray": 1,
-    "lighting.lights": 1,
-    "lighting.streetLamps": 1,
-    "lighting.deferred": 1,
     "living.fauna": 1,
-    "renderer.velocity": 3
+    "renderer.hidden": 1
    },
    "F": {
     "renderer": 1,
@@ -7804,7 +7917,8 @@
     "water": 1,
     "world.interiors": 1,
     "water.ocean": 1,
-    "renderer.velocity": 2
+    "renderer.velocity": 2,
+    "renderer.hidden": 1
    },
    "out": {
     "renderer": 1,
@@ -7823,7 +7937,8 @@
     "world.interiors": 1,
     "water.ocean": 1,
     "water.spray": 1,
-    "renderer.velocity": 3
+    "renderer.velocity": 3,
+    "renderer.hidden": 1
    },
    "alt": {
     "renderer": 1,
@@ -7840,7 +7955,8 @@
     "renderer": 1,
     "lighting": 1,
     "planet": 1,
-    "log": 1
+    "log": 1,
+    "renderer.hidden": 1
    },
    "agl0": {
     "renderer": 1
@@ -7870,7 +7986,8 @@
     "renderer.rtrace": 1,
     "renderer.emissive": 1,
     "renderer.postAudit": 2,
-    "living.fauna": 1
+    "living.fauna": 1,
+    "renderer.hidden": 1
    },
    "scT": {
     "renderer": 1,
@@ -8230,6 +8347,15 @@
     "makes": "",
     "at": 104,
     "file": "engine/lighting/pe_deferred.js"
+   },
+   {
+    "sys": null,
+    "fn": "passHidden",
+    "label": "hidden: the farthest distance in each tile",
+    "reads": "P g geoOn geoK VP eye cam zoom w h",
+    "makes": "",
+    "at": 104.8,
+    "file": "engine/renderer/pe_hidden.js"
    },
    {
     "sys": "living.fauna",

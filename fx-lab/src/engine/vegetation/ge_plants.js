@@ -21,19 +21,8 @@ class VegetationSystem extends PESystem {
   vegMesh(g, inst) {
     const n = g.position.length / 3, vao = gl.createVertexArray(), bufs = [];
     gl.bindVertexArray(vao);
-    const att = (loc, arr, size) => {
-      const b = gl.createBuffer();
-      bufs.push(b);
-      gl.bindBuffer(gl.ARRAY_BUFFER, b);
-      gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
-      gl.enableVertexAttribArray(loc);
-      gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
-    };
-    att(0, new Float32Array(g.position), 3);
-    att(1, new Float32Array(g.normal), 3);
-    att(2, g.color && g.color.length === n * 3 ? new Float32Array(g.color) : new Float32Array(n * 3).fill(1), 3);
-    att(3, g.uv && g.uv.length === n * 2 ? new Float32Array(g.uv) : new Float32Array(n * 2), 2);
-    att(4, g.wind && g.wind.length === n * 4 ? new Float32Array(g.wind) : new Float32Array(n * 4), 4);
+    const V = geVegVerts(new Float32Array(g.position), new Float32Array(g.normal), g.color && g.color.length === n * 3 ? new Float32Array(g.color) : new Float32Array(n * 3).fill(1), g.uv && g.uv.length === n * 2 ? new Float32Array(g.uv) : new Float32Array(n * 2), g.wind && g.wind.length === n * 4 ? new Float32Array(g.wind) : new Float32Array(n * 4));
+    bufs.push(...V.bufs); /* packed vertices (vegetation/veg_pack_shared.js) */
     gl.bindBuffer(gl.ARRAY_BUFFER, inst);
     for (const [loc, off] of [[5, 0], [6, 16]]) {
       gl.enableVertexAttribArray(loc);
@@ -45,7 +34,7 @@ class VegetationSystem extends PESystem {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(g.index), gl.STATIC_DRAW);
     gl.bindVertexArray(quadVAO);
-    return { vao, bufs, count: g.index.length };
+    return { vao, bufs, atts: V.atts, count: g.index.length };
   }
   /* v161: the bark's material set from DynamicPlants, made once per style and hue; its normal map and height go into one texture (normal in rgb, height in a)
      for the plant shader's bark parallax and relief */

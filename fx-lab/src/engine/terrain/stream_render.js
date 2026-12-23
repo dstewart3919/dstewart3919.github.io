@@ -374,13 +374,7 @@ Object.assign(WorldStreamSystem.prototype, {
       return v;
     const vao = gl.createVertexArray();
     gl.bindVertexArray(vao);
-    const sz = [3, 3, 3, 2, 4];
-    for (let a = 0; a < 5; a++) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, pt.bufs[a]);
-      gl.enableVertexAttribArray(a);
-      gl.vertexAttribPointer(a, sz[a], gl.FLOAT, false, 0, 0);
-    }
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, pt.bufs[5]);
+    geVegBind(pt); /* vegetation/veg_pack_shared.js */
     for (const loc of [5, 6])
       gl.enableVertexAttribArray(loc);
     gl.bindVertexArray(quadVAO);
