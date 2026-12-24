@@ -1258,49 +1258,33 @@ in vec2 vUv; out vec4 o;
 uniform sampler2D uCur, uDep, uHist; uniform vec2 uPx;
 uniform vec3 uRight, uUp, uFwd, uPRight, uPUp, uPFwd, uDelta; uniform vec2 uTan; uniform float uReset, uBlend, uChk;
 void main(){
-  // checkerboard (v154): half the pixels are marched each frame. v201: the other half of the buffer still holds the frame before, so only the pixels marched
-  // now are read here. (All nine neighbours were: old cloud then counted as this frame's, the history was never found out of date, and in fast flight
-  // clouds left ghosts, faded in slowly and broke up into teeth and squares.) A pixel the march skipped takes the mean of its four marched neighbours
+  vec4 c = texture(uCur, vUv);
+  // checkerboard (v154): a pixel the march skipped this frame takes the mean of its four marched neighbours
   bool skipped = uChk > 0. && mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y) + uChk, 2.) < .5;
-  vec4 c;
-  if(skipped){
-    float cn = 0.; c = vec4(0.);
-    for(int i=0;i<4;i++){ vec2 q = vUv + (i==0 ? vec2(uPx.x,0.) : i==1 ? vec2(-uPx.x,0.) : i==2 ? vec2(0.,uPx.y) : vec2(0.,-uPx.y));
-      if(q.x > 0. && q.x < 1. && q.y > 0. && q.y < 1.){ c += texture(uCur, q); cn += 1.; } }   // past the edge of the picture there is only the pixel itself, and it is old
-    c /= cn;
-  } else c = texture(uCur, vUv);
-  vec4 mn = vec4(1e9), mx = vec4(-1e9), m1 = vec4(0.), m2 = vec4(0.);
+  if(skipped) c = (texture(uCur, vUv + vec2(uPx.x,0.)) + texture(uCur, vUv - vec2(uPx.x,0.)) + texture(uCur, vUv + vec2(0.,uPx.y)) + texture(uCur, vUv - vec2(0.,uPx.y)))*.25;
+  vec4 mn = c, mx = c, m1 = c, m2 = c*c;
   // edge-aware 3x3 filter of the current (dithered) sample: weights fall off with transmittance and relative radiance
   // differences, so cloud silhouettes stay sharp while the per-pixel march jitter is averaged out
-  float lc = dot(c.rgb, vec3(.3,.5,.2)); vec4 fs = c; float fw = 1., n = 0., d = 1e9;
-  for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){
-    if(uChk > 0. && (((x + y) & 1) == 0) == skipped) continue;
-    vec2 q = vUv + vec2(x,y)*uPx; if(uChk > 0. && (q.x < 0. || q.x > 1. || q.y < 0. || q.y > 1.)) continue;
-    vec4 s = texture(uCur, q);
-    mn = min(mn,s); mx = max(mx,s); m1 += s; m2 += s*s; n += 1.;
-    // the nearest cloud around decides how the pixel moved: an edge moves with the cloud, not with the sky behind it
-    if(uChk > 0. || (x == 0 && y == 0)) d = min(d, texture(uDep, q).r*1e3);
-    if(x==0 && y==0) continue;
+  float lc = dot(c.rgb, vec3(.3,.5,.2)); vec4 fs = c; float fw = 1.;
+  for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ if(x==0&&y==0) continue; vec4 s = texture(uCur, vUv + vec2(x,y)*uPx); mn = min(mn,s); mx = max(mx,s); m1 += s; m2 += s*s;
     float ls = dot(s.rgb, vec3(.3,.5,.2));
     float w = exp(-abs(s.a - c.a)*10. - abs(ls - lc)/(max(ls, lc)*.35 + 1e-4))*((x==0||y==0) ? 1. : .6);
     fs += s*w; fw += w; }
-  m1 /= n; m2 /= n; vec4 sd = sqrt(max(m2 - m1*m1, 0.));
+  m1 /= 9.; m2 /= 9.; vec4 sd = sqrt(max(m2 - m1*m1, 0.));
   fs /= fw;
+  vec4 lo = max(mn, m1 - sd*1.6) , hi = min(mx, m1 + sd*1.6);
+  float d = (skipped ? .25*(texture(uDep, vUv + vec2(uPx.x,0.)).r + texture(uDep, vUv - vec2(uPx.x,0.)).r + texture(uDep, vUv + vec2(0.,uPx.y)).r + texture(uDep, vUv - vec2(0.,uPx.y)).r) : texture(uDep, vUv).r)*1e3;
   vec3 rd = normalize(uFwd + (vUv.x*2.-1.)*uTan.x*uRight + (vUv.y*2.-1.)*uTan.y*uUp);
   vec3 P = rd*d + uDelta;
   float z = dot(P, uPFwd);
   vec2 uv = vec2(dot(P,uPRight)/(z*uTan.x), dot(P,uPUp)/(z*uTan.y))*.5+.5;
   float ok = (z > 0. && uv.x > 0. && uv.x < 1. && uv.y > 0. && uv.y < 1.) ? 1. : 0.;
   vec4 h = max(texCR(uHist, uv, 1./uPx), 0.);
-  float mv = uChk > 0. ? smoothstep(.5, 2., length((uv - vUv)/uPx)) : 0.;   // v201: how far this pixel's cloud moved on screen, in cloud pixels
-  float sg = mix(1.6, .9, mv); vec4 lo = max(mn, m1 - sd*sg), hi = min(mx, m1 + sd*sg), h0 = h; h = clamp(h, lo, hi);
+  h = clamp(h, lo, hi);
   float valid = ok*(1.-uReset);
-  // v201: history that did not fit, on a pixel that moved, is let go of quickly (a still view keeps its long, quiet average)
-  float l0 = dot(h0.rgb, vec3(.3,.5,.2)), l1 = dot(h.rgb, vec3(.3,.5,.2));
-  float off = mv*smoothstep(.08, .4, max(abs(h0.a - h.a), abs(l0 - l1)/max(max(l0, l1), 1e-3)));
   // where there is no history (new screen area, reset) show the edge-aware filtered sample, never the raw dithered one
-  c = mix(c, fs, mix(.9, max(mix(.5, .8, uBlend), off*.9), valid));
-  float k = mix(1., max(uBlend, off*.65), valid);
+  c = mix(c, fs, mix(.9, mix(.5, .8, uBlend), valid));
+  float k = mix(1., uBlend, valid);
   o = mix(h, c, k);
 }`;
 
