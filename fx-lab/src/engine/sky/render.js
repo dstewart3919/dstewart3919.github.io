@@ -7,6 +7,7 @@ class SkySystem extends PESystem {
     super('sky', { label: 'Sky, atmosphere and clouds', file: 'sky/render.js', groups: ['Sky & light'] });
     this.csR = null;
     this.csWarm = null;
+    this.csOver = false;
     this.cshSig = null;
     this.cshT = null;
     this.shSig = null;
@@ -44,7 +45,7 @@ class SkySystem extends PESystem {
   }
   /* pass 'clouds (volumetric sky)' (sky) */
   passClouds(X) {
-    const { P, RF, sunUp, L, sunC, skyT, skyH, gnd, cloud, eye, fov, aspect, cam, volK, F } = X; /* sky: procedural cubemap (skybox, and reflection fallback); optional volumetric clouds drawn by the Cloud Lab engine */
+    const { P, RF, sunUp, L, sunC, skyT, skyH, gnd, cloud, eye, fov, aspect, cam, volK, F, PN, atmK } = X; /* sky: procedural cubemap (skybox, and reflection fallback); optional volumetric clouds drawn by the Cloud Lab engine */
     const envU = { uSunL: L, uSunC: sunC, uSkyT: skyT, uSkyH: skyH, uGnd: gnd, uCloud: cloud, uNoCloud: P.onClouds === false ? 1 : 0, uEnv: { i: sunUp ? 0 : 2 }, ...(this.R.reflfix ? this.R.reflfix.envU(P) : null) }, sig = JSON.stringify(envU);
     if (P.sky === GE_SKY[2])
       this.R.lighting.atmSky(P, L, gnd);
@@ -74,7 +75,7 @@ class SkySystem extends PESystem {
         }
       }
     }
-    let skyMode = 1, csR = null;
+    let skyMode = 1, csR = null, cloudR = 0;
     const HW2 = Math.max(1800, this.R.terrain.size * 2.5), ck = P.cloudScale * 420 / this.R.terrain.size, /* the cloud layer keeps its height relative to the world, so a bigger island does not put the camera inside it */ own = P.cloudWindSrc === 'Own (old fixed drift)', cwind = own ? this.R.wind.cloudOwn(this.R.core.time) : this.R.wind.cloudX, wk = this.R.wind.now.speed / 10; /* v175: the global wind, gusts included */
     if (typeof CloudSurf !== 'undefined' && typeof CloudLab3D !== 'undefined' && P.sky === GE_SKY[0] && volK > .002 && P.onClouds !== false) { /* the page's cloud engine, where the page has it; v140: Clouds off skips the cloud engine's march entirely (the clear cubemap sky instead) */
       if (!CloudLab3D._ready) {
@@ -85,7 +86,11 @@ class SkySystem extends PESystem {
       if (CloudSurf.ok) {
         const skip = !!this.csR && ((F.cloudEvery > 1 && this.R.core.frameN % F.cloudEvery !== 0) || !!(this.R.water.uw && this.R.water.uw.under && this.R.water.uw.mode === 1)); /* well under the water the sky is only a blur through the surface: the last clouds are reused */
         F.csSkip = skip;
-        const r = skip ? this.csR : CloudSurf.render({ x: eye[0] * ck, z: eye[2] * ck, alt: P.cloudRise ? Math.max(eye[1], 0) * ck + 60 : 60 + 1150 * (1 - Math.exp(-Math.max(eye[1], 0) * ck / 1150)), B: { f: cam.f, r: cam.r, u: cam.u }, fov: aspect >= 1 ? fov : 2 * Math.atan(Math.tan(fov / 2) * aspect) }, { cov: P.coverage, hour: P.hour, ev: 0, qv: { Low: 0, Medium: 1, High: 2 }[P.cloudQ] ?? 0, layers: false, ground: 0, time: this.R.core.time, wind: cwind, windDir: own ? .336 : this.R.wind.now.deg * Math.PI / 180, dt: this.R.core.lastDt || .016, grade: false, skyEvery: P.skyTable === false, teleport: !this.csWarm, temporalMin: .06, scale: P.cloudRes || 0, checker: P.cloudChecker === true, half: P.halfClouds === true, steps: P.cloudMarch, shadow: (P.cloudShadow > 0 && (this.R.core.frameN % 6 === 0 || P.dayRun || this.shSig !== (this.shSig = [P.hour, P.coverage, ck, HW2].join('|')))) ? { res: 384, half: HW2 * ck, alt: 60 } : null, base: 1400, top: 9400, K: {}, tint: { ground: [.18, .42, .55] } });
+        /* v200: over the planet the clouds bend with it, down to its own horizon; and where its air is drawn as a pass of its own (from about 1.7 km up) that air lies behind the clouds: the sky is drawn bare and the final pass lays the clouds over all of it */
+        cloudR = PN && P.cloudCurve !== false && P.cloudRise ? PN.R : 0;
+        if (!skip)
+          this.csOver = cloudR > 0 && atmK > 0;
+        const r = skip ? this.csR : CloudSurf.render({ x: eye[0] * ck, z: eye[2] * ck, alt: P.cloudRise ? Math.max(eye[1], 0) * ck + 60 : 60 + 1150 * (1 - Math.exp(-Math.max(eye[1], 0) * ck / 1150)), B: { f: cam.f, r: cam.r, u: cam.u }, fov: aspect >= 1 ? fov : 2 * Math.atan(Math.tan(fov / 2) * aspect) }, { cov: P.coverage, hour: P.hour, ev: 0, qv: { Low: 0, Medium: 1, High: 2 }[P.cloudQ] ?? 0, layers: false, ground: 0, time: this.R.core.time, wind: cwind, windDir: own ? .336 : this.R.wind.now.deg * Math.PI / 180, dt: this.R.core.lastDt || .016, grade: false, skyEvery: P.skyTable === false, teleport: !this.csWarm, temporalMin: .06, scale: P.cloudRes || 0, checker: P.cloudChecker === true, half: P.halfClouds === true, steps: P.cloudMarch, radius: cloudR * ck, bareSky: this.csOver, shadow: (P.cloudShadow > 0 && (this.R.core.frameN % 6 === 0 || P.dayRun || this.shSig !== (this.shSig = [P.hour, P.coverage, ck, HW2].join('|')))) ? { res: 384, half: HW2 * ck, alt: 60 } : null, base: 1400, top: 9400, K: {}, tint: { ground: [.18, .42, .55] } });
         this.csWarm = true;
         csR = this.csR = r;
         gl.disable(gl.BLEND);
@@ -96,7 +101,7 @@ class SkySystem extends PESystem {
       }
     }
     this.R.lighting.pm('clouds (volumetric sky)');
-    Object.assign(X, { skyMode, csR, HW2, ck, cwind, wk });
+    Object.assign(X, { skyMode, csR, HW2, ck, cwind, wk, cloudR: csR ? cloudR : 0, cloudOver: !!csR && cloudR > 0 && this.csOver });
   }
   /* pass 'sky' (sky) */
   passSky(X) {

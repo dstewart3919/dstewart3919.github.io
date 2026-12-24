@@ -273,8 +273,8 @@ Files: `gui/render.js`, `gui/play.js` (made of parts: old-form methods, `this` i
 ### planet (`R.planet`, global `Planet`)
 
 Files: `planet/ge_planet.js`
-- **Needs:** terrain, water, player, camera, frame; optional ocean; uses R.terrain, R.player, R.camera, R.water, R.ocean, R.frame, R.core
-- **Provides:** isOn, cam, build, atmoParams, bake, draw, atmoDraw; interface bendR, pcam, atmoParams(), planetCam(); engine names pcam, bendR, pn, planetCam(), planetInit(), atmoParams(), planetBake(), planetDraw(), atmoDraw()
+- **Needs:** terrain, water, player, camera, frame; optional ocean; uses R.terrain, R.player, R.camera, R.water, R.frame, R.ocean, R.core
+- **Provides:** isOn, cam, build, atmoParams, bake, spaceSun, draw, atmoDraw; interface bendR, pcam, atmoParams(), planetCam(); engine names pcam, bendR, pn, planetCam(), planetInit(), atmoParams(), planetBake(), planetDraw(), atmoDraw()
 - **Reaches into the engine object (0):** none
 
 ### effects (`R.effects`, global `FxSys`)
@@ -1054,12 +1054,14 @@ Every render pass is called with one object `X` for the frame (`Predator.render`
 | `ambS` | core.frame | renderer, water, world.interiors, lighting.probes, water.ocean, water.spray, core.bgJobs |
 | `asleep` | rocks | rocks |
 | `aspect` | core.frame | renderer, sky, vegetation, lighting, planet, water.ocean, water.spray, lighting.clusters, renderer.postAudit, renderer.velocity, volcano |
-| `atmK` | core.frame, renderer.prewarm | renderer, planet, renderer.prewarm |
+| `atmK` | core.frame, renderer.prewarm | renderer, sky, planet, renderer.prewarm |
 | `buf` | core.frame | renderer, sky, core.frame, water, renderer.ssr, renderer.emissive, water.faucets, volcano |
 | `busy` | materials | materials |
 | `cam` | core.frame | renderer, sky, vegetation, lighting, water, planet, water.ocean, water.spray, lighting.clusters, renderer.ssr, renderer.prewarm, renderer.postAudit, water.near, renderer.velocity, renderer.hidden, volcano |
 | `ck` | sky, world.interiors | renderer, sky, planet, renderer.prewarm |
 | `cloud` | core.frame | sky |
+| `cloudOver` | sky | renderer |
+| `cloudR` | sky | renderer, planet |
 | `comp` | materials | materials |
 | `cpu` | materials | materials |
 | `csR` | sky, world.interiors | renderer, sky, planet |

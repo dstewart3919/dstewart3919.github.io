@@ -1559,7 +1559,7 @@ const GE_SET_LENS_ENGINE = { bloomSource: { v: 'Both (the brighter of the two)',
 /* Predator Engine · sky · its settings groups for the panel (split out of the core's one list in v105; GameEngine.schema lists them in panel order, core/core2.js) */
 /* the "Sky & light" group of the panel */
 const GE_SET_SKY_LIGHT = { aurora: [.5, 0, 2, .05, 'Aurora at night (\u00d7; 0 = off)'], sky: { v: GE_SKY[0], options: GE_SKY, label: 'Sky', keep: true }, atmRayleigh: [1, 0, 5, .05, 'Atmospheric sky: Rayleigh (blue)'], atmMie: [1, 0, 20, .1, 'Atmospheric sky: Mie (haze)'], atmMieG: [.76, 0, .99, .01, 'Atmospheric sky: sun halo (g)'], atmSun: [9, 1, 40, .5, 'Atmospheric sky: sun intensity'], cloudQ: { v: 'Low', options: ['Low', 'Medium', 'High'], label: 'Cloud quality', keep: true }, cloudMarch: [.65, .4, 1.5, .01, 'Cloud detail (march steps)'], cloudRes: [0, 0, 1, .01, 'Cloud resolution (share of the screen width; 0 = automatic)'], cloudChecker: { v: false, label: 'Checkerboard clouds (half the cloud pixels marched each frame; phone tiers)' }, hour: [10.5, 0, 24, .05, 'Time of day (h)'], dayRun: { v: false, label: 'Let the day run' }, daySpeed: [.25, .01, 3, .01, 'Day speed (h/s)'],
-  coverage: [.42, 0, 1, .01, 'Cloud coverage (0\u20131)'], cloudScale: [8, 1, 16, .5, 'Cloud scale (world size vs clouds)'], cloudShadow: [.7, 0, 1, .01, 'Cloud shadows'], cloudRise: { v: true, label: 'Let the camera rise through the clouds' }, distFog: [650, 0, 3000, 10, 'Distance fog near the ground (m; 0 = off)'], fog: [.35, 0, 3, .01, 'Haze (\u00d7)'], exposure: [1, .2, 3, .01, 'Terrain exposure (\u00d7)'] };
+  coverage: [.42, 0, 1, .01, 'Cloud coverage (0\u20131)'], cloudScale: [8, 1, 16, .5, 'Cloud scale (world size vs clouds)'], cloudShadow: [.7, 0, 1, .01, 'Cloud shadows'], cloudRise: { v: true, label: 'Let the camera rise through the clouds' }, cloudCurve: { v: true, label: 'Clouds bend with the planet, in front of its air' }, distFog: [650, 0, 3000, 10, 'Distance fog near the ground (m; 0 = off)'], fog: [.35, 0, 3, .01, 'Haze (\u00d7)'], exposure: [1, .2, 3, .01, 'Terrain exposure (\u00d7)'] };
 
 /* Predator Engine · terrain · its settings groups for the panel (split out of the core's one list in v105; GameEngine.schema lists them in panel order, core/core2.js) */
 /* the "Baked ground" group of the panel */
@@ -1779,7 +1779,7 @@ const GameEngine = {
 };
 
 /* Predator Engine · renderer · its core shader programs (split out of the core's init in v105). Each is built once, at the engine's init: GE_PROG.<name>() -> this.p.<name> */
-GE_PROG.final = () => geProgram(GE_HEAD + `in vec2 vUv; out vec4 o; ${FXR.glsl.cam} uniform sampler2D uScene,uCl,uM,uSky; uniform samplerCube uSkyCube; uniform vec2 uPx,uClK,uDF; uniform vec4 uSlab,uLens,uFl; uniform vec3 uFlC,uSkyTD; uniform float uFogSky; uniform vec3 uPRo,uPF,uPR,uPU; uniform sampler2D uLx; uniform vec3 uLxK; uniform float uNight,uDeep,uWB,uFade,uAE; ${GE_WAVES} ${GE_UW} uniform float uTime,uUWb,uAnime; uniform vec2 uAur; uniform vec3 uSunC2,uInkFar;
+GE_PROG.final = () => geProgram(GE_HEAD + `in vec2 vUv; out vec4 o; ${FXR.glsl.cam} uniform sampler2D uScene,uCl,uM,uSky; uniform samplerCube uSkyCube; uniform vec2 uPx,uClK,uDF; uniform vec4 uSlab,uLens,uFl; uniform vec2 uSlabR; uniform vec3 uFlC,uSkyTD; uniform float uFogSky; uniform vec3 uPRo,uPF,uPR,uPU; uniform sampler2D uLx; uniform vec3 uLxK; uniform float uNight,uDeep,uWB,uFade,uAE; ${GE_WAVES} ${GE_UW} uniform float uTime,uUWb,uAnime; uniform vec2 uAur; uniform vec3 uSunC2,uInkFar;
 #ifdef GE_FFTSEA
         uniform sampler2D uFC;
 #endif
@@ -1869,9 +1869,26 @@ void main(){ vUvF=geFish(geUvIn()); vec4 m=texture(uScene,vUv); m.a=Dn(vUv); flo
             if(coc>.6){ vec3 acc=col; float wsum=1.; for(int i=0;i<10;i++){ float an=float(i)*2.39996, rr=sqrt((float(i)+.5)/10.)*coc; vec2 uv2=vUv+vec2(cos(an),sin(an))*rr*uPx; float d2=Dn(uv2), c2=min(abs(1./max(fd0,.5)-1./max(d2,.5))*uLens.x*900.,14.), w2=d2<m.a-.5?smoothstep(.3,2.,c2):1.;   /* a sharp thing in front does not smear over the blur behind it */
                 acc+=S(uv2)*w2; wsum+=w2; } col=mix(col,acc/wsum,smoothstep(.6,2.,coc)); } }
           /* clouds are real volumes above the world: where the view ray enters the cloud layer before it reaches the scene, lay the cloud buffer over it */
-          if(uSlab.z>.5&&m.a<5e4){ vec3 rd=rayDir(vUv); float t0=0.; if(uRo.y<uSlab.x) t0=rd.y>1e-4?(uSlab.x-uRo.y)/rd.y:1e9; else if(uRo.y>uSlab.y) t0=rd.y<-1e-4?(uSlab.y-uRo.y)/rd.y:1e9;
-            float k=smoothstep(t0,t0*1.1+25.,m.a)*(1.-fd)*uClK.x*(1.-smoothstep(uClK.y*.6,uClK.y,t0)); if(k>0.){ vec4 c=texture(uCl,vUv); float ex=clamp(.33/pow(max(exp(texture(uM,vec2(.5)).r),1e-4),.8),.004,mix(mix(60.,600.,uNight),16.,uDeep));
-              col=mix(col,col*c.a+c.rgb*ex*mix(vec3(1.),vec3(.93,1.,1.09),uWB)*.81,k); } }
+          /* v200 (uSlabR = the planet's radius, or 0 for the flat layer as before; and 1 where the air was drawn before this, so the clouds go over the sky too) */
+          if(uSlab.z>.5&&(m.a<5e4||uSlabR.y>.5)){
+            vec3 rd=rayDir(vUv); float t0=0., k=0.;
+            if(uSlabR.x>0.){
+              float a=uSlabR.x+uRo.y, b=a*rd.y;
+              if(uRo.y<uSlab.x){ float h=uSlab.x; t0=-b+sqrt(max(b*b-(uRo.y-h)*(a+uSlabR.x+h),0.)); }
+              else if(uRo.y>uSlab.y){ float h=uSlab.y, q=b*b-(uRo.y-h)*(a+uSlabR.x+h); t0=q>0.&&b<0.?-b-sqrt(q):1e9; }
+              k=(m.a<5e4?smoothstep(t0,t0*1.1+25.,m.a):1.)*(uSlabR.y>.5?1.:1.-fd)*uClK.x;
+            }
+            else {
+              if(uRo.y<uSlab.x) t0=rd.y>1e-4?(uSlab.x-uRo.y)/rd.y:1e9; else if(uRo.y>uSlab.y) t0=rd.y<-1e-4?(uSlab.y-uRo.y)/rd.y:1e9;
+              k=smoothstep(t0,t0*1.1+25.,m.a)*(1.-fd)*uClK.x*(1.-smoothstep(uClK.y*.6,uClK.y,t0));
+            }
+            if(k>0.){
+              vec4 c=texture(uCl,vUv); float ex=clamp(.33/pow(max(exp(texture(uM,vec2(.5)).r),1e-4),.8),.004,mix(mix(60.,600.,uNight),16.,uDeep));
+              vec3 cc=c.rgb*ex*mix(vec3(1.),vec3(.93,1.,1.09),uWB)*.81;
+              if(uSlabR.x>0.) cc=mix(cc,dot(cc,vec3(.2126,.7152,.0722))*vec3(.66,.84,1.16),uNight*.45);   /* the night's tint, as the sky's own clouds have it */
+              col=mix(col,col*c.a+cc,k);
+            }
+          }
           /* light shafts and the spot's beam (drawn at quarter size by ge_lights.js): five taps, each weighted by how close its distance is to this pixel's, so the light does not bleed across edges */
           vec3 lxW=vec3(0.);   /* uLxK.x = 2: shafts marched under water (lighting/ge_shaftmedium.js), added after the water's absorption below */
           if(uLxK.x>.5){ float dc=max(m.a,.1); vec3 ls=vec3(0.); float ws=0.;
@@ -1893,6 +1910,7 @@ void main(){ vUvF=geFish(geUvIn()); vec4 m=texture(uScene,vUv); m.a=Dn(vUv); flo
              actually bright on screen, so the flare fades as the sun slips behind land, the planet or a cloud. All of it is bright enough to pass through the bloom. */
           if(uFl.x>.5&&uFl.y>0.){ vec2 sp=uFl.zw, e=vec2(uAspect,1.); float v=0.;
             for(int i=0;i<5;i++){ vec2 q=sp+vec2(i==1?1.:i==2?-1.:0.,i==3?1.:i==4?-1.:0.)*.004/e; if(q.x>0.&&q.x<1.&&q.y>0.&&q.y<1.) v+=smoothstep(2.5,9.,dot(texture(uScene,q).rgb,vec3(.3,.6,.1))); }
+            if(uSlabR.y>.5) v*=mix(1.,texture(uCl,clamp(sp,0.,1.)).a,uClK.x);   /* clouds that are laid over later hide the sun too */
             v*=.2*smoothstep(-.05,.08,min(min(sp.x,1.-sp.x),min(sp.y,1.-sp.y)))*.55;
             if(v>.001){ vec2 d=(vUv-sp)*e, ax=(vec2(.5)-sp)*e; float r=length(d), an=atan(d.y,d.x), st=uFl.x; vec3 f=vec3(0.);
               if(st<1.5){ f+=uFlC*(exp(-r*16.)*.25+exp(-r*45.)*.8);
@@ -7821,19 +7839,19 @@ const ZBL = new Uint32Array(64); /* every bucket at level 0: no edge stitching (
    reads / makes are worked out from the code by tools/ge_passes.cjs. */
 const GE_PASSES = [
   { fn: 'frameSetup', sys: 'core', label: null, reads: 'out P', makes: 'P N D w h RF sunUp L sunC skyT skyH gnd cloud ambS ambG fogC eye fov aspect zoom PN V cam alt Rp volK atmK geoOn geoK agl0 Pm VP F' },
-  { fn: 'passClouds', sys: 'sky', label: 'clouds (volumetric sky)', reads: 'P RF sunUp L sunC skyT skyH gnd cloud eye fov aspect cam volK F', makes: 'skyMode csR HW2 ck cwind wk' },
+  { fn: 'passClouds', sys: 'sky', label: 'clouds (volumetric sky)', reads: 'P RF sunUp L sunC skyT skyH gnd cloud eye fov aspect cam volK F PN atmK', makes: 'skyMode csR HW2 ck cwind wk cloudR cloudOver' },
   { fn: 'passCull', sys: 'vegetation', label: 'culling, sea sim', reads: 'P N D L eye fov aspect PN cam geoOn VP F wk', makes: 'NC csm stride view fin G0 plants visM SU' },
   { fn: 'passFootprints', sys: 'decals', label: 'footprints', reads: 'P', makes: '' },
   { fn: 'passShadows', sys: 'lighting', label: 'sun shadow cascades', reads: 'P N D geoOn F wk NC csm G0 plants SU', makes: 'SM' },
   { fn: 'passSetup', sys: 'renderer', label: 'setup, ground bake', reads: 'P D RF L sunC ambS ambG fogC eye fov aspect zoom PN cam Rp atmK geoOn VP F skyMode csR HW2 ck cwind wk NC csm stride view fin G0 plants visM SU SM', makes: 'LV BL UW U world' },
   { fn: 'passPlanar', sys: 'water', label: 'water reflection (planar)', reads: 'P RF eye V geoOn Pm F fin U world', makes: 'usePl' },
-  { fn: 'passPlanet', sys: 'planet', label: 'planet, misc', reads: 'P zoom PN cam alt volK atmK geoK csR ck wk U usePl', makes: 'g' },
+  { fn: 'passPlanet', sys: 'planet', label: 'planet, misc', reads: 'P zoom PN cam alt volK atmK geoK csR ck wk U usePl cloudR', makes: 'g' },
   { fn: 'passSky', sys: 'sky', label: 'sky', reads: 'RF eye aspect zoom PN cam skyMode g', makes: '' },
   { fn: 'passWorld', sys: 'terrain', label: 'terrain, plants, objects', reads: 'P PN Rp geoOn VP F stride fin G0 visM LV BL U world g', makes: '' },
   { fn: 'passWater', sys: 'water', label: 'water, effect object', reads: 'P w h RF zoom cam geoOn VP fin visM U usePl g', makes: '' },
   { fn: 'passShafts', sys: 'lighting', label: 'light shafts, spot beam', reads: 'P w h eye aspect zoom cam geoK fin U', makes: '' },
   { fn: 'passAtmosphere', sys: 'planet', label: 'atmosphere', reads: 'P aspect zoom PN atmK fin g', makes: 'scT' },
-  { fn: 'passFinal', sys: 'renderer', label: 'final pass', reads: 'P D w out h RF sunC eye aspect zoom PN cam alt volK geoK agl0 csR ck wk fin UW g scT', makes: '' },
+  { fn: 'passFinal', sys: 'renderer', label: 'final pass', reads: 'P D w out h RF sunC eye aspect zoom PN cam alt volK geoK agl0 csR ck wk fin UW g scT cloudR cloudOver', makes: '' },
   { fn: 'frameEnd', sys: 'gui', label: null, reads: 'P PN alt volK geoOn F skyMode NC', makes: '' }
 ];
 const GE_F32LIN = !!gl.getExtension('OES_texture_float_linear');
@@ -7897,7 +7915,7 @@ Predator.part('renderer', { fields: ["nzOn", "pomOn", "swH", "lvOn", "tTris"], m
               return [0, 0, 0];
             const k = this.R.core.skyTints(P);
             return [0, 1, 2].map(i => (k[0][i] + k[1][i]) * .5 - 1);
-          })(), uScene: scT, uFl: FL.u, uFlC: FL.c, uCl: { tex: csR ? CloudSurf.tHist[CloudSurf.hi] : RF.dummy2D().tex }, uM: { tex: csR ? csR.meter : RF.dummy2D().tex }, uSky: csR ? this.R.frame.skyF : { tex: RF.dummy2D().tex }, uLens: [P.dof, P.dofFocus, this.G.pcamPrev ? P.motionBlur : 0, P.chroma], uPRo: (this.G.pcamPrev || cam).ro, uPF: (this.G.pcamPrev || cam).f, uPR: (this.G.pcamPrev || cam).r, uPU: (this.G.pcamPrev || cam).u, uFade: csR ? Math.max(P.fog, .12) * .0012 * (1 - geSS(1500, 4000, alt)) : 0, uClK: [volK, PN ? Math.max(6000, 4 * alt) : 1e9], uPx: [1 / w, 1 / h], uSlab: [1340 / ck, 9340 / ck, csR && P.cloudRise ? 1 : 0, P.aa ? 1 : 0], ...UW, ...(ocF ? { uUWc: ocF.uUWc, uUWs: ocF.uUWs, uUWr: ocF.uUWr } : {}), ...this.R.sea.oceanU(P), uWaveH: P.waveH * wk, uWaveL: P.waveL, uWind: P.wind * D, uTime: this.R.core.time, uFish: this.R.lens ? this.R.lens.fish(P, aspect) : [0, 0, 1], uAur: [(P.aurora ?? 0) * clamp((-.04 - (this.R.frame.sunEl ?? 1)) / .14, 0, 1), this.R.core.time], uSunC2: ocF ? ocF.sun : sunC, uAnime: ocF ? this.R.ocean.animeK : 0, uInkFar: [this.R.water.uw && this.R.water.uw.under ? 14 : 140, this.R.water.uw && this.R.water.uw.under ? 45 : 420, .8 * clamp(h / 900, .45, 1)], uUWb: Math.max(7, h * .028), uWT: this.R.vegetation.T, uWW: this.R.vegetation.W.read, uUWg: [this.R.terrain.size / GE_N, this.R.terrain.size * .5, GE_N, this.R.vegetation.wStride], uOcOn: (this.R.ocean && this.R.ocean.active(P)) ? 1 : 0, ...(() => {
+          })(), uScene: scT, uFl: FL.u, uFlC: FL.c, uCl: { tex: csR ? CloudSurf.tHist[CloudSurf.hi] : RF.dummy2D().tex }, uM: { tex: csR ? csR.meter : RF.dummy2D().tex }, uSky: csR ? this.R.frame.skyF : { tex: RF.dummy2D().tex }, uLens: [P.dof, P.dofFocus, this.G.pcamPrev ? P.motionBlur : 0, P.chroma], uPRo: (this.G.pcamPrev || cam).ro, uPF: (this.G.pcamPrev || cam).f, uPR: (this.G.pcamPrev || cam).r, uPU: (this.G.pcamPrev || cam).u, uFade: csR ? Math.max(P.fog, .12) * .0012 * (1 - geSS(1500, 4000, alt)) : 0, uClK: [volK, PN ? Math.max(6000, 4 * alt) : 1e9], uPx: [1 / w, 1 / h], uSlab: [1340 / ck, 9340 / ck, csR && P.cloudRise ? 1 : 0, P.aa ? 1 : 0], uSlabR: [X.cloudR || 0, X.cloudOver ? 1 : 0], ...UW, ...(ocF ? { uUWc: ocF.uUWc, uUWs: ocF.uUWs, uUWr: ocF.uUWr } : {}), ...this.R.sea.oceanU(P), uWaveH: P.waveH * wk, uWaveL: P.waveL, uWind: P.wind * D, uTime: this.R.core.time, uFish: this.R.lens ? this.R.lens.fish(P, aspect) : [0, 0, 1], uAur: [(P.aurora ?? 0) * clamp((-.04 - (this.R.frame.sunEl ?? 1)) / .14, 0, 1), this.R.core.time], uSunC2: ocF ? ocF.sun : sunC, uAnime: ocF ? this.R.ocean.animeK : 0, uInkFar: [this.R.water.uw && this.R.water.uw.under ? 14 : 140, this.R.water.uw && this.R.water.uw.under ? 45 : 420, .8 * clamp(h / 900, .45, 1)], uUWb: Math.max(7, h * .028), uWT: this.R.vegetation.T, uWW: this.R.vegetation.W.read, uUWg: [this.R.terrain.size / GE_N, this.R.terrain.size * .5, GE_N, this.R.vegetation.wStride], uOcOn: (this.R.ocean && this.R.ocean.active(P)) ? 1 : 0, ...(() => {
             const k = this.R.wake ? this.R.wake.uniforms() : null;
             return { uWkT: { tex: k ? k.tex : RF.dummy2D().tex }, uWkR: k ? k.rect : [0, 0, 1, 0] };
           })(), uAE: this.G.ae ?? 1, uNight: csR ? csR.night : 0, uDeep: csR ? csR.deep : 0, uWB: csR ? csR.wb : 0, uDF: P.distFog > 0 ? [(P.distFog + Math.max(agl0, 0) * 12) * .3, P.distFog + Math.max(agl0, 0) * 12] : [0, 0], uFogSky: csR ? 1 : 0 });
@@ -8179,6 +8197,7 @@ class SkySystem extends PESystem {
     super('sky', { label: 'Sky, atmosphere and clouds', file: 'sky/render.js', groups: ['Sky & light'] });
     this.csR = null;
     this.csWarm = null;
+    this.csOver = false;
     this.cshSig = null;
     this.cshT = null;
     this.shSig = null;
@@ -8216,7 +8235,7 @@ class SkySystem extends PESystem {
   }
   /* pass 'clouds (volumetric sky)' (sky) */
   passClouds(X) {
-    const { P, RF, sunUp, L, sunC, skyT, skyH, gnd, cloud, eye, fov, aspect, cam, volK, F } = X; /* sky: procedural cubemap (skybox, and reflection fallback); optional volumetric clouds drawn by the Cloud Lab engine */
+    const { P, RF, sunUp, L, sunC, skyT, skyH, gnd, cloud, eye, fov, aspect, cam, volK, F, PN, atmK } = X; /* sky: procedural cubemap (skybox, and reflection fallback); optional volumetric clouds drawn by the Cloud Lab engine */
     const envU = { uSunL: L, uSunC: sunC, uSkyT: skyT, uSkyH: skyH, uGnd: gnd, uCloud: cloud, uNoCloud: P.onClouds === false ? 1 : 0, uEnv: { i: sunUp ? 0 : 2 }, ...(this.R.reflfix ? this.R.reflfix.envU(P) : null) }, sig = JSON.stringify(envU);
     if (P.sky === GE_SKY[2])
       this.R.lighting.atmSky(P, L, gnd);
@@ -8246,7 +8265,7 @@ class SkySystem extends PESystem {
         }
       }
     }
-    let skyMode = 1, csR = null;
+    let skyMode = 1, csR = null, cloudR = 0;
     const HW2 = Math.max(1800, this.R.terrain.size * 2.5), ck = P.cloudScale * 420 / this.R.terrain.size, /* the cloud layer keeps its height relative to the world, so a bigger island does not put the camera inside it */ own = P.cloudWindSrc === 'Own (old fixed drift)', cwind = own ? this.R.wind.cloudOwn(this.R.core.time) : this.R.wind.cloudX, wk = this.R.wind.now.speed / 10; /* v175: the global wind, gusts included */
     if (typeof CloudSurf !== 'undefined' && typeof CloudLab3D !== 'undefined' && P.sky === GE_SKY[0] && volK > .002 && P.onClouds !== false) { /* the page's cloud engine, where the page has it; v140: Clouds off skips the cloud engine's march entirely (the clear cubemap sky instead) */
       if (!CloudLab3D._ready) {
@@ -8257,7 +8276,11 @@ class SkySystem extends PESystem {
       if (CloudSurf.ok) {
         const skip = !!this.csR && ((F.cloudEvery > 1 && this.R.core.frameN % F.cloudEvery !== 0) || !!(this.R.water.uw && this.R.water.uw.under && this.R.water.uw.mode === 1)); /* well under the water the sky is only a blur through the surface: the last clouds are reused */
         F.csSkip = skip;
-        const r = skip ? this.csR : CloudSurf.render({ x: eye[0] * ck, z: eye[2] * ck, alt: P.cloudRise ? Math.max(eye[1], 0) * ck + 60 : 60 + 1150 * (1 - Math.exp(-Math.max(eye[1], 0) * ck / 1150)), B: { f: cam.f, r: cam.r, u: cam.u }, fov: aspect >= 1 ? fov : 2 * Math.atan(Math.tan(fov / 2) * aspect) }, { cov: P.coverage, hour: P.hour, ev: 0, qv: { Low: 0, Medium: 1, High: 2 }[P.cloudQ] ?? 0, layers: false, ground: 0, time: this.R.core.time, wind: cwind, windDir: own ? .336 : this.R.wind.now.deg * Math.PI / 180, dt: this.R.core.lastDt || .016, grade: false, skyEvery: P.skyTable === false, teleport: !this.csWarm, temporalMin: .06, scale: P.cloudRes || 0, checker: P.cloudChecker === true, half: P.halfClouds === true, steps: P.cloudMarch, shadow: (P.cloudShadow > 0 && (this.R.core.frameN % 6 === 0 || P.dayRun || this.shSig !== (this.shSig = [P.hour, P.coverage, ck, HW2].join('|')))) ? { res: 384, half: HW2 * ck, alt: 60 } : null, base: 1400, top: 9400, K: {}, tint: { ground: [.18, .42, .55] } });
+        /* v200: over the planet the clouds bend with it, down to its own horizon; and where its air is drawn as a pass of its own (from about 1.7 km up) that air lies behind the clouds: the sky is drawn bare and the final pass lays the clouds over all of it */
+        cloudR = PN && P.cloudCurve !== false && P.cloudRise ? PN.R : 0;
+        if (!skip)
+          this.csOver = cloudR > 0 && atmK > 0;
+        const r = skip ? this.csR : CloudSurf.render({ x: eye[0] * ck, z: eye[2] * ck, alt: P.cloudRise ? Math.max(eye[1], 0) * ck + 60 : 60 + 1150 * (1 - Math.exp(-Math.max(eye[1], 0) * ck / 1150)), B: { f: cam.f, r: cam.r, u: cam.u }, fov: aspect >= 1 ? fov : 2 * Math.atan(Math.tan(fov / 2) * aspect) }, { cov: P.coverage, hour: P.hour, ev: 0, qv: { Low: 0, Medium: 1, High: 2 }[P.cloudQ] ?? 0, layers: false, ground: 0, time: this.R.core.time, wind: cwind, windDir: own ? .336 : this.R.wind.now.deg * Math.PI / 180, dt: this.R.core.lastDt || .016, grade: false, skyEvery: P.skyTable === false, teleport: !this.csWarm, temporalMin: .06, scale: P.cloudRes || 0, checker: P.cloudChecker === true, half: P.halfClouds === true, steps: P.cloudMarch, radius: cloudR * ck, bareSky: this.csOver, shadow: (P.cloudShadow > 0 && (this.R.core.frameN % 6 === 0 || P.dayRun || this.shSig !== (this.shSig = [P.hour, P.coverage, ck, HW2].join('|')))) ? { res: 384, half: HW2 * ck, alt: 60 } : null, base: 1400, top: 9400, K: {}, tint: { ground: [.18, .42, .55] } });
         this.csWarm = true;
         csR = this.csR = r;
         gl.disable(gl.BLEND);
@@ -8268,7 +8291,7 @@ class SkySystem extends PESystem {
       }
     }
     this.R.lighting.pm('clouds (volumetric sky)');
-    Object.assign(X, { skyMode, csR, HW2, ck, cwind, wk });
+    Object.assign(X, { skyMode, csR, HW2, ck, cwind, wk, cloudR: csR ? cloudR : 0, cloudOver: !!csR && cloudR > 0 && this.csOver });
   }
   /* pass 'sky' (sky) */
   passSky(X) {
@@ -10615,7 +10638,7 @@ Predator.part('water', { fields: ["plOK"], methods: {
 Object.assign(GameEngine, {
   /* pass 'planet, misc' (planet) */
   passPlanet(X) {
-    const { P, zoom, PN, cam, alt, volK, atmK, geoK, csR, ck, wk, U, usePl } = X; /* main pass: sky, terrain, plants → colour + view distance, with depth */
+    const { P, zoom, PN, cam, alt, volK, atmK, geoK, csR, ck, wk, U, usePl, cloudR } = X; /* main pass: sky, terrain, plants → colour + view distance, with depth */
     const g = this.g;
     gl.disable(gl.DEPTH_TEST);
     if (PN) {
@@ -10627,7 +10650,7 @@ Object.assign(GameEngine, {
         gl.clear(gl.COLOR_BUFFER_BIT);
       }
       else
-        this.planetDraw(P, U, { ...PN, volK: csR ? volK : 0, clFar: Math.max(6000, 4 * alt), geo: geoK, shellH: 2200 / ck, bandK: geSS(300, 1500, alt), atmK, usePl, wk, refD: V3.nrm([cam.f[0] * zoom + cam.u[0] * .7, cam.f[1] * zoom + cam.u[1] * .7, cam.f[2] * zoom + cam.u[2] * .7]) }, g);
+        this.planetDraw(P, U, { ...PN, volK: csR ? volK : 0, cloudR: cloudR || 0, clFar: Math.max(6000, 4 * alt), geo: geoK, shellH: 2200 / ck, bandK: geSS(300, 1500, alt), atmK, usePl, wk, refD: V3.nrm([cam.f[0] * zoom + cam.u[0] * .7, cam.f[1] * zoom + cam.u[1] * .7, cam.f[2] * zoom + cam.u[2] * .7]) }, g);
     }
     this.pm('planet, misc');
     Object.assign(X, { g });
@@ -10864,7 +10887,7 @@ class PlanetSystem extends PESystem {
       vec3 transL(float h,float mu){ return texture(uTrans,vec2(.5+.5*sign(mu)*sqrt(abs(mu)),sqrt(clamp(h/uAtm.z,0.,1.)))).rgb; }
       float hash3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }`;
     const prog = geProgram(GE_HEAD + `in vec2 vUv; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${GE_SEASUN} ${ATM}
-      uniform vec3 uRoB0,uFB,uRB,uUB,uWCol,uRefD; uniform float uUnder,uPR,uH,uClK,uClFar,uGeo,uMacOn,uShellH,uBandK,uAtmK,uPlanar,uWindK,uDrift,uCT,uCSpan,uOcR; uniform vec2 uRes;
+      uniform vec3 uRoB0,uFB,uRB,uUB,uWCol,uRefD; uniform float uUnder,uPR,uH,uClK,uClFar,uGeo,uMacOn,uShellH,uBandK,uAtmK,uPlanar,uWindK,uDrift,uCT,uCSpan,uOcR,uClR; uniform vec2 uRes;
       uniform samplerCube uSkyCube,uCubeA,uCubeB; uniform sampler2D uMac,uT,uW,uPlants,uPl; uniform mat4 uVP;
       /* a direction in the planet's frame -> the frame of the ground at the point whose up is n (so the sky, the sun and reflections are local to each place) */
       vec3 toLocal(vec3 v,vec3 n){ float sh=length(n.xz); if(sh<1e-7) return v; vec2 d=n.xz/sh; float a=dot(v.xz,d); vec2 t=v.xz-a*d; float a2=a*n.y-v.y*sh; return vec3(t.x+a2*d.x,a*sh+v.y*n.y,t.y+a2*d.y); }
@@ -10882,7 +10905,7 @@ class PlanetSystem extends PESystem {
         if(lod<2.5) cu+=(noise(p*95.+uCT*.7)-.5)*.1*(1.-lod/2.5);   /* finer edges when seen close */
         float th=.63-uCSp.z*.33; return vec2(smoothstep(th,th+.1,cu),smoothstep(.56,.8,ci)*.8); }
       vec3 sunAt(float h,float mu,float rel){ return mix(uSunC*rel,uSunSpace*transL(h,mu),uAtmK); }
-      vec3 ambAt(float mu,float rel,float up){ return mix(mix(uAmbG,uAmbS,up)*rel,vec3(.16,.22,.34)*(.12+.88*smoothstep(-.25,.2,mu))*.75+vec3(.003,.004,.008),uAtmK); }
+      vec3 ambAt(float mu,float rel,float up){ return mix(mix(uAmbG,uAmbS,up)*rel,vec3(.16,.22,.34)*(.12+.88*smoothstep(-.25,.2,mu))*.75*(uSunSpace.g/2.78)+vec3(.003,.004,.008),uAtmK); }
       vec3 skyRefl(vec3 R){ vec3 c=textureLod(uSkyCube,R,0.).rgb; if(uSkyMode==0){
           if(uRefD.y>.05){ float a=dot(texture(uSkyF,vec2(.5,.85)).rgb,vec3(.3,.6,.1)), b=dot(textureLod(uSkyCube,uRefD,3.).rgb,vec3(.3,.6,.1)); c*=clamp((a+.02)/(b+.02),.5,1.8); }
           float z=dot(R,uCamF); if(z>.05){ vec2 uv=vec2(dot(R,uCR)/uAspect,dot(R,uCU))/z*uZoom*.5+.5, e=smoothstep(0.,.22,uv)*smoothstep(1.,.78,uv); c=mix(c,texture(uSkyF,clamp(uv,0.,1.)).rgb,e.x*e.y*uClK); } } return c; }
@@ -10907,10 +10930,10 @@ class PlanetSystem extends PESystem {
       vec3 uRoB;   /* the camera for the sky, the air and the planet: lifted to 1 m above the sea when it dives (from below, the air would start inside the planet); the underwater composite covers the rest */
       void main(){ uRoB=uRoB0; { vec3 c0=vec3(0.,-uPR,0.), oc0=uRoB-c0; float l0=length(oc0); if(l0<uPR+1.) uRoB=c0+oc0*((uPR+1.)/l0); } vec2 sp=vUv*2.-1.; vec3 rd=normalize(uFB*uZoom+uRB*sp.x*uAspect+uUB*sp.y), C=vec3(0.,-uPR,0.), oc=uRoB-C; float dE=length(oc); vec3 rdE=toLocal(rd,oc/dE);
         /* the sky, as the background pass drew it. From higher up, below the flat horizon, the cloud engine's flat world is not what is there: the sky dome's horizon is used instead */
-        vec3 cube=textureLod(uSkyCube,normalize(vec3(rdE.x,max(rdE.y,.012),rdE.z)),0.).rgb, sky=cube; if(uSkyMode==0) if(rdE.y>0.) sky=mix(cube,texture(uSkyF,vUv).rgb,uClK);
+        vec3 cube=textureLod(uSkyCube,normalize(vec3(rdE.x,max(rdE.y,.012),rdE.z)),0.).rgb, sky=cube; if(uSkyMode==0) if(rdE.y>0.||uClR>.5) sky=mix(cube,texture(uSkyF,vUv).rgb,uClK);
           else { vec3 hf=normalize(vec3(uCamF.x,.03,uCamF.z)); float hy=clamp(dot(hf,uCU)/max(dot(hf,uCamF),.05)*uZoom*.5+.5,.02,.98); vec3 hz=vec3(0.);
             for(int k=0;k<5;k++) hz+=texture(uSkyF,vec2(.1+.2*float(k),hy)).rgb; hz*=.2; vec3 ch=textureLod(uSkyCube,hf,0.).rgb; sky=mix(cube,cube*hz/max(ch,vec3(.02)),uClK); }   /* the sky's own gradient, matched in brightness to the cloud sky's horizon */
-          if(uSkyMode==0&&rdE.y>0.&&rdE.y<.04){ vec3 hf2=normalize(vec3(uCamF.x,.03,uCamF.z)), ch2=textureLod(uSkyCube,hf2,0.).rgb; float hy2=clamp(dot(hf2,uCU)/max(dot(hf2,uCamF),.05)*uZoom*.5+.5,.02,.98); vec3 hz2=vec3(0.); for(int k=0;k<5;k++) hz2+=texture(uSkyF,vec2(.1+.2*float(k),hy2)).rgb; hz2*=.2;
+          if(uSkyMode==0&&uClR<.5&&rdE.y>0.&&rdE.y<.04){ vec3 hf2=normalize(vec3(uCamF.x,.03,uCamF.z)), ch2=textureLod(uSkyCube,hf2,0.).rgb; float hy2=clamp(dot(hf2,uCU)/max(dot(hf2,uCamF),.05)*uZoom*.5+.5,.02,.98); vec3 hz2=vec3(0.); for(int k=0;k<5;k++) hz2+=texture(uSkyF,vec2(.1+.2*float(k),hy2)).rgb; hz2*=.2;
             sky=mix(mix(cube,cube*hz2/max(ch2,vec3(.02)),uClK),sky,smoothstep(0.,.04,rdE.y)); }   /* and a soft hand-over just above the flat horizon */   /* between the flat horizon the cloud sky knows and the planet's lower one: the cloud sky's own horizon colour, averaged across the view (no dark band, no streaks) */
         float day0=max(smoothstep(-.12,.25,uSunL.y),.05), t=hitS(oc,rd,uPR,uH), lodK=2./(uZoom*uRes.y*uPR*.00307); vec3 col; float outA=6e4; bool ocSkip=false; gl_FragDepth=1.;
         if(t<0.) col=mix(sky,vec3(.0004,.0005,.0011),uAtmK);   /* past the planet: the sky; from high up, the dark of space (the scattering pass adds the air, the stars and the sun) */
@@ -10922,7 +10945,7 @@ class PlanetSystem extends PESystem {
           if(uGeo>.25&&!tile&&!band){ vec4 cp=uVP*vec4(X,1.); gl_FragDepth=clamp(cp.z/cp.w*.5+.5,0.,1.); }   /* the sea outside the map has a depth, so the map's sea bed cannot be seen through its open side */
           vec3 V=toLocal(rd,n), Lc=toLocal(uSunL,n); float rel=clamp(smoothstep(-.12,.25,Lc.y)/day0,0.,1.6), lod=max(0.,log2(t*lodK/max(-V.y,.08))), hgt=0.;
           /* shadow of the clouds: near the island from the cloud engine's own map, further off from the planet's cloud layers */
-          vec3 Xs=X+uSunL*(uShellH/max(dot(uSunL,n),.15)); vec2 cs=cloudS(normalize(Xs-C),lod+1.); float nearK=uClK*(1.-smoothstep(4000.,12000.,length(q))), sh=mix(1.-.6*uCSp.y*min(cs.x+cs.y*.3,1.),geCloudSh(vec3(q.x,0.,q.y)),nearK);
+          vec3 Xs=X+uSunL*(uShellH/max(dot(uSunL,n),.15)); vec2 cs=cloudS(normalize(Xs-C),lod+1.); float nearK=uClK*(1.-smoothstep(4000.,12000.,length(q)))*(uClR>.5?1.-smoothstep(.7,.98,max(abs(q.x),abs(q.y))*2.*uCsU.x):1.), sh=mix(mix(1.-.6*uCSp.y*min(cs.x+cs.y*.3,1.),1.-.36*uCSp.y*uCSp.z,uClR*uClK),geCloudSh(vec3(q.x,0.,q.y)),nearK);
           vec3 sun=sunAt(0.,Lc.y,rel);
           if(tile){ /* the island from far away: the baked ground texture, the height map for its relief, the water map for its lakes and sea, the plant maps for its forests */
             vec2 uv=q/uS+.5; vec4 tt=texture(uT,uv); float wd=texture(uW,uv).r, e=1./256., cl=uS*e; hgt=max(tt.r+wd,0.);
@@ -10943,7 +10966,7 @@ class PlanetSystem extends PESystem {
         /* the planet's cloud layers, seen from above them: cumulus low, thin cirrus higher (further off than the cloud engine's own clouds reach, and everywhere once the camera is too high for those) */
         for(int L=0;L<2;L++){ float hs=L==0?uShellH:uShellH*2.6; if(uH<=hs) continue; float ts=hitS(oc,rd,uPR+hs,uH-hs); if(ts<=0.||(t>=0.&&ts>=t)) continue;
           vec3 nS=normalize(uRoB+rd*ts-C); float lodS=max(0.,log2(ts*lodK*.5)); vec2 cd=cloudS(nS,lodS); float d=L==0?cd.x:cd.y;
-          float a=d*(L==0?.93:.45)*mix(1.,smoothstep(uClFar*.6,uClFar,ts),uClK)*smoothstep(hs,hs*2.5,uH); if(a<.002) continue;
+          float a=d*(L==0?.93:.45)*mix(1.,uClR>.5?0.:smoothstep(uClFar*.6,uClFar,ts),uClK)*smoothstep(hs,hs*2.5,uH); if(a<.002) continue;
           vec3 cc=cloudLit(nS,hs,d,lodS,rd,day0)*(L==0?1.:1.15); cc=mix(cc,uFogC*clamp(smoothstep(-.12,.25,dot(nS,uSunL))/day0,0.,1.6),1.-exp(-fogOD(ts,uH,hs)));
           col=mix(col,cc,a); if(a>.5) outA=min(ts,4.9e4); }
         o0=vec4(col,outA); }`);
@@ -10998,13 +11021,21 @@ class PlanetSystem extends PESystem {
     }
     N.bakes = (N.bakes || 0) + 1;
   }
+  /* the light the air and the planet are lit by: the sun, going down to moonlight (v200: at night the air high up was as bright as by day) */
+  spaceSun() {
+    const e = this.R.frame.sunEl ?? 1;
+    if (e <= -.06)
+      return [.15, .18, .27]; /* the light's direction is the moon's now (core/render.js) */
+    const k = .06 + .94 * geSS(-.06, .03, e);
+    return [2.85 * k, 2.78 * k, 2.62 * k];
+  }
   /* the background of the frame: sky, the sea and the planet. X = this frame's planet camera and fades. */
   draw(P, U, X, g) {
     this.build();
     this.bake(P, X.R);
     const N = this.res, RF = FXR.refl, A = this.atmoParams(P), sp = P.cloudSpeedP ?? 1;
     geUse(N.prog, { ...U, uRoB0: X.eyeB, uFB: X.camB.f, uRB: X.camB.r, uUB: X.camB.u, uPR: X.R, uH: X.alt, uClK: X.volK, uClFar: X.clFar, uGeo: X.geo, uOcR: (this.R.ocean && X.geo > .75 && this.R.ocean.active(P)) ? this.R.ocean.reach : 0, uMacOn: this.R.terrain.mac && this.R.terrain.mac.ok ? 1 : 0, uShellH: X.shellH, uBandK: X.bandK, uAtmK: X.atmK,
-      uPlanar: X.usePl ? 1 : 0, uPl: { tex: this.R.frame.pl.tex }, uRes: [g.w, g.h], uRefD: X.refD, uWCol: hex2lin(P.waterCol), uWindK: X.wk, uDrift: this.R.core.time * .0012 * sp, uCT: this.R.core.time * .025 * sp, uCSpan: .07, uTrans: N.trans, uAtm: [A.HR, A.HM, A.Ht, A.I], uSunSpace: [2.85, 2.78, 2.62] });
+      uPlanar: X.usePl ? 1 : 0, uPl: { tex: this.R.frame.pl.tex }, uRes: [g.w, g.h], uRefD: X.refD, uWCol: hex2lin(P.waterCol), uWindK: X.wk, uDrift: this.R.core.time * .0012 * sp, uCT: this.R.core.time * .025 * sp, uCSpan: .07, uTrans: N.trans, uClR: X.cloudR > 0 ? 1 : 0, uAtm: [A.HR, A.HM, A.Ht, A.I], uSunSpace: this.spaceSun() });
     RF.bindCube(N.prog, 'uSkyCube', this.R.core.skyState.tex, 24);
     RF.bindCube(N.prog, 'uCubeA', N.land.tex, 25);
     RF.bindCube(N.prog, 'uCubeB', N.cloud.tex, 26);
@@ -11021,7 +11052,7 @@ class PlanetSystem extends PESystem {
   /* the air over everything already drawn (island geometry included, so it and the planet around it get the same haze); returns the texture that holds the result */
   atmoDraw(P, X, src, g) {
     const N = this.res, A = this.atmoParams(P);
-    pass(N.atmo, { uScene: src, uTrans: N.trans, uAtm: [A.HR, A.HM, A.Ht, A.I], uBR: A.BR, uBM: A.BM, uSunSpace: [2.85, 2.78, 2.62], uRoB0: X.eyeB, uFB: X.camB.f, uRB: X.camB.r, uUB: X.camB.u, uSunL: this.R.frame.sunL, uPR: X.R, uZoom: X.zoom, uAspect: X.aspect, uAtmK: X.atmK, uSeed: P.planetSeed, uRes: [g.w, g.h] }, g);
+    pass(N.atmo, { uScene: src, uTrans: N.trans, uAtm: [A.HR, A.HM, A.Ht, A.I], uBR: A.BR, uBM: A.BM, uSunSpace: this.spaceSun(), uRoB0: X.eyeB, uFB: X.camB.f, uRB: X.camB.r, uUB: X.camB.u, uSunL: this.R.frame.sunL, uPR: X.R, uZoom: X.zoom, uAspect: X.aspect, uAtmK: X.atmK, uSeed: P.planetSeed, uRes: [g.w, g.h] }, g);
     return g.T[0];
   }
 }
@@ -15567,6 +15598,13 @@ const GE_BM_STD = [
   { name: 'player first', mode: GE_CAM[2], player: { at: 'spawn' } },
   { name: 'player road', mode: GE_CAM[1], player: { at: 'road' } },
   { name: 'fly', mode: GE_CAM[3], fly: { at: 'shore', up: 38, turn: Math.PI, pitch: -.12, speed: 30 } },
+  /* the sky from the inside (v200): below, just above and high over the clouds, the way to space, dusk and night. Every release's check looks at these (tools/pe_check.cjs) */
+  { name: 'sky under clouds', mode: GE_CAM[3], fly: { at: 'shore', up: 260, turn: Math.PI, pitch: -.02, speed: 0 }, hour: 13 },
+  { name: 'sky over clouds', mode: GE_CAM[3], fly: { at: 'shore', up: 900, turn: Math.PI, pitch: -.08, speed: 0 }, hour: 13 },
+  { name: 'sky high', mode: GE_CAM[3], fly: { at: 'shore', up: 2600, turn: Math.PI, pitch: -.14, speed: 0 }, hour: 13 },
+  { name: 'sky edge of space', mode: GE_CAM[3], fly: { at: 'shore', up: 7000, turn: Math.PI, pitch: -.22, speed: 0 }, hour: 13 },
+  { name: 'sky dusk', mode: GE_CAM[3], fly: { at: 'shore', up: 1700, turn: Math.PI, pitch: -.1, speed: 0 }, hour: 18.4 },
+  { name: 'sky night', mode: GE_CAM[3], fly: { at: 'shore', up: 3000, turn: Math.PI, pitch: -.14, speed: 0 }, hour: 23 },
   { name: 'effect object', mode: GE_CAM[0], at: 'effect', view: { pitch: 8 } },
   { name: 'sunset', mode: GE_CAM[0], view: { tx: 10, tz: 10, camDist: 420, pitch: 16, orbit: -1.9 }, hour: 18.6 },
   { name: 'night', mode: GE_CAM[0], view: { tx: 10, tz: 10, camDist: 300, pitch: 20, orbit: .75 }, hour: 23.5 },

@@ -194,7 +194,7 @@ core: the part of ge_core.js that belongs to this system
 Top-level names: `GameEngine`
 
 
-## `engine/renderer/shaders.js` — 19 KB
+## `engine/renderer/shaders.js` — 20 KB
 renderer: the part of  that belongs to this system
 
 
@@ -405,7 +405,7 @@ materials: the part of ge_render.js that belongs to this system
 tiers: the part of ge_render.js that belongs to this system
 
 
-## `engine/sky/render.js` — 8 KB
+## `engine/sky/render.js` — 9 KB
 sky: the part of ge_render.js that belongs to this system
 
 
@@ -497,7 +497,7 @@ planet: the part of  that belongs to this system
 Top-level names: `GPL`
 
 
-## `engine/planet/ge_planet.js` — 29 KB
+## `engine/planet/ge_planet.js` — 30 KB
 planet: the map on a sphere, open sea and planet pass, planet camera
 
 
@@ -748,7 +748,7 @@ window.GE: keys, get, set, camera, objects, probe, profile, scene, load, link (s
 Top-level names: `GE`
 
 
-## `engine/camera/ge_bookmarks.js` — 25 KB
+## `engine/camera/ge_bookmarks.js` — 26 KB
 camera bookmarks, standard views, named places, survey, GE.shots (the render farm in the page)
 
 Top-level names: `GE_BM_STD`
