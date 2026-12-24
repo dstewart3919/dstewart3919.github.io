@@ -1,0 +1,13 @@
+// Finished textures kept in this browser, so a building you have opened before comes back at once. Oldest go first when the
+// space runs out. Every step is optional: with storage off or full, textures are simply painted again.
+const NAME = 'building-generator-textures', VERSION = 9;       // raise VERSION whenever a material changes
+let CAP = 300e6, db = null, index = null, dead = false; export const setStoreCap = (n) => { CAP = n; };
+const ask = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+const open = () => (db ||= new Promise((res, rej) => { const r = indexedDB.open(NAME, VERSION); r.onupgradeneeded = () => { for (const n of [...r.result.objectStoreNames]) r.result.deleteObjectStore(n); r.result.createObjectStore('t'); r.result.createObjectStore('i'); }; r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); res(r.result); }; r.onerror = r.onblocked = () => { rej(r.error || new Error('blocked')); }; }).then(async (d) => { index = new Map(); const s = d.transaction('i').objectStore('i'), [k, v] = await Promise.all([ask(s.getAllKeys()), ask(s.getAll())]); k.forEach((x, i) => index.set(x, v[i])); return d; }).catch((e) => { dead = true; throw e; }));
+if (typeof indexedDB !== 'undefined') open().catch(() => {});
+const soon = () => Promise.race([open(), new Promise((r) => setTimeout(r, 600))]);
+export async function has(key) { if (dead || typeof indexedDB === 'undefined') return false; try { return !!(await soon()) && index.has(key); } catch (e) { return false; } }
+export async function load(key) { if (dead || typeof indexedDB === 'undefined') return null; try { const d = await soon(), i = d && index.get(key); if (!i) return null; const v = await ask(d.transaction('t').objectStore('t').get(key)); if (!v) { index.delete(key); return null; } i.at = Date.now(); d.transaction('i', 'readwrite').objectStore('i').put(i, key); return v; } catch (e) { return null; } }
+export async function save(key, value, bytes) {
+  if (dead || typeof indexedDB === 'undefined') return; try { const d = await open(), t = d.transaction(['t', 'i'], 'readwrite'), T = t.objectStore('t'), I = t.objectStore('i'); T.put(value, key); const n = { at: Date.now(), bytes }; index.set(key, n); I.put(n, key); let sum = 0; for (const x of index.values()) sum += x.bytes; if (sum > CAP) for (const [k, x] of [...index].sort((a, b) => a[1].at - b[1].at)) { if (sum < CAP * .85) break; if (k === key) continue; sum -= x.bytes; index.delete(k); T.delete(k); I.delete(k); } t.onerror = t.onabort = () => { if (t.error?.name === 'QuotaExceededError') CAP *= .5; }; } catch (e) { if (e?.name === 'QuotaExceededError') CAP *= .5; }
+}

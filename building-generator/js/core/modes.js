@@ -1,0 +1,18 @@
+// The list of modes, their default settings, and the function that turns settings into a mesh. Pure JS.
+import { Mesh } from './mesh.js';
+import { BUILDINGS } from './buildings.js';
+import { INFRA } from './infra.js';
+import { MORE } from './more.js';
+import { CITY2 } from './city2.js';
+import { HOMES2 } from './homes2.js';
+import { INDUSTRY2 } from './industry2.js';
+import { TRANSPORT } from './transport.js';
+import { LANDMARKS2 } from './landmarks2.js';
+const ORDER = ['tower', 'office', 'flats', 'shops', 'garage', 'hospital', 'market', 'stadium', 'site', 'hotel', 'cinema', 'school', 'library', 'museum', 'fire', 'police', 'bank', 'diner', 'burger', 'mall', 'motel', 'arena', 'twin', 'block', 'house', 'barn', 'grain', 'windmill', 'cabin', 'cottage', 'villa', 'mansion', 'rowhouse', 'trailer', 'stilt', 'igloo', 'greenhouse', 'stable', 'windpump', 'hayshed', 'beachhuts', 'warehouse', 'station', 'refinery', 'containers', 'hangar', 'tanks', 'factory', 'sawmill', 'brewery', 'cement', 'furnace', 'mine', 'pumpjack', 'oilrig', 'datacenter', 'treatment', 'nuclear', 'coal', 'gas', 'dam', 'solar', 'turbine', 'substation', 'pylon', 'poles', 'biogas', 'battery', 'soltower', 'gasholder', 'bridge', 'control', 'railway', 'airport', 'busstation', 'metro', 'signalbox', 'toll', 'pier', 'viaduct', 'launchpad', 'water', 'lighthouse', 'mast', 'church', 'civic', 'castle', 'pyramid', 'temple', 'pagoda', 'obelisk', 'archway', 'clocktower', 'mosque', 'tvtower', 'observatory', 'radiotel', 'ferris', 'circus', 'billboard'];
+export const MODES = ORDER.map((id) => [...BUILDINGS, ...INFRA, ...MORE, ...CITY2, ...HOMES2, ...INDUSTRY2, ...TRANSPORT, ...LANDMARKS2].find((m) => m.id === id));
+export const GROUPS = [...new Set(MODES.map((m) => m.group))];
+export const modeOf = (id) => MODES.find((m) => m.id === id);
+export function defaults(m) {  const o = {}; for (const a of m.p) o[a[0]] = a[5]; for (const a of m.sel) o[a[0]] = a[2][0][0]; for (const a of m.text || []) o[a[0]] = a[2]; return o; }
+/* a new look within sensible ranges: sliders stay inside the middle of their range, choices are free */
+export function randomise(m, rnd) { const o = defaults(m); for (const [k, , a, b, st, d] of m.p) { if (k === 'wear' || k === 'rust') { o[k] = Math.round((.1 + .6 * rnd()) * 100) / 100; continue; } const lo = Math.max(a, d - (d - a) * .7), hi = Math.min(b, d + (b - d) * .45); o[k] = Math.round((lo + (hi - lo) * rnd()) / st) * st; } for (const [k, , opts] of m.sel) o[k] = opts[Math.floor(rnd() * opts.length) % opts.length][0]; return o; }
+export function buildAsset(mode, P, seed, lod = 0) { const m = new Mesh(lod); m.inside = mode.inside || 'floors'; mode.build(m, P, seed); const a = m.finish(); a.flood = m.flood || null; return a; }

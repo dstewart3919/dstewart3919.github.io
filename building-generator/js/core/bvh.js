@@ -1,0 +1,20 @@
+// Finds what a ray hits without testing every triangle: a tree of boxes over the model, built once per building. Pure JS.
+export class Tree {
+  /* parts: [{ position, index, uv, two }]. The part's place in the list comes back with each hit */
+  constructor(parts) {
+    let n = 0; for (const p of parts) n += p.index.length / 3; this.parts = parts; const T = (this.T = new Float32Array(n * 9)), of = (this.of = new Uint16Array(n)), at = (this.at = new Uint32Array(n)), C = new Float32Array(n * 3); let k = 0; parts.forEach((p, pi) => { const I = p.index, P = p.position; for (let t = 0; t < I.length; t += 3, k++) { of[k] = pi; at[k] = t; for (let v = 0; v < 3; v++) for (let c = 0; c < 3; c++) T[k * 9 + v * 3 + c] = P[I[t + v] * 3 + c]; for (let c = 0; c < 3; c++) C[k * 3 + c] = (T[k * 9 + c] + T[k * 9 + 3 + c] + T[k * 9 + 6 + c]) / 3; } });
+    const O = (this.O = new Uint32Array(n)); for (let i = 0; i < n; i++) O[i] = i; const box = [], kid = [];                // node: box (6), and either [first, count] or [child, 0]
+    const make = (a, b) => { const id = kid.length / 2; kid.push(0, 0); const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9], cl = [1e9, 1e9, 1e9], ch = [-1e9, -1e9, -1e9]; for (let i = a; i < b; i++) { const t = O[i]; for (let c = 0; c < 3; c++) { for (let v = 0; v < 9; v += 3) { const q = T[t * 9 + v + c]; if (q < lo[c]) lo[c] = q; if (q > hi[c]) hi[c] = q; } const q = C[t * 3 + c]; if (q < cl[c]) cl[c] = q; if (q > ch[c]) ch[c] = q; } } box.push(...lo, ...hi); const ax = ch[0] - cl[0] > ch[1] - cl[1] ? (ch[0] - cl[0] > ch[2] - cl[2] ? 0 : 2) : ch[1] - cl[1] > ch[2] - cl[2] ? 1 : 2, mid = (cl[ax] + ch[ax]) / 2; if (b - a <= 6 || ch[ax] - cl[ax] < 1e-5) { kid[id * 2] = a; kid[id * 2 + 1] = b - a; return id; } let i = a, j = b - 1; while (i <= j) { if (C[O[i] * 3 + ax] < mid) i++; else { const q = O[i]; O[i] = O[j]; O[j--] = q; } } if (i === a || i === b) i = (a + b) >> 1; const l = make(a, i), r = make(i, b); kid[id * 2] = l; kid[id * 2 + 1] = -r; return id; };
+    if (n) make(0, n); this.box = Float32Array.from(box); this.kid = Int32Array.from(kid); this.n = n;
+  }
+  /* o, d: start and unit direction. skip(partIndex): true to look straight through. Returns { part, t, uv: [u, v] } or null */
+  cast(o, d, skip = null, far = 1e9) {
+    if (!this.n) return null; const { T, box, kid, O, of } = this, st = [0], ix = 1 / (d[0] || 1e-12), iy = 1 / (d[1] || 1e-12), iz = 1 / (d[2] || 1e-12); let best = far, hit = -1, hu = 0, hv = 0;
+    while (st.length) {
+      const id = st.pop(), b = id * 6, x0 = (box[b] - o[0]) * ix, x1 = (box[b + 3] - o[0]) * ix, y0 = (box[b + 1] - o[1]) * iy, y1 = (box[b + 4] - o[1]) * iy, z0 = (box[b + 2] - o[2]) * iz, z1 = (box[b + 5] - o[2]) * iz, a = Math.max(Math.min(x0, x1), Math.min(y0, y1), Math.min(z0, z1)), z = Math.min(Math.max(x0, x1), Math.max(y0, y1), Math.max(z0, z1)); if (z < Math.max(a, 0) || a > best) continue;
+      const k = kid[id * 2], c = kid[id * 2 + 1]; if (c < 0) { st.push(k, -c); continue; }
+      for (let i = k; i < k + c; i++) { const t = O[i], q = t * 9; if (skip && skip(of[t])) continue; const e1x = T[q + 3] - T[q], e1y = T[q + 4] - T[q + 1], e1z = T[q + 5] - T[q + 2], e2x = T[q + 6] - T[q], e2y = T[q + 7] - T[q + 1], e2z = T[q + 8] - T[q + 2], px = d[1] * e2z - d[2] * e2y, py = d[2] * e2x - d[0] * e2z, pz = d[0] * e2y - d[1] * e2x, det = e1x * px + e1y * py + e1z * pz; if (det < 1e-10 && (!this.parts[of[t]].two || det > -1e-10)) continue; const f = 1 / det, sx = o[0] - T[q], sy = o[1] - T[q + 1], sz = o[2] - T[q + 2], u = (sx * px + sy * py + sz * pz) * f; if (u < 0 || u > 1) continue; const rx = sy * e1z - sz * e1y, ry = sz * e1x - sx * e1z, rz = sx * e1y - sy * e1x, v = (d[0] * rx + d[1] * ry + d[2] * rz) * f; if (v < 0 || u + v > 1) continue; const w = (e2x * rx + e2y * ry + e2z * rz) * f; if (w > 1e-4 && w < best) { best = w; hit = t; hu = u; hv = v; } }
+    }
+    if (hit < 0) return null; const p = this.parts[of[hit]], I = p.index, a = this.at[hit], g = (k) => p.uv[I[a] * 2 + k] * (1 - hu - hv) + p.uv[I[a + 1] * 2 + k] * hu + p.uv[I[a + 2] * 2 + k] * hv; return { part: of[hit], t: best, uv: [g(0), g(1)] };
+  }
+}
