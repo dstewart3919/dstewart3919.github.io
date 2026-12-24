@@ -1537,7 +1537,7 @@ const GE_SET_MAPPING_RULES = { macroVar: [.5, 0, 1.5, .05, 'Ground colour varies
 
 /* Predator Engine · planet · its settings groups for the panel (split out of the core's one list in v105; GameEngine.schema lists them in panel order, core/core2.js) */
 /* the "Planet" group of the panel */
-const GE_SET_PLANET = { planet: { v: true, label: 'The world is a planet (pinch out to see it)' }, planetR: { v: 100, min: 5, max: 400, step: 1, label: 'Planet radius (km)' }, planetSeed: { v: 3, min: 1, max: 99, step: 1, label: 'Continents seed' }, hazeH: [600, 100, 3000, 10, 'Haze thins with height over (m)'], atmoScale: [1, .3, 3, .05, 'Atmosphere thickness (\u00d7)'], cloudSpeedP: [1, 0, 6, .05, 'Planet cloud speed (\u00d7)'] };
+const GE_SET_PLANET = { planet: { v: true, label: 'The world is a planet (pinch out to see it)' }, planetR: { v: 100, min: 5, max: 400, step: 1, label: 'Planet radius (km)' }, seaEdge: { v: true, label: 'Open sea starts as the map\'s sea ends (no square, star or ring round the island)' }, planetSeed: { v: 3, min: 1, max: 99, step: 1, label: 'Continents seed' }, hazeH: [600, 100, 3000, 10, 'Haze thins with height over (m)'], atmoScale: [1, .3, 3, .05, 'Atmosphere thickness (\u00d7)'], cloudSpeedP: [1, 0, 6, .05, 'Planet cloud speed (\u00d7)'] };
 
 /* Predator Engine · player · its settings groups for the panel (split out of the core's one list in v105; GameEngine.schema lists them in panel order, core/core2.js) */
 /* the "Player & physics" group of the panel */
@@ -2193,18 +2193,20 @@ GE_PROG.plant = () => geProgram(GE_HEAD + GE_LM_ON + `in vec3 vW,vN,vC; in vec2 
 /* Predator Engine · water · its core shader programs (split out of the core's init in v105). Each is built once, at the engine's init: GE_PROG.<name>() -> this.p.<name> */
 /* the boat's wake (water/sea_wake.js) on the engine sea: x = height, yz = slope, w = foam; zero outside its window */
 const GE_WAKE = `uniform sampler2D uWkT; uniform vec4 uWkR; vec4 geWk(vec2 x){ vec2 u=(x-uWkR.xy)/uWkR.z; if(uWkR.w<.5||u.x<=0.||u.y<=0.||u.x>=1.||u.y>=1.) return vec4(0.); return textureLod(uWkT,u,0.); }`;
+/* how far the island's sea has turned into open ocean at a place on the map (e = from the middle, -.5 to .5; d = depth): a round border over deep water, and right at the map's edge everywhere (v204; it was a square) */
+const GE_RIM = `float geRim(vec2 e,float d){ float m=max(abs(e.x),abs(e.y)); return max(smoothstep(.462,.492,m),smoothstep(.41,.5,length(e))*smoothstep(1.5,7.,d)); }`;   /* uSeaE (setting seaEdge): 0 = as before v204 */
 /* the water mesh's vertex shader */
 const GE_WVS = `#version 300 es
-      precision highp float; precision highp int; precision highp sampler2D; uniform sampler2D uT,uW; uniform mat4 uVP; uniform float uTime; ${GE_GRID} ${GE_WAVES} ${GE_WAKE} ${GE_BEND} uniform vec4 uWSt; ${GE_FRZ_VS} out vec3 vP; out vec2 vQ;
+      precision highp float; precision highp int; precision highp sampler2D; uniform sampler2D uT,uW; uniform mat4 uVP; uniform float uTime,uSeaE; ${GE_GRID} ${GE_WAVES} ${GE_WAKE} ${GE_BEND} uniform vec4 uWSt; ${GE_FRZ_VS} out vec3 vP; out vec2 vQ;
       void main(){ bool e; ivec2 c=geCell(e); vec4 t=texelFetch(uT,c,0); float d=texelFetch(uW,c,0).r, y;
         if(d>.01) y=t.r+d; else if(t.a>.5&&t.r<-.5) y=0.; /* open sea the simulation keeps dry (its outer rim): the sea is still there */ else { float s=0., k=0.; /* dry vertex: continue the neighbours' water level so the surface meets the bank at the true waterline */
           for(int i=0;i<4;i++){ ivec2 q=clamp(c+(i==0?ivec2(-1,0):i==1?ivec2(1,0):i==2?ivec2(0,-1):ivec2(0,1)),ivec2(0),ivec2(uN-1)); float dn=texelFetch(uW,q,0).r; if(dn>.01){ s+=texelFetch(uT,q,0).r+dn; k+=1.; } }
           y=k>0.?min(s/k,t.r):t.r-7.; }
-        vec2 xz=geXZ(c,e), g; float cr; vQ=xz;
+        vec2 xz=geXZ(c,e), g; float cr, ek=1.-uSeaE*smoothstep(.465,.497,max(abs(xz.x),abs(xz.y))/uS); vQ=xz;   /* v204 (ek): the waves lie down over the last cells of the map, where the still surface of the open sea takes over: no slivers of sea bed in the gap */
 #ifdef GE_FFTSEA
-        if(!e){ float cs=uS/float(uN)*float(uStride); vec3 lod=log2(max(vec3(cs)/(uFL.xyz/uFL.w),vec3(1.))); vec3 fd=geFD(xz,lod)*t.a*smoothstep(.3,4.,d)*uWSt.w*frzK(-t.r); xz+=fd.xz; y+=fd.y; if(t.a<.5) y+=geWk(vQ).x*uWSt.z; }   /* choppy: the FFT moves the surface sideways too, filtered to the mesh's spacing */
+        if(!e){ float cs=uS/float(uN)*float(uStride); vec3 lod=log2(max(vec3(cs)/(uFL.xyz/uFL.w),vec3(1.))); vec3 fd=geFD(xz,lod)*t.a*smoothstep(.3,4.,d)*uWSt.w*frzK(-t.r)*ek; xz+=fd.xz; y+=fd.y; if(t.a<.5) y+=geWk(vQ).x*uWSt.z; }   /* choppy: the FFT moves the surface sideways too, filtered to the mesh's spacing */
 #else
-        if(!e) y+=geWave(xz,uTime,g,cr)*t.a*smoothstep(.3,4.,d)*uWSt.w*frzK(-t.r)+geWk(xz).x*uWSt.z;   /* and the boat's wake (on any water) */
+        if(!e) y+=geWave(xz,uTime,g,cr)*t.a*smoothstep(.3,4.,d)*uWSt.w*frzK(-t.r)*ek+geWk(xz).x*uWSt.z;   /* and the boat's wake (on any water) */
 #endif
         vP=vec3(xz.x,y,xz.y); gl_Position=uVP*vec4(geBend(vP),1.); }`;
 GE_PROG.flux = () => frag(`uniform sampler2D uT,uW,uFl; uniform float uDt,uL,uDamp; uniform int uN,uOpen;
@@ -2235,10 +2237,11 @@ GE_PROG.shore = () => frag(`uniform sampler2D uT,uW,uSrcT; uniform vec2 uDir; un
             if(uFirst==1){ float wet=smoothstep(.01,.05,texture(uW,uv).r); m=vec2(wet,wet*texture(uT,uv).a); } else m=texture(uSrcT,uv).rg; s+=m*k; ws+=k; } o=vec4(s/ws,0.,1.); }`);
 GE_PROG.water = () => geProgram(GE_HEAD + `in vec3 vP; in vec2 vQ; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${GE_WAKE} ${GE_GLINT_GLSL}
 ${GE_SEASUN} ${GE_CAUS} ${GE_FIELD_GLSL} ${GE_FRZ_GLSL}
-        uniform sampler2D uT,uW,uSh,uScene,uPl,uFallM; uniform samplerCube uSkyCube; uniform vec2 uRes; uniform vec3 uWCol; uniform float uCaust,uWShaft,uAbs,uFoamI,uFoamV,uRefr,uPlanar,uWindK,uShoreF,uLodD,uOcOn,uWSteep; uniform vec3 uRefD; uniform vec4 uWNr,uWSt;${typeof GE_WRF_DECL !== 'undefined' ? GE_WRF_DECL : ''}
+        uniform sampler2D uT,uW,uSh,uScene,uPl,uFallM; uniform samplerCube uSkyCube; uniform vec2 uRes; uniform vec3 uWCol; uniform float uSeaE,uAtmK,uCaust,uWShaft,uAbs,uFoamI,uFoamV,uRefr,uPlanar,uWindK,uShoreF,uLodD,uOcOn,uWSteep; uniform vec3 uRefD; uniform vec4 uWNr,uWSt;${typeof GE_WRF_DECL !== 'undefined' ? GE_WRF_DECL : ''}
         vec3 skyRefl(vec3 R){ vec3 c=textureLod(uSkyCube,R,0.).rgb; if(uSkyMode==0){
             if(uRefD.y>.05){ float a=dot(texture(uSkyF,vec2(.5,.85)).rgb,vec3(.3,.6,.1)), b=dot(textureLod(uSkyCube,uRefD,3.).rgb,vec3(.3,.6,.1)); c*=clamp((a+.02)/(b+.02),.5,1.8); }
             float z=dot(R,uCamF); if(z>.05){ vec2 uv=vec2(dot(R,uCR)/uAspect,dot(R,uCU))/z*uZoom*.5+.5, e=smoothstep(0.,.22,uv)*smoothstep(1.,.78,uv); c=mix(c,texture(uSkyF,clamp(uv,0.,1.)).rgb,e.x*e.y); } } return c; }
+        ${GE_RIM}
         float rip(vec2 p){ return noise(vec3(p,uTime*.6))+.5*noise(vec3(p*2.3+5.,uTime*.9)); }
         vec2 ripG(vec2 p){ float e=.12, c=rip(p); return vec2(rip(p+vec2(e,0.))-c,rip(p+vec2(0.,e))-c)/e; }
         float foamPat(vec2 p){ return smoothstep(.42,.7,noise(vec3(p*1.1,uTime*.25))*.6+noise(vec3(p*2.7+3.,uTime*.4))*.4); }
@@ -2260,13 +2263,14 @@ ${GE_SEASUN} ${GE_CAUS} ${GE_FIELD_GLSL} ${GE_FRZ_GLSL}
           vec4 wkA=geWk(vQ); n=normalize(n+vec3(-wkA.y,0.,-wkA.z)); if(uW2.y>0.&&dist<60.){ vec2 rr=geRain(vP.xz,uTime)*.16*(1.-smoothstep(20.,60.,dist)); n=normalize(n+vec3(-rr.x,0.,-rr.y)); }   /* the wake's ripples and the boat's bow wave */
           float eK=smoothstep(.38,.49,max(abs(uv.x-.5),abs(uv.y-.5))); n=normalize(mix(n,normalize(vec3(-wg.x*fade,1.,-wg.y*fade)),eK));   /* toward the map's edge the water is shaded exactly as the open sea beyond it, so no square shows */
           vec2 ruv=suv+n.xz*uRefr*min(dW*2.,1.)*fade; vec4 sc=texture(uScene,ruv); if(sc.a<dist) sc=texture(uScene,suv);
-          float thick=clamp(sc.a-dist,0.,60.)+400.*t.a*smoothstep(.4,.492,max(abs(uv.x-.5),abs(uv.y-.5))); vec3 T=exp(-thick*uAbs*vec3(1.,.22,.12));   /* toward the edge of the map the sea deepens to open ocean, the colour the planet's sea continues with */
+          float thick=clamp(sc.a-dist,0.,60.)+400.*t.a*(uSeaE>.5?geRim(uv-.5,-t.r):smoothstep(.4,.492,max(abs(uv.x-.5),abs(uv.y-.5)))); vec3 T=exp(-thick*uAbs*vec3(1.,.22,.12));   /* toward the edge of the map the sea deepens to open ocean, the colour the planet's sea continues with */
           int ci; float shd=mix(1.,geShadow(vP,vec3(0.,1.,0.),ci),.55);   /* water takes shadows softly: it mostly shows the sky it reflects and the light scattered inside it */
-          vec3 body=sc.rgb*T+uWCol*(uSunC*(.25+.75*shd)*max(uSunL.y,0.)*.35+uAmbS*.6)*uExp*(1.-T.g)+uWCol*uSunC*uExp*shd*max(wh,0.)/max(uWaveH*2.5,.05)*.1*oc;
+          float gk=uSeaE>.5?max(eK,smoothstep(.55,.25,fade))*t.a:0.;   /* v204: how far this water is shaded as the open sea beyond the map: at the map's edge, and everywhere from far off */
+          vec3 body=sc.rgb*T+uWCol*(uSunC*(.25+.75*shd)*max(uSunL.y,0.)*.35+uAmbS*.6)*uExp*(1.-T.g)+uWCol*uSunC*uExp*shd*max(wh,0.)/max(uWaveH*2.5,.05)*.1*oc*(1.-gk);
 #ifdef GE_FFTSEA
           { vec4 d0=texture(uFG,vec3(vQ/uFL.x,0.)); vec2 s0=d0.xy/max(vec2(1.)+d0.zw,vec2(.2)); vec3 Nm=normalize(vec3(-s0.x,1.,-s0.y)); float Hn=max(wh/max(uFSV.w*.5,.25)+.15,0.);
             float k1=Hn*pow(clamp(dot(uSunL,V),0.,1.),4.)*pow(clamp(.5-.5*dot(uSunL,Nm),0.,1.),3.), k2=pow(clamp(dot(-V,Nm),0.,1.),2.);
-            body=sc.rgb*T+(uWCol*(uSunC*(.25+.75*shd)*max(uSunL.y,0.)*.35+uAmbS*.6)+vec3(.022,.1,.08)*uSunC*shd*(k1*2.4+k2*.06+max(dot(n,uSunL),0.)*.03))*uExp*(1.-T.g); }   /* light through the crests (the example's subsurface term) */
+            body=sc.rgb*T+(uWCol*(uSunC*(.25+.75*shd)*max(uSunL.y,0.)*.35+uAmbS*.6)+vec3(.022,.1,.08)*(1.-gk)*uSunC*shd*(k1*2.4+k2*.06+max(dot(n,uSunL),0.)*.03))*uExp*(1.-T.g); }   /* light through the crests (the example's subsurface term) */
 #endif
           if(uWShaft>0.&&uCaust>0.&&uSunL.y>.05&&dist<160.){   /* v140: light shafts in the water seen from above: the light that came in through the moving caustic pattern, scattered back along this pixel's ray (lakes, rivers, the sea) */
             float dm=min(thick,9.), acc=0., sy=max(uSunL.y,.2); vec3 rw=refract(V,n,.75);
@@ -2275,11 +2279,13 @@ ${GE_SEASUN} ${GE_CAUS} ${GE_FIELD_GLSL} ${GE_FRZ_GLSL}
             body+=uWCol*uSunC*uExp*shd*acc*dm*.012*min(uCaust,2.)*(1.-eK)*smoothstep(160.,60.,dist); }
           vec3 R=reflect(V,n); R.y=abs(R.y)+.02; R=normalize(R); vec3 refl=skyRefl(R);${typeof GE_WRF_REFL !== 'undefined' ? GE_WRF_REFL : ''}
           if(uPlanar>.5){ vec4 pr=textureLod(uPl,suv+n.xz*.04*fade,0.); refl=mix(refl,pr.rgb,smoothstep(.15,.85,pr.a)*t.a*smoothstep(1.5,.4,abs(vP.y-uSea))); }
+          if(uAtmK>0.) refl=mix(refl,uAmbS*1.6+vec3(.01,.02,.04),uAtmK*gk);   /* v204: from space the sea mirrors the air, as ocean() in planet/ge_planet.js */
           float F=(.02+.98*pow(1.-max(dot(n,-V),.06+.2*fade),5.))*.9;   /* the same rough-sea Fresnel the open sea beyond the map uses, so the two meet without a seam */
           #ifdef GE_FFTSEA
           vec3 col=mix(body,refl,F)+geSeaSun(n,V,vQ,uSunL,uSunC)*uExp*shd;
 #else
           vec3 col=mix(body,refl,F)+uSunC*uExp*pow(max(dot(R,uSunL),0.),350.)*4.*shd; ocGl=uSunC*pow(max(dot(R,uSunL),0.),350.)*4.*shd;${typeof GE_WRF_COL !== 'undefined' ? GE_WRF_COL : ''}
+          if(gk>0.){ vec3 gl=uSunC*uExp*shd*pow(max(dot(R,uSunL),0.),mix(40.,350.,fade))*mix(1.1,4.,fade); vec3 own=mix(body,refl,F); col=mix(col,own+gl,gk); ocGl*=1.-gk; }   /* v204: the sun glitters as on the open sea beyond */
 #endif
           float st=1.-ng.y, shore=pow(1.-smoothstep(.72,.985,sh.r),.8)*.7*(1.-t.a*smoothstep(4.,10.,-t.r)) /* deep open sea is no shoreline, whatever the simulation's rim says */, lap=.5+.5*sin(shore*9.-uTime*1.6+noise(vec3(vP.xz*.2,1.))*6.);
           float lap2=pow(.5+.5*sin(shore*16.-uTime*2.3+noise(vec3(vP.xz*.35,4.))*5.),3.), wk=min(uWindK,2.);
@@ -3368,7 +3374,7 @@ Predator.publish('planet', {
   fields: [
     'bendR pcam'],
   methods: [
-    'atmoParams planetCam']
+    'atmoParams planetCam seaLight']
 });
 Predator.publish('player', {
   fields: [
@@ -10605,7 +10611,9 @@ Predator.part('water', { fields: ["plOK"], methods: {
         if (geoOn) {
           gl.enable(gl.DEPTH_TEST);
           const WN = this.R.waterNear, near = WN && WN.place(P, X), wp = this.R.core.programs.water, ST = this.R.waterState, sky = p => RF.bindCube(p, 'uSkyCube', this.R.core.skyState.tex, 24);
-          const uni = { ...U, uWShaft: P.waterShafts === false || P.onShafts === false ? 0 : 1, uScene: g.T[0], uPl: { tex: X.buf.mirror.tex }, uPlanar: usePl ? 1 : 0, uOcOn: ocOn ? 1 : 0, uRes: [w, h], uRefD: V3.nrm([cam.f[0] * zoom + cam.u[0] * .7, cam.f[1] * zoom + cam.u[1] * .7, cam.f[2] * zoom + cam.u[2] * .7]), uWCol: hex2lin(P.waterCol), uAbs: P.absorb, uFoamI: P.foam, uFoamV: P.foamSpeed, uRefr: P.refract, uStride: { i: this.R.vegetation.wStride }, uBL: { u4: ZBL }, uFallM: { tex: this.fallMT && P.falls !== false ? this.fallMT : RF.dummy2D().tex } };
+          const uni = { ...U, uSeaE: P.seaEdge === false ? 0 : 1, uAtmK: 0, uWShaft: P.waterShafts === false || P.onShafts === false ? 0 : 1, uScene: g.T[0], uPl: { tex: X.buf.mirror.tex }, uPlanar: usePl ? 1 : 0, uOcOn: ocOn ? 1 : 0, uRes: [w, h], uRefD: V3.nrm([cam.f[0] * zoom + cam.u[0] * .7, cam.f[1] * zoom + cam.u[1] * .7, cam.f[2] * zoom + cam.u[2] * .7]), uWCol: hex2lin(P.waterCol), uAbs: P.absorb, uFoamI: P.foam, uFoamV: P.foamSpeed, uRefr: P.refract, uStride: { i: this.R.vegetation.wStride }, uBL: { u4: ZBL }, uFallM: { tex: this.fallMT && P.falls !== false ? this.fallMT : RF.dummy2D().tex } };
+          if (X.PN && X.atmK > .001 && P.seaEdge !== false)
+            Object.assign(uni, this.R.planet.seaLight(P, U.uSunC, U.uAmbS, X.atmK)); /* v204: from high up, the light the open sea round the map has */
           geUse(wp, uni);
           RF.bindCube(wp, 'uSkyCube', this.R.core.skyState.tex, 24); /* uFallM: the waterfall cells (ge_falls.js) */
           target(X.buf.fin);
@@ -10784,6 +10792,7 @@ class PlanetSystem extends PESystem {
     this.res = null;
     this.pcam = null;
     this.bendR = null;
+    this.seaT = { sig: '', T: [1, 1, 1] };
   }
   isOn(P) {
     return P.planet !== false && P.onPlanet !== false;
@@ -10887,10 +10896,11 @@ class PlanetSystem extends PESystem {
       vec3 transL(float h,float mu){ return texture(uTrans,vec2(.5+.5*sign(mu)*sqrt(abs(mu)),sqrt(clamp(h/uAtm.z,0.,1.)))).rgb; }
       float hash3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }`;
     const prog = geProgram(GE_HEAD + `in vec2 vUv; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${GE_SEASUN} ${ATM}
-      uniform vec3 uRoB0,uFB,uRB,uUB,uWCol,uRefD; uniform float uUnder,uPR,uH,uClK,uClFar,uGeo,uMacOn,uShellH,uBandK,uAtmK,uPlanar,uWindK,uDrift,uCT,uCSpan,uOcR,uClR; uniform vec2 uRes;
+      uniform vec3 uRoB0,uFB,uRB,uUB,uWCol,uRefD; uniform float uUnder,uPR,uH,uClK,uClFar,uGeo,uMacOn,uShellH,uBandK,uAtmK,uPlanar,uWindK,uDrift,uCT,uCSpan,uOcR,uClR,uSeaE,uNearR; uniform vec2 uRes;
       uniform samplerCube uSkyCube,uCubeA,uCubeB; uniform sampler2D uMac,uT,uW,uPlants,uPl; uniform mat4 uVP;
       /* a direction in the planet's frame -> the frame of the ground at the point whose up is n (so the sky, the sun and reflections are local to each place) */
       vec3 toLocal(vec3 v,vec3 n){ float sh=length(n.xz); if(sh<1e-7) return v; vec2 d=n.xz/sh; float a=dot(v.xz,d); vec2 t=v.xz-a*d; float a2=a*n.y-v.y*sh; return vec3(t.x+a2*d.x,a*sh+v.y*n.y,t.y+a2*d.y); }
+      ${GE_RIM}
       vec2 chartQ(vec3 n){ float sh=length(n.xz); return sh<1e-9?vec2(0.):n.xz/sh*(atan(sh,n.y)*uPR); }
       /* nearest hit of a ray with a sphere, from the camera's height above it (kept as a separate number, so a camera a metre above a 100 km sphere still works in 32-bit) */
       float hitS(vec3 oc,vec3 rd,float Rr,float h){ float b=dot(oc,rd), c=h*(h+2.*Rr), dc=b*b-c; if(dc<0.) return -1.; float sq=sqrt(dc); if(c>0.) return b>0.?-1.:c/(-b+sq); return -b+sq; }
@@ -10940,23 +10950,26 @@ class PlanetSystem extends PESystem {
         else { vec3 X=uRoB+rd*t, n=normalize(X-C); vec2 q=chartQ(n); float hw=(.5-.5/256.)*uS; bool tile=abs(q.x)<hw&&abs(q.y)<hw, band=false;
           if(uUnder>.5&&!tile){ o0=vec4(0.,0.,0.,6e4); return; }   /* the camera is under the sea: this surface is where a ray from 1 m ABOVE the sea would meet it, which is not what the diver sees.
              Nothing is drawn here: the sea bed and the sea's underside carried on past the map (the skirt, see GE_GRID) cover it, and the underwater composite fogs the rest */
-          if(tile&&uGeo>.75){ if(max(abs(q.x),abs(q.y))<hw-8.){ o0=vec4(0.,0.,0.,uOcR>0.?4.9e4:min(t,4.9e4)); return; }   /* under the ocean surface's mesh a bed the terrain does not draw (too deep to matter) is deep water, not a floor at the surface */ tile=false; band=true; }   /* the island's own geometry is drawn over this. Its last 8 m are
+          if(tile&&uGeo>.75){ if(max(abs(q.x),abs(q.y))<hw-8.){ o0=vec4(0.,0.,0.,uOcR>0.||uSeaE>.5?4.9e4:min(t,4.9e4)); return; }   /* under the ocean surface's mesh a bed the terrain does not draw (too deep to matter) is deep water, not a floor at the surface */ tile=false; band=true; }   /* the island's own geometry is drawn over this. Its last 8 m are
              shaded as open sea at the far depth, so wherever the island's water mesh leaves a gap at the edge (its waves rise and fall, this surface does not) the sea shows, not a dotted black line */
-          if(uGeo>.25&&!tile&&!band){ vec4 cp=uVP*vec4(X,1.); gl_FragDepth=clamp(cp.z/cp.w*.5+.5,0.,1.); }   /* the sea outside the map has a depth, so the map's sea bed cannot be seen through its open side */
+          if(uGeo>.25&&!tile&&(!band||(uSeaE>.5&&hw-max(abs(q.x),abs(q.y))<.3+3.*t/(uZoom*uRes.y)/max(dot(-rd,n),.03)))){   /* v204: and the last pixels of the map, so no bed glints through the seam */ vec4 cp=uVP*vec4(X,1.); gl_FragDepth=clamp(cp.z/cp.w*.5+.5,0.,1.); }   /* the sea outside the map has a depth, so the map's sea bed cannot be seen through its open side */
           vec3 V=toLocal(rd,n), Lc=toLocal(uSunL,n); float rel=clamp(smoothstep(-.12,.25,Lc.y)/day0,0.,1.6), lod=max(0.,log2(t*lodK/max(-V.y,.08))), hgt=0.;
           /* shadow of the clouds: near the island from the cloud engine's own map, further off from the planet's cloud layers */
           vec3 Xs=X+uSunL*(uShellH/max(dot(uSunL,n),.15)); vec2 cs=cloudS(normalize(Xs-C),lod+1.); float nearK=uClK*(1.-smoothstep(4000.,12000.,length(q)))*(uClR>.5?1.-smoothstep(.7,.98,max(abs(q.x),abs(q.y))*2.*uCsU.x):1.), sh=mix(mix(1.-.6*uCSp.y*min(cs.x+cs.y*.3,1.),1.-.36*uCSp.y*uCSp.z,uClR*uClK),geCloudSh(vec3(q.x,0.,q.y)),nearK);
           vec3 sun=sunAt(0.,Lc.y,rel);
           if(tile){ /* the island from far away: the baked ground texture, the height map for its relief, the water map for its lakes and sea, the plant maps for its forests */
             vec2 uv=q/uS+.5; vec4 tt=texture(uT,uv); float wd=texture(uW,uv).r, e=1./256., cl=uS*e; hgt=max(tt.r+wd,0.);
-            if(wd>.05||(uSeaOn>.5&&tt.r<0.)) col=ocean(q,V,Lc,t,sun,ambAt(Lc.y,rel,1.),rel,sh,1.-smoothstep(1.,9.,max(wd,-tt.r)),0.);
+            if(wd>.05||(uSeaOn>.5&&tt.r<0.)) { float eK=uSeaE>.5?geRim(uv-.5,-tt.r):0.; col=ocean(q,V,Lc,t,sun,ambAt(Lc.y,rel,1.),rel,uSeaE>.5?mix(1.,sh,.55):sh,(1.-smoothstep(1.,9.,max(wd,-tt.r)))*(1.-eK),0.); }
             else { vec3 nn=normalize(vec3(texture(uT,uv-vec2(e,0.)).r-texture(uT,uv+vec2(e,0.)).r,2.*cl,texture(uT,uv-vec2(0.,e)).r-texture(uT,uv+vec2(0.,e)).r));
               vec4 mc=texture(uMac,uv), pl=texture(uPlants,uv); vec3 alb=uMacOn>.5?mc.rgb*mc.rgb:vec3(.2,.24,.13); alb=mix(alb,vec3(.025,.06,.022),clamp((pl.r+pl.g)*.9+pl.b*.35,0.,.8));
               col=alb*(sun*max(dot(nn,Lc),0.)*sh+ambAt(Lc.y,rel,nn.y*.5+.5))*uExp; } }
           else { vec3 Pp=planetP(n); vec4 la=textureLod(uCubeA,Pp,lod); float cont=la.a-.5;
-            if(cont<0.){ float away=smoothstep(uS*.55,uS*4.,max(abs(q.x),abs(q.y)));   /* around the island the open sea starts as the same water the map's edge ends with, so no square shows */ col=ocean(q,V,Lc,t,sun,ambAt(Lc.y,rel,1.),rel,sh,smoothstep(-.035,0.,cont)*away,smoothstep(-.04,-.3,cont)*away); float ice=smoothstep(.8,.86,abs(Pp.y)+noise(Pp*40.)*.04); col=mix(col,vec3(.7,.75,.8)*(sun*max(Lc.y,0.)*sh+ambAt(Lc.y,rel,1.))*uExp*.5,ice);
+            if(cont<0.){ float away=smoothstep(uS*.55,uS*4.,max(abs(q.x),abs(q.y))), shW=sh;   /* around the island the open sea starts as the same water the map's edge ends with, so no square shows */
+              /* v204 (uSeaE): round, not square; the dip the planet's map has round the island (so no other land comes near) is no longer painted as a dark ring; and cloud shadows are as soft as on the island's own water, growing to full strength further out */
+              if(uSeaE>.5){ float ql=length(q), nr=exp(-pow(ql/(uPR*uNearR),2.)); cont=min(cont+.5*nr,-.12*nr-.0001); away=smoothstep(uS*.6,uS*9.,ql); shW=mix(1.,sh,mix(.55,1.,smoothstep(uS*3.,uS*12.,ql))); }
+              col=ocean(q,V,Lc,t,sun,ambAt(Lc.y,rel,1.),rel,shW,smoothstep(-.035,0.,cont)*away,smoothstep(-.04,-.3,cont)*away); float ice=smoothstep(.8,.86,abs(Pp.y)+noise(Pp*40.)*.04); col=mix(col,vec3(.7,.75,.8)*(sun*max(Lc.y,0.)*sh+ambAt(Lc.y,rel,1.))*uExp*.5,ice);
               float nearF=1.-smoothstep(uS*.55,uS*1.6,max(abs(q.x),abs(q.y)));   /* the sea floor carried on past the map (its nearest edge repeated), seen through the same water, so the map's square does not show */
-              if(nearF>0.){ vec2 ue=clamp(q/uS+.5,.002,.998); float fd=max(-texture(uT,ue).r,.5), th=min(fd/max(-V.y,.06),60.); vec3 Tr=exp(-th*.2*vec3(1.,.22,.12)), mc=texture(uMac,ue).rgb;
+              if(nearF>0.&&uSeaE<.5){ vec2 ue=clamp(q/uS+.5,.002,.998); float fd=max(-texture(uT,ue).r,.5), th=min(fd/max(-V.y,.06),60.); vec3 Tr=exp(-th*.2*vec3(1.,.22,.12)), mc=texture(uMac,ue).rgb;
                 vec3 fl=(uMacOn>.5?mc*mc:vec3(.35,.3,.22))*(sun*max(Lc.y,0.)*sh+ambAt(Lc.y,rel,1.))*uExp; col+=fl*Tr*nearF*(1.-(.04+.96*pow(1.-max(-V.y,0.),5.)))*.9; }
               if(uOcR>0.&&t<uOcR&&ice<.01){ col=vec3(0.); outA=4.9e4; gl_FragDepth=1.; ocSkip=true; } }   /* the ocean surface's mesh draws the sea here (water/ocean_surface.js): deep water behind it, and no depth of its own */
             else { vec3 Ls=planetP(uSunL), tg=normalize(Ls-Pp*dot(Ls,Pp)+1e-5); float c2=textureLod(uCubeA,normalize(Pp+tg*.006),lod).a-.5, bump=clamp(1.-(c2-cont)*26.,.45,1.6);   /* relief: the land's height is read again a step toward the sun */
@@ -11029,13 +11042,30 @@ class PlanetSystem extends PESystem {
     const k = .06 + .94 * geSS(-.06, .03, e);
     return [2.85 * k, 2.78 * k, 2.62 * k];
   }
+  /* v204: from high up the planet's sea turns from the ground's sunlight to the light seen from space (sunAt, ambAt in the shader: k = atmK). The map's own water asks here for
+     the same light, else the map shows as a lighter square. The air's transmittance is the lut's integral, for the sun from sea level, kept until the sun or the air changes. */
+  seaLight(P, sun, amb, k) {
+    const A = this.atmoParams(P), mu = this.R.frame.sunL[1], R = P.planetR * 1000, sig = [mu.toFixed(4), R, A.HR].join('|');
+    if (this.seaT.sig !== sig) {
+      const b = R * mu, tT = -b + Math.sqrt(b * b + A.Ht * (2 * R + A.Ht)), ds = tT / 40;
+      let r = 0, m = 0;
+      for (let i = 0; i < 40; i++) {
+        const t = (i + .5) * ds, h = Math.max(Math.sqrt(R * R + t * t + 2 * R * t * mu) - R, 0);
+        r += Math.exp(-h / A.HR);
+        m += Math.exp(-h / A.HM);
+      }
+      this.seaT = { sig, T: mu < 0 ? [0, 0, 0] : A.BR.map(c => Math.exp(-(c * r + A.BM * 1.11 * m) * ds)) };
+    }
+    const S = this.spaceSun(), d = (.12 + .88 * geSS(-.25, .2, mu)) * .75 * S[1] / 2.78, mix = (a, c) => a + (c - a) * k;
+    return { uSunC: sun.map((c, i) => mix(c, S[i] * this.seaT.T[i])), uAmbS: amb.map((c, i) => mix(c, [.16, .22, .34][i] * d + [.003, .004, .008][i])), uAtmK: k };
+  }
   /* the background of the frame: sky, the sea and the planet. X = this frame's planet camera and fades. */
   draw(P, U, X, g) {
     this.build();
     this.bake(P, X.R);
     const N = this.res, RF = FXR.refl, A = this.atmoParams(P), sp = P.cloudSpeedP ?? 1;
     geUse(N.prog, { ...U, uRoB0: X.eyeB, uFB: X.camB.f, uRB: X.camB.r, uUB: X.camB.u, uPR: X.R, uH: X.alt, uClK: X.volK, uClFar: X.clFar, uGeo: X.geo, uOcR: (this.R.ocean && X.geo > .75 && this.R.ocean.active(P)) ? this.R.ocean.reach : 0, uMacOn: this.R.terrain.mac && this.R.terrain.mac.ok ? 1 : 0, uShellH: X.shellH, uBandK: X.bandK, uAtmK: X.atmK,
-      uPlanar: X.usePl ? 1 : 0, uPl: { tex: this.R.frame.pl.tex }, uRes: [g.w, g.h], uRefD: X.refD, uWCol: hex2lin(P.waterCol), uWindK: X.wk, uDrift: this.R.core.time * .0012 * sp, uCT: this.R.core.time * .025 * sp, uCSpan: .07, uTrans: N.trans, uClR: X.cloudR > 0 ? 1 : 0, uAtm: [A.HR, A.HM, A.Ht, A.I], uSunSpace: this.spaceSun() });
+      uPlanar: X.usePl ? 1 : 0, uPl: { tex: this.R.frame.pl.tex }, uRes: [g.w, g.h], uRefD: X.refD, uWCol: hex2lin(P.waterCol), uWindK: X.wk, uDrift: this.R.core.time * .0012 * sp, uCT: this.R.core.time * .025 * sp, uCSpan: .07, uTrans: N.trans, uClR: X.cloudR > 0 ? 1 : 0, uSeaE: P.seaEdge === false ? 0 : 1, uNearR: 7 * this.R.terrain.size / X.R, uAtm: [A.HR, A.HM, A.Ht, A.I], uSunSpace: this.spaceSun() });
     RF.bindCube(N.prog, 'uSkyCube', this.R.core.skyState.tex, 24);
     RF.bindCube(N.prog, 'uCubeA', N.land.tex, 25);
     RF.bindCube(N.prog, 'uCubeB', N.cloud.tex, 26);
@@ -15605,6 +15635,15 @@ const GE_BM_STD = [
   { name: 'sky edge of space', mode: GE_CAM[3], fly: { at: 'shore', up: 7000, turn: Math.PI, pitch: -.22, speed: 0 }, hour: 13 },
   { name: 'sky dusk', mode: GE_CAM[3], fly: { at: 'shore', up: 1700, turn: Math.PI, pitch: -.1, speed: 0 }, hour: 18.4 },
   { name: 'sky night', mode: GE_CAM[3], fly: { at: 'shore', up: 3000, turn: Math.PI, pitch: -.14, speed: 0 }, hour: 23 },
+  /* where the map's own sea meets the open sea (v204): close to the line, over a corner, from the side, and straight down from 1.5 to 20 km. Every release's check measures the colour step there (tools/pe_check.cjs) */
+  { name: 'map edge close', mode: GE_CAM[3], fly: { map: [-.133, 60, -.622], yaw: .35, pitch: -.35, speed: 0 }, hour: 13 },
+  { name: 'map edge', mode: GE_CAM[3], fly: { map: [-.067, 150, -.711], yaw: .5, pitch: -.45, speed: 0 }, hour: 13 },
+  { name: 'map edge corner', mode: GE_CAM[3], fly: { map: [-.68, 230, -.68], yaw: .78, pitch: -.34, speed: 0 }, hour: 13 },
+  { name: 'map edge side', mode: GE_CAM[3], fly: { map: [0, 900, -2.89], yaw: 0, pitch: -.33, speed: 0 }, hour: 13 },
+  { name: 'map above 1500 m', mode: GE_CAM[3], fly: { map: [0, 1500, 0], yaw: 0, pitch: -1.55, speed: 0 }, hour: 13 },
+  { name: 'map above 4 km', mode: GE_CAM[3], fly: { map: [0, 4000, 0], yaw: 0, pitch: -1.55, speed: 0 }, hour: 13 },
+  { name: 'map above 9 km', mode: GE_CAM[3], fly: { map: [0, 9000, 0], yaw: 0, pitch: -1.55, speed: 0 }, hour: 13 },
+  { name: 'map above 20 km', mode: GE_CAM[3], fly: { map: [0, 20000, 0], yaw: 0, pitch: -1.55, speed: 0 }, hour: 13 },
   { name: 'effect object', mode: GE_CAM[0], at: 'effect', view: { pitch: 8 } },
   { name: 'sunset', mode: GE_CAM[0], view: { tx: 10, tz: 10, camDist: 420, pitch: 16, orbit: -1.9 }, hour: 18.6 },
   { name: 'night', mode: GE_CAM[0], view: { tx: 10, tz: 10, camDist: 300, pitch: 20, orbit: .75 }, hour: 23.5 },
@@ -15830,7 +15869,7 @@ Predator.part('camera', { fields: ["bmA", "bmAt", "bmL", "ot", "sayEl", "sayT"],
         const f = b.fly || {};
         if (!this.G.fly)
           this.G.flyStart();
-        let pos = f.pos, yaw = f.yaw;
+        let pos = f.pos || (f.map && [f.map[0] * this.R.terrain.size, f.map[1], f.map[2] * this.R.terrain.size]), yaw = f.yaw; /* map: x and z in map widths from the middle, height in m */
         if (!pos) {
           const A = this.G.bmAnchor(f.at || b.at || 'spawn');
           pos = [A.x, f.bed != null ? this.R.terrain.heightAt(A.x, A.z) + f.bed : Math.max(this.R.terrain.heightAt(A.x, A.z), sea) + (f.up ?? 30), A.z]; /* bed: metres above the ground, under water or not */
@@ -50336,14 +50375,14 @@ Object.assign(GameEngine.schema.Water, { faucetDemo: { v: false, label: 'A tap p
    Settings (Water): waterField, causNear, causFar, waterNear, rainRings, riverStyle. Uses no texture of its own.
    ===================================================================== */
 const GE_WVS_NEAR = () => `#version 300 es
-  precision highp float; precision highp int; precision highp sampler2D; uniform sampler2D uT,uW; uniform mat4 uVP; uniform float uTime,uS; uniform int uN; uniform vec4 uWNr,uWSt; uniform float uWCells; ${GE_FRZ_VS}
+  precision highp float; precision highp int; precision highp sampler2D; uniform sampler2D uT,uW; uniform mat4 uVP; uniform float uTime,uS,uSeaE; uniform int uN; uniform vec4 uWNr,uWSt; uniform float uWCells; ${GE_FRZ_VS}
   ${GE_WAVES} ${GE_WAKE} ${GE_BEND} out vec3 vP; out vec2 vQ;
 #if defined(GE_FIELD)&&!defined(GE_FFTSEA)
   uniform highp sampler2DArray uFG; uniform vec4 uFL,uFSV;
 #endif
   vec4 cornerY(ivec2 c){ c=clamp(c,ivec2(0),ivec2(uN-1)); vec4 t=texelFetch(uT,c,0); float d=texelFetch(uW,c,0).r, y; if(d>.01) y=t.r+d; else if(t.a>.5&&t.r<-.5) y=0.; else { float s=0., k=0.;
       for(int i=0;i<4;i++){ ivec2 q=clamp(c+(i==0?ivec2(-1,0):i==1?ivec2(1,0):i==2?ivec2(0,-1):ivec2(0,1)),ivec2(0),ivec2(uN-1)); float dn=texelFetch(uW,q,0).r; if(dn>.01){ s+=texelFetch(uT,q,0).r+dn; k+=1.; } } y=k>0.?min(s/k,t.r):t.r-7.; }
-    vec2 xz=((vec2(c)+.5)/float(uN)-.5)*uS, g; float cr, w=0., k=t.a*smoothstep(.3,4.,d)*frzK(-t.r);
+    vec2 xz=((vec2(c)+.5)/float(uN)-.5)*uS, g; float cr, w=0., k=t.a*smoothstep(.3,4.,d)*frzK(-t.r)*(1.-uSeaE*smoothstep(.465,.497,max(abs(xz.x),abs(xz.y))/uS));
 #ifndef GE_FFTSEA
     if(k>0.) w=geWave(xz,uTime,g,cr)*k*uWSt.w;
 #endif
@@ -57671,7 +57710,7 @@ if (Workers.early)
   Workers.early();
 const BgJobs = Predator.make(BgJobSystem); /* v187: ground layers, plants, bark, relief, detail, cliff map, rock merge, local nav, probe light, light map, packed assets and the first world on the worker pool (core/pe_bg_jobs.js) */
 /* systems spread over several files: each file adds its part (Predator.part); the fields only that system writes live in it, the rest stay on the engine object */
-const WaterSys = Predator.make(Predator.partClass('water', 'water', ['terrain', 'vegetation', 'ocean', 'lighting', 'player', 'effects', 'emissive', 'weather', 'sea', 'frame', 'camera', 'waterNear', 'waterState'])); /* lakes, rivers, falls, the under-water view, the sea probe */
+const WaterSys = Predator.make(Predator.partClass('water', 'water', ['terrain', 'vegetation', 'ocean', 'lighting', 'player', 'effects', 'emissive', 'weather', 'sea', 'frame', 'camera', 'waterNear', 'waterState', 'planet'])); /* lakes, rivers, falls, the under-water view, the sea probe */
 const TerrainSys = Predator.make(Predator.partClass('terrain', 'terrain', ['hidden', 'input', 'water', 'texcomp', 'player', 'vegetation', 'frame', 'roads', 'worldRules', 'entities', 'props', 'rocks', 'leaves', 'lighting', 'planet', 'spatial', 'tiers'])); /* heights each frame, editing, relief, the baked ground */
 const RoadSys = Predator.make(Predator.partClass('roads', 'roads', ['terrain', 'water', 'texcomp', 'groundContact', 'meshlets', 'planet'])); /* roads: graded, meshed, drawn */
 const PhysicsSys = Predator.make(Predator.partClass('physics', 'physics', ['entities', 'player', 'holes', 'terrain', 'water', 'spatial', 'interiors', 'events', 'vegetation', 'waterState'])); /* collision queries and moving objects */

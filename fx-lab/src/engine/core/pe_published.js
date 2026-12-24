@@ -70,7 +70,7 @@ Predator.publish('planet', {
   fields: [
     'bendR pcam'],
   methods: [
-    'atmoParams planetCam']
+    'atmoParams planetCam seaLight']
 });
 Predator.publish('player', {
   fields: [
