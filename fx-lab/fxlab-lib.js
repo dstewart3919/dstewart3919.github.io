@@ -348418,14 +348418,18 @@ void main(){
       // outside the cloud the step does not need the pixel footprint (that is for sampling the surface): use at least uMG.z*t, so a
       // high-resolution buffer does not spend its iteration budget in empty air and lose distant clouds
       float dtE = max(dt, t*uMG.z);
-      if(coarse){ dt = max(dt, t*uCo.y); dtE = max(dtE, dt); }
+      // v203: with uCo.y < 0 the last coarse steps share out all that is left of the layer (up to -uCo.y metres), growing evenly; they only cross the air between clouds,
+      // a cloud they meet is found and shaded as any other. A ray that spent its budget brushing past a near cloud used to end a few km on: far clouds had holes in the shape of the near one
+      bool share = coarse && uCo.y < 0.;
+      if(share){ dtE = max(dtE, t*max(pow(max(min(seg.y, -uCo.y)/max(t, 50.), 1.), 1./max(uTi.x + uCo.x - float(i), 1.)) - 1., .02)); if(!inside) dt = dtE; }
+      else if(coarse){ dt = max(dt, t*uCo.y); dtE = max(dtE, dt); }
       float h, hf, C; vec2 xz; bool high;
       C = covAt(ts, a, mu, rd, h, xz, hf, high);
       od += airExt(h)*(ts - tPrevA); tPrevA = ts;
       if(C <= .01){
         if(!high && uSt > 0. && uSkOK > .5){ float tl = skipLeap(xz, rd.xz, hf, rd.y); if(tl > dt){ inside = false; tsPrev = ts + tl; t = ts + tl; wasEmpty = false; fine = 0; continue; } }
         inside = false; tsPrev = ts;
-        if(fine > 0){ fine--; t += dt; } else { lastBig = dtE*3.5; t += lastBig; wasEmpty = true; }
+        if(fine > 0){ fine--; t += dt; } else { lastBig = share ? dtE : dtE*3.5; t += lastBig; wasEmpty = true; }
         continue;
       }
       if(wasEmpty && !coarse){ wasEmpty = false; fine = 4; t -= lastBig - dt; t = max(t, seg.x); continue; }
@@ -348457,7 +348461,7 @@ void main(){
         // outside the cloud: |grad(baseShape)| < ~.0035/m at mip 0 (measured: 99.99 % of 40 m chords), and smoother by ~2^-.3 per mip,
         // so a step of margin*uMG.x*2^(.3 lod) cannot cross a surface; the bisection below still locates it after the step
         inside = false; tsPrev = ts; t += max(dtE, min(mg*uMG.x*exp2(.3*lod), min(uMG.y, dtE*uMG2))); continue; }
-      if(!inside && !high && !coarse){
+      if(!inside && !high && (!coarse || share)){
         // locate the cloud surface between the last empty sample and this one
         // enough halvings to bring the interval (which can be a long empty-space step) down to ~dt/8: with a fixed 3 the surface
         // was quantised to long-step/8 -> concentric ripple rings on decks and blocky steps on tower flanks
@@ -349102,7 +349106,7 @@ vec3 skyD(vec3 rd){ if(uRGM > 6.3e6) return rd; float e = asin(clamp(rd.y, -1., 
     gl.uniform1f(PC.u.uSt,TR.st); gl.uniform1f(PC.u.uFB,TR.fb/3); gl.uniform1f(PC.u.uMG2,6); gl.uniform4f(PC.u.uSO,5,10,0,1); gl.uniform1f(PC.u.uSB,2-Math.min(qv,1.5)/1.5); gl.uniform1f(PC.u.uTK,1); gl.uniform1f(PC.u.uPxC,2*tan[1]/H); gl.uniform1f(PC.u.uMD,.12);
     gl.uniform1f(PC.u.uLE,1.5*csSmooth(.2,.45,L[1])); gl.uniform1f(PC.u.uDG,3); gl.uniform1f(PC.u.uTN,1); gl.uniform1f(PC.u.uDGp,10); gl.uniform1f(PC.u.uOB,1); gl.uniform1f(PC.u.uPO,4); gl.uniform1f(PC.u.uBD,1);
     gl.uniform1f(PC.u.uFL,1+(.3-1)*csSmooth(.25,.75,L[1])); gl.uniform1f(PC.u.uAD,.5*csSmooth(.25,.75,L[1])); gl.uniform1f(PC.u.uAK,1+(.75-1)*csSmooth(.25,.75,L[1])); gl.uniform1f(PC.u.uCP,1); gl.uniform3f(PC.u.uMG,400,1500,.01);
-    gl.uniform2f(PC.u.uOF2,.35,.7); gl.uniform2f(PC.u.uCo,32,.02); gl.uniform4f(PC.u.uLF,TR.lf[0],TR.lf[1],1,1.2); gl.uniform3f(PC.u.uGr,.3,1.4,1.8); gl.uniform3f(PC.u.uTi,Math.min(TR.it,STEPS),TR.nt,TR.lo);
+    gl.uniform2f(PC.u.uOF2,.35,.7); { const D=CloudSurf.dbg||{}; if(D.it) TR.it=D.it; gl.uniform2f(PC.u.uCo,D.n||32,D.co??(o.reach?-o.reach:.02)); } /* dbg: step budget for tests (tools/pe_check.cjs) */ gl.uniform4f(PC.u.uLF,TR.lf[0],TR.lf[1],1,1.2); gl.uniform3f(PC.u.uGr,.3,1.4,1.8); gl.uniform3f(PC.u.uTi,Math.min(TR.it,STEPS),TR.nt,TR.lo);
     this.draw(this.fCur,CW,CH);
     // temporal
     const PT=this.PTemp; this.use(PT); bind(PT,'uCur',this.tCur); bind(PT,'uDep',this.tDep); bind(PT,'uHist',this.tHist[this.hi]);
