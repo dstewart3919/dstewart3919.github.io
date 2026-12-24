@@ -1,5 +1,5 @@
 /* Predator Engine · renderer · its core shader programs (split out of the core's init in v105). Each is built once, at the engine's init: GE_PROG.<name>() -> this.p.<name> */
-GE_PROG.final = () => geProgram(GE_HEAD + `in vec2 vUv; out vec4 o; ${FXR.glsl.cam} uniform sampler2D uScene,uCl,uM,uSky; uniform samplerCube uSkyCube; uniform vec2 uPx,uClK,uDF; uniform vec4 uSlab,uLens,uFl; uniform vec2 uSlabR; uniform vec3 uFlC,uSkyTD; uniform float uFogSky; uniform vec3 uPRo,uPF,uPR,uPU; uniform sampler2D uLx; uniform vec3 uLxK; uniform float uNight,uDeep,uWB,uFade,uAE; ${GE_WAVES} ${GE_UW} uniform float uTime,uUWb,uAnime; uniform vec2 uAur; uniform vec3 uSunC2,uInkFar;
+GE_PROG.final = () => geProgram(GE_HEAD + `in vec2 vUv; out vec4 o; ${FXR.glsl.cam} uniform sampler2D uScene,uCl,uM,uSky; uniform samplerCube uSkyCube; uniform vec2 uPx,uClK,uDF; uniform vec4 uSlab,uLens,uFl; uniform vec2 uSlabR,uClD; uniform sampler2D uClZ; uniform vec3 uFlC,uSkyTD; uniform float uFogSky; uniform vec3 uPRo,uPF,uPR,uPU; uniform sampler2D uLx; uniform vec3 uLxK; uniform float uNight,uDeep,uWB,uFade,uAE; ${GE_WAVES} ${GE_UW} uniform float uTime,uUWb,uAnime; uniform vec2 uAur; uniform vec3 uSunC2,uInkFar;
 #ifdef GE_FFTSEA
         uniform sampler2D uFC;
 #endif
@@ -96,7 +96,11 @@ void main(){ vUvF=geFish(geUvIn()); vec4 m=texture(uScene,vUv); m.a=Dn(vUv); flo
               float a=uSlabR.x+uRo.y, b=a*rd.y;
               if(uRo.y<uSlab.x){ float h=uSlab.x; t0=-b+sqrt(max(b*b-(uRo.y-h)*(a+uSlabR.x+h),0.)); }
               else if(uRo.y>uSlab.y){ float h=uSlab.y, q=b*b-(uRo.y-h)*(a+uSlabR.x+h); t0=q>0.&&b<0.?-b-sqrt(q):1e9; }
-              k=(m.a<5e4?smoothstep(t0,t0*1.1+25.,m.a):1.)*(uSlabR.y>.5?1.:1.-fd)*uClK.x;
+              float kz=m.a<5e4?smoothstep(t0,t0*1.1+25.,m.a):1.;
+              /* v201 (uClD = kilometres to world units, or 0): sorted by the distance of the cloud itself in each pixel, not of the layer: what stands in front of a cloud stays in front of it.
+                 The nearest of five samples, so a soft edge does not take the sky's distance */
+              if(uClD.x>0.&&m.a<5e4){ vec2 e=1./vec2(textureSize(uClZ,0)); float z=min(min(min(texture(uClZ,vUv+vec2(e.x,0.)).r,texture(uClZ,vUv-vec2(e.x,0.)).r),min(texture(uClZ,vUv+vec2(0.,e.y)).r,texture(uClZ,vUv-vec2(0.,e.y)).r)),texture(uClZ,vUv).r); if(z<60.) kz*=smoothstep(z*uClD.x*.6,z*uClD.x*1.1,m.a); }   /* 90 = no cloud there now */
+              k=kz*(uSlabR.y>.5?1.:1.-fd)*uClK.x;
             }
             else {
               if(uRo.y<uSlab.x) t0=rd.y>1e-4?(uSlab.x-uRo.y)/rd.y:1e9; else if(uRo.y>uSlab.y) t0=rd.y<-1e-4?(uSlab.y-uRo.y)/rd.y:1e9;
