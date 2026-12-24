@@ -103,7 +103,7 @@ renderer: the part of  that belongs to this system
 renderer: the part of  that belongs to this system
 
 
-## `pe_emissive.js` (7 KB)
+## `pe_emissive.js` (9 KB)
 renderer: the part of  that belongs to this system
 
 
@@ -139,10 +139,14 @@ renderer: the part of  that belongs to this system
 renderer: the part of  that belongs to this system
 
 
-## `pe_hidden.js` (11 KB)
+## `pe_hidden.js` (13 KB)
 renderer: the part of  that belongs to this system
 
 
 ## `pe_meshlets.js` (25 KB)
+core: the part of  that belongs to this system
+
+
+## `pe_small_targets_shared.js` (1 KB)
 core: the part of  that belongs to this system
 

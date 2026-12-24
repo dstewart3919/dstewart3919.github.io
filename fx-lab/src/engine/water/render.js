@@ -1,16 +1,31 @@
 /* Predator Engine · water · from ge_render.js (split by system in v99) */
-Predator.part('water', { fields: ["plOK"], methods: {
+Predator.part('water', { fields: ["plOK", "plR"], methods: {
     /* pass 'water reflection (planar)' (water) */
     passPlanar(X) {
       const { P, RF, eye, V, geoOn, Pm, F, fin, U, world } = X; /* planar reflection of the land on the sea: the world through a camera mirrored at sea level, clipped at the surface */
       const usePl = fin && P.planar && this.baseWater && F.planar && geoOn && !(this.R.ocean && this.R.ocean.active(P)); /* the ocean surface traces its own reflections */
-      if (usePl && !(this.plOK && !F.moving && (this.R.core.frameN & 1))) {
+      const MN = this.R.mirrorNeed, rc = usePl && MN && P.mirrorSeen !== false ? MN.rect(X) : [0, 0, 1, 1], had = this.plR; /* v205: only when, and where, the sea is on screen (pe_mirror_need.js) */
+      if (!rc) {
+        this.plOK = false;
+        this.R.lighting.pm('water reflection (planar)');
+        Object.assign(X, { usePl: false });
+        return;
+      }
+      if (usePl && !(this.plOK && !F.moving && (this.R.core.frameN & 1) && had && had[0] <= rc[0] && had[1] <= rc[1] && had[2] >= rc[2] && had[3] >= rc[3])) {
         this.plOK = true;
+        this.plR = rc;
         const n = [0, 1, 0], Rm = RF.mirror(n, 0), VR = M4.mul(V, Rm), PV = RF.oblique(Pm, RF.planeView(VR, n, [0, .02, 0]));
-        target(X.buf.mirror);
+        const mt = X.buf.mirror, part = rc[2] - rc[0] < .98 || rc[3] - rc[1] < .98;
+        target(mt);
+        if (part) {
+          gl.enable(gl.SCISSOR_TEST);
+          gl.scissor(Math.floor(rc[0] * mt.w), Math.floor(rc[1] * mt.h), Math.ceil((rc[2] - rc[0]) * mt.w) + 1, Math.ceil((rc[3] - rc[1]) * mt.h) + 1);
+        }
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         world({ ...U, uVP: M4.mul(PV, VR), uEye: RF.mirrorPoint(eye, n, 0), uClip: { i: 1 }, uClipY: .03, uBrush: [0, 0, 1, 0], uPrH: [0, 0, 0, 0], uPom: 0 }, true);
+        if (part)
+          gl.disable(gl.SCISSOR_TEST);
       }
       this.R.lighting.pm('water reflection (planar)');
       Object.assign(X, { usePl });
@@ -27,7 +42,7 @@ Predator.part('water', { fields: ["plOK"], methods: {
         if (geoOn) {
           gl.enable(gl.DEPTH_TEST);
           const WN = this.R.waterNear, near = WN && WN.place(P, X), wp = this.R.core.programs.water, ST = this.R.waterState, sky = p => RF.bindCube(p, 'uSkyCube', this.R.core.skyState.tex, 24);
-          const uni = { ...U, uSeaE: P.seaEdge === false ? 0 : 1, uAtmK: 0, uWShaft: P.waterShafts === false || P.onShafts === false ? 0 : 1, uScene: g.T[0], uPl: { tex: X.buf.mirror.tex }, uPlanar: usePl ? 1 : 0, uOcOn: ocOn ? 1 : 0, uRes: [w, h], uRefD: V3.nrm([cam.f[0] * zoom + cam.u[0] * .7, cam.f[1] * zoom + cam.u[1] * .7, cam.f[2] * zoom + cam.u[2] * .7]), uWCol: hex2lin(P.waterCol), uAbs: P.absorb, uFoamI: P.foam, uFoamV: P.foamSpeed, uRefr: P.refract, uStride: { i: this.R.vegetation.wStride }, uBL: { u4: ZBL }, uFallM: { tex: this.fallMT && P.falls !== false ? this.fallMT : RF.dummy2D().tex } };
+          const uni = { ...U, uSeaE: P.seaEdge === false ? 0 : 1, uAtmK: 0, uFarW: P.farWater === false || X.eye[1] < .5 ? 0 : 1, uWShaft: P.waterShafts === false || P.onShafts === false ? 0 : 1, uScene: g.T[0], uPl: { tex: X.buf.mirror.tex }, uPlanar: usePl ? 1 : 0, uOcOn: ocOn ? 1 : 0, uRes: [w, h], uRefD: V3.nrm([cam.f[0] * zoom + cam.u[0] * .7, cam.f[1] * zoom + cam.u[1] * .7, cam.f[2] * zoom + cam.u[2] * .7]), uWCol: hex2lin(P.waterCol), uAbs: P.absorb, uFoamI: P.foam, uFoamV: P.foamSpeed, uRefr: P.refract, uStride: { i: this.R.vegetation.wStride }, uBL: { u4: ZBL }, uFallM: { tex: this.fallMT && P.falls !== false ? this.fallMT : RF.dummy2D().tex } };
           if (X.PN && X.atmK > .001 && P.seaEdge !== false)
             Object.assign(uni, this.R.planet.seaLight(P, U.uSunC, U.uAmbS, X.atmK)); /* v204: from high up, the light the open sea round the map has */
           geUse(wp, uni);

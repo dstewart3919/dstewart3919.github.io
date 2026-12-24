@@ -91,17 +91,19 @@ uniform sampler2D uScene,uBloom,uRays; ${GE_FALL_FN} ${GE_LENS_DIRT} vec4 gF; ve
     };
   }
   size(w, h) {
-    if (w === this.w && h === this.h && this.rF)
+    const sm = geSmallOn(state.game_engine && state.game_engine.fx); /* v205: 4 bytes a pixel for what is blurred (pe_small_targets_shared.js) */
+    if (w === this.w && h === this.h && this.rF && sm === this.sm)
       return;
+    this.sm = sm;
     this.w = w;
     this.h = h;
     this.rF && this.rF.dispose();
-    this.rF = fbo(Math.max(8, w >> 1), Math.max(8, h >> 1));
+    this.rF = geColorRT(Math.max(8, w >> 1), Math.max(8, h >> 1), sm);
     this.bL.forEach(f => f.dispose());
     this.bL = [];
     let a = w >> 1, b = h >> 1;
     for (let i = 0; i < 6 && a >= 8 && b >= 8; i++) {
-      this.bL.push(fbo(a, b));
+      this.bL.push(geColorRT(a, b, sm));
       a >>= 1;
       b >>= 1;
     }

@@ -45,7 +45,7 @@ GE_PROG.shore = () => frag(`uniform sampler2D uT,uW,uSrcT; uniform vec2 uDir; un
             if(uFirst==1){ float wet=smoothstep(.01,.05,texture(uW,uv).r); m=vec2(wet,wet*texture(uT,uv).a); } else m=texture(uSrcT,uv).rg; s+=m*k; ws+=k; } o=vec4(s/ws,0.,1.); }`);
 GE_PROG.water = () => geProgram(GE_HEAD + `in vec3 vP; in vec2 vQ; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${GE_WAKE} ${GE_GLINT_GLSL}
 ${GE_SEASUN} ${GE_CAUS} ${GE_FIELD_GLSL} ${GE_FRZ_GLSL}
-        uniform sampler2D uT,uW,uSh,uScene,uPl,uFallM; uniform samplerCube uSkyCube; uniform vec2 uRes; uniform vec3 uWCol; uniform float uSeaE,uAtmK,uCaust,uWShaft,uAbs,uFoamI,uFoamV,uRefr,uPlanar,uWindK,uShoreF,uLodD,uOcOn,uWSteep; uniform vec3 uRefD; uniform vec4 uWNr,uWSt;${typeof GE_WRF_DECL !== 'undefined' ? GE_WRF_DECL : ''}
+        uniform sampler2D uT,uW,uSh,uScene,uPl,uFallM; uniform samplerCube uSkyCube; uniform vec2 uRes; uniform vec3 uWCol; uniform float uSeaE,uFarW,uAtmK,uCaust,uWShaft,uAbs,uFoamI,uFoamV,uRefr,uPlanar,uWindK,uShoreF,uLodD,uOcOn,uWSteep; uniform vec3 uRefD; uniform vec4 uWNr,uWSt;${typeof GE_WRF_DECL !== 'undefined' ? GE_WRF_DECL : ''}
         vec3 skyRefl(vec3 R){ vec3 c=textureLod(uSkyCube,R,0.).rgb; if(uSkyMode==0){
             if(uRefD.y>.05){ float a=dot(texture(uSkyF,vec2(.5,.85)).rgb,vec3(.3,.6,.1)), b=dot(textureLod(uSkyCube,uRefD,3.).rgb,vec3(.3,.6,.1)); c*=clamp((a+.02)/(b+.02),.5,1.8); }
             float z=dot(R,uCamF); if(z>.05){ vec2 uv=vec2(dot(R,uCR)/uAspect,dot(R,uCU))/z*uZoom*.5+.5, e=smoothstep(0.,.22,uv)*smoothstep(1.,.78,uv); c=mix(c,texture(uSkyF,clamp(uv,0.,1.)).rgb,e.x*e.y); } } return c; }
@@ -95,6 +95,18 @@ ${GE_SEASUN} ${GE_CAUS} ${GE_FIELD_GLSL} ${GE_FRZ_GLSL}
           vec3 col=mix(body,refl,F)+uSunC*uExp*pow(max(dot(R,uSunL),0.),350.)*4.*shd; ocGl=uSunC*pow(max(dot(R,uSunL),0.),350.)*4.*shd;${typeof GE_WRF_COL !== 'undefined' ? GE_WRF_COL : ''}
           if(gk>0.){ vec3 gl=uSunC*uExp*shd*pow(max(dot(R,uSunL),0.),mix(40.,350.,fade))*mix(1.1,4.,fade); vec3 own=mix(body,refl,F); col=mix(col,own+gl,gk); ocGl*=1.-gk; }   /* v204: the sun glitters as on the open sea beyond */
 #endif
+          float foam=0.;
+          /* v205 (uFarW): out on the open sea, over 10 m deep and more than 60 m off, there is no surf, shoreline or current: only whitecaps, wind streaks and wakes. Each is worked out only where
+             it can show, and the ripples' noise likewise; the rest of the sums below is for water near land */
+          if(uFarW>.5&&t.a>.99&&-t.r>10.&&dist>60.&&uW2.z<.5&&w.a<.02&&sp<uFoamV){
+            float wk=min(uWindK,2.), dk=1.-smoothstep(450.,1000.,dist), sk=1.-smoothstep(300.,700.,dist), cl0=.76-.16*min(wk,1.6);
+            if((crest*1.183>cl0&&dk>0.)||sk>0.){ float gust=noise(vec3(vP.xz*.022+uTime*.03,5.))*.7+noise(vec3(vP.xz*.07-uTime*.04,8.))*.45, cap=smoothstep(cl0,.97,crest*(.55+.6*gust))*oc*wk*1.2/(1.+dist*.0012)*dk;
+              if(cap>.002) foam=cap*(.35+.9*foamPat(vP.xz*1.6-fl*p0));
+              if(sk>0.){ float ws=smoothstep(.6,.84,noise(vec3(dot(vP.xz,vec2(-wdir.y,wdir.x))*.5,dot(vP.xz,wdir)*.055-uTime*.25,3.)))*oc*.14*wk*gust/(1.+dist*.006)*sk; if(ws>.002) foam+=ws*mix(foamPat(vP.xz*.55-fl*p0*1.2),foamPat(vP.xz*.55-fl*p1*1.2+2.1),bl); } }
+            foam=clamp(foam*uFoamI,0.,1.)*(1.-eK);
+            if(wkA.w>.004){ float cw=clamp(wkA.w*2.2+.08,0.,1.6), pw=uW2.x>.5?geLace(vP.xz-fl*p0*1.2*step(.02,sp))*.75+.1:noise(vec3(vP.xz*.9,uTime*.2))*.6+noise(vec3(vP.xz*2.3+5.,uTime*.35))*.4; foam=max(foam,smoothstep(1.-cw,1.42-cw,pw+.1)*(1.-eK)); }
+            col=mix(col,(uSunC*(.25+.75*shd)*max(uSunL.y*.8+.2,0.)*.32+uAmbS*.9)*uExp,foam); }
+          else {
           float st=1.-ng.y, shore=pow(1.-smoothstep(.72,.985,sh.r),.8)*.7*(1.-t.a*smoothstep(4.,10.,-t.r)) /* deep open sea is no shoreline, whatever the simulation's rim says */, lap=.5+.5*sin(shore*9.-uTime*1.6+noise(vec3(vP.xz*.2,1.))*6.);
           float lap2=pow(.5+.5*sin(shore*16.-uTime*2.3+noise(vec3(vP.xz*.35,4.))*5.),3.), wk=min(uWindK,2.);
           float brk=smoothstep(.72,.96,.5+.5*sin(dW*3.4+uTime*1.3+noise(vec3(vP.xz*.11,2.))*7.))*(.4+.6*noise(vec3(vP.xz*.5,uTime*.3)));   /* lines of breakers rolling in over the shelf */
@@ -107,13 +119,14 @@ ${GE_SEASUN} ${GE_CAUS} ${GE_FIELD_GLSL} ${GE_FRZ_GLSL}
           float fall=smoothstep(.25,.55,st)*smoothstep(.02,.1,dW), fFlow=smoothstep(uFoamV,uFoamV*2.6,sp)*.55+fall+w.a*.35;
           float pat=mix(foamPat(vP.xz*.55-fl*p0*1.2),foamPat(vP.xz*.55-fl*p1*1.2+2.1),bl);
           float streak=smoothstep(.25,.6,noise(vec3(vP.xz*2.5,vP.y*.6+uTime*3.)));
-          float foam=clamp((fShore*(.45+.85*pat)+fFlow*mix(.35+.9*pat,.5+.6*streak,fall)+(cap*(.35+.9*foamPat(vP.xz*1.6-fl*p0))+wstr*pat))*uFoamI,0.,1.)*(1.-eK);
+          foam=clamp((fShore*(.45+.85*pat)+fFlow*mix(.35+.9*pat,.5+.6*streak,fall)+(cap*(.35+.9*foamPat(vP.xz*1.6-fl*p0))+wstr*pat))*uFoamI,0.,1.)*(1.-eK);
           { float cw=clamp(wkA.w*2.2+.08,0.,1.6)*step(.004,wkA.w), pw=uW2.x>.5&&wkA.w>.003?geLace(vP.xz-fl*p0*1.2*step(.02,sp))*.75+.1:noise(vec3(vP.xz*.9,uTime*.2))*.6+noise(vec3(vP.xz*2.3+5.,uTime*.35))*.4; foam=max(foam,smoothstep(1.-cw,1.42-cw,pw+.1)*(1.-eK)); }   /* the wake's lacy foam trail, the FFT ocean's way: the cover thresholds a foam pattern */
           col=mix(col,(uSunC*(.25+.75*shd)*max(uSunL.y*.8+.2,0.)*.32+uAmbS*.9)*uExp,foam);
           if(uW2.z>.5&&t.a<.5){   /* the stylized river: flat bands of colour by depth, hard cells of foam that ride the flow, white steps where it drops */
             float dk=smoothstep(.1,2.6,dW), bd=floor(dk*4.+.5)/4., cl=max(mix(geLace1((vP.xz-fl*p0*1.2)*.75),geLace1((vP.xz-fl*p1*1.2)*.75+2.1),bl),0.), run=smoothstep(.15,1.6,sp); vec3 Lw=uSunC*(.3+.7*shd)*max(uSunL.y,.15)*.42+uAmbS*.8;
             vec3 sty=mix(uWCol*1.9+vec3(.05,.16,.13),uWCol*.75,bd)*Lw*uExp; sty=mix(sty,refl,F*.45); float ce=smoothstep(.6,.66,cl*(.62+.22*run)+(1.-smoothstep(0.,.3,dW))*.35), stp=smoothstep(.12,.2,st+.12*(cl-.5)); sty+=uWCol*Lw*uExp*.5*smoothstep(.35,.5,cl)*(1.-ce);
             col=mix(sty,vec3(1.02,1.05,1.05)*Lw*uExp*1.25,max(max(ce*.92,stp*.9*smoothstep(.2,.5,cl)),step(.8,foam)*step(.3,cl)*.95)); }
+          }
           bool und=uEye.y<vP.y-.01;
           if(und){   /* seen from below (sea-state-ocean's underside): the sky through Snell's window, total internal reflection outside it, foam as a pale underside */
             vec3 nu=-n; float NdV=dot(nu,-V); if(NdV<.03){ nu=normalize(nu-V*(.03-NdV)); NdV=dot(nu,-V); }

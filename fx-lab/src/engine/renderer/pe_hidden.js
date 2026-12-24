@@ -10,6 +10,8 @@
                  (as if something 4 m away had been the thing in front), has to be hidden in two pictures running, and is taken as visible when part of it was outside
                  that picture, after a cut, when the ground or the world changed, when the planet is seen from so far that the painted copy is drawn, and with the camera under water.
    Also ask      the static rocks' and sea stacks' blocks in the main view (renderer/chunks_shared.js, Hidden.ask).
+   Cloud          v205: thick cloud hides too. Where the cloud laid over a pixel lets nothing through (less than 1/600), the pixel counts as no farther than the place where the
+                 final pass has it fully in front (the same sums as there, renderer/shaders.js): inside or above a cloud the land and water behind it are not drawn. Setting hideCloud.
    Settings (group Performance): hideOcc on or off. Hidden.stats(), a line in the Report, command: hidden.
    Cost: one small pass (64 tiles across) every other frame or so, and a short CPU test of the blocks in view.
    WebGPU only: the GPU testing objects against this pyramid and issuing the draws itself (indirect draws); WebGL2 has none, so the CPU decides.
@@ -30,6 +32,7 @@ class HiddenSystem extends PESystem {
     this.prog = null;
     this.data = null;
     this.fresh = false;
+    this.thick = false;
     this.was = new Uint8Array(256);
     this.now = new Uint8Array(256);
     this.nHid = 0;
@@ -92,13 +95,19 @@ class HiddenSystem extends PESystem {
     }
     /* every pixel of the tile is looked at: a gap one pixel wide keeps what is behind it in sight */
     const pr = this.prog || (this.prog = geProgram(`#version 300 es
-      precision highp float; uniform sampler2D uS; uniform vec2 uN; out vec4 o;
-      void main(){ ivec2 R=textureSize(uS,0); vec2 c=floor(gl_FragCoord.xy); ivec2 a=ivec2(floor(c*vec2(R)/uN)), b=min(ivec2(ceil((c+1.)*vec2(R)/uN)),R); float m=0.;
-        for(int y=a.y;y<b.y;y++) for(int x=a.x;x<b.x;x++){ float d=texelFetch(uS,ivec2(x,y),0).a; m=max(m,d>0.?d:6e4); }
-        o=vec4(min(m,6e4)); }`));
+      precision highp float; uniform sampler2D uS,uCl; uniform vec2 uN,uHSlab; uniform vec4 uHCl; uniform vec3 uHF,uHR,uHU; out vec4 o;
+      /* where the final pass has the cloud layer fully in front of what is behind it (its t0, times 1.1 and 25 m), or 6e4 if this pixel's cloud lets light through. uHCl = on, planet radius, eye height, flat reach */
+      float cloudAt(vec2 uv){ if(uHCl.x<.5||textureLod(uCl,uv,0.).a>.0016) return 6e4; vec2 s=uv*2.-1.; vec3 rd=normalize(uHF+uHR*s.x+uHU*s.y); float t0=0., y=uHCl.z;
+        if(uHCl.y>0.){ float a=uHCl.y+y, b=a*rd.y; if(y<uHSlab.x){ float h=uHSlab.x; t0=-b+sqrt(max(b*b-(y-h)*(a+uHCl.y+h),0.)); } else if(y>uHSlab.y){ float h=uHSlab.y, q=b*b-(y-h)*(a+uHCl.y+h); t0=q>0.&&b<0.?-b-sqrt(q):6e4; } }
+        else { if(y<uHSlab.x) t0=rd.y>1e-4?(uHSlab.x-y)/rd.y:6e4; else if(y>uHSlab.y) t0=rd.y<-1e-4?(uHSlab.y-y)/rd.y:6e4; if(t0>uHCl.w) t0=6e4; }
+        return t0*1.1+30.; }
+      void main(){ ivec2 R=textureSize(uS,0); vec2 c=floor(gl_FragCoord.xy); ivec2 a=ivec2(floor(c*vec2(R)/uN)), b=min(ivec2(ceil((c+1.)*vec2(R)/uN)),R); float m=0., cl=1.;
+        for(int y=a.y;y<b.y;y++) for(int x=a.x;x<b.x;x++){ float d=texelFetch(uS,ivec2(x,y),0).a, k=cloudAt((vec2(x,y)+.5)/vec2(R)); if(k>5.9e4) cl=0.; m=max(m,min(d>0.?d:6e4,k)); }
+        o=vec4(min(m,6e4),cl,0.,1.); }`));
     gl.disable(gl.BLEND);
     gl.disable(gl.DEPTH_TEST);
-    pass(pr, { uS: g.T[0], uN: [this.W, H] }, this.tgt);
+    const cs = P.hideCloud !== false && X.csR && X.volK > .999 && P.cloudRise, z = X.zoom, as = X.aspect, c = X.cam;
+    pass(pr, { uS: g.T[0], uN: [this.W, H], uCl: { tex: cs ? CloudSurf.tHist[CloudSurf.hi] : FXR.refl.dummy2D().tex }, uHCl: [cs ? 1 : 0, X.cloudR || 0, eye[1], X.PN ? .6 * Math.max(6000, 4 * X.alt) : 3e4], uHSlab: [1340 / X.ck, 9340 / X.ck], uHF: c.f.map(v => v * z), uHR: c.r.map(v => v * as), uHU: c.u }, this.tgt);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.pbo);
     gl.readPixels(0, 0, this.W, H, gl.RGBA, gl.FLOAT, 0);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
@@ -121,9 +130,13 @@ class HiddenSystem extends PESystem {
     gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, this.data);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
     const old = this.lv && this.lv[0].h === this.H ? this.lv : null, L = [];
-    let w = this.W, h = this.H, a = old ? old[0].a : new Float32Array(w * h);
-    for (let i = 0; i < w * h; i++)
+    let w = this.W, h = this.H, a = old ? old[0].a : new Float32Array(w * h), thick = true;
+    for (let i = 0; i < w * h; i++) {
       a[i] = this.data[i * 4];
+      if (this.data[i * 4 + 1] < .5)
+        thick = false;
+    }
+    this.thick = thick; /* nothing but solid cloud in the whole picture */
     L.push({ a, w, h });
     while (w > 1 || h > 1) {
       const W2 = Math.max(1, w + 1 >> 1), H2 = Math.max(1, h + 1 >> 1), b = old ? old[L.length].a : new Float32Array(W2 * H2);
@@ -147,7 +160,7 @@ class HiddenSystem extends PESystem {
     const F = Predator.lastX, C = this.cam, e = F && F.eye || C.eye, f = F && F.cam ? F.cam.f : C.f;
     this.move = Math.hypot(e[0] - C.eye[0], e[1] - C.eye[1], e[2] - C.eye[2]);
     this.turn = Math.acos(Math.min(1, f[0] * C.f[0] + f[1] * C.f[1] + f[2] * C.f[2]));
-    return this.move < 3 && this.turn < .35 && (!F || Math.abs(F.zoom - C.zoom) < .02);
+    return this.move < (this.thick ? 25 : 3) && this.turn < .35 && (!F || Math.abs(F.zoom - C.zoom) < .02);
   }
   box(x0, y0, z0, x1, y1, z1) {
     if (!this.lv)
@@ -245,6 +258,10 @@ class HiddenSystem extends PESystem {
 }
 Predator.auto(HiddenSystem, 'Hidden');
 GameEngine.schema.Performance = Object.assign(GameEngine.schema.Performance || {}, { hideOcc: { v: true, label: 'Do not draw ground, water, plants and rocks that are behind something (hills, buildings, cave walls)' },
+  hideCloud: { v: true, label: 'And what is behind solid cloud (inside a cloud: only the cloud is drawn)', when: P => P.hideOcc !== false },
   shadowSeen: { v: true, label: 'Sun shadows: skip what throws its shadow outside the view (nearest shadow map; off = everything in its area)' },
   blockCull: { v: true, label: 'Rocks and sea stacks: draw only the blocks in view and in the shadow area (off = all of them, always)' },
+  smallTargets: { v: true, label: 'Glow and bloom buffers at half the memory (4 bytes a pixel; off = 8)' },
+  glowLazy: { v: true, label: 'Glow layer: tied to the picture only while something glows' },
+  skyDirect: { v: true, label: 'Clouds and sky: drawn straight into the picture (off = drawn, then copied with the exposure)' },
   skyTable: { v: true, label: 'Sky: work out its light table only when the sun or the height changes' } });

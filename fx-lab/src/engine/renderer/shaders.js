@@ -1,5 +1,5 @@
 /* Predator Engine · renderer · its core shader programs (split out of the core's init in v105). Each is built once, at the engine's init: GE_PROG.<name>() -> this.p.<name> */
-GE_PROG.final = () => geProgram(GE_HEAD + `in vec2 vUv; out vec4 o; ${FXR.glsl.cam} uniform sampler2D uScene,uCl,uM,uSky; uniform samplerCube uSkyCube; uniform vec2 uPx,uClK,uDF; uniform vec4 uSlab,uLens,uFl; uniform vec2 uSlabR; uniform vec3 uFlC,uSkyTD; uniform float uFogSky; uniform vec3 uPRo,uPF,uPR,uPU; uniform sampler2D uLx; uniform vec3 uLxK; uniform float uNight,uDeep,uWB,uFade,uAE; ${GE_WAVES} ${GE_UW} uniform float uTime,uUWb,uAnime; uniform vec2 uAur; uniform vec3 uSunC2,uInkFar;
+GE_PROG.final = () => geProgram(GE_HEAD + `in vec2 vUv; out vec4 o; ${FXR.glsl.cam} uniform sampler2D uScene,uCl,uM,uSky; uniform samplerCube uSkyCube; uniform vec2 uPx,uClK,uDF; uniform vec4 uSlab,uLens,uFl; uniform vec2 uSlabR; uniform vec3 uFlC,uSkyTD; uniform float uFogSky,uHideC; uniform vec3 uPRo,uPF,uPR,uPU; uniform sampler2D uLx; uniform vec3 uLxK; uniform float uNight,uDeep,uWB,uFade,uAE; ${GE_WAVES} ${GE_UW} uniform float uTime,uUWb,uAnime; uniform vec2 uAur; uniform vec3 uSunC2,uInkFar;
 #ifdef GE_FFTSEA
         uniform sampler2D uFC;
 #endif
@@ -91,6 +91,7 @@ void main(){ vUvF=geFish(geUvIn()); vec4 m=texture(uScene,vUv); m.a=Dn(vUv); flo
           /* clouds are real volumes above the world: where the view ray enters the cloud layer before it reaches the scene, lay the cloud buffer over it */
           /* v200 (uSlabR = the planet's radius, or 0 for the flat layer as before; and 1 where the air was drawn before this, so the clouds go over the sky too) */
           if(uSlab.z>.5&&(m.a<5e4||uSlabR.y>.5)){
+            vec4 c=texture(uCl,vUv); if(uHideC>.5) fd*=smoothstep(0.,.02,c.a);   /* v205: solid cloud covers the pixel whatever lies behind it (renderer/pe_hidden.js leaves that out) */
             vec3 rd=rayDir(vUv); float t0=0., k=0.;
             if(uSlabR.x>0.){
               float a=uSlabR.x+uRo.y, b=a*rd.y;
@@ -103,7 +104,7 @@ void main(){ vUvF=geFish(geUvIn()); vec4 m=texture(uScene,vUv); m.a=Dn(vUv); flo
               k=smoothstep(t0,t0*1.1+25.,m.a)*(1.-fd)*uClK.x*(1.-smoothstep(uClK.y*.6,uClK.y,t0));
             }
             if(k>0.){
-              vec4 c=texture(uCl,vUv); float ex=clamp(.33/pow(max(exp(texture(uM,vec2(.5)).r),1e-4),.8),.004,mix(mix(60.,600.,uNight),16.,uDeep));
+              float ex=clamp(.33/pow(max(exp(texture(uM,vec2(.5)).r),1e-4),.8),.004,mix(mix(60.,600.,uNight),16.,uDeep));
               vec3 cc=c.rgb*ex*mix(vec3(1.),vec3(.93,1.,1.09),uWB)*.81;
               if(uSlabR.x>0.) cc=mix(cc,dot(cc,vec3(.2126,.7152,.0722))*vec3(.66,.84,1.16),uNight*.45);   /* the night's tint, as the sky's own clouds have it */
               col=mix(col,col*c.a+cc,k);

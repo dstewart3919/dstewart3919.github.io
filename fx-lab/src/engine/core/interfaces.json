@@ -1,7 +1,7 @@
 {
  "totals": {
-  "systems": 119,
-  "classes": 109,
+  "systems": 120,
+  "classes": 110,
   "engine": 0,
   "engineW": 0,
   "state": 3,
@@ -698,13 +698,15 @@
     "camera",
     "waterNear",
     "waterState",
-    "planet"
+    "planet",
+    "mirrorNeed"
    ],
    "uses": [
     "terrain",
     "core",
     "vegetation",
     "ocean",
+    "mirrorNeed",
     "lighting",
     "waterNear",
     "waterState",
@@ -801,6 +803,7 @@
      "bake()",
      "shoreMap()",
      "plOK",
+     "plR",
      "passPlanar()",
      "passWater()",
      "uw",
@@ -958,9 +961,9 @@
     "water",
     "vegetation",
     "texcomp",
+    "ocean",
     "weather",
     "lighting",
-    "ocean",
     "sky",
     "frame",
     "sea",
@@ -6834,13 +6837,17 @@
    ],
    "uses": [
     "renderer",
-    "commands"
+    "commands",
+    "core"
    ],
    "undeclared": [],
    "provides": {
     "methods": [
      "want",
      "clear",
+     "tie",
+     "untie",
+     "wipe",
      "bufs",
      "sync",
      "off",
@@ -7372,6 +7379,56 @@
    },
    "settings": [
     "Water"
+   ],
+   "reaches": {
+    "engine": {},
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 0,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
+   "name": "water.mirrorNeed",
+   "key": "mirrorNeed",
+   "global": "MirrorNeed",
+   "kind": "class",
+   "files": [
+    "engine/water/pe_mirror_need.js"
+   ],
+   "needs": [
+    "terrain",
+    "water"
+   ],
+   "optional": [
+    "hidden",
+    "planet",
+    "commands"
+   ],
+   "uses": [
+    "commands",
+    "terrain",
+    "water",
+    "hidden",
+    "planet"
+   ],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "build",
+     "rect",
+     "find",
+     "stats",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [
+    "Performance"
    ],
    "reaches": {
     "engine": {},
@@ -8221,7 +8278,7 @@
     "world.interiors": 1
    },
    "usePl": {
-    "water": 1,
+    "water": 2,
     "world.interiors": 1
    },
    "g": {
@@ -8366,6 +8423,7 @@
     "lighting.streetLamps": 1,
     "lighting.deferred": 1,
     "living.fauna": 1,
+    "water.mirrorNeed": 1,
     "renderer.velocity": 3,
     "renderer.hidden": 1,
     "volcano": 2
@@ -8381,7 +8439,8 @@
     "world.interiors": 2,
     "water.ocean": 1,
     "renderer.prewarm": 1,
-    "water.near": 1
+    "water.near": 1,
+    "renderer.hidden": 1
    },
    "D": {
     "renderer": 2,
@@ -8427,7 +8486,7 @@
     "sky": 2,
     "vegetation": 1,
     "lighting": 2,
-    "water": 2,
+    "water": 3,
     "vegetation.touch": 2,
     "terrain.stream": 1,
     "world.interiors": 1,
@@ -8439,6 +8498,7 @@
     "renderer.prewarm": 1,
     "renderer.postAudit": 1,
     "water.near": 1,
+    "water.mirrorNeed": 1,
     "renderer.velocity": 5,
     "renderer.hidden": 1,
     "volcano": 2
@@ -8459,6 +8519,7 @@
     "lighting.clusters": 1,
     "renderer.postAudit": 1,
     "renderer.velocity": 3,
+    "renderer.hidden": 1,
     "volcano": 2
    },
    "zoom": {
@@ -8473,7 +8534,7 @@
     "renderer.ssr": 1,
     "renderer.postAudit": 1,
     "renderer.velocity": 4,
-    "renderer.hidden": 1,
+    "renderer.hidden": 2,
     "volcano": 1
    },
    "cam": {
@@ -8491,7 +8552,7 @@
     "renderer.postAudit": 1,
     "water.near": 5,
     "renderer.velocity": 7,
-    "renderer.hidden": 1,
+    "renderer.hidden": 2,
     "volcano": 4
    },
    "Rp": {
@@ -8557,7 +8618,8 @@
    "csR": {
     "renderer": 2,
     "sky": 1,
-    "planet": 1
+    "planet": 1,
+    "renderer.hidden": 1
    },
    "HW2": {
     "renderer": 1,
@@ -8568,7 +8630,8 @@
     "renderer": 2,
     "sky": 1,
     "planet": 1,
-    "renderer.prewarm": 1
+    "renderer.prewarm": 1,
+    "renderer.hidden": 2
    },
    "cwind": {
     "renderer": 1,
@@ -8643,7 +8706,7 @@
    },
    "buf": {
     "renderer": 1,
-    "sky": 3,
+    "sky": 4,
     "core.frame": 1,
     "water": 5,
     "renderer.ssr": 3,
@@ -8689,13 +8752,15 @@
     "planet": 2,
     "gui": 1,
     "renderer.prewarm": 1,
-    "water.near": 1
+    "water.near": 1,
+    "renderer.hidden": 1
    },
    "volK": {
     "renderer": 1,
     "sky": 1,
     "planet": 2,
-    "gui": 1
+    "gui": 1,
+    "renderer.hidden": 1
    },
    "geoK": {
     "renderer": 1,
@@ -8747,7 +8812,8 @@
    },
    "cloudR": {
     "renderer": 1,
-    "planet": 2
+    "planet": 2,
+    "renderer.hidden": 1
    },
    "cloudOver": {
     "renderer": 1

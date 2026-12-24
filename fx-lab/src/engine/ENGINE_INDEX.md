@@ -202,7 +202,7 @@ renderer: the part of  that belongs to this system
 sky: the part of  that belongs to this system
 
 
-## `engine/terrain/shaders.js` — 25 KB
+## `engine/terrain/shaders.js` — 26 KB
 terrain: the part of  that belongs to this system
 
 Top-level names: `GE_TVS`, `GE_VIEWMAP_HEAD`
@@ -216,7 +216,7 @@ roads: the part of  that belongs to this system
 vegetation: the part of  that belongs to this system
 
 
-## `engine/water/shaders.js` — 17 KB
+## `engine/water/shaders.js` — 18 KB
 water: the part of  that belongs to this system
 
 Top-level names: `GE_RIM`, `GE_WAKE`, `GE_WVS`
@@ -451,7 +451,7 @@ lighting: the part of ge_render.js that belongs to this system
 Top-level names: `GE_ID4`
 
 
-## `engine/water/render.js` — 3 KB
+## `engine/water/render.js` — 4 KB
 water: the part of ge_render.js that belongs to this system
 
 
@@ -1076,7 +1076,7 @@ Top-level names: `GP_COL`, `GP_GRIP`, `GP_MATS`, `GP_R`, `P_orbOn`
 player: the part of new_effects67.js that belongs to this system
 
 
-## `engine/terrain/play.js` — 5 KB
+## `engine/terrain/play.js` — 6 KB
 terrain: the part of new_effects67.js that belongs to this system
 
 
@@ -1521,7 +1521,7 @@ renderer: the part of  that belongs to this system
 Top-level names: `GE_EMIT_GLSL`
 
 
-## `engine/renderer/pe_emissive.js` — 7 KB
+## `engine/renderer/pe_emissive.js` — 9 KB
 renderer: the part of  that belongs to this system
 
 Top-level names: `GE_BLOOM_SRC`
@@ -1600,6 +1600,10 @@ Top-level names: `GE_ICE_FS`, `GE_LAVA_COL`, `GE_SKIN_TILE`, `GE_WLAVA_FS`, `GE_
 
 - `if(uPass<.5)` 
 
+## `engine/water/pe_mirror_need.js` — 6 KB
+water: the part of  that belongs to this system
+
+
 ## `engine/volcano/volcano_shared.js` — 0 KB
 water: the part of  that belongs to this system
 
@@ -1640,7 +1644,7 @@ Top-level names: `GE_ACOV_GLSL`, `GE_TAA_MODES`
 renderer: the part of  that belongs to this system
 
 
-## `engine/renderer/pe_hidden.js` — 11 KB
+## `engine/renderer/pe_hidden.js` — 13 KB
 renderer: the part of  that belongs to this system
 
 
@@ -1670,6 +1674,10 @@ core: the part of  that belongs to this system
 core: the part of  that belongs to this system
 
 Top-level names: `GE_JOB_MESHLETS`
+
+
+## `engine/renderer/pe_small_targets_shared.js` — 1 KB
+core: the part of  that belongs to this system
 
 
 ## `engine/core/pe_bg_jobs.js` — 83 KB

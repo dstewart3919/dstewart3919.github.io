@@ -1294,6 +1294,8 @@ void main(){
 
 const FS_COMPOSITE = HEAD + CRF + ATMO + (LAYERS ? CLOUD_COMMON : CLOUD_COMMON0) + `
 in vec2 vUv; out vec4 o;
+/* v205: straight into the caller's picture, with the exposure, white balance and night tint of CloudLab3D.out (new_effects57.js). uOX = 1 on / 2 the small picture for the exposure meter, night, deep, white balance */
+uniform sampler2D uMt; uniform vec4 uOX;
 uniform sampler2D uCloud; uniform vec3 uSunDir, uMoonDir; uniform float uNight; uniform vec3 uSunI; uniform vec3 uGl;
 #if GIMG
 // ---- image ground: NASA Blue Marble crop (public domain), miniaturised, mirrored repeat
@@ -1573,14 +1575,20 @@ void main(){
     col += transLUT(uTrans, altKm, uMoonDir.y)*vec3(.85,.9,1.)*mix(.4, 7., uNight)*mvis*(.004*exp(-am/.016) + .0012*exp(-am/.06) + .0003*exp(-am/.25))*smoothstep(-.06,.04,uMoonDir.y);
   }
   o = vec4(min(col, vec3(1200.)), 1.);
+  if(uOX.x > 1.5){ float l = max(o.r, max(o.g, o.b)); o.rgb *= 1./(1. + l*.012); }   // as FS_DOWN's first level
+  else if(uOX.x > .5){
+    float ex = clamp(.33/pow(max(exp(texture(uMt, vec2(.5)).r), 1e-4), .8), .004, mix(mix(60., 600., uOX.y), 16., uOX.z));
+    vec3 q = o.rgb*ex*mix(vec3(1.), vec3(.93, 1., 1.09), uOX.w); float l = dot(q, vec3(.2126, .7152, .0722));
+    o = vec4(max(mix(q, vec3(l)*vec3(.66, .84, 1.16), uOX.y*.45)*.81, 0.), 1.); if(any(isnan(o))) o = vec4(0., 0., 0., 1.); }
 }`;
 
 const FS_DOWN = HEAD + `
-in vec2 vUv; out vec4 o; uniform sampler2D uTex; uniform vec2 uPx; uniform float uFirst;
+in vec2 vUv; out vec4 o; uniform sampler2D uTex, uMt; uniform vec2 uPx; uniform float uFirst; uniform vec4 uOX;   // uOX as in the composite: 1 = the source is the exposed picture, so its exposure is taken out again
 void main(){
   vec3 c = texture(uTex, vUv).rgb*4.;
   c += texture(uTex, vUv + uPx*vec2(-1,-1)).rgb + texture(uTex, vUv + uPx*vec2(1,-1)).rgb + texture(uTex, vUv + uPx*vec2(-1,1)).rgb + texture(uTex, vUv + uPx*vec2(1,1)).rgb;
   c /= 8.;
+  if(uOX.x > .5) c /= .81*clamp(.33/pow(max(exp(texture(uMt, vec2(.5)).r), 1e-4), .8), .004, mix(mix(60., 600., uOX.y), 16., uOX.z))*mix(vec3(1.), vec3(.93, 1., 1.09), uOX.w)*(1. - uOX.y*.45*(1. - .8249));
   if(uFirst > .5){ float l = max(c.r, max(c.g, c.b)); c *= 1./(1. + l*.012); }
   o = vec4(c, 1.);
 }`;
@@ -1818,18 +1826,22 @@ vec3 skyD(vec3 rd){ if(uRGM > 6.3e6) return rd; float e = asin(clamp(rd.y, -1., 
     if(this.reset) this.accN=0; this.accN++; gl.uniform1f(PT.u.uBlend,Math.max(o.temporalMin,1/this.accN)); gl.uniform1f(PT.u.uReset,this.reset); if(PT.u.uChk) gl.uniform1f(PT.u.uChk,chk);
     this.hi^=1; this.draw(this.fHist[this.hi],CW,CH); this.reset=0;
     // composite: sky, ground, clouds (scene-linear HDR)
-    const comp=bare=>{ this.use(PComp); common(PComp); bind(PComp,'uCloud',this.tHist[this.hi]); if(PComp.u.uNoCl) gl.uniform1f(PComp.u.uNoCl,bare?1:0);
+    /* v205 (o.out = the caller's picture, at this size): the sky goes straight into it, already exposed, instead of into tHdr and through a copy. The exposure is the meter's of the frame
+       before (it eases over many frames anyway), the same one the caller gets back. Where the clouds are laid on later (bareSky) the picture with clouds is only drawn for the meter, at half size. */
+    const dt0=this.tMeter[this.mi], deep=1-csSmooth(-16*DEG,-10*DEG,C.sunEl), wb=JJ[6]*csSmooth(2*DEG,20*DEG,C.sunEl), dir=!!(o.out&&this.meterInit&&!o.grade&&o.out.w===W&&o.out.h===H);
+    const comp=(bare,how=0,f=this.fHdr,w=W,h=H)=>{ this.use(PComp); common(PComp); bind(PComp,'uCloud',this.tHist[this.hi]); if(PComp.u.uNoCl) gl.uniform1f(PComp.u.uNoCl,bare?1:0);
     if(gImg){ bind(PComp,'uGI',this.tGI); bind(PComp,'uGH',this.tGH); gl.uniform4f(PComp.u.uGIo,CS_GIO[GI][0],CS_GIO[GI][1],180000,90000); gl.uniform1f(PComp.u.uPxA,2*tan[1]/H); gl.uniform1f(PComp.u.uGO,qv<.75?5:7); if(PComp.u.uGL) gl.uniform2f(PComp.u.uGL,1.8,qv<.75?3:5); gl.uniform4f(PComp.u.uGK,1,1.2,0,0); }
-    gl.uniform3fv(PComp.u.uSunDir,C.sun); gl.uniform3fv(PComp.u.uMoonDir,C.moon); gl.uniform1f(PComp.u.uNight,night); gl.uniform3f(PComp.u.uSunI,22,22,22); gl.uniform3f(PComp.u.uGl,1.2,.12,.02); this.draw(this.fHdr,W,H); }; comp(false);
+    gl.uniform3fv(PComp.u.uSunDir,C.sun); gl.uniform3fv(PComp.u.uMoonDir,C.moon); gl.uniform1f(PComp.u.uNight,night); gl.uniform3f(PComp.u.uSunI,22,22,22); gl.uniform3f(PComp.u.uGl,1.2,.12,.02); bind(PComp,'uMt',dt0); gl.uniform4f(PComp.u.uOX,how,night,deep,wb); this.draw(f,w,h); };
+    if(!dir) comp(false); else if(o.bareSky) comp(false,2,this.bloom[0].f,this.bloom[0].w,this.bloom[0].h); else comp(false,1,o.out.fb);
     // exposure meter (its bloom down-chain feeds it)
-    this.use(this.PDown); let src=this.tHdr, sw=W, sh=H;
-    for(let i=0;i<this.bloom.length;i++){ this.tu=0; bind(this.PDown,'uTex',src); gl.uniform2f(this.PDown.u.uPx,1/sw,1/sh); gl.uniform1f(this.PDown.u.uFirst,i===0?1:0); this.draw(this.bloom[i].f,this.bloom[i].w,this.bloom[i].h); src=this.bloom[i].t; sw=this.bloom[i].w; sh=this.bloom[i].h; }
+    this.use(this.PDown); const half=dir&&o.bareSky, B0=this.bloom[0]; let src=half?B0.t:dir?o.out.tex:this.tHdr, sw=half?B0.w:W, sh=half?B0.h:H;
+    for(let i=half?1:0;i<this.bloom.length;i++){ this.tu=0; bind(this.PDown,'uTex',src); bind(this.PDown,'uMt',dt0); gl.uniform4f(this.PDown.u.uOX,dir&&i===0?1:0,night,deep,wb); gl.uniform2f(this.PDown.u.uPx,1/sw,1/sh); gl.uniform1f(this.PDown.u.uFirst,i===0?1:0); this.draw(this.bloom[i].f,this.bloom[i].w,this.bloom[i].h); src=this.bloom[i].t; sw=this.bloom[i].w; sh=this.bloom[i].h; }
     this.use(this.PMeter); bind(this.PMeter,'uTex',this.bloom[5].t); bind(this.PMeter,'uTex2',this.bloom[4].t); bind(this.PMeter,'uPrev',this.tMeter[this.mi]); gl.uniform1f(this.PMeter.u.uK,this.meterInit?Math.min(1,o.dt*1.6):1); this.meterInit=true; this.mi^=1; this.draw(this.fMeter[this.mi],1,1);
-    if(o.bareSky) comp(true);   /* v200: the sky alone (measured with its clouds): the caller lays the clouds (tHist) over its own scene and air */
+    if(o.bareSky){ if(dir) comp(true,1,o.out.fb); else comp(true); }   /* v200: the sky alone (measured with its clouds): the caller lays the clouds (tHist) over its own scene and air */
     // its own film grade (used by the 'Original grade' option): bloom-free version of its final pass into an LDR target
     if(o.grade){ const PF=this.PFinal; this.use(PF); bind(PF,'uHdr',this.tHdr); bind(PF,'uBloom',this.tHdr); bind(PF,'uMeter',this.tMeter[this.mi]);
       gl.uniform1f(PF.u.uTime,time); gl.uniform1f(PF.u.uNight,night); gl.uniform1f(PF.u.uEV,o.ev); gl.uniform1f(PF.u.uMO,0); gl.uniform1f(PF.u.uMH,0); gl.uniform3f(PF.u.uHL,0,.6,1.2); gl.uniform1f(PF.u.uDeep,1-csSmooth(-16*DEG,-10*DEG,C.sunEl)); gl.uniform1f(PF.u.uWB,JJ[6]*csSmooth(2*DEG,20*DEG,C.sunEl)); gl.uniform2f(PF.u.uRes,W,H);
       this.draw(this.fLdr,W,H); }
     this.prev=cur; gl.bindVertexArray(quadVAO);
-    return {hdr:this.tHdr, ldr:this.tLdr, meter:this.tMeter[this.mi], night, deep:1-csSmooth(-16*DEG,-10*DEG,C.sunEl), wb:JJ[6]*csSmooth(2*DEG,20*DEG,C.sunEl)}; }
+    return {hdr:this.tHdr, out:dir, ldr:this.tLdr, meter:dir?dt0:this.tMeter[this.mi], night, deep:1-csSmooth(-16*DEG,-10*DEG,C.sunEl), wb:JJ[6]*csSmooth(2*DEG,20*DEG,C.sunEl)}; }
 };

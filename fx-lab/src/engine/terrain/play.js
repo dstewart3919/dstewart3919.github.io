@@ -2,7 +2,7 @@
 Predator.part('terrain', { fields: ["bk", "bkDirty"], methods: {
     /* ---------- buckets ---------- */
     bucketsBuild() {
-      const N = GE_N, S = this.G.S, HW = this.G.HW, OC = this.G.OC, WD = this.R.water.WD, V = this.R.vegetation.veg, sea = this.R.water.seaBase, B = new Float32Array(256 * 6), wet = new Uint8Array(256);
+      const N = GE_N, S = this.G.S, HW = this.G.HW, OC = this.G.OC, WD = this.R.water.WD, V = this.R.vegetation.veg, sea = this.R.water.seaBase, B = new Float32Array(256 * 6), wet = new Uint8Array(256), seaB = new Int16Array(1024).fill(-1); /* seaB: the sea's first and last cell in each block, across and down (water/pe_mirror_need.js) */
       for (let cz = 0; cz < 16; cz++)
         for (let cx = 0; cx < 16; cx++) {
           const c = cz * 16 + cx, i1 = Math.min(N - 1, cx * 16 + 16), j1 = Math.min(N - 1, cz * 16 + 16);
@@ -14,6 +14,13 @@ Predator.part('terrain', { fields: ["bk", "bkDirty"], methods: {
                 lo = h;
               if (h > hi)
                 hi = h;
+              if (sea && OC[k]) {
+                const q = c * 4;
+                seaB[q] = seaB[q] < 0 ? i : Math.min(seaB[q], i);
+                seaB[q + 1] = Math.max(seaB[q + 1], i);
+                seaB[q + 2] = seaB[q + 2] < 0 ? j : Math.min(seaB[q + 2], j);
+                seaB[q + 3] = Math.max(seaB[q + 3], j);
+              }
               if (!w && ((sea && OC[k]) || (WD ? WD[k * 4] > .01 : true)))
                 w = 1;
             }
@@ -87,7 +94,7 @@ Predator.part('terrain', { fields: ["bk", "bkDirty"], methods: {
       } /* never smaller than the finer level's: a coarser mesh cannot be closer */
       const o = this.bk || {};
       this.R.spatial.set('bucket', B, 256);
-      this.bk = { B, wet, lowest: lo.reduce((a, b) => Math.min(a, b), 1e9), ids: new Int32Array(256), vis: o.vis || new Uint8Array(256), visS: o.visS || new Uint8Array(256), visR: o.visR || new Uint8Array(256), nVis: 256, nWet: 0, tests: 0, draws: 0, err, lo, hi, lv: o.lv, lvU: o.lvU };
+      this.bk = { B, wet, sea: seaB, lowest: lo.reduce((a, b) => Math.min(a, b), 1e9), ids: new Int32Array(256), vis: o.vis || new Uint8Array(256), visS: o.visS || new Uint8Array(256), visR: o.visR || new Uint8Array(256), nVis: 256, nWet: 0, tests: 0, draws: 0, err, lo, hi, lv: o.lv, lvU: o.lvU };
       this.bkDirty = false;
     },
     /* flags for the buckets a view can see. slot 0 = the camera (kept for plants and the read-out), 1 = scratch for shadow cascades, 2 = the sea mirror */

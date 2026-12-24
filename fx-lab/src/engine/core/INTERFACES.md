@@ -10,7 +10,7 @@ The run-time check is `?pecheck` before the # in the address (`split/index.html?
 - **Frame resources** come through the frame context `X` (see the last section), never from another system's fields.
 - **Direct reaches** are what is left to route: engine names read or written past an interface, another system's fields read through `R`, and other systems named by their global. A system with none of these can be built on its own (`python3 tools/build_one.py <system>`).
 
-**Totals:** 119 systems (109 classes, 10 made of parts). Direct reaches: 0 into the engine object (0 of them writes), 3 into another system's fields through R, 0 through another system's global. 0 R keys used without being declared in needs.
+**Totals:** 120 systems (110 classes, 10 made of parts). Direct reaches: 0 into the engine object (0 of them writes), 3 into another system's fields through R, 0 through another system's global. 0 R keys used without being declared in needs.
 
 ## Engine names reached most (the next to route)
 
@@ -130,6 +130,7 @@ The run-time check is `?pecheck` before the # in the address (`split/index.html?
 | water.faucets | faucets | water terrain frame | 0 | 0 | 0 |
 | water.near | waterNear | water terrain frame tiers | 0 | 0 | 0 |
 | water.state | waterState | water terrain | 0 | 0 | 0 |
+| water.mirrorNeed | mirrorNeed | terrain water | 0 | 0 | 0 |
 | renderer.velocity | velocity | frame lighting renderer | 0 | 0 | 0 |
 | renderer.taaSharp | taaSharp | renderer | 0 | 0 | 0 |
 | renderer.tileLoad | tileLoad |  | 0 | 0 | 0 |
@@ -209,7 +210,7 @@ Files: `roads/roads.js` (made of parts: old-form methods, `this` is the engine; 
 ### water (`R.water`, global `WaterSys`)
 
 Files: `water/ge_water.js`, `water/render.js`, `water/ge_under.js`, `water/sea_probe.js`, `water/play.js`, `water/falls_system.js` (made of parts: old-form methods, `this` is the engine; their own reaches are in engine/SYSTEMS.md)
-- **Needs:** none declared; optional terrain, vegetation, ocean, lighting, player, effects, emissive, weather, sea, frame, camera, waterNear, waterState, planet; uses R.terrain, R.core, R.vegetation, R.ocean, R.lighting, R.waterNear, R.waterState, R.planet, R.player, R.effects, R.emissive, R.weather, R.sea, R.frame, R.bufs, R.n, R.tris, R.vao, R.np, R.pvao, R.emit, R.lipE, R.camera
+- **Needs:** none declared; optional terrain, vegetation, ocean, lighting, player, effects, emissive, weather, sea, frame, camera, waterNear, waterState, planet, mirrorNeed; uses R.terrain, R.core, R.vegetation, R.ocean, R.mirrorNeed, R.lighting, R.waterNear, R.waterState, R.planet, R.player, R.effects, R.emissive, R.weather, R.sea, R.frame, R.bufs, R.n, R.tris, R.vao, R.np, R.pvao, R.emit, R.lipE, R.camera
 - **Provides:** composeT, wake, waterStart, waterFixed, step, settle, drain, activity, bake, shoreMap, passPlanar, passWater, waveJS, uwU, seaWave, seaProbe, stillWaterAt, waterAt, fallsFind, fallsMesh, fallsBuild, fallsUpdate, fallsDraw, fallsHud; interface seaBase, WD, bakeAtStep, dShore, falls, live, peakY, plOK, sea, shDirty, simPasses, stateText, uw, compose(), fallsMeshAlt(), oceanB(), stillWaterAt(), wake(), waterAt(), waterFixed(), fallsKey
 - **Reaches into the engine object (0):** none
 
@@ -223,7 +224,7 @@ Files: `vegetation/ge_plants.js`
 ### renderer (`R.renderer`, global `RenderSys`)
 
 Files: `renderer/render2.js`, `renderer/ge_taa.js`, `renderer/ge_exposure.js` (made of parts: old-form methods, `this` is the engine; their own reaches are in engine/SYSTEMS.md)
-- **Needs:** none declared; optional input, player, terrain, tiers, water, vegetation, texcomp, weather, lighting, ocean, sky, frame, sea, lens, wake, taaSharp; uses R.core, R.input, R.player, R.terrain, R.tiers, R.water, R.vegetation, R.texcomp, R.weather, R.lighting, R.ocean, R.sky, R.frame, R.sea, R.lens, R.wake, R.taaSharp
+- **Needs:** none declared; optional input, player, terrain, tiers, water, vegetation, texcomp, weather, lighting, ocean, sky, frame, sea, lens, wake, taaSharp; uses R.core, R.input, R.player, R.terrain, R.tiers, R.water, R.vegetation, R.texcomp, R.ocean, R.weather, R.lighting, R.sky, R.frame, R.sea, R.lens, R.wake, R.taaSharp
 - **Provides:** render, passSetup, passFinal, swashU, taaJitter, taaInit, taaDirect, taaResolve, aeStep; interface ae, emissiveLayer, emissiveMats, gradeLut, lvOn, nzOn, pomOn, postAudit, rayFade, screenFx, swH, tTris, taa, taaCut, exposureStep(), ownPost(), passDrawOrder(), taaJitter(), taaResolve()
 - **Reaches into the engine object (0):** none
 
@@ -864,8 +865,8 @@ Files: `renderer/pe_webgpu.js`
 ### renderer.emissive (`R.emissive`, global `Emissive`)
 
 Files: `renderer/pe_emissive.js`
-- **Needs:** renderer; optional commands; uses R.renderer, R.commands
-- **Provides:** want, clear, bufs, sync, off, tag, tex, mode, report, line; interface active
+- **Needs:** renderer; optional commands; uses R.renderer, R.commands, R.core
+- **Provides:** want, clear, tie, untie, wipe, bufs, sync, off, tag, tex, mode, report, line; interface active
 - **Reaches into the engine object (0):** none
 
 ### materials.emissive (`R.emissiveMat`, global `EmMat`)
@@ -940,6 +941,14 @@ Files: `water/pe_water_state.js`
 - **Needs:** water, terrain; optional commands, waterNear, waterPush, winter; uses R.commands, R.winter, R.core, R.waterNear, R.terrain, R.water, R.waterPush
 - **Provides:** now, mode, prog, inland, coast, whole, uniforms, skin, tiles, draw, kindAt, solidAt, struck, report, line
 - **Settings groups:** Water
+- **Reaches into the engine object (0):** none
+
+### water.mirrorNeed (`R.mirrorNeed`, global `MirrorNeed`)
+
+Files: `water/pe_mirror_need.js`
+- **Needs:** terrain, water; optional hidden, planet, commands; uses R.commands, R.terrain, R.water, R.hidden, R.planet
+- **Provides:** build, rect, find, stats, line
+- **Settings groups:** Performance
 - **Reaches into the engine object (0):** none
 
 ### renderer.velocity (`R.velocity`, global `Velocity`)
@@ -1036,7 +1045,7 @@ Every render pass is called with one object `X` for the frame (`Predator.render`
 | `N` | core.frame | vegetation, lighting |
 | `NC` | vegetation | renderer, lighting, gui, lighting.horizon, lighting.shadowFilter |
 | `P` | core.frame, effects | renderer, worldgen.rules, materials, sky, terrain, core.frame, vegetation, decals, lighting, water, planet, gui, effects, water.sea, vegetation.touch, worldgen.winter, terrain.stream, world.interiors, ai.nav, lighting.horizon, lighting.probes, terrain.fixes, lighting.shadowFilter, lighting.shaftMedium, water.bedShadow, groundstate, entities.manager, camera, water.boat, water.ocean, water.spray, renderer.glstate, lighting.lights, lighting.streetLamps, lighting.deferred, lighting.clusters, lighting.ssao, renderer.ssr, renderer.rtrace, water.reflfix, renderer.prewarm, renderer.postAudit, living.fauna, water.faucets, water.near, water.state, renderer.velocity, renderer.taaSharp, renderer.hidden, volcano |
-| `PN` | core.frame | renderer, sky, terrain, vegetation, water, planet, gui, world.interiors, water.ocean, renderer.prewarm, water.near |
+| `PN` | core.frame | renderer, sky, terrain, vegetation, water, planet, gui, world.interiors, water.ocean, renderer.prewarm, water.near, renderer.hidden |
 | `Pm` | core.frame | water |
 | `RF` | core.frame | renderer, sky, water, water.ocean, water.faucets |
 | `Rp` | core.frame | renderer, terrain, terrain.stream, water.ocean, water.spray, renderer.velocity |
@@ -1046,31 +1055,31 @@ Every render pass is called with one object `X` for the frame (`Predator.render`
 | `U` | renderer | terrain, lighting, water, planet, terrain.stream, world.interiors, ai.nav, camera, water.boat, water.ocean, lighting.lights, lighting.streetLamps, lighting.deferred, lighting.ssao, renderer.ssr, renderer.rtrace, living.fauna, water.faucets, volcano |
 | `UW` | renderer | renderer |
 | `V` | core.frame | water, water.ocean |
-| `VP` | core.frame, world.interiors | renderer, terrain, vegetation, water, terrain.stream, world.interiors, ai.nav, entities.manager, water.ocean, water.spray, lighting.lights, lighting.streetLamps, lighting.deferred, living.fauna, renderer.velocity, renderer.hidden, volcano |
+| `VP` | core.frame, world.interiors | renderer, terrain, vegetation, water, terrain.stream, world.interiors, ai.nav, entities.manager, water.ocean, water.spray, lighting.lights, lighting.streetLamps, lighting.deferred, living.fauna, water.mirrorNeed, renderer.velocity, renderer.hidden, volcano |
 | `age` | rocks | rocks |
 | `agl0` | core.frame | renderer |
-| `alt` | core.frame | renderer, planet, gui, renderer.prewarm, water.near |
+| `alt` | core.frame | renderer, planet, gui, renderer.prewarm, water.near, renderer.hidden |
 | `ambG` | core.frame | renderer, lighting.probes, core.bgJobs |
 | `ambS` | core.frame | renderer, water, world.interiors, lighting.probes, water.ocean, water.spray, core.bgJobs |
 | `asleep` | rocks | rocks |
-| `aspect` | core.frame | renderer, sky, vegetation, lighting, planet, water.ocean, water.spray, lighting.clusters, renderer.postAudit, renderer.velocity, volcano |
+| `aspect` | core.frame | renderer, sky, vegetation, lighting, planet, water.ocean, water.spray, lighting.clusters, renderer.postAudit, renderer.velocity, renderer.hidden, volcano |
 | `atmK` | core.frame, renderer.prewarm | renderer, sky, water, planet, renderer.prewarm |
 | `buf` | core.frame | renderer, sky, core.frame, water, renderer.ssr, renderer.emissive, water.faucets, volcano |
 | `busy` | materials | materials |
 | `cam` | core.frame | renderer, sky, vegetation, lighting, water, planet, water.ocean, water.spray, lighting.clusters, renderer.ssr, renderer.prewarm, renderer.postAudit, water.near, renderer.velocity, renderer.hidden, volcano |
-| `ck` | sky, world.interiors | renderer, sky, planet, renderer.prewarm |
+| `ck` | sky, world.interiors | renderer, sky, planet, renderer.prewarm, renderer.hidden |
 | `cloud` | core.frame | sky |
 | `cloudOver` | sky | renderer |
-| `cloudR` | sky | renderer, planet |
+| `cloudR` | sky | renderer, planet, renderer.hidden |
 | `comp` | materials | materials |
 | `cpu` | materials | materials |
-| `csR` | sky, world.interiors | renderer, sky, planet |
+| `csR` | sky, world.interiors | renderer, sky, planet, renderer.hidden |
 | `csm` | vegetation | renderer, lighting |
 | `cwind` | sky, world.interiors | renderer, sky, renderer.prewarm |
 | `direct` | renderer.taaSharp | renderer.taaSharp |
 | `dt` | effects | effects |
 | `ents` | entities.manager | entities.manager, renderer.drawSort |
-| `eye` | core.frame | renderer, sky, vegetation, lighting, water, vegetation.touch, terrain.stream, world.interiors, ai.nav, water.ocean, water.spray, renderer.drawSort, lighting.clusters, renderer.prewarm, renderer.postAudit, water.near, renderer.velocity, renderer.hidden, volcano |
+| `eye` | core.frame | renderer, sky, vegetation, lighting, water, vegetation.touch, terrain.stream, world.interiors, ai.nav, water.ocean, water.spray, renderer.drawSort, lighting.clusters, renderer.prewarm, renderer.postAudit, water.near, water.mirrorNeed, renderer.velocity, renderer.hidden, volcano |
 | `fin` | vegetation | renderer, terrain, lighting, water, planet, log, terrain.stream, camera, water.boat, water.ocean, renderer.ssr, renderer.prewarm, water.faucets, renderer.velocity, volcano |
 | `fogC` | core.frame | renderer |
 | `fov` | core.frame | renderer, sky, vegetation |
@@ -1104,7 +1113,7 @@ Every render pass is called with one object `X` for the frame (`Predator.render`
 | `ver` | materials | materials |
 | `view` | vegetation | renderer |
 | `visM` | vegetation | renderer, terrain, water |
-| `volK` | core.frame | renderer, sky, planet, gui |
+| `volK` | core.frame | renderer, sky, planet, gui, renderer.hidden |
 | `w` | core.frame | renderer, lighting, water, world.interiors, water.ocean, water.faucets, renderer.velocity, renderer.hidden, volcano |
 | `wk` | sky, world.interiors | renderer, vegetation, lighting, planet, water |
 | `world` | renderer, volcano | terrain, water, volcano |
