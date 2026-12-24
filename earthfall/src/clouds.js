@@ -4,12 +4,14 @@
    The light: each point asks how much cloud lies between it and the sun. Thick parts go grey underneath, thin edges glow when the sun is behind them. */
 import { WEATHER_GLSL } from './weather.js';
 import { R, MOBILE } from './world.js';
+import { LIGHT_GLSL } from './light.js';
 const NC = MOBILE ? 26 : 44, NS = MOBILE ? 3 : 4;
 export const CLOUD_FS = `
 precision highp float; precision highp sampler3D; layout(location=0) out vec4 o0; layout(location=1) out vec4 o1;
 uniform sampler2D tDepth, tFire;
 ${WEATHER_GLSL}
-uniform vec3 uEye, uSun, uCamX, uCamY, uCamZ; uniform float uLogFar; varying vec2 vUv;
+uniform vec3 uEye, uSun, uCamX, uCamY, uCamZ; uniform float uLogFar; uniform vec3 uMoon; varying vec2 vUv;
+${LIGHT_GLSL}
 const float R=${R}.0, RC0=${R + 2.5}, RC1=${R + 9.5};
 vec2 rsi(vec3 o, vec3 d, float r){ float b=dot(o,d), c=dot(o,o)-r*r, h=b*b-c; if(h<0.0) return vec2(1e9,-1e9); h=sqrt(h); return vec2(-b-h,-b+h); }
 float gFar;
@@ -37,8 +39,8 @@ void main(){ float dz=texture(tDepth,vUv).r; vec3 rd=normalize(uCamZ+(vUv.x*2.0-
     float fine=(1.0-smoothstep(25.0,110.0,t))*(1.0-gFar), d=dens(p,c,c0,c1,fine); if(d<0.008) continue; vec3 up=normalize(p); float sm=dot(up,uSun), h=clamp((length(p)-c0)/(c1-c0),0.0,1.0);
     float od=0.0; for(int j=0;j<${NS};j++){ float s=thick*(0.30+0.75*float(j)*(1.0+0.35*float(j))); od+=dens(p+uSun*s,c,c0,c1,j==0 ? fine : 0.0)*(0.7+0.55*float(j)); }
     float beam=exp(-1.9*od), deep=exp(-0.42*od), sh=mix(0.70*beam*ph+0.30*deep,0.62,gFar), pow_=mix(1.0,1.0-0.55*exp(-d*3.2-od*0.8),0.7*(1.0-gFar)*smoothstep(0.95,0.2,mu));   // edges facing you look darker than folds, unless the sun is behind them
-    float day=smoothstep(-0.1,0.12,sm); vec3 sun=mix(vec3(1.0,0.4,0.16),vec3(1.0,0.97,0.93),smoothstep(-0.02,0.3,sm));
-    vec3 amb=mix(mix(vec3(0.085,0.112,0.165),vec3(0.20,0.265,0.37),h),vec3(0.13,0.18,0.25),gFar); vec3 lit=sun*(0.05+sh*1.25*pow_)*mix(1.12,1.5,gFar)*day+amb*day+vec3(0.004,0.006,0.012);
+    vec3 day=smoothstep(-0.1,0.12,sm)*sunAt(p,uSun); vec3 sun=mix(vec3(1.0,0.4,0.16),vec3(1.0,0.97,0.93),smoothstep(-0.02,0.3,sm));
+    vec3 amb=mix(mix(vec3(0.085,0.112,0.165),vec3(0.20,0.265,0.37),h),vec3(0.13,0.18,0.25),gFar); vec3 lit=sun*(0.05+sh*1.25*pow_)*mix(1.12,1.5,gFar)*day+amb*day+vec3(0.62,0.76,1.0)*(0.004+0.022*max(dot(up,uMoon),0.0)*(0.3+0.7*h))*(1.0-day);
     lit=mix(lit,lit*vec3(0.34,0.29,0.26),ash*0.75)+vec3(0.9,0.28,0.05)*burnt*0.25; lit*=relief; float a=1.0-exp(-d*dt*soft/thick); cc+=T*a*lit; tw+=T*a*t; ws+=T*a; T*=1.0-a; if(T<0.02) break; }
   float A=1.0-T; if(T<0.02){ cc/=max(A,1e-3); A=1.0; } o0=vec4(cc,A); if(ws>0.0) o1.x=tw/ws; }`;
 /** how the air's shader reads it back: four near pixels, those at the same distance as this one count most, so no cloud bleeds over a mountain's edge */

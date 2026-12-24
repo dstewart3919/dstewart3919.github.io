@@ -55,6 +55,8 @@ const Fire = {
   /** the end: fire takes the whole planet, sea and all. k runs 0..1 while the cracks open */
   /** after the break-up nothing spreads any more: what burns on the pieces dies down to embers */
   fade(dt) { this.fadeT = (this.fadeT || 0) + dt; if (this.fadeT < 0.25) return; const d = this.fadeT; this.fadeT = 0; for (let n = 0; n < N; n++) { this.f[n] *= Math.exp(-d / (7 + 20 * (this.rnd ? this.rnd[n] : 0.5))); this.ch[n] = Math.min(1, this.ch[n] + d * 0.05); } this.upload(); }, // patch by patch, until only charred ground is left
+  /** burning air runs over the ground (ruin.js): what lies between k0 and k1 of the way catches for a moment and is left charred */
+  sweep(k0, k1, now, dir) { this.engulf(0, now, false, dir); for (let n = 0; n < N; n++) if (this.order[n] >= k0 && this.order[n] < k1) { this.f[n] = 1; this.fuel[n] = 0.05; this.ch[n] = Math.max(this.ch[n], 0.35 + 0.45 * this.rnd[n]); } this.upload(); },
   /** the end begins: fire runs from dir (the last hit) round the whole world, sea and all. k: 0 nothing yet, 1 every cell alight */
   engulf(k, now, all = false, dir = null) {
     if (all) { this.any = true; this.f.fill(1); for (let n = 0; n < N; n++) if (this.ch[n] < 0.85) this.ch[n] = 0.85; } // by the burst the whole surface is alight and charred, however fast the end came

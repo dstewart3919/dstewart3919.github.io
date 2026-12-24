@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { MOBILE, V3, eye, sunDir, rand, clamp, LOG_PARS_V, LOG_V, LOG_PARS_F, LOG_F } from './world.js';
 import { noiseTex } from './billow.js';
+import { movers } from './world.js';
 
 const N = MOBILE ? 110 : 200, w = new Float64Array(N * 3), v = new Float32Array(N * 3), age = new Float32Array(N).fill(9), life = new Float32Array(N).fill(1), size = new Float32Array(N), seed = new Float32Array(N), kind = new Float32Array(N), P = new Float32Array(N * 3), A = new Float32Array(N * 4), g = new THREE.InstancedBufferGeometry();
 g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.setAttribute('iP', new THREE.InstancedBufferAttribute(P, 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('iA', new THREE.InstancedBufferAttribute(A, 4).setUsage(THREE.DynamicDrawUsage)); g.instanceCount = 0;
@@ -12,7 +13,8 @@ const mat = new THREE.ShaderMaterial({ uniforms: { tN: { value: null }, uCol: { 
     float d=length(vC), a=vNr*smoothstep(0.0,0.6,1.0-d+(n-0.5)*1.3-t*0.25)*(1.0-t)*(1.0-t)*smoothstep(0.0,0.06,t)*k; if(a<0.004) discard; vec3 c=mix(uCol,uSpray,spray)*(uDay*(0.55+0.7*n)+0.015); c+=vec3(0.62,0.34,1.0)*uGlow*exp(-t*9.0)*0.10; gl_FragColor=vec4(c*a,a); }`,
   blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
 export const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false; mesh.renderOrder = 6; mesh.visible = false;
-const DUST = { earth: [0.40, 0.34, 0.26], moon: [0.34, 0.33, 0.32], mars: [0.56, 0.31, 0.18] }; let next = 0, due = 0; const up = new V3(), r = new V3(), o = new V3(), l = new V3();
+const DUST = { earth: [0.40, 0.34, 0.26], moon: [0.34, 0.33, 0.32], mars: [0.56, 0.31, 0.18], comet: [0.62, 0.70, 0.76], ceres: [0.30, 0.29, 0.28], exo: [0.40, 0.33, 0.27] }; let next = 0, due = 0; const up = new V3(), r = new V3(), o = new V3(), l = new V3();
+movers.push((from, by, q) => { if (!mesh.visible) return; for (let i = 0; i < N; i++) { if (age[i] >= 1) continue; const j = i * 3; o.fromArray(w, j).sub(from).applyQuaternion(q).add(from).add(by); w[j] = o.x; w[j + 1] = o.y; w[j + 2] = o.z; o.fromArray(v, j).applyQuaternion(q).toArray(v, j); } });
 /** S: the ship. k: how hard the engines push. alt: true km to the ground, gear: the height it stands at */
 export function update(dt, S, k, alt, gear) {
   mat.uniforms.tN.value = noiseTex(); up.copy(S.pos).sub(S.at.C).normalize(); mat.uniforms.uDay.value = clamp(up.dot(sunDir) * 3 + 0.2, 0, 1); mat.uniforms.uGlow.value = k; mat.uniforms.uCol.value.fromArray(DUST[S.at.name] || DUST.earth);

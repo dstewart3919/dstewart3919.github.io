@@ -11,10 +11,10 @@ import * as THREE from 'three';
 import { R, V3, eye, clamp, noiseVolume } from './world.js';
 
 const N = 16, arr = () => Array.from({ length: N }, () => new THREE.Vector4());
-export const W = { tNoise: { value: noiseVolume(32) }, uWx: { value: arr() }, uWy: { value: arr() }, uWz: { value: arr() }, uWn: { value: 0 }, uWt: { value: 0 }, uWmax: { value: 0 } };
+export const W = { tNoise: { value: noiseVolume(32) }, uWx: { value: arr() }, uWy: { value: arr() }, uWz: { value: arr() }, uWn: { value: 0 }, uWt: { value: 0 }, uWmax: { value: 0 }, uCov: { value: 1 } }; // uCov: how cloudy, 1 as the Earth is (terra.js)
 
 export const WEATHER_GLSL = `
-uniform highp sampler3D tNoise; uniform vec4 uWx[${N}], uWy[${N}], uWz[${N}]; uniform int uWn; uniform float uWt, uWmax;
+uniform highp sampler3D tNoise; uniform vec4 uWx[${N}], uWy[${N}], uWz[${N}]; uniform int uWn; uniform float uWt, uWmax, uCov;
 struct Wx { vec3 off; float clear; float pile; float lift; };
 // what the disturbances do at a spot (n: unit direction): where its cloud came from, gap, piled-up cloud, height the air is raised (km)
 Wx wxAt(vec3 n){ Wx w; w.off=vec3(0.0); w.clear=0.0; w.pile=0.0; w.lift=0.0; if(uWn==0) return w;
@@ -37,7 +37,7 @@ float cloudTex(vec3 n){ return texture(tCloudMap,vec2((atan(n.y,n.x)+uWt*0.0042)
 vec2 cloudPre(vec3 n, Wx w){ return vec2((0.45+1.25*texture(tNoise,n*0.33+vec3(uWt*0.0035,0.0,uWt*0.0024)).r)*(0.72+0.56*texture(tNoise,(n-w.off)*1.6+vec3(0.0,uWt*0.004,0.0)).r)*1.35*(1.0-w.clear),
   w.pile>0.01 ? w.pile*(0.45+0.5*texture(tNoise,n*2.3+uWt*0.004).r) : 0.0); }
 float cloudQuick(vec3 n, vec3 v, Wx w, vec2 k){ float f0=fract(uWt/48.0), f1=fract(uWt/48.0+0.5); vec3 q=n-w.off;
-  return clamp(pow(mix(cloudTex(q-v*0.8*(f0-0.5)),cloudTex(q-v*0.8*(f1-0.5)),abs(f0*2.0-1.0)),0.72)*k.x+k.y,0.0,1.0); }
+  return clamp(pow(mix(cloudTex(q-v*0.8*(f0-0.5)),cloudTex(q-v*0.8*(f1-0.5)),abs(f0*2.0-1.0)),0.72)*k.x*uCov+k.y+max(uCov-1.0,0.0)*0.9,0.0,1.0); }
 float cloudCover(vec3 n, vec3 v, Wx w){ return cloudQuick(n,v,w,cloudPre(n,w)); }
 `;
 
@@ -54,6 +54,8 @@ export const Weather = {
     list.push(e); return e;
   },
   clear() { list.length = 0; },
+  /** time has been sped up: the weather goes with it, but never faster than the eye can follow */
+  hurry(days, dt) { clock += Math.min(Math.abs(days) * 55, dt * 9); },
   update(dt) {
     // seen from orbit the weather runs fast, so it can be seen to move; near the ground it slows to a drift
     const alt = eye.length() - R, f = clamp((alt - 20) / 900, 0, 1); clock += dt * (0.04 + 2.4 * f * f * (3 - 2 * f)); W.uWt.value = clock; let max = 0;

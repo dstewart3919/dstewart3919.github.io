@@ -39,6 +39,8 @@ export function makeSound(ctx) {
       if (dull < 0.6) { const c = ctx.createBufferSource(), cf = F('highpass', 500), cg = G(0); c.buffer = crack.b; cg.gain.setValueAtTime(0.5 * loud * (1 - dull), t); cg.gain.exponentialRampToValueAtTime(0.0008, t + long * 0.8); chain(c, cf, cg, master); c.start(t, Math.random() * 2); c.stop(t + long); } },
     /** the double crack of a sonic boom */
     sonic() { this.boom(0.8, 0.9, 0.12); this.boom(0.65, 1.4, 0.25, 0.13); },
+    /** a tiny click (the counter) or, with pitch, a grain glancing off the hull */
+    tick(loud = 0.3, pitch = 0) { const t = now(), n = ctx.createBufferSource(), f = F(pitch ? 'bandpass' : 'highpass', pitch ? 1500 + 3800 * pitch : 2600, pitch ? 9 : 0.7), g = G(0), long = pitch ? 0.16 : 0.018; n.buffer = white.b; n.loop = true; g.gain.setValueAtTime(loud * (pitch ? 1.1 : 0.45), t); g.gain.exponentialRampToValueAtTime(0.0008, t + long); chain(n, f, g, master); n.start(t, Math.random()); n.stop(t + long + 0.02); },
     /** something thrown: a rush of air falling in pitch */
     whoosh(loud = 0.3, long = 1.2) { const t = now(), n = ctx.createBufferSource(), f = F('bandpass', 1600, 1.1), g = G(0); n.buffer = white.b; n.loop = true; f.frequency.setValueAtTime(1900, t); f.frequency.exponentialRampToValueAtTime(240, t + long); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(loud, t + long * 0.25); g.gain.exponentialRampToValueAtTime(0.0008, t + long); chain(n, f, g, master); n.start(t, Math.random()); n.stop(t + long + 0.05); }
   };
@@ -49,4 +51,4 @@ const wake = () => { if (muted || document.hidden) return; if (!ctx) { const C =
 for (const k of ['pointerdown', 'pointerup', 'touchend', 'keydown']) addEventListener(k, wake, { passive: true }); addEventListener('visibilitychange', () => { if (!ctx) return; if (document.hidden) ctx.suspend(); else wake(); });
 const live = fn => (...a) => { if (S && !muted && ctx.state === 'running') fn(...a); };
 export const Sound = { get muted() { return muted; }, toggle() { muted = !muted; try { localStorage.setItem('earthfall-mute', muted ? '1' : '0'); } catch (e) { /* not kept */ } if (muted) { if (ctx) ctx.suspend(); } else wake(); return muted; },
-  update: live(s => S.update(s)), boom: live((...a) => S.boom(...a)), sonic: live(() => S.sonic()), whoosh: live((...a) => S.whoosh(...a)) };
+  update: live(s => S.update(s)), boom: live((...a) => S.boom(...a)), sonic: live(() => S.sonic()), whoosh: live((...a) => S.whoosh(...a)), tick: live((...a) => S.tick(...a)) };

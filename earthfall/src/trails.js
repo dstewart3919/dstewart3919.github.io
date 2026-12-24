@@ -4,6 +4,7 @@
    a trail can also be seen from orbit. */
 import * as THREE from 'three';
 import { MOBILE, V3, eye, state, sunDir, LOG_PARS_V, LOG_V, LOG_PARS_F, LOG_F } from './world.js';
+import { movers } from './world.js';
 
 const N = MOBILE ? 8 : 14, M = 56, verts = N * M * 2;
 const P = new Float32Array(verts * 3), A = new Float32Array(verts * 4), g = new THREE.BufferGeometry(); // A: side, age (s), heat 0..1, how thick the smoke is
@@ -22,6 +23,7 @@ export function open({ w = 0.02, grow = 0.02, life = 25, smoke = 1, step = 0.05 
   T.n = 0; T.open = true; Object.assign(T, { w, grow, life, smoke, step, last: -9 }); const own = T.id = {};
   return { add(p, heat = 1) { if (T.id !== own) return; const now = state.t; if (T.n < 2 || now - T.last >= T.step) { if (T.n === M) { T.p.copyWithin(0, 3); T.t.copyWithin(0, 1); T.h.copyWithin(0, 1); T.n--; } T.n++; T.last = now; } const i = T.n - 1; T.p[i * 3] = p.x; T.p[i * 3 + 1] = p.y; T.p[i * 3 + 2] = p.z; T.t[i] = now; T.h[i] = heat; }, end() { if (T.id === own) T.open = false; } }; }
 const a = new V3(), b = new V3(), d = new V3(), s = new V3();
+movers.push((from, by, q) => { for (const T of list) for (let i = 0; i < T.n; i++) { a.fromArray(T.p, i * 3).sub(from).applyQuaternion(q).add(from).add(by); T.p[i * 3] = a.x; T.p[i * 3 + 1] = a.y; T.p[i * 3 + 2] = a.z; } });
 export function update(px) { // px: pixels per unit at distance 1
   let any = false; const now = state.t; mat.uniforms.uDay.value = 0.35 + 0.65 * Math.max(0, Math.min(1, a.copy(eye).normalize().dot(sunDir) * 4 + 0.6));
   for (let q = 0; q < N; q++) { const T = list[q], o0 = q * M * 2; if (T.n && !T.open && now - T.t[T.n - 1] > T.life) T.n = 0; if (T.n) any = true;

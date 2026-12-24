@@ -98,13 +98,16 @@ export function makeEntry(kind) {
 
 /** make the ship's skin glow where it meets the air. Returns set(k). The fleet's copies share these materials and stay cold */
 export function heatHull(model) {
-  const U = { uSkin: { value: 0 }, tHotN: { value: noiseTex() } }, done = new Set(); let now = 0;
+  const U = { uSoot: { value: 0 }, uSkin: { value: 0 }, tHotN: { value: noiseTex() } }, done = new Set(); let now = 0;
   model.traverse(o => { if (!o.isMesh) return; const p = o.geometry.attributes.position, n = o.geometry.attributes.normal, L = new Float32Array(p.count * 4);
     for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), back = Math.max(0, leadAt(x) - z); L[i * 4] = Math.min(1, 0.8 * Math.exp(-back / 1.7) + 0.38 * Math.exp(-back / 7) + 0.35 * Math.exp(-Math.max(0, 39 - z) / 9)) + 0.35 * Math.max(0, n.getZ(i)) ** 3 + (y < 0.2 ? 0.30 * Math.max(0, -n.getY(i)) : 0); /* hottest on the nose and the front edges, a dull red underneath */ L[i * 4 + 1] = x; L[i * 4 + 2] = y; L[i * 4 + 3] = z; }
     o.geometry.setAttribute('aLead', new THREE.BufferAttribute(L, 4)); o.onBeforeRender = () => { U.uSkin.value = now; }; o.onAfterRender = () => { U.uSkin.value = 0; };
     for (const m of [o.material].flat()) { if (done.has(m)) continue; done.add(m); m.customProgramCacheKey = () => 'hot-hull'; m.onBeforeCompile = s => { Object.assign(s.uniforms, U);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aLead; varying vec4 vLead;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLead=aLead;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSkin; uniform sampler2D tHotN; varying vec4 vLead;\n' + HEAT).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSkin, uSoot; uniform sampler2D tHotN; varying vec4 vLead;\n' + HEAT).replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        { vec3 g=reflectedLight.directSpecular; float l=max(g.r,max(g.g,g.b)); if(l>0.5) reflectedLight.directSpecular=g*(0.5+2.1*(1.0-exp(-(l-0.5)*0.35)))/l; } // the sun's shine on the hull stays a shine: past a point it would burn a whole wing out to white
+`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        if(uSoot>0.01){ float sn=texture2D(tHotN,vLead.yw*vec2(0.021,0.014)+0.3).r*0.6+texture2D(tHotN,vLead.yw*0.07).g*0.4; diffuseColor.rgb*=1.0-0.88*uSoot*smoothstep(0.62-0.45*uSoot,0.80-0.30*uSoot,sn); }
         if(uSkin>0.01){ float hn=texture2D(tHotN,vLead.yw*vec2(0.045,0.012)).r; float hT=uSkin*(vLead.x*1.25+(hn-0.5)*0.40*min(1.0,vLead.x*4.0)); totalEmissiveRadiance+=heatCol(hT)*0.55*smoothstep(0.02,0.3,hT); }`); }; m.needsUpdate = true; } });
-  return k => { now = k; };
+  return (k, soot = 0) => { now = k; U.uSoot.value = soot; };
 }

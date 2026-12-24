@@ -8,6 +8,7 @@ const SIZE = MOBILE ? 1024 : 2048, HALF = R * 4.4, cam = new THREE.OrthographicC
 const rt = new THREE.WebGLRenderTarget(SIZE, SIZE, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); rt.depthTexture = new THREE.DepthTexture(SIZE, SIZE); rt.depthTexture.type = THREE.UnsignedIntType;
 const mat = new THREE.ShaderMaterial({ side: THREE.DoubleSide, colorWrite: false, vertexShader: 'void main(){ gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }', fragmentShader: 'void main(){ gl_FragColor=vec4(1.0); }' });
 const bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
+let odd = false, of = null;
 export const S = { tShade: { value: rt.depthTexture }, uShM: { value: new THREE.Matrix4() }, uShOn: { value: 0 } };
 export const SHADE_V = `uniform mat4 uShM; varying vec3 vSh;`; // vSh=(uShM*worldPos).xyz
 export const SHADE_F = `uniform highp sampler2D tShade; uniform float uShOn; varying vec3 vSh;
@@ -19,6 +20,7 @@ export function draw(renderer, scene, B) {
   cam.left = -h; cam.right = h; cam.top = h; cam.bottom = -h; cam.near = R * 0.5 * s; cam.far = R * 14 * s; _c.copy(B.eye).multiplyScalar(-s); // its middle, seen from the camera
   cam.position.copy(_c).addScaledVector(sunDir, R * 7 * s); cam.up.set(0, 0, 1); cam.lookAt(_c); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
   S.uShM.value.copy(bias).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
+  if (MOBILE && (odd = !odd) && of === B) return; of = B; // on a phone the picture itself is drawn every other frame: the pieces turn slowly
   const was = scene.overrideMaterial, bg = scene.background; scene.overrideMaterial = mat; scene.background = null; renderer.setRenderTarget(rt); renderer.clear(); renderer.render(scene, cam); scene.overrideMaterial = was; scene.background = bg;
 }
 const _c = new V3();

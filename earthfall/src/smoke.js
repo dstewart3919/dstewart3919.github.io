@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { R, MOBILE, V3, sunDir, rand, LOG_PARS_V, LOG_V, LOG_PARS_F, LOG_F } from './world.js';
 
-export function makeSmoke(at) {
+export function makeSmoke(at) { const WS = at.sun;
 const { eye, state, Deform, Fire } = at;
 
 const N = MOBILE ? 240 : 460, VS = LOG_PARS_V + `attribute vec4 aA; attribute vec3 aB; uniform float uPx; varying vec4 vA; varying vec3 vB; varying float vF;
@@ -44,7 +44,7 @@ function update(dt, camera, viewH, flooding) {
   live = 0; const out = state.phase === 'gone' ? 5 : state.phase === 'cracking' ? 3 : 1;
   for (let i = 0; i < N; i++) { const o = i * 3, q = i * 4; if (age[i] >= 1) { A[q + 1] = 0; continue; } live++; age[i] += dt / life[i] * out; const t = Math.min(1, age[i]), slow = Math.exp(-t * 1.6);
     for (let k = 0; k < 3; k++) { w[o + k] += v[o + k] * slow * dt; p[o + k] = w[o + k] - (k === 0 ? eye.x : k === 1 ? eye.y : eye.z); }
-    const r = Math.hypot(w[o], w[o + 1], w[o + 2]); A[q] = sz[i] * (0.8 + 2.4 * Math.sqrt(t)); A[q + 1] = op[i] * Math.min(1, t * 8) * (1 - t) * (1 - t * 0.4); A[q + 3] = Math.min(1, Math.max(0, (w[o] * sunDir.x + w[o + 1] * sunDir.y + w[o + 2] * sunDir.z) / r * 4 + 0.5)); B[o + 1] *= Math.exp(-dt * 0.5); B[o + 2] += dt * 0.05; }
+    const r = Math.hypot(w[o], w[o + 1], w[o + 2]); A[q] = sz[i] * (0.8 + 2.4 * Math.sqrt(t)); A[q + 1] = op[i] * Math.min(1, t * 8) * (1 - t) * (1 - t * 0.4); A[q + 3] = Math.min(1, Math.max(0, (w[o] * WS.x + w[o + 1] * WS.y + w[o + 2] * WS.z) / r * 4 + 0.5)); B[o + 1] *= Math.exp(-dt * 0.5); B[o + 2] += dt * 0.05; }
   mesh.visible = live > 0; if (live) for (const k in g.attributes) g.attributes[k].needsUpdate = true;
 }
 return { mesh, puff, clear, update };
