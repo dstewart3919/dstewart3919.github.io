@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Object Generator</title>
+<style>
+  body { margin:0; background:#050510; color:#eee; font-family:system-ui,sans-serif; overflow:hidden; }
+  canvas { display:block; }
+  #ui { position:absolute; top:12px; left:12px; background:rgba(0,0,0,0.6); padding:8px 12px; border-radius:8px; }
+  button { background:#2a2a3a; color:#fff; border:1px solid #444; padding:6px 12px; border-radius:4px; cursor:pointer; }
+  button:hover { background:#3a3a4a; }
+</style>
+</head>
+<body>
+<div id="ui">
+  <button id="regen">Regenerate Objects</button>
+  <span style="margin-left:12px;opacity:0.7">Click canvas or button</span>
+</div>
+<canvas id="c"></canvas>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+  generate();
+}
+window.addEventListener('resize', resize);
+
+function rand(a,b){ return a + Math.random()*(b-a); }
+function randi(a,b){ return Math.floor(rand(a,b)); }
+
+function generate() {
+  ctx.fillStyle = '#050510';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+
+  const count = randi(12, 28);
+  for (let i = 0; i < count; i++) {
+    const x = rand(60, canvas.width-60);
+    const y = rand(60, canvas.height-60);
+    const size = rand(20, 90);
+    const hue = rand(0, 360);
+    const type = randi(0, 5);
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rand(0, Math.PI*2));
+    ctx.fillStyle = `hsla(${hue}, 70%, 55%, 0.85)`;
+    ctx.strokeStyle = `hsl(${hue}, 80%, 70%)`;
+    ctx.lineWidth = 2;
+
+    if (type === 0) { // circle
+      ctx.beginPath();
+      ctx.arc(0,0,size/2,0,Math.PI*2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (type === 1) { // rect
+      ctx.fillRect(-size/2, -size/2, size, size*rand(0.6,1.4));
+      ctx.strokeRect(-size/2, -size/2, size, size*rand(0.6,1.4));
+    } else if (type === 2) { // triangle
+      ctx.beginPath();
+      ctx.moveTo(0, -size/2);
+      ctx.lineTo(size/2, size/2);
+      ctx.lineTo(-size/2, size/2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (type === 3) { // polygon
+      const sides = randi(5, 9);
+      ctx.beginPath();
+      for (let s = 0; s < sides; s++) {
+        const a = (s / sides) * Math.PI*2;
+        const r = size/2 * rand(0.7, 1.1);
+        ctx.lineTo(Math.cos(a)*r, Math.sin(a)*r);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else { // star-ish
+      ctx.beginPath();
+      for (let s = 0; s < 10; s++) {
+        const a = (s / 10) * Math.PI*2;
+        const r = (s % 2 === 0) ? size/2 : size/4;
+        ctx.lineTo(Math.cos(a)*r, Math.sin(a)*r);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
+document.getElementById('regen').onclick = generate;
+canvas.onclick = generate;
+resize();
+</script>
+</body>
+</html>
