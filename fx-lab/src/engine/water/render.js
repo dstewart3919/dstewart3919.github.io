@@ -27,7 +27,9 @@ Predator.part('water', { fields: ["plOK"], methods: {
         if (geoOn) {
           gl.enable(gl.DEPTH_TEST);
           const WN = this.R.waterNear, near = WN && WN.place(P, X), wp = this.R.core.programs.water, ST = this.R.waterState, sky = p => RF.bindCube(p, 'uSkyCube', this.R.core.skyState.tex, 24);
-          const uni = { ...U, uWShaft: P.waterShafts === false || P.onShafts === false ? 0 : 1, uScene: g.T[0], uPl: { tex: X.buf.mirror.tex }, uPlanar: usePl ? 1 : 0, uOcOn: ocOn ? 1 : 0, uRes: [w, h], uRefD: V3.nrm([cam.f[0] * zoom + cam.u[0] * .7, cam.f[1] * zoom + cam.u[1] * .7, cam.f[2] * zoom + cam.u[2] * .7]), uWCol: hex2lin(P.waterCol), uAbs: P.absorb, uFoamI: P.foam, uFoamV: P.foamSpeed, uRefr: P.refract, uStride: { i: this.R.vegetation.wStride }, uBL: { u4: ZBL }, uFallM: { tex: this.fallMT && P.falls !== false ? this.fallMT : RF.dummy2D().tex } };
+          const uni = { ...U, uSeaE: P.seaEdge === false ? 0 : 1, uAtmK: 0, uWShaft: P.waterShafts === false || P.onShafts === false ? 0 : 1, uScene: g.T[0], uPl: { tex: X.buf.mirror.tex }, uPlanar: usePl ? 1 : 0, uOcOn: ocOn ? 1 : 0, uRes: [w, h], uRefD: V3.nrm([cam.f[0] * zoom + cam.u[0] * .7, cam.f[1] * zoom + cam.u[1] * .7, cam.f[2] * zoom + cam.u[2] * .7]), uWCol: hex2lin(P.waterCol), uAbs: P.absorb, uFoamI: P.foam, uFoamV: P.foamSpeed, uRefr: P.refract, uStride: { i: this.R.vegetation.wStride }, uBL: { u4: ZBL }, uFallM: { tex: this.fallMT && P.falls !== false ? this.fallMT : RF.dummy2D().tex } };
+          if (X.PN && X.atmK > .001 && P.seaEdge !== false)
+            Object.assign(uni, this.R.planet.seaLight(P, U.uSunC, U.uAmbS, X.atmK)); /* v204: from high up, the light the open sea round the map has */
           geUse(wp, uni);
           RF.bindCube(wp, 'uSkyCube', this.R.core.skyState.tex, 24); /* uFallM: the waterfall cells (ge_falls.js) */
           target(X.buf.fin);

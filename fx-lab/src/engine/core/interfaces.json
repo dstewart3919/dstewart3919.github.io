@@ -697,7 +697,8 @@
     "frame",
     "camera",
     "waterNear",
-    "waterState"
+    "waterState",
+    "planet"
    ],
    "uses": [
     "terrain",
@@ -707,6 +708,7 @@
     "lighting",
     "waterNear",
     "waterState",
+    "planet",
     "player",
     "effects",
     "emissive",
@@ -1513,6 +1515,7 @@
      "atmoParams",
      "bake",
      "spaceSun",
+     "seaLight",
      "draw",
      "atmoDraw"
     ],
@@ -1520,7 +1523,8 @@
      "bendR",
      "pcam",
      "atmoParams()",
-     "planetCam()"
+     "planetCam()",
+     "seaLight()"
     ],
     "engineNames": [
      "pcam",
@@ -8371,6 +8375,7 @@
     "sky": 2,
     "terrain": 1,
     "vegetation": 1,
+    "water": 1,
     "planet": 2,
     "gui": 1,
     "world.interiors": 2,
@@ -8500,6 +8505,7 @@
    "atmK": {
     "renderer": 1,
     "sky": 1,
+    "water": 2,
     "planet": 4,
     "renderer.prewarm": 3
    },
@@ -8849,7 +8855,7 @@
     "materials": 5
    },
    "R": {
-    "planet": 3,
+    "planet": 4,
     "sound.worklet": 3
    },
    "eyeB": {

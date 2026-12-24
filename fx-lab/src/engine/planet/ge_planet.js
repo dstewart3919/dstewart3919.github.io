@@ -20,6 +20,7 @@ class PlanetSystem extends PESystem {
     this.res = null;
     this.pcam = null;
     this.bendR = null;
+    this.seaT = { sig: '', T: [1, 1, 1] };
   }
   isOn(P) {
     return P.planet !== false && P.onPlanet !== false;
@@ -123,10 +124,11 @@ class PlanetSystem extends PESystem {
       vec3 transL(float h,float mu){ return texture(uTrans,vec2(.5+.5*sign(mu)*sqrt(abs(mu)),sqrt(clamp(h/uAtm.z,0.,1.)))).rgb; }
       float hash3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }`;
     const prog = geProgram(GE_HEAD + `in vec2 vUv; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_WAVES} ${GE_SEASUN} ${ATM}
-      uniform vec3 uRoB0,uFB,uRB,uUB,uWCol,uRefD; uniform float uUnder,uPR,uH,uClK,uClFar,uGeo,uMacOn,uShellH,uBandK,uAtmK,uPlanar,uWindK,uDrift,uCT,uCSpan,uOcR,uClR; uniform vec2 uRes;
+      uniform vec3 uRoB0,uFB,uRB,uUB,uWCol,uRefD; uniform float uUnder,uPR,uH,uClK,uClFar,uGeo,uMacOn,uShellH,uBandK,uAtmK,uPlanar,uWindK,uDrift,uCT,uCSpan,uOcR,uClR,uSeaE,uNearR; uniform vec2 uRes;
       uniform samplerCube uSkyCube,uCubeA,uCubeB; uniform sampler2D uMac,uT,uW,uPlants,uPl; uniform mat4 uVP;
       /* a direction in the planet's frame -> the frame of the ground at the point whose up is n (so the sky, the sun and reflections are local to each place) */
       vec3 toLocal(vec3 v,vec3 n){ float sh=length(n.xz); if(sh<1e-7) return v; vec2 d=n.xz/sh; float a=dot(v.xz,d); vec2 t=v.xz-a*d; float a2=a*n.y-v.y*sh; return vec3(t.x+a2*d.x,a*sh+v.y*n.y,t.y+a2*d.y); }
+      ${GE_RIM}
       vec2 chartQ(vec3 n){ float sh=length(n.xz); return sh<1e-9?vec2(0.):n.xz/sh*(atan(sh,n.y)*uPR); }
       /* nearest hit of a ray with a sphere, from the camera's height above it (kept as a separate number, so a camera a metre above a 100 km sphere still works in 32-bit) */
       float hitS(vec3 oc,vec3 rd,float Rr,float h){ float b=dot(oc,rd), c=h*(h+2.*Rr), dc=b*b-c; if(dc<0.) return -1.; float sq=sqrt(dc); if(c>0.) return b>0.?-1.:c/(-b+sq); return -b+sq; }
@@ -176,23 +178,26 @@ class PlanetSystem extends PESystem {
         else { vec3 X=uRoB+rd*t, n=normalize(X-C); vec2 q=chartQ(n); float hw=(.5-.5/256.)*uS; bool tile=abs(q.x)<hw&&abs(q.y)<hw, band=false;
           if(uUnder>.5&&!tile){ o0=vec4(0.,0.,0.,6e4); return; }   /* the camera is under the sea: this surface is where a ray from 1 m ABOVE the sea would meet it, which is not what the diver sees.
              Nothing is drawn here: the sea bed and the sea's underside carried on past the map (the skirt, see GE_GRID) cover it, and the underwater composite fogs the rest */
-          if(tile&&uGeo>.75){ if(max(abs(q.x),abs(q.y))<hw-8.){ o0=vec4(0.,0.,0.,uOcR>0.?4.9e4:min(t,4.9e4)); return; }   /* under the ocean surface's mesh a bed the terrain does not draw (too deep to matter) is deep water, not a floor at the surface */ tile=false; band=true; }   /* the island's own geometry is drawn over this. Its last 8 m are
+          if(tile&&uGeo>.75){ if(max(abs(q.x),abs(q.y))<hw-8.){ o0=vec4(0.,0.,0.,uOcR>0.||uSeaE>.5?4.9e4:min(t,4.9e4)); return; }   /* under the ocean surface's mesh a bed the terrain does not draw (too deep to matter) is deep water, not a floor at the surface */ tile=false; band=true; }   /* the island's own geometry is drawn over this. Its last 8 m are
              shaded as open sea at the far depth, so wherever the island's water mesh leaves a gap at the edge (its waves rise and fall, this surface does not) the sea shows, not a dotted black line */
-          if(uGeo>.25&&!tile&&!band){ vec4 cp=uVP*vec4(X,1.); gl_FragDepth=clamp(cp.z/cp.w*.5+.5,0.,1.); }   /* the sea outside the map has a depth, so the map's sea bed cannot be seen through its open side */
+          if(uGeo>.25&&!tile&&(!band||(uSeaE>.5&&hw-max(abs(q.x),abs(q.y))<.3+3.*t/(uZoom*uRes.y)/max(dot(-rd,n),.03)))){   /* v204: and the last pixels of the map, so no bed glints through the seam */ vec4 cp=uVP*vec4(X,1.); gl_FragDepth=clamp(cp.z/cp.w*.5+.5,0.,1.); }   /* the sea outside the map has a depth, so the map's sea bed cannot be seen through its open side */
           vec3 V=toLocal(rd,n), Lc=toLocal(uSunL,n); float rel=clamp(smoothstep(-.12,.25,Lc.y)/day0,0.,1.6), lod=max(0.,log2(t*lodK/max(-V.y,.08))), hgt=0.;
           /* shadow of the clouds: near the island from the cloud engine's own map, further off from the planet's cloud layers */
           vec3 Xs=X+uSunL*(uShellH/max(dot(uSunL,n),.15)); vec2 cs=cloudS(normalize(Xs-C),lod+1.); float nearK=uClK*(1.-smoothstep(4000.,12000.,length(q)))*(uClR>.5?1.-smoothstep(.7,.98,max(abs(q.x),abs(q.y))*2.*uCsU.x):1.), sh=mix(mix(1.-.6*uCSp.y*min(cs.x+cs.y*.3,1.),1.-.36*uCSp.y*uCSp.z,uClR*uClK),geCloudSh(vec3(q.x,0.,q.y)),nearK);
           vec3 sun=sunAt(0.,Lc.y,rel);
           if(tile){ /* the island from far away: the baked ground texture, the height map for its relief, the water map for its lakes and sea, the plant maps for its forests */
             vec2 uv=q/uS+.5; vec4 tt=texture(uT,uv); float wd=texture(uW,uv).r, e=1./256., cl=uS*e; hgt=max(tt.r+wd,0.);
-            if(wd>.05||(uSeaOn>.5&&tt.r<0.)) col=ocean(q,V,Lc,t,sun,ambAt(Lc.y,rel,1.),rel,sh,1.-smoothstep(1.,9.,max(wd,-tt.r)),0.);
+            if(wd>.05||(uSeaOn>.5&&tt.r<0.)) { float eK=uSeaE>.5?geRim(uv-.5,-tt.r):0.; col=ocean(q,V,Lc,t,sun,ambAt(Lc.y,rel,1.),rel,uSeaE>.5?mix(1.,sh,.55):sh,(1.-smoothstep(1.,9.,max(wd,-tt.r)))*(1.-eK),0.); }
             else { vec3 nn=normalize(vec3(texture(uT,uv-vec2(e,0.)).r-texture(uT,uv+vec2(e,0.)).r,2.*cl,texture(uT,uv-vec2(0.,e)).r-texture(uT,uv+vec2(0.,e)).r));
               vec4 mc=texture(uMac,uv), pl=texture(uPlants,uv); vec3 alb=uMacOn>.5?mc.rgb*mc.rgb:vec3(.2,.24,.13); alb=mix(alb,vec3(.025,.06,.022),clamp((pl.r+pl.g)*.9+pl.b*.35,0.,.8));
               col=alb*(sun*max(dot(nn,Lc),0.)*sh+ambAt(Lc.y,rel,nn.y*.5+.5))*uExp; } }
           else { vec3 Pp=planetP(n); vec4 la=textureLod(uCubeA,Pp,lod); float cont=la.a-.5;
-            if(cont<0.){ float away=smoothstep(uS*.55,uS*4.,max(abs(q.x),abs(q.y)));   /* around the island the open sea starts as the same water the map's edge ends with, so no square shows */ col=ocean(q,V,Lc,t,sun,ambAt(Lc.y,rel,1.),rel,sh,smoothstep(-.035,0.,cont)*away,smoothstep(-.04,-.3,cont)*away); float ice=smoothstep(.8,.86,abs(Pp.y)+noise(Pp*40.)*.04); col=mix(col,vec3(.7,.75,.8)*(sun*max(Lc.y,0.)*sh+ambAt(Lc.y,rel,1.))*uExp*.5,ice);
+            if(cont<0.){ float away=smoothstep(uS*.55,uS*4.,max(abs(q.x),abs(q.y))), shW=sh;   /* around the island the open sea starts as the same water the map's edge ends with, so no square shows */
+              /* v204 (uSeaE): round, not square; the dip the planet's map has round the island (so no other land comes near) is no longer painted as a dark ring; and cloud shadows are as soft as on the island's own water, growing to full strength further out */
+              if(uSeaE>.5){ float ql=length(q), nr=exp(-pow(ql/(uPR*uNearR),2.)); cont=min(cont+.5*nr,-.12*nr-.0001); away=smoothstep(uS*.6,uS*9.,ql); shW=mix(1.,sh,mix(.55,1.,smoothstep(uS*3.,uS*12.,ql))); }
+              col=ocean(q,V,Lc,t,sun,ambAt(Lc.y,rel,1.),rel,shW,smoothstep(-.035,0.,cont)*away,smoothstep(-.04,-.3,cont)*away); float ice=smoothstep(.8,.86,abs(Pp.y)+noise(Pp*40.)*.04); col=mix(col,vec3(.7,.75,.8)*(sun*max(Lc.y,0.)*sh+ambAt(Lc.y,rel,1.))*uExp*.5,ice);
               float nearF=1.-smoothstep(uS*.55,uS*1.6,max(abs(q.x),abs(q.y)));   /* the sea floor carried on past the map (its nearest edge repeated), seen through the same water, so the map's square does not show */
-              if(nearF>0.){ vec2 ue=clamp(q/uS+.5,.002,.998); float fd=max(-texture(uT,ue).r,.5), th=min(fd/max(-V.y,.06),60.); vec3 Tr=exp(-th*.2*vec3(1.,.22,.12)), mc=texture(uMac,ue).rgb;
+              if(nearF>0.&&uSeaE<.5){ vec2 ue=clamp(q/uS+.5,.002,.998); float fd=max(-texture(uT,ue).r,.5), th=min(fd/max(-V.y,.06),60.); vec3 Tr=exp(-th*.2*vec3(1.,.22,.12)), mc=texture(uMac,ue).rgb;
                 vec3 fl=(uMacOn>.5?mc*mc:vec3(.35,.3,.22))*(sun*max(Lc.y,0.)*sh+ambAt(Lc.y,rel,1.))*uExp; col+=fl*Tr*nearF*(1.-(.04+.96*pow(1.-max(-V.y,0.),5.)))*.9; }
               if(uOcR>0.&&t<uOcR&&ice<.01){ col=vec3(0.); outA=4.9e4; gl_FragDepth=1.; ocSkip=true; } }   /* the ocean surface's mesh draws the sea here (water/ocean_surface.js): deep water behind it, and no depth of its own */
             else { vec3 Ls=planetP(uSunL), tg=normalize(Ls-Pp*dot(Ls,Pp)+1e-5); float c2=textureLod(uCubeA,normalize(Pp+tg*.006),lod).a-.5, bump=clamp(1.-(c2-cont)*26.,.45,1.6);   /* relief: the land's height is read again a step toward the sun */
@@ -265,13 +270,30 @@ class PlanetSystem extends PESystem {
     const k = .06 + .94 * geSS(-.06, .03, e);
     return [2.85 * k, 2.78 * k, 2.62 * k];
   }
+  /* v204: from high up the planet's sea turns from the ground's sunlight to the light seen from space (sunAt, ambAt in the shader: k = atmK). The map's own water asks here for
+     the same light, else the map shows as a lighter square. The air's transmittance is the lut's integral, for the sun from sea level, kept until the sun or the air changes. */
+  seaLight(P, sun, amb, k) {
+    const A = this.atmoParams(P), mu = this.R.frame.sunL[1], R = P.planetR * 1000, sig = [mu.toFixed(4), R, A.HR].join('|');
+    if (this.seaT.sig !== sig) {
+      const b = R * mu, tT = -b + Math.sqrt(b * b + A.Ht * (2 * R + A.Ht)), ds = tT / 40;
+      let r = 0, m = 0;
+      for (let i = 0; i < 40; i++) {
+        const t = (i + .5) * ds, h = Math.max(Math.sqrt(R * R + t * t + 2 * R * t * mu) - R, 0);
+        r += Math.exp(-h / A.HR);
+        m += Math.exp(-h / A.HM);
+      }
+      this.seaT = { sig, T: mu < 0 ? [0, 0, 0] : A.BR.map(c => Math.exp(-(c * r + A.BM * 1.11 * m) * ds)) };
+    }
+    const S = this.spaceSun(), d = (.12 + .88 * geSS(-.25, .2, mu)) * .75 * S[1] / 2.78, mix = (a, c) => a + (c - a) * k;
+    return { uSunC: sun.map((c, i) => mix(c, S[i] * this.seaT.T[i])), uAmbS: amb.map((c, i) => mix(c, [.16, .22, .34][i] * d + [.003, .004, .008][i])), uAtmK: k };
+  }
   /* the background of the frame: sky, the sea and the planet. X = this frame's planet camera and fades. */
   draw(P, U, X, g) {
     this.build();
     this.bake(P, X.R);
     const N = this.res, RF = FXR.refl, A = this.atmoParams(P), sp = P.cloudSpeedP ?? 1;
     geUse(N.prog, { ...U, uRoB0: X.eyeB, uFB: X.camB.f, uRB: X.camB.r, uUB: X.camB.u, uPR: X.R, uH: X.alt, uClK: X.volK, uClFar: X.clFar, uGeo: X.geo, uOcR: (this.R.ocean && X.geo > .75 && this.R.ocean.active(P)) ? this.R.ocean.reach : 0, uMacOn: this.R.terrain.mac && this.R.terrain.mac.ok ? 1 : 0, uShellH: X.shellH, uBandK: X.bandK, uAtmK: X.atmK,
-      uPlanar: X.usePl ? 1 : 0, uPl: { tex: this.R.frame.pl.tex }, uRes: [g.w, g.h], uRefD: X.refD, uWCol: hex2lin(P.waterCol), uWindK: X.wk, uDrift: this.R.core.time * .0012 * sp, uCT: this.R.core.time * .025 * sp, uCSpan: .07, uTrans: N.trans, uClR: X.cloudR > 0 ? 1 : 0, uAtm: [A.HR, A.HM, A.Ht, A.I], uSunSpace: this.spaceSun() });
+      uPlanar: X.usePl ? 1 : 0, uPl: { tex: this.R.frame.pl.tex }, uRes: [g.w, g.h], uRefD: X.refD, uWCol: hex2lin(P.waterCol), uWindK: X.wk, uDrift: this.R.core.time * .0012 * sp, uCT: this.R.core.time * .025 * sp, uCSpan: .07, uTrans: N.trans, uClR: X.cloudR > 0 ? 1 : 0, uSeaE: P.seaEdge === false ? 0 : 1, uNearR: 7 * this.R.terrain.size / X.R, uAtm: [A.HR, A.HM, A.Ht, A.I], uSunSpace: this.spaceSun() });
     RF.bindCube(N.prog, 'uSkyCube', this.R.core.skyState.tex, 24);
     RF.bindCube(N.prog, 'uCubeA', N.land.tex, 25);
     RF.bindCube(N.prog, 'uCubeB', N.cloud.tex, 26);

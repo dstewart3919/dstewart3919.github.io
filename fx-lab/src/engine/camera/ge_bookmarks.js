@@ -53,6 +53,15 @@ const GE_BM_STD = [
   { name: 'sky edge of space', mode: GE_CAM[3], fly: { at: 'shore', up: 7000, turn: Math.PI, pitch: -.22, speed: 0 }, hour: 13 },
   { name: 'sky dusk', mode: GE_CAM[3], fly: { at: 'shore', up: 1700, turn: Math.PI, pitch: -.1, speed: 0 }, hour: 18.4 },
   { name: 'sky night', mode: GE_CAM[3], fly: { at: 'shore', up: 3000, turn: Math.PI, pitch: -.14, speed: 0 }, hour: 23 },
+  /* where the map's own sea meets the open sea (v204): close to the line, over a corner, from the side, and straight down from 1.5 to 20 km. Every release's check measures the colour step there (tools/pe_check.cjs) */
+  { name: 'map edge close', mode: GE_CAM[3], fly: { map: [-.133, 60, -.622], yaw: .35, pitch: -.35, speed: 0 }, hour: 13 },
+  { name: 'map edge', mode: GE_CAM[3], fly: { map: [-.067, 150, -.711], yaw: .5, pitch: -.45, speed: 0 }, hour: 13 },
+  { name: 'map edge corner', mode: GE_CAM[3], fly: { map: [-.68, 230, -.68], yaw: .78, pitch: -.34, speed: 0 }, hour: 13 },
+  { name: 'map edge side', mode: GE_CAM[3], fly: { map: [0, 900, -2.89], yaw: 0, pitch: -.33, speed: 0 }, hour: 13 },
+  { name: 'map above 1500 m', mode: GE_CAM[3], fly: { map: [0, 1500, 0], yaw: 0, pitch: -1.55, speed: 0 }, hour: 13 },
+  { name: 'map above 4 km', mode: GE_CAM[3], fly: { map: [0, 4000, 0], yaw: 0, pitch: -1.55, speed: 0 }, hour: 13 },
+  { name: 'map above 9 km', mode: GE_CAM[3], fly: { map: [0, 9000, 0], yaw: 0, pitch: -1.55, speed: 0 }, hour: 13 },
+  { name: 'map above 20 km', mode: GE_CAM[3], fly: { map: [0, 20000, 0], yaw: 0, pitch: -1.55, speed: 0 }, hour: 13 },
   { name: 'effect object', mode: GE_CAM[0], at: 'effect', view: { pitch: 8 } },
   { name: 'sunset', mode: GE_CAM[0], view: { tx: 10, tz: 10, camDist: 420, pitch: 16, orbit: -1.9 }, hour: 18.6 },
   { name: 'night', mode: GE_CAM[0], view: { tx: 10, tz: 10, camDist: 300, pitch: 20, orbit: .75 }, hour: 23.5 },
@@ -278,7 +287,7 @@ Predator.part('camera', { fields: ["bmA", "bmAt", "bmL", "ot", "sayEl", "sayT"],
         const f = b.fly || {};
         if (!this.G.fly)
           this.G.flyStart();
-        let pos = f.pos, yaw = f.yaw;
+        let pos = f.pos || (f.map && [f.map[0] * this.R.terrain.size, f.map[1], f.map[2] * this.R.terrain.size]), yaw = f.yaw; /* map: x and z in map widths from the middle, height in m */
         if (!pos) {
           const A = this.G.bmAnchor(f.at || b.at || 'spawn');
           pos = [A.x, f.bed != null ? this.R.terrain.heightAt(A.x, A.z) + f.bed : Math.max(this.R.terrain.heightAt(A.x, A.z), sea) + (f.up ?? 30), A.z]; /* bed: metres above the ground, under water or not */

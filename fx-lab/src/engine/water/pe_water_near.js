@@ -8,14 +8,14 @@
    Settings (Water): waterField, causNear, causFar, waterNear, rainRings, riverStyle. Uses no texture of its own.
    ===================================================================== */
 const GE_WVS_NEAR = () => `#version 300 es
-  precision highp float; precision highp int; precision highp sampler2D; uniform sampler2D uT,uW; uniform mat4 uVP; uniform float uTime,uS; uniform int uN; uniform vec4 uWNr,uWSt; uniform float uWCells; ${GE_FRZ_VS}
+  precision highp float; precision highp int; precision highp sampler2D; uniform sampler2D uT,uW; uniform mat4 uVP; uniform float uTime,uS,uSeaE; uniform int uN; uniform vec4 uWNr,uWSt; uniform float uWCells; ${GE_FRZ_VS}
   ${GE_WAVES} ${GE_WAKE} ${GE_BEND} out vec3 vP; out vec2 vQ;
 #if defined(GE_FIELD)&&!defined(GE_FFTSEA)
   uniform highp sampler2DArray uFG; uniform vec4 uFL,uFSV;
 #endif
   vec4 cornerY(ivec2 c){ c=clamp(c,ivec2(0),ivec2(uN-1)); vec4 t=texelFetch(uT,c,0); float d=texelFetch(uW,c,0).r, y; if(d>.01) y=t.r+d; else if(t.a>.5&&t.r<-.5) y=0.; else { float s=0., k=0.;
       for(int i=0;i<4;i++){ ivec2 q=clamp(c+(i==0?ivec2(-1,0):i==1?ivec2(1,0):i==2?ivec2(0,-1):ivec2(0,1)),ivec2(0),ivec2(uN-1)); float dn=texelFetch(uW,q,0).r; if(dn>.01){ s+=texelFetch(uT,q,0).r+dn; k+=1.; } } y=k>0.?min(s/k,t.r):t.r-7.; }
-    vec2 xz=((vec2(c)+.5)/float(uN)-.5)*uS, g; float cr, w=0., k=t.a*smoothstep(.3,4.,d)*frzK(-t.r);
+    vec2 xz=((vec2(c)+.5)/float(uN)-.5)*uS, g; float cr, w=0., k=t.a*smoothstep(.3,4.,d)*frzK(-t.r)*(1.-uSeaE*smoothstep(.465,.497,max(abs(xz.x),abs(xz.y))/uS));
 #ifndef GE_FFTSEA
     if(k>0.) w=geWave(xz,uTime,g,cr)*k*uWSt.w;
 #endif

@@ -216,10 +216,10 @@ roads: the part of  that belongs to this system
 vegetation: the part of  that belongs to this system
 
 
-## `engine/water/shaders.js` — 15 KB
+## `engine/water/shaders.js` — 17 KB
 water: the part of  that belongs to this system
 
-Top-level names: `GE_WAKE`, `GE_WVS`
+Top-level names: `GE_RIM`, `GE_WAKE`, `GE_WVS`
 
 
 ## `engine/core/pe_core.js` — 16 KB
@@ -497,7 +497,7 @@ planet: the part of  that belongs to this system
 Top-level names: `GPL`
 
 
-## `engine/planet/ge_planet.js` — 30 KB
+## `engine/planet/ge_planet.js` — 32 KB
 planet: the map on a sphere, open sea and planet pass, planet camera
 
 
@@ -748,7 +748,7 @@ window.GE: keys, get, set, camera, objects, probe, profile, scene, load, link (s
 Top-level names: `GE`
 
 
-## `engine/camera/ge_bookmarks.js` — 26 KB
+## `engine/camera/ge_bookmarks.js` — 27 KB
 camera bookmarks, standard views, named places, survey, GE.shots (the render farm in the page)
 
 Top-level names: `GE_BM_STD`

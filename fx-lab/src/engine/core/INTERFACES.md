@@ -209,7 +209,7 @@ Files: `roads/roads.js` (made of parts: old-form methods, `this` is the engine; 
 ### water (`R.water`, global `WaterSys`)
 
 Files: `water/ge_water.js`, `water/render.js`, `water/ge_under.js`, `water/sea_probe.js`, `water/play.js`, `water/falls_system.js` (made of parts: old-form methods, `this` is the engine; their own reaches are in engine/SYSTEMS.md)
-- **Needs:** none declared; optional terrain, vegetation, ocean, lighting, player, effects, emissive, weather, sea, frame, camera, waterNear, waterState; uses R.terrain, R.core, R.vegetation, R.ocean, R.lighting, R.waterNear, R.waterState, R.player, R.effects, R.emissive, R.weather, R.sea, R.frame, R.bufs, R.n, R.tris, R.vao, R.np, R.pvao, R.emit, R.lipE, R.camera
+- **Needs:** none declared; optional terrain, vegetation, ocean, lighting, player, effects, emissive, weather, sea, frame, camera, waterNear, waterState, planet; uses R.terrain, R.core, R.vegetation, R.ocean, R.lighting, R.waterNear, R.waterState, R.planet, R.player, R.effects, R.emissive, R.weather, R.sea, R.frame, R.bufs, R.n, R.tris, R.vao, R.np, R.pvao, R.emit, R.lipE, R.camera
 - **Provides:** composeT, wake, waterStart, waterFixed, step, settle, drain, activity, bake, shoreMap, passPlanar, passWater, waveJS, uwU, seaWave, seaProbe, stillWaterAt, waterAt, fallsFind, fallsMesh, fallsBuild, fallsUpdate, fallsDraw, fallsHud; interface seaBase, WD, bakeAtStep, dShore, falls, live, peakY, plOK, sea, shDirty, simPasses, stateText, uw, compose(), fallsMeshAlt(), oceanB(), stillWaterAt(), wake(), waterAt(), waterFixed(), fallsKey
 - **Reaches into the engine object (0):** none
 
@@ -274,7 +274,7 @@ Files: `gui/render.js`, `gui/play.js` (made of parts: old-form methods, `this` i
 
 Files: `planet/ge_planet.js`
 - **Needs:** terrain, water, player, camera, frame; optional ocean; uses R.terrain, R.player, R.camera, R.water, R.frame, R.ocean, R.core
-- **Provides:** isOn, cam, build, atmoParams, bake, spaceSun, draw, atmoDraw; interface bendR, pcam, atmoParams(), planetCam(); engine names pcam, bendR, pn, planetCam(), planetInit(), atmoParams(), planetBake(), planetDraw(), atmoDraw()
+- **Provides:** isOn, cam, build, atmoParams, bake, spaceSun, seaLight, draw, atmoDraw; interface bendR, pcam, atmoParams(), planetCam(), seaLight(); engine names pcam, bendR, pn, planetCam(), planetInit(), atmoParams(), planetBake(), planetDraw(), atmoDraw()
 - **Reaches into the engine object (0):** none
 
 ### effects (`R.effects`, global `FxSys`)
@@ -1036,7 +1036,7 @@ Every render pass is called with one object `X` for the frame (`Predator.render`
 | `N` | core.frame | vegetation, lighting |
 | `NC` | vegetation | renderer, lighting, gui, lighting.horizon, lighting.shadowFilter |
 | `P` | core.frame, effects | renderer, worldgen.rules, materials, sky, terrain, core.frame, vegetation, decals, lighting, water, planet, gui, effects, water.sea, vegetation.touch, worldgen.winter, terrain.stream, world.interiors, ai.nav, lighting.horizon, lighting.probes, terrain.fixes, lighting.shadowFilter, lighting.shaftMedium, water.bedShadow, groundstate, entities.manager, camera, water.boat, water.ocean, water.spray, renderer.glstate, lighting.lights, lighting.streetLamps, lighting.deferred, lighting.clusters, lighting.ssao, renderer.ssr, renderer.rtrace, water.reflfix, renderer.prewarm, renderer.postAudit, living.fauna, water.faucets, water.near, water.state, renderer.velocity, renderer.taaSharp, renderer.hidden, volcano |
-| `PN` | core.frame | renderer, sky, terrain, vegetation, planet, gui, world.interiors, water.ocean, renderer.prewarm, water.near |
+| `PN` | core.frame | renderer, sky, terrain, vegetation, water, planet, gui, world.interiors, water.ocean, renderer.prewarm, water.near |
 | `Pm` | core.frame | water |
 | `RF` | core.frame | renderer, sky, water, water.ocean, water.faucets |
 | `Rp` | core.frame | renderer, terrain, terrain.stream, water.ocean, water.spray, renderer.velocity |
@@ -1054,7 +1054,7 @@ Every render pass is called with one object `X` for the frame (`Predator.render`
 | `ambS` | core.frame | renderer, water, world.interiors, lighting.probes, water.ocean, water.spray, core.bgJobs |
 | `asleep` | rocks | rocks |
 | `aspect` | core.frame | renderer, sky, vegetation, lighting, planet, water.ocean, water.spray, lighting.clusters, renderer.postAudit, renderer.velocity, volcano |
-| `atmK` | core.frame, renderer.prewarm | renderer, sky, planet, renderer.prewarm |
+| `atmK` | core.frame, renderer.prewarm | renderer, sky, water, planet, renderer.prewarm |
 | `buf` | core.frame | renderer, sky, core.frame, water, renderer.ssr, renderer.emissive, water.faucets, volcano |
 | `busy` | materials | materials |
 | `cam` | core.frame | renderer, sky, vegetation, lighting, water, planet, water.ocean, water.spray, lighting.clusters, renderer.ssr, renderer.prewarm, renderer.postAudit, water.near, renderer.velocity, renderer.hidden, volcano |
