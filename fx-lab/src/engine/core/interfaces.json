@@ -1500,8 +1500,8 @@
     "player",
     "camera",
     "water",
-    "ocean",
     "frame",
+    "ocean",
     "core"
    ],
    "undeclared": [],
@@ -1512,6 +1512,7 @@
      "build",
      "atmoParams",
      "bake",
+     "spaceSun",
      "draw",
      "atmoDraw"
     ],
@@ -8073,6 +8074,12 @@
     "sky": 1,
     "world.interiors": 1
    },
+   "cloudR": {
+    "sky": 1
+   },
+   "cloudOver": {
+    "sky": 1
+   },
    "P": {
     "core.frame": 1,
     "effects": 2
@@ -8361,7 +8368,7 @@
    },
    "PN": {
     "renderer": 3,
-    "sky": 1,
+    "sky": 2,
     "terrain": 1,
     "vegetation": 1,
     "planet": 2,
@@ -8492,6 +8499,7 @@
    },
    "atmK": {
     "renderer": 1,
+    "sky": 1,
     "planet": 4,
     "renderer.prewarm": 3
    },
@@ -8730,6 +8738,13 @@
     "renderer.prewarm": 1,
     "renderer.postAudit": 2,
     "renderer.velocity": 6
+   },
+   "cloudR": {
+    "renderer": 1,
+    "planet": 2
+   },
+   "cloudOver": {
+    "renderer": 1
    },
    "res": {
     "materials": 5,

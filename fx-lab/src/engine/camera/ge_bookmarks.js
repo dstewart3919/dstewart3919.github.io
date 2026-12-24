@@ -46,6 +46,13 @@ const GE_BM_STD = [
   { name: 'player first', mode: GE_CAM[2], player: { at: 'spawn' } },
   { name: 'player road', mode: GE_CAM[1], player: { at: 'road' } },
   { name: 'fly', mode: GE_CAM[3], fly: { at: 'shore', up: 38, turn: Math.PI, pitch: -.12, speed: 30 } },
+  /* the sky from the inside (v200): below, just above and high over the clouds, the way to space, dusk and night. Every release's check looks at these (tools/pe_check.cjs) */
+  { name: 'sky under clouds', mode: GE_CAM[3], fly: { at: 'shore', up: 260, turn: Math.PI, pitch: -.02, speed: 0 }, hour: 13 },
+  { name: 'sky over clouds', mode: GE_CAM[3], fly: { at: 'shore', up: 900, turn: Math.PI, pitch: -.08, speed: 0 }, hour: 13 },
+  { name: 'sky high', mode: GE_CAM[3], fly: { at: 'shore', up: 2600, turn: Math.PI, pitch: -.14, speed: 0 }, hour: 13 },
+  { name: 'sky edge of space', mode: GE_CAM[3], fly: { at: 'shore', up: 7000, turn: Math.PI, pitch: -.22, speed: 0 }, hour: 13 },
+  { name: 'sky dusk', mode: GE_CAM[3], fly: { at: 'shore', up: 1700, turn: Math.PI, pitch: -.1, speed: 0 }, hour: 18.4 },
+  { name: 'sky night', mode: GE_CAM[3], fly: { at: 'shore', up: 3000, turn: Math.PI, pitch: -.14, speed: 0 }, hour: 23 },
   { name: 'effect object', mode: GE_CAM[0], at: 'effect', view: { pitch: 8 } },
   { name: 'sunset', mode: GE_CAM[0], view: { tx: 10, tz: 10, camDist: 420, pitch: 16, orbit: -1.9 }, hour: 18.6 },
   { name: 'night', mode: GE_CAM[0], view: { tx: 10, tz: 10, camDist: 300, pitch: 20, orbit: .75 }, hour: 23.5 },

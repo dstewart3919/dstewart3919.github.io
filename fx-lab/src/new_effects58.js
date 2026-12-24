@@ -1668,14 +1668,27 @@ const CloudSurf={
   // the cloud layer's base and top as uniforms (they were constants), and an in-cloud lightning glow.
   PATCHES:[ ['#define sat(x)','uniform vec3 uSunTint, uSkyTint, uCloudTint, uGroundTint, uFlashC; uniform vec2 uFlashP;\n#define sat(x)',1],
     ['const float BASE = 1400., TOP = 9400., HI0 = 10400., HI1 = 11300.;','uniform float uCB, uCT;\n#define BASE uCB\n#define TOP uCT\nconst float HI0 = 10400., HI1 = 11300.;',0],
+    /* v200: the world's radius in the clouds' metres (it was the Earth's, fixed), so clouds and horizon curve with the planet they are over. skyD: the sky table knows the Earth's
+       horizon; the lower sky is stretched down, smoothly, so that this planet's own horizon reads the table's */
+    ['const float RGM = 6360000.;',`uniform float uRGM; uniform float uNoCl;
+#define RGM uRGM
+vec3 skyD(vec3 rd){ if(uRGM > 6.3e6) return rd; float e = asin(clamp(rd.y, -1., 1.)), dE = atan(sqrt(uAlt*(12720000. + uAlt)), 6360000.), dP = atan(sqrt(uAlt*(2.*uRGM + uAlt)), uRGM), e1 = .25 + 1.3*dP, w = clamp((e1 - e)/(e1 + dP), 0., 1.);
+  float q = e > -dP ? e + (dP - dE)*w*w : -dE + (e + dP)*(1.5707963 - dE)/(1.5707963 - dP); return vec3(rd.xz/max(length(rd.xz), 1e-5)*cos(q), sin(q)).xzy; }`,0],
+    ['vec3 Lfull = skyLUT(uSky, rd, ','vec3 Lfull = skyLUT(uSky, skyD(rd), ',0],
+    /* the sky's own stand-in ground (sea, land, cloud shadows) goes as the camera climbs over a planet that draws its own: distant land fades into this picture, and showed it as streaks and a dark square */
+    [`float g1, g2;
+  if(sphRoots(a, mu, sxz, RGM, g1, g2) && g1 > 0.){`,`float g1, g2; vec3 cAir = col; bool gHit = sphRoots(a, mu, sxz, RGM, g1, g2) && g1 > 0.;
+  if(gHit && uRGM < 6.3e6 && uAlt >= 1400.){}
+  else if(gHit){`,0],
+    ['col += g*exp(-od*t/8.);','col += g*exp(-od*t/8.); if(uRGM < 6.3e6) col = mix(col, cAir, max(smoothstep(600., 1400., uAlt), smoothstep(3000., 12000., t)));',0],
     ['const float LH = TOP - BASE;','float LH = TOP - BASE;',0],
     ['vec3 sunE = transLUT(uTrans, h*1e-3, cz)*uLightI;','vec3 sunE = transLUT(uTrans, h*1e-3, cz)*uLightI*uSunTint;',0],
     ['vec3 sunE = transLUT(uTrans, 0.02, cz)*uLightI;','vec3 sunE = transLUT(uTrans, 0.02, cz)*uLightI*uSunTint;',0],
     ['vec3 La = ambTop*1.4*','vec3 La = ambTop*uSkyTint*1.4*',0],
-    ['vec3 col = skyLUT(uSky, rd, altKm, uSun)*uLightI;','vec3 col = skyLUT(uSky, rd, altKm, uSun)*uLightI*uSkyTint;',0],
+    ['vec3 col = skyLUT(uSky, rd, altKm, uSun)*uLightI;','vec3 col = skyLUT(uSky, skyD(rd), altKm, uSun)*uLightI*uSkyTint;',0],
     ['vec3 amb = skyLUT(uSky, vec3(0.,1.,0.), altKm, uSun)*uLightI*2.2;','vec3 amb = skyLUT(uSky, vec3(0.,1.,0.), altKm, uSun)*uLightI*2.2*uSkyTint;',0],
     ['vec3 Ls = alb/PI*(','alb *= uGroundTint; vec3 Ls = alb/PI*(',0], ['vec3 gLand = alb/PI*(','alb *= uGroundTint; vec3 gLand = alb/PI*(',0],
-    ['col = col*c.a + c.rgb;','col = col*c.a + c.rgb*uCloudTint + uFlashC*(1. - c.a)*(exp(-dot(vUv - uFlashP, vUv - uFlashP)*16.) + .12*exp(-dot(vUv - uFlashP, vUv - uFlashP)*2.));',0] ],
+    ['col = col*c.a + c.rgb;','if(uNoCl < .5) col = col*c.a + c.rgb*uCloudTint + uFlashC*(1. - c.a)*(exp(-dot(vUv - uFlashP, vUv - uFlashP)*16.) + .12*exp(-dot(vUv - uFlashP, vUv - uFlashP)*2.));',0] ],
   patch(fs){ for(const [a,b,all] of this.PATCHES){ if(fs.includes(a)) fs=all?fs.replace(a,b):fs.split(a).join(b); } return fs; },
   prog(fs){ fs=this.patch(fs); if(typeof geODWrap==='function') fs=geODWrap(fs);   /* v175: counted by the engine's overdraw view */ const G=this.G, p=gl.createProgram(); gl.attachShader(p,this.sh(gl.VERTEX_SHADER,G.VS)); gl.attachShader(p,this.sh(gl.FRAGMENT_SHADER,fs)); gl.linkProgram(p);
     if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw new Error('Cloud Surfing link: '+gl.getProgramInfoLog(p));
@@ -1739,7 +1752,7 @@ const CloudSurf={
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.MIRRORED_REPEAT); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.MIRRORED_REPEAT);
         const AN=gl.getExtension('EXT_texture_filter_anisotropic'); if(AN) gl.texParameterf(gl.TEXTURE_2D,AN.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(8,gl.getParameter(AN.MAX_TEXTURE_MAX_ANISOTROPY_EXT))); res(); }; im.src=files[k]; })))
       .then(()=>{ if(this.gLoading===gi) this.gLoaded=gi; },()=>{ this.gLoading=-1; this.gFailed=true; }); },
-  extras(P,o){ const t=o.tint||{}; if(P.u.uSunTint) gl.uniform3fv(P.u.uSunTint,t.sun||[1,1,1]); if(P.u.uSkyTint) gl.uniform3fv(P.u.uSkyTint,t.sky||[1,1,1]); if(P.u.uCloudTint) gl.uniform3fv(P.u.uCloudTint,t.cloud||[1,1,1]);
+  extras(P,o){ const t=o.tint||{}; if(P.u.uRGM) gl.uniform1f(P.u.uRGM,o.radius||6360000); if(P.u.uNoCl) gl.uniform1f(P.u.uNoCl,0); if(P.u.uSunTint) gl.uniform3fv(P.u.uSunTint,t.sun||[1,1,1]); if(P.u.uSkyTint) gl.uniform3fv(P.u.uSkyTint,t.sky||[1,1,1]); if(P.u.uCloudTint) gl.uniform3fv(P.u.uCloudTint,t.cloud||[1,1,1]);
     if(P.u.uGroundTint) gl.uniform3fv(P.u.uGroundTint,t.ground||[1,1,1]); if(P.u.uFlashC) gl.uniform3fv(P.u.uFlashC,o.flashC||[0,0,0]); if(P.u.uFlashP) gl.uniform2fv(P.u.uFlashP,o.flashP||[.5,.5]);
     if(P.u.uCB) gl.uniform1f(P.u.uCB,o.base??1400); if(P.u.uCT) gl.uniform1f(P.u.uCT,o.top??9400); },
   // max-pooled cloud-top pyramid for empty-space skipping; depends only on the weather map, the coverage and the model
@@ -1801,13 +1814,14 @@ const CloudSurf={
     if(this.reset) this.accN=0; this.accN++; gl.uniform1f(PT.u.uBlend,Math.max(o.temporalMin,1/this.accN)); gl.uniform1f(PT.u.uReset,this.reset); if(PT.u.uChk) gl.uniform1f(PT.u.uChk,chk);
     this.hi^=1; this.draw(this.fHist[this.hi],CW,CH); this.reset=0;
     // composite: sky, ground, clouds (scene-linear HDR)
-    this.use(PComp); common(PComp); bind(PComp,'uCloud',this.tHist[this.hi]);
+    const comp=bare=>{ this.use(PComp); common(PComp); bind(PComp,'uCloud',this.tHist[this.hi]); if(PComp.u.uNoCl) gl.uniform1f(PComp.u.uNoCl,bare?1:0);
     if(gImg){ bind(PComp,'uGI',this.tGI); bind(PComp,'uGH',this.tGH); gl.uniform4f(PComp.u.uGIo,CS_GIO[GI][0],CS_GIO[GI][1],180000,90000); gl.uniform1f(PComp.u.uPxA,2*tan[1]/H); gl.uniform1f(PComp.u.uGO,qv<.75?5:7); if(PComp.u.uGL) gl.uniform2f(PComp.u.uGL,1.8,qv<.75?3:5); gl.uniform4f(PComp.u.uGK,1,1.2,0,0); }
-    gl.uniform3fv(PComp.u.uSunDir,C.sun); gl.uniform3fv(PComp.u.uMoonDir,C.moon); gl.uniform1f(PComp.u.uNight,night); gl.uniform3f(PComp.u.uSunI,22,22,22); gl.uniform3f(PComp.u.uGl,1.2,.12,.02); this.draw(this.fHdr,W,H);
+    gl.uniform3fv(PComp.u.uSunDir,C.sun); gl.uniform3fv(PComp.u.uMoonDir,C.moon); gl.uniform1f(PComp.u.uNight,night); gl.uniform3f(PComp.u.uSunI,22,22,22); gl.uniform3f(PComp.u.uGl,1.2,.12,.02); this.draw(this.fHdr,W,H); }; comp(false);
     // exposure meter (its bloom down-chain feeds it)
     this.use(this.PDown); let src=this.tHdr, sw=W, sh=H;
     for(let i=0;i<this.bloom.length;i++){ this.tu=0; bind(this.PDown,'uTex',src); gl.uniform2f(this.PDown.u.uPx,1/sw,1/sh); gl.uniform1f(this.PDown.u.uFirst,i===0?1:0); this.draw(this.bloom[i].f,this.bloom[i].w,this.bloom[i].h); src=this.bloom[i].t; sw=this.bloom[i].w; sh=this.bloom[i].h; }
     this.use(this.PMeter); bind(this.PMeter,'uTex',this.bloom[5].t); bind(this.PMeter,'uTex2',this.bloom[4].t); bind(this.PMeter,'uPrev',this.tMeter[this.mi]); gl.uniform1f(this.PMeter.u.uK,this.meterInit?Math.min(1,o.dt*1.6):1); this.meterInit=true; this.mi^=1; this.draw(this.fMeter[this.mi],1,1);
+    if(o.bareSky) comp(true);   /* v200: the sky alone (measured with its clouds): the caller lays the clouds (tHist) over its own scene and air */
     // its own film grade (used by the 'Original grade' option): bloom-free version of its final pass into an LDR target
     if(o.grade){ const PF=this.PFinal; this.use(PF); bind(PF,'uHdr',this.tHdr); bind(PF,'uBloom',this.tHdr); bind(PF,'uMeter',this.tMeter[this.mi]);
       gl.uniform1f(PF.u.uTime,time); gl.uniform1f(PF.u.uNight,night); gl.uniform1f(PF.u.uEV,o.ev); gl.uniform1f(PF.u.uMO,0); gl.uniform1f(PF.u.uMH,0); gl.uniform3f(PF.u.uHL,0,.6,1.2); gl.uniform1f(PF.u.uDeep,1-csSmooth(-16*DEG,-10*DEG,C.sunEl)); gl.uniform1f(PF.u.uWB,JJ[6]*csSmooth(2*DEG,20*DEG,C.sunEl)); gl.uniform2f(PF.u.uRes,W,H);
