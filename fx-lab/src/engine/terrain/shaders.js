@@ -23,7 +23,7 @@ GE_PROG.terrain = () => geProgram(GE_VIEWMAP_HEAD + GE_LM_ON + `in vec3 vP; layo
  uniform sampler2D uCliff;
 #endif
  uniform int uCliffV; uniform vec4 uSeas;   /* the cliff map and its view's index (worldgen/terrain_rules.js) */
-        uniform sampler2DArray uMat,uMat2; uniform sampler2D uRel,uRelM,uMac; uniform vec3 uMacD; uniform int uBake; uniform float uGI,uHB,uBump,uLodD,uNrm,uPar,uPom,uUnder,uRelK,uRelO,uRelS; uniform vec3 uTS; float gH,gDist,gRo,gAo; vec3 gN,gE; vec2 gNx,gPo;${GE_PRINT_FS}${GE_GS_FS}${GE_NOISE_T}
+        uniform sampler2DArray uMat,uMat2; uniform sampler2D uRel,uRelM,uMac; uniform vec3 uMacD; uniform int uBake; uniform float uBedK,uGI,uHB,uBump,uLodD,uNrm,uPar,uPom,uUnder,uRelK,uRelO,uRelS; uniform vec3 uTS; float gH,gDist,gRo,gAo; vec3 gN,gE; vec2 gNx,gPo;${GE_PRINT_FS}${GE_GS_FS}${GE_NOISE_T}
         /* one tileable material per id (albedo + height in alpha). Rock is triplanar so cliffs do not stretch; a second, larger-scale sample and slow noise hide the repeat */
         ${GE_TEM_GLSL}   /* v181: a ground layer may give off light (materials/pe_emissive_mat.js) */
         vec2 gDx,gDy;
@@ -61,6 +61,11 @@ GE_PROG.terrain = () => geProgram(GE_VIEWMAP_HEAD + GE_LM_ON + `in vec3 vP; layo
           vec4 rl=texture(uRel,uc), rm=texture(uRelM,uc); float rk=uRelK*(1.-smoothstep(.3,1.2,w.r)); vec3 n=normalize(vec3(hL-hR-rl.x*rk*2.*cell,2.*cell,hB-hT-rl.y*rk*2.*cell));
           float dist=length(vP-uEye); if(uUnder>.5&&dist>120.&&vP.y<uUW.y-1.){ o0=vec4(0.,0.,0.,min(dist,4.9e4)); return; }   /* a diver cannot see sea bed this far: the underwater composite fogs it to the water's colour, so it is not shaded */
           vec3 V=(vP-uEye)/dist; float slope=1.-n.y, hs=vP.y-uSea, nz=fbm(vec3(vP.xz*.06,7.),3), du=max(w.r,uSeaOn*step(.5,t.a)*max(uSea-t.r,0.));   /* open sea: the simulation keeps its outer rim dry, but the sea is there (and on past the map, under the skirt) */
+          /* v205: sea bed seen from above the water through more than uBedK metres of it: almost all of its colour is lost on the way up, so it takes its colour from the baked ground
+             texture and plain light: no layers, shadows, caustics or fine relief. The nearer and shallower bed, and all of it once the camera is under water, is shaded in full */
+          if(uBedK>0.&&t.a>.5&&du>2.&&dist>uBedK&&uBake==0&&uClip==0&&uView==0){ float up=max(-V.y,.02);
+            if(du/up>uBedK){ vec3 mc=texture(uMac,uc).rgb; mc*=mc*(1.-.42*min(uWetI,1.)); vec3 sn=uSunC*max(dot(n,uSunL),0.)*.8; if(uUW.x>.5) sn*=exp(-uUWs*du/max(uUWr.y,.2));
+              geGB2(n,mc,.6); o0=vec4(geFog(mc*(sn+mix(uAmbG,uAmbS,n.y*.5+.5))*uExp,V,dist),min(dist,4.9e4)); return; } }
           /* mapping rules (material id 0 = Auto) */
           gN=n; gDist=dist; gE=-V; gDx=dFdx(vP.xz); gDy=dFdy(vP.xz); gPN=uPom>.5?clamp(ceil(5.*(1.-dist/14.)*(1.25-gE.y)),1.,5.):1.;   /* more steps close up and at low angles; the single offset step past 14 m */
           /* Far ground comes from the baked ground texture: every layer, border and rule below was blended once, from above, into one map with mipmaps.

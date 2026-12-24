@@ -1211,6 +1211,10 @@
   "system": "water"
  },
  {
+  "file": "engine/water/pe_mirror_need.js",
+  "system": "water"
+ },
+ {
   "file": "engine/volcano/volcano_shared.js",
   "system": "water"
  },
@@ -1260,6 +1264,10 @@
  },
  {
   "file": "engine/renderer/pe_meshlets.js",
+  "system": "core"
+ },
+ {
+  "file": "engine/renderer/pe_small_targets_shared.js",
   "system": "core"
  },
  {
