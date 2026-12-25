@@ -1012,7 +1012,7 @@ in vec2 vUv; layout(location=0) out vec4 oCol; layout(location=1) out vec4 oDep;
 uniform float uSkOK;   // 0 = skip pyramid failed validation (empty-space skipping off)
 uniform vec2 uJit; uniform float uPxA, uMB, uCL, uSt, uFB; uniform vec2 uOF2;  // floor of the crease occlusion, near / far (blend wF): the blurred field around a cloud is dense nearly everywhere -> it darkened
                     // whole shadowed sides (only sky ambient is occluded, the warm deck bounce is not -> brown); far it darkened whole clouds
-uniform vec2 uCo;   // coarse tail after the iteration budget: extra iterations (<= 48), step as a fraction of t
+uniform float uFix; uniform vec2 uCo;   // coarse tail after the iteration budget: extra iterations (<= 48), step as a fraction of t
 uniform vec4 uSO; uniform float uPxC; uniform float uSB, uTK;  // uPxC = canvas pixel angle (rad)
    // on-screen size rule: gone below x px, full above y px, (unused), enable
 uniform float uMG2;  // cap of the margin step in units of the empty step dtE
@@ -1124,15 +1124,17 @@ void main(){
       // v203: with uCo.y < 0 the last coarse steps share out all that is left of the layer (up to -uCo.y metres), growing evenly; they only cross the air between clouds,
       // a cloud they meet is found and shaded as any other. A ray that spent its budget brushing past a near cloud used to end a few km on: far clouds had holes in the shape of the near one
       bool share = coarse && uCo.y < 0.;
-      if(share){ dtE = max(dtE, t*max(pow(max(min(seg.y, -uCo.y)/max(t, 50.), 1.), 1./max(uTi.x + uCo.x - float(i), 1.)) - 1., .02)); if(!inside) dt = dtE; }
+      if(share){ dtE = max(dtE, t*max(pow(max(min(seg.y, -uCo.y)/max(t, 50.), 1.), 1./max(uTi.x + uCo.x - float(i), 1.)) - 1., .02));
+        // v207 (uFix): the long step only crosses air. As the step AT a cloud it softened the cloud's edge until the detail ate whole towers, and left the surface search too few halvings
+        if(!inside && uFix < .5) dt = dtE; }
       else if(coarse){ dt = max(dt, t*uCo.y); dtE = max(dtE, dt); }
       float h, hf, C; vec2 xz; bool high;
       C = covAt(ts, a, mu, rd, h, xz, hf, high);
       od += airExt(h)*(ts - tPrevA); tPrevA = ts;
       if(C <= .01){
-        if(!high && uSt > 0. && uSkOK > .5){ float tl = skipLeap(xz, rd.xz, hf, rd.y); if(tl > dt){ inside = false; tsPrev = ts + tl; t = ts + tl; wasEmpty = false; fine = 0; continue; } }
+        if(!high && uSt > 0. && uSkOK > .5){ float tl = skipLeap(xz, rd.xz, hf, rd.y); if(tl > dt){ if(share && uFix > .5) tl = max(tl, dtE); inside = false; tsPrev = ts + tl; t = ts + tl; wasEmpty = false; fine = 0; continue; } }
         inside = false; tsPrev = ts;
-        if(fine > 0){ fine--; t += dt; } else { lastBig = share ? dtE : dtE*3.5; t += lastBig; wasEmpty = true; }
+        if(fine > 0){ fine--; t += share ? dtE : dt; } else { lastBig = share ? dtE : dtE*3.5; t += lastBig; wasEmpty = true; }
         continue;
       }
       if(wasEmpty && !coarse){ wasEmpty = false; fine = 4; t -= lastBig - dt; t = max(t, seg.x); continue; }
@@ -1260,23 +1262,25 @@ void main(){
 const FS_TEMPORAL = HEAD + CRF + `
 in vec2 vUv; out vec4 o;
 uniform sampler2D uCur, uDep, uHist; uniform vec2 uPx;
-uniform vec3 uRight, uUp, uFwd, uPRight, uPUp, uPFwd, uDelta; uniform vec2 uTan; uniform float uReset, uBlend, uChk;
+uniform vec3 uRight, uUp, uFwd, uPRight, uPUp, uPFwd, uDelta; uniform vec2 uTan; uniform float uReset, uBlend, uChk, uFix;
 void main(){
   vec4 c = texture(uCur, vUv);
   // checkerboard (v154): a pixel the march skipped this frame takes the mean of its four marched neighbours
   bool skipped = uChk > 0. && mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y) + uChk, 2.) < .5;
   if(skipped) c = (texture(uCur, vUv + vec2(uPx.x,0.)) + texture(uCur, vUv - vec2(uPx.x,0.)) + texture(uCur, vUv + vec2(0.,uPx.y)) + texture(uCur, vUv - vec2(0.,uPx.y)))*.25;
-  vec4 mn = c, mx = c, m1 = c, m2 = c*c;
+  vec4 mn = c, mx = c, m1 = c, m2 = c*c, n0 = c, n1 = c;
   // edge-aware 3x3 filter of the current (dithered) sample: weights fall off with transmittance and relative radiance
   // differences, so cloud silhouettes stay sharp while the per-pixel march jitter is averaged out
   float lc = dot(c.rgb, vec3(.3,.5,.2)); vec4 fs = c; float fw = 1.;
-  for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ if(x==0&&y==0) continue; vec4 s = texture(uCur, vUv + vec2(x,y)*uPx); mn = min(mn,s); mx = max(mx,s); m1 += s; m2 += s*s;
+  for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ if(x==0&&y==0) continue; vec4 s = texture(uCur, vUv + vec2(x,y)*uPx); if(uChk > 0. && (((x + y) & 1) == 1) == skipped){ n0 = min(n0,s); n1 = max(n1,s); } mn = min(mn,s); mx = max(mx,s); m1 += s; m2 += s*s;
     float ls = dot(s.rgb, vec3(.3,.5,.2));
     float w = exp(-abs(s.a - c.a)*10. - abs(ls - lc)/(max(ls, lc)*.35 + 1e-4))*((x==0||y==0) ? 1. : .6);
     fs += s*w; fw += w; }
   m1 /= 9.; m2 /= 9.; vec4 sd = sqrt(max(m2 - m1*m1, 0.));
   fs /= fw;
   vec4 lo = max(mn, m1 - sd*1.6) , hi = min(mx, m1 + sd*1.6);
+  // v207 (uFix): the pixels skipped this frame still hold the last one's, from the old place: at a cloud's edge the box is made of this frame's alone (else dashes beside moving edges)
+  if(uChk > 0. && uFix > .5){ float e = smoothstep(.08, .3, mx.a - mn.a); lo = mix(lo, n0, e); hi = mix(hi, n1, e); }
   float d = (skipped ? .25*(texture(uDep, vUv + vec2(uPx.x,0.)).r + texture(uDep, vUv - vec2(uPx.x,0.)).r + texture(uDep, vUv + vec2(0.,uPx.y)).r + texture(uDep, vUv - vec2(0.,uPx.y)).r) : texture(uDep, vUv).r)*1e3;
   vec3 rd = normalize(uFwd + (vUv.x*2.-1.)*uTan.x*uRight + (vUv.y*2.-1.)*uTan.y*uUp);
   vec3 P = rd*d + uDelta;
@@ -1786,7 +1790,7 @@ vec3 skyD(vec3 rd){ if(uRGM > 6.3e6) return rd; float e = asin(clamp(rd.y, -1., 
     for(let i=0;i<6;i++){ bw=Math.max(2,bw>>1); bh=Math.max(2,bh>>1); const t=this.hdr(bw,bh); this.bloom.push({t,f:this.fbo(t),w:bw,h:bh}); }
     this.tLdr=this.tex2D(W,H,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,gl.LINEAR,[gl.CLAMP_TO_EDGE,gl.CLAMP_TO_EDGE]); this.fLdr=this.fbo(this.tLdr); this.reset=1; },
   // one frame. cam: {x,z,alt,B:{f,r,u},fov}; o: {cov,hour,ev,qv,layers,ground,time,wind,dt,scale}
-  render(cam,o){ const qn=CS_QN, G=this.G, V=this.variant(!!o.layers,!!o.half), TR=csTier(Math.min(o.qv,2)), qv=o.qv; const STEPS=128; if(o.steps) TR.it=Math.round(TR.it*o.steps);
+  render(cam,o){ const qn=CS_QN, G=this.G, V=this.variant(!!o.layers,!!o.half), TR=csTier(Math.min(o.qv,2)), qv=o.qv; const STEPS=128; if(o.steps) TR.it=Math.round(TR.it*o.steps); if(o.tr) Object.assign(TR,o.tr);   /* o.tr: any of a tier's numbers set by hand (it, st, fb, e, lf, nt, lo) and n, co = the last coarse steps (tools/cloudbench) */
     gl.bindVertexArray(emptyVAO); gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
     this.resize(rw,rh,qv,o.scale); const W=this.W, H=this.H, CW=this.CW, CH=this.CH, B=cam.B, DEG=Math.PI/180; this.frame++;
     const GSEL=o.ground; if(GSEL>0) this.loadGround(GSEL-1); const gImg=GSEL>0&&this.gLoaded===GSEL-1; const PComp=gImg?V.PCompI:V.PCompC; const GI=Math.max(0,GSEL-1);
@@ -1813,17 +1817,18 @@ vec3 skyD(vec3 rd){ if(uRGM > 6.3e6) return rd; float e = asin(clamp(rd.y, -1., 
     if(o.cov!==this.skipCov||this.skipLayers!==V||this.skipKey!==this.shapeKey) this.buildSkip(o.cov,V,o);
     if(o.shadow&&V.PShadow&&V.PShadow.p){ const SH=o.shadow, PS=V.PShadow; if(!this.tSh){ this.tSh=this.hdr(SH.res,SH.res,gl.LINEAR); this.fSh=this.fbo(this.tSh); }
       this.use(PS); common(PS); gl.uniform4f(PS.u.uSM,csMod(o.wind*Math.cos(wd),M),csMod(o.wind*Math.sin(wd),M),SH.half,SH.alt); gl.uniform1f(PS.u.uSMr,SH.res); this.draw(this.fSh,SH.res,SH.res); this.shWind=o.wind; this.shOK=1; }
-    const PC=V.PCloud; this.use(PC); common(PC); gl.uniform1f(PC.u.uSkOK,this.skipOK); const chk=o.checker&&!this.reset?1+(this.frame&1):0; if(PC.u.uChk) gl.uniform1f(PC.u.uChk,chk); gl.uniform2f(PC.u.uJit,0,this.frame%64); gl.uniform1f(PC.u.uPxA,2*tan[1]/CH); gl.uniform1f(PC.u.uMB,qn('mb',.5)); gl.uniform1f(PC.u.uCL,qn('cl',2.5)); gl.uniform4f(PC.u.uCut,5000,25000,.12,6);
-    gl.uniform1f(PC.u.uSt,TR.st); gl.uniform1f(PC.u.uFB,TR.fb/3); gl.uniform1f(PC.u.uMG2,6); gl.uniform4f(PC.u.uSO,5,10,0,1); gl.uniform1f(PC.u.uSB,2-Math.min(qv,1.5)/1.5); gl.uniform1f(PC.u.uTK,1); gl.uniform1f(PC.u.uPxC,2*tan[1]/H); gl.uniform1f(PC.u.uMD,.12);
+    const PC=V.PCloud; this.use(PC); common(PC); gl.uniform1f(PC.u.uSkOK,this.skipOK); const chk=o.checker&&!this.reset?1+(this.frame&1):0; if(PC.u.uChk) gl.uniform1f(PC.u.uChk,chk); gl.uniform2f(PC.u.uJit,0,(chk&&o.fix?this.frame>>1:this.frame)%64);   /* v207 (o.fix): with the checkerboard a pixel is marched every other frame, so the dither moves on once per march, not twice (else it lines up as stripes) */
+    gl.uniform1f(PC.u.uPxA,2*tan[1]/CH); gl.uniform1f(PC.u.uMB,qn('mb',.5)); gl.uniform1f(PC.u.uCL,qn('cl',2.5)); gl.uniform4f(PC.u.uCut,5000,25000,.12,6);
+    gl.uniform1f(PC.u.uSt,TR.st); if(PC.u.uFix) gl.uniform1f(PC.u.uFix,o.fix?1:0); gl.uniform1f(PC.u.uFB,TR.fb/3); gl.uniform1f(PC.u.uMG2,6); gl.uniform4f(PC.u.uSO,5,10,0,1); gl.uniform1f(PC.u.uSB,2-Math.min(qv,1.5)/1.5); gl.uniform1f(PC.u.uTK,1); gl.uniform1f(PC.u.uPxC,2*tan[1]/H); gl.uniform1f(PC.u.uMD,.12);
     gl.uniform1f(PC.u.uLE,1.5*csSmooth(.2,.45,L[1])); gl.uniform1f(PC.u.uDG,3); gl.uniform1f(PC.u.uTN,1); gl.uniform1f(PC.u.uDGp,10); gl.uniform1f(PC.u.uOB,1); gl.uniform1f(PC.u.uPO,4); gl.uniform1f(PC.u.uBD,1);
     gl.uniform1f(PC.u.uFL,1+(.3-1)*csSmooth(.25,.75,L[1])); gl.uniform1f(PC.u.uAD,.5*csSmooth(.25,.75,L[1])); gl.uniform1f(PC.u.uAK,1+(.75-1)*csSmooth(.25,.75,L[1])); gl.uniform1f(PC.u.uCP,1); gl.uniform3f(PC.u.uMG,400,1500,.01);
-    gl.uniform2f(PC.u.uOF2,.35,.7); { const D=CloudSurf.dbg||{}; if(D.it) TR.it=D.it; gl.uniform2f(PC.u.uCo,D.n||32,D.co??(o.reach?-o.reach:.02)); } /* dbg: step budget for tests (tools/pe_check.cjs) */ gl.uniform4f(PC.u.uLF,TR.lf[0],TR.lf[1],1,1.2); gl.uniform3f(PC.u.uGr,.3,1.4,1.8); gl.uniform3f(PC.u.uTi,Math.min(TR.it,STEPS),TR.nt,TR.lo);
+    gl.uniform2f(PC.u.uOF2,.35,.7); { const D=CloudSurf.dbg||{}; if(D.it) TR.it=D.it; gl.uniform2f(PC.u.uCo,D.n||TR.n||32,D.co??TR.co??(o.reach?-o.reach:.02)); } /* dbg: step budget for tests (tools/pe_check.cjs) */ gl.uniform4f(PC.u.uLF,TR.lf[0],TR.lf[1],1,1.2); gl.uniform3f(PC.u.uGr,.3,1.4,1.8); gl.uniform3f(PC.u.uTi,Math.min(TR.it,STEPS),TR.nt,TR.lo);
     this.draw(this.fCur,CW,CH);
     // temporal
     const PT=this.PTemp; this.use(PT); bind(PT,'uCur',this.tCur); bind(PT,'uDep',this.tDep); bind(PT,'uHist',this.tHist[this.hi]);
     gl.uniform2f(PT.u.uPx,1/CW,1/CH); gl.uniform2fv(PT.u.uTan,tan); gl.uniform3fv(PT.u.uRight,B.r); gl.uniform3fv(PT.u.uUp,B.u); gl.uniform3fv(PT.u.uFwd,B.f);
     gl.uniform3fv(PT.u.uPRight,prev.B.r); gl.uniform3fv(PT.u.uPUp,prev.B.u); gl.uniform3fv(PT.u.uPFwd,prev.B.f); gl.uniform3f(PT.u.uDelta,cam.x-prev.x,cam.alt-prev.alt,cam.z-prev.z);
-    if(this.reset) this.accN=0; this.accN++; gl.uniform1f(PT.u.uBlend,Math.max(o.temporalMin,1/this.accN)); gl.uniform1f(PT.u.uReset,this.reset); if(PT.u.uChk) gl.uniform1f(PT.u.uChk,chk);
+    if(this.reset) this.accN=0; this.accN++; gl.uniform1f(PT.u.uBlend,Math.max(o.temporalMin,1/this.accN)); gl.uniform1f(PT.u.uReset,this.reset); if(PT.u.uChk) gl.uniform1f(PT.u.uChk,chk); if(PT.u.uFix) gl.uniform1f(PT.u.uFix,o.fix?1:0);
     this.hi^=1; this.draw(this.fHist[this.hi],CW,CH); this.reset=0;
     // composite: sky, ground, clouds (scene-linear HDR)
     /* v205 (o.out = the caller's picture, at this size): the sky goes straight into it, already exposed, instead of into tHdr and through a copy. The exposure is the meter's of the frame
