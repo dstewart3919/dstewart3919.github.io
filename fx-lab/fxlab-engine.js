@@ -1559,7 +1559,7 @@ const GE_SET_LENS_ENGINE = { bloomSource: { v: 'Both (the brighter of the two)',
 /* Predator Engine · sky · its settings groups for the panel (split out of the core's one list in v105; GameEngine.schema lists them in panel order, core/core2.js) */
 /* the "Sky & light" group of the panel */
 const GE_SET_SKY_LIGHT = { aurora: [.5, 0, 2, .05, 'Aurora at night (\u00d7; 0 = off)'], sky: { v: GE_SKY[0], options: GE_SKY, label: 'Sky', keep: true }, atmRayleigh: [1, 0, 5, .05, 'Atmospheric sky: Rayleigh (blue)'], atmMie: [1, 0, 20, .1, 'Atmospheric sky: Mie (haze)'], atmMieG: [.76, 0, .99, .01, 'Atmospheric sky: sun halo (g)'], atmSun: [9, 1, 40, .5, 'Atmospheric sky: sun intensity'], cloudQ: { v: 'Low', options: ['Low', 'Medium', 'High'], label: 'Cloud quality', keep: true }, cloudMarch: [.65, .4, 1.5, .01, 'Cloud detail (march steps)'], cloudRes: [0, 0, 1, .01, 'Cloud resolution (share of the screen width; 0 = automatic)'], cloudChecker: { v: false, label: 'Checkerboard clouds (half the cloud pixels marched each frame; phone tiers)' }, hour: [10.5, 0, 24, .05, 'Time of day (h)'], dayRun: { v: false, label: 'Let the day run' }, daySpeed: [.25, .01, 3, .01, 'Day speed (h/s)'],
-  coverage: [.42, 0, 1, .01, 'Cloud coverage (0\u20131)'], cloudScale: [8, 1, 16, .5, 'Cloud scale (world size vs clouds)'], cloudShadow: [.7, 0, 1, .01, 'Cloud shadows'], cloudRise: { v: true, label: 'Let the camera rise through the clouds' }, cloudReach: { v: true, label: 'Far clouds keep their last steps (no holes behind near clouds)' }, cloudFix: { v: true, label: 'Clean clouds (v207): no stripes, no lost towers, no dashes on moving edges (off = as before)' }, cloudCurve: { v: true, label: 'Clouds bend with the planet, in front of its air' }, distFog: [650, 0, 3000, 10, 'Distance fog near the ground (m; 0 = off)'], fog: [.35, 0, 3, .01, 'Haze (\u00d7)'], exposure: [1, .2, 3, .01, 'Terrain exposure (\u00d7)'] };
+  coverage: [.42, 0, 1, .01, 'Cloud coverage (0\u20131)'], cloudScale: [8, 1, 16, .5, 'Cloud scale (world size vs clouds)'], cloudShadow: [.7, 0, 1, .01, 'Cloud shadows'], cloudRise: { v: true, label: 'Let the camera rise through the clouds' }, cloudReach: { v: true, label: 'Far clouds keep their last steps (no holes behind near clouds)' }, cloudBuild: { v: false, label: 'Clouds built up over four frames: a large, detailed cloud picture for the price of a quarter (off = all of it, or the checkerboard, each frame)' }, cloudSharp: { v: true, label: 'Clouds enlarged with a smooth curve, as Cloud Surfing does (off = straight-line, stairs on edges)' }, cloudFix: { v: true, label: 'Clean clouds (v207): no stripes, no lost towers, no dashes on moving edges (off = as before)' }, cloudCurve: { v: true, label: 'Clouds bend with the planet, in front of its air' }, distFog: [650, 0, 3000, 10, 'Distance fog near the ground (m; 0 = off)'], fog: [.35, 0, 3, .01, 'Haze (\u00d7)'], exposure: [1, .2, 3, .01, 'Terrain exposure (\u00d7)'] };
 
 /* Predator Engine · terrain · its settings groups for the panel (split out of the core's one list in v105; GameEngine.schema lists them in panel order, core/core2.js) */
 /* the "Baked ground" group of the panel */
@@ -1779,7 +1779,7 @@ const GameEngine = {
 };
 
 /* Predator Engine · renderer · its core shader programs (split out of the core's init in v105). Each is built once, at the engine's init: GE_PROG.<name>() -> this.p.<name> */
-GE_PROG.final = () => geProgram(GE_HEAD + `in vec2 vUv; out vec4 o; ${FXR.glsl.cam} uniform sampler2D uScene,uCl,uM,uSky; uniform samplerCube uSkyCube; uniform vec2 uPx,uClK,uDF; uniform vec4 uSlab,uLens,uFl; uniform vec2 uSlabR; uniform vec3 uFlC,uSkyTD; uniform float uFogSky,uHideC; uniform vec3 uPRo,uPF,uPR,uPU; uniform sampler2D uLx; uniform vec3 uLxK; uniform float uNight,uDeep,uWB,uFade,uAE; ${GE_WAVES} ${GE_UW} uniform float uTime,uUWb,uAnime; uniform vec2 uAur; uniform vec3 uSunC2,uInkFar;
+GE_PROG.final = () => geProgram(GE_HEAD + `in vec2 vUv; out vec4 o; ${FXR.glsl.cam} uniform sampler2D uScene,uCl,uM,uSky; uniform samplerCube uSkyCube; uniform vec2 uPx,uClK,uDF; uniform vec4 uSlab,uLens,uFl; uniform vec2 uSlabR; uniform vec3 uFlC,uSkyTD; uniform float uFogSky,uHideC; ${GE_CLOUD_UP} uniform vec3 uPRo,uPF,uPR,uPU; uniform sampler2D uLx; uniform vec3 uLxK; uniform float uNight,uDeep,uWB,uFade,uAE; ${GE_WAVES} ${GE_UW} uniform float uTime,uUWb,uAnime; uniform vec2 uAur; uniform vec3 uSunC2,uInkFar;
 #ifdef GE_FFTSEA
         uniform sampler2D uFC;
 #endif
@@ -1871,7 +1871,7 @@ void main(){ vUvF=geFish(geUvIn()); vec4 m=texture(uScene,vUv); m.a=Dn(vUv); flo
           /* clouds are real volumes above the world: where the view ray enters the cloud layer before it reaches the scene, lay the cloud buffer over it */
           /* v200 (uSlabR = the planet's radius, or 0 for the flat layer as before; and 1 where the air was drawn before this, so the clouds go over the sky too) */
           if(uSlab.z>.5&&(m.a<5e4||uSlabR.y>.5)){
-            vec4 c=texture(uCl,vUv); if(uHideC>.5) fd*=smoothstep(0.,.02,c.a);   /* v205: solid cloud covers the pixel whatever lies behind it (renderer/pe_hidden.js leaves that out) */
+            vec4 c=geCloudUp(uCl,vUv); if(uHideC>.5) fd*=smoothstep(0.,.02,c.a);   /* v205: solid cloud covers the pixel whatever lies behind it (renderer/pe_hidden.js leaves that out) */
             vec3 rd=rayDir(vUv); float t0=0., k=0.;
             if(uSlabR.x>0.){
               float a=uSlabR.x+uRo.y, b=a*rd.y;
@@ -4636,7 +4636,7 @@ const GE_TIERS = ['Extra Low', 'Low', 'Medium', 'High', 'Extra High', 'Super'], 
    Rendering path by tier (from the design): the phone tiers (Extra Low to Medium) stay forward; the PC tiers (High and up) go deferred.
    ===================================================================== */
 /* one row per setting, one column per tier: Extra Low, Low, Medium, High, Extra High, Super */
-const GE_TIER_REV = '157'; /* bump when a row is added or changed, so devices pick the new values up once */
+const GE_TIER_REV = '208'; /* bump when a row is added or changed, so devices pick the new values up once */
 const GE_TIER_TABLE = {
   cascades: [1, 2, 3, 3, 4, 4],
   planar: [false, true, true, true, true, true],
@@ -4645,14 +4645,15 @@ const GE_TIER_TABLE = {
   treeDetail: ['Medium', 'High', 'Ultra', 'Ultra', 'Ultra', 'Ultra'],
   printRes: [GE_PRINT_RES[0], GE_PRINT_RES[0], GE_PRINT_RES[1], GE_PRINT_RES[1], GE_PRINT_RES[2], GE_PRINT_RES[2]],
   texRes: ['256', '256', '256', '512', '512', '512'],
-  cloudQ: ['Low', 'Low', 'Low', 'Medium', 'High', 'High'],
+  cloudQ: ['Low', 'Medium', 'Medium', 'Medium', 'High', 'High'],
   meshRes: ['Half (128)', 'Full (256)', 'Full (256)', 'Full (256)', 'Full (256)', 'Full (256)'],
   meshErr: [6.25, 5, 3.75, 2.5, 1.9, 1.25], /* v157: +25% allowed error on every tier, about 15% fewer land triangles at mid range (user request; measured 3 -> 3.75 on the mid view) */
   simSteps: [2, 2, 3, 3, 4, 4],
   macroNear: [40, 50, 70, 160, 160, 160],
-  cloudRes: [.28, .32, .36, 0, 0, 0], /* v150: the cloud march's share of the screen's width (0 = from its own pixel budget, .44 at a phone's 645x1229). The iPhone report put the clouds at 15 ms of 40 */
-  cloudMarch: [.5, .55, .55, .65, .65, .65],
-  cloudChecker: [true, true, true, false, false, false]
+  cloudRes: [.42, .5, .6, 0, 0, 0], /* v208: with cloudBuild a quarter of it is marched a frame (before: .28, .32, .36 with the checkerboard) */ /* v150: the cloud march's share of the screen's width (0 = from its own pixel budget, .44 at a phone's 645x1229). The iPhone report put the clouds at 15 ms of 40 */
+  cloudMarch: [1, 1, 1, .65, .65, .65],
+  cloudChecker: [false, false, false, false, false, false],
+  cloudBuild: [true, true, true, false, false, false] /* v208 */
 }; /* v154: checkerboard clouds on the phone tiers: half the cloud pixels marched each frame, the rest filled from their neighbours and the last frame */ /* v139: where the baked ground takes over from the live blend (m). The live blend is the ground's dearest part on a phone: the iPhone report showed the land worth 25 fps */
 /* the director's two old frame-rate choices, now fixed per tier: plant and shader detail distance, and parallax occlusion on the ground */
 const GE_TIER_K = { bias: [.35, .5, 1, 1, 1, 1], pom: [false, false, false, true, true, true], path: ['forward', 'forward', 'forward', 'deferred', 'deferred', 'deferred'] };
@@ -7960,7 +7961,7 @@ Predator.part('renderer', { fields: ["nzOn", "pomOn", "swH", "lvOn", "tTris"], m
           })(), uScene: scT, uFl: FL.u, uFlC: FL.c, uCl: { tex: csR ? CloudSurf.tHist[CloudSurf.hi] : RF.dummy2D().tex }, uM: { tex: csR ? csR.meter : RF.dummy2D().tex }, uSky: csR ? this.R.frame.skyF : { tex: RF.dummy2D().tex }, uLens: [P.dof, P.dofFocus, this.G.pcamPrev ? P.motionBlur : 0, P.chroma], uPRo: (this.G.pcamPrev || cam).ro, uPF: (this.G.pcamPrev || cam).f, uPR: (this.G.pcamPrev || cam).r, uPU: (this.G.pcamPrev || cam).u, uFade: csR ? Math.max(P.fog, .12) * .0012 * (1 - geSS(1500, 4000, alt)) : 0, uClK: [volK, PN ? Math.max(6000, 4 * alt) : 1e9], uPx: [1 / w, 1 / h], uSlab: [1340 / ck, 9340 / ck, csR && P.cloudRise ? 1 : 0, P.aa ? 1 : 0], uSlabR: [X.cloudR || 0, X.cloudOver ? 1 : 0], ...UW, ...(ocF ? { uUWc: ocF.uUWc, uUWs: ocF.uUWs, uUWr: ocF.uUWr } : {}), ...this.R.sea.oceanU(P), uWaveH: P.waveH * wk, uWaveL: P.waveL, uWind: P.wind * D, uTime: this.R.core.time, uFish: this.R.lens ? this.R.lens.fish(P, aspect) : [0, 0, 1], uAur: [(P.aurora ?? 0) * clamp((-.04 - (this.R.frame.sunEl ?? 1)) / .14, 0, 1), this.R.core.time], uSunC2: ocF ? ocF.sun : sunC, uAnime: ocF ? this.R.ocean.animeK : 0, uInkFar: [this.R.water.uw && this.R.water.uw.under ? 14 : 140, this.R.water.uw && this.R.water.uw.under ? 45 : 420, .8 * clamp(h / 900, .45, 1)], uUWb: Math.max(7, h * .028), uWT: this.R.vegetation.T, uWW: this.R.vegetation.W.read, uUWg: [this.R.terrain.size / GE_N, this.R.terrain.size * .5, GE_N, this.R.vegetation.wStride], uOcOn: (this.R.ocean && this.R.ocean.active(P)) ? 1 : 0, ...(() => {
             const k = this.R.wake ? this.R.wake.uniforms() : null;
             return { uWkT: { tex: k ? k.tex : RF.dummy2D().tex }, uWkR: k ? k.rect : [0, 0, 1, 0] };
-          })(), uAE: this.G.ae ?? 1, uNight: csR ? csR.night : 0, uDeep: csR ? csR.deep : 0, uWB: csR ? csR.wb : 0, uDF: P.distFog > 0 ? [(P.distFog + Math.max(agl0, 0) * 12) * .3, P.distFog + Math.max(agl0, 0) * 12] : [0, 0], uFogSky: csR ? 1 : 0, uHideC: P.hideCloud === false ? 0 : 1 });
+          })(), uAE: this.G.ae ?? 1, uNight: csR ? csR.night : 0, uDeep: csR ? csR.deep : 0, uWB: csR ? csR.wb : 0, uDF: P.distFog > 0 ? [(P.distFog + Math.max(agl0, 0) * 12) * .3, P.distFog + Math.max(agl0, 0) * 12] : [0, 0], uFogSky: csR ? 1 : 0, uHideC: P.hideCloud === false ? 0 : 1, uClUp: P.cloudSharp === false ? 0 : 1 });
         RF.bindCube(this.R.core.programs.final, 'uSkyCube', this.R.core.skyState.tex, 24);
         gl.activeTexture(gl.TEXTURE0);
         const TA = this.R.frame.taaOn ? this.G.taaInit(w, h) : null;
@@ -8322,7 +8323,7 @@ class SkySystem extends PESystem {
         cloudR = PN && P.cloudCurve !== false && P.cloudRise ? PN.R : 0;
         if (!skip)
           this.csOver = cloudR > 0 && atmK > 0;
-        const r = skip ? this.csR : CloudSurf.render({ x: eye[0] * ck, z: eye[2] * ck, alt: P.cloudRise ? Math.max(eye[1], 0) * ck + 60 : 60 + 1150 * (1 - Math.exp(-Math.max(eye[1], 0) * ck / 1150)), B: { f: cam.f, r: cam.r, u: cam.u }, fov: aspect >= 1 ? fov : 2 * Math.atan(Math.tan(fov / 2) * aspect) }, { cov: P.coverage, hour: P.hour, ev: 0, qv: { Low: 0, Medium: 1, High: 2 }[P.cloudQ] ?? 0, layers: false, ground: 0, time: this.R.core.time, wind: cwind, windDir: own ? .336 : this.R.wind.now.deg * Math.PI / 180, dt: this.R.core.lastDt || .016, grade: false, out: P.skyDirect === false ? null : X.buf.sky, skyEvery: P.skyTable === false, teleport: !this.csWarm, temporalMin: .06, scale: P.cloudRes || 0, checker: P.cloudChecker === true, half: P.halfClouds === true, steps: P.cloudMarch, reach: P.cloudReach === false ? 0 : 90000, fix: P.cloudFix !== false, radius: cloudR * ck, bareSky: this.csOver, shadow: (P.cloudShadow > 0 && (this.R.core.frameN % 6 === 0 || P.dayRun || this.shSig !== (this.shSig = [P.hour, P.coverage, ck, HW2].join('|')))) ? { res: 384, half: HW2 * ck, alt: 60 } : null, base: 1400, top: 9400, K: {}, tint: { ground: [.18, .42, .55] } });
+        const r = skip ? this.csR : CloudSurf.render({ x: eye[0] * ck, z: eye[2] * ck, alt: P.cloudRise ? Math.max(eye[1], 0) * ck + 60 : 60 + 1150 * (1 - Math.exp(-Math.max(eye[1], 0) * ck / 1150)), B: { f: cam.f, r: cam.r, u: cam.u }, fov: aspect >= 1 ? fov : 2 * Math.atan(Math.tan(fov / 2) * aspect) }, { cov: P.coverage, hour: P.hour, ev: 0, qv: { Low: 0, Medium: 1, High: 2 }[P.cloudQ] ?? 0, layers: false, ground: 0, time: this.R.core.time, wind: cwind, windDir: own ? .336 : this.R.wind.now.deg * Math.PI / 180, dt: this.R.core.lastDt || .016, grade: false, out: P.skyDirect === false ? null : X.buf.sky, skyEvery: P.skyTable === false, teleport: !this.csWarm, temporalMin: .06, scale: P.cloudRes || 0, checker: P.cloudChecker === true, half: P.halfClouds === true, steps: P.cloudMarch, reach: P.cloudReach === false ? 0 : 90000, fix: P.cloudFix !== false, up: P.cloudBuild === true, radius: cloudR * ck, bareSky: this.csOver, shadow: (P.cloudShadow > 0 && (this.R.core.frameN % 6 === 0 || P.dayRun || this.shSig !== (this.shSig = [P.hour, P.coverage, ck, HW2].join('|')))) ? { res: 384, half: HW2 * ck, alt: 60 } : null, base: 1400, top: 9400, K: {}, tint: { ground: [.18, .42, .55] } });
         this.csWarm = true;
         csR = this.csR = r;
         gl.disable(gl.BLEND);
@@ -8375,6 +8376,27 @@ Predator.uniforms('sky', 2, function (X) {
   const { P, csR, RF, L, HW2, ck, cwind } = X;
   return { uWx: { tex: csR ? CloudSurf.tWeather : RF.dummy2D().tex }, uCSp: [ck, P.cloudShadow, P.coverage], ...this.cloudShadowU(P, csR, L, HW2, ck, cwind), uCSo: [cwind * Math.cos(.336), cwind * Math.sin(.336)] };
 });
+
+/* =====================================================================
+   Predator Engine · sky · how the small cloud picture is made as large as the screen (sky/pe_cloud_sharp_shared.js). v208.
+   The clouds are marched in a picture about a third as wide as the screen. The final pass stretched it with the GPU's straight-line filter, which leaves stairs and
+   diamonds along a cloud's edge. Cloud Surfing itself uses a curve through four pixels each way (Catmull-Rom, five taps), held between the four nearest pixels so that
+   it cannot overshoot. geCloudUp does the same. Setting: cloudSharp (off = the straight-line filter, as before). uClUp: 1 = on.
+   ===================================================================== */
+const GE_CLOUD_UP = `uniform float uClUp;
+vec4 geCloudUp(sampler2D T, vec2 uv){
+  if(uClUp < .5) return texture(T, uv);
+  vec2 sz = vec2(textureSize(T, 0)), p = uv*sz, tc = floor(p - .5) + .5, f = p - tc;
+  ivec2 b = ivec2(tc - .5), mx = ivec2(sz) - 1;
+  vec4 q0 = texelFetch(T, clamp(b, ivec2(0), mx), 0), q1 = texelFetch(T, clamp(b + ivec2(1,0), ivec2(0), mx), 0);
+  vec4 q2 = texelFetch(T, clamp(b + ivec2(0,1), ivec2(0), mx), 0), q3 = texelFetch(T, clamp(b + 1, ivec2(0), mx), 0);
+  vec2 w0 = f*(-.5 + f*(1. - .5*f)), w1 = 1. + f*f*(-2.5 + 1.5*f), w2 = f*(.5 + f*(2. - 1.5*f)), w3 = f*f*(-.5 + .5*f), w = w1 + w2;
+  vec2 t0 = (tc - 1.)/sz, t3 = (tc + 2.)/sz, t1 = (tc + w2/w)/sz;
+  vec4 r = texture(T, vec2(t1.x, t0.y))*w.x*w0.y + texture(T, vec2(t0.x, t1.y))*w0.x*w.y + texture(T, t1)*w.x*w.y
+         + texture(T, vec2(t3.x, t1.y))*w3.x*w.y + texture(T, vec2(t1.x, t3.y))*w.x*w3.y;
+  r /= w.x*w0.y + w0.x*w.y + w.x*w.y + w3.x*w.y + w.x*w3.y;
+  return clamp(r, min(min(q0,q1),min(q2,q3)), max(max(q0,q1),max(q2,q3)));
+}`;
 
 /* Predator Engine · terrain · from ge_render.js (split by system in v99) */
 Predator.part('terrain', { fields: ["dClim", "dPl", "draft", "flatH", "pour", "rel", "relInfo", "roads"], methods: {

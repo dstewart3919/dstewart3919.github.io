@@ -130,7 +130,7 @@ renderer: the part of  that belongs to this system
 Top-level names: `GE_CBLIND`, `GE_GRADES`, `GE_SET_LENS_ENGINE`
 
 
-## `engine/sky/settings.js` — 1 KB
+## `engine/sky/settings.js` — 2 KB
 sky: the part of  that belongs to this system
 
 Top-level names: `GE_SET_SKY_LIGHT`
@@ -407,6 +407,12 @@ tiers: the part of ge_render.js that belongs to this system
 
 ## `engine/sky/render.js` — 9 KB
 sky: the part of ge_render.js that belongs to this system
+
+
+## `engine/sky/pe_cloud_sharp_shared.js` — 1 KB
+sky: the part of  that belongs to this system
+
+Top-level names: `GE_CLOUD_UP`
 
 
 ## `engine/terrain/render.js` — 13 KB

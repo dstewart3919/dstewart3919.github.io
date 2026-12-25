@@ -299,6 +299,10 @@
   "from": "ge_render.js"
  },
  {
+  "file": "engine/sky/pe_cloud_sharp_shared.js",
+  "system": "sky"
+ },
+ {
   "file": "engine/terrain/render.js",
   "system": "terrain",
   "from": "ge_render.js"
