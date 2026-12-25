@@ -1,6 +1,6 @@
 import { def } from '../registry.js';
 import { WOODS, RUSTIC, METALS, STONES } from '../materials.js';
-import { spindle, turn, front, handle, dye, pick, lerp, curve, rrect, ring, D2R, TAU, smooth } from '../common.js';
+import { spindle, turn, front, handle, pick, lerp, curve, rrect, D2R, TAU, smooth } from '../common.js';
 import { arc } from '../kit.js';
 /* red and white striped board, built from slanted blocks so the stripes are real parts */
 /* ---------- building parts ---------- */

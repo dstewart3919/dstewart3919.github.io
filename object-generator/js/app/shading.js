@@ -9,7 +9,7 @@ import { MARKS_GLSL } from '../core/marks.js';
 import { FAR_F } from './far.js';
 import { LAMPS } from './quality.js';
 
-export const shared = { uDebug: { value: 0 }, uTime: { value: 0 }, uAge: { value: 0 }, uGlow: { value: 1 }, uPom: { value: 14 }, uDepth: { value: 1 }, uSun: { value: new THREE.Vector3(.4, .8, .4) }, uKey: { value: new THREE.Vector4() },
+export const shared = { uAge: { value: 0 }, uGlow: { value: 1 }, uPom: { value: 14 }, uDepth: { value: 1 }, uSun: { value: new THREE.Vector3(.4, .8, .4) }, uKey: { value: new THREE.Vector4() },
   // uPass 1 = a helper picture (what lies behind glass, a mirror's view, the room probe): glass is drawn simply there
   uPass: { value: 0 }, tScene: { value: null }, uVP: { value: new THREE.Matrix4() }, uSceneN: { value: 1024 }, uFar: { value: .5 },
   uProbe: { value: null }, uProbeK: { value: 0 }, uProbeP: { value: new THREE.Vector3() }, uBoxA: { value: new THREE.Vector3(-3, 0, -3) }, uBoxB: { value: new THREE.Vector3(3, 3, 3) },
@@ -45,7 +45,7 @@ vec4 AL(vec2 u, float l){ return textureLod(tA, u, l); }
 vec4 BG(vec2 u, vec2 x, vec2 y){ vec4 b = textureGrad(tB, u, x, y); return uPk > .5 ? vec4(PKX(b), PKX(textureGrad(tR, u, x, y))) : b; }
 uniform float uAge;
 #endif
-uniform float uGlow, uPom, uTime, uDepth, uPass; uniform vec3 uSun; uniform vec4 uKey; uniform highp float uFrame; float pSh = 1., pAo = 1.; vec4 gCoat = vec4(0.); vec3 gT, gB, coatD = vec3(0.), sheenD = vec3(0.); float gLit = 0.;
+uniform float uGlow, uPom, uDepth, uPass; uniform vec3 uSun; uniform vec4 uKey; uniform highp float uFrame; float pSh = 1., pAo = 1.; vec4 gCoat = vec4(0.); vec3 gT, gB, coatD = vec3(0.), sheenD = vec3(0.); float gLit = 0.;
 float ign(float n){ return fract(52.9829189 * fract(dot(gl_FragCoord.xy + n * 5.588238, vec2(.06711056, .00583715)))); }
 #ifdef FADE
 flat varying float vFd; void fading(){ if(vFd != 0. && (vFd > 0. ? ign(0.) >= vFd : ign(0.) < -vFd)) discard; }

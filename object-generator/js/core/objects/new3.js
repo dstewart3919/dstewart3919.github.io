@@ -1,12 +1,11 @@
 // Decor, bedroom, bathroom, cleaning, clothes and small belongings, holidays and pets: second collection.
 import { cat, m2, m4, N, body, limb, blunt } from '../mini.js';
-import { dye, pick, lerp, clamp, curve, rrect, ring, D2R, TAU, turn, carcass, legs, flame } from '../common.js';
+import { dye, lerp, clamp, curve, rrect, ring, D2R, TAU, turn, flame } from '../common.js';
 import { arc } from '../kit.js';
 import { dial } from '../bits.js';
 const sin = Math.sin, cos = Math.cos, PI = Math.PI, smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 const cloth = (k, s, f, nu, nv, t = .004) => k.sheet(s, f, nu, nv, t);
 /* a garment hanging flat: outline in x/y, thick enough to look worn */
-const garment = (k, s, o, t = .05, y = 0) => k.E(s, curve(o, 3, true), t, 0, y, 0, { b: t * .42 });
 
 let D = cat('Decor', 'table');
 D('tapestry', 'Wall tapestry', { w: [1, .6, 1.6], h: [1.3, .8, 2], fringe: true }, { cloth: ['ikat', 'paisley', 'patchwork', 'floral', 'argyle', 'fairisle'], rod: ['W', 'M'], cord: ['string'] }, (k, p) => { const { w, h } = p; k.X('rod', .012, w + .14, 0, h, .03); m2((s) => k.S('rod', .022, .022, .022, s * (w / 2 + .08), h, .03)); cloth(k, 'cloth', (u, v) => [(v - .5) * w, h - .01 - u * (h - .08), .022 + .012 * sin(v * 17) * (.2 + u)], 14, 34); if (p.fringe) for (let i = 0; i < (k.lod ? 14 : 40); i++) { const x = (i / (k.lod ? 13 : 39) - .5) * w; k.T('cord', [[x, .07, .022 + .012 * sin((x / w + .5) * 17) * 1.2], [x + .003 * sin(i * 3), 0, .022]], .004, { sides: 5 }); } k.T('cord', [[-w / 2, h + .01, .03], [0, h + .16, .01], [w / 2, h + .01, .03]], .003); }, { at: 'wall', y: .7 });

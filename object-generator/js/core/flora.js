@@ -17,7 +17,6 @@ export const BLOOMS = ['Tulip', 'Rose', 'Daisy', 'Lavender', 'Lily', 'Peony', 'S
 export function bouquet(k, kind, n, pos, h, mouth) {
   const P = FLOWER_PRESETS[kind], V = makeVariants({ ...P, seed: k.seed + 2 }, 3), r = k.r; for (let i = 0; i < n; i++) { const g = buildFlower({ ...P, leafArr: P.leafArr === 'basal' ? 'alternate' : P.leafArr }, V[i % 3], Math.min(2, k.lod + 1)), f = fit(g, 1), a = i * 2.4 + r() * .5, q = Math.sqrt((i + .3) / n), H = h * (.8 + .35 * r()) * (1 - .18 * q), dip = Math.min(.12, h * .4), s = f.s * (H + dip), lean = 6 + q * 26; k.raw('foliage', g, [pos[0] + Math.cos(a) * mouth * .4 * q, pos[1] - dip, pos[2] + Math.sin(a) * mouth * .4 * q], { s, open: true, r: [Math.sin(a) * lean, r() * 360 * 0, -Math.cos(a) * lean] }); }
 }
-export const FRUITS = ['Orange', 'Lemon', 'Pear', 'Banana', 'Tomato', 'Lime', 'Plum', 'Avocado', 'Peach'];
 /** A real-size fruit or vegetable resting on pos. Returns its radius. */
 export function fruit(k, name, pos, o = {}) {
   const T = PRODUCE[name], g = template(name, Math.min(3, k.lod + 1), null, 1 + (k.seed + k.parts.length) % 3), L = (o.len || T.len), n = g.position.length / 3, col = new Float32Array(n * 3), c0 = T.c[0], c1 = T.c[1], r = k.r, dh = r() * 8 - 4;

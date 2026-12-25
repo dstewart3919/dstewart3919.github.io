@@ -1,5 +1,5 @@
 // Small things that several generator files share: a clock face, a fire, a striped board, a tap, a bottle, cake and toast.
-import { dye, pick, lerp, clamp, curve, rrect, ring, D2R, TAU, spindle, turn, flame, smooth } from './common.js';
+import { dye, curve, D2R, TAU } from './common.js';
 const ROM = ['XII', 'I', 'II', 'III', 'IIII', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
 const inset2 = (P, s) => P.map(([a, b]) => [a * s, .004 + b * s]);
 export function dial(k, r, z, o = {}) {

@@ -1,6 +1,6 @@
 import { def } from '../registry.js';
-import { WOODS, METALS, GLAZES, PAINTS } from '../materials.js';
-import { spindle, turn, handle, dye, pick, lerp, clamp, curve, rrect, ring, D2R, TAU, candle, flame } from '../common.js';
+import { GLAZES } from '../materials.js';
+import { spindle, turn, dye, lerp, curve, rrect, D2R, TAU, candle, flame } from '../common.js';
 const SHADES = ['shade:#f2dfb8', 'shade:#e9e4da', 'shade:#c9d6c9', 'shade:#d9a57a', 'ricepaper:#fff1d2', 'stained'];
 /* an open lampshade: bottom radius a, top radius b */
 function shade(k, slot, a, b, h, pos, o = {}) { const t = .0022, y = pos[1], n = o.pleat; k.lathe(slot, [[a, 0], [lerp(a, b, .5) + (o.belly || 0) * h, h * .5], [b, h], [b - t, h], [lerp(a, b, .5) - t + (o.belly || 0) * h, h * .5], [a - t, 0]], pos, { loop: true, seg: n ? n * 2 : undefined, wrap: true, mod: n ? (g, s, r) => r * (1 + (Math.round(g / TAU * n * 2) % 2 ? .022 : 0)) : undefined }); if (o.hex) k.parts.pop(); if (k.lod < 2) { const f = n ? 1.02 : 1, tr = n ? .0034 : .0022, sd = k.hi ? 10 : 5; k.torus('brass', a * f, tr, [pos[0], y, pos[2]], { sides: sd }); k.torus('brass', b * f, tr, [pos[0], y + h, pos[2]], { sides: sd }); for (let i = 0; i < 3; i++) { const q = i * 120 * D2R; k.tube('brass', [[pos[0], y + h - .02, pos[2]], [pos[0] + Math.cos(q) * b, y + h, pos[2] + Math.sin(q) * b]], .0015, { sides: 5 }); } } }

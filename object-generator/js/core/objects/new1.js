@@ -1,8 +1,8 @@
 // Seating, tables, storage and lighting: second collection.
 import { cat, m2, m4, N } from '../mini.js';
-import { dye, pick, lerp, clamp, curve, rrect, ring, D2R, TAU, legs, drawers, doors, carcass, handle, candle, flame, turn, spindle, book } from '../common.js';
+import { dye, pick, lerp, curve, rrect, ring, D2R, TAU, legs, drawers, carcass, flame, turn } from '../common.js';
 import { arc } from '../kit.js';
-const sin = Math.sin, cos = Math.cos, R90 = [90, 0, 0];
+const sin = Math.sin, cos = Math.cos;
 
 /* ---------- seating ---------- */
 let D = cat('Seating');
@@ -58,7 +58,6 @@ D('sewing-box', 'Cantilever sewing box', { open: true }, { wood: ['W', 'starinla
 
 /* ---------- lighting ---------- */
 D = cat('Lighting', 'table');
-const shadeCone = (k, s, r0, r1, h, x, y, z, o) => k.L(s, [[r0, 0], [r1, h], [r1 - .002, h], [r0 - .002, 0]], x, y, z, { loop: true, ...o });
 D('track-lights', 'Track lights', { n: [4, 2, 6, 1], l: [1.4, .8, 2.2] }, { metal: ['blackmetal', 'M', 'plastic:#f0eee8'], bulb: ['bulb'] }, (k, p, r) => { k.Q('metal', p.l, .025, .035, 0, -.0125, 0); for (let i = 0; i < p.n; i++) { const x = (i + .5) / p.n * p.l - p.l / 2, a = r() * 70 - 35, b = 30 + r() * 25; k.C('metal', .01, .06, x, -.085, 0); k.at([x, -.1, 0], [b, a, 0], () => { k.L('metal', [[0, .03], [.028, .02], [.034, -.09], [.031, -.09], [.02, -.05], [0, -.05]]); k.C('bulb', .027, .006, 0, -.082, 0); k.light([0, -.1, 0], '#ffe6c0', .5, .03); }); } }, { at: 'ceiling' });
 D('tiffany-lamp', 'Stained-glass lamp', { r: [.2, .15, .27] }, { base: ['bronze', 'patina', 'brass'], shade: ['stained'] }, (k, p) => { turn(k, 'base', [[.09, 0], [.085, .015], [.04, .03], [.018, .06], [.024, .13], [.03, .18], [.014, .24], [.01, .34]], [0, 0, 0]); const R = p.r; k.L('shade', [[R, 0], [R * .97, .03], [R * .8, R * .38], [R * .45, R * .66], [R * .14, R * .78], [R * .13, R * .765], [R * .44, R * .64], [R * .78, R * .36], [R * .955, .028], [R * .985, 0]], 0, .3, 0, { loop: true, mod: (a, t, r, y) => (y < .01 ? [r, y - .008 * Math.abs(sin(a * 8))] : r) }); k.L('base', [[R * .15, 0], [R * .1, .015], [.012, .02], [.008, .04], [0, .045]], 0, .3 + R * .77, 0); k.light([0, .34, 0], '#ffcf90', .8, .06); });
 D('clip-lamp', 'Clip-on lamp', {}, { metal: ['P', 'M'], bulb: ['bulb'] }, (k) => { m2((s) => k.at([0, .03, 0], [s * 9, 0, 0], () => k.B('blackplastic', .035, .008, .1, 0, s * .012, .02, { b: .003 }))); k.O('metal', .012, .003, 0, .03, 0, { r: [0, 0, 90] }); k.helix('metal', .009, .0035, .2, 40, [0, .045, 0], { n: 6, sides: 5 }); k.at([0, .26, .02], [60, 0, 0], () => { k.L('metal', [[.016, -.06], [.022, -.02], [.05, .02], [.062, .07], [.059, .07], [.046, .02], [.015, -.02]], 0, 0, 0, { loop: true }); k.S('bulb', .024, .03, .024, 0, .035, 0); k.light([0, .06, 0], '#ffe0b0', .5, .03); }); });

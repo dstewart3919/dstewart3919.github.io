@@ -1,6 +1,6 @@
 // Kitchen and food: second collection.
-import { cat, m2, m4, N, body, limb, blunt } from '../mini.js';
-import { dye, pick, lerp, clamp, curve, rrect, ring, D2R, TAU, turn, carcass, candle, flame } from '../common.js';
+import { cat, m2, m4, N, limb, blunt } from '../mini.js';
+import { dye, pick, lerp, clamp, curve, rrect, ring, D2R, TAU, turn, flame } from '../common.js';
 import { arc } from '../kit.js';
 const sin = Math.sin, cos = Math.cos, PI = Math.PI;
 /* a handle sticking out along +x */
@@ -79,7 +79,6 @@ D('tea-infuser', 'Tea ball and caddy', {}, { metal: ['M'], tin: ['redwhite', 'fl
 
 /* ---------- food ---------- */
 D = cat('Food', 'table');
-const leafTop = (k, s, n, l, y, w = .012) => { for (let i = 0; i < n; i++) { const a = i * 2.4, t = i / n, e = lerp(70, 12, t); k.at([0, y + t * .012, 0], [0, -a / D2R, 0], () => k.at([0, 0, 0], [0, 0, 90 - e - 90 + (90 - e) * 0], () => k.sheet(s, (u, v) => { const q = u * l * (1 - t * .3), b = e * D2R * (1 + u * .4), ww = w * (1 - u) * 1.1; return [sin(b) * q, cos(b) * q, (v - .5) * ww]; }, 4, 2, .0012))); } };
 D('grapes', 'Bunch of grapes', { n: [46, 25, 70, 1] }, { grape: ['gloss:#5a2a5f', 'gloss:#9ab84a', 'gloss:#7a1f2b'], stem: ['pine'] }, (k, p, r) => { const n = k.lod ? p.n / 2 : p.n; for (let i = 0; i < n; i++) { const t = i / n, R = .045 * (1 - t * .75), a = i * 2.4; k.S('grape', .0125, .014, .0125, .09 - t * .16 - .02, .014 + (sin(a) * .5 + .5) * R * 1.4, cos(a) * R, { seg: k.lod ? 8 : 14 }); } k.T('stem', curve([[-.02, .02, 0], [.07, .035, 0], [.11, .05, .01]], 4), .0028); k.sheet('greens', (u, v) => [.1 + (u - .5) * .07, .05 + .012 * sin(v * 7) + .01 * sin(u * 6), .03 + (v - .5) * .07 * (.08 + .92 * sin(u * 3.1))], 6, 8, .0012); });
 D('strawberries', 'Strawberries', { n: [5, 1, 9, 1] }, { berry: ['berryskin'], leaf: ['greens'] }, (k, p, r) => { for (let i = 0; i < p.n; i++) k.at([(i % 3 - 1) * .04 + r() * .01, .016, Math.floor(i / 3) * .038 - .03], [0, r() * 360, 78], () => { k.L('berry', curve([[.001, 0], [.012, .012], [.018, .028], [.013, .039], [.003, .038]], 4)); N(6, (j, a) => k.at([0, .038, 0], [0, j * 60, -20], () => k.F('leaf', [[0, -.004], [.015, 0], [0, .004]], .001))); k.T('leaf', [[0, .038, 0], [.003, .052, 0]], .001, { sides: 4 }); }); });
 D('cherries', 'Cherries', {}, { cherry: ['gloss:#a01525', 'gloss:#4a0f1a'], stem: ['greens:#8faa5a'] }, (k) => { for (const [x, z] of [[-.016, 0], [.014, .008]]) { k.S('cherry', .0125, .0118, .0125, x, .012, z); k.T('stem', curve([[x, .021, z], [x * .8, .05, z], [.004, .075, -.004]], 4), .0009, { sides: 5 }); } k.sheet('greens', (u, v) => [.004 + u * .05, .075 + .008 * sin(u * 3), (v - .5) * .03 * sin(u * 3.14)], 6, 4, .001); });

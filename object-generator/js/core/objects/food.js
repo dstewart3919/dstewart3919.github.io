@@ -1,6 +1,6 @@
 import { def } from '../registry.js';
-import { WOODS, GLAZES } from '../materials.js';
-import { dye, pick, lerp, clamp, curve, rrect, ring, D2R, TAU, smooth } from '../common.js';
+import { GLAZES } from '../materials.js';
+import { dye, pick, lerp, curve, rrect, ring, D2R, TAU } from '../common.js';
 import { fruit } from '../flora.js';
 import { cake, toast } from '../bits.js';
 const T = { at: 'table' }, plate = (k, r, s = 'plate') => k.lathe(s, [[0, .003], [r * .6, .003], [r * .62, 0], [r * .66, .003], [r * .75, .007], [r, .015], [r, .0175], [r * .76, .0115], [r * .7, .0065], [0, .006]]);

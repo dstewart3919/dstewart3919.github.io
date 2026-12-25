@@ -1,6 +1,6 @@
 // Fantasy, vehicles, sport and toys: second collection.
 import { cat, m2, m4, N, body, limb, blunt } from '../mini.js';
-import { dye, pick, lerp, clamp, curve, rrect, ring, D2R, TAU, turn, flame } from '../common.js';
+import { dye, lerp, curve, rrect, ring, D2R, TAU, turn, flame } from '../common.js';
 import { arc } from '../kit.js';
 const sin = Math.sin, cos = Math.cos, PI = Math.PI, floor = Math.floor;
 

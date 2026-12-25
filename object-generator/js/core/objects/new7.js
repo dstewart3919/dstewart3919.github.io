@@ -1,6 +1,6 @@
 // Types that fill the gaps in the other lists: crafts, sky and sea, street food, fitness and more. Second collection.
 import { cat, m2, m4, N } from '../mini.js';
-import { dye, lerp, clamp, curve, rrect, ring, D2R, TAU, turn, flame } from '../common.js';
+import { lerp, curve, rrect, ring, D2R, TAU, turn } from '../common.js';
 import { arc } from '../kit.js';
 const sin = Math.sin, cos = Math.cos, PI = Math.PI, floor = Math.floor;
 

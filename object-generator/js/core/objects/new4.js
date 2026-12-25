@@ -1,8 +1,8 @@
 // Electronics, music, office, science and medical: second collection.
 import { cat, m2, m4, N } from '../mini.js';
-import { dye, pick, lerp, clamp, curve, rrect, ring, D2R, TAU, turn, carcass, legs, flame } from '../common.js';
+import { dye, lerp, curve, rrect, ring, D2R, TAU, turn } from '../common.js';
 import { arc } from '../kit.js';
-import { dial } from '../bits.js';
+
 const sin = Math.sin, cos = Math.cos, PI = Math.PI;
 const scr = (k, w, h, x, y, z, o) => k.E('screen', rrect(w, h, .003, 1), .001, x, y, z, { uv: 'unit', ...o });
 const keys = (k, s, nx, ny, w, x, y, z, r, h = .003) => k.at([x, y, z], r, () => { for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) k.B(s, w * .8, h, w * .8, (i - (nx - 1) / 2) * w, 0, (j - (ny - 1) / 2) * w, { b: .0008 }); });

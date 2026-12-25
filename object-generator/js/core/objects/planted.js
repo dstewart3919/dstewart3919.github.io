@@ -1,12 +1,7 @@
 // Outdoor things with something growing in them.
 import { def } from '../registry.js';
-import { PAINTS, RUSTIC, WOODS, CLOTHS } from '../materials.js';
-import { spindle, turn, dye, pick, lerp, clamp, curve, rrect, ring, D2R, TAU, smooth, flame } from '../common.js';
-import { plant, cactus, mushroom } from '../flora.js';
-import { star, arc, noise3 } from '../kit.js';
-import { fire } from '../bits.js';
-import { shade2 } from '../bits.js';
-const COAT = ['pmetal:#c23b2e', 'pmetal:#e0a526', 'pmetal:#2f6f8f', 'pmetal:#3d7d54', 'wornmetal:#b5532f', 'castiron'];
+import { lerp } from '../common.js';
+import { plant, mushroom } from '../flora.js';
 
 def('greenhouse', 'Cold frame', 'Garden', { w: [1.1, .7, 1.6], open: [.4, 0, 1] }, { wood: ['pine', 'oak', 'pwood:#e9e4d8', 'driftwood'], glass: ['glass'] }, (k, p) => { const { w } = p, d = .75; k.extrude('wood', [[-d / 2, 0], [d / 2, 0], [d / 2, .24], [-d / 2, .42]], .025, [-w / 2, 0, 0], { r: [0, -90, 0] }); k.extrude('wood', [[-d / 2, 0], [d / 2, 0], [d / 2, .24], [-d / 2, .42]], .025, [w / 2, 0, 0], { r: [0, -90, 0] }); k.box('wood', [w, .24, .025], [0, 0, d / 2]); k.box('wood', [w, .42, .025], [0, 0, -d / 2]); k.box('soil', [w - .03, .14, d - .03], [0, .01, 0]); for (let i = 0; i < 6; i++) plant(k, i % 2 ? 'calathea' : 'maidenhair', [lerp(-w * .36, w * .36, (i % 3) / 2), .145, i < 3 ? -.15 : .16], .14); k.at([0, .425, -d / 2], [13.5 - p.open * 62, 0, 0], () => { const n = w > .9 ? 3 : 2, L = d * 1.06; for (let i = 0; i <= n; i++) k.box('wood', [.035, .025, L], [lerp(-w / 2, w / 2, i / n), 0, L / 2]); for (const z of [0, L]) k.box('wood', [w + .035, .025, .04], [0, 0, z]); k.box('glass', [w, .004, L], [0, .01, L / 2]); }); });
 def('planter-box', 'Flower planter', 'Garden', { w: [.8, .4, 1.6], h: [.32, .2, .5], kind: ['maidenhair', 'calathea', 'fern', 'alocasia', 'bromeliad'] }, { box: ['oak', 'concrete', 'terracotta', 'pwood:#3f5d5a', 'corrugated'] }, (k, p, r) => { const { w, h } = p, d = .3; for (const s of [-1, 1]) { k.box('box', [w, h, .025], [0, .02, s * (d / 2 - .012)]); k.box('box', [.025, h, d - .05], [s * (w / 2 - .012), .02, 0]); for (const z of [-1, 1]) k.box('box', [.05, .022, .05], [s * (w / 2 - .04), 0, z * (d / 2 - .04)]); } k.box('soil', [w - .05, h - .03, d - .05], [0, .025, 0]); const n = Math.max(2, Math.round(w / .19)); for (let i = 0; i < n; i++) plant(k, p.kind, [lerp(-w / 2 + .1, w / 2 - .1, i / (n - 1)), h - .01, (r() - .5) * .08], .24 + r() * .1); });

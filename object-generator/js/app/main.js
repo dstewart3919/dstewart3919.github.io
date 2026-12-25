@@ -18,7 +18,7 @@ const cap = (s) => s[0].toUpperCase() + s.slice(1), num = (n) => n.toLocaleStrin
 // the exporter, with everything that cuts and packs, is only fetched when something is saved
 const exporter = () => import('./export.js'), exportGlb = async (...a) => (await exporter()).exportGlb(...a), exportTextures = async (...a) => (await exporter()).exportTextures(...a);
 const S = { mode: 'one', tab: 'objects', cat: 'Seating', q: '', mood: 'studio', floor: '', age: 0, depth: 1, air: .3, sel: null, scene: null, sceneSeed: 1, tool: 'hammer', force: .6, slow: false, pack: [], ex: { what: 'one', lods: true, hulls: true, pieces: false, glass: true, size: 512 }, sound: true, at: -1, atOf: 0, typing: 0 };
-let V, atlas = null, anchorCfg = null; const undo = [];
+let V, atlas = null; const undo = [];
 const cur = () => (S.sel && V.items.has(S.sel.oid) ? S.sel : S.mode === 'one' ? V.items.values().next().value : null);
 
 /* ---------- state in and out ---------- */

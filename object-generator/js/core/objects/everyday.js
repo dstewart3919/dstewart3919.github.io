@@ -3,7 +3,7 @@ import { PAINTS, CLOTHS } from '../materials.js';
 import { dye, pick, lerp, clamp, curve, rrect, ring, D2R, TAU, smooth } from '../common.js';
 import { arc } from '../kit.js';
 import { dial } from '../bits.js';
-const T = { at: 'table' }, GLOSS = ['gloss:#d8322a', 'gloss:#2f7fc1', 'gloss:#f2b632', 'gloss:#4aa36b', 'gloss:#1c1d22', 'gloss:#f4f2ec', 'gloss:#8a4fb0'];
+const T = { at: 'table' };
 const LEATHER = ['leather', 'blackleather', 'tanleather', 'redleather'];
 /* a wheel standing up, axle along z */
 function wheel(k, x, y, z, R, o = {}) {

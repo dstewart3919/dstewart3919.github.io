@@ -72,7 +72,7 @@ const GL = { A: '0004,0426,2644,4440,0242', B: '0006,0636,3645,4544,4433,3303,33
 /* where a part's texture starts: from its place, not from a random stream, so every detail level agrees */
 const steady = (slot, lo, hi, M) => { const m = xf(M, [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2]); let h = 7; for (let i = 0; i < slot.length; i++) h = (Math.imul(h, 31) + slot.charCodeAt(i)) | 0; for (const x of m) h = (Math.imul(h ^ Math.round(x * 40), 374761393)) | 0; h ^= h >>> 15; h = Math.imul(h, 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 export class Kit {
-  constructor({ seed = 1, lod = 0, mats = {}, preview = false, hi = false } = {}) {
+  constructor({ seed = 1, lod = 0, mats = {}, hi = false } = {}) {
     this.seed = seed; this.r = makeRng(seed * 7919 + 13); this.lod = lod; this.mats = mats; this.parts = []; this.lights = []; this.surfaces = []; this.M = ID; this.tol = .0004 * (hi ? .22 : [1, 5, 22][lod]); this.fine = lod === 0; this.hi = hi;   // hi: the close-up version, rounder curves with the same parts
   }
   /** Run fn with everything it builds moved, turned (degrees) and scaled. */

@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { matOf } from '../core/materials.js';
 import { shared, posedDepth, seeThrough, bare } from './shading.js';
-import { Q, LAMPS, coarse } from './quality.js';
+import { Q, coarse } from './quality.js';
 
 const FAR = 14, W = 3072, V = (...a) => new THREE.Vector3(...a);
 /* the way each square looks and which way is up in it; the shader's lampSh() goes by the same list */
