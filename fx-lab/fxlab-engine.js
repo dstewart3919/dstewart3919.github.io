@@ -1961,7 +1961,8 @@ GE_PROG.tDepth = () => geProgram(`#version 300 es
         precision highp float; in vec3 vP; out vec4 o; ${typeof GE_HOLE_DECL !== 'undefined' ? GE_HOLE_DECL : ''} void main(){ ${typeof GE_HOLE_DEPTH !== 'undefined' ? GE_HOLE_DEPTH : ''} o=vec4(0.); }`, GE_TVS);
 /* the map views (GE_VIEWMAP) need three textures more; they give up the wave field and the noise texture for them */
 const GE_VIEWMAP_HEAD = GE_HEAD.replace(/^(#version[^\n]*\n)/, '$1#ifdef GE_VIEWMAP\n#undef GE_NZTEX\n#undef GE_FIELD\n#undef GE_FFTSEA\n#endif\n');
-GE_PROG.terrain = () => geProgram(GE_VIEWMAP_HEAD + GE_LM_ON + `in vec3 vP; layout(location=0) out vec4 o0; ${GE_COMMON}
+/* v206: also built twice more by the ground cache (terrain/pe_ground_cache.js): with GE_GCBAKE it blends the ground's layers into the cache and stops; with GE_GCREAD it reads them from there */
+const geTerrainFs = (defs = '') => GE_VIEWMAP_HEAD.replace(/^(#version[^\n]*\n)/, '$1' + defs) + GE_LM_ON + `in vec3 vP; layout(location=0) out vec4 o0; ${GE_COMMON}
         uniform sampler2D uT,uW,uSh;
 #ifdef GE_VIEWMAP
         uniform sampler2D uPlants,uPlants2;   /* only the map views read these: phones allow 16 textures in a shader */
@@ -2007,6 +2008,7 @@ GE_PROG.terrain = () => geProgram(GE_VIEWMAP_HEAD + GE_LM_ON + `in vec3 vP; layo
           if(fz>0.){ vec2 n0=gNx; float q0=gRo, a0=gAo; gPo=vec2(0.); vec4 tf=matS(id,L,p,s*sb,sb); if(fz<1.){ t=mix(t,tf,fz); gNx=mix(n0,gNx,fz); gRo=mix(q0,gRo,fz); gAo=mix(a0,gAo,fz); } else t=tf; }
           vec2 pr=mat2(.6,.8,-.8,.6)*p.xz, ps=mat2(.96,-.28,.28,.96)*p.xz; float m1=fbm(vec3(pr*.03,L*3.7),3)/.875, m2=fbm(vec3(ps*.006+3.,L*1.9),3)/.875, m3=noise(vec3(pr.yx*.19+7.,L));   /* large, medium and small colour drift, always on */
           gH=t.a; ro=gRo; vec3 c=pow(t.rgb,vec3(2.2))*mix(1.,gAo,.6)*(.7+.34*m1+.26*m2)*(.92+.16*m3); return mix(c,c*vec3(1.08,1.,.86),m2)*uMA[id].rgb; }
+        ${typeof GE_GCACHE_GLSL !== 'undefined' ? GE_GCACHE_GLSL : '#define GC_PAR(i,q)'}
         /* height blend: inside a blend zone the texture that stands higher shows through first (sand fills between pebbles, grass tips over soil) */
         float hmx(float w,float h0,float h1){ return clamp(w+(h1-h0)*uHB*(1.-abs(2.*w-1.)),0.,1.); }
         void main(){ geGemInit(); geLmIn=1.; /* baked light map (lighting/pe_lightmap.js) */ ${typeof GE_HOLE_MAIN !== 'undefined' ? GE_HOLE_MAIN : ''} if(uClip==1&&vP.y<uClipY) discard; vec2 uc=clamp(vP.xz/uS+.5,0.,1.); float tx=1./float(uN), cell=uS*tx;
@@ -2021,10 +2023,17 @@ GE_PROG.terrain = () => geProgram(GE_VIEWMAP_HEAD + GE_LM_ON + `in vec3 vP; layo
             if(du/up>uBedK){ vec3 mc=texture(uMac,uc).rgb; mc*=mc*(1.-.42*min(uWetI,1.)); vec3 sn=uSunC*max(dot(n,uSunL),0.)*.8; if(uUW.x>.5) sn*=exp(-uUWs*du/max(uUWr.y,.2));
               geGB2(n,mc,.6); o0=vec4(geFog(mc*(sn+mix(uAmbG,uAmbS,n.y*.5+.5))*uExp,V,dist),min(dist,4.9e4)); return; } }
           /* mapping rules (material id 0 = Auto) */
-          gN=n; gDist=dist; gE=-V; gDx=dFdx(vP.xz); gDy=dFdy(vP.xz); gPN=uPom>.5?clamp(ceil(5.*(1.-dist/14.)*(1.25-gE.y)),1.,5.):1.;   /* more steps close up and at low angles; the single offset step past 14 m */
+          gN=n; gDist=dist;
+#ifdef GE_GCBAKE
+          gDist=0.;   /* every texel at full detail: how far it is seen from is dealt with where it is read */
+#endif
+          gE=-V; gDx=dFdx(vP.xz); gDy=dFdy(vP.xz); gPN=uPom>.5?clamp(ceil(5.*(1.-dist/14.)*(1.25-gE.y)),1.,5.):1.;   /* more steps close up and at low angles; the single offset step past 14 m */
           /* Far ground comes from the baked ground texture: every layer, border and rule below was blended once, from above, into one map with mipmaps.
              A distant pixel does one lookup instead of the whole blend; near the camera the blend runs live, and the two cross-fade between uMacD.x and uMacD.y metres. */
           float mk=uMacD.z*smoothstep(uMacD.x,uMacD.y,dist); vec3 col=vec3(0.), ac=vec3(0.); float ro=.9, hf=.5; vec2 nf=vec2(0.); int top=0;
+#ifdef GE_GCREAD
+          if(mk<1.) gcRead(vP.xz,V,dist,gDx,gDy,col,ro,hf,nf);
+#else
           if(mk<1.){ float r0=.9,r1=.8,ra,hGr=.5,hRk=.5,hc,k,kR; vec3 cGrass=vec3(0.),cRock=vec3(0.),c1; vec2 nGr=vec2(0.),nRk=vec2(0.);
           float seaSh=smoothstep(0.,.1,sh.g)*uSeaOn, frSh=smoothstep(.04,.4,max(sh.r-sh.g,0.));
           float tanS=min(length(n.xz)/max(n.y,.2),3.), bw=1.8+5.*tanS, nz2=noise(vec3(vP.xz*.21,11.));   /* borders set by height keep about the same width on the ground however steep the bank is */
@@ -2050,13 +2059,17 @@ GE_PROG.terrain = () => geProgram(GE_VIEWMAP_HEAD + GE_LM_ON + `in vec3 vP; layo
             k=max(smoothstep(.02,.7,du),wU*(1.-kR)); if(k>.001){ c1=matCol(7,vP,ra); ac=mix(ac,mix(c1,cRock,kR),k); aro=mix(aro,ra,k); hc=mix(hc,gH,k); nc=mix(nc,gNx,k); } }
           col=vec3(0.); ro=0.; hf=0.; top=0; nf=vec2(0.); float ws=0., tw=wI[0]; vec2 nn;
           for(int i=0;i<${GE_NL};i++){ if(wI[i]>.002){ float rr,hh; vec3 c; if(i==0){ c=ac; rr=aro; hh=hc; nn=nc; } else if(i==2){ c=cGrass; rr=r0; hh=hGr; nn=nGr; } else if(i==4){ c=cRock; rr=r1; hh=hRk; nn=nRk; } else { c=matCol(i,vP,rr); hh=gH; nn=gNx; }
-              float wq=wI[i]*wI[i]*(3.-2.*wI[i])*exp((hh-.5)*uHB*6.*(1.-abs(2.*wI[i]-1.)));   /* a plain fade, pushed by texture height only inside the overlap */ col+=c*wq; geTEmAcc(i,hh,uc,vP,wq); ro+=rr*wq; hf+=hh*wq; nf+=nn*wq; ws+=wq; if(wI[i]>tw){ tw=wI[i]; top=i; } } }
+              float wq=wI[i]*wI[i]*(3.-2.*wI[i])*exp((hh-.5)*uHB*6.*(1.-abs(2.*wI[i]-1.)));   /* a plain fade, pushed by texture height only inside the overlap */ col+=c*wq; geTEmAcc(i,hh,uc,vP,wq); ro+=rr*wq; hf+=hh*wq; nf+=nn*wq; GC_PAR(i,wq) ws+=wq; if(wI[i]>tw){ tw=wI[i]; top=i; } } }
           col/=max(ws,1e-4); geTEmNorm(ws); ro/=max(ws,1e-4); hf/=max(ws,1e-4); nf/=max(ws,1e-4);
           if(uSteep==1){ float k2=kR*(1.-wI[0]); col=mix(col,cRock,k2); ro=mix(ro,r1,k2); hf=mix(hf,hRk,k2); nf=mix(nf,nRk,k2); }
           /* from the erosion maps: scree where material came to rest on a slope, damp dark earth along the lines the land drains by */
           float lnd=1.-smoothstep(.02,.3,du), kD=uRelS*smoothstep(.3,.8,rm.g+(nz2-.5)*.25)*(1.-kR)*smoothstep(.05,.13,slope)*lnd;
           if(kD>.01){ float rs; vec3 cs=matCol(17,vP,rs); float kq=hmx(kD,hf,gH); col=mix(col,cs,kq); ro=mix(ro,rs,kq); hf=mix(hf,gH,kq); nf=mix(nf,gNx,kq); }
           col*=1.-.28*min(uRelS,1.)*smoothstep(.5,.85,rm.b)*lnd; }
+#endif
+#ifdef GE_GCBAKE
+          o0=vec4(sqrt(clamp(col,0.,1.)),ro); oGc=vec4(clamp(nf*.5+.5,0.,1.),clamp(hf,0.,1.),clamp(gcPar/max(gcParW,1e-4)/GC_PMAX,0.,1.));
+#else
           if(uBake==1){ o0=vec4(sqrt(clamp(col,0.,1.)),ro); return; }   /* the bake stops here: colour (square-rooted, so dark ground keeps its steps) and roughness */
           if(mk>0.){ vec4 mc=texture(uMac,uc); col=mix(col,mc.rgb*mc.rgb,mk); ro=mix(ro,mc.a,mk); hf=mix(hf,.5,mk); nf*=1.-mk; }
 ${GE_GS_SNOW}
@@ -2141,7 +2154,10 @@ ${GE_GS_WET}
             lit=m*lam; }
           lit+=geGemAdd(mk,uc,vP,V,dist,fin);   /* v181: emissive ground (Glow: ground) */
           float bd=length(vP.xz-uBrush.xy); lit+=vec3(1.,.8,.2)*uBrush.w*(smoothstep(.07,0.,abs(bd/uBrush.z-1.))+.2*step(bd,uBrush.z*.05));
-          o0=vec4(fin?geFog(lit*uExp,V,dist):lit,min(dist,4.9e4)); }`, GE_TVS);
+          o0=vec4(fin?geFog(lit*uExp,V,dist):lit,min(dist,4.9e4));
+#endif
+        }`;
+GE_PROG.terrain = () => geProgram(geTerrainFs(), GE_TVS);
 
 /* Predator Engine · roads · the road ribbon's shader (moved from terrain/shaders.js in v112) */
 GE_PROG.road = () => geProgram(GE_HEAD + GE_LM_ON + `in vec3 vP; in vec4 vU; in float vL,vF; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_GC_GLSL} uniform sampler2D uT,uW; uniform sampler2DArray uMat,uMat2; uniform float uNrm,uPar,uRdDepth; ${typeof GE_HOLE_DECL !== 'undefined' ? GE_HOLE_DECL : ''} ${GE_GS_FS}
@@ -7916,7 +7932,8 @@ Predator.part('renderer', { fields: ["nzOn", "pomOn", "swH", "lvOn", "tTris"], m
         gl.activeTexture(gl.TEXTURE0);
         gl.bindVertexArray(emptyVAO);
         if (P.onTerrain !== false) {
-          const t = this.R.player.gridDraw(refl && P.mirrorCoarse !== false ? Math.min(4, stride * 2) : stride, refl ? this.R.terrain.bucketsVis(FXR.planes(U2.uVP), 2) : visM, false, LV && !(refl && P.mirrorCoarse !== false) ? this.R.core.programs.terrain : null, LV);
+          const GC = this.R.groundCache, st = refl && P.mirrorCoarse !== false ? Math.min(4, stride * 2) : stride, vs = refl ? this.R.terrain.bucketsVis(FXR.planes(U2.uVP), 2) : visM, own = LV && !(refl && P.mirrorCoarse !== false);
+          const t = GC && GC.draw(U2, vs, st, own, LV) || this.R.player.gridDraw(st, vs, false, own ? this.R.core.programs.terrain : null, LV); /* v206: from the ground cache where it can (terrain/pe_ground_cache.js) */
           if (!refl)
             this.tTris = t;
         }
@@ -50252,6 +50269,483 @@ Predator.iface('terrain', {
 });
 
 /* =====================================================================
+   Predator Engine · terrain · the ground cache (terrain/pe_ground_cache.js): class GroundCacheSystem (GroundCache). v206.  @after engine/terrain/pe_ground_cache_shared.js
+   The ground near the camera blends up to five material layers, with their borders, normals and heights, for every pixel in every frame, though the ground itself does not change.
+   Here that blend is done once per bit of ground and kept: five square rings of texture round the camera, each twice as wide as the one inside it (8 to 128 m from the middle to
+   the edge). A bit of ground always lands on the same texel, so as the camera moves only the thin strips that come into reach are drawn; the rest is already there.
+   A second, much smaller ground shader (GE_GCREAD) reads the finest ring that covers the pixel and does the rest as before: light, shadows, wetness, snow, prints, the swash, fog.
+   Which ground   per block of the map (56 m): blocks the cache covers, and blocks so far off that the baked map (macroNear) has them alone, are drawn with the small shader; the others
+                  (cliffs close by, where a texture laid from above would stretch, or a ring that is not filled yet) with the full one, as before. The two look alike, so blocks can mix.
+   Filling        at most `cacheFill` thousand texels a frame, outermost ring first. After a jump (goto) that takes a second or two; until a ring is there, and while the camera is too fast
+                  for it, the blocks that need it are drawn by the full shader: a coarser ring never stands in, so the ground is never softer than it should be.
+   Forgets        what terrainChanged() names (a box), or everything when the land, the mapping rules or the materials change: whenever the baked map is drawn again.
+   Off by itself  while the tile size fades (zooming in and out), with a map view, glowing ground layers, the occlusion parallax of the high tiers, under water, or when memory runs low.
+   Memory         size x size x 8 bytes x 5 rings, plus a third for the smaller copies: 2048 -> 223 MB, 1536 -> 126 MB, 1024 -> 56 MB.
+   Settings (group Performance): groundCache, cacheSize, cacheFill. Command: groundcache. GroundCache.stats()
+   ===================================================================== */
+const GE_GCACHE_STEP = 16; /* the rings move in steps of this many texels */
+class GroundCacheSystem extends PESystem {
+  static key = 'groundCache';
+  static needs = ['terrain', 'texcomp', 'player', 'planet'];
+  static uses = ['memory', 'commands', 'water', 'emMat'];
+  constructor() {
+    super('terrain.groundCache', { label: 'Ground cache: the blended ground near the camera, kept', file: 'terrain/pe_ground_cache.js', groups: ['Performance'] });
+    this.N = 0;
+    this.tex = null;
+    this.nrm = null;
+    this.fbs = null;
+    this.rings = [];
+    this.on = false;
+    this.why = '';
+    this.sig = '';
+    this.macN = -1;
+    this.box = null;
+    this.live = new Uint8Array(256);
+    this.fast = new Uint8Array(256);
+    this.steep = null;
+    this.mask = new Uint8Array(256);
+    this.drawn = 0;
+    this.nLive = 0;
+    this.nFast = 0;
+    this.quiet = 0;
+  }
+  init(R) {
+    this.R = R;
+    const S = this;
+    if (typeof geTerrainFs === 'function' && typeof GE_TVS !== 'undefined') { /* the ground's own shader (terrain/shaders.js); without it there is nothing to cache */
+      this.pB = geProgramLater(geTerrainFs('#define GE_GCBAKE 1\n#undef GE_GBUF\n#undef GE_EMIT\n#undef GE_GEM\n#undef GE_FIELD\n#undef GE_FFTSEA\n#undef GE_PRINTS\n'), GE_TVS, 'ground cache, filling');
+      this.pR = geProgramLater(geTerrainFs('#define GE_GCREAD 1\n'), GE_TVS, 'ground from the cache');
+    }
+    Predator.define({ passGroundCache(X) {
+        S.frame(X);
+      } });
+    Predator.pass({ fn: 'passGroundCache', sys: this.name, label: 'ground cache', reads: 'P U eye cam fin', makes: '', at: 60.5 });
+    if (R.commands)
+      R.commands.on('groundcache', () => this.stats(), 'groundcache: rings, how full, which blocks use it');
+  }
+  free() {
+    for (const t of [this.tex, this.nrm])
+      if (t)
+        gl.deleteTexture(t);
+    for (const f of this.fbs || [])
+      gl.deleteFramebuffer(f);
+    this.tex = this.nrm = this.fbs = null;
+    this.N = 0;
+    this.rings = [];
+  }
+  make(N) {
+    this.free();
+    const lv = Math.log2(N) % 1 ? Math.floor(Math.log2(N / 3)) + 1 : Math.log2(N) - 2, ax = gl.getExtension('EXT_texture_filter_anisotropic'), arr = n => {
+      const t = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
+      gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.min(lv, 6), gl.RGBA8, n, n, GE_GCACHE_RINGS);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
+      if (ax)
+        gl.texParameterf(gl.TEXTURE_2D_ARRAY, ax.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(ax.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+      return t;
+    };
+    this.tex = arr(N);
+    this.nrm = arr(N);
+    this.lv = Math.min(lv, 6);
+    this.fbs = [];
+    this.fr = gl.createFramebuffer();
+    this.N = N;
+    this.rings = Array.from({ length: GE_GCACHE_RINGS }, (_, k) => {
+      const fb = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+      gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, this.tex, 0, k);
+      gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, this.nrm, 0, k);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+      this.fbs.push(fb);
+      return { k, fb, half: 8 * 2 ** k, cx: 0, cz: 0, todo: [], ok: false, set: false };
+    });
+    this.fbs.push(this.fr);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+  /* everything to be drawn again */
+  forget() {
+    const t = this.R.core.time; /* again within 3 s: the land is still changing (a season, a slider), so wait for it to come to rest */
+    this.hold = t - (this.lastForget ?? -99) < 3 ? t + 1.5 : t;
+    this.lastForget = t;
+    for (const r of this.rings) {
+      r.set = r.ok = false;
+      r.todo.length = 0;
+    }
+  }
+  /* why the cache cannot be used now, or '' */
+  not(P, X) {
+    const T = this.R.terrain, U = X.U, W = this.R.water, C = this.R.texcomp, M = this.R.memory, E = this.R.emMat;
+    if (P.groundCache === 'Off')
+      return 'off';
+    if (!this.pB)
+      return 'no ground shader';
+    if (!X.fin || P.onTerrain === false || !X.geoOn)
+      return 'no ground, or a map view';
+    if (P.groundCache !== 'On' && (U.uPom > 0 || P.groundPom === 'Occlusion (near)'))
+      return 'the occlusion parallax of this tier needs the layers themselves';
+    if (!T.mac || !T.mac.ok || !U.uMacD || U.uMacD[2] < .5)
+      return 'no baked ground map yet';
+    if (!C.matT || this.R.core.time - (C.texBusyT ?? -99) < .5)
+      return 'the ground textures are being made';
+    if (U.uTS[2] !== 0)
+      return 'the tile size is fading';
+    if (W.uw && W.uw.under)
+      return 'under water';
+    if (E && E.on && E.on.ground)
+      return 'glowing ground layers';
+    if (M && M.tight && M.tight())
+      return 'memory runs low';
+    return '';
+  }
+  frame(X) {
+    const P = X.P, U = X.U, T = this.R.terrain, w = this.not(P, X);
+    this.on = false;
+    this.why = w;
+    if (w) {
+      this.quiet++;
+      if (this.tex && (w === 'off' || w === 'memory runs low' || this.quiet > 1800))
+        this.free();
+      return;
+    }
+    this.quiet = 0;
+    const a = geReady(this.pB), b = geReady(this.pR);
+    if (!a || !b) {
+      this.why = 'its shaders are being built';
+      return;
+    }
+    const N = +P.cacheSize || 1536;
+    if (N !== this.N)
+      this.make(N);
+    /* the land, the rules or the materials changed: the baked map says so by being drawn again (all of it, or a box) */
+    const sig = [U.uTS[0], T.genN, T.size, P.groundPar, this.R.texcomp.matT && this.R.texcomp.matT.__n].join('|');
+    if (sig !== this.sig || T.macN !== this.macN) {
+      this.sig = sig;
+      this.macN = T.macN;
+      this.steep = null;
+      this.forget();
+    }
+    if (T.macBoxN !== this.macBoxN) {
+      this.macBoxN = T.macBoxN;
+      this.steep = null;
+      this.forget(); /* the box itself is not kept: a change to the land is rare, and a second of filling is not seen */
+    }
+    this.follow(X.eye, X.cam, X);
+    if (this.R.core.time >= (this.hold || 0) || this.R.core.time < (this.lastForget || 0))
+      this.fill(X, P);
+    else
+      this.drawn = 0;
+    this.on = true;
+  }
+  /* each ring's window moved to the camera, in steps; what comes into it is put on its list */
+  follow(e, cam, X) {
+    const N = this.N, m = this.R.core.lastDt || .016, L = this.eye0 || (this.eye0 = e.slice()), v = Math.hypot(e[0] - L[0], e[2] - L[2]) / Math.max(m, .004);
+    this.eye0 = e.slice();
+    this.v = v;
+    /* the nearest ground in view: along the bottom edge of the picture (and its corners' height), stepped over the height map */
+    const T = this.R.terrain, z = X.zoom || 1, f = cam.f, u = cam.u, hx = Math.hypot(f[0], f[2]) || 1, fx = f[0] / hx, fz = f[2] / hx, D = [f[0] * z - u[0], f[1] * z - u[1], f[2] * z - u[2]], dl = Math.hypot(D[0], D[1], D[2]);
+    let near = 1e9;
+    for (let t = 1; t < 260; t *= 1.25) {
+      const x = e[0] + D[0] / dl * t, y = e[1] + D[1] / dl * t, q = e[2] + D[2] / dl * t;
+      if (y <= Math.max(T.heightAt(x, q), -2)) {
+        near = t;
+        break;
+      }
+    }
+    const under = Math.max(e[1] - T.heightAt(e[0], e[2]), 0), d0 = Math.min(near, Math.max(under, 1)), px1 = 2 / (z * (X.h || 800)), ahead = Math.hypot(D[0], D[2]) / dl * Math.min(near, 200); /* d0: how near the nearest ground can be; px1: a pixel's width 1 m away; ahead: how far out, level, the picture's bottom meets the ground */
+    this.near = d0;
+    this.ah = this.ah === undefined || Math.abs(this.ah - ahead) > 60 ? ahead : this.ah + (ahead - this.ah) * Math.min(1, m * 3); /* eased: the ground at the picture's bottom can jump from a near bank to a far field */
+    this.sp = v > (this.sp || 0) ? v : (this.sp || 0) + (v - (this.sp || 0)) * Math.min(1, m * 2);
+    const most = (X.w || 645) * (X.h || 1229) * .2, ah = this.ah; /* a ring may cost up to a fifth of the screen's pixels a frame to keep up; the full shader costs more than that */
+    for (const r of this.rings) {
+      const px = r.half * 2 / N, q = px * GE_GCACHE_STEP;
+      const h = r.half, sh = Math.min(Math.max(0, ah - h * .35) * 1.2, ah + h * .5), cx = Math.round((e[0] + fx * sh) / q) * q, cz = Math.round((e[2] + fz * sh) / q) * q;
+      r.want = px >= d0 * px1 * .75 || r.k === GE_GCACHE_RINGS - 1; /* the next ring is as fine as a pixel from here: this one is not needed */
+      if (!r.want || this.sp * m * 1.3 / px * N > most * (r.set ? 1 : .7)) { /* or the camera is too fast for it to keep up: the blocks it would serve are drawn in full, as before */
+        r.ok = r.set = false;
+        r.cx = cx;
+        r.cz = cz;
+        r.todo.length = 0;
+        continue;
+      }
+      if (!r.set || Math.abs(cx - r.cx) >= h * .4 || Math.abs(cz - r.cz) >= h * .4 || (Math.abs(cx - r.cx) + Math.abs(cz - r.cz)) / px * N > most * 2) { /* new, or a long way: all of it again, a part a frame, while the next ring stands in */
+        r.cx = cx;
+        r.cz = cz;
+        r.set = true;
+        r.ok = false;
+        r.todo = [];
+        const s = h / 4;
+        for (let j = 0; j < 8; j++)
+          for (let i = 0; i < 8; i++)
+            r.todo.push([cx - h + i * s, cz - h + j * s, cx - h + (i + 1) * s, cz - h + (j + 1) * s]);
+        r.todo.sort((a, b) => Math.hypot((b[0] + b[2]) / 2 - e[0], (b[1] + b[3]) / 2 - e[2]) - Math.hypot((a[0] + a[2]) / 2 - e[0], (a[1] + a[3]) / 2 - e[2])); /* the nearest last: taken from the end */
+        continue;
+      }
+      if (cx !== r.cx) {
+        const a = cx > r.cx;
+        r.todo.unshift([a ? r.cx + h : cx - h, r.cz - h, a ? cx + h : r.cx - h, r.cz + h]);
+        r.cx = cx;
+      }
+      if (cz !== r.cz) {
+        const a = cz > r.cz;
+        r.todo.unshift([r.cx - h, a ? r.cz + h : cz - h, r.cx + h, a ? cz + h : r.cz - h]);
+        r.cz = cz;
+      }
+    }
+  }
+  /* draw what is on the lists, the widest ring first: it is the one everything else falls back on */
+  fill(X, P) {
+    let left = (P.cacheFill || 160) * 1000, any = false;
+    this.drawn = 0;
+    for (let k = GE_GCACHE_RINGS - 1; k >= 0; k--) {
+      const r = this.rings[k], px = r.half * 2 / this.N;
+      if (!r.set)
+        continue;
+      const strips = r.ok; /* strips of a ring in use have to be done this frame, whatever they cost */
+      const done = [];
+      while (r.todo.length && (strips || left > 0)) {
+        const b = r.todo.pop(), x0 = Math.max(b[0], r.cx - r.half), x1 = Math.min(b[2], r.cx + r.half), z0 = Math.max(b[1], r.cz - r.half), z1 = Math.min(b[3], r.cz + r.half); /* the window may have moved on since */
+        if (x1 - x0 < px * .5 || z1 - z0 < px * .5)
+          continue;
+        if (!any) {
+          any = true;
+          this.begin(X);
+        }
+        const n = this.patch(r, x0, z0, x1, z1);
+        left -= n;
+        this.drawn += n;
+        done.push([x0, z0, x1, z1]);
+      }
+      if (done.length)
+        this.shrink(r, done);
+      r.ok = r.todo.length === 0;
+    }
+    if (any)
+      this.end();
+  }
+  begin(X) {
+    const p = this.pB, U = X.U;
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.CULL_FACE);
+    gl.colorMask(true, true, true, true);
+    geUse(p, { ...U, uEye: [0, 3e4, 0], uMacD: [0, 1, 0], uClip: { i: 0 }, uView: { i: 0 }, uBake: { i: 0 }, uPom: 0, uPar: 0, uStride: { i: 1 }, uBendR: 0, uFar: 1, uUnder: 0, uBedK: 0, uBL: { u4: ZBL }, uLodD: 1e3 });
+    this.mats(p);
+    gl.enable(gl.SCISSOR_TEST);
+  }
+  mats(p) {
+    const C = this.R.texcomp;
+    if (p.u.uMat != null) {
+      gl.activeTexture(gl.TEXTURE14);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, C.matT);
+      gl.uniform1i(p.u.uMat, 14);
+    }
+    if (p.u.uMat2 != null) {
+      gl.activeTexture(gl.TEXTURE13);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, C.matT2);
+      gl.uniform1i(p.u.uMat2, 13);
+    }
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindVertexArray(emptyVAO);
+  }
+  /* one box of the world into ring r; it may cross the texture's edge, where it carries on at the other side */
+  patch(r, x0, z0, x1, z1) {
+    const N = this.N, W = r.half * 2, S = this.R.terrain.size, T = this.R.terrain, M = this.mask;
+    let n = 0;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, r.fb);
+    gl.viewport(0, 0, N, N);
+    for (let a = Math.floor(x0 / W + 1e-6); a * W < x1 - 1e-6; a++)
+      for (let c = Math.floor(z0 / W + 1e-6); c * W < z1 - 1e-6; c++) {
+        const ax = Math.max(x0, a * W), bx = Math.min(x1, (a + 1) * W), az = Math.max(z0, c * W), bz = Math.min(z1, (c + 1) * W);
+        const i0 = Math.max(0, Math.round((ax / W - a) * N)), i1 = Math.min(N, Math.round((bx / W - a) * N)), j0 = Math.max(0, Math.round((az / W - c) * N)), j1 = Math.min(N, Math.round((bz / W - c) * N));
+        if (i1 <= i0 || j1 <= j0)
+          continue;
+        gl.scissor(i0, j0, i1 - i0, j1 - j0);
+        n += (i1 - i0) * (j1 - j0);
+        /* straight down: world x, z -> the texture's square number (a, c) */
+        gl.uniformMatrix4fv(this.pB.u.uVP, false, new Float32Array([2 / W, 0, 0, 0, 0, 0, -1e-5, 0, 0, 2 / W, 0, 0, -2 * a - 1, -2 * c - 1, 0, 1]));
+        if (this.pB.u.__c)
+          this.pB.u.__c.uVP = null;
+        /* the blocks under it: their grid points sit half a cell in, so a block begins 1/32 of its width late */
+        const g = v => Math.max(0, Math.min(15, Math.floor((v / S + .5) * 16 - .04))), gx0 = g(ax), gx1 = Math.max(gx0, Math.min(15, Math.floor((bx / S + .5) * 16 + .02))), gz0 = g(az), gz1 = Math.max(gz0, Math.min(15, Math.floor((bz / S + .5) * 16 + .02)));
+        M.fill(0);
+        for (let z = gz0; z <= gz1; z++)
+          M.fill(1, z * 16 + gx0, z * 16 + gx1 + 1);
+        this.R.player.gridDraw(1, M);
+      }
+    return n;
+  }
+  end() {
+    gl.disable(gl.SCISSOR_TEST);
+    gl.bindVertexArray(quadVAO);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+  /* the smaller copies of what was just drawn, level by level, each from the one before (generateMipmap would redo the whole texture, every ring of it) */
+  shrink(r, done) {
+    const p = this.pM || (this.pM = geProgram(GE_HEAD + `layout(location=0) out vec4 o0; layout(location=1) out vec4 o1; uniform highp sampler2DArray uA,uB; uniform int uK;
+      void main(){ ivec2 q=ivec2(gl_FragCoord.xy)*2; o0=(texelFetch(uA,ivec3(q,uK),0)+texelFetch(uA,ivec3(q+ivec2(1,0),uK),0)+texelFetch(uA,ivec3(q+ivec2(0,1),uK),0)+texelFetch(uA,ivec3(q+1,uK),0))*.25;
+        o1=(texelFetch(uB,ivec3(q,uK),0)+texelFetch(uB,ivec3(q+ivec2(1,0),uK),0)+texelFetch(uB,ivec3(q+ivec2(0,1),uK),0)+texelFetch(uB,ivec3(q+1,uK),0))*.25; }`)), A = gl.TEXTURE_2D_ARRAY, W = r.half * 2;
+    geUse(p, { uK: { i: r.k } });
+    gl.activeTexture(gl.TEXTURE14);
+    gl.bindTexture(A, this.tex);
+    gl.uniform1i(p.u.uA, 14);
+    gl.activeTexture(gl.TEXTURE13);
+    gl.bindTexture(A, this.nrm);
+    gl.uniform1i(p.u.uB, 13);
+    gl.bindVertexArray(quadVAO);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fr);
+    const range = (b, m) => {
+      for (const u of [gl.TEXTURE14, gl.TEXTURE13]) {
+        gl.activeTexture(u);
+        gl.texParameteri(A, gl.TEXTURE_BASE_LEVEL, b);
+        gl.texParameteri(A, gl.TEXTURE_MAX_LEVEL, m);
+      }
+    };
+    for (let l = 1; l < this.lv; l++) {
+      const n = this.N >> l, f = n / W;
+      range(l - 1, l - 1);
+      gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, this.tex, l, r.k);
+      gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, this.nrm, l, r.k);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+      gl.viewport(0, 0, n, n);
+      for (const b of done) {
+        const i0 = Math.floor(b[0] * f + 1e-4), i1 = Math.ceil(b[2] * f - 1e-4), j0 = Math.floor(b[1] * f + 1e-4), j1 = Math.ceil(b[3] * f - 1e-4), m = v => (v % n + n) % n;
+        for (let x = i0; x < i1;) {
+          const u = m(x), w = Math.min(i1 - x, n - u);
+          for (let y = j0; y < j1;) {
+            const v = m(y), h = Math.min(j1 - y, n - v);
+            gl.scissor(u, v, w, h);
+            gl.drawArrays(gl.TRIANGLES, 0, 3);
+            y += h;
+          }
+          x += w;
+        }
+      }
+    }
+    range(0, this.lv - 1);
+    gl.activeTexture(gl.TEXTURE0);
+    /* back to filling */
+    geUse(this.pB, {});
+    this.mats(this.pB);
+  }
+  /* blocks with cliffs in them */
+  cliffs() {
+    const N = GE_N, H = this.R.terrain.heights, S = this.R.terrain.size, d = S / N, M = this.steep = new Uint8Array(256);
+    for (let c = 0; c < 256; c++) {
+      const bx = (c & 15) * 16, bz = (c >> 4) * 16;
+      let n = 0;
+      for (let j = bz; j < Math.min(N - 1, bz + 16); j++)
+        for (let i = bx; i < Math.min(N - 1, bx + 16); i++) {
+          const k = j * N + i, x = (H[k + 1] - H[k]) / d, z = (H[k + N] - H[k]) / d;
+          if (x * x + z * z > 1.5)
+            n++;
+        }
+      M[c] = n > 1 ? 1 : 0;
+    }
+  }
+  /* the ground of this frame (or of the mirror): the blocks the cache serves with the small shader, the rest with the full one, whose uniforms are set already */
+  draw(U, vis, stride, own, LV) {
+    if (!this.on)
+      return 0;
+    const T = this.R.terrain, B = T.bk.B, e = U.uEye, R = this.rings[GE_GCACHE_RINGS - 1], far = U.uMacD[1], L = this.live, F = this.fast, G = this.R.player;
+    if (!this.steep)
+      this.cliffs();
+    let nl = 0, nf = 0, t = 0;
+    for (let c = 0; c < 256; c++) {
+      L[c] = F[c] = 0;
+      if (!vis[c])
+        continue;
+      const o = c * 6, dx = Math.max(B[o] - e[0], 0, e[0] - B[o + 3]), dy = Math.max(B[o + 1] - e[1], 0, e[1] - B[o + 4]), dz = Math.max(B[o + 2] - e[2], 0, e[2] - B[o + 5]), d = Math.hypot(dx, dy, dz);
+      if (d > far) {
+        F[c] = 1; /* the baked map alone */
+        nf++;
+        continue;
+      }
+      const lim = R.half * .95, x = c & 15, z = c >> 4, S = T.size, x0 = (x / 16 - .5) * S, z0 = (z / 16 - .5) * S, w = S / 16, rim = x === 0 || x === 15 || z === 0 || z === 15;
+      /* the part of the block that needs more than the baked map lies within `far` of the eye */
+      const in1 = Math.max(x0, e[0] - far) >= R.cx - lim && Math.min(x0 + w, e[0] + far) <= R.cx + lim && Math.max(z0, e[2] - far) >= R.cz - lim && Math.min(z0 + w, e[2] + far) <= R.cz + lim;
+      let wait = !R.ok;
+      for (const r of this.rings)
+        if (r.want && !r.ok && x0 < r.cx + r.half && x0 + w > r.cx - r.half && z0 < r.cz + r.half && z0 + w > r.cz - r.half)
+          wait = true; /* a ring this block needs is not there yet: the full shader, not a coarser ring */
+      if (wait || rim || !in1 || (this.steep[c] && d < 60)) {
+        L[c] = 1;
+        nl++;
+      }
+      else {
+        F[c] = 1;
+        nf++;
+      }
+    }
+    this.nLive = nl;
+    this.nFast = nf;
+    if (nl)
+      t += G.gridDraw(stride, L, false, own ? this.R.core.programs.terrain : null, LV);
+    if (nf) {
+      const p = this.pR, r = [];
+      for (const q of this.rings)
+        r.push(q.cx, q.cz, q.half, q.ok ? 1 : 0);
+      geUse(p, { ...U, uGcR: { v4: new Float32Array(r) }, uGcP: [U.uPar ?? 0, U.uLodD] });
+      this.mats(p);
+      gl.activeTexture(gl.TEXTURE25);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tex);
+      gl.uniform1i(p.u.uGc, 25);
+      gl.activeTexture(gl.TEXTURE26);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.nrm);
+      gl.uniform1i(p.u.uGn, 26);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindVertexArray(emptyVAO);
+      t += G.gridDraw(stride, F, false, own ? p : null, LV);
+    }
+    return t;
+  }
+  stats() {
+    return { on: this.on, why: this.why, size: this.N, MB: Math.round(this.N * this.N * 8 * GE_GCACHE_RINGS * 1.33 / 1048576), rings: this.rings.map(r => ({ metres: r.half * 2, ready: r.ok, waiting: r.todo.length, idle: !r.want })), drawnTexels: this.drawn, blocksFromCache: this.nFast, blocksInFull: this.nLive };
+  }
+  line() {
+    return this.on ? `ground cache: ${this.nFast} blocks from it, ${this.nLive} in full; ${GE_GCACHE_RINGS} rings of ${this.N} (${this.stats().MB} MB), ${Math.round(this.drawn / 1000)}k texels drawn this frame` : 'ground cache: not in use (' + this.why + ')';
+  }
+}
+Predator.auto(GroundCacheSystem, 'GroundCache');
+GameEngine.schema.Performance = Object.assign(GameEngine.schema.Performance || {}, { groundCache: { v: 'Auto (where the tier has no occlusion parallax)', options: ['Off', 'Auto (where the tier has no occlusion parallax)', 'On'], label: 'Ground cache: blend the near ground\u2019s layers once and keep them (off = for every pixel of every frame)' },
+  cacheSize: { v: '1536', options: ['1024', '1536', '2048'], label: 'Ground cache: texels across each ring (56, 126 or 223 MB)', when: P => P.groundCache !== 'Off' },
+  cacheFill: { v: 120, min: 40, max: 1000, step: 20, label: 'Ground cache: thousand texels filled a frame after a jump', when: P => P.groundCache !== 'Off' } });
+
+/* =====================================================================
+   Predator Engine · terrain · the ground cache's shader text (terrain/pe_ground_cache_shared.js). v206. No system in here: used by the ground shader (terrain/shaders.js) and pe_ground_cache.js.
+   GE_GCBAKE  the ground shader that blends the layers into the cache: a second output for the normal, the height and how far parallax slides this ground.
+   GE_GCREAD  the ground shader that reads them back. uGcR[k] = ring k: middle x and z, half its width, 1 = ready. One layer a ring in two array textures: uGc colour (square root) and
+              roughness; uGn, half as wide, normal x and z, height, parallax. A place in the world always lands on the same texel (the texture repeats), so moving never slides or re-samples the ground.
+   ===================================================================== */
+const GE_GCACHE_RINGS = 5;
+const GE_GCACHE_GLSL = `
+#ifdef GE_GCBAKE
+  layout(location=1) out vec4 oGc; float gcPar=0., gcParW=0.;
+#define GC_PMAX .5
+#define GC_PAR(i,q) { gcPar+=uMB[i==0?2:i].x*q; gcParW+=q; }
+#else
+#define GC_PAR(i,q)
+#endif
+#ifdef GE_GCREAD
+#define GC_PMAX .5
+  uniform sampler2DArray uGc,uGn; uniform vec4 uGcR[${GE_GCACHE_RINGS}]; uniform vec2 uGcP;   /* uGcP: parallax strength, distance where the fine normals end */
+  void gcRing(int k,vec2 xz,vec3 E,float dist,vec2 dx,vec2 dy,out vec4 a,out vec4 b){ float w=.5/uGcR[k].z, L=float(k); dx*=w; dy*=w; vec2 u=xz*w;
+    b=textureGrad(uGn,vec3(u,L),dx,dy);
+    if(uGcP.x>0.&&dist<48.&&b.a>.002){ u+=E.xz/max(E.y,.3)*b.a*GC_PMAX*uGcP.x*(1.-smoothstep(24.,48.,dist))*(b.z-.5)*w; b=textureGrad(uGn,vec3(u,L),dx,dy); }   /* parallax: the ground slides toward the eye by its own height */
+    a=textureGrad(uGc,vec3(u,L),dx,dy); }
+  void gcRead(vec2 xz,vec3 V,float dist,vec2 dx,vec2 dy,inout vec3 col,inout float ro,inout float hf,inout vec2 nf){
+    for(int k=0;k<${GE_GCACHE_RINGS};k++){ if(uGcR[k].w<.5) continue; vec2 d=abs(xz-uGcR[k].xy); float e=max(d.x,d.y)/uGcR[k].z; if(e>.96) continue;
+      vec4 a,b; gcRing(k,xz,-V,dist,dx,dy,a,b); float f=smoothstep(.8,.95,e);
+      if(f>0.&&k<${GE_GCACHE_RINGS - 1}&&uGcR[k+1].w>.5){ vec4 a2,b2; gcRing(k+1,xz,-V,dist,dx,dy,a2,b2); a=mix(a,a2,f); b=mix(b,b2,f); }
+      col=a.rgb*a.rgb; ro=a.a; hf=b.z; nf=(b.xy*2.-1.)*(1.-smoothstep(uGcP.y*.55,uGcP.y,dist)); return; }
+    vec4 m=texture(uMac,clamp(xz/uS+.5,0.,1.)); col=m.rgb*m.rgb; ro=m.a; }
+#endif
+`;
+
+/* =====================================================================
    Predator Engine · water · the water's interface (water/water_iface.js). v183.
    What other systems read from the water, through R.water instead of the engine object:
    R.water.seaBase   the base of the map is sea (true) or land (false): the engine's baseWater
@@ -57990,7 +58484,7 @@ const PlayerSys = Predator.make(Predator.partClass('player', 'player', ['terrain
 const FxSys = Predator.make(Predator.partClass('effects', 'effects', ['entities']));
 const GuiSys = Predator.make(Predator.partClass('gui', 'gui', ['lighting', 'vegetation', 'water', 'weather', 'tiers', 'renderer', 'player', 'camera']));
 const FrameSys = Predator.make(Predator.partClass('core.frame', 'frame', ['deferred', 'water', 'lighting', 'vegetation', 'terrain', 'camera', 'tiers', 'lens', 'planet', 'player', 'renderer'])); /* the frame's setup: buffers by size, camera and sun for the frame */
-const RenderSys = Predator.make(Predator.partClass('renderer', 'renderer', ['input', 'player', 'terrain', 'tiers', 'water', 'vegetation', 'texcomp', 'weather', 'lighting', 'ocean', 'sky', 'frame', 'sea', 'lens', 'wake', 'taaSharp'])); /* the frame: setup, final pass, TAA, auto exposure (the pass list is the core's) */ /* the read-out and the player overlay */ /* the effect object (particles and screen-space effects to join it) */ /* the player: walk, swim, fly, shots */
+const RenderSys = Predator.make(Predator.partClass('renderer', 'renderer', ['input', 'player', 'terrain', 'tiers', 'water', 'vegetation', 'texcomp', 'weather', 'lighting', 'ocean', 'sky', 'frame', 'sea', 'lens', 'wake', 'taaSharp', 'groundCache'])); /* the frame: setup, final pass, TAA, auto exposure (the pass list is the core's) */ /* the read-out and the player overlay */ /* the effect object (particles and screen-space effects to join it) */ /* the player: walk, swim, fly, shots */
 Predator.autoMake(); /* v188: systems that signed themselves in from their own file (Predator.auto), made here in manifest order */
 Predator.wire(GameEngine);
 if (typeof GE !== 'undefined')

@@ -33,7 +33,8 @@ Predator.part('renderer', { fields: ["nzOn", "pomOn", "swH", "lvOn", "tTris"], m
         gl.activeTexture(gl.TEXTURE0);
         gl.bindVertexArray(emptyVAO);
         if (P.onTerrain !== false) {
-          const t = this.R.player.gridDraw(refl && P.mirrorCoarse !== false ? Math.min(4, stride * 2) : stride, refl ? this.R.terrain.bucketsVis(FXR.planes(U2.uVP), 2) : visM, false, LV && !(refl && P.mirrorCoarse !== false) ? this.R.core.programs.terrain : null, LV);
+          const GC = this.R.groundCache, st = refl && P.mirrorCoarse !== false ? Math.min(4, stride * 2) : stride, vs = refl ? this.R.terrain.bucketsVis(FXR.planes(U2.uVP), 2) : visM, own = LV && !(refl && P.mirrorCoarse !== false);
+          const t = GC && GC.draw(U2, vs, st, own, LV) || this.R.player.gridDraw(st, vs, false, own ? this.R.core.programs.terrain : null, LV); /* v206: from the ground cache where it can (terrain/pe_ground_cache.js) */
           if (!refl)
             this.tTris = t;
         }

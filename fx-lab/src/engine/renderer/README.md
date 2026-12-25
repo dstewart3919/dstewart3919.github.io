@@ -26,7 +26,7 @@ renderer: the part of  that belongs to this system
 renderer: the part of ge_render.js that belongs to this system
 
 
-## `render2.js` (8 KB)
+## `render2.js` (9 KB)
 renderer: the part of ge_render.js that belongs to this system
 
 

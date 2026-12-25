@@ -393,7 +393,7 @@ renderer: the part of ge_render.js that belongs to this system
 Top-level names: `GE_F32LIN`, `GE_PASSES`, `ZBL`
 
 
-## `engine/renderer/render2.js` — 8 KB
+## `engine/renderer/render2.js` — 9 KB
 renderer: the part of ge_render.js that belongs to this system
 
 
@@ -1575,6 +1575,18 @@ core: the part of  that belongs to this system
 
 ## `engine/terrain/terrain_iface.js` — 1 KB
 terrain: the part of  that belongs to this system
+
+
+## `engine/terrain/pe_ground_cache.js` — 22 KB
+terrain: the part of  that belongs to this system
+
+Top-level names: `GE_GCACHE_STEP`
+
+
+## `engine/terrain/pe_ground_cache_shared.js` — 2 KB
+terrain: the part of  that belongs to this system
+
+Top-level names: `GE_GCACHE_GLSL`, `GE_GCACHE_RINGS`
 
 
 ## `engine/water/water_iface.js` — 0 KB
