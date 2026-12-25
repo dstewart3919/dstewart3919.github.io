@@ -1677,6 +1677,42 @@ const csMod=(a,m)=>((a%m)+m)%m;
 // ground crops: NASA Blue Marble (public domain), colour + height/water; placement offsets put a coast near the presets
 const CS_GROUND=['Procedural','Natural · Mediterranean','Natural · Norway','Natural · California'];
 const CS_GIO=[[24000,-42000],[162000,12000],[-156000,60000]];
+/* v208 (o.up): a quarter of the cloud picture is marched each frame, one pixel of every 2 x 2 (a smaller target whose rays are shifted by half a pixel, so no work is thrown away as
+   with the checkerboard), and this pass builds the large picture from it: the pixels marched now go into the history, the others keep theirs, moved with the camera and held within
+   what is there now; where there is no history (new at the screen's rim, or after a cut) the small picture fills in. */
+const CS_FS_BUILD=G=>G.HEAD+G.CRF+`
+in vec2 vUv; out vec4 o;
+uniform sampler2D uCur, uDep, uHist; uniform vec2 uPx, uSub; uniform float uFr;
+uniform vec3 uRight, uUp, uFwd, uPRight, uPUp, uPFwd, uDelta; uniform vec2 uTan; uniform float uReset, uBlend;
+void main(){
+  ivec2 P = ivec2(gl_FragCoord.xy), L = P >> 1, S = P & 1, mx = textureSize(uCur, 0) - 1;
+  bool fresh = S == ivec2(uSub);
+  vec2 cs = vec2(mx + 1), cuv = (gl_FragCoord.xy - uSub - .5)*.5/cs + .5/cs;   // where this pixel lies in the small picture
+  vec4 c0 = texelFetch(uCur, L, 0), c = fresh ? c0 : texture(uCur, cuv);
+  vec4 mn = c0, mxx = c0, m1 = c0, m2 = c0*c0, fs = c; float lc = dot(c.rgb, vec3(.3,.5,.2)), fw = 1.;
+  float dn = texelFetch(uDep, L, 0).r;
+  for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ if(x==0&&y==0) continue; ivec2 q = clamp(L + ivec2(x,y), ivec2(0), mx); vec4 s = texelFetch(uCur, q, 0);
+    dn = min(dn, texelFetch(uDep, q, 0).r);   // at an edge the pixel moves with the nearest cloud, not with the sky behind it
+    mn = min(mn,s); mxx = max(mxx,s); m1 += s; m2 += s*s;
+    float ls = dot(s.rgb, vec3(.3,.5,.2)), w = exp(-abs(s.a - c.a)*10. - abs(ls - lc)/(max(ls, lc)*.35 + 1e-4))*((x==0||y==0) ? .6 : .35); fs += s*w; fw += w; }
+  fs /= fw; m1 /= 9.; m2 /= 9.; vec4 sd = sqrt(max(m2 - m1*m1, 0.));
+  vec4 lo = max(mn, m1 - sd*1.8), hi = min(mxx, m1 + sd*1.8);
+  float d = dn*1e3;
+  vec3 rd = normalize(uFwd + (vUv.x*2.-1.)*uTan.x*uRight + (vUv.y*2.-1.)*uTan.y*uUp), Q = rd*d + uDelta;
+  float z = dot(Q, uPFwd); vec2 uv = vec2(dot(Q,uPRight)/(z*uTan.x), dot(Q,uPUp)/(z*uTan.y))*.5+.5;
+  float ok = (z > 0. && uv.x > 0. && uv.x < 1. && uv.y > 0. && uv.y < 1.) ? 1.-uReset : 0.;
+  // the camera at rest: the history is this very pixel, so it is read as it is and only loosely held (the small picture of one frame has not seen the detail between its pixels)
+  float mv = clamp(length((uv - vUv)/uPx)*2., 0., 1.);
+  vec4 h = mv > 0. ? max(texCR(uHist, uv, 1./uPx), 0.) : texelFetch(uHist, P, 0);
+  vec4 pad = mix(max(sd, .02*m1), vec4(0.), mv);   // moving: never past what is there now (the sharp filter overshoots: a dark line along a bright rim)
+  h = clamp(h, lo - pad, hi + pad); h.a = clamp(h.a, 0., 1.);
+  float eg = mv*smoothstep(.05, .4, mxx.a - mn.a);   // a cloud's edge, moving
+  float k = fresh ? max(mix(uBlend, .5, eg), 1./max(uFr, 1.)) : .12*eg;
+  vec4 f = mix(c, fs, fresh ? .35 : .5);
+  o = ok > .5 ? mix(h, f, k) : fs;
+}`;
+/* v208: a place wrapped to -M/2..M/2, not 0..M: the clouds do not repeat every M metres, so the wrap shows as another sky, and at 0 it lay across the middle of the engine's map */
+const csWrap=(v,m)=>v-m*Math.floor(v/m+.5);
 const CloudSurf={
   ok:false, err:null,
   sh(type,src){ const s=gl.createShader(type); gl.shaderSource(s,src); gl.compileShader(s); if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw new Error('Cloud Surfing shader: '+gl.getShaderInfoLog(s)); return s; },
@@ -1743,7 +1779,7 @@ vec3 skyD(vec3 rd){ if(uRGM > 6.3e6) return rd; float e = asin(clamp(rd.y, -1., 
     this.tSkip=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,this.tSkip); gl.texStorage2D(gl.TEXTURE_2D,8,gl.RGBA16F,128,128);
     for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.NEAREST_MIPMAP_NEAREST],[gl.TEXTURE_MAG_FILTER,gl.NEAREST],[gl.TEXTURE_WRAP_S,gl.REPEAT],[gl.TEXTURE_WRAP_T,gl.REPEAT]]) gl.texParameteri(gl.TEXTURE_2D,k,v);
     this.KK=new Float32Array([.45,.6,.8,.9, 2.2,4., .06,.45, .48,.5, 6000,820]); this.JJ=new Float32Array([.25,.4,.04,4,.5,.8,1,.6]); this.AOV=[.817,.359];
-    this.PSky=this.prog(G.FS_SKY); this.PTemp=this.prog(G.FS_TEMPORAL); this.PDown=this.prog(G.FS_DOWN); this.PMeter=this.prog(G.FS_METER); this.PFinal=this.prog(G.FS_FINAL);
+    this.PSky=this.prog(G.FS_SKY); this.PTemp=this.prog(G.FS_TEMPORAL); this.PDown=this.prog(G.FS_DOWN); this.PBuild=this.prog(CS_FS_BUILD(G)); this.PMeter=this.prog(G.FS_METER); this.PFinal=this.prog(G.FS_FINAL);
     this.tMeter=[this.hdr(1,1,gl.NEAREST),this.hdr(1,1,gl.NEAREST)]; this.fMeter=this.tMeter.map(t=>this.fbo(t)); this.mi=0; this.meterInit=false;
     this.V={}; this.skipCov=-1; this.skipLayers=null; this.W=0; this.H=0; this.reset=1; this.prev=null; this.frame=0; this.accN=0;
     // ground crops load in the background; the procedural ground is used until they are ready
@@ -1782,9 +1818,9 @@ vec3 skyD(vec3 rd){ if(uRGM > 6.3e6) return rd; float e = asin(clamp(rd.y, -1., 
       this.use(this.PCopy4); this.bind(this.PCopy4,'uTex',tt); gl.viewport(0,0,sz,sz); gl.drawArrays(gl.TRIANGLES,0,3); gl.deleteFramebuffer(ft); gl.deleteTexture(tt); }
     params(0,7); gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.deleteFramebuffer(f); this.skipCov=cov; this.skipLayers=V; this.skipOK=1; this.skipKey=this.shapeKey; },
   del(){ [this.tCur,this.tDep,this.tHdr,...(this.tHist||[]),...(this.bloom||[]).map(b=>b.t)].forEach(t=>t&&gl.deleteTexture(t)); [this.fCur,this.fHdr,...(this.fHist||[]),...(this.bloom||[]).map(b=>b.f)].forEach(f=>f&&gl.deleteFramebuffer(f)); this.tCur=null; },
-  resize(W,H,qv,scaleOverride){ const scale=scaleOverride>0?scaleOverride:Math.min(1,Math.round(Math.sqrt(csBudget(qv)*1e6/(W*H))*20)/20), CW=Math.max(2,Math.round(W*scale)), CH=Math.max(2,Math.round(H*scale));
-    if(this.tCur&&W===this.W&&H===this.H&&CW===this.CW&&CH===this.CH) return; this.del(); this.W=W; this.H=H; this.CW=CW; this.CH=CH; this.scale=scale;
-    this.tCur=this.hdr(CW,CH); this.tDep=this.hdr(CW,CH,gl.NEAREST); this.fCur=this.fbo(this.tCur,this.tDep);
+  resize(W,H,qv,scaleOverride,up){ let scale=scaleOverride>0?scaleOverride:Math.min(1,Math.round(Math.sqrt(csBudget(qv)*1e6/(W*H))*20)/20), CW=Math.max(2,Math.round(W*scale)), CH=Math.max(2,Math.round(H*scale)); if(up){ CW+=CW&1; CH+=CH&1; }
+    if(this.tCur&&W===this.W&&H===this.H&&CW===this.CW&&CH===this.CH&&!!up===!!this.up) return; this.del(); this.up=!!up; this.W=W; this.H=H; this.CW=CW; this.CH=CH; this.scale=scale;
+    const cw=up?CW>>1:CW, ch=up?CH>>1:CH; this.tCur=this.hdr(cw,ch); this.tDep=this.hdr(cw,ch,gl.NEAREST); this.fCur=this.fbo(this.tCur,this.tDep);
     this.tHist=[this.hdr(CW,CH),this.hdr(CW,CH)]; this.fHist=this.tHist.map(t=>this.fbo(t)); this.hi=0;
     this.tHdr=this.hdr(W,H); this.fHdr=this.fbo(this.tHdr); this.bloom=[]; let bw=W, bh=H;
     for(let i=0;i<6;i++){ bw=Math.max(2,bw>>1); bh=Math.max(2,bh>>1); const t=this.hdr(bw,bh); this.bloom.push({t,f:this.fbo(t),w:bw,h:bh}); }
@@ -1792,14 +1828,14 @@ vec3 skyD(vec3 rd){ if(uRGM > 6.3e6) return rd; float e = asin(clamp(rd.y, -1., 
   // one frame. cam: {x,z,alt,B:{f,r,u},fov}; o: {cov,hour,ev,qv,layers,ground,time,wind,dt,scale}
   render(cam,o){ const qn=CS_QN, G=this.G, V=this.variant(!!o.layers,!!o.half), TR=csTier(Math.min(o.qv,2)), qv=o.qv; const STEPS=128; if(o.steps) TR.it=Math.round(TR.it*o.steps); if(o.tr) Object.assign(TR,o.tr);   /* o.tr: any of a tier's numbers set by hand (it, st, fb, e, lf, nt, lo) and n, co = the last coarse steps (tools/cloudbench) */
     gl.bindVertexArray(emptyVAO); gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
-    this.resize(rw,rh,qv,o.scale); const W=this.W, H=this.H, CW=this.CW, CH=this.CH, B=cam.B, DEG=Math.PI/180; this.frame++;
+    this.resize(rw,rh,qv,o.scale,o.up); const W=this.W, H=this.H, CW=this.CW, CH=this.CH, B=cam.B, DEG=Math.PI/180; this.frame++;
     const GSEL=o.ground; if(GSEL>0) this.loadGround(GSEL-1); const gImg=GSEL>0&&this.gLoaded===GSEL-1; const PComp=gImg?V.PCompI:V.PCompC; const GI=Math.max(0,GSEL-1);
     // lights: sun or moon, whichever is brighter
     const C=csCelestial(o.hour), sunW=csSmooth(-12*DEG,-1*DEG,C.sunEl), moonUp=csSmooth(-3*DEG,3*DEG,C.moonEl), night=1-csSmooth(-10*DEG,-3*DEG,C.sunEl);
     const moonI=.1*moonUp+.003, sunI=22*sunW, useSun=sunI*.02>=moonI, L=useSun?C.sun:C.moon, LI=useSun?[sunI,sunI,sunI]:[moonI*.86,moonI,moonI*1.25]; this.C=C; this.L=L; this.night=night;
     const th=Math.tan(cam.fov/2), tan=W>=H?[th*W/H,th]:[th,th*H/W];
     const cur={B,x:cam.x,z:cam.z,alt:cam.alt}; let prev=this.prev; if(!prev||o.teleport) { prev=cur; this.reset=1; }
-    const wd=o.windDir??.336, M=360000, cxz=[csMod(cam.x+o.wind*Math.cos(wd),M),csMod(cam.z+o.wind*Math.sin(wd),M)], gxz=[csMod(cam.x,M),csMod(cam.z,M)], S={alt:cam.alt,cov:o.cov}, time=o.time, KK=this.KK, JJ=this.JJ, NM=this.NM, DT=this.DT, DT1=this.DT1, ALV=V.ALV, AOV=this.AOV;
+    const wd=o.windDir??.336, M=360000, cxz=[csWrap(cam.x+o.wind*Math.cos(wd),M),csWrap(cam.z+o.wind*Math.sin(wd),M)], gxz=[csWrap(cam.x,M),csWrap(cam.z,M)], S={alt:cam.alt,cov:o.cov}, time=o.time, KK=this.KK, JJ=this.JJ, NM=this.NM, DT=this.DT, DT1=this.DT1, ALV=V.ALV, AOV=this.AOV;
     /* the sky's scattering table depends on the height and the sun's angle alone: drawn again only when one of them has changed (2 m, 0.0006 degrees) */
     if(!this.skyAt||Math.abs(this.skyAt[0]-S.alt)>2||Math.abs(this.skyAt[1]-L[1])>1e-5||o.skyEvery){ this.skyAt=[S.alt,L[1]]; this.skyDraws=(this.skyDraws||0)+1;
     this.use(this.PSky); this.bind(this.PSky,'uTrans',this.tTrans); this.bind(this.PSky,'uMS',this.tMS); gl.uniform1f(this.PSky.u.uAltKm,S.alt*1e-3); gl.uniform1f(this.PSky.u.uSunCz,L[1]); this.draw(this.fSky,256,160); }
@@ -1816,19 +1852,22 @@ vec3 skyD(vec3 rd){ if(uRGM > 6.3e6) return rd; float e = asin(clamp(rd.y, -1., 
     this.shapeKey=Array.from(this.KK).join(',')+'|'+o.base+'|'+o.top;
     if(o.cov!==this.skipCov||this.skipLayers!==V||this.skipKey!==this.shapeKey) this.buildSkip(o.cov,V,o);
     if(o.shadow&&V.PShadow&&V.PShadow.p){ const SH=o.shadow, PS=V.PShadow; if(!this.tSh){ this.tSh=this.hdr(SH.res,SH.res,gl.LINEAR); this.fSh=this.fbo(this.tSh); }
-      this.use(PS); common(PS); gl.uniform4f(PS.u.uSM,csMod(o.wind*Math.cos(wd),M),csMod(o.wind*Math.sin(wd),M),SH.half,SH.alt); gl.uniform1f(PS.u.uSMr,SH.res); this.draw(this.fSh,SH.res,SH.res); this.shWind=o.wind; this.shOK=1; }
-    const PC=V.PCloud; this.use(PC); common(PC); gl.uniform1f(PC.u.uSkOK,this.skipOK); const chk=o.checker&&!this.reset?1+(this.frame&1):0; if(PC.u.uChk) gl.uniform1f(PC.u.uChk,chk); gl.uniform2f(PC.u.uJit,0,(chk&&o.fix?this.frame>>1:this.frame)%64);   /* v207 (o.fix): with the checkerboard a pixel is marched every other frame, so the dither moves on once per march, not twice (else it lines up as stripes) */
+      this.use(PS); common(PS); gl.uniform4f(PS.u.uSM,csWrap(o.wind*Math.cos(wd),M),csWrap(o.wind*Math.sin(wd),M),SH.half,SH.alt); gl.uniform1f(PS.u.uSMr,SH.res); this.draw(this.fSh,SH.res,SH.res); this.shWind=o.wind; this.shOK=1; }
+    const PC=V.PCloud; this.use(PC); common(PC); gl.uniform1f(PC.u.uSkOK,this.skipOK); const sub=o.up?[[0,0],[1,1],[1,0],[0,1]][this.frame&3]:null, chk=!o.up&&o.checker&&!this.reset?1+(this.frame&1):0; if(PC.u.uChk) gl.uniform1f(PC.u.uChk,chk); gl.uniform2f(PC.u.uJit,0,(chk&&o.fix?this.frame>>1:this.frame)%64);   /* v207 (o.fix): with the checkerboard a pixel is marched every other frame, so the dither moves on once per march, not twice (else it lines up as stripes) */
     gl.uniform1f(PC.u.uPxA,2*tan[1]/CH); gl.uniform1f(PC.u.uMB,qn('mb',.5)); gl.uniform1f(PC.u.uCL,qn('cl',2.5)); gl.uniform4f(PC.u.uCut,5000,25000,.12,6);
     gl.uniform1f(PC.u.uSt,TR.st); if(PC.u.uFix) gl.uniform1f(PC.u.uFix,o.fix?1:0); gl.uniform1f(PC.u.uFB,TR.fb/3); gl.uniform1f(PC.u.uMG2,6); gl.uniform4f(PC.u.uSO,5,10,0,1); gl.uniform1f(PC.u.uSB,2-Math.min(qv,1.5)/1.5); gl.uniform1f(PC.u.uTK,1); gl.uniform1f(PC.u.uPxC,2*tan[1]/H); gl.uniform1f(PC.u.uMD,.12);
     gl.uniform1f(PC.u.uLE,1.5*csSmooth(.2,.45,L[1])); gl.uniform1f(PC.u.uDG,3); gl.uniform1f(PC.u.uTN,1); gl.uniform1f(PC.u.uDGp,10); gl.uniform1f(PC.u.uOB,1); gl.uniform1f(PC.u.uPO,4); gl.uniform1f(PC.u.uBD,1);
     gl.uniform1f(PC.u.uFL,1+(.3-1)*csSmooth(.25,.75,L[1])); gl.uniform1f(PC.u.uAD,.5*csSmooth(.25,.75,L[1])); gl.uniform1f(PC.u.uAK,1+(.75-1)*csSmooth(.25,.75,L[1])); gl.uniform1f(PC.u.uCP,1); gl.uniform3f(PC.u.uMG,400,1500,.01);
     gl.uniform2f(PC.u.uOF2,.35,.7); { const D=CloudSurf.dbg||{}; if(D.it) TR.it=D.it; gl.uniform2f(PC.u.uCo,D.n||TR.n||32,D.co??TR.co??(o.reach?-o.reach:.02)); } /* dbg: step budget for tests (tools/pe_check.cjs) */ gl.uniform4f(PC.u.uLF,TR.lf[0],TR.lf[1],1,1.2); gl.uniform3f(PC.u.uGr,.3,1.4,1.8); gl.uniform3f(PC.u.uTi,Math.min(TR.it,STEPS),TR.nt,TR.lo);
-    this.draw(this.fCur,CW,CH);
+    if(sub){ /* this frame's pixel of each 2 x 2: every ray shifted by half a pixel of the large picture */
+      const dx=(sub[0]-.5)/CW*2*tan[0], dy=(sub[1]-.5)/CH*2*tan[1]; gl.uniform3f(PC.u.uFwd,B.f[0]+dx*B.r[0]+dy*B.u[0],B.f[1]+dx*B.r[1]+dy*B.u[1],B.f[2]+dx*B.r[2]+dy*B.u[2]);
+      gl.uniform2f(PC.u.uJit,0,((this.frame>>2)+16*(this.frame&3))%64); }
+    this.draw(this.fCur,sub?CW>>1:CW,sub?CH>>1:CH);
     // temporal
-    const PT=this.PTemp; this.use(PT); bind(PT,'uCur',this.tCur); bind(PT,'uDep',this.tDep); bind(PT,'uHist',this.tHist[this.hi]);
+    const PT=sub?this.PBuild:this.PTemp; this.use(PT); bind(PT,'uCur',this.tCur); bind(PT,'uDep',this.tDep); bind(PT,'uHist',this.tHist[this.hi]);
     gl.uniform2f(PT.u.uPx,1/CW,1/CH); gl.uniform2fv(PT.u.uTan,tan); gl.uniform3fv(PT.u.uRight,B.r); gl.uniform3fv(PT.u.uUp,B.u); gl.uniform3fv(PT.u.uFwd,B.f);
     gl.uniform3fv(PT.u.uPRight,prev.B.r); gl.uniform3fv(PT.u.uPUp,prev.B.u); gl.uniform3fv(PT.u.uPFwd,prev.B.f); gl.uniform3f(PT.u.uDelta,cam.x-prev.x,cam.alt-prev.alt,cam.z-prev.z);
-    if(this.reset) this.accN=0; this.accN++; gl.uniform1f(PT.u.uBlend,Math.max(o.temporalMin,1/this.accN)); gl.uniform1f(PT.u.uReset,this.reset); if(PT.u.uChk) gl.uniform1f(PT.u.uChk,chk); if(PT.u.uFix) gl.uniform1f(PT.u.uFix,o.fix?1:0);
+    if(this.reset) this.accN=0; this.accN++; gl.uniform1f(PT.u.uBlend,sub?o.upMin||.2:Math.max(o.temporalMin,1/this.accN)); if(sub){ gl.uniform2f(PT.u.uSub,sub[0],sub[1]); gl.uniform1f(PT.u.uFr,Math.ceil(this.accN/4)); } gl.uniform1f(PT.u.uReset,this.reset); if(PT.u.uChk) gl.uniform1f(PT.u.uChk,chk); if(PT.u.uFix) gl.uniform1f(PT.u.uFix,o.fix?1:0);
     this.hi^=1; this.draw(this.fHist[this.hi],CW,CH); this.reset=0;
     // composite: sky, ground, clouds (scene-linear HDR)
     /* v205 (o.out = the caller's picture, at this size): the sky goes straight into it, already exposed, instead of into tHdr and through a copy. The exposure is the meter's of the frame

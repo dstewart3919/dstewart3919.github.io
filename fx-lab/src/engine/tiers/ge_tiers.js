@@ -11,7 +11,7 @@
    Rendering path by tier (from the design): the phone tiers (Extra Low to Medium) stay forward; the PC tiers (High and up) go deferred.
    ===================================================================== */
 /* one row per setting, one column per tier: Extra Low, Low, Medium, High, Extra High, Super */
-const GE_TIER_REV = '157'; /* bump when a row is added or changed, so devices pick the new values up once */
+const GE_TIER_REV = '208'; /* bump when a row is added or changed, so devices pick the new values up once */
 const GE_TIER_TABLE = {
   cascades: [1, 2, 3, 3, 4, 4],
   planar: [false, true, true, true, true, true],
@@ -20,14 +20,15 @@ const GE_TIER_TABLE = {
   treeDetail: ['Medium', 'High', 'Ultra', 'Ultra', 'Ultra', 'Ultra'],
   printRes: [GE_PRINT_RES[0], GE_PRINT_RES[0], GE_PRINT_RES[1], GE_PRINT_RES[1], GE_PRINT_RES[2], GE_PRINT_RES[2]],
   texRes: ['256', '256', '256', '512', '512', '512'],
-  cloudQ: ['Low', 'Low', 'Low', 'Medium', 'High', 'High'],
+  cloudQ: ['Low', 'Medium', 'Medium', 'Medium', 'High', 'High'],
   meshRes: ['Half (128)', 'Full (256)', 'Full (256)', 'Full (256)', 'Full (256)', 'Full (256)'],
   meshErr: [6.25, 5, 3.75, 2.5, 1.9, 1.25], /* v157: +25% allowed error on every tier, about 15% fewer land triangles at mid range (user request; measured 3 -> 3.75 on the mid view) */
   simSteps: [2, 2, 3, 3, 4, 4],
   macroNear: [40, 50, 70, 160, 160, 160],
-  cloudRes: [.28, .32, .36, 0, 0, 0], /* v150: the cloud march's share of the screen's width (0 = from its own pixel budget, .44 at a phone's 645x1229). The iPhone report put the clouds at 15 ms of 40 */
-  cloudMarch: [.5, .55, .55, .65, .65, .65],
-  cloudChecker: [true, true, true, false, false, false]
+  cloudRes: [.42, .5, .6, 0, 0, 0], /* v208: with cloudBuild a quarter of it is marched a frame (before: .28, .32, .36 with the checkerboard) */ /* v150: the cloud march's share of the screen's width (0 = from its own pixel budget, .44 at a phone's 645x1229). The iPhone report put the clouds at 15 ms of 40 */
+  cloudMarch: [1, 1, 1, .65, .65, .65],
+  cloudChecker: [false, false, false, false, false, false],
+  cloudBuild: [true, true, true, false, false, false] /* v208 */
 }; /* v154: checkerboard clouds on the phone tiers: half the cloud pixels marched each frame, the rest filled from their neighbours and the last frame */ /* v139: where the baked ground takes over from the live blend (m). The live blend is the ground's dearest part on a phone: the iPhone report showed the land worth 25 fps */
 /* the director's two old frame-rate choices, now fixed per tier: plant and shader detail distance, and parallax occlusion on the ground */
 const GE_TIER_K = { bias: [.35, .5, 1, 1, 1, 1], pom: [false, false, false, true, true, true], path: ['forward', 'forward', 'forward', 'deferred', 'deferred', 'deferred'] };
