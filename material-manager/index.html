@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Material Manager</title>
+<style>
+  body { margin:0; background:#0c0c14; color:#eee; font-family:system-ui,sans-serif; overflow:hidden; }
+  canvas { display:block; }
+  #ui { position:absolute; top:12px; left:12px; background:rgba(0,0,0,0.7); padding:12px; border-radius:8px; max-width:280px; }
+  button, select { background:#2a2a3a; color:#fff; border:1px solid #444; padding:6px 10px; border-radius:4px; margin:2px; cursor:pointer; }
+  button:hover, select:hover { background:#3a3a4a; }
+  label { font-size:13px; opacity:0.8; }
+</style>
+</head>
+<body>
+<div id="ui">
+  <div><label>Material:</label></div>
+  <select id="mat">
+    <option value="metal">Brushed Metal</option>
+    <option value="wood">Wood</option>
+    <option value="stone">Stone</option>
+    <option value="plastic">Plastic</option>
+    <option value="glass">Glass</option>
+    <option value="concrete">Concrete</option>
+  </select>
+  <button id="regen">Regenerate</button>
+  <div style="margin-top:8px;font-size:12px;opacity:0.6">Click canvas to randomize</div>
+</div>
+<canvas id="c"></canvas>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const matSelect = document.getElementById('mat');
+
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+  draw();
+}
+window.addEventListener('resize', resize);
+
+function rand(a,b){ return a + Math.random()*(b-a); }
+
+function drawMetal() {
+  const g = ctx.createLinearGradient(0,0,canvas.width,canvas.height);
+  g.addColorStop(0, '#8a8a9a');
+  g.addColorStop(0.5, '#c0c0d0');
+  g.addColorStop(1, '#6a6a7a');
+  ctx.fillStyle = g;
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  for (let i = 0; i < 200; i++) {
+    ctx.strokeStyle = `rgba(255,255,255,${rand(0.05,0.15)})`;
+    ctx.beginPath();
+    ctx.moveTo(rand(0,canvas.width), rand(0,canvas.height));
+    ctx.lineTo(rand(0,canvas.width), rand(0,canvas.height));
+    ctx.stroke();
+  }
+}
+
+function drawWood() {
+  ctx.fillStyle = '#6b4f2a';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  for (let y = 0; y < canvas.height; y += 4) {
+    ctx.strokeStyle = `rgba(90,60,30,${rand(0.3,0.6)})`;
+    ctx.beginPath();
+    ctx.moveTo(0, y + rand(-2,2));
+    ctx.lineTo(canvas.width, y + rand(-2,2));
+    ctx.stroke();
+  }
+}
+
+function drawStone() {
+  ctx.fillStyle = '#4a4a4a';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  for (let i = 0; i < 150; i++) {
+    ctx.fillStyle = `rgba(${rand(40,80)},${rand(40,80)},${rand(40,80)},0.6)`;
+    ctx.beginPath();
+    ctx.ellipse(rand(0,canvas.width), rand(0,canvas.height), rand(8,40), rand(6,25), rand(0,Math.PI), 0, Math.PI*2);
+    ctx.fill();
+  }
+}
+
+function drawPlastic() {
+  const g = ctx.createRadialGradient(canvas.width/2, canvas.height/2, 50, canvas.width/2, canvas.height/2, canvas.width*0.6);
+  g.addColorStop(0, '#5a9aff');
+  g.addColorStop(1, '#1a4a9a');
+  ctx.fillStyle = g;
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+}
+
+function drawGlass() {
+  ctx.fillStyle = 'rgba(180,210,255,0.15)';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+  for (let i = 0; i < 8; i++) {
+    ctx.beginPath();
+    ctx.moveTo(rand(0,canvas.width), 0);
+    ctx.lineTo(rand(0,canvas.width), canvas.height);
+    ctx.stroke();
+  }
+}
+
+function drawConcrete() {
+  ctx.fillStyle = '#5a5a5a';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  for (let i = 0; i < 300; i++) {
+    ctx.fillStyle = `rgba(255,255,255,${rand(0.05,0.15)})`;
+    ctx.fillRect(rand(0,canvas.width), rand(0,canvas.height), rand(1,3), rand(1,3));
+  }
+}
+
+function draw() {
+  const type = matSelect.value;
+  ctx.fillStyle = '#0c0c14';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  if (type === 'metal') drawMetal();
+  else if (type === 'wood') drawWood();
+  else if (type === 'stone') drawStone();
+  else if (type === 'plastic') drawPlastic();
+  else if (type === 'glass') drawGlass();
+  else if (type === 'concrete') drawConcrete();
+}
+
+matSelect.onchange = draw;
+document.getElementById('regen').onclick = draw;
+canvas.onclick = () => {
+  const opts = matSelect.options;
+  matSelect.selectedIndex = Math.floor(Math.random() * opts.length);
+  draw();
+};
+resize();
+</script>
+</body>
+</html>
