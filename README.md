@@ -19,5 +19,6 @@ Every app lives in its own folder and is never touched by a portfolio publish.
 | `/earthfall/` | Earthfall (fly the Obsidian Dagger from New York to space and the Moon, and jump to Mars, and hit, crack and destroy any of the three worlds; plain ES modules with three.js, no build; source in https://github.com/dstewart3919/earthfall, synced here) |
 | `/building-generator/` | Building Generator (150 types of low-poly buildings and infrastructure with parallax textures, destruction and GLB export; plain ES modules with three.js, no build; source in https://github.com/dstewart3919/building-generator, synced here) |
 | `/object-generator/` | Object Generator (1000 kinds of procedural prop and 40 furnished scenes that can be edited, broken and saved as GLB; plain ES modules with three.js, no build; source: https://github.com/dstewart3919/object-generator, synced here) |
+| `/material-manager/` | Material Manager (procedural material preview and management demo; source: https://github.com/dstewart3919/material-manager, synced here) |
 
 Add the next project as `/project-name/` with relative asset paths and a `.nojekyll` in that folder. Publish portfolio updates by replacing only the root files above. `404.html` still forwards old root-level Busy Bee links to `/busy-bee-for-kids/`.
