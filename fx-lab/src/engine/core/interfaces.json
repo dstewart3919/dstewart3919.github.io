@@ -3539,10 +3539,12 @@
    "optional": [
     "water",
     "commands",
-    "roads"
+    "roads",
+    "glstate"
    ],
    "uses": [
     "core",
+    "glstate",
     "roads",
     "water",
     "commands",
@@ -5761,6 +5763,7 @@
      "reset",
      "disposeGL",
      "hints",
+     "colorMaskNow",
      "stats",
      "on"
     ],
