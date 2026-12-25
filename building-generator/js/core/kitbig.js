@@ -1,10 +1,18 @@
 // Shared pieces for the large types in parking, retail, city3 and big: open parking decks, spiral ramps, trees, trucks, glazing, sign boxes. Pure JS.
-import { rect, ngon, TAU, M, TONE, FRAME, elev as elev0, win, water, flatQ, car, CARS, up, seg, plain, sign, door, glassDoor } from './kit.js';
+import { rect, ngon, TAU, M, TN, TONE, FRAME, elev as elev0, win, water, flatQ, car, CARS, up, seg, plain, sign, door, glassDoor } from './kit.js';
 import { parkMats } from './buildings.js';
 export { parkMats };
 /* facade material; rooms behind the glass default to about 5 m wide, so large windows are not black holes */
 export const elev = (label, wall, tile, o = {}) => elev0(label, wall, tile, { ...o, rooms: o.rooms || [Math.max(1, Math.round(tile[0] / 5)), Math.max(1, Math.round(tile[1] / 5))] });
 export const FH = 3.1, SL = .28, PH = 1.05;   // garage floor height, slab depth, edge wall height
+
+/* everyday materials and surfaces the large types share */
+export const steelwork = (m, c = [.62, .64, .65], rust = 0) => { m.mat('steel', M.steel(c, rust)); m.mats.steel.label = 'Steelwork'; };
+export const tarmac = (m, w, d, x = 0, z = 0) => { m.mat('ground1', { def: 'street', label: 'Tarmac', P: { plain: true }, tile: [7, 7], seed: 3 }); m.cap('ground1', rect(w, d, x, z), .02); };
+export const lawn = (m, w, d, x = 0, z = 0, y = .05) => { m.mat('green', M.lib('lawn', 3, null, .06, 'Lawns')); m.cap('green', rect(w, d, x, z), y); };
+export const blink = (m, x, y, z, s = .8) => m.light(x, y, z, [1, .1, .06], s, 'blink');
+export const accent = (first, key = 'color', label = 'Accent colour') => TN(key, label, [first, ...['navy', 'barn', 'green', 'mustard', 'charcoal', 'blue'].filter((v) => v !== first)]);
+export const parked = (v) => ['cars', 'Parked cars', 0, 1, .05, v];
 
 /* one length of edge wall round a deck. Points run left to right from outside; heights may differ, for ramps */
 function edgeWall(m, a, b, ya, yb, u = 0) {
