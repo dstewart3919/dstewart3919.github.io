@@ -82,6 +82,10 @@ class GLStateCache extends PESystem {
     gl.invalidateFramebuffer(gl.FRAMEBUFFER, a);
     this.hinted = (this.hinted || 0) + 1;
   }
+  /* the colour mask as last set, or null when the cache is off or has not seen one (then the driver has to be asked) */
+  colorMaskNow() {
+    return this.orig && this.st.colorMask || null;
+  }
   stats() {
     const G = this.R && this.R.engine, n = Math.max(1, (G && G.frameN || 0) - this.f0), r = { on: !!this.orig, frames: n, callsPerFrame: Math.round(this.made / n), skippedPerFrame: Math.round(this.skip / n), programBinds: +(this.nProg / n).toFixed(1), textureBinds: +(this.nTex / n).toFixed(1), vertexArrayBinds: +(this.nVao / n).toFixed(1), framebufferBinds: +(this.nFb / n).toFixed(1), uniformSets: +(this.nUni / n).toFixed(1) };
     this.made = this.skip = 0;

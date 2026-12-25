@@ -470,7 +470,7 @@ Files: `lighting/ge_probes.js`
 ### terrain.fixes (`R.terrainfix`, global `TerrainFix`)
 
 Files: `terrain/terrain_fixes.js`
-- **Needs:** terrain; optional water, commands, roads; uses R.core, R.roads, R.water, R.commands, R.terrain
+- **Needs:** terrain; optional water, commands, roads, glstate; uses R.core, R.glstate, R.roads, R.water, R.commands, R.terrain
 - **Provides:** fallsSheet, bankFn, line
 - **Reaches into the engine object (0):** none
 
@@ -721,7 +721,7 @@ Files: `camera/pe_lens.js`
 
 Files: `renderer/pe_glstate.js`
 - **Needs:** none declared; optional commands; uses R.commands
-- **Provides:** reset, disposeGL, hints, stats, on; interface orig, cap
+- **Provides:** reset, disposeGL, hints, colorMaskNow, stats, on; interface orig, cap
 - **Reaches into the engine object (0):** none
 
 ### renderer.drawSort (`R.drawSort`, global `DrawSort`)

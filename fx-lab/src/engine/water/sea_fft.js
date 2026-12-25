@@ -66,7 +66,7 @@ class SeaSim extends PESystem { static key='sea'; static needs = ['tiers'];
   get tiled(){ if(this._tiled==null){ const g=String((this.R.tiers&&this.R.tiers.device&&this.R.tiers.device.gpu)||''); this._tiled=/Apple|Mali|Adreno|PowerVR/i.test(g)||(typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches); } return this._tiled; }
   /* texture filtering across the waves follows the tier: 2x on the low tiers, 4x Medium, 8x High, 16x above */
   aniso(){ const t=String((this.R.tiers&&this.R.tiers.now)||'Medium'); return /Low/i.test(t)?2:/Medium/i.test(t)?4:/High/i.test(t)?8:16; }
-  setAniso(){ const O=this.sim, an=gl.getExtension('EXT_texture_filter_anisotropic'); if(!O||!an) return; const a=Math.min(this.aniso(),gl.getParameter(an.MAX_TEXTURE_MAX_ANISOTROPY_EXT)); if(O.an===a) return; O.an=a;
+  setAniso(){ const O=this.sim, an=gl.getExtension('EXT_texture_filter_anisotropic'); if(!O||!an) return; const a=Math.min(this.aniso(),this.anMax||(this.anMax=gl.getParameter(an.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) /* asked once: asking every frame stops the frame */); if(O.an===a) return; O.an=a;
     for(const t of [...O.disp,O.deriv]){ gl.bindTexture(gl.TEXTURE_2D_ARRAY,t); gl.texParameterf(gl.TEXTURE_2D_ARRAY,an.TEXTURE_MAX_ANISOTROPY_EXT,a); } gl.bindTexture(gl.TEXTURE_2D_ARRAY,null); }
   alloc(N){ const O=this.sim; if(O&&O.N===N) return O; if(O) this.free();
     const C=3, lv=Math.log2(N)+1, half=this.safe.half, SIMF=half?gl.RGBA16F:gl.RGBA32F, SIMT=half?gl.HALF_FLOAT:gl.FLOAT;

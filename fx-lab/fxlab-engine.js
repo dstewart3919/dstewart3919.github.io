@@ -16770,7 +16770,7 @@ class SeaSim extends PESystem { static key='sea'; static needs = ['tiers'];
   get tiled(){ if(this._tiled==null){ const g=String((this.R.tiers&&this.R.tiers.device&&this.R.tiers.device.gpu)||''); this._tiled=/Apple|Mali|Adreno|PowerVR/i.test(g)||(typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches); } return this._tiled; }
   /* texture filtering across the waves follows the tier: 2x on the low tiers, 4x Medium, 8x High, 16x above */
   aniso(){ const t=String((this.R.tiers&&this.R.tiers.now)||'Medium'); return /Low/i.test(t)?2:/Medium/i.test(t)?4:/High/i.test(t)?8:16; }
-  setAniso(){ const O=this.sim, an=gl.getExtension('EXT_texture_filter_anisotropic'); if(!O||!an) return; const a=Math.min(this.aniso(),gl.getParameter(an.MAX_TEXTURE_MAX_ANISOTROPY_EXT)); if(O.an===a) return; O.an=a;
+  setAniso(){ const O=this.sim, an=gl.getExtension('EXT_texture_filter_anisotropic'); if(!O||!an) return; const a=Math.min(this.aniso(),this.anMax||(this.anMax=gl.getParameter(an.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) /* asked once: asking every frame stops the frame */); if(O.an===a) return; O.an=a;
     for(const t of [...O.disp,O.deriv]){ gl.bindTexture(gl.TEXTURE_2D_ARRAY,t); gl.texParameterf(gl.TEXTURE_2D_ARRAY,an.TEXTURE_MAX_ANISOTROPY_EXT,a); } gl.bindTexture(gl.TEXTURE_2D_ARRAY,null); }
   alloc(N){ const O=this.sim; if(O&&O.N===N) return O; if(O) this.free();
     const C=3, lv=Math.log2(N)+1, half=this.safe.half, SIMF=half?gl.RGBA16F:gl.RGBA32F, SIMT=half?gl.HALF_FLOAT:gl.FLOAT;
@@ -26966,7 +26966,7 @@ function geTfP() {
 class TerrainFixSystem extends PESystem {
   static key = 'terrainfix';
   static needs = ['terrain'];
-  static uses = ['water', 'commands', 'roads']; /* asked for when they are there */
+  static uses = ['water', 'commands', 'roads', 'glstate']; /* asked for when they are there */
   constructor() {
     super('terrain.fixes', { label: 'Terrain fixes: shadow triangles, waterfall sheet and cliff water, rock banks, boardwalk, crater lake', file: 'terrain/terrain_fixes.js', groups: ['Terrain fixes'] });
     this.stat = { sh: '', fallRows: 0, banks: 0, bwSkip: 0 };
@@ -27023,7 +27023,7 @@ class TerrainFixSystem extends PESystem {
       const P = geTfP();
       if (P.roadDepth === false || !pr.u.uRdDepth)
         return;
-      const cm = gl.getParameter(gl.COLOR_WRITEMASK);
+      const cm = S.R.glstate && S.R.glstate.colorMaskNow() || gl.getParameter(gl.COLOR_WRITEMASK); /* v209: from the state cache; asking the driver stops the frame until it has caught up */
       gl.colorMask(false, false, false, false);
       gl.disable(gl.BLEND);
       gl.depthMask(true);
@@ -43242,6 +43242,10 @@ class GLStateCache extends PESystem {
       a.push(gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2);
     gl.invalidateFramebuffer(gl.FRAMEBUFFER, a);
     this.hinted = (this.hinted || 0) + 1;
+  }
+  /* the colour mask as last set, or null when the cache is off or has not seen one (then the driver has to be asked) */
+  colorMaskNow() {
+    return this.orig && this.st.colorMask || null;
   }
   stats() {
     const G = this.R && this.R.engine, n = Math.max(1, (G && G.frameN || 0) - this.f0), r = { on: !!this.orig, frames: n, callsPerFrame: Math.round(this.made / n), skippedPerFrame: Math.round(this.skip / n), programBinds: +(this.nProg / n).toFixed(1), textureBinds: +(this.nTex / n).toFixed(1), vertexArrayBinds: +(this.nVao / n).toFixed(1), framebufferBinds: +(this.nFb / n).toFixed(1), uniformSets: +(this.nUni / n).toFixed(1) };
