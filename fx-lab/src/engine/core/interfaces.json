@@ -1,7 +1,7 @@
 {
  "totals": {
-  "systems": 120,
-  "classes": 110,
+  "systems": 121,
+  "classes": 111,
   "engine": 0,
   "engineW": 0,
   "state": 3,
@@ -950,7 +950,8 @@
     "sea",
     "lens",
     "wake",
-    "taaSharp"
+    "taaSharp",
+    "groundCache"
    ],
    "uses": [
     "core",
@@ -963,6 +964,7 @@
     "texcomp",
     "ocean",
     "weather",
+    "groundCache",
     "lighting",
     "sky",
     "frame",
@@ -7210,6 +7212,77 @@
    }
   },
   {
+   "name": "terrain.groundCache",
+   "key": "groundCache",
+   "global": "GroundCache",
+   "kind": "class",
+   "files": [
+    "engine/terrain/pe_ground_cache.js"
+   ],
+   "needs": [
+    "terrain",
+    "texcomp",
+    "player",
+    "planet"
+   ],
+   "optional": [
+    "memory",
+    "commands",
+    "water",
+    "emMat"
+   ],
+   "uses": [
+    "commands",
+    "core",
+    "terrain",
+    "water",
+    "texcomp",
+    "memory",
+    "emMat",
+    "player",
+    "half",
+    "cx",
+    "cz",
+    "ok"
+   ],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "free",
+     "make",
+     "forget",
+     "not",
+     "frame",
+     "follow",
+     "fill",
+     "begin",
+     "mats",
+     "patch",
+     "end",
+     "shrink",
+     "cliffs",
+     "draw",
+     "stats",
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [
+    "Performance"
+   ],
+   "reaches": {
+    "engine": {},
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 0,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
    "name": "water.faucets",
    "key": "faucets",
    "global": "Faucets",
@@ -8387,6 +8460,7 @@
     "renderer.prewarm": 1,
     "renderer.postAudit": 1,
     "living.fauna": 1,
+    "terrain.groundCache": 1,
     "water.faucets": 1,
     "water.near": 1,
     "water.state": 1,
@@ -8497,6 +8571,7 @@
     "lighting.clusters": 1,
     "renderer.prewarm": 1,
     "renderer.postAudit": 1,
+    "terrain.groundCache": 1,
     "water.near": 1,
     "water.mirrorNeed": 1,
     "renderer.velocity": 5,
@@ -8533,6 +8608,7 @@
     "lighting.clusters": 1,
     "renderer.ssr": 1,
     "renderer.postAudit": 1,
+    "terrain.groundCache": 1,
     "renderer.velocity": 4,
     "renderer.hidden": 2,
     "volcano": 1
@@ -8550,6 +8626,7 @@
     "renderer.ssr": 1,
     "renderer.prewarm": 1,
     "renderer.postAudit": 1,
+    "terrain.groundCache": 1,
     "water.near": 5,
     "renderer.velocity": 7,
     "renderer.hidden": 2,
@@ -8593,6 +8670,7 @@
     "renderer.rtrace": 1,
     "renderer.postAudit": 1,
     "living.fauna": 1,
+    "terrain.groundCache": 1,
     "water.faucets": 1,
     "water.near": 1,
     "renderer.hidden": 1,
@@ -8677,6 +8755,7 @@
     "water.ocean": 1,
     "renderer.ssr": 1,
     "renderer.prewarm": 1,
+    "terrain.groundCache": 1,
     "water.faucets": 1,
     "renderer.velocity": 2,
     "volcano": 2
@@ -8720,6 +8799,7 @@
     "water": 1,
     "world.interiors": 1,
     "water.ocean": 1,
+    "terrain.groundCache": 1,
     "water.faucets": 1,
     "renderer.velocity": 2,
     "renderer.hidden": 1,
@@ -8742,6 +8822,7 @@
     "world.interiors": 1,
     "water.ocean": 1,
     "water.spray": 1,
+    "terrain.groundCache": 2,
     "water.faucets": 1,
     "renderer.velocity": 3,
     "renderer.hidden": 1,
@@ -8893,6 +8974,7 @@
     "renderer.ssr": 1,
     "renderer.rtrace": 1,
     "living.fauna": 1,
+    "terrain.groundCache": 3,
     "water.faucets": 1,
     "volcano": 3
    },
@@ -9092,6 +9174,15 @@
     "makes": "",
     "at": 55,
     "file": "engine/lighting/ge_shadowfx.js"
+   },
+   {
+    "sys": null,
+    "fn": "passGroundCache",
+    "label": "ground cache",
+    "reads": "P U eye cam fin",
+    "makes": "",
+    "at": 60.5,
+    "file": "engine/terrain/pe_ground_cache.js"
    },
    {
     "sys": "volcano",

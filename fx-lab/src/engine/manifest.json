@@ -1195,6 +1195,14 @@
   "system": "terrain"
  },
  {
+  "file": "engine/terrain/pe_ground_cache.js",
+  "system": "terrain"
+ },
+ {
+  "file": "engine/terrain/pe_ground_cache_shared.js",
+  "system": "terrain"
+ },
+ {
   "file": "engine/water/water_iface.js",
   "system": "water"
  },

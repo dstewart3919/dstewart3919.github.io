@@ -7,7 +7,8 @@ GE_PROG.tDepth = () => geProgram(`#version 300 es
         precision highp float; in vec3 vP; out vec4 o; ${typeof GE_HOLE_DECL !== 'undefined' ? GE_HOLE_DECL : ''} void main(){ ${typeof GE_HOLE_DEPTH !== 'undefined' ? GE_HOLE_DEPTH : ''} o=vec4(0.); }`, GE_TVS);
 /* the map views (GE_VIEWMAP) need three textures more; they give up the wave field and the noise texture for them */
 const GE_VIEWMAP_HEAD = GE_HEAD.replace(/^(#version[^\n]*\n)/, '$1#ifdef GE_VIEWMAP\n#undef GE_NZTEX\n#undef GE_FIELD\n#undef GE_FFTSEA\n#endif\n');
-GE_PROG.terrain = () => geProgram(GE_VIEWMAP_HEAD + GE_LM_ON + `in vec3 vP; layout(location=0) out vec4 o0; ${GE_COMMON}
+/* v206: also built twice more by the ground cache (terrain/pe_ground_cache.js): with GE_GCBAKE it blends the ground's layers into the cache and stops; with GE_GCREAD it reads them from there */
+const geTerrainFs = (defs = '') => GE_VIEWMAP_HEAD.replace(/^(#version[^\n]*\n)/, '$1' + defs) + GE_LM_ON + `in vec3 vP; layout(location=0) out vec4 o0; ${GE_COMMON}
         uniform sampler2D uT,uW,uSh;
 #ifdef GE_VIEWMAP
         uniform sampler2D uPlants,uPlants2;   /* only the map views read these: phones allow 16 textures in a shader */
@@ -53,6 +54,7 @@ GE_PROG.terrain = () => geProgram(GE_VIEWMAP_HEAD + GE_LM_ON + `in vec3 vP; layo
           if(fz>0.){ vec2 n0=gNx; float q0=gRo, a0=gAo; gPo=vec2(0.); vec4 tf=matS(id,L,p,s*sb,sb); if(fz<1.){ t=mix(t,tf,fz); gNx=mix(n0,gNx,fz); gRo=mix(q0,gRo,fz); gAo=mix(a0,gAo,fz); } else t=tf; }
           vec2 pr=mat2(.6,.8,-.8,.6)*p.xz, ps=mat2(.96,-.28,.28,.96)*p.xz; float m1=fbm(vec3(pr*.03,L*3.7),3)/.875, m2=fbm(vec3(ps*.006+3.,L*1.9),3)/.875, m3=noise(vec3(pr.yx*.19+7.,L));   /* large, medium and small colour drift, always on */
           gH=t.a; ro=gRo; vec3 c=pow(t.rgb,vec3(2.2))*mix(1.,gAo,.6)*(.7+.34*m1+.26*m2)*(.92+.16*m3); return mix(c,c*vec3(1.08,1.,.86),m2)*uMA[id].rgb; }
+        ${typeof GE_GCACHE_GLSL !== 'undefined' ? GE_GCACHE_GLSL : '#define GC_PAR(i,q)'}
         /* height blend: inside a blend zone the texture that stands higher shows through first (sand fills between pebbles, grass tips over soil) */
         float hmx(float w,float h0,float h1){ return clamp(w+(h1-h0)*uHB*(1.-abs(2.*w-1.)),0.,1.); }
         void main(){ geGemInit(); geLmIn=1.; /* baked light map (lighting/pe_lightmap.js) */ ${typeof GE_HOLE_MAIN !== 'undefined' ? GE_HOLE_MAIN : ''} if(uClip==1&&vP.y<uClipY) discard; vec2 uc=clamp(vP.xz/uS+.5,0.,1.); float tx=1./float(uN), cell=uS*tx;
@@ -67,10 +69,17 @@ GE_PROG.terrain = () => geProgram(GE_VIEWMAP_HEAD + GE_LM_ON + `in vec3 vP; layo
             if(du/up>uBedK){ vec3 mc=texture(uMac,uc).rgb; mc*=mc*(1.-.42*min(uWetI,1.)); vec3 sn=uSunC*max(dot(n,uSunL),0.)*.8; if(uUW.x>.5) sn*=exp(-uUWs*du/max(uUWr.y,.2));
               geGB2(n,mc,.6); o0=vec4(geFog(mc*(sn+mix(uAmbG,uAmbS,n.y*.5+.5))*uExp,V,dist),min(dist,4.9e4)); return; } }
           /* mapping rules (material id 0 = Auto) */
-          gN=n; gDist=dist; gE=-V; gDx=dFdx(vP.xz); gDy=dFdy(vP.xz); gPN=uPom>.5?clamp(ceil(5.*(1.-dist/14.)*(1.25-gE.y)),1.,5.):1.;   /* more steps close up and at low angles; the single offset step past 14 m */
+          gN=n; gDist=dist;
+#ifdef GE_GCBAKE
+          gDist=0.;   /* every texel at full detail: how far it is seen from is dealt with where it is read */
+#endif
+          gE=-V; gDx=dFdx(vP.xz); gDy=dFdy(vP.xz); gPN=uPom>.5?clamp(ceil(5.*(1.-dist/14.)*(1.25-gE.y)),1.,5.):1.;   /* more steps close up and at low angles; the single offset step past 14 m */
           /* Far ground comes from the baked ground texture: every layer, border and rule below was blended once, from above, into one map with mipmaps.
              A distant pixel does one lookup instead of the whole blend; near the camera the blend runs live, and the two cross-fade between uMacD.x and uMacD.y metres. */
           float mk=uMacD.z*smoothstep(uMacD.x,uMacD.y,dist); vec3 col=vec3(0.), ac=vec3(0.); float ro=.9, hf=.5; vec2 nf=vec2(0.); int top=0;
+#ifdef GE_GCREAD
+          if(mk<1.) gcRead(vP.xz,V,dist,gDx,gDy,col,ro,hf,nf);
+#else
           if(mk<1.){ float r0=.9,r1=.8,ra,hGr=.5,hRk=.5,hc,k,kR; vec3 cGrass=vec3(0.),cRock=vec3(0.),c1; vec2 nGr=vec2(0.),nRk=vec2(0.);
           float seaSh=smoothstep(0.,.1,sh.g)*uSeaOn, frSh=smoothstep(.04,.4,max(sh.r-sh.g,0.));
           float tanS=min(length(n.xz)/max(n.y,.2),3.), bw=1.8+5.*tanS, nz2=noise(vec3(vP.xz*.21,11.));   /* borders set by height keep about the same width on the ground however steep the bank is */
@@ -96,13 +105,17 @@ GE_PROG.terrain = () => geProgram(GE_VIEWMAP_HEAD + GE_LM_ON + `in vec3 vP; layo
             k=max(smoothstep(.02,.7,du),wU*(1.-kR)); if(k>.001){ c1=matCol(7,vP,ra); ac=mix(ac,mix(c1,cRock,kR),k); aro=mix(aro,ra,k); hc=mix(hc,gH,k); nc=mix(nc,gNx,k); } }
           col=vec3(0.); ro=0.; hf=0.; top=0; nf=vec2(0.); float ws=0., tw=wI[0]; vec2 nn;
           for(int i=0;i<${GE_NL};i++){ if(wI[i]>.002){ float rr,hh; vec3 c; if(i==0){ c=ac; rr=aro; hh=hc; nn=nc; } else if(i==2){ c=cGrass; rr=r0; hh=hGr; nn=nGr; } else if(i==4){ c=cRock; rr=r1; hh=hRk; nn=nRk; } else { c=matCol(i,vP,rr); hh=gH; nn=gNx; }
-              float wq=wI[i]*wI[i]*(3.-2.*wI[i])*exp((hh-.5)*uHB*6.*(1.-abs(2.*wI[i]-1.)));   /* a plain fade, pushed by texture height only inside the overlap */ col+=c*wq; geTEmAcc(i,hh,uc,vP,wq); ro+=rr*wq; hf+=hh*wq; nf+=nn*wq; ws+=wq; if(wI[i]>tw){ tw=wI[i]; top=i; } } }
+              float wq=wI[i]*wI[i]*(3.-2.*wI[i])*exp((hh-.5)*uHB*6.*(1.-abs(2.*wI[i]-1.)));   /* a plain fade, pushed by texture height only inside the overlap */ col+=c*wq; geTEmAcc(i,hh,uc,vP,wq); ro+=rr*wq; hf+=hh*wq; nf+=nn*wq; GC_PAR(i,wq) ws+=wq; if(wI[i]>tw){ tw=wI[i]; top=i; } } }
           col/=max(ws,1e-4); geTEmNorm(ws); ro/=max(ws,1e-4); hf/=max(ws,1e-4); nf/=max(ws,1e-4);
           if(uSteep==1){ float k2=kR*(1.-wI[0]); col=mix(col,cRock,k2); ro=mix(ro,r1,k2); hf=mix(hf,hRk,k2); nf=mix(nf,nRk,k2); }
           /* from the erosion maps: scree where material came to rest on a slope, damp dark earth along the lines the land drains by */
           float lnd=1.-smoothstep(.02,.3,du), kD=uRelS*smoothstep(.3,.8,rm.g+(nz2-.5)*.25)*(1.-kR)*smoothstep(.05,.13,slope)*lnd;
           if(kD>.01){ float rs; vec3 cs=matCol(17,vP,rs); float kq=hmx(kD,hf,gH); col=mix(col,cs,kq); ro=mix(ro,rs,kq); hf=mix(hf,gH,kq); nf=mix(nf,gNx,kq); }
           col*=1.-.28*min(uRelS,1.)*smoothstep(.5,.85,rm.b)*lnd; }
+#endif
+#ifdef GE_GCBAKE
+          o0=vec4(sqrt(clamp(col,0.,1.)),ro); oGc=vec4(clamp(nf*.5+.5,0.,1.),clamp(hf,0.,1.),clamp(gcPar/max(gcParW,1e-4)/GC_PMAX,0.,1.));
+#else
           if(uBake==1){ o0=vec4(sqrt(clamp(col,0.,1.)),ro); return; }   /* the bake stops here: colour (square-rooted, so dark ground keeps its steps) and roughness */
           if(mk>0.){ vec4 mc=texture(uMac,uc); col=mix(col,mc.rgb*mc.rgb,mk); ro=mix(ro,mc.a,mk); hf=mix(hf,.5,mk); nf*=1.-mk; }
 ${GE_GS_SNOW}
@@ -187,4 +200,7 @@ ${GE_GS_WET}
             lit=m*lam; }
           lit+=geGemAdd(mk,uc,vP,V,dist,fin);   /* v181: emissive ground (Glow: ground) */
           float bd=length(vP.xz-uBrush.xy); lit+=vec3(1.,.8,.2)*uBrush.w*(smoothstep(.07,0.,abs(bd/uBrush.z-1.))+.2*step(bd,uBrush.z*.05));
-          o0=vec4(fin?geFog(lit*uExp,V,dist):lit,min(dist,4.9e4)); }`, GE_TVS);
+          o0=vec4(fin?geFog(lit*uExp,V,dist):lit,min(dist,4.9e4));
+#endif
+        }`;
+GE_PROG.terrain = () => geProgram(geTerrainFs(), GE_TVS);

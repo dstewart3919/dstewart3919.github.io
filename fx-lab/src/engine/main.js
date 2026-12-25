@@ -114,7 +114,7 @@ const PlayerSys = Predator.make(Predator.partClass('player', 'player', ['terrain
 const FxSys = Predator.make(Predator.partClass('effects', 'effects', ['entities']));
 const GuiSys = Predator.make(Predator.partClass('gui', 'gui', ['lighting', 'vegetation', 'water', 'weather', 'tiers', 'renderer', 'player', 'camera']));
 const FrameSys = Predator.make(Predator.partClass('core.frame', 'frame', ['deferred', 'water', 'lighting', 'vegetation', 'terrain', 'camera', 'tiers', 'lens', 'planet', 'player', 'renderer'])); /* the frame's setup: buffers by size, camera and sun for the frame */
-const RenderSys = Predator.make(Predator.partClass('renderer', 'renderer', ['input', 'player', 'terrain', 'tiers', 'water', 'vegetation', 'texcomp', 'weather', 'lighting', 'ocean', 'sky', 'frame', 'sea', 'lens', 'wake', 'taaSharp'])); /* the frame: setup, final pass, TAA, auto exposure (the pass list is the core's) */ /* the read-out and the player overlay */ /* the effect object (particles and screen-space effects to join it) */ /* the player: walk, swim, fly, shots */
+const RenderSys = Predator.make(Predator.partClass('renderer', 'renderer', ['input', 'player', 'terrain', 'tiers', 'water', 'vegetation', 'texcomp', 'weather', 'lighting', 'ocean', 'sky', 'frame', 'sea', 'lens', 'wake', 'taaSharp', 'groundCache'])); /* the frame: setup, final pass, TAA, auto exposure (the pass list is the core's) */ /* the read-out and the player overlay */ /* the effect object (particles and screen-space effects to join it) */ /* the player: walk, swim, fly, shots */
 Predator.autoMake(); /* v188: systems that signed themselves in from their own file (Predator.auto), made here in manifest order */
 Predator.wire(GameEngine);
 if (typeof GE !== 'undefined')
