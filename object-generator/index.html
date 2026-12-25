@@ -1,99 +1,64 @@
 <!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
+<html lang="en"><head><meta charset="utf-8">
 <title>Object Generator</title>
+<meta name="claude:search" content="A 3D prop generator with 1000 procedural object types: furniture, lamps, kitchenware, tools, food, toys, street and garden pieces, mirrors, glassware, bars and shops, cars and bicycles, everyday, holiday and fantasy props. Pick one, change its shape and materials, tune over 100 parallax textures in a lab, shuffle new versions, smash, slice or blow it up, furnish whole rooms and streets with real mirrors and refracting glass, and save GLB models with detail levels, collision hulls and broken pieces. A white catalogue panel beside a studio stage.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..800&display=swap">
 <style>
-  body { margin:0; background:#050510; color:#eee; font-family:system-ui,sans-serif; overflow:hidden; }
-  canvas { display:block; }
-  #ui { position:absolute; top:12px; left:12px; background:rgba(0,0,0,0.6); padding:8px 12px; border-radius:8px; }
-  button { background:#2a2a3a; color:#fff; border:1px solid #444; padding:6px 12px; border-radius:4px; cursor:pointer; }
-  button:hover { background:#3a3a4a; }
+/* A prop-store catalogue: white sheet, black ink, hydrant red for the one thing to press. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#161514);--ink:light-dark(#14110f,#f3f0ec);--soft:light-dark(#66605a,#aaa39b);--line:light-dark(#dedad4,#35322f);--tile:light-dark(#f1efeb,#24221f);--red:light-dark(#cf2e1b,#ff5a43);--onred:light-dark(#fff,#1b0a06);--stage:#6c6e72}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 Archivo,system-ui,sans-serif;overflow:hidden;-webkit-text-size-adjust:100%;overscroll-behavior:none}
+button,input,select{font:inherit;color:inherit}button{background:none;border:0;padding:0;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}[hidden]{display:none!important}
+h2{font-size:17px;font-stretch:88%;font-weight:750;margin:0;line-height:1.15}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+#app{height:100dvh;display:grid;grid-template-rows:minmax(0,1fr) auto auto;padding-top:env(safe-area-inset-top)}
+#stage{position:relative;background:var(--stage);overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+#gl{position:absolute;inset:0;width:100%;height:100%;display:block;outline-offset:-4px}
+#line{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.over{position:absolute;color:#fff;text-shadow:0 1px 3px #0009}
+#title{left:16px;top:14px;right:150px;pointer-events:none}#title h1{font-size:clamp(24px,6.4vw,34px);font-stretch:80%;font-weight:800;line-height:1.02;margin:0;letter-spacing:-.01em}#title p{margin:4px 0 0;font-size:13px;line-height:1.35;white-space:pre-line}
+.round{width:44px;height:44px;border-radius:50%;background:#14110fc4;color:#fff;display:grid;place-items:center;text-shadow:none}.round svg,.tab svg,.tool svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.round:disabled{opacity:.35}
+#corner{right:12px;top:12px;display:flex;gap:8px}
+#low{left:12px;right:12px;bottom:12px;display:flex;gap:8px;align-items:center;pointer-events:none}#low>*{pointer-events:auto}#low .gap{flex:1;pointer-events:none}
+.go{height:44px;padding:0 18px;border-radius:22px;background:var(--red);color:var(--onred);font-weight:700;text-shadow:none;white-space:nowrap}.go:disabled{opacity:.5}
+#busy{left:50%;top:50%;transform:translate(-50%,-50%);background:#14110fd9;border-radius:8px;padding:12px 18px;text-shadow:none;text-align:center;max-width:84%}
+#tip{left:12px;right:12px;bottom:66px;text-align:center;font-size:14px;pointer-events:none;transition:opacity .4s}
 </style>
-</head>
-<body>
-<div id="ui">
-  <button id="regen">Regenerate Objects</button>
-  <span style="margin-left:12px;opacity:0.7">Click canvas or button</span>
-</div>
-<canvas id="c"></canvas>
-<script>
-const canvas = document.getElementById('c');
-const ctx = canvas.getContext('2d');
-function resize() {
-  canvas.width = window.innerWidth;
-  canvas.height = window.innerHeight;
-  generate();
-}
-window.addEventListener('resize', resize);
-
-function rand(a,b){ return a + Math.random()*(b-a); }
-function randi(a,b){ return Math.floor(rand(a,b)); }
-
-function generate() {
-  ctx.fillStyle = '#050510';
-  ctx.fillRect(0,0,canvas.width,canvas.height);
-
-  const count = randi(12, 28);
-  for (let i = 0; i < count; i++) {
-    const x = rand(60, canvas.width-60);
-    const y = rand(60, canvas.height-60);
-    const size = rand(20, 90);
-    const hue = rand(0, 360);
-    const type = randi(0, 5);
-
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(rand(0, Math.PI*2));
-    ctx.fillStyle = `hsla(${hue}, 70%, 55%, 0.85)`;
-    ctx.strokeStyle = `hsl(${hue}, 80%, 70%)`;
-    ctx.lineWidth = 2;
-
-    if (type === 0) { // circle
-      ctx.beginPath();
-      ctx.arc(0,0,size/2,0,Math.PI*2);
-      ctx.fill();
-      ctx.stroke();
-    } else if (type === 1) { // rect
-      ctx.fillRect(-size/2, -size/2, size, size*rand(0.6,1.4));
-      ctx.strokeRect(-size/2, -size/2, size, size*rand(0.6,1.4));
-    } else if (type === 2) { // triangle
-      ctx.beginPath();
-      ctx.moveTo(0, -size/2);
-      ctx.lineTo(size/2, size/2);
-      ctx.lineTo(-size/2, size/2);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    } else if (type === 3) { // polygon
-      const sides = randi(5, 9);
-      ctx.beginPath();
-      for (let s = 0; s < sides; s++) {
-        const a = (s / sides) * Math.PI*2;
-        const r = size/2 * rand(0.7, 1.1);
-        ctx.lineTo(Math.cos(a)*r, Math.sin(a)*r);
-      }
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    } else { // star-ish
-      ctx.beginPath();
-      for (let s = 0; s < 10; s++) {
-        const a = (s / 10) * Math.PI*2;
-        const r = (s % 2 === 0) ? size/2 : size/4;
-        ctx.lineTo(Math.cos(a)*r, Math.sin(a)*r);
-      }
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-}
-
-document.getElementById('regen').onclick = generate;
-canvas.onclick = generate;
-resize();
-</script>
-</body>
-</html>
+<div id="app">
+<main id="stage"><canvas id="gl" tabindex="0" aria-label="3D view. Drag to turn, pinch or scroll to zoom."></canvas><svg id="line" aria-hidden="true"></svg>
+<div id="title" class="over"><h1 id="name">Object Generator</h1><p id="info">Opening the prop store</p><p id="meter"></p></div>
+<div id="corner" class="over"></div><p id="tip" class="over"></p><div id="low" class="over"></div><div id="busy" class="over" role="status" hidden></div></main>
+<style>
+#panel{background:var(--bg);height:min(46dvh,440px);overflow:hidden;display:flex;flex-direction:column;transition:height .22s}#app.tall #panel{height:72dvh}#app.mini #panel{height:0}
+#grab{flex:none;height:22px;display:grid;place-items:center;width:100%;touch-action:none}#grab i{width:44px;height:4px;border-radius:2px;background:var(--line)}
+#body{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:0 16px 20px;-webkit-overflow-scrolling:touch}
+#tabs{display:grid;grid-template-columns:repeat(5,1fr);border-top:1px solid var(--line);background:var(--bg);padding-bottom:env(safe-area-inset-bottom)}
+.tab{height:56px;display:grid;justify-items:center;align-content:center;gap:2px;font-size:13px;color:var(--soft)}.tab[aria-selected=true]{color:var(--red);font-weight:700}
+.find{display:flex;gap:8px;position:sticky;top:0;background:var(--bg);padding:2px 0 8px;z-index:2}.find input{flex:1;height:44px;font-size:16px;border:1px solid var(--line);border-radius:6px;background:var(--tile);padding:0 12px}
+.chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -16px 10px;padding:2px 16px}.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;height:36px;padding:0 13px;border-radius:18px;background:var(--tile);white-space:nowrap;font-size:14px}.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);font-weight:650}.wrap{flex-wrap:wrap;margin:0;padding:6px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(82px,1fr));gap:10px 6px}.item{display:grid;gap:3px;justify-items:center;font-size:13px;line-height:1.15;text-align:center;align-content:start}.item i{width:100%;aspect-ratio:1;border-radius:6px;background:var(--tile);display:block;position:relative;overflow:hidden}.item i::before{content:"";position:absolute;inset:4px;background-image:var(--u);background-size:var(--s);background-position:var(--p)}.item[aria-pressed=true] i{box-shadow:0 0 0 2.5px var(--red)}
+.stick .item i{background-position:center;background-size:78%;background-repeat:no-repeat;background-color:var(--tile)}.stick .item i::before{display:none}.words{width:100%;height:44px;padding:0 12px;border:1px solid var(--line);border-radius:6px;background:var(--tile);font-size:16px}.sf i::before{inset:0;background-size:var(--s)}.wide{grid-template-columns:repeat(auto-fill,minmax(138px,1fr))}.wide .item i{aspect-ratio:4/3}.wide .item i::before{inset:0;background-size:cover}
+.head{display:flex;align-items:center;gap:8px;margin:18px 0 8px}.head:first-child{margin-top:4px}.head h2{flex:1}
+.btn{min-height:40px;padding:0 14px;border-radius:6px;background:var(--tile);font-weight:600;font-size:14px}.btn.main{background:var(--red);color:var(--onred);width:100%;min-height:50px;font-size:16px}.btn:disabled{opacity:.5}.btns{display:flex;flex-wrap:wrap;gap:8px}
+.row{display:grid;grid-template-columns:104px minmax(0,1fr) 56px;align-items:center;gap:10px;min-height:44px}.row output{text-align:right;font-variant-numeric:tabular-nums;font-size:14px;color:var(--soft)}.row.two{grid-template-columns:104px minmax(0,1fr)}
+input[type=range]{width:100%;height:32px;margin:0;appearance:none;-webkit-appearance:none;background:linear-gradient(var(--line),var(--line)) center/100% 3px no-repeat}input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;border-radius:50%;background:var(--ink);border:4px solid var(--bg);box-shadow:0 0 0 1px var(--ink)}input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:var(--ink);border:4px solid var(--bg);box-shadow:0 0 0 1px var(--ink)}
+.sw{flex:none;width:44px;height:44px;border-radius:6px;background-size:calc(var(--k)*44px) auto;background-blend-mode:multiply;border:1px solid #0002}.sw[aria-pressed=true]{box-shadow:0 0 0 2px var(--bg),0 0 0 4.5px var(--red)}.slot .chips{margin-bottom:2px;padding-block:5px}
+.pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(66px,1fr));gap:10px 6px;margin-bottom:12px}.pick button{display:grid;justify-items:center;gap:3px;font-size:13px;line-height:1.1}
+.col{width:44px;height:44px;padding:0;border:1px solid var(--line);border-radius:6px;background:none;flex:none}
+label.check{display:flex;gap:12px;align-items:flex-start;min-height:44px;padding:8px 0}label.check input{width:22px;height:22px;margin:0;accent-color:var(--red);flex:none}label.check small{display:block;color:var(--soft);font-size:13px}
+.note{color:var(--soft);font-size:14px;margin:8px 0}.tools{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.tool{height:64px;border-radius:6px;background:var(--tile);display:grid;place-items:center;align-content:center;gap:3px;font-size:14px}.tool[aria-pressed=true]{background:var(--ink);color:var(--bg);font-weight:650}
+@media(min-width:900px){#app{grid-template:auto minmax(0,1fr)/minmax(0,1fr) 420px}#stage{grid-area:1/1/3/2}#tabs{grid-area:1/2;border:0;border-bottom:1px solid var(--line);padding:0}#panel,#app.tall #panel,#app.mini #panel{grid-area:2/2;height:auto;padding-top:14px}#grab{display:none}#title h1{font-size:44px}}
+@media(max-height:560px) and (max-width:899px){#panel{height:42dvh}}
+</style>
+<section id="panel" aria-label="Controls"><button id="grab" aria-label="Resize the panel"><i></i></button><div id="body"></div></section>
+<nav id="tabs" role="tablist"></nav></div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js"}}</script>
+<script type="module" src="js/app/main.js"></script>
+<noscript>This tool needs JavaScript.</noscript>
+</body></html>

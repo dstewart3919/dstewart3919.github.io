@@ -1,0 +1,45 @@
+// Flat pictures for things far away. A shape is photographed from 48 sides, its bare colours and its surface directions, and
+// from a distance two triangles showing the nearest side stand in for hundreds. The picture is lit as the real thing would be.
+import * as THREE from 'three';
+import { matOf } from '../core/materials.js';
+import { shared, toGeometry, seat, seeThrough } from './shading.js';
+
+const SIDES = 16, TILTS = [-13, 12, 40], VIEWS = SIDES * TILTS.length, PAD = 1.1, D = Math.PI / 180;
+export const canPicture = (geo) => (geo.flat ??= !geo.b.lights.length && geo.far.every((m) => { const s = matOf(m.spec); return !s.mirror && !s.glow && !seeThrough(s); }));
+export class Pictures {
+  constructor(renderer, scene, lib) { this.r = renderer; this.lib = lib; this.scene = scene; this.queue = []; this.free = []; this.next = 0; this.rows = 0; this.rt = null; this.gen = 1; this.dirty = false; this.count = 0; this.mesh = null; this.stage = new THREE.Scene(); this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, .01, 10); }
+  /** Two sheets with a row of pictures, t texels each, for every shape. They are made when the first shape asks. */
+  open(rows, t) { if (this.rows === rows && this.tile === t) return; this.close(); this.rows = rows; this.tile = t; }
+  start() {
+    const { rows, tile: t } = this, W = VIEWS * t; this.room = rows; this.next = 0; this.free = []; const o = { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false }; this.rt = [0, 1].map(() => new THREE.WebGLRenderTarget(W, rows * t, o)); this.film = new THREE.WebGLRenderTarget(W, t, { samples: 4, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); this.gen = (this.gen || 0) + 1;
+    const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.instanceCount = 0; this.geo = g; this.cap = 0;
+    const U = { ...shared, tFa: { value: this.rt[0].texture }, tFb: { value: this.rt[1].texture }, uFar4: { value: new THREE.Vector4(VIEWS, rows, SIDES, PAD) }, uLiq: { value: 0 } }, mat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide }); mat.userData = { U, see: false }; this.lib.build(mat, U, { far: 1, more: (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 z = projectionMatrix * viewMatrix * vec4(transformed + normalize(cameraPosition - transformed) * far0.w * .6, 1.); gl_Position.z = z.z / z.w * gl_Position.w; }').replace('#include <common>', 'attribute vec4 far0; attribute vec2 far1; uniform vec4 uFar4; flat varying mat3 vTurn;\n#include <common>').replace('#include <begin_vertex>', VERT); } });
+    this.mat = mat; this.mesh = new THREE.Mesh(g, mat); this.mesh.frustumCulled = false; this.mesh.castShadow = false; this.mesh.receiveShadow = true; this.mesh.visible = false; this.mesh.onBeforeRender = () => { g.instanceCount = shared.uPass.value ? 0 : this.count; }; this.scene.add(this.mesh);
+  }
+  close() { this.queue = []; this.rows = 0; if (!this.rt) return; for (const t of [...this.rt, this.film]) t.dispose(); this.scene.remove(this.mesh); this.geo.dispose(); this.mat.dispose(); this.mesh = this.rt = null; this.owned = null; this.count = 0; this.gen++; }
+  /** Is there a picture of this shape? If not, ask for one. */
+  has(geo) { if (geo.pic && geo.pic.gen === this.gen) return true; if (!geo.asked || geo.asked !== this.gen) { geo.asked = this.gen; this.queue.push(geo); } return false; }
+  /** Drop the pictures of shapes no longer in the scene. */
+  keep(geos) { this.queue = this.queue.filter((g) => geos.has(g) || ((g.asked = 0), false)); for (const g of this.owned || []) if (!geos.has(g) && g.pic) { if (g.pic.gen === this.gen) this.free.push(g.pic.at); g.pic = null; g.asked = 0; } this.owned = new Set([...(this.owned || [])].filter((g) => g.pic)); }
+  /** Photograph one waiting shape. Returns true if there was one. */
+  shoot() {
+    const geo = this.queue.shift(); if (!geo) return false; if (!this.rt) this.start(); const at = this.free.length ? this.free.pop() : this.next < this.room ? this.next++ : -1; if (at < 0) return true;
+    const R = this.r, b = geo.b, c = b.lo.map((v, i) => (v + b.hi[i]) / 2), rad = Math.hypot(...b.size) / 2 * PAD, was = R.getRenderTarget(), auto = R.autoClear, shadows = R.shadowMap.needsUpdate, P = shared, old = [P.uPass.value, P.uAge.value, P.uPom.value, P.uSsr.value], col = R.getClearColor(new THREE.Color()), al = R.getClearAlpha(), tm = R.toneMapping, t = this.tile, sun = R.shadowMap.enabled;
+    const L = geo.far.map((m) => { const q = seat(new THREE.Mesh(toGeometry(m), this.lib.page(m.spec))); q.frustumCulled = false; return q; }); this.stage.add(...L); R.autoClear = false; R.shadowMap.needsUpdate = false; R.shadowMap.enabled = sun; R.setClearColor(0, 0); R.toneMapping = THREE.NoToneMapping; P.uAge.value = 0; P.uPom.value = 0; P.uSsr.value = 0; const cam = this.cam; cam.left = cam.bottom = -rad; cam.right = cam.top = rad; cam.near = rad * .5; cam.far = rad * 4; cam.updateProjectionMatrix();
+    const F = this.film, gl = R.getContext(), pr = R.properties; this.rt.forEach((rt, k) => {
+      P.uPass.value = 2 + k; F.scissorTest = false; F.viewport.set(0, 0, F.width, t); R.setRenderTarget(F); R.clear(); for (let v = 0; v < VIEWS; v++) { const a = (v % SIDES) * 360 / SIDES * D, e = TILTS[Math.floor(v / SIDES)] * D; cam.position.set(c[0] + Math.sin(a) * Math.cos(e) * rad * 2, c[1] + Math.sin(e) * rad * 2, c[2] + Math.cos(a) * Math.cos(e) * rad * 2); cam.up.set(0, 1, 0); cam.lookAt(c[0], c[1], c[2]); cam.updateMatrixWorld(); F.viewport.set(v * t, 0, t, t); F.scissor.set(v * t, 0, t, t); F.scissorTest = true; R.setRenderTarget(F); R.render(this.stage, cam); }
+      R.setRenderTarget(rt); gl.disable(gl.SCISSOR_TEST); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, pr.get(F).__webglFramebuffer); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, pr.get(rt).__webglFramebuffer); gl.blitFramebuffer(0, 0, F.width, t, 0, at * t, F.width, at * t + t, gl.COLOR_BUFFER_BIT, gl.NEAREST); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, pr.get(rt.texture).__webglTexture); gl.generateMipmap(gl.TEXTURE_2D); R.resetState();
+    });
+    for (const q of L) { this.stage.remove(q); q.geometry.dispose(); } [P.uPass.value, P.uAge.value, P.uPom.value, P.uSsr.value] = old; R.setRenderTarget(was); R.autoClear = auto; R.shadowMap.needsUpdate = shadows; R.setClearColor(col, al); R.toneMapping = tm; geo.pic = { at, gen: this.gen }; (this.owned ||= new Set()).add(geo); return true;
+  }
+  flush(items) {
+    this.dirty = false; if (!this.rt) return false; const L = items.filter((i) => (i.lv === 3 || i.fade?.a === 3) && i.vis && i.geo.pic); if (L.length > this.cap) { this.cap = Math.max(64, L.length * 2); const mk = (k, n) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(this.cap * n), n); a.setUsage(THREE.DynamicDrawUsage); this.geo.setAttribute(k, a); }; mk('bid', 1); mk('far0', 4); mk('far1', 2); this.geo._maxInstanceCount = this.cap; }
+    const { bid, far0, far1 } = this.geo.attributes; L.forEach((it, i) => { const b = it.geo.b; bid.array[i] = it.slot * 4 + 3; far0.array.set([(b.lo[0] + b.hi[0]) / 2, (b.lo[1] + b.hi[1]) / 2, (b.lo[2] + b.hi[2]) / 2, Math.hypot(...b.size) / 2], i * 4); far1.array.set([it.geo.pic.at * VIEWS, 0], i * 2); }); if (bid) for (const a of [bid, far0, far1]) a.needsUpdate = true; this.count = L.length; this.mesh.visible = L.length > 0; return true;
+  }
+}
+const VERT = `
+vec3 transformed; { vec3 q = cameraPosition - posed(far0.xyz), o = vec3(dot(vec3(prow(0).x, prow(1).x, prow(2).x), q), dot(vec3(prow(0).y, prow(1).y, prow(2).y), q), dot(vec3(prow(0).z, prow(1).z, prow(2).z), q)); float k = 6.2831853 / uFar4.z, n = mod(floor(atan(o.x, o.z) / k + .5), uFar4.z), up = degrees(asin(clamp(o.y / length(o), -1., 1.))), hi = step(0., up) + step(26., up), a = n * k, e = radians(hi < .5 ? ${TILTS[0]}. : hi < 1.5 ? ${TILTS[1]}. : ${TILTS[2]}.), i = far1.x + n + hi * uFar4.z;
+  vec3 r = vec3(cos(a), 0., -sin(a)), u = vec3(-sin(a) * sin(e), cos(e), -cos(a) * sin(e)); transformed = posed(far0.xyz + (r * position.x + u * position.y) * far0.w * uFar4.w); vWP = transformed; vRest = transformed; vU = (vec2(mod(i, uFar4.x), floor(i / uFar4.x)) + position.xy * .5 + .5) / uFar4.xy; vInner = 0.; vCol = vec3(1.); vFw = vec4(0.); vMk = vec4(0.); vMid = 0.; vFd = fadeOf(); vTurn = mat3(prow(0).xyz, prow(1).xyz, prow(2).xyz); }
+`;
+export const FAR_F = `
+{ fading(); vec4 a = texture(tFa, vU), b = texture(tFb, vU); if(a.a < .45) discard; b /= a.a; loadZ(); isIn = 0.; micN = vec2(0.); sheenC = vec3(0.); mHaze = 0.; vec3 c = a.rgb / a.a; diffuseColor.rgb *= c * c; farN = normalize((b.rgb * 2. - 1.) * vTurn); gFace = (viewMatrix * vec4(farN, 0.)).xyz; float m = step(.49, b.a); sB = vec4(.5, .5, clamp((b.a - m * .5) * 2.04, .05, 1.), m); }`;
