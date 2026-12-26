@@ -10,7 +10,7 @@ core: the part of  that belongs to this system
 water: the part of  that belongs to this system
 
 
-## `shaders.js` (18 KB)
+## `shaders.js` (19 KB)
 water: the part of  that belongs to this system
 
 
@@ -18,7 +18,7 @@ water: the part of  that belongs to this system
 terrain compose, water simulation, bake, shore map, update()
 
 
-## `render.js` (4 KB)
+## `render.js` (5 KB)
 water: the part of ge_render.js that belongs to this system
 
 
@@ -47,7 +47,7 @@ water system: the wave simulation (class SeaSim, own state, `Sea`): spectrum, mi
 - `init(R)` 
 - `sea()` 
 
-## `ge_under.js` (3 KB)
+## `ge_under.js` (4 KB)
 under water and the waterline: state, light under water (uwU), CPU wave height (waveJS)
 
 
@@ -59,7 +59,7 @@ water: the part of  that belongs to this system
 water: the part of  that belongs to this system
 
 
-## `sea_probe.js` (5 KB)
+## `sea_probe.js` (6 KB)
 water: the part of  that belongs to this system
 
 

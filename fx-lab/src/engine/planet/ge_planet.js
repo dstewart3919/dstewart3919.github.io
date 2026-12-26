@@ -176,7 +176,7 @@ class PlanetSystem extends PESystem {
         float day0=max(smoothstep(-.12,.25,uSunL.y),.05), t=hitS(oc,rd,uPR,uH), lodK=2./(uZoom*uRes.y*uPR*.00307); vec3 col; float outA=6e4; bool ocSkip=false; gl_FragDepth=1.;
         if(t<0.) col=mix(sky,vec3(.0004,.0005,.0011),uAtmK);   /* past the planet: the sky; from high up, the dark of space (the scattering pass adds the air, the stars and the sun) */
         else { vec3 X=uRoB+rd*t, n=normalize(X-C); vec2 q=chartQ(n); float hw=(.5-.5/256.)*uS; bool tile=abs(q.x)<hw&&abs(q.y)<hw, band=false;
-          if(uUnder>.5&&!tile){ o0=vec4(0.,0.,0.,6e4); return; }   /* the camera is under the sea: this surface is where a ray from 1 m ABOVE the sea would meet it, which is not what the diver sees.
+          if(uUnder>.5&&(!tile||uGeo>.75)){ o0=vec4(0.,0.,0.,6e4); return; }   /* the camera is under the sea: this surface is where a ray from 1 m ABOVE the sea would meet it, which is not what the diver sees.
              Nothing is drawn here: the sea bed and the sea's underside carried on past the map (the skirt, see GE_GRID) cover it, and the underwater composite fogs the rest */
           if(tile&&uGeo>.75){ if(max(abs(q.x),abs(q.y))<hw-8.){ o0=vec4(0.,0.,0.,uOcR>0.||uSeaE>.5?4.9e4:min(t,4.9e4)); return; }   /* under the ocean surface's mesh a bed the terrain does not draw (too deep to matter) is deep water, not a floor at the surface */ tile=false; band=true; }   /* the island's own geometry is drawn over this. Its last 8 m are
              shaded as open sea at the far depth, so wherever the island's water mesh leaves a gap at the edge (its waves rise and fall, this surface does not) the sea shows, not a dotted black line */

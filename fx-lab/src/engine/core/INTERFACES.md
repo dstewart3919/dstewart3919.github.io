@@ -225,7 +225,7 @@ Files: `vegetation/ge_plants.js`
 ### renderer (`R.renderer`, global `RenderSys`)
 
 Files: `renderer/render2.js`, `renderer/ge_taa.js`, `renderer/ge_exposure.js` (made of parts: old-form methods, `this` is the engine; their own reaches are in engine/SYSTEMS.md)
-- **Needs:** none declared; optional input, player, terrain, tiers, water, vegetation, texcomp, weather, lighting, ocean, sky, frame, sea, lens, wake, taaSharp, groundCache; uses R.core, R.input, R.player, R.terrain, R.tiers, R.water, R.vegetation, R.texcomp, R.ocean, R.weather, R.groundCache, R.lighting, R.sky, R.frame, R.sea, R.lens, R.wake, R.taaSharp
+- **Needs:** none declared; optional input, player, terrain, tiers, water, vegetation, texcomp, weather, lighting, ocean, sky, frame, sea, lens, wake, taaSharp, groundCache, waterNear; uses R.core, R.input, R.player, R.terrain, R.tiers, R.water, R.vegetation, R.texcomp, R.ocean, R.weather, R.groundCache, R.lighting, R.sky, R.frame, R.sea, R.lens, R.waterNear, R.wake, R.taaSharp
 - **Provides:** render, passSetup, passFinal, swashU, taaJitter, taaInit, taaDirect, taaResolve, aeStep; interface ae, emissiveLayer, emissiveMats, gradeLut, lvOn, nzOn, pomOn, postAudit, rayFade, screenFx, swH, tTris, taa, taaCut, exposureStep(), ownPost(), passDrawOrder(), taaJitter(), taaResolve()
 - **Reaches into the engine object (0):** none
 
@@ -940,7 +940,7 @@ Files: `water/pe_faucet.js`
 
 Files: `water/pe_water_near.js`
 - **Needs:** water, terrain, frame, tiers; optional sea, waterState, commands; uses R.waterState, R.sea, R.terrain, R.water, R.core, R.tiers
-- **Provides:** isOn, shared, place, prog, first, draw, line
+- **Provides:** isOn, shared, patch, place, prog, first, draw, line
 - **Settings groups:** Water
 - **Reaches into the engine object (0):** none
 
@@ -1057,7 +1057,7 @@ Every render pass is called with one object `X` for the frame (`Predator.render`
 | `PN` | core.frame | renderer, sky, terrain, vegetation, water, planet, gui, world.interiors, water.ocean, renderer.prewarm, water.near, renderer.hidden |
 | `Pm` | core.frame | water |
 | `RF` | core.frame | renderer, sky, water, water.ocean, water.faucets |
-| `Rp` | core.frame | renderer, terrain, terrain.stream, water.ocean, water.spray, renderer.velocity |
+| `Rp` | core.frame | renderer, terrain, water, terrain.stream, water.ocean, water.spray, renderer.velocity |
 | `S` | effects | effects |
 | `SM` | lighting, world.interiors | renderer, lighting, world.interiors |
 | `SU` | vegetation | renderer, lighting |

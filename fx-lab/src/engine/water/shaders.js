@@ -5,7 +5,7 @@ const GE_WAKE = `uniform sampler2D uWkT; uniform vec4 uWkR; vec4 geWk(vec2 x){ v
 const GE_RIM = `float geRim(vec2 e,float d){ float m=max(abs(e.x),abs(e.y)); return max(smoothstep(.462,.492,m),smoothstep(.41,.5,length(e))*smoothstep(1.5,7.,d)); }`;   /* uSeaE (setting seaEdge): 0 = as before v204 */
 /* the water mesh's vertex shader */
 const GE_WVS = `#version 300 es
-      precision highp float; precision highp int; precision highp sampler2D; uniform sampler2D uT,uW; uniform mat4 uVP; uniform float uTime,uSeaE; ${GE_GRID} ${GE_WAVES} ${GE_WAKE} ${GE_BEND} uniform vec4 uWSt; ${GE_FRZ_VS} out vec3 vP; out vec2 vQ;
+      precision highp float; precision highp int; precision highp sampler2D; uniform sampler2D uT,uW; uniform mat4 uVP; uniform float uTime,uSeaE,uEdgeUp; ${GE_GRID} ${GE_WAVES} ${GE_WAKE} ${GE_BEND} uniform vec4 uWSt; ${GE_FRZ_VS} out vec3 vP; out vec2 vQ;
       void main(){ bool e; ivec2 c=geCell(e); vec4 t=texelFetch(uT,c,0); float d=texelFetch(uW,c,0).r, y;
         if(d>.01) y=t.r+d; else if(t.a>.5&&t.r<-.5) y=0.; /* open sea the simulation keeps dry (its outer rim): the sea is still there */ else { float s=0., k=0.; /* dry vertex: continue the neighbours' water level so the surface meets the bank at the true waterline */
           for(int i=0;i<4;i++){ ivec2 q=clamp(c+(i==0?ivec2(-1,0):i==1?ivec2(1,0):i==2?ivec2(0,-1):ivec2(0,1)),ivec2(0),ivec2(uN-1)); float dn=texelFetch(uW,q,0).r; if(dn>.01){ s+=texelFetch(uT,q,0).r+dn; k+=1.; } }
@@ -16,7 +16,7 @@ const GE_WVS = `#version 300 es
 #else
         if(!e) y+=geWave(xz,uTime,g,cr)*t.a*smoothstep(.3,4.,d)*uWSt.w*frzK(-t.r)*ek+geWk(xz).x*uWSt.z;   /* and the boat's wake (on any water) */
 #endif
-        vP=vec3(xz.x,y,xz.y); gl_Position=uVP*vec4(geBend(vP),1.); }`;
+        vP=vec3(xz.x,y,xz.y); gl_Position=uVP*vec4(geBend(vP+vec3(0.,e?uEdgeUp:0.,0.)),1.); }`;   /* uEdgeUp (v210): see water/render.js; only where it is drawn, the shading keeps the true level */
 GE_PROG.flux = () => frag(`uniform sampler2D uT,uW,uFl; uniform float uDt,uL,uDamp; uniform int uN,uOpen;
         void main(){ ivec2 c=ivec2(gl_FragCoord.xy); float h=texelFetch(uT,c,0).r, d=texelFetch(uW,c,0).r, Hs=h+d; vec4 f=texelFetch(uFl,c,0), nf=vec4(0.);
           for(int k=0;k<4;k++){ ivec2 q=c+(k==0?ivec2(-1,0):k==1?ivec2(1,0):k==2?ivec2(0,-1):ivec2(0,1)); float Hn;
@@ -127,7 +127,7 @@ ${GE_SEASUN} ${GE_CAUS} ${GE_FIELD_GLSL} ${GE_FRZ_GLSL}
             vec3 sty=mix(uWCol*1.9+vec3(.05,.16,.13),uWCol*.75,bd)*Lw*uExp; sty=mix(sty,refl,F*.45); float ce=smoothstep(.6,.66,cl*(.62+.22*run)+(1.-smoothstep(0.,.3,dW))*.35), stp=smoothstep(.12,.2,st+.12*(cl-.5)); sty+=uWCol*Lw*uExp*.5*smoothstep(.35,.5,cl)*(1.-ce);
             col=mix(sty,vec3(1.02,1.05,1.05)*Lw*uExp*1.25,max(max(ce*.92,stp*.9*smoothstep(.2,.5,cl)),step(.8,foam)*step(.3,cl)*.95)); }
           }
-          bool und=uEye.y<vP.y-.01;
+          bool und=dot(vP-uEye,gWn.y<0.?-gWn:gWn)>0.;   /* v210: from below = the ray goes out through the surface. (It was: the eye lower than the point, which painted every crest above eye level as its own underside) */
           if(und){   /* seen from below (sea-state-ocean's underside): the sky through Snell's window, total internal reflection outside it, foam as a pale underside */
             vec3 nu=-n; float NdV=dot(nu,-V); if(NdV<.03){ nu=normalize(nu-V*(.03-NdV)); NdV=dot(nu,-V); }
             vec3 Tr=refract(V,nu,1.333), Rf=reflect(V,nu), below=uwScatter(Rf,max(uUW.y-vP.y,0.)+2.);

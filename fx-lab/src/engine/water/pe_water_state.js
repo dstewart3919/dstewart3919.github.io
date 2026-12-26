@@ -35,7 +35,7 @@ const GE_WST_HEAD = () => GE_HEAD + `in vec3 vP; in vec2 vQ; layout(location=0) 
   uniform sampler2D uT,uW,uSh,uScene,uFallM,uSkA,uSkB; uniform samplerCube uSkyCube; uniform vec2 uRes; uniform vec4 uWNr,uWSt,uWSp; uniform float uWSteep; uniform vec3 uWCol;`;
 const GE_WST_CUT = `if(dot(vP-uEye,uCamF)<.9) discard; vec3 gWn=cross(dFdx(vP),dFdy(vP)); vec2 uv=clamp(vP.xz/uS+.5,0.,1.); vec4 t=texture(uT,uv), w=texture(uW,uv), sh=texture(uSh,uv); float dW=vP.y-t.r; if(dW<0.) discard;
     if(uWNr.z>0.&&uWNr.w<.5){ vec2 nd=abs(vQ-uWNr.xy); if(max(nd.x,nd.y)<uWNr.z) discard; } if(texture(uFallM,uv).r>.5) discard; if(uWSteep>0.&&abs(gWn.y)<uWSteep*length(gWn)) discard; if(geWst(uWSt,vP.xz,t,sh.r)<=0.) discard;
-    float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist; vec2 suv=gl_FragCoord.xy/uRes; vec3 ng=normalize(gWn); if(ng.y<0.) ng=-ng; float hurt=geWk(vQ).w; bool und=uEye.y<vP.y-.01;`;
+    float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist; vec2 suv=gl_FragCoord.xy/uRes; vec3 ng=normalize(gWn); if(ng.y<0.) ng=-ng; float hurt=geWk(vQ).w; bool und=dot(vP-uEye,gWn.y<0.?-gWn:gWn)>0.;`;
 const GE_ICE_FS = () => GE_WST_HEAD() + ` ${GE_BEND} uniform mat4 uVP; uniform vec4 uIce;   /* uIce: fog in the ice, how strongly it bends light */
   /* a crack at a depth inside the ice: seen through the surface, so it slides as the eye moves; few and long, not a net */
   float crk(vec2 p,float w,float few){ vec4 s=texture(uSkA,p*.021), k=texture(uSkA,p*.0067+.31); return (1.-smoothstep(0.,w,s.r))*smoothstep(few,few+.16,k.b); }

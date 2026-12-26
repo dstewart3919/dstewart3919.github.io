@@ -951,7 +951,8 @@
     "lens",
     "wake",
     "taaSharp",
-    "groundCache"
+    "groundCache",
+    "waterNear"
    ],
    "uses": [
     "core",
@@ -970,6 +971,7 @@
     "frame",
     "sea",
     "lens",
+    "waterNear",
     "wake",
     "taaSharp"
    ],
@@ -7381,6 +7383,7 @@
     "methods": [
      "isOn",
      "shared",
+     "patch",
      "place",
      "prog",
      "first",
@@ -8510,7 +8513,7 @@
     "sky": 2,
     "terrain": 1,
     "vegetation": 1,
-    "water": 1,
+    "water": 2,
     "planet": 2,
     "gui": 1,
     "world.interiors": 2,
@@ -8563,7 +8566,7 @@
     "sky": 2,
     "vegetation": 1,
     "lighting": 2,
-    "water": 3,
+    "water": 7,
     "vegetation.touch": 2,
     "terrain.stream": 1,
     "world.interiors": 1,
@@ -8638,6 +8641,7 @@
    "Rp": {
     "renderer": 1,
     "terrain": 1,
+    "water": 2,
     "terrain.stream": 1,
     "water.ocean": 1,
     "water.spray": 1,

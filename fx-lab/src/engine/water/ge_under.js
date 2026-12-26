@@ -25,7 +25,7 @@ Predator.part('water', { fields: ["uw"], methods: {
         return { uUW: [0, 0, 0, 0] };
       }
       const sea = !!(this.baseWater && lvl === 0), fft = P.seaModel === GE_SEAS[1] && this.R.sea.oc && this.R.sea.oc.SP, k = sea ? 1 : 0, wk = (P.windSpeed ?? 10) / 10, amp = k * (fft ? this.R.sea.oc.SP.Hs * .9 : P.waveH * wk * 1.7);
-      const hc = lvl + (k && this.G.seaWave ? this.G.seaWave(eye[0], eye[2]) : 0), under = S.under ? eye[1] < hc + .08 : eye[1] < hc - .6; /* with a little hysteresis, as the example has */
+      const hc = lvl + (k && this.G.seaWave ? this.G.seaWave(eye[0], eye[2]) : 0), half = this.R.terrain.size / 2, flat = sea && !fft && Math.max(Math.abs(eye[0]), Math.abs(eye[2])) > half, under = flat ? eye[1] < lvl - (S.under ? .02 : .06) : S.under ? eye[1] < hc + .04 : eye[1] < hc - .08; /* with a little hysteresis, as the example has; past the map the sea is flat, so the water is as high as it says there. v210: 8 cm under, not 60: in between, the sea past the map was still drawn as seen from above */
       if (S.under && !under)
         S.wetT = this.R.core.time;
       S.under = under;

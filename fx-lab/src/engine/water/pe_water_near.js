@@ -50,6 +50,10 @@ class WaterNearSystem extends PESystem {
     /* the ripples' height: the field's own slopes brought to the same steepness whatever the sea is doing */
     return { uCN: [on ? 1 : 0, (P.causNear ?? 2.1) * (1 - .8 * ice), 70, P.causFar ?? 150], uCNd: on ? (P.causDeep ?? 1) * (1 - .8 * ice) : 0, uW2: [on ? 1 : 0, wet, P.riverStyle === GE_RIVER_STYLES[1] ? 1 : 0, S ? .075 / Math.max(Math.sqrt(S), .004) : 0], uWNr: this.u };
   }
+  /* where the patch is: x, z, half its size (0 = none this frame). For the waterline on the lens and the sea's height for the physics */
+  patch() {
+    return this.u;
+  }
   /* before the water is drawn: where the patch is this frame (the big mesh leaves it out) */
   place(P, X) {
     const e = X.eye, T = this.R.terrain, U = this.u, W = this.R.water;

@@ -1785,8 +1785,9 @@ GE_PROG.final = () => geProgram(GE_HEAD + `in vec2 vUv; out vec4 o; ${FXR.glsl.c
 #endif
         /* the sea surface exactly as the water mesh draws it: the waves at the mesh's own vertices (uUWg = cell size, half the map, N, stride), faded by the ocean mask and
            the depth there as the mesh's vertex shader fades them, blended across the cell. The waterline and the swimmer then agree with what is on screen. */
-        uniform sampler2D uWT,uWW,uWkT; uniform vec4 uUWg,uWkR; uniform float uOcOn;
-        float uwVert(ivec2 c){ vec2 x=(vec2(c)+.5)*uUWg.x-uUWg.y; vec4 t=texelFetch(uWT,c,0); float d=texelFetch(uWW,c,0).r, k=t.a*smoothstep(.3,4.,d); if(k<=0.) return 0.;
+        uniform sampler2D uWT,uWW,uWkT; uniform vec4 uUWg,uWkR,uWNr; uniform float uOcOn,uSeaE;
+        float uwMask(ivec2 c){ vec4 t=texelFetch(uWT,c,0); vec2 x=(vec2(c)+.5)*uUWg.x-uUWg.y; return t.a*smoothstep(.3,4.,texelFetch(uWW,c,0).r)*(1.-uSeaE*smoothstep(.465,.497,max(abs(x.x),abs(x.y))/(2.*uUWg.y))); }   /* v210: with the lying down of the waves at the map's rim (v204) */
+        float uwVert(ivec2 c){ vec2 x=(vec2(c)+.5)*uUWg.x-uUWg.y; vec4 t=texelFetch(uWT,c,0); float k=uwMask(c); if(k<=0.) return 0.;
 #ifdef GE_FFTSEA
           vec3 lod=log2(max(vec3(uUWg.x*uUWg.w)/(uFL.xyz/uFL.w),vec3(1.))); vec2 u=x; for(int i=0;i<3;i++){ vec3 dd=textureLod(uFD,vec3(u/uFL.x,0.),lod.x).xyz+textureLod(uFD,vec3(u/uFL.y,1.),lod.y).xyz; u=x-dd.xz; } return geFD(u,lod).y*k;
 #else
@@ -1804,7 +1805,16 @@ GE_PROG.final = () => geProgram(GE_HEAD + `in vec2 vUv; out vec4 o; ${FXR.glsl.c
           float st=uUWg.w, N=uUWg.z; vec2 u=(x+uUWg.y)/uUWg.x-.5, i0=floor(u/st)*st, f=clamp((u-i0)/st,0.,1.); ivec2 c=ivec2(clamp(i0,vec2(0.),vec2(N-1.))), e=ivec2(int(st));
           ivec2 c1=min(c+ivec2(e.x,0),ivec2(int(N)-1)), c2=min(c+ivec2(0,e.y),ivec2(int(N)-1)), c3=min(c+e,ivec2(int(N)-1));
           float a=uwVert(c), b=uwVert(c1), cc=uwVert(c2), d=uwVert(c3);   /* v147: the mesh's own two triangles per cell (diagonal corner to corner), not bilinear: the lens's waterline now meets the drawn surface exactly, no band where the cut surface shows the bed behind it */
-          return uUW.y+(f.x>=f.y?a+(b-a)*f.x+(d-b)*f.y:a+(cc-a)*f.y+(d-cc)*f.x)*uUW.z; }
+          float y=f.x>=f.y?a+(b-a)*f.x+(d-b)*f.y:a+(cc-a)*f.y+(d-cc)*f.x;
+#ifndef GE_FFTSEA
+          /* v210: inside the fine patch round the camera (water/pe_water_near.js, v197) the drawn waves are the wave formula itself, not its values at the wide mesh's corners: the lens has to
+             use the same, or the waterline runs 10 to 20 cm off the drawn surface, with holes between the two */
+          if(uWNr.z>0.){ vec2 q=abs(x-uWNr.xy)/uWNr.z; float kn=1.-smoothstep(.78,.98,max(q.x,q.y));
+            if(kn>0.){ vec2 i1=floor(u), h=u-i1; ivec2 g0=ivec2(clamp(i1,vec2(0.),vec2(N-2.))); float ma=uwMask(g0), mb=uwMask(g0+ivec2(1,0)), mc=uwMask(g0+ivec2(0,1)), md=uwMask(g0+ivec2(1));
+              float m=h.x>=h.y?ma+(mb-ma)*h.x+(md-mb)*h.y:ma+(mc-ma)*h.y+(md-mc)*h.x, cr; vec2 g; vec2 wu=(x-uWkR.xy)/uWkR.z; float wh=uWkR.w>.5&&wu.x>0.&&wu.y>0.&&wu.x<1.&&wu.y<1.?textureLod(uWkT,wu,0.).x:0.;
+              if(m>0.) y=mix(y,geWave(x,uTime,g,cr)*m+wh,kn); } }
+#endif
+          return uUW.y+y*uUW.z; }
         ${GE_CAUS} ${GE_FIELD_GLSL}
         float uwCaus(vec2 sp,float dep){
 #if defined(GE_FFTSEA)||defined(GE_FIELD)
@@ -2219,7 +2229,7 @@ const GE_WAKE = `uniform sampler2D uWkT; uniform vec4 uWkR; vec4 geWk(vec2 x){ v
 const GE_RIM = `float geRim(vec2 e,float d){ float m=max(abs(e.x),abs(e.y)); return max(smoothstep(.462,.492,m),smoothstep(.41,.5,length(e))*smoothstep(1.5,7.,d)); }`;   /* uSeaE (setting seaEdge): 0 = as before v204 */
 /* the water mesh's vertex shader */
 const GE_WVS = `#version 300 es
-      precision highp float; precision highp int; precision highp sampler2D; uniform sampler2D uT,uW; uniform mat4 uVP; uniform float uTime,uSeaE; ${GE_GRID} ${GE_WAVES} ${GE_WAKE} ${GE_BEND} uniform vec4 uWSt; ${GE_FRZ_VS} out vec3 vP; out vec2 vQ;
+      precision highp float; precision highp int; precision highp sampler2D; uniform sampler2D uT,uW; uniform mat4 uVP; uniform float uTime,uSeaE,uEdgeUp; ${GE_GRID} ${GE_WAVES} ${GE_WAKE} ${GE_BEND} uniform vec4 uWSt; ${GE_FRZ_VS} out vec3 vP; out vec2 vQ;
       void main(){ bool e; ivec2 c=geCell(e); vec4 t=texelFetch(uT,c,0); float d=texelFetch(uW,c,0).r, y;
         if(d>.01) y=t.r+d; else if(t.a>.5&&t.r<-.5) y=0.; /* open sea the simulation keeps dry (its outer rim): the sea is still there */ else { float s=0., k=0.; /* dry vertex: continue the neighbours' water level so the surface meets the bank at the true waterline */
           for(int i=0;i<4;i++){ ivec2 q=clamp(c+(i==0?ivec2(-1,0):i==1?ivec2(1,0):i==2?ivec2(0,-1):ivec2(0,1)),ivec2(0),ivec2(uN-1)); float dn=texelFetch(uW,q,0).r; if(dn>.01){ s+=texelFetch(uT,q,0).r+dn; k+=1.; } }
@@ -2230,7 +2240,7 @@ const GE_WVS = `#version 300 es
 #else
         if(!e) y+=geWave(xz,uTime,g,cr)*t.a*smoothstep(.3,4.,d)*uWSt.w*frzK(-t.r)*ek+geWk(xz).x*uWSt.z;   /* and the boat's wake (on any water) */
 #endif
-        vP=vec3(xz.x,y,xz.y); gl_Position=uVP*vec4(geBend(vP),1.); }`;
+        vP=vec3(xz.x,y,xz.y); gl_Position=uVP*vec4(geBend(vP+vec3(0.,e?uEdgeUp:0.,0.)),1.); }`;   /* uEdgeUp (v210): see water/render.js; only where it is drawn, the shading keeps the true level */
 GE_PROG.flux = () => frag(`uniform sampler2D uT,uW,uFl; uniform float uDt,uL,uDamp; uniform int uN,uOpen;
         void main(){ ivec2 c=ivec2(gl_FragCoord.xy); float h=texelFetch(uT,c,0).r, d=texelFetch(uW,c,0).r, Hs=h+d; vec4 f=texelFetch(uFl,c,0), nf=vec4(0.);
           for(int k=0;k<4;k++){ ivec2 q=c+(k==0?ivec2(-1,0):k==1?ivec2(1,0):k==2?ivec2(0,-1):ivec2(0,1)); float Hn;
@@ -2341,7 +2351,7 @@ ${GE_SEASUN} ${GE_CAUS} ${GE_FIELD_GLSL} ${GE_FRZ_GLSL}
             vec3 sty=mix(uWCol*1.9+vec3(.05,.16,.13),uWCol*.75,bd)*Lw*uExp; sty=mix(sty,refl,F*.45); float ce=smoothstep(.6,.66,cl*(.62+.22*run)+(1.-smoothstep(0.,.3,dW))*.35), stp=smoothstep(.12,.2,st+.12*(cl-.5)); sty+=uWCol*Lw*uExp*.5*smoothstep(.35,.5,cl)*(1.-ce);
             col=mix(sty,vec3(1.02,1.05,1.05)*Lw*uExp*1.25,max(max(ce*.92,stp*.9*smoothstep(.2,.5,cl)),step(.8,foam)*step(.3,cl)*.95)); }
           }
-          bool und=uEye.y<vP.y-.01;
+          bool und=dot(vP-uEye,gWn.y<0.?-gWn:gWn)>0.;   /* v210: from below = the ray goes out through the surface. (It was: the eye lower than the point, which painted every crest above eye level as its own underside) */
           if(und){   /* seen from below (sea-state-ocean's underside): the sky through Snell's window, total internal reflection outside it, foam as a pale underside */
             vec3 nu=-n; float NdV=dot(nu,-V); if(NdV<.03){ nu=normalize(nu-V*(.03-NdV)); NdV=dot(nu,-V); }
             vec3 Tr=refract(V,nu,1.333), Rf=reflect(V,nu), below=uwScatter(Rf,max(uUW.y-vP.y,0.)+2.);
@@ -7958,7 +7968,7 @@ Predator.part('renderer', { fields: ["nzOn", "pomOn", "swH", "lvOn", "tTris"], m
               return [0, 0, 0];
             const k = this.R.core.skyTints(P);
             return [0, 1, 2].map(i => (k[0][i] + k[1][i]) * .5 - 1);
-          })(), uScene: scT, uFl: FL.u, uFlC: FL.c, uCl: { tex: csR ? CloudSurf.tHist[CloudSurf.hi] : RF.dummy2D().tex }, uM: { tex: csR ? csR.meter : RF.dummy2D().tex }, uSky: csR ? this.R.frame.skyF : { tex: RF.dummy2D().tex }, uLens: [P.dof, P.dofFocus, this.G.pcamPrev ? P.motionBlur : 0, P.chroma], uPRo: (this.G.pcamPrev || cam).ro, uPF: (this.G.pcamPrev || cam).f, uPR: (this.G.pcamPrev || cam).r, uPU: (this.G.pcamPrev || cam).u, uFade: csR ? Math.max(P.fog, .12) * .0012 * (1 - geSS(1500, 4000, alt)) : 0, uClK: [volK, PN ? Math.max(6000, 4 * alt) : 1e9], uPx: [1 / w, 1 / h], uSlab: [1340 / ck, 9340 / ck, csR && P.cloudRise ? 1 : 0, P.aa ? 1 : 0], uSlabR: [X.cloudR || 0, X.cloudOver ? 1 : 0], ...UW, ...(ocF ? { uUWc: ocF.uUWc, uUWs: ocF.uUWs, uUWr: ocF.uUWr } : {}), ...this.R.sea.oceanU(P), uWaveH: P.waveH * wk, uWaveL: P.waveL, uWind: P.wind * D, uTime: this.R.core.time, uFish: this.R.lens ? this.R.lens.fish(P, aspect) : [0, 0, 1], uAur: [(P.aurora ?? 0) * clamp((-.04 - (this.R.frame.sunEl ?? 1)) / .14, 0, 1), this.R.core.time], uSunC2: ocF ? ocF.sun : sunC, uAnime: ocF ? this.R.ocean.animeK : 0, uInkFar: [this.R.water.uw && this.R.water.uw.under ? 14 : 140, this.R.water.uw && this.R.water.uw.under ? 45 : 420, .8 * clamp(h / 900, .45, 1)], uUWb: Math.max(7, h * .028), uWT: this.R.vegetation.T, uWW: this.R.vegetation.W.read, uUWg: [this.R.terrain.size / GE_N, this.R.terrain.size * .5, GE_N, this.R.vegetation.wStride], uOcOn: (this.R.ocean && this.R.ocean.active(P)) ? 1 : 0, ...(() => {
+          })(), uScene: scT, uFl: FL.u, uFlC: FL.c, uCl: { tex: csR ? CloudSurf.tHist[CloudSurf.hi] : RF.dummy2D().tex }, uM: { tex: csR ? csR.meter : RF.dummy2D().tex }, uSky: csR ? this.R.frame.skyF : { tex: RF.dummy2D().tex }, uLens: [P.dof, P.dofFocus, this.G.pcamPrev ? P.motionBlur : 0, P.chroma], uPRo: (this.G.pcamPrev || cam).ro, uPF: (this.G.pcamPrev || cam).f, uPR: (this.G.pcamPrev || cam).r, uPU: (this.G.pcamPrev || cam).u, uFade: csR ? Math.max(P.fog, .12) * .0012 * (1 - geSS(1500, 4000, alt)) : 0, uClK: [volK, PN ? Math.max(6000, 4 * alt) : 1e9], uPx: [1 / w, 1 / h], uSlab: [1340 / ck, 9340 / ck, csR && P.cloudRise ? 1 : 0, P.aa ? 1 : 0], uSlabR: [X.cloudR || 0, X.cloudOver ? 1 : 0], ...UW, ...(ocF ? { uUWc: ocF.uUWc, uUWs: ocF.uUWs, uUWr: ocF.uUWr } : {}), ...this.R.sea.oceanU(P), uWaveH: P.waveH * wk, uWaveL: P.waveL, uWind: P.wind * D, uTime: this.R.core.time, uFish: this.R.lens ? this.R.lens.fish(P, aspect) : [0, 0, 1], uAur: [(P.aurora ?? 0) * clamp((-.04 - (this.R.frame.sunEl ?? 1)) / .14, 0, 1), this.R.core.time], uSunC2: ocF ? ocF.sun : sunC, uAnime: ocF ? this.R.ocean.animeK : 0, uInkFar: [this.R.water.uw && this.R.water.uw.under ? 14 : 140, this.R.water.uw && this.R.water.uw.under ? 45 : 420, .8 * clamp(h / 900, .45, 1)], uUWb: Math.max(7, h * .028), uWT: this.R.vegetation.T, uWW: this.R.vegetation.W.read, uSeaE: P.seaEdge === false ? 0 : 1, uWNr: this.R.waterNear ? this.R.waterNear.patch() : [0, 0, 0, 0], uUWg: [this.R.terrain.size / GE_N, this.R.terrain.size * .5, GE_N, this.R.vegetation.wStride], uOcOn: (this.R.ocean && this.R.ocean.active(P)) ? 1 : 0, ...(() => {
             const k = this.R.wake ? this.R.wake.uniforms() : null;
             return { uWkT: { tex: k ? k.tex : RF.dummy2D().tex }, uWkR: k ? k.rect : [0, 0, 1, 0] };
           })(), uAE: this.G.ae ?? 1, uNight: csR ? csR.night : 0, uDeep: csR ? csR.deep : 0, uWB: csR ? csR.wb : 0, uDF: P.distFog > 0 ? [(P.distFog + Math.max(agl0, 0) * 12) * .3, P.distFog + Math.max(agl0, 0) * 12] : [0, 0], uFogSky: csR ? 1 : 0, uHideC: P.hideCloud === false ? 0 : 1, uClUp: P.cloudSharp === false ? 0 : 1 });
@@ -10687,6 +10697,10 @@ Predator.part('water', { fields: ["plOK", "plR"], methods: {
           const uni = { ...U, uSeaE: P.seaEdge === false ? 0 : 1, uAtmK: 0, uFarW: P.farWater === false || X.eye[1] < .5 ? 0 : 1, uWShaft: P.waterShafts === false || P.onShafts === false ? 0 : 1, uScene: g.T[0], uPl: { tex: X.buf.mirror.tex }, uPlanar: usePl ? 1 : 0, uOcOn: ocOn ? 1 : 0, uRes: [w, h], uRefD: V3.nrm([cam.f[0] * zoom + cam.u[0] * .7, cam.f[1] * zoom + cam.u[1] * .7, cam.f[2] * zoom + cam.u[2] * .7]), uWCol: hex2lin(P.waterCol), uAbs: P.absorb, uFoamI: P.foam, uFoamV: P.foamSpeed, uRefr: P.refract, uStride: { i: this.R.vegetation.wStride }, uBL: { u4: ZBL }, uFallM: { tex: this.fallMT && P.falls !== false ? this.fallMT : RF.dummy2D().tex } };
           if (X.PN && X.atmK > .001 && P.seaEdge !== false)
             Object.assign(uni, this.R.planet.seaLight(P, U.uSunC, U.uAmbS, X.atmK)); /* v204: from high up, the light the open sea round the map has */
+          /* v210: under water past the map the sea is one straight sheet from the map's rim to three times as far, and hangs below the planet's round sea in between (0.7 m at 200 m out, so a camera
+             under the sea was still above it). Its far end is raised so that it crosses the true level where the camera is */
+          const ro = Math.hypot(X.eye[0], X.eye[2]), out = Math.max(Math.abs(X.eye[0]), Math.abs(X.eye[2])) / (this.R.terrain.size / 2), rim = out > 1 ? ro / out : 0;
+          uni.uEdgeUp = X.PN && X.Rp && this.uw && this.uw.under && rim ? Math.max(0, (3 * rim - ro) * rim / X.Rp) : 0;
           geUse(wp, uni);
           RF.bindCube(wp, 'uSkyCube', this.R.core.skyState.tex, 24); /* uFallM: the waterfall cells (ge_falls.js) */
           target(X.buf.fin);
@@ -11021,7 +11035,7 @@ class PlanetSystem extends PESystem {
         float day0=max(smoothstep(-.12,.25,uSunL.y),.05), t=hitS(oc,rd,uPR,uH), lodK=2./(uZoom*uRes.y*uPR*.00307); vec3 col; float outA=6e4; bool ocSkip=false; gl_FragDepth=1.;
         if(t<0.) col=mix(sky,vec3(.0004,.0005,.0011),uAtmK);   /* past the planet: the sky; from high up, the dark of space (the scattering pass adds the air, the stars and the sun) */
         else { vec3 X=uRoB+rd*t, n=normalize(X-C); vec2 q=chartQ(n); float hw=(.5-.5/256.)*uS; bool tile=abs(q.x)<hw&&abs(q.y)<hw, band=false;
-          if(uUnder>.5&&!tile){ o0=vec4(0.,0.,0.,6e4); return; }   /* the camera is under the sea: this surface is where a ray from 1 m ABOVE the sea would meet it, which is not what the diver sees.
+          if(uUnder>.5&&(!tile||uGeo>.75)){ o0=vec4(0.,0.,0.,6e4); return; }   /* the camera is under the sea: this surface is where a ray from 1 m ABOVE the sea would meet it, which is not what the diver sees.
              Nothing is drawn here: the sea bed and the sea's underside carried on past the map (the skirt, see GE_GRID) cover it, and the underwater composite fogs the rest */
           if(tile&&uGeo>.75){ if(max(abs(q.x),abs(q.y))<hw-8.){ o0=vec4(0.,0.,0.,uOcR>0.||uSeaE>.5?4.9e4:min(t,4.9e4)); return; }   /* under the ocean surface's mesh a bed the terrain does not draw (too deep to matter) is deep water, not a floor at the surface */ tile=false; band=true; }   /* the island's own geometry is drawn over this. Its last 8 m are
              shaded as open sea at the far depth, so wherever the island's water mesh leaves a gap at the edge (its waves rise and fall, this surface does not) the sea shows, not a dotted black line */
@@ -16949,7 +16963,7 @@ Predator.part('water', { fields: ["uw"], methods: {
         return { uUW: [0, 0, 0, 0] };
       }
       const sea = !!(this.baseWater && lvl === 0), fft = P.seaModel === GE_SEAS[1] && this.R.sea.oc && this.R.sea.oc.SP, k = sea ? 1 : 0, wk = (P.windSpeed ?? 10) / 10, amp = k * (fft ? this.R.sea.oc.SP.Hs * .9 : P.waveH * wk * 1.7);
-      const hc = lvl + (k && this.G.seaWave ? this.G.seaWave(eye[0], eye[2]) : 0), under = S.under ? eye[1] < hc + .08 : eye[1] < hc - .6; /* with a little hysteresis, as the example has */
+      const hc = lvl + (k && this.G.seaWave ? this.G.seaWave(eye[0], eye[2]) : 0), half = this.R.terrain.size / 2, flat = sea && !fft && Math.max(Math.abs(eye[0]), Math.abs(eye[2])) > half, under = flat ? eye[1] < lvl - (S.under ? .02 : .06) : S.under ? eye[1] < hc + .04 : eye[1] < hc - .08; /* with a little hysteresis, as the example has; past the map the sea is flat, so the water is as high as it says there. v210: 8 cm under, not 60: in between, the sea past the map was still drawn as seen from above */
       if (S.under && !under)
         S.wetT = this.R.core.time;
       S.under = under;
@@ -27639,10 +27653,21 @@ Predator.part('water', { fields: ["wvG"], methods: {
         if (!this.R.terrain.OC[c])
           return 0;
         const dd = WD ? WD[c * 4] : 4, kk = dd <= .3 ? 0 : dd >= 4 ? 1 : (q => q * q * (3 - 2 * q))((dd - .3) / 3.7);
-        return kk ? this.G.waveJS((i + .5) * cs - this.R.terrain.size * .5, (j + .5) * cs - this.R.terrain.size * .5, P, t) * kk : 0;
-      };
-      const a = vert(i0, j0), b = vert(i0 + st, j0), c = vert(i0, j0 + st), e = vert(i0 + st, j0 + st);
-      return fu >= fv ? a + (b - a) * fu + (e - b) * fv : a + (c - a) * fv + (e - c) * fu;
+        return kk * lie((i + .5) * cs - this.R.terrain.size * .5, (j + .5) * cs - this.R.terrain.size * .5);
+      }, lie = (px, pz) => {
+        const m = P.seaEdge === false ? 0 : clamp((Math.max(Math.abs(px), Math.abs(pz)) / this.R.terrain.size - .465) / .032, 0, 1); /* the waves lie down at the map's rim (v204) */
+        return 1 - m * m * (3 - 2 * m);
+      }, wave = (i, j) => {
+        const q = vert(i, j);
+        return q ? this.G.waveJS((clamp(i, 0, N - 1) + .5) * cs - this.R.terrain.size * .5, (clamp(j, 0, N - 1) + .5) * cs - this.R.terrain.size * .5, P, t) * q : 0;
+      }, tri = (a, b, c, e, fu, fv) => fu >= fv ? a + (b - a) * fu + (e - b) * fv : a + (c - a) * fv + (e - c) * fu;
+      const y = tri(wave(i0, j0), wave(i0 + st, j0), wave(i0, j0 + st), wave(i0 + st, j0 + st), fu, fv);
+      /* v210: inside the fine patch round the camera the drawn waves are the formula itself (water/pe_water_near.js), as the lens has them (renderer/shaders.js uwLevel) */
+      const U = this.R.waterNear ? this.R.waterNear.patch() : null, e = U && U[2] > 0 ? Math.max(Math.abs(x - U[0]), Math.abs(z - U[1])) / U[2] : 9;
+      if (e >= .98)
+        return y;
+      const iu = Math.floor(u), iv = Math.floor(v), m = tri(vert(iu, iv), vert(iu + 1, iv), vert(iu, iv + 1), vert(iu + 1, iv + 1), u - iu, v - iv), q = clamp((e - .78) / .2, 0, 1), kn = 1 - q * q * (3 - 2 * q);
+      return m > 0 ? y + (this.G.waveJS(x, z, P, t) * m - y) * kn : y;
     }, /* v147: the same two triangles per cell as the water mesh (diagonal from the cell's corner to the opposite one), not a bilinear patch: the probe, the lens and the drawn surface now agree exactly */
     /* the FFT patch: 32 x 32 sea heights (2 m apart) round the player or the camera, computed on the GPU and read back without stalling */
     seaProbe(P, cx, cz) {
@@ -51023,6 +51048,10 @@ class WaterNearSystem extends PESystem {
     /* the ripples' height: the field's own slopes brought to the same steepness whatever the sea is doing */
     return { uCN: [on ? 1 : 0, (P.causNear ?? 2.1) * (1 - .8 * ice), 70, P.causFar ?? 150], uCNd: on ? (P.causDeep ?? 1) * (1 - .8 * ice) : 0, uW2: [on ? 1 : 0, wet, P.riverStyle === GE_RIVER_STYLES[1] ? 1 : 0, S ? .075 / Math.max(Math.sqrt(S), .004) : 0], uWNr: this.u };
   }
+  /* where the patch is: x, z, half its size (0 = none this frame). For the waterline on the lens and the sea's height for the physics */
+  patch() {
+    return this.u;
+  }
   /* before the water is drawn: where the patch is this frame (the big mesh leaves it out) */
   place(P, X) {
     const e = X.eye, T = this.R.terrain, U = this.u, W = this.R.water;
@@ -51149,7 +51178,7 @@ const GE_WST_HEAD = () => GE_HEAD + `in vec3 vP; in vec2 vQ; layout(location=0) 
   uniform sampler2D uT,uW,uSh,uScene,uFallM,uSkA,uSkB; uniform samplerCube uSkyCube; uniform vec2 uRes; uniform vec4 uWNr,uWSt,uWSp; uniform float uWSteep; uniform vec3 uWCol;`;
 const GE_WST_CUT = `if(dot(vP-uEye,uCamF)<.9) discard; vec3 gWn=cross(dFdx(vP),dFdy(vP)); vec2 uv=clamp(vP.xz/uS+.5,0.,1.); vec4 t=texture(uT,uv), w=texture(uW,uv), sh=texture(uSh,uv); float dW=vP.y-t.r; if(dW<0.) discard;
     if(uWNr.z>0.&&uWNr.w<.5){ vec2 nd=abs(vQ-uWNr.xy); if(max(nd.x,nd.y)<uWNr.z) discard; } if(texture(uFallM,uv).r>.5) discard; if(uWSteep>0.&&abs(gWn.y)<uWSteep*length(gWn)) discard; if(geWst(uWSt,vP.xz,t,sh.r)<=0.) discard;
-    float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist; vec2 suv=gl_FragCoord.xy/uRes; vec3 ng=normalize(gWn); if(ng.y<0.) ng=-ng; float hurt=geWk(vQ).w; bool und=uEye.y<vP.y-.01;`;
+    float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist; vec2 suv=gl_FragCoord.xy/uRes; vec3 ng=normalize(gWn); if(ng.y<0.) ng=-ng; float hurt=geWk(vQ).w; bool und=dot(vP-uEye,gWn.y<0.?-gWn:gWn)>0.;`;
 const GE_ICE_FS = () => GE_WST_HEAD() + ` ${GE_BEND} uniform mat4 uVP; uniform vec4 uIce;   /* uIce: fog in the ice, how strongly it bends light */
   /* a crack at a depth inside the ice: seen through the surface, so it slides as the eye moves; few and long, not a net */
   float crk(vec2 p,float w,float few){ vec4 s=texture(uSkA,p*.021), k=texture(uSkA,p*.0067+.31); return (1.-smoothstep(0.,w,s.r))*smoothstep(few,few+.16,k.b); }
@@ -58510,7 +58539,7 @@ const PlayerSys = Predator.make(Predator.partClass('player', 'player', ['terrain
 const FxSys = Predator.make(Predator.partClass('effects', 'effects', ['entities']));
 const GuiSys = Predator.make(Predator.partClass('gui', 'gui', ['lighting', 'vegetation', 'water', 'weather', 'tiers', 'renderer', 'player', 'camera']));
 const FrameSys = Predator.make(Predator.partClass('core.frame', 'frame', ['deferred', 'water', 'lighting', 'vegetation', 'terrain', 'camera', 'tiers', 'lens', 'planet', 'player', 'renderer'])); /* the frame's setup: buffers by size, camera and sun for the frame */
-const RenderSys = Predator.make(Predator.partClass('renderer', 'renderer', ['input', 'player', 'terrain', 'tiers', 'water', 'vegetation', 'texcomp', 'weather', 'lighting', 'ocean', 'sky', 'frame', 'sea', 'lens', 'wake', 'taaSharp', 'groundCache'])); /* the frame: setup, final pass, TAA, auto exposure (the pass list is the core's) */ /* the read-out and the player overlay */ /* the effect object (particles and screen-space effects to join it) */ /* the player: walk, swim, fly, shots */
+const RenderSys = Predator.make(Predator.partClass('renderer', 'renderer', ['input', 'player', 'terrain', 'tiers', 'water', 'vegetation', 'texcomp', 'weather', 'lighting', 'ocean', 'sky', 'frame', 'sea', 'lens', 'wake', 'taaSharp', 'groundCache', 'waterNear'])); /* the frame: setup, final pass, TAA, auto exposure (the pass list is the core's) */ /* the read-out and the player overlay */ /* the effect object (particles and screen-space effects to join it) */ /* the player: walk, swim, fly, shots */
 Predator.autoMake(); /* v188: systems that signed themselves in from their own file (Predator.auto), made here in manifest order */
 Predator.wire(GameEngine);
 if (typeof GE !== 'undefined')

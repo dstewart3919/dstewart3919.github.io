@@ -194,7 +194,7 @@ core: the part of ge_core.js that belongs to this system
 Top-level names: `GameEngine`
 
 
-## `engine/renderer/shaders.js` — 20 KB
+## `engine/renderer/shaders.js` — 21 KB
 renderer: the part of  that belongs to this system
 
 
@@ -216,7 +216,7 @@ roads: the part of  that belongs to this system
 vegetation: the part of  that belongs to this system
 
 
-## `engine/water/shaders.js` — 18 KB
+## `engine/water/shaders.js` — 19 KB
 water: the part of  that belongs to this system
 
 Top-level names: `GE_RIM`, `GE_WAKE`, `GE_WVS`
@@ -457,7 +457,7 @@ lighting: the part of ge_render.js that belongs to this system
 Top-level names: `GE_ID4`
 
 
-## `engine/water/render.js` — 4 KB
+## `engine/water/render.js` — 5 KB
 water: the part of ge_render.js that belongs to this system
 
 
@@ -799,7 +799,7 @@ Top-level names: `GO_FS`
 auto exposure: log-average brightness, async readback (aeStep)
 
 
-## `engine/water/ge_under.js` — 3 KB
+## `engine/water/ge_under.js` — 4 KB
 under water and the waterline: state, light under water (uwU), CPU wave height (waveJS)
 
 
@@ -1041,7 +1041,7 @@ water: the part of  that belongs to this system
 Top-level names: `GE_BEDSH`
 
 
-## `engine/water/sea_probe.js` — 5 KB
+## `engine/water/sea_probe.js` — 6 KB
 water: the part of  that belongs to this system
 
 
