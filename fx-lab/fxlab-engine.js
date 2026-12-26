@@ -9850,7 +9850,7 @@ Object.assign(GameEngine, {
   passCull(X) {
     const { P, N, D, L, eye, fov, aspect, PN, cam, geoOn, VP, F, wk } = X; /* cascaded shadow maps: terrain + plants */
     const NC = Math.round(P.cascades), csm = FXR.cascades({ eye, cam, fov, aspect, near: 1, far: P.shadowFar, count: NC, sunL: L, res: 1024 }), stride = Math.max(P.meshRes === 'Half (128)' ? 2 : 1, F.stride), M = Math.floor((N - 1) / stride), nV = M * M * 6, view = GE_VIEWS.indexOf(P.view), fin = view === 0 || view === 7;
-    const G0 = () => ({ uT: this.T, uW: this.W.read, uN: { i: N }, uS: this.S, uFar: PN ? (this.uw && this.uw.under ? 3 : 1) : 500, uTime: this.time, uWaveH: P.waveH * wk, uWaveL: P.waveL, uWind: P.wind * D, uWindK: wk, uShoreF: P.shoreFoam, ...(typeof geHoleU === 'function' ? geHoleU() : null) });
+    const G0 = () => ({ uT: this.T, uW: this.W.read, uN: { i: N }, uS: this.S, uFar: PN ? (this.uw && (this.uw.under || this.uw.mode === 2) ? 3 : 1) : 500, uTime: this.time, uWaveH: P.waveH * wk, uWaveL: P.waveL, uWind: P.wind * D, uWindK: wk, uShoreF: P.shoreFoam, ...(typeof geHoleU === 'function' ? geHoleU() : null) });
     const plants = (depth, U2, refl) => {
       if (!P.plants)
         return;
@@ -10729,6 +10729,8 @@ Predator.part('water', { fields: ["plOK", "plR"], methods: {
           /* v210: under water past the map the sea is one straight sheet from the map's rim to three times as far, and hangs below the planet's round sea in between (0.7 m at 200 m out, so a camera
              under the sea was still above it). Its far end is raised so that it crosses the true level where the camera is */
           const ro = Math.hypot(X.eye[0], X.eye[2]), out = Math.max(Math.abs(X.eye[0]), Math.abs(X.eye[2])) / (this.R.terrain.size / 2), rim = out > 1 ? ro / out : 0;
+          if (X.PN)
+            uni.uFar = this.uw && this.uw.under ? 3 : 1; /* v213: with the waterline on the lens the sea BED carries on past the map, the surface does not: the planet's own sea is there */
           uni.uEdgeUp = X.PN && X.Rp && this.uw && this.uw.under && rim ? Math.max(0, (3 * rim - ro) * rim / X.Rp) : 0;
           geUse(wp, uni);
           RF.bindCube(wp, 'uSkyCube', this.R.core.skyState.tex, 24); /* uFallM: the waterfall cells (ge_falls.js) */
@@ -11054,8 +11056,9 @@ class PlanetSystem extends PESystem {
         vec3 tg=normalize(uSunL-nS*dot(uSunL,nS)+1e-5); float dS=cloudS(normalize(nS+tg*.006),lod+1.).x, self=mix(1.,.55,clamp(dS-d*.6,0.,1.)), fw=pow(max(dot(rd,uSunL),0.),6.)*(1.-d)*.8;
         return (sunAt(hS,Ls.y,relS)*(max(Ls.y,0.)*.8+.2)*.45*self*(1.+fw)+ambAt(Ls.y,relS,1.)*1.25)*uExp; }
       vec3 uRoB;   /* the camera for the sky, the air and the planet: lifted to 1 m above the sea when it dives (from below, the air would start inside the planet); the underwater composite covers the rest */
-      void main(){ uRoB=uRoB0; { vec3 c0=vec3(0.,-uPR,0.), oc0=uRoB-c0; float l0=length(oc0); if(l0<uPR+1.) uRoB=c0+oc0*((uPR+1.)/l0); } vec2 sp=vUv*2.-1.; vec3 rd=normalize(uFB*uZoom+uRB*sp.x*uAspect+uUB*sp.y), C=vec3(0.,-uPR,0.), oc=uRoB-C; float dE=length(oc); vec3 rdE=toLocal(rd,oc/dE);
+      void main(){ uRoB=uRoB0; { vec3 c0=vec3(0.,-uPR,0.), oc0=uRoB-c0; float l0=length(oc0); if(l0<uPR+.03) uRoB=c0+oc0*((uPR+.03)/l0); } vec2 sp=vUv*2.-1.; vec3 rd=normalize(uFB*uZoom+uRB*sp.x*uAspect+uUB*sp.y), C=vec3(0.,-uPR,0.), oc=uRoB-C; float dE=length(oc); vec3 rdE=toLocal(rd,oc/dE);
         gl_FragDepth=1.; float t=hitS(oc,rd,uPR,uH);
+        if(t>=0.&&uGeo>.25&&uUW.x>1.5&&uEye.y-uUW.y+.9*rdE.y/max(dot(rd,uFB),.05)<0.){ o0=vec4(0.,0.,0.,6e4); return; }   /* v213: where the waterline crosses the lens, this part of the lens is in the water already, so there is no surface to see from above (as the water mesh has it) */
         if(t>=0.&&uGeo>.75&&uUnder<=.5){ vec2 q=chartQ(normalize(uRoB+rd*t-C)); if(max(abs(q.x),abs(q.y))<(.5-.5/256.)*uS-8.){ o0=vec4(0.,0.,0.,uOcR>0.||uSeaE>.5?4.9e4:min(t,4.9e4)); return; } }   /* v212: under the island this is all there is to it (as further down): known before the sky is read */
         /* the sky, as the background pass drew it. From higher up, below the flat horizon, the cloud engine's flat world is not what is there: the sky dome's horizon is used instead */
         vec3 cube=textureLod(uSkyCube,normalize(vec3(rdE.x,max(rdE.y,.012),rdE.z)),0.).rgb, sky=cube; if(uSkyMode==0) if(rdE.y>0.||uClR>.5) sky=mix(cube,texture(uSkyF,vUv).rgb,uClK);
@@ -11182,7 +11185,7 @@ class PlanetSystem extends PESystem {
     this.build();
     this.bake(P, X.R);
     const N = this.res, RF = FXR.refl, A = this.atmoParams(P), sp = P.cloudSpeedP ?? 1;
-    geUse(N.prog, { ...U, uRoB0: X.eyeB, uFB: X.camB.f, uRB: X.camB.r, uUB: X.camB.u, uPR: X.R, uH: X.alt, uClK: X.volK, uClFar: X.clFar, uGeo: X.geo, uOcR: (this.R.ocean && X.geo > .75 && this.R.ocean.active(P)) ? this.R.ocean.reach : 0, uMacOn: this.R.terrain.mac && this.R.terrain.mac.ok ? 1 : 0, uShellH: X.shellH, uBandK: X.bandK, uAtmK: X.atmK,
+    geUse(N.prog, { ...U, uRoB0: X.eyeB, uFB: X.camB.f, uRB: X.camB.r, uUB: X.camB.u, uPR: X.R, uH: Math.max(X.eye ? X.eye[1] : X.alt, .03), uClK: X.volK, uClFar: X.clFar, uGeo: X.geo, uOcR: (this.R.ocean && X.geo > .75 && this.R.ocean.active(P)) ? this.R.ocean.reach : 0, uMacOn: this.R.terrain.mac && this.R.terrain.mac.ok ? 1 : 0, uShellH: X.shellH, uBandK: X.bandK, uAtmK: X.atmK,
       uPlanar: X.usePl ? 1 : 0, uPl: { tex: this.R.frame.pl.tex }, uRes: [g.w, g.h], uRefD: X.refD, uWCol: hex2lin(P.waterCol), uWindK: X.wk, uDrift: this.R.core.time * .0012 * sp, uCT: this.R.core.time * .025 * sp, uCSpan: .07, uTrans: N.trans, uClR: X.cloudR > 0 ? 1 : 0, uSeaE: P.seaEdge === false ? 0 : 1, uNearR: 7 * this.R.terrain.size / X.R, uAtm: [A.HR, A.HM, A.Ht, A.I], uSunSpace: this.spaceSun() });
     RF.bindCube(N.prog, 'uSkyCube', this.R.core.skyState.tex, 24);
     RF.bindCube(N.prog, 'uCubeA', N.land.tex, 25);
@@ -15756,6 +15759,9 @@ const GE_BM_STD = [
   /* where the map's own sea meets the open sea (v204): close to the line, over a corner, from the side, and straight down from 1.5 to 20 km. Every release's check measures the colour step there (tools/pe_check.cjs) */
   { name: 'map edge close', mode: GE_CAM[3], fly: { map: [-.133, 60, -.622], yaw: .35, pitch: -.35, speed: 0 }, hour: 13 },
   { name: 'map edge', mode: GE_CAM[3], fly: { map: [-.067, 150, -.711], yaw: .5, pitch: -.45, speed: 0 }, hour: 13 },
+  /* the map's edge from the water itself (v213): half under, and just above it. Where the map's water, the finer mesh round the camera and the planet's sea have to agree */
+  { name: 'map edge waterline', mode: GE_CAM[3], fly: { map: [.5122, .12, 0], yaw: -1.57, pitch: 0, speed: 0 }, hour: 13 },
+  { name: 'map edge skim', mode: GE_CAM[3], fly: { map: [.5122, .6, 0], yaw: -1.57, pitch: 0, speed: 0 }, hour: 13 },
   { name: 'map edge corner', mode: GE_CAM[3], fly: { map: [-.68, 230, -.68], yaw: .78, pitch: -.34, speed: 0 }, hour: 13 },
   { name: 'map edge side', mode: GE_CAM[3], fly: { map: [0, 900, -2.89], yaw: 0, pitch: -.33, speed: 0 }, hour: 13 },
   { name: 'map above 1500 m', mode: GE_CAM[3], fly: { map: [0, 1500, 0], yaw: 0, pitch: -1.55, speed: 0 }, hour: 13 },
@@ -51171,9 +51177,17 @@ class WaterNearSystem extends PESystem {
       if (e[1] + X.cam.f[1] * t < gy)
         break;
     }
+    /* v213: skimming the water and looking level, nothing near is looked at: the patch lies in front of the camera then. (It went, and the waterline jumped by the 10 to 20 cm the two meshes differ) */
+    const at = W.stillWaterAt(e[0], e[2]), skim = P.nearSkim !== false && at > -1e6 && Math.abs(e[1] - at) < 4;
+    if (Math.hypot(x - e[0], z - e[2]) > half * 1.5 && skim) {
+      x = e[0] + X.cam.f[0] / hl * half;
+      z = e[2] + X.cam.f[2] / hl * half;
+      gy = at;
+    }
     if (Math.hypot(x - e[0], z - e[2]) > half * 1.5 || Math.abs(e[1] - gy) > 45)
       return false;
-    const cell = half * 2 / M, cx = Math.round((e[0] + x) / 2 / cell) * cell, cz = Math.round((e[2] + z) / 2 / cell) * cell, lim = T.size * .5 - half - 8;
+    const cell = half * 2 / M, lim = Math.floor((T.size * .5 - half - 8) / cell) * cell, keep = v => skim && Math.abs(v) < lim + half ? Math.max(-lim, Math.min(lim, v)) : v; /* at the map's rim it stops there and stays, instead of going */
+    const cx = keep(Math.round((e[0] + x) / 2 / cell) * cell), cz = keep(Math.round((e[2] + z) / 2 / cell) * cell);
     if (Math.abs(cx) > lim || Math.abs(cz) > lim)
       return false;
     let wet = false;
@@ -51229,6 +51243,7 @@ Predator.auto(WaterNearSystem, 'WaterNear');
 Object.assign(GameEngine.schema.Water, { waterField: { v: true, label: 'One wave field for all water: ripples and caustics of lakes, rivers and sea from the same waves (off = each its own noise, as before)' },
   causNear: { v: 2.1, min: 0, max: 8, step: .05, label: 'Caustics close up: how strong', when: P => P.waterField !== false }, causDeep: { v: 1, min: 0, max: 5, step: .1, label: 'Caustics on deep floors: how strong', when: P => P.waterField !== false }, causFar: { v: 150, min: 20, max: 400, step: 5, label: 'Caustics end at (m)', when: P => P.waterField !== false },
   waterNear: { v: true, label: 'Finer water mesh near the camera (rings and wakes in lakes and rivers)' }, nearSize: { v: 44, min: 20, max: 90, step: 2, label: 'Finer water mesh: size (m)', when: P => P.waterNear !== false },
+  nearSkim: { v: true, label: 'Finer water mesh: also when skimming the water and looking level, and up to the map\'s edge', when: P => P.waterNear !== false },
   rainRings: { v: true, label: 'Rain makes rings on the water' }, riverStyle: { v: GE_RIVER_STYLES[0], options: GE_RIVER_STYLES, label: 'Rivers and falls look' } });
 /* the FFT ocean's own shader: its waves lie down where it is frozen, and it stops where the ice starts */
 function geOceanVs(src) {

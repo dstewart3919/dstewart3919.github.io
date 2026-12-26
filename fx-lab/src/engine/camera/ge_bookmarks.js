@@ -56,6 +56,9 @@ const GE_BM_STD = [
   /* where the map's own sea meets the open sea (v204): close to the line, over a corner, from the side, and straight down from 1.5 to 20 km. Every release's check measures the colour step there (tools/pe_check.cjs) */
   { name: 'map edge close', mode: GE_CAM[3], fly: { map: [-.133, 60, -.622], yaw: .35, pitch: -.35, speed: 0 }, hour: 13 },
   { name: 'map edge', mode: GE_CAM[3], fly: { map: [-.067, 150, -.711], yaw: .5, pitch: -.45, speed: 0 }, hour: 13 },
+  /* the map's edge from the water itself (v213): half under, and just above it. Where the map's water, the finer mesh round the camera and the planet's sea have to agree */
+  { name: 'map edge waterline', mode: GE_CAM[3], fly: { map: [.5122, .12, 0], yaw: -1.57, pitch: 0, speed: 0 }, hour: 13 },
+  { name: 'map edge skim', mode: GE_CAM[3], fly: { map: [.5122, .6, 0], yaw: -1.57, pitch: 0, speed: 0 }, hour: 13 },
   { name: 'map edge corner', mode: GE_CAM[3], fly: { map: [-.68, 230, -.68], yaw: .78, pitch: -.34, speed: 0 }, hour: 13 },
   { name: 'map edge side', mode: GE_CAM[3], fly: { map: [0, 900, -2.89], yaw: 0, pitch: -.33, speed: 0 }, hour: 13 },
   { name: 'map above 1500 m', mode: GE_CAM[3], fly: { map: [0, 1500, 0], yaw: 0, pitch: -1.55, speed: 0 }, hour: 13 },

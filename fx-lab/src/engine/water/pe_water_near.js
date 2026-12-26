@@ -73,9 +73,17 @@ class WaterNearSystem extends PESystem {
       if (e[1] + X.cam.f[1] * t < gy)
         break;
     }
+    /* v213: skimming the water and looking level, nothing near is looked at: the patch lies in front of the camera then. (It went, and the waterline jumped by the 10 to 20 cm the two meshes differ) */
+    const at = W.stillWaterAt(e[0], e[2]), skim = P.nearSkim !== false && at > -1e6 && Math.abs(e[1] - at) < 4;
+    if (Math.hypot(x - e[0], z - e[2]) > half * 1.5 && skim) {
+      x = e[0] + X.cam.f[0] / hl * half;
+      z = e[2] + X.cam.f[2] / hl * half;
+      gy = at;
+    }
     if (Math.hypot(x - e[0], z - e[2]) > half * 1.5 || Math.abs(e[1] - gy) > 45)
       return false;
-    const cell = half * 2 / M, cx = Math.round((e[0] + x) / 2 / cell) * cell, cz = Math.round((e[2] + z) / 2 / cell) * cell, lim = T.size * .5 - half - 8;
+    const cell = half * 2 / M, lim = Math.floor((T.size * .5 - half - 8) / cell) * cell, keep = v => skim && Math.abs(v) < lim + half ? Math.max(-lim, Math.min(lim, v)) : v; /* at the map's rim it stops there and stays, instead of going */
+    const cx = keep(Math.round((e[0] + x) / 2 / cell) * cell), cz = keep(Math.round((e[2] + z) / 2 / cell) * cell);
     if (Math.abs(cx) > lim || Math.abs(cz) > lim)
       return false;
     let wet = false;
@@ -131,6 +139,7 @@ Predator.auto(WaterNearSystem, 'WaterNear');
 Object.assign(GameEngine.schema.Water, { waterField: { v: true, label: 'One wave field for all water: ripples and caustics of lakes, rivers and sea from the same waves (off = each its own noise, as before)' },
   causNear: { v: 2.1, min: 0, max: 8, step: .05, label: 'Caustics close up: how strong', when: P => P.waterField !== false }, causDeep: { v: 1, min: 0, max: 5, step: .1, label: 'Caustics on deep floors: how strong', when: P => P.waterField !== false }, causFar: { v: 150, min: 20, max: 400, step: 5, label: 'Caustics end at (m)', when: P => P.waterField !== false },
   waterNear: { v: true, label: 'Finer water mesh near the camera (rings and wakes in lakes and rivers)' }, nearSize: { v: 44, min: 20, max: 90, step: 2, label: 'Finer water mesh: size (m)', when: P => P.waterNear !== false },
+  nearSkim: { v: true, label: 'Finer water mesh: also when skimming the water and looking level, and up to the map\'s edge', when: P => P.waterNear !== false },
   rainRings: { v: true, label: 'Rain makes rings on the water' }, riverStyle: { v: GE_RIVER_STYLES[0], options: GE_RIVER_STYLES, label: 'Rivers and falls look' } });
 /* the FFT ocean's own shader: its waves lie down where it is frozen, and it stops where the ice starts */
 function geOceanVs(src) {
