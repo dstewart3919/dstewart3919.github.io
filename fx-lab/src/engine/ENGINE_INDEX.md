@@ -194,7 +194,7 @@ core: the part of ge_core.js that belongs to this system
 Top-level names: `GameEngine`
 
 
-## `engine/renderer/shaders.js` — 21 KB
+## `engine/renderer/shaders.js` — 22 KB
 renderer: the part of  that belongs to this system
 
 
@@ -202,7 +202,7 @@ renderer: the part of  that belongs to this system
 sky: the part of  that belongs to this system
 
 
-## `engine/terrain/shaders.js` — 27 KB
+## `engine/terrain/shaders.js` — 28 KB
 terrain: the part of  that belongs to this system
 
 Top-level names: `GE_TVS`, `GE_VIEWMAP_HEAD`
@@ -776,12 +776,13 @@ water: the part of  that belongs to this system
 Top-level names: `GO_HEAD`
 
 
-## `engine/water/sea_fft.js` — 21 KB
+## `engine/water/sea_fft.js` — 22 KB
 water system: the wave simulation (class SeaSim, own state, `Sea`): spectrum, mixed-radix FFT, foam, quick caustics, self-check with safe fallbacks; old names oc, oceanStep, oceanU
 
 Top-level names: `GO_FS`
 
-- `constructor()` 
+- `unseen(P)` 
+- `constructor()` — v212: lending its waves to lakes, rivers and the plain sea, the simulation rests while none of that water can 
 - `aniso()` 
 - `setAniso()` — texture filtering across the waves follows the tier: 2x on the low tiers, 4x Medium, 8x High, 16x above
 - `alloc(N)` 
@@ -1583,7 +1584,7 @@ core: the part of  that belongs to this system
 terrain: the part of  that belongs to this system
 
 
-## `engine/terrain/pe_ground_cache.js` — 23 KB
+## `engine/terrain/pe_ground_cache.js` — 26 KB
 terrain: the part of  that belongs to this system
 
 Top-level names: `GE_GCACHE_STEP`
@@ -1618,7 +1619,7 @@ Top-level names: `GE_ICE_FS`, `GE_LAVA_COL`, `GE_SKIN_TILE`, `GE_WLAVA_FS`, `GE_
 
 - `if(uPass<.5)` 
 
-## `engine/water/pe_mirror_need.js` — 6 KB
+## `engine/water/pe_mirror_need.js` — 7 KB
 water: the part of  that belongs to this system
 
 

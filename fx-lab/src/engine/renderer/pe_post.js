@@ -79,7 +79,7 @@ uniform sampler2D uScene,uBloom,uRays; ${GE_FALL_FN} ${GE_LENS_DIRT} vec4 gF; ve
         vec3 L=vec3(.299,.587,.114); float lc=dot(c,L), la=dot(a,L), lb=dot(b,L), ld=dot(d,L), le=dot(e,L);
         float mn=min(lc,min(min(la,lb),min(ld,le))), mx=max(lc,max(max(la,lb),max(ld,le))); mn/=1.+mn; mx/=1.+mx;
         float amp=sqrt(clamp(min(mn,1.-mx)/max(mx,1e-4),0.,1.)), w=-amp/mix(8.,4.,uSharp);
-        c=max((c+(a+b+d+e)*w)/(1.+4.*w),0.); } c+=texture(uBloom,uv).rgb*uBloomI+texture(uRays,vUv).rgb*uRaysI*uRayCol; if(uDirtK>0.) c+=geDirt(vUv,uAspect)*texture(uDirtB,vUv).rgb*uDirtK;
+        c=max((c+(a+b+d+e)*w)/(1.+4.*w),0.); } c+=texture(uBloom,uv).rgb*uBloomI; if(uRaysI>0.) c+=texture(uRays,vUv).rgb*uRaysI*uRayCol; if(uDirtK>0.) c+=geDirt(vUv,uAspect)*texture(uDirtB,vUv).rgb*uDirtK;
        c=uTM==1?clamp(pbrNeutral(max(c*uExposure,0.)),0.,1.):uTM==2?clamp(c*uExposure,0.,1.):uTM==3?agxTM(max(c*uExposure,0.)):aces(c*uExposure);c=pow(c,vec3(1./2.2));
        c=(c-.5)*uCon+.5; c=mix(vec3(dot(c,vec3(.299,.587,.114))),c,uSat);
        if(uVib!=0.){ float s=max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b)); c=mix(vec3(dot(c,vec3(.299,.587,.114))),c,1.+uVib*(1.-s)*(uVib>0.?1.5:1.)); } if(uHue!=0.) c=hueShift(c,uHue); c*=uTint;

@@ -66,7 +66,7 @@ ${GE_SEASUN} ${GE_CAUS} ${GE_FIELD_GLSL} ${GE_FRZ_GLSL}
           vec2 fl=w.gb+wdir*uWindK*1.3*t.a; float sp=length(w.gb), ph=uTime*.35, p0=fract(ph), p1=fract(ph+.5), bl=abs(p0-.5)*2.;
           vec2 rg;
 #ifdef GE_HASF
-          if(uW2.x>.5) rg=geRippleF(vP.xz,fl,p0,p1,bl)*uW2.w*(.3+.4*min(sp,2.5)+.35*min(uWindK,1.5))*smoothstep(0.,.45,dW)*(1.-.6*t.a); else   /* the shared field's short waves */
+          if(uW2.x>.5) rg=dist>220.?vec2(0.):geRippleF(vP.xz,fl,p0,p1,bl)*(1.-smoothstep(130.,220.,dist))*uW2.w*(.3+.4*min(sp,2.5)+.35*min(uWindK,1.5))*smoothstep(0.,.45,dW)*(1.-.6*t.a); else   /* the shared field's short waves */
 #endif
           rg=dist<uLodD*2.5?mix(ripG(vP.xz*.9-fl*p0*1.4),ripG(vP.xz*.9-fl*p1*1.4+3.7),bl)*(.25+.5*min(sp,3.))*.45:vec2(0.);
           vec3 n=normalize(mix(vec3(0.,1.,0.),ng,min(fade*1.5,1.))+vec3(-wg.x*oc-rg.x,0.,-wg.y*oc-rg.y)*fade);   /* far off, the mesh's own facets flatten out as the open sea's waves do, so the two match */

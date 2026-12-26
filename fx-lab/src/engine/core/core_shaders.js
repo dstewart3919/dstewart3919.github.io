@@ -79,7 +79,7 @@ function geVariant(P, K) {
   for (;;) {
     const d = fl.filter(f => !gone.includes(f)).map(f => '#define GE_' + f + '\n').join(''), ins = s => /^#version[^\n]*\n/.test(s) ? s.replace(/^(#version[^\n]*\n)/, '$1' + d) : s;
     try {
-      const q = program(half ? geHalfSrc(ins(P._src[0])) : ins(P._src[0]), ins(P._src[1])), n = geTexCount(q.p);
+      const q = program(half ? geHalfSrc(ins(P._src[0])) : ins(P._src[0]), ins(P._src[1])), n = geTexCount(q.p) - (P._vsOnly || 0);
       if (n > cap) {
         gl.deleteProgram(q.p);
         throw new Error(n + ' textures, this device allows ' + cap);

@@ -45,6 +45,7 @@ class GroundCacheSystem extends PESystem {
     if (typeof geTerrainFs === 'function' && typeof GE_TVS !== 'undefined') { /* the ground's own shader (terrain/shaders.js); without it there is nothing to cache */
       this.pB = geProgramLater(geTerrainFs('#define GE_GCBAKE 1\n#undef GE_GBUF\n#undef GE_EMIT\n#undef GE_GEM\n#undef GE_FIELD\n#undef GE_FFTSEA\n#undef GE_PRINTS\n'), GE_TVS, 'ground cache, filling');
       this.pR = geProgramLater(geTerrainFs('#define GE_GCREAD 1\n'), GE_TVS, 'ground from the cache');
+      this.pR._vsOnly = 1; /* the height texture is read by its vertex shader alone, which has a limit of its own */
     }
     Predator.define({ passGroundCache(X) {
         S.frame(X);
@@ -96,9 +97,44 @@ class GroundCacheSystem extends PESystem {
     this.fbs.push(this.fr);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
+  /* v212: what only depends on the land, at the height map's own size, so reading it between texels gives what the eight reads it stands for gave. Layer 0: height, sea flag, height
+     differences left - right and back - front; layer 1: the wide shade (hollows), two slow noises of the colour drift */
+  still(U) {
+    const N = GE_N, A = gl.TEXTURE_2D_ARRAY, p = this.pS || (this.pS = geProgram(GE_HEAD + `layout(location=0) out vec4 o0; layout(location=1) out vec4 o1; uniform sampler2D uT; uniform float uS; uniform int uN; ${GE_NOISE_T}   /* the same noise as the ground's own shader has now (from a texture, or worked out), or the patches would not meet those of the blocks drawn in full */
+      float h(ivec2 q){ return texelFetch(uT,clamp(q,ivec2(0),ivec2(uN-1)),0).r; }
+      void main(){ ivec2 c=ivec2(gl_FragCoord.xy); vec4 t=texelFetch(uT,c,0); vec2 x=((vec2(c)+.5)/float(uN)-.5)*uS; float cell=uS/float(uN);
+        o0=vec4(t.r,t.a,h(c-ivec2(1,0))-h(c+ivec2(1,0)),h(c-ivec2(0,1))-h(c+ivec2(0,1)));
+        o1=vec4(1.-((h(c-ivec2(3,0))+h(c+ivec2(3,0))+h(c-ivec2(0,3))+h(c+ivec2(0,3)))*.25-t.r)/(cell*3.)*1.5,noise(vec3(x*.0032,7.1))*.65+noise(vec3(x*.013,3.3))*.35,noise(vec3(x*.0021,11.7)),0.); }`));
+    if (!this.st) {
+      this.st = gl.createTexture();
+      gl.bindTexture(A, this.st);
+      gl.texStorage3D(A, 1, FULL.internal, N, N, 2); /* the height texture's own format */
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
+        gl.texParameteri(A, k, v);
+      this.stF = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.stF);
+      gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, this.st, 0, 0);
+      gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, this.st, 0, 1);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+      gl.bindTexture(A, null);
+    }
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.CULL_FACE);
+    geUse(p, { uT: U.uT, uS: U.uS, uN: U.uN, uNz: U.uNz });
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.stF);
+    gl.viewport(0, 0, N, N);
+    gl.bindVertexArray(quadVAO);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    this.stN = this.R.core.frameN;
+    this.stS = U.uS;
+    this.stV = GE_VF;
+  }
   /* everything to be drawn again */
   forget() {
     const t = this.R.core.time; /* again within 3 s: the land is still changing (a season, a slider), so wait for it to come to rest */
+    this.stN = null;
     this.hold = t - (this.lastForget ?? -99) < 3 ? t + 1.5 : t;
     this.lastForget = t;
     for (const r of this.rings) {
@@ -163,6 +199,8 @@ class GroundCacheSystem extends PESystem {
       this.steep = null;
       this.forget(); /* the box itself is not kept: a change to the land is rare, and a second of filling is not seen */
     }
+    if (this.stN == null || this.stS !== U.uS || this.stV !== GE_VF || this.R.core.frameN - this.stN > 60 || this.R.core.frameN < this.stN)
+      this.still(U); /* and once a second, should the land have changed in a way nobody told */
     this.follow(X.eye, X.cam, X);
     if (this.R.core.time >= (this.hold || 0) || this.R.core.time < (this.lastForget || 0))
       this.fill(X, P);
@@ -435,6 +473,9 @@ class GroundCacheSystem extends PESystem {
       gl.activeTexture(gl.TEXTURE26);
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.nrm);
       gl.uniform1i(p.u.uGn, 26);
+      gl.activeTexture(gl.TEXTURE23);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.st);
+      gl.uniform1i(p.u.uGcS, 23);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindVertexArray(emptyVAO);
       t += G.gridDraw(stride, F, false, own ? p : null, LV);

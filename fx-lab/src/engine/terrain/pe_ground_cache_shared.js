@@ -15,7 +15,7 @@ const GE_GCACHE_GLSL = `
 #endif
 #ifdef GE_GCREAD
 #define GC_PMAX .5
-  uniform sampler2DArray uGc,uGn; uniform vec4 uGcR[${GE_GCACHE_RINGS}]; uniform vec2 uGcP;   /* uGcP: parallax strength, distance where the fine normals end */
+  uniform sampler2DArray uGc,uGn,uGcS; uniform vec4 uGcR[${GE_GCACHE_RINGS}]; uniform vec2 uGcP;   /* uGcP: parallax strength, distance where the fine normals end */
   void gcRing(int k,vec2 xz,vec3 E,float dist,vec2 dx,vec2 dy,out vec4 a,out vec4 b){ float w=.5/uGcR[k].z, L=float(k); dx*=w; dy*=w; vec2 u=xz*w;
     b=textureGrad(uGn,vec3(u,L),dx,dy);
     if(uGcP.x>0.&&dist<48.&&b.a>.002){ u+=E.xz/max(E.y,.3)*b.a*GC_PMAX*uGcP.x*(1.-smoothstep(24.,48.,dist))*(b.z-.5)*w; b=textureGrad(uGn,vec3(u,L),dx,dy); }   /* parallax: the ground slides toward the eye by its own height */
