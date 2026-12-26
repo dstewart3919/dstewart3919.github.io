@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <title>Material Manager · FX Lab</title>
-<meta name="claude:search" content="Material Manager for FX Lab: a WebGL material viewer. Pick a shape (sphere, torus, cube, pyramid or plane) and one of 800 real-world materials such as steel, oak, glass, concrete, gold or lava, then change any of its numbers with sliders and see it lit in a studio or outdoors. A dark tool page with a 3D preview and a settings panel; also known as a material library, PBR material editor or shader ball viewer.">
+<meta name="claude:search" content="Material Manager for FX Lab: a WebGL material viewer. Pick one of eight shapes (sphere, torus, cube, pyramid, plane, cylinder, vase or cloth) and one of 800 real-world materials such as steel, oak, glass, concrete, gold or lava, then change any of its numbers with sliders and see it lit in 17 surroundings. Compare two side by side, recolour, share a link, save a picture or export a 3D model. A dark tool page with a 3D preview and a settings panel; also known as a material library, PBR material editor or shader ball viewer.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -3244,11 +3244,13 @@ const PE_MATLIB = (() => {
 
 /* =====================================================================
    Predator Engine · material manager · the shape tool (material_manager/pe_shapes.js): PE_SHAPES. v207.
-   Five simple shapes to put a material on: sphere, torus, square (a cube with slightly rounded edges), pyramid and plane.
+   Eight shapes to put a material on: sphere, torus, square (a cube with slightly rounded edges), pyramid, plane, cylinder, vase and a cloth hanging over
+   a ball. seg: segments round, for shapes that are round; sym: looks the same however it is turned; prof: the outline [radius, height] of a turned shape;
+   faces: the first vertex of each part that has texture coordinates of its own (their 0..1 squares lie on top of each other).
    Every shape comes with what a material needs to be judged: positions, normals, texture coordinates and tangents (the direction the texture's
    u runs in, for brushed metal, weaves and normal maps), all about the same size (they fit a ball of radius 1.2) and sitting on the floor (y = 0).
    No system in here and nothing runs at load: plain numbers, so the engine, a tool or a worker thread can use it.
-   PE_SHAPES.ids / names                 the five shapes, in menu order
+   PE_SHAPES.ids / names                 the shapes, in menu order
    PE_SHAPES.make(id, detail)            {id, pos, nrm, uv, tan, idx, verts, tris, size:[u,v], wrap:[u,v], base:[u,v], near, centre:[x,y,z], radius, twoSided}; detail 0 low, 1 medium, 2 high
    PE_SHAPES.pack(geo)                   one Float32Array, 12 numbers a vertex: position 3, normal 3, uv 2, tangent 4 (w = which way the bitangent points)
    PE_SHAPES.upload(gl, geo)             a vertex array for WebGL2 (locations 0 position, 1 normal, 2 uv, 3 tangent): {vao, count, type, draw(), dispose()}
@@ -3257,8 +3259,8 @@ const PE_MATLIB = (() => {
    (PE_SHAPES.repeats does that sum). base is how many times a flat pattern repeats along u and v at pattern size 1. near is the closest the camera may come to the centre without entering the shape.
    ===================================================================== */
 const PE_SHAPES = {
-  ids: ['sphere', 'torus', 'cube', 'pyramid', 'plane'],
-  names: ['Sphere', 'Torus', 'Square (cube)', 'Pyramid', 'Plane'],
+  ids: ['sphere', 'torus', 'cube', 'pyramid', 'plane', 'cylinder', 'vase', 'cloth'],
+  names: ['Sphere', 'Torus', 'Square (cube)', 'Pyramid', 'Plane', 'Cylinder', 'Vase', 'Cloth'],
   idOf(name) {
     const i = this.names.indexOf(name);
     return i < 0 ? (this.ids.includes(name) ? name : 'sphere') : this.ids[i];
@@ -3297,7 +3299,7 @@ const PE_SHAPES = {
     for (let i = 0; i < n; i++)
       r = Math.max(r, Math.hypot(A.pos[i * 3] - centre[0], A.pos[i * 3 + 1] - centre[1], A.pos[i * 3 + 2] - centre[2]));
     return { id, pos: new Float32Array(A.pos), nrm: new Float32Array(A.nrm), uv: new Float32Array(A.uv), tan: new Float32Array(A.tan),
-      idx: n > 65535 ? new Uint32Array(A.idx) : new Uint16Array(A.idx), verts: n, tris: A.idx.length / 3, centre, radius: r, size: [1, 1], wrap: [false, false], base: [1, 1], near: r + .2, twoSided: false, ...extra };
+      idx: n > 65535 ? new Uint32Array(A.idx) : new Uint16Array(A.idx), verts: n, tris: A.idx.length / 3, centre, radius: r, size: [1, 1], wrap: [false, false], base: [1, 1], near: r + .2, twoSided: false, seg: 0, sym: false, prof: null, faces: null, ...extra };
   },
   sphere(detail = 1) {
     const nu = [32, 64, 128, 256][detail], nv = nu / 2, A = this._acc(), R = 1;
@@ -3356,7 +3358,7 @@ const PE_SHAPES = {
           A.quad(a, a + 1, a + n + 2, a + n + 1);
         }
     }
-    return this._done('cube', A, { size: [2 * h, 2 * h], base: [2 * h, 2 * h], near: 1.32 });
+    return this._done('cube', A, { size: [2 * h, 2 * h], base: [2 * h, 2 * h], near: 1.32, faces: [0, 1, 2, 3, 4, 5].map(k => k * (n + 1) * (n + 1)) });
   },
   /* four sloping faces on a square base */
   pyramid() {
@@ -3374,7 +3376,7 @@ const PE_SHAPES = {
     }
     const q = [A.v(C[0], [0, -1, 0], [1, 0, 0], [0, 1]), A.v(C[3], [0, -1, 0], [1, 0, 0], [0, 0]), A.v(C[2], [0, -1, 0], [1, 0, 0], [1, 0]), A.v(C[1], [0, -1, 0], [1, 0, 0], [1, 1])];
     A.quad(q[0], q[1], q[2], q[3]);
-    return this._done('pyramid', A, { size: [2 * b, 2 * b], base: [2 * b, 2 * b], near: 1.4 });
+    return this._done('pyramid', A, { size: [2 * b, 2 * b], base: [2 * b, 2 * b], near: 1.4, faces: [0, 3, 6, 9, 12] });
   },
   /* a flat sheet standing up, leaning back a little: the swatch you would hold up to the light. Both sides are drawn */
   plane(detail = 1) {
@@ -3408,10 +3410,12 @@ const PE_SHAPES = {
         uv: p => [(p[0] * t[0] + p[2] * t[2]) / (2 * b) + .5, p[1] / H * L / (2 * b)] });
     }
     faces.push({ n: D, t: [1, 0, 0], v: [C[0], C[3], C[2], C[1]], o: [N[3], N[2], N[1], N[0]], vn: [0, 3, 2, 1].map(k => nrm([N[k][0] + N[(k + 3) % 4][0], N[k][1] + N[(k + 3) % 4][1] - 1, N[k][2] + N[(k + 3) % 4][2]])), uv: p => [p[0] / (2 * b) + .5, p[2] / (2 * b) + .5] });
+    const starts = [];
     for (const f of faces) {
+      starts.push(A.pos.length / 3);
       const put = (p, n) => {
         const q = add(p, n, r), k = f.t[0] * n[0] + f.t[1] * n[1] + f.t[2] * n[2];
-        return A.v(q, n, nrm([f.t[0] - n[0] * k, f.t[1] - n[1] * k, f.t[2] - n[2] * k]), f.uv(q), f.n === D ? -1 : 1);
+        return A.v(q, n, nrm([f.t[0] - n[0] * k, f.t[1] - n[1] * k, f.t[2] - n[2] * k]), f.uv(q));
       };
       const m = f.v.length, mid = f.o.map(o => mixN(f.n, o, .5)), mids = f.v.map(p => put(p, f.n));
       A.idx.push(mids[0], mids[1], mids[2]);
@@ -3438,7 +3442,148 @@ const PE_SHAPES = {
           }
       }
     }
-    return this._done('pyramid', A, { size: [2 * b, 2 * b], base: [2 * b, 2 * b], near: 1.4 });
+    return this._done('pyramid', A, { size: [2 * b, 2 * b], base: [2 * b, 2 * b], near: 1.4, faces: starts });
+  },
+  /* a turned shape: an outline of [radius, height] points spun round the upright axis. u runs round, v along the outline */
+  _lathe(A, prof, nu) {
+    const n = prof.length, at = A.pos.length / 3, len = [0];
+    for (let j = 1; j < n; j++)
+      len.push(len[j - 1] + Math.hypot(prof[j][0] - prof[j - 1][0], prof[j][1] - prof[j - 1][1]));
+    for (let j = 0; j < n; j++) {
+      const p = prof[Math.max(0, j - 1)], q = prof[Math.min(n - 1, j + 1)], dr = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dr, dy) || 1, nr = prof[j][2] != null ? prof[j][2] : dy / l, ny = prof[j][3] != null ? prof[j][3] : -dr / l;
+      for (let i = 0; i <= nu; i++) {
+        const a = i / nu * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
+        A.v([prof[j][0] * c, prof[j][1], prof[j][0] * s], [nr * c, ny, nr * s], [-s, 0, c], [i / nu, len[j] / len[n - 1]], -1);
+      }
+    }
+    for (let j = 0; j < n - 1; j++)
+      for (let i = 0; i < nu; i++) {
+        const a = at + j * (nu + 1) + i, b = a + nu + 1;
+        A.idx.push(a, b, a + 1, a + 1, b, b + 1);
+      }
+    return len[n - 1];
+  },
+  /* a tin with softly rounded rims; the two ends are flat discs with their own texture coordinates, so nothing pinches */
+  cylinder(detail = 1) {
+    const nu = [32, 96, 160, 256][detail], A = this._acc(), R = .74, H = 1.6, b = .05, K = [3, 5, 7, 8][detail], prof = [];
+    for (let k = 0; k <= K; k++) {
+      const a = k / K * Math.PI / 2, s = Math.sin(a), c = Math.cos(a);
+      prof.push([R - b + b * s, b - b * c, s, -c]);
+    }
+    for (let k = 0; k <= K; k++) {
+      const a = k / K * Math.PI / 2, s = Math.sin(a), c = Math.cos(a);
+      prof.push([R - b + b * c, H - b + b * s, c, s]);
+    }
+    const L = this._lathe(A, prof, nu), U = 2 * Math.PI * R, faces = [0];
+    for (const up of [1, -1]) {
+      faces.push(A.pos.length / 3);
+      const y = up > 0 ? H : 0, r = R - b, mid = A.v([0, y, 0], [0, up, 0], [1, 0, 0], [.5, .5]);
+      for (let i = 0; i <= nu; i++) {
+        const a = i / nu * Math.PI * 2, x = r * Math.cos(a), z = r * Math.sin(a), k = A.v([x, y, z], [0, up, 0], [1, 0, 0], [x / U + .5, -up * z / L + .5]);
+        if (i)
+          A.idx.push(...(up > 0 ? [mid, k, k - 1] : [mid, k - 1, k]));
+      }
+    }
+    return this._done('cylinder', A, { size: [U, L], wrap: [true, false], base: [U, L], near: 1.32, seg: nu, sym: true, faces, prof: [[0, 0], ...prof.map(p => [p[0], p[1]]), [0, H]] });
+  },
+  /* a thrown pot, open at the top: belly, neck, a rolled lip and the inside wall, so a material shows on hollow and bulging curves at once */
+  vase(detail = 1) {
+    const nu = [32, 96, 160, 256][detail], n = this.dense ? [4, 7, 12, 16][detail] : 16, tol = this.dense ? 0 : [.004, .0008, .0004, .0002][detail], A = this._acc(), P = [[0, 0], [.2, 0], [.42, .005], [.53, .05], [.7, .32], [.8, .66], [.74, 1.02], [.52, 1.34], [.37, 1.55], [.36, 1.72], [.46, 1.88], [.485, 1.905], [.48, 1.93], [.455, 1.925], [.42, 1.89], [.31, 1.72], [.32, 1.55], [.47, 1.33], [.68, 1.0], [.74, .66], [.64, .34], [.46, .1], [.2, .06], [0, .06]];
+    let prof = [];
+    const cr = (a, b, c, d, t) => .5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
+    for (let i = 0; i < P.length - 1; i++)
+      for (let k = 0; k < n; k++) {
+        const q = [i - 1, i, i + 1, i + 2].map(j => P[Math.max(0, Math.min(P.length - 1, j))]), t = k / n;
+        prof.push([Math.max(0, cr(q[0][0], q[1][0], q[2][0], q[3][0], t)), Math.max(0, cr(q[0][1], q[1][1], q[2][1], q[3][1], t))]);
+      }
+    prof.push(P[P.length - 1]);
+    if (tol) {
+      /* points are kept where the outline bends and dropped where it is nearly straight; each keeps the direction the full outline has there */
+      const m = prof.length - 1, dir = prof.map((p, i) => {
+        const a = prof[Math.max(0, i - 1)], b = prof[Math.min(m, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        return [(b[1] - a[1]) / l, -(b[0] - a[0]) / l];
+      }), keep = new Set([0, m]), cut = (i, j) => {
+        let w = 0, k = -1;
+        const dx = prof[j][0] - prof[i][0], dy = prof[j][1] - prof[i][1], l = Math.hypot(dx, dy) || 1;
+        for (let q = i + 1; q < j; q++) {
+          const e = Math.abs((prof[q][0] - prof[i][0]) * dy - (prof[q][1] - prof[i][1]) * dx) / l;
+          if (e > w) {
+            w = e;
+            k = q;
+          }
+        }
+        if (k > 0 && (w > tol || l > .3)) {
+          keep.add(k);
+          cut(i, k);
+          cut(k, j);
+        }
+      };
+      cut(0, m);
+      prof = prof.map((p, i) => [p[0], p[1], ...dir[i]]).filter((p, i) => keep.has(i));
+    }
+    prof[0].splice(2, 2, 0, -1);
+    prof[prof.length - 1].splice(2, 2, 0, 1);
+    const L = this._lathe(A, prof, nu);
+    return this._done('vase', A, { size: [2 * Math.PI * .7, L], wrap: [true, false], base: [4, 4], near: 1.4, seg: nu, sym: true, prof: P });
+  },
+  /* a round cloth thrown over a ball: smooth on top, falling in folds that deepen towards the hem. Flat texture coordinates, so a weave runs straight
+     across it as it does on real cloth. Both sides are drawn */
+  /* true: the vase and the cloth as they were made before v219 (more points; every direction worked out from scratch) */
+  dense: false,
+  cloth(detail = 1) {
+    const nu = [64, 144, 224, 320][detail], nr = [16, 36, 56, 80][detail], A = this._acc(), a = .66, S = 1.75, sm = (x, p, q) => {
+      const t = Math.max(0, Math.min(1, (x - p) / (q - p)));
+      return t * t * (3 - 2 * t);
+    };
+    const bend = 1.38, at = (s, th) => {
+      const f = Math.min(s / a, bend), over = Math.max(0, s - bend * a), k = sm(s, .55, S), w = 7 * th + .55 * Math.sin(2 * th + 1) + .3 * Math.sin(3 * th);
+      const r0 = a * Math.sin(f) + over * (.13 + .12 * k), y = a * Math.cos(f) - over * .985, r = r0 + .15 * k * k * (Math.cos(w) + .35 * Math.cos(2 * w + 1.2 * k)) + .05 * k * Math.sin(2 * th + .4);
+      return [r * Math.cos(th), y + .03 * k * Math.cos(w), r * Math.sin(th)];
+    };
+    if (!this.dense) {
+      /* the points first, then each direction from its neighbours on the grid */
+      const G = new Float64Array((nr + 1) * nu * 3), g = (j, i) => (j * nu + (i + nu) % nu) * 3, e = 2 * Math.PI / nu;
+      for (let j = 0; j <= nr; j++)
+        for (let i = 0; i < nu; i++)
+          G.set(at(Math.max(j / nr, 1e-4) * S, i * e), g(j, i));
+      for (let j = 0; j <= nr; j++) {
+        const s = Math.max(j / nr, 1e-4) * S, j0 = Math.max(0, j - 1), j1 = Math.min(nr, j + 1), ds = (j1 - j0) * S / nr;
+        for (let i = 0; i <= nu; i++) {
+          const c = Math.cos(i * e), sn = Math.sin(i * e), p = g(j, i), a = g(j0, i), b = g(j1, i), q0 = g(j, i - 1), q1 = g(j, i + 1), Ps = [0, 1, 2].map(k => (G[b + k] - G[a + k]) / ds), Pt = [0, 1, 2].map(k => (G[q1 + k] - G[q0 + k]) / (2 * Math.sin(e)) / s);
+          let N = j ? [Ps[2] * Pt[1] - Ps[1] * Pt[2], Ps[0] * Pt[2] - Ps[2] * Pt[0], Ps[1] * Pt[0] - Ps[0] * Pt[1]] : [0, 1, 0], l = Math.hypot(N[0], N[1], N[2]);
+          N = N.map(v => v / l);
+          let T = j ? Ps.map((v, k) => c * v - sn * Pt[k]) : [1, 0, 0];
+          const d = T[0] * N[0] + T[1] * N[1] + T[2] * N[2];
+          T = T.map((v, k) => v - N[k] * d);
+          l = Math.hypot(T[0], T[1], T[2]);
+          A.v([G[p], G[p + 1], G[p + 2]], N, [T[0] / l, T[1] / l, T[2] / l], [.5 + s * c / (2 * S), .5 + s * sn / (2 * S)], -1);
+        }
+      }
+    }
+    for (let j = 0; this.dense && j <= nr; j++)
+      for (let i = 0; i <= nu; i++) {
+        const s = Math.max(j / nr, 1e-4) * S, th = i / nu * Math.PI * 2, c = Math.cos(th), sn = Math.sin(th), e = 2e-3, p = at(s, th), p1 = at(s + e, th), p0 = at(Math.max(s - e, 0), th), q1 = at(s, th + e), q0 = at(s, th - e);
+        const ds = Math.min(e, s) + e, Ps = p1.map((v, k) => (v - p0[k]) / ds), Pt = q1.map((v, k) => (v - q0[k]) / (2 * e) / Math.max(s, 1e-4));
+        let N = j ? [Ps[2] * Pt[1] - Ps[1] * Pt[2], Ps[0] * Pt[2] - Ps[2] * Pt[0], Ps[1] * Pt[0] - Ps[0] * Pt[1]] : [0, 1, 0];
+        let l = Math.hypot(...N);
+        N = N.map(v => v / l);
+        let T = j ? Ps.map((v, k) => c * v - sn * Pt[k]) : [1, 0, 0];
+        const d = T[0] * N[0] + T[1] * N[1] + T[2] * N[2];
+        T = T.map((v, k) => v - N[k] * d);
+        l = Math.hypot(...T);
+        A.v(p, N, T.map(v => v / l), [.5 + s * c / (2 * S), .5 + s * sn / (2 * S)], -1);
+      }
+    for (let j = 0; j < nr; j++)
+      for (let i = 0; i < nu; i++) {
+        const p = j * (nu + 1) + i, q = p + nu + 1;
+        A.idx.push(p, p + 1, q, p + 1, q + 1, q);
+      }
+    const prof = [];
+    for (let k = 0; k <= 14; k++) {
+      const p = at(k / 14 * S, 1.1);
+      prof.push([Math.hypot(p[0], p[2]), p[1] - at(S, 1.1)[1]]);
+    }
+    return this._done('cloth', A, { size: [2 * S, 2 * S], base: [2 * S, 2 * S], near: 1.35, twoSided: true, seg: nu, prof });
   },
   /* detail 3 is finer still, for a round outline when the shape fills the screen (Finish: rounder outline). round: rounded edges on the pyramid */
   make(id, detail = 1, round = false) {
@@ -3446,7 +3591,7 @@ const PE_SHAPES = {
     detail = Math.max(0, Math.min(3, detail | 0));
     if (id === 'pyramid' && round)
       return this.pyramidRound(detail);
-    return id === 'torus' ? this.torus(detail) : id === 'cube' ? this.cube(detail) : id === 'pyramid' ? this.pyramid() : id === 'plane' ? this.plane(detail) : this.sphere(detail);
+    return id === 'torus' ? this.torus(detail) : id === 'cube' ? this.cube(detail) : id === 'pyramid' ? this.pyramid() : id === 'plane' ? this.plane(detail) : id === 'cylinder' || id === 'vase' || id === 'cloth' ? this[id](detail) : this.sphere(detail);
   },
   /* how many times something `tile` metres across repeats over the shape (or: `raw` repeats, made to fit): a whole number (a multiple of `mult`)
      wherever the surface meets itself */
@@ -3500,16 +3645,16 @@ const PE_SHAPES = {
    @after engine/material_manager/pe_shapes.js
    Only text; mm_look.js decides what is on for which material and pe_mat_glsl_shared.js calls it.
    MM_LOOK_GLSL.mat     functions the material shader calls. Each has a switch, LK_NAME, read from uLkA..uLkD; a fitted shader has true or false there
-     instead, so a material pays only for what it uses. All zero: the shader works as it did in v216.
-     uLkA = edge wear, smudges, slow colour variation, join by height          uLkB = rough body light, skin, calm films, glints
-     uLkC = holes, moving glow (1 lava, 2 embers and plasma, 3 lightning), relief start by pixel, spare
-     uLkD = shape (1 cube, 2 pyramid, 3 plane, 0 no edges), worn to bare metal, smallest glint (m), spare
+   instead, so a material pays only for what it uses. All zero: the shader works as it did in v216.
+   uLkA = edge wear, smudges, slow colour variation, join by height          uLkB = rough body light, skin, calm films, glints
+   uLkC = holes, moving glow (1 lava, 2 embers and plasma, 3 lightning), relief start by pixel, cheaper relief reads
+   uLkD = shape (1 cube, 2 pyramid, 3 plane, 4 cylinder, 0 no edges), worn to bare metal, smallest glint (m), spare
    MM_LOOK_GLSL.floor   the floor: ground for each room, soft-with-distance shadow, shade under the real shape, mirror, light through glass
    MM_LOOK_GLSL.shellVs / shellFs   the fuzz at the outline     .holeFs   the shadow map for shapes with holes
    MM_LOOK_GLSL.lmapVs / lmapFs / splatVs / splatFs   light bent through a clear shape and gathered on the floor
    ===================================================================== */
 const MM_LOOK_GLSL = {
-  flags: ['LK_WEAR', 'LK_SMUDGE', 'LK_VARY', 'LK_HJOIN', 'LK_ROUGH', 'LK_SKIN', 'LK_FILM', 'LK_GLINT', 'LK_HOLE', 'LK_FLOW', 'LK_JIT'],
+  flags: ['LK_WEAR', 'LK_SMUDGE', 'LK_VARY', 'LK_HJOIN', 'LK_ROUGH', 'LK_SKIN', 'LK_FILM', 'LK_GLINT', 'LK_HOLE', 'LK_FLOW', 'LK_JIT', 'LK_STEP'],
   decl: `uniform vec4 uLkA,uLkB,uLkC,uLkD;
 #define LK_WEAR (uLkA.x>0.)
 #define LK_SMUDGE (uLkA.y>0.)
@@ -3522,6 +3667,7 @@ const MM_LOOK_GLSL = {
 #define LK_HOLE (uLkC.x>0.)
 #define LK_FLOW (uLkC.y>0.)
 #define LK_JIT (uLkC.z>0.)
+#define LK_STEP (uLkC.w>0.)
 `,
   mat: `
 /* how far this point is from the shape's nearest edge, in metres (9: it has none) */
@@ -3529,6 +3675,7 @@ float mmEdge(vec3 p,vec2 uv){ vec3 d;
   if(uLkD.x<.5) return 9.;
   if(uLkD.x<1.5) d=.8-abs(p-vec3(0.,.8,0.));
   else if(uLkD.x<2.5) d=vec3((1.1475-.85*p.y-1.35*abs(p.x))*.62684,p.y,(1.1475-.85*p.y-1.35*abs(p.z))*.62684);
+  else if(uLkD.x>3.5) return max(.74-length(p.xz),min(p.y,1.6-p.y));
   else { vec2 e=min(uv,1.-uv)*2.; return min(e.x,e.y); }
   return max(min(d.x,d.y),min(max(d.x,d.y),d.z)); }
 /* worn edges and high spots, dirt in the low ones. h: height here, 0..1 */
@@ -3569,7 +3716,7 @@ float mmFlow(vec3 p,float t){ float k=uLkC.y;
 `,
   /* ---------------------------------------------------------------- the floor. const int uKind is the room */
   floor: `
-uniform sampler2D uShD,uAoT,uMir,uCau; uniform vec4 uShK,uCauP,uCauC,uMirP; uniform vec2 uAoR; uniform float uAoE;
+uniform sampler2D uShD,uAoT,uMir,uCau,uG0,uG1; uniform vec4 uShK,uCauP,uCauC,uMirP; uniform vec2 uAoR; uniform float uAoE;
 struct GND{ vec3 c; float h; float r; float g; float s; };   /* colour, height (m), roughness, how much it mirrors, sparkle */
 float gFd(vec2 p,float cells){ return 1.-smoothstep(.25,.8,max(length(dFdx(p)),length(dFdy(p)))*cells); }
 float gH(vec2 p){ vec3 q=fract(p.xyx*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
@@ -3610,12 +3757,14 @@ float softShadow(vec3 P){ if(uShP.x<.5) return 1.; vec4 s=uShM*vec4(P,1.); vec3 
   if(n>6.5&&w<R*.5){ float c4=0.; for(int i=0;i<4;i++){ float t=1.5707963*float(i); c4+=texture(uSh,vec3(q.xy+M*vec2(cos(t),sin(t))*w,q.z-.0012)); } if(c4<=0.) return 0.; }   /* all dark round about */
   for(int i=0;i<12;i++){ float r=sqrt((float(i)+.5)*.0833333), t=2.39996323*float(i); vec2 o=M*vec2(cos(t),sin(t))*r*w; l+=texture(uSh,vec3(q.xy+o,q.z-.0012)); }
   return l*.0833333; }
-void main(){ vec3 V=normalize(uEye-vP); vec2 c=vP.xz-uObj.xz; GND G; 
+void main(){ vec3 V=normalize(uEye-vP); vec2 c=vP.xz-uObj.xz; GND G; vec3 N=vec3(0.,1.,0.);
+  if(LF_GC){ ivec2 at=ivec2(gl_FragCoord.xy); vec4 g0=texelFetch(uG0,at,0), g1=texelFetch(uG1,at,0); G.c=g0.rgb; G.g=g0.a; G.r=g1.z; G.s=g1.w; G.h=0.; N=vec3(g1.x,sqrt(max(1.-dot(g1.xy,g1.xy),0.)),g1.y); }   /* worked out once for this view (mm_speed.js) */
+  else {
   if(LF_GROUND) G=ground(vP.xz); else { G.c=uFloorC; G.h=0.; G.r=.24; G.g=uKind==0?.36:uKind==10||uKind==4||uKind==16?.6:0.; G.s=0.; }
-  vec3 dx=dFdx(vP), dy=dFdy(vP); float hx=dFdx(G.h), hy=dFdy(G.h), det=dx.x*dy.z-dx.z*dy.x; vec3 N=vec3(0.,1.,0.);
-  if(abs(det)>1e-12){ vec2 g=vec2(hx*dy.z-hy*dx.z,hy*dx.x-hx*dy.x)/det; N=normalize(vec3(-g.x,1.,-g.y)); }
+  vec3 dx=dFdx(vP), dy=dFdy(vP); float hx=dFdx(G.h), hy=dFdy(G.h), det=dx.x*dy.z-dx.z*dy.x;
+  if(abs(det)>1e-12){ vec2 g=vec2(hx*dy.z-hy*dx.z,hy*dx.x-hx*dy.x)/det; N=normalize(vec3(-g.x,1.,-g.y)); } }
   float sh=mix(1.,LF_SOFT?softShadow(vP):mmShadow(vP,vec3(0.,1.,0.)),uFloorP.w), nl=max(dot(N,uKeyD),0.), ao, oc;
-  if(LF_AO){ vec2 q=vec2(c.x*uAoR.x-c.y*uAoR.y,c.x*uAoR.y+c.y*uAoR.x)/uAoE; float k=1.-smoothstep(.8,1.,max(abs(q.x),abs(q.y))); ao=mix(1.,texture(uAoT,q*.5+.5).r,k); oc=1.-ao; }
+  if(LF_AO){ vec2 q=vec2(c.x*uAoR.x-c.y*uAoR.y,c.x*uAoR.y+c.y*uAoR.x)/uAoE; float k=1.-smoothstep(.8,1.,LF_NEAR?length(q):max(abs(q.x),abs(q.y))); ao=mix(1.,texture(uAoT,q*.5+.5).r,k); oc=1.-ao; }
   else { vec3 D=uObj.xyz-vP; float d=length(D); oc=clamp(uObj.w*uObj.w/max(d*d,1e-3),0.,1.)*max(D.y/d,0.); ao=1.-uFloorP.z*oc; }
   vec3 key=uKeyC*nl*sh*.3183099;
   if(LF_CAUS){ vec2 q=(vP.xz-uCauP.xy)/uCauP.z*.5+.5; if(q.x>0.&&q.x<1.&&q.y>0.&&q.y<1.) key+=uKeyC*max(uKeyD.y,0.)*.3183099*min(textureLod(uCau,q,uCauP.w).rgb,vec3(30.))*uCauC.a; }
@@ -3633,15 +3782,15 @@ void main(){ vec3 V=normalize(uEye-vP); vec2 c=vP.xz-uObj.xz; GND G;
   shellVs: `
 layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec2 aUv; layout(location=3) in vec4 aT;
 uniform mat4 uVP,uM; uniform vec4 uFz; uniform vec3 uEye; out vec3 vP,vN,vO,vNo; out vec2 vUv; out float vH;
-void main(){ vH=(float(gl_InstanceID)+1.)/uFz.y; vec3 p=aP+aN*uFz.x*vH; p.y-=uFz.w*uFz.x*vH*vH; vec4 w=uM*vec4(p,1.); vP=w.xyz; vN=mat3(uM)*aN; vNo=aN; vUv=aUv; vO=aP; gl_Position=dot(normalize(vN),normalize(uEye-vP))>.62?vec4(0.,0.,-9.,1.):uVP*w; }`,
+void main(){ vH=(uFz.y-float(gl_InstanceID))/uFz.y;   /* the tips first: what they cover is then never worked out */ vec3 p=aP+aN*uFz.x*vH; p.y-=uFz.w*uFz.x*vH*vH; vec4 w=uM*vec4(p,1.); vP=w.xyz; vN=mat3(uM)*aN; vNo=aN; vUv=aUv; vO=aP; gl_Position=dot(normalize(vN),normalize(uEye-vP))>.46?vec4(0.,0.,-9.,1.):uVP*w; }`,
   shellFs: `
-void main(){ vec3 V=normalize(uEye-vP), N=normalize(vN); float nv=dot(N,V); if(nv>.44||nv<-.3) discard;
+void main(){ vec3 V=normalize(uEye-vP), N=normalize(vN); float nv=dot(N,V); if(nv>.35||nv<-.3) discard;
   vec3 c=(vO+vec3(sin(vO.y*31.+vO.z*17.),0.,cos(vO.y*27.+vO.x*19.))*uFz.x*.35*vH*vH)*uFz.z, r=mmH3(floor(c)); vec3 q=fract(c)-.5-(r-.5)*.5;
-  float len=.45+.55*r.y, w=.5*(1.-vH/len), d=length(q), a=vH>len?0.:1.-smoothstep(w,w+.12,d); a*=smoothstep(.44,.22,nv+.18*(r.z-.5)); if(a<.12) discard;
+  float len=.45+.55*r.y; if(vH>len) discard; float w=.5*(1.-vH/len), d=length(q), a=1.-smoothstep(w,w+.12,d); a*=smoothstep(.35,.16,nv+.16*(r.z-.5)); if(a<.12) discard;
   vec3 base; if(uTexOn==1){ vec3 n=abs(vNo), sg=vec3(vNo.x<0.?-1.:1.,vNo.y<0.?-1.:1.,vNo.z<0.?-1.:1.), O=vO*uMap.z; vec2 t=uMap.w<.5?vUv*uMap.xy:n.x>n.y&&n.x>n.z?vec2(-sg.x*O.z,O.y)+.37:n.y>n.z?vec2(O.x,-sg.y*O.z)+.71:vec2(sg.z*O.x,O.y); base=textureLod(uTAlb,t,3.).rgb*uTint; }
   else if(uPat==12) base=mix(uBase,uBase2,r.z*.55)*(.9+.2*r.x); else { MMPat pt=mmPattern(vO); base=mix(uBase,uBase2,pt.m)*pt.v; }
-  float l=dot(N,uKeyD), sh=smoothstep(-.35,.45,l); vec3 col=base*(uKeyC*sh*.3183099*max((l+.4)/1.4,0.)+mmIrr(N))*mix(.74,1.12,vH)*(.8+.4*r.x);
-  col+=mmIrr(N)*uSheen.rgb*.35*vH; o=vec4(col,min(a*1.3,1.)); }`,
+  float l=dot(N,uKeyD), sh=smoothstep(-.35,.45,l); vec3 ir=mmIrr(N), col=base*(uKeyC*sh*.3183099*max((l+.4)/1.4,0.)+ir)*mix(.74,1.12,vH)*(.8+.4*r.x);
+  col+=ir*uSheen.rgb*.35*vH; o=vec4(col,min(a*1.3,1.)); }`,
   /* the shadow map's shader for a shape with holes */
   holeFs: `
 void main(){ vec2 u=vUv*uMap.xy; if(uTexOn==1){ if(texture(uTH,u).r<uLkC.x*.5) discard; } else if(mmPat2(u,.5).m>.5) discard; o=vec4(1.); }`,
@@ -3955,7 +4104,7 @@ uniform sampler2D uTAlb,uTNrm,uTOrh,uTH,uTCone; uniform vec4 uTex,uPom,uWet,uCon
 vec2 mmGX,mmGY; float mmDep,mmFk,mmLod,mmPx,mmIt;
 /* uTCone: a half-size map baked beside the heights. Red: how far across the map a ray may go for each unit it is above green, without meeting anything
    (uCone.x = that distance at red 1). Green: a level (in steps of uCone.y) no lower than anything around that texel. uCone.z: one and a half texels. */
-float mmHt(vec2 uv){ return textureGrad(uTH,uv,mmGX,mmGY).r; }
+float mmHt(vec2 uv){ return LK_STEP?textureLod(uTH,uv,mmLod).r:textureGrad(uTH,uv,mmGX,mmGY).r; }   /* the level is the same for the whole search: worked out once */
 vec2 mmPom(vec2 uv,vec3 V,out float dh){
   dh=1.-mmHt(uv); int me=int(uPom.x+.5);
   if(me==0||mmDep<1e-4) return uv;
@@ -4295,8 +4444,13 @@ vec3 room(vec3 d){ float h=max(d.y,0.), gnd=smoothstep(.02,-.08,d.y);
     if (this.p)
       return this.p;
     const H = '#version 300 es\nprecision highp float; precision highp int; precision highp samplerCube;\nin vec2 vUv; out vec4 o;\n';
+    const src = H + this.glsl + 'void main(){ o=vec4(room(faceDir(gl_FragCoord.xy)),1.); }';
+    let gen = null;
     this.p = {
-      gen: program(H + this.glsl + 'void main(){ o=vec4(room(faceDir(gl_FragCoord.xy)),1.); }'),
+      /* all the rooms in one shader: built only if asked for (mm_sky.js has one for each room) */
+      get gen() {
+        return gen || (gen = program(src));
+      },
       /* uMode 0: the room as a surface of roughness uRough reflects it (GGX lobe round the mirror direction); 1: the soft light a matte surface gets */
       pre: program(H + `uniform samplerCube uSrc; uniform float uRough,uSrcSize,uSize,uMode; uniform int uFace;
 vec3 faceDir(vec2 fc){ vec2 st=fc/uSize*2.-1.; float s=st.x,t=st.y; vec3 d;
@@ -4683,7 +4837,7 @@ const MM_SHADER_CATALOG = { "generated": "tools/mm_shader_scan.cjs", "total": 20
    ===================================================================== */
 const MaterialManagerFX = {
   id: 'material_manager', name: 'Material Manager', tag: '800 known materials · shape tool · every material shader',
-  blurb: 'Pick a shape and a material. The library holds 300 real materials, each with its look (colour, metal, roughness, how it bends and tints light, coat, sheen, glow, pattern) and its feel (density, friction, bounce). Every number is a slider: change one and save it as your own. Drag to orbit, pinch or scroll to zoom.',
+  blurb: 'Pick a shape and a material. The library holds 800 real materials, each with its look (colour, metal, roughness, how it bends and tints light, coat, sheen, glow, pattern) and its feel (density, friction, bounce). Every number is a slider: change one and save it as your own. Drag to orbit, pinch or scroll to zoom.',
   postDefaults: { renderScale: 1, bloom: .3, bloomThresh: 1.6, vignette: .15, grain: 0, tonemap: 'PBR Neutral' },
   MASKS: ['All over', 'In the cracks', 'Where the second colour is not'],
   HITS: ['metal', 'concrete', 'wood', 'glass', 'plastic', 'rubber', 'ceramic', 'cloth', 'flesh', 'dirt', 'water', 'ice', 'snow', 'lava'],
@@ -4907,9 +5061,13 @@ const MaterialManagerFX = {
     this.curMat = P.material;
     const sid = PE_SHAPES.idOf(P.shape), det = this.detailOf ? this.detailOf(P) : ['Low', 'Medium', 'High'].indexOf(P.detail), rnd = P.lkEdge !== false, key = sid + det + rnd;
     if (!this.mesh || this.meshKey !== key) {
-      if (this.mesh)
-        this.mesh.dispose();
-      this.mesh = PE_SHAPES.upload(gl, PE_SHAPES.make(sid, det < 0 ? 1 : det, rnd));
+      if (this.meshFor)
+        this.mesh = this.meshFor(sid, det < 0 ? 1 : det, rnd);
+      else {
+        if (this.mesh)
+          this.mesh.dispose();
+        this.mesh = PE_SHAPES.upload(gl, PE_SHAPES.make(sid, det < 0 ? 1 : det, rnd));
+      }
       this.meshKey = key;
     }
     if (!this.env || this.env.name !== P.env || this.env.S !== this.roomSize(P)) {
@@ -5100,7 +5258,7 @@ const MaterialManagerFX = {
   layOf(S, rec, geo, tex) {
     /* a texture has a size in metres; a pattern keeps the repeats it has always had on each shape (geo.base at pattern size 1) */
     const sc = Math.max(S.scale || 1, .01), tile = tex ? Math.max(S.tile || 1, .05) : geo.size[0] / (geo.base[0] * sc), mode = S.mapping || 'Auto';
-    const tri = mode === 'From three sides' || (mode === 'Auto' && !!tex && !!(rec && rec.ptgIso) && geo.id === 'sphere');
+    const tri = mode === 'From three sides' || (mode === 'Auto' && !!tex && !!(rec && rec.ptgIso) && (geo.id === 'sphere' || geo.sym));
     const raw = tex ? [geo.size[0] / tile, geo.size[1] / tile] : [geo.base[0] * sc, geo.base[1] * sc];
     const rep = mode === 'Texture coordinates, any repeat' ? raw : PE_SHAPES.repeats(geo, null, [1, 1], raw);
     return { tri, rep, uMap: [rep[0], rep[1], 1 / tile, tri ? 1 : 0], uPatR: tri ? [64, 64] : [Math.ceil(rep[0] - 1e-4), Math.ceil(rep[1] - 1e-4)] };
@@ -5227,6 +5385,9 @@ const MaterialManagerFX = {
     gl.depthMask(true);
     gl.disable(gl.BLEND);
     if (o.back && needBack) {
+      /* the back is read from outside the shape's box too: all of it is drawn */
+      if (this.scOn)
+        gl.disable(gl.SCISSOR_TEST);
       target(o.back);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -5234,6 +5395,8 @@ const MaterialManagerFX = {
       gl.cullFace(gl.FRONT);
       use(this.p.back, { uVP: cam.VP, uM: M, uEye: cam.eye });
       mesh.draw();
+      if (this.scOn)
+        gl.enable(gl.SCISSOR_TEST);
     }
     target(dst);
     if (two)
@@ -5249,7 +5412,7 @@ const MaterialManagerFX = {
     if (!o.out)
       this.fitNow = prog !== this.p.mat;
     /* 3: a shape that covers itself (the torus) has its depth laid down first, so each pixel is shaded once */
-    const pre = F.pre && !o.out && !holes && mesh.geo.id === 'torus';
+    const pre = F.pre && !o.out && !holes && (mesh.geo.id === 'torus' || mesh.geo.id === 'vase');
     if (pre) {
       gl.colorMask(false, false, false, false);
       use(this.p.depth, { uVP: cam.VP, uM: M });
@@ -5364,7 +5527,7 @@ const MaterialManagerFX = {
     const M = this.model(this.spinA);
     /* the key light's view of the shape, into the shadow map. 4: only when that view, the shape or its turn has changed (a ball looks the same turned) */
     if (shOn) {
-      const a = this.mesh.geo.id === 'sphere' ? 0 : this.spinA, K = this.shK || (this.shK = new Float64Array(16));
+      const a = this.mesh.geo.id === 'sphere' || this.mesh.geo.sym ? 0 : this.spinA, K = this.shK || (this.shK = new Float64Array(16));
       const hk = this.holeKey(P, m, MU, tex);
       let same = F.shKeep && this.shMesh === this.mesh && this.shA === a && this.shHole === hk;
       for (let i = 0; same && i < 16; i++)
@@ -5394,10 +5557,15 @@ const MaterialManagerFX = {
     const bgMode = this.skyMode(P), blur = .42, floorOn = P.floor && cam.eye[1] > .02;
     const O = { spin: this.spinA, M, back: TS.backT, shM: C.shM, shP: C.shP, tex, S: P, rec: C.rec, msaa: !!ms, main: 1 };
     this.before(P, C, MU, tex, O, w, h);
-    let lay;
-    target(dst);
-    gl.disable(gl.BLEND);
-    if (F.bgLast) {
+    /* v219 (mm_speed.js): the floor and the backdrop laid down apart, and kept while they do not change; only the shape's part of the screen has four samples */
+    let lay = this.under ? this.under(P, C, MU, O, ms, rt, w, h, bgMode, blur, floorOn) : null;
+    const laid = !!lay;
+    if (!laid) {
+      target(dst);
+      gl.disable(gl.BLEND);
+    }
+    if (laid) { }
+    else if (F.bgLast) {
       /* 7: the shape, then the floor, then the backdrop at the far end of the depth range: nothing is shaded and then covered */
       gl.enable(gl.DEPTH_TEST);
       gl.depthMask(true);
@@ -5431,7 +5599,9 @@ const MaterialManagerFX = {
     /* to the effect's target (stretched back up when fewer pixels were drawn) */
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.CULL_FACE);
-    if (ms) {
+    if (laid)
+      this.finalBlit(P, rt, out);
+    else if (ms) {
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, ms.fb);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, rt.fb);
       gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
@@ -6437,7 +6607,7 @@ Object.assign(MaterialManagerFX, {
     let V = C.get(key);
     if (!V) {
       /* where shaders cannot be built in the background, wait until the material has stayed the same for a moment, so a slider being dragged does not stutter */
-      if (!this.kpsc) {
+      if (!this.kpsc && this.p.mat) {
         if (this.fitWant !== key) {
           this.fitWant = key;
           this.fitSince = now;
@@ -6809,8 +6979,8 @@ Object.assign(MaterialManagerFX, {
    @after engine/material_manager/mm_fast.js
    Settings are in the Speed folder (Finer materials and Smoother fine patterns change the picture a little for the better; the rest do not when still).
    automatic quality   watches the time between drawn frames; under about 40 a second it draws moving frames smaller, then with fewer relief steps and
-       no 4x smoothing. A still picture is always drawn in full. If going smaller does not help (a browser that is held to 30), it
-       goes back to full and leaves it.
+   no 4x smoothing. A still picture is always drawn in full. If going smaller does not help (a browser that is held to 30), it
+   goes back to full and leaves it.
    frame cap           60 or 30 drawn frames a second while things move, for a cooler phone
    phone textures      a 256 px set first, then 512; on a phone with little memory (or one that has lost its graphics) fewer workers and a smaller cache
    shaders by need     the one-for-all shader is not built at the start: the fitted one is, and the big one only when the library needs it
@@ -6851,7 +7021,7 @@ const MM_LS = {
       F.auto = P.spAuto !== false;
       F.cap = P.spCap === '30' ? 30 : P.spCap === '60' ? 60 : 0;
       F.quick = P.spTex !== false;
-      F.uFast2[3] = P.spConvex !== false && P.shadows && this.mesh && this.mesh.geo.id !== 'torus' ? 1 : 0;
+      F.uFast2[3] = P.spConvex !== false && P.shadows && this.mesh && !['torus', 'vase', 'cloth'].includes(this.mesh.geo.id) ? 1 : 0;
       return F;
     },
     matU(m, t) {
@@ -6923,7 +7093,7 @@ const MM_LS = {
     /* ---------- shaders by need ---------- */
     progs(G) {
       const P = typeof state !== 'undefined' && state[this.id] ? state[this.id].fx : {};
-      const lazy = P.spSplit !== false && P.spFit !== false && P.spBg !== false && !!gl.getExtension('KHR_parallel_shader_compile');
+      const lazy = P.spSplit !== false && P.spFit !== false && P.spBg !== false && (P.spStart !== false || !!gl.getExtension('KHR_parallel_shader_compile'));
       const p = was.progs.call(this, lazy ? Object.assign({}, G, { noMat: 1 }) : G);
       this.matX = null;
       return p;
@@ -7173,12 +7343,12 @@ const MM_SKY_PICS = {
    Predator Engine · material manager · skies, focus and glow (material_manager/mm_sky.js): twelve more rooms for MM_ENV, and the display half of
    MaterialManagerFX. v216.   @after engine/material_manager/mm_env.js
    rooms       MM_ENV gets twelve painted places beside its five simple ones. A room is one function of direction, sky(d), so the backdrop, the
-         reflections, the light through glass and the soft light on matte things all come from the same place and always agree.
+     reflections, the light through glass and the soft light on matte things all come from the same place and always agree.
    focus       the backdrop is out of focus the way a lens does it: every direction averaged over a disc, bright lights kept bright, so lamps turn into
-         discs. Worked out once into a cube when the room or the blur changes, one read a pixel after that. Blur 0 draws the room directly, sharp.
+     discs. Worked out once into a cube when the room or the blur changes, one read a pixel after that. Blur 0 draws the room directly, sharp.
    floor       smooth things reflect the floor they stand on, with the shape's shadow on it (one shadow read); glowing things light it
    glow        the material shader writes how much of a pixel is its own light into the fourth channel; the bloom's first pass spreads that light
-         whatever its brightness, and everything else only above the usual threshold
+     whatever its brightness, and everything else only above the usual threshold
    picker      a button on the bottom bar opens the rooms with a small picture of each (mm_sky_pics.js, made once from the same shaders)
    ===================================================================== */
 {
@@ -7469,11 +7639,7 @@ void main(){ vec3 N=faceDir(gl_FragCoord.xy); if(uRad<.002){ o=vec4(textureLod(u
       const P = state[this.id].fx, k = P.glowBloom;
       if (this.stillNow || !(k > 0) || typeof PP === 'undefined')
         return was.ownPost.call(this, sc, post, t, light);
-      if (!this.preE)
-        this.preE = frag(`uniform sampler2D uSrc;uniform vec2 uTexel;uniform float uThresh,uKnee,uEmB;
-          void main(){ vec2 d=uTexel; vec4 a=texture(uSrc,vUv-d), b=texture(uSrc,vUv+d), c=texture(uSrc,vUv+vec2(d.x,-d.y)), e=texture(uSrc,vUv+vec2(-d.x,d.y)); vec3 s=(a.rgb+b.rgb+c.rgb+e.rgb)*.25;
-            float em=max((a.a+b.a+c.a+e.a)*.25-1.,0.), br=max(s.r,max(s.g,s.b)), k=clamp(br-uThresh+uKnee,0.,2.*uKnee), f=clamp(em/max(br,1e-3),0.,1.); k=k*k/(4.*uKnee+1e-4);
-            o=vec4(min(s*max(k,br-uThresh)/max(br,1e-4)*(1.-f)+s*f*uEmB,vec3(24.)),1.); }`);
+      this.preMake();
       const old = PP.pre;
       gl.useProgram(this.preE.p);
       gl.uniform1f(this.preE.u.uEmB, k * 1.4);
@@ -7484,6 +7650,13 @@ void main(){ vec3 N=faceDir(gl_FragCoord.xy); if(uRad<.002){ o=vec4(textureLod(u
       finally {
         PP.pre = old;
       }
+    },
+    preMake() {
+      if (!this.preE)
+        this.preE = frag(`uniform sampler2D uSrc;uniform vec2 uTexel;uniform float uThresh,uKnee,uEmB;
+          void main(){ vec2 d=uTexel; vec4 a=texture(uSrc,vUv-d), b=texture(uSrc,vUv+d), c=texture(uSrc,vUv+vec2(d.x,-d.y)), e=texture(uSrc,vUv+vec2(-d.x,d.y)); vec3 s=(a.rgb+b.rgb+c.rgb+e.rgb)*.25;
+            float em=max((a.a+b.a+c.a+e.a)*.25-1.,0.), br=max(s.r,max(s.g,s.b)), k=clamp(br-uThresh+uKnee,0.,2.*uKnee), f=clamp(em/max(br,1e-3),0.,1.); k=k*k/(4.*uKnee+1e-4);
+            o=vec4(min(s*max(k,br-uThresh)/max(br,1e-4)*(1.-f)+s*f*uEmB,vec3(24.)),1.); }`);
     },
     nav(P) {
       was.nav.call(this, P);
@@ -7533,8 +7706,8 @@ void main(){ vec3 N=faceDir(gl_FragCoord.xy); if(uRad<.002){ o=vec4(textureLod(u
    Twenty things that make a material look more like the real one for little work. Each has a setting in the Finish folder; all of them off is the
    picture of v216, pixel for pixel. A material pays only for the ones that suit it (lookU decides), because its fitted shader leaves the rest out.
    on the floor      ground that fits each room, a shadow that softens with distance, shade under the real shape (worked out once a shape, on the
-     processor), a mirror image in smooth floors (the shape drawn again at half size), light bent through clear shapes (20,736 rays, only when
-     something moved)
+   processor), a mirror image in smooth floors (the shape drawn again at half size), light bent through clear shapes (20,736 rays, only when
+   something moved)
    on the shape      edge wear, smudges, slow colour variation, rough body light, skin, calm films, glints, holes, fuzz, moving glow, rounded edges
    in the picture    a finer shape when it fills the screen, relief without step lines, three lays joined by height, a little noise against bands
    ===================================================================== */
@@ -7565,8 +7738,8 @@ void main(){ vec3 N=faceDir(gl_FragCoord.xy); if(uRad<.002){ o=vec4(textureLod(u
       return this._schema = out;
     } });
   const Z = [0, 0, 0, 0], RE = {
-    fuzz: [[/^seal|grass pavers|bitumen|waxed|powder|leather|rocks$|alien|cliff$/i, null], [/grass|meadow/i, [.085, 30, 9, .5]], [/fur\b|sheepskin|tarantula|bumblebee|chick down/i, [.075, 58, 9, .3]], [/coat \(chest|fawn coat|dalmatian|zebra|cow hide|hide \(mossy/i, [.022, 75, 5, .2]],
-      [/moss\b|mossy/i, [.035, 60, 6, 0]], [/carpet|towel|moquette|steel wool/i, [.03, 62, 6, .1]], [/wool|fleece|tweed/i, [.022, 85, 5, .1]], [/felt|velvet|suede|moleskin/i, [.01, 110, 4, 0]]],
+    fuzz: [[/^seal|grass pavers|bitumen|waxed|powder|leather|rocks$|alien|cliff$/i, null], [/grass|meadow/i, [.085, 30, 7, .5]], [/fur\b|sheepskin|tarantula|bumblebee|chick down/i, [.075, 58, 7, .3]], [/coat \(chest|fawn coat|dalmatian|zebra|cow hide|hide \(mossy/i, [.022, 75, 5, .2]],
+      [/moss\b|mossy/i, [.035, 60, 5, 0]], [/carpet|towel|moquette|steel wool/i, [.03, 62, 5, .1]], [/wool|fleece|tweed/i, [.022, 85, 4, .1]], [/felt|velvet|suede|moleskin/i, [.01, 110, 3, 0]]],
     skin: /skin\b(?! \()|human skin|lips|tongue|tissue|flesh|pig skin/i, hole: /^chain-link|^lace|^sports mesh|^perforated (metal|sheet)|^bar grating/i,
     vary: /Stone|Wood|Ground|Roads|Walls|Organic|Interior/
   };
@@ -7601,8 +7774,9 @@ void main(){ vec3 N=faceDir(gl_FragCoord.xy); if(uRad<.002){ o=vec4(textureLod(u
       if (P.lkFlow !== false && m.glow > 0 && (hit === 'lava' || m.pattern === 'cracks' || m.pattern === 'nebula'))
         C[1] = /lightning/i.test(nm) ? 3 : hit === 'lava' || /galaxy|nebula|ghost/i.test(nm) ? 1 : 2;
       C[2] = P.lkJit !== false && T ? 1 : 0;
-      D[0] = { cube: 1, pyramid: 2, plane: 3 }[sh] || 0;
-      const f = [A[0], A[1], A[2], A[3], B[0], B[1], B[2], B[3], C[0], C[1], C[2]];
+      C[3] = P.spRelief !== false && T ? 1 : 0;
+      D[0] = { cube: 1, pyramid: 2, plane: 3, cylinder: 4 }[sh] || 0;
+      const f = [A[0], A[1], A[2], A[3], B[0], B[1], B[2], B[3], C[0], C[1], C[2], C[3]];
       let fz = null;
       if (P.lkFuzz > 0)
         for (const [r, v] of RE.fuzz)
@@ -7619,7 +7793,7 @@ void main(){ vec3 N=faceDir(gl_FragCoord.xy); if(uRad<.002){ o=vec4(textureLod(u
     },
     /* the fitted shader's switches, written in as true or false */
     lookSub(m, sub) {
-      const K = this.lookU(m), names = ['uLkA.x', 'uLkA.y', 'uLkA.z', 'uLkA.w', 'uLkB.x', 'uLkB.y', 'uLkB.z', 'uLkB.w', 'uLkC.x', 'uLkC.y', 'uLkC.z'];
+      const K = this.lookU(m), names = ['uLkA.x', 'uLkA.y', 'uLkA.z', 'uLkA.w', 'uLkB.x', 'uLkB.y', 'uLkB.z', 'uLkB.w', 'uLkC.x', 'uLkC.y', 'uLkC.z', 'uLkC.w'];
       MM_LOOK_GLSL.flags.forEach((f, i) => sub(`#define ${f} (${names[i]}>0.)`, `#define ${f} ${K.on[i]}`));
     },
     matU(m, t) {
@@ -7690,9 +7864,9 @@ void main(){ vec3 N=faceDir(gl_FragCoord.xy); if(uRad<.002){ o=vec4(textureLod(u
     update(dt, t, P) {
       was.update.call(this, dt, t, P);
       const g = this.mesh && this.mesh.geo;
-      if (!g || P.lkRound === false || this.fineId === g.id || (g.id !== 'sphere' && g.id !== 'torus') || typeof canvas === 'undefined')
+      if (!g || P.lkRound === false || this.fineId === g.id || (g.id !== 'sphere' && g.id !== 'torus' && !g.seg) || typeof canvas === 'undefined')
         return;
-      const px = g.radius / Math.max(P.camDist * Math.tan(P.fov * Math.PI / 360), .1) * canvas.height / 2, n = g.id === 'sphere' ? Math.sqrt(g.verts * 2) : Math.sqrt(g.verts * 2.9);
+      const px = g.radius / Math.max(P.camDist * Math.tan(P.fov * Math.PI / 360), .1) * canvas.height / 2, n = g.seg ? g.seg : g.id === 'sphere' ? Math.sqrt(g.verts * 2) : Math.sqrt(g.verts * 2.9);
       if (px * (1 - Math.cos(Math.PI / n)) > .3) {
         this.fineId = g.id;
         this.build(P);
@@ -7732,10 +7906,10 @@ void main(){ vec3 N=faceDir(gl_FragCoord.xy); if(uRad<.002){ o=vec4(textureLod(u
     /* ---------- the shade under the shape: from each spot of floor, how much of the sky the shape leaves free ---------- */
     aoFor(geo) {
       const id = geo.id;
-      if (this.lkAoT && this.lkAoT.id === id)
-        return this.lkAoT;
-      if (this.lkAoT)
-        gl.deleteTexture(this.lkAoT.tex);
+      /* 16 KB a shape: every one that has been worked out is kept */
+      const kept = this.lkAoK || (this.lkAoK = new Map());
+      if (kept.has(id))
+        return kept.get(id);
       const N = 128, E = 2.8, D = new Uint8Array(N * N), cs = Math.cos(.26), sn = Math.sin(.26), H = Math.hypot, A = Math.abs, X = Math.max;
       const sd = id === 'torus' ? (x, y, z) => H(H(x, y - 1.12) - .78, z) - .34 : id === 'cube' ? (x, y, z) => {
         const a = A(x) - .8, b = A(y - .8) - .8, c = A(z) - .8;
@@ -7750,8 +7924,44 @@ void main(){ vec3 N=faceDir(gl_FragCoord.xy); if(uRad<.002){ o=vec4(textureLod(u
         const r = Math.sqrt((i + .5) / n), a = i * 2.39996323;
         R.push([r * Math.cos(a), Math.sqrt(1 - r * r), r * Math.sin(a)]);
       }
+      /* a turned shape is the same all the way round: one line of spots from the middle out, spun */
+      if (geo.prof) {
+        const Q = geo.prof, ln = new Float32Array(97), dist = (r, y) => {
+          let m = 1e9;
+          for (let k = 1; k < Q.length; k++) {
+            const ax = Q[k - 1][0], ay = Q[k - 1][1], bx = Q[k][0] - ax, by = Q[k][1] - ay, t = Math.max(0, Math.min(1, ((r - ax) * bx + (y - ay) * by) / (bx * bx + by * by || 1))), dx = r - ax - bx * t, dy = y - ay - by * t;
+            m = Math.min(m, dx * dx + dy * dy);
+          }
+          return Math.sqrt(m) - .004;
+        };
+        for (let i = 0; i <= 96; i++) {
+          const x = i / 96 * E * 1.42;
+          let free = 0;
+          for (const d of R) {
+            let t = .004, f = 1;
+            for (let k = 0; k < 22; k++) {
+              const s = dist(H(x + d[0] * t, d[2] * t), .003 + d[1] * t);
+              f = Math.min(f, X(0, s) * 9 / t);
+              if (s < .003) {
+                f = 0;
+                break;
+              }
+              t += X(s, .006);
+              if (t > 4 || d[1] * t > 2.4)
+                break;
+            }
+            free += f;
+          }
+          ln[i] = free / n;
+        }
+        for (let j = 0; j < N; j++)
+          for (let i = 0; i < N; i++) {
+            const q = Math.min(H((i + .5) / N * 2 - 1, (j + .5) / N * 2 - 1) / 1.42 * 96, 95.99), k = Math.floor(q);
+            D[j * N + i] = Math.round(255 * (ln[k] + (ln[k + 1] - ln[k]) * (q - k)));
+          }
+      }
       const half = id !== 'plane';
-      for (let j = 0; j < (half ? N / 2 : N); j++)
+      for (let j = 0; j < (geo.prof ? 0 : half ? N / 2 : N); j++)
         for (let i = 0; i < N / 2; i++) {
           const x = ((i + .5) / N * 2 - 1) * E, z = ((j + .5) / N * 2 - 1) * E;
           let free = 0;
@@ -7783,7 +7993,9 @@ void main(){ vec3 N=faceDir(gl_FragCoord.xy); if(uRad<.002){ o=vec4(textureLod(u
       for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
         gl.texParameteri(gl.TEXTURE_2D, k, v);
       gl.bindTexture(gl.TEXTURE_2D, null);
-      return this.lkAoT = { id, tex, E };
+      const made = { id, tex, E };
+      kept.set(id, made);
+      return made;
     },
     /* ---------- before the scene: light through a clear shape, and the shape as a smooth floor shows it ---------- */
     before(P, C, MU, tex, O, w, h) {
@@ -7873,8 +8085,8 @@ void main(){ vec3 N=faceDir(gl_FragCoord.xy); if(uRad<.002){ o=vec4(textureLod(u
       const P = state[this.id].fx, E = this.env;
       if (E.none)
         return;
-      const f = [P.lkFloor !== false, P.lkShadow !== false, P.lkAo !== false, !!this.lkC, !!this.lkM, P.lkGlint > 0], any = f.slice(0, 5).some(Boolean);
-      const names = ['LF_GROUND', 'LF_SOFT', 'LF_AO', 'LF_CAUS', 'LF_MIR', 'LF_GLINT'], G = PE_MAT_GLSL;
+      const f = [P.lkFloor !== false, P.lkShadow !== false, P.lkAo !== false, !!this.lkC, !!this.lkM, P.lkGlint > 0, !!this.gcOn, P.spUnder !== false], any = f.slice(0, 5).some(Boolean);
+      const names = ['LF_GROUND', 'LF_SOFT', 'LF_AO', 'LF_CAUS', 'LF_MIR', 'LF_GLINT', 'LF_GC', 'LF_NEAR'], G = PE_MAT_GLSL;
       const X = any && this.lkProg('floor' + E.kind + f.map(v => v ? 1 : 0).join(''), () => G.look.floorFs.replace('const int uKind=0;', `const int uKind=${E.kind};\n` + names.map((n, i) => `#define ${n} ${f[i]}\n`).join('')), G.floorVs);
       if (!X)
         return was.drawFloor.call(this, cam, L, C, m, bgMode, blur);
@@ -7887,7 +8099,7 @@ void main(){ vec3 N=faceDir(gl_FragCoord.xy); if(uRad<.002){ o=vec4(textureLod(u
       const D = this.lkDst || { w: canvas.width, h: canvas.height };
       use(X, { uVP: cam.VP, uEye: cam.eye, uObj: [cam.c[0], cam.c[1], cam.c[2], cam.r], uSize: 30, uFloorC: E.floor, uFloorP: [E.fade || 22, blur, .6, q ? 1 : 1 - .7 * m.trans * (1 - m.metal)], uBgMode: { i: bgMode }, uBgC: C.bgC, ...L.U,
         uShM: C.shM, uShP: C.shP, uFast: F.uFast, uFast2: F.uFast2, uGlowC: this.glowOf(m), uShK: [Math.min(.14, 2.6 * ang / (2 * R)), 13.5 * ang / (2 * R), 0, 0], uAoT: ao || this.white, uAoR: [Math.cos(a), Math.sin(a)], uAoE: ao ? ao.E : 1,
-        uMir: this.lkM || this.white, uMirP: [1 / D.w, 1 / D.h, this.lkM ? this.lkM.h / (2 * Math.tan(P.fov * Math.PI / 360) * P.camDist) * .55 : 0, 0], uCau: q ? q.T : this.white, uCauP: q ? q.p : Z, uCauC: [0, 0, 0, q ? q.k : 0], uLkD: [0, 0, E.kind === 11 ? .006 : .004, 0] });
+        uMir: this.lkM || this.white, uMirP: [1 / D.w, 1 / D.h, this.lkM ? this.lkM.h / (2 * Math.tan(P.fov * Math.PI / 360) * P.camDist) * .55 : 0, 0], uCau: q ? q.T : this.white, uCauP: q ? q.p : Z, uCauC: [0, 0, 0, q ? q.k : 0], uLkD: [0, 0, E.kind === 11 ? .006 : .004, 0], ...(this.gcOn ? { uG0: this.gc.T[0], uG1: this.gc.T[1] } : null) });
       this.bindLight(X);
       if (X.u.uShD != null) {
         gl.activeTexture(gl.TEXTURE0 + 12);
@@ -7957,6 +8169,1615 @@ void main(){ vec3 N=faceDir(gl_FragCoord.xy); if(uRad<.002){ o=vec4(textureLod(u
       if (this.lkMT)
         this.lkMT.dispose();
       this.lkMT = null;
+    }
+  });
+}
+
+/* =====================================================================
+   Predator Engine · material manager · the tools (material_manager/mm_tools.js): what you can do with a material besides looking at it. v218.
+   @after engine/material_manager/mm_look.js
+   Opened from the dots on the bottom bar:
+   compare       two materials on the same shape in the same light, with a divider to drag. Each side keeps its own record of what has changed, so a still
+     view costs nothing and only the side that changed is drawn again
+   undo, redo    the last 60 changes of anything in the panel (not of the camera); also Ctrl+Z and Ctrl+Shift+Z
+   colours       a strip of colours for this material: tints a texture, a clear material's inside, or a glow, whichever it has
+   similar       the twelve materials nearest to this one, by look
+   picture       the view without the buttons, as a file or to press and hold
+   share         everything about the material, shape and room as a link or a short code; and the box to paste one in
+   export        mm_export.js
+   clean view    hides every button until the picture is tapped
+   A shared code comes from someone else: every value in it is checked against the setting it is for, and names lose anything that could be markup.
+   ===================================================================== */
+{
+  const F0 = MaterialManagerFX, was = {}, S0 = Object.getOwnPropertyDescriptor(F0, 'buttons').get;
+  for (const k of ['render', 'info', 'navPlace', 'nav', 'pick', 'openLibrary', 'update', 'thumbStep', 'quality', 'freeRect', 'dispose', 'init'])
+    was[k] = F0[k];
+  const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'), VIEW = ['orbit', 'tilt', 'camDist', 'fov'], LOOKS = ['parallax', 'tile', 'tint', 'puddle'];
+  /* what a side of the comparison keeps to itself */
+  const SIDE = ['sigV', 'sigN', 'sigPV', 'quiet', 'cF', 'sigP', 'drawnAt', 'stillNow', 'infoTex', 'autoKey', 'autoRes', 'shown2', 'waitFrom', 'capAt', 'nowHole', 'stat', 'layNow', 'animWas', 'fitNow'];
+  const LIVE = 'https://dstewart3919.github.io/material-manager/';
+  const PAL = ['#f4f4f2', '#b9bcc0', '#6d7278', '#1b1c1f', '#7a1f1b', '#c8281e', '#e8622a', '#f0a21c', '#f5d547', '#a8b53a', '#3f7d33', '#1d4a33', '#1f8f86', '#3fa9d8', '#1f5fbf', '#1c2a66', '#5b3a9e', '#9b3f9e', '#d9588f', '#f2b8c6', '#5a3a22', '#9a6b3f', '#d2b48c', '#efe3c8'];
+  Object.defineProperty(F0, 'buttons', { configurable: true, enumerable: true, get() {
+      const M = MaterialManagerFX;
+      return [...S0.call(this), ['Undo', () => M.undo(-1)], ['Redo', () => M.undo(1)], ['Compare', () => M.compareAsk()], ['Tools', () => M.openTools()]];
+    } });
+  Object.assign(F0, {
+    cmp: null,
+    init() {
+      was.init.call(this);
+      /* the page may be inside claude.ai, where files are saved through it; asking takes a moment, so it is done now */
+      try {
+        if (typeof window !== 'undefined' && window.claude && window.claude.use)
+          window.claude.use('downloads').then(d => {
+            this.dl = d;
+          }, () => { });
+      }
+      catch (e) { }
+      window.addEventListener('keydown', e => {
+        if (typeof cur === 'undefined' || cur !== this || !(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z' || /INPUT|TEXTAREA|SELECT/.test((e.target || {}).tagName || '') && e.target.type !== 'range')
+          return;
+        e.preventDefault();
+        this.undo(e.shiftKey ? 1 : -1);
+      });
+      const q = typeof location !== 'undefined' && new URLSearchParams(location.search).get('mm');
+      if (q)
+        setTimeout(() => {
+          const r = this.loadCode(q);
+          this.say(r || 'Opened the shared material');
+        }, 400);
+    },
+    /* a short message that goes away by itself */
+    say(t, undoable) {
+      let d = this.sayEl;
+      if (!d) {
+        d = this.sayEl = document.createElement('div');
+        d.id = 'mmSay';
+        d.setAttribute('role', 'status');
+        document.body.append(d);
+      }
+      d.textContent = t;
+      if (undoable) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = 'Undo';
+        b.onclick = () => {
+          d.hidden = true;
+          this.undo(-1);
+        };
+        d.append(b);
+      }
+      d.hidden = false;
+      clearTimeout(this.sayT);
+      this.sayT = setTimeout(() => {
+        d.hidden = true;
+      }, 4200);
+    },
+    /* a material's settings, as picking it would set them, without touching the panel */
+    numsOf(name) {
+      const Q = {}, T = Object.create(this);
+      T.info = () => { };
+      this.apply.call(T, Q, name);
+      return Q;
+    },
+    /* ---------- compare ---------- */
+    compareAsk() {
+      this.choose = n => this.compareWith(n);
+      this.openLibrary();
+    },
+    compareWith(name) {
+      if (!this.record(name))
+        return;
+      this.cmp = { name, nums: this.numsOf(name), x: this.cmp ? this.cmp.x : null, side: {} };
+      this.wake = 2;
+      this.dockUp();
+    },
+    compareOff() {
+      this.cmp = null;
+      for (const k of ['cmpA', 'cmpB']) {
+        if (this[k])
+          this[k].dispose();
+        this[k] = null;
+      }
+      this.sigP = 1;
+      this.wake = 2;
+      this.dockUp();
+    },
+    render(out, P, t) {
+      const K = this.cmp;
+      if (!K || !this.drawnAt)
+        return was.render.call(this, out, P, t);
+      if (!this.cmpA || this.cmpA.w !== out.w || this.cmpA.h !== out.h) {
+        for (const k of ['cmpA', 'cmpB']) {
+          if (this[k])
+            this[k].dispose();
+          this[k] = FXR.gbuffer(out.w, out.h, [{}]);
+        }
+      }
+      if (K.x == null) {
+        const f = this.freeRect();
+        K.x = (f.x0 + f.x1) / 2;
+      }
+      /* 1: each side draws its own part and a little over, so that a small move of the divider needs nothing new */
+      const half = P.spHalf !== false, xa = half ? Math.min(1, Math.ceil(K.x * 16 + .3) / 16) : 1, xb = half ? Math.max(0, Math.floor(K.x * 16 - .3) / 16) : 0;
+      if (K.xa !== xa || K.xb !== xb) {
+        K.xa = xa;
+        K.xb = xb;
+        this.sigP = 1;
+        K.side.sigP = 1;
+      }
+      this.clipX = half ? [0, xa] : null;
+      was.render.call(this, this.cmpA, P, t);
+      const stA = this.stillNow, keep = {}, nums = {}, S = K.side;
+      for (const k of SIDE) {
+        keep[k] = this[k];
+        this[k] = S[k];
+      }
+      for (const k in K.nums) {
+        nums[k] = P[k];
+        P[k] = K.nums[k];
+      }
+      this.inB = 1;
+      this.clipX = half ? [xb, 1] : null;
+      let stB = 0;
+      try {
+        was.render.call(this, this.cmpB, P, t);
+        stB = this.stillNow;
+      }
+      finally {
+        this.inB = 0;
+        this.clipX = null;
+        for (const k of SIDE) {
+          S[k] = this[k];
+          this[k] = keep[k];
+        }
+        Object.assign(P, nums);
+      }
+      if (stA && stB && K.shown === K.x && !this.held() && performance.now() - (K.at || 0) < 1900) {
+        this.stillNow = 1;
+        return;
+      }
+      this.stillNow = 0;
+      K.shown = K.x;
+      K.at = performance.now();
+      if (!this.cmpP)
+        this.cmpP = frag('uniform sampler2D uA,uB; uniform vec2 uX; void main(){ float d=vUv.x-uX.x; o=d<0.?texture(uA,vUv):texture(uB,vUv); if(abs(d)<uX.y) o=vec4(.95,.95,.95,1.); }');
+      gl.disable(gl.DEPTH_TEST);
+      gl.disable(gl.CULL_FACE);
+      gl.disable(gl.BLEND);
+      pass(this.cmpP, { uA: this.cmpA.T[0], uB: this.cmpB.T[0], uX: [K.x, 1 / out.w] }, out);
+      this.stat = (keep.stat || '') + ' · comparing';
+    },
+    /* the second side draws at the size the first one chose, and leaves the page alone */
+    quality(now, drag) {
+      if (this.inB)
+        return this.qB;
+      return this.qB = was.quality.call(this, now, drag);
+    },
+    info(P) {
+      if (!this.inB)
+        was.info.call(this, P);
+    },
+    thumbStep(P) {
+      if (!this.inB)
+        was.thumbStep.call(this, P);
+    },
+    pick(name) {
+      const f = this.choose;
+      this.choose = null;
+      if (f)
+        return f(name);
+      was.pick.call(this, name);
+    },
+    openLibrary(group) {
+      was.openLibrary.call(this, group);
+      if (this.choose)
+        document.querySelector('#mmLib h3').textContent = 'Compare ' + state[this.id].fx.material + ' with…';
+    },
+    /* ---------- undo and redo ---------- */
+    snap(P) {
+      const o = {};
+      for (const k in this.defs)
+        if (!VIEW.includes(k))
+          o[k] = P[k];
+      return o;
+    },
+    update(dt, t, P) {
+      was.update.call(this, dt, t, P);
+      if (this.choose && !this.libOpen())
+        this.choose = null;
+      const now = performance.now();
+      if (now - (this.unAt || 0) < 200)
+        return;
+      this.unAt = now;
+      const s = JSON.stringify(this.snap(P));
+      if (!this.un)
+        this.un = { list: [s], i: 0, last: s };
+      const U = this.un;
+      /* a slider on its way is one change: it is written down once it has rested */
+      if (s !== U.last) {
+        U.last = s;
+        U.since = now;
+      }
+      else if (s !== U.list[U.i] && now - (U.since || 0) > 350)
+        this.unPush(s);
+    },
+    unPush(s) {
+      const U = this.un;
+      U.list.length = U.i + 1;
+      U.list.push(s);
+      if (U.list.length > 61)
+        U.list.shift();
+      U.i = U.list.length - 1;
+      this.toolsUp();
+    },
+    undo(d) {
+      const U = this.un, P = state[this.id].fx;
+      if (!U)
+        return;
+      const s = JSON.stringify(this.snap(P));
+      if (s !== U.list[U.i])
+        this.unPush(s);
+      if (U.i + d < 0 || U.i + d >= U.list.length)
+        return this.say(d < 0 ? 'Nothing to undo' : 'Nothing to redo');
+      U.i += d;
+      U.last = U.list[U.i];
+      const a = JSON.parse(s), b = JSON.parse(U.last), ch = Object.keys(b).filter(k => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+      this.setAll(b);
+      const k = ch.includes('material') ? 'material' : ch[0];
+      this.say((d < 0 ? 'Undid: ' : 'Redid: ') + (k ? (this.defs[k].label || k) : 'change') + (k === 'material' ? ', now ' + P.material : ''));
+      this.toolsUp();
+    },
+    /* many settings at once, as they are (picking a material would put its own numbers back) */
+    setAll(o) {
+      const P = state[this.id].fx;
+      for (const k in o)
+        if (k in this.defs)
+          P[k] = o[k];
+      this.curMat = P.material;
+      refresh(Object.keys(o));
+      this.build(P);
+      save();
+      this.dockUp();
+    },
+    /* ---------- colours ---------- */
+    recolour(hex) {
+      const P = state[this.id].fx, B = this.numsOf(P.material), L = PE_MATLIB.lin, o = {}, toHex = c => '#' + c.map(v => Math.round(Math.pow(clamp(v, 0, 1), 1 / 2.2) * 255).toString(16).padStart(2, '0')).join('');
+      if (!hex)
+        for (const k of ['color', 'color2', 'absorb', 'emit', 'sssColor', 'sheenColor', 'tint'])
+          o[k] = B[k];
+      else {
+        const n = L(hex), lum = c => .21 * c[0] + .72 * c[1] + .07 * c[2], was1 = L(B.color), k2 = B.color2 ? lum(L(B.color2)) / Math.max(lum(was1), .01) : 1;
+        if (B.trans > .5)
+          o.absorb = hex;
+        else
+          o.color = hex;
+        if (B.glow > 0)
+          o.emit = hex;
+        /* the second colour keeps how much lighter or darker it was than the first */
+        if (B.pattern !== 'none' && B.trans <= .5)
+          o.color2 = toHex(n.map(v => clamp(v * clamp(k2, .25, 4), .005, .95)));
+        if (B.sss > 0)
+          o.sssColor = toHex(n.map(v => .35 * v + .65 * v / Math.max(...n, .01) * .8));
+        if (B.sheen > 0)
+          o.sheenColor = toHex(n.map(v => v * .6 + .3));
+        if (this.shown2)
+          o.tint = 1;
+      }
+      Object.assign(P, o);
+      refresh(Object.keys(o));
+      save();
+      this.info(P);
+      this.dockUp();
+    },
+    /* ---------- similar ---------- */
+    similar(name, n = 12) {
+      const D = PE_MATLIB.defaults, me = { ...D, ...this.record(name) }, L = PE_MATLIB.lin, g = v => Math.cbrt(v), lab = m => {
+        const c = L(m.trans > .5 ? m.absorb || '#ffffff' : m.glow > 0 ? m.emit : m.color).map(g), y = .21 * c[0] + .72 * c[1] + .07 * c[2];
+        return [y, c[0] - c[1], c[1] - c[2]];
+      }, a = lab(me);
+      return PE_MATLIB.list.map(m0 => {
+        const m = { ...D, ...m0 }, b = lab(m), q = (x, y, k) => k * (x - y) * (x - y), gl1 = v => v > 0 ? 1 : 0;
+        const d = q(a[0], b[0], 5) + q(a[1], b[1], 7) + q(a[2], b[2], 7) + q(me.metal, m.metal, 4) + q(me.rough, m.rough, 2.5) + q(me.trans, m.trans, 5) + q(me.coat, m.coat, 1) + q(me.sheen, m.sheen, 1.5) + q(me.sss, m.sss, 1.2) + q(gl1(me.glow), gl1(m.glow), 6) +
+          q(gl1(me.film), gl1(m.film), 2) + (m.group === me.group ? 0 : .35) + (m.pattern === me.pattern ? 0 : .3) + (!!m.ptg === !!me.ptg ? 0 : .15) + (m.hit === me.hit ? 0 : .3);
+        return [d, m0.name];
+      }).filter(x => x[1] !== name).sort((x, y) => x[0] - y[0]).slice(0, n).map(x => x[1]);
+    },
+    /* ---------- the strip above the bottom bar: the comparison's names, and colours or similar materials ---------- */
+    dockUp() {
+      const P = state[this.id].fx, K = this.cmp, kind = this.strip;
+      let d = this.dockEl;
+      if (!d) {
+        if (!K && !kind)
+          return;
+        d = this.dockEl = document.createElement('div');
+        d.id = 'mmDock';
+        d.addEventListener('pointerdown', e => e.stopPropagation());
+        d.onclick = e => {
+          const b = e.target.closest('button');
+          if (!b)
+            return;
+          const a = b.dataset;
+          if (a.a === 'off')
+            this.compareOff();
+          else if (a.a === 'ask')
+            this.compareAsk();
+          else if (a.a === 'shut') {
+            this.strip = null;
+            this.dockUp();
+          }
+          else if (a.c != null)
+            this.recolour(a.c);
+          else if (a.m) {
+            this.pick(a.m);
+            this.dockUp();
+          }
+        };
+        document.body.append(d);
+        const h = this.cmpEl = document.createElement('div');
+        h.id = 'mmSplit';
+        h.tabIndex = 0;
+        h.setAttribute('role', 'slider');
+        h.setAttribute('aria-label', 'Divider between the two materials');
+        h.innerHTML = '<span>\u2039\u203a</span>';
+        const cv = () => canvas.getBoundingClientRect(), move = x => {
+          const r = cv();
+          this.cmp.x = clamp((x - r.left) / r.width, .02, .98);
+        };
+        h.addEventListener('pointerdown', e => {
+          e.stopPropagation();
+          h.setPointerCapture(e.pointerId);
+          h.dragging = 1;
+        });
+        h.addEventListener('pointermove', e => {
+          if (h.dragging && this.cmp)
+            move(e.clientX);
+        });
+        for (const k of ['pointerup', 'pointercancel'])
+          h.addEventListener(k, () => {
+            h.dragging = 0;
+          });
+        h.addEventListener('keydown', e => {
+          const s = e.key === 'ArrowLeft' ? -.02 : e.key === 'ArrowRight' ? .02 : 0;
+          if (s && this.cmp) {
+            e.preventDefault();
+            this.cmp.x = clamp(this.cmp.x + s, .02, .98);
+          }
+        });
+        document.body.append(h);
+      }
+      let html = '';
+      if (kind) {
+        const at = d.querySelector('.mmRow'), sx = at ? at.scrollLeft : 0;
+        this.stripAt = sx;
+        if (kind === 'colours') {
+          const on = P.trans > .5 ? P.absorb : P.glow > 0 ? P.emit : P.color;
+          html = `<div class="mmStrip"><div class="mmRow"><button type="button" class="mmOrig" data-c="">Original</button>${PAL.map(c => `<button type="button" class="mmCol${c === on ? ' on' : ''}" data-c="${c}" style="background:${c}" aria-label="Colour ${c}"></button>`).join('')}</div><button type="button" class="mmX" data-a="shut" aria-label="Close the colours">\u00d7</button></div>`;
+        }
+        else {
+          const from = this.simFrom, all = [from, ...this.simList];
+          html = `<div class="mmStrip"><div class="mmRow">${all.map(n => `<button type="button" class="mmSim${n === P.material ? ' on' : ''}" data-m="${esc(n)}"><span class="sw" style="${esc(this.swatch({ ...PE_MATLIB.defaults, ...this.record(n) }))}">${this.thumbs.has(n) ? `<img src="${this.thumbs.get(n)}" alt="">` : ''}</span><small>${esc(n)}</small></button>`).join('')}</div><button type="button" class="mmX" data-a="shut" aria-label="Close similar materials">\u00d7</button></div>`;
+        }
+      }
+      if (K)
+        html += `<div class="mmCmp"><span>${esc(P.material)}</span><i>vs</i><button type="button" data-a="ask" title="Compare with another">${esc(K.name)}</button><button type="button" class="mmX" data-a="off" aria-label="Stop comparing">\u00d7</button></div>`;
+      if (html !== this.dockHtml) {
+        this.dockHtml = html;
+        d.innerHTML = html;
+        const r = d.querySelector('.mmRow');
+        if (r)
+          r.scrollLeft = this.stripAt || 0;
+      }
+      d.hidden = !html;
+      this.cmpEl.hidden = !K;
+      this.dockCss = '';
+    },
+    nav(P) {
+      was.nav.call(this, P);
+      if (!this.toolBtn) {
+        this.toolCss();
+        const b = this.toolBtn = document.createElement('button');
+        b.type = 'button';
+        b.dataset.tools = 1;
+        b.title = 'Tools: compare, colours, picture, share, export';
+        b.setAttribute('aria-label', b.title);
+        b.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><circle cx="5" cy="12" r="2.1"/><circle cx="12" cy="12" r="2.1"/><circle cx="19" cy="12" r="2.1"/></svg>';
+        b.onclick = e => {
+          e.stopPropagation();
+          this.openTools();
+        };
+        (this.skyBtn || this.favEl).after(b);
+      }
+      if (this.dockEl && (this.cmp || this.strip))
+        this.dockUp();
+    },
+    navPlace(P) {
+      if (this.inB)
+        return;
+      was.navPlace.call(this, P);
+      const d = this.dockEl;
+      if (!d || (d.hidden && this.cmpEl.hidden))
+        return;
+      const Lc = this.layoutNow(), cv = Lc.cv, f = this.free || { x0: 0, x1: 1, y1: 1 }, x = Math.round(cv.left + (f.x0 + f.x1) / 2 * cv.width), up = P.navOn === false ? 0 : 58, b = Math.round(Lc.vh - (cv.top + f.y1 * cv.height) + (f.y1 > .995 ? 56 : 10)) + up;
+      const css = `left:${x}px;bottom:${b}px;max-width:${Math.round(Math.min(620, (f.x1 - f.x0) * cv.width - 16))}px|${this.cmp ? Math.round(cv.left + this.cmp.x * cv.width) : ''}|${Math.round(cv.top + (f.y0 + f.y1) / 2 * cv.height)}`;
+      if (css !== this.dockCss) {
+        this.dockCss = css;
+        const [a, hx, hy] = css.split('|');
+        d.style.cssText = a;
+        if (this.cmp) {
+          this.cmpEl.style.cssText = `left:${hx}px;top:${hy}px`;
+          this.cmpEl.setAttribute('aria-valuenow', Math.round(this.cmp.x * 100));
+        }
+      }
+    },
+    /* ---------- the sheet of tools ---------- */
+    openTools() {
+      const I = { compare: 'M12 3v18M4 7h5M4 12h5M4 17h5M15 7h5M15 12h5M15 17h5', colours: 'M12 3a9 9 0 1 0 0 18c1.600 0 2-1 1.500-2.200-.6-1.500.3-2.800 2-2.800H18c2 0 3-1.500 3-4 0-5-4-9-9-9ZM7.500 12.500h.01M9.500 8h.01M14.500 8h.01', similar: 'M4 4h7v7H4ZM13 4h7v7h-7ZM4 13h7v7H4ZM13 13h7v7h-7Z', undo: 'M9 5 4 10l5 5M4 10h10a5.500 5.500 0 0 1 0 11h-3',
+        redo: 'm15 5 5 5-5 5M20 10H10a5.500 5.500 0 0 0 0 11h3', picture: 'M4 7h4l1.500-2.500h5L16 7h4v12H4ZM12 16.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7Z', share: 'M12 15V4M8 8l4-4 4 4M5 13v7h14v-7', exports: 'M12 3 4 7.500v9L12 21l8-4.500v-9ZM4 7.500l8 4.500 8-4.500M12 12v9', clean: 'M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12ZM12 14.800a2.800 2.800 0 1 0 0-5.600 2.800 2.800 0 0 0 0 5.600Z' };
+      const L = [['compare', 'Compare', 'Two materials, side by side'], ['colours', 'Colours', 'Recolour this one'], ['similar', 'Similar', 'The twelve nearest'], ['picture', 'Picture', 'Save the view'], ['share', 'Share', 'A link, or paste one'], ['exports', 'Export', 'For Blender, Unity, three.js'],
+        ['clean', 'Clean view', 'Hide all buttons'], ['undo', 'Undo', ''], ['redo', 'Redo', '']];
+      const md = fxModal('mmTools', 'Tools', `<div class="mmTl">${L.map(([k, n, w]) => `<button type="button" data-t="${k}"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${I[k]}"/></svg><b>${n}</b><small>${w}</small></button>`).join('')}</div>`);
+      this.toolsUp();
+      md.querySelector('.mmTl').onclick = e => {
+        const b = e.target.closest('[data-t]');
+        if (!b)
+          return;
+        const k = b.dataset.t;
+        if (k === 'undo' || k === 'redo')
+          return this.undo(k === 'undo' ? -1 : 1);
+        md.hidden = true;
+        if (k === 'compare')
+          this.compareAsk();
+        else if (k === 'colours') {
+          this.strip = 'colours';
+          this.stripAt = 0;
+          this.dockUp();
+        }
+        else if (k === 'similar') {
+          this.strip = 'similar';
+          this.simFrom = state[this.id].fx.material;
+          this.simList = this.similar(this.simFrom);
+          this.dockUp();
+        }
+        else if (k === 'picture')
+          this.picture();
+        else if (k === 'share')
+          this.openShare();
+        else if (k === 'exports')
+          this.openExport();
+        else if (k === 'clean')
+          this.clean(true);
+      };
+    },
+    toolsUp() {
+      const md = document.getElementById('mmTools'), U = this.un;
+      if (!md || md.hidden)
+        return;
+      const n = U ? U.i : 0, m = U ? U.list.length - 1 - U.i : 0;
+      for (const [k, v] of [['undo', n], ['redo', m]]) {
+        const b = md.querySelector(`[data-t=${k}]`);
+        b.disabled = !v;
+        b.querySelector('small').textContent = v ? v + (v === 1 ? ' step' : ' steps') : 'Nothing yet';
+      }
+    },
+    /* ---------- clean view ---------- */
+    clean(on) {
+      document.body.classList.toggle('mmClean', on);
+      this.cleanOn = on;
+      this.layUntil = performance.now() + 900;
+      this.wake = 3;
+      if (typeof resizeTargets === 'function')
+        resizeTargets();
+      if (!on)
+        return;
+      this.say('Tap the picture to bring the buttons back');
+      let x = 0, y = 0;
+      const dn = e => {
+        x = e.clientX;
+        y = e.clientY;
+      }, up = e => {
+        if (Math.hypot(e.clientX - x, e.clientY - y) > 8)
+          return;
+        window.removeEventListener('pointerdown', dn, true);
+        window.removeEventListener('pointerup', up, true);
+        window.removeEventListener('keydown', key, true);
+        this.clean(false);
+      }, key = e => {
+        if (e.key === 'Escape')
+          up({ clientX: x, clientY: y });
+      };
+      window.addEventListener('pointerdown', dn, true);
+      window.addEventListener('pointerup', up, true);
+      window.addEventListener('keydown', key, true);
+    },
+    freeRect() {
+      return this.cleanOn ? { x0: 0, y0: 0, x1: 1, y1: 1 } : was.freeRect.call(this);
+    },
+    /* ---------- files ---------- */
+    /* inside claude.ai a page may not start a download itself; there the app is asked to. Says what happened, in words */
+    async saveFile(name, blob) {
+      if (window.claude && window.claude.use) {
+        if (!this.dl)
+          return 'Files cannot be saved from this view. Open the page on its own site to save.';
+        try {
+          await this.dl.save({ filename: name, data: blob });
+          return 'Saved ' + name;
+        }
+        catch (e) {
+          const c = e && e.code;
+          return c === 'declined' ? 'Not saved' : c === 'rate_limited' ? 'One moment, then try again' : c === 'host_unavailable' ? 'This app cannot save files. Open the page in a browser to save.' : 'It could not be saved here (' + (c || 'no reason given') + ')';
+        }
+      }
+      const a = document.createElement('a'), u = URL.createObjectURL(blob);
+      a.href = u;
+      a.download = name;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(u), 20000);
+      return 'Saved ' + name;
+    },
+    fileName(ext) {
+      const P = state[this.id].fx;
+      return (P.material + ' ' + P.shape).replace(/[^\w .-]+/g, '').replace(/\s+/g, '-').toLowerCase() + '.' + ext;
+    },
+    /* the view as it is on the screen, drawn once more so that it can be read back; big: twice the pixels each way, when that is within reason */
+    grabPicture(big) {
+      const S = state[this.id], k = S.post.renderScale, was1 = FXHost.held();
+      if (big) {
+        S.post.renderScale = k * Math.min(2, 4096 / Math.max(canvas.width, canvas.height));
+        resizeTargets();
+      }
+      this.wake = 3;
+      FXHost.hold(true);
+      FXHost.step(0);
+      FXHost.step(0);
+      const c = document.createElement('canvas');
+      c.width = canvas.width;
+      c.height = canvas.height;
+      c.getContext('2d').drawImage(canvas, 0, 0);
+      if (big) {
+        S.post.renderScale = k;
+        resizeTargets();
+      }
+      FXHost.hold(was1);
+      this.wake = 3;
+      return new Promise(r => c.toBlob(b => r({ b, w: c.width, h: c.height }), 'image/png'));
+    },
+    async picture(big) {
+      const G = await this.grabPicture(big), u = URL.createObjectURL(G.b), more = !big && !this.lowMem() && Math.max(G.w, G.h) < 3000;
+      if (this.picU)
+        URL.revokeObjectURL(this.picU);
+      this.picU = u;
+      const md = fxModal('mmPic', 'Picture', `<img class="mmPicI" src="${u}" alt="The view"><p class="cr"><small>${G.w} by ${G.h} pixels, ${(G.b.size / 1e6).toFixed(1)} MB. You can also press and hold the picture.</small></p>
+<div class="btns"><button class="btn pri" data-a="save">Save</button>${more ? '<button class="btn" data-a="big">Make it larger</button>' : ''}</div><p class="cr" role="status"></p>`);
+      md.querySelector('[data-a=save]').onclick = async () => {
+        md.querySelector('[role=status]').textContent = await this.saveFile(this.fileName('png'), G.b);
+      };
+      if (more)
+        md.querySelector('[data-a=big]').onclick = () => this.picture(true);
+    },
+    /* ---------- share ---------- */
+    baseOf(name) {
+      const o = {};
+      for (const k in this.defs)
+        o[k] = this.defs[k].v;
+      return Object.assign(o, this.record(name) ? this.numsOf(name) : {});
+    },
+    shareable(k) {
+      return k in this.defs && !/^sp[A-Z]/.test(k) && !['material', 'group', 'navOn', 'shapeOn', 'detail', 'texThread', 'msaa', 'camDist'].includes(k);
+    },
+    code() {
+      const P = state[this.id].fx, mine = PE_MATLIB.index(P.material) < 0, B = mine ? {} : this.baseOf(P.material), d = {};
+      for (const k in this.defs)
+        if (this.shareable(k) && JSON.stringify(P[k]) !== JSON.stringify(B[k]))
+          d[k] = typeof P[k] === 'number' ? +P[k].toFixed(4) : P[k];
+      const o = { v: 1, m: P.material, d };
+      if (mine) {
+        const r = this.record(P.material) || {};
+        o.t = {};
+        for (const k of ['ptg', 'ptgP', 'ptgIso', 'ptgAuto', 'ptgMetal', 'ptgTint', 'ptgPuddle'])
+          if (r[k] != null)
+            o.t[k] = r[k];
+      }
+      return b64u.enc(JSON.stringify(o));
+    },
+    /* one value from a code, if it is a sensible one for that setting */
+    okVal(k, v) {
+      const f = this.defs[k], d = f.v;
+      if (typeof d === 'boolean')
+        return typeof v === 'boolean' ? v : undefined;
+      if (f.options)
+        return f.options.includes(v) ? v : undefined;
+      if (typeof d === 'number')
+        return typeof v === 'number' && isFinite(v) ? clamp(v, f.min != null ? f.min : -1e6, f.max != null ? f.max : 1e6) : undefined;
+      return typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : undefined;
+    },
+    /* puts a code or a link into effect; an empty answer means it worked, otherwise what was wrong */
+    loadCode(text) {
+      let o;
+      try {
+        const s = String(text).trim(), q = /[?&]mm=([\w-]+)/.exec(s);
+        o = JSON.parse(b64u.dec(q ? q[1] : s));
+      }
+      catch (e) {
+        return 'That is not a Material Manager link or code';
+      }
+      if (!o || o.v !== 1 || typeof o.m !== 'string' || !o.d || typeof o.d !== 'object')
+        return 'That is not a Material Manager link or code';
+      const name = o.m.replace(/[^\p{L}\p{N} ().,%+\/-]/gu, '').trim().slice(0, 60), lib = PE_MATLIB.index(name) >= 0, S = this.baseOf(name);
+      for (const k in o.d)
+        if (this.shareable(k)) {
+          const v = this.okVal(k, o.d[k]);
+          if (v !== undefined)
+            S[k] = v;
+        }
+      const P = state[this.id].fx, now = {};
+      for (const k in S)
+        if (this.shareable(k))
+          now[k] = S[k];
+      if (lib)
+        this.setAll({ ...now, material: name });
+      else {
+        /* someone's own material: it joins yours, under a name that is not taken. Its texture is only accepted if the library has it */
+        if (!name)
+          return 'The material in that code has no name';
+        let n = name, i = 2;
+        while (this.record(n))
+          n = name.slice(0, 54) + ' ' + i++;
+        const T = o.t && typeof o.t === 'object' ? o.t : {}, keep = {};
+        if (typeof PTG !== 'undefined' && PTG.META.some(q => q.id === T.ptg)) {
+          keep.ptg = T.ptg;
+          for (const k of ['ptgIso', 'ptgAuto', 'ptgMetal', 'ptgTint', 'ptgPuddle'])
+            if (typeof T[k] === 'number' && isFinite(T[k]) || typeof T[k] === 'boolean')
+              keep[k] = T[k];
+          if (T.ptgP && typeof T.ptgP === 'object') {
+            const D = PTG.defaults(T.ptg);
+            keep.ptgP = {};
+            for (const k in T.ptgP)
+              if (Object.prototype.hasOwnProperty.call(D, k) && typeof T.ptgP[k] === typeof D[k] && (typeof D[k] !== 'number' || isFinite(T.ptgP[k])) && (typeof D[k] !== 'string' || /^[\w #.-]{0,40}$/.test(T.ptgP[k])) && typeof D[k] !== 'object')
+                keep.ptgP[k] = T.ptgP[k];
+          }
+        }
+        const Q = { ...P, ...now, material: n }, rec = { ...this.current(Q, n), group: 'My materials', id: 'mine.' + n.toLowerCase().replace(/[^a-z0-9]+/g, '_'), ...keep };
+        this.custom = this.custom.concat([rec]);
+        this.storeMine();
+        this.setAll({ ...now, material: n });
+        buildPanel();
+      }
+      return '';
+    },
+    openShare() {
+      const c = this.code(), here = typeof location !== 'undefined' && location.protocol.startsWith('http') && !(window.claude && window.claude.use) && !/claude/.test(location.hostname) ? location.origin + location.pathname : LIVE, url = here + '?mm=' + c + (here === LIVE ? '' : '#' + this.id);
+      const md = fxModal('mmShare', 'Share', `<p class="cr">The link opens this material with your changes, on this shape, in these surroundings.</p>
+<textarea readonly spellcheck="false" aria-label="Link" style="min-height:74px"></textarea><div class="btns"><button class="btn pri" data-a="copy">Copy link</button></div>
+<h4>Open one</h4><textarea id="mmPaste" spellcheck="false" aria-label="Paste a link or code" placeholder="Paste a link here" style="min-height:52px"></textarea><div class="btns"><button class="btn" data-a="open">Open</button></div><p class="cr" role="status"></p>`);
+      const ta = md.querySelector('textarea'), st = md.querySelector('[role=status]');
+      ta.value = url;
+      md.querySelector('#mmPaste').addEventListener('keydown', e => e.stopPropagation());
+      md.querySelector('[data-a=copy]').onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(url);
+          st.textContent = 'Copied.';
+        }
+        catch (e) {
+          ta.focus();
+          ta.select();
+          st.textContent = 'It is selected: copy it from here.';
+        }
+      };
+      md.querySelector('[data-a=open]').onclick = () => {
+        const r = this.loadCode(md.querySelector('#mmPaste').value);
+        st.textContent = r;
+        if (!r) {
+          md.hidden = true;
+          this.say('Opened ' + state[this.id].fx.material, true);
+        }
+      };
+    },
+    dispose() {
+      was.dispose.call(this);
+      if (this.cmp)
+        this.compareOff();
+      this.strip = null;
+      for (const k of ['dockEl', 'cmpEl', 'sayEl'])
+        if (this[k])
+          this[k].hidden = true;
+      for (const id of ['mmTools', 'mmPic', 'mmShare', 'mmExport']) {
+        const m = document.getElementById(id);
+        if (m)
+          m.hidden = true;
+      }
+      document.body.classList.remove('mmClean');
+      this.cleanOn = false;
+    },
+    toolCss() {
+      const s = document.createElement('style');
+      s.textContent = `#mmNav button[data-tools]{min-width:44px;color:#cfcbc5;padding:0;display:flex;align-items:center;justify-content:center}
+#mmDock{position:fixed;z-index:3;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px}#mmDock[hidden],#mmSplit[hidden],#mmSay[hidden],.embed #mmDock,.embed #mmSplit{display:none}
+#mmDock button{appearance:none;-webkit-appearance:none;border:0;background:none;color:#fff;cursor:pointer;font:500 13px/1.2 Inter,system-ui,sans-serif;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+#mmDock button:focus-visible,#mmSplit:focus-visible,.mmTl button:focus-visible,#mmSay button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.mmCmp,.mmStrip{max-width:100%;display:flex;align-items:center;background:#111218e6;border:1px solid var(--line);border-radius:14px;box-shadow:0 4px 18px #0008}
+.mmCmp{border-radius:999px;padding:0 4px 0 14px;color:#fff;font:500 13px/1.2 Inter,system-ui,sans-serif}.mmCmp span,.mmCmp button[data-a=ask]{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.mmCmp i{margin:0 2px 0 10px;color:#a9a59f;font-style:normal}
+#mmDock .mmCmp button{min-height:44px;padding:0 8px}#mmDock .mmCmp button[data-a=ask]{color:var(--acc)}
+#mmDock .mmX{flex:none;min-width:44px;min-height:44px;font-size:22px;color:#cfcbc5}
+.mmRow{display:flex;gap:8px;overflow-x:auto;padding:8px 4px 8px 10px;scrollbar-width:none;overscroll-behavior-x:contain}.mmRow::-webkit-scrollbar{display:none}
+#mmDock .mmCol{flex:none;width:40px;height:40px;border-radius:50%;border:1px solid #ffffff3a}#mmDock .mmCol.on{box-shadow:0 0 0 3px #111218,0 0 0 5px var(--acc)}#mmDock .mmOrig{flex:none;height:40px;padding:0 12px;border-radius:999px;background:#ffffff14}
+#mmDock .mmSim{flex:none;width:74px;display:flex;flex-direction:column;align-items:center;gap:4px;padding:4px 2px;border-radius:10px}#mmDock .mmSim.on{background:#ffffff1c}.mmSim .sw{width:48px;height:48px;border-radius:50%;overflow:hidden;display:block}.mmSim img{width:100%;height:100%;display:block}
+.mmSim small{font-size:11px;line-height:1.2;color:#d8dbe2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#mmSplit{position:fixed;z-index:3;width:48px;height:48px;margin:-24px 0 0 -24px;touch-action:none;user-select:none;-webkit-user-select:none;cursor:ew-resize;display:flex;align-items:center;justify-content:center}#mmSplit span{width:38px;height:38px;border-radius:50%;background:#f3f3f3;color:#16171c;display:flex;align-items:center;justify-content:center;font:600 18px/1 Inter,system-ui,sans-serif;letter-spacing:3px;text-indent:3px;box-shadow:0 2px 10px #0009;padding-bottom:3px}
+#mmSay{position:fixed;left:50%;bottom:264px;transform:translateX(-50%);z-index:12;max-width:calc(100vw - 32px);background:#f3f3f3;color:#16171c;border-radius:12px;padding:11px 16px;font:500 14px/1.35 Inter,system-ui,sans-serif;box-shadow:0 6px 24px #000a}#mmSay button{border:0;background:none;color:#a33d00;font:600 14px Inter,system-ui,sans-serif;margin:-8px -10px -8px 8px;padding:10px;cursor:pointer}
+.mmTl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.mmTl button{appearance:none;-webkit-appearance:none;border:1px solid var(--line);background:#191a21;color:#fff;border-radius:12px;padding:12px 6px;min-height:96px;display:flex;flex-direction:column;align-items:center;gap:5px;cursor:pointer;font:600 14px/1.2 Inter,system-ui,sans-serif;text-align:center}
+.mmTl svg{color:var(--acc)}.mmTl small{font:400 12px/1.25 Inter,system-ui,sans-serif;color:#b6b2ac}.mmTl button:disabled{opacity:.45;cursor:default}
+.mmPicI{display:block;max-width:100%;max-height:56vh;margin:0 auto;border-radius:8px}
+.mmClean #top,.mmClean #panel,.mmClean #toggle,.mmClean #hud,.mmClean #mmInfo,.mmClean .mmBar,.mmClean #mmDock,.mmClean #mmSplit,.mmClean #credLink{display:none!important}.mmClean canvas{width:100%!important;right:0!important}
+@media (max-width:380px){#mmNav button[data-lib]{min-width:62px;padding:0 4px}#mmNav button{min-width:42px}}`;
+      document.head.append(s);
+    }
+  });
+}
+
+/* =====================================================================
+   Predator Engine · material manager · export (material_manager/mm_export.js): a material on its shape, for other 3D programs. v218.
+   @after engine/material_manager/mm_tools.js
+   Makes a .zip in the browser, with nothing sent anywhere:
+   model.glb             the shape with the material on it (glTF 2.0: Blender, three.js, Godot, Unreal and most others open it)
+   maps/*.png            colour, normal, roughness, ambient occlusion and height for a baked texture; colour, roughness and metal for a drawn pattern
+   material.json         every number, by its plain name
+   three.js.txt          the same material as three.js code
+   READ ME.txt           what is in it and what glTF cannot carry
+   A pattern that is drawn in space has no picture of its own, so it is drawn once into the shape's unfolded surface; on a shape whose sides share texture
+   coordinates the sides are laid out next to each other first (atlas).
+   ===================================================================== */
+{
+  const F0 = MaterialManagerFX, TE = new TextEncoder();
+  const CRC = (() => {
+    const t = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let k = 0; k < 8; k++)
+        c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      t[i] = c;
+    }
+    return b => {
+      let c = 0xffffffff;
+      for (let i = 0; i < b.length; i++)
+        c = t[(c ^ b[i]) & 255] ^ (c >>> 8);
+      return (c ^ 0xffffffff) >>> 0;
+    };
+  })();
+  /* files: [name, bytes]. Stored, not squeezed: pictures already are */
+  function zip(files) {
+    const out = [], dir = [], d = new Date(), dt = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate(), tm = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+    let at = 0;
+    for (const [name, b] of files) {
+      const n = TE.encode(name), c = CRC(b), h = new DataView(new ArrayBuffer(30)), g = new DataView(new ArrayBuffer(46));
+      h.setUint32(0, 0x04034b50, true);
+      g.setUint32(0, 0x02014b50, true);
+      g.setUint16(4, 20, true);
+      for (const [v, o] of [[h, 4], [g, 6]]) {
+        v.setUint16(o, 20, true);
+        v.setUint16(o + 2, 0x800, true);
+        v.setUint16(o + 6, tm, true);
+        v.setUint16(o + 8, dt, true);
+        v.setUint32(o + 10, c, true);
+        v.setUint32(o + 14, b.length, true);
+        v.setUint32(o + 18, b.length, true);
+        v.setUint16(o + 22, n.length, true);
+      }
+      g.setUint32(42, at, true);
+      out.push(new Uint8Array(h.buffer), n, b);
+      dir.push(new Uint8Array(g.buffer), n);
+      at += 30 + n.length + b.length;
+    }
+    const e = new DataView(new ArrayBuffer(22)), ds = dir.reduce((a, b) => a + b.length, 0);
+    e.setUint32(0, 0x06054b50, true);
+    e.setUint16(8, files.length, true);
+    e.setUint16(10, files.length, true);
+    e.setUint32(12, ds, true);
+    e.setUint32(16, at, true);
+    return new Blob([...out, ...dir, new Uint8Array(e.buffer)], { type: 'application/zip' });
+  }
+  const png = async (N, px) => {
+    /* written out here where the browser can squeeze a stream: its own canvas-to-file waits for an idle moment, up to a second for each picture */
+    if (typeof CompressionStream !== 'undefined') {
+      try {
+        const row = N * 3 + 1, raw = new Uint8Array(row * N);
+        for (let y = 0; y < N; y++) {
+          const o = y * row, a = y * N * 4;
+          /* each value is stored as its difference from the pixel to the left, which squeezes better */
+          raw[o] = 1;
+          for (let x = 0; x < N; x++)
+            for (let c = 0; c < 3; c++)
+              raw[o + 1 + x * 3 + c] = px[a + x * 4 + c] - (x ? px[a + x * 4 - 4 + c] : 0);
+        }
+        const z = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer()), parts = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])];
+        const chunk = (t, b) => {
+          const q = new Uint8Array(12 + b.length), v = new DataView(q.buffer);
+          v.setUint32(0, b.length);
+          q.set(TE.encode(t), 4);
+          q.set(b, 8);
+          v.setUint32(8 + b.length, CRC(q.subarray(4, 8 + b.length)));
+          parts.push(q);
+        }, h = new DataView(new ArrayBuffer(13));
+        h.setUint32(0, N);
+        h.setUint32(4, N);
+        h.setUint8(8, 8);
+        h.setUint8(9, 2);
+        chunk('IHDR', new Uint8Array(h.buffer));
+        chunk('IDAT', z);
+        chunk('IEND', new Uint8Array(0));
+        return new Uint8Array(await new Blob(parts).arrayBuffer());
+      }
+      catch (e) { }
+    }
+    const c = document.createElement('canvas');
+    c.width = c.height = N;
+    c.getContext('2d').putImageData(new ImageData(px, N, N), 0, 0);
+    return new Uint8Array(await (await new Promise(r => c.toBlob(r, 'image/png'))).arrayBuffer());
+  };
+  const enc = v => Math.round(Math.pow(Math.min(1, Math.max(0, v)), 1 / 2.2) * 255), b8 = v => Math.round(Math.min(1, Math.max(0, v)) * 255);
+  Object.assign(F0, {
+    /* the maps of a baked texture, the right way up for a picture file. orm: occlusion, roughness and metal in one, as glTF wants them */
+    async mapsOfTexture(P, m, rec, N) {
+      const job = { id: rec.ptg, P: { ...PTG.defaults(rec.ptg), ...(rec.ptgP || {}) }, seed: P.texSeed, res: N };
+      let M;
+      try {
+        M = await this.bakeMaps(job, this.noWorker || typeof Worker === 'undefined');
+      }
+      catch (e) {
+        M = await this.bakeMaps(job, true);
+      }
+      const n = N * N, avg = [0, 0, 0];
+      for (let i = 0; i < n; i++)
+        for (let c = 0; c < 3; c++)
+          avg[c] += Math.pow(M.alb[i * 3 + c], 2.2) / n;
+      const tint = this.texU(P, { avg, res: N, cav: 0 }).uTint, met = m.ptgMetal >= 0 ? m.ptgMetal : m.metal, R = {};
+      const lit = m.glow > 0 && m.emitMask, ss = (a, b, x) => {
+        const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+        return t * t * (3 - 2 * t);
+      };
+      for (const k of ['colour', 'normal', 'roughness', 'occlusion', 'height', 'orm', ...(lit ? ['glow'] : [])])
+        R[k] = new Uint8ClampedArray(n * 4);
+      for (let i = 0; i < n; i++) {
+        const o = i * 4, occ = b8(1 - Math.min(1, M.occ[i] * 2.2 * P.aoK)), ro = b8(M.r[i]), h = b8(M.h[i]);
+        for (let c = 0; c < 3; c++) {
+          R.colour[o + c] = enc(Math.pow(M.alb[i * 3 + c], 2.2) * tint[c]);
+          R.normal[o + c] = M.nrm[o + c];
+          R.roughness[o + c] = ro;
+          R.occlusion[o + c] = occ;
+          R.height[o + c] = h;
+        }
+        if (lit) {
+          /* a lava texture glows where its own colour is red-hot, as in the shader */
+          const q = [0, 1, 2].map(c => Math.pow(M.alb[i * 3 + c], 2.2) * tint[c]), hot = ss(.03, .15, q[0] - q[2] * 2);
+          for (let c = 0; c < 3; c++)
+            R.glow[o + c] = enc(q[c] * hot);
+        }
+        R.orm[o] = occ;
+        R.orm[o + 1] = ro;
+        R.orm[o + 2] = b8(met);
+        for (const k in R)
+          R[k][o + 3] = 255;
+      }
+      return R;
+    },
+    /* a texture coordinate for every vertex with no two parts on top of each other */
+    atlasOf(g) {
+      const uv = new Float32Array(g.verts * 2), F = g.faces || [0], n = Math.ceil(Math.sqrt(F.length)), pad = .012;
+      F.forEach((a, f) => {
+        const b = f + 1 < F.length ? F[f + 1] : g.verts;
+        let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+        for (let i = a; i < b; i++) {
+          x0 = Math.min(x0, g.uv[i * 2]);
+          x1 = Math.max(x1, g.uv[i * 2]);
+          y0 = Math.min(y0, g.uv[i * 2 + 1]);
+          y1 = Math.max(y1, g.uv[i * 2 + 1]);
+        }
+        const s = 1 / n, p = F.length > 1 ? pad : 0;
+        for (let i = a; i < b; i++) {
+          uv[i * 2] = (f % n) * s + p * s + (g.uv[i * 2] - x0) / (x1 - x0) * s * (1 - 2 * p);
+          uv[i * 2 + 1] = Math.floor(f / n) * s + p * s + (g.uv[i * 2 + 1] - y0) / (y1 - y0) * s * (1 - 2 * p);
+        }
+      });
+      return uv;
+    },
+    /* a drawn pattern, painted once into the unfolded surface */
+    async mapsOfPattern(P, m, g, uv, N) {
+      const G = PE_MAT_GLSL, pat = PE_MAT_PATTERNS[m.pattern], MU = this.matU(m, 0), lay = this.layOf(P, this.record(P.material), g, null), src = G.fs.slice(0, G.fs.indexOf('uniform sampler2D uTAlb'));
+      const fs = src.replace('uniform int uPat;', `const int uPat=${pat.id};`) + 'uniform int uWhat; void main(){ MMPat pt=' + (pat.uv ? 'mmPat2(vUv*uMap.xy,.5)' : 'mmPattern(vO)') + `; if(uWhat==0) o=vec4(pow(clamp(mix(uBase,uBase2,pt.m)*pt.v,0.,1.),vec3(1./2.2)),1.);
+        else if(uWhat==1) o=vec4(1.,clamp(mix(uSurf.y,uSurf2.x,pt.m),0.,1.),mix(uSurf.x,uSurf2.y,pt.m),1.); else o=vec4(vec3(clamp(uEmit.a<.5?1.:uEmit.a<1.5?pt.e:1.-pt.m,0.,1.)),1.); }`;
+      const vs = G.vs.replace('void main(){', 'void main(){ vec2 at=aT.xy;').replace('gl_Position=uVP*w;', 'gl_Position=vec4(at*2.-1.,0.,1.);');
+      const X = program(fs, vs), tan = new Float32Array(g.verts * 4);
+      for (let i = 0; i < g.verts; i++) {
+        tan[i * 4] = uv[i * 2];
+        tan[i * 4 + 1] = uv[i * 2 + 1];
+      }
+      const mesh = PE_SHAPES.upload(gl, { ...g, tan }), tex = gl.createTexture(), fb = gl.createFramebuffer(), R = {};
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, N, N, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      for (const [k, w] of [['colour', 0], ['orm', 1], ...(m.glow > 0 && m.emitMask ? [['glow', 2]] : [])]) {
+        target({ fb, w: N, h: N });
+        gl.disable(gl.DEPTH_TEST);
+        gl.disable(gl.CULL_FACE);
+        gl.disable(gl.BLEND);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        use(X, { ...MU, uM: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), uVP: new Float32Array(16), uMap: lay.uMap, uPatR: lay.uPatR, uFast: [0, 0, 0, 0], uFast2: [0, 0, 0, 0], uWhat: { i: w } });
+        mesh.draw();
+        const px = new Uint8Array(N * N * 4), q = new Uint8ClampedArray(N * N * 4);
+        gl.readPixels(0, 0, N, N, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        for (let y = 0; y < N; y++)
+          q.set(px.subarray((N - 1 - y) * N * 4, (N - y) * N * 4), y * N * 4);
+        /* spread the edges outwards a few pixels, so that no gap shows where two parts meet */
+        for (let r = 0; r < 5; r++) {
+          const s = q.slice();
+          for (let y = 0; y < N; y++)
+            for (let x = 0; x < N; x++) {
+              const i = (y * N + x) * 4;
+              if (s[i + 3])
+                continue;
+              for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+                const X2 = x + dx, Y2 = y + dy, j = (Y2 * N + X2) * 4;
+                if (X2 >= 0 && Y2 >= 0 && X2 < N && Y2 < N && s[j + 3]) {
+                  q[i] = s[j];
+                  q[i + 1] = s[j + 1];
+                  q[i + 2] = s[j + 2];
+                  q[i + 3] = 255;
+                  break;
+                }
+              }
+            }
+        }
+        for (let i = 3; i < q.length; i += 4)
+          q[i] = 255;
+        R[k] = q;
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.deleteFramebuffer(fb);
+      gl.deleteTexture(tex);
+      gl.deleteProgram(X.p);
+      mesh.dispose();
+      gl.bindVertexArray(quadVAO);
+      return R;
+    },
+    /* glTF's words for the material */
+    gltfMat(m, tex) {
+      const L = PE_MATLIB.lin, X = {}, r3 = c => c.map(v => +v.toFixed(5)), M = { name: m.name, pbrMetallicRoughness: { baseColorFactor: [...(tex.colour != null ? [1, 1, 1] : r3(L(m.color))), 1], metallicFactor: tex.orm != null ? 1 : m.metal, roughnessFactor: tex.orm != null ? 1 : m.rough }, extensions: X };
+      if (tex.colour != null)
+        M.pbrMetallicRoughness.baseColorTexture = { index: tex.colour };
+      if (tex.orm != null)
+        M.pbrMetallicRoughness.metallicRoughnessTexture = { index: tex.orm };
+      if (tex.ao)
+        M.occlusionTexture = { index: tex.orm };
+      if (tex.normal != null)
+        M.normalTexture = { index: tex.normal };
+      X.KHR_materials_ior = { ior: m.ior };
+      if (m.spec !== 1)
+        X.KHR_materials_specular = { specularFactor: Math.min(1, m.spec) };
+      if (m.coat > 0)
+        X.KHR_materials_clearcoat = { clearcoatFactor: m.coat, clearcoatRoughnessFactor: m.coatRough };
+      if (m.sheen > 0)
+        X.KHR_materials_sheen = { sheenColorFactor: r3(L(m.sheenColor).map(v => v * m.sheen)), sheenRoughnessFactor: .5 };
+      if (m.trans > 0) {
+        X.KHR_materials_transmission = { transmissionFactor: m.trans };
+        if (!m.thin)
+          X.KHR_materials_volume = { thicknessFactor: 1.2, attenuationColor: r3(L(m.absorb || '#ffffff')), attenuationDistance: m.depth };
+        if (m.disp > 0)
+          X.KHR_materials_dispersion = { dispersion: m.disp };
+      }
+      if (m.film > 0)
+        X.KHR_materials_iridescence = { iridescenceFactor: m.film, iridescenceIor: 1.33, iridescenceThicknessMinimum: m.filmNm, iridescenceThicknessMaximum: m.filmNm };
+      if (m.aniso)
+        X.KHR_materials_anisotropy = { anisotropyStrength: Math.abs(m.aniso), anisotropyRotation: m.aniso < 0 ? 1.5708 : 0 };
+      if (m.glow > 0) {
+        M.emissiveFactor = r3(L(m.emit));
+        X.KHR_materials_emissive_strength = { emissiveStrength: m.glow };
+        if (tex.glow != null) {
+          M.emissiveTexture = { index: tex.glow };
+          if (tex.ao) {
+            M.emissiveFactor = [1, 1, 1];
+            X.KHR_materials_emissive_strength.emissiveStrength = +this.hotGlow(m).toFixed(3);
+          }
+        }
+      }
+      return M;
+    },
+    hotGlow(m) {
+      return PE_MATLIB.lin(m.emit).reduce((a, v) => a + v, 0) * .5 * m.glow * 3;
+    },
+    glb(g, uv, m, pics, repeat) {
+      const bin = [], views = [], acc = [];
+      let at = 0;
+      const put = (b, tg) => {
+        const p = (4 - b.length % 4) % 4;
+        views.push({ buffer: 0, byteOffset: at, byteLength: b.length, ...(tg ? { target: tg } : {}) });
+        bin.push(b, new Uint8Array(p));
+        at += b.length + p;
+        return views.length - 1;
+      }, raw = a => new Uint8Array(a.buffer, a.byteOffset, a.byteLength), mm = (a, k, f) => Array.from({ length: k }, (_, c) => {
+        let v = a[c];
+        for (let i = c; i < a.length; i += k)
+          v = f(v, a[i]);
+        return v;
+      });
+      const T = new Float32Array(g.verts * 2), tan = new Float32Array(g.tan);
+      for (let i = 0; i < g.verts; i++) {
+        T[i * 2] = uv[i * 2];
+        T[i * 2 + 1] = 1 - uv[i * 2 + 1];
+        const l = Math.hypot(tan[i * 4], tan[i * 4 + 1], tan[i * 4 + 2]) || 1;
+        for (let c = 0; c < 3; c++)
+          tan[i * 4 + c] /= l;
+      }
+      const attr = (a, k) => {
+        acc.push({ bufferView: put(raw(a), 34962), componentType: 5126, count: a.length / k, type: ['', '', 'VEC2', 'VEC3', 'VEC4'][k], ...(k === 3 ? { min: mm(a, 3, Math.min), max: mm(a, 3, Math.max) } : {}) });
+        return acc.length - 1;
+      };
+      const A = { POSITION: attr(g.pos, 3), NORMAL: attr(g.nrm, 3), TEXCOORD_0: attr(T, 2), TANGENT: attr(tan, 4) };
+      acc.push({ bufferView: put(raw(g.idx), 34963), componentType: g.idx instanceof Uint32Array ? 5125 : 5123, count: g.idx.length, type: 'SCALAR' });
+      const ind = acc.length - 1, images = [], textures = [], tex = { ao: pics.ao };
+      for (const k of ['colour', 'orm', 'normal', 'glow'])
+        if (pics[k]) {
+          images.push({ bufferView: put(pics[k]), mimeType: 'image/png', name: k });
+          textures.push({ sampler: 0, source: images.length - 1 });
+          tex[k] = textures.length - 1;
+        }
+      const M = this.gltfMat(m, tex);
+      if (g.twoSided)
+        M.doubleSided = true;
+      const w = repeat ? 10497 : 33071, J = { asset: { version: '2.0', generator: 'Material Manager' }, extensionsUsed: Object.keys(M.extensions), scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0, name: m.name }], meshes: [{ name: g.id, primitives: [{ attributes: A, indices: ind, material: 0 }] }],
+        materials: [M], accessors: acc, bufferViews: views, buffers: [{ byteLength: at }], ...(images.length ? { images, textures, samplers: [{ magFilter: 9729, minFilter: 9987, wrapS: w, wrapT: w }] } : {}) };
+      let js = TE.encode(JSON.stringify(J));
+      if (js.length % 4) {
+        const q = new Uint8Array(js.length + 4 - js.length % 4).fill(32);
+        q.set(js);
+        js = q;
+      }
+      const out = new Uint8Array(28 + js.length + at), v = new DataView(out.buffer);
+      v.setUint32(0, 0x46546c67, true);
+      v.setUint32(4, 2, true);
+      v.setUint32(8, out.length, true);
+      v.setUint32(12, js.length, true);
+      v.setUint32(16, 0x4e4f534a, true);
+      out.set(js, 20);
+      v.setUint32(20 + js.length, at, true);
+      v.setUint32(24 + js.length, 0x004e4942, true);
+      let o = 28 + js.length;
+      for (const b of bin) {
+        out.set(b, o);
+        o += b.length;
+      }
+      return out;
+    },
+    threeCode(m, has, rep) {
+      const q = v => JSON.stringify(v), T = [], t = (k, f, srgb) => has.includes(f) && T.push(`  ${k}: map('maps/${f}.png'${srgb ? ', true' : ''}),`);
+      t('map', 'colour', 1);
+      t('normalMap', 'normal');
+      t('roughnessMap', 'roughness');
+      t('metalnessMap', 'metal');
+      t('aoMap', 'occlusion');
+      t('emissiveMap', 'glow');
+      const tx = has.includes('colour');
+      return `// ${m.name}\nimport * as THREE from 'three';\n\nconst loader = new THREE.TextureLoader();\nconst map = (file, colour) => {\n  const t = loader.load(file);\n  t.wrapS = t.wrapT = THREE.RepeatWrapping;\n  t.repeat.set(${+rep[0].toFixed(3)}, ${+rep[1].toFixed(3)});\n  if (colour) t.colorSpace = THREE.SRGBColorSpace;\n  return t;\n};\n\nexport const material = new THREE.MeshPhysicalMaterial({\n  name: ${q(m.name)},\n  color: ${q(tx ? '#ffffff' : m.color)},\n` +
+        `  metalness: ${has.includes('metal') ? 1 : m.metal},\n  roughness: ${has.includes('roughness') ? 1 : m.rough},\n  ior: ${Math.min(2.333, m.ior)},\n${m.spec !== 1 ? `  specularIntensity: ${Math.min(1, m.spec)},\n` : ''}${m.coat > 0 ? `  clearcoat: ${m.coat},\n  clearcoatRoughness: ${m.coatRough},\n` : ''}${m.sheen > 0 ? `  sheen: ${m.sheen},\n  sheenColor: ${q(m.sheenColor)},\n  sheenRoughness: 0.5,\n` : ''}` +
+        `${m.trans > 0 ? `  transmission: ${m.trans},\n  thickness: ${m.thin ? 0 : 1.2},\n  attenuationColor: ${q(m.absorb || '#ffffff')},\n  attenuationDistance: ${m.depth},\n${m.disp > 0 ? `  dispersion: ${m.disp},\n` : ''}` : ''}${m.film > 0 ? `  iridescence: ${m.film},\n  iridescenceIOR: 1.33,\n  iridescenceThicknessRange: [${m.filmNm}, ${m.filmNm}],\n` : ''}${m.aniso ? `  anisotropy: ${Math.abs(m.aniso)},\n  anisotropyRotation: ${m.aniso < 0 ? 1.5708 : 0},\n` : ''}` +
+        `${m.glow > 0 ? `  emissive: ${q(has.includes('glow') && has.includes('normal') ? '#ffffff' : m.emit)},\n  emissiveIntensity: ${has.includes('glow') && has.includes('normal') ? +this.hotGlow(m).toFixed(2) : m.glow},\n` : ''}${T.join('\n')}${T.length ? '\n' : ''}});\n`;
+    },
+    /* everything, as one .zip. N: how many pixels across the maps are */
+    async exportZip(N) {
+      const P = state[this.id].fx, m = this.current(P), rec = this.record(P.material) || {}, g = this.mesh.geo, T = !!this.texFor(P, 600), F = [], has = [], pics = {}, D = PE_MATLIB.defaults;
+      for (const k in D)
+        if (m[k] == null)
+          m[k] = D[k];
+      let uv = g.uv, rep = [1, 1], R = {};
+      if (T) {
+        R = await this.mapsOfTexture(P, m, rec, N);
+        /* laid from three sides has no counterpart in glTF: the shape's own coordinates are used, with whole repeats */
+        rep = this.layOf({ ...P, mapping: 'Texture coordinates, whole repeats' }, rec, g, { res: N }).rep;
+        uv = new Float32Array(g.uv.length);
+        for (let i = 0; i < uv.length; i++)
+          uv[i] = g.uv[i] * rep[i & 1];
+        pics.ao = 1;
+      }
+      else if (m.pattern !== 'none' && (m.amount > 0 || m.color2 !== m.color)) {
+        uv = this.atlasOf(g);
+        R = await this.mapsOfPattern(P, m, g, uv, N);
+        for (const [k, c] of [['roughness', 1], ['metal', 2]]) {
+          const q = R[k] = new Uint8ClampedArray(R.orm.length);
+          for (let i = 0; i < q.length; i += 4) {
+            q[i] = q[i + 1] = q[i + 2] = R.orm[i + c];
+            q[i + 3] = 255;
+          }
+        }
+      }
+      for (const k in R) {
+        const b = await png(N, R[k]);
+        if (['colour', 'orm', 'normal', 'glow'].includes(k))
+          pics[k] = b;
+        if (k !== 'orm') {
+          F.push(['maps/' + k + '.png', b]);
+          has.push(k);
+        }
+      }
+      F.unshift(['model.glb', this.glb(g, uv, m, pics, T)]);
+      const plain = { name: m.name, shape: P.shape, surface: {}, touch: { densityKgPerM3: m.density, friction: m.friction, bounce: m.bounce, hit: m.hit } };
+      for (const k of this.KEYS)
+        if (!['density', 'friction', 'bounce', 'hit'].includes(k))
+          plain.surface[k] = m[k];
+      F.push(['material.json', TE.encode(JSON.stringify(plain, null, 2))], ['three.js.txt', TE.encode(this.threeCode(m, has, rep))]);
+      const no = [];
+      if (m.sss > 0)
+        no.push('Light under the surface (skin, wax, marble): the model has the surface colour only.');
+      if (!T && m.bump > 0 && has.length)
+        no.push('The bumps of the drawn pattern: colour, roughness and metal are there, the relief is not.');
+      if (m.glow > 0 && m.emitMask && !R.glow)
+        no.push('Where the glow shows: the whole surface glows in the model.');
+      no.push('The Finish settings (worn edges, fingerprints, fuzz, holes, glints).');
+      F.push(['READ ME.txt', TE.encode(`${m.name}, on the ${P.shape.toLowerCase()}\nMade with Material Manager\n\nmodel.glb      the shape with its material. In Blender: File, Import, glTF 2.0. Units are metres, Y is up.\n${has.length ? 'maps           ' + has.join(', ') + ', ' + N + ' pixels square' + (T ? '; they repeat without a seam. In Unity or Unreal, switch off sRGB for all but colour. The normal map is the OpenGL kind (green is up); Unreal wants green turned over.' : '; laid out for this shape only.') + '\n' : ''}material.json  every number\nthree.js.txt   the material as three.js code\n\nNot carried over:\n- ${no.join('\n- ')}\n`)]);
+      return { blob: zip(F), files: F.map(f => [f[0], f[1].length]), no };
+    },
+    openExport() {
+      const P = state[this.id].fx, md = fxModal('mmExport', 'Export', `<p class="cr">A zip with the 3D model (.glb), its texture maps, and the same material as three.js code. Opens in Blender, Unity, Unreal, Godot and three.js.</p>
+<div class="btns" role="group" aria-label="Size of the maps">${[512, 1024, 2048].filter(n => n < 2048 || !this.lowMem()).map(n => `<button class="btn${n === 1024 ? ' on' : ''}" data-n="${n}">Maps ${n} px</button>`).join('')}</div>
+<div class="btns"><button class="btn pri" data-a="go">Make the zip</button></div><p class="cr" role="status"></p>`);
+      const st = md.querySelector('[role=status]'), go = md.querySelector('[data-a=go]');
+      let N = 1024, Z = null;
+      const reset = () => {
+        Z = null;
+        go.textContent = 'Make the zip';
+      };
+      md.querySelectorAll('[data-n]').forEach(b => {
+        b.onclick = () => {
+          N = +b.dataset.n;
+          md.querySelectorAll('[data-n]').forEach(x => x.classList.toggle('on', x === b));
+          reset();
+          st.textContent = '';
+        };
+      });
+      go.onclick = async () => {
+        if (go.disabled)
+          return;
+        go.disabled = true;
+        try {
+          if (!Z) {
+            st.textContent = 'Making it…';
+            await new Promise(r => setTimeout(r, 30));
+            /* the view waits: drawing it at the same time made this several times slower */
+            const held = FXHost.held();
+            FXHost.hold(true);
+            try {
+              Z = await this.exportZip(N);
+            }
+            finally {
+              FXHost.hold(held);
+            }
+            this.wake = 3;
+            go.textContent = 'Save the zip';
+            st.textContent = `${P.material}: ${Z.files.length} files, ${(Z.blob.size / 1e6).toFixed(1)} MB. Not carried over: ${Z.no.map(x => x.split(/[:(]/)[0].trim().toLowerCase()).join('; ')}.`;
+          }
+          else
+            st.textContent = await this.saveFile(this.fileName('zip'), Z.blob);
+        }
+        catch (e) {
+          reset();
+          st.textContent = 'That did not work: ' + (e && e.message || e);
+        }
+        go.disabled = false;
+      };
+    }
+  });
+}
+
+/* =====================================================================
+   Predator Engine · material manager · the second speed half (material_manager/mm_speed.js): ten ways to do less work for the same picture. v219.
+   @after engine/material_manager/mm_export.js
+   Each has its own switch in the Speed folder; off, that part works as it did in v218.
+   spHalf    comparing: each side draws only its own part of the screen (the parts are set in mm_tools.js)
+   spUnder   the floor and the backdrop are laid down in a picture of their own and kept for as long as nothing in them changes: under a turning ball, vase or
+       cylinder they are drawn once. Under a shape whose shadow turns, they are drawn each frame as before
+   spEdge    four samples a pixel only in the box round the shape. Outside it there are no edges to smooth
+   spPost    the finishing step with only what is switched on in it, fed straight from the scene: one full-screen copy and the widest blur step fewer
+   spRelief  relief: how blurred the height map is read is worked out once for a search, not at every step (the shader's LK_STEP)
+   spGround  the ground's pattern worked out once for a view that is standing still
+   spStart   the first picture sooner: a quick background first and the finely blurred one a moment later; shaders nothing asks for are not built
+   spRooms   the last few surroundings are kept, so going back to one is instant
+   spShape   lighter vase and cloth (pe_shapes.js), and shapes already made are kept
+   spEase    half the frames while the shape only turns by itself or glows; every frame again at a touch
+   ===================================================================== */
+{
+  const F0 = MaterialManagerFX, was = {}, S0 = Object.getOwnPropertyDescriptor(F0, 'schema').get, E0 = { build: MM_ENV.build, soft: MM_ENV.soft };
+  for (const k of ['fast', 'render', 'finalBlit', 'ownPost', 'skyNeed', 'dispose', 'init', 'fit'])
+    was[k] = F0[k];
+  Object.defineProperty(F0, 'schema', { configurable: true, enumerable: true, get() {
+      const S = S0.call(this);
+      if (!S.Speed.spHalf) {
+        const on = (label, title) => ({ v: true, label, keep: 1, norand: 1, title }), note = S.Speed._note;
+        delete S.Speed._note;
+        Object.assign(S.Speed, {
+          spHalf: on('Compare: half each'), spUnder: on('Keep floor and background', 'While only a round shape turns.'), spEdge: on('Smooth edges at the shape only'), spPost: on('Lighter finishing'), spRelief: on('Cheaper relief reads'),
+          spGround: on('Ground worked out once', 'While the view stands still.'), spStart: on('Quicker start'), spRooms: on('Keep last surroundings'), spShape: { ...on('Lighter vase and cloth'), rebuild: 1 },
+          spEase: { v: 'Phones', options: ['Phones', 'Always', 'Off'], label: 'Half rate when calm', keep: 1, norand: 1, title: 'Draws half as often while the shape only turns by itself or glows. Saves battery.' }, _note: note
+        });
+      }
+      return S;
+    } });
+  const on = k => {
+    const s = typeof state !== 'undefined' && state[F0.id];
+    return !s || s.fx[k] !== false;
+  };
+  /* ---------- 8: surroundings kept. What the mode calls disposing only says "not in use"; the oldest unused one goes when there are too many ---------- */
+  const pool = (max, make) => {
+    const M = new Map();
+    return (key, args) => {
+      if (!on('spRooms'))
+        return make(args);
+      let R = M.get(key);
+      if (R)
+        M.delete(key);
+      else {
+        R = { o: make(args), use: 0 };
+        const real = R.o.dispose;
+        R.o.dispose = () => {
+          R.use = 0;
+          const n = F0.lowMem() ? Math.ceil(max / 2) : max;
+          for (const [k, q] of M)
+            if (M.size > n && !q.use) {
+              M.delete(k);
+              q.real();
+            }
+        };
+        R.real = () => real.call(R.o);
+      }
+      R.use = 1;
+      M.set(key, R);
+      return R.o;
+    };
+  };
+  const rooms = pool(5, a => E0.build.apply(MM_ENV, a)), blurs = pool(4, a => E0.soft.apply(MM_ENV, a));
+  MM_ENV.build = (kind, size) => rooms((typeof kind === 'number' ? kind : MM_ENV.names.indexOf(kind)) + '|' + (size || 128), [kind, size]);
+  MM_ENV.soft = (k, rad, big) => blurs(k + '|' + rad + '|' + big, [k, rad, big]);
+  Object.assign(F0, {
+    init() {
+      was.init.call(this);
+      const t = () => {
+        this.actAt = performance.now();
+      };
+      for (const k of ['pointerdown', 'pointermove', 'wheel', 'keydown', 'touchmove', 'input'])
+        window.addEventListener(k, t, { passive: true, capture: true });
+      t();
+    },
+    fast(P) {
+      const F = was.fast.call(this, P);
+      F.under = P.spUnder !== false;
+      F.edge = P.spEdge !== false;
+      F.ground = P.spGround !== false;
+      F.post = P.spPost !== false;
+      if (this.easing)
+        F.cap = F.cap ? Math.min(F.cap, 30) : 30;
+      return F;
+    },
+    /* ---------- 10 ---------- */
+    render(out, P, t) {
+      const now = performance.now();
+      if (this.touchy === undefined)
+        this.touchy = typeof matchMedia !== 'undefined' && matchMedia('(pointer:coarse)').matches;
+      this.easing = (P.spEase === 'Always' || (P.spEase !== 'Off' && this.touchy)) && this.pOk && !this.held() && now - (this.actAt || 0) > 1500 && !this.libOpen() && !this.bakeNow;
+      if (this.easing && this.drawnAt) {
+        if (now - (this.easeAt || 0) < 30) {
+          this.stillNow = 1;
+          return;
+        }
+        this.easeAt = now;
+      }
+      this.rtNow = null;
+      return was.render.call(this, out, P, t);
+    },
+    /* ---------- 7: the first background is a small quick one ---------- */
+    skyNeed(P, now) {
+      if (!on('spStart') || this.skyFull)
+        return was.skyNeed.call(this, P, now);
+      if (this.sky && this.drawnAt && now - this.skyFirst > 700) {
+        this.skyFull = 1;
+        this.sky.dispose();
+        this.sky = null;
+        this.skyKey = '';
+        return was.skyNeed.call(this, P, now);
+      }
+      if (this.sky && this.skyKind === (this.env && this.env.kind))
+        return;
+      if (!this.env || this.skyMode(P) !== 0)
+        return;
+      if (this.sky)
+        this.sky.dispose();
+      this.sky = this.softQuick(this.env.kind, this.skyBlur(P) * .17);
+      this.skyKind = this.env.kind;
+      this.skyKey = 'quick';
+      this.skyFirst = this.skyFirst || now;
+      this.fitGen = (this.fitGen || 0) + 1;
+    },
+    /* a level of the room's own reflection cube that is about as soft as the blur asked for: already there, so it costs nothing */
+    softQuick(k, rad) {
+      const E = this.env, S = E.S || 128, out = MM_ENV.cube(64, 1), src = E.env, lv = Math.max(0, Math.min(E.maxLod, Math.log2(Math.max(rad, .004) * S * .9)));
+      if (!this.quickP)
+        this.quickP = program(`#version 300 es\nprecision highp float; precision highp int; precision highp samplerCube; in vec2 vUv; out vec4 o; uniform samplerCube uSrc; uniform float uLv,uSize; uniform int uFace;\n${MM_ENV.glsl.slice(MM_ENV.glsl.indexOf('vec3 faceDir'), MM_ENV.glsl.indexOf('/* a soft box'))}\nvoid main(){ o=vec4(textureLod(uSrc,faceDir(gl_FragCoord.xy),uLv).rgb,1.); }`);
+      MM_ENV.flat();
+      MM_ENV.faces(this.quickP, { uLv: lv * .6 }, out, 64, 0, src);
+      return { tex: out, dispose: () => gl.deleteTexture(out) };
+    },
+    /* ---------- 9: shapes kept once made ---------- */
+    meshFor(id, det, rnd) {
+      const M = this.meshes || (this.meshes = new Map()), light = on('spShape'), key = [id, det, rnd, light].join();
+      PE_SHAPES.dense = !light;
+      let m = M.get(key);
+      if (m)
+        M.delete(key);
+      else
+        m = PE_SHAPES.upload(gl, PE_SHAPES.make(id, det, rnd));
+      M.set(key, m);
+      for (const [k, o] of M)
+        if (M.size > (light ? 8 : 1) && o !== m) {
+          M.delete(k);
+          o.dispose();
+        }
+      return m;
+    },
+    /* ---------- 2, 4 and 6 ---------- */
+    scissor(b) {
+      this.scOn = !!b;
+      if (b) {
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(b[0], b[1], Math.max(0, b[2] - b[0]), Math.max(0, b[3] - b[1]));
+      }
+      else
+        gl.disable(gl.SCISSOR_TEST);
+    },
+    /* the part of the screen the shape can touch, however it is turned: the box round its widest circle, from the floor to its top */
+    boxOf(cam, w, h, pad) {
+      const g = this.mesh.geo;
+      if (!g.wide) {
+        let r = 0, y = 0;
+        for (let i = 0; i < g.verts; i++) {
+          r = Math.max(r, Math.hypot(g.pos[i * 3], g.pos[i * 3 + 2]));
+          y = Math.max(y, g.pos[i * 3 + 1]);
+        }
+        g.wide = [r, y];
+      }
+      const R = g.wide[0] + pad, Y = g.wide[1] + pad;
+      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+      for (let i = 0; i < 8; i++) {
+        const q = M4.xf(cam.VP, [i & 1 ? R : -R, i & 2 ? Y : -pad, i & 4 ? R : -R, 1]);
+        if (q[3] < .05)
+          return [0, 0, w, h];
+        x0 = Math.min(x0, q[0] / q[3]);
+        x1 = Math.max(x1, q[0] / q[3]);
+        y0 = Math.min(y0, q[1] / q[3]);
+        y1 = Math.max(y1, q[1] / q[3]);
+      }
+      const f = (v, n, d) => clamp(d > 0 ? Math.ceil((v * .5 + .5) * n) + 2 : Math.floor((v * .5 + .5) * n) - 2, 0, n);
+      return [f(x0, w, -1), f(y0, h, -1), f(x1, w, 1), f(y1, h, 1)];
+    },
+    /* the part of the screen where the floor can change as the shape turns: its shadow, the shade under it, light through it, and its mirror image */
+    nearBox(P, C, w, h) {
+      const cam = C.cam, c = cam.c, L = C.L.kd, pts = [], q = this.lkC, g = this.mesh.geo;
+      if (C.shOn) {
+        if (L[1] < .08)
+          return null;
+        const up = Math.abs(L[1]) > .95 ? [0, 0, 1] : [0, 1, 0], x = V3.nrm(V3.crs(up, L)), y = V3.crs(L, x), R = cam.r * 1.25 * 1.13;
+        for (const [a, b] of [[-R, -R], [R, -R], [R, R], [-R, R]]) {
+          const p = [0, 1, 2].map(k => c[k] + x[k] * a + y[k] * b), s = p[1] / L[1];
+          pts.push([p[0] - L[0] * s, 0, p[2] - L[2] * s]);
+        }
+      }
+      if (P.lkAo !== false)
+        for (let i = 0; i < 12; i++)
+          pts.push([2.9 * Math.cos(i * Math.PI / 6), 0, 2.9 * Math.sin(i * Math.PI / 6)]);
+      if (q)
+        for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]])
+          pts.push([q.p[0] + a * q.p[2], 0, q.p[1] + b * q.p[2]]);
+      const M = this.lkM ? 1 : 0;
+      if (M)
+        for (let i = 0; i < 8; i++)
+          pts.push([(i & 1 ? 1 : -1) * g.wide[0], i & 2 ? -g.wide[1] : 0, (i & 4 ? 1 : -1) * g.wide[0]]);
+      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+      for (const p of pts) {
+        const v = M4.xf(cam.VP, [p[0], p[1], p[2], 1]);
+        if (v[3] < .05)
+          return null;
+        x0 = Math.min(x0, v[0] / v[3]);
+        x1 = Math.max(x1, v[0] / v[3]);
+        y0 = Math.min(y0, v[1] / v[3]);
+        y1 = Math.max(y1, v[1] / v[3]);
+      }
+      /* a mirror in a rough or uneven floor spreads: room for that */
+      const e = M ? .3 : 0, f = (v, n) => clamp(Math.round((v * .5 + .5) * n), 0, n);
+      return [Math.max(0, f(x0 - e, w) - 2), Math.max(0, f(y0 - e, h) - 2), Math.min(w, f(x1 + e, w) + 2), Math.min(h, f(y1 + e, h) + 2)];
+    },
+    /* does the floor look the same whichever way the shape is turned? */
+    roundFloor(m, MU) {
+      const g = this.mesh.geo;
+      if (!(g.id === 'sphere' || g.sym) || MU.uLkC[0] > 0)
+        return false;
+      /* a mirror in the floor shows the surface turning, unless the surface is the same all over */
+      return !this.lkM || (m.pattern === 'none' && !this.shown2 && !MU.uLkA[0] && !MU.uLkA[1] && !MU.uLkA[2] && !MU.uLkB[1] && !MU.uLkB[3] && !MU.uLkC[1]);
+    },
+    under(P, C, MU, O, ms, rt, w, h, bgMode, blur, floorOn) {
+      const F = this.F, cx = this.clipX, side = this.inB ? 1 : 0, N = this.unS || (this.unS = [{}, {}]), K = N[side];
+      if (!ms || !F.bgLast || !(F.under || F.edge || cx)) {
+        K.key = null;
+        return null;
+      }
+      const m = C.m, cam = C.cam, L = C.L, clip = [cx ? Math.floor(cx[0] * w) : 0, 0, cx ? Math.ceil(cx[1] * w) : w, h], fz = this.lookU(m).fuzz, pad = .015 + (fz && P.lkFuzz > 0 ? fz[0] * P.lkFuzz : 0);
+      let box = F.edge ? this.boxOf(cam, w, h, pad) : [0, 0, w, h];
+      box = [Math.max(box[0], clip[0]), box[1], Math.min(box[2], clip[2]), box[3]];
+      const calm = K.C === C && K.gen === this.fitGen && K.rt === rt && K.sky === this.sky && K.caus === this.lkC && K.clip === clip.join(), held = F.under && calm && (!floorOn || this.roundFloor(m, MU));
+      this.lkDst = { w, h };
+      const layer = (dst, part) => {
+        target(dst);
+        if (part || cx)
+          this.scissor(part || clip);
+        gl.disable(gl.BLEND);
+        gl.disable(gl.CULL_FACE);
+        gl.enable(gl.DEPTH_TEST);
+        gl.depthFunc(gl.LESS);
+        gl.depthMask(true);
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+        if (floorOn)
+          this.drawFloor(cam, L, C, m, bgMode, blur);
+        gl.depthFunc(gl.LEQUAL);
+        gl.depthMask(false);
+        gl.depthRange(1, 1);
+        this.drawBg(cam, L, bgMode, C.bgC, blur);
+        gl.depthRange(0, 1);
+        gl.depthMask(true);
+        gl.depthFunc(gl.LESS);
+        this.scissor(null);
+      };
+      let from = rt;
+      if (held) {
+        const fresh = K.key !== 1;
+        if (!K.U || K.U.w !== w || K.U.h !== h) {
+          if (K.U)
+            K.U.dispose();
+          K.U = FXR.gbuffer(w, h, [{ filter: gl.NEAREST }]);
+        }
+        if (fresh)
+          layer(K.U);
+        /* the parts outside the shape's box are still in place from the frame before, unless another side has drawn there */
+        if (fresh || this.cmp || K.box !== box.join()) {
+          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, K.U.fb);
+          gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, rt.fb);
+          gl.blitFramebuffer(clip[0], 0, clip[2], h, clip[0], 0, clip[2], h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+          gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+        }
+        K.key = 1;
+        from = K.U;
+      }
+      else {
+        this.groundOnce(P, C, w, h, calm && floorOn, K);
+        /* a turning shape only changes the floor near it: the rest of the picture is still in place from the frame before */
+        const near = F.under && calm && floorOn && K.key === 2 && !this.cmp ? this.nearBox(P, C, w, h) : null;
+        layer(rt, near && [Math.min(near[0], box[0]), Math.min(near[1], box[1]), Math.max(near[2], box[2]), Math.max(near[3], box[3])]);
+        this.gcOn = false;
+        K.key = 2;
+      }
+      Object.assign(K, { C, gen: this.fitGen, rt, sky: this.sky, caus: this.lkC, clip: clip.join(), box: box.join() });
+      /* the shape, with four samples a pixel, and what is behind it */
+      target(ms);
+      this.scissor(box);
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthMask(true);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      const lay = this.drawShape(this.mesh, m, MU, cam, L, ms, O);
+      gl.disable(gl.CULL_FACE);
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthFunc(gl.LEQUAL);
+      gl.depthMask(false);
+      gl.depthRange(1, 1);
+      if (!this.unP)
+        this.unP = program('#version 300 es\nprecision highp float; uniform sampler2D uU; out vec4 o; void main(){ o=texelFetch(uU,ivec2(gl_FragCoord.xy),0); }', '#version 300 es\nprecision highp float; layout(location=0) in vec2 aPos; void main(){ gl_Position=vec4(aPos,1.,1.); }');
+      use(this.unP, { uU: from.T[0] });
+      gl.bindVertexArray(quadVAO);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.depthRange(0, 1);
+      gl.depthMask(true);
+      gl.depthFunc(gl.LESS);
+      this.scissor(null);
+      if (box[2] > box[0] && box[3] > box[1]) {
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, ms.fb);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, rt.fb);
+        gl.blitFramebuffer(...box, ...box, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+      }
+      return lay;
+    },
+    /* the ground's colour, slope, roughness and gloss for every pixel of this view, in two textures */
+    groundOnce(P, C, w, h, calm, K) {
+      this.gcOn = false;
+      if (!this.F.ground || P.lkFloor === false || !calm || this.env.kind === 0 || this.lowMem())
+        return;
+      const E = this.env, G = PE_MAT_GLSL, X = this.lkProg('ground' + E.kind, () => {
+        const s = G.look.floorFs.replace('const int uKind=0;', `const int uKind=${E.kind};\n`), i = s.lastIndexOf('/* the shadow: sharp where');
+        return s.slice(0, i).replace('out vec4 o;', 'layout(location=0) out vec4 o; layout(location=1) out vec4 o1;') + `void main(){ GND G=ground(vP.xz); vec3 dx=dFdx(vP), dy=dFdy(vP); float hx=dFdx(G.h), hy=dFdy(G.h), det=dx.x*dy.z-dx.z*dy.x; vec3 N=vec3(0.,1.,0.);
+  if(abs(det)>1e-12){ vec2 g=vec2(hx*dy.z-hy*dx.z,hy*dx.x-hx*dy.x)/det; N=normalize(vec3(-g.x,1.,-g.y)); } o=vec4(G.c,G.g); o1=vec4(N.xz,G.r,G.s); }`;
+      }, G.floorVs);
+      if (!X)
+        return;
+      if (!this.gc || this.gc.w !== w || this.gc.h !== h) {
+        if (this.gc)
+          this.gc.dispose();
+        this.gc = FXR.gbuffer(w, h, [{ filter: gl.NEAREST }, { filter: gl.NEAREST }]);
+        this.gcC = null;
+      }
+      const cam = C.cam, key = cam.VP.join() + E.kind;
+      if (this.gcC !== C && this.gcK !== key || this.gcC === null) {
+        target(this.gc);
+        gl.disable(gl.DEPTH_TEST);
+        gl.disable(gl.CULL_FACE);
+        gl.disable(gl.BLEND);
+        use(X, { uVP: cam.VP, uEye: cam.eye, uObj: [cam.c[0], cam.c[1], cam.c[2], cam.r], uSize: 30, uFloorC: E.floor, uFast: this.F.uFast, uFast2: this.F.uFast2 });
+        gl.bindVertexArray(this.quad);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+      this.gcC = C;
+      this.gcK = key;
+      this.gcOn = true;
+    },
+    /* ---------- 3 ---------- */
+    plainPost(post) {
+      return !(post.rays > 0) && !(post.haze > 0) && !(post.sharpen > 0) && !this.camFx && !(this.grade && this.grade.tex) && ['PBR Neutral', 'ACES', 'None'].includes(post.tonemap || 'ACES');
+    },
+    finalBlit(P, rt, out) {
+      if (this.F.post && !this.cmp && out === scene && cur === this && this.plainPost(state[this.id].post)) {
+        this.rtNow = rt;
+        return;
+      }
+      was.finalBlit.call(this, P, rt, out);
+    },
+    ownPost(sc, post, t, light) {
+      const src = this.rtNow, P = state[this.id].fx;
+      if (this.stillNow)
+        return;
+      if (!src)
+        return was.ownPost.call(this, sc, post, t, light);
+      this.rtNow = null;
+      const k = P.glowBloom, B = bloomL, n = B.length, dith = P.lkDither !== false, tm = post.tonemap || 'ACES', key = 'post' + tm + (dith ? 1 : 0);
+      const X = this.postP && this.postP[key] || ((this.postP = this.postP || {})[key] = frag(`uniform sampler2D uS,uB0,uB1; uniform vec4 uE,uG; uniform vec3 uTint; uniform vec2 uTx; uniform float uGr; float h1(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }
+        void main(){ vec3 c=texture(uS,vUv).rgb;
+          c=(any(isnan(c))||any(isinf(c)))?vec3(0.):min(c,vec3(1e3));
+          /* the widest blur step, done here by four smoothed reads instead of nine into a picture of its own */
+          vec3 b=texture(uB1,vUv-uTx).rgb+texture(uB1,vUv+uTx).rgb+texture(uB1,vUv+vec2(uTx.x,-uTx.y)).rgb+texture(uB1,vUv+vec2(-uTx.x,uTx.y)).rgb;
+          c+=(texture(uB0,vUv).rgb+b*.25)*uE.y; c=${tm === 'PBR Neutral' ? 'clamp(pbrNeutral(max(c*uE.x,0.)),0.,1.)' : tm === 'None' ? 'clamp(c*uE.x,0.,1.)' : 'aces(c*uE.x)'}; c=pow(c,vec3(1./2.2));${dith ? ' vec2 p=gl_FragCoord.xy; c+=(vec3(h1(p),h1(p+vec2(5.6,47.3)),h1(p+vec2(31.4,13.7)))-.5)*.00432;' : ''}
+          c=(c-.5)*uE.z+.5; c=mix(vec3(dot(c,vec3(.299,.587,.114))),c,uE.w); if(uG.x!=0.){ float s=max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b)); c=mix(vec3(dot(c,vec3(.299,.587,.114))),c,1.+uG.x*(1.-s)*(uG.x>0.?1.5:1.)); }
+          if(uG.y!=0.) c=hueShift(c,uG.y); c*=uTint; vec2 d=vUv-.5; c*=1.-uG.z*dot(d,d)*2.; if(uGr>0.) c+=(hash(vec3(gl_FragCoord.xy,uG.w))-.5)*uGr; o=vec4(c,1.); }`));
+      gl.disable(gl.BLEND);
+      if (n > 1 && post.bloom > 0) {
+        if (k > 0)
+          this.preMake();
+        pass(k > 0 ? this.preE : PP.pre, { uSrc: src.T[0], uTexel: scene.texel, uThresh: post.bloomThresh, uKnee: .5, ...(k > 0 ? { uEmB: k * 1.4 } : null) }, B[0]);
+        for (let i = 1; i < n; i++)
+          pass(PP.down, { uSrc: B[i - 1], uTexel: B[i - 1].texel }, B[i]);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE);
+        for (let i = n - 2; i >= 1; i--)
+          pass(PP.up, { uSrc: B[i + 1], uTexel: B[i + 1].texel, uR: post.bloomRadius }, B[i]);
+        gl.disable(gl.BLEND);
+      }
+      const b1 = B[Math.min(1, n - 1)], r = post.bloomRadius;
+      pass(X, { uS: src.T[0], uB0: B[0], uB1: b1, uTx: [b1.texel[0] * r * .7, b1.texel[1] * r * .7], uE: [post.exposure, n > 1 ? post.bloom / n : 0, post.contrast, post.saturation], uG: [post.vibrance || 0, post.hue * Math.PI / 180, post.vignette, t * 7 % 1 * 100], uGr: post.grain, uTint: hex2rgb(post.tint) }, null);
+    },
+    dispose() {
+      was.dispose.call(this);
+      for (const K of this.unS || [])
+        if (K.U)
+          K.U.dispose();
+      this.unS = null;
+      if (this.gc)
+        this.gc.dispose();
+      this.gc = null;
     }
   });
 }
