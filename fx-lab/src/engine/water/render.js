@@ -48,6 +48,8 @@ Predator.part('water', { fields: ["plOK", "plR"], methods: {
           /* v210: under water past the map the sea is one straight sheet from the map's rim to three times as far, and hangs below the planet's round sea in between (0.7 m at 200 m out, so a camera
              under the sea was still above it). Its far end is raised so that it crosses the true level where the camera is */
           const ro = Math.hypot(X.eye[0], X.eye[2]), out = Math.max(Math.abs(X.eye[0]), Math.abs(X.eye[2])) / (this.R.terrain.size / 2), rim = out > 1 ? ro / out : 0;
+          if (X.PN)
+            uni.uFar = this.uw && this.uw.under ? 3 : 1; /* v213: with the waterline on the lens the sea BED carries on past the map, the surface does not: the planet's own sea is there */
           uni.uEdgeUp = X.PN && X.Rp && this.uw && this.uw.under && rim ? Math.max(0, (3 * rim - ro) * rim / X.Rp) : 0;
           geUse(wp, uni);
           RF.bindCube(wp, 'uSkyCube', this.R.core.skyState.tex, 24); /* uFallM: the waterfall cells (ge_falls.js) */
