@@ -10,7 +10,7 @@ The run-time check is `?pecheck` before the # in the address (`split/index.html?
 - **Frame resources** come through the frame context `X` (see the last section), never from another system's fields.
 - **Direct reaches** are what is left to route: engine names read or written past an interface, another system's fields read through `R`, and other systems named by their global. A system with none of these can be built on its own (`python3 tools/build_one.py <system>`).
 
-**Totals:** 121 systems (111 classes, 10 made of parts). Direct reaches: 0 into the engine object (0 of them writes), 3 into another system's fields through R, 0 through another system's global. 0 R keys used without being declared in needs.
+**Totals:** 122 systems (112 classes, 10 made of parts). Direct reaches: 0 into the engine object (0 of them writes), 3 into another system's fields through R, 0 through another system's global. 0 R keys used without being declared in needs.
 
 ## Engine names reached most (the next to route)
 
@@ -136,6 +136,7 @@ The run-time check is `?pecheck` before the # in the address (`split/index.html?
 | renderer.taaSharp | taaSharp | renderer | 0 | 0 | 0 |
 | renderer.tileLoad | tileLoad |  | 0 | 0 | 0 |
 | renderer.hidden | hidden | terrain water | 0 | 0 | 0 |
+| renderer.lessWork | lessWork |  | 0 | 0 | 0 |
 | core.heavyJobs | heavyJobs | workers worldCache nav probes horizon terrain water roads vegetation | 0 | 0 | 0 |
 | assets.texSave | texSave | texcomp | 0 | 0 | 0 |
 | assets.memory | memory |  | 0 | 3 | 0 |
@@ -990,6 +991,14 @@ Files: `renderer/pe_hidden.js`
 - **Settings groups:** Performance
 - **Reaches into the engine object (0):** none
 
+### renderer.lessWork (`R.lessWork`, global `LessWork`)
+
+Files: `renderer/pe_less_work.js`
+- **Needs:** none declared
+- **Provides:** line
+- **Settings groups:** Performance
+- **Reaches into the engine object (0):** none
+
 ### core.heavyJobs (`R.heavyJobs`, global `HeavyJobs`)
 
 Files: `core/pe_heavy_jobs.js`
@@ -1053,7 +1062,7 @@ Every render pass is called with one object `X` for the frame (`Predator.render`
 | `LV` | renderer | terrain |
 | `N` | core.frame | vegetation, lighting |
 | `NC` | vegetation | renderer, lighting, gui, lighting.horizon, lighting.shadowFilter |
-| `P` | core.frame, effects | renderer, worldgen.rules, materials, sky, terrain, core.frame, vegetation, decals, lighting, water, planet, gui, effects, water.sea, vegetation.touch, worldgen.winter, terrain.stream, world.interiors, ai.nav, lighting.horizon, lighting.probes, terrain.fixes, lighting.shadowFilter, lighting.shaftMedium, water.bedShadow, groundstate, entities.manager, camera, water.boat, water.ocean, water.spray, renderer.glstate, lighting.lights, lighting.streetLamps, lighting.deferred, lighting.clusters, lighting.ssao, renderer.ssr, renderer.rtrace, water.reflfix, renderer.prewarm, renderer.postAudit, living.fauna, terrain.groundCache, water.faucets, water.near, water.state, renderer.velocity, renderer.taaSharp, renderer.hidden, volcano |
+| `P` | core.frame, effects | renderer, worldgen.rules, materials, sky, terrain, core.frame, vegetation, decals, lighting, water, planet, gui, effects, water.sea, vegetation.touch, worldgen.winter, terrain.stream, world.interiors, ai.nav, lighting.horizon, lighting.probes, terrain.fixes, lighting.shadowFilter, lighting.shaftMedium, water.bedShadow, groundstate, entities.manager, camera, water.boat, water.ocean, water.spray, renderer.glstate, lighting.lights, lighting.streetLamps, lighting.deferred, lighting.clusters, lighting.ssao, renderer.ssr, renderer.rtrace, water.reflfix, renderer.prewarm, renderer.postAudit, living.fauna, terrain.groundCache, water.faucets, water.near, water.state, renderer.velocity, renderer.taaSharp, renderer.hidden, renderer.lessWork, volcano |
 | `PN` | core.frame | renderer, sky, terrain, vegetation, water, planet, gui, world.interiors, water.ocean, renderer.prewarm, water.near, renderer.hidden |
 | `Pm` | core.frame | water |
 | `RF` | core.frame | renderer, sky, water, water.ocean, water.faucets |
@@ -1066,7 +1075,7 @@ Every render pass is called with one object `X` for the frame (`Predator.render`
 | `V` | core.frame | water, water.ocean |
 | `VP` | core.frame, world.interiors | renderer, terrain, vegetation, water, terrain.stream, world.interiors, ai.nav, entities.manager, water.ocean, water.spray, lighting.lights, lighting.streetLamps, lighting.deferred, living.fauna, water.mirrorNeed, renderer.velocity, renderer.hidden, volcano |
 | `age` | rocks | rocks |
-| `agl0` | core.frame | renderer |
+| `agl0` | core.frame | renderer, sky |
 | `alt` | core.frame | renderer, planet, gui, renderer.prewarm, water.near, renderer.hidden |
 | `ambG` | core.frame | renderer, lighting.probes, core.bgJobs |
 | `ambS` | core.frame | renderer, water, world.interiors, lighting.probes, water.ocean, water.spray, core.bgJobs |
@@ -1094,7 +1103,7 @@ Every render pass is called with one object `X` for the frame (`Predator.render`
 | `fov` | core.frame | renderer, sky, vegetation |
 | `g` | planet | renderer, sky, terrain, water, planet, log, terrain.stream, world.interiors, ai.nav, camera, water.boat, water.ocean, renderer.glstate, lighting.lights, lighting.streetLamps, lighting.deferred, lighting.ssao, renderer.ssr, renderer.rtrace, renderer.prewarm, renderer.emissive, renderer.postAudit, living.fauna, water.faucets, renderer.hidden, volcano |
 | `geoK` | core.frame | renderer, lighting, planet, log, renderer.hidden |
-| `geoOn` | core.frame | renderer, terrain, vegetation, lighting, water, gui, log, terrain.stream, world.interiors, ai.nav, lighting.shadowFilter, camera, water.boat, water.spray, lighting.lights, lighting.streetLamps, lighting.deferred, lighting.ssao, renderer.ssr, renderer.rtrace, renderer.postAudit, living.fauna, terrain.groundCache, water.faucets, water.near, renderer.hidden, volcano |
+| `geoOn` | core.frame | renderer, sky, terrain, vegetation, lighting, water, gui, log, terrain.stream, world.interiors, ai.nav, lighting.shadowFilter, camera, water.boat, water.spray, lighting.lights, lighting.streetLamps, lighting.deferred, lighting.ssao, renderer.ssr, renderer.rtrace, renderer.postAudit, living.fauna, terrain.groundCache, water.faucets, water.near, renderer.hidden, volcano |
 | `gnd` | core.frame | sky |
 | `h` | core.frame | renderer, lighting, water, world.interiors, water.ocean, water.spray, terrain.groundCache, water.faucets, renderer.velocity, renderer.hidden, volcano |
 | `mrt` | renderer.taaSharp | renderer.taaSharp |

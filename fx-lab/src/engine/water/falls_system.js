@@ -351,13 +351,17 @@ Predator.part('water', { fields: ["fWD", "fallMT", "falls", "fallsKey", "fallsR"
       /* spray, lip drops, mist and the rainbow: one instanced call each */
       const pp = this.R.core.programs.fPart || (this.R.core.programs.fPart = geProgram(GE_HEAD + `in vec2 vC,vS; in float vA; in vec3 vW; layout(location=0) out vec4 o0; ${GE_COMMON} ${GF_NOISE}
         uniform float uMode,uStyle,uBow; uniform sampler2D uScene; uniform vec2 uRes;
+        uniform vec4 uLw;   /* v211: one shadow tap for a puff of mist (renderer/pe_less_work.js): puffs lie many deep and are soft anyway */
+        float mistSh(vec3 p){ if(uNC<=0) return geCloudSh(p); float vd=dot(p-uEye,uCamF); int ci=-1; for(int i=0;i<4;i++){ if(i>=uNC) break; if(vd<uSplit[i]){ ci=i; break; } } if(ci<0) return geCloudSh(p);
+          mat4 M=ci==0?uC0:ci==1?uC1:ci==2?uC2:uC3; vec4 l=M*vec4(p,1.); vec3 q=l.xyz/l.w*.5+.5; if(any(lessThan(q,vec3(0.)))||any(greaterThan(q,vec3(1.)))) return geCloudSh(p);
+          vec2 off=vec2(float(ci%2),float(ci/2))*.5; return texture(uShadow,vec3(clamp(q.xy*.5+off,off+.0005,off+.4995),q.z-.0015))*geCloudSh(p); }
         vec3 hue(float h){ return clamp(vec3(abs(h*6.-3.)-1.,2.-abs(h*6.-2.),2.-abs(h*6.-4.)),0.,1.); }
         void main(){ float dist=length(vW-uEye); vec3 V=(vW-uEye)/dist; bool AN=uStyle>.5&&uStyle<1.5; float a; vec3 col; float sc=texture(uScene,gl_FragCoord.xy/uRes).a;
           if(uMode<1.5){ float r=length(vC*vec2(1.,.8)); a=vA*smoothstep(1.,.25,r); if(AN) a=vA*step(r,.7); else if(uStyle>1.5&&uStyle<2.5) a*=.3; float mu=max(dot(V,uSunL),0.);
             col=uSunC*(.3+2.*pow(mu,6.))+uAmbS*1.3; if(uStyle>2.5) col=vec3(.3,1.,.92)*(1.2+2.*fh12(vW.xz*7.)); }
           else if(uMode<2.5){ float r=length(vC), nz=fvn(vC*2.1+vS*37.)*.62+fvn(vC*4.7+vS*19.+3.)*.38; a=vA*smoothstep(1.,.12,r)*(.35+.85*nz)*smoothstep(1.5,8.,dist);
             if(AN) a=step(.42,smoothstep(1.,.12,r)*(.35+.85*nz))*min(vA*3.,.85)*smoothstep(1.5,8.,dist); else if(uStyle>1.5&&uStyle<2.5) a*=1.5;
-            a*=clamp((sc-dist)/2.2,0.,1.); int ci; float sv=geShadow(vW,vec3(0.,1.,0.),ci), mu=dot(V,uSunL), hg=(1.-.3025)/pow(1.3025-1.1*mu,1.5)*.25;
+            a*=clamp((sc-dist)/2.2,0.,1.); if(a<.003) discard; int ci; float sv=uLw.y>.5?mistSh(vW):geShadow(vW,vec3(0.,1.,0.),ci), mu=dot(V,uSunL), hg=(1.-.3025)/pow(1.3025-1.1*mu,1.5)*.25;
             col=uSunC*(.1+hg*.42)*mix(.35,1.,sv)+mix(uAmbS,vec3(dot(uAmbS,vec3(.3333))),.55)*1.15+uAmbG*.3; if(AN) col=mix(col*.78,col*1.15,step(0.,vC.y+.15*nz)); if(uStyle>2.5) col=mix(col,vec3(.2,.85,.8)*1.4,.6); }
           else { float th=degrees(acos(clamp(dot(V,-uSunL),-1.,1.))), b1=(th-40.6)/1.8, b2=(53.-th)/3., w1=smoothstep(-.2,.15,b1)*smoothstep(1.2,.85,b1), w2=smoothstep(-.1,.15,b2)*smoothstep(1.1,.85,b2)*.12;
             vec3 c=hue((1.-clamp(b1,0.,1.))*.78)*w1+hue((1.-clamp(b2,0.,1.))*.78)*w2; int ci; float sv=.45+.55*geShadow(vW,vec3(0.,1.,0.),ci); a=vA*smoothstep(1.,.2,length(vC))*uBow*sv/(1.+dist/25.)*step(dist,sc);

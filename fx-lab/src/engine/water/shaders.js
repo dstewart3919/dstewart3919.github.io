@@ -59,6 +59,8 @@ ${GE_SEASUN} ${GE_CAUS} ${GE_FIELD_GLSL} ${GE_FRZ_GLSL}
           if(uOcOn>.5&&t.r<0.&&t.r+w.r<.15) discard;   /* the sea belongs to the ocean surface (water/ocean_surface.js); this mesh keeps lakes, rivers and falls */   /* a waterfall curtain is drawn here (ge_falls.js) */
           float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist; vec2 suv=gl_FragCoord.xy/uRes;
           vec3 ng=normalize(cross(dFdx(vP),dFdy(vP))); if(ng.y<0.) ng=-ng;${typeof GE_WRF_NG !== 'undefined' ? GE_WRF_NG : ''}
+          bool und=dot(vP-uEye,gWn.y<0.?-gWn:gWn)>0.;   /* v210: from below = the ray goes out through the surface. (It was: the eye lower than the point, which painted every crest above eye level as its own underside)
+             v211: known here already, so the shadow, the shafts and the mirror, which a surface seen from below does not show, are not worked out for it */
           float oc=t.a*smoothstep(.2,3.5,dW), fade=1./(1.+dist*.006); vec2 wg, wdir=vec2(cos(uWind),sin(uWind)); float crest, wh=geWave(vQ,uTime,wg,crest);
           /* flow map: two phases of the ripple and foam patterns slide along the baked velocity and cross-fade */
           vec2 fl=w.gb+wdir*uWindK*1.3*t.a; float sp=length(w.gb), ph=uTime*.35, p0=fract(ph), p1=fract(ph+.5), bl=abs(p0-.5)*2.;
@@ -72,7 +74,7 @@ ${GE_SEASUN} ${GE_CAUS} ${GE_FIELD_GLSL} ${GE_FRZ_GLSL}
           float eK=smoothstep(.38,.49,max(abs(uv.x-.5),abs(uv.y-.5))); n=normalize(mix(n,normalize(vec3(-wg.x*fade,1.,-wg.y*fade)),eK));   /* toward the map's edge the water is shaded exactly as the open sea beyond it, so no square shows */
           vec2 ruv=suv+n.xz*uRefr*min(dW*2.,1.)*fade; vec4 sc=texture(uScene,ruv); if(sc.a<dist) sc=texture(uScene,suv);
           float thick=clamp(sc.a-dist,0.,60.)+400.*t.a*(uSeaE>.5?geRim(uv-.5,-t.r):smoothstep(.4,.492,max(abs(uv.x-.5),abs(uv.y-.5)))); vec3 T=exp(-thick*uAbs*vec3(1.,.22,.12));   /* toward the edge of the map the sea deepens to open ocean, the colour the planet's sea continues with */
-          int ci; float shd=mix(1.,geShadow(vP,vec3(0.,1.,0.),ci),.55);   /* water takes shadows softly: it mostly shows the sky it reflects and the light scattered inside it */
+          int ci; float shd=und?1.:mix(1.,geShadow(vP,vec3(0.,1.,0.),ci),.55);   /* water takes shadows softly: it mostly shows the sky it reflects and the light scattered inside it */
           float gk=uSeaE>.5?max(eK,smoothstep(.55,.25,fade))*t.a:0.;   /* v204: how far this water is shaded as the open sea beyond the map: at the map's edge, and everywhere from far off */
           vec3 body=sc.rgb*T+uWCol*(uSunC*(.25+.75*shd)*max(uSunL.y,0.)*.35+uAmbS*.6)*uExp*(1.-T.g)+uWCol*uSunC*uExp*shd*max(wh,0.)/max(uWaveH*2.5,.05)*.1*oc*(1.-gk);
 #ifdef GE_FFTSEA
@@ -80,13 +82,13 @@ ${GE_SEASUN} ${GE_CAUS} ${GE_FIELD_GLSL} ${GE_FRZ_GLSL}
             float k1=Hn*pow(clamp(dot(uSunL,V),0.,1.),4.)*pow(clamp(.5-.5*dot(uSunL,Nm),0.,1.),3.), k2=pow(clamp(dot(-V,Nm),0.,1.),2.);
             body=sc.rgb*T+(uWCol*(uSunC*(.25+.75*shd)*max(uSunL.y,0.)*.35+uAmbS*.6)+vec3(.022,.1,.08)*(1.-gk)*uSunC*shd*(k1*2.4+k2*.06+max(dot(n,uSunL),0.)*.03))*uExp*(1.-T.g); }   /* light through the crests (the example's subsurface term) */
 #endif
-          if(uWShaft>0.&&uCaust>0.&&uSunL.y>.05&&dist<160.){   /* v140: light shafts in the water seen from above: the light that came in through the moving caustic pattern, scattered back along this pixel's ray (lakes, rivers, the sea) */
+          if(uWShaft>0.&&uCaust>0.&&uSunL.y>.05&&dist<160.&&!und){   /* v140: light shafts in the water seen from above: the light that came in through the moving caustic pattern, scattered back along this pixel's ray (lakes, rivers, the sea) */
             float dm=min(thick,9.), acc=0., sy=max(uSunL.y,.2); vec3 rw=refract(V,n,.75);
             for(int i=0;i<4;i++){ float s=(float(i)+.5)*.25*dm; vec3 p=vP+rw*s; float dep=max(vP.y-p.y,0.); vec2 q=(p.xz+uSunL.xz/sy*dep)*.3;
               float c=pow(max(1.-abs(noise(vec3(q+uTime*.15,uTime*.3))-noise(vec3(q*1.6-uTime*.12+4.,uTime*.25)))*2.,0.),3.); acc+=c*exp(-(dep/sy+s)*uAbs*1.2); }
             body+=uWCol*uSunC*uExp*shd*acc*dm*.012*min(uCaust,2.)*(1.-eK)*smoothstep(160.,60.,dist); }
-          vec3 R=reflect(V,n); R.y=abs(R.y)+.02; R=normalize(R); vec3 refl=skyRefl(R);${typeof GE_WRF_REFL !== 'undefined' ? GE_WRF_REFL : ''}
-          if(uPlanar>.5){ vec4 pr=textureLod(uPl,suv+n.xz*.04*fade,0.); refl=mix(refl,pr.rgb,smoothstep(.15,.85,pr.a)*t.a*smoothstep(1.5,.4,abs(vP.y-uSea))); }
+          vec3 R=reflect(V,n); R.y=abs(R.y)+.02; R=normalize(R); vec3 refl=und?vec3(0.):skyRefl(R);${typeof GE_WRF_REFL !== 'undefined' ? GE_WRF_REFL : ''}
+          if(uPlanar>.5&&!und){ vec4 pr=textureLod(uPl,suv+n.xz*.04*fade,0.); refl=mix(refl,pr.rgb,smoothstep(.15,.85,pr.a)*t.a*smoothstep(1.5,.4,abs(vP.y-uSea))); }
           if(uAtmK>0.) refl=mix(refl,uAmbS*1.6+vec3(.01,.02,.04),uAtmK*gk);   /* v204: from space the sea mirrors the air, as ocean() in planet/ge_planet.js */
           float F=(.02+.98*pow(1.-max(dot(n,-V),.06+.2*fade),5.))*.9;   /* the same rough-sea Fresnel the open sea beyond the map uses, so the two meet without a seam */
           #ifdef GE_FFTSEA
@@ -127,7 +129,6 @@ ${GE_SEASUN} ${GE_CAUS} ${GE_FIELD_GLSL} ${GE_FRZ_GLSL}
             vec3 sty=mix(uWCol*1.9+vec3(.05,.16,.13),uWCol*.75,bd)*Lw*uExp; sty=mix(sty,refl,F*.45); float ce=smoothstep(.6,.66,cl*(.62+.22*run)+(1.-smoothstep(0.,.3,dW))*.35), stp=smoothstep(.12,.2,st+.12*(cl-.5)); sty+=uWCol*Lw*uExp*.5*smoothstep(.35,.5,cl)*(1.-ce);
             col=mix(sty,vec3(1.02,1.05,1.05)*Lw*uExp*1.25,max(max(ce*.92,stp*.9*smoothstep(.2,.5,cl)),step(.8,foam)*step(.3,cl)*.95)); }
           }
-          bool und=dot(vP-uEye,gWn.y<0.?-gWn:gWn)>0.;   /* v210: from below = the ray goes out through the surface. (It was: the eye lower than the point, which painted every crest above eye level as its own underside) */
           if(und){   /* seen from below (sea-state-ocean's underside): the sky through Snell's window, total internal reflection outside it, foam as a pale underside */
             vec3 nu=-n; float NdV=dot(nu,-V); if(NdV<.03){ nu=normalize(nu-V*(.03-NdV)); NdV=dot(nu,-V); }
             vec3 Tr=refract(V,nu,1.333), Rf=reflect(V,nu), below=uwScatter(Rf,max(uUW.y-vP.y,0.)+2.);

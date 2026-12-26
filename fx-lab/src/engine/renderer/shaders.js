@@ -72,7 +72,8 @@ GE_PROG.final = () => geProgram(GE_HEAD + `in vec2 vUv; out vec4 o; ${FXR.glsl.c
             float w=p.y+.55*sin(p.x*.6+t*.03)+.25*sin(p.x*1.7-t*.05)+.3*(noise(vec3(p*1.3,t*.02))-.5), band=exp(-w*w*16.), rays=.15+1.6*pow(noise(vec3(p.x*11.,fi*4.,t*.12)),2.5);
             acc+=mix(vec3(.08,1.,.42),vec3(.6,.18,.95),fi*fi)*band*rays*(1.-fi); } return acc*smoothstep(.03,.25,rd.y)*.06; }
         float geInvZ(vec2 uv){ return 1./max(Dn(uv)*max(dot(rayDir(uv),uF),.05),.05); }   /* 1 / view depth: straight across a flat surface on screen (the anime look's ink outlines) */
-        vec3 S(vec2 uv){ vec4 q=texture(uScene,uv); q.a=Dn(uv); if(q.a>5.5e4) return q.rgb; float f=max(uFogSky>.5?fadeK(q.a):0.,dfK(q.a)); return f>0.?mix(q.rgb,fogSky(uv),f):q.rgb; }
+        float gFn=0.;   /* v211: nearer than this the fog is exactly zero, so it is not worked out; the smoothing's eight taps share one fog colour */ vec3 S(vec2 uv){ vec4 q=texture(uScene,uv); q.a=Dn(uv); if(q.a>5.5e4||q.a<gFn) return q.rgb; float f=max(uFogSky>.5?fadeK(q.a):0.,dfK(q.a)); return f>0.?mix(q.rgb,fogSky(uv),f):q.rgb; }
+        vec4 gFs=vec4(0.); vec3 Sf(vec2 uv){ vec4 q=texture(uScene,uv); q.a=Dn(uv); if(q.a>5.5e4||q.a<gFn) return q.rgb; float f=max(uFogSky>.5?fadeK(q.a):0.,dfK(q.a)); if(gFs.a<.5) gFs=vec4(fogSky(uv),1.); return mix(q.rgb,gFs.rgb,f); }
         vec3 SW(vec2 uv){ return uwApply(S(uv),uv,Dn(uv),uwSide(uv)<0.?1.:0.,false); }
         /* drops left on the lens after surfacing: each refracts the image behind it, with a small highlight */
         vec3 uwDrops(vec2 uv,vec3 col,float sc,float seed){ vec2 asp=vec2(uAspect,1.), p=uv*asp*sc+vec2(0.,uTime*.02*sc/7.), id=floor(p), f=fract(p)-.5; vec3 h=fract(sin(vec3(id.x*71.3+id.y*17.9+seed)*vec3(12.9898,78.233,37.719))*43758.5453);
@@ -83,11 +84,11 @@ GE_PROG.final = () => geProgram(GE_HEAD + `in vec2 vUv; out vec4 o; ${FXR.glsl.c
         /* an equidistant fisheye from the wider rectilinear view: the distance from the centre is the angle, so the middle is magnified and the corners squeezed (corners stay corners) */
         vec2 geFish(vec2 uv){ if(uFish.x<=0.) return uv; vec2 d=(uv-.5)*vec2(uFish.z,1.); float R=length(vec2(uFish.z,1.))*.5, r=length(d); if(r<1e-5) return uv; float rs=tan(r/R*uFish.y)/tan(uFish.y)*R; return d*mix(1.,rs/r,uFish.x)/vec2(uFish.z,1.)+.5; }
 #define vUv vUvF
-void main(){ vUvF=geFish(geUvIn()); vec4 m=texture(uScene,vUv); m.a=Dn(vUv); float fd=m.a<5.5e4?max(uFogSky>.5?fadeK(m.a):0.,dfK(m.a)):1.; vec3 col=S(vUv);
-          if(uSlab.w>.5){ vec3 nw=S(vUv+vec2(-1.,-1.)*uPx), ne=S(vUv+vec2(1.,-1.)*uPx), sw=S(vUv+vec2(-1.,1.)*uPx), se=S(vUv+vec2(1.,1.)*uPx);
+void main(){ vUvF=geFish(geUvIn()); vec4 m=texture(uScene,vUv); m.a=Dn(vUv); gFn=min(uDF.y>0.?uDF.x:1e9,uFogSky>.5&&uFade>0.?1.2039/uFade:1e9); float fd=m.a<5.5e4?max(uFogSky>.5?fadeK(m.a):0.,dfK(m.a)):1.; vec3 col=S(vUv);
+          if(uSlab.w>.5){ vec3 nw=Sf(vUv+vec2(-1.,-1.)*uPx), ne=Sf(vUv+vec2(1.,-1.)*uPx), sw=Sf(vUv+vec2(-1.,1.)*uPx), se=Sf(vUv+vec2(1.,1.)*uPx);
             float a=Lm(nw), b=Lm(ne), c=Lm(sw), d=Lm(se), e=Lm(col), mn=min(e,min(min(a,b),min(c,d))), mx=max(e,max(max(a,b),max(c,d)));
             vec2 dir=vec2(-((a+b)-(c+d)),(a+c)-(b+d)); float rc=1./(min(abs(dir.x),abs(dir.y))+max((a+b+c+d)*.03125,1./128.)); dir=clamp(dir*rc,vec2(-8.),vec2(8.))*uPx;
-            vec3 A=.5*(S(vUv+dir*(1./3.-.5))+S(vUv+dir*(2./3.-.5))), B=A*.5+.25*(S(vUv-dir*.5)+S(vUv+dir*.5)); float lb=Lm(B); col=(lb<mn||lb>mx)?A:B; }
+            vec3 A=.5*(Sf(vUv+dir*(1./3.-.5))+Sf(vUv+dir*(2./3.-.5))), B=A*.5+.25*(Sf(vUv-dir*.5)+Sf(vUv+dir*.5)); float lb=Lm(B); col=(lb<mn||lb>mx)?A:B; }
           /* Lens (each costs nothing when its setting is 0). uLens = depth-of-field aperture, focus distance (0 = whatever is at the centre of the view), motion blur shutter, chromatic aberration.
              The scene's alpha is each pixel's distance from the camera, which is all three of these need. */
           if(uLens.w>0.){ vec2 dc=(vUv-.5)*uLens.w*.006*dot(vUv-.5,vUv-.5)*4.; col=vec3(S(vUv+dc).r,col.g,S(vUv-dc).b); }   /* chromatic aberration: red and blue pulled apart toward the corners */

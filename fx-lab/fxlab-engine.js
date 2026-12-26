@@ -1852,7 +1852,8 @@ GE_PROG.final = () => geProgram(GE_HEAD + `in vec2 vUv; out vec4 o; ${FXR.glsl.c
             float w=p.y+.55*sin(p.x*.6+t*.03)+.25*sin(p.x*1.7-t*.05)+.3*(noise(vec3(p*1.3,t*.02))-.5), band=exp(-w*w*16.), rays=.15+1.6*pow(noise(vec3(p.x*11.,fi*4.,t*.12)),2.5);
             acc+=mix(vec3(.08,1.,.42),vec3(.6,.18,.95),fi*fi)*band*rays*(1.-fi); } return acc*smoothstep(.03,.25,rd.y)*.06; }
         float geInvZ(vec2 uv){ return 1./max(Dn(uv)*max(dot(rayDir(uv),uF),.05),.05); }   /* 1 / view depth: straight across a flat surface on screen (the anime look's ink outlines) */
-        vec3 S(vec2 uv){ vec4 q=texture(uScene,uv); q.a=Dn(uv); if(q.a>5.5e4) return q.rgb; float f=max(uFogSky>.5?fadeK(q.a):0.,dfK(q.a)); return f>0.?mix(q.rgb,fogSky(uv),f):q.rgb; }
+        float gFn=0.;   /* v211: nearer than this the fog is exactly zero, so it is not worked out; the smoothing's eight taps share one fog colour */ vec3 S(vec2 uv){ vec4 q=texture(uScene,uv); q.a=Dn(uv); if(q.a>5.5e4||q.a<gFn) return q.rgb; float f=max(uFogSky>.5?fadeK(q.a):0.,dfK(q.a)); return f>0.?mix(q.rgb,fogSky(uv),f):q.rgb; }
+        vec4 gFs=vec4(0.); vec3 Sf(vec2 uv){ vec4 q=texture(uScene,uv); q.a=Dn(uv); if(q.a>5.5e4||q.a<gFn) return q.rgb; float f=max(uFogSky>.5?fadeK(q.a):0.,dfK(q.a)); if(gFs.a<.5) gFs=vec4(fogSky(uv),1.); return mix(q.rgb,gFs.rgb,f); }
         vec3 SW(vec2 uv){ return uwApply(S(uv),uv,Dn(uv),uwSide(uv)<0.?1.:0.,false); }
         /* drops left on the lens after surfacing: each refracts the image behind it, with a small highlight */
         vec3 uwDrops(vec2 uv,vec3 col,float sc,float seed){ vec2 asp=vec2(uAspect,1.), p=uv*asp*sc+vec2(0.,uTime*.02*sc/7.), id=floor(p), f=fract(p)-.5; vec3 h=fract(sin(vec3(id.x*71.3+id.y*17.9+seed)*vec3(12.9898,78.233,37.719))*43758.5453);
@@ -1863,11 +1864,11 @@ GE_PROG.final = () => geProgram(GE_HEAD + `in vec2 vUv; out vec4 o; ${FXR.glsl.c
         /* an equidistant fisheye from the wider rectilinear view: the distance from the centre is the angle, so the middle is magnified and the corners squeezed (corners stay corners) */
         vec2 geFish(vec2 uv){ if(uFish.x<=0.) return uv; vec2 d=(uv-.5)*vec2(uFish.z,1.); float R=length(vec2(uFish.z,1.))*.5, r=length(d); if(r<1e-5) return uv; float rs=tan(r/R*uFish.y)/tan(uFish.y)*R; return d*mix(1.,rs/r,uFish.x)/vec2(uFish.z,1.)+.5; }
 #define vUv vUvF
-void main(){ vUvF=geFish(geUvIn()); vec4 m=texture(uScene,vUv); m.a=Dn(vUv); float fd=m.a<5.5e4?max(uFogSky>.5?fadeK(m.a):0.,dfK(m.a)):1.; vec3 col=S(vUv);
-          if(uSlab.w>.5){ vec3 nw=S(vUv+vec2(-1.,-1.)*uPx), ne=S(vUv+vec2(1.,-1.)*uPx), sw=S(vUv+vec2(-1.,1.)*uPx), se=S(vUv+vec2(1.,1.)*uPx);
+void main(){ vUvF=geFish(geUvIn()); vec4 m=texture(uScene,vUv); m.a=Dn(vUv); gFn=min(uDF.y>0.?uDF.x:1e9,uFogSky>.5&&uFade>0.?1.2039/uFade:1e9); float fd=m.a<5.5e4?max(uFogSky>.5?fadeK(m.a):0.,dfK(m.a)):1.; vec3 col=S(vUv);
+          if(uSlab.w>.5){ vec3 nw=Sf(vUv+vec2(-1.,-1.)*uPx), ne=Sf(vUv+vec2(1.,-1.)*uPx), sw=Sf(vUv+vec2(-1.,1.)*uPx), se=Sf(vUv+vec2(1.,1.)*uPx);
             float a=Lm(nw), b=Lm(ne), c=Lm(sw), d=Lm(se), e=Lm(col), mn=min(e,min(min(a,b),min(c,d))), mx=max(e,max(max(a,b),max(c,d)));
             vec2 dir=vec2(-((a+b)-(c+d)),(a+c)-(b+d)); float rc=1./(min(abs(dir.x),abs(dir.y))+max((a+b+c+d)*.03125,1./128.)); dir=clamp(dir*rc,vec2(-8.),vec2(8.))*uPx;
-            vec3 A=.5*(S(vUv+dir*(1./3.-.5))+S(vUv+dir*(2./3.-.5))), B=A*.5+.25*(S(vUv-dir*.5)+S(vUv+dir*.5)); float lb=Lm(B); col=(lb<mn||lb>mx)?A:B; }
+            vec3 A=.5*(Sf(vUv+dir*(1./3.-.5))+Sf(vUv+dir*(2./3.-.5))), B=A*.5+.25*(Sf(vUv-dir*.5)+Sf(vUv+dir*.5)); float lb=Lm(B); col=(lb<mn||lb>mx)?A:B; }
           /* Lens (each costs nothing when its setting is 0). uLens = depth-of-field aperture, focus distance (0 = whatever is at the centre of the view), motion blur shutter, chromatic aberration.
              The scene's alpha is each pixel's distance from the camera, which is all three of these need. */
           if(uLens.w>0.){ vec2 dc=(vUv-.5)*uLens.w*.006*dot(vUv-.5,vUv-.5)*4.; col=vec3(S(vUv+dc).r,col.g,S(vUv-dc).b); }   /* chromatic aberration: red and blue pulled apart toward the corners */
@@ -1977,7 +1978,7 @@ const geTerrainFs = (defs = '') => GE_VIEWMAP_HEAD.replace(/^(#version[^\n]*\n)/
 #ifdef GE_VIEWMAP
         uniform sampler2D uPlants,uPlants2;   /* only the map views read these: phones allow 16 textures in a shader */
 #endif
-        uniform vec4 uMA[${GE_NL}],uMB[${GE_NL}],uPal[${GE_NL}],uBrush; uniform vec4 uSw; uniform vec2 uMacro; uniform float uBeachH,uRockS,uSnowH,uBlend,uBlendN,uCaust,uWetI,uClipY; uniform float uOcOn,uCNd; uniform vec4 uWinP; ${typeof GE_HOLE_DECL !== 'undefined' ? GE_HOLE_DECL : ''}
+        uniform vec4 uMA[${GE_NL}],uMB[${GE_NL}],uPal[${GE_NL}],uBrush; uniform vec4 uSw; uniform vec2 uMacro; uniform float uBeachH,uRockS,uSnowH,uBlend,uBlendN,uCaust,uWetI,uClipY; uniform float uOcOn,uCNd,uGcCut; uniform vec4 uLw; uniform vec4 uWinP; ${typeof GE_HOLE_DECL !== 'undefined' ? GE_HOLE_DECL : ''}
 #ifdef GE_FFTSEA
         uniform highp sampler2DArray uFG; uniform vec4 uFL;
 #endif
@@ -2010,7 +2011,9 @@ const geTerrainFs = (defs = '') => GE_VIEWMAP_HEAD.replace(/^(#version[^\n]*\n)/
         /* one tileable material per id (albedo + height in alpha). As the camera pulls back the tile is swapped for a 5x larger copy of itself, so there is always a pattern to see instead of a flat repeat; rock is triplanar */
         /* Tile size does not follow each pixel's distance (that shows as the texture sliding while you zoom). The whole frame uses one size, chosen from how far the camera is;
            when that changes, the new size is faded in over about a second (uTS = size now, size coming in, how far the fade has got) */
-        vec4 matS(int id,float L,vec3 p,float ss,float sc){ if(id==4||id==25){ vec3 w=pow(abs(gN),vec3(4.)); w/=w.x+w.y+w.z; return matTex(L,p.xz*ss,ss)*w.y+texture(uMat,vec3(p.zy*ss,L))*w.x+texture(uMat,vec3(p.xy*ss,L))*w.z; }
+        vec4 matS(int id,float L,vec3 p,float ss,float sc){ if(id==4||id==25){ vec3 w=pow(abs(gN),vec3(4.)); w/=w.x+w.y+w.z; vec4 tt=vec4(0.); if(uLw.x<.5) tt=matTex(L,p.xz*ss,ss)*w.y;
+            else if(w.y>.02){ tt=matTex(L,p.xz*ss,ss)*w.y; float fy=smoothstep(.02,.06,w.y); gNx*=fy; gRo=mix(uMA[id].a,gRo,fy); gAo=mix(1.,gAo,fy); }   /* v211: on a face over 68 degrees the view from above adds nothing */
+            return tt+texture(uMat,vec3(p.zy*ss,L))*w.x+texture(uMat,vec3(p.xy*ss,L))*w.z; }
           return matTex(L,p.xz*ss+(sc>.99?0.:.37),ss); }
         vec3 matCol(int id,vec3 p,out float ro){ float s=uMB[id].a, L=float(id), sa=mix(1.,uTS.x,uMB[id].y), sb=mix(1.,uTS.y,uMB[id].y), fz=sa==sb?0.:uTS.z; vec4 t=vec4(0.); gNx=vec2(0.); gRo=uMA[id].a; gAo=1.;
           gPo=(gDist<48.&&id!=4&&id!=25&&sa>.99&&fz<.01)?gE.xz/max(gE.y,.3)*uMB[id].x*uPar*(1.-smoothstep(24.,48.,gDist)):vec2(0.);
@@ -2021,12 +2024,22 @@ const geTerrainFs = (defs = '') => GE_VIEWMAP_HEAD.replace(/^(#version[^\n]*\n)/
         ${typeof GE_GCACHE_GLSL !== 'undefined' ? GE_GCACHE_GLSL : '#define GC_PAR(i,q)'}
         /* height blend: inside a blend zone the texture that stands higher shows through first (sand fills between pebbles, grass tips over soil) */
         float hmx(float w,float h0,float h1){ return clamp(w+(h1-h0)*uHB*(1.-abs(2.*w-1.)),0.,1.); }
+#ifdef GE_GCREAD
+#define GE_GCNZ .5
+#define GE_GCNZ2 fbm(vec3(vP.xz*.06,7.),3)
+#define GE_GCRM vec4(0.)
+#else
+#define GE_GCNZ fbm(vec3(vP.xz*.06,7.),3)
+#define GE_GCNZ2 nz
+#define GE_GCRM texture(uRelM,uc)
+#endif   /* v211: from the cache the slow noise is only used in the swash, and the erosion masks not at all */
         void main(){ geGemInit(); geLmIn=1.; /* baked light map (lighting/pe_lightmap.js) */ ${typeof GE_HOLE_MAIN !== 'undefined' ? GE_HOLE_MAIN : ''} if(uClip==1&&vP.y<uClipY) discard; vec2 uc=clamp(vP.xz/uS+.5,0.,1.); float tx=1./float(uN), cell=uS*tx;
           vec4 t=texture(uT,uc), w=texture(uW,uc), sh=texture(uSh,uc);
           float hL=texture(uT,uc-vec2(tx,0.)).r, hR=texture(uT,uc+vec2(tx,0.)).r, hB=texture(uT,uc-vec2(0.,tx)).r, hT=texture(uT,uc+vec2(0.,tx)).r; /* fine relief from the erosion grid: slope the 256 height map cannot hold, so gullies and ridges shade (and turn to rock) at four times the mesh's detail */
-          vec4 rl=texture(uRel,uc), rm=texture(uRelM,uc); float rk=uRelK*(1.-smoothstep(.3,1.2,w.r)); vec3 n=normalize(vec3(hL-hR-rl.x*rk*2.*cell,2.*cell,hB-hT-rl.y*rk*2.*cell));
+          vec4 rl=texture(uRel,uc), rm=GE_GCRM; float rk=uRelK*(1.-smoothstep(.3,1.2,w.r)); vec3 n=normalize(vec3(hL-hR-rl.x*rk*2.*cell,2.*cell,hB-hT-rl.y*rk*2.*cell));
+          if(uGcCut>.5){ vec2 q=vec2(hL-hR,hB-hT)/(2.*cell); float s2=dot(q,q); if(uGcCut<1.5?s2<1.1:s2>1.3) discard; }   /* v211: 1 = only what is steep (the full shader), 2 = only what is not (from the cache) */
           float dist=length(vP-uEye); if(uUnder>.5&&dist>120.&&vP.y<uUW.y-1.){ o0=vec4(0.,0.,0.,min(dist,4.9e4)); return; }   /* a diver cannot see sea bed this far: the underwater composite fogs it to the water's colour, so it is not shaded */
-          vec3 V=(vP-uEye)/dist; float slope=1.-n.y, hs=vP.y-uSea, nz=fbm(vec3(vP.xz*.06,7.),3), du=max(w.r,uSeaOn*step(.5,t.a)*max(uSea-t.r,0.));   /* open sea: the simulation keeps its outer rim dry, but the sea is there (and on past the map, under the skirt) */
+          vec3 V=(vP-uEye)/dist; float slope=1.-n.y, hs=vP.y-uSea, nz=GE_GCNZ, du=max(w.r,uSeaOn*step(.5,t.a)*max(uSea-t.r,0.));   /* open sea: the simulation keeps its outer rim dry, but the sea is there (and on past the map, under the skirt) */
           /* v205: sea bed seen from above the water through more than uBedK metres of it: almost all of its colour is lost on the way up, so it takes its colour from the baked ground
              texture and plain light: no layers, shadows, caustics or fine relief. The nearer and shallower bed, and all of it once the camera is under water, is shaded in full */
           if(uBedK>0.&&t.a>.5&&du>2.&&dist>uBedK&&uBake==0&&uClip==0&&uView==0){ float up=max(-V.y,.02);
@@ -2110,7 +2123,7 @@ ${GE_GS_WET}
             vec2 fu=vP.xz*1.3+wd*uTime*(ph<.3?.5:.1)+n.xz*uTime*(ph<.3?-.6:1.1); float lace=noise(vec3(fu,uTime*.4))*.6+noise(vec3(fu*2.7,uTime*.7))*.4, strk=noise(vec3(dot(vP.xz,vec2(-n.z,n.x))*2.2,dot(vP.xz,n.xz)*.3+uTime*.8,4.));
             float front=swS*smoothstep(zf-.1-.25*uSw.x*up,zf,hsw);   /* the foamy leading edge */
             swF=clamp(front*(.45+.9*lace)+swS*(ph<.3?.22*lace:.5*smoothstep(.45,.8,strk)*(1.-up)*up*2.),0.,1.)*smoothstep(.02,.1,sh.g);
-            wet=max(wet,max(swS,(1.-smoothstep(uSw.x*.75,uSw.x*1.35+.2,hsw+(nz-.5)*.3))*.9)); }
+            wet=max(wet,max(swS,(1.-smoothstep(uSw.x*.75,uSw.x*1.35+.2,hsw+(GE_GCNZ2-.5)*.3))*.9)); }
           col*=1.-.42*wet*(1.-gBed*smoothstep(0.,.3,du)); ro=mix(ro,.06,wet); if(swS>0.) col=mix(col,col*vec3(.72,.9,.94),swS*.6);
           if(uMacro.x>0.&&du<=.01){ float mv=noise(vec3(vP.xz*.0032,7.1))*.65+noise(vec3(vP.xz*.013,3.3))*.35, mh=noise(vec3(vP.xz*.0021,11.7));   /* the satellite look: wide patches of drier, greener, redder ground over the land */
             col*=max(vec3(.3),1.+uMacro.x*((mv-.5)*vec3(.55,.42,.3)+(mh-.5)*vec3(.12,-.2,.08))); }
@@ -2172,6 +2185,7 @@ GE_PROG.terrain = () => geProgram(geTerrainFs(), GE_TVS);
 /* Predator Engine · roads · the road ribbon's shader (moved from terrain/shaders.js in v112) */
 GE_PROG.road = () => geProgram(GE_HEAD + GE_LM_ON + `in vec3 vP; in vec4 vU; in float vL,vF; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_GC_GLSL} uniform sampler2D uT,uW; uniform sampler2DArray uMat,uMat2; uniform float uNrm,uPar,uRdDepth; ${typeof GE_HOLE_DECL !== 'undefined' ? GE_HOLE_DECL : ''} ${GE_GS_FS}
         void main(){ geLmIn=1.; if(uRdDepth>.5&&(vU.x<.03||vU.x>.97)) discard;   /* the depth-only copy (terrain/terrain_fixes.js) leaves out the soft edges */ ${typeof GE_HOLE_ROAD !== 'undefined' ? GE_HOLE_ROAD : ''} vec2 uc=vP.xz/uS+.5; float wd=texture(uW,uc).r; if(wd>.03&&texture(uT,uc).r+wd>vP.y+.03) discard;
+          if(uRdDepth>.5){ o0=vec4(0.); return; }   /* v211: the depth copy needs no colour (it was shaded in full, twice the road's price) */
           vec3 q=vec3(vU.x,vU.y,floor(vL+.5)); vec2 tg=normalize(vU.zw); float dq=length(vP-uEye); vec3 Vq=(vP-uEye)/dq;
           /* parallax: the lookup slides toward the eye by the surface's own height (ruts, stones and cracks stand in relief) */
           vec2 gx=dFdx(q.xy)*.6, gy=dFdy(q.xy)*.6;   /* the road's texture is read a little sharper than the screen footprint asks (anisotropic filtering does the rest) */
@@ -2283,6 +2297,8 @@ ${GE_SEASUN} ${GE_CAUS} ${GE_FIELD_GLSL} ${GE_FRZ_GLSL}
           if(uOcOn>.5&&t.r<0.&&t.r+w.r<.15) discard;   /* the sea belongs to the ocean surface (water/ocean_surface.js); this mesh keeps lakes, rivers and falls */   /* a waterfall curtain is drawn here (ge_falls.js) */
           float dist=length(vP-uEye); vec3 V=(vP-uEye)/dist; vec2 suv=gl_FragCoord.xy/uRes;
           vec3 ng=normalize(cross(dFdx(vP),dFdy(vP))); if(ng.y<0.) ng=-ng;${typeof GE_WRF_NG !== 'undefined' ? GE_WRF_NG : ''}
+          bool und=dot(vP-uEye,gWn.y<0.?-gWn:gWn)>0.;   /* v210: from below = the ray goes out through the surface. (It was: the eye lower than the point, which painted every crest above eye level as its own underside)
+             v211: known here already, so the shadow, the shafts and the mirror, which a surface seen from below does not show, are not worked out for it */
           float oc=t.a*smoothstep(.2,3.5,dW), fade=1./(1.+dist*.006); vec2 wg, wdir=vec2(cos(uWind),sin(uWind)); float crest, wh=geWave(vQ,uTime,wg,crest);
           /* flow map: two phases of the ripple and foam patterns slide along the baked velocity and cross-fade */
           vec2 fl=w.gb+wdir*uWindK*1.3*t.a; float sp=length(w.gb), ph=uTime*.35, p0=fract(ph), p1=fract(ph+.5), bl=abs(p0-.5)*2.;
@@ -2296,7 +2312,7 @@ ${GE_SEASUN} ${GE_CAUS} ${GE_FIELD_GLSL} ${GE_FRZ_GLSL}
           float eK=smoothstep(.38,.49,max(abs(uv.x-.5),abs(uv.y-.5))); n=normalize(mix(n,normalize(vec3(-wg.x*fade,1.,-wg.y*fade)),eK));   /* toward the map's edge the water is shaded exactly as the open sea beyond it, so no square shows */
           vec2 ruv=suv+n.xz*uRefr*min(dW*2.,1.)*fade; vec4 sc=texture(uScene,ruv); if(sc.a<dist) sc=texture(uScene,suv);
           float thick=clamp(sc.a-dist,0.,60.)+400.*t.a*(uSeaE>.5?geRim(uv-.5,-t.r):smoothstep(.4,.492,max(abs(uv.x-.5),abs(uv.y-.5)))); vec3 T=exp(-thick*uAbs*vec3(1.,.22,.12));   /* toward the edge of the map the sea deepens to open ocean, the colour the planet's sea continues with */
-          int ci; float shd=mix(1.,geShadow(vP,vec3(0.,1.,0.),ci),.55);   /* water takes shadows softly: it mostly shows the sky it reflects and the light scattered inside it */
+          int ci; float shd=und?1.:mix(1.,geShadow(vP,vec3(0.,1.,0.),ci),.55);   /* water takes shadows softly: it mostly shows the sky it reflects and the light scattered inside it */
           float gk=uSeaE>.5?max(eK,smoothstep(.55,.25,fade))*t.a:0.;   /* v204: how far this water is shaded as the open sea beyond the map: at the map's edge, and everywhere from far off */
           vec3 body=sc.rgb*T+uWCol*(uSunC*(.25+.75*shd)*max(uSunL.y,0.)*.35+uAmbS*.6)*uExp*(1.-T.g)+uWCol*uSunC*uExp*shd*max(wh,0.)/max(uWaveH*2.5,.05)*.1*oc*(1.-gk);
 #ifdef GE_FFTSEA
@@ -2304,13 +2320,13 @@ ${GE_SEASUN} ${GE_CAUS} ${GE_FIELD_GLSL} ${GE_FRZ_GLSL}
             float k1=Hn*pow(clamp(dot(uSunL,V),0.,1.),4.)*pow(clamp(.5-.5*dot(uSunL,Nm),0.,1.),3.), k2=pow(clamp(dot(-V,Nm),0.,1.),2.);
             body=sc.rgb*T+(uWCol*(uSunC*(.25+.75*shd)*max(uSunL.y,0.)*.35+uAmbS*.6)+vec3(.022,.1,.08)*(1.-gk)*uSunC*shd*(k1*2.4+k2*.06+max(dot(n,uSunL),0.)*.03))*uExp*(1.-T.g); }   /* light through the crests (the example's subsurface term) */
 #endif
-          if(uWShaft>0.&&uCaust>0.&&uSunL.y>.05&&dist<160.){   /* v140: light shafts in the water seen from above: the light that came in through the moving caustic pattern, scattered back along this pixel's ray (lakes, rivers, the sea) */
+          if(uWShaft>0.&&uCaust>0.&&uSunL.y>.05&&dist<160.&&!und){   /* v140: light shafts in the water seen from above: the light that came in through the moving caustic pattern, scattered back along this pixel's ray (lakes, rivers, the sea) */
             float dm=min(thick,9.), acc=0., sy=max(uSunL.y,.2); vec3 rw=refract(V,n,.75);
             for(int i=0;i<4;i++){ float s=(float(i)+.5)*.25*dm; vec3 p=vP+rw*s; float dep=max(vP.y-p.y,0.); vec2 q=(p.xz+uSunL.xz/sy*dep)*.3;
               float c=pow(max(1.-abs(noise(vec3(q+uTime*.15,uTime*.3))-noise(vec3(q*1.6-uTime*.12+4.,uTime*.25)))*2.,0.),3.); acc+=c*exp(-(dep/sy+s)*uAbs*1.2); }
             body+=uWCol*uSunC*uExp*shd*acc*dm*.012*min(uCaust,2.)*(1.-eK)*smoothstep(160.,60.,dist); }
-          vec3 R=reflect(V,n); R.y=abs(R.y)+.02; R=normalize(R); vec3 refl=skyRefl(R);${typeof GE_WRF_REFL !== 'undefined' ? GE_WRF_REFL : ''}
-          if(uPlanar>.5){ vec4 pr=textureLod(uPl,suv+n.xz*.04*fade,0.); refl=mix(refl,pr.rgb,smoothstep(.15,.85,pr.a)*t.a*smoothstep(1.5,.4,abs(vP.y-uSea))); }
+          vec3 R=reflect(V,n); R.y=abs(R.y)+.02; R=normalize(R); vec3 refl=und?vec3(0.):skyRefl(R);${typeof GE_WRF_REFL !== 'undefined' ? GE_WRF_REFL : ''}
+          if(uPlanar>.5&&!und){ vec4 pr=textureLod(uPl,suv+n.xz*.04*fade,0.); refl=mix(refl,pr.rgb,smoothstep(.15,.85,pr.a)*t.a*smoothstep(1.5,.4,abs(vP.y-uSea))); }
           if(uAtmK>0.) refl=mix(refl,uAmbS*1.6+vec3(.01,.02,.04),uAtmK*gk);   /* v204: from space the sea mirrors the air, as ocean() in planet/ge_planet.js */
           float F=(.02+.98*pow(1.-max(dot(n,-V),.06+.2*fade),5.))*.9;   /* the same rough-sea Fresnel the open sea beyond the map uses, so the two meet without a seam */
           #ifdef GE_FFTSEA
@@ -2351,7 +2367,6 @@ ${GE_SEASUN} ${GE_CAUS} ${GE_FIELD_GLSL} ${GE_FRZ_GLSL}
             vec3 sty=mix(uWCol*1.9+vec3(.05,.16,.13),uWCol*.75,bd)*Lw*uExp; sty=mix(sty,refl,F*.45); float ce=smoothstep(.6,.66,cl*(.62+.22*run)+(1.-smoothstep(0.,.3,dW))*.35), stp=smoothstep(.12,.2,st+.12*(cl-.5)); sty+=uWCol*Lw*uExp*.5*smoothstep(.35,.5,cl)*(1.-ce);
             col=mix(sty,vec3(1.02,1.05,1.05)*Lw*uExp*1.25,max(max(ce*.92,stp*.9*smoothstep(.2,.5,cl)),step(.8,foam)*step(.3,cl)*.95)); }
           }
-          bool und=dot(vP-uEye,gWn.y<0.?-gWn:gWn)>0.;   /* v210: from below = the ray goes out through the surface. (It was: the eye lower than the point, which painted every crest above eye level as its own underside) */
           if(und){   /* seen from below (sea-state-ocean's underside): the sky through Snell's window, total internal reflection outside it, foam as a pale underside */
             vec3 nu=-n; float NdV=dot(nu,-V); if(NdV<.03){ nu=normalize(nu-V*(.03-NdV)); NdV=dot(nu,-V); }
             vec3 Tr=refract(V,nu,1.333), Rf=reflect(V,nu), below=uwScatter(Rf,max(uUW.y-vP.y,0.)+2.);
@@ -8333,7 +8348,7 @@ class SkySystem extends PESystem {
         cloudR = PN && P.cloudCurve !== false && P.cloudRise ? PN.R : 0;
         if (!skip)
           this.csOver = cloudR > 0 && atmK > 0;
-        const r = skip ? this.csR : CloudSurf.render({ x: eye[0] * ck, z: eye[2] * ck, alt: P.cloudRise ? Math.max(eye[1], 0) * ck + 60 : 60 + 1150 * (1 - Math.exp(-Math.max(eye[1], 0) * ck / 1150)), B: { f: cam.f, r: cam.r, u: cam.u }, fov: aspect >= 1 ? fov : 2 * Math.atan(Math.tan(fov / 2) * aspect) }, { cov: P.coverage, hour: P.hour, ev: 0, qv: { Low: 0, Medium: 1, High: 2 }[P.cloudQ] ?? 0, layers: false, ground: 0, time: this.R.core.time, wind: cwind, windDir: own ? .336 : this.R.wind.now.deg * Math.PI / 180, dt: this.R.core.lastDt || .016, grade: false, out: P.skyDirect === false ? null : X.buf.sky, skyEvery: P.skyTable === false, teleport: !this.csWarm, temporalMin: .06, scale: P.cloudRes || 0, checker: P.cloudChecker === true, half: P.halfClouds === true, steps: P.cloudMarch, reach: P.cloudReach === false ? 0 : 90000, fix: P.cloudFix !== false, up: P.cloudBuild === true, radius: cloudR * ck, bareSky: this.csOver, shadow: (P.cloudShadow > 0 && (this.R.core.frameN % 6 === 0 || P.dayRun || this.shSig !== (this.shSig = [P.hour, P.coverage, ck, HW2].join('|')))) ? { res: 384, half: HW2 * ck, alt: 60 } : null, base: 1400, top: 9400, K: {}, tint: { ground: [.18, .42, .55] } });
+        const r = skip ? this.csR : CloudSurf.render({ x: eye[0] * ck, z: eye[2] * ck, alt: P.cloudRise ? Math.max(eye[1], 0) * ck + 60 : 60 + 1150 * (1 - Math.exp(-Math.max(eye[1], 0) * ck / 1150)), B: { f: cam.f, r: cam.r, u: cam.u }, fov: aspect >= 1 ? fov : 2 * Math.atan(Math.tan(fov / 2) * aspect) }, { cov: P.coverage, hour: P.hour, ev: 0, qv: { Low: 0, Medium: 1, High: 2 }[P.cloudQ] ?? 0, layers: false, ground: 0, time: this.R.core.time, wind: cwind, windDir: own ? .336 : this.R.wind.now.deg * Math.PI / 180, dt: this.R.core.lastDt || .016, grade: false, out: P.skyDirect === false ? null : X.buf.sky, skyEvery: P.skyTable === false, teleport: !this.csWarm, temporalMin: .06, scale: P.cloudRes || 0, checker: P.cloudChecker === true, half: P.halfClouds === true, steps: P.cloudMarch, reach: P.cloudReach === false ? 0 : 90000, fix: P.cloudFix !== false, up: P.cloudBuild === true, radius: cloudR * ck, bareSky: this.csOver, near: P.skyHide !== false && PN && cloudR > 0 && X.geoOn && P.onTerrain !== false ? .8 * ck * Math.min(P.distFog > 0 ? (P.distFog + Math.max(X.agl0 || 0, 0) * 12) * .3 : 1e9, 1.2 / (Math.max(P.fog, .12) * .0012)) : 0, shadow: (P.cloudShadow > 0 && (this.R.core.frameN % 6 === 0 || P.dayRun || this.shSig !== (this.shSig = [P.hour, P.coverage, ck, HW2].join('|')))) ? { res: 384, half: HW2 * ck, alt: 60 } : null, base: 1400, top: 9400, K: {}, tint: { ground: [.18, .42, .55] } });
         this.csWarm = true;
         csR = this.csR = r;
         gl.disable(gl.BLEND);
@@ -8400,12 +8415,13 @@ vec4 geCloudUp(sampler2D T, vec2 uv){
   ivec2 b = ivec2(tc - .5), mx = ivec2(sz) - 1;
   vec4 q0 = texelFetch(T, clamp(b, ivec2(0), mx), 0), q1 = texelFetch(T, clamp(b + ivec2(1,0), ivec2(0), mx), 0);
   vec4 q2 = texelFetch(T, clamp(b + ivec2(0,1), ivec2(0), mx), 0), q3 = texelFetch(T, clamp(b + 1, ivec2(0), mx), 0);
+  vec4 mn = min(min(q0,q1),min(q2,q3)), mxx = max(max(q0,q1),max(q2,q3)); if(all(lessThan(mxx - mn, vec4(.004)))) return texture(T, uv);
   vec2 w0 = f*(-.5 + f*(1. - .5*f)), w1 = 1. + f*f*(-2.5 + 1.5*f), w2 = f*(.5 + f*(2. - 1.5*f)), w3 = f*f*(-.5 + .5*f), w = w1 + w2;
   vec2 t0 = (tc - 1.)/sz, t3 = (tc + 2.)/sz, t1 = (tc + w2/w)/sz;
   vec4 r = texture(T, vec2(t1.x, t0.y))*w.x*w0.y + texture(T, vec2(t0.x, t1.y))*w0.x*w.y + texture(T, t1)*w.x*w.y
          + texture(T, vec2(t3.x, t1.y))*w3.x*w.y + texture(T, vec2(t1.x, t3.y))*w.x*w3.y;
   r /= w.x*w0.y + w0.x*w.y + w.x*w.y + w3.x*w.y + w.x*w3.y;
-  return clamp(r, min(min(q0,q1),min(q2,q3)), max(max(q0,q1),max(q2,q3)));
+  return clamp(r, mn, mxx);
 }`;
 
 /* Predator Engine · terrain · from ge_render.js (split by system in v99) */
@@ -37110,13 +37126,17 @@ Predator.part('water', { fields: ["fWD", "fallMT", "falls", "fallsKey", "fallsR"
       /* spray, lip drops, mist and the rainbow: one instanced call each */
       const pp = this.R.core.programs.fPart || (this.R.core.programs.fPart = geProgram(GE_HEAD + `in vec2 vC,vS; in float vA; in vec3 vW; layout(location=0) out vec4 o0; ${GE_COMMON} ${GF_NOISE}
         uniform float uMode,uStyle,uBow; uniform sampler2D uScene; uniform vec2 uRes;
+        uniform vec4 uLw;   /* v211: one shadow tap for a puff of mist (renderer/pe_less_work.js): puffs lie many deep and are soft anyway */
+        float mistSh(vec3 p){ if(uNC<=0) return geCloudSh(p); float vd=dot(p-uEye,uCamF); int ci=-1; for(int i=0;i<4;i++){ if(i>=uNC) break; if(vd<uSplit[i]){ ci=i; break; } } if(ci<0) return geCloudSh(p);
+          mat4 M=ci==0?uC0:ci==1?uC1:ci==2?uC2:uC3; vec4 l=M*vec4(p,1.); vec3 q=l.xyz/l.w*.5+.5; if(any(lessThan(q,vec3(0.)))||any(greaterThan(q,vec3(1.)))) return geCloudSh(p);
+          vec2 off=vec2(float(ci%2),float(ci/2))*.5; return texture(uShadow,vec3(clamp(q.xy*.5+off,off+.0005,off+.4995),q.z-.0015))*geCloudSh(p); }
         vec3 hue(float h){ return clamp(vec3(abs(h*6.-3.)-1.,2.-abs(h*6.-2.),2.-abs(h*6.-4.)),0.,1.); }
         void main(){ float dist=length(vW-uEye); vec3 V=(vW-uEye)/dist; bool AN=uStyle>.5&&uStyle<1.5; float a; vec3 col; float sc=texture(uScene,gl_FragCoord.xy/uRes).a;
           if(uMode<1.5){ float r=length(vC*vec2(1.,.8)); a=vA*smoothstep(1.,.25,r); if(AN) a=vA*step(r,.7); else if(uStyle>1.5&&uStyle<2.5) a*=.3; float mu=max(dot(V,uSunL),0.);
             col=uSunC*(.3+2.*pow(mu,6.))+uAmbS*1.3; if(uStyle>2.5) col=vec3(.3,1.,.92)*(1.2+2.*fh12(vW.xz*7.)); }
           else if(uMode<2.5){ float r=length(vC), nz=fvn(vC*2.1+vS*37.)*.62+fvn(vC*4.7+vS*19.+3.)*.38; a=vA*smoothstep(1.,.12,r)*(.35+.85*nz)*smoothstep(1.5,8.,dist);
             if(AN) a=step(.42,smoothstep(1.,.12,r)*(.35+.85*nz))*min(vA*3.,.85)*smoothstep(1.5,8.,dist); else if(uStyle>1.5&&uStyle<2.5) a*=1.5;
-            a*=clamp((sc-dist)/2.2,0.,1.); int ci; float sv=geShadow(vW,vec3(0.,1.,0.),ci), mu=dot(V,uSunL), hg=(1.-.3025)/pow(1.3025-1.1*mu,1.5)*.25;
+            a*=clamp((sc-dist)/2.2,0.,1.); if(a<.003) discard; int ci; float sv=uLw.y>.5?mistSh(vW):geShadow(vW,vec3(0.,1.,0.),ci), mu=dot(V,uSunL), hg=(1.-.3025)/pow(1.3025-1.1*mu,1.5)*.25;
             col=uSunC*(.1+hg*.42)*mix(.35,1.,sv)+mix(uAmbS,vec3(dot(uAmbS,vec3(.3333))),.55)*1.15+uAmbG*.3; if(AN) col=mix(col*.78,col*1.15,step(0.,vC.y+.15*nz)); if(uStyle>2.5) col=mix(col,vec3(.2,.85,.8)*1.4,.6); }
           else { float th=degrees(acos(clamp(dot(V,-uSunL),-1.,1.))), b1=(th-40.6)/1.8, b2=(53.-th)/3., w1=smoothstep(-.2,.15,b1)*smoothstep(1.2,.85,b1), w2=smoothstep(-.1,.15,b2)*smoothstep(1.1,.85,b2)*.12;
             vec3 c=hue((1.-clamp(b1,0.,1.))*.78)*w1+hue((1.-clamp(b2,0.,1.))*.78)*w2; int ci; float sv=.45+.55*geShadow(vW,vec3(0.,1.,0.),ci); a=vA*smoothstep(1.,.2,length(vC))*uBow*sv/(1.+dist/25.)*step(dist,sc);
@@ -50326,9 +50346,9 @@ Predator.iface('terrain', {
    the edge). A bit of ground always lands on the same texel, so as the camera moves only the thin strips that come into reach are drawn; the rest is already there.
    A second, much smaller ground shader (GE_GCREAD) reads the finest ring that covers the pixel and does the rest as before: light, shadows, wetness, snow, prints, the swash, fog.
    Which ground   per block of the map (56 m): blocks the cache covers, and blocks so far off that the baked map (macroNear) has them alone, are drawn with the small shader; the others
-                  (cliffs close by, where a texture laid from above would stretch, or a ring that is not filled yet) with the full one, as before. The two look alike, so blocks can mix.
+          (cliffs close by, where a texture laid from above would stretch, or a ring that is not filled yet) with the full one, as before. The two look alike, so blocks can mix.
    Filling        at most `cacheFill` thousand texels a frame, outermost ring first. After a jump (goto) that takes a second or two; until a ring is there, and while the camera is too fast
-                  for it, the blocks that need it are drawn by the full shader: a coarser ring never stands in, so the ground is never softer than it should be.
+          for it, the blocks that need it are drawn by the full shader: a coarser ring never stands in, so the ground is never softer than it should be.
    Forgets        what terrainChanged() names (a box), or everything when the land, the mapping rules or the materials change: whenever the baked map is drawn again.
    Off by itself  while the tile size fades (zooming in and out), with a map view, glowing ground layers, the occlusion parallax of the high tiers, under water, or when memory runs low.
    Memory         size x size x 8 bytes x 5 rings, plus a third for the smaller copies: 2048 -> 223 MB, 1536 -> 126 MB, 1024 -> 56 MB.
@@ -50444,7 +50464,7 @@ class GroundCacheSystem extends PESystem {
       return 'the ground textures are being made';
     if (U.uTS[2] !== 0)
       return 'the tile size is fading';
-    if (W.uw && W.uw.under)
+    if (W.uw && W.uw.under && P.cacheUnder === false)
       return 'under water';
     if (E && E.on && E.on.ground)
       return 'glowing ground layers';
@@ -50496,6 +50516,7 @@ class GroundCacheSystem extends PESystem {
     const N = this.N, m = this.R.core.lastDt || .016, L = this.eye0 || (this.eye0 = e.slice()), v = Math.hypot(e[0] - L[0], e[2] - L[2]) / Math.max(m, .004);
     this.eye0 = e.slice();
     this.v = v;
+    const jump = v * m > 60; /* v211: a cut (goto, a new camera) is not speed: counted as such, it kept the rings empty for two seconds after it, and the full shader drew everything meanwhile */
     /* the nearest ground in view: along the bottom edge of the picture (and its corners' height), stepped over the height map */
     const T = this.R.terrain, z = X.zoom || 1, f = cam.f, u = cam.u, hx = Math.hypot(f[0], f[2]) || 1, fx = f[0] / hx, fz = f[2] / hx, D = [f[0] * z - u[0], f[1] * z - u[1], f[2] * z - u[2]], dl = Math.hypot(D[0], D[1], D[2]);
     let near = 1e9;
@@ -50509,7 +50530,7 @@ class GroundCacheSystem extends PESystem {
     const under = Math.max(e[1] - T.heightAt(e[0], e[2]), 0), d0 = Math.min(near, Math.max(under, 1)), px1 = 2 / (z * (X.h || 800)), ahead = Math.hypot(D[0], D[2]) / dl * Math.min(near, 200); /* d0: how near the nearest ground can be; px1: a pixel's width 1 m away; ahead: how far out, level, the picture's bottom meets the ground */
     this.near = d0;
     this.ah = this.ah === undefined || Math.abs(this.ah - ahead) > 60 ? ahead : this.ah + (ahead - this.ah) * Math.min(1, m * 3); /* eased: the ground at the picture's bottom can jump from a near bank to a far field */
-    this.sp = v > (this.sp || 0) ? v : (this.sp || 0) + (v - (this.sp || 0)) * Math.min(1, m * 2);
+    this.sp = jump ? 0 : v > (this.sp || 0) ? v : (this.sp || 0) + (v - (this.sp || 0)) * Math.min(1, m * 2);
     const most = (X.w || 645) * (X.h || 1229) * .2, ah = this.ah; /* a ring may cost up to a fifth of the screen's pixels a frame to keep up; the full shader costs more than that */
     for (const r of this.rings) {
       const px = r.half * 2 / N, q = px * GE_GCACHE_STEP;
@@ -50704,9 +50725,10 @@ class GroundCacheSystem extends PESystem {
     const T = this.R.terrain, B = T.bk.B, e = U.uEye, R = this.rings[GE_GCACHE_RINGS - 1], far = U.uMacD[1], L = this.live, F = this.fast, G = this.R.player;
     if (!this.steep)
       this.cliffs();
-    let nl = 0, nf = 0, t = 0;
+    const C = this.cutB || (this.cutB = new Uint8Array(256)), cut = state.game_engine.fx.cacheCliffs !== false, tp = this.R.core.programs.terrain;
+    let nl = 0, nf = 0, nc = 0, t = 0;
     for (let c = 0; c < 256; c++) {
-      L[c] = F[c] = 0;
+      L[c] = F[c] = C[c] = 0;
       if (!vis[c])
         continue;
       const o = c * 6, dx = Math.max(B[o] - e[0], 0, e[0] - B[o + 3]), dy = Math.max(B[o + 1] - e[1], 0, e[1] - B[o + 4]), dz = Math.max(B[o + 2] - e[2], 0, e[2] - B[o + 5]), d = Math.hypot(dx, dy, dz);
@@ -50722,15 +50744,22 @@ class GroundCacheSystem extends PESystem {
       for (const r of this.rings)
         if (r.want && !r.ok && x0 < r.cx + r.half && x0 + w > r.cx - r.half && z0 < r.cz + r.half && z0 + w > r.cz - r.half)
           wait = true; /* a ring this block needs is not there yet: the full shader, not a coarser ring */
-      if (wait || rim || !in1 || (this.steep[c] && d < 60)) {
+      const cliff = this.steep[c] && d < 60;
+      if (wait || rim || !in1 || (cliff && !cut)) {
         L[c] = 1;
         nl++;
       }
       else {
-        F[c] = 1;
         nf++;
+        if (cliff) {
+          C[c] = 1; /* v211: what is not steep of it from the cache, its cliffs alone with the full shader (it was the whole 56 m block) */
+          nc++;
+        }
+        else
+          F[c] = 1;
       }
     }
+    this.nCut = nc;
     this.nLive = nl;
     this.nFast = nf;
     if (nl)
@@ -50739,7 +50768,7 @@ class GroundCacheSystem extends PESystem {
       const p = this.pR, r = [];
       for (const q of this.rings)
         r.push(q.cx, q.cz, q.half, q.ok ? 1 : 0);
-      geUse(p, { ...U, uGcR: { v4: new Float32Array(r) }, uGcP: [U.uPar ?? 0, U.uLodD] });
+      geUse(p, { ...U, uGcR: { v4: new Float32Array(r) }, uGcP: [U.uPar ?? 0, U.uLodD], uGcCut: 0 });
       this.mats(p);
       gl.activeTexture(gl.TEXTURE25);
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tex);
@@ -50750,6 +50779,16 @@ class GroundCacheSystem extends PESystem {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindVertexArray(emptyVAO);
       t += G.gridDraw(stride, F, false, own ? p : null, LV);
+      if (nc) {
+        gl.uniform1f(p.u.uGcCut, 2); /* the two overlap a little, so no pixel falls between them */
+        if (p.u.__c)
+          p.u.__c.uGcCut = 2;
+        t += G.gridDraw(stride, C, false, own ? p : null, LV);
+        geUse(tp, { ...U, uGcCut: 1 });
+        this.mats(tp);
+        t += G.gridDraw(stride, C, false, own ? tp : null, LV);
+        geUse(tp, { uGcCut: 0 });
+      }
     }
     return t;
   }
@@ -50763,6 +50802,8 @@ class GroundCacheSystem extends PESystem {
 Predator.auto(GroundCacheSystem, 'GroundCache');
 GameEngine.schema.Performance = Object.assign(GameEngine.schema.Performance || {}, { groundCache: { v: 'Auto (where the tier has no occlusion parallax)', options: ['Off', 'Auto (where the tier has no occlusion parallax)', 'On'], label: 'Ground cache: blend the near ground\u2019s layers once and keep them (off = for every pixel of every frame)' },
   cacheSize: { v: '1536', options: ['1024', '1536', '2048'], label: 'Ground cache: texels across each ring (56, 126 or 223 MB)', when: P => P.groundCache !== 'Off' },
+  cacheCliffs: { v: true, label: 'Ground cache: near cliffs drawn in full only where it is steep (off = the whole block round them)', when: P => P.groundCache !== 'Off' },
+  cacheUnder: { v: true, label: 'Ground cache: also while the camera is under water', when: P => P.groundCache !== 'Off' },
   cacheFill: { v: 120, min: 40, max: 1000, step: 20, label: 'Ground cache: thousand texels filled a frame after a jump', when: P => P.groundCache !== 'Off' } });
 
 /* =====================================================================
@@ -52866,7 +52907,39 @@ GameEngine.schema.Performance = Object.assign(GameEngine.schema.Performance || {
   smallTargets: { v: true, label: 'Glow and bloom buffers at half the memory (4 bytes a pixel; off = 8)' },
   glowLazy: { v: true, label: 'Glow layer: tied to the picture only while something glows' },
   skyDirect: { v: true, label: 'Clouds and sky: drawn straight into the picture (off = drawn, then copied with the exposure)' },
+  skyHide: { v: true, label: 'Sky: its own stand-in ground only where it can show (off = worked out behind the land and sea too)' },
   skyTable: { v: true, label: 'Sky: work out its light table only when the sun or the height changes' } });
+
+/* =====================================================================
+   Predator Engine · renderer · the same picture for less work (renderer/pe_less_work.js): class LessWorkSystem (LessWork). v211.  @after engine/renderer/pe_hidden.js
+   Small savings inside other systems' shaders, found with tools/probe, each with its switch here. It only hands the switches to the shaders (uLw).
+   cliffTop    ground: the texture laid on from above is not read on faces so steep that it hardly shows
+   mistTap     waterfalls: one filtered shadow lookup for a puff of mist instead of nine
+   Settings (group Performance): cliffTop, mistTap.
+   ===================================================================== */
+class LessWorkSystem extends PESystem {
+  static key = 'lessWork';
+  static needs = [];
+  constructor() {
+    super('renderer.lessWork', { label: 'The same picture for less work', file: 'renderer/pe_less_work.js', groups: ['Performance'] });
+    this.v = [0, 0, 0, 0];
+  }
+  init(R) {
+    this.R = R;
+    const S = this;
+    Predator.uniforms('renderer.lessWork', 1, X => {
+      const P = X.P;
+      S.v = [P.cliffTop === false ? 0 : 1, P.mistTap === false ? 0 : 1, 0, 0];
+      return { uLw: S.v };
+    });
+  }
+  line() {
+    return 'less work: cliffs ' + (this.v[0] ? 'on' : 'off') + ', mist ' + (this.v[1] ? 'on' : 'off');
+  }
+}
+Predator.auto(LessWorkSystem, 'LessWork');
+GameEngine.schema.Performance = Object.assign(GameEngine.schema.Performance || {}, { cliffTop: { v: true, label: 'Cliffs: skip the texture from above where it hardly shows (off = read everywhere)' },
+  mistTap: { v: true, label: 'Waterfall mist: one shadow lookup a puff (off = nine)' } });
 
 /* =====================================================================
    Predator Engine · core · constants, shader text and helpers of pe_heavy_jobs.js that other systems use (core/pe_heavy_jobs_shared.js). v192.

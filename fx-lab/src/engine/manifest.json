@@ -1259,6 +1259,10 @@
   "system": "renderer"
  },
  {
+  "file": "engine/renderer/pe_less_work.js",
+  "system": "renderer"
+ },
+ {
   "file": "engine/core/pe_heavy_jobs_shared.js",
   "system": "core"
  },

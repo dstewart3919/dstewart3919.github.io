@@ -264,4 +264,5 @@ GameEngine.schema.Performance = Object.assign(GameEngine.schema.Performance || {
   smallTargets: { v: true, label: 'Glow and bloom buffers at half the memory (4 bytes a pixel; off = 8)' },
   glowLazy: { v: true, label: 'Glow layer: tied to the picture only while something glows' },
   skyDirect: { v: true, label: 'Clouds and sky: drawn straight into the picture (off = drawn, then copied with the exposure)' },
+  skyHide: { v: true, label: 'Sky: its own stand-in ground only where it can show (off = worked out behind the land and sea too)' },
   skyTable: { v: true, label: 'Sky: work out its light table only when the sun or the height changes' } });

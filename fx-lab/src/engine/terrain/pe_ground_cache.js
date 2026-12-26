@@ -5,9 +5,9 @@
    the edge). A bit of ground always lands on the same texel, so as the camera moves only the thin strips that come into reach are drawn; the rest is already there.
    A second, much smaller ground shader (GE_GCREAD) reads the finest ring that covers the pixel and does the rest as before: light, shadows, wetness, snow, prints, the swash, fog.
    Which ground   per block of the map (56 m): blocks the cache covers, and blocks so far off that the baked map (macroNear) has them alone, are drawn with the small shader; the others
-                  (cliffs close by, where a texture laid from above would stretch, or a ring that is not filled yet) with the full one, as before. The two look alike, so blocks can mix.
+          (cliffs close by, where a texture laid from above would stretch, or a ring that is not filled yet) with the full one, as before. The two look alike, so blocks can mix.
    Filling        at most `cacheFill` thousand texels a frame, outermost ring first. After a jump (goto) that takes a second or two; until a ring is there, and while the camera is too fast
-                  for it, the blocks that need it are drawn by the full shader: a coarser ring never stands in, so the ground is never softer than it should be.
+          for it, the blocks that need it are drawn by the full shader: a coarser ring never stands in, so the ground is never softer than it should be.
    Forgets        what terrainChanged() names (a box), or everything when the land, the mapping rules or the materials change: whenever the baked map is drawn again.
    Off by itself  while the tile size fades (zooming in and out), with a map view, glowing ground layers, the occlusion parallax of the high tiers, under water, or when memory runs low.
    Memory         size x size x 8 bytes x 5 rings, plus a third for the smaller copies: 2048 -> 223 MB, 1536 -> 126 MB, 1024 -> 56 MB.
@@ -123,7 +123,7 @@ class GroundCacheSystem extends PESystem {
       return 'the ground textures are being made';
     if (U.uTS[2] !== 0)
       return 'the tile size is fading';
-    if (W.uw && W.uw.under)
+    if (W.uw && W.uw.under && P.cacheUnder === false)
       return 'under water';
     if (E && E.on && E.on.ground)
       return 'glowing ground layers';
@@ -175,6 +175,7 @@ class GroundCacheSystem extends PESystem {
     const N = this.N, m = this.R.core.lastDt || .016, L = this.eye0 || (this.eye0 = e.slice()), v = Math.hypot(e[0] - L[0], e[2] - L[2]) / Math.max(m, .004);
     this.eye0 = e.slice();
     this.v = v;
+    const jump = v * m > 60; /* v211: a cut (goto, a new camera) is not speed: counted as such, it kept the rings empty for two seconds after it, and the full shader drew everything meanwhile */
     /* the nearest ground in view: along the bottom edge of the picture (and its corners' height), stepped over the height map */
     const T = this.R.terrain, z = X.zoom || 1, f = cam.f, u = cam.u, hx = Math.hypot(f[0], f[2]) || 1, fx = f[0] / hx, fz = f[2] / hx, D = [f[0] * z - u[0], f[1] * z - u[1], f[2] * z - u[2]], dl = Math.hypot(D[0], D[1], D[2]);
     let near = 1e9;
@@ -188,7 +189,7 @@ class GroundCacheSystem extends PESystem {
     const under = Math.max(e[1] - T.heightAt(e[0], e[2]), 0), d0 = Math.min(near, Math.max(under, 1)), px1 = 2 / (z * (X.h || 800)), ahead = Math.hypot(D[0], D[2]) / dl * Math.min(near, 200); /* d0: how near the nearest ground can be; px1: a pixel's width 1 m away; ahead: how far out, level, the picture's bottom meets the ground */
     this.near = d0;
     this.ah = this.ah === undefined || Math.abs(this.ah - ahead) > 60 ? ahead : this.ah + (ahead - this.ah) * Math.min(1, m * 3); /* eased: the ground at the picture's bottom can jump from a near bank to a far field */
-    this.sp = v > (this.sp || 0) ? v : (this.sp || 0) + (v - (this.sp || 0)) * Math.min(1, m * 2);
+    this.sp = jump ? 0 : v > (this.sp || 0) ? v : (this.sp || 0) + (v - (this.sp || 0)) * Math.min(1, m * 2);
     const most = (X.w || 645) * (X.h || 1229) * .2, ah = this.ah; /* a ring may cost up to a fifth of the screen's pixels a frame to keep up; the full shader costs more than that */
     for (const r of this.rings) {
       const px = r.half * 2 / N, q = px * GE_GCACHE_STEP;
@@ -383,9 +384,10 @@ class GroundCacheSystem extends PESystem {
     const T = this.R.terrain, B = T.bk.B, e = U.uEye, R = this.rings[GE_GCACHE_RINGS - 1], far = U.uMacD[1], L = this.live, F = this.fast, G = this.R.player;
     if (!this.steep)
       this.cliffs();
-    let nl = 0, nf = 0, t = 0;
+    const C = this.cutB || (this.cutB = new Uint8Array(256)), cut = state.game_engine.fx.cacheCliffs !== false, tp = this.R.core.programs.terrain;
+    let nl = 0, nf = 0, nc = 0, t = 0;
     for (let c = 0; c < 256; c++) {
-      L[c] = F[c] = 0;
+      L[c] = F[c] = C[c] = 0;
       if (!vis[c])
         continue;
       const o = c * 6, dx = Math.max(B[o] - e[0], 0, e[0] - B[o + 3]), dy = Math.max(B[o + 1] - e[1], 0, e[1] - B[o + 4]), dz = Math.max(B[o + 2] - e[2], 0, e[2] - B[o + 5]), d = Math.hypot(dx, dy, dz);
@@ -401,15 +403,22 @@ class GroundCacheSystem extends PESystem {
       for (const r of this.rings)
         if (r.want && !r.ok && x0 < r.cx + r.half && x0 + w > r.cx - r.half && z0 < r.cz + r.half && z0 + w > r.cz - r.half)
           wait = true; /* a ring this block needs is not there yet: the full shader, not a coarser ring */
-      if (wait || rim || !in1 || (this.steep[c] && d < 60)) {
+      const cliff = this.steep[c] && d < 60;
+      if (wait || rim || !in1 || (cliff && !cut)) {
         L[c] = 1;
         nl++;
       }
       else {
-        F[c] = 1;
         nf++;
+        if (cliff) {
+          C[c] = 1; /* v211: what is not steep of it from the cache, its cliffs alone with the full shader (it was the whole 56 m block) */
+          nc++;
+        }
+        else
+          F[c] = 1;
       }
     }
+    this.nCut = nc;
     this.nLive = nl;
     this.nFast = nf;
     if (nl)
@@ -418,7 +427,7 @@ class GroundCacheSystem extends PESystem {
       const p = this.pR, r = [];
       for (const q of this.rings)
         r.push(q.cx, q.cz, q.half, q.ok ? 1 : 0);
-      geUse(p, { ...U, uGcR: { v4: new Float32Array(r) }, uGcP: [U.uPar ?? 0, U.uLodD] });
+      geUse(p, { ...U, uGcR: { v4: new Float32Array(r) }, uGcP: [U.uPar ?? 0, U.uLodD], uGcCut: 0 });
       this.mats(p);
       gl.activeTexture(gl.TEXTURE25);
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tex);
@@ -429,6 +438,16 @@ class GroundCacheSystem extends PESystem {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindVertexArray(emptyVAO);
       t += G.gridDraw(stride, F, false, own ? p : null, LV);
+      if (nc) {
+        gl.uniform1f(p.u.uGcCut, 2); /* the two overlap a little, so no pixel falls between them */
+        if (p.u.__c)
+          p.u.__c.uGcCut = 2;
+        t += G.gridDraw(stride, C, false, own ? p : null, LV);
+        geUse(tp, { ...U, uGcCut: 1 });
+        this.mats(tp);
+        t += G.gridDraw(stride, C, false, own ? tp : null, LV);
+        geUse(tp, { uGcCut: 0 });
+      }
     }
     return t;
   }
@@ -442,4 +461,6 @@ class GroundCacheSystem extends PESystem {
 Predator.auto(GroundCacheSystem, 'GroundCache');
 GameEngine.schema.Performance = Object.assign(GameEngine.schema.Performance || {}, { groundCache: { v: 'Auto (where the tier has no occlusion parallax)', options: ['Off', 'Auto (where the tier has no occlusion parallax)', 'On'], label: 'Ground cache: blend the near ground\u2019s layers once and keep them (off = for every pixel of every frame)' },
   cacheSize: { v: '1536', options: ['1024', '1536', '2048'], label: 'Ground cache: texels across each ring (56, 126 or 223 MB)', when: P => P.groundCache !== 'Off' },
+  cacheCliffs: { v: true, label: 'Ground cache: near cliffs drawn in full only where it is steep (off = the whole block round them)', when: P => P.groundCache !== 'Off' },
+  cacheUnder: { v: true, label: 'Ground cache: also while the camera is under water', when: P => P.groundCache !== 'Off' },
   cacheFill: { v: 120, min: 40, max: 1000, step: 20, label: 'Ground cache: thousand texels filled a frame after a jump', when: P => P.groundCache !== 'Off' } });
