@@ -1,7 +1,7 @@
 {
  "totals": {
-  "systems": 121,
-  "classes": 111,
+  "systems": 122,
+  "classes": 112,
   "engine": 0,
   "engineW": 0,
   "state": 3,
@@ -7737,6 +7737,39 @@
    }
   },
   {
+   "name": "renderer.lessWork",
+   "key": "lessWork",
+   "global": "LessWork",
+   "kind": "class",
+   "files": [
+    "engine/renderer/pe_less_work.js"
+   ],
+   "needs": [],
+   "optional": [],
+   "uses": [],
+   "undeclared": [],
+   "provides": {
+    "methods": [
+     "line"
+    ],
+    "iface": [],
+    "engineNames": []
+   },
+   "settings": [
+    "Performance"
+   ],
+   "reaches": {
+    "engine": {},
+    "state": {},
+    "global": {}
+   },
+   "counts": {
+    "engine": 0,
+    "state": 0,
+    "global": 0
+   }
+  },
+  {
    "name": "core.heavyJobs",
    "key": "heavyJobs",
    "global": "HeavyJobs",
@@ -8473,6 +8506,7 @@
     "renderer.velocity": 3,
     "renderer.taaSharp": 1,
     "renderer.hidden": 1,
+    "renderer.lessWork": 1,
     "volcano": 8
    },
    "L": {
@@ -8656,6 +8690,7 @@
    },
    "geoOn": {
     "renderer": 2,
+    "sky": 1,
     "terrain": 1,
     "vegetation": 1,
     "lighting": 1,
@@ -8858,7 +8893,8 @@
     "renderer.hidden": 1
    },
    "agl0": {
-    "renderer": 1
+    "renderer": 1,
+    "sky": 1
    },
    "UW": {
     "renderer": 1

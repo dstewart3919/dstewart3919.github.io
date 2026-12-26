@@ -1,6 +1,7 @@
 /* Predator Engine · roads · the road ribbon's shader (moved from terrain/shaders.js in v112) */
 GE_PROG.road = () => geProgram(GE_HEAD + GE_LM_ON + `in vec3 vP; in vec4 vU; in float vL,vF; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_GC_GLSL} uniform sampler2D uT,uW; uniform sampler2DArray uMat,uMat2; uniform float uNrm,uPar,uRdDepth; ${typeof GE_HOLE_DECL !== 'undefined' ? GE_HOLE_DECL : ''} ${GE_GS_FS}
         void main(){ geLmIn=1.; if(uRdDepth>.5&&(vU.x<.03||vU.x>.97)) discard;   /* the depth-only copy (terrain/terrain_fixes.js) leaves out the soft edges */ ${typeof GE_HOLE_ROAD !== 'undefined' ? GE_HOLE_ROAD : ''} vec2 uc=vP.xz/uS+.5; float wd=texture(uW,uc).r; if(wd>.03&&texture(uT,uc).r+wd>vP.y+.03) discard;
+          if(uRdDepth>.5){ o0=vec4(0.); return; }   /* v211: the depth copy needs no colour (it was shaded in full, twice the road's price) */
           vec3 q=vec3(vU.x,vU.y,floor(vL+.5)); vec2 tg=normalize(vU.zw); float dq=length(vP-uEye); vec3 Vq=(vP-uEye)/dq;
           /* parallax: the lookup slides toward the eye by the surface's own height (ruts, stones and cracks stand in relief) */
           vec2 gx=dFdx(q.xy)*.6, gy=dFdy(q.xy)*.6;   /* the road's texture is read a little sharper than the screen footprint asks (anisotropic filtering does the rest) */

@@ -349019,7 +349019,7 @@ const CloudSurf={
     ['const float BASE = 1400., TOP = 9400., HI0 = 10400., HI1 = 11300.;','uniform float uCB, uCT;\n#define BASE uCB\n#define TOP uCT\nconst float HI0 = 10400., HI1 = 11300.;',0],
     /* v200: the world's radius in the clouds' metres (it was the Earth's, fixed), so clouds and horizon curve with the planet they are over. skyD: the sky table knows the Earth's
        horizon; the lower sky is stretched down, smoothly, so that this planet's own horizon reads the table's */
-    ['const float RGM = 6360000.;',`uniform float uRGM; uniform float uNoCl;
+    ['const float RGM = 6360000.;',`uniform float uRGM; uniform float uNoCl; uniform float uGNear;   /* uGNear (v211): the sky's own stand-in ground nearer than this is left out (0 = drawn everywhere) */
 #define RGM uRGM
 vec3 skyD(vec3 rd){ if(uRGM > 6.3e6) return rd; float e = asin(clamp(rd.y, -1., 1.)), dE = atan(sqrt(uAlt*(12720000. + uAlt)), 6360000.), dP = atan(sqrt(uAlt*(2.*uRGM + uAlt)), uRGM), e1 = .25 + 1.3*dP, w = clamp((e1 - e)/(e1 + dP), 0., 1.);
   float q = e > -dP ? e + (dP - dE)*w*w : -dE + (e + dP)*(1.5707963 - dE)/(1.5707963 - dP); return vec3(rd.xz/max(length(rd.xz), 1e-5)*cos(q), sin(q)).xzy; }`,0],
@@ -349027,7 +349027,7 @@ vec3 skyD(vec3 rd){ if(uRGM > 6.3e6) return rd; float e = asin(clamp(rd.y, -1., 
     /* the sky's own stand-in ground (sea, land, cloud shadows) goes as the camera climbs over a planet that draws its own: distant land fades into this picture, and showed it as streaks and a dark square */
     [`float g1, g2;
   if(sphRoots(a, mu, sxz, RGM, g1, g2) && g1 > 0.){`,`float g1, g2; vec3 cAir = col; bool gHit = sphRoots(a, mu, sxz, RGM, g1, g2) && g1 > 0.;
-  if(gHit && uRGM < 6.3e6 && uAlt >= 1400.){}
+  if(gHit && (uRGM < 6.3e6 && uAlt >= 1400. || g1 < uGNear)){}
   else if(gHit){`,0],
     ['col += g*exp(-od*t/8.);','col += g*exp(-od*t/8.); if(uRGM < 6.3e6) col = mix(col, cAir, max(smoothstep(600., 1400., uAlt), smoothstep(3000., 12000., t)));',0],
     ['const float LH = TOP - BASE;','float LH = TOP - BASE;',0],
@@ -349039,7 +349039,7 @@ vec3 skyD(vec3 rd){ if(uRGM > 6.3e6) return rd; float e = asin(clamp(rd.y, -1., 
     ['vec3 Ls = alb/PI*(','alb *= uGroundTint; vec3 Ls = alb/PI*(',0], ['vec3 gLand = alb/PI*(','alb *= uGroundTint; vec3 gLand = alb/PI*(',0],
     ['col = col*c.a + c.rgb;','if(uNoCl < .5) col = col*c.a + c.rgb*uCloudTint + uFlashC*(1. - c.a)*(exp(-dot(vUv - uFlashP, vUv - uFlashP)*16.) + .12*exp(-dot(vUv - uFlashP, vUv - uFlashP)*2.));',0] ],
   patch(fs){ for(const [a,b,all] of this.PATCHES){ if(fs.includes(a)) fs=all?fs.replace(a,b):fs.split(a).join(b); } return fs; },
-  prog(fs){ fs=this.patch(fs); if(typeof geODWrap==='function') fs=geODWrap(fs);   /* v175: counted by the engine's overdraw view */ const G=this.G, p=gl.createProgram(); gl.attachShader(p,this.sh(gl.VERTEX_SHADER,G.VS)); gl.attachShader(p,this.sh(gl.FRAGMENT_SHADER,fs)); gl.linkProgram(p);
+  prog(fs,vs){ fs=this.patch(fs); if(vs) vs=this.patch(vs); if(typeof geODWrap==='function') fs=geODWrap(fs);   /* v175: counted by the engine's overdraw view */ const G=this.G, p=gl.createProgram(); gl.attachShader(p,this.sh(gl.VERTEX_SHADER,vs||G.VS)); gl.attachShader(p,this.sh(gl.FRAGMENT_SHADER,fs)); gl.linkProgram(p);
     if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw new Error('Cloud Surfing link: '+gl.getProgramInfoLog(p));
     const u={}, n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS); for(let i=0;i<n;i++){ const nm=gl.getActiveUniform(p,i).name.replace('[0]',''); u[nm]=gl.getUniformLocation(p,nm); } return {p,u}; },
   tex2D(w,h,ifmt,fmt,type,filter,wrap){ const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); gl.texImage2D(gl.TEXTURE_2D,0,ifmt,w,h,0,fmt,type,null);
@@ -349090,7 +349090,13 @@ vec3 skyD(vec3 rd){ if(uRGM > 6.3e6) return rd; float e = asin(clamp(rd.y, -1., 
     V.PSkip0=this.prog(layers?G.FS_SKIP0:G.FS_SKIP00); V.PSkipD=this.prog(layers?G.FS_SKIPD:G.FS_SKIPD0); V.PCloud=this.prog((layers?G.FS_CLOUD:G.FS_CLOUD0)(128));
     /* shadow map: the cloud model's own sun-visibility column, drawn from above over a square of ground (see render, o.shadow) */
     try{ V.PShadow=this.prog((layers?G.FS_SKIP0:G.FS_SKIP00).replace(/out vec4 o;\s*void main\(\)\{[\s\S]*$/,'out vec4 o; uniform vec4 uSM; uniform float uSMr;\nvoid main(){ vec2 xz=uSM.xy+(gl_FragCoord.xy/uSMr*2.-1.)*uSM.z; o=vec4(colShadow(xz,uSM.w,max(uSun.y,.12))); }')); }catch(e){ V.PShadow=null; }
-    V.PCompI=this.prog(G.FS_COMPOSITE.replace('#define GIMG 0','#define GIMG 1')); V.PCompC=this.prog(G.FS_COMPOSITE.replace('#define GIMG 1','#define GIMG 0'));
+    /* v211: the cloud shadow on the camera and the sky light from straight above are the same for the whole picture: worked out in the three corners, not in every pixel */
+    const CV=G.HEAD+G.ATMO+(layers?G.CLOUD_COMMON:G.CLOUD_COMMON0)+`
+out vec2 vUv; flat out float vCamSh; flat out vec3 vAmb;
+void main(){ vec2 p = vec2(float((gl_VertexID<<1)&2), float(gl_VertexID&2)); vUv = p; gl_Position = vec4(p*2.-1., 0., 1.); float altKm = uAlt*1e-3;
+  vCamSh = uAlt < TOP ? colShadow(uCloudXZ, uAlt, uSun.y) : 1.;
+  vec3 amb = skyLUT(uSky, vec3(0.,1.,0.), altKm, uSun)*uLightI*2.2; vAmb = amb; }`, CF=G.FS_COMPOSITE.replace('in vec2 vUv; out vec4 o;','in vec2 vUv; flat in float vCamSh; flat in vec3 vAmb; out vec4 o;').split('float camSh = uAlt < TOP ? colShadow(uCloudXZ, uAlt, uSun.y) : 1.;').join('float camSh = vCamSh;').split('vec3 amb = skyLUT(uSky, vec3(0.,1.,0.), altKm, uSun)*uLightI*2.2;').join('vec3 amb = vAmb;');
+    V.PCompI=this.prog(CF.replace('#define GIMG 0','#define GIMG 1'),CV); V.PCompC=this.prog(CF.replace('#define GIMG 1','#define GIMG 0'),CV);
     V.ALV=[layers?1:0,0,.065]; return this.V[key]=V; },
   loadGround(gi){ if(this.gLoading===gi||this.gLoaded===gi) return; this.gLoading=gi;
     const files=[`cv/cs/ground${gi}_c.jpg`,`cv/cs/ground${gi}_h.jpg`];
@@ -349101,7 +349107,7 @@ vec3 skyD(vec3 rd){ if(uRGM > 6.3e6) return rd; float e = asin(clamp(rd.y, -1., 
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.MIRRORED_REPEAT); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.MIRRORED_REPEAT);
         const AN=gl.getExtension('EXT_texture_filter_anisotropic'); if(AN) gl.texParameterf(gl.TEXTURE_2D,AN.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(8,gl.getParameter(AN.MAX_TEXTURE_MAX_ANISOTROPY_EXT))); res(); }; im.src=files[k]; })))
       .then(()=>{ if(this.gLoading===gi) this.gLoaded=gi; },()=>{ this.gLoading=-1; this.gFailed=true; }); },
-  extras(P,o){ const t=o.tint||{}; if(P.u.uRGM) gl.uniform1f(P.u.uRGM,o.radius||6360000); if(P.u.uNoCl) gl.uniform1f(P.u.uNoCl,0); if(P.u.uSunTint) gl.uniform3fv(P.u.uSunTint,t.sun||[1,1,1]); if(P.u.uSkyTint) gl.uniform3fv(P.u.uSkyTint,t.sky||[1,1,1]); if(P.u.uCloudTint) gl.uniform3fv(P.u.uCloudTint,t.cloud||[1,1,1]);
+  extras(P,o){ const t=o.tint||{}; if(P.u.uRGM) gl.uniform1f(P.u.uRGM,o.radius||6360000); if(P.u.uNoCl) gl.uniform1f(P.u.uNoCl,0); if(P.u.uGNear) gl.uniform1f(P.u.uGNear,0); if(P.u.uSunTint) gl.uniform3fv(P.u.uSunTint,t.sun||[1,1,1]); if(P.u.uSkyTint) gl.uniform3fv(P.u.uSkyTint,t.sky||[1,1,1]); if(P.u.uCloudTint) gl.uniform3fv(P.u.uCloudTint,t.cloud||[1,1,1]);
     if(P.u.uGroundTint) gl.uniform3fv(P.u.uGroundTint,t.ground||[1,1,1]); if(P.u.uFlashC) gl.uniform3fv(P.u.uFlashC,o.flashC||[0,0,0]); if(P.u.uFlashP) gl.uniform2fv(P.u.uFlashP,o.flashP||[.5,.5]);
     if(P.u.uCB) gl.uniform1f(P.u.uCB,o.base??1400); if(P.u.uCT) gl.uniform1f(P.u.uCT,o.top??9400); },
   // max-pooled cloud-top pyramid for empty-space skipping; depends only on the weather map, the coverage and the model
@@ -349170,15 +349176,18 @@ vec3 skyD(vec3 rd){ if(uRGM > 6.3e6) return rd; float e = asin(clamp(rd.y, -1., 
     /* v205 (o.out = the caller's picture, at this size): the sky goes straight into it, already exposed, instead of into tHdr and through a copy. The exposure is the meter's of the frame
        before (it eases over many frames anyway), the same one the caller gets back. Where the clouds are laid on later (bareSky) the picture with clouds is only drawn for the meter, at half size. */
     const dt0=this.tMeter[this.mi], deep=1-csSmooth(-16*DEG,-10*DEG,C.sunEl), wb=JJ[6]*csSmooth(2*DEG,20*DEG,C.sunEl), dir=!!(o.out&&this.meterInit&&!o.grade&&o.out.w===W&&o.out.h===H);
-    const comp=(bare,how=0,f=this.fHdr,w=W,h=H)=>{ this.use(PComp); common(PComp); bind(PComp,'uCloud',this.tHist[this.hi]); if(PComp.u.uNoCl) gl.uniform1f(PComp.u.uNoCl,bare?1:0);
+    const comp=(bare,how=0,f=this.fHdr,w=W,h=H,near=0)=>{ this.use(PComp); common(PComp); bind(PComp,'uCloud',this.tHist[this.hi]); if(PComp.u.uNoCl) gl.uniform1f(PComp.u.uNoCl,bare?1:0); if(near>0&&PComp.u.uGNear) gl.uniform1f(PComp.u.uGNear,near);
     if(gImg){ bind(PComp,'uGI',this.tGI); bind(PComp,'uGH',this.tGH); gl.uniform4f(PComp.u.uGIo,CS_GIO[GI][0],CS_GIO[GI][1],180000,90000); gl.uniform1f(PComp.u.uPxA,2*tan[1]/H); gl.uniform1f(PComp.u.uGO,qv<.75?5:7); if(PComp.u.uGL) gl.uniform2f(PComp.u.uGL,1.8,qv<.75?3:5); gl.uniform4f(PComp.u.uGK,1,1.2,0,0); }
     gl.uniform3fv(PComp.u.uSunDir,C.sun); gl.uniform3fv(PComp.u.uMoonDir,C.moon); gl.uniform1f(PComp.u.uNight,night); gl.uniform3f(PComp.u.uSunI,22,22,22); gl.uniform3f(PComp.u.uGl,1.2,.12,.02); bind(PComp,'uMt',dt0); gl.uniform4f(PComp.u.uOX,how,night,deep,wb); this.draw(f,w,h); };
-    if(!dir) comp(false); else if(o.bareSky) comp(false,2,this.bloom[0].f,this.bloom[0].w,this.bloom[0].h); else comp(false,1,o.out.fb);
+    /* v211 (o.near): where the caller's own land and sea hide it, the stand-in ground (its two cloud shadows, land and waves: three quarters of this pass) is not worked out. The meter still
+       sees all of it, in a picture of a quarter of the width, so the exposure stays what it was. */
+    const nr=dir&&o.near>0?o.near:0, mi0=nr?1:0, MB=this.bloom[mi0];
+    if(!dir) comp(false); else if(o.bareSky||nr) comp(false,2,MB.f,MB.w,MB.h); else comp(false,1,o.out.fb);
     // exposure meter (its bloom down-chain feeds it)
-    this.use(this.PDown); const half=dir&&o.bareSky, B0=this.bloom[0]; let src=half?B0.t:dir?o.out.tex:this.tHdr, sw=half?B0.w:W, sh=half?B0.h:H;
-    for(let i=half?1:0;i<this.bloom.length;i++){ this.tu=0; bind(this.PDown,'uTex',src); bind(this.PDown,'uMt',dt0); gl.uniform4f(this.PDown.u.uOX,dir&&i===0?1:0,night,deep,wb); gl.uniform2f(this.PDown.u.uPx,1/sw,1/sh); gl.uniform1f(this.PDown.u.uFirst,i===0?1:0); this.draw(this.bloom[i].f,this.bloom[i].w,this.bloom[i].h); src=this.bloom[i].t; sw=this.bloom[i].w; sh=this.bloom[i].h; }
+    this.use(this.PDown); const half=dir&&(o.bareSky||nr), B0=MB; let src=half?B0.t:dir?o.out.tex:this.tHdr, sw=half?B0.w:W, sh=half?B0.h:H;
+    for(let i=half?mi0+1:0;i<this.bloom.length;i++){ this.tu=0; bind(this.PDown,'uTex',src); bind(this.PDown,'uMt',dt0); gl.uniform4f(this.PDown.u.uOX,dir&&i===0?1:0,night,deep,wb); gl.uniform2f(this.PDown.u.uPx,1/sw,1/sh); gl.uniform1f(this.PDown.u.uFirst,i===0?1:0); this.draw(this.bloom[i].f,this.bloom[i].w,this.bloom[i].h); src=this.bloom[i].t; sw=this.bloom[i].w; sh=this.bloom[i].h; }
     this.use(this.PMeter); bind(this.PMeter,'uTex',this.bloom[5].t); bind(this.PMeter,'uTex2',this.bloom[4].t); bind(this.PMeter,'uPrev',this.tMeter[this.mi]); gl.uniform1f(this.PMeter.u.uK,this.meterInit?Math.min(1,o.dt*1.6):1); this.meterInit=true; this.mi^=1; this.draw(this.fMeter[this.mi],1,1);
-    if(o.bareSky){ if(dir) comp(true,1,o.out.fb); else comp(true); }   /* v200: the sky alone (measured with its clouds): the caller lays the clouds (tHist) over its own scene and air */
+    if(o.bareSky||nr){ if(dir) comp(!!o.bareSky,1,o.out.fb,W,H,nr); else comp(true); }   /* v200: the sky alone (measured with its clouds): the caller lays the clouds (tHist) over its own scene and air */
     // its own film grade (used by the 'Original grade' option): bloom-free version of its final pass into an LDR target
     if(o.grade){ const PF=this.PFinal; this.use(PF); bind(PF,'uHdr',this.tHdr); bind(PF,'uBloom',this.tHdr); bind(PF,'uMeter',this.tMeter[this.mi]);
       gl.uniform1f(PF.u.uTime,time); gl.uniform1f(PF.u.uNight,night); gl.uniform1f(PF.u.uEV,o.ev); gl.uniform1f(PF.u.uMO,0); gl.uniform1f(PF.u.uMH,0); gl.uniform3f(PF.u.uHL,0,.6,1.2); gl.uniform1f(PF.u.uDeep,1-csSmooth(-16*DEG,-10*DEG,C.sunEl)); gl.uniform1f(PF.u.uWB,JJ[6]*csSmooth(2*DEG,20*DEG,C.sunEl)); gl.uniform2f(PF.u.uRes,W,H);
