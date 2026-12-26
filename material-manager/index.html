@@ -3300,7 +3300,7 @@ const PE_SHAPES = {
       idx: n > 65535 ? new Uint32Array(A.idx) : new Uint16Array(A.idx), verts: n, tris: A.idx.length / 3, centre, radius: r, size: [1, 1], wrap: [false, false], base: [1, 1], near: r + .2, twoSided: false, ...extra };
   },
   sphere(detail = 1) {
-    const nu = [32, 64, 128][detail], nv = nu / 2, A = this._acc(), R = 1;
+    const nu = [32, 64, 128, 256][detail], nv = nu / 2, A = this._acc(), R = 1;
     for (let j = 0; j <= nv; j++)
       for (let i = 0; i <= nu; i++) {
         const th = j / nv * Math.PI, ph = i / nu * Math.PI * 2, st = Math.sin(th), n = [st * Math.cos(ph), Math.cos(th), st * Math.sin(ph)];
@@ -3315,7 +3315,7 @@ const PE_SHAPES = {
   },
   /* a ring standing upright (its hole faces the viewer), so both the outside and the inside curve show */
   torus(detail = 1) {
-    const nu = [48, 96, 160][detail], nv = [16, 32, 56][detail], A = this._acc(), R = .78, r = .34;
+    const nu = [48, 96, 160, 288][detail], nv = [16, 32, 56, 96][detail], A = this._acc(), R = .78, r = .34;
     for (let j = 0; j <= nv; j++)
       for (let i = 0; i <= nu; i++) {
         const u = i / nu * Math.PI * 2, v = j / nv * Math.PI * 2, cu = Math.cos(u), su = Math.sin(u), cv = Math.cos(v), sv = Math.sin(v);
@@ -3330,7 +3330,7 @@ const PE_SHAPES = {
   },
   /* the "square": a cube; bevel rounds its edges a little so they catch a highlight the way a real edge does (0 = razor sharp) */
   cube(detail = 1, bevel = .06) {
-    const n = bevel > 0 ? [6, 10, 16][detail] : 1, A = this._acc(), h = .8, inner = h - bevel;
+    const n = bevel > 0 ? [6, 10, 16, 16][detail] : 1, A = this._acc(), h = .8, inner = h - bevel;
     const F = [[[1, 0, 0], [0, 0, -1], [0, 1, 0]], [[-1, 0, 0], [0, 0, 1], [0, 1, 0]], [[0, 1, 0], [1, 0, 0], [0, 0, -1]], [[0, -1, 0], [1, 0, 0], [0, 0, 1]], [[0, 0, 1], [1, 0, 0], [0, 1, 0]], [[0, 0, -1], [-1, 0, 0], [0, 1, 0]]];
     /* grid lines bunch up at the rounded edge, so the bevel is smooth and the flat middle stays two triangles wide */
     const line = k => {
@@ -3378,7 +3378,7 @@ const PE_SHAPES = {
   },
   /* a flat sheet standing up, leaning back a little: the swatch you would hold up to the light. Both sides are drawn */
   plane(detail = 1) {
-    const n = [1, 8, 24][detail], A = this._acc(), w = 1, lean = .26, c = Math.cos(lean), s = Math.sin(lean);
+    const n = [1, 8, 24, 24][detail], A = this._acc(), w = 1, lean = .26, c = Math.cos(lean), s = Math.sin(lean);
     for (let j = 0; j <= n; j++)
       for (let i = 0; i <= n; i++) {
         const x = (i / n * 2 - 1) * w, y = j / n * 2 * w;
@@ -3391,9 +3391,61 @@ const PE_SHAPES = {
       }
     return this._done('plane', A, { size: [2 * w, 2 * w], base: [2 * w, 2 * w], near: .5, twoSided: true });
   },
-  make(id, detail = 1) {
+  /* the same pyramid with its edges and corners rounded (radius b): every edge catches a line of light, as real ones do. Each face is a flat middle, a
+     strip along each edge as far as half way round to the next face, and a patch at each corner; neighbours meet at the same points, so there are no gaps */
+  pyramidRound(detail = 1, r = .045) {
+    const A = this._acc(), b = .85, H = 1.35, L = Math.hypot(b, H), K = [2, 4, 6, 8][detail], ny = b / L, nz = H / L, d = b * H / L;
+    const ya = (d - r) / ny, c = (d - r - ny * r) / nz, add = (p, n, k) => [p[0] + n[0] * k, p[1] + n[1] * k, p[2] + n[2] * k], nrm = v => {
+      const l = Math.hypot(v[0], v[1], v[2]);
+      return v.map(x => x / l);
+    };
+    const mixN = (p, q, t) => nrm(p.map((x, i) => x + (q[i] - x) * t)), top = [0, ya, 0], C = [[-c, r, c], [c, r, c], [c, r, -c], [-c, r, -c]], N = [[0, ny, nz], [nz, ny, 0], [0, ny, -nz], [-nz, ny, 0]], D = [0, -1, 0];
+    const faces = [];
+    for (let k = 0; k < 4; k++) {
+      const l = (k + 3) % 4, n = (k + 1) % 4, t = nrm([C[n][0] - C[k][0], 0, C[n][2] - C[k][2]]);
+      /* the corners in order, and the face on the other side of the edge that starts at each */
+      faces.push({ n: N[k], t, v: [C[k], C[n], top], o: [D, N[n], N[l]], vn: [nrm([N[k][0] + D[0] + N[l][0], N[k][1] + D[1] + N[l][1], N[k][2] + D[2] + N[l][2]]), nrm([N[k][0] + N[n][0], N[k][1] + D[1] + N[n][1], N[k][2] + N[n][2]]), [0, 1, 0]],
+        uv: p => [(p[0] * t[0] + p[2] * t[2]) / (2 * b) + .5, p[1] / H * L / (2 * b)] });
+    }
+    faces.push({ n: D, t: [1, 0, 0], v: [C[0], C[3], C[2], C[1]], o: [N[3], N[2], N[1], N[0]], vn: [0, 3, 2, 1].map(k => nrm([N[k][0] + N[(k + 3) % 4][0], N[k][1] + N[(k + 3) % 4][1] - 1, N[k][2] + N[(k + 3) % 4][2]])), uv: p => [p[0] / (2 * b) + .5, p[2] / (2 * b) + .5] });
+    for (const f of faces) {
+      const put = (p, n) => {
+        const q = add(p, n, r), k = f.t[0] * n[0] + f.t[1] * n[1] + f.t[2] * n[2];
+        return A.v(q, n, nrm([f.t[0] - n[0] * k, f.t[1] - n[1] * k, f.t[2] - n[2] * k]), f.uv(q), f.n === D ? -1 : 1);
+      };
+      const m = f.v.length, mid = f.o.map(o => mixN(f.n, o, .5)), mids = f.v.map(p => put(p, f.n));
+      A.idx.push(mids[0], mids[1], mids[2]);
+      if (m === 4)
+        A.idx.push(mids[0], mids[2], mids[3]);
+      for (let i = 0; i < m; i++) {
+        const j = (i + 1) % m, h = (i + m - 1) % m;
+        let a0 = mids[i], a1 = mids[j];
+        for (let s = 1; s <= K; s++) {
+          const n = mixN(f.n, mid[i], s / K), b0 = put(f.v[i], n), b1 = put(f.v[j], n);
+          A.quad(a0, b0, b1, a1);
+          a0 = b0;
+          a1 = b1;
+        }
+        /* the corner: from the face's own direction towards the corner's */
+        const g = [];
+        for (let y = 0; y <= K; y++)
+          for (let x = 0; x <= K; x++)
+            g.push(put(f.v[i], mixN(mixN(f.n, mid[h], x / K), mixN(mid[i], f.vn[i], x / K), y / K)));
+        for (let y = 0; y < K; y++)
+          for (let x = 0; x < K; x++) {
+            const q = y * (K + 1) + x;
+            A.quad(g[q], g[q + 1], g[q + K + 2], g[q + K + 1]);
+          }
+      }
+    }
+    return this._done('pyramid', A, { size: [2 * b, 2 * b], base: [2 * b, 2 * b], near: 1.4 });
+  },
+  /* detail 3 is finer still, for a round outline when the shape fills the screen (Finish: rounder outline). round: rounded edges on the pyramid */
+  make(id, detail = 1, round = false) {
     id = this.idOf(id);
-    detail = Math.max(0, Math.min(2, detail | 0));
+    detail = Math.max(0, Math.min(3, detail | 0));
+    if (id === 'pyramid' && round)
+      return this.pyramidRound(detail);
     return id === 'torus' ? this.torus(detail) : id === 'cube' ? this.cube(detail) : id === 'pyramid' ? this.pyramid() : id === 'plane' ? this.plane(detail) : this.sphere(detail);
   },
   /* how many times something `tile` metres across repeats over the shape (or: `raw` repeats, made to fit): a whole number (a multiple of `mult`)
@@ -3441,6 +3493,174 @@ const PE_SHAPES = {
         gl.deleteBuffer(ib);
       } };
   }
+};
+
+/* =====================================================================
+   Predator Engine · material manager · the finish, shader text (material_manager/mm_look_glsl_shared.js): MM_LOOK_GLSL. v217.
+   @after engine/material_manager/pe_shapes.js
+   Only text; mm_look.js decides what is on for which material and pe_mat_glsl_shared.js calls it.
+   MM_LOOK_GLSL.mat     functions the material shader calls. Each has a switch, LK_NAME, read from uLkA..uLkD; a fitted shader has true or false there
+     instead, so a material pays only for what it uses. All zero: the shader works as it did in v216.
+     uLkA = edge wear, smudges, slow colour variation, join by height          uLkB = rough body light, skin, calm films, glints
+     uLkC = holes, moving glow (1 lava, 2 embers and plasma, 3 lightning), relief start by pixel, spare
+     uLkD = shape (1 cube, 2 pyramid, 3 plane, 0 no edges), worn to bare metal, smallest glint (m), spare
+   MM_LOOK_GLSL.floor   the floor: ground for each room, soft-with-distance shadow, shade under the real shape, mirror, light through glass
+   MM_LOOK_GLSL.shellVs / shellFs   the fuzz at the outline     .holeFs   the shadow map for shapes with holes
+   MM_LOOK_GLSL.lmapVs / lmapFs / splatVs / splatFs   light bent through a clear shape and gathered on the floor
+   ===================================================================== */
+const MM_LOOK_GLSL = {
+  flags: ['LK_WEAR', 'LK_SMUDGE', 'LK_VARY', 'LK_HJOIN', 'LK_ROUGH', 'LK_SKIN', 'LK_FILM', 'LK_GLINT', 'LK_HOLE', 'LK_FLOW', 'LK_JIT'],
+  decl: `uniform vec4 uLkA,uLkB,uLkC,uLkD;
+#define LK_WEAR (uLkA.x>0.)
+#define LK_SMUDGE (uLkA.y>0.)
+#define LK_VARY (uLkA.z>0.)
+#define LK_HJOIN (uLkA.w>0.)
+#define LK_ROUGH (uLkB.x>0.)
+#define LK_SKIN (uLkB.y>0.)
+#define LK_FILM (uLkB.z>0.)
+#define LK_GLINT (uLkB.w>0.)
+#define LK_HOLE (uLkC.x>0.)
+#define LK_FLOW (uLkC.y>0.)
+#define LK_JIT (uLkC.z>0.)
+`,
+  mat: `
+/* how far this point is from the shape's nearest edge, in metres (9: it has none) */
+float mmEdge(vec3 p,vec2 uv){ vec3 d;
+  if(uLkD.x<.5) return 9.;
+  if(uLkD.x<1.5) d=.8-abs(p-vec3(0.,.8,0.));
+  else if(uLkD.x<2.5) d=vec3((1.1475-.85*p.y-1.35*abs(p.x))*.62684,p.y,(1.1475-.85*p.y-1.35*abs(p.z))*.62684);
+  else { vec2 e=min(uv,1.-uv)*2.; return min(e.x,e.y); }
+  return max(min(d.x,d.y),min(max(d.x,d.y),d.z)); }
+/* worn edges and high spots, dirt in the low ones. h: height here, 0..1 */
+void mmWear(vec3 p,vec2 uv,float h,float occ,float up,inout vec3 base,inout float rough,inout float metal){
+  float n1=mmN(p*8.), n=n1*.62+mmN(p*17.+3.)*.38, n2=mmN(p*2.3+5.)*.7+n1*.3, f=mmN(p*47.), e=mmEdge(p,uv), k=uLkA.x;
+  float w=1.-smoothstep(.0,.05,e+(n-.42)*.2); w=max(w,smoothstep(.655,.69,n*.72+f*.12+n2*.16+(h-.5)*.12)); w=clamp(w*(.55+.7*f),0.,1.)*min(k*1.7,1.);
+  float g=smoothstep(.42,.72,n2*.75+(1.-h)*.2+(1.-occ)*.5+.12*(1.-clamp(p.y,0.,1.5)/1.5)-.12*up)*k*(1.-w);
+  if(uLkD.y>.5){ base=mix(base,vec3(.46,.45,.43)*(.75+.5*f),w); metal=mix(metal,1.,w); rough=mix(rough,.36,w); }
+  else { base=mix(base,min(base*1.22+.02,vec3(1.)),w); rough=mix(rough,rough*.6,w); }
+  base=mix(base,base*vec3(.5,.44,.37),g*.85); rough=mix(rough,max(rough,.72),g*.7); metal*=1.-.45*g; }
+/* fingerprints, smears, hair scratches and dust on a smooth surface: x how much rougher, y scratches, z dust */
+vec3 mmSmudge(vec3 p,vec3 an,float up){
+  vec2 q=an.x>an.y&&an.x>an.z?p.zy:an.y>an.z?p.xz:p.xy; vec2 c=q/.36, id=floor(c), f=(fract(c)-.5)*.36; vec3 r=mmH3(vec3(id,an.x>an.y&&an.x>an.z?1.:an.y>an.z?2.:3.)); float s=0.;
+  if(r.x<.3){ float a=(r.y-.5)*2.4, co=cos(a), si=sin(a); vec2 u=mat2(co,si,-si,co)*(f-(r.yz-.5)*.12); float m=1.-smoothstep(.7,1.,length(u/vec2(.052,.074)));
+    if(m>0.){ vec2 v=u+vec2(0.,.022); v.x+=.006*sin(v.y*55.+r.z*9.); float d=length(v*vec2(1.,.78))*150., w=fwidth(d); float ri=mix(.5,smoothstep(.25,.75,abs(fract(d)-.5)*2.),1.-smoothstep(.3,.7,w));
+      s=m*(.3+.7*ri)*(.45+.55*smoothstep(.25,.6,mmN(p*38.))); } }
+  float lo=mmN(p*vec3(3.1,1.9,3.1)+11.), sm=smoothstep(.45,.85,lo*.7+mmN(p*7.3)*.3), sc=0.;
+  for(int i=0;i<2;i++){ float a=.5+float(i)*1.9; vec2 u=vec2(q.x*cos(a)-q.y*sin(a),q.x*sin(a)+q.y*cos(a)); u.y+=.03*sin(u.x*2.+a); float L=u.y*95., w=fwidth(L);
+    float hh=mmH(vec3(floor(L),floor(u.x*1.3+mmH(vec3(floor(L),3.,1.))),float(i)*7.)); if(hh>.965&&w<1.) sc+=smoothstep(0.,.25,.5-abs(fract(u.x*1.3+mmH(vec3(floor(L),3.,1.)))-.5))*(1.-smoothstep(.1,.35,abs(fract(L)-.5)))*(1.-smoothstep(.3,1.,w)); }
+  float du=up>.25?smoothstep(.25,1.,up)*smoothstep(.25,.75,lo)*(.5+.5*mmN(p*160.)):0.;
+  return vec3(s*.2+sm*.07,sc,du); }
+/* a thin film the way eyes see one: thick films lose their colour, and the colours change how much is reflected instead of being laid on top */
+vec3 mmFilmC(vec3 F,vec3 f0,float c,float nm){ float ct=sqrt(1.-(1.-c*c)/1.7689); vec3 ph=16.7133*nm*ct/vec3(650.,532.,450.), v=exp(-ph*ph*.0036), f=.5-.5*v*cos(ph);
+  float g=mix(5.5,1.45,smoothstep(.06,.4,max(f0.r,max(f0.g,f0.b)))); return min(F*(.12+g*f),vec3(1.)); }
+/* light on a very rough surface: flatter, and not darker at the rim (Fujii's form of Oren and Nayar) */
+float mmRough(float r,float nl,float nv,float lv){ float s=lv-nl*nv, t=s>0.?max(max(nl,nv),1e-3):1., k=r*r*.95, A=1./(1.+.2877*k); return max(A*(1.+k*s/t),0.); }
+/* one size of glitter: a cell of space holds one flake with its own tilt */
+float mmGl(vec3 p,float s,vec3 N,vec3 H){ vec3 c=p/s, r=mmH3(floor(c)), q=fract(c)-.5-(r.zxy-.5)*.4; if(r.y>.5) return 0.; vec3 n=normalize(N+(r-.5)*vec3(1.5,1.5,1.5));
+  float b=max(dot(n,H),0.); b*=b; b*=b; b*=b; b*=b; b*=b; b*=b; return b*b*(1.-smoothstep(.25,.6,length(q))); }
+/* glitter fixed to the surface. The cells stay about two pixels wide whatever the distance: two sizes are blended, so none pops */
+float mmGlint(vec3 p,vec3 N,vec3 H){ float px=max(length(dFdx(p)),length(dFdy(p)))*1.7, l=max(log2(px),log2(uLkD.z)), a=floor(l), f=l-a;
+  return mix(mmGl(p,exp2(a),N,H),mmGl(p,exp2(a+1.),N,H),f); }
+/* glow that moves: heat drifting through lava, embers breathing, lightning in slow pulses (under one a second, never a flicker) */
+float mmFlow(vec3 p,float t){ float k=uLkC.y;
+  if(k<1.5) return .3+1.45*smoothstep(.3,.72,mmF(p*2.1+vec3(.06*t,-.11*t,.05*t),3));
+  if(k<2.5) return .25+1.5*smoothstep(.28,.75,mmF(p*3.4+vec3(0.,-.32*t,.12*t),3));
+  float a=fract(t*.31), b=fract(t*.47+.4); return .4+1.3*exp(-a*3.5)*smoothstep(0.,.06,a)+.8*exp(-b*4.)*smoothstep(0.,.06,b); }
+`,
+  /* ---------------------------------------------------------------- the floor. const int uKind is the room */
+  floor: `
+uniform sampler2D uShD,uAoT,uMir,uCau; uniform vec4 uShK,uCauP,uCauC,uMirP; uniform vec2 uAoR; uniform float uAoE;
+struct GND{ vec3 c; float h; float r; float g; float s; };   /* colour, height (m), roughness, how much it mirrors, sparkle */
+float gFd(vec2 p,float cells){ return 1.-smoothstep(.25,.8,max(length(dFdx(p)),length(dFdy(p)))*cells); }
+float gH(vec2 p){ vec3 q=fract(p.xyx*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+float gN(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(gH(i),gH(i+vec2(1.,0.)),f.x),mix(gH(i+vec2(0.,1.)),gH(i+1.),f.x),f.y); }
+float gF(vec2 p,int n){ float a=.5,s=0.,w=0.; for(int i=0;i<4;i++){ if(i>=n) break; s+=a*gN(p); w+=a; p=mat2(1.62,1.18,-1.18,1.62)*p+vec2(1.7,9.2); a*=.5; } return s/w; }
+/* flat cells: distance to the nearest centre and the next, and a number for the cell */
+vec3 gV(vec2 p){ vec2 i=floor(p), f=fract(p); float d1=8., d2=8., id=0.; for(int a=-1;a<=1;a++) for(int b=-1;b<=1;b++){ vec2 g=vec2(float(a),float(b)); float h=gH(i+g); vec2 o=g+vec2(h,fract(h*57.3))*.86+.07-f; float d=dot(o,o); if(d<d1){ d2=d1; d1=d; id=fract(h*91.7); } else if(d<d2) d2=d; } return vec3(sqrt(d1),sqrt(d2),id); }
+/* boards: x colour, y gap, z grain */
+vec3 gBoards(vec2 p,float w,float l){ float x=p.x/w, i=floor(x), o=mmH(vec3(i,1.,2.))*l, y=(p.y+o)/l, j=floor(y); vec2 f=vec2(fract(x)*w,fract(y)*l); float e=min(min(f.x,w-f.x),min(f.y,l-f.y)), fw=max(length(dFdx(p)),length(dFdy(p)));
+  float g=1.-smoothstep(.002,.005+fw*1.2,e); float gr=gF(vec2(p.x*26.+3.*gN(p*vec2(3.,.8)),p.y*1.7+i*3.1+j*7.),3); return vec3(mmH(vec3(i,j,5.)),g*min(.004/max(fw,.004)+.25,1.),gr); }
+GND ground(vec2 p){ GND G; G.c=uFloorC; G.h=0.; G.r=.6; G.g=0.; G.s=0.; float a;
+  if(uKind==0){ G.r=.24; G.g=.36; return G; }                                                       /* a smooth studio sweep */
+  float big=gF(p*.35,2);
+  if(uKind==1){ vec2 q=p/.9, f=abs(fract(q)-.5)*.9; float e=.45-max(f.x,f.y), j=1.-smoothstep(.006,.02,e); a=gF(p*7.,4); G.c*=(.82+.3*a+.12*(mmH(vec3(floor(q),1.))-.5))*(1.-.5*j); G.h=.002*gN(p*60.)*gFd(p,60.)-.006*j; G.r=.7; return G; }   /* paving */
+  if(uKind==2||uKind==4||uKind==10){ /* tarmac; damp, then wet, then raining an hour ago */
+    float w=uKind==2?.25:uKind==4?.62:.6; a=gN(p*95.)*.6+gN(p*47.)*.4; float k=gFd(p,95.), pu=smoothstep(.56-.3*w,.66-.3*w,gF(p*.62+2.,4)+.05*(a-.5)); float dk=uKind==2?.9:.75;
+    G.c*=mix(1.,.55+.9*a,k)*(.8+.4*big)*mix(1.,.5,pu)*dk; G.h=.004*a*k*(1.-pu); G.r=mix(uKind==2?.6:.36,.13,pu); G.g=mix(uKind==2?.05:.42,1.,pu);
+    if(uKind==10){ float ln=(1.-smoothstep(.07,.085,abs(p.x+2.1)))*(1.-.5*gN(p*21.)); G.c=mix(G.c,vec3(.3,.29,.26),ln*(1.-.6*pu)); } return G; }
+  if(uKind==3||uKind==16){ /* deck boards; a polished gallery floor */
+    vec3 b=uKind==3?gBoards(p,.14,3.2):gBoards(p.yx,.11,1.5); G.c*=(.72+.5*b.x)*(.78+.42*b.z)*(1.-.85*b.y); G.h=.0009*b.z*gFd(p,60.)-.004*b.y; G.r=uKind==3?.5:.16; G.g=uKind==3?.12:.75; if(uKind==16) G.h*=.25; return G; }
+  if(uKind==5||uKind==9){ /* short grass; leaves and moss under trees */
+    float k=gFd(p,70.); if(uKind==5){ vec2 q=p+.03*vec2(gN(p*9.),gN(p*9.+7.)); float s=gN(q*vec2(85.,22.)), t=gN(q*vec2(24.,80.)+7.); a=mix(.5,max(s,t),k); G.c=mix(uFloorC*vec3(.4,.8,.3),uFloorC*vec3(1.05,1.5,.6),a)*(.45+.55*gF(p*1.4,4)+.6*mix(.5,gF(p*11.,3),gFd(p,20.))); G.h=.02*a*k; }
+    else { vec3 v=gV(p*21.+.35*vec2(gN(p*31.),gN(p*31.+9.))); float ed=smoothstep(.0,.14,v.y-v.x), mo=smoothstep(.5,.62,gF(p*1.1+4.,4)); vec3 lf=mix(vec3(.2,.095,.03),vec3(.34,.21,.06),v.z)*(.55+.6*fract(v.z*7.)); G.c=mix(mix(vec3(.05,.035,.02),lf,mix(.8,ed,k)),vec3(.075,.13,.022)*(.6+.8*gN(p*55.)),mo); G.h=(.014*(1.-v.x)*(1.-mo)+.01*gN(p*55.)*mo)*k; }
+    G.r=.85; return G; }
+  if(uKind==6){ vec3 v=gV(p*6.); float gp=smoothstep(.03,.2,v.y-v.x), k=gFd(p,19.); vec3 u=gp<.999&&k>0.?gV(p*17.+3.):vec3(.4,.6,.5); vec3 c1=mix(vec3(.2,.2,.21),vec3(.34,.3,.26),fract(v.z*5.))*(.55+.7*v.z), c2=mix(vec3(.16,.15,.14),vec3(.28,.26,.23),u.z);
+    G.c=mix(c2*mix(1.,.5+.8*smoothstep(.0,.25,u.y-u.x),k),c1*(.8+.4*gN(p*40.)),gp)*.95; G.h=.035*gp*(1.-v.x*v.x)+.008*(1.-u.x)*k; G.r=.6; return G; }   /* pebbles */
+  if(uKind==7||uKind==8||uKind==14){ /* sand with wind (or water) ripples */
+    float wv=gF(p*.8,3)*5., ph=(p.x*.55+p.y+wv*.32)*(uKind==14?15.:26.), k=gFd(p,uKind==14?5.:9.), r=sin(ph+1.3*gN(p*3.)); r=.5+.5*r; r=r*r*(3.-2.*r); float am=(uKind==8?.3:1.)*smoothstep(.2,.55,gF(p*.5+8.,3));
+    a=gN(p*210.); G.c*=(.86+.22*big+.14*(r-.5)*am)*mix(1.,.84+.32*a,gFd(p,210.)); G.h=(uKind==14?.02:.0085)*r*am*k+.0012*a*gFd(p,210.); G.r=.8; G.s=uKind==7?.5:.3; if(uKind==14) G.s=0.; return G; }
+  if(uKind==11){ a=gF(p*1.1,4); G.c*=.93+.12*a; G.h=.05*a+.0015*gN(p*130.)*gFd(p,130.); G.r=.7; G.s=1.; return G; }   /* snow */
+  if(uKind==15){ vec2 q=p/2.4, f=abs(fract(q+.5)-.5)*2.4; float e=min(f.x,f.y), j=1.-smoothstep(.006,.016,e); a=gF(p*2.2,5); float st=smoothstep(.56,.7,gF(p*.8+6.,4)); G.c*=(.7+.5*a)*(1.-.35*st)*(1.-.6*j); G.h=.0012*gN(p*50.)*gFd(p,50.)-.004*j; G.r=mix(.42,.2,st); G.g=mix(.3,.6,st); return G; }   /* concrete with stains */
+  return G; }
+/* the shadow: sharp where the shape touches, wider the further the light has come past it. Looks for what is in the way first, then reads that wide */
+float softShadow(vec3 P){ if(uShP.x<.5) return 1.; vec4 s=uShM*vec4(P,1.); vec3 q=s.xyz*.5+.5; vec2 b=abs(q.xy-.5); if(max(b.x,b.y)>.56||q.z>1.) return 1.;
+  float an=6.2831853*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))), R=uShK.x; mat2 M=mat2(cos(an),sin(an),-sin(an),cos(an)); float z=0., n=0.;
+  for(int i=0;i<7;i++){ float r=sqrt((float(i)+.5)*.142857), t=2.39996323*float(i); vec2 o=M*vec2(cos(t),sin(t))*r*R; float d=texture(uShD,q.xy+o).r; if(d<q.z-.002){ z+=d; n+=1.; } }
+  if(n<.5) return 1.; float w=clamp((q.z-z/n)*uShK.y,uShP.y*.9,R), l=0.;
+  if(n>6.5&&w<R*.5){ float c4=0.; for(int i=0;i<4;i++){ float t=1.5707963*float(i); c4+=texture(uSh,vec3(q.xy+M*vec2(cos(t),sin(t))*w,q.z-.0012)); } if(c4<=0.) return 0.; }   /* all dark round about */
+  for(int i=0;i<12;i++){ float r=sqrt((float(i)+.5)*.0833333), t=2.39996323*float(i); vec2 o=M*vec2(cos(t),sin(t))*r*w; l+=texture(uSh,vec3(q.xy+o,q.z-.0012)); }
+  return l*.0833333; }
+void main(){ vec3 V=normalize(uEye-vP); vec2 c=vP.xz-uObj.xz; GND G; 
+  if(LF_GROUND) G=ground(vP.xz); else { G.c=uFloorC; G.h=0.; G.r=.24; G.g=uKind==0?.36:uKind==10||uKind==4||uKind==16?.6:0.; G.s=0.; }
+  vec3 dx=dFdx(vP), dy=dFdy(vP); float hx=dFdx(G.h), hy=dFdy(G.h), det=dx.x*dy.z-dx.z*dy.x; vec3 N=vec3(0.,1.,0.);
+  if(abs(det)>1e-12){ vec2 g=vec2(hx*dy.z-hy*dx.z,hy*dx.x-hx*dy.x)/det; N=normalize(vec3(-g.x,1.,-g.y)); }
+  float sh=mix(1.,LF_SOFT?softShadow(vP):mmShadow(vP,vec3(0.,1.,0.)),uFloorP.w), nl=max(dot(N,uKeyD),0.), ao, oc;
+  if(LF_AO){ vec2 q=vec2(c.x*uAoR.x-c.y*uAoR.y,c.x*uAoR.y+c.y*uAoR.x)/uAoE; float k=1.-smoothstep(.8,1.,max(abs(q.x),abs(q.y))); ao=mix(1.,texture(uAoT,q*.5+.5).r,k); oc=1.-ao; }
+  else { vec3 D=uObj.xyz-vP; float d=length(D); oc=clamp(uObj.w*uObj.w/max(d*d,1e-3),0.,1.)*max(D.y/d,0.); ao=1.-uFloorP.z*oc; }
+  vec3 key=uKeyC*nl*sh*.3183099;
+  if(LF_CAUS){ vec2 q=(vP.xz-uCauP.xy)/uCauP.z*.5+.5; if(q.x>0.&&q.x<1.&&q.y>0.&&q.y<1.) key+=uKeyC*max(uKeyD.y,0.)*.3183099*min(textureLod(uCau,q,uCauP.w).rgb,vec3(30.))*uCauC.a; }
+  vec3 col=G.c*(uGlowC*oc*1.6+mmIrr(N)*ao+key);
+  float nv=max(dot(N,V),.02), fr=.04+.96*pow(1.-nv,5.); vec3 R=reflect(-V,N); R.y=abs(R.y); float rr=mix(.6,G.r,G.g>0.?1.:0.);
+  vec3 en=mmEnv(R,rr); float ks=mix(.3,1.,G.g)*mix(ao,1.,G.g*.5);
+  if(LF_MIR&&G.g>0.){ /* the shape, drawn upside down below the floor, read wider the rougher the floor and the higher the thing it shows */
+    vec2 uv=gl_FragCoord.xy*uMirP.xy+N.xz*vec2(.22,.3); vec2 h=normalize(uObj.xz-uEye.xz+1e-5); float t=max(dot(uObj.xz-vP.xz,h),0.)+.05, l=log2(1.+t*G.r*uMirP.z); vec4 m=textureLod(uMir,uv,l); float k=clamp(m.a,0.,1.);
+    en=en*(1.-k)+m.rgb; ks=mix(ks,mix(.3,1.,G.g),k); fr+=.05*G.g*k; }
+  col+=en*fr*ks;
+  if(uKeySpec>0.&&G.g>0.){ vec3 H=normalize(uKeyD+V); float a=max(G.r*G.r,.02), nh=max(dot(N,H),0.), d=nh*nh*(a*a-1.)+1.; col+=uKeyC*nl*sh*G.g*.04*min(a*a/(3.14159*d*d),60.)*.25/max(nv,.1); }
+  if(LF_GLINT&&G.s>0.) col+=uKeyC*sh*G.s*3.*mmGlint(vP,vec3(0.,1.,0.),normalize(uKeyD+V));
+  float k=smoothstep(uFloorP.x,uFloorP.x*.3,length(c)); o=vec4(mix(mmBg(-V),col,k),1.); }`,
+  /* ---------------------------------------------------------------- fuzz: thin shells round the shape, hairs only near the outline */
+  shellVs: `
+layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec2 aUv; layout(location=3) in vec4 aT;
+uniform mat4 uVP,uM; uniform vec4 uFz; uniform vec3 uEye; out vec3 vP,vN,vO,vNo; out vec2 vUv; out float vH;
+void main(){ vH=(float(gl_InstanceID)+1.)/uFz.y; vec3 p=aP+aN*uFz.x*vH; p.y-=uFz.w*uFz.x*vH*vH; vec4 w=uM*vec4(p,1.); vP=w.xyz; vN=mat3(uM)*aN; vNo=aN; vUv=aUv; vO=aP; gl_Position=dot(normalize(vN),normalize(uEye-vP))>.62?vec4(0.,0.,-9.,1.):uVP*w; }`,
+  shellFs: `
+void main(){ vec3 V=normalize(uEye-vP), N=normalize(vN); float nv=dot(N,V); if(nv>.44||nv<-.3) discard;
+  vec3 c=(vO+vec3(sin(vO.y*31.+vO.z*17.),0.,cos(vO.y*27.+vO.x*19.))*uFz.x*.35*vH*vH)*uFz.z, r=mmH3(floor(c)); vec3 q=fract(c)-.5-(r-.5)*.5;
+  float len=.45+.55*r.y, w=.5*(1.-vH/len), d=length(q), a=vH>len?0.:1.-smoothstep(w,w+.12,d); a*=smoothstep(.44,.22,nv+.18*(r.z-.5)); if(a<.12) discard;
+  vec3 base; if(uTexOn==1){ vec3 n=abs(vNo), sg=vec3(vNo.x<0.?-1.:1.,vNo.y<0.?-1.:1.,vNo.z<0.?-1.:1.), O=vO*uMap.z; vec2 t=uMap.w<.5?vUv*uMap.xy:n.x>n.y&&n.x>n.z?vec2(-sg.x*O.z,O.y)+.37:n.y>n.z?vec2(O.x,-sg.y*O.z)+.71:vec2(sg.z*O.x,O.y); base=textureLod(uTAlb,t,3.).rgb*uTint; }
+  else if(uPat==12) base=mix(uBase,uBase2,r.z*.55)*(.9+.2*r.x); else { MMPat pt=mmPattern(vO); base=mix(uBase,uBase2,pt.m)*pt.v; }
+  float l=dot(N,uKeyD), sh=smoothstep(-.35,.45,l); vec3 col=base*(uKeyC*sh*.3183099*max((l+.4)/1.4,0.)+mmIrr(N))*mix(.74,1.12,vH)*(.8+.4*r.x);
+  col+=mmIrr(N)*uSheen.rgb*.35*vH; o=vec4(col,min(a*1.3,1.)); }`,
+  /* the shadow map's shader for a shape with holes */
+  holeFs: `
+void main(){ vec2 u=vUv*uMap.xy; if(uTexOn==1){ if(texture(uTH,u).r<uLkC.x*.5) discard; } else if(mmPat2(u,.5).m>.5) discard; o=vec4(1.); }`,
+  /* ---------------------------------------------------------------- light through a clear shape. The light's own view of the front and the back, then
+     one point for each of 144 by 144 rays: bent in, bent out, and dropped on the floor where it lands */
+  lmapVs: `
+layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; uniform mat4 uVP,uM; out vec3 vP,vN; void main(){ vec4 w=uM*vec4(aP,1.); vP=w.xyz; vN=mat3(uM)*aN; gl_Position=uVP*w; }`,
+  lmapFs: `
+in vec3 vP,vN; out vec4 o; uniform vec3 uC,uL; void main(){ o=vec4(normalize(vN),dot(uC-vP,uL)+3.); }`,
+  splatVs: `
+uniform sampler2D uFr,uBk; uniform vec3 uC,uL,uRt,uUp,uAb; uniform vec4 uSp,uCauP; uniform vec3 uCh; out vec3 vE;
+void main(){ int n=int(uSp.x); ivec2 g=ivec2(gl_VertexID%n,gl_VertexID/n); vec2 uv=(vec2(g)+.5)/uSp.x; gl_PointSize=3.; gl_Position=vec4(9.,9.,9.,1.); vE=vec3(0.);
+  vec4 f=textureLod(uFr,uv,0.); if(f.w<1.) return; vec3 N=normalize(f.xyz), I=-uL, P=uC+(uRt*(uv.x*2.-1.)+uUp*(uv.y*2.-1.))*uSp.y+uL*(3.-f.w); float ci=max(dot(N,uL),0.); vec3 t=refract(I,N,1./uSp.z);
+  vec4 b=textureLod(uBk,uv,0.); if(b.w<1.) return; float d=max(b.w-f.w,.02); vec3 M=normalize(b.xyz);
+  for(int i=0;i<3;i++){ vec3 Q=P+t*d-uC; vec2 v=vec2(dot(Q,uRt),dot(Q,uUp))/uSp.y*.5+.5; vec4 e=textureLod(uBk,v,0.); if(e.w<1.) break; M=normalize(e.xyz); d=max((e.w-f.w)/max(dot(t,I),.2),.02); }
+  vec3 Q=P+t*d, u=refract(t,-M,uSp.z); if(dot(u,u)<.01||u.y>-.03) return; vec2 q=Q.xz+u.xz*(max(Q.y,0.)/-u.y); float f0=(uSp.z-1.)/(uSp.z+1.); f0*=f0; float F=f0+(1.-f0)*pow(1.-ci,5.), F2=f0+(1.-f0)*pow(1.-max(dot(u,M),0.),5.);
+  vE=uCh*uSp.w*(1.-F)*(1.-F2)*pow(max(uAb,vec3(1e-4)),vec3(d)); gl_Position=vec4((q-uCauP.xy)/uCauP.z,0.,1.); }`,
+  splatFs: `
+in vec3 vE; out vec4 o; void main(){ vec2 d=gl_PointCoord-.5; o=vec4(vE*max(1.-length(d)*1.4,0.)*1.9,1.); }`
 };
 
 /* =====================================================================
@@ -3509,7 +3729,7 @@ const PE_MAT_GLSL = (() => {
   const head = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D; precision highp samplerCube; precision highp sampler2DShadow;
 uniform vec4 uFast,uFast2;
-`;
+${MM_LOOK_GLSL.decl}`;
   /* uFast  = shadow: four probes first; relief shadow: fewer, wider reads; relief: cone-map jumps; layered noise: layers finer than a pixel left out
      uFast2 = occlusion and roughness read from the colour and normal maps' fourth channels; relief steps limited by the pixels the ray crosses;
     (for measuring) the picture is the count of relief steps
@@ -3744,6 +3964,7 @@ vec2 mmPom(vec2 uv,vec3 V,out float dh){
   vec2 dv=V.xy/max(V.z,.15)*mmDep; float R=length(dv);                 /* how far the ray moves across the map on its way to the bottom */
   if(uFast2.y>.5) n=min(n,max(4.,ceil(R*uTex.z/mmPx*2.)));             /* never more than two steps for each pixel it crosses (mmPx: texels a pixel, the finer way) */
   float ld=1./n; vec2 du=dv/n, c=uv; float cur=0., d=dh;
+  if(LK_JIT){ float j=.02+.96*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))); c-=du*j; cur=ld*j; d=1.-mmHt(c); }   /* each pixel starts part of a step in: no step lines */
   for(int i=0;i<200;i++){ if(cur>=d||float(i)>=n) break; float m=1.;
     /* the first two steps may be long ones: as many whole steps as the cone map says are clear, so the same points are tested as without it */
     if(uFast.z>.5&&i<2&&mmLod<2.){ vec2 cn=textureLod(uTCone,c,0.).rg; float g=(1.-cur)-floor(cn.g*255.+.5)*uCone.y, c0=cn.r*uCone.x;
@@ -3765,7 +3986,7 @@ float mmPomSh(vec2 uv,float h0,vec3 L){
     if(df>0.) s=max(s,df*uPom.w*(1.-float(i)/n)); p+=du; hh+=dh; }
   return 1.-clamp(s,0.,1.); }
 /* one lay of the maps (weight w): where the view ray lands, then colour, normal, occlusion, roughness, self-shadow and puddle there */
-struct MMS{ vec3 alb; vec3 n; float ao; float ro; float sh; float wet; };
+struct MMS{ vec3 alb; vec3 n; float ao; float ro; float sh; float wet; float h; };
 void mmLay(inout MMS S,float w,vec2 uv,vec2 gx,vec2 gy,vec3 T,vec3 B,vec3 Ng,vec3 V,vec3 L){
   mmGX=gx; mmGY=gy; float lod=log2(max(length(gx),length(gy))*uTex.z+1e-8);
   mmLod=lod; mmPx=max(min(length(gx),length(gy))*uTex.z,1e-4); mmFk=1.-smoothstep(uTex.w,uTex.w+1.5,lod); mmDep=uTex.x*mmFk;   /* the relief fades out where the height map is seen small */
@@ -3777,7 +3998,7 @@ void mmLay(inout MMS S,float w,vec2 uv,vec2 gx,vec2 gy,vec3 T,vec3 B,vec3 Ng,vec
   if(uPom.w>0.&&uPom.x>1.5){ vec3 Lt=normalize(vec3(dot(L,T),dot(L,B),dot(L,Ng))); if(Lt.z>0.) sh=mmPomSh(t,1.-dh,Lt); }
   float wet=uWet.x>0.?smoothstep(1.-uWet.x-.012,1.-uWet.x+.002,dh):0.;
   a*=uTint*(1.-min(.55,(1.-m2.r)*uCav));                              /* crevices a little darker, as scanned textures have them */
-  S.alb+=a*w; S.n+=normalize(T*tn.x+B*tn.y+Ng*tn.z)*w; S.ao+=clamp(1.-(1.-m2.r)*uWet.w,0.,1.)*w; S.ro+=m2.g*w; S.sh+=sh*w; S.wet+=wet*w; }
+  S.alb+=a*w; S.n+=normalize(T*tn.x+B*tn.y+Ng*tn.z)*w; S.ao+=clamp(1.-(1.-m2.r)*uWet.w,0.,1.)*w; S.ro+=m2.g*w; S.sh+=sh*w; S.wet+=wet*w; S.h+=(1.-dh)*w; }
 `;
   /* ---- the light: environment, key light, shadow ---- */
   const light = `
@@ -3799,6 +4020,14 @@ float mmShadow(vec3 P,vec3 N){ if(uShP.x<.5) return 1.;
     for(int i=0;i<12;i++){ if(i==1||i==4||i==6||i==10) continue; lit+=texture(uSh,vec3(q.xy+pk[i]*r,zc)); }
     return lit/12.; }
   for(int i=0;i<12;i++) lit+=texture(uSh,vec3(q.xy+pk[i]*r,zc)); return lit/12.; }
+`;
+  /* the floor as a smooth surface sees it: its colour, its light and the shape's shadow at the spot the reflected ray lands on (one shadow read) */
+  const ground = `
+uniform vec4 uGndC,uGndP;
+vec3 mmEnvP(vec3 P,vec3 d,float r){ vec3 e=mmEnv(d,r); if(uGndC.a<.5||d.y>-.004) return e;
+  vec2 q=P.xz+d.xz*(max(P.y,0.)/-d.y); float R=length(q), k=smoothstep(uGndP.x,uGndP.x*.3,R)*smoothstep(0.,.04+r*.7,-d.y); if(k<=0.) return e;
+  float sh=1.; if(uShP.x>.5){ vec4 s=uShM*vec4(q.x,.012,q.y,1.); vec3 v=s.xyz/s.w*.5+.5; if(v.x>0.&&v.x<1.&&v.y>0.&&v.y<1.&&v.z<1.) sh=texture(uSh,vec3(v.xy,v.z-.0012)); }
+  float oc=1.-.6*exp(-R*R*1.6); return mix(e,uGndC.rgb*(mmIrr(vec3(0.,1.,0.))*oc+uKeyC*max(uKeyD.y,0.)*sh*.3183099),k); }
 `;
   const brdf = `
 float mmD(float a,float nh){ float a2=a*a, d=nh*nh*(a2-1.)+1.; return a2/(3.14159265*d*d+1e-7); }
@@ -3823,21 +4052,22 @@ void main(){ vec4 w=uM*vec4(aP,1.); vP=w.xyz; mat3 m=mat3(uM); vN=m*aN; vNo=aN; 
 uniform mat4 uVP,uM; uniform vec3 uEye; uniform vec2 uRes; uniform vec4 uMap;
 uniform vec3 uBase,uBase2; uniform vec4 uSurf,uSurf2,uCoat,uSheen,uSss,uTrans,uAbsorb,uEmit,uFx;
 uniform int uTexOn,uBackOn,uOut; uniform sampler2D uBack; uniform float uExpo;
-${noise}${pattern}${pom}${light}${brdf}
+${noise}${pattern}${pom}${light}${ground}${brdf}${MM_LOOK_GLSL.mat}
 vec3 mmBump(vec3 N,float h){ vec3 dx=dFdx(vP), dy=dFdy(vP); float hx=dFdx(h), hy=dFdy(h);
   vec3 r1=cross(dy,N), r2=cross(N,dx); float det=dot(dx,r1); vec3 g=sign(det)*(hx*r1+hy*r2); return normalize(abs(det)*N-g); }
 /* Fresnel, with the thin film's colours mixed in when the material has one */
 vec3 mmFr(vec3 f0,float c){ vec3 F=f0+(1.-f0)*pow(1.-c,5.);
+  if(uFx.y>0.&&LK_FILM) return mix(F,mmFilmC(F,f0,c,uFx.z),uFx.y);
   if(uFx.y>0.) F=mix(F,mmFilm(c,uFx.z)*(.45+.55*pow(1.-c,3.)),uFx.y); return F; }
 /* light that went through the shape: in at the front (bent by ior), out at the back (bent again, or bounced inside if it cannot leave) */
 vec3 mmThrough(vec3 N,vec3 V,float ior,float rough,out float d){
-  d=.03; if(uAbsorb.a>.5) return mmEnv(-V,rough);
+  d=.03; if(uAbsorb.a>.5) return mmEnvP(vP,-V,rough);
   vec3 t1=refract(-V,N,1./ior), N2=-N;
   if(uBackOn==1){ vec4 bk=texture(uBack,gl_FragCoord.xy/uRes); float df=length(uEye-vP);
     if(bk.a>0.){ d=max(bk.a-df,.03); N2=normalize(bk.xyz);
       vec4 c2=uVP*vec4(vP+t1*d,1.); vec4 b2=texture(uBack,c2.xy/c2.w*.5+.5); if(b2.a>0.) N2=normalize(b2.xyz); } }
   vec3 t2=refract(t1,-N2,ior); if(dot(t2,t2)<.01) t2=reflect(t1,-N2);
-  return mmEnv(t2,rough); }
+  return mmEnvP(vP+t1*d,t2,rough); }
 /* a direction lying in the surface, as near to d as the surface allows */
 vec3 mmFlatT(vec3 d,vec3 N){ vec3 t=d-N*dot(d,N); return t*inversesqrt(max(dot(t,t),1e-8)); }
 void main(){
@@ -3861,17 +4091,22 @@ void main(){
         pt.h=a.h*tw.x+b.h*tw.y+c.h*tw.z; pt.m=a.m*tw.x+b.m*tw.y+c.m*tw.z; pt.v=a.v*tw.x+b.v*tw.y+c.v*tw.z;
         pt.t=tw.x>tw.y&&tw.x>tw.z?a.t:tw.y>tw.z?b.t:c.t; T0=mmFlatT(TX*tw.x+TY*tw.y+TZ*tw.z,Ng); B0=cross(Ng,T0); } }
     else pt=mmPattern(vO); }
+  float hole=0.; if(LK_HOLE&&uTexOn!=1){ hole=pt.m; pt.m=0.; if(hole>.98) discard; }
   vec3 base=mix(uBase,uBase2,pt.m)*pt.v; float rough=mix(uSurf.y,uSurf2.x,pt.m), metal=mix(uSurf.x,uSurf2.y,pt.m), ao=1., psh=1., wet=0.; vec3 N=Ng;
   float gz=smoothstep(.03,.32,dot(Ng,V)); /* bumps fade out towards the silhouette, where a bump worked out from screen neighbours goes wild */
   vec3 hot=vec3(0.);
   if(uTexOn==1){ /* the baked maps */
-    MMS S; S.alb=vec3(0.); S.n=vec3(0.); S.ao=0.; S.ro=0.; S.sh=0.; S.wet=0.;
+    MMS S; S.alb=vec3(0.); S.n=vec3(0.); S.ao=0.; S.ro=0.; S.sh=0.; S.wet=0.; S.h=0.;
     if(!tri) mmLay(S,1.,uvm,gmx,gmy,T0,B0,Ng,V,uKeyD);
     else {
+      if(LK_HJOIN){ vec3 t2=clamp((an-(max(an.x,max(an.y,an.z))-.24))/.24,0.,1.);   /* where two lays meet the higher one shows: stones stay whole */
+        if(max(t2.x,max(t2.y,t2.z))>=1.&&t2.x+t2.y+t2.z>1.001){ vec3 hh=vec3(-9.); if(t2.x>0.) hh.x=t2.x*1.5+textureGrad(uTH,pX,dOx.zy,dOy.zy).r; if(t2.y>0.) hh.y=t2.y*1.5+textureGrad(uTH,pY,dOx.xz,dOy.xz).r;
+          if(t2.z>0.) hh.z=t2.z*1.5+textureGrad(uTH,pZ,dOx.xy,dOy.xy).r; tw=max(hh-(max(hh.x,max(hh.y,hh.z))-.2),0.)*step(1e-5,t2)*min(t2*8.,1.); tw/=max(tw.x+tw.y+tw.z,1e-5); } }
       if(tw.x>0.) mmLay(S,tw.x,pX,vec2(-sg.x*dOx.z,dOx.y),vec2(-sg.x*dOy.z,dOy.y),TX,BX,Ng,V,uKeyD);
       if(tw.y>0.) mmLay(S,tw.y,pY,vec2(dOx.x,-sg.y*dOx.z),vec2(dOy.x,-sg.y*dOy.z),TY,BY,Ng,V,uKeyD);
       if(tw.z>0.) mmLay(S,tw.z,pZ,vec2(sg.z*dOx.x,dOx.y),vec2(sg.z*dOy.x,dOy.y),TZ,BZ,Ng,V,uKeyD); }
     base=S.alb; rough=clamp(S.ro,.03,1.); psh=S.sh; wet=S.wet; metal=uSurf2.z; N=normalize(S.n);
+    if(LK_HOLE){ hole=1.-smoothstep(uLkC.x*.5-.08,uLkC.x*.5+.08,textureGrad(uTH,uvm,gmx,gmy).r); if(hole>.98) discard; }
     ao=mix(S.ao,1.,uSss.a*.7);                                   /* light under the surface fills the hollows (snow, wax, marble) */
     hot=base*smoothstep(.03,.15,base.r-base.b*2.)*3.;            /* where the colour map itself is red-hot */
     /* a fine grain that only shows close up, where the maps run out of detail (rough surfaces only) */
@@ -3881,6 +4116,11 @@ void main(){
     /* water: puddles in the low parts lie flat, dark and smooth; rain darkens and smooths everything a little */
     N=normalize(mix(N,Ng,wet)); base*=mix(1.,.6,uWet.y)*mix(1.,.42,wet); rough=mix(rough*mix(1.,.45,uWet.y),.03,wet); }
   if(uTexOn!=1&&uPat!=0&&uFx.w>0.) N=normalize(mix(Ng,mmBump(Ng,pt.h*uFx.w*.03),gz));
+  if(LK_VARY) base*=1.+uLkA.z*(mmN(vO*1.25+3.)*.6+mmN(vO*2.9+8.)*.4-.5)*vec3(.62,.56,.46);
+  if(LK_SKIN){ float px=max(length(dFdx(vO)),length(dFdy(vO))), k=1.-smoothstep(.004,.014,px); if(k>0.){ float po=smoothstep(.62,.9,mmN(vO*150.));   /* pores, and skin that is oilier in places */
+      N=normalize(mix(N,mmBump(N,-po*.0013*k),gz)); rough*=1.+.35*po*k; } rough*=.82+.4*mmN(vO*4.+2.); }
+  if(LK_WEAR) mmWear(vO,vUv,uTexOn==1?clamp(ao,0.,1.):pt.h,ao,Ng.y,base,rough,metal);
+  float smC=0.; if(LK_SMUDGE){ vec3 sm=mmSmudge(vO,abs(vNo),Ng.y)*uLkA.y; smC=sm.x; rough+=(sm.x+sm.y*.12)*(1.-rough); if(uTrans.x<=0.){ base=mix(base,vec3(.42,.4,.37),sm.z*.16); metal*=1.-.16*sm.z; rough=mix(rough,.8,sm.z*.12); } }
   vec3 Nb=N; if(dot(pt.n,pt.n)>0.) Nb=normalize(N+(T0*pt.n.x+B0*pt.n.y)*gz);
   rough=clamp(rough,.02,1.);
   vec3 ao3=vec3(ao); float fine=uCoat.z;                        /* 1: the finer light sums below */
@@ -3900,11 +4140,13 @@ void main(){
       spec=Fh*mmDa(at,ab,dot(T,H),dot(B,H),nh)*mmVa(at,ab,dot(T,V),dot(B,V),dot(T,L),dot(B,L),nv,nl); }
     else spec=Fh*mmD(a,nh)*mmVis(a,nv,nl); }
   float kd=1.-max(Fv.r,max(Fv.g,Fv.b));
-  vec3 body=E*dif*.3183099*kd+dif*mmIrr(Nb)*ao3*kd;
+  vec3 body=E*dif*.3183099*kd*(LK_ROUGH?mmRough(rough,nl,nv,dot(L,V)):1.)+dif*mmIrr(Nb)*ao3*kd;
   /* light under the surface: wraps past the shadow line and shines through thin parts */
   if(uSss.a>0.){ float w=uSss.a*(1.-metal); float wrap=max((dot(Nb,L)+.6)/1.6,0.);
     vec3 thru=uSss.rgb*exp(-thick*2.2*(1.05-uSss.rgb));
-    body=mix(body,dif*kd*(uKeyC*sh*mix(nl,wrap,.7)*.3183099*mix(vec3(1.),uSss.rgb,.35*(1.-nl))+mmIrr(Nb)*ao),w);
+    if(LK_SKIN){ vec3 ws=vec3(.5,.2,.12), wl=max((vec3(dot(mix(Nb,Ng,.6),L),dot(mix(Nb,Ng,.25),L),dot(Nb,L))+ws)/(1.+ws),0.); wl*=mix(wl,vec3(1.),.35);   /* red light travels furthest in skin: a warm edge to every shadow */
+      body=mix(body,dif*kd*(uKeyC*psh*(uFast2.w>.5?1.:mix(sh,1.,.25))*wl*.3183099+mmIrr(normalize(mix(Nb,Ng,.5)))*mix(vec3(ao),vec3(1.),vec3(.45,.15,.1))),w); }
+    else body=mix(body,dif*kd*(uKeyC*sh*mix(nl,wrap,.7)*.3183099*mix(vec3(1.),uSss.rgb,.35*(1.-nl))+mmIrr(Nb)*ao),w);
     body+=w*dif*thru*(uKeyC*(max(dot(-Nb,L),0.)*.5+.5*pow(max(dot(V,-L),0.),3.))*.3183099+mmIrr(-Nb)*.45); }
   vec3 col=body;
   /* see-through: what is behind, bent, tinted by the distance inside; colours split a little in gems */
@@ -3922,41 +4164,47 @@ void main(){
   vec3 Rr=reflect(-V,Nr);
   if(fine>.5){ vec3 ms=1.+f0*(1./max(dfg.x+dfg.y,.2)-1.); Fe*=ms; spec*=ms;   /* rough metal: the light that bounces twice is put back */
     float hz=clamp(1.+1.3*dot(Rr,Ng),0.,1.); so*=hz*hz; }                     /* no reflection from below the surface */
-  col+=mmEnv(Rr,rough)*Fe*so+E*spec*uKeySpec;
+  col+=mmEnvP(vP,Rr,rough)*Fe*so+E*spec*uKeySpec;
   /* cloth sheen */
   if(uSheen.r+uSheen.g+uSheen.b>0.) col+=(E*uSheen.rgb*mmDc(clamp(uSheen.a,.07,1.),nh)*mmVn(nv,nl)+mmIrr(Nb)*uSheen.rgb*pow(1.-nv,3.)*.7*ao)*(1.-wet);
   /* clear coat: its own sharp reflection on the smooth top surface; what is underneath loses that much light */
-  if(uCoat.x>0.){ float ca=max(uCoat.y*uCoat.y,.0015), cv=max(dot(N,V),1e-4), cl=max(dot(N,L),0.), ch=max(dot(N,H),0.);
+  if(uCoat.x>0.){ float cR=min(uCoat.y+smC,1.), ca=max(cR*cR,.0015), cv=max(dot(N,V),1e-4), cl=max(dot(N,L),0.), ch=max(dot(N,H),0.);
     float Fc=(.04+.96*pow(1.-vh,5.))*uCoat.x, Fce=(.04+.96*pow(1.-cv,5.))*uCoat.x;
-    col=col*(1.-Fce)+uKeyC*cl*sh*Fc*mmD(ca,ch)*mmVis(ca,cv,cl)*uKeySpec+mmEnv(reflect(-V,N),uCoat.y)*Fce; }
+    col=col*(1.-Fce)+uKeyC*cl*sh*Fc*mmD(ca,ch)*mmVis(ca,cv,cl)*uKeySpec+mmEnvP(vP,reflect(-V,N),cR)*Fce; }
+  if(LK_GLINT) col+=uKeyC*sh*smoothstep(0.,.15,nl)*uLkB.w*mmGlint(vO,Ng,H)*mix(vec3(1.),base*1.5,metal*.7+.2);
   /* glow: uEmit.a 0 all over, 1 in the pattern's cracks, 2 where the second colour is not. Under baked maps a masked glow follows the map's
      own hot colours instead (lava), as strong as the material's glow. */
-  if(uTexOn==1&&uEmit.a>.5) col+=hot*dot(uEmit.rgb,vec3(.5));
-  else col+=uEmit.rgb*(uEmit.a<.5?1.:uEmit.a<1.5?pt.e:1.-pt.m);
+  vec3 lum=uTexOn==1&&uEmit.a>.5?hot*dot(uEmit.rgb,vec3(.5)):uEmit.rgb*(uEmit.a<.5?1.:uEmit.a<1.5?pt.e:1.-pt.m); if(LK_FLOW) lum*=mmFlow(vO,uPatP.w); col+=lum;
   if(uOut==1){ col*=uExpo; col=clamp((col*(2.51*col+.03))/(col*(2.43*col+.59)+.14),0.,1.); col=pow(col,vec3(1./2.2)); }
   if(uFast2.z>.5) col=vec3(mmIt);                               /* for measuring: the picture is the number of relief steps taken */
-  o=vec4(col,1.); }`;
+  o=vec4(col,uOut==1?1.:1.+max(lum.r,max(lum.g,lum.b))); if(LK_HOLE&&hole>0.) o.a=1.-hole; }`; /* fourth channel: 1 + how much of this is the surface's own light (mm_sky.js: bloom) */
   /* the floor: a matte studio floor that takes the key light's shadow and a soft contact shade, and fades into the backdrop */
-  const floorFs = head + `in vec3 vP; out vec4 o; uniform vec3 uEye,uFloorC; uniform vec4 uObj,uFloorP; uniform int uBgMode; uniform vec3 uBgC;
+  const floorFs = head + `in vec3 vP; out vec4 o; uniform vec3 uEye,uFloorC; uniform vec4 uObj,uFloorP; uniform int uBgMode; uniform vec3 uBgC,uGlowC; uniform vec4 uGndP; uniform samplerCube uSky;
 ${light}
-vec3 mmBg(vec3 d){ return uBgMode==1?uBgC*(.55+.45*smoothstep(-.3,.6,d.y)):mmEnv(d,uFloorP.y); }
+vec3 mmBg(vec3 d){ return uBgMode==0?texture(uSky,mmRot(d)).rgb*uEnvI:uBgMode==1?uBgC*(.55+.45*smoothstep(-.3,.6,d.y)):mmEnv(d,uFloorP.y); }
 void main(){ vec3 V=normalize(uEye-vP), N=vec3(0.,1.,0.); float sh=mix(1.,mmShadow(vP,N),uFloorP.w), nl=max(uKeyD.y,0.);
   vec3 D=uObj.xyz-vP; float d=length(D); float occ=clamp(uObj.w*uObj.w/max(d*d,1e-3),0.,1.)*max(D.y/d,0.);
-  float ao=1.-uFloorP.z*occ; vec3 col=uFloorC*(mmIrr(N)*ao+uKeyC*nl*sh*.3183099);
+  float ao=1.-uFloorP.z*occ; vec3 col=uFloorC*(uGlowC*occ*1.6+mmIrr(N)*ao+uKeyC*nl*sh*.3183099);
   float fr=.04+.96*pow(1.-max(V.y,0.),5.); col+=mmEnv(reflect(-V,N),.6)*fr*.3*ao;
   float k=smoothstep(uFloorP.x,uFloorP.x*.3,length(vP.xz-uObj.xz)); o=vec4(mix(mmBg(-V),col,k),1.); }`;
   const floorVs = head + `layout(location=0) in vec2 aPos; uniform mat4 uVP; uniform vec4 uObj; uniform float uSize; out vec3 vP;
 void main(){ vP=vec3(aPos.x*uSize+uObj.x,0.,aPos.y*uSize+uObj.z); gl_Position=uVP*vec4(vP,1.); }`;
   /* the backdrop: the environment (blurred or sharp), or a plain colour */
-  const bgFs = head + `in vec2 vUv; out vec4 o; uniform mat4 uIVP; uniform vec3 uEye,uBgC; uniform int uBgMode; uniform float uBgBlur;
+  const bgFs = head + `uniform samplerCube uSky; in vec2 vUv; out vec4 o; uniform mat4 uIVP; uniform vec3 uEye,uBgC; uniform int uBgMode; uniform float uBgBlur;
 ${light}
 void main(){ vec4 p=uIVP*vec4(vUv*2.-1.,1.,1.); vec3 d=normalize(p.xyz/p.w-uEye);
-  o=vec4(uBgMode==1?uBgC*(.55+.45*smoothstep(-.3,.6,d.y)):mmEnv(d,uBgBlur),1.); }`;
+  o=vec4(uBgMode==0?texture(uSky,mmRot(d)).rgb*uEnvI:uBgMode==1?uBgC*(.55+.45*smoothstep(-.3,.6,d.y)):mmEnv(d,uBgBlur),1.); }`;
   /* the back of the shape: which way it faces and how far away it is (the see-through and subsurface maths read this) */
   const backFs = head + `in ${vary}in vec4 vT; in vec2 vUv; out vec4 o; uniform vec3 uEye;
 void main(){ o=vec4(normalize(vN),length(uEye-vP)); }`;
   const depthFs = head + `in ${vary}in vec4 vT; in vec2 vUv; out vec4 o; void main(){ o=vec4(1.); }`;
-  return { head, noise, pattern, pom, light, brdf, vs, fs, floorVs, floorFs, bgFs, backFs, depthFs, lib: noise + pattern + pom + light + brdf };
+  /* the finish (mm_look_glsl_shared.js): the floor for one room, the fuzz, the shadow map with holes, light through glass */
+  const K = MM_LOOK_GLSL, fzHead = head + 'uniform int uTexOn; uniform vec4 uMap,uFz,uSheen,uSurf2; uniform vec3 uEye,uBase,uBase2;\n' + noise + pattern;
+  const gl0 = (a, b) => K.mat.slice(K.mat.indexOf(a), K.mat.indexOf(b));
+  const look = { floorFs: floorFs.slice(0, floorFs.indexOf('void main')).replace('uniform int uBgMode;', 'uniform int uBgMode; const int uKind=0;').replace(light, noise + light + gl0('/* one size of glitter', '/* glow that moves')) + K.floor,
+    shellVs: head + K.shellVs, shellFs: fzHead + 'in vec3 vP,vN,vO,vNo; in vec2 vUv; in float vH; out vec4 o; uniform sampler2D uTAlb; uniform vec3 uTint;\n' + light + K.shellFs,
+    holeFs: fzHead + 'in vec4 vT; in vec2 vUv; out vec4 o; uniform sampler2D uTH;\n' + K.holeFs, lmapVs: head + K.lmapVs, lmapFs: head + K.lmapFs, splatVs: head + K.splatVs, splatFs: head + K.splatFs };
+  return { look, head, noise, pattern, pom, light, brdf, vs, fs, floorVs, floorFs, bgFs, backFs, depthFs, lib: noise + pattern + pom + light + brdf };
 })();
 
 /* =====================================================================
@@ -4411,7 +4659,7 @@ const MM_SHADER_CATALOG = { "generated": "tools/mm_shader_scan.cjs", "total": 20
   ] };
 
 /* =====================================================================
-   Predator Engine · material manager · the Material Manager mode (material_manager/material_manager.js): MaterialManagerFX. v215.
+   Predator Engine · material manager · the Material Manager mode (material_manager/material_manager.js): MaterialManagerFX. v217.
    The fourth top-level mode of FX Lab (beside Effects, Game Engine and WebGPU Engine): one shape, one material, a room to reflect, and the library to pick from.
    What is in it:
    the shape tool     sphere, torus, square (cube), pyramid, plane (PE_SHAPES, pe_shapes.js)
@@ -4519,7 +4767,10 @@ const MaterialManagerFX = {
         env: { v: MM_ENV.names[0], options: MM_ENV.names, label: 'Room', rebuild: 1, keep: 1 }, envRot: { v: 0, min: -180, max: 180, step: 1, label: 'Turn the room°', keep: 1, norand: 1 },
         envI: { v: 1, min: 0, max: 4, step: .01, label: 'Room brightness', keep: 1, norand: 1 }, keyI: { v: 1, min: 0, max: 4, step: .01, label: 'Key light', keep: 1, norand: 1 },
         shadows: { v: true, label: 'Shadow', keep: 1 }, shadowSoft: { v: 1, min: .2, max: 4, step: .05, label: 'Shadow softness', keep: 1, norand: 1 },
-        backdrop: { v: 'Room, blurred', options: ['Room, blurred', 'Room, sharp', 'Plain'], label: 'Backdrop', keep: 1 }, bgColor: { type: 'color', v: '#1c1e23', label: 'Plain backdrop colour', keep: 1 },
+        backdrop: { v: 'Room, blurred', options: ['Room, blurred', 'Room, sharp', 'Room, very soft', 'Plain'], label: 'Backdrop', keep: 1 },
+        focus: { v: .2, min: 0, max: 1, step: .01, label: 'Background blur', keep: 1, norand: 1 }, glowBloom: { v: 1, min: 0, max: 3, step: .05, label: 'Glow of lit materials', keep: 1, norand: 1 },
+        gndRefl: { v: true, label: 'Floor in reflections', keep: 1, norand: 1 }, gndGlow: { v: true, label: 'Glow lights the floor', keep: 1, norand: 1 },
+        skyHi: { v: true, label: 'Sharper reflections', rebuild: 1, keep: 1, norand: 1 }, bgColor: { type: 'color', v: '#1c1e23', label: 'Plain backdrop colour', keep: 1 },
         floor: { v: true, label: 'Floor', keep: 1 }
       },
       View: {
@@ -4590,7 +4841,7 @@ const MaterialManagerFX = {
         float mn=min(lm,min(min(la,lb),min(lc,ld))), mx=max(lm,max(max(la,lb),max(lc,ld))); vec2 dir=vec2(-((la+lb)-(lc+ld)),(la+lc)-(lb+ld));
         float rd=1./(min(abs(dir.x),abs(dir.y))+max((la+lb+lc+ld)*.03125,.0078)); dir=clamp(dir*rd,-8.,8.)*uTx;
         vec3 r1=.5*(texture(uSrc,vUv+dir*(1./3.-.5)).rgb+texture(uSrc,vUv+dir*(2./3.-.5)).rgb), r2=r1*.5+.25*(texture(uSrc,vUv-dir*.5).rgb+texture(uSrc,vUv+dir*.5).rgb);
-        float l2=dot(r2/(1.+r2),W); o=vec4(l2<mn||l2>mx?r1:r2,1.); }`);
+        float l2=dot(r2/(1.+r2),W); o=vec4(l2<mn||l2>mx?r1:r2,texture(uSrc,vUv).a); }`);
     /* a square for the floor */
     this.quad = gl.createVertexArray();
     gl.bindVertexArray(this.quad);
@@ -4654,20 +4905,22 @@ const MaterialManagerFX = {
     if (!first && (fresh || P.material !== this.curMat))
       this.apply(P, P.material);
     this.curMat = P.material;
-    const sid = PE_SHAPES.idOf(P.shape), det = ['Low', 'Medium', 'High'].indexOf(P.detail), key = sid + det;
+    const sid = PE_SHAPES.idOf(P.shape), det = this.detailOf ? this.detailOf(P) : ['Low', 'Medium', 'High'].indexOf(P.detail), rnd = P.lkEdge !== false, key = sid + det + rnd;
     if (!this.mesh || this.meshKey !== key) {
       if (this.mesh)
         this.mesh.dispose();
-      this.mesh = PE_SHAPES.upload(gl, PE_SHAPES.make(sid, det < 0 ? 1 : det));
+      this.mesh = PE_SHAPES.upload(gl, PE_SHAPES.make(sid, det < 0 ? 1 : det, rnd));
       this.meshKey = key;
     }
-    if (!this.env || this.env.name !== P.env) {
+    if (!this.env || this.env.name !== P.env || this.env.S !== this.roomSize(P)) {
+      const first1 = !this.env;
       if (this.env)
         this.env.dispose();
-      this.env = MM_ENV.build(P.env);
-      this.thumbs.clear();
-      this.thumbFill();
-      this.thumbLoad();
+      this.env = MM_ENV.build(P.env, this.roomSize(P));
+      if (first1) {
+        this.thumbFill();
+        this.thumbLoad();
+      }
     }
     this.info(P);
     /* on a narrow screen the fourth mode button starts off the edge: bring it into view once on entering */
@@ -4692,7 +4945,7 @@ const MaterialManagerFX = {
       this.el.hidden = true;
     if (this.navEl)
       this.navEl.hidden = this.shapeEl.hidden = true;
-    for (const id of ['mmLib', 'mmCat', 'mmJson', 'mmSave']) {
+    for (const id of ['mmSky', 'mmLib', 'mmCat', 'mmJson', 'mmSave']) {
       const m = document.getElementById(id);
       if (m)
         m.hidden = true;
@@ -4968,7 +5221,7 @@ const MaterialManagerFX = {
   },
   /* the shape with a material: back (when the material lets light through), then the picture into dst */
   drawShape(mesh, m, MU, cam, L, dst, o) {
-    const M = o.M || this.model(o.spin), needBack = m.trans > 0 || m.sss > 0, two = mesh.geo.twoSided, F = this.F || {};
+    const M = o.M || this.model(o.spin), needBack = m.trans > 0 || m.sss > 0, holes = MU.uLkC && MU.uLkC[0] > 0, two = mesh.geo.twoSided || holes, F = this.F || {};
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LESS);
     gl.depthMask(true);
@@ -4996,7 +5249,7 @@ const MaterialManagerFX = {
     if (!o.out)
       this.fitNow = prog !== this.p.mat;
     /* 3: a shape that covers itself (the torus) has its depth laid down first, so each pixel is shaded once */
-    const pre = F.pre && !o.out && mesh.geo.id === 'torus';
+    const pre = F.pre && !o.out && !holes && mesh.geo.id === 'torus';
     if (pre) {
       gl.colorMask(false, false, false, false);
       use(this.p.depth, { uVP: cam.VP, uM: M });
@@ -5030,7 +5283,13 @@ const MaterialManagerFX = {
     U.uExpo = o.expo || 1;
     use(prog, U);
     this.bindLight(prog);
+    /* a shape with holes: their edges are smoothed by the 4x samples (what is behind shows through part of a pixel) */
+    const a2c = holes && o.msaa;
+    if (a2c)
+      gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     mesh.draw();
+    if (a2c)
+      gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     if (pre)
       gl.depthFunc(gl.LESS);
     return lay;
@@ -5045,7 +5304,7 @@ const MaterialManagerFX = {
   drawFloor(cam, L, C, m, bgMode, blur) {
     const F = this.F, E = this.env, ctr = cam.c;
     /* a see-through shape throws a paler shadow */
-    use(this.p.floor, { uVP: cam.VP, uEye: cam.eye, uObj: [ctr[0], ctr[1], ctr[2], cam.r], uSize: 30, uFloorC: E.floor, uFloorP: [22, blur, .6, 1 - .7 * m.trans * (1 - m.metal)], uBgMode: { i: bgMode }, uBgC: C.bgC, ...L.U,
+    use(this.p.floor, { uVP: cam.VP, uEye: cam.eye, uObj: [ctr[0], ctr[1], ctr[2], cam.r], uSize: 30, uFloorC: E.floor, uFloorP: [E.fade || 22, blur, .6, 1 - .7 * m.trans * (1 - m.metal)], uBgMode: { i: bgMode }, uBgC: C.bgC, ...L.U,
       uShM: C.shM, uShP: C.shP, uFast: F.uFast, uFast2: F.uFast2 });
     this.bindLight(this.p.floor);
     gl.bindVertexArray(this.quad);
@@ -5082,7 +5341,7 @@ const MaterialManagerFX = {
     }
     /* 1 and 17: when nothing that shows has changed for two frames, nothing is drawn and the picture on the screen stays. Only two patterns move by
        themselves (ripples, and the glow in cracks). A frame is still drawn every two seconds, in case the browser has let go of the picture. */
-    const pid = (PE_MAT_PATTERNS[m.pattern] || PE_MAT_PATTERNS.none).id, anim = !tex && (pid === 19 || ((pid === 16 || pid === 30) && m.glow > 0));
+    const pid = (PE_MAT_PATTERNS[m.pattern] || PE_MAT_PATTERNS.none).id, anim = (!tex && (pid === 19 || ((pid === 16 || pid === 30) && m.glow > 0))) || MU.uLkC[1] > 0;
     this.animWas = anim;
     if (!this.shapeReady(P, C, tex, TS.backT, now)) {
       if (!this.drawnAt)
@@ -5106,13 +5365,15 @@ const MaterialManagerFX = {
     /* the key light's view of the shape, into the shadow map. 4: only when that view, the shape or its turn has changed (a ball looks the same turned) */
     if (shOn) {
       const a = this.mesh.geo.id === 'sphere' ? 0 : this.spinA, K = this.shK || (this.shK = new Float64Array(16));
-      let same = F.shKeep && this.shMesh === this.mesh && this.shA === a;
+      const hk = this.holeKey(P, m, MU, tex);
+      let same = F.shKeep && this.shMesh === this.mesh && this.shA === a && this.shHole === hk;
       for (let i = 0; same && i < 16; i++)
         same = K[i] === C.shM[i];
       if (!same) {
         K.set(C.shM);
         this.shMesh = this.mesh;
         this.shA = a;
+        this.shHole = hk;
         target(this.sh);
         gl.enable(gl.DEPTH_TEST);
         gl.depthFunc(gl.LESS);
@@ -5121,13 +5382,18 @@ const MaterialManagerFX = {
         gl.disable(gl.CULL_FACE);
         gl.enable(gl.POLYGON_OFFSET_FILL);
         gl.polygonOffset(2, 4);
-        use(this.p.depth, { uVP: C.shM, uM: M });
-        this.mesh.draw();
+        if (!hk || !this.holeShadow(P, m, MU, tex, C, M)) {
+          use(this.p.depth, { uVP: C.shM, uM: M });
+          this.mesh.draw();
+          if (hk)
+            this.shHole = 'wait';
+        }
         gl.disable(gl.POLYGON_OFFSET_FILL);
       }
     }
-    const bgMode = P.backdrop === 'Plain' ? 1 : 0, blur = P.backdrop === 'Room, sharp' ? 0 : .42, floorOn = P.floor && cam.eye[1] > .02;
-    const O = { spin: this.spinA, M, back: TS.backT, shM: C.shM, shP: C.shP, tex, S: P, rec: C.rec };
+    const bgMode = this.skyMode(P), blur = .42, floorOn = P.floor && cam.eye[1] > .02;
+    const O = { spin: this.spinA, M, back: TS.backT, shM: C.shM, shP: C.shP, tex, S: P, rec: C.rec, msaa: !!ms, main: 1 };
+    this.before(P, C, MU, tex, O, w, h);
     let lay;
     target(dst);
     gl.disable(gl.BLEND);
@@ -5171,10 +5437,11 @@ const MaterialManagerFX = {
       gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
-      pass(PP.blit, { uSrc: rt.T[0] }, out);
+      this.finalBlit(P, rt, out);
     }
-    else
+    else {
       pass(this.fxaa, { uSrc: rt.T[0], uTx: [1 / w, 1 / h] }, out);
+    }
     gl.bindVertexArray(quadVAO);
     gl.cullFace(gl.BACK);
     this.stat = `${this.mesh.geo.tris} triangles · ${2 + shOn + (m.trans > 0 || m.sss > 0 ? 1 : 0)} passes · ${ms ? 'MSAA ' + ms.n + 'x' : 'FXAA'}${tex ? ' · baked ' + tex.res + ' px' : ''}${this.layNow ? ' · ' + this.layNow : ''}` +
@@ -5424,6 +5691,9 @@ const MaterialManagerFX = {
 .mmBar{position:fixed;z-index:3;display:flex;align-items:center;gap:2px;padding:3px;border-radius:999px;background:#111218d9;border:1px solid var(--line);box-shadow:0 4px 18px #0008;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
 #mmNav{transform:translateX(-50%)}
 #mmNav button[data-fav]{min-width:44px;font-size:20px;color:#cfcbc5}#mmNav button[data-fav].on{color:var(--acc)}#mmNav button[data-lib]{min-width:78px}#mmNav{touch-action:none}
+#mmNav button[data-sky]{min-width:44px;color:#cfcbc5;padding:0;display:flex;align-items:center;justify-content:center}
+#mmSky .mmc img{width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:8px;display:block;margin:0 0 6px}#mmSky .mmc{padding:6px}#mmSky .mmc.on{border-color:var(--acc)}
+.mmFoc{display:flex;align-items:center;gap:12px;margin:4px 0 14px;color:#cfcbc5}.mmFoc input{flex:1;height:32px;accent-color:var(--acc)}
 #mmInfo b{pointer-events:auto;touch-action:none}
 #mmFind{width:100%;box-sizing:border-box;margin:0 0 12px;padding:11px 14px;border-radius:10px;border:1px solid var(--line);background:#0c0d12;color:#fff;font:500 16px Inter,system-ui,sans-serif}
 #mmNone{margin:6px 2px;color:#a9a59f;font-size:13px}#mmNone:empty{display:none}
@@ -6162,7 +6432,7 @@ Object.assign(MaterialManagerFX, {
     const S = o.S || m, pat = T ? 0 : (PE_MAT_PATTERNS[m.pattern] || PE_MAT_PATTERNS.none).id, back = o.back && (m.trans > 0 || m.sss > 0) ? 1 : 0;
     const me = T ? Math.max(0, ['Normal map only', 'Offset', 'Steep', 'Occlusion', 'Relief'].indexOf(S.pomMethod || 'Occlusion')) : 0;
     const coat = m.coat > 0, sss = m.sss > 0, trans = m.trans > 0, sheen = m.sheen > 0, aniso = Math.abs(m.aniso) > .01, ks = this.env.keySpec > 0, grain = !!T && S.grain > 0, psh = !!T && !!S.selfShadow && me >= 2;
-    const key = pat + me * 64 + 512 * ((T ? 1 : 0) + (tri ? 2 : 0) + back * 4 + (coat ? 8 : 0) + (sss ? 16 : 0) + (trans ? 32 : 0) + (sheen ? 64 : 0) + (aniso ? 128 : 0) + (ks ? 256 : 0) + (grain ? 512 : 0) + (psh ? 1024 : 0));
+    const key = pat + me * 64 + 512 * ((T ? 1 : 0) + (tri ? 2 : 0) + back * 4 + (coat ? 8 : 0) + (sss ? 16 : 0) + (trans ? 32 : 0) + (sheen ? 64 : 0) + (aniso ? 128 : 0) + (ks ? 256 : 0) + (grain ? 512 : 0) + (psh ? 1024 : 0)) + '|' + this.lookKey(m);
     const C = this.fits || (this.fits = new Map()), now = performance.now();
     let V = C.get(key);
     if (!V) {
@@ -6190,6 +6460,7 @@ Object.assign(MaterialManagerFX, {
       for (const [used, text] of off)
         if (!used)
           sub(text, text.endsWith('{') ? 'if(false){' : 'if(false)');
+      this.lookSub(m, sub);
       V = { X: ok ? this.progLater(src, PE_MAT_GLSL.vs) : { bad: 1, err: 'the shader text has changed' }, used: now, told: 0 };
       C.set(key, V);
       if (C.size > 14) {
@@ -6538,8 +6809,8 @@ Object.assign(MaterialManagerFX, {
    @after engine/material_manager/mm_fast.js
    Settings are in the Speed folder (Finer materials and Smoother fine patterns change the picture a little for the better; the rest do not when still).
    automatic quality   watches the time between drawn frames; under about 40 a second it draws moving frames smaller, then with fewer relief steps and
-             no 4x smoothing. A still picture is always drawn in full. If going smaller does not help (a browser that is held to 30), it
-             goes back to full and leaves it.
+       no 4x smoothing. A still picture is always drawn in full. If going smaller does not help (a browser that is held to 30), it
+       goes back to full and leaves it.
    frame cap           60 or 30 drawn frames a second while things move, for a cooler phone
    phone textures      a 256 px set first, then 512; on a phone with little memory (or one that has lost its graphics) fewer workers and a smaller cache
    shaders by need     the one-for-all shader is not built at the start: the fitted one is, and the big one only when the library needs it
@@ -6773,7 +7044,8 @@ const MM_LS = {
       this.favEl.setAttribute('aria-label', this.favEl.title);
       this.favEl.setAttribute('aria-pressed', on);
     },
-    /* a sideways swipe of 40 px or more: left = next, right = previous; the tap that would have followed is dropped */
+    /* a sideways swipe of 40 px or more: left = next, right = previous; the tap that would have followed is dropped (by the fingers' own
+       times, so a tap made while the page was busy is not lost) */
     swipe(el) {
       let x0 = null, y0 = 0, done = 0;
       el.addEventListener('pointerdown', e => {
@@ -6787,15 +7059,43 @@ const MM_LS = {
         x0 = null;
         if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy) * 1.5)
           return;
-        done = performance.now();
+        done = e.timeStamp;
         this.step(dx < 0 ? 1 : -1);
       };
       window.addEventListener('pointerup', end);
       window.addEventListener('pointercancel', () => {
         x0 = null;
       });
+      /* a browser may send no click for a tap made just after a swipe. If a finger went down and up on a button without moving and no click has come a
+         moment later, the button is pressed here; should the browser's own click still come, that one is dropped */
+      let tap = null, tx = 0, ty = 0, timer = 0, made = -1e9;
+      el.addEventListener('pointerdown', e => {
+        tap = e.pointerType === 'touch' ? e.target.closest('button') : null;
+        tx = e.clientX;
+        ty = e.clientY;
+      }, true);
+      el.addEventListener('pointerup', e => {
+        const b = tap;
+        tap = null;
+        if (!b || Math.hypot(e.clientX - tx, e.clientY - ty) > 10 || e.target.closest('button') !== b)
+          return;
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          b.click();
+          made = performance.now();
+        }, 120);
+      }, true);
       el.addEventListener('click', e => {
-        if (performance.now() - done < 350) {
+        if (e.isTrusted) {
+          clearTimeout(timer);
+          if (performance.now() - made < 500) {
+            made = -1e9;
+            e.stopPropagation();
+            e.preventDefault();
+            return;
+          }
+        }
+        if (e.isTrusted && e.timeStamp - done < 350) {
           e.stopPropagation();
           e.preventDefault();
         }
@@ -6841,6 +7141,822 @@ const MM_LS = {
         run();
       });
       run();
+    }
+  });
+}
+
+/* =====================================================================
+   Predator Engine · material manager · pictures of the surroundings (material_manager/mm_sky_pics.js): MM_SKY_PICS. v216.   @after engine/material_manager/mm_env.js
+   Made by drawing each room of MM_ENV with a chrome ball in it (mm_sky.js), so the picker opens at once. Make them again if a room changes.
+   ===================================================================== */
+const MM_SKY_PICS = {
+  'Studio soft boxes': 'data:image/jpeg;base64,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',
+  'Outdoor sun': 'data:image/jpeg;base64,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',
+  'Overcast': 'data:image/jpeg;base64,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',
+  'Sunset': 'data:image/jpeg;base64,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',
+  'Night neon': 'data:image/jpeg;base64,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',
+  'Golden clouds': 'data:image/jpeg;base64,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',
+  'Mountain lake': 'data:image/jpeg;base64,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',
+  'Desert dunes': 'data:image/jpeg;base64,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',
+  'Tropical beach': 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/4gHYSUNDX1BST0ZJTEUAAQEAAAHIAAAAAAQwAABtbnRyUkdCIFhZWiAH4AABAAEAAAAAAABhY3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAA9tYAAQAAAADTLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlkZXNjAAAA8AAAACRyWFlaAAABFAAAABRnWFlaAAABKAAAABRiWFlaAAABPAAAABR3dHB0AAABUAAAABRyVFJDAAABZAAAAChnVFJDAAABZAAAAChiVFJDAAABZAAAAChjcHJ0AAABjAAAADxtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAgAAAAcAHMAUgBHAEJYWVogAAAAAAAAb6IAADj1AAADkFhZWiAAAAAAAABimQAAt4UAABjaWFlaIAAAAAAAACSgAAAPhAAAts9YWVogAAAAAAAA9tYAAQAAAADTLXBhcmEAAAAAAAQAAAACZmYAAPKnAAANWQAAE9AAAApbAAAAAAAAAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAACAAAAAcAEcAbwBvAGcAbABlACAASQBuAGMALgAgADIAMAAxADb/2wBDAAgGBgcGBQgHBwcJCQgKDBUODAsLDBkSEw8VHhsgHx4bHR0hJTApISMtJB0dKjkqLTEzNjY2ICg7Pzo0PjA1NjP/2wBDAQkJCQwLDBgODhgzIh0iMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzP/wAARCAB4AMADASIAAhEBAxEB/8QAGwAAAQUBAQAAAAAAAAAAAAAAAgABAwQFBgf/xAA9EAABAwICBwMJBgYDAAAAAAABAAIDBBEFEhMhMUFRYXGBkZIGFBUiQlJUVaEjNUNEk7EyM2Jy0fHB4fD/xAAZAQEAAwEBAAAAAAAAAAAAAAAAAQIDBQT/xAAkEQADAAAEBwEBAQAAAAAAAAAAAQIDERJRBBMUFSExQVIiYf/aAAwDAQACEQMRAD8A6QNRBqkDUQaurmc0jay5spTTOAuC09CnDVYimMQ1MaTxIRt/CVl9KeSyfKrUj9KbloB5IMqlMq0Q5U+RTZETWNtrvfkpzBXyJ8quwUrZpMulDP7gtRmCwZRmlcTvIVKxZn2XnDqvRz2RO2JzjZrSegXQvpsOpSLi5HHWjjxGjjJDWZRxyqnObX8otykvbMSLDamU2ERHVaEGAiwMryOQCuvxaC4yk+FSsrIpB/Nb2rK8TFa9ZGk4eHvmBFRQQ7BrG+6sZRbU6yETU7nAZgSUnxscf4NnNed5t+TdZL0MS5uramEhvZQupy5xOlc0cLoPUiuXv+qnTmRqLL9ewoQCs+XEmsdZgJ7FGcXfuiHaVZYN7FXiyaLxYXLgBzVOatiiuC4HosuoqJZ3EucQOAVctWs8PuZ1j7FqbEGuJyh57bKk+dzjs7ynLU2RbKJRk7pk+icBctIHRE2JztjSei0G1bstnMaQpWVrW+x3Kuuti2mdyg2jndsicexEKGoP4L+5arKtztlhyRecTbiqcy9i3LnczDh1QG3MZUJic3a0jqtjzmp/8FC6sqb2vbsVpu2VqZM3JyU0dHPILsicRxAUxllc65dc8wrDK2pAADh26ld1WXgqlOfkomlmadcbgeikY+pjGUOc0c1rw1E5H2mXsKm099tisniv00aLDXtM56VpLtbnOPNR5F0TxDIDmjHUFU30tMdjsnMkFXnF/wAK1h/6ZORLItDzaG/86/RSikpNR0ju0hWeIkUUMrU1QWEAtBPElacUrnH1m3H9OxVL0cbrCFzrb8yCaoDhaJrmDqsqnU/CNZrSvLLrqdkzj9vkPABUaqhO0TaT6qv6173N0bZpY/4XKVFT6ZDuX7RF5qA05mvB4qDQPc6zWk9Ar7qyctsSO5RCeVux1ldOirUkIw2pP4f1T+i59+QdXI3VE7tsjuxRl8p/Ed3qM7H8DjCn+1KwKxFRxRAZgHnqqRDjvKQklbseVWpp/S01K+EojRCNeXDGsU+PqPGU/pvFB+fqPGV6umrc5vcI/LPUhGjDHDYT3ryv03ivx9R4yiGN4r8fUeMqemrcjuMbM9VGkHtFP6x1HX1C8qGN4r8wqPGU/pvFr/eFR4ynS1uO5Rsz1PR8kQjIXlZxvFvmFR4yl6bxb5hUeMqemrcjuMflnq4MnEpev7x715T6cxb5hUfqFOMbxcmwr6kn+8qOlrcdyjZnqhY47SShcGsF3ODepsuX8nqfE6pzpamuqXBptbSG1+HMrcy0MUmapmpmSE2aZHBzj3ry3SitK8nRwlWJOprIuNa14u1wcORui0XVZ1XimFUbGvfPG43tmYNY7ll4xT100ArMNrqgMcLtDZSWu/wUitT8+BiJwm585HS6MITHyXlpxrFg6xxCpBG28hTHHMV+Pqf1CvX01bnO7jH5Z6lo02j5Ly303i1vvCo8ZTHHMW+YVHjKdNW47jH5Z6mY+SEx8l5d6bxUj7wqPGUxxvFfmFR4yo6atx3GPyz1Ax8ksg4fReXem8VP5+o/UKY41ip/P1H6hTpq3J7jGzPTzGgMa8xONYp8fP8AqFN6axT4+o8ZUdNW5PcI/LIRAefcn83PBaYjHBEIGHaHLbmHM0mXoTdSCnNlptpGnYxykbQOJ1NKc0aGzJNPyCQpzwC3W4VIdykbhEu4KHjrcssGn6Rg+au4J/NHbx9F00eDzHcpRgUh/wBKvUyvpK4bEfw5Q0rhw7lp4HRRvrS+dzWtY0kHgdy2h5OvJ/6VHEKCvwqphnpGh4IIex+xyzviZaaTPRgcLc4iqp8I0vP5MHwp8TJYnyub9nlNyM20rnIg6edrql7ni+u5upxXbdPhk7XH3RmA/ZR+f07HG1FWOG68dv8AlZxUznuzp1arLNmhjNHQNbEaISZS3Xn4qrhdXUUMoYHvNOT68V9ThvTOxCF9i6OqeQLAaI7OCdteYzmpsOqXP3F9mgKzxFpyYzWrNEOLUkZqhOwHLKM2vbttrWcae+wrew3Dq7E5pZaljY2taAyNuxqvO8nZArzxUpZZnMxuEurdTPhnImn6JClcupdgMg2H6KM4NMP9K64mH9MHwuKvhzXmzhtBQmAcCujOGTN9i6F1A8DXCVZY8v6UeDa9o5wQckzqd3Cy25MOudbbdihNBbYfop5pGhmRoChMK1zSOGwX6hAaZ29o7k5g0nUMwpg9kKzHhjOA7lpti5KVsYXFriKO/HByUGYdH7oU7MOZwCutZyUgbZZPGpnpnhZRVZQsG5TtpGDcFMEQKzeKzZYEoBsDRuUgiaNyWZLOqu2aLDlBCNvBZ+NUmmos7B60Zv2b1dMi57yhqquMgNzCmI1lu881Czp5E5JeTJKa/NZkmImF3rNL2cRtH+U7MXo3/mGNPBxyn6qXLRKaZpXThZxxOkH5iM8muv8AsreHVkc9dCxkZkBcLjZqUZNjwdhglLoaLO8etIb9m5aJjYdwUDZdWpGHqM2HKY5hYdyA07PdCPMlmVlbKvDlld1Kw7goH0bD7Kv3QlWWKzOsCWZT6CM7Wqu/DIvdW0Qo3NC0WNRjXDS/hgPw1m4Ks/DWcF0boxwULohwWs8RR5q4OX8LILBsCLMNwUAKIFeLM6ulE2ZPmUQKe6gklzJ7qO6e6Ekl010N0roByo3tzAgi4O4o0kBk1GA4fUEl9M0E+76v7LOk8jcMkJJZJ0zLp0rKdT3IyRzUPkfhcJuIXO6u/wALXpcPp6NtoIWR8bDWVeskobbJyQLW2RhMldAFdPdBdK6AK6WZBdNdAHmTFw4ICUJKEBlw4ITkKAuQkqcyNKABRByhBRAqCxKCiBUIKIOQEoKe6jDk+ZASXT3Ud090BJdK6C6V0BJdK6C6V0Ad0roLpXQBXSuguldAFdK6C6a6AO6G6G6a6AIlCSmJQkoAiUJKEuQlyAiDkYckkgCBTgpJIArp7pJIB7p8ySSAe6e6SSAWZK6SSAV0sySSAV02ZJJANmTXSSQDXTFySSAbMhLkkkABchLkkkB//9k=',
+  'Forest clearing': 'data:image/jpeg;base64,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',
+  'City at night': 'data:image/jpeg;base64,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',
+  'Northern lights': 'data:image/jpeg;base64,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',
+  'Deep space': 'data:image/jpeg;base64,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',
+  'Nebula cloud': 'data:image/jpeg;base64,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',
+  'Under the sea': 'data:image/jpeg;base64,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',
+  'Old warehouse': 'data:image/jpeg;base64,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',
+  'Art gallery': 'data:image/jpeg;base64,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'
+};
+
+/* =====================================================================
+   Predator Engine · material manager · skies, focus and glow (material_manager/mm_sky.js): twelve more rooms for MM_ENV, and the display half of
+   MaterialManagerFX. v216.   @after engine/material_manager/mm_env.js
+   rooms       MM_ENV gets twelve painted places beside its five simple ones. A room is one function of direction, sky(d), so the backdrop, the
+         reflections, the light through glass and the soft light on matte things all come from the same place and always agree.
+   focus       the backdrop is out of focus the way a lens does it: every direction averaged over a disc, bright lights kept bright, so lamps turn into
+         discs. Worked out once into a cube when the room or the blur changes, one read a pixel after that. Blur 0 draws the room directly, sharp.
+   floor       smooth things reflect the floor they stand on, with the shape's shadow on it (one shadow read); glowing things light it
+   glow        the material shader writes how much of a pixel is its own light into the fourth channel; the bloom's first pass spreads that light
+         whatever its brightness, and everything else only above the usual threshold
+   picker      a button on the bottom bar opens the rooms with a small picture of each (mm_sky_pics.js, made once from the same shaders)
+   ===================================================================== */
+{
+  const add = (name, key, col, spec, soft, floor, more) => {
+    MM_ENV.names.push(name);
+    MM_ENV.rooms.push({ key, col, spec, soft, floor, ...more });
+  };
+  add('Golden clouds', [.62, .3, .5], [3.3, 2.05, 1.05], 1, 1.3, [.13, .115, .08], { fade: 9 });
+  add('Mountain lake', [-.5, .62, .45], [3.2, 3.05, 2.8], 1, 1.1, [.17, .165, .15], { fade: 9 });
+  add('Desert dunes', [.55, .5, .5], [3.6, 3.05, 2.3], 1, 1, [.42, .29, .16], { fade: 9 });
+  add('Tropical beach', [.4, .72, .45], [3.5, 3.3, 2.95], 1, 1, [.5, .43, .31], { fade: 9 });
+  add('Forest clearing', [-.35, .8, .4], [2.5, 2.4, 1.7], 1, 2.2, [.1, .1, .045], { fade: 9 });
+  add('City at night', [-.6, .6, .5], [1.1, .85, .6], 0, 3.5, [.05, .052, .06], { fade: 9, keyIn: 1 });
+  add('Northern lights', [-.3, .75, .5], [.32, .9, .62], 0, 6, [.5, .55, .62], { fade: 9 });
+  add('Deep space', [.7, .35, .55], [4, 3.9, 3.7], 1, .6, [0, 0, 0], { none: 1 });
+  add('Nebula cloud', [-.5, .45, .6], [1.6, .9, 1.7], 0, 4, [0, 0, 0], { none: 1 });
+  add('Under the sea', [.1, .97, .2], [.7, 1.75, 1.85], 0, 4, [.3, .3, .22], { fade: 9 });
+  add('Old warehouse', [-.7, .55, .35], [2.4, 2.2, 1.85], 0, 2.4, [.15, .145, .135], { fade: 11 });
+  add('Art gallery', [.3, .9, .35], [1.7, 1.62, 1.5], 0, 2.8, [.3, .23, .16], { fade: 11 });
+}
+MM_ENV.skyGlsl = `uniform float uSun; uniform vec3 uSunD,uSunC;
+float q1(vec3 p){ p=fract(p*.3183099+.1); p*=17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+float qn(vec3 x){ vec3 i=floor(x),f=fract(x); f=f*f*(3.-2.*f);
+  return mix(mix(mix(q1(i),q1(i+vec3(1,0,0)),f.x),mix(q1(i+vec3(0,1,0)),q1(i+vec3(1,1,0)),f.x),f.y),
+    mix(mix(q1(i+vec3(0,0,1)),q1(i+vec3(1,0,1)),f.x),mix(q1(i+vec3(0,1,1)),q1(i+vec3(1,1,1)),f.x),f.y),f.z); }
+float qf(vec3 p,int n){ float a=.5,s=0.,w=0.; for(int i=0;i<6;i++){ if(i>=n) break; s+=a*qn(p); w+=a; p=p*2.03+vec3(1.7,9.2,3.1); a*=.5; } return s/w; }
+float rdg(vec2 u,float k,float s){ return 1.-abs(qf(vec3(u*k,s),5)*2.-1.); }
+/* clouds on a flat layer overhead, lighter on the side towards the sun */
+vec3 clouds(vec3 d,vec3 c,vec3 s,vec3 lit,vec3 shd,float cover){ if(d.y<.005) return c; vec2 p=d.xz/(d.y+.12)*1.15;
+  float a=qf(vec3(p,3.),6), b=qf(vec3(p+s.xz*.3,3.),4), t=.64-.26*cover, m=smoothstep(t,t+.15,a);
+  return mix(c,mix(shd,lit,clamp(.55+(a-b)*4.,0.,1.)),m*smoothstep(.005,.14,d.y)); }
+vec3 sunny(vec3 d,vec3 c){ float s=max(dot(d,uSunD),0.); return c+uSunC*(pow(s,90.)*.35+pow(s,8.)*.06); }
+/* where a ray from o meets the inside of a box, and which wall it is */
+vec3 wall(vec3 d,vec3 o,vec3 b,out vec3 n){ vec3 t=(sign(d)*b-o)/(d+sign(d)*1e-5); float m=min(t.x,min(t.y,t.z)); n=m==t.x?vec3(1.,0.,0.):m==t.y?vec3(0.,1.,0.):vec3(0.,0.,1.); return o+d*m; }
+float win(vec2 f,vec2 a,vec2 b){ vec2 s=smoothstep(a-.012,a+.012,f)*(1.-smoothstep(b-.012,b+.012,f)); return s.x*s.y; }
+vec3 place(vec3 d){
+  float h=max(d.y,0.), len=max(length(d.xz),1e-3), e=d.y/len; vec2 u=d.xz/len; float az=atan(d.z,d.x)*.15915494+.5; vec3 c;
+  if(uKind==5){ /* golden clouds over dark hills */
+    c=mix(vec3(1.2,.62,.3),vec3(.15,.25,.55),pow(h,.42)); c=sunny(d,c); c=clouds(d,c,uSunD,vec3(1.75,1.08,.66),vec3(.42,.3,.4),.75);
+    for(int i=0;i<3;i++){ float fi=float(i), r=.05-.024*fi+.075*(qf(vec3(u*(1.6+fi),fi*7.),4)-.5);
+      if(e<r){ c=mix(vec3(.62,.36,.24),vec3(.075,.06,.035),(fi+1.)/3.); c*=.8+.5*qn(vec3(u*30.,e*60.)); } }
+    if(e<-.05) c=mix(c,vec3(.14,.115,.06)*(.7+.6*qf(vec3(d.xz/-d.y*2.,1.),4)),smoothstep(-.05,-.14,e)); return c; }
+  if(uKind==6){ /* a lake below snowy mountains; the lower half is the upper half in the water */
+    float lo=step(d.y,0.); vec3 m=vec3(d.x,abs(d.y),d.z); if(lo>.5) m.y+=.012*(qn(vec3(d.xz/max(-d.y,.02)*vec2(3.,9.),2.))-.5); m.y=max(m.y,0.); float me=m.y/len;
+    c=mix(vec3(.82,.93,1.1),vec3(.14,.32,.78),pow(m.y,.45)); c=sunny(vec3(m.x,m.y,m.z),c); c=clouds(m,c,uSunD,vec3(1.35),vec3(.62,.67,.76),.45);
+    float r1=.03+.3*pow(rdg(u,2.6,1.),2.4)+.03*qf(vec3(u*14.,5.),3);
+    if(me<r1){ float lt=clamp(.5+(qf(vec3(u*9.,me*9.),5)-.5)*2.6+dot(u,uSunD.xz)*.35,0.,1.), sn=smoothstep(.07,.14,me+.07*(qf(vec3(u*12.,me*14.),4)-.5));
+      c=mix(mix(vec3(.13,.15,.19),vec3(.4,.38,.36),lt),mix(vec3(.42,.52,.72),vec3(1.2,1.18,1.14),lt),sn); c=mix(c,vec3(.55,.68,.88),.28); }
+    float r2=.004+.03*qf(vec3(u*5.,8.),4)+.009*(1.-abs(fract(az*900.)-.5)*1.7)*(.5+q1(vec3(floor(az*900.),3.,3.)));
+    if(me<r2) c=vec3(.035,.07,.045)*(.7+.9*qn(vec3(u*60.,me*90.)));
+    if(lo>.5){ c=mix(c*vec3(.55,.68,.72),vec3(.04,.12,.15),.25+.3*smoothstep(0.,.5,-d.y)); float sh=smoothstep(-.2,-.32,e+.05*(qf(vec3(u*6.,2.),3)-.5));
+      c=mix(c,vec3(.24,.23,.21)*(.45+1.1*q1(floor(vec3(d.xz/min(d.y,-.05)*9.,1.)))),sh); } return c; }
+  if(uKind==7){ /* dunes, one behind the other */
+    c=mix(vec3(1.05,.86,.66),vec3(.2,.42,.85),pow(h,.38)); c=sunny(d,c);
+    for(int i=0;i<4;i++){ float fi=float(i), r=.045-.045*fi+.075*(rdg(u,1.3+.35*fi,fi*5.+1.)-.55);
+      if(e<r){ float lt=smoothstep(-.05,.06,qf(vec3(u*(3.+fi)+.05*uSunD.xz,fi),4)-qf(vec3(u*(3.+fi),fi),4)+.01+(r-e)*.05), rp=.93+.14*sin((e*900./(1.+fi)+qf(vec3(u*8.,e*9.),3)*22.));
+        c=mix(vec3(.4,.2,.11),vec3(1.15,.74,.4),lt)*rp; c=mix(c,vec3(1.,.82,.62),.45*(1.-(fi+1.)/4.)); } } return c; }
+  if(uKind==8){ /* sea, surf and pale sand */
+    c=mix(vec3(.75,.98,1.15),vec3(.1,.36,.86),pow(h,.42)); c=sunny(d,c); c=clouds(d,c,uSunD,vec3(1.5),vec3(.8,.86,.95),.42);
+    if(e<0.){ vec2 p=d.xz/-d.y; float w=qf(vec3(p*vec2(1.4,1.4),1.),4), sea=smoothstep(-.3,-.02,e); c=mix(vec3(.22,.85,.78),vec3(.02,.26,.5),sea)*(.8+.45*w);
+      c+=vec3(1.)*pow(max(dot(normalize(vec3(d.x,-d.y,d.z)+.09*(w-.5)),uSunD),0.),60.)*1.5; float sh=e+.03*(qf(vec3(u*7.,4.),3)-.5);
+      c=mix(c,vec3(1.2),smoothstep(.022,.0,abs(sh+.27))*(.4+w)); c=mix(c,vec3(.95,.8,.58)*(.86+.3*qf(vec3(p*7.,7.),4)),smoothstep(-.275,-.3,sh)); }
+    float is=.035*smoothstep(.25,.0,abs(az-.72)*2.2)*qf(vec3(u*22.,1.),4)*2.; if(e>0.&&e<is) c=vec3(.05,.14,.09); return c; }
+  if(uKind==9){ /* trunks and leaves, light falling through */
+    float lf=qf(d*vec3(9.,9.,9.),5), up=smoothstep(-.1,1.,d.y); c=mix(vec3(.3,.42,.14),vec3(.1,.2,.05),qf(d*vec3(4.,4.,4.)+3.,4)); c*=.55+1.2*lf;
+    float hole=smoothstep(.56,.68,qf(d*7.+11.,4)); c=mix(c,vec3(1.5,1.6,1.15),hole*(.25+.75*up)); c+=vec3(.55,.55,.2)*smoothstep(.15,-.02,abs(e-.05))*.7;
+    for(int i=0;i<3;i++){ float fi=float(i), N=46.-13.*fi, a=az*N+.35*(qn(vec3(e*2.,fi,mod(floor(az*N),N)))-.5), id=mod(floor(a),N), rn=q1(vec3(id,fi,5.)), x=abs(fract(a)-.3-.4*rn);
+      float wd=(.09+.09*rn)*(1.+.35*exp(-max(e+.25,0.)*7.)); if(rn>.3&&x<wd&&e>-.28+.07*(2.-fi)){ vec3 tr=mix(vec3(.24,.25,.13),vec3(.055,.045,.03),(fi+1.)/3.); c=tr*(.6+.9*qn(vec3(a*60.,e*9.,fi)))*(1.+1.4*smoothstep(.3,1.,x/wd*sign(fract(a)-.3-.4*rn))); } }
+    if(e<-.1){ vec2 p=d.xz/-d.y; vec3 g=mix(vec3(.07,.1,.025),vec3(.2,.17,.06),qf(vec3(p*3.,2.),4)); g+=vec3(.6,.55,.22)*smoothstep(.56,.7,qf(vec3(p*1.1,9.),3)); c=mix(c,g,smoothstep(-.1,-.22,e)); }
+    float ray=pow(qn(vec3(az*60.+e*4.,1.,1.)),3.); return c+vec3(.5,.48,.25)*ray*smoothstep(-.2,.5,e)*.35; }
+  if(uKind==10){ /* lit windows and street lamps, and the wet road below with both in it */
+    float lo=step(e,0.), me=lo>.5?-e*.8:e; c=mix(vec3(.15,.09,.11),vec3(.012,.016,.04),smoothstep(0.,.6,me));
+    for(int i=0;i<3;i++){ float fi=float(i), N=34.-9.*fi, a=az*N+fi*.37, id=mod(floor(a),N), rn=q1(vec3(id,fi,2.)), hh=(.16+.62*rn*rn)*(1.-.18*fi), x=fract(a);
+      if(me<hh&&x>.05){ c=vec3(.02,.023,.034)*(1.+fi*.3); vec2 g=vec2(x*(7.+floor(rn*5.)),me*(46.-9.*fi)), w=fract(g), k=floor(g); float r=q1(vec3(k,id+fi*50.));
+        if(r>.52&&me>.035) c+=mix(vec3(2.6,1.7,.8),r>.86?vec3(1.1,1.9,2.8):vec3(2.9,2.3,1.5),fract(r*17.))*win(w,vec2(.2,.25),vec2(.8,.75))*(.35+1.5*fract(r*31.));
+        if(rn>.75&&me>hh-.05&&me<hh-.02) c+=(fract(rn*13.)>.5?vec3(4.,.25,.9):vec3(.2,1.7,4.)); } }
+    float N=26., a=az*N, x=fract(a)-.5, r=q1(vec3(mod(floor(a),N),7.,1.)); float lamp=smoothstep(.02,.006,length(vec2(x/N*6.28,me-.05-.03*r))); c+=mix(vec3(16.,8.,2.6),vec3(15.,2.,1.2),step(.72,r))*lamp;
+    if(lo>.5){ c=c*vec3(.42,.42,.5)*smoothstep(1.,.05,-e)+vec3(.018,.02,.026); }
+    c+=vec3(1.,.8,.55)*4.*box(d,normalize(vec3(-.6,.6,.5)),vec2(.3,.2))*(1.-uNoKey)*step(.5,1.-uSun); return c; }
+  if(uKind==11){ /* aurora over snow */
+    c=mix(vec3(.05,.12,.17),vec3(.008,.016,.05),pow(h,.5)); vec3 st=d*150.; c+=vec3(1.)*step(.9965,q1(floor(st)))*smoothstep(.5,.1,length(fract(st)-.5))*2.*step(0.,d.y);
+    if(d.y>0.){ vec2 p=d.xz/(d.y+.2); for(int i=0;i<3;i++){ float fi=float(i), w=qf(vec3(p*.55+fi*3.1,fi),4), b=exp(-abs(p.x*.5+p.y*.25+(w-.5)*5.-1.+fi*.9)*4.5), st2=.55+.45*qn(vec3(p*9.+w*8.,fi));
+        c+=mix(vec3(.12,1.5,.65),vec3(.75,.25,1.2),smoothstep(.25,.85,d.y))*b*st2*1.25; } }
+    for(int i=0;i<2;i++){ float fi=float(i), r=.05-.035*fi+.08*(rdg(u,1.8+fi*1.6,fi+2.)-.5); if(e<r) c=mix(vec3(.1,.19,.26),vec3(.16,.27,.33),fi)*(.7+.6*qf(vec3(u*11.,e*16.),4)); }
+    if(e<-.02) c=mix(c,vec3(.2,.34,.4)*(.75+.5*qf(vec3(d.xz/-d.y*2.,1.),4)),smoothstep(-.02,-.12,e));
+    float tr=.012+.035*q1(vec3(floor(az*320.),1.,1.))*step(.45,qn(vec3(u*6.,1.))); if(e>-.05&&e<tr*(1.-abs(fract(az*320.)-.5)*1.6)) c=vec3(.01,.02,.024); return c; }
+  if(uKind==12){ /* stars, a planet with a lit edge, a far moon */
+    c=vec3(.004,.005,.01)+vec3(.05,.04,.075)*pow(qf(d*2.6+4.,5),3.)*2.; for(int i=0;i<2;i++){ vec3 s=d*(90.+110.*float(i)); float r=q1(floor(s)); c+=mix(vec3(1.,.82,.6),vec3(.7,.85,1.),fract(r*91.))*step(.988,r)*smoothstep(.45,.05,length(fract(s)-.5))*(1.+5.*fract(r*331.)); }
+    vec3 pd=normalize(vec3(-.72,.07,-.66)); float cs=dot(d,pd), R=.975; if(cs>R){ float sr=sqrt(1.-R*R), rr=sqrt(max(1.-cs*cs,0.))/sr, z=sqrt(max(1.-rr*rr,0.)); vec3 px=normalize(d-pd*cs+1e-5), n=normalize(px*rr-pd*z);
+        float l=max(dot(n,uSunD),0.), cl=smoothstep(.5,.66,qf(n*3.4+vec3(0.,n.y*3.,0.),6)), ld=smoothstep(.5,.54,qf(n*1.9+7.,5)); vec3 g=mix(vec3(.02,.1,.28),mix(vec3(.1,.17,.06),vec3(.36,.28,.15),qf(n*6.,3)),ld); g=mix(g,vec3(1.),cl*.85);
+        c=g*l*2.3+vec3(.25,.55,1.2)*pow(1.-z,3.)*(l*1.8+.03); } else c+=vec3(.2,.45,1.)*smoothstep(R-.008,R,cs)*.35*max(dot(normalize(d-pd*cs),uSunD)+.4,0.);
+    vec3 md=normalize(vec3(.75,.32,-.5)); float mc=dot(d,md); if(mc>.9965) c=vec3(.75,.72,.68)*(.5+.6*qf(d*60.,4))*max(dot(normalize(d-md*mc+1e-5),uSunD)*.8+.35,.02); return c; }
+  if(uKind==13){ /* coloured gas and stars */
+    vec3 w=vec3(qf(d*2.+1.,4),qf(d*2.+9.,4),qf(d*2.+17.,4)); float a=qf(d*2.4+w*2.4,6), b=qf(d*3.1+w.zxy*2.+5.,6); c=vec3(.02,.01,.04);
+    c+=vec3(1.5,.28,.75)*pow(smoothstep(.38,.75,a),2.)*1.6+vec3(.1,.55,1.5)*pow(smoothstep(.42,.76,b),2.)*1.7+vec3(1.7,1.,.45)*pow(smoothstep(.55,.8,a*.5+b*.55),2.)*1.4; c*=1.-.75*smoothstep(.5,.68,qf(d*4.4+w*3.,5));
+    vec3 s=d*110.; float r=q1(floor(s)); return c+vec3(1.,.95,1.)*step(.988,r)*smoothstep(.45,.05,length(fract(s)-.5))*(1.+6.*fract(r*331.)); }
+  if(uKind==14){ /* looking about under water */
+    c=mix(vec3(.01,.11,.2),vec3(.08,.62,.72),pow(clamp(d.y*.5+.5,0.,1.),2.2)); vec2 p=d.xz/(abs(d.y)+.18);
+    float k=pow(1.-abs(qf(vec3(p*2.2,1.),4)*2.-1.),7.); if(d.y>0.) c+=vec3(.7,1.5,1.4)*(k*.9+.7*smoothstep(1.3,0.,length(p)))*smoothstep(.12,.8,d.y);
+    float ray=pow(qn(vec3(p*1.6,4.)),2.5); c+=vec3(.12,.4,.4)*ray*smoothstep(-.3,.6,d.y);
+    float r=-.03+.16*(rdg(u,2.3,3.)-.6); if(e<r) c=mix(vec3(.03,.13,.17),vec3(.05,.2,.21),qf(vec3(u*13.,e*13.),4));
+    if(e<-.12) c=mix(c,vec3(.34,.5,.42)*(.55+.4*qf(vec3(p*5.,2.),4)+.8*k),smoothstep(-.12,-.45,e)); vec3 bb=d*34.; float br=q1(floor(bb)); c+=vec3(.4,.8,.8)*step(.972,br)*smoothstep(.06,.0,abs(length(fract(bb)-.5)-.2)); return c; }
+  vec3 n, p;
+  if(uKind==15){ /* a long brick hall: tall windows one side, strip lights, columns */
+    p=wall(d,vec3(0.,1.2,0.),vec3(9.,6.,16.),n);
+    if(n.y>.5&&d.y>0.){ c=vec3(.05,.052,.055)*(.8+.5*step(.92,fract(p.z*.5))); c+=vec3(.95,1.,1.1)*9.*win(fract(vec2(p.x/6.+.5,p.z/5.)),vec2(.44,.2),vec2(.56,.8)); }
+    else if(n.y>.5) c=vec3(.13,.125,.115)*(.65+.7*qf(p*1.3,5)); 
+    else if(n.x>.5){ vec2 f=fract(vec2(p.z/4.,0.)); vec2 g=vec2(p.z*1.4+.5*mod(floor(p.y*4.),2.),p.y*4.), bf=fract(g); c=vec3(.26,.13,.085)*(.65+.6*q1(vec3(floor(g),1.)))*(.55+.45*step(.06,bf.x)*step(.1,bf.y));
+      float wi=win(vec2(f.x,(p.y+.5)/5.4),vec2(.18,.12),vec2(.82,.92)); vec2 q=fract(vec2(f.x*6.25+.38,(p.y+.5)*1.3)); float bar=step(.07,q.x)*step(.08,q.y); if(d.x<0.) c=mix(c,vec3(2.3,2.25,2.05)*(1.-.75*uNoKey)*mix(.03,1.,bar),wi); else c=mix(c,vec3(.3,.36,.42)*mix(.1,1.,bar),wi*.9); }
+    else { c=vec3(.2,.19,.18)*(.7+.6*qf(p*1.1,5)); c=mix(c,vec3(.1,.13,.16),win(vec2(p.x/9.*.5+.5,(p.y+6.)/12.),vec2(.32,.0),vec2(.68,.78))); }
+    for(int i=0;i<2;i++){ float sx=i==0?-4.5:4.5, t=sx/(d.x+1e-5); if(t>0.){ vec3 q=d*t; if(abs(q.z)<15.&&q.y<4.8&&q.y>-7.2&&abs(fract(q.z/4.+.5)-.5)<.045) c=vec3(.12,.125,.13)*(1.4-.8*float(i)); } } return c; }
+  /* a white gallery: track lights, big paintings, a wooden floor */
+  p=wall(d,vec3(0.,.4,0.),vec3(8.,3.6,8.),n);
+  if(n.y>.5&&d.y>0.){ c=vec3(.62,.61,.6); vec2 g=fract(vec2(p.x/4.,p.z/2.)+.5)-.5; float tr=min(abs(abs(p.x)-5.),abs(abs(p.z)-5.)); c=mix(c,vec3(.05),step(tr,.06)); c+=vec3(1.,.95,.86)*14.*smoothstep(.13,.09,length(g*vec2(4.,2.)))*step(length(p.xz),5.6); }
+  else if(n.y>.5){ float b=p.x*2.6; c=mix(vec3(.3,.19,.1),vec3(.44,.29,.17),q1(vec3(floor(b),floor(p.z*.4+q1(vec3(floor(b),1.,1.))*4.),1.)))*(.75+.4*qn(vec3(b*9.,p.z*1.2,1.)))*(1.-.5*step(fract(b),.03)); }
+  else { float s=n.x>.5?p.z:p.x, id=floor(s/4.)+(n.x>.5?10.:20.)*sign(n.x>.5?d.x:d.z); vec2 f=vec2(fract(s/4.),(p.y+3.6)/7.2); c=vec3(.78,.765,.74)*(.5+.5*smoothstep(-3.8,2.6,p.y)); c*=.8+.5*exp(-pow((f.x-.5)*3.2,2.))*smoothstep(0.,.9,f.y);
+    float fr=win(f,vec2(.17,.36),vec2(.83,.84)), im=win(f,vec2(.19,.385),vec2(.81,.815)); vec3 k=vec3(q1(vec3(id,1.,1.)),q1(vec3(id,2.,1.)),q1(vec3(id,3.,1.))); float a=qf(vec3(f*vec2(3.,2.),id*3.),5), b=qf(vec3(f*vec2(5.,4.)+a*2.,id*5.),4);
+    vec3 art=mix(mix(k,vec3(.95,.85,.7),smoothstep(.4,.6,a)),k.zxy*.45,smoothstep(.48,.56,b)); c=mix(c,vec3(.04),fr); c=mix(c,art*.85,im); }
+  return c; }
+vec3 sky(vec3 d){ vec3 c=uKind<5?room(d):place(d); if(uSun>.5) c+=min(uSunC*9.,vec3(30.))*smoothstep(.99955,.9998,dot(d,uSunD)); return min(c,vec3(40.)); }
+`;
+Object.assign(MM_ENV, {
+  /* the shader for one room and one job, kept once built: 'cube' paints a cube face, 'bg' draws straight to the view */
+  skyProg(k, job) {
+    const P = this.sp || (this.sp = {}), key = job + k;
+    if (P[key])
+      return P[key];
+    const g = this.glsl.replace('uniform int uFace,uKind;', `uniform int uFace; const int uKind=${k};`) + this.skyGlsl;
+    const H = '#version 300 es\nprecision highp float; precision highp int;\nin vec2 vUv; out vec4 o;\n';
+    return P[key] = program(H + g + (job === 'cube' ? 'void main(){ o=vec4(sky(faceDir(gl_FragCoord.xy)),1.); }' : `uniform mat4 uIVP; uniform vec3 uEye; uniform vec2 uEnvR; uniform float uEnvI;
+void main(){ vec4 p=uIVP*vec4(vUv*2.-1.,1.,1.); vec3 d=normalize(p.xyz/p.w-uEye); o=vec4(sky(vec3(d.x*uEnvR.x-d.z*uEnvR.y,d.y,d.x*uEnvR.y+d.z*uEnvR.x))*uEnvI,1.); }`));
+  },
+  sunU(k, on) {
+    const R = this.rooms[k], l = Math.hypot(...R.key);
+    return { uSun: on && R.spec ? 1 : 0, uSunD: R.key.map(v => v / l), uSunC: R.col };
+  },
+  mipCube(t) {
+    gl.activeTexture(gl.TEXTURE0 + 15);
+    gl.bindTexture(gl.TEXTURE_CUBE_MAP, t);
+    gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
+    gl.bindTexture(gl.TEXTURE_CUBE_MAP, null);
+    gl.activeTexture(gl.TEXTURE0);
+  },
+  flat() {
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.CULL_FACE);
+    gl.colorMask(true, true, true, true);
+  },
+  /* the room for lighting: reflections by roughness and soft light. size 256 (sharper mirrors) or 128 (as before v216) */
+  build(kind, size) {
+    const k = Math.max(0, typeof kind === 'number' ? kind : this.names.indexOf(kind)), R = this.rooms[k], pre = this.progs().pre, S = size || 128, M = Math.log2(S), G = this.skyProg(k, 'cube');
+    this.flat();
+    const src = this.cube(S, M + 1);
+    this.faces(G, { uNoKey: 0, ...this.sunU(k, 0) }, src, S, 0);
+    this.mipCube(src);
+    const env = this.cube(S, M);
+    for (let m = 0; m < M; m++)
+      this.faces(pre, { uRough: m / (M - 1), uSrcSize: S, uMode: 0 }, env, S >> m, m, src);
+    const nk = this.cube(64, 7);
+    this.faces(G, { uNoKey: 1, ...this.sunU(k, 0) }, nk, 64, 0);
+    this.mipCube(nk);
+    const irr = this.cube(32, 1);
+    this.faces(pre, { uRough: 1, uSrcSize: 64, uMode: 1 }, irr, 32, 0, nk);
+    gl.deleteTexture(src);
+    gl.deleteTexture(nk);
+    const l = Math.hypot(...R.key);
+    return { env, irr, maxLod: M - 1, name: this.names[k], kind: k, keyDir: R.key.map(v => v / l), keyCol: R.col.slice(), keySpec: R.spec, keySoft: R.soft, floor: R.floor.slice(), fade: R.fade || 22, none: !!R.none, S,
+      dispose() {
+        gl.deleteTexture(env);
+        gl.deleteTexture(irr);
+      } };
+  },
+  /* the same room out of focus: rad = the radius of the disc each point spreads over, in radians */
+  soft(k, rad, big) {
+    const S = big ? 512 : 256, O = rad > .012 ? 256 : S;
+    this.flat();
+    const src = this.cube(S, Math.log2(S) + 1), out = this.cube(O, 1);
+    this.faces(this.skyProg(k, 'cube'), { uNoKey: 0, ...this.sunU(k, 1) }, src, S, 0);
+    this.mipCube(src);
+    if (!this.lens)
+      this.lens = program(`#version 300 es
+precision highp float; precision highp int; precision highp samplerCube; in vec2 vUv; out vec4 o; uniform samplerCube uSrc; uniform float uRad,uSrcSize,uSize; uniform int uFace;
+${this.glsl.slice(this.glsl.indexOf('vec3 faceDir'), this.glsl.indexOf('/* a soft box'))}
+void main(){ vec3 N=faceDir(gl_FragCoord.xy); if(uRad<.002){ o=vec4(textureLod(uSrc,N,0.).rgb,1.); return; }
+  vec3 up=abs(N.y)<.99?vec3(0.,1.,0.):vec3(1.,0.,0.), T=normalize(cross(up,N)), B=cross(N,T), s=vec3(0.); float w=0., lod=max(log2(uRad*.2216*uSrcSize*.6366),0.);   /* taps lie .22 of the radius apart */
+  for(int i=0;i<64;i++){ float f=(float(i)+.5)/64., r=sqrt(f)*tan(uRad), a=2.39996323*float(i); vec3 c=textureLod(uSrc,normalize(N+(T*cos(a)+B*sin(a))*r),lod).rgb;
+    float k=.8+.4*f; s+=c*k; w+=k; }   /* a little brighter towards the rim, as a lens draws it */
+  o=vec4(s/w,1.); }`);
+    this.faces(this.lens, { uRad: rad, uSrcSize: S }, out, O, 0, src);
+    gl.deleteTexture(src);
+    return { tex: out, dispose: () => gl.deleteTexture(out) };
+  }
+});
+{
+  const F0 = MaterialManagerFX, was = {};
+  for (const k of ['init', 'render', 'lightU', 'bindLight', 'drawBg', 'drawFloor', 'thumbStep', 'ownPost', 'nav', 'fast'])
+    was[k] = F0[k];
+  Object.assign(F0, {
+    roomSize(P) {
+      return P.skyHi === false ? 128 : 256;
+    },
+    /* which way the backdrop is drawn: 0 the room in or out of focus, 1 plain, 2 the very soft one from before */
+    skyMode(P) {
+      return P.backdrop === 'Plain' ? 1 : P.backdrop === 'Room, very soft' ? 2 : 0;
+    },
+    skyBlur(P) {
+      return P.backdrop === 'Room, sharp' ? 0 : P.focus;
+    },
+    /* the out-of-focus room, made again when the room or the blur has changed (at most eight times a second while a slider moves) */
+    skyNeed(P, now) {
+      if (!this.env || this.skyMode(P) !== 0)
+        return;
+      const b = this.skyBlur(P), key = this.env.kind + '|' + b;
+      if (key === this.skyKey || (this.sky && this.skyKind === this.env.kind && now - (this.skyAt || 0) < 125))
+        return;
+      if (this.sky)
+        this.sky.dispose();
+      this.sky = MM_ENV.soft(this.env.kind, b * .17, !this.lowMem());
+      this.skyKey = key;
+      this.skyKind = this.env.kind;
+      this.skyAt = now;
+      this.fitGen = (this.fitGen || 0) + 1;
+    },
+    render(out, P, t) {
+      if (this.pOk)
+        this.skyNeed(P, performance.now());
+      return was.render.call(this, out, P, t);
+    },
+    lightU(P) {
+      const L = was.lightU.call(this, P), E = this.env, on = !this.inThumb && P.gndRefl !== false && P.floor && !E.none && this.mesh;
+      L.U.uGndC = [...E.floor, on ? 1 : 0];
+      L.U.uGndP = [E.fade, this.mesh ? 1 : 1, 0, 0];
+      return L;
+    },
+    bindLight(Pg, sh) {
+      was.bindLight.call(this, Pg, sh);
+      if (Pg.u.uSky != null) {
+        gl.activeTexture(gl.TEXTURE0 + 11);
+        gl.bindTexture(gl.TEXTURE_CUBE_MAP, this.sky ? this.sky.tex : this.env.env);
+        gl.uniform1i(Pg.u.uSky, 11);
+        gl.activeTexture(gl.TEXTURE0);
+      }
+    },
+    drawBg(cam, L, bgMode, bgC, blur) {
+      if (bgMode !== 0 || this.skyBlur(state[this.id].fx) > 0)
+        return was.drawBg.call(this, cam, L, bgMode, bgC, blur);
+      const k = this.env.kind;
+      use(MM_ENV.skyProg(k, 'bg'), { uIVP: cam.IVP, uEye: cam.eye, uEnvR: L.U.uEnvR, uEnvI: L.U.uEnvI, uNoKey: 0, ...MM_ENV.sunU(k, 1) });
+      gl.bindVertexArray(quadVAO);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    },
+    /* what the shape's own light puts on the floor */
+    glowOf(m) {
+      const P = state[this.id].fx, em = PE_MATLIB.lin(m.emit || '#000000'), k = P.gndGlow === false ? 0 : m.glow * (+m.emitMask || this.MASKS.indexOf(m.emitMask) > 0 ? .3 : 1);
+      return em.map(v => Math.min(v * k, 4));
+    },
+    drawFloor(cam, L, C, m, bgMode, blur) {
+      if (this.env.none)
+        return;
+      gl.useProgram(this.p.floor.p);
+      if (this.p.floor.u.uGlowC != null)
+        gl.uniform3fv(this.p.floor.u.uGlowC, this.glowOf(m));
+      was.drawFloor.call(this, cam, L, C, m, bgMode, blur);
+    },
+    /* the library's pictures are always taken in the studio, so changing the room does not make 800 of them again */
+    thumbStep(P) {
+      if (!this.libOpen() || !this.env)
+        return was.thumbStep.call(this, P);
+      const E = this.env;
+      if (E.kind !== 0 && !this.envT)
+        this.envT = MM_ENV.build(0, 128);
+      this.env = E.kind ? this.envT : E;
+      this.inThumb = 1;
+      try {
+        was.thumbStep.call(this, P);
+      }
+      finally {
+        this.env = E;
+        this.inThumb = 0;
+      }
+    },
+    thumbKey() {
+      return 'thumbs|' + this.storeVer() + '|' + MM_ENV.names[0];
+    },
+    /* the bloom's first pass, swapped for one that knows a glowing pixel from a bright one */
+    ownPost(sc, post, t, light) {
+      const P = state[this.id].fx, k = P.glowBloom;
+      if (this.stillNow || !(k > 0) || typeof PP === 'undefined')
+        return was.ownPost.call(this, sc, post, t, light);
+      if (!this.preE)
+        this.preE = frag(`uniform sampler2D uSrc;uniform vec2 uTexel;uniform float uThresh,uKnee,uEmB;
+          void main(){ vec2 d=uTexel; vec4 a=texture(uSrc,vUv-d), b=texture(uSrc,vUv+d), c=texture(uSrc,vUv+vec2(d.x,-d.y)), e=texture(uSrc,vUv+vec2(-d.x,d.y)); vec3 s=(a.rgb+b.rgb+c.rgb+e.rgb)*.25;
+            float em=max((a.a+b.a+c.a+e.a)*.25-1.,0.), br=max(s.r,max(s.g,s.b)), k=clamp(br-uThresh+uKnee,0.,2.*uKnee), f=clamp(em/max(br,1e-3),0.,1.); k=k*k/(4.*uKnee+1e-4);
+            o=vec4(min(s*max(k,br-uThresh)/max(br,1e-4)*(1.-f)+s*f*uEmB,vec3(24.)),1.); }`);
+      const old = PP.pre;
+      gl.useProgram(this.preE.p);
+      gl.uniform1f(this.preE.u.uEmB, k * 1.4);
+      PP.pre = this.preE;
+      try {
+        was.ownPost.call(this, sc, post, t, light);
+      }
+      finally {
+        PP.pre = old;
+      }
+    },
+    nav(P) {
+      was.nav.call(this, P);
+      if (this.skyBtn)
+        return;
+      const b = this.skyBtn = document.createElement('button');
+      b.type = 'button';
+      b.dataset.sky = 1;
+      b.title = 'Choose the surroundings';
+      b.setAttribute('aria-label', b.title);
+      b.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><circle cx="17" cy="6.5" r="2.6"/><path d="M2 19 9 8.500l4.500 6.500 2.500-3L22 19Z"/></svg>';
+      b.onclick = e => {
+        e.stopPropagation();
+        this.openSkies();
+      };
+      this.favEl.after(b);
+    },
+    openSkies() {
+      const P = state[this.id].fx, pics = typeof MM_SKY_PICS !== 'undefined' ? MM_SKY_PICS : {};
+      const md = fxModal('mmSky', 'Surroundings', `<label class="mmFoc">Background blur <input type="range" min="0" max="1" step=".01" value="${this.skyBlur(P)}" aria-label="Background blur"></label>
+<div class="mmgrid">${MM_ENV.names.map(n => `<button class="mmc${n === P.env ? ' on' : ''}" data-env="${n}">${pics[n] ? `<img src="${pics[n]}" alt="">` : ''}<b>${n}</b></button>`).join('')}</div>`);
+      md.querySelector('input').oninput = e => {
+        P.focus = +e.target.value;
+        P.backdrop = 'Room, blurred';
+        refresh(['focus', 'backdrop']);
+        save();
+      };
+      md.querySelector('.mmgrid').onclick = e => {
+        const c = e.target.closest('[data-env]');
+        if (!c)
+          return;
+        P.env = c.dataset.env;
+        if (P.backdrop === 'Plain')
+          P.backdrop = 'Room, blurred';
+        refresh(['env', 'backdrop']);
+        save();
+        this.build(P);
+        md.hidden = true;
+      };
+    }
+  });
+}
+
+/* =====================================================================
+   Predator Engine · material manager · the finish (material_manager/mm_look.js): the settings and the drawing behind mm_look_glsl_shared.js. v217.
+   @after engine/material_manager/mm_sky.js
+   Twenty things that make a material look more like the real one for little work. Each has a setting in the Finish folder; all of them off is the
+   picture of v216, pixel for pixel. A material pays only for the ones that suit it (lookU decides), because its fitted shader leaves the rest out.
+   on the floor      ground that fits each room, a shadow that softens with distance, shade under the real shape (worked out once a shape, on the
+     processor), a mirror image in smooth floors (the shape drawn again at half size), light bent through clear shapes (20,736 rays, only when
+     something moved)
+   on the shape      edge wear, smudges, slow colour variation, rough body light, skin, calm films, glints, holes, fuzz, moving glow, rounded edges
+   in the picture    a finer shape when it fills the screen, relief without step lines, three lays joined by height, a little noise against bands
+   ===================================================================== */
+{
+  const F0 = MaterialManagerFX, was = {}, S0 = Object.getOwnPropertyDescriptor(F0, 'schema').get;
+  for (const k of ['matU', 'drawFloor', 'drawShape', 'update', 'dispose', 'fast'])
+    was[k] = F0[k];
+  Object.defineProperty(F0, 'schema', { configurable: true, enumerable: true, get() {
+      const S = S0.call(this);
+      if (S.Finish)
+        return S;
+      const on = (label, title) => ({ v: true, label, keep: 1, norand: 1, title }), sl = (v, max, label, title) => ({ v, min: 0, max, step: .05, label, keep: 1, norand: 1, title }), out = {};
+      const G = {
+        lkFloor: on('Ground to match the room', 'Sand, snow, tarmac, boards, pebbles, grass and so on, instead of one plain colour.'), lkMirror: on('Mirror in smooth floors'),
+        lkShadow: on('Shadow softens with distance'), lkAo: on('Shade under the real shape'), lkCaus: on('Light through glass and gems'),
+        lkWear: sl(.35, 1, 'Worn edges and dirt', 'Metal, paint and armour.'), lkSmudge: sl(.25, 1, 'Fingerprints, dust, scratches', 'Smooth metal, glass, plastic and lacquer.'),
+        lkVary: sl(.5, 1, 'Slow colour variation'), lkFuzz: sl(1, 2, 'Fuzz at the outline', 'Fur, wool, moss, grass and carpet. 0 turns it off.'), lkHoles: on('Real holes', 'Chain-link, lace, mesh, perforated metal and grating.'),
+        lkGlint: sl(1, 3, 'Glints', 'Snow, sand, glitter and metallic paint.'), lkSkin: on('Softer skin with pores'), lkRough: on('Chalky surfaces lit as rough'), lkFilm: on('Calmer rainbow films'),
+        lkFlow: on('Glow moves', 'Lava, embers, plasma and lightning. The picture is drawn again all the time while one of these shows.'), lkEdge: { ...on('Rounded pyramid edges'), rebuild: 1 }, lkRound: on('Rounder outline close up'),
+        lkDither: on('No bands in smooth skies'), lkJoin: on('Textures join by height'), lkJit: on('No step lines in relief'),
+        _note: 'All of these off (sliders at 0) gives the picture as it was before.'
+      };
+      for (const k in S) {
+        if (k === 'Lighting')
+          out.Finish = G;
+        out[k] = S[k];
+      }
+      return this._schema = out;
+    } });
+  const Z = [0, 0, 0, 0], RE = {
+    fuzz: [[/^seal|grass pavers|bitumen|waxed|powder|leather|rocks$|alien|cliff$/i, null], [/grass|meadow/i, [.085, 30, 9, .5]], [/fur\b|sheepskin|tarantula|bumblebee|chick down/i, [.075, 58, 9, .3]], [/coat \(chest|fawn coat|dalmatian|zebra|cow hide|hide \(mossy/i, [.022, 75, 5, .2]],
+      [/moss\b|mossy/i, [.035, 60, 6, 0]], [/carpet|towel|moquette|steel wool/i, [.03, 62, 6, .1]], [/wool|fleece|tweed/i, [.022, 85, 5, .1]], [/felt|velvet|suede|moleskin/i, [.01, 110, 4, 0]]],
+    skin: /skin\b(?! \()|human skin|lips|tongue|tissue|flesh|pig skin/i, hole: /^chain-link|^lace|^sports mesh|^perforated (metal|sheet)|^bar grating/i,
+    vary: /Stone|Wood|Ground|Roads|Walls|Organic|Interior/
+  };
+  Object.assign(F0, {
+    lkMem: new WeakMap(),
+    /* which of the finish's parts this material gets, as the four numbers-of-four the shader reads */
+    lookU(m) {
+      const P = state[this.id].fx, sh = this.mesh ? this.mesh.geo.id : '';
+      let K = this.lkMem.get(m);
+      if (K && K.sh === sh)
+        return K;
+      const g = m.group || '', n = m.name || '', hit = m.hit, src = this.record(P.material) || {}, nm = src.name === n ? n : P.material, T = !!(src.ptg && P.texFrom !== 'Shader pattern'), A = [0, 0, 0, 0], B = [0, 0, 0, 0], C = [0, 0, 0, 0], D = [0, 0, .004, 0];
+      const met = hit === 'metal' && m.glow <= 0 && m.film <= 0 && m.trans <= 0 && !(m.sheen > .3), coat = m.coat > .15;
+      if (P.lkWear > 0 && met && !coat && m.rough > .2 && /Metal|Paint|Vehicles/.test(g) && !/foil|leaf|wool|coin|brake|digger bucket/i.test(nm)) {
+        A[0] = P.lkWear * (m.pattern === 'patches' || src.ptg === 'chippedpaint' ? .45 : /Metal/.test(g) ? .75 : 1);
+        D[1] = m.metal < .5 && !(T && m.ptgMetal >= .5) ? 1 : 0;
+      }
+      if (P.lkSmudge > 0 && (m.rough < .36 || coat) && /metal|glass|plastic|ceramic|wood/.test(hit || '') && !/Skin|Liquid|Organic|Ground|Roads/.test(g) && m.glow <= 0 && !m.thin)
+        A[1] = P.lkSmudge * (m.trans > 0 ? .7 : 1);
+      if (P.lkVary > 0 && RE.vary.test(g) && m.trans <= 0 && m.glow <= 0 && m.rough > .25)
+        A[2] = P.lkVary * 1.1;
+      A[3] = P.lkJoin !== false && T ? 1 : 0;
+      B[0] = P.lkRough !== false && m.rough > .6 && !(m.sss > .3) && !coat ? 1 : 0;
+      B[1] = P.lkSkin !== false && m.sss > 0 && hit === 'flesh' && RE.skin.test(nm) && !/python|shark|chameleon|gila|iguana|tortoise|frog/i.test(nm) ? 1 : 0;
+      B[2] = P.lkFilm !== false && m.film > 0 ? 1 : 0;
+      if (P.lkGlint > 0) {
+        const s = /glitter|sequin|goldstone/i.test(nm) ? 7 : hit === 'snow' || /frost|sugar/i.test(nm) ? 3.2 : /sand\b|dune|sandpaper/i.test(nm) && m.pattern === 'grains' ? 1.6 : m.pattern === 'flakes' ? 2.2 : 0;
+        B[3] = s * P.lkGlint;
+        D[2] = /glitter|sequin/i.test(nm) ? .009 : hit === 'snow' ? .005 : .0035;
+      }
+      C[0] = P.lkHoles !== false && RE.hole.test(nm) ? .7 : 0;
+      if (P.lkFlow !== false && m.glow > 0 && (hit === 'lava' || m.pattern === 'cracks' || m.pattern === 'nebula'))
+        C[1] = /lightning/i.test(nm) ? 3 : hit === 'lava' || /galaxy|nebula|ghost/i.test(nm) ? 1 : 2;
+      C[2] = P.lkJit !== false && T ? 1 : 0;
+      D[0] = { cube: 1, pyramid: 2, plane: 3 }[sh] || 0;
+      const f = [A[0], A[1], A[2], A[3], B[0], B[1], B[2], B[3], C[0], C[1], C[2]];
+      let fz = null;
+      if (P.lkFuzz > 0)
+        for (const [r, v] of RE.fuzz)
+          if (r.test(nm)) {
+            fz = v;
+            break;
+          }
+      K = { sh, uLkA: A, uLkB: B, uLkC: C, uLkD: D, on: f.map(v => v > 0), key: f.map(v => v > 0 ? 1 : 0).join(''), fuzz: fz };
+      this.lkMem.set(m, K);
+      return K;
+    },
+    lookKey(m) {
+      return this.lookU(m).key;
+    },
+    /* the fitted shader's switches, written in as true or false */
+    lookSub(m, sub) {
+      const K = this.lookU(m), names = ['uLkA.x', 'uLkA.y', 'uLkA.z', 'uLkA.w', 'uLkB.x', 'uLkB.y', 'uLkB.z', 'uLkB.w', 'uLkC.x', 'uLkC.y', 'uLkC.z'];
+      MM_LOOK_GLSL.flags.forEach((f, i) => sub(`#define ${f} (${names[i]}>0.)`, `#define ${f} ${K.on[i]}`));
+    },
+    matU(m, t) {
+      const U = was.matU.call(this, m, t), K = this.inThumb ? null : this.lookU(m);
+      for (const k of ['uLkA', 'uLkB', 'uLkC', 'uLkD'])
+        U[k] = K ? K[k] : Z;
+      if (K) {
+        this.nowHole = K.uLkC[0] > 0;
+        if (this.nowHole && this.F)
+          this.F.uFast2[3] = 0;
+      }
+      return U;
+    },
+    fast(P) {
+      const F = was.fast.call(this, P);
+      /* a shape with holes shades its own inside */
+      if (this.nowHole)
+        F.uFast2[3] = 0;
+      return F;
+    },
+    /* a shader built while the page goes on; null until it is ready */
+    lkProg(key, fs, vs) {
+      const M = this.lkP || (this.lkP = new Map());
+      let V = M.get(key);
+      if (!V) {
+        if (M.size > 18) {
+          const [k, o] = M.entries().next().value;
+          if (o.X.p)
+            gl.deleteProgram(o.X.p);
+          M.delete(k);
+        }
+        M.set(key, V = { X: this.progLater(fs(), vs), told: 0, live: 0 });
+      }
+      if (!this.progReady(V.X)) {
+        if (V.X.bad && !V.told) {
+          V.told = 1;
+          console.warn('Material Manager, finish: ' + key + ' could not be built. ' + (V.X.err || ''));
+        }
+        return null;
+      }
+      if (!V.live) {
+        V.live = 1;
+        this.fitGen = (this.fitGen || 0) + 1;
+      }
+      return V.X;
+    },
+    lookBusy() {
+      return !!this.lkP && [...this.lkP.values()].some(v => !v.live && !v.X.bad);
+    },
+    /* ---------- holes ---------- */
+    holeKey(P, m, MU, tex) {
+      return MU.uLkC[0] > 0 ? m.name + '|' + P.scale + '|' + P.amount + '|' + P.tile + '|' + P.mapping + '|' + (tex ? tex.res : 0) : '';
+    },
+    holeShadow(P, m, MU, tex, C, M) {
+      const pat = (PE_MAT_PATTERNS[m.pattern] || PE_MAT_PATTERNS.none).id, G = PE_MAT_GLSL, X = this.lkProg('hole' + pat + (tex ? 't' : ''), () => G.look.holeFs.replace('uniform int uPat;', `const int uPat=${pat};`).replace('uniform int uTexOn;', `const int uTexOn=${tex ? 1 : 0};`), G.vs);
+      if (!X)
+        return false;
+      const lay = this.layOf(P, C.rec, this.mesh.geo, tex);
+      use(X, { uVP: C.shM, uM: M, uMap: lay.uMap, uPatR: lay.uPatR, uPatP: MU.uPatP, uPatF: MU.uPatF, uLkC: MU.uLkC, uSurf2: MU.uSurf2, uTH: tex ? tex.hgt : this.white });
+      this.mesh.draw();
+      return true;
+    },
+    /* ---------- how fine the shape is: a level finer once a flat side of the outline would show ---------- */
+    detailOf(P) {
+      const d = ['Low', 'Medium', 'High'].indexOf(P.detail), id = PE_SHAPES.idOf(P.shape);
+      return this.fineId === id && P.lkRound !== false ? 3 : d < 0 ? 1 : d;
+    },
+    update(dt, t, P) {
+      was.update.call(this, dt, t, P);
+      const g = this.mesh && this.mesh.geo;
+      if (!g || P.lkRound === false || this.fineId === g.id || (g.id !== 'sphere' && g.id !== 'torus') || typeof canvas === 'undefined')
+        return;
+      const px = g.radius / Math.max(P.camDist * Math.tan(P.fov * Math.PI / 360), .1) * canvas.height / 2, n = g.id === 'sphere' ? Math.sqrt(g.verts * 2) : Math.sqrt(g.verts * 2.9);
+      if (px * (1 - Math.cos(Math.PI / n)) > .3) {
+        this.fineId = g.id;
+        this.build(P);
+      }
+    },
+    /* ---------- textures of our own: half-float with smaller copies ---------- */
+    lkTex(w, h, depth) {
+      const tex = gl.createTexture(), fb = gl.createFramebuffer(), n = Math.floor(Math.log2(Math.max(w, h))) + 1;
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texStorage2D(gl.TEXTURE_2D, n, gl.RGBA16F, w, h);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      let db = null;
+      if (depth) {
+        db = gl.createRenderbuffer();
+        gl.bindRenderbuffer(gl.RENDERBUFFER, db);
+        gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, db);
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      return { fb, w, h, tex, mips() {
+          gl.bindTexture(gl.TEXTURE_2D, tex);
+          gl.generateMipmap(gl.TEXTURE_2D);
+          gl.bindTexture(gl.TEXTURE_2D, null);
+        }, dispose() {
+          gl.deleteTexture(tex);
+          gl.deleteFramebuffer(fb);
+          if (db)
+            gl.deleteRenderbuffer(db);
+        } };
+    },
+    /* ---------- the shade under the shape: from each spot of floor, how much of the sky the shape leaves free ---------- */
+    aoFor(geo) {
+      const id = geo.id;
+      if (this.lkAoT && this.lkAoT.id === id)
+        return this.lkAoT;
+      if (this.lkAoT)
+        gl.deleteTexture(this.lkAoT.tex);
+      const N = 128, E = 2.8, D = new Uint8Array(N * N), cs = Math.cos(.26), sn = Math.sin(.26), H = Math.hypot, A = Math.abs, X = Math.max;
+      const sd = id === 'torus' ? (x, y, z) => H(H(x, y - 1.12) - .78, z) - .34 : id === 'cube' ? (x, y, z) => {
+        const a = A(x) - .8, b = A(y - .8) - .8, c = A(z) - .8;
+        return H(X(a, 0), X(b, 0), X(c, 0)) + Math.min(X(a, b, c), 0);
+      } : id === 'pyramid' ? (x, y, z) => X(-y, (1.35 * A(x) + .85 * y - 1.1475) * .62684, (1.35 * A(z) + .85 * y - 1.1475) * .62684) : id === 'plane' ? (x, y, z) => {
+        /* the same slab the shape tool leans back, with its foot where the shape's middle puts it */
+        const u = y * cs - z * sn - 1, v = y * sn + z * cs, a = A(x) - 1, b = A(u) - 1, c = A(v) - .008;
+        return H(X(a, 0), X(b, 0), X(c, 0));
+      } : (x, y, z) => H(x, y - 1, z) - 1;
+      const R = [], n = 56;
+      for (let i = 0; i < n; i++) {
+        const r = Math.sqrt((i + .5) / n), a = i * 2.39996323;
+        R.push([r * Math.cos(a), Math.sqrt(1 - r * r), r * Math.sin(a)]);
+      }
+      const half = id !== 'plane';
+      for (let j = 0; j < (half ? N / 2 : N); j++)
+        for (let i = 0; i < N / 2; i++) {
+          const x = ((i + .5) / N * 2 - 1) * E, z = ((j + .5) / N * 2 - 1) * E;
+          let free = 0;
+          for (const d of R) {
+            let t = .004, f = 1;
+            for (let k = 0; k < 22; k++) {
+              const s = sd(x + d[0] * t, .003 + d[1] * t, z + d[2] * t);
+              f = Math.min(f, X(0, s) * 9 / t);
+              if (s < .003) {
+                f = 0;
+                break;
+              }
+              t += X(s, .006);
+              if (t > 4 || .003 + d[1] * t > 2.4)
+                break;
+            }
+            free += f;
+          }
+          const v = Math.round(255 * free / n);
+          D[j * N + i] = D[j * N + N - 1 - i] = v;
+          if (half)
+            D[(N - 1 - j) * N + i] = D[(N - 1 - j) * N + N - 1 - i] = v;
+        }
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, N, N, 0, gl.RED, gl.UNSIGNED_BYTE, D);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
+        gl.texParameteri(gl.TEXTURE_2D, k, v);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      return this.lkAoT = { id, tex, E };
+    },
+    /* ---------- before the scene: light through a clear shape, and the shape as a smooth floor shows it ---------- */
+    before(P, C, MU, tex, O, w, h) {
+      const E = this.env, m = C.m, cam = C.cam, floor = P.floor && !E.none && cam.eye[1] > .02;
+      this.lkC = this.lkM = null;
+      if (!floor)
+        return;
+      if (P.lkCaus !== false && m.trans * (1 - m.metal) > .05 && !m.thin && C.shOn && C.L.kd[1] > .1)
+        this.lkC = this.caustics(P, C, O);
+      if (P.lkMirror !== false && P.lkFloorOk !== 0 && [0, 2, 4, 10, 15, 16].includes(E.kind) && this.qNow < 2) {
+        const cut = [0, 2, 15].includes(E.kind) ? 3 : 2, W = Math.max(8, Math.round(w / cut)), Hh = Math.max(8, Math.round(h / cut)); /* a rough floor blurs it anyway */
+        if (!this.lkMT || this.lkMT.w !== W || this.lkMT.h !== Hh) {
+          if (this.lkMT)
+            this.lkMT.dispose();
+          this.lkMT = this.lkTex(W, Hh, true);
+        }
+        const VP = new Float32Array(cam.VP), T = this.lkMT;
+        for (let i = 4; i < 8; i++)
+          VP[i] = -VP[i];
+        target(T);
+        gl.depthMask(true);
+        gl.colorMask(true, true, true, true);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        gl.frontFace(gl.CW);
+        try {
+          was.drawShape.call(this, this.mesh, m, MU, { ...cam, VP, eye: [cam.eye[0], -cam.eye[1], cam.eye[2]] }, C.L, T, { ...O, msaa: false, main: 0 });
+        }
+        finally {
+          gl.frontFace(gl.CCW);
+        }
+        T.mips();
+        this.lkM = T;
+      }
+    },
+    caustics(P, C, O) {
+      const G = PE_MAT_GLSL.look, A = this.lkProg('lmap', () => G.lmapFs, G.lmapVs), B = this.lkProg('splat', () => G.splatFs, G.splatVs);
+      if (!A || !B)
+        return null;
+      const m = C.m, L = C.L.kd, c = C.cam.c, R = C.cam.r * 1.25, a = this.mesh.geo.id === 'sphere' ? 0 : this.spinA, key = [m.trans, m.ior, m.depth, m.disp, m.absorb, m.color, m.rough, a, L, this.meshKey].join();
+      if (this.lkCT && this.lkCK === key)
+        return this.lkCP;
+      const T = this.lkCT || (this.lkCT = this.lkTex(256, 256, false)), f = this.lkFr || (this.lkFr = FXR.gbuffer(192, 192, [{ filter: gl.NEAREST }])), b = this.lkBk || (this.lkBk = FXR.gbuffer(192, 192, [{ filter: gl.NEAREST }]));
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthFunc(gl.LESS);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+      gl.enable(gl.CULL_FACE);
+      gl.clearColor(0, 0, 0, 0);
+      for (const [t, cull] of [[f, gl.BACK], [b, gl.FRONT]]) {
+        target(t);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        gl.cullFace(cull);
+        use(A, { uVP: C.shM, uM: O.M, uC: c, uL: L });
+        this.mesh.draw();
+      }
+      gl.cullFace(gl.BACK);
+      gl.disable(gl.CULL_FACE);
+      gl.disable(gl.DEPTH_TEST);
+      const nz = v => {
+        const l = Math.hypot(...v);
+        return v.map(x => x / l);
+      }, up = Math.abs(L[1]) > .95 ? [0, 0, 1] : [0, 1, 0], x = nz(V3.crs(up, L)), y = V3.crs(L, x), n = 144;
+      const E = C.cam.r * (1.25 + .5 / Math.max(L[1], .35)), cx = c[0] - L[0] * c[1] / L[1], cz = c[2] - L[2] * c[1] / L[1], tx = 2 * E / 256, k = (2 * R / n) ** 2 / Math.max(L[1], .15) / (tx * tx * 9) / .88;
+      const lin = PE_MATLIB.lin, base = lin(m.color), ab = lin(m.absorb || '#ffffff').map(v => Math.pow(Math.max(v, 1e-4), 1 / Math.max(m.depth, .01))), soft = Math.max(0, Math.log2(1 + m.rough * m.rough * 90 + (this.env.keySoft - 1) * 1.2));
+      target(T);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE);
+      const v = this.lkVao || (this.lkVao = gl.createVertexArray()), P4 = [cx, cz, E, soft], one = (ch, q) => {
+        use(B, { uFr: f.T[0], uBk: b.T[0], uC: c, uL: L, uRt: x, uUp: y, uAb: ab, uSp: [n, R, Math.max(m.ior, 1.001) * q, k], uCauP: P4, uCh: ch.map((w, i) => w * base[i]) });
+        gl.bindVertexArray(v);
+        gl.drawArrays(gl.POINTS, 0, n * n);
+      };
+      if (m.disp > 0)
+        [[1, 0, 0], [0, 1, 0], [0, 0, 1]].forEach((ch, i) => one(ch, 1 + (i - 1) * .014 * m.disp));
+      else
+        one([1, 1, 1], 1);
+      gl.disable(gl.BLEND);
+      gl.bindVertexArray(null);
+      T.mips();
+      this.lkCK = key;
+      return this.lkCP = { T, p: P4, k: m.trans * (1 - m.metal) };
+    },
+    /* ---------- the floor ---------- */
+    drawFloor(cam, L, C, m, bgMode, blur) {
+      const P = state[this.id].fx, E = this.env;
+      if (E.none)
+        return;
+      const f = [P.lkFloor !== false, P.lkShadow !== false, P.lkAo !== false, !!this.lkC, !!this.lkM, P.lkGlint > 0], any = f.slice(0, 5).some(Boolean);
+      const names = ['LF_GROUND', 'LF_SOFT', 'LF_AO', 'LF_CAUS', 'LF_MIR', 'LF_GLINT'], G = PE_MAT_GLSL;
+      const X = any && this.lkProg('floor' + E.kind + f.map(v => v ? 1 : 0).join(''), () => G.look.floorFs.replace('const int uKind=0;', `const int uKind=${E.kind};\n` + names.map((n, i) => `#define ${n} ${f[i]}\n`).join('')), G.floorVs);
+      if (!X)
+        return was.drawFloor.call(this, cam, L, C, m, bgMode, blur);
+      const F = this.F, R = cam.r * 1.25, ang = .035 * Math.min(E.keySoft, 5) ** .8 * P.shadowSoft, ao = f[2] ? this.aoFor(this.mesh.geo) : null, q = this.lkC, a = this.spinA;
+      if (!this.lkSmp) {
+        const s = this.lkSmp = gl.createSampler();
+        for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_COMPARE_MODE, gl.NONE]])
+          gl.samplerParameteri(s, k, v);
+      }
+      const D = this.lkDst || { w: canvas.width, h: canvas.height };
+      use(X, { uVP: cam.VP, uEye: cam.eye, uObj: [cam.c[0], cam.c[1], cam.c[2], cam.r], uSize: 30, uFloorC: E.floor, uFloorP: [E.fade || 22, blur, .6, q ? 1 : 1 - .7 * m.trans * (1 - m.metal)], uBgMode: { i: bgMode }, uBgC: C.bgC, ...L.U,
+        uShM: C.shM, uShP: C.shP, uFast: F.uFast, uFast2: F.uFast2, uGlowC: this.glowOf(m), uShK: [Math.min(.14, 2.6 * ang / (2 * R)), 13.5 * ang / (2 * R), 0, 0], uAoT: ao || this.white, uAoR: [Math.cos(a), Math.sin(a)], uAoE: ao ? ao.E : 1,
+        uMir: this.lkM || this.white, uMirP: [1 / D.w, 1 / D.h, this.lkM ? this.lkM.h / (2 * Math.tan(P.fov * Math.PI / 360) * P.camDist) * .55 : 0, 0], uCau: q ? q.T : this.white, uCauP: q ? q.p : Z, uCauC: [0, 0, 0, q ? q.k : 0], uLkD: [0, 0, E.kind === 11 ? .006 : .004, 0] });
+      this.bindLight(X);
+      if (X.u.uShD != null) {
+        gl.activeTexture(gl.TEXTURE0 + 12);
+        gl.bindTexture(gl.TEXTURE_2D, this.sh.tex);
+        gl.bindSampler(12, this.lkSmp);
+        gl.uniform1i(X.u.uShD, 12);
+        gl.activeTexture(gl.TEXTURE0);
+      }
+      gl.bindVertexArray(this.quad);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.bindSampler(12, null);
+      gl.activeTexture(gl.TEXTURE0 + 12);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      gl.activeTexture(gl.TEXTURE0);
+    },
+    /* ---------- the shape, then its fuzz ---------- */
+    drawShape(mesh, m, MU, cam, L, dst, o) {
+      if (o.main)
+        this.lkDst = { w: dst.w, h: dst.h };
+      const lay = was.drawShape.call(this, mesh, m, MU, cam, L, dst, o), P = state[this.id].fx, fz = o.main && !this.inThumb ? this.lookU(m).fuzz : null;
+      if (!fz || !(P.lkFuzz > 0))
+        return lay;
+      const T = o.tex, pat = T ? 0 : (PE_MAT_PATTERNS[m.pattern] || PE_MAT_PATTERNS.none).id, G = PE_MAT_GLSL.look;
+      const X = this.lkProg('fuzz' + pat + (T ? 't' : ''), () => G.shellFs.replace('uniform int uPat;', `const int uPat=${pat};`).replace('uniform int uTexOn;', `const int uTexOn=${T ? 1 : 0};`), G.shellVs);
+      if (!X)
+        return lay;
+      const TU = T ? this.texU(o.S, T) : null, F = this.F, n = Math.ceil(fz[2] * (this.qNow >= 2 ? .5 : 1) * (pat && pat !== 12 ? .6 : 1)); /* striped and spotted coats cost more a hair */
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthFunc(gl.LESS);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+      if (mesh.geo.twoSided)
+        gl.disable(gl.CULL_FACE);
+      else {
+        gl.enable(gl.CULL_FACE);
+        gl.cullFace(gl.BACK);
+      }
+      use(X, { ...L.U, uVP: cam.VP, uM: o.M, uEye: cam.eye, uFz: [fz[0] * P.lkFuzz, n, fz[1], fz[3]], uMap: lay.uMap, uPatR: lay.uPatR, uPatP: MU.uPatP, uPatF: MU.uPatF, uSurf2: MU.uSurf2, uBase: MU.uBase, uBase2: MU.uBase2, uSheen: MU.uSheen, uFast: F.uFast,
+        uTAlb: T ? T.alb : this.white, uTint: TU ? TU.uTint : [1, 1, 1] });
+      this.bindLight(X);
+      if (o.msaa)
+        gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+      /* the shells are drawn on a coarser copy of the shape: they are many, and hairs hide it */
+      const id = mesh.geo.id;
+      if (!this.lkShell || this.lkShell.geo.id !== id) {
+        if (this.lkShell)
+          this.lkShell.dispose();
+        this.lkShell = PE_SHAPES.upload(gl, PE_SHAPES.make(id, 1, P.lkEdge !== false));
+      }
+      gl.bindVertexArray(this.lkShell.vao);
+      gl.drawElementsInstanced(gl.TRIANGLES, this.lkShell.count, this.lkShell.type, 0, n);
+      gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+      return lay;
+    },
+    /* the finished scene into the effect's target, with noise of about half a step of the screen's 256 levels, so a smooth sky has no bands. The noise
+       stands still: a still picture stays still */
+    finalBlit(P, rt, out) {
+      if (P.lkDither === false)
+        return pass(PP.blit, { uSrc: rt.T[0] }, out);
+      if (!this.lkDi)
+        this.lkDi = frag(`uniform sampler2D uSrc; float h1(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }
+          void main(){ vec4 c=texture(uSrc,vUv); vec2 p=gl_FragCoord.xy; vec3 n=vec3(h1(p),h1(p+vec2(5.6,47.3)),h1(p+vec2(31.4,13.7)))-.5; o=vec4(max(c.rgb+n*.0095*pow(max(c.rgb,vec3(1e-4)),vec3(.545)),0.),c.a); }`);
+      pass(this.lkDi, { uSrc: rt.T[0] }, out);
+    },
+    dispose() {
+      was.dispose.call(this);
+      if (this.lkMT)
+        this.lkMT.dispose();
+      this.lkMT = null;
     }
   });
 }
