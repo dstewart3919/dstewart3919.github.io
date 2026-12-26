@@ -29,10 +29,21 @@ Predator.part('water', { fields: ["wvG"], methods: {
         if (!this.R.terrain.OC[c])
           return 0;
         const dd = WD ? WD[c * 4] : 4, kk = dd <= .3 ? 0 : dd >= 4 ? 1 : (q => q * q * (3 - 2 * q))((dd - .3) / 3.7);
-        return kk ? this.G.waveJS((i + .5) * cs - this.R.terrain.size * .5, (j + .5) * cs - this.R.terrain.size * .5, P, t) * kk : 0;
-      };
-      const a = vert(i0, j0), b = vert(i0 + st, j0), c = vert(i0, j0 + st), e = vert(i0 + st, j0 + st);
-      return fu >= fv ? a + (b - a) * fu + (e - b) * fv : a + (c - a) * fv + (e - c) * fu;
+        return kk * lie((i + .5) * cs - this.R.terrain.size * .5, (j + .5) * cs - this.R.terrain.size * .5);
+      }, lie = (px, pz) => {
+        const m = P.seaEdge === false ? 0 : clamp((Math.max(Math.abs(px), Math.abs(pz)) / this.R.terrain.size - .465) / .032, 0, 1); /* the waves lie down at the map's rim (v204) */
+        return 1 - m * m * (3 - 2 * m);
+      }, wave = (i, j) => {
+        const q = vert(i, j);
+        return q ? this.G.waveJS((clamp(i, 0, N - 1) + .5) * cs - this.R.terrain.size * .5, (clamp(j, 0, N - 1) + .5) * cs - this.R.terrain.size * .5, P, t) * q : 0;
+      }, tri = (a, b, c, e, fu, fv) => fu >= fv ? a + (b - a) * fu + (e - b) * fv : a + (c - a) * fv + (e - c) * fu;
+      const y = tri(wave(i0, j0), wave(i0 + st, j0), wave(i0, j0 + st), wave(i0 + st, j0 + st), fu, fv);
+      /* v210: inside the fine patch round the camera the drawn waves are the formula itself (water/pe_water_near.js), as the lens has them (renderer/shaders.js uwLevel) */
+      const U = this.R.waterNear ? this.R.waterNear.patch() : null, e = U && U[2] > 0 ? Math.max(Math.abs(x - U[0]), Math.abs(z - U[1])) / U[2] : 9;
+      if (e >= .98)
+        return y;
+      const iu = Math.floor(u), iv = Math.floor(v), m = tri(vert(iu, iv), vert(iu + 1, iv), vert(iu, iv + 1), vert(iu + 1, iv + 1), u - iu, v - iv), q = clamp((e - .78) / .2, 0, 1), kn = 1 - q * q * (3 - 2 * q);
+      return m > 0 ? y + (this.G.waveJS(x, z, P, t) * m - y) * kn : y;
     }, /* v147: the same two triangles per cell as the water mesh (diagonal from the cell's corner to the opposite one), not a bilinear patch: the probe, the lens and the drawn surface now agree exactly */
     /* the FFT patch: 32 x 32 sea heights (2 m apart) round the player or the camera, computed on the GPU and read back without stalling */
     seaProbe(P, cx, cz) {

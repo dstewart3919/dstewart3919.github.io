@@ -5,8 +5,9 @@ GE_PROG.final = () => geProgram(GE_HEAD + `in vec2 vUv; out vec4 o; ${FXR.glsl.c
 #endif
         /* the sea surface exactly as the water mesh draws it: the waves at the mesh's own vertices (uUWg = cell size, half the map, N, stride), faded by the ocean mask and
            the depth there as the mesh's vertex shader fades them, blended across the cell. The waterline and the swimmer then agree with what is on screen. */
-        uniform sampler2D uWT,uWW,uWkT; uniform vec4 uUWg,uWkR; uniform float uOcOn;
-        float uwVert(ivec2 c){ vec2 x=(vec2(c)+.5)*uUWg.x-uUWg.y; vec4 t=texelFetch(uWT,c,0); float d=texelFetch(uWW,c,0).r, k=t.a*smoothstep(.3,4.,d); if(k<=0.) return 0.;
+        uniform sampler2D uWT,uWW,uWkT; uniform vec4 uUWg,uWkR,uWNr; uniform float uOcOn,uSeaE;
+        float uwMask(ivec2 c){ vec4 t=texelFetch(uWT,c,0); vec2 x=(vec2(c)+.5)*uUWg.x-uUWg.y; return t.a*smoothstep(.3,4.,texelFetch(uWW,c,0).r)*(1.-uSeaE*smoothstep(.465,.497,max(abs(x.x),abs(x.y))/(2.*uUWg.y))); }   /* v210: with the lying down of the waves at the map's rim (v204) */
+        float uwVert(ivec2 c){ vec2 x=(vec2(c)+.5)*uUWg.x-uUWg.y; vec4 t=texelFetch(uWT,c,0); float k=uwMask(c); if(k<=0.) return 0.;
 #ifdef GE_FFTSEA
           vec3 lod=log2(max(vec3(uUWg.x*uUWg.w)/(uFL.xyz/uFL.w),vec3(1.))); vec2 u=x; for(int i=0;i<3;i++){ vec3 dd=textureLod(uFD,vec3(u/uFL.x,0.),lod.x).xyz+textureLod(uFD,vec3(u/uFL.y,1.),lod.y).xyz; u=x-dd.xz; } return geFD(u,lod).y*k;
 #else
@@ -24,7 +25,16 @@ GE_PROG.final = () => geProgram(GE_HEAD + `in vec2 vUv; out vec4 o; ${FXR.glsl.c
           float st=uUWg.w, N=uUWg.z; vec2 u=(x+uUWg.y)/uUWg.x-.5, i0=floor(u/st)*st, f=clamp((u-i0)/st,0.,1.); ivec2 c=ivec2(clamp(i0,vec2(0.),vec2(N-1.))), e=ivec2(int(st));
           ivec2 c1=min(c+ivec2(e.x,0),ivec2(int(N)-1)), c2=min(c+ivec2(0,e.y),ivec2(int(N)-1)), c3=min(c+e,ivec2(int(N)-1));
           float a=uwVert(c), b=uwVert(c1), cc=uwVert(c2), d=uwVert(c3);   /* v147: the mesh's own two triangles per cell (diagonal corner to corner), not bilinear: the lens's waterline now meets the drawn surface exactly, no band where the cut surface shows the bed behind it */
-          return uUW.y+(f.x>=f.y?a+(b-a)*f.x+(d-b)*f.y:a+(cc-a)*f.y+(d-cc)*f.x)*uUW.z; }
+          float y=f.x>=f.y?a+(b-a)*f.x+(d-b)*f.y:a+(cc-a)*f.y+(d-cc)*f.x;
+#ifndef GE_FFTSEA
+          /* v210: inside the fine patch round the camera (water/pe_water_near.js, v197) the drawn waves are the wave formula itself, not its values at the wide mesh's corners: the lens has to
+             use the same, or the waterline runs 10 to 20 cm off the drawn surface, with holes between the two */
+          if(uWNr.z>0.){ vec2 q=abs(x-uWNr.xy)/uWNr.z; float kn=1.-smoothstep(.78,.98,max(q.x,q.y));
+            if(kn>0.){ vec2 i1=floor(u), h=u-i1; ivec2 g0=ivec2(clamp(i1,vec2(0.),vec2(N-2.))); float ma=uwMask(g0), mb=uwMask(g0+ivec2(1,0)), mc=uwMask(g0+ivec2(0,1)), md=uwMask(g0+ivec2(1));
+              float m=h.x>=h.y?ma+(mb-ma)*h.x+(md-mb)*h.y:ma+(mc-ma)*h.y+(md-mc)*h.x, cr; vec2 g; vec2 wu=(x-uWkR.xy)/uWkR.z; float wh=uWkR.w>.5&&wu.x>0.&&wu.y>0.&&wu.x<1.&&wu.y<1.?textureLod(uWkT,wu,0.).x:0.;
+              if(m>0.) y=mix(y,geWave(x,uTime,g,cr)*m+wh,kn); } }
+#endif
+          return uUW.y+y*uUW.z; }
         ${GE_CAUS} ${GE_FIELD_GLSL}
         float uwCaus(vec2 sp,float dep){
 #if defined(GE_FFTSEA)||defined(GE_FIELD)
