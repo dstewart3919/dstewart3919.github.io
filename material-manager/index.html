@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <title>Material Manager · FX Lab</title>
-<meta name="claude:search" content="Material Manager for FX Lab: a WebGL material viewer. Pick one of eight shapes (sphere, torus, cube, pyramid, plane, cylinder, vase or cloth) and one of 800 real-world materials such as steel, oak, glass, concrete, gold or lava, then change any of its numbers with sliders and see it lit in 17 surroundings. Compare two side by side, recolour, share a link, save a picture or export a 3D model. A dark tool page with a 3D preview and a settings panel; also known as a material library, PBR material editor or shader ball viewer.">
+<meta name="claude:search" content="Material Manager for FX Lab: a WebGL material viewer. Pick one of eight shapes (sphere, torus, cube, pyramid, plane, cylinder, vase or cloth) and one of 860 real-world materials such as steel, oak, glass, concrete, gold or lava, then change any of its numbers with sliders and see it lit in 17 surroundings. Compare two side by side, recolour, share a link, save a picture or export a 3D model. A dark tool page with a 3D preview and a settings panel; also known as a material library, PBR material editor or shader ball viewer.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -2291,7 +2291,7 @@ self.onmessage = e => {
 const PTG=PTG_MAKE({},function(){});
 const PE_MATLIB = (() => {
 const G = { M: 'Metal', S: 'Stone and masonry', W: 'Wood', P: 'Plastic and rubber', C: 'Glass and gems', L: 'Liquid, ice and snow', F: 'Fabric and leather', N: 'Ground and plants', O: 'Organic', X: 'Paint and special', R: 'Roads and paving',
-B: 'Walls and roofs', I: 'Interior finishes', A: 'Skin and creatures', V: 'Vehicles and armour' };
+B: 'Walls and roofs', I: 'Interior finishes', A: 'Skin and creatures', V: 'Vehicles and armour', K: 'Spacecraft' };
 const defaults = { metal: 0, rough: .5, ior: 1.5, spec: 1, coat: 0, coatRough: .06, sheen: 0, sheenColor: '#ffffff', sss: 0, sssColor: '#ffffff', trans: 0, absorb: '#ffffff', depth: 1, disp: 0, thin: 0,
 emit: '#000000', glow: 0, emitMask: 0, aniso: 0, film: 0, filmNm: 380, pattern: 'none', scale: 1, amount: .5, variant: 0, bump: .5, color2: '#808080', rough2: -1, metal2: -1, ptg: '', ptgP: null, ptgIso: 0, ptgAuto: 1, ptgMetal: -1, ptgTint: 0, ptgPuddle: 0,
 density: 1000, friction: .5, bounce: .3, frictionRule: 'average', bounceRule: 'average', hit: 'concrete' };
@@ -3103,6 +3103,67 @@ M('liquid.wet_paint', 'Wet paint drip (magenta)', 'L', '#d0187c', { rough: .05, 
 M('liquid.mustard', 'Mustard', 'L', '#dca414', { rough: .25, sss: .3, sssColor: '#ffd040', pattern: 'speckle', color2: '#8a6010', amount: .15, scale: 3, bump: .05, density: 1100, friction: .1, bounce: 0, hit: 'water' });
 M('wood.bookcase', 'Pallet wood (rough pine)', 'W', '#c09a64', { rough: .95, pattern: 'ribs', variant: 3, color2: '#6a4c28', amount: .8, bump: .8, ...woodp });
 M('road.runway', 'Airport runway (rubber-marked)', 'R', '#5c5e60', { rough: .9, pattern: 'patches', color2: '#232324', amount: .4, scale: 1.2, bump: .1, density: 2400, friction: .85, bounce: .15 });
+const alu = { density: 2750, friction: .45, bounce: .35, hit: 'metal' }, foil = { density: 1400, friction: .4, bounce: .05, hit: 'metal' };
+M('space.steel_tank', 'Rocket hull (cold-rolled stainless rings)', 'K', '#cfcdca', { metal: 1, rough: .16, aniso: .5, pattern: 'strata', color2: '#a9a6a2', metal2: 1, rough2: .28, amount: .35, scale: .45, bump: .12, ...steel });
+M('space.tank_foam', 'Rocket tank insulation foam (orange)', 'K', '#b5622a', { rough: .95, pattern: 'pitted', color2: '#8a421a', amount: .45, scale: .8, bump: .7, density: 40, friction: .8, bounce: .1, hit: 'cloth' });
+M('space.cryo_frost', 'Cryogenic tank (frosted over)', 'K', '#c4cad0', { metal: .8, rough: .25, pattern: 'patches', color2: '#f4f9fd', metal2: 0, rough2: .95, amount: .68, scale: .9, bump: .35, ...alu });
+M('space.nozzle_tubes', 'Rocket nozzle (cooling tubes)', 'K', '#d2c4b2', { metal: 1, rough: .32, film: .25, filmNm: 330, pattern: 'ribs', color2: '#7a6252', metal2: .9, amount: .8, scale: 1.4, bump: .9, density: 8200, friction: .5, bounce: .3, hit: 'metal' });
+M('space.nozzle_niobium', 'Nozzle extension (niobium, oxide blue)', 'K', '#8f8fa6', { metal: 1, rough: .4, film: .75, filmNm: 270, pattern: 'strata', color2: '#5c5a78', metal2: 1, amount: .3, scale: .35, bump: .05, density: 8570, friction: .5, bounce: .3, hit: 'metal' });
+M('space.chamber_copper', 'Combustion chamber copper (scorched)', 'K', '#d98f68', { metal: 1, rough: .35, pattern: 'patches', color2: '#2a1712', metal2: .4, rough2: .9, amount: .45, scale: 1.2, bump: .25, density: 8900, friction: .5, bounce: .3, hit: 'metal' });
+M('space.grid_fin', 'Grid fin (titanium lattice)', 'K', '#a7a19a', { metal: 1, rough: .45, pattern: 'mesh', variant: 2, color2: '#0a0a0b', metal2: 0, rough2: 1, amount: .55, scale: .5, bump: 1, density: 4430, friction: .5, bounce: .4, hit: 'metal' });
+M('space.interstage', 'Carbon interstage (bare composite)', 'K', '#26282b', { rough: .45, coat: .35, coatRough: .3, pattern: 'carbon', color2: '#0e0f11', amount: .8, scale: .4, bump: .25, density: 1600, friction: .4, bounce: .4, hit: 'plastic' });
+M('space.quilt_blanket', 'Thermal blanket (quilted, white)', 'K', '#eceae4', { rough: .9, sheen: .25, pattern: 'tiles', color2: '#b9b5ab', scale: 1.1, amount: 0, bump: 1, density: 150, friction: .7, bounce: .05, hit: 'cloth' });
+M('space.mli_black', 'Thermal blanket (black, crinkled)', 'K', '#1b1b1e', { metal: .35, rough: .3, pattern: 'wrinkles', color2: '#3a3a40', metal2: .5, amount: .6, scale: .8, bump: 1, ...foil });
+M('space.ablator', 'Ablative heat shield (honeycomb resin)', 'K', '#a4744a', { rough: .85, pattern: 'mesh', variant: 1, color2: '#7e5230', amount: .22, scale: 1.7, bump: .45, density: 550, friction: .7, bounce: .1, hit: 'wood' });
+M('space.ablator_char', 'Ablative heat shield (charred)', 'K', '#1d1a18', { rough: 1, pattern: 'cracks', color2: '#6e5a4c', amount: .25, scale: 1.2, bump: .9, density: 420, friction: .8, bounce: .05, hit: 'dirt' });
+M('space.solar_cells', 'Spacecraft solar cells (triple-junction)', 'K', '#231634', { rough: .12, coat: 1, coatRough: .02, film: .45, filmNm: 480, pattern: 'grid', variant: 2, color2: '#c9a86a', amount: .8, scale: 1.3, bump: 0, ...gls });
+M('space.solar_sail', 'Solar sail (aluminised film)', 'K', '#e9ecef', { metal: 1, rough: .07, pattern: 'wrinkles', color2: '#cfd4d9', metal2: 1, amount: .2, scale: .45, bump: .45, ...foil });
+M('space.radiator_mirror', 'Radiator panel (mirror tiles)', 'K', '#e6eaf0', { metal: .95, rough: .03, pattern: 'tiles', color2: '#6c727a', metal2: 0, rough2: .7, scale: 2, amount: .1, bump: .2, ...gls });
+M('space.radiator_hot', 'Radiator fins (glowing hot)', 'K', '#3a2420', { rough: .7, emit: '#ff3208', glow: .9, emitMask: 2, pattern: 'ribs', variant: 4, color2: '#120a08', amount: 1, scale: .8, bump: .8, ...steel });
+M('space.ion_grid', 'Ion thruster grid (glowing)', 'K', '#6a6e78', { metal: .8, rough: .4, emit: '#58b8ff', glow: 1.5, emitMask: 1, pattern: 'grid', variant: 1, color2: '#5a5e68', amount: 1, scale: .45, bump: .3, density: 10200, friction: .5, bounce: .3, hit: 'metal' });
+M('space.fusion_wall', 'Reactor lining (hot tungsten tiles)', 'K', '#4a4440', { metal: .8, rough: .5, emit: '#ff5a14', glow: .75, emitMask: 2, pattern: 'armour', variant: 1, color2: '#0c0a0a', metal2: .2, amount: 1, scale: .8, bump: .9, density: 19300, friction: .5, bounce: .3, hit: 'metal' });
+M('space.isogrid', 'Milled hull panel (pocketed aluminium)', 'K', '#c6c9c2', { metal: 1, rough: .36, pattern: 'mesh', color2: '#9a9d94', metal2: 1, rough2: .3, amount: .35, scale: .6, bump: 1, ...alu });
+M('space.station_pitted', 'Space station module (micrometeoroid pits)', 'K', '#dcdcd8', { rough: .45, pattern: 'spots', color2: '#6f7276', metal2: .9, rough2: .4, amount: .02, scale: 1.8, bump: .2, ...alu });
+M('space.docking_ring', 'Docking ring (gold anodised)', 'K', '#e4b452', { metal: 1, rough: .28, aniso: .75, pattern: 'brushed', amount: .25, bump: .12, ...alu });
+M('space.starship_hull', 'Starship hull (battleship grey)', 'K', '#7d848b', { metal: .3, rough: .5, pattern: 'armour', variant: 1, color2: '#4c5258', metal2: .3, amount: .6, scale: .4, bump: .5, ...steel });
+M('space.cargo_pod', 'Cargo pod (sun-bleached orange)', 'K', '#cf6a2e', { rough: .7, pattern: 'patches', color2: '#e2b48e', rough2: .9, amount: .45, scale: .8, bump: .1, ...alu });
+M('space.running_lights', 'Hull light strips (cyan)', 'K', '#0c1116', { rough: .3, coat: .5, emit: '#3ce8ff', glow: 1.2, emitMask: 2, pattern: 'motif', variant: 6, color2: '#14191f', amount: 1, scale: 1, bump: 0, ...alu });
+M('space.viewport', 'Spacecraft window (fused silica)', 'K', '#ffffff', { rough: .01, ior: 1.46, trans: 1, absorb: '#eef2ff', film: .35, filmNm: 520, ...gls });
+M('space.cryo_pod', 'Cryo-pod lid (iced glass)', 'K', '#dff2ff', { rough: .4, ior: 1.5, trans: .7, sss: .4, sssColor: '#a8dcff', absorb: '#b8e4ff', pattern: 'veins', color2: '#f8fdff', rough2: .85, amount: .7, scale: 1.4, bump: .25, ...gls });
+M('space.suit_fabric', 'Spacesuit outer fabric', 'K', '#f1f0ec', { rough: .95, sheen: .3, pattern: 'weave', variant: 2, color2: '#cfcdc6', scale: .7, amount: .6, bump: .7, ...cloth });
+M('space.suit_visor', 'Spacesuit visor (gold-coated)', 'K', '#f4ba50', { metal: 1, rough: .02, coat: 1, coatRough: .01, ...plas });
+M('space.inflatable_hab', 'Inflatable habitat (woven straps)', 'K', '#d9d2bd', { rough: .85, sheen: .2, pattern: 'armour', variant: 2, color2: '#a79c80', amount: .5, scale: 1.1, bump: .7, ...cloth });
+M('space.capsule_chute', 'Capsule parachute (orange and white)', 'K', '#f0ede6', { rough: .7, sheen: .4, sss: .5, sssColor: '#ffd8b0', pattern: 'motif', variant: 6, color2: '#ea5a18', amount: 1, scale: .7, bump: .05, ...cloth });
+M('car.silver', 'Car paint (liquid silver)', 'V', '#c3c7cb', { metal: .85, rough: .3, coat: 1, coatRough: .02, pattern: 'flakes', amount: .3, bump: 0, ...paintd });
+M('car.burnt_orange', 'Car paint (burnt orange metallic)', 'V', '#b2480e', { metal: .6, rough: .36, coat: 1, coatRough: .02, pattern: 'flakes', amount: .55, bump: 0, ...paintd });
+M('car.racing_stripes', 'Racing stripes (white on blue)', 'V', '#0f3f9c', { rough: .3, coat: 1, coatRough: .03, pattern: 'motif', variant: 6, color2: '#f4f5f6', amount: 1, scale: .5, bump: 0, ...paintd });
+M('car.rain_beads', 'Car paint (beaded with rain)', 'V', '#1b2230', { rough: .12, coat: 1, coatRough: .02, pattern: 'wrinkles', variant: 1, color2: '#26303f', rough2: .02, amount: .3, scale: 3.4, bump: .55, ...paintd });
+M('car.salt_crust', 'Car paint (road-salt crust)', 'V', '#5a1a20', { rough: .3, coat: .3, coatRough: .15, pattern: 'patches', color2: '#d6d4cd', rough2: 1, amount: .42, scale: 1.6, bump: .12, ...paintd });
+M('car.body_filler', 'Body shop panel (primer and filler)', 'V', '#8b8f92', { rough: .9, pattern: 'spots', variant: 2, color2: '#c99a94', rough2: .97, amount: .5, scale: .9, bump: .05, ...paintd });
+M('car.chrome_pitted', 'Chrome bumper (pitted with rust)', 'V', '#d6d8da', { metal: 1, rough: .06, pattern: 'spots', color2: '#6e3a1c', metal2: 0, rough2: .9, amount: .04, scale: 3.2, bump: .04, ...steel });
+M('car.underseal', 'Underseal (waxy brown)', 'V', '#4a3520', { rough: .4, coat: .3, coatRough: .35, pattern: 'wrinkles', variant: 1, color2: '#2e2014', amount: .4, scale: 2.4, bump: .6, density: 1100, friction: .7, bounce: .15, hit: 'rubber' });
+M('van.caravan', 'Caravan panel (dimpled aluminium)', 'V', '#d3d7da', { metal: 1, rough: .24, pattern: 'cells', color2: '#b4b9bd', metal2: 1, amount: .2, scale: 1.3, bump: .4, ...alu });
+M('truck.tanker', 'Tanker trailer (polished, banded)', 'V', '#dcdee0', { metal: 1, rough: .08, pattern: 'ribs', variant: 1, color2: '#b9bcc0', metal2: 1, rough2: .25, amount: .8, scale: .5, bump: .6, ...alu });
+M('car.tyre_wall', 'Tyre sidewall (ribbed)', 'V', '#202022', { rough: .75, pattern: 'ribs', color2: '#161618', amount: .5, scale: 1.8, bump: .35, ...rub });
+M('car.slick', 'Racing slick (hot, grained)', 'V', '#141415', { rough: .6, pattern: 'strata', color2: '#2e2d2d', rough2: .95, amount: .6, scale: 2.2, bump: .7, ...rub });
+M('bike.chain', 'Bicycle chain (oily links)', 'V', '#8e8c86', { metal: 1, rough: .3, coat: .5, coatRough: .2, pattern: 'armour', variant: 2, color2: '#1a1712', metal2: .4, amount: .95, scale: 2.4, bump: 1, ...steel });
+M('bike.exhaust_wrap', 'Exhaust wrap (glass-fibre tape)', 'V', '#a98f62', { rough: .95, sheen: .2, pattern: 'weave', variant: 1, color2: '#6e5834', scale: .45, amount: .7, bump: .8, ...cloth });
+M('car.grille', 'Radiator grille (gloss black mesh)', 'V', '#17181a', { rough: .15, coat: .7, pattern: 'mesh', color2: '#020202', rough2: 1, amount: .4, scale: 1, bump: 1, ...plas });
+M('car.air_filter', 'Air filter (pleated paper)', 'V', '#e4c98a', { rough: .95, sss: .3, sssColor: '#ffe6b0', pattern: 'ribs', color2: '#a8864a', amount: .6, scale: 1.5, bump: 1, density: 250, friction: .6, bounce: .05, hit: 'cloth' });
+M('car.coolant_hose', 'Coolant hose (blue silicone)', 'V', '#1550b4', { rough: .28, sss: .15, sssColor: '#4080ff', pattern: 'ribs', color2: '#0f3c8c', amount: .4, scale: .5, bump: .45, ...rub });
+M('car.motor_windings', 'Electric motor windings (enamelled copper)', 'V', '#c9672e', { metal: .9, rough: .25, coat: .8, coatRough: .05, pattern: 'ribs', color2: '#4a1a08', metal2: .6, amount: .9, scale: 1.5, bump: .8, density: 8900, friction: .4, bounce: .2, hit: 'metal' });
+M('car.caliper', 'Brake caliper enamel (yellow)', 'V', '#f0c800', { rough: .25, coat: .6, coatRough: .08, pattern: 'pitted', color2: '#c89c00', amount: .2, scale: .8, bump: .35, ...alu });
+M('car.matrix_led', 'Matrix headlight (lit)', 'V', '#0d0f12', { rough: .08, coat: 1, emit: '#eaf4ff', glow: 1.6, emitMask: 1, pattern: 'grid', variant: 1, color2: '#0d0f12', amount: 1, scale: .25, bump: 0, ...plas });
+M('car.dash_screen', 'Instrument screen (lit, amber)', 'V', '#07080a', { rough: .08, coat: 1, emit: '#ff9a20', glow: 1.5, emitMask: 1, pattern: 'grid', color2: '#1a1006', scale: 1.4, bump: 0, ...gls });
+M('plane.canopy', 'Fighter canopy (gold-tinted)', 'V', '#fff2cc', { rough: .02, ior: 1.49, trans: .85, absorb: '#c89a4a', film: .5, filmNm: 420, ...plas });
+M('plane.afterburner', 'Afterburner liner (glowing)', 'V', '#5a4038', { metal: .7, rough: .6, emit: '#ff4208', glow: .95, emitMask: 2, pattern: 'mesh', variant: 2, color2: '#1a0e0a', metal2: 0, amount: .75, scale: .6, bump: .7, density: 8300, friction: .5, bounce: .3, hit: 'metal' });
+M('plane.propeller', 'Wooden propeller (laminated, varnished)', 'V', '#9c5c26', { rough: .35, coat: 1, coatRough: .04, pattern: 'strata', color2: '#4e260c', amount: .7, scale: .8, bump: 0, ...woodp });
+M('air.airship', 'Airship skin (silver dope)', 'V', '#bcc1c5', { metal: .55, rough: .42, pattern: 'ribs', variant: 1, color2: '#959ba0', metal2: .5, amount: .5, scale: .45, bump: .5, ...cloth });
+M('air.balloon', 'Hot-air balloon (red and yellow spiral)', 'V', '#d8241c', { rough: .55, sheen: .4, sss: .5, sssColor: '#ff9040', pattern: 'motif', variant: 5, color2: '#f6c21c', amount: 1, scale: .45, bump: 0, ...cloth });
+M('train.fluted_steel', 'Subway car (fluted stainless)', 'V', '#c9cacb', { metal: 1, rough: .22, aniso: .4, pattern: 'ribs', color2: '#8c8e90', metal2: 1, amount: .4, scale: .7, bump: .8, ...steel });
+M('train.coal_wagon', 'Coal wagon (rust and black dust)', 'V', '#7c4226', { rough: .95, pattern: 'patches', color2: '#141212', rough2: 1, amount: .5, scale: 1.1, bump: .5, ...steel });
+M('boat.sail', 'Racing sail (carbon and film)', 'V', '#2b2b2e', { rough: .3, sss: .4, sssColor: '#fff4d8', pattern: 'mesh', color2: '#dedac8', amount: 0, scale: .7, bump: .15, ...cloth });
+M('boat.kayak', 'Kayak plastic (red and yellow swirl)', 'V', '#e8a010', { rough: .42, pattern: 'spots', variant: 2, color2: '#c8201c', amount: .3, scale: .6, bump: .03, ...plas });
 const byId = new Map(list.map((m, i) => [m.id, i]));
 const byName = new Map(list.map((m, i) => [m.name.toLowerCase(), i]));
 const lin = h => {
@@ -4543,8 +4604,8 @@ const MM_SHADER_CATALOG = { "generated": "tools/mm_shader_scan.cjs", "total": 20
 { "n": "Shatter (Codevember #2) · SHATTER MATS · rockMetalGLSL", "f": "piece", "d": "Fresnel or rim, roughness or gloss, metalness, specular lobe, base colour, bump or normal map, thin film, emission", "w": "new_effects47.js:751", "k": "port" }
 ] };
 const MaterialManagerFX = {
-id: 'material_manager', name: 'Material Manager', tag: '800 known materials · shape tool · every material shader',
-blurb: 'Pick a shape and a material. The library holds 800 real materials, each with its look (colour, metal, roughness, how it bends and tints light, coat, sheen, glow, pattern) and its feel (density, friction, bounce). Every number is a slider: change one and save it as your own. Drag to orbit, pinch or scroll to zoom.',
+id: 'material_manager', name: 'Material Manager', tag: '860 known materials · shape tool · every material shader',
+blurb: 'Pick a shape and a material. The library holds 860 materials, each with its look (colour, metal, roughness, how it bends and tints light, coat, sheen, glow, pattern) and its feel (density, friction, bounce). Every number is a slider: change one and save it as your own. Drag to orbit, pinch or scroll to zoom.',
 postDefaults: { renderScale: 1, bloom: .3, bloomThresh: 1.6, vignette: .15, grain: 0, tonemap: 'PBR Neutral' },
 MASKS: ['All over', 'In the cracks', 'Where the second colour is not'],
 HITS: ['metal', 'concrete', 'wood', 'glass', 'plastic', 'rubber', 'ceramic', 'cloth', 'flesh', 'dirt', 'water', 'ice', 'snow', 'lava'],
@@ -4572,7 +4633,7 @@ this._schema = {
 Material: {
 material: { v: m.name, options: [...names, ...this.custom.map(c => c.name)], label: 'Material', rebuild: 1 },
 group: { v: 'All', options: ['All', 'Favourites', ...L.groups], label: 'Group for Next / Previous' },
-_note: 'Library opens all 800 with a picture of each. Changing a slider below changes this copy only; Save as mine keeps it.'
+_note: 'Library opens all 860 with a picture of each. Changing a slider below changes this copy only; Save as mine keeps it.'
 },
 Shape: {
 shape: { v: PE_SHAPES.names[0], options: PE_SHAPES.names, label: 'Shape', rebuild: 1, keep: 1 },
@@ -4686,7 +4747,7 @@ presets: {
 },
 get buttons() {
 const M = MaterialManagerFX;
-return [['Library (800)', () => M.openLibrary(), 'pri'], ['Shaders found', () => M.openCatalog()],
+return [['Library (860)', () => M.openLibrary(), 'pri'], ['Shaders found', () => M.openCatalog()],
 ['Save as mine', () => M.saveMine()], ['Material JSON', () => M.openJson()], ['Reset view', () => M.resetView()]];
 },
 init() {
@@ -5852,7 +5913,7 @@ ta[0].value = 'Not valid JSON: ' + err.message + '\n\n' + ta[0].value;
 };
 }
 };
-CREDITS[0][1].push(['Material Manager', 'A shape tool (sphere, torus, cube, pyramid, plane), a library of 800 known materials and one material shader (GGX reflection, clear coat, sheen, thin film, light under the surface, two-surface refraction with Beer–Lambert tint, 21 solid patterns), five lighting rooms prefiltered on the GPU, and the Parallax Texture Generator\u2019s tileable maps drawn with that tool\u2019s parallax occlusion mapping (occlusion and relief walks, self-shadow, puddles), laid without a seam. Written for FX Lab. Metal reflectances, indices of refraction and densities are typical published values; the split-sum environment approximation is after Karis (2013, 2014) and the cloth sheen after Estevez and Kulla (2017).', '', 'Material Manager']);
+CREDITS[0][1].push(['Material Manager', 'A shape tool (sphere, torus, cube, pyramid, plane), a library of 860 known materials and one material shader (GGX reflection, clear coat, sheen, thin film, light under the surface, two-surface refraction with Beer–Lambert tint, 21 solid patterns), five lighting rooms prefiltered on the GPU, and the Parallax Texture Generator\u2019s tileable maps drawn with that tool\u2019s parallax occlusion mapping (occlusion and relief walks, self-shadow, puddles), laid without a seam. Written for FX Lab. Metal reflectances, indices of refraction and densities are typical published values; the split-sum environment approximation is after Karis (2013, 2014) and the cloth sheen after Estevez and Kulla (2017).', '', 'Material Manager']);
 const MM_FIN = function () {
 const cl = v => v < 0 ? 0 : v > 1 ? 1 : v, INF = 1e12, BIG = 1e30;
 function wrapDist(mark, M, out, W) {
@@ -6826,7 +6887,7 @@ was.openLibrary.call(this, group);
 const md = document.getElementById('mmLib'), bar = md.querySelector('.mmg'), inp = document.createElement('input');
 inp.type = 'search';
 inp.id = 'mmFind';
-inp.placeholder = 'Search 800 materials';
+inp.placeholder = 'Search 860 materials';
 inp.setAttribute('aria-label', 'Search the materials');
 inp.autocomplete = 'off';
 inp.value = this.libQ || '';
@@ -7261,7 +7322,7 @@ if (K && K.sh === sh)
 return K;
 const g = m.group || '', n = m.name || '', hit = m.hit, src = this.record(P.material) || {}, nm = src.name === n ? n : P.material, T = !!(src.ptg && P.texFrom !== 'Shader pattern'), A = [0, 0, 0, 0], B = [0, 0, 0, 0], C = [0, 0, 0, 0], D = [0, 0, .004, 0];
 const met = hit === 'metal' && m.glow <= 0 && m.film <= 0 && m.trans <= 0 && !(m.sheen > .3), coat = m.coat > .15;
-if (P.lkWear > 0 && met && !coat && m.rough > .2 && /Metal|Paint|Vehicles/.test(g) && !/foil|leaf|wool|coin|brake|digger bucket/i.test(nm)) {
+if (P.lkWear > 0 && met && !coat && m.rough > .2 && /Metal|Paint|Vehicles|Spacecraft/.test(g) && !/foil|leaf|wool|coin|brake|digger bucket/i.test(nm)) {
 A[0] = P.lkWear * (m.pattern === 'patches' || src.ptg === 'chippedpaint' ? .45 : /Metal/.test(g) ? .75 : 1);
 D[1] = m.metal < .5 && !(T && m.ptgMetal >= .5) ? 1 : 0;
 }
