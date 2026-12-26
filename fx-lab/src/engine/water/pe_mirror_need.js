@@ -113,6 +113,16 @@ class MirrorNeedSystem extends PESystem {
     const m = .05, k = v => Math.min(1, Math.max(0, v * .5 + .5));
     return x1 < x0 ? null : [Math.max(0, k(x0) - m), Math.max(0, k(y0) - m), Math.min(1, k(x1) + m), Math.min(1, k(y1) + m)];
   }
+  /* v212: can any water be on screen? The sea by the last answer, lakes and rivers by the blocks in view. true while not known (water/sea_fft.js rests its waves on it) */
+  inSight(P) {
+    const K = this.R.terrain.bk, W = this.R.water;
+    if (P.mirrorSeen === false || !K || this.frames < 2 || this.last !== null || W.uw && W.uw.under)
+      return true;
+    for (let c = 0; c < 256; c++)
+      if (K.wet[c] && K.vis[c])
+        return true;
+    return false;
+  }
   stats() {
     const r = this.last;
     return { boxes: this.boxes.length, sea: !!r, partOfPicture: r ? +((r[2] - r[0]) * (r[3] - r[1])).toFixed(2) : 0, skippedFrames: this.skipped, ofFrames: this.frames };

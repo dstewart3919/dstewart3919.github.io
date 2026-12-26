@@ -30,10 +30,11 @@ water system: sea state physics on the CPU (class SeaState: Beaufort force, JONS
 water: the part of  that belongs to this system
 
 
-## `sea_fft.js` (21 KB)
+## `sea_fft.js` (22 KB)
 water system: the wave simulation (class SeaSim, own state, `Sea`): spectrum, mixed-radix FFT, foam, quick caustics, self-check with safe fallbacks; old names oc, oceanStep, oceanU
 
-- `constructor()` 
+- `unseen(P)` 
+- `constructor()` — v212: lending its waves to lakes, rivers and the plain sea, the simulation rests while none of that water can 
 - `aniso()` 
 - `setAniso()` — texture filtering across the waves follows the tier: 2x on the low tiers, 4x Medium, 8x High, 16x above
 - `alloc(N)` 
@@ -154,6 +155,6 @@ water: the part of  that belongs to this system
 
 - `if(uPass<.5)` 
 
-## `pe_mirror_need.js` (6 KB)
+## `pe_mirror_need.js` (7 KB)
 water: the part of  that belongs to this system
 

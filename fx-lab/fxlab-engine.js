@@ -486,7 +486,7 @@ function geVariant(P, K) {
   for (;;) {
     const d = fl.filter(f => !gone.includes(f)).map(f => '#define GE_' + f + '\n').join(''), ins = s => /^#version[^\n]*\n/.test(s) ? s.replace(/^(#version[^\n]*\n)/, '$1' + d) : s;
     try {
-      const q = program(half ? geHalfSrc(ins(P._src[0])) : ins(P._src[0]), ins(P._src[1])), n = geTexCount(q.p);
+      const q = program(half ? geHalfSrc(ins(P._src[0])) : ins(P._src[0]), ins(P._src[1])), n = geTexCount(q.p) - (P._vsOnly || 0);
       if (n > cap) {
         gl.deleteProgram(q.p);
         throw new Error(n + ' textures, this device allows ' + cap);
@@ -1854,6 +1854,7 @@ GE_PROG.final = () => geProgram(GE_HEAD + `in vec2 vUv; out vec4 o; ${FXR.glsl.c
         float geInvZ(vec2 uv){ return 1./max(Dn(uv)*max(dot(rayDir(uv),uF),.05),.05); }   /* 1 / view depth: straight across a flat surface on screen (the anime look's ink outlines) */
         float gFn=0.;   /* v211: nearer than this the fog is exactly zero, so it is not worked out; the smoothing's eight taps share one fog colour */ vec3 S(vec2 uv){ vec4 q=texture(uScene,uv); q.a=Dn(uv); if(q.a>5.5e4||q.a<gFn) return q.rgb; float f=max(uFogSky>.5?fadeK(q.a):0.,dfK(q.a)); return f>0.?mix(q.rgb,fogSky(uv),f):q.rgb; }
         vec4 gFs=vec4(0.); vec3 Sf(vec2 uv){ vec4 q=texture(uScene,uv); q.a=Dn(uv); if(q.a>5.5e4||q.a<gFn) return q.rgb; float f=max(uFogSky>.5?fadeK(q.a):0.,dfK(q.a)); if(gFs.a<.5) gFs=vec4(fogSky(uv),1.); return mix(q.rgb,gFs.rgb,f); }
+        vec3 S1(ivec2 o){ vec4 q=texelFetch(uScene,clamp(ivec2(gl_FragCoord.xy)+o,ivec2(0),textureSize(uScene,0)-1),0); if(q.a>5.5e4||q.a<gFn) return q.rgb; float f=max(uFogSky>.5?fadeK(q.a):0.,dfK(q.a)); if(gFs.a<.5) gFs=vec4(fogSky(gl_FragCoord.xy*uPx),1.); return mix(q.rgb,gFs.rgb,f); }   /* v212: a pixel of its own (no lens in front): colour and distance in one read */
         vec3 SW(vec2 uv){ return uwApply(S(uv),uv,Dn(uv),uwSide(uv)<0.?1.:0.,false); }
         /* drops left on the lens after surfacing: each refracts the image behind it, with a small highlight */
         vec3 uwDrops(vec2 uv,vec3 col,float sc,float seed){ vec2 asp=vec2(uAspect,1.), p=uv*asp*sc+vec2(0.,uTime*.02*sc/7.), id=floor(p), f=fract(p)-.5; vec3 h=fract(sin(vec3(id.x*71.3+id.y*17.9+seed)*vec3(12.9898,78.233,37.719))*43758.5453);
@@ -1864,8 +1865,8 @@ GE_PROG.final = () => geProgram(GE_HEAD + `in vec2 vUv; out vec4 o; ${FXR.glsl.c
         /* an equidistant fisheye from the wider rectilinear view: the distance from the centre is the angle, so the middle is magnified and the corners squeezed (corners stay corners) */
         vec2 geFish(vec2 uv){ if(uFish.x<=0.) return uv; vec2 d=(uv-.5)*vec2(uFish.z,1.); float R=length(vec2(uFish.z,1.))*.5, r=length(d); if(r<1e-5) return uv; float rs=tan(r/R*uFish.y)/tan(uFish.y)*R; return d*mix(1.,rs/r,uFish.x)/vec2(uFish.z,1.)+.5; }
 #define vUv vUvF
-void main(){ vUvF=geFish(geUvIn()); vec4 m=texture(uScene,vUv); m.a=Dn(vUv); gFn=min(uDF.y>0.?uDF.x:1e9,uFogSky>.5&&uFade>0.?1.2039/uFade:1e9); float fd=m.a<5.5e4?max(uFogSky>.5?fadeK(m.a):0.,dfK(m.a)):1.; vec3 col=S(vUv);
-          if(uSlab.w>.5){ vec3 nw=Sf(vUv+vec2(-1.,-1.)*uPx), ne=Sf(vUv+vec2(1.,-1.)*uPx), sw=Sf(vUv+vec2(-1.,1.)*uPx), se=Sf(vUv+vec2(1.,1.)*uPx);
+void main(){ vUvF=geFish(geUvIn()); vec4 m; if(uFish.x>0.){ m=texture(uScene,vUv); m.a=Dn(vUv); } else m=texelFetch(uScene,ivec2(gl_FragCoord.xy),0); gFn=min(uDF.y>0.?uDF.x:1e9,uFogSky>.5&&uFade>0.?1.2039/uFade:1e9); float fd=m.a<5.5e4?max(uFogSky>.5?fadeK(m.a):0.,dfK(m.a)):1.; vec3 col=m.rgb; if(uFish.x>0.) col=S(vUv); else if(m.a<=5.5e4&&fd>0.) col=mix(m.rgb,fogSky(vUv),fd);
+          if(uSlab.w>.5){ vec3 nw,ne,sw,se; if(uFish.x>0.){ nw=Sf(vUv+vec2(-1.,-1.)*uPx); ne=Sf(vUv+vec2(1.,-1.)*uPx); sw=Sf(vUv+vec2(-1.,1.)*uPx); se=Sf(vUv+vec2(1.,1.)*uPx); } else { nw=S1(ivec2(-1,-1)); ne=S1(ivec2(1,-1)); sw=S1(ivec2(-1,1)); se=S1(ivec2(1,1)); }
             float a=Lm(nw), b=Lm(ne), c=Lm(sw), d=Lm(se), e=Lm(col), mn=min(e,min(min(a,b),min(c,d))), mx=max(e,max(max(a,b),max(c,d)));
             vec2 dir=vec2(-((a+b)-(c+d)),(a+c)-(b+d)); float rc=1./(min(abs(dir.x),abs(dir.y))+max((a+b+c+d)*.03125,1./128.)); dir=clamp(dir*rc,vec2(-8.),vec2(8.))*uPx;
             vec3 A=.5*(Sf(vUv+dir*(1./3.-.5))+Sf(vUv+dir*(2./3.-.5))), B=A*.5+.25*(Sf(vUv-dir*.5)+Sf(vUv+dir*.5)); float lb=Lm(B); col=(lb<mn||lb>mx)?A:B; }
@@ -1992,7 +1993,7 @@ const geTerrainFs = (defs = '') => GE_VIEWMAP_HEAD.replace(/^(#version[^\n]*\n)/
         uniform sampler2DArray uMat,uMat2; uniform sampler2D uRel,uRelM,uMac; uniform vec3 uMacD; uniform int uBake; uniform float uBedK,uGI,uHB,uBump,uLodD,uNrm,uPar,uPom,uUnder,uRelK,uRelO,uRelS; uniform vec3 uTS; float gH,gDist,gRo,gAo; vec3 gN,gE; vec2 gNx,gPo;${GE_PRINT_FS}${GE_GS_FS}${GE_NOISE_T}
         /* one tileable material per id (albedo + height in alpha). Rock is triplanar so cliffs do not stretch; a second, larger-scale sample and slow noise hide the repeat */
         ${GE_TEM_GLSL}   /* v181: a ground layer may give off light (materials/pe_emissive_mat.js) */
-        vec2 gDx,gDy;
+        vec2 gDx,gDy; vec3 gPx,gPy;
         /* a tile sampled without a visible repeat (after Inigo Quilez): slow noise picks two of eight shifted copies and cross-fades them, keeping the stronger features */
         /* parallax occlusion: from the top of the relief, step the view ray down into the texture until it is under the surface, then interpolate the crossing.
            d = how far a point at height h shows from its own place, per unit of (h - .5). gPN = steps for this pixel (1 = the single offset step) */
@@ -2011,9 +2012,10 @@ const geTerrainFs = (defs = '') => GE_VIEWMAP_HEAD.replace(/^(#version[^\n]*\n)/
         /* one tileable material per id (albedo + height in alpha). As the camera pulls back the tile is swapped for a 5x larger copy of itself, so there is always a pattern to see instead of a flat repeat; rock is triplanar */
         /* Tile size does not follow each pixel's distance (that shows as the texture sliding while you zoom). The whole frame uses one size, chosen from how far the camera is;
            when that changes, the new size is faded in over about a second (uTS = size now, size coming in, how far the fade has got) */
-        vec4 matS(int id,float L,vec3 p,float ss,float sc){ if(id==4||id==25){ vec3 w=pow(abs(gN),vec3(4.)); w/=w.x+w.y+w.z; vec4 tt=vec4(0.); if(uLw.x<.5) tt=matTex(L,p.xz*ss,ss)*w.y;
-            else if(w.y>.02){ tt=matTex(L,p.xz*ss,ss)*w.y; float fy=smoothstep(.02,.06,w.y); gNx*=fy; gRo=mix(uMA[id].a,gRo,fy); gAo=mix(1.,gAo,fy); }   /* v211: on a face over 68 degrees the view from above adds nothing */
-            return tt+texture(uMat,vec3(p.zy*ss,L))*w.x+texture(uMat,vec3(p.xy*ss,L))*w.z; }
+        vec4 matS(int id,float L,vec3 p,float ss,float sc){ if(id==4||id==25){ vec3 w=pow(abs(gN),vec3(4.)); w/=w.x+w.y+w.z; if(uLw.x>.5){ w=max(w-.02,0.); w/=w.x+w.y+w.z; } vec4 tt=vec4(0.); if(uLw.x<.5) tt=matTex(L,p.xz*ss,ss)*w.y;
+            else if(w.y>0.){ tt=matTex(L,p.xz*ss,ss)*w.y; float fy=smoothstep(0.,.04,w.y); gNx*=fy; gRo=mix(uMA[id].a,gRo,fy); gAo=mix(1.,gAo,fy); }   /* v211: on a face over 68 degrees the view from above adds nothing */
+            if(uLw.x<.5) return tt+texture(uMat,vec3(p.zy*ss,L))*w.x+texture(uMat,vec3(p.xy*ss,L))*w.z;
+            if(w.x>0.) tt+=textureGrad(uMat,vec3(p.zy*ss,L),gPx.zy*ss,gPy.zy*ss)*w.x; if(w.z>0.) tt+=textureGrad(uMat,vec3(p.xy*ss,L),gPx.xy*ss,gPy.xy*ss)*w.z; return tt; }   /* v212: each of the three sides only where it shows */
           return matTex(L,p.xz*ss+(sc>.99?0.:.37),ss); }
         vec3 matCol(int id,vec3 p,out float ro){ float s=uMB[id].a, L=float(id), sa=mix(1.,uTS.x,uMB[id].y), sb=mix(1.,uTS.y,uMB[id].y), fz=sa==sb?0.:uTS.z; vec4 t=vec4(0.); gNx=vec2(0.); gRo=uMA[id].a; gAo=1.;
           gPo=(gDist<48.&&id!=4&&id!=25&&sa>.99&&fz<.01)?gE.xz/max(gE.y,.3)*uMB[id].x*uPar*(1.-smoothstep(24.,48.,gDist)):vec2(0.);
@@ -2026,16 +2028,27 @@ const geTerrainFs = (defs = '') => GE_VIEWMAP_HEAD.replace(/^(#version[^\n]*\n)/
         float hmx(float w,float h0,float h1){ return clamp(w+(h1-h0)*uHB*(1.-abs(2.*w-1.)),0.,1.); }
 #ifdef GE_GCREAD
 #define GE_GCNZ .5
+#define GE_GCMV g1.y
+#define GE_GCMH g1.z
+#define GE_GCAO g1.x
 #define GE_GCNZ2 fbm(vec3(vP.xz*.06,7.),3)
 #define GE_GCRM vec4(0.)
 #else
 #define GE_GCNZ fbm(vec3(vP.xz*.06,7.),3)
 #define GE_GCNZ2 nz
+#define GE_GCMV noise(vec3(vP.xz*.0032,7.1))*.65+noise(vec3(vP.xz*.013,3.3))*.35
+#define GE_GCMH noise(vec3(vP.xz*.0021,11.7))
+#define GE_GCAO 1.-((texture(uT,uc-vec2(t3,0.)).r+texture(uT,uc+vec2(t3,0.)).r+texture(uT,uc-vec2(0.,t3)).r+texture(uT,uc+vec2(0.,t3)).r)*.25-t.r)/(cell*3.)*1.5
 #define GE_GCRM texture(uRelM,uc)
 #endif   /* v211: from the cache the slow noise is only used in the swash, and the erosion masks not at all */
         void main(){ geGemInit(); geLmIn=1.; /* baked light map (lighting/pe_lightmap.js) */ ${typeof GE_HOLE_MAIN !== 'undefined' ? GE_HOLE_MAIN : ''} if(uClip==1&&vP.y<uClipY) discard; vec2 uc=clamp(vP.xz/uS+.5,0.,1.); float tx=1./float(uN), cell=uS*tx;
+#ifdef GE_GCREAD
+          vec4 g0=texture(uGcS,vec3(uc,0.)), g1=texture(uGcS,vec3(uc,1.)), t=vec4(g0.x,0.,0.,g0.y), w=texture(uW,uc), sh=texture(uSh,uc);   /* v212: slope, wide shade and the slow colour drift only change with the land: baked at the height map's own size (pe_ground_cache.js), which gives the same numbers */
+          float hL=g0.z, hR=0., hB=g0.w, hT=0.;
+#else
           vec4 t=texture(uT,uc), w=texture(uW,uc), sh=texture(uSh,uc);
           float hL=texture(uT,uc-vec2(tx,0.)).r, hR=texture(uT,uc+vec2(tx,0.)).r, hB=texture(uT,uc-vec2(0.,tx)).r, hT=texture(uT,uc+vec2(0.,tx)).r; /* fine relief from the erosion grid: slope the 256 height map cannot hold, so gullies and ridges shade (and turn to rock) at four times the mesh's detail */
+#endif
           vec4 rl=texture(uRel,uc), rm=GE_GCRM; float rk=uRelK*(1.-smoothstep(.3,1.2,w.r)); vec3 n=normalize(vec3(hL-hR-rl.x*rk*2.*cell,2.*cell,hB-hT-rl.y*rk*2.*cell));
           if(uGcCut>.5){ vec2 q=vec2(hL-hR,hB-hT)/(2.*cell); float s2=dot(q,q); if(uGcCut<1.5?s2<1.1:s2>1.3) discard; }   /* v211: 1 = only what is steep (the full shader), 2 = only what is not (from the cache) */
           float dist=length(vP-uEye); if(uUnder>.5&&dist>120.&&vP.y<uUW.y-1.){ o0=vec4(0.,0.,0.,min(dist,4.9e4)); return; }   /* a diver cannot see sea bed this far: the underwater composite fogs it to the water's colour, so it is not shaded */
@@ -2050,7 +2063,7 @@ const geTerrainFs = (defs = '') => GE_VIEWMAP_HEAD.replace(/^(#version[^\n]*\n)/
 #ifdef GE_GCBAKE
           gDist=0.;   /* every texel at full detail: how far it is seen from is dealt with where it is read */
 #endif
-          gE=-V; gDx=dFdx(vP.xz); gDy=dFdy(vP.xz); gPN=uPom>.5?clamp(ceil(5.*(1.-dist/14.)*(1.25-gE.y)),1.,5.):1.;   /* more steps close up and at low angles; the single offset step past 14 m */
+          gE=-V; gPx=dFdx(vP); gPy=dFdy(vP); gDx=gPx.xz; gDy=gPy.xz; gPN=uPom>.5?clamp(ceil(5.*(1.-dist/14.)*(1.25-gE.y)),1.,5.):1.;   /* more steps close up and at low angles; the single offset step past 14 m */
           /* Far ground comes from the baked ground texture: every layer, border and rule below was blended once, from above, into one map with mipmaps.
              A distant pixel does one lookup instead of the whole blend; near the camera the blend runs live, and the two cross-fade between uMacD.x and uMacD.y metres. */
           float mk=uMacD.z*smoothstep(uMacD.x,uMacD.y,dist); vec3 col=vec3(0.), ac=vec3(0.); float ro=.9, hf=.5; vec2 nf=vec2(0.); int top=0;
@@ -2125,7 +2138,7 @@ ${GE_GS_WET}
             swF=clamp(front*(.45+.9*lace)+swS*(ph<.3?.22*lace:.5*smoothstep(.45,.8,strk)*(1.-up)*up*2.),0.,1.)*smoothstep(.02,.1,sh.g);
             wet=max(wet,max(swS,(1.-smoothstep(uSw.x*.75,uSw.x*1.35+.2,hsw+(GE_GCNZ2-.5)*.3))*.9)); }
           col*=1.-.42*wet*(1.-gBed*smoothstep(0.,.3,du)); ro=mix(ro,.06,wet); if(swS>0.) col=mix(col,col*vec3(.72,.9,.94),swS*.6);
-          if(uMacro.x>0.&&du<=.01){ float mv=noise(vec3(vP.xz*.0032,7.1))*.65+noise(vec3(vP.xz*.013,3.3))*.35, mh=noise(vec3(vP.xz*.0021,11.7));   /* the satellite look: wide patches of drier, greener, redder ground over the land */
+          if(uMacro.x>0.&&du<=.01){ float mv=GE_GCMV, mh=GE_GCMH;   /* the satellite look: wide patches of drier, greener, redder ground over the land */
             col*=max(vec3(.3),1.+uMacro.x*((mv-.5)*vec3(.55,.42,.3)+(mh-.5)*vec3(.12,-.2,.08))); }
           ${GE_PRINT_MAIN}int ci; float shd=geShadow(vP,n,ci)*prS, nl=max(dot(n,uSunL),0.); vec3 sun=uSunC*nl*shd+geSpot(vP,n); geGB2(n,col,ro);
           vec3 gb=vec3(0.); if(uGI>0.&&uMacD.z>.5){ vec3 mc=textureLod(uMac,uc,4.).rgb; gb=mc*mc*uSunC*max(uSunL.y,0.)*uGI*.45; }   /* v146: one bounce: sunlight off the ground around this point (its baked colour, blurred) lights faces that look down or sideways */
@@ -2148,7 +2161,7 @@ ${GE_GS_WET}
             vec3 gn=normalize(vec3(fract(gr*7.13),fract(gr*3.71)+.6,fract(gr*5.37))-vec3(.5,.5,.5)); float lum=dot(col,vec3(.3,.6,.1));
             spec+=pow(max(dot(gn,normalize(uSunL-V)),0.),900.)*step(.55,gr)*uMacro.y*(1.+1.5*gsC*uWinP.z)*40.*nl*shd*(1.-wet)*smoothstep(.12,.35,lum)*(1.-smoothstep(25.,70.,gd))*(1.-smoothstep(.35,.6,slope)); } }
           gGl=uSunC*((spec-spec0)+spec0*wet)*ambK;   /* v181: the sparkle and the wet sheen, for the emissive layer (glintEm) */
-          float t3=tx*3., ao=clamp(1.-((texture(uT,uc-vec2(t3,0.)).r+texture(uT,uc+vec2(t3,0.)).r+texture(uT,uc-vec2(0.,t3)).r+texture(uT,uc+vec2(0.,t3)).r)*.25-t.r)/(cell*3.)*1.5,.4,1.); ao*=mix(1.,rl.z,uRelO);
+          float t3=tx*3., ao=clamp(GE_GCAO,.4,1.); ao*=mix(1.,rl.z,uRelO);
           vec3 lit=col*(sun*mix(1.,ao,.35)+ambW*ao)+uSunC*spec*ambK; if(prW>0.) lit+=uAmbS*1.4*prW*(.03+.97*pow(1.-max(dot(n,-V),0.),5.));   /* water seeped into a print mirrors the sky */
           if(uAnime>0.&&du<=.01){ vec3 W=geCelWhite(uSunC,uAmbS,uSunL); lit=mix(lit,geCelBands(lit,max(W.r,max(W.g,W.b)),5.),uAnime); }   /* the anime look: flat bands above the water */ bool fin=uView==0||uView==7;
           if(swF>0.) lit=mix(lit,uSunC*(.25+.75*shd)*max(uSunL.y*.8+.2,0.)*.32+uAmbS*.9,swF);
@@ -2304,7 +2317,7 @@ ${GE_SEASUN} ${GE_CAUS} ${GE_FIELD_GLSL} ${GE_FRZ_GLSL}
           vec2 fl=w.gb+wdir*uWindK*1.3*t.a; float sp=length(w.gb), ph=uTime*.35, p0=fract(ph), p1=fract(ph+.5), bl=abs(p0-.5)*2.;
           vec2 rg;
 #ifdef GE_HASF
-          if(uW2.x>.5) rg=geRippleF(vP.xz,fl,p0,p1,bl)*uW2.w*(.3+.4*min(sp,2.5)+.35*min(uWindK,1.5))*smoothstep(0.,.45,dW)*(1.-.6*t.a); else   /* the shared field's short waves */
+          if(uW2.x>.5) rg=dist>220.?vec2(0.):geRippleF(vP.xz,fl,p0,p1,bl)*(1.-smoothstep(130.,220.,dist))*uW2.w*(.3+.4*min(sp,2.5)+.35*min(uWindK,1.5))*smoothstep(0.,.45,dW)*(1.-.6*t.a); else   /* the shared field's short waves */
 #endif
           rg=dist<uLodD*2.5?mix(ripG(vP.xz*.9-fl*p0*1.4),ripG(vP.xz*.9-fl*p1*1.4+3.7),bl)*(.25+.5*min(sp,3.))*.45:vec2(0.);
           vec3 n=normalize(mix(vec3(0.,1.,0.),ng,min(fade*1.5,1.))+vec3(-wg.x*oc-rg.x,0.,-wg.y*oc-rg.y)*fade);   /* far off, the mesh's own facets flatten out as the open sea's waves do, so the two match */
@@ -11042,13 +11055,15 @@ class PlanetSystem extends PESystem {
         return (sunAt(hS,Ls.y,relS)*(max(Ls.y,0.)*.8+.2)*.45*self*(1.+fw)+ambAt(Ls.y,relS,1.)*1.25)*uExp; }
       vec3 uRoB;   /* the camera for the sky, the air and the planet: lifted to 1 m above the sea when it dives (from below, the air would start inside the planet); the underwater composite covers the rest */
       void main(){ uRoB=uRoB0; { vec3 c0=vec3(0.,-uPR,0.), oc0=uRoB-c0; float l0=length(oc0); if(l0<uPR+1.) uRoB=c0+oc0*((uPR+1.)/l0); } vec2 sp=vUv*2.-1.; vec3 rd=normalize(uFB*uZoom+uRB*sp.x*uAspect+uUB*sp.y), C=vec3(0.,-uPR,0.), oc=uRoB-C; float dE=length(oc); vec3 rdE=toLocal(rd,oc/dE);
+        gl_FragDepth=1.; float t=hitS(oc,rd,uPR,uH);
+        if(t>=0.&&uGeo>.75&&uUnder<=.5){ vec2 q=chartQ(normalize(uRoB+rd*t-C)); if(max(abs(q.x),abs(q.y))<(.5-.5/256.)*uS-8.){ o0=vec4(0.,0.,0.,uOcR>0.||uSeaE>.5?4.9e4:min(t,4.9e4)); return; } }   /* v212: under the island this is all there is to it (as further down): known before the sky is read */
         /* the sky, as the background pass drew it. From higher up, below the flat horizon, the cloud engine's flat world is not what is there: the sky dome's horizon is used instead */
         vec3 cube=textureLod(uSkyCube,normalize(vec3(rdE.x,max(rdE.y,.012),rdE.z)),0.).rgb, sky=cube; if(uSkyMode==0) if(rdE.y>0.||uClR>.5) sky=mix(cube,texture(uSkyF,vUv).rgb,uClK);
           else { vec3 hf=normalize(vec3(uCamF.x,.03,uCamF.z)); float hy=clamp(dot(hf,uCU)/max(dot(hf,uCamF),.05)*uZoom*.5+.5,.02,.98); vec3 hz=vec3(0.);
             for(int k=0;k<5;k++) hz+=texture(uSkyF,vec2(.1+.2*float(k),hy)).rgb; hz*=.2; vec3 ch=textureLod(uSkyCube,hf,0.).rgb; sky=mix(cube,cube*hz/max(ch,vec3(.02)),uClK); }   /* the sky's own gradient, matched in brightness to the cloud sky's horizon */
           if(uSkyMode==0&&uClR<.5&&rdE.y>0.&&rdE.y<.04){ vec3 hf2=normalize(vec3(uCamF.x,.03,uCamF.z)), ch2=textureLod(uSkyCube,hf2,0.).rgb; float hy2=clamp(dot(hf2,uCU)/max(dot(hf2,uCamF),.05)*uZoom*.5+.5,.02,.98); vec3 hz2=vec3(0.); for(int k=0;k<5;k++) hz2+=texture(uSkyF,vec2(.1+.2*float(k),hy2)).rgb; hz2*=.2;
             sky=mix(mix(cube,cube*hz2/max(ch2,vec3(.02)),uClK),sky,smoothstep(0.,.04,rdE.y)); }   /* and a soft hand-over just above the flat horizon */   /* between the flat horizon the cloud sky knows and the planet's lower one: the cloud sky's own horizon colour, averaged across the view (no dark band, no streaks) */
-        float day0=max(smoothstep(-.12,.25,uSunL.y),.05), t=hitS(oc,rd,uPR,uH), lodK=2./(uZoom*uRes.y*uPR*.00307); vec3 col; float outA=6e4; bool ocSkip=false; gl_FragDepth=1.;
+        float day0=max(smoothstep(-.12,.25,uSunL.y),.05), lodK=2./(uZoom*uRes.y*uPR*.00307); vec3 col; float outA=6e4; bool ocSkip=false; gl_FragDepth=1.;
         if(t<0.) col=mix(sky,vec3(.0004,.0005,.0011),uAtmK);   /* past the planet: the sky; from high up, the dark of space (the scattering pass adds the air, the stars and the sun) */
         else { vec3 X=uRoB+rd*t, n=normalize(X-C); vec2 q=chartQ(n); float hw=(.5-.5/256.)*uS; bool tile=abs(q.x)<hw&&abs(q.y)<hw, band=false;
           if(uUnder>.5&&(!tile||uGeo>.75)){ o0=vec4(0.,0.,0.,6e4); return; }   /* the camera is under the sea: this surface is where a ray from 1 m ABOVE the sea would meet it, which is not what the diver sees.
@@ -14998,7 +15013,7 @@ Predator.part('renderer', { fields: ["taa", "taaJ"], methods: {
         T.prog = geProgram(T.src = GE_HEAD + `in vec2 vUv; out vec4 o; ${FXR.glsl.cam} uniform sampler2D uCur,uHist,uScene; uniform vec3 uPRo,uPF,uPR,uPU; uniform vec2 uPx; uniform float uBlend;
       vec3 tm(vec3 c){ return c/(1.+dot(c,vec3(.3,.59,.11))); } vec3 itm(vec3 c){ return c/max(1.-dot(c,vec3(.3,.59,.11)),.02); }   /* blend in a compressed range, so one bright pixel cannot flicker */
       void main(){ vec3 c=tm(texture(uCur,vUv).rgb), mn=c, mx=c;
-        for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ if(x==0&&y==0) continue; vec3 s=tm(texture(uCur,vUv+vec2(x,y)*uPx).rgb); mn=min(mn,s); mx=max(mx,s); }
+        ivec2 I=ivec2(gl_FragCoord.xy), M=textureSize(uCur,0)-1; for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ if(x==0&&y==0) continue; vec3 s=tm(texelFetch(uCur,clamp(I+ivec2(x,y),ivec2(0),M),0).rgb); mn=min(mn,s); mx=max(mx,s); }
         float d=texelFetch(uScene,ivec2(vUv*vec2(textureSize(uScene,0))),0).a; vec3 wp=uRo+rayDir(vUv)*min(d,5e4), q=wp-uPRo; float z=dot(q,uPF);   /* where this.G pixel was last frame */
         vec2 pu=vec2(dot(q,uPR)/uAspect,dot(q,uPU))/max(z,1e-3)*uZoom*.5+.5; float ok=step(0.,z)*step(0.,pu.x)*step(pu.x,1.)*step(0.,pu.y)*step(pu.y,1.);
         vec3 h=clamp(tm(texture(uHist,pu).rgb),mn,mx); o=vec4(itm(mix(c,h,uBlend*ok)),1.); }`);
@@ -16793,7 +16808,9 @@ const GO_FS={
 };
 
 class SeaSim extends PESystem { static key='sea'; static needs = ['tiers'];
-  static uses = ['log', 'commands']; /* asked for when they are there */
+  static uses = ['log', 'commands', 'mirrorNeed']; /* asked for when they are there */
+  /* v212: lending its waves to lakes, rivers and the plain sea, the simulation rests while none of that water can be on screen (30 frames without any): nothing else reads it then */
+  unseen(P){ const M=this.R.mirrorNeed; this.dry=P.simSeen===false||!M||M.inSight(P)?0:(this.dry||0)+1; return this.dry>30; }
   constructor(){ super('water.sea',{label:'Water: sea state and wave simulation',file:'sea_state.js, sea_fft.js',groups:['Ocean'],isOn:P=>P.seaModel===GE_SEAS[1]});
     this.sim=null; this.safe={level:0,half:!EXT_CBF,radix2:!EXT_CBF,dead:false}; this.health={bad:0,ratio:1,n:0}; this.rb=null; this.frame=0; this.testFail=0; }
   /* a GPU that renders in tiles (phones, Apple silicon) */
@@ -16824,6 +16841,7 @@ class SeaSim extends PESystem { static key='sea'; static needs = ['tiers'];
   free(){ const O=this.sim; if(!O) return; [O.noise,O.h0,...O.fa,...O.fb,...O.disp,O.deriv,O.caus,...O.hess].forEach(t=>gl.deleteTexture(t)); [O.h0F,...O.fftF,O.causF,...O.asmF.flat()].forEach(f=>gl.deleteFramebuffer(f)); this.sim=null; }
   /* one step of the sea: the spectrum when the sea state changes, then evolve, the FFT passes, the three layers put together, mipmaps, caustics, the self-check */
   step(P,dt){ const fft=P.seaModel===GE_SEAS[1], on=fft||P.waterField!==false; if(!on){ if(this.sim) this.free(); return; }
+    if(!fft&&this.sim&&this.sim.SP&&this.unseen(P)){ this.owed=0; return; }
     if(!fft&&this.sim&&this.sim.SP&&!this.R.core.capture){ this.owed=(this.owed||0)+dt; this.nth=(this.nth||0)+1; if(this.nth%(GE_TIERS.indexOf(this.R.tiers.now)>=2?2:3)) return; dt=Math.min(this.owed,.2); this.owed=0; }   /* v197: lending its waves to the lakes and the old sea only, it runs every second or third frame */
     const tn=GE_TIERS.indexOf(this.R&&this.R.tiers?this.R.tiers.now:''), N=P.fftRes?(P.fftRes==='256 (desktop)'?256:128):(tn>=3?256:128),   /* grid size by tier, as the demo's quality levels have it */  O=this.alloc(N), B=fft?SeaState.force(P):clamp(SeaState.force(P),1.5,3.2) /* the shared field alone: a light sea, whose ripples and caustics suit any water */, wa=(P.wind||0)*Math.PI/180, sig=B.toFixed(2)+':'+wa.toFixed(3)+':'+N;
     if(O.sig!==sig){ O.sig=sig; O.SP=SeaState.params(O,B,wa); O.spD=true; } const SP=O.SP; O.t=(O.t+dt*(P.seaSpeed??1))%GO_REPEAT; this.setAniso();
@@ -49537,7 +49555,7 @@ uniform sampler2D uScene,uBloom,uRays; ${GE_FALL_FN} ${GE_LENS_DIRT} vec4 gF; ve
         vec3 L=vec3(.299,.587,.114); float lc=dot(c,L), la=dot(a,L), lb=dot(b,L), ld=dot(d,L), le=dot(e,L);
         float mn=min(lc,min(min(la,lb),min(ld,le))), mx=max(lc,max(max(la,lb),max(ld,le))); mn/=1.+mn; mx/=1.+mx;
         float amp=sqrt(clamp(min(mn,1.-mx)/max(mx,1e-4),0.,1.)), w=-amp/mix(8.,4.,uSharp);
-        c=max((c+(a+b+d+e)*w)/(1.+4.*w),0.); } c+=texture(uBloom,uv).rgb*uBloomI+texture(uRays,vUv).rgb*uRaysI*uRayCol; if(uDirtK>0.) c+=geDirt(vUv,uAspect)*texture(uDirtB,vUv).rgb*uDirtK;
+        c=max((c+(a+b+d+e)*w)/(1.+4.*w),0.); } c+=texture(uBloom,uv).rgb*uBloomI; if(uRaysI>0.) c+=texture(uRays,vUv).rgb*uRaysI*uRayCol; if(uDirtK>0.) c+=geDirt(vUv,uAspect)*texture(uDirtB,vUv).rgb*uDirtK;
        c=uTM==1?clamp(pbrNeutral(max(c*uExposure,0.)),0.,1.):uTM==2?clamp(c*uExposure,0.,1.):uTM==3?agxTM(max(c*uExposure,0.)):aces(c*uExposure);c=pow(c,vec3(1./2.2));
        c=(c-.5)*uCon+.5; c=mix(vec3(dot(c,vec3(.299,.587,.114))),c,uSat);
        if(uVib!=0.){ float s=max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b)); c=mix(vec3(dot(c,vec3(.299,.587,.114))),c,1.+uVib*(1.-s)*(uVib>0.?1.5:1.)); } if(uHue!=0.) c=hueShift(c,uHue); c*=uTint;
@@ -50386,6 +50404,7 @@ class GroundCacheSystem extends PESystem {
     if (typeof geTerrainFs === 'function' && typeof GE_TVS !== 'undefined') { /* the ground's own shader (terrain/shaders.js); without it there is nothing to cache */
       this.pB = geProgramLater(geTerrainFs('#define GE_GCBAKE 1\n#undef GE_GBUF\n#undef GE_EMIT\n#undef GE_GEM\n#undef GE_FIELD\n#undef GE_FFTSEA\n#undef GE_PRINTS\n'), GE_TVS, 'ground cache, filling');
       this.pR = geProgramLater(geTerrainFs('#define GE_GCREAD 1\n'), GE_TVS, 'ground from the cache');
+      this.pR._vsOnly = 1; /* the height texture is read by its vertex shader alone, which has a limit of its own */
     }
     Predator.define({ passGroundCache(X) {
         S.frame(X);
@@ -50437,9 +50456,44 @@ class GroundCacheSystem extends PESystem {
     this.fbs.push(this.fr);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
+  /* v212: what only depends on the land, at the height map's own size, so reading it between texels gives what the eight reads it stands for gave. Layer 0: height, sea flag, height
+     differences left - right and back - front; layer 1: the wide shade (hollows), two slow noises of the colour drift */
+  still(U) {
+    const N = GE_N, A = gl.TEXTURE_2D_ARRAY, p = this.pS || (this.pS = geProgram(GE_HEAD + `layout(location=0) out vec4 o0; layout(location=1) out vec4 o1; uniform sampler2D uT; uniform float uS; uniform int uN; ${GE_NOISE_T}   /* the same noise as the ground's own shader has now (from a texture, or worked out), or the patches would not meet those of the blocks drawn in full */
+      float h(ivec2 q){ return texelFetch(uT,clamp(q,ivec2(0),ivec2(uN-1)),0).r; }
+      void main(){ ivec2 c=ivec2(gl_FragCoord.xy); vec4 t=texelFetch(uT,c,0); vec2 x=((vec2(c)+.5)/float(uN)-.5)*uS; float cell=uS/float(uN);
+        o0=vec4(t.r,t.a,h(c-ivec2(1,0))-h(c+ivec2(1,0)),h(c-ivec2(0,1))-h(c+ivec2(0,1)));
+        o1=vec4(1.-((h(c-ivec2(3,0))+h(c+ivec2(3,0))+h(c-ivec2(0,3))+h(c+ivec2(0,3)))*.25-t.r)/(cell*3.)*1.5,noise(vec3(x*.0032,7.1))*.65+noise(vec3(x*.013,3.3))*.35,noise(vec3(x*.0021,11.7)),0.); }`));
+    if (!this.st) {
+      this.st = gl.createTexture();
+      gl.bindTexture(A, this.st);
+      gl.texStorage3D(A, 1, FULL.internal, N, N, 2); /* the height texture's own format */
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
+        gl.texParameteri(A, k, v);
+      this.stF = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.stF);
+      gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, this.st, 0, 0);
+      gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, this.st, 0, 1);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+      gl.bindTexture(A, null);
+    }
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.CULL_FACE);
+    geUse(p, { uT: U.uT, uS: U.uS, uN: U.uN, uNz: U.uNz });
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.stF);
+    gl.viewport(0, 0, N, N);
+    gl.bindVertexArray(quadVAO);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    this.stN = this.R.core.frameN;
+    this.stS = U.uS;
+    this.stV = GE_VF;
+  }
   /* everything to be drawn again */
   forget() {
     const t = this.R.core.time; /* again within 3 s: the land is still changing (a season, a slider), so wait for it to come to rest */
+    this.stN = null;
     this.hold = t - (this.lastForget ?? -99) < 3 ? t + 1.5 : t;
     this.lastForget = t;
     for (const r of this.rings) {
@@ -50504,6 +50558,8 @@ class GroundCacheSystem extends PESystem {
       this.steep = null;
       this.forget(); /* the box itself is not kept: a change to the land is rare, and a second of filling is not seen */
     }
+    if (this.stN == null || this.stS !== U.uS || this.stV !== GE_VF || this.R.core.frameN - this.stN > 60 || this.R.core.frameN < this.stN)
+      this.still(U); /* and once a second, should the land have changed in a way nobody told */
     this.follow(X.eye, X.cam, X);
     if (this.R.core.time >= (this.hold || 0) || this.R.core.time < (this.lastForget || 0))
       this.fill(X, P);
@@ -50776,6 +50832,9 @@ class GroundCacheSystem extends PESystem {
       gl.activeTexture(gl.TEXTURE26);
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.nrm);
       gl.uniform1i(p.u.uGn, 26);
+      gl.activeTexture(gl.TEXTURE23);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.st);
+      gl.uniform1i(p.u.uGcS, 23);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindVertexArray(emptyVAO);
       t += G.gridDraw(stride, F, false, own ? p : null, LV);
@@ -50823,7 +50882,7 @@ const GE_GCACHE_GLSL = `
 #endif
 #ifdef GE_GCREAD
 #define GC_PMAX .5
-  uniform sampler2DArray uGc,uGn; uniform vec4 uGcR[${GE_GCACHE_RINGS}]; uniform vec2 uGcP;   /* uGcP: parallax strength, distance where the fine normals end */
+  uniform sampler2DArray uGc,uGn,uGcS; uniform vec4 uGcR[${GE_GCACHE_RINGS}]; uniform vec2 uGcP;   /* uGcP: parallax strength, distance where the fine normals end */
   void gcRing(int k,vec2 xz,vec3 E,float dist,vec2 dx,vec2 dy,out vec4 a,out vec4 b){ float w=.5/uGcR[k].z, L=float(k); dx*=w; dy*=w; vec2 u=xz*w;
     b=textureGrad(uGn,vec3(u,L),dx,dy);
     if(uGcP.x>0.&&dist<48.&&b.a>.002){ u+=E.xz/max(E.y,.3)*b.a*GC_PMAX*uGcP.x*(1.-smoothstep(24.,48.,dist))*(b.z-.5)*w; b=textureGrad(uGn,vec3(u,L),dx,dy); }   /* parallax: the ground slides toward the eye by its own height */
@@ -51545,6 +51604,16 @@ class MirrorNeedSystem extends PESystem {
     }
     const m = .05, k = v => Math.min(1, Math.max(0, v * .5 + .5));
     return x1 < x0 ? null : [Math.max(0, k(x0) - m), Math.max(0, k(y0) - m), Math.min(1, k(x1) + m), Math.min(1, k(y1) + m)];
+  }
+  /* v212: can any water be on screen? The sea by the last answer, lakes and rivers by the blocks in view. true while not known (water/sea_fft.js rests its waves on it) */
+  inSight(P) {
+    const K = this.R.terrain.bk, W = this.R.water;
+    if (P.mirrorSeen === false || !K || this.frames < 2 || this.last !== null || W.uw && W.uw.under)
+      return true;
+    for (let c = 0; c < 256; c++)
+      if (K.wet[c] && K.vis[c])
+        return true;
+    return false;
   }
   stats() {
     const r = this.last;
@@ -52915,7 +52984,8 @@ GameEngine.schema.Performance = Object.assign(GameEngine.schema.Performance || {
    Small savings inside other systems' shaders, found with tools/probe, each with its switch here. It only hands the switches to the shaders (uLw).
    cliffTop    ground: the texture laid on from above is not read on faces so steep that it hardly shows
    mistTap     waterfalls: one filtered shadow lookup for a puff of mist instead of nine
-   Settings (group Performance): cliffTop, mistTap.
+   simSeen     the wave simulation rests while no water is on screen (used in water/sea_fft.js)
+   Settings (group Performance): cliffTop, mistTap, simSeen.
    ===================================================================== */
 class LessWorkSystem extends PESystem {
   static key = 'lessWork';
@@ -52939,6 +53009,7 @@ class LessWorkSystem extends PESystem {
 }
 Predator.auto(LessWorkSystem, 'LessWork');
 GameEngine.schema.Performance = Object.assign(GameEngine.schema.Performance || {}, { cliffTop: { v: true, label: 'Cliffs: skip the texture from above where it hardly shows (off = read everywhere)' },
+  simSeen: { v: true, label: 'Wave simulation: rests while no water is on screen (not with the FFT ocean; off = always runs)' },
   mistTap: { v: true, label: 'Waterfall mist: one shadow lookup a puff (off = nine)' } });
 
 /* =====================================================================

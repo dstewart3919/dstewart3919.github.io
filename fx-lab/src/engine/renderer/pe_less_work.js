@@ -3,7 +3,8 @@
    Small savings inside other systems' shaders, found with tools/probe, each with its switch here. It only hands the switches to the shaders (uLw).
    cliffTop    ground: the texture laid on from above is not read on faces so steep that it hardly shows
    mistTap     waterfalls: one filtered shadow lookup for a puff of mist instead of nine
-   Settings (group Performance): cliffTop, mistTap.
+   simSeen     the wave simulation rests while no water is on screen (used in water/sea_fft.js)
+   Settings (group Performance): cliffTop, mistTap, simSeen.
    ===================================================================== */
 class LessWorkSystem extends PESystem {
   static key = 'lessWork';
@@ -27,4 +28,5 @@ class LessWorkSystem extends PESystem {
 }
 Predator.auto(LessWorkSystem, 'LessWork');
 GameEngine.schema.Performance = Object.assign(GameEngine.schema.Performance || {}, { cliffTop: { v: true, label: 'Cliffs: skip the texture from above where it hardly shows (off = read everywhere)' },
+  simSeen: { v: true, label: 'Wave simulation: rests while no water is on screen (not with the FFT ocean; off = always runs)' },
   mistTap: { v: true, label: 'Waterfall mist: one shadow lookup a puff (off = nine)' } });

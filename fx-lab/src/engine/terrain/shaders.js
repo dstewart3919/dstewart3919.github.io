@@ -27,7 +27,7 @@ const geTerrainFs = (defs = '') => GE_VIEWMAP_HEAD.replace(/^(#version[^\n]*\n)/
         uniform sampler2DArray uMat,uMat2; uniform sampler2D uRel,uRelM,uMac; uniform vec3 uMacD; uniform int uBake; uniform float uBedK,uGI,uHB,uBump,uLodD,uNrm,uPar,uPom,uUnder,uRelK,uRelO,uRelS; uniform vec3 uTS; float gH,gDist,gRo,gAo; vec3 gN,gE; vec2 gNx,gPo;${GE_PRINT_FS}${GE_GS_FS}${GE_NOISE_T}
         /* one tileable material per id (albedo + height in alpha). Rock is triplanar so cliffs do not stretch; a second, larger-scale sample and slow noise hide the repeat */
         ${GE_TEM_GLSL}   /* v181: a ground layer may give off light (materials/pe_emissive_mat.js) */
-        vec2 gDx,gDy;
+        vec2 gDx,gDy; vec3 gPx,gPy;
         /* a tile sampled without a visible repeat (after Inigo Quilez): slow noise picks two of eight shifted copies and cross-fades them, keeping the stronger features */
         /* parallax occlusion: from the top of the relief, step the view ray down into the texture until it is under the surface, then interpolate the crossing.
            d = how far a point at height h shows from its own place, per unit of (h - .5). gPN = steps for this pixel (1 = the single offset step) */
@@ -46,9 +46,10 @@ const geTerrainFs = (defs = '') => GE_VIEWMAP_HEAD.replace(/^(#version[^\n]*\n)/
         /* one tileable material per id (albedo + height in alpha). As the camera pulls back the tile is swapped for a 5x larger copy of itself, so there is always a pattern to see instead of a flat repeat; rock is triplanar */
         /* Tile size does not follow each pixel's distance (that shows as the texture sliding while you zoom). The whole frame uses one size, chosen from how far the camera is;
            when that changes, the new size is faded in over about a second (uTS = size now, size coming in, how far the fade has got) */
-        vec4 matS(int id,float L,vec3 p,float ss,float sc){ if(id==4||id==25){ vec3 w=pow(abs(gN),vec3(4.)); w/=w.x+w.y+w.z; vec4 tt=vec4(0.); if(uLw.x<.5) tt=matTex(L,p.xz*ss,ss)*w.y;
-            else if(w.y>.02){ tt=matTex(L,p.xz*ss,ss)*w.y; float fy=smoothstep(.02,.06,w.y); gNx*=fy; gRo=mix(uMA[id].a,gRo,fy); gAo=mix(1.,gAo,fy); }   /* v211: on a face over 68 degrees the view from above adds nothing */
-            return tt+texture(uMat,vec3(p.zy*ss,L))*w.x+texture(uMat,vec3(p.xy*ss,L))*w.z; }
+        vec4 matS(int id,float L,vec3 p,float ss,float sc){ if(id==4||id==25){ vec3 w=pow(abs(gN),vec3(4.)); w/=w.x+w.y+w.z; if(uLw.x>.5){ w=max(w-.02,0.); w/=w.x+w.y+w.z; } vec4 tt=vec4(0.); if(uLw.x<.5) tt=matTex(L,p.xz*ss,ss)*w.y;
+            else if(w.y>0.){ tt=matTex(L,p.xz*ss,ss)*w.y; float fy=smoothstep(0.,.04,w.y); gNx*=fy; gRo=mix(uMA[id].a,gRo,fy); gAo=mix(1.,gAo,fy); }   /* v211: on a face over 68 degrees the view from above adds nothing */
+            if(uLw.x<.5) return tt+texture(uMat,vec3(p.zy*ss,L))*w.x+texture(uMat,vec3(p.xy*ss,L))*w.z;
+            if(w.x>0.) tt+=textureGrad(uMat,vec3(p.zy*ss,L),gPx.zy*ss,gPy.zy*ss)*w.x; if(w.z>0.) tt+=textureGrad(uMat,vec3(p.xy*ss,L),gPx.xy*ss,gPy.xy*ss)*w.z; return tt; }   /* v212: each of the three sides only where it shows */
           return matTex(L,p.xz*ss+(sc>.99?0.:.37),ss); }
         vec3 matCol(int id,vec3 p,out float ro){ float s=uMB[id].a, L=float(id), sa=mix(1.,uTS.x,uMB[id].y), sb=mix(1.,uTS.y,uMB[id].y), fz=sa==sb?0.:uTS.z; vec4 t=vec4(0.); gNx=vec2(0.); gRo=uMA[id].a; gAo=1.;
           gPo=(gDist<48.&&id!=4&&id!=25&&sa>.99&&fz<.01)?gE.xz/max(gE.y,.3)*uMB[id].x*uPar*(1.-smoothstep(24.,48.,gDist)):vec2(0.);
@@ -61,16 +62,27 @@ const geTerrainFs = (defs = '') => GE_VIEWMAP_HEAD.replace(/^(#version[^\n]*\n)/
         float hmx(float w,float h0,float h1){ return clamp(w+(h1-h0)*uHB*(1.-abs(2.*w-1.)),0.,1.); }
 #ifdef GE_GCREAD
 #define GE_GCNZ .5
+#define GE_GCMV g1.y
+#define GE_GCMH g1.z
+#define GE_GCAO g1.x
 #define GE_GCNZ2 fbm(vec3(vP.xz*.06,7.),3)
 #define GE_GCRM vec4(0.)
 #else
 #define GE_GCNZ fbm(vec3(vP.xz*.06,7.),3)
 #define GE_GCNZ2 nz
+#define GE_GCMV noise(vec3(vP.xz*.0032,7.1))*.65+noise(vec3(vP.xz*.013,3.3))*.35
+#define GE_GCMH noise(vec3(vP.xz*.0021,11.7))
+#define GE_GCAO 1.-((texture(uT,uc-vec2(t3,0.)).r+texture(uT,uc+vec2(t3,0.)).r+texture(uT,uc-vec2(0.,t3)).r+texture(uT,uc+vec2(0.,t3)).r)*.25-t.r)/(cell*3.)*1.5
 #define GE_GCRM texture(uRelM,uc)
 #endif   /* v211: from the cache the slow noise is only used in the swash, and the erosion masks not at all */
         void main(){ geGemInit(); geLmIn=1.; /* baked light map (lighting/pe_lightmap.js) */ ${typeof GE_HOLE_MAIN !== 'undefined' ? GE_HOLE_MAIN : ''} if(uClip==1&&vP.y<uClipY) discard; vec2 uc=clamp(vP.xz/uS+.5,0.,1.); float tx=1./float(uN), cell=uS*tx;
+#ifdef GE_GCREAD
+          vec4 g0=texture(uGcS,vec3(uc,0.)), g1=texture(uGcS,vec3(uc,1.)), t=vec4(g0.x,0.,0.,g0.y), w=texture(uW,uc), sh=texture(uSh,uc);   /* v212: slope, wide shade and the slow colour drift only change with the land: baked at the height map's own size (pe_ground_cache.js), which gives the same numbers */
+          float hL=g0.z, hR=0., hB=g0.w, hT=0.;
+#else
           vec4 t=texture(uT,uc), w=texture(uW,uc), sh=texture(uSh,uc);
           float hL=texture(uT,uc-vec2(tx,0.)).r, hR=texture(uT,uc+vec2(tx,0.)).r, hB=texture(uT,uc-vec2(0.,tx)).r, hT=texture(uT,uc+vec2(0.,tx)).r; /* fine relief from the erosion grid: slope the 256 height map cannot hold, so gullies and ridges shade (and turn to rock) at four times the mesh's detail */
+#endif
           vec4 rl=texture(uRel,uc), rm=GE_GCRM; float rk=uRelK*(1.-smoothstep(.3,1.2,w.r)); vec3 n=normalize(vec3(hL-hR-rl.x*rk*2.*cell,2.*cell,hB-hT-rl.y*rk*2.*cell));
           if(uGcCut>.5){ vec2 q=vec2(hL-hR,hB-hT)/(2.*cell); float s2=dot(q,q); if(uGcCut<1.5?s2<1.1:s2>1.3) discard; }   /* v211: 1 = only what is steep (the full shader), 2 = only what is not (from the cache) */
           float dist=length(vP-uEye); if(uUnder>.5&&dist>120.&&vP.y<uUW.y-1.){ o0=vec4(0.,0.,0.,min(dist,4.9e4)); return; }   /* a diver cannot see sea bed this far: the underwater composite fogs it to the water's colour, so it is not shaded */
@@ -85,7 +97,7 @@ const geTerrainFs = (defs = '') => GE_VIEWMAP_HEAD.replace(/^(#version[^\n]*\n)/
 #ifdef GE_GCBAKE
           gDist=0.;   /* every texel at full detail: how far it is seen from is dealt with where it is read */
 #endif
-          gE=-V; gDx=dFdx(vP.xz); gDy=dFdy(vP.xz); gPN=uPom>.5?clamp(ceil(5.*(1.-dist/14.)*(1.25-gE.y)),1.,5.):1.;   /* more steps close up and at low angles; the single offset step past 14 m */
+          gE=-V; gPx=dFdx(vP); gPy=dFdy(vP); gDx=gPx.xz; gDy=gPy.xz; gPN=uPom>.5?clamp(ceil(5.*(1.-dist/14.)*(1.25-gE.y)),1.,5.):1.;   /* more steps close up and at low angles; the single offset step past 14 m */
           /* Far ground comes from the baked ground texture: every layer, border and rule below was blended once, from above, into one map with mipmaps.
              A distant pixel does one lookup instead of the whole blend; near the camera the blend runs live, and the two cross-fade between uMacD.x and uMacD.y metres. */
           float mk=uMacD.z*smoothstep(uMacD.x,uMacD.y,dist); vec3 col=vec3(0.), ac=vec3(0.); float ro=.9, hf=.5; vec2 nf=vec2(0.); int top=0;
@@ -160,7 +172,7 @@ ${GE_GS_WET}
             swF=clamp(front*(.45+.9*lace)+swS*(ph<.3?.22*lace:.5*smoothstep(.45,.8,strk)*(1.-up)*up*2.),0.,1.)*smoothstep(.02,.1,sh.g);
             wet=max(wet,max(swS,(1.-smoothstep(uSw.x*.75,uSw.x*1.35+.2,hsw+(GE_GCNZ2-.5)*.3))*.9)); }
           col*=1.-.42*wet*(1.-gBed*smoothstep(0.,.3,du)); ro=mix(ro,.06,wet); if(swS>0.) col=mix(col,col*vec3(.72,.9,.94),swS*.6);
-          if(uMacro.x>0.&&du<=.01){ float mv=noise(vec3(vP.xz*.0032,7.1))*.65+noise(vec3(vP.xz*.013,3.3))*.35, mh=noise(vec3(vP.xz*.0021,11.7));   /* the satellite look: wide patches of drier, greener, redder ground over the land */
+          if(uMacro.x>0.&&du<=.01){ float mv=GE_GCMV, mh=GE_GCMH;   /* the satellite look: wide patches of drier, greener, redder ground over the land */
             col*=max(vec3(.3),1.+uMacro.x*((mv-.5)*vec3(.55,.42,.3)+(mh-.5)*vec3(.12,-.2,.08))); }
           ${GE_PRINT_MAIN}int ci; float shd=geShadow(vP,n,ci)*prS, nl=max(dot(n,uSunL),0.); vec3 sun=uSunC*nl*shd+geSpot(vP,n); geGB2(n,col,ro);
           vec3 gb=vec3(0.); if(uGI>0.&&uMacD.z>.5){ vec3 mc=textureLod(uMac,uc,4.).rgb; gb=mc*mc*uSunC*max(uSunL.y,0.)*uGI*.45; }   /* v146: one bounce: sunlight off the ground around this point (its baked colour, blurred) lights faces that look down or sideways */
@@ -183,7 +195,7 @@ ${GE_GS_WET}
             vec3 gn=normalize(vec3(fract(gr*7.13),fract(gr*3.71)+.6,fract(gr*5.37))-vec3(.5,.5,.5)); float lum=dot(col,vec3(.3,.6,.1));
             spec+=pow(max(dot(gn,normalize(uSunL-V)),0.),900.)*step(.55,gr)*uMacro.y*(1.+1.5*gsC*uWinP.z)*40.*nl*shd*(1.-wet)*smoothstep(.12,.35,lum)*(1.-smoothstep(25.,70.,gd))*(1.-smoothstep(.35,.6,slope)); } }
           gGl=uSunC*((spec-spec0)+spec0*wet)*ambK;   /* v181: the sparkle and the wet sheen, for the emissive layer (glintEm) */
-          float t3=tx*3., ao=clamp(1.-((texture(uT,uc-vec2(t3,0.)).r+texture(uT,uc+vec2(t3,0.)).r+texture(uT,uc-vec2(0.,t3)).r+texture(uT,uc+vec2(0.,t3)).r)*.25-t.r)/(cell*3.)*1.5,.4,1.); ao*=mix(1.,rl.z,uRelO);
+          float t3=tx*3., ao=clamp(GE_GCAO,.4,1.); ao*=mix(1.,rl.z,uRelO);
           vec3 lit=col*(sun*mix(1.,ao,.35)+ambW*ao)+uSunC*spec*ambK; if(prW>0.) lit+=uAmbS*1.4*prW*(.03+.97*pow(1.-max(dot(n,-V),0.),5.));   /* water seeped into a print mirrors the sky */
           if(uAnime>0.&&du<=.01){ vec3 W=geCelWhite(uSunC,uAmbS,uSunL); lit=mix(lit,geCelBands(lit,max(W.r,max(W.g,W.b)),5.),uAnime); }   /* the anime look: flat bands above the water */ bool fin=uView==0||uView==7;
           if(swF>0.) lit=mix(lit,uSunC*(.25+.75*shd)*max(uSunL.y*.8+.2,0.)*.32+uAmbS*.9,swF);

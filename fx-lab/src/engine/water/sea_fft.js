@@ -59,7 +59,9 @@ const GO_FS={
 };
 
 class SeaSim extends PESystem { static key='sea'; static needs = ['tiers'];
-  static uses = ['log', 'commands']; /* asked for when they are there */
+  static uses = ['log', 'commands', 'mirrorNeed']; /* asked for when they are there */
+  /* v212: lending its waves to lakes, rivers and the plain sea, the simulation rests while none of that water can be on screen (30 frames without any): nothing else reads it then */
+  unseen(P){ const M=this.R.mirrorNeed; this.dry=P.simSeen===false||!M||M.inSight(P)?0:(this.dry||0)+1; return this.dry>30; }
   constructor(){ super('water.sea',{label:'Water: sea state and wave simulation',file:'sea_state.js, sea_fft.js',groups:['Ocean'],isOn:P=>P.seaModel===GE_SEAS[1]});
     this.sim=null; this.safe={level:0,half:!EXT_CBF,radix2:!EXT_CBF,dead:false}; this.health={bad:0,ratio:1,n:0}; this.rb=null; this.frame=0; this.testFail=0; }
   /* a GPU that renders in tiles (phones, Apple silicon) */
@@ -90,6 +92,7 @@ class SeaSim extends PESystem { static key='sea'; static needs = ['tiers'];
   free(){ const O=this.sim; if(!O) return; [O.noise,O.h0,...O.fa,...O.fb,...O.disp,O.deriv,O.caus,...O.hess].forEach(t=>gl.deleteTexture(t)); [O.h0F,...O.fftF,O.causF,...O.asmF.flat()].forEach(f=>gl.deleteFramebuffer(f)); this.sim=null; }
   /* one step of the sea: the spectrum when the sea state changes, then evolve, the FFT passes, the three layers put together, mipmaps, caustics, the self-check */
   step(P,dt){ const fft=P.seaModel===GE_SEAS[1], on=fft||P.waterField!==false; if(!on){ if(this.sim) this.free(); return; }
+    if(!fft&&this.sim&&this.sim.SP&&this.unseen(P)){ this.owed=0; return; }
     if(!fft&&this.sim&&this.sim.SP&&!this.R.core.capture){ this.owed=(this.owed||0)+dt; this.nth=(this.nth||0)+1; if(this.nth%(GE_TIERS.indexOf(this.R.tiers.now)>=2?2:3)) return; dt=Math.min(this.owed,.2); this.owed=0; }   /* v197: lending its waves to the lakes and the old sea only, it runs every second or third frame */
     const tn=GE_TIERS.indexOf(this.R&&this.R.tiers?this.R.tiers.now:''), N=P.fftRes?(P.fftRes==='256 (desktop)'?256:128):(tn>=3?256:128),   /* grid size by tier, as the demo's quality levels have it */  O=this.alloc(N), B=fft?SeaState.force(P):clamp(SeaState.force(P),1.5,3.2) /* the shared field alone: a light sea, whose ripples and caustics suit any water */, wa=(P.wind||0)*Math.PI/180, sig=B.toFixed(2)+':'+wa.toFixed(3)+':'+N;
     if(O.sig!==sig){ O.sig=sig; O.SP=SeaState.params(O,B,wa); O.spD=true; } const SP=O.SP; O.t=(O.t+dt*(P.seaSpeed??1))%GO_REPEAT; this.setAniso();
