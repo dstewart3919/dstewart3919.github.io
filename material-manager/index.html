@@ -4203,6 +4203,845 @@ shellVs: head + K.shellVs, shellFs: fzHead + 'in vec3 vP,vN,vO,vNo; in vec2 vUv;
 holeFs: fzHead + 'in vec4 vT; in vec2 vUv; out vec4 o; uniform sampler2D uTH;\n' + K.holeFs, lmapVs: head + K.lmapVs, lmapFs: head + K.lmapFs, splatVs: head + K.splatVs, splatFs: head + K.splatFs };
 return { look, head, noise, pattern, pom, light, brdf, vs, fs, floorVs, floorFs, bgFs, backFs, depthFs, lib: noise + pattern + pom + light + brdf };
 })();
+const PE_MATINFO = (() => {
+const STYLES = ['modern', 'traditional', 'rustic', 'industrial', 'commercial', 'luxury', 'farm', 'medieval', 'desert', 'tropical', 'military', 'scifi', 'play'];
+const PTG_REAL = { road: [p => p.lanes * 3.5, 12], zebra: [6, 10], parking: [p => p.stalls * 2.5, 12], snowroad: [p => p.lanes * 3.5, 60], manhole: [p => .3 / p.radius, 15], rail: [p => p.sleepers * .6, 180], dirt: [3, 80], gravel: [p => p.size * .03, 15], cobble: [p => p.count * .1, 18],
+pavers: [p => p.units * .1, 6], hex: [p => ({ large: 1.6, medium: 1.2, small: .5 })[p.size], 5], slabs: [p => p.slabs * .6, 10], tactile: [p => p.slabs * .4, 5], grasspave: [p => p.cells * .1, 40], planks: [p => p.boards * .14, 8], tiles: [p => p.tiles * .2, 2], brickwall: [p => p.bricks * .225, 10], wall: [p => p.count * .22, 35],
+roof: [p => p.cols * .22, 45], shingles: [p => p.tabs * .333, 6], corrugated: [p => p.waves * .076, 18], plate: [p => p.lugs * .035, 2], grating: [p => p.bars * .03, 30], scifi: [2, 25], mud: [p => p.plates * .1, 20], sand: [p => p.ripples * .07, 12], cliff: [4, 200], mudroad: [3, 90], parquet: [p => p.units * .07, 1], pebbles: [p => p.count * .035, 14],
+cmu: [p => p.blocks * .4, 8], slate: [p => p.cols * .25, 8], stucco: [1.5, 4], ice: [2, 8], footpath: [2, 25], ploughed: [p => p.rows * .3, 120], formwork: [p => p.boards * .15, 5], logs: [p => p.logs * .25, 90], rivets: [p => p.plates * .8, 10], rocky: [1.5, 50], clay: [2, 25], trampled: [1.2, 40], lawn: [1, 30], meadow: [1.5, 60],
+savanna: [1.5, 50], patchy: [2, 35], grassrocks: [2, 80], wetbeach: [2, 15], dunes: [8, 300], sandprints: [1.6, 25], seaweed: [1.5, 25], desertpave: [.8, 15], powder: [2, 40], snowprints: [1.6, 90], sastrugi: [3, 90], melting: [2, 45], skitracks: [2, 40], frozenleaves: [.6, 5], glacier: [6, 250], hoarfrost: [.3, 6], blackice: [2.5, 5], rink: [4, 1],
+lilypads: [1.5, 8], duckweed: [.5, 3], peatbog: [2, 90], reedbed: [1.5, 60], swamproots: [2, 120], leaflitter: [.8, 20], pineneedles: [.4, 10], treeroots: [1.5, 100], mosscarpet: [.6, 25], mulch: [.6, 22], tramtrack: [2.9, 30], speedbump: [3, 70], brickroad: [p => p.units * .1, 10], gravelroad: [3.5, 70], concreteroad: [p => p.slabs * 3, 8],
+flagstone: [p => p.count * .35, 14], ashlar: [p => p.rows * .3, 20], perforated: [p => p.holes * .012, 2], welded: [p => p.panels * .6, 4], circuit: [.12, 1], hazard: [1.5, 2], tyre: [.3, 9], carpet: [.8, 6], terrazzo: [1, .4], marble: [p => p.tiles > 1 ? p.tiles * .6 : 1.5, .6], mosaic: [p => p.tiles * .02, 1.5], floorboards: [p => p.boards * .12, 2],
+rubberfloor: [p => p.studs * .05, 2.5], burlap: [p => p.threads * ({ jute: .0025, canvas: .0016, wool: .002, denim: .001 })[p.cloth], .8], leather: [.25, .6], quilted: [p => p.size * .12, 18], lava: [3, 120], rockface: [4, 220], scoria: [.6, 25], crystals: [.4, 60], seafloor: [2, 90], scales: [p => p.rows * .05, 6], bark: [.8, 35],
+honeycomb: [p => ({ large: .06, medium: .08, small: .1 })[p.size], 6], organic: [.8, 25], chippedpaint: [1, 1.5], fancobble: [p => p.fans * .6, 14], interlock: [p => p.units * .2, 6], thatch: [1.6, 60], siding: [p => p.boards * ({ clap: .12, shake: .15, batten: .28 })[p.style], 14], facade: [p => p.floors * 3.5, 120], mossycliff: [4, 220], moon: [20, 900],
+granite: [.6, .2], travertine: [p => p.tiles > 1 ? p.tiles * .6 : 1.5, 1], plaid: [p => p.repeat * .15, .7], wicker: [p => p.strands * .014, 6], fracturedice: [1.2, 8] };
+const PAT = { none: [[1, 1], [1, 1], 0], brushed: [[.3, .3], [2, 2], .3], pitted: [[.11, .11], [6, 6], 2.5], patches: [[.45, .45], [3, 3], 1.5], spangle: [[.11, .11], [6, 6], 1.2], speckle: [[.16, .16], [6, 6], 1.5], brick: [[.675, .45], [2, 3], 10], veins: [[.5, .5], [3, 3], .5],
+strata: [[.4, .4], [3, 3], 10], wood: [[.2, .6], [3, 2], .8], tiles: [[.8, .8], [1, 1], 2], weave: [[.05, .05], [5, 5], .7], fuzz: [[.09, .09], [4, 4], 3], leather: [[.06, .06], [6, 6], .6], flakes: [[.1, .1], [2, 2], 0], carbon: [[.056, .056], [6, 6], .3], cracks: [[.45, .45], [3, 3], 15], grains: [[.14, .14], [6, 6], 4],
+bark: [[.4, .4], [2, 2], 25], ripples: [[.5, .5], [4, 4], 15], cells: [[.07, .07], [6, 6], 2], stones: [[.18, .18], [6, 6], 14], stripes: [[.6, .6], [3, 3], 1], spots: [[.4, .4], [4, 4], 1], scales: [[.2, .2], [4, 4], 4], camo: [[1, 1], [3, 3], 0], wrinkles: [[.2, .2], [5, 5], 2], nebula: [[.6, .6], [3, 3], 0],
+'mesh0': [[.42, .42], [2, 2], 5], 'mesh1': [[.35, .35], [4, 4], 3], 'mesh2': [[.35, .35], [3, 3], 5], 'mesh3': [[.25, .25], [2, 2], .8], 'ribs0': [[.4, .4], [2, 2], 9], 'ribs1': [[1.8, 1.8], [1, 1], 28], 'ribs2': [[1.2, 1.6], [2, 1], 60], 'ribs3': [[.72, .72], [2, 2], 5], 'ribs4': [[.3, .3], [3, 3], 9],
+'armour0': [[1.2, 1.2], [2, 2], 7], 'armour1': [[1, 1.2], [2, 2], 22], 'armour2': [[1, 1.2], [2, 2], 45], 'grid0': [[1.6, 1.6], [2, 2], 0], 'grid1': [[.09, .09], [6, 6], 0], 'grid2': [[.8, .8], [2, 2], 1], motif: [[1, 1], [1, 1], 1], 'motif0': [[1.2, 1.2], [1, 1], .3], 'motif1': [[.8, .8], [2, 2], 5], 'motif2': [[.12, .12], [5, 5], .5],
+'motif3': [[.6, .6], [2, 2], 1.5], 'motif4': [[.8, .8], [1, 1], .5], 'motif5': [[.9, .9], [2, 2], 0], 'motif6': [[.6, .6], [2, 2], 0], 'motif7': [[.4, .3], [2, 2], 0], 'motif8': [[.032, .032], [6, 6], .3], 'cells1': [[.055, .055], [8, 8], 1], 'cells2': [[.07, .07], [6, 6], 2.5], 'speckle1': [[.2, .2], [5, 5], .5], 'fuzz1': [[.11, .11], [6, 6], 12] };
+const SIZE = { 'wood.plywood': [[.4, 1.2], [3, 1], .4], 'wood.osb': [[.3, .3], [4, 4], 1.5], 'wood.mdf': [[.08, .08], [6, 6], .2], 'wood.cork': [[.06, .06], [8, 8], .8], 'wood.barn': [[.2, .8], [4, 2], 4], 'wood.charred': [[.35, .5], [3, 2], 9], 'wood.bookcase': [[.6, .9], [2, 2], 6], 'wood.burl': [[.3, .3], [3, 3], .2],
+'stone.drywall': [[.12, .12], [8, 8], .25], 'stone.polished_concrete': [[.3, .3], [5, 5], .3], 'stone.cracked_concrete': [[.9, .9], [2, 2], 8], 'stone.aggregate': [[.12, .12], [8, 8], 6], 'stone.adobe': [[.3, .3], [5, 5], 8], 'stone.rammed_earth': [[.7, .7], [3, 3], 9], 'stone.zellige': [[.4, .4], [3, 3], 1.5], 'stone.venetian_plaster': [[.6, .6], [3, 3], .3],
+'stone.quartz': [[.1, .1], [8, 8], .1], 'stone.basalt': [[.2, .2], [4, 4], 5], 'stone.limestone': [[.6, .6], [3, 3], 2], 'stone.sandstone': [[.6, .6], [3, 3], 3], 'stone.plaster': [[.35, .35], [6, 6], .8], 'interior.linoleum': [[.35, .35], [4, 4], .1], 'interior.laminate': [[.07, .07], [8, 8], .05], 'interior.ceiling_tile': [[.15, .15], [4, 4], 3], 'interior.walnut_panel': [[.48, .48], [2, 2], 10], 'interior.stained_concrete': [[.9, .9], [3, 3], .3], 'interior.cork_board': [[.06, .06], [8, 8], .5],
+'interior.venetian_blind': [[.42, .42], [2, 2], 9], 'interior.wallpaper_stripe': [[.4, .4], [2, 2], 0], 'interior.wallpaper_dots': [[.5, .5], [2, 2], .1], 'interior.grout': [[.05, .05], [6, 6], .5], 'interior.tongue_groove': [[.6, .6], [2, 2], 5], 'wall.acoustic_foam': [[.2, .2], [5, 5], 40], 'wall.glass_block': [[.8, .8], [1, 1], 8], 'wall.insulation': [[.3, .3], [4, 4], 25],
+'wall.chain_link': [[.36, .36], [3, 3], 4], 'wall.foil_board': [[.12, .12], [6, 6], .1], 'wall.flint': [[.8, .8], [2, 2], 30], 'roof.green': [[.12, .12], [10, 10], 25], 'roof.bitumen': [[.05, .05], [10, 10], 1], 'roof.solar': [[.8, .8], [2, 2], 1], 'roof.pantile': [[1.2, 1.6], [2, 1], 60], 'roof.pantile_blue': [[1.2, 1.6], [2, 1], 60],
+'paint.wall': [[.06, .06], [10, 10], .15], 'paint.chalkboard': [[.7, .7], [3, 3], 0], 'paint.gold_leaf': [[.32, .32], [4, 4], .05], 'metal.lead_flashing': [[1.2, 1.2], [1, 1], 2], 'metal.corten': [[.6, .6], [4, 4], .8], 'metal.hammered_copper': [[.12, .12], [8, 8], 1.2], 'metal.honeycomb_panel': [[.1, .1], [6, 6], 6], 'metal.wire_rope': [[.05, .05], [4, 4], 1.5],
+'metal.patina': [[.7, .7], [3, 3], .4], 'metal.knurled': [[.03, .03], [8, 8], .5], 'metal.chain_mail': [[.4, .4], [1, 1], 2], 'metal.steel_wool': [[.04, .04], [6, 6], 2], 'fabric.persian_rug': [[1.2, 1.2], [1, 1], 5], 'fabric.corduroy': [[.12, .12], [3, 3], 1.2], 'fabric.rib_knit': [[.07, .07], [4, 4], 1.5], 'fabric.knit': [[.2, .2], [2, 2], 2.5], 'fabric.rope': [[.5, .5], [1, 1], 5],
+'fabric.crocodile': [[.25, .25], [2, 2], 1.5], 'fabric.brocade': [[.06, .06], [6, 6], .5], 'plastic.turf': [[.08, .08], [10, 10], 25], 'plastic.tarp': [[.12, .12], [5, 5], .4], 'plastic.fibreglass': [[.12, .12], [6, 6], .5], 'road.playground': [[.05, .05], [12, 12], 3], 'road.running_track': [[.06, .06], [10, 10], 2.5], 'road.clay_court': [[.1, .1], [8, 8], 1.5],
+'road.hard_court': [[.08, .08], [8, 8], .6], 'road.runway': [[1.5, 1.5], [3, 3], 3], 'ground.crushed_stone': [[.2, .2], [6, 6], 20], 'ground.salt_flat': [[1, 1], [3, 3], 20], 'plant.hedge': [[.2, .2], [6, 6], 60], 'plant.straw': [[.2, .2], [4, 4], 12], 'mil.sandbag': [[.12, .12], [5, 5], 2], 'mil.crate': [[.72, .72], [2, 2], 5], 'mil.submarine': [[2.4, 2.4], [1, 1], 6],
+'mil.stealth': [[1.2, 1.2], [2, 2], 1], 'mil.webbing': [[.05, .05], [4, 4], 1], 'ship.teak': [[.36, .36], [3, 3], 2], 'truck.tanker': [[2, 2], [1, 1], 8], 'train.fluted_steel': [[.7, .7], [2, 2], 7], 'air.airship': [[4, 4], [1, 1], 10], 'air.balloon': [[2.4, 2.4], [1, 1], 0], 'van.caravan': [[.12, .12], [6, 6], .8], 'space.isogrid': [[1.4, 1.4], [1, 1], 12],
+'space.grid_fin': [[1.4, 1.4], [1, 1], 60], 'space.quilt_blanket': [[.6, .6], [2, 2], 9], 'space.starship_hull': [[4, 4.8], [1, 1], 40], 'space.solar_cells': [[.4, .4], [3, 3], .3], 'space.running_lights': [[.4, .4], [2, 2], 0], 'space.fusion_wall': [[.8, .8], [2, 2], 12], 'space.radiator_hot': [[.9, .9], [2, 2], 20], 'space.radiator_mirror': [[.4, .4], [3, 3], .5],
+'prop.stained_glass': [[.35, .35], [4, 4], 3], 'prop.disco': [[.04, .04], [6, 6], .3], 'prop.pcb_black': [[.12, .12], [1, 1], 1], 'fx.holo_grid': [[1.6, 1.6], [1, 1], 0], 'organic.paper': [[.03, .03], [6, 6], .03], 'organic.cardboard': [[.05, .05], [6, 6], .1], 'organic.kraft': [[.04, .04], [6, 6], .05], 'prop.newspaper': [[.4, .5], [1, 1], 0] };
+const C = { rough: .95, density: 2000, friction: .8, bounce: .1 }, IN = {
+brick: ['Broken brick', '#a4573c', { rough: .97, pattern: 'pitted', color2: '#6f3422', amount: .7, bump: 1 }, [[.05, .05], [8, 8], 9]],
+concrete: ['Broken concrete, stones showing', '#a7a39b', { rough: .97, pattern: 'speckle', variant: 1, color2: '#7b7368', amount: .55, bump: 1 }, [[.13, .13], [6, 6], 14]],
+block: ['Broken concrete block', '#9b9890', { rough: .98, pattern: 'pitted', color2: '#6c6962', amount: .9, bump: 1 }, [[.07, .07], [8, 8], 7]],
+mortar: ['Broken mortar', '#b4aea1', { rough: .98, pattern: 'grains', color2: '#8c867a', amount: .5, bump: 1 }, [[.06, .06], [8, 8], 4]],
+stone: ['Broken stone', 'own', { rough: .95, pattern: 'spangle', color2: 'own', amount: .55, bump: 1 }, [[.3, .3], [4, 4], 9]],
+marble: ['Broken marble, sugary', 'own', { rough: .8, pattern: 'grains', variant: 1, color2: 'own', amount: .3, bump: .8 }, [[.05, .05], [8, 8], 4]],
+plaster: ['Broken plaster', '#e6e1d6', { rough: .98, pattern: 'pitted', color2: '#c9c3b5', amount: .4, bump: .8 }, [[.05, .05], [8, 8], 3]],
+gypsum: ['Plasterboard core', '#efede6', { rough: 1, pattern: 'grains', color2: '#d8d4c8', amount: .4, bump: .7 }, [[.05, .05], [8, 8], 3]],
+clay: ['Broken fired clay', '#b5653f', { rough: .95, pattern: 'pitted', color2: '#8e4527', amount: .4, bump: .9 }, [[.04, .04], [8, 8], 3]],
+porcelain: ['Broken tile body', '#e9e4da', { rough: .85, pattern: 'pitted', color2: '#cdc6b8', amount: .25, bump: .6 }, [[.03, .03], [8, 8], 1.5]],
+slate: ['Split slate', 'own', { rough: .85, pattern: 'strata', color2: 'own', amount: .6, bump: 1 }, [[.12, .05], [4, 8], 5]],
+glass: ['Glass edge', '#7fb8a4', { rough: .12, pattern: 'ripples', color2: '#4f8f7c', amount: .5, bump: .4 }, [[.05, .05], [4, 4], 1.5]],
+wood: ['Splintered raw wood', '#c79a62', { rough: .95, pattern: 'bark', color2: '#8a5f34', amount: .6, bump: 1 }, [[.09, .5], [6, 2], 9]],
+darkwood: ['Splintered dark wood', '#7d5434', { rough: .95, pattern: 'bark', color2: '#4b2e1a', amount: .6, bump: 1 }, [[.09, .5], [6, 2], 9]],
+ply: ['Plywood layers', '#c9a672', { rough: .95, pattern: 'strata', color2: '#8f6a3e', amount: .8, bump: 1 }, [[.12, .017], [4, 12], 2.5]],
+board: ['Pressed wood fibre', '#a98458', { rough: 1, pattern: 'grains', color2: '#7f5f3b', amount: .6, bump: 1 }, [[.04, .04], [8, 8], 3]],
+steel: ['Torn steel', '#a9abad', { metal: 1, rough: .42, pattern: 'bark', color2: '#7d7f82', amount: .5, bump: .6 }, [[.03, .1], [6, 3], 1.5]],
+metal: ['Torn metal', 'own', { metal: 1, rough: .4, pattern: 'bark', color2: 'own', amount: .4, bump: .6 }, [[.03, .1], [6, 3], 1.5]],
+iron: ['Broken cast iron, crystals showing', '#77787b', { metal: .8, rough: .7, pattern: 'spangle', color2: '#4d4e51', amount: 1, bump: 1 }, [[.04, .04], [8, 8], 3]],
+plastic: ['Snapped plastic', 'own', { rough: .75, pattern: 'pitted', color2: 'own', amount: .15, bump: .6 }, [[.06, .06], [6, 6], 1.5]],
+foam: ['Torn foam', '#e8dfb8', { rough: 1, pattern: 'cells', color2: '#c9bd90', bump: 1 }, [[.05, .05], [8, 8], 3]],
+rubber: ['Torn rubber', 'own', { rough: .97, pattern: 'pitted', color2: 'own', amount: .5, bump: .8 }, [[.04, .04], [8, 8], 3]],
+fibre: ['Torn threads', 'own', { rough: 1, pattern: 'fuzz', color2: 'own', amount: .5, bump: 1 }, [[.04, .04], [6, 6], 4]],
+hide: ['Raw leather edge', '#b98c5e', { rough: 1, pattern: 'fuzz', color2: '#8f6840', amount: .5, bump: .7 }, [[.03, .03], [6, 6], 1.5]],
+asphalt: ['Broken asphalt', '#2f2e2d', { rough: .95, pattern: 'speckle', variant: 1, color2: '#6d6963', amount: .5, bump: 1 }, [[.1, .1], [8, 8], 11]],
+felt: ['Torn roofing felt', '#26241f', { rough: 1, pattern: 'fuzz', color2: '#4a443a', amount: .5, bump: .8 }, [[.05, .05], [6, 6], 3]],
+earth: ['Earth', '#5e4630', { rough: 1, pattern: 'grains', color2: '#8a6d4c', amount: .6, bump: 1 }, [[.2, .2], [5, 5], 25]],
+sand: ['Sand', '#c2a878', { rough: 1, pattern: 'grains', color2: '#9c845a', amount: .4, bump: .5 }, [[.1, .1], [8, 8], 5]],
+ice: ['Broken ice', '#d3e8f2', { rough: .25, pattern: 'spangle', color2: '#f3fafd', amount: .45, bump: 1 }, [[.35, .35], [3, 3], 7]],
+snow: ['Snow', '#f2f6fa', { rough: 1, pattern: 'grains', variant: 1, color2: '#dfe8f0', amount: .3, bump: .7 }, [[.12, .12], [6, 6], 9]],
+straw: ['Reed ends', '#b99a5a', { rough: 1, pattern: 'cells', variant: 2, color2: '#6d5628', amount: .8, bump: 1 }, [[.06, .06], [8, 8], 6]],
+card: ['Torn paper', '#cdb48c', { rough: 1, pattern: 'fuzz', color2: '#a98f66', amount: .4, bump: .6 }, [[.03, .03], [6, 6], 1.5]],
+composite: ['Broken fibre composite', '#3a3b3d', { rough: .8, pattern: 'bark', color2: '#8c8c88', amount: .6, bump: 1 }, [[.03, .25], [8, 2], 4]],
+wool: ['Insulation wool', '#e8b7b4', { rough: 1, pattern: 'fuzz', variant: 1, color2: '#c98f8c', amount: .5, bump: 1 }, [[.12, .12], [6, 6], 20]],
+flesh: ['Inside', '#8c2f2c', { rough: .5, pattern: 'ribs', color2: '#c9807a', amount: .5, bump: .4 }, [[.08, .08], [6, 6], 3]],
+own: ['The same all through', 'own', { rough: .9, pattern: 'grains', color2: 'own', amount: .4, bump: .7 }, [[.08, .08], [6, 6], 4]]
+};
+const KIND = { brick: ['brick', 'crumble', 3, .06, .35, .4, '#a8694f', .8, .05, 12], block: ['block', 'crumble', 2, .08, .4, .35, '#a9a59c', .85, 0, 12], concrete: ['concrete', 'crumble', 4, .08, .6, .5, '#b1ada5', .8, .1, 14], stone: ['stone', 'crumble', 10, .1, .7, .6, 'own', .5, .15, 8], softstone: ['stone', 'crumble', 4, .06, .45, .35, 'own', .7, 0, 14],
+marble: ['marble', 'shatter', 9, .05, .5, .7, 'own', .4, 0, 10], plaster: ['plaster', 'crumble', 1, .03, .25, .2, '#e4dfd4', 1, 0, 18], drywall: ['gypsum', 'crumble', 2, .05, .5, .2, '#ecebe6', .9, 0, 10], tile: ['clay', 'shatter', 25, .02, .15, .8, '#cdb7a5', .3, 0, 14], porcelain: ['porcelain', 'shatter', 40, .02, .18, .9, '#e2ddd3', .25, 0, 14],
+glass: ['glass', 'shatter', 40, .01, .35, 1, '#dfeee9', .1, 0, 24], tempered: ['glass', 'shatter', 120, .006, .015, .3, '#dfeee9', .1, 0, 60], laminated: ['glass', 'bend', 45, .02, .5, .7, '#dfeee9', .1, 0, 20], gem: ['stone', 'shatter', 60, .01, .1, .9, 'own', .1, .05, 14],
+wood: ['wood', 'splinter', 80, .05, 1.2, .8, '#c7a06a', .25, 0, 16], darkwood: ['darkwood', 'splinter', 100, .05, 1.2, .8, '#7b563a', .2, 0, 14], ply: ['ply', 'splinter', 45, .06, .8, .7, '#c2a070', .25, 0, 14], board: ['board', 'crumble', 25, .05, .5, .3, '#b08e62', .5, 0, 12],
+sheet: ['steel', 'bend', 350, .2, 1.5, .7, '#8a8a8a', .03, .7, 3], metal: ['metal', 'bend', 300, .15, 1.2, .6, '#8a8a8a', .02, .6, 3], solidmetal: ['metal', 'bend', 450, .2, 1, .4, '#8a8a8a', .02, .9, 2], iron: ['iron', 'shatter', 200, .06, .5, .7, '#6d6e70', .1, .8, 6], armour: ['steel', 'bend', 1000, .3, 1.5, .6, '#7a7a78', .05, 1, 3],
+plastic: ['plastic', 'shatter', 45, .02, .3, .6, 'own', .05, 0, 8], softplastic: ['plastic', 'bend', 25, .05, .6, .2, 'own', .02, 0, 3], composite: ['composite', 'splinter', 600, .04, .6, .8, '#3b3b3d', .2, 0, 12], foam: ['foam', 'crumble', .3, .02, .25, 0, '#ebe4c8', .2, 0, 20], rubber: ['rubber', 'tear', 15, .05, .5, 0, 'own', .02, 0, 3],
+cloth: ['fibre', 'tear', 30, .05, .8, 0, 'own', .05, 0, 4], leather: ['hide', 'tear', 25, .05, .5, 0, '#a98a62', .02, 0, 3], paper: ['card', 'tear', 20, .03, .4, 0, '#d8c8a8', .1, 0, 8], asphalt: ['asphalt', 'crumble', 2, .06, .5, .3, '#4a4846', .5, 0, 12], shingle: ['felt', 'tear', 5, .08, .35, .2, '#4b4742', .3, 0, 8], slate: ['slate', 'shatter', 50, .04, .25, .9, 'own', .3, 0, 10],
+thatch: ['straw', 'tear', .5, .1, .5, 0, '#c0a468', .6, 0, 20], wool: ['wool', 'tear', .05, .05, .4, 0, '#f0cfcc', .4, 0, 10], earth: ['earth', 'crumble', .05, .02, .25, 0, '#80664a', .8, 0, 20], sand: ['sand', 'crumble', .01, .005, .06, 0, '#cdb68a', 1, 0, 30], plant: ['earth', 'tear', .5, .02, .3, 0, '#6a7040', .2, 0, 14], gravel: ['stone', 'crumble', .02, .02, .06, .2, 'own', .6, .05, 30],
+ice: ['ice', 'shatter', 1.5, .03, .5, .8, '#eaf4fa', .4, 0, 16], snow: ['snow', 'crumble', .05, .03, .4, 0, '#f4f8fc', 1, 0, 20], liquid: ['own', 'splash', 0, .01, .1, 0, 'own', 0, 0, 20], flesh: ['flesh', 'tear', 2, .03, .3, 0, 'own', 0, 0, 6], food: ['own', 'crumble', .3, .01, .1, 0, 'own', .05, 0, 10], energy: ['own', 'none', 0, 0, 0, 0, 'own', 0, 0, 0] };
+const GROUP = { Metal: 'metal', 'Stone and masonry': 'stone', Wood: 'wood', 'Plastic and rubber': 'plastic', 'Glass and gems': 'gem', 'Liquid, ice and snow': 'liquid', 'Fabric and leather': 'cloth', 'Ground and plants': 'earth', Organic: 'food', 'Paint and special': 'metal', 'Roads and paving': 'concrete', 'Walls and roofs': 'concrete', 'Interior finishes': 'board', 'Skin and creatures': 'flesh', 'Vehicles and armour': 'sheet', Spacecraft: 'metal' };
+const NAMED = { gem: 'gem.diamond', food: 'food.strawberry prop.play_dough', plastic: 'plastic.toy_brick car.tail_light car.headlight car.indicator car.reflector car.matrix_led car.grille special.led', sheet: 'plane.skin plant.excavator plant.bucket plant.hydraulic ship.barnacles paint.enamel train.coal_wagon', cloth: 'truck.curtain space.quilt_blanket space.mli_black space.gold_foil space.solar_sail boat.sail wood.wicker wood.white_wicker',
+liquid: 'special.oil_slick', plant: 'organic.leaf', leather: 'car.seat_perforated', rubber: 'boat.inflatable prop.basketball prop.football prop.beach_ball', flesh: 'organic.skin special.alien special.toxic special.beetle organic.scales organic.snake', wood: 'paint.piano special.urushi', composite: 'special.circuit prop.pcb_black tank.composite', board: 'paint.whiteboard', softplastic: 'plastic.polycarbonate fabric.bubble_wrap',
+ice: 'ground.hail', glass: 'space.cryo_pod car.dash_screen', laminated: 'space.suit_visor', metal: 'prop.wine_cork_foil' };
+const byName = new Map(Object.entries(NAMED).flatMap(([k, v]) => v.split(' ').filter(Boolean).map(id => [id, k])));
+const RULE = [[/^skin|^hide|^scale|^feather|^insect|^sea\.|^beast\.(?!ghost)/, 'flesh'], [/brick(?!_street)|sooty|pave\.basket|pave\.charcoal/, 'brick'], [/road\.brick_street|pave\.brick/, 'brick'], [/cmu|split_block|hazard_painted/, 'block'], [/concrete|aggregate|pave\.(slabs|hex|interlock|tactile|grass)|road\.(railway|tram)|interior\.grout|special\.hazard|pebbledash/, 'concrete'], [/^stone\.asphalt|^road\.(asphalt|zebra|parking|speed|snowy|manhole|drain|runway|hard_court)/, 'asphalt'],
+[/^road\.(gravel|dirt|muddy|clay)/, 'earth'], [/^road\.(playground|running)/, 'rubber'], [/plaster(?!_peel)|stucco|render|^paint\.(wall|chalkboard)|plaster_peel|wallpaper/, 'plaster'], [/drywall|ceiling_tile/, 'drywall'], [/tile_(slate|terracotta|checker)|ceramic|zellige|mosaic|subway|penny|raku|terracotta/, 'tile'], [/porcelain|china|enamel$/, 'porcelain'],
+[/marble|onyx|travertine|alabaster|terrazzo|quartz$|granite/, 'marble'], [/limestone|sandstone|chalk|pumice|adobe|rammed|coal|soapstone|sulphur/, 'softstone'], [/^stone\.slate|fish_slate/, 'slate'], [/pantile|stone\.terracotta/, 'tile'], [/^glass|mirror|curtain|glass_block|stained_glass|disco|solar/, 'glass'], [/windscreen|canopy|optic|viewport/, 'laminated'], [/shattered|privacy/, 'tempered'], [/^wall\.facade|stained_concrete/, 'concrete'],
+[/^wood\.(walnut|ebony|mahogany|rosewood|wenge|charred|purpleheart)|walnut_panel|propeller/, 'darkwood'], [/plywood/, 'ply'], [/mdf|osb|cork|cardboard|laminate|parchment|cork_board/, 'board'], [/^wood|siding|shakes|clapboard|batten|barn|logs|tongue_groove|crate|ship\.teak|peeling_wood|decking/, 'wood'], [/wicker/, 'cloth'],
+[/shingle|bitumen/, 'shingle'], [/thatch|straw/, 'thatch'], [/insulation/, 'wool'], [/foil|leaf$|sail$|blanket|mli/, 'metal'], [/rusty_tin|container|seam|galvan|corrugat|perforat|grating|metal\.(steel|stainless)$|diamond|riveted|welded|chipped_steel|paint\.(enamel|powder|primer|hammered|wrinkle|car|candy|matte|chamel|pearl)|scifi|panel$|barrier|venetian|chain_link/, 'sheet'], [/iron_cast|engine_block|manhole/, 'iron'], [/platinum|tungsten|coins|nugget|boiler_plate/, 'solidmetal'],
+[/^tank|armour|hull(?!_light)|rolled|gun|submarine/, 'armour'], [/^rubber|tyre|slick|hose|track_pads|neoprene|yoga|latex|mat$/, 'rubber'], [/foam|styrofoam|sponge|tank_foam/, 'foam'], [/carbon|fibreglass|kevlar|gelcoat|interstage|nose|ablator|heat_tile/, 'composite'], [/^plastic\.(pp|hdpe|ptfe|vinyl|nylon|cling|tarp|pet)|linoleum|vinyl|kayak|turf|duct/, 'softplastic'],
+[/^fabric\.(leather|red_leather|crocodile|ostrich|patent|quilted_leather|suede)|seat_perforated/, 'leather'], [/moquette|webbing|sandbag|curtain$|seat_belt|suit_fabric|chute|balloon|airship|hab$|doped|alcantara|boat\.sail|exhaust_wrap/, 'cloth'], [/paper|kraft|papyrus|washi|parchment|newspaper|air_filter/, 'paper'],
+[/^ground\.(sand|dunes|wet_beach|desert|coral_sand|salt|shells|ash|sawdust)|^ground\.moon|^ground\.mars/, 'sand'], [/gravel|pebbles|crushed|^pave\.(cobble|fan|flag|patio)|stones/, 'stone'], [/pea_gravel|ground\.gravel|crushed_stone/, 'gravel'], [/^ground\.(mossy_cliff|sandstone|asteroid|coral_reef)/, 'stone'], [/^plant|^ground\.(grass|moss|frosted|green)/, 'plant'],
+[/^ice\.snow|sastrugi|melting|ski_tracks/, 'snow'], [/^ice/, 'ice'], [/roof\.green/, 'plant'], [/^organic\.(bone|horn|ivory|antler|shell|eggshell)/, 'porcelain'], [/^fx|force_field|glow$|plasma|embers|hologram|neon|ghost/, 'energy'], [/^gem|obsidian|geode|crystal/, 'gem'], [/^stone\.stucco|venetian_plaster/, 'plaster'], [/^wall\.(stone|ashlar|flint)|basalt_cliff|rock_face|cliff/, 'stone'], [/acoustic_foam/, 'foam']];
+const BACK = { brickwork: { layers: [['Brick', 102, 'brick'], ['Mortar and cavity', 50, 'mortar'], ['Concrete block', 100, 'block']], frame: null }, blockwork: { layers: [['Concrete block', 200, 'block']], frame: ['rebar', .8, [.012], 'steel'] }, cast: { layers: [['Concrete', 200, 'concrete']], frame: ['rebar', .2, [.012], 'steel'] },
+render: { layers: [['Render', 15, 'plaster'], ['Brick or block', 200, 'block']], frame: null }, studwall: { layers: [['Plasterboard', 13, 'gypsum'], ['Insulation wool', 90, 'wool']], frame: ['studs', .4, [.045, .09], 'wood'] }, tiled: { layers: [['Tile', 8, 'own'], ['Adhesive', 4, 'mortar'], ['Plasterboard', 13, 'gypsum']], frame: ['studs', .4, [.045, .09], 'wood'] },
+clad: { layers: [['Boards', 20, 'wood'], ['Sheathing', 12, 'ply'], ['Insulation wool', 90, 'wool']], frame: ['studs', .4, [.045, .14], 'wood'] }, solidwood: { layers: [['Timber', 200, 'wood']], frame: null }, masonry: { layers: [['Stone', 300, 'own'], ['Rubble and mortar', 200, 'mortar']], frame: null }, panel: { layers: [['Sheet metal', 1, 'steel'], ['Insulation wool', 60, 'wool']], frame: ['studs', .6, [.05, .1], 'steel'] },
+glazed: { layers: [['Glass', 6, 'glass']], frame: null }, boards: { layers: [['Boards', 20, 'wood'], ['Subfloor', 18, 'ply']], frame: ['studs', .4, [.045, .2], 'wood'] }, tilefloor: { layers: [['Tile', 10, 'own'], ['Bedding', 20, 'mortar'], ['Concrete slab', 150, 'concrete']], frame: ['rebar', .2, [.012], 'steel'] }, slab: { layers: [['Concrete slab', 150, 'concrete']], frame: ['rebar', .2, [.012], 'steel'] },
+soft: { layers: [['Covering', 8, 'own'], ['Underlay', 8, 'foam'], ['Subfloor', 18, 'ply']], frame: ['studs', .4, [.045, .2], 'wood'] }, tiledroof: { layers: [['Tiles', 12, 'own'], ['Roofing felt', 2, 'felt']], frame: ['rafters', .6, [.045, .15], 'wood'] }, metalroof: { layers: [['Sheet metal', 1, 'steel'], ['Roofing felt', 2, 'felt'], ['Decking', 18, 'ply']], frame: ['rafters', .6, [.045, .2], 'wood'] },
+flatroof: { layers: [['Roofing felt', 5, 'felt'], ['Insulation board', 100, 'foam'], ['Concrete slab', 150, 'concrete']], frame: ['rebar', .2, [.012], 'steel'] }, road: { layers: [['Surface', 60, 'own'], ['Crushed stone', 200, 'mortar'], ['Earth', 1000, 'earth']], frame: null } };
+const PLACE = `
+wall:o:modern traditional industrial:stone.brick stone.brick_brown stone.brick_yellow stone.brick_white
+wall:io:industrial modern rustic:stone.brick stone.brick_white wall.sooty_brick stone.blue_brick
+wall floor:io:modern industrial commercial:stone.concrete
+wall:o:modern industrial commercial military:wall.cmu wall.split_block stone.cracked_concrete
+wall:i:commercial industrial:wall.hazard_painted
+wall:o:traditional luxury medieval:wall.ashlar stone.limestone stone.sandstone wall.flint
+wall:o:rustic farm medieval traditional:wall.stone wall.flint
+wall:o:modern traditional desert tropical:stone.stucco_cream stone.plaster wall.render_terracotta
+wall:o:traditional:wall.pebbledash
+wall:o:desert rustic:stone.adobe stone.rammed_earth wall.render_terracotta
+wall:o:traditional farm modern:wall.siding wall.clapboard_white wall.shakes wall.batten
+wall:o:farm rustic:wall.barn_red wall.batten wood.barn wall.logs
+wall:i:rustic:wall.logs wood.barn wood.pine
+wall window:o:modern commercial:wall.curtain
+wall:o:commercial:wall.facade
+wall:io:industrial military:wall.container metal.corrugated_red metal.galvanized roof.rusty_tin metal.rust
+wall:o:modern industrial:metal.corten metal.honeycomb_panel plastic.fibreglass
+wall:io:scifi:special.scifi special.scifi_white space.starship_hull space.isogrid space.running_lights space.fusion_wall
+wall:o:military:tank.olive tank.sand mil.sandbag mil.hull_green mil.panel mil.stealth mil.submarine camo.woodland camo.desert
+wall:i:modern traditional commercial:stone.plaster paint.wall stone.drywall
+wall:i:luxury:stone.venetian_plaster stone.marble stone.travertine interior.walnut_panel interior.wallpaper_damask fabric.brocade stone.onyx stone.marble_green stone.marble_black paint.gold_leaf stone.mosaic_gold
+wall:i:traditional:interior.wallpaper_damask interior.wallpaper_stripe interior.tongue_groove interior.wallpaper_dots
+wall:i:modern commercial:wall.subway stone.ceramic_tile stone.zellige interior.penny_tile wall.glass_block
+wall floor:io:tropical modern:stone.mosaic
+wall:i:tropical desert:stone.zellige stone.mosaic_warm wood.bamboo stone.tile_terracotta
+wall:i:commercial:wall.acoustic_foam paint.chalkboard paint.whiteboard interior.cork_board
+wall:i:play:paint.chalkboard interior.wallpaper_dots prop.stained_glass
+wall window:io:medieval luxury:prop.stained_glass
+wall:i:industrial:wall.plaster_peel wall.insulation wall.foil_board wood.osb wood.plywood metal.riveted metal.boiler_plate
+wall floor:i:industrial:metal.welded
+floor:i:traditional modern luxury:wood.oak wood.oak_parquet wood.walnut wood.maple interior.laminate_floor wood.grey_boards
+floor:i:rustic farm:wood.pine wood.barn wood.grey_boards pave.flagstone
+floor:io:modern:stone.tile_slate stone.polished_concrete interior.stained_concrete stone.terrazzo
+floor:i:commercial:stone.terrazzo stone.terrazzo_pink interior.linoleum interior.checker_vinyl fabric.carpet_tiles rubber.flooring rubber.ribbed_mat stone.polished_concrete stone.ceramic_tile fabric.striped_carpet
+floor:i:luxury:stone.marble stone.marble_black stone.marble_rose stone.travertine stone.granite stone.granite_black wood.walnut fabric.persian_rug stone.tile_checker stone.mosaic_warm
+floor:i:traditional modern:fabric.carpet stone.tile_checker interior.penny_tile
+floor:io:desert tropical traditional:stone.tile_terracotta pave.terracotta_hex stone.mosaic_warm
+floor:i:play:road.playground prop.yoga_mat fabric.carpet interior.checker_vinyl
+floor:io:industrial military:metal.diamond_plate metal.grating special.hazard tank.antislip metal.welded
+floor:io:scifi:special.scifi metal.grating special.scifi_white fx.holo_grid
+floor:i:medieval:pave.flagstone stone.tile_slate wood.barn
+floor:o:modern tropical:wood.teak_decking wood.decking_grey pave.patio pave.hex
+floor ground:o:traditional rustic:pave.brick_pavers pave.basket pave.flagstone pave.patio wood.decking_grey
+floor ground:o:modern commercial:pave.slabs pave.interlock pave.charcoal pave.hex road.concrete_highway pave.tactile pave.grass_pavers
+ground:o:medieval traditional:pave.cobblestone pave.fan_cobble road.brick_street
+ground:o:commercial modern industrial:road.asphalt_lanes road.parking stone.asphalt road.zebra road.speed_bump
+ground:o:industrial:road.railway road.tram road.manhole road.drain
+ground:o:rustic farm:road.gravel_road road.dirt_track road.muddy_ruts ground.gravel ground.pea_gravel ground.crushed_stone ground.ploughed plant.straw ground.footpath
+ground:o:traditional modern farm:ground.grass plant.meadow plant.patchy_grass plant.mulch ground.soil ground.red_mulch plant.leaf_litter plant.tall_grass
+ground:o:desert:ground.sand ground.sand_desert ground.desert_pavement ground.dunes ground.laterite
+ground:o:tropical:ground.sand ground.coral_sand ground.wet_beach
+ground:o:play:road.playground road.running_track road.hard_court road.clay_court plastic.turf
+ground:o:military:road.runway ground.trampled ground.mud
+ground:o:scifi:ground.moon ground.mars ground.asteroid
+roof:o:traditional modern:roof.shingles roof.shingle_red roof.fish_slate stone.slate
+roof:o:traditional desert tropical:stone.terracotta roof.pantile roof.pantile_blue
+roof:o:rustic medieval tropical:roof.thatch wall.shakes stone.slate
+roof:o:modern farm industrial:roof.standing_seam metal.galvanized metal.corrugated_red
+roof:o:luxury traditional:roof.copper_seam metal.patina metal.lead_flashing
+roof:o:industrial farm:roof.rusty_tin
+roof:o:commercial modern:roof.bitumen roof.green roof.solar
+roof:o:scifi:roof.solar space.solar_cells space.isogrid space.radiator_mirror
+ceiling:i:modern traditional commercial luxury:stone.plaster paint.wall stone.drywall
+ceiling:i:commercial:interior.ceiling_tile
+ceiling:i:rustic traditional farm:interior.tongue_groove wood.pine wood.barn wood.cedar
+ceiling:i:industrial:stone.concrete metal.galvanized
+ceiling:i:luxury:paint.gold_leaf stone.venetian_plaster
+ceiling:i:scifi:special.scifi_white space.running_lights
+trim door:i:traditional modern farm:wood.painted_white wood.limed_oak wood.birch wood.ash wood.beech
+trim door:io:luxury traditional:wood.mahogany wood.varnished wood.rosewood wood.redwood
+trim:io:modern commercial industrial:metal.aluminium metal.stainless_satin paint.powder_coat metal.stainless paint.matte_black
+trim:o:traditional luxury medieval:stone.limestone stone.sandstone wall.ashlar
+trim:io:luxury:metal.brass metal.brass_brushed metal.gold stone.marble metal.bronze_oiled wood.ebony
+trim:o:rustic farm:wood.barn wood.cedar wood.driftwood
+trim door:io:industrial military:metal.steel metal.wrought_iron metal.steel_blasted paint.chipped_steel metal.gunmetal
+trim door:io:scifi:special.scifi paint.powder_coat space.steel_tank metal.anodized special.led
+trim door:o:rustic farm traditional:paint.peeling_wood paint.enamel
+trim:o:desert:stone.sandstone wood.driftwood
+trim:i:play:plastic.toy_brick plastic.abs plastic.hdpe
+structure:io:industrial modern:metal.steel metal.mill_scale paint.primer metal.riveted stone.concrete metal.rust
+structure:io:rustic farm medieval:wood.barn wood.driftwood wood.cedar wall.logs
+window:io:modern traditional commercial luxury:glass.window glass.tinted
+window:i:traditional commercial:glass.frosted wall.glass_block interior.venetian_blind
+furniture:i:modern traditional:wood.birch wood.ash wood.beech wood.maple fabric.wool fabric.linen fabric.cotton fabric.tweed plastic.abs plastic.pp metal.chrome
+furniture:i:luxury:wood.mahogany wood.rosewood wood.ebony wood.zebrawood wood.burl fabric.velvet fabric.silk fabric.quilted fabric.quilted_leather fabric.leather stone.marble gem.malachite paint.piano special.urushi metal.gold
+furniture:i:traditional rustic:fabric.leather fabric.leather_tan fabric.tartan fabric.gingham fabric.corduroy wood.pine wood.spalted_maple fabric.quilt_navy fabric.towel fabric.shearling wood.wicker
+furniture:i:modern commercial:interior.laminate stone.quartz fabric.leather_black fabric.houndstooth wood.plywood wood.mdf plastic.acrylic glass.tinted metal.stainless train.moquette
+furniture:io:industrial:metal.steel wood.bookcase metal.perforated metal.wrought_iron mil.crate
+furniture:o:tropical farm:wood.wicker wood.white_wicker wood.bamboo fabric.canvas wood.redwood
+furniture:i:play:plastic.toy_brick plastic.pu_foam fabric.fleece fabric.baize prop.beach_ball
+furniture:i:scifi:plastic.carbon special.scifi_white plastic.polycarbonate special.led space.cryo_pod
+furniture:o:military:mil.crate mil.webbing fabric.camo fabric.canvas`;
+const SET = {
+'Brick town house': ['traditional', { wall: 'stone.brick', wall2: 'stone.limestone', roof: 'stone.slate', trim: 'wood.painted_white', door: 'paint.enamel', floor: 'wood.oak', inside: 'stone.plaster', tiles: 'stone.tile_checker', path: 'pave.brick_pavers' }],
+'White farmhouse': ['farm', { wall: 'wall.clapboard_white', wall2: 'wall.batten', roof: 'roof.standing_seam', trim: 'wood.painted_white', door: 'wood.barn', floor: 'wood.pine', inside: 'interior.tongue_groove', tiles: 'wall.subway', path: 'ground.pea_gravel' }],
+'Red barn': ['farm', { wall: 'wall.barn_red', wall2: 'wall.stone', roof: 'metal.galvanized', trim: 'wood.painted_white', door: 'wood.barn', floor: 'stone.concrete', inside: 'wood.barn', path: 'road.dirt_track' }],
+'Log cabin': ['rustic', { wall: 'wall.logs', wall2: 'wall.stone', roof: 'wall.shakes', trim: 'wood.cedar', door: 'wood.barn', floor: 'wood.pine', inside: 'wood.pine', tiles: 'pave.flagstone', path: 'ground.gravel' }],
+'Stone cottage': ['rustic', { wall: 'wall.stone', wall2: 'stone.plaster', roof: 'roof.thatch', trim: 'wood.driftwood', door: 'paint.peeling_wood', floor: 'pave.flagstone', inside: 'stone.plaster', tiles: 'stone.tile_terracotta', path: 'pave.cobblestone' }],
+'Mediterranean villa': ['desert', { wall: 'stone.stucco_cream', wall2: 'wall.render_terracotta', roof: 'roof.pantile', trim: 'stone.sandstone', door: 'wood.varnished', floor: 'stone.tile_terracotta', inside: 'stone.venetian_plaster', tiles: 'stone.zellige', path: 'pave.terracotta_hex' }],
+'Desert adobe': ['desert', { wall: 'stone.adobe', wall2: 'stone.rammed_earth', roof: 'roof.bitumen', trim: 'wood.driftwood', door: 'wood.driftwood', floor: 'stone.tile_terracotta', inside: 'stone.plaster', tiles: 'stone.mosaic_warm', path: 'ground.desert_pavement' }],
+'Modern white house': ['modern', { wall: 'stone.plaster', wall2: 'wood.cedar', roof: 'roof.bitumen', trim: 'metal.aluminium', door: 'wood.varnished', floor: 'stone.polished_concrete', inside: 'paint.wall', tiles: 'stone.tile_slate', path: 'pave.slabs' }],
+'Concrete and wood': ['modern', { wall: 'stone.concrete', wall2: 'wall.batten', roof: 'roof.green', trim: 'paint.matte_black', door: 'wood.cedar', floor: 'wood.oak_parquet', inside: 'stone.concrete', tiles: 'stone.terrazzo', path: 'pave.charcoal' }],
+'Rusted steel studio': ['modern', { wall: 'metal.corten', wall2: 'stone.concrete', roof: 'roof.standing_seam', trim: 'paint.matte_black', door: 'metal.steel', floor: 'interior.stained_concrete', inside: 'wood.plywood', tiles: 'wall.subway', path: 'ground.crushed_stone' }],
+'Glass office': ['commercial', { wall: 'wall.curtain', wall2: 'metal.aluminium', roof: 'roof.bitumen', trim: 'metal.stainless_satin', door: 'glass.window', floor: 'fabric.carpet_tiles', inside: 'paint.wall', ceiling: 'interior.ceiling_tile', tiles: 'stone.granite', path: 'pave.slabs' }],
+'School': ['commercial', { wall: 'stone.brick_yellow', wall2: 'stone.concrete', roof: 'roof.bitumen', trim: 'paint.powder_coat', door: 'wood.birch', floor: 'interior.linoleum', inside: 'wall.hazard_painted', ceiling: 'interior.ceiling_tile', tiles: 'interior.penny_tile', path: 'pave.interlock' }],
+'Shop and mall': ['commercial', { wall: 'stone.travertine', wall2: 'wall.curtain', roof: 'roof.bitumen', trim: 'metal.stainless', door: 'glass.window', floor: 'stone.terrazzo', inside: 'paint.wall', ceiling: 'stone.drywall', tiles: 'stone.ceramic_tile', path: 'pave.charcoal' }],
+'Brick factory': ['industrial', { wall: 'wall.sooty_brick', wall2: 'metal.riveted', roof: 'roof.rusty_tin', trim: 'metal.wrought_iron', door: 'paint.chipped_steel', floor: 'stone.concrete', inside: 'stone.brick_white', ceiling: 'metal.galvanized', tiles: 'metal.diamond_plate', path: 'road.brick_street' }],
+'Metal warehouse': ['industrial', { wall: 'metal.galvanized', wall2: 'wall.cmu', roof: 'roof.standing_seam', trim: 'metal.steel', door: 'paint.powder_coat', floor: 'stone.polished_concrete', inside: 'wall.foil_board', tiles: 'special.hazard', path: 'stone.asphalt' }],
+'Loft': ['industrial', { wall: 'stone.brick', wall2: 'metal.steel', roof: 'roof.bitumen', trim: 'paint.matte_black', door: 'metal.steel', floor: 'wood.grey_boards', inside: 'stone.brick_white', ceiling: 'stone.concrete', tiles: 'wall.subway', path: 'pave.slabs' }],
+'Marble bank': ['luxury', { wall: 'wall.ashlar', wall2: 'stone.marble', roof: 'roof.copper_seam', trim: 'metal.brass', door: 'metal.bronze_oiled', floor: 'stone.marble', inside: 'stone.marble', ceiling: 'stone.venetian_plaster', tiles: 'stone.marble_black', path: 'pave.fan_cobble' }],
+'Grand hotel': ['luxury', { wall: 'stone.limestone', wall2: 'stone.marble_rose', roof: 'roof.copper_seam', trim: 'metal.brass_brushed', door: 'wood.mahogany', floor: 'wood.walnut', inside: 'interior.wallpaper_damask', ceiling: 'paint.gold_leaf', tiles: 'stone.marble_green', path: 'pave.charcoal' }],
+'Victorian': ['traditional', { wall: 'stone.brick_brown', wall2: 'wall.siding', roof: 'roof.fish_slate', trim: 'wood.painted_white', door: 'paint.enamel', floor: 'wood.walnut', inside: 'interior.wallpaper_stripe', tiles: 'interior.penny_tile', path: 'pave.basket' }],
+'Castle': ['medieval', { wall: 'wall.ashlar', wall2: 'wall.flint', roof: 'stone.slate', trim: 'metal.wrought_iron', door: 'wood.barn', floor: 'pave.flagstone', inside: 'wall.stone', ceiling: 'wood.barn', path: 'pave.cobblestone' }],
+'Beach house': ['tropical', { wall: 'wall.shakes', wall2: 'wall.clapboard_white', roof: 'roof.standing_seam', trim: 'wood.painted_white', door: 'paint.peeling_wood', floor: 'wood.grey_boards', inside: 'interior.tongue_groove', tiles: 'stone.mosaic', path: 'wood.decking_grey' }],
+'Tropical resort': ['tropical', { wall: 'stone.stucco_cream', wall2: 'wood.bamboo', roof: 'roof.thatch', trim: 'wood.redwood', door: 'wood.redwood', floor: 'wood.teak_decking', inside: 'stone.plaster', tiles: 'stone.mosaic', path: 'ground.coral_sand' }],
+'Bunker': ['military', { wall: 'stone.cracked_concrete', wall2: 'mil.sandbag', roof: 'stone.concrete', trim: 'metal.steel_blasted', door: 'mil.hull_green', floor: 'stone.concrete', inside: 'wall.cmu', tiles: 'metal.diamond_plate', path: 'ground.trampled' }],
+'Space station': ['scifi', { wall: 'special.scifi_white', wall2: 'space.isogrid', roof: 'space.solar_cells', trim: 'metal.anodized', door: 'special.scifi', floor: 'metal.grating', inside: 'special.scifi_white', ceiling: 'space.running_lights', tiles: 'rubber.flooring', path: 'ground.moon' }],
+'Playground and nursery': ['play', { wall: 'stone.brick_yellow', wall2: 'paint.powder_coat', roof: 'roof.shingle_red', trim: 'plastic.toy_brick', door: 'plastic.abs', floor: 'interior.checker_vinyl', inside: 'interior.wallpaper_dots', tiles: 'interior.penny_tile', path: 'road.playground' }]
+};
+const DRAWN = new Set(['stone.limestone', 'stone.sandstone', 'stone.plaster', 'stone.basalt', 'metal.iron_cast']);
+const GRAIN = { floorboards: () => 'x', siding: p => p.style === 'clap' ? 'x' : 'y', logs: () => 'x' };
+const L = PE_MATLIB, memo = new Map(), where = new Map();
+let sets = null;
+const ptgDef = id => {
+if (typeof PTG !== 'undefined')
+return PTG.defaults(id);
+ptgDef.lib = ptgDef.lib || (typeof PTG_MAKE !== 'undefined' ? PTG_MAKE({}, () => { }) : { defaults: () => ({}) });
+return ptgDef.lib.defaults(id);
+};
+const patternSize = m => {
+if (m.unit)
+return { units: m.unit[1], meters: m.unit[0].map((v, i) => +(v * m.unit[1][i]).toFixed(4)), depth: +(m.unit[2] * m.bump / 1000).toFixed(6) };
+const p = m.pattern || 'none', S = SIZE[m.id], q = S || PAT[p + (m.variant || 0)] || PAT[p] || PAT.none, k = S || p === 'none' ? 1 : 1 / Math.max(.2, m.scale || 1);
+return { units: q[1], meters: q[0].map((v, i) => +(v * k * q[1][i]).toFixed(4)), depth: +(q[2] * (S ? 1 : Math.min(2, k)) * (m.bump || 0) / 1000).toFixed(6) };
+};
+const kindOf = m => {
+if (byName.has(m.id))
+return byName.get(m.id);
+for (const [r, k] of RULE)
+if (r.test(m.id))
+return k;
+return GROUP[m.group] || 'stone';
+};
+const backOf = (m, k, pl) => {
+const w = pl.includes('wall'), f = pl.includes('floor'), id = m.id;
+if (pl.includes('roof'))
+return /bitumen|green|solar/.test(id) ? 'flatroof' : k === 'sheet' || k === 'metal' ? 'metalroof' : 'tiledroof';
+if (/^road|^pave/.test(id) || (pl.includes('ground') && k === 'asphalt'))
+return 'road';
+if (w && k === 'brick')
+return 'brickwork';
+if (k === 'block')
+return 'blockwork';
+if (/logs/.test(id))
+return 'solidwood';
+if (w && k === 'glass')
+return 'glazed';
+if (w && !f && k === 'concrete')
+return 'cast';
+if (w && (k === 'stone' || k === 'softstone'))
+return 'masonry';
+if (/stucco|render|pebbledash/.test(id))
+return 'render';
+if (w && (k === 'plaster' || k === 'drywall' || k === 'board'))
+return 'studwall';
+if (w && (k === 'tile' || k === 'porcelain' || k === 'marble'))
+return 'tiled';
+if (w && (k === 'wood' || k === 'darkwood' || k === 'ply'))
+return 'clad';
+if (w && (k === 'sheet' || k === 'metal'))
+return 'panel';
+if (f)
+return /wood|darkwood|ply|board/.test(k) ? 'boards' : /cloth|softplastic|rubber/.test(k) ? 'soft' : k === 'concrete' ? 'slab' : k === 'sheet' ? '' : 'tilefloor';
+return '';
+};
+const parse = () => {
+for (const row of PLACE.trim().split('\n')) {
+const [p, w, s, ids] = row.split(':');
+for (const id of ids.split(' ')) {
+const real = L.index(id) >= 0;
+if (!real)
+continue;
+const o = where.get(id) || { places: new Set(), where: new Set(), styles: new Set() };
+p.split(' ').forEach(x => o.places.add(x));
+if (w.includes('i'))
+o.where.add('indoor');
+if (w.includes('o'))
+o.where.add('outdoor');
+s.split(' ').forEach(x => o.styles.add(x));
+where.set(id, o);
+}
+}
+sets = Object.entries(SET).map(([name, [style, S]]) => ({ name, style, ...S }));
+};
+const get = id => {
+const m = L.get(id);
+if (!m)
+return null;
+if (memo.has(m.id))
+return memo.get(m.id);
+if (!sets)
+parse();
+const W = where.get(m.id), places = W ? [...W.places] : [], k = kindOf(m), K = KIND[k], own = c => c === 'own' ? m.color : c;
+let real = patternSize(m);
+let grain = /wood|ply|board/.test(k) ? 'y' : '';
+if (m.ptg && PTG_REAL[m.ptg] && !DRAWN.has(m.id)) {
+grain = GRAIN[m.ptg] ? GRAIN[m.ptg]({ ...ptgDef(m.ptg), ...(m.ptgP || {}) }) : grain;
+const [f, mm] = PTG_REAL[m.ptg], w = typeof f === 'function' ? f({ ...ptgDef(m.ptg), ...(m.ptgP || {}) }) : f;
+real = { units: null, meters: [+(w || 1).toFixed(4), +(w || 1).toFixed(4)], depth: mm / 1000 };
+}
+const b = BACK[backOf(m, k, places)], core = K[0], one = c => c === 'own' ? core : c;
+const r = { id: m.id, name: m.name, kind: k, real, grain, drawn: DRAWN.has(m.id), inside: { core, name: IN[core][0], color: own(IN[core][1]), layers: b ? b.layers.map(([n, mm, c]) => ({ name: n, mm, core: one(c) })) : [], frame: b && b.frame ? { kind: b.frame[0], every: b.frame[1], size: b.frame[2], core: b.frame[3] } : null },
+breaks: { style: K[1], strength: K[2], chunk: [K[3], K[4]], sharp: K[5], dust: own(K[6]), dustAmount: K[7], sparks: K[8], bits: K[9] }, places, where: W ? [...W.where] : [], styles: W ? [...W.styles] : [], sets: sets.filter(s => Object.values(s).includes(m.id)).map(s => s.name) };
+memo.set(m.id, r);
+return r;
+};
+const insideRecord = (id, core) => {
+if (id.startsWith('inside.')) {
+core = id.slice(7);
+id = 'stone.brick';
+}
+const m = core && !L.get(id) ? null : { ...L.get(id), ...(core ? { color: '#9b9b98' } : {}) }, I = get(id), c = core || I.inside.core, [name, col, o, unit] = IN[c], shade = (h, k) => '#' + [1, 3, 5].map(i => Math.max(0, Math.min(255, Math.round(parseInt(h.slice(i, i + 2), 16) * k))).toString(16).padStart(2, '0')).join('');
+return { ...L.defaults, ...C, ...o, id: core ? 'inside.' + c : m.id + '/inside', name: core ? name : m.name + ': ' + name.toLowerCase(), group: 'Inside', color: col === 'own' ? m.color : col, color2: o.color2 === 'own' ? shade(m.color, .72) : o.color2, unit };
+};
+return { STYLES, KINDS: Object.keys(KIND), PLACES: ['floor', 'wall', 'ceiling', 'roof', 'trim', 'door', 'window', 'furniture', 'structure', 'ground'], get, insideRecord, patternSize,
+get sets() {
+if (!sets)
+parse();
+return sets;
+},
+set(name) {
+return this.sets.find(s => s.name === name) || null;
+},
+setsFor(q = {}) {
+return this.sets.filter(s => !q.style || s.style === q.style);
+},
+insides: Object.fromEntries(Object.entries(IN).map(([k, v]) => [k, { name: v[0], color: v[1], ...v[2], unit: v[3] }])),
+find(q = {}) {
+if (!sets)
+parse();
+return L.list.map(m => m.id).filter(id => {
+const I = get(id);
+return (!q.place || I.places.includes(q.place)) && (!q.where || I.where.includes(q.where)) && (!q.style || I.styles.includes(q.style)) && (!q.kind || I.kind === q.kind) && (!q.tileable || L.get(id).trans < .5);
+});
+},
+problems() {
+const bad = [], known = id => L.index(id) >= 0;
+for (const row of PLACE.trim().split('\n'))
+row.split(':')[3].split(' ').forEach(id => known(id) || bad.push('place: ' + id));
+for (const [n, [st, S]] of Object.entries(SET)) {
+if (!STYLES.includes(st))
+bad.push('style: ' + st);
+for (const [k, id] of Object.entries(S))
+known(id) ? get(id).places.length || bad.push('set ' + n + ': ' + id + ' has no place') : bad.push('set ' + n + ', ' + k + ': ' + id);
+}
+Object.keys(SIZE).forEach(id => known(id) || bad.push('size: ' + id));
+L.list.forEach(m => m.ptg && !PTG_REAL[m.ptg] && bad.push('no size for texture ' + m.ptg));
+return bad;
+} };
+})();
+const PE_MATBAKE = (() => {
+const G = {}, DAMAGE = ['none', 'cracked', 'scorched', 'wet', 'dirty'], CRACK = { shatter: 1, splinter: 2, bend: 3, tear: 4 };
+const VS = `#version 300 es
+void main(){ vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2)); gl_Position=vec4(p*2.-1.,0.,1.); }`;
+const TILE = `
+uniform vec2 uU,uN; uniform float uSeed;
+vec2 tL(float f){ return max(floor(f*uU+.5),1.); }
+vec2 tL2(vec2 f){ return max(floor(f*uU+.5),1.); }
+/* a lattice finer than the texels is only dust: it stops there */
+float tN(vec2 uv,vec2 L,float s){ L=min(L,uN); return mix(.5,mmNp(uv*L,L,s+uSeed*7.),.9); }
+float tNw(vec2 uv,vec2 L,vec2 w,float s){ return mix(.5,mmNp(uv*L+w,L,s+uSeed*7.),.9); }
+float tF(vec2 uv,vec2 L,vec2 w,int oc,float s){ float a=.5,t=0.,n=0.; /* bent a little, so that large blotches do not line up with the lattice */
+  w+=(vec2(mmNp(uv*L,L,s+61.+uSeed*7.),mmNp(uv*L,L,s+67.+uSeed*7.))-.5)*1.5; for(int i=0;i<6;i++){ if(i>=oc) break;
+  t+=a*mmNp(uv*L+w*exp2(float(i)),L,s+float(i)*3.+uSeed*7.); n+=a; L*=2.; a*=.5; } return mix(.5,t/n,.9); }
+vec3 tV(vec2 uv,vec2 L){ vec2 x=uv*L; vec3 i=vec3(floor(x),0.), f=vec3(fract(x),.5); float d1=8.,d2=8.,id=0.;
+  for(int a=-1;a<=1;a++) for(int b=-1;b<=1;b++) for(int c=-1;c<=1;c++){ vec3 g=vec3(float(a),float(b),float(c)), k=i+g; k.xy=mod(k.xy,L); k.z+=uSeed*5.+9.;
+    vec3 o=mmH3(k), r=g+o-f; float d=dot(r,r); if(d<d1){ d2=d1; d1=d; id=o.x; } else if(d<d2) d2=d; }
+  return vec3(sqrt(d1),sqrt(d2),id); }
+MMPat tPat(vec2 uv){
+  MMPat P=mmPat0(); float am=uPatP.y, va=uPatP.z; const float PI2=6.2831853;
+  vec3 V=uPatF.x>0.?tV(uv,tL(uPatF.x)):vec3(1.,1.,0.);
+  float n1=uPatF.y>0.?tF(uv,tL(uPatF.y),vec2(0.),5,1.):.5, n2=uPatF.z>0.?tF(uv,tL(uPatF.z),vec2(0.),3,40.):.5, n3=uPatF.w>0.?tN(uv,tL(uPatF.w),80.):.5;
+  if(uPat==2){ float pit=smoothstep(.34,.0,V.x)*step(.45,V.z); P.h=n1*.6+n3*.4-pit*1.6*am; P.m=clamp(pit*am*2.,0.,1.); P.v=.92+.16*n2; }
+  else if(uPat==3){ float k=(n1*.7+n2*.3)*1.15, a=1.-am; P.m=smoothstep(a-.1,a+.1,k); P.h=.45+P.m*(.2+.5*n3); P.v=1.+(n2-.5)*.6*P.m; }
+  else if(uPat==4){ P.v=1.+(V.z-.5)*.5*am; P.n=(mmH3(vec3(V.z*91.,V.z*37.,1.))-.5)*.16*am; P.h=.5+.15*smoothstep(.0,.06,V.y-V.x); }
+  else if(uPat==5){ float th=1.-am*.8, fl=va>.5?step(1.-am,V.z)*smoothstep(.02,.1,V.y-V.x):smoothstep(th,th+.12,V.z)*smoothstep(.55,.2,V.x);
+    P.m=fl; P.v=(.86+.28*n1)*(va>.5?(.72+.56*fract(V.z*7.3)):1.); P.h=n1*.5+n3*.3-(va>.5?0.:.7*smoothstep(.8,1.,n2*1.3)*(1.-fl)); }
+  else if(uPat==7){ vec2 a=max(floor(uU*vec2(.8,.45)+.5),vec2(1.,0.)), b=max(floor(uU*vec2(.5,.9)+.5),vec2(0.,1.));
+    float t=dot(uv,a)+(n1-.5)*2.6+(n2-.5)*.5, v1=pow(1.-abs(sin(t*3.14159265)),9.), t2=dot(uv,vec2(-b.x,b.y))+(n1-.5)*3.4+(n2-.5)*.9, v2=pow(1.-abs(sin(t2*3.14159265)),18.)*.55;
+    P.m=clamp((v1+v2)*am*1.5+(n1-.5)*.5*am,0.,1.); P.v=.94+.12*n2; P.h=.5-.3*P.m; }
+  else if(uPat==8){ float k=tL2(vec2(1.,7.)).y, k2=k*3., w=(n1-.5)*5.; float band=mmNp(vec2(3.7,uv.y*k+w),vec2(64.,k),uSeed)*.6+mmNp(vec2(9.1,uv.y*k2+w*3.),vec2(64.,k2),uSeed+4.)*.4;
+    P.m=clamp((band-.5)*am*3.2+.5,0.,1.)*min(1.,am*2.); P.v=.92+.16*n2; P.h=band*.5+n3*.5; }
+  else if(uPat==9){ float fib=tN(uv,tL2(vec2(70.,2.5)),30.);
+    if(va>.5){ float node=1.-smoothstep(.0,.035,abs(fract(uv.y*tL(.9).y+.3)-.5)); P.m=clamp(node*.85+(fib-.35)*.6*am,0.,1.); P.h=.5+node*.4-fib*.2; P.v=.95+.1*n2; }
+    else { /* a board sawn along the trunk: rings as long lines that bow where the saw met them at a slant */
+      float bow=tF(uv,tL2(vec2(1.2,.45)),vec2(0.),2,50.), r=uv.x*tL(6.).x+(bow-.5)*7.+(n1-.5)*.7, ring=fract(r), late=smoothstep(.45,.9,ring)*(1.-smoothstep(.93,1.,ring));
+      P.m=clamp(late*am*1.4+(fib-.5)*.35,0.,1.); P.v=.93+.14*n2; P.h=.5-late*.35+(fib-.5)*.3; } }
+  else if(uPat==12){ float tuft=va>.5?1.-smoothstep(.0,.75,V.x):n3; P.h=tuft*.6+n3*.4; P.m=clamp((n1-.5)*2.4*am+.5*am,0.,1.); P.v=.88+.24*mix(n3,tuft,.5); }
+  else if(uPat==13){ float cr=1.-smoothstep(.0,.13,V.y-V.x); P.h=1.-cr*.7+(n3-.5)*.12; P.m=cr*am; P.v=.9+.2*n1; }
+  else if(uPat==14){ vec2 L=min(tL(uPatF.w),uN); vec3 r=mmH3(vec3(mod(floor(uv*L),L),uSeed)+.5); P.n=(r-.5)*.8*am*step(.55,r.z); P.v=1.+(r.y-.5)*.35*am; }
+  else if(uPat==16){ float w=.05+.25*am, cr=1.-smoothstep(.0,w,V.y-V.x); P.e=pow(cr,1.5)*(.75+.25*sin(V.z*40.))+.2*smoothstep(.45,.9,n2)*cr; P.m=cr; P.h=1.-cr; P.v=.85+.3*n1*(1.-cr); }
+  else if(uPat==17){ P.h=n3*.55+n1*.45; P.m=smoothstep(.55,.8,tN(uv,tL(uPatF.w*.61),90.))*am*1.5; P.v=.86+.28*n2; }
+  else if(uPat==18){ float f1=abs(tNw(uv,tL2(vec2(6.,.9)),vec2(n1*2.,0.),60.)*2.-1.), rg=pow(f1,.6); P.h=rg*.8+n3*.2; P.m=(1.-rg)*am; P.v=.85+.3*n2; }
+  else if(uPat==19){ vec2 a=tL2(vec2(.8,.3)), b=tL2(vec2(.3,.7)); float s=sin(PI2*dot(uv,a)+n1*5.)+sin(PI2*dot(uv,vec2(-b.x,b.y))+n1*4.)+sin(PI2*dot(uv,vec2(a.x,-b.y))+n1*6.); P.h=.5+s*.16*am; }
+  else if(uPat==20){ float edge=smoothstep(.0,.22,V.y-V.x);
+    if(va<.5){ P.h=edge*(1.-V.x*.6); P.v=.93+.1*edge; }
+    else if(va<1.5){ P.h=edge*.7+n3*.3; P.m=step(1.-am*.75,V.z)*.9; P.v=.8+.4*fract(V.z*5.7); }
+    else { float po=smoothstep(.32,.1,V.x)*step(.5,V.z); P.h=1.-po; P.m=clamp(po*am*2.,0.,1.); P.v=.94+.12*n1; } }
+  else if(uPat==21){ float gap=1.-smoothstep(.02,.12,V.y-V.x); P.h=1.-smoothstep(.0,.75,V.x)-gap*.3; P.m=clamp(gap*.8+step(1.-am*.5,V.z)*.7,0.,1.); P.v=(.8+.4*fract(V.z*9.1))*(.92+.16*n3)*(1.-.35*gap); }
+  else if(uPat==22){ float y=uv.y*tL(4.5).y+(n1-.5)*4.+sin(PI2*uv.x*tL(.4).x)*.4, s1=abs(fract(y)-.5)*2., w=am*(.6+.8*n2);
+    if(va>.5) w*=smoothstep(.25,.6,tN(uv,tL2(vec2(2.6,4.)),70.))*1.25; P.m=1.-smoothstep(w-.06,w+.06,s1); P.h=.4+n3*.4; P.v=.88+.24*n2; }
+  else if(uPat==23){ if(va>1.5){ float th=.66-.32*am; P.m=smoothstep(th-.012,th+.012,n1*.88+n2*.12); }
+    else { float d=V.x+(n2-.5)*.35, r=(.16+.34*am)*(.75+.5*V.z); P.m=1.-smoothstep(r-.03,r+.03,d);
+      if(va>.5){ float in1=1.-smoothstep(r*.55-.03,r*.55+.03,d), br=smoothstep(.3,.42,tN(uv,tL(9.),71.)); P.m*=(1.-in1)*br; P.v=1.-.22*in1; } }
+    P.e=P.m; P.h=.4+n3*.4; P.v*=.9+.2*n2; }
+  else if(uPat==25){ if(va>1.5){ float a=V.z, b2=fract(V.z*7.3); P.m=step(1.-am,a); P.v=mix(1.,.45,step(.7,b2));
+      if(va>2.5){ float ld=smoothstep(.03,.05,V.y-V.x); P.m*=ld; P.v=mix(.01,.75+.5*b2,ld); P.e=ld; P.h=1.-ld; } }
+    else { vec2 g=tL(14.), c=va>.5?(floor(uv*g)+.5)/g:uv; float a=tF(c,tL(uPatF.y),vec2(0.),4,5.), b2=tF(c,tL(uPatF.y*1.15),vec2(0.),4,25.), e=va>.5?.002:.012, th=.6-.2*am;
+      P.m=smoothstep(th-e,th+e,a); P.v=mix(1.,.4,smoothstep(.57-e,.57+e,b2)); }
+    P.h=.45+n3*.1; }
+  else if(uPat==29){ if(va>.5){ float w=(1.-smoothstep(.05,.5,V.x))*smoothstep(.25,.6,V.z); P.h=.3+w*.65+n3*.08; P.m=w*am; P.v=.85+.3*n1; }
+    else { float c1=pow(1.-abs(tNw(uv,tL2(vec2(6.,11.)),vec2(n1*4.),72.)*2.-1.),5.), c2=pow(1.-abs(tNw(uv,tL2(vec2(19.,13.)),vec2(n2*2.),73.)*2.-1.),5.), c=clamp(c1+c2*.55,0.,1.);
+      P.h=1.-c*.8+(n3-.5)*.1; P.m=c*am; P.v=.88+.24*n1; } }
+  else if(uPat==30){ if(va<.5){ float c=tF(uv,tL(2.),vec2(n1,n2)*2.6,5,74.); vec2 L=tL(22.), x=uv*L; vec3 st=mmH3(vec3(mod(floor(x),L),3.)); float sr=length(fract(x)-.5);
+      P.e=pow(smoothstep(.4,.75,c),1.6)*.9+step(.965,st.x)*(1.-smoothstep(.08,.3,sr))*2.5; P.m=smoothstep(.35,.7,c)*am; }
+    else if(va<1.5){ float r1=1.-abs(tF(uv,tL(1.7),vec2(0.),5,75.)*2.-1.), r2=1.-abs(tF(uv,tL(3.1),vec2(0.),4,76.)*2.-1.); P.e=pow(r1,26.)+pow(r2,40.)*.5; P.m=P.e; }
+    else { P.e=pow(.5+.5*sin(PI2*dot(uv,tL2(vec2(1.,2.)))+n1*9.),2.)*(.4+n2); P.m=1.-P.e; } }
+  return P; }
+uniform vec3 uA,uB; uniform vec4 uS; uniform float uGl;
+layout(location=0) out vec4 o0; layout(location=1) out vec4 o1; layout(location=2) out vec4 o2;
+vec2 hi(float h){ float v=floor(clamp(h,0.,1.)*65535.+.5), a=floor(v/256.); return vec2(a,v-a*256.)/255.; }
+void main(){ vec3 c=vec3(0.),n=vec3(0.); vec4 s=vec4(0.);
+  for(int i=0;i<4;i++){ vec2 uv=fract((gl_FragCoord.xy+vec2(float(i&1),float(i>>1))*.5-.25)/uN); MMPat p;
+    if(uPat==0) p=mmPat0(); else if(mmFlat()) p=mmPat2(uv*uU,tN(uv,max(tL(uPatF.w),1.),80.)); else p=tPat(uv);
+    c+=clamp(mix(uA,uB,clamp(p.m,0.,1.))*p.v,0.,1.); n+=p.n; s+=vec4(clamp(p.h,0.,1.),clamp(mix(uS.x,uS.z,p.m),0.,1.),clamp(mix(uS.y,uS.w,p.m),0.,1.),uGl<.5?1.:uGl<1.5?p.e:1.-p.m); }
+  o0=vec4(pow(c*.25,vec3(1./2.2)),clamp(s.w*.25,0.,1.)); o1=vec4(hi(s.x*.25),s.y*.25,s.z*.25); o2=vec4(clamp(n.xy*.125+.5,0.,1.),0.,1.); }`;
+const FIN = `
+uniform sampler2D uT0,uT1,uT2; uniform vec2 uN,uM; uniform vec4 uD,uK; uniform float uSeed,uHasN,uLin; uniform vec3 uBare;
+vec2 swp(vec2 v){ return uK.w>.5?v.yx:v; }
+/* uM metres; uD depth (m), damage kind, amount, how it cracks; uK wood 1, upright 1, porous 0..1, boards run across 1 */
+layout(location=0) out vec4 o0; layout(location=1) out vec4 o1; layout(location=2) out vec4 o2; layout(location=3) out vec4 o3;
+vec2 ml(float cell){ return max(floor(uM/cell+.5),1.); }
+vec2 ml2(vec2 cell){ return max(floor(uM/cell+.5),1.); }
+float dN(vec2 uv,vec2 L,float s){ return mmNp(uv*L,L,s+uSeed*11.); }
+float dF(vec2 uv,vec2 L,float s){ return mmFp(uv*L,L,s+uSeed*11.); }
+/* cells on a flat lattice: distance to the border between the two nearest, and a number for the cell */
+vec2 dV(vec2 x,vec2 L,float s){ vec2 i=floor(x),f=fract(x),mg=vec2(0.),mr=vec2(0.); float d=9.,id=0.;
+  for(int a=-1;a<=1;a++) for(int b=-1;b<=1;b++){ vec2 g=vec2(float(a),float(b)); vec3 h=mmH3(vec3(mod(i+g,L),s+uSeed*11.)); vec2 r=g+h.xy*.8+.1-f; float q=dot(r,r); if(q<d){ d=q; mr=r; mg=g; id=h.z; } }
+  d=9.; for(int a=-2;a<=2;a++) for(int b=-2;b<=2;b++){ vec2 g=mg+vec2(float(a),float(b)); vec2 r=g+mmH3(vec3(mod(i+g,L),s+uSeed*11.)).xy*.8+.1-f; vec2 e=r-mr; if(dot(e,e)>1e-5) d=min(d,dot(.5*(mr+r),normalize(e))); }
+  return vec2(d,id); }
+float px(){ return max(uM.x/uN.x,uM.y/uN.y); }
+/* x how far the surface is pushed in (m), y the crack or burn itself, z softer surroundings */
+vec3 dmg(vec2 uv){ int k=int(uD.y+.5), st=int(uD.w+.5); float am=uD.z; vec3 r=vec3(0.);
+  if(k==1){
+    if(st==1){ /* glass and glaze: sharp shards, big ones broken again into small */
+      vec2 L=ml(.16); vec2 a=dV(uv*L,L,1.), L2=ml(.055), b=dV(uv*L2,L2,2.); float w=max(.0012,px()*.8), c=1.-smoothstep(w*.5,w*1.6,a.x*.16), e=(1.-smoothstep(w*.4,w*1.3,b.x*.055))*step(1.-am*.8,a.y);
+      r=vec3(.0012*max(c,e),max(c,e*.8),step(1.-am*.8,a.y)*.25); }
+    else if(st==2){ /* wood: splits along the grain */
+      float s=0.; for(int i=0;i<2;i++){ float q=float(i); vec2 L=ml2(swp(vec2(.09-.045*q,1.4-.5*q))), wv=swp(vec2((dN(uv,ml2(swp(vec2(.3,.25))),9.)-.5)*.012,0.))/uM; float n=dN(uv+wv,L,20.+q*7.), w=(.03+.03*am)*(1.-.4*q), g=smoothstep(.62-.4*am,.8-.4*am,dN(uv,ml2(swp(vec2(.12,.5))),31.+q)); s=max(s,(1.-smoothstep(w*.3,w,abs(n-.5)))*g); }
+      r=vec3(.005*s,s,s*.3); }
+    else if(st==3){ /* metal: dents and scratches down to the bare metal */
+      float d=smoothstep(.62-.18*am,.86,dF(uv,ml(.22),40.)); vec2 L=ml(.35),x=uv*L; float s=0.; for(int i=0;i<3;i++){ float q=float(i); vec3 h=mmH3(vec3(mod(floor(x),L),50.+q+uSeed)); vec2 f=fract(x)-.5; float an=h.x*3.14159; vec2 t=vec2(cos(an),sin(an)); float al=dot(f,t),ac=dot(f,vec2(-t.y,t.x))+(h.y-.5)*.4;
+        float w=max(.0025,px()*2.); s=max(s,(1.-smoothstep(w,w*2.2,abs(ac)))*smoothstep(.36,.2,abs(al))*step(h.z,am)); }
+      r=vec3(.008*d+.0003*s,max(s,smoothstep(.8,.95,dN(uv,ml(.02),44.))*d),d); }
+    else if(st==4){ /* cloth and skins: worn thin, then torn */
+      float n=dF(uv,ml(.16),60.), t=smoothstep(.80-.3*am,.84-.3*am,n), f=smoothstep(.70-.3*am,.82-.3*am,n); r=vec3(.003*t,t,f); }
+    else { /* masonry, plaster, concrete, plastic: wandering cracks with crumbled edges */
+      vec2 wv=vec2(dF(uv,ml(.12),70.),dF(uv,ml(.12),71.))-.5; vec2 L=ml(.42); float c=0.,z=0.;
+      vec2 a=dV(uv*L+wv*.55,L,3.); float g=smoothstep(.75-.75*am,.95-.6*am,dF(uv,ml(.5),72.)+.25), w=max(.0035*(.4+dN(uv,ml(.05),73.)*1.4),px()*.9); c=(1.-smoothstep(w*.45,w*1.5,a.x*.42))*g; z=(1.-smoothstep(0.,.03,a.x*.42))*g;
+      vec2 L2=ml(.15), b=dV(uv*L2+wv*.4,L2,4.); float g2=smoothstep(.95-.6*am,1.1-.6*am,dF(uv,ml(.35),74.)+.2); c=max(c,(1.-smoothstep(w*.3,w*1.1,b.x*.15))*g2*.8);
+      float ch=smoothstep(.5,.62,dF(uv,ml(.025),75.))*z*smoothstep(.2,.9,am); r=vec3(.006*c+.0035*ch,c,max(z*.35,ch)); } }
+  else if(k==2){ float n=dF(uv,ml(.55),80.)*.75+dF(uv,ml(.09),81.)*.25, a=1.-am; float ch=smoothstep(a*.72+.08,a*.72+.30,n); float al=0.;
+    if(uK.x>.5){ vec2 L=ml2(swp(vec2(.035,.055))); al=(1.-smoothstep(.02,.14,dV(uv*L,L,8.).x))*smoothstep(.5,1.,ch); } r=vec3(.004*al,ch,smoothstep(a*.72-.12,a*.72+.1,n)); }
+  else if(k==3){ float n=dF(uv,ml(.6),90.); r=vec3(0.,smoothstep(.75-.9*am,1.-.75*am,n+.2),0.); }
+  else if(k==4){ float n=dF(uv,ml(.5),95.)*.7+dF(uv,ml(.07),96.)*.3, s=uK.y>.5?dF(uv,ml2(vec2(.05,1.1)),97.)*.6+dN(uv,ml2(vec2(.018,.6)),98.)*.4:n; r=vec3(0.,smoothstep(.72-.5*am,1.-.4*am,n*.55+s*.45+.12),n); }
+  return r; }
+float hAt(ivec2 p){ vec4 t=texelFetch(uT1,ivec2(mod(vec2(p),uN)),0); return (t.r*65280.+t.g*255.)/65535.; }
+vec2 hi(float h){ float v=floor(clamp(h,0.,1.)*65535.+.5), a=floor(v/256.); return vec2(a,v-a*256.)/255.; }
+void main(){ ivec2 p=ivec2(gl_FragCoord.xy); vec2 uv=gl_FragCoord.xy/uN, tx=uM/uN; vec4 t0=texelFetch(uT0,p,0),t1=texelFetch(uT1,p,0),t2=texelFetch(uT2,p,0);
+  float h=hAt(p), D=uD.x, rough=t1.b, metal=t1.a; vec3 col=pow(t0.rgb,vec3(2.2)); vec2 g;
+  if(uHasN>.5){ vec3 n=t2.xyz*2.-1.; g=-n.xy/max(n.z,.15); } else g=vec2(hAt(p+ivec2(1,0))-hAt(p-ivec2(1,0)),hAt(p+ivec2(0,1))-hAt(p-ivec2(0,1)))*.5*D/tx-(t2.xy*2.-1.)*2.;
+  float occ; if(uHasN>.5) occ=t2.a; else { float r=max(2.,uN.x*.012),a=0.; for(int i=0;i<12;i++){ float an=float(i)*2.39996,q=r*sqrt((float(i)+.5)/12.); a+=max(0.,hAt(p+ivec2(round(vec2(cos(an),sin(an))*q)))-h); } occ=1.-clamp(a/12.*D/(r*max(tx.x,tx.y))*2.2,0.,.8); }
+  float dh=0.; int k=int(uD.y+.5);
+  if(k>0){ vec3 d=dmg(uv); vec2 e=1./uN; float dx=dmg(uv+vec2(e.x,0.)).x-dmg(uv-vec2(e.x,0.)).x, dy=dmg(uv+vec2(0.,e.y)).x-dmg(uv-vec2(0.,e.y)).x; g-=vec2(dx,dy)*.5/tx; dh=d.x; int st=int(uD.w+.5);
+    if(k==1){ if(st==1){ col=mix(col,mix(col,vec3(.85),.55),d.y); col*=1.-.08*d.z; rough=mix(rough,.45,d.y); }
+      else if(st==3){ col=mix(col,uBare,d.y*.8); metal=mix(metal,1.,d.y*.8); rough=mix(rough,.38,d.y*.8); }
+      else if(st==4){ col=mix(col,col*1.25+.02,d.z*.5); col*=1.-.85*d.y; rough=mix(rough,1.,d.z); }
+      else if(st==2){ col*=1.-.8*d.y; rough=mix(rough,.95,d.y); }
+      else { col=mix(col,uBare,d.z*.7); col*=1.-.85*d.y; rough=mix(rough,.95,max(d.y,d.z)); metal*=1.-max(d.y,d.z); }
+      occ*=1.-.6*d.y; }
+    else if(k==2){ vec3 br=col*vec3(.42,.27,.16); col=mix(col,br,d.z*.85); vec3 ash=mix(vec3(.012,.011,.010),vec3(.10,.095,.09),dF(uv,ml(.03),83.)*.5); col=mix(col,ash,d.y*.96); rough=mix(rough,.96,max(d.y,d.z*.5)); metal*=1.-.75*d.y; occ*=1.-.35*d.x/.004; }
+    else if(k==3){ float w=d.y, lo=smoothstep(.6,.25,h)*step(.0005,D)*w; col*=mix(1.,mix(.92,.42,uK.z),w); rough=mix(rough,mix(.07,.22,uK.z),w); rough=mix(rough,.03,lo); g*=1.-.55*w-.4*lo; }
+    else if(k==4){ float c=clamp((1.-occ)*1.6,0.,1.), w=clamp(d.y*.85+c*uD.z*1.3*(.4+d.z),0.,1.)*mix(.75,1.,uD.z); vec3 di=mix(vec3(.060,.045,.032),vec3(.17,.14,.105),dF(uv,ml(.04),99.)); col=mix(col,mix(col*.5,di,.72),w); rough=mix(rough,.94,w); metal*=1.-.8*w; } }
+  float H=D>1e-6?clamp(h-dh/max(D,.004),0.,1.):.5; vec3 n=normalize(vec3(-g,1.)); col=clamp(col,0.,1.);
+  o0=vec4(uLin>.5?col:pow(col,vec3(1./2.2)),1.); o1=vec4(n*.5+.5,1.); o2=vec4(occ,rough,metal,H); o3=vec4(hi(H),t0.a*(k==2?1.-dmg(uv).y:1.),1.); }`;
+const flat = () => {
+const f = PE_MAT_GLSL.fs, a = f.indexOf('float mmH(vec3 p){'), b = f.indexOf('/* the solid patterns:');
+return '#version 300 es\nprecision highp float; precision highp int; precision highp sampler2D;\nconst vec4 uFast=vec4(0.),uFast2=vec4(0.),uSurf2=vec4(0.);\n' + f.slice(a, b);
+};
+const ctxs = new WeakMap();
+const kit = gl => {
+let K = ctxs.get(gl);
+if (K && gl.isProgram(K.base.p))
+return K;
+const make = fs => {
+const p = gl.createProgram(), sh = [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, fs]].map(([t, s]) => {
+const o = gl.createShader(t);
+gl.shaderSource(o, s);
+gl.compileShader(o);
+gl.attachShader(p, o);
+return o;
+});
+gl.linkProgram(p);
+if (!gl.getProgramParameter(p, gl.LINK_STATUS))
+throw new Error('material baker: ' + (gl.getShaderInfoLog(sh[1]) || gl.getProgramInfoLog(p) || 'the graphics context was lost').slice(0, 300));
+sh.forEach(o => gl.deleteShader(o));
+const u = {};
+for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i < n; i++) {
+const a = gl.getActiveUniform(p, i);
+u[a.name] = [gl.getUniformLocation(p, a.name), a.type];
+}
+return { p, u };
+};
+const head = flat();
+K = { base: make(head + TILE), fin: make(head + FIN), vao: gl.createVertexArray() };
+ctxs.set(gl, K);
+return K;
+};
+const set = (gl, X, U) => {
+gl.useProgram(X.p);
+for (const k in U) {
+const L = X.u[k], v = U[k];
+if (!L)
+continue;
+if (L[1] === gl.INT || L[1] === gl.SAMPLER_2D)
+gl.uniform1i(L[0], v);
+else if (L[1] === gl.FLOAT)
+gl.uniform1f(L[0], v);
+else
+gl['uniform' + v.length + 'fv'](L[0], v);
+}
+};
+const own = () => {
+if (G.gl && !G.gl.isContextLost())
+return G.gl;
+const c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(4, 4) : document.createElement('canvas');
+G.gl = c.getContext('webgl2', { antialias: false, depth: false, alpha: true, premultipliedAlpha: false, powerPreference: 'low-power' });
+if (!G.gl)
+throw new Error('material baker: this browser gave no WebGL2 context');
+return G.gl;
+};
+const keep = gl => {
+const B = [], A = gl.getParameter(gl.ACTIVE_TEXTURE);
+for (let i = 0; i < 3; i++) {
+gl.activeTexture(gl.TEXTURE0 + i);
+B.push([gl.getParameter(gl.TEXTURE_BINDING_2D), gl.getParameter(gl.SAMPLER_BINDING)]);
+gl.bindSampler(i, null);
+}
+const S = { p: gl.getParameter(gl.CURRENT_PROGRAM), v: gl.getParameter(gl.VERTEX_ARRAY_BINDING), d: gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING), r: gl.getParameter(gl.READ_FRAMEBUFFER_BINDING), w: gl.getParameter(gl.VIEWPORT), m: gl.getParameter(gl.COLOR_WRITEMASK),
+fl: gl.getParameter(gl.UNPACK_FLIP_Y_WEBGL), pm: gl.getParameter(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL), al: gl.getParameter(gl.UNPACK_ALIGNMENT), pb: gl.getParameter(gl.PIXEL_UNPACK_BUFFER_BINDING), pk: gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) };
+const E = [gl.BLEND, gl.CULL_FACE, gl.DEPTH_TEST, gl.SCISSOR_TEST, gl.STENCIL_TEST, gl.RASTERIZER_DISCARD, gl.SAMPLE_COVERAGE, gl.SAMPLE_ALPHA_TO_COVERAGE].filter(e => gl.isEnabled(e));
+E.forEach(e => gl.disable(e));
+gl.colorMask(true, true, true, true);
+gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
+gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+return () => {
+E.forEach(e => gl.enable(e));
+B.forEach(([t, s], i) => {
+gl.activeTexture(gl.TEXTURE0 + i);
+gl.bindTexture(gl.TEXTURE_2D, t);
+gl.bindSampler(i, s);
+});
+gl.activeTexture(A);
+gl.useProgram(S.p);
+gl.bindVertexArray(S.v);
+gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, S.d);
+gl.bindFramebuffer(gl.READ_FRAMEBUFFER, S.r);
+gl.viewport(...S.w);
+gl.colorMask(...S.m);
+gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, S.fl);
+gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, S.pm);
+gl.pixelStorei(gl.UNPACK_ALIGNMENT, S.al);
+gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, S.pb);
+gl.bindBuffer(gl.PIXEL_PACK_BUFFER, S.pk);
+};
+};
+const texOf = (gl, N, data, fmt) => {
+const t = gl.createTexture();
+gl.activeTexture(gl.TEXTURE0);
+gl.bindTexture(gl.TEXTURE_2D, t);
+gl.texImage2D(gl.TEXTURE_2D, 0, fmt || gl.RGBA8, N, N, 0, gl.RGBA, gl.UNSIGNED_BYTE, data || null);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+return t;
+};
+const draw = (gl, K, N, out) => {
+const f = gl.createFramebuffer();
+gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+out.forEach((t, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0));
+gl.drawBuffers(out.map((_, i) => gl.COLOR_ATTACHMENT0 + i));
+gl.viewport(0, 0, N, N);
+gl.bindVertexArray(K.vao);
+gl.drawArrays(gl.TRIANGLES, 0, 3);
+return f;
+};
+const local = msg => {
+if (!G.port) {
+G.port = {};
+G.out = [];
+PTG_MAKE(G.port, m => G.out.push(m));
+}
+G.out.length = 0;
+G.port.onmessage({ data: msg });
+const r = G.out.pop();
+if (!r || r.error)
+throw new Error(r ? r.error : 'the texture library gave no answer');
+return r;
+};
+const pool = () => {
+if (G.wk || G.noWorker || typeof Worker === 'undefined')
+return G.wk;
+try {
+const url = URL.createObjectURL(new Blob([`(${PTG_MAKE.toString()})(self,(m,t)=>postMessage(m,t||[]));`], { type: 'text/javascript' })), W = G.wk = { list: [], waits: new Map(), id: 0 };
+const n = Math.max(1, Math.min(4, ((typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 2) - 1));
+for (let i = 0; i < n; i++) {
+const w = new Worker(url);
+w.onmessage = e => {
+const c = W.waits.get(e.data.id);
+W.waits.delete(e.data.id);
+if (c)
+e.data.error ? c[1](new Error(e.data.error)) : c[0](e.data);
+};
+w.onerror = () => {
+G.noWorker = 1;
+const all = [...W.waits.values()];
+W.waits.clear();
+G.wk = null;
+all.forEach(c => c[1](new Error('worker')));
+};
+W.list.push(w);
+}
+}
+catch (e) {
+G.noWorker = 1;
+G.wk = null;
+}
+return G.wk;
+};
+const call = (W, i, msg) => new Promise((res, rej) => {
+msg.id = ++W.id;
+W.waits.set(msg.id, [res, rej]);
+W.list[i % W.list.length].postMessage(msg);
+});
+const ptgMaps = async (id, P, seed, N) => {
+const run = async (W) => {
+const k = Math.min(W ? W.list.length : 4, Math.ceil(N / 64)), step = Math.ceil(N / k), parts = [], jobs = [];
+for (let y0 = 0; y0 < N; y0 += step)
+jobs.push({ type: 'gen', preset: id, P, seed, N, y0, y1: Math.min(N, y0 + step) });
+if (W)
+parts.push(...await Promise.all(jobs.map((j, i) => call(W, i, j))));
+else
+for (const j of jobs) {
+await new Promise(r => setTimeout(r, 0));
+parts.push(local({ ...j, id: 0 }));
+}
+const alb = new Float32Array(N * N * 3), h = new Float32Array(N * N), r = new Float32Array(N * N);
+parts.forEach((d, i) => {
+alb.set(d.alb, jobs[i].y0 * N * 3);
+h.set(d.h, jobs[i].y0 * N);
+r.set(d.r, jobs[i].y0 * N);
+});
+let lo = 1e9, hi = -1e9;
+for (const v of h) {
+lo = Math.min(lo, v);
+hi = Math.max(hi, v);
+}
+const s = hi > lo ? Math.min(1 / (hi - lo), 8) : 1;
+for (let i = 0; i < h.length; i++)
+h[i] = (h[i] - lo) * s;
+const pm = { type: 'post', h, N, D: .05, nup: false }, post = W ? await call(W, 0, pm) : local({ ...pm, id: 0 });
+return { alb, r, h, occ: post.occ, nrm: post.nrm };
+};
+const W = pool();
+try {
+return await run(W);
+}
+catch (e) {
+if (!W || !G.noWorker)
+throw e;
+return run(null);
+}
+};
+const b8 = v => Math.max(0, Math.min(255, Math.round(v * 255)));
+const plan = (id, o = {}) => {
+const bare = String(id).startsWith('inside.') && PE_MATINFO.insides[id.slice(7)], m0 = bare ? PE_MATINFO.insideRecord(id) : PE_MATLIB.get(id);
+if (!m0)
+throw new Error('no material called ' + id);
+const inside = !!bare || o.face === 'inside', I = PE_MATINFO.get(bare ? 'stone.concrete' : m0.id), m = bare ? m0 : inside ? PE_MATINFO.insideRecord(m0.id) : m0;
+const ptg = !inside && m.ptg && o.source !== 'pattern' && (!I.drawn || o.source === 'texture') && typeof PTG_MAKE !== 'undefined' ? m.ptg : '', pat = PE_MAT_PATTERNS[m.pattern] || PE_MAT_PATTERNS.none;
+const R = ptg ? I.real : PE_MATINFO.patternSize(m), N = Math.max(16, Math.min(4096, 2 ** Math.round(Math.log2(o.size || 512))));
+let units = R.units || [1, 1], meters = R.meters;
+if (!ptg && o.meters) {
+const w = Array.isArray(o.meters) ? o.meters : [o.meters, o.meters], u = [meters[0] / units[0], meters[1] / units[1]];
+units = [0, 1].map(i => Math.max(1, Math.round(w[i] / u[i])));
+meters = [0, 1].map(i => units[i] * u[i]);
+}
+const damage = Math.max(0, DAMAGE.indexOf(o.damage || 'none'));
+return { m0, m, I, ptg, pat, N, units, meters: meters.map(v => +v.toFixed(4)), depth: R.depth, damage, amount: o.amount == null ? .5 : o.amount, seed: o.seed == null ? 1 : o.seed, inside };
+};
+const finish = (gl, K, J, src, o, out, hasN, sd) => {
+const { m, N, I } = J, lin = PE_MATLIB.lin, D = J.depth, br = I.breaks, bare = br.style === 'bend' ? [.42, .42, .43] : lin(I.inside.color), res = [texOf(gl, N, null, o.gl && o.srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8), texOf(gl, N), texOf(gl, N), texOf(gl, N)];
+src.forEach((t, i) => {
+gl.activeTexture(gl.TEXTURE0 + i);
+gl.bindTexture(gl.TEXTURE_2D, t);
+});
+set(gl, K.fin, { uT0: 0, uT1: 1, uT2: 2, uN: [N, N], uM: J.meters, uD: [D, J.damage, J.damage ? Math.max(0, Math.min(1, J.amount)) : 0, CRACK[br.style] || 0], uK: [/wood|board|ply/.test(I.kind) ? 1 : 0, I.places.includes('floor') || I.places.includes('ground') ? 0 : 1, m.metal > .5 ? 0 : Math.max(0, Math.min(1, (m.rough - .3) * 1.8)), I.grain === 'x' ? 1 : 0], uSeed: sd, uHasN: hasN ? 1 : 0, uLin: o.gl && o.srgb ? 1 : 0, uBare: bare });
+const f = draw(gl, K, N, res);
+Object.assign(out, { id: J.m0.id, name: J.m0.name, size: N, meters: J.meters, depth: D, face: J.inside ? 'inside' : 'surface', damage: DAMAGE[J.damage], material: m });
+if (o.gl) {
+gl.deleteFramebuffer(f);
+gl.deleteTexture(res[3]);
+out.tex = { color: res[0], normal: res[1], ormh: res[2] };
+out.bytes = Math.round(N * N * 16);
+gl.activeTexture(gl.TEXTURE0);
+for (let i = 0; i < 3; i++) {
+gl.bindTexture(gl.TEXTURE_2D, res[i]);
+gl.generateMipmap(gl.TEXTURE_2D);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+}
+}
+else {
+const rd = i => {
+const a = new Uint8Array(N * N * 4);
+gl.readBuffer(gl.COLOR_ATTACHMENT0 + i);
+gl.readPixels(0, 0, N, N, gl.RGBA, gl.UNSIGNED_BYTE, a);
+return a;
+};
+const orm = rd(2), h3 = rd(3), h = new Uint8Array(N * N * 4), h16 = new Uint16Array(N * N), glow = m.glow > 0 && m.emitMask ? new Uint8Array(N * N * 4) : null, ge = lin(m.emit).map(v => v ** (1 / 2.2));
+for (let i = 0; i < N * N; i++) {
+const q = i * 4;
+h16[i] = h3[q] << 8 | h3[q + 1];
+h[q] = h[q + 1] = h[q + 2] = orm[q + 3];
+h[q + 3] = orm[q + 3] = 255;
+if (glow) {
+const g = (h3[q + 2] / 255) ** (1 / 2.2);
+for (let k = 0; k < 3; k++)
+glow[q + k] = b8(g * ge[k]);
+glow[q + 3] = 255;
+}
+}
+out.maps = { color: rd(0), normal: rd(1), orm, height: h, ...(glow ? { glow } : {}) };
+out.height16 = h16;
+gl.deleteFramebuffer(f);
+res.forEach(t => gl.deleteTexture(t));
+}
+src.forEach(t => gl.deleteTexture(t));
+if (gl.isContextLost())
+throw new Error('material baker: the graphics context was lost');
+return out;
+};
+const finishInto = (gl, id, src, N, o = {}) => finish(gl, kit(gl), { ...plan(id, { ...o, size: N }), N }, src, { ...o, gl }, {}, true, ((o.seed == null ? 1 : o.seed) * 13 + own1(id)) % 97);
+const own1 = id => [...id].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 97, 7);
+const render = async (gl, id, o) => {
+const J = plan(id, o), { m, N, I } = J, lin = PE_MATLIB.lin, out = {};
+let M = null, src;
+const sd = (J.seed * 13 + own1(J.m0.id)) % 97;
+if (J.ptg) {
+const lib = typeof PTG !== 'undefined' ? PTG : G.lib || (G.lib = PTG_MAKE({}, () => { }));
+M = await ptgMaps(J.ptg, { ...lib.defaults(J.ptg), ...(m.ptgP || {}) }, J.seed, N);
+}
+const back = o.gl ? keep(gl) : null, K = kit(gl);
+try {
+const mask = m.glow > 0 && m.emitMask ? +m.emitMask || 0 : 0, r2 = m.rough2 < 0 ? m.rough : m.rough2, m2 = m.metal2 < 0 ? m.metal : m.metal2;
+if (M) {
+const n = N * N, a = new Uint8Array(n * 4), b = new Uint8Array(n * 4), c = new Uint8Array(n * 4), avg = [0, 0, 0], want = lin(m.color), met = b8(m.ptgMetal >= 0 ? m.ptgMetal : m.metal);
+for (let i = 0; i < n * 3; i++)
+avg[i % 3] += M.alb[i] ** 2.2 / n;
+const tint = avg.map((v, i) => 1 + (Math.max(.1, Math.min(10, want[i] / Math.max(v, .004))) - 1) * (m.ptgTint || 0)), ti = tint.map(t => t ** (1 / 2.2));
+const st = M.nrm.length / n;
+for (let i = 0; i < n; i++) {
+const q = ((N - 1 - (i / N | 0)) * N + i % N) * 4;
+for (let k = 0; k < 3; k++) {
+a[q + k] = b8(M.alb[i * 3 + k] * ti[k]);
+c[q + k] = M.nrm[i * st + k];
+}
+const r = (M.alb[i * 3] * ti[0]) ** 2.2, bl = (M.alb[i * 3 + 2] * ti[2]) ** 2.2, t = Math.max(0, Math.min(1, (r - bl * 2 - .03) / .12));
+a[q + 3] = m.glow > 0 && m.emitMask ? b8(t * t * (3 - 2 * t)) : 255;
+const h = Math.round(Math.max(0, Math.min(1, M.h[i])) * 65535);
+b[q] = h >> 8;
+b[q + 1] = h & 255;
+b[q + 2] = b8(M.r[i]);
+b[q + 3] = met;
+c[q + 3] = b8(1 - Math.min(1, M.occ[i] * 2.2));
+}
+src = [texOf(gl, N, a), texOf(gl, N, b), texOf(gl, N, c)];
+}
+else {
+src = [texOf(gl, N), texOf(gl, N), texOf(gl, N)];
+set(gl, K.base, { uPat: J.pat.id, uPatP: [1, m.amount, m.variant, 0], uPatF: J.pat.f, uPatR: J.units, uU: J.units, uN: [N, N], uSeed: sd, uA: lin(m.trans > .5 && m.color === '#ffffff' ? m.absorb : m.color), uB: lin(m.color2 || m.color), uS: [m.rough, m.metal, r2, m2], uGl: mask });
+gl.deleteFramebuffer(draw(gl, K, N, src));
+}
+finish(gl, K, J, src, o, out, !!M, sd);
+out.from = M ? 'texture library' : m.pattern === 'none' ? 'plain' : 'pattern';
+}
+finally {
+if (back)
+back();
+}
+return out;
+};
+const queue = fn => {
+const r = (G.last || Promise.resolve()).then(fn);
+G.last = r.catch(() => { });
+return r;
+};
+return { damages: DAMAGE.slice(1), plan, keep, texOf, draw, finishInto,
+bake: (id, o = {}) => queue(() => render(own(), id, { ...o, gl: null })),
+bakeInto: (gl, id, o = {}) => queue(() => render(gl, id, { ...o, gl })),
+picture(B, k = 'color') {
+const N = B.size, S = B.maps[k], c = typeof document !== 'undefined' ? document.createElement('canvas') : new OffscreenCanvas(N, N), D = new Uint8ClampedArray(S.length);
+c.width = c.height = N;
+for (let y = 0; y < N; y++)
+D.set(S.subarray((N - 1 - y) * N * 4, (N - y) * N * 4), y * N * 4);
+c.getContext('2d').putImageData(new ImageData(D, N, N), 0, 0);
+return c;
+},
+free() {
+if (G.wk)
+G.wk.list.forEach(w => w.terminate());
+if (G.gl) {
+const x = G.gl.getExtension('WEBGL_lose_context');
+if (x)
+x.loseContext();
+}
+G.wk = G.gl = null;
+} };
+})();
 const MM_ENV = {
 names: ['Studio soft boxes', 'Outdoor sun', 'Overcast', 'Sunset', 'Night neon'],
 rooms: [
@@ -8536,6 +9375,7 @@ return new Uint8Array(await (await new Promise(r => c.toBlob(r, 'image/png'))).a
 };
 const enc = v => Math.round(Math.pow(Math.min(1, Math.max(0, v)), 1 / 2.2) * 255), b8 = v => Math.round(Math.min(1, Math.max(0, v)) * 255);
 Object.assign(F0, {
+zipOf: zip, pngOf: png,
 async mapsOfTexture(P, m, rec, N) {
 const job = { id: rec.ptg, P: { ...PTG.defaults(rec.ptg), ...(rec.ptgP || {}) }, seed: P.texSeed, res: N };
 let M;
@@ -9313,6 +10153,217 @@ this.texFree(B);
 this.bakes.delete(k);
 }
 this.shown2 = this.cF = null;
+}
+});
+}
+{
+const F0 = MaterialManagerFX, was = {}, USE = { 'For walls': 'wall', 'For floors': 'floor', 'For roofs': 'roof', 'For ceilings': 'ceiling', 'For trim': 'trim', 'For doors': 'door', 'For furniture': 'furniture', 'For paths and ground': 'ground' };
+for (const k of ['openTools', 'openLibrary', 'inPool', 'dispose'])
+was[k] = F0[k];
+const B0 = Object.getOwnPropertyDescriptor(F0, 'buttons');
+Object.defineProperty(F0, 'buttons', { configurable: true, get() {
+return [...B0.get.call(this), ['For buildings', () => MaterialManagerFX.openBuild()]];
+} });
+const len = v => v < .1 ? +(v * 1000).toFixed(0) + ' mm' : v < 1 ? +(v * 100).toFixed(0) + ' cm' : +v.toFixed(2) + ' m', cap = s => s[0].toUpperCase() + s.slice(1);
+const HOW = { shatter: 'Shatters into sharp pieces', splinter: 'Splinters along the grain', crumble: 'Crumbles into lumps and dust', bend: 'Bends and tears', tear: 'Tears', splash: 'Splashes', none: 'Does not break' };
+const PART = { wall: 'Wall', wall2: 'Second wall', roof: 'Roof', trim: 'Trim', door: 'Door', floor: 'Floor', inside: 'Inside wall', ceiling: 'Ceiling', tiles: 'Tiles', path: 'Path' };
+const paint = (cv, B) => {
+const W = cv.width, H = cv.height, N = B.size, M = B.maps, wide = Math.max(B.meters[0] * 1.5, Math.min(3, B.meters[0] * 6)), k = wide / W, x = cv.getContext('2d'), im = x.createImageData(W, H), D = im.data, lin = new Float32Array(256);
+for (let i = 0; i < 256; i++)
+lin[i] = (i / 255) ** 2.2;
+const s = Math.max(1, Math.min(4, Math.round(k / B.meters[0] * N)));
+for (let y = 0; y < H; y++)
+for (let X = 0; X < W; X++) {
+let r = 0, g = 0, b = 0;
+for (let j = 0; j < s; j++)
+for (let i = 0; i < s; i++) {
+const u = Math.floor(((X + i / s) * k / B.meters[0]) % 1 * N), v = Math.floor((((H - 1 - y) + j / s) * k / B.meters[1]) % 1 * N), q = (v * N + u) * 4;
+const nx = M.normal[q] / 127.5 - 1, ny = M.normal[q + 1] / 127.5 - 1, nz = M.normal[q + 2] / 127.5 - 1, oc = M.orm[q] / 255, ro = M.orm[q + 1] / 255, me = M.orm[q + 2] / 255;
+const px = (X / W - .5) * .9, py = (.5 - y / H) * .6, hx = -.42 - px * .5, hy = .5 - py * .5, hz = 1.15, hl = Math.hypot(hx, hy, hz), nh = Math.max(0, (nx * hx + ny * hy + nz * hz) / hl), e = 2 / Math.max(.002, ro ** 4) - 1;
+const df = Math.max(0, nx * -.46 + ny * .52 + nz * .72) * 1.05 * (.45 + .55 * oc) + .28 * oc, sp = Math.min(3, nh ** Math.min(e, 900) * (e + 2) * .05), up = .5 + .5 * ny;
+const f = c => c * df * (1 - me * .75) + (c * me + .04 * (1 - me)) * (sp + me * (.35 + .5 * up) * oc);
+r += f(lin[M.color[q]]) + (M.glow ? lin[M.glow[q]] : 0);
+g += f(lin[M.color[q + 1]]) + (M.glow ? lin[M.glow[q + 1]] : 0);
+b += f(lin[M.color[q + 2]]) + (M.glow ? lin[M.glow[q + 2]] : 0);
+}
+const o = (y * W + X) * 4, w = s * s;
+D[o] = 255 * Math.min(1, r / w) ** (1 / 2.2);
+D[o + 1] = 255 * Math.min(1, g / w) ** (1 / 2.2);
+D[o + 2] = 255 * Math.min(1, b / w) ** (1 / 2.2);
+D[o + 3] = 255;
+}
+x.putImageData(im, 0, 0);
+const L = [5, 2, 1, .5, .2, .1, .05, .02, .01].find(v => v < wide * .45) || .01, w = L / k;
+x.fillStyle = 'rgba(0,0,0,.62)';
+x.fillRect(10, H - 40, w + 20, 30);
+x.fillStyle = '#fff';
+x.fillRect(20, H - 18, w, 3);
+x.fillRect(20, H - 23, 2, 8);
+x.fillRect(18 + w, H - 23, 2, 8);
+x.font = '600 15px system-ui,sans-serif';
+x.fillText(len(L), 20, H - 26);
+};
+Object.assign(F0, {
+inPool(m, g) {
+return USE[g] ? PE_MATINFO.get(m.id) ? PE_MATINFO.get(m.id).places.includes(USE[g]) : false : was.inPool.call(this, m, g);
+},
+openLibrary(group) {
+was.openLibrary.call(this, group);
+const bar = document.querySelector('#mmLib .mmg'), at = bar && bar.querySelector('[data-g="Recent"]');
+if (at)
+at.insertAdjacentHTML('afterend', Object.keys(USE).map(g => `<button class="btn${g === this.libGroup ? ' on' : ''}" data-g="${g}">${g}</button>`).join(''));
+},
+openTools() {
+was.openTools.call(this);
+const T = document.querySelector('#mmTools .mmTl'), b = document.createElement('button');
+b.type = 'button';
+b.dataset.t = 'build';
+b.innerHTML = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V9l8-5 8 5v12ZM9 21v-6h6v6M8.500 11h.01M15.500 11h.01"/></svg><b>For buildings</b><small>Tile, damage, facts</small>';
+T.querySelector('[data-t=exports]').after(b);
+b.onclick = e => {
+e.stopPropagation();
+document.getElementById('mmTools').hidden = true;
+this.openBuild();
+};
+},
+openBuild() {
+const P = state[this.id].fx, src = this.record(P.material) || {}, id = src.id && PE_MATLIB.index(src.id) >= 0 ? src.id : PE_MATLIB.get(this.baseOf ? this.baseOf(P.material) : P.material) ? PE_MATLIB.get(this.baseOf ? this.baseOf(P.material) : P.material).id : 'stone.brick';
+const m = PE_MATLIB.get(id), I = PE_MATINFO.get(id), S = this.bld = { ...(this.bld || { damage: '', amount: .5, N: 512 }), face: 'surface', id, run: (this.bld ? this.bld.run : 0) + 1 };
+const chip = (k, v, t, on) => `<button class="btn${on ? ' on' : ''}" data-${k}="${v}" aria-pressed="${!!on}">${t}</button>`, sets = PE_MATINFO.sets.filter(s => I.sets.includes(s.name)), other = PE_MATINFO.sets.filter(s => !I.sets.includes(s.name));
+const layers = I.inside.layers.length ? I.inside.layers.map(l => `${l.name} ${l.mm} mm`).join(', then ') : '', fr = I.inside.frame, B = I.breaks;
+const setHtml = s => `<div class="mmSet"><b>${s.name}</b><div class="btns">${Object.entries(s).filter(([k]) => PART[k]).map(([k, v]) => `<button class="btn${v === id ? ' on' : ''}" data-pick="${v}"><small>${PART[k]}</small> ${PE_MATLIB.get(v).name}</button>`).join('')}</div></div>`;
+const md = fxModal('mmBuild', 'For buildings: ' + m.name, `<style>#mmBuild canvas{position:static;inset:auto;touch-action:auto}#mmBuild canvas.w{width:100%;height:auto;display:block;border-radius:10px;background:#111}#mmBuild .maps{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0}#mmBuild .maps canvas{width:100%;height:auto;border-radius:6px;display:block}#mmBuild .maps small{display:block;text-align:center;opacity:.75;margin-top:2px}
+#mmBuild dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:12px 0}#mmBuild dt{opacity:.7}#mmBuild dd{margin:0}#mmBuild .mmSet{margin:10px 0}#mmBuild .mmSet small{opacity:.65}#mmBuild label.am{display:flex;gap:10px;align-items:center;margin:8px 0}#mmBuild label.am[hidden]{display:none}#mmBuild label.am input{flex:1}#mmBuild .dot{display:inline-block;width:.9em;height:.9em;border-radius:50%;vertical-align:-.1em;border:1px solid #8886}</style>
+<canvas class="w" width="720" height="400" role="img" aria-label="A wall of ${m.name.replace(/"/g, '')}, drawn to scale"></canvas>
+<div class="btns" role="group" aria-label="What to show">${chip('face', 'surface', 'Surface', true)}${chip('face', 'inside', 'Broken inside')}</div>
+<div class="btns" role="group" aria-label="Damage">${chip('dmg', '', 'As new', !S.damage)}${PE_MATBAKE.damages.map(d => chip('dmg', d, cap(d), S.damage === d)).join('')}</div>
+<label class="am"${S.damage ? '' : ' hidden'}>How much <input type="range" min="0.1" max="1" step="0.05" value="${S.amount}"></label>
+<div class="maps">${['Colour', 'Normal', 'Height', 'Roughness'].map(n => `<div><canvas width="128" height="128"></canvas><small>${n}</small></div>`).join('')}</div>
+<div class="btns" role="group" aria-label="Size of the maps">${[256, 512, 1024, 2048].filter(n => n < 2048 || !this.lowMem()).map(n => chip('n', n, n + ' px', n === S.N)).join('')}</div>
+<div class="btns"><button class="btn pri" data-go>Make the tile files</button></div><p class="cr" role="status"></p>
+<dl><dt>Real size</dt><dd data-size></dd>
+<dt>Inside</dt><dd>${I.inside.name}${layers ? '. As built: ' + layers : ''}${fr ? `. ${cap(fr.kind)} every ${len(fr.every)}` : ''}</dd>
+<dt>Breaks</dt><dd>${HOW[B.style]}${B.strength ? `, at about ${B.strength} MPa` : ''}${B.chunk[1] ? `. Pieces ${len(B.chunk[0])} to ${len(B.chunk[1])}` : ''}${B.dustAmount > .03 ? `. Dust <span class="dot" style="background:${B.dust}"></span> ${B.dustAmount > .6 ? 'a lot' : B.dustAmount > .25 ? 'some' : 'a little'}` : ''}</dd>
+<dt>Belongs</dt><dd>${I.places.length ? cap(I.places.join(', ')) + '. ' + cap(I.where.join(' and ')) + '. Styles: ' + I.styles.join(', ') : 'Not used for buildings by itself'}</dd></dl>
+<h4>Goes with</h4>${sets.length ? sets.map(setHtml).join('') : '<p class="cr">Not in a set.</p>'}<details><summary>All other sets (${other.length})</summary>${other.map(setHtml).join('')}</details>`);
+const q = s => md.querySelector(s), st = q('[role=status]'), go = q('[data-go]');
+let Z = null, busy = 0;
+const opt = () => ({ face: S.face, damage: S.damage, amount: S.amount }), run = S.run;
+const show = async () => {
+const turn = ++busy;
+Z = null;
+go.textContent = 'Make the tile files';
+st.textContent = 'Baking…';
+try {
+const B2 = await PE_MATBAKE.bake(id, { ...opt(), size: 512 });
+if (turn !== busy || md.hidden || this.bld.run !== run)
+return;
+paint(q('canvas.w'), B2);
+['color', 'normal', 'height', 'orm'].forEach((k, i) => {
+const c = md.querySelectorAll('.maps canvas')[i], x = c.getContext('2d');
+x.imageSmoothingQuality = 'high';
+let pic = B2;
+if (k === 'orm') {
+const r = new Uint8Array(B2.maps.orm.length);
+for (let j = 0; j < r.length; j += 4) {
+r[j] = r[j + 1] = r[j + 2] = B2.maps.orm[j + 1];
+r[j + 3] = 255;
+}
+pic = { size: B2.size, maps: { orm: r } };
+}
+x.drawImage(PE_MATBAKE.picture(pic, k), 0, 0, 128, 128);
+});
+q('[data-size]').textContent = `One tile covers ${len(B2.meters[0])} by ${len(B2.meters[1])}. ${B2.depth > 0 ? 'Relief ' + (B2.depth * 1000 < 1 ? 'under 1 mm' : (B2.depth * 1000).toFixed(0) + ' mm') + ' deep.' : 'Flat.'}`;
+st.textContent = '';
+}
+catch (e) {
+st.textContent = 'That did not work: ' + (e && e.message || e);
+}
+};
+const press = (k, b) => md.querySelectorAll(`[data-${k}]`).forEach(x => {
+x.classList.toggle('on', x === b);
+x.setAttribute('aria-pressed', x === b);
+});
+q('.body').onclick = e => {
+const b = e.target.closest('button');
+if (!b)
+return;
+const d = b.dataset;
+if (d.face) {
+S.face = d.face;
+press('face', b);
+show();
+}
+else if (d.dmg != null) {
+S.damage = d.dmg;
+press('dmg', b);
+q('label.am').hidden = !S.damage;
+show();
+}
+else if (d.n) {
+S.N = +d.n;
+press('n', b);
+Z = null;
+go.textContent = 'Make the tile files';
+st.textContent = '';
+}
+else if (d.pick) {
+this.pick(PE_MATLIB.get(d.pick).name);
+this.openBuild();
+document.querySelector('#mmBuild .body').scrollTop = 0;
+}
+else if (d.go != null)
+make();
+};
+q('input[type=range]').onchange = e => {
+S.amount = +e.target.value;
+show();
+};
+const make = async () => {
+if (go.disabled)
+return;
+go.disabled = true;
+try {
+if (!Z) {
+st.textContent = 'Making them…';
+await new Promise(r => setTimeout(r, 30));
+Z = await this.tileZip(id, { ...opt(), size: S.N });
+go.textContent = 'Save the zip';
+st.textContent = `${Z.files} files, ${(Z.blob.size / 1e6).toFixed(1)} MB: colour, normal, height, roughness, metal, occlusion and the facts.`;
+}
+else
+st.textContent = await this.saveFile(Z.name, Z.blob);
+}
+catch (e) {
+Z = null;
+st.textContent = 'That did not work: ' + (e && e.message || e);
+}
+go.disabled = false;
+};
+show();
+},
+async tileZip(id, o) {
+const B = await PE_MATBAKE.bake(id, o), I = PE_MATINFO.get(id), N = B.size, F = [], TE = new TextEncoder();
+const flip = (A, c) => {
+const R = new Uint8ClampedArray(N * N * 4);
+for (let y = 0; y < N; y++)
+for (let x = 0; x < N; x++) {
+const a = ((N - 1 - y) * N + x) * 4, b = (y * N + x) * 4;
+for (let k = 0; k < 3; k++)
+R[b + k] = A[a + (c == null ? k : c)];
+R[b + 3] = 255;
+}
+return R;
+};
+for (const [n, A, c] of [['color', B.maps.color], ['normal', B.maps.normal], ['height', B.maps.height], ['roughness', B.maps.orm, 1], ['metal', B.maps.orm, 2], ['occlusion', B.maps.orm, 0], ...(B.maps.glow ? [['glow', B.maps.glow]] : [])])
+F.push([n + '.png', await this.pngOf(N, flip(A, c))]);
+const { material, maps, height16, ...head } = B;
+F.push(['tile.json', TE.encode(JSON.stringify({ ...head, files: F.map(f => f[0]), normalMap: 'OpenGL kind, green up', facts: I }, null, 2))]);
+return { blob: this.zipOf(F), files: F.length, name: ('Tile ' + B.name + (B.damage !== 'none' ? ' ' + B.damage : '') + (B.face === 'inside' ? ' inside' : '')).replace(/[^\w \-.]+/g, '').replace(/\s+/g, ' ').trim() + '.zip' };
+},
+dispose() {
+was.dispose.call(this);
+PE_MATBAKE.free();
 }
 });
 }
