@@ -56,7 +56,7 @@ class ClusteredLights extends PESystem {
   }
   /* the frame's clusters (called while the shared uniforms are made, so it has this frame's camera) */
   build(X) {
-    const P = X.P, LM = this.R.lightMap && this.R.lightMap.has() ? this.R.lightMap : null;
+    const P = X.P, LM = this.R.lightMap && (this.R.lightMap.has() || this.R.lightMap.ready()) ? this.R.lightMap : null;
     this.active = this.want(P);
     this.nL = 0;
     if (!this.active)

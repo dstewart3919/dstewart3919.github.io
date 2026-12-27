@@ -100,7 +100,7 @@ gui: the part of  that belongs to this system
 Top-level names: `GE_SET_TOOL`
 
 
-## `engine/lighting/settings.js` — 3 KB
+## `engine/lighting/settings.js` — 4 KB
 lighting: the part of  that belongs to this system
 
 Top-level names: `GE_LIGHTMODES`, `GE_LIGHTPATH`, `GE_SET_LIGHT_SHAFTS_AND_SPOT_LIGHTS`, `GE_SET_SHADOWS`
@@ -1421,7 +1421,7 @@ Top-level names: `GED_FS`, `GED_VS`
 lighting: the part of  that belongs to this system
 
 
-## `engine/lighting/pe_lightmap.js` — 10 KB
+## `engine/lighting/pe_lightmap.js` — 11 KB
 lighting: the part of  that belongs to this system
 
 
@@ -1495,7 +1495,7 @@ sound: the part of  that belongs to this system
 Top-level names: `GE_SNDW_ENGINES`, `GE_SNDW_SCRIPT`
 
 
-## `engine/renderer/pe_prewarm.js` — 15 KB
+## `engine/renderer/pe_prewarm.js` — 21 KB
 renderer: the part of  that belongs to this system
 
 Top-level names: `GE_PREWARM_FLAGS`
@@ -1584,7 +1584,7 @@ core: the part of  that belongs to this system
 terrain: the part of  that belongs to this system
 
 
-## `engine/terrain/pe_ground_cache.js` — 26 KB
+## `engine/terrain/pe_ground_cache.js` — 27 KB
 terrain: the part of  that belongs to this system
 
 Top-level names: `GE_GCACHE_STEP`

@@ -1539,7 +1539,7 @@ const GE_SET_TOOL = { uiText: [1, .7, 2, .05, 'Text size of the panel and readou
 /* the "Light shafts and spot lights" group of the panel */
 const GE_LIGHTPATH = ['Auto (deferred on High and up)', 'Forward only', 'Hybrid (deferred + forward)', 'Clustered forward (many lights, fixed cost)'];
 const GE_LIGHTMODES = ['Per light (street and placed lamps baked + real-time)', 'All real-time', 'All baked (lights that do not move)', 'All baked + real-time'];
-const GE_SET_LIGHT_SHAFTS_AND_SPOT_LIGHTS = { streetLamps: { v: true, label: 'Street lamps along the roads (on at dusk)' }, streetLampSpace: { v: 35, min: 12, max: 120, step: 1, label: 'Street lamps: spacing (m)' }, streetLampPower: { v: 1, min: 0, max: 4, step: .05, label: 'Street lamps: brightness' }, lightPath: { v: GE_LIGHTPATH[0], options: GE_LIGHTPATH, label: 'Local lights: how they are drawn' }, lightModes: { v: GE_LIGHTMODES[0], options: GE_LIGHTMODES, label: 'Local lights: baked into a light map or real-time' }, lightMapSize: { v: 384, min: 128, max: 1024, step: 32, label: 'Light map: ground square round the camera (m, 256 texels)' }, lightMapShadow: { v: true, label: 'Light map: lamps cast shadows of the land' }, lamps: { v: true, label: 'Local lights: car headlights, buoy lamps' }, lampPower: [1, 0, 4, .05, 'Local lights: power (\u00d7)'], lampSprites: { v: true, label: 'Local lights: a small glow on each light (shows in reflections)' }, shafts: { v: GE_SHAFTS[2], options: GE_SHAFTS, label: 'Sun light shafts' }, shaftI: [.8, 0, 4, .05, 'Shafts: strength (\u00d7)'], shaftSteps: [16, 6, 32, 1, 'Shafts: march steps (volumetric)'],
+const GE_SET_LIGHT_SHAFTS_AND_SPOT_LIGHTS = { lampsReady: { v: true, label: 'Lamp light: every shader ready for it while lamps are lit anywhere (off = by distance; stops the picture on the way to the first lamp)' }, streetLamps: { v: true, label: 'Street lamps along the roads (on at dusk)' }, streetLampSpace: { v: 35, min: 12, max: 120, step: 1, label: 'Street lamps: spacing (m)' }, streetLampPower: { v: 1, min: 0, max: 4, step: .05, label: 'Street lamps: brightness' }, lightPath: { v: GE_LIGHTPATH[0], options: GE_LIGHTPATH, label: 'Local lights: how they are drawn' }, lightModes: { v: GE_LIGHTMODES[0], options: GE_LIGHTMODES, label: 'Local lights: baked into a light map or real-time' }, lightMapSize: { v: 384, min: 128, max: 1024, step: 32, label: 'Light map: ground square round the camera (m, 256 texels)' }, lightMapShadow: { v: true, label: 'Light map: lamps cast shadows of the land' }, lamps: { v: true, label: 'Local lights: car headlights, buoy lamps' }, lampPower: [1, 0, 4, .05, 'Local lights: power (\u00d7)'], lampSprites: { v: true, label: 'Local lights: a small glow on each light (shows in reflections)' }, shafts: { v: GE_SHAFTS[2], options: GE_SHAFTS, label: 'Sun light shafts' }, shaftI: [.8, 0, 4, .05, 'Shafts: strength (\u00d7)'], shaftSteps: [16, 6, 32, 1, 'Shafts: march steps (volumetric)'],
   shaftDist: [160, 30, 600, 10, 'Shafts: reach (m, volumetric)'], shaftG: [.72, 0, .95, .01, 'Shafts: forward scattering (g)'],
   spot: { v: GE_SPOTS[0], options: GE_SPOTS, label: 'Player spot light (third and first person)' }, spotShadow: { v: true, label: 'Spot light casts shadows (a depth map from the light; shares the sun shadow map, so up to 3 sun cascades)', when: P => P.spot !== 'Off' }, spotPower: [80, 0, 400, 5, 'Spot: power'], spotAngle: [1, .4, 2.5, .05, 'Spot: cone width (\u00d7)'],
   spotFog: [.5, 0, 3, .05, 'Spot: dust in the beam'], spotDust: [.7, 0, 1, .01, 'Spot: dust variation'], spotRange: [45, 10, 120, 1, 'Spot: beam reach (m)'],
@@ -10724,6 +10724,10 @@ Predator.part('water', { fields: ["plOK", "plR"], methods: {
           gl.enable(gl.SCISSOR_TEST);
           gl.scissor(Math.floor(rc[0] * mt.w), Math.floor(rc[1] * mt.h), Math.ceil((rc[2] - rc[0]) * mt.w) + 1, Math.ceil((rc[3] - rc[1]) * mt.h) + 1);
         }
+        gl.enable(gl.DEPTH_TEST); /* v215: a pass before this one can leave it off: the land was then drawn without depth here, and every shader got ready once more for that */
+        gl.depthFunc(gl.LEQUAL);
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         world({ ...U, uVP: M4.mul(PV, VR), uEye: RF.mirrorPoint(eye, n, 0), uClip: { i: 1 }, uClipY: .03, uBrush: [0, 0, 1, 0], uPrH: [0, 0, 0, 0], uPom: 0, ...(P.mirrorTap === false ? {} : { uPCF: 0 }) }, true);
@@ -20267,8 +20271,8 @@ class FallingLeafSystem extends PESystem {
   }
   program(depth) {
     if (depth)
-      return this.R.core.programs.leafD || (this.R.core.programs.leafD = geProgram(GE_HEAD + `in vec3 vP,vN,vC; in vec2 vUv; uniform sampler2D uLeafTex; uniform float uLeafT; out vec4 o; void main(){ float a=uLeafT>.5?texture(uLeafTex,vUv).a:1.-smoothstep(.85,1.,length((vUv-.5)*vec2(2.,2.))); if(a<.5) discard; o=vec4(0.); }`, GE_FLEAF_VS));
-    return this.R.core.programs.leaf || (this.R.core.programs.leaf = geProgram(GE_HEAD + GE_LM_ON + `in vec3 vP,vN,vC; in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uLeafTex; uniform float uLeafT; uniform vec4 uLeafSeas; ${GE_COMMON} ${GE_CEL}
+      return this.R.core.programs.leafD || (this.R.core.programs.leafD = geProgramLater(GE_HEAD + `in vec3 vP,vN,vC; in vec2 vUv; uniform sampler2D uLeafTex; uniform float uLeafT; out vec4 o; void main(){ float a=uLeafT>.5?texture(uLeafTex,vUv).a:1.-smoothstep(.85,1.,length((vUv-.5)*vec2(2.,2.))); if(a<.5) discard; o=vec4(0.); }`, GE_FLEAF_VS));
+    return this.R.core.programs.leaf || (this.R.core.programs.leaf = geProgramLater(GE_HEAD + GE_LM_ON + `in vec3 vP,vN,vC; in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uLeafTex; uniform float uLeafT; uniform vec4 uLeafSeas; ${GE_COMMON} ${GE_CEL}
       void main(){ geLmIn=1.; vec3 alb=vC; float dist=length(vP-uEye);
         if(uLeafT>.5){ vec4 t=texture(uLeafTex,vUv); if(t.a<mix(.5,.2,smoothstep(8.,40.,dist))) discard; vec3 l=pow(t.rgb,vec3(2.2)); alb*=clamp(dot(l,vec3(.3,.59,.11))/.17,.45,1.7); }   /* the texture's veins and shading over the tree's colour */
         else { vec2 q=(vUv-.5)*vec2(2.,2.); if(abs(q.y)>(1.-q.x*q.x)*.9||abs(q.x)>.98) discard; }   /* no texture: a leaf outline */
@@ -20286,6 +20290,8 @@ class FallingLeafSystem extends PESystem {
     const t0 = performance.now();
     this.mesh();
     this.upload(P);
+    if (!geReady(this.program(depth)))
+      return; /* v215: its shader is built aside the first time leaves fall, not in the middle of the frame */
     const pr = this.program(depth), seas = this.R.worldRules && this.R.worldRules.tint ? this.R.worldRules.tint : [1, 1, 1, 0];
     geUse(pr, { ...U, uLeafTex: { tex: this.tex }, uLeafT: this.texOk ? 1 : 0, uLeafSeas: seas });
     const cull = gl.isEnabled(gl.CULL_FACE), dm = gl.getParameter(gl.DEPTH_WRITEMASK);
@@ -43921,7 +43927,7 @@ class LightManager extends PESystem {
     this.R = R;
     const S = this;
     Predator.uniforms(this.name, 2, X => this.u(R.engine, X.P));
-    Predator.flag(this.name, U => U.uLampN && U.uLampN.i > 0 ? '' : 'NOLAMP');
+    Predator.flag(this.name, U => (U.uLampN && U.uLampN.i > 0) || S.awake() ? '' : 'NOLAMP');
     Predator.step('lighting.lights', 'lights from the car and the buoys', function (dt, t, P) {
       S.gather(this, P);
     }, 108);
@@ -43961,6 +43967,11 @@ class LightManager extends PESystem {
       this.statics.set(owner, list);
     else
       this.statics.delete(owner);
+  }
+  /* v215: while lamps that never move are lit anywhere on the map (street lamps from dusk on), every shader keeps its lamp code, near one or not. It went by distance: coming down to the first lamp
+     at night had the ground's shader, and all the others, got ready again in the middle of the flight. Setting lampsReady (off = by distance) */
+  awake() {
+    return !!this.P && this.P.lamps !== false && this.P.lampsReady !== false && this.statics.size > 0;
   }
   /* a light's mode this frame: 'realtime' | 'baked' | 'both' (forced by setting lightModes for lights that do not move; all real-time while the light map is off) */
   bakeOf(l) {
@@ -44658,7 +44669,7 @@ class ClusteredLights extends PESystem {
   }
   /* the frame's clusters (called while the shared uniforms are made, so it has this frame's camera) */
   build(X) {
-    const P = X.P, LM = this.R.lightMap && this.R.lightMap.has() ? this.R.lightMap : null;
+    const P = X.P, LM = this.R.lightMap && (this.R.lightMap.has() || this.R.lightMap.ready()) ? this.R.lightMap : null;
     this.active = this.want(P);
     this.nL = 0;
     if (!this.active)
@@ -44838,8 +44849,8 @@ class LightBaker extends PESystem {
     Predator.step('lighting.lightMap', 'light map: bake the lamps that never move when they, the land or the camera\'s square change', function (dt, t, P) {
       S.upkeep(P);
     }, 109);
-    Predator.uniforms(this.name, 2, () => S.has() ? { uLMW: [S.win.x0, S.win.z0, 1 / S.win.size, 1] } : null);
-    Predator.flag(this.name, () => S.has() ? 'LMAP' : '');
+    Predator.uniforms(this.name, 2, () => S.has() ? { uLMW: [S.win.x0, S.win.z0, 1 / S.win.size, 1] } : S.ready() ? { uLMW: [0, 0, 0, 0] } : null);
+    Predator.flag(this.name, () => S.has() || S.ready() ? 'LMAP' : '');
     if (typeof GE_EVENTS !== 'undefined' && !GE_EVENTS.includes('terrainChanged'))
       GE_EVENTS.push('terrainChanged');
     if (this.R.events && typeof this.R.events.on === 'function')
@@ -44851,6 +44862,10 @@ class LightBaker extends PESystem {
   }
   has() {
     return this.on && this.n > 0 && !!this.win;
+  }
+  /* v215: lamps are lit somewhere, none in the map's square: the shaders already have the map's code, and read nothing from it (pe_lights.js awake) */
+  ready() {
+    return this.on && !!this.R.clusters && !!this.R.lights.awake && this.R.lights.awake();
   }
   /* every light that goes into the map this frame */
   sources() {
@@ -47463,7 +47478,7 @@ const GE_PREWARM_FLAGS = ['NOCLOUDSH', 'NOLAMP', 'LMAP', 'PRINTS', 'NOSPOT', 'GB
 class ShaderPrewarm extends PESystem {
   static key = 'prewarm';
   static needs = [];
-  static uses = ['commands', 'deferred', 'tiers', 'sky']; /* asked for when they are there */
+  static uses = ['commands', 'deferred', 'tiers', 'sky', 'groundCache', 'memory', 'player']; /* asked for when they are there */
   constructor() {
     super('renderer.prewarm', { label: 'Shader pre-warm: feature copies compiled ahead, in parallel', file: 'renderer/pe_prewarm.js', groups: ['Lens (engine)'] });
     this.progs = [];
@@ -47510,20 +47525,34 @@ class ShaderPrewarm extends PESystem {
     R.commands.on('prewarm', () => this.report(), 'shader copies compiled ahead: queued, in flight, done');
     GE.prewarm = () => this.report();
   }
-  /* a good moment: the camera has not moved for a quarter of a second (a pause is not seen then), or it is on its way up, or it has not stood still for 20 s */
+  /* a good moment: the camera has not moved for a quarter of a second (a pause is not seen then), or it is on its way up to space. v215: never in the middle of a flight. (It gave up waiting after
+     20 s without a rest, so a long flight down to the ground was stopped by copies of the ground's shader nobody had asked for: that shader is the dearest there is to get ready.) Setting warmMoving: as before */
   still(X) {
+    const N = this.R.core.frameN; /* v215: asked once a frame: two passes of one slow frame see the same camera, and took it for a rest */
+    if (N !== this.stillN) {
+      this.stillN = N;
+      this.isStill = this.rests(X);
+    }
+    return this.isStill;
+  }
+  rests(X) {
     const e = X.eye, f = X.cam.f, a = this.at || (this.at = [0, 0, 0, 0, 0, 0]), now = performance.now(), d = Math.hypot(e[0] - a[0], e[1] - a[1], e[2] - a[2]) + 50 * Math.hypot(f[0] - a[3], f[1] - a[4], f[2] - a[5]);
     if (d > .02) {
       this.at = [e[0], e[1], e[2], f[0], f[1], f[2]];
       this.stood = now;
     }
-    return now - (this.stood || now) > 250 || X.alt > 4000 || now - this.first > 20000;
+    const up = X.alt > (this.alt0 ?? X.alt);
+    this.alt0 = X.alt;
+    if (X.P.warmMoving === true)
+      return now - (this.stood || now) > 250 || X.alt > 4000 || now - this.first > 20000;
+    return now - (this.stood || now) > 250 || (X.alt > 4000 && up);
   }
   /* one program drawn with its other copy, before the real pass; the rest of the pass is not drawn */
   rehearse(host, k, f, X) {
     const it = this.todo[0], what = it && it.P ? it.P : it, air = k === 'passAtmosphere';
-    if (air !== (what === 'air' || what === 'sky'))
+    if (air !== (what === 'air' || what === 'sky') || (it.mirror && k !== 'passWorld'))
       return;
+    this.drew2 = it.now ? 0 : 2; /* the driver may only get to it a frame later */
     const t0 = performance.now(), vf = GE_VF, keep = { atmK: X.atmK, scT: X.scT, g: X.g };
     let drew = 0;
     try {
@@ -47539,39 +47568,82 @@ class ShaderPrewarm extends PESystem {
         drew = 1;
       }
       else {
-        const D = {}, use = geUse, md = gl.getExtension('WEBGL_multi_draw'), M = {};
+        const D = {}, use = geUse, md = gl.getExtension('WEBGL_multi_draw'), M = {}, GC = this.R.groundCache, land = what === this.R.core.programs.terrain;
+        /* v215: only a real draw counts. High up the ground is drawn by the cache's small shader and the full one was only set, not drawn: it was ticked off, and stopped the picture near the ground.
+           The land is drawn a second time without writing depth: after the depth pass it is drawn so, and some drivers get a shader ready again for that */
+        const go = (n, call) => {
+          if (!live || !(n > 0))
+            return;
+          drew++;
+          call();
+          if (land && it.now && !it.mirror) {
+            const w = gl.getParameter(gl.DEPTH_WRITEMASK);
+            gl.depthMask(!w);
+            call();
+            gl.depthMask(w);
+          }
+        };
         let live = false;
         GE_VF = it.P ? it.vf : vf.split(',').filter(Boolean).concat('NOCLOUDSH').join(',');
-        if (it.P)
+        if (it.P) {
           it.v.fresh = false;
+          it.v.full = true; /* the full ground shader is set every frame, also where the cache draws all of it: in use is not yet drawn */
+        }
         gl.enable(gl.SCISSOR_TEST);
         gl.scissor(0, 0, 1, 1);
         geUse = function (P, U) {
           live = P === what;
           if (live)
-            drew++;
-          return use(P, U);
+            return use(P, U);
+          const other = GE_VF; /* v215: the others keep the copy they have: they are not drawn here, and asking for theirs built it on the spot */
+          GE_VF = vf;
+          try {
+            return use(P, U);
+          }
+          finally {
+            GE_VF = other;
+          }
         };
         for (const n of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced']) {
           const own = Object.prototype.hasOwnProperty.call(gl, n), d = gl[n];
           D[n] = [own, d];
           gl[n] = function (...a) {
-            if (live)
-              d.apply(gl, a);
+            go(/Arrays/.test(n) ? a[2] : a[1], () => d.apply(gl, a));
           };
         }
         for (const n in md || {}) /* the ground's draws */
           if (typeof md[n] === 'function') {
             M[n] = md[n];
             md[n] = function (...a) {
-              if (live)
-                M[n].apply(md, a);
+              go(a[a.length - 1], () => M[n].apply(md, a));
             };
           }
+        const gc = land && GC ? GC.aside(false) : null; /* the land with the full shader, also where the cache would do */
         try {
-          f.call(host, X);
+          if (it.mirror) { /* the same copy for the sea's mirror picture: another kind of target, so the driver gets it ready again */
+            target(X.buf.mirror);
+            gl.enable(gl.DEPTH_TEST);
+            X.world({ ...X.U, uClip: { i: 1 }, uClipY: .03, uPom: 0 }, true);
+          }
+          else
+            f.call(host, X);
+          if (land && !drew && k === 'passWorld') { /* no land in view (looking out to sea, or up): drawn all the same, outside the picture */
+            target(it.mirror ? X.buf.mirror : X.g);
+            gl.enable(gl.DEPTH_TEST);
+            gl.depthMask(true);
+            geUse(what, X.U);
+            this.R.player.gridDraw(16, this.every || (this.every = new Uint8Array(256).fill(1)), false);
+          }
+          if (!drew && k === 'passWorld' && GC && what === GC.small()) { /* the same for the ground from the cache */
+            target(it.mirror ? X.buf.mirror : X.g);
+            gl.enable(gl.DEPTH_TEST);
+            gl.depthMask(true);
+            GC.draw(X.U, this.every || (this.every = new Uint8Array(256).fill(1)), 16, false, null);
+          }
         }
         finally {
+          if (gc !== null)
+            GC.aside(gc);
           geUse = use;
           Object.assign(md || {}, M);
           for (const n in D)
@@ -47597,7 +47669,12 @@ class ShaderPrewarm extends PESystem {
       this.showMax = Math.max(this.showMax, ms);
       (this.shown || (this.shown = [])).push([typeof what === 'string' ? what : what._tag || 'unnamed', k, drew, +ms.toFixed(1)]);
     }
-    if (drew || k === 'passFalls' || (k === 'passWater' && !X.fin)) { /* drawn, or in none of the passes just now (nothing of it is in view) */
+    if (it.now && !it.mirror && drew && k === 'passWorld' && X.P.planar && X.buf && X.buf.mirror && X.world) {
+      it.mirror = true; /* next frame: into the mirror's picture */
+      this.turn = false;
+      return;
+    }
+    if (it.mirror || drew || k === 'passFalls' || (k === 'passWater' && !X.fin)) { /* drawn, or in none of the passes just now (nothing of it is in view) */
       this.todo.shift();
       this.turn = false; /* one a frame */
     }
@@ -47646,7 +47723,7 @@ class ShaderPrewarm extends PESystem {
   }
   /* the flag sets one switch away from now (GBUF only where the deferred layers could come on) */
   near() {
-    const cur = new Set(GE_VF.split(',').filter(Boolean)), out = [];
+    const cur = new Set(GE_VF.split(',').filter(Boolean)), out = [cur]; /* v215: first the flags of now, for what has not been drawn with them yet (the full ground shader seen from high up) */
     const D = this.R.deferred, gb = !!(D && (D.active || /High|Super/.test(this.R.tiers && this.R.tiers.now || '')));
     for (const f of GE_PREWARM_FLAGS) {
       if (f === 'GBUF' && !gb)
@@ -47662,7 +47739,7 @@ class ShaderPrewarm extends PESystem {
     if (s.has('NOLAMP') !== s.has('LMAP')) {
       for (const f of ['NOLAMP', 'LMAP'])
         s.has(f) ? s.delete(f) : s.add(f);
-      out.splice(2, 0, s);
+      out.splice(3, 0, s);
     }
     return out;
   }
@@ -47686,7 +47763,17 @@ class ShaderPrewarm extends PESystem {
       this.show = this.after ?? 2;
       this.after = undefined;
     }
-    this.turn = true;
+    /* v215: what this view needs comes first, one after another; of the rest, one that took long is followed by a pause (twice as long, 1.5 s at most) */
+    const now = performance.now(), took = now - (this.lastF ?? now);
+    this.lastF = now;
+    if (this.drew2 > 0) {
+      this.drew2--;
+      if (took > 60 && took > 2.5 * (this.usual || took))
+        this.nextAt = now + Math.min(1500, took * 2);
+    }
+    else if (took > 0)
+      this.usual = this.usual ? this.usual * .9 + Math.min(took, this.usual * 2) * .1 : took;
+    this.turn = now >= (this.nextAt ?? 0);
     if (this.show === 0 && P.spacePreload !== false && this.vf === GE_VF && !this.q.length && !this.fly.length && this.np === this.progs.length && Predator.lastX && Predator.lastX.PN && Predator.lastX.csR && Predator.lastX.fin) {
       this.show = 1; /* everything is ready: from the next frame on, one a frame */
       this.todo = this.progs.filter(p => p.cache && Object.keys(p.cache).some(K => K.includes('NOCLOUDSH'))).concat('sky', 'air');
@@ -47713,19 +47800,28 @@ class ShaderPrewarm extends PESystem {
     }
     this.pump(false);
     /* stage two: the copies made for this place, drawn once ahead */
-    if (this.show !== 1 && !this.q.length && !this.fly.length && P.warmDraw !== false && Predator.lastX && Predator.lastX.fin) {
+    const rest = Predator.lastX ? this.still(Predator.lastX) : false;
+    if (this.show !== 1 && rest && !this.q.length && !this.fly.length && P.warmDraw !== false && !(this.R.memory && this.R.memory.tight()) && Predator.lastX && Predator.lastX.fin) {
       const L = [];
-      for (const s of this.near())
+      const sets = this.near(), eye = Predator.lastX.eye;
+      for (const s of sets)
         for (const P0 of this.progs) {
           if (!P0._src || !P0._fl)
             continue;
           const K = [...s].filter(f => P0._fl.has(f)).sort().join(','), v = P0.cache[K];
-          if (v && v.fresh && !v.tried && P0.vf !== undefined && !s.has('GBUF')) {
-            v.tried = true;
-            L.push({ P: P0, vf: [...s].join(','), v });
+          /* the full ground shader is by far the largest: not the copies that do not come up (from space the baked map draws the ground; lamp light comes with its lamps) */
+          if (P0 === this.R.core.programs.terrain && s.has('NOCLOUDSH') && Predator.lastX.alt > 2500)
+            continue; /* in space, with the planet's own clouds: the full ground is not drawn there */
+          if (P0 === this.R.core.programs.terrain && s !== sets[0] && (s.has('NOCLOUDSH') !== sets[0].has('NOCLOUDSH') || (s.has('LMAP') && s.has('NOLAMP'))))
+            continue;
+          if (v && (v.fresh || (P0 === this.R.core.programs.terrain && !v.full)) && !(v.tried && Math.hypot(v.tried[0] - eye[0], v.tried[1] - eye[1], v.tried[2] - eye[2]) < 60) && P0.vf !== undefined && !s.has('GBUF')) {
+            v.tried = [eye[0], eye[1], eye[2]]; /* not in view here: once more at the next rest somewhere else */
+            L.push({ P: P0, vf: [...s].join(','), v, now: s === sets[0] }); /* now: the flags of this moment; only these also for the mirror and without depth writing (each is a copy in the driver's memory) */
           }
         }
-      if (L.length) {
+      if (L.length) { /* v215: what a walk or a flight near the ground can ask for first (lamps, footprints), the dearest shader first; what only space needs last */
+        const late = j => j.vf.includes('NOCLOUDSH') === GE_VF.includes('NOCLOUDSH') ? 0 : 1;
+        L.sort((a, b) => (b.now ? 1 : 0) - (a.now ? 1 : 0) || late(a) - late(b) || b.P._src[0].length - a.P._src[0].length);
         this.after = this.show;
         this.show = 1;
         this.todo = L;
@@ -47793,7 +47889,8 @@ class ShaderPrewarm extends PESystem {
     return { programs: this.progs.length, queued: this.q.length, inFlight: this.fly.length, done: this.done, drawnAhead: this.warm, eased: this.eased, failed: this.failed, parallel: !!this.ext, rehearsed: this.show === 2, rehearsalMs: +this.showMs.toFixed(1), rehearsalWorstFrameMs: +this.showMax.toFixed(1), flags: GE_VF };
   }
 }
-GameEngine.schema.Performance = Object.assign(GameEngine.schema.Performance || {}, { warmDraw: { v: true, label: 'Draw likely shader copies once ahead while the camera rests, so nothing stops in flight' }, spacePreload: { v: true, label: 'Get the view from space ready after loading, so the first trip up does not stutter' } });
+GameEngine.schema.Performance = Object.assign(GameEngine.schema.Performance || {}, { warmMoving: { v: false, label: 'Get shader copies ready also in the middle of a flight (stops the picture for a moment; off = only while the camera rests)' },
+  warmDraw: { v: true, label: 'Draw likely shader copies once ahead while the camera rests, so nothing stops in flight' }, spacePreload: { v: true, label: 'Get the view from space ready after loading, so the first trip up does not stutter' } });
 
 /* =====================================================================
    Predator Engine · renderer · cost finder (renderer/pe_costs.js): class CostFinder (Costs). What each feature costs on THIS device, with no GPU timer.
@@ -50803,6 +50900,15 @@ class GroundCacheSystem extends PESystem {
         }
       M[c] = n > 1 ? 1 : 0;
     }
+  }
+  /* for the shader pre-warm (renderer/pe_prewarm.js): out of the way for one drawing, so the full shader does it. Gives back what it was */
+  small() {
+    return this.pR;
+  }
+  aside(on) {
+    const was = this.on;
+    this.on = on;
+    return was;
   }
   /* the ground of this frame (or of the mirror): the blocks the cache serves with the small shader, the rest with the full one, whose uniforms are set already */
   draw(U, vis, stride, own, LV) {

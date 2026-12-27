@@ -434,8 +434,8 @@ class FallingLeafSystem extends PESystem {
   }
   program(depth) {
     if (depth)
-      return this.R.core.programs.leafD || (this.R.core.programs.leafD = geProgram(GE_HEAD + `in vec3 vP,vN,vC; in vec2 vUv; uniform sampler2D uLeafTex; uniform float uLeafT; out vec4 o; void main(){ float a=uLeafT>.5?texture(uLeafTex,vUv).a:1.-smoothstep(.85,1.,length((vUv-.5)*vec2(2.,2.))); if(a<.5) discard; o=vec4(0.); }`, GE_FLEAF_VS));
-    return this.R.core.programs.leaf || (this.R.core.programs.leaf = geProgram(GE_HEAD + GE_LM_ON + `in vec3 vP,vN,vC; in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uLeafTex; uniform float uLeafT; uniform vec4 uLeafSeas; ${GE_COMMON} ${GE_CEL}
+      return this.R.core.programs.leafD || (this.R.core.programs.leafD = geProgramLater(GE_HEAD + `in vec3 vP,vN,vC; in vec2 vUv; uniform sampler2D uLeafTex; uniform float uLeafT; out vec4 o; void main(){ float a=uLeafT>.5?texture(uLeafTex,vUv).a:1.-smoothstep(.85,1.,length((vUv-.5)*vec2(2.,2.))); if(a<.5) discard; o=vec4(0.); }`, GE_FLEAF_VS));
+    return this.R.core.programs.leaf || (this.R.core.programs.leaf = geProgramLater(GE_HEAD + GE_LM_ON + `in vec3 vP,vN,vC; in vec2 vUv; layout(location=0) out vec4 o0; uniform sampler2D uLeafTex; uniform float uLeafT; uniform vec4 uLeafSeas; ${GE_COMMON} ${GE_CEL}
       void main(){ geLmIn=1.; vec3 alb=vC; float dist=length(vP-uEye);
         if(uLeafT>.5){ vec4 t=texture(uLeafTex,vUv); if(t.a<mix(.5,.2,smoothstep(8.,40.,dist))) discard; vec3 l=pow(t.rgb,vec3(2.2)); alb*=clamp(dot(l,vec3(.3,.59,.11))/.17,.45,1.7); }   /* the texture's veins and shading over the tree's colour */
         else { vec2 q=(vUv-.5)*vec2(2.,2.); if(abs(q.y)>(1.-q.x*q.x)*.9||abs(q.x)>.98) discard; }   /* no texture: a leaf outline */
@@ -453,6 +453,8 @@ class FallingLeafSystem extends PESystem {
     const t0 = performance.now();
     this.mesh();
     this.upload(P);
+    if (!geReady(this.program(depth)))
+      return; /* v215: its shader is built aside the first time leaves fall, not in the middle of the frame */
     const pr = this.program(depth), seas = this.R.worldRules && this.R.worldRules.tint ? this.R.worldRules.tint : [1, 1, 1, 0];
     geUse(pr, { ...U, uLeafTex: { tex: this.tex }, uLeafT: this.texOk ? 1 : 0, uLeafSeas: seas });
     const cull = gl.isEnabled(gl.CULL_FACE), dm = gl.getParameter(gl.DEPTH_WRITEMASK);

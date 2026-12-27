@@ -50,7 +50,7 @@ class LightManager extends PESystem {
     this.R = R;
     const S = this;
     Predator.uniforms(this.name, 2, X => this.u(R.engine, X.P));
-    Predator.flag(this.name, U => U.uLampN && U.uLampN.i > 0 ? '' : 'NOLAMP');
+    Predator.flag(this.name, U => (U.uLampN && U.uLampN.i > 0) || S.awake() ? '' : 'NOLAMP');
     Predator.step('lighting.lights', 'lights from the car and the buoys', function (dt, t, P) {
       S.gather(this, P);
     }, 108);
@@ -90,6 +90,11 @@ class LightManager extends PESystem {
       this.statics.set(owner, list);
     else
       this.statics.delete(owner);
+  }
+  /* v215: while lamps that never move are lit anywhere on the map (street lamps from dusk on), every shader keeps its lamp code, near one or not. It went by distance: coming down to the first lamp
+     at night had the ground's shader, and all the others, got ready again in the middle of the flight. Setting lampsReady (off = by distance) */
+  awake() {
+    return !!this.P && this.P.lamps !== false && this.P.lampsReady !== false && this.statics.size > 0;
   }
   /* a light's mode this frame: 'realtime' | 'baked' | 'both' (forced by setting lightModes for lights that do not move; all real-time while the light map is off) */
   bakeOf(l) {
