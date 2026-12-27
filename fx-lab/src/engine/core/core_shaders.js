@@ -135,6 +135,18 @@ function geTexCount(p) {
   }
   return n;
 }
+/* v214: a texture's place (unit) goes with its name, the same in every shader as far as they fit: most then sit where they are from one shader to the next. Left out: the places other code
+   binds by hand (0 to 2, 11 to 15, 23 to 26) and where gePark leaves samplers (27 to 31). On when geUse.slots is set (renderer/pe_less_work.js) */
+const GE_TEXPLACE = { home: new Map(), pool: [22, 21, 20, 19, 18, 17, 16, 10, 9, 8, 7, 6, 5, 4, 3], more: [2, 1, 0, 15, 23, 26, 25] };
+function geTexPlace(L, k) {
+  const G = GE_TEXPLACE, S = L.__s || (L.__s = {}), used = new Set(Object.values(S));
+  let u = G.home.get(k);
+  if (u === undefined)
+    G.home.set(k, u = G.pool[G.home.size % G.pool.length]);
+  if (used.has(u))
+    u = G.pool.find(q => !used.has(q)) ?? G.more.find(q => !used.has(q)) ?? 0;
+  return S[k] = u;
+}
 function geUse(P, uni) {
   if (typeof GE_EMHOOK === 'function')
     GE_EMHOOK(P); /* v180: the emissive layer turns its slot on for glowing programs only (renderer/pe_emissive.js) */
@@ -161,7 +173,9 @@ function geUse(P, uni) {
       continue;
     const v = uni[k];
     if (v && v.tex) {
-      if (unit === 13)
+      if (geUse.slots)
+        unit = (L.__s && L.__s[k]) ?? geTexPlace(L, k);
+      else if (unit === 13)
         unit = 15; /* 13 and 14 are bound by hand (the ground's material arrays) */
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(v.arr ? gl.TEXTURE_2D_ARRAY : v.d3 ? gl.TEXTURE_3D : gl.TEXTURE_2D, v.tex);

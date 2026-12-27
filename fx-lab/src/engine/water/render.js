@@ -23,7 +23,7 @@ Predator.part('water', { fields: ["plOK", "plR"], methods: {
         }
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-        world({ ...U, uVP: M4.mul(PV, VR), uEye: RF.mirrorPoint(eye, n, 0), uClip: { i: 1 }, uClipY: .03, uBrush: [0, 0, 1, 0], uPrH: [0, 0, 0, 0], uPom: 0 }, true);
+        world({ ...U, uVP: M4.mul(PV, VR), uEye: RF.mirrorPoint(eye, n, 0), uClip: { i: 1 }, uClipY: .03, uBrush: [0, 0, 1, 0], uPrH: [0, 0, 0, 0], uPom: 0, ...(P.mirrorTap === false ? {} : { uPCF: 0 }) }, true);
         if (part)
           gl.disable(gl.SCISSOR_TEST);
       }

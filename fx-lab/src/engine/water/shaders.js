@@ -109,20 +109,21 @@ ${GE_SEASUN} ${GE_CAUS} ${GE_FIELD_GLSL} ${GE_FRZ_GLSL}
             if(wkA.w>.004){ float cw=clamp(wkA.w*2.2+.08,0.,1.6), pw=uW2.x>.5?geLace(vP.xz-fl*p0*1.2*step(.02,sp))*.75+.1:noise(vec3(vP.xz*.9,uTime*.2))*.6+noise(vec3(vP.xz*2.3+5.,uTime*.35))*.4; foam=max(foam,smoothstep(1.-cw,1.42-cw,pw+.1)*(1.-eK)); }
             col=mix(col,(uSunC*(.25+.75*shd)*max(uSunL.y*.8+.2,0.)*.32+uAmbS*.9)*uExp,foam); }
           else {
-          float st=1.-ng.y, shore=pow(1.-smoothstep(.72,.985,sh.r),.8)*.7*(1.-t.a*smoothstep(4.,10.,-t.r)) /* deep open sea is no shoreline, whatever the simulation's rim says */, lap=.5+.5*sin(shore*9.-uTime*1.6+noise(vec3(vP.xz*.2,1.))*6.);
-          float lap2=pow(.5+.5*sin(shore*16.-uTime*2.3+noise(vec3(vP.xz*.35,4.))*5.),3.), wk=min(uWindK,2.);
-          float brk=smoothstep(.72,.96,.5+.5*sin(dW*3.4+uTime*1.3+noise(vec3(vP.xz*.11,2.))*7.))*(.4+.6*noise(vec3(vP.xz*.5,uTime*.3)));   /* lines of breakers rolling in over the shelf */
-          float surf=t.a*((1.-smoothstep(.04,.5,dW))*(.25+.75*lap2)+(1.-smoothstep(.6,3.5,dW))*brk*.6)*(.6+.5*wk);   /* breaking water in the shallows round the coast */
+          float st=1.-ng.y, shore=pow(1.-smoothstep(.72,.985,sh.r),.8)*.7*(1.-t.a*smoothstep(4.,10.,-t.r)) /* deep open sea is no shoreline, whatever the simulation's rim says */, lap=0., lap2=0.; bool sea_=t.a>0., bank=sea_||uW2.x<.5||dW<.2;   /* v214: on a lake or river (no sea in it) surf, breakers, whitecaps and wind streaks were worked out and then multiplied by 0: each is asked for only where it can show */
+          if(bank) lap=.5+.5*sin(shore*9.-uTime*1.6+noise(vec3(vP.xz*.2,1.))*6.);
+          if(sea_||uW2.x<.5) lap2=pow(.5+.5*sin(shore*16.-uTime*2.3+noise(vec3(vP.xz*.35,4.))*5.),3.); float wk=min(uWindK,2.), surf=0., cap=0., wstr=0.;
+          if(sea_){ float brk=smoothstep(.72,.96,.5+.5*sin(dW*3.4+uTime*1.3+noise(vec3(vP.xz*.11,2.))*7.))*(.4+.6*noise(vec3(vP.xz*.5,uTime*.3)));   /* lines of breakers rolling in over the shelf */
+          surf=t.a*((1.-smoothstep(.04,.5,dW))*(.25+.75*lap2)+(1.-smoothstep(.6,3.5,dW))*brk*.6)*(.6+.5*wk); }   /* breaking water in the shallows round the coast */
           float fShore=((shore*(.6+.6*lap)+shore*lap2*.9+(1.-smoothstep(0.,.2,dW))*.7)*(.12+.88*t.a)+surf)*uShoreF*.55;
           if(uW2.x>.5) fShore=mix((1.-smoothstep(.02,.1+.1*lap,dW))*.5*uShoreF*.5,fShore,smoothstep(.2,.8,t.a));   /* v197: still water has a thin line at its bank, not surf over the whole lake */
-          float gust=noise(vec3(vP.xz*.022+uTime*.03,5.))*.7+noise(vec3(vP.xz*.07-uTime*.04,8.))*.45;   /* gusts: whitecaps come in irregular patches, not on every crest */
-          float cap=smoothstep(.76-.16*min(wk,1.6),.97,crest*(.55+.6*gust))*oc*wk*1.2/(1.+dist*.0012)*(1.-smoothstep(450.,1000.,dist));   /* whitecaps on breaking crests, more with wind; gone where the far sea mesh is too coarse to carry them */
-          float wstr=smoothstep(.6,.84,noise(vec3(dot(vP.xz,vec2(-wdir.y,wdir.x))*.5,dot(vP.xz,wdir)*.055-uTime*.25,3.)))*oc*.14*wk*gust/(1.+dist*.006);   /* foam streaks drawn out along the wind */
+          if(oc>0.){ float gust=noise(vec3(vP.xz*.022+uTime*.03,5.))*.7+noise(vec3(vP.xz*.07-uTime*.04,8.))*.45;   /* gusts: whitecaps come in irregular patches, not on every crest */
+          cap=smoothstep(.76-.16*min(wk,1.6),.97,crest*(.55+.6*gust))*oc*wk*1.2/(1.+dist*.0012)*(1.-smoothstep(450.,1000.,dist));   /* whitecaps on breaking crests, more with wind; gone where the far sea mesh is too coarse to carry them */
+          wstr=smoothstep(.6,.84,noise(vec3(dot(vP.xz,vec2(-wdir.y,wdir.x))*.5,dot(vP.xz,wdir)*.055-uTime*.25,3.)))*oc*.14*wk*gust/(1.+dist*.006); }   /* foam streaks drawn out along the wind */
           float fall=smoothstep(.25,.55,st)*smoothstep(.02,.1,dW), fFlow=smoothstep(uFoamV,uFoamV*2.6,sp)*.55+fall+w.a*.35;
-          float pat=mix(foamPat(vP.xz*.55-fl*p0*1.2),foamPat(vP.xz*.55-fl*p1*1.2+2.1),bl);
-          float streak=smoothstep(.25,.6,noise(vec3(vP.xz*2.5,vP.y*.6+uTime*3.)));
-          foam=clamp((fShore*(.45+.85*pat)+fFlow*mix(.35+.9*pat,.5+.6*streak,fall)+(cap*(.35+.9*foamPat(vP.xz*1.6-fl*p0))+wstr*pat))*uFoamI,0.,1.)*(1.-eK);
-          { float cw=clamp(wkA.w*2.2+.08,0.,1.6)*step(.004,wkA.w), pw=uW2.x>.5&&wkA.w>.003?geLace(vP.xz-fl*p0*1.2*step(.02,sp))*.75+.1:noise(vec3(vP.xz*.9,uTime*.2))*.6+noise(vec3(vP.xz*2.3+5.,uTime*.35))*.4; foam=max(foam,smoothstep(1.-cw,1.42-cw,pw+.1)*(1.-eK)); }   /* the wake's lacy foam trail, the FFT ocean's way: the cover thresholds a foam pattern */
+          float pat=fShore+fFlow+wstr>0.?mix(foamPat(vP.xz*.55-fl*p0*1.2),foamPat(vP.xz*.55-fl*p1*1.2+2.1),bl):0.;
+          float streak=fall>0.?smoothstep(.25,.6,noise(vec3(vP.xz*2.5,vP.y*.6+uTime*3.))):0.;
+          foam=clamp((fShore*(.45+.85*pat)+fFlow*mix(.35+.9*pat,.5+.6*streak,fall)+((cap>0.?cap*(.35+.9*foamPat(vP.xz*1.6-fl*p0)):0.)+wstr*pat))*uFoamI,0.,1.)*(1.-eK);
+          if(wkA.w>.004){ float cw=clamp(wkA.w*2.2+.08,0.,1.6), pw=uW2.x>.5&&wkA.w>.003?geLace(vP.xz-fl*p0*1.2*step(.02,sp))*.75+.1:noise(vec3(vP.xz*.9,uTime*.2))*.6+noise(vec3(vP.xz*2.3+5.,uTime*.35))*.4; foam=max(foam,smoothstep(1.-cw,1.42-cw,pw+.1)*(1.-eK)); }   /* the wake's lacy foam trail, the FFT ocean's way: the cover thresholds a foam pattern */
           col=mix(col,(uSunC*(.25+.75*shd)*max(uSunL.y*.8+.2,0.)*.32+uAmbS*.9)*uExp,foam);
           if(uW2.z>.5&&t.a<.5){   /* the stylized river: flat bands of colour by depth, hard cells of foam that ride the flow, white steps where it drops */
             float dk=smoothstep(.1,2.6,dW), bd=floor(dk*4.+.5)/4., cl=max(mix(geLace1((vP.xz-fl*p0*1.2)*.75),geLace1((vP.xz-fl*p1*1.2)*.75+2.1),bl),0.), run=smoothstep(.15,1.6,sp); vec3 Lw=uSunC*(.3+.7*shd)*max(uSunL.y,.15)*.42+uAmbS*.8;

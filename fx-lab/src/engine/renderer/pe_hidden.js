@@ -102,7 +102,7 @@ class HiddenSystem extends PESystem {
         else { if(y<uHSlab.x) t0=rd.y>1e-4?(uHSlab.x-y)/rd.y:6e4; else if(y>uHSlab.y) t0=rd.y<-1e-4?(uHSlab.y-y)/rd.y:6e4; if(t0>uHCl.w) t0=6e4; }
         return t0*1.1+30.; }
       void main(){ ivec2 R=textureSize(uS,0); vec2 c=floor(gl_FragCoord.xy); ivec2 a=ivec2(floor(c*vec2(R)/uN)), b=min(ivec2(ceil((c+1.)*vec2(R)/uN)),R); float m=0., cl=1.;
-        for(int y=a.y;y<b.y;y++) for(int x=a.x;x<b.x;x++){ float d=texelFetch(uS,ivec2(x,y),0).a, k=cloudAt((vec2(x,y)+.5)/vec2(R)); if(k>5.9e4) cl=0.; m=max(m,min(d>0.?d:6e4,k)); }
+        for(int y=a.y;y<b.y;y++) for(int x=a.x;x<b.x;x++){ float d=texelFetch(uS,ivec2(x,y),0).a; d=d>0.?d:6e4; if(cl<.5&&d<=m) continue; float k=cloudAt((vec2(x,y)+.5)/vec2(R)); if(k>5.9e4) cl=0.; m=max(m,min(d,k)); }
         o=vec4(min(m,6e4),cl,0.,1.); }`));
     gl.disable(gl.BLEND);
     gl.disable(gl.DEPTH_TEST);

@@ -343,12 +343,18 @@ const GE_SHFX_GLSL = `
     float r=1., t=.03, ph=1e10; for(int i=0;i<24;i++){ float h=geOcSdf(p+uSunL*t); if(h<.001) return 0.; float y=h*h/(2.*ph), d=sqrt(max(h*h-y*y,0.)); r=min(r,uShOK.x*d/max(t-y,1e-3)); ph=h;
       t+=clamp(h,.02,uShOK.y*.5); if(t>tc+uShOK.y*2.) break; } return clamp(r,0.,1.); }
 #endif
+#if !defined(GE_SHHARD)&&!defined(GE_SHPCSS)&&!defined(GE_SHVSM)
+  /* v214: one tap (the hardware's own 2x2 filter), for the sea's mirror picture: half the size, and read through ripples. Asked for with uPCF = 0 */
+  float geCSM1(vec3 p,vec3 n,out int ci){ ci=-1; if(uNC<=0) return 1.; float vd=dot(p-uEye,uCamF); for(int i=0;i<4;i++){ if(i>=uNC) break; if(vd<uSplit[i]){ ci=i; break; } } if(ci<0) return 1.;
+    mat4 M=ci==0?uC0:ci==1?uC1:ci==2?uC2:uC3; vec3 q=(M*vec4(p+n*(.04+.04*float(ci)),1.)).xyz*.5+.5; if(any(lessThan(q,vec3(0)))||any(greaterThan(q,vec3(1)))) return 1.;
+    vec2 off=vec2(float(ci%2),float(ci/2))*.5; return texture(uShadow,vec3(clamp(q.xy*.5+off,off+.0005,off+.4995),q.z-.0012)); }
+#endif
   /* the sun's shadow for geShadow: the chosen filter, then the effect object's cone shadow */
   float geCSMx(vec3 p,vec3 n,out int ci){
 #if defined(GE_SHHARD)||defined(GE_SHPCSS)||defined(GE_SHVSM)
     float s=geCSMf(p,n,ci);
 #else
-    float s=fxrCSM(p,n,uEye,uCamF,ci);
+    float s=uPCF<=0.?geCSM1(p,n,ci):fxrCSM(p,n,uEye,uCamF,ci);
 #endif
 #ifdef GE_SHCONE
     if(uShOK.x>0.) s=min(s,geOcCone(p));
@@ -542,6 +548,18 @@ function geTexCount(p) {
   }
   return n;
 }
+/* v214: a texture's place (unit) goes with its name, the same in every shader as far as they fit: most then sit where they are from one shader to the next. Left out: the places other code
+   binds by hand (0 to 2, 11 to 15, 23 to 26) and where gePark leaves samplers (27 to 31). On when geUse.slots is set (renderer/pe_less_work.js) */
+const GE_TEXPLACE = { home: new Map(), pool: [22, 21, 20, 19, 18, 17, 16, 10, 9, 8, 7, 6, 5, 4, 3], more: [2, 1, 0, 15, 23, 26, 25] };
+function geTexPlace(L, k) {
+  const G = GE_TEXPLACE, S = L.__s || (L.__s = {}), used = new Set(Object.values(S));
+  let u = G.home.get(k);
+  if (u === undefined)
+    G.home.set(k, u = G.pool[G.home.size % G.pool.length]);
+  if (used.has(u))
+    u = G.pool.find(q => !used.has(q)) ?? G.more.find(q => !used.has(q)) ?? 0;
+  return S[k] = u;
+}
 function geUse(P, uni) {
   if (typeof GE_EMHOOK === 'function')
     GE_EMHOOK(P); /* v180: the emissive layer turns its slot on for glowing programs only (renderer/pe_emissive.js) */
@@ -568,7 +586,9 @@ function geUse(P, uni) {
       continue;
     const v = uni[k];
     if (v && v.tex) {
-      if (unit === 13)
+      if (geUse.slots)
+        unit = (L.__s && L.__s[k]) ?? geTexPlace(L, k);
+      else if (unit === 13)
         unit = 15; /* 13 and 14 are bound by hand (the ground's material arrays) */
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(v.arr ? gl.TEXTURE_2D_ARRAY : v.d3 ? gl.TEXTURE_3D : gl.TEXTURE_2D, v.tex);
@@ -2360,20 +2380,21 @@ ${GE_SEASUN} ${GE_CAUS} ${GE_FIELD_GLSL} ${GE_FRZ_GLSL}
             if(wkA.w>.004){ float cw=clamp(wkA.w*2.2+.08,0.,1.6), pw=uW2.x>.5?geLace(vP.xz-fl*p0*1.2*step(.02,sp))*.75+.1:noise(vec3(vP.xz*.9,uTime*.2))*.6+noise(vec3(vP.xz*2.3+5.,uTime*.35))*.4; foam=max(foam,smoothstep(1.-cw,1.42-cw,pw+.1)*(1.-eK)); }
             col=mix(col,(uSunC*(.25+.75*shd)*max(uSunL.y*.8+.2,0.)*.32+uAmbS*.9)*uExp,foam); }
           else {
-          float st=1.-ng.y, shore=pow(1.-smoothstep(.72,.985,sh.r),.8)*.7*(1.-t.a*smoothstep(4.,10.,-t.r)) /* deep open sea is no shoreline, whatever the simulation's rim says */, lap=.5+.5*sin(shore*9.-uTime*1.6+noise(vec3(vP.xz*.2,1.))*6.);
-          float lap2=pow(.5+.5*sin(shore*16.-uTime*2.3+noise(vec3(vP.xz*.35,4.))*5.),3.), wk=min(uWindK,2.);
-          float brk=smoothstep(.72,.96,.5+.5*sin(dW*3.4+uTime*1.3+noise(vec3(vP.xz*.11,2.))*7.))*(.4+.6*noise(vec3(vP.xz*.5,uTime*.3)));   /* lines of breakers rolling in over the shelf */
-          float surf=t.a*((1.-smoothstep(.04,.5,dW))*(.25+.75*lap2)+(1.-smoothstep(.6,3.5,dW))*brk*.6)*(.6+.5*wk);   /* breaking water in the shallows round the coast */
+          float st=1.-ng.y, shore=pow(1.-smoothstep(.72,.985,sh.r),.8)*.7*(1.-t.a*smoothstep(4.,10.,-t.r)) /* deep open sea is no shoreline, whatever the simulation's rim says */, lap=0., lap2=0.; bool sea_=t.a>0., bank=sea_||uW2.x<.5||dW<.2;   /* v214: on a lake or river (no sea in it) surf, breakers, whitecaps and wind streaks were worked out and then multiplied by 0: each is asked for only where it can show */
+          if(bank) lap=.5+.5*sin(shore*9.-uTime*1.6+noise(vec3(vP.xz*.2,1.))*6.);
+          if(sea_||uW2.x<.5) lap2=pow(.5+.5*sin(shore*16.-uTime*2.3+noise(vec3(vP.xz*.35,4.))*5.),3.); float wk=min(uWindK,2.), surf=0., cap=0., wstr=0.;
+          if(sea_){ float brk=smoothstep(.72,.96,.5+.5*sin(dW*3.4+uTime*1.3+noise(vec3(vP.xz*.11,2.))*7.))*(.4+.6*noise(vec3(vP.xz*.5,uTime*.3)));   /* lines of breakers rolling in over the shelf */
+          surf=t.a*((1.-smoothstep(.04,.5,dW))*(.25+.75*lap2)+(1.-smoothstep(.6,3.5,dW))*brk*.6)*(.6+.5*wk); }   /* breaking water in the shallows round the coast */
           float fShore=((shore*(.6+.6*lap)+shore*lap2*.9+(1.-smoothstep(0.,.2,dW))*.7)*(.12+.88*t.a)+surf)*uShoreF*.55;
           if(uW2.x>.5) fShore=mix((1.-smoothstep(.02,.1+.1*lap,dW))*.5*uShoreF*.5,fShore,smoothstep(.2,.8,t.a));   /* v197: still water has a thin line at its bank, not surf over the whole lake */
-          float gust=noise(vec3(vP.xz*.022+uTime*.03,5.))*.7+noise(vec3(vP.xz*.07-uTime*.04,8.))*.45;   /* gusts: whitecaps come in irregular patches, not on every crest */
-          float cap=smoothstep(.76-.16*min(wk,1.6),.97,crest*(.55+.6*gust))*oc*wk*1.2/(1.+dist*.0012)*(1.-smoothstep(450.,1000.,dist));   /* whitecaps on breaking crests, more with wind; gone where the far sea mesh is too coarse to carry them */
-          float wstr=smoothstep(.6,.84,noise(vec3(dot(vP.xz,vec2(-wdir.y,wdir.x))*.5,dot(vP.xz,wdir)*.055-uTime*.25,3.)))*oc*.14*wk*gust/(1.+dist*.006);   /* foam streaks drawn out along the wind */
+          if(oc>0.){ float gust=noise(vec3(vP.xz*.022+uTime*.03,5.))*.7+noise(vec3(vP.xz*.07-uTime*.04,8.))*.45;   /* gusts: whitecaps come in irregular patches, not on every crest */
+          cap=smoothstep(.76-.16*min(wk,1.6),.97,crest*(.55+.6*gust))*oc*wk*1.2/(1.+dist*.0012)*(1.-smoothstep(450.,1000.,dist));   /* whitecaps on breaking crests, more with wind; gone where the far sea mesh is too coarse to carry them */
+          wstr=smoothstep(.6,.84,noise(vec3(dot(vP.xz,vec2(-wdir.y,wdir.x))*.5,dot(vP.xz,wdir)*.055-uTime*.25,3.)))*oc*.14*wk*gust/(1.+dist*.006); }   /* foam streaks drawn out along the wind */
           float fall=smoothstep(.25,.55,st)*smoothstep(.02,.1,dW), fFlow=smoothstep(uFoamV,uFoamV*2.6,sp)*.55+fall+w.a*.35;
-          float pat=mix(foamPat(vP.xz*.55-fl*p0*1.2),foamPat(vP.xz*.55-fl*p1*1.2+2.1),bl);
-          float streak=smoothstep(.25,.6,noise(vec3(vP.xz*2.5,vP.y*.6+uTime*3.)));
-          foam=clamp((fShore*(.45+.85*pat)+fFlow*mix(.35+.9*pat,.5+.6*streak,fall)+(cap*(.35+.9*foamPat(vP.xz*1.6-fl*p0))+wstr*pat))*uFoamI,0.,1.)*(1.-eK);
-          { float cw=clamp(wkA.w*2.2+.08,0.,1.6)*step(.004,wkA.w), pw=uW2.x>.5&&wkA.w>.003?geLace(vP.xz-fl*p0*1.2*step(.02,sp))*.75+.1:noise(vec3(vP.xz*.9,uTime*.2))*.6+noise(vec3(vP.xz*2.3+5.,uTime*.35))*.4; foam=max(foam,smoothstep(1.-cw,1.42-cw,pw+.1)*(1.-eK)); }   /* the wake's lacy foam trail, the FFT ocean's way: the cover thresholds a foam pattern */
+          float pat=fShore+fFlow+wstr>0.?mix(foamPat(vP.xz*.55-fl*p0*1.2),foamPat(vP.xz*.55-fl*p1*1.2+2.1),bl):0.;
+          float streak=fall>0.?smoothstep(.25,.6,noise(vec3(vP.xz*2.5,vP.y*.6+uTime*3.))):0.;
+          foam=clamp((fShore*(.45+.85*pat)+fFlow*mix(.35+.9*pat,.5+.6*streak,fall)+((cap>0.?cap*(.35+.9*foamPat(vP.xz*1.6-fl*p0)):0.)+wstr*pat))*uFoamI,0.,1.)*(1.-eK);
+          if(wkA.w>.004){ float cw=clamp(wkA.w*2.2+.08,0.,1.6), pw=uW2.x>.5&&wkA.w>.003?geLace(vP.xz-fl*p0*1.2*step(.02,sp))*.75+.1:noise(vec3(vP.xz*.9,uTime*.2))*.6+noise(vec3(vP.xz*2.3+5.,uTime*.35))*.4; foam=max(foam,smoothstep(1.-cw,1.42-cw,pw+.1)*(1.-eK)); }   /* the wake's lacy foam trail, the FFT ocean's way: the cover thresholds a foam pattern */
           col=mix(col,(uSunC*(.25+.75*shd)*max(uSunL.y*.8+.2,0.)*.32+uAmbS*.9)*uExp,foam);
           if(uW2.z>.5&&t.a<.5){   /* the stylized river: flat bands of colour by depth, hard cells of foam that ride the flow, white steps where it drops */
             float dk=smoothstep(.1,2.6,dW), bd=floor(dk*4.+.5)/4., cl=max(mix(geLace1((vP.xz-fl*p0*1.2)*.75),geLace1((vP.xz-fl*p1*1.2)*.75+2.1),bl),0.), run=smoothstep(.15,1.6,sp); vec3 Lw=uSunC*(.3+.7*shd)*max(uSunL.y,.15)*.42+uAmbS*.8;
@@ -10267,12 +10288,13 @@ class TreeDrawSystem extends PESystem {
     const imp = geProgram(GE_HEAD + GE_LM_ON + `in vec3 vW; in vec2 vUA,vUB,vUC; flat in vec2 vFA,vFB,vFC; flat in vec3 vWt; flat in vec2 vRot; in float vDI; flat in float vSc; layout(location=0) out vec4 o0;
         uniform sampler2D uImA,uImN; uniform vec4 uImp; uniform vec2 uImpH; uniform vec3 uXF; uniform float uLeafT; uniform vec4 uSeas; ${GE_COMMON} ${GE_WIN_PLANT} ${GE_TD_OCT_GLSL} ${GE_TD_DITHER}
         vec2 tdZ;
-        void tdTap(vec2 uv,vec2 fr,float w,inout vec4 A,inout vec3 Nn){ float e=.5/uImp.w; vec2 t=(fr+clamp(uv,e,1.-e))/uImp.z; vec4 a=texture(uImA,t), n=texture(uImN,t);   /* sampled always (implicit mips need uniform flow); outside its view a tap weighs 0 */
-          float k=w*a.a*step(e,min(uv.x,uv.y))*step(max(uv.x,uv.y),1.-e); A+=vec4(a.rgb*k,k); Nn+=tdOctFi(n.xy*2.-1.)*k; tdZ+=n.zw*k; }
+        void tdTap(vec2 uv,vec2 fr,float w,inout vec4 A,inout vec3 Nn){ float e=.5/uImp.w; vec2 t=(fr+clamp(uv,e,1.-e))/uImp.z; vec4 a=texture(uImA,t); /* sampled always (implicit mips need uniform flow); outside its view a tap weighs 0 */
+          float k=w*a.a*step(e,min(uv.x,uv.y))*step(max(uv.x,uv.y),1.-e); A+=vec4(a.rgb*k,k); }
+ void tdTap2(vec2 uv,vec2 fr,float w,float lod,inout vec3 Nn,inout float ks){ float e=.5/uImp.w; if(w<=0.||min(uv.x,uv.y)<e||max(uv.x,uv.y)>1.-e) return; vec2 t=(fr+clamp(uv,e,1.-e))/uImp.z; float k=w; vec4 n=textureLod(uImN,t,lod); Nn+=tdOctFi(n.xy*2.-1.)*k; tdZ+=n.zw*k; ks+=k; }
         void main(){ geLmIn=1.; if(uXF.z>0.&&tdDither()>=smoothstep(uXF.x,uXF.y,vDI)) discard;   /* the crossfade band: dithers in as the mesh dithers out */
           vec2 g1=dFdx(vUA)*uImp.w, g2=dFdy(vUA)*uImp.w; float lod=max(.5*log2(max(max(dot(g1,g1),dot(g2,g2)),1e-8)),0.);   /* how far down the mips this pixel reads */
           tdZ=vec2(0.); vec4 A=vec4(0.); vec3 Nn=vec3(0.); tdTap(vUA,vFA,vWt.x,A,Nn); tdTap(vUB,vFB,vWt.y,A,Nn); tdTap(vUC,vFC,vWt.z,A,Nn);
-          float a=A.w/max(vWt.x+vWt.y+vWt.z,1e-4)*(1.+.4*lod); if(a<geAc(.45)) discard;   /* the mips average leaf coverage away: lift alpha with the mip level so far crowns stay as full as the mesh */ vec3 alb=A.rgb/A.w; alb*=alb; vec3 no=normalize(Nn+vec3(0.,1e-4,0.)); vec2 zl=tdZ/A.w;
+          float a=A.w/max(vWt.x+vWt.y+vWt.z,1e-4)*(1.+.4*lod); if(a<geAc(.45)) discard;   /* the mips average leaf coverage away: lift alpha with the mip level so far crowns stay as full as the mesh */ float ks=1e-4; tdTap2(vUA,vFA,vWt.x,lod,Nn,ks); tdTap2(vUB,vFB,vWt.y,lod,Nn,ks); tdTap2(vUC,vFC,vWt.z,lod,Nn,ks); vec3 alb=A.rgb/A.w; alb*=alb; vec3 no=normalize(Nn+vec3(0.,1e-4,0.)); vec2 zl=tdZ/ks;
           vec3 n=vec3(vRot.x*no.x+vRot.y*no.z,no.y,-vRot.y*no.x+vRot.x*no.z), Vd=normalize(uEye-vW), pW=vW+Vd*(zl.x*2.-1.)*uImpH.y*vSc; float leaf=step(.5,zl.y);
           if(uSeas.a>0.&&leaf>0.){ float lm=dot(alb,vec3(.3,.59,.11)); alb=mix(alb,lm*uSeas.rgb,uSeas.a*smoothstep(0.,.2,(alb.g-max(alb.r,alb.b)*.8)/max(alb.g,1e-3))); }
           winLeaf(pW,n,mix(.8,1.,leaf),alb);
@@ -10704,7 +10726,7 @@ Predator.part('water', { fields: ["plOK", "plR"], methods: {
         }
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-        world({ ...U, uVP: M4.mul(PV, VR), uEye: RF.mirrorPoint(eye, n, 0), uClip: { i: 1 }, uClipY: .03, uBrush: [0, 0, 1, 0], uPrH: [0, 0, 0, 0], uPom: 0 }, true);
+        world({ ...U, uVP: M4.mul(PV, VR), uEye: RF.mirrorPoint(eye, n, 0), uClip: { i: 1 }, uClipY: .03, uBrush: [0, 0, 1, 0], uPrH: [0, 0, 0, 0], uPom: 0, ...(P.mirrorTap === false ? {} : { uPCF: 0 }) }, true);
         if (part)
           gl.disable(gl.SCISSOR_TEST);
       }
@@ -14593,9 +14615,9 @@ class LightingSystem extends PESystem {
           if(shmUnder()) acc+=shmWater(rd,D,j); else if(uShM.x>0.) acc+=shmFog(rd,D,j); else {
 #endif
           float tE=min(D,uSh.w), n=uSh.z, dt=tE/n, t=dt*j, s=0., tr=1., ext=uSh.y*.004, c0=geCloudSh(uEye+rd*min(tE,30.)), c1=geCloudSh(uEye+rd*tE);   /* cloud shadow changes slowly: read twice, blend between */
-          for(int i=0;i<32;i++){ if(float(i)>=n) break; vec3 p=uEye+rd*t;
-            float ja=j*6.2832+float(i)*2.4; float den=exp(-max(p.y,0.)/max(uFogH,60.)); s+=sh1(p,vec2(cos(ja),sin(ja))*(1.6/2048.))*mix(c0,c1,t/tE)*den*tr*smoothstep(0.,12.,t)*exp(-t/(uSh.w*.6))*dt;   /* rays thin out: the air dims what lies beyond it, far air counts less, and none right at the lens */
-            tr*=exp(-den*ext*dt); t+=dt; }
+          float dq=exp(-(uEye.y+rd.y*t)/max(uFogH,60.)), kq=exp(-rd.y*dt/max(uFogH,60.)), fa=exp(-t/(uSh.w*.6)), kf=exp(-dt/(uSh.w*.6)); vec2 rj=vec2(cos(j*6.2832),sin(j*6.2832)); for(int i=0;i<32;i++){ if(float(i)>=n) break; vec3 p=uEye+rd*t;
+            float den=min(dq,1.); s+=sh1(p,rj*(1.6/2048.))*mix(c0,c1,t/tE)*den*tr*(t<12.?smoothstep(0.,12.,t):1.)*fa*dt; dq*=kq; fa*=kf; rj=mat2(-.73739,.67546,-.67546,-.73739)*rj;   /* rays thin out: the air dims what lies beyond it, far air counts less, and none right at the lens */
+            { float x=den*ext*dt; tr*=1.-x*(1.-.5*x); } t+=dt; }
           vec3 ins=uSunC*s*hgN(dot(rd,uSunL),uG)*uSh.y*.0006*max(uSunL.y*4.,0.)/(1.+max(uSunL.y*4.,0.)); acc+=ins/(1.+dot(ins,vec3(.3,.6,.1))*.8);
 #ifdef GE_SHMED
           }
@@ -19715,13 +19737,13 @@ class RockSystem extends PESystem {
     const S = this.st;
     if (!S)
       return;
-    const pr = depth ? (this.R.core.programs.rockD || (this.R.core.programs.rockD = geProgram(GE_HEAD + `out vec4 o; void main(){ o=vec4(0.); }`, GE_ROCK_VS))) : (this.R.core.programs.rock || (this.R.core.programs.rock = geProgram(GE_HEAD + GE_LM_ON + `in vec3 vP,vN; in vec4 vC; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_CEL} ${GE_GC_GLSL} ${GE_EMIT_GLSL} ${GE_EM_GLSL} ${typeof GE_HOLE_ROCKD !== 'undefined' ? GE_HOLE_ROCKD : ''}
+    const pr = depth ? (this.R.core.programs.rockD || (this.R.core.programs.rockD = geProgram(GE_HEAD + `out vec4 o; void main(){ o=vec4(0.); }`, GE_ROCK_VS))) : (this.R.core.programs.rock || (this.R.core.programs.rock = geProgram(GE_HEAD + GE_LM_ON + `in vec3 vP,vN; in vec4 vC; layout(location=0) out vec4 o0; uniform vec4 uLw; ${GE_COMMON} ${GE_CEL} ${GE_GC_GLSL} ${GE_EMIT_GLSL} ${GE_EM_GLSL} ${typeof GE_HOLE_ROCKD !== 'undefined' ? GE_HOLE_ROCKD : ''}
         float h13(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
         float vn3(vec3 p){ vec3 i=floor(p), f=fract(p), u=f*f*(3.-2.*f); return mix(mix(mix(h13(i),h13(i+vec3(1,0,0)),u.x),mix(h13(i+vec3(0,1,0)),h13(i+vec3(1,1,0)),u.x),u.y),mix(mix(h13(i+vec3(0,0,1)),h13(i+vec3(1,0,1)),u.x),mix(h13(i+vec3(0,1,1)),h13(i+vec3(1,1,1)),u.x),u.y),u.z); }
         float fbm3(vec3 p){ float s=0., a=.5; for(int i=0;i<4;i++){ s+=a*vn3(p); p=p*2.03+17.1; a*=.5; } return s; }
         ${GE_GS_FS}
         void main(){ geLmIn=1.; ${typeof GE_HOLE_ROCKM !== 'undefined' ? GE_HOLE_ROCKM : ''} geGcDither(vP); vec3 n=normalize(vN); float f=fbm3(vP*1.7), strata=vn3(vec3(vP.x*.6,vP.y*5.,vP.z*.6)); vec3 alb=vC.rgb*(.7+.6*f)*(.85+.3*strata);
-          float e=.06, b0=fbm3(vP*4.); vec3 gr=vec3(fbm3((vP+vec3(e,0.,0.))*4.)-b0,fbm3((vP+vec3(0.,e,0.))*4.)-b0,fbm3((vP+vec3(0.,0.,e))*4.)-b0)/e; n=normalize(n-(gr-n*dot(gr,n))*.12);   /* the stone's bumps */
+          float e=.06, dB=length(vP-uEye), kB=uLw.w>.5?1.-smoothstep(25.,45.,dB):1.; vec3 gr=vec3(0.); if(kB>0.){ float b0=fbm3(vP*4.); gr=vec3(fbm3((vP+vec3(e,0.,0.))*4.)-b0,fbm3((vP+vec3(0.,e,0.))*4.)-b0,fbm3((vP+vec3(0.,0.,e))*4.)-b0)/e*kB; } n=normalize(n-(gr-n*dot(gr,n))*.12);   /* the stone's bumps */
           alb=mix(alb,vec3(.09,.13,.05),smoothstep(.7,.95,n.y)*.35*smoothstep(.4,.7,vn3(vP*.7)));   /* a little moss on top */
           alb=geGround(alb,vP);   /* v181: near the ground the stone takes the ground's colour (rocks/ground_contact.js) */
 ${GE_GS_ROCK_A}
@@ -29699,16 +29721,16 @@ class EntitySystem extends PESystem {
          A tileable material is laid on from three sides in the object's own space and the three are blended by which way the surface faces, so there is no seam, no pinch,
          and the texture turns with the object. Each side gets parallax (the lookup slides toward the eye by the material's height) and the material's normal map.
          vK.a = material layer + glow; a layer below zero keeps the plain measured grid (the pill). */
-      this.R.core.programs.obj = geProgram(GE_HEAD + `in vec3 vW,vN,vL,vM; in vec4 vK; flat in vec4 vQ,vE; in float vG; layout(location=0) out vec4 o0; uniform sampler2DArray uMat,uMat2; uniform samplerCube uSkyCube; uniform float uPar,uNrm,uTexOn; ${GE_COMMON} ${GE_GC_GLSL}
+      this.R.core.programs.obj = geProgram(GE_HEAD + `in vec3 vW,vN,vL,vM; in vec4 vK; flat in vec4 vQ,vE; in float vG; layout(location=0) out vec4 o0; uniform sampler2DArray uMat,uMat2; uniform samplerCube uSkyCube; uniform float uPar,uNrm,uTexOn; uniform vec4 uLw; ${GE_COMMON} ${GE_GC_GLSL}
         vec3 rot(vec4 q,vec3 v){ return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v); }
         vec3 gA; vec2 gNm; float gRo;
         void side(vec2 st,vec2 ve,float L,float w,float par){ vec2 dx=dFdx(st), dy=dFdy(st); if(par>0.) st+=ve*(textureGrad(uMat,vec3(st,L),dx,dy).a-.5)*par; vec4 a=textureGrad(uMat,vec3(st,L),dx,dy), m=textureGrad(uMat2,vec3(st,L),dx,dy); gA+=w*pow(a.rgb,vec3(2.2))*mix(1.,m.a,.6); gNm=(m.xy*2.-1.); gRo+=w*m.b; }
         void main(){ geGcDither(vW); vec3 n=normalize(vN); float dist=length(vW-uEye); vec3 V=(vW-uEye)/dist; float lay=floor(vK.a+.001), glow=vK.a-lay; vec3 alb; float ro=.6;
-          if(lay>=0.&&uTexOn>.5){ vec3 nl_=normalize(vM), w=pow(abs(nl_),vec3(5.)); w/=w.x+w.y+w.z; vec3 q=vL/vG, ve=rot(vec4(-vQ.xyz,vQ.w),-V), nn=nl_;   /* ve = direction to the eye in the object's space */
+          if(lay>=0.&&uTexOn>.5){ vec3 nl_=normalize(vM), w=pow(abs(nl_),vec3(5.)); w/=w.x+w.y+w.z; w=max(w-uLw.z,0.); w/=w.x+w.y+w.z; vec3 q=vL/vG, ve=rot(vec4(-vQ.xyz,vQ.w),-V), nn=nl_;   /* ve = direction to the eye in the object's space */
             float par=uPar*.035*(1.-smoothstep(30.,90.,dist/max(vG*.4,1.))); gA=vec3(0.); gRo=0.;
-            if(w.x>.02){ side(q.zy,ve.zy/max(abs(ve.x),.35),lay,w.x,par); nn+=w.x*uNrm*vec3(0.,gNm.y,gNm.x); }
-            if(w.y>.02){ side(q.xz,ve.xz/max(abs(ve.y),.35),lay,w.y,par); nn+=w.y*uNrm*vec3(gNm.x,0.,gNm.y); }
-            if(w.z>.02){ side(q.xy,ve.xy/max(abs(ve.z),.35),lay,w.z,par); nn+=w.z*uNrm*vec3(gNm.x,gNm.y,0.); }
+            if(w.x>0.){ side(q.zy,ve.zy/max(abs(ve.x),.35),lay,w.x,par); nn+=w.x*uNrm*vec3(0.,gNm.y,gNm.x); }
+            if(w.y>0.){ side(q.xz,ve.xz/max(abs(ve.y),.35),lay,w.y,par); nn+=w.y*uNrm*vec3(gNm.x,0.,gNm.y); }
+            if(w.z>0.){ side(q.xy,ve.xy/max(abs(ve.z),.35),lay,w.z,par); nn+=w.z*uNrm*vec3(gNm.x,gNm.y,0.); }
             alb=gA*mix(vec3(1.),vK.rgb*1.5,.5); ro=gRo; n=normalize(rot(vQ,normalize(nn))); }
           else { vec3 q=vL/vG, fw=fwidth(q), g=abs(fract(q)-.5); float far=clamp(max(fw.x,max(fw.y,fw.z))*2.,0.,1.), line=(1.-smoothstep(.0,1.5*max(fw.x,max(fw.y,fw.z))+.02,.5-max(g.x,max(g.y,g.z))))*(1.-far);
             float chk=mix(mod(floor(q.x)+floor(q.y)+floor(q.z),2.),.5,far); alb=vK.rgb*(.8+.2*chk)*(1.-.4*line); }
@@ -49521,8 +49543,10 @@ class EnginePost extends PESystem {
       o=vec4(b,1);}`),
       down: frag(`uniform sampler2D uSrc;uniform vec2 uTexel;
       void main(){vec2 d=uTexel;o=vec4((texture(uSrc,vUv-d).rgb+texture(uSrc,vUv+d).rgb+texture(uSrc,vUv+vec2(d.x,-d.y)).rgb+texture(uSrc,vUv+vec2(-d.x,d.y)).rgb)*.25,1);}`),
-      up: frag(`uniform sampler2D uSrc;uniform vec2 uTexel;uniform float uR;
-      void main(){vec2 d=uTexel*uR;vec3 c=texture(uSrc,vUv).rgb*4.;
+      up: frag(`uniform sampler2D uSrc;uniform vec2 uTexel;uniform float uR,uFour;
+      void main(){vec2 d=uTexel*uR;
+      if(uFour>.5){ d*=.7071; o=vec4((texture(uSrc,vUv-d).rgb+texture(uSrc,vUv+d).rgb+texture(uSrc,vUv+vec2(d.x,-d.y)).rgb+texture(uSrc,vUv+vec2(-d.x,d.y)).rgb)*.25,1.); return; }   /* v214: four reads as wide as the nine below */
+      vec3 c=texture(uSrc,vUv).rgb*4.;
       c+=(texture(uSrc,vUv+vec2(-d.x,0)).rgb+texture(uSrc,vUv+vec2(d.x,0)).rgb+texture(uSrc,vUv+vec2(0,-d.y)).rgb+texture(uSrc,vUv+vec2(0,d.y)).rgb)*2.;
       c+=texture(uSrc,vUv-d).rgb+texture(uSrc,vUv+d).rgb+texture(uSrc,vUv+vec2(d.x,-d.y)).rgb+texture(uSrc,vUv+vec2(-d.x,d.y)).rgb;
       o=vec4(c/16.,1);}`),
@@ -49652,7 +49676,7 @@ uniform sampler2D uScene,uBloom,uRays; ${GE_FALL_FN} ${GE_LENS_DIRT} vec4 gF; ve
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE);
     for (let i = this.bL.length - 2; i >= 0; i--)
-      pass(this.pp.up, { uSrc: this.bL[i + 1], uTexel: this.bL[i + 1].texel, uR: P.bloomRadius }, this.bL[i]);
+      pass(this.pp.up, { uSrc: this.bL[i + 1], uTexel: this.bL[i + 1].texel, uR: P.bloomRadius, uFour: P.bloomFour === false ? 0 : 1 }, this.bL[i]);
     gl.disable(gl.BLEND);
     gePA('post: bloom up chain');
     this.comp(src, P, t);
@@ -52829,7 +52853,7 @@ class HiddenSystem extends PESystem {
         else { if(y<uHSlab.x) t0=rd.y>1e-4?(uHSlab.x-y)/rd.y:6e4; else if(y>uHSlab.y) t0=rd.y<-1e-4?(uHSlab.y-y)/rd.y:6e4; if(t0>uHCl.w) t0=6e4; }
         return t0*1.1+30.; }
       void main(){ ivec2 R=textureSize(uS,0); vec2 c=floor(gl_FragCoord.xy); ivec2 a=ivec2(floor(c*vec2(R)/uN)), b=min(ivec2(ceil((c+1.)*vec2(R)/uN)),R); float m=0., cl=1.;
-        for(int y=a.y;y<b.y;y++) for(int x=a.x;x<b.x;x++){ float d=texelFetch(uS,ivec2(x,y),0).a, k=cloudAt((vec2(x,y)+.5)/vec2(R)); if(k>5.9e4) cl=0.; m=max(m,min(d>0.?d:6e4,k)); }
+        for(int y=a.y;y<b.y;y++) for(int x=a.x;x<b.x;x++){ float d=texelFetch(uS,ivec2(x,y),0).a; d=d>0.?d:6e4; if(cl<.5&&d<=m) continue; float k=cloudAt((vec2(x,y)+.5)/vec2(R)); if(k>5.9e4) cl=0.; m=max(m,min(d,k)); }
         o=vec4(min(m,6e4),cl,0.,1.); }`));
     gl.disable(gl.BLEND);
     gl.disable(gl.DEPTH_TEST);
@@ -53000,7 +53024,13 @@ GameEngine.schema.Performance = Object.assign(GameEngine.schema.Performance || {
    cliffTop    ground: the texture laid on from above is not read on faces so steep that it hardly shows
    mistTap     waterfalls: one filtered shadow lookup for a puff of mist instead of nine
    simSeen     the wave simulation rests while no water is on screen (used in water/sea_fft.js)
-   Settings (group Performance): cliffTop, mistTap, simSeen.
+   v214:
+   objSides    floating objects: a side's texture is read only where it makes up more than 8% of the surface (was 2%)
+   rockFar     rocks: the fine bumps (16 noises a pixel) end at 45 m, where they are finer than a pixel
+   mirrorTap   the sea's mirror picture: one shadow lookup (used in water/render.js)
+   bloomFour   the glow's blur on the way up: four reads instead of nine (renderer/pe_post.js)
+   texSlots    each texture keeps a place of its own on the card, so far fewer are put back in place each frame (geUse in core/core_shaders.js)
+   Settings (group Performance): cliffTop, mistTap, simSeen, objSides, rockFar, mirrorTap, bloomFour, texSlots.
    ===================================================================== */
 class LessWorkSystem extends PESystem {
   static key = 'lessWork';
@@ -53011,21 +53041,28 @@ class LessWorkSystem extends PESystem {
   }
   init(R) {
     this.R = R;
+    this.room = gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS) >= 32;
     const S = this;
     Predator.uniforms('renderer.lessWork', 1, X => {
       const P = X.P;
-      S.v = [P.cliffTop === false ? 0 : 1, P.mistTap === false ? 0 : 1, 0, 0];
+      S.v = [P.cliffTop === false ? 0 : 1, P.mistTap === false ? 0 : 1, P.objSides === false ? .02 : .08, P.rockFar === false ? 0 : 1];
+      geUse.slots = P.texSlots !== false && this.room;
       return { uLw: S.v };
     });
   }
   line() {
-    return 'less work: cliffs ' + (this.v[0] ? 'on' : 'off') + ', mist ' + (this.v[1] ? 'on' : 'off');
+    return 'less work: cliffs ' + (this.v[0] ? 'on' : 'off') + ', mist ' + (this.v[1] ? 'on' : 'off') + ', texture places ' + (geUse.slots ? 'kept' : 'given out anew');
   }
 }
 Predator.auto(LessWorkSystem, 'LessWork');
 GameEngine.schema.Performance = Object.assign(GameEngine.schema.Performance || {}, { cliffTop: { v: true, label: 'Cliffs: skip the texture from above where it hardly shows (off = read everywhere)' },
   simSeen: { v: true, label: 'Wave simulation: rests while no water is on screen (not with the FFT ocean; off = always runs)' },
-  mistTap: { v: true, label: 'Waterfall mist: one shadow lookup a puff (off = nine)' } });
+  mistTap: { v: true, label: 'Waterfall mist: one shadow lookup a puff (off = nine)' },
+  objSides: { v: true, label: 'Floating objects: skip a side\'s texture where it hardly shows' },
+  rockFar: { v: true, label: 'Rocks: no fine bumps beyond 45 m (off = at any distance)' },
+  mirrorTap: { v: true, label: 'Sea mirror picture: one shadow lookup (off = as many as the main picture)' },
+  bloomFour: { v: true, label: 'Glow: four reads in the blur on the way up (off = nine)' },
+  texSlots: { v: true, label: 'Textures keep their places on the card between shaders (off = placed anew each time)' } });
 
 /* =====================================================================
    Predator Engine · core · constants, shader text and helpers of pe_heavy_jobs.js that other systems use (core/pe_heavy_jobs_shared.js). v192.
