@@ -320,12 +320,13 @@ class TreeDrawSystem extends PESystem {
     const imp = geProgram(GE_HEAD + GE_LM_ON + `in vec3 vW; in vec2 vUA,vUB,vUC; flat in vec2 vFA,vFB,vFC; flat in vec3 vWt; flat in vec2 vRot; in float vDI; flat in float vSc; layout(location=0) out vec4 o0;
         uniform sampler2D uImA,uImN; uniform vec4 uImp; uniform vec2 uImpH; uniform vec3 uXF; uniform float uLeafT; uniform vec4 uSeas; ${GE_COMMON} ${GE_WIN_PLANT} ${GE_TD_OCT_GLSL} ${GE_TD_DITHER}
         vec2 tdZ;
-        void tdTap(vec2 uv,vec2 fr,float w,inout vec4 A,inout vec3 Nn){ float e=.5/uImp.w; vec2 t=(fr+clamp(uv,e,1.-e))/uImp.z; vec4 a=texture(uImA,t), n=texture(uImN,t);   /* sampled always (implicit mips need uniform flow); outside its view a tap weighs 0 */
-          float k=w*a.a*step(e,min(uv.x,uv.y))*step(max(uv.x,uv.y),1.-e); A+=vec4(a.rgb*k,k); Nn+=tdOctFi(n.xy*2.-1.)*k; tdZ+=n.zw*k; }
+        void tdTap(vec2 uv,vec2 fr,float w,inout vec4 A,inout vec3 Nn){ float e=.5/uImp.w; vec2 t=(fr+clamp(uv,e,1.-e))/uImp.z; vec4 a=texture(uImA,t); /* sampled always (implicit mips need uniform flow); outside its view a tap weighs 0 */
+          float k=w*a.a*step(e,min(uv.x,uv.y))*step(max(uv.x,uv.y),1.-e); A+=vec4(a.rgb*k,k); }
+ void tdTap2(vec2 uv,vec2 fr,float w,float lod,inout vec3 Nn,inout float ks){ float e=.5/uImp.w; if(w<=0.||min(uv.x,uv.y)<e||max(uv.x,uv.y)>1.-e) return; vec2 t=(fr+clamp(uv,e,1.-e))/uImp.z; float k=w; vec4 n=textureLod(uImN,t,lod); Nn+=tdOctFi(n.xy*2.-1.)*k; tdZ+=n.zw*k; ks+=k; }
         void main(){ geLmIn=1.; if(uXF.z>0.&&tdDither()>=smoothstep(uXF.x,uXF.y,vDI)) discard;   /* the crossfade band: dithers in as the mesh dithers out */
           vec2 g1=dFdx(vUA)*uImp.w, g2=dFdy(vUA)*uImp.w; float lod=max(.5*log2(max(max(dot(g1,g1),dot(g2,g2)),1e-8)),0.);   /* how far down the mips this pixel reads */
           tdZ=vec2(0.); vec4 A=vec4(0.); vec3 Nn=vec3(0.); tdTap(vUA,vFA,vWt.x,A,Nn); tdTap(vUB,vFB,vWt.y,A,Nn); tdTap(vUC,vFC,vWt.z,A,Nn);
-          float a=A.w/max(vWt.x+vWt.y+vWt.z,1e-4)*(1.+.4*lod); if(a<geAc(.45)) discard;   /* the mips average leaf coverage away: lift alpha with the mip level so far crowns stay as full as the mesh */ vec3 alb=A.rgb/A.w; alb*=alb; vec3 no=normalize(Nn+vec3(0.,1e-4,0.)); vec2 zl=tdZ/A.w;
+          float a=A.w/max(vWt.x+vWt.y+vWt.z,1e-4)*(1.+.4*lod); if(a<geAc(.45)) discard;   /* the mips average leaf coverage away: lift alpha with the mip level so far crowns stay as full as the mesh */ float ks=1e-4; tdTap2(vUA,vFA,vWt.x,lod,Nn,ks); tdTap2(vUB,vFB,vWt.y,lod,Nn,ks); tdTap2(vUC,vFC,vWt.z,lod,Nn,ks); vec3 alb=A.rgb/A.w; alb*=alb; vec3 no=normalize(Nn+vec3(0.,1e-4,0.)); vec2 zl=tdZ/ks;
           vec3 n=vec3(vRot.x*no.x+vRot.y*no.z,no.y,-vRot.y*no.x+vRot.x*no.z), Vd=normalize(uEye-vW), pW=vW+Vd*(zl.x*2.-1.)*uImpH.y*vSc; float leaf=step(.5,zl.y);
           if(uSeas.a>0.&&leaf>0.){ float lm=dot(alb,vec3(.3,.59,.11)); alb=mix(alb,lm*uSeas.rgb,uSeas.a*smoothstep(0.,.2,(alb.g-max(alb.r,alb.b)*.8)/max(alb.g,1e-3))); }
           winLeaf(pW,n,mix(.8,1.,leaf),alb);

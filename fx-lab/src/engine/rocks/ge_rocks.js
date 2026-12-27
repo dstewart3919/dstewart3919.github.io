@@ -459,13 +459,13 @@ class RockSystem extends PESystem {
     const S = this.st;
     if (!S)
       return;
-    const pr = depth ? (this.R.core.programs.rockD || (this.R.core.programs.rockD = geProgram(GE_HEAD + `out vec4 o; void main(){ o=vec4(0.); }`, GE_ROCK_VS))) : (this.R.core.programs.rock || (this.R.core.programs.rock = geProgram(GE_HEAD + GE_LM_ON + `in vec3 vP,vN; in vec4 vC; layout(location=0) out vec4 o0; ${GE_COMMON} ${GE_CEL} ${GE_GC_GLSL} ${GE_EMIT_GLSL} ${GE_EM_GLSL} ${typeof GE_HOLE_ROCKD !== 'undefined' ? GE_HOLE_ROCKD : ''}
+    const pr = depth ? (this.R.core.programs.rockD || (this.R.core.programs.rockD = geProgram(GE_HEAD + `out vec4 o; void main(){ o=vec4(0.); }`, GE_ROCK_VS))) : (this.R.core.programs.rock || (this.R.core.programs.rock = geProgram(GE_HEAD + GE_LM_ON + `in vec3 vP,vN; in vec4 vC; layout(location=0) out vec4 o0; uniform vec4 uLw; ${GE_COMMON} ${GE_CEL} ${GE_GC_GLSL} ${GE_EMIT_GLSL} ${GE_EM_GLSL} ${typeof GE_HOLE_ROCKD !== 'undefined' ? GE_HOLE_ROCKD : ''}
         float h13(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
         float vn3(vec3 p){ vec3 i=floor(p), f=fract(p), u=f*f*(3.-2.*f); return mix(mix(mix(h13(i),h13(i+vec3(1,0,0)),u.x),mix(h13(i+vec3(0,1,0)),h13(i+vec3(1,1,0)),u.x),u.y),mix(mix(h13(i+vec3(0,0,1)),h13(i+vec3(1,0,1)),u.x),mix(h13(i+vec3(0,1,1)),h13(i+vec3(1,1,1)),u.x),u.y),u.z); }
         float fbm3(vec3 p){ float s=0., a=.5; for(int i=0;i<4;i++){ s+=a*vn3(p); p=p*2.03+17.1; a*=.5; } return s; }
         ${GE_GS_FS}
         void main(){ geLmIn=1.; ${typeof GE_HOLE_ROCKM !== 'undefined' ? GE_HOLE_ROCKM : ''} geGcDither(vP); vec3 n=normalize(vN); float f=fbm3(vP*1.7), strata=vn3(vec3(vP.x*.6,vP.y*5.,vP.z*.6)); vec3 alb=vC.rgb*(.7+.6*f)*(.85+.3*strata);
-          float e=.06, b0=fbm3(vP*4.); vec3 gr=vec3(fbm3((vP+vec3(e,0.,0.))*4.)-b0,fbm3((vP+vec3(0.,e,0.))*4.)-b0,fbm3((vP+vec3(0.,0.,e))*4.)-b0)/e; n=normalize(n-(gr-n*dot(gr,n))*.12);   /* the stone's bumps */
+          float e=.06, dB=length(vP-uEye), kB=uLw.w>.5?1.-smoothstep(25.,45.,dB):1.; vec3 gr=vec3(0.); if(kB>0.){ float b0=fbm3(vP*4.); gr=vec3(fbm3((vP+vec3(e,0.,0.))*4.)-b0,fbm3((vP+vec3(0.,e,0.))*4.)-b0,fbm3((vP+vec3(0.,0.,e))*4.)-b0)/e*kB; } n=normalize(n-(gr-n*dot(gr,n))*.12);   /* the stone's bumps */
           alb=mix(alb,vec3(.09,.13,.05),smoothstep(.7,.95,n.y)*.35*smoothstep(.4,.7,vn3(vP*.7)));   /* a little moss on top */
           alb=geGround(alb,vP);   /* v181: near the ground the stone takes the ground's colour (rocks/ground_contact.js) */
 ${GE_GS_ROCK_A}

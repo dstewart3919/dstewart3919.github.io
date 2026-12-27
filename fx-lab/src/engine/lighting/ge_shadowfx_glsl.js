@@ -50,12 +50,18 @@ const GE_SHFX_GLSL = `
     float r=1., t=.03, ph=1e10; for(int i=0;i<24;i++){ float h=geOcSdf(p+uSunL*t); if(h<.001) return 0.; float y=h*h/(2.*ph), d=sqrt(max(h*h-y*y,0.)); r=min(r,uShOK.x*d/max(t-y,1e-3)); ph=h;
       t+=clamp(h,.02,uShOK.y*.5); if(t>tc+uShOK.y*2.) break; } return clamp(r,0.,1.); }
 #endif
+#if !defined(GE_SHHARD)&&!defined(GE_SHPCSS)&&!defined(GE_SHVSM)
+  /* v214: one tap (the hardware's own 2x2 filter), for the sea's mirror picture: half the size, and read through ripples. Asked for with uPCF = 0 */
+  float geCSM1(vec3 p,vec3 n,out int ci){ ci=-1; if(uNC<=0) return 1.; float vd=dot(p-uEye,uCamF); for(int i=0;i<4;i++){ if(i>=uNC) break; if(vd<uSplit[i]){ ci=i; break; } } if(ci<0) return 1.;
+    mat4 M=ci==0?uC0:ci==1?uC1:ci==2?uC2:uC3; vec3 q=(M*vec4(p+n*(.04+.04*float(ci)),1.)).xyz*.5+.5; if(any(lessThan(q,vec3(0)))||any(greaterThan(q,vec3(1)))) return 1.;
+    vec2 off=vec2(float(ci%2),float(ci/2))*.5; return texture(uShadow,vec3(clamp(q.xy*.5+off,off+.0005,off+.4995),q.z-.0012)); }
+#endif
   /* the sun's shadow for geShadow: the chosen filter, then the effect object's cone shadow */
   float geCSMx(vec3 p,vec3 n,out int ci){
 #if defined(GE_SHHARD)||defined(GE_SHPCSS)||defined(GE_SHVSM)
     float s=geCSMf(p,n,ci);
 #else
-    float s=fxrCSM(p,n,uEye,uCamF,ci);
+    float s=uPCF<=0.?geCSM1(p,n,ci):fxrCSM(p,n,uEye,uCamF,ci);
 #endif
 #ifdef GE_SHCONE
     if(uShOK.x>0.) s=min(s,geOcCone(p));

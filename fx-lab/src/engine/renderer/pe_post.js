@@ -39,8 +39,10 @@ class EnginePost extends PESystem {
       o=vec4(b,1);}`),
       down: frag(`uniform sampler2D uSrc;uniform vec2 uTexel;
       void main(){vec2 d=uTexel;o=vec4((texture(uSrc,vUv-d).rgb+texture(uSrc,vUv+d).rgb+texture(uSrc,vUv+vec2(d.x,-d.y)).rgb+texture(uSrc,vUv+vec2(-d.x,d.y)).rgb)*.25,1);}`),
-      up: frag(`uniform sampler2D uSrc;uniform vec2 uTexel;uniform float uR;
-      void main(){vec2 d=uTexel*uR;vec3 c=texture(uSrc,vUv).rgb*4.;
+      up: frag(`uniform sampler2D uSrc;uniform vec2 uTexel;uniform float uR,uFour;
+      void main(){vec2 d=uTexel*uR;
+      if(uFour>.5){ d*=.7071; o=vec4((texture(uSrc,vUv-d).rgb+texture(uSrc,vUv+d).rgb+texture(uSrc,vUv+vec2(d.x,-d.y)).rgb+texture(uSrc,vUv+vec2(-d.x,d.y)).rgb)*.25,1.); return; }   /* v214: four reads as wide as the nine below */
+      vec3 c=texture(uSrc,vUv).rgb*4.;
       c+=(texture(uSrc,vUv+vec2(-d.x,0)).rgb+texture(uSrc,vUv+vec2(d.x,0)).rgb+texture(uSrc,vUv+vec2(0,-d.y)).rgb+texture(uSrc,vUv+vec2(0,d.y)).rgb)*2.;
       c+=texture(uSrc,vUv-d).rgb+texture(uSrc,vUv+d).rgb+texture(uSrc,vUv+vec2(d.x,-d.y)).rgb+texture(uSrc,vUv+vec2(-d.x,d.y)).rgb;
       o=vec4(c/16.,1);}`),
@@ -170,7 +172,7 @@ uniform sampler2D uScene,uBloom,uRays; ${GE_FALL_FN} ${GE_LENS_DIRT} vec4 gF; ve
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE);
     for (let i = this.bL.length - 2; i >= 0; i--)
-      pass(this.pp.up, { uSrc: this.bL[i + 1], uTexel: this.bL[i + 1].texel, uR: P.bloomRadius }, this.bL[i]);
+      pass(this.pp.up, { uSrc: this.bL[i + 1], uTexel: this.bL[i + 1].texel, uR: P.bloomRadius, uFour: P.bloomFour === false ? 0 : 1 }, this.bL[i]);
     gl.disable(gl.BLEND);
     gePA('post: bloom up chain');
     this.comp(src, P, t);

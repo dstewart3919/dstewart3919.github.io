@@ -53,9 +53,9 @@ class LightingSystem extends PESystem {
           if(shmUnder()) acc+=shmWater(rd,D,j); else if(uShM.x>0.) acc+=shmFog(rd,D,j); else {
 #endif
           float tE=min(D,uSh.w), n=uSh.z, dt=tE/n, t=dt*j, s=0., tr=1., ext=uSh.y*.004, c0=geCloudSh(uEye+rd*min(tE,30.)), c1=geCloudSh(uEye+rd*tE);   /* cloud shadow changes slowly: read twice, blend between */
-          for(int i=0;i<32;i++){ if(float(i)>=n) break; vec3 p=uEye+rd*t;
-            float ja=j*6.2832+float(i)*2.4; float den=exp(-max(p.y,0.)/max(uFogH,60.)); s+=sh1(p,vec2(cos(ja),sin(ja))*(1.6/2048.))*mix(c0,c1,t/tE)*den*tr*smoothstep(0.,12.,t)*exp(-t/(uSh.w*.6))*dt;   /* rays thin out: the air dims what lies beyond it, far air counts less, and none right at the lens */
-            tr*=exp(-den*ext*dt); t+=dt; }
+          float dq=exp(-(uEye.y+rd.y*t)/max(uFogH,60.)), kq=exp(-rd.y*dt/max(uFogH,60.)), fa=exp(-t/(uSh.w*.6)), kf=exp(-dt/(uSh.w*.6)); vec2 rj=vec2(cos(j*6.2832),sin(j*6.2832)); for(int i=0;i<32;i++){ if(float(i)>=n) break; vec3 p=uEye+rd*t;
+            float den=min(dq,1.); s+=sh1(p,rj*(1.6/2048.))*mix(c0,c1,t/tE)*den*tr*(t<12.?smoothstep(0.,12.,t):1.)*fa*dt; dq*=kq; fa*=kf; rj=mat2(-.73739,.67546,-.67546,-.73739)*rj;   /* rays thin out: the air dims what lies beyond it, far air counts less, and none right at the lens */
+            { float x=den*ext*dt; tr*=1.-x*(1.-.5*x); } t+=dt; }
           vec3 ins=uSunC*s*hgN(dot(rd,uSunL),uG)*uSh.y*.0006*max(uSunL.y*4.,0.)/(1.+max(uSunL.y*4.,0.)); acc+=ins/(1.+dot(ins,vec3(.3,.6,.1))*.8);
 #ifdef GE_SHMED
           }

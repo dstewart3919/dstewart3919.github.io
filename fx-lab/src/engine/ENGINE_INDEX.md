@@ -36,7 +36,7 @@ lighting: the part of  that belongs to this system
 Top-level names: `GE_PROBE_GLSL`
 
 
-## `engine/lighting/ge_shadowfx_glsl.js` — 5 KB
+## `engine/lighting/ge_shadowfx_glsl.js` — 6 KB
 lighting: the part of  that belongs to this system
 
 Top-level names: `GE_SHFX_GLSL`
@@ -54,10 +54,10 @@ lighting: the part of  that belongs to this system
 Top-level names: `GE_TOUCH_GLSL`
 
 
-## `engine/core/core_shaders.js` — 29 KB
+## `engine/core/core_shaders.js` — 30 KB
 core: the part of  that belongs to this system
 
-Top-level names: `GE_BEND`, `GE_BROAD`, `GE_CAUS`, `GE_CEL`, `GE_COMMON`, `GE_CONIFERS`, `GE_FLARES`, `GE_GOBOS`, `GE_GRID`, `GE_HALF_GROUPS`, `GE_HEAD`, `GE_LAMP_GLSL`, `GE_LAMP_MAX`, `GE_NOCACHE`, `GE_NOISE_T`, `GE_ORB_SHAPES`, `GE_OVER`, `GE_POM`, `GE_PRINT_RES`, `GE_PVS`, `GE_SEAS`, `GE_SEASUN`, `GE_SHAFTS`, `GE_SPARE`, `GE_SPOTS`, `GE_SPOT_GLSL`, `GE_UW`, `GE_WAVES`
+Top-level names: `GE_BEND`, `GE_BROAD`, `GE_CAUS`, `GE_CEL`, `GE_COMMON`, `GE_CONIFERS`, `GE_FLARES`, `GE_GOBOS`, `GE_GRID`, `GE_HALF_GROUPS`, `GE_HEAD`, `GE_LAMP_GLSL`, `GE_LAMP_MAX`, `GE_NOCACHE`, `GE_NOISE_T`, `GE_ORB_SHAPES`, `GE_OVER`, `GE_POM`, `GE_PRINT_RES`, `GE_PVS`, `GE_SEAS`, `GE_SEASUN`, `GE_SHAFTS`, `GE_SPARE`, `GE_SPOTS`, `GE_SPOT_GLSL`, `GE_TEXPLACE`, `GE_UW`, `GE_WAVES`
 
 
 ## `engine/water/water_field_shared.js` — 3 KB
@@ -1667,7 +1667,7 @@ renderer: the part of  that belongs to this system
 renderer: the part of  that belongs to this system
 
 
-## `engine/renderer/pe_less_work.js` — 1 KB
+## `engine/renderer/pe_less_work.js` — 3 KB
 renderer: the part of  that belongs to this system
 
 
