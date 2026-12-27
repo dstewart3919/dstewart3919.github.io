@@ -405,7 +405,7 @@ materials: the part of ge_render.js that belongs to this system
 tiers: the part of ge_render.js that belongs to this system
 
 
-## `engine/sky/render.js` — 9 KB
+## `engine/sky/render.js` — 10 KB
 sky: the part of ge_render.js that belongs to this system
 
 

@@ -7,7 +7,7 @@ class SkySystem extends PESystem {
     super('sky', { label: 'Sky, atmosphere and clouds', file: 'sky/render.js', groups: ['Sky & light'] });
     this.csR = null;
     this.csWarm = null;
-    this.csOver = false;
+    this.csOver = 0;
     this.cshSig = null;
     this.cshT = null;
     this.shSig = null;
@@ -89,7 +89,10 @@ class SkySystem extends PESystem {
         /* v200: over the planet the clouds bend with it, down to its own horizon; and where its air is drawn as a pass of its own (from about 1.7 km up) that air lies behind the clouds: the sky is drawn bare and the final pass lays the clouds over all of it */
         cloudR = PN && P.cloudCurve !== false && P.cloudRise ? PN.R : 0;
         if (!skip)
-          this.csOver = cloudR > 0 && atmK > 0;
+          /* v216: 0 = the clouds are in the sky picture and only laid over what lies behind them (what suits a view from the ground: leaves and haze meet a cloudy sky); 1 = the sky is bare and
+             the clouds are laid over everything once. It jumped from one to the other at 1,500 m, in the middle of the layer, and up to there the haze over the sea brought in the sky picture's clouds a
+             second time, shifted (ghost edges, stripes on far ones). Now it fades over from below the clouds' base to it */
+          this.csOver = cloudR > 0 ? (atmK > 0 ? 1 : P.cloudOne === false ? 0 : geSS(.55 * 1340 / ck, 1340 / ck, PN.alt)) : 0;
         const r = skip ? this.csR : CloudSurf.render({ x: eye[0] * ck, z: eye[2] * ck, alt: P.cloudRise ? Math.max(eye[1], 0) * ck + 60 : 60 + 1150 * (1 - Math.exp(-Math.max(eye[1], 0) * ck / 1150)), B: { f: cam.f, r: cam.r, u: cam.u }, fov: aspect >= 1 ? fov : 2 * Math.atan(Math.tan(fov / 2) * aspect) }, { cov: P.coverage, hour: P.hour, ev: 0, qv: { Low: 0, Medium: 1, High: 2 }[P.cloudQ] ?? 0, layers: false, ground: 0, time: this.R.core.time, wind: cwind, windDir: own ? .336 : this.R.wind.now.deg * Math.PI / 180, dt: this.R.core.lastDt || .016, grade: false, out: P.skyDirect === false ? null : X.buf.sky, skyEvery: P.skyTable === false, teleport: !this.csWarm, temporalMin: .06, scale: P.cloudRes || 0, checker: P.cloudChecker === true, half: P.halfClouds === true, steps: P.cloudMarch, reach: P.cloudReach === false ? 0 : 90000, fix: P.cloudFix !== false, up: P.cloudBuild === true, radius: cloudR * ck, bareSky: this.csOver, near: P.skyHide !== false && PN && cloudR > 0 && X.geoOn && P.onTerrain !== false ? .8 * ck * Math.min(P.distFog > 0 ? (P.distFog + Math.max(X.agl0 || 0, 0) * 12) * .3 : 1e9, 1.2 / (Math.max(P.fog, .12) * .0012)) : 0, shadow: (P.cloudShadow > 0 && (this.R.core.frameN % 6 === 0 || P.dayRun || this.shSig !== (this.shSig = [P.hour, P.coverage, ck, HW2].join('|')))) ? { res: 384, half: HW2 * ck, alt: 60 } : null, base: 1400, top: 9400, K: {}, tint: { ground: [.18, .42, .55] } });
         this.csWarm = true;
         csR = this.csR = r;
@@ -101,7 +104,7 @@ class SkySystem extends PESystem {
       }
     }
     this.R.lighting.pm('clouds (volumetric sky)');
-    Object.assign(X, { skyMode, csR, HW2, ck, cwind, wk, cloudR: csR ? cloudR : 0, cloudOver: !!csR && cloudR > 0 && this.csOver });
+    Object.assign(X, { skyMode, csR, HW2, ck, cwind, wk, cloudR: csR ? cloudR : 0, cloudOver: csR && cloudR > 0 ? this.csOver : 0 });
   }
   /* pass 'sky' (sky) */
   passSky(X) {

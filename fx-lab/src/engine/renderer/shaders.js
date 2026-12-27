@@ -102,14 +102,14 @@ void main(){ vUvF=geFish(geUvIn()); vec4 m; if(uFish.x>0.){ m=texture(uScene,vUv
                 acc+=S(uv2)*w2; wsum+=w2; } col=mix(col,acc/wsum,smoothstep(.6,2.,coc)); } }
           /* clouds are real volumes above the world: where the view ray enters the cloud layer before it reaches the scene, lay the cloud buffer over it */
           /* v200 (uSlabR = the planet's radius, or 0 for the flat layer as before; and 1 where the air was drawn before this, so the clouds go over the sky too) */
-          if(uSlab.z>.5&&(m.a<5e4||uSlabR.y>.5)){
+          if(uSlab.z>.5&&(m.a<5e4||uSlabR.y>0.)){
             vec4 c=geCloudUp(uCl,vUv); if(uHideC>.5) fd*=smoothstep(0.,.02,c.a);   /* v205: solid cloud covers the pixel whatever lies behind it (renderer/pe_hidden.js leaves that out) */
             vec3 rd=rayDir(vUv); float t0=0., k=0.;
             if(uSlabR.x>0.){
               float a=uSlabR.x+uRo.y, b=a*rd.y;
               if(uRo.y<uSlab.x){ float h=uSlab.x; t0=-b+sqrt(max(b*b-(uRo.y-h)*(a+uSlabR.x+h),0.)); }
               else if(uRo.y>uSlab.y){ float h=uSlab.y, q=b*b-(uRo.y-h)*(a+uSlabR.x+h); t0=q>0.&&b<0.?-b-sqrt(q):1e9; }
-              k=(m.a<5e4?smoothstep(t0,t0*1.1+25.,m.a):1.)*(uSlabR.y>.5?1.:1.-fd)*uClK.x;
+              k=(m.a<5e4?smoothstep(t0,t0*1.1+25.,m.a)*mix(1.-fd,1.,uSlabR.y):min(uSlabR.y*4.,1.))*uClK.x;   /* v216: uSlabR.y fades (sky/render.js) */
             }
             else {
               if(uRo.y<uSlab.x) t0=rd.y>1e-4?(uSlab.x-uRo.y)/rd.y:1e9; else if(uRo.y>uSlab.y) t0=rd.y<-1e-4?(uSlab.y-uRo.y)/rd.y:1e9;
@@ -143,7 +143,7 @@ void main(){ vUvF=geFish(geUvIn()); vec4 m; if(uFish.x>0.){ m=texture(uScene,vUv
              actually bright on screen, so the flare fades as the sun slips behind land, the planet or a cloud. All of it is bright enough to pass through the bloom. */
           if(uFl.x>.5&&uFl.y>0.){ vec2 sp=uFl.zw, e=vec2(uAspect,1.); float v=0.;
             for(int i=0;i<5;i++){ vec2 q=sp+vec2(i==1?1.:i==2?-1.:0.,i==3?1.:i==4?-1.:0.)*.004/e; if(q.x>0.&&q.x<1.&&q.y>0.&&q.y<1.) v+=smoothstep(2.5,9.,dot(texture(uScene,q).rgb,vec3(.3,.6,.1))); }
-            if(uSlabR.y>.5) v*=mix(1.,texture(uCl,clamp(sp,0.,1.)).a,uClK.x);   /* clouds that are laid over later hide the sun too */
+            if(uSlabR.y>0.) v*=mix(1.,texture(uCl,clamp(sp,0.,1.)).a,uClK.x*uSlabR.y);   /* clouds that are laid over later hide the sun too */
             v*=.2*smoothstep(-.05,.08,min(min(sp.x,1.-sp.x),min(sp.y,1.-sp.y)))*.55;
             if(v>.001){ vec2 d=(vUv-sp)*e, ax=(vec2(.5)-sp)*e; float r=length(d), an=atan(d.y,d.x), st=uFl.x; vec3 f=vec3(0.);
               if(st<1.5){ f+=uFlC*(exp(-r*16.)*.25+exp(-r*45.)*.8);
