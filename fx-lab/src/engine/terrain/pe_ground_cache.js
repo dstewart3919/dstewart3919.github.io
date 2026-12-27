@@ -415,6 +415,15 @@ class GroundCacheSystem extends PESystem {
       M[c] = n > 1 ? 1 : 0;
     }
   }
+  /* for the shader pre-warm (renderer/pe_prewarm.js): out of the way for one drawing, so the full shader does it. Gives back what it was */
+  small() {
+    return this.pR;
+  }
+  aside(on) {
+    const was = this.on;
+    this.on = on;
+    return was;
+  }
   /* the ground of this frame (or of the mirror): the blocks the cache serves with the small shader, the rest with the full one, whose uniforms are set already */
   draw(U, vis, stride, own, LV) {
     if (!this.on)

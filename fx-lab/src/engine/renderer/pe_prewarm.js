@@ -20,7 +20,7 @@ const GE_PREWARM_FLAGS = ['NOCLOUDSH', 'NOLAMP', 'LMAP', 'PRINTS', 'NOSPOT', 'GB
 class ShaderPrewarm extends PESystem {
   static key = 'prewarm';
   static needs = [];
-  static uses = ['commands', 'deferred', 'tiers', 'sky']; /* asked for when they are there */
+  static uses = ['commands', 'deferred', 'tiers', 'sky', 'groundCache', 'memory', 'player']; /* asked for when they are there */
   constructor() {
     super('renderer.prewarm', { label: 'Shader pre-warm: feature copies compiled ahead, in parallel', file: 'renderer/pe_prewarm.js', groups: ['Lens (engine)'] });
     this.progs = [];
@@ -67,20 +67,34 @@ class ShaderPrewarm extends PESystem {
     R.commands.on('prewarm', () => this.report(), 'shader copies compiled ahead: queued, in flight, done');
     GE.prewarm = () => this.report();
   }
-  /* a good moment: the camera has not moved for a quarter of a second (a pause is not seen then), or it is on its way up, or it has not stood still for 20 s */
+  /* a good moment: the camera has not moved for a quarter of a second (a pause is not seen then), or it is on its way up to space. v215: never in the middle of a flight. (It gave up waiting after
+     20 s without a rest, so a long flight down to the ground was stopped by copies of the ground's shader nobody had asked for: that shader is the dearest there is to get ready.) Setting warmMoving: as before */
   still(X) {
+    const N = this.R.core.frameN; /* v215: asked once a frame: two passes of one slow frame see the same camera, and took it for a rest */
+    if (N !== this.stillN) {
+      this.stillN = N;
+      this.isStill = this.rests(X);
+    }
+    return this.isStill;
+  }
+  rests(X) {
     const e = X.eye, f = X.cam.f, a = this.at || (this.at = [0, 0, 0, 0, 0, 0]), now = performance.now(), d = Math.hypot(e[0] - a[0], e[1] - a[1], e[2] - a[2]) + 50 * Math.hypot(f[0] - a[3], f[1] - a[4], f[2] - a[5]);
     if (d > .02) {
       this.at = [e[0], e[1], e[2], f[0], f[1], f[2]];
       this.stood = now;
     }
-    return now - (this.stood || now) > 250 || X.alt > 4000 || now - this.first > 20000;
+    const up = X.alt > (this.alt0 ?? X.alt);
+    this.alt0 = X.alt;
+    if (X.P.warmMoving === true)
+      return now - (this.stood || now) > 250 || X.alt > 4000 || now - this.first > 20000;
+    return now - (this.stood || now) > 250 || (X.alt > 4000 && up);
   }
   /* one program drawn with its other copy, before the real pass; the rest of the pass is not drawn */
   rehearse(host, k, f, X) {
     const it = this.todo[0], what = it && it.P ? it.P : it, air = k === 'passAtmosphere';
-    if (air !== (what === 'air' || what === 'sky'))
+    if (air !== (what === 'air' || what === 'sky') || (it.mirror && k !== 'passWorld'))
       return;
+    this.drew2 = it.now ? 0 : 2; /* the driver may only get to it a frame later */
     const t0 = performance.now(), vf = GE_VF, keep = { atmK: X.atmK, scT: X.scT, g: X.g };
     let drew = 0;
     try {
@@ -96,39 +110,82 @@ class ShaderPrewarm extends PESystem {
         drew = 1;
       }
       else {
-        const D = {}, use = geUse, md = gl.getExtension('WEBGL_multi_draw'), M = {};
+        const D = {}, use = geUse, md = gl.getExtension('WEBGL_multi_draw'), M = {}, GC = this.R.groundCache, land = what === this.R.core.programs.terrain;
+        /* v215: only a real draw counts. High up the ground is drawn by the cache's small shader and the full one was only set, not drawn: it was ticked off, and stopped the picture near the ground.
+           The land is drawn a second time without writing depth: after the depth pass it is drawn so, and some drivers get a shader ready again for that */
+        const go = (n, call) => {
+          if (!live || !(n > 0))
+            return;
+          drew++;
+          call();
+          if (land && it.now && !it.mirror) {
+            const w = gl.getParameter(gl.DEPTH_WRITEMASK);
+            gl.depthMask(!w);
+            call();
+            gl.depthMask(w);
+          }
+        };
         let live = false;
         GE_VF = it.P ? it.vf : vf.split(',').filter(Boolean).concat('NOCLOUDSH').join(',');
-        if (it.P)
+        if (it.P) {
           it.v.fresh = false;
+          it.v.full = true; /* the full ground shader is set every frame, also where the cache draws all of it: in use is not yet drawn */
+        }
         gl.enable(gl.SCISSOR_TEST);
         gl.scissor(0, 0, 1, 1);
         geUse = function (P, U) {
           live = P === what;
           if (live)
-            drew++;
-          return use(P, U);
+            return use(P, U);
+          const other = GE_VF; /* v215: the others keep the copy they have: they are not drawn here, and asking for theirs built it on the spot */
+          GE_VF = vf;
+          try {
+            return use(P, U);
+          }
+          finally {
+            GE_VF = other;
+          }
         };
         for (const n of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced']) {
           const own = Object.prototype.hasOwnProperty.call(gl, n), d = gl[n];
           D[n] = [own, d];
           gl[n] = function (...a) {
-            if (live)
-              d.apply(gl, a);
+            go(/Arrays/.test(n) ? a[2] : a[1], () => d.apply(gl, a));
           };
         }
         for (const n in md || {}) /* the ground's draws */
           if (typeof md[n] === 'function') {
             M[n] = md[n];
             md[n] = function (...a) {
-              if (live)
-                M[n].apply(md, a);
+              go(a[a.length - 1], () => M[n].apply(md, a));
             };
           }
+        const gc = land && GC ? GC.aside(false) : null; /* the land with the full shader, also where the cache would do */
         try {
-          f.call(host, X);
+          if (it.mirror) { /* the same copy for the sea's mirror picture: another kind of target, so the driver gets it ready again */
+            target(X.buf.mirror);
+            gl.enable(gl.DEPTH_TEST);
+            X.world({ ...X.U, uClip: { i: 1 }, uClipY: .03, uPom: 0 }, true);
+          }
+          else
+            f.call(host, X);
+          if (land && !drew && k === 'passWorld') { /* no land in view (looking out to sea, or up): drawn all the same, outside the picture */
+            target(it.mirror ? X.buf.mirror : X.g);
+            gl.enable(gl.DEPTH_TEST);
+            gl.depthMask(true);
+            geUse(what, X.U);
+            this.R.player.gridDraw(16, this.every || (this.every = new Uint8Array(256).fill(1)), false);
+          }
+          if (!drew && k === 'passWorld' && GC && what === GC.small()) { /* the same for the ground from the cache */
+            target(it.mirror ? X.buf.mirror : X.g);
+            gl.enable(gl.DEPTH_TEST);
+            gl.depthMask(true);
+            GC.draw(X.U, this.every || (this.every = new Uint8Array(256).fill(1)), 16, false, null);
+          }
         }
         finally {
+          if (gc !== null)
+            GC.aside(gc);
           geUse = use;
           Object.assign(md || {}, M);
           for (const n in D)
@@ -154,7 +211,12 @@ class ShaderPrewarm extends PESystem {
       this.showMax = Math.max(this.showMax, ms);
       (this.shown || (this.shown = [])).push([typeof what === 'string' ? what : what._tag || 'unnamed', k, drew, +ms.toFixed(1)]);
     }
-    if (drew || k === 'passFalls' || (k === 'passWater' && !X.fin)) { /* drawn, or in none of the passes just now (nothing of it is in view) */
+    if (it.now && !it.mirror && drew && k === 'passWorld' && X.P.planar && X.buf && X.buf.mirror && X.world) {
+      it.mirror = true; /* next frame: into the mirror's picture */
+      this.turn = false;
+      return;
+    }
+    if (it.mirror || drew || k === 'passFalls' || (k === 'passWater' && !X.fin)) { /* drawn, or in none of the passes just now (nothing of it is in view) */
       this.todo.shift();
       this.turn = false; /* one a frame */
     }
@@ -203,7 +265,7 @@ class ShaderPrewarm extends PESystem {
   }
   /* the flag sets one switch away from now (GBUF only where the deferred layers could come on) */
   near() {
-    const cur = new Set(GE_VF.split(',').filter(Boolean)), out = [];
+    const cur = new Set(GE_VF.split(',').filter(Boolean)), out = [cur]; /* v215: first the flags of now, for what has not been drawn with them yet (the full ground shader seen from high up) */
     const D = this.R.deferred, gb = !!(D && (D.active || /High|Super/.test(this.R.tiers && this.R.tiers.now || '')));
     for (const f of GE_PREWARM_FLAGS) {
       if (f === 'GBUF' && !gb)
@@ -219,7 +281,7 @@ class ShaderPrewarm extends PESystem {
     if (s.has('NOLAMP') !== s.has('LMAP')) {
       for (const f of ['NOLAMP', 'LMAP'])
         s.has(f) ? s.delete(f) : s.add(f);
-      out.splice(2, 0, s);
+      out.splice(3, 0, s);
     }
     return out;
   }
@@ -243,7 +305,17 @@ class ShaderPrewarm extends PESystem {
       this.show = this.after ?? 2;
       this.after = undefined;
     }
-    this.turn = true;
+    /* v215: what this view needs comes first, one after another; of the rest, one that took long is followed by a pause (twice as long, 1.5 s at most) */
+    const now = performance.now(), took = now - (this.lastF ?? now);
+    this.lastF = now;
+    if (this.drew2 > 0) {
+      this.drew2--;
+      if (took > 60 && took > 2.5 * (this.usual || took))
+        this.nextAt = now + Math.min(1500, took * 2);
+    }
+    else if (took > 0)
+      this.usual = this.usual ? this.usual * .9 + Math.min(took, this.usual * 2) * .1 : took;
+    this.turn = now >= (this.nextAt ?? 0);
     if (this.show === 0 && P.spacePreload !== false && this.vf === GE_VF && !this.q.length && !this.fly.length && this.np === this.progs.length && Predator.lastX && Predator.lastX.PN && Predator.lastX.csR && Predator.lastX.fin) {
       this.show = 1; /* everything is ready: from the next frame on, one a frame */
       this.todo = this.progs.filter(p => p.cache && Object.keys(p.cache).some(K => K.includes('NOCLOUDSH'))).concat('sky', 'air');
@@ -270,19 +342,28 @@ class ShaderPrewarm extends PESystem {
     }
     this.pump(false);
     /* stage two: the copies made for this place, drawn once ahead */
-    if (this.show !== 1 && !this.q.length && !this.fly.length && P.warmDraw !== false && Predator.lastX && Predator.lastX.fin) {
+    const rest = Predator.lastX ? this.still(Predator.lastX) : false;
+    if (this.show !== 1 && rest && !this.q.length && !this.fly.length && P.warmDraw !== false && !(this.R.memory && this.R.memory.tight()) && Predator.lastX && Predator.lastX.fin) {
       const L = [];
-      for (const s of this.near())
+      const sets = this.near(), eye = Predator.lastX.eye;
+      for (const s of sets)
         for (const P0 of this.progs) {
           if (!P0._src || !P0._fl)
             continue;
           const K = [...s].filter(f => P0._fl.has(f)).sort().join(','), v = P0.cache[K];
-          if (v && v.fresh && !v.tried && P0.vf !== undefined && !s.has('GBUF')) {
-            v.tried = true;
-            L.push({ P: P0, vf: [...s].join(','), v });
+          /* the full ground shader is by far the largest: not the copies that do not come up (from space the baked map draws the ground; lamp light comes with its lamps) */
+          if (P0 === this.R.core.programs.terrain && s.has('NOCLOUDSH') && Predator.lastX.alt > 2500)
+            continue; /* in space, with the planet's own clouds: the full ground is not drawn there */
+          if (P0 === this.R.core.programs.terrain && s !== sets[0] && (s.has('NOCLOUDSH') !== sets[0].has('NOCLOUDSH') || (s.has('LMAP') && s.has('NOLAMP'))))
+            continue;
+          if (v && (v.fresh || (P0 === this.R.core.programs.terrain && !v.full)) && !(v.tried && Math.hypot(v.tried[0] - eye[0], v.tried[1] - eye[1], v.tried[2] - eye[2]) < 60) && P0.vf !== undefined && !s.has('GBUF')) {
+            v.tried = [eye[0], eye[1], eye[2]]; /* not in view here: once more at the next rest somewhere else */
+            L.push({ P: P0, vf: [...s].join(','), v, now: s === sets[0] }); /* now: the flags of this moment; only these also for the mirror and without depth writing (each is a copy in the driver's memory) */
           }
         }
-      if (L.length) {
+      if (L.length) { /* v215: what a walk or a flight near the ground can ask for first (lamps, footprints), the dearest shader first; what only space needs last */
+        const late = j => j.vf.includes('NOCLOUDSH') === GE_VF.includes('NOCLOUDSH') ? 0 : 1;
+        L.sort((a, b) => (b.now ? 1 : 0) - (a.now ? 1 : 0) || late(a) - late(b) || b.P._src[0].length - a.P._src[0].length);
         this.after = this.show;
         this.show = 1;
         this.todo = L;
@@ -350,4 +431,5 @@ class ShaderPrewarm extends PESystem {
     return { programs: this.progs.length, queued: this.q.length, inFlight: this.fly.length, done: this.done, drawnAhead: this.warm, eased: this.eased, failed: this.failed, parallel: !!this.ext, rehearsed: this.show === 2, rehearsalMs: +this.showMs.toFixed(1), rehearsalWorstFrameMs: +this.showMax.toFixed(1), flags: GE_VF };
   }
 }
-GameEngine.schema.Performance = Object.assign(GameEngine.schema.Performance || {}, { warmDraw: { v: true, label: 'Draw likely shader copies once ahead while the camera rests, so nothing stops in flight' }, spacePreload: { v: true, label: 'Get the view from space ready after loading, so the first trip up does not stutter' } });
+GameEngine.schema.Performance = Object.assign(GameEngine.schema.Performance || {}, { warmMoving: { v: false, label: 'Get shader copies ready also in the middle of a flight (stops the picture for a moment; off = only while the camera rests)' },
+  warmDraw: { v: true, label: 'Draw likely shader copies once ahead while the camera rests, so nothing stops in flight' }, spacePreload: { v: true, label: 'Get the view from space ready after loading, so the first trip up does not stutter' } });

@@ -35,8 +35,8 @@ class LightBaker extends PESystem {
     Predator.step('lighting.lightMap', 'light map: bake the lamps that never move when they, the land or the camera\'s square change', function (dt, t, P) {
       S.upkeep(P);
     }, 109);
-    Predator.uniforms(this.name, 2, () => S.has() ? { uLMW: [S.win.x0, S.win.z0, 1 / S.win.size, 1] } : null);
-    Predator.flag(this.name, () => S.has() ? 'LMAP' : '');
+    Predator.uniforms(this.name, 2, () => S.has() ? { uLMW: [S.win.x0, S.win.z0, 1 / S.win.size, 1] } : S.ready() ? { uLMW: [0, 0, 0, 0] } : null);
+    Predator.flag(this.name, () => S.has() || S.ready() ? 'LMAP' : '');
     if (typeof GE_EVENTS !== 'undefined' && !GE_EVENTS.includes('terrainChanged'))
       GE_EVENTS.push('terrainChanged');
     if (this.R.events && typeof this.R.events.on === 'function')
@@ -48,6 +48,10 @@ class LightBaker extends PESystem {
   }
   has() {
     return this.on && this.n > 0 && !!this.win;
+  }
+  /* v215: lamps are lit somewhere, none in the map's square: the shaders already have the map's code, and read nothing from it (pe_lights.js awake) */
+  ready() {
+    return this.on && !!this.R.clusters && !!this.R.lights.awake && this.R.lights.awake();
   }
   /* every light that goes into the map this frame */
   sources() {

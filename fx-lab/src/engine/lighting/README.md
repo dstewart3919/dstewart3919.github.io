@@ -14,7 +14,7 @@ lighting: the part of  that belongs to this system
 lighting: the part of  that belongs to this system
 
 
-## `settings.js` (3 KB)
+## `settings.js` (4 KB)
 lighting: the part of  that belongs to this system
 
 
@@ -74,7 +74,7 @@ lighting: the part of  that belongs to this system
 lighting: the part of  that belongs to this system
 
 
-## `pe_lightmap.js` (10 KB)
+## `pe_lightmap.js` (11 KB)
 lighting: the part of  that belongs to this system
 
 

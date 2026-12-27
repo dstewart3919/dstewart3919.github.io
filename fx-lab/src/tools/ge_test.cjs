@@ -28,7 +28,7 @@ const SHOTS = [
     await p.evaluate(([o, js]) => { applyPreset(o); if (js) eval(js); }, [{ ...BASE, ...s.set }, s.js || '']); await p.waitForTimeout(+(process.env.SETTLE || 10000));
     const a = await p.evaluate(() => [GameEngine.frameN, performance.now()]); await p.waitForTimeout(+(process.env.MEASURE || 20000));
     const r = await p.evaluate(() => { const G = GameEngine, h = cur.hud(), n = re => { const m = h.match(re); return m ? +m[1] : null; }; return { f: G.frameN, t: performance.now(), trees: n(/(\d+) trees/), plantCalls: n(/(\d+) draws/), buckets: n(/buckets (\d+)\/256/), gridCalls: n(/(\d+) grid draws/), objectCalls: n(/in (\d+) calls/), budget: G.budget || null }; });
-    await p.screenshot({ path: `${OUT}/${s.name}.png` });
+    await p.screenshot({ path: `${OUT}/${s.name}.png`, timeout: 180000 });
     res.shots.push({ name: s.name, msPerFrame: Math.round((r.t - a[1]) / Math.max(1, r.f - a[0])), trees: r.trees, plantCalls: r.plantCalls, buckets: r.buckets, gridCalls: r.gridCalls, objectCalls: r.objectCalls, budget: r.budget });
     console.log(JSON.stringify(res.shots[res.shots.length - 1]));
   }

@@ -21,6 +21,10 @@ Predator.part('water', { fields: ["plOK", "plR"], methods: {
           gl.enable(gl.SCISSOR_TEST);
           gl.scissor(Math.floor(rc[0] * mt.w), Math.floor(rc[1] * mt.h), Math.ceil((rc[2] - rc[0]) * mt.w) + 1, Math.ceil((rc[3] - rc[1]) * mt.h) + 1);
         }
+        gl.enable(gl.DEPTH_TEST); /* v215: a pass before this one can leave it off: the land was then drawn without depth here, and every shader got ready once more for that */
+        gl.depthFunc(gl.LEQUAL);
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         world({ ...U, uVP: M4.mul(PV, VR), uEye: RF.mirrorPoint(eye, n, 0), uClip: { i: 1 }, uClipY: .03, uBrush: [0, 0, 1, 0], uPrH: [0, 0, 0, 0], uPom: 0, ...(P.mirrorTap === false ? {} : { uPCF: 0 }) }, true);
