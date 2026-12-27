@@ -1579,7 +1579,7 @@ const GE_SET_LENS_ENGINE = { bloomSource: { v: 'Both (the brighter of the two)',
 /* Predator Engine · sky · its settings groups for the panel (split out of the core's one list in v105; GameEngine.schema lists them in panel order, core/core2.js) */
 /* the "Sky & light" group of the panel */
 const GE_SET_SKY_LIGHT = { aurora: [.5, 0, 2, .05, 'Aurora at night (\u00d7; 0 = off)'], sky: { v: GE_SKY[0], options: GE_SKY, label: 'Sky', keep: true }, atmRayleigh: [1, 0, 5, .05, 'Atmospheric sky: Rayleigh (blue)'], atmMie: [1, 0, 20, .1, 'Atmospheric sky: Mie (haze)'], atmMieG: [.76, 0, .99, .01, 'Atmospheric sky: sun halo (g)'], atmSun: [9, 1, 40, .5, 'Atmospheric sky: sun intensity'], cloudQ: { v: 'Low', options: ['Low', 'Medium', 'High'], label: 'Cloud quality', keep: true }, cloudMarch: [.65, .4, 1.5, .01, 'Cloud detail (march steps)'], cloudRes: [0, 0, 1, .01, 'Cloud resolution (share of the screen width; 0 = automatic)'], cloudChecker: { v: false, label: 'Checkerboard clouds (half the cloud pixels marched each frame; phone tiers)' }, hour: [10.5, 0, 24, .05, 'Time of day (h)'], dayRun: { v: false, label: 'Let the day run' }, daySpeed: [.25, .01, 3, .01, 'Day speed (h/s)'],
-  coverage: [.42, 0, 1, .01, 'Cloud coverage (0\u20131)'], cloudScale: [8, 1, 16, .5, 'Cloud scale (world size vs clouds)'], cloudShadow: [.7, 0, 1, .01, 'Cloud shadows'], cloudRise: { v: true, label: 'Let the camera rise through the clouds' }, cloudReach: { v: true, label: 'Far clouds keep their last steps (no holes behind near clouds)' }, cloudBuild: { v: false, label: 'Clouds built up over four frames: a large, detailed cloud picture for the price of a quarter (off = all of it, or the checkerboard, each frame)' }, cloudSharp: { v: true, label: 'Clouds enlarged with a smooth curve, as Cloud Surfing does (off = straight-line, stairs on edges)' }, cloudFix: { v: true, label: 'Clean clouds (v207): no stripes, no lost towers, no dashes on moving edges (off = as before)' }, cloudCurve: { v: true, label: 'Clouds bend with the planet, in front of its air' }, distFog: [650, 0, 3000, 10, 'Distance fog near the ground (m; 0 = off)'], fog: [.35, 0, 3, .01, 'Haze (\u00d7)'], exposure: [1, .2, 3, .01, 'Terrain exposure (\u00d7)'] };
+  coverage: [.42, 0, 1, .01, 'Cloud coverage (0\u20131)'], cloudScale: [8, 1, 16, .5, 'Cloud scale (world size vs clouds)'], cloudShadow: [.7, 0, 1, .01, 'Cloud shadows'], cloudOne: { v: true, label: 'Clouds drawn once from their base up, faded over (off = switched at 1,500 m; below it ghost edges in and over the clouds)' }, cloudRise: { v: true, label: 'Let the camera rise through the clouds' }, cloudReach: { v: true, label: 'Far clouds keep their last steps (no holes behind near clouds)' }, cloudBuild: { v: false, label: 'Clouds built up over four frames: a large, detailed cloud picture for the price of a quarter (off = all of it, or the checkerboard, each frame)' }, cloudSharp: { v: true, label: 'Clouds enlarged with a smooth curve, as Cloud Surfing does (off = straight-line, stairs on edges)' }, cloudFix: { v: true, label: 'Clean clouds (v207): no stripes, no lost towers, no dashes on moving edges (off = as before)' }, cloudCurve: { v: true, label: 'Clouds bend with the planet, in front of its air' }, distFog: [650, 0, 3000, 10, 'Distance fog near the ground (m; 0 = off)'], fog: [.35, 0, 3, .01, 'Haze (\u00d7)'], exposure: [1, .2, 3, .01, 'Terrain exposure (\u00d7)'] };
 
 /* Predator Engine · terrain · its settings groups for the panel (split out of the core's one list in v105; GameEngine.schema lists them in panel order, core/core2.js) */
 /* the "Baked ground" group of the panel */
@@ -1902,14 +1902,14 @@ void main(){ vUvF=geFish(geUvIn()); vec4 m; if(uFish.x>0.){ m=texture(uScene,vUv
                 acc+=S(uv2)*w2; wsum+=w2; } col=mix(col,acc/wsum,smoothstep(.6,2.,coc)); } }
           /* clouds are real volumes above the world: where the view ray enters the cloud layer before it reaches the scene, lay the cloud buffer over it */
           /* v200 (uSlabR = the planet's radius, or 0 for the flat layer as before; and 1 where the air was drawn before this, so the clouds go over the sky too) */
-          if(uSlab.z>.5&&(m.a<5e4||uSlabR.y>.5)){
+          if(uSlab.z>.5&&(m.a<5e4||uSlabR.y>0.)){
             vec4 c=geCloudUp(uCl,vUv); if(uHideC>.5) fd*=smoothstep(0.,.02,c.a);   /* v205: solid cloud covers the pixel whatever lies behind it (renderer/pe_hidden.js leaves that out) */
             vec3 rd=rayDir(vUv); float t0=0., k=0.;
             if(uSlabR.x>0.){
               float a=uSlabR.x+uRo.y, b=a*rd.y;
               if(uRo.y<uSlab.x){ float h=uSlab.x; t0=-b+sqrt(max(b*b-(uRo.y-h)*(a+uSlabR.x+h),0.)); }
               else if(uRo.y>uSlab.y){ float h=uSlab.y, q=b*b-(uRo.y-h)*(a+uSlabR.x+h); t0=q>0.&&b<0.?-b-sqrt(q):1e9; }
-              k=(m.a<5e4?smoothstep(t0,t0*1.1+25.,m.a):1.)*(uSlabR.y>.5?1.:1.-fd)*uClK.x;
+              k=(m.a<5e4?smoothstep(t0,t0*1.1+25.,m.a)*mix(1.-fd,1.,uSlabR.y):min(uSlabR.y*4.,1.))*uClK.x;   /* v216: uSlabR.y fades (sky/render.js) */
             }
             else {
               if(uRo.y<uSlab.x) t0=rd.y>1e-4?(uSlab.x-uRo.y)/rd.y:1e9; else if(uRo.y>uSlab.y) t0=rd.y<-1e-4?(uSlab.y-uRo.y)/rd.y:1e9;
@@ -1943,7 +1943,7 @@ void main(){ vUvF=geFish(geUvIn()); vec4 m; if(uFish.x>0.){ m=texture(uScene,vUv
              actually bright on screen, so the flare fades as the sun slips behind land, the planet or a cloud. All of it is bright enough to pass through the bloom. */
           if(uFl.x>.5&&uFl.y>0.){ vec2 sp=uFl.zw, e=vec2(uAspect,1.); float v=0.;
             for(int i=0;i<5;i++){ vec2 q=sp+vec2(i==1?1.:i==2?-1.:0.,i==3?1.:i==4?-1.:0.)*.004/e; if(q.x>0.&&q.x<1.&&q.y>0.&&q.y<1.) v+=smoothstep(2.5,9.,dot(texture(uScene,q).rgb,vec3(.3,.6,.1))); }
-            if(uSlabR.y>.5) v*=mix(1.,texture(uCl,clamp(sp,0.,1.)).a,uClK.x);   /* clouds that are laid over later hide the sun too */
+            if(uSlabR.y>0.) v*=mix(1.,texture(uCl,clamp(sp,0.,1.)).a,uClK.x*uSlabR.y);   /* clouds that are laid over later hide the sun too */
             v*=.2*smoothstep(-.05,.08,min(min(sp.x,1.-sp.x),min(sp.y,1.-sp.y)))*.55;
             if(v>.001){ vec2 d=(vUv-sp)*e, ax=(vec2(.5)-sp)*e; float r=length(d), an=atan(d.y,d.x), st=uFl.x; vec3 f=vec3(0.);
               if(st<1.5){ f+=uFlC*(exp(-r*16.)*.25+exp(-r*45.)*.8);
@@ -8017,7 +8017,7 @@ Predator.part('renderer', { fields: ["nzOn", "pomOn", "swH", "lvOn", "tTris"], m
               return [0, 0, 0];
             const k = this.R.core.skyTints(P);
             return [0, 1, 2].map(i => (k[0][i] + k[1][i]) * .5 - 1);
-          })(), uScene: scT, uFl: FL.u, uFlC: FL.c, uCl: { tex: csR ? CloudSurf.tHist[CloudSurf.hi] : RF.dummy2D().tex }, uM: { tex: csR ? csR.meter : RF.dummy2D().tex }, uSky: csR ? this.R.frame.skyF : { tex: RF.dummy2D().tex }, uLens: [P.dof, P.dofFocus, this.G.pcamPrev ? P.motionBlur : 0, P.chroma], uPRo: (this.G.pcamPrev || cam).ro, uPF: (this.G.pcamPrev || cam).f, uPR: (this.G.pcamPrev || cam).r, uPU: (this.G.pcamPrev || cam).u, uFade: csR ? Math.max(P.fog, .12) * .0012 * (1 - geSS(1500, 4000, alt)) : 0, uClK: [volK, PN ? Math.max(6000, 4 * alt) : 1e9], uPx: [1 / w, 1 / h], uSlab: [1340 / ck, 9340 / ck, csR && P.cloudRise ? 1 : 0, P.aa ? 1 : 0], uSlabR: [X.cloudR || 0, X.cloudOver ? 1 : 0], ...UW, ...(ocF ? { uUWc: ocF.uUWc, uUWs: ocF.uUWs, uUWr: ocF.uUWr } : {}), ...this.R.sea.oceanU(P), uWaveH: P.waveH * wk, uWaveL: P.waveL, uWind: P.wind * D, uTime: this.R.core.time, uFish: this.R.lens ? this.R.lens.fish(P, aspect) : [0, 0, 1], uAur: [(P.aurora ?? 0) * clamp((-.04 - (this.R.frame.sunEl ?? 1)) / .14, 0, 1), this.R.core.time], uSunC2: ocF ? ocF.sun : sunC, uAnime: ocF ? this.R.ocean.animeK : 0, uInkFar: [this.R.water.uw && this.R.water.uw.under ? 14 : 140, this.R.water.uw && this.R.water.uw.under ? 45 : 420, .8 * clamp(h / 900, .45, 1)], uUWb: Math.max(7, h * .028), uWT: this.R.vegetation.T, uWW: this.R.vegetation.W.read, uSeaE: P.seaEdge === false ? 0 : 1, uWNr: this.R.waterNear ? this.R.waterNear.patch() : [0, 0, 0, 0], uUWg: [this.R.terrain.size / GE_N, this.R.terrain.size * .5, GE_N, this.R.vegetation.wStride], uOcOn: (this.R.ocean && this.R.ocean.active(P)) ? 1 : 0, ...(() => {
+          })(), uScene: scT, uFl: FL.u, uFlC: FL.c, uCl: { tex: csR ? CloudSurf.tHist[CloudSurf.hi] : RF.dummy2D().tex }, uM: { tex: csR ? csR.meter : RF.dummy2D().tex }, uSky: csR ? this.R.frame.skyF : { tex: RF.dummy2D().tex }, uLens: [P.dof, P.dofFocus, this.G.pcamPrev ? P.motionBlur : 0, P.chroma], uPRo: (this.G.pcamPrev || cam).ro, uPF: (this.G.pcamPrev || cam).f, uPR: (this.G.pcamPrev || cam).r, uPU: (this.G.pcamPrev || cam).u, uFade: csR ? Math.max(P.fog, .12) * .0012 * (1 - geSS(1500, 4000, alt)) : 0, uClK: [volK, PN ? Math.max(6000, 4 * alt) : 1e9], uPx: [1 / w, 1 / h], uSlab: [1340 / ck, 9340 / ck, csR && P.cloudRise ? 1 : 0, P.aa ? 1 : 0], uSlabR: [X.cloudR || 0, +X.cloudOver || 0], ...UW, ...(ocF ? { uUWc: ocF.uUWc, uUWs: ocF.uUWs, uUWr: ocF.uUWr } : {}), ...this.R.sea.oceanU(P), uWaveH: P.waveH * wk, uWaveL: P.waveL, uWind: P.wind * D, uTime: this.R.core.time, uFish: this.R.lens ? this.R.lens.fish(P, aspect) : [0, 0, 1], uAur: [(P.aurora ?? 0) * clamp((-.04 - (this.R.frame.sunEl ?? 1)) / .14, 0, 1), this.R.core.time], uSunC2: ocF ? ocF.sun : sunC, uAnime: ocF ? this.R.ocean.animeK : 0, uInkFar: [this.R.water.uw && this.R.water.uw.under ? 14 : 140, this.R.water.uw && this.R.water.uw.under ? 45 : 420, .8 * clamp(h / 900, .45, 1)], uUWb: Math.max(7, h * .028), uWT: this.R.vegetation.T, uWW: this.R.vegetation.W.read, uSeaE: P.seaEdge === false ? 0 : 1, uWNr: this.R.waterNear ? this.R.waterNear.patch() : [0, 0, 0, 0], uUWg: [this.R.terrain.size / GE_N, this.R.terrain.size * .5, GE_N, this.R.vegetation.wStride], uOcOn: (this.R.ocean && this.R.ocean.active(P)) ? 1 : 0, ...(() => {
             const k = this.R.wake ? this.R.wake.uniforms() : null;
             return { uWkT: { tex: k ? k.tex : RF.dummy2D().tex }, uWkR: k ? k.rect : [0, 0, 1, 0] };
           })(), uAE: this.G.ae ?? 1, uNight: csR ? csR.night : 0, uDeep: csR ? csR.deep : 0, uWB: csR ? csR.wb : 0, uDF: P.distFog > 0 ? [(P.distFog + Math.max(agl0, 0) * 12) * .3, P.distFog + Math.max(agl0, 0) * 12] : [0, 0], uFogSky: csR ? 1 : 0, uHideC: P.hideCloud === false ? 0 : 1, uClUp: P.cloudSharp === false ? 0 : 1 });
@@ -8299,7 +8299,7 @@ class SkySystem extends PESystem {
     super('sky', { label: 'Sky, atmosphere and clouds', file: 'sky/render.js', groups: ['Sky & light'] });
     this.csR = null;
     this.csWarm = null;
-    this.csOver = false;
+    this.csOver = 0;
     this.cshSig = null;
     this.cshT = null;
     this.shSig = null;
@@ -8381,7 +8381,10 @@ class SkySystem extends PESystem {
         /* v200: over the planet the clouds bend with it, down to its own horizon; and where its air is drawn as a pass of its own (from about 1.7 km up) that air lies behind the clouds: the sky is drawn bare and the final pass lays the clouds over all of it */
         cloudR = PN && P.cloudCurve !== false && P.cloudRise ? PN.R : 0;
         if (!skip)
-          this.csOver = cloudR > 0 && atmK > 0;
+          /* v216: 0 = the clouds are in the sky picture and only laid over what lies behind them (what suits a view from the ground: leaves and haze meet a cloudy sky); 1 = the sky is bare and
+             the clouds are laid over everything once. It jumped from one to the other at 1,500 m, in the middle of the layer, and up to there the haze over the sea brought in the sky picture's clouds a
+             second time, shifted (ghost edges, stripes on far ones). Now it fades over from below the clouds' base to it */
+          this.csOver = cloudR > 0 ? (atmK > 0 ? 1 : P.cloudOne === false ? 0 : geSS(.55 * 1340 / ck, 1340 / ck, PN.alt)) : 0;
         const r = skip ? this.csR : CloudSurf.render({ x: eye[0] * ck, z: eye[2] * ck, alt: P.cloudRise ? Math.max(eye[1], 0) * ck + 60 : 60 + 1150 * (1 - Math.exp(-Math.max(eye[1], 0) * ck / 1150)), B: { f: cam.f, r: cam.r, u: cam.u }, fov: aspect >= 1 ? fov : 2 * Math.atan(Math.tan(fov / 2) * aspect) }, { cov: P.coverage, hour: P.hour, ev: 0, qv: { Low: 0, Medium: 1, High: 2 }[P.cloudQ] ?? 0, layers: false, ground: 0, time: this.R.core.time, wind: cwind, windDir: own ? .336 : this.R.wind.now.deg * Math.PI / 180, dt: this.R.core.lastDt || .016, grade: false, out: P.skyDirect === false ? null : X.buf.sky, skyEvery: P.skyTable === false, teleport: !this.csWarm, temporalMin: .06, scale: P.cloudRes || 0, checker: P.cloudChecker === true, half: P.halfClouds === true, steps: P.cloudMarch, reach: P.cloudReach === false ? 0 : 90000, fix: P.cloudFix !== false, up: P.cloudBuild === true, radius: cloudR * ck, bareSky: this.csOver, near: P.skyHide !== false && PN && cloudR > 0 && X.geoOn && P.onTerrain !== false ? .8 * ck * Math.min(P.distFog > 0 ? (P.distFog + Math.max(X.agl0 || 0, 0) * 12) * .3 : 1e9, 1.2 / (Math.max(P.fog, .12) * .0012)) : 0, shadow: (P.cloudShadow > 0 && (this.R.core.frameN % 6 === 0 || P.dayRun || this.shSig !== (this.shSig = [P.hour, P.coverage, ck, HW2].join('|')))) ? { res: 384, half: HW2 * ck, alt: 60 } : null, base: 1400, top: 9400, K: {}, tint: { ground: [.18, .42, .55] } });
         this.csWarm = true;
         csR = this.csR = r;
@@ -8393,7 +8396,7 @@ class SkySystem extends PESystem {
       }
     }
     this.R.lighting.pm('clouds (volumetric sky)');
-    Object.assign(X, { skyMode, csR, HW2, ck, cwind, wk, cloudR: csR ? cloudR : 0, cloudOver: !!csR && cloudR > 0 && this.csOver });
+    Object.assign(X, { skyMode, csR, HW2, ck, cwind, wk, cloudR: csR ? cloudR : 0, cloudOver: csR && cloudR > 0 ? this.csOver : 0 });
   }
   /* pass 'sky' (sky) */
   passSky(X) {
