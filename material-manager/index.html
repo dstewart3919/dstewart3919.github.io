@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <title>Material Manager · FX Lab</title>
-<meta name="claude:search" content="Material Manager for FX Lab: a WebGL material viewer. Pick one of eight shapes (sphere, torus, cube, pyramid, plane, cylinder, vase or cloth) and one of 860 real-world materials such as steel, oak, glass, concrete, gold or lava, then change any of its numbers with sliders and see it lit in 17 surroundings. Compare two side by side, recolour, share a link, save a picture or export a 3D model. A dark tool page with a 3D preview and a settings panel; also known as a material library, PBR material editor or shader ball viewer.">
+<meta name="claude:search" content="Material Manager for FX Lab: a WebGL material viewer. Pick one of eight shapes (sphere, torus, cube, pyramid, plane, cylinder, vase or cloth) and one of 904 real-world materials such as steel, oak, glass, concrete, gold or lava, then change any of its numbers with sliders and see it lit in 17 surroundings. Compare two side by side, recolour, share a link, save a picture or export a 3D model. A dark tool page with a 3D preview and a settings panel; also known as a material library, PBR material editor or shader ball viewer.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -2287,11 +2287,1026 @@ self.onmessage = e => {
 };
 
 ;return { GROUPS, META, defaults(id){ const p=META.find(m=>m.id===id), o={}; if(!p) return o; for(const a of p.p||[]) o[a[0]]=a[5]; for(const a of p.sel||[]) o[a[0]]=a[2][0][0]; return o; },
+  more(f){ const T={def,REG,META,ss,cl,mix,hash,rng,vn,fbm}; f(T,self,postMessage); if(T.rig) this.rig=T.rig; return this; },
   gen(id,N,seed){ Y0=0; Y1=N; return run(id,N,this.defaults(id),seed); }, post(h,N,D){ return { occ:occlusion(h,N), nrm:normals(h,N,D) }; } }; };
 const PTG=PTG_MAKE({},function(){});
+const PTG_RIG = function (T, self, postMessage) {
+const { ss, cl, mix, hash, rng, vn, fbm, def, REG, META } = T, NAMES = new Set(), PI = Math.PI, TAU = PI * 2;
+const slope = a => Math.max(a.dep / a.mm, a.mm >= 1000 ? .03 : a.mm === 500 ? .003 : a.dep < .1 ? .0011 : a.dep < 1 ? .014 : .02);
+const add = (id, name, a, setup) => {
+NAMES.add(id);
+def(id, { name, g: a.g, look: { depth: slope(a), puddle: 0, tile: a.lay || 1.2 }, p: a.p || [], sel: a.sel || [], mm: a.mm, dep: a.dep, tint: a.tint, rig: 1 }, setup);
+};
+const fr = x => x - Math.floor(x), tri = x => 1 - Math.abs(2 * fr(x) - 1), dome = c => Math.sqrt(Math.max(0, 1 - 4 * c * c)), md = (a, n) => ((a % n) + n) % n;
+const put = (o, c, k, h, ro, m, t) => {
+o.r = c[0] * k;
+o.g = c[1] * k;
+o.b = c[2] * k;
+o.h = h;
+o.ro = ro;
+o.m = m;
+o.t = t;
+};
+const over = (o, c, a, t, m, ro) => {
+if (a <= 0)
+return;
+o.r += (c[0] - o.r) * a;
+o.g += (c[1] - o.g) * a;
+o.b += (c[2] - o.b) * a;
+o.t += (t - o.t) * a;
+if (m != null)
+o.m += (m - o.m) * a;
+if (ro != null)
+o.ro += (ro - o.ro) * a;
+};
+const box = (x, y, w, h, r) => {
+const a = Math.abs(x) - w + r, b = Math.abs(y) - h + r;
+return Math.min(Math.max(a, b), 0) + Math.hypot(Math.max(a, 0), Math.max(b, 0)) - r;
+};
+const hex = (x, y, r) => {
+x = Math.abs(x);
+y = Math.abs(y);
+return Math.max(x * .8660254 + y * .5, y) - r;
+};
+const wrapd = (a, b, n) => {
+let d = a - b;
+return d - n * Math.round(d / n);
+};
+const W = { d1: 0, d2: 0, id: 0, x: 0, y: 0, e: 0 };
+const vo = (x, y, nx, ny, s, j) => {
+const xi = Math.floor(x), yi = Math.floor(y);
+let d1 = 9, d2 = 9, id = 0, gx = 0, gy = 0;
+for (let b = -1; b <= 1; b++)
+for (let a = -1; a <= 1; a++) {
+const cx = md(xi + a, nx), cy = md(yi + b, ny), px = xi + a + .5 + (hash(cx, cy, s) - .5) * j - x, py = yi + b + .5 + (hash(cx, cy, s + 77) - .5) * j - y, d = px * px + py * py;
+if (d < d1) {
+d2 = d1;
+d1 = d;
+id = cy * nx + cx;
+gx = px;
+gy = py;
+}
+else if (d < d2)
+d2 = d;
+}
+W.d1 = Math.sqrt(d1);
+W.d2 = Math.sqrt(d2);
+W.id = id;
+W.x = gx;
+W.y = gy;
+W.e = W.d2 - W.d1;
+};
+const wn = (u, v, s) => fbm(u, v, 14, 4, s) * 1.15 - .02;
+const DIRT = [.07, .06, .05], STEEL = [.62, .63, .65], BARE = [.72, .72, .73];
+const Q = { k: 1, n: 0, f: 0 };
+const plate = (u, v, s) => {
+Q.n = fbm(u, v, 5, 4, s);
+Q.f = vn(u * 256, v * 256, 256, 256, s + 5);
+Q.k = .88 + .16 * Q.n + .05 * (Q.f - .5);
+};
+add('rigwire', 'Twisted wire wrap', { g: 3, mm: 24, dep: 1.2, tint: [.83, .62, .24], p: [['wires', 'Wires per tile', 6, 20, 2, 12], ['twist', 'Twists per tile', 6, 30, 1, 15]], sel: [['metal', 'Metal', [['gold', 'Gold'], ['steel', 'Steel']]]] }, (P, s) => {
+const n = P.wires | 0, K = P.twist | 0, c0 = P.metal === 'steel' ? [.66, .67, .69] : [.83, .62, .24];
+return (u, v, o) => {
+const r = v * n + u * 2, i = Math.floor(r), c = r - i - .5, d = dome(c * .97), a = Math.asin(cl(c * 1.94, -1, 1)) / PI, dir = md(i, 2) ? 1 : -1, st = fr(u * K * 2 + dir * a * 1.6), sd = dome((st - .5) * .98);
+const h = .15 + d * (.42 + .43 * sd), g = fbm(u, v, 32, 3, s), cav = ss(.75, .25, h);
+put(o, c0, (.8 + .25 * sd) * (.92 + .14 * g), h, .24 + .12 * g, 1, 1);
+over(o, DIRT, cav * .75, 0, .3, .7);
+};
+});
+add('rigstrip', 'Leather strip wrap', { g: 13, mm: 60, dep: 1.8, tint: [.36, .2, .11], p: [['turns', 'Turns per tile', 2, 8, 1, 4], ['worn', 'Wear', 0, 1, .01, .4]] }, (P, s) => {
+const n = P.turns | 0;
+return (u, v, o) => {
+const wob = (fbm(u, v, 5, 2, s + 9) - .5) * .09, r = v * n + u + wob, c = fr(r), lip = ss(0, .05, c), roll = ss(1, .93, c);
+vo(u * 64, v * 64, 64, 64, s, .9);
+const peb = ss(.02, .4, W.e), cr = Math.pow(1 - Math.abs(vn(u * 18 + 3 * wob, v * 60, 18, 60, s + 3) * 2 - 1), 6), n1 = fbm(u, v, 9, 4, s + 4), rise = Math.pow(1 - c, .8);
+const h = .12 + (.3 + .5 * rise) * lip * (.85 + .15 * roll) + .05 * peb - .035 * cr + .03 * n1;
+put(o, [.36, .2, .11], (.72 + .2 * peb + .25 * (n1 - .3)) * (1 - .25 * cr), h, .62 - .12 * peb + .1 * n1, 0, 1);
+const edge = ss(.1, .045, c) * lip;
+over(o, [.55, .37, .23], edge * (.35 + P.worn * .6) * (.5 + n1), .3, 0, .75);
+over(o, DIRT, (1 - lip) * .9 + ss(.9, 1, c) * .55, 0, 0, .9);
+};
+});
+add('rigcord', 'Flat cord wrap, diamond gaps', { g: 13, mm: 45, dep: 2.6, tint: [.09, .1, .14], p: [['cross', 'Crossings per tile', 2, 6, 1, 3], ['gap', 'Gap', .15, .5, .01, .36]] }, (P, s) => {
+const n = P.cross | 0, g = P.gap, tape = (q, al) => {
+const c = (fr(q) - .5) / (1 - g), a = Math.abs(c) * 2;
+return a > 1 ? -1 : a;
+};
+return (u, v, o) => {
+const p = (u + v) * n, q = (u - v) * n, a = tape(p), b = tape(q), even = md(Math.floor(p) + Math.floor(q), 2) === 0;
+const top = a >= 0 && (b < 0 || even) ? 1 : b >= 0 ? 2 : 0;
+if (!top) {
+vo(u * 42, v * 42, 42, 42, s, .55);
+const big = .5 + .5 * hash(W.id, 3, s), k = dome(cl(W.d1 / .56, 0, 1) * .5) * big;
+put(o, [.82, .79, .7], .62 + .42 * k, .06 + .17 * k, .5, 0, 0);
+const near = Math.min(Math.abs(fr(p) - .5), Math.abs(fr(q) - .5));
+return;
+}
+const e = top === 1 ? a : b, al = top === 1 ? q : p, ac = (top === 1 ? fr(p) : fr(q)) - .5, both = a >= 0 && b >= 0;
+const th = tri(ac * 18), rib = tri(al * 14 + (Math.floor(ac * 18) & 1) * .5), hump = both ? .22 * Math.cos((fr(al) - .5) * PI) : -.02, f = vn(u * 200, v * 200, 200, 200, s);
+const h = .5 + hump + .1 * Math.sqrt(1 - Math.min(1, e * e) * .9) + .035 * rib * th;
+put(o, [.09, .1, .14], .75 + .4 * rib * (.4 + .6 * th) + .2 * f, h, .86, 0, 1);
+if (e > .9)
+over(o, DIRT, (e - .9) * 6, .5);
+};
+});
+add('rigpara', 'Paracord wrap', { g: 13, mm: 32, dep: 2, tint: [.29, .31, .19], p: [['turns', 'Turns per tile', 4, 12, 1, 8], ['fleck', 'Flecks', 0, 1, .01, .6]] }, (P, s) => {
+const n = P.turns | 0, K = 16;
+return (u, v, o) => {
+const r = v * n + u, c = fr(r) - .5, d = dome(c * .97), a = Math.asin(cl(c * 1.94, -1, 1)) / PI, x = u * K, p = x + a * 3, q = x - a * 3, ip = Math.floor(p), iq = Math.floor(q), up = md(ip + iq, 2) === 0;
+const st = up ? fr(p) : fr(q), oth = up ? fr(q) : fr(p), b = dome((st - .5) * .95) * (.7 + .3 * dome((oth - .5) * .9)), th = .7 + .3 * tri(st * 3), f = vn(u * 220, v * 220, 220, 220, s);
+const h = .1 + d * (.72 + .16 * b), cav = ss(.5, .15, h), fl = md(up ? ip : iq, 8) === 2 ? P.fleck : 0;
+put(o, [.29, .31, .19], (.62 + .42 * b) * th * (.9 + .2 * f), h, .82, 0, 1);
+over(o, [.6, .53, .38], fl * b, 0);
+over(o, DIRT, cav * .85, 0);
+};
+});
+add('rigstipple', 'Stippled polymer grip', { g: 3, mm: 30, dep: .8, tint: [.085, .087, .09], p: [['dots', 'Dots across', 20, 60, 1, 38]] }, (P, s) => {
+const n = P.dots | 0;
+return (u, v, o) => {
+vo(u * n, v * n, n, n, s, .85);
+const r = .34 + .16 * hash(W.id, 1, s), d = W.d1 / r, pk = d < 1 ? 1 - d * d * .9 : 0, rim = Math.exp(-Math.pow((d - 1.12) / .18, 2)), hgt = .55 + .45 * hash(W.id, 2, s), f = fbm(u, v, 90, 2, s + 2);
+put(o, [.085, .087, .09], .8 + .3 * pk * hgt + .25 * f, .25 + .62 * pk * hgt + .1 * rim + .05 * f, .74 - .14 * pk + .1 * f, 0, 1);
+};
+});
+add('rigchecker', 'Checkered wood grip', { g: 12, mm: 30, dep: .9, tint: [.36, .19, .09], p: [['lines', 'Lines per tile', 12, 32, 1, 20]] }, (P, s) => {
+const n = P.lines | 0, m = Math.round(n / 2);
+return (u, v, o) => {
+const a = tri(u * n + v * m), b = tri(u * n - v * m), py = Math.min(a, b), tip = Math.min(py, .84), w = fbm(u, v, 3, 3, s), gr = vn(u * 90 + 0, v * 4, 90, 4, s + 2) * .6 + vn(u * 180, v * 7, 180, 7, s + 3) * .4, band = tri(u * 3 + (w - .5) * 2.4);
+const k = .72 + .3 * gr + .2 * (band - .5);
+put(o, [.36, .19, .09], k * (.72 + .36 * tip), .06 + .9 * tip + .04 * (gr - .5), .42 + .2 * (1 - tip) + .08 * gr, 0, 1);
+over(o, DIRT, ss(.22, .02, py) * .7, 0, 0, .85);
+};
+});
+add('rigrubber', 'Ribbed rubber grip', { g: 3, mm: 40, dep: 2.2, tint: [.075, .076, .08], p: [['ribs', 'Ribs per tile', 4, 14, 2, 8]] }, (P, s) => {
+const n = P.ribs | 0, m = 4;
+return (u, v, o) => {
+const y = v * n, j = Math.floor(y), c = Math.abs(fr(y) - .5) * 2, x = fr(u * m + (j & 1) * .5) - .5, cut = ss(.035, .075, Math.abs(x) - .0), rib = ss(.78, .5, c) * cut, f = fbm(u, v, 80, 2, s), n1 = fbm(u, v, 6, 3, s + 1), mic = rib > .9 ? tri(u * 60) * tri(v * 60) : 0;
+put(o, [.075, .076, .08], .82 + .22 * n1 + .2 * rib, .12 + .74 * rib + .05 * mic + .03 * f, .84 - .16 * rib + .08 * f, 0, 1);
+over(o, [.2, .19, .17], (1 - rib) * .28 * n1, 0, 0, .95);
+};
+});
+const GUN = [.2, .21, .23];
+const bolts = kind => (P, s) => {
+const n = 4;
+return (u, v, o) => {
+const X = u * n, Y = v * n, i = md(Math.floor(X), n), j = md(Math.floor(Y), n), x = (fr(X) - .5) * 30, y = (fr(Y) - .5) * 30, r = Math.hypot(x, y);
+plate(u, v, s);
+const sb = Math.abs(y) - 11.5, strap = ss(.5, -.5, sb);
+let h = .22 + .16 * strap + .012 * (Q.n - .5), k = Q.k, m = .15, ro = .5 + .15 * Q.n, t = 1, c = [.36, .38, .4], cav = ss(1.6, 0, Math.abs(sb)) * (sb > 0 ? 1 : .15), wear = ss(.8, .1, Math.abs(sb + .5)) * (sb < 0 ? 1 : 0) * ss(.45, .7, wn(u, v, s + 8));
+const a = hash(i, j, s) * TAU, ca = Math.cos(a), sa = Math.sin(a), xr = x * ca - y * sa, yr = x * sa + y * ca;
+if (kind === 'hex') {
+const w = r - 9.4, hd = hex(xr, yr, 6.6);
+if (w < 0) {
+h = Math.max(h, .38 + .1 * ss(0, -.6, w));
+k = .95 + .1 * Q.f;
+m = 1;
+ro = .38;
+t = 0;
+c = STEEL;
+}
+else
+cav = Math.max(cav, ss(1.8, 0, w));
+if (hd < 0) {
+const cham = ss(-.1, -1, -(7.6 - r) * 1);
+h = .92 - .16 * ss(6.4, 7.8, r) + .02 * ss(5.6, 5.2, r) * (Math.abs(r - 5) < .3 ? -1 : 0);
+h = mix(.55, h, ss(0, -.5, hd));
+k = .98 + .12 * vn(u * 300, v * 300, 300, 300, s + 3) - .1 * ss(.5, 0, Math.abs(r - 4.6));
+ro = .32 + .1 * Q.f;
+}
+else if (w < 0)
+cav = Math.max(cav, ss(1.2, 0, hd) * .8);
+}
+else if (kind === 'socket') {
+const w = r - 7.6, hd = hex(xr, yr, 3.6);
+if (w < 0) {
+h = mix(.5, .95, ss(0, -.7, w)) - .05 * ss(6.2, 7.5, r);
+c = [.17, .17, .18];
+k = 1 + .15 * Q.f;
+m = 1;
+t = 0;
+ro = .36;
+if (w > -1.1 && tri(Math.atan2(y, x) / TAU * 36) > .5)
+h -= .07;
+if (hd < 0) {
+h = mix(.8, .3, ss(0, -.5, hd));
+k = .45;
+ro = .6;
+}
+else if (hd < .5)
+k = 1.5;
+}
+else
+cav = Math.max(cav, ss(2.2, 0, w));
+}
+else {
+const w = r - 7.4, cr = Math.min(Math.max(Math.abs(xr) - 3.6, Math.abs(yr) - .85), Math.max(Math.abs(yr) - 3.6, Math.abs(xr) - .85));
+if (w < 0) {
+h = .36 - .12 * ss(-.6, 0, w);
+c = STEEL;
+k = .85 + .1 * vn(r * 6, 0, 512, 4, s) + .1 * Q.f;
+m = 1;
+t = 0;
+ro = .34;
+if (cr < 0) {
+h = .36 - .3 * ss(0, -.5, cr) * ss(4.2, 1, r);
+k *= .5;
+}
+}
+else {
+h -= .14 * ss(.8, 0, w);
+cav = Math.max(cav, ss(1, 0, w));
+}
+}
+put(o, c, k, h, ro, m, t);
+over(o, BARE, wear * .8, 0, 1, .35);
+over(o, DIRT, cav * .6, t * .4, .1, .85);
+};
+};
+add('righex', 'Hex bolt rows', { g: 3, mm: 120, dep: 9, tint: [.36, .38, .4] }, bolts('hex'));
+add('rigsocket', 'Socket screw rows', { g: 3, mm: 120, dep: 10, tint: [.36, .38, .4] }, bolts('socket'));
+add('rigflush', 'Flush screw rows', { g: 3, mm: 120, dep: 3, tint: [.36, .38, .4] }, bolts('flush'));
+add('rigslats', 'Vent slats', { g: 3, mm: 160, dep: 16, tint: [.3, .32, .34], p: [['slats', 'Slats per tile', 4, 16, 1, 8]] }, (P, s) => {
+const n = P.slats | 0;
+return (u, v, o) => {
+const y = fr(v * n), x = Math.abs(fr(u * 2) - .5) * 80, post = ss(35.4, 36.4, x);
+plate(u, v, s);
+const bl = ss(0, .04, y) * ss(.72, .69, y), h0 = bl * (.3 + .55 * y / .7) + .03;
+let h = Math.max(h0, post * .95), k = Q.k * (post > .5 ? 1 : .8 + .3 * y);
+put(o, [.3, .32, .34], k, h, .46 + .16 * Q.n, .2, 1);
+const dark = (1 - bl) * (1 - post);
+over(o, [.012, .012, .014], dark, 0, 0, .95);
+over(o, BARE, ss(.6, .68, y) * bl * (1 - post) * ss(.4, .7, wn(u, v, s + 4)) * .7, 0, 1, .34);
+over(o, DIRT, ss(.2, 0, y) * (1 - post) * .5 * bl + ss(33, 35.4, x) * (1 - post) * .5, .3);
+const sx = 40 - x, sy = (fr(v * 4) - .5) * 40, sr = Math.hypot(sx, sy);
+if (post > .9 && sr < 2.2) {
+o.h -= .04 * ss(2.2, 1.7, sr) * (Math.abs(sy) < .5 ? 2 : .2);
+over(o, STEEL, .8, 0, 1, .35);
+}
+};
+});
+add('riglouvre', 'Pressed louvres', { g: 3, mm: 160, dep: 11, tint: [.42, .43, .41], p: [['rows', 'Rows per tile', 4, 12, 1, 8]] }, (P, s) => {
+const n = P.rows | 0, H = 160 / n;
+return (u, v, o) => {
+const x = (fr(u * 2) - .5) * 80, y = fr(v * n) * H - H * .5;
+plate(u, v, s);
+const wd = 32, dx = Math.max(0, Math.abs(x) - wd + 7), top = -H * .34, lip = H * .26, inY = (y - top) / (lip - top), prof = inY > 0 && inY < 1 ? Math.sin(inY * PI * .5) : 0, side = Math.sqrt(Math.max(0, 1 - (dx / 7) ** 2)), up = Math.pow(prof, .8) * side;
+let h = .2 + .72 * up + .01 * Q.n, k = Q.k;
+const slit = y >= lip && y < lip + H * .13 && Math.abs(x) < wd - 1 ? ss(lip + H * .13, lip + H * .06, y) : 0;
+h -= slit * .18;
+put(o, [.42, .43, .41], k * (1 + .1 * up), h, .44 + .15 * Q.n, .15, 1);
+over(o, [.015, .015, .016], slit, 0, 0, .95);
+over(o, BARE, up > .75 && y > lip - 1.6 ? ss(.35, .65, wn(u, v, s + 6)) * .85 : 0, 0, 1, .33);
+over(o, DIRT, ss(H * .3, H * .13, y - lip) * (y > lip ? 1 : 0) * .35 * side, .4);
+};
+});
+const shroud = slot => (P, s) => {
+const nx = 4, ny = slot ? 6 : 4, S = slot ? 96 : 60;
+return (u, v, o) => {
+const cy = v * ny, j = Math.floor(cy), y = (fr(cy) - .5) * S / ny, m = slot ? 2 : nx, x = (fr(u * m + (j & 1) * .5) - .5) * S / m, d = slot ? box(x, y, 17, 4.2, 4.2) : Math.hypot(x, y) - 4.6;
+plate(u, v, s);
+const br = vn(u * 6, v * 300, 6, 300, s + 2);
+const ch = ss(0, 1.5, d), inn = ss(.1, -.5, d);
+let h = .72 + .2 * ch - inn * .68;
+put(o, GUN, Q.k * (.9 + .2 * br), h, .36 + .12 * br, .9, 1);
+over(o, BARE, ss(.9, .3, Math.abs(d - .5)) * ss(.42, .7, wn(u, v, s + 7)) * .7, 0, 1, .3);
+if (d < 0) {
+const b = .5 + .5 * Math.cos((fr(v) - .5) * TAU);
+o.h = Math.min(o.h, .06);
+over(o, [.05, .05, .055], inn, 0, .6, .5);
+}
+};
+};
+add('righoles', 'Barrel shroud, round holes', { g: 3, mm: 60, dep: 3.5, tint: GUN }, shroud(false));
+add('rigslots', 'Barrel shroud, slots', { g: 3, mm: 96, dep: 4, tint: GUN }, shroud(true));
+add('rigfins', 'Cooling fins', { g: 3, mm: 60, dep: 12, tint: [.44, .45, .47], p: [['fins', 'Fins per tile', 5, 20, 1, 10]] }, (P, s) => {
+const n = P.fins | 0;
+return (u, v, o) => {
+const c = Math.abs(fr(v * n) - .5) * 2, cut = ss(.012, .02, Math.abs(fr(u * 2) - .5) * .5), t = ss(.52, .36, c), f = t * cut, br = vn(u * 4, v * 400, 4, 400, s), n1 = fbm(u, v, 6, 3, s + 1);
+const deep = 1 - ss(.36, 1, c);
+put(o, [.44, .45, .47], (.8 + .2 * br) * (.35 + .65 * Math.max(f, deep * .5)), .04 + .9 * f + .1 * deep * (1 - f), .36 + .14 * n1 + .25 * (1 - f), .95, 1);
+over(o, BARE, ss(.2, .36, c) * f * .5 * ss(.4, .7, n1 + .1), 0, 1, .3);
+over(o, DIRT, (1 - f) * (.45 + .4 * n1), 0, .3, .85);
+};
+});
+add('rigrail', 'Accessory rail slots', { g: 3, mm: 60, dep: 5, tint: [.14, .145, .15] }, (P, s) => (u, v, o) => {
+const y = Math.abs(fr(v * 2) - .5) * 30, x = Math.abs(fr(u * 6) - .5) * 10;
+plate(u, v, s);
+const rail = ss(12.2, 10, y), slot = ss(2.35, 2.75, x), br = vn(u * 5, v * 320, 5, 320, s + 2);
+let h = .18 + rail * (.32 + .46 * slot);
+h -= .1 * ss(2.6, 2.1, y) * rail * slot;
+const edge = rail * (ss(.5, .1, Math.abs(x - 2.9)) * (y < 10 ? 1 : 0) + ss(.5, .1, Math.abs(y - 9.8)) * slot), flat = y > 12.2 ? ss(12.2, 13, y) : 0;
+h += flat * .05;
+put(o, [.14, .145, .15], Q.k * (.9 + .2 * br), h, .5 + .12 * Q.n, .75, 1);
+over(o, BARE, cl(edge, 0, 1) * ss(.38, .68, wn(u, v, s + 5)) * .8, 0, 1, .32);
+over(o, DIRT, rail * (1 - slot) * .4 + ss(1.4, 0, Math.abs(y - 12.6)) * .6, .4, .2, .85);
+});
+add('rigbraid', 'Braided steel hoses', { g: 3, mm: 48, dep: 7, tint: [.6, .61, .63], p: [['hoses', 'Hoses per tile', 1, 4, 1, 3]] }, (P, s) => {
+const n = P.hoses | 0, K = 10;
+return (u, v, o) => {
+const c = fr(v * n) - .5, d = dome(c * 1.03), a = Math.asin(cl(c * 2.06, -1, 1)) / PI, x = u * K, p = x + a * 4, q = x - a * 4, ip = Math.floor(p), iq = Math.floor(q), up = md(ip + iq, 2) === 0, st = up ? fr(p) : fr(q), ot = up ? fr(q) : fr(p);
+const wi = tri(st * 5), b = Math.sin(ot * PI), f = vn(u * 200, v * 200, 200, 200, s), gap = ss(.0, .09, Math.min(st, 1 - st)), h = d <= 0 ? .02 : .08 + d * .72 + (.1 * b + .05 * wi) * gap * ss(0, .4, d);
+put(o, [.6, .61, .63], (.55 + .4 * wi * gap + .12 * b) * (.92 + .16 * f), h, .3 + .1 * f + .2 * (1 - gap), 1, 1);
+over(o, DIRT, (1 - gap) * .75 + ss(.45, .1, d) * .8, 0, .2, .8);
+};
+});
+add('rigcables', 'Bundled cables', { g: 3, mm: 60, dep: 11, tint: [.07, .072, .076] }, (P, s) => {
+const L = [[4, 4.6, 0, .62], [12.5, 5.4, 1, .8], [21, 3.6, 0, .55], [27.5, 4.4, 2, .7], [36, 5.8, 0, .86], [44, 3.4, 3, .55], [50.5, 4.6, 0, .72], [57, 3.2, 4, .5], [16.6, 2, 5, .98], [32, 1.8, 5, .95], [40.6, 2, 2, 1]], C = [[.07, .072, .076], [.09, .092, .1], [.5, .08, .05], [.62, .44, .06], [.13, .2, .34], [.3, .31, .32]];
+return (u, v, o) => {
+let best = -1, hb = .02, cb = 0;
+for (let i = 0; i < L.length; i++) {
+const l = L[i], y = wrapd(v * 60, l[0] + 0.45 * Math.sin(TAU * (u + i * .37)) * ss(.03, .16, Math.abs(u - .5)), 60) / l[1];
+if (Math.abs(y) < 1) {
+const h = l[3] - (l[1] / 11) * (1 - Math.sqrt(1 - y * y)) * 1.6;
+if (h > hb) {
+hb = h;
+best = i;
+cb = y;
+}
+}
+}
+const f = fbm(u, v, 40, 2, s);
+if (best < 0)
+put(o, DIRT, .5, .02, .95, 0, 0);
+else {
+const c = L[best][2];
+put(o, C[c], (.85 + .25 * f) * (.6 + .4 * Math.sqrt(1 - cb * cb)), hb, .42 + .12 * f, 0, c < 2 ? 1 : 0);
+}
+const b = Math.abs(u - .5) * 60;
+if (b < 3.2) {
+const e = ss(3.2, 2.7, b), nb = tri(v * 60);
+o.h = mix(o.h, Math.max(.66, hb * .5 + .5) + .05 * nb * (b < 2 ? 1 : 0), e);
+over(o, [.045, .045, .048], e, 0, 0, .5);
+}
+};
+});
+add('rigbellows', 'Bellows joint', { g: 3, mm: 80, dep: 9, tint: [.1, .1, .105], p: [['folds', 'Folds per tile', 4, 16, 1, 8]] }, (P, s) => {
+const n = P.folds | 0;
+return (u, v, o) => {
+const w = (fbm(u, v, 6, 2, s) - .5) * .07, c = Math.abs(fr(v * n + w) - .5) * 2, pk = Math.pow(1 - c, .62), crease = Math.pow(1 - Math.abs(fbm(u, v, 14, 3, s + 1) * 2 - 1), 9) * .6 * ss(.1, .5, c), f = fbm(u, v, 70, 2, s + 2), n1 = fbm(u, v, 5, 3, s + 3), rim = ss(.16, .1, c);
+put(o, [.1, .1, .105], .75 + .35 * pk + .2 * (n1 - .5) + .1 * f, .05 + .82 * pk + .06 * rim - .05 * crease + .02 * f, .6 + .12 * f - .12 * rim, 0, 1);
+over(o, [.3, .28, .25], ss(.6, 1, c) * .35 * (.4 + n1), 0, 0, .95);
+over(o, [.26, .26, .27], rim * ss(.3, .8, n1) * .2, .4, 0, .5);
+};
+});
+const split = (R, min, out, x, y, w, h, d) => {
+if (d <= 0 || (w < min * 2 && h < min * 2) || (d < 3 && R() < .22)) {
+out.push([x, y, w, h, R(), R()]);
+return;
+}
+if (w > h ? w >= min * 2 || h < min * 2 : h < min * 2) {
+const c = Math.round(w * (.32 + .36 * R()));
+split(R, min, out, x, y, c, h, d - 1);
+split(R, min, out, x + c, y, w - c, h, d - 1);
+}
+else {
+const c = Math.round(h * (.32 + .36 * R()));
+split(R, min, out, x, y, w, c, d - 1);
+split(R, min, out, x, y + c, w, h - c, d - 1);
+}
+};
+const bins = (L, S, n) => {
+const B = Array.from({ length: n * n }, () => []);
+L.forEach((b, i) => {
+const x0 = Math.floor((b.x - b.w - b.pad) / S * n), x1 = Math.floor((b.x + b.w + b.pad) / S * n), y0 = Math.floor((b.y - b.h - b.pad) / S * n), y1 = Math.floor((b.y + b.h + b.pad) / S * n);
+for (let y = y0; y <= y1; y++)
+for (let x = x0; x <= x1; x++) {
+const q = B[md(y, n) * n + md(x, n)];
+if (!q.includes(b))
+q.push(b);
+}
+});
+return (u, v) => B[md(Math.floor(v * n), n) * n + md(Math.floor(u * n), n)];
+};
+add('righatch', 'Panel lines with hatches', { g: 3, mm: 1200, dep: 12, tint: [.55, .57, .58] }, (P, s) => {
+const S = 1200, R = rng(s + 40), A = [];
+split(R, 210, A, 0, 0, S, S, 4);
+const D = A.map(a => ({ x: a[0] + a[2] / 2, y: a[1] + a[3] / 2, w: a[2] / 2, h: a[3] / 2, r: a[4], q: a[5], pad: 10 })), H = [];
+for (const d of D)
+if (Math.min(d.w, d.h) > 95 && (d.q > .3 || H.length < 3)) {
+const w = Math.min(d.w - 45, 60 + 110 * d.r), h = Math.min(d.h - 45, 60 + 70 * d.q);
+H.push({ x: d.x + (d.w - w - 45) * (d.r - .5), y: d.y + (d.h - h - 45) * (d.q - .5), w, h, k: d.r, pad: 20 });
+}
+const at = bins(D, S, 24), ah = bins(H, S, 24);
+return (u, v, o) => {
+const x = u * S, y = v * S;
+plate(u, v, s);
+let e = 99, pk = .5, h = .6, cav = 0, wear = 0;
+for (const d of at(u, v)) {
+const q = box(wrapd(x, d.x, S), wrapd(y, d.y, S), d.w, d.h, 3);
+if (q < 0) {
+e = -q;
+pk = d.r;
+}
+}
+const line = ss(4.2, 2.6, e), str = vn(u * 90, v * 5, 90, 5, s + 9);
+h = .6 + .03 * (pk - .5) - .5 * line + .008 * Q.n;
+cav = ss(14, 2, e) * .5;
+wear = ss(6, 4, e) * (1 - line) * ss(.5, .75, wn(u, v, s + 6));
+put(o, [.55, .57, .58], Q.k * (.93 + .12 * pk) * (.94 + .1 * str), h, .45 + .14 * Q.n, .12, 1);
+for (const d of ah(u, v)) {
+const dx = wrapd(x, d.x, S), dy = wrapd(y, d.y, S), q = box(dx, dy, d.w, d.h, 22);
+if (q < 14) {
+const g = ss(3.4, 1.8, Math.abs(q));
+if (q < 0) {
+o.h = .66 + .06 * ss(0, -8, q);
+const inn = box(dx, dy, d.w - 24, d.h - 24, 12);
+o.h -= .1 * ss(3, -3, inn);
+for (const sx of [-1, 1]) {
+const lx = dx - sx * d.w * .45, la = box(lx, dy - (d.h - 12), 13, 6, 3);
+if (la < 0) {
+o.h = .95 - .25 * ss(-1.5, 0, la);
+over(o, STEEL, .9, 0, 1, .35);
+}
+for (const sy of [-1, 1]) {
+const c = Math.hypot(dx - sx * (d.w - 13), dy - sy * (d.h - 13));
+if (c < 5) {
+o.h += c < 3.6 ? .06 : -.08;
+over(o, STEEL, c < 3.6 ? .9 : 0, 0, 1, .35);
+}
+}
+}
+}
+else
+o.h += .05 * ss(14, 9, q);
+o.h -= .4 * g;
+cav = Math.max(cav, g, ss(12, 2, Math.abs(q)) * .35);
+wear = Math.max(wear, ss(6, 4, Math.abs(q)) * (1 - g) * ss(.45, .7, wn(u, v, s + 7)));
+}
+}
+over(o, BARE, wear * .75, 0, 1, .34);
+over(o, DIRT, cl(Math.max(cav, line), 0, 1) * .8, .2, .05, .85);
+};
+});
+const HULL = [[.42, .44, .46], [.35, .37, .39], [.5, .51, .5], [.27, .29, .32], [.4, .37, .33]];
+add('rigmachine', 'Dense hull machinery', { g: 3, mm: 4000, dep: 260, tint: [.42, .44, .46], p: [['dense', 'Parts', 60, 260, 5, 170]], sel: [['part', 'Variation', [['a', 'A'], ['b', 'B'], ['c', 'C'], ['d', 'D']]]] }, (P, s) => {
+const S = 100, L = [], kind = ['plain', 'ribs', 'grid', 'tank', 'slots', 'round', 'step', 'tankv', 'dome', 'plain'];
+const make = (R, x, y, lim, lv) => {
+const big = lv === 0, w = big ? 7 + 9 * R() : lv === 1 ? 3 + 5 * R() : 1 + 2.4 * R(), h = big ? 6 + 9 * R() : lv === 1 ? 2.4 + 5 * R() : 1 + 2 * R(), t = kind[Math.floor(R() * kind.length)], b = { x: Math.round(x), y: Math.round(y), w: Math.round(w * 2) / 2, h: Math.round(h * 2) / 2, z: big ? .22 + .18 * R() : lv === 1 ? .42 + .22 * R() : .62 + .33 * R(), t, c: Math.floor(R() * 8), r: R(), pad: 1 };
+if (t === 'round' || t === 'dome')
+b.w = b.h = Math.min(b.w, b.h);
+if (lim && (b.x - b.w < 3 || b.x + b.w > S - 3 || b.y - b.h < 3 || b.y + b.h > S - 3))
+return;
+L.push(b);
+};
+const R0 = rng(9100 + s), R1 = rng(9200 + s * 7 + 'abcd'.indexOf(P.part) * 101), N = P.dense;
+for (const lv of [0, 1, 1, 2]) {
+const m = [4, 7, 7, 14][lv === 0 ? 0 : lv + 1];
+for (let i = 0; i < m; i++) {
+make(R0, (i + .2 + .6 * R0()) * S / m, (R0() - .5) * 4, false, lv);
+make(R0, (R0() - .5) * 4, (i + .2 + .6 * R0()) * S / m, false, lv);
+}
+}
+for (let i = 0; i < N; i++)
+make(R1, 4 + 92 * R1(), 4 + 92 * R1(), true, i < N * .14 ? 0 : i < N * .5 ? 1 : 2);
+const at = bins(L, S, 40);
+return (u, v, o) => {
+const x = u * S, y = v * S;
+plate(u, v, s);
+let h = .08 + .02 * tri(u * 25) * (tri(v * 25) > .1 ? 1 : 0), B = null, D = 0, BX = 0, BY = 0;
+for (const b of at(u, v)) {
+const dx = wrapd(x, b.x, S), dy = wrapd(y, b.y, S), round = b.t === 'round' || b.t === 'dome', d = round ? Math.hypot(dx, dy) - b.w : box(dx, dy, b.w, b.h, .35);
+if (d > 0)
+continue;
+let z = b.z - .07 * ss(-.45, 0, d);
+if (b.t === 'ribs')
+z -= .05 * ss(.45, .7, tri(b.w > b.h ? dx * .9 : dy * .9)) * ss(-.5, -.8, d);
+else if (b.t === 'grid')
+z -= .06 * ss(.75, .9, Math.max(1 - tri(dx * .55), 1 - tri(dy * .55))) * ss(-.4, -.7, d);
+else if (b.t === 'tank')
+z = b.z - .22 + .24 * dome(dy / b.h * .5) + (Math.abs(Math.abs(dx) - b.w * .6) < .35 ? .035 : 0);
+else if (b.t === 'tankv')
+z = b.z - .22 + .24 * dome(dx / b.w * .5) + (Math.abs(Math.abs(dy) - b.h * .6) < .35 ? .035 : 0);
+else if (b.t === 'slots')
+z -= .11 * ss(.4, .7, tri(dy * .8)) * (Math.abs(dx) < b.w - .9 ? 1 : 0) * ss(-.5, -.8, d);
+else if (b.t === 'round')
+z += (Math.abs(d + b.w * .4) < b.w * .1 ? -.07 : 0) + (d < -b.w * .75 ? .05 : 0);
+else if (b.t === 'dome')
+z = b.z - .15 + .2 * Math.sqrt(Math.max(0, 1 - (dx * dx + dy * dy) / (b.w * b.w)));
+else if (b.t === 'step')
+z += box(dx, dy, b.w * .6, b.h * .6, .2) < 0 ? .06 : 0;
+else if (Math.abs(b.w > b.h ? dx : dy) < .13)
+z -= .05;
+if (z > h) {
+h = z;
+B = b;
+D = d;
+BX = dx;
+BY = dy;
+}
+}
+const c = B ? HULL[B.c < 4 ? 0 : B.c - 3] || HULL[0] : HULL[3], same = c === HULL[0], n = vn(u * 120, v * 120, 120, 120, s + 3), str = vn(u * 150, v * 8, 150, 8, s + 4);
+put(o, c, Q.k * (B ? .9 + .2 * B.r : .7) * (.9 + .16 * str), h, .44 + .16 * Q.n, .35, same ? 1 : .35);
+if (B) {
+over(o, BARE, ss(-.4, -.1, D) * ss(.5, .72, n) * .7, 0, 1, .33);
+over(o, DIRT, ss(.5, .2, h) * .35, .3);
+}
+else
+over(o, DIRT, .55, .2, .1, .85);
+};
+});
+add('rigwindows', 'Lit window rows', { g: 3, mm: 24000, dep: 220, tint: [.4, .42, .45], p: [['decks', 'Decks per tile', 4, 40, 2, 8], ['lit', 'Lit', 0, 1, .01, .62]] }, (P, s) => {
+const n = P.decks | 0, m = n * 3;
+return (u, v, o) => {
+const Y = v * n, j = md(Math.floor(Y), n), y = fr(Y), X = u * m, i = md(Math.floor(X), m), x = fr(X);
+plate(u, v, s);
+const deck = ss(.035, .015, Math.min(y, 1 - y)), pan = ss(.05, .02, Math.min(fr(X / 6 + (j % 2) * .5), 1 - fr(X / 6 + (j % 2) * .5)) * 6), belt = hash(j, 5, s) < .3 && j % 2 === 0;
+const blk = hash(Math.floor(i / 4), j, s + 2), has = blk > .24, wide = hash(Math.floor(i / 4), j, s + 6) > .8;
+let h = .7 + .06 * (hash(Math.floor((i + (j % 2) * 3) / 6), j, s + 1) - .5) - .3 * deck - .2 * pan + (belt ? .1 * ss(.8, .86, y) : 0);
+put(o, [.4, .42, .45], Q.k * (.92 + .14 * hash(Math.floor((i + (j % 2) * 3) / 6), j, s + 4)), h, .46 + .14 * Q.n, .25, 1);
+over(o, DIRT, Math.max(deck, pan) * .8, .2, 0, .9);
+const d = wide ? box(x * 1.05 - .52, y - .5, .47, .15, .05) : box((x - .5) * .95, y - .5, .27, .17, .06), rim = ss(.07, .04, d) * (d > 0 ? 1 : 0);
+if (has && d < .07) {
+const lit = hash(i, j, s + 3) < P.lit, w = hash(i, j, s + 8), g = ss(0, -.03, d);
+o.h += .1 * rim;
+over(o, [.3, .31, .33], rim * .7, .4);
+if (d < 0) {
+o.h = mix(o.h, .22, g);
+const c = w < .72 ? [1, .83, .56] : w < .9 ? [.8, .9, 1] : [1, .68, .38], in1 = .65 + .35 * vn(u * m * 3, v * n * 4, m * 3, n * 4, s + 7), k = lit ? .5 + .5 * in1 : 0;
+over(o, lit ? [c[0] * .9, c[1] * .9, c[2] * .9] : [.03, .035, .045], g, 0, 0, .12);
+o.e = g * k * (.55 + .45 * hash(i, j, s + 9));
+}
+}
+};
+});
+add('rigarmour', 'Layered armour plates', { g: 3, mm: 8000, dep: 160, tint: [.47, .49, .5], p: [['rows', 'Rows per tile', 2, 8, 2, 4]] }, (P, s) => {
+const n = P.rows | 0, m = 3;
+return (u, v, o) => {
+const S = 100, H = S / n, Wd = S / m;
+plate(u, v, s);
+let h = .1, k = .5, e = 9, id = 0;
+const Y = v * n, j = Math.floor(Y), y = (fr(Y) - .5) * H, X = u * m + (md(j, 2)) * .5, i = Math.floor(X), x = (fr(X) - .5) * Wd, ii = md(i, m), jj = md(j, n), a = hash(ii, jj, s), cut = 3 + 4 * hash(ii, jj, s + 1);
+const oct = (x, y, w, h, c) => Math.max(Math.abs(x) - w, Math.abs(y) - h, (Math.abs(x) + Math.abs(y) - w - h + c) * .7071);
+let d = oct(x, y, Wd / 2 - .45, H / 2 - .45, cut);
+if (d < 0) {
+h = .36 + .14 * a + .08 * ss(0, -1.3, d) + .05 * (y / H);
+e = -d;
+id = a;
+const g = oct(x, y, Wd / 2 - 4, H / 2 - 4, cut * .8);
+if (Math.abs(g) < .22)
+h -= .04;
+}
+const Y2 = v * n + .5, j2 = Math.floor(Y2), X2 = u * m + md(j2, 2) * .5 + .25, i2 = Math.floor(X2), b = hash(md(i2, m), md(j2, n), s + 20);
+let top = 0;
+if (b > .42) {
+const x2 = (fr(X2) - .5) * Wd, y2 = (fr(Y2) - .5) * H, d2 = oct(x2, y2, Wd * (.2 + .16 * b), H * .26, 2.4);
+if (d2 < 0) {
+h = .74 + .16 * ss(0, -1.1, d2);
+e = -d2;
+id = b * .7;
+top = 1;
+const cx = Math.abs(x2) - Wd * (.2 + .16 * b) + 2.4, cy = Math.abs(y2) - H * .26 + 2.6, r = Math.hypot(cx, cy);
+if (r < .8)
+h -= .09 * ss(.8, .6, r);
+}
+else if (d2 < 1.6)
+e = Math.min(e, d2 * 1.2);
+}
+const n1 = vn(u * 70, v * 70, 70, 70, s + 3), str = vn(u * 120, v * 5, 120, 5, s + 4);
+put(o, [.47, .49, .5], Q.k * (.86 + .22 * id) * (.92 + .12 * str), h, .44 + .16 * Q.n, .3, 1);
+over(o, BARE, ss(1.3, .5, e) * (d < 0 || top ? 1 : 0) * ss(.5, .74, n1) * .8, 0, 1, .34);
+over(o, DIRT, h < .2 ? .8 : ss(1.2, 0, e) * .3, .2, .1, .85);
+};
+});
+add('rigpipes', 'Pipe and conduit runs', { g: 3, mm: 2000, dep: 170, tint: [.45, .46, .46] }, (P, s) => {
+const S = 100, R = rng(s + 300), L = [], C = [[.45, .46, .46], [.52, .5, .44], [.3, .32, .35], [.5, .24, .1], [.42, .44, .3]];
+let y = 1.5;
+while (y < 94) {
+const r = [5.6, 2, 3.4, 1.3, 1.3, 4.4, 2.4, 1.6][Math.floor(R() * 8)], g = .5 + 1.4 * R();
+if (y + r * 2 > 98.5)
+break;
+const F = [];
+for (let i = 0; i < 2; i++)
+F.push(R());
+L.push({ y: y + r, r, c: Math.floor(R() * R() * 5), z: .3 + .06 * r + .12 * R(), F, k: R() });
+y += r * 2 + g;
+}
+const box1 = [[22, 30, 9, 6], [70, 74, 7, 8]];
+return (u, v, o) => {
+const x = u * S, yy = v * S;
+plate(u, v, s);
+const seam = ss(.6, .3, Math.min(Math.abs(wrapd(x, 0, 50)), 99));
+put(o, [.3, .31, .33], Q.k * .8, .08 - .04 * seam, .6, .2, .5);
+over(o, DIRT, .45, .2);
+for (const p of L) {
+const d = wrapd(yy, p.y, S) / p.r;
+for (const f of p.F) {
+const a = Math.abs(wrapd(x, f * 100, S)), R1 = 1.22;
+if (a < p.r * .32 + .5 && Math.abs(d) < R1) {
+const h = p.z + .06 - .2 * p.r / 5.6 * (1 - Math.sqrt(1 - (d / R1) ** 2)) * 1.6;
+if (h > o.h) {
+put(o, STEEL, .8 + .2 * Q.f, h, .38, .9, 0);
+over(o, DIRT, ss(.6, 1, Math.abs(d) / R1) * .5, 0);
+}
+}
+}
+if (Math.abs(d) < 1) {
+const h = p.z - .2 * p.r / 5.6 * (1 - Math.sqrt(1 - d * d)) * 1.6, w = vn(u * 60, v * 60, 60, 60, s + p.y | 0);
+if (h > o.h) {
+put(o, C[p.c], Q.k * (.75 + .3 * Math.sqrt(1 - d * d)) * (.94 + .1 * p.k), h, .42 + .1 * Q.n, .35, p.c === 0 ? 1 : .2);
+over(o, BARE, ss(.72, .85, w) * .6, 0, 1, .35);
+over(o, DIRT, ss(.7, 1, Math.abs(d)) * .5, 0);
+}
+}
+else if (Math.abs(d) < 1.5 && o.h < .1)
+over(o, [.02, .02, .02], .5 * (1.5 - Math.abs(d)) * 2, 0);
+}
+for (const cx of [12, 62]) {
+const a = Math.abs(wrapd(x, cx, S));
+if (a < 1.5 && o.h < .74) {
+put(o, [.26, .27, .29], Q.k, .74 - .05 * ss(1.1, 1.5, a), .45, .6, 0);
+const b = Math.abs(fr(v * 8) - .5) * 12.5, r = Math.hypot(a, b);
+if (r < .9) {
+o.h += .05;
+over(o, STEEL, .9, 0, 1, .35);
+}
+}
+}
+for (const [bx, by, w, h] of box1) {
+const dx = wrapd(x, bx + 20, S), dy = wrapd(yy, by, S), d = box(dx, dy, w, h, 1);
+if (d < 0) {
+put(o, [.45, .46, .46], Q.k, .92 - .08 * ss(-.7, 0, d) - (Math.abs(d + 1.6) < .22 ? .06 : 0), .46, .3, 1);
+const r = Math.hypot(Math.abs(dx) - w + 2.8, Math.abs(dy) - h + 2.8);
+if (r < .7)
+over(o, STEEL, .9, 0, 1, .35);
+if (box(dx, dy, w * .45, .8, .3) < 0) {
+o.h -= .03;
+over(o, [.05, .05, .05], .8, 0);
+}
+}
+}
+};
+});
+add('righangar', 'Hangar and docking-bay trim', { g: 3, mm: 6000, dep: 240, tint: [.5, .52, .54], sel: [['strip', 'Warning stripes', [['on', 'On'], ['off', 'Off']]]] }, (P, s) => (u, v, o) => {
+const y = fr(v * 2) * 100, x = u * 200, n1 = vn(u * 80, v * 80, 80, 80, s + 3);
+plate(u, v, s);
+put(o, [.5, .52, .54], Q.k, .55, .45 + .14 * Q.n, .25, 1);
+const line = a => ss(1, .5, Math.abs(y - a));
+if (y < 14) {
+const a = Math.abs(fr(u * 4) - .5) * 50, d = Math.max(Math.abs(y - 7) - 2.6, a - 21.5), tr = ss(1.6, .6, Math.max(Math.abs(y - 7) - 3.8, a - 22.8));
+o.h = .8 - .4 * tr;
+if (d < 0) {
+o.h = .5;
+over(o, [.86, .95, 1], ss(0, -.5, d), 0, 0, .2);
+o.e = ss(0, -.6, d) * (.86 + .14 * tri(u * 120));
+}
+else
+over(o, DIRT, tr * .5, .2);
+}
+else if (y < 28) {
+o.h = .68;
+if (P.strip !== 'off') {
+const st = ss(.47, .53, tri(u * 14 + y * .0714)), w = ss(.62, .72, n1 * .6 + Q.n * .5);
+over(o, st > .5 ? [.86, .6, .06] : [.035, .035, .038], 1 - w, 0, 0, .55);
+}
+}
+else if (y < 82) {
+const c = Math.abs(fr(u * 6) - .5) * 33.3, b = ss(5.6, 4.4, c), taper = ss(28, 34, y) * ss(82, 76, y);
+if (b > 0)
+o.h = mix(.3, .7 + .25 * taper, b);
+if (b < 1 && c > 5.6) {
+const rb = tri(y / 4.5);
+o.h = .26 + .1 * ss(.35, .6, rb);
+o.r *= .72;
+o.g *= .72;
+o.b *= .72;
+over(o, DIRT, .3 + .4 * ss(.4, .1, rb), .4);
+}
+const r = Math.hypot(c, Math.abs(y - 55) - 14);
+if (r < 1.7) {
+o.h += r < 1.3 ? .05 : -.05;
+over(o, STEEL, r < 1.3 ? .9 : 0, 0, 1, .35);
+}
+over(o, BARE, ss(1.2, .3, Math.abs(c - 4.3)) * ss(.5, .72, n1) * .8, 0, 1, .33);
+}
+else {
+const g = Math.abs(y - 91), ch = ss(3, 2.2, g);
+o.h = .74 - .56 * ch + (g < .9 ? .2 : 0);
+over(o, DIRT, ch * .75, .1);
+over(o, STEEL, g < .9 ? .9 : ss(1, .3, Math.abs(g - 3.4)) * ss(.45, .7, n1), 0, 1, .3);
+}
+const sm = Math.max(line(14), line(28), line(82), ss(1, .5, Math.min(y, 100 - y)));
+o.h -= .3 * sm * (o.e > 0 ? 0 : 1);
+over(o, DIRT, sm * .8, .1, 0, .9);
+});
+add('rigcarapace', 'Overlapping carapace plates', { g: 14, mm: 120, dep: 6, tint: [.2, .15, .1], p: [['rows', 'Rows per tile', 4, 10, 2, 6]] }, (P, s) => {
+const n = P.rows | 0, m = 3;
+return (u, v, o) => {
+const Y = v * n;
+let X = 0, t = 0, hit = 0, id = 0, edge = 0, jj = Math.floor(Y) - 2;
+for (let j = jj; j <= jj + 3 && !hit; j++) {
+const cx = u * m + md(j, 2) * .5, i = Math.floor(cx), x = (cx - i - .5) * 2, wv = (vn(u * 24, v * 24, 24, 24, s + 5) - .5) * .06, low = 1.03 + .7 * Math.sqrt(Math.max(0, 1 - Math.pow(Math.abs(x), 2.4))) + wv, y = Y - j;
+if (y < low && y >= 0) {
+hit = 1;
+X = x;
+t = y / low;
+edge = low - y;
+id = hash(md(i, m), md(j, n), s);
+}
+}
+const grow = tri(t * 9 + Math.abs(X) * 1.4), n1 = fbm(u, v, 10, 4, s + 1), keel = Math.exp(-X * X * 14), pore = vn(u * 130, v * 130, 130, 130, s + 2), lip = ss(0, .07, edge);
+const h = .1 + .62 * t * lip + .16 * keel * t + .03 * grow * t + .1 * dome(X * .48) + .025 * n1;
+put(o, [.2, .15, .1], (.55 + .75 * t) * (.85 + .3 * n1) * (.9 + .14 * grow) * (.85 + .3 * id), h * (.4 + .6 * lip), .3 + .2 * (1 - t) + .12 * n1, 0, 1);
+over(o, [.5, .36, .2], ss(.2, .04, edge) * lip * .65, .2, 0, .4);
+over(o, [.06, .16, .14], ss(.45, .8, t) * .3 * (1 - keel) * n1, .5);
+over(o, DIRT, ss(.4, .05, t) * .75, 0, 0, .8);
+if (pore > .86)
+o.h -= .02;
+};
+});
+add('rigsinew', 'Ribbed sinew and tendon', { g: 14, mm: 80, dep: 4, tint: [.62, .3, .25], p: [['cords', 'Cords per tile', 3, 10, 1, 5]] }, (P, s) => {
+const n = P.cords | 0;
+return (u, v, o) => {
+const w = (fbm(u, v, 3, 2, s) - .5) * .9, r = v * n + w, i = md(Math.floor(r), n), c = fr(r) - .5, d = dome(c * .96), a = Math.asin(cl(c * 1.92, -1, 1)) / PI, fib = vn(u * 9, r * 26, 9, 26 * n, s + 2), f2 = vn(u * 26, r * 60, 26, 60 * n, s + 3), K = 12 + (i % 3) * 3, rb = Math.pow(tri(u * K + Math.abs(a) * .9 + hash(i, 1, s)), .6), n1 = fbm(u, v, 7, 3, s + 4);
+const h = .1 + d * (.55 + .16 * rb) + .1 * fib * d + .03 * f2;
+put(o, [.62, .3, .25], (.62 + .35 * fib + .15 * f2) * (.75 + .3 * rb), h, .3 + .16 * (1 - fib), 0, 1);
+over(o, [.84, .73, .6], cl((fib - .45) * 1.6 + (n1 - .5) * .8, 0, 1) * d * .75, .15, 0, .28);
+over(o, [.16, .02, .02], ss(.55, .1, d) * .85, .1, 0, .2);
+};
+});
+add('rigflesh', 'Veined wet flesh, glowing veins', { g: 14, mm: 100, dep: 5, tint: [.42, .12, .13], p: [['veins', 'Veins', 3, 9, 1, 5]] }, (P, s) => {
+const n = P.veins | 0;
+return (u, v, o) => {
+const wx = (fbm(u, v, 5, 3, s) - .5) * .28, wy = (fbm(u, v, 5, 3, s + 9) - .5) * .28;
+vo((u + wx) * n, (v + wy) * n, n, n, s + 1, .9);
+const a = W.e, th = .1 + .08 * vn(u * 7, v * 7, 7, 7, s + 2), v1 = ss(th, th * .15, a);
+vo((u + wx * .7) * n * 3, (v + wy * .7) * n * 3, n * 3, n * 3, s + 3, .9);
+const v2 = ss(.09, .01, W.e) * ss(.42, .62, fbm(u, v, 6, 2, s + 4));
+vo(u * 34, v * 34, 34, 34, s + 6, .9);
+const lump = dome(cl(W.d1, 0, 1) * .55), n1 = fbm(u, v, 6, 4, s + 5), f = vn(u * 160, v * 160, 160, 160, s + 7), vv = Math.max(v1, v2 * .7);
+put(o, [.42, .12, .13], .6 + .4 * lump * n1 + .35 * n1, .2 + .24 * n1 + .1 * lump * (1 - vv) + .34 * Math.sqrt(vv) + .012 * f, .14 + .14 * n1 + .08 * (1 - lump), 0, 1);
+over(o, [.2, .03, .06], ss(.3, 0, a) * .4 * (1 - v1), .4);
+over(o, [.95, .42, .12], vv * .8, 0, 0, .16);
+o.e = Math.pow(vv, 1.6) * (.6 + .4 * vn(u * 12, v * 12, 12, 12, s + 8));
+};
+});
+add('rigbone', 'Bone, pores and cracks', { g: 14, mm: 80, dep: 2, tint: [.8, .74, .61], p: [['age', 'Age', 0, 1, .01, .5]] }, (P, s) => (u, v, o) => {
+const n1 = fbm(u, v, 5, 4, s), n2 = fbm(u, v, 24, 3, s + 1), fib = vn(u * 90, v * 7, 90, 7, s + 2), wx = (fbm(u, v, 8, 3, s + 3) - .5) * .12;
+vo(u * 60, v * 30, 60, 30, s + 4, .95);
+const clus = ss(.4, .62, fbm(u, v, 4, 2, s + 5)), big = hash(W.id, 1, s), pore = big > .35 ? ss(.3 * big + .06, .04, W.d1) * clus : 0;
+vo((u + wx) * 9, (v + wx * .5) * 2, 9, 2, s + 6, .9);
+const cr = ss(.045, .008, W.e) * ss(.42 - .2 * P.age, .62 - .2 * P.age, fbm(u, v, 5, 2, s + 7)), near = ss(.22, 0, W.e) * cr;
+put(o, [.8, .74, .61], .8 + .16 * n1 + .1 * fib, .7 + .16 * n1 + .05 * n2 + .03 * fib - .5 * pore - .55 * cr, .5 + .2 * n2, 0, 1);
+over(o, [.45, .33, .2], ss(.5, .85, n1 + .1 * n2) * P.age * .55, .3, 0, .7);
+over(o, [.16, .1, .06], Math.max(pore * .85, cr * .95), 0, 0, .9);
+});
+add('rigspines', 'Rows of small spines', { g: 14, mm: 40, dep: 5, tint: [.24, .18, .16], p: [['rows', 'Rows per tile', 4, 14, 2, 8]] }, (P, s) => {
+const n = P.rows | 0;
+return (u, v, o) => {
+const n1 = fbm(u, v, 12, 3, s);
+vo(u * 70, v * 70, 70, 70, s + 1, .8);
+const skin = ss(.02, .3, W.e);
+let h = .1 + .06 * skin + .06 * n1, t = 0, side = 0, base = 9;
+const Y = v * n;
+for (let j = Math.floor(Y) - 1; j <= Math.floor(Y); j++) {
+const cx = u * n + md(j, 2) * .5, i = Math.floor(cx), id = hash(md(i, n), md(j, n), s + 2), x = cx - i - .5 - (id - .5) * .2, y = (Y - j - .22) / (1.05 + .2 * id);
+base = Math.min(base, Math.hypot(x, (y - .08) * 1.1));
+if (y > -.12 && y < 1) {
+const w = .27 * Math.pow(1 - Math.max(0, y), .8), q = Math.abs(x) / w;
+if (q < 1) {
+const z = (.26 + .66 * Math.pow(Math.max(0, y), .75)) * ss(-.12, .06, y) - .2 * w / .27 * q * q;
+if (z > h) {
+h = z;
+t = Math.max(.01, y);
+side = q;
+}
+}
+}
+}
+if (t > 0) {
+put(o, [.24, .18, .16], .8 + .4 * t + .15 * n1, h, .32 + .12 * n1, 0, 1);
+over(o, [.86, .78, .62], ss(.3, .95, t) * .9, .1, 0, .26);
+over(o, DIRT, ss(.7, 1, side) * .4, .2);
+}
+else {
+put(o, [.24, .18, .16], .62 + .3 * skin + .2 * n1, h + .1 * ss(.42, .25, base), .5, 0, 1);
+over(o, [.32, .09, .08], ss(.5, .25, base) * .5, .2);
+over(o, DIRT, (1 - skin) * .5, .3);
+}
+};
+});
+add('rigsuckers', 'Rows of suckers', { g: 14, mm: 120, dep: 7, tint: [.46, .2, .24], p: [['rows', 'Rows per tile', 2, 8, 2, 4]] }, (P, s) => {
+const n = P.rows | 0;
+return (u, v, o) => {
+const n1 = fbm(u, v, 9, 4, s), f = vn(u * 90, v * 90, 90, 90, s + 1), Y = v * n, j = Math.floor(Y), cx = u * n + md(j, 2) * .5, i = Math.floor(cx), id = hash(md(i, n), md(j, n), s + 2), R = .34 + .09 * id, x = cx - i - .5, y = Y - j - .5, r = Math.hypot(x, y * (1 + .06 * (id - .5))) / R, an = Math.atan2(y, x) / TAU;
+let wr = Math.pow(1 - Math.abs(vn(u * 20, v * 44, 20, 44, s + 3) * 2 - 1), 4);
+put(o, [.46, .2, .24], .65 + .4 * n1, .22 + .1 * n1 - .05 * wr + .1 * ss(1.35, 1, r), .26 + .2 * n1, 0, 1);
+over(o, [.7, .42, .36], ss(.55, .75, f) * .3, .3);
+if (r < 1.12) {
+const rim = Math.exp(-Math.pow((r - .82) / .16, 2)), rad = tri(an * 22), cup = ss(.74, .2, r);
+o.h = .34 + .56 * rim + .05 * rad * rim * ss(.95, .7, r) - .28 * cup + .02 * n1;
+over(o, [.86, .66, .56], ss(1.12, .95, r) * (.65 + .3 * rad), .1, 0, .24);
+over(o, [.3, .08, .1], cup * .85, .2, 0, .2);
+}
+else
+over(o, [.14, .04, .05], ss(1.3, 1.12, r) * .5, .1);
+};
+});
+const curves = (L, n) => {
+const B = Array.from({ length: n * n }, () => []), far = .06;
+for (const g of L) {
+const x0 = Math.floor((Math.min(g[0], g[2]) - far) * n), x1 = Math.floor((Math.max(g[0], g[2]) + far) * n), y0 = Math.floor((Math.min(g[1], g[3]) - far) * n), y1 = Math.floor((Math.max(g[1], g[3]) + far) * n);
+for (let y = y0; y <= y1; y++)
+for (let x = x0; x <= x1; x++) {
+const ox = Math.floor(x / n), oy = Math.floor(y / n);
+B[md(y, n) * n + md(x, n)].push([g[0] - ox, g[1] - oy, g[2] - ox, g[3] - oy, g[4], g[5]]);
+}
+}
+return (u, v) => {
+let m = far;
+for (const g of B[Math.min(n - 1, v * n | 0) * n + Math.min(n - 1, u * n | 0)]) {
+const ax = g[2] - g[0], ay = g[3] - g[1], t = cl(((u - g[0]) * ax + (v - g[1]) * ay) / (ax * ax + ay * ay + 1e-12), 0, 1), d = Math.hypot(u - g[0] - ax * t, v - g[1] - ay * t) - mix(g[4], g[5], t);
+if (d < m)
+m = d;
+}
+return m;
+};
+};
+add('rigscroll', 'Engraved scrollwork', { g: 3, mm: 80, dep: .5, tint: [.7, .69, .66], sel: [['metal', 'Metal', [['steel', 'Steel'], ['brass', 'Brass']]]] }, (P, s) => {
+const L = [], line = (pts, w) => {
+for (let i = 1; i < pts.length; i++)
+L.push([pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], w(( i - 1) / (pts.length - 1)), w(i / (pts.length - 1))]);
+};
+const scroll = (cx, cy, R, a0, dir, turns) => {
+const at = t => {
+const r = R * Math.pow(1 - t, 1.15) + R * .05, a = a0 + dir * t * turns * TAU;
+return [cx + r * Math.cos(a), cy + r * Math.sin(a), a, r];
+}, pts = [];
+for (let i = 0; i <= 90; i++)
+pts.push(at(i / 90));
+line(pts, t => .0078 * (1 - .6 * t));
+const e = pts[90];
+line([[e[0], e[1]], [e[0] + .002, e[1]]], () => .011);
+for (let k = 0; k < 12; k++) {
+const t = .02 + k * .058, p = at(t), l = p[3] * (.62 - .015 * k), q = [], sw = p[2] + dir * PI * .5;
+for (let i = 0; i <= 14; i++) {
+const f = i / 14, a = p[2] - dir * (.35 + 1.25 * f), rr = l * Math.sin(f * PI * .62);
+q.push([p[0] + rr * Math.cos(a) * .9, p[1] + rr * Math.sin(a) * .9]);
+}
+line(q, f => .0125 * Math.sin(Math.min(1, f * .95 + .05) * PI) * (l / .11) + .0008);
+}
+return at(0);
+};
+const ends = [];
+for (const [x, y, d] of [[.25, .25, 1], [.75, .25, -1], [.25, .75, -1], [.75, .75, 1]])
+ends.push([scroll(x, y, .19, d > 0 ? PI : 0, d, 2.1), d]);
+for (const [e, d] of ends) {
+const q = [], x1 = e[0] - d * .066, y1 = e[1] - .25 * 1;
+for (let i = 0; i <= 24; i++) {
+const f = i / 24;
+q.push([e[0] + (x1 - e[0]) * Math.sin(f * PI), e[1] - .5 * f]);
+}
+line(q, f => .0055 + .004 * Math.sin(f * PI));
+}
+for (const [x, y] of [[.5, .5], [0, 0], [.5, 0], [0, .5]])
+for (let k = 0; k < 6; k++) {
+const a = k * TAU / 6 + PI / 6, q = [];
+for (let i = 0; i <= 8; i++)
+q.push([x + Math.cos(a) * (.01 + .052 * i / 8), y + Math.sin(a) * (.01 + .052 * i / 8)]);
+line(q, f => .012 * Math.sin(f * PI) + .001);
+}
+const dist = curves(L, 48), c0 = P.metal === 'brass' ? [.76, .58, .28] : [.7, .69, .66];
+return (u, v, o) => {
+const d = dist(u, v), cut = ss(.0012, -.0022, d), n1 = fbm(u, v, 6, 3, s), br = vn(u * 8, v * 420, 8, 420, s + 1);
+vo(u * 150, v * 150, 150, 150, s + 2, .7);
+const far = ss(.012, .02, d), dot = ss(.36, .2, W.d1) * far;
+put(o, c0, .9 + .1 * br + .08 * (n1 - .5), .86 - .72 * cut - .16 * dot + .01 * br, .22 + .1 * br + .1 * n1, 1, 1);
+over(o, [.05, .045, .04], cut * .82 + dot * .55, 0, .4, .6);
+};
+});
+add('rigrunes', 'Sign band, glowing', { g: 3, mm: 90, dep: 1.2, tint: [.3, .31, .34], p: [['bands', 'Bands per tile', 1, 3, 1, 2]] }, (P, s) => {
+const G = [{ a: [[.5, .55, .34, -.12, .55], [.5, .55, .17, .3, 1.02]], l: [[.16, .12, .5, .12]], d: [[.8, .14, .05]] }, { l: [[.2, .1, .2, .62], [.2, .62, .55, .62], [.55, .62, .55, .34], [.8, .3, .8, .92], [.8, .92, .36, .92]], d: [[.5, .1, .05]] }, { a: [[.36, .72, .2, .1, .88]], l: [[.3, .1, .3, .36], [.56, .1, .56, .5], [.82, .1, .82, .66]], d: [[.36, .72, .05]] }, { l: [[.84, .1, .36, .4], [.36, .4, .84, .7], [.12, .14, .12, .66], [.4, .94, .88, .94]], d: [[.8, .4, .05], [.14, .92, .05]] },
+{ a: [[.42, .5, .36, .16, .84]], d: [[.5, .28, .05], [.62, .5, .05], [.5, .72, .05]], l: [[.86, .16, .86, .44], [.86, .6, .86, .84]] }, { l: [[.5, .06, .86, .4], [.86, .4, .6, .66], [.4, .66, .14, .4], [.14, .4, .32, .22], [.5, .34, .5, .94]], d: [[.24, .88, .05], [.76, .88, .05]] }, { a: [[.7, .26, .17, -.4, .42]], l: [[.52, .4, .2, .4], [.2, .4, .2, .66], [.2, .66, .66, .66], [.66, .66, .66, .94]], d: [[.24, .16, .05], [.38, .9, .05]] }, { a: [[.5, .3, .22, .55, .95], [.5, .3, .4, .56, .94]], l: [[.24, .5, .24, .92], [.24, .92, .76, .7], [.76, .7, .76, .5]], d: [[.5, .56, .05]] }];
+const n = P.bands | 0, m = n * 4, L = [], w = .0034 * 4 / m * 2, R = rng(s + 70), ord = [];
+for (let i = 0; i < n * m; i++)
+ord.push((i * 3 + Math.floor(i / 8)) % 8);
+for (let j = 0; j < n; j++)
+for (let i = 0; i < m; i++) {
+const g = G[ord[j * m + i]], sx = .7 / m, X = x => (i + .5) / m + (x - .5) * sx, Y = y => (j + .5) / n + (y - .5) * sx * 1.25;
+for (const [x, y, r, a, b] of g.a || []) {
+let q = null;
+for (let k = 0; k <= 22; k++) {
+const t = (a + (b - a) * k / 22) * TAU, p = [X(x + r * Math.cos(t)), Y(y + r * Math.sin(t))];
+if (q)
+L.push([...q, ...p, w, w]);
+q = p;
+}
+}
+for (const [x, y, x1, y1] of g.l || [])
+L.push([X(x), Y(y), X(x1), Y(y1), w, w * .55]);
+for (const [x, y, r] of g.d || [])
+L.push([X(x), Y(y), X(x) + 1e-4, Y(y), r * sx, r * sx]);
+}
+const dist = curves(L, 40);
+return (u, v, o) => {
+const d = dist(u, v), y = Math.abs(fr(v * n) - .5), n1 = fbm(u, v, 7, 4, s), br = vn(u * 6, v * 380, 6, 380, s + 1), f = vn(u * 200, v * 200, 200, 200, s + 2);
+const inn = ss(.34, .325, y), rail = ss(.012, .007, Math.abs(y - .36)) + ss(.009, .005, Math.abs(y - .415)), cut = ss(.0012, -.0016, d), halo = Math.exp(-Math.max(0, d) * 95);
+put(o, [.3, .31, .34], (.78 + .3 * n1 + .12 * br) * (1 - .18 * inn), .8 - .1 * inn - .3 * cl(rail, 0, 1) - .55 * cut + .015 * f, .34 + .16 * n1 + .08 * inn, .95, 1);
+over(o, DIRT, cl(rail, 0, 1) * .7, 0, .3, .7);
+over(o, [.55, .95, 1], cut, 0, 0, .3);
+o.e = cl(cut + halo * .13 * inn, 0, 1);
+};
+});
+add('rigblade', 'Blade, fuller and ground edge', { g: 3, mm: 50, dep: 2.4, tint: [.72, .73, .75] }, (P, s) => (u, v, o) => {
+const y = Math.abs(v - .5) * 2, n1 = fbm(u, v, 4, 3, s), f = vn(u * 120, v * 120, 120, 120, s + 4), al = vn(u * 5, v * 460, 5, 460, s + 1), ac = vn(u * 420, v * 6, 420, 6, s + 2);
+const full = y < .3 ? Math.sqrt(Math.max(0, 1 - (y / .3) ** 2)) : 0, bev = ss(.62, 1, y), step = ss(.6, .625, y), hone = ss(.93, .945, y);
+let h = .82 - .42 * full + (y > .3 && y < .36 ? .05 * Math.sin((y - .3) / .06 * PI) : 0);
+if (y > .62)
+h = .82 - .62 * Math.pow((y - .62) / .38, 1.1) - .12 * ss(.93, 1, y);
+const gr = step > .5 ? ac : al;
+h += .006 * gr;
+put(o, [.72, .73, .75], .84 + .14 * gr + .08 * (n1 - .5) + .1 * step, h, (full > 0 ? .3 : step > .5 ? .2 : .26) + .14 * gr * (step > .5 ? .8 : 1) - .1 * hone, 1, 1);
+over(o, [.3, .27, .24], full * .22 * n1, .5, .9, .4);
+over(o, [.4, .33, .27], ss(.66, .8, fbm(u, v, 9, 3, s + 6)) * (1 - step) * .35, .3, .8, .5);
+});
+add('rigblued', 'Gun finish: polished blue', { g: 3, mm: 50, dep: .015, tint: [.075, .09, .15] }, (P, s) => (u, v, o) => {
+const n1 = fbm(u, v, 3, 4, s), al = vn(u * 12, v * 640, 12, 640, s + 1) * .5 + vn(u * 30, v * 1000, 30, 1000, s + 2) * .5, sp = vn(u * 170, v * 170, 170, 170, s + 3);
+put(o, [.075, .09, .15], .95 + .12 * al + .5 * (n1 - .5), .5 + .4 * (al - .5), .19 + .08 * al + .1 * n1, 1, 1);
+over(o, [.2, .12, .14], ss(.55, .75, n1) * .3, .3);
+over(o, [.3, .3, .32], sp > .95 ? .5 : 0, 0, 1, .3);
+});
+add('rigphos', 'Gun finish: phosphate grey', { g: 3, mm: 50, dep: .06, tint: [.27, .28, .27] }, (P, s) => (u, v, o) => {
+vo(u * 230, v * 230, 230, 230, s, 1);
+const cr = hash(W.id, 1, s), n1 = fbm(u, v, 4, 4, s + 1), f = fbm(u, v, 90, 3, s + 2);
+put(o, [.27, .28, .27], .72 + .28 * cr + .3 * (n1 - .5) + .2 * (f - .5), .3 + .4 * cr + .2 * f, .7 + .12 * cr, .6, 1);
+over(o, [.12, .125, .12], ss(.55, .8, n1) * .3, .5, .6, .6);
+});
+add('rigceramic', 'Gun finish: ceramic coat', { g: 3, mm: 50, dep: .05, tint: [.43, .37, .27] }, (P, s) => (u, v, o) => {
+const p1 = fbm(u, v, 150, 3, s), n1 = fbm(u, v, 3, 3, s + 1), sp = vn(u * 400, v * 400, 400, 400, s + 2);
+put(o, [.43, .37, .27], .92 + .08 * n1 + .1 * (sp - .5) + .05 * (p1 - .5), .3 + .6 * p1 + .08 * sp, .56 + .1 * p1, .05, 1);
+});
+add('rigwear', 'Edge-wear layer', { g: 3, mm: 500, dep: .4, tint: [.12, .13, .14], p: [['worn', 'Worn', 0, 1, .01, .5]] }, (P, s) => {
+const R = rng(s + 11), L = [];
+for (let i = 0; i < 130; i++) {
+const x = R(), y = R(), a = R() < .7 ? (R() - .5) * .5 : R() * PI, l = .02 + .16 * R() * R(), w = .0003 + .0009 * R();
+let q = [x, y];
+for (let k = 1; k <= 5; k++) {
+const p = [x + Math.cos(a + .04 * k) * l * k / 5, y + Math.sin(a + .04 * k) * l * k / 5];
+L.push([...q, ...p, w * Math.sin(k * .55), w * Math.sin((k + 1) * .5)]);
+q = p;
+}
+}
+const dist = curves(L, 32);
+return (u, v, o) => {
+const n1 = fbm(u, v, 4, 5, s), n2 = fbm(u, v, 22, 4, s + 1);
+vo(u * 46 + n2 * .8, v * 46 + n1 * .8, 46, 46, s + 2, 1);
+const chip = hash(W.id, 1, s) > .55 ? ss(.55, .1, W.d1 + (n2 - .5) * .6) : 0, sc = ss(.0009, -.0002, dist(u, v)), fine = vn(u * 260, v * 260, 260, 260, s + 3);
+const f = cl(.1 + .62 * n1 + .28 * (n2 - .5) + .32 * chip * ss(.35, .6, n1) + .5 * sc + .04 * (fine - .5), 0, 1), w = ss(1 - P.worn * .94 - .02, 1 - P.worn * .94 + .02, f);
+put(o, [.12, .13, .14], .9 + .2 * n2, .7 - .5 * w + .05 * fine, .5 + .1 * n2, .1, 1);
+over(o, BARE, w * (.8 + .2 * fine), 0, 1, .32);
+o.w = f;
+};
+});
+const run = (id, N, P, s, y0, y1, extra) => {
+const px = REG[id](P, s, N), n = (y1 - y0) * N, M = { alb: new Float32Array(n * 3), h: new Float32Array(n), r: new Float32Array(n), m: new Float32Array(n), e: new Float32Array(n), t: new Float32Array(n) }, o = { r: 0, g: 0, b: 0, h: 0, ro: .9, m: 0, e: 0, t: 1, w: 0 };
+if (extra)
+M.w = new Float32Array(n);
+for (let y = y0, i = 0; y < y1; y++)
+for (let x = 0; x < N; x++, i++) {
+o.e = o.w = 0;
+px((x + .5) / N, (y + .5) / N, o);
+M.alb[i * 3] = cl(o.r, 0, 1);
+M.alb[i * 3 + 1] = cl(o.g, 0, 1);
+M.alb[i * 3 + 2] = cl(o.b, 0, 1);
+M.h[i] = o.h;
+M.r[i] = cl(o.ro, .03, 1);
+M.m[i] = cl(o.m, 0, 1);
+M.e[i] = cl(o.e, 0, 1);
+M.t[i] = cl(o.t, 0, 1);
+if (extra)
+M.w[i] = o.w;
+}
+return M;
+};
+const was = self.onmessage;
+self.onmessage = e => {
+const m = e.data;
+if (!m || m.type !== 'gen' || !NAMES.has(m.preset))
+return was.call(self, e);
+try {
+const M = run(m.preset, m.N, m.P, m.seed, m.y0, m.y1);
+postMessage({ id: m.id, ...M, nup: null, img: false }, [M.alb.buffer, M.h.buffer, M.r.buffer, M.m.buffer, M.e.buffer, M.t.buffer]);
+}
+catch (err) {
+postMessage({ id: m.id, error: String(err && err.message || err) });
+}
+};
+T.rig = { names: [...NAMES], run, has: id => NAMES.has(id),
+depth: id => NAMES.has(id) ? META.find(m => m.id === id).look.depth : .05,
+shade(id, occ) {
+if (!NAMES.has(id))
+return occ;
+const k = Math.min(1.5, .12 + META.find(m => m.id === id).look.depth * 14);
+for (let i = 0; i < occ.length; i++)
+occ[i] = (1 - Math.exp(-occ[i] * k)) / 2.2;
+return occ;
+} };
+};
+const PTG_ALL = { src: () => `(${PTG_MAKE.toString()})(self,(m,t)=>postMessage(m,t||[])).more(${PTG_RIG.toString()});`, make: (port, post) => PTG_MAKE(port, post).more(PTG_RIG) };
+if (typeof PTG !== 'undefined' && PTG.more)
+PTG.more(PTG_RIG);
 const PE_MATLIB = (() => {
 const G = { M: 'Metal', S: 'Stone and masonry', W: 'Wood', P: 'Plastic and rubber', C: 'Glass and gems', L: 'Liquid, ice and snow', F: 'Fabric and leather', N: 'Ground and plants', O: 'Organic', X: 'Paint and special', R: 'Roads and paving',
-B: 'Walls and roofs', I: 'Interior finishes', A: 'Skin and creatures', V: 'Vehicles and armour', K: 'Spacecraft' };
+B: 'Walls and roofs', I: 'Interior finishes', A: 'Skin and creatures', V: 'Vehicles and armour', K: 'Spacecraft', T: 'Rig and hull detail' };
 const defaults = { metal: 0, rough: .5, ior: 1.5, spec: 1, coat: 0, coatRough: .06, sheen: 0, sheenColor: '#ffffff', sss: 0, sssColor: '#ffffff', trans: 0, absorb: '#ffffff', depth: 1, disp: 0, thin: 0,
 emit: '#000000', glow: 0, emitMask: 0, aniso: 0, film: 0, filmNm: 380, pattern: 'none', scale: 1, amount: .5, variant: 0, bump: .5, color2: '#808080', rough2: -1, metal2: -1, ptg: '', ptgP: null, ptgIso: 0, ptgAuto: 1, ptgMetal: -1, ptgTint: 0, ptgPuddle: 0,
 density: 1000, friction: .5, bounce: .3, frictionRule: 'average', bounceRule: 'average', hit: 'concrete' };
@@ -3164,6 +4179,51 @@ M('train.fluted_steel', 'Subway car (fluted stainless)', 'V', '#c9cacb', { metal
 M('train.coal_wagon', 'Coal wagon (rust and black dust)', 'V', '#7c4226', { rough: .95, pattern: 'patches', color2: '#141212', rough2: 1, amount: .5, scale: 1.1, bump: .5, ...steel });
 M('boat.sail', 'Racing sail (carbon and film)', 'V', '#2b2b2e', { rough: .3, sss: .4, sssColor: '#fff4d8', pattern: 'mesh', color2: '#dedac8', amount: 0, scale: .7, bump: .15, ...cloth });
 M('boat.kayak', 'Kayak plastic (red and yellow swirl)', 'V', '#e8a010', { rough: .42, pattern: 'spots', variant: 2, color2: '#c8201c', amount: .3, scale: .6, bump: .03, ...plas });
+const gm = { density: 7850, friction: .45, bounce: .35, hit: 'metal' }, flsh = { density: 1100, friction: .5, bounce: .2, hit: 'flesh' }, rig = (id, name, color, ptg, ptgP, o) => M(id, name, 'T', color, { pattern: 'none', ptg, ptgP, ...o });
+rig('wrap.wire_gold', 'Wire wrap (twisted gold)', '#d49e3d', 'rigwire', { metal: 'gold' }, { metal: 1, rough: .3, ...gm, density: 19300 });
+rig('wrap.wire_steel', 'Wire wrap (twisted steel)', '#a8abb0', 'rigwire', { metal: 'steel' }, { metal: 1, rough: .3, ...gm });
+rig('wrap.leather_strip', 'Leather strip wrap (spiral)', '#5c331c', 'rigstrip', null, { rough: .62, density: 860, friction: .7, bounce: .15, hit: 'cloth' });
+rig('wrap.cord_diamond', 'Flat cord wrap (diamond gaps)', '#171a24', 'rigcord', null, { rough: .85, density: 900, friction: .75, bounce: .1, hit: 'cloth' });
+rig('wrap.paracord', 'Paracord wrap', '#4a4f30', 'rigpara', null, { rough: .82, density: 1000, friction: .7, bounce: .1, hit: 'cloth' });
+rig('grip.stippled', 'Grip, stippled polymer', '#161617', 'rigstipple', null, { rough: .75, ptgIso: 1, density: 1140, friction: .75, bounce: .3, hit: 'plastic' });
+rig('grip.checkered', 'Grip, checkered wood', '#5c3017', 'rigchecker', null, { rough: .5, density: 650, friction: .7, bounce: .3, hit: 'wood' });
+rig('grip.ribbed', 'Grip, ribbed rubber', '#131314', 'rigrubber', null, { rough: .8, density: 1150, friction: 1, bounce: .6, hit: 'rubber' });
+rig('mech.hex_bolts', 'Bolt rows (hex heads)', '#5c6166', 'righex', null, { rough: .5, ...gm });
+rig('mech.socket_screws', 'Screw rows (socket heads)', '#5c6166', 'rigsocket', null, { rough: .5, ...gm });
+rig('mech.flush_screws', 'Screw rows (flush, cross slot)', '#5c6166', 'rigflush', null, { rough: .5, ...gm });
+rig('mech.vent_slats', 'Vent slats', '#4c5257', 'rigslats', null, { rough: .5, ...gm });
+rig('mech.louvres', 'Pressed louvres', '#6b6e69', 'riglouvre', null, { rough: .5, ...gm });
+rig('mech.shroud_round', 'Barrel shroud (round holes)', '#33363b', 'righoles', null, { metal: .9, rough: .4, ...gm });
+rig('mech.shroud_slots', 'Barrel shroud (slots)', '#33363b', 'rigslots', null, { metal: .9, rough: .4, ...gm });
+rig('mech.cooling_fins', 'Cooling fins (machined)', '#707378', 'rigfins', null, { metal: .95, rough: .4, ...gm, density: 2700 });
+rig('mech.rail', 'Accessory rail (cross slots)', '#242526', 'rigrail', null, { metal: .75, rough: .5, ...gm, density: 2750 });
+rig('mech.braided_hose', 'Hoses in steel braid', '#999ca1', 'rigbraid', null, { metal: 1, rough: .35, density: 3000, friction: .5, bounce: .3, hit: 'metal' });
+rig('mech.cable_bundle', 'Cable bundle (strapped)', '#121213', 'rigcables', null, { rough: .45, density: 1900, friction: .6, bounce: .3, hit: 'rubber' });
+rig('mech.bellows', 'Bellows joint (rubber)', '#1a1a1b', 'rigbellows', null, { rough: .6, density: 1200, friction: .9, bounce: .6, hit: 'rubber' });
+rig('mech.panel_hatches', 'Panel lines with access hatches', '#8c9194', 'righatch', null, { rough: .5, ...gm, density: 2750 });
+rig('ship.machinery_a', 'Dense hull machinery A', '#6b7075', 'rigmachine', { part: 'a' }, { metal: .35, rough: .5, ...gm });
+rig('ship.machinery_b', 'Dense hull machinery B', '#6b7075', 'rigmachine', { part: 'b' }, { metal: .35, rough: .5, ...gm });
+rig('ship.machinery_c', 'Dense hull machinery C', '#6b7075', 'rigmachine', { part: 'c' }, { metal: .35, rough: .5, ...gm });
+rig('ship.machinery_d', 'Dense hull machinery D', '#6b7075', 'rigmachine', { part: 'd' }, { metal: .35, rough: .5, ...gm });
+rig('ship.windows_low', 'Lit window rows (sparse)', '#666b73', 'rigwindows', { decks: 6, lit: .5 }, { metal: .25, rough: .5, emit: '#ffffff', glow: 2, emitMask: 2, ...gm });
+rig('ship.windows_mid', 'Lit window rows (medium)', '#666b73', 'rigwindows', { decks: 12, lit: .62 }, { metal: .25, rough: .5, emit: '#ffffff', glow: 2, emitMask: 2, ...gm });
+rig('ship.windows_high', 'Lit window rows (dense)', '#666b73', 'rigwindows', { decks: 24, lit: .72 }, { metal: .25, rough: .5, emit: '#ffffff', glow: 2, emitMask: 2, ...gm });
+rig('ship.armour_layers', 'Hull armour, layered with seams', '#787d80', 'rigarmour', null, { metal: .3, rough: .5, ...gm });
+rig('ship.pipe_runs', 'Pipe and conduit runs', '#737575', 'rigpipes', null, { metal: .35, rough: .5, ...gm });
+rig('ship.hangar_trim', 'Hangar and docking-bay trim', '#80858a', 'righangar', null, { metal: .25, rough: .5, emit: '#ffffff', glow: 2, emitMask: 2, ...gm });
+rig('alien.carapace', 'Carapace, overlapping plates', '#33261a', 'rigcarapace', null, { rough: .4, coat: .25, coatRough: .25, ...flsh, density: 1300 });
+rig('alien.sinew', 'Sinew and tendon (ribbed)', '#9e4d40', 'rigsinew', null, { rough: .35, sss: .3, sssColor: '#d86a50', ...flsh });
+rig('alien.vein_flesh', 'Wet flesh with glowing veins', '#6b1f21', 'rigflesh', null, { rough: .2, coat: .4, coatRough: .1, sss: .25, sssColor: '#c83020', emit: '#ffc890', glow: 2.6, emitMask: 2, ...flsh });
+rig('alien.bone_cracked', 'Bone, porous and cracked', '#ccbd9c', 'rigbone', null, { rough: .6, sss: .25, sssColor: '#f0dcb0', density: 1900, friction: .5, bounce: .25, hit: 'stone' });
+rig('alien.spines', 'Rows of small spines', '#3d2e29', 'rigspines', null, { rough: .4, ...flsh });
+rig('alien.suckers', 'Rows of suckers', '#75333d', 'rigsuckers', null, { rough: .3, coat: .3, coatRough: .15, sss: .3, sssColor: '#e07060', ...flsh, friction: 1 });
+rig('blade.scrollwork', 'Engraved scrollwork (steel)', '#b3b0a8', 'rigscroll', null, { metal: 1, rough: .3, ...gm });
+rig('blade.sign_band', 'Sign band (glowing, invented marks)', '#4d4f57', 'rigrunes', null, { metal: .95, rough: .4, emit: '#59d9ff', glow: 3, emitMask: 2, ...gm });
+rig('blade.fuller', 'Blade with fuller and ground edge', '#b8babf', 'rigblade', null, { metal: 1, rough: .25, ...gm });
+rig('finish.blued', 'Gun finish, polished blue', '#131726', 'rigblued', null, { metal: 1, rough: .28, ...gm });
+rig('finish.phosphate', 'Gun finish, phosphate grey', '#454745', 'rigphos', null, { metal: .6, rough: .75, ptgIso: 1, ...gm });
+rig('finish.ceramic', 'Gun finish, ceramic coat (tan)', '#6e5e45', 'rigceramic', null, { rough: .6, ptgIso: 1, ...gm });
+rig('finish.edge_wear', 'Edge wear over dark paint', '#1f2124', 'rigwear', null, { rough: .5, ptgIso: 1, ...gm });
 const byId = new Map(list.map((m, i) => [m.id, i]));
 const byName = new Map(list.map((m, i) => [m.name.toLowerCase(), i]));
 const lin = h => {
@@ -3240,7 +4300,7 @@ const nu = [32, 64, 128, 256][detail], nv = nu / 2, A = this._acc(), R = 1;
 for (let j = 0; j <= nv; j++)
 for (let i = 0; i <= nu; i++) {
 const th = j / nv * Math.PI, ph = i / nu * Math.PI * 2, st = Math.sin(th), n = [st * Math.cos(ph), Math.cos(th), st * Math.sin(ph)];
-A.v([n[0] * R, n[1] * R, n[2] * R], n, [-Math.sin(ph), 0, Math.cos(ph)], [i / nu, 1 - j / nv], -1);
+A.v([n[0] * R, n[1] * R, n[2] * R], n, [Math.sin(ph), 0, -Math.cos(ph)], [1 - i / nu, 1 - j / nv]);
 }
 for (let j = 0; j < nv; j++)
 for (let i = 0; i < nu; i++) {
@@ -3376,7 +4436,7 @@ for (let j = 0; j < n; j++) {
 const p = prof[Math.max(0, j - 1)], q = prof[Math.min(n - 1, j + 1)], dr = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dr, dy) || 1, nr = prof[j][2] != null ? prof[j][2] : dy / l, ny = prof[j][3] != null ? prof[j][3] : -dr / l;
 for (let i = 0; i <= nu; i++) {
 const a = i / nu * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
-A.v([prof[j][0] * c, prof[j][1], prof[j][0] * s], [nr * c, ny, nr * s], [-s, 0, c], [i / nu, len[j] / len[n - 1]], -1);
+A.v([prof[j][0] * c, prof[j][1], prof[j][0] * s], [nr * c, ny, nr * s], [s, 0, -c], [1 - i / nu, len[j] / len[n - 1]]);
 }
 }
 for (let j = 0; j < n - 1; j++)
@@ -3472,7 +4532,7 @@ let T = j ? Ps.map((v, k) => c * v - sn * Pt[k]) : [1, 0, 0];
 const d = T[0] * N[0] + T[1] * N[1] + T[2] * N[2];
 T = T.map((v, k) => v - N[k] * d);
 l = Math.hypot(T[0], T[1], T[2]);
-A.v([G[p], G[p + 1], G[p + 2]], N, [T[0] / l, T[1] / l, T[2] / l], [.5 + s * c / (2 * S), .5 + s * sn / (2 * S)], -1);
+A.v([G[p], G[p + 1], G[p + 2]], N, [-T[0] / l, -T[1] / l, -T[2] / l], [.5 - s * c / (2 * S), .5 + s * sn / (2 * S)]);
 }
 }
 }
@@ -3487,7 +4547,7 @@ let T = j ? Ps.map((v, k) => c * v - sn * Pt[k]) : [1, 0, 0];
 const d = T[0] * N[0] + T[1] * N[1] + T[2] * N[2];
 T = T.map((v, k) => v - N[k] * d);
 l = Math.hypot(...T);
-A.v(p, N, T.map(v => v / l), [.5 + s * c / (2 * S), .5 + s * sn / (2 * S)], -1);
+A.v(p, N, T.map(v => -v / l), [.5 - s * c / (2 * S), .5 + s * sn / (2 * S)]);
 }
 for (let j = 0; j < nr; j++)
 for (let i = 0; i < nu; i++) {
@@ -3989,7 +5049,7 @@ float mmPomSh(vec2 uv,float h0,vec3 L){
     if(df>0.) s=max(s,df*uPom.w*(1.-float(i)/n)); p+=du; hh+=dh; }
   return 1.-clamp(s,0.,1.); }
 /* one lay of the maps (weight w): where the view ray lands, then colour, normal, occlusion, roughness, self-shadow and puddle there */
-struct MMS{ vec3 alb; vec3 n; float ao; float ro; float sh; float wet; float h; };
+struct MMS{ vec3 alb; vec3 n; float ao; float ro; float sh; float wet; float h; vec2 mg; };
 void mmLay(inout MMS S,float w,vec2 uv,vec2 gx,vec2 gy,vec3 T,vec3 B,vec3 Ng,vec3 V,vec3 L){
   mmGX=gx; mmGY=gy; float lod=log2(max(length(gx),length(gy))*uTex.z+1e-8);
   mmLod=lod; mmPx=max(min(length(gx),length(gy))*uTex.z,1e-4); mmFk=1.-smoothstep(uTex.w,uTex.w+1.5,lod); mmDep=uTex.x*mmFk;   /* the relief fades out where the height map is seen small */
@@ -4000,6 +5060,7 @@ void mmLay(inout MMS S,float w,vec2 uv,vec2 gx,vec2 gy,vec3 T,vec3 B,vec3 Ng,vec
   tn.xy*=uTex.y; float sh=1.;
   if(uPom.w>0.&&uPom.x>1.5){ vec3 Lt=normalize(vec3(dot(L,T),dot(L,B),dot(L,Ng))); if(Lt.z>0.) sh=mmPomSh(t,1.-dh,Lt); }
   float wet=uWet.x>0.?smoothstep(1.-uWet.x-.012,1.-uWet.x+.002,dh):0.;
+  if(uSurf2.z<0.) S.mg+=textureGrad(uTOrh,t,gx,gy).ba*w;                  /* a texture with its own metal and glow maps */
   a*=uTint*(1.-min(.55,(1.-m2.r)*uCav));                              /* crevices a little darker, as scanned textures have them */
   S.alb+=a*w; S.n+=normalize(T*tn.x+B*tn.y+Ng*tn.z)*w; S.ao+=clamp(1.-(1.-m2.r)*uWet.w,0.,1.)*w; S.ro+=m2.g*w; S.sh+=sh*w; S.wet+=wet*w; S.h+=(1.-dh)*w; }
 `;
@@ -4097,7 +5158,7 @@ void main(){
   float gz=smoothstep(.03,.32,dot(Ng,V)); /* bumps fade out towards the silhouette, where a bump worked out from screen neighbours goes wild */
   vec3 hot=vec3(0.);
   if(uTexOn==1){ /* the baked maps */
-    MMS S; S.alb=vec3(0.); S.n=vec3(0.); S.ao=0.; S.ro=0.; S.sh=0.; S.wet=0.; S.h=0.;
+    MMS S; S.alb=vec3(0.); S.n=vec3(0.); S.ao=0.; S.ro=0.; S.sh=0.; S.wet=0.; S.h=0.; S.mg=vec2(0.);
     if(!tri) mmLay(S,1.,uvm,gmx,gmy,T0,B0,Ng,V,uKeyD);
     else {
       if(LK_HJOIN){ vec3 t2=clamp((an-(max(an.x,max(an.y,an.z))-.24))/.24,0.,1.);   /* where two lays meet the higher one shows: stones stay whole */
@@ -4106,10 +5167,10 @@ void main(){
       if(tw.x>0.) mmLay(S,tw.x,pX,vec2(-sg.x*dOx.z,dOx.y),vec2(-sg.x*dOy.z,dOy.y),TX,BX,Ng,V,uKeyD);
       if(tw.y>0.) mmLay(S,tw.y,pY,vec2(dOx.x,-sg.y*dOx.z),vec2(dOy.x,-sg.y*dOy.z),TY,BY,Ng,V,uKeyD);
       if(tw.z>0.) mmLay(S,tw.z,pZ,vec2(sg.z*dOx.x,dOx.y),vec2(sg.z*dOy.x,dOy.y),TZ,BZ,Ng,V,uKeyD); }
-    base=S.alb; rough=clamp(S.ro,.03,1.); psh=S.sh; wet=S.wet; metal=uSurf2.z; N=normalize(S.n);
+    base=S.alb; rough=clamp(S.ro,.03,1.); psh=S.sh; wet=S.wet; metal=uSurf2.z<0.?S.mg.x:uSurf2.z; N=normalize(S.n);
     if(LK_HOLE){ hole=1.-smoothstep(uLkC.x*.5-.08,uLkC.x*.5+.08,textureGrad(uTH,uvm,gmx,gmy).r); if(hole>.98) discard; }
     ao=mix(S.ao,1.,uSss.a*.7);                                   /* light under the surface fills the hollows (snow, wax, marble) */
-    hot=base*smoothstep(.03,.15,base.r-base.b*2.)*3.;            /* where the colour map itself is red-hot */
+    hot=uSurf2.z<0.?base*S.mg.y*1.6:base*smoothstep(.03,.15,base.r-base.b*2.)*3.;            /* where the colour map itself is red-hot */
     /* a fine grain that only shows close up, where the maps run out of detail (rough surfaces only) */
     float px=max(length(dFdx(vP)),length(dFdy(vP))), gk=uWet.z*smoothstep(.0007,.00025,px)*smoothstep(.25,.7,rough)*(1.-wet);
     float gn=mmN(vO*900.)*.65+mmN(vO*2300.)*.35*smoothstep(.0003,.0001,px);
@@ -4175,7 +5236,7 @@ void main(){
   if(LK_GLINT) col+=uKeyC*sh*smoothstep(0.,.15,nl)*uLkB.w*mmGlint(vO,Ng,H)*mix(vec3(1.),base*1.5,metal*.7+.2);
   /* glow: uEmit.a 0 all over, 1 in the pattern's cracks, 2 where the second colour is not. Under baked maps a masked glow follows the map's
      own hot colours instead (lava), as strong as the material's glow. */
-  vec3 lum=uTexOn==1&&uEmit.a>.5?hot*dot(uEmit.rgb,vec3(.5)):uEmit.rgb*(uEmit.a<.5?1.:uEmit.a<1.5?pt.e:1.-pt.m); if(LK_FLOW) lum*=mmFlow(vO,uPatP.w); col+=lum;
+  vec3 lum=uTexOn==1&&uEmit.a>.5?hot*(uSurf2.z<0.?uEmit.rgb:vec3(dot(uEmit.rgb,vec3(.5)))):uEmit.rgb*(uEmit.a<.5?1.:uEmit.a<1.5?pt.e:1.-pt.m); if(LK_FLOW) lum*=mmFlow(vO,uPatP.w); col+=lum;
   if(uOut==1){ col*=uExpo; col=clamp((col*(2.51*col+.03))/(col*(2.43*col+.59)+.14),0.,1.); col=pow(col,vec3(1./2.2)); }
   if(uFast2.z>.5) col=vec3(mmIt);                               /* for measuring: the picture is the number of relief steps taken */
   o=vec4(col,uOut==1?1.:1.+max(lum.r,max(lum.g,lum.b))); if(LK_HOLE&&hole>0.) o.a=1.-hole; }`;
@@ -4214,7 +5275,10 @@ lilypads: [1.5, 8], duckweed: [.5, 3], peatbog: [2, 90], reedbed: [1.5, 60], swa
 flagstone: [p => p.count * .35, 14], ashlar: [p => p.rows * .3, 20], perforated: [p => p.holes * .012, 2], welded: [p => p.panels * .6, 4], circuit: [.12, 1], hazard: [1.5, 2], tyre: [.3, 9], carpet: [.8, 6], terrazzo: [1, .4], marble: [p => p.tiles > 1 ? p.tiles * .6 : 1.5, .6], mosaic: [p => p.tiles * .02, 1.5], floorboards: [p => p.boards * .12, 2],
 rubberfloor: [p => p.studs * .05, 2.5], burlap: [p => p.threads * ({ jute: .0025, canvas: .0016, wool: .002, denim: .001 })[p.cloth], .8], leather: [.25, .6], quilted: [p => p.size * .12, 18], lava: [3, 120], rockface: [4, 220], scoria: [.6, 25], crystals: [.4, 60], seafloor: [2, 90], scales: [p => p.rows * .05, 6], bark: [.8, 35],
 honeycomb: [p => ({ large: .06, medium: .08, small: .1 })[p.size], 6], organic: [.8, 25], chippedpaint: [1, 1.5], fancobble: [p => p.fans * .6, 14], interlock: [p => p.units * .2, 6], thatch: [1.6, 60], siding: [p => p.boards * ({ clap: .12, shake: .15, batten: .28 })[p.style], 14], facade: [p => p.floors * 3.5, 120], mossycliff: [4, 220], moon: [20, 900],
-granite: [.6, .2], travertine: [p => p.tiles > 1 ? p.tiles * .6 : 1.5, 1], plaid: [p => p.repeat * .15, .7], wicker: [p => p.strands * .014, 6], fracturedice: [1.2, 8] };
+granite: [.6, .2], travertine: [p => p.tiles > 1 ? p.tiles * .6 : 1.5, 1], plaid: [p => p.repeat * .15, .7], wicker: [p => p.strands * .014, 6], fracturedice: [1.2, 8],
+rigwire: [.024, 1.2], rigstrip: [.06, 1.8], rigcord: [.045, 2.6], rigpara: [.032, 2], rigstipple: [.03, .8], rigchecker: [.03, .9], rigrubber: [.04, 2.2], righex: [.12, 9], rigsocket: [.12, 10], rigflush: [.12, 3], rigslats: [.16, 16], riglouvre: [.16, 11], righoles: [.06, 3.5], rigslots: [.096, 4], rigfins: [.06, 12], rigrail: [.06, 5],
+rigbraid: [.048, 7], rigcables: [.06, 11], rigbellows: [.08, 9], righatch: [1.2, 12], rigmachine: [4, 260], rigwindows: [24, 220], rigarmour: [8, 160], rigpipes: [2, 170], righangar: [6, 240], rigcarapace: [.12, 6], rigsinew: [.08, 4], rigflesh: [.1, 5], rigbone: [.08, 2], rigspines: [.04, 5], rigsuckers: [.12, 7],
+rigscroll: [.08, .5], rigrunes: [.09, 1.2], rigblade: [.05, 2.4], rigblued: [.05, .015], rigphos: [.05, .06], rigceramic: [.05, .05], rigwear: [.5, .4] };
 const PAT = { none: [[1, 1], [1, 1], 0], brushed: [[.3, .3], [2, 2], .3], pitted: [[.11, .11], [6, 6], 2.5], patches: [[.45, .45], [3, 3], 1.5], spangle: [[.11, .11], [6, 6], 1.2], speckle: [[.16, .16], [6, 6], 1.5], brick: [[.675, .45], [2, 3], 10], veins: [[.5, .5], [3, 3], .5],
 strata: [[.4, .4], [3, 3], 10], wood: [[.2, .6], [3, 2], .8], tiles: [[.8, .8], [1, 1], 2], weave: [[.05, .05], [5, 5], .7], fuzz: [[.09, .09], [4, 4], 3], leather: [[.06, .06], [6, 6], .6], flakes: [[.1, .1], [2, 2], 0], carbon: [[.056, .056], [6, 6], .3], cracks: [[.45, .45], [3, 3], 15], grains: [[.14, .14], [6, 6], 4],
 bark: [[.4, .4], [2, 2], 25], ripples: [[.5, .5], [4, 4], 15], cells: [[.07, .07], [6, 6], 2], stones: [[.18, .18], [6, 6], 14], stripes: [[.6, .6], [3, 3], 1], spots: [[.4, .4], [4, 4], 1], scales: [[.2, .2], [4, 4], 4], camo: [[1, 1], [3, 3], 0], wrinkles: [[.2, .2], [5, 5], 2], nebula: [[.6, .6], [3, 3], 0],
@@ -4280,10 +5344,12 @@ plastic: ['plastic', 'shatter', 45, .02, .3, .6, 'own', .05, 0, 8], softplastic:
 cloth: ['fibre', 'tear', 30, .05, .8, 0, 'own', .05, 0, 4], leather: ['hide', 'tear', 25, .05, .5, 0, '#a98a62', .02, 0, 3], paper: ['card', 'tear', 20, .03, .4, 0, '#d8c8a8', .1, 0, 8], asphalt: ['asphalt', 'crumble', 2, .06, .5, .3, '#4a4846', .5, 0, 12], shingle: ['felt', 'tear', 5, .08, .35, .2, '#4b4742', .3, 0, 8], slate: ['slate', 'shatter', 50, .04, .25, .9, 'own', .3, 0, 10],
 thatch: ['straw', 'tear', .5, .1, .5, 0, '#c0a468', .6, 0, 20], wool: ['wool', 'tear', .05, .05, .4, 0, '#f0cfcc', .4, 0, 10], earth: ['earth', 'crumble', .05, .02, .25, 0, '#80664a', .8, 0, 20], sand: ['sand', 'crumble', .01, .005, .06, 0, '#cdb68a', 1, 0, 30], plant: ['earth', 'tear', .5, .02, .3, 0, '#6a7040', .2, 0, 14], gravel: ['stone', 'crumble', .02, .02, .06, .2, 'own', .6, .05, 30],
 ice: ['ice', 'shatter', 1.5, .03, .5, .8, '#eaf4fa', .4, 0, 16], snow: ['snow', 'crumble', .05, .03, .4, 0, '#f4f8fc', 1, 0, 20], liquid: ['own', 'splash', 0, .01, .1, 0, 'own', 0, 0, 20], flesh: ['flesh', 'tear', 2, .03, .3, 0, 'own', 0, 0, 6], food: ['own', 'crumble', .3, .01, .1, 0, 'own', .05, 0, 10], energy: ['own', 'none', 0, 0, 0, 0, 'own', 0, 0, 0] };
-const GROUP = { Metal: 'metal', 'Stone and masonry': 'stone', Wood: 'wood', 'Plastic and rubber': 'plastic', 'Glass and gems': 'gem', 'Liquid, ice and snow': 'liquid', 'Fabric and leather': 'cloth', 'Ground and plants': 'earth', Organic: 'food', 'Paint and special': 'metal', 'Roads and paving': 'concrete', 'Walls and roofs': 'concrete', 'Interior finishes': 'board', 'Skin and creatures': 'flesh', 'Vehicles and armour': 'sheet', Spacecraft: 'metal' };
+const GROUP = { Metal: 'metal', 'Stone and masonry': 'stone', Wood: 'wood', 'Plastic and rubber': 'plastic', 'Glass and gems': 'gem', 'Liquid, ice and snow': 'liquid', 'Fabric and leather': 'cloth', 'Ground and plants': 'earth', Organic: 'food', 'Paint and special': 'metal', 'Roads and paving': 'concrete', 'Walls and roofs': 'concrete', 'Interior finishes': 'board', 'Skin and creatures': 'flesh', 'Vehicles and armour': 'sheet', Spacecraft: 'metal', 'Rig and hull detail': 'metal' };
 const NAMED = { gem: 'gem.diamond', food: 'food.strawberry prop.play_dough', plastic: 'plastic.toy_brick car.tail_light car.headlight car.indicator car.reflector car.matrix_led car.grille special.led', sheet: 'plane.skin plant.excavator plant.bucket plant.hydraulic ship.barnacles paint.enamel train.coal_wagon', cloth: 'truck.curtain space.quilt_blanket space.mli_black space.gold_foil space.solar_sail boat.sail wood.wicker wood.white_wicker',
 liquid: 'special.oil_slick', plant: 'organic.leaf', leather: 'car.seat_perforated', rubber: 'boat.inflatable prop.basketball prop.football prop.beach_ball', flesh: 'organic.skin special.alien special.toxic special.beetle organic.scales organic.snake', wood: 'paint.piano special.urushi', composite: 'special.circuit prop.pcb_black tank.composite', board: 'paint.whiteboard', softplastic: 'plastic.polycarbonate fabric.bubble_wrap',
 ice: 'ground.hail', glass: 'space.cryo_pod car.dash_screen', laminated: 'space.suit_visor', metal: 'prop.wine_cork_foil' };
+Object.assign(NAMED, { cloth: NAMED.cloth + ' wrap.cord_diamond wrap.paracord', leather: NAMED.leather + ' wrap.leather_strip', plastic: NAMED.plastic + ' grip.stippled mech.cable_bundle', darkwood: 'grip.checkered', rubber: NAMED.rubber + ' grip.ribbed mech.bellows', flesh: NAMED.flesh + ' alien.carapace alien.sinew alien.vein_flesh alien.spines alien.suckers', softstone: 'alien.bone_cracked',
+armour: 'ship.armour_layers', sheet: NAMED.sheet + ' mech.vent_slats mech.louvres mech.panel_hatches ship.machinery_a ship.machinery_b ship.machinery_c ship.machinery_d ship.windows_low ship.windows_mid ship.windows_high ship.hangar_trim', solidmetal: 'blade.scrollwork blade.sign_band blade.fuller finish.blued finish.phosphate finish.ceramic mech.rail' });
 const byName = new Map(Object.entries(NAMED).flatMap(([k, v]) => v.split(' ').filter(Boolean).map(id => [id, k])));
 const RULE = [[/^skin|^hide|^scale|^feather|^insect|^sea\.|^beast\.(?!ghost)/, 'flesh'], [/brick(?!_street)|sooty|pave\.basket|pave\.charcoal/, 'brick'], [/road\.brick_street|pave\.brick/, 'brick'], [/cmu|split_block|hazard_painted/, 'block'], [/concrete|aggregate|pave\.(slabs|hex|interlock|tactile|grass)|road\.(railway|tram)|interior\.grout|special\.hazard|pebbledash/, 'concrete'], [/^stone\.asphalt|^road\.(asphalt|zebra|parking|speed|snowy|manhole|drain|runway|hard_court)/, 'asphalt'],
 [/^road\.(gravel|dirt|muddy|clay)/, 'earth'], [/^road\.(playground|running)/, 'rubber'], [/plaster(?!_peel)|stucco|render|^paint\.(wall|chalkboard)|plaster_peel|wallpaper/, 'plaster'], [/drywall|ceiling_tile/, 'drywall'], [/tile_(slate|terracotta|checker)|ceramic|zellige|mosaic|subway|penny|raku|terracotta/, 'tile'], [/porcelain|china|enamel$/, 'porcelain'],
@@ -4427,7 +5493,7 @@ let sets = null;
 const ptgDef = id => {
 if (typeof PTG !== 'undefined')
 return PTG.defaults(id);
-ptgDef.lib = ptgDef.lib || (typeof PTG_MAKE !== 'undefined' ? PTG_MAKE({}, () => { }) : { defaults: () => ({}) });
+ptgDef.lib = ptgDef.lib || (typeof PTG_MAKE !== 'undefined' ? PTG_ALL.make({}, () => { }) : { defaults: () => ({}) });
 return ptgDef.lib.defaults(id);
 };
 const patternSize = m => {
@@ -4813,7 +5879,7 @@ const local = msg => {
 if (!G.port) {
 G.port = {};
 G.out = [];
-PTG_MAKE(G.port, m => G.out.push(m));
+PTG_ALL.make(G.port, m => G.out.push(m));
 }
 G.out.length = 0;
 G.port.onmessage({ data: msg });
@@ -4826,7 +5892,7 @@ const pool = () => {
 if (G.wk || G.noWorker || typeof Worker === 'undefined')
 return G.wk;
 try {
-const url = URL.createObjectURL(new Blob([`(${PTG_MAKE.toString()})(self,(m,t)=>postMessage(m,t||[]));`], { type: 'text/javascript' })), W = G.wk = { list: [], waits: new Map(), id: 0 };
+const url = URL.createObjectURL(new Blob([PTG_ALL.src()], { type: 'text/javascript' })), W = G.wk = { list: [], waits: new Map(), id: 0 };
 const n = Math.max(1, Math.min(4, ((typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 2) - 1));
 for (let i = 0; i < n; i++) {
 const w = new Worker(url);
@@ -4858,6 +5924,7 @@ W.waits.set(msg.id, [res, rej]);
 W.list[i % W.list.length].postMessage(msg);
 });
 const ptgMaps = async (id, P, seed, N) => {
+const lib = typeof PTG !== 'undefined' ? PTG : G.lib || (G.lib = PTG_ALL.make({}, () => { }));
 const run = async (W) => {
 const k = Math.min(W ? W.list.length : 4, Math.ceil(N / 64)), step = Math.ceil(N / k), parts = [], jobs = [];
 for (let y0 = 0; y0 < N; y0 += step)
@@ -4869,8 +5936,12 @@ for (const j of jobs) {
 await new Promise(r => setTimeout(r, 0));
 parts.push(local({ ...j, id: 0 }));
 }
-const alb = new Float32Array(N * N * 3), h = new Float32Array(N * N), r = new Float32Array(N * N);
+const alb = new Float32Array(N * N * 3), h = new Float32Array(N * N), r = new Float32Array(N * N), met = parts[0].m ? new Float32Array(N * N) : null, lit = met && new Float32Array(N * N);
 parts.forEach((d, i) => {
+if (met) {
+met.set(d.m, jobs[i].y0 * N);
+lit.set(d.e, jobs[i].y0 * N);
+}
 alb.set(d.alb, jobs[i].y0 * N * 3);
 h.set(d.h, jobs[i].y0 * N);
 r.set(d.r, jobs[i].y0 * N);
@@ -4883,8 +5954,8 @@ hi = Math.max(hi, v);
 const s = hi > lo ? Math.min(1 / (hi - lo), 8) : 1;
 for (let i = 0; i < h.length; i++)
 h[i] = (h[i] - lo) * s;
-const pm = { type: 'post', h, N, D: .05, nup: false }, post = W ? await call(W, 0, pm) : local({ ...pm, id: 0 });
-return { alb, r, h, occ: post.occ, nrm: post.nrm };
+const pm = { type: 'post', h, N, D: lib.rig.depth(id), nup: false }, post = W ? await call(W, 0, pm) : local({ ...pm, id: 0 });
+return { alb, r, h, occ: lib.rig.shade(id, post.occ), nrm: post.nrm, met, lit };
 };
 const W = pool();
 try {
@@ -4972,7 +6043,7 @@ const J = plan(id, o), { m, N, I } = J, lin = PE_MATLIB.lin, out = {};
 let M = null, src;
 const sd = (J.seed * 13 + own1(J.m0.id)) % 97;
 if (J.ptg) {
-const lib = typeof PTG !== 'undefined' ? PTG : G.lib || (G.lib = PTG_MAKE({}, () => { }));
+const lib = typeof PTG !== 'undefined' ? PTG : G.lib || (G.lib = PTG_ALL.make({}, () => { }));
 M = await ptgMaps(J.ptg, { ...lib.defaults(J.ptg), ...(m.ptgP || {}) }, J.seed, N);
 }
 const back = o.gl ? keep(gl) : null, K = kit(gl);
@@ -4991,12 +6062,12 @@ a[q + k] = b8(M.alb[i * 3 + k] * ti[k]);
 c[q + k] = M.nrm[i * st + k];
 }
 const r = (M.alb[i * 3] * ti[0]) ** 2.2, bl = (M.alb[i * 3 + 2] * ti[2]) ** 2.2, t = Math.max(0, Math.min(1, (r - bl * 2 - .03) / .12));
-a[q + 3] = m.glow > 0 && m.emitMask ? b8(t * t * (3 - 2 * t)) : 255;
+a[q + 3] = m.glow > 0 && m.emitMask ? b8(M.lit ? M.lit[i] : t * t * (3 - 2 * t)) : 255;
 const h = Math.round(Math.max(0, Math.min(1, M.h[i])) * 65535);
 b[q] = h >> 8;
 b[q + 1] = h & 255;
 b[q + 2] = b8(M.r[i]);
-b[q + 3] = met;
+b[q + 3] = M.met ? b8(M.met[i]) : met;
 c[q + 3] = b8(1 - Math.min(1, M.occ[i] * 2.2));
 }
 src = [texOf(gl, N, a), texOf(gl, N, b), texOf(gl, N, c)];
@@ -5442,9 +6513,10 @@ const MM_SHADER_CATALOG = { "generated": "tools/mm_shader_scan.cjs", "total": 20
 { "n": "Shatter (Codevember #2) · SHATTER MATS · fragmentPars", "f": "piece", "d": "Fresnel or rim, roughness or gloss, metalness, specular lobe, bump or normal map, emission", "w": "new_effects47.js:687", "k": "port" },
 { "n": "Shatter (Codevember #2) · SHATTER MATS · rockMetalGLSL", "f": "piece", "d": "Fresnel or rim, roughness or gloss, metalness, specular lobe, base colour, bump or normal map, thin film, emission", "w": "new_effects47.js:751", "k": "port" }
 ] };
+const PTG_MET = m => m.ptg && typeof PTG !== 'undefined' && PTG.rig && PTG.rig.has(m.ptg) ? -1 : m.ptgMetal >= 0 ? m.ptgMetal : m.metal;
 const MaterialManagerFX = {
-id: 'material_manager', name: 'Material Manager', tag: '860 known materials · shape tool · every material shader',
-blurb: 'Pick a shape and a material. The library holds 860 materials, each with its look (colour, metal, roughness, how it bends and tints light, coat, sheen, glow, pattern) and its feel (density, friction, bounce). Every number is a slider: change one and save it as your own. Drag to orbit, pinch or scroll to zoom.',
+id: 'material_manager', name: 'Material Manager', tag: '904 known materials · shape tool · every material shader',
+blurb: 'Pick a shape and a material. The library holds 904 materials, each with its look (colour, metal, roughness, how it bends and tints light, coat, sheen, glow, pattern) and its feel (density, friction, bounce). Every number is a slider: change one and save it as your own. Drag to orbit, pinch or scroll to zoom.',
 postDefaults: { renderScale: 1, bloom: .3, bloomThresh: 1.6, vignette: .15, grain: 0, tonemap: 'PBR Neutral' },
 MASKS: ['All over', 'In the cracks', 'Where the second colour is not'],
 HITS: ['metal', 'concrete', 'wood', 'glass', 'plastic', 'rubber', 'ceramic', 'cloth', 'flesh', 'dirt', 'water', 'ice', 'snow', 'lava'],
@@ -5472,7 +6544,7 @@ this._schema = {
 Material: {
 material: { v: m.name, options: [...names, ...this.custom.map(c => c.name)], label: 'Material', rebuild: 1 },
 group: { v: 'All', options: ['All', 'Favourites', ...L.groups], label: 'Group for Next / Previous' },
-_note: 'Library opens all 860 with a picture of each. Changing a slider below changes this copy only; Save as mine keeps it.'
+_note: 'Library opens all 904 with a picture of each. Changing a slider below changes this copy only; Save as mine keeps it.'
 },
 Shape: {
 shape: { v: PE_SHAPES.names[0], options: PE_SHAPES.names, label: 'Shape', rebuild: 1, keep: 1 },
@@ -5586,7 +6658,7 @@ presets: {
 },
 get buttons() {
 const M = MaterialManagerFX;
-return [['Library (860)', () => M.openLibrary(), 'pri'], ['Shaders found', () => M.openCatalog()],
+return [['Library (904)', () => M.openLibrary(), 'pri'], ['Shaders found', () => M.openCatalog()],
 ['Save as mine', () => M.saveMine()], ['Material JSON', () => M.openJson()], ['Reset view', () => M.resetView()]];
 },
 init() {
@@ -5836,7 +6908,7 @@ matU(m, t) {
 const lin = PE_MATLIB.lin, pat = PE_MAT_PATTERNS[m.pattern] || PE_MAT_PATTERNS.none, mask = typeof m.emitMask === 'number' ? m.emitMask : Math.max(0, this.MASKS.indexOf(m.emitMask));
 const f0 = Math.pow((m.ior - 1) / (m.ior + 1), 2), sh = lin(m.sheenColor || '#ffffff'), em = lin(m.emit || '#000000'), ab = lin(m.absorb || '#ffffff'), ss = lin(m.sssColor || '#ffffff');
 return {
-uBase: lin(m.color), uBase2: lin(m.color2 || m.color), uSurf: [m.metal, m.rough, f0, m.spec], uSurf2: [m.rough2 < 0 ? m.rough : m.rough2, m.metal2 < 0 ? m.metal : m.metal2, m.ptgMetal >= 0 ? m.ptgMetal : m.metal, 0],
+uBase: lin(m.color), uBase2: lin(m.color2 || m.color), uSurf: [m.metal, m.rough, f0, m.spec], uSurf2: [m.rough2 < 0 ? m.rough : m.rough2, m.metal2 < 0 ? m.metal : m.metal2, PTG_MET(m), 0],
 uCoat: [m.coat, m.coatRough, 0, 0], uSheen: [sh[0] * m.sheen, sh[1] * m.sheen, sh[2] * m.sheen, .5], uSss: [ss[0], ss[1], ss[2], m.sss],
 uTrans: [m.trans, m.ior, m.depth, m.disp], uAbsorb: [ab[0], ab[1], ab[2], m.thin ? 1 : 0], uEmit: [em[0] * m.glow, em[1] * m.glow, em[2] * m.glow, mask],
 uFx: [m.aniso, m.film, m.filmNm, m.bump], uPat: { i: pat.id }, uPatP: [m.scale, m.amount, m.variant, t], uPatF: pat.f
@@ -6250,7 +7322,7 @@ return this.ptgCat;
 ptgLocal(msg) {
 if (!this.ptgHere) {
 const port = {}, out = [];
-PTG_MAKE(port, m => out.push(m));
+PTG_ALL.make(port, m => out.push(m));
 this.ptgHere = { port, out };
 }
 const H = this.ptgHere;
@@ -6267,7 +7339,7 @@ return this.wk;
 const n = Math.max(1, Math.min(this.lowMem() ? 2 : 4, (navigator.hardwareConcurrency || 2) - 1));
 const fin = `;(function(){const F=(${MM_FIN.toString()})(),o=self.onmessage;self.onmessage=function(e){const q=e.data;if(!q||q.type!=='mmFin')return o.call(self,e);` +
 `try{const r=F.fin(q);r.id=q.id;const t=[r.a.buffer,r.n.buffer,r.o.buffer];if(r.cone)t.push(r.cone.buffer);postMessage(r,t);}catch(err){postMessage({id:q.id,error:String(err&&err.message||err)});}};})();`;
-const url = URL.createObjectURL(new Blob([`(${PTG_MAKE.toString()})(self,(m,t)=>postMessage(m,t||[]));` + fin], { type: 'text/javascript' }));
+const url = URL.createObjectURL(new Blob([PTG_ALL.src() + fin], { type: 'text/javascript' }));
 const W = this.wk = { list: [], waits: new Map(), id: 0 };
 const fail = () => {
 this.noWorker = 1;
@@ -6318,8 +7390,12 @@ bands.push([y0, Math.min(N, y0 + step)]);
 threads = bands.length;
 parts = await Promise.all(bands.map(async ([y0, y1], j) => [y0, await this.ptgCall(W.list[j], gen(y0, y1))]));
 }
-const alb = new Float32Array(N * N * 3), h = new Float32Array(N * N), r = new Float32Array(N * N);
+const alb = new Float32Array(N * N * 3), h = new Float32Array(N * N), r = new Float32Array(N * N), rig = PTG.rig.has(job.id), met = rig ? new Float32Array(N * N) : null, lit = rig ? new Float32Array(N * N) : null;
 for (const [y0, d] of parts) {
+if (rig) {
+met.set(d.m, y0 * N);
+lit.set(d.e, y0 * N);
+}
 alb.set(d.alb, y0 * N * 3);
 h.set(d.h, y0 * N);
 r.set(d.r, y0 * N);
@@ -6334,11 +7410,11 @@ hi = h[i];
 const k = hi > lo ? Math.min(1 / (hi - lo), 8) : 1;
 for (let i = 0; i < h.length; i++)
 h[i] = (h[i] - lo) * k;
-const pm = { type: 'post', h, N, D: .05, nup: false };
+const pm = { type: 'post', h, N, D: PTG.rig.depth(job.id), nup: false };
 if (main)
 await new Promise(r2 => setTimeout(r2, 0));
 const post = main ? this.ptgLocal(pm) : await this.ptgCall(this.wk.list[0], pm);
-return { alb, r, occ: post.occ, nrm: post.nrm, mips: post.mips, threads, h };
+return { alb, r, occ: PTG.rig.shade(job.id, post.occ), nrm: post.nrm, mips: post.mips, threads, h, met, lit };
 },
 async bake(job) {
 const t0 = performance.now(), F = this.F || {};
@@ -6364,8 +7440,9 @@ M = await this.bakeMaps(job, true);
 }
 threads = M.threads;
 K = await this.finish(job.res, M, main, !!F.cone);
+K.rig = M.met ? 1 : 0;
 if (sk)
-MM_STORE.put(sk, { a: K.a, n: K.n, mips: K.mips, cone: K.cone, coneM: K.coneM, coneK: K.coneK, coneS: K.coneS, avg: K.avg }, job.res * job.res * 11);
+MM_STORE.put(sk, { a: K.a, n: K.n, o: K.rig ? K.o : undefined, mips: K.mips, cone: K.cone, coneM: K.coneM, coneK: K.coneK, coneS: K.coneS, avg: K.avg }, job.res * job.res * 11);
 }
 const tx = F.slow && job.res >= 1024 ? await this.sendSlow(job.res, K) : this.sendNow(job.res, K);
 const cat = this.ptgInfo(), B = { ...tx, res: job.res, id: job.id, base: job.base, cav: cat.cavity[cat.bio[job.id]] || 0, ms: Math.round(performance.now() - t0), used: performance.now(), kept,
@@ -6389,7 +7466,7 @@ this.bakeNow = null;
 this.info();
 },
 upload(N, M) {
-return this.sendNow(N, Object.assign(this.finL().fin({ N, alb: M.alb, r: M.r, occ: M.occ, nrm: M.nrm }), { mips: M.mips }));
+return this.sendNow(N, Object.assign(this.finL().fin({ N, alb: M.alb, r: M.r, occ: M.occ, nrm: M.nrm, met: M.met, lit: M.lit }), { mips: M.mips }));
 },
 css() {
 if (document.getElementById('mmCss'))
@@ -6752,7 +7829,7 @@ ta[0].value = 'Not valid JSON: ' + err.message + '\n\n' + ta[0].value;
 };
 }
 };
-CREDITS[0][1].push(['Material Manager', 'A shape tool (sphere, torus, cube, pyramid, plane), a library of 860 known materials and one material shader (GGX reflection, clear coat, sheen, thin film, light under the surface, two-surface refraction with Beer–Lambert tint, 21 solid patterns), five lighting rooms prefiltered on the GPU, and the Parallax Texture Generator\u2019s tileable maps drawn with that tool\u2019s parallax occlusion mapping (occlusion and relief walks, self-shadow, puddles), laid without a seam. Written for FX Lab. Metal reflectances, indices of refraction and densities are typical published values; the split-sum environment approximation is after Karis (2013, 2014) and the cloth sheen after Estevez and Kulla (2017).', '', 'Material Manager']);
+CREDITS[0][1].push(['Material Manager', 'A shape tool (sphere, torus, cube, pyramid, plane), a library of 904 known materials and one material shader (GGX reflection, clear coat, sheen, thin film, light under the surface, two-surface refraction with Beer–Lambert tint, 21 solid patterns), five lighting rooms prefiltered on the GPU, and the Parallax Texture Generator\u2019s tileable maps drawn with that tool\u2019s parallax occlusion mapping (occlusion and relief walks, self-shadow, puddles), laid without a seam. Written for FX Lab. Metal reflectances, indices of refraction and densities are typical published values; the split-sum environment approximation is after Karis (2013, 2014) and the cloth sheen after Estevez and Kulla (2017).', '', 'Material Manager']);
 const MM_FIN = function () {
 const cl = v => v < 0 ? 0 : v > 1 ? 1 : v, INF = 1e12, BIG = 1e30;
 function wrapDist(mark, M, out, W) {
@@ -6863,7 +7940,8 @@ a[d + 1] = Math.round(cl(q.alb[s * 3 + 1]) * 255);
 a[d + 2] = Math.round(cl(q.alb[s * 3 + 2]) * 255);
 o[d] = Math.round((1 - cl(q.occ[s] * 2.2)) * 255);
 o[d + 1] = Math.round(cl(q.r[s]) * 255);
-o[d + 3] = 255;
+o[d + 2] = q.met ? Math.round(q.met[s] * 255) : 0;
+o[d + 3] = q.lit ? Math.round(q.lit[s] * 255) : 255;
 n[d] = q.nrm[s * 4];
 n[d + 1] = q.nrm[s * 4 + 1];
 n[d + 2] = q.nrm[s * 4 + 2];
@@ -7287,11 +8365,11 @@ texFree(B) {
 [B.alb, B.nrm, B.orh, B.hgt, B.cone].forEach(x => x && gl.deleteTexture(x.tex));
 },
 async finish(N, M, main, cone) {
-const msg = { type: 'mmFin', N, alb: M.alb, r: M.r, occ: M.occ, nrm: M.nrm, h: cone ? M.h : null, cone: !!cone };
+const msg = { type: 'mmFin', N, alb: M.alb, r: M.r, occ: M.occ, nrm: M.nrm, met: M.met, lit: M.lit, h: cone ? M.h : null, cone: !!cone };
 let R = null;
 if (!main && this.wk && !this.noWorker)
 try {
-const bufs = [...new Set([M.alb, M.r, M.occ, M.nrm, cone ? M.h : null].filter(a => a && a.buffer instanceof ArrayBuffer).map(a => a.buffer))];
+const bufs = [...new Set([M.alb, M.r, M.occ, M.nrm, M.met, M.lit, cone ? M.h : null].filter(a => a && a.buffer instanceof ArrayBuffer).map(a => a.buffer))];
 R = await this.ptgCall(this.wk.list[0], msg, bufs);
 }
 catch (e) {
@@ -7361,7 +8439,7 @@ await new Promise(r => requestAnimationFrame(r));
 return B;
 },
 storeVer() {
-return this.sVer || (this.sVer = 'v212.' + (typeof PTG_MAKE !== 'undefined' ? PTG_MAKE.toString().length : 0));
+return this.sVer || (this.sVer = 'v212.' + (typeof PTG_MAKE !== 'undefined' ? PTG_MAKE.toString().length + PTG_RIG.toString().length : 0));
 },
 thumbSig(name) {
 const s = JSON.stringify(this.record(name) || {});
@@ -7726,7 +8804,7 @@ was.openLibrary.call(this, group);
 const md = document.getElementById('mmLib'), bar = md.querySelector('.mmg'), inp = document.createElement('input');
 inp.type = 'search';
 inp.id = 'mmFind';
-inp.placeholder = 'Search 860 materials';
+inp.placeholder = 'Search 904 materials';
 inp.setAttribute('aria-label', 'Search the materials');
 inp.autocomplete = 'off';
 inp.value = this.libQ || '';
@@ -9390,7 +10468,7 @@ for (let i = 0; i < n; i++)
 for (let c = 0; c < 3; c++)
 avg[c] += Math.pow(M.alb[i * 3 + c], 2.2) / n;
 const tint = this.texU(P, { avg, res: N, cav: 0 }).uTint, met = m.ptgMetal >= 0 ? m.ptgMetal : m.metal, R = {};
-const lit = m.glow > 0 && m.emitMask, ss = (a, b, x) => {
+const lit = m.glow > 0 && m.emitMask, em = PE_MATLIB.lin(m.emit || '#ffffff'), ss = (a, b, x) => {
 const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
 return t * t * (3 - 2 * t);
 };
@@ -9406,13 +10484,13 @@ R.occlusion[o + c] = occ;
 R.height[o + c] = h;
 }
 if (lit) {
-const q = [0, 1, 2].map(c => Math.pow(M.alb[i * 3 + c], 2.2) * tint[c]), hot = ss(.03, .15, q[0] - q[2] * 2);
+const q = [0, 1, 2].map(c => Math.pow(M.alb[i * 3 + c], 2.2) * tint[c]), hot = M.lit ? M.lit[i] : ss(.03, .15, q[0] - q[2] * 2);
 for (let c = 0; c < 3; c++)
-R.glow[o + c] = enc(q[c] * hot);
+R.glow[o + c] = enc(q[c] * hot * (M.lit ? em[c] : 1));
 }
 R.orm[o] = occ;
 R.orm[o + 1] = ro;
-R.orm[o + 2] = b8(met);
+R.orm[o + 2] = b8(M.met ? M.met[i] : met);
 for (const k in R)
 R[k][o + 3] = 255;
 }
