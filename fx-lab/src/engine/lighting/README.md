@@ -10,7 +10,7 @@ lighting: the part of  that belongs to this system
 lighting: the part of  that belongs to this system
 
 
-## `ge_shadowfx_glsl.js` (6 KB)
+## `ge_shadowfx_glsl.js` (7 KB)
 lighting: the part of  that belongs to this system
 
 
@@ -18,7 +18,7 @@ lighting: the part of  that belongs to this system
 lighting: the part of  that belongs to this system
 
 
-## `render.js` (6 KB)
+## `render.js` (7 KB)
 lighting: the part of ge_render.js that belongs to this system
 
 
@@ -42,7 +42,7 @@ lighting: the part of  that belongs to this system
 lighting: the part of  that belongs to this system
 
 
-## `ge_shadowfx.js` (13 KB)
+## `ge_shadowfx.js` (15 KB)
 lighting: the part of  that belongs to this system
 
 

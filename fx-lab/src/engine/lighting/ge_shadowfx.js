@@ -1,7 +1,10 @@
 /* =====================================================================
    Predator Engine · lighting · shadow filtering modes (lighting/ge_shadowfx.js): class ShadowFilterSystem (ShadowFilter).
-   What it does: lets the sun's shadows be filtered four ways (setting shadowFilter), all reading the same cascaded depth map that lighting/render.js draws:
-   PCF (today)                 as before: a fixed soft edge (setting pcf)
+   What it does: lets the sun's shadows be filtered five ways (setting shadowFilter), all reading the same cascaded depth map that lighting/render.js draws:
+   Spiral (the default, v218)  a few taps on a Vogel spiral, turned by gradient noise in every pixel and by the TAA's frame. The fixed taps drew a far trunk's
+                 shadow as two lines; this draws one soft one, for the same time. Softness in metres (vogelSize), so near and far maps match,
+                 and the noise mixes one map into the next. Without TAA the fixed taps are used. Works on the maps that are kept (baked) too.
+   PCF (fixed taps)            the default until v217: a fixed soft edge (setting pcf)
    Hard                        one texel, no filtering: crisp edges, the cheapest
    PCSS (contact-hardening)    NVIDIA's percentage-closer soft shadows: a blocker search finds how high above a point its caster is, and the filter grows
                  with that distance, so a shadow is sharp where a trunk meets the ground and soft under a high branch. Needs a raw copy of the
@@ -10,13 +13,13 @@
                  texels), blurred once (two passes, kept inside each cascade's tile), read with one filtered tap and Chebyshev's bound,
                  with a light-bleed cut. Again only the cascades redrawn this frame are rebuilt.
    The depth map stays as it is in every mode, so the light shafts, the spot light's shadow, the horizon-map blend and the shadow-cascade view keep working.
-   The shader code is in lighting/ge_shadowfx_glsl.js (a feature flag per mode, so the default PCF compiles exactly as before).
+   The shader code is in lighting/ge_shadowfx_glsl.js (a feature flag per mode, so PCF compiles exactly as it always did).
    Also: the effect object's SDF cone soft shadow (setting shCone), from the Shadow Techniques example: the object's own shape (sphere, box or ring) is marched
    toward the sun from every lit point near its shadow, which gives a soft shadow whose edge widens with distance; it is combined (min) with the map's shadow.
    The pass 'shadow filter maps' (right after the cascades) shows its cost in the profile; command shadowfx; GE.shadowFilter(); a line in the Report.
    ===================================================================== */
-const GE_SHFILT = ['PCF (today)', 'Hard', 'PCSS (contact-hardening)', 'Variance (VSM)'];
-const GE_SHFILT_FLAG = ['', 'SHHARD', 'SHPCSS', 'SHVSM'];
+const GE_SHFILT = ['PCF (fixed taps)', 'Hard', 'PCSS (contact-hardening)', 'Variance (VSM)', 'Spiral (Vogel + gradient noise)'];
+const GE_SHFILT_FLAG = ['', 'SHHARD', 'SHPCSS', 'SHVSM', 'SHVOG'];
 const GESF_MOM = GE_HEAD + `layout(location=0) out vec4 o; uniform highp sampler2D uD; uniform int uK;
   /* moments of a block of uK x uK depth texels (the atlas is read without comparison while this runs) */
   void main(){ ivec2 b=ivec2(gl_FragCoord.xy)*uK; vec2 m=vec2(0.); for(int y=0;y<4;y++) for(int x=0;x<4;x++){ if(x>=uK||y>=uK) continue; float d=texelFetch(uD,b+ivec2(x,y),0).r; m+=vec2(d,d*d); }
@@ -26,7 +29,7 @@ const GESF_BLUR = GE_HEAD + `layout(location=0) out vec4 o; uniform sampler2D uS
   void main(){ vec2 uv=gl_FragCoord.xy/uV, s=vec2(0.); float w=0.; for(int i=-3;i<=3;i++){ float k=exp(-float(i*i)*.22); s+=texture(uSrc,clamp(uv+uDir*float(i)/uV,uLo,uHi)).rg*k; w+=k; } o=vec4(s/w,0.,1.); }`;
 class ShadowFilterSystem extends PESystem {
   static key = 'shadowFilter';
-  static needs = ['entities', 'lighting'];
+  static needs = ['core', 'entities', 'frame', 'lighting'];
   static uses = ['log', 'horizon', 'commands']; /* asked for when they are there */
   constructor() {
     super('lighting.shadowFilter', { label: 'Shadow filtering: PCF, hard, PCSS, variance; the effect object\'s cone shadow', file: 'lighting/ge_shadowfx.js', groups: ['Shadow filtering'] });
@@ -44,7 +47,8 @@ class ShadowFilterSystem extends PESystem {
     return this.mode(P) > 0 || !!P.shCone;
   }
   mode(P) {
-    return Math.max(0, GE_SHFILT.indexOf(P && P.shadowFilter));
+    const i = Math.max(0, GE_SHFILT.indexOf(P && P.shadowFilter));
+    return i === 4 && P.taa === false ? 0 : i; /* the spiral's noise is averaged by the TAA: without it the fixed taps are used */
   }
   init(R) {
     this.R = R;
@@ -53,7 +57,7 @@ class ShadowFilterSystem extends PESystem {
         S.draw(this, X);
       } });
     Predator.pass({ fn: 'passShadowFilter', sys: 'lighting.shadowFilter', label: 'shadow filter maps', reads: 'P F geoOn NC', makes: '', at: 55 });
-    Predator.flag('lighting.shadowFilter', () => this.flagNow);
+    Predator.flag('lighting.shadowFilter', () => !this.flagNow && this.mode(state.game_engine && state.game_engine.fx) === 4 ? 'SHVOG' : this.flagNow); /* the spiral is asked for from the first frame, and also where no map is drawn (space, night): no second copy of every shader is ever built for it */
     Predator.uniforms('lighting.shadowFilter', 2, X => this.uniforms(X));
     Predator.freshIf('lighting.shadowFilter', function () {
       S.seen = [];
@@ -70,11 +74,16 @@ class ShadowFilterSystem extends PESystem {
   }
   /* the raw depth copy (PCSS) and the moments maps (VSM), made on first use */
   ensureRaw() {
-    if (this.raw)
+    const SZ = this.R.lighting.atlas.size;
+    if (this.raw && this.raw.size === SZ)
       return this.raw;
+    if (this.raw) {
+      gl.deleteTexture(this.raw.tex);
+      gl.deleteFramebuffer(this.raw.fb);
+    }
     const tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, 2048, 2048, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, SZ, SZ, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
     for (const [k, v] of [['TEXTURE_MIN_FILTER', gl.NEAREST], ['TEXTURE_MAG_FILTER', gl.NEAREST], ['TEXTURE_WRAP_S', gl.CLAMP_TO_EDGE], ['TEXTURE_WRAP_T', gl.CLAMP_TO_EDGE]])
       gl.texParameteri(gl.TEXTURE_2D, gl[k], v);
     const fb = gl.createFramebuffer();
@@ -84,7 +93,7 @@ class ShadowFilterSystem extends PESystem {
     gl.readBuffer(gl.NONE);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     this.seen = [];
-    return this.raw = { tex, fb };
+    return this.raw = { tex, fb, size: SZ };
   }
   ensureVsm(V) {
     if (this.vsm && this.vsm.V === V)
@@ -139,8 +148,8 @@ class ShadowFilterSystem extends PESystem {
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.R.lighting.atlas.fb);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, R.fb);
         for (const i of tl) {
-          const x = (i % 2) * 1024, y = (i >> 1) * 1024;
-          gl.blitFramebuffer(x, y, x + 1024, y + 1024, x, y, x + 1024, y + 1024, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+          const T = this.R.lighting.atlas.size >> 1, x = (i % 2) * T, y = (i >> 1) * T;
+          gl.blitFramebuffer(x, y, x + T, y + T, x, y, x + T, y + T, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
         }
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
@@ -155,10 +164,10 @@ class ShadowFilterSystem extends PESystem {
         fl = '';
       }
       else {
-        const V = +(P.vsmRes || 1024) || 1024, S = this.ensureVsm(V), sig = V + '|' + (P.vsmBlur ?? 1.5), tl = this.dirty(G, NC, sig !== this.vsig);
+        const AS = this.R.lighting.atlas.size, V = Math.min(AS, Math.max(AS >> 2, +(P.vsmRes || 1024) || 1024)), S = this.ensureVsm(V), sig = V + '|' + AS + '|' + (P.vsmBlur ?? 1.5), tl = this.dirty(G, NC, sig !== this.vsig);
         this.vsig = sig;
         if (tl.length) {
-          const K = Math.max(1, Math.min(4, 2048 / V | 0)), T = V >> 1, br = P.vsmBlur ?? 1.5, A = this.R.lighting.atlas.tex;
+          const K = Math.max(1, Math.min(4, AS / V | 0)), T = V >> 1, br = P.vsmBlur ?? 1.5, A = this.R.lighting.atlas.tex;
           gl.disable(gl.DEPTH_TEST);
           gl.disable(gl.BLEND);
           gl.depthMask(false);
@@ -225,6 +234,8 @@ class ShadowFilterSystem extends PESystem {
       const mv = this.vsm.f32 ? 2e-7 : 4e-6;
       Object.assign(u, { uShAux: { tex: this.vsm.A.tex }, uShFK: [P.vsmBleed ?? .3, mv, 0, 0] });
     }
+    if (f.includes('SHVOG'))
+      u.uShFK = [P.vogelNear ?? 5, P.vogelFar ?? 4, P.vogelSize ?? .3, this.R.frame && this.R.frame.taaOn && P.vogelTurn !== false ? this.R.core.frameN % 8 * .61803399 % 1 : 0];
     if (f.includes('SHHARD'))
       u.uShFK = [0, 0, 0, 0];
     if (f.includes('SHCONE')) {
@@ -247,7 +258,10 @@ class ShadowFilterSystem extends PESystem {
     return `shadow filter: ${GE_SHFILT[this.mode(P)]}${this.coneOn ? ' + effect object cone shadow' : ''} · flags ${this.flagNow || 'none'} · ${this.vsm ? 'moments ' + this.vsm.V + '\u00b2 ' + (this.vsm.f32 ? '32-bit' : '16-bit') + ' · ' : ''}${s.tiles} cascade tiles rebuilt over ${s.frames} frames${this.failed ? ' · FAILED ' + this.failed.slice(0, 80) : ''}`;
   }
 }
-GameEngine.schema['Shadow filtering'] = { shadowFilter: { v: GE_SHFILT[0], options: GE_SHFILT, label: 'Shadow filtering (PCSS: sharp at contact, soft far from the caster; Variance: smooth, one tap)' },
+GameEngine.schema['Shadow filtering'] = { shadowFilter: { v: GE_SHFILT[4], options: GE_SHFILT, label: 'Shadow filtering (PCSS: sharp at contact, soft far from the caster; Variance: smooth, one tap; Spiral: soft and even with few taps, no line between the near and far maps)' },
+  shadowRes: { v: '2048', options: ['1024', '2048', '4096'], label: 'Shadow map size (all the sun\'s maps together; 4096 = 2048 for each, 64 MB)' },
+  vogelNear: { v: 5, min: 1, max: 32, step: 1, label: 'Spiral: taps near', when: P => P.shadowFilter === GE_SHFILT[4] }, vogelFar: { v: 4, min: 1, max: 32, step: 1, label: 'Spiral: taps far', when: P => P.shadowFilter === GE_SHFILT[4] },
+  vogelSize: { v: .3, min: .02, max: 3, step: .02, label: 'Spiral: softness (m)', when: P => P.shadowFilter === GE_SHFILT[4] }, vogelTurn: { v: true, label: 'Spiral: turns with every frame (needs TAA, which averages it)', when: P => P.shadowFilter === GE_SHFILT[4] },
   pcssSize: { v: 1.2, min: .1, max: 6, step: .05, label: 'PCSS: light size (degrees; the real sun is 0.53)', when: P => P.shadowFilter === GE_SHFILT[2] }, pcssSearch: { v: 40, min: 5, max: 150, step: 1, label: 'PCSS: farthest caster looked for (m)', when: P => P.shadowFilter === GE_SHFILT[2] },
   pcssMax: { v: 16, min: 2, max: 40, step: 1, label: 'PCSS: widest blur (texels)', when: P => P.shadowFilter === GE_SHFILT[2] },
   vsmRes: { v: '1024', options: ['512', '1024', '2048'], label: 'Variance: moments map size', when: P => P.shadowFilter === GE_SHFILT[3] }, vsmBlur: { v: 1.5, min: 0, max: 4, step: .1, label: 'Variance: blur (texels)', when: P => P.shadowFilter === GE_SHFILT[3] },
