@@ -10,7 +10,11 @@
    mirrorTap   the sea's mirror picture: one shadow lookup (used in water/render.js)
    bloomFour   the glow's blur on the way up: four reads instead of nine (renderer/pe_post.js)
    texSlots    each texture keeps a place of its own on the card, so far fewer are put back in place each frame (geUse in core/core_shaders.js)
-   Settings (group Performance): cliffTop, mistTap, simSeen, objSides, rockFar, mirrorTap, bloomFour, texSlots.
+   v217:
+   cloudCovers planet and air are not worked out behind solid cloud (planet/ge_planet.js)
+   airHalf     the air seen from high up: 8 steps through it instead of 16 (planet/ge_planet.js)
+   Always on, the picture being the same: final pass (clouds read only where they lie in front, sun flare and exposure once a frame), ground glints, waterfall mist.
+   Settings (group Performance): cloudCovers, airHalf, cliffTop, mistTap, simSeen, objSides, rockFar, mirrorTap, bloomFour, texSlots.
    ===================================================================== */
 class LessWorkSystem extends PESystem {
   static key = 'lessWork';
@@ -42,4 +46,6 @@ GameEngine.schema.Performance = Object.assign(GameEngine.schema.Performance || {
   rockFar: { v: true, label: 'Rocks: no fine bumps beyond 45 m (off = at any distance)' },
   mirrorTap: { v: true, label: 'Sea mirror picture: one shadow lookup (off = as many as the main picture)' },
   bloomFour: { v: true, label: 'Glow: four reads in the blur on the way up (off = nine)' },
-  texSlots: { v: true, label: 'Textures keep their places on the card between shaders (off = placed anew each time)' } });
+  texSlots: { v: true, label: 'Textures keep their places on the card between shaders (off = placed anew each time)' },
+  cloudCovers: { v: true, label: 'Planet and air: not worked out behind solid cloud' },
+  airHalf: { v: true, label: 'Air seen from high up: 8 steps (off = 16)' } });

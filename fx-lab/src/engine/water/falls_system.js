@@ -359,7 +359,10 @@ Predator.part('water', { fields: ["fWD", "fallMT", "falls", "fallsKey", "fallsR"
         void main(){ float dist=length(vW-uEye); vec3 V=(vW-uEye)/dist; bool AN=uStyle>.5&&uStyle<1.5; float a; vec3 col; float sc=texture(uScene,gl_FragCoord.xy/uRes).a;
           if(uMode<1.5){ float r=length(vC*vec2(1.,.8)); a=vA*smoothstep(1.,.25,r); if(AN) a=vA*step(r,.7); else if(uStyle>1.5&&uStyle<2.5) a*=.3; float mu=max(dot(V,uSunL),0.);
             col=uSunC*(.3+2.*pow(mu,6.))+uAmbS*1.3; if(uStyle>2.5) col=vec3(.3,1.,.92)*(1.2+2.*fh12(vW.xz*7.)); }
-          else if(uMode<2.5){ float r=length(vC), nz=fvn(vC*2.1+vS*37.)*.62+fvn(vC*4.7+vS*19.+3.)*.38; a=vA*smoothstep(1.,.12,r)*(.35+.85*nz)*smoothstep(1.5,8.,dist);
+          else if(uMode<2.5){ float r=length(vC);
+            /* v217: the corners of a puff, the faint ones and what lies behind the scene go before their noise is worked out (1.2 = the most the noise can make of it) */
+            if(vA*smoothstep(1.,.12,r)*1.2*(uStyle>1.5&&uStyle<2.5?1.5:uStyle>.5&&uStyle<1.5?9.:1.)*clamp((sc-dist)/2.2,0.,1.)<.003) discard;
+            float nz=fvn(vC*2.1+vS*37.)*.62+fvn(vC*4.7+vS*19.+3.)*.38; a=vA*smoothstep(1.,.12,r)*(.35+.85*nz)*smoothstep(1.5,8.,dist);
             if(AN) a=step(.42,smoothstep(1.,.12,r)*(.35+.85*nz))*min(vA*3.,.85)*smoothstep(1.5,8.,dist); else if(uStyle>1.5&&uStyle<2.5) a*=1.5;
             a*=clamp((sc-dist)/2.2,0.,1.); if(a<.003) discard; int ci; float sv=uLw.y>.5?mistSh(vW):geShadow(vW,vec3(0.,1.,0.),ci), mu=dot(V,uSunL), hg=(1.-.3025)/pow(1.3025-1.1*mu,1.5)*.25;
             col=uSunC*(.1+hg*.42)*mix(.35,1.,sv)+mix(uAmbS,vec3(dot(uAmbS,vec3(.3333))),.55)*1.15+uAmbG*.3; if(AN) col=mix(col*.78,col*1.15,step(0.,vC.y+.15*nz)); if(uStyle>2.5) col=mix(col,vec3(.2,.85,.8)*1.4,.6); }

@@ -1,5 +1,15 @@
 /* Predator Engine · renderer · its core shader programs (split out of the core's init in v105). Each is built once, at the engine's init: GE_PROG.<name>() -> this.p.<name> */
-GE_PROG.final = () => geProgram(GE_HEAD + `in vec2 vUv; out vec4 o; ${FXR.glsl.cam} uniform sampler2D uScene,uCl,uM,uSky; uniform samplerCube uSkyCube; uniform vec2 uPx,uClK,uDF; uniform vec4 uSlab,uLens,uFl; uniform vec2 uSlabR; uniform vec3 uFlC,uSkyTD; uniform float uFogSky,uHideC; ${GE_CLOUD_UP} uniform vec3 uPRo,uPF,uPR,uPU; uniform sampler2D uLx; uniform vec3 uLxK; uniform float uNight,uDeep,uWB,uFade,uAE; ${GE_WAVES} ${GE_UW} uniform float uTime,uUWb,uAnime; uniform vec2 uAur; uniform vec3 uSunC2,uInkFar;
+/* v217: what is the same for the whole picture is worked out once, at the triangle's corners: vFx.x = how much of the sun's disc is on screen (for the lens flare), vFx.y = the clouds' exposure */
+const GE_FINAL_VS = `#version 300 es
+  precision highp float; precision highp int; precision highp sampler2D; layout(location=0) in vec2 p; out vec2 vUv; flat out vec2 vFx;
+  uniform sampler2D uScene,uCl,uM; uniform vec4 uFl; uniform vec2 uSlabR,uClK; uniform float uAspect,uNight,uDeep;
+  void main(){ vUv=p*.5+.5; gl_Position=vec4(p,0.,1.); vec2 sp=uFl.zw, e=vec2(uAspect,1.); float v=0.;
+    if(uFl.x>.5&&uFl.y>0.){
+      for(int i=0;i<5;i++){ vec2 q=sp+vec2(i==1?1.:i==2?-1.:0.,i==3?1.:i==4?-1.:0.)*.004/e; if(q.x>0.&&q.x<1.&&q.y>0.&&q.y<1.) v+=smoothstep(2.5,9.,dot(textureLod(uScene,q,0.).rgb,vec3(.3,.6,.1))); }
+      if(uSlabR.y>0.) v*=mix(1.,textureLod(uCl,clamp(sp,0.,1.),0.).a,uClK.x*uSlabR.y);   /* clouds that are laid over later hide the sun too */
+      v*=.2*smoothstep(-.05,.08,min(min(sp.x,1.-sp.x),min(sp.y,1.-sp.y)))*.55; }
+    vFx=vec2(v,clamp(.33/pow(max(exp(textureLod(uM,vec2(.5),0.).r),1e-4),.8),.004,mix(mix(60.,600.,uNight),16.,uDeep))); }`;
+GE_PROG.final = () => geProgram(GE_HEAD + `in vec2 vUv; flat in vec2 vFx; out vec4 o; ${FXR.glsl.cam} uniform sampler2D uScene,uCl,uM,uSky; uniform samplerCube uSkyCube; uniform vec2 uPx,uClK,uDF; uniform vec4 uSlab,uLens,uFl; uniform vec2 uSlabR; uniform vec3 uFlC,uSkyTD; uniform float uFogSky,uHideC; ${GE_CLOUD_UP} uniform vec3 uPRo,uPF,uPR,uPU; uniform sampler2D uLx; uniform vec3 uLxK; uniform float uNight,uDeep,uWB,uFade,uAE; ${GE_WAVES} ${GE_UW} uniform float uTime,uUWb,uAnime; uniform vec2 uAur; uniform vec3 uSunC2,uInkFar;
 #ifdef GE_FFTSEA
         uniform sampler2D uFC;
 #endif
@@ -73,7 +83,7 @@ GE_PROG.final = () => geProgram(GE_HEAD + `in vec2 vUv; out vec4 o; ${FXR.glsl.c
             acc+=mix(vec3(.08,1.,.42),vec3(.6,.18,.95),fi*fi)*band*rays*(1.-fi); } return acc*smoothstep(.03,.25,rd.y)*.06; }
         float geInvZ(vec2 uv){ return 1./max(Dn(uv)*max(dot(rayDir(uv),uF),.05),.05); }   /* 1 / view depth: straight across a flat surface on screen (the anime look's ink outlines) */
         float gFn=0.;   /* v211: nearer than this the fog is exactly zero, so it is not worked out; the smoothing's eight taps share one fog colour */ vec3 S(vec2 uv){ vec4 q=texture(uScene,uv); q.a=Dn(uv); if(q.a>5.5e4||q.a<gFn) return q.rgb; float f=max(uFogSky>.5?fadeK(q.a):0.,dfK(q.a)); return f>0.?mix(q.rgb,fogSky(uv),f):q.rgb; }
-        vec4 gFs=vec4(0.); vec3 Sf(vec2 uv){ vec4 q=texture(uScene,uv); q.a=Dn(uv); if(q.a>5.5e4||q.a<gFn) return q.rgb; float f=max(uFogSky>.5?fadeK(q.a):0.,dfK(q.a)); if(gFs.a<.5) gFs=vec4(fogSky(uv),1.); return mix(q.rgb,gFs.rgb,f); }
+        vec4 gFs=vec4(0.); vec3 Sf(vec2 uv){ vec4 q=texture(uScene,uv); if(q.a<gFn) return q.rgb; /* v217: near on all four sides, so no fog: no second read for the exact distance */ q.a=Dn(uv); if(q.a>5.5e4||q.a<gFn) return q.rgb; float f=max(uFogSky>.5?fadeK(q.a):0.,dfK(q.a)); if(gFs.a<.5) gFs=vec4(fogSky(uv),1.); return mix(q.rgb,gFs.rgb,f); }
         vec3 S1(ivec2 o){ vec4 q=texelFetch(uScene,clamp(ivec2(gl_FragCoord.xy)+o,ivec2(0),textureSize(uScene,0)-1),0); if(q.a>5.5e4||q.a<gFn) return q.rgb; float f=max(uFogSky>.5?fadeK(q.a):0.,dfK(q.a)); if(gFs.a<.5) gFs=vec4(fogSky(gl_FragCoord.xy*uPx),1.); return mix(q.rgb,gFs.rgb,f); }   /* v212: a pixel of its own (no lens in front): colour and distance in one read */
         vec3 SW(vec2 uv){ return uwApply(S(uv),uv,Dn(uv),uwSide(uv)<0.?1.:0.,false); }
         /* drops left on the lens after surfacing: each refracts the image behind it, with a small highlight */
@@ -103,21 +113,21 @@ void main(){ vUvF=geFish(geUvIn()); vec4 m; if(uFish.x>0.){ m=texture(uScene,vUv
           /* clouds are real volumes above the world: where the view ray enters the cloud layer before it reaches the scene, lay the cloud buffer over it */
           /* v200 (uSlabR = the planet's radius, or 0 for the flat layer as before; and 1 where the air was drawn before this, so the clouds go over the sky too) */
           if(uSlab.z>.5&&(m.a<5e4||uSlabR.y>0.)){
-            vec4 c=geCloudUp(uCl,vUv); if(uHideC>.5) fd*=smoothstep(0.,.02,c.a);   /* v205: solid cloud covers the pixel whatever lies behind it (renderer/pe_hidden.js leaves that out) */
             vec3 rd=rayDir(vUv); float t0=0., k=0.;
             if(uSlabR.x>0.){
               float a=uSlabR.x+uRo.y, b=a*rd.y;
               if(uRo.y<uSlab.x){ float h=uSlab.x; t0=-b+sqrt(max(b*b-(uRo.y-h)*(a+uSlabR.x+h),0.)); }
               else if(uRo.y>uSlab.y){ float h=uSlab.y, q=b*b-(uRo.y-h)*(a+uSlabR.x+h); t0=q>0.&&b<0.?-b-sqrt(q):1e9; }
-              k=(m.a<5e4?smoothstep(t0,t0*1.1+25.,m.a)*mix(1.-fd,1.,uSlabR.y):min(uSlabR.y*4.,1.))*uClK.x;   /* v216: uSlabR.y fades (sky/render.js) */
+              k=(m.a<5e4?smoothstep(t0,t0*1.1+25.,m.a):min(uSlabR.y*4.,1.))*uClK.x;   /* v216: uSlabR.y fades (sky/render.js) */
             }
             else {
               if(uRo.y<uSlab.x) t0=rd.y>1e-4?(uSlab.x-uRo.y)/rd.y:1e9; else if(uRo.y>uSlab.y) t0=rd.y<-1e-4?(uSlab.y-uRo.y)/rd.y:1e9;
-              k=smoothstep(t0,t0*1.1+25.,m.a)*(1.-fd)*uClK.x*(1.-smoothstep(uClK.y*.6,uClK.y,t0));
+              k=smoothstep(t0,t0*1.1+25.,m.a)*uClK.x*(1.-smoothstep(uClK.y*.6,uClK.y,t0));
             }
-            if(k>0.){
-              float ex=clamp(.33/pow(max(exp(texture(uM,vec2(.5)).r),1e-4),.8),.004,mix(mix(60.,600.,uNight),16.,uDeep));
-              vec3 cc=c.rgb*ex*mix(vec3(1.),vec3(.93,1.,1.09),uWB)*.81;
+            if(k>0.){   /* v217: the clouds are only read where they lie in front of what is there (they were read for every pixel of the ground below them) */
+              vec4 c=geCloudUp(uCl,vUv); if(uHideC>.5) fd*=smoothstep(0.,.02,c.a);   /* v205: solid cloud covers the pixel whatever lies behind it (renderer/pe_hidden.js leaves that out) */
+              if(uSlabR.x<=0.) k*=1.-fd; else if(m.a<5e4) k*=mix(1.-fd,1.,uSlabR.y);
+              vec3 cc=c.rgb*vFx.y*mix(vec3(1.),vec3(.93,1.,1.09),uWB)*.81;
               if(uSlabR.x>0.) cc=mix(cc,dot(cc,vec3(.2126,.7152,.0722))*vec3(.66,.84,1.16),uNight*.45);   /* the night's tint, as the sky's own clouds have it */
               col=mix(col,col*c.a+cc,k);
             }
@@ -141,10 +151,7 @@ void main(){ vUvF=geFish(geUvIn()); vec4 m; if(uFish.x>0.){ m=texture(uScene,vUv
               float rim=exp(-(x-.55)*(x-.55)*14.)+.6*exp(-(x+.7)*(x+.7)*10.); b+=(b*.6+.05)*rim; col=mix(col,b,1.-smoothstep(1.6,3.,ax/bw)); } }
           /* Lens flare from the sun (uFl = style, strength, the sun's place on screen; uFlC = its colour). How much of it shows depends on how much of the sun's disc is
              actually bright on screen, so the flare fades as the sun slips behind land, the planet or a cloud. All of it is bright enough to pass through the bloom. */
-          if(uFl.x>.5&&uFl.y>0.){ vec2 sp=uFl.zw, e=vec2(uAspect,1.); float v=0.;
-            for(int i=0;i<5;i++){ vec2 q=sp+vec2(i==1?1.:i==2?-1.:0.,i==3?1.:i==4?-1.:0.)*.004/e; if(q.x>0.&&q.x<1.&&q.y>0.&&q.y<1.) v+=smoothstep(2.5,9.,dot(texture(uScene,q).rgb,vec3(.3,.6,.1))); }
-            if(uSlabR.y>0.) v*=mix(1.,texture(uCl,clamp(sp,0.,1.)).a,uClK.x*uSlabR.y);   /* clouds that are laid over later hide the sun too */
-            v*=.2*smoothstep(-.05,.08,min(min(sp.x,1.-sp.x),min(sp.y,1.-sp.y)))*.55;
+          if(uFl.x>.5&&uFl.y>0.){ vec2 sp=uFl.zw, e=vec2(uAspect,1.); float v=vFx.x;   /* how much of the sun shows: one number for the whole picture, worked out at the corners (v217) */
             if(v>.001){ vec2 d=(vUv-sp)*e, ax=(vec2(.5)-sp)*e; float r=length(d), an=atan(d.y,d.x), st=uFl.x; vec3 f=vec3(0.);
               if(st<1.5){ f+=uFlC*(exp(-r*16.)*.25+exp(-r*45.)*.8);
                 for(int i=0;i<7;i++){ float fi=float(i), k=fract(fi*.618+.17)*2.2-.25, sz=.012+.07*fract(fi*.371+.4); vec3 gc=.5+.5*cos(6.2832*(fi*.19+vec3(0.,.33,.67)));
@@ -172,4 +179,4 @@ void main(){ vUvF=geFish(geUvIn()); vec4 m; if(uFish.x>0.){ m=texture(uScene,vUv
               col+=f*v*uFl.y; } }
           if(m.a>=5.5e4) col*=1.+uSkyTD;   /* the sky's colour controls, for the skies that are not painted from them (volumetric, atmospheric): sky pixels only; 0 = no change */
           if(uUW.w>0.){ col=uwDrops(vUv,col,7.,3.); col=uwDrops(vUv,col,13.,9.); }
-          o=vec4(col*uAE,1.); }   /* auto exposure (ge_exposure.js) */`);
+          o=vec4(col*uAE,1.); }   /* auto exposure (ge_exposure.js) */`, GE_FINAL_VS);

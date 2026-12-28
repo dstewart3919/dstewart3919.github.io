@@ -194,8 +194,10 @@ core: the part of ge_core.js that belongs to this system
 Top-level names: `GameEngine`
 
 
-## `engine/renderer/shaders.js` — 22 KB
+## `engine/renderer/shaders.js` — 23 KB
 renderer: the part of  that belongs to this system
+
+Top-level names: `GE_FINAL_VS`
 
 
 ## `engine/sky/shaders.js` — 1 KB
@@ -503,7 +505,7 @@ planet: the part of  that belongs to this system
 Top-level names: `GPL`
 
 
-## `engine/planet/ge_planet.js` — 33 KB
+## `engine/planet/ge_planet.js` — 34 KB
 planet: the map on a sphere, open sea and planet pass, planet camera
 
 
