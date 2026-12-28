@@ -417,6 +417,17 @@ sky: the part of  that belongs to this system
 Top-level names: `GE_CLOUD_UP`
 
 
+## `engine/sky/pe_cloud_fbm.js` — 16 KB
+sky: the part of  that belongs to this system
+
+Top-level names: `GE_CF_4`, `GE_CF_LOOK`, `GE_CF_MAIN`, `GE_CF_N`, `GE_CF_OUT`, `GE_CF_SDF`, `GE_CF_VOL`, `GE_CLOUD_KINDS`, `GE_CLOUD_LIGHT`
+
+- `for(int k=0;k<=40;k++)` 
+- `for(int i=0;i<5;i++)` — stops once the octaves that are left cannot change a clamped result
+- `if(hA || hB)` 
+- `if(hA)` 
+- `if(T < .9995)` 
+
 ## `engine/terrain/render.js` — 13 KB
 terrain: the part of ge_render.js that belongs to this system
 

@@ -17,3 +17,12 @@ sky: the part of ge_render.js that belongs to this system
 ## `pe_cloud_sharp_shared.js` (1 KB)
 sky: the part of  that belongs to this system
 
+
+## `pe_cloud_fbm.js` (16 KB)
+sky: the part of  that belongs to this system
+
+- `for(int k=0;k<=40;k++)` 
+- `for(int i=0;i<5;i++)` — stops once the octaves that are left cannot change a clamped result
+- `if(hA || hB)` 
+- `if(hA)` 
+- `if(T < .9995)` 
