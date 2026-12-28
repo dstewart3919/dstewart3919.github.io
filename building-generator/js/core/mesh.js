@@ -34,10 +34,15 @@ function triangulate(p) {                             // ear clipping for a simp
   if (id.length === 3) out.push([id[0], id[1], id[2]]); return out;
 }
 
+/* a collision solid is two matching rings of corners. dent: how far it is from convex, 0 for a clean one */
+function dent(h) { const n = h.length / 2, c = [0, 1, 2].map((k) => h.reduce((s, v) => s + v[k], 0) / h.length), F = [h.slice(0, n), h.slice(n)]; for (let i = 0; i < n; i++) { const j = (i + 1) % n; F.push([h[i], h[j], h[n + j], h[n + i]]); } let w = 0, R = 0; for (const p of h) R = Math.max(R, Math.hypot(...sub(p, c))); for (const f of F) { let q = [0, 0, 0]; for (let i = 1; i < f.length - 1; i++) { const x = cross(sub(f[i], f[0]), sub(f[i + 1], f[0])); q = [q[0] + x[0], q[1] + x[1], q[2] + x[2]]; } const l = Math.hypot(...q), m = [0, 1, 2].map((k) => f.reduce((s, v) => s + v[k], 0) / f.length), d = (p) => ((p[0] - m[0]) * q[0] + (p[1] - m[1]) * q[1] + (p[2] - m[2]) * q[2]) / l; if (l < 1e-6) continue; const sg = d(c) > 0 ? -1 : 1; for (const p of h) w = Math.max(w, sg * d(p)); } return w / (R || 1); }
+/* corners listed in a crossed order, or four base corners and a peak, are put into rings */
+function tidy(h) { const L = h.length, best = L % 2 ? [9, h] : [dent(h), h]; if (best[0] < .1) return h; const C = []; if (L === 8) for (const o of [[0, 1, 3, 2, 4, 5, 7, 6], [0, 1, 3, 2, 6, 7, 5, 4]]) C.push(o.map((i) => h[i])); if (L > 4 && L < 8) { const top = h.slice(4), near = (p) => top.reduce((a, b) => (Math.hypot(...sub(a, p)) <= Math.hypot(...sub(b, p)) + 1e-9 ? a : b)); for (const o of [[0, 1, 2, 3], [0, 1, 3, 2]]) { const b = o.map((i) => h[i]); C.push([...b, ...b.map(near)]); } } for (const c of C) { const d = dent(c); if (d < best[0] - .02) { best[0] = d; best[1] = c; } } return best[1]; }
+
 export class Mesh {
   constructor(lod = 0) { this.lod = lod; this.mats = {}; this.parts = new Map(); this.hulls = this.hullList(); this.inside = 'floors'; this.fh = 3.4; this.lights = []; this.smoke = []; this.fits = []; this.nodes = { '': { pivot: [0, 0, 0] } }; this.node = ''; this.stack = []; this.M = null; this.solid = true; }
   /* collision solids remember what they are made of, for when the building is broken open: floors, solid or hollow */
-  hullList() { const L = [], me = this; Object.defineProperty(L, 'push', { value: (...h) => { for (const p of h) { p.kind = me.inside; p.fh = me.fh; L[L.length] = p; } return L.length; } }); return L; }
+  hullList() { const L = [], me = this; Object.defineProperty(L, 'push', { value: (...h) => { for (let p of h) { p = tidy(p); p.kind = me.inside; p.fh = me.fh; L[L.length] = p; } return L.length; } }); return L; }
   /* materials are shared: the same name twice keeps the first definition */
   mat(name, spec) { if (!this.mats[name]) this.mats[name] = spec; return name; }
   has(name) { return !!this.mats[name]; }
