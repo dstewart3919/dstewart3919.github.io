@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Lighting Shadow Systems</title>
+<meta name="claude:search" content="Lighting Shadow Systems is a playable 3D collection of real-time graphics techniques: over 100 lighting and shadow methods, from Lambert and shadow maps to path tracing, each running live. Pick one, move the light, drag sliders, and split the screen to compare two methods. Dark indigo panels around a sunlit 3D courtyard. Also a rendering sampler, shader playground or lighting demo.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@88..112,400..800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#1a1738);--ink:light-dark(#1f1a45,#f3f1ff);--soft:light-dark(#575180,#b6b0dc);--line:light-dark(#dcd8ef,#38336a);--fill:light-dark(#eeebfa,#2a2555);--hot:#f2583e;--hotink:#1b0a12;--deep:#241f55}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;min-height:44px;touch-action:manipulation}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+h1,h2,h3,p{margin:0}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+#app{height:100dvh;display:grid;grid-template:minmax(0,54fr) minmax(0,46fr)/minmax(0,1fr)}
+#app.wide{grid-template-rows:minmax(0,1fr) 0}
+#stage{position:relative;background:var(--deep);overflow:hidden;color:#fff}
+#gl{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#top{position:absolute;inset:10px 10px auto;display:flex;gap:8px;justify-content:space-between;align-items:start;pointer-events:none}
+#top>*{pointer-events:auto}
+.tabs{display:flex;background:var(--deep);border-radius:10px;padding:3px}
+.tabs button{padding:0 14px;border-radius:8px;font-weight:650;color:#cfcaf2}
+.tabs button[aria-pressed=true]{background:#fff;color:#241f55}
+.tools{display:flex;gap:6px}
+.tools button{background:var(--deep);color:#fff;border-radius:10px;width:50px;height:50px;display:grid;place-items:center}
+.tools button[aria-pressed=true]{background:var(--hot);color:var(--hotink)}
+.step{position:absolute;top:50%;margin-top:-28px;width:48px;height:56px;background:var(--deep);border-radius:10px;color:#fff;display:grid;place-items:center}
+#prev{left:10px}#next{right:10px}
+#cap{position:absolute;left:10px;right:10px;bottom:10px;display:flex;align-items:end;gap:10px;pointer-events:none}
+#name{pointer-events:auto;text-align:left;background:var(--deep);border-radius:10px;padding:8px 14px 9px;max-width:100%}
+#name b{display:block;font:750 clamp(19px,5.2vw,27px)/1.12 Archivo,sans-serif;font-stretch:92%}
+#name span{font-size:14px;color:#cfcaf2}
+#split{position:absolute;top:0;bottom:0;width:44px;margin-left:-22px;cursor:ew-resize;touch-action:none}
+#split::before{content:"";position:absolute;left:21px;top:0;bottom:0;width:2px;background:#fff}
+#split i{position:absolute;left:3px;top:33%;width:38px;height:38px;border-radius:50%;background:#fff;color:#241f55;display:grid;place-items:center}
+.tag{position:absolute;top:72px;background:#fff;color:#241f55;font-size:14px;font-weight:650;border-radius:8px;padding:3px 9px;pointer-events:none;max-width:44%}
+#ta{left:10px}#tb{right:10px}
+#busy{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--deep);border-radius:10px;padding:10px 16px;font-weight:600}
+#fail{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;background:var(--deep)}
+svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+@media(min-width:900px){#app,#app.wide{grid-template:minmax(0,1fr)/minmax(0,1fr) 392px}#app.wide{grid-template-columns:minmax(0,1fr) 0}}
+</style>
+<h1 hidden>Lighting Shadow Systems</h1>
+<div id="app">
+ <section id="stage" aria-label="3D view">
+  <canvas id="gl" tabindex="0" aria-label="3D scene. Drag to orbit, pinch or scroll to zoom."></canvas>
+  <div id="split" hidden role="slider" tabindex="0" aria-label="Comparison divider" aria-valuemin="5" aria-valuemax="95" aria-valuenow="50"><i><svg viewBox="0 0 24 24"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/></svg></i></div>
+  <div class="tag" id="ta" hidden></div><div class="tag" id="tb" hidden></div>
+  <div id="top">
+   <div class="tabs"><button id="tabL">Lighting</button><button id="tabS">Shadows</button></div>
+   <div class="tools">
+    <button id="bLight" aria-label="Drag moves the light" title="Drag moves the light"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M5 5l1.7 1.7M17.3 17.3L19 19M19 5l-1.7 1.7M6.7 17.3L5 19"/></svg></button>
+    <button id="bCmp" aria-label="Compare two techniques" title="Compare"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 3v18"/></svg></button>
+    <button id="bWide" aria-label="Hide or show the controls" title="Hide controls"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+   </div>
+  </div>
+  <button class="step" id="prev" aria-label="Previous technique"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+  <button class="step" id="next" aria-label="Next technique"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+  <div id="cap"><button id="name" aria-label="Open the technique list"><b></b><span></span></button></div>
+  <div id="busy" hidden>Building shader</div>
+  <div id="fail" hidden></div>
+ </section>
+<style>
+#panel{overflow-y:auto;overscroll-behavior:contain;padding:14px 16px 40px;background:var(--bg)}
+.lead{font-size:17px;line-height:1.45}
+.watch{margin-top:8px;color:var(--soft)}
+.watch b{color:var(--ink);font-weight:650}
+.meta{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:10px;font-size:14px;color:var(--soft);align-items:center}
+.cost{display:inline-flex;gap:3px;align-items:center}.cost i{width:12px;height:8px;border-radius:2px;background:var(--line)}.cost i.on{background:var(--hot)}
+.row{display:flex;gap:8px;margin-top:14px}#ue,#gi{margin-top:6px;color:var(--ink)}
+.btn{background:var(--fill);border-radius:10px;padding:0 14px;font-weight:650;flex:1}
+.btn.main{background:var(--ink);color:var(--bg)}
+.btn[aria-pressed=true]{background:var(--hot);color:var(--hotink)}
+h2{font-size:18px;font-weight:750;margin:24px 0 4px}
+.sl{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;margin-top:8px;font-size:15px}
+.sl output{color:var(--soft);font-variant-numeric:tabular-nums}
+.sl input{grid-column:1/-1;width:100%;height:32px;margin:0;appearance:none;background:none;cursor:pointer}
+.sl input::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:linear-gradient(to right,var(--hot) var(--v,50%),var(--line) 0)}
+.sl input::-moz-range-track{height:6px;border-radius:3px;background:var(--line)}.sl input::-moz-range-progress{height:6px;border-radius:3px;background:var(--hot)}
+.sl input::-webkit-slider-thumb{appearance:none;width:24px;height:24px;margin-top:-9px;border-radius:50%;background:var(--ink);border:3px solid var(--bg)}
+.sl input::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:var(--ink);border:3px solid var(--bg)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chips button{background:var(--fill);border-radius:9px;padding:0 13px;font-size:15px;font-weight:600}
+.chips button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.lab{font-size:15px;margin-top:12px}
+.tg{display:flex;justify-content:space-between;align-items:center;width:100%;text-align:left;font-size:15px;margin-top:6px;padding:0}
+.tg i{flex:none;width:48px;height:28px;border-radius:14px;background:var(--line);position:relative;transition:background .15s}.tg i::after{content:"";position:absolute;left:4px;top:4px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .15s}
+.tg[aria-pressed=true] i{background:var(--hot)}.tg[aria-pressed=true] i::after{left:24px}
+select{width:100%;height:46px;border-radius:10px;border:1px solid var(--line);background:var(--fill);padding:0 10px;font-size:16px}
+.note{font-size:14px;color:var(--soft);margin-top:10px}
+</style>
+ <section id="panel" aria-label="Controls">
+  <p class="lead" id="how"></p><p class="watch" id="see"></p>
+  <div class="meta"><span class="cost" id="cost"></span><span id="by"></span></div>
+  <p class="note" id="gi" hidden><b>Bounce accuracy: </b><span></span></p>
+  <p class="note" id="ue" hidden><b>In Unreal: </b><span></span></p>
+  <div class="row"><button class="btn main" id="open">All techniques</button><button class="btn" id="tour">Auto tour</button></div>
+  <div class="row" style="margin-top:8px"><button class="btn" id="openTest">Shadow test: photos, scores and speed</button></div>
+  <div id="cmp" hidden><h2>Compare with</h2><select id="cmpSel" aria-label="Technique on the right side"></select></div>
+  <div id="params"></div>
+  <div id="pair"></div>
+  <h2>Light</h2><div id="light"></div>
+  <h2>Scene</h2><div class="chips" id="scenes"></div>
+  <h2>View</h2><div class="chips" id="views"></div><div id="vopts"></div>
+  <div class="lab">Picture quality</div><div class="chips" id="qual"></div>
+  <p class="note" id="stat"></p>
+ </section>
+</div>
+<style>
+#lib{position:fixed;inset:0;z-index:5;background:var(--bg);display:grid;grid-template-rows:auto minmax(0,1fr)}
+#lib header{padding:12px 16px 10px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;border-bottom:1px solid var(--line)}
+#lib input{height:46px;border-radius:10px;border:1px solid var(--line);background:var(--fill);padding:0 14px;font-size:16px;width:100%}
+#lib .btn{flex:none}
+#list{overflow-y:auto;overscroll-behavior:contain;padding:0 16px 40px}
+#list>div{max-width:1240px;margin:auto}
+#list h2{font-size:21px;margin:26px 0 6px}#list h3{font-size:15px;font-weight:650;color:var(--soft);margin:18px 0 4px}
+.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:4px 14px}
+.it{display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:left;padding:4px 10px;margin:0 -10px;border-radius:8px;font-weight:600}
+.it:hover{background:var(--fill)}.it[aria-current=true]{background:var(--ink);color:var(--bg)}
+.it>span:first-child{display:flex}.no{flex:none;min-width:1.9em;font-variant-numeric:tabular-nums}.sc{flex:none;font-weight:750;font-variant-numeric:tabular-nums}.sc small{font-size:13px;font-weight:500;margin-left:7px;opacity:.75}
+.off{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:12px 24px;margin:10px 0}.off p{font-size:15px;color:var(--soft)}.off b{color:var(--ink);display:block}
+</style>
+<div id="lib" hidden role="dialog" aria-label="All techniques"><header><input id="q" type="search" placeholder="Search, for example soft or 2005" aria-label="Search techniques"><button class="btn" id="close">Close</button><div class="chips" id="sortS" style="grid-column:1/-1;margin:0"><button data-k="looks">By looks</button><button data-k="fast">By speed</button><button data-k="type">By type</button><button data-k="ue">In Unreal</button></div></header><div id="list"><div></div></div></div>
+<style>
+#test{position:fixed;inset:0;z-index:6;background:var(--bg);display:grid;grid-template-rows:auto minmax(0,1fr)}
+#test header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px;border-bottom:1px solid var(--line)}
+#test header h2{margin:0;font-size:22px}#test .btn{flex:none}
+#t-body{overflow-y:auto;overscroll-behavior:contain;padding:12px 16px 50px}#t-body>div{max-width:1240px;margin:auto}
+#test h2{font-size:21px;margin:26px 0 6px}#test h3{font-size:16px;font-weight:650;margin:16px 0 6px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:0 28px}
+.tp{display:grid;grid-template-columns:26px minmax(0,1fr) auto;column-gap:8px;align-items:baseline;width:100%;text-align:left;padding:7px 0;border-bottom:1px solid var(--line)}
+.tp b{font-weight:750;font-size:18px}.tp span{font-weight:600}.tp em{font-style:normal;font-weight:750;font-size:18px;font-variant-numeric:tabular-nums}.tp small{grid-column:2/-1;font-size:14px;color:var(--soft)}
+.tp:first-child em,.tp:first-child b{color:light-dark(#c6331a,#ff7d66)}
+.vs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px 28px}
+.vs label{font-size:15px;font-weight:650;display:block;margin-bottom:4px}
+#h-say{margin-top:14px;display:grid;gap:6px;background:var(--fill);border-radius:10px;padding:12px 14px}#h-say span{display:block}#h-say b{display:inline-block;min-width:3.6em}
+.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.trio figure{margin:0}.trio canvas{width:100%;height:auto;display:block;border-radius:6px;cursor:zoom-in;background:var(--fill)}.trio figcaption{font-size:13px;line-height:1.25;margin-top:4px;color:var(--soft)}
+.tr{padding:10px 0 12px;border-bottom:1px solid var(--line)}#test .tr h3{margin:0 0 6px}.tr h3 i{font-style:normal;font-weight:500;font-size:14px;color:var(--soft)}
+.cells{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.cell{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;text-align:left;background:var(--fill);border-radius:8px;padding:6px 8px;font-size:14px}.cell>*{pointer-events:none}.cell u{text-decoration:none;color:var(--soft)}.cell b{font-weight:750;font-size:16px}.cell i{grid-column:1/-1;height:5px;border-radius:2px;background:var(--hot);margin:3px 0}.cell small{grid-column:1/-1;font-size:13px;color:var(--soft)}
+#t-bar{height:8px;border-radius:4px;background:var(--line);margin-top:10px;overflow:hidden}#t-bar i{display:block;height:100%;width:0;background:var(--hot)}
+#zoom{position:fixed;inset:0;z-index:7;background:#14112b;color:#fff;display:grid;place-content:center;justify-items:center;gap:10px;width:100%;padding:8px}#zoom canvas{max-width:100%;max-height:86vh;width:960px;height:auto;object-fit:contain}
+@media(min-width:760px){.trs{columns:2;column-gap:28px}.tr{break-inside:avoid}}
+</style>
+<div id="test" hidden role="dialog" aria-label="Shadow test"><header><h2>Shadow test</h2><button class="btn" id="t-close">Close</button></header><div id="t-body"><div>
+ <p>Every shadow technique, on the same scene, with the same three cameras. Looks runs from 0, no better than having no shadow, to 100, a match for ray tracing.</p>
+ <div class="chips" id="t-light"><button data-k="both">Both lights</button><button data-k="sharp">Real sun (sharp)</button><button data-k="soft">Soft light</button></div>
+ <div class="two"><section><h2>Top 5 for looks</h2><div id="t-look"></div></section><section><h2>Top 5 for speed</h2><div id="t-fast"></div></section></div>
+ <p class="note">Speed only counts techniques that score at least 65 for looks. Ray-traced shadows are the yardstick and lamp shadows need a different light, so both are left out of the top fives.</p>
+ <button class="btn main" id="t-run" style="margin-top:12px;width:100%;max-width:420px"></button><div id="t-bar" hidden><i></i></div><p class="note" id="t-src"></p>
+ <section id="duel"><h2>Head to head</h2><div class="vs"><div><label for="h-a">A</label><select id="h-a"></select><div class="chips" id="h-az"></div></div><div><label for="h-b">B</label><select id="h-b"></select><div class="chips" id="h-bz"></div></div></div>
+ <div id="h-say" aria-live="polite"></div><p class="note" id="h-lt"></p><div id="shots"></div></section>
+ <h2>All results</h2><div class="chips" id="t-sort"><button data-k="looks">Best looking</button><button data-k="fast">Fastest</button><button data-k="name">Name</button></div><p class="note">Tap any result to send it to the head to head, first as A, then as B.</p><div class="trs" id="t-rows"></div>
+</div></div></div>
+<div id="zoom" hidden role="dialog" aria-label="Enlarged photo"><canvas></canvas><p></p></div>
+<script src="glsl.js"></script><script src="techniques.js"></script><script src="unreal.js"></script><script src="ltc.js"></script><script src="advanced.js"></script><script src="engine.js"></script><script src="bench.js"></script><script src="scores.js"></script><script src="app.js"></script><script src="test.js"></script>
+</body></html>

@@ -22,5 +22,6 @@ Every app lives in its own folder and is never touched by a portfolio publish.
 | `/material-manager/` | Material Manager (procedural material preview and management demo; source: https://github.com/dstewart3919/material-manager, synced here) |
 | `/cloud-systems/` | Cloud Systems (27 real-time WebGL2 cloud techniques with a free-fly camera, laser, explosives and vortices, a storm simulation and a speed test; single `index.html`, source in https://github.com/dstewart3919/cloud-systems, synced here) |
 | `/fog-systems/` | Fog Systems (111 real-time WebGL2 fog techniques in a harbour scene, with a split compare view, shader code viewer and Unreal-style settings; single `index.html`, source in https://github.com/dstewart3919/fog-systems, synced here) |
+| `/lightning-shadow-systems/` | Lighting Shadow Systems (144 real-time WebGL2 lighting and shadow techniques with a split compare view, a shadow quality and speed test and Unreal naming; plain scripts, no build; source in https://github.com/dstewart3919/lightning-shadow-systems, synced here) |
 
 Add the next project as `/project-name/` with relative asset paths and a `.nojekyll` in that folder. Publish portfolio updates by replacing only the root files above. `404.html` still forwards old root-level Busy Bee links to `/busy-bee-for-kids/`.
