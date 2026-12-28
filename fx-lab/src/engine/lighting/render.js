@@ -3,8 +3,15 @@ Object.assign(GameEngine, {
   /* pass 'sun shadow cascades' (lighting) */
   passShadows(X) {
     const { P, N, D, geoOn, F, wk, csm, G0, plants, SU } = X, NC = Predator.R.horizon ? Predator.R.horizon.drawn(P, X.NC) : X.NC; /* Replace far cascade (lighting/ge_horizon.js): the far one is not drawn */ /* footprints: this frame's prints and their settling (ge_prints.js) */
+    const SZ = +P.shadowRes || 2048, TS = SZ >> 1;
+    if (this.atlas.size !== SZ) { /* v218: the size is a setting: a new map, every cascade drawn again */
+      this.atlas.dispose();
+      this.atlas = FXR.shadowAtlas(SZ);
+      this.shC = null;
+      this.shS = null;
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.atlas.fb);
-    gl.viewport(0, 0, 2048, 2048);
+    gl.viewport(0, 0, SZ, SZ);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
     gl.depthMask(true);
@@ -38,7 +45,7 @@ Object.assign(GameEngine, {
       SS[i] = { e: eye.slice(), L: [Ls[0], Ls[1], Ls[2]], cut: !!cut };
       this.shC[i] = csm.mats[i];
       this.atlas.tile(i);
-      gl.scissor((i % 2) * 1024, (i >> 1) * 1024, 1024, 1024);
+      gl.scissor((i % 2) * TS, (i >> 1) * TS, TS, TS);
       gl.clear(gl.DEPTH_BUFFER_BIT);
       const ss = F.stride >= 2 ? 4 : 2, M2 = Math.floor((N - 1) / ss);
       geUse(this.p.tDepth, { ...G0(), uVP: csm.mats[i], uStride: { i: ss }, uBendR: 0, uBL: { u4: ZBL } });
@@ -77,7 +84,7 @@ Object.assign(GameEngine, {
       if (sig !== this.spSig || !F.still || this.frameN % 2 === 0 || (this.balls && this.balls.length)) {
         this.spSig = sig;
         this.atlas.tile(3);
-        gl.scissor(1024, 1024, 1024, 1024);
+        gl.scissor(TS, TS, TS, TS);
         gl.clear(gl.DEPTH_BUFFER_BIT);
         const spl = FXR.planes(SM);
         plants(true, { uVP: SM, uTime: this.time, uWindK: wk, uWind: P.wind * D }, false);

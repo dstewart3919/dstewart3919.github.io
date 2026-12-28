@@ -36,7 +36,7 @@ lighting: the part of  that belongs to this system
 Top-level names: `GE_PROBE_GLSL`
 
 
-## `engine/lighting/ge_shadowfx_glsl.js` — 6 KB
+## `engine/lighting/ge_shadowfx_glsl.js` — 7 KB
 lighting: the part of  that belongs to this system
 
 Top-level names: `GE_SHFX_GLSL`
@@ -453,7 +453,7 @@ Top-level names: `GE_TD_DITHER`, `GE_TD_FAR`, `GE_TD_OCT`, `GE_TD_OCT_GLSL`, `GE
 decals: the part of ge_render.js that belongs to this system
 
 
-## `engine/lighting/render.js` — 6 KB
+## `engine/lighting/render.js` — 7 KB
 lighting: the part of ge_render.js that belongs to this system
 
 Top-level names: `GE_ID4`
@@ -1014,7 +1014,7 @@ terrain: the part of  that belongs to this system
 Top-level names: `GE_BWALK`, `GE_FSHEET`, `GE_SHG`
 
 
-## `engine/lighting/ge_shadowfx.js` — 13 KB
+## `engine/lighting/ge_shadowfx.js` — 15 KB
 lighting: the part of  that belongs to this system
 
 Top-level names: `GESF_BLUR`, `GESF_MOM`, `GE_SHFILT`, `GE_SHFILT_FLAG`

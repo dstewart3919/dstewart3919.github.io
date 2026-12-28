@@ -3,7 +3,7 @@ Object.assign(GameEngine, {
   /* pass 'culling, sea sim' (vegetation) */
   passCull(X) {
     const { P, N, D, L, eye, fov, aspect, PN, cam, geoOn, VP, F, wk } = X; /* cascaded shadow maps: terrain + plants */
-    const NC = Math.round(P.cascades), csm = FXR.cascades({ eye, cam, fov, aspect, near: 1, far: P.shadowFar, count: NC, sunL: L, res: 1024 }), stride = Math.max(P.meshRes === 'Half (128)' ? 2 : 1, F.stride), M = Math.floor((N - 1) / stride), nV = M * M * 6, view = GE_VIEWS.indexOf(P.view), fin = view === 0 || view === 7;
+    const NC = Math.round(P.cascades), csm = FXR.cascades({ eye, cam, fov, aspect, near: 1, far: P.shadowFar, count: NC, sunL: L, res: (+P.shadowRes || 2048) >> 1 }), stride = Math.max(P.meshRes === 'Half (128)' ? 2 : 1, F.stride), M = Math.floor((N - 1) / stride), nV = M * M * 6, view = GE_VIEWS.indexOf(P.view), fin = view === 0 || view === 7;
     const G0 = () => ({ uT: this.T, uW: this.W.read, uN: { i: N }, uS: this.S, uFar: PN ? (this.uw && (this.uw.under || this.uw.mode === 2) ? 3 : 1) : 500, uTime: this.time, uWaveH: P.waveH * wk, uWaveL: P.waveL, uWind: P.wind * D, uWindK: wk, uShoreF: P.shoreFoam, ...(typeof geHoleU === 'function' ? geHoleU() : null) });
     const plants = (depth, U2, refl) => {
       if (!P.plants)
