@@ -73,7 +73,7 @@ class RockSystem extends PESystem {
     let s = 0;
     for (let i = 0; i < 64; i++)
       s += H[(i * 1021) % H.length] * (i + 1);
-    return [this.R.terrain.size, H.length, s.toFixed(2), P.rockMix, P.rockAmount, P.rockDetail, P.rockPlacement, P.rockSeed, P.rockCut, P.rockBuffer, P.rockSink, (this.R.terrain.pads || []).length].join('|');
+    return [this.R.terrain.size, H.length, s.toFixed(2), P.rockMix, P.rockAmount, P.rockDetail, P.rockPlacement, P.rockSeed, P.rockCut, P.rockBuffer, P.rockSink, (this.R.terrain.pads || []).length, P.rockRoads !== false && P.onRoads !== false ? (this.R.terrain.roads || []).map(r => [r.n, r.w, r.pts[0], r.pts[r.n * 3 - 3]].map(v => Math.round(v * 10))).join() : ''].join('|');
   }
   /* a mesh: positions, normals, colours (rgb + kind) and an optional index */
   mesh(pos, nor, col, idx, open) {
@@ -203,6 +203,28 @@ class RockSystem extends PESystem {
       return 1 - 1 / Math.sqrt(1 + (a * a + b * b) / (4 * e * e));
     };
     const clr = this.R.terrain.terrainClear || [], pads = this.R.terrain.pads || [], onPad = (x, z) => pads.some(p => Math.hypot(p.x - x, p.z - z) < (p.r || 8) + 2), KI = Object.keys(GE_ROCK_COL);
+    /* v219 (rockRoads): the roads' centre points in 16 m cells, so a rock that would lie on one is left out. A rock well below the road (under a bridge) stays */
+    const RB = new Map(), rk = (a, b) => (a + 512) * 4096 + b + 512;
+    let rwMax = 0;
+    if (P.rockRoads !== false && P.onRoads !== false)
+      for (const q of this.R.terrain.roads || [])
+        for (let n = 0, p = q.pts; p && n < q.n; n++) {
+          const c = rk(Math.floor(p[n * 3] / 16), Math.floor(p[n * 3 + 1] / 16));
+          if (!RB.has(c))
+            RB.set(c, []);
+          RB.get(c).push([p[n * 3], p[n * 3 + 1], p[n * 3 + 2], q.w / 2]);
+          rwMax = Math.max(rwMax, q.w / 2);
+        }
+    let offRoad = 0;
+    const onRoad = (x, z, rad, top) => {
+      const m = rad + .5, c = Math.ceil((m + rwMax) / 16), a = Math.floor(x / 16), b = Math.floor(z / 16);
+      for (let i = -c; i <= c && RB.size; i++)
+        for (let j = -c; j <= c; j++)
+          for (const q of RB.get(rk(a + i, b + j)) || [])
+            if (Math.hypot(q[0] - x, q[1] - z) < q[3] + m && top > q[2] - 1)
+              return true;
+      return false;
+    };
     /* candidates on a jittered grid, each kind by its rules; the spacing sets how many */
     const amt = P.rockAmount ?? 1, step = Math.max(4, this.R.terrain.size / (42 * Math.sqrt(Math.max(amt, .05)))), list = [], rnd = (i, j, k) => gpHash3(i + seed, j - seed, k);
     for (let gx = -Hh; gx < Hh; gx += step)
@@ -239,6 +261,10 @@ class RockSystem extends PESystem {
         rec.hr = Math.max(.05, g.hr * s * .8);
         rec.vr = Math.max(.05, g.height * s * .5); /* the collision ellipsoid */
         rec.M = new Float32Array([c * s, 0, -sn * s, 0, 0, s, 0, 0, sn * s, 0, c * s, 0, x, rec.ty, z, 1]);
+        if (RB.size && onRoad(x, z, g.hr * s, rec.ty + (g.minY + g.height) * s)) {
+          offRoad++;
+          continue;
+        }
         rec.key = x.toFixed(2) + ',' + z.toFixed(2);
         if (this.smashed.has(rec.key))
           rec.smashed = true;
@@ -285,7 +311,7 @@ class RockSystem extends PESystem {
     const live = list.filter(r => !r.smashed), byKind = {};
     for (const r of live)
       byKind[r.kind] = (byKind[r.kind] || 0) + 1;
-    this.stat = { placed: live.length, static: live.filter(r => r.static).length, dynamic: live.filter(r => !r.static).length, collidable: C.length, shadow: live.filter(r => r.castShadow).length, smashed: list.length - live.length, byKind, variants: Object.values(variants).reduce((a, v) => a + v.length, 0),
+    this.stat = { placed: live.length, offRoad, static: live.filter(r => r.static).length, dynamic: live.filter(r => !r.static).length, collidable: C.length, shadow: live.filter(r => r.castShadow).length, smashed: list.length - live.length, byKind, variants: Object.values(variants).reduce((a, v) => a + v.length, 0),
       tris: cnt.out, cut: cnt.in - cnt.out, cutPct: cnt.in ? Math.round(100 * (cnt.in - cnt.out) / cnt.in) : 0, genMs: Math.round(tGen), buildMs: Math.round(performance.now() - t0) };
   }
   /* push a sphere out of the collidable rocks: returns how deep it went in (0: clear) and the way out in N */
@@ -538,11 +564,11 @@ ${GE_GS_ROCK_B}
   }
   line() {
     const s = this.stat;
-    return s.placed !== undefined ? `rocks: ${s.placed} placed (${s.static} static merged, ${s.dynamic} dynamic, ${s.collidable} collidable, ${s.shadow} cast shadows) · ${s.smashed} smashed into ${this.pieces.length} pieces (${this.awake || 0} moving) · ${s.variants} shapes · ${s.tris} triangles drawn, ${s.cut} cut below the ground (${s.cutPct}%) · built in ${s.buildMs} ms` : 'rocks: not built yet';
+    return s.placed !== undefined ? `rocks: ${s.placed} placed (${s.static} static merged, ${s.dynamic} dynamic, ${s.collidable} collidable, ${s.shadow} cast shadows) · ${s.offRoad} kept off the roads \u00b7 ${s.smashed} smashed into ${this.pieces.length} pieces (${this.awake || 0} moving) · ${s.variants} shapes · ${s.tris} triangles drawn, ${s.cut} cut below the ground (${s.cutPct}%) · built in ${s.buildMs} ms` : 'rocks: not built yet';
   }
 }
 GameEngine.schema.Rocks = { rocks: { v: true, label: 'Rocks (rock-smasher)' }, rockMix: { v: 'Natural mix', options: Object.keys(GE_ROCK_MIX), label: 'Kinds of rock' }, rockAmount: [1, 0, 3, .05, 'Amount (\u00d7)'],
   rockPlacement: { v: 'Fixed', options: ['Fixed', 'Random'], label: 'Placement (Fixed keeps them where they are)' }, rockSeed: [1, 1, 99, 1, 'Seed'], rockDetail: [10, 4, 40, 1, 'Detail (mesh resolution)'], rockSink: [.25, 0, .6, .01, 'How deep they sit'],
-  rockCut: { v: true, label: 'Static rocks: cut the triangles below the ground' }, rockBuffer: [.05, 0, .5, .01, 'Cut buffer (m)'],
+  rockRoads: { v: true, label: 'Keep the roads clear of rocks' }, rockCut: { v: true, label: 'Static rocks: cut the triangles below the ground' }, rockBuffer: [.05, 0, .5, .01, 'Cut buffer (m)'],
   rockSmash: { v: true, label: 'Smashing (command smash breaks the nearest rock)' }, rockPieces: [8, 2, 24, 1, 'Smash: pieces per rock'], rockSmashForce: [4, 0, 15, .1, 'Smash: how hard (m/s)'], rockPiecesMax: [80, 8, 400, 1, 'Smash: most pieces kept'],
   _note: 'Rocks from rock-smasher (dstewart3919/rock-smasher), placed as part of terrain generation. Static rocks are merged into one mesh and drawn in one call; what sits below the ground is cut out. smash breaks the nearest rock into pieces that fall and rest.' };
