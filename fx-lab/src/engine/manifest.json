@@ -303,6 +303,10 @@
   "system": "sky"
  },
  {
+  "file": "engine/sky/pe_cloud_fbm.js",
+  "system": "sky"
+ },
+ {
   "file": "engine/terrain/render.js",
   "system": "terrain",
   "from": "ge_render.js"
