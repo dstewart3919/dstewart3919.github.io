@@ -147,7 +147,7 @@ function geOceanVs(src) {
 }
 /* rain rings on it too */
 function geOceanFs(src) {
-  src = src.replace('in float vK;', 'in float vK; in float vDp; uniform vec4 uWSt; ' + GE_FRZ_GLSL).replace('void main(){', 'void main(){ if (uWSt.x > 0.5 && uWSt.x < 1.5 && vDp < 1e3 && geFrz(vXZ, 1.0, vDp, 1.0) > 0.02) discard;');
+  src = src.replace('in float vK;', 'in float vK; in float vDp; uniform vec4 uWSt; ' + GE_SHORE_W + GE_FRZ_GLSL).replace('void main(){', 'void main(){ if (uWSt.x > 0.5 && uWSt.x < 1.5 && vDp < 1e3 && geFrz(vXZ, 1.0, vDp, 1.0) > 0.02) discard; if (vDp < 2.2 && geShCut(vXZ, vDp)) discard;');
   const a = 'vec2(0.2)) + wk.yz;';
   return src.includes(a) ? src.replace('void main(', 'uniform vec4 uW2; ' + GE_RAIN_GLSL + '\nvoid main(').replace(a, a + ' if(uW2.y > 0.0 && dist < 60.0) sA += geRain(wp, uTime) * 0.16 * (1.0 - smoothstep(20.0, 60.0, dist));') : src;
 }

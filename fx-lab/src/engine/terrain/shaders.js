@@ -13,7 +13,7 @@ const geTerrainFs = (defs = '') => GE_VIEWMAP_HEAD.replace(/^(#version[^\n]*\n)/
 #ifdef GE_VIEWMAP
         uniform sampler2D uPlants,uPlants2;   /* only the map views read these: phones allow 16 textures in a shader */
 #endif
-        uniform vec4 uMA[${GE_NL}],uMB[${GE_NL}],uPal[${GE_NL}],uBrush; uniform vec4 uSw; uniform vec2 uMacro; uniform float uBeachH,uRockS,uSnowH,uBlend,uBlendN,uCaust,uWetI,uClipY; uniform float uOcOn,uCNd,uGcCut; uniform vec4 uLw; uniform vec4 uWinP; ${typeof GE_HOLE_DECL !== 'undefined' ? GE_HOLE_DECL : ''}
+        uniform vec4 uMA[${GE_NL}],uMB[${GE_NL}],uPal[${GE_NL}],uBrush; uniform vec4 uSw; ${typeof GE_SHORE_W !== 'undefined' ? GE_SHORE_W : 'float geShW(vec2 p,float d){ return 0.; }'} uniform vec2 uMacro; uniform float uBeachH,uRockS,uSnowH,uBlend,uBlendN,uCaust,uWetI,uClipY; uniform float uOcOn,uCNd,uGcCut; uniform vec4 uLw; uniform vec4 uWinP; ${typeof GE_HOLE_DECL !== 'undefined' ? GE_HOLE_DECL : ''}
 #ifdef GE_FFTSEA
         uniform highp sampler2DArray uFG; uniform vec4 uFL;
 #endif
@@ -171,6 +171,7 @@ ${GE_GS_WET}
             float front=swS*smoothstep(zf-.1-.25*uSw.x*up,zf,hsw);   /* the foamy leading edge */
             swF=clamp(front*(.45+.9*lace)+swS*(ph<.3?.22*lace:.5*smoothstep(.45,.8,strk)*(1.-up)*up*2.),0.,1.)*smoothstep(.02,.1,sh.g);
             wet=max(wet,max(swS,(1.-smoothstep(uSw.x*.75,uSw.x*1.35+.2,hsw+(GE_GCNZ2-.5)*.3))*.9)); }
+          if(uSeaOn>.5&&hs>-2.2){ float sw_=geShW(vP.xz,-hs)*smoothstep(0.,.05,sh.g); swF*=1.-sw_; swS*=1.-sw_; wet*=1.-sw_*(1.-step(.3,du)); }   /* v222: near the camera the wash and the wet sand are a surface of their own (water/pe_shore.js) */
           col*=1.-.42*wet*(1.-gBed*smoothstep(0.,.3,du)); ro=mix(ro,.06,wet); if(swS>0.) col=mix(col,col*vec3(.72,.9,.94),swS*.6);
           if(uMacro.x>0.&&du<=.01){ float mv=GE_GCMV, mh=GE_GCMH;   /* the satellite look: wide patches of drier, greener, redder ground over the land */
             col*=max(vec3(.3),1.+uMacro.x*((mv-.5)*vec3(.55,.42,.3)+(mh-.5)*vec3(.12,-.2,.08))); }

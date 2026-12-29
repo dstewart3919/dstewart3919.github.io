@@ -474,7 +474,7 @@ lighting: the part of ge_render.js that belongs to this system
 Top-level names: `GE_ID4`
 
 
-## `engine/water/render.js` — 5 KB
+## `engine/water/render.js` — 6 KB
 water: the part of ge_render.js that belongs to this system
 
 
@@ -1638,6 +1638,18 @@ Top-level names: `GE_ICE_FS`, `GE_LAVA_COL`, `GE_SKIN_TILE`, `GE_WLAVA_FS`, `GE_
 
 ## `engine/water/pe_mirror_need.js` — 7 KB
 water: the part of  that belongs to this system
+
+
+## `engine/water/pe_shore.js` — 22 KB
+water: the part of  that belongs to this system
+
+Top-level names: `GE_SHORE_MODES`, `GE_SHORE_RES`
+
+
+## `engine/water/pe_shore_shared.js` — 26 KB
+water: the part of  that belongs to this system
+
+Top-level names: `GE_SHORE_BED`, `GE_SHORE_COM`, `GE_SHORE_KEEP`, `GE_SHORE_SPF`, `GE_SHORE_SPR`, `GE_SHORE_SPV`, `GE_SHORE_SWE`, `GE_SHORE_TEX`, `GE_SHORE_VS`, `GE_SHORE_W`
 
 
 ## `engine/volcano/volcano_shared.js` — 0 KB

@@ -1235,6 +1235,14 @@
   "system": "water"
  },
  {
+  "file": "engine/water/pe_shore.js",
+  "system": "water"
+ },
+ {
+  "file": "engine/water/pe_shore_shared.js",
+  "system": "water"
+ },
+ {
   "file": "engine/volcano/volcano_shared.js",
   "system": "water"
  },
