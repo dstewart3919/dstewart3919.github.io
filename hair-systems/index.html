@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Hair Systems</title>
+<meta name="claude:search" content="Hair Systems: an interactive 3D lab for cycling through every well-known way to make hair in games and film. Step through builds (cards, shells, strands, hair mesh, Gaussian splats, volume), physics solvers, light models, self-shadow and transparency methods on a salon bust or a fox. Change style and colour, comb, cut, grab and blow-dry the hair, or compare two systems side by side. Teal studio backdrop. Also known as a hair rendering and hair simulation demo.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@400..800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#10191b);--ink:light-dark(#10201f,#eef4f2);--soft:light-dark(#53625f,#a3b4b1);--line:light-dark(#d5dedb,#293a3b);--fill:light-dark(#edf3f1,#1b2a2b);--dye:light-dark(#c21a5e,#ff6f9f);--ondye:light-dark(#fff,#2a0413);--teal:#17616a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Albert Sans","Helvetica Neue",Arial,sans-serif;overflow:hidden;display:flex;flex-direction:column}
+button,select,input{font:inherit;color:inherit}button{cursor:pointer;-webkit-tap-highlight-color:transparent}:focus-visible{outline:3px solid var(--dye);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+#stage{position:relative;flex:1;min-height:0;background:var(--teal);overflow:hidden}#view{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;-webkit-user-select:none;user-select:none}
+#top{position:absolute;left:14px;right:70px;top:12px;pointer-events:none;color:#fff;text-shadow:0 1px 5px rgba(0,30,35,.55)}#top h1{margin:0;font-size:19px;line-height:1.1;font-weight:750}#stat{margin:3px 0 0;font-size:13px;font-variant-numeric:tabular-nums}
+#tools{position:absolute;right:10px;top:10px;display:grid;gap:6px}#tools button{width:52px;min-height:44px;padding:0;font-size:14px;border:0;border-radius:10px;background:rgba(255,255,255,.93);color:#10201f;font-weight:650}#tools button[aria-pressed=true]{background:#c21a5e;color:#fff}
+#cycle{position:absolute;left:10px;right:10px;bottom:10px;display:flex;align-items:stretch;gap:6px;max-width:560px;margin:auto}#cycle button{border:0;border-radius:12px;background:rgba(255,255,255,.95);color:#10201f}#prev,#next{width:56px;flex:none;min-height:58px;font-size:26px;font-weight:500;line-height:1}#now{flex:1;padding:6px 12px;text-align:center;position:relative;overflow:hidden}#now b{display:block;font-size:20px;line-height:1.15;font-weight:750}#now span{font-size:14px;color:#53625f}#bar{position:absolute;left:0;bottom:0;height:3px;background:#c21a5e;width:0}
+#sides span{position:absolute;top:58px;font-size:14px;font-weight:700;color:#fff;text-shadow:0 1px 5px rgba(0,30,35,.8);max-width:42%;pointer-events:none}#sides i{position:absolute;top:0;bottom:0;width:2px;background:#fff;opacity:.85;pointer-events:none}
+#note{position:absolute;left:12px;right:72px;top:58px;width:fit-content;max-width:420px;background:#10201f;color:#fff;border-radius:10px;padding:9px 13px;font-size:15px;opacity:0;transition:opacity .25s;pointer-events:none}#note.on{opacity:1}
+#load{position:absolute;inset:0;display:grid;place-content:center;text-align:center;color:#fff;font-size:17px;padding:24px;background:var(--teal)}#load b{font-size:34px;line-height:1.05;display:block;margin-bottom:8px}#load[hidden]{display:none}
+</style>
+<main id="stage"><canvas id="view" aria-label="3D head with hair. Drag to turn it, pinch or scroll to zoom, or pick a tool to grab, comb, cut or blow the hair."></canvas>
+<div id="top"><h1>Hair Systems</h1><p id="stat"></p></div><div id="sides"></div><div id="note" role="status"></div>
+<div id="tools" role="group" aria-label="Tools"><button id="t-turn" aria-pressed="true">Turn</button><button id="t-grab" aria-pressed="false">Grab</button><button id="t-comb" aria-pressed="false">Comb</button><button id="t-cut" aria-pressed="false">Cut</button><button id="t-blow" aria-pressed="false">Blow</button></div>
+<div id="cycle"><button id="prev" aria-label="Previous system">‹</button><button id="now" aria-label="Show details"><b id="nowN"></b><span id="nowC"></span><i id="bar"></i></button><button id="next" aria-label="Next system">›</button></div>
+<div id="load"><div><b>Hair Systems</b><span id="loadT">Growing the first head of hair</span></div></div></main>
+<style>
+#panel{display:flex;flex-direction:column;background:var(--bg);height:min(44%,420px)}
+#tabs{display:flex;overflow-x:auto;scrollbar-width:none;flex:none;border-bottom:1px solid var(--line);padding:0 6px}#tabs::-webkit-scrollbar{display:none}#tabs button{flex:1 0 auto;min-height:48px;padding:0 4px;border:0;background:none;color:var(--soft);font-weight:650;font-size:15px;border-bottom:3px solid transparent}#tabs button[aria-selected=true]{color:var(--ink);border-color:var(--dye)}
+#body{flex:1;overflow-y:auto;padding:14px 16px 30px;-webkit-overflow-scrolling:touch}#body h2{font-size:23px;line-height:1.1;margin:0 0 3px;font-weight:750}#body h3{font-size:16px;margin:20px 0 8px;font-weight:700}#body p{margin:8px 0;max-width:62ch}.by{color:var(--soft);font-size:15px}
+.eq{font:italic 17px/1.45 "Cambria Math",Cambria,Georgia,serif;background:var(--fill);border-radius:10px;padding:10px 13px;margin:12px 0;overflow-x:auto}
+dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 14px;margin:12px 0}dt{font-weight:700}dd{margin:0}.cost{display:inline-flex;gap:4px;vertical-align:middle}.cost i{width:22px;height:9px;border-radius:3px;background:var(--line)}.cost i.on{background:var(--dye)}
+.chips{display:flex;flex-wrap:wrap;gap:7px}.chips button{min-height:44px;padding:0 13px;border:1px solid var(--line);border-radius:10px;background:none;font-weight:600;text-align:left}.chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.warn{background:var(--fill);border-radius:10px;padding:10px 13px;font-size:15px}
+.sw{display:flex;flex-wrap:wrap;gap:8px}.sw button{width:44px;height:44px;border-radius:50%;border:2px solid var(--line);padding:0}.sw button[aria-pressed=true]{outline:3px solid var(--dye);outline-offset:2px}
+label.s{display:grid;grid-template-columns:1fr auto;gap:0 10px;margin:10px 0;font-weight:600}label.s output{color:var(--soft);font-weight:500;font-variant-numeric:tabular-nums}label.s input{grid-column:1/-1;width:100%;height:34px;accent-color:var(--dye);margin:0}
+label.c{display:flex;gap:12px;align-items:center;min-height:44px;font-weight:600}label.c input{width:22px;height:22px;accent-color:var(--dye);flex:none;margin:0}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:0 24px}
+details{border-top:1px solid var(--line);margin-top:18px}summary{min-height:48px;display:flex;align-items:center;justify-content:space-between;font-weight:700;cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}summary::after{content:'+';font-size:22px;color:var(--dye)}details[open] summary::after{content:'–'}details p b{display:block}
+.acts{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:7px;margin-bottom:16px}.acts button{min-height:46px;border:0;border-radius:10px;background:var(--fill);font-weight:650;padding:0 8px}.acts button[aria-pressed=true]{background:var(--dye);color:var(--ondye)}
+@media(min-width:900px){body{flex-direction:row}#panel{width:410px;height:100%}#top h1{font-size:27px}#top{left:20px;top:18px}}
+@media(max-height:520px) and (max-width:899px){body{flex-direction:row}#panel{width:46%;height:100%}}
+</style>
+<section id="panel" aria-label="Systems and controls"><div id="tabs" role="tablist"></div><div id="body"></div></section>
+<script src="head.js"></script><script src="math.js"></script><script src="subject.js"></script><script src="groom.js"></script><script src="sim.js"></script><script src="shaders.js"></script><script src="render.js"></script><script src="guide.js"></script><script src="main.js"></script>
+</body></html>
