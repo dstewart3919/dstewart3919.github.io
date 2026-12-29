@@ -304,6 +304,8 @@ Predator.part('terrain', { fields: ["dClim", "dPl", "draft", "flatH", "pour", "r
       gl.enable(gl.DEPTH_TEST);
       if (!PN)
         gl.clear(gl.DEPTH_BUFFER_BIT);
+      if (this.R.frontFirst)
+        this.R.frontFirst.draw(X); /* v221: the road and the car before the ground */
       if (F.prepass && geoOn && P.onTerrain !== false) {
         gl.colorMask(false, false, false, false);
         geUse(this.R.core.programs.tDepth, { ...G0(), uVP: VP, uStride: { i: stride }, uBendR: Rp, uBL: { u4: BL } });

@@ -339,6 +339,10 @@
   "system": "vegetation"
  },
  {
+  "file": "engine/vegetation/pe_tree_mid.js",
+  "system": "vegetation"
+ },
+ {
   "file": "engine/decals/render.js",
   "system": "decals",
   "from": "ge_render.js"
@@ -1288,6 +1292,10 @@
  },
  {
   "file": "engine/renderer/pe_small_targets_shared.js",
+  "system": "core"
+ },
+ {
+  "file": "engine/renderer/pe_front_first.js",
   "system": "core"
  },
  {

@@ -45,7 +45,7 @@ const GE_TD_VS = `#version 300 es
 class TreeDrawSystem extends PESystem {
   static key = 'treedraw';
   static needs = ['vegetation', 'frame'];
-  static uses = ['commands']; /* asked for when they are there */
+  static uses = ['commands', 'treeMid']; /* asked for when they are there */
   constructor() {
     super('vegetation.treedraw', { label: 'Trees: one draw call each, octahedral impostors', file: 'vegetation/tree_draw.js', groups: ['Tree drawing'] });
     this.res = new Map();
@@ -152,6 +152,8 @@ class TreeDrawSystem extends PESystem {
         L.bufs.forEach(b => gl.deleteBuffer(b));
       }
     this.st.meshBytes -= r.one.bytes;
+    if (r.mid && this.R.treeMid)
+      this.R.treeMid.free(r);
     r.one = null;
     this.st.merged--;
   }
@@ -224,6 +226,7 @@ class TreeDrawSystem extends PESystem {
         }
     r.bb = { rad, y0: Math.min(y0, 0), y1: Math.max(y1, .1) }; /* the far mesh's bounding cylinder, for framing the impostor views */
     r.one = { d: [d0, d1, d2], dM, bytes: d0.bytes + d1.bytes + d2.bytes + (dM ? dM.bytes : 0) };
+    r.src = va.sp && va.lod0 !== undefined ? { p, lod: va.lod0, area: typeof geLeafArea === 'function' ? geLeafArea(near) : 0 } : null; /* v221: for the middle meshes (vegetation/pe_tree_mid.js) */
     r.bk = (p.barkStyle || 'oak') + '|' + (p.barkHue ?? 28);
     this.st.merged++;
     this.st.meshBytes += r.one.bytes;
@@ -546,6 +549,12 @@ class TreeDrawSystem extends PESystem {
             gl.activeTexture(gl.TEXTURE12);
             gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.arr[r.arrK].tex);
             gl.uniform1i(u.uArr, 12);
+            const md = li === 0 && !depth && !refl && r.mid && this.R.treeMid ? this.R.treeMid.draw(va, r, P) : 0; /* v221: by distance, in up to three meshes */
+            if (md) {
+              F.draws += md;
+              this.st.drawsOne += md;
+              continue;
+            }
             gl.bindVertexArray(L.vao);
             gl.drawElementsInstanced(gl.TRIANGLES, L.count, gl.UNSIGNED_INT, 0, n);
             F.draws++;

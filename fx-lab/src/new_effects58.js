@@ -1795,10 +1795,18 @@ vec3 skyD(vec3 rd){ if(uRGM > 6.3e6) return rd; float e = asin(clamp(rd.y, -1., 
     try{ V.PShadow=this.prog((layers?G.FS_SKIP0:G.FS_SKIP00).replace(/out vec4 o;\s*void main\(\)\{[\s\S]*$/,'out vec4 o; uniform vec4 uSM; uniform float uSMr;\nvoid main(){ vec2 xz=uSM.xy+(gl_FragCoord.xy/uSMr*2.-1.)*uSM.z; o=vec4(colShadow(xz,uSM.w,max(uSun.y,.12))); }')); }catch(e){ V.PShadow=null; }
     /* v211: the cloud shadow on the camera and the sky light from straight above are the same for the whole picture: worked out in the three corners, not in every pixel */
     const CV=G.HEAD+G.ATMO+(layers?G.CLOUD_COMMON:G.CLOUD_COMMON0)+`
-out vec2 vUv; flat out float vCamSh; flat out vec3 vAmb;
+out vec2 vUv; flat out float vCamSh; flat out vec3 vAmb; flat out vec3 vSunG, vMoonG; flat out float vExp; uniform sampler2D uMt, uCloud; uniform vec4 uOX; uniform vec3 uSunDir, uMoonDir, uSunI; uniform float uNight;
+float seen(vec3 d){ vec3 p = vec3(dot(d, uRight), dot(d, uUp), dot(d, uFwd)); vec2 q = p.xy/max(p.z, 1e-3)/uTan*.5 + .5; return (p.z > 0. && all(greaterThan(q, vec2(0.))) && all(lessThan(q, vec2(1.)))) ? textureLod(uCloud, q, 0.).a : 1.; }
 void main(){ vec2 p = vec2(float((gl_VertexID<<1)&2), float(gl_VertexID&2)); vUv = p; gl_Position = vec4(p*2.-1., 0., 1.); float altKm = uAlt*1e-3;
   vCamSh = uAlt < TOP ? colShadow(uCloudXZ, uAlt, uSun.y) : 1.;
-  vec3 amb = skyLUT(uSky, vec3(0.,1.,0.), altKm, uSun)*uLightI*2.2; vAmb = amb; }`, CF=G.FS_COMPOSITE.replace('in vec2 vUv; out vec4 o;','in vec2 vUv; flat in float vCamSh; flat in vec3 vAmb; out vec4 o;').split('float camSh = uAlt < TOP ? colShadow(uCloudXZ, uAlt, uSun.y) : 1.;').join('float camSh = vCamSh;').split('vec3 amb = skyLUT(uSky, vec3(0.,1.,0.), altKm, uSun)*uLightI*2.2;').join('vec3 amb = vAmb;');
+  vec3 amb = skyLUT(uSky, vec3(0.,1.,0.), altKm, uSun)*uLightI*2.2; vAmb = amb;
+  vSunG = uSunI*transLUT(uTrans, altKm, uSunDir.y)*seen(uSunDir); vMoonG = transLUT(uTrans, altKm, uMoonDir.y)*vec3(.85,.9,1.)*mix(.4, 7., uNight)*seen(uMoonDir)*smoothstep(-.06,.04,uMoonDir.y);
+  vExp = clamp(.33/pow(max(exp(textureLod(uMt, vec2(.5), 0.).r), 1e-4), .8), .004, mix(mix(60., 600., uOX.y), 16., uOX.z)); }`, CF=G.FS_COMPOSITE.replace('in vec2 vUv; out vec4 o;','in vec2 vUv; flat in float vCamSh; flat in vec3 vAmb; out vec4 o;').split('float camSh = uAlt < TOP ? colShadow(uCloudXZ, uAlt, uSun.y) : 1.;').join('float camSh = vCamSh;').split('vec3 amb = skyLUT(uSky, vec3(0.,1.,0.), altKm, uSun)*uLightI*2.2;').join('vec3 amb = vAmb;')
+      /* v221: the same for the glow of sun and moon (their light through the air, and whether a cloud stands before them) and the exposure; and no stars are looked for by day */
+      .replace('flat in vec3 vAmb; out vec4 o;','flat in vec3 vAmb; flat in vec3 vSunG, vMoonG; flat in float vExp; out vec4 o;')
+      .replace(/vec3 sp = vec3\(dot\(uSunDir, uRight\)[\s\S]*?vec3 trS = [^\n]*\n/,'').replace('uSunI*trS*vis*(','vSunG*(')
+      .replace(/vec3 mp3 = vec3\([\s\S]*?float mvis = [^\n]*\n/,'').replace('transLUT(uTrans, altKm, uMoonDir.y)*vec3(.85,.9,1.)*mix(.4, 7., uNight)*mvis*(','vMoonG*(').replace(/(exp\(-am\/\.25\)\))\*smoothstep\(-\.06,\.04,uMoonDir\.y\);/,'$1;')
+      .replace(/float ex = clamp\([^\n]*\n/,'float ex = vExp;\n').replace('col += stars(rd)*','if(uNight > 0.) col += stars(rd)*');
     V.PCompI=this.prog(CF.replace('#define GIMG 0','#define GIMG 1'),CV); V.PCompC=this.prog(CF.replace('#define GIMG 1','#define GIMG 0'),CV);
     V.ALV=[layers?1:0,0,.065]; return this.V[key]=V; },
   loadGround(gi){ if(this.gLoading===gi||this.gLoaded===gi) return; this.gLoading=gi;
