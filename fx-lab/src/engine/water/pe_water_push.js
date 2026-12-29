@@ -39,7 +39,7 @@ layout(location = 0) out vec4 o;`)
 class WaterPushSystem extends PESystem {
   static key = 'waterPush';
   static needs = ['wake', 'water', 'terrain', 'frame', 'tiers', 'vegetation', 'events', 'player'];
-  static uses = ['rocks', 'boat', 'spray', 'commands', 'sea', 'waterState', 'log', 'memory'];
+  static uses = ['rocks', 'boat', 'spray', 'commands', 'sea', 'waterState', 'log', 'memory', 'shore'];
   constructor() {
     super('water.push', { label: 'Water: anything that touches it pushes it; foam that stays', file: 'water/pe_water_push.js', groups: ['Water'] });
     this.L = [];
@@ -83,8 +83,11 @@ class WaterPushSystem extends PESystem {
       o = { ...o, push: (o.push || 0) * .35, press: (o.press || 0) * .3 };
     if (this.L.length < GE_PUSH_MAX)
       this.L.push([x, z, o.r ?? .5, o.push || 0, o.press || 0, o.foam || 0, o.ring ? 1 : 0]);
-    if (o.push || o.press)
+    if (o.push || o.press) {
       this.last = this.time;
+      if (this.R.shore)
+        this.R.shore.poke(x, z, o.r ?? .5, o.push || 0, o.press || 0); /* v222: the wash on the beach feels it too */
+    }
     this.st.hits++;
   }
   /* something fell in: a crown of drops, a ring, white water, a sound */

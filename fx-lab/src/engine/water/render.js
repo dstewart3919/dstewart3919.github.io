@@ -70,6 +70,8 @@ Predator.part('water', { fields: ["plOK", "plR"], methods: {
             target(X.buf.fin);
             gl.enable(gl.DEPTH_TEST);
           }
+          if (P.onWater !== false && this.R.shore)
+            this.R.shore.draw(P, uni, X, sky); /* v222: the wash on the beach near the camera */
           gl.bindVertexArray(quadVAO);
           if (P.onEffect !== false)
             this.R.effects.orbDraw(P, U);
